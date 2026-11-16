@@ -1,6 +1,6 @@
 # Englisch-Lern-App für die 4. Klasse Volksschule – Recherche
 
-Stand 10.11.2026. Grundlage für die geplante App, noch kein Code.
+Stand 10.11.2026. Grundlage für die App in diesem Ordner (siehe README.md).
 
 **Einschränkung:** Aus der Entwicklungsumgebung funktionierte nur die Websuche. Kein Dokument konnte geöffnet werden (RIS, ÖSZ, Verlage und MDN waren gesperrt). Alles hier stammt aus Suchtreffer-Auszügen oder ist als Fachwissen ohne Quellenprüfung markiert (W). Wörtliche Lehrplanzitate fehlen.
 

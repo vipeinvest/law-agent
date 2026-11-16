@@ -1,0 +1,93 @@
+<div id="app">
+  <header class="top">
+    <button id="btnHome" class="brand" type="button" aria-label="Zur Übersicht">
+      <span class="flag" aria-hidden="true"></span><b>English Explorer</b>
+    </button>
+    <div class="top-right">
+      <span id="wordCount" class="pill" title="Wörter, die du schon kennst">0 words</span>
+      <button id="btnInfo" class="icon" type="button" aria-label="Info für Eltern">i</button>
+    </div>
+  </header>
+  <p id="noVoice" class="banner" hidden>Auf diesem Gerät gibt es keine englische Stimme. Du kannst trotzdem üben: Die Wörter stehen dann zum Lesen da.</p>
+
+  <main id="home" class="view">
+    <section class="hero">
+      <p class="eyebrow">Englisch für die Volksschule</p>
+      <h1>Hello! Ready for a mission?</h1>
+      <p class="lead" id="heroText">Höre zu, tippe das richtige Bild an und sammle neue Wörter.</p>
+      <button id="btnMission" class="btn primary big" type="button">Start today’s mission</button>
+      <div class="pick" role="radiogroup" aria-label="Schulstufe">
+        <span class="pick-label">Ich gehe in die</span>
+        <button class="seg" type="button" role="radio" data-level="1" aria-checked="false">3. Klasse</button>
+        <button class="seg" type="button" role="radio" data-level="2" aria-checked="true">4. Klasse</button>
+        <button class="seg" type="button" role="radio" data-level="3" aria-checked="false">5. Klasse</button>
+      </div>
+    </section>
+    <h2 class="section">Topics</h2>
+    <div id="units" class="units"></div>
+    <p class="fine">Keine Werbung · keine Datensammlung · kein Mikrofon · der Lernstand bleibt auf diesem Gerät</p>
+  </main>
+
+  <main id="unit" class="view" hidden>
+    <div class="unit-head">
+      <span id="unitIcon" class="unit-icon" aria-hidden="true"></span>
+      <div><h1 id="unitTitle"></h1><p id="unitSub" class="lead"></p></div>
+    </div>
+    <div class="row">
+      <button id="btnUnitGo" class="btn primary" type="button">Start mission</button>
+      <button id="btnChant" class="btn" type="button">Listen to the chant</button>
+    </div>
+    <p id="chant" class="chant" hidden></p>
+    <h2 class="section">My words</h2>
+    <div id="unitWords" class="words"></div>
+  </main>
+
+  <main id="play" class="view" hidden>
+    <div class="progress" aria-hidden="true"><i id="bar"></i></div>
+    <p id="task" class="task"></p>
+    <div id="stage" class="stage"></div>
+    <p id="fb" class="fb" hidden aria-live="polite"></p>
+    <div class="row">
+      <button id="btnHelp" class="btn small" type="button">Deutsch?</button>
+      <button id="btnNext" class="btn primary" type="button" hidden>Next</button>
+    </div>
+  </main>
+
+  <main id="done" class="view" hidden>
+    <section class="hero">
+      <p class="eyebrow">Mission complete</p>
+      <h1>Well done!</h1>
+      <dl class="stats">
+        <div><dt>New words</dt><dd id="statNew">0</dd></div>
+        <div><dt>Right first time</dt><dd id="statRight">0</dd></div>
+        <div><dt>Words I know</dt><dd id="statKnown">0</dd></div>
+      </dl>
+      <p id="doneText" class="lead"></p>
+      <div class="row">
+        <button id="btnAgain" class="btn primary" type="button">Another mission</button>
+        <button id="btnDoneHome" class="btn" type="button">Topics</button>
+      </div>
+    </section>
+  </main>
+
+  <main id="info" class="view" hidden>
+    <section class="hero left">
+      <h1>Für Eltern</h1>
+      <p>English Explorer übt den Wortschatz der 3. und 4. Klasse Volksschule (Niveau pre-A1 bis A1): 12 Themen, 100 Wörter und zu jedem Thema ein Satzmuster.</p>
+      <ul>
+        <li><b>Erst hören, dann lesen, zuletzt schreiben.</b> Neue Wörter kommen mit Bild und Ton. Geschrieben wird erst, wenn ein Wort sitzt.</li>
+        <li><b>Höchstens sechs neue Wörter pro Mission.</b> Der Rest ist Wiederholung.</li>
+        <li><b>Wiederholung mit Abstand.</b> Ein gewusstes Wort kommt nach zwei Minuten, einem Tag, drei Tagen, einer Woche und drei Wochen wieder.</li>
+        <li><b>Fehler kosten nichts.</b> Es gibt einen zweiten Versuch, dann die Lösung. Das Wort kommt bald noch einmal.</li>
+        <li><b>Kein Mikrofon.</b> Ihr Kind spricht laut nach, die App hört nicht zu und nimmt nichts auf.</li>
+      </ul>
+      <p>Der Ton kommt von der englischen Stimme Ihres Geräts. Zehn Minuten am Tag bringen mehr als eine Stunde am Wochenende.</p>
+      <div class="row">
+        <button id="btnInfoBack" class="btn primary" type="button">Zurück</button>
+        <button id="btnReset" class="btn" type="button">Lernstand löschen</button>
+      </div>
+      <p id="resetAsk" class="fb retry" hidden>Wirklich alles löschen? <button id="btnResetYes" class="btn small" type="button">Ja, löschen</button> <button id="btnResetNo" class="btn small" type="button">Nein</button></p>
+    </section>
+  </main>
+  <noscript><p class="banner">Bitte JavaScript aktivieren.</p></noscript>
+</div>
