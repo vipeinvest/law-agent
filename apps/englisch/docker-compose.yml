@@ -1,0 +1,48 @@
+# English Explorer on the MALELU Traefik VPS.
+# Same conventions as businessone/gastromarge: external Traefik network, entrypoint "websecure",
+# Let's Encrypt resolver "letsencrypt", Cloudflare in front. No published ports.
+# Normally started by ops/deploy.sh, which builds the image, sets ENGLISCH_TAG and detects the network.
+name: englisch
+services:
+  web:
+    image: englisch:${ENGLISCH_TAG:-latest}
+    build:
+      context: .
+      args:
+        GIT_SHA: ${ENGLISCH_TAG:-dev}
+    container_name: englisch-web
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 64m
+    pids_limit: 64
+    networks: [proxy]
+    healthcheck:
+      test: ['CMD', 'wget', '-q', '-O', '/dev/null', 'http://127.0.0.1:8080/health']
+      interval: 15s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+    labels:
+      traefik.enable: 'true'
+      traefik.docker.network: ${TRAEFIK_NETWORK:-traefik-proxy}
+      traefik.http.routers.englisch.rule: Host(`${ENGLISCH_HOST:-englisch.malelu.io}`)
+      traefik.http.routers.englisch.entrypoints: ${TRAEFIK_ENTRYPOINT:-websecure}
+      traefik.http.routers.englisch.tls: 'true'
+      traefik.http.routers.englisch.tls.certresolver: ${TRAEFIK_CERTRESOLVER:-letsencrypt}
+      traefik.http.routers.englisch.middlewares: englisch-compress
+      traefik.http.middlewares.englisch-compress.compress: 'true'
+      traefik.http.services.englisch.loadbalancer.server.port: '8080'
+      traefik.http.services.englisch.loadbalancer.healthcheck.path: /health
+      traefik.http.services.englisch.loadbalancer.healthcheck.interval: 15s
+    logging:
+      driver: json-file
+      options: { max-size: '5m', max-file: '3' }
+
+networks:
+  proxy:
+    external: true
+    name: ${TRAEFIK_NETWORK:-traefik-proxy}
