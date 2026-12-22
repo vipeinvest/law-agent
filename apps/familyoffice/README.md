@@ -26,6 +26,12 @@ Automatisch über `.github/workflows/familyoffice-deploy.yml`, sobald diese Repo
 | `VPS_USER`, `VPS_PORT` | optional, sonst `root` und `22` |
 | `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ZONE_ID` | optional, legt den DNS-Eintrag an, falls er fehlt |
 
+Vom eigenen Rechner mit vorhandenem SSH-Schlüssel, ohne GitHub-Secrets:
+
+```
+VPS_HOST=<IP> VPS_KEY=~/.ssh/<schluessel> bash apps/familyoffice/ops/online.sh <voller Commit-Hash>
+```
+
 Von Hand auf dem Server: `bash apps/familyoffice/ops/deploy.sh`. Bei einem Fehler stellt das Skript die vorige Version wieder her, `ops/rollback.sh` geht einen Stand zurück.
 Ohne Cloudflare-Token braucht es einen A-Eintrag `familyofficehnw` auf die IP des Servers.
 
