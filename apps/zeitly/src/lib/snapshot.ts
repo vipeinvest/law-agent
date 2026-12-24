@@ -144,7 +144,7 @@ export function restoreSummary(stored: Record<string, unknown>, live: PeriodSumm
     const s = days.get(d.date);
     const violations = Array.isArray(stored.violations) ? out.violations.filter((v) => v.date === d.date && !WEEKLY_CODES.has(v.code)) : d.violations;
     if (!s) return { ...d, violations };
-    return { ...d, violations, targetMinutes: s.target, workedMinutes: s.worked, breakMinutes: s.breaks, creditMinutes: s.credit, timeCompMinutes: s.timeComp, absenceType: s.absence ?? undefined, holidayName: s.holiday ?? undefined, isHoliday: !!s.holiday, firstStart: s.first, lastEnd: s.last };
+    return { ...d, violations, targetMinutes: s.target, workedMinutes: s.worked, breakMinutes: s.breaks, creditMinutes: s.credit, timeCompMinutes: s.timeComp, absenceType: s.absence ?? undefined, absencePortion: s.absence ? (d.absencePortion ?? 1) : undefined, holidayName: s.holiday ?? undefined, isHoliday: !!s.holiday, firstStart: s.first, lastEnd: s.last };
   });
   return out;
 }

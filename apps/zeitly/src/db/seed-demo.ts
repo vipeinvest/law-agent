@@ -3,6 +3,8 @@
  * Organisation 1: STEINERfood GmbH (Pilotkunde), Organisation 2: MALELU AI.
  */
 import type { Db, DbClient } from './client';
+import type { OrgRow, UserRow } from '@/lib/org';
+import { approvePeriod, submitPeriod } from '@/lib/periods';
 import { addDays, isoWeekday, localDateTimeToInstant, monthRange, toISODate } from '@/domain/time';
 
 const TZ = 'Europe/Vienna';
@@ -117,9 +119,14 @@ export async function seedDemo(db: Db): Promise<void> {
     await insertAbsence(c, org, lukas, addDays(today, 3), addDays(today, 3), 'time_comp', 'requested', null);
     // remove seeded entries on absence days
     await c.query(`delete from zt_time_entries e using zt_absences a where e.org_id = $1 and a.org_id = $1 and a.user_id = e.user_id and a.status = 'approved' and e.date between a.date_from and a.date_to`, [org]);
-    // a closed period for the month before last (balance chain)
-    for (const email of ['lukas.brandstaetter@steinerfood.com', 'sarah.mayer@steinerfood.com']) {
-      await c.query(`insert into zt_periods (org_id, user_id, year, month, status, submitted_at, approved_by, approved_at, balance_start, balance_end, summary) values ($1,$2,$3,$4,'approved', now() - interval '35 days', $5, now() - interval '33 days', 0, $6, '{}')`, [org, users[email], ppy, ppm, users['nina.hofer@steinerfood.com'], email.startsWith('lukas') ? 185 : -40]);
+    // the month before last is closed: submitted by the employee, approved by the manager (balance chain)
+    const orgRow = await one<OrgRow>(c, `select * from zt_orgs where id = $1`, org);
+    const nina = await one<UserRow>(c, `select * from zt_users where id = $1`, users['nina.hofer@steinerfood.com']);
+    for (const id of [lukas, sarah]) {
+      const person = await one<UserRow>(c, `select * from zt_users where id = $1`, id);
+      await submitPeriod(c, { user: person, org: orgRow, sessionId: 'seed' }, { id: person.id, email: person.email }, ppy, ppm, null);
+      const closed = await approvePeriod(c, { user: nina, org: orgRow, sessionId: 'seed' }, { id: nina.id, email: nina.email }, person.id, ppy, ppm);
+      await c.query(`update zt_periods set submitted_at = (make_date($2, $3, 1) + interval '1 month 1 day 9 hours') at time zone 'Europe/Vienna', approved_at = (make_date($2, $3, 1) + interval '1 month 2 days 10 hours') at time zone 'Europe/Vienna' where id = $1`, [closed.id, ppy, ppm]);
     }
     // roster: templates + published plan for this week, draft for next week (Sarah: plan-based target)
     await c.query(`insert into zt_shift_templates (org_id, name, start_time, end_time, break_minutes, location, color) values ($1,'Büro früh','07:30','16:00',30,'office','#2f6b4f'), ($1,'Büro spät','09:30','18:00',30,'office','#5b6abf'), ($1,'Remote','08:00','16:30',30,'remote','#1f5f5b'), ($1,'Außendienst','06:30','15:30',30,'field','#e07a2f'), ($1,'Teilzeit vormittag','08:00','12:00',0,'office','#e8a33d')`, [org]);
@@ -159,6 +166,11 @@ export async function seedDemo(db: Db): Promise<void> {
     await c.query(`insert into zt_projects (org_id, code, name, cost_center, color, billable) values ($1,'KOMPAGNON','KOMPΛGNON','KST-10','#0f172a',true), ($1,'CLAIMLY','Claimly','KST-20','#10b981',true), ($1,'FAIRHOURS','Fairhours','KST-30','#1f5f5b',false), ($1,'INTERN','Intern / Admin','KST-90','#6b7280',false)`, [malelu]);
   });
   console.info('[seed] demo data created');
+}
+
+async function one<T>(c: DbClient, sql: string, id: string): Promise<T> {
+  const { rows } = await c.query<T>(sql, [id]);
+  return rows[0];
 }
 
 async function insertOrg(c: DbClient, o: { slug: string; name: string; legalName: string; address: string; uid: string | null; contactEmail: string; payrollEmail: string; settings: Record<string, unknown>; theme: Record<string, unknown> }): Promise<string> {

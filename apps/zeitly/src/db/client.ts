@@ -120,6 +120,7 @@ export function getDb(): Promise<Db> {
       }
       const { migrate } = await import('./migrate');
       await migrate(db);
+      import('@/lib/period-backfill').then(({ backfillSnapshots }) => backfillSnapshots(db)).catch((e) => console.warn('[backfill] skipped', e));
       import('@/lib/maintenance').then(({ runHousekeeping }) => runHousekeeping(db)).catch((e) => console.warn('[housekeeping] skipped', e));
       if (process.env.ZEITLY_DEMO === '1') {
         const { seedDemo } = await import('./seed-demo');

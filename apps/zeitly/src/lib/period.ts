@@ -231,7 +231,7 @@ export function buildSnapshot(e: EvaluatedPeriod, approverName: string | null): 
     approverName,
     changedAfterSubmission: e.changedAfterSubmission,
     openMonths: e.openMonths,
-    summary: e.summary,
+    summary: { ...e.summary, days: e.summary.days.map((d) => ({ ...d, entries: d.entries.map((x) => ({ ...x, status: 'approved' as const })) })) },
   };
 }
 

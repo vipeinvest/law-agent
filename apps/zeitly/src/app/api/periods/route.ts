@@ -1,8 +1,8 @@
 import { z } from 'zod';
 import { getDb } from '@/db/client';
 import { apiSession, clientIp } from '@/lib/auth';
-import { handler, json, parseBody, unauthorized } from '@/lib/api';
-import { approvePeriod, markExported, reopenPeriod, submitPeriod } from '@/lib/periods';
+import { fail, handler, json, parseBody, unauthorized } from '@/lib/api';
+import { approvePeriod, laterClosedMonths, markExported, reopenPeriod, submitPeriod } from '@/lib/periods';
 
 export const dynamic = 'force-dynamic';
 
@@ -14,6 +14,15 @@ const schema = z.object({
   userIds: z.array(z.string().uuid()).optional(),
   note: z.string().max(1000).nullable().optional(),
   reason: z.string().max(500).optional(),
+});
+
+/** Before reopening a month: which later months are closed already and will keep their figures. */
+export const GET = handler(async (req) => {
+  const s = await apiSession('manager');
+  if (!s) return unauthorized();
+  const q = z.object({ userId: z.string().uuid(), year: z.coerce.number().int(), month: z.coerce.number().int().min(1).max(12) }).safeParse(Object.fromEntries(new URL(req.url).searchParams));
+  if (!q.success) return fail(400, 'userId, year, month erforderlich.');
+  return json({ laterClosed: await laterClosedMonths(await getDb(), s.org.id, q.data.userId, q.data.year, q.data.month) });
 });
 
 export const POST = handler(async (req) => {
