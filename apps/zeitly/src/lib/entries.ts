@@ -24,7 +24,7 @@ export const entrySchema = z.object({
 });
 export type EntryPayload = z.infer<typeof entrySchema>;
 
-function toInstants(p: EntryPayload, timeZone: string): { startAt: string | null; endAt: string | null } {
+export function toInstants(p: EntryPayload, timeZone: string): { startAt: string | null; endAt: string | null } {
   if (!p.start) return { startAt: null, endAt: null };
   const startAt = localDateTimeToInstant(p.date, p.start, timeZone);
   let endAt: string | null = null;
@@ -46,7 +46,7 @@ function nextDay(date: string): string {
   return n.toISOString().slice(0, 10);
 }
 
-export async function createEntry(db: DbClient, s: Session, actor: AuditActor, p: EntryPayload, timeZone: string, source: 'manual' | 'import' | 'correction' = 'manual'): Promise<EntryRow> {
+export async function createEntry(db: DbClient, s: Session, actor: AuditActor, p: EntryPayload, timeZone: string): Promise<EntryRow> {
   const { id: userId } = await assertCanManage(db, s, p.userId);
   const { startAt, endAt } = toInstants(p, timeZone);
   if (!startAt && p.durationMinutes == null) throw new ApiError(400, 'Bitte Beginn/Ende oder eine Dauer angeben.');
@@ -63,7 +63,7 @@ export async function createEntry(db: DbClient, s: Session, actor: AuditActor, p
       location: p.location,
       projectId: p.projectId ?? null,
       note: p.note?.trim() || null,
-      source,
+      source: 'manual',
     });
     await audit(c, actor, s.org.id, 'entry.create', 'time_entry', row.id, null, row);
     return row;

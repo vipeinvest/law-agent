@@ -604,3 +604,34 @@ test('week view: only the days of the submitted month are locked', async ({ page
     for (const d of days) expect(d.add, d.date).toBe(d.date >= first && d.date <= today ? 1 : 0);
   }
 });
+
+test('import: a CSV from Excel comes in once, and as a whole out again', async ({ browser }) => {
+  const name = `Jörg Übernahme ${Date.now()}`;
+  await createPerson(browser, name);
+  const ctx = await ownerContext(browser, { width: 390, height: 780 });
+  const page = await ctx.newPage();
+  const day = localDate(new Date(Date.now() - 3 * 86400_000)).split('-').reverse().join('.');
+  const file = { name: 'stunden.csv', mimeType: 'text/csv', buffer: Buffer.from(`Datum;Mitarbeiter;Von;Bis;Pause\r\n${day};${name};08:00;16:30;30\r\n31.02.2026;${name};08:00;16:30;30\r\n`, 'latin1') };
+  const preview = async () => {
+    await page.goto('/admin/import');
+    await page.waitForLoadState('networkidle');
+    await page.locator('input[type=file]').setInputFiles(file);
+    await page.getByRole('button', { name: '3. Prüfen (Vorschau)' }).click();
+  };
+  const result = page.getByTestId('import-result');
+  await preview();
+  await expect(result).toContainText('1 Zeile importierbar · 1 Zeile mit Problemen');
+  await expect(result).toContainText('31.02.2026');
+  await page.getByRole('button', { name: '4. Importieren' }).click();
+  await expect(result).toContainText('1 Buchung importiert');
+  await preview();
+  await expect(result).toContainText('0 Zeilen importierbar · 1 schon vorhanden');
+  await expect(page.getByRole('button', { name: '4. Importieren' })).toBeDisabled();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  page.once('dialog', (d) => d.accept());
+  await page.getByTestId('imports').getByRole('button', { name: 'Rückgängig machen' }).first().click();
+  await expect(page.getByTestId('imports').getByText('Rückgängig gemacht').first()).toBeVisible();
+  await preview();
+  await expect(result).toContainText('1 Zeile importierbar');
+  await ctx.close();
+});

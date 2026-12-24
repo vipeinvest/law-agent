@@ -7,7 +7,6 @@ interface Sheet {
   sheet: string;
   headers: string[];
   rows: string[][];
-  total: number;
 }
 interface Parsed {
   filename: string;
@@ -21,14 +20,22 @@ function guess(headers: string[], ...needles: string[]): number | null {
   return i >= 0 ? i : null;
 }
 
+const rows = (n: number) => `${n} ${n === 1 ? 'Zeile' : 'Zeilen'}`;
+
 export function ImportWizard() {
   const router = useRouter();
   const [parsed, setParsed] = useState<Parsed | null>(null);
   const [mapping, setMapping] = useState<Mapping | null>(null);
   const [busy, setBusy] = useState(false);
-  const [result, setResult] = useState<{ dryRun: boolean; ok?: number; imported?: number; errors: Array<{ row: number; error: string }>; sample?: Array<Record<string, unknown>> } | null>(null);
+  const [result, setResult] = useState<{ dryRun: boolean; ok: number; duplicates: number; errorCount: number; errors: Array<{ row: number; error: string }>; sample: Array<Record<string, unknown>> } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const sheet = useMemo(() => parsed?.sheets.find((s) => s.sheet === mapping?.sheet) ?? parsed?.sheets[0], [parsed, mapping]);
+
+  /** Another assignment needs a new preview. */
+  function change(m: Mapping) {
+    setMapping(m);
+    setResult(null);
+  }
 
   async function upload(file: File) {
     setBusy(true);
@@ -60,7 +67,7 @@ export function ImportWizard() {
   const colSelect = (key: keyof Mapping, label: string, hint?: string) =>
     sheet && mapping ? (
       <Field label={label} hint={hint}>
-        <select className="input" value={(mapping[key] as number | null) ?? ''} onChange={(e) => setMapping({ ...mapping, [key]: e.target.value === '' ? null : Number(e.target.value) })}>
+        <select className="input" value={(mapping[key] as number | null) ?? ''} onChange={(e) => change({ ...mapping, [key]: e.target.value === '' ? null : Number(e.target.value) })}>
           <option value="">– nicht vorhanden –</option>
           {sheet.headers.map((h, i) => (
             <option key={i} value={i}>
@@ -85,15 +92,15 @@ export function ImportWizard() {
         <section className="card p-4 sm:p-5">
           <h2 className="font-semibold mb-2">2. Spalten zuordnen</h2>
           <p className="text-sm text-muted mb-3">
-            {parsed.filename} · {sheet.total} Datenzeilen
+            {parsed.filename} · {sheet.rows.length} Datenzeilen
           </p>
           <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
             {parsed.sheets.length > 1 && (
               <Field label="Tabellenblatt">
-                <select className="input" value={mapping.sheet} onChange={(e) => setMapping({ ...mapping, sheet: e.target.value })}>
+                <select className="input" value={mapping.sheet} onChange={(e) => change({ ...mapping, sheet: e.target.value })}>
                   {parsed.sheets.map((s) => (
                     <option key={s.sheet} value={s.sheet}>
-                      {s.sheet} ({s.total})
+                      {s.sheet} ({s.rows.length})
                     </option>
                   ))}
                 </select>
@@ -107,7 +114,7 @@ export function ImportWizard() {
             {colSelect('employee', 'Mitarbeiter:in (Name, E-Mail oder Personalnr)')}
             {mapping.employee == null && (
               <Field label="Alle Zeilen gehören zu">
-                <select className="input" value={mapping.defaultUserId ?? ''} onChange={(e) => setMapping({ ...mapping, defaultUserId: e.target.value || null })}>
+                <select className="input" value={mapping.defaultUserId ?? ''} onChange={(e) => change({ ...mapping, defaultUserId: e.target.value || null })}>
                   <option value="">– bitte wählen –</option>
                   {parsed.users.map((u) => (
                     <option key={u.id} value={u.id}>
@@ -120,7 +127,7 @@ export function ImportWizard() {
             {colSelect('project', 'Projekt (Kürzel oder Name)')}
             {colSelect('note', 'Notiz / Tätigkeit')}
             <Field label="Arbeitsort für alle Zeilen">
-              <select className="input" value={mapping.defaultLocation} onChange={(e) => setMapping({ ...mapping, defaultLocation: e.target.value as Mapping['defaultLocation'] })}>
+              <select className="input" value={mapping.defaultLocation} onChange={(e) => change({ ...mapping, defaultLocation: e.target.value as Mapping['defaultLocation'] })}>
                 <option value="office">Büro</option>
                 <option value="remote">Telearbeit</option>
                 <option value="field">Außendienst</option>
@@ -151,7 +158,7 @@ export function ImportWizard() {
             <button className="btn-secondary btn-sm" onClick={() => run(true)} disabled={busy || (mapping.employee == null && !mapping.defaultUserId)}>
               {busy ? <Spinner /> : '3. Prüfen (Vorschau)'}
             </button>
-            <button className="btn-primary btn-sm" onClick={() => run(false)} disabled={busy || !result?.dryRun || (result?.ok ?? 0) === 0}>
+            <button className="btn-primary btn-sm" onClick={() => run(false)} disabled={busy || !result?.dryRun || result.ok === 0}>
               4. Importieren
             </button>
           </div>
@@ -159,22 +166,25 @@ export function ImportWizard() {
       )}
 
       {result && (
-        <section className="card p-4 sm:p-5">
+        <section className="card p-4 sm:p-5" data-testid="import-result">
           <h2 className="font-semibold mb-2">{result.dryRun ? 'Vorschau' : 'Ergebnis'}</h2>
           <p className="text-sm">
-            {result.dryRun ? `${result.ok} Zeilen importierbar` : `${result.imported} Buchungen importiert`}
-            {result.errors.length > 0 && <span className="text-amber-800"> · {result.errors.length} Zeilen mit Problemen (werden übersprungen)</span>}
+            {result.dryRun ? `${rows(result.ok)} importierbar` : `${result.ok} ${result.ok === 1 ? 'Buchung' : 'Buchungen'} importiert`}
+            {result.duplicates > 0 && ` · ${result.duplicates} schon vorhanden`}
+            {result.errorCount > 0 && <span className="text-amber-800"> · {rows(result.errorCount)} mit Problemen</span>}
           </p>
+          {result.duplicates + result.errorCount > 0 && <p className="text-xs text-muted mt-1">Schon vorhandene Buchungen und Zeilen mit Problemen {result.dryRun ? 'werden' : 'wurden'} übersprungen.</p>}
+          {result.errorCount > result.errors.length && <p className="text-xs text-muted mt-2">Die ersten {result.errors.length} Zeilen mit Problemen:</p>}
           {result.errors.length > 0 && (
             <ul className="text-xs text-muted mt-2 max-h-40 overflow-auto list-disc pl-4">
-              {result.errors.slice(0, 50).map((e, i) => (
+              {result.errors.map((e, i) => (
                 <li key={i}>
                   Zeile {e.row}: {e.error}
                 </li>
               ))}
             </ul>
           )}
-          {result.sample && result.sample.length > 0 && (
+          {result.sample.length > 0 && (
             <div className="overflow-x-auto mt-3">
               <table className="table text-xs">
                 <thead>

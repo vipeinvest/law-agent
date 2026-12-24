@@ -40,6 +40,10 @@ const ACTION_LABELS: Record<string, string> = {
   'export.projects': 'Projekt-Export',
   'export.send': 'Export versendet',
   'import.run': 'Import',
+  'import.undo': 'Import rückgängig gemacht',
+  'plan.adopt': 'Dienstplan übernommen',
+  'plan.auto_adopt': 'Dienstplan automatisch übernommen',
+  'plan.auto_withdraw': 'Automatische Buchung zurückgenommen (abwesend)',
   'me.export': 'Datenauskunft',
 };
 
