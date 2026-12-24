@@ -7,6 +7,7 @@ import { decideAbsence, softDeleteAbsence, type AbsenceRow } from '@/lib/repo';
 import { assertRangeEditable, withUserLock } from '@/lib/locks';
 import { withdrawAutoBookings } from '@/lib/roster';
 import { assertCanManage } from '@/lib/team';
+import { assertNoOverlap } from '@/lib/vacation';
 import { layout, sendMail, escapeHtml } from '@/lib/mail';
 import { ABSENCE_LABELS, fmtDate } from '@/lib/format';
 
@@ -32,6 +33,7 @@ export const PATCH = handler(async (req, { params }) => {
     const current = await load(c, s.org.id, params.id);
     // turning down a request changes no month, so a closed one does not matter
     if (current.status === 'approved' || status === 'approved') await assertRangeEditable(c, s, current.user_id, current.date_from, current.date_to);
+    if (status === 'approved') await assertNoOverlap(c, s.org.id, { id: current.id, userId: current.user_id, dateFrom: current.date_from, dateTo: current.date_to, type: current.type, halfDay: current.half_day });
     const decided = await decideAbsence(c, s.org.id, params.id, s.user.id, status);
     await audit(c, actor, s.org.id, `absence.${status}`, 'absence', params.id, current, decided);
     if (decided) await withdrawAutoBookings(c, s, actor, decided);

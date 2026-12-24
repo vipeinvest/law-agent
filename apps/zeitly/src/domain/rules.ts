@@ -28,6 +28,7 @@ import type {
   WeekResult,
 } from './types';
 import { holidayMap, yearsInRange, type Holiday } from './holidays';
+import { ABSENCE_TYPES, absencesOf, expandAbsences, workdayOf } from './workday';
 import {
   addDays,
   compareISODate,
@@ -66,7 +67,6 @@ export interface EvaluateInput {
   plannedMinutes?: Record<ISODate, number>;
 }
 
-const ABSENCE_TYPES: AbsenceType[] = ['vacation', 'sick', 'time_comp', 'special_leave', 'care_leave', 'training', 'unpaid', 'other'];
 
 /** Net minutes of a single entry according to record mode (rounding applied). */
 export function entryNetMinutes(e: TimeEntry, rules: OrgRules): number {
@@ -79,38 +79,6 @@ export function entryNetMinutes(e: TimeEntry, rules: OrgRules): number {
     return 0;
   }
   return roundMinutes(gross, rules.roundingMinutes);
-}
-
-export function dailyTargetMinutes(emp: Employment, weekday: number): number {
-  if (!emp.workDays.includes(weekday)) return 0;
-  const pattern = emp.dailyPattern?.[weekday];
-  if (pattern != null) return pattern;
-  return Math.round(emp.weeklyMinutes / Math.max(1, emp.workDays.length));
-}
-
-function isEmployed(emp: Employment, date: ISODate): boolean {
-  if (emp.startDate && compareISODate(date, emp.startDate) < 0) return false;
-  if (emp.endDate && compareISODate(date, emp.endDate) > 0) return false;
-  return true;
-}
-
-interface AbsenceOnDay {
-  type: AbsenceType;
-  portion: number;
-  id: string;
-}
-
-function expandAbsences(absences: Absence[], includeRequested: boolean): Map<ISODate, AbsenceOnDay> {
-  const map = new Map<ISODate, AbsenceOnDay>();
-  for (const a of absences) {
-    if (a.status === 'rejected') continue;
-    if (a.status === 'requested' && !includeRequested) continue;
-    for (const d of eachDay(a.dateFrom, a.dateTo)) {
-      const portion = a.dateFrom === a.dateTo ? a.portion : 1;
-      map.set(d, { type: a.type, portion, id: a.id });
-    }
-  }
-  return map;
 }
 
 /** An interruption up to this length belongs to the shift, also when it lies at midnight. */
@@ -224,10 +192,7 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary {
   for (const date of eachDay(windowFrom, windowTo)) {
     const weekday = isoWeekday(date);
     const hol = holidays.get(date);
-    const employed = isEmployed(emp, date);
-    const planned = input.plannedMinutes?.[date];
-    const baseTarget = !employed ? 0 : emp.targetMode === 'plan' ? (planned ?? 0) : dailyTargetMinutes(emp, weekday);
-    const absence = absenceByDay.get(date);
+    const { baseMinutes: baseTarget, holidayShare, absences } = workdayOf(date, emp, hol, absenceByDay.get(date), input.plannedMinutes?.[date]);
     const entries = byDate.get(date) ?? [];
     const violations: Violation[] = [];
 
@@ -301,33 +266,15 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary {
     const holidayWork = Array.from(onHoliday, ([h, minutes]) => ({ ...h, minutes: Math.min(worked, minutes) })).filter((h) => h.minutes > 0);
     specialMinutes.set(date, { sunday, holiday: holidayWork.filter((h) => h.factor >= 1).reduce((s, h) => s + h.minutes, 0) });
 
-    // absence handling
-    let target = baseTarget;
-    let credit = 0;
-    let timeComp = 0;
-    if (absence && baseTarget > 0) {
-      const portion = absence.portion;
-      switch (absence.type) {
-        case 'time_comp':
-          timeComp = Math.round(baseTarget * portion);
-          break;
-        case 'unpaid':
-          target = Math.round(baseTarget * (1 - portion));
-          break;
-        default:
-          credit = Math.round(baseTarget * portion);
-      }
-      if (worked > 0 && portion === 1 && absence.type !== 'time_comp') {
-        violations.push(v('ENTRY_ON_ABSENCE_DAY', 'warn', date, 'Arbeitszeit an einem Abwesenheitstag gebucht.', 'Plausibilität'));
-      }
-    }
-    // holiday credit (only on a work day, after absences so vacation on a holiday is not double counted)
-    let holidayFactor = 0;
-    if (hol && baseTarget > 0 && !absence) {
-      holidayFactor = hol.factor;
-      credit = Math.round(baseTarget * hol.factor);
-    } else if (hol) {
-      holidayFactor = hol.factor;
+    // a holiday comes first, absences only take what is left of the day: vacation never costs a holiday
+    const holidayFactor = hol?.factor ?? 0;
+    const share = (of: (t: AbsenceType) => boolean) => absences.reduce((sum, a) => sum + (of(a.type) ? a.portion : 0), 0);
+    const target = Math.round(baseTarget * (1 - share((t) => t === 'unpaid')));
+    const timeComp = Math.round(baseTarget * share((t) => t === 'time_comp'));
+    const paid = share((t) => t !== 'unpaid' && t !== 'time_comp');
+    const credit = Math.round(baseTarget * (holidayShare + paid));
+    if (worked > 0 && baseTarget > 0 && absences.length && holidayShare + share((t) => t !== 'time_comp') >= 1) {
+      violations.push(v('ENTRY_ON_ABSENCE_DAY', 'warn', date, 'Arbeitszeit an einem Abwesenheitstag gebucht.', 'Plausibilität'));
     }
 
     // daily checks
@@ -372,8 +319,9 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary {
       nightMinutes: night,
       creditMinutes: credit,
       timeCompMinutes: timeComp,
-      absenceType: absence?.type,
-      absencePortion: absence?.portion,
+      absenceType: absences[0]?.type,
+      absencePortion: absences[0]?.portion,
+      ...(absences.length > 1 ? { absences } : {}),
       overtimeMinutes: overtime,
       firstStart,
       lastEnd,
@@ -419,8 +367,9 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary {
     }
     if (partTime) {
       const totalOT = dailyOT + w.overtimeMinutes;
-      const nonOT = Math.max(0, w.workedMinutes - totalOT);
-      const weeklyContract = w.days.reduce((s, d) => s + (d.isWorkDay ? d.targetMinutes + d.creditMinutes + d.timeCompMinutes : 0), 0) || emp.weeklyMinutes;
+      // days off count as if they had been worked, so a week with a holiday gives the same extra hours as one without
+      const nonOT = Math.max(0, w.workedMinutes - totalOT) + w.days.reduce((s, d) => s + d.creditMinutes + d.timeCompMinutes, 0);
+      const weeklyContract = w.targetMinutes || emp.weeklyMinutes;
       const ma = Math.max(0, Math.min(nonOT, rules.fullTimeWeeklyMinutes) - weeklyContract);
       mehrarbeitByWeek.set(w.isoWeek, ma);
     }
@@ -464,8 +413,8 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary {
     for (let i = 1; i <= 16; i++) total += workedByWeek.get(addDays(monday, -7 * i)) ?? 0;
     let absent = 0;
     for (const d of eachDay(first, addDays(monday, 6))) {
-      const a = absenceByDay.get(d);
-      if ((a?.type === 'vacation' || a?.type === 'sick') && emp.workDays.includes(isoWeekday(d))) absent += a.portion / emp.workDays.length;
+      const day = absenceByDay.has(d) ? workdayOf(d, emp, holidays.get(d), absenceByDay.get(d), input.plannedMinutes?.[d]) : null;
+      for (const a of day?.baseMinutes ? day.absences : []) if (a.type === 'vacation' || a.type === 'sick') absent += a.portion / emp.workDays.length;
     }
     const avg = absent < 16 ? total / (17 - absent) : 0;
     if (avg > rules.avgWeeklyMinutes17w) {
@@ -499,8 +448,8 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary {
   const byProject: Record<string, number> = {};
   const byLocation: Partial<Record<EntryLocation, number>> = {};
   for (const d of days) {
-    if (d.absenceType && d.isWorkDay) absenceDays[d.absenceType] += d.absencePortion ?? 1;
-    if (d.isHoliday && d.isWorkDay && !d.absenceType) holidayDays += d.holidayFactor;
+    if (d.isWorkDay) for (const a of absencesOf(d)) absenceDays[a.type] += a.portion;
+    if (d.isHoliday && d.isWorkDay) holidayDays += d.holidayFactor;
     if (d.oncallMinutes > 0) oncallDays++;
     if (d.workedMinutes > 0) {
       workedDays++;

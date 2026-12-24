@@ -7,8 +7,10 @@ import { insertAbsence, listAbsences } from '@/lib/repo';
 import { withdrawAutoBookings } from '@/lib/roster';
 import { assertCanManage } from '@/lib/team';
 import { editRanges } from '@/lib/locks';
+import { absenceLength, assertNoOverlap, vacationYear } from '@/lib/vacation';
+import { toISODate } from '@/domain/time';
 import { sendMail, layout, escapeHtml } from '@/lib/mail';
-import { ABSENCE_LABELS, fmtDate } from '@/lib/format';
+import { ABSENCE_LABELS, fmtDate, fmtDays } from '@/lib/format';
 import { env } from '@/lib/env';
 
 export const dynamic = 'force-dynamic';
@@ -39,17 +41,21 @@ export const POST = handler(async (req) => {
   if (b.dateTo < b.dateFrom) throw new ApiError(400, 'Das Ende liegt vor dem Beginn.');
   if (b.halfDay && b.dateFrom !== b.dateTo) throw new ApiError(400, 'Halbe Tage nur bei eintägigen Abwesenheiten.');
   const db = await getDb();
-  const { id: userId } = await assertCanManage(db, s, b.userId);
+  const person = await assertCanManage(db, s, b.userId);
+  const userId = person.id;
   const byManager = userId !== s.user.id;
   // sick leave is a notification, not a request → auto-approved; managers' own bookings are approved
   const status = byManager || b.type === 'sick' ? 'approved' : 'requested';
   const actor = { id: s.user.id, email: s.user.email, ip: clientIp() };
   const row = await editRanges(db, s, [{ userId, from: b.dateFrom, to: b.dateTo }], async (c) => {
+    await assertNoOverlap(c, s.org.id, { ...b, userId });
     const created = await insertAbsence(c, s.org.id, userId, s.user.id, { dateFrom: b.dateFrom, dateTo: b.dateTo, type: b.type, halfDay: b.halfDay, note: b.note?.trim() || null, status });
     await audit(c, actor, s.org.id, 'absence.create', 'absence', created.id, null, created);
     await withdrawAutoBookings(c, s, actor, created);
     return created;
   });
+  const days = await absenceLength(db, s.org, person, row);
+  const left = b.type === 'vacation' ? (await vacationYear(db, s.org, person, Number(b.dateFrom.slice(0, 4)), toISODate(new Date(), s.org.time_zone))).left : null;
   if (status === 'requested') {
     // notify manager/admins
     const { rows } = await db.query<{ email: string; name: string }>(
@@ -57,9 +63,9 @@ export const POST = handler(async (req) => {
       [s.org.id, s.user.manager_id],
     );
     for (const m of rows) {
-      const text = `${s.user.name} beantragt ${ABSENCE_LABELS[b.type]} von ${fmtDate(b.dateFrom)} bis ${fmtDate(b.dateTo)}${b.halfDay ? ' (halber Tag)' : ''}.${b.note ? `\nNotiz: ${b.note}` : ''}\n\nFreigeben: ${env.appUrl}/admin/freigaben`;
+      const text = `${s.user.name} beantragt ${ABSENCE_LABELS[b.type]} von ${fmtDate(b.dateFrom)} bis ${fmtDate(b.dateTo)}${b.halfDay ? ' (halber Tag)' : ` (${fmtDays(days)})`}.${b.note ? `\nNotiz: ${b.note}` : ''}\n\nFreigeben: ${env.appUrl}/admin/freigaben`;
       await sendMail({ to: m.email, subject: `Antrag: ${ABSENCE_LABELS[b.type]} ${s.user.name}`, text, html: layout('Neuer Abwesenheitsantrag', `<p>${escapeHtml(text).replace(/\n/g, '<br>')}</p>`, { name: s.org.name, color: (s.org.theme as { primary?: string })?.primary }), template: 'absence_request', orgId: s.org.id });
     }
   }
-  return json({ absence: row }, { status: 201 });
+  return json({ absence: row, days, left }, { status: 201 });
 });

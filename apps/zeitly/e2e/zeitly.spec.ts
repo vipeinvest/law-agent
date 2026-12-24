@@ -74,7 +74,12 @@ test('employee: absence request appears for manager and can be approved', async 
   await page.getByLabel('Bis').fill(d);
   await page.getByLabel('Notiz').fill('E2E Urlaub');
   await page.getByRole('button', { name: 'Beantragen' }).click();
-  await expect(page.getByText('Antrag gesendet')).toBeVisible();
+  await expect(page.getByText(/Antrag gesendet: .+, danach bleiben .+ Urlaub\./)).toBeVisible();
+  // both pages show the same vacation account
+  const left = page.getByText('Urlaub offen').locator('xpath=following-sibling::div[1]');
+  const days = (await left.textContent())!;
+  await page.goto('/app');
+  await expect(left).toHaveText(days);
   await page.context().clearCookies();
   await login(page, 'nina.hofer@steinerfood.com');
   await page.goto('/admin/freigaben');

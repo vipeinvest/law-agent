@@ -1,7 +1,7 @@
 import 'server-only';
 import ExcelJS from 'exceljs';
 import type { OrgRow } from '../org';
-import { ABSENCE_LABELS, fmtDate, fmtDateTime, fmtMonth, LOCATION_LABELS, PERIOD_LABELS, TYPE_LABELS } from '../format';
+import { absenceLabel, fmtDate, fmtDateTime, fmtMonth, LOCATION_LABELS, PERIOD_LABELS, TYPE_LABELS } from '../format';
 import { hoursDecimal, projectLabel, submittedLabel, type OrgMonth } from './common';
 import { formatMinutes } from '@/domain/time';
 
@@ -209,7 +209,7 @@ export async function buildPayrollXlsx(org: OrgRow, data: OrgMonth): Promise<Uin
         date: fmtDate(d.date),
         wd: WD[d.weekday - 1],
         hol: d.holidayName || '',
-        abs: d.absenceType ? `${ABSENCE_LABELS[d.absenceType]}${d.absencePortion === 0.5 ? ' (½)' : ''}` : '',
+        abs: absenceLabel(d),
         first: d.firstStart ? fmtT(d.firstStart, e.org.time_zone) : '',
         last: d.lastEnd ? fmtT(d.lastEnd, e.org.time_zone) : '',
         break: d.breakMinutes,

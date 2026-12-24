@@ -2,7 +2,7 @@
 import { useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { Field, Spinner } from '@/components/ui';
-import { ABSENCE_LABELS } from '@/lib/format';
+import { ABSENCE_LABELS, fmtDays } from '@/lib/format';
 
 export function AbsenceForm({ today, userId, onDone }: { today: string; userId?: string; onDone?: () => void }) {
   const router = useRouter();
@@ -17,7 +17,7 @@ export function AbsenceForm({ today, userId, onDone }: { today: string; userId?:
     const d = await res.json().catch(() => ({}));
     setBusy(false);
     if (!res.ok) return setMsg({ ok: false, text: d.error || 'Fehler' });
-    setMsg({ ok: true, text: d.absence?.status === 'approved' ? 'Eingetragen.' : 'Antrag gesendet – deine Führungskraft wurde informiert.' });
+    setMsg({ ok: true, text: `${d.absence?.status === 'approved' ? 'Eingetragen' : 'Antrag gesendet'}: ${fmtDays(d.days)}${d.left === null ? '' : `, danach ${d.left < 0 ? `fehlen ${fmtDays(-d.left)} Urlaub` : `bleiben ${fmtDays(d.left)} Urlaub`}`}.${d.absence?.status === 'approved' ? '' : ' Deine Führungskraft wurde informiert.'}` });
     setV({ ...v, note: '' });
     router.refresh();
     onDone?.();

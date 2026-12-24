@@ -1,7 +1,7 @@
 import 'server-only';
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from 'pdf-lib';
 import { formatMinutes } from '@/domain/time';
-import { ABSENCE_LABELS, fmtDate, fmtDateTime, fmtMonth, LOCATION_LABELS, TYPE_LABELS, WEEKDAYS_SHORT } from '../format';
+import { absenceLabel, fmtDate, fmtDateTime, fmtMonth, LOCATION_LABELS, TYPE_LABELS, WEEKDAYS_SHORT } from '../format';
 import { hexToRgb } from '../org';
 import type { EvaluatedPeriod } from '../period';
 import { submittedLabel } from './common';
@@ -166,7 +166,7 @@ function renderEmployee(doc: PDFDocument, font: PDFFont, bold: PDFFont, input: E
     if (d.autoBreakMinutes > 0) rows.push({ start: '', end: '', pause: String(d.autoBreakMinutes), net: '', kind: 'Pause lt. Vereinbarung', note: 'automatisch abgezogen' });
     const labelParts: string[] = [];
     if (d.holidayName) labelParts.push(d.holidayName);
-    if (d.absenceType) labelParts.push(`${ABSENCE_LABELS[d.absenceType]}${d.absencePortion === 0.5 ? ' (1/2)' : ''}`);
+    if (d.absenceType) labelParts.push(absenceLabel(d, '1/2'));
     if (rows.length === 0) rows.push({ start: '', end: '', pause: '', net: d.workedMinutes ? formatMinutes(d.workedMinutes) : '', kind: labelParts.join(', '), note: '' });
     else if (labelParts.length) rows[0].kind = `${labelParts.join(', ')} · ${rows[0].kind}`;
     const lineH = 11;

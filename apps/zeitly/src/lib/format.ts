@@ -41,6 +41,14 @@ export function fmtH(min: number, sign = false): string {
   return formatMinutes(min, { sign }) + ' h';
 }
 
+export const fmtNumber = (n: number) => String(n).replace('.', ',');
+
+/** 0.5 → "½ Tag", 1 → "1 Tag", 7.5 → "7,5 Tage" */
+export function fmtDays(n: number): string {
+  if (n === 0.5) return '½ Tag';
+  return `${fmtNumber(n)} ${n === 1 ? 'Tag' : 'Tage'}`;
+}
+
 export const ABSENCE_LABELS: Record<string, string> = {
   vacation: 'Urlaub',
   sick: 'Krankenstand',
@@ -51,6 +59,11 @@ export const ABSENCE_LABELS: Record<string, string> = {
   unpaid: 'Unbezahlt',
   other: 'Sonstiges',
 };
+/** "Urlaub (½) + Zeitausgleich (½)" – empty when the person was not away. */
+export function absenceLabel(d: { absenceType?: string; absencePortion?: number; absences?: Array<{ type: string; portion: number }> }, half = '½'): string {
+  const list = d.absences ?? (d.absenceType ? [{ type: d.absenceType, portion: d.absencePortion ?? 1 }] : []);
+  return list.map((a) => ABSENCE_LABELS[a.type] + (a.portion === 0.5 ? ` (${half})` : '')).join(' + ');
+}
 export const LOCATION_LABELS: Record<string, string> = { office: 'Büro', remote: 'Telearbeit', field: 'Außendienst' };
 export const TYPE_LABELS: Record<string, string> = { work: 'Arbeit', travel: 'Reisezeit', oncall: 'Rufbereitschaft' };
 export const ROLE_LABELS: Record<string, string> = { owner: 'Inhaber:in', admin: 'Admin', manager: 'Vorgesetzte:r', payroll: 'Lohnverrechnung', employee: 'Mitarbeiter:in' };

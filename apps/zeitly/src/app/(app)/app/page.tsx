@@ -2,11 +2,12 @@ import Link from 'next/link';
 import { getDb } from '@/db/client';
 import { requireSession, sessionContext } from '@/lib/auth';
 import { evaluateUserMonth, prevMonth } from '@/lib/period';
+import { vacationYear } from '@/lib/vacation';
 import { getPeriod, getTimer, listProjects } from '@/lib/repo';
 import { timerState } from '@/lib/timer';
 import { liveHints } from '@/domain/rules';
 import { formatMinutes, isoWeekKey, toISODate } from '@/domain/time';
-import { fmtDateLong, fmtH, fmtMonth, fmtTime, LOCATION_LABELS, TYPE_LABELS } from '@/lib/format';
+import { fmtDateLong, fmtDays, fmtNumber, fmtH, fmtMonth, fmtTime, LOCATION_LABELS, TYPE_LABELS } from '@/lib/format';
 import { Badge, Card, SeverityBadge, Stat } from '@/components/ui';
 import { TimerCard } from './TimerCard';
 import { PlanAdopt } from '@/components/PlanAdopt';
@@ -24,7 +25,7 @@ export default async function HomePage() {
   const today = toISODate(new Date(), tz);
   const year = Number(today.slice(0, 4));
   const month = Number(today.slice(5, 7));
-  const [timer, projects, current] = await Promise.all([getTimer(db, s.user.id), listProjects(db, s.org.id), evaluateUserMonth(db, s.org, s.user, year, month)]);
+  const [vacation, timer, projects, current] = await Promise.all([vacationYear(db, s.org, s.user, year, today), getTimer(db, s.user.id), listProjects(db, s.org.id), evaluateUserMonth(db, s.org, s.user, year, month)]);
   const [py, pm] = prevMonth(year, month);
   const prevPeriod = await getPeriod(db, s.org.id, s.user.id, py, pm);
   const ts = timerState(timer);
@@ -95,7 +96,7 @@ export default async function HomePage() {
         <Stat label="Heute" value={fmtH(workedToday)} hint={`Soll ${fmtH(day?.targetMinutes ?? 0)}`} />
         <Stat label="Diese Woche" value={fmtH(weekWorked)} hint={`Soll ${fmtH(weekTarget)}`} tone={weekWorked > rules.maxWeeklyMinutes ? 'bad' : 'default'} />
         <Stat label="Zeitkonto" value={formatMinutes(balanceToDate, { sign: true }) + ' h'} hint="Stand gestern" tone={balanceToDate < -600 ? 'warn' : balanceToDate > 0 ? 'good' : 'default'} />
-        <Stat label="Urlaub offen" value={`${Math.max(0, employment.vacationDaysPerYear - current.summary.absenceDays.vacation).toFixed(1).replace('.0', '')} T`} hint={`Anspruch ${employment.vacationDaysPerYear} Tage/Jahr`} />
+        <Stat label="Urlaub offen" value={fmtDays(vacation.left)} hint={vacation.requested > 0 ? `${fmtDays(vacation.requested)} beantragt, schon abgezogen` : `von ${fmtNumber(vacation.entitlement)} Tagen ${year}`} />
       </div>
 
       {(todaysViolations.length > 0 || monthErrors.length > 0 || (prevPeriod?.status ?? 'open') === 'open' || !prevPeriod) && (

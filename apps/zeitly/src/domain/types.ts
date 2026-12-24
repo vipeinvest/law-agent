@@ -211,6 +211,8 @@ export interface DayResult {
   timeCompMinutes: number; // Zeitausgleich-Verbrauch
   absenceType?: AbsenceType;
   absencePortion?: number;
+  /** Only when there is more than one on the day; the first one is absenceType. */
+  absences?: Array<{ type: AbsenceType; portion: number }>;
   overtimeMinutes: number; // täglich ermittelte Überstunden (über Tagesgrenze)
   firstStart: ISOInstant | null;
   lastEnd: ISOInstant | null;

@@ -5,7 +5,7 @@ import clsx from 'clsx';
 import { EntryForm, type EntryFormValue } from './EntryForm';
 import { Badge, SeverityBadge } from './ui';
 import { PlanAdopt } from './PlanAdopt';
-import { ABSENCE_LABELS, fmtDate, fmtH, fmtTime, LOCATION_LABELS, TYPE_LABELS, WEEKDAYS_SHORT } from '@/lib/format';
+import { absenceLabel, fmtDate, fmtH, fmtTime, LOCATION_LABELS, TYPE_LABELS, WEEKDAYS_SHORT } from '@/lib/format';
 import { formatMinutes } from '@/domain/time';
 
 export interface DayView {
@@ -21,6 +21,7 @@ export interface DayView {
   timeCompMinutes: number;
   absenceType?: string;
   absencePortion?: number;
+  absences?: Array<{ type: string; portion: number }>;
   entries: Array<{ id: string; startAt: string | null; endAt: string | null; breakMinutes: number; durationMinutes: number | null; type: 'work' | 'travel' | 'oncall'; location: 'office' | 'remote' | 'field'; projectId: string | null; note: string | null; source: string }>;
   violations: Array<{ code: string; severity: 'error' | 'warn' | 'info'; message: string }>;
 }
@@ -62,8 +63,7 @@ export function DayList({ days, projects, recordMode, timeZone, locked, lockedMo
                     {d.isHoliday && <Badge tone="blue" className="ml-2">{d.holidayName}</Badge>}
                     {d.absenceType && (
                       <Badge tone="brand" className="ml-2">
-                        {ABSENCE_LABELS[d.absenceType]}
-                        {d.absencePortion === 0.5 ? ' (½)' : ''}
+                        {absenceLabel(d)}
                       </Badge>
                     )}
                   </div>

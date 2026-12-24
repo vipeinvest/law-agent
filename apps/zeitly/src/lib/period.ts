@@ -7,7 +7,7 @@ import { audit } from './audit';
 import { inTx, lockUsers } from './locks';
 import { orgRules, userEmployment, type OrgRow, type UserRow } from './org';
 import { getPeriod, isFrozenStatus, listAbsences, listEntries, listProjects, PERIOD_COLS, toAbsence, toEntry, type PeriodRow, type ProjectRow } from './repo';
-import { listShifts } from './repo-v2';
+import { listShifts, type ShiftRow } from './repo-v2';
 import { changesSince, frozenEmployment, frozenProjects, monthKey, recordsFingerprint, restoreSummary, snapshotDifferences, type PeriodSnapshot, type PeriodTerms, type SnapshotDifference } from './snapshot';
 
 /** Who handed the month in: the employee (= confirmation) or a manager on their behalf; 'unknown' for old rows without a record. */
@@ -169,6 +169,20 @@ function termsToday(org: OrgRow, user: UserRow): PeriodTerms {
   return { rules, employment: userEmployment(user, rules) };
 }
 
+/** Net minutes of the published shifts per day. */
+export function plannedByDay(shifts: ShiftRow[]): Record<string, number> {
+  const planned: Record<string, number> = {};
+  for (const sh of shifts) {
+    if (sh.status !== 'published') continue;
+    const [sh1, sm1] = sh.start_time.split(':').map(Number);
+    const [eh1, em1] = sh.end_time.split(':').map(Number);
+    let gross = eh1 * 60 + em1 - (sh1 * 60 + sm1);
+    if (gross <= 0) gross += 1440;
+    planned[sh.date] = (planned[sh.date] ?? 0) + Math.max(0, gross - sh.break_minutes);
+  }
+  return planned;
+}
+
 /** Calculates a month with the given contract and rules, or with today's when there are none. */
 export async function evaluateMonth(db: DbClient, org: OrgRow, user: UserRow, year: number, month: number, balanceStartMinutes: number, terms: PeriodTerms | null, opts: { average?: boolean } = {}): Promise<PeriodSummary> {
   const { rules, employment } = terms ?? termsToday(org, user);
@@ -176,15 +190,7 @@ export async function evaluateMonth(db: DbClient, org: OrgRow, user: UserRow, ye
   // the average over 17 weeks looks back further than everything else
   const since = addDays(from, opts.average === false ? -14 : -126);
   const [entriesRows, absenceRows, shiftRows] = await Promise.all([listEntries(db, org.id, user.id, since, addDays(to, 7)), listAbsences(db, org.id, user.id, since, addDays(to, 7)), listShifts(db, org.id, addDays(from, -14), addDays(to, 7), user.id)]);
-  const plannedMinutes: Record<string, number> = {};
-  for (const sh of shiftRows) {
-    if (sh.status !== 'published') continue;
-    const [sh1, sm1] = sh.start_time.split(':').map(Number);
-    const [eh1, em1] = sh.end_time.split(':').map(Number);
-    let gross = eh1 * 60 + em1 - (sh1 * 60 + sm1);
-    if (gross <= 0) gross += 1440;
-    plannedMinutes[sh.date] = (plannedMinutes[sh.date] ?? 0) + Math.max(0, gross - sh.break_minutes);
-  }
+  const plannedMinutes = plannedByDay(shiftRows);
   return evaluatePeriod({
     plannedMinutes,
     userId: user.id,
