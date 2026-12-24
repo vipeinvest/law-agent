@@ -5,6 +5,7 @@ import { absenceLabel, fmtDate, fmtDateTime, fmtMonth, placeLabel, PERIOD_LABELS
 import { hoursDecimal, projectLabel, submittedLabel, type OrgMonth } from './common';
 import { normalMinutes, wageRows, type WageRow } from './wages';
 import { onceOnly, type CorrectedMonth } from '../payroll-report';
+import { leavingNotes, type Leaving } from '../leaving';
 import { monthKey } from '../snapshot';
 import { contractOn, contractsBetween } from '@/domain/contract';
 import { formatMinutes } from '@/domain/time';
@@ -26,7 +27,7 @@ function style(ws: ExcelJS.Worksheet): void {
   });
 }
 
-export async function buildPayrollXlsx(org: OrgRow, data: OrgMonth, corrected: CorrectedMonth[] = []): Promise<Uint8Array> {
+export async function buildPayrollXlsx(org: OrgRow, data: OrgMonth, corrected: CorrectedMonth[] = [], leaving: Leaving[] = []): Promise<Uint8Array> {
   const wb = new ExcelJS.Workbook();
   wb.creator = 'Fairhours';
   wb.created = new Date();
@@ -153,6 +154,29 @@ export async function buildPayrollXlsx(org: OrgRow, data: OrgMonth, corrected: C
     style(wk);
   }
 
+  // Open vacation and time account of people who left in this month
+  if (leaving.length) {
+    const wa = wb.addWorksheet('Austritte');
+    wa.columns = [
+      { header: 'Personalnr', key: 'pn' },
+      { header: 'Name', key: 'name' },
+      { header: 'Letzter Arbeitstag', key: 'end' },
+      { header: 'Urlaub offen T', key: 'days' },
+      { header: 'Zeitkonto h', key: 'balance' },
+      { header: 'Übertrag oder Stand T', key: 'before' },
+      { header: 'Anspruch des Jahres T', key: 'entitlement' },
+      { header: 'Anteil nach dem Austritt T', key: 'after' },
+      { header: 'Korrekturen T', key: 'corrections' },
+      { header: 'Verbraucht T', key: 'used' },
+      { header: 'Hinweise', key: 'notes' },
+    ];
+    for (const l of leaving) {
+      const v = l.vacation;
+      wa.addRow({ pn: l.pn, name: l.name, end: fmtDate(l.endDate), days: v.days, balance: !l.recordsTime ? '' : l.balanceMinutes === null ? 'offen' : hoursDecimal(l.balanceMinutes), before: v.start ? v.start.days : (v.carryOver ?? ''), entitlement: v.start ? '' : v.entitlement, after: -v.after, corrections: v.corrections, used: -v.used, notes: leavingNotes(l).join(' ') });
+    }
+    style(wa);
+  }
+
   // Sheet 3: Tage
   const wd = wb.addWorksheet('Tage');
   wd.columns = [
@@ -241,6 +265,7 @@ export async function buildPayrollXlsx(org: OrgRow, data: OrgMonth, corrected: C
   wh.addRow(['Mehrarbeit: Teilzeit – Stunden über Vertragsausmaß bis zur Vollzeitgrenze (§ 19d AZG), Zuschlag 25 % bzw. ZA laut Vereinbarung.']);
   wh.addRow(['Zeitkonto-Saldo: Vormonatssaldo + Ist + Gutschriften − Soll. Zeitausgleichstage reduzieren den Saldo um das Tagessoll. „davon Korrektur Vormonate“: im Vormonatssaldo enthaltene spätere Änderung bereits freigegebener Monate.']);
   if (differences.length) wh.addRow(['Korrekturen: Monate, die schon gemeldet waren und danach geändert wurden. Differenz = neu − bisher gemeldet. Den Saldo betrifft das nicht, er ist im laufenden Monat berücksichtigt.']);
+  if (leaving.length) wh.addRow(['Austritte: Offener Urlaub in Arbeitstagen am letzten Arbeitstag (§ 10 UrlG), Rest aus Vorjahren voll, das laufende Jahr nach Kalendertagen. Bei unberechtigtem vorzeitigem Austritt gebühren für das laufende Jahr nur vier Wochen anteilig.']);
   const once = onceOnly(corrected, data);
   if (once) wh.addRow([once]);
   wh.addRow(['Lohnarten-Codes sind Vorschläge und in den Einstellungen anpassbar.']);

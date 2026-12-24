@@ -29,6 +29,7 @@ const rulesSchema = z
     defaultWorkDays: z.array(z.number().int().min(1).max(7)),
     nightStart: clockTime,
     nightEnd: clockTime,
+    firstYearVacation: z.enum(['full', 'months']),
   })
   .partial();
 

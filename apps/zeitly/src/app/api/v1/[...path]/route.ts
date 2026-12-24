@@ -2,6 +2,7 @@ import { contractOn } from '@/domain/contract';
 import { toISODate } from '@/domain/time';
 import { getDb } from '@/db/client';
 import { fail, handler, json } from '@/lib/api';
+import { leavingIn, leavingNotes } from '@/lib/leaving';
 import { requireApiKey, type ApiScope } from '@/lib/apikeys';
 import { getOrgById, orgRules, userEmployment } from '@/lib/org';
 import { listAbsences, listEntries, listUsers, presentBetween } from '@/lib/repo';
@@ -99,7 +100,18 @@ export const GET = handler(async (req, { params }) => {
         findings: summary.violations.filter((v) => v.severity !== 'info').map((v) => ({ code: v.code, severity: v.severity, date: v.date, message: v.message, legalRef: v.legalRef })),
       });
     }
-    return json({ data, meta: { year, month, unit: 'decimal hours / days', generatedAt: new Date().toISOString() } });
+    const leaving = (await leavingIn(db, org!, await listUsers(db, p.orgId, { includeInactive: true }), year, month, toISODate(new Date(), org!.time_zone))).map((l) => ({
+      userId: l.userId,
+      personnelNo: l.pn || null,
+      name: l.name,
+      endDate: l.endDate,
+      vacationDays: l.vacation.days,
+      vacationDaysOver: l.vacation.over,
+      balance: l.balanceMinutes === null ? null : hoursDecimal(l.balanceMinutes),
+      approved: l.approved,
+      notes: leavingNotes(l),
+    }));
+    return json({ data, leaving, meta: { year, month, unit: 'decimal hours / days', generatedAt: new Date().toISOString() } });
   }
   return fail(404, 'Unbekannter Endpunkt. Siehe /api/v1 Dokumentation (ops/API.md).');
 });

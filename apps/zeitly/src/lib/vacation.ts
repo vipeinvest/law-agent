@@ -1,9 +1,9 @@
 import 'server-only';
 import type { DbClient } from '@/db/client';
 import { addDays, monthRange } from '@/domain/time';
-import { contractOn } from '@/domain/contract';
 import type { AbsenceType, Employment } from '@/domain/types';
 import { countAbsenceDays, expandAbsences } from '@/domain/workday';
+import { entitlementOf } from '@/domain/vacation';
 import { ApiError } from './api';
 import { audit, type AuditActor } from './audit';
 import { ABSENCE_LABELS, fmtDate } from './format';
@@ -68,13 +68,6 @@ export async function insertVacationBooking(db: DbClient, actor: AuditActor, org
   if (!rows[0]) throw new ApiError(409, `Für ${fmtDate(b.date)} ist schon ein Stand eingetragen. Entferne ihn zuerst.`);
   await audit(db, actor, orgId, 'vacation.create', 'vacation', rows[0].id, null, rows[0]);
   return rows[0];
-}
-
-/** Vacation days of a year by the contract on 1 January or, in the first year, on the day somebody was hired. */
-export function entitlementOf(emp: Employment, year: number): number {
-  const [first, last] = [`${year}-01-01`, `${year}-12-31`];
-  if ((emp.startDate ?? '') > last || (emp.endDate ?? last) < first) return 0;
-  return contractOn(emp, emp.startDate && emp.startDate > first ? emp.startDate : first).vacationDaysPerYear;
 }
 
 /**
@@ -163,13 +156,13 @@ async function accounts(db: DbClient, org: OrgRow, users: UserRow[], year: numbe
       }
       const before = years.at(-1);
       const opening = !before && start?.days != null ? { date: start.date, days: start.days } : null;
-      const entitlement = entitlementOf(emp, y);
+      const entitlement = entitlementOf(emp, y, rules);
       const carryOver: number | null = !start || opening ? null : (before?.left ?? 0);
       const corrections = round(mine.filter((b) => b.kind === 'correction' && b.date.startsWith(`${y}-`) && (!start || b.date >= start.date)).reduce((s, b) => s + b.days, 0));
       const available = round((opening ? opening.days : (carryOver ?? 0) + entitlement) + corrections);
       const spent = used.taken + used.ahead + used.requested;
       // what was there at the start of the year beyond all that last year brought; a start only says so when it is more than two years' worth
-      const lastYear = before?.entitlement ?? entitlementOf(emp, y - 1);
+      const lastYear = before?.entitlement ?? entitlementOf(emp, y - 1, rules);
       const older = before ? before.left - lastYear - Math.max(0, before.corrections) : opening && lastYear ? opening.days - entitlement - lastYear : 0;
       years.push({
         year: y,

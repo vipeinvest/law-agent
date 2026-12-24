@@ -78,6 +78,7 @@ export function EmployeeForm({ initial, managers, isOwner, selfId, questionnaire
     if (weeklyMinutes === null || weeklyMinutes > 3600) return refuse('e-wh', 'Nicht gespeichert: Bitte bei „Wochenstunden laut Vertrag“ eine Zahl von 0 bis 60 angeben, z. B. 38,5.');
     const openingBalanceMinutes = parseHours(hours.balance, { signed: true });
     if (openingBalanceMinutes === null || Math.abs(openingBalanceMinutes) > 60000) return refuse('e-ob', 'Nicht gespeichert: Bitte beim Startsaldo Stunden angeben, z. B. 12,5 oder -3. Ohne Übertrag 0.');
+    if (v.active && emp.endDate && emp.startDate && emp.endDate < emp.startDate) return refuse('e-end', `Nicht gespeichert: Der Austritt liegt vor dem Eintritt am ${fmtDate(emp.startDate)}. Bei einem Wiedereintritt das alte Austrittsdatum löschen.`);
     let contract: Employment = { ...emp, weeklyMinutes, earlier: withVacationDays(emp.earlier, saved.vacationDaysPerYear) };
     if (asksFrom) {
       if (!mode || (mode === 'from' && !valid.date)) return refuse(mode ? 'e-from' : 'e-from-day', 'Nicht gespeichert: Bitte angeben, ab wann der neue Vertrag gilt.');
@@ -108,6 +109,23 @@ export function EmployeeForm({ initial, managers, isOwner, selfId, questionnaire
     if (!v.id) router.push(`/admin/mitarbeiter/${d.user.id}`);
     router.refresh();
   }
+
+  // also for people who record no time: they have vacation, too
+  const vacationField = (
+    <Field label="Urlaubsanspruch (Arbeitstage/Jahr)" htmlFor="e-vac">
+      <input id="e-vac" type="number" step="0.5" className="input" value={emp.vacationDaysPerYear} onChange={(e) => setEmp({ vacationDaysPerYear: Number(e.target.value) })} />
+    </Field>
+  );
+  const startField = (
+    <Field label="Eintritt" htmlFor="e-start" hint={v.id ? undefined : 'Der erste Tag im Betrieb, auch wenn er Jahre zurückliegt. Dann fragt das Urlaubskonto nach dem offenen Urlaub.'}>
+      <input id="e-start" type="date" className="input" value={emp.startDate ?? ''} onChange={(e) => setEmp({ startDate: e.target.value || undefined })} />
+    </Field>
+  );
+  const endField = (
+    <Field label="Austritt (optional)" htmlFor="e-end" hint="Letzter Arbeitstag. Offener Urlaub und Zeitkonto dazu stehen dann im Reiter „Urlaub“ und im Export.">
+      <input id="e-end" type="date" className="input" value={emp.endDate ?? ''} onChange={(e) => setEmp({ endDate: e.target.value || null })} />
+    </Field>
+  );
 
   return (
     <form onSubmit={submit} className="space-y-6">
@@ -160,6 +178,13 @@ export function EmployeeForm({ initial, managers, isOwner, selfId, questionnaire
           <label className="flex items-center gap-2 text-sm mb-3">
             <input type="checkbox" checked={emp.recordsTime !== false} onChange={(e) => setRecordsTime(e.target.checked)} /> Erfasst Arbeitszeit (sonst kein Soll, kein Zeitkonto, nicht in Teamlisten und Exporten)
           </label>
+          {emp.recordsTime === false && (
+            <div className="grid sm:grid-cols-2 gap-3">
+              {vacationField}
+              {startField}
+              {endField}
+            </div>
+          )}
           <div className={emp.recordsTime === false ? 'hidden' : 'grid sm:grid-cols-2 gap-3'}>
             {!!emp.earlier?.length && (
               <div className="sm:col-span-2 rounded-lg border border-line p-3 text-sm" data-testid="earlier-contracts">
@@ -200,18 +225,12 @@ export function EmployeeForm({ initial, managers, isOwner, selfId, questionnaire
             <Field label="Kostensatz je Stunde (EUR)" htmlFor="e-cost" hint="Inklusive Lohnnebenkosten. Grundlage für das Personalkosten-Budget im Dienstplan, nur für Admin und Inhaber sichtbar.">
               <input id="e-cost" type="number" step="0.01" min="0" className="input" value={emp.hourlyCost ?? ''} onChange={(e) => setEmp({ hourlyCost: e.target.value === '' ? null : Number(e.target.value) })} placeholder="z. B. 28,50" />
             </Field>
-            <Field label="Urlaubsanspruch (Arbeitstage/Jahr)" htmlFor="e-vac">
-              <input id="e-vac" type="number" step="0.5" className="input" value={emp.vacationDaysPerYear} onChange={(e) => setEmp({ vacationDaysPerYear: Number(e.target.value) })} />
-            </Field>
-            <Field label="Eintritt" htmlFor="e-start" hint={v.id ? undefined : 'Der erste Tag im Betrieb, auch wenn er Jahre zurückliegt. Dann fragt das Urlaubskonto nach dem offenen Urlaub.'}>
-              <input id="e-start" type="date" className="input" value={emp.startDate ?? ''} onChange={(e) => setEmp({ startDate: e.target.value || undefined })} />
-            </Field>
+            {emp.recordsTime !== false && vacationField}
+            {emp.recordsTime !== false && startField}
             <Field label="Zeiterfassung ab" htmlFor="e-track" hint={emp.trackingStart ? 'Ab diesem Tag zählt das Zeitkonto. Der Startsaldo ist der Stand am Morgen dieses Tages.' : 'Leer: Das Zeitkonto zählt ab dem Eintritt.'}>
               <input id="e-track" type="date" className="input" value={emp.trackingStart ?? ''} onChange={(e) => setEmp({ trackingStart: e.target.value || null })} />
             </Field>
-            <Field label="Austritt (optional)" htmlFor="e-end">
-              <input id="e-end" type="date" className="input" value={emp.endDate ?? ''} onChange={(e) => setEmp({ endDate: e.target.value || null })} />
-            </Field>
+            {emp.recordsTime !== false && endField}
             <Field label="Zeitkonto-Startsaldo (Stunden)" htmlFor="e-ob" hint="Übertrag aus dem bisherigen System, z. B. 12,5 oder -3">
               <HoursInput id="e-ob" signed value={hours.balance} onChange={(balance) => setHours({ ...hours, balance })} />
             </Field>

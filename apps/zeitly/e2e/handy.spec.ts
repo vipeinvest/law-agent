@@ -1277,6 +1277,8 @@ test.describe('places of work', () => {
     await save();
     await page.getByTestId('timer-start').click();
     await expect(page.getByText(`Gebucht wird „${after}“`)).toBeVisible();
+    // the page loads the new list after the start; until then it may show buttons or a list
+    await expect(page.getByRole('button', { name: before }).or(page.locator('option', { hasText: before }))).toHaveCount(0);
     await chosen(after);
 
     await pick('Büro');
@@ -1290,6 +1292,49 @@ test.describe('places of work', () => {
     await expect(page.getByTestId('queue-failed')).toContainText('Die Arbeitszeit ist davon nicht betroffen.');
     await page.request.post('/api/timer', { data: { action: 'discard' } });
     await ctx.close();
+    await owner.close();
+  });
+
+  test('somebody who leaves: open vacation and time account for the last payslip', async ({ browser }) => {
+    const person = await createPerson(browser, 'Gerda Geht');
+    const owner = await ownerContext(browser);
+    const page = await owner.newPage();
+    await page.setViewportSize({ width: 390, height: 844 });
+    const now = new Date();
+    const first = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`;
+    await page.goto(`/admin/mitarbeiter/${person.id}?tab=stammdaten`);
+    await page.waitForLoadState('networkidle');
+    await page.getByLabel('Austritt (optional)').fill('2001-01-01');
+    await page.getByRole('button', { name: 'Speichern' }).last().click();
+    await expect(page.getByText('Der Austritt liegt vor dem Eintritt')).toBeVisible();
+    // the field stays for people who record no time
+    await page.getByLabel(/Erfasst Arbeitszeit/).uncheck();
+    await expect(page.getByLabel('Austritt (optional)')).toHaveCount(1);
+    await page.getByLabel(/Erfasst Arbeitszeit/).check();
+    await page.getByLabel('Austritt (optional)').fill(first);
+    await page.getByRole('button', { name: 'Speichern' }).last().click();
+    await expect(page.getByText(/^Gespeichert/).first()).toBeVisible();
+    const card = page.getByTestId('leaving');
+    for (const url of [`/admin/mitarbeiter/${person.id}?tab=urlaub`, `/admin/mitarbeiter/${person.id}?m=${first.slice(0, 7)}`]) {
+      await page.goto(url);
+      await expect(page.getByRole('heading', { name: /^Austritt am / })).toBeVisible();
+      await expect(card).toContainText('Offener Urlaub');
+      await expect(card).toContainText('Vorläufig');
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+    }
+    await page.goto(`/admin/export?m=${first.slice(0, 7)}`);
+    await expect(page.getByText('Gerda Geht, letzter Arbeitstag')).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+
+    await page.goto('/admin/einstellungen');
+    await page.waitForLoadState('networkidle');
+    const rule = page.getByLabel('Urlaub im Eintrittsjahr');
+    await rule.selectOption('months');
+    await page.getByRole('button', { name: 'Regeln speichern' }).click();
+    await expect(page.getByText('Gespeichert.')).toBeVisible();
+    await page.reload();
+    await expect(rule).toHaveValue('months');
+    await owner.request.patch('/api/admin/org', { data: { rules: { firstYearVacation: 'full' } } });
     await owner.close();
   });
 });

@@ -4,7 +4,10 @@ import { evaluateOrgMonth } from '@/lib/export/common';
 import { toISODate } from '@/domain/time';
 import { prevMonth } from '@/lib/period';
 import { onceOnly, payrollCorrections } from '@/lib/payroll-report';
-import { fmtH, fmtMonth, fmtNumber, PERIOD_LABELS } from '@/lib/format';
+import { LeavingFigures } from '@/components/LeavingCard';
+import { leavingIn } from '@/lib/leaving';
+import { visibleUsers } from '@/lib/repo';
+import { fmtDate, fmtH, fmtMonth, fmtNumber, PERIOD_LABELS } from '@/lib/format';
 import { Badge, Card, PageHeader } from '@/components/ui';
 import { ExportPanel } from './ExportPanel';
 
@@ -19,6 +22,7 @@ export default async function ExportPage({ searchParams }: { searchParams: { m?:
   const year = Number(m.slice(0, 4));
   const month = Number(m.slice(5, 7));
   const data = await evaluateOrgMonth(db, s, year, month);
+  const leaving = await leavingIn(db, s.org, await visibleUsers(db, s.user, { includeInactive: true }), year, month, today);
   const corrected = await payrollCorrections(db, s);
   const differences = corrected.months.filter((c) => c.rows.length);
   const once = onceOnly(corrected.months, data);
@@ -62,6 +66,21 @@ export default async function ExportPage({ searchParams }: { searchParams: { m?:
             {corrected.waiting.map((c) => (
               <li key={`${c.userId}-${c.year}-${c.month}`} className="py-2">
                 {c.name} · {fmtMonth(c.year, c.month)} <span className="text-muted">· wieder geöffnet, die Differenz steht nach der Freigabe fest</span>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
+      {leaving.length > 0 && (
+        <Card title={`Austritte im ${fmtMonth(year, month)}`} className="mt-4">
+          <p className="text-sm text-muted mb-2">Für die letzte Abrechnung. Dieselben Werte stehen im Excel im Blatt „Austritte“ und in der E-Mail.</p>
+          <ul className="divide-y divide-line">
+            {leaving.map((l) => (
+              <li key={l.userId} className="py-3">
+                <div className="font-medium mb-2">
+                  {l.name}, letzter Arbeitstag {fmtDate(l.endDate)}
+                </div>
+                <LeavingFigures l={l} />
               </li>
             ))}
           </ul>

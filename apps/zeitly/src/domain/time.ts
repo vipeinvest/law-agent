@@ -90,6 +90,11 @@ export function addDays(date: ISODate, days: number): ISODate {
   return isoDateFromYMD(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate());
 }
 
+/** Days from a to b; 0 for the same day. */
+export function diffDays(a: ISODate, b: ISODate): number {
+  return Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000);
+}
+
 export function compareISODate(a: ISODate, b: ISODate): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }

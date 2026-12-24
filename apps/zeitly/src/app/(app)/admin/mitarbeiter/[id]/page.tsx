@@ -9,7 +9,7 @@ import { evaluateUserMonth, prevMonth } from '@/lib/period';
 import { submittedLabel } from '@/lib/export/common';
 import { userEmployment } from '@/lib/org';
 import { toISODate } from '@/domain/time';
-import { fmtDateTime, fmtH, fmtMonth, PERIOD_LABELS } from '@/lib/format';
+import { fmtDate, fmtDateTime, fmtH, fmtMonth, PERIOD_LABELS } from '@/lib/format';
 import { Badge, Card, PageHeader, SeverityBadge, Stat } from '@/components/ui';
 import { CorrectionList } from '@/components/CorrectionList';
 import { DayList } from '@/components/DayList';
@@ -27,6 +27,8 @@ import { listVacationBookings, vacationTable } from '@/lib/vacation';
 import { loadOnboardingForAdmin } from '@/lib/onboarding';
 import { listTablets, pinSince, usesClock } from '@/lib/tablet';
 import { PinControl } from '@/components/TabletPins';
+import { LeavingFigures } from '@/components/LeavingCard';
+import { lastMonth, leavingOf } from '@/lib/leaving';
 import { PlacesProvider } from '@/components/places';
 import { orgPlaces } from '@/lib/places';
 
@@ -61,6 +63,8 @@ export default async function EmployeeDetail({ params, searchParams }: { params:
   const status = period?.status ?? 'open';
   const atTablet = tab === 'zeiten' && usesClock(user, s.org) && (!user.email || (await listTablets(db, s.org.id)).length > 0);
   const since = atTablet ? await pinSince(db, user.id) : null;
+  const last = lastMonth(user);
+  const [leaving] = last && (tab === 'urlaub' || (tab === 'zeiten' && last.year === year && last.month === month)) ? await leavingOf(db, s.org, [user], today) : [];
   const nonInfo = summary.violations.filter((v) => v.severity !== 'info');
 
   return (
@@ -101,7 +105,14 @@ export default async function EmployeeDetail({ params, searchParams }: { params:
           files={ob.files.map((f) => ({ id: f.id, kind: f.kind, filename: f.filename, mime: f.mime, size: f.size_bytes }))}
         />
       ) : tab === 'urlaub' ? (
-        <VacationAccount userId={user.id} name={user.name} years={await vacationTable(db, s.org, user, today)} bookings={await listVacationBookings(db, s.org.id, [user.id])} canEdit={canEditMaster && !(trialOf(s.org)?.over)} today={today} />
+        <div className="space-y-4">
+          {leaving && (
+            <Card title={`Austritt am ${fmtDate(leaving.endDate)}`}>
+              <LeavingFigures l={leaving} />
+            </Card>
+          )}
+          <VacationAccount firstYear={rules.firstYearVacation} userId={user.id} name={user.name} years={await vacationTable(db, s.org, user, today)} bookings={await listVacationBookings(db, s.org.id, [user.id])} canEdit={canEditMaster && !(trialOf(s.org)?.over)} today={today} />
+        </div>
       ) : tab === 'stammdaten' ? (
         <EmployeeForm initial={{ id: user.id, email: user.email ?? '', name: user.name, role: user.role, personnelNo: user.personnel_no ?? '', managerId: user.manager_id ?? '', active: user.active, employment: emp }} managers={managers} isOwner={s.user.role === 'owner'} selfId={s.user.id} />
       ) : (
@@ -134,6 +145,11 @@ export default async function EmployeeDetail({ params, searchParams }: { params:
             <Stat label="Saldo Monatsende" value={fmtH(summary.balanceEndMinutes, true)} hint={`Start ${fmtH(summary.balanceStartMinutes, true)}${summary.balanceCorrectionMinutes ? ` · davon Korrektur Vormonate ${fmtH(summary.balanceCorrectionMinutes, true)}` : ''}`} tone={summary.balanceEndMinutes < 0 ? 'bad' : 'good'} />
             <Stat label="Überstunden" value={fmtH(summary.overtimeMinutes)} hint={summary.mehrarbeitMinutes ? `Mehrarbeit ${fmtH(summary.mehrarbeitMinutes)}` : undefined} />
           </div>
+          {leaving && (
+            <Card title={`Austritt am ${fmtDate(leaving.endDate)}`}>
+              <LeavingFigures l={leaving} />
+            </Card>
+          )}
           {nonInfo.length > 0 && (
             <Card title={`Prüfung (${nonInfo.length})`}>
               <ul className="space-y-1 text-sm max-h-48 overflow-auto">

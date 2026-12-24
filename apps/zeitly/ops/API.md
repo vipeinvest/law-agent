@@ -56,9 +56,12 @@ Monatswerte je Mitarbeiter:in – dieselben Personen und Zahlen wie im XLSX-Lohn
   "days": { "worked": 21, "holiday": 1, "remoteOnly": 15, "oncall": 0, "vacation": 0, "sick": 1 },
   "byProject": { "VERTRIEB": 120.5, "SHOP": 51 },
   "findings": [ { "code": "DAILY_MAX", "severity": "error", "date": "2026-10-07", "message": "…", "legalRef": "AZG § 9" } ] } ],
+  "leaving": [],
   "meta": { "year": 2026, "month": 10, "unit": "decimal hours / days", "generatedAt": "…" } }
 ```
 `status` zeigt den Freigabestand des Monats (`open|submitted|approved|exported|reopened`); für die Abrechnung sollten nur `approved`/`exported` übernommen werden. `findings` listet AZG/ARG-Auffälligkeiten (Fehler/Warnungen), Zuschlagshöhen folgen dem Kollektivvertrag und werden in der Lohnsoftware bewertet.
+
+`leaving` listet alle, deren letzter Arbeitstag in diesem Monat liegt, auch Personen ohne Zeiterfassung: `userId`, `personnelNo`, `name`, `endDate`, `vacationDays` (offener Urlaub in Arbeitstagen nach § 10 UrlG, laufendes Jahr nach Kalendertagen), `vacationDaysOver` (über den Anteil hinaus verbraucht), `balance` (Zeitkonto in Stunden; `null` ohne Zeiterfassung und solange der letzte Tag nicht erreicht ist), `approved` (letzter Monat freigegeben) und `notes` (Hinweise als Text, bitte vor der Abrechnung lesen). Diese Werte kommen immer aus dem heutigen Stand.
 
 Freigegebene und exportierte Monate kommen unverändert aus dem Stand der Freigabe (auch Name, Personalnummer und Vertrag). `submittedBy` sagt, wer den Monat eingereicht hat: `employee` (Mitarbeiter:in hat bestätigt), `employer` (Führungskraft hat eingereicht), `unknown` (nicht aufgezeichnet) oder `null` (ohne Einreichung freigegeben). `balanceCorrection` ist der in `balanceStart` enthaltene Teil aus einer späteren Korrektur schon freigegebener Vormonate.
 

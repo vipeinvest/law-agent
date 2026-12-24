@@ -198,7 +198,7 @@ function seedStartDate(): string {
 async function insertUser(c: DbClient, org: string, u: SeedUser): Promise<string> {
   const { rows } = await c.query<{ id: string }>(
     `insert into zt_users (org_id, email, name, role, personnel_no, employment, invited_at, consent_at, last_login_at) values ($1,$2,$3,$4,$5,$6, now() - interval '90 days', now() - interval '89 days', now() - interval '1 day') returning id`,
-    [org, u.email, u.name, u.role, u.personnelNo || null, JSON.stringify({ ...u.employment, startDate: seedStartDate(), openingBalanceMinutes: 0, teleworkAgreement: u.profile === 'remote' || u.profile === 'parttime' })],
+    [org, u.email, u.name, u.role, u.personnelNo || null, JSON.stringify({ ...u.employment, startDate: '2023-03-01', trackingStart: seedStartDate(), openingBalanceMinutes: 0, teleworkAgreement: u.profile === 'remote' || u.profile === 'parttime' })],
   );
   return rows[0].id;
 }

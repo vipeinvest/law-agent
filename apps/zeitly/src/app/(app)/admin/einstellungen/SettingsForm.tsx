@@ -150,6 +150,12 @@ export function SettingsForm({ org, rules, theme, codes, defaultCodes, loginUrl 
               ))}
             </div>
           </Field>
+          <Field label="Urlaub im Eintrittsjahr" htmlFor="r-vac" hint="Wie im Dienstvertrag oder in der Betriebsvereinbarung geregelt (§ 2 Abs 4 UrlG). Gilt auch für schon angelegte Personen, deren Urlaubskonto mit dem Eintritt beginnt. Korrekturen, die das Eintrittsjahr schon kürzen, bitte entfernen.">
+            <select id="r-vac" className="input" value={r.firstYearVacation} onChange={(e) => setR({ ...r, firstYearVacation: e.target.value as OrgRules['firstYearVacation'] })}>
+              <option value="full">Voller Anspruch</option>
+              <option value="months">Ab Eintritt 2. Juli anteilig nach Monaten</option>
+            </select>
+          </Field>
           <div className="sm:col-span-2 lg:col-span-3 space-y-2 text-sm">
             <label className="flex items-start gap-2">
               <input type="checkbox" className="mt-1" checked={r.fixedBreakAgreement} onChange={(e) => setR({ ...r, fixedBreakAgreement: e.target.checked })} />

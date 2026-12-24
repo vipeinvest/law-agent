@@ -4,9 +4,10 @@ import { useRouter } from 'next/navigation';
 import { Card, Field, Spinner, Stat } from '@/components/ui';
 import { parseDays } from '@/domain/hours';
 import { fmtDate, fmtDays, fmtNumber, ofDays, vacationParts } from '@/lib/format';
+import type { OrgRules } from '@/domain/types';
 import type { VacationBooking, VacationYear } from '@/lib/vacation';
 
-export function VacationAccount({ userId, name, years, bookings, canEdit, today }: { userId: string; name: string; years: VacationYear[]; bookings: VacationBooking[]; canEdit: boolean; today: string }) {
+export function VacationAccount({ firstYear, userId, name, years, bookings, canEdit, today }: { firstYear: OrgRules['firstYearVacation']; userId: string; name: string; years: VacationYear[]; bookings: VacationBooking[]; canEdit: boolean; today: string }) {
   const router = useRouter();
   const year = Number(today.slice(0, 4));
   const now = years.find((y) => y.year === year) ?? years[0]; // after the last day of work: its year
@@ -75,7 +76,7 @@ export function VacationAccount({ userId, name, years, bookings, canEdit, today 
             </li>
           ))}
         </ul>
-        <p className="text-xs text-muted mt-2">Das Urlaubsjahr ist das Kalenderjahr. Im Eintrittsjahr zählt der volle Jahresanspruch; ist weniger vereinbart, trage eine Korrektur ein.</p>
+        <p className="text-xs text-muted mt-2">Das Urlaubsjahr ist das Kalenderjahr. {firstYear === 'months' ? 'Im Eintrittsjahr zählt bei Eintritt ab 2. Juli ein Zwölftel je begonnenem Monat, sonst der volle Anspruch.' : 'Im Eintrittsjahr zählt der volle Jahresanspruch; das lässt sich in den Einstellungen ändern.'} Bei Austritt rechnet Fairhours den anteiligen Rest aus.</p>
       </Card>
       {(canEdit || bookings.length > 0) && (
         <Card title="Stand und Korrekturen">
