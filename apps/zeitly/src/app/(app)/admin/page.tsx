@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { getDb } from '@/db/client';
-import { requireSession } from '@/lib/auth';
+import { hasRole, requireSession } from '@/lib/auth';
 import { evaluateOrgMonth } from '@/lib/export/common';
 import { isLockedStatus, visibleUsers } from '@/lib/repo';
 import { toISODate } from '@/domain/time';
@@ -30,6 +30,7 @@ export default async function AdminHome({ searchParams }: { searchParams: { m?: 
     `select user_id, sum(coalesce(duration_minutes, extract(epoch from (end_at - start_at))/60 - break_minutes))::int as minutes from zt_time_entries where org_id = $1 and date = $2 and deleted_at is null and end_at is not null group by user_id`,
     [s.org.id, today],
   );
+  const canAct = hasRole(s.user, 'manager'); // payroll only reads
   const forgotten = timers.filter(isForgotten);
   const active = timers.filter((t) => !isForgotten(t));
   const requests = await openRequests(db, s.org.id, year, month);
@@ -60,7 +61,7 @@ export default async function AdminHome({ searchParams }: { searchParams: { m?: 
                 <span>
                   <span className="font-medium">{t.name}</span> <span className="text-muted">· Uhr läuft seit {fmtDateTime(t.started_at, tz)}</span>
                 </span>
-                <EndClock userId={t.user_id} startedAt={t.started_at} timeZone={tz} />
+                {canAct && <EndClock userId={t.user_id} startedAt={t.started_at} timeZone={tz} />}
               </li>
             ))}
             {gaps.map(({ user, days }) => (
@@ -74,7 +75,7 @@ export default async function AdminHome({ searchParams }: { searchParams: { m?: 
                     {days.length > 5 && ` und ${days.length - 5} weitere`}
                   </span>
                 </span>
-                {user.active && user.id !== s.user.id && <RemindButton userId={user.id} year={year} month={month} />}
+                {canAct && user.active && user.id !== s.user.id && <RemindButton userId={user.id} year={year} month={month} />}
               </li>
             ))}
           </ul>

@@ -311,7 +311,7 @@ export function OnboardingWizard({ token }: { token: string }) {
                       <div className="min-w-0">
                         <div className="text-sm font-medium">
                           {DOC_LABELS[kind]}
-                          {required && <span className="text-red-700"> *</span>}
+                          {required && <span className="font-normal text-muted"> · wird gebraucht</span>}
                         </div>
                         {mine.length > 0 && (
                           <ul className="text-xs text-emerald-700 mt-1 space-y-0.5">

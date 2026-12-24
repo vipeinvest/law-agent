@@ -6,8 +6,9 @@ vi.mock('next/headers', () => nextHeadersMock());
 import * as shifts from '@/app/api/admin/shifts/route';
 import * as adopt from '@/app/api/plan/adopt/route';
 import { evaluateUserMonth } from '@/lib/period';
+import { approvePeriod } from '@/lib/periods';
 import { autoAdoptPlans, planForDays, weekPlan } from '@/lib/roster';
-import { addDays, toISODate } from '@/domain/time';
+import { addDays, toISODate, weekStart } from '@/domain/time';
 
 /** Employees see the plan that was last published; what changes afterwards reaches them with the next publication. */
 let b: Bench;
@@ -84,6 +85,97 @@ describe('a published shift that changes', () => {
   });
 });
 
+describe('a change that is not published yet', () => {
+  const actor = { id: null, email: 'test', ip: null };
+  const day = (n: number) => addDays(toISODate(new Date(), 'Europe/Vienna'), n);
+  const auto = () => b.db.query(`update zt_users set employment = employment || '{"autoAdoptPlan":true}' where id = any($1::uuid[])`, [[u, other]]);
+  const booked = async (who = u) => (await b.db.query<{ date: string }>(`select date from zt_time_entries where user_id = $1 and deleted_at is null order by date`, [who])).rows.map((r) => r.date);
+  const publishOf = (d: string, more: object = {}) => post({ action: 'publish', monday: weekStart(d), force: true, ...more });
+
+  it('keeps the night run from booking the shift; published again it is booked at its new place', async () => {
+    await auto();
+    const [gone, moved] = [await save(day(-2), '08:00', '12:00'), await save(day(-3), '08:00', '12:00')];
+    await publishOf(day(-2));
+    await publishOf(day(-3));
+    await post({ action: 'delete', id: gone });
+    await save(day(-4), '08:00', '12:00', { id: moved });
+    expect([(await autoAdoptPlans(b.db)).created, await booked()]).toEqual([0, []]);
+    await publishOf(day(-2));
+    await publishOf(day(-3));
+    expect([(await autoAdoptPlans(b.db)).created, await booked()]).toEqual([1, [day(-4)]]);
+  });
+  it('a shift that was booked and then moved or handed over is open again there', async () => {
+    const [a, c] = [await save(day(-3), '08:00', '12:00'), await save(day(-3), '08:00', '12:00', { userId: other })];
+    await publishOf(day(-3));
+    await b.as(u);
+    expect((await b.call(adopt.POST, { body: { from: day(-3) } })).body.created).toBe(1);
+    await b.as(other);
+    await b.call(adopt.POST, { body: { from: day(-3) } });
+    await b.as(manager);
+    await save(day(-1), '08:00', '12:00', { id: a });
+    await save(day(-2), '08:00', '12:00', { id: c, userId: u });
+    await publishOf(day(-3));
+    await b.as(u);
+    expect((await b.call(adopt.POST, { body: { from: day(-3), to: day(-1) } })).body.created).toBe(2);
+  });
+  it('is checked in the week the shift moves to', async () => {
+    await b.db.query(`insert into zt_absences (org_id, user_id, date_from, date_to, type, status) values ($1,$2,'2027-02-10','2027-02-10','vacation','approved')`, [b.orgId, u]);
+    const id = await save('2027-02-02', '08:00', '12:00');
+    await publish();
+    await save('2027-02-10', '08:00', '12:00', { id });
+    const r = await publish();
+    expect([r.published, r.stopped, r.checks.flatMap((c: { violations: Array<{ code: string }> }) => c.violations.map((v) => v.code))]).toEqual([0, true, ['PLAN_ON_ABSENCE']]);
+  });
+  it('has to be settled before the month is approved', async () => {
+    const [d, last] = ['2026-02-03', '2026-02-10'];
+    await save(last, '08:00', '12:00'); // a draft nobody knows does not matter
+    const id = await save(d, '08:00', '12:00');
+    await publishOf(d);
+    await post({ action: 'delete', id });
+    const approve = async () => approvePeriod(b.db, await b.session(manager), actor, u, 2026, 2);
+    await expect(approve()).rejects.toThrow('unveröffentlichte Änderung am 3.2.2026');
+    await publishOf(d);
+    expect((await approve()).status).toBe('approved');
+  });
+  it('of another team is not shown, and one between two teams is left to an admin', async () => {
+    const otherManager = await b.addUser('manager', 'Vera Zweitteam', { startDate: '2026-01-01' });
+    const id = await save('2027-02-02', '08:00', '16:00', { note: 'intern' });
+    await publish();
+    const owner = await b.addUser('owner', 'Olga Inhaber', { startDate: '2026-01-01' });
+    const theirs = await b.addUser('employee', 'Zoe Zweitteam', { startDate: '2026-01-01' }, otherManager);
+    await b.as(owner);
+    await save('2027-02-02', '08:00', '16:00', { id, userId: theirs });
+    expect((await weekPlan(b.db, await b.session(otherManager), MON)).outdated).toEqual([]);
+    for (const m of [manager, otherManager]) {
+      await b.as(m);
+      expect(await publish()).toMatchObject({ published: 0, foreign: 1 });
+    }
+    await b.db.query(`update zt_users set active = false where id = $1`, [u]);
+    await b.as(owner);
+    expect(await publish()).toMatchObject({ published: 1, foreign: 0 });
+    expect(await plan(theirs)).toEqual(['02 08:00-16:00']);
+  });
+  it('published by an instance of the previous version, a shift that was taken out does not come back', async () => {
+    const id = await save('2027-02-02', '08:00', '16:00');
+    await publish();
+    await post({ action: 'delete', id });
+    await b.db.query(`update zt_shifts set status = 'published' where status = 'draft'`);
+    expect(await plan()).toEqual([]);
+  });
+});
+
+it('a new shift in another week than the published one is named in the mail', async () => {
+  const id = await save('2027-02-02', '08:00', '16:00');
+  await publish();
+  await b.db.query(`delete from zt_mail_log`);
+  await save('2027-02-11', '09:00', '15:00', { id, userId: other });
+  vi.mocked(console.info).mockClear();
+  await publish();
+  const text = vi.mocked(console.info).mock.calls.flat().join('\n');
+  expect((await mails()).length).toBe(2);
+  expect(text).toMatch(/neu für dich geplant:[\s\S]*09:00–15:00/);
+});
+
 it('only people whose plan changed get a mail', async () => {
   const id = await save('2027-02-02', '08:00', '16:00');
   await save('2027-02-02', '08:00', '16:00', { userId: other });
@@ -122,6 +214,24 @@ describe('two shifts on one day', () => {
     expect((await planForDays(b.db, await b.org(), u, day, day, entries))[day].map((p) => [p.start, p.adopted, p.adoptable])).toEqual([['10:00', true, false], ['17:00', false, true]]);
     await b.as(u);
     expect((await b.call(adopt.POST, { body: { from: day } })).body).toEqual({ created: 1, skipped: 1 });
+  });
+  it('the night run leaves a night shift alone that still runs', async () => {
+    await b.db.query(`update zt_users set employment = employment || '{"autoAdoptPlan":true}' where id = $1`, [u]);
+    await b.db.query(`insert into zt_shifts (org_id, user_id, date, start_time, end_time, status) values ($1,$2,'2026-12-01','22:00','06:00','published')`, [b.orgId, u]);
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-02T02:45:00Z') }); // 03:45
+    try {
+      expect((await autoAdoptPlans(b.db)).created).toBe(0);
+      vi.setSystemTime(new Date('2026-12-03T02:45:00Z'));
+      expect((await autoAdoptPlans(b.db)).created).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it('the night run books the second one when the first was taken over by hand', async () => {
+    await b.db.query(`update zt_users set employment = employment || '{"autoAdoptPlan":true}' where id = $1`, [u]);
+    await both();
+    await b.db.query(`with e as (insert into zt_time_entries (org_id, user_id, date, start_at, end_at, source, created_by) values ($1,$2,$3::date, ($3 || ' 10:00')::timestamp at time zone 'Europe/Vienna', ($3 || ' 14:00')::timestamp at time zone 'Europe/Vienna', 'plan', $2) returning id) update zt_shifts set adopted_entry_id = (select id from e) where user_id = $2 and start_time = '10:00'`, [b.orgId, u, day]);
+    expect((await autoAdoptPlans(b.db)).created).toBe(1);
   });
   it('the night run books both or, once something is booked by hand, none', async () => {
     await b.db.query(`update zt_users set employment = employment || '{"autoAdoptPlan":true}' where id = any($1::uuid[])`, [[u, other]]);

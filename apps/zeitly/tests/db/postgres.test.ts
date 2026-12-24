@@ -4,6 +4,8 @@ import { migrate } from '@/db/migrate';
 import { MIGRATIONS } from '@/db/migrations';
 import { runTimerAction, type TimerActionBody } from '@/lib/timer-actions';
 import { stopTimer } from '@/lib/timer';
+import { publishWeek } from '@/lib/roster';
+import { withUserLock } from '@/lib/locks';
 import type { Session } from '@/lib/auth';
 
 /**
@@ -85,4 +87,30 @@ describe.skipIf(!SERVER)('the same clock from several devices at the same moment
       }
     });
   }, 30_000);
+});
+
+describe.skipIf(!SERVER)('a shift that changes while the week is being published on Postgres', () => {
+  it('is checked as it is when it goes live', async () => {
+    await withDatabase(async (url) => {
+      const db = await createDb({ kind: 'pg', url });
+      try {
+        await migrate(db);
+        const org = (await db.query(`insert into zt_orgs (slug, name) values ('probe', 'Probe') returning *`)).rows[0];
+        const user = (await db.query(`insert into zt_users (org_id, email, name, role, employment) values ($1, 'a@example.at', 'Anna', 'owner', '{"startDate":"2026-01-01"}') returning *`, [org.id])).rows[0];
+        const s = { user, org, sessionId: 'test' } as unknown as Session;
+        const actor = { id: user.id as string, email: 'a@example.at', ip: null };
+        await db.query(`insert into zt_shifts (org_id, user_id, date, start_time, end_time, break_minutes) values ($1,$2,'2027-02-02','08:00','14:00',0), ($1,$2,'2027-02-03','08:00','14:00',0)`, [org.id, user.id]);
+        let publishing: ReturnType<typeof publishWeek> | undefined;
+        await withUserLock(db, user.id as string, async (c) => {
+          publishing = publishWeek(db, s, actor, '2027-02-01', { notify: false });
+          await new Promise((r) => setTimeout(r, 300)); // it has read the plan and waits for this person
+          await c.query(`update zt_shifts set start_time = '19:00', end_time = '01:00' where date = '2027-02-02'`);
+        });
+        const r = await publishing!;
+        expect([r.stopped, r.published, r.checks.flatMap((k) => k.violations).length > 0]).toEqual([true, 0, true]);
+      } finally {
+        await db.close();
+      }
+    });
+  });
 });

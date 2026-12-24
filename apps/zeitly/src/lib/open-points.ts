@@ -23,12 +23,13 @@ export function openRequests(db: DbClient, orgId: string, year: number, month: n
 }
 
 /** Days of an unapproved month that still need a booking or an absence; not the day of a clock that still runs. */
-export function missingOf(e: Pick<EvaluatedPeriod, 'summary' | 'period' | 'user' | 'org'>, requests: AbsenceRow[], clock?: Pick<TimerRow, 'started_at'> | null): ISODate[] {
+export function missingOf(e: Pick<EvaluatedPeriod, 'summary' | 'period' | 'user' | 'org' | 'employment'>, requests: AbsenceRow[], clock?: Pick<TimerRow, 'started_at'> | null): ISODate[] {
   if (isFrozenStatus(e.period?.status)) return [];
   const own = requests.filter((r) => r.user_id === e.user.id && !r.half_day).map((r) => ({ from: r.date_from, to: r.date_to }));
   const tz = e.org.time_zone;
   const running = clock ? toISODate(clock.started_at, tz) : null;
-  return missingDays(e.summary.days, toISODate(new Date(), tz), own).filter((d) => d !== running);
+  const first = accountFrom(e.employment, e.user.created_at);
+  return missingDays(e.summary.days, toISODate(new Date(), tz), own).filter((d) => d >= first && d !== running);
 }
 
 export const isForgotten = (t: Pick<TimerRow, 'started_at' | 'type'>) => Date.now() - new Date(t.started_at).getTime() > maxClockMinutes(t.type) * 60_000;
@@ -64,7 +65,7 @@ export async function olderOpenMonths(db: DbClient, s: Session, users: UserRow[]
     const open = months.filter(([y, m]) => {
       const key = `${user.id}:${monthKey(y, m)}`;
       const { from: first, to: last } = monthRange(y, m);
-      return !done.has(key) && (has.has(key) || (emp.recordsTime !== false && user.role !== 'payroll' && start <= last && (emp.endDate ?? '9999') >= first));
+      return !done.has(key) && (has.has(key) || (emp.recordsTime !== false && user.role !== 'payroll' && start <= last && (emp.endDate ?? (user.active ? '9999' : '')) >= first));
     });
     return open.length ? [{ user, months: open }] : [];
   });

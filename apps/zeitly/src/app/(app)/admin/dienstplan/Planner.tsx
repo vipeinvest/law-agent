@@ -140,7 +140,7 @@ export function Planner({ monday, days, today, users, shifts, outdated, drafts, 
       setMsg({ ok: false, text: `Noch nicht veröffentlicht: ${illegal ? 'Der Plan verletzt gesetzliche Grenzen' : 'Es gibt offene Hinweise'} (siehe Prüfung). Korrigieren oder bewusst „trotzdem veröffentlichen“.` });
       return;
     }
-    setMsg({ ok: true, text: `${d.published} Schichten veröffentlicht${d.removed ? `, ${d.removed} entfernt` : ''}. Wer betroffen ist, wurde per Mail informiert.${lockedHint(d.locked)}` });
+    setMsg({ ok: true, text: `${d.published} Schichten veröffentlicht${d.removed ? `, ${d.removed} entfernt` : ''}. ${d.notSent.length ? `Die E-Mail an ${d.notSent.join(', ')} konnte nicht gesendet werden, bitte selbst Bescheid geben.` : d.published + d.removed ? 'Wer betroffen ist, wurde per Mail informiert.' : ''}${lockedHint(d.locked)}${d.foreign ? ` ${d.foreign} ausgelassen, weil ein anderes Team beteiligt ist. Das kann ein Admin veröffentlichen.` : ''}` });
     setChecks(null);
     router.refresh();
   }

@@ -117,7 +117,8 @@ export async function stopTimer(db: DbClient, s: Session, actor: AuditActor, at?
     breakMinutes = Math.min(breakMinutes, minutesBetween(t.started_at, endAt));
     const own = finalNote !== undefined ? finalNote : t.note;
     // the person sees in the booking who entered the end
-    const note = by ? [own, `Ende eingetragen von ${s.user.name}: ${by.reason}`].filter(Boolean).join(' · ').slice(0, 500) : own;
+    const entered = by && `Ende eingetragen von ${s.user.name}: ${by.reason}`;
+    const note = entered ? [own?.slice(0, Math.max(0, 497 - entered.length)), entered].filter(Boolean).join(' · ') : own;
     const row = await insertEntry(c, s.org.id, userId, s.user.id, { type: t.type, location: t.location, projectId: t.project_id, note, source: by ? 'correction' : 'timer', durationMinutes: null, date, startAt: t.started_at, endAt, breakMinutes });
     await c.query(`delete from zt_timers where user_id = $1`, [userId]);
     await audit(c, actor, s.org.id, 'timer.stop', 'timer', userId, t, { endAt, entryIds: [row.id], reason: by?.reason });

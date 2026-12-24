@@ -65,6 +65,13 @@ describe('missing days', () => {
     expect((await period({ action: 'submit', note: 'Gleittag' })).body.period.employee_note).toBe('Gleittag');
     expect((await missing()).days).toEqual(['2026-10-01']);
   });
+  it('without a start date nothing is missing before the person was created, and nothing is open after somebody has left', async () => {
+    await b.db.query(`update zt_users set employment = employment - 'startDate', created_at = '2026-10-14T08:00:00Z' where id = $1`, [u]);
+    expect((await missing()).days[0]).toBe('2026-10-14');
+    await b.db.query(`update zt_users set active = false, created_at = '2026-08-03T08:00:00Z' where id = $1`, [u]);
+    await b.entry(u, '2026-08-04', '08:00', '12:00');
+    expect((await olderOpenMonths(b.db, await b.session(owner), [await b.user(u)], 2026, 11)).map((x) => x.months)).toEqual([[[2026, 8]]]);
+  });
   it('older open months are listed, closed ones and those before the start are not', async () => {
     vi.setSystemTime(new Date('2027-01-04T09:00:00Z'));
     try {
@@ -126,6 +133,12 @@ describe('a manager ends a forgotten clock', () => {
     expect(rows[0]).toMatchObject({ date: '2026-10-30', source: 'correction', note: 'Ende eingetragen von Nina Leitung: laut Telefonat' });
     expect(new Date(rows[0].end_at).toISOString()).toBe('2026-10-30T16:00:00.000Z');
     expect((await end()).status).toBe(409);
+  });
+  it('keeps the manager\'s entry whole when the person\'s own note is long', async () => {
+    await b.db.query(`update zt_timers set note = $2 where user_id = $1`, [u, 'x'.repeat(500)]);
+    expect((await end()).status).toBe(200);
+    const { note } = (await b.db.query<{ note: string }>(`select note from zt_time_entries where user_id = $1`, [u])).rows[0];
+    expect([note.length, note.endsWith('Ende eingetragen von Nina Leitung: laut Telefonat')]).toEqual([500, true]);
   });
   it('needs a reason and a plausible end, and never touches another clock', async () => {
     expect((await end({ reason: '' })).status).toBe(400);

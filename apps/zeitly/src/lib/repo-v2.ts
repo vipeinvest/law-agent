@@ -66,6 +66,8 @@ export interface ShiftRow {
   published: ShiftVersion | null;
   /** Taken out by the manager; ends with the next publication. */
   removed: boolean;
+  /** Only from listPublishedShifts: the manager has changed or taken out this shift since. */
+  pending?: boolean;
 }
 export interface ShiftTemplateRow {
   id: string;
@@ -195,11 +197,19 @@ export async function listShifts(db: DbClient, orgId: string, from: string, to: 
 }
 /** The plan employees know: the version last published, whatever was changed since. */
 export async function listPublishedShifts(db: DbClient, orgId: string, from: string, to: string, userId?: string): Promise<ShiftRow[]> {
-  const { rows } = await db.query<ShiftRow>(`select ${SHIFT_COLS} from zt_shifts where org_id = $1 and deleted_at is null and ((status = 'published' and date between $2::date and $3::date) or (status = 'draft' and published->>'date' between $2::text and $3::text))`, [orgId, from, to]);
+  const params: unknown[] = [orgId, from, to];
+  if (userId) params.push(userId);
+  // `not removed`: during a rolling update an instance of the previous version may publish a shift that was taken out
+  const { rows } = await db.query<ShiftRow>(
+    `select ${SHIFT_COLS} from zt_shifts where org_id = $1 and deleted_at is null
+     and ((status = 'published' and not removed and date between $2::date and $3::date) or (status = 'draft' and published->>'date' between $2::text and $3::text))
+     ${userId ? `and (user_id = $4::uuid or published->>'userId' = $4::uuid::text)` : ''}`,
+    params,
+  );
   return rows
     .map((r): ShiftRow => {
       const p = r.status === 'draft' ? r.published : null;
-      return p ? { ...r, user_id: p.userId, date: p.date, start_time: p.start, end_time: p.end, break_minutes: p.breakMinutes, location: p.location, project_id: p.projectId, note: p.note, status: 'published' } : r;
+      return p ? { ...r, user_id: p.userId, date: p.date, start_time: p.start, end_time: p.end, break_minutes: p.breakMinutes, location: p.location, project_id: p.projectId, note: p.note, status: 'published', pending: true } : r;
     })
     .filter((r) => !userId || r.user_id === userId)
     .sort((a, b) => (a.date + a.start_time < b.date + b.start_time ? -1 : 1));

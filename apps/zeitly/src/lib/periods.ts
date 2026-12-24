@@ -9,6 +9,7 @@ import { buildSnapshot, ensureSnapshot, evaluateLive, evaluateMonth, getTerms, m
 import { getPeriod, getTimer, isFrozenStatus, listAbsences, listProjects, PERIOD_COLS, visibleUsers, type PeriodRow, type TimerRow } from './repo';
 import { compactSummary, snapshotDifferences, termsOf, type SnapshotDifference } from './snapshot';
 import { missingOf, openRequests, reviewReasons } from './open-points';
+import { listPendingShifts } from './repo-v2';
 import { assertCanManage } from './team';
 import type { PeriodSummary } from '@/domain/types';
 import { toISODate, monthRange } from '@/domain/time';
@@ -31,6 +32,15 @@ async function assertNoOpenRequest(db: DbClient, orgId: string, userId: string, 
   if (!r) return;
   const when = r.date_from === r.date_to ? `am ${fmtDate(r.date_from)}` : `vom ${fmtDate(r.date_from)} bis ${fmtDate(r.date_to)}`;
   throw new ApiError(409, `Es gibt noch einen offenen Antrag (${ABSENCE_LABELS[r.type]}) ${when}. Bitte zuerst genehmigen oder ablehnen.`);
+}
+
+/** Once the month is closed, a changed shift could neither be published nor taken back. */
+async function assertPlanPublished(db: DbClient, orgId: string, userId: string, year: number, month: number): Promise<void> {
+  const { from, to } = monthRange(year, month);
+  const within = (who: string, date: string) => who === userId && date >= from && date <= to;
+  const x = (await listPendingShifts(db, orgId, from, to)).find((r) => r.published && (within(r.published.userId, r.published.date) || (!r.removed && within(r.user_id, r.date))));
+  if (!x) return;
+  throw new ApiError(409, `Im Dienstplan gibt es noch eine unveröffentlichte Änderung am ${fmtDate(within(x.published!.userId, x.published!.date) ? x.published!.date : x.date)}. Bitte zuerst veröffentlichen oder zurücknehmen.`);
 }
 
 function assertComplete(summary: PeriodSummary): void {
@@ -79,6 +89,7 @@ export async function approvePeriod(db: DbClient, s: Session, actor: AuditActor,
     if (existing && isFrozenStatus(existing.status)) throw new ApiError(409, 'Der Monat ist bereits freigegeben.');
     await assertNoRunningClock(c, s, userId, year, month);
     await assertNoOpenRequest(c, s.org.id, userId, year, month);
+    await assertPlanPublished(c, s.org.id, userId, year, month);
     // managers may approve directly (e.g. employee without own login): then there is no submission on record
     const evaluated = await evaluateLive(c, s.org, user, year, month, existing, await listProjects(c, s.org.id, false));
     const { summary } = evaluated;
