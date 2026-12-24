@@ -38,7 +38,12 @@ export function handler(fn: (req: Request, ctx: { params: Record<string, string>
     try {
       return await fn(req, ctx);
     } catch (e) {
-      if (e instanceof ApiError) return fail(e.status, e.message, e.details);
+      if (e instanceof ApiError) {
+        const res = fail(e.status, e.message, e.details);
+        const wait = (e.details as { retryAfterSeconds?: number } | undefined)?.retryAfterSeconds;
+        if (e.status === 429 && wait) res.headers.set('retry-after', String(wait));
+        return res;
+      }
       console.error('[api]', req.method, new URL(req.url).pathname, e);
       return fail(500, 'Interner Fehler.');
     }

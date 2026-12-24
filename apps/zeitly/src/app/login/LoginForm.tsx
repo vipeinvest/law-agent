@@ -10,6 +10,7 @@ export function LoginForm({ orgSlug, next, demoAccounts }: { orgSlug: string | n
   const [step, setStep] = useState<'email' | 'code'>('email');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [limited, setLimited] = useState(false);
   const [demoCode, setDemoCode] = useState<string | null>(null);
 
   async function requestCode(e?: FormEvent) {
@@ -19,6 +20,7 @@ export function LoginForm({ orgSlug, next, demoAccounts }: { orgSlug: string | n
     try {
       const res = await fetch('/api/auth/request', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email }) });
       const data = await res.json();
+      setLimited(res.status === 429);
       if (!res.ok) throw new Error(data.error || 'Fehler');
       setDemoCode(data.demoCode ?? null);
       setStep('code');
@@ -60,6 +62,11 @@ export function LoginForm({ orgSlug, next, demoAccounts }: { orgSlug: string | n
           <button className="btn-primary w-full" disabled={busy || !email}>
             {busy ? <Spinner /> : 'Code anfordern'}
           </button>
+          {limited && (
+            <button type="button" className="text-sm text-muted underline w-full" onClick={() => { setError(null); setStep('code'); }}>
+              Ich habe schon einen Code
+            </button>
+          )}
           {demoAccounts.length > 0 && (
             <details className="text-sm">
               <summary className="cursor-pointer text-muted">Demo-Konten anzeigen</summary>
@@ -97,7 +104,7 @@ export function LoginForm({ orgSlug, next, demoAccounts }: { orgSlug: string | n
             {busy ? <Spinner /> : 'Anmelden'}
           </button>
           <div className="flex justify-between text-sm">
-            <button type="button" className="text-muted underline" onClick={() => setStep('email')}>
+            <button type="button" className="text-muted underline" onClick={() => { setError(null); setLimited(false); setStep('email'); }}>
               Andere E-Mail
             </button>
             <button type="button" className="text-muted underline" onClick={() => requestCode()} disabled={busy}>

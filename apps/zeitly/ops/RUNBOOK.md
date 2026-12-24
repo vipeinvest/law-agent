@@ -75,7 +75,20 @@ ssh root@<traefik-vps> 'cd /opt/zeitly && ./ops/deploy.sh'
 
 ## 6. Sicherheit
 
-- Login nur per E-Mail-Einmalcode (6 Stellen, 10 min, max. 5 Versuche, Rate-Limit je E-Mail/IP); Sitzungen 30 Tage, httpOnly/SameSite=Lax/Secure.
+- Login nur per E-Mail-Einmalcode (6 Stellen, 10 min, max. 5 Versuche); Sitzungen 30 Tage, httpOnly/SameSite=Lax/Secure. Ohne `RESEND_API_KEY` antwortet die Anmeldung mit 503; angezeigt wird ein Code nur im Demo-Modus (`ZEITLY_DEMO=1`).
+- Grenzen beim Login (`LIMITS` in `src/lib/auth.ts`, Zähler in `zt_rate_limits`). Wer sie erreicht, bekommt HTTP 429 mit Wartezeit, bei unbekannten Adressen genauso:
+
+  | Was | je Internetanschluss | je E-Mail von einem Anschluss | je E-Mail insgesamt |
+  |---|---|---|---|
+  | Code anfordern | 200 / h | 5 / 15 min | 20 / h |
+  | falscher Code | 100 / h | 15 / 6 h | 60 / 24 h |
+
+  Ein Büro mit vielen Personen hinter einem Anschluss passt hinein. „Insgesamt“ gilt nicht an Anschlüssen, an denen sich die Person schon angemeldet hat. Falsche Codes stehen im Protokoll als „Anmeldung fehlgeschlagen“. Sperre von Hand aufheben: `delete from zt_rate_limits;`
+- **Client-Adresse (`TRUSTED_PROXY_COUNT`):** Die App nimmt aus `X-Forwarded-For` nur den Eintrag, den der eigene Proxy geschrieben hat, von rechts gezählt.
+  - `1` (Standard): Traefik allein, wie in `docker-compose.yml`. Das ist immer fälschungssicher. Steht Cloudflare davor (Proxy orange), sieht die App damit nur die Cloudflare-Adresse, die sich viele Kund:innen teilen.
+  - `2`: Cloudflare → Traefik. Vorher in der statischen Traefik-Konfiguration nur die Cloudflare-Netze (https://www.cloudflare.com/ips/) als vertrauenswürdig eintragen: `--entrypoints.websecure.forwardedHeaders.trustedIPs=<Netze>`. Nie `forwardedHeaders.insecure=true` verwenden, sonst kann der Eintrag gefälscht werden.
+  - `0`: kein Proxy; es wird keine Adresse verwendet.
+  - Prüfen: anmelden, dann Admin → Protokoll. In der Spalte IP muss die eigene öffentliche Adresse stehen.
 - CSP, HSTS, X-Frame-Options DENY, keine Third-Party-Skripte, keine Tracker.
 - Rollen: owner/admin/manager/payroll/employee; serverseitige Prüfung in jeder Route; Mitarbeiter sehen nur eigene Daten.
 - Alle schreibenden Aktionen im Audit-Log (`zt_audit_log`, append-only aus Sicht der App).

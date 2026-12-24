@@ -7,6 +7,7 @@ export const dynamic = 'force-dynamic';
 
 const ACTION_LABELS: Record<string, string> = {
   login: 'Anmeldung',
+  'login.failed': 'Anmeldung fehlgeschlagen',
   'entry.create': 'Buchung angelegt',
   'entry.update': 'Buchung geändert',
   'entry.delete': 'Buchung gelöscht',
