@@ -67,7 +67,7 @@ export function ApiKeysPanel({ isOwner, apiBase, timeZone }: { isOwner: boolean;
         <KeyRound className="w-4 h-4" /> Schnittstelle Lohnverrechnung / Buchhaltung (API)
       </h2>
       <p className="text-sm text-muted mb-3">
-        Lesender Zugriff für Steuerberatung oder Lohnsoftware per REST-API (JSON). Endpunkte: <code className="text-xs">{apiBase}/api/v1/payroll/&#123;jahr&#125;/&#123;monat&#125;</code>, <code className="text-xs">/employees</code>, <code className="text-xs">/time-entries</code>, <code className="text-xs">/absences</code>, <code className="text-xs">/shifts</code>. Authentifizierung mit <code className="text-xs">Authorization: Bearer &lt;Schlüssel&gt;</code>. Dokumentation: <code className="text-xs">ops/API.md</code>. Jeder Zugriff wird protokolliert; Schlüssel können jederzeit widerrufen werden.
+        Lesender Zugriff für Steuerberatung oder Lohnsoftware per REST-API (JSON). Endpunkte: <code className="text-xs break-all">{apiBase}/api/v1/payroll/&#123;jahr&#125;/&#123;monat&#125;</code>, <code className="text-xs">/employees</code>, <code className="text-xs">/time-entries</code>, <code className="text-xs">/absences</code>, <code className="text-xs">/shifts</code>. Authentifizierung mit <code className="text-xs">Authorization: Bearer &lt;Schlüssel&gt;</code>. Dokumentation: <code className="text-xs">ops/API.md</code>. Jeder Zugriff wird protokolliert; Schlüssel können jederzeit widerrufen werden.
       </p>
       {!keys ? (
         <Spinner />

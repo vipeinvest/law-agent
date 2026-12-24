@@ -27,7 +27,7 @@ async function login(page: Page, email: string) {
   const code = (await page.getByTestId('demo-code').textContent())!.match(/\d{6}/)![0];
   await page.getByLabel('6-stelliger Code').fill(code);
   await page.getByRole('button', { name: 'Anmelden' }).click();
-  await page.waitForURL(/\/(app|admin)/);
+  await page.waitForURL((u) => /^\/(app|admin)/.test(u.pathname));
 }
 
 let ownerState: Awaited<ReturnType<BrowserContext['storageState']>>;
@@ -54,7 +54,7 @@ async function ownerContext(browser: Browser, viewport = { width: 390, height: 8
 
 async function createPerson(browser: Browser, name: string, employment: Record<string, unknown> = {}): Promise<{ id: string; email: string }> {
   const ctx = await ownerContext(browser);
-  const email = `handy.${process.pid}.${Date.now()}.${++seq}@steinerfood.com`;
+  const email = `handy.testperson.${process.pid}.${Date.now()}.${++seq}@steinerfood.com`;
   const res = await ctx.request.post('/api/admin/users', { data: { email, name, role: 'employee', personnelNo: null, managerId: null, sendInvite: false, sendOnboarding: false, employment: { ...EMPLOYMENT, ...employment } } });
   expect(res.status(), await res.text()).toBe(201);
   const id = (await res.json()).user.id as string;

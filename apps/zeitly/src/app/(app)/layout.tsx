@@ -40,7 +40,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
           {children}
         </main>
       </div>
-      <BottomNav items={items} />
+      <BottomNav items={items} more={inAdmin && manager} switchTo={switchTo} />
       <PwaRegister userId={s.user.id} />
     </div>
   );

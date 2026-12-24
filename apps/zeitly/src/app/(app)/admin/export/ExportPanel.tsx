@@ -29,11 +29,11 @@ export function ExportPanel({ year, month, payrollEmail, employees }: { year: nu
 
   return (
     <div className="grid lg:grid-cols-2 gap-4">
-      <section className="card p-4 sm:p-5">
-        <div className="flex items-center justify-between mb-3">
+      <section className="card p-4 sm:p-5 min-w-0">
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
           <h2 className="font-semibold">Dateien herunterladen</h2>
-          <form className="flex items-center gap-1" action="/admin/export">
-            <input type="month" name="m" className="input btn-sm" defaultValue={`${year}-${String(month).padStart(2, '0')}`} />
+          <form className="flex items-center gap-1 min-w-0" action="/admin/export">
+            <input type="month" name="m" className="input btn-sm min-w-0" aria-label="Monat" defaultValue={`${year}-${String(month).padStart(2, '0')}`} />
             <button className="btn-ghost btn-sm">Wechseln</button>
           </form>
         </div>
@@ -43,7 +43,7 @@ export function ExportPanel({ year, month, payrollEmail, employees }: { year: nu
               <div className="font-medium">Lohnverrechnung (Excel)</div>
               <div className="text-xs text-muted">Übersicht je Person, Lohnarten-Import, Tage, Buchungen</div>
             </div>
-            <a className="btn-secondary btn-sm" href={`/api/export/payroll?${q}&format=xlsx`}>
+            <a className="btn-secondary btn-sm shrink-0" href={`/api/export/payroll?${q}&format=xlsx`}>
               <Download className="w-4 h-4" /> XLSX
             </a>
           </li>
@@ -52,7 +52,7 @@ export function ExportPanel({ year, month, payrollEmail, employees }: { year: nu
               <div className="font-medium">Lohnarten (CSV)</div>
               <div className="text-xs text-muted">Langformat, Semikolon, für Import in LV-Systeme</div>
             </div>
-            <a className="btn-secondary btn-sm" href={`/api/export/payroll?${q}&format=csv`}>
+            <a className="btn-secondary btn-sm shrink-0" href={`/api/export/payroll?${q}&format=csv`}>
               <Download className="w-4 h-4" /> CSV
             </a>
           </li>
@@ -61,7 +61,7 @@ export function ExportPanel({ year, month, payrollEmail, employees }: { year: nu
               <div className="font-medium">Arbeitszeitnachweise (PDF)</div>
               <div className="text-xs text-muted">Ein PDF, alle Mitarbeiter:innen, § 26 AZG, mit Unterschriftsfeldern</div>
             </div>
-            <a className="btn-secondary btn-sm" href={`/api/export/journal?${q}&all=1`}>
+            <a className="btn-secondary btn-sm shrink-0" href={`/api/export/journal?${q}&all=1`}>
               <Download className="w-4 h-4" /> PDF
             </a>
           </li>
@@ -70,13 +70,13 @@ export function ExportPanel({ year, month, payrollEmail, employees }: { year: nu
               <div className="font-medium">Projekte & Kostenstellen (Excel)</div>
               <div className="text-xs text-muted">Stunden je Projekt, Projekt × Mitarbeiter, Arbeitsorte</div>
             </div>
-            <a className="btn-secondary btn-sm" href={`/api/export/payroll?${q}&format=projects`}>
+            <a className="btn-secondary btn-sm shrink-0" href={`/api/export/payroll?${q}&format=projects`}>
               <Download className="w-4 h-4" /> XLSX
             </a>
           </li>
         </ul>
       </section>
-      <section className="card p-4 sm:p-5">
+      <section className="card p-4 sm:p-5 min-w-0">
         <h2 className="font-semibold mb-1">An die Lohnverrechnung senden</h2>
         <p className="text-sm text-muted mb-3">Versendet Excel + PDF per E-Mail und markiert freigegebene Monate als exportiert.</p>
         {notApproved > 0 && <p className="text-sm text-amber-800 bg-amber-50 rounded-lg p-2 mb-3">{notApproved} Monat(e) noch nicht freigegeben – Werte können sich noch ändern. Empfehlung: zuerst unter „Freigaben“ prüfen.</p>}

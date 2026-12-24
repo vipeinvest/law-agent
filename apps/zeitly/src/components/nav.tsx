@@ -2,8 +2,8 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import clsx from 'clsx';
-import { CalendarClock, CalendarDays, CalendarRange, ClipboardCheck, Clock, Download, FileSpreadsheet, FolderKanban, LayoutDashboard, LogOut, Palmtree, Settings, ShieldCheck, UserRound, Users } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { CalendarClock, CalendarDays, CalendarRange, ClipboardCheck, Clock, Download, FileSpreadsheet, FolderKanban, LayoutDashboard, LogOut, Menu, Palmtree, Settings, ShieldCheck, UserRound, Users } from 'lucide-react';
+import { useEffect, useState, type ReactNode } from 'react';
 
 import type { NavItem } from './nav-items';
 const ICONS = { clock: Clock, week: CalendarRange, month: CalendarDays, palm: Palmtree, user: UserRound, dash: LayoutDashboard, users: Users, approvals: ClipboardCheck, projects: FolderKanban, export: Download, import: FileSpreadsheet, settings: Settings, audit: ShieldCheck, plan: CalendarClock };
@@ -49,27 +49,79 @@ export function SideNav({ items, brand, user, switchTo }: { items: NavItem[]; br
   );
 }
 
-export function BottomNav({ items }: { items: NavItem[] }) {
+const TAB = 'w-full flex flex-col items-center justify-center gap-0.5 py-2 text-[11px] font-medium relative';
+
+/** Phone navigation. With `more` it shows four items and opens the rest, the area switch and the logout as a sheet. */
+export function BottomNav({ items, more, switchTo }: { items: NavItem[]; more?: boolean; switchTo?: { href: string; label: string } }) {
   const pathname = usePathname();
-  const shown = items.slice(0, 5);
+  const [open, setOpen] = useState(false);
+  const shown = more ? items.slice(0, 4) : items.slice(0, 5);
+  const rest = more ? items.slice(4) : [];
+  const restActive = rest.some((it) => isActive(pathname, it.href));
+  const restBadge = rest.reduce((n, it) => n + (it.badge ?? 0), 0);
+  useEffect(() => setOpen(false), [pathname]);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
+    window.addEventListener('keydown', close);
+    return () => window.removeEventListener('keydown', close);
+  }, [open]);
+  const row = 'w-full flex items-center gap-3 px-3 min-h-12 rounded-lg text-sm font-medium';
   return (
-    <nav className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-card border-t border-line safe-bottom no-print">
-      <ul className="grid" style={{ gridTemplateColumns: `repeat(${shown.length}, minmax(0, 1fr))` }}>
-        {shown.map((it) => {
-          const Icon = ICONS[it.icon];
-          const active = isActive(pathname, it.href);
-          return (
-            <li key={it.href}>
-              <Link href={it.href} className={clsx('flex flex-col items-center justify-center gap-0.5 py-2 text-[11px] font-medium relative', active ? 'text-brand' : 'text-muted')}>
-                <Icon className="w-5 h-5" />
-                {it.label}
-                {it.badge ? <span className="absolute top-1 right-1/4 badge bg-accent text-white px-1.5">{it.badge}</span> : null}
+    <>
+      {open && (
+        <div className="md:hidden fixed inset-0 z-20 bg-black/40 flex flex-col justify-end no-print" onClick={() => setOpen(false)}>
+          <div role="dialog" aria-modal="true" aria-label="Weitere Bereiche" className="bg-card rounded-t-2xl p-3 pb-20 max-h-[85dvh] overflow-auto" onClick={(e) => e.stopPropagation()}>
+            {rest.map((it) => {
+              const Icon = ICONS[it.icon];
+              return (
+                <Link key={it.href} href={it.href} onClick={() => setOpen(false)} className={clsx(row, isActive(pathname, it.href) ? 'bg-brand-soft text-brand' : 'text-ink')}>
+                  <Icon className="w-5 h-5" />
+                  <span className="flex-1">{it.label}</span>
+                  {it.badge ? <span className="badge bg-accent text-white">{it.badge}</span> : null}
+                </Link>
+              );
+            })}
+            {switchTo && (
+              <Link href={switchTo.href} onClick={() => setOpen(false)} className={clsx(row, 'text-ink')}>
+                <Clock className="w-5 h-5" /> {switchTo.label}
               </Link>
+            )}
+            <form action="/api/auth/logout" method="post" className="border-t border-line mt-2 pt-2">
+              <button className={clsx(row, 'text-muted')}>
+                <LogOut className="w-5 h-5" /> Abmelden
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+      <nav aria-label="Hauptmenü" className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-card border-t border-line safe-bottom no-print">
+        <ul className="grid" style={{ gridTemplateColumns: `repeat(${shown.length + (more ? 1 : 0)}, minmax(0, 1fr))` }}>
+          {shown.map((it) => {
+            const Icon = ICONS[it.icon];
+            const active = isActive(pathname, it.href);
+            return (
+              <li key={it.href}>
+                <Link href={it.href} onClick={() => setOpen(false)} className={clsx(TAB, active ? 'text-brand' : 'text-muted')}>
+                  <Icon className="w-5 h-5" />
+                  {it.label}
+                  {it.badge ? <span className="absolute top-1 right-1/4 badge bg-accent text-white px-1.5">{it.badge}</span> : null}
+                </Link>
+              </li>
+            );
+          })}
+          {more && (
+            <li>
+              <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} aria-haspopup="dialog" className={clsx(TAB, open || restActive ? 'text-brand' : 'text-muted')}>
+                <Menu className="w-5 h-5" />
+                Mehr
+                {restBadge ? <span className="absolute top-1 right-1/4 badge bg-accent text-white px-1.5">{restBadge}</span> : null}
+              </button>
             </li>
-          );
-        })}
-      </ul>
-    </nav>
+          )}
+        </ul>
+      </nav>
+    </>
   );
 }
 
