@@ -54,10 +54,10 @@ async function createPg(url: string): Promise<Db> {
     ...wrap((t, p) => pool.query(t, p)),
     async tx(fn) {
       const client = await pool.connect();
+      // one connection runs one query at a time: queue the ones a caller starts in parallel
+      let last: Promise<unknown> = Promise.resolve();
       try {
         await client.query('begin');
-        // one connection runs one query at a time: queue the ones a caller starts in parallel
-        let last: Promise<unknown> = Promise.resolve();
         const queued = (t: string, p?: unknown[]) => {
           const run = last.then(() => client.query(t, p));
           last = run.catch(() => undefined);
@@ -67,6 +67,7 @@ async function createPg(url: string): Promise<Db> {
         await client.query('commit');
         return result;
       } catch (e) {
+        await last; // queries still queued belong to this transaction
         await client.query('rollback').catch(() => undefined);
         throw e;
       } finally {

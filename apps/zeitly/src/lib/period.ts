@@ -65,6 +65,7 @@ type ChainRow = Pick<PeriodRow, 'id' | 'year' | 'month' | 'status' | 'balance_st
  *  - months that were never closed although a later one is keep the value the later approval was based on.
  * If a corrected month changes the sum, closed months in between keep their figures and the first month after them
  * carries the difference ("Korrektur Vormonate").
+ * If records at the beginning were deleted after the retention period, the chain starts with the first month still there.
  */
 export async function openingBalance(db: DbClient, org: OrgRow, user: UserRow, year: number, month: number): Promise<OpeningBalance> {
   let rows = await chainRows(db, org.id, user.id, year, month);
@@ -85,6 +86,10 @@ export async function openingBalance(db: DbClient, org: OrgRow, user: UserRow, y
   let [cy, cm] = startMonth(emp.startDate, user.created_at);
   const firstRow = rows.find((r) => r.status !== 'open');
   if (firstRow && ym(firstRow.year, firstRow.month) < ym(cy, cm)) [cy, cm] = [firstRow.year, firstRow.month];
+  if (firstRow && historyDeleted([cy, cm], firstRow, lastYm, assumed)) {
+    [cy, cm] = [firstRow.year, firstRow.month];
+    balance = firstRow.balance_start;
+  }
   let guard = 0;
   while (ym(cy, cm) < ym(year, month)) {
     const row = byMonth.get(ym(cy, cm));
@@ -104,6 +109,13 @@ export async function openingBalance(db: DbClient, org: OrgRow, user: UserRow, y
   }
   const [py, pm] = prevMonth(year, month);
   return { minutes: balance, correction: last && lastYm === ym(py, pm) ? correction : 0, openMonths };
+}
+
+/** A closed month records every unclosed month before it, so a month with neither a row nor a record was closed and deleted later. */
+function historyDeleted(start: [number, number], firstRow: ChainRow, lastYm: number, recorded: Record<string, number>): boolean {
+  const first = ym(firstRow.year, firstRow.month);
+  for (let [y, m] = start; ym(y, m) < first && ym(y, m) < lastYm; [y, m] = nextMonth(y, m)) if (!(monthKey(y, m) in recorded)) return true;
+  return false;
 }
 
 async function chainRows(db: DbClient, orgId: string, userId: string, year: number, month: number): Promise<ChainRow[]> {

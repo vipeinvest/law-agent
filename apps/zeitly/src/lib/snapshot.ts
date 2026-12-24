@@ -57,6 +57,16 @@ export function frozenEmployment(e: Employment): Employment {
   return out;
 }
 
+/** The stored month of a former employee without anything that identifies the person; the figures stay. */
+export function anonymizeSnapshot(s: PeriodSnapshot, user: PeriodSnapshot['user']): PeriodSnapshot {
+  return {
+    ...s,
+    user,
+    submitterName: null,
+    summary: { ...s.summary, days: s.summary.days.map((d) => ({ ...d, entries: d.entries.map((e) => ({ ...e, note: null })) })) },
+  };
+}
+
 const TOTALS = [
   'targetMinutes',
   'workedMinutes',

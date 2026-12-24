@@ -1,6 +1,7 @@
 import 'server-only';
 import type { DbClient } from '@/db/client';
 import { audit, type AuditActor } from './audit';
+import { anonymizeSnapshot, type PeriodSnapshot } from './snapshot';
 
 /** Löschkonzept – automatisierte Fristen (siehe deliverables/zeitly/04_Loesch_und_Aufbewahrungskonzept). */
 export const RETENTION = {
@@ -79,6 +80,12 @@ export async function runRetention(db: DbClient, orgId: string, actor: AuditActo
     await db.query(`update zt_users set name = 'Ehemalige:r Mitarbeiter:in', email = 'geloescht-' || substr(md5(id::text), 1, 12) || '@anonym.invalid', personnel_no = null, employment = '{}'::jsonb, manager_id = null, updated_at = now(), deleted_at = now() where id = $1`, [f.id]);
     await db.query(`update zt_time_entries set note = null where user_id = $1`, [f.id]);
     await db.query(`update zt_absences set note = null where user_id = $1`, [f.id]);
+    const { rows: gone } = await db.query<{ name: string; email: string }>(`select name, email from zt_users where id = $1`, [f.id]);
+    const { rows: months } = await db.query<{ id: string; snapshot: PeriodSnapshot | null }>(`select id, snapshot from zt_periods where user_id = $1`, [f.id]);
+    for (const p of months) {
+      const snapshot = p.snapshot && JSON.stringify(anonymizeSnapshot(p.snapshot, { name: gone[0].name, email: gone[0].email, personnel_no: null }));
+      await db.query(`update zt_periods set snapshot = $2, employee_note = null, submitted_ip = null, updated_at = now() where id = $1`, [p.id, snapshot]);
+    }
     anonymized++;
   }
   await audit(db, actor, orgId, 'retention.run', 'org', orgId, null, { cutoffDate: preview.cutoffDate, deletedEntries, deletedAbsences, deletedAudit, anonymized });
