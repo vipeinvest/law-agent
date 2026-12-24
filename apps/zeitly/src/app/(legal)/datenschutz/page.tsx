@@ -72,7 +72,7 @@ export default function DatenschutzPage() {
         Sie haben das Recht auf Auskunft, Berichtigung, Löschung (soweit keine Aufbewahrungspflicht besteht), Einschränkung, Datenübertragbarkeit und Widerspruch. Ihre Aufzeichnungen können Sie jederzeit selbst unter „Profil“ herunterladen (§ 26 Abs 8 AZG, Art. 15/20 DSGVO). Beschwerden richten Sie an Ihren Arbeitgeber oder an die österreichische Datenschutzbehörde, Barichgasse 40–42, 1030 Wien, <a href="https://www.dsb.gv.at">dsb.gv.at</a>.
       </p>
       <h2>Cookies und lokale Speicherung</h2>
-      <p>Fairhours verwendet ausschließlich ein technisch notwendiges Sitzungs-Cookie (Anmeldung) sowie lokalen Speicher im Browser für die Offline-Funktion der Stempeluhr (Buchungen werden zwischengespeichert, bis wieder Verbindung besteht). Es gibt kein Tracking, keine Werbung und keine Analyse-Cookies.</p>
+      <p>Fairhours verwendet ausschließlich technisch notwendige Cookies (Sitzung nach der Anmeldung; Wiedererkennen eines Geräts, auf dem Sie sich schon angemeldet haben, 1 Jahr, ohne Name oder E-Mail-Adresse, zum Schutz der Anmeldung) sowie lokalen Speicher im Browser für die Offline-Funktion der Stempeluhr (Buchungen werden zwischengespeichert, bis wieder Verbindung besteht). Es gibt kein Tracking, keine Werbung und keine Analyse-Cookies.</p>
       <p className="text-muted text-sm">Stand: {new Date().toLocaleDateString('de-AT', { month: 'long', year: 'numeric' })}</p>
     </>
   );

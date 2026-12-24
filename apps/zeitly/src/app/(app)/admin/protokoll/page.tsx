@@ -7,6 +7,7 @@ export const dynamic = 'force-dynamic';
 
 const ACTION_LABELS: Record<string, string> = {
   login: 'Anmeldung',
+  'login.failed': 'Anmeldung fehlgeschlagen',
   'entry.create': 'Buchung angelegt',
   'entry.update': 'Buchung geändert',
   'entry.delete': 'Buchung gelöscht',
@@ -27,6 +28,9 @@ const ACTION_LABELS: Record<string, string> = {
   'period.backfill': 'Freigegebener Monat ergänzt',
   'user.create': 'Mitarbeiter angelegt',
   'user.update': 'Mitarbeiter geändert',
+  'onboarding.reopen': 'Fragebogen wieder geöffnet',
+  'onboarding.revoke': 'Fragebogen-Link gesperrt',
+  'retention.run': 'Löschlauf',
   'project.create': 'Projekt angelegt',
   'project.update': 'Projekt geändert',
   'org.update': 'Einstellungen geändert',

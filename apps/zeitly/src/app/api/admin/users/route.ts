@@ -4,6 +4,7 @@ import { apiSession, clientIp, hasRole } from '@/lib/auth';
 import { ApiError, fail, handler, json, parseBody, unauthorized } from '@/lib/api';
 import { audit } from '@/lib/audit';
 import type { UserRow } from '@/lib/org';
+import { cancelOnboarding } from '@/lib/repo-v2';
 
 export const dynamic = 'force-dynamic';
 
@@ -90,7 +91,10 @@ export const PATCH = handler(async (req) => {
   if (!sets.length) return json({ user: before });
   sets.push('updated_at = now()');
   const { rows } = await db.query<UserRow>(`update zt_users set ${sets.join(', ')} where org_id = $1 and id = $2 returning *`, params);
-  if (b.active === false) await db.query(`delete from zt_sessions where user_id = $1`, [b.id]);
+  if (b.active === false) {
+    await db.query(`delete from zt_sessions where user_id = $1`, [b.id]);
+    await cancelOnboarding(db, s.org.id, b.id);
+  }
   await audit(db, { id: s.user.id, email: s.user.email, ip: clientIp() }, s.org.id, 'user.update', 'user', b.id, before, rows[0]);
   return json({ user: rows[0] });
 });

@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import type { DbClient } from '@/db/client';
 import { eachDay } from '@/domain/time';
 import type { Absence, DayResult, Employment, OrgRules, PeriodSummary, TimeEntry, Violation } from '@/domain/types';
+import { scrubPersonal } from './anonymise';
 import type { OrgRow, UserRow } from './org';
 import type { ProjectRow } from './repo';
 
@@ -67,14 +68,11 @@ export function frozenEmployment(e: Employment): Employment {
   return out;
 }
 
-/** The stored month of a former employee without anything that identifies the person; the figures stay. */
-export function anonymizeSnapshot(s: PeriodSnapshot, user: PeriodSnapshot['user']): PeriodSnapshot {
-  return {
-    ...s,
-    user,
-    submitterName: null,
-    summary: { ...s.summary, days: s.summary.days.map((d) => ({ ...d, entries: d.entries.map((e) => ({ ...e, note: null })) })) },
-  };
+/** The stored month of a former employee without anything that identifies the person; figures and labels stay. */
+export function anonymizeSnapshot(snapshot: unknown, knownValues: string[]): unknown {
+  const s = scrubPersonal(snapshot, knownValues);
+  if (!s || typeof s !== 'object' || !('user' in s)) return s;
+  return { ...s, user: { name: 'Ehemalige:r Mitarbeiter:in', email: '', personnel_no: null }, submitterName: null };
 }
 
 const TOTALS = [

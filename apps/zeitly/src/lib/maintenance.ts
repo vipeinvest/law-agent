@@ -1,10 +1,12 @@
 import 'server-only';
-import type { DbClient } from '@/db/client';
+import type { Db, DbClient } from '@/db/client';
+import { scrubKnown } from './anonymise';
+import { fileSafe } from './export/common';
 import { audit, type AuditActor } from './audit';
-import { inTx, lockUsers } from './locks';
+import { lockUsers } from './locks';
 import { orgRules, userEmployment, type OrgRow, type UserRow } from './org';
 import { balanceAtStart, type HistoryCut } from './period';
-import { anonymizeSnapshot, type PeriodSnapshot } from './snapshot';
+import { anonymizeSnapshot } from './snapshot';
 
 /** Löschkonzept – automatisierte Fristen (siehe deliverables/zeitly/04_Loesch_und_Aufbewahrungskonzept). */
 export const RETENTION = {
@@ -20,28 +22,38 @@ export interface HousekeepingResult {
   sessions: number;
   mailLog: number;
   importJobs: number;
+  files: number;
+  anonymisedCleaned: number;
   autoAdopted: number;
   at: string;
 }
 
-export async function runHousekeeping(db: DbClient): Promise<HousekeepingResult> {
-  const del = async (sql: string, params: unknown[]) => (await db.query<{ n: number }>(`with d as (${sql} returning 1) select count(*)::int as n from d`, params)).rows[0]?.n ?? 0;
+export async function runHousekeeping(db: Db): Promise<HousekeepingResult> {
+  const del = deleter(db);
   const loginCodes = await del(`delete from zt_login_codes where created_at < now() - ($1 || ' hours')::interval`, [String(RETENTION.loginCodesHours)]);
+  await db.query(`delete from zt_rate_limits where resets_at < now()`);
   const sessions = await del(`delete from zt_sessions where expires_at < now() - interval '1 day' or last_seen_at < now() - ($1 || ' days')::interval`, [String(RETENTION.sessionsDays)]);
   const mailLog = await del(`delete from zt_mail_log where created_at < now() - ($1 || ' days')::interval`, [String(RETENTION.mailLogDays)]);
   const importJobs = await del(`delete from zt_import_jobs where created_at < now() - ($1 || ' days')::interval`, [String(RETENTION.importJobsDays)]);
+  const files = await del(`delete from zt_files where deleted_at is not null`, []);
+  let anonymisedCleaned = 0;
+  try {
+    anonymisedCleaned = await cleanAnonymised(db);
+  } catch (e) {
+    console.warn('[housekeeping] clean-up of anonymised people failed', e instanceof Error ? e.message : e);
+  }
   let autoAdopted = 0;
   try {
     autoAdopted = (await (await import('./roster')).autoAdoptPlans(db)).created;
   } catch (e) {
     console.warn('[housekeeping] auto-adopt failed', e instanceof Error ? e.message : e);
   }
-  return { loginCodes, sessions, mailLog, importJobs, autoAdopted, at: new Date().toISOString() };
+  return { loginCodes, sessions, mailLog, importJobs, files, anonymisedCleaned, autoAdopted, at: new Date().toISOString() };
 }
 
 export interface RetentionPreview {
   cutoffDate: string;
-  formerEmployees: Array<{ id: string; name: string; email: string; endDate: string | null; entries: number; lastEntry: string | null }>;
+  formerEmployees: Array<{ id: string; name: string; email: string; endDate: string | null; entries: number; files: number; lastEntry: string | null }>;
   oldEntries: number;
   oldAbsences: number;
   oldAudit: number;
@@ -51,9 +63,10 @@ export interface RetentionPreview {
 export async function retentionPreview(db: DbClient, orgId: string): Promise<RetentionPreview> {
   const cutoffYear = new Date().getUTCFullYear() - RETENTION.recordsYears - 1; // Frist läuft ab Ende des Jahres
   const cutoffDate = `${cutoffYear}-12-31`;
-  const { rows: former } = await db.query<{ id: string; name: string; email: string; end_date: string | null; entries: number; last_entry: string | null }>(
+  const { rows: former } = await db.query<{ id: string; name: string; email: string; end_date: string | null; entries: number; files: number; last_entry: string | null }>(
     `select u.id, u.name, u.email, u.employment->>'endDate' as end_date,
             (select count(*) from zt_time_entries e where e.user_id = u.id)::int as entries,
+            (select count(*) from zt_files f where f.user_id = u.id)::int as files,
             (select max(date)::text from zt_time_entries e where e.user_id = u.id) as last_entry
        from zt_users u where u.org_id = $1 and u.deleted_at is null and u.active = false
         and coalesce((u.employment->>'endDate')::date, u.updated_at::date) <= $2::date
@@ -63,7 +76,7 @@ export async function retentionPreview(db: DbClient, orgId: string): Promise<Ret
   const count = async (sql: string) => (await db.query<{ n: number }>(sql, [orgId, cutoffDate])).rows[0]?.n ?? 0;
   return {
     cutoffDate,
-    formerEmployees: former.map((f) => ({ id: f.id, name: f.name, email: f.email, endDate: f.end_date, entries: f.entries, lastEntry: f.last_entry })),
+    formerEmployees: former.map((f) => ({ id: f.id, name: f.name, email: f.email, endDate: f.end_date, entries: f.entries, files: f.files, lastEntry: f.last_entry })),
     oldEntries: await count(`select count(*)::int as n from zt_time_entries where org_id = $1 and date <= $2::date`),
     oldAbsences: await count(`select count(*)::int as n from zt_absences where org_id = $1 and date_to <= $2::date`),
     oldAudit: await count(`select count(*)::int as n from zt_audit_log where org_id = $1 and at <= ($2::date + interval '1 day')`),
@@ -92,32 +105,143 @@ async function keepBalances(db: DbClient, orgId: string, cutoffDate: string): Pr
   }
 }
 
-/** Löschlauf: Buchungen/Abwesenheiten/Protokoll vor dem Stichtag löschen, ausgeschiedene Mitarbeiter anonymisieren. */
-export async function runRetention(db: DbClient, orgId: string, actor: AuditActor): Promise<{ deletedEntries: number; deletedAbsences: number; deletedAudit: number; anonymized: number; cutoffDate: string }> {
-  return inTx(db, (c) => deleteExpired(c, orgId, actor));
+type Counter = (sql: string, params: unknown[]) => Promise<number>;
+const deleter = (db: DbClient): Counter => async (sql, params) => (await db.query<{ n: number }>(`with d as (${sql} returning 1) select count(*)::int as n from d`, params)).rows[0]?.n ?? 0;
+
+interface Person {
+  id: string;
+  org_id: string;
+  name: string;
+  email: string;
+  personnel_no: string | null;
+}
+interface PurgeCounts {
+  deletedFiles: number;
+  deletedProfiles: number;
+  deletedOnboardings: number;
+  deletedSessions: number;
 }
 
-async function deleteExpired(db: DbClient, orgId: string, actor: AuditActor): Promise<{ deletedEntries: number; deletedAbsences: number; deletedAudit: number; anonymized: number; cutoffDate: string }> {
-  const preview = await retentionPreview(db, orgId);
-  await keepBalances(db, orgId, preview.cutoffDate);
-  const del = async (sql: string, params: unknown[]) => (await db.query<{ n: number }>(`with d as (${sql} returning 1) select count(*)::int as n from d`, params)).rows[0]?.n ?? 0;
-  const deletedEntries = await del(`delete from zt_time_entries where org_id = $1 and date <= $2::date`, [orgId, preview.cutoffDate]);
-  const deletedAbsences = await del(`delete from zt_absences where org_id = $1 and date_to <= $2::date`, [orgId, preview.cutoffDate]);
-  await db.query(`delete from zt_periods where org_id = $1 and make_date(year, month, 1) <= $2::date`, [orgId, preview.cutoffDate]);
-  const deletedAudit = await del(`delete from zt_audit_log where org_id = $1 and at <= ($2::date + interval '1 day')`, [orgId, preview.cutoffDate]);
-  let anonymized = 0;
-  for (const f of preview.formerEmployees) {
-    await db.query(`update zt_users set name = 'Ehemalige:r Mitarbeiter:in', email = 'geloescht-' || substr(md5(id::text), 1, 12) || '@anonym.invalid', personnel_no = null, employment = '{}'::jsonb, manager_id = null, updated_at = now(), deleted_at = now() where id = $1`, [f.id]);
-    await db.query(`update zt_time_entries set note = null where user_id = $1`, [f.id]);
-    await db.query(`update zt_absences set note = null where user_id = $1`, [f.id]);
-    const { rows: gone } = await db.query<{ name: string; email: string }>(`select name, email from zt_users where id = $1`, [f.id]);
-    const { rows: months } = await db.query<{ id: string; snapshot: PeriodSnapshot | null }>(`select id, snapshot from zt_periods where user_id = $1`, [f.id]);
-    for (const p of months) {
-      const snapshot = p.snapshot && JSON.stringify(anonymizeSnapshot(p.snapshot, { name: gone[0].name, email: gone[0].email, personnel_no: null }));
-      await db.query(`update zt_periods set snapshot = $2, employee_note = null, submitted_ip = null, updated_at = now() where id = $1`, [p.id, snapshot]);
+const ANONYMOUS = `email like 'geloescht-%@anonym.invalid'`;
+/** Free text in log entries */
+const TEXT_KEYS = `'{note,employee_note,submitted_ip,snapshot,reason}'::text[]`;
+
+/** Names and e-mail addresses of the person, earlier ones included as far as the log still has them. */
+async function knownValues(c: DbClient, p: Person): Promise<{ emails: string[]; names: string[] }> {
+  const { rows } = await c.query<{ name: string | null; email: string | null }>(
+    `select distinct v->>'name' as name, lower(v->>'email') as email from zt_audit_log a cross join lateral (values (a.before), (a.after)) x(v)
+      where a.org_id = $1 and a.entity = 'user' and a.entity_id = $2::text and jsonb_typeof(v) = 'object'
+      union select $3::text, lower($4::text)`,
+    [p.org_id, p.id, p.name, p.email],
+  );
+  const real = (s: string | null): s is string => !!s && !s.startsWith('Ehemalige:r ') && !s.endsWith('@anonym.invalid');
+  return { emails: [...new Set(rows.map((r) => r.email).filter(real))], names: [...new Set(rows.map((r) => r.name).filter(real))] };
+}
+
+/**
+ * Removes everything that is only there because of the person (documents, questionnaire, sessions) and clears
+ * personal text in the records that stay. Time entries, absences and month figures are kept without a name.
+ */
+async function purgePerson(c: DbClient, p: Person): Promise<PurgeCounts> {
+  const del = deleter(c);
+  const { emails, names } = await knownValues(c, p);
+  const counts = {
+    deletedFiles: await del(`delete from zt_files where user_id = $1`, [p.id]),
+    deletedProfiles: await del(`delete from zt_employee_profiles where user_id = $1`, [p.id]),
+    deletedOnboardings: await del(`delete from zt_onboarding where user_id = $1`, [p.id]),
+    deletedSessions: await del(`delete from zt_sessions where user_id = $1`, [p.id]),
+  };
+  await c.query(`delete from zt_timers where user_id = $1`, [p.id]);
+  // an address may meanwhile belong to somebody else
+  await c.query(`delete from zt_mail_log m where org_id = $1 and lower(to_email) = any($2::text[]) and not exists (select 1 from zt_users u where u.org_id = $1 and u.email = lower(m.to_email) and u.id <> $3 and u.deleted_at is null)`, [p.org_id, emails, p.id]);
+  await c.query(`update zt_time_entries set note = null where user_id = $1 and note is not null`, [p.id]);
+  await c.query(`update zt_absences set note = null where user_id = $1 and note is not null`, [p.id]);
+  await c.query(`update zt_shifts set note = null where user_id = $1 and note is not null`, [p.id]);
+  await c.query(`update zt_periods set employee_note = null, submitted_ip = null where user_id = $1`, [p.id]);
+  const { rows } = await c.query<{ id: string; snapshot: unknown }>(`select id, snapshot from zt_periods where user_id = $1 and snapshot is not null`, [p.id]);
+  for (const r of rows) await c.query(`update zt_periods set snapshot = $2::jsonb where id = $1`, [r.id, JSON.stringify(anonymizeSnapshot(r.snapshot, [...names, ...emails, p.personnel_no ?? '']))]);
+  // audit log: the action and its time stay, the person does not
+  await c.query(`update zt_audit_log set before = null, after = null where org_id = $1 and entity in ('user','profile') and entity_id = $2::text`, [p.org_id, p.id]);
+  const strip = (col: string) => `case when jsonb_typeof(${col}) = 'object' then ${col} - ${TEXT_KEYS} else ${col} end`;
+  await c.query(
+    `update zt_audit_log set before = ${strip('before')}, after = ${strip('after')}
+      where org_id = $1 and (actor_id = $2::uuid or before->>'user_id' = $2::text or after->>'user_id' = $2::text or (entity = 'period' and entity_id in (select id::text from zt_periods where user_id = $2::uuid)))`,
+    [p.org_id, p.id],
+  );
+  // entries about something else that mention the person, e.g. in a reason or a file name
+  const mentions = [...names, ...names.map(fileSafe), ...emails].filter((v) => v.length > 5);
+  const { rows: mentioned } = await c.query<{ id: number; before: unknown; after: unknown }>(
+    `select id, before, after from zt_audit_log where org_id = $1 and entity not in ('user','profile','org','project','api_key')
+        and exists (select 1 from unnest($2::text[]) v where position(lower(v) in lower(coalesce(before::text, '') || coalesce(after::text, ''))) > 0)`,
+    [p.org_id, mentions],
+  );
+  const scrubbed = (v: unknown) => (v == null ? null : JSON.stringify(scrubKnown(v, mentions)));
+  for (const r of mentioned) await c.query(`update zt_audit_log set before = $2::jsonb, after = $3::jsonb where id = $1`, [r.id, scrubbed(r.before), scrubbed(r.after)]);
+  // failed logins have no actor, only the address that was entered
+  await c.query(
+    `update zt_audit_log set actor_email = null, ip = null
+      where org_id = $1 and (actor_id = $2::uuid or (actor_id is null and ((entity = 'user' and entity_id = $2::text and action = 'login.failed') or lower(actor_email) = any($3::text[]))))`,
+    [p.org_id, p.id, emails],
+  );
+  return counts;
+}
+
+/** Completes earlier runs: of people who are already anonymised nothing may be left that purgePerson removes. */
+async function cleanAnonymised(db: Db): Promise<number> {
+  const has = (table: string, condition = 'true') => `exists (select 1 from ${table} where user_id = u.id and ${condition})`;
+  const { rows } = await db.query<Person>(
+    `select id, org_id, name, email, personnel_no from zt_users u
+      where ${ANONYMOUS} and deleted_at is not null
+        and (${['zt_files', 'zt_employee_profiles', 'zt_onboarding', 'zt_sessions', 'zt_timers'].map((t) => has(t)).join(' or ')}
+          or ${['zt_time_entries', 'zt_absences', 'zt_shifts'].map((t) => has(t, 'note is not null')).join(' or ')}
+          or ${has('zt_periods', '(employee_note is not null or submitted_ip is not null)')}
+          or exists (select 1 from zt_audit_log a where a.org_id = u.org_id and (
+               (a.entity in ('user','profile') and a.entity_id = u.id::text and (a.before is not null or a.after is not null or (a.action = 'login.failed' and coalesce(a.actor_email, a.ip) is not null)))
+            or (a.actor_id = u.id and coalesce(a.actor_email, a.ip) is not null)
+            or (a.entity = 'period' and a.before->>'user_id' = u.id::text and a.after->>'reason' is not null))))`,
+  );
+  for (const p of rows) await db.tx((c) => purgePerson(c, p));
+  return rows.length;
+}
+
+export interface RetentionResult extends PurgeCounts {
+  deletedEntries: number;
+  deletedAbsences: number;
+  deletedAudit: number;
+  anonymized: number;
+  cutoffDate: string;
+}
+
+/** Löschlauf: Buchungen/Abwesenheiten/Protokoll vor dem Stichtag löschen; ausgeschiedene Mitarbeiter anonymisieren und ihre Unterlagen löschen. Alles oder nichts. */
+export async function runRetention(db: Db, orgId: string, actor: AuditActor): Promise<RetentionResult> {
+  return db.tx(async (c) => {
+    const { cutoffDate, formerEmployees } = await retentionPreview(c, orgId);
+    const del = deleter(c);
+    const result: RetentionResult = {
+      deletedEntries: 0,
+      deletedAbsences: 0,
+      deletedAudit: 0,
+      deletedFiles: 0,
+      deletedProfiles: 0,
+      deletedOnboardings: 0,
+      deletedSessions: 0,
+      anonymized: 0,
+      cutoffDate,
+    };
+    await keepBalances(c, orgId, cutoffDate); // needs contracts and records, so before anything is removed
+    // people first: earlier names and addresses are taken from the log
+    for (const f of formerEmployees) {
+      const { rows } = await c.query<Person>(`select id, org_id, name, email, personnel_no from zt_users where id = $1 for update`, [f.id]);
+      const counts = await purgePerson(c, rows[0]);
+      for (const k of Object.keys(counts) as Array<keyof PurgeCounts>) result[k] += counts[k];
+      await c.query(`update zt_users set name = 'Ehemalige:r Mitarbeiter:in', email = 'geloescht-' || substr(md5(id::text), 1, 12) || '@anonym.invalid', personnel_no = null, employment = '{}'::jsonb, manager_id = null, invited_at = null, last_login_at = null, consent_at = null, updated_at = now(), deleted_at = now() where id = $1`, [f.id]);
+      result.anonymized++;
     }
-    anonymized++;
-  }
-  await audit(db, actor, orgId, 'retention.run', 'org', orgId, null, { cutoffDate: preview.cutoffDate, deletedEntries, deletedAbsences, deletedAudit, anonymized });
-  return { deletedEntries, deletedAbsences, deletedAudit, anonymized, cutoffDate: preview.cutoffDate };
+    result.deletedEntries = await del(`delete from zt_time_entries where org_id = $1 and date <= $2::date`, [orgId, cutoffDate]);
+    result.deletedAbsences = await del(`delete from zt_absences where org_id = $1 and date_to <= $2::date`, [orgId, cutoffDate]);
+    result.deletedAudit = await del(`delete from zt_audit_log where org_id = $1 and at <= ($2::date + interval '1 day')`, [orgId, cutoffDate]);
+    await c.query(`delete from zt_periods where org_id = $1 and make_date(year, month, 1) <= $2::date`, [orgId, cutoffDate]);
+    await audit(c, actor, orgId, 'retention.run', 'org', orgId, null, result);
+    return result;
+  });
 }

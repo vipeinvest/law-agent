@@ -1,4 +1,5 @@
 import 'server-only';
+import { trustedProxyCount } from './client-ip';
 
 function bool(v: string | undefined, def = false): boolean {
   if (v == null || v === '') return def;
@@ -17,6 +18,7 @@ export const env = {
   operatorAddress: process.env.OPERATOR_ADDRESS || 'Salzburg, Österreich',
   operatorEmail: process.env.OPERATOR_EMAIL || 'office@malelu.io',
   sessionDays: Number(process.env.SESSION_DAYS || 30),
+  trustedProxies: trustedProxyCount(process.env.TRUSTED_PROXY_COUNT),
   codeTtlMinutes: Number(process.env.LOGIN_CODE_TTL_MINUTES || 10),
   version: process.env.ZEITLY_VERSION || process.env.npm_package_version || '0.1.0',
   buildSha: process.env.GIT_SHA || '',

@@ -3,6 +3,7 @@ import { getDb } from '@/db/client';
 import { requireSession, sessionContext } from '@/lib/auth';
 import { listUsers } from '@/lib/repo';
 import { onboardingOverview } from '@/lib/repo-v2';
+import { ONBOARDING_LABELS, onboardingState } from '@/domain/onboarding-state';
 import { userEmployment } from '@/lib/org';
 import { fmtDateTime, fmtH, ROLE_LABELS } from '@/lib/format';
 import { Badge, Card, PageHeader } from '@/components/ui';
@@ -57,12 +58,12 @@ export default async function EmployeesPage() {
                     <td className="text-xs">{(() => {
                       const o = ob.find((x) => x.user_id === u.id);
                       if (u.role === 'payroll') return <span className="text-muted">–</span>;
-                      if (!o?.status) return <Link href={`/admin/mitarbeiter/${u.id}?tab=onboarding`} className="underline text-muted">nicht gestartet</Link>;
-                      if (o.sent_to_payroll_at) return <Badge tone="green">an LV gesendet</Badge>;
-                      if (o.reviewed_at) return <Badge tone="green">geprüft</Badge>;
-                      if (o.status === 'submitted') return <Link href={`/admin/mitarbeiter/${u.id}?tab=onboarding`}><Badge tone="blue">eingereicht – prüfen</Badge></Link>;
-                      if (o.status === 'expired') return <Badge tone="red">Link abgelaufen</Badge>;
-                      return <Badge tone="amber">{o.status === 'opened' ? `offen (${o.completeness ?? 0} %)` : 'Link gesendet'}</Badge>;
+                      const href = `/admin/mitarbeiter/${u.id}?tab=onboarding`;
+                      const { kind } = onboardingState({ link: o?.status && o.expires_at ? { status: o.status, expiresAt: o.expires_at } : null, submittedAt: o?.submitted_at ?? null, reviewedAt: o?.reviewed_at ?? null, sentToPayrollAt: o?.sent_to_payroll_at ?? null, submittedBefore: !!o?.submitted_before });
+                      const { text, tone } = ONBOARDING_LABELS[kind];
+                      if (kind === 'none') return <Link href={href} className="underline text-muted">{text}</Link>;
+                      if (kind === 'submitted' || kind === 'changed') return <Link href={href}><Badge tone={tone}>{text} – prüfen</Badge></Link>;
+                      return <Badge tone={tone}>{kind === 'opened' ? `offen (${o?.completeness ?? 0} %)` : text}</Badge>;
                     })()}</td>
                     <td className="text-xs text-muted">{u.last_login_at ? fmtDateTime(u.last_login_at, s.org.time_zone) : u.invited_at ? 'eingeladen' : '–'}</td>
                     <td>{u.active ? <Badge tone="green">aktiv</Badge> : <Badge tone="gray">deaktiviert</Badge>}</td>

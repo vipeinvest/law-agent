@@ -20,9 +20,13 @@ Alle Grenzwerte und Rechtsgrundlagen des Regelwerks: `src/domain/rules.ts`. Date
 # 1) DNS: Cloudflare → A-Record fairhours.malelu.io → <VPS-IP> (Proxy orange), wie hoststatement.malelu.io
 # 2) VPS
 ssh root@<traefik-vps>
+#    Traefik (statische Konfiguration, gilt für alle Dienste): nur den Cloudflare-Netzen vertrauen, dann Traefik neu starten.
+#    Aktuelle Liste: https://www.cloudflare.com/ips/ (IPv4 und IPv6, mit Komma getrennt)
+#      --entrypoints.websecure.forwardedHeaders.trustedIPs=173.245.48.0/20,103.21.244.0/22,…
 git clone https://github.com/vipeinvest/law-agent.git /opt/law-agent   # Branch mit apps/zeitly
 ln -s /opt/law-agent/apps/zeitly /opt/zeitly && cd /opt/zeitly
 cp .env.example .env && nano .env
+#   TRUSTED_PROXY_COUNT=2   (Cloudflare mit Proxy orange + Traefik mit trustedIPs, siehe Abschnitt 6; 1 nur ohne Cloudflare-Proxy)
 #   DATABASE_URL   = Supabase → Project Settings → Database → Connection string (Transaction pooler, Port 6543)
 #   SESSION_SECRET = openssl rand -base64 48
 #   CRON_SECRET    = openssl rand -hex 24
@@ -34,7 +38,7 @@ cp .env.example .env && nano .env
 docker network inspect traefik >/dev/null || docker network create traefik
 export GIT_SHA=$(git rev-parse --short HEAD)
 docker compose up -d --build --scale web=2
-curl -fsS https://fairhours.malelu.io/api/health
+curl -fsS https://fairhours.malelu.io/api/health    # "ok":true und "warnings":[]
 ```
 
 Das Schema wurde bereits per Migration im Supabase-Projekt angelegt (`zeitly_0001_init`, `zeitly_0002_onboarding_roster_api`); die App prüft beim Start `zt_migrations` und spielt neue Migrationen automatisch ein (starten zwei Replikas gleichzeitig, wartet eine auf die andere).
@@ -63,9 +67,14 @@ ssh root@<traefik-vps> 'cd /opt/zeitly && ./ops/deploy.sh'
 ```
 `deploy.sh` zieht den Branch, baut das Image, startet die zwei Web-Replikas rollierend und prüft `/api/health`.
 
+**Checkliste nach dem Deploy:**
+
+- [ ] `/api/health` von außen: `ok: true` und `warnings: []`. Steht dort etwas über die Cloudflare-Adresse, fehlen `trustedIPs` in Traefik oder `TRUSTED_PROXY_COUNT=2` in `.env` (Abschnitt 6). Bei bestehenden Installationen beides einmalig nachtragen, danach `docker compose up -d web`.
+- [ ] Einmal anmelden: Admin → Protokoll zeigt in der Spalte IP die eigene öffentliche Adresse.
+
 ## 4. Monitoring & Checks
 
-- `GET /api/health` → `{ ok, db, dbMs, mail, problems[] }`; `ok=false` bei fehlender Konfiguration oder DB-Fehler (HTTP 503). In Uptime-Monitor (z. B. Cloudflare Health Check / Betterstack) eintragen, Intervall 1 min.
+- `GET /api/health` → `{ ok, db, dbMs, mail, problems[], warnings[] }`; `ok=false` bei fehlender Konfiguration oder DB-Fehler (HTTP 503). `warnings` (z. B. falsche Proxy-Einstellung) ändern den Status nicht, sollten aber geprüft werden. In Uptime-Monitor (z. B. Cloudflare Health Check / Betterstack) eintragen, Intervall 1 min.
 - `docker compose ps`, `docker compose logs -f web`
 - Backup-Log: `docker compose exec cron cat /backups/backup.log`
 - Mail-Fehler: `select * from zt_mail_log where status='failed' order by created_at desc`
@@ -79,7 +88,29 @@ ssh root@<traefik-vps> 'cd /opt/zeitly && ./ops/deploy.sh'
 
 ## 6. Sicherheit
 
-- Login nur per E-Mail-Einmalcode (6 Stellen, 10 min, max. 5 Versuche, Rate-Limit je E-Mail/IP); Sitzungen 30 Tage, httpOnly/SameSite=Lax/Secure.
+- Login nur per E-Mail-Einmalcode (6 Stellen, 10 min, max. 5 Versuche je Anschluss und Code-Anforderung); Sitzungen 30 Tage, httpOnly/SameSite=Lax/Secure. Ohne `RESEND_API_KEY` antwortet die Anmeldung mit 503; angezeigt wird ein Code nur im Demo-Modus (`ZEITLY_DEMO=1`).
+- Grenzen beim Login (`LIMITS` in `src/lib/auth.ts`, Zähler in `zt_rate_limits`). Unbekannte Adressen bekommen dieselben Antworten:
+
+  | Was | je Internetanschluss | je E-Mail von einem Anschluss | je E-Mail insgesamt |
+  |---|---|---|---|
+  | Code anfordern | 200 / h, dann 429 mit Wartezeit | 5 / 15 min, dann 429 mit Wartezeit | 20 / h, danach höchstens alle 5 min eine Mail (der letzte Code gilt weiter) |
+  | falscher sechsstelliger Code | 100 / h | 15 / 6 h | 60 / 24 h |
+
+  - Ein Büro mit vielen Personen hinter einem Anschluss passt hinein.
+  - Ist eine Grenze für falsche Codes erreicht, werden sechsstellige Codes dort mit 429 abgelehnt. Der nächste angeforderte Code hat dann **zehn Stellen**. Er ist nicht zu erraten und wird nie gesperrt. So kommt die Person immer hinein, egal was andere eingeben.
+  - „Insgesamt“ gilt nicht an Anschlüssen, an denen sich die Person in den letzten 90 Tagen angemeldet hat. Ein Gerät, auf dem sie sich schon angemeldet hat (Cookie `zt_device`, 1 Jahr, signiert, ohne E-Mail-Adresse), hat einen eigenen Zähler „insgesamt“ und keine Grenze je Internetanschluss.
+  - Falsche Codes stehen im Protokoll als „Anmeldung fehlgeschlagen“, nach Erreichen einer Grenze nicht mehr einzeln. Zähler von Hand löschen: `delete from zt_rate_limits;`
+- **Client-Adresse (`TRUSTED_PROXY_COUNT`):** Die App nimmt aus `X-Forwarded-For` nur den Eintrag, den der eigene Proxy geschrieben hat, von rechts gezählt.
+  - `1` (Standard): Traefik allein, wie in `docker-compose.yml`. Das ist immer fälschungssicher. Steht Cloudflare davor (Proxy orange), sieht die App damit nur die Cloudflare-Adresse, die sich viele Kund:innen teilen. Solche Adressen zählen beim Login nicht als Anschluss (keine gemeinsame Sperre, dafür entfallen die Grenzen je Anschluss), und `/api/health` meldet es unter `warnings`.
+  - `2`: Cloudflare → Traefik. Vorher in der statischen Traefik-Konfiguration nur die Cloudflare-Netze (https://www.cloudflare.com/ips/) als vertrauenswürdig eintragen: `--entrypoints.websecure.forwardedHeaders.trustedIPs=<Netze>`. Nie `forwardedHeaders.insecure=true` verwenden, sonst kann der Eintrag gefälscht werden.
+  - `0`: kein Proxy; es wird keine Adresse verwendet.
+  - Prüfen: `curl https://fairhours.malelu.io/api/health` von außen, `warnings` muss leer sein. Dann anmelden und Admin → Protokoll öffnen: In der Spalte IP muss die eigene öffentliche Adresse stehen.
+- **Datenbank-TLS (`DATABASE_SSL`, `DATABASE_SSL_CA`):** Ohne Angabe ist die Verbindung zu Supabase verschlüsselt, das Zertifikat wird aber nicht geprüft. Empfohlen ist die Prüfung:
+  1. Supabase → Project Settings → Database → SSL Configuration → Zertifikat herunterladen.
+  2. In `.env`: `DATABASE_SSL=verify` und `DATABASE_SSL_CA="-----BEGIN CERTIFICATE-----\nMIID…\n-----END CERTIFICATE-----"` (eine Zeile, Umbrüche als `\n`; erzeugen mit `awk 'NF {printf "%s\\n", $0}' prod-ca.crt`). Alternativ ein Dateipfad im Container (Datei als Volume einbinden).
+  3. `docker compose up -d web`, dann `/api/health` prüfen: `db` muss `ok` sein. Bei `self-signed certificate in certificate chain` passt die CA nicht. Zurück: beide Werte leeren.
+
+  Werte: `verify` (Zertifikat und Hostname geprüft), `require` (nur verschlüsselt), `disable` (nur für lokale Datenbanken). Ein falscher Wert verhindert die Verbindung, statt ungeprüft zu verbinden. Gilt für die App; Backup und Restore laufen über `pg_dump`/`psql` und brauchen dafür `PGSSLMODE=verify-full` und `PGSSLROOTCERT=<Datei im cron-Container>`.
 - CSP, HSTS, X-Frame-Options DENY, keine Third-Party-Skripte, keine Tracker.
 - Rollen: owner/admin/manager/payroll/employee; serverseitige Prüfung in jeder Route; Mitarbeiter sehen nur eigene Daten.
 - Alle schreibenden Aktionen im Audit-Log (`zt_audit_log`, append-only aus Sicht der App).
@@ -88,9 +119,14 @@ ssh root@<traefik-vps> 'cd /opt/zeitly && ./ops/deploy.sh'
 
 ## 7. Datenschutz-Automatik
 
-- Housekeeping täglich (Cron-Sidecar 03:45 → `POST /api/internal/housekeeping`): Login-Codes > 24 h, Sitzungen > 90 Tage, Mail-Log > 1 Jahr, Import-Jobs > 1 Jahr; außerdem **Auto-Übernahme Dienstplan** für Personen mit „automatisch übernehmen“ (veröffentlichte Schichten der letzten 7 Tage ohne Buchung → Ist-Buchung Quelle `plan`, protokolliert als `plan.auto_adopt`).
-- Onboarding-Dokumente (Ausweisfotos usw.) liegen als bytea in `zt_files` (max. 8 MB, SHA-256) – Löschung über den Löschlauf bzw. beim Löschen der Person (cascade). Zugriff nur für Admin/Inhaber und die Person selbst über den Fragebogen-Link.
-- Jährlicher Löschlauf (7 Jahre nach Jahresende, § 132 BAO): Einstellungen → „Aufbewahrung & Löschlauf" (nur Inhaber:in), mit Vorschau und Protokolleintrag. Der Lauf merkt sich je Person, mit welchem Saldo der erste verbleibende Monat beginnt (`zt_users.history_cut`); das Zeitkonto läuft von dort weiter.
+- Housekeeping täglich (Cron-Sidecar 03:45 → `POST /api/internal/housekeeping`): Login-Codes > 24 h, Sitzungen > 90 Tage, Mail-Log > 1 Jahr, Import-Jobs > 1 Jahr, abgelaufene Login-Zähler; außerdem **Auto-Übernahme Dienstplan** für Personen mit „automatisch übernehmen“ (veröffentlichte Schichten der letzten 7 Tage ohne Buchung → Ist-Buchung Quelle `plan`, protokolliert als `plan.auto_adopt`).
+- Onboarding-Dokumente (Ausweisfotos usw.) liegen als bytea in `zt_files` (max. 8 MB, SHA-256) – Zugriff nur für Admin/Inhaber und die angemeldete Person selbst. Entfernt die Person eine Datei im Fragebogen, wird sie sofort gelöscht; ältere, nur als gelöscht markierte Dateien räumt das Housekeeping ab.
+- Fragebogen-Link: 14 Tage gültig, nur bis zum Absenden bearbeitbar. Danach zeigt er nur noch „Danke“ (keine Angaben, keine Uploads). Ein neuer Link oder das Deaktivieren der Person beendet alte Links. Admin → Mitarbeiter → Person → Onboarding: „Link sperren“ zieht einen offenen Link zurück, „Wieder öffnen“ schickt nach dem Absenden einen neuen Link mit den bisherigen Angaben. Mit der ersten Änderung verfallen „abgesendet“, „geprüft“ und „an LV gesendet“. Wird der Link dann gesperrt oder läuft er ab, steht der Status auf „geändert“: An die Lohnverrechnung geht erst wieder etwas, wenn die Person neu absendet oder ein Admin die Angaben als geprüft markiert. Je Person ist höchstens ein Link offen.
+- Jährlicher Löschlauf (7 Jahre nach Jahresende, § 132 BAO): Einstellungen → „Aufbewahrung & Löschlauf" (nur Inhaber:in), mit Vorschau und Protokolleintrag. Der Lauf merkt sich je Person, mit welchem Saldo der erste verbleibende Monat beginnt (`zt_users.history_cut`); das Zeitkonto läuft von dort weiter. Läuft als eine Transaktion:
+  - gelöscht: Buchungen, Abwesenheiten, Monate und Protokoll bis zum Stichtag;
+  - Personen mit Austritt bis zum Stichtag: Dokumente, Personalfragebogen, Fragebogen-Links, Sitzungen, laufende Stempelung und Mail-Protokoll werden gelöscht, die Person wird anonymisiert. Noch aufzubewahrende Zeiten und Monatswerte (auch `zt_periods.snapshot`) bleiben ohne Name, Personalnummer, Notizen und IP. Im Protokoll bleiben Aktion und Zeitpunkt; Name, aktuelle und frühere E-Mail-Adressen, IP und Freitext (Notizen, Begründungen) werden entfernt, auch in Einträgen anderer, die die Person nennen;
+  - das Housekeeping holt das für früher anonymisierte Personen nach, solange noch irgendwo personenbezogene Reste stehen (`anonymisedCleaned`, danach 0). In Backups sind gelöschte Daten nach 30 Tagen weg.
+  - Offen: eine kürzere Frist für Ausweiskopien (z. B. nach Prüfung und Anmeldung) muss der Betrieb festlegen; bis dahin gelten auch dafür 7 Jahre.
 - Datenauskunft/Export je Mitarbeiter:in: Profil → „Meine Aufzeichnungen" (§ 26 Abs 8 AZG, Art. 15/20 DSGVO).
 
 ## 8. Schnittstelle Lohnverrechnung (API v1)

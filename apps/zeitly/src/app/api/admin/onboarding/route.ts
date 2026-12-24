@@ -3,7 +3,7 @@ import { getDb } from '@/db/client';
 import { apiSession, clientIp } from '@/lib/auth';
 import { ApiError, handler, json, parseBody, unauthorized } from '@/lib/api';
 import { getUser } from '@/lib/repo';
-import { loadOnboardingForAdmin, markReviewed, markSentToPayroll, sendOnboardingInvite } from '@/lib/onboarding';
+import { loadOnboardingForAdmin, markReviewed, markSentToPayroll, reopenOnboarding, revokeOnboarding, sendOnboardingInvite } from '@/lib/onboarding';
 import { buildPersonnelSheetPdf } from '@/lib/export/personnel-pdf';
 import { escapeHtml, layout, sendMail } from '@/lib/mail';
 import { fileSafe } from '@/lib/export/common';
@@ -13,7 +13,7 @@ export const dynamic = 'force-dynamic';
 
 const schema = z.object({
   userId: z.string().uuid(),
-  action: z.enum(['invite', 'review', 'send_payroll', 'pdf']),
+  action: z.enum(['invite', 'reopen', 'revoke', 'review', 'send_payroll', 'pdf']),
   message: z.string().max(1000).optional(),
   to: z.string().email().optional(),
 });
@@ -31,14 +31,23 @@ export const POST = handler(async (req) => {
       const r = await sendOnboardingInvite(db, s.org, user, actor, { message: b.message ?? null });
       return json({ ok: true, link: r.link, expiresAt: r.onboarding.expires_at });
     }
+    case 'reopen': {
+      const r = await reopenOnboarding(db, s.org, user, actor, b.message ?? null);
+      return json({ ok: true, link: r.link, expiresAt: r.onboarding.expires_at });
+    }
+    case 'revoke':
+      await revokeOnboarding(db, s.org, user, actor);
+      return json({ ok: true });
     case 'review':
       await markReviewed(db, s.org, user.id, actor);
       return json({ ok: true });
     case 'send_payroll': {
       const to = b.to || s.org.payroll_email;
       if (!to) throw new ApiError(400, 'Keine Adresse der Lohnverrechnung hinterlegt.');
-      const { profile, files } = await loadOnboardingForAdmin(db, s.org, user.id);
-      if (!profile?.submitted_at) throw new ApiError(400, 'Der Fragebogen wurde noch nicht abgesendet.');
+      const { profile, files, state } = await loadOnboardingForAdmin(db, s.org, user.id);
+      if (!profile || !state.submittedBefore) throw new ApiError(400, 'Der Fragebogen wurde noch nicht abgesendet.');
+      if (state.linkOpen) throw new ApiError(409, 'Der Fragebogen ist gerade wieder geöffnet. Bitte auf das Absenden warten, oder den Link sperren und die Angaben prüfen.');
+      if (!state.canSend) throw new ApiError(409, 'Die Angaben wurden nach dem Absenden geändert, aber nicht wieder abgesendet. Bitte zuerst prüfen und als geprüft markieren, oder den Fragebogen wieder öffnen.');
       const pdf = await buildPersonnelSheetPdf(s.org, user, profile, files);
       const start = (profile.data as { employment?: { startDate?: string } }).employment?.startDate;
       const name = `Personalstammblatt_${fileSafe(user.name)}.pdf`;

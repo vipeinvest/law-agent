@@ -178,13 +178,37 @@ test('onboarding: admin creates employee, questionnaire link works end-to-end an
   expect(submit.status()).toBe(200);
   expect((await request.put(`/api/onboarding/${token}`, { data: { consents: { privacyInfoRead: true, timeTrackingConsent: true, dataCorrect: true } } })).status()).toBe(409);
 
+  // the link is closed now: confirmation only, no answers, no uploads
+  const closed = await request.get(`/api/onboarding/${token}`);
+  expect(closed.status()).toBe(200);
+  expect(await closed.text()).not.toMatch(/1237010180|AT611904300234573201|Teststraße/);
+  expect((await request.post(`/api/onboarding/${token}/file`, { multipart: { kind: 'id_card', file: { name: 'a.jpg', mimeType: 'image/jpeg', buffer: Buffer.from('x') } } })).status()).toBe(409);
+  await page.goto(`/onboarding/${token}`);
+  await expect(page.getByRole('heading', { name: 'Danke!' })).toBeVisible();
+
   // admin sees submitted status + personnel sheet PDF; new employee can log in
   await login(page, 'm.behr@steinerfood.com');
   await page.goto(`/admin/mitarbeiter/${user.id}?tab=onboarding`);
   await expect(page.getByText('eingereicht', { exact: true }).first()).toBeVisible();
+  await expect(page.getByTestId('onb-reopen')).toBeVisible();
   const pdf = await page.request.post('/api/admin/onboarding', { data: { action: 'pdf', userId: user.id } });
   expect(pdf.status()).toBe(200);
   expect(pdf.headers()['content-type']).toContain('application/pdf');
+
+  // reviewed, opened again, changed, link withdrawn: needs a new review before payroll
+  await page.getByRole('button', { name: 'Als geprüft markieren' }).click();
+  await expect(page.getByText('geprüft', { exact: true })).toBeVisible();
+  const reopened = await (await page.request.post('/api/admin/onboarding', { data: { action: 'reopen', userId: user.id } })).json();
+  expect((await request.post(`/api/onboarding/${reopened.link.split('/onboarding/')[1]}`, { data: { data: { contact: { city: 'Graz' } } } })).status()).toBe(200);
+  await page.reload();
+  await expect(page.getByText('wieder geöffnet', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'An Lohnverrechnung senden' })).toHaveCount(0);
+  await page.getByTestId('onb-revoke').click();
+  await expect(page.getByText('geändert', { exact: true })).toBeVisible();
+  await expect(page.getByTestId('onb-reopen')).toHaveText(/Wieder öffnen/);
+  await expect(page.getByRole('button', { name: 'An Lohnverrechnung senden' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Als geprüft markieren' }).click();
+  await expect(page.getByRole('button', { name: 'An Lohnverrechnung senden' })).toBeVisible();
   await page.context().clearCookies();
   await login(page, email);
   await expect(page.getByRole('heading', { name: /Hallo|Guten/ })).toBeVisible();

@@ -31,7 +31,7 @@ Stammliste (ohne Lohnverrechnungs-Rollen).
 ```
 
 ### `GET /employees/{id}/profile`
-Personalstammdaten aus dem Onboarding-Fragebogen (Person, Kontakt, Bank, Steuer/Familie, Beschäftigung) inkl. Vollständigkeit, Validierungshinweisen und Dokumentliste (nur Metadaten + SHA-256, keine Binärdaten).
+Personalstammdaten aus dem Onboarding-Fragebogen (Person, Kontakt, Bank, Steuer/Familie, Beschäftigung) inkl. Vollständigkeit, Validierungshinweisen und Dokumentliste (nur Metadaten + SHA-256, keine Binärdaten). `submittedAt` und `reviewedAt` gelten für genau diese Angaben: Ändert die Person nach dem Wieder-Öffnen etwas, sind beide `null`, bis neu abgesendet bzw. geprüft wurde. Nur Angaben mit einem der beiden Zeitpunkte übernehmen.
 
 ### `GET /time-entries?from=YYYY-MM-DD&to=YYYY-MM-DD[&userId=uuid]`
 Einzelbuchungen: `startAt/endAt` (UTC), `breakMinutes`, `durationMinutes` (nur bei Dauer-Erfassung), `type` (`work|travel|oncall`), `location` (`office|remote|field`), `projectId`, `source` (`timer|manual|import|correction|plan`), `status`.

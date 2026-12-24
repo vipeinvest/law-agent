@@ -74,7 +74,7 @@ export default async function EmployeeDetail({ params, searchParams }: { params:
           userId={user.id}
           userName={user.name}
           payrollEmail={s.org.payroll_email}
-          onboarding={ob.onboarding ? { status: ob.onboarding.status, expiresAt: ob.onboarding.expires_at, submittedAt: ob.onboarding.submitted_at } : null}
+          state={ob.state}
           profile={ob.profile ? { data: ob.profile.data as Record<string, Record<string, unknown>>, completeness: ob.profile.completeness, validation: ob.profile.validation, submittedAt: ob.profile.submitted_at, reviewedAt: ob.profile.reviewed_at, sentToPayrollAt: ob.profile.sent_to_payroll_at } : null}
           files={ob.files.map((f) => ({ id: f.id, kind: f.kind, filename: f.filename, mime: f.mime, size: f.size_bytes }))}
         />
