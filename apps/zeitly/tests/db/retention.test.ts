@@ -46,6 +46,15 @@ async function person(email: string, name: string, opts: { active?: boolean; end
   await db.query(`insert into zt_audit_log (org_id, actor_id, actor_email, action, entity, entity_id, before, after, ip) values
     ($1,$2,'chef','user.update','user',$3::text, $4, $4, '10.0.0.1'),
     ($1,$3::uuid,$5,'entry.create','time_entry','e1', null, $6, '81.10.1.1')`, [org, owner, id, JSON.stringify({ name, email, personnel_no: 'P-777' }), email, JSON.stringify({ user_id: id, date: `${KEPT}-03-02`, note: 'Arzttermin' })]);
+  // later: another e-mail address, wrong codes for the earlier one, a reason written by the manager, a file name
+  const period = (await db.query<{ id: string }>(`select id from zt_periods where user_id = $1 and year = $2`, [id, KEPT])).rows[0].id;
+  const earlier = `frueher.${email}`;
+  await db.query(`insert into zt_audit_log (org_id, actor_id, actor_email, action, entity, entity_id, before, after, ip) values
+    ($1,$2,'chef','user.update','user',$3, $4, $5, '10.0.0.1'),
+    ($1,null,$6,'login.failed','user',$3, null, '{"reason":"wrong_code"}', '81.10.1.1'),
+    ($1,$2,'chef','period.reopen','period',$7, $8, $9, '10.0.0.1'),
+    ($1,$2,'chef','export.send','period',null, null, $10, '10.0.0.1')`, [org, owner, id, JSON.stringify({ name, email: earlier }), JSON.stringify({ email }), earlier, period, JSON.stringify({ user_id: id, employee_note: 'meine Notiz' }), JSON.stringify({ reason: `${name} war im Krankenhaus` }), JSON.stringify({ month: 3, to: 'lohn@kanzlei.at', attachments: ['Lohn_03.xlsx', `Zeiten_${name.replace(' ', '_')}.pdf`] })]);
+  await db.query(`insert into zt_mail_log (org_id, to_email, template, subject, status) values ($1,$2,'invite','Einladung','sent')`, [org, earlier]);
   return { id, file };
 }
 async function expectNothingPersonalLeft(id: string, needles: string[]) {
@@ -53,7 +62,7 @@ async function expectNothingPersonalLeft(id: string, needles: string[]) {
   const dump: unknown[] = [];
   for (const t of ['zt_users', 'zt_time_entries', 'zt_absences', 'zt_periods', 'zt_shifts', 'zt_audit_log', 'zt_mail_log']) dump.push((await db.query(`select * from ${t} where org_id = $1`, [org])).rows);
   const text = JSON.stringify(dump);
-  for (const needle of [...needles, 'P-777', 'Arzttermin', 'Hochzeit', 'Notiz', '81.10.1.1', '1000010190']) expect(text, needle).not.toContain(needle);
+  for (const needle of [...needles, 'P-777', 'Arzttermin', 'Hochzeit', 'Notiz', '81.10.1.1', '1000010190', 'Krankenhaus']) expect(text, needle).not.toContain(needle);
 }
 
 describe('retention run', () => {
@@ -73,6 +82,13 @@ describe('retention run', () => {
     expect((await file()).status).toBe(404);
     await expectNothingPersonalLeft(p.id, ['Frida', 'frida']);
     expect((await call(preview, { method: 'GET' })).body.formerEmployees).toEqual([]);
+    // what happened, when and by whom stays readable
+    const { rows } = await db.query(`select action, actor_email, after from zt_audit_log where org_id = $1 and action in ('period.reopen','export.send','login.failed') order by action`, [org]);
+    expect(rows).toEqual([
+      { action: 'export.send', actor_email: 'chef', after: { month: 3, to: 'lohn@kanzlei.at', attachments: ['Lohn_03.xlsx', null] } },
+      { action: 'login.failed', actor_email: null, after: null },
+      { action: 'period.reopen', actor_email: 'chef', after: {} },
+    ]);
   });
 
   it('keeps the records that are still inside the retention period, without personal notes', async () => {
@@ -120,6 +136,32 @@ describe('retention run', () => {
     }
     expect(await count(db, `zt_audit_log where org_id = $1 and after::text like '%Hugo%'`, [org])).toBe(0);
     expect((await runHousekeeping(db)).anonymisedCleaned).toBe(0);
+  });
+
+  it('the nightly run also completes earlier runs that left only log entries and notes, once', async () => {
+    const p = await person('hugo.halb@firma.at', 'Hugo Halb', { endDate: `${OLD}-06-30` });
+    for (const t of PERSONAL_TABLES) await db.query(`delete from ${t} where user_id = $1`, [p.id]);
+    await db.query(`update zt_users set name = 'Ehemalige:r Mitarbeiter:in', email = 'geloescht-abd${n}@anonym.invalid', personnel_no = null, employment = '{}', deleted_at = now() where id = $1`, [p.id]);
+    expect((await runHousekeeping(db)).anonymisedCleaned).toBe(1);
+    await expectNothingPersonalLeft(p.id, ['Hugo', 'hugo']);
+    expect((await runHousekeeping(db)).anonymisedCleaned).toBe(0);
+  });
+
+  it('leaves log entries about others alone, also with the same name or a reused address', async () => {
+    const p = await person('info@firma.at', 'Thomas Huber', { endDate: `${OLD}-06-30` });
+    await db.query(`update zt_users set email = 'huber.alt@firma.at' where id = $1`, [p.id]);
+    const other = await addUser(db, org, 'info@firma.at', { name: 'Thomas Huber' });
+    await db.query(`insert into zt_audit_log (org_id, actor_id, actor_email, action, entity, entity_id, before, after, ip) values
+      ($1,$2::uuid,'info@firma.at','login','user',$2::text, null, '{"method":"email_code"}', '91.1.1.1'),
+      ($1,$2::uuid,'info@firma.at','user.update','user',$2::text, '{"name":"Thomas Huber"}', null, '91.1.1.1')`, [org, other]);
+    const about = () => db.query(`select actor_email, before, after, ip from zt_audit_log where org_id = $1 and entity_id = $2 order by id`, [org, other]).then((r) => r.rows);
+    const before = await about();
+    const mailsTo = () => count(db, `zt_mail_log where org_id = $1 and to_email = 'info@firma.at'`, [org]);
+    expect(await mailsTo()).toBe(1);
+    await call(run);
+    expect(await about()).toEqual(before);
+    expect(await mailsTo()).toBe(1);
+    expect(await count(db, `zt_audit_log where org_id = $1 and entity_id = $2 and (before is not null or after is not null)`, [org, p.id])).toBe(0);
   });
 
   it('clears personal data in month snapshots when that column exists and keeps the figures', async () => {

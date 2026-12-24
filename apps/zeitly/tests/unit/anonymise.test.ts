@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { scrubPersonal } from '@/lib/anonymise';
+import { scrubKnown, scrubPersonal } from '@/lib/anonymise';
 
 const who = ['Eva Muster', 'eva@firma.at', 'P-1'];
 
@@ -26,5 +26,11 @@ describe('scrubPersonal', () => {
   });
   it('clears known values of the person under any key', () => {
     expect(scrubPersonal({ label: 'Nachweis Eva Muster', other: ['P-1', 'P-10', 7, null] }, who)).toEqual({ label: null, other: [null, 'P-10', 7, null] });
+  });
+});
+
+describe('scrubKnown', () => {
+  it('clears only texts that mention the person', () => {
+    expect(scrubKnown({ name: 'Otto Andere', reason: 'eva muster war krank', files: ['Eva_Muster.pdf', 'Lohn.xlsx'], n: 3, x: null }, [...who, 'Eva_Muster'])).toEqual({ name: 'Otto Andere', reason: null, files: [null, 'Lohn.xlsx'], n: 3, x: null });
   });
 });
