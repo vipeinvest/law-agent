@@ -31,7 +31,7 @@ export const POST = handler(async (req) => {
     case 'copy':
       return json(await copyWeek(db, s, actor, b.fromMonday, b.toMonday, b.userIds));
     case 'check':
-      return json({ checks: await checkWeek(db, s.org, b.monday) });
+      return json({ checks: await checkWeek(db, s, b.monday) });
     case 'publish':
       return json(await publishWeek(db, s, actor, b.monday, { force: b.force, notify: b.notify }));
     case 'template': {

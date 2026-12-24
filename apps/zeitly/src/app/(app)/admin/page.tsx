@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { getDb } from '@/db/client';
 import { requireSession } from '@/lib/auth';
 import { evaluateOrgMonth } from '@/lib/export/common';
+import { visibleUsers } from '@/lib/repo';
 import { toISODate } from '@/domain/time';
 import { fmtDateTime, fmtH, fmtMonth, fmtTime, LOCATION_LABELS, PERIOD_LABELS } from '@/lib/format';
 import { Badge, Card, PageHeader, Stat } from '@/components/ui';
@@ -19,7 +20,8 @@ export default async function AdminHome({ searchParams }: { searchParams: { m?: 
   const month = Number(m.slice(5, 7));
   const isCurrent = m === today.slice(0, 7);
   const data = await evaluateOrgMonth(db, s, year, month);
-  const { rows: timers } = await db.query<{ user_id: string; name: string; started_at: string; location: string; break_started_at: string | null }>(`select t.user_id, u.name, t.started_at, t.location, t.break_started_at from zt_timers t join zt_users u on u.id = t.user_id where t.org_id = $1 order by t.started_at`, [s.org.id]);
+  const visible = await visibleUsers(db, s.user, { includeInactive: true });
+  const { rows: timers } = await db.query<{ user_id: string; name: string; started_at: string; location: string; break_started_at: string | null }>(`select t.user_id, u.name, t.started_at, t.location, t.break_started_at from zt_timers t join zt_users u on u.id = t.user_id where t.org_id = $1 and t.user_id = any($2::uuid[]) order by t.started_at`, [s.org.id, visible.map((u) => u.id)]);
   const { rows: todayDone } = await db.query<{ user_id: string; minutes: number }>(
     `select user_id, sum(coalesce(duration_minutes, extract(epoch from (end_at - start_at))/60 - break_minutes))::int as minutes from zt_time_entries where org_id = $1 and date = $2 and deleted_at is null and end_at is not null group by user_id`,
     [s.org.id, today],

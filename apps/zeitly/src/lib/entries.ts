@@ -7,7 +7,7 @@ import { assertRangeEditable, editRanges, withUserLock } from './locks';
 import { insertEntry, softDeleteEntry, updateEntry, getEntry, type EntryRow } from './repo';
 import { localDateTimeToInstant, minutesBetween, toISODate } from '@/domain/time';
 import type { Session } from './auth';
-import { hasRole } from './auth';
+import { assertCanManage, assertProject } from './team';
 
 export const entrySchema = z.object({
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
@@ -23,12 +23,6 @@ export const entrySchema = z.object({
   userId: z.string().uuid().optional(), // admins may book for others
 });
 export type EntryPayload = z.infer<typeof entrySchema>;
-
-export function resolveTargetUser(s: Session, requested?: string): string {
-  if (!requested || requested === s.user.id) return s.user.id;
-  if (!hasRole(s.user, 'manager')) throw new ApiError(403, 'Keine Berechtigung für andere Mitarbeiter.');
-  return requested;
-}
 
 function toInstants(p: EntryPayload, timeZone: string): { startAt: string | null; endAt: string | null } {
   if (!p.start) return { startAt: null, endAt: null };
@@ -53,10 +47,11 @@ function nextDay(date: string): string {
 }
 
 export async function createEntry(db: DbClient, s: Session, actor: AuditActor, p: EntryPayload, timeZone: string, source: 'manual' | 'import' | 'correction' = 'manual'): Promise<EntryRow> {
-  const userId = resolveTargetUser(s, p.userId);
+  const { id: userId } = await assertCanManage(db, s, p.userId);
   const { startAt, endAt } = toInstants(p, timeZone);
   if (!startAt && p.durationMinutes == null) throw new ApiError(400, 'Bitte Beginn/Ende oder eine Dauer angeben.');
   if (startAt && !endAt) throw new ApiError(400, 'Bitte ein Ende angeben.');
+  await assertProject(db, s.org.id, p.projectId);
   return editRanges(db, s, [{ userId, from: p.date, to: p.date }], async (c) => {
     const row = await insertEntry(c, s.org.id, userId, s.user.id, {
       date: p.date,
@@ -79,7 +74,7 @@ export async function createEntry(db: DbClient, s: Session, actor: AuditActor, p
 async function editEntry<T>(db: DbClient, s: Session, id: string, fn: (c: DbClient, before: EntryRow) => Promise<T>): Promise<T> {
   const found = await getEntry(db, s.org.id, id);
   if (!found) throw new ApiError(404, 'Buchung nicht gefunden.');
-  if (found.user_id !== s.user.id && !hasRole(s.user, 'manager')) throw new ApiError(403, 'Keine Berechtigung.');
+  await assertCanManage(db, s, found.user_id);
   return withUserLock(db, found.user_id, async (c) => {
     const before = await getEntry(c, s.org.id, id);
     if (!before) throw new ApiError(404, 'Buchung nicht gefunden.');
@@ -105,6 +100,7 @@ export async function patchEntry(db: DbClient, s: Session, actor: AuditActor, id
     const { startAt, endAt } = toInstants(merged, timeZone);
     if (startAt && !endAt) throw new ApiError(400, 'Bitte ein Ende angeben.');
     await assertRangeEditable(c, s, before.user_id, merged.date, merged.date);
+    if (merged.projectId !== before.project_id) await assertProject(c, s.org.id, merged.projectId);
     const row = await updateEntry(c, s.org.id, id, {
       date: merged.date,
       startAt,

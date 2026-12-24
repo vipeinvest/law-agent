@@ -1,9 +1,10 @@
 import { z } from 'zod';
-import { getDb } from '@/db/client';
+import { getDb, type Db } from '@/db/client';
 import { apiSession, clientIp, hasRole } from '@/lib/auth';
 import { ApiError, fail, handler, json, parseBody, unauthorized } from '@/lib/api';
 import { audit } from '@/lib/audit';
 import type { UserRow } from '@/lib/org';
+import { getUser } from '@/lib/repo';
 import { cancelOnboarding } from '@/lib/repo-v2';
 
 export const dynamic = 'force-dynamic';
@@ -26,6 +27,10 @@ const employmentSchema = z.object({
   hourlyCost: z.number().min(0).max(1000).nullable().optional(),
 });
 
+async function assertManager(db: Db, orgId: string, managerId: string | null | undefined): Promise<void> {
+  if (managerId && !(await getUser(db, orgId, managerId))) throw new ApiError(400, 'Führungskraft nicht gefunden.');
+}
+
 const createSchema = z.object({
   email: z.string().email().max(200),
   name: z.string().min(1).max(120),
@@ -46,6 +51,7 @@ export const POST = handler(async (req) => {
   const email = b.email.trim().toLowerCase();
   const dup = await db.query(`select 1 from zt_users where org_id = $1 and email = $2 and deleted_at is null`, [s.org.id, email]);
   if (dup.rows.length) throw new ApiError(409, 'Diese E-Mail-Adresse ist bereits angelegt.');
+  await assertManager(db, s.org.id, b.managerId);
   const { rows } = await db.query<UserRow>(
     `insert into zt_users (org_id, email, name, role, personnel_no, manager_id, employment, invited_at) values ($1,$2,$3,$4,$5,$6,$7, now()) returning *`,
     [s.org.id, email, b.name.trim(), b.role, b.personnelNo?.trim() || null, b.managerId ?? null, JSON.stringify(b.employment)],
@@ -75,6 +81,7 @@ export const PATCH = handler(async (req) => {
   if (!before) return fail(404, 'Mitarbeiter nicht gefunden.');
   if ((before.role === 'owner' || b.role === 'owner') && s.user.role !== 'owner') throw new ApiError(403, 'Inhaber-Konten können nur von Inhaber:innen geändert werden.');
   if (b.id === s.user.id && b.active === false) throw new ApiError(400, 'Du kannst dich nicht selbst deaktivieren.');
+  if (b.managerId !== before.manager_id) await assertManager(db, s.org.id, b.managerId);
   const sets: string[] = [];
   const params: unknown[] = [s.org.id, b.id];
   const add = (col: string, val: unknown) => {

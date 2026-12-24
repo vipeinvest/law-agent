@@ -5,6 +5,7 @@ import { audit, type AuditActor } from './audit';
 import type { Session } from './auth';
 import { getTimer, insertEntry, type TimerRow } from './repo';
 import { assertRangeEditable, withUserLock } from './locks';
+import { assertProject } from './team';
 import { localDateTimeToInstant, minutesBetween, addDays, toISODate } from '@/domain/time';
 import type { EntryLocation, EntryType } from '@/domain/types';
 
@@ -47,6 +48,7 @@ export async function startTimer(db: DbClient, s: Session, actor: AuditActor, op
   return withUserLock(db, s.user.id, async (c) => {
     if (await getTimer(c, s.user.id)) throw new ApiError(409, 'Es läuft bereits eine Zeiterfassung.');
     await assertRangeEditable(c, s, s.user.id, day, day);
+    await assertProject(c, s.org.id, opts.projectId);
     await c.query(`insert into zt_timers (user_id, org_id, started_at, type, location, project_id, note) values ($1,$2,$3,$4,$5,$6,$7)`, [s.user.id, s.org.id, startedAt, opts.type, opts.location, opts.projectId, opts.note]);
     await audit(c, actor, s.org.id, 'timer.start', 'timer', s.user.id, null, { startedAt, ...opts });
     return timerState(await getTimer(c, s.user.id));
@@ -57,6 +59,7 @@ export async function updateTimer(db: DbClient, s: Session, actor: AuditActor, p
   return withUserLock(db, s.user.id, async (c) => {
     const t = await getTimer(c, s.user.id);
     if (!t) throw new ApiError(409, 'Keine laufende Zeiterfassung.');
+    await assertProject(c, s.org.id, patch.projectId);
     await c.query(
       `update zt_timers set location = coalesce($2, location), project_id = case when $3::boolean then $4::uuid else project_id end, note = case when $5::boolean then $6 else note end, type = coalesce($7, type), updated_at = now() where user_id = $1`,
       [s.user.id, patch.location ?? null, patch.projectId !== undefined, patch.projectId ?? null, patch.note !== undefined, patch.note ?? null, patch.type ?? null],

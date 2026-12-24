@@ -3,7 +3,7 @@ import { getDb } from '@/db/client';
 import { apiSession, clientIp, hasRole } from '@/lib/auth';
 import { fail, handler, unauthorized } from '@/lib/api';
 import { evaluateUserMonth, type EvaluatedPeriod } from '@/lib/period';
-import { getUser } from '@/lib/repo';
+import { assertCanRead } from '@/lib/team';
 import { buildJournalPdf } from '@/lib/export/journal-pdf';
 import { evaluateOrgMonth, fileSafe } from '@/lib/export/common';
 import { audit } from '@/lib/audit';
@@ -22,10 +22,7 @@ export const GET = handler(async (req) => {
     if (!hasRole(s.user, 'manager') && s.user.role !== 'payroll') return fail(403, 'Keine Berechtigung.');
     inputs.push(...(await evaluateOrgMonth(db, s, q.data.year, q.data.month)).employees);
   } else {
-    const userId = q.data.userId && q.data.userId !== s.user.id ? q.data.userId : s.user.id;
-    if (userId !== s.user.id && !hasRole(s.user, 'manager') && s.user.role !== 'payroll') return fail(403, 'Keine Berechtigung.');
-    const user = userId === s.user.id ? s.user : await getUser(db, s.org.id, userId);
-    if (!user) return fail(404, 'Mitarbeiter nicht gefunden.');
+    const user = await assertCanRead(db, s, q.data.userId);
     inputs.push(await evaluateUserMonth(db, s.org, user, q.data.year, q.data.month));
   }
   if (inputs.length === 0) return fail(404, 'Keine Mitarbeiter.');

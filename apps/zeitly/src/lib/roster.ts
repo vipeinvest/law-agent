@@ -5,9 +5,10 @@ import { ApiError } from './api';
 import { audit, type AuditActor } from './audit';
 import { hasRole, type Session } from './auth';
 import { orgRules, userEmployment, type OrgRow, type UserRow } from './org';
-import { getUser, insertEntry, isLockedStatus, listEntries, listOrgAbsences, listPeriodsBetween, listUsers, visibleUsers } from './repo';
+import { insertEntry, isLockedStatus, listEntries, listOrgAbsences, listPeriodsBetween, listUsers } from './repo';
 import { listShifts, type ShiftRow } from './repo-v2';
 import { assertRangeEditable, editRanges, inTx, lockedError, lockedMonths, lockUsers, withUserLock } from './locks';
+import { assertCanManage, assertProject, plannedPeople } from './team';
 import { evaluatePeriod } from '@/domain/rules';
 import type { EntryLocation, TimeEntry, Violation } from '@/domain/types';
 import { addDays, isoWeekKey, localDateTimeToInstant, minutesBetween, toISODate, weekStart } from '@/domain/time';
@@ -46,15 +47,16 @@ export async function plannedMinutes(db: DbClient, orgId: string, userId: string
 
 export async function upsertShift(db: DbClient, s: Session, actor: AuditActor, input: ShiftInput): Promise<ShiftRow> {
   if (!hasRole(s.user, 'manager')) throw new ApiError(403, 'Keine Berechtigung.');
-  const user = await getUser(db, s.org.id, input.userId);
-  if (!user) throw new ApiError(404, 'Mitarbeiter nicht gefunden.');
+  await assertCanManage(db, s, input.userId);
   if (input.start === input.end) throw new ApiError(400, 'Beginn und Ende sind gleich.');
   const net = shiftNetMinutes({ start_time: input.start, end_time: input.end, break_minutes: input.breakMinutes });
   if (net > 720) throw new ApiError(400, 'Eine Schicht darf netto nicht länger als 12 Stunden sein (AZG § 9).');
+  await assertProject(db, s.org.id, input.projectId);
   const target = { userId: input.userId, from: input.date, to: input.date };
   if (input.id) {
     const found = await getShift(db, s.org.id, input.id);
     if (!found) throw new ApiError(404, 'Schicht nicht gefunden.');
+    await assertCanManage(db, s, found.user_id);
     return inTx(db, async (c) => {
       await lockUsers(c, [found.user_id, input.userId]);
       const before = await currentShift(c, s.org.id, found);
@@ -89,6 +91,7 @@ export async function deleteShift(db: DbClient, s: Session, actor: AuditActor, i
   if (!hasRole(s.user, 'manager')) throw new ApiError(403, 'Keine Berechtigung.');
   const found = await getShift(db, s.org.id, id);
   if (!found) return;
+  await assertCanManage(db, s, found.user_id);
   await withUserLock(db, found.user_id, async (c) => {
     const before = await currentShift(c, s.org.id, found);
     if (!before) return;
@@ -125,7 +128,8 @@ export async function copyWeek(db: DbClient, s: Session, actor: AuditActor, from
   if (!hasRole(s.user, 'manager')) throw new ApiError(403, 'Keine Berechtigung.');
   const offset = Math.round((new Date(toMonday).getTime() - new Date(fromMonday).getTime()) / 86400000);
   return inTx(db, async (c) => {
-    const source = () => listShifts(c, s.org.id, fromMonday, addDays(fromMonday, 6));
+    const team = await plannedPeople(c, s);
+    const source = async () => ofPeople(await listShifts(c, s.org.id, fromMonday, addDays(fromMonday, 6)), team);
     await lockUsers(c, (await source()).map((sh) => sh.user_id));
     const src = await source();
     const existing = await listShifts(c, s.org.id, toMonday, addDays(toMonday, 6));
@@ -142,18 +146,21 @@ export async function copyWeek(db: DbClient, s: Session, actor: AuditActor, from
   });
 }
 
+const ofPeople = <T extends { user_id: string }>(rows: T[], people: UserRow[]): T[] => rows.filter((r) => people.some((u) => u.id === r.user_id));
+
 export interface PublishCheck {
   userId: string;
   userName: string;
   violations: Violation[];
 }
 
-/** AZG pre-check of the planned week (treats shifts as if worked; includes real entries of surrounding days). */
-export async function checkWeek(db: DbClient, org: OrgRow, monday: string, userIds?: string[]): Promise<PublishCheck[]> {
+/** AZG pre-check of the planned week for the own people (treats shifts as if worked; includes real entries of surrounding days). */
+export async function checkWeek(db: DbClient, s: Session, monday: string): Promise<PublishCheck[]> {
+  const { org } = s;
   const rules = orgRules(org);
   const sunday = addDays(monday, 6);
   const shifts = await listShifts(db, org.id, addDays(monday, -7), addDays(sunday, 7));
-  const users = (await listUsers(db, org.id)).filter((u) => !userIds || userIds.includes(u.id));
+  const users = await plannedPeople(db, s);
   const approvedAbsences = await listOrgAbsences(db, org.id, monday, sunday, 'approved');
   const out: PublishCheck[] = [];
   for (const u of users) {
@@ -185,11 +192,12 @@ export async function checkWeek(db: DbClient, org: OrgRow, monday: string, userI
 export async function publishWeek(db: DbClient, s: Session, actor: AuditActor, monday: string, opts: { force?: boolean; notify?: boolean } = {}): Promise<{ published: number; locked: number; checks: PublishCheck[] }> {
   if (!hasRole(s.user, 'manager')) throw new ApiError(403, 'Keine Berechtigung.');
   const sunday = addDays(monday, 6);
-  const checks = await checkWeek(db, s.org, monday);
+  const checks = await checkWeek(db, s, monday);
   const hasErrors = checks.some((c) => c.violations.some((v) => v.severity === 'error'));
   if (hasErrors && !opts.force) return { published: 0, locked: 0, checks };
+  const team = await plannedPeople(db, s);
   const { published, locked } = await inTx(db, async (c) => {
-    const drafts = (await listShifts(c, s.org.id, monday, sunday)).filter((x) => x.status === 'draft');
+    const drafts = ofPeople(await listShifts(c, s.org.id, monday, sunday), team).filter((x) => x.status === 'draft');
     const split = await splitByLock(c, s, drafts);
     const { rows } = await c.query(`update zt_shifts set status = 'published', updated_at = now() where org_id = $1 and deleted_at is null and status = 'draft' and id = any($2::uuid[]) returning id`, [s.org.id, split.open.map((x) => x.id)]);
     await audit(c, actor, s.org.id, 'shift.publish', 'shift', null, null, { monday, published: rows.length, locked: split.locked, forced: hasErrors });
@@ -197,12 +205,11 @@ export async function publishWeek(db: DbClient, s: Session, actor: AuditActor, m
   });
   if (opts.notify !== false && published) {
     const shifts = await listShifts(db, s.org.id, monday, sunday);
-    const users = await listUsers(db, s.org.id);
     const byUser = new Map<string, ShiftRow[]>();
     for (const sh of shifts) if (sh.status === 'published') byUser.set(sh.user_id, [...(byUser.get(sh.user_id) ?? []), sh]);
     const appName = (s.org.theme as { appName?: string })?.appName || s.org.name;
     for (const [uid, list] of byUser) {
-      const u = users.find((x) => x.id === uid);
+      const u = team.find((x) => x.id === uid);
       if (!u) continue;
       const lines = list.map((x) => `${WEEKDAYS_SHORT[new Date(x.date + 'T00:00:00Z').getUTCDay() === 0 ? 6 : new Date(x.date + 'T00:00:00Z').getUTCDay() - 1]} ${fmtDate(x.date, { year: false })}  ${x.start_time}–${x.end_time}  Pause ${x.break_minutes} min  ${LOCATION_LABELS[x.location]}${x.note ? '  · ' + x.note : ''}`);
       const text = `Hallo ${u.name.split(' ')[0]},\n\ndein Dienstplan für ${isoWeekKey(monday).replace('-W', ' KW ')} (${fmtDate(monday)}–${fmtDate(sunday)}):\n\n${lines.join('\n')}\n\nIn ${appName} kannst du geplante Tage mit einem Tipp als gearbeitet übernehmen, wenn alles wie geplant war – Abweichungen bitte stempeln oder nachtragen.\n${env.appUrl}/app/woche?d=${monday}`;
@@ -214,8 +221,7 @@ export async function publishWeek(db: DbClient, s: Session, actor: AuditActor, m
 
 /** Employee (or manager for a team member): create time entries from published shifts of a day/range without entries. */
 export async function adoptPlan(db: DbClient, s: Session, actor: AuditActor, from: string, to: string, targetUserId?: string): Promise<{ created: number; skipped: number }> {
-  const userId = targetUserId && targetUserId !== s.user.id ? targetUserId : s.user.id;
-  if (userId !== s.user.id && !hasRole(s.user, 'manager')) throw new ApiError(403, 'Keine Berechtigung.');
+  const { id: userId } = await assertCanManage(db, s, targetUserId);
   const today = toISODate(new Date(), s.org.time_zone);
   if (to > today) to = today;
   if (from > to) return { created: 0, skipped: 0 };
@@ -254,9 +260,9 @@ async function dueShifts(c: DbClient, org: OrgRow, userId: string, from: string,
 
 /** Week view data for the planner. */
 export async function weekPlan(db: DbClient, s: Session, monday: string) {
-  const users = (await visibleUsers(db, s.user)).filter((u) => u.role !== 'payroll');
-  const shifts = await listShifts(db, s.org.id, monday, addDays(monday, 6));
-  const prevWeekCount = (await listShifts(db, s.org.id, addDays(monday, -7), addDays(monday, -1))).length;
+  const users = await plannedPeople(db, s);
+  const shifts = ofPeople(await listShifts(db, s.org.id, monday, addDays(monday, 6)), users);
+  const prevWeekCount = ofPeople(await listShifts(db, s.org.id, addDays(monday, -7), addDays(monday, -1)), users).length;
   const ids = new Set(users.map((u) => u.id));
   const absences = (await listOrgAbsences(db, s.org.id, monday, addDays(monday, 6))).filter((a) => ids.has(a.user_id) && a.status !== 'rejected');
   return { users, shifts, absences, prevWeekCount, monday, days: Array.from({ length: 7 }, (_, i) => addDays(monday, i)) };

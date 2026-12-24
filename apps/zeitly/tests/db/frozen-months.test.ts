@@ -138,7 +138,7 @@ describe('an approved month keeps its figures', () => {
   });
 
   it('a second approval is refused and changes nothing', async () => {
-    const u = await b.addUser('employee', 'Zora Zweimal', { startDate: '2026-10-01' });
+    const u = await b.addUser('employee', 'Zora Zweimal', { startDate: '2026-10-01' }, manager);
     await october(u);
     await approve(u, 2026, 10);
     await b.db.query(`update zt_users set employment = employment || '{"weeklyMinutes":1800}' where id = $1`, [u]);

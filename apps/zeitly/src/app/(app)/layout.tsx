@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { headers } from 'next/headers';
 import { requireSession, isManagerOrAbove, sessionContext } from '@/lib/auth';
 import { getDb } from '@/db/client';
+import { waitingCount } from '@/lib/team';
 import { ROLE_LABELS } from '@/lib/format';
 import { BrandMark, ThemeStyle } from '@/components/theme';
 import { BottomNav, SideNav, TopBar } from '@/components/nav';
@@ -17,15 +18,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
   const pathname = headers().get('x-pathname') || '';
   const inAdmin = pathname.startsWith('/admin');
   const manager = isManagerOrAbove(s.user) || s.user.role === 'payroll';
-  let pending = 0;
-  if (manager) {
-    const db = await getDb();
-    const { rows } = await db.query<{ n: number }>(
-      `select (select count(*) from zt_periods where org_id = $1 and status = 'submitted')::int + (select count(*) from zt_absences where org_id = $1 and status = 'requested' and deleted_at is null)::int as n`,
-      [s.org.id],
-    );
-    pending = rows[0]?.n ?? 0;
-  }
+  const pending = manager ? await waitingCount(await getDb(), s.user) : 0;
   const items = inAdmin && manager ? adminNav(s.user.role, pending) : employeeNav();
   const switchTo = manager ? (inAdmin ? { href: '/app', label: 'Meine Zeiten' } : { href: '/admin', label: 'Team & Verwaltung' }) : undefined;
   const brand = <BrandMark theme={theme} orgName={s.org.theme?.appName || s.org.name} size="sm" />;

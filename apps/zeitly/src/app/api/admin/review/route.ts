@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { getDb } from '@/db/client';
 import { apiSession } from '@/lib/auth';
 import { fail, handler, json, unauthorized } from '@/lib/api';
-import { getUser } from '@/lib/repo';
+import { assertCanManage } from '@/lib/team';
 import { evaluateUserMonth } from '@/lib/period';
 import { aiEnabled, monthlyReviewNarrative } from '@/lib/ai';
 import { deterministicReview } from '@/lib/review';
@@ -16,8 +16,7 @@ export const GET = handler(async (req) => {
   const q = z.object({ userId: z.string().uuid(), year: z.coerce.number().int(), month: z.coerce.number().int().min(1).max(12) }).safeParse(Object.fromEntries(new URL(req.url).searchParams));
   if (!q.success) return fail(400, 'userId, year, month erforderlich.');
   const db = await getDb();
-  const current = await getUser(db, s.org.id, q.data.userId);
-  if (!current) return fail(404, 'Mitarbeiter nicht gefunden.');
+  const current = await assertCanManage(db, s, q.data.userId);
   const { summary, user } = await evaluateUserMonth(db, s.org, current, q.data.year, q.data.month);
   const text = deterministicReview(user.name, summary);
   let ai: string | null = null;

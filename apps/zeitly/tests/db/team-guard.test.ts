@@ -1,0 +1,241 @@
+import { readdirSync } from 'node:fs';
+import path from 'node:path';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { nextHeadersMock, createBench, type Bench } from '../helpers/app';
+
+vi.mock('next/headers', () => nextHeadersMock());
+
+import { weekPlan } from '@/lib/roster';
+import { waitingCount } from '@/lib/team';
+
+/**
+ * Whose data a signed-in person may see or change: their own, a manager those of the own team, admins everybody's in
+ * the company, nobody anything of another company. Every route needs a decision here; a new one fails until it has one.
+ */
+const API = path.resolve(__dirname, '../../src/app/api');
+const ROUTES: Record<string, 'person' | 'week' | 'export' | 'admin' | 'self' | 'public' | 'key'> = {
+  'absences/[id]': 'person',
+  absences: 'person',
+  'admin/apikeys': 'admin',
+  'admin/import': 'admin',
+  'admin/onboarding': 'admin',
+  'admin/org': 'admin',
+  'admin/projects': 'admin',
+  'admin/retention': 'admin',
+  'admin/review': 'person',
+  'admin/shifts': 'week',
+  'admin/users': 'admin',
+  'auth/logout': 'public',
+  'auth/request': 'public',
+  'auth/verify': 'public',
+  'entries/[id]': 'person',
+  entries: 'person',
+  'export/journal': 'person',
+  'export/payroll': 'export',
+  'export/send': 'export',
+  'files/[id]': 'admin',
+  health: 'public',
+  'internal/housekeeping': 'key',
+  'me/export': 'self',
+  'onboarding/[token]/file': 'key',
+  'onboarding/[token]': 'key',
+  periods: 'person',
+  'plan/adopt': 'person',
+  timer: 'self',
+  'v1/[...path]': 'key',
+};
+const routeFiles = (dir = API): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? routeFiles(path.join(dir, e.name)) : e.name === 'route.ts' ? [path.relative(API, dir)] : []));
+type Method = 'GET' | 'POST' | 'PATCH' | 'DELETE';
+const load = (route: string) => import(/* @vite-ignore */ path.join(API, route, 'route.ts')) as Promise<Record<Method, never>>;
+
+let b: Bench;
+let owner: string, nina: string, max: string, lukas: string, manuela: string, payroll: string;
+let entryOf: Record<string, string>, requestOf: Record<string, string>, shiftOf: Record<string, string>;
+let other: { org: string; user: string; project: string; entry: string; request: string; shift: string };
+const DAY = '2026-11-10';
+
+beforeAll(async () => {
+  b = await createBench();
+  owner = await b.addUser('owner', 'Inge Chefin');
+  nina = await b.addUser('manager', 'Nina Leitung');
+  max = await b.addUser('manager', 'Max Leitung');
+  lukas = await b.addUser('employee', 'Lukas Eigen', {}, nina);
+  manuela = await b.addUser('employee', 'Manuela Fremd', {}, max);
+  payroll = await b.addUser('payroll', 'Lena Lohn');
+  const org = (await b.db.query<{ id: string }>(`insert into zt_orgs (slug, name) values ('andere', 'Andere GmbH') returning id`)).rows[0].id;
+  const one = async (sql: string, params: unknown[]) => (await b.db.query<{ id: string }>(sql, params)).rows[0].id;
+  const user = await one(`insert into zt_users (org_id, email, name) values ($1, 'x@andere.at', 'Xaver Anders') returning id`, [org]);
+  other = {
+    org,
+    user,
+    project: await one(`insert into zt_projects (org_id, code, name) values ($1, 'X1', 'Fremdprojekt') returning id`, [org]),
+    entry: await one(`insert into zt_time_entries (org_id, user_id, date, duration_minutes) values ($1,$2,$3,60) returning id`, [org, user, DAY]),
+    request: await one(`insert into zt_absences (org_id, user_id, date_from, date_to, type) values ($1,$2,$3,$3,'vacation') returning id`, [org, user, DAY]),
+    shift: await one(`insert into zt_shifts (org_id, user_id, date, start_time, end_time) values ($1,$2,'2027-01-11','09:00','13:00') returning id`, [org, user]),
+  };
+});
+afterAll(async () => {
+  await b.close();
+});
+beforeEach(async () => {
+  for (const t of ['zt_shifts', 'zt_periods', 'zt_mail_log', 'zt_timers', 'zt_time_entries', 'zt_absences']) await b.db.query(`delete from ${t} where org_id = $1`, [b.orgId]);
+  [entryOf, requestOf, shiftOf] = [{}, {}, {}];
+  for (const u of [lukas, manuela, owner]) {
+    entryOf[u] = await b.entry(u, DAY, '08:00', '16:00', 30);
+    requestOf[u] = (await b.db.query<{ id: string }>(`insert into zt_absences (org_id, user_id, date_from, date_to, type) values ($1,$2,'2026-12-21','2026-12-21','vacation') returning id`, [b.orgId, u])).rows[0].id;
+    shiftOf[u] = (await b.db.query<{ id: string }>(`insert into zt_shifts (org_id, user_id, date, start_time, end_time) values ($1,$2,'2027-01-11','09:00','13:00') returning id`, [b.orgId, u])).rows[0].id;
+  }
+});
+
+/** Everything that can change, to show that a refused call left no trace. */
+async function state(): Promise<string> {
+  const out: unknown[] = [];
+  for (const t of ['zt_time_entries', 'zt_absences', 'zt_periods', 'zt_shifts', 'zt_users', 'zt_timers', 'zt_mail_log']) out.push((await b.db.query(`select * from ${t} order by 1`)).rows);
+  return JSON.stringify(out);
+}
+const shift = (userId: string, more: object = {}) => ({ action: 'upsert', shift: { userId, date: '2027-01-12', start: '08:00', end: '12:00', breakMinutes: 0, ...more } });
+
+interface Call {
+  name: string;
+  route: string;
+  method: Method;
+  url?: (u: string) => string;
+  params?: (u: string) => Record<string, string>;
+  body?: (u: string) => unknown;
+}
+const CALLS: Call[] = [
+  { name: 'read bookings', route: 'entries', method: 'GET', url: (u) => `/?from=2026-11-01&to=2026-11-30&userId=${u}` },
+  { name: 'create a booking', route: 'entries', method: 'POST', body: (u) => ({ date: '2026-11-11', durationMinutes: 60, userId: u }) },
+  { name: 'change a booking', route: 'entries/[id]', method: 'PATCH', params: (u) => ({ id: entryOf[u] ?? other.entry }), body: () => ({ note: 'neu' }) },
+  { name: 'delete a booking', route: 'entries/[id]', method: 'DELETE', params: (u) => ({ id: entryOf[u] ?? other.entry }) },
+  { name: 'read absences', route: 'absences', method: 'GET', url: (u) => `/?from=2026-11-01&to=2026-12-31&userId=${u}` },
+  { name: 'enter an absence', route: 'absences', method: 'POST', body: (u) => ({ dateFrom: '2026-11-12', dateTo: '2026-11-12', type: 'sick', userId: u }) },
+  { name: 'decide an absence', route: 'absences/[id]', method: 'PATCH', params: (u) => ({ id: requestOf[u] ?? other.request }), body: () => ({ status: 'approved' }) },
+  { name: 'delete an absence', route: 'absences/[id]', method: 'DELETE', params: (u) => ({ id: requestOf[u] ?? other.request }) },
+  { name: 'submit a month', route: 'periods', method: 'POST', body: (u) => ({ action: 'submit', year: 2026, month: 11, userId: u }) },
+  { name: 'approve a month', route: 'periods', method: 'POST', body: (u) => ({ action: 'approve', year: 2026, month: 11, userId: u }) },
+  { name: 'preview reopening', route: 'periods', method: 'GET', url: (u) => `/?userId=${u}&year=2026&month=11` },
+  { name: 'journal PDF', route: 'export/journal', method: 'GET', url: (u) => `/?year=2026&month=11&userId=${u}` },
+  { name: 'monthly review', route: 'admin/review', method: 'GET', url: (u) => `/?year=2026&month=11&userId=${u}&ai=0` },
+  { name: 'take over the plan', route: 'plan/adopt', method: 'POST', body: (u) => ({ from: '2026-11-01', to: '2026-11-30', userId: u }) },
+  { name: 'plan a shift', route: 'admin/shifts', method: 'POST', body: (u) => shift(u) },
+  { name: 'change a shift', route: 'admin/shifts', method: 'POST', body: (u) => shift(lukas, { id: shiftOf[u] ?? other.shift }) },
+  { name: 'hand a shift over', route: 'admin/shifts', method: 'POST', body: (u) => shift(u, { id: shiftOf[lukas] }) },
+  { name: 'delete a shift', route: 'admin/shifts', method: 'POST', body: (u) => ({ action: 'delete', id: shiftOf[u] ?? other.shift }) },
+];
+async function run(c: Call, as: string, target: string) {
+  await b.as(as);
+  return b.call((await load(c.route))[c.method], { method: c.method, url: c.url?.(target), params: c.params?.(target), body: c.body?.(target) });
+}
+
+it('every API route has a decision', () => {
+  expect(routeFiles().sort()).toEqual(Object.keys(ROUTES).sort());
+  const covered = new Set(CALLS.map((c) => c.route));
+  for (const [r, kind] of Object.entries(ROUTES)) if (kind === 'person') expect(covered, r).toContain(r);
+});
+
+describe('a person outside the team', () => {
+  it.each(CALLS)('$name', async (c) => {
+    const before = await state();
+    for (const [who, target] of [['another team', manuela], ['the owner', owner], ['another company', other.user]]) {
+      const r = await run(c, nina, target);
+      // deleting a shift that is not there (any more) is no error, so for another company it only has to stay
+      if (c.name === 'delete a shift' && target === other.user) continue;
+      expect([403, 404], `${who}: ${r.status} ${JSON.stringify(r.body)}`).toContain(r.status);
+    }
+    // an employee never acts for a colleague, an owner never for another company
+    if (c.name !== 'hand a shift over') expect([401, 403, 404]).toContain((await run(c, lukas, manuela)).status);
+    if (c.name !== 'delete a shift') expect([403, 404]).toContain((await run(c, owner, other.user)).status);
+    expect(await state()).toBe(before);
+  });
+});
+
+describe('the own team and admins', () => {
+  it.each(CALLS)('$name', async (c) => {
+    if (c.name === 'approve a month') await b.db.query(`delete from zt_absences where org_id = $1`, [b.orgId]);
+    const own = await run(c, nina, lukas);
+    expect(own.status, JSON.stringify(own.body)).toBeLessThan(300);
+    const admin = await run(c, owner, manuela);
+    expect(admin.status, JSON.stringify(admin.body)).toBeLessThan(300);
+  });
+  it('payroll reads every journal and changes nothing', async () => {
+    const by = (name: string) => CALLS.find((c) => c.name === name)!;
+    expect((await run(by('journal PDF'), payroll, manuela)).status).toBe(200);
+    for (const name of ['create a booking', 'delete an absence', 'approve a month', 'delete a shift']) expect([401, 403], name).toContain((await run(by(name), payroll, manuela)).status);
+  });
+});
+
+describe('whole weeks and lists', () => {
+  const shifts = async (body: unknown) => {
+    await b.as(nina);
+    return b.call((await load('admin/shifts')).POST, { body });
+  };
+  const status = async (u: string) => (await b.db.query<{ status: string }>(`select status from zt_shifts where id = $1`, [shiftOf[u]])).rows[0].status;
+
+  it('publishing reaches only the own team, and only the own team gets mail', async () => {
+    await b.db.query(`update zt_shifts set status = 'published' where id = $1`, [shiftOf[owner]]);
+    const r = await shifts({ action: 'publish', monday: '2027-01-11', force: true });
+    expect(r.body).toMatchObject({ published: 1 });
+    expect(r.body.checks.map((c: { userId: string }) => c.userId)).toEqual([lukas]);
+    expect([await status(lukas), await status(manuela)]).toEqual(['published', 'draft']);
+    const { rows } = await b.db.query<{ to_email: string }>(`select to_email from zt_mail_log`);
+    expect(rows).toEqual([{ to_email: (await b.user(lukas)).email }]);
+  });
+  it('checking and copying a week cover only the own team', async () => {
+    expect((await shifts({ action: 'check', monday: '2027-01-11' })).body.checks.map((c: { userId: string }) => c.userId)).toEqual([lukas]);
+    const copy = { action: 'copy', fromMonday: '2027-01-11', toMonday: '2027-01-18' };
+    expect((await shifts({ ...copy, userIds: [manuela] })).body).toMatchObject({ copied: 0 });
+    expect((await shifts(copy)).body).toMatchObject({ copied: 1 });
+    expect((await b.db.query(`select user_id from zt_shifts where date >= '2027-01-18'`)).rows).toEqual([{ user_id: lukas }]);
+  });
+  it('the planner counts and shows only shifts of the people it lists', async () => {
+    const plan = await weekPlan(b.db, await b.session(nina), '2027-01-11');
+    expect(plan.shifts.map((x) => x.user_id)).toEqual([lukas]);
+    expect((await weekPlan(b.db, await b.session(nina), '2027-01-18')).prevWeekCount).toBe(1);
+    expect((await weekPlan(b.db, await b.session(owner), '2027-01-11')).shifts).toHaveLength(3);
+  });
+  it('the number of open approvals matches what the person can decide', async () => {
+    expect(await waitingCount(b.db, await b.user(nina))).toBe(1);
+    expect(await waitingCount(b.db, await b.user(owner))).toBe(3);
+  });
+  it('marking months as exported covers only the own team', async () => {
+    for (const u of [lukas, manuela]) await b.db.query(`insert into zt_periods (org_id, user_id, year, month, status) values ($1,$2,2026,11,'approved')`, [b.orgId, u]);
+    await b.as(nina);
+    const r = await b.call((await load('periods')).POST, { body: { action: 'export', year: 2026, month: 11, userIds: [lukas, manuela] } });
+    expect(r.body).toEqual({ count: 1 });
+  });
+});
+
+describe('references to another company', () => {
+  it('projects', async () => {
+    const calls: Array<[string, Method, unknown, Record<string, string>?]> = [
+      ['entries', 'POST', { date: '2026-11-13', durationMinutes: 60, projectId: other.project }],
+      ['entries/[id]', 'PATCH', { projectId: other.project }, { id: entryOf[owner] }],
+      ['timer', 'POST', { action: 'start', projectId: other.project }],
+      ['admin/shifts', 'POST', shift(lukas, { projectId: other.project })],
+    ];
+    await b.as(owner);
+    for (const [route, method, body, params] of calls) {
+      const r = await b.call((await load(route))[method], { method, body, params });
+      expect([r.status, r.body.error], route).toEqual([400, 'Projekt nicht gefunden.']);
+    }
+    const timer = (await load('timer')).POST;
+    expect((await b.call(timer, { body: { action: 'start' } })).status).toBe(200);
+    expect((await b.call(timer, { body: { action: 'update', projectId: other.project } })).status).toBe(400);
+  });
+  it('managers', async () => {
+    const users = await load('admin/users');
+    await b.as(owner);
+    expect((await b.call(users.PATCH, { method: 'PATCH', body: { id: lukas, managerId: other.user } })).status).toBe(400);
+    const employment = { weeklyMinutes: 2400, workDays: [1], recordMode: 'full', gleitzeit: false, vacationDaysPerYear: 25, openingBalanceMinutes: 0, allIn: false };
+    expect((await b.call(users.POST, { body: { email: 'neu@example.at', name: 'Neu', role: 'employee', managerId: other.user, employment, sendInvite: false, sendOnboarding: false } })).status).toBe(400);
+    expect((await b.call(users.PATCH, { method: 'PATCH', body: { id: lukas, managerId: nina } })).status).toBe(200);
+  });
+  it('the own data export holds only records of the own company', async () => {
+    await b.db.query(`insert into zt_time_entries (org_id, user_id, date, duration_minutes, note) values ($1,$2,$3,999,'andere Firma')`, [other.org, lukas, DAY]);
+    await b.as(lukas);
+    const r = await b.call((await load('me/export')).GET, { url: '/?format=json' });
+    expect(r.body.time_entries).toHaveLength(1);
+    await b.db.query(`delete from zt_time_entries where note = 'andere Firma'`);
+  });
+});

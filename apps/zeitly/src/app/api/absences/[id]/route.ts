@@ -5,6 +5,7 @@ import { ApiError, handler, json, parseBody, unauthorized } from '@/lib/api';
 import { audit } from '@/lib/audit';
 import { decideAbsence, softDeleteAbsence, type AbsenceRow } from '@/lib/repo';
 import { assertRangeEditable, withUserLock } from '@/lib/locks';
+import { assertCanManage } from '@/lib/team';
 import { layout, sendMail, escapeHtml } from '@/lib/mail';
 import { ABSENCE_LABELS, fmtDate } from '@/lib/format';
 
@@ -23,6 +24,7 @@ export const PATCH = handler(async (req, { params }) => {
   const { status } = await parseBody(req, z.object({ status: z.enum(['approved', 'rejected']) }));
   const db = await getDb();
   const found = await load(db, s.org.id, params.id);
+  await assertCanManage(db, s, found.user_id);
   if (found.user_id === s.user.id && !hasRole(s.user, 'admin')) throw new ApiError(403, 'Eigene Anträge können nicht selbst entschieden werden.');
   const actor = { id: s.user.id, email: s.user.email, ip: clientIp() };
   const { before, row } = await withUserLock(db, found.user_id, async (c) => {
@@ -33,7 +35,7 @@ export const PATCH = handler(async (req, { params }) => {
     await audit(c, actor, s.org.id, `absence.${status}`, 'absence', params.id, current, decided);
     return { before: current, row: decided };
   });
-  const { rows } = await db.query<{ email: string; name: string }>(`select email, name from zt_users where id = $1`, [before.user_id]);
+  const { rows } = await db.query<{ email: string; name: string }>(`select email, name from zt_users where org_id = $1 and id = $2 and deleted_at is null`, [s.org.id, before.user_id]);
   if (rows[0]) {
     const text = `Dein Antrag auf ${ABSENCE_LABELS[before.type]} (${fmtDate(before.date_from)} – ${fmtDate(before.date_to)}) wurde ${status === 'approved' ? 'genehmigt' : 'abgelehnt'}.`;
     await sendMail({ to: rows[0].email, subject: `${ABSENCE_LABELS[before.type]} ${status === 'approved' ? 'genehmigt' : 'abgelehnt'}`, text, html: layout('Antrag entschieden', `<p>${escapeHtml(text)}</p>`, { name: s.org.name }), template: 'absence_decision', orgId: s.org.id });
@@ -47,7 +49,7 @@ export const DELETE = handler(async (_req, { params }) => {
   const db = await getDb();
   const found = await load(db, s.org.id, params.id);
   const own = found.user_id === s.user.id;
-  if (!own && !hasRole(s.user, 'manager')) throw new ApiError(403, 'Keine Berechtigung.');
+  await assertCanManage(db, s, found.user_id);
   const actor = { id: s.user.id, email: s.user.email, ip: clientIp() };
   await withUserLock(db, found.user_id, async (c) => {
     const before = await load(c, s.org.id, params.id);

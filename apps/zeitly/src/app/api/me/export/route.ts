@@ -15,9 +15,9 @@ export const GET = handler(async (req) => {
   const format = new URL(req.url).searchParams.get('format') === 'json' ? 'json' : 'xlsx';
   const db = await getDb();
   const [entries, absences, periods, logins, auditRows] = await Promise.all([
-    db.query(`select date, start_at, end_at, break_minutes, duration_minutes, type, location, project_id, note, source, status, created_at, updated_at from zt_time_entries where user_id = $1 and deleted_at is null order by date, start_at`, [s.user.id]),
-    db.query(`select date_from, date_to, type, half_day, note, status, created_at, decided_at from zt_absences where user_id = $1 and deleted_at is null order by date_from`, [s.user.id]),
-    db.query(`select year, month, status, submitted_at, approved_at, balance_start, balance_end, employee_note from zt_periods where user_id = $1 order by year, month`, [s.user.id]),
+    db.query(`select date, start_at, end_at, break_minutes, duration_minutes, type, location, project_id, note, source, status, created_at, updated_at from zt_time_entries where org_id = $2 and user_id = $1 and deleted_at is null order by date, start_at`, [s.user.id, s.org.id]),
+    db.query(`select date_from, date_to, type, half_day, note, status, created_at, decided_at from zt_absences where org_id = $2 and user_id = $1 and deleted_at is null order by date_from`, [s.user.id, s.org.id]),
+    db.query(`select year, month, status, submitted_at, approved_at, balance_start, balance_end, employee_note from zt_periods where org_id = $2 and user_id = $1 order by year, month`, [s.user.id, s.org.id]),
     db.query(`select created_at, last_seen_at, ip, user_agent from zt_sessions where user_id = $1 order by created_at desc limit 100`, [s.user.id]),
     db.query(`select action, entity, entity_id, at, actor_email from zt_audit_log where org_id = $1 and (actor_id = $2 or (entity in ('time_entry','absence','period','user') and (after->>'user_id' = $2::text or before->>'user_id' = $2::text or entity_id = $2::text))) order by at desc limit 2000`, [s.org.id, s.user.id]),
   ]);

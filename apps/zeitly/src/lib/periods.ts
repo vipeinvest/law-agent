@@ -6,8 +6,9 @@ import { hasRole, type Session } from './auth';
 import { ABSENCE_LABELS, fmtDate, fmtDateTime, fmtMonth } from './format';
 import { inTx, lockUsers } from './locks';
 import { buildSnapshot, ensureSnapshot, evaluateLive, evaluateMonth, getTerms, monthFingerprint } from './period';
-import { getPeriod, getTimer, getUser, isFrozenStatus, listAbsences, listProjects, PERIOD_COLS, type PeriodRow, type TimerRow } from './repo';
+import { getPeriod, getTimer, isFrozenStatus, listAbsences, listProjects, PERIOD_COLS, visibleUsers, type PeriodRow, type TimerRow } from './repo';
 import { compactSummary, snapshotDifferences, termsOf, type SnapshotDifference } from './snapshot';
+import { assertCanManage } from './team';
 import type { PeriodSummary } from '@/domain/types';
 import { toISODate, monthRange } from '@/domain/time';
 
@@ -36,10 +37,8 @@ function assertComplete(summary: PeriodSummary): void {
 }
 
 export async function submitPeriod(db: DbClient, s: Session, actor: AuditActor, year: number, month: number, note: string | null, targetUserId?: string): Promise<PeriodRow> {
-  const userId = targetUserId && targetUserId !== s.user.id ? targetUserId : s.user.id;
-  if (userId !== s.user.id && !hasRole(s.user, 'manager')) throw new ApiError(403, 'Keine Berechtigung.');
-  const user = userId === s.user.id ? s.user : await getUser(db, s.org.id, userId);
-  if (!user) throw new ApiError(404, 'Mitarbeiter nicht gefunden.');
+  const user = await assertCanManage(db, s, targetUserId);
+  const userId = user.id;
   const { to } = monthRange(year, month);
   const today = toISODate(new Date(), s.org.time_zone);
   if (today <= to && !hasRole(s.user, 'manager')) throw new ApiError(400, 'Der Monat kann erst nach seinem letzten Tag eingereicht werden.');
@@ -67,8 +66,7 @@ export async function submitPeriod(db: DbClient, s: Session, actor: AuditActor, 
 /** Closes the month: figures, contract, rules and names are stored with the approval and used from then on. */
 export async function approvePeriod(db: DbClient, s: Session, actor: AuditActor, userId: string, year: number, month: number): Promise<PeriodRow> {
   if (!hasRole(s.user, 'manager')) throw new ApiError(403, 'Keine Berechtigung.');
-  const user = await getUser(db, s.org.id, userId);
-  if (!user) throw new ApiError(404, 'Mitarbeiter nicht gefunden.');
+  const user = await assertCanManage(db, s, userId);
   if (user.id === s.user.id && !hasRole(s.user, 'admin')) throw new ApiError(403, 'Eigene Monate können nur von Admins freigegeben werden.');
   return inTx(db, async (c) => {
     await lockUsers(c, [userId]);
@@ -100,8 +98,7 @@ export async function approvePeriod(db: DbClient, s: Session, actor: AuditActor,
 export async function reopenPeriod(db: DbClient, s: Session, actor: AuditActor, userId: string, year: number, month: number, reason: string, use: 'keep' | 'today' = 'keep'): Promise<PeriodRow> {
   if (!hasRole(s.user, 'admin')) throw new ApiError(403, 'Nur Admins können Monate wieder öffnen.');
   if (!reason.trim()) throw new ApiError(400, 'Bitte einen Grund angeben.');
-  const user = await getUser(db, s.org.id, userId);
-  if (!user) throw new ApiError(404, 'Mitarbeiter nicht gefunden.');
+  const user = await assertCanManage(db, s, userId);
   return inTx(db, async (c) => {
     await lockUsers(c, [userId]);
     const existing = await getPeriod(c, s.org.id, userId, year, month);
@@ -131,10 +128,11 @@ export interface ReopenPreview {
 
 /** What an admin should know before reopening a month. */
 export async function reopenPreview(db: DbClient, s: Session, userId: string, year: number, month: number): Promise<ReopenPreview> {
+  const user = await assertCanManage(db, s, userId);
   const laterClosed = await laterClosedMonths(db, s.org.id, userId, year, month);
-  const [user, period] = [await getUser(db, s.org.id, userId), await getPeriod(db, s.org.id, userId, year, month)];
-  const snap = user && period && isFrozenStatus(period.status) ? await ensureSnapshot(db, s.org, user, period.id) : null;
-  if (!user || !snap) return { laterClosed };
+  const period = await getPeriod(db, s.org.id, userId, year, month);
+  const snap = period && isFrozenStatus(period.status) ? await ensureSnapshot(db, s.org, user, period.id) : null;
+  if (!snap) return { laterClosed };
   const start = snap.summary.balanceStartMinutes;
   const own = termsOf(snap);
   const kept = own && snapshotDifferences(snap.summary, await evaluateMonth(db, s.org, user, year, month, start, own));
@@ -150,8 +148,10 @@ export async function laterClosedMonths(db: DbClient, orgId: string, userId: str
 
 export async function markExported(db: DbClient, s: Session, actor: AuditActor, year: number, month: number, userIds: string[]): Promise<number> {
   if (!hasRole(s.user, 'manager') && s.user.role !== 'payroll') throw new ApiError(403, 'Keine Berechtigung.');
-  if (userIds.length === 0) return 0;
-  const { rows } = await db.query<{ id: string }>(`update zt_periods set status = 'exported', exported_at = now(), updated_at = now() where org_id = $1 and year = $2 and month = $3 and status = 'approved' and user_id = any($4::uuid[]) returning id`, [s.org.id, year, month, userIds]);
+  const visible = new Set((await visibleUsers(db, s.user, { includeInactive: true })).map((u) => u.id));
+  const ids = userIds.filter((id) => visible.has(id));
+  if (ids.length === 0) return 0;
+  const { rows } = await db.query<{ id: string }>(`update zt_periods set status = 'exported', exported_at = now(), updated_at = now() where org_id = $1 and year = $2 and month = $3 and status = 'approved' and user_id = any($4::uuid[]) returning id`, [s.org.id, year, month, ids]);
   await audit(db, actor, s.org.id, 'period.export', 'period', null, null, { year, month, count: rows.length });
   return rows.length;
 }

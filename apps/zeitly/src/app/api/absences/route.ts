@@ -1,10 +1,10 @@
 import { z } from 'zod';
 import { getDb } from '@/db/client';
-import { apiSession, clientIp, hasRole } from '@/lib/auth';
+import { apiSession, clientIp } from '@/lib/auth';
 import { ApiError, fail, handler, json, parseBody, unauthorized } from '@/lib/api';
 import { audit } from '@/lib/audit';
 import { insertAbsence, listAbsences } from '@/lib/repo';
-import { resolveTargetUser } from '@/lib/entries';
+import { assertCanManage } from '@/lib/team';
 import { editRanges } from '@/lib/locks';
 import { sendMail, layout, escapeHtml } from '@/lib/mail';
 import { ABSENCE_LABELS, fmtDate } from '@/lib/format';
@@ -19,7 +19,7 @@ export const GET = handler(async (req) => {
   const q = z.object({ from: z.string(), to: z.string(), userId: z.string().uuid().optional() }).safeParse(Object.fromEntries(url.searchParams));
   if (!q.success) return fail(400, 'from/to erforderlich.');
   const db = await getDb();
-  return json({ absences: await listAbsences(db, s.org.id, resolveTargetUser(s, q.data.userId), q.data.from, q.data.to) });
+  return json({ absences: await listAbsences(db, s.org.id, (await assertCanManage(db, s, q.data.userId)).id, q.data.from, q.data.to) });
 });
 
 const schema = z.object({
@@ -38,8 +38,8 @@ export const POST = handler(async (req) => {
   if (b.dateTo < b.dateFrom) throw new ApiError(400, 'Das Ende liegt vor dem Beginn.');
   if (b.halfDay && b.dateFrom !== b.dateTo) throw new ApiError(400, 'Halbe Tage nur bei eintägigen Abwesenheiten.');
   const db = await getDb();
-  const userId = resolveTargetUser(s, b.userId);
-  const byManager = userId !== s.user.id && hasRole(s.user, 'manager');
+  const { id: userId } = await assertCanManage(db, s, b.userId);
+  const byManager = userId !== s.user.id;
   // sick leave is a notification, not a request → auto-approved; managers' own bookings are approved
   const status = byManager || b.type === 'sick' ? 'approved' : 'requested';
   const actor = { id: s.user.id, email: s.user.email, ip: clientIp() };
