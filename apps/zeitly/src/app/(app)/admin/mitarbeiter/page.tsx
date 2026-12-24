@@ -6,6 +6,7 @@ import { onboardingOverview } from '@/lib/repo-v2';
 import { ONBOARDING_LABELS, onboardingState } from '@/domain/onboarding-state';
 import { userEmployment } from '@/lib/org';
 import { fmtDateTime, fmtH, ROLE_LABELS } from '@/lib/format';
+import { InviteButton } from './InviteButton';
 import { Badge, Card, PageHeader } from '@/components/ui';
 
 export const dynamic = 'force-dynamic';
@@ -16,6 +17,7 @@ export default async function EmployeesPage() {
   const db = await getDb();
   const users = await listUsers(db, s.org.id, { includeInactive: true });
   const ob = await onboardingOverview(db, s.org.id);
+  const untold = users.filter((u) => u.active && !u.invited_at && !u.last_login_at).length;
   return (
     <div>
       <PageHeader title="Mitarbeiter:innen" subtitle={`${users.filter((u) => u.active).length} aktiv`} action={
@@ -24,6 +26,14 @@ export default async function EmployeesPage() {
           <Link href="/admin/mitarbeiter/neu" className="btn-primary btn-sm">+ Einladen</Link>
         </div>
       } />
+      {untold > 0 && (
+        <Card className="mb-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
+            <span>{untold === 1 ? '1 Person hat' : `${untold} Personen haben`} noch keine Einladung bekommen.</span>
+            <InviteButton waiting={untold} label="Alle einladen" className="btn-primary btn-sm" />
+          </div>
+        </Card>
+      )}
       <Card padded={false}>
         <div className="overflow-x-auto p-2">
           <table className="table min-w-[640px]">
@@ -70,7 +80,7 @@ export default async function EmployeesPage() {
                       if (kind === 'submitted' || kind === 'changed') return <Link href={href}><Badge tone={tone}>{text} – prüfen</Badge></Link>;
                       return <Badge tone={tone}>{kind === 'opened' ? `offen (${o?.completeness ?? 0} %)` : text}</Badge>;
                     })()}</td>
-                    <td className="text-xs text-muted">{u.last_login_at ? fmtDateTime(u.last_login_at, s.org.time_zone) : u.invited_at ? 'eingeladen' : '–'}</td>
+                    <td className="text-xs text-muted">{u.last_login_at ? fmtDateTime(u.last_login_at, s.org.time_zone) : u.invited_at ? <>eingeladen{u.active && <InviteButton userId={u.id} label="nochmals senden" className="block underline" />}</> : '–'}</td>
                     <td>{u.active ? <Badge tone="green">aktiv</Badge> : <Badge tone="gray">deaktiviert</Badge>}</td>
                   </tr>
                 );

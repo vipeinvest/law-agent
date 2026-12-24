@@ -33,6 +33,8 @@ export interface OrgRow {
   theme: Partial<OrgTheme>;
   time_zone: string;
   plan: string;
+  /** End of the trial of a company that registered itself; null = no limit. */
+  trial_ends_at: string | null;
   created_at: string;
 }
 

@@ -22,7 +22,7 @@ const schema = z
 
 /** A manager ends the clock of somebody who forgot it. */
 export const POST = handler(async (req) => {
-  const s = await apiSession('manager');
+  const s = await apiSession('manager', { afterTrial: 'open' });
   if (!s) return unauthorized();
   const b = await parseBody(req, schema);
   const db = await getDb();

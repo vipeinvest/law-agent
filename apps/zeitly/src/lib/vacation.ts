@@ -74,7 +74,7 @@ export async function absenceLength(db: DbClient, org: OrgRow, user: UserRow, ro
  */
 export async function assertNoOverlap(db: DbClient, orgId: string, a: { id?: string; userId: string; dateFrom: string; dateTo: string; type: AbsenceType; halfDay: boolean }, mayRemove = true): Promise<void> {
   const others = (await listAbsences(db, orgId, a.userId, a.dateFrom, a.dateTo)).filter((r) => r.id !== a.id && r.status !== 'rejected' && !(a.type === 'sick' && r.type !== 'sick') && !(a.id && a.type !== 'sick' && r.type === 'sick'));
-  const days = expandAbsences(others.map(toAbsence), true);
+  const days = expandAbsences(others.map(toAbsence), true, a.dateFrom, a.dateTo);
   const portion = a.halfDay ? 0.5 : 1;
   for (let d = a.dateFrom; d <= a.dateTo; d = addDays(d, 1)) {
     if ((days.get(d) ?? []).reduce((s, x) => s + x.portion, 0) + portion <= 1) continue;

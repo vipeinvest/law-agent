@@ -10,6 +10,7 @@ import { Badge, Card, PageHeader, Stat } from '@/components/ui';
 import { monthDue, prevMonth } from '@/lib/period';
 import { balanceOf } from '@/domain/workday';
 import { isForgotten, missingOf, openRequests } from '@/lib/open-points';
+import { StartSteps } from './StartSteps';
 import { EndClock, RemindButton } from './OpenPoints';
 
 export const dynamic = 'force-dynamic';
@@ -45,6 +46,8 @@ export default async function AdminHome({ searchParams }: { searchParams: { m?: 
   return (
     <div>
       <PageHeader title="Team" subtitle={s.org.name} action={<Link href="/admin/export" className="btn-secondary btn-sm">Export {fmtMonth(py, pm)}</Link>} />
+
+      {hasRole(s.user, 'admin') && <StartSteps db={db} org={s.org} />}
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
         <Stat label="Jetzt eingestempelt" value={timers.length} hint={`von ${data.employees.length} Mitarbeiter:innen`} />

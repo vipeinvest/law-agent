@@ -1,4 +1,5 @@
 import 'server-only';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { NextResponse } from 'next/server';
 import type { z } from 'zod';
 import { isDbUnavailable } from '@/db/errors';
@@ -33,11 +34,20 @@ export async function parseBody<S extends z.ZodTypeAny>(req: Request, schema: S)
   return parsed.data;
 }
 
+/** Postgres: a value that is no id, date or number, or out of range. */
+const BAD_VALUE = /^22(P02|007|008|003)$/;
+
+const current = new AsyncLocalStorage<string>();
+/** Whether the request being handled may change data, by its method. */
+export const isWrite = () => !['GET', 'HEAD'].includes(current.getStore() ?? 'GET');
+
 /** Wrap a route handler: maps ApiError → JSON, logs unexpected errors. 503 means "try again later", 500 a fault of this request. */
 export function handler(fn: (req: Request, ctx: { params: Record<string, string> }) => Promise<Response>) {
   return async (req: Request, ctx: { params: Record<string, string> }): Promise<Response> => {
+    // a browser says when another site sends the request; signing in or changing something only works from this app
+    if (!['GET', 'HEAD'].includes(req.method) && req.headers.get('sec-fetch-site') === 'cross-site') return fail(403, 'Diese Anfrage kommt von einer anderen Seite.');
     try {
-      return await fn(req, ctx);
+      return await current.run(req.method, () => fn(req, ctx));
     } catch (e) {
       if (e instanceof ApiError) {
         const res = fail(e.status, e.message, e.details);
@@ -45,6 +55,7 @@ export function handler(fn: (req: Request, ctx: { params: Record<string, string>
         if (e.status === 429 && wait) res.headers.set('retry-after', String(wait));
         return res;
       }
+      if (BAD_VALUE.test(String((e as { code?: unknown } | null)?.code ?? ''))) return fail(400, 'Ungültige Angabe.');
       console.error('[api]', req.method, new URL(req.url).pathname, e);
       if (isDbUnavailable(e)) return fail(503, 'Der Server ist gerade nicht erreichbar. Bitte in ein paar Minuten nochmals versuchen.');
       return fail(500, 'Interner Fehler.');

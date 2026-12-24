@@ -20,11 +20,11 @@ export interface EmployeeFormValue {
   employment: Employment;
 }
 
-export function EmployeeForm({ initial, managers, isOwner, selfId }: { initial: EmployeeFormValue; managers: Array<{ id: string; name: string }>; isOwner: boolean; selfId: string }) {
+export function EmployeeForm({ initial, managers, isOwner, selfId, questionnaire = true }: { initial: EmployeeFormValue; managers: Array<{ id: string; name: string }>; isOwner: boolean; selfId: string; /** personnel questionnaire available */ questionnaire?: boolean }) {
   const router = useRouter();
   const [v, setV] = useState(initial);
   const [sendInvite, setSendInvite] = useState(true);
-  const [sendOnboarding, setSendOnboarding] = useState(true);
+  const [sendOnboarding, setSendOnboarding] = useState(questionnaire);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const emp = v.employment;
@@ -201,15 +201,15 @@ export function EmployeeForm({ initial, managers, isOwner, selfId }: { initial: 
 
       {!v.id && (
         <div className="space-y-1 text-sm">
-          <label className="flex items-start gap-2">
+          {questionnaire && <label className="flex items-start gap-2">
             <input type="checkbox" className="mt-1" checked={sendOnboarding} onChange={(e) => setSendOnboarding(e.target.checked)} />
             <span>
               <strong>Onboarding-Fragebogen senden</strong> (empfohlen): Die Person ergänzt Stammdaten für ÖGK-Anmeldung und Lohnverrechnung selbst – per Foto von Ausweis/e-card/Meldezettel, Spracheingabe, Dokumenten-Upload. Nach dem Absenden erhält sie automatisch ihren Zugang zur Zeiterfassung.
             </span>
-          </label>
+          </label>}
           {!sendOnboarding && (
             <label className="flex items-center gap-2">
-              <input type="checkbox" checked={sendInvite} onChange={(e) => setSendInvite(e.target.checked)} /> Nur Einladungs-E-Mail mit Login-Anleitung senden
+              <input type="checkbox" checked={sendInvite} onChange={(e) => setSendInvite(e.target.checked)} /> {questionnaire ? 'Nur Einladungs-E-Mail' : 'Einladung per E-Mail'} mit Login-Anleitung senden
             </label>
           )}
         </div>

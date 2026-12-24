@@ -201,7 +201,7 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary {
   const today = toISODate(now, tz);
   const { from, to } = monthRange(year, month);
   const holidays = holidayMap(yearsInRange(addDays(from, -14), addDays(to, 14)), rules.extraHolidays, input.customHolidays);
-  const absenceByDay = expandAbsences(input.absences, !!input.includeRequestedAbsences);
+  const absenceByDay = expandAbsences(input.absences, !!input.includeRequestedAbsences, addDays(from, -150), addDays(to, 14)); // 17 weeks for the average
 
   // group entries by work date
   const ownEntries = input.entries.filter((e) => e.userId === userId);

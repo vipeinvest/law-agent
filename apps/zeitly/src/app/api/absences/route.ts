@@ -8,7 +8,8 @@ import { withdrawAutoBookings } from '@/lib/roster';
 import { assertCanManage } from '@/lib/team';
 import { editRanges } from '@/lib/locks';
 import { absenceLength, assertNoOverlap, vacationYear } from '@/lib/vacation';
-import { toISODate } from '@/domain/time';
+import { addDays, toISODate } from '@/domain/time';
+import { isoDate } from '@/domain/fields';
 import { sendMail, layout, escapeHtml } from '@/lib/mail';
 import { ABSENCE_LABELS, fmtDate, fmtDays } from '@/lib/format';
 import { env } from '@/lib/env';
@@ -25,9 +26,12 @@ export const GET = handler(async (req) => {
   return json({ absences: await listAbsences(db, s.org.id, (await assertCanManage(db, s, q.data.userId)).id, q.data.from, q.data.to) });
 });
 
+/** Parental leave and the like last longest. */
+const MAX_DAYS = 3 * 366;
+
 const schema = z.object({
-  dateFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-  dateTo: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  dateFrom: isoDate,
+  dateTo: isoDate,
   type: z.enum(['vacation', 'sick', 'time_comp', 'special_leave', 'care_leave', 'training', 'unpaid', 'other']),
   halfDay: z.boolean().default(false),
   note: z.string().max(500).nullable().optional(),
@@ -39,6 +43,7 @@ export const POST = handler(async (req) => {
   if (!s) return unauthorized();
   const b = await parseBody(req, schema);
   if (b.dateTo < b.dateFrom) throw new ApiError(400, 'Das Ende liegt vor dem Beginn.');
+  if (b.dateTo > addDays(b.dateFrom, MAX_DAYS)) throw new ApiError(400, 'Eine Abwesenheit kann höchstens drei Jahre dauern. Bitte das Ende prüfen.');
   if (b.halfDay && b.dateFrom !== b.dateTo) throw new ApiError(400, 'Halbe Tage nur bei eintägigen Abwesenheiten.');
   const db = await getDb();
   const person = await assertCanManage(db, s, b.userId);

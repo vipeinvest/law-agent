@@ -20,12 +20,12 @@ export const GET = handler(async (req) => {
   const { summary, user } = await evaluateUserMonth(db, s.org, current, q.data.year, q.data.month);
   const text = deterministicReview(user.name, summary);
   let ai: string | null = null;
-  if (aiEnabled() && new URL(req.url).searchParams.get('ai') !== '0') {
+  if (aiEnabled(s.org) && new URL(req.url).searchParams.get('ai') !== '0') {
     try {
       ai = await monthlyReviewNarrative({ month: fmtMonth(q.data.year, q.data.month), facts: { target: summary.targetMinutes, worked: summary.workedMinutes, overtime: summary.overtimeMinutes, mehrarbeit: summary.mehrarbeitMinutes, night: summary.nightMinutes, sunday: summary.sundayMinutes, holidayWork: summary.holidayMinutes, balanceEnd: summary.balanceEndMinutes, absences: { ...summary.absenceDays, sick: undefined } }, violations: summary.violations.filter((v) => v.severity !== 'info').map((v) => ({ code: v.code, severity: v.severity, date: v.date, message: v.message, legalRef: v.legalRef })) });
     } catch (e) {
       console.warn('[review] ai failed', e instanceof Error ? e.message : e);
     }
   }
-  return json({ text, ai, aiEnabled: aiEnabled() });
+  return json({ text, ai, aiEnabled: aiEnabled(s.org) });
 });

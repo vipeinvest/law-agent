@@ -10,8 +10,9 @@ import type { DocKind } from '@/domain/onboarding';
  *  - Monats-Prüfbericht (Arbeitsrecht) als Klartext
  * Alle Ergebnisse sind Vorschläge; verbindlich wird nur, was Mitarbeiter:in/Admin bestätigt.
  */
-export function aiEnabled(): boolean {
-  return !!process.env.ANTHROPIC_API_KEY;
+/** Whether AI helpers are available, and if a company is given, whether it uses them. */
+export function aiEnabled(org?: { settings: Record<string, unknown> }): boolean {
+  return !!process.env.ANTHROPIC_API_KEY && org?.settings?.ai !== false;
 }
 const MODEL = process.env.ANTHROPIC_MODEL || 'claude-opus-5-5';
 

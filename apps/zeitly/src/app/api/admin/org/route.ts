@@ -3,6 +3,7 @@ import { getDb } from '@/db/client';
 import { apiSession, clientIp } from '@/lib/auth';
 import { ApiError, handler, json, parseBody, unauthorized } from '@/lib/api';
 import { audit } from '@/lib/audit';
+import { clockTime } from '@/domain/fields';
 import type { OrgRow } from '@/lib/org';
 
 export const dynamic = 'force-dynamic';
@@ -25,8 +26,8 @@ const rulesSchema = z
     travelCountsAsWork: z.boolean(),
     extraHolidays: z.record(z.string().regex(/^\d{2}-\d{2}$/), z.number().min(0).max(1)),
     defaultWorkDays: z.array(z.number().int().min(1).max(7)),
-    nightStart: z.string().regex(/^\d{2}:\d{2}$/),
-    nightEnd: z.string().regex(/^\d{2}:\d{2}$/),
+    nightStart: clockTime,
+    nightEnd: clockTime,
   })
   .partial();
 
@@ -48,10 +49,12 @@ const schema = z.object({
   uidNumber: z.string().max(30).nullable().optional(),
   contactEmail: z.string().email().nullable().optional(),
   payrollEmail: z.string().email().nullable().optional(),
-  timeZone: z.string().max(60).optional(),
+  timeZone: z.string().min(1).max(60).optional(),
   rules: rulesSchema.optional(),
   theme: themeSchema.optional(),
   payrollCodes: z.record(z.string(), z.object({ code: z.string().max(20), label: z.string().max(80) })).optional(),
+  /** first steps on the team page */
+  startHidden: z.boolean().optional(),
   /** Wochenbudget Personalkosten in EUR (Dienstplan); null löscht das Budget. */
   laborBudgetWeekly: z.number().min(0).max(10_000_000).nullable().optional(),
 });
@@ -64,14 +67,14 @@ export const PATCH = handler(async (req) => {
   const { rows: before } = await db.query<OrgRow>(`select * from zt_orgs where id = $1`, [s.org.id]);
   const org = before[0];
   if (!org) throw new ApiError(404, 'Organisation nicht gefunden.');
-  if (b.timeZone) {
+  if (b.timeZone !== undefined) {
     try {
       new Intl.DateTimeFormat('de-AT', { timeZone: b.timeZone });
     } catch {
       throw new ApiError(400, 'Ungültige Zeitzone.');
     }
   }
-  const settings = { ...(org.settings || {}), ...(b.rules || {}), ...(b.payrollCodes ? { payrollCodes: b.payrollCodes } : {}), ...(b.laborBudgetWeekly !== undefined ? { laborBudgetWeekly: b.laborBudgetWeekly } : {}) };
+  const settings = { ...(org.settings || {}), ...(b.rules || {}), ...(b.payrollCodes ? { payrollCodes: b.payrollCodes } : {}), ...(b.startHidden !== undefined ? { startHidden: b.startHidden } : {}), ...(b.laborBudgetWeekly !== undefined ? { laborBudgetWeekly: b.laborBudgetWeekly } : {}) };
   const theme = { ...(org.theme || {}), ...(b.theme || {}) };
   const { rows } = await db.query<OrgRow>(
     `update zt_orgs set name = coalesce($2, name), legal_name = case when $3::boolean then $4 else legal_name end, address = case when $5::boolean then $6 else address end, uid_number = case when $7::boolean then $8 else uid_number end,

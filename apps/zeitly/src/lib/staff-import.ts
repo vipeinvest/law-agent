@@ -8,9 +8,10 @@ import { ApiError } from './api';
 import { audit, type AuditActor } from './audit';
 import type { Session } from './auth';
 import { parseHireDate, type ParsedSheet } from './import-file';
-import { sendLoginInvite } from './invite';
+import { inviteUntold } from './invite';
 import { inTx } from './locks';
 import { orgRules, type UserRow } from './org';
+import { assertRoom } from './trial';
 
 export const MAX_STAFF = 200;
 
@@ -148,12 +149,14 @@ export async function importStaff(db: DbClient, s: Session, actor: AuditActor, r
   if (req.dryRun) {
     const known = await people(db);
     const rows = readRows(req, known, defaults);
+    await assertRoom(db, s.org, rows.filter((r) => r.state === 'new').length);
     return { dryRun: true, rows, created: 0, invitable: rows.filter((r) => r.state === 'new').length + untold(known, rows).length, invited: 0, notSent: [] };
   }
   const { rows, created } = await inTx(db, async (c) => {
     // two saves of the same list at the same time: the second one finds everybody there
     await c.query(`select id from zt_orgs where id = $1 for update`, [s.org.id]);
     const list = readRows(req, await people(c), defaults);
+    await assertRoom(c, s.org, list.filter((r) => r.state === 'new').length);
     let n = 0;
     for (const r of list.filter((x) => x.state === 'new')) {
       // the hire date may lie years back; the account starts now with the balance of the list
@@ -165,19 +168,6 @@ export async function importStaff(db: DbClient, s: Session, actor: AuditActor, r
     return { rows: list, created: n };
   });
   const waiting = untold(await people(db), rows);
-  let invited = 0;
-  const notSent: string[] = [];
-  if (req.invite) {
-    for (const u of waiting) {
-      // taken before sending, so that a second click never sends twice
-      const { rows: mine } = await db.query<UserRow>(`update zt_users set invited_at = now() where id = $1 and invited_at is null returning *`, [u.id]);
-      if (!mine[0]) continue;
-      if (await sendLoginInvite(db, s.org, mine[0], s.user.name)) invited++;
-      else {
-        notSent.push(u.name);
-        await db.query(`update zt_users set invited_at = null where id = $1`, [u.id]);
-      }
-    }
-  }
-  return { dryRun: false, rows, created, invitable: waiting.length - invited, invited, notSent };
+  const sent = req.invite && waiting.length ? await inviteUntold(db, s.org, s.user.name, waiting.map((u) => u.id)) : { invited: [], notSent: [] };
+  return { dryRun: false, rows, created, invitable: waiting.length - sent.invited.length, invited: sent.invited.length, notSent: sent.notSent };
 }

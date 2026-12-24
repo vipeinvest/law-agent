@@ -20,7 +20,7 @@ export const GET = handler(async (_req, { params }) => {
     completeness: ctx.profile?.completeness ?? 0,
     validation: ctx.profile?.validation ?? [],
     files: ctx.files.map((f) => ({ id: f.id, kind: f.kind, filename: f.filename, mime: f.mime, size: f.size_bytes, createdAt: f.created_at })),
-    ai: aiEnabled(),
+    ai: aiEnabled(ctx.org),
   });
 });
 

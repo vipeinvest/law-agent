@@ -13,6 +13,7 @@ import { getUser } from './repo';
 import { cancelOnboarding, createOnboarding, deleteFile, getFileWithContent, getOnboardingByHash, getProfile, hasSubmitted, insertFile, latestOnboarding, listFiles, lockPerson, markProfileChanged, setOnboardingStatus, upsertProfile, type FileRow, type OnboardingRow, type ProfileRow } from './repo-v2';
 import { checkProfile, completeness, consentsSchema, DOC_KINDS, profileSchema, type DocKind, type Profile, type ProfileInput } from '@/domain/onboarding';
 import { onboardingState, type OnboardingState } from '@/domain/onboarding-state';
+import { countEvent } from './rate-limit';
 import { aiEnabled, extractDocument, type Extracted } from './ai';
 
 function tokenHash(token: string): string {
@@ -70,6 +71,8 @@ async function whileOpen<T>(db: Db, ctx: OnboardingContext, fn: (c: DbClient) =>
  * Somebody who has submitted before is asked to check the answers instead of being welcomed again.
  */
 export async function sendOnboardingInvite(db: Db, org: OrgRow, user: UserRow, actor: AuditActor, opts: { message?: string | null } = {}): Promise<{ link: string; onboarding: OnboardingRow }> {
+  // the questionnaire asks for ID documents, so the operator has to know the company first
+  if (org.trial_ends_at) throw new ApiError(403, 'Der Personalfragebogen ist in der Testphase nicht enthalten.');
   const token = randomToken(32);
   const { ob, again } = await db.tx(async (c) => {
     if (!(await lockPerson(c, user.id))?.active) throw new ApiError(400, 'Die Person ist deaktiviert. Bitte zuerst wieder aktivieren.');
@@ -83,7 +86,7 @@ export async function sendOnboardingInvite(db: Db, org: OrgRow, user: UserRow, a
     ? `Hallo ${first},\n\n${org.name} hat deinen Fragebogen noch einmal geöffnet. Bitte prüfe deine Angaben, ergänze oder korrigiere sie und sende den Fragebogen wieder ab:\n\n${link}\n\nDeine bisherigen Angaben sind schon eingetragen. Der Link ist 14 Tage gültig, der alte Link gilt nicht mehr.\n${opts.message ? `\n${opts.message}\n` : ''}\nViele Grüße\n${org.name}`
     : `Hallo ${first},\n\nwillkommen bei ${org.name}! Damit deine Anmeldung bei der Sozialversicherung und die Lohnverrechnung rechtzeitig klappen, brauchen wir ein paar Angaben von dir. Das dauert etwa 10 Minuten – am besten gleich am Handy:\n\n${link}\n\nDu kannst Ausweis, e-card und Meldezettel einfach fotografieren, Felder per Spracheingabe diktieren und jederzeit unterbrechen (der Link bleibt 14 Tage gültig). Deine Daten sind verschlüsselt und nur für die Personalverwaltung und die Lohnverrechnung sichtbar.\n\nNach dem Absenden bekommst du automatisch deinen Zugang zur Zeiterfassung ${appName}.\n${opts.message ? `\n${opts.message}\n` : ''}\nViele Grüße\n${org.name}`;
   const title = again ? 'Bitte deine Angaben prüfen' : `Willkommen bei ${org.name}`;
-  await sendMail({
+  const sent = await sendMail({
     to: user.email,
     subject: again ? `${org.name}: bitte deine Angaben noch einmal prüfen` : `${title} – deine Angaben für die Anmeldung`,
     text,
@@ -91,7 +94,7 @@ export async function sendOnboardingInvite(db: Db, org: OrgRow, user: UserRow, a
     template: again ? 'onboarding_reopen' : 'onboarding_invite',
     orgId: org.id,
   });
-  await db.query(`update zt_users set invited_at = coalesce(invited_at, now()) where id = $1`, [user.id]);
+  if (sent.ok) await db.query(`update zt_users set invited_at = coalesce(invited_at, now()) where id = $1`, [user.id]);
   await audit(db, actor, org.id, again ? 'onboarding.reopen' : 'onboarding.invite', 'user', user.id, null, { onboardingId: ob.id, expiresAt: ob.expires_at });
   return { link, onboarding: ob };
 }
@@ -126,15 +129,19 @@ export async function saveStep(db: Db, ctx: OnboardingContext, patch: Partial<Pr
   });
 }
 
+const MAX_FILES = 30;
+
 export async function uploadDocument(db: Db, ctx: OnboardingContext, kind: DocKind, filename: string, mime: string, content: Uint8Array, ip: string | null): Promise<{ file: FileRow; extracted: Extracted | null; suggestions: Partial<ProfileInput> }> {
   assertOpen(ctx);
   if (!(DOC_KINDS as readonly string[]).includes(kind)) throw new ApiError(400, 'Unbekannte Dokumentart.');
   if (content.length > 8 * 1024 * 1024) throw new ApiError(400, 'Datei größer als 8 MB.');
   if (!/^(image\/(jpeg|png|webp|heic|heif)|application\/pdf)$/.test(mime)) throw new ApiError(400, 'Nur Fotos (JPEG/PNG/WebP) oder PDF.');
+  if (ctx.files.length >= MAX_FILES) throw new ApiError(400, `Mehr als ${MAX_FILES} Dateien sind nicht möglich. Bitte zuerst eine entfernen.`);
+  const readable = aiEnabled(ctx.org) && !(await countEvent(db, `ai:upload:${ctx.user.id}`, { max: 40, windowMinutes: 24 * 60 }));
   const sha256 = createHash('sha256').update(content).digest('hex');
   let extracted: Extracted | null = null;
   try {
-    extracted = await extractDocument(kind, mime, content);
+    extracted = readable ? await extractDocument(kind, mime, content) : null;
   } catch (e) {
     console.warn('[onboarding] extraction failed', e instanceof Error ? e.message : e);
   }

@@ -11,6 +11,7 @@ import { anonymizeSnapshot } from './snapshot';
 /** Löschkonzept – automatisierte Fristen (siehe deliverables/zeitly/04_Loesch_und_Aufbewahrungskonzept). */
 export const RETENTION = {
   loginCodesHours: 24,
+  signupsDays: 7, // Registrierungen, bestätigt oder nicht
   sessionsDays: 90, // Anmeldeprotokoll
   mailLogDays: 365,
   importJobsDays: 365,
@@ -20,6 +21,7 @@ export const RETENTION = {
 
 export interface HousekeepingResult {
   loginCodes: number;
+  signups: number;
   sessions: number;
   mailLog: number;
   importJobs: number;
@@ -32,6 +34,7 @@ export interface HousekeepingResult {
 export async function runHousekeeping(db: Db): Promise<HousekeepingResult> {
   const del = deleter(db);
   const loginCodes = await del(`delete from zt_login_codes where created_at < now() - ($1 || ' hours')::interval`, [String(RETENTION.loginCodesHours)]);
+  const signups = await del(`delete from zt_signups where created_at < now() - ($1 || ' days')::interval`, [String(RETENTION.signupsDays)]);
   await db.query(`delete from zt_rate_limits where resets_at < now()`);
   const sessions = await del(`delete from zt_sessions where expires_at < now() - interval '1 day' or last_seen_at < now() - ($1 || ' days')::interval`, [String(RETENTION.sessionsDays)]);
   const mailLog = await del(`delete from zt_mail_log where created_at < now() - ($1 || ' days')::interval`, [String(RETENTION.mailLogDays)]);
@@ -50,7 +53,7 @@ export async function runHousekeeping(db: Db): Promise<HousekeepingResult> {
   } catch (e) {
     console.warn('[housekeeping] auto-adopt failed', e instanceof Error ? e.message : e);
   }
-  return { loginCodes, sessions, mailLog, importJobs, files, anonymisedCleaned, autoAdopted, at: new Date().toISOString() };
+  return { loginCodes, signups, sessions, mailLog, importJobs, files, anonymisedCleaned, autoAdopted, at: new Date().toISOString() };
 }
 
 export interface RetentionPreview {

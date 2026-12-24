@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { aiEnabled } from '@/lib/ai';
+import { signupOpen } from '@/lib/env';
 import { env } from '@/lib/env';
 
 export const metadata: Metadata = { title: 'Datenschutz' };
@@ -76,6 +77,7 @@ export default function DatenschutzPage() {
       <h2>Speicherdauer</h2>
       <ul>
         <li>Arbeitszeitaufzeichnungen und Abrechnungsgrundlagen: 7 Jahre (§ 132 BAO), danach Löschung bzw. Anonymisierung.</li>
+        {signupOpen() && <li>Registrierung einer Firma (Firmenname, Name, E-Mail-Adresse, Internetadresse des Anschlusses): 7 Tage. Mit dem Code aus der E-Mail werden daraus das Firmenkonto und der Zugang der Inhaber:in.</li>}
         <li>Anmeldecodes: 24 Stunden. Anmeldeprotokoll: 90 Tage. Sitzungen: 30 Tage nach letzter Nutzung.</li>
         <li>Änderungsprotokoll: solange die zugehörigen Daten gespeichert sind. Backups: 30 Tage (verschlüsselt, EU).</li>
       </ul>

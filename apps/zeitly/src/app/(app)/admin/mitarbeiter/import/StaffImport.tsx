@@ -177,7 +177,7 @@ export function StaffImport({ weekly }: { weekly: string }) {
                 <input type="checkbox" className="mt-1" checked={invite} onChange={(e) => setInvite(e.target.checked)} />
                 <span>
                   Einladung gleich per E-Mail senden ({people(result.invitable)})
-                  <span className="block text-xs text-muted">Ohne Haken bekommt niemand eine Mail. Du kannst die Liste später nochmals einfügen und dann einladen.</span>
+                  <span className="block text-xs text-muted">Ohne Haken bekommt niemand eine Mail. Du kannst später unter „Mitarbeiter“ alle auf einmal einladen.</span>
                 </span>
               </label>
               <button className="btn-primary" onClick={save} disabled={busy || (count('new') === 0 && !(invite && result.invitable > 0))}>

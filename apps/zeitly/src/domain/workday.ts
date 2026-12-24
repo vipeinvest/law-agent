@@ -56,13 +56,14 @@ function longSickLeave(absences: Absence[]): Set<Absence> {
   return long;
 }
 
-export function expandAbsences(absences: Absence[], includeRequested: boolean): Map<ISODate, AbsenceShare[]> {
+/** Days that are taken off, between `from` and `to` only: an absence may go on for years. */
+export function expandAbsences(absences: Absence[], includeRequested: boolean, from: ISODate, to: ISODate): Map<ISODate, AbsenceShare[]> {
   const map = new Map<ISODate, AbsenceShare[]>();
   const counting = absences.filter((a) => a.status === 'approved' || (a.status === 'requested' && includeRequested));
   const longSick = longSickLeave(counting);
   for (const a of counting.sort((x, y) => rank(x, longSick) - rank(y, longSick))) {
     const portion = a.dateFrom === a.dateTo ? a.portion : 1;
-    for (const d of eachDay(a.dateFrom, a.dateTo)) map.set(d, [...(map.get(d) ?? []), { type: a.type, portion }]);
+    for (const d of eachDay(a.dateFrom > from ? a.dateFrom : from, a.dateTo < to ? a.dateTo : to)) map.set(d, [...(map.get(d) ?? []), { type: a.type, portion }]);
   }
   return map;
 }
@@ -124,7 +125,8 @@ export function countAbsenceDays(input: AbsenceCountInput): Record<AbsenceType, 
   const days = Object.fromEntries(ABSENCE_TYPES.map((t) => [t, 0])) as Record<AbsenceType, number>;
   const holidays = holidayMap(yearsInRange(input.from, input.to), input.rules.extraHolidays);
   const employment = { ...input.employment, recordsTime: true }; // days off are days off, with or without a time account
-  const byDay = expandAbsences(input.absences, !!input.includeRequested);
+  // whole weeks: with a roster, the open days of a week depend on its other days
+  const byDay = expandAbsences(input.absences, !!input.includeRequested, addDays(input.from, -7), addDays(input.to, 7));
   for (const date of byDay.keys()) {
     if (compareISODate(date, input.from) < 0 || compareISODate(date, input.to) > 0) continue;
     const day = workdayOf(date, employment, holidays.get(date), byDay, input.plannedMinutes);

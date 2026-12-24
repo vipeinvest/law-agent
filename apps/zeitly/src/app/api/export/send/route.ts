@@ -14,7 +14,7 @@ import { formatMinutes } from '@/domain/time';
 export const dynamic = 'force-dynamic';
 
 export const POST = handler(async (req) => {
-  const s = await apiSession();
+  const s = await apiSession(undefined, { afterTrial: 'open' });
   if (!s) return unauthorized();
   if (!hasRole(s.user, 'manager') && s.user.role !== 'payroll') return fail(403, 'Keine Berechtigung.');
   const b = await parseBody(req, z.object({ year: z.number().int(), month: z.number().int().min(1).max(12), to: z.string().email().optional(), includeJournals: z.boolean().default(true), includeProjects: z.boolean().default(false), markExported: z.boolean().default(true), message: z.string().max(2000).optional() }));

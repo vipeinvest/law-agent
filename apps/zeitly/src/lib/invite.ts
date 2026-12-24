@@ -4,6 +4,27 @@ import { env } from './env';
 import { escapeHtml, layout, sendMail } from './mail';
 import type { OrgRow, UserRow } from './org';
 
+/** Active people who have neither been invited nor signed in. */
+export const UNTOLD = `active and deleted_at is null and invited_at is null and last_login_at is null`;
+
+/** First invitation for everybody who has had none, or for those of them in `ids`. */
+export async function inviteUntold(db: DbClient, org: OrgRow, senderName: string, ids?: string[]): Promise<{ invited: string[]; notSent: string[] }> {
+  const { rows } = await db.query<{ id: string }>(`select id from zt_users where org_id = $1 and ${UNTOLD} and ($2::uuid[] is null or id = any($2::uuid[])) order by name`, [org.id, ids ?? null]);
+  const invited: string[] = [];
+  const notSent: string[] = [];
+  for (const { id } of rows) {
+    // taken before sending, so that a second click never sends twice
+    const { rows: mine } = await db.query<UserRow>(`update zt_users set invited_at = now() where id = $1 and invited_at is null returning *`, [id]);
+    if (!mine[0]) continue;
+    if (await sendLoginInvite(db, org, mine[0], senderName)) invited.push(id);
+    else {
+      notSent.push(mine[0].name);
+      await db.query(`update zt_users set invited_at = null where id = $1`, [id]);
+    }
+  }
+  return { invited, notSent };
+}
+
 /** Login invitation (shared by admin "Mitarbeiter anlegen", the staff list and the production seed). Says whether it was sent. */
 export async function sendLoginInvite(db: DbClient, org: OrgRow, user: UserRow, senderName: string): Promise<boolean> {
   void db;

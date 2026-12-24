@@ -3,7 +3,8 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { getDb } from '@/db/client';
 import { getSession } from '@/lib/auth';
-import { env } from '@/lib/env';
+import { nextPath } from '@/lib/next-path';
+import { env, signupOpen } from '@/lib/env';
 import { DEFAULT_THEME, getOrgBySlug, orgTheme } from '@/lib/org';
 import { BrandMark, ThemeStyle } from '@/components/theme';
 import { QueueLoginHint } from '@/components/QueuePanel';
@@ -14,14 +15,15 @@ export const dynamic = 'force-dynamic';
 
 export default async function LoginPage({ searchParams }: { searchParams: { org?: string; next?: string } }) {
   const session = await getSession();
-  if (session) redirect(searchParams.next || '/');
+  const next = nextPath(searchParams.next);
+  if (session) redirect(next ?? '/');
   const db = await getDb();
   const org = searchParams.org ? await getOrgBySlug(db, searchParams.org) : null;
   const theme = org ? orgTheme(org) : DEFAULT_THEME;
   const name = org?.theme?.appName || org?.name || 'Fairhours';
   let demoAccounts: Array<{ email: string; name: string; role: string; org: string }> = [];
   if (env.demo) {
-    const { rows } = await db.query<{ email: string; name: string; role: string; org: string }>(`select u.email, u.name, u.role, o.name as org from zt_users u join zt_orgs o on o.id = u.org_id where u.active order by o.name, u.role, u.name`);
+    const { rows } = await db.query<{ email: string; name: string; role: string; org: string }>(`select u.email, u.name, u.role, o.name as org from zt_users u join zt_orgs o on o.id = u.org_id where u.active and o.plan <> 'trial' order by o.name, u.role, u.name`);
     demoAccounts = rows;
   }
   return (
@@ -35,8 +37,16 @@ export default async function LoginPage({ searchParams }: { searchParams: { org?
           <h1 className="text-xl font-bold mb-1">Anmelden</h1>
           <p className="text-sm text-muted mb-5">Kein Passwort nötig: Du bekommst einen Einmalcode per E-Mail.</p>
           <QueueLoginHint />
-          <LoginForm orgSlug={org?.slug ?? null} next={searchParams.next ?? null} demoAccounts={demoAccounts} />
+          <LoginForm orgSlug={org?.slug ?? null} next={next} demoAccounts={demoAccounts} />
         </div>
+        {!org && signupOpen() && (
+          <p className="text-sm text-muted text-center mt-6">
+            Neu bei Fairhours?{' '}
+            <Link href="/registrieren" className="underline">
+              Firma registrieren
+            </Link>
+          </p>
+        )}
         <p className="text-xs text-muted text-center mt-6">
           <Link href="/datenschutz" className="underline">
             Datenschutz

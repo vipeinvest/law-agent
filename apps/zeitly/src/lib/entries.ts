@@ -7,12 +7,13 @@ import { assertRangeEditable, editRanges, withUserLock } from './locks';
 import { insertEntry, softDeleteEntry, updateEntry, getEntry, type EntryRow } from './repo';
 import { localDateTimeToInstant, minutesBetween, toISODate } from '@/domain/time';
 import type { Session } from './auth';
+import { clockTime, isoDate } from '@/domain/fields';
 import { assertCanManage, assertProject } from './team';
 
 export const entrySchema = z.object({
-  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-  start: z.string().regex(/^\d{2}:\d{2}$/).nullable().optional(),
-  end: z.string().regex(/^\d{2}:\d{2}$/).nullable().optional(),
+  date: isoDate,
+  start: clockTime.nullable().optional(),
+  end: clockTime.nullable().optional(),
   endNextDay: z.boolean().optional(),
   breakMinutes: z.number().int().min(0).max(600).default(0),
   durationMinutes: z.number().int().min(0).max(1440).nullable().optional(),

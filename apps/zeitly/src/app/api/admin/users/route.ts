@@ -9,6 +9,8 @@ import { employmentSchema } from '@/lib/employment-schema';
 import { fmtMonth } from '@/lib/format';
 import { getTimer, getUser } from '@/lib/repo';
 import { cancelOnboarding } from '@/lib/repo-v2';
+import { assertRoom } from '@/lib/trial';
+import { inTx } from '@/lib/locks';
 
 export const dynamic = 'force-dynamic';
 
@@ -54,19 +56,22 @@ export const POST = handler(async (req) => {
   await assertManager(db, s.org.id, b.managerId);
   // the hire date may lie years back; the account starts now unless the admin says otherwise
   if (b.employment.trackingStart === undefined) b.employment.trackingStart = toISODate(new Date(), s.org.time_zone);
-  const { rows } = await db.query<UserRow>(
-    `insert into zt_users (org_id, email, name, role, personnel_no, manager_id, employment, invited_at) values ($1,$2,$3,$4,$5,$6,$7, now()) returning *`,
-    [s.org.id, email, b.name.trim(), b.role, b.personnelNo?.trim() || null, b.managerId ?? null, JSON.stringify(b.employment)],
-  );
+  const { rows } = await inTx(db, async (c) => {
+    await assertRoom(c, s.org, 1);
+    return c.query<UserRow>(
+      `insert into zt_users (org_id, email, name, role, personnel_no, manager_id, employment) values ($1,$2,$3,$4,$5,$6,$7) returning *`,
+      [s.org.id, email, b.name.trim(), b.role, b.personnelNo?.trim() || null, b.managerId ?? null, JSON.stringify(b.employment)],
+    );
+  });
   await audit(db, { id: s.user.id, email: s.user.email, ip: clientIp() }, s.org.id, 'user.create', 'user', rows[0].id, null, { ...rows[0], employment: b.employment });
-  if (b.sendOnboarding && b.role !== 'payroll') {
+  if (b.sendOnboarding && b.role !== 'payroll' && !s.org.trial_ends_at) {
     const { sendOnboardingInvite } = await import('@/lib/onboarding');
     const r = await sendOnboardingInvite(db, s.org, rows[0], { id: s.user.id, email: s.user.email, ip: clientIp() });
     return json({ user: rows[0], onboardingLink: r.link }, { status: 201 });
   }
   if (b.sendInvite) {
-    const { sendLoginInvite } = await import('@/lib/invite');
-    await sendLoginInvite(db, s.org, rows[0], s.user.name);
+    const { inviteUntold } = await import('@/lib/invite');
+    await inviteUntold(db, s.org, s.user.name, [rows[0].id]);
   }
   return json({ user: rows[0] }, { status: 201 });
 });
@@ -100,7 +105,10 @@ export const PATCH = handler(async (req) => {
   if (b.active !== undefined) add('active', b.active);
   if (!sets.length) return json({ user: before });
   sets.push('updated_at = now()');
-  const { rows } = await db.query<UserRow>(`update zt_users set ${sets.join(', ')} where org_id = $1 and id = $2 returning *`, params);
+  const { rows } = await inTx(db, async (c) => {
+    if (b.active && !before.active) await assertRoom(c, s.org, 1);
+    return c.query<UserRow>(`update zt_users set ${sets.join(', ')} where org_id = $1 and id = $2 returning *`, params);
+  });
   if (b.active === false) {
     await db.query(`delete from zt_sessions where user_id = $1`, [b.id]);
     await cancelOnboarding(db, s.org.id, b.id);

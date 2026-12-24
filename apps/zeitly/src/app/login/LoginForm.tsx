@@ -13,6 +13,7 @@ export function LoginForm({ orgSlug, next, demoAccounts }: { orgSlug: string | n
   const [limited, setLimited] = useState(false);
   const [digits, setDigits] = useState(6);
   const [repeated, setRepeated] = useState(false);
+  const [choose, setChoose] = useState<Array<{ slug: string; name: string; isNew: boolean }> | null>(null);
   const [demoCode, setDemoCode] = useState<string | null>(null);
 
   async function requestCode(e?: FormEvent) {
@@ -35,23 +36,37 @@ export function LoginForm({ orgSlug, next, demoAccounts }: { orgSlug: string | n
     }
   }
 
-  async function verify(e: FormEvent) {
-    e.preventDefault();
+  async function verify(e?: FormEvent, org = orgSlug) {
+    e?.preventDefault();
     setBusy(true);
     setError(null);
     try {
-      const res = await fetch('/api/auth/verify', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email, code, org: orgSlug }) });
+      const res = await fetch('/api/auth/verify', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email, code, org }) });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Fehler');
+      if (data.choose) return setChoose(data.choose);
       router.replace(next || data.redirect || '/');
       router.refresh();
     } catch (err) {
+      setChoose(null);
       setError(err instanceof Error ? err.message : 'Fehler');
     } finally {
       setBusy(false);
     }
   }
 
+  if (choose)
+    return (
+      <div className="space-y-3">
+        <p className="text-sm">Du bist in mehreren Firmen angelegt. Wo möchtest du dich anmelden?</p>
+        {choose.map((o) => (
+          <button key={o.slug} type="button" className="btn-secondary w-full !justify-between gap-3 text-left" disabled={busy} onClick={() => verify(undefined, o.slug)}>
+            <span className="min-w-0 [overflow-wrap:anywhere]">{o.name}</span>
+            {o.isNew && <span className="text-xs text-muted shrink-0">noch nie angemeldet</span>}
+          </button>
+        ))}
+      </div>
+    );
   return (
     <div>
       {step === 'email' ? (

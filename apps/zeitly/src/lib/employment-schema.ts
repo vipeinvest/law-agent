@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isoDate } from '@/domain/fields';
 
 export const employmentSchema = z.object({
   weeklyMinutes: z.number().int().min(0).max(3600),
@@ -7,9 +8,9 @@ export const employmentSchema = z.object({
   recordMode: z.enum(['full', 'duration_only']),
   gleitzeit: z.boolean(),
   vacationDaysPerYear: z.number().min(0).max(60),
-  startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
-  endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
-  trackingStart: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+  startDate: isoDate.nullable().optional(),
+  endDate: isoDate.nullable().optional(),
+  trackingStart: isoDate.nullable().optional(),
   recordsTime: z.boolean().optional(),
   openingBalanceMinutes: z.number().int().min(-60000).max(60000),
   allIn: z.boolean(),

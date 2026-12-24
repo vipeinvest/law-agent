@@ -14,15 +14,18 @@ import type { EntryLocation, TimeEntry, Violation } from '@/domain/types';
 import { holidayMap, yearsInRange } from '@/domain/holidays';
 import { addDays, isoWeekday, isoWeekKey, localDateTimeToInstant, minutesBetween, toISODate, weekStart } from '@/domain/time';
 import { escapeHtml, layout, sendMail } from './mail';
+import { trialOf } from './trial';
 import { env } from './env';
 import { ABSENCE_LABELS, fmtDate, LOCATION_LABELS, WEEKDAYS_SHORT } from './format';
+
+import { clockTime, isoDate } from '@/domain/fields';
 
 export const shiftSchema = z.object({
   id: z.string().uuid().optional(),
   userId: z.string().uuid(),
-  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-  start: z.string().regex(/^\d{2}:\d{2}$/),
-  end: z.string().regex(/^\d{2}:\d{2}$/),
+  date: isoDate,
+  start: clockTime,
+  end: clockTime,
   breakMinutes: z.number().int().min(0).max(600).default(30),
   location: z.enum(['office', 'remote', 'field']).default('office'),
   projectId: z.string().uuid().nullable().optional(),
@@ -444,24 +447,38 @@ export async function autoAdoptPlans(db: DbClient): Promise<{ created: number }>
   const { rows: orgs } = await db.query<OrgRow>(`select * from zt_orgs where deleted_at is null`);
   let created = 0;
   for (const org of orgs) {
-    const today = toISODate(new Date(), org.time_zone);
-    const from = addDays(today, -7);
-    const to = addDays(today, -1);
-    const users = (await listUsers(db, org.id)).filter((u) => (u.employment as { autoAdoptPlan?: boolean } | null)?.autoAdoptPlan && recordsTime(u));
-    for (const u of users) {
-      created += await withUserLock(db, u.id, async (c) => {
-        let n = 0;
-        for (const { sh, startAt, endAt } of (await dueShifts(c, org, u.id, from, to, true)).due) {
-          const [period] = await listPeriodsBetween(c, org.id, u.id, sh.date, sh.date);
-          if (isLockedStatus(period?.status)) continue;
-          const row = await insertEntry(c, org.id, u.id, null, { date: sh.date, startAt, endAt, breakMinutes: sh.break_minutes, durationMinutes: null, type: 'work', location: sh.location, projectId: sh.project_id, note: sh.note ? `Plan (automatisch): ${sh.note}` : 'wie geplant (automatisch)', source: 'plan' });
-          await c.query(`update zt_shifts set adopted_entry_id = $2 where id = $1`, [sh.id, row.id]);
-          await audit(c, { id: null, email: 'system', ip: null }, org.id, 'plan.auto_adopt', 'time_entry', row.id, null, { shiftId: sh.id, date: sh.date, userId: u.id });
-          n++;
-        }
-        return n;
-      });
-    }
+    if (trialOf(org)?.over) continue;
+    // one company or person with a problem never stops the others
+    created += await adoptForOrg(db, org).catch((e) => {
+      console.warn('[auto-adopt] company skipped', org.id, e instanceof Error ? e.message : e);
+      return 0;
+    });
   }
   return { created };
+}
+
+async function adoptForOrg(db: DbClient, org: OrgRow): Promise<number> {
+  const today = toISODate(new Date(), org.time_zone);
+  const from = addDays(today, -7);
+  const to = addDays(today, -1);
+  let created = 0;
+  const users = (await listUsers(db, org.id)).filter((u) => (u.employment as { autoAdoptPlan?: boolean } | null)?.autoAdoptPlan && recordsTime(u));
+  for (const u of users) {
+    created += await withUserLock(db, u.id, async (c) => {
+      let n = 0;
+      for (const { sh, startAt, endAt } of (await dueShifts(c, org, u.id, from, to, true)).due) {
+        const [period] = await listPeriodsBetween(c, org.id, u.id, sh.date, sh.date);
+        if (isLockedStatus(period?.status)) continue;
+        const row = await insertEntry(c, org.id, u.id, null, { date: sh.date, startAt, endAt, breakMinutes: sh.break_minutes, durationMinutes: null, type: 'work', location: sh.location, projectId: sh.project_id, note: sh.note ? `Plan (automatisch): ${sh.note}` : 'wie geplant (automatisch)', source: 'plan' });
+        await c.query(`update zt_shifts set adopted_entry_id = $2 where id = $1`, [sh.id, row.id]);
+        await audit(c, { id: null, email: 'system', ip: null }, org.id, 'plan.auto_adopt', 'time_entry', row.id, null, { shiftId: sh.id, date: sh.date, userId: u.id });
+        n++;
+      }
+      return n;
+    }).catch((e) => {
+      console.warn('[auto-adopt] person skipped', u.id, e instanceof Error ? e.message : e);
+      return 0;
+    });
+  }
+  return created;
 }

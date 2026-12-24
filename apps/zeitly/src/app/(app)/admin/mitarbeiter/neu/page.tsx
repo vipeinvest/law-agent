@@ -23,6 +23,7 @@ export default async function NewEmployeePage() {
         managers={managers}
         isOwner={s.user.role === 'owner'}
         selfId={s.user.id}
+        questionnaire={!s.org.trial_ends_at}
       />
     </div>
   );

@@ -4,7 +4,7 @@ import { redirect } from 'next/navigation';
 import { randomUUID } from 'node:crypto';
 import { getDb, type Db, type DbClient } from '@/db/client';
 import { env } from './env';
-import { ApiError } from './api';
+import { ApiError, isWrite } from './api';
 import { forwardedClientIp, ipBucket, isCloudflare, noteClientIp } from './client-ip';
 import { knownDevice } from './device';
 import { deriveCode, hmac, randomToken, safeEqual, sha256 } from './crypto';
@@ -12,6 +12,7 @@ import { clearEvents, countEvent, limitReached, tooMany, uncountEvent, waitText,
 import { escapeHtml, layout, sendMail } from './mail';
 import { getOrgById, orgRules, orgTheme, userEmployment, type OrgRow, type UserRow } from './org';
 import { audit } from './audit';
+import { trialOf, trialOver } from './trial';
 import type { Role } from '@/domain/types';
 
 export const SESSION_COOKIE = 'zt_session';
@@ -159,17 +160,20 @@ export async function requestLoginCode(emailRaw: string, ip: string | null, devi
   const result: CodeRequested = { ok: true, accounts: 0, digits: digits === SHORT ? undefined : digits };
   if (crowded && justSent && !fresh) return { ...result, repeated: true, demoCode: env.demo ? code : undefined };
 
-  const { rows: users } = await db.query<UserRow & { org_name: string; theme: OrgRow['theme'] }>(
-    `select u.*, o.name as org_name, o.theme from zt_users u join zt_orgs o on o.id = u.org_id where u.email = $1 and u.active and u.deleted_at is null and o.deleted_at is null`,
+  const { rows: users } = await db.query<UserRow & { org_name: string; theme: OrgRow['theme']; trial: boolean }>(
+    `select u.*, o.name as org_name, o.theme, o.trial_ends_at is not null as trial from zt_users u join zt_orgs o on o.id = u.org_id where u.email = $1 and u.active and u.deleted_at is null and o.deleted_at is null order by u.last_login_at desc nulls last, u.created_at asc`,
     [email],
   );
   if (users.length === 0) return result;
-  const first = users[0];
-  const brand = { name: first.org_name, color: (first.theme as { primary?: string })?.primary };
+  // The name of a company on trial appears only to people who have signed in there before: anybody can register one.
+  const known = users.find((u) => u.last_login_at || !u.trial);
+  const first = known ?? users[0];
+  const place = known ? known.org_name : 'Fairhours';
+  const brand = { name: place, color: known && (known.theme as { primary?: string })?.primary };
   const why = digits === SHORT ? '' : 'Der Code ist diesmal zehnstellig, weil vorher mehrere falsche Codes eingegeben wurden. Dein Konto bleibt damit geschützt.';
-  const text = `Dein Anmeldecode für ${first.org_name}: ${code}\n\nDer Code ist ${env.codeTtlMinutes} Minuten gültig. Wenn du dich nicht anmelden wolltest, ignoriere diese Nachricht.${why && `\n\n${why}`}`;
-  const html = layout('Dein Anmeldecode', `<p>Hallo ${escapeHtml(first.name)},</p><p>dein Code für die Zeiterfassung:</p><p style="font-size:32px;letter-spacing:${digits === SHORT ? 6 : 3}px;font-weight:700;margin:12px 0">${code}</p><p style="color:#6b7280">Gültig für ${env.codeTtlMinutes} Minuten.${why && ` ${why}`}</p>`, brand);
-  const res = await sendMail({ to: email, subject: `${code} – dein Anmeldecode`, html, text, template: 'login_code', orgId: first.org_id });
+  const text = `Dein Anmeldecode für ${place}: ${code}\n\nDer Code ist ${env.codeTtlMinutes} Minuten gültig. Wenn du dich nicht anmelden wolltest, ignoriere diese Nachricht.${why && `\n\n${why}`}`;
+  const html = layout('Dein Anmeldecode', `<p>Hallo${known ? ` ${escapeHtml(known.name)}` : ''},</p><p>dein Code für die Zeiterfassung:</p><p style="font-size:32px;letter-spacing:${digits === SHORT ? 6 : 3}px;font-weight:700;margin:12px 0">${code}</p><p style="color:#6b7280">Gültig für ${env.codeTtlMinutes} Minuten.${why && ` ${why}`}</p>`, brand);
+  const res = await sendMail({ to: email, subject: `${code} – dein Anmeldecode`, html, text, template: known ? 'login_code' : 'login_code_first', orgId: first.org_id });
   if (!res.ok) {
     console.error('[auth] login code mail failed', res.error);
     await clearEvents(db, [sentKey]); // the next request sends it again
@@ -177,8 +181,15 @@ export async function requestLoginCode(emailRaw: string, ip: string | null, devi
   return { ...result, accounts: users.length, demoCode: env.demo ? code : undefined };
 }
 
-/** Step 2: verify code and create a session. Returns session token or an error text; throws 429 when a limit is reached. */
-export async function verifyLoginCode(emailRaw: string, codeRaw: string, ip: string | null, userAgent: string | null, orgSlug?: string | null, deviceCookie: string | null = null): Promise<{ token: string; user: UserRow } | { error: string }> {
+export interface OrgChoice {
+  slug: string;
+  name: string;
+  /** never signed in there before */
+  isNew: boolean;
+}
+
+/** Step 2: verify code and create a session. Returns session token, an error text or the companies to choose from; throws 429 when a limit is reached. */
+export async function verifyLoginCode(emailRaw: string, codeRaw: string, ip: string | null, userAgent: string | null, orgSlug?: string | null, deviceCookie: string | null = null): Promise<{ token: string; user: UserRow } | { error: string } | { choose: OrgChoice[] }> {
   const email = normalizeEmail(emailRaw);
   const code = codeRaw.trim();
   const long = code.length === LONG;
@@ -205,31 +216,35 @@ export async function verifyLoginCode(emailRaw: string, codeRaw: string, ip: str
   const rec = live.find((l) => safeEqual(l.code_hash, codeHash(email, code)));
   if (!rec) {
     if (!limited) {
-      const { rows: affected } = await db.query<{ id: string; org_id: string }>(`select id, org_id from zt_users where email = $1 and active and deleted_at is null`, [email]);
+      const { rows: affected } = await db.query<{ id: string; org_id: string }>(`select u.id, u.org_id from zt_users u join zt_orgs o on o.id = u.org_id where u.email = $1 and u.active and u.deleted_at is null and (u.last_login_at is not null or o.trial_ends_at is null)`, [email]);
       for (const u of affected) await audit(db, { id: null, email, ip }, u.org_id, 'login.failed', 'user', u.id, null, { reason: 'wrong_code' });
     }
     return { error: 'Der Code ist nicht korrekt.' };
+  }
+  const { rows: users } = await db.query<UserRow & { org_name: string; slug: string }>(`select u.*, o.name as org_name, o.slug from zt_users u join zt_orgs o on o.id = u.org_id where u.email = $1 and u.active and u.deleted_at is null and o.deleted_at is null order by u.last_login_at desc nulls last, u.created_at asc`, [email]);
+  if (!users.length) return { error: 'Kein aktives Konto für diese E-Mail-Adresse.' };
+  const picked = users.length === 1 ? users[0] : users.find((u) => u.slug === orgSlug?.toLowerCase());
+  if (!picked) {
+    // the code stays valid and goes with the choice; this entry was right, so it does not count
+    await uncountEvent(db, [...counted, ...(!long && keys.tries ? [keys.tries] : [])]);
+    return { choose: users.map((u) => ({ slug: u.slug, name: u.org_name, isNew: !u.last_login_at })) };
   }
   const { rows: consumed } = await db.query(`update zt_login_codes set consumed_at = now() where id = $1 and consumed_at is null returning id`, [rec.id]);
   if (!consumed.length) return { error: 'Dieser Code wurde schon verwendet. Bitte neuen Code anfordern.' };
   await db.query(`update zt_login_codes set consumed_at = now() where email = $1 and consumed_at is null`, [email]); // older codes end with the login
   await uncountEvent(db, counted);
   await clearEvents(db, [keys.verify.here, keys.code.here, keys.tries].filter((k): k is string => !!k));
-  let sql = `select u.* from zt_users u join zt_orgs o on o.id = u.org_id where u.email = $1 and u.active and u.deleted_at is null and o.deleted_at is null`;
-  const params: unknown[] = [email];
-  if (orgSlug) {
-    sql += ` and o.slug = $2`;
-    params.push(orgSlug.toLowerCase());
-  }
-  sql += ` order by u.last_login_at desc nulls last, u.created_at asc limit 1`;
-  const { rows: users } = await db.query<UserRow>(sql, params);
-  const user = users[0];
-  if (!user) return { error: 'Kein aktives Konto für diese E-Mail-Adresse.' };
+  const { org_name: _name, slug: _slug, ...user } = picked;
+  return { token: await openSession(db, user, ip, userAgent, 'email_code'), user };
+}
+
+/** Signs the person in; the token goes into the session cookie. */
+export async function openSession(db: DbClient, user: UserRow, ip: string | null, userAgent: string | null, method: string): Promise<string> {
   const token = randomToken(32);
   await db.query(`insert into zt_sessions (user_id, token_hash, expires_at, user_agent, ip) values ($1,$2, now() + ($3 || ' days')::interval, $4, $5)`, [user.id, tokenHash(token), String(env.sessionDays), userAgent?.slice(0, 300) ?? null, ip]);
   await db.query(`update zt_users set last_login_at = now() where id = $1`, [user.id]);
-  await audit(db, { id: user.id, email: user.email, ip }, user.org_id, 'login', 'user', user.id, null, { method: 'email_code' });
-  return { token, user };
+  await audit(db, { id: user.id, email: user.email, ip }, user.org_id, 'login', 'user', user.id, null, { method });
+  return token;
 }
 
 export function sessionCookieOptions(): { name: string; options: { httpOnly: boolean; sameSite: 'lax'; secure: boolean; path: string; maxAge: number } } {
@@ -288,11 +303,12 @@ export async function requireSession(min?: Role): Promise<Session> {
   return s;
 }
 
-/** For route handlers: returns null → caller responds 401. */
-export async function apiSession(min?: Role): Promise<Session | null> {
+/** For route handlers: returns null → caller responds 401. After the trial only reading goes on, except where `afterTrial` says otherwise. */
+export async function apiSession(min?: Role, opts: { afterTrial?: 'open' } = {}): Promise<Session | null> {
   const s = await getSession();
   if (!s) return null;
   if (min && !hasRole(s.user, min)) return null;
+  if (isWrite() && opts.afterTrial !== 'open' && trialOf(s.org)?.over) throw trialOver();
   return s;
 }
 

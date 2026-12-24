@@ -361,9 +361,12 @@ export async function buildProjectsXlsx(org: OrgRow, data: OrgMonth): Promise<Ui
 
 /** Semicolon CSV (Excel/AT friendly, UTF-8 BOM) in long wage-type format. */
 export function buildPayrollCsv(org: OrgRow, data: OrgMonth): string {
-  const lines = wageRows(org, data).map((r) => [r.pn, r.name, r.month, r.code, r.label, String(r.qty).replace('.', ','), r.unit].map(csv).join(';'));
+  const lines = wageRows(org, data).map((r) => [...[r.pn, r.name, r.month, r.code, r.label].map(cellText), String(r.qty).replace('.', ','), r.unit].map(csv).join(';'));
   return '\uFEFF' + ['Personalnr;Name;Monat;Lohnart;Bezeichnung;Menge;Einheit', ...lines].join('\r\n');
 }
+
+/** Excel would take such a text for a formula. */
+const cellText = (v: string) => (/^([=+@\t\r]|-\D)/.test(v) ? `'${v}` : v);
 
 function csv(v: string): string {
   return /[;"\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;

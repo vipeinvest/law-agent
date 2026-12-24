@@ -119,7 +119,7 @@ ssh root@<traefik-vps> 'cd /opt/zeitly && ./ops/deploy.sh'
 
 ## 7. Datenschutz-Automatik
 
-- Housekeeping täglich (Cron-Sidecar 03:45 → `POST /api/internal/housekeeping`): Login-Codes > 24 h, Sitzungen > 90 Tage, Mail-Log > 1 Jahr, Import-Jobs > 1 Jahr, abgelaufene Login-Zähler; außerdem **Auto-Übernahme Dienstplan** für Personen mit „automatisch übernehmen“ (veröffentlichte Schichten der letzten 7 Tage ohne Buchung → Ist-Buchung Quelle `plan`, protokolliert als `plan.auto_adopt`).
+- Housekeeping täglich (Cron-Sidecar 03:45 → `POST /api/internal/housekeeping`): Login-Codes > 24 h, Registrierungen > 7 Tage, Sitzungen > 90 Tage, Mail-Log > 1 Jahr, Import-Jobs > 1 Jahr, abgelaufene Login-Zähler; außerdem **Auto-Übernahme Dienstplan** für Personen mit „automatisch übernehmen“ (veröffentlichte Schichten der letzten 7 Tage ohne Buchung → Ist-Buchung Quelle `plan`, protokolliert als `plan.auto_adopt`).
 - Onboarding-Dokumente (Ausweisfotos usw.) liegen als bytea in `zt_files` (max. 8 MB, SHA-256) – Zugriff nur für Admin/Inhaber und die angemeldete Person selbst. Entfernt die Person eine Datei im Fragebogen, wird sie sofort gelöscht; ältere, nur als gelöscht markierte Dateien räumt das Housekeeping ab.
 - Fragebogen-Link: 14 Tage gültig, nur bis zum Absenden bearbeitbar. Danach zeigt er nur noch „Danke“ (keine Angaben, keine Uploads). Ein neuer Link oder das Deaktivieren der Person beendet alte Links. Admin → Mitarbeiter → Person → Onboarding: „Link sperren“ zieht einen offenen Link zurück, „Wieder öffnen“ schickt nach dem Absenden einen neuen Link mit den bisherigen Angaben. Mit der ersten Änderung verfallen „abgesendet“, „geprüft“ und „an LV gesendet“. Wird der Link dann gesperrt oder läuft er ab, steht der Status auf „geändert“: An die Lohnverrechnung geht erst wieder etwas, wenn die Person neu absendet oder ein Admin die Angaben als geprüft markiert. Je Person ist höchstens ein Link offen.
 - Jährlicher Löschlauf (7 Jahre nach Jahresende, § 132 BAO): Einstellungen → „Aufbewahrung & Löschlauf" (nur Inhaber:in), mit Vorschau und Protokolleintrag. Der Lauf merkt sich je Person, mit welchem Saldo der erste verbleibende Monat beginnt (`zt_users.history_cut`); das Zeitkonto läuft von dort weiter. Läuft als eine Transaktion:
@@ -133,7 +133,23 @@ ssh root@<traefik-vps> 'cd /opt/zeitly && ./ops/deploy.sh'
 
 Dokumentation in `ops/API.md`. Schlüssel je Mandant unter Einstellungen → Schnittstelle (nur Inhaber:in); nur Hash gespeichert, Scopes pro Schlüssel, Widerruf sofort wirksam, `last_used_at` sichtbar. Für BMD/DATEV/Steuerberatung reicht in der Regel `read:payroll`.
 
-## 9. Bekannte Grenzen (R2M-Status)
+## 9. Registrierung und Testphase
+
+- **Öffnen:** erst wenn Nutzungsbedingungen und Vertrag zur Auftragsverarbeitung geprüft und öffentlich abrufbar sind. Dann in `.env`: `ZEITLY_SIGNUP=1`, `SIGNUP_TERMS_URL`, `SIGNUP_DPA_URL`, `SIGNUP_TERMS_VERSION` (z. B. `2027-01`). Fehlt eine Angabe, bleiben `/registrieren` und `/api/signup` geschlossen (404) und `/api/health` nennt den Grund. Schließen: `ZEITLY_SIGNUP=0`; bestehende Testfirmen laufen weiter.
+- **Ablauf:** Formular → Code per E-Mail (30 min, 5 Versuche) → Firma, Inhaber:in und Sitzung. Zustimmung mit Version, Zeitpunkt und E-Mail steht in `zt_orgs.terms_*`. Eine Nachricht geht an `OPERATOR_EMAIL`.
+- **Grenzen:** 10 Registrierungen je Anschluss und Stunde, 5 je E-Mail-Adresse und Stunde, 300 am Tag insgesamt (`LIMITS` in `src/lib/signup.ts`). In der Testphase 50 Personen und 100 E-Mails am Tag, davon 10 an Adressen außerhalb der Firma (`TRIAL` in `src/lib/trial.ts`); Webadressen werden aus diesen Mails entfernt. Anmeldecodes zählen nur, solange sich die Person noch nie angemeldet hat. Den Personalfragebogen mit Ausweisdokumenten gibt es erst nach der Umstellung. KI-Funktionen sind für registrierte Firmen aus (`settings.ai = false`).
+- **Nach 30 Tagen:** Ansehen, Exportieren und das Beenden einer laufenden Uhr gehen weiter, neue Einträge werden mit 402 abgelehnt. Admins sehen den Hinweis ab 10 Tagen vorher, danach sehen ihn alle. Es wird nichts gelöscht und nichts verrechnet.
+- **Von Hand angelegte Firmen** haben kein Enddatum (`trial_ends_at` leer) und keine dieser Grenzen.
+- **Verlängern oder umstellen** (braucht `OPERATOR_SECRET` in `.env`, z. B. `openssl rand -hex 24`; ohne ist die Schnittstelle zu):
+
+  ```bash
+  A="Authorization: Bearer $OPERATOR_SECRET"; U=https://fairhours.malelu.io/api/internal/orgs
+  curl -s -H "$A" $U                                                             # Firmen mit Testende, Personen, letzter Buchung
+  curl -s -H "$A" -d '{"action":"extend","slug":"holzer-gmbh","days":14}' $U
+  curl -s -H "$A" -d '{"action":"activate","slug":"holzer-gmbh"}' $U             # Vertrag geschlossen: keine Grenzen mehr
+  ```
+
+## 10. Bekannte Grenzen (R2M-Status)
 
 - Zuschlagshöhen (50 %/100 %, KV-Sonderregeln, Durchrechnungszeiträume) werden als Buckets geliefert, die Bewertung macht die Lohnverrechnung.
 - KJBG (Jugendliche) wird im Onboarding erkannt (Alter < 18 → Hinweis), die KJBG-Grenzwerte selbst und Mutterschutz-Sonderregeln sind im Regelwerk nicht abgebildet.

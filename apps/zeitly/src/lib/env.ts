@@ -19,6 +19,11 @@ export const env = {
   operatorUid: process.env.OPERATOR_UID || '',
   operatorAuthority: process.env.OPERATOR_AUTHORITY || '',
   operatorEmail: process.env.OPERATOR_EMAIL || 'office@malelu.io',
+  /** Companies may register themselves; see signupOpen(). */
+  signup: bool(process.env.ZEITLY_SIGNUP),
+  signupTermsUrl: process.env.SIGNUP_TERMS_URL || '',
+  signupDpaUrl: process.env.SIGNUP_DPA_URL || '',
+  signupTermsVersion: process.env.SIGNUP_TERMS_VERSION || '',
   sessionDays: Number(process.env.SESSION_DAYS || 30),
   trustedProxies: trustedProxyCount(process.env.TRUSTED_PROXY_COUNT),
   codeTtlMinutes: Number(process.env.LOGIN_CODE_TTL_MINUTES || 10),
@@ -26,12 +31,17 @@ export const env = {
   buildSha: process.env.GIT_SHA || '',
 };
 
+const signupDocs = () => !!env.signupTermsUrl && !!env.signupDpaUrl && !!env.signupTermsVersion;
+/** Registration needs the operator's own terms and data-processing agreement: without them it stays closed. */
+export const signupOpen = () => env.signup && (env.demo || signupDocs());
+
 export function assertProdConfig(): string[] {
   const problems: string[] = [];
   if (process.env.NODE_ENV === 'production' && !env.demo) {
     if (!env.sessionSecret || env.sessionSecret.length < 32) problems.push('SESSION_SECRET missing or shorter than 32 chars');
     if (!env.resendApiKey) problems.push('RESEND_API_KEY missing (login codes cannot be sent)');
     if (env.dbKind === 'postgres' && !process.env.DATABASE_URL) problems.push('DATABASE_URL missing');
+    if (env.signup && !signupDocs()) problems.push('ZEITLY_SIGNUP is on, but SIGNUP_TERMS_URL, SIGNUP_DPA_URL or SIGNUP_TERMS_VERSION is missing (registration stays closed)');
     if (!/^https:\/\//.test(env.appUrl)) problems.push('APP_URL should be https://');
   }
   return problems;

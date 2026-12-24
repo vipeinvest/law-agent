@@ -1,6 +1,8 @@
 import 'server-only';
 import { env } from './env';
-import { getDb } from '@/db/client';
+import { getDb, type DbClient } from '@/db/client';
+import { countEvent } from './rate-limit';
+import { TRIAL } from './trial';
 
 export interface MailInput {
   to: string;
@@ -26,10 +28,32 @@ export function getLastMails(): MailInput[] {
   return lastMails;
 }
 
-export async function sendMail(input: MailInput): Promise<MailResult> {
+/**
+ * Anybody can register, so mails of a company on trial are limited, above all those to people outside it, and carry no
+ * links to other sites. Login codes for people who have signed in before always go out.
+ */
+async function trialRules(db: DbClient, input: MailInput): Promise<{ input: MailInput; refused?: string }> {
+  if (!input.orgId || input.template === 'login_code') return { input };
+  const { rows } = await db.query<{ member: boolean }>(`select exists (select 1 from zt_users u where u.org_id = o.id and u.email = lower($2) and u.deleted_at is null) as member from zt_orgs o where o.id = $1 and o.trial_ends_at is not null`, [input.orgId, input.to]);
+  if (!rows[0]) return { input };
+  const day = 24 * 60;
+  if (!rows[0].member && (await countEvent(db, `mails:outside:${input.orgId}`, { max: TRIAL.outsideMailsPerDay, windowMinutes: day }))) return { input, refused: `In der Testphase gehen höchstens ${TRIAL.outsideMailsPerDay} E-Mails pro Tag an Adressen außerhalb der Firma.` };
+  if (await countEvent(db, `mails:org:${input.orgId}`, { max: TRIAL.mailsPerDay, windowMinutes: day })) return { input, refused: `In der Testphase gehen höchstens ${TRIAL.mailsPerDay} E-Mails pro Tag hinaus.` };
+  return { input: { ...input, subject: withoutLinks(input.subject), text: withoutLinks(input.text), html: withoutLinks(input.html) } };
+}
+
+/** Takes out web addresses, except those of this app. */
+export function withoutLinks(s: string): string {
+  return s.replace(/(?:https?:\/\/|www\.)[^\s"'<>]*/gi, (url) => (url === env.appUrl || url.startsWith(`${env.appUrl}/`) ? url : '…'));
+}
+
+export async function sendMail(mail: MailInput): Promise<MailResult> {
   const db = await getDb();
+  const { input, refused } = await trialRules(db, mail);
   let result: MailResult;
-  if (!env.resendApiKey) {
+  if (refused) {
+    result = { ok: false, error: refused };
+  } else if (!env.resendApiKey) {
     lastMails.unshift(input);
     if (lastMails.length > 50) lastMails.pop();
     console.info(`[mail:dev] to=${input.to} subject="${input.subject}"\n${input.text}`);
