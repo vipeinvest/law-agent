@@ -1,12 +1,12 @@
 # Law Agent – Master Brief (Source of Truth)
 
-> Multi-Agent Sprint Plan zur Lieferung eines launch-fähigen MVP bis Sa/So.
+> Multi-Agent-Plan zur Lieferung eines launch-fähigen MVP.
 > Diese Datei ist die unverhandelbare Quelle der Wahrheit für alle Agents.
 
 ## Vision
 LegalTech-Plattform für österreichische Kanzleien zur strukturierten, KI-gestützten Aufnahme von Insolvenz-/Krisen-Mandaten. Kanzlei + Mandant arbeiten gemeinsam an einem digitalen Akt; KI klassifiziert Dokumente, erkennt fehlende Unterlagen, erstellt Verbindlichkeitsspiegel + Chronologie + Status-Report.
 
-## MVP Scope (Sa/So launch-ready)
+## MVP Scope
 
 ### Pflicht
 1. **Auth & Tenancy:** Supabase Auth mit Rollen `super_admin`, `kanzlei_admin`, `kanzlei_user`, `mandant`. Strikte RLS-Trennung.
@@ -56,7 +56,7 @@ LegalTech-Plattform für österreichische Kanzleien zur strukturierten, KI-gest�
 4. **Secrets** niemals im Code. Nur via env. Beispielwerte in `.env.example`.
 5. **Sprache:** deutsch (AT) im UI. Englisch in Code/Commits/Docs.
 6. **Disclaimer-Banner** dauerpräsent: „KI-Vorschlag, anwaltlich zu prüfen. Keine Rechtsberatung."
-7. **Statusupdate** alle 30 Min in `docs/STATUS.md` (Append-only Log, Format unten).
+7. **Statusupdate** in `docs/STATUS.md`, wenn ein Arbeitspaket fertig ist oder ein Blocker auftritt (Append-only Log, Format unten).
 8. **Blocker** → GitHub Issue mit Label `blocker` + Mention `@hermes-orchestrator`.
 
 ## STATUS.md Format
@@ -68,7 +68,7 @@ LegalTech-Plattform für österreichische Kanzleien zur strukturierten, KI-gest�
 - Blocker: keine | <text>
 ```
 
-## Definition of Done (Samstag)
+## Definition of Done (MVP)
 - [ ] Landing live (`https://www.law-agent.at`)
 - [ ] App live (`https://app.law-agent.at`), PWA installierbar
 - [ ] Demo-Logins funktionieren (IO-Kanzlei + PV Hotel)

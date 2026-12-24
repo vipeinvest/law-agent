@@ -1,6 +1,6 @@
 # Status Log
 
-> Append-only. Jeder Agent schreibt alle 30 Min einen Eintrag.
+> Append-only. Ein Eintrag, wenn ein Arbeitspaket fertig ist oder ein Blocker auftritt.
 
 ### 2026-05-13 15:50 | hermes-orchestrator
 - Done: Repo-Initialisierung, PROJECT.md, AGENTS/*, docs/schema.sql, docs/api-contracts.md, docs/prompts/*, CI-Workflow.

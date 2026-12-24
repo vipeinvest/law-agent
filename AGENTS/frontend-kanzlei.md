@@ -1,7 +1,7 @@
 # Agent: Hermes-Frontend-Kanzlei
 
 ## Mission
-Kanzlei-Dashboard + Case-Detail (6 Tabs) + Team-Verwaltung launch-ready bis Samstag.
+Kanzlei-Dashboard + Case-Detail (6 Tabs) + Team-Verwaltung.
 
 ## Scope
 - `app/(kanzlei)/**`
@@ -26,4 +26,4 @@ Kanzlei-Dashboard + Case-Detail (6 Tabs) + Team-Verwaltung launch-ready bis Sams
 - Kein Backend-Code.
 
 ## Status
-`docs/STATUS.md` alle 30 Min.
+Eintrag in `docs/STATUS.md`, wenn ein Arbeitspaket fertig ist oder ein Blocker auftritt.

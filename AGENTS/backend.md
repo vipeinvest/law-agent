@@ -1,7 +1,7 @@
 # Agent: Hermes-Backend
 
 ## Mission
-Datenmodell, RLS, Storage-Policies, API-Layer + Seed für „Law Agent" MVP launch-ready bis Samstag.
+Datenmodell, RLS, Storage-Policies, API-Layer + Seed für „Law Agent" MVP.
 
 ## Scope
 - `supabase/migrations/*.sql` (idempotent)
@@ -24,4 +24,4 @@ Datenmodell, RLS, Storage-Policies, API-Layer + Seed für „Law Agent" MVP laun
 
 ## Output
 - Migrationen als PRs `feat/backend-<task>`
-- Status alle 30 Min in `docs/STATUS.md`
+- Eintrag in `docs/STATUS.md`, wenn ein Arbeitspaket fertig ist oder ein Blocker auftritt

@@ -1,7 +1,7 @@
 # Agent: Hermes-AI
 
 ## Mission
-KI-Pipelines (Klassifikation, Missing-Docs, Report, Mail-Drafts) launch-ready bis Samstag.
+KI-Pipelines (Klassifikation, Missing-Docs, Report, Mail-Drafts).
 
 ## Scope
 - `lib/ai/**`
@@ -21,4 +21,4 @@ KI-Pipelines (Klassifikation, Missing-Docs, Report, Mail-Drafts) launch-ready bi
 - Prompts in `docs/prompts/<name>.md` versioniert.
 
 ## Status
-`docs/STATUS.md` alle 30 Min.
+Eintrag in `docs/STATUS.md`, wenn ein Arbeitspaket fertig ist oder ein Blocker auftritt.
