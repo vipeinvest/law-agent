@@ -95,7 +95,7 @@ describe('one address in several companies', () => {
     await addUser(db, own, EVA, { name: 'Eva' });
     await ask();
     const first = await enter();
-    expect(first.body).toEqual({ choose: [{ slug: 'fremd', name: 'Jetzt zahlen', isNew: true }, { slug: 'holzer', name: 'Firma holzer', isNew: true }] });
+    expect(first.body).toEqual({ choose: [{ slug: 'fremd', name: 'Jetzt zahlen', isNew: true, payroll: false }, { slug: 'holzer', name: 'Firma holzer', isNew: true, payroll: false }] });
     expect(await count(db, 'zt_sessions')).toBe(0);
     expect((await enter('gibt-es-nicht')).body.choose).toHaveLength(2);
     expect((await enter('holzer')).body.ok).toBe(true);

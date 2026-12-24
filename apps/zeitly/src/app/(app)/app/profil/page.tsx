@@ -4,6 +4,7 @@ import { fmtDateTime, fmtH, ROLE_LABELS, WEEKDAYS_SHORT } from '@/lib/format';
 import { Card, PageHeader } from '@/components/ui';
 import { getDb } from '@/db/client';
 import { PinControl } from '@/components/TabletPins';
+import { hasSeveralAccounts } from '@/lib/firms';
 import { env } from '@/lib/env';
 import { listTablets, pinSince, usesClock } from '@/lib/tablet';
 
@@ -13,6 +14,7 @@ export default async function ProfilePage() {
   const s = await requireSession();
   const { employment } = sessionContext(s);
   const db = await getDb();
+  const several = await hasSeveralAccounts(db, s);
   const atTablet = usesClock(s.user, s.org) && (await listTablets(db, s.org.id)).length > 0;
   const since = atTablet ? await pinSince(db, s.user.id) : null;
   return (
@@ -26,7 +28,17 @@ export default async function ProfilePage() {
             <dt className="text-muted">Rolle</dt>
             <dd>{ROLE_LABELS[s.user.role]}</dd>
             <dt className="text-muted">Betrieb</dt>
-            <dd>{s.org.name}</dd>
+            <dd>
+              {s.org.name}
+              {several && (
+                <>
+                  {' · '}
+                  <Link className="underline" href="/firmen">
+                    Firma wechseln
+                  </Link>
+                </>
+              )}
+            </dd>
             <dt className="text-muted">Personalnummer</dt>
             <dd>{s.user.personnel_no || '–'}</dd>
             <dt className="text-muted">Letzte Anmeldung</dt>

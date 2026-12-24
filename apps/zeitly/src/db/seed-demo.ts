@@ -1,6 +1,7 @@
 /**
  * Demo/E2E seed – deterministic, relative to today, idempotent (skips when the demo org exists).
- * Organisation 1: STEINERfood GmbH (Pilotkunde), Organisation 2: MALELU AI.
+ * Organisation 1: STEINERfood GmbH (Pilotkunde), Organisation 2: MALELU AI,
+ * Organisation 3: a small café with a finished month. The tax adviser looks after the first and the third.
  */
 import type { Db, DbClient } from './client';
 import type { OrgRow, UserRow } from '@/lib/org';
@@ -167,6 +168,31 @@ export async function seedDemo(db: Db): Promise<void> {
     await insertUser(c, malelu, { email: 'office@malelu.io', name: 'Peter Vitzthum', role: 'owner', personnelNo: 'ML-001', employment: { weeklyMinutes: 2400, workDays: [1, 2, 3, 4, 5], recordMode: 'duration_only', gleitzeit: true }, profile: 'none' });
     await insertUser(c, malelu, { email: 'vipeinvestag@gmail.com', name: 'Peter Vitzthum (privat)', role: 'admin', personnelNo: 'ML-002', employment: { weeklyMinutes: 2400, workDays: [1, 2, 3, 4, 5], recordMode: 'duration_only', gleitzeit: true }, profile: 'none' });
     await c.query(`insert into zt_projects (org_id, code, name, cost_center, color, billable) values ($1,'KOMPAGNON','KOMPΛGNON','KST-10','#0f172a',true), ($1,'CLAIMLY','Claimly','KST-20','#10b981',true), ($1,'FAIRHOURS','Fairhours','KST-30','#1f5f5b',false), ($1,'INTERN','Intern / Admin','KST-90','#6b7280',false)`, [malelu]);
+
+    // Organisation 3: a café whose last month is approved and waits for payroll
+    const cafe = await insertOrg(c, {
+      slug: 'cafe-lindner',
+      name: 'Café Lindner',
+      legalName: 'Café Lindner e.U.',
+      address: 'Beispielgasse 3, 5020 Salzburg, Österreich',
+      uid: null,
+      contactEmail: 'office@cafe-lindner-demo.at',
+      payrollEmail: 'lohn@steuerberatung-demo.at',
+      settings: { normalWeeklyMinutes: 2400 },
+      theme: { primary: '#7a3b2e', accent: '#e8a33d', logoText: 'Lindner', appName: 'Café Lindner', radius: 'round' },
+    });
+    const boss = await insertUser(c, cafe, { email: 'office@cafe-lindner-demo.at', name: 'Rosa Lindner', role: 'owner', personnelNo: '', employment: { recordsTime: false }, profile: 'none' });
+    await insertUser(c, cafe, STEINERFOOD_USERS.find((u) => u.role === 'payroll')!);
+    const cafeRow = await one<OrgRow>(c, `select * from zt_orgs where id = $1`, cafe);
+    const rosa = await one<UserRow>(c, `select * from zt_users where id = $1`, boss);
+    for (const [email, name, start, end] of [['jan@cafe-lindner-demo.at', 'Jan Wimmer', '06:30', '15:00'], ['mira@cafe-lindner-demo.at', 'Mira Kovač', '10:00', '18:30']]) {
+      const id = await insertUser(c, cafe, { email, name, role: 'employee', personnelNo: '', employment: { weeklyMinutes: 2400, workDays: [1, 2, 3, 4, 5], recordMode: 'full', gleitzeit: false, vacationDaysPerYear: 25 }, profile: 'none' });
+      await c.query(`update zt_users set employment = employment || jsonb_build_object('trackingStart', $2::text) where id = $1`, [id, pf]);
+      for (let d = pf; d < cf; d = addDays(d, 1)) if (isoWeekday(d) <= 5) await insertEntry(c, cafe, id, d, start, end, 30, 'work', 'office', null, null);
+      const session = { user: rosa, org: cafeRow, sessionId: 'seed' };
+      await submitPeriod(c, session, { id: boss, email: rosa.email }, py, pm, 'Im Betrieb bestätigt', id);
+      await approvePeriod(c, session, { id: boss, email: rosa.email }, id, py, pm);
+    }
   });
   console.info('[seed] demo data created');
 }

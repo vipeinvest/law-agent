@@ -16,4 +16,5 @@ export const MIGRATIONS: Array<{ name: string; sql: string }> = [
   { name: "0013_places", sql: "-- Places of work that a company names itself (\"site:Werkstatt\"). One table per migration, so that nobody who books meanwhile waits crosswise.\nalter table zt_time_entries drop constraint if exists zt_time_entries_location_check;\nalter table zt_time_entries add constraint zt_time_entries_location_check check (location in ('office','remote','field') or location like 'site:_%') not valid;\n" },
   { name: "0014_shift_places", sql: "alter table zt_shifts drop constraint if exists zt_shifts_location_check;\nalter table zt_shifts add constraint zt_shifts_location_check check (location in ('office','remote','field') or location like 'site:_%') not valid;\n" },
   { name: "0015_tablet_place", sql: "-- the place that a shared tablet stands at\nalter table zt_tablets add column if not exists location text;\n" },
+  { name: "0016_session_email", sql: "-- the mailbox that was confirmed with the login code; somebody with several companies changes between them with it\nalter table zt_sessions add column if not exists email text;\n" },
 ];

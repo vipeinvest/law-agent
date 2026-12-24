@@ -8,7 +8,8 @@ import { EmployeeForm } from '../EmployeeForm';
 
 export const dynamic = 'force-dynamic';
 
-export default async function NewEmployeePage() {
+export default async function NewEmployeePage({ searchParams }: { searchParams: { rolle?: string } }) {
+  const office = searchParams.rolle === 'payroll';
   const s = await requireSession('admin');
   const { rules } = sessionContext(s);
   const db = await getDb();
@@ -17,9 +18,9 @@ export default async function NewEmployeePage() {
   const managers = users.filter((u) => ['owner', 'admin', 'manager'].includes(u.role)).map((u) => ({ id: u.id, name: u.name }));
   return (
     <div>
-      <PageHeader title="Mitarbeiter:in einladen" subtitle="Mit E-Mail-Adresse bekommt die Person eine Anleitung zum Anmelden, ohne stempelt sie am gemeinsamen Tablet" />
+      <PageHeader title={office ? 'Zugang für die Lohnverrechnung' : 'Mitarbeiter:in einladen'} subtitle={office ? 'Diese Person sieht Zeiten und Exporte aller Mitarbeiter:innen, ändert aber nichts. Sie stempelt nicht und steht in keiner Auswertung.' : 'Mit E-Mail-Adresse bekommt die Person eine Anleitung zum Anmelden, ohne stempelt sie am gemeinsamen Tablet'} />
       <EmployeeForm
-        initial={{ email: '', name: '', role: 'employee', personnelNo: '', managerId: '', active: true, employment: { ...DEFAULT_EMPLOYMENT, weeklyMinutes: rules.normalWeeklyMinutes, workDays: rules.defaultWorkDays, startDate: today, trackingStart: today } }}
+        initial={{ email: '', name: '', role: office ? 'payroll' : 'employee', personnelNo: '', managerId: '', active: true, employment: { ...DEFAULT_EMPLOYMENT, weeklyMinutes: rules.normalWeeklyMinutes, workDays: rules.defaultWorkDays, startDate: today, trackingStart: today, ...(office ? { recordsTime: false } : {}) } }}
         managers={managers}
         isOwner={s.user.role === 'owner'}
         selfId={s.user.id}

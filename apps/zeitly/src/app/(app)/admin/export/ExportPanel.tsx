@@ -26,7 +26,7 @@ export function ExportPanel({ year, month, payrollEmail, employees, approvals, c
     const d = await r?.json().catch(() => null);
     setBusy(false);
     if (!r?.ok || !d) return setMarked({ ok: false, text: d?.error || 'Keine Verbindung.' });
-    setMarked({ ok: !d.skipped, text: `${d.count} ${d.count === 1 ? 'Monat' : 'Monate'} als exportiert markiert.${d.skipped ? ` ${d.skipped} ${d.skipped === 1 ? 'wurde' : 'wurden'} inzwischen geändert und ${d.skipped === 1 ? 'bleibt' : 'bleiben'} offen. Bitte die Dateien neu herunterladen.` : ''}` });
+    setMarked({ ok: !d.skipped && !d.added, text: `${d.count} ${d.count === 1 ? 'Monat' : 'Monate'} als exportiert markiert.${d.skipped ? ` ${d.skipped} ${d.skipped === 1 ? 'wurde' : 'wurden'} inzwischen geändert und ${d.skipped === 1 ? 'bleibt' : 'bleiben'} offen. Bitte die Dateien neu herunterladen.` : ''}${d.added ? ` ${d.added} ${d.added === 1 ? 'Monat wurde' : 'Monate wurden'} freigegeben, seit diese Seite geladen ist. Stehen sie schon in deinen Dateien, markiere sie bitte auch.` : ''}` });
     router.refresh();
   }
 

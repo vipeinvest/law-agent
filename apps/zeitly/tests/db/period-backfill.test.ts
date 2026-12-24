@@ -167,7 +167,7 @@ describe('demo data', () => {
     const db = await createDb({ kind: 'pglite' });
     await migrate(db);
     await seedDemo(db);
-    const { rows } = await db.query<{ id: string; user_id: string; year: number; month: number; submitted_by: string; days: number; origin: string }>(`select id, user_id, year, month, submitted_by, jsonb_array_length(snapshot->'summary'->'days') as days, snapshot->>'origin' as origin from zt_periods where status = 'approved'`);
+    const { rows } = await db.query<{ id: string; user_id: string; year: number; month: number; submitted_by: string; days: number; origin: string }>(`select id, user_id, year, month, submitted_by, jsonb_array_length(snapshot->'summary'->'days') as days, snapshot->>'origin' as origin from zt_periods where status = 'approved' and org_id = (select id from zt_orgs where slug = 'steinerfood')`);
     expect(rows).toHaveLength(2);
     const org = (await getOrgBySlug(db, 'steinerfood'))!;
     for (const p of rows) {

@@ -97,8 +97,12 @@ export function accountFrom(emp: Employment, createdAt: string): string {
 /** Whether a month has to be handed in: something is booked, or the person had to record time in it. */
 export function monthDue(e: Pick<EvaluatedPeriod, 'summary' | 'employment' | 'user'>): boolean {
   if (e.summary.days.some((d) => d.entries.length)) return true;
-  if (e.employment.recordsTime === false || e.user.role === 'payroll') return false;
-  return accountFrom(e.employment, e.user.created_at) <= e.summary.to && (e.employment.endDate ?? '9999') >= e.summary.from;
+  return hadToRecord(e.employment, e.user, e.summary.from, e.summary.to);
+}
+/** Whether somebody had to record time on any of the days from..to. */
+export function hadToRecord(emp: Employment, user: Pick<UserRow, 'role' | 'created_at'>, from: string, to: string): boolean {
+  if (emp.recordsTime === false || user.role === 'payroll') return false;
+  return accountFrom(emp, user.created_at) <= to && (emp.endDate ?? '9999') >= from;
 }
 
 /**

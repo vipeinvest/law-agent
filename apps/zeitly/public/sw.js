@@ -46,6 +46,17 @@ self.addEventListener('fetch', (event) => {
     event.waitUntil(caches.delete(PAGES));
     return;
   }
+  /* The same for a change of the company, but only when it worked: without a connection the pages are still needed. */
+  if (req.method === 'POST' && url.pathname === '/api/auth/switch') {
+    event.respondWith(fetch(req).then(async (res) => {
+      if (res.ok) {
+        logins += 1;
+        await caches.delete(PAGES);
+      }
+      return res;
+    }));
+    return;
+  }
   /* The shared tablet needs the server for everything; an old copy would bring an old time and old names. */
   if (req.method !== 'GET' || url.pathname.startsWith('/api/') || url.pathname.startsWith('/stempeluhr')) return;
   if (url.pathname.startsWith('/_next/static/') || url.pathname.startsWith('/icons/')) {

@@ -117,6 +117,8 @@ export const PATCH = handler(async (req) => {
     sets.push(`${col} = $${params.length}`);
   };
   if (b.email !== undefined) add('email', b.email);
+  // nobody has signed in with the new address yet: its owner sees this company as new
+  if (b.email !== undefined && b.email !== before.email) sets.push('last_login_at = null');
   if (b.name) add('name', b.name.trim());
   if (b.role) add('role', b.role);
   if (b.personnelNo !== undefined) add('personnel_no', b.personnelNo?.trim() || null);

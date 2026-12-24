@@ -67,7 +67,7 @@ export async function addUser(db: Db, orgId: string, email: string, u: { name?: 
 export async function signIn(db: Db, userId: string): Promise<void> {
   const [{ hmac, randomToken }, { env }] = await Promise.all([import('@/lib/crypto'), import('@/lib/env')]);
   const token = randomToken(32);
-  await db.query(`insert into zt_sessions (user_id, token_hash, expires_at) values ($1, $2, now() + interval '1 day')`, [userId, hmac(env.sessionSecret, token)]);
+  await db.query(`insert into zt_sessions (user_id, token_hash, expires_at, email) select $1, $2, now() + interval '1 day', email from zt_users where id = $1`, [userId, hmac(env.sessionSecret, token)]);
   request.cookies.set('zt_session', token);
 }
 export async function count(db: Db, sql: string, params: unknown[] = []): Promise<number> {

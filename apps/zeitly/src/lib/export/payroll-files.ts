@@ -1,0 +1,51 @@
+import 'server-only';
+import type { DbClient } from '@/db/client';
+import { toISODate } from '@/domain/time';
+import type { Session } from '../auth';
+import { leavingIn } from '../leaving';
+import type { OrgRow } from '../org';
+import { payrollCorrections, type CorrectedMonth, type ReportedPeriod } from '../payroll-report';
+import { isFrozenStatus, visibleUsers } from '../repo';
+import { fileSafe, needsApproval, payrollMonth, type OrgMonth } from './common';
+import { buildCorrectionsCsv, buildPayrollCsv, buildPayrollXlsx } from './payroll-xlsx';
+
+/** Name of a company for files and folders: never empty, and none that Windows keeps for itself. */
+export function orgFileName(org: Pick<OrgRow, 'name' | 'slug'>): string {
+  const name = fileSafe(org.name) || fileSafe(org.slug) || 'Firma';
+  return /^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(name) ? `Firma_${name}` : name;
+}
+export const fileStem = (org: Pick<OrgRow, 'name' | 'slug'>, year: number, month: number) => `${orgFileName(org)}_${year}-${String(month).padStart(2, '0')}`;
+
+/** Approvals behind the figures of a month and its corrections that payroll was not told yet. */
+export function approvalsIn(data: OrgMonth, corrected: CorrectedMonth[]): ReportedPeriod[] {
+  const all = new Map([...data.employees.flatMap((e) => (e.period?.status === 'approved' ? [[e.period.id, e.period.approved_at!] as const] : [])), ...corrected.map((m) => [m.id, m.approvedAt] as const)]);
+  return [...all].map(([id, approvedAt]) => ({ id, approvedAt }));
+}
+
+export interface PayrollFiles {
+  people: number;
+  /** Every month that needs an approval had it when the files were made. */
+  complete: boolean;
+  /** What the files hold and payroll was not told yet, to be marked as handed over. */
+  approvals: ReportedPeriod[];
+  files: Array<{ name: string; content: Uint8Array }>;
+}
+
+/** Everything payroll gets for one company and month: the workbook, the wage types and, if there are any, the corrections. */
+export async function payrollFiles(db: DbClient, s: Session, year: number, month: number): Promise<PayrollFiles> {
+  const data = await payrollMonth(db, s, year, month);
+  const corrected = (await payrollCorrections(db, s)).months;
+  const leaving = await leavingIn(db, s.org, await visibleUsers(db, s.user, { includeInactive: true }), year, month, toISODate(new Date(), s.org.time_zone));
+  const stem = fileStem(s.org, year, month);
+  const csv = (name: string, text: string) => ({ name: `${name}_${stem}.csv`, content: new TextEncoder().encode(text) });
+  return {
+    people: data.employees.length,
+    complete: data.employees.every((e) => isFrozenStatus(e.period?.status) || !needsApproval(e)),
+    approvals: approvalsIn(data, corrected),
+    files: [
+      { name: `Lohnverrechnung_${stem}.xlsx`, content: new Uint8Array(await buildPayrollXlsx(s.org, data, corrected, leaving)) },
+      csv('Lohnarten', buildPayrollCsv(s.org, data)),
+      ...(corrected.some((m) => m.rows.length) ? [csv('Korrekturen', buildCorrectionsCsv(corrected))] : []),
+    ],
+  };
+}

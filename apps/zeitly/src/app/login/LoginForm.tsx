@@ -13,7 +13,7 @@ export function LoginForm({ orgSlug, next, demoAccounts }: { orgSlug: string | n
   const [limited, setLimited] = useState(false);
   const [digits, setDigits] = useState(6);
   const [repeated, setRepeated] = useState(false);
-  const [choose, setChoose] = useState<Array<{ slug: string; name: string; isNew: boolean }> | null>(null);
+  const [choose, setChoose] = useState<Array<{ slug: string; name: string; isNew: boolean; payroll: boolean }> | null>(null);
   const [demoCode, setDemoCode] = useState<string | null>(null);
 
   async function requestCode(e?: FormEvent) {
@@ -36,7 +36,7 @@ export function LoginForm({ orgSlug, next, demoAccounts }: { orgSlug: string | n
     }
   }
 
-  async function verify(e?: FormEvent, org = orgSlug) {
+  async function verify(e?: FormEvent, org = orgSlug, page = next) {
     e?.preventDefault();
     setBusy(true);
     setError(null);
@@ -45,7 +45,7 @@ export function LoginForm({ orgSlug, next, demoAccounts }: { orgSlug: string | n
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Fehler');
       if (data.choose) return setChoose(data.choose);
-      router.replace(next || data.redirect || '/');
+      router.replace(page || data.redirect || '/');
       router.refresh();
     } catch (err) {
       setChoose(null);
@@ -59,6 +59,12 @@ export function LoginForm({ orgSlug, next, demoAccounts }: { orgSlug: string | n
     return (
       <div className="space-y-3">
         <p className="text-sm">Du bist in mehreren Firmen angelegt. Wo möchtest du dich anmelden?</p>
+        {/* the first one is the one used last */}
+        {choose.filter((o) => o.payroll).length > 1 && (
+          <button type="button" className="btn-primary w-full" disabled={busy} onClick={() => verify(undefined, choose.find((o) => o.payroll)!.slug, '/firmen')}>
+            Alle Firmen im Überblick
+          </button>
+        )}
         {choose.map((o) => (
           <button key={o.slug} type="button" className="btn-secondary w-full !justify-between gap-3 text-left" disabled={busy} onClick={() => verify(undefined, o.slug)}>
             <span className="min-w-0 [overflow-wrap:anywhere]">{o.name}</span>

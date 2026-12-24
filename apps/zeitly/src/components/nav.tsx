@@ -2,18 +2,20 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import clsx from 'clsx';
-import { CalendarClock, CalendarDays, CalendarRange, ClipboardCheck, Clock, Download, FileSpreadsheet, FolderKanban, LayoutDashboard, LogOut, Menu, Palmtree, Settings, ShieldCheck, UserRound, Users } from 'lucide-react';
+import { Building2, CalendarClock, CalendarDays, CalendarRange, ClipboardCheck, Clock, Download, FileSpreadsheet, FolderKanban, LayoutDashboard, LogOut, Menu, Palmtree, Settings, ShieldCheck, UserRound, Users } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 
-import type { NavItem } from './nav-items';
+import type { EdgeLink, NavItem } from './nav-items';
 const ICONS = { clock: Clock, week: CalendarRange, month: CalendarDays, palm: Palmtree, user: UserRound, dash: LayoutDashboard, users: Users, approvals: ClipboardCheck, projects: FolderKanban, export: Download, import: FileSpreadsheet, settings: Settings, audit: ShieldCheck, plan: CalendarClock };
+
+const EDGE_ICONS = { clock: Clock, firms: Building2 };
 
 function isActive(pathname: string, href: string): boolean {
   if (href === '/app' || href === '/admin') return pathname === href;
   return pathname === href || pathname.startsWith(href + '/');
 }
 
-export function SideNav({ items, brand, user, switchTo }: { items: NavItem[]; brand: ReactNode; user: { name: string; email: string; roleLabel: string }; switchTo?: { href: string; label: string } }) {
+export function SideNav({ items, brand, user, edge }: { items: NavItem[]; brand: ReactNode; user: { name: string; email: string; roleLabel: string }; edge: EdgeLink[] }) {
   const pathname = usePathname();
   return (
     <aside className="hidden md:flex md:flex-col w-60 shrink-0 border-r border-line bg-card min-h-dvh sticky top-0 h-dvh">
@@ -30,11 +32,14 @@ export function SideNav({ items, brand, user, switchTo }: { items: NavItem[]; br
             </Link>
           );
         })}
-        {switchTo && (
-          <Link href={switchTo.href} className="mt-3 flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-muted hover:bg-black/5 border border-dashed border-line">
-            <Clock className="w-5 h-5" /> {switchTo.label}
-          </Link>
-        )}
+        {edge.map((it) => {
+          const Icon = EDGE_ICONS[it.icon];
+          return (
+            <Link key={it.href} href={it.href} className={clsx('mt-3 flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium border border-dashed border-line', it.icon === 'firms' && isActive(pathname, it.href) ? 'bg-brand-soft text-brand' : 'text-muted hover:bg-black/5')}>
+              <Icon className="w-5 h-5" /> {it.label}
+            </Link>
+          );
+        })}
       </nav>
       <div className="p-3 border-t border-line text-sm">
         <div className="font-medium truncate">{user.name}</div>
@@ -52,7 +57,7 @@ export function SideNav({ items, brand, user, switchTo }: { items: NavItem[]; br
 const TAB = 'w-full flex flex-col items-center justify-center gap-0.5 py-2 text-[11px] font-medium relative';
 
 /** Phone navigation. With `more` it shows four items and opens the rest, the area switch and the logout as a sheet. */
-export function BottomNav({ items, more, switchTo }: { items: NavItem[]; more?: boolean; switchTo?: { href: string; label: string } }) {
+export function BottomNav({ items, more, edge }: { items: NavItem[]; more?: boolean; edge: EdgeLink[] }) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const shown = more ? items.slice(0, 4) : items.slice(0, 5);
@@ -82,11 +87,14 @@ export function BottomNav({ items, more, switchTo }: { items: NavItem[]; more?: 
                 </Link>
               );
             })}
-            {switchTo && (
-              <Link href={switchTo.href} onClick={() => setOpen(false)} className={clsx(row, 'text-ink')}>
-                <Clock className="w-5 h-5" /> {switchTo.label}
-              </Link>
-            )}
+            {edge.map((it) => {
+              const Icon = EDGE_ICONS[it.icon];
+              return (
+                <Link key={it.href} href={it.href} onClick={() => setOpen(false)} className={clsx(row, 'text-ink')}>
+                  <Icon className="w-5 h-5" /> {it.label}
+                </Link>
+              );
+            })}
             <form action="/api/auth/logout" method="post" className="border-t border-line mt-2 pt-2">
               <button className={clsx(row, 'text-muted')}>
                 <LogOut className="w-5 h-5" /> Abmelden

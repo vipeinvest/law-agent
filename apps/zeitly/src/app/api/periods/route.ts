@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { getDb } from '@/db/client';
 import { apiSession, clientIp } from '@/lib/auth';
 import { fail, handler, json, parseBody, unauthorized } from '@/lib/api';
+import { approvedSince } from '@/lib/firms';
 import { remindPerson } from '@/lib/open-points';
 import { markExported } from '@/lib/payroll-report';
 import { approveClean, approvePeriod, reopenPeriod, reopenPreview, submitPeriod } from '@/lib/periods';
@@ -54,7 +55,10 @@ export const POST = handler(async (req) => {
       return json({ ok: true });
     case 'reopen':
       return json({ period: await reopenPeriod(db, s, actor, b.userId ?? s.user.id, b.year, b.month, b.reason ?? '', b.terms) });
-    case 'export':
-      return json(await markExported(db, s, actor, b, b.periods));
+    case 'export': {
+      const done = await markExported(db, s, actor, b, b.periods);
+      const added = await approvedSince(db, s, b.year, b.month, b.periods);
+      return json(added ? { ...done, added } : done);
+    }
   }
 });

@@ -1338,3 +1338,50 @@ test.describe('places of work', () => {
     await owner.close();
   });
 });
+
+test('several companies: the tax adviser fetches what is ready, marks it and changes the company', async ({ browser, baseURL }) => {
+  const ctx = await browser.newContext({ baseURL, extraHTTPHeaders: { 'x-forwarded-for': `10.79.${process.pid % 250}.7` }, viewport: { width: 390, height: 844 } });
+  const page = await ctx.newPage();
+  await page.goto('/login');
+  await page.waitForLoadState('networkidle');
+  await page.getByLabel('Dienstliche E-Mail-Adresse').fill('lohn@steuerberatung-demo.at');
+  await page.getByRole('button', { name: 'Code anfordern' }).click();
+  await page.getByLabel('6-stelliger Code').fill((await page.getByTestId('demo-code').textContent())!.match(/\d{6}/)![0]);
+  await page.getByRole('button', { name: 'Anmelden' }).click();
+  await page.getByRole('button', { name: 'Alle Firmen im Überblick' }).click();
+  await expect(page).toHaveURL(/\/firmen/);
+  const firm = (name: string) => page.getByTestId('firm').filter({ hasText: name });
+  await expect(page.locator('section').filter({ hasText: 'Fertig zum Abholen (1)' })).toContainText('Café Lindner');
+  await expect(firm('Café Lindner')).toContainText('2 von 2 Personen freigegeben');
+  await expect(page.locator('section').filter({ hasText: 'Noch nicht vollständig freigegeben' })).toContainText('STEINERfood');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+
+  const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: '1 Firma laden (ZIP)' }).click()]);
+  expect(file.suggestedFilename()).toMatch(/^Lohnverrechnung_\d{4}-\d{2}\.zip$/);
+  expect(readFileSync(await file.path()).subarray(0, 2).toString()).toBe('PK');
+  await page.getByRole('button', { name: 'Als übernommen markieren' }).click();
+  await expect(page.getByText('2 Monate als übernommen markiert.')).toBeVisible();
+  await expect(page.locator('section').filter({ hasText: 'Schon übernommen (1)' })).toContainText('Café Lindner');
+
+  // a second window still shows the first company while this one changes to the other
+  const old = await ctx.newPage();
+  await old.goto('/admin/export');
+  const [from, to] = (await old.getByText('STEINERfood').count()) ? ['STEINERfood GmbH', 'Café Lindner'] : ['Café Lindner', 'STEINERfood GmbH'];
+  await page.getByRole('button', { name: `${to} öffnen` }).click();
+  await expect(page).toHaveURL(/\/admin\/export\?m=/);
+  await expect(old.getByRole('alertdialog')).toContainText(`Du bist jetzt bei ${to} angemeldet`);
+  await expect(old.getByRole('alertdialog')).toContainText(from);
+  // nothing behind the message can be reached with the keyboard
+  await old.keyboard.press('Tab');
+  await old.keyboard.press('Tab');
+  await old.keyboard.press('Escape');
+  await old.keyboard.press('Escape');
+  await expect(old.getByRole('alertdialog')).toBeVisible();
+  expect(await old.evaluate(() => !!document.activeElement?.closest('dialog') || document.activeElement === document.body)).toBe(true);
+  await old.getByRole('button', { name: 'Neu laden' }).click();
+  await expect(old.getByRole('alertdialog')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Mehr' }).click();
+  await page.getByRole('link', { name: 'Meine Firmen' }).click();
+  await expect(firm(to)).toContainText('hier angemeldet');
+  await ctx.close();
+});

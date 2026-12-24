@@ -5,6 +5,13 @@ export interface NavItem {
   badge?: number;
 }
 
+/** The entries at the edge of the menu: the other half of the app, and the own accounts in other companies. */
+export interface EdgeLink {
+  href: string;
+  label: string;
+  icon: 'clock' | 'firms';
+}
+
 export function employeeNav(): NavItem[] {
   return [
     { href: '/app', label: 'Heute', icon: 'clock' },

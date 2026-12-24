@@ -1,12 +1,14 @@
 import { getDb } from '@/db/client';
-import { requireSession } from '@/lib/auth';
-import { evaluateOrgMonth } from '@/lib/export/common';
+import { isAdmin, requireSession } from '@/lib/auth';
+import { needsApproval, payrollMonth } from '@/lib/export/common';
+import { approvalsIn } from '@/lib/export/payroll-files';
 import { toISODate } from '@/domain/time';
 import { prevMonth } from '@/lib/period';
 import { onceOnly, payrollCorrections } from '@/lib/payroll-report';
+import Link from 'next/link';
 import { LeavingFigures } from '@/components/LeavingCard';
 import { leavingIn } from '@/lib/leaving';
-import { visibleUsers } from '@/lib/repo';
+import { listUsers, visibleUsers } from '@/lib/repo';
 import { fmtDate, fmtH, fmtMonth, fmtNumber, PERIOD_LABELS } from '@/lib/format';
 import { Badge, Card, PageHeader } from '@/components/ui';
 import { ExportPanel } from './ExportPanel';
@@ -21,17 +23,27 @@ export default async function ExportPage({ searchParams }: { searchParams: { m?:
   const m = /^\d{4}-\d{2}$/.test(searchParams.m ?? '') ? searchParams.m! : `${dy}-${String(dm).padStart(2, '0')}`;
   const year = Number(m.slice(0, 4));
   const month = Number(m.slice(5, 7));
-  const data = await evaluateOrgMonth(db, s, year, month);
+  const data = await payrollMonth(db, s, year, month);
   const leaving = await leavingIn(db, s.org, await visibleUsers(db, s.user, { includeInactive: true }), year, month, today);
+  const office = !isAdmin(s.user) || (await listUsers(db, s.org.id)).some((u) => u.role === 'payroll');
   const corrected = await payrollCorrections(db, s);
   const differences = corrected.months.filter((c) => c.rows.length);
   const once = onceOnly(corrected.months, data);
-  const approvals = new Map([...data.employees.flatMap((e) => (e.period?.status === 'approved' ? [[e.period.id, e.period.approved_at!] as const] : [])), ...corrected.months.map((c) => [c.id, c.approvedAt] as const)]);
+  const due = data.employees.filter(needsApproval);
+  const approvals = approvalsIn(data, corrected.months);
   const approved = data.employees.filter((e) => e.period && (e.period.status === 'approved' || e.period.status === 'exported')).length;
   return (
     <div>
-      <PageHeader title="Export Lohnverrechnung & Buchhaltung" subtitle={`${fmtMonth(year, month)} · ${approved} von ${data.employees.length} Monaten freigegeben`} />
-      <ExportPanel year={year} month={month} payrollEmail={s.org.payroll_email} employees={data.employees.map((e) => ({ id: e.user.id, name: e.user.name, status: e.period?.status ?? 'open' }))} approvals={[...approvals].map(([id, approvedAt]) => ({ id, approvedAt }))} corrections={differences.map((c) => `${c.name}, ${fmtMonth(c.year, c.month)}`)} />
+      <PageHeader title="Export Lohnverrechnung & Buchhaltung" subtitle={`${fmtMonth(year, month)} · ${approved} von ${due.length} Monaten freigegeben`} />
+      <ExportPanel year={year} month={month} payrollEmail={s.org.payroll_email} employees={due.map((e) => ({ id: e.user.id, name: e.user.name, status: e.period?.status ?? 'open' }))} approvals={approvals} corrections={differences.map((c) => `${c.name}, ${fmtMonth(c.year, c.month)}`)} />
+      {!office && (
+        <p className="text-sm text-muted mt-3">
+          Deine Steuerberatung kann die Daten auch selbst abholen, ohne etwas ändern zu können. Betreut sie mehrere Firmen mit Fairhours, sieht sie alle in einer Übersicht.{' '}
+          <Link className="underline" href="/admin/mitarbeiter/neu?rolle=payroll">
+            Zugang anlegen
+          </Link>
+        </p>
+      )}
       {(differences.length > 0 || corrected.waiting.length > 0) && (
         <Card title="Korrekturen zu schon gemeldeten Monaten" className="mt-4">
           <p className="text-sm text-muted mb-2">Diese Monate hatte die Lohnverrechnung schon. Danach wurden sie geändert. Die Differenz steht im Excel und in der E-Mail, für den CSV-Import in der Datei „Korrekturen“.</p>

@@ -21,6 +21,9 @@ export interface EmployeeFormValue {
   employment: Employment;
 }
 
+/** Whether people of a role usually record their time; the default for new ones. */
+const clocks = (role: string) => role !== 'owner' && role !== 'payroll';
+
 export function EmployeeForm({ initial, managers, isOwner, selfId, questionnaire = true }: { initial: EmployeeFormValue; managers: Array<{ id: string; name: string }>; isOwner: boolean; selfId: string; /** personnel questionnaire available */ questionnaire?: boolean }) {
   const router = useRouter();
   const [v, setV] = useState(initial);
@@ -139,7 +142,7 @@ export function EmployeeForm({ initial, managers, isOwner, selfId, questionnaire
             <input id="e-email" type="email" className="input" value={v.email} onChange={(e) => setV({ ...v, email: e.target.value })} required={v.role !== 'employee'} />
           </Field>
           <Field label="Rolle" htmlFor="e-role" hint="Mitarbeiter sehen nur eigene Zeiten. Vorgesetzte ihr Team. Lohnverrechnung nur Exporte.">
-            <select id="e-role" className="input" value={v.role} onChange={(e) => setV({ ...v, role: e.target.value as Role, employment: v.id || (v.role === 'owner') === (e.target.value === 'owner') ? emp : { ...emp, recordsTime: e.target.value !== 'owner' } })} disabled={v.id === selfId}>
+            <select id="e-role" className="input" value={v.role} onChange={(e) => setV({ ...v, role: e.target.value as Role, employment: v.id || clocks(v.role) === clocks(e.target.value) ? emp : { ...emp, recordsTime: clocks(e.target.value) } })} disabled={v.id === selfId}>
               {(Object.keys(ROLE_LABELS) as Role[]).filter((r) => r !== 'owner' || isOwner || v.role === 'owner').map((r) => (
                 <option key={r} value={r}>
                   {ROLE_LABELS[r]}

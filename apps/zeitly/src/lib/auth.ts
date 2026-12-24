@@ -23,6 +23,8 @@ export interface Session {
   user: UserRow;
   org: OrgRow;
   sessionId: string;
+  /** The mailbox confirmed with the login code; null for sessions from before this was kept. */
+  confirmedEmail?: string | null;
 }
 
 /** Address of the caller as reported by our own proxy; entries a client sends itself are ignored. */
@@ -188,6 +190,8 @@ export interface OrgChoice {
   name: string;
   /** never signed in there before */
   isNew: boolean;
+  /** the account there is in use and sees the payroll data */
+  payroll: boolean;
 }
 
 /** Step 2: verify code and create a session. Returns session token, an error text or the companies to choose from; throws 429 when a limit is reached. */
@@ -229,7 +233,7 @@ export async function verifyLoginCode(emailRaw: string, codeRaw: string, ip: str
   if (!picked) {
     // the code stays valid and goes with the choice; this entry was right, so it does not count
     await uncountEvent(db, [...counted, ...(!long && keys.tries ? [keys.tries] : [])]);
-    return { choose: users.map((u) => ({ slug: u.slug, name: u.org_name, isNew: !u.last_login_at })) };
+    return { choose: users.map((u) => ({ slug: u.slug, name: u.org_name, isNew: !u.last_login_at, payroll: !!u.last_login_at && canSeePayroll(u) })) };
   }
   const { rows: consumed } = await db.query(`update zt_login_codes set consumed_at = now() where id = $1 and consumed_at is null returning id`, [rec.id]);
   if (!consumed.length) return { error: 'Dieser Code wurde schon verwendet. Bitte neuen Code anfordern.' };
@@ -241,12 +245,28 @@ export async function verifyLoginCode(emailRaw: string, codeRaw: string, ip: str
 }
 
 /** Signs the person in; the token goes into the session cookie. */
-export async function openSession(db: DbClient, user: UserRow, ip: string | null, userAgent: string | null, method: string): Promise<string> {
+export async function openSession(db: DbClient, user: UserRow, ip: string | null, userAgent: string | null, method: string, expiresAt: string | null = null): Promise<string> {
   const token = randomToken(32);
-  await db.query(`insert into zt_sessions (user_id, token_hash, expires_at, user_agent, ip) values ($1,$2, now() + ($3 || ' days')::interval, $4, $5)`, [user.id, tokenHash(token), String(env.sessionDays), userAgent?.slice(0, 300) ?? null, ip]);
+  await db.query(`insert into zt_sessions (user_id, token_hash, expires_at, user_agent, ip, email) values ($1,$2, coalesce($6::timestamptz, now() + ($3 || ' days')::interval), $4, $5, $7)`, [user.id, tokenHash(token), String(env.sessionDays), userAgent?.slice(0, 300) ?? null, ip, expiresAt, user.email]);
   await db.query(`update zt_users set last_login_at = now() where id = $1`, [user.id]);
   await audit(db, { id: user.id, email: user.email, ip }, user.org_id, 'login', 'user', user.id, null, { method });
   return token;
+}
+
+/**
+ * Another account of the same person takes the place of this one: the old session ends, and the new one lasts no longer
+ * than the old one would have, so a login code is needed as often as before. Null when the session has ended meanwhile.
+ */
+export async function switchSession(db: Db, s: Session, to: UserRow, ip: string | null, userAgent: string | null): Promise<string | null> {
+  return db.tx(async (c) => {
+    const { rows } = await c.query<{ expires_at: string }>(`delete from zt_sessions where id = $1 and expires_at > now() returning expires_at`, [s.sessionId]);
+    return rows.length ? openSession(c, to, ip, userAgent, 'switch', rows[0].expires_at) : null;
+  });
+}
+
+/** First page after signing in. */
+export function homeOf(user: Pick<UserRow, 'role'>): string {
+  return user.role === 'payroll' ? '/admin/export' : hasRole(user, 'admin') ? '/admin' : '/app';
 }
 
 export function sessionCookieOptions(): { name: string; options: { httpOnly: boolean; sameSite: 'lax'; secure: boolean; path: string; maxAge: number } } {
@@ -260,8 +280,8 @@ export async function getSession(): Promise<Session | null> {
   const token = cookies().get(SESSION_COOKIE)?.value;
   if (!token) return null;
   const db = await getDb();
-  const { rows } = await db.query<UserRow & { session_id: string; org_deleted: string | null }>(
-    `select u.*, s.id as session_id, o.deleted_at as org_deleted from zt_sessions s join zt_users u on u.id = s.user_id join zt_orgs o on o.id = u.org_id
+  const { rows } = await db.query<UserRow & { session_id: string; session_email: string | null; org_deleted: string | null }>(
+    `select u.*, s.id as session_id, s.email as session_email, o.deleted_at as org_deleted from zt_sessions s join zt_users u on u.id = s.user_id join zt_orgs o on o.id = u.org_id
      where s.token_hash = $1 and s.expires_at > now() and u.active and u.deleted_at is null`,
     [tokenHash(token)],
   );
@@ -271,8 +291,8 @@ export async function getSession(): Promise<Session | null> {
   if (!org) return null;
   // touch session (at most every 10 minutes)
   db.query(`update zt_sessions set last_seen_at = now() where id = $1 and last_seen_at < now() - interval '10 minutes'`, [row.session_id]).catch(() => undefined);
-  const { session_id, org_deleted: _o, ...user } = row;
-  return { user: user as UserRow, org, sessionId: session_id };
+  const { session_id, session_email, org_deleted: _o, ...user } = row;
+  return { user: user as UserRow, org, sessionId: session_id, confirmedEmail: session_email };
 }
 
 export async function destroySession(): Promise<void> {
