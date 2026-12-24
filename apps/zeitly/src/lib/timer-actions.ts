@@ -1,0 +1,66 @@
+import 'server-only';
+import { z } from 'zod';
+import type { Db, DbClient } from '@/db/client';
+import { ApiError } from './api';
+import type { AuditActor } from './audit';
+import type { Session } from './auth';
+import { getTimer } from './repo';
+import { breakTimer, discardTimer, startTimer, stopTimer, timerState, updateTimer, type TimerState } from './timer';
+
+/** Actions that waited on the device are booked at their own time for this long; older ones have to be entered by hand. */
+export const MAX_ACTION_AGE_HOURS = 36;
+
+export const timerActionSchema = z.object({
+  action: z.enum(['start', 'stop', 'break_start', 'break_end', 'update', 'discard']),
+  at: z.string().datetime().optional(),
+  type: z.enum(['work', 'travel', 'oncall']).optional(),
+  location: z.enum(['office', 'remote', 'field']).optional(),
+  projectId: z.string().uuid().nullable().optional(),
+  note: z.string().max(500).nullable().optional(),
+  /** Id given by the device: the same id counts once, so sending again is harmless. */
+  clientId: z.string().uuid().optional(),
+  /** Person who tapped; an action is never booked for anybody else. */
+  userId: z.string().uuid().optional(),
+});
+export type TimerActionBody = z.infer<typeof timerActionSchema>;
+
+export interface TimerActionResult extends TimerState {
+  /** server time of this state – the device keeps the newest one */
+  asOf: string;
+  repeated?: true;
+  stopped?: { entryIds: string[] };
+}
+
+export async function runTimerAction(db: Db, s: Session, actor: AuditActor, b: TimerActionBody): Promise<TimerActionResult> {
+  if (b.userId && b.userId !== s.user.id) throw new ApiError(403, 'Diese Stempelung gehört zu einem anderen Konto.', { code: 'other_user' });
+  return db.tx(async (c) => {
+    if (b.clientId) {
+      // The id is taken in the same transaction as the booking: a refused action frees it again, a parallel repeat waits for the first one.
+      const { rows } = await c.query(`insert into zt_client_actions (user_id, client_id, org_id) values ($1,$2,$3) on conflict do nothing returning client_id`, [s.user.id, b.clientId, s.org.id]);
+      if (!rows.length) return { ...timerState(await getTimer(c, s.user.id)), asOf: new Date().toISOString(), repeated: true as const };
+      if (b.at && Date.now() - new Date(b.at).getTime() > MAX_ACTION_AGE_HOURS * 3600_000) throw new ApiError(409, `Älter als ${MAX_ACTION_AGE_HOURS} Stunden. Bitte trag die Zeit von Hand nach.`);
+    }
+    const state = await apply(c, s, actor, b);
+    return { ...state, asOf: new Date().toISOString() };
+  });
+}
+
+async function apply(db: DbClient, s: Session, actor: AuditActor, b: TimerActionBody): Promise<TimerState & { stopped?: { entryIds: string[] } }> {
+  switch (b.action) {
+    case 'start':
+      return startTimer(db, s, actor, { type: b.type ?? 'work', location: b.location ?? 'office', projectId: b.projectId ?? null, note: b.note ?? null, at: b.at });
+    case 'stop': {
+      const stopped = await stopTimer(db, s, actor, b.at, b.note);
+      return { ...timerState(null), stopped };
+    }
+    case 'break_start':
+      return breakTimer(db, s, actor, 'start', b.at);
+    case 'break_end':
+      return breakTimer(db, s, actor, 'end', b.at);
+    case 'update':
+      return updateTimer(db, s, actor, { location: b.location, projectId: b.projectId, note: b.note, type: b.type });
+    case 'discard':
+      await discardTimer(db, s, actor);
+      return timerState(null);
+  }
+}

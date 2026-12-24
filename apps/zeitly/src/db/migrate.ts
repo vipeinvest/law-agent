@@ -9,10 +9,13 @@ export async function migrate(db: Db): Promise<string[]> {
   for (const m of MIGRATIONS) {
     if (done.has(m.name)) continue;
     await db.tx(async (c) => {
+      // a second app instance starting at the same moment waits here and then finds the migration applied
+      await c.query(`select pg_advisory_xact_lock(hashtext('zt_migrations'))`);
+      if ((await c.query(`select 1 from zt_migrations where name = $1`, [m.name])).rows.length) return;
       await c.exec(m.sql);
       await c.query(`insert into zt_migrations (name) values ($1)`, [m.name]);
+      applied.push(m.name);
     });
-    applied.push(m.name);
   }
   return applied;
 }

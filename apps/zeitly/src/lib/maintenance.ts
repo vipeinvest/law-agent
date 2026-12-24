@@ -8,6 +8,7 @@ export const RETENTION = {
   sessionsDays: 90, // Anmeldeprotokoll
   mailLogDays: 365,
   importJobsDays: 365,
+  clientActionsDays: 90, // Kennungen übertragener Offline-Stempelungen
   recordsYears: 7, // § 132 BAO
 };
 
@@ -26,6 +27,7 @@ export async function runHousekeeping(db: DbClient): Promise<HousekeepingResult>
   const sessions = await del(`delete from zt_sessions where expires_at < now() - interval '1 day' or last_seen_at < now() - ($1 || ' days')::interval`, [String(RETENTION.sessionsDays)]);
   const mailLog = await del(`delete from zt_mail_log where created_at < now() - ($1 || ' days')::interval`, [String(RETENTION.mailLogDays)]);
   const importJobs = await del(`delete from zt_import_jobs where created_at < now() - ($1 || ' days')::interval`, [String(RETENTION.importJobsDays)]);
+  await db.query(`delete from zt_client_actions where created_at < now() - ($1 || ' days')::interval`, [String(RETENTION.clientActionsDays)]);
   let autoAdopted = 0;
   try {
     autoAdopted = (await (await import('./roster')).autoAdoptPlans(db)).created;
