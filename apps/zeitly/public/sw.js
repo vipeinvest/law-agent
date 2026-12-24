@@ -2,6 +2,7 @@
 const STATIC = 'fairhours-static-v2';
 const PAGES = 'fairhours-pages-v2';
 const START = '/app';
+let logins = 0;
 self.addEventListener('install', (event) => {
   event.waitUntil(Promise.all([caches.open(STATIC).then((c) => c.addAll(['/manifest.webmanifest', '/icons/icon.svg']).catch(() => undefined)), keepPage(START)]).then(() => self.skipWaiting()));
 });
@@ -16,8 +17,21 @@ function storePage(req, res) {
   }
   return Promise.resolve();
 }
-function keepPage(path) {
-  return caches.match(path).then((hit) => hit || fetch(path, { credentials: 'same-origin' }).then((res) => storePage(path, res))).catch(() => undefined);
+/* Only this version's store counts: activate deletes the older ones. The page comes with its scripts and styles, else it could not start offline. */
+async function keepPage(path) {
+  const login = logins;
+  try {
+    if (await caches.open(PAGES).then((c) => c.match(path))) return;
+    const res = await fetch(path, { credentials: 'same-origin' });
+    if (!res.ok || res.redirected) return;
+    const html = await res.clone().text();
+    const files = [...new Set((html.match(/static\/(?:chunks|css)\/[^"'\\\s<>&?]+\.(?:js|css)/g) || []).map((f) => `/_next/${f}`))];
+    const store = await caches.open(STATIC);
+    await Promise.all(files.map(async (f) => (await store.match(f)) || store.add(f).catch(() => undefined)));
+    if (login === logins) await storePage(path, res);
+  } catch {
+    /* no connection: the next page view tries again */
+  }
 }
 self.addEventListener('message', (event) => {
   if (event.data === 'keep-start-page') event.waitUntil(keepPage(START));
@@ -28,6 +42,7 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
   /* Another person may follow on this device: stored pages end with the login they were made for. */
   if (req.method === 'POST' && (url.pathname === '/api/auth/verify' || url.pathname === '/api/auth/logout')) {
+    logins += 1; // a page that is still being fetched belongs to the login before
     event.waitUntil(caches.delete(PAGES));
     return;
   }

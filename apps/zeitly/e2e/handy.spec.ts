@@ -1,3 +1,5 @@
+import { createServer, request as httpRequest } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -249,6 +251,196 @@ test.describe('offline clocking', () => {
     await expect(failed).toHaveCount(0);
     await page.reload();
     await expect(failed).toHaveCount(0);
+    await other.close();
+  });
+});
+
+/** Service worker of the first version: one store for pages and files, filled while installing. */
+const FIRST_WORKER = `
+const VERSION = 'fairhours-v1';
+self.addEventListener('install', (e) => e.waitUntil(caches.open(VERSION).then((c) => c.addAll(['/app', '/login', '/manifest.webmanifest', '/icons/icon.svg']).catch(() => undefined)).then(() => self.skipWaiting())));
+self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
+self.addEventListener('fetch', (e) => {
+  const url = new URL(e.request.url);
+  if (e.request.method !== 'GET' || url.pathname.startsWith('/api/')) return;
+  const load = () => fetch(e.request).then((res) => { const copy = res.clone(); caches.open(VERSION).then((c) => c.put(e.request, copy)); return res; });
+  if (url.pathname.startsWith('/_next/static/')) e.respondWith(caches.match(e.request).then((hit) => hit || load()));
+  else if (e.request.mode === 'navigate') e.respondWith(load().catch(() => caches.match(e.request).then((hit) => hit || caches.match('/app'))));
+});`;
+
+/** The app behind an address of its own that can hand out the first service worker. */
+async function appWithFirstWorker(target: string) {
+  let first = true;
+  const { hostname, port } = new URL(target);
+  const server = createServer((req, res) => {
+    if (req.url === '/sw.js' && first) return void res.writeHead(200, { 'content-type': 'application/javascript', 'cache-control': 'no-cache' }).end(FIRST_WORKER);
+    const up = httpRequest({ host: hostname, port, path: req.url, method: req.method, headers: req.headers }, (r) => {
+      res.writeHead(r.statusCode!, r.headers);
+      r.pipe(res);
+    });
+    up.on('error', () => res.destroy());
+    req.pipe(up);
+  });
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+  return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, update: () => void (first = false), close: () => server.close() };
+}
+
+test('after an update of the app one visit online is enough for the next offline start', async ({ browser, baseURL }) => {
+  const p = await createPerson(browser, 'Uwe Update');
+  const app = await appWithFirstWorker(baseURL!);
+  const ctx = await browser.newContext({ baseURL: app.url, extraHTTPHeaders: HEADERS });
+  const before = await ctx.newPage();
+  await login(before, p.email);
+  await openForOffline(before);
+  expect(await before.evaluate(async () => !!(await (await caches.open('fairhours-v1')).match('/app')))).toBe(true);
+  await before.close();
+
+  app.update();
+  const page = await ctx.newPage();
+  await page.goto('/app');
+  await expect.poll(() => page.evaluate(async () => (await caches.keys()).includes('fairhours-v1'))).toBe(false);
+  await page.waitForLoadState('networkidle');
+  await page.waitForTimeout(500);
+  await page.close();
+
+  await setOffline(ctx, true);
+  const offline = await ctx.newPage();
+  await offline.goto('/app');
+  await offline.getByTestId('timer-start').click();
+  await expect(offline.getByTestId('timer-stop')).toBeVisible();
+  await expect(offline.getByTestId('queue-pending')).toContainText('1 Stempelung');
+  await ctx.close();
+  app.close();
+});
+
+test.describe('waiting and refused actions', () => {
+  const hoursAgo = (h: number) => new Date(Date.now() - h * 3600_000).toISOString();
+  const running = async (req: APIRequestContext) => (await (await req.get('/api/timer')).json()).running as boolean;
+  const tryAgain = (page: Page) => page.evaluate(() => void document.dispatchEvent(new Event('visibilitychange')));
+
+  for (const status of [500, 503]) {
+    test(`an outage of the server (${status}) keeps the start waiting until it is booked`, async ({ page, context, browser }) => {
+      const p = await createPerson(browser, 'Doris Ausfall');
+      await login(page, p.email);
+      await page.goto('/app');
+      await page.waitForLoadState('networkidle');
+      let attempts = 0;
+      await page.route('**/api/timer', (r) => {
+        attempts++;
+        return r.fulfill({ status, contentType: 'application/json', body: '{"error":"x"}' });
+      });
+      await page.getByTestId('timer-start').click();
+      await expect(page.getByTestId('queue-pending')).toContainText('Der Server antwortet gerade nicht');
+      for (let i = 2; i <= 8; i++) {
+        await tryAgain(page);
+        await expect.poll(() => attempts).toBeGreaterThanOrEqual(i);
+      }
+      await expect(page.getByTestId('timer-stop')).toBeVisible();
+      await expect(page.getByTestId('queue-failed')).toHaveCount(0);
+      await page.unroute('**/api/timer');
+      await page.getByRole('button', { name: 'Jetzt senden' }).click();
+      await expect(page.getByTestId('queue-pending')).toHaveCount(0);
+      expect(await running(context.request)).toBe(true);
+    });
+  }
+
+  test('a refused tap is listed when the person has moved on to another page', async ({ page, context, browser }) => {
+    const p = await createPerson(browser, 'Carla Wechsel');
+    await login(page, p.email);
+    await page.goto('/app');
+    await page.waitForLoadState('networkidle');
+    const week = page.getByRole('link', { name: 'Woche' }).locator('visible=true');
+    const failed = page.getByTestId('queue-failed');
+    expect((await context.request.post('/api/timer', { data: { action: 'start' } })).status()).toBe(200);
+
+    // the answer comes when the next page is already open
+    await page.route('**/api/timer', async (r) => {
+      await new Promise((done) => setTimeout(done, 1500));
+      await r.continue();
+    });
+    await page.getByTestId('timer-start').click();
+    await week.click();
+    await page.waitForURL(/woche/);
+    await expect(failed).toContainText('Es läuft bereits eine Zeiterfassung.');
+    await expect(failed.getByTestId('queue-failed-line')).toHaveCount(1);
+    page.on('dialog', (d) => d.accept());
+    await failed.getByRole('button', { name: 'Verwerfen', exact: true }).click();
+    await expect(failed).toHaveCount(0);
+    await page.unroute('**/api/timer');
+  });
+
+  test('a refusal that was on the screen only for a moment is listed on the next page', async ({ page, context, browser }) => {
+    const p = await createPerson(browser, 'Mona Moment');
+    await login(page, p.email);
+    await page.goto('/app');
+    await page.waitForLoadState('networkidle');
+    expect((await context.request.post('/api/timer', { data: { action: 'start' } })).status()).toBe(200);
+    await page.getByTestId('timer-start').click();
+    await expect(page.getByText('Es läuft bereits eine Zeiterfassung.')).toBeVisible();
+    await expect(page.getByTestId('queue-failed')).toHaveCount(0);
+    await page.getByRole('link', { name: 'Woche' }).locator('visible=true').click();
+    await page.waitForURL(/woche/);
+    await expect(page.getByTestId('queue-failed')).toContainText('Es läuft bereits eine Zeiterfassung.');
+  });
+
+  test('a stop that is too old names the running clock and lets the person discard it', async ({ page, context, browser }) => {
+    await page.setViewportSize({ width: 360, height: 740 });
+    const p = await createPerson(browser, 'Gerd Wochenende');
+    await login(page, p.email);
+    expect((await context.request.post('/api/timer', { data: { action: 'start', at: hoursAgo(35.9) } })).status()).toBe(200);
+    await openForOffline(page);
+    await setOffline(context, true);
+    await page.getByTestId('timer-stop').click();
+    await expect(page.getByTestId('timer-start')).toBeVisible();
+    // the phone gets its connection back days later
+    await page.evaluate((at) => {
+      const s = JSON.parse(localStorage['zt:queue:v2']);
+      s.pending[0].body.at = at;
+      localStorage['zt:queue:v2'] = JSON.stringify(s);
+    }, hoursAgo(37));
+    await setOffline(context, false);
+    const failed = page.getByTestId('queue-failed');
+    await expect(failed).toContainText('Älter als 36 Stunden');
+    await expect(failed.getByTestId('queue-clock-running')).toContainText('Die Uhr läuft noch, seit');
+    await expect(failed.getByRole('button', { name: 'Nochmals senden' })).toHaveCount(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+    if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/stop-too-old-360.png` });
+    page.on('dialog', (d) => d.accept());
+    await failed.getByRole('button', { name: 'Uhr verwerfen' }).click();
+    await expect(page.getByTestId('timer-start')).toBeVisible();
+    await expect(failed.getByTestId('queue-clock-running')).toHaveCount(0);
+    // the times stay on the list until the person has entered them
+    await expect(failed).toContainText('Uhr gestartet');
+    if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/clock-discarded-360.png` });
+    expect(await running(context.request)).toBe(false);
+    expect(await entriesOf(context.request)).toEqual([]);
+    await failed.getByRole('button', { name: 'Verwerfen', exact: true }).click();
+    await expect(failed).toHaveCount(0);
+  });
+
+  test('a waiting stop does not end a clock that was started later on another device', async ({ page, context, browser }) => {
+    const p = await createPerson(browser, 'Hanna Zweitgeraet');
+    await login(page, p.email);
+    await openForOffline(page);
+    await page.getByTestId('timer-start').click();
+    await expect(page.getByTestId('timer-stop')).toBeVisible();
+    await expect.poll(() => running(context.request)).toBe(true);
+    await page.waitForLoadState('networkidle');
+    const other = await onlineClient(browser, context);
+    await setOffline(context, true);
+    await page.waitForTimeout(1100);
+    expect((await other.request.post('/api/timer', { data: { action: 'stop' } })).status()).toBe(200);
+    expect((await other.request.post('/api/timer', { data: { action: 'start' } })).status()).toBe(200);
+    await page.waitForTimeout(1100);
+    await page.getByTestId('timer-stop').click();
+    await expect(page.getByTestId('timer-start')).toBeVisible();
+    await setOffline(context, false);
+    await expect(page.getByTestId('queue-failed')).toContainText('Inzwischen läuft eine andere');
+    await expect(page.getByTestId('queue-clock-running')).toHaveCount(0);
+    expect(await running(other.request)).toBe(true);
+    expect(await entriesOf(other.request)).toHaveLength(1);
+    // the phone shows the clock that really runs
+    await expect(page.getByTestId('timer-stop')).toBeVisible();
     await other.close();
   });
 });

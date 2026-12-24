@@ -30,5 +30,11 @@ describe('clock on the device', () => {
     expect(applyAction(IDLE, { action: 'stop', at: T(9) })).toEqual(IDLE);
     expect(applyAction(IDLE, { action: 'break_start', at: T(9) })).toEqual(IDLE);
     expect(applyAction(toClock(server), { action: 'start', at: T(9) }).startedAt).toBe(T(8));
+    // tapped for a clock that has ended meanwhile
+    expect(applyAction(toClock(server), { action: 'stop', at: T(9), startedAt: T(6) }).running).toBe(true);
+    expect(applyAction(toClock(server), { action: 'stop', at: T(9), startedAt: T(8) }).running).toBe(false);
+  });
+  it('a discarded clock is gone', () => {
+    expect(applyAction(toClock(server), { action: 'discard', at: T(9), startedAt: T(8) }).running).toBe(false);
   });
 });

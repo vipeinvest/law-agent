@@ -2,14 +2,19 @@
 import type { TimerState } from './timer';
 import type { EntryLocation, EntryType } from '@/domain/types';
 
+/** Actions that waited on the device are booked at their own time for this long; older ones have to be entered by hand. */
+export const MAX_ACTION_AGE_HOURS = 36;
+
 export interface ServerClock extends TimerState {
   /** server time of this state */
   asOf: string;
 }
 
 export interface TimerAction {
-  action: 'start' | 'stop' | 'break_start' | 'break_end' | 'update';
+  action: 'start' | 'stop' | 'break_start' | 'break_end' | 'update' | 'discard';
   at?: string;
+  /** start of the clock on the screen when the button was tapped (not for start) */
+  startedAt?: string;
   type?: EntryType;
   location?: EntryLocation;
   projectId?: string | null;
@@ -32,6 +37,8 @@ export const IDLE: Clock = { running: false, startedAt: null, breakStartedAt: nu
 
 const minutes = (from: string, to: string) => Math.max(0, Math.round((new Date(to).getTime() - new Date(from).getTime()) / 60000));
 
+export const sameInstant = (a: string | null | undefined, b: string | null | undefined) => !!a && !!b && new Date(a).getTime() === new Date(b).getTime();
+
 export function toClock(s: ServerClock): Clock {
   const live = s.breakStartedAt ? minutes(s.breakStartedAt, s.asOf) : 0;
   return { running: s.running, startedAt: s.startedAt, breakStartedAt: s.breakStartedAt, breakMinutes: Math.max(0, s.breakMinutes - live), type: s.type, location: s.location, projectId: s.projectId, note: s.note };
@@ -40,9 +47,10 @@ export function toClock(s: ServerClock): Clock {
 export function applyAction(c: Clock, a: TimerAction): Clock {
   const at = a.at ?? new Date().toISOString();
   if (a.action === 'start') return c.running ? c : { ...IDLE, running: true, startedAt: at, type: a.type ?? 'work', location: a.location ?? 'office', projectId: a.projectId ?? null, note: a.note ?? null };
-  if (!c.running) return c;
+  if (!c.running || (a.startedAt && !sameInstant(a.startedAt, c.startedAt))) return c; // tapped for another clock
   switch (a.action) {
     case 'stop':
+    case 'discard':
       return { ...IDLE, type: c.type, location: c.location };
     case 'break_start':
       return c.breakStartedAt ? c : { ...c, breakStartedAt: at };

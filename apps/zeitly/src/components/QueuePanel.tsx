@@ -2,8 +2,9 @@
 import { useState, useSyncExternalStore } from 'react';
 import { useRouter } from 'next/navigation';
 import { CloudOff, RotateCcw, TriangleAlert } from 'lucide-react';
-import { deviceQueue, EMPTY_SNAPSHOT, type QueueItem, type QueueSnapshot, type WaitReason } from '@/lib/offline-queue';
+import { deviceQueue, EMPTY_SNAPSHOT, type FailedShift, type QueueItem, type QueueSnapshot, type WaitReason } from '@/lib/offline-queue';
 import { toISODate } from '@/domain/time';
+import { MAX_ACTION_AGE_HOURS, replay, sameInstant, toClock } from '@/lib/clock';
 import { fmtDate, fmtTime } from '@/lib/format';
 
 const subscribe = (l: () => void) => deviceQueue().subscribe(l);
@@ -13,7 +14,7 @@ export function useQueue(): QueueSnapshot {
   return useSyncExternalStore(subscribe, () => deviceQueue().snapshot(), () => EMPTY_SNAPSHOT);
 }
 
-const ACTION_LABELS: Record<string, string> = { start: 'Start', stop: 'Stopp', break_start: 'Pause', break_end: 'Weiter', update: 'Änderung (Ort, Projekt oder Notiz)' };
+const ACTION_LABELS: Record<string, string> = { start: 'Start', stop: 'Stopp', break_start: 'Pause', break_end: 'Weiter', update: 'Änderung (Ort, Projekt oder Notiz)', discard: 'Uhr verwerfen' };
 const count = (n: number) => (n === 1 ? '1 Stempelung wartet' : `${n} Stempelungen warten`);
 
 function reasonText(reason: WaitReason | null, n: number): string {
@@ -23,9 +24,11 @@ function reasonText(reason: WaitReason | null, n: number): string {
   return `${count(n)} auf Übertragung, sobald du wieder online bist.`;
 }
 
-function when(item: QueueItem, timeZone: string): string {
-  return item.body.at ? `${fmtDate(toISODate(item.body.at, timeZone), { weekday: true, year: false })} ${fmtTime(item.body.at, timeZone)}` : '';
-}
+const moment = (iso: string, timeZone: string) => `${fmtDate(toISODate(iso, timeZone), { weekday: true, year: false })} ${fmtTime(iso, timeZone)}`;
+const when = (item: QueueItem, timeZone: string) => (item.body.at ? moment(item.body.at, timeZone) : '');
+
+/** The server does not book these any more, so sending again is pointless. */
+const tooOld = (f: FailedShift) => !!f.items[0].body.at && Date.now() - new Date(f.items[0].body.at).getTime() > MAX_ACTION_AGE_HOURS * 3600_000;
 
 /** Actions of this person that still wait or were refused. Shows nothing while all is transferred. */
 export function QueuePanel({ userId, timeZone }: { userId: string; timeZone: string }) {
@@ -34,12 +37,28 @@ export function QueuePanel({ userId, timeZone }: { userId: string; timeZone: str
   const [busy, setBusy] = useState(false);
   const pending = q.pending.filter((i) => i.userId === userId);
   const failed = q.failed.filter((f) => f.userId === userId);
+  const clock = q.clock?.userId === userId ? replay(toClock(q.clock.state), pending.map((i) => i.body)) : null;
+
+  /** Start of the running clock that this refused stop should have ended. */
+  function stillRunning(f: FailedShift): string | null {
+    const [first] = f.items;
+    if (!clock?.startedAt || first.body.action === 'start') return null;
+    if (first.body.startedAt && !sameInstant(first.body.startedAt, clock.startedAt)) return null;
+    return first.body.action === 'stop' || tooOld(f) ? clock.startedAt : null;
+  }
 
   async function again(id?: string) {
     setBusy(true);
     const res = id ? await deviceQueue().retry(userId, id) : await deviceQueue().flush(userId);
     setBusy(false);
     if (res.sent) router.refresh();
+  }
+  async function discardClock(startedAt: string) {
+    if (!confirm(`Laufende Uhr verwerfen? Die Zeit seit ${moment(startedAt, timeZone)} wird nicht gebucht.`)) return;
+    setBusy(true);
+    await deviceQueue().act(userId, { action: 'discard', at: new Date().toISOString(), startedAt }, () => false);
+    setBusy(false);
+    router.refresh();
   }
 
   return (
@@ -73,7 +92,9 @@ export function QueuePanel({ userId, timeZone }: { userId: string; timeZone: str
           <p className="text-muted mt-1">Diese Stempelungen sind noch nicht gebucht. Sende sie nochmals oder trag die Zeit von Hand nach und verwirf sie dann hier.</p>
           <ul className="divide-y divide-line mt-2">
             {failed.map((f) => {
-              const first = f.items.find((i) => i.body.at)?.body.at;
+              const started = f.items[0].body.startedAt;
+              const first = started ?? f.items.find((i) => i.body.at)?.body.at;
+              const running = stillRunning(f);
               return (
                 <li key={f.id} className="py-3 last:pb-0">
                   <ul className="tabular-nums">
@@ -83,15 +104,28 @@ export function QueuePanel({ userId, timeZone }: { userId: string; timeZone: str
                       </li>
                     ))}
                   </ul>
+                  {started && !running && <p className="text-muted tabular-nums">Uhr gestartet: {moment(started, timeZone)}</p>}
                   <p className="text-red-700 mt-1">{f.message}</p>
+                  {running && (
+                    <p className="mt-1 rounded-lg bg-amber-50 border border-amber-200 px-3 py-2" data-testid="queue-clock-running">
+                      Die Uhr läuft noch, seit {moment(running, timeZone)}. Trag die Arbeitszeit nach und verwirf die Uhr, sonst wird doppelt gebucht.
+                    </p>
+                  )}
                   <div className="flex flex-wrap gap-2 mt-2">
-                    <button className="btn-secondary btn-sm" onClick={() => again(f.id)} disabled={busy}>
-                      <RotateCcw className="w-4 h-4" /> Nochmals senden
-                    </button>
+                    {!tooOld(f) && (
+                      <button className="btn-secondary btn-sm" onClick={() => again(f.id)} disabled={busy}>
+                        <RotateCcw className="w-4 h-4" /> Nochmals senden
+                      </button>
+                    )}
                     {first && (
                       <a className="btn-ghost btn-sm border border-line" href={`/app/woche?d=${toISODate(first, timeZone)}`}>
                         Nachtragen
                       </a>
+                    )}
+                    {running && (
+                      <button className="btn-ghost btn-sm border border-line text-red-700" onClick={() => discardClock(running)} disabled={busy}>
+                        Uhr verwerfen
+                      </button>
                     )}
                     <button className="btn-ghost btn-sm text-red-700" onClick={() => confirm('Diese Stempelungen verwerfen? Sie werden dann nicht gebucht.') && deviceQueue().discard(userId, f.id)} disabled={busy}>
                       Verwerfen

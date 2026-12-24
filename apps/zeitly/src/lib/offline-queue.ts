@@ -4,20 +4,25 @@
  * repeat is harmless and nobody else's login can send it. It leaves the queue only when the server has booked it;
  * a refused action moves to a list where the person decides (send again or discard).
  */
-import type { ServerClock, TimerAction } from './clock';
+import { sameInstant, type ServerClock, type TimerAction } from './clock';
 
 const KEY = 'zt:queue:v2';
 const OLD_KEY = 'zt:queue:v1';
 const URL_TIMER = '/api/timer';
-/** After this many internal server errors for the same action the person decides. */
+/** The person decides about an action only when the server failed on it this often, for this long, and reading the clock works at the same time. */
 const MAX_SERVER_ERRORS = 5;
+const MAX_SERVER_ERROR_MS = 30 * 60_000;
+/** A message at the button that disappears sooner than this counts as not read. */
+const READING_MS = 5_000;
 
 export interface QueueItem {
   /** client id – the server counts it once */
   id: string;
   userId: string;
   body: TimerAction;
+  /** internal server errors so far, and the time of the first one */
   errors?: number;
+  errorsSince?: number;
 }
 /** A refused action. A refused start keeps the rest of its shift with it. */
 export interface FailedShift {
@@ -43,7 +48,8 @@ interface Env {
   storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
   online: () => boolean;
   newId: () => string;
-  fetch: (url: string, init: { method: string; headers: Record<string, string>; body: string }) => Promise<{ ok: boolean; status: number; json: () => Promise<unknown> }>;
+  now: () => number;
+  fetch: (url: string, init: { method: string; headers?: Record<string, string>; body?: string }) => Promise<{ ok: boolean; status: number; json: () => Promise<unknown> }>;
 }
 
 const EMPTY: Stored = { pending: [], failed: [], clock: null };
@@ -55,8 +61,10 @@ export function createQueue(env: Env) {
   let reason: WaitReason | null = null;
   let cached: { raw: string | null; reason: WaitReason | null; snap: QueueSnapshot } | null = null;
   let running: Promise<FlushResult> | null = null;
-  /** actions whose caller is still waiting for the answer, with the refusal once it is known */
-  const direct = new Map<string, string | null>();
+  /** actions whose caller waits for the answer: is the button still on the screen, and the refusal once it is known */
+  const direct = new Map<string, { watching: () => boolean; message?: string }>();
+  /** the last refusal that was shown at the button instead of on the list */
+  let shown: { shift: FailedShift; at: number } | null = null;
 
   function snapshot(): QueueSnapshot {
     let raw = memory;
@@ -113,6 +121,19 @@ export function createQueue(env: Env) {
     if (clock(userId)?.asOf !== state.asOf) save({ clock: newest(userId, state) });
   }
 
+  /** Asks the server for this person's clock. False when that does not work either. */
+  async function readClock(userId: string): Promise<boolean> {
+    try {
+      const res = await env.fetch(URL_TIMER, { method: 'GET' });
+      if (!res.ok) return false;
+      const { userId: owner, ...state } = (await res.json()) as ServerClock & { userId?: string };
+      if (owner === userId && state.asOf) noteServer(userId, state);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   /** Moves a refused action out of the queue; after a refused start the rest of that shift cannot be booked either. */
   function refuse(item: QueueItem, message: string) {
     const { pending: all, failed: list } = snapshot();
@@ -125,17 +146,39 @@ export function createQueue(env: Env) {
     }
     const ids = new Set(items.map((i) => i.id));
     const keep = all.filter((i) => !ids.has(i.id));
-    if (items.length === 1 && direct.has(item.id)) {
-      direct.set(item.id, message); // the person is looking at the button right now and sees the message there
+    const shift: FailedShift = { id: item.id, userId: item.userId, message, items: items.map(({ errors: _e, errorsSince: _s, ...i }) => i) };
+    const caller = direct.get(item.id);
+    if (caller) caller.message = message;
+    if (items.length === 1 && caller?.watching()) {
+      shown = { shift, at: env.now() }; // the person is looking at the button right now and sees the message there
       return save({ pending: keep });
     }
-    save({ pending: keep, failed: [...list.filter((f) => f.id !== item.id), { id: item.id, userId: item.userId, message, items: items.map(({ errors: _e, ...i }) => i) }] });
+    save({ pending: keep, failed: [...list.filter((f) => f.id !== item.id), shift] });
+  }
+  /** The page with the button goes away: a refusal that was only shown for a moment goes on the list. */
+  function leaveButton(userId: string) {
+    if (shown?.shift.userId !== userId) return;
+    const { shift, at } = shown;
+    shown = null;
+    if (env.now() - at < READING_MS) save({ failed: [...snapshot().failed.filter((f) => f.id !== shift.id), shift] });
+  }
+
+  /**
+   * The server books a start at its own time when the phone clock runs ahead; the rest of the shift waiting here follows.
+   * A repeated start answers with the clock that runs now, which may be a later one from another device.
+   */
+  function followStart(all: QueueItem[], start: QueueItem, answer: Partial<ServerClock> & { repeated?: boolean }): QueueItem[] {
+    const tapped = start.body.at;
+    const booked = answer.startedAt;
+    if (start.body.action !== 'start' || !tapped || !booked || sameInstant(tapped, booked)) return all;
+    if (answer.repeated && new Date(booked) > new Date(tapped)) return all;
+    return all.map((i) => (i.userId === start.userId && sameInstant(i.body.startedAt, tapped) ? { ...i, body: { ...i.body, startedAt: booked } } : i));
   }
 
   async function send(item: QueueItem): Promise<WaitReason | null> {
     if (!env.online()) return 'offline';
     let res: { ok: boolean; status: number; json: () => Promise<unknown> };
-    let data: { error?: string; details?: { code?: string } } & Partial<ServerClock>;
+    let data: { error?: string; details?: { code?: string } } & Partial<ServerClock> & { repeated?: boolean };
     try {
       res = await env.fetch(URL_TIMER, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...item.body, userId: item.userId, clientId: item.id }) });
       data = ((await res.json().catch(() => null)) ?? {}) as typeof data;
@@ -143,15 +186,18 @@ export function createQueue(env: Env) {
       return 'offline';
     }
     if (res.ok) {
-      save({ pending: snapshot().pending.filter((i) => i.id !== item.id), ...(data.asOf ? { clock: newest(item.userId, data as ServerClock) } : {}) });
+      const { repeated: _r, ...state } = data;
+      save({ pending: followStart(snapshot().pending.filter((i) => i.id !== item.id), item, data), ...(data.asOf ? { clock: newest(item.userId, state as ServerClock) } : {}) });
       return null;
     }
     if (res.status === 401) return 'login';
     if (res.status === 403 && data.details?.code === 'other_user') return 'other_user';
     if (res.status === 500) {
       const errors = (item.errors ?? 0) + 1;
-      if (errors < MAX_SERVER_ERRORS) {
-        save({ pending: snapshot().pending.map((i) => (i.id === item.id ? { ...i, errors } : i)) });
+      const errorsSince = item.errorsSince ?? env.now();
+      const givesUp = errors >= MAX_SERVER_ERRORS && env.now() - errorsSince >= MAX_SERVER_ERROR_MS && (await readClock(item.userId));
+      if (!givesUp) {
+        save({ pending: snapshot().pending.map((i) => (i.id === item.id ? { ...i, errors, errorsSince } : i)) });
         return 'server';
       }
       refuse(item, 'Der Server konnte diese Stempelung nicht verarbeiten.');
@@ -177,7 +223,9 @@ export function createQueue(env: Env) {
         setReason(stop);
         return { sent, reason: stop };
       }
-      if (!failed(userId).some((f) => f.id === item.id) && !direct.get(item.id)) sent++;
+      const refused = failed(userId).some((f) => f.id === item.id) || direct.get(item.id)?.message !== undefined;
+      if (refused) void readClock(userId); // the device had another picture of the clock than the server
+      else sent++;
     }
     setReason(null);
     return { sent, reason: null };
@@ -195,14 +243,15 @@ export function createQueue(env: Env) {
     return running;
   }
 
-  async function act(userId: string, body: TimerAction): Promise<ActResult> {
+  /** `watching`: whether the button is still on the screen when the answer arrives. If not, a refusal goes on the list. */
+  async function act(userId: string, body: TimerAction, watching: () => boolean = () => true): Promise<ActResult> {
     const item: QueueItem = { id: env.newId(), userId, body };
-    direct.set(item.id, null);
+    direct.set(item.id, { watching });
     save({ pending: [...snapshot().pending, item] });
     const res = await flush(userId);
-    const message = direct.get(item.id);
+    const message = direct.get(item.id)?.message;
     direct.delete(item.id);
-    if (message) return { status: 'refused', message };
+    if (message !== undefined) return { status: 'refused', message };
     const listed = failed(userId).find((f) => f.items.some((i) => i.id === item.id));
     if (listed) return { status: 'refused', message: listed.message };
     return pending(userId).some((i) => i.id === item.id) ? { status: 'waiting', reason: res.reason ?? 'server' } : { status: 'sent' };
@@ -247,6 +296,7 @@ export function createQueue(env: Env) {
     flush,
     retry,
     discard,
+    leaveButton,
     pending,
     failed,
     clock,
@@ -281,6 +331,7 @@ export function deviceQueue(): Queue {
       storage: { getItem: (k) => window.localStorage.getItem(k), setItem: (k, v) => window.localStorage.setItem(k, v), removeItem: (k) => window.localStorage.removeItem(k) },
       online: () => navigator.onLine,
       newId,
+      now: () => Date.now(),
       // a connection that hangs counts as offline; sending again is harmless
       fetch: (url, init) => fetch(url, { ...init, signal: typeof AbortSignal.timeout === 'function' ? AbortSignal.timeout(15_000) : undefined }),
     });

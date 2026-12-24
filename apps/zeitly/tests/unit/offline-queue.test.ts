@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createQueue, type Queue } from '@/lib/offline-queue';
 
 const ANNA = 'anna';
@@ -11,6 +11,9 @@ let store: Map<string, string>;
 let online: boolean;
 let sent: Array<Record<string, unknown>>;
 let answer: (body: Record<string, unknown>) => Answer | Promise<Answer>;
+/** answer of GET /api/timer */
+let reading: () => Answer;
+let clockNow: number;
 let n: number;
 
 function open(): Queue {
@@ -18,7 +21,13 @@ function open(): Queue {
     storage: { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => void store.set(k, v), removeItem: (k) => void store.delete(k) },
     online: () => online,
     newId: () => `id-${++n}`,
+    now: () => clockNow,
     fetch: async (_url, init) => {
+      if (init.method === 'GET') {
+        const r = reading();
+        if (r === 'offline') throw new TypeError('Failed to fetch');
+        return { ok: r.status < 300, status: r.status, json: async () => r.body ?? {} };
+      }
       const body = JSON.parse(String(init.body));
       sent.push(body);
       const a = await answer(body);
@@ -35,6 +44,8 @@ beforeEach(() => {
   sent = [];
   n = 0;
   answer = (b) => ({ status: 200, body: state(b.action !== 'stop') });
+  reading = () => ({ status: 503 });
+  clockNow = Date.parse(T(20));
 });
 
 describe('offline queue', () => {
@@ -138,17 +149,99 @@ describe('offline queue', () => {
     expect(q.pending(ANNA)).toEqual([]);
     expect(q.failed(ANNA)).toEqual([]);
   });
+  it('an outage of the server keeps everything, however often it is tried', async () => {
+    online = false;
+    const q = open();
+    await q.act(ANNA, { action: 'start', at: T(8) });
+    online = true;
+    answer = () => ({ status: 500, body: { error: 'Interner Fehler.' } });
+    // many attempts within a few minutes
+    for (let i = 0; i < 20; i++) expect((await q.flush(ANNA)).reason).toBe('server');
+    // an outage of hours: reading the clock fails as well
+    clockNow += 5 * 3600_000;
+    reading = () => ({ status: 500 });
+    for (let i = 0; i < 20; i++) expect((await q.flush(ANNA)).reason).toBe('server');
+    expect(actions(q)).toEqual(['start']);
+    expect(q.failed(ANNA)).toEqual([]);
+    answer = () => ({ status: 200, body: state(true) });
+    expect(await q.flush(ANNA)).toMatchObject({ sent: 1, reason: null });
+    expect(sent.at(-1)).toMatchObject({ action: 'start', at: T(8), clientId: 'id-1' });
+  });
   it('an action the server cannot process does not block the others for ever', async () => {
     online = false;
     const q = open();
     await q.act(ANNA, { action: 'start', at: T(8) });
     online = true;
     answer = () => ({ status: 500, body: { error: 'Interner Fehler.' } });
-    for (let i = 0; i < 4; i++) expect((await q.flush(ANNA)).reason).toBe('server');
+    reading = () => ({ status: 200, body: state(false) }); // everything else works
+    for (let i = 0; i < 10; i++) expect((await q.flush(ANNA)).reason).toBe('server');
     expect(actions(q)).toEqual(['start']);
+    clockNow += 31 * 60_000;
     await q.flush(ANNA);
     expect(actions(q)).toEqual([]);
     expect(q.failed(ANNA)).toHaveLength(1);
+    expect(q.failed(ANNA)[0].items).toEqual([{ id: 'id-1', userId: ANNA, body: { action: 'start', at: T(8) } }]);
+  });
+  it('a refusal is listed when nobody is looking at the button any more', async () => {
+    const q = open();
+    let watching = true;
+    answer = async () => {
+      watching = false; // moved to another page before the answer arrived
+      return { status: 409, body: { error: 'Es läuft bereits eine Zeiterfassung.' } };
+    };
+    expect(await q.act(ANNA, { action: 'start', at: T(8) }, () => watching)).toEqual({ status: 'refused', message: 'Es läuft bereits eine Zeiterfassung.' });
+    expect(q.pending(ANNA)).toEqual([]);
+    expect(open().failed(ANNA).map((f) => [f.message, f.items.map((i) => i.body.action)])).toEqual([['Es läuft bereits eine Zeiterfassung.', ['start']]]);
+  });
+  it('a refusal shown only for a moment can be put on the list afterwards', async () => {
+    answer = () => ({ status: 409, body: { error: 'Nein.' } });
+    const q = open();
+    await q.act(ANNA, { action: 'stop', at: T(8) });
+    clockNow += 60_000; // long enough to read this one
+    await q.act(ANNA, { action: 'stop', at: T(9) });
+    expect(q.failed(ANNA)).toEqual([]);
+    clockNow += 1000;
+    q.leaveButton(BERTA);
+    q.leaveButton(ANNA);
+    q.leaveButton(ANNA);
+    expect(q.failed(ANNA)).toEqual([{ id: 'id-2', userId: ANNA, message: 'Nein.', items: [{ id: 'id-2', userId: ANNA, body: { action: 'stop', at: T(9) } }] }]);
+  });
+  it('after a refusal the device asks for the state of the clock', async () => {
+    const q = open();
+    q.noteServer(ANNA, state(true, T(10)) as never);
+    answer = () => ({ status: 409, body: { error: 'Keine laufende Zeiterfassung.' } });
+    reading = () => ({ status: 200, body: { ...state(false, T(11)), userId: ANNA } });
+    expect((await q.act(ANNA, { action: 'stop', at: T(10) })).status).toBe('refused');
+    await vi.waitFor(() => expect(q.clock(ANNA)).toEqual(state(false, T(11))));
+    // the answer for another login is not hers
+    reading = () => ({ status: 200, body: { ...state(true, T(12)), userId: BERTA } });
+    await q.act(ANNA, { action: 'stop', at: T(10) });
+    await new Promise((r) => setTimeout(r, 5));
+    expect(q.clock(ANNA)?.running).toBe(false);
+  });
+  it('waiting actions follow the start time the server has booked (phone clock runs ahead)', async () => {
+    online = false;
+    const q = open();
+    const booked = new Date(Date.parse(T(8)) - 40_000).toISOString();
+    await q.act(ANNA, { action: 'start', at: T(8) });
+    await q.act(ANNA, { action: 'break_start', at: T(9), startedAt: T(8) });
+    await q.act(ANNA, { action: 'stop', at: T(10), startedAt: T(8) });
+    await q.act(ANNA, { action: 'start', at: T(12) });
+    await q.act(ANNA, { action: 'stop', at: T(14), startedAt: T(12) });
+    online = true;
+    answer = (b) => ({ status: 200, body: b.action === 'stop' ? state(false) : { ...state(true), startedAt: b.at === T(8) || b.startedAt === booked ? booked : b.at } });
+    await q.flush(ANNA);
+    expect(sent.map((b) => [b.action, b.startedAt])).toEqual([['start', undefined], ['break_start', booked], ['stop', booked], ['start', undefined], ['stop', T(12)]]);
+  });
+  it('a repeated start does not hand its shift over to a clock started later elsewhere', async () => {
+    online = false;
+    const q = open();
+    await q.act(ANNA, { action: 'start', at: T(8) });
+    await q.act(ANNA, { action: 'stop', at: T(10), startedAt: T(8) });
+    online = true;
+    answer = (b) => ({ status: 200, body: b.action === 'start' ? { ...state(true), startedAt: T(9), repeated: true } : state(false) });
+    await q.flush(ANNA);
+    expect(sent.map((b) => b.startedAt)).toEqual([undefined, T(8)]);
   });
   it('parallel calls send every action once', async () => {
     const q = open();
@@ -184,7 +277,7 @@ describe('offline queue', () => {
     const q = open();
     expect((await q.act(ANNA, { action: 'start', at: T(8) })).status).toBe('sent');
     online = false;
-    const full = createQueue({ storage: { getItem: () => null, setItem: () => { throw new Error('quota'); }, removeItem: () => undefined }, online: () => false, newId: () => 'x', fetch: async () => { throw new Error('no'); } });
+    const full = createQueue({ storage: { getItem: () => null, setItem: () => { throw new Error('quota'); }, removeItem: () => undefined }, online: () => false, newId: () => 'x', now: () => 0, fetch: async () => { throw new Error('no'); } });
     await full.act(ANNA, { action: 'start', at: T(8) });
     expect(full.pending(ANNA)).toHaveLength(1);
   });

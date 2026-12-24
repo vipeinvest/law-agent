@@ -9,11 +9,16 @@ export function PwaRegister({ userId }: { userId: string }) {
   const router = useRouter();
   const [offline, setOffline] = useState(false);
   useEffect(() => {
-    if ('serviceWorker' in navigator && process.env.NODE_ENV === 'production') {
-      navigator.serviceWorker.register('/sw.js').catch(() => undefined);
-      // the login clears the stored pages; keep the clock page of this person ready for offline use
-      navigator.serviceWorker.ready.then((r) => r.active?.postMessage('keep-start-page')).catch(() => undefined);
-    }
+    if (!('serviceWorker' in navigator) || process.env.NODE_ENV !== 'production') return;
+    const sw = navigator.serviceWorker;
+    // the login clears the stored pages, and a new version starts with an empty store: keep the clock page of this person ready for offline use
+    const keep = () => sw.controller?.postMessage('keep-start-page');
+    sw.addEventListener('controllerchange', keep);
+    sw.register('/sw.js').catch(() => undefined);
+    sw.ready.then((r) => r.active?.postMessage('keep-start-page')).catch(() => undefined);
+    return () => sw.removeEventListener('controllerchange', keep);
+  }, [userId]);
+  useEffect(() => {
     const q = deviceQueue();
     const send = () => q.flush(userId).then((r) => r.sent > 0 && router.refresh());
     const on = () => {

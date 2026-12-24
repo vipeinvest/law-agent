@@ -4,11 +4,9 @@ import type { Db, DbClient } from '@/db/client';
 import { ApiError } from './api';
 import type { AuditActor } from './audit';
 import type { Session } from './auth';
+import { MAX_ACTION_AGE_HOURS } from './clock';
 import { getTimer } from './repo';
 import { breakTimer, discardTimer, startTimer, stopTimer, timerState, updateTimer, type TimerState } from './timer';
-
-/** Actions that waited on the device are booked at their own time for this long; older ones have to be entered by hand. */
-export const MAX_ACTION_AGE_HOURS = 36;
 
 export const timerActionSchema = z.object({
   action: z.enum(['start', 'stop', 'break_start', 'break_end', 'update', 'discard']),
@@ -17,6 +15,8 @@ export const timerActionSchema = z.object({
   location: z.enum(['office', 'remote', 'field']).optional(),
   projectId: z.string().uuid().nullable().optional(),
   note: z.string().max(500).nullable().optional(),
+  /** Start of the clock that the device showed; stop, break, change and discard never touch another clock. */
+  startedAt: z.string().datetime().optional(),
   /** Id given by the device: the same id counts once, so sending again is harmless. */
   clientId: z.string().uuid().optional(),
   /** Person who tapped; an action is never booked for anybody else. */
@@ -40,9 +40,15 @@ export async function runTimerAction(db: Db, s: Session, actor: AuditActor, b: T
       if (!rows.length) return { ...timerState(await getTimer(c, s.user.id)), asOf: new Date().toISOString(), repeated: true as const };
       if (b.at && Date.now() - new Date(b.at).getTime() > MAX_ACTION_AGE_HOURS * 3600_000) throw new ApiError(409, `Älter als ${MAX_ACTION_AGE_HOURS} Stunden. Bitte trag die Zeit von Hand nach.`);
     }
+    if (b.startedAt && b.action !== 'start') await assertSameClock(c, s, b.startedAt);
     const state = await apply(c, s, actor, b);
     return { ...state, asOf: new Date().toISOString() };
   });
+}
+
+async function assertSameClock(db: DbClient, s: Session, startedAt: string): Promise<void> {
+  const { rows } = await db.query<{ started_at: string }>(`select started_at from zt_timers where user_id = $1 for update`, [s.user.id]);
+  if (rows.length && new Date(rows[0].started_at).getTime() !== new Date(startedAt).getTime()) throw new ApiError(409, 'Gehört zu einer Uhr, die nicht mehr läuft. Inzwischen läuft eine andere.');
 }
 
 async function apply(db: DbClient, s: Session, actor: AuditActor, b: TimerActionBody): Promise<TimerState & { stopped?: { entryIds: string[] } }> {

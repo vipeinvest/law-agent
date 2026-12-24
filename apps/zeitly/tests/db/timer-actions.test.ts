@@ -79,6 +79,29 @@ describe('timer actions with a client id', () => {
     await db.query(`insert into zt_client_actions (user_id, client_id, org_id) values ($1,$2,$3)`, [nina.user.id, id(7), nina.org.id]);
     expect(await run(nina, { action: 'start', at: ago(50 * H), clientId: id(7) })).toMatchObject({ repeated: true });
   });
+  it('stop, break, change and discard count only for the clock they were tapped for', async () => {
+    const first = ago(5 * H);
+    const second = ago(2 * H);
+    await run(nina, { action: 'start', at: first, note: 'WARTESCHLANGE' });
+    await run(nina, { action: 'stop', at: ago(3 * H), startedAt: first });
+    await run(nina, { action: 'start', at: second, note: 'WARTESCHLANGE' });
+    for (const [i, action] of (['stop', 'break_start', 'break_end', 'update', 'discard'] as const).entries())
+      await expect(run(nina, { action, at: ago(H), note: 'X', startedAt: first, clientId: id(20 + i) }), action).rejects.toMatchObject({ status: 409, message: expect.stringContaining('andere') });
+    expect(await run(nina, { action: 'break_start', at: ago(H), startedAt: second })).toMatchObject({ running: true, onBreak: true, startedAt: second, note: 'WARTESCHLANGE' });
+    await run(nina, { action: 'stop', at: ago(H / 2), startedAt: second, note: 'WARTESCHLANGE', clientId: id(30) });
+    expect(await entries(nina)).toBe(2);
+    // nothing runs any more: the reason is named as before
+    await expect(run(nina, { action: 'stop', startedAt: second, clientId: id(31) })).rejects.toMatchObject({ status: 409, message: 'Keine laufende Zeiterfassung.' });
+  });
+  it('a clock whose stop is too old can be discarded; sending it twice is harmless', async () => {
+    const start = ago(35.9 * H);
+    await run(nina, { action: 'start', at: start });
+    await expect(run(nina, { action: 'stop', at: ago(37 * H), startedAt: start, clientId: id(40) })).rejects.toMatchObject({ status: 409 });
+    const discard = { action: 'discard' as const, at: ago(0), startedAt: start, clientId: id(41) };
+    expect(await run(nina, discard)).toMatchObject({ running: false });
+    expect(await run(nina, discard)).toMatchObject({ running: false, repeated: true });
+    expect(await entries(nina)).toBe(0);
+  });
   it('works without ids and reports the server time of the state', async () => {
     const res = await run(nina, { action: 'start' });
     expect(res.running).toBe(true);

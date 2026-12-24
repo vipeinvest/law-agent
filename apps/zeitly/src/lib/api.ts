@@ -1,6 +1,7 @@
 import 'server-only';
 import { NextResponse } from 'next/server';
 import type { z } from 'zod';
+import { isDbUnavailable } from '@/db/errors';
 
 export class ApiError extends Error {
   constructor(
@@ -32,7 +33,7 @@ export async function parseBody<S extends z.ZodTypeAny>(req: Request, schema: S)
   return parsed.data;
 }
 
-/** Wrap a route handler: maps ApiError → JSON, logs unexpected errors. */
+/** Wrap a route handler: maps ApiError → JSON, logs unexpected errors. 503 means "try again later", 500 a fault of this request. */
 export function handler(fn: (req: Request, ctx: { params: Record<string, string> }) => Promise<Response>) {
   return async (req: Request, ctx: { params: Record<string, string> }): Promise<Response> => {
     try {
@@ -40,6 +41,7 @@ export function handler(fn: (req: Request, ctx: { params: Record<string, string>
     } catch (e) {
       if (e instanceof ApiError) return fail(e.status, e.message, e.details);
       console.error('[api]', req.method, new URL(req.url).pathname, e);
+      if (isDbUnavailable(e)) return fail(503, 'Der Server ist gerade nicht erreichbar. Bitte in ein paar Minuten nochmals versuchen.');
       return fail(500, 'Interner Fehler.');
     }
   };

@@ -11,7 +11,8 @@ export const GET = handler(async () => {
   const s = await apiSession();
   if (!s) return unauthorized();
   const db = await getDb();
-  return json({ ...timerState(await getTimer(db, s.user.id)), asOf: new Date().toISOString() });
+  const asOf = new Date().toISOString(); // before reading, so that an action booked meanwhile counts as newer
+  return json({ ...timerState(await getTimer(db, s.user.id)), asOf, userId: s.user.id });
 });
 
 export const POST = handler(async (req) => {

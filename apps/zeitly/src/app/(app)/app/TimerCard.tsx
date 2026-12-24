@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { Briefcase, Car, Coffee, Home, MapPin, Pause, Play, Square } from 'lucide-react';
 import clsx from 'clsx';
@@ -56,11 +56,25 @@ export function TimerCard({ userId, timeZone, initial, projects, recordMode, tod
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [clock.startedAt]);
 
+  // a refusal that arrives when this card is gone, or disappears with it, is listed by the queue instead
+  const onScreen = useRef(true);
+  useEffect(() => {
+    onScreen.current = true;
+    const leave = () => deviceQueue().leaveButton(userId);
+    window.addEventListener('pagehide', leave);
+    return () => {
+      onScreen.current = false;
+      window.removeEventListener('pagehide', leave);
+      leave();
+    };
+  }, [userId]);
+
   const live = clockSeconds(clock, now);
 
   async function act(body: TimerAction) {
     setError(null);
-    const res = await deviceQueue().act(userId, { ...body, at: new Date().toISOString() });
+    const startedAt = body.action === 'start' ? undefined : (clock.startedAt ?? undefined);
+    const res = await deviceQueue().act(userId, { ...body, at: new Date().toISOString(), startedAt }, () => onScreen.current && document.visibilityState === 'visible');
     if (res.status === 'refused') setError(res.message);
     if (res.status !== 'waiting') router.refresh();
   }
