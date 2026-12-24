@@ -5,6 +5,7 @@ import { ApiError, fail, handler, json, parseBody, unauthorized } from '@/lib/ap
 import { audit } from '@/lib/audit';
 import { insertAbsence, listAbsences } from '@/lib/repo';
 import { resolveTargetUser } from '@/lib/entries';
+import { editRanges } from '@/lib/locks';
 import { sendMail, layout, escapeHtml } from '@/lib/mail';
 import { ABSENCE_LABELS, fmtDate } from '@/lib/format';
 import { env } from '@/lib/env';
@@ -41,8 +42,12 @@ export const POST = handler(async (req) => {
   const byManager = userId !== s.user.id && hasRole(s.user, 'manager');
   // sick leave is a notification, not a request → auto-approved; managers' own bookings are approved
   const status = byManager || b.type === 'sick' ? 'approved' : 'requested';
-  const row = await insertAbsence(db, s.org.id, userId, s.user.id, { dateFrom: b.dateFrom, dateTo: b.dateTo, type: b.type, halfDay: b.halfDay, note: b.note?.trim() || null, status });
-  await audit(db, { id: s.user.id, email: s.user.email, ip: clientIp() }, s.org.id, 'absence.create', 'absence', row.id, null, row);
+  const actor = { id: s.user.id, email: s.user.email, ip: clientIp() };
+  const row = await editRanges(db, s, [{ userId, from: b.dateFrom, to: b.dateTo }], async (c) => {
+    const created = await insertAbsence(c, s.org.id, userId, s.user.id, { dateFrom: b.dateFrom, dateTo: b.dateTo, type: b.type, halfDay: b.halfDay, note: b.note?.trim() || null, status });
+    await audit(c, actor, s.org.id, 'absence.create', 'absence', created.id, null, created);
+    return created;
+  });
   if (status === 'requested') {
     // notify manager/admins
     const { rows } = await db.query<{ email: string; name: string }>(

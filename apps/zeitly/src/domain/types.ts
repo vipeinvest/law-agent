@@ -244,6 +244,8 @@ export interface PeriodSummary {
   timeCompMinutes: number;
   balanceStartMinutes: number;
   balanceEndMinutes: number;
+  /** In balanceStartMinutes enthalten: spätere Korrektur bereits abgeschlossener Vormonate (nur im ersten offenen Monat danach). */
+  balanceCorrectionMinutes?: number;
   /** Überstunden gesamt (Tages- + Wochenmethode, ohne Doppelzählung). */
   overtimeMinutes: number;
   /** Mehrarbeit bei Teilzeit bis Vollzeitgrenze (AZG § 19d). */

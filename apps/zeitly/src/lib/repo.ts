@@ -69,6 +69,8 @@ export interface PeriodRow {
   status: 'open' | 'submitted' | 'approved' | 'exported' | 'reopened';
   submitted_at: string | null;
   submitted_ip: string | null;
+  /** The employee = confirmation of the records; anyone else = submitted on their behalf. */
+  submitted_by: string | null;
   approved_by: string | null;
   approved_at: string | null;
   exported_at: string | null;
@@ -219,21 +221,25 @@ export async function getTimer(db: DbClient, userId: string): Promise<TimerRow |
 }
 
 // ---------- periods ----------
+const PERIOD_FIELDS = ['id', 'org_id', 'user_id', 'year', 'month', 'status', 'submitted_at', 'submitted_ip', 'submitted_by', 'approved_by', 'approved_at', 'exported_at', 'balance_start', 'balance_end', 'summary', 'employee_note'];
+/** Columns of PeriodRow. The snapshot is large and stays on the server; read it with getSnapshot (lib/snapshot). */
+export const PERIOD_COLS = PERIOD_FIELDS.join(', ');
+export const periodCols = (alias: string) => PERIOD_FIELDS.map((f) => `${alias}.${f}`).join(', ');
+
 export async function getPeriod(db: DbClient, orgId: string, userId: string, year: number, month: number): Promise<PeriodRow | null> {
-  const { rows } = await db.query<PeriodRow>(`select * from zt_periods where org_id = $1 and user_id = $2 and year = $3 and month = $4`, [orgId, userId, year, month]);
+  const { rows } = await db.query<PeriodRow>(`select ${PERIOD_COLS} from zt_periods where org_id = $1 and user_id = $2 and year = $3 and month = $4`, [orgId, userId, year, month]);
   return rows[0] ?? null;
 }
-export async function listPeriods(db: DbClient, orgId: string, year: number, month: number): Promise<PeriodRow[]> {
-  const { rows } = await db.query<PeriodRow>(`select * from zt_periods where org_id = $1 and year = $2 and month = $3`, [orgId, year, month]);
+/** Period rows of all months touched by the days from..to. */
+export async function listPeriodsBetween(db: DbClient, orgId: string, userId: string, from: ISODate, to: ISODate): Promise<PeriodRow[]> {
+  const ym = (d: ISODate) => Number(d.slice(0, 4)) * 100 + Number(d.slice(5, 7));
+  const { rows } = await db.query<PeriodRow>(`select ${PERIOD_COLS} from zt_periods where org_id = $1 and user_id = $2 and (year * 100 + month) between $3 and $4 order by year, month`, [orgId, userId, ym(from), ym(to)]);
   return rows;
-}
-export async function latestClosedPeriodBefore(db: DbClient, orgId: string, userId: string, year: number, month: number): Promise<PeriodRow | null> {
-  const { rows } = await db.query<PeriodRow>(
-    `select * from zt_periods where org_id = $1 and user_id = $2 and status in ('approved','exported') and (year * 100 + month) < $3 order by year desc, month desc limit 1`,
-    [orgId, userId, year * 100 + month],
-  );
-  return rows[0] ?? null;
 }
 export function isLockedStatus(status: PeriodRow['status'] | undefined | null): boolean {
   return status === 'submitted' || status === 'approved' || status === 'exported';
+}
+/** Approved and exported months are shown and exported as approved, never recalculated. */
+export function isFrozenStatus(status: PeriodRow['status'] | undefined | null): boolean {
+  return status === 'approved' || status === 'exported';
 }

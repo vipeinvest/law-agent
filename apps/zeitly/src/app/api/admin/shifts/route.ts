@@ -29,7 +29,7 @@ export const POST = handler(async (req) => {
       await deleteShift(db, s, actor, b.id);
       return json({ ok: true });
     case 'copy':
-      return json({ copied: await copyWeek(db, s, actor, b.fromMonday, b.toMonday, b.userIds) });
+      return json(await copyWeek(db, s, actor, b.fromMonday, b.toMonday, b.userIds));
     case 'check':
       return json({ checks: await checkWeek(db, s.org, b.monday) });
     case 'publish':

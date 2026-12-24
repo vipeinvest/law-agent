@@ -16,9 +16,9 @@ export const GET = handler(async (req) => {
   const q = z.object({ userId: z.string().uuid(), year: z.coerce.number().int(), month: z.coerce.number().int().min(1).max(12) }).safeParse(Object.fromEntries(new URL(req.url).searchParams));
   if (!q.success) return fail(400, 'userId, year, month erforderlich.');
   const db = await getDb();
-  const user = await getUser(db, s.org.id, q.data.userId);
-  if (!user) return fail(404, 'Mitarbeiter nicht gefunden.');
-  const { summary } = await evaluateUserMonth(db, s.org, user, q.data.year, q.data.month);
+  const current = await getUser(db, s.org.id, q.data.userId);
+  if (!current) return fail(404, 'Mitarbeiter nicht gefunden.');
+  const { summary, user } = await evaluateUserMonth(db, s.org, current, q.data.year, q.data.month);
   const text = deterministicReview(user.name, summary);
   let ai: string | null = null;
   if (aiEnabled() && new URL(req.url).searchParams.get('ai') !== '0') {

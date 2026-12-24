@@ -1,11 +1,10 @@
 import 'server-only';
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from 'pdf-lib';
-import type { PeriodSummary } from '@/domain/types';
 import { formatMinutes } from '@/domain/time';
 import { ABSENCE_LABELS, fmtDate, fmtDateTime, fmtMonth, LOCATION_LABELS, TYPE_LABELS, WEEKDAYS_SHORT } from '../format';
-import type { OrgRow, UserRow } from '../org';
-import type { PeriodRow, ProjectRow } from '../repo';
 import { hexToRgb } from '../org';
+import type { EvaluatedPeriod } from '../period';
+import { submittedLabel } from './common';
 
 const A4: [number, number] = [595.28, 841.89];
 const M = 40;
@@ -62,18 +61,7 @@ function text(ctx: Ctx, s: string, x: number, size = 9, opts: { bold?: boolean; 
   ctx.page.drawText(str, { x: xx, y: ctx.y, size, font, color: rgb(c[0] / 255 > 1 ? 1 : c[0] > 1 ? c[0] / 255 : c[0], c[1] > 1 ? c[1] / 255 : c[1], c[2] > 1 ? c[2] / 255 : c[2]) });
 }
 
-export interface JournalInput {
-  org: OrgRow;
-  user: UserRow;
-  summary: PeriodSummary;
-  period: PeriodRow | null;
-  projects: ProjectRow[];
-  weeklyMinutes: number;
-  recordMode: 'full' | 'duration_only';
-  approverName?: string | null;
-}
-
-export async function buildJournalPdf(inputs: JournalInput[]): Promise<Uint8Array> {
+export async function buildJournalPdf(inputs: EvaluatedPeriod[]): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
   const font = await doc.embedFont(StandardFonts.Helvetica);
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
@@ -84,7 +72,7 @@ export async function buildJournalPdf(inputs: JournalInput[]): Promise<Uint8Arra
   return doc.save();
 }
 
-function renderEmployee(doc: PDFDocument, font: PDFFont, bold: PDFFont, input: JournalInput): void {
+function renderEmployee(doc: PDFDocument, font: PDFFont, bold: PDFFont, input: EvaluatedPeriod): void {
   const { org, user, summary, period, projects } = input;
   const tz = org.time_zone;
   const brandRgb = hexToRgb((org.theme as { primary?: string })?.primary || '#1f5f5b') ?? [31, 95, 91];
@@ -117,13 +105,13 @@ function renderEmployee(doc: PDFDocument, font: PDFFont, bold: PDFFont, input: J
     ['Mitarbeiter:in', user.name],
     ['Personalnummer', user.personnel_no || '–'],
     ['E-Mail', user.email],
-    ['Wochenarbeitszeit (Vertrag)', `${formatMinutes(input.weeklyMinutes)} h`],
-    ['Erfassungsart', input.recordMode === 'full' ? 'Beginn, Ende, Pausen (§ 26 Abs 1 AZG)' : 'Nur Dauer (§ 26 Abs 3 AZG)'],
+    ['Wochenarbeitszeit (Vertrag)', `${formatMinutes(input.employment.weeklyMinutes)} h`],
+    ['Erfassungsart', input.employment.recordMode === 'full' ? 'Beginn, Ende, Pausen (§ 26 Abs 1 AZG)' : 'Nur Dauer (§ 26 Abs 3 AZG)'],
   ];
   const infoRight = [
     ['Zeitraum', `${fmtDate(summary.from)} – ${fmtDate(summary.to)}`],
     ['Status', period ? ({ open: 'Offen', submitted: 'Eingereicht', approved: 'Freigegeben', exported: 'Exportiert', reopened: 'Wieder geöffnet' } as Record<string, string>)[period.status] : 'Offen (Entwurf)'],
-    ['Eingereicht', period?.submitted_at ? `${fmtDateTime(period.submitted_at, tz)}${period.submitted_ip ? ' · IP ' + period.submitted_ip : ''}` : '–'],
+    ['Eingereicht', period?.submitted_at ? `${submittedLabel(input)}${input.submission?.by === 'employee' && period.submitted_ip ? ' · IP ' + period.submitted_ip : ''}` : '–'],
     ['Freigegeben', period?.approved_at ? `${fmtDateTime(period.approved_at, tz)}${input.approverName ? ' · ' + input.approverName : ''}` : '–'],
     ['Saldo Vormonat', `${formatMinutes(summary.balanceStartMinutes, { sign: true })} h`],
   ];
@@ -234,6 +222,7 @@ function renderEmployee(doc: PDFDocument, font: PDFFont, bold: PDFFont, input: J
     ['Nacht- / Sonntags- / Feiertagsstunden', `${formatMinutes(summary.nightMinutes)} / ${formatMinutes(summary.sundayMinutes)} / ${formatMinutes(summary.holidayMinutes)}`],
     ['Saldo Vormonat → Monatsende', `${formatMinutes(summary.balanceStartMinutes, { sign: true })} → ${formatMinutes(summary.balanceEndMinutes, { sign: true })}`],
   ];
+  if (summary.balanceCorrectionMinutes) totals.push(['  davon Korrektur Vormonate', formatMinutes(summary.balanceCorrectionMinutes, { sign: true })]);
   const right: Array<[string, string]> = [
     ['Arbeitstage gebucht', String(summary.workedDays)],
     ['Feiertage (Arbeitstage)', String(summary.holidayDays)],
@@ -284,7 +273,7 @@ function renderEmployee(doc: PDFDocument, font: PDFFont, bold: PDFFont, input: J
   }
 
   // signatures
-  ensure(ctx, 70);
+  ensure(ctx, 100);
   ctx.y -= 20;
   for (const [i, label] of ['Arbeitnehmer:in', 'Arbeitgeber:in / Vorgesetzte:r'].entries()) {
     const x = M + i * 260;
@@ -292,8 +281,33 @@ function renderEmployee(doc: PDFDocument, font: PDFFont, bold: PDFFont, input: J
     ctx.page.drawText(safe(label), { x, y: ctx.y - 10, size: 7.5, font, color: rgb(0.4, 0.4, 0.4) });
   }
   ctx.y -= 24;
-  if (period?.submitted_at) text(ctx, `Elektronisch bestätigt durch ${user.name} am ${fmtDateTime(period.submitted_at, tz)}${period.approved_at ? `; freigegeben am ${fmtDateTime(period.approved_at, tz)}` : ''}. Änderungen sind im Protokoll nachvollziehbar.`, M, 7, { color: [0.35, 0.35, 0.35], maxWidth: 520 });
+  for (const line of confirmationLines(input)) {
+    ensure(ctx, 10);
+    text(ctx, line, M, 7, { color: [0.35, 0.35, 0.35], maxWidth: 520 });
+    ctx.y -= 9;
+  }
   drawFooter(ctx);
+}
+
+/** States only what is on record: who confirmed the month, who released it, and what changed in between. */
+function confirmationLines(e: EvaluatedPeriod): string[] {
+  const { period, submission } = e;
+  if (!period) return [];
+  const tz = e.org.time_zone;
+  const released = period.approved_at ? `freigegeben am ${fmtDateTime(period.approved_at, tz)}${e.approverName ? ` durch ${e.approverName}` : ''}` : null;
+  const out: string[] = [];
+  if (submission?.by === 'employee') {
+    out.push(`Elektronisch bestätigt durch ${submission.name ?? e.user.name} am ${fmtDateTime(period.submitted_at, tz)}${released ? `; ${released}` : ''}.`);
+    if (e.changedAfterSubmission) out.push('Nach der Bestätigung geändert: Der Arbeitgeber hat die Aufzeichnungen seither korrigiert.');
+  } else if (submission) {
+    out.push(`Eingereicht am ${submission.by === 'employer' ? `${fmtDateTime(period.submitted_at, tz)} durch ${submission.name ?? 'den Arbeitgeber'}` : `${fmtDateTime(period.submitted_at, tz)} (einreichende Person nicht aufgezeichnet)`}${released ? `; ${released}` : ''}.`);
+  } else if (released) {
+    out.push(`${released.charAt(0).toUpperCase()}${released.slice(1)}.`);
+  }
+  if (released && submission?.by !== 'employee' && submission?.by !== 'unknown') out.push('Freigabe durch Arbeitgeber ohne Bestätigung der Arbeitnehmer:in.');
+  if (e.differences.length) out.push('Summen und Saldo wie bei der Freigabe gespeichert; Buchungen und Vertragsdaten nachträglich ergänzt.');
+  if (out.length) out.push('Änderungen sind im Protokoll nachvollziehbar.');
+  return out;
 }
 
 function fmtTime(iso: string, tz: string): string {

@@ -2,7 +2,7 @@ import 'server-only';
 import ExcelJS from 'exceljs';
 import type { OrgRow } from '../org';
 import { ABSENCE_LABELS, fmtDate, fmtDateTime, fmtMonth, LOCATION_LABELS, PERIOD_LABELS, TYPE_LABELS } from '../format';
-import { hoursDecimal, projectLabel, type OrgMonth } from './common';
+import { hoursDecimal, projectLabel, submittedLabel, type OrgMonth } from './common';
 import { formatMinutes } from '@/domain/time';
 
 /** Default wage-type codes – adjustable per organisation in settings.payrollCodes. */
@@ -92,6 +92,7 @@ export async function buildPayrollXlsx(org: OrgRow, data: OrgMonth): Promise<Uin
     { header: 'Freigegeben', key: 'approved' },
     { header: 'Verstöße', key: 'errors' },
     { header: 'Hinweise', key: 'warns' },
+    { header: 'davon Korrektur Vormonate h', key: 'bcorr' },
   ];
   for (const e of data.employees) {
     const s = e.summary;
@@ -101,7 +102,7 @@ export async function buildPayrollXlsx(org: OrgRow, data: OrgMonth): Promise<Uin
       name: e.user.name,
       email: e.user.email,
       month: `${data.year}-${String(data.month).padStart(2, '0')}`,
-      contract: hoursDecimal(e.weeklyMinutes),
+      contract: hoursDecimal(e.employment.weeklyMinutes),
       target: hoursDecimal(s.targetMinutes),
       worked: hoursDecimal(s.workedMinutes),
       travel: hoursDecimal(s.travelMinutes),
@@ -125,12 +126,13 @@ export async function buildPayrollXlsx(org: OrgRow, data: OrgMonth): Promise<Uin
       remote: s.remoteOnlyDays,
       bstart: hoursDecimal(s.balanceStartMinutes),
       bend: hoursDecimal(s.balanceEndMinutes),
-      allin: (e.user.employment as { allIn?: boolean })?.allIn ? 'ja' : '',
+      allin: e.employment.allIn ? 'ja' : '',
       status: PERIOD_LABELS[e.period?.status ?? 'open'],
-      submitted: e.period?.submitted_at ? fmtDateTime(e.period.submitted_at, org.time_zone) : '',
-      approved: e.period?.approved_at ? fmtDateTime(e.period.approved_at, org.time_zone) : '',
+      submitted: submittedLabel(e) ?? '',
+      approved: e.period?.approved_at ? fmtDateTime(e.period.approved_at, e.org.time_zone) : '',
       errors: s.errorCount,
       warns: s.warnCount,
+      bcorr: hoursDecimal(s.balanceCorrectionMinutes ?? 0),
     });
   }
   style(ws);
@@ -208,8 +210,8 @@ export async function buildPayrollXlsx(org: OrgRow, data: OrgMonth): Promise<Uin
         wd: WD[d.weekday - 1],
         hol: d.holidayName || '',
         abs: d.absenceType ? `${ABSENCE_LABELS[d.absenceType]}${d.absencePortion === 0.5 ? ' (½)' : ''}` : '',
-        first: d.firstStart ? fmtT(d.firstStart, org.time_zone) : '',
-        last: d.lastEnd ? fmtT(d.lastEnd, org.time_zone) : '',
+        first: d.firstStart ? fmtT(d.firstStart, e.org.time_zone) : '',
+        last: d.lastEnd ? fmtT(d.lastEnd, e.org.time_zone) : '',
         break: d.breakMinutes,
         worked: hoursDecimal(d.workedMinutes),
         target: hoursDecimal(d.targetMinutes),
@@ -244,8 +246,8 @@ export async function buildPayrollXlsx(org: OrgRow, data: OrgMonth): Promise<Uin
     for (const d of e.summary.days) {
       for (const en of d.entries) {
         const net = en.startAt && en.endAt ? Math.max(0, Math.round((new Date(en.endAt).getTime() - new Date(en.startAt).getTime()) / 60000) - en.breakMinutes) : (en.durationMinutes ?? 0);
-        const p = en.projectId ? data.projects.find((x) => x.id === en.projectId) : undefined;
-        wb2.addRow({ pn: e.user.personnel_no || '', name: e.user.name, date: fmtDate(d.date), start: en.startAt ? fmtT(en.startAt, org.time_zone) : '', end: en.endAt ? fmtT(en.endAt, org.time_zone) : '', break: en.breakMinutes, dur: hoursDecimal(net), type: TYPE_LABELS[en.type], loc: LOCATION_LABELS[en.location], proj: p ? `${p.code} – ${p.name}` : '', cc: p?.cost_center || '', note: en.note || '', src: en.source });
+        const p = en.projectId ? e.projects.find((x) => x.id === en.projectId) : undefined;
+        wb2.addRow({ pn: e.user.personnel_no || '', name: e.user.name, date: fmtDate(d.date), start: en.startAt ? fmtT(en.startAt, e.org.time_zone) : '', end: en.endAt ? fmtT(en.endAt, e.org.time_zone) : '', break: en.breakMinutes, dur: hoursDecimal(net), type: TYPE_LABELS[en.type], loc: LOCATION_LABELS[en.location], proj: p ? `${p.code} – ${p.name}` : '', cc: p?.cost_center || '', note: en.note || '', src: en.source });
       }
     }
   }
@@ -260,9 +262,9 @@ export async function buildPayrollXlsx(org: OrgRow, data: OrgMonth): Promise<Uin
   wh.addRow(['Stunden sind Dezimalstunden (7,5 = 7:30). Tage: 0,5 = halber Tag.']);
   wh.addRow(['Überstunden: Tagesgrenze (8 h, Gleitzeit 10 h) + Wochengrenze ohne Doppelzählung. ÜSt 100 % ist eine Indikation (Nacht 22–06, Sonntag, Feiertag); maßgeblich ist der Kollektivvertrag.']);
   wh.addRow(['Mehrarbeit: Teilzeit – Stunden über Vertragsausmaß bis zur Vollzeitgrenze (§ 19d AZG), Zuschlag 25 % bzw. ZA laut Vereinbarung.']);
-  wh.addRow(['Zeitkonto-Saldo: Vormonatssaldo + Ist + Gutschriften − Soll. Zeitausgleichstage reduzieren den Saldo um das Tagessoll.']);
+  wh.addRow(['Zeitkonto-Saldo: Vormonatssaldo + Ist + Gutschriften − Soll. Zeitausgleichstage reduzieren den Saldo um das Tagessoll. „davon Korrektur Vormonate“: im Vormonatssaldo enthaltene spätere Änderung bereits freigegebener Monate.']);
   wh.addRow(['Lohnarten-Codes sind Vorschläge und in den Einstellungen anpassbar.']);
-  wh.addRow(['Status „Freigegeben“ = vom Arbeitgeber geprüft; „Eingereicht“ = vom Mitarbeiter bestätigt; „Offen“ = Entwurf, Werte können sich noch ändern.']);
+  wh.addRow(['Status „Freigegeben“ = vom Arbeitgeber geprüft; „Eingereicht“ = vom Mitarbeiter bestätigt, außer es steht „durch …“ dabei (vom Arbeitgeber eingereicht); „Offen“ = Entwurf, Werte können sich noch ändern.']);
   wh.getColumn(1).width = 120;
 
   const buf = await wb.xlsx.writeBuffer();
@@ -281,13 +283,19 @@ export async function buildProjectsXlsx(org: OrgRow, data: OrgMonth): Promise<Ui
     { header: 'Stunden gesamt', key: 'h' },
     { header: 'Anteil %', key: 'pct' },
   ];
-  const totals = new Map<string, number>();
-  for (const e of data.employees) for (const [k, m] of Object.entries(e.summary.byProject)) totals.set(k, (totals.get(k) ?? 0) + m);
-  const all = Array.from(totals.values()).reduce((a, b) => a + b, 0) || 1;
-  for (const [k, m] of Array.from(totals.entries()).sort((a, b) => b[1] - a[1])) {
-    const p = data.projects.find((x) => x.id === k);
-    ws.addRow({ proj: projectLabel(data.projects, k), cust: p?.customer || '', cc: p?.cost_center || '', bill: p?.billable ? 'ja' : '', h: hoursDecimal(m), pct: Math.round((m / all) * 1000) / 10 });
+  // closed months keep their project labels, so a project renamed since then can show up under both names
+  const totals = new Map<string, { proj: string; cust: string; cc: string; bill: string; minutes: number }>();
+  for (const e of data.employees) {
+    for (const [k, m] of Object.entries(e.summary.byProject)) {
+      const p = e.projects.find((x) => x.id === k);
+      const row = { proj: projectLabel(e.projects, k), cust: p?.customer || '', cc: p?.cost_center || '', bill: p?.billable ? 'ja' : '' };
+      const key = JSON.stringify([k, row]);
+      totals.set(key, { ...row, minutes: (totals.get(key)?.minutes ?? 0) + m });
+    }
   }
+  const rows = Array.from(totals.values()).sort((a, b) => b.minutes - a.minutes);
+  const all = rows.reduce((a, r) => a + r.minutes, 0) || 1;
+  for (const { minutes, ...row } of rows) ws.addRow({ ...row, h: hoursDecimal(minutes), pct: Math.round((minutes / all) * 1000) / 10 });
   style(ws);
   const wm = wb.addWorksheet('Projekt x Mitarbeiter');
   wm.columns = [
@@ -300,8 +308,8 @@ export async function buildProjectsXlsx(org: OrgRow, data: OrgMonth): Promise<Ui
   ];
   for (const e of data.employees) {
     for (const [k, m] of Object.entries(e.summary.byProject).sort((a, b) => b[1] - a[1])) {
-      const p = data.projects.find((x) => x.id === k);
-      wm.addRow({ proj: projectLabel(data.projects, k), cc: p?.cost_center || '', pn: e.user.personnel_no || '', name: e.user.name, h: hoursDecimal(m), hm: formatMinutes(m) });
+      const p = e.projects.find((x) => x.id === k);
+      wm.addRow({ proj: projectLabel(e.projects, k), cc: p?.cost_center || '', pn: e.user.personnel_no || '', name: e.user.name, h: hoursDecimal(m), hm: formatMinutes(m) });
     }
   }
   style(wm);

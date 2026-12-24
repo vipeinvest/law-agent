@@ -5,7 +5,6 @@ import { fail, handler, json, parseBody, unauthorized } from '@/lib/api';
 import { evaluateOrgMonth, fileSafe } from '@/lib/export/common';
 import { buildPayrollXlsx, buildProjectsXlsx } from '@/lib/export/payroll-xlsx';
 import { buildJournalPdf } from '@/lib/export/journal-pdf';
-import { orgRules, userEmployment } from '@/lib/org';
 import { escapeHtml, layout, sendMail } from '@/lib/mail';
 import { fmtMonth } from '@/lib/format';
 import { audit } from '@/lib/audit';
@@ -26,10 +25,7 @@ export const POST = handler(async (req) => {
   const notApproved = data.employees.filter((e) => !e.period || (e.period.status !== 'approved' && e.period.status !== 'exported'));
   const stem = `${fileSafe(s.org.name)}_${b.year}-${String(b.month).padStart(2, '0')}`;
   const attachments: Array<{ filename: string; content: Uint8Array }> = [{ filename: `Lohnverrechnung_${stem}.xlsx`, content: await buildPayrollXlsx(s.org, data) }];
-  if (b.includeJournals) {
-    const rules = orgRules(s.org);
-    attachments.push({ filename: `Arbeitszeitnachweise_${stem}.pdf`, content: await buildJournalPdf(data.employees.map((e) => ({ org: s.org, user: e.user, summary: e.summary, period: e.period, projects: data.projects, weeklyMinutes: e.weeklyMinutes, recordMode: userEmployment(e.user, rules).recordMode }))) });
-  }
+  if (b.includeJournals) attachments.push({ filename: `Arbeitszeitnachweise_${stem}.pdf`, content: await buildJournalPdf(data.employees) });
   if (b.includeProjects) attachments.push({ filename: `Projekte_${stem}.xlsx`, content: await buildProjectsXlsx(s.org, data) });
   const label = fmtMonth(b.year, b.month);
   const summaryLines = data.employees.map((e) => `- ${e.user.name}${e.user.personnel_no ? ' (' + e.user.personnel_no + ')' : ''}: Ist ${formatMinutes(e.summary.workedMinutes)} h, Soll ${formatMinutes(e.summary.targetMinutes)} h, ÜSt ${formatMinutes(e.summary.overtimeMinutes)} h, Urlaub ${e.summary.absenceDays.vacation} T, KS ${e.summary.absenceDays.sick} T, Saldo ${formatMinutes(e.summary.balanceEndMinutes, { sign: true })} h${e.period && (e.period.status === 'approved' || e.period.status === 'exported') ? '' : ' [nicht freigegeben]'}`);

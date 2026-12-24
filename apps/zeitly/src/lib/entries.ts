@@ -3,7 +3,8 @@ import { z } from 'zod';
 import type { DbClient } from '@/db/client';
 import { ApiError } from './api';
 import { audit, type AuditActor } from './audit';
-import { getPeriod, insertEntry, isLockedStatus, softDeleteEntry, updateEntry, getEntry, type EntryRow } from './repo';
+import { editRanges } from './locks';
+import { insertEntry, softDeleteEntry, updateEntry, getEntry, type EntryRow } from './repo';
 import { localDateTimeToInstant, minutesBetween, toISODate } from '@/domain/time';
 import type { Session } from './auth';
 import { hasRole } from './auth';
@@ -22,16 +23,6 @@ export const entrySchema = z.object({
   userId: z.string().uuid().optional(), // admins may book for others
 });
 export type EntryPayload = z.infer<typeof entrySchema>;
-
-export async function assertPeriodEditable(db: DbClient, s: Session, userId: string, date: string): Promise<void> {
-  const year = Number(date.slice(0, 4));
-  const month = Number(date.slice(5, 7));
-  const p = await getPeriod(db, s.org.id, userId, year, month);
-  if (p && isLockedStatus(p.status)) {
-    if (p.status === 'submitted' && hasRole(s.user, 'manager')) return; // managers may correct submitted months before approval
-    throw new ApiError(409, p.status === 'submitted' ? 'Der Monat wurde bereits eingereicht. Bitte Vorgesetzte um Korrektur bitten.' : 'Der Monat ist freigegeben und gesperrt.');
-  }
-}
 
 export function resolveTargetUser(s: Session, requested?: string): string {
   if (!requested || requested === s.user.id) return s.user.id;
@@ -63,32 +54,31 @@ function nextDay(date: string): string {
 
 export async function createEntry(db: DbClient, s: Session, actor: AuditActor, p: EntryPayload, timeZone: string, source: 'manual' | 'import' | 'correction' = 'manual'): Promise<EntryRow> {
   const userId = resolveTargetUser(s, p.userId);
-  await assertPeriodEditable(db, s, userId, p.date);
   const { startAt, endAt } = toInstants(p, timeZone);
   if (!startAt && p.durationMinutes == null) throw new ApiError(400, 'Bitte Beginn/Ende oder eine Dauer angeben.');
   if (startAt && !endAt) throw new ApiError(400, 'Bitte ein Ende angeben.');
-  const row = await insertEntry(db, s.org.id, userId, s.user.id, {
-    date: p.date,
-    startAt,
-    endAt,
-    breakMinutes: p.breakMinutes ?? 0,
-    durationMinutes: startAt ? null : (p.durationMinutes ?? null),
-    type: p.type,
-    location: p.location,
-    projectId: p.projectId ?? null,
-    note: p.note?.trim() || null,
-    source,
+  return editRanges(db, s, [{ userId, from: p.date, to: p.date }], async (c) => {
+    const row = await insertEntry(c, s.org.id, userId, s.user.id, {
+      date: p.date,
+      startAt,
+      endAt,
+      breakMinutes: p.breakMinutes ?? 0,
+      durationMinutes: startAt ? null : (p.durationMinutes ?? null),
+      type: p.type,
+      location: p.location,
+      projectId: p.projectId ?? null,
+      note: p.note?.trim() || null,
+      source,
+    });
+    await audit(c, actor, s.org.id, 'entry.create', 'time_entry', row.id, null, row);
+    return row;
   });
-  await audit(db, actor, s.org.id, 'entry.create', 'time_entry', row.id, null, row);
-  return row;
 }
 
 export async function patchEntry(db: DbClient, s: Session, actor: AuditActor, id: string, p: Partial<EntryPayload>, timeZone: string): Promise<EntryRow> {
   const before = await getEntry(db, s.org.id, id);
   if (!before) throw new ApiError(404, 'Buchung nicht gefunden.');
   if (before.user_id !== s.user.id && !hasRole(s.user, 'manager')) throw new ApiError(403, 'Keine Berechtigung.');
-  await assertPeriodEditable(db, s, before.user_id, before.date);
-  if (p.date) await assertPeriodEditable(db, s, before.user_id, p.date);
   const merged: EntryPayload = {
     date: p.date ?? before.date,
     start: p.start === undefined ? (before.start_at ? toTime(before.start_at, timeZone) : null) : p.start,
@@ -103,29 +93,33 @@ export async function patchEntry(db: DbClient, s: Session, actor: AuditActor, id
   };
   const { startAt, endAt } = toInstants(merged, timeZone);
   if (startAt && !endAt) throw new ApiError(400, 'Bitte ein Ende angeben.');
-  const row = await updateEntry(db, s.org.id, id, {
-    date: merged.date,
-    startAt,
-    endAt,
-    breakMinutes: merged.breakMinutes,
-    durationMinutes: startAt ? null : (merged.durationMinutes ?? null),
-    type: merged.type,
-    location: merged.location,
-    projectId: merged.projectId ?? null,
-    note: merged.note?.trim() || null,
-    source: before.user_id !== s.user.id ? 'correction' : before.source,
+  const days = [before.date, merged.date].map((d) => ({ userId: before.user_id, from: d, to: d }));
+  return editRanges(db, s, days, async (c) => {
+    const row = await updateEntry(c, s.org.id, id, {
+      date: merged.date,
+      startAt,
+      endAt,
+      breakMinutes: merged.breakMinutes,
+      durationMinutes: startAt ? null : (merged.durationMinutes ?? null),
+      type: merged.type,
+      location: merged.location,
+      projectId: merged.projectId ?? null,
+      note: merged.note?.trim() || null,
+      source: before.user_id !== s.user.id ? 'correction' : before.source,
+    });
+    await audit(c, actor, s.org.id, 'entry.update', 'time_entry', id, before, row);
+    return row;
   });
-  await audit(db, actor, s.org.id, 'entry.update', 'time_entry', id, before, row);
-  return row;
 }
 
 export async function removeEntry(db: DbClient, s: Session, actor: AuditActor, id: string): Promise<void> {
   const before = await getEntry(db, s.org.id, id);
   if (!before) throw new ApiError(404, 'Buchung nicht gefunden.');
   if (before.user_id !== s.user.id && !hasRole(s.user, 'manager')) throw new ApiError(403, 'Keine Berechtigung.');
-  await assertPeriodEditable(db, s, before.user_id, before.date);
-  await softDeleteEntry(db, s.org.id, id);
-  await audit(db, actor, s.org.id, 'entry.delete', 'time_entry', id, before, null);
+  await editRanges(db, s, [{ userId: before.user_id, from: before.date, to: before.date }], async (c) => {
+    await softDeleteEntry(c, s.org.id, id);
+    await audit(c, actor, s.org.id, 'entry.delete', 'time_entry', id, before, null);
+  });
 }
 
 function toTime(iso: string, tz: string): string {

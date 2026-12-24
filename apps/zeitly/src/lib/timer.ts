@@ -4,7 +4,7 @@ import { ApiError } from './api';
 import { audit, type AuditActor } from './audit';
 import type { Session } from './auth';
 import { getTimer, insertEntry, type TimerRow } from './repo';
-import { assertPeriodEditable } from './entries';
+import { editRanges } from './locks';
 import { localDateTimeToInstant, minutesBetween, addDays, toISODate } from '@/domain/time';
 import type { EntryLocation, EntryType } from '@/domain/types';
 
@@ -45,9 +45,11 @@ export async function startTimer(db: DbClient, s: Session, actor: AuditActor, op
   const existing = await getTimer(db, s.user.id);
   if (existing) throw new ApiError(409, 'Es läuft bereits eine Zeiterfassung.');
   const startedAt = clampAt(opts.at);
-  await assertPeriodEditable(db, s, s.user.id, toISODate(startedAt, s.org.time_zone));
-  await db.query(`insert into zt_timers (user_id, org_id, started_at, type, location, project_id, note) values ($1,$2,$3,$4,$5,$6,$7)`, [s.user.id, s.org.id, startedAt, opts.type, opts.location, opts.projectId, opts.note]);
-  await audit(db, actor, s.org.id, 'timer.start', 'timer', s.user.id, null, { startedAt, ...opts });
+  const day = toISODate(startedAt, s.org.time_zone);
+  await editRanges(db, s, [{ userId: s.user.id, from: day, to: day }], async (c) => {
+    await c.query(`insert into zt_timers (user_id, org_id, started_at, type, location, project_id, note) values ($1,$2,$3,$4,$5,$6,$7)`, [s.user.id, s.org.id, startedAt, opts.type, opts.location, opts.projectId, opts.note]);
+    await audit(c, actor, s.org.id, 'timer.start', 'timer', s.user.id, null, { startedAt, ...opts });
+  });
   return timerState(await getTimer(db, s.user.id));
 }
 
@@ -92,18 +94,21 @@ export async function stopTimer(db: DbClient, s: Session, actor: AuditActor, at?
   const note = finalNote !== undefined ? finalNote : t.note;
   const base = { type: t.type, location: t.location, projectId: t.project_id, note, source: 'timer' as const, durationMinutes: null };
   const ids: string[] = [];
-  if (startDate === endDate || minutesBetween(t.started_at, endAt) <= 1) {
-    const row = await insertEntry(db, s.org.id, s.user.id, s.user.id, { ...base, date: startDate, startAt: t.started_at, endAt, breakMinutes });
-    ids.push(row.id);
-  } else {
-    // split at midnight of the following day; breaks are attributed to the first part
-    const midnight = localDateTimeToInstant(addDays(startDate, 1), '00:00', tz);
-    const first = await insertEntry(db, s.org.id, s.user.id, s.user.id, { ...base, date: startDate, startAt: t.started_at, endAt: midnight, breakMinutes: Math.min(breakMinutes, minutesBetween(t.started_at, midnight)) });
-    const second = await insertEntry(db, s.org.id, s.user.id, s.user.id, { ...base, date: endDate, startAt: midnight, endAt, breakMinutes: Math.max(0, breakMinutes - minutesBetween(t.started_at, midnight)) });
-    ids.push(first.id, second.id);
-  }
-  await db.query(`delete from zt_timers where user_id = $1`, [s.user.id]);
-  await audit(db, actor, s.org.id, 'timer.stop', 'timer', s.user.id, t, { endAt, entryIds: ids });
+  // every day the clock ran over must still be open; otherwise nothing is booked and the clock keeps running
+  await editRanges(db, s, [{ userId: s.user.id, from: startDate, to: endDate }], async (c) => {
+    if (startDate === endDate || minutesBetween(t.started_at, endAt) <= 1) {
+      const row = await insertEntry(c, s.org.id, s.user.id, s.user.id, { ...base, date: startDate, startAt: t.started_at, endAt, breakMinutes });
+      ids.push(row.id);
+    } else {
+      // split at midnight of the following day; breaks are attributed to the first part
+      const midnight = localDateTimeToInstant(addDays(startDate, 1), '00:00', tz);
+      const first = await insertEntry(c, s.org.id, s.user.id, s.user.id, { ...base, date: startDate, startAt: t.started_at, endAt: midnight, breakMinutes: Math.min(breakMinutes, minutesBetween(t.started_at, midnight)) });
+      const second = await insertEntry(c, s.org.id, s.user.id, s.user.id, { ...base, date: endDate, startAt: midnight, endAt, breakMinutes: Math.max(0, breakMinutes - minutesBetween(t.started_at, midnight)) });
+      ids.push(first.id, second.id);
+    }
+    await c.query(`delete from zt_timers where user_id = $1`, [s.user.id]);
+    await audit(c, actor, s.org.id, 'timer.stop', 'timer', s.user.id, t, { endAt, entryIds: ids });
+  });
   return { entryIds: ids };
 }
 
