@@ -22,6 +22,12 @@ describe('schema + seed', () => {
     const again = await migrate(db);
     expect(again).toEqual([]);
   });
+  it('two replicas starting together both succeed, each migration runs once', async () => {
+    const fresh = await createDb({ kind: 'pglite' });
+    const [a, b] = await Promise.all([migrate(fresh), migrate(fresh)]);
+    expect([...a, ...b].sort()).toEqual((await fresh.query<{ name: string }>(`select name from zt_migrations order by name`)).rows.map((r) => r.name));
+    await fresh.close();
+  });
   it('seeded two organisations with users, projects, entries', async () => {
     const orgs = await db.query<{ slug: string }>(`select slug from zt_orgs order by slug`);
     expect(orgs.rows.map((o) => o.slug)).toEqual(['malelu', 'steinerfood']);
