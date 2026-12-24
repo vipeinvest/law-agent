@@ -1,0 +1,135 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { addOrg, addUser, call, count, openTestDb, signIn } from '../support/app';
+import type { Db } from '@/db/client';
+import { GET as preview, POST as run } from '@/app/api/admin/retention/route';
+import { GET as getFile } from '@/app/api/files/[id]/route';
+import { GET as apiV1 } from '@/app/api/v1/[...path]/route';
+import { createApiKey } from '@/lib/apikeys';
+import { runHousekeeping } from '@/lib/maintenance';
+
+let db: Db;
+let n = 0;
+let org: string;
+let owner: string;
+const YEAR = new Date().getUTCFullYear();
+const OLD = YEAR - 10; // before the cut-off
+const KEPT = YEAR - 5; // inside the 7 years
+const PERSONAL_TABLES = ['zt_files', 'zt_employee_profiles', 'zt_onboarding', 'zt_timers', 'zt_sessions'];
+
+beforeAll(async () => {
+  db = await openTestDb();
+});
+afterAll(async () => {
+  await db.close();
+});
+beforeEach(async () => {
+  org = await addOrg(db, `firma${++n}`);
+  owner = await addUser(db, org, `chef${n}@firma.at`, { role: 'owner', name: 'Chefin' });
+  await signIn(db, owner);
+});
+
+/** A person with every kind of personal data the app stores. */
+async function person(email: string, name: string, opts: { active?: boolean; endDate?: string } = {}): Promise<{ id: string; file: string }> {
+  const id = await addUser(db, org, email, { name, active: opts.active ?? false, personnelNo: 'P-777', employment: { endDate: opts.endDate, weeklyMinutes: 2400 } });
+  const file = (await db.query<{ id: string }>(`insert into zt_files (org_id, user_id, kind, filename, mime, size_bytes, sha256, content) values ($1,$2,'id_card','pass_${name}.jpg','image/jpeg',3,'x','\\x010203') returning id`, [org, id])).rows[0].id;
+  await db.query(`insert into zt_employee_profiles (user_id, org_id, data) values ($1,$2,$3)`, [id, org, JSON.stringify({ person: { lastName: name, svNumber: '1000010190' }, bank: { iban: 'AT611904300234573201' } })]);
+  await db.query(`insert into zt_onboarding (org_id, user_id, token_hash, status, expires_at) values ($1,$2,$3,'reviewed', now())`, [org, id, `hash-${id}`]);
+  await db.query(`insert into zt_timers (user_id, org_id, started_at, note) values ($1,$2, now(), 'privat')`, [id, org]);
+  await db.query(`insert into zt_sessions (user_id, token_hash, expires_at, ip) values ($1,$2, now() + interval '1 day', '81.10.1.1')`, [id, `s-${id}`]);
+  await db.query(`insert into zt_mail_log (org_id, to_email, template, subject, status) values ($1,$2,'invite','Einladung','sent')`, [org, email]);
+  for (const y of [OLD, KEPT]) {
+    await db.query(`insert into zt_time_entries (org_id, user_id, date, duration_minutes, note) values ($1,$2,$3,480,'Arzttermin')`, [org, id, `${y}-03-02`]);
+    await db.query(`insert into zt_absences (org_id, user_id, date_from, date_to, type, note) values ($1,$2,$3,$3,'vacation','Hochzeit')`, [org, id, `${y}-03-03`]);
+    await db.query(`insert into zt_shifts (org_id, user_id, date, start_time, end_time, note) values ($1,$2,$3,'08:00','16:00','Notiz')`, [org, id, `${y}-03-02`]);
+    await db.query(`insert into zt_periods (org_id, user_id, year, month, status, balance_end, employee_note, submitted_ip, summary) values ($1,$2,$3,3,'approved',42,'meine Notiz','81.10.1.1','{"workedMinutes":480}')`, [org, id, y]);
+  }
+  await db.query(`insert into zt_audit_log (org_id, actor_id, actor_email, action, entity, entity_id, before, after, ip) values
+    ($1,$2,'chef','user.update','user',$3::text, $4, $4, '10.0.0.1'),
+    ($1,$3::uuid,$5,'entry.create','time_entry','e1', null, $6, '81.10.1.1')`, [org, owner, id, JSON.stringify({ name, email, personnel_no: 'P-777' }), email, JSON.stringify({ user_id: id, date: `${KEPT}-03-02`, note: 'Arzttermin' })]);
+  return { id, file };
+}
+async function expectNothingPersonalLeft(id: string, needles: string[]) {
+  for (const t of PERSONAL_TABLES) expect(await count(db, `${t} where user_id = $1`, [id]), t).toBe(0);
+  const dump: unknown[] = [];
+  for (const t of ['zt_users', 'zt_time_entries', 'zt_absences', 'zt_periods', 'zt_shifts', 'zt_audit_log', 'zt_mail_log']) dump.push((await db.query(`select * from ${t} where org_id = $1`, [org])).rows);
+  const text = JSON.stringify(dump);
+  for (const needle of [...needles, 'P-777', 'Arzttermin', 'Hochzeit', 'Notiz', '81.10.1.1', '1000010190']) expect(text, needle).not.toContain(needle);
+}
+
+describe('retention run', () => {
+  it('removes files, profile, questionnaire and sessions of former employees; API and download find nothing', async () => {
+    const p = await person('frida.fertig@firma.at', 'Frida Fertig', { endDate: `${OLD}-06-30` });
+    const key = (await createApiKey(db, org, 'LV', ['read:profiles'], { id: owner, email: null })).key;
+    const profile = () => call(apiV1, { method: 'GET', url: 'http://t/', params: { path: ['employees', p.id, 'profile'] as never }, auth: `Bearer ${key}` });
+    const file = () => call(getFile, { method: 'GET', params: { id: p.file } });
+    expect((await profile()).status).toBe(200);
+    expect((await file()).status).toBe(200);
+    expect((await call(preview, { method: 'GET' })).body.formerEmployees).toMatchObject([{ id: p.id, files: 1 }]);
+
+    const r = await call(run);
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ anonymized: 1, deletedFiles: 1, deletedProfiles: 1, deletedOnboardings: 1, deletedSessions: 1 });
+    expect((await profile()).status).toBe(404);
+    expect((await file()).status).toBe(404);
+    await expectNothingPersonalLeft(p.id, ['Frida', 'frida']);
+    expect((await call(preview, { method: 'GET' })).body.formerEmployees).toEqual([]);
+  });
+
+  it('keeps the records that are still inside the retention period, without personal notes', async () => {
+    const p = await person('karl.kurz@firma.at', 'Karl Kurz', { endDate: `${OLD}-06-30` });
+    await call(run);
+    const where = `where user_id = $1`;
+    expect((await db.query(`select date, duration_minutes, note from zt_time_entries ${where}`, [p.id])).rows).toEqual([{ date: `${KEPT}-03-02`, duration_minutes: 480, note: null }]);
+    expect((await db.query(`select date_from, type, note from zt_absences ${where}`, [p.id])).rows).toEqual([{ date_from: `${KEPT}-03-03`, type: 'vacation', note: null }]);
+    expect((await db.query(`select year, status, balance_end, summary from zt_periods ${where}`, [p.id])).rows).toEqual([{ year: KEPT, status: 'approved', balance_end: 42, summary: { workedMinutes: 480 } }]);
+  });
+
+  it('does not touch active people or people who left recently', async () => {
+    const active = await person('anna.aktiv@firma.at', 'Anna Aktiv', { active: true });
+    const recent = await person('rosa.neulich@firma.at', 'Rosa Neulich', { endDate: `${YEAR - 1}-06-30` });
+    expect((await call(run)).body).toMatchObject({ anonymized: 0, deletedFiles: 0 });
+    for (const p of [active, recent]) {
+      for (const t of PERSONAL_TABLES) expect(await count(db, `${t} where user_id = $1`, [p.id]), t).toBe(1);
+      expect(await count(db, `zt_users where id = $1 and deleted_at is null and personnel_no = 'P-777'`, [p.id])).toBe(1);
+      expect(await count(db, `zt_time_entries where user_id = $1 and note = 'Arzttermin'`, [p.id])).toBe(1);
+    }
+    expect(await count(db, `zt_audit_log where org_id = $1 and entity = 'user' and after->>'name' = 'Anna Aktiv'`, [org])).toBe(1);
+  });
+
+  it('is all or nothing', async () => {
+    const p = await person('timo.trans@firma.at', 'Timo Trans', { endDate: `${OLD}-06-30` });
+    await db.exec(`create function zt_test_fail() returns trigger language plpgsql as $f$ begin raise exception 'test'; end $f$; create trigger zt_test_fail before delete on zt_sessions for each row execute function zt_test_fail();`);
+    try {
+      expect((await call(run)).status).toBe(500);
+    } finally {
+      await db.exec(`drop trigger zt_test_fail on zt_sessions; drop function zt_test_fail();`);
+    }
+    expect(await count(db, `zt_files where user_id = $1`, [p.id])).toBe(1);
+    expect(await count(db, `zt_time_entries where user_id = $1`, [p.id])).toBe(2);
+  });
+
+  it('the nightly run completes earlier runs that left documents behind', async () => {
+    const p = await person('hugo.halb@firma.at', 'Hugo Halb', { endDate: `${OLD}-06-30` });
+    // state after a run of an earlier version: person anonymised, documents still there
+    await db.query(`update zt_users set name = 'Ehemalige:r Mitarbeiter:in', email = 'geloescht-abc${n}@anonym.invalid', personnel_no = null, employment = '{}', deleted_at = now() where id = $1`, [p.id]);
+    const active = await person('ina.immer@firma.at', 'Ina Immer', { active: true });
+    expect((await runHousekeeping(db)).anonymisedCleaned).toBe(1);
+    for (const t of PERSONAL_TABLES) {
+      expect(await count(db, `${t} where user_id = $1`, [p.id]), t).toBe(0);
+      expect(await count(db, `${t} where user_id = $1`, [active.id]), t).toBe(1);
+    }
+    expect(await count(db, `zt_audit_log where org_id = $1 and after::text like '%Hugo%'`, [org])).toBe(0);
+    expect((await runHousekeeping(db)).anonymisedCleaned).toBe(0);
+  });
+
+  it('clears personal data in month snapshots when that column exists and keeps the figures', async () => {
+    await db.exec(`alter table zt_periods add column if not exists snapshot jsonb`);
+    const p = await person('mona.monat@firma.at', 'Mona Monat', { endDate: `${OLD}-06-30` });
+    const snapshot = { version: 1, name: 'Mona Monat', personnelNo: 'P-777', employment: { weeklyMinutes: 2400 }, projects: { a: { name: 'Vertrieb' } }, days: [{ date: `${KEPT}-03-02`, workedMinutes: 480, holidayName: null, entries: [{ note: 'Arzttermin', breakMinutes: 30 }] }] };
+    await db.query(`update zt_periods set snapshot = $2 where user_id = $1`, [p.id, JSON.stringify(snapshot)]);
+    await call(run);
+    const { rows } = await db.query<{ snapshot: unknown }>(`select snapshot from zt_periods where user_id = $1`, [p.id]);
+    expect(rows).toEqual([{ snapshot: { ...snapshot, name: null, personnelNo: null, days: [{ ...snapshot.days[0], entries: [{ note: null, breakMinutes: 30 }] }] } }]);
+    await expectNothingPersonalLeft(p.id, ['Mona', 'mona']);
+  });
+});

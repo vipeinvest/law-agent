@@ -29,6 +29,7 @@ const ACTION_LABELS: Record<string, string> = {
   'user.update': 'Mitarbeiter geändert',
   'onboarding.reopen': 'Fragebogen wieder geöffnet',
   'onboarding.revoke': 'Fragebogen-Link gesperrt',
+  'retention.run': 'Löschlauf',
   'project.create': 'Projekt angelegt',
   'project.update': 'Projekt geändert',
   'org.update': 'Einstellungen geändert',
