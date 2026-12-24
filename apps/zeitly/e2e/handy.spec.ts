@@ -530,13 +530,24 @@ test.describe('hour inputs', () => {
     await page.reload();
     await page.waitForLoadState('networkidle');
     await expect(page.getByTestId('earlier-contracts')).toContainText('bis 28.2.2026: 40:00 h, Mo–Fr');
-    // a day before the last change is refused
+    // a day before the last change replaces it, and the form says so
     await page.getByLabel('Wochenstunden laut Vertrag').fill('30');
-    await page.getByLabel('Neuer Vertrag gilt ab').fill('2026-02-01');
+    await page.getByLabel('Neuer Vertrag gilt ab').fill('2025-12-01');
     await save.click();
-    await expect(page.getByText('Gespeichert.')).toHaveCount(0);
+    await expect(page.getByTestId('form-message')).toContainText('vor dem Eintritt');
+    await page.getByLabel('Neuer Vertrag gilt ab').fill('2026-02-01');
+    await expect(ask).toContainText('entfällt der bisherige Vertrag ab 1.3.2026');
+    await save.click();
+    await expect(page.getByText('Gespeichert.')).toBeVisible();
+    await expect(page.getByTestId('earlier-contracts')).toContainText('bis 31.1.2026: 40:00 h, Mo–Fr');
+    await expect(page.getByTestId('earlier-contracts')).not.toContainText('28.2.2026');
+    // removing one and entering another at once would leave open what applies before
+    await page.getByRole('button', { name: 'Vertrag bis 31.1.2026 entfernen' }).click();
     await page.getByLabel('Wochenstunden laut Vertrag').fill('20');
-    await page.getByRole('button', { name: 'Vertrag bis 28.2.2026 entfernen' }).click();
+    await page.getByLabel('Neuer Vertrag gilt ab').fill('2026-05-01');
+    await save.click();
+    await expect(page.getByTestId('form-message')).toContainText('beides nacheinander');
+    await ask.getByRole('radio', { name: /Korrektur/ }).check();
     await save.click();
     await expect(page.getByText('Gespeichert.')).toBeVisible();
     await page.reload();

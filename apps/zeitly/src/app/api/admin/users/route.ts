@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { currentSince } from '@/domain/contract';
 import { getDb, type Db, type DbClient } from '@/db/client';
 import { apiSession, clientIp, hasRole } from '@/lib/auth';
 import { ApiError, fail, handler, json, parseBody, unauthorized } from '@/lib/api';
@@ -76,7 +77,7 @@ export const POST = handler(async (req) => {
   return json({ user: rows[0] }, { status: 201 });
 });
 
-const patchSchema = createSchema.partial().extend({ id: z.string().uuid(), active: z.boolean().optional() });
+const patchSchema = createSchema.partial().extend({ id: z.string().uuid(), active: z.boolean().optional(), contractSince: z.string().nullable().optional() });
 
 export const PATCH = handler(async (req) => {
   const s = await apiSession('admin', { afterTrial: 'open' });
@@ -95,6 +96,8 @@ export const PATCH = handler(async (req) => {
   if (b.id === s.user.id && b.active === false) throw new ApiError(400, 'Du kannst dich nicht selbst deaktivieren.');
   if (b.managerId !== undefined && b.managerId !== before.manager_id) await assertManager(db, s.org.id, b.managerId);
   if (b.employment?.recordsTime === false && before.employment?.recordsTime !== false) await assertRecordsClosed(db, s.org.id, b.id);
+  // sent by the form: the contract it was opened with; an old tab must not undo a change made since
+  if (b.employment && b.contractSince !== undefined && b.contractSince !== currentSince(before.employment ?? {})) throw new ApiError(409, 'Der Vertrag wurde inzwischen an anderer Stelle geändert. Bitte die Seite neu laden und die Änderung noch einmal eintragen.');
   // a form that knows nothing of earlier contracts does not remove them
   if (b.employment && !b.employment.earlier && before.employment?.earlier) b.employment.earlier = before.employment.earlier as z.infer<typeof employmentSchema>['earlier'];
   const sets: string[] = [];

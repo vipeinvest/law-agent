@@ -35,7 +35,7 @@ describe('a contract that changes on a day', () => {
   it('leaves open months before that day as they were', async () => {
     const u = await b.addUser('employee', 'Tina Teilzeit', full as never);
     const before = [await month(u, 9), await month(u, 10)].map((s) => [s.targetMinutes, s.balanceEndMinutes]);
-    expect((await save(u, changeFrom(full, part, '2026-11-01')!)).status).toBe(200);
+    expect((await save(u, changeFrom(full, part, '2026-11-01'))).status).toBe(200);
     expect([await month(u, 9), await month(u, 10)].map((s) => [s.targetMinutes, s.balanceEndMinutes])).toEqual(before);
     const november = await month(u, 11);
     expect(november.targetMinutes).toBe(21 * 240);
@@ -59,10 +59,25 @@ describe('a contract that changes on a day', () => {
     expect((await b.user(u)).employment.earlier).toBeUndefined();
   });
 
+  it('an earlier contract without work days has those of the company, as before', async () => {
+    const u = await b.addUser('employee', 'Otto Ohnetage', { ...full, workDays: [] } as never);
+    const before = (await month(u, 10)).targetMinutes;
+    await save(u, changeFrom({ ...full, workDays: [] }, part, '2026-12-01'));
+    expect((await month(u, 10)).targetMinutes).toBe(before);
+  });
+
+  it('a form opened before the last change does not undo it', async () => {
+    const u = await b.addUser('employee', 'Alma Altertab', changeFrom(full, part, '2026-11-01') as never);
+    const patch = (contractSince: string | null) => b.call(users.PATCH, { method: 'PATCH', body: { id: u, name: 'Alma Neu', employment: { ...full, earlier: [] }, contractSince } });
+    expect((await patch(null)).status).toBe(409);
+    expect((await b.user(u)).employment.earlier).toHaveLength(1);
+    expect((await patch('2026-11-01')).status).toBe(200);
+  });
+
   it('the preview counts with the day as well', async () => {
     const u = await b.addUser('employee', 'Vera Vorschau', full as never);
     const show = async (employment: object) => (await b.call(preview.POST, { body: { id: u, employment } })).body;
-    const future = await show(changeFrom(full, part, '2099-01-01')!);
+    const future = await show(changeFrom(full, part, '2099-01-01'));
     expect(future.after).toBe(future.before);
     const always = await show(part);
     expect(always.after).toBeGreaterThan(always.before);
@@ -72,7 +87,7 @@ describe('a contract that changes on a day', () => {
     const u = await b.addUser('employee', 'Fritz Freigabe', full as never);
     await approvePeriod(b.db, await b.session(owner), { id: null, email: 'test', ip: null }, u, 2026, 9);
     const before = (await month(u, 9)).targetMinutes;
-    await save(u, changeFrom(full, part, '2026-09-10')!);
+    await save(u, changeFrom(full, part, '2026-09-10'));
     expect((await month(u, 9)).targetMinutes).toBe(before);
     expect((await month(u, 10)).targetMinutes).toBe(22 * 240);
   });

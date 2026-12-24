@@ -1,6 +1,6 @@
 /** Target, holiday and absence of a single day – shared by the month calculation and the vacation account. Pure functions. */
 import type { Absence, AbsenceType, Employment, ISODate, OrgRules } from './types';
-import { contractOn } from './contract';
+import { contractNo, contractOn, sameContract } from './contract';
 import { holidayMap, yearsInRange, type Holiday } from './holidays';
 import { addDays, compareISODate, eachDay, isoWeekday, weekStart } from './time';
 
@@ -91,8 +91,12 @@ function baseMinutesOf(date: ISODate, person: Employment, absences: Map<ISODate,
   const awayUnplanned = (d: ISODate) => !planned?.[d] && absences.has(d) && isEmployed(emp, d) && dailyTargetMinutes(contractOn(person, d), isoWeekday(d)) > 0;
   if (!awayUnplanned(date)) return 0;
   const monday = weekStart(date);
-  const week = Array.from(eachDay(monday, addDays(monday, 6)));
-  const open = emp.workDays.length - week.filter((d) => planned?.[d]).length;
+  // a new contract starts with its own days: shifts and days off under another one before do not use them up. The other
+  // way round nothing is left out, so a change never alters the days before it.
+  const counts = (d: ISODate) => contractNo(person, d) >= contractNo(person, date) || sameContract(contractOn(person, d), emp);
+  const all = Array.from(eachDay(monday, addDays(monday, 6)));
+  const week = all.filter(counts);
+  const open = emp.workDays.length - all.filter((d) => !counts(d) && emp.workDays.includes(isoWeekday(d))).length - week.filter((d) => planned?.[d]).length;
   return week.filter((d) => d < date && awayUnplanned(d)).length < open ? contract : 0;
 }
 

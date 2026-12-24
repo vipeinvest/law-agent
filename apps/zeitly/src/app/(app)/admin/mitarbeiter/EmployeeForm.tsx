@@ -4,7 +4,7 @@ import { useRouter } from 'next/navigation';
 import { Field, Spinner } from '@/components/ui';
 import { HoursInput } from '@/components/HourInputs';
 import { ROLE_LABELS, WEEKDAYS_SHORT } from '@/lib/format';
-import { changeFrom, currentSince, describeContract, sameContract } from '@/domain/contract';
+import { changeFrom, currentSince, replacedBy, describeContract, sameContract } from '@/domain/contract';
 import { formatHoursInput, parseHours } from '@/domain/hours';
 import { formatMinutes, toISODate } from '@/domain/time';
 import { fmtDate } from '@/lib/format';
@@ -37,8 +37,12 @@ export function EmployeeForm({ initial, managers, isOwner, selfId, questionnaire
   const [hours, setHours] = useState({ weekly: formatHoursInput(emp.weeklyMinutes), balance: formatHoursInput(emp.openingBalanceMinutes) });
 
   const since = currentSince(emp);
-  // an account that has not begun yet has no past to keep
-  const asksFrom = !!v.id && emp.recordsTime !== false && (saved.trackingStart || saved.startDate || '') < today && !sameContract(saved, { ...emp, weeklyMinutes: parseHours(hours.weekly) ?? emp.weeklyMinutes });
+  const asksFrom = !!v.id && emp.recordsTime !== false && !sameContract(saved, { ...emp, weeklyMinutes: parseHours(hours.weekly) ?? emp.weeklyMinutes });
+  // an account that has not begun yet has no past to keep: then the new contract applies from its start, if nothing else is chosen
+  const begins = emp.trackingStart || emp.startDate || '';
+  const mode = valid.mode ?? (begins >= today ? 'always' : null);
+  const removed = (saved.earlier?.length ?? 0) !== (emp.earlier?.length ?? 0);
+  const replaced = mode === 'from' && valid.date ? replacedBy(saved, valid.date) : [];
 
   function refuse(id: string, text: string) {
     setMsg({ ok: false, text });
@@ -76,16 +80,18 @@ export function EmployeeForm({ initial, managers, isOwner, selfId, questionnaire
     if (openingBalanceMinutes === null || Math.abs(openingBalanceMinutes) > 60000) return refuse('e-ob', 'Nicht gespeichert: Bitte beim Startsaldo Stunden angeben, z. B. 12,5 oder -3. Ohne Übertrag 0.');
     let contract: Employment = { ...emp, weeklyMinutes };
     if (asksFrom) {
-      if (!valid.mode || (valid.mode === 'from' && !valid.date)) return refuse(valid.mode ? 'e-from' : 'e-from-day', 'Nicht gespeichert: Bitte angeben, ab wann der neue Vertrag gilt.');
-      const changed = valid.mode === 'from' ? changeFrom({ ...saved, earlier: emp.earlier }, contract, valid.date) : contract;
-      if (!changed) return refuse('e-from', `Nicht gespeichert: Ab ${fmtDate(since!)} ist schon ein anderer Vertrag eingetragen. Wähle einen späteren Tag oder entferne zuerst den Eintrag darüber.`);
-      contract = changed;
+      if (!mode || (mode === 'from' && !valid.date)) return refuse(mode ? 'e-from' : 'e-from-day', 'Nicht gespeichert: Bitte angeben, ab wann der neue Vertrag gilt.');
+      if (mode === 'from') {
+        if (removed) return refuse('e-from', 'Nicht gespeichert: Du hast auch einen früheren Vertrag entfernt. Bitte lade die Seite neu und mache beides nacheinander, sonst ist unklar, was für die Zeit davor gilt.');
+        if (valid.date > '2100-01-01' || valid.date < (emp.startDate || '2000-01-01')) return refuse('e-from', `Nicht gespeichert: Bitte prüfe den Tag, ab dem der neue Vertrag gilt${emp.startDate ? `. Er liegt vor dem Eintritt am ${fmtDate(emp.startDate)} oder ist kein sinnvolles Datum` : ''}.`);
+        contract = changeFrom(saved, contract, valid.date);
+      }
     }
     setBusy(true);
     setMsg(null);
     const employment = { ...contract, earlier: contract.earlier ?? [], openingBalanceMinutes, startDate: emp.startDate || null, endDate: emp.endDate || null, trackingStart: emp.trackingStart || null };
     if (v.id && !(await balanceChangeWanted(v.id, employment))) return setBusy(false);
-    const body = { ...(v.id ? { id: v.id, active: v.active } : { sendInvite, sendOnboarding }), email: v.email, name: v.name, role: v.role, personnelNo: v.personnelNo || null, managerId: v.managerId || null, employment };
+    const body = { ...(v.id ? { id: v.id, active: v.active, contractSince: currentSince(saved) } : { sendInvite, sendOnboarding }), email: v.email, name: v.name, role: v.role, personnelNo: v.personnelNo || null, managerId: v.managerId || null, employment };
     const res = await fetch('/api/admin/users', { method: v.id ? 'PATCH' : 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null);
     if (!res) {
       setBusy(false);
@@ -244,12 +250,14 @@ export function EmployeeForm({ initial, managers, isOwner, selfId, questionnaire
           </p>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <label className="flex items-center gap-2 min-h-[2.75rem]">
-              <input id="e-from-day" type="radio" name="valid" checked={valid.mode === 'from'} onChange={() => setValid({ ...valid, mode: 'from' })} /> Ab diesem Tag, vorher bleibt alles wie bisher:
+              <input id="e-from-day" type="radio" name="valid" checked={mode === 'from'} onChange={() => setValid({ ...valid, mode: 'from' })} /> Ab diesem Tag, vorher bleibt alles wie bisher:
             </label>
-            <input id="e-from" type="date" aria-label="Neuer Vertrag gilt ab" className="input !w-auto" min={since ?? undefined} value={valid.date} onChange={(e) => setValid({ mode: 'from', date: e.target.value })} />
+            <input id="e-from" type="date" aria-label="Neuer Vertrag gilt ab" className="input !w-auto" value={valid.date} onChange={(e) => setValid({ mode: 'from', date: e.target.value })} />
           </div>
+          {replaced.length > 0 && <p className="text-amber-800">Dadurch entfällt der bisherige Vertrag ab {replaced.map((d) => fmtDate(d)).join(' und ab ')}.</p>}
           <label className="flex items-center gap-2 min-h-[2.75rem]">
-            <input type="radio" name="valid" checked={valid.mode === 'always'} onChange={() => setValid({ ...valid, mode: 'always' })} /> Korrektur: Die bisherige Angabe war falsch{since ? `, auch für die Zeit seit ${fmtDate(since)}` : ' (gilt auch rückwirkend)'}
+            <input type="radio" name="valid" checked={mode === 'always'} onChange={() => setValid({ mode: 'always', date: '' })} />{' '}
+            {begins >= today ? `Von Beginn an: Das Zeitkonto startet erst am ${fmtDate(begins)}` : `Korrektur: Die bisherige Angabe war falsch${since ? `, auch für die Zeit seit ${fmtDate(since)}` : ' (gilt auch rückwirkend)'}`}
           </label>
           {emp.workDays.length !== saved.workDays.length && <p className="mt-1 text-amber-800">Die Zahl der Arbeitstage ändert sich. Bitte prüfe auch den Urlaubsanspruch, er wird nicht umgerechnet.</p>}
           <p className="mt-1 text-muted">Freigegebene Monate ändern sich in keinem Fall.</p>

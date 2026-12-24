@@ -29,7 +29,7 @@ import type {
 } from './types';
 import { contractOn } from './contract';
 import { holidayMap, yearsInRange, type Holiday } from './holidays';
-import { ABSENCE_TYPES, absencesOf, balanceOf, expandAbsences, workdayOf } from './workday';
+import { ABSENCE_TYPES, absencesOf, balanceOf, dailyTargetMinutes, expandAbsences, isEmployed, workdayOf } from './workday';
 import {
   addDays,
   compareISODate,
@@ -424,7 +424,9 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary {
       w.violations.push(v('WEEKLY_MAX_EXCEEDED', 'error', lastDay, `Wochenarbeitszeit ${formatMinutes(w.workedMinutes)} h überschreitet ${formatMinutes(rules.maxWeeklyMinutes)} h.`, 'AZG § 9 Abs 1', { minutes: w.workedMinutes - rules.maxWeeklyMinutes }));
     }
     // in a week with a change of contract, the hours of both contracts together are the week's
-    if (w.days.some((d) => contractOn(emp, d.date).weeklyMinutes < rules.fullTimeWeeklyMinutes)) {
+    // a contract that begins on a free day or after somebody left has no part in the week yet
+    const inUse = w.days.filter((d) => isEmployed(emp, d.date) && (d.workedMinutes > 0 || dailyTargetMinutes(contractOn(emp, d.date), d.weekday) > 0));
+    if ((inUse.length ? inUse : w.days).some((d) => contractOn(emp, d.date).weeklyMinutes < rules.fullTimeWeeklyMinutes)) {
       const totalOT = dailyOT + w.overtimeMinutes;
       // days off count as if they had been worked, so a week with a holiday gives the same extra hours as one without
       const nonOT = Math.max(0, w.workedMinutes - totalOT) + w.days.reduce((s, d) => s + contractByDay.get(d.date)!.off, 0);
@@ -470,11 +472,12 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary {
     if (emp.azgExempt || !firstRecord || firstRecord > addDays(first, 6)) continue;
     let total = w.workedMinutes;
     for (let i = 1; i <= 16; i++) total += workedByWeek.get(addDays(monday, -7 * i)) ?? 0;
-    let absent = 0;
+    const absentByWeek = new Map<ISODate, number>(); // share of each week, never more than the whole
     for (const d of eachDay(first, addDays(monday, 6))) {
       const day = absenceByDay.has(d) ? workdayOf(d, emp, holidays.get(d), absenceByDay, input.plannedMinutes) : null;
-      for (const a of day?.baseMinutes ? day.absences : []) if (a.type === 'vacation' || a.type === 'sick') absent += a.portion / contractOn(emp, d).workDays.length;
+      for (const a of day?.baseMinutes ? day.absences : []) if (a.type === 'vacation' || a.type === 'sick') absentByWeek.set(weekStart(d), Math.min(1, (absentByWeek.get(weekStart(d)) ?? 0) + a.portion / contractOn(emp, d).workDays.length));
     }
+    const absent = Array.from(absentByWeek.values()).reduce((s, x) => s + x, 0);
     const avg = absent < 16 ? total / (17 - absent) : 0;
     if (avg > rules.avgWeeklyMinutes17w) {
       w.violations.push(v('AVG_17W_EXCEEDED', 'warn', addDays(monday, 6), `Durchschnittliche Wochenarbeitszeit ${formatMinutes(Math.round(avg))} h über 17 Wochen überschreitet ${formatMinutes(rules.avgWeeklyMinutes17w)} h.`, 'AZG § 9 Abs 4'));

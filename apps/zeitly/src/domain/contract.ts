@@ -32,15 +32,26 @@ export function currentSince(emp: Pick<Employment, 'earlier'>): ISODate | null {
 const key = (t: ContractTerms) => JSON.stringify([t.weeklyMinutes, [...t.workDays].sort(), t.dailyPattern ?? {}, !!t.gleitzeit, !!t.allIn, t.targetMode ?? 'contract']);
 export const sameContract = (a: ContractTerms, b: ContractTerms) => key(a) === key(b);
 
+/** Which contract applies on a day: days with the same number have the same one. */
+export function contractNo(emp: Employment, date: ISODate): number {
+  const i = (emp.earlier ?? []).findIndex((e) => date <= e.until);
+  return i < 0 ? (emp.earlier?.length ?? 0) : i;
+}
+
 /**
- * `next` replaces the contract from a day on; the one before stays for the time before. Null when a contract already
- * begins after that day: it would have to be removed first.
+ * `next` applies from a day on and replaces every contract that begins on that day or later; the time before keeps the
+ * contracts it had. From the hire date on there is no time before.
  */
-export function changeFrom(before: Employment, next: Employment, from: ISODate): Employment | null {
-  const since = currentSince(before);
-  if (since && from < since) return null;
-  if (from === since || (before.startDate && from <= before.startDate)) return { ...next, earlier: before.earlier };
-  return { ...next, earlier: [...(before.earlier ?? []), { ...termsOf(before), until: addDays(from, -1) }] };
+export function changeFrom(before: Employment, next: Employment, from: ISODate): Employment {
+  const earlier = (before.earlier ?? []).filter((e) => e.until < from);
+  const lastDay = addDays(from, -1);
+  if (!(next.startDate && from <= next.startDate) && earlier.at(-1)?.until !== lastDay) earlier.push({ ...termsOf(contractOn(before, lastDay)), until: lastDay });
+  return { ...next, earlier: earlier.length ? earlier : undefined };
+}
+
+/** First days of the contracts that a new one from this day on would replace. */
+export function replacedBy(emp: Pick<Employment, 'earlier'>, from: ISODate): ISODate[] {
+  return (emp.earlier ?? []).map((e) => addDays(e.until, 1)).filter((d) => d >= from);
 }
 
 const DAYS = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];

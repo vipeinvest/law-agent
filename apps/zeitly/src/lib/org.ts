@@ -79,7 +79,8 @@ export function orgTheme(org: Pick<OrgRow, 'theme' | 'name'>): OrgTheme {
 export function userEmployment(u: Pick<UserRow, 'employment'>, rules?: OrgRules): Employment {
   const base: Employment = { ...DEFAULT_EMPLOYMENT, workDays: rules?.defaultWorkDays ?? DEFAULT_EMPLOYMENT.workDays, weeklyMinutes: rules?.normalWeeklyMinutes ?? DEFAULT_EMPLOYMENT.weeklyMinutes };
   const e = u.employment || {};
-  return { ...base, ...e, workDays: Array.isArray(e.workDays) && e.workDays.length ? e.workDays : base.workDays };
+  const workDays = (days: unknown) => (Array.isArray(days) && days.length ? (days as number[]) : base.workDays);
+  return { ...base, ...e, workDays: workDays(e.workDays), ...(e.earlier ? { earlier: e.earlier.map((x) => ({ ...x, workDays: workDays(x.workDays) })) } : {}) };
 }
 
 export async function getOrgById(db: DbClient, id: string): Promise<OrgRow | null> {
