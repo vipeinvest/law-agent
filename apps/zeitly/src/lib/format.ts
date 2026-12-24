@@ -32,6 +32,11 @@ export function fmtDateTime(iso: string | null | undefined, timeZone = 'Europe/V
   return new Intl.DateTimeFormat('de-AT', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone }).format(new Date(iso));
 }
 
+/** One figure before and after: "Soll 176:00 → 132:00". */
+export function fmtChange(d: { field: string; label: string; unit: 'min' | 'days'; stored: number; recalculated: number }): string {
+  const f = (n: number) => (d.unit === 'days' ? `${n} T` : fmtH(n, d.field.startsWith('balance')));
+  return `${d.label} ${f(d.stored)} → ${f(d.recalculated)}`;
+}
 export function fmtH(min: number, sign = false): string {
   return formatMinutes(min, { sign }) + ' h';
 }

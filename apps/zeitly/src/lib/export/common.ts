@@ -3,7 +3,8 @@ import type { DbClient } from '@/db/client';
 import type { Session } from '../auth';
 import { fmtDateTime } from '../format';
 import { evaluateUserMonth, type EvaluatedPeriod } from '../period';
-import { visibleUsers, type ProjectRow } from '../repo';
+import { visibleUsersBetween, type ProjectRow } from '../repo';
+import { monthRange } from '@/domain/time';
 
 /** One person's month as shown and exported; closed months carry the approved names, contract and project labels. */
 export type EmployeeMonth = EvaluatedPeriod;
@@ -14,9 +15,10 @@ export interface OrgMonth {
   employees: EmployeeMonth[];
 }
 
-/** Evaluate all employees visible to the viewer for one month (employees with a time-recording role only). */
+/** Evaluate all employees visible to the viewer for one month (time-recording roles only), including people who left since. */
 export async function evaluateOrgMonth(db: DbClient, s: Session, year: number, month: number, userIds?: string[]): Promise<OrgMonth> {
-  const users = (await visibleUsers(db, s.user)).filter((u) => u.role !== 'payroll' && (!userIds || userIds.includes(u.id)));
+  const { from, to } = monthRange(year, month);
+  const users = (await visibleUsersBetween(db, s.user, from, to)).filter((u) => u.role !== 'payroll' && (!userIds || userIds.includes(u.id)));
   const employees: EmployeeMonth[] = [];
   for (const user of users) employees.push(await evaluateUserMonth(db, s.org, user, year, month));
   return { year, month, employees };

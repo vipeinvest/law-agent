@@ -47,6 +47,23 @@ it('the balance keeps the months whose records were deleted after the retention 
   expect((await evaluateUserMonth(b.db, await b.org(), await b.user(eva), lastYear + 1, 4)).summary.balanceStartMinutes).toBe(before.balanceStartMinutes + 10);
 });
 
+it('an opening balance corrected after the deletion still counts, also after a second run', async () => {
+  const ida = await b.addUser('employee', 'Ida Lang', { startDate: `${lastYear}-10-01`, weeklyMinutes: 0, openingBalanceMinutes: 60 });
+  await closedMonth(ida, lastYear, 11, '10:00');
+  // December stays open: January was approved with what it added then
+  await b.entry(ida, `${lastYear}-12-10`, '08:00', '08:20', 0);
+  await closedMonth(ida, lastYear + 1, 1, '08:30');
+  const feb = async () => (await evaluateUserMonth(b.db, await b.org(), await b.user(ida), lastYear + 1, 2)).summary;
+  expect((await feb()).balanceStartMinutes).toBe(60 + 120 + 20 + 30);
+  await runRetention(b.db, b.orgId, actor());
+  expect((await feb()).balanceStartMinutes).toBe(230);
+  await b.db.query(`update zt_users set employment = employment || '{"openingBalanceMinutes":100}' where id = $1`, [ida]);
+  expect((await feb()).balanceStartMinutes).toBe(270);
+  expect((await feb()).balanceCorrectionMinutes).toBe(40);
+  await runRetention(b.db, b.orgId, actor());
+  expect((await feb()).balanceStartMinutes).toBe(270);
+});
+
 it('anonymising a former employee also covers the months stored with their approval', async () => {
   const max = await b.addUser('employee', 'Max Weggang', { startDate: `${lastYear}-10-01`, endDate: `${lastYear}-12-31`, weeklyMinutes: 0 });
   const id = await b.entry(max, `${lastYear + 1}-01-10`, '08:00', '10:00');

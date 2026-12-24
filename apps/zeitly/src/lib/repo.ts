@@ -111,14 +111,31 @@ export async function getUser(db: DbClient, orgId: string, id: string): Promise<
   return rows[0] ?? null;
 }
 /** Users visible to a manager: direct reports (and everyone for admins). */
-export async function visibleUsers(db: DbClient, viewer: UserRow): Promise<UserRow[]> {
-  if (viewer.role === 'owner' || viewer.role === 'admin' || viewer.role === 'payroll') return listUsers(db, viewer.org_id);
+export async function visibleUsers(db: DbClient, viewer: UserRow, opts: { includeInactive?: boolean } = {}): Promise<UserRow[]> {
+  if (viewer.role === 'owner' || viewer.role === 'admin' || viewer.role === 'payroll') return listUsers(db, viewer.org_id, opts);
   if (viewer.role === 'manager') {
-    const { rows } = await db.query<UserRow>(`select * from zt_users where org_id = $1 and deleted_at is null and active and (manager_id = $2 or id = $2) order by name`, [viewer.org_id, viewer.id]);
+    const { rows } = await db.query<UserRow>(`select * from zt_users where org_id = $1 and deleted_at is null ${opts.includeInactive ? '' : 'and active'} and (manager_id = $2 or id = $2) order by name`, [viewer.org_id, viewer.id]);
     return rows;
   }
   return [viewer];
 }
+/**
+ * Visible users who belong to the days from..to: everyone active, and people who left as long as the days hold
+ * something of them (month closed, booking, absence) or lie before the end of their employment.
+ */
+export async function visibleUsersBetween(db: DbClient, viewer: UserRow, from: ISODate, to: ISODate): Promise<UserRow[]> {
+  const users = await visibleUsers(db, viewer, { includeInactive: true });
+  if (users.every((u) => u.active)) return users;
+  const { rows } = await db.query<{ user_id: string }>(
+    `select user_id from zt_periods where org_id = $1 and (year * 100 + month) between $4 and $5
+     union select user_id from zt_time_entries where org_id = $1 and deleted_at is null and date between $2 and $3
+     union select user_id from zt_absences where org_id = $1 and deleted_at is null and status = 'approved' and date_from <= $3 and date_to >= $2`,
+    [viewer.org_id, from, to, yearMonth(from), yearMonth(to)],
+  );
+  const present = new Set(rows.map((r) => r.user_id));
+  return users.filter((u) => u.active || present.has(u.id) || (!!u.employment?.endDate && u.employment.endDate >= from && (u.employment.startDate ?? '') <= to));
+}
+const yearMonth = (d: ISODate) => Number(d.slice(0, 4)) * 100 + Number(d.slice(5, 7));
 
 // ---------- projects ----------
 export async function listProjects(db: DbClient, orgId: string, onlyActive = true): Promise<ProjectRow[]> {
@@ -232,8 +249,7 @@ export async function getPeriod(db: DbClient, orgId: string, userId: string, yea
 }
 /** Period rows of all months touched by the days from..to. */
 export async function listPeriodsBetween(db: DbClient, orgId: string, userId: string, from: ISODate, to: ISODate): Promise<PeriodRow[]> {
-  const ym = (d: ISODate) => Number(d.slice(0, 4)) * 100 + Number(d.slice(5, 7));
-  const { rows } = await db.query<PeriodRow>(`select ${PERIOD_COLS} from zt_periods where org_id = $1 and user_id = $2 and (year * 100 + month) between $3 and $4 order by year, month`, [orgId, userId, ym(from), ym(to)]);
+  const { rows } = await db.query<PeriodRow>(`select ${PERIOD_COLS} from zt_periods where org_id = $1 and user_id = $2 and (year * 100 + month) between $3 and $4 order by year, month`, [orgId, userId, yearMonth(from), yearMonth(to)]);
   return rows;
 }
 export function isLockedStatus(status: PeriodRow['status'] | undefined | null): boolean {

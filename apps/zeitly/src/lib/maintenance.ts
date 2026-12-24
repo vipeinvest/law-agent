@@ -1,6 +1,9 @@
 import 'server-only';
 import type { DbClient } from '@/db/client';
 import { audit, type AuditActor } from './audit';
+import { inTx, lockUsers } from './locks';
+import { orgRules, userEmployment, type OrgRow, type UserRow } from './org';
+import { balanceAtStart, type HistoryCut } from './period';
 import { anonymizeSnapshot, type PeriodSnapshot } from './snapshot';
 
 /** Löschkonzept – automatisierte Fristen (siehe deliverables/zeitly/04_Loesch_und_Aufbewahrungskonzept). */
@@ -67,9 +70,36 @@ export async function retentionPreview(db: DbClient, orgId: string): Promise<Ret
   };
 }
 
+/**
+ * Remembers for everyone whose records are about to be deleted with which balance the first month left starts, so
+ * that the time account goes on from there.
+ */
+async function keepBalances(db: DbClient, orgId: string, cutoffDate: string): Promise<void> {
+  const { rows: users } = await db.query<UserRow>(
+    `select u.* from zt_users u where u.org_id = $1 and u.deleted_at is null and (
+       exists (select 1 from zt_periods p where p.user_id = u.id and make_date(p.year, p.month, 1) <= $2::date)
+       or exists (select 1 from zt_time_entries e where e.user_id = u.id and e.date <= $2::date)
+       or exists (select 1 from zt_absences a where a.user_id = u.id and a.date_to <= $2::date))`,
+    [orgId, cutoffDate],
+  );
+  if (!users.length) return;
+  await lockUsers(db, users.map((u) => u.id));
+  const { rows: orgs } = await db.query<OrgRow>(`select * from zt_orgs where id = $1`, [orgId]);
+  const year = Number(cutoffDate.slice(0, 4)) + 1;
+  for (const u of users) {
+    const cut: HistoryCut = { year, month: 1, balance: await balanceAtStart(db, orgs[0], u, year, 1), openingBalance: userEmployment(u, orgRules(orgs[0])).openingBalanceMinutes };
+    await db.query(`update zt_users set history_cut = $2 where id = $1`, [u.id, JSON.stringify(cut)]);
+  }
+}
+
 /** Löschlauf: Buchungen/Abwesenheiten/Protokoll vor dem Stichtag löschen, ausgeschiedene Mitarbeiter anonymisieren. */
 export async function runRetention(db: DbClient, orgId: string, actor: AuditActor): Promise<{ deletedEntries: number; deletedAbsences: number; deletedAudit: number; anonymized: number; cutoffDate: string }> {
+  return inTx(db, (c) => deleteExpired(c, orgId, actor));
+}
+
+async function deleteExpired(db: DbClient, orgId: string, actor: AuditActor): Promise<{ deletedEntries: number; deletedAbsences: number; deletedAudit: number; anonymized: number; cutoffDate: string }> {
   const preview = await retentionPreview(db, orgId);
+  await keepBalances(db, orgId, preview.cutoffDate);
   const del = async (sql: string, params: unknown[]) => (await db.query<{ n: number }>(`with d as (${sql} returning 1) select count(*)::int as n from d`, params)).rows[0]?.n ?? 0;
   const deletedEntries = await del(`delete from zt_time_entries where org_id = $1 and date <= $2::date`, [orgId, preview.cutoffDate]);
   const deletedAbsences = await del(`delete from zt_absences where org_id = $1 and date_to <= $2::date`, [orgId, preview.cutoffDate]);

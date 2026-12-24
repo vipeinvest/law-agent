@@ -298,7 +298,8 @@ function confirmationLines(e: EvaluatedPeriod): string[] {
   const out: string[] = [];
   if (submission?.by === 'employee') {
     out.push(`Elektronisch bestätigt durch ${submission.name ?? e.user.name} am ${fmtDateTime(period.submitted_at, tz)}${released ? `; ${released}` : ''}.`);
-    if (e.changedAfterSubmission) out.push('Nach der Bestätigung geändert: Der Arbeitgeber hat die Aufzeichnungen seither korrigiert.');
+    if (e.changedAfterSubmission) out.push('Nach der Bestätigung geändert: Buchungen oder Abwesenheiten wurden seither korrigiert.');
+    if (e.recalculatedAfterSubmission) out.push('Soll, Gutschriften oder Summen seit der Bestätigung neu berechnet (Vertrag, Dienstplan oder Einstellungen geändert).');
   } else if (submission) {
     out.push(`Eingereicht am ${submission.by === 'employer' ? `${fmtDateTime(period.submitted_at, tz)} durch ${submission.name ?? 'den Arbeitgeber'}` : `${fmtDateTime(period.submitted_at, tz)} (einreichende Person nicht aufgezeichnet)`}${released ? `; ${released}` : ''}.`);
   } else if (released) {

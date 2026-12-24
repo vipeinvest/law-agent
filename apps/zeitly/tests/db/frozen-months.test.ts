@@ -224,6 +224,63 @@ describe('balance carry-over', () => {
   });
 });
 
+describe('master data corrected after an approval', () => {
+  const open = async (u: string, month: number) => (await evaluateUserMonth(b.db, await b.org(), await b.user(u), 2026, month)).summary;
+  const edit = async (u: string, patch: Record<string, unknown>) => {
+    await b.as(admin);
+    const { employment } = await b.user(u);
+    expect((await b.call(usersRoute.PATCH, { method: 'PATCH', body: { id: u, employment: { ...employment, ...patch } } })).status).toBe(200);
+  };
+
+  it('a new opening balance reaches the next open month, with or without an earlier start date', async () => {
+    for (const patch of [{}, { startDate: '2024-03-01' }]) {
+      const u = await b.addUser('employee', 'Olaf Anfang', { startDate: '2026-10-01' });
+      await approve(u, 2026, 10);
+      const before = (await open(u, 11)).balanceStartMinutes;
+      await edit(u, { openingBalanceMinutes: 600, ...patch });
+      expect((await open(u, 11)).balanceStartMinutes).toBe(before + 600);
+      expect((await open(u, 11)).balanceCorrectionMinutes).toBe(600);
+    }
+  });
+
+  it('a start date entered later does not change the balance, a later opening balance does', async () => {
+    const u = await b.addUser('employee', 'Olga Ohne', { startDate: undefined });
+    await b.db.query(`update zt_users set created_at = '2026-10-01T08:00:00Z' where id = $1`, [u]);
+    await approve(u, 2026, 10);
+    const before = (await open(u, 11)).balanceStartMinutes;
+    await edit(u, { startDate: '2019-01-07' });
+    expect((await open(u, 11)).balanceStartMinutes).toBe(before);
+    await approve(u, 2026, 11);
+    await edit(u, { openingBalanceMinutes: 1200 });
+    expect((await open(u, 12)).balanceCorrectionMinutes).toBe(1200);
+  });
+});
+
+describe('people who left', () => {
+  it('stay in every export of the months they have records in, and in no other', async () => {
+    const boss = await b.addUser('manager', 'Lea Leitung');
+    const u = await b.addUser('employee', 'Eva Ehemalig', { startDate: '2026-06-01' }, boss);
+    const other = await b.addUser('employee', 'Fremd Ehemalig', { startDate: '2026-06-01' }, manager);
+    await b.entry(u, '2026-06-03', '08:00', '12:00');
+    await b.entry(u, '2026-07-01', '08:00', '12:00');
+    await approve(u, 2026, 6);
+    await approve(other, 2026, 6);
+    const names = async (month: number, by = admin) => (await evaluateOrgMonth(b.db, await b.session(by), 2026, month)).employees.map((e) => e.user.name).filter((n) => n.includes('Ehemalig'));
+    const before = await everyView(u, 2026, 6);
+    await b.as(admin);
+    for (const id of [u, other]) expect((await b.call(usersRoute.PATCH, { method: 'PATCH', body: { id, active: false } })).status).toBe(200);
+    expect(await everyView(u, 2026, 6)).toEqual(before);
+    expect(await names(6)).toEqual(['Eva Ehemalig', 'Fremd Ehemalig']);
+    expect(await names(6, boss)).toEqual(['Eva Ehemalig']); // a manager sees the own team only
+    expect(await names(7)).toEqual(['Eva Ehemalig']); // booked, not closed yet
+    expect(await names(8)).toEqual([]);
+    // with an end date on record the last month is complete even without bookings
+    await b.db.query(`update zt_users set employment = employment || '{"endDate":"2026-08-14"}' where id = $1`, [u]);
+    expect(await names(8)).toEqual(['Eva Ehemalig']);
+    expect(await names(9)).toEqual([]);
+  });
+});
+
 describe('who confirmed the month', () => {
   const pdfOf = async (userId: string, month: number, all = false) => {
     await b.as(admin);
@@ -321,7 +378,7 @@ describe('absences of an approved month', () => {
       await b.as(by);
       return b.call(absences.POST, { body });
     };
-    const pending = (await add(u, { dateFrom: '2026-10-19', dateTo: '2026-10-20', type: 'vacation' })).body.absence.id;
+    const taken = (await add(manager, { userId: u, dateFrom: '2026-10-19', dateTo: '2026-10-20', type: 'vacation' })).body.absence.id;
     const spanning = (await add(manager, { userId: u, dateFrom: '2026-09-29', dateTo: '2026-10-02', type: 'vacation' })).body.absence.id;
     await approve(u, 2026, 10);
     const before = await everyView(u, 2026, 10);
@@ -336,8 +393,8 @@ describe('absences of an approved month', () => {
     }
     for (const by of [manager, admin]) {
       await b.as(by);
-      for (const status of ['approved', 'rejected']) expect((await b.call(absenceById.PATCH, { method: 'PATCH', params: { id: pending }, body: { status } })).status).toBe(409);
-      for (const id of [pending, spanning]) expect((await b.call(absenceById.DELETE, { method: 'DELETE', params: { id } })).status).toBe(409);
+      for (const status of ['approved', 'rejected']) expect((await b.call(absenceById.PATCH, { method: 'PATCH', params: { id: taken }, body: { status } })).status).toBe(409);
+      for (const id of [taken, spanning]) expect((await b.call(absenceById.DELETE, { method: 'DELETE', params: { id } })).status).toBe(409);
     }
     expect(await everyView(u, 2026, 10)).toEqual(before);
     // the open months still accept absences

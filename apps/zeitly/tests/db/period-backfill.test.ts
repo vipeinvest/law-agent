@@ -136,6 +136,32 @@ describe('migration of existing months', () => {
   });
 });
 
+describe('migration after an earlier retention run', () => {
+  it('starts the time account with the first month left', async () => {
+    const db = await createDb({ kind: 'pglite' });
+    for (const m of MIGRATIONS.filter((x) => x.name < '0003')) await db.exec(m.sql);
+    const id = async (sql: string, p: unknown[] = []) => (await db.query<{ id: string }>(sql, p)).rows[0].id;
+    const company = (slug: string) => id(`insert into zt_orgs (slug, name) values ($1,$1) returning id`, [slug]);
+    const person = (org: string, name: string, startDate: string) => id(`insert into zt_users (org_id, email, name, role, employment) values ($1,$2,$2,'employee',$3) returning id`, [org, `${name}@example.at`, JSON.stringify({ startDate, openingBalanceMinutes: 60 })]);
+    const month = (org: string, user: string, year: number, start: number) => db.query(`insert into zt_periods (org_id, user_id, year, month, status, balance_start, balance_end) values ($1,$2,$3,1,'approved',$4,$4 + 10)`, [org, user, year, start]);
+    const [cleaned, other] = [await company('gelöscht'), await company('ohne')];
+    await db.query(`insert into zt_audit_log (org_id, action, entity, after) values ($1,'retention.run','org','{"cutoffDate":"2018-12-31"}')`, [cleaned]);
+    const users = { cut: await person(cleaned, 'cut', '2015-03-01'), later: await person(cleaned, 'later', '2020-01-01'), none: await person(other, 'none', '2015-03-01') };
+    await month(cleaned, users.cut, 2020, 480);
+    await month(cleaned, users.cut, 2019, 300);
+    await month(cleaned, users.later, 2020, 60);
+    await month(other, users.none, 2019, 60);
+    const run = async () => {
+      for (const m of MIGRATIONS.filter((x) => x.name.startsWith('0003'))) await db.exec(m.sql);
+      return Object.fromEntries((await db.query<{ name: string; history_cut: unknown }>(`select name, history_cut from zt_users`)).rows.map((r) => [r.name.split('@')[0], r.history_cut]));
+    };
+    const expected = { cut: { year: 2019, month: 1, balance: 300, openingBalance: 60 }, later: null, none: null };
+    expect(await run()).toEqual(expected);
+    expect(await run()).toEqual(expected);
+    await db.close();
+  });
+});
+
 describe('demo data', () => {
   it('has months that were really submitted and approved', async () => {
     const db = await createDb({ kind: 'pglite' });

@@ -3,6 +3,8 @@ import { nextHeadersMock, createBench, type Bench } from '../helpers/app';
 
 vi.mock('next/headers', () => nextHeadersMock());
 
+import * as absences from '@/app/api/absences/route';
+import * as absenceById from '@/app/api/absences/[id]/route';
 import * as shifts from '@/app/api/admin/shifts/route';
 import * as entries from '@/app/api/entries/route';
 import * as entryById from '@/app/api/entries/[id]/route';
@@ -11,6 +13,7 @@ import * as adopt from '@/app/api/plan/adopt/route';
 import * as timer from '@/app/api/timer/route';
 import { toISODate } from '@/domain/time';
 import { evaluateUserMonth } from '@/lib/period';
+import { clockBlocksMonth } from '@/lib/periods';
 import { autoAdoptPlans } from '@/lib/roster';
 
 let b: Bench;
@@ -73,6 +76,131 @@ describe('running clock', () => {
     // no new clock either
     await b.call(timer.POST, { body: { action: 'discard' } });
     expect((await b.call(timer.POST, { body: { action: 'start' } })).status).toBe(409);
+  });
+});
+
+it('a clock concerns the months up to the day it was started', () => {
+  const clock = { started_at: '2026-10-31T23:30:00Z' }; // 1.11., 00:30 in Vienna
+  expect(clockBlocksMonth(clock, 2026, 10, 'Europe/Vienna')).toBe(false);
+  expect(clockBlocksMonth(clock, 2026, 11, 'Europe/Vienna')).toBe(true);
+  expect(clockBlocksMonth(clock, 2026, 12, 'Europe/Vienna')).toBe(true);
+  expect(clockBlocksMonth(null, 2026, 12, 'Europe/Vienna')).toBe(false);
+});
+
+describe('open absence requests', () => {
+  const request = async (u: string, dateFrom: string, dateTo: string) => {
+    await b.as(u);
+    const r = await b.call(absences.POST, { body: { dateFrom, dateTo, type: 'vacation' } });
+    expect(r.status).toBe(201);
+    return r.body.absence.id as string;
+  };
+  const decide = (id: string, status: string) => b.call(absenceById.PATCH, { method: 'PATCH', params: { id }, body: { status } });
+  const withdraw = (id: string) => b.call(absenceById.DELETE, { method: 'DELETE', params: { id } });
+
+  it('have to be decided before the month is approved', async () => {
+    const u = await b.addUser('employee', 'Paula Antrag', { startDate: '2026-10-01' }, manager);
+    const id = await request(u, '2026-11-30', '2026-12-04');
+    await b.as(manager);
+    const r = await period({ action: 'approve', year: 2026, month: 11, userId: u });
+    expect(r.status).toBe(409);
+    expect(r.body.error).toContain('30.11.2026');
+    expect(r.body.error).toContain('4.12.2026');
+    expect((await period({ action: 'approve', year: 2026, month: 10, userId: u })).status).toBe(200); // not touched by the request
+    expect((await decide(id, 'approved')).status).toBe(200);
+    expect((await period({ action: 'approve', year: 2026, month: 11, userId: u })).status).toBe(200);
+  });
+
+  it('can be rejected and withdrawn although the month is closed, but not approved', async () => {
+    const u = await b.addUser('employee', 'Paula Offen', { startDate: '2026-10-01' }, manager);
+    const ids = [await request(u, '2026-11-30', '2026-12-04'), await request(u, '2026-11-10', '2026-11-10')];
+    await b.db.query(`insert into zt_periods (org_id, user_id, year, month, status, approved_at) values ($1,$2,2026,11,'approved', now())`, [b.orgId, u]);
+    const figures = async () => (await evaluateUserMonth(b.db, await b.org(), await b.user(u), 2026, 11)).summary;
+    const before = await figures();
+    await b.as(manager);
+    expect((await decide(ids[0], 'approved')).status).toBe(409);
+    expect((await decide(ids[0], 'rejected')).status).toBe(200);
+    expect((await decide(ids[0], 'approved')).status).toBe(409);
+    await b.as(u);
+    expect((await withdraw(ids[1])).status).toBe(200);
+    expect(await figures()).toEqual(before);
+    // an approved absence is part of the closed month
+    await b.db.query(`update zt_absences set status = 'approved' where id = $1`, [ids[0]]);
+    await b.as(manager);
+    expect((await decide(ids[0], 'rejected')).status).toBe(409);
+    expect((await withdraw(ids[0])).status).toBe(409);
+  });
+});
+
+describe('two calls at the same time', () => {
+  const at = (hoursAgo: number) => new Date(Date.now() - hoursAgo * 3600_000).toISOString();
+
+  it('stopping a clock books once', async () => {
+    const u = await b.addUser('employee', 'Dora Doppel', { startDate: '2026-12-01' }, manager);
+    await clock(u, at(0.5));
+    await b.as(u);
+    const rs = await Promise.all([1, 2, 3].map(() => b.call(timer.POST, { body: { action: 'stop' } })));
+    expect(rs.map((r) => r.status).sort()).toEqual([200, 409, 409]);
+    const first = (await b.db.query<{ n: number }>(`select count(*)::int as n from zt_audit_log where action = 'timer.stop' and entity_id = $1`, [u])).rows[0].n;
+    expect(first).toBe(1);
+  });
+
+  it('starting a clock and ending a break count once', async () => {
+    const u = await b.addUser('employee', 'Dora Start', { startDate: '2026-12-01' }, manager);
+    await b.as(u);
+    const rs = await Promise.all([1, 2].map(() => b.call(timer.POST, { body: { action: 'start' } })));
+    expect(rs.map((r) => r.status).sort()).toEqual([200, 409]);
+    await b.db.query(`update zt_timers set started_at = $2, break_started_at = $3 where user_id = $1`, [u, at(3), at(1)]);
+    const ends = await Promise.all([1, 2].map(() => b.call(timer.POST, { body: { action: 'break_end' } })));
+    expect(ends.map((r) => r.status).sort()).toEqual([200, 409]);
+    expect((await b.db.query<{ break_minutes: number }>(`select break_minutes from zt_timers where user_id = $1`, [u])).rows[0].break_minutes).toBe(60);
+  });
+
+  it('taking over the plan books every shift once', async () => {
+    const day = toISODate(new Date(Date.now() - 86400_000), 'Europe/Vienna');
+    const auto = await b.addUser('employee', 'Dora Auto', { startDate: '2026-01-01', autoAdoptPlan: true }, manager);
+    const self = await b.addUser('employee', 'Dora Selbst', { startDate: '2026-01-01' }, manager);
+    for (const u of [auto, self]) {
+      await shift(u, day, 'published', '08:00', '12:00');
+      await shift(u, day, 'published', '13:00', '17:00'); // a split day counts as two bookings
+    }
+    const runs = await Promise.all([autoAdoptPlans(b.db), autoAdoptPlans(b.db)]);
+    expect(runs.map((r) => r.created).sort()).toEqual([0, 2]);
+    expect(await entryCount(auto)).toBe(2);
+    await b.as(self);
+    const rs = await Promise.all([1, 2].map(() => b.call(adopt.POST, { body: { from: day, to: day } })));
+    expect(rs.map((r) => r.body.created).sort()).toEqual([0, 2]);
+    expect(await entryCount(self)).toBe(2);
+  });
+
+  it('a shift taken over once is not booked again after its booking was removed', async () => {
+    const day = toISODate(new Date(Date.now() - 86400_000), 'Europe/Vienna');
+    const u = await b.addUser('employee', 'Dora Weg', { startDate: '2026-01-01' }, manager);
+    await shift(u, day);
+    await b.as(u);
+    expect((await b.call(adopt.POST, { body: { from: day, to: day } })).body.created).toBe(1);
+    await b.db.query(`update zt_time_entries set deleted_at = now() where user_id = $1`, [u]);
+    expect((await b.call(adopt.POST, { body: { from: day, to: day } })).body.created).toBe(0);
+  });
+
+  it('changing and deleting a booking: the second call sees the first', async () => {
+    const u = await b.addUser('employee', 'Dora Aendert', { startDate: '2026-10-01' }, manager);
+    const id = await b.entry(u, '2026-11-05', '08:00', '12:00');
+    await b.as(u);
+    const patch = (body: Record<string, unknown>) => b.call(entryById.PATCH, { method: 'PATCH', params: { id }, body });
+    await Promise.all([patch({ note: 'erste' }), patch({ location: 'remote' })]);
+    expect((await b.db.query(`select note, location from zt_time_entries where id = $1`, [id])).rows[0]).toEqual({ note: 'erste', location: 'remote' });
+    const [gone, late] = await Promise.all([b.call(entryById.DELETE, { method: 'DELETE', params: { id } }), patch({ note: 'zu spät' })]);
+    expect([gone.status, late.status]).toEqual([200, 404]);
+    expect((await b.db.query<{ n: number }>(`select count(*)::int as n from zt_audit_log where entity_id = $1 and action = 'entry.update'`, [id])).rows[0].n).toBe(2);
+  });
+
+  it('copying a week creates every shift once', async () => {
+    const u = await b.addUser('employee', 'Dora Woche', { startDate: '2026-10-01' }, manager);
+    await shift(u, '2026-11-09');
+    await b.as(manager);
+    const copy = () => b.call(shifts.POST, { body: { action: 'copy', fromMonday: '2026-11-09', toMonday: '2026-11-16', userIds: [u] } });
+    const rs = await Promise.all([copy(), copy()]);
+    expect(rs.map((r) => r.body.copied).sort()).toEqual([0, 1]);
   });
 });
 

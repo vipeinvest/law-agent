@@ -8,7 +8,7 @@ import { inTx, lockUsers } from './locks';
 import { orgRules, userEmployment, type OrgRow, type UserRow } from './org';
 import { getPeriod, isFrozenStatus, listAbsences, listEntries, listProjects, PERIOD_COLS, toAbsence, toEntry, type PeriodRow, type ProjectRow } from './repo';
 import { listShifts } from './repo-v2';
-import { frozenEmployment, frozenProjects, monthKey, recordsChanged, restoreSummary, snapshotDifferences, type PeriodSnapshot, type SnapshotDifference } from './snapshot';
+import { changesSince, frozenEmployment, frozenProjects, monthKey, recordsFingerprint, restoreSummary, snapshotDifferences, type PeriodSnapshot, type PeriodTerms, type SnapshotDifference } from './snapshot';
 
 /** Who handed the month in: the employee (= confirmation) or a manager on their behalf; 'unknown' for old rows without a record. */
 export interface Submission {
@@ -31,8 +31,12 @@ export interface EvaluatedPeriod {
   rules: OrgRules;
   submission: Submission | null;
   approverName: string | null;
-  /** Records were changed after the employee confirmed them. */
+  /** Bookings or absences were changed after the employee confirmed them. */
   changedAfterSubmission: boolean;
+  /** Target hours or credits come out differently since the confirmation, because contract, roster or rules changed. */
+  recalculatedAfterSubmission: boolean;
+  /** Reopened month that is still calculated with contract and rules of its earlier approval. */
+  keptTerms: boolean;
   /** Set for months approved before snapshots existed whose recalculation gives other figures. */
   differences: SnapshotDifference[];
   /** Balance changes of earlier months that are not closed; stored with the approval (see openingBalance). */
@@ -54,9 +58,32 @@ export interface OpeningBalance {
   /** Part of `minutes` that comes from changes to months before the last closed one. */
   correction: number;
   openMonths: Record<string, number>;
+  /** Balance at the start of every month the calculation went through ("2026-09" → 120). */
+  starts: Record<string, number>;
 }
 
-type ChainRow = Pick<PeriodRow, 'id' | 'year' | 'month' | 'status' | 'balance_start' | 'balance_end'> & { frozen: boolean; open_months: Record<string, number> | null };
+type ChainRow = Pick<PeriodRow, 'id' | 'year' | 'month' | 'status' | 'balance_start' | 'balance_end'> & { frozen: boolean; open_months: Record<string, number> | null; terms: PeriodTerms | null };
+
+/** Start of the time account after the retention run deleted the months before (zt_users.history_cut). */
+export interface HistoryCut {
+  year: number;
+  month: number;
+  /** Balance at the start of that month … */
+  balance: number;
+  /** … calculated with this opening balance of the account; a later correction of it still counts. */
+  openingBalance: number | null;
+}
+
+async function historyCut(db: DbClient, userId: string): Promise<HistoryCut | null> {
+  const { rows } = await db.query<{ history_cut: HistoryCut | null }>(`select history_cut from zt_users where id = $1`, [userId]);
+  return rows[0]?.history_cut ?? null;
+}
+
+/** First month of the time account and the balance it starts with. */
+function accountStart(emp: Employment, createdAt: string, cut: HistoryCut | null): { start: [number, number]; balance: number } {
+  if (cut) return { start: [cut.year, cut.month], balance: cut.balance + emp.openingBalanceMinutes - (cut.openingBalance ?? 0) };
+  return { start: startMonth(emp.startDate, createdAt), balance: emp.openingBalanceMinutes };
+}
 
 /**
  * Starting balance of a month: opening balance of the account plus the change of every month before it.
@@ -65,7 +92,7 @@ type ChainRow = Pick<PeriodRow, 'id' | 'year' | 'month' | 'status' | 'balance_st
  *  - months that were never closed although a later one is keep the value the later approval was based on.
  * If a corrected month changes the sum, closed months in between keep their figures and the first month after them
  * carries the difference ("Korrektur Vormonate").
- * If records at the beginning were deleted after the retention period, the chain starts with the first month still there.
+ * If records at the beginning were deleted after the retention period, the chain starts where the retention run cut it.
  */
 export async function openingBalance(db: DbClient, org: OrgRow, user: UserRow, year: number, month: number): Promise<OpeningBalance> {
   let rows = await chainRows(db, org.id, user.id, year, month);
@@ -81,19 +108,19 @@ export async function openingBalance(db: DbClient, org: OrgRow, user: UserRow, y
   const lastYm = last ? ym(last.year, last.month) : 0;
   const assumed: Record<string, number> = Object.assign({}, ...closed.map((r) => r.open_months ?? {}));
   const openMonths: Record<string, number> = {};
-  let balance = emp.openingBalanceMinutes;
+  const starts: Record<string, number> = {};
+  const cut = await historyCut(db, user.id);
+  const account = accountStart(emp, user.created_at, cut);
+  let balance = account.balance;
   let correction = 0;
-  let [cy, cm] = startMonth(emp.startDate, user.created_at);
+  let [cy, cm] = account.start;
   const firstRow = rows.find((r) => r.status !== 'open');
-  if (firstRow && ym(firstRow.year, firstRow.month) < ym(cy, cm)) [cy, cm] = [firstRow.year, firstRow.month];
-  if (firstRow && historyDeleted([cy, cm], firstRow, lastYm, assumed)) {
-    [cy, cm] = [firstRow.year, firstRow.month];
-    balance = firstRow.balance_start;
-  }
+  if (!cut && firstRow && ym(firstRow.year, firstRow.month) < ym(cy, cm)) [cy, cm] = [firstRow.year, firstRow.month];
   let guard = 0;
   while (ym(cy, cm) < ym(year, month)) {
     const row = byMonth.get(ym(cy, cm));
     const key = monthKey(cy, cm);
+    starts[key] = balance;
     if (row && isFrozenStatus(row.status)) {
       balance += row.balance_end - row.balance_start;
     } else if (ym(cy, cm) < lastYm && row?.status !== 'reopened' && row?.status !== 'submitted') {
@@ -101,26 +128,32 @@ export async function openingBalance(db: DbClient, org: OrgRow, user: UserRow, y
       balance += openMonths[key];
     } else {
       if (guard++ >= 120) break;
-      openMonths[key] = (await evaluateMonth(db, org, user, cy, cm, 0)).balanceEndMinutes;
+      openMonths[key] = (await evaluateMonth(db, org, user, cy, cm, 0, row?.terms ?? null)).balanceEndMinutes;
       balance += openMonths[key];
     }
     if (last && ym(cy, cm) === lastYm) correction = balance - last.balance_end;
     [cy, cm] = nextMonth(cy, cm);
   }
+  starts[monthKey(year, month)] = balance;
   const [py, pm] = prevMonth(year, month);
-  return { minutes: balance, correction: last && lastYm === ym(py, pm) ? correction : 0, openMonths };
+  return { minutes: balance, correction: last && lastYm === ym(py, pm) ? correction : 0, openMonths, starts };
 }
 
-/** A closed month records every unclosed month before it, so a month with neither a row nor a record was closed and deleted later. */
-function historyDeleted(start: [number, number], firstRow: ChainRow, lastYm: number, recorded: Record<string, number>): boolean {
-  const first = ym(firstRow.year, firstRow.month);
-  for (let [y, m] = start; ym(y, m) < first && ym(y, m) < lastYm; [y, m] = nextMonth(y, m)) if (!(monthKey(y, m) in recorded)) return true;
-  return false;
+/**
+ * Balance at the start of a month as the later months use it, i.e. including what closed months after it assumed
+ * about unclosed ones before it.
+ */
+export async function balanceAtStart(db: DbClient, org: OrgRow, user: UserRow, year: number, month: number): Promise<number> {
+  const { rows } = await db.query<{ year: number; month: number }>(`select year, month from zt_periods where org_id = $1 and user_id = $2 and status in ('approved','exported') order by year desc, month desc limit 1`, [org.id, user.id]);
+  const after = rows[0] ? nextMonth(rows[0].year, rows[0].month) : null;
+  const [y, m] = after && ym(...after) > ym(year, month) ? after : [year, month];
+  const { starts, minutes } = await openingBalance(db, org, user, y, m);
+  return starts[monthKey(year, month)] ?? minutes;
 }
 
 async function chainRows(db: DbClient, orgId: string, userId: string, year: number, month: number): Promise<ChainRow[]> {
   const { rows } = await db.query<ChainRow>(
-    `select id, year, month, status, balance_start, balance_end, snapshot is not null as frozen, snapshot->'openMonths' as open_months from zt_periods where org_id = $1 and user_id = $2 and (year * 100 + month) < $3 order by year, month`,
+    `select id, year, month, status, balance_start, balance_end, snapshot is not null as frozen, snapshot->'openMonths' as open_months, terms from zt_periods where org_id = $1 and user_id = $2 and (year * 100 + month) < $3 order by year, month`,
     [orgId, userId, ym(year, month)],
   );
   return rows;
@@ -131,9 +164,14 @@ function startMonth(startDate: string | undefined, createdAt: string): [number, 
   return [Number(d.slice(0, 4)), Number(d.slice(5, 7))];
 }
 
-export async function evaluateMonth(db: DbClient, org: OrgRow, user: UserRow, year: number, month: number, balanceStartMinutes: number, now?: string): Promise<PeriodSummary> {
+function termsToday(org: OrgRow, user: UserRow): PeriodTerms {
   const rules = orgRules(org);
-  const employment = userEmployment(user, rules);
+  return { rules, employment: userEmployment(user, rules) };
+}
+
+/** Calculates a month with the given contract and rules, or with today's when there are none. */
+export async function evaluateMonth(db: DbClient, org: OrgRow, user: UserRow, year: number, month: number, balanceStartMinutes: number, terms: PeriodTerms | null): Promise<PeriodSummary> {
+  const { rules, employment } = terms ?? termsToday(org, user);
   const { from, to } = monthRange(year, month);
   const [entriesRows, absenceRows, shiftRows] = await Promise.all([listEntries(db, org.id, user.id, addDays(from, -14), addDays(to, 7)), listAbsences(db, org.id, user.id, addDays(from, -14), addDays(to, 7)), listShifts(db, org.id, addDays(from, -14), addDays(to, 7), user.id)]);
   const plannedMinutes: Record<string, number> = {};
@@ -155,8 +193,21 @@ export async function evaluateMonth(db: DbClient, org: OrgRow, user: UserRow, ye
     entries: entriesRows.map(toEntry),
     absences: absenceRows.map(toAbsence),
     balanceStartMinutes,
-    now,
   });
+}
+
+/** Fingerprint of the month's bookings and absences as they are now (see recordsFingerprint). */
+export async function monthFingerprint(db: DbClient, orgId: string, userId: string, year: number, month: number): Promise<string> {
+  const { from, to } = monthRange(year, month);
+  const [entries, absences] = [await listEntries(db, orgId, userId, from, to), await listAbsences(db, orgId, userId, from, to)];
+  return recordsFingerprint(entries.map(toEntry), absences.map(toAbsence), from, to);
+}
+
+/** Contract and rules kept from an earlier approval; only reopened months that were not approved again have them. */
+export async function getTerms(db: DbClient, period: PeriodRow | null): Promise<PeriodTerms | null> {
+  if (!period || isFrozenStatus(period.status)) return null;
+  const { rows } = await db.query<{ terms: PeriodTerms | null }>(`select terms from zt_periods where id = $1`, [period.id]);
+  return rows[0]?.terms ?? null;
 }
 
 export async function evaluateUserMonth(db: DbClient, org: OrgRow, user: UserRow, year: number, month: number): Promise<EvaluatedPeriod> {
@@ -169,24 +220,28 @@ export async function evaluateUserMonth(db: DbClient, org: OrgRow, user: UserRow
   return evaluateLive(db, org, user, year, month, period, projects);
 }
 
-/** The month calculated from today's data, whatever its status. */
+/** The month calculated from today's bookings, whatever its status. */
 export async function evaluateLive(db: DbClient, org: OrgRow, user: UserRow, year: number, month: number, period: PeriodRow | null, projects: ProjectRow[]): Promise<EvaluatedPeriod> {
   const opening = await openingBalance(db, org, user, year, month);
-  const summary = await evaluateMonth(db, org, user, year, month, opening.minutes);
+  const kept = await getTerms(db, period);
+  const { employment, rules } = kept ?? termsToday(org, user);
+  const summary = await evaluateMonth(db, org, user, year, month, opening.minutes, kept);
   if (opening.correction) summary.balanceCorrectionMinutes = opening.correction;
-  const rules = orgRules(org);
   const submission = await submissionOf(db, period);
+  const changes = period && submission?.by === 'employee' ? changesSince(period.summary, summary, await monthFingerprint(db, org.id, user.id, year, month)) : null;
   return {
     summary,
     period,
     projects,
-    org,
+    org: { ...org, time_zone: rules.timeZone },
     user,
-    employment: userEmployment(user, rules),
+    employment,
     rules,
     submission,
     approverName: null,
-    changedAfterSubmission: !!period && submission?.by === 'employee' && recordsChanged(period.summary, summary),
+    changedAfterSubmission: !!changes?.records,
+    recalculatedAfterSubmission: !!changes?.figures,
+    keptTerms: !!kept,
     differences: [],
     openMonths: opening.openMonths,
   };
@@ -207,6 +262,8 @@ function fromSnapshot(snap: PeriodSnapshot, period: PeriodRow, org: OrgRow, user
     submission: period.submitted_at ? { by: submittedBy(period), name: snap.submitterName } : null,
     approverName: snap.approverName,
     changedAfterSubmission: snap.changedAfterSubmission,
+    recalculatedAfterSubmission: !!snap.recalculatedAfterSubmission,
+    keptTerms: false,
     differences: snap.differences ?? [],
     openMonths: snap.openMonths,
   };
@@ -242,6 +299,7 @@ export function buildSnapshot(e: EvaluatedPeriod, approverName: string | null): 
     submitterName: e.submission?.name ?? null,
     approverName,
     changedAfterSubmission: e.changedAfterSubmission,
+    recalculatedAfterSubmission: e.recalculatedAfterSubmission,
     openMonths: e.openMonths,
     summary: { ...e.summary, days: e.summary.days.map((d) => ({ ...d, entries: d.entries.map((x) => ({ ...x, status: 'approved' as const })) })) },
   };
@@ -260,15 +318,14 @@ export async function ensureSnapshot(db: DbClient, org: OrgRow, user: UserRow, p
     const { rows: cur } = await c.query<PeriodRow & { snapshot: PeriodSnapshot | null }>(`select ${PERIOD_COLS}, snapshot from zt_periods where id = $1`, [periodId]);
     const p = cur[0];
     if (!p || !isFrozenStatus(p.status) || p.snapshot) return p?.snapshot ?? null;
-    const live = await evaluateMonth(c, org, user, p.year, p.month, p.balance_start);
+    const live = await evaluateMonth(c, org, user, p.year, p.month, p.balance_start, null);
     const summary = restoreSummary(p.summary ?? {}, live, p.balance_start, p.balance_end);
-    const rules = orgRules(org);
-    const employment = userEmployment(user, rules);
+    const { rules, employment } = termsToday(org, user);
     const { openMonths, expectedStart } = await assumedOpenMonths(c, org.id, user, employment, p);
     const differences = snapshotDifferences(summary, live);
     if (expectedStart !== p.balance_start) differences.push({ field: 'balanceStart', label: 'Saldo Vormonat', unit: 'min', stored: p.balance_start, recalculated: expectedStart });
     const snapshot: PeriodSnapshot = {
-      ...buildSnapshot({ summary, period: p, projects: await listProjects(c, org.id, false), org, user, employment, rules, submission: await submissionOf(c, p), approverName: null, changedAfterSubmission: false, differences: [], openMonths }, await personName(c, p.approved_by)),
+      ...buildSnapshot({ summary, period: p, projects: await listProjects(c, org.id, false), org, user, employment, rules, submission: await submissionOf(c, p), approverName: null, changedAfterSubmission: false, recalculatedAfterSubmission: false, keptTerms: false, differences: [], openMonths }, await personName(c, p.approved_by)),
       origin: 'backfill',
       differences,
     };
@@ -282,9 +339,10 @@ export async function ensureSnapshot(db: DbClient, org: OrgRow, user: UserRow, p
 async function assumedOpenMonths(db: DbClient, orgId: string, user: UserRow, emp: Employment, p: PeriodRow): Promise<{ openMonths: Record<string, number>; expectedStart: number }> {
   const before = (await chainRows(db, orgId, user.id, p.year, p.month)).filter((r) => isFrozenStatus(r.status));
   const prev = before[before.length - 1];
-  const base = prev ? prev.balance_end : emp.openingBalanceMinutes;
+  const account = accountStart(emp, user.created_at, await historyCut(db, user.id));
+  const base = prev ? prev.balance_end : account.balance;
   const openMonths: Record<string, number> = Object.assign({}, ...before.map((r) => r.open_months ?? {}));
-  let [cy, cm] = prev ? nextMonth(prev.year, prev.month) : startMonth(emp.startDate, user.created_at);
+  let [cy, cm] = prev ? nextMonth(prev.year, prev.month) : account.start;
   let lastGap: string | null = null;
   while (ym(cy, cm) < ym(p.year, p.month)) {
     lastGap = monthKey(cy, cm);

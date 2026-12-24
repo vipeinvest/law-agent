@@ -1,6 +1,8 @@
 import 'server-only';
+import { createHash } from 'node:crypto';
 import type { DbClient } from '@/db/client';
-import type { DayResult, Employment, OrgRules, PeriodSummary, Violation } from '@/domain/types';
+import { eachDay } from '@/domain/time';
+import type { Absence, DayResult, Employment, OrgRules, PeriodSummary, TimeEntry, Violation } from '@/domain/types';
 import type { OrgRow, UserRow } from './org';
 import type { ProjectRow } from './repo';
 
@@ -13,6 +15,12 @@ export interface SnapshotDifference {
   unit: 'min' | 'days';
   stored: number;
   recalculated: number;
+}
+
+/** Contract and rules a month is calculated with. */
+export interface PeriodTerms {
+  employment: Employment;
+  rules: OrgRules;
 }
 
 /** Everything needed to show and export an approved month without looking at current master data. */
@@ -28,8 +36,10 @@ export interface PeriodSnapshot {
   projects: FrozenProject[];
   submitterName: string | null;
   approverName: string | null;
-  /** The records were changed between the employee's confirmation and the approval. */
+  /** Bookings or absences were changed between the employee's confirmation and the approval. */
   changedAfterSubmission: boolean;
+  /** Target hours or credits came out differently at the approval because contract, roster or rules had changed. */
+  recalculatedAfterSubmission: boolean;
   /** Months before this one that were not closed at approval, with the minutes they added to the opening balance ("2026-09" → -600). */
   openMonths: Record<string, number>;
   summary: PeriodSummary;
@@ -116,21 +126,51 @@ export function compactSummary(s: PeriodSummary): Record<string, unknown> {
   };
 }
 
-/** True when the days differ from the ones stored at submission. */
-export function recordsChanged(stored: Record<string, unknown>, current: PeriodSummary): boolean {
-  const before = stored.days as CompactDay[] | undefined;
-  if (!Array.isArray(before)) return false; // nothing stored to compare with
+/**
+ * Fingerprint of what the employee confirms: every booking with all its details and every day of an approved absence.
+ * Kept in zt_periods.summary.records from the submission until the approval.
+ */
+export function recordsFingerprint(entries: TimeEntry[], absences: Absence[], from: string, to: string): string {
+  const lines = [
+    ...entries.filter((e) => e.date >= from && e.date <= to).map((e) => ['entry', e.date, e.startAt, e.endAt, e.breakMinutes, e.durationMinutes, e.type, e.location, e.projectId, e.note || null]),
+    ...absences.filter((a) => a.status === 'approved').flatMap((a) => Array.from(eachDay(a.dateFrom < from ? from : a.dateFrom, a.dateTo > to ? to : a.dateTo)).map((d) => ['absence', d, a.type, a.portion, a.note || null])),
+  ];
+  return createHash('sha256').update(lines.map((l) => JSON.stringify(l)).sort().join('\n')).digest('hex');
+}
+
+/**
+ * What changed between the submission and now: the records themselves (bookings, absences), or only what is
+ * calculated from them because contract, roster or rules are different.
+ */
+export function changesSince(stored: Record<string, unknown>, current: PeriodSummary, fingerprint: string): { records: boolean; figures: boolean } {
+  const days = Array.isArray(stored.days) ? (stored.days as CompactDay[]) : [];
   const now = new Map(current.days.map((d) => [d.date, compactDay(d)]));
-  const same = before.every((d) => {
-    const n = now.get(d.date);
-    return !!n && (Object.keys(d) as Array<keyof CompactDay>).every((k) => (d[k] ?? null) === (n[k] ?? null));
-  });
-  return !same || !sameNumbers(stored.byProject as Record<string, number> | undefined, current.byProject);
+  const pairs = days.map((d) => [d, now.get(d.date)] as const);
+  const differs = (keys: Array<keyof CompactDay>) => ([d, n]: (typeof pairs)[number]) => !n || keys.some((k) => (d[k] ?? null) !== (n[k] ?? null));
+  // target hours never depend on bookings, and on absences only for unpaid leave
+  const target = pairs.some((p) => p[0].absence !== 'unpaid' && p[1]?.absence !== 'unpaid' && differs(['target', 'holiday'])(p));
+  if (typeof stored.records === 'string') {
+    const records = stored.records !== fingerprint;
+    return { records, figures: target || (!records && (pairs.some(differs(Object.keys(days[0] ?? {}) as Array<keyof CompactDay>)) || !sameNumbers(stored.byProject as Record<string, number> | undefined, current.byProject))) };
+  }
+  // submitted before fingerprints existed: only the figures per day are known
+  const sameTarget = pairs.filter((p) => !differs(['target', 'holiday'])(p));
+  const records = pairs.some(differs(['worked', 'breaks', 'absence', 'first', 'last'])) || sameTarget.some(differs(['credit', 'timeComp'])) || !sameNumbers(stored.byProject as Record<string, number> | undefined, current.byProject);
+  return { records, figures: target };
 }
 
 function sameNumbers(a: Record<string, number> | undefined, b: Record<string, number>): boolean {
   if (!a) return true;
   return Array.from(new Set([...Object.keys(a), ...Object.keys(b)])).every((k) => (a[k] ?? 0) === (b[k] ?? 0));
+}
+
+/**
+ * Contract and rules to go on with when an approved month is reopened. A month approved before snapshots existed has
+ * no contract on record; the one added later only counts if it explains the approved target hours.
+ */
+export function termsOf(s: PeriodSnapshot): PeriodTerms | null {
+  if (s.differences?.some((d) => d.field === 'targetMinutes')) return null;
+  return { employment: s.employment, rules: s.rules };
 }
 
 const WEEKLY_CODES = new Set<string>(['WEEKLY_MAX_EXCEEDED', 'AVG_17W_EXCEEDED', 'WEEKEND_REST_SHORT']);
