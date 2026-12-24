@@ -72,7 +72,7 @@ export default async function ApprovalsPage() {
                     {e.changedAfterSubmission && <div className="text-xs text-amber-800">Buchungen oder Abwesenheiten seit der Bestätigung geändert – das steht auch im PDF.</div>}
                     {e.recalculatedAfterSubmission && <div className="text-xs text-amber-800">Soll oder Gutschriften seit der Bestätigung neu berechnet (Vertrag, Dienstplan oder Einstellungen) – das steht auch im PDF.</div>}
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <Link className="btn-ghost btn-sm" href={`/admin/mitarbeiter/${p.user_id}?m=${p.year}-${String(p.month).padStart(2, '0')}`}>
                       Prüfen
                     </Link>
@@ -118,7 +118,7 @@ export default async function ApprovalsPage() {
         ) : (
           <ul className="divide-y divide-line text-sm">
             {notSubmitted.map((e) => (
-              <li key={e.user.id} className="py-2 flex items-center justify-between gap-3">
+              <li key={e.user.id} className="py-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
                 <div>
                   <span className="font-medium">{e.user.name}</span>
                   <span className="text-muted">
@@ -126,7 +126,7 @@ export default async function ApprovalsPage() {
                     · Ist {fmtH(e.summary.workedMinutes)} · {e.summary.errorCount ? `${e.summary.errorCount} Verstöße` : 'keine Verstöße'}
                   </span>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <Link className="btn-ghost btn-sm" href={`/admin/mitarbeiter/${e.user.id}?m=${py}-${String(pm).padStart(2, '0')}`}>
                     Öffnen
                   </Link>
@@ -144,11 +144,11 @@ export default async function ApprovalsPage() {
         ) : (
           <ul className="divide-y divide-line text-sm">
             {recent.rows.map((p) => (
-              <li key={p.id} className="py-2 flex items-center justify-between gap-3">
+              <li key={p.id} className="py-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
                 <span>
                   {p.name} · {fmtMonth(p.year, p.month)} <span className="text-muted">· Saldo {fmtH(p.balance_end, true)}</span>
                 </span>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <Badge tone="green">{p.status === 'exported' ? 'Exportiert' : 'Freigegeben'}</Badge>
                   {hasRole(s.user, 'admin') && <PeriodActions userId={p.user_id} year={p.year} month={p.month} canReopen status={p.status} />}
                 </div>
