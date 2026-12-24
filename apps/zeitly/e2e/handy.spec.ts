@@ -1,0 +1,391 @@
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { expect, test, type APIRequestContext, type Browser, type BrowserContext, type Page } from '@playwright/test';
+
+/**
+ * Phone behaviour: offline clocking, hour inputs, layout at small widths.
+ * Every test creates its own people, so the order of the tests and the demo accounts of the other suite do not matter.
+ */
+
+const TZ = 'Europe/Vienna';
+const localDate = (d: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(d);
+const today = localDate(new Date());
+
+/** Separate client address: the login limit per address stays independent of the other suite. */
+const HEADERS = { 'x-forwarded-for': `10.77.${process.pid % 250}.${Date.now() % 250}` };
+test.use({ extraHTTPHeaders: HEADERS });
+
+const EMPLOYMENT = { weeklyMinutes: 2310, workDays: [1, 2, 3, 4, 5], recordMode: 'full', gleitzeit: true, vacationDaysPerYear: 25, openingBalanceMinutes: 0, allIn: false, startDate: '2025-01-01' };
+let seq = 0;
+
+async function login(page: Page, email: string) {
+  if (!page.url().includes('/login')) await page.goto('/login');
+  await page.waitForLoadState('networkidle');
+  await page.getByLabel('Dienstliche E-Mail-Adresse').fill(email);
+  await page.getByRole('button', { name: 'Code anfordern' }).click();
+  const code = (await page.getByTestId('demo-code').textContent())!.match(/\d{6}/)![0];
+  await page.getByLabel('6-stelliger Code').fill(code);
+  await page.getByRole('button', { name: 'Anmelden' }).click();
+  await page.waitForURL(/\/(app|admin)/);
+}
+
+let ownerState: Awaited<ReturnType<BrowserContext['storageState']>>;
+/** One owner login per run: a failed test starts a new worker, and codes per address are limited. */
+const OWNER_FILE = path.join(os.tmpdir(), `zeitly-e2e-owner-${process.ppid}.json`);
+test.beforeAll(async ({ browser, baseURL }) => {
+  if (existsSync(OWNER_FILE)) {
+    ownerState = JSON.parse(readFileSync(OWNER_FILE, 'utf8'));
+    const probe = await browser.newContext({ storageState: ownerState, baseURL });
+    const status = (await probe.request.get('/api/timer')).status();
+    await probe.close();
+    if (status === 200) return;
+  }
+  const ctx = await browser.newContext({ extraHTTPHeaders: HEADERS });
+  await login(await ctx.newPage(), 'inge.steiner@steinerfood.com');
+  ownerState = await ctx.storageState();
+  writeFileSync(OWNER_FILE, JSON.stringify(ownerState), { mode: 0o600 });
+  await ctx.close();
+});
+
+async function ownerContext(browser: Browser, viewport = { width: 390, height: 844 }) {
+  return browser.newContext({ storageState: ownerState, extraHTTPHeaders: HEADERS, viewport });
+}
+
+async function createPerson(browser: Browser, name: string, employment: Record<string, unknown> = {}): Promise<{ id: string; email: string }> {
+  const ctx = await ownerContext(browser);
+  const email = `handy.${process.pid}.${Date.now()}.${++seq}@steinerfood.com`;
+  const res = await ctx.request.post('/api/admin/users', { data: { email, name, role: 'employee', personnelNo: null, managerId: null, sendInvite: false, sendOnboarding: false, employment: { ...EMPLOYMENT, ...employment } } });
+  expect(res.status(), await res.text()).toBe(201);
+  const id = (await res.json()).user.id as string;
+  await ctx.close();
+  return { id, email };
+}
+
+/** Playwright's offline switch does not reach requests that the service worker makes itself, so they are cut there as well. */
+async function setOffline(ctx: BrowserContext, offline: boolean) {
+  await ctx.setOffline(offline);
+  for (const w of ctx.serviceWorkers())
+    await w.evaluate((off) => {
+      const g = globalThis as unknown as { fetch: unknown; realFetch?: unknown };
+      g.realFetch ??= g.fetch;
+      g.fetch = off ? () => Promise.reject(new TypeError('offline')) : g.realFetch;
+    }, offline);
+}
+
+/** Opens /app so that the service worker holds the page for offline use. */
+async function openForOffline(page: Page) {
+  await page.goto('/app');
+  await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
+  await page.reload();
+  await page.waitForLoadState('networkidle');
+}
+
+type Entry = { note: string | null; start_at: string | null; end_at: string | null; duration_minutes: number | null };
+async function entriesOf(req: APIRequestContext, date = today): Promise<Entry[]> {
+  const from = localDate(new Date(Date.now() - 2 * 86400_000));
+  const res = await req.get(`/api/entries?from=${from < date ? from : date}&to=${today}`);
+  expect(res.status()).toBe(200);
+  return (await res.json()).entries;
+}
+
+/** A client that shares the login but not the "offline" switch of the page. */
+async function onlineClient(browser: Browser, ctx: BrowserContext) {
+  return browser.newContext({ storageState: await ctx.storageState(), extraHTTPHeaders: HEADERS });
+}
+
+test.describe('offline clocking', () => {
+  test('after an offline reload the clock still runs, and one shift arrives as one entry', async ({ page, context, browser }) => {
+    const p = await createPerson(browser, 'Olga Offline');
+    await login(page, p.email);
+    await openForOffline(page);
+    await setOffline(context, true);
+    await page.getByTestId('timer-start').click();
+    await expect(page.getByTestId('timer-stop')).toBeVisible();
+    await expect(page.getByTestId('queue-pending')).toContainText('1 Stempelung');
+    await page.reload();
+    await expect(page.getByTestId('timer-stop')).toBeVisible();
+    await expect(page.getByTestId('timer-break')).toBeVisible();
+    await expect(page.getByTestId('timer-start')).toHaveCount(0);
+    await page.waitForTimeout(1100);
+    await page.getByTestId('timer-stop').click();
+    await expect(page.getByTestId('timer-start')).toBeVisible();
+    await expect(page.getByTestId('queue-pending')).toContainText('2 Stempelungen');
+    await page.reload();
+    await expect(page.getByTestId('timer-start')).toBeVisible();
+    await setOffline(context, false);
+    await expect(page.getByTestId('queue-pending')).toHaveCount(0);
+    await expect(page.getByText('Heute gebucht')).toBeVisible();
+    await expect.poll(async () => (await entriesOf(context.request)).length).toBe(1);
+  });
+
+  test('a clock started online is still shown as running after an offline reload', async ({ page, context, browser }) => {
+    const p = await createPerson(browser, 'Otto Online');
+    await login(page, p.email);
+    await openForOffline(page);
+    await page.getByTestId('timer-start').click();
+    await expect(page.getByTestId('timer-stop')).toBeVisible();
+    await expect.poll(async () => (await (await context.request.get('/api/timer')).json()).running).toBe(true);
+    await page.waitForLoadState('networkidle');
+    await setOffline(context, true);
+    await page.reload();
+    await expect(page.getByTestId('timer-stop')).toBeVisible();
+    await expect(page.getByTestId('queue-pending')).toHaveCount(0);
+  });
+
+  test('waiting actions are sent when the page is opened again, without another tap', async ({ page, context, browser }) => {
+    const p = await createPerson(browser, 'Wilma Wieder');
+    await login(page, p.email);
+    await openForOffline(page);
+    await setOffline(context, true);
+    await page.getByTestId('timer-start').click();
+    await expect(page.getByTestId('queue-pending')).toBeVisible();
+    await page.close();
+    await setOffline(context, false);
+    const again = await context.newPage();
+    await again.goto('/app');
+    await expect.poll(async () => (await (await context.request.get('/api/timer')).json()).running).toBe(true);
+    await expect(again.getByTestId('timer-stop')).toBeVisible();
+  });
+
+  test('an expired login keeps the actions, asks for the login and sends them afterwards', async ({ page, context, browser }) => {
+    const p = await createPerson(browser, 'Lea Login');
+    await login(page, p.email);
+    await openForOffline(page);
+    await setOffline(context, true);
+    await page.getByTestId('timer-start').click();
+    await expect(page.getByTestId('timer-stop')).toBeVisible();
+    await page.waitForTimeout(1100);
+    await page.getByTestId('timer-stop').click();
+    await expect(page.getByTestId('queue-pending')).toContainText('2 Stempelungen');
+    await context.clearCookies();
+    await setOffline(context, false);
+    await expect(page.getByTestId('queue-pending')).toContainText('Bitte melde dich an');
+    await page.getByTestId('queue-pending').getByRole('link', { name: 'Anmelden' }).click();
+    await page.waitForURL(/\/login/);
+    await expect(page.getByTestId('queue-login-hint')).toContainText('2 Stempelungen');
+    await login(page, p.email);
+    await expect.poll(async () => (await entriesOf(context.request)).length).toBe(1);
+    await page.goto('/app');
+    await expect(page.getByTestId('queue-pending')).toHaveCount(0);
+  });
+
+  test('on a shared phone nobody sends the actions of somebody else', async ({ page, context, browser }) => {
+    const a = await createPerson(browser, 'Anna Erste');
+    const b = await createPerson(browser, 'Berta Zweite');
+    await login(page, a.email);
+    await openForOffline(page);
+    await setOffline(context, true);
+    await page.getByPlaceholder('Notiz (optional)').fill('ANNAS SCHICHT');
+    await page.getByTestId('timer-start').click();
+    await expect(page.getByTestId('timer-stop')).toBeVisible();
+    await page.waitForTimeout(1100);
+    await page.getByTestId('timer-stop').click();
+    await expect(page.getByTestId('timer-start')).toBeVisible();
+    await page.close();
+    await context.clearCookies();
+    await setOffline(context, false);
+
+    const pb = await context.newPage();
+    await login(pb, b.email);
+    await pb.goto('/app');
+    await pb.waitForLoadState('networkidle');
+    await expect(pb.getByTestId('queue-pending')).toHaveCount(0);
+    await pb.getByTestId('timer-start').click();
+    await expect(pb.getByTestId('timer-stop')).toBeVisible();
+    await expect.poll(async () => (await (await context.request.get('/api/timer')).json()).running).toBe(true);
+    expect((await entriesOf(context.request)).length).toBe(0);
+    // her own clock is what she sees offline, not the page of the person before
+    await setOffline(context, true);
+    await pb.goto('/app');
+    await expect(pb.getByRole('heading', { level: 1 })).toContainText('Berta');
+    await expect(pb.getByTestId('timer-stop')).toBeVisible();
+    await setOffline(context, false);
+    await pb.close();
+
+    await context.clearCookies();
+    const pa = await context.newPage();
+    await login(pa, a.email);
+    await expect.poll(async () => (await entriesOf(context.request)).map((e) => e.note)).toEqual(['ANNAS SCHICHT']);
+  });
+
+  test('refused actions are listed and can be sent again or discarded', async ({ page, context, browser }) => {
+    const p = await createPerson(browser, 'Rita Ruecklauf');
+    await login(page, p.email);
+    await openForOffline(page);
+    const other = await onlineClient(browser, context);
+    await setOffline(context, true);
+    await page.getByTestId('timer-start').click();
+    await expect(page.getByTestId('timer-stop')).toBeVisible();
+    await page.waitForTimeout(1100);
+    await page.getByTestId('timer-stop').click();
+    await expect(page.getByTestId('timer-start')).toBeVisible();
+    // meanwhile the clock was started on another device
+    expect((await other.request.post('/api/timer', { data: { action: 'start' } })).status()).toBe(200);
+    await setOffline(context, false);
+    const failed = page.getByTestId('queue-failed');
+    await expect(failed).toContainText('Es läuft bereits eine Zeiterfassung.');
+    await expect(failed.getByTestId('queue-failed-line')).toHaveCount(2);
+    // the refused shift does not stop the clock of the other device
+    expect((await (await other.request.get('/api/timer')).json()).running).toBe(true);
+    await page.reload();
+    await expect(failed.getByTestId('queue-failed-line')).toHaveCount(2);
+    await page.waitForTimeout(1100);
+    expect((await other.request.post('/api/timer', { data: { action: 'stop' } })).status()).toBe(200);
+    await failed.getByRole('button', { name: 'Nochmals senden' }).click();
+    await expect(failed).toHaveCount(0);
+    await expect.poll(async () => (await entriesOf(other.request)).length).toBe(2);
+
+    // second round: discard
+    await openForOffline(page);
+    await setOffline(context, true);
+    await page.getByTestId('timer-start').click();
+    await expect(page.getByTestId('timer-stop')).toBeVisible();
+    expect((await other.request.post('/api/timer', { data: { action: 'start' } })).status()).toBe(200);
+    await setOffline(context, false);
+    await expect(failed.getByTestId('queue-failed-line')).toHaveCount(1);
+    page.on('dialog', (d) => d.accept());
+    await failed.getByRole('button', { name: 'Verwerfen' }).click();
+    await expect(failed).toHaveCount(0);
+    await page.reload();
+    await expect(failed).toHaveCount(0);
+    await other.close();
+  });
+});
+
+test.describe('hour inputs', () => {
+  test('weekly hours: Enter saves what is visible, usual spellings work, nonsense is refused', async ({ browser }) => {
+    const p = await createPerson(browser, 'Sonja Stunden', { weeklyMinutes: 1800 });
+    const ctx = await ownerContext(browser);
+    const page = await ctx.newPage();
+    const url = `/admin/mitarbeiter/${p.id}?tab=stammdaten`;
+    const field = page.getByLabel('Wochenstunden laut Vertrag');
+    for (const [typed, shown] of [['40', '40'], ['38,5h', '38,5'], ['38.5', '38,5'], ['38:30', '38,5'], ['38,5', '38,5']]) {
+      await page.goto(url);
+      await page.waitForLoadState('networkidle');
+      await field.fill(typed);
+      await field.press('Enter');
+      await expect(page.getByText('Gespeichert.')).toBeVisible();
+      await page.reload();
+      await expect(field, typed).toHaveValue(shown);
+    }
+    for (const bad of ['abc', '', '385']) {
+      await field.fill(bad);
+      await page.getByRole('button', { name: 'Speichern' }).click();
+      await expect(page.getByTestId('form-message')).toContainText('Wochenstunden');
+      await expect(page.getByText('Gespeichert.')).toHaveCount(0);
+      await page.reload();
+      await expect(field, `after "${bad}"`).toHaveValue('38,5');
+    }
+    const balance = page.getByLabel('Zeitkonto-Startsaldo (Stunden)');
+    await page.waitForLoadState('networkidle');
+    await balance.fill('-3,5');
+    await balance.press('Enter');
+    await expect(page.getByText('Gespeichert.')).toBeVisible();
+    await page.reload();
+    await expect(balance).toHaveValue('-3,5');
+    await ctx.close();
+  });
+
+  test('duration only: 730, 7,5 and 7:30 are booked as 7 h 30 min, 7.30 asks back', async ({ page, context, browser }) => {
+    const p = await createPerson(browser, 'Dora Dauer', { recordMode: 'duration_only' });
+    await login(page, p.email);
+    await page.goto('/app');
+    await page.waitForLoadState('networkidle');
+    const field = page.getByLabel('Dauer', { exact: true });
+    const booked = async () => (await entriesOf(context.request)).map((e) => e.duration_minutes);
+    let n = 0;
+    for (const typed of ['730', '7,5', '7:30']) {
+      await field.fill(typed);
+      await expect(page.getByTestId('duration-hint')).toContainText('7 Std 30 Min');
+      await field.press('Enter');
+      n++;
+      await expect.poll(booked).toEqual(Array(n).fill(450));
+      await expect(field).toHaveValue('');
+    }
+    await field.fill('7.30');
+    await page.getByRole('button', { name: 'Buchen' }).click();
+    await page.waitForTimeout(400);
+    expect(await booked()).toHaveLength(n);
+    await expect(page.getByRole('button', { name: '7 Std 18 Min' })).toBeVisible();
+    await page.getByRole('button', { name: '7 Std 30 Min' }).click();
+    await page.getByRole('button', { name: 'Buchen' }).click();
+    await expect.poll(booked).toEqual(Array(n + 1).fill(450));
+  });
+});
+
+test.describe('small screens', () => {
+  for (const width of [320, 360, 375, 390]) {
+    test(`the clock buttons fit at ${width} px beyond 10 hours`, async ({ page, context, browser }) => {
+      await page.setViewportSize({ width, height: 740 });
+      const p = await createPerson(browser, 'Klara Klein');
+      await login(page, p.email);
+      await page.goto('/app');
+      const fits = async (testid: string) => {
+        const box = (await page.getByTestId(testid).boundingBox())!;
+        const card = (await page.locator('section.card').filter({ has: page.getByTestId('timer-display') }).boundingBox())!;
+        expect(box.x).toBeGreaterThanOrEqual(card.x);
+        expect(box.x + box.width).toBeLessThanOrEqual(card.x + card.width);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+      };
+      await fits('timer-start');
+      const at = new Date(Date.now() - 11 * 3600_000).toISOString();
+      expect((await context.request.post('/api/timer', { data: { action: 'start', at } })).status()).toBe(200);
+      await page.goto('/app');
+      await expect(page.getByTestId('timer-display')).toContainText('11:00');
+      await fits('timer-stop');
+      await fits('timer-break');
+      await fits('timer-display');
+    });
+  }
+
+  test('every admin page is reachable on the phone, and so is the logout', async ({ browser }) => {
+    const ctx = await ownerContext(browser);
+    const page = await ctx.newPage();
+    for (const [label, path] of [['Team', '/admin'], ['Freigaben', '/admin/freigaben'], ['Dienstplan', '/admin/dienstplan'], ['Export', '/admin/export'], ['Mitarbeiter', '/admin/mitarbeiter'], ['Projekte', '/admin/projekte'], ['Import', '/admin/import'], ['Einstellungen', '/admin/einstellungen'], ['Protokoll', '/admin/protokoll']]) {
+      await page.goto('/admin/freigaben');
+      await page.waitForLoadState('networkidle');
+      const nav = page.getByRole('navigation', { name: 'Hauptmenü' });
+      const direct = nav.getByRole('link', { name: label });
+      if (!(await direct.isVisible())) await nav.getByRole('button', { name: 'Mehr' }).click();
+      await page.getByRole('link', { name: label }).locator('visible=true').first().click();
+      await expect(page, label).toHaveURL(new RegExp(`${path}$`));
+    }
+    await page.getByRole('navigation', { name: 'Hauptmenü' }).getByRole('button', { name: 'Mehr' }).click();
+    await expect(page.getByRole('dialog').getByRole('button', { name: 'Abmelden' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await ctx.close();
+  });
+
+  for (const width of [360, 390]) {
+    test(`no page scrolls sideways at ${width} px`, async ({ browser }) => {
+      const p = await createPerson(browser, 'Maximiliane Musterfrau-Oberhuber');
+      const ctx = await ownerContext(browser, { width, height: 780 });
+      const page = await ctx.newPage();
+      const tooWide: string[] = [];
+      for (const path of ['/admin', '/admin/freigaben', '/admin/dienstplan', '/admin/export', '/admin/mitarbeiter', `/admin/mitarbeiter/${p.id}`, `/admin/mitarbeiter/${p.id}?tab=stammdaten`, `/admin/mitarbeiter/${p.id}?tab=onboarding`, '/admin/mitarbeiter/neu', '/admin/projekte', '/admin/import', '/admin/einstellungen', '/admin/protokoll', '/app', '/app/woche', '/app/monat', '/app/abwesenheiten', '/app/profil']) {
+        await page.goto(path);
+        const w = await page.evaluate(() => document.documentElement.scrollWidth);
+        if (w > width) tooWide.push(`${path}: ${w}`);
+      }
+      expect(tooWide).toEqual([]);
+      await ctx.close();
+    });
+  }
+});
+
+test('week view: only the days of the submitted month are locked', async ({ page, context, browser }) => {
+  const p = await createPerson(browser, 'Wanda Woche');
+  await login(page, p.email);
+  const first = `${today.slice(0, 7)}-01`;
+  const last = localDate(new Date(new Date(`${first}T12:00:00Z`).getTime() - 86400_000));
+  const res = await context.request.post('/api/periods', { data: { action: 'submit', year: Number(last.slice(0, 4)), month: Number(last.slice(5, 7)) } });
+  expect(res.status(), await res.text()).toBe(200);
+  for (const anchor of [last, first]) {
+    await page.goto(`/app/woche?d=${anchor}`);
+    const days = await page.locator('main section[id]').evaluateAll((els) => els.map((e) => ({ date: e.id, add: e.querySelectorAll('button[aria-label="Buchung hinzufügen"]').length })));
+    expect(days).toHaveLength(7);
+    for (const d of days) expect(d.add, d.date).toBe(d.date >= first && d.date <= today ? 1 : 0);
+  }
+});
