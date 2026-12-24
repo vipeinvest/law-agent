@@ -5,13 +5,16 @@ import { requireSession } from '@/lib/auth';
 import { evaluateUserMonth, monthDue, prevMonth } from '@/lib/period';
 import { balanceOf } from '@/domain/workday';
 import { submittedLabel } from '@/lib/export/common';
-import { isLockedStatus } from '@/lib/repo';
+import { getTimer, isLockedStatus } from '@/lib/repo';
 import { toISODate } from '@/domain/time';
 import { ABSENCE_LABELS, fmtH, fmtMonth, PERIOD_LABELS } from '@/lib/format';
 import { Badge, Card, PageHeader, SeverityBadge, Stat } from '@/components/ui';
 import { DayList } from '@/components/DayList';
 import { PlanAdopt } from '@/components/PlanAdopt';
 import { planForDays } from '@/lib/roster';
+import { missingRuns } from '@/domain/open-points';
+import { missingOf, openRequests } from '@/lib/open-points';
+import { OpenDays } from './OpenDays';
 import { SubmitMonth } from './SubmitMonth';
 
 export const dynamic = 'force-dynamic';
@@ -37,6 +40,9 @@ export default async function MonthPage({ searchParams }: { searchParams: { m?: 
   const balanceToDate = summary.balanceStartMinutes + summary.days.filter((d) => d.date < today).reduce((acc, d) => acc + balanceOf(d), 0);
   const plan = await planForDays(db, s.org, s.user.id, summary.from, summary.to, summary.days.flatMap((d) => d.entries));
   const adoptable = Object.values(plan).filter((day) => day.some((p) => p.adoptable)).length;
+
+  const missing = locked ? [] : missingOf(evaluated, await openRequests(db, s.org.id, year, month), await getTimer(db, s.user.id));
+  const range = { from: summary.from, to: summary.to < today ? summary.to : today };
 
   return (
     <div>
@@ -73,6 +79,8 @@ export default async function MonthPage({ searchParams }: { searchParams: { m?: 
         )}
         <Stat label="Überstunden" value={fmtH(summary.overtimeMinutes)} hint={summary.mehrarbeitMinutes ? `Mehrarbeit ${fmtH(summary.mehrarbeitMinutes)}` : employment.allIn ? 'All-in: abgegolten' : undefined} />
       </div>
+
+      {missing.length > 0 && <OpenDays runs={missingRuns(summary.days, missing)} planned={adoptable} range={range} projects={projects.filter((p) => p.active).map((p) => ({ id: p.id, code: p.code, name: p.name }))} recordMode={employment.recordMode} />}
 
       <div className="grid md:grid-cols-2 gap-4 mb-4">
         <Card title="Abwesenheiten & Feiertage">
@@ -121,12 +129,12 @@ export default async function MonthPage({ searchParams }: { searchParams: { m?: 
       </div>
 
       {(status === 'open' || status === 'reopened') && monthDue(evaluated) && (
-        <SubmitMonth year={year} month={month} monthOver={monthOver} hasBlocking={summary.violations.some((v) => v.code === 'ENTRY_OPEN' || v.code === 'ENTRY_OVERLAP')} errorCount={summary.errorCount} />
+        <SubmitMonth year={year} month={month} monthOver={monthOver} hasBlocking={summary.violations.some((v) => v.code === 'ENTRY_OPEN' || v.code === 'ENTRY_OVERLAP')} errorCount={summary.errorCount} missing={missing.length} />
       )}
 
       <div className="flex items-center justify-between gap-3 mt-6 mb-2">
         <h2 className="font-semibold">Tage</h2>
-        {adoptable > 0 && !locked && <PlanAdopt from={summary.from} to={summary.to < today ? summary.to : today} label={`${adoptable} geplante Tage übernehmen`} small />}
+        {adoptable > 0 && !locked && !missing.length && <PlanAdopt from={range.from} to={range.to} label={`${adoptable} geplante Tage übernehmen`} small />}
       </div>
       <DayList days={summary.days} projects={projects} recordMode={employment.recordMode} timeZone={tz} locked={locked} today={today} compact plan={plan} />
     </div>

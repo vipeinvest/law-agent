@@ -625,7 +625,7 @@ test('week view: only the days of the submitted month are locked', async ({ page
   await login(page, p.email);
   const first = `${today.slice(0, 7)}-01`;
   const last = localDate(new Date(new Date(`${first}T12:00:00Z`).getTime() - 86400_000));
-  const res = await context.request.post('/api/periods', { data: { action: 'submit', year: Number(last.slice(0, 4)), month: Number(last.slice(5, 7)) } });
+  const res = await context.request.post('/api/periods', { data: { action: 'submit', year: Number(last.slice(0, 4)), month: Number(last.slice(5, 7)), note: 'Noch nichts gebucht' } });
   expect(res.status(), await res.text()).toBe(200);
   for (const anchor of [last, first]) {
     await page.goto(`/app/woche?d=${anchor}`);
@@ -690,4 +690,61 @@ test('roster: a removed shift stays visible for the employee until the week is p
   await page.reload();
   await expect(page.getByTestId('plan-line')).toHaveCount(0);
   await ctx.close();
+});
+
+test('open points: missing days are settled on the phone, then the month is handed in and approved with others', async ({ browser }) => {
+  const key = localDate(new Date(new Date(`${today.slice(0, 7)}-01T12:00:00Z`).getTime() - 86400_000)).slice(0, 7);
+  const owner = await ownerContext(browser, { width: 1280, height: 900 });
+  const names = ['Olga Offen', 'Pia Punkt'];
+  for (const name of names) {
+    const p = await createPerson(browser, name, { trackingStart: null });
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    const phone = await ctx.newPage();
+    await login(phone, p.email);
+    await phone.goto(`/app/monat?m=${key}`);
+    const open = phone.getByTestId('open-days');
+    const days = await open.getByRole('button').count();
+    expect(days).toBeGreaterThan(15);
+    await phone.getByLabel('Ich bestätige, dass die Aufzeichnungen vollständig und richtig sind.').check();
+    await expect(phone.getByTestId('submit-month')).toBeDisabled();
+    // one day by hand, the rest as absence through the prepared form
+    await open.getByRole('button').first().click();
+    await phone.getByLabel('Beginn').fill('08:00');
+    await phone.getByLabel('Ende').fill('12:00');
+    await phone.getByRole('button', { name: 'Speichern' }).click();
+    await expect(open.getByRole('button')).toHaveCount(days - 1);
+    await open.getByRole('link', { name: 'War abwesend' }).first().click();
+    await expect(phone.getByLabel('Von')).toHaveValue(new RegExp(`^${key}`));
+    await phone.getByLabel('Bis').fill(localDate(new Date(Date.UTC(Number(key.slice(0, 4)), Number(key.slice(5)), 0, 12))));
+    await phone.getByLabel('Art').selectOption('sick');
+    await phone.getByRole('button', { name: 'Melden' }).click();
+    await expect(phone.getByText(/Eingetragen|Antrag gesendet/)).toBeVisible();
+    await ctx.close();
+    const list = await owner.newPage();
+    await list.goto('/admin/freigaben');
+    const row = list.getByRole('listitem').filter({ hasText: name }).filter({ has: list.getByRole('button', { name: 'Genehmigen' }) });
+    if (await row.count()) {
+      await row.getByRole('button', { name: 'Genehmigen' }).click();
+      await expect(row).toHaveCount(0);
+    }
+    await list.close();
+    const again = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    const page = await again.newPage();
+    await login(page, p.email);
+    await page.goto(`/app/monat?m=${key}`);
+    await expect(page.getByTestId('open-days')).toHaveCount(0);
+    await page.getByLabel('Ich bestätige, dass die Aufzeichnungen vollständig und richtig sind.').check();
+    await page.getByTestId('submit-month').click();
+    await expect(page.getByText('Eingereicht', { exact: true })).toBeVisible();
+    await again.close();
+  }
+  const page = await owner.newPage();
+  await page.goto('/admin/freigaben');
+  await page.getByTestId('approve-clean').click();
+  const dialog = page.getByRole('dialog', { name: 'Monate freigeben' });
+  for (const name of names) await expect(dialog).toContainText(name);
+  await dialog.getByRole('button', { name: 'Jetzt freigeben' }).click();
+  await expect(dialog).toHaveCount(0);
+  for (const name of names) await expect(page.getByRole('listitem').filter({ hasText: `${name} ·` }).getByText('Freigegeben')).toBeVisible();
+  await owner.close();
 });

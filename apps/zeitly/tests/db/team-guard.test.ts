@@ -24,6 +24,7 @@ const ROUTES: Record<string, 'person' | 'week' | 'export' | 'admin' | 'self' | '
   'admin/retention': 'admin',
   'admin/review': 'person',
   'admin/shifts': 'week',
+  'admin/timer': 'person',
   'admin/users': 'admin',
   'admin/users/preview': 'admin',
   'auth/logout': 'public',
@@ -88,6 +89,8 @@ beforeEach(async () => {
   }
 });
 
+const clocks = () => b.db.query(`insert into zt_timers (user_id, org_id, started_at) select id, org_id, '2026-11-10T08:00:00Z' from zt_users where id = any($1::uuid[]) on conflict do nothing`, [[lukas, manuela, owner, other.user]]);
+
 /** Everything that can change, to show that a refused call left no trace. */
 async function state(): Promise<string> {
   const out: unknown[] = [];
@@ -113,8 +116,10 @@ const CALLS: Call[] = [
   { name: 'enter an absence', route: 'absences', method: 'POST', body: (u) => ({ dateFrom: '2026-11-12', dateTo: '2026-11-12', type: 'sick', userId: u }) },
   { name: 'decide an absence', route: 'absences/[id]', method: 'PATCH', params: (u) => ({ id: requestOf[u] ?? other.request }), body: () => ({ status: 'approved' }) },
   { name: 'delete an absence', route: 'absences/[id]', method: 'DELETE', params: (u) => ({ id: requestOf[u] ?? other.request }) },
-  { name: 'submit a month', route: 'periods', method: 'POST', body: (u) => ({ action: 'submit', year: 2026, month: 11, userId: u }) },
+  { name: 'submit a month', route: 'periods', method: 'POST', body: (u) => ({ action: 'submit', year: 2026, month: 11, userId: u, note: 'Test' }) },
   { name: 'approve a month', route: 'periods', method: 'POST', body: (u) => ({ action: 'approve', year: 2026, month: 11, userId: u }) },
+  { name: 'remind of open days', route: 'periods', method: 'POST', body: (u) => ({ action: 'remind', year: 2026, month: 11, userId: u }) },
+  { name: 'end a clock', route: 'admin/timer', method: 'POST', body: (u) => ({ action: 'stop', userId: u, startedAt: '2026-11-10T08:00:00.000Z', endedAt: '2026-11-10T16:00:00.000Z', reason: 'vergessen' }) },
   { name: 'preview reopening', route: 'periods', method: 'GET', url: (u) => `/?userId=${u}&year=2026&month=11` },
   { name: 'journal PDF', route: 'export/journal', method: 'GET', url: (u) => `/?year=2026&month=11&userId=${u}` },
   { name: 'monthly review', route: 'admin/review', method: 'GET', url: (u) => `/?year=2026&month=11&userId=${u}&ai=0` },
@@ -137,6 +142,7 @@ it('every API route has a decision', () => {
 
 describe('a person outside the team', () => {
   it.each(CALLS)('$name', async (c) => {
+    if (c.name === 'end a clock') await clocks();
     const before = await state();
     for (const [who, target] of [['another team', manuela], ['the owner', owner], ['another company', other.user]]) {
       const r = await run(c, nina, target);
@@ -154,6 +160,7 @@ describe('a person outside the team', () => {
 describe('the own team and admins', () => {
   it.each(CALLS)('$name', async (c) => {
     if (c.name === 'approve a month') await b.db.query(`delete from zt_absences where org_id = $1`, [b.orgId]);
+    if (c.name === 'end a clock') await clocks();
     const own = await run(c, nina, lukas);
     expect(own.status, JSON.stringify(own.body)).toBeLessThan(300);
     const admin = await run(c, owner, manuela);

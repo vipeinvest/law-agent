@@ -10,7 +10,7 @@ import { AbsenceTable } from './AbsenceTable';
 
 export const dynamic = 'force-dynamic';
 
-export default async function AbsencesPage() {
+export default async function AbsencesPage({ searchParams }: { searchParams: { von?: string; bis?: string } }) {
   const s = await requireSession();
   const db = await getDb();
   const tz = s.org.time_zone;
@@ -20,6 +20,7 @@ export default async function AbsencesPage() {
   const [vacation, next] = await Promise.all([vacationYear(db, s.org, s.user, year, today), vacationYear(db, s.org, s.user, year + 1, today)]);
   const upcoming = rows.filter((r) => r.date_to >= today).sort((a, b) => (a.date_from < b.date_from ? -1 : 1));
   const past = rows.filter((r) => r.date_to < today).sort((a, b) => (a.date_from > b.date_from ? -1 : 1)).slice(0, 30);
+  const day = (v?: string) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : undefined);
   const canRemove = hasRole(s.user, 'manager');
   return (
     <div>
@@ -37,7 +38,7 @@ export default async function AbsencesPage() {
         </p>
       )}
       <Card title="Neue Abwesenheit" className="mb-4">
-        <AbsenceForm today={today} />
+        <AbsenceForm key={searchParams.von} today={today} from={day(searchParams.von)} to={day(searchParams.bis)} />
       </Card>
       <Card title="Bevorstehend & laufend" className="mb-4">
         <AbsenceTable rows={upcoming} canRemove={canRemove} />

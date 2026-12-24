@@ -1,0 +1,37 @@
+'use client';
+import { useState } from 'react';
+import Link from 'next/link';
+import { Pencil } from 'lucide-react';
+import { EntryForm } from '@/components/EntryForm';
+import { PlanAdopt } from '@/components/PlanAdopt';
+import { Card } from '@/components/ui';
+import { fmtDate } from '@/lib/format';
+
+/** The days of the month that still need something, each with the way to settle it. */
+export function OpenDays({ runs, planned, range, projects, recordMode }: { runs: string[][]; /** days that can be taken over as planned */ planned: number; range: { from: string; to: string }; projects: Array<{ id: string; code: string; name: string }>; recordMode: 'full' | 'duration_only' }) {
+  const [date, setDate] = useState<string | null>(null);
+  const count = runs.flat().length;
+  const day = (d: string) => fmtDate(d, { weekday: true, year: false });
+  return (
+    <Card title={`Noch offen (${count})`} className="mb-4" action={planned > 0 ? <PlanAdopt from={range.from} to={range.to} label={`${planned} wie geplant`} small /> : undefined}>
+      <p className="text-sm text-muted">{count === 1 ? 'An diesem Tag fehlen' : 'An diesen Tagen fehlen'} Zeiten oder eine Abwesenheit. Tippe auf den Tag, um Zeiten einzutragen.</p>
+      <ul className="mt-2 divide-y divide-line" data-testid="open-days">
+        {runs.map((run) => (
+          <li key={run[0]} className="py-2 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap gap-1.5">
+              {run.map((d) => (
+                <button key={d} className="btn-secondary btn-sm tabular-nums" onClick={() => setDate(d)}>
+                  <Pencil className="w-3.5 h-3.5" /> {day(d)}
+                </button>
+              ))}
+            </div>
+            <Link className="btn-ghost btn-sm" href={`/app/abwesenheiten?von=${run[0]}&bis=${run[run.length - 1]}`}>
+              War abwesend
+            </Link>
+          </li>
+        ))}
+      </ul>
+      {date && <EntryForm initial={{ date, start: '', end: '', breakMinutes: 0, durationMinutes: null, type: 'work', location: 'office', projectId: null, note: '' }} projects={projects} recordMode={recordMode} onClose={() => setDate(null)} />}
+    </Card>
+  );
+}

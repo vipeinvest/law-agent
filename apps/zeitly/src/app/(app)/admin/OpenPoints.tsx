@@ -1,0 +1,77 @@
+'use client';
+import { useState, type FormEvent } from 'react';
+import { useRouter } from 'next/navigation';
+import { BellRing } from 'lucide-react';
+import { Field, Spinner } from '@/components/ui';
+import { clockEnd } from '@/lib/clock';
+
+async function post(url: string, body: object): Promise<string | null> {
+  const res = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null);
+  if (!res) return 'Keine Verbindung. Bitte nochmals versuchen.';
+  return res.ok ? null : (await res.json().catch(() => ({}))).error || 'Fehler';
+}
+
+/** Sends one person a mail with what is open in the month. */
+export function RemindButton({ userId, year, month }: { userId: string; year: number; month: number }) {
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  async function run() {
+    setBusy(true);
+    const error = await post('/api/periods', { action: 'remind', userId, year, month });
+    setBusy(false);
+    setMsg(error ? { ok: false, text: error } : { ok: true, text: 'Erinnerung gesendet.' });
+  }
+  if (msg) return <span role="status" className={`text-xs ${msg.ok ? 'text-emerald-700' : 'text-red-700'}`}>{msg.text}</span>;
+  return (
+    <button className="btn-ghost btn-sm" onClick={run} disabled={busy} title="Per E-Mail an die offenen Tage erinnern">
+      {busy ? <Spinner /> : <BellRing className="w-4 h-4" />} Erinnern
+    </button>
+  );
+}
+
+/** Ends the forgotten clock of somebody in the team. */
+export function EndClock({ userId, startedAt, timeZone }: { userId: string; startedAt: string; timeZone: string }) {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [end, setEnd] = useState('');
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  async function send(body: object) {
+    setBusy(true);
+    setError(null);
+    const failed = await post('/api/admin/timer', { userId, startedAt, reason, ...body });
+    setBusy(false);
+    if (failed) return setError(failed);
+    router.refresh();
+  }
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    send({ action: 'stop', endedAt: clockEnd(startedAt, end, timeZone) });
+  }
+  if (!open)
+    return (
+      <button className="btn-secondary btn-sm" onClick={() => setOpen(true)}>
+        Ende eintragen
+      </button>
+    );
+  return (
+    <form className="basis-full flex flex-wrap items-end gap-2" onSubmit={submit}>
+      <Field label="Arbeitsende" htmlFor={`end-${userId}`}>
+        <input id={`end-${userId}`} type="time" className="input w-32 tabular-nums" value={end} onChange={(e) => setEnd(e.target.value)} required autoFocus />
+      </Field>
+      <div className="flex-1 min-w-[12rem]">
+        <Field label="Grund (sieht auch die Person)" htmlFor={`why-${userId}`}>
+          <input id={`why-${userId}`} className="input" value={reason} onChange={(e) => setReason(e.target.value)} minLength={3} maxLength={200} placeholder="z. B. laut Rücksprache" required />
+        </Field>
+      </div>
+      <button className="btn-primary" disabled={busy}>
+        {busy ? <Spinner /> : 'Buchen'}
+      </button>
+      <button type="button" className="btn-ghost text-red-700" disabled={busy || reason.trim().length < 3} onClick={() => confirm('Uhr verwerfen? Die Zeit wird dann nicht gebucht.') && send({ action: 'discard' })}>
+        Verwerfen
+      </button>
+      {error && <p className="basis-full text-sm text-red-700">{error}</p>}
+    </form>
+  );
+}

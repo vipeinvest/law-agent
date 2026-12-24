@@ -61,7 +61,7 @@ describe('reopening an approved month after a contract change', () => {
     expect((await figures(u, 12)).start).toBe(dec.start);
 
     await b.as(u);
-    expect((await b.call(periods.POST, { body: { action: 'submit', year: 2026, month: 10 } })).status).toBe(200);
+    expect((await b.call(periods.POST, { body: { action: 'submit', year: 2026, month: 10, note: 'Nur ein Teil gebucht' } })).status).toBe(200);
     expect(await figures(u, 10)).toEqual(oct);
     await post({ action: 'approve', userId: u, month: 10 });
     expect(await figures(u, 10)).toEqual(oct);
@@ -109,7 +109,7 @@ describe('reopening an approved month after a contract change', () => {
   it('a submitted month that was never approved has no contract to keep', async () => {
     const u = await b.addUser('employee', 'Lena Eingereicht', { startDate: '2026-10-01' });
     await b.as(u);
-    await b.call(periods.POST, { body: { action: 'submit', year: 2026, month: 10 } });
+    await b.call(periods.POST, { body: { action: 'submit', year: 2026, month: 10, note: 'Nur ein Teil gebucht' } });
     await contract(u, { weeklyMinutes: 1800 });
     expect(await ask(u, 10)).toEqual({ laterClosed: [] });
     await post({ action: 'reopen', userId: u, month: 10, reason: 'x' });

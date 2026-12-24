@@ -387,4 +387,4 @@ async function assumedOpenMonths(db: DbClient, orgId: string, user: UserRow, emp
   return { openMonths, expectedStart: p.balance_start };
 }
 
-export { prevMonth };
+export { monthKey, prevMonth };

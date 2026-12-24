@@ -47,6 +47,60 @@ export function PeriodActions({ userId, year, month, canReopen, status }: { user
   );
 }
 
+/** One decision for all submitted months in which nothing stands out. */
+export function ApproveClean({ items }: { items: Array<{ userId: string; year: number; month: number; name: string }> }) {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState<string[]>([]);
+  async function run() {
+    setBusy(true);
+    const res = await fetch('/api/periods', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'approve_clean', items: items.map(({ userId, year, month }) => ({ userId, year, month })) }) }).catch(() => null);
+    const data = await res?.json().catch(() => null);
+    setBusy(false);
+    if (!res?.ok || !data) return setFailed([data?.error || 'Keine Verbindung. Bitte nochmals versuchen.']);
+    setFailed(data.results.filter((r: { error?: string }) => r.error).map((r: { userId: string; error: string }) => `${items.find((i) => i.userId === r.userId)?.name}: ${r.error}`));
+    setOpen(false);
+    router.refresh();
+  }
+  return (
+    <div className="text-sm">
+      {!open ? (
+        <button className="btn-primary btn-sm" onClick={() => setOpen(true)} data-testid="approve-clean">
+          {items.length} ohne Auffälligkeiten freigeben
+        </button>
+      ) : (
+        <div className="fixed inset-0 z-40 flex items-end sm:items-center justify-center bg-black/40 p-0 sm:p-4" role="dialog" aria-modal="true" aria-label="Monate freigeben">
+          <div className="card w-full sm:max-w-md p-5 rounded-b-none sm:rounded-b-[var(--radius)] max-h-[92dvh] overflow-auto space-y-3">
+            <h2 className="font-semibold text-lg">{items.length} Monate freigeben</h2>
+            <p className="text-muted">Selbst eingereicht, keine Verstöße oder Hinweise, keine fehlenden Tage, keine Anmerkung.</p>
+            <ul className="space-y-0.5">
+              {items.map((i) => (
+                <li key={`${i.userId}-${i.year}-${i.month}`}>
+                  {i.name} · {fmtMonth(i.year, i.month)}
+                </li>
+              ))}
+            </ul>
+            <div className="flex gap-2 pt-1">
+              <button className="btn-primary flex-1" onClick={run} disabled={busy}>
+                {busy ? <Spinner /> : 'Jetzt freigeben'}
+              </button>
+              <button className="btn-ghost" onClick={() => setOpen(false)} disabled={busy}>
+                Abbrechen
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {failed.map((f) => (
+        <p key={f} className="text-xs text-red-700 mt-1">
+          {f}
+        </p>
+      ))}
+    </div>
+  );
+}
+
 function ReopenDialog({ title, preview, busy, error, onClose, onConfirm }: { title: string; preview: ReopenPreview; busy: boolean; error: string | null; onClose: () => void; onConfirm: (reason: string, terms: 'keep' | 'today') => void }) {
   const [reason, setReason] = useState('');
   const { laterClosed: later, terms: calc } = preview;

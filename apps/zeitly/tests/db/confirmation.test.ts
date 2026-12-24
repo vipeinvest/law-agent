@@ -41,7 +41,7 @@ async function confirmed(name: string, change: (c: Case) => Promise<unknown>, em
   const user = await b.addUser('employee', name, { startDate: '2026-11-01', ...employment }, manager);
   const ids = [await b.entry(user, '2026-11-03', '08:00', '10:00'), await b.entry(user, '2026-11-03', '10:00', '12:00'), await b.entry(user, '2026-11-03', '12:30', '16:30'), await b.entry(user, '2026-11-05', '08:00', '16:00', 30)];
   await b.as(user);
-  expect((await period({ action: 'submit' })).status).toBe(200);
+  expect((await period({ action: 'submit', note: 'Nur ein Teil gebucht' })).status).toBe(200);
   await b.as(manager);
   await change({
     user,

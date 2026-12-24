@@ -1,5 +1,6 @@
 /** What the device knows about the running clock: last server state plus the actions that still wait for transfer. Pure functions. */
 import type { TimerState } from './timer';
+import { addDays, localDateTimeToInstant, toISODate } from '@/domain/time';
 import type { EntryLocation, EntryType } from '@/domain/types';
 
 /** Actions that waited on the device are booked at their own time for this long; older ones have to be entered by hand. */
@@ -7,6 +8,13 @@ export const MAX_ACTION_AGE_HOURS = 36;
 
 /** A clock that ran longer was most likely forgotten: it is not booked, the person names the end. On-call time may take a whole day. */
 export const maxClockMinutes = (type: EntryType) => (type === 'oncall' ? 24 : 16) * 60;
+
+/** The moment a clock ended, from the time on the wall: that day, or the next one when it lies before the start. */
+export function clockEnd(startedAt: string, time: string, timeZone: string): string {
+  const day = toISODate(startedAt, timeZone);
+  const sameDay = localDateTimeToInstant(day, time, timeZone);
+  return sameDay > startedAt ? sameDay : localDateTimeToInstant(addDays(day, 1), time, timeZone);
+}
 
 export interface ServerClock extends TimerState {
   /** server time of this state */

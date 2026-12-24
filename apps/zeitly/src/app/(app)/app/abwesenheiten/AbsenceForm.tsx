@@ -4,9 +4,9 @@ import { useRouter } from 'next/navigation';
 import { Field, Spinner } from '@/components/ui';
 import { ABSENCE_LABELS, fmtDays } from '@/lib/format';
 
-export function AbsenceForm({ today, userId, onDone }: { today: string; userId?: string; onDone?: () => void }) {
+export function AbsenceForm({ today, from, to, userId, onDone }: { today: string; from?: string; to?: string; userId?: string; onDone?: () => void }) {
   const router = useRouter();
-  const [v, setV] = useState({ dateFrom: today, dateTo: today, type: 'vacation', halfDay: false, note: '' });
+  const [v, setV] = useState({ dateFrom: from ?? today, dateTo: to ?? from ?? today, type: 'vacation', halfDay: false, note: '' });
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const halfDay = v.halfDay && v.dateFrom === v.dateTo;

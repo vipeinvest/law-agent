@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { missingOf, openRequests } from '@/lib/open-points';
 import { redirect } from 'next/navigation';
 import { getDb } from '@/db/client';
 import { hasRole, requireSession, sessionContext } from '@/lib/auth';
@@ -51,6 +52,7 @@ export default async function HomePage() {
   const balanceToDate = current.summary.balanceStartMinutes + current.summary.days.filter((d) => d.date < today).reduce((acc, d) => acc + balanceOf(d), 0);
   const todaysViolations = day?.violations.filter((v) => v.severity !== 'info') ?? [];
   const monthErrors = current.summary.violations.filter((v) => v.severity === 'error');
+  const missing = missingOf(current, await openRequests(db, s.org.id, year, month), timer);
   const greeting = new Date().getUTCHours() + 1 < 11 ? 'Guten Morgen' : new Date().getUTCHours() + 1 < 17 ? 'Hallo' : 'Guten Abend';
   const plan = await planForDays(db, s.org, s.user.id, addDays(today, -7), addDays(today, 7), current.summary.days.flatMap((d) => d.entries));
   const todayPlan = plan[today] ?? [];
@@ -109,7 +111,7 @@ export default async function HomePage() {
         <Stat label="Urlaub offen" value={fmtDays(vacation.left)} hint={vacation.requested > 0 ? `${fmtDays(vacation.requested)} beantragt, schon abgezogen` : `von ${fmtNumber(vacation.entitlement)} Tagen ${year}`} />
       </div>
 
-      {(todaysViolations.length > 0 || monthErrors.length > 0 || lastMonthOpen) && (
+      {(todaysViolations.length > 0 || monthErrors.length > 0 || lastMonthOpen || missing.length > 0) && (
         <Card title="Zu erledigen">
           <ul className="space-y-2 text-sm">
             {lastMonthOpen ? (
@@ -122,6 +124,16 @@ export default async function HomePage() {
                 </Link>
               </li>
             ) : null}
+            {missing.length > 0 && (
+              <li className="flex items-center justify-between gap-3">
+                <span>
+                  An {missing.length} {missing.length === 1 ? 'Tag' : 'Tagen'} im {fmtMonth(year, month)} fehlen Zeiten.
+                </span>
+                <Link href="/app/monat" className="btn-secondary btn-sm">
+                  Ergänzen
+                </Link>
+              </li>
+            )}
             {todaysViolations.map((v, i) => (
               <li key={i} className="flex items-start gap-2">
                 <SeverityBadge severity={v.severity} />

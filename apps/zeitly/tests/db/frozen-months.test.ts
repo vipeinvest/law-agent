@@ -205,7 +205,7 @@ describe('balance carry-over', () => {
     await period({ action: 'reopen', year: 2026, month: 9, userId: u, reason: 'Prüfung' });
     expect(await nov()).toBe(60);
     await b.as(u);
-    expect((await period({ action: 'submit', year: 2026, month: 9 })).status).toBe(200);
+    expect((await period({ action: 'submit', year: 2026, month: 9, note: 'Nur ein Teil gebucht' })).status).toBe(200);
     expect(await nov()).toBe(60);
     await approve(u, 2026, 9);
     expect(await nov()).toBe(60);
@@ -309,7 +309,7 @@ describe('who confirmed the month', () => {
   it('submitted by the employee: confirmed by name', async () => {
     const u = await b.addUser('employee', 'Emil Eigen', { startDate: '2026-10-01' });
     await b.as(u);
-    expect((await period({ action: 'submit', year: 2026, month: 10 })).status).toBe(200);
+    expect((await period({ action: 'submit', year: 2026, month: 10, note: 'Nur ein Teil gebucht' })).status).toBe(200);
     expect(await pdfOf(u, 10)).toContain('Elektronisch bestätigt durch Emil Eigen');
     await approve(u, 2026, 10);
     const pdf = await pdfOf(u, 10);
@@ -322,7 +322,7 @@ describe('who confirmed the month', () => {
   it('submitted by the manager: named as such in PDF, XLSX and API', async () => {
     const u = await b.addUser('employee', 'Sara Stellvertreten', { startDate: '2026-10-01' }, manager);
     await b.as(manager);
-    expect((await period({ action: 'submit', year: 2026, month: 10, userId: u })).status).toBe(200);
+    expect((await period({ action: 'submit', year: 2026, month: 10, note: 'Nur ein Teil gebucht', userId: u })).status).toBe(200);
     await approve(u, 2026, 10);
     const pdf = await pdfOf(u, 10);
     expect(pdf).not.toContain('Elektronisch bestätigt');
@@ -337,7 +337,7 @@ describe('who confirmed the month', () => {
     const u = await b.addUser('employee', 'Karl Korrigiert', { startDate: '2026-10-01' }, manager);
     await b.entry(u, '2026-10-01', '08:00', '12:00');
     await b.as(u);
-    await period({ action: 'submit', year: 2026, month: 10 });
+    await period({ action: 'submit', year: 2026, month: 10, note: 'Nur ein Teil gebucht' });
     await b.as(manager);
     expect((await b.call(entries.POST, { body: { userId: u, date: '2026-10-02', start: '08:00', end: '12:00', breakMinutes: 0 } })).status).toBe(201);
     await approve(u, 2026, 10);
@@ -347,14 +347,14 @@ describe('who confirmed the month', () => {
   it('reopening removes the old approval and the old confirmation', async () => {
     const u = await b.addUser('employee', 'Otto Offen', { startDate: '2026-10-01' });
     await b.as(u);
-    await period({ action: 'submit', year: 2026, month: 10 });
+    await period({ action: 'submit', year: 2026, month: 10, note: 'Nur ein Teil gebucht' });
     await approve(u, 2026, 10);
     await b.as(admin);
     const re = await period({ action: 'reopen', year: 2026, month: 10, userId: u, reason: 'Korrektur' });
     expect(re.body.period).toMatchObject({ status: 'reopened', approved_at: null, approved_by: null, submitted_at: null, submitted_by: null, exported_at: null });
     expect((await b.db.query(`select snapshot from zt_periods where user_id = $1`, [u])).rows[0].snapshot).toBeNull();
     await b.as(u);
-    await period({ action: 'submit', year: 2026, month: 10 });
+    await period({ action: 'submit', year: 2026, month: 10, note: 'Nur ein Teil gebucht' });
     const pdf = await pdfOf(u, 10);
     expect(pdf).toMatch(/Freigegeben\n–\n/);
     expect(pdf).not.toContain('freigegeben am');
@@ -404,7 +404,7 @@ describe('absences of an approved month', () => {
   it('a submitted month is closed for the employee and open for the manager', async () => {
     const u = await b.addUser('employee', 'Sub Mittiert', { startDate: '2026-10-01' }, manager);
     await b.as(u);
-    await period({ action: 'submit', year: 2026, month: 10 });
+    await period({ action: 'submit', year: 2026, month: 10, note: 'Nur ein Teil gebucht' });
     const mine = await b.call(absences.POST, { body: { dateFrom: '2026-10-05', dateTo: '2026-10-05', type: 'sick' } });
     expect(mine.status).toBe(409);
     expect(mine.body.error).toContain('eingereicht');

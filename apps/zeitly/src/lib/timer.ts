@@ -3,12 +3,19 @@ import type { DbClient } from '@/db/client';
 import { ApiError } from './api';
 import { audit, type AuditActor } from './audit';
 import type { Session } from './auth';
+import type { UserRow } from './org';
 import { getTimer, insertEntry, type TimerRow } from './repo';
 import { assertRangeEditable, withUserLock } from './locks';
 import { maxClockMinutes } from './clock';
 import { assertProject } from './team';
 import { minutesBetween, toISODate } from '@/domain/time';
 import type { EntryLocation, EntryType } from '@/domain/types';
+
+/** Set when a manager ends the clock of somebody else. */
+export interface ByManager {
+  user: UserRow;
+  reason: string;
+}
 
 export interface TimerState {
   running: boolean;
@@ -93,34 +100,38 @@ export async function breakTimer(db: DbClient, s: Session, actor: AuditActor, ac
  * is stopped. A clock that ran too long is not booked and keeps running until the person names the end (`endedAt`, which
  * may lie days back).
  */
-export async function stopTimer(db: DbClient, s: Session, actor: AuditActor, at?: string, finalNote?: string | null, endedAt?: string): Promise<{ entryIds: string[] }> {
-  return withUserLock(db, s.user.id, async (c) => {
-    const t = await getTimer(c, s.user.id);
+export async function stopTimer(db: DbClient, s: Session, actor: AuditActor, at?: string, finalNote?: string | null, endedAt?: string, by?: ByManager): Promise<{ entryIds: string[] }> {
+  const userId = by?.user.id ?? s.user.id;
+  return withUserLock(db, userId, async (c) => {
+    const t = await getTimer(c, userId);
     if (!t) throw new ApiError(409, 'Keine laufende Zeiterfassung.');
     const endAt = endedAt ? new Date(Math.min(Date.now(), new Date(endedAt).getTime())).toISOString() : clampAt(at);
     if (endAt <= t.started_at) throw new ApiError(400, 'Ende liegt vor dem Beginn.');
     const date = toISODate(t.started_at, s.org.time_zone);
-    await assertRangeEditable(c, s, s.user.id, date, date);
+    await assertRangeEditable(c, s, userId, date, date);
     if (minutesBetween(t.started_at, endAt) > maxClockMinutes(t.type)) {
-      throw new ApiError(409, `Die Uhr läuft schon länger als ${maxClockMinutes(t.type) / 60} Stunden. Bitte gib an, wann du aufgehört hast.`, { code: 'clock_too_long' });
+      throw new ApiError(409, `Die Uhr läuft schon länger als ${maxClockMinutes(t.type) / 60} Stunden. ${by ? 'Bitte prüfe die Uhrzeit.' : 'Bitte gib an, wann du aufgehört hast.'}`, { code: 'clock_too_long' });
     }
     let breakMinutes = t.break_minutes;
     if (t.break_started_at) breakMinutes += Math.max(0, minutesBetween(t.break_started_at, endAt));
     breakMinutes = Math.min(breakMinutes, minutesBetween(t.started_at, endAt));
-    const note = finalNote !== undefined ? finalNote : t.note;
-    const row = await insertEntry(c, s.org.id, s.user.id, s.user.id, { type: t.type, location: t.location, projectId: t.project_id, note, source: 'timer', durationMinutes: null, date, startAt: t.started_at, endAt, breakMinutes });
-    await c.query(`delete from zt_timers where user_id = $1`, [s.user.id]);
-    await audit(c, actor, s.org.id, 'timer.stop', 'timer', s.user.id, t, { endAt, entryIds: [row.id] });
+    const own = finalNote !== undefined ? finalNote : t.note;
+    // the person sees in the booking who entered the end
+    const note = by ? [own, `Ende eingetragen von ${s.user.name}: ${by.reason}`].filter(Boolean).join(' · ').slice(0, 500) : own;
+    const row = await insertEntry(c, s.org.id, userId, s.user.id, { type: t.type, location: t.location, projectId: t.project_id, note, source: by ? 'correction' : 'timer', durationMinutes: null, date, startAt: t.started_at, endAt, breakMinutes });
+    await c.query(`delete from zt_timers where user_id = $1`, [userId]);
+    await audit(c, actor, s.org.id, 'timer.stop', 'timer', userId, t, { endAt, entryIds: [row.id], reason: by?.reason });
     return { entryIds: [row.id] };
   });
 }
 
-export async function discardTimer(db: DbClient, s: Session, actor: AuditActor): Promise<void> {
-  await withUserLock(db, s.user.id, async (c) => {
-    const t = await getTimer(c, s.user.id);
+export async function discardTimer(db: DbClient, s: Session, actor: AuditActor, by?: ByManager): Promise<void> {
+  const userId = by?.user.id ?? s.user.id;
+  await withUserLock(db, userId, async (c) => {
+    const t = await getTimer(c, userId);
     if (!t) return;
-    await c.query(`delete from zt_timers where user_id = $1`, [s.user.id]);
-    await audit(c, actor, s.org.id, 'timer.discard', 'timer', s.user.id, t, null);
+    await c.query(`delete from zt_timers where user_id = $1`, [userId]);
+    await audit(c, actor, s.org.id, 'timer.discard', 'timer', userId, t, by ? { reason: by.reason } : null);
   });
 }
 

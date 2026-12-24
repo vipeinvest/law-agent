@@ -2,7 +2,8 @@ import { z } from 'zod';
 import { getDb } from '@/db/client';
 import { apiSession, clientIp } from '@/lib/auth';
 import { fail, handler, json, parseBody, unauthorized } from '@/lib/api';
-import { approvePeriod, markExported, reopenPeriod, reopenPreview, submitPeriod } from '@/lib/periods';
+import { remindPerson } from '@/lib/open-points';
+import { approveClean, approvePeriod, markExported, reopenPeriod, reopenPreview, submitPeriod } from '@/lib/periods';
 
 export const dynamic = 'force-dynamic';
 
@@ -26,10 +27,13 @@ export const GET = handler(async (req) => {
   return json(await reopenPreview(await getDb(), s, q.data.userId, q.data.year, q.data.month));
 });
 
+const month = { userId: z.string().uuid(), year: schema.shape.year, month: schema.shape.month };
+const anySchema = z.union([z.object({ action: z.literal('approve_clean'), items: z.array(z.object(month)).min(1).max(200) }), z.object({ action: z.literal('remind'), ...month }), schema]);
+
 export const POST = handler(async (req) => {
   const s = await apiSession();
   if (!s) return unauthorized();
-  const b = await parseBody(req, schema);
+  const b = await parseBody(req, anySchema);
   const db = await getDb();
   const actor = { id: s.user.id, email: s.user.email, ip: clientIp() };
   switch (b.action) {
@@ -37,6 +41,11 @@ export const POST = handler(async (req) => {
       return json({ period: await submitPeriod(db, s, actor, b.year, b.month, b.note ?? null, b.userId) });
     case 'approve':
       return json({ period: await approvePeriod(db, s, actor, b.userId ?? s.user.id, b.year, b.month) });
+    case 'approve_clean':
+      return json({ results: await approveClean(db, s, actor, b.items) });
+    case 'remind':
+      await remindPerson(db, s, actor, b.userId, b.year, b.month);
+      return json({ ok: true });
     case 'reopen':
       return json({ period: await reopenPeriod(db, s, actor, b.userId ?? s.user.id, b.year, b.month, b.reason ?? '', b.terms) });
     case 'export':

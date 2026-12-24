@@ -9,7 +9,9 @@ import { toISODate } from '@/domain/time';
 import { evaluateUserMonth, monthDue, prevMonth } from '@/lib/period';
 import { ABSENCE_LABELS, fmtDate, fmtH, fmtMonth } from '@/lib/format';
 import { Badge, Card, EmptyState, PageHeader } from '@/components/ui';
-import { AbsenceDecision, PeriodActions } from './Actions';
+import { missingOf, olderOpenMonths, openRequests, reviewReasons } from '@/lib/open-points';
+import { RemindButton } from '../OpenPoints';
+import { AbsenceDecision, ApproveClean, PeriodActions } from './Actions';
 
 export const dynamic = 'force-dynamic';
 
@@ -29,7 +31,9 @@ export default async function ApprovalsPage() {
   const submitted = [];
   for (const p of waiting) {
     const user = users.find((u) => u.id === p.user_id);
-    if (user) submitted.push({ p, e: await evaluateUserMonth(db, s.org, user, p.year, p.month) });
+    if (!user) continue;
+    const e = await evaluateUserMonth(db, s.org, user, p.year, p.month);
+    submitted.push({ p, e, reasons: reviewReasons(e, missingOf(e, [])) });
   }
   const { rows: requests } = await db.query<{ id: string; user_id: string; name: string; date_from: string; date_to: string; type: string; half_day: boolean; note: string | null; created_at: string }>(
     `select a.id, a.user_id, u.name, a.date_from, a.date_to, a.type, a.half_day, a.note, a.created_at from zt_absences a join zt_users u on u.id = a.user_id where a.org_id = $1 and a.status = 'requested' and a.deleted_at is null and a.user_id = any($2::uuid[]) order by a.date_from`,
@@ -38,7 +42,10 @@ export default async function ApprovalsPage() {
   // previous month: who has not submitted yet
   const [py, pm] = prevMonth(Number(today.slice(0, 4)), Number(today.slice(5, 7)));
   const prev = await evaluateOrgMonth(db, s, py, pm);
+  const waitingRequests = await openRequests(db, s.org.id, py, pm);
   const notSubmitted = prev.employees.filter((e) => !isLockedStatus(e.period?.status) && monthDue(e));
+  const clean = submitted.filter((x) => !x.reasons.length && x.p.user_id !== s.user.id && !requests.some((r) => r.user_id === x.p.user_id && r.date_from <= x.e.summary.to && r.date_to >= x.e.summary.from));
+  const olderOpen = await olderOpenMonths(db, s, users, py, pm);
   const recent = await db.query<PeriodRow & { name: string }>(`select ${periodCols('p')}, u.name from zt_periods p join zt_users u on u.id = p.user_id where p.org_id = $1 and p.status in ('approved','exported') and p.user_id = any($2::uuid[]) order by p.approved_at desc nulls last limit 12`, [s.org.id, userIds]);
   const isAdmin = hasRole(s.user, 'admin');
   const older = isAdmin ? await listBackfillDifferences(db, s.org.id) : [];
@@ -46,12 +53,12 @@ export default async function ApprovalsPage() {
   return (
     <div>
       <PageHeader title="Freigaben" subtitle="Monatsabschlüsse und Abwesenheitsanträge" />
-      <Card title={`Eingereichte Monate (${submitted.length})`} className="mb-4">
+      <Card title={`Eingereichte Monate (${submitted.length})`} className="mb-4" action={clean.length > 1 ? <ApproveClean items={clean.map(({ p, e }) => ({ userId: p.user_id, year: p.year, month: p.month, name: e.user.name }))} /> : undefined}>
         {submitted.length === 0 ? (
           <p className="text-sm text-muted">Nichts zu prüfen.</p>
         ) : (
           <ul className="divide-y divide-line">
-            {submitted.map(({ p, e }) => {
+            {submitted.map(({ p, e, reasons }) => {
               const sum = e.summary;
               return (
                 <li key={p.id} className="py-3 flex flex-wrap items-center justify-between gap-3">
@@ -61,11 +68,9 @@ export default async function ApprovalsPage() {
                     </div>
                     <div className="text-muted">
                       Ist {fmtH(sum.workedMinutes)} · Soll {fmtH(sum.targetMinutes)} · ÜSt {fmtH(sum.overtimeMinutes)} · Saldo {fmtH(sum.balanceEndMinutes, true)}
-                      {sum.errorCount > 0 && (
-                        <Badge tone="red" className="ml-2">
-                          {sum.errorCount} Verstöße
-                        </Badge>
-                      )}
+                    </div>
+                    <div className="flex flex-wrap gap-1 my-1">
+                      {reasons.length ? reasons.map((r) => <Badge key={r} tone={/Verst/.test(r) ? 'red' : 'amber'}>{r}</Badge>) : <Badge tone="green">ohne Auffälligkeiten</Badge>}
                     </div>
                     {p.employee_note && <div className="text-xs mt-1 bg-amber-50 rounded px-2 py-1">Anmerkung: {p.employee_note}</div>}
                     <div className="text-xs text-muted">eingereicht {submittedLabel(e)}</div>
@@ -117,24 +122,49 @@ export default async function ApprovalsPage() {
           <p className="text-sm text-emerald-700">Alle Monate liegen vor.</p>
         ) : (
           <ul className="divide-y divide-line text-sm">
-            {notSubmitted.map((e) => (
+            {notSubmitted.map((e) => {
+              const missing = missingOf(e, waitingRequests).length;
+              return (
               <li key={e.user.id} className="py-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
                 <div>
                   <span className="font-medium">{e.user.name}</span>
                   <span className="text-muted">
                     {' '}
-                    · Ist {fmtH(e.summary.workedMinutes)} · {e.summary.errorCount ? `${e.summary.errorCount} Verstöße` : 'keine Verstöße'}
+                    · Ist {fmtH(e.summary.workedMinutes)} · {e.summary.errorCount ? `${e.summary.errorCount} ${e.summary.errorCount === 1 ? 'Verstoß' : 'Verstöße'}` : 'keine Verstöße'}
+                    {missing > 0 && ` · ${missing} ${missing === 1 ? 'Tag' : 'Tage'} ohne Zeiten`}
                   </span>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   <Link className="btn-ghost btn-sm" href={`/admin/mitarbeiter/${e.user.id}?m=${py}-${String(pm).padStart(2, '0')}`}>
                     Öffnen
                   </Link>
+                  {e.user.active && e.user.id !== s.user.id && <RemindButton userId={e.user.id} year={py} month={pm} />}
                   <PeriodActions userId={e.user.id} year={py} month={pm} canReopen={false} status="open" />
                 </div>
               </li>
-            ))}
+              );
+            })}
           </ul>
+        )}
+        {olderOpen.length > 0 && (
+          <div className="mt-3 pt-3 border-t border-line text-sm" data-testid="older-open">
+            <p className="font-medium mb-1">Auch davor offen</p>
+            <ul className="space-y-1">
+              {olderOpen.map(({ user, months }) => (
+                <li key={user.id}>
+                  {user.name}:{' '}
+                  {months.map(([y, m], i) => (
+                    <span key={`${y}-${m}`}>
+                      {i > 0 && ', '}
+                      <Link className="underline" href={`/admin/mitarbeiter/${user.id}?m=${y}-${String(m).padStart(2, '0')}`}>
+                        {fmtMonth(y, m)}
+                      </Link>
+                    </span>
+                  ))}
+                </li>
+              ))}
+            </ul>
+          </div>
         )}
       </Card>
 

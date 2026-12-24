@@ -6,7 +6,7 @@ import clsx from 'clsx';
 import { DurationInput, durationToBook } from '@/components/HourInputs';
 import { useQueue } from '@/components/QueuePanel';
 import { addDays, formatMinutes, localDateTimeToInstant, toISODate } from '@/domain/time';
-import { clockSeconds, maxClockMinutes, replay, toClock, type Clock, type ServerClock, type TimerAction } from '@/lib/clock';
+import { clockEnd, clockSeconds, maxClockMinutes, replay, toClock, type Clock, type ServerClock, type TimerAction } from '@/lib/clock';
 import { fmtDate, fmtTime } from '@/lib/format';
 import { deviceQueue } from '@/lib/offline-queue';
 
@@ -91,9 +91,7 @@ export function TimerCard({ userId, timeZone, initial, projects, recordMode, tod
   async function bookForgotten(e: FormEvent) {
     e.preventDefault();
     if (!clock.startedAt || !/^\d{2}:\d{2}$/.test(end)) return setError('Bitte gib die Uhrzeit an, zu der du aufgehört hast.');
-    const day = toISODate(clock.startedAt, timeZone);
-    const sameDay = localDateTimeToInstant(day, end, timeZone);
-    const endedAt = sameDay > clock.startedAt ? sameDay : localDateTimeToInstant(addDays(day, 1), end, timeZone);
+    const endedAt = clockEnd(clock.startedAt, end, timeZone);
     if (new Date(endedAt).getTime() - new Date(clock.startedAt).getTime() > maxClockMinutes(clock.type) * 60_000) return setError(`Das wären mehr als ${maxClockMinutes(clock.type) / 60} Stunden. Bitte prüfe die Uhrzeit.`);
     await press({ action: 'stop', endedAt, note: note.trim() || null });
     setEnd('');

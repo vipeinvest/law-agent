@@ -8,6 +8,7 @@ import { inTx, lockUsers } from './locks';
 import { buildSnapshot, ensureSnapshot, evaluateLive, evaluateMonth, getTerms, monthDue, monthFingerprint } from './period';
 import { getPeriod, getTimer, isFrozenStatus, listAbsences, listProjects, PERIOD_COLS, visibleUsers, type PeriodRow, type TimerRow } from './repo';
 import { compactSummary, snapshotDifferences, termsOf, type SnapshotDifference } from './snapshot';
+import { missingOf, openRequests, reviewReasons } from './open-points';
 import { assertCanManage } from './team';
 import type { PeriodSummary } from '@/domain/types';
 import { toISODate, monthRange } from '@/domain/time';
@@ -52,6 +53,8 @@ export async function submitPeriod(db: DbClient, s: Session, actor: AuditActor, 
     if (!monthDue(evaluated)) throw new ApiError(400, 'In diesem Monat war keine Zeiterfassung aktiv, es gibt nichts einzureichen.');
     const { summary } = evaluated;
     assertComplete(summary);
+    const missing = missingOf(evaluated, await openRequests(c, s.org.id, year, month));
+    if (missing.length && !note?.trim()) throw new ApiError(422, `An ${missing.length} ${missing.length === 1 ? 'Tag' : 'Tagen'} fehlen Zeiten oder eine Abwesenheit. Bitte ergänzen oder in der Anmerkung kurz sagen, warum das passt.`, { missing });
     const { rows } = await c.query<PeriodRow>(
       `insert into zt_periods (org_id, user_id, year, month, status, submitted_at, submitted_ip, submitted_by, balance_start, balance_end, summary, employee_note)
        values ($1,$2,$3,$4,'submitted', now(), $5, $6, $7, $8, $9, $10)
@@ -66,7 +69,7 @@ export async function submitPeriod(db: DbClient, s: Session, actor: AuditActor, 
 }
 
 /** Closes the month: figures, contract, rules and names are stored with the approval and used from then on. */
-export async function approvePeriod(db: DbClient, s: Session, actor: AuditActor, userId: string, year: number, month: number): Promise<PeriodRow> {
+export async function approvePeriod(db: DbClient, s: Session, actor: AuditActor, userId: string, year: number, month: number, opts: { onlyClean?: boolean } = {}): Promise<PeriodRow> {
   if (!hasRole(s.user, 'manager')) throw new ApiError(403, 'Keine Berechtigung.');
   const user = await assertCanManage(db, s, userId);
   if (user.id === s.user.id && !hasRole(s.user, 'admin')) throw new ApiError(403, 'Eigene Monate können nur von Admins freigegeben werden.');
@@ -80,6 +83,11 @@ export async function approvePeriod(db: DbClient, s: Session, actor: AuditActor,
     const evaluated = await evaluateLive(c, s.org, user, year, month, existing, await listProjects(c, s.org.id, false));
     const { summary } = evaluated;
     assertComplete(summary);
+    if (opts.onlyClean) {
+      if (existing?.status !== 'submitted') throw new ApiError(409, 'Der Monat ist nicht mehr eingereicht.');
+      const reasons = reviewReasons(evaluated, missingOf(evaluated, []));
+      if (reasons.length) throw new ApiError(409, `Bitte einzeln prüfen: ${reasons.join(', ')}.`);
+    }
     const { rows } = await c.query<PeriodRow>(
       `insert into zt_periods (org_id, user_id, year, month, status, approved_by, approved_at, balance_start, balance_end, summary, snapshot)
        values ($1,$2,$3,$4,'approved', $5, now(), $6, $7, $8, $9)
@@ -91,6 +99,30 @@ export async function approvePeriod(db: DbClient, s: Session, actor: AuditActor,
     await audit(c, actor, s.org.id, 'period.approve', 'period', rows[0].id, existing, { year, month, user_id: userId, balanceEnd: summary.balanceEndMinutes });
     return rows[0];
   });
+}
+
+export interface MonthRef {
+  userId: string;
+  year: number;
+  month: number;
+}
+
+/** Approves the submitted months in which nothing stands out, each checked again; the others stay as they are, with the reason. Own months are left to a single decision. */
+export async function approveClean(db: DbClient, s: Session, actor: AuditActor, items: MonthRef[]): Promise<Array<MonthRef & { error?: string }>> {
+  if (!hasRole(s.user, 'manager')) throw new ApiError(403, 'Keine Berechtigung.');
+  const out: Array<MonthRef & { error?: string }> = [];
+  // earlier months first: later ones start with their balance
+  for (const x of [...items].sort((a, b) => a.year * 12 + a.month - (b.year * 12 + b.month))) {
+    try {
+      if (x.userId === s.user.id) throw new ApiError(403, 'Eigener Monat.');
+      await approvePeriod(db, s, actor, x.userId, x.year, x.month, { onlyClean: true });
+      out.push(x);
+    } catch (e) {
+      if (!(e instanceof ApiError)) throw e;
+      out.push({ ...x, error: e.message });
+    }
+  }
+  return out;
 }
 
 /**
