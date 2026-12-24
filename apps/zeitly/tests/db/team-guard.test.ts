@@ -29,6 +29,7 @@ const ROUTES: Record<string, 'person' | 'week' | 'export' | 'admin' | 'self' | '
   'admin/users/import': 'admin',
   'admin/users/invite': 'admin',
   'admin/users/preview': 'admin',
+  'admin/vacation': 'admin',
   'auth/logout': 'public',
   'auth/request': 'public',
   'auth/verify': 'public',

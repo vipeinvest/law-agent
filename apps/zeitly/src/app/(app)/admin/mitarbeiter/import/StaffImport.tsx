@@ -20,6 +20,7 @@ const FIELDS: Array<[StaffField, string]> = [
   ['weeklyHours', 'Wochenstunden'],
   ['startDate', 'Eintritt'],
   ['vacationDays', 'Urlaubstage im Jahr'],
+  ['vacationLeft', 'Resturlaub (mit heurigem Anspruch)'],
   ['balance', 'Startsaldo (Stunden)'],
 ];
 const people = (n: number) => `${n} ${n === 1 ? 'Person' : 'Personen'}`;
@@ -128,7 +129,7 @@ export function StaffImport({ weekly }: { weekly: string }) {
             {result.invited > 0 && ` · ${result.invited} eingeladen`}
           </p>
           {result.notSent.length > 0 && <p className="text-sm text-red-700 mt-1">Einladung nicht gesendet an: {result.notSent.join(', ')}. Füge die Liste nochmals ein, um es erneut zu versuchen.</p>}
-          {!done && <p className="text-xs text-muted mt-1">Wo nichts steht, gelten {weekly} pro Woche und 25 Urlaubstage. Das Zeitkonto beginnt heute mit dem Startsaldo. Vorhandene Personen und Zeilen mit Problemen bleiben unverändert.</p>}
+          {!done && <p className="text-xs text-muted mt-1">Wo nichts steht, gelten {weekly} pro Woche und 25 Urlaubstage, der Eintritt bleibt offen. Das Zeitkonto beginnt heute mit dem Startsaldo.{result.rows.some((r) => r.vacationLeft !== null) && ' Der Resturlaub gilt als Stand am Ersten dieses Monats, bei späterem Eintritt am Ersten des Eintrittsmonats.'} Vorhandene Personen und Zeilen mit Problemen bleiben unverändert.</p>}
           <div className="overflow-x-auto mt-3">
             <table className="table text-sm min-w-[640px]">
               <thead>
@@ -156,8 +157,10 @@ export function StaffImport({ weekly }: { weekly: string }) {
                     </td>
                     <td>{r.personnelNo ?? '–'}</td>
                     <td className="text-right tabular-nums">{r.state === 'new' ? fmtH(r.weeklyMinutes) : '–'}</td>
-                    <td className="tabular-nums">{r.state === 'new' ? (r.startDate ? fmtDate(r.startDate) : 'heute') : '–'}</td>
-                    <td className="text-right tabular-nums">{r.state === 'new' ? fmtNumber(r.vacationDays) : '–'}</td>
+                    <td className="tabular-nums">{r.state === 'new' ? (r.startDate ? fmtDate(r.startDate) : 'offen') : '–'}</td>
+                    <td className="text-right tabular-nums">{r.state === 'new' ? fmtNumber(r.vacationDays) : '–'}
+                      {r.vacationLeft !== null && r.state === 'new' && <div className="text-xs text-muted">{fmtNumber(r.vacationLeft)} offen</div>}
+                    </td>
                     <td className="text-right tabular-nums">{r.state === 'new' ? fmtH(r.openingBalanceMinutes, true) : '–'}</td>
                     <td>{r.state === 'error' ? <Badge tone="red">Problem</Badge> : r.state === 'exists' ? <Badge tone="gray">vorhanden</Badge> : <Badge tone="green">{done ? 'angelegt' : 'neu'}</Badge>}</td>
                   </tr>

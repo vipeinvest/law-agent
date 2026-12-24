@@ -49,6 +49,19 @@ export function fmtDays(n: number): string {
   return `${fmtNumber(n)} ${n === 1 ? 'Tag' : 'Tage'}`;
 }
 
+/** "4.1.2027" or "4.1. – 8.1.2027" */
+export const fmtRange = (from: string, to: string) => (from === to ? fmtDate(from) : `${fmtDate(from, { year: from.slice(0, 4) !== to.slice(0, 4) })} – ${fmtDate(to)}`);
+
+/** "25 Tage Anspruch + 5 Tage Übertrag − 2 Tage Korrektur" */
+export function vacationParts(v: { year: number; start: { date: string; days: number } | null; carryOver: number | null; entitlement: number; corrections: number }): string {
+  const signed = (n: number, label: string) => (n ? ` ${n < 0 ? '−' : '+'} ${fmtDays(Math.abs(n))} ${label}` : '');
+  const base = v.start ? `Stand ${fmtDate(v.start.date)}: ${fmtDays(v.start.days)}` : `${fmtDays(v.entitlement)} Anspruch${signed(v.carryOver ?? 0, `Übertrag aus ${v.year - 1}`)}`;
+  return base + signed(v.corrections, 'Korrektur');
+}
+
+/** "von 25 Tagen", "von 1 Tag" */
+export const ofDays = (n: number) => (n === 1 || n === 0.5 ? `von ${fmtDays(n)}` : `von ${fmtNumber(n)} Tagen`);
+
 export const ABSENCE_LABELS: Record<string, string> = {
   vacation: 'Urlaub',
   sick: 'Krankenstand',

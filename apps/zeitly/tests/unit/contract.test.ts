@@ -24,6 +24,14 @@ describe('contracts one after the other', () => {
     expect(contractsBetween(changed, '2026-10-15', '2026-10-31')).toHaveLength(1);
   });
 
+  it('contracts stored without vacation days keep the ones they were counted with', () => {
+    const old = { ...changed, vacationDaysPerYear: 25, earlier: changed.earlier!.map(({ vacationDaysPerYear: _, ...e }) => e) };
+    const next = changeFrom(old, { ...old, vacationDaysPerYear: 30 }, '2027-01-01');
+    expect(next.earlier!.map((e) => e.vacationDaysPerYear)).toEqual([25, 25]);
+    expect(contractOn(next, '2027-01-01').vacationDaysPerYear).toBe(30);
+    expect(describeContract(next.earlier![0], next)).toBe('40:00 h, Mo–Fr, 25 Urlaubstage');
+  });
+
   it('a new contract follows the last one and replaces those that begin on its day or later', () => {
     const third = changeFrom(changed, { ...changed, weeklyMinutes: 1800 }, '2027-02-01');
     expect(third.earlier!.map((e) => [e.until, e.weeklyMinutes])).toEqual([['2026-10-14', 2400], ['2027-01-31', 1440]]);

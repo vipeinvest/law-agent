@@ -1,13 +1,14 @@
 import Link from 'next/link';
 import { getDb } from '@/db/client';
 import { requireSession, hasRole } from '@/lib/auth';
-import { isLockedStatus, periodCols, visibleUsers, type PeriodRow } from '@/lib/repo';
+import { isLockedStatus, listOrgAbsences, periodCols, visibleUsers, type AbsenceRow, type PeriodRow } from '@/lib/repo';
+import { absenceLength, vacationYear } from '@/lib/vacation';
 import { evaluateOrgMonth, submittedLabel } from '@/lib/export/common';
 import { listBackfillDifferences } from '@/lib/period-backfill';
 import type { SnapshotDifference } from '@/lib/snapshot';
 import { toISODate } from '@/domain/time';
 import { evaluateUserMonth, monthDue, prevMonth } from '@/lib/period';
-import { ABSENCE_LABELS, fmtDate, fmtH, fmtMonth } from '@/lib/format';
+import { ABSENCE_LABELS, fmtDate, fmtDays, fmtH, fmtMonth, fmtRange } from '@/lib/format';
 import { Badge, Card, EmptyState, PageHeader } from '@/components/ui';
 import { missingOf, olderOpenMonths, openRequests, reviewReasons } from '@/lib/open-points';
 import { RemindButton } from '../OpenPoints';
@@ -35,10 +36,21 @@ export default async function ApprovalsPage() {
     const e = await evaluateUserMonth(db, s.org, user, p.year, p.month);
     submitted.push({ p, e, reasons: reviewReasons(e, missingOf(e, [])) });
   }
-  const { rows: requests } = await db.query<{ id: string; user_id: string; name: string; date_from: string; date_to: string; type: string; half_day: boolean; note: string | null; created_at: string }>(
-    `select a.id, a.user_id, u.name, a.date_from, a.date_to, a.type, a.half_day, a.note, a.created_at from zt_absences a join zt_users u on u.id = a.user_id where a.org_id = $1 and a.status = 'requested' and a.deleted_at is null and a.user_id = any($2::uuid[]) order by a.date_from`,
+  const { rows: requests } = await db.query<AbsenceRow & { name: string }>(
+    `select a.*, u.name from zt_absences a join zt_users u on u.id = a.user_id where a.org_id = $1 and a.status = 'requested' and a.deleted_at is null and a.user_id = any($2::uuid[]) order by a.date_from`,
     [s.org.id, userIds],
   );
+  // what a decision needs: how many days it takes, what is left, and who else is away
+  const waitingFor = await Promise.all(requests.map(async (r) => {
+    const user = users.find((u) => u.id === r.user_id)!;
+    const [days, years, others] = await Promise.all([
+      absenceLength(db, s.org, user, r),
+      r.type === 'vacation' ? Promise.all([...new Set([r.date_from, r.date_to].map((d) => Number(d.slice(0, 4))))].map((y) => vacationYear(db, s.org, user, y, today))) : [],
+      listOrgAbsences(db, s.org.id, r.date_from, r.date_to),
+    ]);
+    const away = others.filter((a) => a.status !== 'rejected' && a.user_id !== r.user_id && userIds.includes(a.user_id));
+    return { r, days, years, away: away.map((a) => ({ id: a.id, text: `${users.find((u) => u.id === a.user_id)!.name} (${fmtRange(a.date_from, a.date_to)}${a.status === 'requested' ? ', beantragt' : ''})` })) };
+  }));
   // previous month: who has not submitted yet
   const [py, pm] = prevMonth(Number(today.slice(0, 4)), Number(today.slice(5, 7)));
   const prev = await evaluateOrgMonth(db, s, py, pm);
@@ -98,7 +110,7 @@ export default async function ApprovalsPage() {
           <p className="text-sm text-muted">Keine offenen Anträge.</p>
         ) : (
           <ul className="divide-y divide-line">
-            {requests.map((r) => (
+            {waitingFor.map(({ r, days, years, away }) => (
               <li key={r.id} className="py-3 flex flex-wrap items-center justify-between gap-3 text-sm">
                 <div>
                   <div className="font-semibold">
@@ -107,8 +119,15 @@ export default async function ApprovalsPage() {
                   </div>
                   <div className="text-muted">
                     {r.date_from === r.date_to ? fmtDate(r.date_from, { weekday: true }) : `${fmtDate(r.date_from, { weekday: true })} – ${fmtDate(r.date_to, { weekday: true })}`}
+                    {` · ${fmtDays(days)}`}
                     {r.note && ` · ${r.note}`}
                   </div>
+                  {years.map((vacation) => (
+                    <div key={vacation.year} className={vacation.left < 0 ? 'text-amber-800' : 'text-muted'}>
+                      Urlaub {vacation.year}: {vacation.left < 0 ? `${fmtDays(-vacation.left)} zu viel` : `es bleiben ${fmtDays(vacation.left)}`}, wenn alle Anträge genehmigt werden
+                    </div>
+                  ))}
+                  <div className={away.length ? 'text-amber-800' : 'text-muted'}>{away.length ? `Gleichzeitig weg: ${away.map((a) => a.text).join(', ')}` : isAdmin ? 'Sonst ist in dieser Zeit niemand weg.' : 'Aus deinem Team ist sonst niemand weg.'}</div>
                 </div>
                 <AbsenceDecision id={r.id} />
               </li>

@@ -52,11 +52,30 @@ it('creates everybody with contract, balance and a time account that starts toda
   expect(rows.map((r) => [r.name, r.email, r.role, r.employment.weeklyMinutes, r.employment.startDate, r.employment.vacationDaysPerYear, r.employment.openingBalanceMinutes, r.employment.trackingStart])).toEqual([
     ['Anna Huber', 'anna.huber@firma.at', 'employee', 2310, '1998-09-01', 30, 750, TODAY],
     ['Jörg Müller', 'joerg@firma.at', 'employee', 1200, '2026-01-02', 25, -195, TODAY],
-    ['Lea Leer', 'lea@firma.at', 'employee', 2400, TODAY, 25, 0, TODAY],
+    ['Lea Leer', 'lea@firma.at', 'employee', 2400, undefined, 25, 0, TODAY],
   ]);
   expect(await mails()).toEqual([]);
   const again = await run(LIST);
   expect([again.created, states(again)]).toEqual([0, [0, 3, 0]]);
+});
+
+it('starts the vacation account with the days left, where the list has them', async () => {
+  const list = 'Name;E-Mail;Resturlaub;Urlaub/Jahr\nAnna Huber;anna@firma.at;12,5 Tage;30\nBert Bauer;bert@firma.at;;\nCora Chaos;cora@firma.at;viel;';
+  const { columns } = await read(list);
+  expect(columns).toMatchObject({ vacationLeft: 2, vacationDays: 3 });
+  const r = await run(list);
+  expect(states(r)).toEqual([2, 0, 1]);
+  expect(r.rows.find((x: { state: string }) => x.state === 'error').error).toContain('Resturlaub unklar');
+  const { rows } = await b.db.query(`select u.name, v.kind, v.date, v.days::float8 as days from zt_vacation_bookings v join zt_users u on u.id = v.user_id`);
+  expect(rows).toEqual([{ name: 'Anna Huber', kind: 'start', date: `${TODAY.slice(0, 7)}-01`, days: 12.5 }]);
+});
+
+it('does not take old days, claims or money for the days left, and starts later hires in their month', async () => {
+  for (const h of ['Resturlaub Vorjahr', 'Alturlaub', 'Gehalt inkl. Urlaubsgeld', 'Übertrag Urlaub']) expect(Object.values((await read(`Name;E-Mail;${h}\nAnna Huber;anna@firma.at;5`)).columns), h).not.toContain(2);
+  expect((await read('Name;E-Mail;Urlaubsanspruch (Stand 2026)\nAnna Huber;anna@firma.at;25')).columns.vacationDays).toBe(2);
+  const next = Number(TODAY.slice(0, 4)) + 1;
+  await run(`Name;E-Mail;Eintritt;Resturlaub\nKarl Kommt;karl@firma.at;01.03.${next};25`);
+  expect((await b.db.query(`select date from zt_vacation_bookings`)).rows).toEqual([{ date: `${next}-03-01` }]);
 });
 
 it('invites when asked, also people who were created earlier without one, and nobody twice', async () => {

@@ -7,6 +7,7 @@ import { lockUsers } from './locks';
 import { orgRules, userEmployment, type OrgRow, type UserRow } from './org';
 import { balanceAtStart, type HistoryCut } from './period';
 import { anonymizeSnapshot } from './snapshot';
+import { vacationYears } from './vacation';
 
 /** Löschkonzept – automatisierte Fristen (siehe deliverables/zeitly/04_Loesch_und_Aufbewahrungskonzept). */
 export const RETENTION = {
@@ -98,7 +99,8 @@ async function keepBalances(db: DbClient, orgId: string, cutoffDate: string): Pr
     `select u.* from zt_users u where u.org_id = $1 and u.deleted_at is null and (
        exists (select 1 from zt_periods p where p.user_id = u.id and make_date(p.year, p.month, 1) <= $2::date)
        or exists (select 1 from zt_time_entries e where e.user_id = u.id and e.date <= $2::date)
-       or exists (select 1 from zt_absences a where a.user_id = u.id and a.date_to <= $2::date))`,
+       or exists (select 1 from zt_absences a where a.user_id = u.id and a.date_to <= $2::date)
+       or exists (select 1 from zt_vacation_bookings v where v.user_id = u.id and v.date <= $2::date))`,
     [orgId, cutoffDate],
   );
   if (!users.length) return;
@@ -109,6 +111,14 @@ async function keepBalances(db: DbClient, orgId: string, cutoffDate: string): Pr
     const cut: HistoryCut = { year, month: 1, balance: await balanceAtStart(db, orgs[0], u, year, 1), openingBalance: userEmployment(u, orgRules(orgs[0])).openingBalanceMinutes };
     await db.query(`update zt_users set history_cut = $2 where id = $1`, [u.id, JSON.stringify(cut)]);
   }
+  // the vacation account goes on with the days of the first year that stays; without a start each year stands alone
+  const first = `${year}-01-01`;
+  for (const [userId, v] of await vacationYears(db, orgs[0], users, year, first)) {
+    const hired = users.find((u) => u.id === userId)!.employment?.startDate;
+    if (v.carryOver === null || (hired && hired >= first)) continue; // no account, one that starts later, or one that already starts here
+    await db.query(`insert into zt_vacation_bookings (org_id, user_id, kind, date, days, note) values ($1,$2,'start',$3,$4,'Übertrag aus gelöschten Jahren')`, [orgId, userId, first, v.available - v.corrections]);
+  }
+  await db.query(`delete from zt_vacation_bookings where org_id = $1 and date < $2::date`, [orgId, first]);
 }
 
 type Counter = (sql: string, params: unknown[]) => Promise<number>;
@@ -158,6 +168,7 @@ async function purgePerson(c: DbClient, p: Person): Promise<PurgeCounts> {
     deletedSessions: await del(`delete from zt_sessions where user_id = $1`, [p.id]),
   };
   await c.query(`delete from zt_timers where user_id = $1`, [p.id]);
+  await c.query(`delete from zt_vacation_bookings where user_id = $1`, [p.id]);
   // an address may meanwhile belong to somebody else
   await c.query(`delete from zt_mail_log m where org_id = $1 and lower(to_email) = any($2::text[]) and not exists (select 1 from zt_users u where u.org_id = $1 and u.email = lower(m.to_email) and u.id <> $3 and u.deleted_at is null)`, [p.org_id, emails, p.id]);
   await c.query(`update zt_time_entries set note = null where user_id = $1 and note is not null`, [p.id]);

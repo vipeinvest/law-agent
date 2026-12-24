@@ -19,6 +19,12 @@ export function parseHours(text: string, opts: { signed?: boolean } = {}): numbe
   return m[1] === '-' && minutes ? -minutes : minutes;
 }
 
+/** 12,5, -3, 4.5 or "25 Tage"; at most two decimals count. */
+export function parseDays(text: string): number | null {
+  const t = text.trim().replace(/^[−–]/, '-').replace(/ ?(tage?|at)$/i, '').replace(',', '.');
+  return /^[+-]?\d{1,3}(\.\d+)?$/.test(t) ? Math.round(Number(t) * 100) / 100 || 0 : null;
+}
+
 /** Text for an hours field: decimal where that is exact with two digits, otherwise h:mm. parseHours() reads it back unchanged. */
 export function formatHoursInput(minutes: number): string {
   const hundredths = (minutes / 60) * 100;

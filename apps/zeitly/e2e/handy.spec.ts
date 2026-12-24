@@ -628,7 +628,7 @@ test.describe('small screens', () => {
   test('every admin page is reachable on the phone, and so is the logout', async ({ browser }) => {
     const ctx = await ownerContext(browser);
     const page = await ctx.newPage();
-    for (const [label, path] of [['Team', '/admin'], ['Freigaben', '/admin/freigaben'], ['Dienstplan', '/admin/dienstplan'], ['Export', '/admin/export'], ['Mitarbeiter', '/admin/mitarbeiter'], ['Projekte', '/admin/projekte'], ['Import', '/admin/import'], ['Einstellungen', '/admin/einstellungen'], ['Protokoll', '/admin/protokoll']]) {
+    for (const [label, path] of [['Team', '/admin'], ['Freigaben', '/admin/freigaben'], ['Dienstplan', '/admin/dienstplan'], ['Export', '/admin/export'], ['Abwesenheiten', '/admin/abwesenheiten'], ['Mitarbeiter', '/admin/mitarbeiter'], ['Projekte', '/admin/projekte'], ['Import', '/admin/import'], ['Einstellungen', '/admin/einstellungen'], ['Protokoll', '/admin/protokoll']]) {
       await page.goto('/admin/freigaben');
       await page.waitForLoadState('networkidle');
       const nav = page.getByRole('navigation', { name: 'Hauptmenü' });
@@ -650,7 +650,7 @@ test.describe('small screens', () => {
       const ctx = await ownerContext(browser, { width, height: 780 });
       const page = await ctx.newPage();
       const tooWide: string[] = [];
-      for (const path of ['/admin', '/admin/freigaben', '/admin/dienstplan', '/admin/export', '/admin/mitarbeiter', '/admin/mitarbeiter/import', `/admin/mitarbeiter/${p.id}`, `/admin/mitarbeiter/${p.id}?tab=stammdaten`, `/admin/mitarbeiter/${p.id}?tab=onboarding`, '/admin/mitarbeiter/neu', '/admin/projekte', '/admin/import', '/admin/einstellungen', '/admin/protokoll', '/app', '/app/woche', '/app/monat', '/app/abwesenheiten', '/app/profil']) {
+      for (const path of ['/admin', '/admin/freigaben', '/admin/dienstplan', '/admin/export', '/admin/abwesenheiten', '/admin/mitarbeiter', '/admin/mitarbeiter/import', `/admin/mitarbeiter/${p.id}`, `/admin/mitarbeiter/${p.id}?tab=urlaub`, `/admin/mitarbeiter/${p.id}?tab=stammdaten`, `/admin/mitarbeiter/${p.id}?tab=onboarding`, '/admin/mitarbeiter/neu', '/admin/projekte', '/admin/import', '/admin/einstellungen', '/admin/protokoll', '/app', '/app/woche', '/app/monat', '/app/abwesenheiten', '/app/profil']) {
         await page.goto(path);
         // phones use other fonts than this machine: letters that are about a tenth wider still have to fit
         for (const wider of [false, true]) {
@@ -814,4 +814,56 @@ test('staff list: pasted from Excel, checked, and created in one go', async ({ b
   await page.getByRole('link', { name: 'Zur Mitarbeiterliste' }).click();
   await expect(page.getByRole('link', { name: 'Leo Liste' }).first()).toBeVisible();
   await ctx.close();
+});
+
+test('vacation account: enter what is left, correct it, and decide a request knowing who else is away', async ({ page, context, browser }) => {
+  const year = Number(localDate(new Date()).slice(0, 4)) + 1;
+  // the first full week of March has no public holiday
+  const monday = new Date(Date.UTC(year, 2, 1 + ((8 - new Date(Date.UTC(year, 2, 1)).getUTCDay()) % 7)));
+  const day = (n: number) => new Date(monday.getTime() + n * 86400_000).toISOString().slice(0, 10);
+  const p = await createPerson(browser, 'Ulla Urlaub', { startDate: '2020-01-01' });
+  const other = await createPerson(browser, 'Gerd Gleichzeitig', { startDate: '2020-01-01' });
+  const owner = await ownerContext(browser);
+  const admin = await owner.newPage();
+  expect((await owner.request.post('/api/absences', { data: { userId: other.id, type: 'sick', dateFrom: day(1), dateTo: day(1) } })).status()).toBe(201);
+
+  await admin.goto(`/admin/mitarbeiter/${p.id}?tab=urlaub`);
+  await admin.waitForLoadState('networkidle');
+  await expect(admin.getByTestId('vacation-unknown')).toBeVisible();
+  await admin.getByLabel('Offene Tage').fill('zwölf');
+  await admin.getByRole('button', { name: 'Eintragen' }).click();
+  await expect(admin.getByTestId('vacation-message')).toContainText('z. B. 12,5');
+  await admin.getByLabel('Offene Tage').fill('12,5');
+  await admin.getByRole('button', { name: 'Eintragen' }).click();
+  await expect(admin.getByTestId('vacation-message')).toHaveText('Gespeichert.');
+  await expect(admin.getByTestId('vacation-unknown')).toHaveCount(0);
+  await expect(admin.getByTestId('vacation-years')).toContainText('12,5 Tage Übertrag');
+  await admin.getByLabel('Tage (+ oder −)').fill('-2,5');
+  await admin.getByLabel('Grund').fill('Auszahlung');
+  await admin.getByRole('button', { name: 'Eintragen' }).click();
+  await expect(admin.getByTestId('vacation-bookings')).toContainText('−2,5 Tage');
+  await expect(admin.getByTestId('vacation-years')).toContainText('10 Tage Übertrag');
+
+  await login(page, p.email);
+  expect((await context.request.post('/api/absences', { data: { type: 'vacation', dateFrom: day(0), dateTo: day(4) } })).status()).toBe(201);
+  await page.goto('/app/abwesenheiten');
+  await expect(page.getByTestId('vacation-parts')).toContainText('Stand');
+  await expect(page.getByText(`Für ${year} sind 5 Tage geplant, offen bleiben 30 von 35 Tagen`)).toBeVisible();
+
+  await admin.goto('/admin/freigaben');
+  const request = admin.locator('li').filter({ hasText: 'Ulla Urlaub' }).filter({ hasText: '5 Tage' });
+  await expect(request).toContainText('es bleiben 30 Tage');
+  await expect(request).toContainText('Gleichzeitig weg: Gerd Gleichzeitig');
+
+  await admin.setViewportSize({ width: 1280, height: 800 });
+  await admin.goto(`/admin/abwesenheiten?m=${day(0).slice(0, 7)}`);
+  await expect(admin.getByRole('img', { name: /^Ulla Urlaub, .*Urlaub, beantragt$/ })).toHaveCount(5);
+  await expect(admin.getByRole('img', { name: /^Gerd Gleichzeitig, .*Krankenstand$/ })).toHaveCount(1);
+  await expect(admin.getByTestId('vacation-accounts')).toContainText('Ulla Urlaub');
+  await admin.setViewportSize({ width: 360, height: 740 });
+  await expect(admin.getByTestId('absence-list')).toContainText('Ulla Urlaub');
+  // employees do not get there
+  await page.goto('/admin/abwesenheiten');
+  await expect(page).toHaveURL(/\/app/);
+  await owner.close();
 });

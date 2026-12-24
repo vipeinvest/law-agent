@@ -196,14 +196,14 @@ export async function listShifts(db: DbClient, orgId: string, from: string, to: 
   return rows;
 }
 /** The plan employees know: the version last published, whatever was changed since. */
-export async function listPublishedShifts(db: DbClient, orgId: string, from: string, to: string, userId?: string): Promise<ShiftRow[]> {
+export async function listPublishedShifts(db: DbClient, orgId: string, from: string, to: string, users?: string | string[]): Promise<ShiftRow[]> {
   const params: unknown[] = [orgId, from, to];
-  if (userId) params.push(userId);
+  if (users) params.push([users].flat());
   // `not removed`: during a rolling update an instance of the previous version may publish a shift that was taken out
   const { rows } = await db.query<ShiftRow>(
     `select ${SHIFT_COLS} from zt_shifts where org_id = $1 and deleted_at is null
      and ((status = 'published' and not removed and date between $2::date and $3::date) or (status = 'draft' and published->>'date' between $2::text and $3::text))
-     ${userId ? `and (user_id = $4::uuid or published->>'userId' = $4::uuid::text)` : ''}`,
+     ${users ? `and (user_id = any($4::uuid[]) or published->>'userId' = any($4::text[]))` : ''}`,
     params,
   );
   return rows
@@ -211,7 +211,7 @@ export async function listPublishedShifts(db: DbClient, orgId: string, from: str
       const p = r.status === 'draft' ? r.published : null;
       return p ? { ...r, user_id: p.userId, date: p.date, start_time: p.start, end_time: p.end, break_minutes: p.breakMinutes, location: p.location, project_id: p.projectId, note: p.note, status: 'published', pending: true } : r;
     })
-    .filter((r) => !userId || r.user_id === userId)
+    .filter((r) => !users || [users].flat().includes(r.user_id))
     .sort((a, b) => (a.date + a.start_time < b.date + b.start_time ? -1 : 1));
 }
 /** Changes in the plan of these days that employees do not know yet, also shifts that leave them. */

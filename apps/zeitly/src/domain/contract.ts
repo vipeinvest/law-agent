@@ -1,7 +1,7 @@
 import { addDays, formatMinutes } from './time';
 import type { ContractTerms, Employment, ISODate } from './types';
 
-const FIELDS = ['weeklyMinutes', 'workDays', 'dailyPattern', 'gleitzeit', 'allIn', 'targetMode'] as const satisfies ReadonlyArray<keyof ContractTerms>;
+const FIELDS = ['weeklyMinutes', 'workDays', 'dailyPattern', 'gleitzeit', 'allIn', 'targetMode', 'vacationDaysPerYear'] as const satisfies ReadonlyArray<keyof ContractTerms>;
 
 function termsOf(emp: Employment): ContractTerms {
   return Object.fromEntries(FIELDS.filter((f) => emp[f] !== undefined).map((f) => [f, emp[f]])) as unknown as ContractTerms;
@@ -30,7 +30,10 @@ export function currentSince(emp: Pick<Employment, 'earlier'>): ISODate | null {
 }
 
 const key = (t: ContractTerms) => JSON.stringify([t.weeklyMinutes, [...t.workDays].sort(), t.dailyPattern ?? {}, !!t.gleitzeit, !!t.allIn, t.targetMode ?? 'contract']);
-export const sameContract = (a: ContractTerms, b: ContractTerms) => key(a) === key(b);
+const sameVacation = (a: ContractTerms, b: ContractTerms) => a.vacationDaysPerYear === undefined || b.vacationDaysPerYear === undefined || a.vacationDaysPerYear === b.vacationDaysPerYear;
+/** The same working time; what else differs does not matter for the hours of a day. */
+export const sameWork = (a: ContractTerms, b: ContractTerms) => key(a) === key(b);
+export const sameContract = (a: ContractTerms, b: ContractTerms) => sameWork(a, b) && sameVacation(a, b);
 
 /** Which contract applies on a day: days with the same number have the same one. */
 export function contractNo(emp: Employment, date: ISODate): number {
@@ -38,12 +41,15 @@ export function contractNo(emp: Employment, date: ISODate): number {
   return i < 0 ? (emp.earlier?.length ?? 0) : i;
 }
 
+/** Earlier contracts stored before they had vacation days of their own keep the ones they were counted with. */
+export const withVacationDays = (earlier: Employment['earlier'], days: number): NonNullable<Employment['earlier']> => (earlier ?? []).map((e) => (e.vacationDaysPerYear === undefined ? { ...e, vacationDaysPerYear: days } : e));
+
 /**
  * `next` applies from a day on and replaces every contract that begins on that day or later; the time before keeps the
  * contracts it had. From the hire date on there is no time before.
  */
 export function changeFrom(before: Employment, next: Employment, from: ISODate): Employment {
-  const earlier = (before.earlier ?? []).filter((e) => e.until < from);
+  const earlier = withVacationDays(before.earlier, before.vacationDaysPerYear).filter((e) => e.until < from);
   const lastDay = addDays(from, -1);
   if (!(next.startDate && from <= next.startDate) && earlier.at(-1)?.until !== lastDay) earlier.push({ ...termsOf(contractOn(before, lastDay)), until: lastDay });
   return { ...next, earlier: earlier.length ? earlier : undefined };
@@ -55,9 +61,9 @@ export function replacedBy(emp: Pick<Employment, 'earlier'>, from: ISODate): ISO
 }
 
 const DAYS = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
-/** "38:30 h, Mo–Fr, Gleitzeit" */
-export function describeContract(t: ContractTerms): string {
+/** "38:30 h, Mo–Fr, Gleitzeit", with the vacation days when they differ from those of `other`. */
+export function describeContract(t: ContractTerms, other?: ContractTerms): string {
   const days = [...t.workDays].sort();
   const run = days.length > 2 && days.every((d, i) => d === days[0] + i);
-  return [`${formatMinutes(t.weeklyMinutes)} h`, run ? `${DAYS[days[0] - 1]}–${DAYS[days[days.length - 1] - 1]}` : days.map((d) => DAYS[d - 1]).join(', '), t.gleitzeit && 'Gleitzeit', t.allIn && 'All-in', t.targetMode === 'plan' && 'Soll aus Dienstplan'].filter(Boolean).join(', ');
+  return [`${formatMinutes(t.weeklyMinutes)} h`, run ? `${DAYS[days[0] - 1]}–${DAYS[days[days.length - 1] - 1]}` : days.map((d) => DAYS[d - 1]).join(', '), t.gleitzeit && 'Gleitzeit', t.allIn && 'All-in', t.targetMode === 'plan' && 'Soll aus Dienstplan', other && !sameVacation(t, other) && `${String(t.vacationDaysPerYear).replace('.', ',')} Urlaubstage`].filter(Boolean).join(', ');
 }

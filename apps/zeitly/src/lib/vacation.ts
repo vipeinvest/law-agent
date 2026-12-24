@@ -1,9 +1,11 @@
 import 'server-only';
 import type { DbClient } from '@/db/client';
 import { addDays, monthRange } from '@/domain/time';
-import type { AbsenceType } from '@/domain/types';
+import { contractOn } from '@/domain/contract';
+import type { AbsenceType, Employment } from '@/domain/types';
 import { countAbsenceDays, expandAbsences } from '@/domain/workday';
 import { ApiError } from './api';
+import { audit, type AuditActor } from './audit';
 import { ABSENCE_LABELS, fmtDate } from './format';
 import { orgRules, userEmployment, type OrgRow, type UserRow } from './org';
 import { plannedByDay } from './period';
@@ -11,53 +13,204 @@ import { listAbsences, isFrozenStatus, toAbsence, type AbsenceRow } from './repo
 import { listPublishedShifts } from './repo-v2';
 import type { PeriodTerms } from './snapshot';
 
+/** `start`: days left on the morning of that day, this year's entitlement included. `correction`: days added or taken off. */
+export interface VacationBooking {
+  id: string;
+  user_id: string;
+  kind: 'start' | 'correction';
+  date: string;
+  days: number;
+  note: string | null;
+  created_at: string;
+}
+
 export interface VacationYear {
   year: number;
+  /** What was left of the year before; null when nobody has entered with how many days the account starts. */
+  carryOver: number | null;
+  /** The account starts in this year: its days replace carry-over and entitlement. */
+  start: { date: string; days: number } | null;
   entitlement: number;
+  corrections: number;
+  /** All days of the year: start, or carry-over and entitlement, with the corrections. */
+  available: number;
   /** Approved days up to and including today. */
   taken: number;
   /** Approved days after today. */
   ahead: number;
   /** Days of requests nobody has decided yet. */
   requested: number;
-  /** What is left when all requests are approved; below zero when more was booked than the contract gives. */
+  /** What is left when all requests are approved; below zero when more was booked than there is. */
   left: number;
+  /** Part of what is left that stems from the year before last or earlier (§ 4 Abs 5 UrlG). */
+  old: number;
   sickDays: number;
 }
 
-/** Vacation of a calendar year as every page shows it. Closed months count with the days that were approved. */
-export async function vacationYear(db: DbClient, org: OrgRow, user: UserRow, year: number, today: string): Promise<VacationYear> {
-  const [from, to] = [`${year}-01-01`, `${year}-12-31`];
-  const [rows, shifts, periods] = await Promise.all([
-    // whole weeks, and an illness that began before New Year
-    listAbsences(db, org.id, user.id, addDays(from, -7), addDays(to, 7)),
-    listPublishedShifts(db, org.id, addDays(from, -7), addDays(to, 7), user.id),
-    db.query<{ month: number; status: string; terms: PeriodTerms | null; days: Partial<Record<AbsenceType, number>> | null }>(`select month, status, terms, snapshot->'summary'->'absenceDays' as days from zt_periods where org_id = $1 and user_id = $2 and year = $3`, [org.id, user.id, year]),
-  ]);
-  const absences = rows.map(toAbsence);
-  const plannedMinutes = plannedByDay(shifts);
+const round = (n: number) => Math.round(n * 100) / 100;
+
+export async function listVacationBookings(db: DbClient, orgId: string, userIds: string[]): Promise<VacationBooking[]> {
+  const { rows } = await db.query<VacationBooking>(
+    `select id, user_id, kind, date, days::float8 as days, note, created_at from zt_vacation_bookings where org_id = $1 and user_id = any($2::uuid[]) and deleted_at is null order by date, created_at`,
+    [orgId, userIds],
+  );
+  return rows;
+}
+
+/** One start per day; a second one is refused so that nobody replaces a number without seeing it. */
+export async function insertVacationBooking(db: DbClient, actor: AuditActor, orgId: string, b: { userId: string; kind: VacationBooking['kind']; date: string; days: number; note: string | null }): Promise<VacationBooking> {
+  const { rows } = await db.query<VacationBooking>(
+    `insert into zt_vacation_bookings (org_id, user_id, kind, date, days, note, created_by) values ($1,$2,$3,$4,$5,$6,$7)
+     on conflict (user_id, date) where kind = 'start' and deleted_at is null do nothing
+     returning id, user_id, kind, date, days::float8 as days, note, created_at`,
+    [orgId, b.userId, b.kind, b.date, b.days, b.note, actor.id],
+  );
+  if (!rows[0]) throw new ApiError(409, `Für ${fmtDate(b.date)} ist schon ein Stand eingetragen. Entferne ihn zuerst.`);
+  await audit(db, actor, orgId, 'vacation.create', 'vacation', rows[0].id, null, rows[0]);
+  return rows[0];
+}
+
+/** Vacation days of a year by the contract on 1 January or, in the first year, on the day somebody was hired. */
+export function entitlementOf(emp: Employment, year: number): number {
+  const [first, last] = [`${year}-01-01`, `${year}-12-31`];
+  if ((emp.startDate ?? '') > last || (emp.endDate ?? last) < first) return 0;
+  return contractOn(emp, emp.startDate && emp.startDate > first ? emp.startDate : first).vacationDaysPerYear;
+}
+
+/**
+ * Where the account starts: as entered, or with nothing before for people who were in the app from their first day on.
+ * For somebody who came back, what was entered for the time before says nothing any more.
+ */
+function accountStart(user: UserRow, emp: Employment, bookings: VacationBooking[], year: number): { date: string; days: number | null } | null {
+  const hired = emp.startDate?.slice(0, 7);
+  const entered = bookings.filter((b) => b.kind === 'start' && b.date <= `${year}-12-31` && b.date.slice(0, 7) >= (hired ?? '')).at(-1);
+  if (entered) return { date: entered.date, days: entered.days };
+  return hired && hired >= user.created_at.slice(0, 7) && Number(hired.slice(0, 4)) <= year ? { date: `${hired}-01`, days: null } : null;
+}
+
+type PeriodDays = { user_id: string; year: number; month: number; status: string; terms: PeriodTerms | null; days: Partial<Record<AbsenceType, number>> | null };
+
+const byRoster = (e: Employment) => e.targetMode === 'plan' || !!e.earlier?.some((x) => x.targetMode === 'plan');
+function groupBy<T extends { user_id: string }>(rows: T[]): (userId: string) => T[] {
+  const map = new Map<string, T[]>();
+  for (const r of rows) map.get(r.user_id)?.push(r) ?? map.set(r.user_id, [r]);
+  return (id) => map.get(id) ?? [];
+}
+
+/**
+ * Vacation up to a calendar year, for one or more people: every year since the account started, the asked one last.
+ * Closed months count with the days that were approved. What is left of a year goes over to the next one; nothing
+ * expires by itself. Without a start each year stands alone, and the asked one is the only one.
+ */
+async function accounts(db: DbClient, org: OrgRow, users: UserRow[], year: number, today: string): Promise<Map<string, VacationYear[]>> {
+  const out = new Map<string, VacationYear[]>();
+  if (!users.length) return out;
   const rules = orgRules(org);
-  const employment = userEmployment(user, rules);
-  const out = { taken: 0, ahead: 0, requested: 0, sickDays: 0 };
-  for (let month = 1; month <= 12; month++) {
-    const period = periods.rows.find((p) => p.month === month);
-    if (period && isFrozenStatus(period.status as never) && period.days) {
-      out.taken += period.days.vacation ?? 0;
-      out.sickDays += period.days.sick ?? 0;
-      continue;
+  const ids = users.map((u) => u.id);
+  const bookingsOf = groupBy(await listVacationBookings(db, org.id, ids));
+  const starts = users.map((user) => {
+    const emp = userEmployment(user, rules);
+    const mine = bookingsOf(user.id);
+    const start = accountStart(user, emp, mine, year);
+    return { user, emp, mine, start, first: start ? Number(start.date.slice(0, 4)) : year };
+  });
+  const firstYear = Math.min(...starts.map((p) => p.first));
+  // whole weeks, and an illness that began before New Year
+  const [from, to] = [addDays(`${firstYear}-01-01`, -7), addDays(`${year}-12-31`, 7)];
+  const [absences, periods] = await Promise.all([
+    db.query<AbsenceRow>(`select * from zt_absences where org_id = $1 and user_id = any($2::uuid[]) and deleted_at is null and status <> 'rejected' and date_from <= $4 and date_to >= $3 order by date_from`, [org.id, ids, from, to]),
+    db.query<PeriodDays>(`select user_id, year, month, status, terms, snapshot->'summary'->'absenceDays' as days from zt_periods where org_id = $1 and user_id = any($2::uuid[]) and year between $3 and $4`, [org.id, ids, firstYear, year]),
+  ]);
+  const [absencesOf, periodsOf] = [groupBy(absences.rows), groupBy(periods.rows)];
+  const people = starts.map((p) => {
+    const all = absencesOf(p.user.id).map(toAbsence);
+    const stored = new Map(periodsOf(p.user.id).map((x) => [`${x.year}-${x.month}`, x]));
+    const months = [];
+    for (let y = p.first; y <= year; y++)
+      for (let month = 1; month <= 12; month++) {
+        const range = monthRange(y, month);
+        const period = stored.get(`${y}-${month}`);
+        const closed = period && isFrozenStatus(period.status as never) ? period.days : null;
+        const inMonth = closed ? [] : all.filter((a) => a.dateFrom <= range.to && a.dateTo >= range.from);
+        if (closed || inMonth.length) months.push({ y, range, closed, asks: inMonth.some((a) => a.status === 'requested'), terms: period?.terms ?? { rules, employment: p.emp } });
+      }
+    return { ...p, all, months };
+  });
+  // the plan only matters for people who work by it, and only for months that are still calculated
+  const planned = people.flatMap((p) => p.months.filter((m) => !m.closed && byRoster(m.terms.employment)).map((m) => ({ id: p.user.id, ...m.range })));
+  const shiftsOf = groupBy(planned.length ? await listPublishedShifts(db, org.id, addDays(planned.map((m) => m.from).sort()[0], -7), addDays(planned.map((m) => m.to).sort().at(-1)!, 7), [...new Set(planned.map((m) => m.id))]) : []);
+
+  for (const { user, emp, mine, start, first, all, months } of people) {
+    const plannedMinutes = plannedByDay(shiftsOf(user.id));
+    const years: VacationYear[] = [];
+    for (let y = first; y <= year; y++) {
+      const used = { taken: 0, ahead: 0, requested: 0, sickDays: 0 };
+      for (const { range, closed, asks, terms } of months.filter((m) => m.y === y)) {
+        const counts = !start || range.from >= start.date; // days before the start are part of its number
+        if (closed) {
+          if (counts) used.taken += closed.vacation ?? 0;
+          used.sickDays += closed.sick ?? 0;
+          continue;
+        }
+        const count = (a: string, b: string, includeRequested = false) => countAbsenceDays({ ...terms, absences: all, plannedMinutes, from: a, to: b, includeRequested });
+        const whole = count(range.from, range.to);
+        const past = today < range.from ? null : today >= range.to ? whole : count(range.from, today);
+        used.sickDays += past?.sick ?? 0;
+        if (!counts) continue;
+        used.taken += past?.vacation ?? 0;
+        used.ahead += whole.vacation - (past?.vacation ?? 0);
+        if (asks) used.requested += count(range.from, range.to, true).vacation - whole.vacation;
+      }
+      const before = years.at(-1);
+      const opening = !before && start?.days != null ? { date: start.date, days: start.days } : null;
+      const entitlement = entitlementOf(emp, y);
+      const carryOver: number | null = !start || opening ? null : (before?.left ?? 0);
+      const corrections = round(mine.filter((b) => b.kind === 'correction' && b.date.startsWith(`${y}-`) && (!start || b.date >= start.date)).reduce((s, b) => s + b.days, 0));
+      const available = round((opening ? opening.days : (carryOver ?? 0) + entitlement) + corrections);
+      const spent = used.taken + used.ahead + used.requested;
+      // what was there at the start of the year beyond all that last year brought; a start only says so when it is more than two years' worth
+      const lastYear = before?.entitlement ?? entitlementOf(emp, y - 1);
+      const older = before ? before.left - lastYear - Math.max(0, before.corrections) : opening && lastYear ? opening.days - entitlement - lastYear : 0;
+      years.push({
+        year: y,
+        carryOver,
+        start: opening,
+        entitlement,
+        corrections,
+        available,
+        ...used,
+        left: round(available - spent),
+        // the oldest days are used first; when somebody leaves, open days are paid out
+        old: emp.endDate && emp.endDate <= `${y}-12-31` ? 0 : round(Math.max(0, older - spent + Math.min(0, corrections))),
+      });
     }
-    const terms = period?.terms ?? { rules, employment };
-    const range = monthRange(year, month);
-    const count = (a: string, b: string, includeRequested = false) => countAbsenceDays({ ...terms, absences, plannedMinutes, from: a, to: b, includeRequested });
-    const whole = count(range.from, range.to);
-    const past = today < range.from ? null : count(range.from, today < range.to ? today : range.to);
-    out.taken += past?.vacation ?? 0;
-    out.sickDays += past?.sick ?? 0;
-    out.ahead += whole.vacation - (past?.vacation ?? 0);
-    out.requested += count(range.from, range.to, true).vacation - whole.vacation;
+    out.set(user.id, years);
   }
-  const entitlement = employment.vacationDaysPerYear;
-  return { year, entitlement, ...out, left: entitlement - out.taken - out.ahead - out.requested };
+  return out;
+}
+
+/** Vacation of a calendar year as every page shows it. */
+export async function vacationYears(db: DbClient, org: OrgRow, users: UserRow[], year: number, today: string): Promise<Map<string, VacationYear>> {
+  return new Map([...(await accounts(db, org, users, year, today))].map(([id, years]) => [id, years.at(-1)!]));
+}
+export async function vacationYear(db: DbClient, org: OrgRow, user: UserRow, year: number, today: string): Promise<VacationYear> {
+  return (await vacationYears(db, org, [user], year, today)).get(user.id)!;
+}
+
+/** The account year by year, newest first: up to next year or the last day of work, at most six years. */
+export async function vacationTable(db: DbClient, org: OrgRow, user: UserRow, today: string): Promise<VacationYear[]> {
+  const end = userEmployment(user, orgRules(org)).endDate;
+  const last = Math.min(Number(today.slice(0, 4)) + 1, end ? Number(end.slice(0, 4)) : Infinity);
+  const out: VacationYear[] = [];
+  while (out.length < 6) {
+    const next = out.length ? out.at(-1)!.year - 1 : last;
+    // an earlier start has its own years, up to the one before the next start
+    const years = (await accounts(db, org, [user], next, today)).get(user.id)!;
+    const known = years[0].carryOver !== null || !!years[0].start;
+    if (!known && next < Math.min(last, Number(today.slice(0, 4)))) break;
+    out.push(...years.reverse());
+  }
+  return out.slice(0, 6);
 }
 
 /** Working days that one absence takes, as if it were approved. */

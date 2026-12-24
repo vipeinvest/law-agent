@@ -1,7 +1,7 @@
 import 'server-only';
 import { z } from 'zod';
 import type { DbClient } from '@/db/client';
-import { parseHours } from '@/domain/hours';
+import { parseDays, parseHours } from '@/domain/hours';
 import { toISODate } from '@/domain/time';
 import { DEFAULT_EMPLOYMENT, type Employment } from '@/domain/types';
 import { ApiError } from './api';
@@ -12,10 +12,11 @@ import { inviteUntold } from './invite';
 import { inTx } from './locks';
 import { orgRules, type UserRow } from './org';
 import { assertRoom } from './trial';
+import { insertVacationBooking } from './vacation';
 
 export const MAX_STAFF = 200;
 
-export const STAFF_FIELDS = ['name', 'firstName', 'lastName', 'email', 'personnelNo', 'weeklyHours', 'startDate', 'vacationDays', 'balance'] as const;
+export const STAFF_FIELDS = ['name', 'firstName', 'lastName', 'email', 'personnelNo', 'weeklyHours', 'startDate', 'vacationDays', 'vacationLeft', 'balance'] as const;
 export type StaffField = (typeof STAFF_FIELDS)[number];
 export type StaffColumns = Partial<Record<StaffField, number | null>>;
 
@@ -39,6 +40,8 @@ export interface StaffRow {
   weeklyMinutes: number;
   startDate: string | null;
   vacationDays: number;
+  /** Days left today, this year's entitlement included; null when the list says nothing. */
+  vacationLeft: number | null;
   openingBalanceMinutes: number;
 }
 
@@ -48,10 +51,12 @@ const NEEDLES: Array<[StaffField, RegExp]> = [
   ['firstName', /vorname|first ?name/],
   ['lastName', /nachname|familienname|zuname|last ?name/],
   ['personnelNo', /pers.*n(r|ummer|o)\b|personalnummer|^pnr|^nr\.?$|^nummer$|mitarbeiter-?n(r|ummer)/],
-  ['weeklyHours', /wochenst|std.*woche|stunden|h\/w/],
+  ['weeklyHours', /^(?!.*urlaub).*(wochenst|std.*woche|stunden|h\/w)/],
   ['startDate', /eintritt|beginn|start|seit/],
-  ['vacationDays', /urlaub/],
-  ['balance', /saldo|zeitkonto|übertrag|gutstunden|plusstunden/],
+  // what is left of last year only, or money, is neither the balance nor the yearly days
+  ['vacationLeft', /^(?!.*(vorjahr|\bvj\b|alturlaub|anspruch|geld|entgelt)).*(rest.*urlaub|urlaub.*(rest|offen|saldo)|urlaubsstand|offen.*urlaub)/],
+  ['vacationDays', /^(?!.*(vorjahr|\bvj\b|alturlaub|übertrag|rest|offen|saldo|geld|entgelt)).*urlaub/],
+  ['balance', /^(?!.*urlaub).*(saldo|zeitkonto|übertrag|gutstunden|plusstunden)/],
   ['name', /name|mitarbeiter|person/],
 ];
 
@@ -113,7 +118,8 @@ function readRows(req: z.infer<typeof staffSchema>, known: Known[], defaults: Em
       personnelNo: cell('personnelNo') || null,
       weeklyMinutes: read('weeklyHours', defaults.weeklyMinutes, (s) => ((n) => (n !== null && n <= 3600 ? n : null))(parseHours(s)), 'Wochenstunden unklar, z. B. 38,5'),
       startDate: read<string | null>('startDate', null, parseHireDate, 'Eintritt unklar, z. B. 01.09.2020'),
-      vacationDays: read('vacationDays', defaults.vacationDaysPerYear, (s) => ((n) => (n >= 0 && n <= 60 ? n : null))(/^\d+([.,]\d+)?$/.test(s.replace(/ ?(tage?|at)$/i, '')) ? Number(s.replace(/ ?(tage?|at)$/i, '').replace(',', '.')) : -1), 'Urlaubstage unklar, 0 bis 60'),
+      vacationDays: read('vacationDays', defaults.vacationDaysPerYear, (s) => ((n) => (n !== null && n >= 0 && n <= 60 ? n : null))(parseDays(s)), 'Urlaubstage unklar, 0 bis 60'),
+      vacationLeft: read<number | null>('vacationLeft', null, (s) => ((n) => (n !== null && Math.abs(n) <= 400 ? n : null))(parseDays(s)), 'Resturlaub unklar, z. B. 12,5'),
       openingBalanceMinutes: read('balance', 0, (s) => ((n) => (n !== null && Math.abs(n) <= 60000 ? n : null))(parseHours(s, { signed: true })), 'Startsaldo unklar, z. B. 12,5 oder -3'),
     };
     if (email) emails.add(email);
@@ -159,10 +165,11 @@ export async function importStaff(db: DbClient, s: Session, actor: AuditActor, r
     await assertRoom(c, s.org, list.filter((r) => r.state === 'new').length);
     let n = 0;
     for (const r of list.filter((x) => x.state === 'new')) {
-      // the hire date may lie years back; the account starts now with the balance of the list
-      const employment: Employment = { ...defaults, weeklyMinutes: r.weeklyMinutes, vacationDaysPerYear: r.vacationDays, openingBalanceMinutes: r.openingBalanceMinutes, startDate: r.startDate ?? today, trackingStart: today };
+      // the hire date may lie years back, and without one it stays open instead of looking like a new hire; the account starts now with the balance of the list
+      const employment: Employment = { ...defaults, weeklyMinutes: r.weeklyMinutes, vacationDaysPerYear: r.vacationDays, openingBalanceMinutes: r.openingBalanceMinutes, startDate: r.startDate ?? undefined, trackingStart: today };
       const { rows: user } = await c.query<UserRow>(`insert into zt_users (org_id, email, name, role, personnel_no, employment) values ($1,$2,$3,'employee',$4,$5) returning *`, [s.org.id, r.email, r.name, r.personnelNo, JSON.stringify(employment)]);
       await audit(c, actor, s.org.id, 'user.create', 'user', user[0].id, null, { ...user[0], source: 'list' });
+      if (r.vacationLeft !== null) await insertVacationBooking(c, actor, s.org.id, { userId: user[0].id, kind: 'start', date: `${(r.startDate && r.startDate > today ? r.startDate : today).slice(0, 7)}-01`, days: r.vacationLeft, note: 'aus der Mitarbeiterliste' });
       n++;
     }
     return { rows: list, created: n };

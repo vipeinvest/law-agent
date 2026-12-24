@@ -13,7 +13,7 @@ const terms = {
 export const employmentSchema = z.object({
   ...terms,
   earlier: z
-    .array(z.object({ ...terms, until: isoDate }))
+    .array(z.object({ ...terms, vacationDaysPerYear: z.number().min(0).max(60).optional(), until: isoDate }))
     .max(60)
     .refine((list) => list.every((e, i) => !i || list[i - 1].until < e.until), 'Die Verträge überschneiden sich.')
     .optional(),

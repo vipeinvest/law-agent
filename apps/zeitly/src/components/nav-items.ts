@@ -21,6 +21,7 @@ export function adminNav(role: string, pending = 0): NavItem[] {
     { href: '/admin/dienstplan', label: 'Dienstplan', icon: 'plan' },
     { href: '/admin/export', label: 'Export', icon: 'export' },
   ];
+  if (role !== 'payroll') items.push({ href: '/admin/abwesenheiten', label: 'Abwesenheiten', icon: 'palm' });
   if (role === 'owner' || role === 'admin') {
     items.push({ href: '/admin/mitarbeiter', label: 'Mitarbeiter', icon: 'users' }, { href: '/admin/projekte', label: 'Projekte', icon: 'projects' }, { href: '/admin/import', label: 'Import', icon: 'import' }, { href: '/admin/einstellungen', label: 'Einstellungen', icon: 'settings' }, { href: '/admin/protokoll', label: 'Protokoll', icon: 'audit' });
   }

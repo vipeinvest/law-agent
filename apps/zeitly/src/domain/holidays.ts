@@ -32,7 +32,14 @@ export function easterSunday(year: number): ISODate {
   return isoDateFromYMD(year, month, day);
 }
 
-export function statutoryHolidaysAT(year: number): Holiday[] {
+const known = new Map<number, readonly Holiday[]>();
+export function statutoryHolidaysAT(year: number): readonly Holiday[] {
+  const list = known.get(year) ?? holidaysOf(year);
+  known.set(year, list);
+  return list;
+}
+
+function holidaysOf(year: number): Holiday[] {
   const easter = easterSunday(year);
   const fixed: Array<[string, string]> = [
     ['01-01', 'Neujahr'],

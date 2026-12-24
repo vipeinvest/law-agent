@@ -10,7 +10,7 @@ import { timerState } from '@/lib/timer';
 import { liveHints } from '@/domain/rules';
 import { balanceOf } from '@/domain/workday';
 import { formatMinutes, isoWeekKey, toISODate } from '@/domain/time';
-import { fmtDateLong, fmtDays, fmtNumber, fmtH, fmtMonth, fmtTime, LOCATION_LABELS, TYPE_LABELS } from '@/lib/format';
+import { fmtDateLong, fmtDays, fmtNumber, ofDays, fmtH, fmtMonth, fmtTime, LOCATION_LABELS, TYPE_LABELS } from '@/lib/format';
 import { Badge, Card, SeverityBadge, Stat } from '@/components/ui';
 import { TimerCard } from './TimerCard';
 import { PlanAdopt } from '@/components/PlanAdopt';
@@ -108,7 +108,7 @@ export default async function HomePage() {
         <Stat label="Heute" value={fmtH(workedToday)} hint={`Soll ${fmtH(day?.targetMinutes ?? 0)}`} />
         <Stat label="Diese Woche" value={fmtH(weekWorked)} hint={`Soll ${fmtH(weekTarget)}`} tone={weekWorked > rules.maxWeeklyMinutes ? 'bad' : 'default'} />
         <Stat label="Zeitkonto" value={formatMinutes(balanceToDate, { sign: true }) + ' h'} hint="Stand gestern" tone={balanceToDate < -600 ? 'warn' : balanceToDate > 0 ? 'good' : 'default'} />
-        <Stat label="Urlaub offen" value={fmtDays(vacation.left)} hint={vacation.requested > 0 ? `${fmtDays(vacation.requested)} beantragt, schon abgezogen` : `von ${fmtNumber(vacation.entitlement)} Tagen ${year}`} />
+        <Stat label="Urlaub offen" value={fmtDays(vacation.left)} hint={vacation.requested > 0 ? `${fmtDays(vacation.requested)} beantragt, schon abgezogen` : `${ofDays(vacation.available)} ${year}`} />
       </div>
 
       {(todaysViolations.length > 0 || monthErrors.length > 0 || lastMonthOpen || missing.length > 0) && (

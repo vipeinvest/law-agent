@@ -96,7 +96,7 @@ export const DEFAULT_RULES: OrgRules = {
 };
 
 /** What a change of contract can alter from one day to the next. */
-export type ContractTerms = Pick<Employment, 'weeklyMinutes' | 'workDays' | 'dailyPattern' | 'gleitzeit' | 'allIn' | 'targetMode'>;
+export type ContractTerms = Pick<Employment, 'weeklyMinutes' | 'workDays' | 'dailyPattern' | 'gleitzeit' | 'allIn' | 'targetMode'> & Partial<Pick<Employment, 'vacationDaysPerYear'>>;
 
 /**
  * The contract of a person. Hours, work days and the other ContractTerms are those entered last; `earlier` holds the

@@ -97,7 +97,7 @@ function renderEmployee(doc: PDFDocument, font: PDFFont, bold: PDFFont, input: E
     ['Mitarbeiter:in', user.name],
     ['Personalnummer', user.personnel_no || '–'],
     ['E-Mail', user.email],
-    ['Wochenarbeitszeit (Vertrag)', contractsBetween(input.employment, summary.from, summary.to).map(({ from, contract }, i) => `${i ? `ab ${fmtDate(from, { year: false })} ` : ''}${formatMinutes(contract.weeklyMinutes)} h`).join(', ')],
+    ['Wochenarbeitszeit (Vertrag)', contractsBetween(input.employment, summary.from, summary.to).filter((c, i, all) => !i || c.contract.weeklyMinutes !== all[i - 1].contract.weeklyMinutes).map(({ from, contract }, i) => `${i ? `ab ${fmtDate(from, { year: false })} ` : ''}${formatMinutes(contract.weeklyMinutes)} h`).join(', ')],
     ['Erfassungsart', input.employment.recordMode === 'full' ? 'Beginn, Ende, Pausen (§ 26 Abs 1 AZG)' : 'Nur Dauer (§ 26 Abs 3 AZG)'],
   ];
   const infoRight = [

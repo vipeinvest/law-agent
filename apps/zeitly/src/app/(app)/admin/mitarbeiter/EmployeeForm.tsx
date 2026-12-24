@@ -4,7 +4,7 @@ import { useRouter } from 'next/navigation';
 import { Field, Spinner } from '@/components/ui';
 import { HoursInput } from '@/components/HourInputs';
 import { ROLE_LABELS, WEEKDAYS_SHORT } from '@/lib/format';
-import { changeFrom, currentSince, replacedBy, describeContract, sameContract } from '@/domain/contract';
+import { changeFrom, currentSince, replacedBy, describeContract, sameContract, withVacationDays } from '@/domain/contract';
 import { formatHoursInput, parseHours } from '@/domain/hours';
 import { formatMinutes, toISODate } from '@/domain/time';
 import { fmtDate } from '@/lib/format';
@@ -78,7 +78,7 @@ export function EmployeeForm({ initial, managers, isOwner, selfId, questionnaire
     if (weeklyMinutes === null || weeklyMinutes > 3600) return refuse('e-wh', 'Nicht gespeichert: Bitte bei „Wochenstunden laut Vertrag“ eine Zahl von 0 bis 60 angeben, z. B. 38,5.');
     const openingBalanceMinutes = parseHours(hours.balance, { signed: true });
     if (openingBalanceMinutes === null || Math.abs(openingBalanceMinutes) > 60000) return refuse('e-ob', 'Nicht gespeichert: Bitte beim Startsaldo Stunden angeben, z. B. 12,5 oder -3. Ohne Übertrag 0.');
-    let contract: Employment = { ...emp, weeklyMinutes };
+    let contract: Employment = { ...emp, weeklyMinutes, earlier: withVacationDays(emp.earlier, saved.vacationDaysPerYear) };
     if (asksFrom) {
       if (!mode || (mode === 'from' && !valid.date)) return refuse(mode ? 'e-from' : 'e-from-day', 'Nicht gespeichert: Bitte angeben, ab wann der neue Vertrag gilt.');
       if (mode === 'from') {
@@ -168,7 +168,7 @@ export function EmployeeForm({ initial, managers, isOwner, selfId, questionnaire
                   {emp.earlier.map((e, i) => (
                     <li key={e.until} className="flex flex-wrap items-center justify-between gap-x-3">
                       <span>
-                        bis {fmtDate(e.until)}: {describeContract(e)}
+                        bis {fmtDate(e.until)}: {describeContract(e, emp)}
                       </span>
                       <button type="button" className="btn-ghost btn-sm" aria-label={`Vertrag bis ${fmtDate(e.until)} entfernen`} onClick={() => setEmp({ earlier: emp.earlier!.filter((_, j) => j !== i) })}>
                         Entfernen
@@ -203,7 +203,7 @@ export function EmployeeForm({ initial, managers, isOwner, selfId, questionnaire
             <Field label="Urlaubsanspruch (Arbeitstage/Jahr)" htmlFor="e-vac">
               <input id="e-vac" type="number" step="0.5" className="input" value={emp.vacationDaysPerYear} onChange={(e) => setEmp({ vacationDaysPerYear: Number(e.target.value) })} />
             </Field>
-            <Field label="Eintritt" htmlFor="e-start">
+            <Field label="Eintritt" htmlFor="e-start" hint={v.id ? undefined : 'Der erste Tag im Betrieb, auch wenn er Jahre zurückliegt. Dann fragt das Urlaubskonto nach dem offenen Urlaub.'}>
               <input id="e-start" type="date" className="input" value={emp.startDate ?? ''} onChange={(e) => setEmp({ startDate: e.target.value || undefined })} />
             </Field>
             <Field label="Zeiterfassung ab" htmlFor="e-track" hint={emp.trackingStart ? 'Ab diesem Tag zählt das Zeitkonto. Der Startsaldo ist der Stand am Morgen dieses Tages.' : 'Leer: Das Zeitkonto zählt ab dem Eintritt.'}>
@@ -246,7 +246,7 @@ export function EmployeeForm({ initial, managers, isOwner, selfId, questionnaire
         <fieldset className="card p-4 sm:p-5 text-sm" aria-labelledby="contract-from" data-testid="contract-from">
           <h2 id="contract-from" className="font-semibold mb-1">Ab wann gilt der neue Vertrag?</h2>
           <p className="text-muted mb-2">
-            Bisher: {describeContract(saved)}. Neu: {describeContract({ ...emp, weeklyMinutes: parseHours(hours.weekly) ?? emp.weeklyMinutes })}.
+            Bisher: {describeContract(saved, emp)}. Neu: {describeContract({ ...emp, weeklyMinutes: parseHours(hours.weekly) ?? emp.weeklyMinutes }, saved)}.
           </p>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <label className="flex items-center gap-2 min-h-[2.75rem]">
@@ -259,7 +259,12 @@ export function EmployeeForm({ initial, managers, isOwner, selfId, questionnaire
             <input type="radio" name="valid" checked={mode === 'always'} onChange={() => setValid({ mode: 'always', date: '' })} />{' '}
             {begins >= today ? `Von Beginn an: Das Zeitkonto startet erst am ${fmtDate(begins)}` : `Korrektur: Die bisherige Angabe war falsch${since ? `, auch für die Zeit seit ${fmtDate(since)}` : ' (gilt auch rückwirkend)'}`}
           </label>
-          {emp.workDays.length !== saved.workDays.length && <p className="mt-1 text-amber-800">Die Zahl der Arbeitstage ändert sich. Bitte prüfe auch den Urlaubsanspruch, er wird nicht umgerechnet.</p>}
+          {(emp.workDays.length !== saved.workDays.length || emp.vacationDaysPerYear !== saved.vacationDaysPerYear) && (
+            <p className="mt-1 text-amber-800">
+              {emp.workDays.length !== saved.workDays.length && 'Die Zahl der Arbeitstage ändert sich, bitte prüfe auch den Urlaubsanspruch. '}
+              Für das Urlaubskonto zählt der Vertrag am 1. Jänner. Bei einem Wechsel während des Jahres trage den Unterschied im Urlaubskonto der Person als Korrektur ein.
+            </p>
+          )}
           <p className="mt-1 text-muted">Freigegebene Monate ändern sich in keinem Fall.</p>
         </fieldset>
       )}

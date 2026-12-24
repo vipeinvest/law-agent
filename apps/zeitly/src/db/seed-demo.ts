@@ -117,6 +117,9 @@ export async function seedDemo(db: Db): Promise<void> {
     await insertAbsence(c, org, lukas, nextWeekday(addDays(pf, 10), 1), nextWeekday(addDays(pf, 10), 1), 'sick', 'approved', users['nina.hofer@steinerfood.com']);
     await insertAbsence(c, org, tobias, addDays(today, 14), addDays(today, 18), 'vacation', 'requested', null);
     await insertAbsence(c, org, lukas, addDays(today, 3), addDays(today, 3), 'time_comp', 'requested', null);
+    // vacation accounts that go on from last year; Lukas shows how it looks without
+    const yearStart = `${y}-01-01`;
+    for (const [id, days] of [[sarah, 28.5], [tobias, 41]] as const) await c.query(`insert into zt_vacation_bookings (org_id, user_id, kind, date, days, note, created_by) values ($1,$2,'start',$3,$4,'Stand aus der bisherigen Liste',$5)`, [org, id, yearStart, days, users['nina.hofer@steinerfood.com']]);
     // remove seeded entries on absence days
     await c.query(`delete from zt_time_entries e using zt_absences a where e.org_id = $1 and a.org_id = $1 and a.user_id = e.user_id and a.status = 'approved' and e.date between a.date_from and a.date_to`, [org]);
     // the month before last is closed: submitted by the employee, approved by the manager (balance chain)

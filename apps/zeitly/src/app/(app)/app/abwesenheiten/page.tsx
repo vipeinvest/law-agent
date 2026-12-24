@@ -3,7 +3,7 @@ import { hasRole, requireSession } from '@/lib/auth';
 import { listAbsences } from '@/lib/repo';
 import { vacationYear } from '@/lib/vacation';
 import { addDays, toISODate } from '@/domain/time';
-import { fmtDays, fmtNumber } from '@/lib/format';
+import { fmtDate, fmtDays, fmtNumber, ofDays, vacationParts } from '@/lib/format';
 import { Card, PageHeader, Stat } from '@/components/ui';
 import { AbsenceForm } from './AbsenceForm';
 import { AbsenceTable } from './AbsenceTable';
@@ -27,16 +27,19 @@ export default async function AbsencesPage({ searchParams }: { searchParams: { v
       <PageHeader title="Abwesenheiten" subtitle="Urlaub beantragen, Krankenstand melden, Zeitausgleich nehmen" />
       <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 sm:gap-3 mb-4">
         <div className="col-span-2 sm:col-span-1 grid">
-          <Stat label="Urlaub offen" value={fmtDays(vacation.left)} hint={`von ${fmtNumber(vacation.entitlement)} Tagen ${year}`} tone={vacation.left < 0 ? 'warn' : 'default'} />
+          <Stat label="Urlaub offen" value={fmtDays(vacation.left)} hint={`${ofDays(vacation.available)} ${year}`} tone={vacation.left < 0 ? 'warn' : 'default'} />
         </div>
-        <Stat label="Urlaub genommen" value={fmtDays(vacation.taken)} hint={vacation.ahead + vacation.requested > 0 ? `${fmtDays(vacation.ahead)} genehmigt, ${fmtDays(vacation.requested)} beantragt` : `bis heute, ${year}`} />
+        <Stat label="Urlaub genommen" value={fmtDays(vacation.taken)} hint={vacation.ahead + vacation.requested > 0 ? `${fmtDays(vacation.ahead)} genehmigt, ${fmtDays(vacation.requested)} beantragt` : vacation.start && !vacation.start.date.endsWith('-01-01') ? `seit ${fmtDate(vacation.start.date)}` : `bis heute, ${year}`} />
         <Stat label="Krankenstand" value={fmtDays(vacation.sickDays)} hint={`bis heute, ${year}`} />
       </div>
-      {next.ahead + next.requested > 0 && (
-        <p className="text-sm text-muted -mt-1 mb-4">
-          Für {next.year} sind {fmtDays(next.ahead + next.requested)} geplant, offen bleiben {fmtNumber(next.left)} von {fmtNumber(next.entitlement)}.
-        </p>
-      )}
+      <div className="text-sm text-muted -mt-1 mb-4 space-y-1">
+        {(vacation.start || !!vacation.carryOver || vacation.corrections !== 0) && <p data-testid="vacation-parts">{vacationParts(vacation)}</p>}
+        {next.ahead + next.requested > 0 && (
+          <p>
+            Für {next.year} sind {fmtDays(next.ahead + next.requested)} geplant, offen bleiben {fmtNumber(next.left)} {ofDays(next.available)}{next.carryOver ? ` (mit ${fmtDays(next.carryOver)} Übertrag aus ${year})` : ''}.
+          </p>
+        )}
+      </div>
       <Card title="Neue Abwesenheit" className="mb-4">
         <AbsenceForm key={searchParams.von} today={today} from={day(searchParams.von)} to={day(searchParams.bis)} />
       </Card>

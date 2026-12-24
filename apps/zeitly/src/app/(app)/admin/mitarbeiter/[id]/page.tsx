@@ -18,6 +18,9 @@ import { AbsenceForm } from '@/app/(app)/app/abwesenheiten/AbsenceForm';
 import { AbsenceTable } from '@/app/(app)/app/abwesenheiten/AbsenceTable';
 import { OnboardingPanel } from './OnboardingPanel';
 import { ReviewButton } from './ReviewButton';
+import { VacationAccount } from './VacationAccount';
+import { trialOf } from '@/lib/trial';
+import { listVacationBookings, vacationTable } from '@/lib/vacation';
 import { loadOnboardingForAdmin } from '@/lib/onboarding';
 
 export const dynamic = 'force-dynamic';
@@ -43,7 +46,7 @@ export default async function EmployeeDetail({ params, searchParams }: { params:
   const [ny, nm] = month === 12 ? [year + 1, 1] : [year, month + 1];
   const canEditMaster = hasRole(s.user, 'admin');
   const questionnaire = canEditMaster && !s.org.trial_ends_at; // not part of the trial
-  const tab = (searchParams.tab === 'stammdaten' && canEditMaster) || (searchParams.tab === 'onboarding' && questionnaire) ? searchParams.tab : 'zeiten';
+  const tab = searchParams.tab === 'urlaub' || (searchParams.tab === 'stammdaten' && canEditMaster) || (searchParams.tab === 'onboarding' && questionnaire) ? searchParams.tab : 'zeiten';
   const ob = tab === 'onboarding' ? await loadOnboardingForAdmin(db, s.org, user.id) : null;
   const managers = (await listUsers(db, s.org.id)).filter((u) => ['owner', 'admin', 'manager'].includes(u.role)).map((u) => ({ id: u.id, name: u.name }));
   const absences = tab === 'zeiten' ? await listAbsences(db, s.org.id, user.id, summary.from, '9999-12-31') : [];
@@ -56,9 +59,12 @@ export default async function EmployeeDetail({ params, searchParams }: { params:
         title={user.name}
         subtitle={`${user.email}${user.personnel_no ? ' · ' + user.personnel_no : ''} · ${fmtH(contractOn(emp, today).weeklyMinutes)}/Woche`}
         action={
-          <div className="flex gap-1">
+          <div className="flex flex-wrap gap-1">
             <Link href={`/admin/mitarbeiter/${user.id}?m=${m}`} className={`tab ${tab === 'zeiten' ? 'tab-active' : ''}`}>
               Zeiten
+            </Link>
+            <Link href={`/admin/mitarbeiter/${user.id}?m=${m}&tab=urlaub`} className={`tab ${tab === 'urlaub' ? 'tab-active' : ''}`}>
+              Urlaub
             </Link>
             {canEditMaster && (
               <>
@@ -84,6 +90,8 @@ export default async function EmployeeDetail({ params, searchParams }: { params:
           profile={ob.profile ? { data: ob.profile.data as Record<string, Record<string, unknown>>, completeness: ob.profile.completeness, validation: ob.profile.validation, submittedAt: ob.profile.submitted_at, reviewedAt: ob.profile.reviewed_at, sentToPayrollAt: ob.profile.sent_to_payroll_at } : null}
           files={ob.files.map((f) => ({ id: f.id, kind: f.kind, filename: f.filename, mime: f.mime, size: f.size_bytes }))}
         />
+      ) : tab === 'urlaub' ? (
+        <VacationAccount userId={user.id} name={user.name} years={await vacationTable(db, s.org, user, today)} bookings={await listVacationBookings(db, s.org.id, [user.id])} canEdit={canEditMaster && !(trialOf(s.org)?.over)} today={today} />
       ) : tab === 'stammdaten' ? (
         <EmployeeForm initial={{ id: user.id, email: user.email, name: user.name, role: user.role, personnelNo: user.personnel_no ?? '', managerId: user.manager_id ?? '', active: user.active, employment: emp }} managers={managers} isOwner={s.user.role === 'owner'} selfId={s.user.id} />
       ) : (

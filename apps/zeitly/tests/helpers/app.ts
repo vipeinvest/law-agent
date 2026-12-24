@@ -38,7 +38,8 @@ export interface Bench {
 
 export async function createBench(): Promise<Bench> {
   vi.spyOn(console, 'info').mockImplementation(() => undefined);
-  const db = await createDb({ kind: 'pglite' });
+  const url = process.env.ZEITLY_TEST_PG_URL; // empty throw-away Postgres, as in tests/support/app.ts
+  const db = await createDb(url ? { kind: 'pg', url } : { kind: 'pglite' });
   await migrate(db);
   (globalThis as { __zeitlyDb?: Promise<Db> }).__zeitlyDb = Promise.resolve(db);
   const orgId = (await db.query<{ id: string }>(`insert into zt_orgs (slug, name, legal_name, address, payroll_email, settings) values ('probe', 'Probe GmbH', 'Probe GmbH', 'Testweg 1, 1010 Wien', 'lohn@example.at', '{"normalWeeklyMinutes":2400}') returning id`)).rows[0].id;
