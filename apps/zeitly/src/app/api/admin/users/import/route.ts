@@ -1,12 +1,17 @@
 import { z } from 'zod';
 import { getDb } from '@/db/client';
 import { apiSession, clientIp } from '@/lib/auth';
-import { fail, handler, json, parseBody, unauthorized } from '@/lib/api';
+import { ApiError, fail, handler, json, parseBody, unauthorized } from '@/lib/api';
 import { parseCsv, parseWorkbook } from '@/lib/import-file';
 import { guessColumns, importStaff, MAX_STAFF, staffSchema, withHeaders } from '@/lib/staff-import';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
+
+const unreadable = (e: unknown) => {
+  if (e instanceof ApiError) throw e;
+  return [];
+};
 
 const textSchema = z.object({ text: z.string().min(1).max(500_000) });
 
@@ -25,7 +30,7 @@ export const POST = handler(async (req) => {
     const file = (await req.formData()).get('file');
     if (!(file instanceof File)) return fail(400, 'Datei fehlt.');
     if (file.size > 4 * 1024 * 1024) return fail(400, 'Datei größer als 4 MB.');
-    const [sheet] = await parseWorkbook(await file.arrayBuffer(), file.name).catch(() => []);
+    const [sheet] = await parseWorkbook(await file.arrayBuffer(), file.name).catch(unreadable);
     return sheet ? table(sheet.headers, sheet.rows) : fail(400, 'Keine Daten in der Datei gefunden. Bitte als Excel (.xlsx) oder CSV speichern.');
   }
   const b = await parseBody(req, z.union([textSchema, staffSchema]));

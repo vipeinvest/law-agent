@@ -1,4 +1,10 @@
 import ExcelJS from 'exceljs';
+import { ApiError } from './api';
+import { unpackedSize } from './zip-size';
+
+/** 50,000 rows with a dozen columns take about half of it. */
+const MAX_UNPACKED = 100 * 1024 * 1024;
+const MAX_COLUMNS = 100;
 
 /** Reading of Excel and CSV files with time records: cells as text, dates, clock times and durations. */
 export interface ParsedSheet {
@@ -68,11 +74,13 @@ export function parseCsv(text: string): string[][] {
   return rows.filter((r) => r.some((c) => c));
 }
 
+/** An ApiError says why a file is not read; any other error means that it is no spreadsheet. */
 export async function parseWorkbook(buf: ArrayBuffer, filename: string): Promise<ParsedSheet[]> {
   if (/\.csv$/i.test(filename)) {
     const rows = parseCsv(decodeText(buf));
     return rows.length ? [{ sheet: 'CSV', headers: rows[0], rows: rows.slice(1) }] : [];
   }
+  if (unpackedSize(buf, MAX_UNPACKED) === null) throw new ApiError(400, 'Diese Datei lässt sich nicht lesen: Sie ist zu groß, beschädigt oder keine Excel-Datei (.xlsx). Bitte in Excel nur das Blatt mit den Daten neu speichern, oder als CSV.');
   const wb = new ExcelJS.Workbook();
   await wb.xlsx.load(buf);
   const out: ParsedSheet[] = [];
@@ -80,7 +88,7 @@ export async function parseWorkbook(buf: ArrayBuffer, filename: string): Promise
     const rows: string[][] = [];
     ws.eachRow({ includeEmpty: false }, (row) => {
       const vals: string[] = [];
-      for (let c = 1; c <= Math.max(row.cellCount, 12); c++) vals.push(cellText(row.getCell(c).value));
+      for (let c = 1; c <= Math.min(Math.max(row.cellCount, 12), MAX_COLUMNS); c++) vals.push(cellText(row.getCell(c).value));
       rows.push(vals);
     });
     if (rows.length === 0) return;

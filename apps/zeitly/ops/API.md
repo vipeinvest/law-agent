@@ -12,6 +12,8 @@ Authorization: Bearer zt_live_<prefix>.<secret>
 
 Ein Schlüssel trägt **Scopes**; fehlt der Scope für einen Endpunkt, antwortet die API mit `403`. Ohne/mit ungültigem Schlüssel: `401`. Jeder Zugriff aktualisiert `last_used_at`; Widerruf wirkt sofort.
 
+Je Schlüssel sind 120 Anfragen pro Minute möglich. Darüber antwortet die API mit `429`; der Header `Retry-After` nennt die Sekunden bis zum nächsten Versuch.
+
 | Scope            | Endpunkte                                      |
 | ---------------- | ---------------------------------------------- |
 | `read:employees` | `/employees`                                   |

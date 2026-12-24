@@ -8,6 +8,8 @@ import { PATCH as saveOrg } from '@/app/api/admin/org/route';
 import { POST as shifts } from '@/app/api/admin/shifts/route';
 import { POST as requestCode } from '@/app/api/auth/request/route';
 import { POST as verifyCode } from '@/app/api/auth/verify/route';
+import { GET as apiV1 } from '@/app/api/v1/[...path]/route';
+import { API_LIMIT, createApiKey } from '@/lib/apikeys';
 import { addDays, toISODate } from '@/domain/time';
 import { env } from '@/lib/env';
 import { autoAdoptPlans } from '@/lib/roster';
@@ -118,5 +120,20 @@ describe('one address in several companies', () => {
     await call(verifyCode, { json: { email: EVA, code: mails[0].text.includes('000000') ? '000001' : '000000' } });
     const { rows } = await db.query<{ org_id: string }>(`select org_id from zt_audit_log where action = 'login.failed'`);
     expect(rows).toEqual([{ org_id: own }]);
+  });
+});
+
+describe('API for payroll systems', () => {
+  it('has a limit per key and says when to go on', async () => {
+    const org = await addOrg(db, 'firma');
+    const owner = await addUser(db, org, 'chefin@firma.at', { role: 'owner' });
+    const keys = [];
+    for (const name of ['A', 'B']) keys.push((await createApiKey(db, org, name, ['read:employees'], { id: owner, email: null })).key);
+    const ask = (key: string) => apiV1(new Request('http://t/api/v1/employees', { headers: { authorization: `Bearer ${key}` } }), { params: { path: ['employees'] } as never });
+    for (let i = 0; i < API_LIMIT.max; i++) expect((await ask(keys[0])).status).toBe(200);
+    const res = await ask(keys[0]);
+    expect(res.status).toBe(429);
+    expect(Number(res.headers.get('retry-after'))).toBeGreaterThan(0);
+    expect((await ask(keys[1])).status).toBe(200);
   });
 });
