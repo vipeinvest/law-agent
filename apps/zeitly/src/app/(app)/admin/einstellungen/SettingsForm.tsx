@@ -2,9 +2,27 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Field, Spinner } from '@/components/ui';
+import { HoursInput } from '@/components/HourInputs';
+import { formatHoursInput, parseHours } from '@/domain/hours';
 import type { OrgRules } from '@/domain/types';
 import type { OrgTheme } from '@/lib/org';
 import { WEEKDAYS_SHORT } from '@/lib/format';
+
+/** Hour fields of the working-time rules with the limits the server accepts (minutes). */
+const HOUR_FIELDS = {
+  normalDailyMinutes: { id: 'r-nd', label: 'Normalarbeitszeit / Tag (h)', hint: 'AZG § 3: 8 h', min: 60, max: 720 },
+  normalWeeklyMinutes: { id: 'r-nw', label: 'Normalarbeitszeit / Woche (h)', hint: 'AZG § 3: 40 h, KV oft 38,5 h', min: 60, max: 3600 },
+  fullTimeWeeklyMinutes: { id: 'r-ft', label: 'Vollzeitgrenze für Mehrarbeit (h/Woche)', hint: 'AZG § 19d: Teilzeit über Vertrag bis hierher = Mehrarbeit', min: 60, max: 3600 },
+  overtimeThresholdDailyMinutes: { id: 'r-otd', label: 'Überstunden ab (h/Tag)', hint: 'Standard = Normalarbeitszeit; bei Gleitzeit automatisch 10 h', min: 60, max: 720 },
+  overtimeThresholdWeeklyMinutes: { id: 'r-otw', label: 'Überstunden ab (h/Woche)', hint: undefined, min: 60, max: 3600 },
+  maxDailyMinutes: { id: 'r-md', label: 'Höchstgrenze / Tag (h)', hint: 'AZG § 9: 12 h', min: 480, max: 720 },
+  maxWeeklyMinutes: { id: 'r-mw', label: 'Höchstgrenze / Woche (h)', hint: 'AZG § 9: 60 h', min: 2400, max: 3600 },
+  minDailyRestMinutes: { id: 'r-rest', label: 'Tägliche Ruhezeit (h)', hint: 'AZG § 12: 11 h', min: 480, max: 720 },
+  breakAfterMinutes: { id: 'r-ba', label: 'Pause nötig ab (h)', hint: 'AZG § 11: > 6 h', min: 60, max: 360 },
+} as const;
+type HourKey = keyof typeof HOUR_FIELDS;
+const HOUR_KEYS = Object.keys(HOUR_FIELDS) as HourKey[];
+const hourTexts = (r: OrgRules) => Object.fromEntries(HOUR_KEYS.map((k) => [k, formatHoursInput(r[k])])) as Record<HourKey, string>;
 
 type Codes = Record<string, { code: string; label: string; unit: 'h' | 'd' }>;
 
@@ -16,8 +34,32 @@ export function SettingsForm({ org, rules, theme, codes, defaultCodes, loginUrl 
   const [c, setC] = useState(codes);
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  const h = (min: number) => (min / 60).toString().replace('.', ',');
-  const toMin = (v: string) => Math.round(Number(v.replace(',', '.')) * 60) || 0;
+  const [hours, setHours] = useState(() => hourTexts(rules));
+
+  function hourField(k: HourKey) {
+    const f = HOUR_FIELDS[k];
+    return (
+      <Field label={f.label} htmlFor={f.id} hint={f.hint}>
+        <HoursInput id={f.id} value={hours[k]} onChange={(text) => setHours({ ...hours, [k]: text })} />
+      </Field>
+    );
+  }
+
+  async function saveRules() {
+    const next = { ...r };
+    for (const k of HOUR_KEYS) {
+      const f = HOUR_FIELDS[k];
+      const minutes = parseHours(hours[k]);
+      if (minutes === null || minutes < f.min || minutes > f.max) {
+        document.getElementById(f.id)?.focus();
+        return setMsg({ ok: false, text: `Nicht gespeichert: Bitte bei „${f.label}“ einen Wert von ${formatHoursInput(f.min)} bis ${formatHoursInput(f.max)} angeben.` });
+      }
+      next[k] = minutes;
+    }
+    setR(next);
+    setHours(hourTexts(next));
+    await save('rules', { rules: next });
+  }
 
   async function save(section: string, body: Record<string, unknown>) {
     setBusy(section);
@@ -78,21 +120,11 @@ export function SettingsForm({ org, rules, theme, codes, defaultCodes, loginUrl 
         <h2 className="font-semibold mb-1">Arbeitszeitregeln</h2>
         <p className="text-sm text-muted mb-3">Gesetzliche Grenzen (AZG/ARG) sind voreingestellt. Kollektivvertragliche Werte (z. B. 38,5 h) hier eintragen.</p>
         <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
-          <Field label="Normalarbeitszeit / Tag (h)" htmlFor="r-nd" hint="AZG § 3: 8 h">
-            <input id="r-nd" className="input" defaultValue={h(r.normalDailyMinutes)} onBlur={(e) => setR({ ...r, normalDailyMinutes: toMin(e.target.value) })} />
-          </Field>
-          <Field label="Normalarbeitszeit / Woche (h)" htmlFor="r-nw" hint="AZG § 3: 40 h, KV oft 38,5 h">
-            <input id="r-nw" className="input" defaultValue={h(r.normalWeeklyMinutes)} onBlur={(e) => setR({ ...r, normalWeeklyMinutes: toMin(e.target.value) })} />
-          </Field>
-          <Field label="Vollzeitgrenze für Mehrarbeit (h/Woche)" htmlFor="r-ft" hint="AZG § 19d: Teilzeit über Vertrag bis hierher = Mehrarbeit">
-            <input id="r-ft" className="input" defaultValue={h(r.fullTimeWeeklyMinutes)} onBlur={(e) => setR({ ...r, fullTimeWeeklyMinutes: toMin(e.target.value) })} />
-          </Field>
-          <Field label="Überstunden ab (h/Tag)" htmlFor="r-otd" hint="Standard = Normalarbeitszeit; bei Gleitzeit automatisch 10 h">
-            <input id="r-otd" className="input" defaultValue={h(r.overtimeThresholdDailyMinutes)} onBlur={(e) => setR({ ...r, overtimeThresholdDailyMinutes: toMin(e.target.value) })} />
-          </Field>
-          <Field label="Überstunden ab (h/Woche)" htmlFor="r-otw">
-            <input id="r-otw" className="input" defaultValue={h(r.overtimeThresholdWeeklyMinutes)} onBlur={(e) => setR({ ...r, overtimeThresholdWeeklyMinutes: toMin(e.target.value) })} />
-          </Field>
+          {hourField('normalDailyMinutes')}
+          {hourField('normalWeeklyMinutes')}
+          {hourField('fullTimeWeeklyMinutes')}
+          {hourField('overtimeThresholdDailyMinutes')}
+          {hourField('overtimeThresholdWeeklyMinutes')}
           <Field label="Rundung (Minuten)" htmlFor="r-round" hint="0 = minutengenau">
             <select id="r-round" className="input" value={r.roundingMinutes} onChange={(e) => setR({ ...r, roundingMinutes: Number(e.target.value) as OrgRules['roundingMinutes'] })}>
               {[0, 1, 5, 10, 15].map((x) => (
@@ -102,18 +134,10 @@ export function SettingsForm({ org, rules, theme, codes, defaultCodes, loginUrl 
               ))}
             </select>
           </Field>
-          <Field label="Höchstgrenze / Tag (h)" htmlFor="r-md" hint="AZG § 9: 12 h">
-            <input id="r-md" className="input" defaultValue={h(r.maxDailyMinutes)} onBlur={(e) => setR({ ...r, maxDailyMinutes: toMin(e.target.value) })} />
-          </Field>
-          <Field label="Höchstgrenze / Woche (h)" htmlFor="r-mw" hint="AZG § 9: 60 h">
-            <input id="r-mw" className="input" defaultValue={h(r.maxWeeklyMinutes)} onBlur={(e) => setR({ ...r, maxWeeklyMinutes: toMin(e.target.value) })} />
-          </Field>
-          <Field label="Tägliche Ruhezeit (h)" htmlFor="r-rest" hint="AZG § 12: 11 h">
-            <input id="r-rest" className="input" defaultValue={h(r.minDailyRestMinutes)} onBlur={(e) => setR({ ...r, minDailyRestMinutes: toMin(e.target.value) })} />
-          </Field>
-          <Field label="Pause nötig ab (h)" htmlFor="r-ba" hint="AZG § 11: > 6 h">
-            <input id="r-ba" className="input" defaultValue={h(r.breakAfterMinutes)} onBlur={(e) => setR({ ...r, breakAfterMinutes: toMin(e.target.value) })} />
-          </Field>
+          {hourField('maxDailyMinutes')}
+          {hourField('maxWeeklyMinutes')}
+          {hourField('minDailyRestMinutes')}
+          {hourField('breakAfterMinutes')}
           <Field label="Mindestpause (min)" htmlFor="r-bm" hint="AZG § 11: 30 min">
             <input id="r-bm" type="number" className="input" value={r.minBreakMinutes} onChange={(e) => setR({ ...r, minBreakMinutes: Number(e.target.value) })} />
           </Field>
@@ -149,7 +173,7 @@ export function SettingsForm({ org, rules, theme, codes, defaultCodes, loginUrl 
             </div>
           </div>
         </div>
-        <button className="btn-primary btn-sm mt-4" disabled={busy !== null} onClick={() => save('rules', { rules: r })}>
+        <button className="btn-primary btn-sm mt-4" disabled={busy !== null} onClick={saveRules}>
           {busy === 'rules' ? <Spinner /> : 'Regeln speichern'}
         </button>
       </section>
@@ -217,8 +241,8 @@ export function SettingsForm({ org, rules, theme, codes, defaultCodes, loginUrl 
         <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-2">
           {Object.entries(c).map(([k, v]) => (
             <div key={k} className="flex gap-2 items-center text-sm">
-              <input className="input w-24 font-mono" value={v.code} onChange={(e) => setC({ ...c, [k]: { ...v, code: e.target.value } })} aria-label={`Code ${v.label}`} />
-              <input className="input flex-1" value={v.label} onChange={(e) => setC({ ...c, [k]: { ...v, label: e.target.value } })} aria-label="Bezeichnung" />
+              <input className="input w-24 shrink-0 font-mono" value={v.code} onChange={(e) => setC({ ...c, [k]: { ...v, code: e.target.value } })} aria-label={`Code ${v.label}`} />
+              <input className="input flex-1 min-w-0" value={v.label} onChange={(e) => setC({ ...c, [k]: { ...v, label: e.target.value } })} aria-label="Bezeichnung" />
               <span className="text-muted w-6">{v.unit}</span>
             </div>
           ))}

@@ -2,7 +2,9 @@
 import { useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { Field, Spinner } from '@/components/ui';
+import { HoursInput } from '@/components/HourInputs';
 import { ROLE_LABELS, WEEKDAYS_SHORT } from '@/lib/format';
+import { formatHoursInput, parseHours } from '@/domain/hours';
 import type { Employment, Role } from '@/domain/types';
 
 export interface EmployeeFormValue {
@@ -25,17 +27,31 @@ export function EmployeeForm({ initial, managers, isOwner, selfId }: { initial: 
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const emp = v.employment;
   const setEmp = (patch: Partial<Employment>) => setV({ ...v, employment: { ...emp, ...patch } });
-  const weeklyHours = (emp.weeklyMinutes / 60).toString().replace('.', ',');
+  const [hours, setHours] = useState({ weekly: formatHoursInput(emp.weeklyMinutes), balance: formatHoursInput(emp.openingBalanceMinutes) });
+
+  function refuse(id: string, text: string) {
+    setMsg({ ok: false, text });
+    document.getElementById(id)?.focus();
+  }
 
   async function submit(e: FormEvent) {
     e.preventDefault();
+    const weeklyMinutes = parseHours(hours.weekly);
+    if (weeklyMinutes === null || weeklyMinutes > 3600) return refuse('e-wh', 'Nicht gespeichert: Bitte bei „Wochenstunden laut Vertrag“ eine Zahl von 0 bis 60 angeben, z. B. 38,5.');
+    const openingBalanceMinutes = parseHours(hours.balance, { signed: true });
+    if (openingBalanceMinutes === null || Math.abs(openingBalanceMinutes) > 60000) return refuse('e-ob', 'Nicht gespeichert: Bitte beim Startsaldo Stunden angeben, z. B. 12,5 oder -3. Ohne Übertrag 0.');
     setBusy(true);
     setMsg(null);
-    const body = { ...(v.id ? { id: v.id, active: v.active } : { sendInvite, sendOnboarding }), email: v.email, name: v.name, role: v.role, personnelNo: v.personnelNo || null, managerId: v.managerId || null, employment: { ...emp, startDate: emp.startDate || null, endDate: emp.endDate || null } };
-    const res = await fetch('/api/admin/users', { method: v.id ? 'PATCH' : 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    const body = { ...(v.id ? { id: v.id, active: v.active } : { sendInvite, sendOnboarding }), email: v.email, name: v.name, role: v.role, personnelNo: v.personnelNo || null, managerId: v.managerId || null, employment: { ...emp, weeklyMinutes, openingBalanceMinutes, startDate: emp.startDate || null, endDate: emp.endDate || null } };
+    const res = await fetch('/api/admin/users', { method: v.id ? 'PATCH' : 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null);
+    if (!res) {
+      setBusy(false);
+      return setMsg({ ok: false, text: 'Nicht gespeichert: Keine Verbindung zum Server.' });
+    }
     const d = await res.json().catch(() => ({}));
     setBusy(false);
     if (!res.ok) return setMsg({ ok: false, text: d.error || 'Fehler' });
+    setHours({ weekly: formatHoursInput(weeklyMinutes), balance: formatHoursInput(openingBalanceMinutes) });
     setMsg({ ok: true, text: v.id ? 'Gespeichert.' : 'Angelegt' + (sendInvite ? ' und Einladung gesendet.' : '.') });
     if (!v.id) router.push(`/admin/mitarbeiter/${d.user.id}`);
     router.refresh();
@@ -91,7 +107,7 @@ export function EmployeeForm({ initial, managers, isOwner, selfId }: { initial: 
           <h2 className="font-semibold mb-3">Arbeitszeitmodell</h2>
           <div className="grid sm:grid-cols-2 gap-3">
             <Field label="Wochenstunden laut Vertrag" htmlFor="e-wh" hint="z. B. 38,5 oder 20">
-              <input id="e-wh" className="input" inputMode="decimal" defaultValue={weeklyHours} onBlur={(e) => setEmp({ weeklyMinutes: Math.round(Number(e.target.value.replace(',', '.')) * 60) || 0 })} />
+              <HoursInput id="e-wh" value={hours.weekly} onChange={(weekly) => setHours({ ...hours, weekly })} />
             </Field>
             <Field label="Arbeitstage">
               <div className="flex gap-1 flex-wrap">
@@ -121,7 +137,7 @@ export function EmployeeForm({ initial, managers, isOwner, selfId }: { initial: 
               <input id="e-end" type="date" className="input" value={emp.endDate ?? ''} onChange={(e) => setEmp({ endDate: e.target.value || null })} />
             </Field>
             <Field label="Zeitkonto-Startsaldo (Stunden)" htmlFor="e-ob" hint="Übertrag aus dem bisherigen System, z. B. 12,5 oder -3">
-              <input id="e-ob" className="input" inputMode="decimal" defaultValue={(emp.openingBalanceMinutes / 60).toString().replace('.', ',')} onBlur={(e) => setEmp({ openingBalanceMinutes: Math.round(Number(e.target.value.replace(',', '.')) * 60) || 0 })} />
+              <HoursInput id="e-ob" signed value={hours.balance} onChange={(balance) => setHours({ ...hours, balance })} />
             </Field>
             <div className="space-y-2 text-sm pt-6">
               <label className="flex items-center gap-2">
@@ -165,7 +181,7 @@ export function EmployeeForm({ initial, managers, isOwner, selfId }: { initial: 
           )}
         </div>
       )}
-      {msg && <p className={`text-sm ${msg.ok ? 'text-emerald-700' : 'text-red-700'}`}>{msg.text}</p>}
+      {msg && <p data-testid="form-message" role={msg.ok ? 'status' : 'alert'} className={`text-sm ${msg.ok ? 'text-emerald-700' : 'text-red-700'}`}>{msg.text}</p>}
       <button className="btn-primary" disabled={busy}>
         {busy ? <Spinner /> : v.id ? 'Speichern' : 'Anlegen'}
       </button>
