@@ -14,6 +14,6 @@ export const POST = handler(async (req) => {
   const { name, options } = sessionCookieOptions();
   cookies().set(name, res.token, options);
   cookies().set(DEVICE_COOKIE, rememberDevice(device, res.user.email), deviceCookieOptions());
-  const redirect = hasRole(res.user, 'admin') ? '/admin' : '/app';
+  const redirect = res.user.role === 'payroll' ? '/admin/export' : hasRole(res.user, 'admin') ? '/admin' : '/app';
   return json({ ok: true, redirect });
 });

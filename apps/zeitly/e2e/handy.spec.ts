@@ -621,7 +621,7 @@ test.describe('small screens', () => {
 });
 
 test('week view: only the days of the submitted month are locked', async ({ page, context, browser }) => {
-  const p = await createPerson(browser, 'Wanda Woche');
+  const p = await createPerson(browser, 'Wanda Woche', { trackingStart: null });
   await login(page, p.email);
   const first = `${today.slice(0, 7)}-01`;
   const last = localDate(new Date(new Date(`${first}T12:00:00Z`).getTime() - 86400_000));

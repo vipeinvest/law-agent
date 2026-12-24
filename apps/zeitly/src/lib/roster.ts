@@ -5,7 +5,7 @@ import { ApiError } from './api';
 import { audit, type AuditActor } from './audit';
 import { hasRole, type Session } from './auth';
 import { orgRules, userEmployment, type OrgRow, type UserRow } from './org';
-import { getTimer, insertEntry, isLockedStatus, listAbsences, listEntries, listOrgAbsences, listPeriodsBetween, listUsers, type AbsenceRow, type EntryRow } from './repo';
+import { getTimer, insertEntry, isLockedStatus, listAbsences, listEntries, listOrgAbsences, listPeriodsBetween, listUsers, recordsTime, type AbsenceRow, type EntryRow } from './repo';
 import { listShifts, type ShiftRow } from './repo-v2';
 import { assertRangeEditable, editRanges, inTx, lockedError, lockedMonths, lockUsers, withUserLock } from './locks';
 import { assertCanManage, assertProject, plannedPeople } from './team';
@@ -345,7 +345,7 @@ export async function autoAdoptPlans(db: DbClient): Promise<{ created: number }>
     const today = toISODate(new Date(), org.time_zone);
     const from = addDays(today, -7);
     const to = addDays(today, -1);
-    const users = (await listUsers(db, org.id)).filter((u) => (u.employment as { autoAdoptPlan?: boolean } | null)?.autoAdoptPlan);
+    const users = (await listUsers(db, org.id)).filter((u) => (u.employment as { autoAdoptPlan?: boolean } | null)?.autoAdoptPlan && recordsTime(u));
     for (const u of users) {
       created += await withUserLock(db, u.id, async (c) => {
         let n = 0;

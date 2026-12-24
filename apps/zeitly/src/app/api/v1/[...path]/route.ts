@@ -2,10 +2,11 @@ import { getDb } from '@/db/client';
 import { fail, handler, json } from '@/lib/api';
 import { requireApiKey, type ApiScope } from '@/lib/apikeys';
 import { getOrgById, orgRules, userEmployment } from '@/lib/org';
-import { listAbsences, listEntries, listUsers } from '@/lib/repo';
+import { listAbsences, listEntries, listUsers, presentBetween } from '@/lib/repo';
 import { listShifts, getProfile, listFiles } from '@/lib/repo-v2';
 import { evaluateUserMonth } from '@/lib/period';
 import { hoursDecimal } from '@/lib/export/common';
+import { monthRange } from '@/domain/time';
 
 export const dynamic = 'force-dynamic';
 
@@ -34,7 +35,7 @@ export const GET = handler(async (req, { params }) => {
     return json({
       data: users.map((u) => {
         const e = userEmployment(u, rules);
-        return { id: u.id, personnelNo: u.personnel_no, name: u.name, email: u.email, role: u.role, active: u.active, weeklyHours: hoursDecimal(e.weeklyMinutes), workDays: e.workDays, recordMode: e.recordMode, gleitzeit: e.gleitzeit, allIn: e.allIn, startDate: e.startDate ?? null, endDate: e.endDate ?? null, vacationDaysPerYear: e.vacationDaysPerYear };
+        return { id: u.id, personnelNo: u.personnel_no, name: u.name, email: u.email, role: u.role, active: u.active, weeklyHours: hoursDecimal(e.weeklyMinutes), workDays: e.workDays, recordsTime: e.recordsTime !== false, trackingStart: e.trackingStart ?? null, recordMode: e.recordMode, gleitzeit: e.gleitzeit, allIn: e.allIn, startDate: e.startDate ?? null, endDate: e.endDate ?? null, vacationDaysPerYear: e.vacationDaysPerYear };
       }),
     });
   }
@@ -72,7 +73,8 @@ export const GET = handler(async (req, { params }) => {
     const month = Number(path[2]);
     if (!year || !month || month < 1 || month > 12) return fail(400, 'Pfad: /payroll/{year}/{month}');
     const org = await getOrgById(db, p.orgId);
-    const users = (await listUsers(db, p.orgId, { includeInactive: true })).filter((u) => u.role !== 'payroll');
+    const { from, to } = monthRange(year, month);
+    const users = (await presentBetween(db, p.orgId, await listUsers(db, p.orgId, { includeInactive: true }), from, to)).filter((u) => u.role !== 'payroll');
     const data = [];
     for (const u of users) {
       const { summary, period, user, submission } = await evaluateUserMonth(db, org!, u, year, month);
@@ -86,7 +88,7 @@ export const GET = handler(async (req, { params }) => {
         submittedBy: submission?.by ?? null,
         submittedByName: submission?.name ?? null,
         approvedAt: period?.approved_at ?? null,
-        hours: { target: hoursDecimal(summary.targetMinutes), worked: hoursDecimal(summary.workedMinutes), travel: hoursDecimal(summary.travelMinutes), credit: hoursDecimal(summary.creditMinutes), normal: hoursDecimal(normal), mehrarbeit: hoursDecimal(summary.mehrarbeitMinutes), overtime: hoursDecimal(summary.overtimeMinutes), overtime50: hoursDecimal(summary.overtime50Minutes), overtime100: hoursDecimal(summary.overtime100Minutes), night: hoursDecimal(summary.nightMinutes), sunday: hoursDecimal(summary.sundayMinutes), holidayWork: hoursDecimal(summary.holidayMinutes), timeComp: hoursDecimal(summary.timeCompMinutes), balanceStart: hoursDecimal(summary.balanceStartMinutes), balanceCorrection: hoursDecimal(summary.balanceCorrectionMinutes ?? 0), balanceEnd: hoursDecimal(summary.balanceEndMinutes) },
+        hours: { target: hoursDecimal(summary.targetMinutes), worked: hoursDecimal(summary.workedMinutes), travel: hoursDecimal(summary.travelMinutes), oncall: hoursDecimal(summary.oncallMinutes), credit: hoursDecimal(summary.creditMinutes), normal: hoursDecimal(normal), mehrarbeit: hoursDecimal(summary.mehrarbeitMinutes), overtime: hoursDecimal(summary.overtimeMinutes), overtime50: hoursDecimal(summary.overtime50Minutes), overtime100: hoursDecimal(summary.overtime100Minutes), night: hoursDecimal(summary.nightMinutes), sunday: hoursDecimal(summary.sundayMinutes), holidayWork: hoursDecimal(summary.holidayMinutes), timeComp: hoursDecimal(summary.timeCompMinutes), balanceStart: hoursDecimal(summary.balanceStartMinutes), balanceCorrection: hoursDecimal(summary.balanceCorrectionMinutes ?? 0), balanceEnd: hoursDecimal(summary.balanceEndMinutes) },
         days: { worked: summary.workedDays, holiday: summary.holidayDays, remoteOnly: summary.remoteOnlyDays, oncall: summary.oncallDays, ...summary.absenceDays },
         byProject: Object.fromEntries(Object.entries(summary.byProject).map(([k, v]) => [k, hoursDecimal(v)])),
         findings: summary.violations.filter((v) => v.severity !== 'info').map((v) => ({ code: v.code, severity: v.severity, date: v.date, message: v.message, legalRef: v.legalRef })),

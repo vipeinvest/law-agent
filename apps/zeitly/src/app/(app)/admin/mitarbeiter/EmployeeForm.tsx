@@ -5,7 +5,8 @@ import { Field, Spinner } from '@/components/ui';
 import { HoursInput } from '@/components/HourInputs';
 import { ROLE_LABELS, WEEKDAYS_SHORT } from '@/lib/format';
 import { formatHoursInput, parseHours } from '@/domain/hours';
-import { formatMinutes } from '@/domain/time';
+import { formatMinutes, toISODate } from '@/domain/time';
+import { fmtDate } from '@/lib/format';
 import type { Employment, Role } from '@/domain/types';
 
 export interface EmployeeFormValue {
@@ -35,12 +36,27 @@ export function EmployeeForm({ initial, managers, isOwner, selfId }: { initial: 
     document.getElementById(id)?.focus();
   }
 
+  /** Without a last day the target would go on after somebody left, and the last payslip would show missing hours. */
+  function setActive(active: boolean) {
+    const today = toISODate(new Date(), 'Europe/Vienna');
+    const endDate = active ? (emp.endDate && emp.endDate <= today ? null : emp.endDate) : emp.endDate || today;
+    setV({ ...v, active, employment: { ...emp, endDate } });
+  }
+
+  /** Switched on for somebody who had none, the account starts today: the time before was not recorded. */
+  function setRecordsTime(recordsTime: boolean) {
+    setEmp({ recordsTime, ...(recordsTime && v.id && initial.employment.recordsTime === false ? { trackingStart: toISODate(new Date(), 'Europe/Vienna') } : {}) });
+  }
+
   /** Contract data also changes the past of the account: say by how much before it is saved. */
   async function balanceChangeWanted(id: string, employment: object): Promise<boolean> {
     const res = await fetch('/api/admin/users/preview', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id, employment }) }).catch(() => null);
-    const d = res?.ok ? ((await res.json().catch(() => null)) as { before: number; after: number } | null) : null;
-    if (!d || d.before === d.after) return true; // saving itself reports a missing connection or a wrong value
-    return confirm(`Das Zeitkonto von ${v.name} (Stand gestern) ändert sich von ${formatMinutes(d.before, { sign: true })} h auf ${formatMinutes(d.after, { sign: true })} h. So speichern?`);
+    const d = res?.ok ? ((await res.json().catch(() => null)) as { before: number; after: number; waiting: string[] } | null) : null;
+    if (!d) return true; // saving itself reports a missing connection or a wrong value
+    const text = [];
+    if (d.before !== d.after) text.push(`Das Zeitkonto von ${v.name} (Stand gestern) ändert sich von ${formatMinutes(d.before, { sign: true })} h auf ${formatMinutes(d.after, { sign: true })} h.`);
+    if (d.waiting.length) text.push(`Diese Monate zählen erst nach ihrer Freigabe, weil ein späterer Monat schon freigegeben ist: ${d.waiting.slice(0, 6).join(', ')}${d.waiting.length > 6 ? ` und ${d.waiting.length - 6} weitere` : ''}.`);
+    return !text.length || confirm(`${text.join('\n\n')}\n\nSo speichern?`);
   }
 
   async function submit(e: FormEvent) {
@@ -80,7 +96,7 @@ export function EmployeeForm({ initial, managers, isOwner, selfId }: { initial: 
             <input id="e-email" type="email" className="input" value={v.email} onChange={(e) => setV({ ...v, email: e.target.value })} required />
           </Field>
           <Field label="Rolle" htmlFor="e-role" hint="Mitarbeiter sehen nur eigene Zeiten. Vorgesetzte ihr Team. Lohnverrechnung nur Exporte.">
-            <select id="e-role" className="input" value={v.role} onChange={(e) => setV({ ...v, role: e.target.value as Role, employment: v.id ? emp : { ...emp, recordsTime: e.target.value !== 'owner' } })} disabled={v.id === selfId}>
+            <select id="e-role" className="input" value={v.role} onChange={(e) => setV({ ...v, role: e.target.value as Role, employment: v.id || (v.role === 'owner') === (e.target.value === 'owner') ? emp : { ...emp, recordsTime: e.target.value !== 'owner' } })} disabled={v.id === selfId}>
               {(Object.keys(ROLE_LABELS) as Role[]).filter((r) => r !== 'owner' || isOwner || v.role === 'owner').map((r) => (
                 <option key={r} value={r}>
                   {ROLE_LABELS[r]}
@@ -106,7 +122,7 @@ export function EmployeeForm({ initial, managers, isOwner, selfId }: { initial: 
           {v.id && v.id !== selfId && (
             <Field label="Status">
               <label className="flex items-center gap-2 h-11 text-sm">
-                <input type="checkbox" checked={v.active} onChange={(e) => setV({ ...v, active: e.target.checked })} /> aktiv (deaktivierte Konten können sich nicht anmelden; Daten bleiben erhalten)
+                <input type="checkbox" checked={v.active} onChange={(e) => setActive(e.target.checked)} /> aktiv (deaktivierte Konten können sich nicht anmelden; Daten bleiben erhalten{!v.active && emp.endDate ? `; Soll und Zeitkonto enden mit dem Austritt am ${fmtDate(emp.endDate)}` : ''})
               </label>
             </Field>
           )}
@@ -117,7 +133,7 @@ export function EmployeeForm({ initial, managers, isOwner, selfId }: { initial: 
         <section className="card p-4 sm:p-5">
           <h2 className="font-semibold mb-3">Arbeitszeitmodell</h2>
           <label className="flex items-center gap-2 text-sm mb-3">
-            <input type="checkbox" checked={emp.recordsTime !== false} onChange={(e) => setEmp({ recordsTime: e.target.checked })} /> Erfasst Arbeitszeit (sonst kein Soll, kein Zeitkonto, nicht in Teamlisten und Exporten)
+            <input type="checkbox" checked={emp.recordsTime !== false} onChange={(e) => setRecordsTime(e.target.checked)} /> Erfasst Arbeitszeit (sonst kein Soll, kein Zeitkonto, nicht in Teamlisten und Exporten)
           </label>
           <div className={emp.recordsTime === false ? 'hidden' : 'grid sm:grid-cols-2 gap-3'}>
             <Field label="Wochenstunden laut Vertrag" htmlFor="e-wh">

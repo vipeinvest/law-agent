@@ -1,5 +1,5 @@
 /** Test bench: PGlite database behind the real route handlers, with one company and signed-in users. */
-import { inflateSync } from 'node:zlib';
+import { decodePDFRawStream, PDFArray, PDFDict, PDFDocument, PDFName, type PDFRawStream } from 'pdf-lib';
 import { vi } from 'vitest';
 import { createDb, type Db } from '@/db/client';
 import { migrate } from '@/db/migrate';
@@ -85,25 +85,27 @@ export async function createBench(): Promise<Bench> {
   return bench;
 }
 
-/** Text of a PDF written by pdf-lib with the standard fonts (one line per drawn string). */
-export function pdfText(pdf: Uint8Array): string {
-  const buf = Buffer.from(pdf);
+/** Text of a PDF as somebody copies it: one line per drawn string, read with the letter tables of the embedded fonts. */
+export async function pdfText(pdf: Uint8Array): Promise<string> {
+  const doc = await PDFDocument.load(pdf);
+  const text = (stream: unknown) => Buffer.from(decodePDFRawStream(stream as PDFRawStream).decode()).toString('latin1');
   const out: string[] = [];
-  let pos = 0;
-  for (;;) {
-    const s = buf.indexOf('stream', pos);
-    if (s < 0) break;
-    const start = buf[s + 6] === 13 ? s + 8 : s + 7;
-    const end = buf.indexOf('endstream', start);
-    if (end < 0) break;
-    let content = '';
-    try {
-      content = inflateSync(buf.subarray(start, end)).toString('latin1');
-    } catch {
-      content = '';
+  const tables = new Map<unknown, Map<string, string>>();
+  for (const page of doc.getPages()) {
+    const fonts = page.node.Resources()!.lookup(PDFName.of('Font'), PDFDict);
+    const letters = new Map<string, Map<string, string>>();
+    for (const [name] of fonts.entries()) {
+      const stream = fonts.lookup(name, PDFDict).lookup(PDFName.of('ToUnicode'));
+      if (!tables.has(stream)) tables.set(stream, new Map(Array.from(text(stream).matchAll(/<([0-9A-Fa-f]{4})> <([0-9A-Fa-f]+)>/g), (m) => [m[1].toUpperCase(), Buffer.from(m[2], 'hex').swap16().toString('utf16le')])));
+      letters.set(name.asString(), tables.get(stream)!);
     }
-    for (const m of content.matchAll(/<([0-9A-Fa-f]+)> Tj/g)) out.push(Buffer.from(m[1], 'hex').toString('latin1'));
-    pos = end + 9;
+    const contents = page.node.Contents();
+    const streams = contents instanceof PDFArray ? contents.asArray().map((r) => doc.context.lookup(r)) : [contents];
+    let font: Map<string, string> | undefined;
+    for (const m of streams.map(text).join('\n').matchAll(/(\/\S+) \S+ Tf|<([0-9A-Fa-f]+)> Tj/g)) {
+      if (m[1]) font = letters.get(m[1]);
+      else out.push((m[2].match(/.{4}/g) ?? []).map((c) => font?.get(c.toUpperCase()) ?? '\ufffd').join(''));
+    }
   }
   return out.join('\n');
 }

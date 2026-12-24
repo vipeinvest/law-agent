@@ -1,24 +1,15 @@
 import 'server-only';
-import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from 'pdf-lib';
+import { PDFDocument, rgb, type PDFFont, type PDFPage } from 'pdf-lib';
 import { formatMinutes } from '@/domain/time';
 import { absenceLabel, fmtDate, fmtDateTime, fmtMonth, LOCATION_LABELS, TYPE_LABELS, WEEKDAYS_SHORT } from '../format';
 import { hexToRgb } from '../org';
 import type { EvaluatedPeriod } from '../period';
 import { submittedLabel } from './common';
+import { embedFonts, fit, printable, wrap } from './pdf-text';
+import { balanceOf } from '@/domain/workday';
 
 const A4: [number, number] = [595.28, 841.89];
 const M = 40;
-
-/** Replace characters outside WinAnsi so Helvetica can encode them. */
-function safe(s: string): string {
-  return s
-    .replace(/Λ/g, 'A')
-    .replace(/[–—]/g, '-')
-    .replace(/[‘’]/g, "'")
-    .replace(/[“„”]/g, '"')
-    .replace(/…/g, '...')
-    .replace(/[^\x00-\xff]/g, '?');
-}
 
 interface Ctx {
   doc: PDFDocument;
@@ -41,8 +32,10 @@ function newPage(ctx: Ctx): void {
 }
 
 function drawFooter(ctx: Ctx): void {
-  const text = safe(`${ctx.footerText} · Seite ${ctx.pageNo}`);
-  ctx.page.drawText(text, { x: M, y: 22, size: 7.5, font: ctx.font, color: rgb(0.45, 0.45, 0.45) });
+  const pageNo = `Seite ${ctx.pageNo}`;
+  const x = A4[0] - M - ctx.font.widthOfTextAtSize(pageNo, 7.5);
+  ctx.page.drawText(pageNo, { x, y: 22, size: 7.5, font: ctx.font, color: rgb(0.45, 0.45, 0.45) });
+  ctx.page.drawText(fit(ctx.font, 7.5, ctx.footerText, x - M - 10), { x: M, y: 22, size: 7.5, font: ctx.font, color: rgb(0.45, 0.45, 0.45) });
 }
 
 function ensure(ctx: Ctx, needed: number): void {
@@ -51,20 +44,16 @@ function ensure(ctx: Ctx, needed: number): void {
 
 function text(ctx: Ctx, s: string, x: number, size = 9, opts: { bold?: boolean; color?: [number, number, number]; maxWidth?: number; align?: 'left' | 'right' } = {}): void {
   const font = opts.bold ? ctx.bold : ctx.font;
-  let str = safe(s);
-  if (opts.maxWidth) {
-    while (str.length > 1 && font.widthOfTextAtSize(str, size) > opts.maxWidth) str = str.slice(0, -2) + '…'.replace('…', '.');
-  }
-  const w = font.widthOfTextAtSize(str, size);
-  const xx = opts.align === 'right' ? x - w : x;
+  const str = opts.maxWidth ? fit(font, size, s, opts.maxWidth) : printable(font, s);
+  if (!str) return;
+  const xx = opts.align === 'right' ? x - font.widthOfTextAtSize(str, size) : x;
   const c = opts.color ?? [0.07, 0.09, 0.15];
   ctx.page.drawText(str, { x: xx, y: ctx.y, size, font, color: rgb(c[0] / 255 > 1 ? 1 : c[0] > 1 ? c[0] / 255 : c[0], c[1] > 1 ? c[1] / 255 : c[1], c[2] > 1 ? c[2] / 255 : c[2]) });
 }
 
 export async function buildJournalPdf(inputs: EvaluatedPeriod[]): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
-  const font = await doc.embedFont(StandardFonts.Helvetica);
-  const bold = await doc.embedFont(StandardFonts.HelveticaBold);
+  const { font, bold } = await embedFonts(doc);
   doc.setTitle(`Arbeitszeitnachweis ${inputs.length === 1 ? inputs[0].user.name : inputs[0]?.org.name ?? ''}`);
   doc.setAuthor('Fairhours');
   doc.setCreator('Fairhours – Arbeitszeiterfassung');
@@ -89,8 +78,10 @@ function renderEmployee(doc: PDFDocument, font: PDFFont, bold: PDFFont, input: E
     footerText: `${org.name} · ${user.name} · ${title} · Aufzeichnung gemäß § 26 AZG · erstellt ${fmtDateTime(new Date().toISOString(), tz)} mit Fairhours`,
     header: () => {
       ctx.page.drawRectangle({ x: 0, y: A4[1] - 26, width: A4[0], height: 26, color: rgb(brand[0], brand[1], brand[2]) });
-      ctx.page.drawText(safe((org.theme as { appName?: string })?.appName || org.name), { x: M, y: A4[1] - 17, size: 10, font: bold, color: rgb(1, 1, 1) });
-      ctx.page.drawText(safe(`${user.name} · ${title}`), { x: A4[0] - M - bold.widthOfTextAtSize(safe(`${user.name} · ${title}`), 9), y: A4[1] - 17, size: 9, font: bold, color: rgb(1, 1, 1) });
+      const heading = fit(bold, 9, `${user.name} · ${title}`, 330);
+      const headingX = A4[0] - M - bold.widthOfTextAtSize(heading, 9);
+      ctx.page.drawText(fit(bold, 10, (org.theme as { appName?: string })?.appName || org.name, headingX - M - 12), { x: M, y: A4[1] - 17, size: 10, font: bold, color: rgb(1, 1, 1) });
+      ctx.page.drawText(heading, { x: headingX, y: A4[1] - 17, size: 9, font: bold, color: rgb(1, 1, 1) });
       ctx.y = A4[1] - 50;
     },
   };
@@ -174,12 +165,12 @@ function renderEmployee(doc: PDFDocument, font: PDFFont, bold: PDFFont, input: E
     if (ctx.y === A4[1] - 50) drawHead();
     const weekend = d.weekday >= 6;
     if (weekend || d.isHoliday) ctx.page.drawRectangle({ x: M - 4, y: ctx.y - rows.length * lineH + 8, width: A4[0] - 2 * M + 8, height: rows.length * lineH, color: rgb(0.97, 0.97, 0.98) });
-    const diff = d.isWorkDay || d.workedMinutes > 0 ? d.workedMinutes + d.creditMinutes - d.targetMinutes : 0;
+    const diff = d.isWorkDay || d.workedMinutes > 0 ? balanceOf(d) : 0;
     rows.forEach((r, i) => {
       if (i === 0) {
         text(ctx, `${WEEKDAYS_SHORT[d.weekday - 1]} ${fmtDate(d.date, { year: false })}`, cols[0].x, 8, { bold: weekend || d.isHoliday ? false : true });
         text(ctx, formatMinutes(d.targetMinutes), cols[5].x + cols[5].w, 8, { align: 'right' });
-        if (d.isWorkDay || d.workedMinutes > 0) text(ctx, formatMinutes(diff, { sign: true }), cols[6].x + cols[6].w, 8, { align: 'right', color: diff < 0 ? [0.7, 0.1, 0.1] : diff > 0 ? [0.05, 0.45, 0.25] : [0.3, 0.3, 0.3] });
+        if ((d.isWorkDay || d.workedMinutes > 0) && !d.beforeAccount) text(ctx, formatMinutes(diff, { sign: true }), cols[6].x + cols[6].w, 8, { align: 'right', color: diff < 0 ? [0.7, 0.1, 0.1] : diff > 0 ? [0.05, 0.45, 0.25] : [0.3, 0.3, 0.3] });
       }
       text(ctx, r.start, cols[1].x, 8);
       text(ctx, r.end, cols[2].x, 8);
@@ -205,15 +196,15 @@ function renderEmployee(doc: PDFDocument, font: PDFFont, bold: PDFFont, input: E
   }
 
   // totals
-  ctx.y -= 6;
-  ensure(ctx, 120);
-  ctx.page.drawLine({ start: { x: M, y: ctx.y + 8 }, end: { x: A4[0] - M, y: ctx.y + 8 }, thickness: 0.8, color: rgb(brand[0], brand[1], brand[2]) });
+  ctx.y -= 10;
+  ensure(ctx, 145);
+  ctx.page.drawLine({ start: { x: M, y: ctx.y + 12 }, end: { x: A4[0] - M, y: ctx.y + 12 }, thickness: 0.8, color: rgb(brand[0], brand[1], brand[2]) });
   text(ctx, 'Monatssummen', M, 10, { bold: true });
   ctx.y -= 14;
   const totals: Array<[string, string]> = [
     ['Sollstunden', formatMinutes(summary.targetMinutes)],
-    ['Iststunden (inkl. Reisezeit)', formatMinutes(summary.workedMinutes)],
-    ['davon Reisezeit', formatMinutes(summary.travelMinutes)],
+    [input.rules.travelCountsAsWork ? 'Iststunden (inkl. Reisezeit)' : 'Iststunden', formatMinutes(summary.workedMinutes)],
+    [input.rules.travelCountsAsWork ? 'davon Reisezeit' : 'Reisezeit (nicht im Ist)', formatMinutes(summary.travelMinutes)],
     ['Gutschriften (Feiertag/Urlaub/Krankenstand …)', formatMinutes(summary.creditMinutes)],
     ['Zeitausgleich verbraucht', formatMinutes(summary.timeCompMinutes)],
     ['Überstunden gesamt', formatMinutes(summary.overtimeMinutes)],
@@ -231,6 +222,8 @@ function renderEmployee(doc: PDFDocument, font: PDFFont, bold: PDFFont, input: E
     ['Zeitausgleich (Tage)', String(summary.absenceDays.time_comp)],
     ['Pflegefreistellung / Sonderurlaub', `${summary.absenceDays.care_leave} / ${summary.absenceDays.special_leave}`],
     ['Fortbildung / Unbezahlt', `${summary.absenceDays.training} / ${summary.absenceDays.unpaid}`],
+    ['Sonstige Abwesenheit (Tage)', String(summary.absenceDays.other)],
+    ['Rufbereitschaft (Stunden / Tage)', `${formatMinutes(summary.oncallMinutes)} / ${summary.oncallDays}`],
     ['Reine Telearbeitstage', String(summary.remoteOnlyDays)],
     ['Auffälligkeiten (Verstöße / Hinweise)', `${summary.errorCount} / ${summary.warnCount}`],
   ];
@@ -268,8 +261,12 @@ function renderEmployee(doc: PDFDocument, font: PDFFont, bold: PDFFont, input: E
     ensure(ctx, 30);
     text(ctx, 'Anmerkung Mitarbeiter:in:', M, 8, { bold: true });
     ctx.y -= 11;
-    text(ctx, period.employee_note, M, 8, { maxWidth: 500 });
-    ctx.y -= 14;
+    for (const line of wrap(font, 8, period.employee_note, A4[0] - 2 * M)) {
+      ensure(ctx, 11);
+      text(ctx, line, M, 8);
+      ctx.y -= 11;
+    }
+    ctx.y -= 3;
   }
 
   // signatures
@@ -278,12 +275,12 @@ function renderEmployee(doc: PDFDocument, font: PDFFont, bold: PDFFont, input: E
   for (const [i, label] of ['Arbeitnehmer:in', 'Arbeitgeber:in / Vorgesetzte:r'].entries()) {
     const x = M + i * 260;
     ctx.page.drawLine({ start: { x, y: ctx.y }, end: { x: x + 220, y: ctx.y }, thickness: 0.6, color: rgb(0.5, 0.5, 0.5) });
-    ctx.page.drawText(safe(label), { x, y: ctx.y - 10, size: 7.5, font, color: rgb(0.4, 0.4, 0.4) });
+    ctx.page.drawText(printable(font, label), { x, y: ctx.y - 10, size: 7.5, font, color: rgb(0.4, 0.4, 0.4) });
   }
   ctx.y -= 24;
-  for (const line of confirmationLines(input)) {
+  for (const line of confirmationLines(input).flatMap((l) => wrap(font, 7, l, A4[0] - 2 * M))) {
     ensure(ctx, 10);
-    text(ctx, line, M, 7, { color: [0.35, 0.35, 0.35], maxWidth: 520 });
+    text(ctx, line, M, 7, { color: [0.35, 0.35, 0.35] });
     ctx.y -= 9;
   }
   drawFooter(ctx);

@@ -93,6 +93,8 @@ interface Shift {
   workedMinutes: number;
   /** Recorded breaks and the time between the bookings. */
   pauseMinutes: number;
+  /** Its bookings that count as work, in order of time. */
+  bookings: TimeEntry[];
 }
 
 /**
@@ -119,21 +121,25 @@ function groupShifts(entries: TimeEntry[], rules: OrgRules, countsAsWork: (e: Ti
       overlaps.set(e.date, [...(overlaps.get(e.date) ?? []), v('ENTRY_OVERLAP', 'error', e.date, 'Zwei Buchungen überschneiden sich.', 'AZG § 26 Abs 1', { entryIds: [latest.id, e.id] })]);
     }
     if (!current || (gap > SHIFT_GAP_MINUTES && (e.date !== current.date || gap >= rules.minDailyRestMinutes))) {
-      current = add({ date: e.date, start: e.startAt!, end: e.endAt!, workedMinutes: 0, pauseMinutes: 0 });
+      current = add({ date: e.date, start: e.startAt!, end: e.endAt!, workedMinutes: 0, pauseMinutes: 0, bookings: [] });
       shifts.push(current);
     } else if (gap > 0) {
       current.pauseMinutes += gap;
       if (gap <= 240) gaps.set(e.date, (gaps.get(e.date) ?? 0) + gap); // more than that is a split shift, not a break
     }
-    if (countsAsWork(e)) current.workedMinutes += entryNetMinutes(e, rules);
+    if (countsAsWork(e)) {
+      current.workedMinutes += entryNetMinutes(e, rules);
+      current.bookings.push(e);
+    }
     current.pauseMinutes += Math.max(0, e.breakMinutes || 0);
     if (e.endAt! > current.end) current.end = e.endAt!;
     if (!latest || e.endAt! > latest.endAt!) latest = e;
   }
   for (const e of entries) {
     if ((e.startAt && e.endAt) || !countsAsWork(e)) continue;
-    const s = byDay.get(e.date)?.[0] ?? add({ date: e.date, start: null, end: null, workedMinutes: 0, pauseMinutes: 0 });
+    const s = byDay.get(e.date)?.[0] ?? add({ date: e.date, start: null, end: null, workedMinutes: 0, pauseMinutes: 0, bookings: [] });
     s.workedMinutes += entryNetMinutes(e, rules);
+    s.bookings.unshift(e); // no time of day known, so the end of the shift is taken from the others
     s.pauseMinutes += Math.max(0, e.breakMinutes || 0);
   }
   return { timed, shifts, byDay, overlaps, gaps };
@@ -152,6 +158,35 @@ function minutesByDay(e: TimeEntry, net: number, timeZone: string): Array<[ISODa
     if (minutes > 0) out.push([d, Math.min(minutes, net)]);
   }
   return out;
+}
+
+/**
+ * How much of the overtime of a shift lies in the night, on a Sunday or on a holiday. Overtime is the end of the work:
+ * `skip` minutes from the end are left out, the `take` minutes before them are looked at. No minute counts twice.
+ */
+function premiumMinutes(s: Shift, skip: number, take: number, rules: OrgRules, tz: string, isRestDay: (d: ISODate) => boolean): number {
+  let premium = 0;
+  for (let i = s.bookings.length - 1; i >= 0 && take > 0; i--) {
+    const e = s.bookings[i];
+    const net = entryNetMinutes(e, rules);
+    const skipped = Math.min(skip, net);
+    const taken = Math.min(take, net - skipped);
+    skip -= skipped;
+    take -= taken;
+    if (!taken) continue;
+    if (!e.startAt || !e.endAt) {
+      if (isRestDay(e.date)) premium += taken;
+      continue;
+    }
+    const at = (minutesBeforeEnd: number) => new Date(new Date(e.endAt!).getTime() - minutesBeforeEnd * 60000).toISOString();
+    const [from, to] = [at(skipped + taken), at(skipped)];
+    for (const d of eachDay(toISODate(from, tz), toISODate(to, tz))) {
+      const [dayStart, dayEnd] = [localDateTimeToInstant(d, '00:00', tz), localDateTimeToInstant(addDays(d, 1), '00:00', tz)];
+      const [a, b] = [from > dayStart ? from : dayStart, to < dayEnd ? to : dayEnd];
+      if (b > a) premium += isRestDay(d) ? minutesBetween(a, b) : nightOverlapMinutes(a, b, rules.nightStart, rules.nightEnd, tz);
+    }
+  }
+  return premium;
 }
 
 function v(code: Violation['code'], severity: Violation['severity'], date: ISODate, message: string, legalRef: string, extra: Partial<Violation> = {}): Violation {
@@ -194,7 +229,7 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary {
   for (const date of eachDay(windowFrom, windowTo)) {
     const weekday = isoWeekday(date);
     const hol = holidays.get(date);
-    const { baseMinutes: baseTarget, holidayShare, absences } = workdayOf(date, emp, hol, absenceByDay.get(date), input.plannedMinutes?.[date]);
+    const { baseMinutes: baseTarget, holidayShare, absences } = workdayOf(date, emp, hol, absenceByDay, input.plannedMinutes);
     const entries = byDate.get(date) ?? [];
     const violations: Violation[] = [];
 
@@ -271,7 +306,7 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary {
     // a holiday comes first, absences only take what is left of the day: vacation never costs a holiday
     const holidayFactor = hol?.factor ?? 0;
     const share = (of: (t: AbsenceType) => boolean) => absences.reduce((sum, a) => sum + (of(a.type) ? a.portion : 0), 0);
-    const beforeAccount = !!emp.trackingStart && date < emp.trackingStart;
+    const beforeAccount = emp.recordsTime === false || (!!emp.trackingStart && date < emp.trackingStart);
     const contract = Math.round(baseTarget * (1 - share((t) => t === 'unpaid')));
     const target = beforeAccount ? 0 : contract;
     const timeOff = Math.round(baseTarget * share((t) => t === 'time_comp'));
@@ -365,6 +400,19 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary {
     weeks.set(key, w);
   }
   const weeklyThreshold = rules.overtimeThresholdWeeklyMinutes;
+  const isRestDay = (d: ISODate) => isoWeekday(d) === 7 || (holidays.get(d)?.factor ?? 0) >= 1;
+  const dailyOvertime = (s: Shift) => Math.max(0, s.workedMinutes - dailyOvertimeThreshold);
+  /** Part of the overtime beyond the weekly limit – the last hours of the week – at night, on Sundays and holidays. */
+  const weeklyPremium = (w: { days: DayResult[]; overtimeMinutes: number }) => {
+    let left = w.overtimeMinutes;
+    let premium = 0;
+    for (const s of w.days.flatMap((d) => shiftsByDay.get(d.date) ?? []).reverse()) {
+      const take = Math.min(left, s.workedMinutes - dailyOvertime(s));
+      premium += premiumMinutes(s, dailyOvertime(s), take, rules, tz, isRestDay);
+      left -= take;
+    }
+    return premium;
+  };
   const mehrarbeitByWeek = new Map<string, number>();
   for (const w of weeks.values()) {
     const dailyOT = w.days.reduce((s, d) => s + d.overtimeMinutes, 0);
@@ -421,7 +469,7 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary {
     for (let i = 1; i <= 16; i++) total += workedByWeek.get(addDays(monday, -7 * i)) ?? 0;
     let absent = 0;
     for (const d of eachDay(first, addDays(monday, 6))) {
-      const day = absenceByDay.has(d) ? workdayOf(d, emp, holidays.get(d), absenceByDay.get(d), input.plannedMinutes?.[d]) : null;
+      const day = absenceByDay.has(d) ? workdayOf(d, emp, holidays.get(d), absenceByDay, input.plannedMinutes) : null;
       for (const a of day?.baseMinutes ? day.absences : []) if (a.type === 'vacation' || a.type === 'sick') absent += a.portion / emp.workDays.length;
     }
     const avg = absent < 16 ? total / (17 - absent) : 0;
@@ -439,14 +487,21 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary {
   const creditMinutes = sum((d) => d.creditMinutes);
   const timeCompMinutes = sum((d) => d.timeCompMinutes);
   const dailyOT = sum((d) => d.overtimeMinutes);
-  // weekly overtime/Mehrarbeit attributed to the month in which the ISO week ends
-  const weeklyOT = monthWeeks.filter((w) => compareISODate(w.days[w.days.length - 1].date, to) <= 0 && compareISODate(w.days[w.days.length - 1].date, from) >= 0).reduce((s, w) => s + w.overtimeMinutes, 0);
-  const mehrarbeit = monthWeeks.filter((w) => compareISODate(w.days[w.days.length - 1].date, to) <= 0 && compareISODate(w.days[w.days.length - 1].date, from) >= 0).reduce((s, w) => s + (mehrarbeitByWeek.get(w.isoWeek) ?? 0), 0);
+  // overtime and extra hours of a week belong to the month in which it ends – for leavers to the month of their last day
+  const closingDay = (w: { days: DayResult[] }) => {
+    const [first, last] = [w.days[0].date, w.days[w.days.length - 1].date];
+    if (!emp.endDate || emp.endDate < first || emp.endDate >= last) return last;
+    return w.days.reduce((day, d) => (d.workedMinutes > 0 && d.date > day ? d.date : day), emp.endDate);
+  };
+  const closingWeeks = monthWeeks.filter((w) => closingDay(w) >= from && closingDay(w) <= to);
+  const weeklyOT = closingWeeks.reduce((s, w) => s + w.overtimeMinutes, 0);
+  const mehrarbeit = closingWeeks.reduce((s, w) => s + (mehrarbeitByWeek.get(w.isoWeek) ?? 0), 0);
   const overtimeMinutes = dailyOT + weeklyOT;
   const nightMinutes = sum((d) => d.nightMinutes);
   const sundayMinutes = sum((d) => specialMinutes.get(d.date)?.sunday ?? 0);
   const holidayMinutes = sum((d) => specialMinutes.get(d.date)?.holiday ?? 0);
-  const overtime100 = Math.min(overtimeMinutes, nightMinutes + sundayMinutes + holidayMinutes);
+  const dailyPremium = days.flatMap((d) => shiftsByDay.get(d.date) ?? []).reduce((s, x) => s + premiumMinutes(x, 0, dailyOvertime(x), rules, tz, isRestDay), 0);
+  const overtime100 = Math.min(overtimeMinutes, dailyPremium + closingWeeks.reduce((s, w) => s + weeklyPremium(w), 0));
 
   const absenceDays = Object.fromEntries(ABSENCE_TYPES.map((t) => [t, 0])) as Record<AbsenceType, number>;
   let holidayDays = 0;

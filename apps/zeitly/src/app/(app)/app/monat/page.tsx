@@ -2,7 +2,8 @@ import Link from 'next/link';
 import { ChevronLeft, ChevronRight, Download } from 'lucide-react';
 import { getDb } from '@/db/client';
 import { requireSession } from '@/lib/auth';
-import { evaluateUserMonth, prevMonth } from '@/lib/period';
+import { evaluateUserMonth, monthDue, prevMonth } from '@/lib/period';
+import { balanceOf } from '@/domain/workday';
 import { submittedLabel } from '@/lib/export/common';
 import { isLockedStatus } from '@/lib/repo';
 import { toISODate } from '@/domain/time';
@@ -33,7 +34,7 @@ export default async function MonthPage({ searchParams }: { searchParams: { m?: 
   const status = period?.status ?? 'open';
   const nonInfo = summary.violations.filter((v) => v.severity !== 'info');
   const isCurrent = today >= summary.from && today <= summary.to;
-  const balanceToDate = summary.balanceStartMinutes + summary.days.filter((d) => d.date < today).reduce((acc, d) => acc + d.workedMinutes + d.creditMinutes - d.targetMinutes, 0);
+  const balanceToDate = summary.balanceStartMinutes + summary.days.filter((d) => d.date < today).reduce((acc, d) => acc + balanceOf(d), 0);
   const plan = await planForDays(db, s.org, s.user.id, summary.from, summary.to, summary.days.flatMap((d) => d.entries.map((e) => ({ date: d.date, type: e.type }))));
   const adoptable = Object.values(plan).filter((p) => p.adoptable).length;
 
@@ -119,7 +120,7 @@ export default async function MonthPage({ searchParams }: { searchParams: { m?: 
         </Card>
       </div>
 
-      {(status === 'open' || status === 'reopened') && (
+      {(status === 'open' || status === 'reopened') && monthDue(evaluated) && (
         <SubmitMonth year={year} month={month} monthOver={monthOver} hasBlocking={summary.violations.some((v) => v.code === 'ENTRY_OPEN' || v.code === 'ENTRY_OVERLAP')} errorCount={summary.errorCount} />
       )}
 

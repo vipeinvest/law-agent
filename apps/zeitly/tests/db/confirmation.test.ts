@@ -61,7 +61,7 @@ async function confirmed(name: string, change: (c: Case) => Promise<unknown>, em
   expect((await period({ action: 'approve', userId: user })).status).toBe(200);
   const after = await read();
   await b.as(admin);
-  const pdf = pdfText(new Uint8Array(await (await b.call(journal.GET, { url: `/api/export/journal?year=2026&month=11&userId=${user}` })).res.arrayBuffer()));
+  const pdf = await pdfText(new Uint8Array(await (await b.call(journal.GET, { url: `/api/export/journal?year=2026&month=11&userId=${user}` })).res.arrayBuffer()));
   expect(pdf).toContain(`Elektronisch bestätigt durch ${name}`);
   // the note is the same before and after the approval
   expect([after.changedAfterSubmission, after.recalculatedAfterSubmission]).toEqual([before.changedAfterSubmission, before.recalculatedAfterSubmission]);

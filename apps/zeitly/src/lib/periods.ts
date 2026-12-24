@@ -5,7 +5,7 @@ import { audit, type AuditActor } from './audit';
 import { hasRole, type Session } from './auth';
 import { ABSENCE_LABELS, fmtDate, fmtDateTime, fmtMonth } from './format';
 import { inTx, lockUsers } from './locks';
-import { buildSnapshot, ensureSnapshot, evaluateLive, evaluateMonth, getTerms, monthFingerprint } from './period';
+import { buildSnapshot, ensureSnapshot, evaluateLive, evaluateMonth, getTerms, monthDue, monthFingerprint } from './period';
 import { getPeriod, getTimer, isFrozenStatus, listAbsences, listProjects, PERIOD_COLS, visibleUsers, type PeriodRow, type TimerRow } from './repo';
 import { compactSummary, snapshotDifferences, termsOf, type SnapshotDifference } from './snapshot';
 import { assertCanManage } from './team';
@@ -48,7 +48,9 @@ export async function submitPeriod(db: DbClient, s: Session, actor: AuditActor, 
     if (existing && isFrozenStatus(existing.status)) throw new ApiError(409, 'Der Monat ist bereits freigegeben.');
     if (existing && existing.status === 'submitted') throw new ApiError(409, 'Der Monat wurde bereits eingereicht.');
     await assertNoRunningClock(c, s, userId, year, month);
-    const { summary } = await evaluateLive(c, s.org, user, year, month, existing, await listProjects(c, s.org.id, false));
+    const evaluated = await evaluateLive(c, s.org, user, year, month, existing, await listProjects(c, s.org.id, false));
+    if (!monthDue(evaluated)) throw new ApiError(400, 'In diesem Monat war keine Zeiterfassung aktiv, es gibt nichts einzureichen.');
+    const { summary } = evaluated;
     assertComplete(summary);
     const { rows } = await c.query<PeriodRow>(
       `insert into zt_periods (org_id, user_id, year, month, status, submitted_at, submitted_ip, submitted_by, balance_start, balance_end, summary, employee_note)

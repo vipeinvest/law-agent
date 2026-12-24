@@ -82,3 +82,30 @@ describe('absences that overlap', () => {
     expect((await decide(first.body.absence.id, 'approved')).status).toBe(409);
   });
 });
+
+describe('requests, illness and corrections', () => {
+  it('a request can be approved although the person fell ill in between', async () => {
+    const v = await book({ dateFrom: '2027-04-05', dateTo: '2027-04-16' });
+    for (const [dateFrom, dateTo] of [['2027-04-07', '2027-04-07'], ['2027-04-08', '2027-04-09'], ['2027-04-10', '2027-04-12']]) expect((await book({ dateFrom, dateTo, type: 'sick' })).status).toBe(201);
+    await b.as(manager);
+    expect((await decide(v.body.absence.id, 'approved')).status).toBe(200);
+    expect(await account()).toMatchObject({ taken: 6, sickDays: 4, left: 19 });
+  });
+  it('a refusal says what the person can do, and the manager can take the entry out', async () => {
+    await b.as(manager);
+    const v = await book({ dateFrom: '2027-05-10', dateTo: '2027-05-14', userId: u });
+    await b.as(u);
+    const refused = await book({ dateFrom: '2027-05-12', dateTo: '2027-05-12' });
+    expect([refused.status, refused.body.error]).toEqual([409, expect.stringContaining('bitte deine Führungskraft')]);
+    await book({ dateFrom: '2027-06-01', dateTo: '2027-06-01', type: 'sick' });
+    expect((await book({ dateFrom: '2027-06-01', dateTo: '2027-06-04', type: 'sick' })).body.error).toContain('nur die zusätzlichen Tage');
+    await b.as(manager);
+    expect((await b.call(absence.DELETE, { method: 'DELETE', params: { id: v.body.absence.id } })).status).toBe(200);
+    expect((await book({ dateFrom: '2027-05-10', dateTo: '2027-05-12', userId: u })).body.days).toBe(3);
+  });
+  it('people without time recording use vacation days as well', async () => {
+    u = await b.addUser('employee', 'Oda Ohne', { startDate: '2026-01-01', recordsTime: false }, manager);
+    await b.as(u);
+    expect((await book({ dateFrom: '2027-03-01', dateTo: '2027-03-05' })).body).toMatchObject({ days: 5, left: 20 });
+  });
+});

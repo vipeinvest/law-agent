@@ -123,7 +123,7 @@ export function TimerCard({ userId, timeZone, initial, projects, recordMode, tod
     router.refresh();
   }
 
-  if (recordMode === 'duration_only') {
+  if (recordMode === 'duration_only' && !clock.startedAt) {
     return (
       <section className="card p-5">
         <div className="flex items-center justify-between mb-2">

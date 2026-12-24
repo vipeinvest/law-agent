@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { getDb } from '@/db/client';
-import { apiSession, clientIp } from '@/lib/auth';
+import { apiSession, clientIp, hasRole } from '@/lib/auth';
 import { ApiError, fail, handler, json, parseBody, unauthorized } from '@/lib/api';
 import { audit } from '@/lib/audit';
 import { insertAbsence, listAbsences } from '@/lib/repo';
@@ -48,7 +48,7 @@ export const POST = handler(async (req) => {
   const status = byManager || b.type === 'sick' ? 'approved' : 'requested';
   const actor = { id: s.user.id, email: s.user.email, ip: clientIp() };
   const row = await editRanges(db, s, [{ userId, from: b.dateFrom, to: b.dateTo }], async (c) => {
-    await assertNoOverlap(c, s.org.id, { ...b, userId });
+    await assertNoOverlap(c, s.org.id, { ...b, userId }, hasRole(s.user, 'manager'));
     const created = await insertAbsence(c, s.org.id, userId, s.user.id, { dateFrom: b.dateFrom, dateTo: b.dateTo, type: b.type, halfDay: b.halfDay, note: b.note?.trim() || null, status });
     await audit(c, actor, s.org.id, 'absence.create', 'absence', created.id, null, created);
     await withdrawAutoBookings(c, s, actor, created);

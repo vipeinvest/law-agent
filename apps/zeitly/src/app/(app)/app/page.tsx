@@ -1,9 +1,10 @@
 import Link from 'next/link';
+import { redirect } from 'next/navigation';
 import { getDb } from '@/db/client';
 import { hasRole, requireSession, sessionContext } from '@/lib/auth';
-import { evaluateUserMonth, prevMonth } from '@/lib/period';
+import { evaluateUserMonth, monthDue, prevMonth } from '@/lib/period';
 import { vacationYear } from '@/lib/vacation';
-import { getPeriod, getTimer, listProjects } from '@/lib/repo';
+import { getTimer, isLockedStatus, listProjects } from '@/lib/repo';
 import { timerState } from '@/lib/timer';
 import { liveHints } from '@/domain/rules';
 import { balanceOf } from '@/domain/workday';
@@ -20,7 +21,9 @@ export const dynamic = 'force-dynamic';
 export default async function HomePage() {
   const s = await requireSession();
   const { rules, employment } = sessionContext(s);
-  if (employment.recordsTime === false) return <NoTimeRecording name={s.user.name.split(' ')[0]} admin={hasRole(s.user, 'admin')} userId={s.user.id} />;
+  if (s.user.role === 'payroll') redirect('/admin/export');
+  const running = await getTimer(await getDb(), s.user.id);
+  if (employment.recordsTime === false && !running) return <NoTimeRecording name={s.user.name.split(' ')[0]} admin={hasRole(s.user, 'admin')} userId={s.user.id} />;
   const db = await getDb();
   const tz = s.org.time_zone;
   const asOf = new Date().toISOString(); // before reading, so that a later action on the device counts as newer
@@ -29,7 +32,12 @@ export default async function HomePage() {
   const month = Number(today.slice(5, 7));
   const [vacation, timer, projects, current] = await Promise.all([vacationYear(db, s.org, s.user, year, today), getTimer(db, s.user.id), listProjects(db, s.org.id), evaluateUserMonth(db, s.org, s.user, year, month)]);
   const [py, pm] = prevMonth(year, month);
-  const prevPeriod = await getPeriod(db, s.org.id, s.user.id, py, pm);
+  const last = await evaluateUserMonth(db, s.org, s.user, py, pm);
+  const lastMonthOpen = !isLockedStatus(last.period?.status) && monthDue(last);
+  // a night shift belongs to the day it began, and would seem lost after clocking out this morning
+  const yesterday = addDays(today, -1);
+  const lastNight = [...last.summary.days, ...current.summary.days].find((d) => d.date === yesterday)?.entries.filter((e) => e.endAt && toISODate(e.endAt, tz) === today) ?? [];
+  const booked = [...lastNight.map((e) => ({ ...e, night: true })), ...(current.summary.days.find((d) => d.date === today)?.entries ?? []).map((e) => ({ ...e, night: false }))];
   const ts = timerState(timer);
   const day = current.summary.days.find((d) => d.date === today);
   const workedToday = (day?.workedMinutes ?? 0) + ts.elapsedMinutes;
@@ -101,10 +109,10 @@ export default async function HomePage() {
         <Stat label="Urlaub offen" value={fmtDays(vacation.left)} hint={vacation.requested > 0 ? `${fmtDays(vacation.requested)} beantragt, schon abgezogen` : `von ${fmtNumber(vacation.entitlement)} Tagen ${year}`} />
       </div>
 
-      {(todaysViolations.length > 0 || monthErrors.length > 0 || (prevPeriod?.status ?? 'open') === 'open' || !prevPeriod) && (
+      {(todaysViolations.length > 0 || monthErrors.length > 0 || lastMonthOpen) && (
         <Card title="Zu erledigen">
           <ul className="space-y-2 text-sm">
-            {!prevPeriod || prevPeriod.status === 'open' || prevPeriod.status === 'reopened' ? (
+            {lastMonthOpen ? (
               <li className="flex items-center justify-between gap-3">
                 <span>
                   Monat <strong>{fmtMonth(py, pm)}</strong> noch nicht abgeschlossen.
@@ -142,16 +150,17 @@ export default async function HomePage() {
           </Link>
         }
       >
-        {!day || day.entries.length === 0 ? (
+        {booked.length === 0 ? (
           <p className="text-sm text-muted">Noch keine Buchung heute.</p>
         ) : (
           <ul className="divide-y divide-line">
-            {day.entries.map((e) => {
+            {booked.map((e) => {
               const proj = projects.find((p) => p.id === e.projectId);
               return (
                 <li key={e.id} className="py-2 flex items-center justify-between gap-3 text-sm">
                   <div>
                     <div className="font-medium tabular-nums">
+                      {e.night && 'gestern '}
                       {e.startAt ? `${fmtTime(e.startAt, tz)} – ${e.endAt ? fmtTime(e.endAt, tz) : '…'}` : `${formatMinutes(e.durationMinutes ?? 0)} h`}
                       {e.breakMinutes > 0 && <span className="text-muted font-normal"> · Pause {e.breakMinutes} min</span>}
                     </div>
@@ -164,6 +173,7 @@ export default async function HomePage() {
                         </span>
                       )}
                       {e.note && <span>· {e.note}</span>}
+                      {e.night && <span>· zählt zu gestern, dem Tag des Beginns</span>}
                     </div>
                   </div>
                   <Badge tone="gray">{e.source === 'timer' ? 'Stempel' : e.source === 'import' ? 'Import' : e.source === 'plan' ? 'Plan' : 'Manuell'}</Badge>

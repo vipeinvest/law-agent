@@ -1,0 +1,49 @@
+import { describe, expect, it } from 'vitest';
+import { evaluatePeriod } from '@/domain/rules';
+import { DEFAULT_EMPLOYMENT, DEFAULT_RULES, type Employment, type TimeEntry } from '@/domain/types';
+import { addDays, localDateTimeToInstant } from '@/domain/time';
+
+const TZ = 'Europe/Vienna';
+let seq = 0;
+function shift(date: string, times: string, breakMinutes = 0): TimeEntry {
+  const [start, end] = times.split('-');
+  return { id: `s${++seq}`, userId: 'u1', date, startAt: localDateTimeToInstant(date, start, TZ), endAt: localDateTimeToInstant(end <= start ? addDays(date, 1) : date, end, TZ), breakMinutes, durationMinutes: null, type: 'work', location: 'office', projectId: null, note: null, source: 'manual', status: 'open' };
+}
+const month = (entries: TimeEntry[], m = 11, employment: Partial<Employment> = {}) => evaluatePeriod({ userId: 'u1', year: 2026, month: m, rules: DEFAULT_RULES, employment: { ...DEFAULT_EMPLOYMENT, ...employment }, entries, absences: [], balanceStartMinutes: 0, now: '2027-02-01T06:00:00Z' });
+const split = (...a: Parameters<typeof month>) => {
+  const r = month(...a);
+  return [r.overtime50Minutes, r.overtime100Minutes];
+};
+const week = (days: number[], times = '08:00-16:30') => days.map((d) => shift(`2026-11-${String(d).padStart(2, '0')}`, times, 30));
+
+describe('overtime at 50 % and 100 %', () => {
+  it('daytime overtime stays at 50 % when there is night work on another day', () => {
+    expect(split([shift('2026-11-02', '08:00-18:30', 30), shift('2026-11-04', '18:00-02:30', 30), shift('2026-11-06', '08:00-16:30', 30)])).toEqual([120, 0]);
+  });
+  it('only the part of the overtime after 22:00 counts', () => {
+    expect(split([shift('2026-11-03', '13:00-23:30', 30)])).toEqual([30, 90]);
+  });
+  it('a night on Sunday counts once, and Monday morning is still night', () => {
+    expect(split([shift('2026-11-08', '18:00-04:30', 30)])).toEqual([0, 120]);
+    expect(split([shift('2026-11-08', '21:30-08:00', 30)])).toEqual([120, 0]); // the last two hours are 06:00–08:00 on Monday
+  });
+  it('the sixth day is overtime of the week: Saturday at 50 %, Sunday at 100 %', () => {
+    expect(split([...week([2, 3, 4, 5, 6]), shift('2026-11-07', '08:00-12:00')])).toEqual([240, 0]);
+    expect(split([...week([2, 3, 4, 5, 6]), shift('2026-11-08', '08:00-12:00')])).toEqual([0, 240]);
+    expect(split([...week([2, 3, 4, 5, 6]), shift('2026-11-07', '08:00-12:00'), shift('2026-11-08', '08:00-18:00')])).toEqual([240, 600]);
+  });
+  it('overtime on a holiday is at 100 %', () => {
+    expect(split([shift('2026-12-08', '08:00-16:45', 30)], 12)).toEqual([0, 15]);
+  });
+});
+
+describe('the last week of somebody who leaves', () => {
+  const days = [...[26, 27, 28, 29, 30].map((d) => shift(`2026-10-${d}`, '08:00-16:30', 30)), shift('2026-10-31', '08:00-14:00')];
+  it('belongs to the month of the last day', () => {
+    expect(month(days, 10, { endDate: '2026-10-31' }).overtimeMinutes).toBe(360);
+    expect(month(days, 11, { endDate: '2026-10-31' }).overtimeMinutes).toBe(0);
+  });
+  it('for everybody else to the month in which the week ends', () => {
+    expect([month(days, 10).overtimeMinutes, month(days, 11).overtimeMinutes]).toEqual([0, 360]);
+  });
+});

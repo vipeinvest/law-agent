@@ -19,8 +19,9 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
   const inAdmin = pathname.startsWith('/admin');
   const manager = isManagerOrAbove(s.user) || s.user.role === 'payroll';
   const pending = manager ? await waitingCount(await getDb(), s.user) : 0;
-  const items = inAdmin && manager ? adminNav(s.user.role, pending) : employeeNav();
-  const switchTo = manager ? (inAdmin ? { href: '/app', label: 'Meine Zeiten' } : { href: '/admin', label: 'Team & Verwaltung' }) : undefined;
+  const office = s.user.role === 'payroll'; // reads and exports only, has no times of its own
+  const items = (inAdmin || office) && manager ? adminNav(s.user.role, pending) : employeeNav();
+  const switchTo = office ? undefined : manager ? (inAdmin ? { href: '/app', label: 'Meine Zeiten' } : { href: '/admin', label: 'Team & Verwaltung' }) : undefined;
   const brand = <BrandMark theme={theme} orgName={s.org.theme?.appName || s.org.name} size="sm" />;
   return (
     <div className="min-h-dvh flex">

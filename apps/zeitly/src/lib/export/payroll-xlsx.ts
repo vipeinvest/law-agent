@@ -4,6 +4,7 @@ import type { OrgRow } from '../org';
 import { absenceLabel, fmtDate, fmtDateTime, fmtMonth, LOCATION_LABELS, PERIOD_LABELS, TYPE_LABELS } from '../format';
 import { hoursDecimal, projectLabel, submittedLabel, type OrgMonth } from './common';
 import { formatMinutes } from '@/domain/time';
+import { balanceOf } from '@/domain/workday';
 
 /** Default wage-type codes – adjustable per organisation in settings.payrollCodes. */
 export const DEFAULT_PAYROLL_CODES: Record<string, { code: string; label: string; unit: 'h' | 'd' }> = {
@@ -15,6 +16,7 @@ export const DEFAULT_PAYROLL_CODES: Record<string, { code: string; label: string
   night: { code: '1400', label: 'Nachtstunden (Zuschlagsbasis)', unit: 'h' },
   sunday: { code: '1410', label: 'Sonntagsstunden (Zuschlagsbasis)', unit: 'h' },
   holidayWork: { code: '1420', label: 'Feiertagsarbeit (Zuschlagsbasis)', unit: 'h' },
+  oncall: { code: '1500', label: 'Rufbereitschaft', unit: 'h' },
   vacation: { code: '2000', label: 'Urlaub', unit: 'd' },
   sick: { code: '2100', label: 'Krankenstand', unit: 'd' },
   time_comp: { code: '2200', label: 'Zeitausgleich', unit: 'd' },
@@ -23,6 +25,7 @@ export const DEFAULT_PAYROLL_CODES: Record<string, { code: string; label: string
   training: { code: '2500', label: 'Fortbildung', unit: 'd' },
   unpaid: { code: '2600', label: 'Unbezahlt', unit: 'd' },
   holiday: { code: '2700', label: 'Feiertag (bezahlt)', unit: 'd' },
+  other: { code: '2800', label: 'Sonstige bezahlte Abwesenheit', unit: 'd' },
   remoteDays: { code: '3000', label: 'Telearbeitstage (Pauschale § 26 Z 9 EStG)', unit: 'd' },
   balanceEnd: { code: '9000', label: 'Zeitkonto Saldo Monatsende', unit: 'h' },
 };
@@ -31,8 +34,58 @@ export function payrollCodes(org: OrgRow): typeof DEFAULT_PAYROLL_CODES {
   const custom = (org.settings as { payrollCodes?: Record<string, { code?: string; label?: string }> }).payrollCodes || {};
   const out: typeof DEFAULT_PAYROLL_CODES = { ...DEFAULT_PAYROLL_CODES };
   for (const [k, v] of Object.entries(custom)) if (out[k]) out[k] = { ...out[k], ...v };
+  // a wage type added later must not take over a code that the company uses for something else
+  const own = new Set(Object.values(custom).map((v) => v.code));
+  for (const [k, c] of Object.entries(out)) if (!custom[k] && own.has(c.code)) out[k] = { ...c, code: '' };
   return out;
 }
+
+export interface WageRow {
+  pn: string;
+  name: string;
+  month: string;
+  code: string;
+  label: string;
+  qty: number;
+  unit: 'Stunden' | 'Tage';
+}
+
+/** One line per person and wage type, the same for the import sheet and the CSV file. Empty ones are left out, except the balance. */
+export function wageRows(org: OrgRow, data: OrgMonth): WageRow[] {
+  const codes = payrollCodes(org);
+  return data.employees.flatMap((e) => {
+    const s = e.summary;
+    const values: Record<string, number> = {
+      normal: hoursDecimal(normalMinutes(s)),
+      mehrarbeit: hoursDecimal(s.mehrarbeitMinutes),
+      ot50: hoursDecimal(s.overtime50Minutes),
+      ot100: hoursDecimal(s.overtime100Minutes),
+      travel: hoursDecimal(s.travelMinutes),
+      night: hoursDecimal(s.nightMinutes),
+      sunday: hoursDecimal(s.sundayMinutes),
+      holidayWork: hoursDecimal(s.holidayMinutes),
+      oncall: hoursDecimal(s.oncallMinutes),
+      ...s.absenceDays,
+      holiday: s.holidayDays,
+      remoteDays: s.remoteOnlyDays,
+      balanceEnd: hoursDecimal(s.balanceEndMinutes),
+    };
+    return Object.entries(codes)
+      .filter(([k]) => values[k] || k === 'balanceEnd')
+      .map(([k, c]) => ({
+        pn: e.user.personnel_no || '',
+        name: e.user.name,
+        month: `${data.year}-${String(data.month).padStart(2, '0')}`,
+        code: c.code,
+        // travel that counts as work is part of the hours above and must not be paid a second time
+        label: k === 'travel' && e.rules.travelCountsAsWork && !/enthalten/i.test(c.label) ? `davon ${c.label} (enthalten)` : c.label,
+        qty: values[k],
+        unit: c.unit === 'h' ? ('Stunden' as const) : ('Tage' as const),
+      }));
+  });
+}
+
+const normalMinutes = (s: OrgMonth['employees'][number]['summary']) => Math.max(0, s.workedMinutes - s.overtimeMinutes - s.mehrarbeitMinutes);
 
 function style(ws: ExcelJS.Worksheet): void {
   ws.getRow(1).font = { bold: true };
@@ -52,7 +105,6 @@ export async function buildPayrollXlsx(org: OrgRow, data: OrgMonth): Promise<Uin
   const wb = new ExcelJS.Workbook();
   wb.creator = 'Fairhours';
   wb.created = new Date();
-  const codes = payrollCodes(org);
   const label = fmtMonth(data.year, data.month);
 
   // Sheet 1: Übersicht je Mitarbeiter (Dezimalstunden)
@@ -65,7 +117,7 @@ export async function buildPayrollXlsx(org: OrgRow, data: OrgMonth): Promise<Uin
     { header: 'Vertrag Wo-Std', key: 'contract' },
     { header: 'Soll h', key: 'target' },
     { header: 'Ist h', key: 'worked' },
-    { header: 'Reisezeit h', key: 'travel' },
+    { header: data.employees.every((e) => e.rules.travelCountsAsWork) ? 'davon Reisezeit h' : 'Reisezeit h', key: 'travel' },
     { header: 'Gutschriften h', key: 'credit' },
     { header: 'Normalstunden h', key: 'normal' },
     { header: 'Mehrarbeit h', key: 'mehr' },
@@ -93,10 +145,12 @@ export async function buildPayrollXlsx(org: OrgRow, data: OrgMonth): Promise<Uin
     { header: 'Verstöße', key: 'errors' },
     { header: 'Hinweise', key: 'warns' },
     { header: 'davon Korrektur Vormonate h', key: 'bcorr' },
+    { header: 'Sonstige Abwesenheit T', key: 'other' },
+    { header: 'Rufbereitschaft h', key: 'oncall' },
+    { header: 'Austritt', key: 'left' },
   ];
   for (const e of data.employees) {
     const s = e.summary;
-    const normal = Math.max(0, s.workedMinutes - s.overtimeMinutes - s.mehrarbeitMinutes);
     ws.addRow({
       pn: e.user.personnel_no || '',
       name: e.user.name,
@@ -107,7 +161,7 @@ export async function buildPayrollXlsx(org: OrgRow, data: OrgMonth): Promise<Uin
       worked: hoursDecimal(s.workedMinutes),
       travel: hoursDecimal(s.travelMinutes),
       credit: hoursDecimal(s.creditMinutes),
-      normal: hoursDecimal(normal),
+      normal: hoursDecimal(normalMinutes(s)),
       mehr: hoursDecimal(s.mehrarbeitMinutes),
       ot: hoursDecimal(s.overtimeMinutes),
       ot50: hoursDecimal(s.overtime50Minutes),
@@ -133,6 +187,9 @@ export async function buildPayrollXlsx(org: OrgRow, data: OrgMonth): Promise<Uin
       errors: s.errorCount,
       warns: s.warnCount,
       bcorr: hoursDecimal(s.balanceCorrectionMinutes ?? 0),
+      other: s.absenceDays.other,
+      oncall: hoursDecimal(s.oncallMinutes),
+      left: e.employment.endDate ? fmtDate(e.employment.endDate) : '',
     });
   }
   style(ws);
@@ -148,35 +205,7 @@ export async function buildPayrollXlsx(org: OrgRow, data: OrgMonth): Promise<Uin
     { header: 'Menge', key: 'qty' },
     { header: 'Einheit', key: 'unit' },
   ];
-  for (const e of data.employees) {
-    const s = e.summary;
-    const normal = Math.max(0, s.workedMinutes - s.overtimeMinutes - s.mehrarbeitMinutes);
-    const vals: Array<[string, number]> = [
-      ['normal', hoursDecimal(normal)],
-      ['mehrarbeit', hoursDecimal(s.mehrarbeitMinutes)],
-      ['ot50', hoursDecimal(s.overtime50Minutes)],
-      ['ot100', hoursDecimal(s.overtime100Minutes)],
-      ['travel', hoursDecimal(s.travelMinutes)],
-      ['night', hoursDecimal(s.nightMinutes)],
-      ['sunday', hoursDecimal(s.sundayMinutes)],
-      ['holidayWork', hoursDecimal(s.holidayMinutes)],
-      ['vacation', s.absenceDays.vacation],
-      ['sick', s.absenceDays.sick],
-      ['time_comp', s.absenceDays.time_comp],
-      ['care_leave', s.absenceDays.care_leave],
-      ['special_leave', s.absenceDays.special_leave],
-      ['training', s.absenceDays.training],
-      ['unpaid', s.absenceDays.unpaid],
-      ['holiday', s.holidayDays],
-      ['remoteDays', s.remoteOnlyDays],
-      ['balanceEnd', hoursDecimal(s.balanceEndMinutes)],
-    ];
-    for (const [k, qty] of vals) {
-      if (!qty && k !== 'balanceEnd') continue;
-      const c = codes[k];
-      wl.addRow({ pn: e.user.personnel_no || '', name: e.user.name, month: `${data.year}-${String(data.month).padStart(2, '0')}`, code: c.code, label: c.label, qty, unit: c.unit === 'h' ? 'Stunden' : 'Tage' });
-    }
-  }
+  for (const r of wageRows(org, data)) wl.addRow(r);
   style(wl);
 
   // Sheet 3: Tage
@@ -216,7 +245,7 @@ export async function buildPayrollXlsx(org: OrgRow, data: OrgMonth): Promise<Uin
         worked: hoursDecimal(d.workedMinutes),
         target: hoursDecimal(d.targetMinutes),
         credit: hoursDecimal(d.creditMinutes),
-        diff: hoursDecimal(d.workedMinutes + d.creditMinutes - d.targetMinutes),
+        diff: hoursDecimal(balanceOf(d)),
         night: hoursDecimal(d.nightMinutes),
         loc: Object.keys(d.locations).map((l) => LOCATION_LABELS[l]).join(', '),
         viol: d.violations.filter((v) => v.severity !== 'info').map((v) => v.message).join(' | '),
@@ -260,7 +289,10 @@ export async function buildPayrollXlsx(org: OrgRow, data: OrgMonth): Promise<Uin
   wh.addRow(['Erstellt', fmtDateTime(new Date().toISOString(), org.time_zone)]);
   wh.addRow([]);
   wh.addRow(['Stunden sind Dezimalstunden (7,5 = 7:30). Tage: 0,5 = halber Tag.']);
-  wh.addRow(['Überstunden: Tagesgrenze (8 h, Gleitzeit 10 h) + Wochengrenze ohne Doppelzählung. ÜSt 100 % ist eine Indikation (Nacht 22–06, Sonntag, Feiertag); maßgeblich ist der Kollektivvertrag.']);
+  wh.addRow(['Überstunden: Tagesgrenze (8 h, Gleitzeit 10 h) + Wochengrenze ohne Doppelzählung. ÜSt 100 % ist eine Indikation: Überstunden, die in der Nacht, am Sonntag oder am Feiertag liegen; maßgeblich ist der Kollektivvertrag.']);
+  const flexi = data.employees.filter((e) => e.employment.gleitzeit && e.summary.overtimeMinutes > 0).map((e) => e.user.name);
+  if (flexi.length) wh.addRow([`Gleitzeit: Überstunden sind eine Indikation ohne Gleitzeitperiode, bitte prüfen bei ${flexi.join(', ')}.`]);
+  if (data.employees.some((e) => e.rules.travelCountsAsWork && e.summary.travelMinutes)) wh.addRow(['Reisezeit ist in Normalstunden, Mehrarbeit und Überstunden bereits enthalten. Nacht-, Sonntags- und Feiertagsstunden sind Zuschlagsbasis und ebenfalls enthalten.']);
   wh.addRow(['Mehrarbeit: Teilzeit – Stunden über Vertragsausmaß bis zur Vollzeitgrenze (§ 19d AZG), Zuschlag 25 % bzw. ZA laut Vereinbarung.']);
   wh.addRow(['Zeitkonto-Saldo: Vormonatssaldo + Ist + Gutschriften − Soll. Zeitausgleichstage reduzieren den Saldo um das Tagessoll. „davon Korrektur Vormonate“: im Vormonatssaldo enthaltene spätere Änderung bereits freigegebener Monate.']);
   wh.addRow(['Lohnarten-Codes sind Vorschläge und in den Einstellungen anpassbar.']);
@@ -329,36 +361,8 @@ export async function buildProjectsXlsx(org: OrgRow, data: OrgMonth): Promise<Ui
 
 /** Semicolon CSV (Excel/AT friendly, UTF-8 BOM) in long wage-type format. */
 export function buildPayrollCsv(org: OrgRow, data: OrgMonth): string {
-  const codes = payrollCodes(org);
-  const lines = ['Personalnr;Name;Monat;Lohnart;Bezeichnung;Menge;Einheit'];
-  const dec = (n: number) => String(n).replace('.', ',');
-  for (const e of data.employees) {
-    const s = e.summary;
-    const normal = Math.max(0, s.workedMinutes - s.overtimeMinutes - s.mehrarbeitMinutes);
-    const vals: Array<[string, number]> = [
-      ['normal', hoursDecimal(normal)],
-      ['mehrarbeit', hoursDecimal(s.mehrarbeitMinutes)],
-      ['ot50', hoursDecimal(s.overtime50Minutes)],
-      ['ot100', hoursDecimal(s.overtime100Minutes)],
-      ['travel', hoursDecimal(s.travelMinutes)],
-      ['vacation', s.absenceDays.vacation],
-      ['sick', s.absenceDays.sick],
-      ['time_comp', s.absenceDays.time_comp],
-      ['care_leave', s.absenceDays.care_leave],
-      ['special_leave', s.absenceDays.special_leave],
-      ['training', s.absenceDays.training],
-      ['unpaid', s.absenceDays.unpaid],
-      ['holiday', s.holidayDays],
-      ['remoteDays', s.remoteOnlyDays],
-      ['balanceEnd', hoursDecimal(s.balanceEndMinutes)],
-    ];
-    for (const [k, q] of vals) {
-      if (!q && k !== 'balanceEnd') continue;
-      const c = codes[k];
-      lines.push([e.user.personnel_no || '', e.user.name, `${data.year}-${String(data.month).padStart(2, '0')}`, c.code, c.label, dec(q), c.unit === 'h' ? 'Stunden' : 'Tage'].map(csv).join(';'));
-    }
-  }
-  return '﻿' + lines.join('\r\n');
+  const lines = wageRows(org, data).map((r) => [r.pn, r.name, r.month, r.code, r.label, String(r.qty).replace('.', ','), r.unit].map(csv).join(';'));
+  return '\uFEFF' + ['Personalnr;Name;Monat;Lohnart;Bezeichnung;Menge;Einheit', ...lines].join('\r\n');
 }
 
 function csv(v: string): string {

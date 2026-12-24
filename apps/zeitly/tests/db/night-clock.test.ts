@@ -3,6 +3,7 @@ import { nextHeadersMock, createBench, type Bench } from '../helpers/app';
 
 vi.mock('next/headers', () => nextHeadersMock());
 
+import * as entries from '@/app/api/entries/route';
 import * as entry from '@/app/api/entries/[id]/route';
 import * as timer from '@/app/api/timer/route';
 import { evaluateUserMonth } from '@/lib/period';
@@ -68,5 +69,19 @@ describe('correcting a booking over midnight', () => {
     expect(await patch({ start: '14:00', end: '18:00' })).toBe(at(day, '18:00'));
     expect(await patch({ end: '02:00' })).toBe(at(addDays(day, 1), '02:00'));
     expect(await patch({ start: '15:00' })).toBe(at(addDays(day, 1), '02:00'));
+  });
+});
+
+describe('the night when the clocks go back', () => {
+  it('a day of on-call duty may last 25 hours, and a changed note leaves the times alone', async () => {
+    const who = await b.addUser('employee', 'Olli Oktober');
+    await b.as(who);
+    const post = (body: object) => b.call(entries.POST, { body });
+    const duty = await post({ date: '2026-10-24', start: '08:00', end: '08:00', endNextDay: true, type: 'oncall' });
+    expect(duty.status).toBe(201);
+    const { rows } = await b.db.query<{ id: string }>(`insert into zt_time_entries (org_id, user_id, date, start_at, end_at, source, created_by) values ($1,$2,'2026-10-24','2026-10-24T16:00:00Z','2026-10-25T00:30:00Z','timer',$2) returning id`, [b.orgId, who]);
+    const change = async (body: object) => (await b.call(entry.PATCH, { method: 'PATCH', params: { id: rows[0].id }, body })).body.entry;
+    expect(new Date((await change({ note: 'Inventur', start: '18:00', end: '02:30' })).end_at).toISOString()).toBe('2026-10-25T00:30:00.000Z');
+    expect(new Date((await change({ end: '03:30', start: '18:00' })).end_at).toISOString()).toBe('2026-10-25T02:30:00.000Z');
   });
 });

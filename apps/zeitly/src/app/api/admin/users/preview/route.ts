@@ -4,14 +4,16 @@ import { apiSession } from '@/lib/auth';
 import { ApiError, handler, json, parseBody, unauthorized } from '@/lib/api';
 import { employmentSchema } from '@/lib/employment-schema';
 import type { UserRow } from '@/lib/org';
-import { evaluateUserMonth } from '@/lib/period';
+import { fmtMonth } from '@/lib/format';
+import { evaluateUserMonth, unapprovedBefore } from '@/lib/period';
 import { getUser } from '@/lib/repo';
 import { toISODate } from '@/domain/time';
 import { balanceOf } from '@/domain/workday';
 
 export const dynamic = 'force-dynamic';
 
-/** Time account of a person as of yesterday, now and with other contract data. Changes nothing. */
+/** Time account of a person as of yesterday, now and with other contract data. `waiting`: months that
+ * would newly belong to the account but count only after their approval. Changes nothing. */
 export const POST = handler(async (req) => {
   const s = await apiSession('admin');
   if (!s) return unauthorized();
@@ -24,5 +26,8 @@ export const POST = handler(async (req) => {
     const { summary } = await evaluateUserMonth(db, s.org, u, Number(today.slice(0, 4)), Number(today.slice(5, 7)));
     return summary.balanceStartMinutes + summary.days.filter((d) => d.date < today).reduce((sum, d) => sum + balanceOf(d), 0);
   };
-  return json({ before: await balance(user), after: await balance({ ...user, employment: b.employment as UserRow['employment'] }) });
+  const changed = { ...user, employment: b.employment as UserRow['employment'] };
+  const waiting = async (u: UserRow) => (await unapprovedBefore(db, s.org, u, Number(today.slice(0, 4)), Number(today.slice(5, 7)))).map(([y, m]) => fmtMonth(y, m));
+  const known = await waiting(user);
+  return json({ before: await balance(user), after: await balance(changed), waiting: (await waiting(changed)).filter((m) => !known.includes(m)) });
 });

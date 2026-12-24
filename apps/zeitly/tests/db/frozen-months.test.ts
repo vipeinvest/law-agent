@@ -76,7 +76,7 @@ async function everyView(userId: string, year: number, month: number) {
   const csv = await (await b.call(payroll.GET, { url: `/api/export/payroll?${q}&format=csv&users=${userId}` })).res.text();
   const pdfRes = await b.call(journal.GET, { url: `/api/export/journal?${q}&userId=${userId}` });
   const strip = (t: string) => t.replace(/erstellt \S+ \S+/g, '');
-  const pdf = strip(pdfText(new Uint8Array(await pdfRes.res.arrayBuffer())));
+  const pdf = strip(await pdfText(new Uint8Array(await pdfRes.res.arrayBuffer())));
   const api = await b.call(v1.GET, { url: `/api/v1/payroll/${year}/${month}`, params: { path: ['payroll', String(year), String(month)] }, headers: { authorization: `Bearer ${apiKey}` } });
   expect(api.status, JSON.stringify(api.body)).toBe(200);
   const review = await b.call(reviewRoute.GET, { url: `/api/admin/review?userId=${userId}&${q}&ai=0` });
@@ -188,7 +188,7 @@ describe('balance carry-over', () => {
     expect((await month(12)).balanceStartMinutes).toBe((await month(11)).balanceEndMinutes);
     expect((await month(12)).balanceCorrectionMinutes ?? 0).toBe(0);
     await b.as(admin);
-    const pdf = pdfText(new Uint8Array(await (await b.call(journal.GET, { url: `/api/export/journal?year=2026&month=11&userId=${u}` })).res.arrayBuffer()));
+    const pdf = await pdfText(new Uint8Array(await (await b.call(journal.GET, { url: `/api/export/journal?year=2026&month=11&userId=${u}` })).res.arrayBuffer()));
     expect(pdf).toMatch(/Korrektur Vormonate[^\n]*\n\+5:00/);
   });
 
@@ -299,7 +299,7 @@ describe('who confirmed the month', () => {
     const pdf = await pdfOf(u, 10);
     expect(pdf).not.toContain('Elektronisch bestätigt');
     expect(pdf).toContain('Freigabe durch Arbeitgeber ohne Bestätigung der Arbeitnehmer:in');
-    expect(pdf).toMatch(/Eingereicht\n-\n/);
+    expect(pdf).toMatch(/Eingereicht\n–\n/);
     expect(pdf).toContain('Inge Chefin');
     const a = await apiOf(u);
     expect(a.submittedAt).toBeNull();
@@ -356,7 +356,7 @@ describe('who confirmed the month', () => {
     await b.as(u);
     await period({ action: 'submit', year: 2026, month: 10 });
     const pdf = await pdfOf(u, 10);
-    expect(pdf).toMatch(/Freigegeben\n-\n/);
+    expect(pdf).toMatch(/Freigegeben\n–\n/);
     expect(pdf).not.toContain('freigegeben am');
     expect((await apiOf(u)).approvedAt).toBeNull();
     // the earlier approval stays in the audit log

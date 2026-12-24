@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { getDb } from '@/db/client';
 import { requireSession, sessionContext, hasRole } from '@/lib/auth';
-import { getTimer, getUser, isFrozenStatus, isLockedStatus, listUsers, visibleUsers } from '@/lib/repo';
+import { getTimer, getUser, isFrozenStatus, isLockedStatus, listAbsences, listUsers, visibleUsers } from '@/lib/repo';
 import { clockBlocksMonth } from '@/lib/periods';
 import { evaluateUserMonth, prevMonth } from '@/lib/period';
 import { submittedLabel } from '@/lib/export/common';
@@ -14,6 +14,7 @@ import { DayList } from '@/components/DayList';
 import { EmployeeForm } from '../EmployeeForm';
 import { PeriodActions } from '../../freigaben/Actions';
 import { AbsenceForm } from '@/app/(app)/app/abwesenheiten/AbsenceForm';
+import { AbsenceTable } from '@/app/(app)/app/abwesenheiten/AbsenceTable';
 import { OnboardingPanel } from './OnboardingPanel';
 import { ReviewButton } from './ReviewButton';
 import { loadOnboardingForAdmin } from '@/lib/onboarding';
@@ -43,6 +44,7 @@ export default async function EmployeeDetail({ params, searchParams }: { params:
   const tab = (searchParams.tab === 'stammdaten' || searchParams.tab === 'onboarding') && canEditMaster ? searchParams.tab : 'zeiten';
   const ob = tab === 'onboarding' ? await loadOnboardingForAdmin(db, s.org, user.id) : null;
   const managers = (await listUsers(db, s.org.id)).filter((u) => ['owner', 'admin', 'manager'].includes(u.role)).map((u) => ({ id: u.id, name: u.name }));
+  const absences = tab === 'zeiten' ? await listAbsences(db, s.org.id, user.id, summary.from, '9999-12-31') : [];
   const status = period?.status ?? 'open';
   const nonInfo = summary.violations.filter((v) => v.severity !== 'info');
 
@@ -130,6 +132,11 @@ export default async function EmployeeDetail({ params, searchParams }: { params:
           <Card title="Abwesenheit eintragen (für diese Person)">
             <AbsenceForm today={today} userId={user.id} />
           </Card>
+          {absences.length > 0 && (
+            <Card title={`Abwesenheiten ab ${fmtMonth(year, month)}`}>
+              <AbsenceTable rows={absences} canRemove />
+            </Card>
+          )}
           <DayList days={summary.days} projects={projects} recordMode={evaluated.employment.recordMode} timeZone={evaluated.org.time_zone} locked={isLockedStatus(status) && status !== 'submitted'} today={today} userId={user.id} compact />
         </div>
       )}

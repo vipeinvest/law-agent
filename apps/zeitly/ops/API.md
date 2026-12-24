@@ -26,9 +26,10 @@ Ein Schlüssel trägt **Scopes**; fehlt der Scope für einen Endpunkt, antwortet
 Stammliste (ohne Lohnverrechnungs-Rollen).
 ```json
 { "data": [ { "id": "uuid", "personnelNo": "SF-003", "name": "Manuela Behr", "email": "…", "role": "admin", "active": true,
-  "weeklyHours": 40, "workDays": [1,2,3,4,5], "recordMode": "full", "gleitzeit": true, "allIn": false,
+  "weeklyHours": 40, "workDays": [1,2,3,4,5], "recordsTime": true, "trackingStart": null, "recordMode": "full", "gleitzeit": true, "allIn": false,
   "startDate": "2026-01-07", "endDate": null, "vacationDaysPerYear": 25 } ] }
 ```
+`recordsTime: false`: Die Person erfasst keine Arbeitszeit und fehlt daher in `/payroll`. `trackingStart`: erster Tag des Zeitkontos, `null` = ab Eintritt.
 
 ### `GET /employees/{id}/profile`
 Personalstammdaten aus dem Onboarding-Fragebogen (Person, Kontakt, Bank, Steuer/Familie, Beschäftigung) inkl. Vollständigkeit, Validierungshinweisen und Dokumentliste (nur Metadaten + SHA-256, keine Binärdaten). `submittedAt` und `reviewedAt` gelten für genau diese Angaben: Ändert die Person nach dem Wieder-Öffnen etwas, sind beide `null`, bis neu abgesendet bzw. geprüft wurde. Nur Angaben mit einem der beiden Zeitpunkte übernehmen.
@@ -43,11 +44,11 @@ Abwesenheiten mit `type` (`vacation|sick|time_comp|special_leave|care_leave|trai
 Dienstplan (SOLL): `date`, `start`, `end` (lokale Zeit `HH:MM`), `breakMinutes`, `location`, `status` (`draft|published`), `adoptedEntryId` (gesetzt, wenn der Plan als IST übernommen wurde).
 
 ### `GET /payroll/{year}/{month}`
-Monatswerte je Mitarbeiter:in – dieselben Zahlen wie der XLSX-Lohnexport.
+Monatswerte je Mitarbeiter:in – dieselben Personen und Zahlen wie im XLSX-Lohnexport, auch Ausgetretene. `travel`, `night`, `sunday` und `holidayWork` sind in `worked` enthalten (`travel` nur, wenn Reisezeit als Arbeitszeit zählt); `overtime100` sind Überstunden, die in der Nacht, am Sonntag oder am Feiertag liegen.
 ```json
 { "data": [ { "userId": "uuid", "personnelNo": "SF-003", "name": "Manuela Behr",
   "status": "approved", "submittedAt": "…", "submittedBy": "employee", "submittedByName": "Manuela Behr", "approvedAt": "…",
-  "hours": { "target": 168, "worked": 171.5, "travel": 3, "credit": 8, "normal": 160, "mehrarbeit": 0,
+  "hours": { "target": 168, "worked": 171.5, "travel": 3, "oncall": 0, "credit": 8, "normal": 160, "mehrarbeit": 0,
              "overtime": 3.5, "overtime50": 3.5, "overtime100": 0, "night": 0, "sunday": 0, "holidayWork": 0,
              "timeComp": 0, "balanceStart": 2.25, "balanceCorrection": 0, "balanceEnd": 5.75 },
   "days": { "worked": 21, "holiday": 1, "remoteOnly": 15, "oncall": 0, "vacation": 0, "sick": 1 },

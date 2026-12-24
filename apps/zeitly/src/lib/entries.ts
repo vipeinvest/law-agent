@@ -35,7 +35,8 @@ export function toInstants(p: EntryPayload, timeZone: string): { startAt: string
       // tolerate implicit next-day end (e.g. 22:00–02:00)
       endAt = localDateTimeToInstant(nextDay(p.date), p.end, timeZone);
     }
-    if (minutesBetween(startAt, endAt) > 24 * 60) throw new ApiError(400, 'Eine Buchung darf nicht länger als 24 Stunden sein.');
+    // by the clock on the wall: the night in autumn has an hour more
+    if (endAt > localDateTimeToInstant(nextDay(p.date), p.start, timeZone)) throw new ApiError(400, 'Eine Buchung darf nicht länger als 24 Stunden sein.');
   }
   return { startAt, endAt };
 }
@@ -98,7 +99,10 @@ export async function patchEntry(db: DbClient, s: Session, actor: AuditActor, id
       projectId: p.projectId === undefined ? before.project_id : p.projectId,
       note: p.note === undefined ? before.note : p.note,
     };
-    const { startAt, endAt } = toInstants(merged, timeZone);
+    let { startAt, endAt } = toInstants(merged, timeZone);
+    // Times that stay keep their instants: 02:30 happens twice when the clocks go back.
+    const sameTimes = (a: string | null, b: string | null) => !!a && !!b && toISODate(a, timeZone) === toISODate(b, timeZone) && toTime(a, timeZone) === toTime(b, timeZone);
+    if (sameTimes(startAt, before.start_at) && sameTimes(endAt, before.end_at)) [startAt, endAt] = [before.start_at, before.end_at];
     if (startAt && !endAt) throw new ApiError(400, 'Bitte ein Ende angeben.');
     await assertRangeEditable(c, s, before.user_id, merged.date, merged.date);
     if (merged.projectId !== before.project_id) await assertProject(c, s.org.id, merged.projectId);

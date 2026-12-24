@@ -1,7 +1,7 @@
 /** Target, holiday and absence of a single day – shared by the month calculation and the vacation account. Pure functions. */
 import type { Absence, AbsenceType, Employment, ISODate, OrgRules } from './types';
 import { holidayMap, yearsInRange, type Holiday } from './holidays';
-import { addDays, compareISODate, eachDay, isoWeekday } from './time';
+import { addDays, compareISODate, eachDay, isoWeekday, weekStart } from './time';
 
 export const ABSENCE_TYPES: AbsenceType[] = ['vacation', 'sick', 'time_comp', 'special_leave', 'care_leave', 'training', 'unpaid', 'other'];
 
@@ -26,18 +26,41 @@ export interface AbsenceShare {
 
 /**
  * Which absence comes first when a day has more than one. Sick leave of more than three calendar days interrupts
- * vacation, shorter sick leave does not (UrlG § 5); time off in lieu is used up although the person falls ill.
+ * vacation, shorter sick leave does not (UrlG § 5); every other leave gives way to any sick leave. Time off in lieu is
+ * used up although the person falls ill.
  */
-function rank(a: Absence): number {
+function rank(a: Absence, longSick: Set<Absence>): number {
   if (a.type === 'time_comp') return 0;
-  if (a.type !== 'sick') return 2;
-  return compareISODate(a.dateTo, addDays(a.dateFrom, 3)) >= 0 ? 1 : 3;
+  if (a.type === 'sick') return longSick.has(a) ? 1 : 3;
+  return a.type === 'vacation' ? 2 : 4;
+}
+
+/** Sick notes of an illness of more than three days, also when it was reported in several parts without a gap. */
+function longSickLeave(absences: Absence[]): Set<Absence> {
+  const long = new Set<Absence>();
+  let part: Absence[] = [];
+  let end = '';
+  const close = () => {
+    if (part.length && compareISODate(end, addDays(part[0].dateFrom, 3)) >= 0) part.forEach((a) => long.add(a));
+  };
+  for (const a of absences.filter((x) => x.type === 'sick').sort((x, y) => compareISODate(x.dateFrom, y.dateFrom))) {
+    if (part.length && compareISODate(a.dateFrom, addDays(end, 1)) > 0) {
+      close();
+      part = [];
+      end = '';
+    }
+    part.push(a);
+    if (a.dateTo > end) end = a.dateTo;
+  }
+  close();
+  return long;
 }
 
 export function expandAbsences(absences: Absence[], includeRequested: boolean): Map<ISODate, AbsenceShare[]> {
   const map = new Map<ISODate, AbsenceShare[]>();
   const counting = absences.filter((a) => a.status === 'approved' || (a.status === 'requested' && includeRequested));
-  for (const a of counting.sort((x, y) => rank(x) - rank(y))) {
+  const longSick = longSickLeave(counting);
+  for (const a of counting.sort((x, y) => rank(x, longSick) - rank(y, longSick))) {
     const portion = a.dateFrom === a.dateTo ? a.portion : 1;
     for (const d of eachDay(a.dateFrom, a.dateTo)) map.set(d, [...(map.get(d) ?? []), { type: a.type, portion }]);
   }
@@ -53,17 +76,30 @@ export interface Workday {
   absences: AbsenceShare[];
 }
 
-export function workdayOf(date: ISODate, emp: Employment, holiday: Holiday | undefined, absences: AbsenceShare[] | undefined, plannedMinutes: number | undefined): Workday {
-  let baseMinutes = 0;
-  if (emp.recordsTime !== false && isEmployed(emp, date)) {
-    const contract = dailyTargetMinutes(emp, isoWeekday(date));
-    // nobody plans a shift for somebody who is away, so the hours of the contract count then
-    baseMinutes = emp.targetMode === 'plan' ? plannedMinutes || (absences ? contract : 0) : contract;
-  }
+/**
+ * Hours of a day by contract or roster. With a roster, nobody plans a shift for somebody who is away: then the days of
+ * the contract count, but only as many as the roster leaves open in that week.
+ */
+function baseMinutesOf(date: ISODate, emp: Employment, absences: Map<ISODate, AbsenceShare[]>, planned: Record<ISODate, number> | undefined): number {
+  if (emp.recordsTime === false || !isEmployed(emp, date)) return 0;
+  const contract = dailyTargetMinutes(emp, isoWeekday(date));
+  if (emp.targetMode !== 'plan') return contract;
+  if (planned?.[date]) return planned[date];
+  const awayUnplanned = (d: ISODate) => !planned?.[d] && absences.has(d) && isEmployed(emp, d) && dailyTargetMinutes(emp, isoWeekday(d)) > 0;
+  if (!awayUnplanned(date)) return 0;
+  const monday = weekStart(date);
+  const week = Array.from(eachDay(monday, addDays(monday, 6)));
+  const open = emp.workDays.length - week.filter((d) => planned?.[d]).length;
+  return week.filter((d) => d < date && awayUnplanned(d)).length < open ? contract : 0;
+}
+
+/** `absences` and `planned` have to cover the whole calendar week of the day. */
+export function workdayOf(date: ISODate, emp: Employment, holiday: Holiday | undefined, absencesByDay: Map<ISODate, AbsenceShare[]>, planned: Record<ISODate, number> | undefined): Workday {
+  const baseMinutes = baseMinutesOf(date, emp, absencesByDay, planned);
   const holidayShare = baseMinutes > 0 ? (holiday?.factor ?? 0) : 0;
   let left = 1 - holidayShare;
   const shares: AbsenceShare[] = [];
-  for (const a of absences ?? []) {
+  for (const a of absencesByDay.get(date) ?? []) {
     const portion = Math.min(a.portion, left);
     if (portion <= 0) continue;
     shares.push({ type: a.type, portion });
@@ -87,9 +123,11 @@ export interface AbsenceCountInput {
 export function countAbsenceDays(input: AbsenceCountInput): Record<AbsenceType, number> {
   const days = Object.fromEntries(ABSENCE_TYPES.map((t) => [t, 0])) as Record<AbsenceType, number>;
   const holidays = holidayMap(yearsInRange(input.from, input.to), input.rules.extraHolidays);
-  for (const [date, list] of expandAbsences(input.absences, !!input.includeRequested)) {
+  const employment = { ...input.employment, recordsTime: true }; // days off are days off, with or without a time account
+  const byDay = expandAbsences(input.absences, !!input.includeRequested);
+  for (const date of byDay.keys()) {
     if (compareISODate(date, input.from) < 0 || compareISODate(date, input.to) > 0) continue;
-    const day = workdayOf(date, input.employment, holidays.get(date), list, input.plannedMinutes?.[date]);
+    const day = workdayOf(date, employment, holidays.get(date), byDay, input.plannedMinutes);
     if (day.baseMinutes > 0) for (const a of day.absences) days[a.type] += a.portion;
   }
   return days;

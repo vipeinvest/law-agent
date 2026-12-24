@@ -9,16 +9,17 @@ export function AbsenceForm({ today, userId, onDone }: { today: string; userId?:
   const [v, setV] = useState({ dateFrom: today, dateTo: today, type: 'vacation', halfDay: false, note: '' });
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const halfDay = v.halfDay && v.dateFrom === v.dateTo;
   async function submit(e: FormEvent) {
     e.preventDefault();
     setBusy(true);
     setMsg(null);
-    const res = await fetch('/api/absences', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...v, note: v.note || null, ...(userId ? { userId } : {}) }) });
+    const res = await fetch('/api/absences', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...v, halfDay, note: v.note || null, ...(userId ? { userId } : {}) }) });
     const d = await res.json().catch(() => ({}));
     setBusy(false);
     if (!res.ok) return setMsg({ ok: false, text: d.error || 'Fehler' });
     setMsg({ ok: true, text: `${d.absence?.status === 'approved' ? 'Eingetragen' : 'Antrag gesendet'}: ${fmtDays(d.days)}${d.left === null ? '' : `, danach ${d.left < 0 ? `fehlen ${fmtDays(-d.left)} Urlaub` : `bleiben ${fmtDays(d.left)} Urlaub`}`}.${d.absence?.status === 'approved' ? '' : ' Deine Führungskraft wurde informiert.'}` });
-    setV({ ...v, note: '' });
+    setV({ ...v, halfDay: false, note: '' });
     router.refresh();
     onDone?.();
   }
@@ -44,10 +45,10 @@ export function AbsenceForm({ today, userId, onDone }: { today: string; userId?:
       </Field>
       <div className="flex items-center gap-3">
         <label className="flex items-center gap-2 text-sm whitespace-nowrap">
-          <input type="checkbox" checked={v.halfDay} disabled={v.dateFrom !== v.dateTo} onChange={(e) => setV({ ...v, halfDay: e.target.checked })} /> ½ Tag
+          <input type="checkbox" checked={halfDay} disabled={v.dateFrom !== v.dateTo} onChange={(e) => setV({ ...v, halfDay: e.target.checked })} /> ½ Tag
         </label>
         <button className="btn-primary flex-1" disabled={busy}>
-          {busy ? <Spinner /> : v.type === 'sick' ? 'Melden' : 'Beantragen'}
+          {busy ? <Spinner /> : userId ? 'Eintragen' : v.type === 'sick' ? 'Melden' : 'Beantragen'}
         </button>
       </div>
       {v.type === 'sick' && <p className="sm:col-span-2 lg:col-span-5 text-xs text-muted">Krankenstand wird nur als Tatsache und Dauer erfasst – bitte keine Diagnose in die Notiz schreiben. Die Krankmeldung an den Arbeitgeber und die ärztliche Bestätigung laufen wie bisher.</p>}
@@ -56,7 +57,7 @@ export function AbsenceForm({ today, userId, onDone }: { today: string; userId?:
   );
 }
 
-export function AbsenceRowActions({ id }: { id: string }) {
+export function AbsenceRowActions({ id, requested }: { id: string; requested: boolean }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -67,7 +68,7 @@ export function AbsenceRowActions({ id }: { id: string }) {
         className="btn-ghost btn-sm text-red-700"
         disabled={busy}
         onClick={async () => {
-          if (!confirm('Antrag zurückziehen?')) return;
+          if (!confirm(requested ? 'Antrag zurückziehen?' : 'Abwesenheit entfernen? Die Tage zählen dann wieder als normale Arbeitstage.')) return;
           setBusy(true);
           setErr(null);
           const res = await fetch(`/api/absences/${id}`, { method: 'DELETE' });
@@ -76,7 +77,7 @@ export function AbsenceRowActions({ id }: { id: string }) {
           router.refresh();
         }}
       >
-        Zurückziehen
+        {requested ? 'Zurückziehen' : 'Entfernen'}
       </button>
     </span>
   );

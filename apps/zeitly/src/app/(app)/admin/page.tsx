@@ -2,11 +2,12 @@ import Link from 'next/link';
 import { getDb } from '@/db/client';
 import { requireSession } from '@/lib/auth';
 import { evaluateOrgMonth } from '@/lib/export/common';
-import { visibleUsers } from '@/lib/repo';
+import { isLockedStatus, visibleUsers } from '@/lib/repo';
 import { toISODate } from '@/domain/time';
 import { fmtDateTime, fmtH, fmtMonth, fmtTime, LOCATION_LABELS, PERIOD_LABELS } from '@/lib/format';
 import { Badge, Card, PageHeader, Stat } from '@/components/ui';
-import { prevMonth } from '@/lib/period';
+import { monthDue, prevMonth } from '@/lib/period';
+import { balanceOf } from '@/domain/workday';
 
 export const dynamic = 'force-dynamic';
 
@@ -29,7 +30,7 @@ export default async function AdminHome({ searchParams }: { searchParams: { m?: 
   const [py, pm] = prevMonth(year, month);
   const [ny, nm] = month === 12 ? [year + 1, 1] : [year, month + 1];
   const totals = data.employees.reduce((a, e) => ({ worked: a.worked + e.summary.workedMinutes, target: a.target + e.summary.targetMinutes, ot: a.ot + e.summary.overtimeMinutes, errors: a.errors + e.summary.errorCount }), { worked: 0, target: 0, ot: 0, errors: 0 });
-  const openPeriods = data.employees.filter((e) => !e.period || e.period.status === 'open' || e.period.status === 'reopened').length;
+  const openPeriods = data.employees.filter((e) => !isLockedStatus(e.period?.status) && monthDue(e)).length;
   const submitted = data.employees.filter((e) => e.period?.status === 'submitted').length;
 
   return (
@@ -91,7 +92,7 @@ export default async function AdminHome({ searchParams }: { searchParams: { m?: 
               {data.employees.map((e) => {
                 const sum = e.summary;
                 const t = todayDone.find((x) => x.user_id === e.user.id)?.minutes ?? 0;
-                const bal = isCurrent ? sum.balanceStartMinutes + sum.days.filter((d) => d.date < today).reduce((a, d) => a + d.workedMinutes + d.creditMinutes - d.targetMinutes, 0) : sum.balanceEndMinutes;
+                const bal = isCurrent ? sum.balanceStartMinutes + sum.days.filter((d) => d.date < today).reduce((a, d) => a + balanceOf(d), 0) : sum.balanceEndMinutes;
                 const st = e.period?.status ?? 'open';
                 return (
                   <tr key={e.user.id} className="hover:bg-black/[0.02]">

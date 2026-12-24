@@ -29,8 +29,9 @@ export interface VacationYear {
 export async function vacationYear(db: DbClient, org: OrgRow, user: UserRow, year: number, today: string): Promise<VacationYear> {
   const [from, to] = [`${year}-01-01`, `${year}-12-31`];
   const [rows, shifts, periods] = await Promise.all([
-    listAbsences(db, org.id, user.id, from, to),
-    listShifts(db, org.id, from, to, user.id),
+    // whole weeks, and an illness that began before New Year
+    listAbsences(db, org.id, user.id, addDays(from, -7), addDays(to, 7)),
+    listShifts(db, org.id, addDays(from, -7), addDays(to, 7), user.id),
     db.query<{ month: number; status: string; terms: PeriodTerms | null; days: Partial<Record<AbsenceType, number>> | null }>(`select month, status, terms, snapshot->'summary'->'absenceDays' as days from zt_periods where org_id = $1 and user_id = $2 and year = $3`, [org.id, user.id, year]),
   ]);
   const absences = rows.map(toAbsence);
@@ -62,21 +63,24 @@ export async function vacationYear(db: DbClient, org: OrgRow, user: UserRow, yea
 /** Working days that one absence takes, as if it were approved. */
 export async function absenceLength(db: DbClient, org: OrgRow, user: UserRow, row: AbsenceRow): Promise<number> {
   const rules = orgRules(org);
-  const shifts = await listShifts(db, org.id, row.date_from, row.date_to, user.id);
+  const shifts = await listShifts(db, org.id, addDays(row.date_from, -6), addDays(row.date_to, 6), user.id);
   return countAbsenceDays({ rules, employment: userEmployment(user, rules), absences: [{ ...toAbsence(row), status: 'approved' }], plannedMinutes: plannedByDay(shifts), from: row.date_from, to: row.date_to })[row.type];
 }
 
 /**
  * A day can be taken off once, or in two different halves. Sick leave may be reported whatever is planned; the
- * calculation decides which of the two counts (see workday.ts).
+ * calculation decides which of the two counts (see workday.ts). The same goes for a request that is decided after
+ * the person fell ill.
  */
-export async function assertNoOverlap(db: DbClient, orgId: string, a: { id?: string; userId: string; dateFrom: string; dateTo: string; type: AbsenceType; halfDay: boolean }): Promise<void> {
-  const others = (await listAbsences(db, orgId, a.userId, a.dateFrom, a.dateTo)).filter((r) => r.id !== a.id && r.status !== 'rejected' && !(a.type === 'sick' && r.type !== 'sick'));
+export async function assertNoOverlap(db: DbClient, orgId: string, a: { id?: string; userId: string; dateFrom: string; dateTo: string; type: AbsenceType; halfDay: boolean }, mayRemove = true): Promise<void> {
+  const others = (await listAbsences(db, orgId, a.userId, a.dateFrom, a.dateTo)).filter((r) => r.id !== a.id && r.status !== 'rejected' && !(a.type === 'sick' && r.type !== 'sick') && !(a.id && a.type !== 'sick' && r.type === 'sick'));
   const days = expandAbsences(others.map(toAbsence), true);
   const portion = a.halfDay ? 0.5 : 1;
   for (let d = a.dateFrom; d <= a.dateTo; d = addDays(d, 1)) {
     if ((days.get(d) ?? []).reduce((s, x) => s + x.portion, 0) + portion <= 1) continue;
     const other = others.find((r) => r.date_from <= d && r.date_to >= d)!;
-    throw new ApiError(409, `Am ${fmtDate(d)} ist bereits ${ABSENCE_LABELS[other.type]} ${other.status === 'approved' ? 'eingetragen' : 'beantragt'}. Bitte wähle andere Tage oder entferne zuerst den vorhandenen Eintrag.`);
+    const remove = other.status === 'requested' || mayRemove ? 'entferne zuerst den vorhandenen Eintrag' : 'bitte deine Führungskraft, den vorhandenen Eintrag zu entfernen';
+    const way = a.type === 'sick' && other.type === 'sick' ? `Bei einer Verlängerung trage nur die zusätzlichen Tage ein, oder ${remove}.` : `Bitte wähle andere Tage oder ${remove}.`;
+    throw new ApiError(409, `Am ${fmtDate(d)} ist bereits ${ABSENCE_LABELS[other.type]} ${other.status === 'approved' ? 'eingetragen' : 'beantragt'}. ${way}`);
   }
 }

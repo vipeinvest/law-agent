@@ -122,19 +122,23 @@ export async function visibleUsers(db: DbClient, viewer: UserRow, opts: { includ
 /**
  * Visible users who belong to the days from..to: everyone active, and people who left as long as the days hold
  * something of them (month closed, booking, absence) or lie before the end of their employment. People without time
- * recording only appear when there is something of them.
+ * recording only appear when they booked something or a month was handed in.
  */
 export async function visibleUsersBetween(db: DbClient, viewer: UserRow, from: ISODate, to: ISODate): Promise<UserRow[]> {
-  const users = await visibleUsers(db, viewer, { includeInactive: true });
+  return presentBetween(db, viewer.org_id, await visibleUsers(db, viewer, { includeInactive: true }), from, to);
+}
+export async function presentBetween(db: DbClient, orgId: string, users: UserRow[], from: ISODate, to: ISODate): Promise<UserRow[]> {
   if (users.every((u) => u.active && recordsTime(u))) return users;
-  const { rows } = await db.query<{ user_id: string }>(
-    `select user_id from zt_periods where org_id = $1 and (year * 100 + month) between $4 and $5
-     union select user_id from zt_time_entries where org_id = $1 and deleted_at is null and date between $2 and $3
-     union select user_id from zt_absences where org_id = $1 and deleted_at is null and status = 'approved' and date_from <= $3 and date_to >= $2`,
-    [viewer.org_id, from, to, yearMonth(from), yearMonth(to)],
+  const { rows } = await db.query<{ user_id: string; recorded: boolean }>(
+    `select user_id, bool_or(recorded) as recorded from (
+       select user_id, status <> 'open' as recorded from zt_periods where org_id = $1 and (year * 100 + month) between $4 and $5
+       union all select user_id, true from zt_time_entries where org_id = $1 and deleted_at is null and date between $2 and $3
+       union all select user_id, false from zt_absences where org_id = $1 and deleted_at is null and status = 'approved' and date_from <= $3 and date_to >= $2
+     ) x group by user_id`,
+    [orgId, from, to, yearMonth(from), yearMonth(to)],
   );
-  const present = new Set(rows.map((r) => r.user_id));
-  return users.filter((u) => present.has(u.id) || (recordsTime(u) && (u.active || (!!u.employment?.endDate && u.employment.endDate >= from && (u.employment.startDate ?? '') <= to))));
+  const recorded = new Map(rows.map((r) => [r.user_id, r.recorded]));
+  return users.filter((u) => recorded.get(u.id) || (recordsTime(u) && (u.active || recorded.has(u.id) || (!!u.employment?.endDate && u.employment.endDate >= from && (u.employment.startDate ?? '') <= to))));
 }
 export const recordsTime = (u: UserRow) => u.employment?.recordsTime !== false;
 const yearMonth = (d: ISODate) => Number(d.slice(0, 4)) * 100 + Number(d.slice(5, 7));

@@ -5,6 +5,7 @@ import { requireSession, sessionContext } from '@/lib/auth';
 import { evaluateUserMonth } from '@/lib/period';
 import { isLockedStatus } from '@/lib/repo';
 import { addDays, isoWeekKey, toISODate, weekStart } from '@/domain/time';
+import { balanceOf } from '@/domain/workday';
 import { fmtDate, fmtH, fmtMonth } from '@/lib/format';
 import { PageHeader, Stat } from '@/components/ui';
 import { DayList } from '@/components/DayList';
@@ -32,6 +33,7 @@ export default async function WeekPage({ searchParams }: { searchParams: { d?: s
   const worked = days.reduce((a, d) => a + d.workedMinutes, 0);
   const target = days.reduce((a, d) => a + d.targetMinutes, 0);
   const credit = days.reduce((a, d) => a + d.creditMinutes, 0);
+  const difference = days.reduce((a, d) => a + balanceOf(d), 0);
   const weekViolations = evals.flatMap((e) => e.summary.weeks).find((w) => w.isoWeek === isoWeekKey(monday))?.violations ?? [];
   const plan = await planForDays(db, s.org, s.user.id, monday, sunday, days.flatMap((d) => d.entries.map((e) => ({ date: d.date, type: e.type }))));
   const adoptable = openDays.filter((d) => plan[d]?.adoptable).length;
@@ -59,7 +61,7 @@ export default async function WeekPage({ searchParams }: { searchParams: { d?: s
       <div className="grid grid-cols-3 gap-2 sm:gap-3 mb-4">
         <Stat label="Ist" value={fmtH(worked)} hint={credit ? `+ ${fmtH(credit)} Gutschrift` : undefined} />
         <Stat label="Soll" value={fmtH(target)} hint={planned ? `Dienstplan ${fmtH(planned)}` : undefined} />
-        <Stat label="Differenz" value={fmtH(worked + credit - target, true)} tone={worked + credit - target < 0 ? 'bad' : 'good'} />
+        <Stat label="Differenz" value={fmtH(difference, true)} tone={difference < 0 ? 'bad' : 'good'} />
       </div>
       {worked > rules.maxWeeklyMinutes && <p className="mb-3 text-sm text-red-800 bg-red-50 border border-red-200 rounded-lg p-3">Die Wochenarbeitszeit überschreitet die gesetzliche Höchstgrenze von {fmtH(rules.maxWeeklyMinutes)} (AZG § 9).</p>}
       {weekViolations.map((v, i) => (

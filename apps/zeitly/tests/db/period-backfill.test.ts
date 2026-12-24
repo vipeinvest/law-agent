@@ -60,7 +60,7 @@ describe('months approved before snapshots existed', () => {
     expect(list[0].differences).toContainEqual({ field: 'sick', label: 'Krankenstand', unit: 'days', stored: 0, recalculated: 2 });
     // the document does not claim more than is on record
     await b.as(admin);
-    const pdf = pdfText(new Uint8Array(await (await b.call(journal.GET, { url: `/api/export/journal?year=2026&month=9&userId=${u}` })).res.arrayBuffer()));
+    const pdf = await pdfText(new Uint8Array(await (await b.call(journal.GET, { url: `/api/export/journal?year=2026&month=9&userId=${u}` })).res.arrayBuffer()));
     expect(pdf).toContain('nachträglich ergänzt');
   });
 

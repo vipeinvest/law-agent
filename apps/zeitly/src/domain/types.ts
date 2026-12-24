@@ -218,7 +218,7 @@ export interface DayResult {
   timeCompMinutes: number; // Zeitausgleich-Verbrauch
   absenceType?: AbsenceType;
   absencePortion?: number;
-  /** Before the first day of the time account: the day does not change the balance. */
+  /** Before the first day of the time account, or no account at all: the day does not change the balance. */
   beforeAccount?: true;
   /** Only when there is more than one on the day; the first one is absenceType. */
   absences?: Array<{ type: AbsenceType; portion: number }>;

@@ -1,12 +1,12 @@
 import Link from 'next/link';
 import { getDb } from '@/db/client';
 import { requireSession, hasRole } from '@/lib/auth';
-import { periodCols, visibleUsers, type PeriodRow } from '@/lib/repo';
+import { isLockedStatus, periodCols, visibleUsers, type PeriodRow } from '@/lib/repo';
 import { evaluateOrgMonth, submittedLabel } from '@/lib/export/common';
 import { listBackfillDifferences } from '@/lib/period-backfill';
 import type { SnapshotDifference } from '@/lib/snapshot';
 import { toISODate } from '@/domain/time';
-import { evaluateUserMonth, prevMonth } from '@/lib/period';
+import { evaluateUserMonth, monthDue, prevMonth } from '@/lib/period';
 import { ABSENCE_LABELS, fmtDate, fmtH, fmtMonth } from '@/lib/format';
 import { Badge, Card, EmptyState, PageHeader } from '@/components/ui';
 import { AbsenceDecision, PeriodActions } from './Actions';
@@ -38,7 +38,7 @@ export default async function ApprovalsPage() {
   // previous month: who has not submitted yet
   const [py, pm] = prevMonth(Number(today.slice(0, 4)), Number(today.slice(5, 7)));
   const prev = await evaluateOrgMonth(db, s, py, pm);
-  const notSubmitted = prev.employees.filter((e) => !e.period || e.period.status === 'open' || e.period.status === 'reopened');
+  const notSubmitted = prev.employees.filter((e) => !isLockedStatus(e.period?.status) && monthDue(e));
   const recent = await db.query<PeriodRow & { name: string }>(`select ${periodCols('p')}, u.name from zt_periods p join zt_users u on u.id = p.user_id where p.org_id = $1 and p.status in ('approved','exported') and p.user_id = any($2::uuid[]) order by p.approved_at desc nulls last limit 12`, [s.org.id, userIds]);
   const isAdmin = hasRole(s.user, 'admin');
   const older = isAdmin ? await listBackfillDifferences(db, s.org.id) : [];

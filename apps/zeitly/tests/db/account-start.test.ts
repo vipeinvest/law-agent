@@ -7,7 +7,8 @@ import * as users from '@/app/api/admin/users/route';
 import * as preview from '@/app/api/admin/users/preview/route';
 import { bootstrap } from '@/db/bootstrap';
 import { evaluateOrgMonth } from '@/lib/export/common';
-import { evaluateUserMonth, openingBalance } from '@/lib/period';
+import { evaluateUserMonth, monthDue, openingBalance } from '@/lib/period';
+import { approvePeriod, submitPeriod } from '@/lib/periods';
 import { plannedPeople } from '@/lib/team';
 import { addDays, toISODate } from '@/domain/time';
 import { DEFAULT_EMPLOYMENT } from '@/domain/types';
@@ -79,5 +80,56 @@ describe('people without time recording', () => {
     await bootstrap(b.db);
     const { rows } = await b.db.query<{ employment: object }>(`select employment from zt_users where email = 'chef@example.at'`);
     expect(rows[0].employment).toMatchObject({ recordsTime: false });
+  });
+});
+
+describe('which months somebody has to hand in', () => {
+  const due = async (u: string, y: number, m: number) => monthDue(await evaluateUserMonth(b.db, await b.org(), await b.user(u), y, m));
+  const actor = { id: null, email: 'test', ip: null };
+  it('none before the start, none without time recording or with payroll access only, but every month with a booking', async () => {
+    const u = await b.addUser('employee', 'Nina Neu', { trackingStart: '2026-11-16' });
+    expect([await due(u, 2026, 10), await due(u, 2026, 11)]).toEqual([false, true]);
+    await expect(submitPeriod(b.db, await b.session(u), actor, 2026, 10, null)).rejects.toThrow('nichts einzureichen');
+    await b.entry(u, '2026-10-05', '08:00', '12:00');
+    expect(await due(u, 2026, 10)).toBe(true);
+    expect(await due(await b.addUser('admin', 'Olaf Ohne', { recordsTime: false }), 2026, 11)).toBe(false);
+    expect(await due(await b.addUser('payroll', 'Lore Lohn'), 2026, 11)).toBe(false);
+  });
+  it('an absence alone does not bring people without time recording into the lists', async () => {
+    const u = await b.addUser('admin', 'Ulla Urlaub', { recordsTime: false });
+    await b.db.query(`insert into zt_absences (org_id, user_id, date_from, date_to, type, status) values ($1,$2,'2026-11-09','2026-11-10','vacation','approved')`, [b.orgId, u]);
+    expect((await evaluateOrgMonth(b.db, await b.session(owner), 2026, 11)).employees.map((e) => e.user.name)).not.toContain('Ulla Urlaub');
+  });
+  it('a later start begins with the opening balance although earlier months are closed', async () => {
+    const u = await b.addUser('employee', 'Zoe Zurück', { startDate: '2026-09-01' });
+    await approvePeriod(b.db, await b.session(owner), actor, u, 2026, 9);
+    const set = async (e: object) => b.db.query(`update zt_users set employment = employment || $2::jsonb where id = $1`, [u, JSON.stringify(e)]);
+    await set({ trackingStart: '2026-11-01', openingBalanceMinutes: 60 });
+    expect((await month(u, 2026, 11)).balanceStartMinutes).toBe(60);
+    const user = await b.user(u);
+    const r = await b.call(preview.POST, { body: { id: u, employment: { ...user.employment, startDate: '2026-07-01', trackingStart: '2026-07-01' } } });
+    expect(r.body.waiting).toEqual(['Juli 2026', 'August 2026']);
+  });
+});
+
+describe('switching the time recording', () => {
+  const save = (u: string, employment: object) => b.call(users.PATCH, { method: 'PATCH', body: { id: u, employment } });
+  it('off only when nothing is open, and hours without an account change no balance', async () => {
+    const u = await b.addUser('employee', 'Willi Wechsel');
+    const id = await b.entry(u, '2026-11-03', '08:00', '12:00');
+    const off = { ...(await b.user(u)).employment, recordsTime: false };
+    expect((await save(u, off)).body.error).toContain('November 2026');
+    await b.db.query(`insert into zt_timers (org_id, user_id, started_at) values ($1,$2, now())`, [b.orgId, u]);
+    expect((await save(u, off)).body.error).toContain('läuft noch eine Uhr');
+    await b.db.query(`delete from zt_timers where user_id = $1`, [u]);
+    await b.db.query(`update zt_users set employment = $2 where id = $1`, [u, JSON.stringify(off)]);
+    expect((await month(u, 2026, 11)).balanceEndMinutes).toBe(0);
+    await b.db.query(`update zt_users set employment = $2 where id = $1`, [u, JSON.stringify({ ...off, recordsTime: true })]);
+    await b.db.query(`update zt_time_entries set deleted_at = now() where id = $1`, [id]);
+    expect((await save(u, off)).status).toBe(200);
+  });
+  it('an empty start chosen by the admin stays empty', async () => {
+    const r = await create('Anna Ausdrücklich', { startDate: '2026-10-01', trackingStart: null });
+    expect(r.body.user.employment.trackingStart).toBeNull();
   });
 });

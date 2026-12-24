@@ -82,9 +82,20 @@ async function historyCut(db: DbClient, userId: string): Promise<HistoryCut | nu
 /** First month of the time account and the balance it starts with. */
 function accountStart(emp: Employment, createdAt: string, cut: HistoryCut | null): { start: [number, number]; balance: number } {
   if (cut) return { start: [cut.year, cut.month], balance: cut.balance + emp.openingBalanceMinutes - (cut.openingBalance ?? 0) };
+  return { start: yearMonthOf(accountFrom(emp, createdAt)), balance: emp.openingBalanceMinutes };
+}
+
+/** First day on which somebody has to record time. */
+export function accountFrom(emp: Employment, createdAt: string): string {
   // nobody has an account before they were hired, whatever the setting says
-  const first = emp.trackingStart && emp.trackingStart > (emp.startDate ?? '') ? emp.trackingStart : emp.startDate;
-  return { start: startMonth(first, createdAt), balance: emp.openingBalanceMinutes };
+  return emp.trackingStart && emp.trackingStart > (emp.startDate ?? '') ? emp.trackingStart : emp.startDate || createdAt.slice(0, 10);
+}
+
+/** Whether a month has to be handed in: something is booked, or the person had to record time in it. */
+export function monthDue(e: Pick<EvaluatedPeriod, 'summary' | 'employment' | 'user'>): boolean {
+  if (e.summary.days.some((d) => d.entries.length)) return true;
+  if (e.employment.recordsTime === false || e.user.role === 'payroll') return false;
+  return accountFrom(e.employment, e.user.created_at) <= e.summary.to && (e.employment.endDate ?? '9999') >= e.summary.from;
 }
 
 /**
@@ -94,6 +105,8 @@ function accountStart(emp: Employment, createdAt: string, cut: HistoryCut | null
  *  - months that were never closed although a later one is keep the value the later approval was based on.
  * If a corrected month changes the sum, closed months in between keep their figures and the first month after them
  * carries the difference ("Korrektur Vormonate").
+ * A person with a set first day of the time account (trackingStart) starts there with the opening balance, also when
+ * earlier months were closed.
  * If records at the beginning were deleted after the retention period, the chain starts where the retention run cut it.
  */
 export async function openingBalance(db: DbClient, org: OrgRow, user: UserRow, year: number, month: number): Promise<OpeningBalance> {
@@ -117,7 +130,8 @@ export async function openingBalance(db: DbClient, org: OrgRow, user: UserRow, y
   let correction = 0;
   let [cy, cm] = account.start;
   const firstRow = rows.find((r) => r.status !== 'open');
-  if (!cut && firstRow && ym(firstRow.year, firstRow.month) < ym(cy, cm)) [cy, cm] = [firstRow.year, firstRow.month];
+  const fixedStart = !!emp.trackingStart && ym(cy, cm) <= ym(year, month);
+  if (!cut && !fixedStart && firstRow && ym(firstRow.year, firstRow.month) < ym(cy, cm)) [cy, cm] = [firstRow.year, firstRow.month];
   let guard = 0;
   while (ym(cy, cm) < ym(year, month)) {
     const row = byMonth.get(ym(cy, cm));
@@ -153,6 +167,17 @@ export async function balanceAtStart(db: DbClient, org: OrgRow, user: UserRow, y
   return starts[monthKey(year, month)] ?? minutes;
 }
 
+/** Months of the account that count only once they are approved, because a later month is closed already. */
+export async function unapprovedBefore(db: DbClient, org: OrgRow, user: UserRow, year: number, month: number): Promise<Array<[number, number]>> {
+  if (await historyCut(db, user.id)) return [];
+  const rows = await chainRows(db, org.id, user.id, year, month);
+  const closed = rows.filter((r) => isFrozenStatus(r.status)).map((r) => ym(r.year, r.month));
+  const out: Array<[number, number]> = [];
+  let [cy, cm] = accountStart(userEmployment(user, orgRules(org)), user.created_at, null).start;
+  for (; closed.length && ym(cy, cm) < closed[closed.length - 1]; [cy, cm] = nextMonth(cy, cm)) if (!closed.includes(ym(cy, cm))) out.push([cy, cm]);
+  return out;
+}
+
 async function chainRows(db: DbClient, orgId: string, userId: string, year: number, month: number): Promise<ChainRow[]> {
   const { rows } = await db.query<ChainRow>(
     `select id, year, month, status, balance_start, balance_end, snapshot is not null as frozen, snapshot->'openMonths' as open_months, terms from zt_periods where org_id = $1 and user_id = $2 and (year * 100 + month) < $3 order by year, month`,
@@ -161,8 +186,7 @@ async function chainRows(db: DbClient, orgId: string, userId: string, year: numb
   return rows;
 }
 
-function startMonth(startDate: string | undefined, createdAt: string): [number, number] {
-  const d = startDate || createdAt.slice(0, 10);
+function yearMonthOf(d: string): [number, number] {
   return [Number(d.slice(0, 4)), Number(d.slice(5, 7))];
 }
 

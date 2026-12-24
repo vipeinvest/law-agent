@@ -1,15 +1,31 @@
 import { z } from 'zod';
-import { getDb, type Db } from '@/db/client';
+import { getDb, type Db, type DbClient } from '@/db/client';
 import { apiSession, clientIp, hasRole } from '@/lib/auth';
 import { ApiError, fail, handler, json, parseBody, unauthorized } from '@/lib/api';
 import { audit } from '@/lib/audit';
 import type { UserRow } from '@/lib/org';
 import { toISODate } from '@/domain/time';
 import { employmentSchema } from '@/lib/employment-schema';
-import { getUser } from '@/lib/repo';
+import { fmtMonth } from '@/lib/format';
+import { getTimer, getUser } from '@/lib/repo';
 import { cancelOnboarding } from '@/lib/repo-v2';
 
 export const dynamic = 'force-dynamic';
+
+/** Without an account the hours of open months would count for nothing, so they have to be approved first. */
+async function assertRecordsClosed(db: DbClient, orgId: string, userId: string): Promise<void> {
+  if (await getTimer(db, userId)) throw new ApiError(409, 'Zeiterfassung nicht ausgeschaltet: Es läuft noch eine Uhr. Bitte zuerst ausstempeln.');
+  const { rows } = await db.query<{ year: number; month: number }>(
+    `select distinct extract(year from e.date)::int as year, extract(month from e.date)::int as month from zt_time_entries e
+     where e.org_id = $1 and e.user_id = $2 and e.deleted_at is null
+       and not exists (select 1 from zt_periods p where p.org_id = $1 and p.user_id = $2 and p.year = extract(year from e.date) and p.month = extract(month from e.date) and p.status in ('approved','exported'))
+     order by 1, 2`,
+    [orgId, userId],
+  );
+  if (!rows.length) return;
+  const list = rows.slice(0, 3).map((r) => fmtMonth(r.year, r.month)).join(', ') + (rows.length > 3 ? ` und ${rows.length - 3} weitere` : '');
+  throw new ApiError(409, `Zeiterfassung nicht ausgeschaltet: Es gibt Buchungen in Monaten, die noch nicht freigegeben sind (${list}). Bitte zuerst freigeben oder die Buchungen löschen.`);
+}
 
 async function assertManager(db: Db, orgId: string, managerId: string | null | undefined): Promise<void> {
   if (managerId && !(await getUser(db, orgId, managerId))) throw new ApiError(400, 'Führungskraft nicht gefunden.');
@@ -37,7 +53,7 @@ export const POST = handler(async (req) => {
   if (dup.rows.length) throw new ApiError(409, 'Diese E-Mail-Adresse ist bereits angelegt.');
   await assertManager(db, s.org.id, b.managerId);
   // the hire date may lie years back; the account starts now unless the admin says otherwise
-  b.employment.trackingStart ??= toISODate(new Date(), s.org.time_zone);
+  if (b.employment.trackingStart === undefined) b.employment.trackingStart = toISODate(new Date(), s.org.time_zone);
   const { rows } = await db.query<UserRow>(
     `insert into zt_users (org_id, email, name, role, personnel_no, manager_id, employment, invited_at) values ($1,$2,$3,$4,$5,$6,$7, now()) returning *`,
     [s.org.id, email, b.name.trim(), b.role, b.personnelNo?.trim() || null, b.managerId ?? null, JSON.stringify(b.employment)],
@@ -68,6 +84,7 @@ export const PATCH = handler(async (req) => {
   if ((before.role === 'owner' || b.role === 'owner') && s.user.role !== 'owner') throw new ApiError(403, 'Inhaber-Konten können nur von Inhaber:innen geändert werden.');
   if (b.id === s.user.id && b.active === false) throw new ApiError(400, 'Du kannst dich nicht selbst deaktivieren.');
   if (b.managerId !== before.manager_id) await assertManager(db, s.org.id, b.managerId);
+  if (b.employment?.recordsTime === false && before.employment?.recordsTime !== false) await assertRecordsClosed(db, s.org.id, b.id);
   const sets: string[] = [];
   const params: unknown[] = [s.org.id, b.id];
   const add = (col: string, val: unknown) => {

@@ -75,3 +75,41 @@ it('counting days alone gives the same numbers as the month', () => {
   expect(count(false)).toBe(month(12, absences).absenceDays.vacation);
   expect(count(true)).toBe(count(false) + 2);
 });
+
+describe('illness reported in parts and next to other leave', () => {
+  const vacation = away('vacation', '2026-11-02', '2026-11-13');
+  it('parts without a gap are one illness', () => {
+    const r = month(11, [vacation, away('sick', '2026-11-04', '2026-11-05'), away('sick', '2026-11-06', '2026-11-10')]);
+    expect([r.absenceDays.vacation, r.absenceDays.sick]).toEqual([5, 5]);
+  });
+  it('two short illnesses with a gap are not', () => {
+    const r = month(11, [vacation, away('sick', '2026-11-03', '2026-11-04'), away('sick', '2026-11-10', '2026-11-11')]);
+    expect([r.absenceDays.vacation, r.absenceDays.sick]).toEqual([10, 0]);
+  });
+  it.each(['training', 'special_leave', 'care_leave', 'unpaid'] as const)('short sick leave counts during %s', (type) => {
+    const r = month(11, [away(type, '2026-11-09', '2026-11-13'), away('sick', '2026-11-10', '2026-11-11')]);
+    expect([r.absenceDays[type], r.absenceDays.sick]).toEqual([3, 2]);
+  });
+});
+
+describe('a week away with a roster', () => {
+  const plan = { ...DEFAULT_EMPLOYMENT, targetMode: 'plan' as const };
+  const count = (a: Absence[], dates: string[]) => {
+    const plannedMinutes = Object.fromEntries(dates.map((d) => [d, 480]));
+    const days = countAbsenceDays({ rules: DEFAULT_RULES, employment: plan, absences: a, plannedMinutes, from: '2026-11-01', to: '2026-11-30' });
+    const r = month(11, a, [], { employment: plan, plannedMinutes });
+    expect(r.absenceDays).toEqual(days);
+    return [days[a[0].type], r.targetMinutes];
+  };
+  const wedToSun = ['2026-11-11', '2026-11-12', '2026-11-13', '2026-11-14', '2026-11-15'];
+  it('costs the planned shifts and not the free days as well', () => {
+    expect(count([away('vacation', '2026-11-09', '2026-11-15')], wedToSun)).toEqual([5, 2400]);
+    expect(count([away('time_comp', '2026-11-09', '2026-11-15')], wedToSun)).toEqual([5, 2400]);
+    expect(count([away('vacation', '2026-11-09')], wedToSun)).toEqual([0, 2400]);
+  });
+  it('takes the days of the contract where nothing was planned because of the absence', () => {
+    expect(count([away('vacation', '2026-11-09', '2026-11-15')], [])).toEqual([5, 2400]);
+    expect(count([away('vacation', '2026-11-09', '2026-11-11')], ['2026-11-12', '2026-11-13'])).toEqual([3, 2400]);
+    expect(count([away('vacation', '2026-11-09', '2026-11-11')], ['2026-11-12', '2026-11-13', '2026-11-14'])).toEqual([2, 2400]);
+  });
+});
