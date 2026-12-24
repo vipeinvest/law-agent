@@ -3,7 +3,7 @@ import type { DbClient } from '@/db/client';
 import { addDays, toISODate, toLocalTime } from '@/domain/time';
 import { todayState, type TodayState } from '@/domain/today';
 import type { EntryType } from '@/domain/types';
-import { ABSENCE_LABELS, absenceLabel, fmtDateTime, fmtTime, LOCATION_LABELS } from './format';
+import { ABSENCE_LABELS, absenceLabel, fmtDateTime, fmtTime, placeLabel } from './format';
 import { isForgotten } from './open-points';
 import type { OrgRow } from './org';
 import type { EvaluatedPeriod } from './period';
@@ -55,7 +55,7 @@ export async function todayBoard(db: DbClient, org: OrgRow, employees: Array<Pic
     const main = {
       late: planned,
       planned,
-      working: clock && `seit ${toISODate(clock.started_at, tz) === today ? fmtTime(clock.started_at, tz) : fmtDateTime(clock.started_at, tz)}${clock.location === 'office' ? '' : `, ${LOCATION_LABELS[clock.location]}`}`,
+      working: clock && `seit ${toISODate(clock.started_at, tz) === today ? fmtTime(clock.started_at, tz) : fmtDateTime(clock.started_at, tz)}${clock.location === 'office' ? '' : `, ${placeLabel(clock.location)}`}`,
       expected: shift && `ab ${shift.start}`,
       away: null,
       done: last && `bis ${fmtTime(last, tz)}`,

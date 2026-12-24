@@ -15,6 +15,7 @@ import { ensureSnapshot, evaluateMonth, evaluateUserMonth } from './period';
 import { approvePeriod, laterClosedMonths, reopenPeriod } from './periods';
 import { getEntry, isFrozenStatus, isLockedStatus, listPeriodsBetween, type AbsenceRow, type EntryRow, type PeriodRow } from './repo';
 import { monthKey, snapshotDifferences, termsOf, type SnapshotDifference } from './snapshot';
+import { placeFor } from './places';
 import { assertCanManage, assertProject } from './team';
 import { breakKey, breakTimes } from '@/domain/breaks';
 import { addDays, weekStart } from '@/domain/time';
@@ -78,6 +79,7 @@ export async function requestCorrection(db: DbClient, s: Session, actor: AuditAc
       if (!startAt && b.entry.durationMinutes == null) throw new ApiError(400, 'Bitte Beginn/Ende oder eine Dauer angeben.');
       if (startAt && !endAt) throw new ApiError(400, 'Bitte ein Ende angeben.');
       await assertProject(c, s.org.id, b.entry.projectId);
+      b.entry.location = placeFor(s.org, b.entry.location, booked?.location);
       // the same breaks as when the request is taken over, so that it can be
       const { breakMinutes, breaks } = booked ? breaksAfter(booked, b.entry, startAt, endAt, tz) : toBreaks(b.entry, startAt, endAt, tz);
       change = { ...entryChange(b.entry), breakMinutes, breaks: breakTimes(breaks, tz) };
@@ -262,10 +264,10 @@ async function change(c: DbClient, s: Session, actor: AuditActor, row: Correctio
   const tz = s.org.time_zone;
   switch (row.action) {
     case 'entry_create':
-      await createEntry(c, s, actor, { ...row.change, userId: row.user_id }, tz);
+      await createEntry(c, s, actor, { ...row.change, userId: row.user_id }, tz, true);
       return;
     case 'entry_update':
-      await patchEntry(c, s, actor, row.target_id!, row.change, tz);
+      await patchEntry(c, s, actor, row.target_id!, row.change, tz, true);
       return;
     case 'entry_delete':
       return removeEntry(c, s, actor, row.target_id!);

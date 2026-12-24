@@ -47,6 +47,8 @@ const ACTION_LABELS: Record<string, string> = {
   'project.create': 'Projekt angelegt',
   'project.update': 'Projekt geändert',
   'org.update': 'Einstellungen geändert',
+  'org.places': 'Arbeitsorte geändert',
+  'tablet.place': 'Ort eines Tablets geändert',
   'export.journal': 'PDF-Export',
   'export.inspection': 'Prüfmappe erstellt',
   'export.xlsx': 'Excel-Export',

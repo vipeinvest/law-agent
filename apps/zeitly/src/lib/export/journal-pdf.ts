@@ -2,7 +2,7 @@ import 'server-only';
 import { PDFDocument, rgb, type PDFFont, type PDFPage } from 'pdf-lib';
 import { contractsBetween } from '@/domain/contract';
 import { formatMinutes, toISODate } from '@/domain/time';
-import { absenceLabel, fmtBreaks, fmtDate, fmtDateTime, fmtMonth, LOCATION_LABELS, TYPE_LABELS, WEEKDAYS_SHORT } from '../format';
+import { absenceLabel, fmtBreaks, fmtDate, fmtDateTime, fmtMonth, placeLabel, TYPE_LABELS, WEEKDAYS_SHORT } from '../format';
 import { hexToRgb } from '../org';
 import type { EvaluatedPeriod } from '../period';
 import { submittedLabel } from './common';
@@ -109,7 +109,7 @@ function renderEmployee(doc: PDFDocument, font: PDFFont, bold: PDFFont, input: E
         end: e.endAt ? clockTime(e.endAt, tz) : e.startAt ? 'offen' : '',
         pause: e.breakMinutes ? String(e.breakMinutes) : '',
         net: formatMinutes(net),
-        kind: `${e.type !== 'work' ? TYPE_LABELS[e.type] + ' · ' : ''}${LOCATION_LABELS[e.location]}`,
+        kind: `${e.type !== 'work' ? TYPE_LABELS[e.type] + ' · ' : ''}${placeLabel(e.location)}`,
         note: [proj, e.note].filter(Boolean).join(' · '),
         breaks: e.breaks?.length ? fmtBreaks(e, tz) : undefined,
       });
@@ -121,7 +121,8 @@ function renderEmployee(doc: PDFDocument, font: PDFFont, bold: PDFFont, input: E
     if (rows.length === 0) rows.push({ start: '', end: '', pause: '', net: d.workedMinutes ? formatMinutes(d.workedMinutes) : '', kind: labelParts.join(', '), note: '' });
     else if (labelParts.length) rows[0].kind = `${labelParts.join(', ')} · ${rows[0].kind}`;
     const lineH = 11;
-    const height = rows.reduce((sum, r) => sum + lineH + (r.breaks ? 9 : 0), 0);
+    const kinds = rows.map((r) => wrap(font, 7.5, r.kind, cols[7].w));
+    const height = rows.reduce((sum, r, i) => sum + lineH + (kinds[i].length - 1) * 9 + (r.breaks ? 9 : 0), 0);
     ensure(ctx, height + 4);
     if (ctx.y === A4[1] - 50) drawHead();
     const weekend = d.weekday >= 6;
@@ -137,8 +138,11 @@ function renderEmployee(doc: PDFDocument, font: PDFFont, bold: PDFFont, input: E
       text(ctx, r.end, cols[2].x, 8);
       text(ctx, r.pause, cols[3].x + cols[3].w, 8, { align: 'right' });
       text(ctx, r.net, cols[4].x + cols[4].w, 8, { align: 'right' });
-      text(ctx, r.kind, cols[7].x, 7.5, { maxWidth: cols[7].w });
       text(ctx, r.note, cols[8].x, 7.5, { maxWidth: cols[8].w, color: [0.3, 0.3, 0.3] });
+      kinds[i].forEach((line, k) => {
+        if (k) ctx.y -= 9;
+        text(ctx, line, cols[7].x, 7.5);
+      });
       ctx.y -= lineH;
       if (r.breaks) {
         text(ctx, r.breaks, cols[1].x, 7, { color: [0.35, 0.35, 0.35], maxWidth: 440 });

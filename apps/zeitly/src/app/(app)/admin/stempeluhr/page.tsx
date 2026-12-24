@@ -6,6 +6,9 @@ import { clockPeople, listTablets } from '@/lib/tablet';
 import { Card, PageHeader } from '@/components/ui';
 import { PinTable } from './PinTable';
 import { Tablets } from './Tablets';
+import { currentPlace } from '@/domain/places';
+import { orgPlaces } from '@/lib/places';
+import { PlacesProvider } from '@/components/places';
 
 export const dynamic = 'force-dynamic';
 
@@ -19,7 +22,9 @@ export default async function TabletAdminPage() {
     <div className="space-y-4">
       <PageHeader title="Stempeluhr am Tablet" subtitle="Ein Gerät für alle: Name antippen, PIN eingeben, stempeln. Ohne E-Mail-Adresse und ohne eigenes Handy." />
       <Card title="Tablets">
-        <Tablets url={`${env.appUrl}/stempeluhr`} tablets={tablets.map((t) => ({ id: t.id, name: t.name, paired: !!t.paired_at, seen: t.last_seen_at ? fmtDateTime(t.last_seen_at, tz) : null }))} />
+        <PlacesProvider places={orgPlaces(s.org)}>
+          <Tablets url={`${env.appUrl}/stempeluhr`} tablets={tablets.map((t) => ({ id: t.id, name: t.name, paired: !!t.paired_at, seen: t.last_seen_at ? fmtDateTime(t.last_seen_at, tz) : null, location: t.location && currentPlace(orgPlaces(s.org), t.location) }))} />
+        </PlacesProvider>
       </Card>
       <Card title="PINs">
         <PinTable people={people} />

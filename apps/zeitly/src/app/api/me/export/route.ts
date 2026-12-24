@@ -9,7 +9,7 @@ import { fileSafe } from '@/lib/export/common';
 import { correctionText, listCorrections } from '@/lib/correction-store';
 import { withKnownBreaks, type EntryRow } from '@/lib/repo';
 import { listVacationBookings } from '@/lib/vacation';
-import { fmtDate, LOCATION_LABELS, TYPE_LABELS, ABSENCE_LABELS, CORRECTION_LABELS } from '@/lib/format';
+import { fmtDate, placeLabel, TYPE_LABELS, ABSENCE_LABELS, CORRECTION_LABELS } from '@/lib/format';
 
 export const dynamic = 'force-dynamic';
 
@@ -40,7 +40,7 @@ export const GET = handler(async (req) => {
   w1.columns = ['Datum', 'Beginn', 'Ende', 'Pause min', 'Pause von–bis', 'Dauer min', 'Art', 'Ort', 'Notiz', 'Quelle', 'Status'].map((h) => ({ header: h, width: 14 }));
   const tz = s.org.time_zone;
   const t = (v: unknown) => (v ? new Intl.DateTimeFormat('de-AT', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: tz }).format(new Date(String(v))) : '');
-  for (const r of entries.rows as unknown as Record<string, unknown>[]) w1.addRow([fmtDate(String(r.date)), t(r.start_at), t(r.end_at), r.break_minutes, breakKey(breakTimes(r.breaks as Break[] | null, tz)), r.duration_minutes ?? '', TYPE_LABELS[String(r.type)], LOCATION_LABELS[String(r.location)], r.note ?? '', r.source, r.status]);
+  for (const r of entries.rows as unknown as Record<string, unknown>[]) w1.addRow([fmtDate(String(r.date)), t(r.start_at), t(r.end_at), r.break_minutes, breakKey(breakTimes(r.breaks as Break[] | null, tz)), r.duration_minutes ?? '', TYPE_LABELS[String(r.type)], placeLabel(String(r.location)), r.note ?? '', r.source, r.status]);
   const w2 = wb.addWorksheet('Abwesenheiten');
   w2.columns = ['Von', 'Bis', 'Art', 'Halber Tag', 'Status', 'Notiz'].map((h) => ({ header: h, width: 16 }));
   for (const r of absences.rows as Record<string, unknown>[]) w2.addRow([fmtDate(String(r.date_from)), fmtDate(String(r.date_to)), ABSENCE_LABELS[String(r.type)], r.half_day ? 'ja' : '', r.status, r.note ?? '']);

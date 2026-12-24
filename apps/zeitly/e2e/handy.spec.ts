@@ -1196,3 +1196,100 @@ test.describe('shared tablet', () => {
       await owner.close();
     });
 });
+
+test.describe('places of work', () => {
+  test('admin names a place, a person clocks in there and finds it in the week', async ({ browser }) => {
+    const name = `Halle ${process.pid}-${++seq}`;
+    const person = await createPerson(browser, 'Olga Ort');
+    const owner = await ownerContext(browser);
+    const admin = await owner.newPage();
+    await admin.goto('/admin/einstellungen');
+    await admin.waitForLoadState('networkidle');
+    await admin.getByRole('button', { name: 'Ort hinzufügen' }).click();
+    await admin.getByLabel(/^Eigener Ort/).last().fill(name);
+    await admin.getByRole('button', { name: 'Arbeitsorte speichern' }).click();
+    await expect(admin.getByText('Arbeitsorte gespeichert.')).toBeVisible();
+
+    const ctx = await browser.newContext({ extraHTTPHeaders: HEADERS, viewport: { width: 360, height: 740 } });
+    const page = await ctx.newPage();
+    await login(page, person.email);
+    await page.waitForLoadState('networkidle');
+    const place = page.getByLabel('Arbeitsort'); // a list as soon as the buttons would not fit
+    if (await place.count()) await place.selectOption({ label: name });
+    else await page.getByRole('button', { name }).click();
+    await page.getByTestId('timer-start').click();
+    await expect(page.getByTestId('timer-stop')).toBeVisible();
+    const timer = await (await page.request.get('/api/timer')).json();
+    expect(timer.location).toBe(`site:${name}`);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+    await page.request.post('/api/timer', { data: { action: 'discard' } });
+
+    await page.request.post('/api/entries', { data: { date: today, start: '00:00', end: '00:01', breakMinutes: 0, location: `site:${name}` } });
+    await page.goto('/app/woche');
+    await expect(page.getByText(name)).toBeVisible();
+    // the next booking starts with the same place
+    await page.goto('/app');
+    await page.waitForLoadState('networkidle');
+    if (await place.count()) await expect(place).toHaveValue(`site:${name}`);
+    else await expect(page.getByRole('button', { name })).toHaveAttribute('aria-pressed', 'true');
+
+    await admin.getByRole('button', { name: `${name} entfernen` }).click();
+    await admin.getByRole('button', { name: 'Arbeitsorte speichern' }).click();
+    await expect(admin.getByText('Arbeitsorte gespeichert.')).toBeVisible();
+    await page.goto('/app/woche');
+    await expect(page.getByText(name)).toBeVisible();
+    await ctx.close();
+    await owner.close();
+  });
+
+  test('a page opened before a place was renamed or removed shows what is really booked', async ({ browser }) => {
+    const [before, after] = [`Alt ${process.pid}-${++seq}`, `Neu ${process.pid}-${seq}`];
+    const person = await createPerson(browser, 'Vera Veraltet');
+    const owner = await ownerContext(browser);
+    const admin = await owner.newPage();
+    const open = async () => {
+      await admin.goto('/admin/einstellungen');
+      await admin.waitForLoadState('networkidle');
+    };
+    const save = async () => {
+      await admin.getByRole('button', { name: 'Arbeitsorte speichern' }).click();
+      await expect(admin.getByText('Arbeitsorte gespeichert.')).toBeVisible();
+    };
+    await open();
+    await admin.getByRole('button', { name: 'Ort hinzufügen' }).click();
+    const field = admin.getByLabel(/^Eigener Ort/).last();
+    await field.fill(before);
+    await save();
+
+    const ctx = await browser.newContext({ extraHTTPHeaders: HEADERS, viewport: { width: 390, height: 844 } });
+    const page = await ctx.newPage();
+    await login(page, person.email);
+    await page.waitForLoadState('networkidle');
+    const list = page.getByLabel('Arbeitsort');
+    const pick = async (name: string) => ((await list.count()) ? list.selectOption({ label: name }) : page.getByRole('button', { name }).click());
+    const chosen = async (name: string) => ((await list.count()) ? expect(list.locator('option:checked')).toHaveText(name) : expect(page.locator('button[aria-pressed="true"]').filter({ hasText: name })).toBeVisible());
+    await pick(before);
+
+    await field.fill('');
+    await admin.getByRole('button', { name: 'Arbeitsorte speichern' }).click();
+    await expect(admin.getByText(`Bitte „${before}“ einen Namen geben oder den Ort entfernen.`)).toBeVisible();
+    await field.fill(after);
+    await save();
+    await page.getByTestId('timer-start').click();
+    await expect(page.getByText(`Gebucht wird „${after}“`)).toBeVisible();
+    await chosen(after);
+
+    await pick('Büro');
+    await expect.poll(async () => (await (await page.request.get('/api/timer')).json()).location).toBe('office');
+    await admin.getByRole('button', { name: `${after} entfernen` }).click();
+    await save();
+    await pick(after);
+    await expect(page.getByText(`Den Arbeitsort „${after}“ gibt es nicht mehr. Bitte einen anderen wählen.`)).toBeVisible();
+    await chosen('Büro');
+    await page.getByRole('link', { name: 'Woche' }).first().click();
+    await expect(page.getByTestId('queue-failed')).toContainText('Die Arbeitszeit ist davon nicht betroffen.');
+    await page.request.post('/api/timer', { data: { action: 'discard' } });
+    await ctx.close();
+    await owner.close();
+  });
+});

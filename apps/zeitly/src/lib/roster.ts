@@ -8,6 +8,7 @@ import { orgRules, userEmployment, type OrgRow, type UserRow } from './org';
 import { getTimer, insertEntry, isLockedStatus, listAbsences, listEntries, listOrgAbsences, listPeriodsBetween, listUsers, recordsTime, visibleUsers, type AbsenceRow, type EntryRow } from './repo';
 import { listPendingShifts, listPublishedShifts, listShifts, shiftVersion, type ShiftRow, type ShiftVersion } from './repo-v2';
 import { assertRangeEditable, editRanges, inTx, lockedError, lockedMonths, lockUsers, withUserLock } from './locks';
+import { orgPlaces, placeFor } from './places';
 import { assertCanManage, assertProject, plannedPeople } from './team';
 import { evaluatePeriod } from '@/domain/rules';
 import type { EntryLocation, TimeEntry, Violation } from '@/domain/types';
@@ -16,9 +17,10 @@ import { addDays, isoWeekday, isoWeekKey, localDateTimeToInstant, minutesBetween
 import { escapeHtml, layout, sendMail } from './mail';
 import { trialOf } from './trial';
 import { env } from './env';
-import { ABSENCE_LABELS, fmtDate, LOCATION_LABELS, WEEKDAYS_SHORT } from './format';
+import { ABSENCE_LABELS, fmtDate, placeLabel, WEEKDAYS_SHORT } from './format';
 
 import { clockTime, isoDate } from '@/domain/fields';
+import { currentPlace, placeSchema } from '@/domain/places';
 
 export const shiftSchema = z.object({
   id: z.string().uuid().optional(),
@@ -27,7 +29,7 @@ export const shiftSchema = z.object({
   start: clockTime,
   end: clockTime,
   breakMinutes: z.number().int().min(0).max(600).default(30),
-  location: z.enum(['office', 'remote', 'field']).default('office'),
+  location: placeSchema.default('office'),
   projectId: z.string().uuid().nullable().optional(),
   note: z.string().max(300).nullable().optional(),
 });
@@ -59,8 +61,9 @@ export async function upsertShift(db: DbClient, s: Session, actor: AuditActor, i
       if (!before) throw new ApiError(404, 'Schicht nicht gefunden.');
       await assertRangeEditable(c, s, before.user_id, before.date, before.date, 'other');
       await assertRangeEditable(c, s, target.userId, target.from, target.to, 'other');
+      const location = placeFor(s.org, input.location, before.location);
       const known = knownVersion(before);
-      const next: ShiftVersion = { userId: input.userId, date: input.date, start: input.start, end: input.end, breakMinutes: input.breakMinutes, location: input.location, projectId: input.projectId ?? null, note: input.note || null };
+      const next: ShiftVersion = { userId: input.userId, date: input.date, start: input.start, end: input.end, breakMinutes: input.breakMinutes, location, projectId: input.projectId ?? null, note: input.note || null };
       // back to what employees know: nothing is left to publish
       const unchanged = !!known && sameVersion(known, next);
       const { rows } = await c.query<ShiftRow>(`update zt_shifts set user_id = $3, date = $4, start_time = $5, end_time = $6, break_minutes = $7, location = $8, project_id = $9, note = $10, status = $11, published = $12, removed = false, updated_at = now() where org_id = $1 and id = $2 returning *`, [s.org.id, input.id, next.userId, next.date, next.start, next.end, next.breakMinutes, next.location, next.projectId, next.note, unchanged ? 'published' : 'draft', unchanged || !known ? null : JSON.stringify(known)]);
@@ -68,8 +71,9 @@ export async function upsertShift(db: DbClient, s: Session, actor: AuditActor, i
       return rows[0];
     });
   }
+  const location = placeFor(s.org, input.location);
   return editRanges(db, s, [target], async (c) => {
-    const { rows } = await c.query<ShiftRow>(`insert into zt_shifts (org_id, user_id, date, start_time, end_time, break_minutes, location, project_id, note, created_by) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) returning *`, [s.org.id, input.userId, input.date, input.start, input.end, input.breakMinutes, input.location, input.projectId ?? null, input.note || null, s.user.id]);
+    const { rows } = await c.query<ShiftRow>(`insert into zt_shifts (org_id, user_id, date, start_time, end_time, break_minutes, location, project_id, note, created_by) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) returning *`, [s.org.id, input.userId, input.date, input.start, input.end, input.breakMinutes, location, input.projectId ?? null, input.note || null, s.user.id]);
     await audit(c, actor, s.org.id, 'shift.create', 'shift', rows[0].id, null, rows[0]);
     return rows[0];
   }, 'other');
@@ -166,7 +170,7 @@ export async function copyWeek(db: DbClient, s: Session, actor: AuditActor, from
     const left = { absent: wanted.length - working.length, holiday: working.length - chosen.length };
     const { open, locked } = await splitByLock(c, s, chosen);
     for (const sh of open) {
-      await c.query(`insert into zt_shifts (org_id, user_id, date, start_time, end_time, break_minutes, location, project_id, note, created_by) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`, [s.org.id, sh.user_id, sh.date, sh.start_time, sh.end_time, sh.break_minutes, sh.location, sh.project_id, sh.note, s.user.id]);
+      await c.query(`insert into zt_shifts (org_id, user_id, date, start_time, end_time, break_minutes, location, project_id, note, created_by) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`, [s.org.id, sh.user_id, sh.date, sh.start_time, sh.end_time, sh.break_minutes, currentPlace(orgPlaces(s.org), sh.location) ?? sh.location, sh.project_id, sh.note, s.user.id]);
     }
     await audit(c, actor, s.org.id, 'shift.copy_week', 'shift', null, null, { fromMonday, toMonday, copied: open.length, locked, ...left });
     return { copied: open.length, locked, ...left };
@@ -288,7 +292,7 @@ export async function publishWeek(db: DbClient, s: Session, actor: AuditActor, m
 }
 
 function shiftLine(x: ShiftRow): string {
-  return `${WEEKDAYS_SHORT[isoWeekday(x.date) - 1]} ${fmtDate(x.date, { year: false })}  ${x.start_time}–${x.end_time}  Pause ${x.break_minutes} min  ${LOCATION_LABELS[x.location]}${x.note ? '  · ' + x.note : ''}`;
+  return `${WEEKDAYS_SHORT[isoWeekday(x.date) - 1]} ${fmtDate(x.date, { year: false })}  ${x.start_time}–${x.end_time}  Pause ${x.break_minutes} min  ${placeLabel(x.location)}${x.note ? '  · ' + x.note : ''}`;
 }
 
 /** `before`: lines of the plan the person knew. No mail when nothing changed for them. */
@@ -324,7 +328,7 @@ export async function adoptPlan(db: DbClient, s: Session, actor: AuditActor, fro
     // all or nothing: either every day of the range can still be booked or none is
     for (const { sh } of due) await assertRangeEditable(c, s, userId, sh.date, sh.date);
     for (const { sh, startAt, endAt } of due) {
-      const row = await insertEntry(c, s.org.id, userId, s.user.id, { date: sh.date, startAt, endAt, breakMinutes: sh.break_minutes, durationMinutes: null, type: 'work', location: sh.location, projectId: sh.project_id, note: sh.note ? `Plan: ${sh.note}` : 'wie geplant', source: 'plan' });
+      const row = await insertEntry(c, s.org.id, userId, s.user.id, { date: sh.date, startAt, endAt, breakMinutes: sh.break_minutes, durationMinutes: null, type: 'work', location: currentPlace(orgPlaces(s.org), sh.location) ?? sh.location, projectId: sh.project_id, note: sh.note ? `Plan: ${sh.note}` : 'wie geplant', source: 'plan' });
       await c.query(`update zt_shifts set adopted_entry_id = $2 where id = $1`, [sh.id, row.id]);
       await audit(c, actor, s.org.id, 'plan.adopt', 'time_entry', row.id, null, { shiftId: sh.id, date: sh.date, minutes: minutesBetween(startAt, endAt) - sh.break_minutes });
     }
@@ -477,7 +481,7 @@ async function adoptForOrg(db: DbClient, org: OrgRow): Promise<number> {
       for (const { sh, startAt, endAt } of (await dueShifts(c, org, u.id, from, to, true)).due) {
         const [period] = await listPeriodsBetween(c, org.id, u.id, sh.date, sh.date);
         if (isLockedStatus(period?.status)) continue;
-        const row = await insertEntry(c, org.id, u.id, null, { date: sh.date, startAt, endAt, breakMinutes: sh.break_minutes, durationMinutes: null, type: 'work', location: sh.location, projectId: sh.project_id, note: sh.note ? `Plan (automatisch): ${sh.note}` : 'wie geplant (automatisch)', source: 'plan' });
+        const row = await insertEntry(c, org.id, u.id, null, { date: sh.date, startAt, endAt, breakMinutes: sh.break_minutes, durationMinutes: null, type: 'work', location: currentPlace(orgPlaces(org), sh.location) ?? sh.location, projectId: sh.project_id, note: sh.note ? `Plan (automatisch): ${sh.note}` : 'wie geplant (automatisch)', source: 'plan' });
         await c.query(`update zt_shifts set adopted_entry_id = $2 where id = $1`, [sh.id, row.id]);
         await audit(c, { id: null, email: 'system', ip: null }, org.id, 'plan.auto_adopt', 'time_entry', row.id, null, { shiftId: sh.id, date: sh.date, userId: u.id });
         n++;

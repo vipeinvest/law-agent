@@ -6,11 +6,14 @@ import type { CorrectionView } from './CorrectionList';
 import { EntryForm, type EntryFormValue } from './EntryForm';
 import { Badge, SeverityBadge } from './ui';
 import { PlanAdopt } from './PlanAdopt';
-import { absenceLabel, fmtBreaks, fmtDate, fmtH, fmtTime, LOCATION_LABELS, TYPE_LABELS, WEEKDAYS_SHORT } from '@/lib/format';
+import { absenceLabel, fmtBreaks, fmtDate, fmtH, fmtTime, placeLabel, TYPE_LABELS, WEEKDAYS_SHORT } from '@/lib/format';
 import { breakTimes } from '@/domain/breaks';
 import { formatMinutes } from '@/domain/time';
 import type { Break } from '@/domain/types';
 import { balanceOf } from '@/domain/workday';
+import { usePlaces } from '@/components/places';
+import { suggestedPlace } from '@/domain/places';
+import type { EntryLocation } from '@/domain/types';
 
 export interface DayView {
   date: string;
@@ -27,7 +30,7 @@ export interface DayView {
   absencePortion?: number;
   beforeAccount?: true;
   absences?: Array<{ type: string; portion: number }>;
-  entries: Array<{ id: string; startAt: string | null; endAt: string | null; breakMinutes: number; breaks?: Break[] | null; durationMinutes: number | null; type: 'work' | 'travel' | 'oncall'; location: 'office' | 'remote' | 'field'; projectId: string | null; note: string | null; source: string }>;
+  entries: Array<{ id: string; startAt: string | null; endAt: string | null; breakMinutes: number; breaks?: Break[] | null; durationMinutes: number | null; type: 'work' | 'travel' | 'oncall'; location: EntryLocation; projectId: string | null; note: string | null; source: string }>;
   violations: Array<{ code: string; severity: 'error' | 'warn' | 'info'; message: string }>;
 }
 
@@ -35,7 +38,7 @@ export interface PlanDayView {
   start: string;
   end: string;
   breakMinutes: number;
-  location: 'office' | 'remote' | 'field';
+  location: EntryLocation;
   note: string | null;
   adopted: boolean;
   adoptable: boolean;
@@ -44,6 +47,8 @@ export interface PlanDayView {
 
 export function DayList({ days, projects, recordMode, timeZone, locked, lockedMonths, today, userId, compact, plan, corrections, ask }: { days: DayView[]; projects: Array<{ id: string; code: string; name: string; color: string | null }>; recordMode: 'full' | 'duration_only'; timeZone: string; locked?: boolean; /** 'YYYY-MM' of closed months, for lists that span two months */ lockedMonths?: string[]; today: string; userId?: string; compact?: boolean; plan?: Record<string, PlanDayView[]>; /** Requests waiting for a decision */ corrections?: CorrectionView[]; /** Offer to ask for a change on closed days */ ask?: boolean }) {
   const [editing, setEditing] = useState<EntryFormValue | null>(null);
+  const places = usePlaces();
+  const workedAt = days.flatMap((d) => d.entries).filter((e) => e.type === 'work').map((e) => e.location).reverse();
   const toTime = (iso: string) => new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone }).format(new Date(iso));
 
   return (
@@ -86,7 +91,7 @@ export function DayList({ days, projects, recordMode, timeZone, locked, lockedMo
               <div className="flex items-center gap-2 shrink-0">
                 {(d.isWorkDay || d.workedMinutes > 0) && !isFuture && !d.beforeAccount && <span className={clsx('text-sm font-semibold tabular-nums', diff < 0 ? 'text-red-700' : diff > 0 ? 'text-emerald-700' : 'text-muted')}>{formatMinutes(diff, { sign: true })}</span>}
                 {editable && !isFuture && (
-                  <button className="btn-ghost btn-sm" aria-label={dayLocked ? 'Fehlende Buchung beantragen' : 'Buchung hinzufügen'} onClick={() => setEditing({ date: d.date, start: '', end: '', breakMinutes: 0, durationMinutes: null, type: 'work', location: 'office', projectId: null, note: '' })}>
+                  <button className="btn-ghost btn-sm" aria-label={dayLocked ? 'Fehlende Buchung beantragen' : 'Buchung hinzufügen'} onClick={() => setEditing({ date: d.date, start: '', end: '', breakMinutes: 0, durationMinutes: null, type: 'work', location: suggestedPlace(places, shifts[0]?.location, workedAt), projectId: null, note: '' })}>
                     <Plus className="w-4 h-4" />
                   </button>
                 )}
@@ -95,7 +100,7 @@ export function DayList({ days, projects, recordMode, timeZone, locked, lockedMo
             {shifts.map((pl) => (
               <div key={pl.start} className={clsx('mt-2 flex items-center justify-between gap-2 rounded-lg px-3 py-1.5 text-xs', pl.adopted || pl.absent ? 'bg-gray-50 text-muted' : 'bg-brand-soft text-brand')} data-testid="plan-line">
                 <span className="tabular-nums">
-                  <span className="font-semibold">Plan</span> {pl.start} – {pl.end} · {LOCATION_LABELS[pl.location]}
+                  <span className="font-semibold">Plan</span> {pl.start} – {pl.end} · {placeLabel(pl.location)}
                   {pl.breakMinutes > 0 && ` · Pause ${pl.breakMinutes} min`}
                   {pl.note && ` · ${pl.note}`}
                   {pl.adopted && ' · gebucht'}
@@ -115,7 +120,7 @@ export function DayList({ days, projects, recordMode, timeZone, locked, lockedMo
                         <span className="text-muted">
                           {' '}
                           · {e.type !== 'work' ? TYPE_LABELS[e.type] + ' · ' : ''}
-                          {LOCATION_LABELS[e.location]}
+                          {placeLabel(e.location)}
                           {e.breakMinutes > 0 && ` · ${fmtBreaks(e, timeZone)}`}
                         </span>
                         {proj && (

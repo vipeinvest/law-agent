@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
-import { Briefcase, Car, Coffee, Home, MapPin, Pause, Play, Square } from 'lucide-react';
+import { Briefcase, Building2, Car, Coffee, Home, MapPin, Pause, Play, Square } from 'lucide-react';
 import clsx from 'clsx';
 import { DurationInput, durationToBook } from '@/components/HourInputs';
 import { useQueue } from '@/components/QueuePanel';
@@ -9,6 +9,9 @@ import { addDays, formatMinutes, localDateTimeToInstant, toISODate } from '@/dom
 import { clockEnd, clockSeconds, maxClockMinutes, replay, toClock, type Clock, type ServerClock, type TimerAction } from '@/lib/clock';
 import { fmtDate, fmtTime } from '@/lib/format';
 import { deviceQueue } from '@/lib/offline-queue';
+import { usePlaces } from '@/components/places';
+import { placeKind, placeLabel, siteName } from '@/domain/places';
+import type { EntryLocation } from '@/domain/types';
 
 interface Project {
   id: string;
@@ -17,13 +20,39 @@ interface Project {
   color: string | null;
 }
 
-const LOCATIONS = [
-  { key: 'office', label: 'Büro', Icon: Briefcase },
-  { key: 'remote', label: 'Telearbeit', Icon: Home },
-  { key: 'field', label: 'Außendienst', Icon: MapPin },
-] as const;
+/** Up to this many places fit as buttons; more of them go into a list. */
+const AS_BUTTONS = 5;
+const ICONS = { office: Briefcase, remote: Home, field: MapPin } as const;
+const iconOf = (l: EntryLocation) => (siteName(l) === null ? ICONS[placeKind(l)] : Building2);
 
-export function TimerCard({ userId, timeZone, initial, projects, recordMode, todayDate, hints, workedTodayMinutes }: { userId: string; timeZone: string; initial: ServerClock; projects: Project[]; recordMode: 'full' | 'duration_only'; todayDate: string; hints: string[]; workedTodayMinutes: number }) {
+function PlacePicker({ value, onPick }: { value: EntryLocation; onPick: (l: EntryLocation) => void }) {
+  const { list } = usePlaces();
+  const offered = list.includes(value) ? list : [...list, value];
+  if (offered.length > AS_BUTTONS)
+    return (
+      <select className="input btn-sm w-auto max-w-full" value={value} onChange={(e) => onPick(e.target.value as EntryLocation)} aria-label="Arbeitsort">
+        {offered.map((l) => (
+          <option key={l} value={l}>
+            {placeLabel(l)}
+          </option>
+        ))}
+      </select>
+    );
+  return (
+    <>
+      {offered.map((l) => {
+        const Icon = iconOf(l);
+        return (
+          <button key={l} type="button" onClick={() => onPick(l)} className={clsx('btn btn-sm max-w-full', value === l ? 'btn-secondary' : 'btn-ghost border border-line')} aria-pressed={value === l}>
+            <Icon className="w-4 h-4 shrink-0" /> <span className="truncate">{placeLabel(l)}</span>
+          </button>
+        );
+      })}
+    </>
+  );
+}
+
+export function TimerCard({ userId, timeZone, initial, projects, recordMode, todayDate, hints, workedTodayMinutes, place }: { userId: string; timeZone: string; initial: ServerClock; projects: Project[]; recordMode: 'full' | 'duration_only'; todayDate: string; hints: string[]; workedTodayMinutes: number; /** most likely place, chosen beforehand */ place: EntryLocation }) {
   const router = useRouter();
   const queue = useQueue();
   // The page may come from the offline cache, so the newest server state known to the device counts, plus what still waits for transfer.
@@ -35,12 +64,13 @@ export function TimerCard({ userId, timeZone, initial, projects, recordMode, tod
   const [now, setNow] = useState(() => Date.now());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [location, setLocation] = useState<Clock['location']>(clock.location);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [location, setLocation] = useState<EntryLocation>(clock.startedAt ? clock.location : place);
   const [type, setType] = useState<Clock['type']>(clock.type);
   const [projectId, setProjectId] = useState<string | null>(clock.projectId);
   const [note, setNote] = useState(clock.note ?? '');
   const [end, setEnd] = useState('');
-  const [quick, setQuick] = useState({ duration: '', location: guessLocation(), projectId: '' });
+  const [quick, setQuick] = useState({ duration: '', location: place, projectId: '' });
 
   useEffect(() => {
     const tick = window.setInterval(() => setNow(Date.now()), 1000);
@@ -50,12 +80,15 @@ export function TimerCard({ userId, timeZone, initial, projects, recordMode, tod
   // another clock than before (offline copy replayed, started on another device): show its details
   useEffect(() => {
     if (!clock.startedAt) return;
-    setLocation(clock.location);
     setType(clock.type);
     setProjectId(clock.projectId);
     setNote(clock.note ?? '');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [clock.startedAt]);
+  // also after a change that the server refused, or when it knows the place under another name
+  useEffect(() => {
+    if (clock.startedAt) setLocation(clock.location);
+  }, [clock.startedAt, clock.location]);
 
   // a refusal that arrives when this card is gone, or disappears with it, is listed by the queue instead
   const onScreen = useRef(true);
@@ -75,9 +108,12 @@ export function TimerCard({ userId, timeZone, initial, projects, recordMode, tod
 
   async function act(body: TimerAction) {
     setError(null);
+    setNotice(null);
     const startedAt = body.action === 'start' ? undefined : (clock.startedAt ?? undefined);
     const res = await deviceQueue().act(userId, { ...body, at: new Date().toISOString(), startedAt }, () => onScreen.current && document.visibilityState === 'visible');
     if (res.status === 'refused') setError(res.message);
+    const booked = deviceQueue().snapshot().clock;
+    if (res.status === 'sent' && body.location && booked?.userId === userId && booked.state.running && booked.state.location !== body.location) setNotice(`„${placeLabel(body.location)}“ gibt es nicht mehr. Gebucht wird „${placeLabel(booked.state.location)}“, du kannst den Ort hier ändern.`);
     if (res.status !== 'waiting') router.refresh();
   }
   /** Start, Stopp and Pause wait for the answer; details of the running clock are sent alongside. */
@@ -145,11 +181,7 @@ export function TimerCard({ userId, timeZone, initial, projects, recordMode, tod
           </button>
         </form>
         <div className="flex gap-2 mt-3 flex-wrap">
-          {LOCATIONS.map((l) => (
-            <button key={l.key} type="button" onClick={() => setQuick({ ...quick, location: l.key })} className={clsx('btn btn-sm', quick.location === l.key ? 'btn-secondary' : 'btn-ghost border border-line')}>
-              <l.Icon className="w-4 h-4" /> {l.label}
-            </button>
-          ))}
+          <PlacePicker value={quick.location} onPick={(location) => setQuick({ ...quick, location })} />
           <select className="input btn-sm max-w-[200px]" value={quick.projectId} onChange={(e) => setQuick({ ...quick, projectId: e.target.value })} aria-label="Projekt">
             <option value="">Kein Projekt</option>
             {projects.map((p) => (
@@ -237,20 +269,13 @@ export function TimerCard({ userId, timeZone, initial, projects, recordMode, tod
       </div>
 
       <div className="mt-4 flex flex-wrap gap-2">
-        {LOCATIONS.map((l) => (
-          <button
-            key={l.key}
-            type="button"
-            onClick={() => {
-              setLocation(l.key);
-              if (clock.running) act({ action: 'update', location: l.key });
-            }}
-            className={clsx('btn btn-sm', location === l.key ? 'btn-secondary' : 'btn-ghost border border-line')}
-            aria-pressed={location === l.key}
-          >
-            <l.Icon className="w-4 h-4" /> {l.label}
-          </button>
-        ))}
+        <PlacePicker
+          value={location}
+          onPick={(l) => {
+            setLocation(l);
+            if (clock.running) act({ action: 'update', location: l });
+          }}
+        />
         <button
           type="button"
           onClick={() => {
@@ -285,6 +310,11 @@ export function TimerCard({ userId, timeZone, initial, projects, recordMode, tod
         <input className="input" placeholder="Notiz (optional)" value={note} onChange={(e) => setNote(e.target.value)} onBlur={() => clock.running && note.trim() !== (clock.note ?? '') && act({ action: 'update', note: note.trim() || null })} maxLength={500} />
       </div>
       {error && <p className="text-sm text-red-700 mt-2">{error}</p>}
+      {notice && (
+        <p role="status" className="text-sm mt-2 text-amber-800 bg-amber-50 rounded-lg px-3 py-2">
+          {notice}
+        </p>
+      )}
       {/* the hints belong to the clock as the server knows it */}
       {clock.running === initial.running && hints.map((h, i) => (
         <p key={i} className="text-sm mt-2 text-amber-800 bg-amber-50 rounded-lg px-3 py-2 flex gap-2">
@@ -293,15 +323,4 @@ export function TimerCard({ userId, timeZone, initial, projects, recordMode, tod
       ))}
     </section>
   );
-}
-
-function guessLocation(): 'office' | 'remote' | 'field' {
-  if (typeof window === 'undefined') return 'office';
-  try {
-    const v = window.localStorage.getItem('zt:lastLocation');
-    if (v === 'remote' || v === 'field' || v === 'office') return v;
-  } catch {
-    /* ignore */
-  }
-  return 'office';
 }

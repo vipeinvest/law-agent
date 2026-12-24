@@ -10,7 +10,7 @@ export interface Pin {
   pin: string;
 }
 
-async function call<T>(method: 'POST' | 'DELETE', url: string, body: object): Promise<T | { error: string }> {
+async function call<T>(method: 'POST' | 'PATCH' | 'DELETE', url: string, body: object): Promise<T | { error: string }> {
   const res = await fetch(url, { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null);
   const d = await res?.json().catch(() => null);
   if (res?.ok && d) return d;
@@ -52,7 +52,7 @@ export function PinControl({ userId, since, own }: { userId: string; since: stri
   const [busy, setBusy] = useState(false);
   const [pins, setPins] = useState<Pin[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  async function run(method: 'POST' | 'DELETE') {
+  async function run(method: 'POST' | 'PATCH' | 'DELETE') {
     if (method === 'POST' && since && !confirm('Neue PIN vergeben? Die bisherige gilt dann nicht mehr.')) return;
     if (method === 'DELETE' && !confirm(`PIN entfernen? ${own ? 'Du kannst' : 'Die Person kann'} dann nicht mehr am Tablet stempeln.`)) return;
     setBusy(true);

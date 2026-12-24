@@ -4,7 +4,7 @@ import { contractsBetween } from '@/domain/contract';
 import { entryNetMinutes } from '@/domain/rules';
 import { formatMinutes, isoWeekKey, toISODate } from '@/domain/time';
 import type { DayResult, TimeEntry } from '@/domain/types';
-import { fmtDate, fmtDateTime, fmtMonth, LOCATION_LABELS, WEEKDAYS_SHORT } from '../format';
+import { fmtDate, fmtDateTime, fmtMonth, placeLabel, WEEKDAYS_SHORT } from '../format';
 import { isOpen, modelsOf, specialWork, withoutSheet, type CarriedOver, type Inspection, type InspectionPerson } from '../inspection';
 import { hexToRgb, type OrgRow } from '../org';
 import { monthKey, type EvaluatedPeriod } from '../period';
@@ -244,8 +244,8 @@ function monthSheet(ctx: Ctx, m: EvaluatedPeriod, today: string, week: (d: DayRe
     { k: 'Vermerk', x: cols.remark },
   ];
   band(ctx, head);
-  const days = summary.days.filter((d) => shown(d, today)).map((d) => ({ d, rows: rowsOf(d, m, onBreakSince).map((r) => ({ ...r, remark: r.remark ? wrap(ctx.font, 7.5, r.remark, RIGHT - cols.remark) : [] })) }));
-  const size = (r: { pause: string[]; remark: string[] }) => Math.max(1, r.pause.length, r.remark.length) * 9;
+  const days = summary.days.filter((d) => shown(d, today)).map((d) => ({ d, rows: rowsOf(d, m, onBreakSince).map((r) => ({ ...r, place: r.place ? wrap(ctx.font, 7.5, r.place, cols.remark - cols.place - 4) : [], remark: r.remark ? wrap(ctx.font, 7.5, r.remark, RIGHT - cols.remark) : [] })) }));
+  const size = (r: { pause: string[]; place: string[]; remark: string[] }) => Math.max(1, r.pause.length, r.place.length, r.remark.length) * 9;
   // a month with many bookings moves closer together to stay on one sheet
   const all = days.flatMap((x) => x.rows);
   const gap = Math.max(0.5, Math.min(3, (ctx.y - 50 - TOTALS - all.reduce((sum, r) => sum + size(r), 0)) / all.length));
@@ -267,7 +267,6 @@ function monthSheet(ctx: Ctx, m: EvaluatedPeriod, today: string, week: (d: DayRe
       text(ctx, r.start, cols.start, 8);
       text(ctx, r.end, cols.end, 8);
       text(ctx, r.net, cols.net, 8, { align: 'right' });
-      text(ctx, r.place, cols.place, 8, { maxWidth: 48 });
       if (i === rows.length - 1) {
         if (d.entries.some((e) => e.endAt || !e.startAt)) text(ctx, formatMinutes(d.workedMinutes), cols.day, 8, { align: 'right', bold: true });
         const w = week(d);
@@ -276,6 +275,10 @@ function monthSheet(ctx: Ctx, m: EvaluatedPeriod, today: string, week: (d: DayRe
       for (const [n, line] of r.pause.entries()) {
         ctx.y = y - n * 9;
         text(ctx, line, cols.pause, 8);
+      }
+      for (const [n, line] of r.place.entries()) {
+        ctx.y = y - n * 9;
+        text(ctx, line, cols.place, 7.5);
       }
       for (const [n, line] of r.remark.entries()) {
         ctx.y = y - n * 9;
@@ -322,7 +325,7 @@ function rowsOf(d: DayResult, m: EvaluatedPeriod, onBreakSince: string | null): 
       end: open ? 'offen' : e.endAt ? clockTime(e.endAt, tz) : '–',
       pause: [...pauseLines(e, tz), ...(e.id === 'clock' && onBreakSince ? [`${clockTime(onBreakSince, tz)}–offen`] : [])],
       net: counts && !open ? formatMinutes(entryNetMinutes(e, m.rules)) : '',
-      place: LOCATION_LABELS[e.location],
+      place: placeLabel(e.location),
       remark: e.type === 'travel' ? 'Reisezeit' : e.type === 'oncall' ? 'Rufbereitschaft' : '',
     };
   });
@@ -343,6 +346,6 @@ function specialSheet(ctx: Ctx, list: ReturnType<typeof specialWork>): void {
   for (const w of list) {
     const e = w.entry;
     const time = e.startAt ? `${clockTime(e.startAt, w.timeZone)} – ${e.endAt ? clockTime(e.endAt, w.timeZone) : 'offen'}` : `${formatMinutes(e.durationMinutes ?? 0)} h`;
-    cells(ctx, cols, 8, [fmtDate(w.date), w.day, w.name, time, pauseLines(e, w.timeZone).join(', '), LOCATION_LABELS[e.location], w.work ?? '–']);
+    cells(ctx, cols, 8, [fmtDate(w.date), w.day, w.name, time, pauseLines(e, w.timeZone).join(', '), placeLabel(e.location), w.work ?? '–']);
   }
 }

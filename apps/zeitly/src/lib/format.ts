@@ -83,7 +83,7 @@ export function absenceLabel(d: { absenceType?: string; absencePortion?: number;
   const list = d.absences ?? (d.absenceType ? [{ type: d.absenceType, portion: d.absencePortion ?? 1 }] : []);
   return list.map((a) => ABSENCE_LABELS[a.type] + (a.portion === 0.5 ? ` (${half})` : '')).join(' + ');
 }
-export const LOCATION_LABELS: Record<string, string> = { office: 'Büro', remote: 'Telearbeit', field: 'Außendienst' };
+export { placeLabel } from '@/domain/places';
 export const TYPE_LABELS: Record<string, string> = { work: 'Arbeit', travel: 'Reisezeit', oncall: 'Rufbereitschaft' };
 export const ROLE_LABELS: Record<string, string> = { owner: 'Inhaber:in', admin: 'Admin', manager: 'Vorgesetzte:r', payroll: 'Lohnverrechnung', employee: 'Mitarbeiter:in' };
 export const PERIOD_LABELS: Record<string, string> = { open: 'Offen', submitted: 'Eingereicht', approved: 'Freigegeben', exported: 'Exportiert', reopened: 'Wieder geöffnet' };

@@ -4,7 +4,7 @@ import { hasRole, requireSession } from '@/lib/auth';
 import { evaluateOrgMonth } from '@/lib/export/common';
 import { isLockedStatus, visibleUsers } from '@/lib/repo';
 import { toISODate } from '@/domain/time';
-import { fmtDate, fmtDateTime, fmtH, fmtMonth, fmtTime, LOCATION_LABELS, PERIOD_LABELS } from '@/lib/format';
+import { fmtDate, fmtDateTime, fmtH, fmtMonth, fmtTime, placeLabel, PERIOD_LABELS } from '@/lib/format';
 import { Badge, Card, PageHeader, Stat } from '@/components/ui';
 import { monthDue, prevMonth } from '@/lib/period';
 import { balanceOf } from '@/domain/workday';

@@ -3,22 +3,43 @@ import { useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { Badge, Spinner } from '@/components/ui';
 import { tabletCall } from '@/components/TabletPins';
+import Link from 'next/link';
+import { usePlaces } from '@/components/places';
+import { placeLabel } from '@/domain/places';
+import type { EntryLocation } from '@/domain/types';
 
 interface Row {
   id: string;
   name: string;
   paired: boolean;
   seen: string | null;
+  location: EntryLocation | null;
+}
+
+/** Where the tablet stands; the empty value follows the settings of the company. */
+function TabletPlace({ id, label, value, disabled, onChange }: { id: string; label: string; value: EntryLocation | null; disabled?: boolean; onChange: (l: EntryLocation | null) => void }) {
+  const { list, standard } = usePlaces();
+  return (
+    <select id={id} className="input" aria-label={label} value={value ?? ''} disabled={disabled} onChange={(e) => onChange((e.target.value || null) as EntryLocation | null)}>
+      <option value="">wie voreingestellt ({placeLabel(standard)})</option>
+      {[...list, ...(value && !list.includes(value) ? [value] : [])].map((l) => (
+        <option key={l} value={l}>
+          {placeLabel(l)}
+        </option>
+      ))}
+    </select>
+  );
 }
 
 export function Tablets({ tablets, url }: { tablets: Row[]; url: string }) {
   const router = useRouter();
   const [name, setName] = useState('');
+  const [location, setLocation] = useState<EntryLocation | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [fresh, setFresh] = useState<{ name: string; code: string; minutes: number } | null>(null);
 
-  async function code(t: { id: string; name: string } | { name: string }) {
+  async function code(t: { id: string; name: string } | { name: string; location: EntryLocation | null }) {
     setBusy(true);
     setError(null);
     const d = await tabletCall<{ code: string; minutes: number }>('POST', '/api/admin/tablets', 'id' in t ? { id: t.id } : t);
@@ -26,6 +47,7 @@ export function Tablets({ tablets, url }: { tablets: Row[]; url: string }) {
     if ('error' in d) return setError(d.error);
     setFresh({ ...d, name: t.name });
     setName('');
+    setLocation(null);
     router.refresh();
   }
   async function remove(t: Row) {
@@ -38,12 +60,27 @@ export function Tablets({ tablets, url }: { tablets: Row[]; url: string }) {
     setFresh(null);
     router.refresh();
   }
+  async function place(id: string, l: EntryLocation | null) {
+    setBusy(true);
+    setError(null);
+    const d = await tabletCall('PATCH', '/api/admin/tablets', { id, location: l });
+    setBusy(false);
+    if (typeof d === 'object' && d && 'error' in d) return setError(String(d.error));
+    router.refresh();
+  }
   function add(e: FormEvent) {
     e.preventDefault();
-    code({ name: name.trim() });
+    code({ name: name.trim(), location });
   }
   return (
     <div className="space-y-4 text-sm">
+      <p className="text-muted">
+        Wer hier einstempelt, bucht den Arbeitsort des Tablets. Eigene Orte wie Werkstatt oder Küche legst du in den{' '}
+        <Link href="/admin/einstellungen#arbeitsorte" className="font-medium text-brand underline">
+          Einstellungen
+        </Link>{' '}
+        an.
+      </p>
       {tablets.length > 0 && (
         <ul className="divide-y divide-line">
           {tablets.map((t) => (
@@ -52,7 +89,10 @@ export function Tablets({ tablets, url }: { tablets: Row[]; url: string }) {
                 <span className="font-medium">{t.name}</span> {t.paired ? <Badge tone="green">verbunden</Badge> : <Badge tone="amber">wartet auf den Code</Badge>}
                 {t.seen && <span className="block text-xs text-muted">zuletzt erreichbar {t.seen}</span>}
               </span>
-              <span className="flex gap-2">
+              <span className="flex flex-wrap items-center gap-2">
+                <span className="w-60 max-w-full">
+                  <TabletPlace id={`tab-place-${t.id}`} label={`Arbeitsort für ${t.name}`} value={t.location} disabled={busy} onChange={(l) => place(t.id, l)} />
+                </span>
                 <button className="btn-ghost btn-sm border border-line" onClick={() => code({ id: t.id, name: t.name })} disabled={busy}>
                   Neuer Code
                 </button>
@@ -83,9 +123,15 @@ export function Tablets({ tablets, url }: { tablets: Row[]; url: string }) {
       <form onSubmit={add} className="flex flex-wrap items-end gap-2">
         <div className="flex-1 min-w-[12rem]">
           <label className="label" htmlFor="tab-name">
-            Neues Tablet: Name oder Standort
+            Neues Tablet: Name
           </label>
-          <input id="tab-name" className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="z. B. Küche" maxLength={60} required />
+          <input id="tab-name" className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="z. B. Tablet Küche" maxLength={60} required />
+        </div>
+        <div className="flex-1 min-w-[12rem]">
+          <label className="label" htmlFor="tab-place">
+            Arbeitsort
+          </label>
+          <TabletPlace id="tab-place" label="Arbeitsort" value={location} onChange={setLocation} />
         </div>
         <button className="btn-primary" disabled={busy || !name.trim()}>
           {busy ? <Spinner /> : 'Code erstellen'}

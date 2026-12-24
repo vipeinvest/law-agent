@@ -4,8 +4,10 @@ import type { Db, DbClient } from '@/db/client';
 import { ApiError } from './api';
 import type { AuditActor } from './audit';
 import type { Session } from './auth';
+import { placeSchema } from '@/domain/places';
 import { MAX_ACTION_AGE_HOURS } from './clock';
 import { withUserLock } from './locks';
+import { placeFor, startPlace } from './places';
 import { getTimer } from './repo';
 import type { OrgRow } from './org';
 import { trialOver } from './trial';
@@ -15,7 +17,7 @@ export const timerActionSchema = z.object({
   action: z.enum(['start', 'stop', 'break_start', 'break_end', 'update', 'discard']),
   at: z.string().datetime().optional(),
   type: z.enum(['work', 'travel', 'oncall']).optional(),
-  location: z.enum(['office', 'remote', 'field']).optional(),
+  location: placeSchema.optional(),
   projectId: z.string().uuid().nullable().optional(),
   note: z.string().max(500).nullable().optional(),
   /** Stop: the end the person gave for a clock that was forgotten; may lie further back than `at`. */
@@ -65,7 +67,7 @@ async function assertSameClock(db: DbClient, s: Session, startedAt: string): Pro
 async function apply(db: DbClient, s: Session, actor: AuditActor, b: TimerActionBody): Promise<TimerState & { stopped?: { entryIds: string[] } }> {
   switch (b.action) {
     case 'start':
-      return startTimer(db, s, actor, { type: b.type ?? 'work', location: b.location ?? 'office', projectId: b.projectId ?? null, note: b.note ?? null, at: b.at });
+      return startTimer(db, s, actor, { type: b.type ?? 'work', location: startPlace(s.org, b.location), projectId: b.projectId ?? null, note: b.note ?? null, at: b.at });
     case 'stop': {
       const stopped = await stopTimer(db, s, actor, b.at, b.note, b.endedAt);
       return { ...timerState(null), stopped };
@@ -75,7 +77,7 @@ async function apply(db: DbClient, s: Session, actor: AuditActor, b: TimerAction
     case 'break_end':
       return breakTimer(db, s, actor, 'end', b.at);
     case 'update':
-      return updateTimer(db, s, actor, { location: b.location, projectId: b.projectId, note: b.note, type: b.type });
+      return updateTimer(db, s, actor, { location: b.location && placeFor(s.org, b.location, (await getTimer(db, s.user.id))?.location), projectId: b.projectId, note: b.note, type: b.type });
     case 'discard':
       await discardTimer(db, s, actor);
       return timerState(null);

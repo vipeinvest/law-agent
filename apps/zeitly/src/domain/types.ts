@@ -11,7 +11,7 @@ export type ISOInstant = string; // 2026-11-02T07:00:00.000Z
 export type Role = 'owner' | 'admin' | 'manager' | 'payroll' | 'employee';
 
 export type EntryType = 'work' | 'travel' | 'oncall';
-export type EntryLocation = 'office' | 'remote' | 'field';
+export type EntryLocation = 'office' | 'remote' | 'field' | `site:${string}`;
 export type EntrySource = 'timer' | 'manual' | 'import' | 'correction' | 'plan';
 export type EntryStatus = 'open' | 'submitted' | 'approved' | 'locked';
 

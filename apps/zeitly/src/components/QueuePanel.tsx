@@ -30,6 +30,9 @@ const when = (item: QueueItem, timeZone: string) => (item.body.at ? moment(item.
 /** The server does not book these any more, so sending again is pointless. */
 const tooOld = (f: FailedShift) => !!f.items[0].body.at && Date.now() - new Date(f.items[0].body.at).getTime() > MAX_ACTION_AGE_HOURS * 3600_000;
 
+/** Only place, project or note of a running clock: the time itself is not affected. */
+const onlyDetails = (f: FailedShift) => f.items.every((i) => i.body.action === 'update');
+
 /** Actions of this person that still wait or were refused. Shows nothing while all is transferred. */
 export function QueuePanel({ userId, timeZone }: { userId: string; timeZone: string }) {
   const router = useRouter();
@@ -89,7 +92,9 @@ export function QueuePanel({ userId, timeZone }: { userId: string; timeZone: str
           <h2 className="font-semibold flex items-center gap-2">
             <TriangleAlert className="w-5 h-5 shrink-0 text-red-700" /> Nicht übertragen
           </h2>
-          <p className="text-muted mt-1">Diese Stempelungen sind noch nicht gebucht. Sende sie nochmals oder trag die Zeit von Hand nach und verwirf sie dann hier.</p>
+          <p className="text-muted mt-1">
+            {failed.every(onlyDetails) ? 'Ort, Projekt oder Notiz wurde nicht geändert. Die Arbeitszeit ist davon nicht betroffen.' : 'Diese Stempelungen sind noch nicht gebucht. Sende sie nochmals oder trag die Zeit von Hand nach und verwirf sie dann hier.'}
+          </p>
           <ul className="divide-y divide-line mt-2">
             {failed.map((f) => {
               const started = f.items[0].body.startedAt;
@@ -117,7 +122,7 @@ export function QueuePanel({ userId, timeZone }: { userId: string; timeZone: str
                         <RotateCcw className="w-4 h-4" /> Nochmals senden
                       </button>
                     )}
-                    {first && (
+                    {first && !onlyDetails(f) && (
                       <a className="btn-ghost btn-sm border border-line" href={`/app/woche?d=${toISODate(first, timeZone)}`}>
                         Nachtragen
                       </a>
@@ -127,7 +132,7 @@ export function QueuePanel({ userId, timeZone }: { userId: string; timeZone: str
                         Uhr verwerfen
                       </button>
                     )}
-                    <button className="btn-ghost btn-sm text-red-700" onClick={() => confirm('Nicht übertragene Stempelungen verwerfen? Sie werden dann nicht gebucht.') && deviceQueue().discard(userId, f.id)} disabled={busy}>
+                    <button className="btn-ghost btn-sm text-red-700" onClick={() => (onlyDetails(f) || confirm('Nicht übertragene Stempelungen verwerfen? Sie werden dann nicht gebucht.')) && deviceQueue().discard(userId, f.id)} disabled={busy}>
                       {running ? 'Eintrag verwerfen' : 'Verwerfen'}
                     </button>
                   </div>

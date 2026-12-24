@@ -56,7 +56,7 @@ export async function seedDemo(db: Db): Promise<void> {
       uid: 'ATU75165606',
       contactEmail: 'office@steinerfood.com',
       payrollEmail: 'lohn@steuerberatung-demo.at',
-      settings: { normalWeeklyMinutes: 2400, fullTimeWeeklyMinutes: 2400, extraHolidays: { '12-24': 0.5, '12-31': 0.5 } },
+      settings: { normalWeeklyMinutes: 2400, fullTimeWeeklyMinutes: 2400, extraHolidays: { '12-24': 0.5, '12-31': 0.5 }, places: { list: ['office', 'site:Lager', 'remote', 'field'], standard: 'office' } },
       theme: { primary: '#2f6b4f', accent: '#e8a33d', logoText: "STEINER's", appName: 'STEINERfood Zeit', radius: 'round' },
     });
     const users: Record<string, string> = {};

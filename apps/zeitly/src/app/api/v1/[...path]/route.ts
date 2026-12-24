@@ -9,6 +9,7 @@ import { listPublishedShifts, listShifts, getProfile, listFiles } from '@/lib/re
 import { evaluateUserMonth } from '@/lib/period';
 import { hoursDecimal } from '@/lib/export/common';
 import { monthRange } from '@/domain/time';
+import { placeKind, siteName } from '@/domain/places';
 
 export const dynamic = 'force-dynamic';
 
@@ -58,13 +59,13 @@ export const GET = handler(async (req, { params }) => {
       const who = q('userId') || undefined;
       const drafts = (await listShifts(db, p.orgId, from, to, who)).filter((r) => r.status === 'draft' && !r.published);
       const rows = [...(await listPublishedShifts(db, p.orgId, from, to, who)), ...drafts].sort((a, b) => (a.date + a.start_time < b.date + b.start_time ? -1 : 1));
-      return json({ data: rows.map((r) => ({ id: r.id, userId: r.user_id, date: r.date, start: r.start_time, end: r.end_time, breakMinutes: r.break_minutes, location: r.location, projectId: r.project_id, note: r.note, status: r.status, adoptedEntryId: r.adopted_entry_id })) });
+      return json({ data: rows.map((r) => ({ id: r.id, userId: r.user_id, date: r.date, start: r.start_time, end: r.end_time, breakMinutes: r.break_minutes, location: placeKind(r.location), site: siteName(r.location), projectId: r.project_id, note: r.note, status: r.status, adoptedEntryId: r.adopted_entry_id })) });
     }
     const users = (await listUsers(db, p.orgId, { includeInactive: true })).filter((u) => !q('userId') || u.id === q('userId'));
     const out: unknown[] = [];
     for (const u of users) {
       if (path[0] === 'time-entries') {
-        for (const e of await listEntries(db, p.orgId, u.id, from, to)) out.push({ id: e.id, userId: u.id, personnelNo: u.personnel_no, date: e.date, startAt: e.start_at, endAt: e.end_at, breakMinutes: e.break_minutes, breaks: e.breaks, durationMinutes: e.duration_minutes, type: e.type, location: e.location, projectId: e.project_id, note: e.note, source: e.source, status: e.status, updatedAt: e.updated_at });
+        for (const e of await listEntries(db, p.orgId, u.id, from, to)) out.push({ id: e.id, userId: u.id, personnelNo: u.personnel_no, date: e.date, startAt: e.start_at, endAt: e.end_at, breakMinutes: e.break_minutes, breaks: e.breaks, durationMinutes: e.duration_minutes, type: e.type, location: placeKind(e.location), site: siteName(e.location), projectId: e.project_id, note: e.note, source: e.source, status: e.status, updatedAt: e.updated_at });
       } else {
         for (const a of await listAbsences(db, p.orgId, u.id, from, to)) out.push({ id: a.id, userId: u.id, personnelNo: u.personnel_no, dateFrom: a.date_from, dateTo: a.date_to, type: a.type, halfDay: a.half_day, status: a.status, note: a.note });
       }

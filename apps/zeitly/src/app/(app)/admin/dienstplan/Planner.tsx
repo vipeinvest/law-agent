@@ -4,9 +4,11 @@ import { useRouter } from 'next/navigation';
 import clsx from 'clsx';
 import { Copy, Euro, Plus, Send, Trash2, X } from 'lucide-react';
 import { Badge, Field, SeverityBadge, Spinner } from '@/components/ui';
-import { ABSENCE_LABELS, fmtDate, fmtH, LOCATION_LABELS, WEEKDAYS_SHORT } from '@/lib/format';
+import { ABSENCE_LABELS, fmtDate, fmtH, placeLabel, WEEKDAYS_SHORT } from '@/lib/format';
 import { absenceOn, summarizeLaborPlan, type AbsenceLike } from '@/domain/budget';
 import { addDays } from '@/domain/time';
+import { PlaceSelect, usePlaces } from '@/components/places';
+import type { EntryLocation } from '@/domain/types';
 
 interface Shift {
   id: string;
@@ -15,7 +17,7 @@ interface Shift {
   start: string;
   end: string;
   breakMinutes: number;
-  location: 'office' | 'remote' | 'field';
+  location: EntryLocation;
   projectId: string | null;
   note: string | null;
   status: 'draft' | 'published';
@@ -33,7 +35,7 @@ interface Template {
   start: string;
   end: string;
   breakMinutes: number;
-  location: 'office' | 'remote' | 'field';
+  location: EntryLocation;
   color: string | null;
 }
 interface Props {
@@ -70,6 +72,7 @@ function net(s: { start: string; end: string; breakMinutes: number }): number {
 
 export function Planner({ monday, days, today, users, shifts, outdated, drafts, projects, templates, prevWeekCount, absences, canSeeCost, costs, budgetWeekly }: Props) {
   const router = useRouter();
+  const places = usePlaces();
   const [editing, setEditing] = useState<(Partial<Shift> & { removed?: boolean }) | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string; retry?: () => void } | null>(null);
@@ -105,7 +108,7 @@ export function Planner({ monday, days, today, users, shifts, outdated, drafts, 
   }
   async function save() {
     if (!editing?.userId || !editing.date || !editing.start || !editing.end) return;
-    const d = await post({ action: 'upsert', shift: { id: editing.id, userId: editing.userId, date: editing.date, start: editing.start, end: editing.end, breakMinutes: Number(editing.breakMinutes ?? 30), location: editing.location ?? 'office', projectId: editing.projectId ?? null, note: editing.note ?? null } });
+    const d = await post({ action: 'upsert', shift: { id: editing.id, userId: editing.userId, date: editing.date, start: editing.start, end: editing.end, breakMinutes: Number(editing.breakMinutes ?? 30), location: editing.location ?? places.standard, projectId: editing.projectId ?? null, note: editing.note ?? null } });
     if (d) {
       setEditing(null);
       router.refresh();
@@ -146,7 +149,7 @@ export function Planner({ monday, days, today, users, shifts, outdated, drafts, 
   }
   async function saveTemplate() {
     if (!newTpl?.name || !newTpl.start || !newTpl.end) return;
-    const d = await post({ action: 'template', name: newTpl.name, start: newTpl.start, end: newTpl.end, breakMinutes: Number(newTpl.breakMinutes ?? 30), location: newTpl.location ?? 'office', color: newTpl.color ?? null });
+    const d = await post({ action: 'template', name: newTpl.name, start: newTpl.start, end: newTpl.end, breakMinutes: Number(newTpl.breakMinutes ?? 30), location: newTpl.location ?? places.standard, color: newTpl.color ?? null });
     if (d) {
       setNewTpl(null);
       router.refresh();
@@ -175,7 +178,7 @@ export function Planner({ monday, days, today, users, shifts, outdated, drafts, 
               </button>
             </span>
           ))}
-          <button className="btn-ghost btn-sm" onClick={() => setNewTpl({ name: '', start: '08:00', end: '16:30', breakMinutes: 30, location: 'office' })}>
+          <button className="btn-ghost btn-sm" onClick={() => setNewTpl({ name: '', start: '08:00', end: '16:30', breakMinutes: 30, location: places.standard })}>
             + Vorlage
           </button>
         </div>
@@ -318,7 +321,7 @@ export function Planner({ monday, days, today, users, shifts, outdated, drafts, 
                               {s.start}–{s.end}
                             </div>
                             <div className="opacity-80">
-                              {LOCATION_LABELS[s.location]} · {fmtH(net(s))}
+                              {placeLabel(s.location)} · {fmtH(net(s))}
                               {s.changed ? ' · geändert' : ''}
                               {s.adopted ? ' ✓' : ''}
                             </div>
@@ -332,7 +335,7 @@ export function Planner({ monday, days, today, users, shifts, outdated, drafts, 
                             <div>{s.removed ? 'entfällt' : 'verschoben'}</div>
                           </button>
                         ))}
-                        <button className="w-full rounded-lg border border-dashed border-line text-muted text-xs py-1 hover:bg-black/5" onClick={() => setEditing({ userId: u.id, date: d, start: templates[0]?.start ?? '08:00', end: templates[0]?.end ?? '16:30', breakMinutes: templates[0]?.breakMinutes ?? 30, location: templates[0]?.location ?? 'office' })} aria-label="Schicht hinzufügen">
+                        <button className="w-full rounded-lg border border-dashed border-line text-muted text-xs py-1 hover:bg-black/5" onClick={() => setEditing({ userId: u.id, date: d, start: templates[0]?.start ?? '08:00', end: templates[0]?.end ?? '16:30', breakMinutes: templates[0]?.breakMinutes ?? 30, location: templates[0]?.location ?? places.standard })} aria-label="Schicht hinzufügen">
                           <Plus className="w-3 h-3 inline" />
                         </button>
                       </div>
@@ -387,13 +390,7 @@ export function Planner({ monday, days, today, users, shifts, outdated, drafts, 
                   <input type="number" className="input" value={editing.breakMinutes ?? 30} onChange={(e) => setEditing({ ...editing, breakMinutes: Number(e.target.value) })} />
                 </Field>
                 <Field label="Ort">
-                  <select className="input" value={editing.location ?? 'office'} onChange={(e) => setEditing({ ...editing, location: e.target.value as Shift['location'] })}>
-                    {Object.entries(LOCATION_LABELS).map(([k, l]) => (
-                      <option key={k} value={k}>
-                        {l}
-                      </option>
-                    ))}
-                  </select>
+                  <PlaceSelect value={editing.location ?? places.standard} onChange={(location) => setEditing({ ...editing, location })} />
                 </Field>
                 <Field label="Projekt">
                   <select className="input" value={editing.projectId ?? ''} onChange={(e) => setEditing({ ...editing, projectId: e.target.value || null })}>
@@ -444,13 +441,7 @@ export function Planner({ monday, days, today, users, shifts, outdated, drafts, 
               </Field>
             </div>
             <Field label="Ort">
-              <select className="input" value={newTpl.location ?? 'office'} onChange={(e) => setNewTpl({ ...newTpl, location: e.target.value as Shift['location'] })}>
-                {Object.entries(LOCATION_LABELS).map(([k, l]) => (
-                  <option key={k} value={k}>
-                    {l}
-                  </option>
-                ))}
-              </select>
+              <PlaceSelect value={newTpl.location ?? places.standard} onChange={(location) => setNewTpl({ ...newTpl, location })} />
             </Field>
             <div className="flex gap-2">
               <button className="btn-primary flex-1" onClick={saveTemplate} disabled={busy !== null}>

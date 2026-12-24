@@ -2,6 +2,8 @@
 import { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Field, Spinner } from '@/components/ui';
+import { PlaceSelect, usePlaces } from '@/components/places';
+import type { EntryLocation } from '@/domain/types';
 
 interface Sheet {
   sheet: string;
@@ -13,7 +15,7 @@ interface Parsed {
   sheets: Sheet[];
   users: Array<{ id: string; name: string; email: string; personnelNo: string | null }>;
 }
-type Mapping = { sheet: string; date: number; start: number | null; end: number | null; breakMinutes: number | null; duration: number | null; employee: number | null; note: number | null; project: number | null; defaultUserId: string | null; defaultLocation: 'office' | 'remote' | 'field' };
+type Mapping = { sheet: string; date: number; start: number | null; end: number | null; breakMinutes: number | null; duration: number | null; employee: number | null; note: number | null; project: number | null; defaultUserId: string | null; defaultLocation: EntryLocation };
 
 function guess(headers: string[], ...needles: string[]): number | null {
   const i = headers.findIndex((h) => needles.some((n) => h.toLowerCase().includes(n)));
@@ -25,6 +27,7 @@ const rows = (n: number) => `${n} ${n === 1 ? 'Zeile' : 'Zeilen'}`;
 export function ImportWizard() {
   const router = useRouter();
   const [parsed, setParsed] = useState<Parsed | null>(null);
+  const places = usePlaces();
   const [mapping, setMapping] = useState<Mapping | null>(null);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<{ dryRun: boolean; ok: number; duplicates: number; beforeAccount: string[]; errorCount: number; errors: Array<{ row: number; error: string }>; sample: Array<Record<string, unknown>> } | null>(null);
@@ -49,7 +52,7 @@ export function ImportWizard() {
     if (!res.ok) return setError(d.error || 'Datei konnte nicht gelesen werden.');
     setParsed(d);
     const h = d.sheets[0].headers as string[];
-    setMapping({ sheet: d.sheets[0].sheet, date: guess(h, 'datum', 'date', 'tag') ?? 0, start: guess(h, 'beginn', 'von', 'start', 'kommen'), end: guess(h, 'ende', 'bis', 'end', 'gehen'), breakMinutes: guess(h, 'pause'), duration: guess(h, 'dauer', 'stunden', 'netto', 'summe'), employee: guess(h, 'mitarbeiter', 'name', 'person', 'email', 'e-mail'), note: guess(h, 'notiz', 'bemerk', 'tätigkeit', 'kommentar', 'beschreib'), project: guess(h, 'projekt', 'kostenstelle', 'kunde', 'auftrag'), defaultUserId: null, defaultLocation: 'office' });
+    setMapping({ sheet: d.sheets[0].sheet, date: guess(h, 'datum', 'date', 'tag') ?? 0, start: guess(h, 'beginn', 'von', 'start', 'kommen'), end: guess(h, 'ende', 'bis', 'end', 'gehen'), breakMinutes: guess(h, 'pause'), duration: guess(h, 'dauer', 'stunden', 'netto', 'summe'), employee: guess(h, 'mitarbeiter', 'name', 'person', 'email', 'e-mail'), note: guess(h, 'notiz', 'bemerk', 'tätigkeit', 'kommentar', 'beschreib'), project: guess(h, 'projekt', 'kostenstelle', 'kunde', 'auftrag'), defaultUserId: null, defaultLocation: places.standard });
   }
 
   async function run(dryRun: boolean) {
@@ -126,12 +129,8 @@ export function ImportWizard() {
             )}
             {colSelect('project', 'Projekt (Kürzel oder Name)')}
             {colSelect('note', 'Notiz / Tätigkeit')}
-            <Field label="Arbeitsort für alle Zeilen">
-              <select className="input" value={mapping.defaultLocation} onChange={(e) => change({ ...mapping, defaultLocation: e.target.value as Mapping['defaultLocation'] })}>
-                <option value="office">Büro</option>
-                <option value="remote">Telearbeit</option>
-                <option value="field">Außendienst</option>
-              </select>
+            <Field label="Arbeitsort für alle Zeilen" htmlFor="imp-loc">
+              <PlaceSelect id="imp-loc" value={mapping.defaultLocation} onChange={(defaultLocation) => change({ ...mapping, defaultLocation })} />
             </Field>
           </div>
           <div className="overflow-x-auto mt-4">

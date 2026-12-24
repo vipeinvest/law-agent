@@ -12,6 +12,8 @@ import { DayList } from '@/components/DayList';
 import { PlanAdopt } from '@/components/PlanAdopt';
 import { correctionView, listCorrections } from '@/lib/correction-store';
 import { planForDays } from '@/lib/roster';
+import { PlacesProvider } from '@/components/places';
+import { orgPlaces } from '@/lib/places';
 
 export const dynamic = 'force-dynamic';
 
@@ -84,7 +86,9 @@ export default async function WeekPage({ searchParams }: { searchParams: { d?: s
           <PlanAdopt from={openDays[0]} to={openDays[openDays.length - 1]} label="Woche wie geplant übernehmen" small />
         </div>
       )}
-      <DayList days={days} projects={projects} recordMode={employment.recordMode} timeZone={tz} lockedMonths={lockedMonths} today={today} plan={plan} ask corrections={corrections} />
+      <PlacesProvider places={orgPlaces(s.org)}>
+        <DayList days={days} projects={projects} recordMode={employment.recordMode} timeZone={tz} lockedMonths={lockedMonths} today={today} plan={plan} ask corrections={corrections} />
+      </PlacesProvider>
     </div>
   );
 }

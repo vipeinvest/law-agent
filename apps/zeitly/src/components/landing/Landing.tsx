@@ -32,7 +32,7 @@ const STEPS: Array<{ title: string; text: string }> = [
 const QUESTIONS: Array<{ q: string; a: ReactNode }> = [
   { q: 'Und wenn auf der Baustelle kein Netz ist?', a: 'Start, Pause und Stopp bleiben am Handy gespeichert und werden mit der richtigen Uhrzeit übertragen, sobald es wieder online ist. Nach mehr als 36 Stunden trägt man die Zeit von Hand nach.' },
   { q: 'Was ist mit Leuten ohne Firmen‑E‑Mail oder eigenes Handy?', a: 'Sie stempeln an einem gemeinsamen Tablet, etwa in der Küche oder in der Werkstatt: Namen antippen, PIN eingeben, fertig. Es genügt ein gewöhnliches Tablet mit Browser und Internet, einen Fingerabdruck speichert Fairhours nicht.' },
-  { q: 'Zeichnet Fairhours den Standort auf?', a: 'Nein, es gibt kein GPS. Beim Stempeln wählt man nur Büro, Telearbeit oder Außendienst.' },
+  { q: 'Zeichnet Fairhours den Standort auf?', a: 'Nein, es gibt kein GPS. Beim Stempeln wählt man nur einen Ort aus einer Liste, etwa Werkstatt, Telearbeit oder Außendienst.' },
   { q: 'Wer sieht welche Zeiten?', a: 'Mitarbeiter:innen sehen die eigenen, Vorgesetzte die ihres Teams, Admins alle. Für die Lohnverrechnung gibt es eine Rolle, die lesen und exportieren, aber nichts ändern kann.' },
   { q: 'Was, wenn jemand das Ausstempeln vergisst?', a: 'Läuft die Uhr länger als 16 Stunden, fragt Fairhours die Person nach dem Arbeitsende. Du kannst es auch selbst eintragen und schreibst einen Grund dazu.' },
   { q: 'Passt das für Teilzeit, Gleitzeit und All‑in?', a: 'Ja. Wochenstunden, Arbeitstage, Gleitzeit und All‑in stellst du je Person ein.' },

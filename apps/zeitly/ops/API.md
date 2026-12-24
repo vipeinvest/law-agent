@@ -37,13 +37,13 @@ Stammliste (ohne Lohnverrechnungs-Rollen).
 Personalstammdaten aus dem Onboarding-Fragebogen (Person, Kontakt, Bank, Steuer/Familie, Beschäftigung) inkl. Vollständigkeit, Validierungshinweisen und Dokumentliste (nur Metadaten + SHA-256, keine Binärdaten). `submittedAt` und `reviewedAt` gelten für genau diese Angaben: Ändert die Person nach dem Wieder-Öffnen etwas, sind beide `null`, bis neu abgesendet bzw. geprüft wurde. Nur Angaben mit einem der beiden Zeitpunkte übernehmen.
 
 ### `GET /time-entries?from=YYYY-MM-DD&to=YYYY-MM-DD[&userId=uuid]`
-Einzelbuchungen: `startAt/endAt` (UTC), `breakMinutes`, `breaks` (`[{start, end}]` in UTC, zusammen `breakMinutes`; `null`, wenn nur die Dauer der Pause bekannt ist), `durationMinutes` (nur bei Dauer-Erfassung), `type` (`work|travel|oncall`), `location` (`office|remote|field`), `projectId`, `source` (`timer|manual|import|correction|plan`), `status`.
+Einzelbuchungen: `startAt/endAt` (UTC), `breakMinutes`, `breaks` (`[{start, end}]` in UTC, zusammen `breakMinutes`; `null`, wenn nur die Dauer der Pause bekannt ist), `durationMinutes` (nur bei Dauer-Erfassung), `type` (`work|travel|oncall`), `location` (`office|remote|field`), `site` (Name, wenn es ein vom Betrieb benannter Ort ist, z. B. `Werkstatt`; `location` ist dann `office`; sonst `null`), `projectId`, `source` (`timer|manual|import|correction|plan`), `status`.
 
 ### `GET /absences?from&to[&userId]`
 Abwesenheiten mit `type` (`vacation|sick|time_comp|special_leave|care_leave|training|unpaid|other`), `halfDay`, `status` (`requested|approved|rejected`).
 
 ### `GET /shifts?from&to[&userId]`
-Dienstplan (SOLL): `date`, `start`, `end` (lokale Zeit `HH:MM`), `breakMinutes`, `location`, `status` (`draft|published`; eine veröffentlichte Schicht bleibt in dieser Fassung, bis eine Änderung veröffentlicht ist), `adoptedEntryId` (gesetzt, wenn der Plan als IST übernommen wurde).
+Dienstplan (SOLL): `date`, `start`, `end` (lokale Zeit `HH:MM`), `breakMinutes`, `location`, `site`, `status` (`draft|published`; eine veröffentlichte Schicht bleibt in dieser Fassung, bis eine Änderung veröffentlicht ist), `adoptedEntryId` (gesetzt, wenn der Plan als IST übernommen wurde).
 
 ### `GET /payroll/{year}/{month}`
 Monatswerte je Mitarbeiter:in – dieselben Personen und Zahlen wie im XLSX-Lohnexport, auch Ausgetretene und Personen, die erst später in die Lohnverrechnung gewechselt sind (sie fehlen in `/employees`). `travel`, `night`, `sunday` und `holidayWork` sind in `worked` enthalten (`travel` nur, wenn Reisezeit als Arbeitszeit zählt); `overtime100` sind Überstunden, die in der Nacht, am Sonntag oder am Feiertag liegen.

@@ -20,6 +20,7 @@ const ROUTES: Record<string, 'person' | 'week' | 'export' | 'admin' | 'self' | '
   'admin/import': 'admin',
   'admin/onboarding': 'admin',
   'admin/org': 'admin',
+  'admin/places': 'admin',
   'admin/projects': 'admin',
   'admin/retention': 'admin',
   'admin/review': 'person',

@@ -6,9 +6,10 @@ import { EntryForm } from '@/components/EntryForm';
 import { PlanAdopt } from '@/components/PlanAdopt';
 import { Card } from '@/components/ui';
 import { fmtDate } from '@/lib/format';
+import type { EntryLocation } from '@/domain/types';
 
 /** The days of the month that still need something, each with the way to settle it. */
-export function OpenDays({ runs, planned, range, projects, recordMode }: { runs: string[][]; /** days that can be taken over as planned */ planned: number; range: { from: string; to: string }; projects: Array<{ id: string; code: string; name: string }>; recordMode: 'full' | 'duration_only' }) {
+export function OpenDays({ runs, planned, range, projects, recordMode, place }: { runs: string[][]; /** days that can be taken over as planned */ planned: number; range: { from: string; to: string }; projects: Array<{ id: string; code: string; name: string }>; recordMode: 'full' | 'duration_only'; /** most likely place of work */ place: EntryLocation }) {
   const [date, setDate] = useState<string | null>(null);
   const count = runs.flat().length;
   const day = (d: string) => fmtDate(d, { weekday: true, year: false });
@@ -31,7 +32,7 @@ export function OpenDays({ runs, planned, range, projects, recordMode }: { runs:
           </li>
         ))}
       </ul>
-      {date && <EntryForm initial={{ date, start: '', end: '', breakMinutes: 0, durationMinutes: null, type: 'work', location: 'office', projectId: null, note: '' }} projects={projects} recordMode={recordMode} onClose={() => setDate(null)} />}
+      {date && <EntryForm initial={{ date, start: '', end: '', breakMinutes: 0, durationMinutes: null, type: 'work', location: place, projectId: null, note: '' }} projects={projects} recordMode={recordMode} onClose={() => setDate(null)} />}
     </Card>
   );
 }

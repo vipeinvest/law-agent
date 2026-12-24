@@ -3,6 +3,7 @@ import { randomInt } from 'node:crypto';
 import { cookies } from 'next/headers';
 import { contractOn } from '@/domain/contract';
 import { addDays, minutesBetween, toISODate } from '@/domain/time';
+import type { EntryLocation } from '@/domain/types';
 import { getDb, type DbClient } from '@/db/client';
 import { ApiError } from './api';
 import { audit, type AuditActor } from './audit';
@@ -12,6 +13,7 @@ import { ipBucket, isCloudflare } from './client-ip';
 import { hmac, randomToken, safeEqual } from './crypto';
 import { env } from './env';
 import { inTx } from './locks';
+import { placeFor } from './places';
 import { getOrgById, orgRules, userEmployment, type OrgRow, type UserRow } from './org';
 import { clearEvents, countEvent, tooMany, uncountEvent } from './rate-limit';
 import { getTimer, listEntries, listProjects, recordsTime } from './repo';
@@ -38,15 +40,17 @@ export interface TabletRow {
   code_expires_at: string | null;
   paired_at: string | null;
   last_seen_at: string | null;
+  /** Where it stands: bookings made here say this place. Null = the standard of the company. */
+  location: EntryLocation | null;
 }
-const TABLET_COLS = 'id, org_id, name, code_expires_at, paired_at, last_seen_at';
+const TABLET_COLS = 'id, org_id, name, code_expires_at, paired_at, last_seen_at, location';
 
 export async function listTablets(db: DbClient, orgId: string): Promise<TabletRow[]> {
   return (await db.query<TabletRow>(`select ${TABLET_COLS} from zt_tablets where org_id = $1 order by name, created_at`, [orgId])).rows;
 }
 
 /** Code to type in on the tablet: for a new one, or for a known one that lost its connection (that one goes on until the code is used). */
-export async function createPairingCode(db: DbClient, s: Session, actor: AuditActor, t: { id?: string; name?: string }): Promise<{ id: string; code: string; minutes: number }> {
+export async function createPairingCode(db: DbClient, s: Session, actor: AuditActor, t: { id?: string; name?: string; location?: EntryLocation | null }): Promise<{ id: string; code: string; minutes: number }> {
   const code = Array.from({ length: 8 }, () => CODE_LETTERS[randomInt(CODE_LETTERS.length)]).join('');
   return inTx(db, async (c) => {
     let id = t.id;
@@ -57,11 +61,22 @@ export async function createPairingCode(db: DbClient, s: Session, actor: AuditAc
       if (!t.name) throw new ApiError(400, 'Bitte einen Namen angeben.');
       await c.query(`select id from zt_orgs where id = $1 for update`, [s.org.id]);
       if ((await listTablets(c, s.org.id)).length >= MAX_TABLETS) throw new ApiError(409, `Mehr als ${MAX_TABLETS} Tablets sind nicht möglich. Bitte zuerst eines entfernen.`);
-      const { rows } = await c.query<{ id: string }>(`insert into zt_tablets (org_id, name, code_hash, code_expires_at, created_by) values ($1,$2,$3, now() + ($4 || ' minutes')::interval, $5) returning id`, [s.org.id, t.name, codeHash(code), String(CODE_MINUTES), s.user.id]);
+      const { rows } = await c.query<{ id: string }>(`insert into zt_tablets (org_id, name, code_hash, code_expires_at, created_by, location) values ($1,$2,$3, now() + ($4 || ' minutes')::interval, $5, $6) returning id`, [s.org.id, t.name, codeHash(code), String(CODE_MINUTES), s.user.id, t.location ? placeFor(s.org, t.location) : null]);
       id = rows[0].id;
     }
     await audit(c, actor, s.org.id, 'tablet.code', 'tablet', id, null, { name: t.name });
     return { id, code: `${code.slice(0, 4)}-${code.slice(4)}`, minutes: CODE_MINUTES };
+  });
+}
+
+/** Bookings that begin at this tablet from now on say this place. */
+export async function setTabletPlace(db: DbClient, s: Session, actor: AuditActor, id: string, location: EntryLocation | null): Promise<void> {
+  if (location) location = placeFor(s.org, location);
+  await inTx(db, async (c) => {
+    const { rows } = await c.query<TabletRow>(`select ${TABLET_COLS} from zt_tablets where org_id = $1 and id = $2 for update`, [s.org.id, id]);
+    if (!rows[0]) throw new ApiError(404, 'Dieses Tablet gibt es nicht mehr.');
+    await c.query(`update zt_tablets set location = $2 where id = $1`, [id, location]);
+    await audit(c, actor, s.org.id, 'tablet.place', 'tablet', id, { name: rows[0].name, location: rows[0].location }, { location });
   });
 }
 
@@ -94,6 +109,7 @@ export async function pairTablet(db: DbClient, codeRaw: string, ip: string | nul
 export interface Tablet {
   id: string;
   name: string;
+  location: EntryLocation | null;
   org: OrgRow;
 }
 /** The tablet that sends the request, or null when it is not (or no longer) connected. */
@@ -105,7 +121,7 @@ export async function currentTablet(): Promise<Tablet | null> {
   const org = rows[0] && (await getOrgById(db, rows[0].org_id));
   if (!org) return null;
   db.query(`update zt_tablets set last_seen_at = now() where id = $1 and last_seen_at < now() - interval '10 minutes'`, [rows[0].id]).catch(() => undefined);
-  return { id: rows[0].id, name: rows[0].name, org };
+  return { id: rows[0].id, name: rows[0].name, location: rows[0].location, org };
 }
 /** Browsers keep a cookie for 400 days at most; the tablet renews it by itself. */
 export function tabletCookieOptions() {

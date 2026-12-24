@@ -27,6 +27,8 @@ import { listVacationBookings, vacationTable } from '@/lib/vacation';
 import { loadOnboardingForAdmin } from '@/lib/onboarding';
 import { listTablets, pinSince, usesClock } from '@/lib/tablet';
 import { PinControl } from '@/components/TabletPins';
+import { PlacesProvider } from '@/components/places';
+import { orgPlaces } from '@/lib/places';
 
 export const dynamic = 'force-dynamic';
 
@@ -172,7 +174,9 @@ export default async function EmployeeDetail({ params, searchParams }: { params:
               <AbsenceTable rows={absences} removal={await removalOf(db, s, user.id, absences)} />
             </Card>
           )}
-          <DayList days={summary.days} projects={projects} recordMode={evaluated.employment.recordMode} timeZone={evaluated.org.time_zone} locked={isLockedStatus(status) && status !== 'submitted'} today={today} userId={user.id} compact ask corrections={corrections.filter((c) => c.status === 'open')} />
+          <PlacesProvider places={orgPlaces(s.org)}>
+            <DayList days={summary.days} projects={projects} recordMode={evaluated.employment.recordMode} timeZone={evaluated.org.time_zone} locked={isLockedStatus(status) && status !== 'submitted'} today={today} userId={user.id} compact ask corrections={corrections.filter((c) => c.status === 'open')} />
+          </PlacesProvider>
         </div>
       )}
     </div>

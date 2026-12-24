@@ -1,7 +1,7 @@
 import 'server-only';
 import ExcelJS from 'exceljs';
 import type { OrgRow } from '../org';
-import { absenceLabel, fmtDate, fmtDateTime, fmtMonth, LOCATION_LABELS, PERIOD_LABELS, TYPE_LABELS } from '../format';
+import { absenceLabel, fmtDate, fmtDateTime, fmtMonth, placeLabel, PERIOD_LABELS, TYPE_LABELS } from '../format';
 import { hoursDecimal, projectLabel, submittedLabel, type OrgMonth } from './common';
 import { normalMinutes, wageRows, type WageRow } from './wages';
 import { onceOnly, type CorrectedMonth } from '../payroll-report';
@@ -9,6 +9,8 @@ import { monthKey } from '../snapshot';
 import { contractOn, contractsBetween } from '@/domain/contract';
 import { formatMinutes } from '@/domain/time';
 import { balanceOf } from '@/domain/workday';
+import { siteName } from '@/domain/places';
+import type { EntryLocation } from '@/domain/types';
 
 function style(ws: ExcelJS.Worksheet): void {
   ws.getRow(1).font = { bold: true };
@@ -190,7 +192,7 @@ export async function buildPayrollXlsx(org: OrgRow, data: OrgMonth, corrected: C
         credit: hoursDecimal(d.creditMinutes),
         diff: hoursDecimal(balanceOf(d)),
         night: hoursDecimal(d.nightMinutes),
-        loc: Object.keys(d.locations).map((l) => LOCATION_LABELS[l]).join(', '),
+        loc: Object.keys(d.locations).map((l) => placeLabel(l)).join(', '),
         viol: d.violations.filter((v) => v.severity !== 'info').map((v) => v.message).join(' | '),
       });
     }
@@ -219,7 +221,7 @@ export async function buildPayrollXlsx(org: OrgRow, data: OrgMonth, corrected: C
       for (const en of d.entries) {
         const net = en.startAt && en.endAt ? Math.max(0, Math.round((new Date(en.endAt).getTime() - new Date(en.startAt).getTime()) / 60000) - en.breakMinutes) : (en.durationMinutes ?? 0);
         const p = en.projectId ? e.projects.find((x) => x.id === en.projectId) : undefined;
-        wb2.addRow({ pn: e.user.personnel_no || '', name: e.user.name, date: fmtDate(d.date), start: en.startAt ? fmtT(en.startAt, e.org.time_zone) : '', end: en.endAt ? fmtT(en.endAt, e.org.time_zone) : '', break: en.breakMinutes, dur: hoursDecimal(net), type: TYPE_LABELS[en.type], loc: LOCATION_LABELS[en.location], proj: p ? `${p.code} – ${p.name}` : '', cc: p?.cost_center || '', note: en.note || '', src: en.source });
+        wb2.addRow({ pn: e.user.personnel_no || '', name: e.user.name, date: fmtDate(d.date), start: en.startAt ? fmtT(en.startAt, e.org.time_zone) : '', end: en.endAt ? fmtT(en.endAt, e.org.time_zone) : '', break: en.breakMinutes, dur: hoursDecimal(net), type: TYPE_LABELS[en.type], loc: placeLabel(en.location), proj: p ? `${p.code} – ${p.name}` : '', cc: p?.cost_center || '', note: en.note || '', src: en.source });
       }
     }
   }
@@ -291,6 +293,8 @@ export async function buildProjectsXlsx(org: OrgRow, data: OrgMonth): Promise<Ui
     }
   }
   style(wm);
+  // places that the company named itself, each with a column of its own
+  const sites = [...new Set(data.employees.flatMap((e) => Object.keys(e.summary.byLocation) as EntryLocation[]))].filter((l) => siteName(l) !== null).sort((a, b) => a.localeCompare(b, 'de'));
   const wl = wb.addWorksheet('Arbeitsorte');
   wl.columns = [
     { header: 'Mitarbeiter', key: 'name' },
@@ -298,8 +302,9 @@ export async function buildProjectsXlsx(org: OrgRow, data: OrgMonth): Promise<Ui
     { header: 'Telearbeit h', key: 'remote' },
     { header: 'Außendienst h', key: 'field' },
     { header: 'Reine Telearbeitstage', key: 'rd' },
+    ...sites.map((l) => ({ header: `${placeLabel(l)} h`, key: l })),
   ];
-  for (const e of data.employees) wl.addRow({ name: e.user.name, office: hoursDecimal(e.summary.byLocation.office ?? 0), remote: hoursDecimal(e.summary.byLocation.remote ?? 0), field: hoursDecimal(e.summary.byLocation.field ?? 0), rd: e.summary.remoteOnlyDays });
+  for (const e of data.employees) wl.addRow({ name: e.user.name, office: hoursDecimal(e.summary.byLocation.office ?? 0), remote: hoursDecimal(e.summary.byLocation.remote ?? 0), field: hoursDecimal(e.summary.byLocation.field ?? 0), rd: e.summary.remoteOnlyDays, ...Object.fromEntries(sites.map((l) => [l, hoursDecimal(e.summary.byLocation[l] ?? 0)])) });
   style(wl);
   const buf = await wb.xlsx.writeBuffer();
   return new Uint8Array(buf as ArrayBuffer);

@@ -9,7 +9,9 @@ import { localDateTimeToInstant, minutesBetween, toISODate } from '@/domain/time
 import type { Session } from './auth';
 import { breakKey, breaksFit, breakSum, breakTimes, placeBreaks } from '@/domain/breaks';
 import { clockTime, isoDate } from '@/domain/fields';
+import { placeSchema } from '@/domain/places';
 import type { Break } from '@/domain/types';
+import { placeFor } from './places';
 import { assertCanManage, assertProject } from './team';
 
 export const entrySchema = z.object({
@@ -22,7 +24,7 @@ export const entrySchema = z.object({
   breaks: z.array(z.object({ start: clockTime, end: clockTime })).max(100).nullable().optional(),
   durationMinutes: z.number().int().min(0).max(1440).nullable().optional(),
   type: z.enum(['work', 'travel', 'oncall']).default('work'),
-  location: z.enum(['office', 'remote', 'field']).default('office'),
+  location: placeSchema.default('office'),
   projectId: z.string().uuid().nullable().optional(),
   note: z.string().max(500).nullable().optional(),
   userId: z.string().uuid().optional(), // admins may book for others
@@ -60,11 +62,13 @@ function nextDay(date: string): string {
   return n.toISOString().slice(0, 10);
 }
 
-export async function createEntry(db: DbClient, s: Session, actor: AuditActor, p: EntryPayload, timeZone: string): Promise<EntryRow> {
+/** `asked`: the change was checked when somebody asked for it. */
+export async function createEntry(db: DbClient, s: Session, actor: AuditActor, p: EntryPayload, timeZone: string, asked = false): Promise<EntryRow> {
   const { id: userId } = await assertCanManage(db, s, p.userId);
   const { startAt, endAt } = toInstants(p, timeZone);
   if (!startAt && p.durationMinutes == null) throw new ApiError(400, 'Bitte Beginn/Ende oder eine Dauer angeben.');
   if (startAt && !endAt) throw new ApiError(400, 'Bitte ein Ende angeben.');
+  const location = asked ? p.location : placeFor(s.org, p.location);
   await assertProject(db, s.org.id, p.projectId);
   return editRanges(db, s, [{ userId, from: p.date, to: p.date }], async (c) => {
     const row = await insertEntry(c, s.org.id, userId, s.user.id, {
@@ -74,7 +78,7 @@ export async function createEntry(db: DbClient, s: Session, actor: AuditActor, p
       ...toBreaks(p, startAt, endAt, timeZone),
       durationMinutes: startAt ? null : (p.durationMinutes ?? null),
       type: p.type,
-      location: p.location,
+      location,
       projectId: p.projectId ?? null,
       note: p.note?.trim() || null,
       source: 'manual',
@@ -109,7 +113,7 @@ export function breaksAfter(before: EntryRow, p: Pick<EntryPayload, 'date' | 'br
   return { breakMinutes: p.breakMinutes, breaks: moved && !('error' in moved) && breakSum(moved) === p.breakMinutes ? moved : null };
 }
 
-export async function patchEntry(db: DbClient, s: Session, actor: AuditActor, id: string, p: Partial<EntryPayload>, timeZone: string): Promise<EntryRow> {
+export async function patchEntry(db: DbClient, s: Session, actor: AuditActor, id: string, p: Partial<EntryPayload>, timeZone: string, asked = false): Promise<EntryRow> {
   return editEntry(db, s, id, async (c, before) => {
     const merged: EntryPayload = {
       date: p.date ?? before.date,
@@ -132,6 +136,7 @@ export async function patchEntry(db: DbClient, s: Session, actor: AuditActor, id
     const pause = breaksAfter(before, merged, startAt, endAt, timeZone);
     if (startAt && !endAt) throw new ApiError(400, 'Bitte ein Ende angeben.');
     await assertRangeEditable(c, s, before.user_id, merged.date, merged.date);
+    if (!asked) merged.location = placeFor(s.org, merged.location, before.location);
     if (merged.projectId !== before.project_id) await assertProject(c, s.org.id, merged.projectId);
     const row = await updateEntry(c, s.org.id, id, {
       date: merged.date,

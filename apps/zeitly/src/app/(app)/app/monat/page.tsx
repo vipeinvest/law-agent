@@ -20,6 +20,8 @@ import { missingOf, openRequests } from '@/lib/open-points';
 import { closedFor } from '@/lib/locks';
 import { OpenDays } from './OpenDays';
 import { SubmitMonth } from './SubmitMonth';
+import { orgPlaces, placeToday } from '@/lib/places';
+import { PlacesProvider } from '@/components/places';
 
 export const dynamic = 'force-dynamic';
 
@@ -86,7 +88,11 @@ export default async function MonthPage({ searchParams }: { searchParams: { m?: 
         <Stat label="Überstunden" value={fmtH(summary.overtimeMinutes)} hint={summary.mehrarbeitMinutes ? `Mehrarbeit ${fmtH(summary.mehrarbeitMinutes)}` : contractOn(employment, summary.to).allIn ? 'All-in: abgegolten' : undefined} />
       </div>
 
-      {missing.length > 0 && <OpenDays runs={missingRuns(summary.days, missing)} planned={adoptable} range={range} projects={projects.filter((p) => p.active).map((p) => ({ id: p.id, code: p.code, name: p.name }))} recordMode={employment.recordMode} />}
+      {missing.length > 0 && (
+        <PlacesProvider places={orgPlaces(s.org)}>
+          <OpenDays runs={missingRuns(summary.days, missing)} planned={adoptable} range={range} projects={projects.filter((p) => p.active).map((p) => ({ id: p.id, code: p.code, name: p.name }))} recordMode={employment.recordMode} place={await placeToday(db, s.org, s.user.id, undefined)} />
+        </PlacesProvider>
+      )}
 
       <div className="grid md:grid-cols-2 gap-4 mb-4">
         <Card title="Abwesenheiten & Feiertage">
@@ -149,7 +155,9 @@ export default async function MonthPage({ searchParams }: { searchParams: { m?: 
         {adoptable > 0 && !locked && !missing.length && <PlanAdopt from={range.from} to={range.to} label={`${adoptable} geplante Tage übernehmen`} small />}
       </div>
       {closed && <p className="text-sm text-muted mb-2">Der Monat ist abgeschlossen. Stimmt etwas nicht, tippe beim Tag auf den Stift oder das Plus und beantrage eine Korrektur.</p>}
-      <DayList days={summary.days} projects={projects} recordMode={employment.recordMode} timeZone={tz} locked={closed} today={today} compact plan={plan} ask corrections={corrections.filter((c) => c.status === 'open')} />
+      <PlacesProvider places={orgPlaces(s.org)}>
+        <DayList days={summary.days} projects={projects} recordMode={employment.recordMode} timeZone={tz} locked={closed} today={today} compact plan={plan} ask corrections={corrections.filter((c) => c.status === 'open')} />
+      </PlacesProvider>
     </div>
   );
 }

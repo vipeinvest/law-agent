@@ -4,9 +4,11 @@ import { useRouter } from 'next/navigation';
 import { Plus, X } from 'lucide-react';
 import { sendCorrection } from '@/components/CorrectionList';
 import { DurationInput, durationToBook } from '@/components/HourInputs';
+import { PlaceSelect } from '@/components/places';
 import { Field, Spinner } from '@/components/ui';
+import type { EntryLocation } from '@/domain/types';
 import type { BreakTimes } from '@/domain/breaks';
-import { LOCATION_LABELS, TYPE_LABELS } from '@/lib/format';
+import { TYPE_LABELS } from '@/lib/format';
 
 export interface EntryFormValue {
   id?: string;
@@ -17,7 +19,7 @@ export interface EntryFormValue {
   breaks?: BreakTimes[];
   durationMinutes: number | null;
   type: 'work' | 'travel' | 'oncall';
-  location: 'office' | 'remote' | 'field';
+  location: EntryLocation;
   projectId: string | null;
   note: string;
 }
@@ -188,13 +190,7 @@ export function EntryForm({
               </select>
             </Field>
             <Field label="Ort" htmlFor="f-loc">
-              <select id="f-loc" className="input" value={v.location} onChange={(e) => setV({ ...v, location: e.target.value as EntryFormValue['location'] })}>
-                {Object.entries(LOCATION_LABELS).map(([k, l]) => (
-                  <option key={k} value={k}>
-                    {l}
-                  </option>
-                ))}
-              </select>
+              <PlaceSelect id="f-loc" value={v.location} onChange={(location) => setV({ ...v, location })} />
             </Field>
           </div>
           <Field label="Projekt / Kostenstelle" htmlFor="f-proj">

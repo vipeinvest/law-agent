@@ -10,6 +10,8 @@ import { parseDate, parseMinutes, parseTime } from './import-file';
 import { inTx, lockedError, lockedMonths, lockUsers } from './locks';
 import { listEntries, listUsers, type EntryRow, type PeriodRow } from './repo';
 import { addDays, minutesBetween } from '@/domain/time';
+import { placeSchema } from '@/domain/places';
+import { placeFor } from './places';
 
 export const MAX_ROWS = 50_000;
 const column = z.number().int().min(0);
@@ -28,7 +30,7 @@ export const importSchema = z.object({
     note: column.nullable(),
     project: column.nullable(),
     defaultUserId: z.string().uuid().nullable(),
-    defaultLocation: z.enum(['office', 'remote', 'field']).default('office'),
+    defaultLocation: placeSchema.default('office'),
     dryRun: z.boolean().default(true),
   }),
 });
@@ -207,7 +209,7 @@ export async function runImport(db: DbClient, s: Session, actor: AuditActor, req
         `insert into zt_time_entries (org_id, user_id, date, start_at, end_at, break_minutes, duration_minutes, type, location, project_id, note, source, created_by, import_job_id)
          select $1, r."userId", r.date, r."startAt", r."endAt", r."breakMinutes", r."durationMinutes", 'work', $2, r."projectId", r.note, 'import', $3, $4
          from jsonb_to_recordset($5::jsonb) as r("userId" uuid, date date, "startAt" timestamptz, "endAt" timestamptz, "breakMinutes" int, "durationMinutes" int, "projectId" uuid, note text)`,
-        [s.org.id, req.mapping.defaultLocation, s.user.id, jobId, JSON.stringify(checked.fresh.slice(i, i + 1000))],
+        [s.org.id, placeFor(s.org, req.mapping.defaultLocation), s.user.id, jobId, JSON.stringify(checked.fresh.slice(i, i + 1000))],
       );
     }
     await c.query(

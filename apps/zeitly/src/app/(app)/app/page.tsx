@@ -10,12 +10,14 @@ import { timerState } from '@/lib/timer';
 import { liveHints } from '@/domain/rules';
 import { balanceOf } from '@/domain/workday';
 import { formatMinutes, isoWeekKey, toISODate } from '@/domain/time';
-import { fmtBreaks, fmtDateLong, fmtDays, fmtNumber, ofDays, fmtH, fmtMonth, fmtTime, LOCATION_LABELS, TYPE_LABELS } from '@/lib/format';
+import { fmtBreaks, fmtDateLong, fmtDays, fmtNumber, ofDays, fmtH, fmtMonth, fmtTime, placeLabel, TYPE_LABELS } from '@/lib/format';
 import { Badge, Card, SeverityBadge, Stat } from '@/components/ui';
 import { TimerCard } from './TimerCard';
 import { PlanAdopt } from '@/components/PlanAdopt';
 import { planForDays } from '@/lib/roster';
 import { addDays } from '@/domain/time';
+import { orgPlaces, placeToday } from '@/lib/places';
+import { PlacesProvider } from '@/components/places';
 
 export const dynamic = 'force-dynamic';
 
@@ -56,6 +58,7 @@ export default async function HomePage() {
   const greeting = new Date().getUTCHours() + 1 < 11 ? 'Guten Morgen' : new Date().getUTCHours() + 1 < 17 ? 'Hallo' : 'Guten Abend';
   const plan = await planForDays(db, s.org, s.user.id, addDays(today, -7), addDays(today, 7), current.summary.days.flatMap((d) => d.entries));
   const todayPlan = plan[today] ?? [];
+  const place = await placeToday(db, s.org, s.user.id, todayPlan.find((p) => !p.absent)?.location);
   const firstAdoptable = todayPlan.find((p) => p.adoptable); // its button takes over every shift that is over
   const nextPlanDate = Object.keys(plan).filter((d) => d > today).sort()[0];
   const openPast = Object.entries(plan).filter(([d, day]) => d < today && day.some((p) => p.adoptable)).length;
@@ -69,7 +72,9 @@ export default async function HomePage() {
         </h1>
       </div>
 
-      <TimerCard userId={s.user.id} timeZone={tz} initial={{ ...ts, asOf }} projects={projects.map((p) => ({ id: p.id, code: p.code, name: p.name, color: p.color }))} recordMode={employment.recordMode} todayDate={today} hints={hints} workedTodayMinutes={day?.workedMinutes ?? 0} />
+      <PlacesProvider places={orgPlaces(s.org)}>
+        <TimerCard userId={s.user.id} timeZone={tz} initial={{ ...ts, asOf }} projects={projects.map((p) => ({ id: p.id, code: p.code, name: p.name, color: p.color }))} recordMode={employment.recordMode} todayDate={today} hints={hints} workedTodayMinutes={day?.workedMinutes ?? 0} place={place} />
+      </PlacesProvider>
 
       {(todayPlan.length > 0 || nextPlanDate || openPast > 0) && (
         <Card title="Dienstplan">
@@ -77,7 +82,7 @@ export default async function HomePage() {
             {todayPlan.map((p) => (
               <div key={p.shiftId} className="flex items-center justify-between gap-3">
                 <span className="tabular-nums">
-                  Heute geplant: <strong>{p.start} – {p.end}</strong> · {LOCATION_LABELS[p.location]}
+                  Heute geplant: <strong>{p.start} – {p.end}</strong> · {placeLabel(p.location)}
                   {p.breakMinutes > 0 && ` · Pause ${p.breakMinutes} min`}
                   {p.note && <span className="text-muted"> · {p.note}</span>}
                 </span>
@@ -87,7 +92,7 @@ export default async function HomePage() {
             {!todayPlan.length && <p className="text-muted">Heute keine Schicht geplant.</p>}
             {nextPlanDate && (
               <p className="text-muted">
-                Nächste Schicht: {fmtDateLong(nextPlanDate)}, {plan[nextPlanDate].map((p) => `${p.start} – ${p.end} · ${LOCATION_LABELS[p.location]}`).join(' und ')}
+                Nächste Schicht: {fmtDateLong(nextPlanDate)}, {plan[nextPlanDate].map((p) => `${p.start} – ${p.end} · ${placeLabel(p.location)}`).join(' und ')}
               </p>
             )}
             {openPast > 0 && (
@@ -178,7 +183,7 @@ export default async function HomePage() {
                     </div>
                     <div className="text-xs text-muted flex gap-2 flex-wrap">
                       <span>{TYPE_LABELS[e.type]}</span>
-                      <span>· {LOCATION_LABELS[e.location]}</span>
+                      <span>· {placeLabel(e.location)}</span>
                       {proj && (
                         <span className="inline-flex items-center gap-1">
                           · <span className="w-2 h-2 rounded-full" style={{ background: proj.color || '#999' }} /> {proj.code}

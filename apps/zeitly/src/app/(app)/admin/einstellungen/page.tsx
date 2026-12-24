@@ -6,6 +6,8 @@ import { RetentionPanel } from './RetentionPanel';
 import { ApiKeysPanel } from './ApiKeysPanel';
 import { DEFAULT_PAYROLL_CODES, payrollCodes } from '@/lib/export/wages';
 import { env } from '@/lib/env';
+import { PlacesForm } from './PlacesForm';
+import { orgPlaces } from '@/lib/places';
 
 export const dynamic = 'force-dynamic';
 
@@ -14,7 +16,7 @@ export default async function SettingsPage() {
   const { rules, theme } = sessionContext(s);
   return (
     <div>
-      <PageHeader title="Einstellungen" subtitle="Betrieb, Arbeitszeitregeln, Erscheinungsbild, Lohnarten" />
+      <PageHeader title="Einstellungen" subtitle="Betrieb, Arbeitszeitregeln, Erscheinungsbild, Lohnarten, Arbeitsorte" />
       <SettingsForm
         org={{ name: s.org.name, legalName: s.org.legal_name ?? '', address: s.org.address ?? '', uidNumber: s.org.uid_number ?? '', contactEmail: s.org.contact_email ?? '', payrollEmail: s.org.payroll_email ?? '', timeZone: s.org.time_zone, slug: s.org.slug }}
         rules={rules}
@@ -23,6 +25,11 @@ export default async function SettingsPage() {
         defaultCodes={DEFAULT_PAYROLL_CODES}
         loginUrl={`${env.appUrl}/login?org=${encodeURIComponent(s.org.slug)}`}
       />
+      <div className="mt-6 scroll-mt-20" id="arbeitsorte">
+        <Card title="Arbeitsorte">
+          <PlacesForm places={orgPlaces(s.org)} />
+        </Card>
+      </div>
       <div className="mt-6">
         <Card title="Stempeluhr am Tablet">
           <div className="flex flex-wrap items-center justify-between gap-3 text-sm">

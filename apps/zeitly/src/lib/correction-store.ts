@@ -2,7 +2,7 @@ import 'server-only';
 import type { DbClient } from '@/db/client';
 import type { AbsencePayload } from './absences';
 import type { EntryPayload } from './entries';
-import { ABSENCE_LABELS, fmtDate, fmtRange, LOCATION_LABELS, TYPE_LABELS } from './format';
+import { ABSENCE_LABELS, fmtDate, fmtRange, placeLabel, TYPE_LABELS } from './format';
 import type { CorrectionView } from '@/components/CorrectionList';
 import { breakKey, type BreakTimes } from '@/domain/breaks';
 import { formatMinutes, toISODate } from '@/domain/time';
@@ -75,7 +75,7 @@ export function correctionText(c: Pick<CorrectionRow, 'action' | 'before' | 'cha
   switch (x.action) {
     case 'entry_create': {
       const e = x.change;
-      return `Neue Buchung ${fmtDate(e.date)}: ${[times(e), pause(e) && `Pause ${pause(e)}`, e.type === 'work' ? '' : TYPE_LABELS[e.type], LOCATION_LABELS[e.location], e.projectId ? project(e.projectId) : ''].filter(Boolean).join(', ')}`;
+      return `Neue Buchung ${fmtDate(e.date)}: ${[times(e), pause(e) && `Pause ${pause(e)}`, e.type === 'work' ? '' : TYPE_LABELS[e.type], placeLabel(e.location), e.projectId ? project(e.projectId) : ''].filter(Boolean).join(', ')}`;
     }
     case 'entry_update': {
       const [a, b] = [x.before, x.change];
@@ -84,7 +84,7 @@ export function correctionText(c: Pick<CorrectionRow, 'action' | 'before' | 'cha
         times(a) !== times(b) && `${times(b)} statt ${times(a)}`,
         pause(a) !== pause(b) && `Pause ${pause(b) || 'keine'} statt ${pause(a) || 'keine'}`,
         a.type !== b.type && `${TYPE_LABELS[b.type]} statt ${TYPE_LABELS[a.type]}`,
-        a.location !== b.location && `${LOCATION_LABELS[b.location]} statt ${LOCATION_LABELS[a.location]}`,
+        a.location !== b.location && `${placeLabel(b.location)} statt ${placeLabel(a.location)}`,
         a.projectId !== b.projectId && `${project(b.projectId)} statt ${project(a.projectId)}`,
         a.note !== b.note && 'andere Notiz',
       ].filter(Boolean);
