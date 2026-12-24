@@ -4,7 +4,7 @@ import { nextPath } from '@/lib/next-path';
 
 it('opens only paths of the app after signing in', () => {
   expect(nextPath('/app/monat?y=2026#x')).toBe('/app/monat?y=2026#x');
-  for (const bad of [null, '', 'app', 'https://x.at', '//x.at', '/\\x.at', '/\t/x.at', '/\n/x.at', '\\/x.at', 'javascript:alert(1)', ' /app']) expect(nextPath(bad), JSON.stringify(bad)).toBeNull();
+  for (const bad of [null, '', 'app', 'https://x.at', '//x.at', '/\\x.at', '/\t/x.at', '/\n/x.at', '\\/x.at', 'javascript:alert(1)', ' /app', '/.//x.at', '/%2e//x.at', '/app/..//x.at', '/app/%2e%2e//x.at']) expect(nextPath(bad), JSON.stringify(bad)).toBeNull();
 });
 
 it('accepts only days and times that exist', () => {

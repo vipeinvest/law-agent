@@ -22,6 +22,7 @@ export function SignupForm({ termsUrl, dpaUrl }: { termsUrl: string; dpaUrl: str
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [again, setAgain] = useState(false);
   const [done, setDone] = useState(false);
   const field = (key: keyof typeof v) => ({ id: key, className: 'input', required: true, value: v[key], onChange: (e: { target: { value: string } }) => setV({ ...v, [key]: e.target.value }) });
 
@@ -34,6 +35,7 @@ export function SignupForm({ termsUrl, dpaUrl }: { termsUrl: string; dpaUrl: str
     const r = await post('/api/signup', { ...v, weeklyMinutes, accepted });
     setBusy(false);
     if (!r.ok) return setError(r.error);
+    setAgain(!!signup);
     setSignup(r.data);
     setCode('');
   }
@@ -64,8 +66,8 @@ export function SignupForm({ termsUrl, dpaUrl }: { termsUrl: string; dpaUrl: str
   if (signup)
     return (
       <form onSubmit={verify} className="space-y-4">
-        <p className="text-sm">
-          Wir haben einen Code an <strong className="[overflow-wrap:anywhere]">{v.email}</strong> gesendet. Er gilt 30 Minuten.
+        <p className="text-sm" role="status">
+          Wir haben einen {again ? 'neuen Code' : 'Code'} an <strong className="[overflow-wrap:anywhere]">{v.email}</strong> gesendet. Er gilt 30 Minuten{again && ', der frühere gilt nicht mehr'}.
         </p>
         {signup.demoCode && (
           <p className="text-sm bg-amber-50 border border-amber-200 rounded-lg p-2" data-testid="demo-code">

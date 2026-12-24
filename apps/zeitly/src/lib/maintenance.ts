@@ -38,6 +38,7 @@ export async function runHousekeeping(db: Db): Promise<HousekeepingResult> {
   await db.query(`delete from zt_rate_limits where resets_at < now()`);
   const sessions = await del(`delete from zt_sessions where expires_at < now() - interval '1 day' or last_seen_at < now() - ($1 || ' days')::interval`, [String(RETENTION.sessionsDays)]);
   const mailLog = await del(`delete from zt_mail_log where created_at < now() - ($1 || ' days')::interval`, [String(RETENTION.mailLogDays)]);
+  await db.query(`delete from zt_mail_log where template = 'signup_code' and created_at < now() - ($1 || ' days')::interval`, [String(RETENTION.signupsDays)]);
   const importJobs = await del(`delete from zt_import_jobs where created_at < now() - ($1 || ' days')::interval`, [String(RETENTION.importJobsDays)]);
   const files = await del(`delete from zt_files where deleted_at is not null`, []);
   let anonymisedCleaned = 0;

@@ -35,13 +35,15 @@ const signupDocs = () => !!env.signupTermsUrl && !!env.signupDpaUrl && !!env.sig
 /** Registration needs the operator's own terms and data-processing agreement: without them it stays closed. */
 export const signupOpen = () => env.signup && (env.demo || signupDocs());
 
+/** For the health page; the app itself works without it. */
+export const signupWarning = () => (env.signup && !signupOpen() ? 'ZEITLY_SIGNUP is on, but SIGNUP_TERMS_URL, SIGNUP_DPA_URL or SIGNUP_TERMS_VERSION is missing (registration stays closed)' : null);
+
 export function assertProdConfig(): string[] {
   const problems: string[] = [];
   if (process.env.NODE_ENV === 'production' && !env.demo) {
     if (!env.sessionSecret || env.sessionSecret.length < 32) problems.push('SESSION_SECRET missing or shorter than 32 chars');
     if (!env.resendApiKey) problems.push('RESEND_API_KEY missing (login codes cannot be sent)');
     if (env.dbKind === 'postgres' && !process.env.DATABASE_URL) problems.push('DATABASE_URL missing');
-    if (env.signup && !signupDocs()) problems.push('ZEITLY_SIGNUP is on, but SIGNUP_TERMS_URL, SIGNUP_DPA_URL or SIGNUP_TERMS_VERSION is missing (registration stays closed)');
     if (!/^https:\/\//.test(env.appUrl)) problems.push('APP_URL should be https://');
   }
   return problems;

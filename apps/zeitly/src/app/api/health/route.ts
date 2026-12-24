@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { getDb } from '@/db/client';
 import { clientIp } from '@/lib/auth';
 import { proxyWarning } from '@/lib/client-ip';
-import { env, assertProdConfig } from '@/lib/env';
+import { env, assertProdConfig, signupWarning } from '@/lib/env';
 
 export const dynamic = 'force-dynamic';
 
@@ -20,7 +20,7 @@ export async function GET() {
   }
   const problems = assertProdConfig();
   clientIp(); // checks the address this request came from
-  const warnings = [proxyWarning()].filter(Boolean); // to be looked at, but no reason to take the container out of service
+  const warnings = [proxyWarning(), signupWarning()].filter(Boolean); // to be looked at, but no reason to take the container out of service
   const ok = db === 'ok' && problems.length === 0;
   return NextResponse.json(
     { ok, service: 'zeitly', version: env.version, sha: env.buildSha || undefined, db, dbMs, mail: env.resendApiKey ? 'resend' : 'console', demo: env.demo, problems, warnings, time: new Date().toISOString() },

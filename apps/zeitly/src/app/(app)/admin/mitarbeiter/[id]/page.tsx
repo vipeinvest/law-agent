@@ -41,7 +41,8 @@ export default async function EmployeeDetail({ params, searchParams }: { params:
   const [py, pm] = prevMonth(year, month);
   const [ny, nm] = month === 12 ? [year + 1, 1] : [year, month + 1];
   const canEditMaster = hasRole(s.user, 'admin');
-  const tab = (searchParams.tab === 'stammdaten' || searchParams.tab === 'onboarding') && canEditMaster ? searchParams.tab : 'zeiten';
+  const questionnaire = canEditMaster && !s.org.trial_ends_at; // not part of the trial
+  const tab = (searchParams.tab === 'stammdaten' && canEditMaster) || (searchParams.tab === 'onboarding' && questionnaire) ? searchParams.tab : 'zeiten';
   const ob = tab === 'onboarding' ? await loadOnboardingForAdmin(db, s.org, user.id) : null;
   const managers = (await listUsers(db, s.org.id)).filter((u) => ['owner', 'admin', 'manager'].includes(u.role)).map((u) => ({ id: u.id, name: u.name }));
   const absences = tab === 'zeiten' ? await listAbsences(db, s.org.id, user.id, summary.from, '9999-12-31') : [];
@@ -63,9 +64,11 @@ export default async function EmployeeDetail({ params, searchParams }: { params:
                 <Link href={`/admin/mitarbeiter/${user.id}?m=${m}&tab=stammdaten`} className={`tab ${tab === 'stammdaten' ? 'tab-active' : ''}`}>
                   Stammdaten
                 </Link>
-                <Link href={`/admin/mitarbeiter/${user.id}?m=${m}&tab=onboarding`} className={`tab ${tab === 'onboarding' ? 'tab-active' : ''}`}>
-                  Onboarding
-                </Link>
+                {questionnaire && (
+                  <Link href={`/admin/mitarbeiter/${user.id}?m=${m}&tab=onboarding`} className={`tab ${tab === 'onboarding' ? 'tab-active' : ''}`}>
+                    Onboarding
+                  </Link>
+                )}
               </>
             )}
           </div>

@@ -1,10 +1,13 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { addOrg, addUser, call, count, mails, openTestDb, request, signIn } from '../support/app';
 import type { Db } from '@/db/client';
 import { POST as signup } from '@/app/api/signup/route';
 import { POST as verify } from '@/app/api/signup/verify/route';
 import { GET as listOrgs, POST as changeOrg } from '@/app/api/internal/orgs/route';
-import { POST as createUser } from '@/app/api/admin/users/route';
+import { PATCH as changeUser, POST as createUser } from '@/app/api/admin/users/route';
+import { POST as retention } from '@/app/api/admin/retention/route';
+import { PATCH as saveOrg } from '@/app/api/admin/org/route';
+import { GET as health } from '@/app/api/health/route';
 import { POST as onboarding } from '@/app/api/admin/onboarding/route';
 import { POST as inviteRoute } from '@/app/api/admin/users/invite/route';
 import { POST as entries, GET as readEntries } from '@/app/api/entries/route';
@@ -13,6 +16,7 @@ import { POST as sendExport } from '@/app/api/export/send/route';
 import { env, signupOpen } from '@/lib/env';
 import { runHousekeeping } from '@/lib/maintenance';
 import { slugOf } from '@/lib/signup';
+import { orgRules } from '@/lib/org';
 
 let db: Db;
 const VISITOR = '81.10.2.2';
@@ -67,13 +71,27 @@ describe('registration', () => {
     expect([res.status, res.body]).toEqual([200, { ok: true, redirect: '/admin' }]);
     expect(request.cookies.get('zt_session')).toBeTruthy();
     const { rows: [org] } = await db.query<any>(`select * from zt_orgs`);
-    expect(org).toMatchObject({ slug: 'baeckerei-oehlinger-soehne', name: form.company, plan: 'trial', terms_version: '2027-01', terms_accepted_by: form.email, settings: { normalWeeklyMinutes: 2310, normalDailyMinutes: 462, ai: false } });
+    expect(org).toMatchObject({ slug: 'baeckerei-oehlinger-soehne', name: form.company, plan: 'trial', terms_version: '2027-01', terms_accepted_by: form.email, settings: { normalWeeklyMinutes: 2310, ai: false } });
     expect(Math.round((new Date(org.trial_ends_at).getTime() - Date.now()) / 86_400_000)).toBe(30);
     const { rows: users } = await db.query<any>(`select * from zt_users`);
     expect(users).toHaveLength(1);
     expect(users[0]).toMatchObject({ org_id: org.id, role: 'owner', email: form.email, name: form.name, employment: { recordsTime: false } });
     expect(mails.map((m) => [m.template, m.to]).sort()).toEqual([['signup_code', form.email], ['signup_notice', env.operatorEmail], ['signup_welcome', form.email]]);
     expect(mails.find((m) => m.template === 'signup_welcome')!.text).toContain('/login?org=baeckerei-oehlinger-soehne');
+  });
+
+  it('a missing document keeps the registration closed and the app running', async () => {
+    Object.assign(env, { signupTermsVersion: '', sessionSecret: 'x'.repeat(40), appUrl: 'https://fairhours.example' });
+    vi.stubEnv('NODE_ENV', 'production');
+    const res = await call(health, { method: 'GET' });
+    vi.unstubAllEnvs();
+    expect(res.body.problems).toEqual([]);
+    expect([res.status, res.body.warnings.join()]).toEqual([200, expect.stringContaining('SIGNUP_TERMS_VERSION')]);
+  });
+
+  it('with 38.5 hours a week a day of eight hours has no overtime yet', async () => {
+    const { org } = await register();
+    expect(orgRules(org)).toMatchObject({ overtimeThresholdDailyMinutes: 480, normalWeeklyMinutes: 2310 });
   });
 
   it('the mail with the code repeats nothing the visitor typed', async () => {
@@ -118,6 +136,9 @@ describe('registration', () => {
     const res = await Promise.all([enter(a.body.id, code), enter(b.body.id, mailed())]);
     expect(res.map((r) => r.status).sort()).toEqual([200, 409]);
     expect(await count(db, 'zt_orgs')).toBe(1);
+    mails.length = 0;
+    const plus = await ask({ email: 'anna+2@oehlinger.at' });
+    expect((await enter(plus.body.id, mailed())).status).toBe(409); // the same mailbox
   });
 
   it('a code belongs to its own request', async () => {
@@ -134,10 +155,16 @@ describe('registration', () => {
     await db.exec(`delete from zt_rate_limits`);
     for (let i = 0; i < 10; i++) expect((await ask({ email: `p${i}@firma.at` })).status).toBe(200);
     expect((await ask({ email: 'p10@firma.at' })).status).toBe(429);
+    // the next hours: twenty a day from one connection, so a few of them cannot close the registration for all
+    const hour = () => db.query(`delete from zt_rate_limits where key like 'signup:ip:%'`);
+    await hour();
+    for (let i = 10; i < 20; i++) expect((await ask({ email: `p${i}@firma.at` })).status).toBe(200);
+    await hour();
+    expect((await ask({ email: 'p20@firma.at' })).status).toBe(429);
   });
 
   it('refuses links in names, missing consent and odd hours', async () => {
-    for (const bad of [{ company: 'http://x.at' }, { name: 'www.x.at' }, { name: ' ' }, { accepted: false }, { weeklyMinutes: 0 }, { email: 'x' }]) expect((await ask(bad)).status, JSON.stringify(bad)).toBe(400);
+    for (const bad of [{ company: 'http://x.at' }, { company: 'Paket: post-at.example/zoll' }, { name: 'www.x.at' }, { name: ' ' }, { accepted: false }, { weeklyMinutes: 0 }, { email: 'x' }]) expect((await ask(bad)).status, JSON.stringify(bad)).toBe(400);
     const { org } = await register({ company: 'Zeile\r\nzwei' });
     expect(org.name).toBe('Zeile zwei');
   });
@@ -156,8 +183,10 @@ describe('registration', () => {
 
   it('requests are deleted after seven days', async () => {
     await ask();
+    await db.query(`insert into zt_mail_log (to_email, subject, template, status, created_at) values ('a@b.at','x','signup_code','sent', now() - interval '8 days'), ('a@b.at','x','invite','sent', now() - interval '8 days')`);
     await db.query(`update zt_signups set created_at = now() - interval '8 days'`);
     expect((await runHousekeeping(db)).signups).toBe(1);
+    expect(await count(db, 'zt_mail_log')).toBe(1);
   });
 });
 
@@ -178,7 +207,17 @@ describe('trial', () => {
     expect((await call(timer, { json: start })).status).toBe(402);
     // tapped without a connection while the trial was still running
     expect((await call(timer, { json: { ...start, at: new Date(Date.now() - 2 * 3600_000).toISOString(), clientId: '11111111-1111-4111-8111-111111111111' } })).body.running).toBe(true);
+    expect((await call(timer, { json: { action: 'stop' } })).status).toBe(200);
+    // not with a time from long ago
+    await db.query(`update zt_orgs set trial_ends_at = now() - interval '60 days' where id = $1`, [org.id]);
+    expect((await call(timer, { json: { ...start, at: new Date(Date.now() - 90 * 86_400_000).toISOString() } })).status).toBe(402);
     request.cookies.set('zt_session', token);
+    // somebody who leaves loses access, nothing else about them changes; and old data can be deleted
+    expect((await call(changeUser, { method: 'PATCH', json: { id: max, name: 'Neu' } })).status).toBe(402);
+    expect((await call(changeUser, { method: 'PATCH', json: { id: max, name: 'Neu', active: false } })).body.user).toMatchObject({ active: false, name: 'Test Person' });
+    expect(await count(db, `zt_sessions where user_id = $1`, [max])).toBe(0);
+    expect((await call(changeUser, { method: 'PATCH', json: { id: max, active: true } })).status).toBe(402);
+    expect((await call(retention, {})).status).toBe(200);
     expect((await call(sendExport, { json: { year: 2026, month: 12 } })).status).toBe(200);
   });
 
@@ -191,6 +230,15 @@ describe('trial', () => {
   });
 
   const person = (email: string) => ({ email, name: 'Neu Hier', role: 'employee', employment: { weeklyMinutes: 2310, workDays: [1, 2, 3, 4, 5], recordMode: 'full', gleitzeit: false, vacationDaysPerYear: 25, openingBalanceMinutes: 0, allIn: false, startDate: '2026-12-01' }, sendInvite: false, sendOnboarding: false });
+  it('the company name carries no web address, also when it is changed later', async () => {
+    const { org } = await register();
+    const rename = (name: string) => call(saveOrg, { method: 'PATCH', json: { name } });
+    expect((await rename('Paket wartet: post-at.example/zoll')).status).toBe(400);
+    expect((await rename('Öhlinger Brot GmbH')).status).toBe(200);
+    await db.query(`update zt_orgs set trial_ends_at = null where id = $1`, [org.id]);
+    expect((await rename('oehlinger.at/shop')).status).toBe(200);
+  });
+
   it('no questionnaire for ID documents, a login invitation instead', async () => {
     const { org } = await register();
     mails.length = 0;
@@ -242,6 +290,7 @@ describe('operator', () => {
     const longer = await op({ action: 'extend', slug: org.slug, days: 14 });
     expect(Math.round((new Date(longer.body.trialEndsAt).getTime() - Date.now()) / 86_400_000)).toBe(14);
     expect((await op({ action: 'activate', slug: org.slug })).body).toMatchObject({ plan: 'active', trialEndsAt: null });
+    expect((await db.query<any>(`select settings from zt_orgs where id = $1`, [org.id])).rows[0].settings).toEqual({ normalWeeklyMinutes: 2310 }); // AI helpers as for everybody else
     expect((await op({ action: 'extend', slug: org.slug, days: 14 })).status).toBe(404); // a paying company never gets an end date by accident
   });
 });

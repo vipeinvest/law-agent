@@ -30,7 +30,7 @@ export function getLastMails(): MailInput[] {
 
 /**
  * Anybody can register, so mails of a company on trial are limited, above all those to people outside it, and carry no
- * links to other sites. Login codes for people who have signed in before always go out.
+ * links to other sites. Login codes always go out; they have limits of their own and hold nothing the company typed.
  */
 async function trialRules(db: DbClient, input: MailInput): Promise<{ input: MailInput; refused?: string }> {
   if (!input.orgId || input.template === 'login_code') return { input };
@@ -42,9 +42,12 @@ async function trialRules(db: DbClient, input: MailInput): Promise<{ input: Mail
   return { input: { ...input, subject: withoutLinks(input.subject), text: withoutLinks(input.text), html: withoutLinks(input.html) } };
 }
 
+/** With http or www, with a path, or with a common ending: mail programs turn all of these into links. */
+const WEB = /(?:https?:\/\/|www\.)[^\s"'<>]*|(?<![\w@.-])(?:[\w-]+\.)+(?:[a-z]{2,}\/[^\s"'<>]*|(?:com|net|org|info|at|de|ch|eu|io|app|shop|online|site|xyz)(?![\w@.-]))/gi;
+
 /** Takes out web addresses, except those of this app. */
 export function withoutLinks(s: string): string {
-  return s.replace(/(?:https?:\/\/|www\.)[^\s"'<>]*/gi, (url) => (url === env.appUrl || url.startsWith(`${env.appUrl}/`) ? url : '…'));
+  return s.replace(WEB, (url) => (url === env.appUrl || url.startsWith(`${env.appUrl}/`) ? url : '…'));
 }
 
 export async function sendMail(mail: MailInput): Promise<MailResult> {

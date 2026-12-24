@@ -21,7 +21,7 @@ export const GET = handler(async (req) => {
 
 const schema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('extend'), slug: z.string(), days: z.number().int().min(1).max(365) }),
-  /** The company has a contract: no limits any more. */
+  /** The company has a contract: no limits any more, and the AI helpers follow the setting of the server. */
   z.object({ action: z.literal('activate'), slug: z.string() }),
 ]);
 
@@ -31,7 +31,7 @@ export const POST = handler(async (req) => {
   const db = await getDb();
   const { rows } = await db.query<OrgRow>(
     b.action === 'activate'
-      ? `update zt_orgs set plan = 'active', trial_ends_at = null, updated_at = now() where slug = $1 and deleted_at is null and trial_ends_at is not null returning *`
+      ? `update zt_orgs set plan = 'active', trial_ends_at = null, settings = settings - 'ai', updated_at = now() where slug = $1 and deleted_at is null and trial_ends_at is not null returning *`
       : `update zt_orgs set trial_ends_at = greatest(trial_ends_at, now()) + ($2 || ' days')::interval, updated_at = now() where slug = $1 and deleted_at is null and trial_ends_at is not null returning *`,
     b.action === 'activate' ? [b.slug] : [b.slug, String(b.days)],
   );

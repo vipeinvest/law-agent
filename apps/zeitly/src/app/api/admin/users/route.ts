@@ -9,7 +9,7 @@ import { employmentSchema } from '@/lib/employment-schema';
 import { fmtMonth } from '@/lib/format';
 import { getTimer, getUser } from '@/lib/repo';
 import { cancelOnboarding } from '@/lib/repo-v2';
-import { assertRoom } from '@/lib/trial';
+import { assertRoom, trialOf, trialOver } from '@/lib/trial';
 import { inTx } from '@/lib/locks';
 
 export const dynamic = 'force-dynamic';
@@ -79,16 +79,21 @@ export const POST = handler(async (req) => {
 const patchSchema = createSchema.partial().extend({ id: z.string().uuid(), active: z.boolean().optional() });
 
 export const PATCH = handler(async (req) => {
-  const s = await apiSession('admin');
+  const s = await apiSession('admin', { afterTrial: 'open' });
   if (!s) return unauthorized();
-  const b = await parseBody(req, patchSchema);
+  let b = await parseBody(req, patchSchema);
+  if (trialOf(s.org)?.over) {
+    // whoever leaves can lose access at any time; nothing else is changed then
+    if (b.active !== false) throw trialOver();
+    b = { id: b.id, active: false };
+  }
   const db = await getDb();
   const { rows: beforeRows } = await db.query<UserRow>(`select * from zt_users where org_id = $1 and id = $2 and deleted_at is null`, [s.org.id, b.id]);
   const before = beforeRows[0];
   if (!before) return fail(404, 'Mitarbeiter nicht gefunden.');
   if ((before.role === 'owner' || b.role === 'owner') && s.user.role !== 'owner') throw new ApiError(403, 'Inhaber-Konten können nur von Inhaber:innen geändert werden.');
   if (b.id === s.user.id && b.active === false) throw new ApiError(400, 'Du kannst dich nicht selbst deaktivieren.');
-  if (b.managerId !== before.manager_id) await assertManager(db, s.org.id, b.managerId);
+  if (b.managerId !== undefined && b.managerId !== before.manager_id) await assertManager(db, s.org.id, b.managerId);
   if (b.employment?.recordsTime === false && before.employment?.recordsTime !== false) await assertRecordsClosed(db, s.org.id, b.id);
   const sets: string[] = [];
   const params: unknown[] = [s.org.id, b.id];

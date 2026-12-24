@@ -4,6 +4,7 @@ import { apiSession, clientIp } from '@/lib/auth';
 import { ApiError, handler, json, parseBody, unauthorized } from '@/lib/api';
 import { audit } from '@/lib/audit';
 import { clockTime } from '@/domain/fields';
+import { plainName } from '@/lib/signup';
 import type { OrgRow } from '@/lib/org';
 
 export const dynamic = 'force-dynamic';
@@ -67,6 +68,8 @@ export const PATCH = handler(async (req) => {
   const { rows: before } = await db.query<OrgRow>(`select * from zt_orgs where id = $1`, [s.org.id]);
   const org = before[0];
   if (!org) throw new ApiError(404, 'Organisation nicht gefunden.');
+  // mails go out in the company's name, and anybody can register one
+  if (org.trial_ends_at && [b.name, b.theme?.appName].some((n) => n && !plainName(1, 120).safeParse(n).success)) throw new ApiError(400, 'Der Name darf keine Webadresse enthalten.');
   if (b.timeZone !== undefined) {
     try {
       new Intl.DateTimeFormat('de-AT', { timeZone: b.timeZone });

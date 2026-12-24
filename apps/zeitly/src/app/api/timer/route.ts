@@ -3,7 +3,7 @@ import { apiSession, clientIp } from '@/lib/auth';
 import { handler, json, parseBody, unauthorized } from '@/lib/api';
 import { getTimer } from '@/lib/repo';
 import { trialOver } from '@/lib/trial';
-import { timerState } from '@/lib/timer';
+import { clampAt, timerState } from '@/lib/timer';
 import { runTimerAction, timerActionSchema } from '@/lib/timer-actions';
 
 export const dynamic = 'force-dynamic';
@@ -21,6 +21,6 @@ export const POST = handler(async (req) => {
   if (!s) return unauthorized();
   const b = await parseBody(req, timerActionSchema);
   // a start that was tapped offline before the end still counts
-  if (b.action === 'start' && s.org.trial_ends_at && new Date(b.at ?? Date.now()) >= new Date(s.org.trial_ends_at)) throw trialOver();
+  if (b.action === 'start' && s.org.trial_ends_at && clampAt(b.at) >= new Date(s.org.trial_ends_at).toISOString()) throw trialOver();
   return json(await runTimerAction(await getDb(), s, { id: s.user.id, email: s.user.email, ip: clientIp() }, b));
 });

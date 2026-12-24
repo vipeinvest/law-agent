@@ -7,7 +7,7 @@ import styles from './landing.module.css';
 
 const NOTES: Array<{ title: string; text: string }> = [
   { title: 'Gestempelt am Handy', text: 'Beginn, Ende und Pause kommen von der Stempeluhr. Projekt und Notiz sind freiwillig.' },
-  { title: 'Überstunden gezählt', text: 'Voreingestellt sind acht Stunden am Tag und vierzig in der Woche. Gilt bei euch 38,5, trägst du das einmal ein.' },
+  { title: 'Überstunden gezählt', text: 'Was über acht Stunden am Tag oder über eure Wochenarbeitszeit hinausgeht. Ob das 40 oder 38,5 Stunden sind, gibst du einmal an.' },
   { title: 'Pause fehlt', text: 'Lena sieht den Hinweis noch am selben Tag. Im Nachweis steht er mit Paragraph.' },
   { title: 'Feiertag gutgeschrieben', text: 'Der österreichische Kalender ist eingebaut, auch Ostermontag und Fronleichnam.' },
   { title: 'Urlaub beantragt und genehmigt', text: 'Der Antrag läuft über die App. Auch Krankenstand, Zeitausgleich und Pflegefreistellung haben eine eigene Art.' },

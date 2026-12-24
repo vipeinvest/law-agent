@@ -137,7 +137,7 @@ export async function discardTimer(db: DbClient, s: Session, actor: AuditActor, 
 }
 
 /** Accept a client timestamp for offline replays, but never in the future and max 36 h in the past. */
-function clampAt(at?: string): string {
+export function clampAt(at?: string): string {
   const now = Date.now();
   if (!at) return new Date(now).toISOString();
   const t = new Date(at).getTime();

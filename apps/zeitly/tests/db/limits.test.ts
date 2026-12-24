@@ -105,12 +105,11 @@ describe('one address in several companies', () => {
   it('a company on trial is not named in the mail to somebody who has never been there', async () => {
     await ask();
     expect(mails).toHaveLength(1);
-    expect(mails[0].template).toBe('login_code_first');
     expect(JSON.stringify(mails[0])).not.toMatch(/zahlen/i);
     await addUser(db, own, EVA, { name: 'Eva' });
     mails.length = 0;
     await ask();
-    expect([mails[0].template, mails[0].text.includes('Firma holzer')]).toEqual(['login_code', true]);
+    expect(mails[0].text).toContain('Firma holzer');
   });
 
   it('wrong codes are not reported to a company the person has never signed in to', async () => {

@@ -173,7 +173,7 @@ export async function requestLoginCode(emailRaw: string, ip: string | null, devi
   const why = digits === SHORT ? '' : 'Der Code ist diesmal zehnstellig, weil vorher mehrere falsche Codes eingegeben wurden. Dein Konto bleibt damit geschützt.';
   const text = `Dein Anmeldecode für ${place}: ${code}\n\nDer Code ist ${env.codeTtlMinutes} Minuten gültig. Wenn du dich nicht anmelden wolltest, ignoriere diese Nachricht.${why && `\n\n${why}`}`;
   const html = layout('Dein Anmeldecode', `<p>Hallo${known ? ` ${escapeHtml(known.name)}` : ''},</p><p>dein Code für die Zeiterfassung:</p><p style="font-size:32px;letter-spacing:${digits === SHORT ? 6 : 3}px;font-weight:700;margin:12px 0">${code}</p><p style="color:#6b7280">Gültig für ${env.codeTtlMinutes} Minuten.${why && ` ${why}`}</p>`, brand);
-  const res = await sendMail({ to: email, subject: `${code} – dein Anmeldecode`, html, text, template: known ? 'login_code' : 'login_code_first', orgId: first.org_id });
+  const res = await sendMail({ to: email, subject: `${code} – dein Anmeldecode`, html, text, template: 'login_code', orgId: first.org_id });
   if (!res.ok) {
     console.error('[auth] login code mail failed', res.error);
     await clearEvents(db, [sentKey]); // the next request sends it again

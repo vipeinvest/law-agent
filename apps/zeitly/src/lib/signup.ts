@@ -11,26 +11,29 @@ import { hmac, safeEqual } from './crypto';
 import { env, signupOpen } from './env';
 import { escapeHtml, layout, sendMail } from './mail';
 import type { OrgRow, UserRow } from './org';
-import { countEvent, tooMany, type Limit } from './rate-limit';
+import { countEvent, tooMany, uncountEvent, type Limit } from './rate-limit';
 import { TRIAL } from './trial';
 
 const LIMITS = {
   ip: { max: 10, windowMinutes: 60 },
+  ipDay: { max: 20, windowMinutes: 24 * 60 },
   mail: { max: 5, windowMinutes: 60 },
   mailDay: { max: 10, windowMinutes: 24 * 60 },
   verifyIp: { max: 60, windowMinutes: 60 },
   all: { max: 300, windowMinutes: 24 * 60 }, // brake against mass registration from many connections
 } satisfies Record<string, Limit>;
+const FROM_LINE = 'Zu viele Registrierungen von diesem Internetanschluss.';
+const FOR_ADDRESS = 'Zu viele Codes für diese E-Mail-Adresse angefordert.';
 const CODE_MINUTES = 30;
 const TRIES = 5;
 
 /** Names end up in mails to staff, so they may not carry links or line breaks. */
-const plainName = (min: number, max: number) =>
+export const plainName = (min: number, max: number) =>
   z
     .string()
     .max(max)
     .transform((s) => s.normalize('NFC').replace(/[\s\p{C}]+/gu, ' ').trim())
-    .refine((s) => s.length >= min && !/:\/\/|www\.|[<>]/i.test(s));
+    .refine((s) => s.length >= min && !/:\/\/|www\.|[<>]|\w\.[a-z]{2,}\//i.test(s));
 
 export const signupSchema = z.object({
   company: plainName(2, 120),
@@ -46,6 +49,8 @@ export function assertOpen(): void {
   if (!signupOpen()) throw new ApiError(404, 'Die Registrierung ist nicht geöffnet.');
 }
 
+/** name+x@ reaches the same person as name@. */
+const mailbox = (email: string) => email.replace(/\+[^@]*@/, '@');
 const codeHash = (id: string, code: string) => hmac(env.sessionSecret || 'dev', `signup:${id}:${code}`);
 
 async function limit(db: DbClient, key: string, l: Limit, what: string): Promise<void> {
@@ -57,18 +62,27 @@ async function limit(db: DbClient, key: string, l: Limit, what: string): Promise
 export async function requestSignup(db: Db, b: SignupInput, ip: string | null): Promise<{ id: string; demoCode?: string }> {
   assertOpen();
   const email = normalizeEmail(b.email);
-  if (ip && !isCloudflare(ip)) await limit(db, `signup:ip:${ipBucket(ip)}`, LIMITS.ip, 'Zu viele Registrierungen von diesem Internetanschluss.');
-  const box = hmac(env.sessionSecret || 'dev', `signup:${email.replace(/\+[^@]*@/, '@')}`).slice(0, 32); // name+x@ is the same mailbox
-  for (const [key, l] of [['mail', LIMITS.mail], ['day', LIMITS.mailDay]] as const) await limit(db, `signup:${key}:${box}`, l, 'Zu viele Codes für diese E-Mail-Adresse angefordert.');
-  await limit(db, 'signup:all', LIMITS.all, 'Gerade registrieren sich ungewöhnlich viele Firmen.');
+  const line = ip && !isCloudflare(ip) ? ipBucket(ip) : null;
+  const box = hmac(env.sessionSecret || 'dev', `signup:${mailbox(email)}`).slice(0, 32);
+  const counted: string[] = [];
+  for (const [key, l, what] of [
+    ...(line ? ([[`signup:ip:${line}`, LIMITS.ip, FROM_LINE], [`signup:ip-day:${line}`, LIMITS.ipDay, FROM_LINE]] as const) : []),
+    [`signup:mail:${box}`, LIMITS.mail, FOR_ADDRESS],
+    [`signup:day:${box}`, LIMITS.mailDay, FOR_ADDRESS],
+    ['signup:all', LIMITS.all, 'Gerade registrieren sich ungewöhnlich viele Firmen.'],
+  ] as const) {
+    await limit(db, key, l, what);
+    counted.push(key);
+  }
   const id = randomUUID();
   const code = String(randomInt(1_000_000)).padStart(6, '0');
   await db.query(`insert into zt_signups (id, email, company, name, weekly_minutes, code_hash, terms_version, ip, expires_at) values ($1,$2,$3,$4,$5,$6,$7,$8, now() + ($9 || ' minutes')::interval)`, [id, email, b.company, b.name, b.weeklyMinutes, codeHash(id, code), env.signupTermsVersion, ip, String(CODE_MINUTES)]);
   // nothing the visitor typed: the address may belong to somebody else
   const text = `Dein Code für die Registrierung bei Fairhours: ${code}\n\nDer Code ist ${CODE_MINUTES} Minuten gültig. Wenn du dich nicht registrieren wolltest, ignoriere diese Nachricht. Ohne den Code wird nichts angelegt.`;
-  const sent = await sendMail({ to: email, subject: `${code} – dein Code für Fairhours`, text, html: layout('Dein Code', `<p>dein Code für die Registrierung:</p><p style="font-size:32px;letter-spacing:6px;font-weight:700;margin:12px 0">${code}</p><p style="color:#6b7280">Gültig für ${CODE_MINUTES} Minuten. Wenn du dich nicht registrieren wolltest, ignoriere diese Nachricht. Ohne den Code wird nichts angelegt.</p>`), template: 'signup_code' });
+  const sent = await sendMail({ to: email, subject: `${code} – dein Code für Fairhours`, text, html: layout('Dein Code', `<p>Hallo,</p><p>dein Code für die Registrierung:</p><p style="font-size:32px;letter-spacing:6px;font-weight:700;margin:12px 0">${code}</p><p style="color:#6b7280">Gültig für ${CODE_MINUTES} Minuten. Wenn du dich nicht registrieren wolltest, ignoriere diese Nachricht. Ohne den Code wird nichts angelegt.</p>`), template: 'signup_code' });
   if (!sent.ok) {
     await db.query(`delete from zt_signups where id = $1`, [id]);
+    await uncountEvent(db, counted);
     throw new ApiError(502, 'Der Code konnte nicht gesendet werden. Bitte prüfe die E-Mail-Adresse oder versuche es später nochmals.');
   }
   return { id, demoCode: env.demo ? code : undefined };
@@ -99,8 +113,8 @@ export async function confirmSignup(db: Db, id: string, code: string, ip: string
   const created = await db.tx(async (c) => {
     const { rows: mine } = await c.query(`update zt_signups set consumed_at = now() where id = $1 and consumed_at is null returning id`, [id]);
     if (!mine.length) throw new ApiError(409, 'Deine Firma ist schon angelegt. Bitte melde dich an.', { code: 'done' });
-    await c.query(`select pg_advisory_xact_lock(hashtext($1))`, [`signup:${row.email}`]);
-    const { rows: earlier } = await c.query<{ name: string }>(`select name from zt_orgs where plan = 'trial' and terms_accepted_by = $1 and deleted_at is null`, [row.email]);
+    await c.query(`select pg_advisory_xact_lock(hashtext($1))`, [`signup:${mailbox(row.email)}`]);
+    const { rows: earlier } = await c.query<{ name: string }>(`select name from zt_orgs where plan = 'trial' and regexp_replace(terms_accepted_by, '\\+[^@]*@', '@') = $1 and deleted_at is null`, [mailbox(row.email)]);
     if (earlier.length) throw new ApiError(409, `Für diese E-Mail-Adresse gibt es schon eine Testfirma: ${earlier[0].name}. Bitte melde dich an.`, { code: 'done' });
     const org = await createCompany(c, row);
     const { rows: users } = await c.query<UserRow>(`insert into zt_users (org_id, email, name, role, employment, invited_at) values ($1,$2,$3,'owner',$4, now()) returning *`, [org.id, row.email, row.name, JSON.stringify({ recordsTime: false, weeklyMinutes: row.weekly_minutes, trackingStart: toISODate(new Date(), org.time_zone) })]);
@@ -113,7 +127,7 @@ export async function confirmSignup(db: Db, id: string, code: string, ip: string
 
 async function createCompany(c: DbClient, row: SignupRow): Promise<OrgRow> {
   // AI helpers stay off for companies that registered themselves
-  const settings = { normalWeeklyMinutes: row.weekly_minutes, normalDailyMinutes: Math.round(row.weekly_minutes / 5), ai: false };
+  const settings = { normalWeeklyMinutes: row.weekly_minutes, ai: false };
   const base = slugOf(row.company);
   for (let n = RESERVED.has(base) ? 2 : 1; n < 50; n++) {
     const slug = n === 1 ? base : n < 10 ? `${base}-${n}` : `${base}-${randomInt(10_000, 100_000)}`;

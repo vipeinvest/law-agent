@@ -3,11 +3,12 @@ import { Check } from 'lucide-react';
 import type { DbClient } from '@/db/client';
 import { Card } from '@/components/ui';
 import type { OrgRow } from '@/lib/org';
+import { trialOf } from '@/lib/trial';
 import { HideSteps } from './HideSteps';
 
 /** First steps of a company that registered itself. What is done comes from the data, nobody ticks anything. */
 export async function StartSteps({ db, org }: { db: DbClient; org: OrgRow }) {
-  if (org.plan !== 'trial' || org.settings.startHidden) return null;
+  if (org.plan !== 'trial' || trialOf(org)?.over || org.settings.startHidden) return null;
   const { rows } = await db.query<{ people: boolean; invited: boolean; booked: boolean }>(
     `select exists (select 1 from zt_users where org_id = $1 and deleted_at is null and role <> 'owner') as people,
             exists (select 1 from zt_users where org_id = $1 and deleted_at is null and role <> 'owner' and coalesce(invited_at, last_login_at) is not null) as invited,
