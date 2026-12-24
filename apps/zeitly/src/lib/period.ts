@@ -128,7 +128,7 @@ export async function openingBalance(db: DbClient, org: OrgRow, user: UserRow, y
       balance += openMonths[key];
     } else {
       if (guard++ >= 120) break;
-      openMonths[key] = (await evaluateMonth(db, org, user, cy, cm, 0, row?.terms ?? null)).balanceEndMinutes;
+      openMonths[key] = (await evaluateMonth(db, org, user, cy, cm, 0, row?.terms ?? null, { average: false })).balanceEndMinutes;
       balance += openMonths[key];
     }
     if (last && ym(cy, cm) === lastYm) correction = balance - last.balance_end;
@@ -170,10 +170,12 @@ function termsToday(org: OrgRow, user: UserRow): PeriodTerms {
 }
 
 /** Calculates a month with the given contract and rules, or with today's when there are none. */
-export async function evaluateMonth(db: DbClient, org: OrgRow, user: UserRow, year: number, month: number, balanceStartMinutes: number, terms: PeriodTerms | null): Promise<PeriodSummary> {
+export async function evaluateMonth(db: DbClient, org: OrgRow, user: UserRow, year: number, month: number, balanceStartMinutes: number, terms: PeriodTerms | null, opts: { average?: boolean } = {}): Promise<PeriodSummary> {
   const { rules, employment } = terms ?? termsToday(org, user);
   const { from, to } = monthRange(year, month);
-  const [entriesRows, absenceRows, shiftRows] = await Promise.all([listEntries(db, org.id, user.id, addDays(from, -14), addDays(to, 7)), listAbsences(db, org.id, user.id, addDays(from, -14), addDays(to, 7)), listShifts(db, org.id, addDays(from, -14), addDays(to, 7), user.id)]);
+  // the average over 17 weeks looks back further than everything else
+  const since = addDays(from, opts.average === false ? -14 : -126);
+  const [entriesRows, absenceRows, shiftRows] = await Promise.all([listEntries(db, org.id, user.id, since, addDays(to, 7)), listAbsences(db, org.id, user.id, since, addDays(to, 7)), listShifts(db, org.id, addDays(from, -14), addDays(to, 7), user.id)]);
   const plannedMinutes: Record<string, number> = {};
   for (const sh of shiftRows) {
     if (sh.status !== 'published') continue;

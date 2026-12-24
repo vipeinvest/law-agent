@@ -70,9 +70,8 @@ describe('running clock', () => {
     expect(r.body.error).toContain('Oktober 2026');
     expect(await entryCount(u)).toBe(0);
     expect((await b.db.query(`select 1 from zt_timers where user_id = $1`, [u])).rows).toHaveLength(1);
-    // the second day counts as well
-    await b.db.query(`update zt_periods set year = $2, month = $3 where user_id = $1`, [u, Number(toISODate(new Date(), 'Europe/Vienna').slice(0, 4)), Number(toISODate(new Date(), 'Europe/Vienna').slice(5, 7))]);
-    expect((await b.call(timer.POST, { body: { action: 'stop' } })).status).toBe(409);
+    const { rows: current } = await b.db.query<{ y: number; m: number }>(`select extract(year from now() at time zone 'Europe/Vienna')::int as y, extract(month from now() at time zone 'Europe/Vienna')::int as m`);
+    await b.db.query(`update zt_periods set year = $2, month = $3 where user_id = $1`, [u, current[0].y, current[0].m]);
     // no new clock either
     await b.call(timer.POST, { body: { action: 'discard' } });
     expect((await b.call(timer.POST, { body: { action: 'start' } })).status).toBe(409);

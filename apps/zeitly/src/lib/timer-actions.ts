@@ -16,6 +16,8 @@ export const timerActionSchema = z.object({
   location: z.enum(['office', 'remote', 'field']).optional(),
   projectId: z.string().uuid().nullable().optional(),
   note: z.string().max(500).nullable().optional(),
+  /** Stop: the end the person gave for a clock that was forgotten; may lie further back than `at`. */
+  endedAt: z.string().datetime().optional(),
   /** Start of the clock that the device showed; stop, break, change and discard never touch another clock. */
   startedAt: z.string().datetime().optional(),
   /** Id given by the device: the same id counts once, so sending again is harmless. */
@@ -58,7 +60,7 @@ async function apply(db: DbClient, s: Session, actor: AuditActor, b: TimerAction
     case 'start':
       return startTimer(db, s, actor, { type: b.type ?? 'work', location: b.location ?? 'office', projectId: b.projectId ?? null, note: b.note ?? null, at: b.at });
     case 'stop': {
-      const stopped = await stopTimer(db, s, actor, b.at, b.note);
+      const stopped = await stopTimer(db, s, actor, b.at, b.note, b.endedAt);
       return { ...timerState(null), stopped };
     }
     case 'break_start':

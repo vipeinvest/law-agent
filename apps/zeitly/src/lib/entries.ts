@@ -89,7 +89,8 @@ export async function patchEntry(db: DbClient, s: Session, actor: AuditActor, id
       date: p.date ?? before.date,
       start: p.start === undefined ? (before.start_at ? toTime(before.start_at, timeZone) : null) : p.start,
       end: p.end === undefined ? (before.end_at ? toTime(before.end_at, timeZone) : null) : p.end,
-      endNextDay: p.endNextDay ?? (before.start_at && before.end_at ? toISODate(before.end_at, timeZone) !== before.date : false),
+      // new times say themselves whether the end is on the next day (end before start); otherwise it stays as it was
+      endNextDay: p.endNextDay ?? (p.start === undefined && p.end === undefined && !!before.start_at && !!before.end_at && toISODate(before.end_at, timeZone) !== before.date),
       breakMinutes: p.breakMinutes ?? before.break_minutes,
       durationMinutes: p.durationMinutes === undefined ? before.duration_minutes : p.durationMinutes,
       type: p.type ?? before.type,

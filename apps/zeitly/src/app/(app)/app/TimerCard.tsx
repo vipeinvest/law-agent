@@ -5,9 +5,9 @@ import { Briefcase, Car, Coffee, Home, MapPin, Pause, Play, Square } from 'lucid
 import clsx from 'clsx';
 import { DurationInput, durationToBook } from '@/components/HourInputs';
 import { useQueue } from '@/components/QueuePanel';
-import { formatMinutes } from '@/domain/time';
-import { clockSeconds, replay, toClock, type Clock, type ServerClock, type TimerAction } from '@/lib/clock';
-import { fmtTime } from '@/lib/format';
+import { addDays, formatMinutes, localDateTimeToInstant, toISODate } from '@/domain/time';
+import { clockSeconds, maxClockMinutes, replay, toClock, type Clock, type ServerClock, type TimerAction } from '@/lib/clock';
+import { fmtDate, fmtTime } from '@/lib/format';
 import { deviceQueue } from '@/lib/offline-queue';
 
 interface Project {
@@ -39,6 +39,7 @@ export function TimerCard({ userId, timeZone, initial, projects, recordMode, tod
   const [type, setType] = useState<Clock['type']>(clock.type);
   const [projectId, setProjectId] = useState<string | null>(clock.projectId);
   const [note, setNote] = useState(clock.note ?? '');
+  const [end, setEnd] = useState('');
   const [quick, setQuick] = useState({ duration: '', location: guessLocation(), projectId: '' });
 
   useEffect(() => {
@@ -70,6 +71,7 @@ export function TimerCard({ userId, timeZone, initial, projects, recordMode, tod
   }, [userId]);
 
   const live = clockSeconds(clock, now);
+  const forgotten = !!clock.startedAt && now - new Date(clock.startedAt).getTime() > maxClockMinutes(clock.type) * 60_000;
 
   async function act(body: TimerAction) {
     setError(null);
@@ -83,6 +85,21 @@ export function TimerCard({ userId, timeZone, initial, projects, recordMode, tod
     setBusy(true);
     setNow(Date.now());
     await act(body).finally(() => setBusy(false));
+  }
+
+  /** The clock ran on after work: the person names the time they left, which is always less than a day after the start. */
+  async function bookForgotten(e: FormEvent) {
+    e.preventDefault();
+    if (!clock.startedAt || !/^\d{2}:\d{2}$/.test(end)) return setError('Bitte gib die Uhrzeit an, zu der du aufgehört hast.');
+    const day = toISODate(clock.startedAt, timeZone);
+    const sameDay = localDateTimeToInstant(day, end, timeZone);
+    const endedAt = sameDay > clock.startedAt ? sameDay : localDateTimeToInstant(addDays(day, 1), end, timeZone);
+    if (new Date(endedAt).getTime() - new Date(clock.startedAt).getTime() > maxClockMinutes(clock.type) * 60_000) return setError(`Das wären mehr als ${maxClockMinutes(clock.type) / 60} Stunden. Bitte prüfe die Uhrzeit.`);
+    await press({ action: 'stop', endedAt, note: note.trim() || null });
+    setEnd('');
+  }
+  async function discardForgotten() {
+    if (confirm('Uhr verwerfen? Die Zeit wird dann nicht gebucht.')) await press({ action: 'discard' });
   }
 
   const fmt = (sec: number) => {
@@ -150,6 +167,34 @@ export function TimerCard({ userId, timeZone, initial, projects, recordMode, tod
             {h}
           </p>
         ))}
+      </section>
+    );
+  }
+
+  if (forgotten && clock.startedAt) {
+    const date = (iso: string) => fmtDate(toISODate(iso, timeZone), { weekday: true, year: false });
+    return (
+      <section className="card p-5 ring-2 ring-amber-400/60" data-testid="timer-forgotten">
+        <h2 className="font-semibold">Ausstempeln vergessen?</h2>
+        <p className="text-sm text-muted mt-1">
+          Die Uhr läuft seit {date(clock.startedAt)}, {fmtTime(clock.startedAt, timeZone)}. Wann hast du aufgehört?
+        </p>
+        <form className="mt-3 flex flex-wrap items-end gap-2" onSubmit={bookForgotten}>
+          <div>
+            <label className="label" htmlFor="t-end">
+              Arbeitsende
+            </label>
+            <input id="t-end" type="time" className="input w-36 tabular-nums" value={end} onChange={(e) => { setError(null); setEnd(e.target.value); }} required />
+          </div>
+          <button className="btn-primary" disabled={busy}>
+            Buchen
+          </button>
+          <button type="button" className="btn-ghost text-red-700" onClick={discardForgotten} disabled={busy}>
+            Uhr verwerfen
+          </button>
+        </form>
+        {clock.breakMinutes > 0 && <p className="text-xs text-muted mt-2">Gestempelte Pausen: {clock.breakMinutes} min</p>}
+        {error && <p className="text-sm text-red-700 mt-2">{error}</p>}
       </section>
     );
   }

@@ -5,6 +5,9 @@ import type { EntryLocation, EntryType } from '@/domain/types';
 /** Actions that waited on the device are booked at their own time for this long; older ones have to be entered by hand. */
 export const MAX_ACTION_AGE_HOURS = 36;
 
+/** A clock that ran longer was most likely forgotten: it is not booked, the person names the end. On-call time may take a whole day. */
+export const maxClockMinutes = (type: EntryType) => (type === 'oncall' ? 24 : 16) * 60;
+
 export interface ServerClock extends TimerState {
   /** server time of this state */
   asOf: string;
@@ -13,6 +16,8 @@ export interface ServerClock extends TimerState {
 export interface TimerAction {
   action: 'start' | 'stop' | 'break_start' | 'break_end' | 'update' | 'discard';
   at?: string;
+  /** end that the person gave for a forgotten clock (only for stop); `at` stays the moment of the tap */
+  endedAt?: string;
   /** start of the clock on the screen when the button was tapped (not for start) */
   startedAt?: string;
   type?: EntryType;

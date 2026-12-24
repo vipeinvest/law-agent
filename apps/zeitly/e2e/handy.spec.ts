@@ -389,7 +389,7 @@ test.describe('waiting and refused actions', () => {
     await page.setViewportSize({ width: 360, height: 740 });
     const p = await createPerson(browser, 'Gerd Wochenende');
     await login(page, p.email);
-    expect((await context.request.post('/api/timer', { data: { action: 'start', at: hoursAgo(35.9) } })).status()).toBe(200);
+    expect((await context.request.post('/api/timer', { data: { action: 'start', at: hoursAgo(9) } })).status()).toBe(200);
     await openForOffline(page);
     await setOffline(context, true);
     await page.getByTestId('timer-stop').click();
@@ -416,6 +416,25 @@ test.describe('waiting and refused actions', () => {
     expect(await entriesOf(context.request)).toEqual([]);
     await failed.getByRole('button', { name: 'Verwerfen', exact: true }).click();
     await expect(failed).toHaveCount(0);
+  });
+
+  test('a clock that was forgotten asks for the end instead of booking the night', async ({ page, context, browser }) => {
+    await page.setViewportSize({ width: 360, height: 740 });
+    const p = await createPerson(browser, 'Vera Vergessen');
+    await login(page, p.email);
+    const start = hoursAgo(20);
+    expect((await context.request.post('/api/timer', { data: { action: 'start', at: start } })).status()).toBe(200);
+    await page.reload();
+    const card = page.getByTestId('timer-forgotten');
+    await expect(card).toContainText('Ausstempeln vergessen?');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+    // three hours after the start, whatever the time of day is
+    const end = new Date(new Date(start).getTime() + 3 * 3600_000).toLocaleTimeString('de-AT', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Vienna' });
+    await card.getByLabel('Arbeitsende').fill(end);
+    await card.getByRole('button', { name: 'Buchen' }).click();
+    await expect(page.getByTestId('timer-start')).toBeVisible();
+    expect(await running(context.request)).toBe(false);
+    expect(await entriesOf(context.request)).toHaveLength(1);
   });
 
   test('a waiting stop does not end a clock that was started later on another device', async ({ page, context, browser }) => {
