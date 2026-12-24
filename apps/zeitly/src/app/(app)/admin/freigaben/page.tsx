@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { getDb } from '@/db/client';
 import { requireSession, hasRole } from '@/lib/auth';
-import { isLockedStatus, listOrgAbsences, periodCols, visibleUsers, type AbsenceRow, type PeriodRow } from '@/lib/repo';
+import { isLockedStatus, listOrgAbsences, listProjects, periodCols, visibleUsers, type AbsenceRow, type PeriodRow } from '@/lib/repo';
 import { absenceLength, vacationYear } from '@/lib/vacation';
 import { evaluateOrgMonth, submittedLabel } from '@/lib/export/common';
 import { listBackfillDifferences } from '@/lib/period-backfill';
@@ -10,9 +10,11 @@ import { toISODate } from '@/domain/time';
 import { evaluateUserMonth, monthDue, prevMonth } from '@/lib/period';
 import { ABSENCE_LABELS, fmtDate, fmtDays, fmtH, fmtMonth, fmtRange } from '@/lib/format';
 import { Badge, Card, EmptyState, PageHeader } from '@/components/ui';
+import { correctionNote, correctionText, listCorrections, touches } from '@/lib/correction-store';
+import { canApply } from '@/lib/corrections';
 import { missingOf, olderOpenMonths, openRequests, reviewReasons } from '@/lib/open-points';
 import { RemindButton } from '../OpenPoints';
-import { AbsenceDecision, ApproveClean, PeriodActions } from './Actions';
+import { AbsenceDecision, ApproveClean, CorrectionDecision, PeriodActions } from './Actions';
 
 export const dynamic = 'force-dynamic';
 
@@ -51,12 +53,14 @@ export default async function ApprovalsPage() {
     const away = others.filter((a) => a.status !== 'rejected' && a.user_id !== r.user_id && userIds.includes(a.user_id));
     return { r, days, years, away: away.map((a) => ({ id: a.id, text: `${users.find((u) => u.id === a.user_id)!.name} (${fmtRange(a.date_from, a.date_to)}${a.status === 'requested' ? ', beantragt' : ''})` })) };
   }));
+  const projects = await listProjects(db, s.org.id, false);
+  const corrections = await Promise.all((await listCorrections(db, s.org.id, userIds, { status: 'open' })).reverse().map(async (c) => ({ c, text: [correctionText(c, projects), correctionNote(c)].filter(Boolean).join(' · '), mayApply: await canApply(db, s, c) })));
   // previous month: who has not submitted yet
   const [py, pm] = prevMonth(Number(today.slice(0, 4)), Number(today.slice(5, 7)));
   const prev = await evaluateOrgMonth(db, s, py, pm);
   const waitingRequests = await openRequests(db, s.org.id, py, pm);
   const notSubmitted = prev.employees.filter((e) => !isLockedStatus(e.period?.status) && monthDue(e));
-  const clean = submitted.filter((x) => !x.reasons.length && x.p.user_id !== s.user.id && !requests.some((r) => r.user_id === x.p.user_id && r.date_from <= x.e.summary.to && r.date_to >= x.e.summary.from));
+  const clean = submitted.filter((x) => !x.reasons.length && x.p.user_id !== s.user.id && !corrections.some(({ c }) => c.user_id === x.p.user_id && touches(c, x.e.summary.from, x.e.summary.to)) && !requests.some((r) => r.user_id === x.p.user_id && r.date_from <= x.e.summary.to && r.date_to >= x.e.summary.from));
   const olderOpen = await olderOpenMonths(db, s, users, py, pm);
   const recent = await db.query<PeriodRow & { name: string }>(`select ${periodCols('p')}, u.name from zt_periods p join zt_users u on u.id = p.user_id where p.org_id = $1 and p.status in ('approved','exported') and p.user_id = any($2::uuid[]) order by p.approved_at desc nulls last limit 12`, [s.org.id, userIds]);
   const isAdmin = hasRole(s.user, 'admin');
@@ -64,7 +68,7 @@ export default async function ApprovalsPage() {
 
   return (
     <div>
-      <PageHeader title="Freigaben" subtitle="Monatsabschlüsse und Abwesenheitsanträge" />
+      <PageHeader title="Freigaben" subtitle="Monatsabschlüsse, Abwesenheiten und Korrekturen" />
       <Card title={`Eingereichte Monate (${submitted.length})`} className="mb-4" action={clean.length > 1 ? <ApproveClean items={clean.map(({ p, e }) => ({ userId: p.user_id, year: p.year, month: p.month, name: e.user.name }))} /> : undefined}>
         {submitted.length === 0 ? (
           <p className="text-sm text-muted">Nichts zu prüfen.</p>
@@ -135,6 +139,31 @@ export default async function ApprovalsPage() {
           </ul>
         )}
       </Card>
+
+      {corrections.length > 0 && (
+        <Card title={`Korrekturanträge (${corrections.length})`} className="mb-4">
+          <ul className="divide-y divide-line">
+            {corrections.map(({ c, text, mayApply }) => (
+              <li key={c.id} className="py-3 flex flex-wrap items-center justify-between gap-3 text-sm" data-testid="correction">
+                <div className="min-w-0">
+                  <div className="font-semibold">
+                    <Link className="hover:underline" href={`/admin/mitarbeiter/${c.user_id}?m=${c.date_from.slice(0, 7)}#${c.date_from}`}>
+                      {c.user_name}
+                    </Link>
+                  </div>
+                  <div className="break-words">{text}</div>
+                  <div className="text-muted break-words">
+                    {c.reason} · beantragt am {fmtDate(toISODate(c.created_at, tz))}
+                    {c.requested_by !== c.user_id && ` von ${c.requester_name ?? 'unbekannt'}`}
+                  </div>
+                  {!mayApply && <div className="text-xs text-muted">{c.user_id === s.user.id || c.requested_by === s.user.id ? 'Darüber entscheidet jemand anderer.' : 'Der Monat ist schon freigegeben. Übernehmen kann das ein Admin.'}</div>}
+                </div>
+                {(isAdmin || (c.user_id !== s.user.id && c.requested_by !== s.user.id)) && <CorrectionDecision id={c.id} text={`${c.user_name} · ${text}`} canApply={mayApply} />}
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
 
       <Card title={`Noch nicht eingereicht: ${fmtMonth(py, pm)} (${notSubmitted.length})`} className="mb-4">
         {notSubmitted.length === 0 ? (

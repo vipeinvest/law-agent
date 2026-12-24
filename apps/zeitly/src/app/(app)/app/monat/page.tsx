@@ -10,11 +10,14 @@ import { getTimer, isLockedStatus } from '@/lib/repo';
 import { toISODate } from '@/domain/time';
 import { ABSENCE_LABELS, fmtH, fmtMonth, PERIOD_LABELS } from '@/lib/format';
 import { Badge, Card, PageHeader, SeverityBadge, Stat } from '@/components/ui';
+import { CorrectionList } from '@/components/CorrectionList';
 import { DayList } from '@/components/DayList';
 import { PlanAdopt } from '@/components/PlanAdopt';
+import { correctionView, listCorrections } from '@/lib/correction-store';
 import { planForDays } from '@/lib/roster';
 import { missingRuns } from '@/domain/open-points';
 import { missingOf, openRequests } from '@/lib/open-points';
+import { closedFor } from '@/lib/locks';
 import { OpenDays } from './OpenDays';
 import { SubmitMonth } from './SubmitMonth';
 
@@ -34,6 +37,7 @@ export default async function MonthPage({ searchParams }: { searchParams: { m?: 
   const [py, pm] = prevMonth(year, month);
   const [ny, nm] = month === 12 ? [year + 1, 1] : [year, month + 1];
   const locked = isLockedStatus(period?.status);
+  const closed = closedFor(s, period?.status);
   const monthOver = today > summary.to;
   const status = period?.status ?? 'open';
   const nonInfo = summary.violations.filter((v) => v.severity !== 'info');
@@ -43,6 +47,7 @@ export default async function MonthPage({ searchParams }: { searchParams: { m?: 
   const adoptable = Object.values(plan).filter((day) => day.some((p) => p.adoptable)).length;
 
   const missing = locked ? [] : missingOf(evaluated, await openRequests(db, s.org.id, year, month), await getTimer(db, s.user.id));
+  const corrections = (await listCorrections(db, s.org.id, [s.user.id], { from: summary.from, to: summary.to })).map((c) => correctionView(c, s.user.id, tz, projects));
   const range = { from: summary.from, to: summary.to < today ? summary.to : today };
 
   return (
@@ -133,11 +138,18 @@ export default async function MonthPage({ searchParams }: { searchParams: { m?: 
         <SubmitMonth year={year} month={month} monthOver={monthOver} hasBlocking={summary.violations.some((v) => v.code === 'ENTRY_OPEN' || v.code === 'ENTRY_OVERLAP')} errorCount={summary.errorCount} missing={missing.length} />
       )}
 
+      {corrections.length > 0 && (
+        <Card title="Korrekturanträge" className="mb-4">
+          <CorrectionList items={corrections} />
+        </Card>
+      )}
+
       <div className="flex items-center justify-between gap-3 mt-6 mb-2">
         <h2 className="font-semibold">Tage</h2>
         {adoptable > 0 && !locked && !missing.length && <PlanAdopt from={range.from} to={range.to} label={`${adoptable} geplante Tage übernehmen`} small />}
       </div>
-      <DayList days={summary.days} projects={projects} recordMode={employment.recordMode} timeZone={tz} locked={locked} today={today} compact plan={plan} />
+      {closed && <p className="text-sm text-muted mb-2">Der Monat ist abgeschlossen. Stimmt etwas nicht, tippe beim Tag auf den Stift oder das Plus und beantrage eine Korrektur.</p>}
+      <DayList days={summary.days} projects={projects} recordMode={employment.recordMode} timeZone={tz} locked={closed} today={today} compact plan={plan} ask corrections={corrections.filter((c) => c.status === 'open')} />
     </div>
   );
 }

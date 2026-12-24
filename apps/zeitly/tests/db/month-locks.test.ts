@@ -283,7 +283,7 @@ describe('reopening', () => {
     await approve(u, 2026, 9);
     await approve(u, 2026, 10);
     const ask = (m: number) => b.call(periods.GET, { url: `/api/periods?userId=${u}&year=2026&month=${m}` });
-    expect((await ask(9)).body).toEqual({ laterClosed: ['Oktober 2026'] });
+    expect((await ask(9)).body).toEqual({ laterClosed: ['Oktober 2026'], sharedWeek: 'Oktober 2026' });
     expect((await ask(10)).body).toEqual({ laterClosed: [] });
     expect((await period({ action: 'reopen', userId: u, year: 2026, month: 10, reason: 'x' })).status).toBe(200);
     expect((await period({ action: 'reopen', userId: u, year: 2026, month: 10, reason: 'x' })).status).toBe(409);

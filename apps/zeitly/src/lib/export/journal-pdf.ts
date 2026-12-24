@@ -1,7 +1,7 @@
 import 'server-only';
 import { PDFDocument, rgb, type PDFFont, type PDFPage } from 'pdf-lib';
 import { contractsBetween } from '@/domain/contract';
-import { formatMinutes } from '@/domain/time';
+import { formatMinutes, toISODate } from '@/domain/time';
 import { absenceLabel, fmtDate, fmtDateTime, fmtMonth, LOCATION_LABELS, TYPE_LABELS, WEEKDAYS_SHORT } from '../format';
 import { hexToRgb } from '../org';
 import type { EvaluatedPeriod } from '../period';
@@ -263,6 +263,18 @@ function renderEmployee(doc: PDFDocument, font: PDFFont, bold: PDFFont, input: E
     text(ctx, 'Anmerkung Mitarbeiter:in:', M, 8, { bold: true });
     ctx.y -= 11;
     for (const line of wrap(font, 8, period.employee_note, A4[0] - 2 * M)) {
+      ensure(ctx, 11);
+      text(ctx, line, M, 8);
+      ctx.y -= 11;
+    }
+    ctx.y -= 3;
+  }
+
+  if (input.corrections.length) {
+    ensure(ctx, 30);
+    text(ctx, 'Auf Antrag geändert:', M, 8, { bold: true });
+    ctx.y -= 11;
+    for (const line of input.corrections.flatMap((c) => wrap(font, 8, `${c.what} · beantragt am ${fmtDate(toISODate(c.requestedAt, tz))}${c.requestedBy ? ` von ${c.requestedBy}` : ''}`, A4[0] - 2 * M))) {
       ensure(ctx, 11);
       text(ctx, line, M, 8);
       ctx.y -= 11;

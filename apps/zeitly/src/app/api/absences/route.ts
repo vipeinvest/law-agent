@@ -1,15 +1,12 @@
 import { z } from 'zod';
 import { getDb } from '@/db/client';
-import { apiSession, clientIp, hasRole } from '@/lib/auth';
-import { ApiError, fail, handler, json, parseBody, unauthorized } from '@/lib/api';
-import { audit } from '@/lib/audit';
-import { insertAbsence, listAbsences } from '@/lib/repo';
-import { withdrawAutoBookings } from '@/lib/roster';
+import { absenceSchema, createAbsence } from '@/lib/absences';
+import { apiSession, clientIp } from '@/lib/auth';
+import { fail, handler, json, parseBody, unauthorized } from '@/lib/api';
+import { listAbsences } from '@/lib/repo';
 import { assertCanManage } from '@/lib/team';
-import { editRanges } from '@/lib/locks';
-import { absenceLength, assertNoOverlap, vacationYear } from '@/lib/vacation';
-import { addDays, toISODate } from '@/domain/time';
-import { isoDate } from '@/domain/fields';
+import { absenceLength, vacationYear } from '@/lib/vacation';
+import { toISODate } from '@/domain/time';
 import { sendMail, layout, escapeHtml } from '@/lib/mail';
 import { ABSENCE_LABELS, fmtDate, fmtDays } from '@/lib/format';
 import { env } from '@/lib/env';
@@ -26,25 +23,12 @@ export const GET = handler(async (req) => {
   return json({ absences: await listAbsences(db, s.org.id, (await assertCanManage(db, s, q.data.userId)).id, q.data.from, q.data.to) });
 });
 
-/** Parental leave and the like last longest. */
-const MAX_DAYS = 3 * 366;
-
-const schema = z.object({
-  dateFrom: isoDate,
-  dateTo: isoDate,
-  type: z.enum(['vacation', 'sick', 'time_comp', 'special_leave', 'care_leave', 'training', 'unpaid', 'other']),
-  halfDay: z.boolean().default(false),
-  note: z.string().max(500).nullable().optional(),
-  userId: z.string().uuid().optional(),
-});
+const schema = absenceSchema.extend({ userId: z.string().uuid().optional() });
 
 export const POST = handler(async (req) => {
   const s = await apiSession();
   if (!s) return unauthorized();
   const b = await parseBody(req, schema);
-  if (b.dateTo < b.dateFrom) throw new ApiError(400, 'Das Ende liegt vor dem Beginn.');
-  if (b.dateTo > addDays(b.dateFrom, MAX_DAYS)) throw new ApiError(400, 'Eine Abwesenheit kann höchstens drei Jahre dauern. Bitte das Ende prüfen.');
-  if (b.halfDay && b.dateFrom !== b.dateTo) throw new ApiError(400, 'Halbe Tage nur bei eintägigen Abwesenheiten.');
   const db = await getDb();
   const person = await assertCanManage(db, s, b.userId);
   const userId = person.id;
@@ -52,13 +36,7 @@ export const POST = handler(async (req) => {
   // sick leave is a notification, not a request → auto-approved; managers' own bookings are approved
   const status = byManager || b.type === 'sick' ? 'approved' : 'requested';
   const actor = { id: s.user.id, email: s.user.email, ip: clientIp() };
-  const row = await editRanges(db, s, [{ userId, from: b.dateFrom, to: b.dateTo }], async (c) => {
-    await assertNoOverlap(c, s.org.id, { ...b, userId }, hasRole(s.user, 'manager'));
-    const created = await insertAbsence(c, s.org.id, userId, s.user.id, { dateFrom: b.dateFrom, dateTo: b.dateTo, type: b.type, halfDay: b.halfDay, note: b.note?.trim() || null, status });
-    await audit(c, actor, s.org.id, 'absence.create', 'absence', created.id, null, created);
-    await withdrawAutoBookings(c, s, actor, created);
-    return created;
-  });
+  const row = await createAbsence(db, s, actor, userId, b, status);
   const days = await absenceLength(db, s.org, person, row);
   const left = b.type === 'vacation' ? (await vacationYear(db, s.org, person, Number(b.dateFrom.slice(0, 4)), toISODate(new Date(), s.org.time_zone))).left : null;
   if (status === 'requested') {

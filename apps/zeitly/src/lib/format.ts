@@ -81,3 +81,4 @@ export const LOCATION_LABELS: Record<string, string> = { office: 'Büro', remote
 export const TYPE_LABELS: Record<string, string> = { work: 'Arbeit', travel: 'Reisezeit', oncall: 'Rufbereitschaft' };
 export const ROLE_LABELS: Record<string, string> = { owner: 'Inhaber:in', admin: 'Admin', manager: 'Vorgesetzte:r', payroll: 'Lohnverrechnung', employee: 'Mitarbeiter:in' };
 export const PERIOD_LABELS: Record<string, string> = { open: 'Offen', submitted: 'Eingereicht', approved: 'Freigegeben', exported: 'Exportiert', reopened: 'Wieder geöffnet' };
+export const CORRECTION_LABELS: Record<string, string> = { open: 'Beantragt', applied: 'Übernommen', rejected: 'Abgelehnt', withdrawn: 'Zurückgezogen' };

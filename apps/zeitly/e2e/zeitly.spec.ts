@@ -346,7 +346,7 @@ test('approved month: figures stay after a contract change, late sick note is re
   await page.getByLabel('Von').fill(`${m}-10`);
   await page.getByLabel('Bis').fill(`${m}-10`);
   await page.getByRole('button', { name: 'Melden' }).click();
-  await expect(page.getByText(/ist freigegeben und gesperrt.*Führungskraft/)).toBeVisible();
+  await expect(page.getByText(/ist schon abgeschlossen.*Korrekturantrag/)).toBeVisible();
 
   await page.context().clearCookies();
   await login(page, 'inge.steiner@steinerfood.com');

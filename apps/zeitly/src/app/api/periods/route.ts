@@ -3,16 +3,16 @@ import { getDb } from '@/db/client';
 import { apiSession, clientIp } from '@/lib/auth';
 import { fail, handler, json, parseBody, unauthorized } from '@/lib/api';
 import { remindPerson } from '@/lib/open-points';
-import { approveClean, approvePeriod, markExported, reopenPeriod, reopenPreview, submitPeriod } from '@/lib/periods';
+import { markExported } from '@/lib/payroll-report';
+import { approveClean, approvePeriod, reopenPeriod, reopenPreview, submitPeriod } from '@/lib/periods';
 
 export const dynamic = 'force-dynamic';
 
 const schema = z.object({
-  action: z.enum(['submit', 'approve', 'reopen', 'export']),
+  action: z.enum(['submit', 'approve', 'reopen']),
   year: z.number().int().min(2020).max(2100),
   month: z.number().int().min(1).max(12),
   userId: z.string().uuid().optional(),
-  userIds: z.array(z.string().uuid()).optional(),
   note: z.string().max(1000).nullable().optional(),
   reason: z.string().max(500).optional(),
   terms: z.enum(['keep', 'today']).optional(),
@@ -28,7 +28,13 @@ export const GET = handler(async (req) => {
 });
 
 const month = { userId: z.string().uuid(), year: schema.shape.year, month: schema.shape.month };
-const anySchema = z.union([z.object({ action: z.literal('approve_clean'), items: z.array(z.object(month)).min(1).max(200) }), z.object({ action: z.literal('remind'), ...month }), schema]);
+const approvals = z.array(z.object({ id: z.string().uuid(), approvedAt: z.string().datetime() })).min(1).max(5000);
+const anySchema = z.union([
+  z.object({ action: z.literal('export'), year: month.year, month: month.month, periods: approvals }),
+  z.object({ action: z.literal('approve_clean'), items: z.array(z.object(month)).min(1).max(200) }),
+  z.object({ action: z.literal('remind'), ...month }),
+  schema,
+]);
 
 export const POST = handler(async (req) => {
   const s = await apiSession();
@@ -49,6 +55,6 @@ export const POST = handler(async (req) => {
     case 'reopen':
       return json({ period: await reopenPeriod(db, s, actor, b.userId ?? s.user.id, b.year, b.month, b.reason ?? '', b.terms) });
     case 'export':
-      return json({ count: await markExported(db, s, actor, b.year, b.month, b.userIds ?? []) });
+      return json(await markExported(db, s, actor, b, b.periods));
   }
 });

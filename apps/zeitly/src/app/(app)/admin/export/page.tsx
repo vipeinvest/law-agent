@@ -3,7 +3,8 @@ import { requireSession } from '@/lib/auth';
 import { evaluateOrgMonth } from '@/lib/export/common';
 import { toISODate } from '@/domain/time';
 import { prevMonth } from '@/lib/period';
-import { fmtH, fmtMonth, PERIOD_LABELS } from '@/lib/format';
+import { onceOnly, payrollCorrections } from '@/lib/payroll-report';
+import { fmtH, fmtMonth, fmtNumber, PERIOD_LABELS } from '@/lib/format';
 import { Badge, Card, PageHeader } from '@/components/ui';
 import { ExportPanel } from './ExportPanel';
 
@@ -18,11 +19,54 @@ export default async function ExportPage({ searchParams }: { searchParams: { m?:
   const year = Number(m.slice(0, 4));
   const month = Number(m.slice(5, 7));
   const data = await evaluateOrgMonth(db, s, year, month);
+  const corrected = await payrollCorrections(db, s);
+  const differences = corrected.months.filter((c) => c.rows.length);
+  const once = onceOnly(corrected.months, data);
+  const approvals = new Map([...data.employees.flatMap((e) => (e.period?.status === 'approved' ? [[e.period.id, e.period.approved_at!] as const] : [])), ...corrected.months.map((c) => [c.id, c.approvedAt] as const)]);
   const approved = data.employees.filter((e) => e.period && (e.period.status === 'approved' || e.period.status === 'exported')).length;
   return (
     <div>
       <PageHeader title="Export Lohnverrechnung & Buchhaltung" subtitle={`${fmtMonth(year, month)} · ${approved} von ${data.employees.length} Monaten freigegeben`} />
-      <ExportPanel year={year} month={month} payrollEmail={s.org.payroll_email} employees={data.employees.map((e) => ({ id: e.user.id, name: e.user.name, status: e.period?.status ?? 'open' }))} />
+      <ExportPanel year={year} month={month} payrollEmail={s.org.payroll_email} employees={data.employees.map((e) => ({ id: e.user.id, name: e.user.name, status: e.period?.status ?? 'open' }))} approvals={[...approvals].map(([id, approvedAt]) => ({ id, approvedAt }))} corrections={differences.map((c) => `${c.name}, ${fmtMonth(c.year, c.month)}`)} />
+      {(differences.length > 0 || corrected.waiting.length > 0) && (
+        <Card title="Korrekturen zu schon gemeldeten Monaten" className="mt-4">
+          <p className="text-sm text-muted mb-2">Diese Monate hatte die Lohnverrechnung schon. Danach wurden sie geändert. Die Differenz steht im Excel und in der E-Mail, für den CSV-Import in der Datei „Korrekturen“.</p>
+          {once && <p className="text-sm text-amber-800 mb-2">{once}</p>}
+          <ul className="divide-y divide-line text-sm" data-testid="payroll-corrections">
+            {differences.map((c) => (
+              <li key={c.id} className="py-2">
+                <div className="font-medium">
+                  {c.name} · {fmtMonth(c.year, c.month)}
+                </div>
+                <ul className="tabular-nums">
+                  {c.rows.map((r) => (
+                    <li key={r.label} className="flex flex-wrap justify-between gap-x-3">
+                      <span>
+                        {r.code && <span className="text-muted">{r.code} </span>}
+                        {r.label}
+                      </span>
+                      <span>
+                        <span className="text-muted">
+                          {fmtNumber(r.before)} → {fmtNumber(r.after)}
+                        </span>{' '}
+                        <span className="font-semibold">
+                          {r.difference > 0 ? '+' : ''}
+                          {fmtNumber(r.difference)} {r.unit === 'Stunden' ? 'h' : 'Tage'}
+                        </span>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </li>
+            ))}
+            {corrected.waiting.map((c) => (
+              <li key={`${c.userId}-${c.year}-${c.month}`} className="py-2">
+                {c.name} · {fmtMonth(c.year, c.month)} <span className="text-muted">· wieder geöffnet, die Differenz steht nach der Freigabe fest</span>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
       <Card title="Vorschau Summen" className="mt-4" padded={false}>
         <div className="overflow-x-auto p-2">
           <table className="table min-w-[640px]">

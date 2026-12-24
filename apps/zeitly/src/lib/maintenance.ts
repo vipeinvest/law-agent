@@ -169,6 +169,7 @@ async function purgePerson(c: DbClient, p: Person): Promise<PurgeCounts> {
   };
   await c.query(`delete from zt_timers where user_id = $1`, [p.id]);
   await c.query(`delete from zt_vacation_bookings where user_id = $1`, [p.id]);
+  await c.query(`delete from zt_corrections where user_id = $1`, [p.id]);
   // an address may meanwhile belong to somebody else
   await c.query(`delete from zt_mail_log m where org_id = $1 and lower(to_email) = any($2::text[]) and not exists (select 1 from zt_users u where u.org_id = $1 and u.email = lower(m.to_email) and u.id <> $3 and u.deleted_at is null)`, [p.org_id, emails, p.id]);
   await c.query(`update zt_time_entries set note = null where user_id = $1 and note is not null`, [p.id]);
@@ -258,6 +259,8 @@ export async function runRetention(db: Db, orgId: string, actor: AuditActor): Pr
     result.deletedAbsences = await del(`delete from zt_absences where org_id = $1 and date_to <= $2::date`, [orgId, cutoffDate]);
     result.deletedAudit = await del(`delete from zt_audit_log where org_id = $1 and at <= ($2::date + interval '1 day')`, [orgId, cutoffDate]);
     await c.query(`delete from zt_periods where org_id = $1 and make_date(year, month, 1) <= $2::date`, [orgId, cutoffDate]);
+    await c.query(`delete from zt_payroll_reports where org_id = $1 and make_date(year, month, 1) <= $2::date`, [orgId, cutoffDate]);
+    await c.query(`delete from zt_corrections where org_id = $1 and date_to <= $2::date`, [orgId, cutoffDate]);
     await audit(c, actor, orgId, 'retention.run', 'org', orgId, null, result);
     return result;
   });

@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Field, Spinner } from '@/components/ui';
 import { fmtChange, fmtMonth } from '@/lib/format';
+import type { CorrectionResult } from '@/lib/corrections';
 import type { ReopenPreview } from '@/lib/periods';
 import type { SnapshotDifference } from '@/lib/snapshot';
 
@@ -103,7 +104,7 @@ export function ApproveClean({ items }: { items: Array<{ userId: string; year: n
 
 function ReopenDialog({ title, preview, busy, error, onClose, onConfirm }: { title: string; preview: ReopenPreview; busy: boolean; error: string | null; onClose: () => void; onConfirm: (reason: string, terms: 'keep' | 'today') => void }) {
   const [reason, setReason] = useState('');
-  const { laterClosed: later, terms: calc } = preview;
+  const { laterClosed: later, sharedWeek, terms: calc } = preview;
   const [terms, setTerms] = useState<'keep' | 'today'>('keep');
   const changes = (list: SnapshotDifference[]) => (list.length ? list.map(fmtChange).join(' · ') : 'Alle Werte bleiben gleich, bis du etwas änderst.');
   const option = (value: 'keep' | 'today', label: string, list: SnapshotDifference[]) => (
@@ -142,6 +143,7 @@ function ReopenDialog({ title, preview, busy, error, onClose, onConfirm }: { tit
             {later.join(', ')} {later.length > 1 ? 'sind' : 'ist'} schon freigegeben und {later.length > 1 ? 'bleiben' : 'bleibt'} unverändert. Ändert sich hier der Saldo, steht der Unterschied im nächsten offenen Monat als „Korrektur Vormonate“.
           </p>
         )}
+        {sharedWeek && <p className="text-muted">Überstunden der Woche am Monatswechsel zählen in {sharedWeek}. Änderst du Tage dieser Woche, öffne auch diesen Monat.</p>}
         <Field label="Grund (wird protokolliert)" htmlFor="reopen-reason">
           <input id="reopen-reason" className="input" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={500} required autoFocus />
         </Field>
@@ -180,6 +182,97 @@ export function AbsenceDecision({ id }: { id: string }) {
         Ablehnen
       </button>
       {err && <span className="text-xs text-red-700">{err}</span>}
+    </div>
+  );
+}
+
+/** Take over a request after seeing what it changes, or turn it down with a reason. */
+export function CorrectionDecision({ id, text, canApply }: { id: string; text: string; canApply: boolean }) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [effect, setEffect] = useState<Pick<CorrectionResult, 'months' | 'laterClosed'> | null>(null);
+  const [rejecting, setRejecting] = useState(false);
+  const [reason, setReason] = useState('');
+  async function call(init?: RequestInit) {
+    setBusy(true);
+    setErr(null);
+    const res = await fetch(`/api/corrections/${id}`, init).catch(() => null);
+    const data = await res?.json().catch(() => null);
+    setBusy(false);
+    if (res?.ok && data) return data;
+    setErr(data?.error || 'Keine Verbindung. Bitte nochmals versuchen.');
+    return null;
+  }
+  async function decide(body: Record<string, unknown>) {
+    if (!(await call({ method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }))) return;
+    setEffect(null);
+    setRejecting(false);
+    router.refresh();
+  }
+  const close = () => {
+    setEffect(null);
+    setRejecting(false);
+    setErr(null);
+  };
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      {canApply && (
+        <button className="btn-primary btn-sm" disabled={busy} onClick={async () => setEffect(await call())} data-testid="check-correction">
+          {busy && !effect && !rejecting ? <Spinner /> : 'Prüfen'}
+        </button>
+      )}
+      <button className="btn-ghost btn-sm text-red-700" disabled={busy} onClick={() => setRejecting(true)}>
+        Ablehnen
+      </button>
+      {err && !effect && !rejecting && <span className="text-xs text-red-700">{err}</span>}
+      {(effect || rejecting) && (
+        <div className="fixed inset-0 z-40 flex items-end sm:items-center justify-center bg-black/40 p-0 sm:p-4" role="dialog" aria-modal="true" aria-label={effect ? 'Korrektur übernehmen' : 'Korrektur ablehnen'}>
+          <form
+            className="card w-full sm:max-w-md p-5 rounded-b-none sm:rounded-b-[var(--radius)] max-h-[92dvh] overflow-auto space-y-3 text-sm text-left"
+            onSubmit={(e) => {
+              e.preventDefault();
+              decide(effect ? { decision: 'apply' } : { decision: 'reject', reason });
+            }}
+          >
+            <h2 className="font-semibold text-lg">{effect ? 'Korrektur übernehmen' : 'Korrektur ablehnen'}</h2>
+            <p className="break-words">{text}</p>
+            {effect?.months.map((m) => (
+              <div key={`${m.year}-${m.month}`}>
+                <p className="font-medium">{fmtMonth(m.year, m.month)}</p>
+                <p className="text-muted tabular-nums">{m.differences.length ? m.differences.map(fmtChange).join(' · ') : 'Summen und Saldo bleiben gleich.'}</p>
+                {m.weekOnly && <p className="text-muted">Die Woche endet in diesem Monat, deshalb zählen ihre Überstunden hier.</p>}
+                {m.newTerms && <p className="text-amber-800">Der Vertrag von damals ist nicht gespeichert. Der ganze Monat wird mit dem heutigen neu berechnet.</p>}
+                {m.findings.map((f) => (
+                  <p key={f} className="text-amber-800">
+                    Neu: {f}
+                  </p>
+                ))}
+                {m.reported && <p className="text-muted">Die Lohnverrechnung hat diesen Monat schon. Der Unterschied steht im nächsten Export unter „Korrekturen“.</p>}
+              </div>
+            ))}
+            {effect && effect.laterClosed.length > 0 && (
+              <p className="text-muted">
+                {effect.laterClosed.join(', ')} {effect.laterClosed.length > 1 ? 'bleiben' : 'bleibt'} wie freigegeben. Ein anderer Saldo kommt im nächsten offenen Monat als „Korrektur Vormonate“ dazu.
+              </p>
+            )}
+            {rejecting && (
+              <Field label="Grund (sieht die Person)" htmlFor="c-reject">
+                <input id="c-reject" className="input" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={500} required autoFocus />
+              </Field>
+            )}
+            {err && <p className="text-red-700">{err}</p>}
+            <div className="flex gap-2 pt-1">
+              <button className="btn-primary flex-1" disabled={busy}>
+                {busy ? <Spinner /> : effect ? 'Übernehmen' : 'Ablehnen'}
+              </button>
+              <button type="button" className="btn-ghost" onClick={close} disabled={busy}>
+                Abbrechen
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }

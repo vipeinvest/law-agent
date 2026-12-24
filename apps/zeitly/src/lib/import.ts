@@ -235,7 +235,7 @@ export async function undoImport(db: DbClient, s: Session, actor: AuditActor, jo
       const [userId, day] = key.split(' ');
       for (const p of await lockedMonths(c, s, userId, day, day)) locked.set(`${p.year}-${p.month}`, p);
     }
-    if (locked.size) throw lockedError(s, Array.from(locked.values()));
+    if (locked.size) throw lockedError(s, Array.from(locked.values()), 'other');
     await c.query(
       `insert into zt_audit_log (org_id, actor_id, actor_email, action, entity, entity_id, before, ip)
        select org_id, $2, $3, 'entry.delete', 'time_entry', id::text, to_jsonb(e), $4 from zt_time_entries e where import_job_id = $1 and deleted_at is null`,

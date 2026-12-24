@@ -10,7 +10,8 @@ vi.mock('next/headers', () => nextHeadersMock());
 import * as payroll from '@/app/api/export/payroll/route';
 import { evaluateOrgMonth } from '@/lib/export/common';
 import { buildJournalPdf } from '@/lib/export/journal-pdf';
-import { buildPayrollCsv, buildPayrollXlsx, payrollCodes, wageRows } from '@/lib/export/payroll-xlsx';
+import { buildPayrollCsv, buildPayrollXlsx } from '@/lib/export/payroll-xlsx';
+import { payrollCodes, wageRows } from '@/lib/export/wages';
 import { buildPersonnelSheetPdf } from '@/lib/export/personnel-pdf';
 import type { ProfileRow } from '@/lib/repo-v2';
 

@@ -5,15 +5,29 @@ import { Download, Mail } from 'lucide-react';
 import { Spinner } from '@/components/ui';
 import { MONTHS } from '@/lib/format';
 
-export function ExportPanel({ year, month, payrollEmail, employees }: { year: number; month: number; payrollEmail: string | null; employees: Array<{ id: string; name: string; status: string }> }) {
+export function ExportPanel({ year, month, payrollEmail, employees, approvals, corrections }: { year: number; month: number; payrollEmail: string | null; employees: Array<{ id: string; name: string; status: string }>; /** What the files of this page hold and payroll was not told yet */ approvals: Array<{ id: string; approvedAt: string }>; /** Corrected months with a difference */ corrections: string[] }) {
   const router = useRouter();
   const [to, setTo] = useState(payrollEmail ?? '');
   const [opts, setOpts] = useState({ includeJournals: true, includeProjects: false, markExported: true });
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const [res, setRes] = useState<{ ok: boolean; text: string } | null>(null);
+  const [marked, setMarked] = useState<{ ok: boolean; text: string } | null>(null);
   const q = `year=${year}&month=${month}`;
   const notApproved = employees.filter((e) => e.status !== 'approved' && e.status !== 'exported').length;
+
+  async function mark() {
+    const extra = corrections.length ? `\n\nDarin sind Korrekturen zu früher gemeldeten Monaten:\n${corrections.join('\n')}\n\nSie stehen im Excel und in „Korrekturen (CSV)“, nicht in „Lohnarten (CSV)“.` : '';
+    if (!confirm(`${approvals.length} ${approvals.length === 1 ? 'Monat' : 'Monate'} als exportiert markieren?${extra}`)) return;
+    setBusy(true);
+    setMarked(null);
+    const r = await fetch('/api/periods', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'export', year, month, periods: approvals }) }).catch(() => null);
+    const d = await r?.json().catch(() => null);
+    setBusy(false);
+    if (!r?.ok || !d) return setMarked({ ok: false, text: d?.error || 'Keine Verbindung.' });
+    setMarked({ ok: !d.skipped, text: `${d.count} ${d.count === 1 ? 'Monat' : 'Monate'} als exportiert markiert.${d.skipped ? ` ${d.skipped} ${d.skipped === 1 ? 'wurde' : 'wurden'} inzwischen geändert und ${d.skipped === 1 ? 'bleibt' : 'bleiben'} offen. Bitte die Dateien neu herunterladen.` : ''}` });
+    router.refresh();
+  }
 
   async function send() {
     if (!confirm(`Export für ${MONTHS[month - 1]} ${year} an ${to} senden?`)) return;
@@ -56,6 +70,17 @@ export function ExportPanel({ year, month, payrollEmail, employees }: { year: nu
               <Download className="w-4 h-4" /> CSV
             </a>
           </li>
+          {corrections.length > 0 && (
+            <li className="flex items-center justify-between gap-3">
+              <div>
+                <div className="font-medium">Korrekturen (CSV)</div>
+                <div className="text-xs text-muted">Nur die Differenzen zu schon gemeldeten Monaten; im Excel ein eigenes Blatt</div>
+              </div>
+              <a className="btn-secondary btn-sm shrink-0" href={`/api/export/payroll?${q}&format=corrections`}>
+                <Download className="w-4 h-4" /> CSV
+              </a>
+            </li>
+          )}
           <li className="flex items-center justify-between gap-3">
             <div>
               <div className="font-medium">Arbeitszeitnachweise (PDF)</div>
@@ -75,10 +100,23 @@ export function ExportPanel({ year, month, payrollEmail, employees }: { year: nu
             </a>
           </li>
         </ul>
+        {(approvals.length > 0 || marked) && (
+          <div className="mt-4 pt-3 border-t border-line text-sm space-y-2">
+            {approvals.length > 0 && (
+              <>
+                <p className="text-muted">Dateien selbst weitergegeben? Dann hier festhalten. Spätere Änderungen an diesen Monaten erscheinen danach als Differenz.</p>
+                <button className="btn-secondary btn-sm" onClick={mark} disabled={busy}>
+                  Als exportiert markieren ({approvals.length})
+                </button>
+              </>
+            )}
+            {marked && <p className={marked.ok ? 'text-emerald-700' : 'text-red-700'}>{marked.text}</p>}
+          </div>
+        )}
       </section>
       <section className="card p-4 sm:p-5 min-w-0">
         <h2 className="font-semibold mb-1">An die Lohnverrechnung senden</h2>
-        <p className="text-sm text-muted mb-3">Versendet Excel + PDF per E-Mail und markiert freigegebene Monate als exportiert.</p>
+        <p className="text-sm text-muted mb-3">Versendet Excel + PDF per E-Mail und markiert freigegebene Monate als exportiert, samt den Korrekturen zu früheren Monaten.</p>
         {notApproved > 0 && <p className="text-sm text-amber-800 bg-amber-50 rounded-lg p-2 mb-3">{notApproved} Monat(e) noch nicht freigegeben – Werte können sich noch ändern. Empfehlung: zuerst unter „Freigaben“ prüfen.</p>}
         <div className="space-y-3">
           <div>

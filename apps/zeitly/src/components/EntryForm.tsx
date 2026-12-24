@@ -2,6 +2,7 @@
 import { useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { X } from 'lucide-react';
+import { sendCorrection } from '@/components/CorrectionList';
 import { DurationInput, durationToBook } from '@/components/HourInputs';
 import { Field, Spinner } from '@/components/ui';
 import { LOCATION_LABELS, TYPE_LABELS } from '@/lib/format';
@@ -24,12 +25,15 @@ export function EntryForm({
   projects,
   recordMode,
   userId,
+  request,
   onClose,
 }: {
   initial: EntryFormValue;
   projects: Array<{ id: string; code: string; name: string }>;
   recordMode: 'full' | 'duration_only';
   userId?: string;
+  /** The month is closed: the change is asked for instead of made. */
+  request?: boolean;
   onClose: () => void;
 }) {
   const router = useRouter();
@@ -37,6 +41,7 @@ export function EntryForm({
   const [mode, setMode] = useState<'times' | 'duration'>(recordMode === 'duration_only' || (!initial.start && initial.durationMinutes != null) ? 'duration' : 'times');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [reason, setReason] = useState('');
   const [durationText, setDurationText] = useState(initial.durationMinutes != null ? `${Math.floor(initial.durationMinutes / 60)}:${String(initial.durationMinutes % 60).padStart(2, '0')}` : '');
 
   async function submit(e: FormEvent) {
@@ -62,9 +67,9 @@ export function EntryForm({
       location: v.location,
       projectId: v.projectId || null,
       note: v.note || null,
-      ...(userId ? { userId } : {}),
     };
-    const res = await fetch(v.id ? `/api/entries/${v.id}` : '/api/entries', { method: v.id ? 'PATCH' : 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload) }).catch(() => null);
+    if (request) return ask(v.id ? { action: 'entry_update', targetId: v.id, entry: payload } : { action: 'entry_create', entry: payload });
+    const res = await fetch(v.id ? `/api/entries/${v.id}` : '/api/entries', { method: v.id ? 'PATCH' : 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...payload, ...(userId ? { userId } : {}) }) }).catch(() => null);
     setBusy(false);
     if (!res) return setError('Nicht gespeichert: Keine Verbindung.');
     if (!res.ok) {
@@ -75,7 +80,17 @@ export function EntryForm({
     onClose();
   }
 
+  async function ask(body: Record<string, unknown>) {
+    setBusy(true);
+    const failed = await sendCorrection({ ...body, reason, ...(userId ? { userId } : {}) });
+    setBusy(false);
+    if (failed) return setError(failed);
+    router.refresh();
+    onClose();
+  }
+
   async function remove() {
+    if (request) return reason.trim() ? ask({ action: 'entry_delete', targetId: v.id }) : setError('Bitte einen Grund angeben.');
     if (!v.id || !confirm('Buchung wirklich löschen?')) return;
     setBusy(true);
     const res = await fetch(`/api/entries/${v.id}`, { method: 'DELETE' }).catch(() => null);
@@ -90,12 +105,13 @@ export function EntryForm({
     <div className="fixed inset-0 z-40 flex items-end sm:items-center justify-center bg-black/40 p-0 sm:p-4" role="dialog" aria-modal="true">
       <form onSubmit={submit} className="card w-full sm:max-w-md p-5 rounded-b-none sm:rounded-b-[var(--radius)] max-h-[92dvh] overflow-auto">
         <div className="flex items-center justify-between mb-3">
-          <h2 className="font-semibold text-lg">{v.id ? 'Buchung bearbeiten' : 'Buchung nachtragen'}</h2>
+          <h2 className="font-semibold text-lg">{request ? 'Korrektur beantragen' : v.id ? 'Buchung bearbeiten' : 'Buchung nachtragen'}</h2>
           <button type="button" className="btn-ghost btn-sm" onClick={onClose} aria-label="Schließen">
             <X className="w-5 h-5" />
           </button>
         </div>
         <div className="space-y-3">
+          {request && <p className="text-sm text-muted">Der Monat ist schon abgeschlossen. Trage ein, wie es richtig ist. Die Änderung gilt, sobald sie übernommen wurde.</p>}
           <Field label="Datum" htmlFor="f-date">
             <input id="f-date" type="date" className="input" value={v.date} onChange={(e) => setV({ ...v, date: e.target.value })} required />
           </Field>
@@ -159,14 +175,19 @@ export function EntryForm({
           <Field label="Notiz" htmlFor="f-note">
             <input id="f-note" className="input" value={v.note} onChange={(e) => setV({ ...v, note: e.target.value })} maxLength={500} placeholder="optional" />
           </Field>
+          {request && (
+            <Field label="Grund" htmlFor="f-reason">
+              <input id="f-reason" className="input" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={500} required placeholder="z. B. Ausstempeln vergessen" />
+            </Field>
+          )}
           {error && <p className="text-sm text-red-700">{error}</p>}
           <div className="flex gap-2 pt-1">
             <button className="btn-primary flex-1" disabled={busy}>
-              {busy ? <Spinner /> : 'Speichern'}
+              {busy ? <Spinner /> : request ? 'Beantragen' : 'Speichern'}
             </button>
             {v.id && (
               <button type="button" className="btn-ghost text-red-700" onClick={remove} disabled={busy}>
-                Löschen
+                {request ? 'Löschen beantragen' : 'Löschen'}
               </button>
             )}
           </div>

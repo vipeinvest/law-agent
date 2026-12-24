@@ -30,6 +30,8 @@ const ROUTES: Record<string, 'person' | 'week' | 'export' | 'admin' | 'self' | '
   'admin/users/invite': 'admin',
   'admin/users/preview': 'admin',
   'admin/vacation': 'admin',
+  'corrections/[id]': 'person',
+  corrections: 'person',
   'auth/logout': 'public',
   'auth/request': 'public',
   'auth/verify': 'public',
@@ -58,8 +60,9 @@ const load = (route: string) => import(/* @vite-ignore */ path.join(API, route, 
 
 let b: Bench;
 let owner: string, nina: string, max: string, lukas: string, manuela: string, payroll: string;
-let entryOf: Record<string, string>, requestOf: Record<string, string>, shiftOf: Record<string, string>;
-let other: { org: string; user: string; project: string; entry: string; request: string; shift: string };
+let entryOf: Record<string, string>, requestOf: Record<string, string>, shiftOf: Record<string, string>, correctionOf: Record<string, string>;
+let other: { org: string; user: string; project: string; entry: string; request: string; shift: string; correction: string };
+let addCorrection: (org: string, user: string) => Promise<string>;
 const DAY = '2026-11-10';
 
 beforeAll(async () => {
@@ -73,6 +76,8 @@ beforeAll(async () => {
   const org = (await b.db.query<{ id: string }>(`insert into zt_orgs (slug, name) values ('andere', 'Andere GmbH') returning id`)).rows[0].id;
   const one = async (sql: string, params: unknown[]) => (await b.db.query<{ id: string }>(sql, params)).rows[0].id;
   const user = await one(`insert into zt_users (org_id, email, name) values ($1, 'x@andere.at', 'Xaver Anders') returning id`, [org]);
+  const wish = JSON.stringify({ date: '2026-12-29', start: '08:00', end: '12:00', breakMinutes: 0, durationMinutes: null, type: 'work', location: 'office', projectId: null, note: null });
+  addCorrection = (o, u) => one(`insert into zt_corrections (org_id, user_id, requested_by, action, change, date_from, date_to, reason) values ($1,$2,$2,'entry_create',$3,'2026-12-29','2026-12-29','vergessen') returning id`, [o, u, wish]);
   other = {
     org,
     user,
@@ -80,27 +85,30 @@ beforeAll(async () => {
     entry: await one(`insert into zt_time_entries (org_id, user_id, date, duration_minutes) values ($1,$2,$3,60) returning id`, [org, user, DAY]),
     request: await one(`insert into zt_absences (org_id, user_id, date_from, date_to, type) values ($1,$2,$3,$3,'vacation') returning id`, [org, user, DAY]),
     shift: await one(`insert into zt_shifts (org_id, user_id, date, start_time, end_time) values ($1,$2,'2027-01-11','09:00','13:00') returning id`, [org, user]),
+    correction: await addCorrection(org, user),
   };
 });
 afterAll(async () => {
   await b.close();
 });
 beforeEach(async () => {
-  for (const t of ['zt_shifts', 'zt_periods', 'zt_mail_log', 'zt_timers', 'zt_time_entries', 'zt_absences']) await b.db.query(`delete from ${t} where org_id = $1`, [b.orgId]);
-  [entryOf, requestOf, shiftOf] = [{}, {}, {}];
+  for (const t of ['zt_corrections', 'zt_payroll_reports', 'zt_shifts', 'zt_periods', 'zt_mail_log', 'zt_timers', 'zt_time_entries', 'zt_absences']) await b.db.query(`delete from ${t} where org_id = $1`, [b.orgId]);
+  [entryOf, requestOf, shiftOf, correctionOf] = [{}, {}, {}, {}];
   for (const u of [lukas, manuela, owner]) {
     entryOf[u] = await b.entry(u, DAY, '08:00', '16:00', 30);
     requestOf[u] = (await b.db.query<{ id: string }>(`insert into zt_absences (org_id, user_id, date_from, date_to, type) values ($1,$2,'2026-12-21','2026-12-21','vacation') returning id`, [b.orgId, u])).rows[0].id;
     shiftOf[u] = (await b.db.query<{ id: string }>(`insert into zt_shifts (org_id, user_id, date, start_time, end_time) values ($1,$2,'2027-01-11','09:00','13:00') returning id`, [b.orgId, u])).rows[0].id;
+    correctionOf[u] = await addCorrection(b.orgId, u);
   }
 });
 
+const closedOctober = () => b.db.query(`insert into zt_periods (org_id, user_id, year, month, status, approved_at, snapshot) select org_id, id, 2026, 10, 'approved', now(), '{}' from zt_users where id = any($1::uuid[]) on conflict do nothing`, [[lukas, manuela, owner, other.user]]);
 const clocks = () => b.db.query(`insert into zt_timers (user_id, org_id, started_at) select id, org_id, '2026-11-10T08:00:00Z' from zt_users where id = any($1::uuid[]) on conflict do nothing`, [[lukas, manuela, owner, other.user]]);
 
 /** Everything that can change, to show that a refused call left no trace. */
 async function state(): Promise<string> {
   const out: unknown[] = [];
-  for (const t of ['zt_time_entries', 'zt_absences', 'zt_periods', 'zt_shifts', 'zt_users', 'zt_timers', 'zt_mail_log']) out.push((await b.db.query(`select * from ${t} order by 1`)).rows);
+  for (const t of ['zt_corrections', 'zt_payroll_reports', 'zt_time_entries', 'zt_absences', 'zt_periods', 'zt_shifts', 'zt_users', 'zt_timers', 'zt_mail_log']) out.push((await b.db.query(`select * from ${t} order by 1`)).rows);
   return JSON.stringify(out);
 }
 const shift = (userId: string, more: object = {}) => ({ action: 'upsert', shift: { userId, date: '2027-01-12', start: '08:00', end: '12:00', breakMinutes: 0, ...more } });
@@ -122,6 +130,10 @@ const CALLS: Call[] = [
   { name: 'enter an absence', route: 'absences', method: 'POST', body: (u) => ({ dateFrom: '2026-11-12', dateTo: '2026-11-12', type: 'sick', userId: u }) },
   { name: 'decide an absence', route: 'absences/[id]', method: 'PATCH', params: (u) => ({ id: requestOf[u] ?? other.request }), body: () => ({ status: 'approved' }) },
   { name: 'delete an absence', route: 'absences/[id]', method: 'DELETE', params: (u) => ({ id: requestOf[u] ?? other.request }) },
+  { name: 'ask for a correction', route: 'corrections', method: 'POST', body: (u) => ({ action: 'entry_create', userId: u, reason: 'vergessen', entry: { date: '2026-10-06', start: '08:00', end: '12:00' } }) },
+  { name: 'preview a correction', route: 'corrections/[id]', method: 'GET', params: (u) => ({ id: correctionOf[u] ?? other.correction }) },
+  { name: 'take over a correction', route: 'corrections/[id]', method: 'PATCH', params: (u) => ({ id: correctionOf[u] ?? other.correction }), body: () => ({ decision: 'apply' }) },
+  { name: 'turn down a correction', route: 'corrections/[id]', method: 'PATCH', params: (u) => ({ id: correctionOf[u] ?? other.correction }), body: () => ({ decision: 'reject', reason: 'nein' }) },
   { name: 'submit a month', route: 'periods', method: 'POST', body: (u) => ({ action: 'submit', year: 2026, month: 11, userId: u, note: 'Test' }) },
   { name: 'approve a month', route: 'periods', method: 'POST', body: (u) => ({ action: 'approve', year: 2026, month: 11, userId: u }) },
   { name: 'remind of open days', route: 'periods', method: 'POST', body: (u) => ({ action: 'remind', year: 2026, month: 11, userId: u }) },
@@ -149,6 +161,7 @@ it('every API route has a decision', () => {
 describe('a person outside the team', () => {
   it.each(CALLS)('$name', async (c) => {
     if (c.name === 'end a clock') await clocks();
+    if (c.name === 'ask for a correction') await closedOctober();
     const before = await state();
     for (const [who, target] of [['another team', manuela], ['the owner', owner], ['another company', other.user]]) {
       const r = await run(c, nina, target);
@@ -167,6 +180,7 @@ describe('the own team and admins', () => {
   it.each(CALLS)('$name', async (c) => {
     if (c.name === 'approve a month') await b.db.query(`delete from zt_absences where org_id = $1`, [b.orgId]);
     if (c.name === 'end a clock') await clocks();
+    if (c.name === 'ask for a correction') await closedOctober();
     const own = await run(c, nina, lukas);
     expect(own.status, JSON.stringify(own.body)).toBeLessThan(300);
     const admin = await run(c, owner, manuela);
@@ -209,14 +223,16 @@ describe('whole weeks and lists', () => {
     expect((await weekPlan(b.db, await b.session(owner), '2027-01-11')).shifts).toHaveLength(3);
   });
   it('the number of open approvals matches what the person can decide', async () => {
-    expect(await waitingCount(b.db, await b.user(nina))).toBe(1);
-    expect(await waitingCount(b.db, await b.user(owner))).toBe(3);
+    expect(await waitingCount(b.db, await b.user(nina))).toBe(2);
+    expect(await waitingCount(b.db, await b.user(owner))).toBe(6);
   });
   it('marking months as exported covers only the own team', async () => {
-    for (const u of [lukas, manuela]) await b.db.query(`insert into zt_periods (org_id, user_id, year, month, status) values ($1,$2,2026,11,'approved')`, [b.orgId, u]);
+    const periods = (await b.db.query<{ id: string; approvedAt: string }>(`insert into zt_periods (org_id, user_id, year, month, status, approved_at) select org_id, id, 2026, 11, 'approved', now() from zt_users where id = any($1::uuid[]) returning id, approved_at as "approvedAt"`, [[lukas, manuela, other.user]])).rows;
     await b.as(nina);
-    const r = await b.call((await load('periods')).POST, { body: { action: 'export', year: 2026, month: 11, userIds: [lukas, manuela] } });
-    expect(r.body).toEqual({ count: 1 });
+    const r = await b.call((await load('periods')).POST, { body: { action: 'export', year: 2026, month: 11, periods } });
+    expect(r.body).toEqual({ count: 1, skipped: 0 });
+    expect((await b.db.query(`select user_id from zt_payroll_reports`)).rows).toEqual([{ user_id: lukas }]);
+    await b.db.query(`delete from zt_periods where org_id = $1`, [other.org]);
   });
 });
 

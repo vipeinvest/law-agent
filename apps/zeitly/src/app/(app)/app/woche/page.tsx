@@ -3,13 +3,14 @@ import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { getDb } from '@/db/client';
 import { requireSession, sessionContext } from '@/lib/auth';
 import { evaluateUserMonth } from '@/lib/period';
-import { isLockedStatus } from '@/lib/repo';
+import { closedFor } from '@/lib/locks';
 import { addDays, isoWeekKey, toISODate, weekStart } from '@/domain/time';
 import { balanceOf } from '@/domain/workday';
 import { fmtDate, fmtH, fmtMonth } from '@/lib/format';
 import { PageHeader, Stat } from '@/components/ui';
 import { DayList } from '@/components/DayList';
 import { PlanAdopt } from '@/components/PlanAdopt';
+import { correctionView, listCorrections } from '@/lib/correction-store';
 import { planForDays } from '@/lib/roster';
 
 export const dynamic = 'force-dynamic';
@@ -27,7 +28,7 @@ export default async function WeekPage({ searchParams }: { searchParams: { d?: s
   const evals = await Promise.all(Array.from(months).map((ym) => evaluateUserMonth(db, s.org, s.user, Number(ym.slice(0, 4)), Number(ym.slice(5, 7)))));
   const days = evals.flatMap((e) => e.summary.days).filter((d) => d.date >= monday && d.date <= sunday).sort((a, b) => (a.date < b.date ? -1 : 1));
   const projects = evals[0].projects;
-  const lockedMonths = Array.from(months).filter((_, i) => isLockedStatus(evals[i].period?.status));
+  const lockedMonths = Array.from(months).filter((_, i) => closedFor(s, evals[i].period?.status));
   // a week can span two months: only the days of a closed month are locked
   const openDays = days.map((d) => d.date).filter((d) => !lockedMonths.includes(d.slice(0, 7)));
   const worked = days.reduce((a, d) => a + d.workedMinutes, 0);
@@ -36,6 +37,7 @@ export default async function WeekPage({ searchParams }: { searchParams: { d?: s
   const difference = days.reduce((a, d) => a + balanceOf(d), 0);
   const weekViolations = evals.flatMap((e) => e.summary.weeks).find((w) => w.isoWeek === isoWeekKey(monday))?.violations ?? [];
   const plan = await planForDays(db, s.org, s.user.id, monday, sunday, days.flatMap((d) => d.entries));
+  const corrections = lockedMonths.length ? (await listCorrections(db, s.org.id, [s.user.id], { from: monday, to: sunday, status: 'open' })).map((c) => correctionView(c, s.user.id, tz, projects)) : [];
   const adoptable = openDays.filter((d) => plan[d]?.some((p) => p.adoptable)).length;
   const planned = Object.values(plan).flat().reduce((a, p) => a + Math.max(0, (Number(p.end.slice(0, 2)) * 60 + Number(p.end.slice(3)) - Number(p.start.slice(0, 2)) * 60 - Number(p.start.slice(3)) + 1440) % 1440 - p.breakMinutes), 0);
 
@@ -71,7 +73,7 @@ export default async function WeekPage({ searchParams }: { searchParams: { d?: s
       ))}
       {lockedMonths.map((ym) => (
         <p key={ym} className="mb-3 text-sm text-muted bg-gray-50 border border-line rounded-lg p-3">
-          {fmtMonth(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)))} ist eingereicht oder freigegeben{openDays.length ? '. Diese Tage können' : ' und kann'} nicht mehr bearbeitet werden.
+          {fmtMonth(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)))} ist eingereicht oder freigegeben. Änderungen {openDays.length ? 'an diesen Tagen ' : ''}kannst du beim Tag als Korrektur beantragen.
         </p>
       ))}
       {adoptable > 1 && (
@@ -82,7 +84,7 @@ export default async function WeekPage({ searchParams }: { searchParams: { d?: s
           <PlanAdopt from={openDays[0]} to={openDays[openDays.length - 1]} label="Woche wie geplant übernehmen" small />
         </div>
       )}
-      <DayList days={days} projects={projects} recordMode={employment.recordMode} timeZone={tz} lockedMonths={lockedMonths} today={today} plan={plan} />
+      <DayList days={days} projects={projects} recordMode={employment.recordMode} timeZone={tz} lockedMonths={lockedMonths} today={today} plan={plan} ask corrections={corrections} />
     </div>
   );
 }

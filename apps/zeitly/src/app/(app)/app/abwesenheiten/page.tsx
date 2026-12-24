@@ -1,10 +1,13 @@
 import { getDb } from '@/db/client';
-import { hasRole, requireSession } from '@/lib/auth';
+import { requireSession } from '@/lib/auth';
+import { correctionView, listCorrections } from '@/lib/correction-store';
+import { removalOf } from '@/lib/corrections';
 import { listAbsences } from '@/lib/repo';
 import { vacationYear } from '@/lib/vacation';
 import { addDays, toISODate } from '@/domain/time';
 import { fmtDate, fmtDays, fmtNumber, ofDays, vacationParts } from '@/lib/format';
 import { Card, PageHeader, Stat } from '@/components/ui';
+import { CorrectionList } from '@/components/CorrectionList';
 import { AbsenceForm } from './AbsenceForm';
 import { AbsenceTable } from './AbsenceTable';
 
@@ -21,7 +24,8 @@ export default async function AbsencesPage({ searchParams }: { searchParams: { v
   const upcoming = rows.filter((r) => r.date_to >= today).sort((a, b) => (a.date_from < b.date_from ? -1 : 1));
   const past = rows.filter((r) => r.date_to < today).sort((a, b) => (a.date_from > b.date_from ? -1 : 1)).slice(0, 30);
   const day = (v?: string) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : undefined);
-  const canRemove = hasRole(s.user, 'manager');
+  const removal = await removalOf(db, s, s.user.id, [...upcoming, ...past]);
+  const asked = (await listCorrections(db, s.org.id, [s.user.id])).filter((c) => c.action.startsWith('absence') && (c.status === 'open' || (c.status !== 'withdrawn' && c.decided_at! >= addDays(today, -30)))).map((c) => correctionView(c, s.user.id, tz));
   return (
     <div>
       <PageHeader title="Abwesenheiten" subtitle="Urlaub beantragen, Krankenstand melden, Zeitausgleich nehmen" />
@@ -43,11 +47,16 @@ export default async function AbsencesPage({ searchParams }: { searchParams: { v
       <Card title="Neue Abwesenheit" className="mb-4">
         <AbsenceForm key={searchParams.von} today={today} from={day(searchParams.von)} to={day(searchParams.bis)} />
       </Card>
+      {asked.length > 0 && (
+        <Card title="Korrekturanträge" className="mb-4">
+          <CorrectionList items={asked} />
+        </Card>
+      )}
       <Card title="Bevorstehend & laufend" className="mb-4">
-        <AbsenceTable rows={upcoming} canRemove={canRemove} />
+        <AbsenceTable rows={upcoming} removal={removal} />
       </Card>
       <Card title="Vergangen">
-        <AbsenceTable rows={past} canRemove={canRemove} />
+        <AbsenceTable rows={past} removal={removal} />
       </Card>
     </div>
   );

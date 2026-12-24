@@ -57,8 +57,8 @@ export async function upsertShift(db: DbClient, s: Session, actor: AuditActor, i
       await lockUsers(c, [found.user_id, input.userId]);
       const before = await currentShift(c, s.org.id, found);
       if (!before) throw new ApiError(404, 'Schicht nicht gefunden.');
-      await assertRangeEditable(c, s, before.user_id, before.date, before.date);
-      await assertRangeEditable(c, s, target.userId, target.from, target.to);
+      await assertRangeEditable(c, s, before.user_id, before.date, before.date, 'other');
+      await assertRangeEditable(c, s, target.userId, target.from, target.to, 'other');
       const known = knownVersion(before);
       const next: ShiftVersion = { userId: input.userId, date: input.date, start: input.start, end: input.end, breakMinutes: input.breakMinutes, location: input.location, projectId: input.projectId ?? null, note: input.note || null };
       // back to what employees know: nothing is left to publish
@@ -72,7 +72,7 @@ export async function upsertShift(db: DbClient, s: Session, actor: AuditActor, i
     const { rows } = await c.query<ShiftRow>(`insert into zt_shifts (org_id, user_id, date, start_time, end_time, break_minutes, location, project_id, note, created_by) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) returning *`, [s.org.id, input.userId, input.date, input.start, input.end, input.breakMinutes, input.location, input.projectId ?? null, input.note || null, s.user.id]);
     await audit(c, actor, s.org.id, 'shift.create', 'shift', rows[0].id, null, rows[0]);
     return rows[0];
-  });
+  }, 'other');
 }
 
 /** What the employee knows about the shift; null when it was never published. */
@@ -100,7 +100,7 @@ export async function deleteShift(db: DbClient, s: Session, actor: AuditActor, i
   return withUserLock(db, found.user_id, async (c) => {
     const before = await currentShift(c, s.org.id, found);
     if (!before) return { pending: false };
-    await assertRangeEditable(c, s, before.user_id, before.date, before.date);
+    await assertRangeEditable(c, s, before.user_id, before.date, before.date, 'other');
     const known = knownVersion(before);
     if (known) await c.query(`update zt_shifts set status = 'draft', removed = true, published = $3, updated_at = now() where org_id = $1 and id = $2`, [s.org.id, id, JSON.stringify(known)]);
     else await c.query(`update zt_shifts set deleted_at = now(), updated_at = now() where org_id = $1 and id = $2`, [s.org.id, id]);
@@ -130,7 +130,7 @@ async function splitByLock<T extends { user_id: string; date: string }>(c: DbCli
   }
   if (locked && !open.length) {
     const rows = Array.from(closed.values()).flat();
-    throw lockedError(s, rows.filter((r, i) => rows.findIndex((o) => o.year === r.year && o.month === r.month) === i));
+    throw lockedError(s, rows.filter((r, i) => rows.findIndex((o) => o.year === r.year && o.month === r.month) === i), 'other');
   }
   return { open, locked };
 }

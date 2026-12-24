@@ -79,7 +79,7 @@ describe('reopening an approved month after a contract change', () => {
   it('shows both calculations beforehand and uses the current contract only when chosen', async () => {
     const u = await person('Lena Wahl');
     await b.as(admin);
-    expect(await ask(u, 10)).toEqual({ laterClosed: ['November 2026'] }); // nothing to decide
+    expect(await ask(u, 10)).toEqual({ laterClosed: ['November 2026'], sharedWeek: 'November 2026' }); // nothing to decide
     await contract(u, { weeklyMinutes: 1800 });
     const preview = await ask(u, 10);
     expect(preview.terms.kept).toEqual([]);

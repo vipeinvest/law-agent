@@ -9,6 +9,7 @@ import { orgRules, userEmployment, type OrgRow, type UserRow } from './org';
 import { getPeriod, isFrozenStatus, listAbsences, listEntries, listProjects, PERIOD_COLS, toAbsence, toEntry, type PeriodRow, type ProjectRow } from './repo';
 import { listPublishedShifts, type ShiftRow } from './repo-v2';
 import { changesSince, frozenEmployment, frozenProjects, monthKey, recordsFingerprint, restoreSummary, snapshotDifferences, type PeriodSnapshot, type PeriodTerms, type SnapshotDifference } from './snapshot';
+import type { AppliedCorrection } from './correction-store';
 
 /** Who handed the month in: the employee (= confirmation) or a manager on their behalf; 'unknown' for old rows without a record. */
 export interface Submission {
@@ -39,6 +40,8 @@ export interface EvaluatedPeriod {
   keptTerms: boolean;
   /** Set for months approved before snapshots existed whose recalculation gives other figures. */
   differences: SnapshotDifference[];
+  /** Changes made on request after the month had been closed or submitted. */
+  corrections: AppliedCorrection[];
   /** Balance changes of earlier months that are not closed; stored with the approval (see openingBalance). */
   openMonths: Record<string, number>;
 }
@@ -276,6 +279,7 @@ export async function evaluateLive(db: DbClient, org: OrgRow, user: UserRow, yea
     recalculatedAfterSubmission: !!changes?.figures,
     keptTerms: !!kept,
     differences: [],
+    corrections: [],
     openMonths: opening.openMonths,
   };
 }
@@ -298,6 +302,7 @@ function fromSnapshot(snap: PeriodSnapshot, period: PeriodRow, org: OrgRow, user
     recalculatedAfterSubmission: !!snap.recalculatedAfterSubmission,
     keptTerms: false,
     differences: snap.differences ?? [],
+    corrections: snap.corrections ?? [],
     openMonths: snap.openMonths,
   };
 }
@@ -358,7 +363,7 @@ export async function ensureSnapshot(db: DbClient, org: OrgRow, user: UserRow, p
     const differences = snapshotDifferences(summary, live);
     if (expectedStart !== p.balance_start) differences.push({ field: 'balanceStart', label: 'Saldo Vormonat', unit: 'min', stored: p.balance_start, recalculated: expectedStart });
     const snapshot: PeriodSnapshot = {
-      ...buildSnapshot({ summary, period: p, projects: await listProjects(c, org.id, false), org, user, employment, rules, submission: await submissionOf(c, p), approverName: null, changedAfterSubmission: false, recalculatedAfterSubmission: false, keptTerms: false, differences: [], openMonths }, await personName(c, p.approved_by)),
+      ...buildSnapshot({ summary, period: p, projects: await listProjects(c, org.id, false), org, user, employment, rules, submission: await submissionOf(c, p), approverName: null, changedAfterSubmission: false, recalculatedAfterSubmission: false, keptTerms: false, differences: [], corrections: [], openMonths }, await personName(c, p.approved_by)),
       origin: 'backfill',
       differences,
     };

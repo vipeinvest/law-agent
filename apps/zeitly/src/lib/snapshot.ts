@@ -4,6 +4,7 @@ import type { DbClient } from '@/db/client';
 import { eachDay } from '@/domain/time';
 import type { Absence, DayResult, Employment, OrgRules, PeriodSummary, TimeEntry, Violation } from '@/domain/types';
 import { scrubPersonal } from './anonymise';
+import type { AppliedCorrection } from './correction-store';
 import type { OrgRow, UserRow } from './org';
 import type { ProjectRow } from './repo';
 
@@ -45,6 +46,8 @@ export interface PeriodSnapshot {
   openMonths: Record<string, number>;
   summary: PeriodSummary;
   differences?: SnapshotDifference[];
+  /** Changes that were made on request after the month had been closed or submitted. */
+  corrections?: AppliedCorrection[];
 }
 
 export async function getSnapshot(db: DbClient, periodId: string): Promise<PeriodSnapshot | null> {

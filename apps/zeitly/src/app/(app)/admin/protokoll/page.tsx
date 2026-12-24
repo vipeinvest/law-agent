@@ -25,6 +25,10 @@ const ACTION_LABELS: Record<string, string> = {
   'period.approve': 'Monat freigegeben',
   'period.reopen': 'Monat wieder geöffnet',
   'period.export': 'Monat exportiert',
+  'correction.request': 'Korrektur beantragt',
+  'correction.apply': 'Korrektur übernommen',
+  'correction.reject': 'Korrektur abgelehnt',
+  'correction.withdraw': 'Korrekturantrag zurückgezogen',
   'period.backfill': 'Freigegebener Monat ergänzt',
   'user.create': 'Mitarbeiter angelegt',
   'user.update': 'Mitarbeiter geändert',
@@ -41,6 +45,7 @@ const ACTION_LABELS: Record<string, string> = {
   'export.journal': 'PDF-Export',
   'export.xlsx': 'Excel-Export',
   'export.csv': 'CSV-Export',
+  'export.corrections': 'Export der Korrekturen',
   'export.projects': 'Projekt-Export',
   'export.send': 'Export versendet',
   'import.run': 'Import',
@@ -127,7 +132,7 @@ export default async function AuditPage({ searchParams }: { searchParams: { q?: 
 function summarize(before: unknown, after: unknown): string {
   const a = (after ?? before) as Record<string, unknown> | null;
   if (!a || typeof a !== 'object') return '–';
-  const keys = ['date', 'start_at', 'end_at', 'year', 'month', 'type', 'status', 'name', 'email', 'reason', 'to', 'filename'];
+  const keys = ['date', 'start_at', 'end_at', 'year', 'month', 'type', 'status', 'name', 'email', 'what', 'reason', 'to', 'filename'];
   return keys
     .filter((k) => a[k] != null)
     .map((k) => `${k}: ${String(a[k]).slice(0, 24)}`)

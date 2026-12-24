@@ -867,3 +867,88 @@ test('vacation account: enter what is left, correct it, and decide a request kno
   await expect(page).toHaveURL(/\/app/);
   await owner.close();
 });
+
+test('correction: asked for on the phone in a closed month, checked and taken over, and payroll gets the difference', async ({ page, browser }) => {
+  const key = localDate(new Date(new Date(`${today.slice(0, 7)}-01T12:00:00Z`).getTime() - 86400_000)).slice(0, 7);
+  const [year, month] = [Number(key.slice(0, 4)), Number(key.slice(5))];
+  // the second Tuesday and Wednesday, no public holidays needed: hours beyond eight are overtime on any working day
+  const first = new Date(Date.UTC(year, month - 1, 1)).getUTCDay();
+  const day = (weekday: number) => `${key}-${String(1 + ((weekday - first + 7) % 7) + 7).padStart(2, '0')}`;
+  const p = await createPerson(browser, 'Karla Korrektur', { weeklyMinutes: 2400, gleitzeit: false, startDate: `${key}-01`, trackingStart: null });
+  const owner = await ownerContext(browser, { width: 360, height: 740 });
+  const post = async (path: string, data: object) => {
+    const r = await owner.request.post(path, { data });
+    expect(r.ok(), await r.text()).toBe(true);
+    return r.json();
+  };
+  for (const w of [2, 3]) await post('/api/entries', { userId: p.id, date: day(w), start: '08:00', end: '16:30', breakMinutes: 30 });
+  const { period } = await post('/api/periods', { action: 'approve', userId: p.id, year, month });
+  expect(await post('/api/periods', { action: 'export', year, month, periods: [{ id: period.id, approvedAt: period.approved_at }] })).toEqual({ count: 1, skipped: 0 });
+
+  await page.setViewportSize({ width: 360, height: 740 });
+  await login(page, p.email);
+  await page.goto(`/app/monat?m=${key}`);
+  await page.waitForLoadState('networkidle');
+  const tuesday = page.locator(`[id="${day(2)}"]`);
+  await tuesday.getByRole('button', { name: 'Korrektur beantragen' }).click();
+  const form = page.getByRole('dialog');
+  await expect(form).toContainText('schon abgeschlossen');
+  await form.getByLabel('Ende').fill('18:30');
+  await form.getByLabel('Grund').fill('Ausstempeln vergessen');
+  await form.getByRole('button', { name: 'Beantragen', exact: true }).click();
+  await expect(tuesday.getByTestId('asked')).toContainText('08:00 – 18:30 statt 08:00 – 16:30');
+  await expect(tuesday.getByRole('button', { name: 'Korrektur beantragen' })).toHaveCount(0);
+  // a second one is withdrawn again
+  const wednesday = page.locator(`[id="${day(3)}"]`);
+  await wednesday.getByRole('button', { name: 'Korrektur beantragen' }).click();
+  await form.getByRole('button', { name: 'Löschen beantragen' }).click();
+  await expect(form).toContainText('Bitte einen Grund angeben.');
+  await form.getByLabel('Grund').fill('Irrtum');
+  await form.getByRole('button', { name: 'Löschen beantragen' }).click();
+  await expect(wednesday.getByTestId('asked')).toBeVisible();
+  page.on('dialog', (d) => d.accept());
+  await page.getByTestId('corrections').locator('li').filter({ hasText: 'löschen' }).getByRole('button', { name: 'Zurückziehen' }).click();
+  await expect(wednesday.getByTestId('asked')).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  // sick leave that was reported late, through the usual form
+  await page.goto('/app/abwesenheiten');
+  await page.waitForLoadState('networkidle');
+  await page.getByLabel('Art').selectOption('sick');
+  await page.getByLabel('Von').fill(day(4));
+  await page.getByLabel('Bis').fill(day(4));
+  await page.getByRole('button', { name: 'Melden' }).click();
+  await page.getByLabel('Grund der Korrektur').fill('Bestätigung kam später');
+  await page.getByRole('button', { name: 'Als Korrektur beantragen' }).click();
+  await expect(page.getByTestId('corrections')).toContainText('Krankenstand');
+
+  const admin = await owner.newPage();
+  await admin.goto('/admin/freigaben');
+  await admin.waitForLoadState('networkidle');
+  const row = admin.getByTestId('correction').filter({ hasText: 'Karla Korrektur' }).filter({ hasText: '18:30' });
+  await row.getByTestId('check-correction').click();
+  const dialog = admin.getByRole('dialog', { name: 'Korrektur übernehmen' });
+  await expect(dialog).toContainText('Überstunden');
+  await expect(dialog).toContainText('Die Lohnverrechnung hat diesen Monat schon.');
+  expect(await admin.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  await dialog.getByRole('button', { name: 'Übernehmen' }).click();
+  await expect(row).toHaveCount(0);
+  const sick = admin.getByTestId('correction').filter({ hasText: 'Karla Korrektur' });
+  await sick.getByRole('button', { name: 'Ablehnen' }).click();
+  await admin.getByLabel('Grund (sieht die Person)').fill('Bestätigung fehlt');
+  await admin.getByRole('dialog').getByRole('button', { name: 'Ablehnen' }).click();
+  await expect(sick).toHaveCount(0);
+
+  await admin.goto('/admin/export');
+  await admin.waitForLoadState('networkidle');
+  await expect(admin.getByTestId('payroll-corrections').locator('li').filter({ hasText: 'Karla Korrektur' })).toContainText('+2 h');
+  expect(await admin.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  admin.on('dialog', (d) => d.accept());
+  await admin.getByRole('button', { name: /^Als exportiert markieren/ }).click();
+  await expect(admin.getByText(/als exportiert markiert\./)).toBeVisible();
+  await expect(admin.getByTestId('payroll-corrections')).toHaveCount(0);
+
+  await page.goto(`/app/monat?m=${key}`);
+  await expect(page.getByTestId('corrections')).toContainText('Antwort: Bestätigung fehlt');
+  await expect(page.getByText('Exportiert', { exact: true })).toBeVisible();
+  await owner.close();
+});

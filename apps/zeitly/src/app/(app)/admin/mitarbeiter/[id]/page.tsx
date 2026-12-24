@@ -11,6 +11,7 @@ import { userEmployment } from '@/lib/org';
 import { toISODate } from '@/domain/time';
 import { fmtDateTime, fmtH, fmtMonth, PERIOD_LABELS } from '@/lib/format';
 import { Badge, Card, PageHeader, SeverityBadge, Stat } from '@/components/ui';
+import { CorrectionList } from '@/components/CorrectionList';
 import { DayList } from '@/components/DayList';
 import { EmployeeForm } from '../EmployeeForm';
 import { PeriodActions } from '../../freigaben/Actions';
@@ -19,6 +20,8 @@ import { AbsenceTable } from '@/app/(app)/app/abwesenheiten/AbsenceTable';
 import { OnboardingPanel } from './OnboardingPanel';
 import { ReviewButton } from './ReviewButton';
 import { VacationAccount } from './VacationAccount';
+import { correctionView, listCorrections } from '@/lib/correction-store';
+import { removalOf } from '@/lib/corrections';
 import { trialOf } from '@/lib/trial';
 import { listVacationBookings, vacationTable } from '@/lib/vacation';
 import { loadOnboardingForAdmin } from '@/lib/onboarding';
@@ -50,6 +53,7 @@ export default async function EmployeeDetail({ params, searchParams }: { params:
   const ob = tab === 'onboarding' ? await loadOnboardingForAdmin(db, s.org, user.id) : null;
   const managers = (await listUsers(db, s.org.id)).filter((u) => ['owner', 'admin', 'manager'].includes(u.role)).map((u) => ({ id: u.id, name: u.name }));
   const absences = tab === 'zeiten' ? await listAbsences(db, s.org.id, user.id, summary.from, '9999-12-31') : [];
+  const corrections = tab === 'zeiten' ? (await listCorrections(db, s.org.id, [user.id], { from: summary.from, to: summary.to })).map((c) => correctionView(c, s.user.id, tz, projects)) : [];
   const status = period?.status ?? 'open';
   const nonInfo = summary.violations.filter((v) => v.severity !== 'info');
 
@@ -141,15 +145,25 @@ export default async function EmployeeDetail({ params, searchParams }: { params:
               </ul>
             </Card>
           )}
+          {corrections.length > 0 && (
+            <Card title="Korrekturanträge">
+              <CorrectionList items={corrections} />
+              {corrections.some((c) => c.status === 'open') && (
+                <Link className="text-sm underline" href="/admin/freigaben">
+                  Unter Freigaben entscheiden
+                </Link>
+              )}
+            </Card>
+          )}
           <Card title="Abwesenheit eintragen (für diese Person)">
             <AbsenceForm today={today} userId={user.id} />
           </Card>
           {absences.length > 0 && (
             <Card title={`Abwesenheiten ab ${fmtMonth(year, month)}`}>
-              <AbsenceTable rows={absences} canRemove />
+              <AbsenceTable rows={absences} removal={await removalOf(db, s, user.id, absences)} />
             </Card>
           )}
-          <DayList days={summary.days} projects={projects} recordMode={evaluated.employment.recordMode} timeZone={evaluated.org.time_zone} locked={isLockedStatus(status) && status !== 'submitted'} today={today} userId={user.id} compact />
+          <DayList days={summary.days} projects={projects} recordMode={evaluated.employment.recordMode} timeZone={evaluated.org.time_zone} locked={isLockedStatus(status) && status !== 'submitted'} today={today} userId={user.id} compact ask corrections={corrections.filter((c) => c.status === 'open')} />
         </div>
       )}
     </div>

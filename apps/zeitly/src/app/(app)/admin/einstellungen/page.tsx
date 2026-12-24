@@ -3,7 +3,7 @@ import { PageHeader } from '@/components/ui';
 import { SettingsForm } from './SettingsForm';
 import { RetentionPanel } from './RetentionPanel';
 import { ApiKeysPanel } from './ApiKeysPanel';
-import { DEFAULT_PAYROLL_CODES, payrollCodes } from '@/lib/export/payroll-xlsx';
+import { DEFAULT_PAYROLL_CODES, payrollCodes } from '@/lib/export/wages';
 import { env } from '@/lib/env';
 
 export const dynamic = 'force-dynamic';

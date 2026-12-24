@@ -36,13 +36,17 @@ export async function plannedPeople(db: DbClient, s: Session): Promise<UserRow[]
   return (await visibleUsers(db, s.user)).filter((u) => u.role !== 'payroll' && recordsTime(u));
 }
 
-/** Submitted months and absence requests waiting on the page "Freigaben" of this person. */
+/** Submitted months, absence requests and corrections waiting on the page "Freigaben" of this person. */
 export async function waitingCount(db: DbClient, viewer: UserRow): Promise<number> {
   const ids = (await visibleUsers(db, viewer, { includeInactive: true })).map((u) => u.id);
   const { rows } = await db.query<{ n: number }>(
     `select (select count(*) from zt_periods where org_id = $1 and status = 'submitted' and user_id = any($2::uuid[]))::int
-          + (select count(*) from zt_absences where org_id = $1 and status = 'requested' and deleted_at is null and user_id = any($2::uuid[]))::int as n`,
-    [viewer.org_id, ids],
+          + (select count(*) from zt_absences where org_id = $1 and status = 'requested' and deleted_at is null and user_id = any($2::uuid[]))::int
+          + (select count(*) from zt_corrections c where org_id = $1 and status = 'open' and user_id = any($2::uuid[])
+               and ($3 or (user_id <> $4 and requested_by is distinct from $4 and not exists (select 1 from zt_periods p where p.user_id = c.user_id and p.status in ('approved','exported')
+                 and case when c.action = 'entry_update' then make_date(p.year, p.month, 1) in (date_trunc('month', c.date_from)::date, date_trunc('month', c.date_to)::date)
+                          else make_date(p.year, p.month, 1) between date_trunc('month', c.date_from)::date and c.date_to end))))::int as n`,
+    [viewer.org_id, ids, hasRole(viewer, 'admin'), viewer.id],
   );
   return rows[0]?.n ?? 0;
 }

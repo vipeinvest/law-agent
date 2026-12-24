@@ -2,6 +2,7 @@
 import { useState } from 'react';
 import { Pencil, Plus } from 'lucide-react';
 import clsx from 'clsx';
+import type { CorrectionView } from './CorrectionList';
 import { EntryForm, type EntryFormValue } from './EntryForm';
 import { Badge, SeverityBadge } from './ui';
 import { PlanAdopt } from './PlanAdopt';
@@ -39,7 +40,7 @@ export interface PlanDayView {
   absent: boolean;
 }
 
-export function DayList({ days, projects, recordMode, timeZone, locked, lockedMonths, today, userId, compact, plan }: { days: DayView[]; projects: Array<{ id: string; code: string; name: string; color: string | null }>; recordMode: 'full' | 'duration_only'; timeZone: string; locked?: boolean; /** 'YYYY-MM' of closed months, for lists that span two months */ lockedMonths?: string[]; today: string; userId?: string; compact?: boolean; plan?: Record<string, PlanDayView[]> }) {
+export function DayList({ days, projects, recordMode, timeZone, locked, lockedMonths, today, userId, compact, plan, corrections, ask }: { days: DayView[]; projects: Array<{ id: string; code: string; name: string; color: string | null }>; recordMode: 'full' | 'duration_only'; timeZone: string; locked?: boolean; /** 'YYYY-MM' of closed months, for lists that span two months */ lockedMonths?: string[]; today: string; userId?: string; compact?: boolean; plan?: Record<string, PlanDayView[]>; /** Requests waiting for a decision */ corrections?: CorrectionView[]; /** Offer to ask for a change on closed days */ ask?: boolean }) {
   const [editing, setEditing] = useState<EntryFormValue | null>(null);
   const toTime = (iso: string) => new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone }).format(new Date(iso));
 
@@ -52,6 +53,8 @@ export function DayList({ days, projects, recordMode, timeZone, locked, lockedMo
         const shifts = plan?.[d.date] ?? [];
         const firstAdoptable = shifts.find((p) => p.adoptable); // its button takes over every shift that is over
         const dayLocked = locked || !!lockedMonths?.includes(d.date.slice(0, 7));
+        const editable = !dayLocked || ask;
+        const asked = corrections?.filter((c) => c.days.some((r) => r.from <= d.date && r.to >= d.date)) ?? [];
         return (
           <section key={d.date} className={clsx('card', compact ? 'p-3' : 'p-4', isToday && 'ring-2 ring-brand/30', !d.isWorkDay && !d.entries.length && 'opacity-75')} id={d.date}>
             <header className="flex items-center justify-between gap-2">
@@ -80,8 +83,8 @@ export function DayList({ days, projects, recordMode, timeZone, locked, lockedMo
               </div>
               <div className="flex items-center gap-2 shrink-0">
                 {(d.isWorkDay || d.workedMinutes > 0) && !isFuture && !d.beforeAccount && <span className={clsx('text-sm font-semibold tabular-nums', diff < 0 ? 'text-red-700' : diff > 0 ? 'text-emerald-700' : 'text-muted')}>{formatMinutes(diff, { sign: true })}</span>}
-                {!dayLocked && !isFuture && (
-                  <button className="btn-ghost btn-sm" aria-label="Buchung hinzufügen" onClick={() => setEditing({ date: d.date, start: '', end: '', breakMinutes: 0, durationMinutes: null, type: 'work', location: 'office', projectId: null, note: '' })}>
+                {editable && !isFuture && (
+                  <button className="btn-ghost btn-sm" aria-label={dayLocked ? 'Fehlende Buchung beantragen' : 'Buchung hinzufügen'} onClick={() => setEditing({ date: d.date, start: '', end: '', breakMinutes: 0, durationMinutes: null, type: 'work', location: 'office', projectId: null, note: '' })}>
                     <Plus className="w-4 h-4" />
                   </button>
                 )}
@@ -121,8 +124,8 @@ export function DayList({ days, projects, recordMode, timeZone, locked, lockedMo
                         )}
                         {e.note && <div className="text-xs text-muted truncate">{e.note}</div>}
                       </div>
-                      {!dayLocked && (
-                        <button className="btn-ghost btn-sm" aria-label="Bearbeiten" onClick={() => setEditing({ id: e.id, date: d.date, start: e.startAt ? toTime(e.startAt) : '', end: e.endAt ? toTime(e.endAt) : '', breakMinutes: e.breakMinutes, durationMinutes: e.durationMinutes, type: e.type, location: e.location, projectId: e.projectId, note: e.note ?? '' })}>
+                      {editable && !asked.some((c) => c.targetId === e.id) && (
+                        <button className="btn-ghost btn-sm" aria-label={dayLocked ? 'Korrektur beantragen' : 'Bearbeiten'} onClick={() => setEditing({ id: e.id, date: d.date, start: e.startAt ? toTime(e.startAt) : '', end: e.endAt ? toTime(e.endAt) : '', breakMinutes: e.breakMinutes, durationMinutes: e.durationMinutes, type: e.type, location: e.location, projectId: e.projectId, note: e.note ?? '' })}>
                           <Pencil className="w-4 h-4" />
                         </button>
                       )}
@@ -131,6 +134,11 @@ export function DayList({ days, projects, recordMode, timeZone, locked, lockedMo
                 })}
               </ul>
             )}
+            {asked.map((c) => (
+              <p key={c.id} className="mt-2 text-xs rounded-lg bg-amber-50 text-amber-800 px-3 py-1.5 break-words" data-testid="asked">
+                <span className="font-semibold">Beantragt</span> · {c.text}
+              </p>
+            ))}
             {d.violations.filter((x) => x.severity !== 'info').length > 0 && (
               <ul className="mt-2 space-y-1">
                 {d.violations
@@ -145,7 +153,7 @@ export function DayList({ days, projects, recordMode, timeZone, locked, lockedMo
           </section>
         );
       })}
-      {editing && <EntryForm initial={editing} projects={projects} recordMode={recordMode} userId={userId} onClose={() => setEditing(null)} />}
+      {editing && <EntryForm initial={editing} projects={projects} recordMode={recordMode} userId={userId} request={locked || !!lockedMonths?.includes(editing.date.slice(0, 7))} onClose={() => setEditing(null)} />}
     </div>
   );
 }
