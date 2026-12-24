@@ -16,6 +16,17 @@ export async function lockUsers(c: DbClient, userIds: string[]): Promise<void> {
   for (const id of Array.from(new Set(userIds)).sort()) await c.query(`select pg_advisory_xact_lock(hashtextextended($1, 7317))`, [id]);
 }
 
+/**
+ * Runs fn in a transaction while nobody else changes or closes months of this person. State the change depends on
+ * (running clock, booking, shift) has to be read inside, otherwise two calls at the same time both act on it.
+ */
+export async function withUserLock<T>(db: DbClient, userId: string, fn: (c: DbClient) => Promise<T>): Promise<T> {
+  return inTx(db, async (c) => {
+    await lockUsers(c, [userId]);
+    return fn(c);
+  });
+}
+
 /** Months of the person between two days that this session may not change. */
 export async function lockedMonths(db: DbClient, s: Session, userId: string, from: string, to: string): Promise<PeriodRow[]> {
   const rows = await listPeriodsBetween(db, s.org.id, userId, from, to);

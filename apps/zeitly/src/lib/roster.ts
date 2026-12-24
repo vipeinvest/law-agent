@@ -7,7 +7,7 @@ import { hasRole, type Session } from './auth';
 import { orgRules, userEmployment, type OrgRow, type UserRow } from './org';
 import { getUser, insertEntry, isLockedStatus, listEntries, listOrgAbsences, listPeriodsBetween, listUsers, visibleUsers } from './repo';
 import { listShifts, type ShiftRow } from './repo-v2';
-import { editRanges, inTx, lockedError, lockedMonths, lockUsers } from './locks';
+import { assertRangeEditable, editRanges, inTx, lockedError, lockedMonths, lockUsers, withUserLock } from './locks';
 import { evaluatePeriod } from '@/domain/rules';
 import type { EntryLocation, TimeEntry, Violation } from '@/domain/types';
 import { addDays, isoWeekKey, localDateTimeToInstant, minutesBetween, toISODate, weekStart } from '@/domain/time';
@@ -53,10 +53,14 @@ export async function upsertShift(db: DbClient, s: Session, actor: AuditActor, i
   if (net > 720) throw new ApiError(400, 'Eine Schicht darf netto nicht länger als 12 Stunden sein (AZG § 9).');
   const target = { userId: input.userId, from: input.date, to: input.date };
   if (input.id) {
-    const { rows: found } = await db.query<ShiftRow>(`select * from zt_shifts where org_id = $1 and id = $2 and deleted_at is null`, [s.org.id, input.id]);
-    const before = found[0];
-    if (!before) throw new ApiError(404, 'Schicht nicht gefunden.');
-    return editRanges(db, s, [{ userId: before.user_id, from: before.date, to: before.date }, target], async (c) => {
+    const found = await getShift(db, s.org.id, input.id);
+    if (!found) throw new ApiError(404, 'Schicht nicht gefunden.');
+    return inTx(db, async (c) => {
+      await lockUsers(c, [found.user_id, input.userId]);
+      const before = await currentShift(c, s.org.id, found);
+      if (!before) throw new ApiError(404, 'Schicht nicht gefunden.');
+      await assertRangeEditable(c, s, before.user_id, before.date, before.date);
+      await assertRangeEditable(c, s, target.userId, target.from, target.to);
       const { rows } = await c.query<ShiftRow>(`update zt_shifts set user_id = $3, date = $4, start_time = $5, end_time = $6, break_minutes = $7, location = $8, project_id = $9, note = $10, status = 'draft', updated_at = now() where org_id = $1 and id = $2 returning *`, [s.org.id, input.id, input.userId, input.date, input.start, input.end, input.breakMinutes, input.location, input.projectId ?? null, input.note ?? null]);
       await audit(c, actor, s.org.id, 'shift.update', 'shift', before.id, before, rows[0]);
       return rows[0];
@@ -69,12 +73,26 @@ export async function upsertShift(db: DbClient, s: Session, actor: AuditActor, i
   });
 }
 
+async function getShift(db: DbClient, orgId: string, id: string): Promise<ShiftRow | null> {
+  const { rows } = await db.query<ShiftRow>(`select * from zt_shifts where org_id = $1 and id = $2 and deleted_at is null`, [orgId, id]);
+  return rows[0] ?? null;
+}
+
+/** The shift as it is now that its person is locked; refused when it went to somebody else in the meantime. */
+async function currentShift(c: DbClient, orgId: string, found: ShiftRow): Promise<ShiftRow | null> {
+  const now = await getShift(c, orgId, found.id);
+  if (now && now.user_id !== found.user_id) throw new ApiError(409, 'Die Schicht wurde gerade geändert. Bitte neu laden.');
+  return now;
+}
+
 export async function deleteShift(db: DbClient, s: Session, actor: AuditActor, id: string): Promise<void> {
   if (!hasRole(s.user, 'manager')) throw new ApiError(403, 'Keine Berechtigung.');
-  const { rows: found } = await db.query<ShiftRow>(`select * from zt_shifts where org_id = $1 and id = $2 and deleted_at is null`, [s.org.id, id]);
-  const before = found[0];
-  if (!before) return;
-  await editRanges(db, s, [{ userId: before.user_id, from: before.date, to: before.date }], async (c) => {
+  const found = await getShift(db, s.org.id, id);
+  if (!found) return;
+  await withUserLock(db, found.user_id, async (c) => {
+    const before = await currentShift(c, s.org.id, found);
+    if (!before) return;
+    await assertRangeEditable(c, s, before.user_id, before.date, before.date);
     const { rows } = await c.query<ShiftRow>(`update zt_shifts set deleted_at = now(), updated_at = now() where org_id = $1 and id = $2 and deleted_at is null returning *`, [s.org.id, id]);
     if (rows[0]) await audit(c, actor, s.org.id, 'shift.delete', 'shift', id, rows[0], null);
   });
@@ -107,7 +125,9 @@ export async function copyWeek(db: DbClient, s: Session, actor: AuditActor, from
   if (!hasRole(s.user, 'manager')) throw new ApiError(403, 'Keine Berechtigung.');
   const offset = Math.round((new Date(toMonday).getTime() - new Date(fromMonday).getTime()) / 86400000);
   return inTx(db, async (c) => {
-    const src = await listShifts(c, s.org.id, fromMonday, addDays(fromMonday, 6));
+    const source = () => listShifts(c, s.org.id, fromMonday, addDays(fromMonday, 6));
+    await lockUsers(c, (await source()).map((sh) => sh.user_id));
+    const src = await source();
     const existing = await listShifts(c, s.org.id, toMonday, addDays(toMonday, 6));
     const wanted = src
       .filter((sh) => !userIds || userIds.includes(sh.user_id))
@@ -171,9 +191,9 @@ export async function publishWeek(db: DbClient, s: Session, actor: AuditActor, m
   const { published, locked } = await inTx(db, async (c) => {
     const drafts = (await listShifts(c, s.org.id, monday, sunday)).filter((x) => x.status === 'draft');
     const split = await splitByLock(c, s, drafts);
-    await c.query(`update zt_shifts set status = 'published', updated_at = now() where org_id = $1 and deleted_at is null and status = 'draft' and id = any($2::uuid[])`, [s.org.id, split.open.map((x) => x.id)]);
-    await audit(c, actor, s.org.id, 'shift.publish', 'shift', null, null, { monday, published: split.open.length, locked: split.locked, forced: hasErrors });
-    return { published: split.open.length, locked: split.locked };
+    const { rows } = await c.query(`update zt_shifts set status = 'published', updated_at = now() where org_id = $1 and deleted_at is null and status = 'draft' and id = any($2::uuid[]) returning id`, [s.org.id, split.open.map((x) => x.id)]);
+    await audit(c, actor, s.org.id, 'shift.publish', 'shift', null, null, { monday, published: rows.length, locked: split.locked, forced: hasErrors });
+    return { published: rows.length, locked: split.locked };
   });
   if (opts.notify !== false && published) {
     const shifts = await listShifts(db, s.org.id, monday, sunday);
@@ -199,33 +219,37 @@ export async function adoptPlan(db: DbClient, s: Session, actor: AuditActor, fro
   const today = toISODate(new Date(), s.org.time_zone);
   if (to > today) to = today;
   if (from > to) return { created: 0, skipped: 0 };
-  const shifts = (await listShifts(db, s.org.id, from, to, userId)).filter((x) => x.status === 'published');
-  const entries = await listEntries(db, s.org.id, userId, from, to);
-  const due: Array<{ sh: ShiftRow; startAt: string; endAt: string }> = [];
-  let skipped = 0;
-  for (const sh of shifts) {
-    if (entries.some((e) => e.date === sh.date && e.type === 'work')) {
-      skipped++;
-      continue;
-    }
-    const startAt = localDateTimeToInstant(sh.date, sh.start_time, s.org.time_zone);
-    let endAt = localDateTimeToInstant(sh.date, sh.end_time, s.org.time_zone);
-    if (endAt <= startAt) endAt = localDateTimeToInstant(addDays(sh.date, 1), sh.end_time, s.org.time_zone);
-    if (sh.date === today && new Date(endAt) > new Date()) {
-      skipped++;
-      continue; // shift not over yet
-    }
-    due.push({ sh, startAt, endAt });
-  }
-  // all or nothing: either every day of the range can still be booked or none is
-  await editRanges(db, s, due.map(({ sh }) => ({ userId, from: sh.date, to: sh.date })), async (c) => {
+  return withUserLock(db, userId, async (c) => {
+    const { due, skipped } = await dueShifts(c, s.org, userId, from, to);
+    // all or nothing: either every day of the range can still be booked or none is
+    for (const { sh } of due) await assertRangeEditable(c, s, userId, sh.date, sh.date);
     for (const { sh, startAt, endAt } of due) {
       const row = await insertEntry(c, s.org.id, userId, s.user.id, { date: sh.date, startAt, endAt, breakMinutes: sh.break_minutes, durationMinutes: null, type: 'work', location: sh.location, projectId: sh.project_id, note: sh.note ? `Plan: ${sh.note}` : 'wie geplant', source: 'plan' });
       await c.query(`update zt_shifts set adopted_entry_id = $2 where id = $1`, [sh.id, row.id]);
       await audit(c, actor, s.org.id, 'plan.adopt', 'time_entry', row.id, null, { shiftId: sh.id, date: sh.date, minutes: minutesBetween(startAt, endAt) - sh.break_minutes });
     }
+    return { created: due.length, skipped };
   });
-  return { created: due.length, skipped };
+}
+
+/**
+ * Published shifts that are over and can become bookings: neither taken over before nor on a day with a work entry.
+ * Call it while the person is locked, so that nothing else books them in between.
+ */
+async function dueShifts(c: DbClient, org: OrgRow, userId: string, from: string, to: string): Promise<{ due: Array<{ sh: ShiftRow; startAt: string; endAt: string }>; skipped: number }> {
+  const shifts = (await listShifts(c, org.id, from, to, userId)).filter((x) => x.status === 'published');
+  const entries = await listEntries(c, org.id, userId, from, to);
+  const today = toISODate(new Date(), org.time_zone);
+  const due: Array<{ sh: ShiftRow; startAt: string; endAt: string }> = [];
+  for (const sh of shifts) {
+    if (sh.adopted_entry_id || entries.some((e) => e.date === sh.date && e.type === 'work')) continue;
+    const startAt = localDateTimeToInstant(sh.date, sh.start_time, org.time_zone);
+    let endAt = localDateTimeToInstant(sh.date, sh.end_time, org.time_zone);
+    if (endAt <= startAt) endAt = localDateTimeToInstant(addDays(sh.date, 1), sh.end_time, org.time_zone);
+    if (sh.date === today && new Date(endAt) > new Date()) continue; // shift not over yet
+    due.push({ sh, startAt, endAt });
+  }
+  return { due, skipped: shifts.length - due.length };
 }
 
 /** Week view data for the planner. */
@@ -285,24 +309,18 @@ export async function autoAdoptPlans(db: DbClient): Promise<{ created: number }>
     const to = addDays(today, -1);
     const users = (await listUsers(db, org.id)).filter((u) => (u.employment as { autoAdoptPlan?: boolean } | null)?.autoAdoptPlan);
     for (const u of users) {
-      const shifts = (await listShifts(db, org.id, from, to, u.id)).filter((x) => x.status === 'published' && !x.adopted_entry_id);
-      if (!shifts.length) continue;
-      const entries = await listEntries(db, org.id, u.id, from, to);
-      for (const sh of shifts) {
-        if (entries.some((e) => e.date === sh.date && e.type === 'work')) continue;
-        const startAt = localDateTimeToInstant(sh.date, sh.start_time, org.time_zone);
-        let endAt = localDateTimeToInstant(sh.date, sh.end_time, org.time_zone);
-        if (endAt <= startAt) endAt = localDateTimeToInstant(addDays(sh.date, 1), sh.end_time, org.time_zone);
-        await inTx(db, async (c) => {
-          await lockUsers(c, [u.id]);
+      created += await withUserLock(db, u.id, async (c) => {
+        let n = 0;
+        for (const { sh, startAt, endAt } of (await dueShifts(c, org, u.id, from, to)).due) {
           const [period] = await listPeriodsBetween(c, org.id, u.id, sh.date, sh.date);
-          if (isLockedStatus(period?.status)) return;
+          if (isLockedStatus(period?.status)) continue;
           const row = await insertEntry(c, org.id, u.id, null, { date: sh.date, startAt, endAt, breakMinutes: sh.break_minutes, durationMinutes: null, type: 'work', location: sh.location, projectId: sh.project_id, note: sh.note ? `Plan (automatisch): ${sh.note}` : 'wie geplant (automatisch)', source: 'plan' });
           await c.query(`update zt_shifts set adopted_entry_id = $2 where id = $1`, [sh.id, row.id]);
           await audit(c, { id: null, email: 'system', ip: null }, org.id, 'plan.auto_adopt', 'time_entry', row.id, null, { shiftId: sh.id, date: sh.date, userId: u.id });
-          created++;
-        });
-      }
+          n++;
+        }
+        return n;
+      });
     }
   }
   return { created };

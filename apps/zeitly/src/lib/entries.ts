@@ -3,7 +3,7 @@ import { z } from 'zod';
 import type { DbClient } from '@/db/client';
 import { ApiError } from './api';
 import { audit, type AuditActor } from './audit';
-import { editRanges } from './locks';
+import { assertRangeEditable, editRanges, withUserLock } from './locks';
 import { insertEntry, softDeleteEntry, updateEntry, getEntry, type EntryRow } from './repo';
 import { localDateTimeToInstant, minutesBetween, toISODate } from '@/domain/time';
 import type { Session } from './auth';
@@ -75,26 +75,36 @@ export async function createEntry(db: DbClient, s: Session, actor: AuditActor, p
   });
 }
 
+/** Runs a change of an existing booking with the booking as it is once nobody else can change it any more. */
+async function editEntry<T>(db: DbClient, s: Session, id: string, fn: (c: DbClient, before: EntryRow) => Promise<T>): Promise<T> {
+  const found = await getEntry(db, s.org.id, id);
+  if (!found) throw new ApiError(404, 'Buchung nicht gefunden.');
+  if (found.user_id !== s.user.id && !hasRole(s.user, 'manager')) throw new ApiError(403, 'Keine Berechtigung.');
+  return withUserLock(db, found.user_id, async (c) => {
+    const before = await getEntry(c, s.org.id, id);
+    if (!before) throw new ApiError(404, 'Buchung nicht gefunden.');
+    await assertRangeEditable(c, s, before.user_id, before.date, before.date);
+    return fn(c, before);
+  });
+}
+
 export async function patchEntry(db: DbClient, s: Session, actor: AuditActor, id: string, p: Partial<EntryPayload>, timeZone: string): Promise<EntryRow> {
-  const before = await getEntry(db, s.org.id, id);
-  if (!before) throw new ApiError(404, 'Buchung nicht gefunden.');
-  if (before.user_id !== s.user.id && !hasRole(s.user, 'manager')) throw new ApiError(403, 'Keine Berechtigung.');
-  const merged: EntryPayload = {
-    date: p.date ?? before.date,
-    start: p.start === undefined ? (before.start_at ? toTime(before.start_at, timeZone) : null) : p.start,
-    end: p.end === undefined ? (before.end_at ? toTime(before.end_at, timeZone) : null) : p.end,
-    endNextDay: p.endNextDay ?? (before.start_at && before.end_at ? toISODate(before.end_at, timeZone) !== before.date : false),
-    breakMinutes: p.breakMinutes ?? before.break_minutes,
-    durationMinutes: p.durationMinutes === undefined ? before.duration_minutes : p.durationMinutes,
-    type: p.type ?? before.type,
-    location: p.location ?? before.location,
-    projectId: p.projectId === undefined ? before.project_id : p.projectId,
-    note: p.note === undefined ? before.note : p.note,
-  };
-  const { startAt, endAt } = toInstants(merged, timeZone);
-  if (startAt && !endAt) throw new ApiError(400, 'Bitte ein Ende angeben.');
-  const days = [before.date, merged.date].map((d) => ({ userId: before.user_id, from: d, to: d }));
-  return editRanges(db, s, days, async (c) => {
+  return editEntry(db, s, id, async (c, before) => {
+    const merged: EntryPayload = {
+      date: p.date ?? before.date,
+      start: p.start === undefined ? (before.start_at ? toTime(before.start_at, timeZone) : null) : p.start,
+      end: p.end === undefined ? (before.end_at ? toTime(before.end_at, timeZone) : null) : p.end,
+      endNextDay: p.endNextDay ?? (before.start_at && before.end_at ? toISODate(before.end_at, timeZone) !== before.date : false),
+      breakMinutes: p.breakMinutes ?? before.break_minutes,
+      durationMinutes: p.durationMinutes === undefined ? before.duration_minutes : p.durationMinutes,
+      type: p.type ?? before.type,
+      location: p.location ?? before.location,
+      projectId: p.projectId === undefined ? before.project_id : p.projectId,
+      note: p.note === undefined ? before.note : p.note,
+    };
+    const { startAt, endAt } = toInstants(merged, timeZone);
+    if (startAt && !endAt) throw new ApiError(400, 'Bitte ein Ende angeben.');
+    await assertRangeEditable(c, s, before.user_id, merged.date, merged.date);
     const row = await updateEntry(c, s.org.id, id, {
       date: merged.date,
       startAt,
@@ -113,10 +123,7 @@ export async function patchEntry(db: DbClient, s: Session, actor: AuditActor, id
 }
 
 export async function removeEntry(db: DbClient, s: Session, actor: AuditActor, id: string): Promise<void> {
-  const before = await getEntry(db, s.org.id, id);
-  if (!before) throw new ApiError(404, 'Buchung nicht gefunden.');
-  if (before.user_id !== s.user.id && !hasRole(s.user, 'manager')) throw new ApiError(403, 'Keine Berechtigung.');
-  await editRanges(db, s, [{ userId: before.user_id, from: before.date, to: before.date }], async (c) => {
+  await editEntry(db, s, id, async (c, before) => {
     await softDeleteEntry(c, s.org.id, id);
     await audit(c, actor, s.org.id, 'entry.delete', 'time_entry', id, before, null);
   });
