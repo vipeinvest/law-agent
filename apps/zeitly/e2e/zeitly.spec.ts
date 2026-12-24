@@ -332,48 +332,31 @@ test('approved month: figures stay after a contract change, late sick note is re
   expect((await page.request.patch('/api/admin/users', { data: { id, employment: { ...contract, weeklyMinutes: 1800 } } })).status()).toBe(200);
   expect(await csv()).toBe(csvBefore);
   expect(await target()).toBe(targetBefore);
-  await page.request.patch('/api/admin/users', { data: { id, employment: contract } });
 
   // the following month is closed too, so the dialog has to say what happens to it
   const next = await page.request.post('/api/periods', { data: { action: 'approve', userId: id, year: PY, month: PM } });
   expect([200, 409]).toContain(next.status());
   await target();
-  let asked = '';
-  page.on('dialog', async (d) => {
-    asked = d.message();
-    await d.accept('E2E Korrektur');
-  });
   await page.getByRole('button', { name: 'Öffnen', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText('Korrektur Vormonate');
+  // … and that the contract is another one now
+  await expect(dialog.getByLabel('Wie bei der Freigabe')).toBeChecked();
+  await expect(dialog.getByText(/Soll \d+:\d\d h → \d+:\d\d h/)).toBeVisible();
+  await dialog.getByLabel('Grund').fill('E2E Korrektur');
+  await dialog.getByRole('button', { name: 'Monat öffnen' }).click();
   await expect(page.getByText('Wieder geöffnet', { exact: true })).toBeVisible();
-  expect(asked).toContain('Korrektur Vormonate');
-});
+  await expect(page.getByText('Es gelten weiter Vertrag und Einstellungen von der Freigabe.')).toBeVisible();
+  await page.getByTestId('approve-period').click();
+  expect(await target()).toBe(targetBefore);
+  await page.request.patch('/api/admin/users', { data: { id, employment: contract } });
 
-test('months: a running clock is only named where it matters, reopening shows both calculations first', async ({ page }) => {
-  await login(page, 'inge.steiner@steinerfood.com');
-  await page.goto('/admin/mitarbeiter');
-  const idOf = async (name: string) => (await page.getByRole('link', { name, exact: true }).first().getAttribute('href'))!.match(/[0-9a-f-]{36}/)![0];
-  const [manuela, lukas] = [await idOf('Manuela Behr'), await idOf('Lukas Brandstätter')];
+  // a running clock is named only in the months it keeps open
+  const manuela = await personId(page, 'Manuela Behr');
   const clock = page.getByText('Der Monat kann erst abgeschlossen werden, wenn ausgestempelt ist.');
   await page.goto(`/admin/mitarbeiter/${manuela}`);
   await expect(clock).toBeVisible();
   await page.goto(`/admin/mitarbeiter/${manuela}?m=${PMM}`);
   await expect(page.getByTestId('approve-period')).toBeVisible();
   await expect(clock).toHaveCount(0);
-
-  // the month before last was approved with 40 h
-  const before = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - 2, 1));
-  const month = iso(before).slice(0, 7);
-  const employment = (weeklyMinutes: number) => ({ weeklyMinutes, workDays: [1, 2, 3, 4, 5], recordMode: 'full', gleitzeit: false, vacationDaysPerYear: 25, openingBalanceMinutes: 0, allIn: false, startDate: iso(before) });
-  expect((await page.request.patch('/api/admin/users', { data: { id: lukas, employment: employment(1800) } })).status()).toBe(200);
-  await page.goto(`/admin/mitarbeiter/${lukas}?m=${month}`);
-  await page.getByTestId('reopen-period').click();
-  const dialog = page.getByRole('dialog');
-  await expect(dialog.getByLabel('Wie bei der Freigabe')).toBeChecked();
-  await expect(dialog.getByText(/Soll \d+:\d\d → \d+:\d\d/)).toBeVisible();
-  await dialog.getByLabel('Grund').fill('E2E Nachtrag');
-  await dialog.getByRole('button', { name: 'Monat öffnen' }).click();
-  await expect(page.getByText('Es gelten weiter Vertrag und Einstellungen von der Freigabe.')).toBeVisible();
-  await page.getByTestId('approve-period').click();
-  await expect(page.getByText('Freigegeben', { exact: true })).toBeVisible();
-  expect((await page.request.patch('/api/admin/users', { data: { id: lukas, employment: employment(2400) } })).status()).toBe(200);
 });
