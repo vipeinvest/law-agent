@@ -509,6 +509,42 @@ test.describe('hour inputs', () => {
     await ctx.close();
   });
 
+  test('a new contract asks from when it applies and keeps the one before', async ({ browser }) => {
+    const p = await createPerson(browser, 'Vera Vertrag', { weeklyMinutes: 2400, gleitzeit: false, startDate: '2026-01-01', trackingStart: '2026-01-01' });
+    const ctx = await ownerContext(browser);
+    const page = await ctx.newPage();
+    page.on('dialog', (d) => d.accept());
+    await page.goto(`/admin/mitarbeiter/${p.id}?tab=stammdaten`);
+    await page.waitForLoadState('networkidle');
+    const ask = page.getByTestId('contract-from');
+    const save = page.getByRole('button', { name: 'Speichern' });
+    await expect(ask).toHaveCount(0);
+    await page.getByLabel('Wochenstunden laut Vertrag').fill('20');
+    await expect(ask).toContainText('Bisher: 40:00 h, Mo–Fr. Neu: 20:00 h, Mo–Fr.');
+    await save.click();
+    await expect(page.getByTestId('form-message')).toContainText('ab wann der neue Vertrag gilt');
+    await page.getByLabel('Neuer Vertrag gilt ab').fill('2026-03-01');
+    await save.click();
+    await expect(page.getByText('Gespeichert.')).toBeVisible();
+    await expect(ask).toHaveCount(0);
+    await page.reload();
+    await page.waitForLoadState('networkidle');
+    await expect(page.getByTestId('earlier-contracts')).toContainText('bis 28.2.2026: 40:00 h, Mo–Fr');
+    // a day before the last change is refused
+    await page.getByLabel('Wochenstunden laut Vertrag').fill('30');
+    await page.getByLabel('Neuer Vertrag gilt ab').fill('2026-02-01');
+    await save.click();
+    await expect(page.getByText('Gespeichert.')).toHaveCount(0);
+    await page.getByLabel('Wochenstunden laut Vertrag').fill('20');
+    await page.getByRole('button', { name: 'Vertrag bis 28.2.2026 entfernen' }).click();
+    await save.click();
+    await expect(page.getByText('Gespeichert.')).toBeVisible();
+    await page.reload();
+    await expect(page.getByLabel('Wochenstunden laut Vertrag')).toHaveValue('20');
+    await expect(page.getByTestId('earlier-contracts')).toHaveCount(0);
+    await ctx.close();
+  });
+
   test('working-time rules: an unclear hour value is refused and named', async ({ browser }) => {
     const ctx = await ownerContext(browser);
     const page = await ctx.newPage();

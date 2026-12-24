@@ -3,6 +3,7 @@ import ExcelJS from 'exceljs';
 import type { OrgRow } from '../org';
 import { absenceLabel, fmtDate, fmtDateTime, fmtMonth, LOCATION_LABELS, PERIOD_LABELS, TYPE_LABELS } from '../format';
 import { hoursDecimal, projectLabel, submittedLabel, type OrgMonth } from './common';
+import { contractOn, contractsBetween } from '@/domain/contract';
 import { formatMinutes } from '@/domain/time';
 import { balanceOf } from '@/domain/workday';
 
@@ -156,7 +157,7 @@ export async function buildPayrollXlsx(org: OrgRow, data: OrgMonth): Promise<Uin
       name: e.user.name,
       email: e.user.email,
       month: `${data.year}-${String(data.month).padStart(2, '0')}`,
-      contract: hoursDecimal(e.employment.weeklyMinutes),
+      contract: hoursDecimal(contractOn(e.employment, e.summary.to).weeklyMinutes),
       target: hoursDecimal(s.targetMinutes),
       worked: hoursDecimal(s.workedMinutes),
       travel: hoursDecimal(s.travelMinutes),
@@ -180,7 +181,7 @@ export async function buildPayrollXlsx(org: OrgRow, data: OrgMonth): Promise<Uin
       remote: s.remoteOnlyDays,
       bstart: hoursDecimal(s.balanceStartMinutes),
       bend: hoursDecimal(s.balanceEndMinutes),
-      allin: e.employment.allIn ? 'ja' : '',
+      allin: contractOn(e.employment, e.summary.to).allIn ? 'ja' : '',
       status: PERIOD_LABELS[e.period?.status ?? 'open'],
       submitted: submittedLabel(e) ?? '',
       approved: e.period?.approved_at ? fmtDateTime(e.period.approved_at, e.org.time_zone) : '',
@@ -290,7 +291,7 @@ export async function buildPayrollXlsx(org: OrgRow, data: OrgMonth): Promise<Uin
   wh.addRow([]);
   wh.addRow(['Stunden sind Dezimalstunden (7,5 = 7:30). Tage: 0,5 = halber Tag.']);
   wh.addRow(['Überstunden: Tagesgrenze (8 h, Gleitzeit 10 h) + Wochengrenze ohne Doppelzählung. ÜSt 100 % ist eine Indikation: Überstunden, die in der Nacht, am Sonntag oder am Feiertag liegen; maßgeblich ist der Kollektivvertrag.']);
-  const flexi = data.employees.filter((e) => e.employment.gleitzeit && e.summary.overtimeMinutes > 0).map((e) => e.user.name);
+  const flexi = data.employees.filter((e) => contractsBetween(e.employment, e.summary.from, e.summary.to).some((c) => c.contract.gleitzeit) && e.summary.overtimeMinutes > 0).map((e) => e.user.name);
   if (flexi.length) wh.addRow([`Gleitzeit: Überstunden sind eine Indikation ohne Gleitzeitperiode, bitte prüfen bei ${flexi.join(', ')}.`]);
   if (data.employees.some((e) => e.rules.travelCountsAsWork && e.summary.travelMinutes)) wh.addRow(['Reisezeit ist in Normalstunden, Mehrarbeit und Überstunden bereits enthalten. Nacht-, Sonntags- und Feiertagsstunden sind Zuschlagsbasis und ebenfalls enthalten.']);
   wh.addRow(['Mehrarbeit: Teilzeit – Stunden über Vertragsausmaß bis zur Vollzeitgrenze (§ 19d AZG), Zuschlag 25 % bzw. ZA laut Vereinbarung.']);

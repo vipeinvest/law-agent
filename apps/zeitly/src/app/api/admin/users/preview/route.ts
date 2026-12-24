@@ -26,7 +26,7 @@ export const POST = handler(async (req) => {
     const { summary } = await evaluateUserMonth(db, s.org, u, Number(today.slice(0, 4)), Number(today.slice(5, 7)));
     return summary.balanceStartMinutes + summary.days.filter((d) => d.date < today).reduce((sum, d) => sum + balanceOf(d), 0);
   };
-  const changed = { ...user, employment: b.employment as UserRow['employment'] };
+  const changed = { ...user, employment: { ...b.employment, earlier: b.employment.earlier ?? user.employment?.earlier } as UserRow['employment'] };
   const waiting = async (u: UserRow) => (await unapprovedBefore(db, s.org, u, Number(today.slice(0, 4)), Number(today.slice(5, 7)))).map(([y, m]) => fmtMonth(y, m));
   const known = await waiting(user);
   return json({ before: await balance(user), after: await balance(changed), waiting: (await waiting(changed)).filter((m) => !known.includes(m)) });

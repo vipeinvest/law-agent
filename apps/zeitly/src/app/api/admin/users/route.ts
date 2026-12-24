@@ -95,6 +95,8 @@ export const PATCH = handler(async (req) => {
   if (b.id === s.user.id && b.active === false) throw new ApiError(400, 'Du kannst dich nicht selbst deaktivieren.');
   if (b.managerId !== undefined && b.managerId !== before.manager_id) await assertManager(db, s.org.id, b.managerId);
   if (b.employment?.recordsTime === false && before.employment?.recordsTime !== false) await assertRecordsClosed(db, s.org.id, b.id);
+  // a form that knows nothing of earlier contracts does not remove them
+  if (b.employment && !b.employment.earlier && before.employment?.earlier) b.employment.earlier = before.employment.earlier as z.infer<typeof employmentSchema>['earlier'];
   const sets: string[] = [];
   const params: unknown[] = [s.org.id, b.id];
   const add = (col: string, val: unknown) => {

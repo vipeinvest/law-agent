@@ -1,0 +1,52 @@
+import { addDays, formatMinutes } from './time';
+import type { ContractTerms, Employment, ISODate } from './types';
+
+const FIELDS = ['weeklyMinutes', 'workDays', 'dailyPattern', 'gleitzeit', 'allIn', 'targetMode'] as const satisfies ReadonlyArray<keyof ContractTerms>;
+
+function termsOf(emp: Employment): ContractTerms {
+  return Object.fromEntries(FIELDS.filter((f) => emp[f] !== undefined).map((f) => [f, emp[f]])) as unknown as ContractTerms;
+}
+
+/** The contract as it is on a day. What does not change over time (hire date, opening balance …) stays as it is. */
+export function contractOn(emp: Employment, date: ISODate): Employment {
+  if (!emp.earlier?.length) return emp;
+  const { earlier, ...now } = emp;
+  const then = earlier.find((e) => date <= e.until);
+  if (!then) return now;
+  const { until: _until, ...terms } = then;
+  return { ...now, dailyPattern: undefined, targetMode: undefined, ...terms };
+}
+
+/** The contracts that apply between two days, each with its first day in that time. */
+export function contractsBetween(emp: Employment, from: ISODate, to: ISODate): Array<{ from: ISODate; contract: Employment }> {
+  const starts = [from, ...(emp.earlier ?? []).map((e) => addDays(e.until, 1)).filter((d) => d > from && d <= to)];
+  return starts.map((d) => ({ from: d, contract: contractOn(emp, d) }));
+}
+
+/** First day of the contract that is entered last; null when there was never another one. */
+export function currentSince(emp: Pick<Employment, 'earlier'>): ISODate | null {
+  const last = emp.earlier?.at(-1);
+  return last ? addDays(last.until, 1) : null;
+}
+
+const key = (t: ContractTerms) => JSON.stringify([t.weeklyMinutes, [...t.workDays].sort(), t.dailyPattern ?? {}, !!t.gleitzeit, !!t.allIn, t.targetMode ?? 'contract']);
+export const sameContract = (a: ContractTerms, b: ContractTerms) => key(a) === key(b);
+
+/**
+ * `next` replaces the contract from a day on; the one before stays for the time before. Null when a contract already
+ * begins after that day: it would have to be removed first.
+ */
+export function changeFrom(before: Employment, next: Employment, from: ISODate): Employment | null {
+  const since = currentSince(before);
+  if (since && from < since) return null;
+  if (from === since || (before.startDate && from <= before.startDate)) return { ...next, earlier: before.earlier };
+  return { ...next, earlier: [...(before.earlier ?? []), { ...termsOf(before), until: addDays(from, -1) }] };
+}
+
+const DAYS = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
+/** "38:30 h, Mo–Fr, Gleitzeit" */
+export function describeContract(t: ContractTerms): string {
+  const days = [...t.workDays].sort();
+  const run = days.length > 2 && days.every((d, i) => d === days[0] + i);
+  return [`${formatMinutes(t.weeklyMinutes)} h`, run ? `${DAYS[days[0] - 1]}–${DAYS[days[days.length - 1] - 1]}` : days.map((d) => DAYS[d - 1]).join(', '), t.gleitzeit && 'Gleitzeit', t.allIn && 'All-in', t.targetMode === 'plan' && 'Soll aus Dienstplan'].filter(Boolean).join(', ');
+}

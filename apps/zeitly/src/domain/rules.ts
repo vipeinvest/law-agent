@@ -27,6 +27,7 @@ import type {
   Violation,
   WeekResult,
 } from './types';
+import { contractOn } from './contract';
 import { holidayMap, yearsInRange, type Holiday } from './holidays';
 import { ABSENCE_TYPES, absencesOf, balanceOf, expandAbsences, workdayOf } from './workday';
 import {
@@ -215,8 +216,8 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary {
   }
   for (const list of byDate.values()) list.sort((a, b) => (a.startAt ?? '').localeCompare(b.startAt ?? ''));
 
-  const dailyOvertimeThreshold = emp.gleitzeit ? Math.max(rules.overtimeThresholdDailyMinutes, 600) : rules.overtimeThresholdDailyMinutes;
-  const partTime = emp.weeklyMinutes < rules.fullTimeWeeklyMinutes;
+  /** Hours of a shift that are no overtime yet, by the contract of its day. */
+  const dailyLimit = (date: ISODate) => (contractOn(emp, date).gleitzeit ? Math.max(rules.overtimeThresholdDailyMinutes, 600) : rules.overtimeThresholdDailyMinutes);
 
   // ---- per-day evaluation (we evaluate a wider window for rest/week checks, but report only the month)
   const windowFrom = addDays(weekStart(from), -7);
@@ -320,6 +321,7 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary {
     }
 
     // daily checks
+    const dailyOvertimeThreshold = dailyLimit(date);
     for (const s of dayShifts) {
       if (s.workedMinutes > rules.maxDailyMinutes) {
         violations.push(v('DAILY_MAX_EXCEEDED', 'error', date, `Tagesarbeitszeit ${formatMinutes(s.workedMinutes)} h überschreitet die Höchstgrenze von ${formatMinutes(rules.maxDailyMinutes)} h.`, 'AZG § 9 Abs 1', { minutes: s.workedMinutes - rules.maxDailyMinutes }));
@@ -401,7 +403,7 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary {
   }
   const weeklyThreshold = rules.overtimeThresholdWeeklyMinutes;
   const isRestDay = (d: ISODate) => isoWeekday(d) === 7 || (holidays.get(d)?.factor ?? 0) >= 1;
-  const dailyOvertime = (s: Shift) => Math.max(0, s.workedMinutes - dailyOvertimeThreshold);
+  const dailyOvertime = (s: Shift) => Math.max(0, s.workedMinutes - dailyLimit(s.date));
   /** Part of the overtime beyond the weekly limit – the last hours of the week – at night, on Sundays and holidays. */
   const weeklyPremium = (w: { days: DayResult[]; overtimeMinutes: number }) => {
     let left = w.overtimeMinutes;
@@ -421,11 +423,12 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary {
     if (w.workedMinutes > rules.maxWeeklyMinutes && !emp.azgExempt) {
       w.violations.push(v('WEEKLY_MAX_EXCEEDED', 'error', lastDay, `Wochenarbeitszeit ${formatMinutes(w.workedMinutes)} h überschreitet ${formatMinutes(rules.maxWeeklyMinutes)} h.`, 'AZG § 9 Abs 1', { minutes: w.workedMinutes - rules.maxWeeklyMinutes }));
     }
-    if (partTime) {
+    // in a week with a change of contract, the hours of both contracts together are the week's
+    if (w.days.some((d) => contractOn(emp, d.date).weeklyMinutes < rules.fullTimeWeeklyMinutes)) {
       const totalOT = dailyOT + w.overtimeMinutes;
       // days off count as if they had been worked, so a week with a holiday gives the same extra hours as one without
       const nonOT = Math.max(0, w.workedMinutes - totalOT) + w.days.reduce((s, d) => s + contractByDay.get(d.date)!.off, 0);
-      const weeklyContract = w.days.reduce((s, d) => s + contractByDay.get(d.date)!.target, 0) || emp.weeklyMinutes;
+      const weeklyContract = w.days.reduce((s, d) => s + contractByDay.get(d.date)!.target, 0) || contractOn(emp, lastDay).weeklyMinutes;
       const ma = Math.max(0, Math.min(nonOT, rules.fullTimeWeeklyMinutes) - weeklyContract);
       mehrarbeitByWeek.set(w.isoWeek, ma);
     }
@@ -470,7 +473,7 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary {
     let absent = 0;
     for (const d of eachDay(first, addDays(monday, 6))) {
       const day = absenceByDay.has(d) ? workdayOf(d, emp, holidays.get(d), absenceByDay, input.plannedMinutes) : null;
-      for (const a of day?.baseMinutes ? day.absences : []) if (a.type === 'vacation' || a.type === 'sick') absent += a.portion / emp.workDays.length;
+      for (const a of day?.baseMinutes ? day.absences : []) if (a.type === 'vacation' || a.type === 'sick') absent += a.portion / contractOn(emp, d).workDays.length;
     }
     const avg = absent < 16 ? total / (17 - absent) : 0;
     if (avg > rules.avgWeeklyMinutes17w) {

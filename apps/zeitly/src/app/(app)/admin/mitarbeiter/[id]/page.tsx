@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
+import { contractOn } from '@/domain/contract';
 import { getDb } from '@/db/client';
 import { requireSession, sessionContext, hasRole } from '@/lib/auth';
 import { getTimer, getUser, isFrozenStatus, isLockedStatus, listAbsences, listUsers, visibleUsers } from '@/lib/repo';
@@ -53,7 +54,7 @@ export default async function EmployeeDetail({ params, searchParams }: { params:
     <div>
       <PageHeader
         title={user.name}
-        subtitle={`${user.email}${user.personnel_no ? ' · ' + user.personnel_no : ''} · ${fmtH(emp.weeklyMinutes)}/Woche`}
+        subtitle={`${user.email}${user.personnel_no ? ' · ' + user.personnel_no : ''} · ${fmtH(contractOn(emp, today).weeklyMinutes)}/Woche`}
         action={
           <div className="flex gap-1">
             <Link href={`/admin/mitarbeiter/${user.id}?m=${m}`} className={`tab ${tab === 'zeiten' ? 'tab-active' : ''}`}>

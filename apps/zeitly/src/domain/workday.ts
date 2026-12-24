@@ -1,5 +1,6 @@
 /** Target, holiday and absence of a single day – shared by the month calculation and the vacation account. Pure functions. */
 import type { Absence, AbsenceType, Employment, ISODate, OrgRules } from './types';
+import { contractOn } from './contract';
 import { holidayMap, yearsInRange, type Holiday } from './holidays';
 import { addDays, compareISODate, eachDay, isoWeekday, weekStart } from './time';
 
@@ -81,12 +82,13 @@ export interface Workday {
  * Hours of a day by contract or roster. With a roster, nobody plans a shift for somebody who is away: then the days of
  * the contract count, but only as many as the roster leaves open in that week.
  */
-function baseMinutesOf(date: ISODate, emp: Employment, absences: Map<ISODate, AbsenceShare[]>, planned: Record<ISODate, number> | undefined): number {
+function baseMinutesOf(date: ISODate, person: Employment, absences: Map<ISODate, AbsenceShare[]>, planned: Record<ISODate, number> | undefined): number {
+  const emp = contractOn(person, date);
   if (emp.recordsTime === false || !isEmployed(emp, date)) return 0;
   const contract = dailyTargetMinutes(emp, isoWeekday(date));
   if (emp.targetMode !== 'plan') return contract;
   if (planned?.[date]) return planned[date];
-  const awayUnplanned = (d: ISODate) => !planned?.[d] && absences.has(d) && isEmployed(emp, d) && dailyTargetMinutes(emp, isoWeekday(d)) > 0;
+  const awayUnplanned = (d: ISODate) => !planned?.[d] && absences.has(d) && isEmployed(emp, d) && dailyTargetMinutes(contractOn(person, d), isoWeekday(d)) > 0;
   if (!awayUnplanned(date)) return 0;
   const monday = weekStart(date);
   const week = Array.from(eachDay(monday, addDays(monday, 6)));

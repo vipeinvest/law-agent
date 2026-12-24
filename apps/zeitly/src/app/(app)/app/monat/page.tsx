@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { ChevronLeft, ChevronRight, Download } from 'lucide-react';
+import { contractOn } from '@/domain/contract';
 import { getDb } from '@/db/client';
 import { requireSession } from '@/lib/auth';
 import { evaluateUserMonth, monthDue, prevMonth } from '@/lib/period';
@@ -77,7 +78,7 @@ export default async function MonthPage({ searchParams }: { searchParams: { m?: 
         ) : (
           <Stat label="Saldo Monatsende" value={fmtH(summary.balanceEndMinutes, true)} hint={startHint} tone={summary.balanceEndMinutes < 0 ? 'bad' : 'good'} />
         )}
-        <Stat label="Überstunden" value={fmtH(summary.overtimeMinutes)} hint={summary.mehrarbeitMinutes ? `Mehrarbeit ${fmtH(summary.mehrarbeitMinutes)}` : employment.allIn ? 'All-in: abgegolten' : undefined} />
+        <Stat label="Überstunden" value={fmtH(summary.overtimeMinutes)} hint={summary.mehrarbeitMinutes ? `Mehrarbeit ${fmtH(summary.mehrarbeitMinutes)}` : contractOn(employment, summary.to).allIn ? 'All-in: abgegolten' : undefined} />
       </div>
 
       {missing.length > 0 && <OpenDays runs={missingRuns(summary.days, missing)} planned={adoptable} range={range} projects={projects.filter((p) => p.active).map((p) => ({ id: p.id, code: p.code, name: p.name }))} recordMode={employment.recordMode} />}

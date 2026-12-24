@@ -95,7 +95,16 @@ export const DEFAULT_RULES: OrgRules = {
   timeZone: 'Europe/Vienna',
 };
 
+/** What a change of contract can alter from one day to the next. */
+export type ContractTerms = Pick<Employment, 'weeklyMinutes' | 'workDays' | 'dailyPattern' | 'gleitzeit' | 'allIn' | 'targetMode'>;
+
+/**
+ * The contract of a person. Hours, work days and the other ContractTerms are those entered last; `earlier` holds the
+ * ones before. Read them with contractOn(employment, day), never directly, when the day matters.
+ */
 export interface Employment {
+  /** Contracts before, the oldest first, each with its last day. */
+  earlier?: Array<ContractTerms & { until: ISODate }>;
   /** Vertragliche Wochenarbeitszeit in Minuten. */
   weeklyMinutes: number;
   /** Arbeitstage ISO 1..7. */

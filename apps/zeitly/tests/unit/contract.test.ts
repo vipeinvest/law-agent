@@ -1,0 +1,77 @@
+import { describe, expect, it } from 'vitest';
+import { changeFrom, contractOn, contractsBetween, describeContract, sameContract } from '@/domain/contract';
+import { evaluatePeriod } from '@/domain/rules';
+import { DEFAULT_EMPLOYMENT, DEFAULT_RULES, type Absence, type Employment, type TimeEntry } from '@/domain/types';
+import { countAbsenceDays } from '@/domain/workday';
+
+const full: Employment = { ...DEFAULT_EMPLOYMENT, weeklyMinutes: 2400, workDays: [1, 2, 3, 4, 5], startDate: '2025-01-01' };
+const part = { ...full, weeklyMinutes: 1440, workDays: [1, 2, 3] };
+/** 40 h until Wednesday 14 October 2026, then 24 h on Monday to Wednesday. */
+const changed = changeFrom(full, part, '2026-10-15')!;
+const evaluate = (employment: Employment, month = 10, entries: TimeEntry[] = [], absences: Absence[] = [], plannedMinutes?: Record<string, number>) => evaluatePeriod({ userId: 'u', year: 2026, month, rules: DEFAULT_RULES, employment, entries, absences, plannedMinutes, balanceStartMinutes: 0, now: '2027-06-01T00:00:00Z' });
+const work = (date: string, minutes: number): TimeEntry => ({ id: date, userId: 'u', date, startAt: `${date}T06:00:00.000Z`, endAt: new Date(Date.parse(`${date}T06:00:00Z`) + (minutes + 30) * 60_000).toISOString(), breakMinutes: 30, durationMinutes: null, type: 'work', location: 'office', projectId: null, note: null, source: 'manual', status: 'open' });
+const target = (s: ReturnType<typeof evaluate>, from: string, to: string) => s.days.filter((d) => d.date >= from && d.date <= to).reduce((n, d) => n + d.targetMinutes, 0);
+
+describe('contracts one after the other', () => {
+  it('finds the contract of a day', () => {
+    expect([contractOn(changed, '2026-10-14').weeklyMinutes, contractOn(changed, '2026-10-15').weeklyMinutes]).toEqual([2400, 1440]);
+    expect(contractOn(changed, '2026-10-14').earlier).toBeUndefined();
+    expect(contractOn(full, '2020-01-01')).toBe(full);
+    // what only the later contract has does not leak into the earlier one
+    const plan = changeFrom(full, { ...full, targetMode: 'plan', dailyPattern: { 1: 60 } }, '2026-10-15')!;
+    expect(contractOn(plan, '2026-10-14')).toMatchObject({ targetMode: undefined, dailyPattern: undefined });
+    expect(contractsBetween(changed, '2026-10-01', '2026-10-31').map((c) => [c.from, c.contract.weeklyMinutes])).toEqual([['2026-10-01', 2400], ['2026-10-15', 1440]]);
+    expect(contractsBetween(changed, '2026-10-15', '2026-10-31')).toHaveLength(1);
+  });
+
+  it('a new contract follows the last one, on the same day it replaces it, before it is refused', () => {
+    const third = changeFrom(changed, { ...changed, weeklyMinutes: 1800 }, '2027-02-01')!;
+    expect(third.earlier!.map((e) => [e.until, e.weeklyMinutes])).toEqual([['2026-10-14', 2400], ['2027-01-31', 1440]]);
+    expect(changeFrom(changed, { ...changed, weeklyMinutes: 1800 }, '2026-10-15')).toMatchObject({ weeklyMinutes: 1800, earlier: [{ until: '2026-10-14' }] });
+    expect(changeFrom(changed, full, '2026-10-14')).toBeNull();
+    expect(changeFrom(full, part, '2025-01-01')!.earlier).toBeUndefined(); // from the hire date on: there is no time before
+  });
+
+  it('compares and describes', () => {
+    expect(sameContract(full, { ...full, targetMode: 'contract', workDays: [5, 4, 3, 2, 1] })).toBe(true);
+    expect(sameContract(full, { ...full, allIn: true })).toBe(false);
+    expect(describeContract({ ...part, workDays: [1, 3], gleitzeit: true })).toBe('24:00 h, Mo, Mi, Gleitzeit');
+    expect(describeContract(full)).toBe('40:00 h, Mo–Fr');
+  });
+});
+
+describe('month calculation', () => {
+  it('months before and after the change count by their own contract', () => {
+    expect(evaluate(changed, 9)).toEqual(evaluate(full, 9));
+    expect(evaluate(changed, 11)).toEqual(evaluate(part, 11));
+    const october = evaluate(changed);
+    expect(target(october, '2026-10-01', '2026-10-14')).toBe(10 * 480);
+    expect(target(october, '2026-10-15', '2026-10-31')).toBe(6 * 480); // Monday to Wednesday, twice
+  });
+
+  it('extra hours of the week with the change count against both contracts together', () => {
+    const days = ['2026-10-12', '2026-10-13', '2026-10-14', '2026-10-15'].map((d) => work(d, 480)); // Thursday is no work day any more
+    expect(evaluate(changed, 10, days).mehrarbeitMinutes).toBe(480);
+    expect(evaluate(full, 10, days).mehrarbeitMinutes).toBe(0);
+  });
+
+  it('the daily limit of flexitime applies from the day it was agreed', () => {
+    const flexi = changeFrom(full, { ...full, gleitzeit: true }, '2026-10-15')!;
+    const s = evaluate(flexi, 10, [work('2026-10-14', 570), work('2026-10-15', 570)]);
+    expect(s.days.filter((d) => d.entries.length).map((d) => d.overtimeMinutes)).toEqual([90, 0]);
+  });
+
+  it('vacation costs the work days of the contract of each day', () => {
+    const absences: Absence[] = [{ id: 'a', userId: 'u', dateFrom: '2026-10-12', dateTo: '2026-10-23', type: 'vacation', portion: 1, status: 'approved', note: null }];
+    const count = (employment: Employment) => countAbsenceDays({ rules: DEFAULT_RULES, employment, absences, from: '2026-10-01', to: '2026-10-31' }).vacation;
+    expect([count(full), count(changed), count(part)]).toEqual([10, 6, 6]);
+    expect(evaluate(changed, 10, [], absences).absenceDays.vacation).toBe(6);
+  });
+
+  it('the target can change from contract to roster', () => {
+    const plan = changeFrom(full, { ...full, targetMode: 'plan' }, '2026-10-15')!;
+    const s = evaluate(plan, 10, [], [], { '2026-10-13': 300, '2026-10-20': 300 });
+    expect(target(s, '2026-10-12', '2026-10-14')).toBe(3 * 480);
+    expect(target(s, '2026-10-15', '2026-10-31')).toBe(300);
+  });
+});

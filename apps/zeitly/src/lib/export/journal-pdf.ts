@@ -1,5 +1,6 @@
 import 'server-only';
 import { PDFDocument, rgb, type PDFFont, type PDFPage } from 'pdf-lib';
+import { contractsBetween } from '@/domain/contract';
 import { formatMinutes } from '@/domain/time';
 import { absenceLabel, fmtDate, fmtDateTime, fmtMonth, LOCATION_LABELS, TYPE_LABELS, WEEKDAYS_SHORT } from '../format';
 import { hexToRgb } from '../org';
@@ -96,7 +97,7 @@ function renderEmployee(doc: PDFDocument, font: PDFFont, bold: PDFFont, input: E
     ['Mitarbeiter:in', user.name],
     ['Personalnummer', user.personnel_no || '–'],
     ['E-Mail', user.email],
-    ['Wochenarbeitszeit (Vertrag)', `${formatMinutes(input.employment.weeklyMinutes)} h`],
+    ['Wochenarbeitszeit (Vertrag)', contractsBetween(input.employment, summary.from, summary.to).map(({ from, contract }, i) => `${i ? `ab ${fmtDate(from, { year: false })} ` : ''}${formatMinutes(contract.weeklyMinutes)} h`).join(', ')],
     ['Erfassungsart', input.employment.recordMode === 'full' ? 'Beginn, Ende, Pausen (§ 26 Abs 1 AZG)' : 'Nur Dauer (§ 26 Abs 3 AZG)'],
   ];
   const infoRight = [

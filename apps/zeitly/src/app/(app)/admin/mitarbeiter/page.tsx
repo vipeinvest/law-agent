@@ -1,4 +1,6 @@
 import Link from 'next/link';
+import { contractOn } from '@/domain/contract';
+import { toISODate } from '@/domain/time';
 import { getDb } from '@/db/client';
 import { requireSession, sessionContext } from '@/lib/auth';
 import { listUsers } from '@/lib/repo';
@@ -50,7 +52,7 @@ export default async function EmployeesPage() {
             </thead>
             <tbody>
               {users.map((u) => {
-                const e = userEmployment(u, rules);
+                const e = contractOn(userEmployment(u, rules), toISODate(new Date(), s.org.time_zone));
                 return (
                   <tr key={u.id} className={u.active ? '' : 'opacity-60'}>
                     <td>

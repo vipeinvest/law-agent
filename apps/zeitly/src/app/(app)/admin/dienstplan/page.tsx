@@ -5,6 +5,8 @@ import { hasRole, requireSession } from '@/lib/auth';
 import { weekPlan } from '@/lib/roster';
 import { listProjects } from '@/lib/repo';
 import { listTemplates } from '@/lib/repo-v2';
+import { contractOn } from '@/domain/contract';
+import { orgRules, userEmployment, type UserRow } from '@/lib/org';
 import { addDays, isoWeekKey, toISODate, weekStart } from '@/domain/time';
 import { fmtDate } from '@/lib/format';
 import { PageHeader } from '@/components/ui';
@@ -22,6 +24,8 @@ export default async function RosterPage({ searchParams }: { searchParams: { w?:
   // cost rates are salary-like data: only admin/owner see amounts, managers plan in hours
   const canSeeCost = hasRole(s.user, 'admin');
   const budgetWeekly = Number((s.org.settings as { laborBudgetWeekly?: number | null } | null)?.laborBudgetWeekly ?? 0) || null;
+  const contractOf = (u: UserRow) => contractOn(userEmployment(u, orgRules(s.org)), monday);
+
   return (
     <div>
       <PageHeader
@@ -45,7 +49,7 @@ export default async function RosterPage({ searchParams }: { searchParams: { w?:
         monday={monday}
         days={plan.days}
         today={today}
-        users={plan.users.map((u) => ({ id: u.id, name: u.name, weeklyMinutes: Number((u.employment as { weeklyMinutes?: number })?.weeklyMinutes ?? 2400), targetMode: (u.employment as { targetMode?: string })?.targetMode ?? 'contract' }))}
+        users={plan.users.map((u) => ({ id: u.id, name: u.name, weeklyMinutes: contractOf(u).weeklyMinutes, targetMode: contractOf(u).targetMode ?? 'contract' }))}
         shifts={plan.shifts.map((x) => ({ id: x.id, userId: x.user_id, date: x.date, start: x.start_time, end: x.end_time, breakMinutes: x.break_minutes, location: x.location, projectId: x.project_id, note: x.note, status: x.status, changed: !!x.published, adopted: !!x.adopted_entry_id }))}
         outdated={plan.outdated}
         drafts={drafts}
