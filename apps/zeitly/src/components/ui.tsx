@@ -30,9 +30,9 @@ export function PageHeader({ title, subtitle, action }: { title: ReactNode; subt
 export function Stat({ label, value, hint, tone = 'default' }: { label: string; value: ReactNode; hint?: ReactNode; tone?: 'default' | 'good' | 'bad' | 'warn' }) {
   return (
     <div className="card py-3 px-2.5 min-[400px]:px-3 sm:p-4">
-      <div className="text-xs uppercase tracking-wide text-muted font-semibold">{label}</div>
+      <div className="text-xs sm:uppercase sm:tracking-wide text-muted font-semibold [overflow-wrap:anywhere]">{label}</div>
       <div className={clsx('text-lg min-[400px]:text-xl sm:text-2xl font-bold mt-1 tabular-nums whitespace-nowrap', tone === 'good' && 'text-emerald-700', tone === 'bad' && 'text-red-700', tone === 'warn' && 'text-amber-700')}>{value}</div>
-      {hint && <div className="text-xs text-muted mt-0.5">{hint}</div>}
+      {hint && <div className="text-xs text-muted mt-0.5 [overflow-wrap:anywhere]">{hint}</div>}
     </div>
   );
 }

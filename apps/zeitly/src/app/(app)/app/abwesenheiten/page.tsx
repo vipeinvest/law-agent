@@ -31,9 +31,9 @@ export default async function AbsencesPage() {
   return (
     <div>
       <PageHeader title="Abwesenheiten" subtitle="Urlaub beantragen, Krankenstand melden, Zeitausgleich nehmen" />
-      <div className="grid grid-cols-3 gap-3 mb-4">
+      <div className="grid grid-cols-3 gap-2 sm:gap-3 mb-4">
         <Stat label="Urlaub genommen" value={`${vacationTaken}`} hint={`von ${employment.vacationDaysPerYear} Tagen ${year}`} />
-        <Stat label="Urlaub geplant" value={`${planned}`} hint="genehmigt/beantragt" />
+        <Stat label="Urlaub geplant" value={`${planned}`} hint="genehmigt oder beantragt" />
         <Stat label="Krankenstand" value={`${sickDays}`} hint={`Tage ${year}`} />
       </div>
       <Card title="Neue Abwesenheit" className="mb-4">

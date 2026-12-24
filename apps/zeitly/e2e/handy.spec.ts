@@ -575,8 +575,14 @@ test.describe('small screens', () => {
       const tooWide: string[] = [];
       for (const path of ['/admin', '/admin/freigaben', '/admin/dienstplan', '/admin/export', '/admin/mitarbeiter', `/admin/mitarbeiter/${p.id}`, `/admin/mitarbeiter/${p.id}?tab=stammdaten`, `/admin/mitarbeiter/${p.id}?tab=onboarding`, '/admin/mitarbeiter/neu', '/admin/projekte', '/admin/import', '/admin/einstellungen', '/admin/protokoll', '/app', '/app/woche', '/app/monat', '/app/abwesenheiten', '/app/profil']) {
         await page.goto(path);
-        const w = await page.evaluate(() => document.documentElement.scrollWidth);
-        if (w > width) tooWide.push(`${path}: ${w}`);
+        // phones use other fonts than this machine: letters that are about a tenth wider still have to fit
+        for (const wider of [false, true]) {
+          if (wider) await page.addStyleTag({ content: '* { letter-spacing: 0.06em !important; }' });
+          const w = await page.evaluate(() => document.documentElement.scrollWidth);
+          if (w > width) tooWide.push(`${path}${wider ? ' with wider letters' : ''}: ${w}`);
+          const cut = await page.evaluate(() => Array.from(document.querySelectorAll<HTMLElement>('main .card')).filter((c) => c.scrollWidth > c.clientWidth + 1 && getComputedStyle(c).overflowX === 'visible').map((c) => (c.textContent ?? '').slice(0, 40)));
+          for (const c of cut) tooWide.push(`${path}${wider ? ' with wider letters' : ''}: "${c}" sticks out of its card`);
+        }
       }
       expect(tooWide).toEqual([]);
       await ctx.close();
