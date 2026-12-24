@@ -18,7 +18,8 @@ export default async function ApprovalsPage() {
   const db = await getDb();
   const tz = s.org.time_zone;
   const today = toISODate(new Date(), tz);
-  const users = await visibleUsers(db, s.user);
+  // people who left can still have months and requests waiting
+  const users = await visibleUsers(db, s.user, { includeInactive: true });
   const userIds = users.map((u) => u.id);
   const { rows: waiting } = await db.query<PeriodRow>(
     `select ${periodCols('p')} from zt_periods p join zt_users u on u.id = p.user_id where p.org_id = $1 and p.status = 'submitted' and p.user_id = any($2::uuid[]) order by p.year, p.month, u.name`,
@@ -68,7 +69,8 @@ export default async function ApprovalsPage() {
                     </div>
                     {p.employee_note && <div className="text-xs mt-1 bg-amber-50 rounded px-2 py-1">Anmerkung: {p.employee_note}</div>}
                     <div className="text-xs text-muted">eingereicht {submittedLabel(e)}</div>
-                    {e.changedAfterSubmission && <div className="text-xs text-amber-800">Seit der Bestätigung geändert – das steht auch im PDF.</div>}
+                    {e.changedAfterSubmission && <div className="text-xs text-amber-800">Buchungen oder Abwesenheiten seit der Bestätigung geändert – das steht auch im PDF.</div>}
+                    {e.recalculatedAfterSubmission && <div className="text-xs text-amber-800">Soll oder Gutschriften seit der Bestätigung neu berechnet (Vertrag, Dienstplan oder Einstellungen) – das steht auch im PDF.</div>}
                   </div>
                   <div className="flex items-center gap-2">
                     <Link className="btn-ghost btn-sm" href={`/admin/mitarbeiter/${p.user_id}?m=${p.year}-${String(p.month).padStart(2, '0')}`}>
@@ -158,7 +160,7 @@ export default async function ApprovalsPage() {
 
       {older.length > 0 && (
         <Card title={`Ältere Freigaben mit Abweichungen (${older.length})`} className="mt-4">
-          <p className="text-sm text-muted mb-2">Diese Monate wurden freigegeben, bevor Fairhours den ganzen Monat mitgespeichert hat. Es gelten die Werte von der Freigabe. Neu berechnet kämen andere heraus, z. B. wegen einer späteren Vertragsänderung. Stimmt ein Wert nicht, öffne den Monat und gib ihn neu frei.</p>
+          <p className="text-sm text-muted mb-2">Diese Monate wurden freigegeben, bevor Fairhours den ganzen Monat mitgespeichert hat. Es gelten die Werte von der Freigabe. Neu berechnet kämen andere heraus, z. B. wegen einer späteren Vertragsänderung. Passen die Werte, musst du nichts tun. Achtung: Der Vertrag von damals ist nicht gespeichert – öffnest du so einen Monat, wird er neu berechnet. Was sich ändert, siehst du vorher.</p>
           <ul className="divide-y divide-line text-sm" data-testid="older-approvals">
             {older.map((o) => (
               <li key={o.id} className="py-2">

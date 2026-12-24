@@ -41,6 +41,8 @@ Das Schema wurde bereits per Migration im Supabase-Projekt angelegt (`zeitly_000
 
 **Freigegebene Monate:** Mit der Freigabe wird der ganze Monat in `zt_periods.snapshot` gespeichert; Seiten, Exporte und API lesen ihn nur noch von dort. Monate, die vor `0003_period_snapshots` freigegeben wurden, ergänzt die App nach dem Start einmal im Hintergrund (Log: `[backfill] approved months frozen: …, with differences: …`). Gespeicherte Summen und Salden bleiben dabei, wie sie waren. Würde ein Monat heute anders berechnet, steht er für Admins unter Freigaben → „Ältere Freigaben mit Abweichungen“ und im Protokoll (`period.backfill`). Vor diesem Update ein Backup ziehen.
 
+**Monate wieder öffnen:** Ein wieder geöffneter Monat rechnet mit Vertrag und Einstellungen seiner Freigabe weiter (`zt_periods.terms`), bis er neu freigegeben ist. Haben sich Vertrag oder Einstellungen geändert, zeigt der Dialog beide Ergebnisse, und der Admin kann stattdessen die heutigen wählen. Bei Monaten aus der Zeit vor `0003_period_snapshots` ist der alte Vertrag oft nicht gespeichert; dann zeigt der Dialog, was sich durch das Öffnen ändert.
+
 **Mandanten beim Erststart (`ZEITLY_SEED=production`, `src/db/seed-production.ts`):**
 
 | Mandant | Login-URL | Personen |
@@ -88,7 +90,7 @@ ssh root@<traefik-vps> 'cd /opt/zeitly && ./ops/deploy.sh'
 
 - Housekeeping täglich (Cron-Sidecar 03:45 → `POST /api/internal/housekeeping`): Login-Codes > 24 h, Sitzungen > 90 Tage, Mail-Log > 1 Jahr, Import-Jobs > 1 Jahr; außerdem **Auto-Übernahme Dienstplan** für Personen mit „automatisch übernehmen“ (veröffentlichte Schichten der letzten 7 Tage ohne Buchung → Ist-Buchung Quelle `plan`, protokolliert als `plan.auto_adopt`).
 - Onboarding-Dokumente (Ausweisfotos usw.) liegen als bytea in `zt_files` (max. 8 MB, SHA-256) – Löschung über den Löschlauf bzw. beim Löschen der Person (cascade). Zugriff nur für Admin/Inhaber und die Person selbst über den Fragebogen-Link.
-- Jährlicher Löschlauf (7 Jahre nach Jahresende, § 132 BAO): Einstellungen → „Aufbewahrung & Löschlauf" (nur Inhaber:in), mit Vorschau und Protokolleintrag.
+- Jährlicher Löschlauf (7 Jahre nach Jahresende, § 132 BAO): Einstellungen → „Aufbewahrung & Löschlauf" (nur Inhaber:in), mit Vorschau und Protokolleintrag. Der Lauf merkt sich je Person, mit welchem Saldo der erste verbleibende Monat beginnt (`zt_users.history_cut`); das Zeitkonto läuft von dort weiter.
 - Datenauskunft/Export je Mitarbeiter:in: Profil → „Meine Aufzeichnungen" (§ 26 Abs 8 AZG, Art. 15/20 DSGVO).
 
 ## 8. Schnittstelle Lohnverrechnung (API v1)

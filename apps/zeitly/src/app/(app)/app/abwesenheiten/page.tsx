@@ -43,7 +43,7 @@ export default async function AbsencesPage() {
         <AbsenceTable rows={upcoming} canCancel />
       </Card>
       <Card title="Vergangen">
-        <AbsenceTable rows={past} />
+        <AbsenceTable rows={past} canCancel />
       </Card>
     </div>
   );

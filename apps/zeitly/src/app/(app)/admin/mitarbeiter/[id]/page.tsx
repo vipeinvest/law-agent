@@ -2,7 +2,8 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { getDb } from '@/db/client';
 import { requireSession, sessionContext, hasRole } from '@/lib/auth';
-import { getTimer, getUser, isLockedStatus, listUsers, visibleUsers } from '@/lib/repo';
+import { getTimer, getUser, isFrozenStatus, isLockedStatus, listUsers, visibleUsers } from '@/lib/repo';
+import { clockBlocksMonth } from '@/lib/periods';
 import { evaluateUserMonth, prevMonth } from '@/lib/period';
 import { submittedLabel } from '@/lib/export/common';
 import { userEmployment } from '@/lib/org';
@@ -25,7 +26,7 @@ export default async function EmployeeDetail({ params, searchParams }: { params:
   const db = await getDb();
   const user = await getUser(db, s.org.id, params.id);
   if (!user) notFound();
-  const visible = await visibleUsers(db, s.user);
+  const visible = await visibleUsers(db, s.user, { includeInactive: true });
   if (!visible.some((u) => u.id === user.id)) notFound();
   const tz = s.org.time_zone;
   const today = toISODate(new Date(), tz);
@@ -101,7 +102,8 @@ export default async function EmployeeDetail({ params, searchParams }: { params:
               {user.id !== s.user.id || hasRole(s.user, 'admin') ? <PeriodActions userId={user.id} year={year} month={month} canReopen={hasRole(s.user, 'admin')} status={status} /> : null}
             </div>
           </div>
-          {clock && <p className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-3">Es läuft eine Uhr seit {fmtDateTime(clock.started_at, tz)}. Der Monat kann erst abgeschlossen werden, wenn ausgestempelt ist.</p>}
+          {evaluated.keptTerms && <p className="text-sm text-muted bg-white border border-line rounded-lg p-3">Wieder geöffnet: Es gelten weiter Vertrag und Einstellungen von der Freigabe.</p>}
+          {!isFrozenStatus(status) && clockBlocksMonth(clock, year, month, tz) && <p className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-3">Es läuft eine Uhr seit {fmtDateTime(clock.started_at, tz)}. Der Monat kann erst abgeschlossen werden, wenn ausgestempelt ist.</p>}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
             <Stat label="Soll" value={fmtH(summary.targetMinutes)} />
             <Stat label="Ist" value={fmtH(summary.workedMinutes)} hint={summary.creditMinutes ? `+ ${fmtH(summary.creditMinutes)} Gutschrift` : undefined} />
