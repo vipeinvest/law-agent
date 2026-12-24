@@ -127,8 +127,8 @@ export function QueuePanel({ userId, timeZone }: { userId: string; timeZone: str
                         Uhr verwerfen
                       </button>
                     )}
-                    <button className="btn-ghost btn-sm text-red-700" onClick={() => confirm('Diese Stempelungen verwerfen? Sie werden dann nicht gebucht.') && deviceQueue().discard(userId, f.id)} disabled={busy}>
-                      Verwerfen
+                    <button className="btn-ghost btn-sm text-red-700" onClick={() => confirm('Nicht übertragene Stempelungen verwerfen? Sie werden dann nicht gebucht.') && deviceQueue().discard(userId, f.id)} disabled={busy}>
+                      {running ? 'Eintrag verwerfen' : 'Verwerfen'}
                     </button>
                   </div>
                 </li>

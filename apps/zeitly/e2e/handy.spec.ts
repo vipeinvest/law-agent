@@ -14,14 +14,16 @@ const TZ = 'Europe/Vienna';
 const localDate = (d: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(d);
 const today = localDate(new Date());
 
-/** Separate client address: the login limit per address stays independent of the other suite. */
+/** Client addresses of their own: the login limit per address (20 codes per hour) stays independent of the other suite. */
 const HEADERS = { 'x-forwarded-for': `10.77.${process.pid % 250}.${Date.now() % 250}` };
+let logins = 0;
 test.use({ extraHTTPHeaders: HEADERS });
 
 const EMPLOYMENT = { weeklyMinutes: 2310, workDays: [1, 2, 3, 4, 5], recordMode: 'full', gleitzeit: true, vacationDaysPerYear: 25, openingBalanceMinutes: 0, allIn: false, startDate: '2025-01-01' };
 let seq = 0;
 
 async function login(page: Page, email: string) {
+  await page.setExtraHTTPHeaders({ 'x-forwarded-for': `10.78.${process.pid % 250}.${++logins % 250}` });
   if (!page.url().includes('/login')) await page.goto('/login');
   await page.waitForLoadState('networkidle');
   await page.getByLabel('Dienstliche E-Mail-Adresse').fill(email);
@@ -404,14 +406,12 @@ test.describe('waiting and refused actions', () => {
     await expect(failed.getByTestId('queue-clock-running')).toContainText('Die Uhr läuft noch, seit');
     await expect(failed.getByRole('button', { name: 'Nochmals senden' })).toHaveCount(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
-    if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/stop-too-old-360.png` });
     page.on('dialog', (d) => d.accept());
     await failed.getByRole('button', { name: 'Uhr verwerfen' }).click();
     await expect(page.getByTestId('timer-start')).toBeVisible();
     await expect(failed.getByTestId('queue-clock-running')).toHaveCount(0);
     // the times stay on the list until the person has entered them
     await expect(failed).toContainText('Uhr gestartet');
-    if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/clock-discarded-360.png` });
     expect(await running(context.request)).toBe(false);
     expect(await entriesOf(context.request)).toEqual([]);
     await failed.getByRole('button', { name: 'Verwerfen', exact: true }).click();
