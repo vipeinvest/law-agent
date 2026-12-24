@@ -1,0 +1,69 @@
+import { afterAll, beforeAll, expect, it, vi } from 'vitest';
+import { addOrg, addUser, openTestDb } from '../support/app';
+import type { Db } from '@/db/client';
+import { localDateTimeToInstant } from '@/domain/time';
+import { evaluateUserMonth } from '@/lib/period';
+import type { OrgRow, UserRow } from '@/lib/org';
+import { openRequests } from '@/lib/open-points';
+import { todayBoard, type ClockNow } from '@/lib/today';
+
+let db: Db;
+beforeAll(async () => {
+  db = await openTestDb();
+});
+afterAll(async () => {
+  vi.useRealTimers();
+  await db.close();
+});
+
+const DAY = '2026-11-10'; // a Tuesday
+const at = (time: string) => localDateTimeToInstant(DAY, time, 'Europe/Vienna');
+
+it('shows who is there, away, expected and missing at half past nine', async () => {
+  const org = await addOrg(db, 'firma');
+  const contract = { weeklyMinutes: 2400, workDays: [1, 2, 3, 4, 5], startDate: '2026-01-01' };
+  const ids: Record<string, string> = {};
+  const add = async (name: string, more = {}, active = true) => (ids[name] = await addUser(db, org, `${name.toLowerCase()}@firma.at`, { name, active, employment: { ...contract, ...more } }));
+  for (const n of ['Arno', 'Bea', 'Cem', 'Dora', 'Emil', 'Fini', 'Gabi', 'Hugo', 'Ines']) await add(n);
+  await add('Jan', { workDays: [1] });
+  await add('Chefin', { recordsTime: false });
+  await add('Weg', {}, false);
+
+  const shift = (who: string, start: string, end: string, status = 'published') => db.query(`insert into zt_shifts (org_id, user_id, date, start_time, end_time, break_minutes, status) values ($1,$2,$3,$4,$5,30,$6)`, [org, ids[who], DAY, start, end, status]);
+  await shift('Arno', '07:00', '15:30');
+  await shift('Bea', '07:00', '15:30');
+  await shift('Cem', '12:00', '20:00');
+  await shift('Dora', '07:00', '15:30');
+  await shift('Emil', '07:00', '15:30', 'draft'); // the team does not know it yet
+  await shift('Ines', '07:00', '15:30'); // never uses the clock
+  await shift('Weg', '07:00', '15:30');
+  const absence = (who: string, type: string, status: string) => db.query(`insert into zt_absences (org_id, user_id, date_from, date_to, type, status) values ($1,$2,'2026-11-09','2026-11-11',$3,$4)`, [org, ids[who], type, status]);
+  await absence('Dora', 'sick', 'approved');
+  await absence('Fini', 'vacation', 'requested');
+  const book = (who: string, from: string, to: string) => db.query(`insert into zt_time_entries (org_id, user_id, date, start_at, end_at, break_minutes, type, location, source) values ($1,$2,$3,$4,$5,0,'work','office','manual')`, [org, ids[who], DAY, from, to]);
+  await book('Gabi', at('06:00'), at('09:00'));
+  await db.query(`insert into zt_time_entries (org_id, user_id, date, start_at, end_at, break_minutes, type, location, source) values ($1,$2,'2026-11-03','2026-11-03T06:00:00Z','2026-11-03T14:00:00Z',30,'work','office','timer')`, [org, ids.Bea]);
+  const clock = (who: string, started_at: string, location = 'office', break_started_at: string | null = null): ClockNow => ({ user_id: ids[who], name: who, started_at, location, type: 'work', break_started_at });
+
+  const orgRow = (await db.query<OrgRow>(`select * from zt_orgs where id = $1`, [org])).rows[0];
+  const users = (await db.query<UserRow>(`select * from zt_users where org_id = $1 order by name`, [org])).rows;
+  const employees = [];
+  for (const u of users) employees.push(await evaluateUserMonth(db, orgRow, u, 2026, 11));
+  const clocks = [clock('Arno', at('07:02')), clock('Hugo', at('08:00'), 'field', at('09:20'))];
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date(at('09:30')) });
+  const rows = await todayBoard(db, orgRow, employees, clocks, await openRequests(db, org, 2026, 11));
+  expect(rows.map((r) => [r.state, r.name, r.detail, r.onBreak]).sort((a, b) => String(a[1]).localeCompare(String(b[1])))).toEqual([
+    ['working', 'Arno', 'seit 07:02', false],
+    ['late', 'Bea', 'geplant 07:00–15:30', false],
+    ['expected', 'Cem', 'ab 12:00', false],
+    ['away', 'Dora', 'Krankenstand', false],
+    ['open', 'Emil', '', false],
+    ['away', 'Fini', 'Urlaub beantragt', false],
+    ['done', 'Gabi', 'bis 09:00', false],
+    ['working', 'Hugo', 'seit 08:00, Außendienst', true],
+    ['planned', 'Ines', 'geplant 07:00–15:30', false],
+    ['off', 'Jan', '', false],
+  ]);
+  const old = [clock('Arno', localDateTimeToInstant('2026-11-08', '07:00', 'Europe/Vienna'))];
+  expect((await todayBoard(db, orgRow, employees, old, [])).some((r) => r.name === 'Arno')).toBe(false);
+});

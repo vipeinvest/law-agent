@@ -1,7 +1,7 @@
 import type { DayResult, ISODate } from './types';
 
 /** Working time that no holiday or absence covers; halves of an odd target can be a minute off. */
-const needsTime = (d: DayResult) => d.targetMinutes - d.creditMinutes - d.timeCompMinutes > 1;
+export const needsTime = (d: Pick<DayResult, 'targetMinutes' | 'creditMinutes' | 'timeCompMinutes'>) => d.targetMinutes - d.creditMinutes - d.timeCompMinutes > 1;
 
 /** Days that are over, had working time to be done, and have neither a booking nor an absence for all of it. */
 export function missingDays(days: DayResult[], today: ISODate, requested: Array<{ from: ISODate; to: ISODate }> = []): ISODate[] {

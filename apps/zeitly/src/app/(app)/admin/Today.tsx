@@ -1,0 +1,50 @@
+import Link from 'next/link';
+import { fmtTime } from '@/lib/format';
+import type { TodayRow } from '@/lib/today';
+import type { TodayState } from '@/domain/today';
+import { Badge, Card } from '@/components/ui';
+
+const GROUPS: Array<[TodayState, string]> = [
+  ['late', 'Fehlt laut Plan'],
+  ['working', 'Arbeitet'],
+  ['planned', 'Laut Plan im Dienst'],
+  ['expected', 'Kommt noch'],
+  ['away', 'Abwesend'],
+  ['done', 'Schon erfasst'],
+  ['open', 'Noch keine Zeiten'],
+];
+
+/** The team at a glance: who is there, who is away and who is missing according to the published plan. */
+export function Today({ rows, timeZone }: { rows: TodayRow[]; timeZone: string }) {
+  const groups = GROUPS.map(([state, label]) => ({ state, label, people: rows.filter((r) => r.state === state) })).filter((g) => g.people.length);
+  const off = rows.filter((r) => r.state === 'off').length;
+  return (
+    <Card title="Heute" className="mb-4" action={<span className="text-xs text-muted">Stand {fmtTime(new Date().toISOString(), timeZone)}</span>}>
+      {groups.length > 0 && (
+        <dl className="divide-y divide-line text-sm" data-testid="today">
+          {groups.map(({ state, label, people }) => (
+            <div key={state} className="py-2.5 sm:grid sm:grid-cols-[11rem_minmax(0,1fr)] sm:gap-4">
+              <dt className={state === 'late' ? 'font-semibold text-red-700' : 'font-semibold'}>
+                {label} <span className="tabular-nums font-normal text-muted">({people.length})</span>
+              </dt>
+              <dd className="mt-1 sm:mt-0">
+                <ul className="flex flex-wrap gap-x-5 gap-y-1.5">
+                  {people.map((p) => (
+                    <li key={p.userId} className="min-w-0 [overflow-wrap:anywhere]">
+                      <Link href={`/admin/mitarbeiter/${p.userId}`} className="font-medium hover:underline">
+                        {p.name}
+                      </Link>
+                      {p.detail && <span className="text-muted"> {p.detail}</span>} {p.onBreak && <Badge tone="amber">Pause</Badge>}
+                    </li>
+                  ))}
+                </ul>
+              </dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      {groups.some((g) => g.state === 'planned') && <p className="mt-2 text-xs text-muted">„Laut Plan im Dienst“: Diese Personen verwenden die Uhr nicht, ihre Zeiten kommen später.</p>}
+      {off > 0 && <p className="mt-2 text-xs text-muted">{groups.length ? `${off} ${off === 1 ? 'Person hat' : 'Personen haben'} heute frei.` : 'Heute hat niemand im Team Dienst.'}</p>}
+    </Card>
+  );
+}

@@ -5,13 +5,14 @@ import { evaluateOrgMonth } from '@/lib/export/common';
 import { isLockedStatus, visibleUsers } from '@/lib/repo';
 import { toISODate } from '@/domain/time';
 import { fmtDate, fmtDateTime, fmtH, fmtMonth, fmtTime, LOCATION_LABELS, PERIOD_LABELS } from '@/lib/format';
-import type { EntryType } from '@/domain/types';
 import { Badge, Card, PageHeader, Stat } from '@/components/ui';
 import { monthDue, prevMonth } from '@/lib/period';
 import { balanceOf } from '@/domain/workday';
 import { isForgotten, missingOf, openRequests } from '@/lib/open-points';
+import { todayBoard, type ClockNow } from '@/lib/today';
 import { StartSteps } from './StartSteps';
 import { EndClock, RemindButton } from './OpenPoints';
+import { Today } from './Today';
 
 export const dynamic = 'force-dynamic';
 
@@ -26,15 +27,15 @@ export default async function AdminHome({ searchParams }: { searchParams: { m?: 
   const isCurrent = m === today.slice(0, 7);
   const data = await evaluateOrgMonth(db, s, year, month);
   const visible = await visibleUsers(db, s.user, { includeInactive: true });
-  const { rows: timers } = await db.query<{ user_id: string; name: string; started_at: string; location: string; type: EntryType; break_started_at: string | null }>(`select t.user_id, u.name, t.started_at, t.location, t.type, t.break_started_at from zt_timers t join zt_users u on u.id = t.user_id where t.org_id = $1 and t.user_id = any($2::uuid[]) order by t.started_at`, [s.org.id, visible.map((u) => u.id)]);
+  const { rows: timers } = await db.query<ClockNow>(`select t.user_id, u.name, t.started_at, t.location, t.type, t.break_started_at from zt_timers t join zt_users u on u.id = t.user_id where t.org_id = $1 and t.user_id = any($2::uuid[]) order by t.started_at`, [s.org.id, visible.map((u) => u.id)]);
   const { rows: todayDone } = await db.query<{ user_id: string; minutes: number }>(
     `select user_id, sum(coalesce(duration_minutes, extract(epoch from (end_at - start_at))/60 - break_minutes))::int as minutes from zt_time_entries where org_id = $1 and date = $2 and deleted_at is null and end_at is not null group by user_id`,
     [s.org.id, today],
   );
   const canAct = hasRole(s.user, 'manager'); // payroll only reads
   const forgotten = timers.filter(isForgotten);
-  const active = timers.filter((t) => !isForgotten(t));
   const requests = await openRequests(db, s.org.id, year, month);
+  const board = isCurrent ? await todayBoard(db, s.org, data.employees, timers, requests) : [];
   // a submitted month is the manager's turn, on the page "Freigaben"
   const gaps = data.employees.filter((e) => !isLockedStatus(e.period?.status)).map((e) => ({ user: e.user, days: missingOf(e, requests, timers.find((t) => t.user_id === e.user.id)) })).filter((g) => g.days.length);
   const [py, pm] = prevMonth(year, month);
@@ -55,6 +56,8 @@ export default async function AdminHome({ searchParams }: { searchParams: { m?: 
         <Stat label="Überstunden" value={fmtH(totals.ot)} hint={fmtMonth(year, month)} />
         <Stat label="Auffälligkeiten" value={totals.errors} tone={totals.errors ? 'warn' : 'good'} hint="Verstöße gegen AZG-Grenzen" />
       </div>
+
+      {isCurrent && board.length > 0 && <Today rows={board} timeZone={tz} />}
 
       {forgotten.length + gaps.length > 0 && (
         <Card title="Zu klären" className="mb-4">
@@ -79,21 +82,6 @@ export default async function AdminHome({ searchParams }: { searchParams: { m?: 
                   </span>
                 </span>
                 {canAct && user.active && user.id !== s.user.id && <RemindButton userId={user.id} year={year} month={month} />}
-              </li>
-            ))}
-          </ul>
-        </Card>
-      )}
-
-      {active.length > 0 && (
-        <Card title="Gerade aktiv" className="mb-4">
-          <ul className="divide-y divide-line text-sm">
-            {active.map((t) => (
-              <li key={t.user_id} className="py-1.5 flex items-center justify-between">
-                <span className="font-medium">{t.name}</span>
-                <span className="text-muted">
-                  seit {toISODate(t.started_at, tz) === today ? fmtTime(t.started_at, tz) : fmtDateTime(t.started_at, tz)} · {LOCATION_LABELS[t.location]} {t.break_started_at && <Badge tone="amber">Pause</Badge>}
-                </span>
               </li>
             ))}
           </ul>

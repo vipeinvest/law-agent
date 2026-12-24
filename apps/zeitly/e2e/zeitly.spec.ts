@@ -117,6 +117,8 @@ test('admin: settings page saves theme and rules; employee list and audit log re
   await expect(page.getByText('Lukas Brandstätter')).toBeVisible();
   await page.goto('/admin/protokoll');
   await expect(page.getByText('Einstellungen geändert').first()).toBeVisible();
+  await page.goto('/admin');
+  await expect(page.getByTestId('today').getByRole('link', { name: 'Manuela Behr' })).toBeVisible(); // her clock runs
 });
 
 test('security: employee cannot access admin or other users data', async ({ page }) => {
