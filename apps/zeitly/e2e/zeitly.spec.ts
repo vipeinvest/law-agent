@@ -194,6 +194,21 @@ test('onboarding: admin creates employee, questionnaire link works end-to-end an
   const pdf = await page.request.post('/api/admin/onboarding', { data: { action: 'pdf', userId: user.id } });
   expect(pdf.status()).toBe(200);
   expect(pdf.headers()['content-type']).toContain('application/pdf');
+
+  // reviewed, opened again, changed, link withdrawn: needs a new review before payroll
+  await page.getByRole('button', { name: 'Als geprüft markieren' }).click();
+  await expect(page.getByText('geprüft', { exact: true })).toBeVisible();
+  const reopened = await (await page.request.post('/api/admin/onboarding', { data: { action: 'reopen', userId: user.id } })).json();
+  expect((await request.post(`/api/onboarding/${reopened.link.split('/onboarding/')[1]}`, { data: { data: { contact: { city: 'Graz' } } } })).status()).toBe(200);
+  await page.reload();
+  await expect(page.getByText('wieder geöffnet', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'An Lohnverrechnung senden' })).toHaveCount(0);
+  await page.getByTestId('onb-revoke').click();
+  await expect(page.getByText('geändert', { exact: true })).toBeVisible();
+  await expect(page.getByTestId('onb-reopen')).toHaveText(/Wieder öffnen/);
+  await expect(page.getByRole('button', { name: 'An Lohnverrechnung senden' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Als geprüft markieren' }).click();
+  await expect(page.getByRole('button', { name: 'An Lohnverrechnung senden' })).toBeVisible();
   await page.context().clearCookies();
   await login(page, email);
   await expect(page.getByRole('heading', { name: /Hallo|Guten/ })).toBeVisible();
