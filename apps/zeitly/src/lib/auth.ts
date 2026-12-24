@@ -40,7 +40,7 @@ const CODE_REUSE_MINUTES = 30;
 /**
  * Login limits. "Here" = this e-mail address from this connection, "mail" = this e-mail address from everywhere.
  * The connection limits are sized for a whole office behind one address. A connection from which the person
- * has signed in before is not affected by the "mail" limits, so requests from elsewhere cannot keep anyone out.
+ * has signed in lately is not affected by the "mail" limits, so requests from elsewhere cannot keep anyone out.
  */
 const LIMITS = {
   codeIp: { max: 200, windowMinutes: 60 },
@@ -57,9 +57,10 @@ function limitKeys(kind: 'code' | 'verify', email: string, ip: string | null) {
   return { ip: net && `${kind}:ip:${net}`, here: net && `${kind}:here:${mail}:${net}`, mail: `${kind}:mail:${mail}` };
 }
 
+/** Has this person signed in from this connection in the last 90 days? */
 async function knownConnection(db: Db, email: string, ip: string | null): Promise<boolean> {
   if (!ip) return false;
-  const { rows } = await db.query<{ ip: string }>(`select distinct s.ip from zt_sessions s join zt_users u on u.id = s.user_id where u.email = $1 and s.ip is not null`, [email]);
+  const { rows } = await db.query<{ ip: string }>(`select distinct a.ip from zt_users u join zt_audit_log a on a.entity = 'user' and a.entity_id = u.id::text and a.action = 'login' where u.email = $1 and a.ip is not null and a.at > now() - interval '90 days'`, [email]);
   return rows.some((r) => ipBucket(r.ip) === ipBucket(ip));
 }
 

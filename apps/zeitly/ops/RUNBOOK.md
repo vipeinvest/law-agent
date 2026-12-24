@@ -83,7 +83,7 @@ ssh root@<traefik-vps> 'cd /opt/zeitly && ./ops/deploy.sh'
   | Code anfordern | 200 / h | 5 / 15 min | 20 / h |
   | falscher Code | 100 / h | 15 / 6 h | 60 / 24 h |
 
-  Ein Büro mit vielen Personen hinter einem Anschluss passt hinein. „Insgesamt“ gilt nicht an Anschlüssen, an denen sich die Person schon angemeldet hat. Falsche Codes stehen im Protokoll als „Anmeldung fehlgeschlagen“. Sperre von Hand aufheben: `delete from zt_rate_limits;`
+  Ein Büro mit vielen Personen hinter einem Anschluss passt hinein. „Insgesamt“ gilt nicht an Anschlüssen, an denen sich die Person in den letzten 90 Tagen angemeldet hat. Falsche Codes stehen im Protokoll als „Anmeldung fehlgeschlagen“. Sperre von Hand aufheben: `delete from zt_rate_limits;`
 - **Client-Adresse (`TRUSTED_PROXY_COUNT`):** Die App nimmt aus `X-Forwarded-For` nur den Eintrag, den der eigene Proxy geschrieben hat, von rechts gezählt.
   - `1` (Standard): Traefik allein, wie in `docker-compose.yml`. Das ist immer fälschungssicher. Steht Cloudflare davor (Proxy orange), sieht die App damit nur die Cloudflare-Adresse, die sich viele Kund:innen teilen.
   - `2`: Cloudflare → Traefik. Vorher in der statischen Traefik-Konfiguration nur die Cloudflare-Netze (https://www.cloudflare.com/ips/) als vertrauenswürdig eintragen: `--entrypoints.websecure.forwardedHeaders.trustedIPs=<Netze>`. Nie `forwardedHeaders.insecure=true` verwenden, sonst kann der Eintrag gefälscht werden.

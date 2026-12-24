@@ -3,6 +3,7 @@ import { addOrg, addUser, call, count, mails, openTestDb, request } from '../sup
 import type { Db } from '@/db/client';
 import { POST as requestCode } from '@/app/api/auth/request/route';
 import { POST as verifyCode } from '@/app/api/auth/verify/route';
+import { POST as logout } from '@/app/api/auth/logout/route';
 import { env } from '@/lib/env';
 
 let db: Db;
@@ -79,6 +80,7 @@ describe('login code: attempts', () => {
   it('foreign attempts do not lock out a person at an address they have used before', async () => {
     await ask();
     expect((await enter(mailedCode()!)).status).toBe(200);
+    await call(logout); // signing out does not make the connection unknown
     await db.query(`update zt_rate_limits set count = 1000 where key like '%:mail:%'`);
     await ask(SARAH, '203.0.113.9');
     await db.query(`update zt_rate_limits set count = 1000 where key like '%:mail:%'`);
