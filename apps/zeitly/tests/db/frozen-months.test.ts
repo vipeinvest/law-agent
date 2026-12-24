@@ -281,6 +281,26 @@ describe('people who left', () => {
   });
 });
 
+describe('people who do payroll now', () => {
+  it('stay in the exports of the months before, and only there', async () => {
+    const u = await b.addUser('employee', 'Wera Wechsel', { startDate: '2026-06-01' });
+    const sick = await b.addUser('employee', 'Klara Wechsel', { startDate: '2026-06-01' });
+    await b.entry(u, '2026-06-03', '08:00', '12:00');
+    await b.entry(u, '2026-07-01', '08:00', '12:00');
+    await b.db.query(`insert into zt_absences (org_id, user_id, date_from, date_to, type, status) values ($1,$2,'2026-07-01','2026-07-31','sick','approved')`, [b.orgId, sick]);
+    await approve(u, 2026, 6);
+    const names = async (month: number) => (await evaluateOrgMonth(b.db, await b.session(admin), 2026, month)).employees.map((e) => e.user.name).filter((n) => n.includes('Wechsel'));
+    const before = await everyView(u, 2026, 6);
+    // a month that is only open says nothing about somebody
+    await b.db.query(`insert into zt_periods (org_id, user_id, year, month, status) values ($1,$2,2026,9,'open')`, [b.orgId, u]);
+    await b.db.query(`update zt_users set role = 'payroll' where id = any($1::uuid[])`, [[u, sick]]);
+    expect(await everyView(u, 2026, 6)).toEqual(before);
+    expect(await names(6)).toEqual(['Wera Wechsel']);
+    expect(await names(7)).toEqual(['Klara Wechsel', 'Wera Wechsel']);
+    for (const month of [8, 9]) expect(await names(month)).toEqual([]);
+  });
+});
+
 describe('who confirmed the month', () => {
   const pdfOf = async (userId: string, month: number, all = false) => {
     await b.as(admin);

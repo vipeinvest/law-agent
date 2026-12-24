@@ -135,17 +135,19 @@ export async function visibleUsersBetween(db: DbClient, viewer: UserRow, from: I
   return presentBetween(db, viewer.org_id, await visibleUsers(db, viewer, { includeInactive: true }), from, to);
 }
 export async function presentBetween(db: DbClient, orgId: string, users: UserRow[], from: ISODate, to: ISODate): Promise<UserRow[]> {
-  if (users.every((u) => u.active && recordsTime(u))) return users;
-  const { rows } = await db.query<{ user_id: string; recorded: boolean }>(
-    `select user_id, bool_or(recorded) as recorded from (
-       select user_id, status <> 'open' as recorded from zt_periods where org_id = $1 and (year * 100 + month) between $4 and $5
-       union all select user_id, true from zt_time_entries where org_id = $1 and deleted_at is null and date between $2 and $3
-       union all select user_id, false from zt_absences where org_id = $1 and deleted_at is null and status = 'approved' and date_from <= $3 and date_to >= $2
+  if (users.every((u) => u.active && recordsTime(u) && u.role !== 'payroll')) return users;
+  const { rows } = await db.query<{ user_id: string; recorded: boolean; there: boolean }>(
+    `select user_id, bool_or(recorded) as recorded, bool_or(there) as there from (
+       select user_id, status <> 'open' as recorded, status <> 'open' as there from zt_periods where org_id = $1 and (year * 100 + month) between $4 and $5
+       union all select user_id, true, true from zt_time_entries where org_id = $1 and deleted_at is null and date between $2 and $3
+       union all select user_id, false, true from zt_absences where org_id = $1 and deleted_at is null and status = 'approved' and date_from <= $3 and date_to >= $2
      ) x group by user_id`,
     [orgId, from, to, yearMonth(from), yearMonth(to)],
   );
   const recorded = new Map(rows.map((r) => [r.user_id, r.recorded]));
-  return users.filter((u) => recorded.get(u.id) || (recordsTime(u) && (u.active || recorded.has(u.id) || (!!u.employment?.endDate && u.employment.endDate >= from && (u.employment.startDate ?? '') <= to))));
+  const there = new Set(rows.filter((r) => r.there).map((r) => r.user_id));
+  // who does payroll records no time, but may have done so in another role
+  return users.filter((u) => (u.role === 'payroll' ? there.has(u.id) : recorded.get(u.id) || (recordsTime(u) && (u.active || recorded.has(u.id) || (!!u.employment?.endDate && u.employment.endDate >= from && (u.employment.startDate ?? '') <= to)))));
 }
 export const recordsTime = (u: UserRow) => u.employment?.recordsTime !== false;
 const yearMonth = (d: ISODate) => Number(d.slice(0, 4)) * 100 + Number(d.slice(5, 7));

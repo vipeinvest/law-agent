@@ -78,7 +78,7 @@ export const GET = handler(async (req, { params }) => {
     if (!year || !month || month < 1 || month > 12) return fail(400, 'Pfad: /payroll/{year}/{month}');
     const org = await getOrgById(db, p.orgId);
     const { from, to } = monthRange(year, month);
-    const users = (await presentBetween(db, p.orgId, await listUsers(db, p.orgId, { includeInactive: true }), from, to)).filter((u) => u.role !== 'payroll');
+    const users = await presentBetween(db, p.orgId, await listUsers(db, p.orgId, { includeInactive: true }), from, to);
     const data = [];
     for (const u of users) {
       const { summary, period, user, submission } = await evaluateUserMonth(db, org!, u, year, month);

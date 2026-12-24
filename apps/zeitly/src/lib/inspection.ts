@@ -68,16 +68,7 @@ function assertRange(r: InspectionRange, timeZone: string): void {
 /** Everybody the viewer sees who may have records in these months, by name. */
 export async function inspectionPeople(db: DbClient, s: Session, r: InspectionRange): Promise<UserRow[]> {
   assertRange(r, s.org.time_zone);
-  return peopleBetween(db, s, monthRange(...split(r.from)).from, monthRange(...split(r.to)).to);
-}
-
-async function peopleBetween(db: DbClient, s: Session, from: ISODate, to: ISODate): Promise<UserRow[]> {
-  const users = await visibleUsersBetween(db, s.user, from, to);
-  const payroll = users.filter((u) => u.role === 'payroll').map((u) => u.id);
-  if (!payroll.length) return users;
-  // who does payroll records no time, but may have done so in another role
-  const { rows } = await db.query<{ user_id: string }>(`select distinct user_id from zt_time_entries where org_id = $1 and user_id = any($2::uuid[]) and deleted_at is null and date between $3 and $4`, [s.org.id, payroll, from, to]);
-  return users.filter((u) => u.role !== 'payroll' || rows.some((x) => x.user_id === u.id));
+  return visibleUsersBetween(db, s.user, monthRange(...split(r.from)).from, monthRange(...split(r.to)).to);
 }
 
 /** The months of these people as they are on record; a month without any duty to record time is left out. */
@@ -102,7 +93,7 @@ export async function loadInspection(db: DbClient, s: Session, r: InspectionRang
       const running = clock && toISODate(clock.started_at, tz).startsWith(monthKey(y, m)) ? clock : null;
       if (!present[i].has(user.id) && !running) continue;
       const e = await evaluateUserMonth(db, s.org, user, y, m, { balances: false });
-      if (running || monthDue(e)) evaluated.push(running ? withClock(e, running) : e);
+      if (running || user.role === 'payroll' || monthDue(e)) evaluated.push(running ? withClock(e, running) : e);
     }
     if (evaluated.length) people.push({ user, months: evaluated, clock: evaluated.some((e) => e.summary.days.some((d) => d.entries.some((x) => x.id === CLOCK))) ? clock : null });
   }
@@ -124,7 +115,7 @@ async function carriedOver(db: DbClient, s: Session, r: InspectionRange, chosen:
   const first = `${r.from}-01`;
   const day = addDays(first, -1);
   const moment = localDateTimeToInstant(first, '00:00', tz);
-  const users = (await peopleBetween(db, s, day, first)).filter(chosen);
+  const users = (await visibleUsersBetween(db, s.user, day, first)).filter(chosen);
   const rows = await listEntriesOver(db, s.org.id, users.map((u) => u.id), day, moment);
   const { rows: clocks } = await db.query<TimerRow>(`select * from zt_timers where org_id = $1 and user_id = any($2::uuid[]) and started_at < $3 order by started_at`, [s.org.id, users.map((u) => u.id), moment]);
   const found = [...rows.map((x) => ({ userId: x.user_id, projectId: x.project_id, entry: toEntry(x) })), ...clocks.map((c) => ({ userId: c.user_id, projectId: c.project_id, entry: clockEntry(c, toISODate(c.started_at, tz)) }))];

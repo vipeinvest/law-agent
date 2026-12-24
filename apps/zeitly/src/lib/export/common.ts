@@ -15,10 +15,10 @@ export interface OrgMonth {
   employees: EmployeeMonth[];
 }
 
-/** Evaluate all employees visible to the viewer for one month (time-recording roles only), including people who left since. */
+/** Evaluate all employees visible to the viewer for one month, including people who left or changed to payroll since. */
 export async function evaluateOrgMonth(db: DbClient, s: Session, year: number, month: number, userIds?: string[]): Promise<OrgMonth> {
   const { from, to } = monthRange(year, month);
-  const users = (await visibleUsersBetween(db, s.user, from, to)).filter((u) => u.role !== 'payroll' && (!userIds || userIds.includes(u.id)));
+  const users = (await visibleUsersBetween(db, s.user, from, to)).filter((u) => !userIds || userIds.includes(u.id));
   const employees: EmployeeMonth[] = [];
   for (const user of users) employees.push(await evaluateUserMonth(db, s.org, user, year, month));
   return { year, month, employees };
