@@ -8,7 +8,7 @@ import { ABSENCE_LABELS, fmtDate } from './format';
 import { orgRules, userEmployment, type OrgRow, type UserRow } from './org';
 import { plannedByDay } from './period';
 import { listAbsences, isFrozenStatus, toAbsence, type AbsenceRow } from './repo';
-import { listShifts } from './repo-v2';
+import { listPublishedShifts } from './repo-v2';
 import type { PeriodTerms } from './snapshot';
 
 export interface VacationYear {
@@ -31,7 +31,7 @@ export async function vacationYear(db: DbClient, org: OrgRow, user: UserRow, yea
   const [rows, shifts, periods] = await Promise.all([
     // whole weeks, and an illness that began before New Year
     listAbsences(db, org.id, user.id, addDays(from, -7), addDays(to, 7)),
-    listShifts(db, org.id, addDays(from, -7), addDays(to, 7), user.id),
+    listPublishedShifts(db, org.id, addDays(from, -7), addDays(to, 7), user.id),
     db.query<{ month: number; status: string; terms: PeriodTerms | null; days: Partial<Record<AbsenceType, number>> | null }>(`select month, status, terms, snapshot->'summary'->'absenceDays' as days from zt_periods where org_id = $1 and user_id = $2 and year = $3`, [org.id, user.id, year]),
   ]);
   const absences = rows.map(toAbsence);
@@ -63,7 +63,7 @@ export async function vacationYear(db: DbClient, org: OrgRow, user: UserRow, yea
 /** Working days that one absence takes, as if it were approved. */
 export async function absenceLength(db: DbClient, org: OrgRow, user: UserRow, row: AbsenceRow): Promise<number> {
   const rules = orgRules(org);
-  const shifts = await listShifts(db, org.id, addDays(row.date_from, -6), addDays(row.date_to, 6), user.id);
+  const shifts = await listPublishedShifts(db, org.id, addDays(row.date_from, -6), addDays(row.date_to, 6), user.id);
   return countAbsenceDays({ rules, employment: userEmployment(user, rules), absences: [{ ...toAbsence(row), status: 'approved' }], plannedMinutes: plannedByDay(shifts), from: row.date_from, to: row.date_to })[row.type];
 }
 

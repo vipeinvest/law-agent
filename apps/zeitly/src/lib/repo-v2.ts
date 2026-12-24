@@ -38,6 +38,17 @@ export interface OnboardingRow {
   submitted_at: string | null;
   created_at: string;
 }
+/** What employees were told about a shift. */
+export interface ShiftVersion {
+  userId: string;
+  date: string;
+  start: string;
+  end: string;
+  breakMinutes: number;
+  location: EntryLocation;
+  projectId: string | null;
+  note: string | null;
+}
 export interface ShiftRow {
   id: string;
   org_id: string;
@@ -51,6 +62,10 @@ export interface ShiftRow {
   note: string | null;
   status: 'draft' | 'published';
   adopted_entry_id: string | null;
+  /** Of a draft that was published before: the version that still counts for the employee. */
+  published: ShiftVersion | null;
+  /** Taken out by the manager; ends with the next publication. */
+  removed: boolean;
 }
 export interface ShiftTemplateRow {
   id: string;
@@ -170,16 +185,31 @@ export async function onboardingOverview(db: DbClient, orgId: string): Promise<A
 }
 
 // ---- shifts
+const SHIFT_COLS = 'id, org_id, user_id, date, start_time, end_time, break_minutes, location, project_id, note, status, adopted_entry_id, published, removed';
+/** The plan as the managers have it now, drafts included. For everything that counts for employees use listPublishedShifts. */
 export async function listShifts(db: DbClient, orgId: string, from: string, to: string, userId?: string): Promise<ShiftRow[]> {
   const params: unknown[] = [orgId, from, to];
-  let sql = `select id, org_id, user_id, date, start_time, end_time, break_minutes, location, project_id, note, status, adopted_entry_id from zt_shifts where org_id = $1 and deleted_at is null and date between $2 and $3`;
-  if (userId) {
-    params.push(userId);
-    sql += ` and user_id = $4`;
-  }
-  const { rows } = await db.query<ShiftRow>(sql + ` order by date, start_time`, params);
+  if (userId) params.push(userId);
+  const { rows } = await db.query<ShiftRow>(`select ${SHIFT_COLS} from zt_shifts where org_id = $1 and deleted_at is null and not removed and date between $2 and $3 ${userId ? 'and user_id = $4' : ''} order by date, start_time`, params);
   return rows;
 }
+/** The plan employees know: the version last published, whatever was changed since. */
+export async function listPublishedShifts(db: DbClient, orgId: string, from: string, to: string, userId?: string): Promise<ShiftRow[]> {
+  const { rows } = await db.query<ShiftRow>(`select ${SHIFT_COLS} from zt_shifts where org_id = $1 and deleted_at is null and ((status = 'published' and date between $2::date and $3::date) or (status = 'draft' and published->>'date' between $2::text and $3::text))`, [orgId, from, to]);
+  return rows
+    .map((r): ShiftRow => {
+      const p = r.status === 'draft' ? r.published : null;
+      return p ? { ...r, user_id: p.userId, date: p.date, start_time: p.start, end_time: p.end, break_minutes: p.breakMinutes, location: p.location, project_id: p.projectId, note: p.note, status: 'published' } : r;
+    })
+    .filter((r) => !userId || r.user_id === userId)
+    .sort((a, b) => (a.date + a.start_time < b.date + b.start_time ? -1 : 1));
+}
+/** Changes in the plan of these days that employees do not know yet, also shifts that leave them. */
+export async function listPendingShifts(db: DbClient, orgId: string, from: string, to: string): Promise<ShiftRow[]> {
+  const { rows } = await db.query<ShiftRow>(`select ${SHIFT_COLS} from zt_shifts where org_id = $1 and deleted_at is null and status = 'draft' and (date between $2::date and $3::date or published->>'date' between $2::text and $3::text) order by date, start_time`, [orgId, from, to]);
+  return rows;
+}
+export const shiftVersion = (r: ShiftRow): ShiftVersion => ({ userId: r.user_id, date: r.date, start: r.start_time, end: r.end_time, breakMinutes: r.break_minutes, location: r.location, projectId: r.project_id, note: r.note });
 export async function listTemplates(db: DbClient, orgId: string): Promise<ShiftTemplateRow[]> {
   const { rows } = await db.query<ShiftTemplateRow>(`select * from zt_shift_templates where org_id = $1 order by start_time`, [orgId]);
   return rows;

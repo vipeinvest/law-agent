@@ -52,10 +52,11 @@ export default async function HomePage() {
   const todaysViolations = day?.violations.filter((v) => v.severity !== 'info') ?? [];
   const monthErrors = current.summary.violations.filter((v) => v.severity === 'error');
   const greeting = new Date().getUTCHours() + 1 < 11 ? 'Guten Morgen' : new Date().getUTCHours() + 1 < 17 ? 'Hallo' : 'Guten Abend';
-  const plan = await planForDays(db, s.org, s.user.id, addDays(today, -7), addDays(today, 7), current.summary.days.flatMap((d) => d.entries.map((e) => ({ date: d.date, type: e.type }))));
-  const todayPlan = plan[today];
+  const plan = await planForDays(db, s.org, s.user.id, addDays(today, -7), addDays(today, 7), current.summary.days.flatMap((d) => d.entries));
+  const todayPlan = plan[today] ?? [];
+  const firstAdoptable = todayPlan.find((p) => p.adoptable); // its button takes over every shift that is over
   const nextPlanDate = Object.keys(plan).filter((d) => d > today).sort()[0];
-  const openPast = Object.entries(plan).filter(([d, p]) => d < today && p.adoptable).length;
+  const openPast = Object.entries(plan).filter(([d, day]) => d < today && day.some((p) => p.adoptable)).length;
 
   return (
     <div className="space-y-4">
@@ -68,24 +69,23 @@ export default async function HomePage() {
 
       <TimerCard userId={s.user.id} timeZone={tz} initial={{ ...ts, asOf }} projects={projects.map((p) => ({ id: p.id, code: p.code, name: p.name, color: p.color }))} recordMode={employment.recordMode} todayDate={today} hints={hints} workedTodayMinutes={day?.workedMinutes ?? 0} />
 
-      {(todayPlan || nextPlanDate || openPast > 0) && (
+      {(todayPlan.length > 0 || nextPlanDate || openPast > 0) && (
         <Card title="Dienstplan">
           <div className="text-sm space-y-2">
-            {todayPlan ? (
-              <div className="flex items-center justify-between gap-3">
+            {todayPlan.map((p) => (
+              <div key={p.shiftId} className="flex items-center justify-between gap-3">
                 <span className="tabular-nums">
-                  Heute geplant: <strong>{todayPlan.start} – {todayPlan.end}</strong> · {LOCATION_LABELS[todayPlan.location]}
-                  {todayPlan.breakMinutes > 0 && ` · Pause ${todayPlan.breakMinutes} min`}
-                  {todayPlan.note && <span className="text-muted"> · {todayPlan.note}</span>}
+                  Heute geplant: <strong>{p.start} – {p.end}</strong> · {LOCATION_LABELS[p.location]}
+                  {p.breakMinutes > 0 && ` · Pause ${p.breakMinutes} min`}
+                  {p.note && <span className="text-muted"> · {p.note}</span>}
                 </span>
-                {todayPlan.adopted ? <Badge tone="green">gebucht</Badge> : todayPlan.adoptable ? <PlanAdopt from={today} small label="Wie geplant übernehmen" /> : <Badge tone="gray">{todayPlan.absent ? 'abwesend' : 'läuft'}</Badge>}
+                {p.adopted ? <Badge tone="green">gebucht</Badge> : p === firstAdoptable ? <PlanAdopt from={today} small label="Wie geplant übernehmen" /> : <Badge tone="gray">{p.absent ? 'abwesend' : p.adoptable ? 'vorbei' : 'offen'}</Badge>}
               </div>
-            ) : (
-              <p className="text-muted">Heute keine Schicht geplant.</p>
-            )}
-            {nextPlanDate && plan[nextPlanDate] && (
+            ))}
+            {!todayPlan.length && <p className="text-muted">Heute keine Schicht geplant.</p>}
+            {nextPlanDate && (
               <p className="text-muted">
-                Nächste Schicht: {fmtDateLong(nextPlanDate)}, {plan[nextPlanDate].start} – {plan[nextPlanDate].end} · {LOCATION_LABELS[plan[nextPlanDate].location]}
+                Nächste Schicht: {fmtDateLong(nextPlanDate)}, {plan[nextPlanDate].map((p) => `${p.start} – ${p.end} · ${LOCATION_LABELS[p.location]}`).join(' und ')}
               </p>
             )}
             {openPast > 0 && (

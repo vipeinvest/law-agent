@@ -3,7 +3,7 @@ import { fail, handler, json } from '@/lib/api';
 import { requireApiKey, type ApiScope } from '@/lib/apikeys';
 import { getOrgById, orgRules, userEmployment } from '@/lib/org';
 import { listAbsences, listEntries, listUsers, presentBetween } from '@/lib/repo';
-import { listShifts, getProfile, listFiles } from '@/lib/repo-v2';
+import { listPublishedShifts, listShifts, getProfile, listFiles } from '@/lib/repo-v2';
 import { evaluateUserMonth } from '@/lib/period';
 import { hoursDecimal } from '@/lib/export/common';
 import { monthRange } from '@/domain/time';
@@ -53,7 +53,9 @@ export const GET = handler(async (req, { params }) => {
     const to = q('to');
     if (!from || !to || !dateRe.test(from) || !dateRe.test(to)) return fail(400, 'from und to (YYYY-MM-DD) erforderlich.');
     if (path[0] === 'shifts') {
-      const rows = await listShifts(db, p.orgId, from, to, q('userId') || undefined);
+      const who = q('userId') || undefined;
+      const drafts = (await listShifts(db, p.orgId, from, to, who)).filter((r) => r.status === 'draft' && !r.published);
+      const rows = [...(await listPublishedShifts(db, p.orgId, from, to, who)), ...drafts].sort((a, b) => (a.date + a.start_time < b.date + b.start_time ? -1 : 1));
       return json({ data: rows.map((r) => ({ id: r.id, userId: r.user_id, date: r.date, start: r.start_time, end: r.end_time, breakMinutes: r.break_minutes, location: r.location, projectId: r.project_id, note: r.note, status: r.status, adoptedEntryId: r.adopted_entry_id })) });
     }
     const users = (await listUsers(db, p.orgId, { includeInactive: true })).filter((u) => !q('userId') || u.id === q('userId'));

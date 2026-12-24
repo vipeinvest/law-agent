@@ -1,7 +1,11 @@
 import type { Metadata } from 'next';
+import { aiEnabled } from '@/lib/ai';
 import { env } from '@/lib/env';
 
 export const metadata: Metadata = { title: 'Datenschutz' };
+
+/** Change it together with the text. */
+const LAST_CHANGE = '24. Dezember 2026';
 
 export default function DatenschutzPage() {
   return (
@@ -14,6 +18,7 @@ export default function DatenschutzPage() {
       <ul>
         <li>Stammdaten: Name, dienstliche E-Mail-Adresse, Personalnummer, Rolle, Vertragsdaten (Wochenstunden, Arbeitstage, Gleitzeit, Urlaubsanspruch, Ein-/Austritt, Zeitkonto-Saldo).</li>
         <li>Arbeitszeitaufzeichnungen (§ 26 AZG): Datum, Beginn, Ende, Pausen bzw. Dauer, Art (Arbeit, Reisezeit, Rufbereitschaft), Arbeitsort-Kategorie (Büro, Telearbeit, Außendienst), Projekt-/Kostenstellenzuordnung, freiwillige Notizen.</li>
+        <li>Personalfragebogen, wenn Ihr Arbeitgeber ihn nutzt: Geburtsdatum und -ort, Staatsbürgerschaft, Familienstand, Adresse und Kontakt, Notfallkontakt, Sozialversicherungsnummer, Bankverbindung, Angaben für Lohnsteuer und Familienbonus, dazu hochgeladene Dokumente (z. B. Ausweis, e-card, Meldezettel, Aufenthaltstitel, Bankkarte).</li>
         <li>Abwesenheiten: Urlaub, Zeitausgleich, Krankenstand (nur Tatsache und Dauer, keine Diagnose), Pflegefreistellung, Sonderurlaub, Fortbildung, unbezahlte Zeiten.</li>
         <li>Monatsabschluss-Bestätigungen (Zeitpunkt, IP-Adresse), Anmeldeprotokoll (Zeitpunkt, IP-Adresse, Browser), Änderungsprotokoll (wer hat wann was geändert).</li>
       </ul>
@@ -59,6 +64,13 @@ export default function DatenschutzPage() {
             <td>Transaktions-E-Mails (Anmeldecodes, Benachrichtigungen, Exporte)</td>
             <td>USA (Standardvertragsklauseln)</td>
           </tr>
+          {aiEnabled() && (
+            <tr>
+              <td>Anthropic PBC</td>
+              <td>KI-Dienst: liest hochgeladene Dokumente aus dem Personalfragebogen aus (Vorschlag, den Sie prüfen und ändern können) und formuliert einen Prüftext zu Monatswerten ohne Ihren Namen und ohne Krankenstände. Es gibt keine automatisierten Entscheidungen.</td>
+              <td>USA (Standardvertragsklauseln)</td>
+            </tr>
+          )}
         </tbody>
       </table>
       <h2>Speicherdauer</h2>
@@ -73,7 +85,7 @@ export default function DatenschutzPage() {
       </p>
       <h2>Cookies und lokale Speicherung</h2>
       <p>Fairhours verwendet ausschließlich technisch notwendige Cookies (Sitzung nach der Anmeldung; Wiedererkennen eines Geräts, auf dem Sie sich schon angemeldet haben, 1 Jahr, ohne Name oder E-Mail-Adresse, zum Schutz der Anmeldung) sowie lokalen Speicher im Browser für die Offline-Funktion der Stempeluhr (Buchungen werden zwischengespeichert, bis wieder Verbindung besteht). Es gibt kein Tracking, keine Werbung und keine Analyse-Cookies.</p>
-      <p className="text-muted text-sm">Stand: {new Date().toLocaleDateString('de-AT', { month: 'long', year: 'numeric' })}</p>
+      <p className="text-muted text-sm">Stand: {LAST_CHANGE}</p>
     </>
   );
 }

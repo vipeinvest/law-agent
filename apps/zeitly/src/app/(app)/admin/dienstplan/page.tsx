@@ -18,7 +18,7 @@ export default async function RosterPage({ searchParams }: { searchParams: { w?:
   const today = toISODate(new Date(), s.org.time_zone);
   const monday = weekStart(/^\d{4}-\d{2}-\d{2}$/.test(searchParams.w ?? '') ? searchParams.w! : addDays(today, 7));
   const [plan, projects, templates] = await Promise.all([weekPlan(db, s, monday), listProjects(db, s.org.id), listTemplates(db, s.org.id)]);
-  const drafts = plan.shifts.filter((x) => x.status === 'draft').length;
+  const drafts = plan.shifts.filter((x) => x.status === 'draft').length + plan.outdated.filter((x) => !plan.shifts.some((y) => y.id === x.id)).length;
   // cost rates are salary-like data: only admin/owner see amounts, managers plan in hours
   const canSeeCost = hasRole(s.user, 'admin');
   const budgetWeekly = Number((s.org.settings as { laborBudgetWeekly?: number | null } | null)?.laborBudgetWeekly ?? 0) || null;
@@ -46,7 +46,9 @@ export default async function RosterPage({ searchParams }: { searchParams: { w?:
         days={plan.days}
         today={today}
         users={plan.users.map((u) => ({ id: u.id, name: u.name, weeklyMinutes: Number((u.employment as { weeklyMinutes?: number })?.weeklyMinutes ?? 2400), targetMode: (u.employment as { targetMode?: string })?.targetMode ?? 'contract' }))}
-        shifts={plan.shifts.map((x) => ({ id: x.id, userId: x.user_id, date: x.date, start: x.start_time, end: x.end_time, breakMinutes: x.break_minutes, location: x.location, projectId: x.project_id, note: x.note, status: x.status, adopted: !!x.adopted_entry_id }))}
+        shifts={plan.shifts.map((x) => ({ id: x.id, userId: x.user_id, date: x.date, start: x.start_time, end: x.end_time, breakMinutes: x.break_minutes, location: x.location, projectId: x.project_id, note: x.note, status: x.status, changed: !!x.published, adopted: !!x.adopted_entry_id }))}
+        outdated={plan.outdated}
+        drafts={drafts}
         projects={projects.map((p) => ({ id: p.id, code: p.code, name: p.name, color: p.color }))}
         templates={templates.map((t) => ({ id: t.id, name: t.name, start: t.start_time, end: t.end_time, breakMinutes: t.break_minutes, location: t.location, color: t.color }))}
         prevWeekCount={plan.prevWeekCount}

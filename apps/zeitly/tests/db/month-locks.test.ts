@@ -249,7 +249,7 @@ describe('shifts', () => {
     await approve(a, 2026, 10);
     await b.as(manager);
     const copy = await post({ action: 'copy', fromMonday: '2026-09-14', toMonday: '2026-10-12' });
-    expect(copy.body).toEqual({ copied: 1, locked: 1 });
+    expect(copy.body).toMatchObject({ copied: 1, locked: 1 });
     const draft = await shift(a, '2026-10-13', 'draft');
     const pub = await post({ action: 'publish', monday: '2026-10-12', notify: false });
     expect(pub.body).toMatchObject({ published: 1, locked: 1 });

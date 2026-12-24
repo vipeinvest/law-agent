@@ -41,7 +41,7 @@ Einzelbuchungen: `startAt/endAt` (UTC), `breakMinutes`, `durationMinutes` (nur b
 Abwesenheiten mit `type` (`vacation|sick|time_comp|special_leave|care_leave|training|unpaid|other`), `halfDay`, `status` (`requested|approved|rejected`).
 
 ### `GET /shifts?from&to[&userId]`
-Dienstplan (SOLL): `date`, `start`, `end` (lokale Zeit `HH:MM`), `breakMinutes`, `location`, `status` (`draft|published`), `adoptedEntryId` (gesetzt, wenn der Plan als IST übernommen wurde).
+Dienstplan (SOLL): `date`, `start`, `end` (lokale Zeit `HH:MM`), `breakMinutes`, `location`, `status` (`draft|published`; eine veröffentlichte Schicht bleibt in dieser Fassung, bis eine Änderung veröffentlicht ist), `adoptedEntryId` (gesetzt, wenn der Plan als IST übernommen wurde).
 
 ### `GET /payroll/{year}/{month}`
 Monatswerte je Mitarbeiter:in – dieselben Personen und Zahlen wie im XLSX-Lohnexport, auch Ausgetretene. `travel`, `night`, `sunday` und `holidayWork` sind in `worked` enthalten (`travel` nur, wenn Reisezeit als Arbeitszeit zählt); `overtime100` sind Überstunden, die in der Nacht, am Sonntag oder am Feiertag liegen.

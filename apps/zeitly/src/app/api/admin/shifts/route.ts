@@ -9,7 +9,7 @@ export const dynamic = 'force-dynamic';
 const actionSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('upsert'), shift: shiftSchema }),
   z.object({ action: z.literal('delete'), id: z.string().uuid() }),
-  z.object({ action: z.literal('copy'), fromMonday: z.string(), toMonday: z.string(), userIds: z.array(z.string().uuid()).optional() }),
+  z.object({ action: z.literal('copy'), fromMonday: z.string(), toMonday: z.string(), userIds: z.array(z.string().uuid()).optional(), onHolidays: z.boolean().default(false) }),
   z.object({ action: z.literal('check'), monday: z.string() }),
   z.object({ action: z.literal('publish'), monday: z.string(), force: z.boolean().default(false), notify: z.boolean().default(true) }),
   z.object({ action: z.literal('template'), name: z.string().min(1).max(40), start: z.string(), end: z.string(), breakMinutes: z.number().int().min(0).max(600), location: z.enum(['office', 'remote', 'field']), color: z.string().nullable().optional() }),
@@ -26,10 +26,9 @@ export const POST = handler(async (req) => {
     case 'upsert':
       return json({ shift: await upsertShift(db, s, actor, b.shift) });
     case 'delete':
-      await deleteShift(db, s, actor, b.id);
-      return json({ ok: true });
+      return json(await deleteShift(db, s, actor, b.id));
     case 'copy':
-      return json(await copyWeek(db, s, actor, b.fromMonday, b.toMonday, b.userIds));
+      return json(await copyWeek(db, s, actor, b.fromMonday, b.toMonday, { userIds: b.userIds, onHolidays: b.onHolidays }));
     case 'check':
       return json({ checks: await checkWeek(db, s, b.monday) });
     case 'publish':

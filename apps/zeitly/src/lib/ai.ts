@@ -73,8 +73,8 @@ export async function extractDocument(kind: DocKind, mime: string, content: Uint
   return res.parsed_output ?? null;
 }
 
-/** Kurzer Prüfbericht (Arbeitsrecht) für Führungskraft/Lohnverrechnung – Klartext, Deutsch. */
-export async function monthlyReviewNarrative(input: { employeeName: string; month: string; facts: Record<string, unknown>; violations: Array<{ code: string; severity: string; date: string; message: string; legalRef: string }> }): Promise<string | null> {
+/** Kurzer Prüfbericht (Arbeitsrecht) für Führungskraft/Lohnverrechnung – Klartext, Deutsch. Bekommt weder Namen noch Krankenstände. */
+export async function monthlyReviewNarrative(input: { month: string; facts: Record<string, unknown>; violations: Array<{ code: string; severity: string; date: string; message: string; legalRef: string }> }): Promise<string | null> {
   if (!aiEnabled()) return null;
   const res = await client().messages.create({
     model: MODEL,
@@ -82,7 +82,7 @@ export async function monthlyReviewNarrative(input: { employeeName: string; mont
     output_config: { effort: 'low' },
     system:
       'Du bist Assistent:in einer österreichischen Lohnverrechnung. Du bekommst Kennzahlen und automatisch erkannte Auffälligkeiten eines Arbeitsmonats und schreibst einen kurzen, sachlichen Prüfbericht auf Deutsch (max. 8 Sätze): Was ist unauffällig, was muss die Führungskraft klären (mit Paragraph), was ist für die Abrechnung relevant (Überstunden, Mehrarbeit, Zuschlagsindikationen, Abwesenheiten). Keine Rechtsberatung, keine Vermutungen über Gründe, keine Zahlen erfinden. Ende mit einem Satz „Empfehlung: …“.',
-    messages: [{ role: 'user', content: `Mitarbeiter:in: ${input.employeeName}\nMonat: ${input.month}\nKennzahlen (Minuten): ${JSON.stringify(input.facts)}\nAuffälligkeiten: ${JSON.stringify(input.violations)}` }],
+    messages: [{ role: 'user', content: `Monat: ${input.month}\nKennzahlen (Minuten): ${JSON.stringify(input.facts)}\nAuffälligkeiten: ${JSON.stringify(input.violations)}` }],
   });
   if (res.stop_reason === 'refusal') return null;
   return res.content.filter((b): b is Anthropic.TextBlock => b.type === 'text').map((b) => b.text).join('\n').trim() || null;

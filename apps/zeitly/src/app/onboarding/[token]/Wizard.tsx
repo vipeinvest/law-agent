@@ -300,7 +300,7 @@ export function OnboardingWizard({ token }: { token: string }) {
         {step === 'docs' && (
           <>
             <h2 className="font-semibold text-lg">Dokumente fotografieren</h2>
-            <p className="text-sm text-muted">Am Handy öffnet sich die Kamera. Gut ausleuchten, gerade halten, ganzes Dokument im Bild. {ctx.ai ? 'Die Daten werden automatisch ausgelesen und in die Felder übernommen – du prüfst nur noch.' : 'Die Personalverwaltung übernimmt die Daten aus deinen Fotos.'}</p>
+            <p className="text-sm text-muted">Am Handy öffnet sich die Kamera. Gut ausleuchten, gerade halten, ganzes Dokument im Bild. {ctx.ai ? 'Ein KI-Dienst (Anthropic, USA) liest die Daten aus und trägt sie in die Felder ein, du prüfst sie. Ohne Foto kannst du alles selbst eintragen.' : 'Die Personalverwaltung übernimmt die Daten aus deinen Fotos.'}</p>
             <ul className="space-y-2">
               {DOC_KINDS.filter((k) => k !== 'residence_permit' || permit).map((kind) => {
                 const mine = ctx.files.filter((f) => f.kind === kind);

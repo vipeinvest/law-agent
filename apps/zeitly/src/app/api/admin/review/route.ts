@@ -22,7 +22,7 @@ export const GET = handler(async (req) => {
   let ai: string | null = null;
   if (aiEnabled() && new URL(req.url).searchParams.get('ai') !== '0') {
     try {
-      ai = await monthlyReviewNarrative({ employeeName: user.name, month: fmtMonth(q.data.year, q.data.month), facts: { target: summary.targetMinutes, worked: summary.workedMinutes, overtime: summary.overtimeMinutes, mehrarbeit: summary.mehrarbeitMinutes, night: summary.nightMinutes, sunday: summary.sundayMinutes, holidayWork: summary.holidayMinutes, balanceEnd: summary.balanceEndMinutes, absences: summary.absenceDays }, violations: summary.violations.filter((v) => v.severity !== 'info').map((v) => ({ code: v.code, severity: v.severity, date: v.date, message: v.message, legalRef: v.legalRef })) });
+      ai = await monthlyReviewNarrative({ month: fmtMonth(q.data.year, q.data.month), facts: { target: summary.targetMinutes, worked: summary.workedMinutes, overtime: summary.overtimeMinutes, mehrarbeit: summary.mehrarbeitMinutes, night: summary.nightMinutes, sunday: summary.sundayMinutes, holidayWork: summary.holidayMinutes, balanceEnd: summary.balanceEndMinutes, absences: { ...summary.absenceDays, sick: undefined } }, violations: summary.violations.filter((v) => v.severity !== 'info').map((v) => ({ code: v.code, severity: v.severity, date: v.date, message: v.message, legalRef: v.legalRef })) });
     } catch (e) {
       console.warn('[review] ai failed', e instanceof Error ? e.message : e);
     }

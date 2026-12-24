@@ -19,7 +19,13 @@ interface Shift {
   projectId: string | null;
   note: string | null;
   status: 'draft' | 'published';
+  /** draft of a shift that employees still see as it was published */
+  changed: boolean;
   adopted: boolean;
+}
+/** A shift employees still see here although it was taken out or moved since. */
+interface Outdated extends Omit<Shift, 'status' | 'changed' | 'adopted'> {
+  removed: boolean;
 }
 interface Template {
   id: string;
@@ -36,6 +42,9 @@ interface Props {
   today: string;
   users: Array<{ id: string; name: string; weeklyMinutes: number; targetMode: string }>;
   shifts: Shift[];
+  outdated: Outdated[];
+  /** changes employees do not know yet */
+  drafts: number;
   projects: Array<{ id: string; code: string; name: string; color: string | null }>;
   templates: Template[];
   prevWeekCount: number;
@@ -59,11 +68,11 @@ function net(s: { start: string; end: string; breakMinutes: number }): number {
   return Math.max(0, g - s.breakMinutes);
 }
 
-export function Planner({ monday, days, today, users, shifts, projects, templates, prevWeekCount, absences, canSeeCost, costs, budgetWeekly }: Props) {
+export function Planner({ monday, days, today, users, shifts, outdated, drafts, projects, templates, prevWeekCount, absences, canSeeCost, costs, budgetWeekly }: Props) {
   const router = useRouter();
-  const [editing, setEditing] = useState<Partial<Shift> | null>(null);
+  const [editing, setEditing] = useState<(Partial<Shift> & { removed?: boolean }) | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
-  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string; retry?: () => void } | null>(null);
   const [checks, setChecks] = useState<Array<{ userId: string; userName: string; violations: Array<{ code: string; severity: 'error' | 'warn' | 'info'; date: string; message: string; legalRef: string }> }> | null>(null);
   const [newTpl, setNewTpl] = useState<Partial<Template> | null>(null);
   const totals = useMemo(() => Object.fromEntries(users.map((u) => [u.id, shifts.filter((s) => s.userId === u.id).reduce((a, s) => a + net(s), 0)])), [users, shifts]);
@@ -106,13 +115,15 @@ export function Planner({ monday, days, today, users, shifts, projects, template
     const d = await post({ action: 'delete', id });
     if (d) {
       setEditing(null);
+      if (d.pending) setMsg({ ok: true, text: 'Schicht entfernt. Sie bleibt für die Person sichtbar, bis du die Woche veröffentlichst; dann wird sie informiert.' });
       router.refresh();
     }
   }
-  async function copyPrev() {
-    const d = await post({ action: 'copy', fromMonday: addDays(monday, -7), toMonday: monday });
+  async function copyPrev(onHolidays = false) {
+    const d = await post({ action: 'copy', fromMonday: addDays(monday, -7), toMonday: monday, onHolidays });
     if (d) {
-      setMsg({ ok: true, text: `${d.copied} Schichten aus der Vorwoche übernommen (als Entwurf).${lockedHint(d.locked)}` });
+      const left = [d.absent ? `${d.absent} ausgelassen, weil die Person abwesend ist.` : '', d.holiday ? `${d.holiday} ausgelassen, weil Feiertag ist.` : ''].filter(Boolean).join(' ');
+      setMsg({ ok: true, text: `${d.copied} Schichten aus der Vorwoche übernommen (als Entwurf).${left && ` ${left}`}${lockedHint(d.locked)}`, retry: d.holiday ? () => copyPrev(true) : undefined });
       router.refresh();
     }
   }
@@ -123,12 +134,13 @@ export function Planner({ monday, days, today, users, shifts, projects, template
   async function publish(force = false) {
     const d = await post({ action: 'publish', monday, force });
     if (!d) return;
-    if (d.published === 0 && d.checks?.some((c: { violations: Array<{ severity: string }> }) => c.violations.some((v) => v.severity === 'error'))) {
+    if (d.stopped) {
       setChecks(d.checks);
-      setMsg({ ok: false, text: 'Veröffentlichung gestoppt: Der Plan verletzt gesetzliche Grenzen (siehe Prüfung). Korrigieren oder bewusst „trotzdem veröffentlichen“.' });
+      const illegal = d.checks.some((c: { violations: Array<{ severity: string }> }) => c.violations.some((v) => v.severity === 'error'));
+      setMsg({ ok: false, text: `Noch nicht veröffentlicht: ${illegal ? 'Der Plan verletzt gesetzliche Grenzen' : 'Es gibt offene Hinweise'} (siehe Prüfung). Korrigieren oder bewusst „trotzdem veröffentlichen“.` });
       return;
     }
-    setMsg({ ok: true, text: `${d.published} Schichten veröffentlicht, Mitarbeiter:innen informiert.${lockedHint(d.locked)}` });
+    setMsg({ ok: true, text: `${d.published} Schichten veröffentlicht${d.removed ? `, ${d.removed} entfernt` : ''}. Wer betroffen ist, wurde per Mail informiert.${lockedHint(d.locked)}` });
     setChecks(null);
     router.refresh();
   }
@@ -144,13 +156,13 @@ export function Planner({ monday, days, today, users, shifts, projects, template
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
-        <button className="btn-ghost btn-sm border border-line" onClick={copyPrev} disabled={busy !== null || prevWeekCount === 0} title={prevWeekCount ? `${prevWeekCount} Schichten in der Vorwoche` : 'Vorwoche leer'}>
+        <button className="btn-ghost btn-sm border border-line" onClick={() => copyPrev()} disabled={busy !== null || prevWeekCount === 0} title={prevWeekCount ? `${prevWeekCount} Schichten in der Vorwoche` : 'Vorwoche leer'}>
           <Copy className="w-4 h-4" /> Vorwoche kopieren
         </button>
         <button className="btn-secondary btn-sm" onClick={check} disabled={busy !== null || shifts.length === 0}>
           {busy === 'check' ? <Spinner /> : 'AZG-Prüfung'}
         </button>
-        <button className="btn-primary btn-sm" onClick={() => publish(false)} disabled={busy !== null || !shifts.some((s) => s.status === 'draft')} data-testid="publish-week">
+        <button className="btn-primary btn-sm" onClick={() => publish(false)} disabled={busy !== null || drafts === 0} data-testid="publish-week">
           {busy === 'publish' ? <Spinner /> : <Send className="w-4 h-4" />} Veröffentlichen & informieren
         </button>
         <div className="ml-auto flex flex-wrap gap-1 items-center text-xs">
@@ -168,7 +180,16 @@ export function Planner({ monday, days, today, users, shifts, projects, template
           </button>
         </div>
       </div>
-      {msg && <p className={`text-sm rounded-lg px-3 py-2 ${msg.ok ? 'bg-emerald-50 text-emerald-800' : 'bg-red-50 text-red-800'}`}>{msg.text}</p>}
+      {msg && (
+        <p className={`text-sm rounded-lg px-3 py-2 ${msg.ok ? 'bg-emerald-50 text-emerald-800' : 'bg-red-50 text-red-800'}`}>
+          {msg.text}
+          {msg.retry && (
+            <button className="ml-2 underline font-semibold" onClick={msg.retry} disabled={busy !== null}>
+              Auch am Feiertag übernehmen
+            </button>
+          )}
+        </p>
+      )}
 
       {checks && (
         <section className="card p-4">
@@ -196,7 +217,7 @@ export function Planner({ monday, days, today, users, shifts, projects, template
                 )}
             </ul>
           )}
-          {checks.some((c) => c.violations.some((v) => v.severity === 'error')) && (
+          {drafts > 0 && checks.some((c) => c.violations.length) && (
             <button className="btn-danger btn-sm mt-3" onClick={() => publish(true)} disabled={busy !== null}>
               Trotzdem veröffentlichen (wird protokolliert)
             </button>
@@ -280,6 +301,7 @@ export function Planner({ monday, days, today, users, shifts, projects, template
                 {days.map((d) => {
                   const cell = shifts.filter((s) => s.userId === u.id && s.date === d);
                   const abs = absenceOn(absences, u.id, d);
+                  const old = outdated.filter((s) => s.userId === u.id && s.date === d);
                   return (
                     <td key={d} className={clsx('align-top p-1', d < today && 'bg-gray-50/60', abs && 'bg-sky-50/70')}>
                       <div className="space-y-1 min-h-[44px]">
@@ -297,8 +319,17 @@ export function Planner({ monday, days, today, users, shifts, projects, template
                             </div>
                             <div className="opacity-80">
                               {LOCATION_LABELS[s.location]} · {fmtH(net(s))}
+                              {s.changed ? ' · geändert' : ''}
                               {s.adopted ? ' ✓' : ''}
                             </div>
+                          </button>
+                        ))}
+                        {old.map((s) => (
+                          <button key={`old-${s.id}`} onClick={() => setEditing({ ...s })} disabled={!s.removed} className="w-full text-left rounded-lg px-2 py-1 text-xs border border-dashed border-line text-muted" data-testid="plan-outdated" title="Für die Person sichtbar, bis die Woche veröffentlicht wird">
+                            <div className="tabular-nums line-through">
+                              {s.start}–{s.end}
+                            </div>
+                            <div>{s.removed ? 'entfällt' : 'verschoben'}</div>
                           </button>
                         ))}
                         <button className="w-full rounded-lg border border-dashed border-line text-muted text-xs py-1 hover:bg-black/5" onClick={() => setEditing({ userId: u.id, date: d, start: templates[0]?.start ?? '08:00', end: templates[0]?.end ?? '16:30', breakMinutes: templates[0]?.breakMinutes ?? 30, location: templates[0]?.location ?? 'office' })} aria-label="Schicht hinzufügen">
@@ -326,7 +357,7 @@ export function Planner({ monday, days, today, users, shifts, projects, template
           <div className="card w-full sm:max-w-md p-5 rounded-b-none sm:rounded-b-[var(--radius)]">
             <div className="flex items-center justify-between mb-3">
               <h2 className="font-semibold">
-                {editing.id ? 'Schicht bearbeiten' : 'Schicht planen'} · {users.find((u) => u.id === editing.userId)?.name}
+                {editing.removed ? 'Entfernte Schicht' : editing.id ? 'Schicht bearbeiten' : 'Schicht planen'} · {users.find((u) => u.id === editing.userId)?.name}
               </h2>
               <button className="btn-ghost btn-sm" onClick={() => setEditing(null)} aria-label="Schließen">
                 <X className="w-5 h-5" />
@@ -378,13 +409,13 @@ export function Planner({ monday, days, today, users, shifts, projects, template
               <Field label="Notiz">
                 <input className="input" value={editing.note ?? ''} onChange={(e) => setEditing({ ...editing, note: e.target.value })} placeholder="optional, z. B. Messe Wien" />
               </Field>
-              <p className="text-xs text-muted">Netto {fmtH(net({ start: editing.start ?? '00:00', end: editing.end ?? '00:00', breakMinutes: Number(editing.breakMinutes ?? 0) }))} · nach dem Speichern ist die Schicht ein Entwurf, bis die Woche veröffentlicht wird.</p>
+              <p className="text-xs text-muted">Netto {fmtH(net({ start: editing.start ?? '00:00', end: editing.end ?? '00:00', breakMinutes: Number(editing.breakMinutes ?? 0) }))} · {editing.removed || editing.changed || editing.status === 'published' ? 'Änderungen sieht die Person erst, wenn die Woche wieder veröffentlicht wird.' : 'Nach dem Speichern ist die Schicht ein Entwurf, bis die Woche veröffentlicht wird.'}</p>
               <div className="flex gap-2">
                 <button className="btn-primary flex-1" onClick={save} disabled={busy !== null}>
-                  {busy === 'upsert' ? <Spinner /> : 'Speichern'}
+                  {busy === 'upsert' ? <Spinner /> : editing.removed ? 'Wieder aufnehmen' : 'Speichern'}
                 </button>
-                {editing.id && (
-                  <button className="btn-ghost text-red-700" onClick={() => remove(editing.id!)} disabled={busy !== null}>
+                {editing.id && !editing.removed && (
+                  <button aria-label="Schicht entfernen" className="btn-ghost text-red-700" onClick={() => remove(editing.id!)} disabled={busy !== null}>
                     <Trash2 className="w-4 h-4" />
                   </button>
                 )}

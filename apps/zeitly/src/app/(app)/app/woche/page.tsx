@@ -35,9 +35,9 @@ export default async function WeekPage({ searchParams }: { searchParams: { d?: s
   const credit = days.reduce((a, d) => a + d.creditMinutes, 0);
   const difference = days.reduce((a, d) => a + balanceOf(d), 0);
   const weekViolations = evals.flatMap((e) => e.summary.weeks).find((w) => w.isoWeek === isoWeekKey(monday))?.violations ?? [];
-  const plan = await planForDays(db, s.org, s.user.id, monday, sunday, days.flatMap((d) => d.entries.map((e) => ({ date: d.date, type: e.type }))));
-  const adoptable = openDays.filter((d) => plan[d]?.adoptable).length;
-  const planned = Object.values(plan).reduce((a, p) => a + Math.max(0, (Number(p.end.slice(0, 2)) * 60 + Number(p.end.slice(3)) - Number(p.start.slice(0, 2)) * 60 - Number(p.start.slice(3)) + 1440) % 1440 - p.breakMinutes), 0);
+  const plan = await planForDays(db, s.org, s.user.id, monday, sunday, days.flatMap((d) => d.entries));
+  const adoptable = openDays.filter((d) => plan[d]?.some((p) => p.adoptable)).length;
+  const planned = Object.values(plan).flat().reduce((a, p) => a + Math.max(0, (Number(p.end.slice(0, 2)) * 60 + Number(p.end.slice(3)) - Number(p.start.slice(0, 2)) * 60 - Number(p.start.slice(3)) + 1440) % 1440 - p.breakMinutes), 0);
 
   return (
     <div>

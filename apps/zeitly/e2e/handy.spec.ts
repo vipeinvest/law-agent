@@ -665,3 +665,29 @@ test('import: a CSV from Excel comes in once, and as a whole out again', async (
   await expect(result).toContainText('1 Zeile importierbar');
   await ctx.close();
 });
+
+test('roster: a removed shift stays visible for the employee until the week is published', async ({ browser, page }) => {
+  const p = await createPerson(browser, 'Rosa Dienstplan');
+  const ctx = await ownerContext(browser, { width: 1280, height: 900 });
+  const planner = await ctx.newPage();
+  const monday = '2027-03-01';
+  const api = (data: object) => ctx.request.post('/api/admin/shifts', { data });
+  expect((await api({ action: 'upsert', shift: { userId: p.id, date: '2027-03-02', start: '08:00', end: '16:30', breakMinutes: 30 } })).status()).toBe(200);
+  expect((await (await api({ action: 'publish', monday, force: true, notify: false })).json()).published).toBe(1);
+
+  await planner.goto(`/admin/dienstplan?w=${monday}`);
+  const row = planner.getByRole('row').filter({ hasText: 'Rosa Dienstplan' });
+  await row.getByRole('button', { name: /08:00–16:30/ }).click();
+  await planner.getByRole('button', { name: 'Schicht entfernen' }).click();
+  await expect(planner.getByText('bis du die Woche veröffentlichst')).toBeVisible();
+  await expect(row.getByTestId('plan-outdated')).toContainText('entfällt');
+
+  await login(page, p.email);
+  await page.goto('/app/woche?d=2027-03-02');
+  await expect(page.getByTestId('plan-line')).toContainText('08:00 – 16:30');
+  await planner.getByTestId('publish-week').click();
+  await expect(planner.getByText('1 entfernt')).toBeVisible();
+  await page.reload();
+  await expect(page.getByTestId('plan-line')).toHaveCount(0);
+  await ctx.close();
+});

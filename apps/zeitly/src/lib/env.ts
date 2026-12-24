@@ -16,6 +16,8 @@ export const env = {
   mailReplyTo: process.env.MAIL_REPLY_TO || 'office@malelu.io',
   operatorName: process.env.OPERATOR_NAME || 'MALELU AI – Peter Vitzthum',
   operatorAddress: process.env.OPERATOR_ADDRESS || 'Salzburg, Österreich',
+  operatorUid: process.env.OPERATOR_UID || '',
+  operatorAuthority: process.env.OPERATOR_AUTHORITY || '',
   operatorEmail: process.env.OPERATOR_EMAIL || 'office@malelu.io',
   sessionDays: Number(process.env.SESSION_DAYS || 30),
   trustedProxies: trustedProxyCount(process.env.TRUSTED_PROXY_COUNT),

@@ -16,7 +16,7 @@ export function PlanAdopt({ from, to, label, userId, small }: { from: string; to
     const d = await r.json().catch(() => ({}));
     setBusy(false);
     if (!r.ok) return setMsg(d.error || 'Fehler');
-    setMsg(d.created ? `${d.created} Tag(e) übernommen.` : 'Nichts zu übernehmen (schon gebucht oder Schicht läuft noch).');
+    setMsg(d.created ? `${d.created} ${d.created === 1 ? 'Schicht' : 'Schichten'} übernommen.` : 'Nichts zu übernehmen (schon gebucht oder Schicht läuft noch).');
     router.refresh();
   }
   return (

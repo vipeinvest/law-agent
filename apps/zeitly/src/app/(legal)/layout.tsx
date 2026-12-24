@@ -1,6 +1,9 @@
 import type { ReactNode } from 'react';
 import Link from 'next/link';
 
+/** The operator's details and the services in use come from the running server, not from the build. */
+export const dynamic = 'force-dynamic';
+
 export default function LegalLayout({ children }: { children: ReactNode }) {
   return (
     <main className="min-h-dvh bg-paper">

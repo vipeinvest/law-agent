@@ -35,8 +35,8 @@ export default async function MonthPage({ searchParams }: { searchParams: { m?: 
   const nonInfo = summary.violations.filter((v) => v.severity !== 'info');
   const isCurrent = today >= summary.from && today <= summary.to;
   const balanceToDate = summary.balanceStartMinutes + summary.days.filter((d) => d.date < today).reduce((acc, d) => acc + balanceOf(d), 0);
-  const plan = await planForDays(db, s.org, s.user.id, summary.from, summary.to, summary.days.flatMap((d) => d.entries.map((e) => ({ date: d.date, type: e.type }))));
-  const adoptable = Object.values(plan).filter((p) => p.adoptable).length;
+  const plan = await planForDays(db, s.org, s.user.id, summary.from, summary.to, summary.days.flatMap((d) => d.entries));
+  const adoptable = Object.values(plan).filter((day) => day.some((p) => p.adoptable)).length;
 
   return (
     <div>

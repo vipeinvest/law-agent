@@ -39,7 +39,7 @@ export interface PlanDayView {
   absent: boolean;
 }
 
-export function DayList({ days, projects, recordMode, timeZone, locked, lockedMonths, today, userId, compact, plan }: { days: DayView[]; projects: Array<{ id: string; code: string; name: string; color: string | null }>; recordMode: 'full' | 'duration_only'; timeZone: string; locked?: boolean; /** 'YYYY-MM' of closed months, for lists that span two months */ lockedMonths?: string[]; today: string; userId?: string; compact?: boolean; plan?: Record<string, PlanDayView> }) {
+export function DayList({ days, projects, recordMode, timeZone, locked, lockedMonths, today, userId, compact, plan }: { days: DayView[]; projects: Array<{ id: string; code: string; name: string; color: string | null }>; recordMode: 'full' | 'duration_only'; timeZone: string; locked?: boolean; /** 'YYYY-MM' of closed months, for lists that span two months */ lockedMonths?: string[]; today: string; userId?: string; compact?: boolean; plan?: Record<string, PlanDayView[]> }) {
   const [editing, setEditing] = useState<EntryFormValue | null>(null);
   const toTime = (iso: string) => new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone }).format(new Date(iso));
 
@@ -49,7 +49,8 @@ export function DayList({ days, projects, recordMode, timeZone, locked, lockedMo
         const diff = balanceOf(d);
         const isToday = d.date === today;
         const isFuture = d.date > today;
-        const pl = plan?.[d.date];
+        const shifts = plan?.[d.date] ?? [];
+        const firstAdoptable = shifts.find((p) => p.adoptable); // its button takes over every shift that is over
         const dayLocked = locked || !!lockedMonths?.includes(d.date.slice(0, 7));
         return (
           <section key={d.date} className={clsx('card', compact ? 'p-3' : 'p-4', isToday && 'ring-2 ring-brand/30', !d.isWorkDay && !d.entries.length && 'opacity-75')} id={d.date}>
@@ -86,8 +87,8 @@ export function DayList({ days, projects, recordMode, timeZone, locked, lockedMo
                 )}
               </div>
             </header>
-            {pl && (
-              <div className={clsx('mt-2 flex items-center justify-between gap-2 rounded-lg px-3 py-1.5 text-xs', pl.adopted || pl.absent ? 'bg-gray-50 text-muted' : 'bg-brand-soft text-brand')} data-testid="plan-line">
+            {shifts.map((pl) => (
+              <div key={pl.start} className={clsx('mt-2 flex items-center justify-between gap-2 rounded-lg px-3 py-1.5 text-xs', pl.adopted || pl.absent ? 'bg-gray-50 text-muted' : 'bg-brand-soft text-brand')} data-testid="plan-line">
                 <span className="tabular-nums">
                   <span className="font-semibold">Plan</span> {pl.start} – {pl.end} · {LOCATION_LABELS[pl.location]}
                   {pl.breakMinutes > 0 && ` · Pause ${pl.breakMinutes} min`}
@@ -95,9 +96,9 @@ export function DayList({ days, projects, recordMode, timeZone, locked, lockedMo
                   {pl.adopted && ' · gebucht'}
                   {pl.absent && ' · entfällt (abwesend)'}
                 </span>
-                {pl.adoptable && !dayLocked && <PlanAdopt from={d.date} userId={userId} small label="Wie geplant" />}
+                {pl === firstAdoptable && !dayLocked && <PlanAdopt from={d.date} userId={userId} small label="Wie geplant" />}
               </div>
-            )}
+            ))}
             {d.entries.length > 0 && (
               <ul className="mt-2 divide-y divide-line">
                 {d.entries.map((e) => {

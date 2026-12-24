@@ -32,7 +32,7 @@ beforeEach(async () => {
 const entries = async () => (await b.db.query<{ id: string; source: string }>(`select id, source from zt_time_entries where user_id = $1 and deleted_at is null`, [u])).rows;
 const absent = (more: object = {}, as = u) => b.as(as).then(() => b.call(absences.POST, { body: { dateFrom: day, dateTo: day, type: 'sick', ...more } }));
 const take = () => b.as(u).then(() => b.call(adopt.POST, { body: { from: day, to: day } }));
-const plan = async () => (await planForDays(b.db, await b.org(), u, day, day, []))[day];
+const plan = async () => (await planForDays(b.db, await b.org(), u, day, day, []))[day][0];
 
 describe('days off', () => {
   it('a sick day is not booked, neither at night nor by the button', async () => {

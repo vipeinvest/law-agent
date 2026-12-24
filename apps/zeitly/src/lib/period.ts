@@ -7,7 +7,7 @@ import { audit } from './audit';
 import { inTx, lockUsers } from './locks';
 import { orgRules, userEmployment, type OrgRow, type UserRow } from './org';
 import { getPeriod, isFrozenStatus, listAbsences, listEntries, listProjects, PERIOD_COLS, toAbsence, toEntry, type PeriodRow, type ProjectRow } from './repo';
-import { listShifts, type ShiftRow } from './repo-v2';
+import { listPublishedShifts, type ShiftRow } from './repo-v2';
 import { changesSince, frozenEmployment, frozenProjects, monthKey, recordsFingerprint, restoreSummary, snapshotDifferences, type PeriodSnapshot, type PeriodTerms, type SnapshotDifference } from './snapshot';
 
 /** Who handed the month in: the employee (= confirmation) or a manager on their behalf; 'unknown' for old rows without a record. */
@@ -199,7 +199,6 @@ function termsToday(org: OrgRow, user: UserRow): PeriodTerms {
 export function plannedByDay(shifts: ShiftRow[]): Record<string, number> {
   const planned: Record<string, number> = {};
   for (const sh of shifts) {
-    if (sh.status !== 'published') continue;
     const [sh1, sm1] = sh.start_time.split(':').map(Number);
     const [eh1, em1] = sh.end_time.split(':').map(Number);
     let gross = eh1 * 60 + em1 - (sh1 * 60 + sm1);
@@ -215,7 +214,7 @@ export async function evaluateMonth(db: DbClient, org: OrgRow, user: UserRow, ye
   const { from, to } = monthRange(year, month);
   // the average over 17 weeks looks back further than everything else
   const since = addDays(from, opts.average === false ? -14 : -126);
-  const [entriesRows, absenceRows, shiftRows] = await Promise.all([listEntries(db, org.id, user.id, since, addDays(to, 7)), listAbsences(db, org.id, user.id, since, addDays(to, 7)), listShifts(db, org.id, addDays(from, -14), addDays(to, 7), user.id)]);
+  const [entriesRows, absenceRows, shiftRows] = await Promise.all([listEntries(db, org.id, user.id, since, addDays(to, 7)), listAbsences(db, org.id, user.id, since, addDays(to, 7)), listPublishedShifts(db, org.id, addDays(from, -14), addDays(to, 7), user.id)]);
   const plannedMinutes = plannedByDay(shiftRows);
   return evaluatePeriod({
     plannedMinutes,
