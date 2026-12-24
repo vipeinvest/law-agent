@@ -92,8 +92,8 @@ export async function insertFile(db: DbClient, f: { orgId: string; userId: strin
   );
   return rows[0];
 }
-export async function softDeleteFile(db: DbClient, orgId: string, id: string): Promise<void> {
-  await db.query(`update zt_files set deleted_at = now() where org_id = $1 and id = $2`, [orgId, id]);
+export async function deleteFile(db: DbClient, orgId: string, id: string): Promise<void> {
+  await db.query(`delete from zt_files where org_id = $1 and id = $2`, [orgId, id]);
 }
 
 // ---- profiles
@@ -111,6 +111,9 @@ export async function upsertProfile(db: DbClient, orgId: string, userId: string,
        completeness = coalesce($5, zt_employee_profiles.completeness),
        validation = coalesce($6::jsonb, zt_employee_profiles.validation),
        submitted_at = case when $7 then now() else zt_employee_profiles.submitted_at end,
+       reviewed_by = case when $7 then null else zt_employee_profiles.reviewed_by end, -- a new submission needs a new review
+       reviewed_at = case when $7 then null else zt_employee_profiles.reviewed_at end,
+       sent_to_payroll_at = case when $7 then null else zt_employee_profiles.sent_to_payroll_at end,
        updated_at = now()
      returning *`,
     [orgId, userId, patch.data == null ? null : JSON.stringify(patch.data), patch.consents == null ? null : JSON.stringify(patch.consents), patch.completeness ?? null, patch.validation == null ? null : JSON.stringify(patch.validation), !!patch.submitted],
@@ -120,9 +123,14 @@ export async function upsertProfile(db: DbClient, orgId: string, userId: string,
 
 // ---- onboarding tokens
 export async function createOnboarding(db: DbClient, orgId: string, userId: string, tokenHash: string, createdBy: string | null, days = 14): Promise<OnboardingRow> {
-  await db.query(`update zt_onboarding set status = 'cancelled' where org_id = $1 and user_id = $2 and status in ('sent','opened')`, [orgId, userId]);
+  await db.query(`update zt_onboarding set status = 'cancelled' where org_id = $1 and user_id = $2 and status <> 'cancelled'`, [orgId, userId]);
   const { rows } = await db.query<OnboardingRow>(`insert into zt_onboarding (org_id, user_id, token_hash, expires_at, created_by) values ($1,$2,$3, now() + ($4 || ' days')::interval, $5) returning id, org_id, user_id, status, expires_at, opened_at, submitted_at, created_at`, [orgId, userId, tokenHash, String(days), createdBy]);
   return rows[0];
+}
+/** Ends links that are not submitted yet; returns how many there were. */
+export async function cancelOnboarding(db: DbClient, orgId: string, userId: string): Promise<number> {
+  const { rows } = await db.query(`update zt_onboarding set status = 'cancelled' where org_id = $1 and user_id = $2 and status in ('sent','opened') returning id`, [orgId, userId]);
+  return rows.length;
 }
 export async function getOnboardingByHash(db: DbClient, tokenHash: string): Promise<OnboardingRow | null> {
   const { rows } = await db.query<OnboardingRow>(`select id, org_id, user_id, status, expires_at, opened_at, submitted_at, created_at from zt_onboarding where token_hash = $1`, [tokenHash]);
@@ -133,7 +141,7 @@ export async function latestOnboarding(db: DbClient, orgId: string, userId: stri
   return rows[0] ?? null;
 }
 export async function setOnboardingStatus(db: DbClient, id: string, status: OnboardingRow['status']): Promise<void> {
-  await db.query(`update zt_onboarding set status = $2, opened_at = case when $2 = 'opened' and opened_at is null then now() else opened_at end, submitted_at = case when $2 = 'submitted' then now() else submitted_at end where id = $1`, [id, status]);
+  await db.query(`update zt_onboarding set status = $2, opened_at = case when $2 = 'opened' and opened_at is null then now() else opened_at end, submitted_at = case when $2 = 'submitted' then now() else submitted_at end where id = $1 and case $2 when 'opened' then status = 'sent' when 'expired' then status in ('sent','opened') else true end`, [id, status]);
 }
 export async function onboardingOverview(db: DbClient, orgId: string): Promise<Array<{ user_id: string; status: string | null; completeness: number | null; submitted_at: string | null; reviewed_at: string | null; sent_to_payroll_at: string | null; expires_at: string | null }>> {
   const { rows } = await db.query<{ user_id: string; status: string | null; completeness: number | null; submitted_at: string | null; reviewed_at: string | null; sent_to_payroll_at: string | null; expires_at: string | null }>(

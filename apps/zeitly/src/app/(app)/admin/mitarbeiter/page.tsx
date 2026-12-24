@@ -58,9 +58,11 @@ export default async function EmployeesPage() {
                       const o = ob.find((x) => x.user_id === u.id);
                       if (u.role === 'payroll') return <span className="text-muted">–</span>;
                       if (!o?.status) return <Link href={`/admin/mitarbeiter/${u.id}?tab=onboarding`} className="underline text-muted">nicht gestartet</Link>;
+                      if (o.submitted_at && (o.status === 'sent' || o.status === 'opened')) return <Badge tone="amber">wieder geöffnet</Badge>;
                       if (o.sent_to_payroll_at) return <Badge tone="green">an LV gesendet</Badge>;
                       if (o.reviewed_at) return <Badge tone="green">geprüft</Badge>;
                       if (o.status === 'submitted') return <Link href={`/admin/mitarbeiter/${u.id}?tab=onboarding`}><Badge tone="blue">eingereicht – prüfen</Badge></Link>;
+                      if (o.status === 'cancelled') return <Badge tone="gray">Link gesperrt</Badge>;
                       if (o.status === 'expired') return <Badge tone="red">Link abgelaufen</Badge>;
                       return <Badge tone="amber">{o.status === 'opened' ? `offen (${o.completeness ?? 0} %)` : 'Link gesendet'}</Badge>;
                     })()}</td>

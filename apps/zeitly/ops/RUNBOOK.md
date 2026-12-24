@@ -98,7 +98,8 @@ ssh root@<traefik-vps> 'cd /opt/zeitly && ./ops/deploy.sh'
 ## 7. Datenschutz-Automatik
 
 - Housekeeping täglich (Cron-Sidecar 03:45 → `POST /api/internal/housekeeping`): Login-Codes > 24 h, Sitzungen > 90 Tage, Mail-Log > 1 Jahr, Import-Jobs > 1 Jahr; außerdem **Auto-Übernahme Dienstplan** für Personen mit „automatisch übernehmen“ (veröffentlichte Schichten der letzten 7 Tage ohne Buchung → Ist-Buchung Quelle `plan`, protokolliert als `plan.auto_adopt`).
-- Onboarding-Dokumente (Ausweisfotos usw.) liegen als bytea in `zt_files` (max. 8 MB, SHA-256) – Löschung über den Löschlauf bzw. beim Löschen der Person (cascade). Zugriff nur für Admin/Inhaber und die Person selbst über den Fragebogen-Link.
+- Onboarding-Dokumente (Ausweisfotos usw.) liegen als bytea in `zt_files` (max. 8 MB, SHA-256) – Zugriff nur für Admin/Inhaber und die angemeldete Person selbst. Entfernt die Person eine Datei im Fragebogen, wird sie sofort gelöscht; ältere, nur als gelöscht markierte Dateien räumt das Housekeeping ab.
+- Fragebogen-Link: 14 Tage gültig, nur bis zum Absenden bearbeitbar. Danach zeigt er nur noch „Danke“ (keine Angaben, keine Uploads). Ein neuer Link oder das Deaktivieren der Person beendet alte Links. Admin → Mitarbeiter → Person → Onboarding: „Link sperren“ zieht einen offenen Link zurück, „Wieder öffnen“ schickt nach dem Absenden einen neuen Link mit den bisherigen Angaben (danach neu prüfen).
 - Jährlicher Löschlauf (7 Jahre nach Jahresende, § 132 BAO): Einstellungen → „Aufbewahrung & Löschlauf" (nur Inhaber:in), mit Vorschau und Protokolleintrag.
 - Datenauskunft/Export je Mitarbeiter:in: Profil → „Meine Aufzeichnungen" (§ 26 Abs 8 AZG, Art. 15/20 DSGVO).
 

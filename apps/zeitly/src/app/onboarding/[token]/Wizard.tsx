@@ -83,6 +83,7 @@ export function OnboardingWizard({ token }: { token: string }) {
       })
       .then((c: Ctx) => {
         setCtx(c);
+        if (c.status === 'submitted' || c.status === 'reviewed') return setDone(true); // the closed link carries no personal data
         const d: Data = { person: {}, contact: { country: 'Österreich' }, bank: {}, tax: { children: [], avabRequested: false, pendlerrechnerDone: false, otherEmployment: false }, employment: { firstJobInAustria: false }, ...c.data };
         // prefill from the user record
         const [first, ...rest] = (c.user.name || '').split(' ');
@@ -92,7 +93,6 @@ export function OnboardingWizard({ token }: { token: string }) {
         d.employment.startDate ??= emp.startDate;
         d.employment.weeklyHours ??= emp.weeklyMinutes ? Number(emp.weeklyMinutes) / 60 : undefined;
         setData(d);
-        if (c.status === 'submitted' || c.status === 'reviewed') setDone(true);
       })
       .catch((e) => setError(e.message));
   }, [base]);
@@ -169,7 +169,8 @@ export function OnboardingWizard({ token }: { token: string }) {
     }
   }
   async function removeFile(id: string) {
-    await fetch(`${base}/file?id=${id}`, { method: 'DELETE' });
+    const r = await fetch(`${base}/file?id=${id}`, { method: 'DELETE' });
+    if (!r.ok) return setError((await r.json().catch(() => ({}))).error || 'Entfernen fehlgeschlagen');
     setCtx((c) => (c ? { ...c, files: c.files.filter((f) => f.id !== id) } : c));
   }
 
@@ -201,8 +202,8 @@ export function OnboardingWizard({ token }: { token: string }) {
         <div className="mx-auto w-14 h-14 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center mb-3">
           <Check className="w-7 h-7" />
         </div>
-        <h1 className="text-xl font-bold">Danke, {ctx.user.name.split(' ')[0]}!</h1>
-        <p className="text-sm text-muted mt-2">Deine Angaben sind bei {ctx.org.name} eingegangen. Du bekommst in Kürze eine E-Mail mit deinem Zugang zur Zeiterfassung {ctx.org.appName}. Falls noch etwas fehlt, meldet sich die Personalverwaltung bei dir.</p>
+        <h1 className="text-xl font-bold">Danke{ctx.user ? `, ${ctx.user.name.split(' ')[0]}` : ''}!</h1>
+        <p className="text-sm text-muted mt-2">Deine Angaben sind bei {ctx.org.name} eingegangen. Du bekommst in Kürze eine E-Mail mit deinem Zugang zur Zeiterfassung {ctx.org.appName}. Falls noch etwas fehlt, meldet sich die Personalverwaltung bei dir. Dieser Link ist jetzt geschlossen.</p>
         <a href={`/login`} className="btn-primary mt-5">
           Zur Zeiterfassung anmelden
         </a>

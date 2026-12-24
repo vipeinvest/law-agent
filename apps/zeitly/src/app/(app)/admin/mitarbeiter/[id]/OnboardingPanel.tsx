@@ -1,7 +1,7 @@
 'use client';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { ExternalLink, FileDown, Mail, Send, ShieldCheck } from 'lucide-react';
+import { ExternalLink, FileDown, Lock, Mail, RotateCcw, Send, ShieldCheck } from 'lucide-react';
 import { Badge, Spinner } from '@/components/ui';
 import { DOC_LABELS, type DocKind } from '@/domain/onboarding';
 
@@ -36,12 +36,16 @@ export function OnboardingPanel({ userId, userName, payrollEmail, onboarding, pr
     setBusy(null);
     if (!r.ok) return setMsg({ ok: false, text: d.error || 'Fehler' });
     if (action === 'invite') setMsg({ ok: true, text: `Fragebogen-Link gesendet (gültig bis ${new Date(d.expiresAt).toLocaleDateString('de-AT')}).` });
+    if (action === 'reopen') setMsg({ ok: true, text: `Fragebogen wieder geöffnet. Neuer Link gesendet (gültig bis ${new Date(d.expiresAt).toLocaleDateString('de-AT')}).` });
+    if (action === 'revoke') setMsg({ ok: true, text: 'Link gesperrt.' });
     if (action === 'review') setMsg({ ok: true, text: 'Als geprüft markiert.' });
     if (action === 'send_payroll') setMsg({ ok: true, text: `Personalstammblatt + ÖGK-Mindestangaben an ${d.to} gesendet.${d.preview ? ' (Demo: nur protokolliert)' : ''}` });
     router.refresh();
   }
 
-  const status = profile?.sentToPayrollAt ? 'an LV gesendet' : profile?.reviewedAt ? 'geprüft' : onboarding?.status === 'submitted' ? 'eingereicht' : onboarding ? onboarding.status === 'opened' ? 'in Bearbeitung' : onboarding.status === 'expired' ? 'Link abgelaufen' : 'Link gesendet' : 'nicht gestartet';
+  const linkOpen = onboarding?.status === 'sent' || onboarding?.status === 'opened';
+  const submitted = onboarding?.status === 'submitted' || onboarding?.status === 'reviewed';
+  const status = linkOpen && profile?.submittedAt ? 'wieder geöffnet' : profile?.sentToPayrollAt ? 'an LV gesendet' : profile?.reviewedAt ? 'geprüft' : onboarding?.status === 'submitted' ? 'eingereicht' : onboarding ? onboarding.status === 'opened' ? 'in Bearbeitung' : onboarding.status === 'expired' ? 'Link abgelaufen' : onboarding.status === 'cancelled' ? 'Link gesperrt' : 'Link gesendet' : 'nicht gestartet';
   const entries = profile ? Object.entries(profile.data).flatMap(([g, fields]) => Object.entries(fields || {}).map(([k, v]) => [`${g}.${k}`, v] as const)) : [];
 
   return (
@@ -57,9 +61,20 @@ export function OnboardingPanel({ userId, userName, payrollEmail, onboarding, pr
             </div>
           </div>
           <div className="flex flex-wrap gap-2">
-            <button className="btn-secondary btn-sm" onClick={() => act('invite')} disabled={busy !== null}>
-              {busy === 'invite' ? <Spinner /> : <Send className="w-4 h-4" />} {onboarding ? 'Link erneut senden' : 'Fragebogen senden'}
-            </button>
+            {submitted ? (
+              <button className="btn-secondary btn-sm" onClick={() => confirm(`Fragebogen wieder öffnen? ${userName} bekommt einen neuen Link und kann die Angaben ändern.`) && act('reopen')} disabled={busy !== null} data-testid="onb-reopen">
+                {busy === 'reopen' ? <Spinner /> : <RotateCcw className="w-4 h-4" />} Wieder öffnen
+              </button>
+            ) : (
+              <button className="btn-secondary btn-sm" onClick={() => act('invite')} disabled={busy !== null}>
+                {busy === 'invite' ? <Spinner /> : <Send className="w-4 h-4" />} {onboarding ? 'Link erneut senden' : 'Fragebogen senden'}
+              </button>
+            )}
+            {linkOpen && (
+              <button className="btn-ghost btn-sm border border-line" onClick={() => act('revoke')} disabled={busy !== null} data-testid="onb-revoke">
+                {busy === 'revoke' ? <Spinner /> : <Lock className="w-4 h-4" />} Link sperren
+              </button>
+            )}
             {profile && (
               <a className="btn-ghost btn-sm border border-line" href={`/api/admin/onboarding?userId=${userId}`} onClick={(e) => { e.preventDefault(); window.open('', '_blank'); }} hidden>
                 PDF
@@ -98,7 +113,7 @@ export function OnboardingPanel({ userId, userName, payrollEmail, onboarding, pr
                   <ShieldCheck className="w-4 h-4" /> Als geprüft markieren
                 </button>
               )}
-              {onboarding?.status === 'submitted' || profile.submittedAt ? (
+              {profile.submittedAt && !linkOpen ? (
                 <div className="flex gap-2 items-end">
                   <div>
                     <label className="label">Lohnverrechnung</label>

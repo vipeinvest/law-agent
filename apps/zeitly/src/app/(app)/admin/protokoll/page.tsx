@@ -27,6 +27,8 @@ const ACTION_LABELS: Record<string, string> = {
   'period.export': 'Monat exportiert',
   'user.create': 'Mitarbeiter angelegt',
   'user.update': 'Mitarbeiter geändert',
+  'onboarding.reopen': 'Fragebogen wieder geöffnet',
+  'onboarding.revoke': 'Fragebogen-Link gesperrt',
   'project.create': 'Projekt angelegt',
   'project.update': 'Projekt geändert',
   'org.update': 'Einstellungen geändert',
