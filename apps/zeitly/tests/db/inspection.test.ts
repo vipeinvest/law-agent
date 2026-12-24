@@ -118,7 +118,7 @@ describe('nothing that happened is left out', () => {
     await raw(lukas, '2026-10-31', '2026-10-31T21:00:00Z', '2026-11-01T05:00:00Z');
     const { text } = await pdfOf(owner, 'from=2026-11&to=2026-11');
     expect(text).toContain('Arbeit an Sonn- und Feiertagen (§ 25 ARG): 1 Buchung');
-    expect(text).toContain('Nicht enthalten, weil am Vortag begonnen: 31.10.2026, 22:00 bis 06:00.');
+    expect(text).toContain('Nicht enthalten, weil vor dem Zeitraum begonnen: 31.10.2026, 22:00 bis 06:00.');
     expect(specialWork(await load('2026-11', '2026-11')).map((w) => [w.date, w.day, w.name])).toEqual([['2026-11-01', 'Allerheiligen, Sonntag', 'Lukas Eigen']]);
     // the team of somebody else stays out
     expect(specialWork(await load('2026-11', '2026-11', [manuela]))).toEqual([]);
@@ -138,6 +138,56 @@ describe('nothing that happened is left out', () => {
     const f = (id: string) => findingsOf(i.people.find((p) => p.user.id === id)!);
     expect(f(lukas).unfinished).toEqual([]);
     expect(f(nina).unfinished).toEqual(['2026-11-30']);
+  });
+
+  it('the last night of somebody who left is named even without a sheet', async () => {
+    await b.db.query(`update zt_users set active = false, employment = employment || '{"endDate":"2026-11-30"}' where id = $1`, [lukas]);
+    await raw(lukas, '2026-11-30', '2026-11-30T21:00:00Z', '2026-12-01T05:00:00Z');
+    const line = 'Lukas Eigen: Nicht enthalten, weil vor dem Zeitraum begonnen: 30.11.2026, 22:00 bis 06:00.';
+    for (const q of ['', `&userId=${lukas}`]) {
+      const flat = (await pdfOf(owner, `from=2026-12&to=2026-12${q}`)).text.replace(/\s+/g, ' ');
+      expect(flat).toContain(line);
+      expect(flat).toContain(q ? '1 Person: ausgewählte' : '3 Personen: alle');
+    }
+    const { rows } = await b.db.query<{ after: { users: string[] } }>(`select after from zt_audit_log where action = 'export.inspection' order by id desc limit 1`);
+    expect(rows[0].after.users).toEqual([lukas]);
+  });
+
+  it('it does not stand on the sheet of a later month', async () => {
+    await b.db.query(`update zt_users set employment = employment || '{"recordsTime":false}' where id = $1`, [lukas]);
+    await raw(lukas, '2026-10-31', '2026-10-31T21:00:00Z', '2026-11-01T05:00:00Z');
+    await b.entry(lukas, '2026-12-01', '08:00', '12:00');
+    const { text } = await pdfOf(owner, `from=2026-11&to=2026-12&userId=${lukas}`);
+    expect(text.match(/Nicht enthalten, weil/g)).toHaveLength(1);
+    expect(text.indexOf('Nicht enthalten, weil')).toBeLessThan(text.indexOf('Lukas Eigen, Dezember 2026'));
+  });
+
+  it('a clock that runs since the evening before is named, on a holiday too', async () => {
+    vi.setSystemTime(new Date('2026-11-01T02:00:00Z'));
+    try {
+      await b.db.query(`insert into zt_timers (user_id, org_id, started_at) values ($1,$2,'2026-10-31T21:00:00Z')`, [lukas, b.orgId]);
+      const { text } = await pdfOf(owner, `from=2026-11&to=2026-11&userId=${lukas}`);
+      expect(text).toContain('Nicht enthalten, weil vor dem Zeitraum begonnen: 31.10.2026, 22:00, Ende offen.');
+      expect(text).toContain('Arbeit an Sonn- und Feiertagen (§ 25 ARG): 1 Buchung');
+      for (const from of ['2026-10', '2026-11']) expect(specialWork(await load(from, '2026-11')).map((w) => w.day)).toEqual(['Allerheiligen, Sonntag']);
+    } finally {
+      vi.setSystemTime(new Date('2026-12-02T09:00:00Z'));
+    }
+  });
+
+  it('a running clock with breaks of which not all have times shows their length', async () => {
+    await b.db.query(`insert into zt_timers (user_id, org_id, started_at, breaks, break_minutes) values ($1,$2,'2026-12-02T05:00:00Z',$3,45)`, [lukas, b.orgId, JSON.stringify([{ start: '2026-12-02T08:00:00.000Z', end: '2026-12-02T08:15:00.000Z' }])]);
+    const { text } = await pdfOf(owner, `from=2026-12&to=2026-12&userId=${lukas}`);
+    expect(text).toContain('45 min');
+    expect(text).not.toContain('09:00–09:15');
+  });
+
+  it('a day with more bookings than fit on a page goes on', async () => {
+    const minute = (m: number) => new Date(Date.UTC(2026, 9, 5, 4, m)).toISOString();
+    for (let k = 0; k < 90; k++) await raw(lukas, '2026-10-05', minute(k * 10), minute(k * 10 + 5));
+    const { text } = await pdfOf(owner, `from=2026-10&to=2026-10&userId=${lukas}`);
+    for (let k = 0; k < 90; k++) expect(text).toContain(new Date(Date.UTC(2026, 9, 5, 6, k * 10)).toISOString().slice(11, 16));
+    expect(text).toContain('7:30');
   });
 
   it('a sheet names the contract of its month', async () => {

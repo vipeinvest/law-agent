@@ -24,7 +24,7 @@ export const GET = handler(async (req) => {
   const inspection = await loadInspection(db, s, q.data, q.data.userId);
   if (!inspection.people.length && !inspection.before.length) return fail(404, 'In diesem Zeitraum gibt es keine Aufzeichnungen.');
   const pdf = await buildInspectionPdf(s.org, inspection, s.user.name);
-  await audit(db, { id: s.user.id, email: s.user.email, ip: clientIp() }, s.org.id, 'export.inspection', 'period', null, null, { from: inspection.from, to: inspection.to, users: inspection.people.map((p) => p.user.id) });
+  await audit(db, { id: s.user.id, email: s.user.email, ip: clientIp() }, s.org.id, 'export.inspection', 'period', null, null, { from: inspection.from, to: inspection.to, users: [...new Set([...inspection.people.map((p) => p.user.id), ...inspection.before.map((b) => b.userId)])] });
   const name = `Pruefmappe_${fileSafe(s.org.name)}_${inspection.from}_bis_${inspection.to}.pdf`;
   return new Response(Buffer.from(pdf), { headers: { 'content-type': 'application/pdf', 'content-disposition': `attachment; filename="${name}"`, 'cache-control': 'no-store' } });
 });

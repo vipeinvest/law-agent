@@ -1,6 +1,6 @@
 import 'server-only';
 import type { DbClient } from '@/db/client';
-import { breakWithoutTimes } from '@/domain/breaks';
+import { breakSum, breakWithoutTimes } from '@/domain/breaks';
 import { contractsBetween } from '@/domain/contract';
 import { statutoryHolidaysAT, yearsInRange } from '@/domain/holidays';
 import { addDays, isoWeekday, localDateTimeToInstant, monthRange, toISODate } from '@/domain/time';
@@ -27,7 +27,7 @@ export interface InspectionPerson {
   /** Runs now; its booking is among the others, without an end. */
   clock: TimerRow | null;
 }
-/** Work that began on the day before the first month and ended in it: it stands in the month before. */
+/** Work that began before the first month and went on in it, or still does: it stands in the month before. */
 export interface CarriedOver {
   userId: string;
   name: string;
@@ -111,9 +111,11 @@ export async function loadInspection(db: DbClient, s: Session, r: InspectionRang
 
 const CLOCK = 'clock';
 /** The running clock as a booking without an end: the beginning is on record already. */
+const clockEntry = (c: TimerRow, date: ISODate): TimeEntry => ({ id: CLOCK, userId: c.user_id, date, startAt: new Date(c.started_at).toISOString(), endAt: null, breakMinutes: c.break_minutes, breaks: breakSum(c.breaks) === c.break_minutes ? c.breaks : null, durationMinutes: null, type: c.type, location: c.location, projectId: c.project_id, note: null, source: 'timer', status: 'open' });
+
 function withClock(e: EvaluatedPeriod, c: TimerRow): EvaluatedPeriod {
   const date = toISODate(c.started_at, e.org.time_zone);
-  const entry: TimeEntry = { id: CLOCK, userId: c.user_id, date, startAt: new Date(c.started_at).toISOString(), endAt: null, breakMinutes: c.break_minutes, breaks: c.breaks, durationMinutes: null, type: c.type, location: c.location, projectId: c.project_id, note: null, source: 'timer', status: 'open' };
+  const entry = clockEntry(c, date);
   return { ...e, summary: { ...e.summary, days: e.summary.days.map((d) => (d.date === date ? { ...d, entries: [...d.entries, entry] } : d)) } };
 }
 
@@ -121,10 +123,13 @@ async function carriedOver(db: DbClient, s: Session, r: InspectionRange, chosen:
   const tz = s.org.time_zone;
   const first = `${r.from}-01`;
   const day = addDays(first, -1);
+  const moment = localDateTimeToInstant(first, '00:00', tz);
   const users = (await peopleBetween(db, s, day, first)).filter(chosen);
-  const rows = await listEntriesOver(db, s.org.id, users.map((u) => u.id), day, localDateTimeToInstant(first, '00:00', tz));
-  const projects = rows.length ? await listProjects(db, s.org.id, false) : [];
-  return rows.map((x) => ({ userId: x.user_id, name: users.find((u) => u.id === x.user_id)!.name, entry: toEntry(x), work: projects.find((p) => p.id === x.project_id)?.name ?? null, travelCounts: orgRules(s.org).travelCountsAsWork, timeZone: tz }));
+  const rows = await listEntriesOver(db, s.org.id, users.map((u) => u.id), day, moment);
+  const { rows: clocks } = await db.query<TimerRow>(`select * from zt_timers where org_id = $1 and user_id = any($2::uuid[]) and started_at < $3 order by started_at`, [s.org.id, users.map((u) => u.id), moment]);
+  const found = [...rows.map((x) => ({ userId: x.user_id, projectId: x.project_id, entry: toEntry(x) })), ...clocks.map((c) => ({ userId: c.user_id, projectId: c.project_id, entry: clockEntry(c, toISODate(c.started_at, tz)) }))];
+  const projects = found.length ? await listProjects(db, s.org.id, false) : [];
+  return found.map(({ userId, projectId, entry }) => ({ userId, name: users.find((u) => u.id === userId)!.name, entry, work: projects.find((p) => p.id === projectId)?.name ?? null, travelCounts: orgRules(s.org).travelCountsAsWork, timeZone: tz }));
 }
 
 /** What somebody should look at before the records are handed over. */
@@ -167,6 +172,9 @@ export function modelsOf(months: EvaluatedPeriod[]): string[] {
   return [...new Set(models)];
 }
 
+/** What began before the period and has no sheet of its first month to be named on. */
+export const withoutSheet = (i: Inspection): CarriedOver[] => i.before.filter((b) => !i.people.some((p) => p.user.id === b.userId && monthKey(p.months[0].summary.year, p.months[0].summary.month) === i.from));
+
 /** Papers that belong to the records but are not kept in Fairhours, as far as the settings call for them. */
 export function papersOf(s: Session, i: Inspection): string[] {
   const months = i.people.flatMap((p) => p.months);
@@ -200,7 +208,8 @@ export function specialWork(i: Inspection): SpecialWork[] {
   const out: SpecialWork[] = [];
   const add = (name: string, entry: TimeEntry, project: string | null, tz: string, travelCounts: boolean) => {
     if (entry.type === 'oncall') return;
-    const last = entry.endAt ? toISODate(new Date(new Date(entry.endAt).getTime() - 1), tz) : entry.date;
+    const running = entry.id === CLOCK && !isForgotten({ started_at: entry.startAt!, type: entry.type });
+    const last = entry.endAt ? toISODate(new Date(new Date(entry.endAt).getTime() - 1), tz) : running ? toISODate(new Date(), tz) : entry.date;
     const days: Array<[ISODate, string]> = [];
     for (let date = entry.date < first ? first : entry.date; date <= last; date = addDays(date, 1)) {
       const day = [holidays.get(date), isoWeekday(date) === 7 && 'Sonntag'].filter(Boolean).join(', ');

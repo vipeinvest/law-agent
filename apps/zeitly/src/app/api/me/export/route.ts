@@ -7,6 +7,7 @@ import { breakKey, breakTimes } from '@/domain/breaks';
 import type { Break } from '@/domain/types';
 import { fileSafe } from '@/lib/export/common';
 import { correctionText, listCorrections } from '@/lib/correction-store';
+import { withKnownBreaks, type EntryRow } from '@/lib/repo';
 import { listVacationBookings } from '@/lib/vacation';
 import { fmtDate, LOCATION_LABELS, TYPE_LABELS, ABSENCE_LABELS, CORRECTION_LABELS } from '@/lib/format';
 
@@ -18,8 +19,8 @@ export const GET = handler(async (req) => {
   if (!s) return unauthorized();
   const format = new URL(req.url).searchParams.get('format') === 'json' ? 'json' : 'xlsx';
   const db = await getDb();
-  const [entries, absences, periods, logins, auditRows, vacation, corrections] = await Promise.all([
-    db.query(`select date, start_at, end_at, break_minutes, breaks, duration_minutes, type, location, project_id, note, source, status, created_at, updated_at from zt_time_entries where org_id = $2 and user_id = $1 and deleted_at is null order by date, start_at`, [s.user.id, s.org.id]),
+  const [booked, absences, periods, logins, auditRows, vacation, corrections] = await Promise.all([
+    db.query<Pick<EntryRow, 'breaks' | 'break_minutes' | 'start_at' | 'end_at'>>(`select date, start_at, end_at, break_minutes, breaks, duration_minutes, type, location, project_id, note, source, status, created_at, updated_at from zt_time_entries where org_id = $2 and user_id = $1 and deleted_at is null order by date, start_at`, [s.user.id, s.org.id]),
     db.query(`select date_from, date_to, type, half_day, note, status, created_at, decided_at from zt_absences where org_id = $2 and user_id = $1 and deleted_at is null order by date_from`, [s.user.id, s.org.id]),
     db.query(`select year, month, status, submitted_at, approved_at, balance_start, balance_end, employee_note from zt_periods where org_id = $2 and user_id = $1 order by year, month`, [s.user.id, s.org.id]),
     db.query(`select created_at, last_seen_at, ip, user_agent from zt_sessions where user_id = $1 order by created_at desc limit 100`, [s.user.id]),
@@ -27,6 +28,7 @@ export const GET = handler(async (req) => {
     listVacationBookings(db, s.org.id, [s.user.id]),
     listCorrections(db, s.org.id, [s.user.id]),
   ]);
+  const entries = { rows: booked.rows.map(withKnownBreaks) };
   await audit(db, { id: s.user.id, email: s.user.email, ip: clientIp() }, s.org.id, 'me.export', 'user', s.user.id, null, { format });
   const profile = { id: s.user.id, name: s.user.name, email: s.user.email, role: s.user.role, personnel_no: s.user.personnel_no, employment: s.user.employment, created_at: s.user.created_at, last_login_at: s.user.last_login_at, consent_at: s.user.consent_at, organisation: { name: s.org.name, legal_name: s.org.legal_name, address: s.org.address } };
   if (format === 'json') {
@@ -38,7 +40,7 @@ export const GET = handler(async (req) => {
   w1.columns = ['Datum', 'Beginn', 'Ende', 'Pause min', 'Pause von–bis', 'Dauer min', 'Art', 'Ort', 'Notiz', 'Quelle', 'Status'].map((h) => ({ header: h, width: 14 }));
   const tz = s.org.time_zone;
   const t = (v: unknown) => (v ? new Intl.DateTimeFormat('de-AT', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: tz }).format(new Date(String(v))) : '');
-  for (const r of entries.rows as Record<string, unknown>[]) w1.addRow([fmtDate(String(r.date)), t(r.start_at), t(r.end_at), r.break_minutes, breakKey(breakTimes(r.breaks as Break[] | null, tz)), r.duration_minutes ?? '', TYPE_LABELS[String(r.type)], LOCATION_LABELS[String(r.location)], r.note ?? '', r.source, r.status]);
+  for (const r of entries.rows as unknown as Record<string, unknown>[]) w1.addRow([fmtDate(String(r.date)), t(r.start_at), t(r.end_at), r.break_minutes, breakKey(breakTimes(r.breaks as Break[] | null, tz)), r.duration_minutes ?? '', TYPE_LABELS[String(r.type)], LOCATION_LABELS[String(r.location)], r.note ?? '', r.source, r.status]);
   const w2 = wb.addWorksheet('Abwesenheiten');
   w2.columns = ['Von', 'Bis', 'Art', 'Halber Tag', 'Status', 'Notiz'].map((h) => ({ header: h, width: 16 }));
   for (const r of absences.rows as Record<string, unknown>[]) w2.addRow([fmtDate(String(r.date_from)), fmtDate(String(r.date_to)), ABSENCE_LABELS[String(r.type)], r.half_day ? 'ja' : '', r.status, r.note ?? '']);

@@ -7,6 +7,7 @@ import * as one from '@/app/api/corrections/[id]/route';
 import * as corrections from '@/app/api/corrections/route';
 import * as entryById from '@/app/api/entries/[id]/route';
 import * as entries from '@/app/api/entries/route';
+import * as me from '@/app/api/me/export/route';
 import * as journal from '@/app/api/export/journal/route';
 import * as periods from '@/app/api/periods/route';
 import * as timer from '@/app/api/timer/route';
@@ -79,6 +80,24 @@ describe('clocks that do not agree', () => {
   it('times and length say the same, whatever the seconds', async () => {
     for (const [a, t] of [['start', '07:00:40'], ['break_start', '11:00:20'], ['break_end', '11:15:55'], ['break_start', '13:00:10'], ['break_end', '13:15:50'], ['stop', '15:30:00']]) await act2(a, t);
     expect(await rows()).toMatchObject([{ break_minutes: 30, breaks: [{ start: at('11:00'), end: at('11:15') }, { start: at('13:00'), end: at('13:15') }] }]);
+  });
+  it('a clock that was nothing but a break keeps its time', async () => {
+    for (const [a, t] of [['start', '07:00:50'], ['break_start', '07:00:55'], ['stop', '07:30:05']]) await act2(a, t);
+    expect(await rows()).toMatchObject([{ break_minutes: 30, breaks: [{ start: at('07:00'), end: at('07:30') }] }]);
+  });
+  it('many short breaks stay editable', async () => {
+    await act('start', '07:00');
+    const minute = (m: number) => `${String(8 + Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+    for (let i = 0; i < 9; i++) {
+      await act('break_start', minute(i * 10));
+      await act('break_end', minute(i * 10 + 2));
+    }
+    await act('stop', '12:00');
+    const [row] = await rows();
+    const list = (row.breaks as Array<{ start: string; end: string }>).map((x) => ({ start: `${String(+x.start.slice(11, 13) + 1).padStart(2, '0')}${x.start.slice(13, 16)}`, end: `${String(+x.end.slice(11, 13) + 1).padStart(2, '0')}${x.end.slice(13, 16)}` }));
+    expect(list).toHaveLength(9);
+    expect((await patch(row.id, { start: '08:00', end: '13:00', breakMinutes: row.break_minutes, breaks: list, note: 'Lager' })).status).toBe(200);
+    expect((await rows())[0].breaks).toHaveLength(9);
   });
   it('a break begins neither before the work nor during the one before', async () => {
     for (const [a, t] of [['start', '07:00:00'], ['break_start', '06:30:00'], ['break_end', '07:10:00'], ['break_start', '07:05:00'], ['break_end', '07:20:00'], ['stop', '12:00:00']]) await act2(a, t);
@@ -160,6 +179,21 @@ describe('times that do not match the booking', () => {
     expect((await getEntry(b.db, b.orgId, id))!).toMatchObject({ break_minutes: 15, breaks: null });
     await b.db.query(`update zt_time_entries set break_minutes = 30, start_at = $2 where id = $1`, [id, at('12:00')]);
     expect((await listEntries(b.db, b.orgId, u, '2026-12-01', '2026-12-01'))[0]).toMatchObject({ break_minutes: 30, breaks: null });
+  });
+  it('the personal copy of the data does not show them either', async () => {
+    const id = (await book({ breaks: [{ start: '12:00', end: '12:30' }] })).body.entry.id;
+    const own = async () => (await b.call(me.GET, { url: '/api/me/export?format=json' })).body.time_entries[0];
+    expect((await own()).breaks).toHaveLength(1);
+    await b.db.query(`update zt_time_entries set break_minutes = 10 where id = $1`, [id]);
+    expect(await own()).toMatchObject({ break_minutes: 10, breaks: null });
+  });
+  it('a break in the night in autumn is as long as the clock on the wall says', async () => {
+    vi.setSystemTime(new Date('2026-10-26T12:00:00Z'));
+    for (const [start, end, minutes] of [['01:30', '02:00', 30], ['01:50', '02:20', 30], ['02:10', '02:40', 30], ['02:50', '03:10', 20]] as const) {
+      const r = await b.call(entries.POST, { body: { date: '2026-10-24', start: '22:00', end: '06:00', breaks: [{ start, end }] } });
+      expect(r.body.entry.break_minutes, start).toBe(minutes);
+      await b.db.query(`delete from zt_time_entries where user_id = $1`, [u]);
+    }
   });
   it('the second 02:10 of the night in autumn stays the second', async () => {
     const breaks = [{ start: '2026-10-25T00:10:00.000Z', end: '2026-10-25T00:40:00.000Z' }];

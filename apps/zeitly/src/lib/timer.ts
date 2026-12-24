@@ -119,7 +119,7 @@ export async function stopTimer(db: DbClient, s: Session, actor: AuditActor, at?
     const taken = t.break_started_at ? [...t.breaks, clockedBreak(t.break_started_at, endAt)] : t.breaks;
     // a clock from before the times were kept has minutes only
     const breaks = breakSum(t.breaks) === t.break_minutes ? breaksUntil(taken, endAt) : null;
-    const breakMinutes = Math.min(breaks ? breakSum(breaks) : t.break_minutes + (t.break_started_at ? Math.max(0, minutesBetween(t.break_started_at, endAt)) : 0), minutesBetween(t.started_at, endAt));
+    const breakMinutes = Math.min(breaks ? breakSum(breaks) : t.break_minutes + (t.break_started_at ? Math.max(0, minutesBetween(t.break_started_at, endAt)) : 0), breakSum([clockedBreak(t.started_at, endAt)]));
     const own = finalNote !== undefined ? finalNote : t.note;
     // the person sees in the booking who entered the end
     const entered = by && `Ende eingetragen von ${s.user.name}: ${by.reason}`;

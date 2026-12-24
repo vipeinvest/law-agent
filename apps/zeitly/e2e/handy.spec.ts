@@ -1008,6 +1008,31 @@ test('breaks with times, and the folder for an inspection', async ({ page, brows
   await from.fill(start);
   await expect(admin.getByText('1 Person, 1 Monatsblatt')).toBeVisible();
   await expect(admin.getByRole('checkbox', { name: 'Petra Pause' })).toBeChecked();
+  await from.fill('');
+  await expect(admin.getByRole('status')).toHaveText('Bitte Monat und Jahr angeben.');
+  // a month and at once the period that is set already
+  await from.fill(`${Number(start.slice(0, 4)) - 1}-12`);
+  await admin.getByRole('button', { name: 'Letzte 3 Monate' }).click();
+  await expect(from).toHaveValue(start);
+  await expect(admin.getByRole('status')).toHaveText('1 Person, 1 Monatsblatt');
+  // going back before the answer is there: the choice is that of the page shown
+  await admin.getByRole('button', { name: 'Alle Personen' }).click();
+  await expect(admin.getByText(/^Alle \d+ Personen$/)).toBeVisible();
+  await expect(admin.getByRole('status')).not.toHaveText('Wird geprüft …');
+  await admin.route('**/pruefmappe?*', async (r) => {
+    await new Promise((done) => setTimeout(done, 1500));
+    await r.continue().catch(() => {});
+  });
+  await admin.getByRole('button', { name: 'Letzte 6 Monate' }).click();
+  await expect(admin.getByRole('button', { name: 'Letzte 6 Monate' })).toHaveAttribute('aria-pressed', 'true');
+  await admin.getByRole('checkbox', { name: 'Petra Pause' }).click();
+  await admin.goBack();
+  await expect(admin.getByRole('button', { name: 'Letzte 3 Monate' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(admin.getByRole('status')).toContainText('Monatsbl');
+  await expect(admin.getByRole('checkbox', { name: 'Petra Pause' })).not.toBeChecked();
+  await admin.unroute('**/pruefmappe?*');
+  await admin.getByRole('checkbox', { name: 'Petra Pause' }).click();
+  await expect(admin.getByRole('status')).toHaveText('1 Person, 1 Monatsblatt');
   await admin.getByRole('button', { name: 'Letzte 12 Monate' }).click();
   await expect(admin.getByRole('button', { name: 'Letzte 12 Monate' })).toHaveAttribute('aria-pressed', 'true');
   expect(await admin.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);

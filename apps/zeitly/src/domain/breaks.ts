@@ -30,12 +30,18 @@ export function placeBreaks(times: BreakTimes[], startAt: ISOInstant, endAt: ISO
     const sameDay = localDateTimeToInstant(date, time, timeZone);
     return sameDay >= notBefore ? sameDay : localDateTimeToInstant(addDays(date, 1), time, timeZone);
   };
+  /** The next moment that shows this time: 02:20 happens twice when the clocks go back. */
+  const endOf = (time: string, start: ISOInstant) => {
+    const end = instant(time, start);
+    const hourBefore = new Date(new Date(end).getTime() - 3600_000).toISOString();
+    return hourBefore > start && toLocalTime(hourBefore, timeZone) === time ? hourBefore : end;
+  };
   // a clock that started at 08:00:40 shows 08:00: a break may begin at the minute on the screen
   const first = minute(startAt);
   const placed = times
     .map((t) => {
       const start = instant(t.start, first);
-      return { start, end: instant(t.end, start), label: `${t.start}–${t.end}` };
+      return { start, end: endOf(t.end, start), label: `${t.start}–${t.end}` };
     })
     .sort((a, b) => a.start.localeCompare(b.start));
   for (const [i, b] of placed.entries()) {

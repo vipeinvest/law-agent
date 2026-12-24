@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { getDb } from '@/db/client';
 import { ApiError } from '@/lib/api';
 import { requireSession } from '@/lib/auth';
-import { findingsOf, hasFindings, inspectionPeople, isOpen, lastMonths, loadInspection, papersOf, type Findings, type Inspection } from '@/lib/inspection';
+import { findingsOf, hasFindings, inspectionPeople, isOpen, lastMonths, loadInspection, papersOf, withoutSheet, type Findings, type Inspection } from '@/lib/inspection';
 import { fmtDate, fmtMonth } from '@/lib/format';
 import type { UserRow } from '@/lib/org';
 import { visibleUsers } from '@/lib/repo';
@@ -44,13 +44,14 @@ export default async function InspectionPage({ searchParams }: { searchParams: {
   const conspicuous = checked.filter((p) => hasFindings(p.findings));
   const papers = inspection ? papersOf(s, inspection) : [];
   const sheets = checked.reduce((n, p) => n + p.months.length, 0);
-  if (inspection && !sheets) problem = `In diesem Zeitraum gibt es ${userIds.length ? 'für diese Auswahl ' : ''}keine Aufzeichnungen.`;
+  const carried = inspection ? withoutSheet(inspection).length : 0;
+  if (inspection && !sheets && !carried) problem = `In diesem Zeitraum gibt es ${userIds.length ? 'für diese Auswahl ' : ''}keine Aufzeichnungen.`;
   const running = checked.some((p) => p.months.some((m) => isOpen(m)));
 
   return (
     <div>
       <PageHeader title="Prüfmappe" subtitle="Für eine Kontrolle der Arbeitszeiten: alle Aufzeichnungen in einem PDF" action={<Link className="btn-ghost btn-sm" href="/admin/export">Zum Export</Link>} />
-      <InspectionPanel choice={{ ...range, userIds }} presets={presets} latest={presets[0].to} people={people} sheets={sheets ? `${count(checked.length, 'Person', 'Personen')}, ${count(sheets, 'Monatsblatt', 'Monatsblätter')}` : null} problem={problem} />
+      <InspectionPanel choice={{ ...range, userIds }} presets={presets} latest={presets[0].to} people={people} sheets={sheets || carried ? [sheets && `${count(checked.length, 'Person', 'Personen')}, ${count(sheets, 'Monatsblatt', 'Monatsblätter')}`, carried && count(carried, 'Schicht vom Vortag ohne Blatt', 'Schichten vom Vortag ohne Blatt')].filter(Boolean).join(', ') : null} problem={problem} />
       {sheets > 0 && (
         <>
           <Card title="Vorher ansehen" className="mt-4">

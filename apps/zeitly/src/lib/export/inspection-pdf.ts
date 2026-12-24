@@ -5,9 +5,9 @@ import { entryNetMinutes } from '@/domain/rules';
 import { formatMinutes, isoWeekKey, toISODate } from '@/domain/time';
 import type { DayResult, TimeEntry } from '@/domain/types';
 import { fmtDate, fmtDateTime, fmtMonth, LOCATION_LABELS, WEEKDAYS_SHORT } from '../format';
-import { isOpen, modelsOf, specialWork, type CarriedOver, type Inspection, type InspectionPerson } from '../inspection';
+import { isOpen, modelsOf, specialWork, withoutSheet, type CarriedOver, type Inspection, type InspectionPerson } from '../inspection';
 import { hexToRgb, type OrgRow } from '../org';
-import type { EvaluatedPeriod } from '../period';
+import { monthKey, type EvaluatedPeriod } from '../period';
 import { confirmationLines } from './journal-pdf';
 import { A4, clockTime, ensure, M, newPage, text, type Ctx } from './pdf-page';
 import { embedFonts, fit, wrap } from './pdf-text';
@@ -62,6 +62,7 @@ export async function buildInspectionPdf(org: OrgRow, inspection: Inspection, cr
   const special = specialWork(inspection);
   cover(ctx, org, inspection, { range, createdBy, now, autoBreaks: inspection.people.some((p) => p.months.some((m) => m.summary.days.some((d) => d.autoBreakMinutes > 0))) });
   peopleTable(ctx, inspection, (p) => contents.push({ page: ctx.page, y: ctx.y, target: () => firstPage.get(p)! }));
+  for (const b of withoutSheet(inspection)) paragraph(ctx, `${b.name}: ${carriedText(b)}`);
   ensure(ctx, 30);
   ctx.y -= 8;
   text(ctx, special.length ? `Arbeit an Sonn- und Feiertagen (§ 25 ARG): ${special.length} ${special.length === 1 ? 'Buchung' : 'Buchungen'}` : 'Arbeit an Sonn- und Feiertagen (§ 25 ARG): keine aufgezeichnet', M, 9);
@@ -75,14 +76,14 @@ export async function buildInspectionPdf(org: OrgRow, inspection: Inspection, cr
     const daysIn = new Map<string, number>();
     for (const d of all) daysIn.set(isoWeekKey(d.date), (daysIn.get(isoWeekKey(d.date)) ?? 0) + 1);
     const lastOf = new Map(all.map((d) => [isoWeekKey(d.date), d.date]));
-    for (const [i, m] of p.months.entries()) {
+    for (const m of p.months) {
       heading = `${m.user.name}, ${fmtMonth(m.summary.year, m.summary.month)}`;
       newPage(ctx);
       if (!firstPage.has(p)) firstPage.set(p, doc.getPageCount());
       monthSheet(ctx, m, today, (d) => {
         const key = isoWeekKey(d.date);
         return lastOf.get(key) === d.date ? { minutes: weeks.get(key)!, partial: daysIn.get(key)! < 7 } : null;
-      }, p.clock?.break_started_at ?? null, i ? [] : inspection.before.filter((b) => b.userId === p.user.id));
+      }, p.clock?.break_started_at ?? null, monthKey(m.summary.year, m.summary.month) === inspection.from ? inspection.before.filter((b) => b.userId === p.user.id) : []);
       await new Promise((next) => setImmediate(next)); // a large folder takes a while, others clock in meanwhile
     }
   }
@@ -109,6 +110,9 @@ export async function buildInspectionPdf(org: OrgRow, inspection: Inspection, cr
 }
 
 const ym = (m: string): [number, number] => [Number(m.slice(0, 4)), Number(m.slice(5, 7))];
+
+const carriedText = ({ entry: e, timeZone: tz }: CarriedOver): string =>
+  `Nicht enthalten, weil vor dem Zeitraum begonnen: ${fmtDate(e.date)}, ${clockTime(e.startAt!, tz)}${e.endAt ? ` bis ${clockTime(e.endAt, tz)}` : ', Ende offen'}${e.type === 'work' ? '' : ` (${e.type === 'travel' ? 'Reisezeit' : 'Rufbereitschaft'})`}.`;
 
 function facts(ctx: Ctx, rows: Array<[string, string]>, x = 110): void {
   for (const [k, v] of rows) {
@@ -140,7 +144,7 @@ function cover(ctx: Ctx, org: OrgRow, i: Inspection, o: { range: string; created
   facts(ctx, [
     ['Betrieb', [org.legal_name || org.name, org.address].filter(Boolean).join(', ')],
     ...(org.uid_number ? [['UID', org.uid_number] as [string, string]] : []),
-    ['Umfang', `${people(i.people.length)}: ${SCOPE[i.scope]}`],
+    ['Umfang', `${people(new Set([...i.people.map((p) => p.user.id), ...i.before.map((b) => b.userId)]).size)}: ${SCOPE[i.scope]}`],
     ['Grundlage', '§ 26 AZG, § 25 ARG, § 8 ArbIG'],
     ['Erstellt', `${fmtDateTime(o.now, org.time_zone)} durch ${o.createdBy}`],
   ]);
@@ -247,13 +251,18 @@ function monthSheet(ctx: Ctx, m: EvaluatedPeriod, today: string, week: (d: DayRe
   const gap = Math.max(0.5, Math.min(3, (ctx.y - 50 - TOTALS - all.reduce((sum, r) => sum + size(r), 0)) / all.length));
   for (const { d, rows } of days) {
     const height = rows.reduce((sum, r) => sum + size(r) + gap, 0);
-    if (ctx.y - height < 50) {
+    const onePage = height < A4[1] - 180;
+    if (ctx.y - (onePage ? height : 30) < 50) {
       newPage(ctx);
       band(ctx, head);
     }
-    if (d.weekday >= 6 || d.isHoliday) ctx.page.drawRectangle({ x: M - 4, y: ctx.y - height + 9, width: WIDTH + 8, height, color: rgb(0.965, 0.965, 0.975) });
+    if (onePage && (d.weekday >= 6 || d.isHoliday)) ctx.page.drawRectangle({ x: M - 4, y: ctx.y - height + 9, width: WIDTH + 8, height, color: rgb(0.965, 0.965, 0.975) });
     text(ctx, `${WEEKDAYS_SHORT[d.weekday - 1]} ${fmtDate(d.date, { year: false })}`, cols.date, 8);
     rows.forEach((r, i) => {
+      if (ctx.y - size(r) < 40) {
+        newPage(ctx);
+        band(ctx, head);
+      }
       const y = ctx.y;
       text(ctx, r.start, cols.start, 8);
       text(ctx, r.end, cols.end, 8);
@@ -282,7 +291,7 @@ function monthSheet(ctx: Ctx, m: EvaluatedPeriod, today: string, week: (d: DayRe
   text(ctx, `${formatMinutes(summary.workedMinutes)} h`, cols.day, 9, { bold: true, align: 'right' });
   ctx.y -= 16;
   const lines = [
-    ...before.map((b) => `Nicht enthalten, weil am Vortag begonnen: ${fmtDate(b.entry.date)}, ${clockTime(b.entry.startAt!, tz)} bis ${clockTime(b.entry.endAt!, tz)}${b.entry.type === 'work' ? '' : ` (${b.entry.type === 'travel' ? 'Reisezeit' : 'Rufbereitschaft'})`}.`),
+    ...before.map(carriedText),
     ...(summary.travelMinutes && !rules.travelCountsAsWork ? ['Reisezeit ist angeführt, zählt nach der betrieblichen Einstellung aber nicht zur Arbeitszeit.'] : []),
     ...confirmationLines(m),
     ...(isOpen(m) ? ['Der Monat ist noch nicht freigegeben.'] : []),

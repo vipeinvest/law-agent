@@ -84,7 +84,7 @@ export interface PeriodRow {
 }
 
 /** Times of breaks that do not match the booking (changed by a version that did not know them yet) count as not known. */
-const withKnownBreaks = (r: EntryRow): EntryRow => (r.breaks?.length && !breaksFit(r.breaks, r.start_at, r.end_at, r.break_minutes) ? { ...r, breaks: null } : r);
+export const withKnownBreaks = <T extends Pick<EntryRow, 'breaks' | 'break_minutes' | 'start_at' | 'end_at'>>(r: T): T => (r.breaks?.length && !breaksFit(r.breaks, r.start_at, r.end_at, r.break_minutes) ? { ...r, breaks: null } : r);
 
 export function toEntry(r: EntryRow): TimeEntry {
   return {

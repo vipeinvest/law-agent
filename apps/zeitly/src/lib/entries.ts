@@ -19,7 +19,7 @@ export const entrySchema = z.object({
   endNextDay: z.boolean().optional(),
   breakMinutes: z.number().int().min(0).max(600).default(0),
   /** Breaks with their times; breakMinutes then follows from them. */
-  breaks: z.array(z.object({ start: clockTime, end: clockTime })).max(8).nullable().optional(),
+  breaks: z.array(z.object({ start: clockTime, end: clockTime })).max(100).nullable().optional(),
   durationMinutes: z.number().int().min(0).max(1440).nullable().optional(),
   type: z.enum(['work', 'travel', 'oncall']).default('work'),
   location: z.enum(['office', 'remote', 'field']).default('office'),
