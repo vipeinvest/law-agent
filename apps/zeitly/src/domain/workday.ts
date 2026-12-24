@@ -55,7 +55,7 @@ export interface Workday {
 
 export function workdayOf(date: ISODate, emp: Employment, holiday: Holiday | undefined, absences: AbsenceShare[] | undefined, plannedMinutes: number | undefined): Workday {
   let baseMinutes = 0;
-  if (isEmployed(emp, date)) {
+  if (emp.recordsTime !== false && isEmployed(emp, date)) {
     const contract = dailyTargetMinutes(emp, isoWeekday(date));
     // nobody plans a shift for somebody who is away, so the hours of the contract count then
     baseMinutes = emp.targetMode === 'plan' ? plannedMinutes || (absences ? contract : 0) : contract;
@@ -98,4 +98,9 @@ export function countAbsenceDays(input: AbsenceCountInput): Record<AbsenceType, 
 /** All absences of a calculated day, also of months stored before there could be more than one. */
 export function absencesOf(d: { absenceType?: AbsenceType; absencePortion?: number; absences?: AbsenceShare[] }): AbsenceShare[] {
   return d.absences ?? (d.absenceType ? [{ type: d.absenceType, portion: d.absencePortion ?? 1 }] : []);
+}
+
+/** What a day changes in the time account. */
+export function balanceOf(d: { workedMinutes: number; creditMinutes: number; targetMinutes: number; beforeAccount?: true }): number {
+  return d.beforeAccount ? 0 : d.workedMinutes + d.creditMinutes - d.targetMinutes;
 }

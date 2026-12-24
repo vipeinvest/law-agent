@@ -25,6 +25,7 @@ const ROUTES: Record<string, 'person' | 'week' | 'export' | 'admin' | 'self' | '
   'admin/review': 'person',
   'admin/shifts': 'week',
   'admin/users': 'admin',
+  'admin/users/preview': 'admin',
   'auth/logout': 'public',
   'auth/request': 'public',
   'auth/verify': 'public',

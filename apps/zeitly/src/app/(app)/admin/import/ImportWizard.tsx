@@ -27,7 +27,7 @@ export function ImportWizard() {
   const [parsed, setParsed] = useState<Parsed | null>(null);
   const [mapping, setMapping] = useState<Mapping | null>(null);
   const [busy, setBusy] = useState(false);
-  const [result, setResult] = useState<{ dryRun: boolean; ok: number; duplicates: number; errorCount: number; errors: Array<{ row: number; error: string }>; sample: Array<Record<string, unknown>> } | null>(null);
+  const [result, setResult] = useState<{ dryRun: boolean; ok: number; duplicates: number; beforeAccount: string[]; errorCount: number; errors: Array<{ row: number; error: string }>; sample: Array<Record<string, unknown>> } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const sheet = useMemo(() => parsed?.sheets.find((s) => s.sheet === mapping?.sheet) ?? parsed?.sheets[0], [parsed, mapping]);
 
@@ -173,6 +173,12 @@ export function ImportWizard() {
             {result.duplicates > 0 && ` · ${result.duplicates} schon vorhanden`}
             {result.errorCount > 0 && <span className="text-amber-800"> · {rows(result.errorCount)} mit Problemen</span>}
           </p>
+          {result.beforeAccount.length > 0 && (
+            <p className="text-sm text-amber-800 bg-amber-50 rounded-lg px-3 py-2 mt-2">
+              Buchungen vor „Zeiterfassung ab“ ändern das Zeitkonto nicht: {result.beforeAccount.slice(0, 5).join(', ')}
+              {result.beforeAccount.length > 5 && ` und ${result.beforeAccount.length - 5} weitere`}. Soll das Konto früher beginnen, ändere das Datum bei der Person.
+            </p>
+          )}
           {result.duplicates + result.errorCount > 0 && <p className="text-xs text-muted mt-1">Schon vorhandene Buchungen und Zeilen mit Problemen {result.dryRun ? 'werden' : 'wurden'} übersprungen.</p>}
           {result.errorCount > result.errors.length && <p className="text-xs text-muted mt-2">Die ersten {result.errors.length} Zeilen mit Problemen:</p>}
           {result.errors.length > 0 && (

@@ -5,6 +5,7 @@ import { Field, Spinner } from '@/components/ui';
 import { HoursInput } from '@/components/HourInputs';
 import { ROLE_LABELS, WEEKDAYS_SHORT } from '@/lib/format';
 import { formatHoursInput, parseHours } from '@/domain/hours';
+import { formatMinutes } from '@/domain/time';
 import type { Employment, Role } from '@/domain/types';
 
 export interface EmployeeFormValue {
@@ -34,6 +35,14 @@ export function EmployeeForm({ initial, managers, isOwner, selfId }: { initial: 
     document.getElementById(id)?.focus();
   }
 
+  /** Contract data also changes the past of the account: say by how much before it is saved. */
+  async function balanceChangeWanted(id: string, employment: object): Promise<boolean> {
+    const res = await fetch('/api/admin/users/preview', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id, employment }) }).catch(() => null);
+    const d = res?.ok ? ((await res.json().catch(() => null)) as { before: number; after: number } | null) : null;
+    if (!d || d.before === d.after) return true; // saving itself reports a missing connection or a wrong value
+    return confirm(`Das Zeitkonto von ${v.name} (Stand gestern) ändert sich von ${formatMinutes(d.before, { sign: true })} h auf ${formatMinutes(d.after, { sign: true })} h. So speichern?`);
+  }
+
   async function submit(e: FormEvent) {
     e.preventDefault();
     const weeklyMinutes = parseHours(hours.weekly);
@@ -42,7 +51,9 @@ export function EmployeeForm({ initial, managers, isOwner, selfId }: { initial: 
     if (openingBalanceMinutes === null || Math.abs(openingBalanceMinutes) > 60000) return refuse('e-ob', 'Nicht gespeichert: Bitte beim Startsaldo Stunden angeben, z. B. 12,5 oder -3. Ohne Übertrag 0.');
     setBusy(true);
     setMsg(null);
-    const body = { ...(v.id ? { id: v.id, active: v.active } : { sendInvite, sendOnboarding }), email: v.email, name: v.name, role: v.role, personnelNo: v.personnelNo || null, managerId: v.managerId || null, employment: { ...emp, weeklyMinutes, openingBalanceMinutes, startDate: emp.startDate || null, endDate: emp.endDate || null } };
+    const employment = { ...emp, weeklyMinutes, openingBalanceMinutes, startDate: emp.startDate || null, endDate: emp.endDate || null, trackingStart: emp.trackingStart || null };
+    if (v.id && !(await balanceChangeWanted(v.id, employment))) return setBusy(false);
+    const body = { ...(v.id ? { id: v.id, active: v.active } : { sendInvite, sendOnboarding }), email: v.email, name: v.name, role: v.role, personnelNo: v.personnelNo || null, managerId: v.managerId || null, employment };
     const res = await fetch('/api/admin/users', { method: v.id ? 'PATCH' : 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null);
     if (!res) {
       setBusy(false);
@@ -69,7 +80,7 @@ export function EmployeeForm({ initial, managers, isOwner, selfId }: { initial: 
             <input id="e-email" type="email" className="input" value={v.email} onChange={(e) => setV({ ...v, email: e.target.value })} required />
           </Field>
           <Field label="Rolle" htmlFor="e-role" hint="Mitarbeiter sehen nur eigene Zeiten. Vorgesetzte ihr Team. Lohnverrechnung nur Exporte.">
-            <select id="e-role" className="input" value={v.role} onChange={(e) => setV({ ...v, role: e.target.value as Role })} disabled={v.id === selfId}>
+            <select id="e-role" className="input" value={v.role} onChange={(e) => setV({ ...v, role: e.target.value as Role, employment: v.id ? emp : { ...emp, recordsTime: e.target.value !== 'owner' } })} disabled={v.id === selfId}>
               {(Object.keys(ROLE_LABELS) as Role[]).filter((r) => r !== 'owner' || isOwner || v.role === 'owner').map((r) => (
                 <option key={r} value={r}>
                   {ROLE_LABELS[r]}
@@ -105,7 +116,10 @@ export function EmployeeForm({ initial, managers, isOwner, selfId }: { initial: 
       {v.role !== 'payroll' && (
         <section className="card p-4 sm:p-5">
           <h2 className="font-semibold mb-3">Arbeitszeitmodell</h2>
-          <div className="grid sm:grid-cols-2 gap-3">
+          <label className="flex items-center gap-2 text-sm mb-3">
+            <input type="checkbox" checked={emp.recordsTime !== false} onChange={(e) => setEmp({ recordsTime: e.target.checked })} /> Erfasst Arbeitszeit (sonst kein Soll, kein Zeitkonto, nicht in Teamlisten und Exporten)
+          </label>
+          <div className={emp.recordsTime === false ? 'hidden' : 'grid sm:grid-cols-2 gap-3'}>
             <Field label="Wochenstunden laut Vertrag" htmlFor="e-wh">
               <HoursInput id="e-wh" value={hours.weekly} onChange={(weekly) => setHours({ ...hours, weekly })} />
             </Field>
@@ -132,6 +146,9 @@ export function EmployeeForm({ initial, managers, isOwner, selfId }: { initial: 
             </Field>
             <Field label="Eintritt" htmlFor="e-start">
               <input id="e-start" type="date" className="input" value={emp.startDate ?? ''} onChange={(e) => setEmp({ startDate: e.target.value || undefined })} />
+            </Field>
+            <Field label="Zeiterfassung ab" htmlFor="e-track" hint={emp.trackingStart ? 'Ab diesem Tag zählt das Zeitkonto. Der Startsaldo ist der Stand am Morgen dieses Tages.' : 'Leer: Das Zeitkonto zählt ab dem Eintritt.'}>
+              <input id="e-track" type="date" className="input" value={emp.trackingStart ?? ''} onChange={(e) => setEmp({ trackingStart: e.target.value || null })} />
             </Field>
             <Field label="Austritt (optional)" htmlFor="e-end">
               <input id="e-end" type="date" className="input" value={emp.endDate ?? ''} onChange={(e) => setEmp({ endDate: e.target.value || null })} />

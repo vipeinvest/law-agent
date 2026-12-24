@@ -1,11 +1,12 @@
 import Link from 'next/link';
 import { getDb } from '@/db/client';
-import { requireSession, sessionContext } from '@/lib/auth';
+import { hasRole, requireSession, sessionContext } from '@/lib/auth';
 import { evaluateUserMonth, prevMonth } from '@/lib/period';
 import { vacationYear } from '@/lib/vacation';
 import { getPeriod, getTimer, listProjects } from '@/lib/repo';
 import { timerState } from '@/lib/timer';
 import { liveHints } from '@/domain/rules';
+import { balanceOf } from '@/domain/workday';
 import { formatMinutes, isoWeekKey, toISODate } from '@/domain/time';
 import { fmtDateLong, fmtDays, fmtNumber, fmtH, fmtMonth, fmtTime, LOCATION_LABELS, TYPE_LABELS } from '@/lib/format';
 import { Badge, Card, SeverityBadge, Stat } from '@/components/ui';
@@ -19,6 +20,7 @@ export const dynamic = 'force-dynamic';
 export default async function HomePage() {
   const s = await requireSession();
   const { rules, employment } = sessionContext(s);
+  if (employment.recordsTime === false) return <NoTimeRecording name={s.user.name.split(' ')[0]} admin={hasRole(s.user, 'admin')} userId={s.user.id} />;
   const db = await getDb();
   const tz = s.org.time_zone;
   const asOf = new Date().toISOString(); // before reading, so that a later action on the device counts as newer
@@ -38,7 +40,7 @@ export default async function HomePage() {
   const weekWorked = (week?.workedMinutes ?? 0) + ts.elapsedMinutes;
   const weekTarget = week?.targetMinutes ?? employment.weeklyMinutes;
   // balance up to yesterday (today's target is still open)
-  const balanceToDate = current.summary.balanceStartMinutes + current.summary.days.filter((d) => d.date < today).reduce((acc, d) => acc + d.workedMinutes + d.creditMinutes - d.targetMinutes, 0);
+  const balanceToDate = current.summary.balanceStartMinutes + current.summary.days.filter((d) => d.date < today).reduce((acc, d) => acc + balanceOf(d), 0);
   const todaysViolations = day?.violations.filter((v) => v.severity !== 'info') ?? [];
   const monthErrors = current.summary.violations.filter((v) => v.severity === 'error');
   const greeting = new Date().getUTCHours() + 1 < 11 ? 'Guten Morgen' : new Date().getUTCHours() + 1 < 17 ? 'Hallo' : 'Guten Abend';
@@ -169,6 +171,28 @@ export default async function HomePage() {
               );
             })}
           </ul>
+        )}
+      </Card>
+    </div>
+  );
+}
+
+/** Owners and others who do not record their time: no clock, no target, no reminders. */
+function NoTimeRecording({ name, admin, userId }: { name: string; admin: boolean; userId: string }) {
+  return (
+    <div className="space-y-4">
+      <h1 className="text-2xl font-bold tracking-tight">Hallo, {name}</h1>
+      <Card title="Für dich ist keine Zeiterfassung aktiv">
+        <p className="text-sm text-muted">Du hast kein Soll und kein Zeitkonto und stehst nicht in den Teamlisten und Exporten.</p>
+        {admin && (
+          <div className="flex flex-wrap gap-2 mt-3">
+            <Link href="/admin" className="btn-primary btn-sm">
+              Zum Team
+            </Link>
+            <Link href={`/admin/mitarbeiter/${userId}?tab=stammdaten`} className="btn-ghost btn-sm border border-line">
+              Eigene Zeiterfassung einschalten
+            </Link>
+          </div>
         )}
       </Card>
     </div>

@@ -7,6 +7,7 @@ import { Badge, SeverityBadge } from './ui';
 import { PlanAdopt } from './PlanAdopt';
 import { absenceLabel, fmtDate, fmtH, fmtTime, LOCATION_LABELS, TYPE_LABELS, WEEKDAYS_SHORT } from '@/lib/format';
 import { formatMinutes } from '@/domain/time';
+import { balanceOf } from '@/domain/workday';
 
 export interface DayView {
   date: string;
@@ -21,6 +22,7 @@ export interface DayView {
   timeCompMinutes: number;
   absenceType?: string;
   absencePortion?: number;
+  beforeAccount?: true;
   absences?: Array<{ type: string; portion: number }>;
   entries: Array<{ id: string; startAt: string | null; endAt: string | null; breakMinutes: number; durationMinutes: number | null; type: 'work' | 'travel' | 'oncall'; location: 'office' | 'remote' | 'field'; projectId: string | null; note: string | null; source: string }>;
   violations: Array<{ code: string; severity: 'error' | 'warn' | 'info'; message: string }>;
@@ -44,7 +46,7 @@ export function DayList({ days, projects, recordMode, timeZone, locked, lockedMo
   return (
     <div className="space-y-2">
       {days.map((d) => {
-        const diff = d.workedMinutes + d.creditMinutes - d.targetMinutes;
+        const diff = balanceOf(d);
         const isToday = d.date === today;
         const isFuture = d.date > today;
         const pl = plan?.[d.date];
@@ -76,7 +78,7 @@ export function DayList({ days, projects, recordMode, timeZone, locked, lockedMo
                 </div>
               </div>
               <div className="flex items-center gap-2 shrink-0">
-                {(d.isWorkDay || d.workedMinutes > 0) && !isFuture && <span className={clsx('text-sm font-semibold tabular-nums', diff < 0 ? 'text-red-700' : diff > 0 ? 'text-emerald-700' : 'text-muted')}>{formatMinutes(diff, { sign: true })}</span>}
+                {(d.isWorkDay || d.workedMinutes > 0) && !isFuture && !d.beforeAccount && <span className={clsx('text-sm font-semibold tabular-nums', diff < 0 ? 'text-red-700' : diff > 0 ? 'text-emerald-700' : 'text-muted')}>{formatMinutes(diff, { sign: true })}</span>}
                 {!dayLocked && !isFuture && (
                   <button className="btn-ghost btn-sm" aria-label="Buchung hinzufügen" onClick={() => setEditing({ date: d.date, start: '', end: '', breakMinutes: 0, durationMinutes: null, type: 'work', location: 'office', projectId: null, note: '' })}>
                     <Plus className="w-4 h-4" />

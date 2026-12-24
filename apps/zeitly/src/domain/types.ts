@@ -109,6 +109,13 @@ export interface Employment {
   vacationDaysPerYear: number;
   startDate?: ISODate;
   endDate?: ISODate | null;
+  /**
+   * First day of the time account ("Zeiterfassung ab"): no target before it, and earlier bookings do not change the
+   * balance. Accounts created before this setting existed have none and count from the hire date.
+   */
+  trackingStart?: ISODate | null;
+  /** false: no target, no account, not in team lists and exports (owners by default). */
+  recordsTime?: boolean;
   /** Zeitkonto-Saldo zu Beginn der Nutzung (Minuten, kann negativ sein). */
   openingBalanceMinutes: number;
   /** Überstundenpauschale/All-in: Überstunden werden ausgewiesen, aber als abgegolten markiert. */
@@ -211,6 +218,8 @@ export interface DayResult {
   timeCompMinutes: number; // Zeitausgleich-Verbrauch
   absenceType?: AbsenceType;
   absencePortion?: number;
+  /** Before the first day of the time account: the day does not change the balance. */
+  beforeAccount?: true;
   /** Only when there is more than one on the day; the first one is absenceType. */
   absences?: Array<{ type: AbsenceType; portion: number }>;
   overtimeMinutes: number; // täglich ermittelte Überstunden (über Tagesgrenze)

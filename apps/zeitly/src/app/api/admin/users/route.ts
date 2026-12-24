@@ -4,28 +4,12 @@ import { apiSession, clientIp, hasRole } from '@/lib/auth';
 import { ApiError, fail, handler, json, parseBody, unauthorized } from '@/lib/api';
 import { audit } from '@/lib/audit';
 import type { UserRow } from '@/lib/org';
+import { toISODate } from '@/domain/time';
+import { employmentSchema } from '@/lib/employment-schema';
 import { getUser } from '@/lib/repo';
 import { cancelOnboarding } from '@/lib/repo-v2';
 
 export const dynamic = 'force-dynamic';
-
-const employmentSchema = z.object({
-  weeklyMinutes: z.number().int().min(0).max(3600),
-  workDays: z.array(z.number().int().min(1).max(7)).min(0).max(7),
-  dailyPattern: z.record(z.string(), z.number().int().min(0).max(720)).optional(),
-  recordMode: z.enum(['full', 'duration_only']),
-  gleitzeit: z.boolean(),
-  vacationDaysPerYear: z.number().min(0).max(60),
-  startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
-  endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
-  openingBalanceMinutes: z.number().int().min(-60000).max(60000),
-  allIn: z.boolean(),
-  azgExempt: z.boolean().optional(),
-  teleworkAgreement: z.boolean().optional(),
-  targetMode: z.enum(['contract', 'plan']).optional(),
-  autoAdoptPlan: z.boolean().optional(),
-  hourlyCost: z.number().min(0).max(1000).nullable().optional(),
-});
 
 async function assertManager(db: Db, orgId: string, managerId: string | null | undefined): Promise<void> {
   if (managerId && !(await getUser(db, orgId, managerId))) throw new ApiError(400, 'Führungskraft nicht gefunden.');
@@ -52,6 +36,8 @@ export const POST = handler(async (req) => {
   const dup = await db.query(`select 1 from zt_users where org_id = $1 and email = $2 and deleted_at is null`, [s.org.id, email]);
   if (dup.rows.length) throw new ApiError(409, 'Diese E-Mail-Adresse ist bereits angelegt.');
   await assertManager(db, s.org.id, b.managerId);
+  // the hire date may lie years back; the account starts now unless the admin says otherwise
+  b.employment.trackingStart ??= toISODate(new Date(), s.org.time_zone);
   const { rows } = await db.query<UserRow>(
     `insert into zt_users (org_id, email, name, role, personnel_no, manager_id, employment, invited_at) values ($1,$2,$3,$4,$5,$6,$7, now()) returning *`,
     [s.org.id, email, b.name.trim(), b.role, b.personnelNo?.trim() || null, b.managerId ?? null, JSON.stringify(b.employment)],

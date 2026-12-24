@@ -49,12 +49,12 @@ export default async function EmployeesPage() {
                     </td>
                     <td>{ROLE_LABELS[u.role]}</td>
                     <td className="text-xs">
-                      {e.recordMode === 'full' ? 'Beginn/Ende' : 'Nur Dauer'}
+                      {e.recordsTime === false ? 'Keine Zeiterfassung' : e.recordMode === 'full' ? 'Beginn/Ende' : 'Nur Dauer'}
                       {e.gleitzeit ? ' · Gleitzeit' : ''}
                       {e.allIn ? ' · All-in' : ''}
                       {e.azgExempt ? ' · AZG-ausgenommen' : ''}
                     </td>
-                    <td className="text-right tabular-nums">{u.role === 'payroll' ? '–' : fmtH(e.weeklyMinutes)}</td>
+                    <td className="text-right tabular-nums">{u.role === 'payroll' || e.recordsTime === false ? '–' : fmtH(e.weeklyMinutes)}</td>
                     <td className="text-xs">{(() => {
                       const o = ob.find((x) => x.user_id === u.id);
                       if (u.role === 'payroll') return <span className="text-muted">–</span>;

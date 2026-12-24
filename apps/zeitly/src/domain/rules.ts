@@ -28,7 +28,7 @@ import type {
   WeekResult,
 } from './types';
 import { holidayMap, yearsInRange, type Holiday } from './holidays';
-import { ABSENCE_TYPES, absencesOf, expandAbsences, workdayOf } from './workday';
+import { ABSENCE_TYPES, absencesOf, balanceOf, expandAbsences, workdayOf } from './workday';
 import {
   addDays,
   compareISODate,
@@ -187,6 +187,8 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary {
   const windowFrom = addDays(weekStart(from), -7);
   const windowTo = addDays(to, 7 - isoWeekday(to)); // end of the ISO week containing `to`
   const dayResults = new Map<ISODate, DayResult>();
+  /** Hours of the contract, also for days before the time account starts – extra hours of part-time staff need them. */
+  const contractByDay = new Map<ISODate, { target: number; off: number }>();
   const specialMinutes = new Map<ISODate, { sunday: number; holiday: number }>();
 
   for (const date of eachDay(windowFrom, windowTo)) {
@@ -269,10 +271,15 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary {
     // a holiday comes first, absences only take what is left of the day: vacation never costs a holiday
     const holidayFactor = hol?.factor ?? 0;
     const share = (of: (t: AbsenceType) => boolean) => absences.reduce((sum, a) => sum + (of(a.type) ? a.portion : 0), 0);
-    const target = Math.round(baseTarget * (1 - share((t) => t === 'unpaid')));
-    const timeComp = Math.round(baseTarget * share((t) => t === 'time_comp'));
+    const beforeAccount = !!emp.trackingStart && date < emp.trackingStart;
+    const contract = Math.round(baseTarget * (1 - share((t) => t === 'unpaid')));
+    const target = beforeAccount ? 0 : contract;
+    const timeOff = Math.round(baseTarget * share((t) => t === 'time_comp'));
+    const timeComp = beforeAccount ? 0 : timeOff;
     const paid = share((t) => t !== 'unpaid' && t !== 'time_comp');
-    const credit = Math.round(baseTarget * (holidayShare + paid));
+    const paidMinutes = Math.round(baseTarget * (holidayShare + paid));
+    const credit = beforeAccount ? 0 : paidMinutes;
+    contractByDay.set(date, { target: contract, off: paidMinutes + timeOff });
     if (worked > 0 && baseTarget > 0 && absences.length && holidayShare + share((t) => t !== 'time_comp') >= 1) {
       violations.push(v('ENTRY_ON_ABSENCE_DAY', 'warn', date, 'Arbeitszeit an einem Abwesenheitstag gebucht.', 'Plausibilität'));
     }
@@ -322,6 +329,7 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary {
       absenceType: absences[0]?.type,
       absencePortion: absences[0]?.portion,
       ...(absences.length > 1 ? { absences } : {}),
+      ...(beforeAccount ? { beforeAccount } : {}),
       overtimeMinutes: overtime,
       firstStart,
       lastEnd,
@@ -368,8 +376,8 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary {
     if (partTime) {
       const totalOT = dailyOT + w.overtimeMinutes;
       // days off count as if they had been worked, so a week with a holiday gives the same extra hours as one without
-      const nonOT = Math.max(0, w.workedMinutes - totalOT) + w.days.reduce((s, d) => s + d.creditMinutes + d.timeCompMinutes, 0);
-      const weeklyContract = w.targetMinutes || emp.weeklyMinutes;
+      const nonOT = Math.max(0, w.workedMinutes - totalOT) + w.days.reduce((s, d) => s + contractByDay.get(d.date)!.off, 0);
+      const weeklyContract = w.days.reduce((s, d) => s + contractByDay.get(d.date)!.target, 0) || emp.weeklyMinutes;
       const ma = Math.max(0, Math.min(nonOT, rules.fullTimeWeeklyMinutes) - weeklyContract);
       mehrarbeitByWeek.set(w.isoWeek, ma);
     }
@@ -462,7 +470,7 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary {
 
   const violations = [...days.flatMap((d) => d.violations), ...monthWeeks.flatMap((w) => w.violations.filter((x) => compareISODate(x.date, from) >= 0 && compareISODate(x.date, to) <= 0))].sort((a, b) => compareISODate(a.date, b.date));
 
-  const balanceEndMinutes = input.balanceStartMinutes + workedMinutes + creditMinutes - targetMinutes;
+  const balanceEndMinutes = input.balanceStartMinutes + sum(balanceOf);
 
   return {
     userId,

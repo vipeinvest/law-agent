@@ -121,11 +121,12 @@ export async function visibleUsers(db: DbClient, viewer: UserRow, opts: { includ
 }
 /**
  * Visible users who belong to the days from..to: everyone active, and people who left as long as the days hold
- * something of them (month closed, booking, absence) or lie before the end of their employment.
+ * something of them (month closed, booking, absence) or lie before the end of their employment. People without time
+ * recording only appear when there is something of them.
  */
 export async function visibleUsersBetween(db: DbClient, viewer: UserRow, from: ISODate, to: ISODate): Promise<UserRow[]> {
   const users = await visibleUsers(db, viewer, { includeInactive: true });
-  if (users.every((u) => u.active)) return users;
+  if (users.every((u) => u.active && recordsTime(u))) return users;
   const { rows } = await db.query<{ user_id: string }>(
     `select user_id from zt_periods where org_id = $1 and (year * 100 + month) between $4 and $5
      union select user_id from zt_time_entries where org_id = $1 and deleted_at is null and date between $2 and $3
@@ -133,8 +134,9 @@ export async function visibleUsersBetween(db: DbClient, viewer: UserRow, from: I
     [viewer.org_id, from, to, yearMonth(from), yearMonth(to)],
   );
   const present = new Set(rows.map((r) => r.user_id));
-  return users.filter((u) => u.active || present.has(u.id) || (!!u.employment?.endDate && u.employment.endDate >= from && (u.employment.startDate ?? '') <= to));
+  return users.filter((u) => present.has(u.id) || (recordsTime(u) && (u.active || (!!u.employment?.endDate && u.employment.endDate >= from && (u.employment.startDate ?? '') <= to))));
 }
+export const recordsTime = (u: UserRow) => u.employment?.recordsTime !== false;
 const yearMonth = (d: ISODate) => Number(d.slice(0, 4)) * 100 + Number(d.slice(5, 7));
 
 // ---------- projects ----------

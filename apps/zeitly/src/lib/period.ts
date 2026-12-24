@@ -82,7 +82,9 @@ async function historyCut(db: DbClient, userId: string): Promise<HistoryCut | nu
 /** First month of the time account and the balance it starts with. */
 function accountStart(emp: Employment, createdAt: string, cut: HistoryCut | null): { start: [number, number]; balance: number } {
   if (cut) return { start: [cut.year, cut.month], balance: cut.balance + emp.openingBalanceMinutes - (cut.openingBalance ?? 0) };
-  return { start: startMonth(emp.startDate, createdAt), balance: emp.openingBalanceMinutes };
+  // nobody has an account before they were hired, whatever the setting says
+  const first = emp.trackingStart && emp.trackingStart > (emp.startDate ?? '') ? emp.trackingStart : emp.startDate;
+  return { start: startMonth(first, createdAt), balance: emp.openingBalanceMinutes };
 }
 
 /**

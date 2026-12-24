@@ -491,8 +491,19 @@ test.describe('hour inputs', () => {
     const balance = page.getByLabel('Zeitkonto-Startsaldo (Stunden)');
     await page.waitForLoadState('networkidle');
     await balance.fill('-3,5');
-    await balance.press('Enter');
-    await expect(page.getByText('Gespeichert.')).toBeVisible();
+    // the form says what happens to the account; "no" saves nothing
+    const asked: string[] = [];
+    for (const yes of [false, true]) {
+      page.once('dialog', (d) => {
+        asked.push(d.message());
+        return yes ? d.accept() : d.dismiss();
+      });
+      await balance.press('Enter');
+      await expect.poll(() => asked.length).toBe(yes ? 2 : 1);
+      await expect(page.getByRole('button', { name: 'Speichern' })).toBeEnabled();
+      await expect(page.getByText('Gespeichert.')).toHaveCount(yes ? 1 : 0);
+    }
+    expect(asked[1]).toMatch(/Stand gestern.* von .?0:00 h auf .3:30 h/);
     await page.reload();
     await expect(balance).toHaveValue('-3,5');
     await ctx.close();

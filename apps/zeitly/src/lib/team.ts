@@ -3,7 +3,7 @@ import type { DbClient } from '@/db/client';
 import { ApiError } from './api';
 import { hasRole, type Session } from './auth';
 import type { UserRow } from './org';
-import { visibleUsers } from './repo';
+import { recordsTime, visibleUsers } from './repo';
 
 /**
  * Whose data a signed-in person may see and change. One place for every route and page:
@@ -33,7 +33,7 @@ export async function assertCanRead(db: DbClient, s: Session, userId?: string): 
 
 /** The people a manager plans shifts for; the planner shows exactly these. */
 export async function plannedPeople(db: DbClient, s: Session): Promise<UserRow[]> {
-  return (await visibleUsers(db, s.user)).filter((u) => u.role !== 'payroll');
+  return (await visibleUsers(db, s.user)).filter((u) => u.role !== 'payroll' && recordsTime(u));
 }
 
 /** Submitted months and absence requests waiting on the page "Freigaben" of this person. */

@@ -58,6 +58,8 @@ export interface ImportResult {
   ok: number;
   /** rows that are already booked exactly like this */
   duplicates: number;
+  /** People with bookings before the first day of their time account; those do not change the balance. */
+  beforeAccount: string[];
   errorCount: number;
   errors: RowError[];
   sample: PreparedRow[];
@@ -69,7 +71,7 @@ const norm = (s: string) => s.normalize('NFC').trim().replace(/\s+/g, ' ').toLow
 const filled = (s: string | undefined) => (s && !/^[-–—\s]*$/.test(s) ? s.trim() : '');
 
 /** Turns the rows of the file into bookings; what cannot be read is reported with its row. */
-async function prepare(db: DbClient, s: Session, req: ImportRequest): Promise<{ prepared: PreparedRow[]; errors: RowError[] }> {
+async function prepare(db: DbClient, s: Session, req: ImportRequest): Promise<{ prepared: PreparedRow[]; errors: RowError[]; accountFrom: Map<string, string> }> {
   const { mapping, rows } = req;
   const users = await listUsers(db, s.org.id);
   const { rows: projects } = await db.query<{ id: string; code: string; name: string }>(`select id, code, name from zt_projects where org_id = $1`, [s.org.id]);
@@ -122,7 +124,7 @@ async function prepare(db: DbClient, s: Session, req: ImportRequest): Promise<{ 
       errors.push({ row: i + 2, error: e.message });
     }
   });
-  return { prepared, errors };
+  return { prepared, errors, accountFrom: new Map(users.flatMap((u) => (u.employment?.trackingStart ? [[u.id, u.employment.trackingStart] as const] : []))) };
 }
 
 const time = (iso: string) => new Date(iso).getTime();
@@ -187,7 +189,8 @@ export async function runImport(db: DbClient, s: Session, actor: AuditActor, req
   const read = await prepare(db, s, req);
   const result = (r: Awaited<ReturnType<typeof check>>, jobId: string | null): ImportResult => {
     const errors = [...read.errors, ...r.errors].sort((a, b) => a.row - b.row);
-    return { dryRun, ok: r.fresh.length, duplicates: r.duplicates, errorCount: errors.length, errors: errors.slice(0, 200), sample: r.fresh.slice(0, 20), jobId };
+    const early = r.fresh.filter((p) => p.date < (read.accountFrom.get(p.userId) ?? ''));
+    return { dryRun, ok: r.fresh.length, duplicates: r.duplicates, beforeAccount: Array.from(new Set(early.map((p) => p.userName))), errorCount: errors.length, errors: errors.slice(0, 200), sample: r.fresh.slice(0, 20), jobId };
   };
   if (dryRun) return result(await check(db, s, read.prepared), null);
   return inTx(db, async (c) => {
