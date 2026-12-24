@@ -2,6 +2,7 @@
 import { useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { X } from 'lucide-react';
+import { DurationInput, durationToBook } from '@/components/HourInputs';
 import { Field, Spinner } from '@/components/ui';
 import { LOCATION_LABELS, TYPE_LABELS } from '@/lib/format';
 
@@ -44,12 +45,12 @@ export function EntryForm({
     setError(null);
     let durationMinutes: number | null = null;
     if (mode === 'duration') {
-      const [h, m] = durationText.split(':').map(Number);
-      durationMinutes = Number.isFinite(m) ? h * 60 + m : Math.round(Number(durationText.replace(',', '.')) * 60);
-      if (!durationMinutes || durationMinutes <= 0) {
+      const d = durationToBook(durationText);
+      if ('error' in d) {
         setBusy(false);
-        return setError('Bitte eine Dauer angeben (z. B. 7:30).');
+        return setError(d.error);
       }
+      durationMinutes = d.minutes;
     }
     const payload = {
       date: v.date,
@@ -63,8 +64,9 @@ export function EntryForm({
       note: v.note || null,
       ...(userId ? { userId } : {}),
     };
-    const res = await fetch(v.id ? `/api/entries/${v.id}` : '/api/entries', { method: v.id ? 'PATCH' : 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload) });
+    const res = await fetch(v.id ? `/api/entries/${v.id}` : '/api/entries', { method: v.id ? 'PATCH' : 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload) }).catch(() => null);
     setBusy(false);
+    if (!res) return setError('Nicht gespeichert: Keine Verbindung.');
     if (!res.ok) {
       const d = await res.json().catch(() => ({}));
       return setError(d.error || 'Speichern fehlgeschlagen.');
@@ -76,8 +78,9 @@ export function EntryForm({
   async function remove() {
     if (!v.id || !confirm('Buchung wirklich löschen?')) return;
     setBusy(true);
-    const res = await fetch(`/api/entries/${v.id}`, { method: 'DELETE' });
+    const res = await fetch(`/api/entries/${v.id}`, { method: 'DELETE' }).catch(() => null);
     setBusy(false);
+    if (!res) return setError('Nicht gelöscht: Keine Verbindung.');
     if (!res.ok) return setError((await res.json().catch(() => ({}))).error || 'Löschen fehlgeschlagen.');
     router.refresh();
     onClose();
@@ -120,7 +123,7 @@ export function EntryForm({
             </div>
           ) : (
             <Field label="Dauer (h:mm)" htmlFor="f-dur" hint="Nur Dauer erfassen ist zulässig, wenn Lage der Arbeitszeit und Arbeitsort weitgehend selbst bestimmt werden (§ 26 Abs 3 AZG).">
-              <input id="f-dur" className="input" placeholder="7:30" value={durationText} onChange={(e) => setDurationText(e.target.value)} inputMode="numeric" />
+              <DurationInput id="f-dur" value={durationText} onChange={setDurationText} />
             </Field>
           )}
           <div className="grid grid-cols-2 gap-2">

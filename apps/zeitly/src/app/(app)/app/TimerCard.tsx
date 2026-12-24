@@ -1,11 +1,14 @@
 'use client';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { Briefcase, Car, Coffee, Home, MapPin, Pause, Play, Square } from 'lucide-react';
 import clsx from 'clsx';
-import type { TimerState } from '@/lib/timer';
+import { DurationInput, durationToBook } from '@/components/HourInputs';
+import { useQueue } from '@/components/QueuePanel';
 import { formatMinutes } from '@/domain/time';
-import { queueOrSend } from '@/lib/offline-queue';
+import { clockSeconds, replay, toClock, type Clock, type ServerClock, type TimerAction } from '@/lib/clock';
+import { fmtTime } from '@/lib/format';
+import { deviceQueue } from '@/lib/offline-queue';
 
 interface Project {
   id: string;
@@ -20,59 +23,53 @@ const LOCATIONS = [
   { key: 'field', label: 'Außendienst', Icon: MapPin },
 ] as const;
 
-export function TimerCard({ initial, projects, recordMode, todayDate, hints, workedTodayMinutes }: { initial: TimerState; projects: Project[]; recordMode: 'full' | 'duration_only'; todayDate: string; hints: string[]; workedTodayMinutes: number }) {
+export function TimerCard({ userId, timeZone, initial, projects, recordMode, todayDate, hints, workedTodayMinutes }: { userId: string; timeZone: string; initial: ServerClock; projects: Project[]; recordMode: 'full' | 'duration_only'; todayDate: string; hints: string[]; workedTodayMinutes: number }) {
   const router = useRouter();
-  const [state, setState] = useState<TimerState>(initial);
+  const queue = useQueue();
+  // The page may come from the offline cache, so the newest server state known to the device counts, plus what still waits for transfer.
+  const clock = useMemo(() => {
+    const known = queue.clock?.userId === userId && queue.clock.state.asOf > initial.asOf ? queue.clock.state : initial;
+    return replay(toClock(known), queue.pending.filter((i) => i.userId === userId).map((i) => i.body));
+  }, [queue, initial, userId]);
+  const onBreak = !!clock.breakStartedAt;
   const [now, setNow] = useState(() => Date.now());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [location, setLocation] = useState<TimerState['location']>(initial.location || guessLocation());
-  const [type, setType] = useState<TimerState['type']>(initial.type);
-  const [projectId, setProjectId] = useState<string | null>(initial.projectId);
-  const [note, setNote] = useState(initial.note ?? '');
+  const [location, setLocation] = useState<Clock['location']>(clock.location);
+  const [type, setType] = useState<Clock['type']>(clock.type);
+  const [projectId, setProjectId] = useState<string | null>(clock.projectId);
+  const [note, setNote] = useState(clock.note ?? '');
   const [quick, setQuick] = useState({ duration: '', location: guessLocation(), projectId: '' });
-  const tick = useRef<number | null>(null);
 
   useEffect(() => {
-    tick.current = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => {
-      if (tick.current) window.clearInterval(tick.current);
-    };
+    const tick = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(tick);
   }, []);
+  useEffect(() => deviceQueue().noteServer(userId, initial), [userId, initial]);
+  // another clock than before (offline copy replayed, started on another device): show its details
+  useEffect(() => {
+    if (!clock.startedAt) return;
+    setLocation(clock.location);
+    setType(clock.type);
+    setProjectId(clock.projectId);
+    setNote(clock.note ?? '');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [clock.startedAt]);
 
-  const live = useMemo(() => {
-    if (!state.running || !state.startedAt) return { elapsed: 0, breakSec: 0 };
-    const gross = Math.max(0, Math.floor((now - new Date(state.startedAt).getTime()) / 1000));
-    const breakLive = state.breakStartedAt ? Math.max(0, Math.floor((now - new Date(state.breakStartedAt).getTime()) / 1000)) : 0;
-    const breakTotal = state.breakMinutes * 60 - (state.breakStartedAt ? 0 : 0) + (state.breakStartedAt ? breakLive - Math.min(breakLive, 0) : 0);
-    const breaksSec = (state.breakMinutes - (state.breakStartedAt ? Math.floor(breakLive / 60) : 0)) * 60 + breakLive;
-    void breakTotal;
-    return { elapsed: Math.max(0, gross - breaksSec), breakSec: breakLive };
-  }, [now, state]);
+  const live = clockSeconds(clock, now);
 
-  const act = useCallback(
-    async (body: Record<string, unknown>) => {
-      setBusy(true);
-      setError(null);
-      try {
-        const res = await queueOrSend('/api/timer', { ...body, at: new Date().toISOString() });
-        if (res.queued) {
-          // optimistic local state while offline
-          setState((prev) => optimistic(prev, body));
-        } else if (!res.ok) {
-          throw new Error(res.data?.error || 'Fehler');
-        } else {
-          setState(res.data as TimerState);
-          router.refresh();
-        }
-      } catch (e) {
-        setError(e instanceof Error ? e.message : 'Fehler');
-      } finally {
-        setBusy(false);
-      }
-    },
-    [router],
-  );
+  async function act(body: TimerAction) {
+    setError(null);
+    const res = await deviceQueue().act(userId, { ...body, at: new Date().toISOString() });
+    if (res.status === 'refused') setError(res.message);
+    if (res.status !== 'waiting') router.refresh();
+  }
+  /** Start, Stopp and Pause wait for the answer; details of the running clock are sent alongside. */
+  async function press(body: TimerAction) {
+    setBusy(true);
+    setNow(Date.now());
+    await act(body).finally(() => setBusy(false));
+  }
 
   const fmt = (sec: number) => {
     const h = Math.floor(sec / 3600);
@@ -81,15 +78,16 @@ export function TimerCard({ initial, projects, recordMode, todayDate, hints, wor
     return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
   };
 
-  async function quickBook() {
-    const [h, m] = quick.duration.split(':').map(Number);
-    const minutes = Number.isFinite(m) ? h * 60 + m : Math.round(Number(quick.duration.replace(',', '.')) * 60);
-    if (!minutes || minutes <= 0) return setError('Bitte Dauer angeben, z. B. 7:30');
+  async function quickBook(e: FormEvent) {
+    e.preventDefault();
+    const d = durationToBook(quick.duration);
+    if ('error' in d) return setError(d.error);
     setBusy(true);
     setError(null);
-    const res = await fetch('/api/entries', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ date: todayDate, durationMinutes: minutes, location: quick.location, projectId: quick.projectId || null, type: 'work' }) });
+    const res = await fetch('/api/entries', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ date: todayDate, durationMinutes: d.minutes, location: quick.location, projectId: quick.projectId || null, type: 'work' }) }).catch(() => null);
     setBusy(false);
-    if (!res.ok) return setError((await res.json()).error || 'Fehler');
+    if (!res) return setError('Nicht gebucht: Keine Verbindung. Bitte nochmals versuchen, sobald du online bist.');
+    if (!res.ok) return setError((await res.json().catch(() => ({}))).error || 'Fehler');
     setQuick({ ...quick, duration: '' });
     router.refresh();
   }
@@ -102,12 +100,23 @@ export function TimerCard({ initial, projects, recordMode, todayDate, hints, wor
           <span className="text-xs text-muted">Nur Dauer (§ 26 Abs 3 AZG)</span>
         </div>
         <p className="text-sm text-muted mb-3">Heute bisher {formatMinutes(workedTodayMinutes)} h gebucht.</p>
-        <div className="grid grid-cols-[1fr_auto] gap-2">
-          <input className="input text-lg font-semibold" placeholder="z. B. 7:30" inputMode="numeric" value={quick.duration} onChange={(e) => setQuick({ ...quick, duration: e.target.value })} aria-label="Dauer" />
-          <button className="btn-primary" onClick={quickBook} disabled={busy}>
+        <form className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 items-start" onSubmit={quickBook}>
+          <div>
+            <DurationInput
+              id="t-dur"
+              className="text-lg font-semibold"
+              label="Dauer"
+              value={quick.duration}
+              onChange={(duration) => {
+                setError(null);
+                setQuick({ ...quick, duration });
+              }}
+            />
+          </div>
+          <button className="btn-primary" disabled={busy}>
             Buchen
           </button>
-        </div>
+        </form>
         <div className="flex gap-2 mt-3 flex-wrap">
           {LOCATIONS.map((l) => (
             <button key={l.key} type="button" onClick={() => setQuick({ ...quick, location: l.key })} className={clsx('btn btn-sm', quick.location === l.key ? 'btn-secondary' : 'btn-ghost border border-line')}>
@@ -134,35 +143,36 @@ export function TimerCard({ initial, projects, recordMode, todayDate, hints, wor
   }
 
   return (
-    <section className={clsx('card p-5 transition-colors', state.running && !state.onBreak && 'ring-2 ring-brand/40', state.onBreak && 'ring-2 ring-amber-400/60')}>
-      <div className="flex items-start justify-between gap-4">
+    <section className={clsx('card p-5 transition-colors', clock.running && !onBreak && 'ring-2 ring-brand/40', onBreak && 'ring-2 ring-amber-400/60')}>
+      {/* on the phone the buttons stand below the time, so both always fit and are easy to hit */}
+      <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
         <div>
-          <div className="text-xs uppercase tracking-wide text-muted font-semibold">{state.running ? (state.onBreak ? 'Pause läuft' : 'Läuft seit ' + new Date(state.startedAt!).toLocaleTimeString('de-AT', { hour: '2-digit', minute: '2-digit' })) : 'Nicht eingestempelt'}</div>
+          <div className="text-xs uppercase tracking-wide text-muted font-semibold">{clock.running ? (onBreak ? 'Pause läuft' : `Läuft seit ${fmtTime(clock.startedAt, timeZone)}`) : 'Nicht eingestempelt'}</div>
           <div className="text-5xl font-black tabular-nums tracking-tight mt-1" data-testid="timer-display">
-            {state.running ? fmt(live.elapsed) : '0:00:00'}
+            {fmt(live.worked)}
           </div>
-          {state.running && (
+          {clock.running && (
             <div className="text-xs text-muted mt-1">
-              Pausen {state.breakMinutes + (state.onBreak ? Math.floor(live.breakSec / 60) : 0)} min {state.onBreak && <span className="text-amber-700 font-medium">· aktuelle Pause {fmt(live.breakSec)}</span>}
+              Pausen {Math.floor(live.breaks / 60)} min {onBreak && <span className="text-amber-700 font-medium">· aktuelle Pause {fmt(live.currentBreak)}</span>}
             </div>
           )}
         </div>
-        <div className="flex flex-col gap-2 shrink-0">
-          {!state.running ? (
-            <button className="btn-primary h-14 px-6 text-base" onClick={() => act({ action: 'start', type, location, projectId, note: note || null })} disabled={busy} data-testid="timer-start">
+        <div className="grid grid-flow-col auto-cols-fr sm:grid-flow-row gap-2 shrink-0">
+          {!clock.running ? (
+            <button className="btn-primary h-14 px-6 text-base" onClick={() => press({ action: 'start', type, location, projectId, note: note.trim() || null })} disabled={busy} data-testid="timer-start">
               <Play className="w-5 h-5" /> Start
             </button>
           ) : (
             <>
-              <button className="btn-danger h-12" onClick={() => act({ action: 'stop', note: note || null })} disabled={busy} data-testid="timer-stop">
+              <button className="btn-danger h-14 sm:h-12" onClick={() => press({ action: 'stop', note: note.trim() || null })} disabled={busy} data-testid="timer-stop">
                 <Square className="w-4 h-4" /> Stopp
               </button>
-              {state.onBreak ? (
-                <button className="btn-secondary h-12" onClick={() => act({ action: 'break_end' })} disabled={busy}>
+              {onBreak ? (
+                <button className="btn-secondary h-14 sm:h-12" onClick={() => press({ action: 'break_end' })} disabled={busy}>
                   <Play className="w-4 h-4" /> Weiter
                 </button>
               ) : (
-                <button className="btn-secondary h-12" onClick={() => act({ action: 'break_start' })} disabled={busy} data-testid="timer-break">
+                <button className="btn-secondary h-14 sm:h-12" onClick={() => press({ action: 'break_start' })} disabled={busy} data-testid="timer-break">
                   <Coffee className="w-4 h-4" /> Pause
                 </button>
               )}
@@ -178,7 +188,7 @@ export function TimerCard({ initial, projects, recordMode, todayDate, hints, wor
             type="button"
             onClick={() => {
               setLocation(l.key);
-              if (state.running) act({ action: 'update', location: l.key });
+              if (clock.running) act({ action: 'update', location: l.key });
             }}
             className={clsx('btn btn-sm', location === l.key ? 'btn-secondary' : 'btn-ghost border border-line')}
             aria-pressed={location === l.key}
@@ -191,7 +201,7 @@ export function TimerCard({ initial, projects, recordMode, todayDate, hints, wor
           onClick={() => {
             const t = type === 'travel' ? 'work' : 'travel';
             setType(t);
-            if (state.running) act({ action: 'update', type: t });
+            if (clock.running) act({ action: 'update', type: t });
           }}
           className={clsx('btn btn-sm', type === 'travel' ? 'btn-secondary' : 'btn-ghost border border-line')}
           aria-pressed={type === 'travel'}
@@ -206,7 +216,7 @@ export function TimerCard({ initial, projects, recordMode, todayDate, hints, wor
           onChange={(e) => {
             const v = e.target.value || null;
             setProjectId(v);
-            if (state.running) act({ action: 'update', projectId: v });
+            if (clock.running) act({ action: 'update', projectId: v });
           }}
           aria-label="Projekt / Kostenstelle"
         >
@@ -217,7 +227,7 @@ export function TimerCard({ initial, projects, recordMode, todayDate, hints, wor
             </option>
           ))}
         </select>
-        <input className="input" placeholder="Notiz (optional)" value={note} onChange={(e) => setNote(e.target.value)} onBlur={() => state.running && act({ action: 'update', note: note || null })} maxLength={500} />
+        <input className="input" placeholder="Notiz (optional)" value={note} onChange={(e) => setNote(e.target.value)} onBlur={() => clock.running && note.trim() !== (clock.note ?? '') && act({ action: 'update', note: note.trim() || null })} maxLength={500} />
       </div>
       {error && <p className="text-sm text-red-700 mt-2">{error}</p>}
       {hints.map((h, i) => (
@@ -238,20 +248,4 @@ function guessLocation(): 'office' | 'remote' | 'field' {
     /* ignore */
   }
   return 'office';
-}
-
-function optimistic(prev: TimerState, body: Record<string, unknown>): TimerState {
-  const at = String(body.at ?? new Date().toISOString());
-  switch (body.action) {
-    case 'start':
-      return { ...prev, running: true, startedAt: at, onBreak: false, breakStartedAt: null, breakMinutes: 0, elapsedMinutes: 0, location: (body.location as TimerState['location']) ?? prev.location, projectId: (body.projectId as string | null) ?? null, note: (body.note as string | null) ?? null, type: (body.type as TimerState['type']) ?? 'work' };
-    case 'stop':
-      return { ...prev, running: false, startedAt: null, onBreak: false, breakStartedAt: null, breakMinutes: 0, elapsedMinutes: 0 };
-    case 'break_start':
-      return { ...prev, onBreak: true, breakStartedAt: at };
-    case 'break_end':
-      return { ...prev, onBreak: false, breakStartedAt: null, breakMinutes: prev.breakMinutes + (prev.breakStartedAt ? Math.round((new Date(at).getTime() - new Date(prev.breakStartedAt).getTime()) / 60000) : 0) };
-    default:
-      return { ...prev, ...(body.location ? { location: body.location as TimerState['location'] } : {}), ...(body.projectId !== undefined ? { projectId: body.projectId as string | null } : {}) };
-  }
 }
