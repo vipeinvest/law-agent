@@ -127,7 +127,7 @@ export async function seedProduction(db: Db, opts: { send?: boolean } = {}): Pro
   return { createdOrgs, createdUsers, invited };
 }
 
-async function inviteUser(db: DbClient, orgId: string, userId: string, what: { onboarding: boolean; invite: boolean }): Promise<void> {
+async function inviteUser(db: Db, orgId: string, userId: string, what: { onboarding: boolean; invite: boolean }): Promise<void> {
   const [{ getOrgById }, { getUser }, { sendOnboardingInvite }, { sendLoginInvite }] = await Promise.all([import('@/lib/org'), import('@/lib/repo'), import('@/lib/onboarding'), import('@/lib/invite')]);
   const org = await getOrgById(db, orgId);
   const user = await getUser(db, orgId, userId);

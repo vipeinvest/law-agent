@@ -121,11 +121,24 @@ export async function upsertProfile(db: DbClient, orgId: string, userId: string,
   return rows[0];
 }
 
+/** The data are no longer the ones that were submitted or reviewed. */
+export async function markProfileChanged(db: DbClient, orgId: string, userId: string): Promise<void> {
+  await db.query(`update zt_employee_profiles set submitted_at = null, reviewed_by = null, reviewed_at = null, sent_to_payroll_at = null, updated_at = now() where org_id = $1 and user_id = $2 and (submitted_at is not null or reviewed_at is not null)`, [orgId, userId]);
+}
+
 // ---- onboarding tokens
-export async function createOnboarding(db: DbClient, orgId: string, userId: string, tokenHash: string, createdBy: string | null, days = 14): Promise<OnboardingRow> {
-  await db.query(`update zt_onboarding set status = 'cancelled' where org_id = $1 and user_id = $2 and status <> 'cancelled'`, [orgId, userId]);
-  const { rows } = await db.query<OnboardingRow>(`insert into zt_onboarding (org_id, user_id, token_hash, expires_at, created_by) values ($1,$2,$3, now() + ($4 || ' days')::interval, $5) returning id, org_id, user_id, status, expires_at, opened_at, submitted_at, created_at`, [orgId, userId, tokenHash, String(days), createdBy]);
+/** Serialises everything that creates, ends or uses the links of one person. Always taken before the link row. */
+export async function lockPerson(c: DbClient, userId: string): Promise<{ active: boolean } | null> {
+  return (await c.query<{ active: boolean }>(`select active from zt_users where id = $1 and deleted_at is null for update`, [userId])).rows[0] ?? null;
+}
+/** Inside a transaction, after lockPerson: the new link replaces all earlier ones. */
+export async function createOnboarding(c: DbClient, orgId: string, userId: string, tokenHash: string, createdBy: string | null, days = 14): Promise<OnboardingRow> {
+  await c.query(`update zt_onboarding set status = 'cancelled' where org_id = $1 and user_id = $2 and status <> 'cancelled'`, [orgId, userId]);
+  const { rows } = await c.query<OnboardingRow>(`insert into zt_onboarding (org_id, user_id, token_hash, expires_at, created_by, created_at) values ($1,$2,$3, now() + ($4 || ' days')::interval, $5, clock_timestamp()) returning id, org_id, user_id, status, expires_at, opened_at, submitted_at, created_at`, [orgId, userId, tokenHash, String(days), createdBy]);
   return rows[0];
+}
+export async function hasSubmitted(db: DbClient, orgId: string, userId: string): Promise<boolean> {
+  return (await db.query(`select 1 from zt_onboarding where org_id = $1 and user_id = $2 and submitted_at is not null limit 1`, [orgId, userId])).rows.length > 0;
 }
 /** Ends links that are not submitted yet; returns how many there were. */
 export async function cancelOnboarding(db: DbClient, orgId: string, userId: string): Promise<number> {
@@ -143,9 +156,10 @@ export async function latestOnboarding(db: DbClient, orgId: string, userId: stri
 export async function setOnboardingStatus(db: DbClient, id: string, status: OnboardingRow['status']): Promise<void> {
   await db.query(`update zt_onboarding set status = $2, opened_at = case when $2 = 'opened' and opened_at is null then now() else opened_at end, submitted_at = case when $2 = 'submitted' then now() else submitted_at end where id = $1 and case $2 when 'opened' then status = 'sent' when 'expired' then status in ('sent','opened') else true end`, [id, status]);
 }
-export async function onboardingOverview(db: DbClient, orgId: string): Promise<Array<{ user_id: string; status: string | null; completeness: number | null; submitted_at: string | null; reviewed_at: string | null; sent_to_payroll_at: string | null; expires_at: string | null }>> {
-  const { rows } = await db.query<{ user_id: string; status: string | null; completeness: number | null; submitted_at: string | null; reviewed_at: string | null; sent_to_payroll_at: string | null; expires_at: string | null }>(
-    `select u.id as user_id, o.status, p.completeness, p.submitted_at, p.reviewed_at, p.sent_to_payroll_at, o.expires_at
+export async function onboardingOverview(db: DbClient, orgId: string): Promise<Array<{ user_id: string; status: string | null; completeness: number | null; submitted_at: string | null; reviewed_at: string | null; sent_to_payroll_at: string | null; expires_at: string | null; submitted_before: boolean }>> {
+  const { rows } = await db.query<{ user_id: string; status: string | null; completeness: number | null; submitted_at: string | null; reviewed_at: string | null; sent_to_payroll_at: string | null; expires_at: string | null; submitted_before: boolean }>(
+    `select u.id as user_id, o.status, p.completeness, p.submitted_at, p.reviewed_at, p.sent_to_payroll_at, o.expires_at,
+            exists (select 1 from zt_onboarding where user_id = u.id and submitted_at is not null) as submitted_before
        from zt_users u
        left join lateral (select status, expires_at from zt_onboarding where user_id = u.id order by created_at desc limit 1) o on true
        left join zt_employee_profiles p on p.user_id = u.id

@@ -44,9 +44,10 @@ export const POST = handler(async (req) => {
     case 'send_payroll': {
       const to = b.to || s.org.payroll_email;
       if (!to) throw new ApiError(400, 'Keine Adresse der Lohnverrechnung hinterlegt.');
-      const { profile, files, onboarding } = await loadOnboardingForAdmin(db, s.org, user.id);
-      if (profile?.submitted_at && (onboarding?.status === 'sent' || onboarding?.status === 'opened')) throw new ApiError(409, 'Der Fragebogen ist gerade wieder geöffnet. Bitte auf das Absenden warten oder den Link sperren.');
-      if (!profile?.submitted_at) throw new ApiError(400, 'Der Fragebogen wurde noch nicht abgesendet.');
+      const { profile, files, state } = await loadOnboardingForAdmin(db, s.org, user.id);
+      if (!profile || !state.submittedBefore) throw new ApiError(400, 'Der Fragebogen wurde noch nicht abgesendet.');
+      if (state.linkOpen) throw new ApiError(409, 'Der Fragebogen ist gerade wieder geöffnet. Bitte auf das Absenden warten, oder den Link sperren und die Angaben prüfen.');
+      if (!state.canSend) throw new ApiError(409, 'Die Angaben wurden nach dem Absenden geändert, aber nicht wieder abgesendet. Bitte zuerst prüfen und als geprüft markieren, oder den Fragebogen wieder öffnen.');
       const pdf = await buildPersonnelSheetPdf(s.org, user, profile, files);
       const start = (profile.data as { employment?: { startDate?: string } }).employment?.startDate;
       const name = `Personalstammblatt_${fileSafe(user.name)}.pdf`;

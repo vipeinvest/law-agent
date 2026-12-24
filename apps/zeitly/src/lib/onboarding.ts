@@ -1,5 +1,6 @@
 import 'server-only';
 import { createHash } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import type { Db, DbClient } from '@/db/client';
 import { ApiError } from './api';
 import { audit, type AuditActor } from './audit';
@@ -9,8 +10,9 @@ import { escapeHtml, layout, sendMail } from './mail';
 import type { OrgRow, UserRow } from './org';
 import { getOrgById } from './org';
 import { getUser } from './repo';
-import { cancelOnboarding, createOnboarding, deleteFile, getFileWithContent, getOnboardingByHash, getProfile, insertFile, latestOnboarding, listFiles, setOnboardingStatus, upsertProfile, type FileRow, type OnboardingRow, type ProfileRow } from './repo-v2';
+import { cancelOnboarding, createOnboarding, deleteFile, getFileWithContent, getOnboardingByHash, getProfile, hasSubmitted, insertFile, latestOnboarding, listFiles, lockPerson, markProfileChanged, setOnboardingStatus, upsertProfile, type FileRow, type OnboardingRow, type ProfileRow } from './repo-v2';
 import { checkProfile, completeness, consentsSchema, DOC_KINDS, profileSchema, type DocKind, type Profile, type ProfileInput } from '@/domain/onboarding';
+import { onboardingState, type OnboardingState } from '@/domain/onboarding-state';
 import { aiEnabled, extractDocument, type Extracted } from './ai';
 
 function tokenHash(token: string): string {
@@ -56,48 +58,57 @@ function assertOpen(ctx: OnboardingContext): void {
 /** Runs a change on the questionnaire while the link is locked, so nothing slips in after (or next to) a submission. */
 async function whileOpen<T>(db: Db, ctx: OnboardingContext, fn: (c: DbClient) => Promise<T>): Promise<T> {
   return db.tx(async (c) => {
+    await lockPerson(c, ctx.user.id);
     const { rows } = await c.query<{ status: OnboardingRow['status'] }>(`select status from zt_onboarding where id = $1 for update`, [ctx.onboarding.id]);
     if (!rows[0] || isClosed(rows[0].status)) throw new ApiError(409, CLOSED);
     return fn(c);
   });
 }
 
-/** Admin: create (or renew) the onboarding link and mail it to the employee. */
-export async function sendOnboardingInvite(db: DbClient, org: OrgRow, user: UserRow, actor: AuditActor, opts: { message?: string | null; reopen?: boolean } = {}): Promise<{ link: string; onboarding: OnboardingRow }> {
-  if (!user.active) throw new ApiError(400, 'Die Person ist deaktiviert. Bitte zuerst wieder aktivieren.');
+/**
+ * Admin: create (or renew) the onboarding link and mail it to the employee; it replaces all earlier links.
+ * Somebody who has submitted before is asked to check the answers instead of being welcomed again.
+ */
+export async function sendOnboardingInvite(db: Db, org: OrgRow, user: UserRow, actor: AuditActor, opts: { message?: string | null } = {}): Promise<{ link: string; onboarding: OnboardingRow }> {
   const token = randomToken(32);
-  const ob = await createOnboarding(db, org.id, user.id, tokenHash(token), actor.id, 14);
+  const { ob, again } = await db.tx(async (c) => {
+    if (!(await lockPerson(c, user.id))?.active) throw new ApiError(400, 'Die Person ist deaktiviert. Bitte zuerst wieder aktivieren.');
+    const submittedBefore = await hasSubmitted(c, org.id, user.id);
+    return { again: submittedBefore, ob: await createOnboarding(c, org.id, user.id, tokenHash(token), actor.id, 14) };
+  });
   const link = `${env.appUrl}/onboarding/${token}`;
   const appName = (org.theme as { appName?: string })?.appName || org.name;
   const first = user.name.split(' ')[0];
-  const text = opts.reopen
+  const text = again
     ? `Hallo ${first},\n\n${org.name} hat deinen Fragebogen noch einmal geöffnet. Bitte prüfe deine Angaben, ergänze oder korrigiere sie und sende den Fragebogen wieder ab:\n\n${link}\n\nDeine bisherigen Angaben sind schon eingetragen. Der Link ist 14 Tage gültig, der alte Link gilt nicht mehr.\n${opts.message ? `\n${opts.message}\n` : ''}\nViele Grüße\n${org.name}`
     : `Hallo ${first},\n\nwillkommen bei ${org.name}! Damit deine Anmeldung bei der Sozialversicherung und die Lohnverrechnung rechtzeitig klappen, brauchen wir ein paar Angaben von dir. Das dauert etwa 10 Minuten – am besten gleich am Handy:\n\n${link}\n\nDu kannst Ausweis, e-card und Meldezettel einfach fotografieren, Felder per Spracheingabe diktieren und jederzeit unterbrechen (der Link bleibt 14 Tage gültig). Deine Daten sind verschlüsselt und nur für die Personalverwaltung und die Lohnverrechnung sichtbar.\n\nNach dem Absenden bekommst du automatisch deinen Zugang zur Zeiterfassung ${appName}.\n${opts.message ? `\n${opts.message}\n` : ''}\nViele Grüße\n${org.name}`;
-  const title = opts.reopen ? 'Bitte deine Angaben prüfen' : `Willkommen bei ${org.name}`;
+  const title = again ? 'Bitte deine Angaben prüfen' : `Willkommen bei ${org.name}`;
   await sendMail({
     to: user.email,
-    subject: opts.reopen ? `${org.name}: bitte deine Angaben noch einmal prüfen` : `${title} – deine Angaben für die Anmeldung`,
+    subject: again ? `${org.name}: bitte deine Angaben noch einmal prüfen` : `${title} – deine Angaben für die Anmeldung`,
     text,
     html: layout(title, `<p>${escapeHtml(text).replace(/\n/g, '<br>')}</p><p><a href="${link}" style="display:inline-block;padding:12px 18px;background:${(org.theme as { primary?: string })?.primary || '#1f5f5b'};color:#fff;border-radius:10px;text-decoration:none;font-weight:600">Fragebogen öffnen</a></p>`, { name: appName, color: (org.theme as { primary?: string })?.primary }),
-    template: opts.reopen ? 'onboarding_reopen' : 'onboarding_invite',
+    template: again ? 'onboarding_reopen' : 'onboarding_invite',
     orgId: org.id,
   });
   await db.query(`update zt_users set invited_at = coalesce(invited_at, now()) where id = $1`, [user.id]);
-  await audit(db, actor, org.id, opts.reopen ? 'onboarding.reopen' : 'onboarding.invite', 'user', user.id, null, { onboardingId: ob.id, expiresAt: ob.expires_at });
+  await audit(db, actor, org.id, again ? 'onboarding.reopen' : 'onboarding.invite', 'user', user.id, null, { onboardingId: ob.id, expiresAt: ob.expires_at });
   return { link, onboarding: ob };
 }
 
-/** Admin: open a submitted questionnaire again. The person gets a new link; the submitted one ends. */
-export async function reopenOnboarding(db: DbClient, org: OrgRow, user: UserRow, actor: AuditActor, message: string | null): Promise<{ link: string; onboarding: OnboardingRow }> {
-  const ob = await latestOnboarding(db, org.id, user.id);
-  if (ob?.status !== 'submitted' && ob?.status !== 'reviewed') throw new ApiError(409, 'Der Fragebogen ist nicht abgesendet und muss nicht wieder geöffnet werden.');
-  return sendOnboardingInvite(db, org, user, actor, { message, reopen: true });
+/** Admin: open a submitted questionnaire again. The person gets a new link; earlier ones end. */
+export async function reopenOnboarding(db: Db, org: OrgRow, user: UserRow, actor: AuditActor, message: string | null): Promise<{ link: string; onboarding: OnboardingRow }> {
+  if (!(await hasSubmitted(db, org.id, user.id))) throw new ApiError(409, 'Der Fragebogen ist nicht abgesendet und muss nicht wieder geöffnet werden.');
+  return sendOnboardingInvite(db, org, user, actor, { message });
 }
 
 /** Admin: withdraw a link that was sent but is not submitted yet. */
-export async function revokeOnboarding(db: DbClient, org: OrgRow, user: UserRow, actor: AuditActor): Promise<void> {
-  if ((await cancelOnboarding(db, org.id, user.id)) === 0) throw new ApiError(409, 'Es gibt keinen offenen Fragebogen-Link.');
-  await audit(db, actor, org.id, 'onboarding.revoke', 'user', user.id, null, null);
+export async function revokeOnboarding(db: Db, org: OrgRow, user: UserRow, actor: AuditActor): Promise<void> {
+  await db.tx(async (c) => {
+    await lockPerson(c, user.id);
+    if ((await cancelOnboarding(c, org.id, user.id)) === 0) throw new ApiError(409, 'Es gibt keinen offenen Fragebogen-Link.');
+    await audit(c, actor, org.id, 'onboarding.revoke', 'user', user.id, null, null);
+  });
 }
 
 /** Employee: save a (partial) step. Data is merged and validated leniently until submit. */
@@ -108,6 +119,7 @@ export async function saveStep(db: Db, ctx: OnboardingContext, patch: Partial<Pr
     const docs = files.map((f) => f.kind);
     const parsed = profileSchema.safeParse(merged);
     const issues = parsed.success ? checkProfile(parsed.data, docs) : checkProfile(merged as Partial<Profile>, docs);
+    if (!isDeepStrictEqual(merged, profile?.data ?? {})) await markProfileChanged(c, ctx.org.id, ctx.user.id);
     const row = await upsertProfile(c, ctx.org.id, ctx.user.id, { data: merged, completeness: completeness(merged), validation: issues });
     await audit(c, { id: ctx.user.id, email: ctx.user.email, ip }, ctx.org.id, 'onboarding.save', 'profile', ctx.user.id, null, { fields: Object.keys(patch) });
     return row;
@@ -128,6 +140,7 @@ export async function uploadDocument(db: Db, ctx: OnboardingContext, kind: DocKi
   }
   const file = await whileOpen(db, ctx, async (c) => {
     const row = await insertFile(c, { orgId: ctx.org.id, userId: ctx.user.id, kind, filename, mime, content, sha256, extracted, via: 'onboarding' });
+    await markProfileChanged(c, ctx.org.id, ctx.user.id);
     await audit(c, { id: ctx.user.id, email: ctx.user.email, ip }, ctx.org.id, 'onboarding.upload', 'file', row.id, null, { kind, mime, size: content.length, sha256, extracted: !!extracted });
     return row;
   });
@@ -139,6 +152,7 @@ export async function removeDocument(db: Db, ctx: OnboardingContext, id: string,
   if (!ctx.files.some((f) => f.id === id)) throw new ApiError(404, 'Datei nicht gefunden.');
   await whileOpen(db, ctx, async (c) => {
     await deleteFile(c, ctx.org.id, id);
+    await markProfileChanged(c, ctx.org.id, ctx.user.id);
     await audit(c, { id: ctx.user.id, email: ctx.user.email, ip }, ctx.org.id, 'onboarding.file_delete', 'file', id, null, null);
   });
 }
@@ -182,6 +196,7 @@ export async function submitQuestionnaire(db: Db, ctx: OnboardingContext, consen
     if (blocking.length) throw new ApiError(400, blocking.map((b) => b.message).join(' '), { issues: blocking });
     const profile = await upsertProfile(c, ctx.org.id, ctx.user.id, { data: parsed.data, consents: { ...agreed.data, at: new Date().toISOString(), ip }, completeness: 100, validation: issues, submitted: true });
     await setOnboardingStatus(c, ctx.onboarding.id, 'submitted');
+    await cancelOnboarding(c, ctx.org.id, ctx.user.id); // no other link stays open
     // keep the user record in sync (name, employment start/hours) – only fills gaps, never overwrites admin choices silently
     const emp = (ctx.user.employment || {}) as Record<string, unknown>;
     const newEmp = { ...emp, startDate: emp.startDate || parsed.data.employment.startDate, weeklyMinutes: emp.weeklyMinutes || Math.round(parsed.data.employment.weeklyHours * 60) };
@@ -211,12 +226,17 @@ async function notifyAfterSubmit(db: DbClient, ctx: OnboardingContext, issues: R
   }
 }
 
-/** Admin: mark reviewed, optionally send the payroll package. */
-export async function markReviewed(db: DbClient, org: OrgRow, userId: string, actor: AuditActor): Promise<void> {
-  const ob = await latestOnboarding(db, org.id, userId);
-  if (ob?.status === 'submitted') await setOnboardingStatus(db, ob.id, 'reviewed');
-  await db.query(`update zt_employee_profiles set reviewed_by = $3, reviewed_at = now(), updated_at = now() where org_id = $1 and user_id = $2`, [org.id, userId, actor.id]);
-  await audit(db, actor, org.id, 'onboarding.review', 'profile', userId, null, { reviewed: true });
+/** Admin: mark reviewed. Also possible for changes that were not submitted, once nobody can change them any more. */
+export async function markReviewed(db: Db, org: OrgRow, userId: string, actor: AuditActor): Promise<void> {
+  await db.tx(async (c) => {
+    await lockPerson(c, userId);
+    const { state, onboarding } = await loadOnboardingForAdmin(c, org, userId);
+    if (state.linkOpen) throw new ApiError(409, 'Der Fragebogen ist gerade offen. Bitte auf das Absenden warten oder zuerst den Link sperren.');
+    if (!state.submittedBefore) throw new ApiError(409, 'Der Fragebogen wurde noch nicht abgesendet.');
+    if (onboarding?.status === 'submitted') await setOnboardingStatus(c, onboarding.id, 'reviewed');
+    await c.query(`update zt_employee_profiles set reviewed_by = $3, reviewed_at = now(), updated_at = now() where org_id = $1 and user_id = $2`, [org.id, userId, actor.id]);
+    await audit(c, actor, org.id, 'onboarding.review', 'profile', userId, null, { reviewed: true });
+  });
 }
 
 export async function markSentToPayroll(db: DbClient, org: OrgRow, userId: string, actor: AuditActor, to: string, attachments: string[]): Promise<void> {
@@ -224,11 +244,12 @@ export async function markSentToPayroll(db: DbClient, org: OrgRow, userId: strin
   await audit(db, actor, org.id, 'onboarding.send_payroll', 'profile', userId, null, { to, attachments });
 }
 
-export async function loadOnboardingForAdmin(db: DbClient, org: OrgRow, userId: string): Promise<{ user: UserRow; profile: ProfileRow | null; files: FileRow[]; onboarding: OnboardingRow | null }> {
+export async function loadOnboardingForAdmin(db: DbClient, org: OrgRow, userId: string): Promise<{ user: UserRow; profile: ProfileRow | null; files: FileRow[]; onboarding: OnboardingRow | null; state: OnboardingState }> {
   const user = await getUser(db, org.id, userId);
   if (!user) throw new ApiError(404, 'Mitarbeiter nicht gefunden.');
-  const [profile, files, onboarding] = await Promise.all([getProfile(db, org.id, userId), listFiles(db, org.id, userId), latestOnboarding(db, org.id, userId)]);
-  return { user, profile, files, onboarding };
+  const [profile, files, onboarding, submittedBefore] = [await getProfile(db, org.id, userId), await listFiles(db, org.id, userId), await latestOnboarding(db, org.id, userId), await hasSubmitted(db, org.id, userId)];
+  const state = onboardingState({ link: onboarding && { status: onboarding.status, expiresAt: onboarding.expires_at }, submittedAt: profile?.submitted_at ?? null, reviewedAt: profile?.reviewed_at ?? null, sentToPayrollAt: profile?.sent_to_payroll_at ?? null, submittedBefore });
+  return { user, profile, files, onboarding, state };
 }
 
 export { getFileWithContent, aiEnabled };

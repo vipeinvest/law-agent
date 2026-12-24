@@ -6,6 +6,8 @@ import { DELETE as deleteFile, POST as postFile } from '@/app/api/onboarding/[to
 import { POST as adminOnboarding } from '@/app/api/admin/onboarding/route';
 import { PATCH as patchUser } from '@/app/api/admin/users/route';
 import { GET as getFile } from '@/app/api/files/[id]/route';
+import { loadOnboardingForAdmin } from '@/lib/onboarding';
+import { getOrgById } from '@/lib/org';
 import { setOnboardingStatus } from '@/lib/repo-v2';
 import { runHousekeeping } from '@/lib/maintenance';
 
@@ -152,6 +154,25 @@ describe('questionnaire link', () => {
   });
 });
 
+describe('parallel invitations', () => {
+  it('leave one open link', async () => {
+    const res = await Promise.all([act('invite'), act('invite'), act('invite')]);
+    expect(res.map((r) => r.status)).toEqual([200, 200, 200]);
+    const open = await Promise.all(res.map((r) => read(r.body.link.split('/onboarding/')[1])));
+    expect(open.filter((r) => r.status === 200)).toHaveLength(1);
+  });
+  it('submission closes every other link of the person', async () => {
+    const other = await invite();
+    const token = await invite();
+    await db.query(`update zt_onboarding set status = 'opened' where user_id = $1`, [eva]); // state left by an earlier version
+    await save(token);
+    expect((await submit(token)).status).toBe(200);
+    const r = await read(other);
+    expect(r.status).toBe(410);
+    expect((await save(other)).status).toBe(410);
+  });
+});
+
 describe('reopening the questionnaire', () => {
   it('gives the person a new link with the previous answers; the new submission needs a new review', async () => {
     const old = await submitted();
@@ -167,6 +188,85 @@ describe('reopening the questionnaire', () => {
     expect(rows[0]).toMatchObject({ reviewed_at: null, reviewed_by: null });
     expect(rows[0].data.contact.city).toBe('Graz');
     expect(await count(db, `zt_audit_log where action = 'onboarding.reopen' and entity_id = $1`, [eva])).toBe(1);
+  });
+
+  const profile = async () => (await db.query<{ submitted_at: string | null; reviewed_at: string | null; sent_to_payroll_at: string | null }>(`select submitted_at, reviewed_at, sent_to_payroll_at from zt_employee_profiles where user_id = $1`, [eva])).rows[0];
+  const state = async () => (await loadOnboardingForAdmin(db, (await getOrgById(db, org))!, eva)).state;
+  const send = () => act('send_payroll', { to: 'lohn@kanzlei.at' });
+
+  it.each(['revoke', 'expire'])('changes that were not submitted are not reviewed data (%s)', async (end) => {
+    await submitted();
+    await act('review');
+    expect((await send()).status).toBe(200);
+    const token = await invite('reopen');
+    expect(await state()).toMatchObject({ kind: 'reopened', canReview: false, canSend: false });
+    expect((await save(token, { bank: { iban: 'DE89370400440532013000' }, person: { svNumber: '' } })).status).toBe(200);
+    expect(await profile()).toEqual({ submitted_at: null, reviewed_at: null, sent_to_payroll_at: null });
+    const open = await send();
+    expect(open.status).toBe(409);
+    expect(open.body.error).toMatch(/wieder geöffnet.*prüfen/);
+    expect((await act('review')).status).toBe(409);
+
+    if (end === 'revoke') expect((await act('revoke')).status).toBe(200);
+    else await db.query(`update zt_onboarding set expires_at = now() - interval '1 minute' where user_id = $1 and status = 'opened'`, [eva]);
+    expect(await state()).toMatchObject({ kind: 'changed', canReview: true, canReopen: true, canSend: false });
+    mails.length = 0;
+    const closed = await send();
+    expect(closed.status).toBe(409);
+    expect(closed.body.error).toMatch(/geändert.*geprüft/);
+    expect(mails).toHaveLength(0);
+
+    // both ways on are open: review by the admin …
+    expect((await act('review')).status).toBe(200);
+    expect(await state()).toMatchObject({ kind: 'reviewed', canSend: true });
+    expect((await send()).status).toBe(200);
+    // … or another round with the person
+    const again = await invite('reopen');
+    expect(mails[0].template).toBe('onboarding_reopen');
+    expect((await save(again, DATA)).status).toBe(200);
+    expect((await submit(again)).status).toBe(200);
+    expect(await state()).toMatchObject({ kind: 'submitted', canReview: true, canSend: true });
+  });
+
+  it('without a change the earlier review stays valid', async () => {
+    await submitted();
+    await act('review');
+    const token = await invite('reopen');
+    expect((await save(token, { contact: { city: 'Wien' } })).status).toBe(200); // same value as before
+    await act('revoke');
+    expect(await state()).toMatchObject({ kind: 'reviewed', canSend: true, canReopen: true });
+  });
+
+  it('a changed document needs a new review, too', async () => {
+    await submitted();
+    await act('review');
+    const token = await invite('reopen');
+    const { id } = (await upload(token)).body.file;
+    expect((await profile()).reviewed_at).toBeNull();
+    await act('revoke');
+    await act('review');
+    const next = await invite('reopen');
+    await call(deleteFile, { method: 'DELETE', url: `http://t/?id=${id}`, params: { token: next } });
+    expect((await profile()).reviewed_at).toBeNull();
+  });
+
+  it('a person who has already submitted never gets the first-day mail again', async () => {
+    await submitted();
+    await invite('reopen');
+    await invite('reopen'); // send the link once more
+    expect(mails[0].template).toBe('onboarding_reopen');
+    await act('revoke');
+    await invite('invite');
+    expect(mails[0].template).toBe('onboarding_reopen');
+  });
+
+  it('nothing to review or send before the first submission', async () => {
+    const token = await invite();
+    await save(token);
+    await act('revoke');
+    expect((await act('review')).status).toBe(409);
+    expect((await send()).status).toBe(400);
+    expect(await state()).toMatchObject({ kind: 'cancelled', canReview: false, canReopen: false, canSend: false });
   });
 
   it('is only possible after a submission and only for admins', async () => {
