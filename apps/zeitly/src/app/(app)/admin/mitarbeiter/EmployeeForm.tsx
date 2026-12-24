@@ -106,7 +106,7 @@ export function EmployeeForm({ initial, managers, isOwner, selfId }: { initial: 
         <section className="card p-4 sm:p-5">
           <h2 className="font-semibold mb-3">Arbeitszeitmodell</h2>
           <div className="grid sm:grid-cols-2 gap-3">
-            <Field label="Wochenstunden laut Vertrag" htmlFor="e-wh" hint="z. B. 38,5 oder 20">
+            <Field label="Wochenstunden laut Vertrag" htmlFor="e-wh">
               <HoursInput id="e-wh" value={hours.weekly} onChange={(weekly) => setHours({ ...hours, weekly })} />
             </Field>
             <Field label="Arbeitstage">

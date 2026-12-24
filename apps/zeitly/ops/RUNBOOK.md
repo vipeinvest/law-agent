@@ -100,4 +100,5 @@ Dokumentation in `ops/API.md`. Schlüssel je Mandant unter Einstellungen → Sch
 - ÖGK-Anmeldung (ELDA) wird vorbereitet (Mindestangaben-PDF), nicht elektronisch übermittelt – das macht die Lohnverrechnung mit ihrer ELDA-Software.
 - KI-Funktionen (Extraktion, Prüfbericht-Einordnung) sind Vorschläge; verbindlich wird nur, was Mitarbeiter:in bzw. Admin bestätigt.
 - Kein Single-Sign-on, keine native App (PWA installierbar, Offline-Stempeln mit Nachsynchronisation).
+- Offline-Stempelungen bleiben am Gerät, bis der Server sie gebucht hat – auch bei abgelaufener Anmeldung; gesendet wird nur im Konto der Person, die gestempelt hat. Abgelehnte Stempelungen (z. B. Uhr läuft schon, älter als 36 Stunden) stehen in der App unter „Nicht übertragen“: nochmals senden, von Hand nachtragen oder verwerfen. Kennungen übertragener Stempelungen (`zt_client_actions`) werden nach 90 Tagen gelöscht.
 - Supabase Free-Plan hat keine Point-in-Time-Recovery → eigenes Backup ist Pflicht; für zahlende Kunden Supabase Pro (PITR) oder eigenes Projekt je Kunde empfehlen.

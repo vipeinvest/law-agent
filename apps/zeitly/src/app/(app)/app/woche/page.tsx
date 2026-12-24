@@ -57,7 +57,7 @@ export default async function WeekPage({ searchParams }: { searchParams: { d?: s
           </div>
         }
       />
-      <div className="grid grid-cols-3 gap-3 mb-4">
+      <div className="grid grid-cols-3 gap-2 sm:gap-3 mb-4">
         <Stat label="Ist" value={fmtH(worked)} hint={credit ? `+ ${fmtH(credit)} Gutschrift` : undefined} />
         <Stat label="Soll" value={fmtH(target)} hint={planned ? `Dienstplan ${fmtH(planned)}` : undefined} />
         <Stat label="Differenz" value={fmtH(worked + credit - target, true)} tone={worked + credit - target < 0 ? 'bad' : 'good'} />

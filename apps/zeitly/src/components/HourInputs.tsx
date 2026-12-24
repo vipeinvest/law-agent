@@ -18,13 +18,13 @@ export function HoursInput({ id, value, onChange, signed }: { id: string; value:
   );
 }
 
-/** Length of a working day. Shows how the text is understood and offers a choice where two readings are possible. */
+/** Length of a working day. Shows how the text is understood and offers a choice where two readings are possible. In a grid the answer takes the full row below. */
 export function DurationInput({ id, value, onChange, className, label }: { id: string; value: string; onChange: (text: string) => void; className?: string; label?: string }) {
   const d = parseDuration(value);
   return (
     <>
       <input id={id} className={clsx('input', className)} placeholder="z. B. 7:30 oder 7,5" inputMode="decimal" autoComplete="off" value={value} onChange={(e) => onChange(e.target.value)} aria-label={label} aria-describedby={`${id}-read`} />
-      <div id={`${id}-read`} className="text-sm mt-1 min-h-5" data-testid="duration-hint" aria-live="polite">
+      <div id={`${id}-read`} className="order-last col-span-full text-sm mt-1 min-h-5" data-testid="duration-hint" aria-live="polite">
         {d.kind === 'ok' && <span className="text-muted">= {spellMinutes(d.minutes)}</span>}
         {d.kind === 'ask' && (
           <span className="flex flex-wrap items-center gap-2">

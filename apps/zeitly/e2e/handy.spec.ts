@@ -115,7 +115,7 @@ test.describe('offline clocking', () => {
     await expect(page.getByTestId('timer-start')).toBeVisible();
     await setOffline(context, false);
     await expect(page.getByTestId('queue-pending')).toHaveCount(0);
-    await expect(page.getByText('Heute gebucht')).toBeVisible();
+    await expect(page.locator('li', { hasText: 'Stempel' })).toHaveCount(1);
     await expect.poll(async () => (await entriesOf(context.request)).length).toBe(1);
   });
 
@@ -284,6 +284,23 @@ test.describe('hour inputs', () => {
     await expect(page.getByText('Gespeichert.')).toBeVisible();
     await page.reload();
     await expect(balance).toHaveValue('-3,5');
+    await ctx.close();
+  });
+
+  test('working-time rules: an unclear hour value is refused and named', async ({ browser }) => {
+    const ctx = await ownerContext(browser);
+    const page = await ctx.newPage();
+    await page.goto('/admin/einstellungen');
+    await page.waitForLoadState('networkidle');
+    const field = page.getByLabel('Normalarbeitszeit / Woche (h)');
+    const before = await field.inputValue();
+    for (const bad of ['abc', '', '90']) {
+      await field.fill(bad);
+      await page.getByRole('button', { name: 'Regeln speichern' }).click();
+      await expect(page.getByText(/Nicht gespeichert: .*Normalarbeitszeit \/ Woche/)).toBeVisible();
+    }
+    await page.reload();
+    await expect(field).toHaveValue(before);
     await ctx.close();
   });
 

@@ -100,19 +100,17 @@ export function TimerCard({ userId, timeZone, initial, projects, recordMode, tod
           <span className="text-xs text-muted">Nur Dauer (§ 26 Abs 3 AZG)</span>
         </div>
         <p className="text-sm text-muted mb-3">Heute bisher {formatMinutes(workedTodayMinutes)} h gebucht.</p>
-        <form className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 items-start" onSubmit={quickBook}>
-          <div>
-            <DurationInput
-              id="t-dur"
-              className="text-lg font-semibold"
-              label="Dauer"
-              value={quick.duration}
-              onChange={(duration) => {
-                setError(null);
-                setQuick({ ...quick, duration });
-              }}
-            />
-          </div>
+        <form className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-2" onSubmit={quickBook}>
+          <DurationInput
+            id="t-dur"
+            className="text-lg font-semibold"
+            label="Dauer"
+            value={quick.duration}
+            onChange={(duration) => {
+              setError(null);
+              setQuick({ ...quick, duration });
+            }}
+          />
           <button className="btn-primary" disabled={busy}>
             Buchen
           </button>
@@ -230,7 +228,8 @@ export function TimerCard({ userId, timeZone, initial, projects, recordMode, tod
         <input className="input" placeholder="Notiz (optional)" value={note} onChange={(e) => setNote(e.target.value)} onBlur={() => clock.running && note.trim() !== (clock.note ?? '') && act({ action: 'update', note: note.trim() || null })} maxLength={500} />
       </div>
       {error && <p className="text-sm text-red-700 mt-2">{error}</p>}
-      {hints.map((h, i) => (
+      {/* the hints belong to the clock as the server knows it */}
+      {clock.running === initial.running && hints.map((h, i) => (
         <p key={i} className="text-sm mt-2 text-amber-800 bg-amber-50 rounded-lg px-3 py-2 flex gap-2">
           <Pause className="w-4 h-4 shrink-0 mt-0.5" /> {h}
         </p>
