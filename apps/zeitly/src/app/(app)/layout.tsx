@@ -27,7 +27,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
   return (
     <div className="min-h-dvh flex">
       <ThemeStyle theme={theme} />
-      <SideNav items={items} brand={brand} user={{ name: s.user.name, email: s.user.email, roleLabel: `${ROLE_LABELS[s.user.role]} · ${s.org.name}` }} switchTo={switchTo} />
+      <SideNav items={items} brand={brand} user={{ name: s.user.name, email: s.user.email ?? '', roleLabel: `${ROLE_LABELS[s.user.role]} · ${s.org.name}` }} switchTo={switchTo} />
       <div className="flex-1 min-w-0 flex flex-col">
         <TopBar brand={brand} right={switchTo ? <a href={switchTo.href} className="text-xs font-semibold text-brand">{switchTo.label}</a> : undefined} />
         <main className="flex-1 w-full max-w-5xl mx-auto p-4 sm:p-6 pb-24 md:pb-8">

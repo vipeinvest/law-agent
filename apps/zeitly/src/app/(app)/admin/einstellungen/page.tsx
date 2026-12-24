@@ -1,5 +1,6 @@
 import { requireSession, sessionContext } from '@/lib/auth';
-import { PageHeader } from '@/components/ui';
+import Link from 'next/link';
+import { Card, PageHeader } from '@/components/ui';
 import { SettingsForm } from './SettingsForm';
 import { RetentionPanel } from './RetentionPanel';
 import { ApiKeysPanel } from './ApiKeysPanel';
@@ -22,6 +23,16 @@ export default async function SettingsPage() {
         defaultCodes={DEFAULT_PAYROLL_CODES}
         loginUrl={`${env.appUrl}/login?org=${encodeURIComponent(s.org.slug)}`}
       />
+      <div className="mt-6">
+        <Card title="Stempeluhr am Tablet">
+          <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
+            <span className="text-muted">Ein gemeinsames Gerät in Küche, Werkstatt oder Lager. Gestempelt wird mit Name und PIN.</span>
+            <Link href="/admin/stempeluhr" className="btn-secondary btn-sm">
+              Tablets und PINs
+            </Link>
+          </div>
+        </Card>
+      </div>
       <div className="mt-6">
         <ApiKeysPanel isOwner={s.user.role === 'owner'} apiBase={env.appUrl} timeZone={s.org.time_zone} />
       </div>

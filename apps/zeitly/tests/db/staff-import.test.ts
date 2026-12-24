@@ -95,15 +95,48 @@ Bert Datum;bert@firma.at;;31.02.2020;
 Cora Stunden;cora@firma.at;viel;;
 Dora Nummer;dora@firma.at;;;1
 Emil Gut;emil@firma.at;40;;2`);
-  expect(states(r)).toEqual([2, 0, 5]);
-  expect(r.rows.map((x: { error?: string }) => x.error ?? 'ok')).toEqual(['ok', 'E-Mail steht schon weiter oben in der Liste', 'E-Mail fehlt, ohne sie ist keine Anmeldung möglich', 'Eintritt unklar, z. B. 01.09.2020 („31.02.2020“)', 'Wochenstunden unklar, z. B. 38,5 („viel“)', 'Personalnummer hat schon Anna Huber', 'ok']);
-  expect((await b.db.query(`select name from zt_users where id <> $1 order by name`, [owner])).rows).toEqual([{ name: 'Anna Huber' }, { name: 'Emil Gut' }]);
+  expect(states(r)).toEqual([3, 0, 4]);
+  expect(r.rows.map((x: { error?: string }) => x.error ?? 'ok')).toEqual(['ok', 'E-Mail steht schon weiter oben in der Liste', 'ok', 'Eintritt unklar, z. B. 01.09.2020 („31.02.2020“)', 'Wochenstunden unklar, z. B. 38,5 („viel“)', 'Personalnummer hat schon Anna Huber', 'ok']);
+  expect((await b.db.query(`select name from zt_users where id <> $1 order by name`, [owner])).rows).toEqual([{ name: 'Anna Huber' }, { name: 'Emil Gut' }, { name: 'Ohne Mail' }]);
+});
+
+it('people without an address are recognised by name and number', async () => {
+  const list = 'Name;Personalnummer\nKarim Demir;11\nLena Bauer;\nPaul Moser;12\nPaul Moser;13';
+  const first = await run(list, { invite: true });
+  expect([first.created, first.invitable, await mails()]).toEqual([4, 0, []]);
+  expect((await b.db.query(`select 1 from zt_users where email is null`)).rows).toHaveLength(4);
+  expect(states(await run(list))).toEqual([0, 4, 0]);
+  // another number is another person; a number on one side only has to be checked, so nobody is left out without a word
+  const other = await run('Name;Personalnummer\nkarim demir;\nLena Bauer;21\nPaul Moser;14');
+  expect(other.rows.map((r: { state: string; error?: string }) => r.error ?? r.state)).toEqual([expect.stringContaining('Karim Demir gibt es schon (Nr. 11)'), expect.stringContaining('Lena Bauer gibt es schon (ohne Personalnummer)'), 'new']);
+  const twice = await run('Name\nEva Klein\nEva Klein');
+  expect([states(twice), twice.rows[1].error]).toEqual([[1, 0, 1], expect.stringContaining('Personalnummern')]);
+  await b.db.query(`update zt_users set active = false where name = 'Eva Klein'`);
+  expect((await run('Name;Personalnummer\nEva Klein;77')).rows[0].error).toContain('ohne Personalnummer, deaktiviert');
+  const later = await run('Name;E-Mail\nLena Bauer;lena@firma.at');
+  expect([states(later), later.rows[0].error]).toEqual([[0, 0, 1], expect.stringContaining('schon ohne E-Mail angelegt')]);
 });
 
 it('reads a list without headings and an Excel file', async () => {
   expect((await read('Nr\tName\tE-Mail\n7\tAnna Huber\tanna@firma.at')).columns).toMatchObject({ personnelNo: 0, name: 1, email: 2 });
   const bare = await read('Anna Huber\tanna@firma.at\nJörg Müller\tjoerg@firma.at');
   expect([bare.columns, bare.table.rows.length]).toEqual([{ email: 1, name: 0 }, 2]);
+  for (const [text, people] of [
+    ['Anna Huber\t38,5\nBert Bauer\t20', 2],
+    ['Anna Huber\nBert Bauer\nCora Cerny', 3],
+    ['Eva Startinger;38,5\nBert Bauer;20', 2],
+    ['Mitarbeiter\nBert Bauer', 1],
+    ['Dienstnehmer;Std\nBert Bauer;20', 1],
+  ] as const) {
+    const t = await read(text);
+    expect([t.table.rows.length, t.columns.name], text).toEqual([people, 0]);
+  }
+  const names = new ExcelJS.Workbook();
+  names.addWorksheet('Tabelle1').addRows([['Name'], ['Anna Huber'], ['Bert Bauer']]);
+  const list = new FormData();
+  list.append('file', new File([(await names.xlsx.writeBuffer()) as ArrayBuffer], 'namen.xlsx'));
+  const only = await (await route.POST(new Request('http://localhost/', { method: 'POST', body: list }), { params: {} })).json();
+  expect((await post({ table: only.table, columns: only.columns })).rows).toMatchObject([{ state: 'new', name: 'Anna Huber' }, { state: 'new', name: 'Bert Bauer' }]);
   const wb = new ExcelJS.Workbook();
   const ws = wb.addWorksheet('Personal');
   ws.addRow(['Mitarbeiter', 'E-Mail-Adresse', 'Wochenstunden', 'Eintrittsdatum']);

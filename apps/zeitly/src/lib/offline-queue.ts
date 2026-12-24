@@ -314,7 +314,8 @@ export function createQueue(env: Env) {
 }
 export type Queue = ReturnType<typeof createQueue>;
 
-function newId(): string {
+/** Also works on pages without https, where randomUUID is missing. */
+export function newId(): string {
   if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();
   const b = crypto.getRandomValues(new Uint8Array(16));
   b[6] = (b[6] & 0x0f) | 0x40;

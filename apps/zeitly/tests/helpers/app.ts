@@ -11,11 +11,20 @@ import type { OrgRow, UserRow } from '@/lib/org';
 
 export const TZ = 'Europe/Vienna';
 const cookieJar: { token: string | null } = { token: null };
+/** Cookie of the shared tablet; the routes set and read it themselves. */
+export const tabletJar: { token: string | null } = { token: null };
 
 /** Use as `vi.mock('next/headers', () => nextHeadersMock())`. */
 export function nextHeadersMock() {
   return {
-    cookies: () => ({ get: () => (cookieJar.token ? { value: cookieJar.token } : undefined) }),
+    cookies: () => ({
+      get: (name: string) => {
+        const { token } = name === 'zt_tablet' ? tabletJar : cookieJar;
+        return token ? { value: token } : undefined;
+      },
+      set: (name: string, value: string) => void (name === 'zt_tablet' && (tabletJar.token = value)),
+      delete: (name: string) => void (name !== 'zt_tablet' && (cookieJar.token = null)),
+    }),
     headers: () => new Headers({ 'x-forwarded-for': '10.0.0.1' }),
   };
 }
@@ -79,6 +88,7 @@ export async function createBench(): Promise<Bench> {
     },
     async close() {
       cookieJar.token = null;
+      tabletJar.token = null;
       (globalThis as { __zeitlyDb?: Promise<Db> }).__zeitlyDb = undefined;
       await db.close();
     },

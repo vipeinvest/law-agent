@@ -60,7 +60,7 @@ export async function runHousekeeping(db: Db): Promise<HousekeepingResult> {
 
 export interface RetentionPreview {
   cutoffDate: string;
-  formerEmployees: Array<{ id: string; name: string; email: string; endDate: string | null; entries: number; files: number; lastEntry: string | null }>;
+  formerEmployees: Array<{ id: string; name: string; email: string | null; endDate: string | null; entries: number; files: number; lastEntry: string | null }>;
   oldEntries: number;
   oldAbsences: number;
   oldAudit: number;
@@ -70,14 +70,14 @@ export interface RetentionPreview {
 export async function retentionPreview(db: DbClient, orgId: string): Promise<RetentionPreview> {
   const cutoffYear = new Date().getUTCFullYear() - RETENTION.recordsYears - 1; // Frist läuft ab Ende des Jahres
   const cutoffDate = `${cutoffYear}-12-31`;
-  const { rows: former } = await db.query<{ id: string; name: string; email: string; end_date: string | null; entries: number; files: number; last_entry: string | null }>(
+  const { rows: former } = await db.query<{ id: string; name: string; email: string | null; end_date: string | null; entries: number; files: number; last_entry: string | null }>(
     `select u.id, u.name, u.email, u.employment->>'endDate' as end_date,
             (select count(*) from zt_time_entries e where e.user_id = u.id)::int as entries,
             (select count(*) from zt_files f where f.user_id = u.id)::int as files,
             (select max(date)::text from zt_time_entries e where e.user_id = u.id) as last_entry
        from zt_users u where u.org_id = $1 and u.deleted_at is null and u.active = false
         and coalesce((u.employment->>'endDate')::date, u.updated_at::date) <= $2::date
-        and u.email not like 'geloescht-%'`,
+        and coalesce(u.email, '') not like 'geloescht-%'`,
     [orgId, cutoffDate],
   );
   const count = async (sql: string) => (await db.query<{ n: number }>(sql, [orgId, cutoffDate])).rows[0]?.n ?? 0;
@@ -128,7 +128,7 @@ interface Person {
   id: string;
   org_id: string;
   name: string;
-  email: string;
+  email: string | null;
   personnel_no: string | null;
 }
 interface PurgeCounts {
@@ -168,6 +168,7 @@ async function purgePerson(c: DbClient, p: Person): Promise<PurgeCounts> {
     deletedSessions: await del(`delete from zt_sessions where user_id = $1`, [p.id]),
   };
   await c.query(`delete from zt_timers where user_id = $1`, [p.id]);
+  await c.query(`delete from zt_pins where user_id = $1`, [p.id]);
   await c.query(`delete from zt_vacation_bookings where user_id = $1`, [p.id]);
   await c.query(`delete from zt_corrections where user_id = $1`, [p.id]);
   // an address may meanwhile belong to somebody else

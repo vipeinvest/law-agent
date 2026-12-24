@@ -34,8 +34,9 @@ async function assertManager(db: Db, orgId: string, managerId: string | null | u
   if (managerId && !(await getUser(db, orgId, managerId))) throw new ApiError(400, 'Führungskraft nicht gefunden.');
 }
 
-const createSchema = z.object({
-  email: z.string().email().max(200),
+const personSchema = z.object({
+  /** Null for people who only clock at the shared tablet: no login, no mails. */
+  email: z.string().trim().toLowerCase().email().max(200).nullable(),
   name: z.string().min(1).max(120),
   role: z.enum(['owner', 'admin', 'manager', 'payroll', 'employee']),
   personnelNo: z.string().max(40).nullable().optional(),
@@ -44,16 +45,23 @@ const createSchema = z.object({
   sendInvite: z.boolean().default(true),
   sendOnboarding: z.boolean().default(true),
 });
+async function assertFree(db: DbClient, orgId: string, email: string | null, except?: string): Promise<void> {
+  const { rows } = await db.query<{ name: string }>(`select name from zt_users where org_id = $1 and email = $2 and id is distinct from $3`, [orgId, email, except ?? null]);
+  if (rows[0]) throw new ApiError(409, `Diese E-Mail-Adresse ist bereits angelegt (${rows[0].name}).`);
+}
+function assertReachable(role: string, email: string | null): void {
+  if (!email && role !== 'employee') throw new ApiError(400, 'Für diese Rolle ist eine E-Mail-Adresse nötig, ohne sie ist keine Anmeldung möglich.');
+}
 
 export const POST = handler(async (req) => {
   const s = await apiSession('admin');
   if (!s) return unauthorized();
-  const b = await parseBody(req, createSchema);
+  const b = await parseBody(req, personSchema);
   if (b.role === 'owner' && s.user.role !== 'owner') throw new ApiError(403, 'Nur Inhaber:innen können weitere Inhaber:innen anlegen.');
   const db = await getDb();
-  const email = b.email.trim().toLowerCase();
-  const dup = await db.query(`select 1 from zt_users where org_id = $1 and email = $2 and deleted_at is null`, [s.org.id, email]);
-  if (dup.rows.length) throw new ApiError(409, 'Diese E-Mail-Adresse ist bereits angelegt.');
+  const email = b.email;
+  assertReachable(b.role, email);
+  await assertFree(db, s.org.id, email);
   await assertManager(db, s.org.id, b.managerId);
   // the hire date may lie years back; the account starts now unless the admin says otherwise
   if (b.employment.trackingStart === undefined) b.employment.trackingStart = toISODate(new Date(), s.org.time_zone);
@@ -65,19 +73,19 @@ export const POST = handler(async (req) => {
     );
   });
   await audit(db, { id: s.user.id, email: s.user.email, ip: clientIp() }, s.org.id, 'user.create', 'user', rows[0].id, null, { ...rows[0], employment: b.employment });
-  if (b.sendOnboarding && b.role !== 'payroll' && !s.org.trial_ends_at) {
+  if (email && b.sendOnboarding && b.role !== 'payroll' && !s.org.trial_ends_at) {
     const { sendOnboardingInvite } = await import('@/lib/onboarding');
     const r = await sendOnboardingInvite(db, s.org, rows[0], { id: s.user.id, email: s.user.email, ip: clientIp() });
     return json({ user: rows[0], onboardingLink: r.link }, { status: 201 });
   }
-  if (b.sendInvite) {
+  if (email && b.sendInvite) {
     const { inviteUntold } = await import('@/lib/invite');
     await inviteUntold(db, s.org, s.user.name, [rows[0].id]);
   }
   return json({ user: rows[0] }, { status: 201 });
 });
 
-const patchSchema = createSchema.partial().extend({ id: z.string().uuid(), active: z.boolean().optional(), contractSince: z.string().nullable().optional() });
+const patchSchema = personSchema.partial().extend({ id: z.string().uuid(), active: z.boolean().optional(), contractSince: z.string().nullable().optional() });
 
 export const PATCH = handler(async (req) => {
   const s = await apiSession('admin', { afterTrial: 'open' });
@@ -93,6 +101,8 @@ export const PATCH = handler(async (req) => {
   const before = beforeRows[0];
   if (!before) return fail(404, 'Mitarbeiter nicht gefunden.');
   if ((before.role === 'owner' || b.role === 'owner') && s.user.role !== 'owner') throw new ApiError(403, 'Inhaber-Konten können nur von Inhaber:innen geändert werden.');
+  if (b.email !== undefined || b.role) assertReachable(b.role ?? before.role, b.email === undefined ? before.email : b.email);
+  if (b.email && b.email !== before.email) await assertFree(db, s.org.id, b.email, b.id);
   if (b.id === s.user.id && b.active === false) throw new ApiError(400, 'Du kannst dich nicht selbst deaktivieren.');
   if (b.managerId !== undefined && b.managerId !== before.manager_id) await assertManager(db, s.org.id, b.managerId);
   if (b.employment?.recordsTime === false && before.employment?.recordsTime !== false) await assertRecordsClosed(db, s.org.id, b.id);
@@ -106,7 +116,7 @@ export const PATCH = handler(async (req) => {
     params.push(val);
     sets.push(`${col} = $${params.length}`);
   };
-  if (b.email) add('email', b.email.trim().toLowerCase());
+  if (b.email !== undefined) add('email', b.email);
   if (b.name) add('name', b.name.trim());
   if (b.role) add('role', b.role);
   if (b.personnelNo !== undefined) add('personnel_no', b.personnelNo?.trim() || null);
@@ -119,6 +129,7 @@ export const PATCH = handler(async (req) => {
     if (b.active && !before.active) await assertRoom(c, s.org, 1);
     return c.query<UserRow>(`update zt_users set ${sets.join(', ')} where org_id = $1 and id = $2 returning *`, params);
   });
+  if (!rows[0].email) await db.query(`delete from zt_sessions where user_id = $1`, [b.id]);
   if (b.active === false) {
     await db.query(`delete from zt_sessions where user_id = $1`, [b.id]);
     await cancelOnboarding(db, s.org.id, b.id);

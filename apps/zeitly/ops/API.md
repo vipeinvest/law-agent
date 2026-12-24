@@ -31,7 +31,7 @@ Stammliste (ohne Lohnverrechnungs-Rollen).
   "weeklyHours": 40, "workDays": [1,2,3,4,5], "recordsTime": true, "trackingStart": null, "recordMode": "full", "gleitzeit": true, "allIn": false,
   "startDate": "2026-01-07", "endDate": null, "vacationDaysPerYear": 25 } ] }
 ```
-`recordsTime: false`: Die Person erfasst keine Arbeitszeit und fehlt daher in `/payroll`. `trackingStart`: erster Tag des Zeitkontos, `null` = ab Eintritt.
+`email` ist `null` bei Personen ohne Adresse (sie stempeln am gemeinsamen Tablet). `recordsTime: false`: Die Person erfasst keine Arbeitszeit und fehlt daher in `/payroll`. `trackingStart`: erster Tag des Zeitkontos, `null` = ab Eintritt.
 
 ### `GET /employees/{id}/profile`
 Personalstammdaten aus dem Onboarding-Fragebogen (Person, Kontakt, Bank, Steuer/Familie, Beschäftigung) inkl. Vollständigkeit, Validierungshinweisen und Dokumentliste (nur Metadaten + SHA-256, keine Binärdaten). `submittedAt` und `reviewedAt` gelten für genau diese Angaben: Ändert die Person nach dem Wieder-Öffnen etwas, sind beide `null`, bis neu abgesendet bzw. geprüft wurde. Nur Angaben mit einem der beiden Zeitpunkte übernehmen.

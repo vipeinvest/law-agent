@@ -4,8 +4,8 @@ import { env } from './env';
 import { escapeHtml, layout, sendMail } from './mail';
 import type { OrgRow, UserRow } from './org';
 
-/** Active people who have neither been invited nor signed in. */
-export const UNTOLD = `active and deleted_at is null and invited_at is null and last_login_at is null`;
+/** Active people with an address who have neither been invited nor signed in. */
+export const UNTOLD = `active and email is not null and deleted_at is null and invited_at is null and last_login_at is null`;
 
 /** First invitation for everybody who has had none, or for those of them in `ids`. */
 export async function inviteUntold(db: DbClient, org: OrgRow, senderName: string, ids?: string[]): Promise<{ invited: string[]; notSent: string[] }> {

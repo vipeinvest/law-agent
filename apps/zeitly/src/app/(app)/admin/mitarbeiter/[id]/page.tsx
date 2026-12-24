@@ -25,6 +25,8 @@ import { removalOf } from '@/lib/corrections';
 import { trialOf } from '@/lib/trial';
 import { listVacationBookings, vacationTable } from '@/lib/vacation';
 import { loadOnboardingForAdmin } from '@/lib/onboarding';
+import { listTablets, pinSince, usesClock } from '@/lib/tablet';
+import { PinControl } from '@/components/TabletPins';
 
 export const dynamic = 'force-dynamic';
 
@@ -55,13 +57,15 @@ export default async function EmployeeDetail({ params, searchParams }: { params:
   const absences = tab === 'zeiten' ? await listAbsences(db, s.org.id, user.id, summary.from, '9999-12-31') : [];
   const corrections = tab === 'zeiten' ? (await listCorrections(db, s.org.id, [user.id], { from: summary.from, to: summary.to })).map((c) => correctionView(c, s.user.id, tz, projects)) : [];
   const status = period?.status ?? 'open';
+  const atTablet = tab === 'zeiten' && usesClock(user, s.org) && (!user.email || (await listTablets(db, s.org.id)).length > 0);
+  const since = atTablet ? await pinSince(db, user.id) : null;
   const nonInfo = summary.violations.filter((v) => v.severity !== 'info');
 
   return (
     <div>
       <PageHeader
         title={user.name}
-        subtitle={`${user.email}${user.personnel_no ? ' · ' + user.personnel_no : ''} · ${fmtH(contractOn(emp, today).weeklyMinutes)}/Woche`}
+        subtitle={`${user.email ?? 'ohne E-Mail'}${user.personnel_no ? ' · ' + user.personnel_no : ''} · ${fmtH(contractOn(emp, today).weeklyMinutes)}/Woche`}
         action={
           <div className="flex flex-wrap gap-1">
             <Link href={`/admin/mitarbeiter/${user.id}?m=${m}`} className={`tab ${tab === 'zeiten' ? 'tab-active' : ''}`}>
@@ -97,7 +101,7 @@ export default async function EmployeeDetail({ params, searchParams }: { params:
       ) : tab === 'urlaub' ? (
         <VacationAccount userId={user.id} name={user.name} years={await vacationTable(db, s.org, user, today)} bookings={await listVacationBookings(db, s.org.id, [user.id])} canEdit={canEditMaster && !(trialOf(s.org)?.over)} today={today} />
       ) : tab === 'stammdaten' ? (
-        <EmployeeForm initial={{ id: user.id, email: user.email, name: user.name, role: user.role, personnelNo: user.personnel_no ?? '', managerId: user.manager_id ?? '', active: user.active, employment: emp }} managers={managers} isOwner={s.user.role === 'owner'} selfId={s.user.id} />
+        <EmployeeForm initial={{ id: user.id, email: user.email ?? '', name: user.name, role: user.role, personnelNo: user.personnel_no ?? '', managerId: user.manager_id ?? '', active: user.active, employment: emp }} managers={managers} isOwner={s.user.role === 'owner'} selfId={s.user.id} />
       ) : (
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -153,6 +157,11 @@ export default async function EmployeeDetail({ params, searchParams }: { params:
                   Unter Freigaben entscheiden
                 </Link>
               )}
+            </Card>
+          )}
+          {atTablet && (
+            <Card title="Stempeln am gemeinsamen Tablet">
+              <PinControl userId={user.id} since={since && fmtDateTime(since, tz)} />
             </Card>
           )}
           <Card title="Abwesenheit eintragen (für diese Person)">

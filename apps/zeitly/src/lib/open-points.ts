@@ -78,6 +78,7 @@ export async function remindPerson(db: DbClient, s: Session, actor: AuditActor, 
   const user = await assertCanManage(db, s, userId);
   if (user.id === s.user.id) throw new ApiError(400, 'Das bist du selbst.');
   if (!user.active) throw new ApiError(400, 'Die Person ist deaktiviert und kann sich nicht anmelden.');
+  if (!user.email) throw new ApiError(400, `Für ${user.name} ist keine E-Mail-Adresse hinterlegt. Bitte persönlich Bescheid geben.`);
   const e = await evaluateUserMonth(db, s.org, user, year, month);
   if (isLockedStatus(e.period?.status)) throw new ApiError(409, 'Der Monat ist schon eingereicht.');
   const clock = await getTimer(db, user.id);

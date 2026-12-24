@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { cookies, headers } from 'next/headers';
-import { clientIp, hasRole, sessionCookieOptions, verifyLoginCode } from '@/lib/auth';
+import { clientIp, hasRole, normalizeEmail, sessionCookieOptions, verifyLoginCode } from '@/lib/auth';
 import { DEVICE_COOKIE, deviceCookieOptions, rememberDevice } from '@/lib/device';
 import { fail, handler, json, parseBody } from '@/lib/api';
 
@@ -14,7 +14,7 @@ export const POST = handler(async (req) => {
   if ('choose' in res) return json({ choose: res.choose });
   const { name, options } = sessionCookieOptions();
   cookies().set(name, res.token, options);
-  cookies().set(DEVICE_COOKIE, rememberDevice(device, res.user.email), deviceCookieOptions());
+  cookies().set(DEVICE_COOKIE, rememberDevice(device, normalizeEmail(email)), deviceCookieOptions());
   const redirect = res.user.role === 'payroll' ? '/admin/export' : hasRole(res.user, 'admin') ? '/admin' : '/app';
   return json({ ok: true, redirect });
 });

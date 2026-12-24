@@ -25,17 +25,18 @@ const LIMITS: Array<[string, string, string]> = [
 
 const STEPS: Array<{ title: string; text: string }> = [
   { title: 'Firma registrieren', text: 'Firmenname, dein Name und deine E‑Mail‑Adresse genügen. Du bekommst einen Code, ein Passwort gibt es nicht.' },
-  { title: 'Team einfügen', text: 'Namen und E‑Mail‑Adressen aus Excel kopieren, Vorschau prüfen, anlegen. Wochenstunden, Urlaubstage und Startsaldo kommen mit, wenn sie in der Liste stehen.' },
+  { title: 'Team einfügen', text: 'Namen und, wo vorhanden, E‑Mail‑Adressen aus Excel kopieren, Vorschau prüfen, anlegen. Wochenstunden, Urlaubstage und Startsaldo kommen mit, wenn sie in der Liste stehen.' },
   { title: 'Einladen', text: 'Mit einem Klick bekommt jede Person ihren Link per E‑Mail. Fairhours läuft im Browser und lässt sich am Startbildschirm ablegen.' },
 ];
 
 const QUESTIONS: Array<{ q: string; a: ReactNode }> = [
   { q: 'Und wenn auf der Baustelle kein Netz ist?', a: 'Start, Pause und Stopp bleiben am Handy gespeichert und werden mit der richtigen Uhrzeit übertragen, sobald es wieder online ist. Nach mehr als 36 Stunden trägt man die Zeit von Hand nach.' },
+  { q: 'Was ist mit Leuten ohne Firmen‑E‑Mail oder eigenes Handy?', a: 'Sie stempeln an einem gemeinsamen Tablet, etwa in der Küche oder in der Werkstatt: Namen antippen, PIN eingeben, fertig. Es genügt ein gewöhnliches Tablet mit Browser und Internet, einen Fingerabdruck speichert Fairhours nicht.' },
   { q: 'Zeichnet Fairhours den Standort auf?', a: 'Nein, es gibt kein GPS. Beim Stempeln wählt man nur Büro, Telearbeit oder Außendienst.' },
   { q: 'Wer sieht welche Zeiten?', a: 'Mitarbeiter:innen sehen die eigenen, Vorgesetzte die ihres Teams, Admins alle. Für die Lohnverrechnung gibt es eine Rolle, die lesen und exportieren, aber nichts ändern kann.' },
   { q: 'Was, wenn jemand das Ausstempeln vergisst?', a: 'Läuft die Uhr länger als 16 Stunden, fragt Fairhours die Person nach dem Arbeitsende. Du kannst es auch selbst eintragen und schreibst einen Grund dazu.' },
   { q: 'Passt das für Teilzeit, Gleitzeit und All‑in?', a: 'Ja. Wochenstunden, Arbeitstage, Gleitzeit und All‑in stellst du je Person ein.' },
-  { q: 'Was macht Fairhours nicht?', a: 'Es rechnet keine Löhne ab und ersetzt kein Stempelterminal an der Wand. Die Oberfläche gibt es derzeit nur auf Deutsch.' },
+  { q: 'Was macht Fairhours nicht?', a: 'Es rechnet keine Löhne ab und liest keine Chipkarten. Die Oberfläche gibt es derzeit nur auf Deutsch.' },
 ];
 
 /** Public start page for visitors without a session. */

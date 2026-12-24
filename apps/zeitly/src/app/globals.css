@@ -94,4 +94,8 @@ body {
   .no-print {
     display: none !important;
   }
+  /* a page with a part to print prints only that part */
+  body:has([data-print]) :not(:has([data-print])):not([data-print], [data-print] *) {
+    display: none !important;
+  }
 }

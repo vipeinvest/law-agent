@@ -1,0 +1,509 @@
+'use client';
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import clsx from 'clsx';
+import { ArrowLeft, Coffee, Delete, Play, Square } from 'lucide-react';
+import { Spinner } from '@/components/ui';
+import { formatMinutes, toISODate } from '@/domain/time';
+import { clockEnd, clockSeconds, maxClockMinutes, sameInstant, toClock, type TimerAction } from '@/lib/clock';
+import { fmtDate, fmtDateLong, fmtTime } from '@/lib/format';
+import { newId } from '@/lib/offline-queue';
+import type { TabletView } from '@/lib/tablet';
+
+interface Person {
+  id: string;
+  name: string;
+}
+type Action = 'start' | 'stop' | 'break_start' | 'break_end';
+type Step =
+  | { kind: 'names' }
+  | { kind: 'pin'; person: Person; error?: string }
+  | { kind: 'open'; person: Person; pin: string; view: TabletView; notice?: string }
+  | { kind: 'done'; person: Person; title: string; text: string }
+  | { kind: 'unsure'; person: Person; action: Action; at: string };
+type Answer = { view: TabletView } | { error: string; status: number } | 'offline';
+
+const PIN_LENGTH = 4;
+/** Nobody signs out on a shared tablet, so an open screen closes by itself. */
+const IDLE_MS = 30_000;
+const DONE_MS = 5_000;
+/** A tap that may not have arrived: long enough to read and to note the time. */
+const UNSURE_MS = 60_000;
+const REFRESH_MS = 60_000;
+/** How long a tap is sent again while there is no connection; it counts once and with the time of the tap. */
+const RETRY_MS = 120_000;
+/** A connection that hangs counts as none. */
+const TIMEOUT_MS = 10_000;
+const RELOAD_MS = 12 * 3600_000;
+const LETTERS_FROM = 20;
+
+/** Status and content of an answer, null without one. AbortSignal.timeout is missing on older tablets. */
+async function load<T>(url: string, init: RequestInit = {}): Promise<{ status: number; data: T & { error?: string } } | null> {
+  const stop = new AbortController();
+  const timer = window.setTimeout(() => stop.abort(), TIMEOUT_MS);
+  try {
+    const res = await fetch(url, { cache: 'no-store', ...init, signal: stop.signal });
+    return res.status >= 500 ? null : { status: res.status, data: await res.json() };
+  } catch {
+    return null;
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+type Ask = (userId: string, pin: string, act?: TimerAction & { clientId: string }) => Promise<Answer>;
+
+export function TabletClock({ people: initial, orgName, tabletName, timeZone, now: serverNow }: { people: Person[]; orgName: string; tabletName: string; timeZone: string; now: string }) {
+  const [people, setPeople] = useState(initial);
+  const [step, setStep] = useState<Step>({ kind: 'names' });
+  const [busy, setBusy] = useState(false);
+  const [offlineSince, setOfflineSince] = useState<string | null>(null);
+  const [now, setNow] = useState(() => new Date(serverNow).getTime());
+  // the clock of a tablet on the wall is often wrong; what counts is the time of the server
+  const offset = useRef(0);
+  const time = useCallback(() => Date.now() + offset.current, []);
+  const loadedAt = useRef(0);
+  const refreshedAt = useRef(0);
+  const idle = step.kind === 'names';
+
+  useEffect(() => {
+    offset.current = new Date(serverNow).getTime() - Date.now();
+    loadedAt.current = performance.now();
+    const tick = window.setInterval(() => setNow(time()), 1000);
+    return () => window.clearInterval(tick);
+  }, [serverNow, time]);
+
+  /** Every answer shows that there is a connection, and most tell the time. */
+  const heard = useCallback((serverTime?: string) => {
+    if (serverTime) offset.current = new Date(serverTime).getTime() - Date.now();
+    setOfflineSince(null);
+  }, []);
+  const ask: Ask = useCallback(
+    async (userId, pin, act) => {
+      const r = await load<TabletView>('/api/tablet/clock', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ userId, pin, act }) });
+      if (!r) return 'offline';
+      if (r.status !== 200) {
+        heard();
+        return { error: r.data.error || 'Das hat nicht geklappt.', status: r.status };
+      }
+      heard(r.data.clock.asOf);
+      return { view: r.data };
+    },
+    [heard],
+  );
+  const refresh = useCallback(async () => {
+    refreshedAt.current = performance.now();
+    const r = await load<{ now: string; people: Person[] }>('/api/tablet');
+    if (r?.status === 401) return window.location.reload(); // removed in the administration
+    if (r?.status !== 200) return setOfflineSince((since) => since ?? new Date(time()).toISOString());
+    heard(r.data.now);
+    setPeople(r.data.people);
+  }, [time, heard]);
+  useEffect(() => {
+    if (!idle) return;
+    // what counts is the time since the last answer, however many people were here meanwhile
+    const run = async () => {
+      if (refreshedAt.current && performance.now() - refreshedAt.current < REFRESH_MS) return;
+      await refresh();
+      // a page that is never closed gets new versions this way
+      if (performance.now() - loadedAt.current > RELOAD_MS && (await load('/api/health'))?.status === 200) window.location.reload();
+    };
+    run();
+    const timer = window.setInterval(run, 5000);
+    window.addEventListener('online', refresh);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('online', refresh);
+    };
+  }, [idle, refresh]);
+  useScreenOn();
+
+  const home = useCallback(() => setStep({ kind: 'names' }), []);
+  // a tablet that was switched off or put away shows nobody's page when it comes back
+  useEffect(() => {
+    const change = () => {
+      if (document.visibilityState === 'visible') refresh();
+      else if (!busy && step.kind !== 'unsure') home();
+    };
+    document.addEventListener('visibilitychange', change);
+    return () => document.removeEventListener('visibilitychange', change);
+  }, [busy, step.kind, home, refresh]);
+  useEffect(() => {
+    if (idle || busy) return;
+    let timer = 0;
+    const restart = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(home, step.kind === 'done' ? DONE_MS : step.kind === 'unsure' ? UNSURE_MS : IDLE_MS);
+    };
+    restart();
+    if (step.kind === 'done') return () => window.clearTimeout(timer);
+    const events = ['pointerdown', 'keydown', 'input'] as const;
+    events.forEach((e) => window.addEventListener(e, restart));
+    return () => {
+      window.clearTimeout(timer);
+      events.forEach((e) => window.removeEventListener(e, restart));
+    };
+  }, [step, idle, busy, home]);
+
+  const enter = async (person: Person, pin: string) => {
+    setBusy(true);
+    const a = await ask(person.id, pin);
+    setBusy(false);
+    if (a !== 'offline' && 'error' in a && a.status === 401) return window.location.reload();
+    const next: Step = a === 'offline' ? { kind: 'pin', person, error: 'Keine Verbindung zum Server. Bitte gleich nochmals versuchen.' } : 'error' in a ? { kind: 'pin', person, error: a.error } : { kind: 'open', person, pin, view: a.view };
+    // an answer that comes late never opens a page in front of somebody else
+    setStep((cur) => (cur.kind === 'pin' && cur.person.id === person.id ? next : cur));
+  };
+
+  const clockBar = (
+    <header className={clsx('bg-brand text-brand-fg flex landscape:flex-col landscape:justify-between items-end landscape:items-start justify-between gap-x-6 p-5 sm:p-8', !idle && 'max-sm:portrait:py-3')}>
+      <div className="font-semibold landscape:order-1 max-landscape:text-right [overflow-wrap:anywhere]">
+        {orgName}
+        <div className="font-normal opacity-80 text-sm">{tabletName}</div>
+      </div>
+      <div className="landscape:order-2 max-landscape:order-first">
+        <time className={clsx('block font-bold tabular-nums tracking-tight leading-none text-6xl sm:text-8xl landscape:text-[clamp(3.5rem,11vw,9rem)]', !idle && 'max-sm:portrait:text-4xl')} suppressHydrationWarning>
+          {fmtTime(new Date(now).toISOString(), timeZone)}
+        </time>
+        <div className="mt-2 text-sm sm:text-lg opacity-90 whitespace-nowrap" suppressHydrationWarning>
+          {fmtDateLong(toISODate(new Date(now), timeZone))}
+        </div>
+      </div>
+    </header>
+  );
+
+  return (
+    <div className="min-h-screen min-h-dvh bg-paper grid grid-rows-[auto_1fr] landscape:grid-rows-1 landscape:grid-cols-[minmax(15rem,2fr)_3fr] select-none">
+      {clockBar}
+      <main className="p-4 sm:p-8 landscape:max-h-screen landscape:max-h-dvh landscape:overflow-y-auto min-w-0">
+        {offlineSince && step.kind === 'names' && (
+          <p role="status" className="mb-4 rounded-lg bg-amber-100 text-amber-900 px-4 py-3">
+            Seit {fmtTime(offlineSince, timeZone)} keine Verbindung. Stempeln geht wieder, sobald sie da ist.
+          </p>
+        )}
+        {step.kind === 'names' && <Names people={people} onPick={(person) => setStep({ kind: 'pin', person })} />}
+        {step.kind === 'pin' && <PinPad key={step.person.id} person={step.person} error={step.error} busy={busy} onBack={home} onPin={(pin) => enter(step.person, pin)} />}
+        {step.kind === 'open' && <Own step={step} now={now} time={time} ask={ask} timeZone={timeZone} onBusy={setBusy} onStep={setStep} />}
+        {step.kind === 'unsure' && (
+          <div className="max-w-2xl mx-auto" role="alert" data-testid="tablet-unsure">
+            <p className="text-xl text-muted">{step.person.name}</p>
+            <h1 className="text-3xl sm:text-4xl font-bold tracking-tight">
+              „{TITLES[step.action]}“ um {fmtTime(step.at, timeZone)} ist nicht bestätigt
+            </h1>
+            <p className="text-xl mt-3">Es gab keine Verbindung. Melde dich hier nochmals an, sobald sie wieder da ist, und schau nach, ob die Zeit gebucht ist. Wenn nicht, sag deiner Führungskraft diese Uhrzeit.</p>
+            <button className="btn-primary mt-6 !min-h-[72px] !px-8 text-xl" onClick={home}>
+              Verstanden
+            </button>
+          </div>
+        )}
+        {step.kind === 'done' && (
+          <button className="w-full min-h-[50vh] flex flex-col items-center justify-center text-center gap-2" onClick={home} data-testid="tablet-done">
+            <span className="text-xl text-muted">{step.person.name}</span>
+            <span className="text-4xl sm:text-6xl font-bold tracking-tight text-brand" role="status">
+              {step.title}
+            </span>
+            <span className="text-xl">{step.text}</span>
+          </button>
+        )}
+      </main>
+    </div>
+  );
+}
+
+function Names({ people, onPick }: { people: Person[]; onPick: (p: Person) => void }) {
+  const [letter, setLetter] = useState<string | null>(null);
+  const first = (p: Person) => p.name.trim().slice(0, 1).toUpperCase();
+  const letters = people.length > LETTERS_FROM ? [...new Set(people.map(first))].sort((a, b) => a.localeCompare(b, 'de')) : [];
+  const shown = letter && letters.includes(letter) ? people.filter((p) => first(p) === letter) : people;
+  if (!people.length)
+    return (
+      <div className="text-lg max-w-md">
+        <h1 className="text-3xl font-bold tracking-tight">Noch keine Namen</h1>
+        <p className="mt-2 text-muted">Hier steht, wer eine PIN hat. Ein Admin vergibt sie unter „Mitarbeiter“, „Stempeluhr“. Die Namen erscheinen dann von selbst.</p>
+      </div>
+    );
+  return (
+    <>
+      <h1 className="text-3xl font-bold tracking-tight mb-4">Wer bist du?</h1>
+      {letters.length > 0 && (
+        <div className="flex flex-wrap gap-2 mb-4" role="group" aria-label="Nach Anfangsbuchstaben">
+          {[null, ...letters].map((l) => (
+            <button key={l ?? 'all'} className={clsx('btn !px-4', letter === l ? 'bg-brand text-brand-fg' : 'bg-card border border-line')} aria-pressed={letter === l} onClick={() => setLetter(l)}>
+              {l ?? 'Alle'}
+            </button>
+          ))}
+        </div>
+      )}
+      <ul className="grid gap-3 grid-cols-[repeat(auto-fill,minmax(min(100%,13rem),1fr))]">
+        {shown.map((p) => (
+          <li key={p.id}>
+            <button className="btn w-full h-full !min-h-[72px] !justify-start text-left text-lg bg-card border border-line active:bg-brand-soft [overflow-wrap:anywhere]" onClick={() => onPick(p)}>
+              {p.name}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
+function Back({ onClick, disabled, children }: { onClick: () => void; disabled?: boolean; children: ReactNode }) {
+  return (
+    <button className="btn-ghost -ml-4 mb-2 !min-h-[52px] text-lg" onClick={onClick} disabled={disabled}>
+      <ArrowLeft className="w-5 h-5" /> {children}
+    </button>
+  );
+}
+
+function PinPad({ person, error, busy, onBack, onPin }: { person: Person; error?: string; busy: boolean; onBack: () => void; onPin: (pin: string) => void }) {
+  const [pin, setPin] = useState('');
+  const [typed, setTyped] = useState(false); // the message stays until the next digit
+  const press = useCallback(
+    (key: string) => {
+      if (busy) return;
+      setTyped(true);
+      const next = key === 'back' ? pin.slice(0, -1) : (pin + key).slice(0, PIN_LENGTH);
+      setPin(next);
+      if (next.length < PIN_LENGTH || next === pin) return;
+      setTyped(false);
+      onPin(next);
+    },
+    [busy, pin, onPin],
+  );
+  useEffect(() => {
+    if (error) setPin('');
+  }, [error, busy]);
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (/^\d$/.test(e.key)) press(e.key);
+      else if (e.key === 'Backspace') press('back');
+      else if (e.key === 'Escape' && !busy) onBack();
+    };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, [press, onBack, busy]);
+  return (
+    <div className="max-w-sm mx-auto">
+      <Back onClick={onBack} disabled={busy}>
+        Andere Person
+      </Back>
+      <h1 className="text-3xl font-bold tracking-tight [overflow-wrap:anywhere]">{person.name}</h1>
+      <p className="text-lg text-muted" id="pin-hint">
+        Gib deine PIN ein.
+      </p>
+      <div className="flex gap-4 my-5 h-6 items-center" role="status" aria-label={busy ? 'Wird geprüft' : `${pin.length} von ${PIN_LENGTH} Ziffern eingegeben`}>
+        {busy ? <Spinner className="!w-6 !h-6 text-brand" /> : Array.from({ length: PIN_LENGTH }, (_, i) => <span key={i} className={clsx('w-5 h-5 rounded-full border-2 border-brand', i < pin.length && 'bg-brand')} />)}
+      </div>
+      <div className="grid grid-cols-3 gap-3" role="group" aria-describedby="pin-hint">
+        {['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', 'back'].map((k) =>
+          k === '' ? (
+            <span key="gap" />
+          ) : (
+            <button key={k} type="button" className="btn !min-h-[68px] text-3xl bg-card border border-line active:bg-brand-soft tabular-nums" onClick={() => press(k)} disabled={busy} aria-label={k === 'back' ? 'Letzte Ziffer löschen' : k}>
+              {k === 'back' ? <Delete className="w-7 h-7" /> : k}
+            </button>
+          ),
+        )}
+      </div>
+      {error && !typed && (
+        <p role="alert" className="mt-4 text-lg text-red-700">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
+const TITLES: Record<Action, string> = { start: 'Eingestempelt', stop: 'Ausgestempelt', break_start: 'Pause begonnen', break_end: 'Pause beendet' };
+
+function Own({ step, now, time, ask, timeZone, onBusy, onStep }: { step: Extract<Step, { kind: 'open' }>; now: number; time: () => number; ask: Ask; timeZone: string; onBusy: (b: boolean) => void; onStep: (s: Step) => void }) {
+  const { person, pin, view } = step;
+  const clock = toClock(view.clock);
+  const seconds = clockSeconds(clock, now);
+  const startedAt = clock.startedAt;
+  const forgotten = !!startedAt && now - new Date(startedAt).getTime() > maxClockMinutes(clock.type) * 60_000;
+  const [projectId, setProjectId] = useState(clock.projectId ?? '');
+  const [end, setEnd] = useState('');
+  const [sending, setSending] = useState<'first' | 'again' | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const left = useRef(false);
+  const sent = useRef<{ action: Action; at: string } | null>(null);
+  useEffect(() => {
+    left.current = false;
+    return () => {
+      left.current = true;
+    };
+  }, []);
+
+  function leave() {
+    left.current = true;
+    onBusy(false);
+    // whoever stops waiting has to know that the tap may be missing
+    onStep(sent.current ? { kind: 'unsure', person, ...sent.current } : { kind: 'names' });
+  }
+
+  async function press(action: Action, endedAt?: string) {
+    const at = new Date(time()).toISOString();
+    const act = { action, at, endedAt, clientId: newId(), startedAt: action === 'start' ? undefined : (startedAt ?? undefined), projectId: action === 'start' ? projectId || null : undefined };
+    setError(null);
+    sent.current = { action, at };
+    setSending('first');
+    onBusy(true);
+    const until = Date.now() + RETRY_MS;
+    let a = await ask(person.id, pin, act);
+    while (a === 'offline' && Date.now() < until && !left.current) {
+      setSending('again');
+      await new Promise((r) => setTimeout(r, 3000));
+      if (!left.current) a = await ask(person.id, pin, act);
+    }
+    if (left.current) return;
+    if (a === 'offline') return leave();
+    sent.current = null;
+    setSending(null);
+    onBusy(false);
+    if ('error' in a) {
+      if (a.status === 401) return window.location.reload();
+      if (a.status === 403 || a.status === 404 || a.status === 429) return onStep({ kind: 'pin', person, error: a.error });
+      // somebody else may have ended the clock meanwhile: show how it is now
+      const fresh = await ask(person.id, pin);
+      if (typeof fresh === 'object' && 'view' in fresh) onStep({ ...step, view: fresh.view });
+      return setError(a.error);
+    }
+    const booked = action === 'stop' ? a.view.days.flatMap((d) => d.entries).find((e) => sameInstant(e.startAt, startedAt)) : undefined;
+    if (endedAt) {
+      setEnd('');
+      return onStep({ ...step, view: a.view, notice: `Gebucht bis ${fmtTime(endedAt, timeZone)}.` });
+    }
+    onStep({ kind: 'done', person, title: TITLES[action], text: `um ${fmtTime(at, timeZone)}${booked ? `, ${formatMinutes(booked.minutes)} h gebucht` : ''}` });
+  }
+
+  function bookForgotten(e: FormEvent) {
+    e.preventDefault();
+    if (!startedAt || !/^\d{2}:\d{2}$/.test(end)) return setError('Bitte gib die Uhrzeit an, zu der du aufgehört hast.');
+    const endedAt = clockEnd(startedAt, end, timeZone);
+    if (new Date(endedAt).getTime() - new Date(startedAt).getTime() > maxClockMinutes(clock.type) * 60_000) return setError(`Das wären mehr als ${maxClockMinutes(clock.type) / 60} Stunden. Bitte prüfe die Uhrzeit.`);
+    press('stop', endedAt);
+  }
+
+  const today = toISODate(new Date(now), timeZone);
+  const moment = (iso: string) => `${toISODate(iso, timeZone) === today ? '' : `${fmtDate(toISODate(iso, timeZone), { weekday: true, year: false })} `}${fmtTime(iso, timeZone)}`;
+  const big = 'w-full !min-h-[84px] text-2xl';
+  const label = (icon: ReactNode, text: string) => (sending ? <Spinner /> : <>{icon} {text}</>);
+  return (
+    <div className="max-w-2xl mx-auto">
+      <Back onClick={leave} disabled={sending === 'first'}>{sending === 'again' ? 'Abbrechen' : 'Fertig'}</Back>
+      <h1 className="text-3xl font-bold tracking-tight [overflow-wrap:anywhere]">{person.name}</h1>
+      <p className="text-xl mt-1" data-testid="tablet-status">
+        {!startedAt ? 'Du bist nicht eingestempelt.' : forgotten ? `Die Uhr läuft seit ${moment(startedAt)}. Wann hast du aufgehört?` : clock.breakStartedAt ? `Pause seit ${moment(clock.breakStartedAt)}` : `Eingestempelt seit ${moment(startedAt)}, bisher ${formatMinutes(Math.floor(seconds.worked / 60))} h`}
+      </p>
+      {step.notice && <p role="status" className="mt-3 rounded-lg bg-emerald-50 text-emerald-900 px-4 py-3 text-lg">{step.notice}</p>}
+
+      <div className="mt-5 grid gap-3 sm:grid-cols-2">
+        {!startedAt ? (
+          <>
+            {view.projects.length > 0 && (
+              <select className="input !min-h-[60px] text-lg sm:col-span-2" value={projectId} onChange={(e) => setProjectId(e.target.value)} aria-label="Projekt / Kostenstelle" disabled={!!sending}>
+                <option value="">Kein Projekt</option>
+                {view.projects.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.code} – {p.name}
+                  </option>
+                ))}
+              </select>
+            )}
+            <button className={clsx('btn-primary sm:col-span-2', big)} onClick={() => press('start')} disabled={!!sending}>
+              {label(<Play className="w-7 h-7" />, 'Einstempeln')}
+            </button>
+          </>
+        ) : forgotten ? (
+          <form className="sm:col-span-2 flex flex-wrap gap-3 items-end" onSubmit={bookForgotten}>
+            <div>
+              <label className="label" htmlFor="t-end">
+                Arbeitsende
+              </label>
+              <input id="t-end" type="time" className="input !min-h-[60px] !w-44 text-2xl tabular-nums" value={end} onChange={(e) => setEnd(e.target.value)} required />
+            </div>
+            <button className="btn-primary !min-h-[60px] text-xl" disabled={!!sending}>
+              {label(null, 'Buchen')}
+            </button>
+          </form>
+        ) : (
+          <>
+            <button className={clsx('btn-secondary', big)} onClick={() => press(clock.breakStartedAt ? 'break_end' : 'break_start')} disabled={!!sending}>
+              {clock.breakStartedAt ? label(<Play className="w-7 h-7" />, 'Pause beenden') : label(<Coffee className="w-7 h-7" />, 'Pause beginnen')}
+            </button>
+            <button className={clsx('btn-danger', big)} onClick={() => press('stop')} disabled={!!sending}>
+              {label(<Square className="w-6 h-6" />, 'Ausstempeln')}
+            </button>
+          </>
+        )}
+      </div>
+      {sending === 'again' && <p role="status" className="mt-4 text-lg rounded-lg bg-amber-100 text-amber-900 px-4 py-3">Keine Verbindung. Es wird weiter versucht, die Uhrzeit bleibt erhalten. Bitte noch kurz warten.</p>}
+      {error && (
+        <p role="alert" className="mt-4 text-lg text-red-700">
+          {error}
+        </p>
+      )}
+
+      {(view.days.length > 0 || view.shifts.length > 0) && (
+        <div className="mt-8 grid gap-6 sm:grid-cols-2">
+          {view.days.length > 0 && (
+            <section>
+              <h2 className="font-semibold mb-1">Zuletzt gebucht</h2>
+              <ul className="divide-y divide-line">
+                {view.days.map((d) => (
+                  <li key={d.date} className="py-2 flex justify-between gap-3 tabular-nums">
+                    <span className="text-muted">{fmtDate(d.date, { weekday: true, year: false })}</span>
+                    <span className="text-right">
+                      {d.entries.map((e, i) => (
+                        <span key={i} className="block">
+                          {e.startAt ? `${fmtTime(e.startAt, timeZone)} – ${e.endAt ? fmtTime(e.endAt, timeZone) : '…'}` : `${formatMinutes(e.minutes)} h`}
+                          {e.breakMinutes > 0 && <span className="text-muted">, {e.breakMinutes} min Pause</span>}
+                        </span>
+                      ))}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+          {view.shifts.length > 0 && (
+            <section>
+              <h2 className="font-semibold mb-1">Dein Dienstplan</h2>
+              <ul className="divide-y divide-line">
+                {view.shifts.map((s, i) => (
+                  <li key={i} className="py-2 flex justify-between gap-3 tabular-nums">
+                    <span className="text-muted">{fmtDate(s.date, { weekday: true, year: false })}</span>
+                    <span>
+                      {s.start} – {s.end}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+        </div>
+      )}
+      <p className="mt-6 text-muted">Stimmt etwas nicht? Deine Führungskraft kann Zeiten ändern und nachtragen.</p>
+    </div>
+  );
+}
+
+/** Keeps the screen from going dark where the browser allows it. */
+function useScreenOn() {
+  useEffect(() => {
+    let lock: WakeLockSentinel | null = null;
+    let gone = false;
+    const hold = async () => {
+      if (document.visibilityState !== 'visible' || !('wakeLock' in navigator)) return;
+      const next = await navigator.wakeLock.request('screen').catch(() => null);
+      if (gone) next?.release();
+      else lock = next;
+    };
+    hold();
+    document.addEventListener('visibilitychange', hold);
+    return () => {
+      gone = true;
+      document.removeEventListener('visibilitychange', hold);
+      lock?.release();
+    };
+  }, []);
+}

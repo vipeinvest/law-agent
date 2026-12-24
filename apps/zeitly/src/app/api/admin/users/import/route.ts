@@ -30,7 +30,7 @@ export const POST = handler(async (req) => {
     const file = (await req.formData()).get('file');
     if (!(file instanceof File)) return fail(400, 'Datei fehlt.');
     if (file.size > 4 * 1024 * 1024) return fail(400, 'Datei größer als 4 MB.');
-    const [sheet] = await parseWorkbook(await file.arrayBuffer(), file.name).catch(unreadable);
+    const [sheet] = await parseWorkbook(await file.arrayBuffer(), file.name, { oneColumn: true }).catch(unreadable);
     return sheet ? table(sheet.headers, sheet.rows) : fail(400, 'Keine Daten in der Datei gefunden. Bitte als Excel (.xlsx) oder CSV speichern.');
   }
   const b = await parseBody(req, z.union([textSchema, staffSchema]));

@@ -91,7 +91,7 @@ export function EmployeeForm({ initial, managers, isOwner, selfId, questionnaire
     setMsg(null);
     const employment = { ...contract, earlier: contract.earlier ?? [], openingBalanceMinutes, startDate: emp.startDate || null, endDate: emp.endDate || null, trackingStart: emp.trackingStart || null };
     if (v.id && !(await balanceChangeWanted(v.id, employment))) return setBusy(false);
-    const body = { ...(v.id ? { id: v.id, active: v.active, contractSince: currentSince(saved) } : { sendInvite, sendOnboarding }), email: v.email, name: v.name, role: v.role, personnelNo: v.personnelNo || null, managerId: v.managerId || null, employment };
+    const body = { ...(v.id ? { id: v.id, active: v.active, contractSince: currentSince(saved) } : { sendInvite, sendOnboarding }), email: v.email.trim() || null, name: v.name, role: v.role, personnelNo: v.personnelNo || null, managerId: v.managerId || null, employment };
     const res = await fetch('/api/admin/users', { method: v.id ? 'PATCH' : 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null);
     if (!res) {
       setBusy(false);
@@ -104,7 +104,7 @@ export function EmployeeForm({ initial, managers, isOwner, selfId, questionnaire
     setV({ ...v, employment: contract });
     setSaved(contract);
     setValid({ mode: null, date: '' });
-    setMsg({ ok: true, text: v.id ? 'Gespeichert.' : 'Angelegt' + (sendInvite ? ' und Einladung gesendet.' : '.') });
+    setMsg({ ok: true, text: v.id ? 'Gespeichert.' : 'Angelegt' + (sendInvite && v.email.trim() ? ' und Einladung gesendet.' : '.') });
     if (!v.id) router.push(`/admin/mitarbeiter/${d.user.id}`);
     router.refresh();
   }
@@ -117,8 +117,8 @@ export function EmployeeForm({ initial, managers, isOwner, selfId, questionnaire
           <Field label="Name" htmlFor="e-name">
             <input id="e-name" className="input" value={v.name} onChange={(e) => setV({ ...v, name: e.target.value })} required />
           </Field>
-          <Field label="Dienstliche E-Mail (Login)" htmlFor="e-email">
-            <input id="e-email" type="email" className="input" value={v.email} onChange={(e) => setV({ ...v, email: e.target.value })} required />
+          <Field label="Dienstliche E-Mail (Login)" htmlFor="e-email" hint={v.role === 'employee' ? 'Leer lassen, wenn die Person nur am gemeinsamen Tablet stempelt.' : undefined}>
+            <input id="e-email" type="email" className="input" value={v.email} onChange={(e) => setV({ ...v, email: e.target.value })} required={v.role !== 'employee'} />
           </Field>
           <Field label="Rolle" htmlFor="e-role" hint="Mitarbeiter sehen nur eigene Zeiten. Vorgesetzte ihr Team. Lohnverrechnung nur Exporte.">
             <select id="e-role" className="input" value={v.role} onChange={(e) => setV({ ...v, role: e.target.value as Role, employment: v.id || (v.role === 'owner') === (e.target.value === 'owner') ? emp : { ...emp, recordsTime: e.target.value !== 'owner' } })} disabled={v.id === selfId}>
@@ -269,7 +269,7 @@ export function EmployeeForm({ initial, managers, isOwner, selfId, questionnaire
         </fieldset>
       )}
 
-      {!v.id && (
+      {!v.id && !!v.email.trim() && (
         <div className="space-y-1 text-sm">
           {questionnaire && <label className="flex items-start gap-2">
             <input type="checkbox" className="mt-1" checked={sendOnboarding} onChange={(e) => setSendOnboarding(e.target.checked)} />

@@ -7,7 +7,9 @@ import type { Session } from './auth';
 import { MAX_ACTION_AGE_HOURS } from './clock';
 import { withUserLock } from './locks';
 import { getTimer } from './repo';
-import { breakTimer, discardTimer, startTimer, stopTimer, timerState, updateTimer, type TimerState } from './timer';
+import type { OrgRow } from './org';
+import { trialOver } from './trial';
+import { breakTimer, clampAt, discardTimer, startTimer, stopTimer, timerState, updateTimer, type TimerState } from './timer';
 
 export const timerActionSchema = z.object({
   action: z.enum(['start', 'stop', 'break_start', 'break_end', 'update', 'discard']),
@@ -32,6 +34,11 @@ export interface TimerActionResult extends TimerState {
   asOf: string;
   repeated?: true;
   stopped?: { entryIds: string[] };
+}
+
+/** After the trial no new clock starts; one that was started before its end, for example offline, still counts. */
+export function assertStartAllowed(org: OrgRow, b: Pick<TimerActionBody, 'action' | 'at'>): void {
+  if (b.action === 'start' && org.trial_ends_at && clampAt(b.at) >= new Date(org.trial_ends_at).toISOString()) throw trialOver();
 }
 
 export async function runTimerAction(db: Db, s: Session, actor: AuditActor, b: TimerActionBody): Promise<TimerActionResult> {

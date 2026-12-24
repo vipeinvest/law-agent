@@ -17,9 +17,10 @@ export default function DatenschutzPage() {
       </p>
       <h2>Welche Daten verarbeitet werden</h2>
       <ul>
-        <li>Stammdaten: Name, dienstliche E-Mail-Adresse, Personalnummer, Rolle, Vertragsdaten (Wochenstunden, Arbeitstage, Gleitzeit, Urlaubsanspruch, Ein-/Austritt, Zeitkonto-Saldo).</li>
+        <li>Stammdaten: Name, dienstliche E-Mail-Adresse (falls vorhanden), Personalnummer, Rolle, Vertragsdaten (Wochenstunden, Arbeitstage, Gleitzeit, Urlaubsanspruch, Ein-/Austritt, Zeitkonto-Saldo).</li>
         <li>Arbeitszeitaufzeichnungen (§ 26 AZG): Datum, Beginn, Ende, Pausen bzw. Dauer, Art (Arbeit, Reisezeit, Rufbereitschaft), Arbeitsort-Kategorie (Büro, Telearbeit, Außendienst), Projekt-/Kostenstellenzuordnung, freiwillige Notizen.</li>
         <li>Personalfragebogen, wenn Ihr Arbeitgeber ihn nutzt: Geburtsdatum und -ort, Staatsbürgerschaft, Familienstand, Adresse und Kontakt, Notfallkontakt, Sozialversicherungsnummer, Bankverbindung, Angaben für Lohnsteuer und Familienbonus, dazu hochgeladene Dokumente (z. B. Ausweis, e-card, Meldezettel, Aufenthaltstitel, Bankkarte).</li>
+        <li>Gemeinsame Stempeluhr am Tablet, wenn Ihr Arbeitgeber sie nutzt: Ihr Name in der Namensliste am Gerät und eine PIN, die nur verschlüsselt gespeichert wird. Ihre Stempelungen, die Buchungen der letzten sieben Tage und Ihre nächsten Schichten erscheinen erst nach Eingabe der PIN. Fingerabdruck, Gesicht oder andere biometrische Merkmale werden nicht verwendet.</li>
         <li>Abwesenheiten: Urlaub, Zeitausgleich, Krankenstand (nur Tatsache und Dauer, keine Diagnose), Pflegefreistellung, Sonderurlaub, Fortbildung, unbezahlte Zeiten.</li>
         <li>Monatsabschluss-Bestätigungen (Zeitpunkt, IP-Adresse), Anmeldeprotokoll (Zeitpunkt, IP-Adresse, Browser), Änderungsprotokoll (wer hat wann was geändert).</li>
       </ul>
@@ -83,10 +84,10 @@ export default function DatenschutzPage() {
       </ul>
       <h2>Ihre Rechte</h2>
       <p>
-        Sie haben das Recht auf Auskunft, Berichtigung, Löschung (soweit keine Aufbewahrungspflicht besteht), Einschränkung, Datenübertragbarkeit und Widerspruch. Ihre Aufzeichnungen können Sie jederzeit selbst unter „Profil“ herunterladen (§ 26 Abs 8 AZG, Art. 15/20 DSGVO). Beschwerden richten Sie an Ihren Arbeitgeber oder an die österreichische Datenschutzbehörde, Barichgasse 40–42, 1030 Wien, <a href="https://www.dsb.gv.at">dsb.gv.at</a>.
+        Sie haben das Recht auf Auskunft, Berichtigung, Löschung (soweit keine Aufbewahrungspflicht besteht), Einschränkung, Datenübertragbarkeit und Widerspruch. Ihre Aufzeichnungen können Sie jederzeit selbst unter „Profil“ herunterladen (§ 26 Abs 8 AZG, Art. 15/20 DSGVO); haben Sie keinen eigenen Zugang, bekommen Sie sie von Ihrem Arbeitgeber. Beschwerden richten Sie an Ihren Arbeitgeber oder an die österreichische Datenschutzbehörde, Barichgasse 40–42, 1030 Wien, <a href="https://www.dsb.gv.at">dsb.gv.at</a>.
       </p>
       <h2>Cookies und lokale Speicherung</h2>
-      <p>Fairhours verwendet ausschließlich technisch notwendige Cookies (Sitzung nach der Anmeldung; Wiedererkennen eines Geräts, auf dem Sie sich schon angemeldet haben, 1 Jahr, ohne Name oder E-Mail-Adresse, zum Schutz der Anmeldung) sowie lokalen Speicher im Browser für die Offline-Funktion der Stempeluhr (Buchungen werden zwischengespeichert, bis wieder Verbindung besteht). Es gibt kein Tracking, keine Werbung und keine Analyse-Cookies.</p>
+      <p>Fairhours verwendet ausschließlich technisch notwendige Cookies (Sitzung nach der Anmeldung; Wiedererkennen eines Geräts, auf dem Sie sich schon angemeldet haben, 1 Jahr, ohne Name oder E-Mail-Adresse, zum Schutz der Anmeldung; Verbindung eines gemeinsamen Tablets mit dem Betrieb, 400 Tage) sowie lokalen Speicher im Browser für die Offline-Funktion der Stempeluhr (Buchungen werden zwischengespeichert, bis wieder Verbindung besteht). Es gibt kein Tracking, keine Werbung und keine Analyse-Cookies.</p>
       <p className="text-muted text-sm">Stand: {LAST_CHANGE}</p>
     </>
   );

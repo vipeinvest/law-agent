@@ -14,6 +14,6 @@ export const POST = handler(async (req) => {
   const { token, user } = await confirmSignup(await getDb(), id, code, clientIp(), headers().get('user-agent'));
   const { name, options } = sessionCookieOptions();
   cookies().set(name, token, options);
-  cookies().set(DEVICE_COOKIE, rememberDevice(cookies().get(DEVICE_COOKIE)?.value ?? null, user.email), deviceCookieOptions());
+  cookies().set(DEVICE_COOKIE, rememberDevice(cookies().get(DEVICE_COOKIE)?.value ?? null, user.email!), deviceCookieOptions());
   return json({ ok: true, redirect: '/admin' });
 });

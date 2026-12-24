@@ -9,6 +9,7 @@ Fairhours ist eine schlanke, mobile-first Web-App (PWA) für die gesetzeskonform
 ## Was Fairhours kann
 
 - **Stempeluhr** mit Start/Pause/Stopp, Arbeitsort (Büro · Telearbeit · Außendienst), Reisezeit, Projekt/Kostenstelle, Notiz – offline-fähig, Nachbuchung per Tag/Woche.
+- **Gemeinsame Stempeluhr am Tablet:** Für Küche, Werkstatt, Lager und alle ohne Firmen-E-Mail oder eigenes Handy. Ein Admin verbindet ein beliebiges Tablet einmal per Code (`/stempeluhr`), danach tippt man auf den eigenen Namen, gibt eine 4-stellige PIN ein und stempelt Start, Pause und Stopp. Nach der PIN sieht man die eigenen Buchungen der letzten sieben Tage und die nächsten Schichten, aber keinen Saldo und keine Abwesenheiten; der Bildschirm schließt sich von selbst. PINs vergibt Admin, Führungskraft (eigenes Team) oder die Person selbst im Profil, sie sind nur einmal lesbar und druckbar. Mitarbeiter:innen brauchen keine E-Mail-Adresse mehr. Kurze Netzausfälle überbrückt das Tablet beim Stempeln (zwei Minuten, mit der richtigen Uhrzeit), längere nicht.
 - **AZG-Prüfregeln live und im Monat:** 12 h/60 h Höchstgrenzen, Ø 48 h/17 Wochen, Ruhepause ab 6 h, 11 h Ruhezeit, 36 h Wochenendruhe, Sonn-/Feiertags- und Nachtarbeit, Überlappungen, offene Buchungen. Geprüft wird je Schicht: Nachtdienste über Mitternacht zählen zum Tag des Beginns, Sonn-, Feiertags- und Nachtstunden nach der Uhr. Jede Meldung mit Paragraph.
 - **Zeitkonto ab „Zeiterfassung ab“:** Das Eintrittsdatum darf Jahre zurückliegen, das Konto beginnt mit dem Startsaldo am eingestellten Tag. Feiertage verbrauchen keinen Urlaub, halbe Tage zählen einzeln, Krankenstand über drei Tage unterbricht den Urlaub. Wer keine Zeit erfasst (z. B. Inhaber:in), steht nicht in Teamlisten und Exporten. Das gilt auch, wenn er in mehreren Teilen gemeldet wird. Mit Dienstplan-Soll kostet eine Woche Urlaub die geplanten Schichten, nicht zusätzlich die freien Tage. Zur Abgabe erinnert wird nur, wer in dem Monat Zeit erfassen musste.
 - **Zeitkonto:** Soll aus Vertrag und Arbeitstagen, Gutschriften für Feiertage (AT-Kalender inkl. beweglicher Feiertage), Urlaub, Krankenstand; Zeitausgleich; Saldo-Fortschreibung über freigegebene Monate; Gleitzeit (10 h), Teilzeit-Mehrarbeit (§ 19d), All-in, „nur Dauer“ (§ 26 Abs 3). Vertragsänderungen gelten ab einem Stichtag, auch mitten im Monat; die Zeit davor rechnet weiter mit dem früheren Vertrag.
@@ -35,11 +36,10 @@ Fairhours ist eine schlanke, mobile-first Web-App (PWA) für die gesetzeskonform
 Noch nicht gebaut, in dieser Reihenfolge sinnvoll:
 
 1. Schichtwünsche und Verfügbarkeiten der Mitarbeiter:innen direkt im Planer.
-2. Terminal-/Kiosk-Modus mit PIN für einen gemeinsamen Stempelplatz (Produktion, Lager, Gastronomie).
-3. Abteilungen/Kostenstellen mit eigenem Budget und Auswertung Plan gegen Ist in Euro.
-4. Monatsnachweis digital gegenzeichnen (Mitarbeiter:in und Führungskraft) statt nur einreichen/freigeben.
-5. Team-Mitteilungen und Dokumentenablage (z. B. Lohnzettel aus der Lohnverrechnung).
-6. Mehrsprachigkeit und Länder-Regelpakete (derzeit Deutsch und österreichisches Arbeitszeitrecht).
+2. Abteilungen/Kostenstellen mit eigenem Budget und Auswertung Plan gegen Ist in Euro.
+3. Monatsnachweis digital gegenzeichnen (Mitarbeiter:in und Führungskraft) statt nur einreichen/freigeben.
+4. Team-Mitteilungen und Dokumentenablage (z. B. Lohnzettel aus der Lohnverrechnung).
+5. Mehrsprachigkeit und Länder-Regelpakete (derzeit Deutsch und österreichisches Arbeitszeitrecht).
 
 Bewusst nicht geplant: eine eigene Lohnverrechnung – dafür gibt es die Schnittstelle zu Lohnsoftware und Steuerberatung.
 
@@ -67,7 +67,7 @@ Gegen echtes Postgres: `.env` mit `DATABASE_URL` (siehe `.env.example`); Migrati
 src/domain/     Regelwerk (rules.ts), Feiertage, Zeit-Helfer – reine Funktionen, unit-getestet
 src/db/         Migrationen (zt_* Tabellen), Treiber-Adapter pg/PGlite, Demo-Seed, Produktions-Seed (MALELU + STEINERfood), Bootstrap
 src/lib/        Auth (E-Mail-Code), Sessions, Repos, Monatsbewertung, Exporte, Mail, Audit, Löschkonzept, Onboarding, Dienstplan, API-Schlüssel, KI
-src/app/        Login, Mitarbeiter-App (/app), Verwaltung (/admin), Onboarding (/onboarding/[token]), Rechtstexte, API-Routen (/api, /api/v1)
+src/app/        Login, Mitarbeiter-App (/app), Tablet (/stempeluhr), Verwaltung (/admin), Onboarding (/onboarding/[token]), Rechtstexte, API-Routen (/api, /api/v1)
 ops/            Deploy, Backup/Restore, Housekeeping, RUNBOOK.md
 e2e/, tests/    Playwright, vitest
 ```

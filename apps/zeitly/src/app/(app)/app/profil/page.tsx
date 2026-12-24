@@ -2,16 +2,22 @@ import Link from 'next/link';
 import { requireSession, sessionContext } from '@/lib/auth';
 import { fmtDateTime, fmtH, ROLE_LABELS, WEEKDAYS_SHORT } from '@/lib/format';
 import { Card, PageHeader } from '@/components/ui';
+import { getDb } from '@/db/client';
+import { PinControl } from '@/components/TabletPins';
 import { env } from '@/lib/env';
+import { listTablets, pinSince, usesClock } from '@/lib/tablet';
 
 export const dynamic = 'force-dynamic';
 
 export default async function ProfilePage() {
   const s = await requireSession();
   const { employment } = sessionContext(s);
+  const db = await getDb();
+  const atTablet = usesClock(s.user, s.org) && (await listTablets(db, s.org.id)).length > 0;
+  const since = atTablet ? await pinSince(db, s.user.id) : null;
   return (
     <div>
-      <PageHeader title="Profil" subtitle={s.user.email} />
+      <PageHeader title="Profil" subtitle={s.user.email ?? undefined} />
       <div className="grid md:grid-cols-2 gap-4">
         <Card title="Meine Daten">
           <dl className="text-sm grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
@@ -44,6 +50,11 @@ export default async function ProfilePage() {
             <dd>{employment.startDate ?? '–'}</dd>
           </dl>
         </Card>
+        {atTablet && (
+          <Card title="Stempeln am gemeinsamen Tablet">
+            <PinControl userId={s.user.id} since={since && fmtDateTime(since, s.org.time_zone)} own />
+          </Card>
+        )}
         <Card title="Meine Aufzeichnungen">
           <p className="text-sm text-muted mb-3">Du hast jederzeit Anspruch auf deine Arbeitszeitaufzeichnungen (§ 26 Abs 8 AZG) und auf Auskunft nach Art. 15 DSGVO.</p>
           <div className="flex flex-wrap gap-2">

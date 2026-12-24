@@ -12,10 +12,10 @@ interface Table {
 }
 
 const FIELDS: Array<[StaffField, string]> = [
-  ['name', 'Name'],
+  ['name', 'Name *'],
   ['firstName', 'Vorname'],
   ['lastName', 'Nachname'],
-  ['email', 'E-Mail *'],
+  ['email', 'E-Mail'],
   ['personnelNo', 'Personalnummer'],
   ['weeklyHours', 'Wochenstunden'],
   ['startDate', 'Eintritt'],
@@ -54,7 +54,7 @@ export function StaffImport({ weekly }: { weekly: string }) {
     setTable(t);
     setColumns(c);
     setResult(null);
-    if (c.email == null || (c.name == null && c.lastName == null)) return setError('Bitte die Spalten für Name und E-Mail auswählen.');
+    if (c.name == null && c.lastName == null) return setError('Bitte die Spalte für den Namen auswählen.');
     setResult(await send<StaffResult>({ table: t, columns: c, dryRun: true }));
   }
   async function save() {
@@ -70,7 +70,7 @@ export function StaffImport({ weekly }: { weekly: string }) {
     <div className="space-y-4">
       {!done && (
         <Card title="1. Liste einfügen">
-          <p className="text-sm text-muted mb-3">In Excel die Zeilen samt Überschriften markieren, kopieren und hier einfügen. Nötig sind Name und E-Mail. Personalnummer, Wochenstunden, Eintritt, Urlaubstage und Startsaldo werden erkannt, wenn es sie gibt.</p>
+          <p className="text-sm text-muted mb-3">In Excel die Zeilen samt Überschriften markieren, kopieren und hier einfügen. Nötig ist nur der Name. Wer keine E-Mail-Adresse hat, stempelt am gemeinsamen Tablet. Personalnummer, Wochenstunden, Eintritt, Urlaubstage und Startsaldo werden erkannt, wenn es sie gibt.</p>
           <textarea className="input font-mono text-xs min-h-[7rem]" aria-label="Mitarbeiterliste" value={text} onChange={(e) => setText(e.target.value)} placeholder={'Name\tE-Mail\tWochenstunden\tEintritt\nAnna Huber\tanna@firma.at\t38,5\t01.09.2020'} />
           <div className="mt-3 flex flex-col sm:flex-row sm:items-center gap-3">
             <button className="btn-primary" onClick={() => read({ text })} disabled={busy || !text.trim()}>
@@ -148,7 +148,7 @@ export function StaffImport({ weekly }: { weekly: string }) {
                   <tr key={r.row}>
                     <td>
                       <div className="font-medium">{r.name || '–'}</div>
-                      <div className="text-xs text-muted">{r.email || '–'}</div>
+                      <div className="text-xs text-muted">{r.email || (r.state === 'error' ? '–' : 'ohne E-Mail, stempelt am Tablet')}</div>
                       {r.error && (
                         <div className="text-xs text-red-700">
                           Zeile {r.row}: {r.error}
@@ -173,16 +173,21 @@ export function StaffImport({ weekly }: { weekly: string }) {
               <Link href="/admin/mitarbeiter" className="btn-primary">
                 Zur Mitarbeiterliste
               </Link>
+              {result.rows.some((r) => r.state === 'new' && !r.email) && (
+                <Link href="/admin/stempeluhr" className="btn-secondary">
+                  PINs fürs Tablet vergeben
+                </Link>
+              )}
             </div>
           ) : (
             <div className="mt-4 space-y-3">
-              <label className="flex items-start gap-2 text-sm">
+              {result.invitable > 0 && <label className="flex items-start gap-2 text-sm">
                 <input type="checkbox" className="mt-1" checked={invite} onChange={(e) => setInvite(e.target.checked)} />
                 <span>
                   Einladung gleich per E-Mail senden ({people(result.invitable)})
                   <span className="block text-xs text-muted">Ohne Haken bekommt niemand eine Mail. Du kannst später unter „Mitarbeiter“ alle auf einmal einladen.</span>
                 </span>
-              </label>
+              </label>}
               <button className="btn-primary" onClick={save} disabled={busy || (count('new') === 0 && !(invite && result.invitable > 0))}>
                 {busy ? <Spinner /> : count('new') > 0 ? `${people(count('new'))} anlegen` : 'Einladen'}
               </button>

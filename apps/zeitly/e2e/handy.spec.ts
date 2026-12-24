@@ -801,16 +801,17 @@ test('staff list: pasted from Excel, checked, and created in one go', async ({ b
   const page = await ctx.newPage();
   const n = Date.now();
   await page.goto('/admin/mitarbeiter/import');
-  await page.getByLabel('Mitarbeiterliste').fill(`Name\tE-Mail\tWochenstunden\nLisa Liste\tliste.a.${n}@steinerfood.com\t38,5\nLeo Liste\tliste.b.${n}@steinerfood.com\t20\nOhne Adresse\t\t40`);
+  await page.getByLabel('Mitarbeiterliste').fill(`Name\tE-Mail\tWochenstunden\nLisa Liste\tliste.a.${n}@steinerfood.com\t38,5\nLeo Liste\tliste.b.${n}@steinerfood.com\t20\nOlga Ohne ${n}\t\t40\nToni Tippfehler\ttoni@\t40`);
   await page.getByRole('button', { name: 'Vorschau' }).click();
-  await expect(page.getByTestId('staff-summary')).toHaveText('2 Personen neu · 1 mit Problemen');
+  await expect(page.getByTestId('staff-summary')).toHaveText('3 Personen neu · 1 mit Problemen');
   await page.getByLabel('Wochenstunden').selectOption('');
   await expect(page.getByRole('row').filter({ hasText: 'Leo Liste' })).not.toContainText('20:00');
   await page.getByLabel('Wochenstunden').selectOption({ label: 'Wochenstunden' });
   await expect(page.getByRole('row').filter({ hasText: 'Leo Liste' })).toContainText('20:00');
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
-  await page.getByRole('button', { name: '2 Personen anlegen' }).click();
-  await expect(page.getByTestId('staff-summary')).toHaveText('2 Personen angelegt · 1 mit Problemen');
+  await page.getByRole('button', { name: '3 Personen anlegen' }).click();
+  await expect(page.getByTestId('staff-summary')).toHaveText('3 Personen angelegt · 1 mit Problemen');
+  await expect(page.getByRole('link', { name: 'PINs fürs Tablet vergeben' })).toBeVisible();
   await page.getByRole('link', { name: 'Zur Mitarbeiterliste' }).click();
   await expect(page.getByRole('link', { name: 'Leo Liste' }).first()).toBeVisible();
   await ctx.close();
@@ -951,4 +952,162 @@ test('correction: asked for on the phone in a closed month, checked and taken ov
   await expect(page.getByTestId('corrections')).toContainText('Antwort: Bestätigung fehlt');
   await expect(page.getByText('Exportiert', { exact: true })).toBeVisible();
   await owner.close();
+});
+
+test.describe('shared tablet', () => {
+  /** A person without an e-mail address and a tablet connected the way an admin does it. */
+  async function setUp(browser: Browser, name: string, viewport = { width: 1024, height: 768 }) {
+    const owner = await ownerContext(browser);
+    const created = await owner.request.post('/api/admin/users', { data: { email: null, name, role: 'employee', personnelNo: null, managerId: null, employment: EMPLOYMENT } });
+    expect(created.status(), await created.text()).toBe(201);
+    const id = (await created.json()).user.id as string;
+    const { pins } = await (await owner.request.post('/api/pins', { data: { userIds: [id] } })).json();
+    const { code } = await (await owner.request.post('/api/admin/tablets', { data: { name: `Tablet ${name}` } })).json();
+    const ctx = await browser.newContext({ extraHTTPHeaders: HEADERS, viewport });
+    const page = await ctx.newPage();
+    await page.goto('/stempeluhr');
+    await page.waitForLoadState('networkidle');
+    await page.getByLabel('Code').fill(code);
+    await page.getByRole('button', { name: 'Verbinden' }).click();
+    await expect(page.getByRole('heading', { name: 'Wer bist du?' })).toBeVisible();
+    await page.waitForLoadState('networkidle');
+    return { owner, ctx, page, id, pin: pins[0].pin as string };
+  }
+  async function enter(page: Page, name: string, pin: string) {
+    await page.getByRole('button', { name, exact: true }).click();
+    for (const d of pin) await page.getByRole('button', { name: d, exact: true }).click();
+  }
+  const done = (page: Page) => page.getByTestId('tablet-done');
+
+  test('admin connects a tablet and hands out PINs, a person clocks in and out', async ({ browser }) => {
+    const name = `Tina Tablet ${++seq}`;
+    const { owner, ctx, page, pin } = await setUp(browser, name);
+    const wrong = pin === '0258' ? '0259' : '0258';
+    await enter(page, name, wrong);
+    await expect(page.getByRole('alert').filter({ hasText: 'PIN stimmt nicht' })).toBeVisible();
+    for (const d of pin) await page.keyboard.press(d);
+    await expect(page.getByTestId('tablet-status')).toHaveText('Du bist nicht eingestempelt.');
+    await page.getByRole('button', { name: 'Einstempeln' }).click();
+    await expect(done(page)).toContainText('Eingestempelt');
+    // back to the names by itself
+    await expect(page.getByRole('heading', { name: 'Wer bist du?' })).toBeVisible({ timeout: 10_000 });
+    await enter(page, name, pin);
+    await expect(page.getByTestId('tablet-status')).toContainText('Eingestempelt seit');
+    await page.getByRole('button', { name: 'Pause beginnen' }).click();
+    await expect(done(page)).toContainText('Pause begonnen');
+    await done(page).click();
+    await enter(page, name, pin);
+    await page.getByRole('button', { name: 'Ausstempeln' }).click();
+    await expect(done(page)).toContainText('Ausgestempelt');
+
+    const admin = await owner.newPage();
+    await admin.goto('/admin/stempeluhr');
+    const row = admin.locator('li').filter({ hasText: `Tablet ${name}` });
+    await expect(row).toContainText('verbunden');
+    admin.on('dialog', (d) => d.accept());
+    await row.getByRole('button', { name: `Tablet ${name} entfernen` }).click();
+    await expect(row).toHaveCount(0);
+    await done(page).click();
+    await enter(page, name, pin);
+    await expect(page.getByRole('heading', { name: 'Dieses Tablet verbinden' })).toBeVisible();
+    await ctx.close();
+    await owner.close();
+  });
+
+  test('a tap without connection counts once and with its own time', async ({ browser }) => {
+    const name = `Nora Netz ${++seq}`;
+    const { owner, ctx, page, id, pin } = await setUp(browser, name);
+    await enter(page, name, pin);
+    await expect(page.getByTestId('tablet-status')).toBeVisible();
+    // the first request reaches the server, but its answer is lost; the next one does not get out at all
+    let sent = 0;
+    await page.route('**/api/tablet/clock', async (route) => {
+      sent += 1;
+      if (sent === 1) await route.fetch();
+      return sent <= 2 ? route.abort() : route.continue();
+    });
+    await page.getByRole('button', { name: 'Einstempeln' }).click();
+    await expect(page.getByText('Es wird weiter versucht')).toBeVisible();
+    await expect(done(page)).toContainText('Eingestempelt', { timeout: 20_000 });
+    expect(sent).toBe(3);
+    await done(page).click();
+    await page.unroute('**/api/tablet/clock');
+    await enter(page, name, pin);
+    await page.getByRole('button', { name: 'Ausstempeln' }).click();
+    await expect(done(page)).toContainText('Ausgestempelt');
+    const { entries } = await (await owner.request.get(`/api/entries?from=${today}&to=${today}&userId=${id}`)).json();
+    expect(entries).toHaveLength(1);
+    await ctx.close();
+    await owner.close();
+  });
+
+  test('whoever stops waiting for the connection reads that the tap is not confirmed', async ({ browser }) => {
+    const name = `Ute Ungeduld ${++seq}`;
+    const { owner, ctx, page, pin } = await setUp(browser, name);
+    await enter(page, name, pin);
+    await expect(page.getByTestId('tablet-status')).toBeVisible();
+    await page.route('**/api/tablet/clock', async (route) => {
+      await new Promise((r) => setTimeout(r, 1500));
+      return route.abort();
+    });
+    await page.getByRole('button', { name: 'Einstempeln' }).click();
+    await expect(page.getByRole('button', { name: 'Fertig' })).toBeDisabled();
+    await page.getByRole('button', { name: 'Abbrechen' }).click();
+    await expect(page.getByTestId('tablet-unsure')).toContainText(/„Eingestempelt“ um \d\d:\d\d ist nicht bestätigt/);
+    await page.getByRole('button', { name: 'Verstanden' }).click();
+    await page.unroute('**/api/tablet/clock');
+    await enter(page, name, pin);
+    await expect(page.getByTestId('tablet-status')).toHaveText('Du bist nicht eingestempelt.');
+    await ctx.close();
+    await owner.close();
+  });
+
+  test('runs on older tablets with a wrong clock, and Escape opens nobody else’s page', async ({ browser }) => {
+    const name = `Alma Alt ${++seq}`;
+    const { owner, ctx, page, id, pin } = await setUp(browser, name);
+    await page.addInitScript(() => {
+      delete (AbortSignal as { timeout?: unknown }).timeout;
+      const real = Date.now;
+      Date.now = () => real() - 3 * 3600_000;
+    });
+    await page.reload();
+    await page.waitForLoadState('networkidle');
+    await page.route('**/api/tablet/clock', async (route) => {
+      await new Promise((r) => setTimeout(r, 1000));
+      return route.continue();
+    });
+    await page.getByRole('button', { name, exact: true }).click();
+    await page.keyboard.type(pin);
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('tablet-status')).toBeVisible();
+    await page.getByRole('button', { name: 'Einstempeln' }).click();
+    await expect(done(page)).toContainText('Eingestempelt');
+    await done(page).click();
+    await enter(page, name, pin);
+    await page.getByRole('button', { name: 'Ausstempeln' }).click();
+    await expect(done(page)).toContainText('Ausgestempelt');
+    const { entries } = await (await owner.request.get(`/api/entries?from=${today}&to=${today}&userId=${id}`)).json();
+    expect(Math.abs(Date.now() - new Date(entries[0].start_at).getTime())).toBeLessThan(60_000);
+    await ctx.close();
+    await owner.close();
+  });
+
+  for (const viewport of [{ width: 360, height: 640 }, { width: 800, height: 1280 }, { width: 1024, height: 600 }])
+    test(`fits a screen of ${viewport.width} × ${viewport.height}`, async ({ browser }) => {
+      const name = `Aleksandra Wiśniewska-Hohenberger ${++seq}`;
+      const { owner, ctx, page, pin } = await setUp(browser, name, viewport);
+      const fits = async () => {
+        expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+        for (const box of await page.getByRole('button').evaluateAll((list) => list.map((e) => e.getBoundingClientRect().height))) expect(box).toBeGreaterThanOrEqual(48);
+      };
+      await fits();
+      await page.getByRole('button', { name, exact: true }).click();
+      await fits();
+      await page.getByRole('button', { name: '0', exact: true }).scrollIntoViewIfNeeded();
+      for (const d of pin) await page.getByRole('button', { name: d, exact: true }).click();
+      await expect(page.getByTestId('tablet-status')).toBeVisible();
+      await fits();
+      await ctx.close();
+      await owner.close();
+    });
 });

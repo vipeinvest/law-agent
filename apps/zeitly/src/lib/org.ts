@@ -41,7 +41,8 @@ export interface OrgRow {
 export interface UserRow {
   id: string;
   org_id: string;
-  email: string;
+  /** Null for people who only clock at the shared tablet; they cannot sign in and get no mail. */
+  email: string | null;
   name: string;
   role: Role;
   employment: Partial<Employment>;

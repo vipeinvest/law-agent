@@ -73,6 +73,7 @@ async function whileOpen<T>(db: Db, ctx: OnboardingContext, fn: (c: DbClient) =>
 export async function sendOnboardingInvite(db: Db, org: OrgRow, user: UserRow, actor: AuditActor, opts: { message?: string | null } = {}): Promise<{ link: string; onboarding: OnboardingRow }> {
   // the questionnaire asks for ID documents, so the operator has to know the company first
   if (org.trial_ends_at) throw new ApiError(403, 'Der Personalfragebogen ist in der Testphase nicht enthalten.');
+  if (!user.email) throw new ApiError(400, 'Der Fragebogen geht per E-Mail hinaus. Bitte zuerst unter „Stammdaten“ eine Adresse eintragen.');
   const token = randomToken(32);
   const { ob, again } = await db.tx(async (c) => {
     if (!(await lockPerson(c, user.id))?.active) throw new ApiError(400, 'Die Person ist deaktiviert. Bitte zuerst wieder aktivieren.');

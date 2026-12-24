@@ -41,12 +41,13 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
   /* Another person may follow on this device: stored pages end with the login they were made for. */
-  if (req.method === 'POST' && (url.pathname === '/api/auth/verify' || url.pathname === '/api/auth/logout')) {
+  if (req.method === 'POST' && ['/api/auth/verify', '/api/auth/logout', '/api/tablet/pair'].includes(url.pathname)) {
     logins += 1; // a page that is still being fetched belongs to the login before
     event.waitUntil(caches.delete(PAGES));
     return;
   }
-  if (req.method !== 'GET' || url.pathname.startsWith('/api/')) return;
+  /* The shared tablet needs the server for everything; an old copy would bring an old time and old names. */
+  if (req.method !== 'GET' || url.pathname.startsWith('/api/') || url.pathname.startsWith('/stempeluhr')) return;
   if (url.pathname.startsWith('/_next/static/') || url.pathname.startsWith('/icons/')) {
     event.respondWith(caches.match(req).then((hit) => hit || fetch(req).then((res) => { if (res.ok) { const copy = res.clone(); caches.open(STATIC).then((c) => c.put(req, copy)); } return res; })));
     return;

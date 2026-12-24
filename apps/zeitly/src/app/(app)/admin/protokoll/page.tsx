@@ -33,6 +33,11 @@ const ACTION_LABELS: Record<string, string> = {
   'user.create': 'Mitarbeiter angelegt',
   'user.update': 'Mitarbeiter geändert',
   'user.invite': 'Einladung gesendet',
+  'pin.set': 'PIN fürs Tablet vergeben',
+  'pin.remove': 'PIN fürs Tablet entfernt',
+  'tablet.code': 'Code für Tablet erstellt',
+  'tablet.pair': 'Tablet verbunden',
+  'tablet.remove': 'Tablet entfernt',
   'org.signup': 'Firma registriert',
   'org.trial_extend': 'Testphase verlängert',
   'org.trial_activate': 'Testphase in Vertrag umgestellt',
@@ -62,13 +67,13 @@ export default async function AuditPage({ searchParams }: { searchParams: { q?: 
   const page = Math.max(1, Number(searchParams.page || 1));
   const q = (searchParams.q || '').trim();
   const params: unknown[] = [s.org.id];
-  let where = `org_id = $1`;
+  let where = `a.org_id = $1`;
   if (q) {
     params.push(`%${q.toLowerCase()}%`);
-    where += ` and (lower(coalesce(actor_email,'')) like $2 or lower(action) like $2 or lower(entity) like $2 or lower(coalesce(after::text,'')) like $2)`;
+    where += ` and (lower(coalesce(actor_email, u.name, '')) like $2 or lower(action) like $2 or lower(entity) like $2 or lower(coalesce(after::text,'')) like $2)`;
   }
   params.push(100, (page - 1) * 100);
-  const { rows } = await db.query<{ id: number; actor_email: string | null; action: string; entity: string; entity_id: string | null; at: string; ip: string | null; before: unknown; after: unknown }>(`select id, actor_email, action, entity, entity_id, at, ip, before, after from zt_audit_log where ${where} order by at desc limit $${params.length - 1} offset $${params.length}`, params);
+  const { rows } = await db.query<{ id: number; actor: string | null; action: string; entity: string; entity_id: string | null; at: string; ip: string | null; before: unknown; after: unknown }>(`select a.id, coalesce(actor_email, u.name) as actor, action, entity, entity_id, at, ip, before, after from zt_audit_log a left join zt_users u on u.id = a.actor_id where ${where} order by at desc limit $${params.length - 1} offset $${params.length}`, params);
   return (
     <div>
       <PageHeader title="Protokoll" subtitle="Unveränderliches Änderungsprotokoll (wer, wann, was) – Nachweis für Prüfungen" />
@@ -93,7 +98,7 @@ export default async function AuditPage({ searchParams }: { searchParams: { q?: 
               {rows.map((r) => (
                 <tr key={r.id}>
                   <td className="whitespace-nowrap">{fmtDateTime(r.at, s.org.time_zone)}</td>
-                  <td>{r.actor_email}</td>
+                  <td>{r.actor}</td>
                   <td className="font-medium">{ACTION_LABELS[r.action] || r.action}</td>
                   <td>
                     {r.entity} <span className="text-muted">{r.entity_id?.slice(0, 8)}</span>
@@ -132,7 +137,7 @@ export default async function AuditPage({ searchParams }: { searchParams: { q?: 
 function summarize(before: unknown, after: unknown): string {
   const a = (after ?? before) as Record<string, unknown> | null;
   if (!a || typeof a !== 'object') return '–';
-  const keys = ['date', 'start_at', 'end_at', 'year', 'month', 'type', 'status', 'name', 'email', 'what', 'reason', 'to', 'filename'];
+  const keys = ['date', 'start_at', 'end_at', 'year', 'month', 'type', 'status', 'name', 'email', 'what', 'reason', 'to', 'filename', 'tablet'];
   return keys
     .filter((k) => a[k] != null)
     .map((k) => `${k}: ${String(a[k]).slice(0, 24)}`)

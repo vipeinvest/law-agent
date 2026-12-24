@@ -35,6 +35,7 @@ export interface StaffRow {
   state: 'new' | 'exists' | 'error';
   error?: string;
   name: string;
+  /** Empty: the person has no login and clocks at the shared tablet. */
   email: string;
   personnelNo: string | null;
   weeklyMinutes: number;
@@ -50,19 +51,21 @@ const NEEDLES: Array<[StaffField, RegExp]> = [
   ['email', /e-?mail/],
   ['firstName', /vorname|first ?name/],
   ['lastName', /nachname|familienname|zuname|last ?name/],
-  ['personnelNo', /pers.*n(r|ummer|o)\b|personalnummer|^pnr|^nr\.?$|^nummer$|mitarbeiter-?n(r|ummer)/],
+  ['personnelNo', /pers.*n(r|ummer|o)\b|personalnummer|^pnr|^nr\.?$|^nummer$|(mitarbeiter|dienstnehmer)-?n(r|ummer)/],
   ['weeklyHours', /^(?!.*urlaub).*(wochenst|std.*woche|stunden|h\/w)/],
   ['startDate', /eintritt|beginn|start|seit/],
   // what is left of last year only, or money, is neither the balance nor the yearly days
   ['vacationLeft', /^(?!.*(vorjahr|\bvj\b|alturlaub|anspruch|geld|entgelt)).*(rest.*urlaub|urlaub.*(rest|offen|saldo)|urlaubsstand|offen.*urlaub)/],
   ['vacationDays', /^(?!.*(vorjahr|\bvj\b|alturlaub|übertrag|rest|offen|saldo|geld|entgelt)).*urlaub/],
   ['balance', /^(?!.*urlaub).*(saldo|zeitkonto|übertrag|gutstunden|plusstunden)/],
-  ['name', /name|mitarbeiter|person/],
+  ['name', /name|mitarbeiter|person|dienstnehmer|arbeitnehmer|beschäftigte/],
 ];
 
-/** A list copied without its heading starts with a person: an address in the first line gives it away. */
+/** A list copied without its heading starts with a person: an address gives it away, a line without any known heading, or a number next to a single one ("Eva Startinger", 38,5). */
 export function withHeaders(t: Pick<ParsedSheet, 'headers' | 'rows'>): { headers: string[]; rows: string[][] } {
-  if (!t.headers.some((h) => EMAIL.test(h.trim()))) return { headers: t.headers, rows: t.rows };
+  const cells = t.headers.map((h) => h.trim());
+  const headings = cells.filter((h) => NEEDLES.some(([, re]) => re.test(h.toLowerCase()))).length;
+  if (!cells.some((h) => EMAIL.test(h)) && headings > (cells.some((h) => /^[+-]?\d[\d.,:/]*$/.test(h)) ? 1 : 0)) return { headers: t.headers, rows: t.rows };
   return { headers: t.headers.map((_, i) => `Spalte ${i + 1}`), rows: [t.headers, ...t.rows] };
 }
 
@@ -90,6 +93,8 @@ type Known = Pick<UserRow, 'id' | 'name' | 'email' | 'personnel_no' | 'active' |
 function readRows(req: z.infer<typeof staffSchema>, known: Known[], defaults: Employment): StaffRow[] {
   const { columns, table } = req;
   const emails = new Set<string>();
+  const unreachable = new Set<string>(); // people of the list without an address, by name and number
+  const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
   const numbers = new Map(known.filter((u) => u.personnel_no).map((u) => [u.personnel_no!.toLowerCase(), u.name]));
   return table.rows.map((r, i): StaffRow => {
     const cell = (f: StaffField) => (columns[f] == null ? '' : filled(r[columns[f]!]));
@@ -107,8 +112,7 @@ function readRows(req: z.infer<typeof staffSchema>, known: Known[], defaults: Em
     };
     if (!name) errors.push('Name fehlt');
     else if (name.length > 120) errors.push('Name ist zu lang');
-    if (!email) errors.push('E-Mail fehlt, ohne sie ist keine Anmeldung möglich');
-    else if (!EMAIL.test(email) || email.length > 200) errors.push('E-Mail ist ungültig');
+    if (email && (!EMAIL.test(email) || email.length > 200)) errors.push('E-Mail ist ungültig');
     else if (emails.has(email)) errors.push('E-Mail steht schon weiter oben in der Liste');
     const row: StaffRow = {
       row: i + 1,
@@ -123,7 +127,19 @@ function readRows(req: z.infer<typeof staffSchema>, known: Known[], defaults: Em
       openingBalanceMinutes: read('balance', 0, (s) => ((n) => (n !== null && Math.abs(n) <= 60000 ? n : null))(parseHours(s, { signed: true })), 'Startsaldo unklar, z. B. 12,5 oder -3'),
     };
     if (email) emails.add(email);
-    if (known.some((u) => u.email.toLowerCase() === email)) return { ...row, state: 'exists' };
+    if (email && known.some((u) => u.email?.toLowerCase() === email)) return { ...row, state: 'exists' };
+    // without an address the name decides, and the number where both have one
+    const namesakes = known.filter((u) => same(u.name, name) && (!row.personnelNo || !u.personnel_no || same(u.personnel_no, row.personnelNo)));
+    const sure = namesakes.find((u) => (row.personnelNo && u.personnel_no) || (u.active && !row.personnelNo && !u.personnel_no));
+    const namesake = sure ?? namesakes[0];
+    if (!email && sure) return { ...row, state: 'exists' };
+    if (email && namesake && !namesake.email) errors.push(`${namesake.name} ist schon ohne E-Mail angelegt. Bitte die Adresse dort unter „Stammdaten“ eintragen`);
+    if (!email && namesake) errors.push(`${namesake.name} gibt es schon (${[namesake.personnel_no ? `Nr. ${namesake.personnel_no}` : 'ohne Personalnummer', !namesake.active && 'deaktiviert'].filter(Boolean).join(', ')}). Ist es dieselbe Person, bitte dort ändern. Sonst bei beiden eine Personalnummer eintragen`);
+    if (!email && name) {
+      const key = `${name}|${row.personnelNo ?? ''}`.toLowerCase();
+      if (unreachable.has(key)) errors.push('Name steht schon weiter oben in der Liste. Sind es zwei Personen, bitte Personalnummern ergänzen');
+      unreachable.add(key);
+    }
     if (row.personnelNo) {
       if (row.personnelNo.length > 40) errors.push('Personalnummer ist zu lang');
       const owner = numbers.get(row.personnelNo.toLowerCase());
@@ -146,17 +162,17 @@ export interface StaffResult {
 
 /** Creates the people of a list as employees with the company's usual working time, or shows what would be created. */
 export async function importStaff(db: DbClient, s: Session, actor: AuditActor, req: z.infer<typeof staffSchema>): Promise<StaffResult> {
-  if (req.columns.email == null || (req.columns.name == null && req.columns.lastName == null)) throw new ApiError(400, 'Bitte die Spalten für Name und E-Mail auswählen.');
+  if (req.columns.name == null && req.columns.lastName == null) throw new ApiError(400, 'Bitte die Spalte für den Namen auswählen.');
   const rules = orgRules(s.org);
   const defaults: Employment = { ...DEFAULT_EMPLOYMENT, weeklyMinutes: rules.normalWeeklyMinutes, workDays: rules.defaultWorkDays };
   const today = toISODate(new Date(), s.org.time_zone);
   const people = async (c: DbClient) => (await c.query<Known>(`select id, name, email, personnel_no, active, invited_at, last_login_at from zt_users where org_id = $1`, [s.org.id])).rows;
-  const untold = (known: Known[], rows: StaffRow[]) => known.filter((u) => u.active && !u.invited_at && !u.last_login_at && rows.some((r) => r.state !== 'error' && r.email === u.email.toLowerCase()));
+  const untold = (known: Known[], rows: StaffRow[]) => known.filter((u) => u.active && u.email && !u.invited_at && !u.last_login_at && rows.some((r) => r.state !== 'error' && r.email === u.email!.toLowerCase()));
   if (req.dryRun) {
     const known = await people(db);
     const rows = readRows(req, known, defaults);
     await assertRoom(db, s.org, rows.filter((r) => r.state === 'new').length);
-    return { dryRun: true, rows, created: 0, invitable: rows.filter((r) => r.state === 'new').length + untold(known, rows).length, invited: 0, notSent: [] };
+    return { dryRun: true, rows, created: 0, invitable: rows.filter((r) => r.state === 'new' && r.email).length + untold(known, rows).length, invited: 0, notSent: [] };
   }
   const { rows, created } = await inTx(db, async (c) => {
     // two saves of the same list at the same time: the second one finds everybody there
@@ -167,7 +183,7 @@ export async function importStaff(db: DbClient, s: Session, actor: AuditActor, r
     for (const r of list.filter((x) => x.state === 'new')) {
       // the hire date may lie years back, and without one it stays open instead of looking like a new hire; the account starts now with the balance of the list
       const employment: Employment = { ...defaults, weeklyMinutes: r.weeklyMinutes, vacationDaysPerYear: r.vacationDays, openingBalanceMinutes: r.openingBalanceMinutes, startDate: r.startDate ?? undefined, trackingStart: today };
-      const { rows: user } = await c.query<UserRow>(`insert into zt_users (org_id, email, name, role, personnel_no, employment) values ($1,$2,$3,'employee',$4,$5) returning *`, [s.org.id, r.email, r.name, r.personnelNo, JSON.stringify(employment)]);
+      const { rows: user } = await c.query<UserRow>(`insert into zt_users (org_id, email, name, role, personnel_no, employment) values ($1,$2,$3,'employee',$4,$5) returning *`, [s.org.id, r.email || null, r.name, r.personnelNo, JSON.stringify(employment)]);
       await audit(c, actor, s.org.id, 'user.create', 'user', user[0].id, null, { ...user[0], source: 'list' });
       if (r.vacationLeft !== null) await insertVacationBooking(c, actor, s.org.id, { userId: user[0].id, kind: 'start', date: `${(r.startDate && r.startDate > today ? r.startDate : today).slice(0, 7)}-01`, days: r.vacationLeft, note: 'aus der Mitarbeiterliste' });
       n++;

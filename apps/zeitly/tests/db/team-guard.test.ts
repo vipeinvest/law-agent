@@ -24,6 +24,7 @@ const ROUTES: Record<string, 'person' | 'week' | 'export' | 'admin' | 'self' | '
   'admin/retention': 'admin',
   'admin/review': 'person',
   'admin/shifts': 'week',
+  'admin/tablets': 'admin',
   'admin/timer': 'person',
   'admin/users': 'admin',
   'admin/users/import': 'admin',
@@ -48,9 +49,13 @@ const ROUTES: Record<string, 'person' | 'week' | 'export' | 'admin' | 'self' | '
   'onboarding/[token]/file': 'key',
   'onboarding/[token]': 'key',
   periods: 'person',
+  pins: 'person',
   signup: 'public',
   'signup/verify': 'public',
   'plan/adopt': 'person',
+  tablet: 'key',
+  'tablet/clock': 'key',
+  'tablet/pair': 'public',
   timer: 'self',
   'v1/[...path]': 'key',
 };
@@ -108,7 +113,7 @@ const clocks = () => b.db.query(`insert into zt_timers (user_id, org_id, started
 /** Everything that can change, to show that a refused call left no trace. */
 async function state(): Promise<string> {
   const out: unknown[] = [];
-  for (const t of ['zt_corrections', 'zt_payroll_reports', 'zt_time_entries', 'zt_absences', 'zt_periods', 'zt_shifts', 'zt_users', 'zt_timers', 'zt_mail_log']) out.push((await b.db.query(`select * from ${t} order by 1`)).rows);
+  for (const t of ['zt_corrections', 'zt_payroll_reports', 'zt_time_entries', 'zt_absences', 'zt_periods', 'zt_shifts', 'zt_users', 'zt_timers', 'zt_mail_log', 'zt_pins']) out.push((await b.db.query(`select * from ${t} order by 1`)).rows);
   return JSON.stringify(out);
 }
 const shift = (userId: string, more: object = {}) => ({ action: 'upsert', shift: { userId, date: '2027-01-12', start: '08:00', end: '12:00', breakMinutes: 0, ...more } });
@@ -138,6 +143,8 @@ const CALLS: Call[] = [
   { name: 'approve a month', route: 'periods', method: 'POST', body: (u) => ({ action: 'approve', year: 2026, month: 11, userId: u }) },
   { name: 'remind of open days', route: 'periods', method: 'POST', body: (u) => ({ action: 'remind', year: 2026, month: 11, userId: u }) },
   { name: 'end a clock', route: 'admin/timer', method: 'POST', body: (u) => ({ action: 'stop', userId: u, startedAt: '2026-11-10T08:00:00.000Z', endedAt: '2026-11-10T16:00:00.000Z', reason: 'vergessen' }) },
+  { name: 'give a PIN', route: 'pins', method: 'POST', body: (u) => ({ userIds: [u] }) },
+  { name: 'remove a PIN', route: 'pins', method: 'DELETE', body: (u) => ({ userId: u }) },
   { name: 'preview reopening', route: 'periods', method: 'GET', url: (u) => `/?userId=${u}&year=2026&month=11` },
   { name: 'journal PDF', route: 'export/journal', method: 'GET', url: (u) => `/?year=2026&month=11&userId=${u}` },
   { name: 'monthly review', route: 'admin/review', method: 'GET', url: (u) => `/?year=2026&month=11&userId=${u}&ai=0` },

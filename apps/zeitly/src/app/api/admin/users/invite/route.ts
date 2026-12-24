@@ -23,6 +23,7 @@ export const POST = handler(async (req) => {
   }
   const { rows } = await db.query<UserRow>(`select * from zt_users where org_id = $1 and id = $2 and active and deleted_at is null`, [s.org.id, userId]);
   if (!rows[0]) throw new ApiError(404, 'Mitarbeiter nicht gefunden.');
+  if (!rows[0].email) throw new ApiError(400, `Für ${rows[0].name} ist keine E-Mail-Adresse hinterlegt.`);
   if (rows[0].last_login_at) throw new ApiError(409, `${rows[0].name} hat sich schon angemeldet.`);
   const wait = await countEvent(db, `invite:${userId}`, { max: 3, windowMinutes: 24 * 60 });
   if (wait) throw tooMany('Diese Person wurde heute schon mehrmals eingeladen.', wait);

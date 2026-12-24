@@ -74,8 +74,8 @@ export function parseCsv(text: string): string[][] {
   return rows.filter((r) => r.some((c) => c));
 }
 
-/** An ApiError says why a file is not read; any other error means that it is no spreadsheet. */
-export async function parseWorkbook(buf: ArrayBuffer, filename: string): Promise<ParsedSheet[]> {
+/** An ApiError says why a file is not read; any other error means that it is no spreadsheet. `oneColumn`: a sheet with a single column counts when there is no other. */
+export async function parseWorkbook(buf: ArrayBuffer, filename: string, opts: { oneColumn?: boolean } = {}): Promise<ParsedSheet[]> {
   if (/\.csv$/i.test(filename)) {
     const rows = parseCsv(decodeText(buf));
     return rows.length ? [{ sheet: 'CSV', headers: rows[0], rows: rows.slice(1) }] : [];
@@ -84,6 +84,7 @@ export async function parseWorkbook(buf: ArrayBuffer, filename: string): Promise
   const wb = new ExcelJS.Workbook();
   await wb.xlsx.load(buf);
   const out: ParsedSheet[] = [];
+  const narrow: ParsedSheet[] = [];
   wb.eachSheet((ws) => {
     const rows: string[][] = [];
     ws.eachRow({ includeEmpty: false }, (row) => {
@@ -93,11 +94,11 @@ export async function parseWorkbook(buf: ArrayBuffer, filename: string): Promise
     });
     if (rows.length === 0) return;
     // header = first row with >= 2 non-empty cells
-    const hi = rows.findIndex((r) => r.filter((x) => x).length >= 2);
-    if (hi < 0) return;
-    out.push({ sheet: ws.name, headers: rows[hi].map((h, i) => h || `Spalte ${i + 1}`), rows: rows.slice(hi + 1).filter((r) => r.some((x) => x)) });
+    const wide = rows.findIndex((r) => r.filter((x) => x).length >= 2);
+    const hi = Math.max(wide, 0);
+    (wide < 0 ? narrow : out).push({ sheet: ws.name, headers: rows[hi].map((h, i) => h || `Spalte ${i + 1}`), rows: rows.slice(hi + 1).filter((r) => r.some((x) => x)) });
   });
-  return out;
+  return out.length || !opts.oneColumn ? out : narrow;
 }
 
 /** 02.11.2026, 2.11.26, 02/11/2026 or 2026-11-02; null when it is no day of the calendar. */

@@ -165,5 +165,5 @@ async function tellAfterSignup(org: OrgRow, user: UserRow): Promise<void> {
   const text = `Hallo ${user.name},\n\n${org.name} ist angelegt. Du kannst Fairhours ${TRIAL.days} Tage kostenlos testen, danach endet der Test von selbst.\n\nSo kommst du wieder hinein:\n${link}\n\nDie ersten Schritte stehen auf deiner Startseite unter „Team“.\n\nFragen? Antworte einfach auf diese E-Mail.`;
   await sendMail({ to: user.email, subject: 'Fairhours: deine Firma ist angelegt', text, html: layout('Deine Firma ist angelegt', `<p>${escapeHtml(text).replace(/\n/g, '<br>')}</p>`), template: 'signup_welcome', orgId: org.id });
   const note = `Neue Testfirma: ${org.name}\nKontakt: ${user.name}, ${user.email}\nTest bis: ${toISODate(org.trial_ends_at!, org.time_zone)}`;
-  await sendMail({ to: env.operatorEmail, subject: `Neue Testfirma: ${org.name}`, text: note, html: layout('Neue Testfirma', `<p>${escapeHtml(note).replace(/\n/g, '<br>')}</p>`), template: 'signup_notice', orgId: null, replyTo: user.email });
+  await sendMail({ to: env.operatorEmail, subject: `Neue Testfirma: ${org.name}`, text: note, html: layout('Neue Testfirma', `<p>${escapeHtml(note).replace(/\n/g, '<br>')}</p>`), template: 'signup_notice', orgId: null, replyTo: user.email ?? undefined });
 }

@@ -5,7 +5,8 @@ import { countEvent } from './rate-limit';
 import { TRIAL } from './trial';
 
 export interface MailInput {
-  to: string;
+  /** Without an address nothing is sent. */
+  to: string | null;
   subject: string;
   html: string;
   text: string;
@@ -14,6 +15,8 @@ export interface MailInput {
   attachments?: Array<{ filename: string; content: Buffer | Uint8Array }>;
   replyTo?: string;
 }
+
+type Mail = MailInput & { to: string };
 
 export interface MailResult {
   ok: boolean;
@@ -32,7 +35,7 @@ export function getLastMails(): MailInput[] {
  * Anybody can register, so mails of a company on trial are limited, above all those to people outside it, and carry no
  * links to other sites. Login codes always go out; they have limits of their own and hold nothing the company typed.
  */
-async function trialRules(db: DbClient, input: MailInput): Promise<{ input: MailInput; refused?: string }> {
+async function trialRules(db: DbClient, input: Mail): Promise<{ input: Mail; refused?: string }> {
   if (!input.orgId || input.template === 'login_code') return { input };
   const { rows } = await db.query<{ member: boolean }>(`select exists (select 1 from zt_users u where u.org_id = o.id and u.email = lower($2) and u.deleted_at is null) as member from zt_orgs o where o.id = $1 and o.trial_ends_at is not null`, [input.orgId, input.to]);
   if (!rows[0]) return { input };
@@ -51,8 +54,9 @@ export function withoutLinks(s: string): string {
 }
 
 export async function sendMail(mail: MailInput): Promise<MailResult> {
+  if (!mail.to) return { ok: false, error: 'Keine E-Mail-Adresse hinterlegt.' };
   const db = await getDb();
-  const { input, refused } = await trialRules(db, mail);
+  const { input, refused } = await trialRules(db, { ...mail, to: mail.to });
   let result: MailResult;
   if (refused) {
     result = { ok: false, error: refused };

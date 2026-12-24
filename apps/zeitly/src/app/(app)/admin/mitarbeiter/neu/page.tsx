@@ -17,7 +17,7 @@ export default async function NewEmployeePage() {
   const managers = users.filter((u) => ['owner', 'admin', 'manager'].includes(u.role)).map((u) => ({ id: u.id, name: u.name }));
   return (
     <div>
-      <PageHeader title="Mitarbeiter:in einladen" subtitle="Die Person erhält eine E-Mail mit Anmeldeanleitung" />
+      <PageHeader title="Mitarbeiter:in einladen" subtitle="Mit E-Mail-Adresse bekommt die Person eine Anleitung zum Anmelden, ohne stempelt sie am gemeinsamen Tablet" />
       <EmployeeForm
         initial={{ email: '', name: '', role: 'employee', personnelNo: '', managerId: '', active: true, employment: { ...DEFAULT_EMPLOYMENT, weeklyMinutes: rules.normalWeeklyMinutes, workDays: rules.defaultWorkDays, startDate: today, trackingStart: today } }}
         managers={managers}

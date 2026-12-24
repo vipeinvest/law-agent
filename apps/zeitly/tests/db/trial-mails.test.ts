@@ -11,7 +11,7 @@ let b: Bench;
 let member: string;
 beforeAll(async () => {
   b = await createBench();
-  member = (await b.user(await b.addUser('employee', 'Max'))).email;
+  member = (await b.user(await b.addUser('employee', 'Max'))).email!;
 });
 afterAll(async () => {
   await b.close();

@@ -225,6 +225,8 @@ export interface PublishResult {
   foreign: number;
   /** People whose plan changed but whose mail could not be sent. */
   notSent: string[];
+  /** Affected people without an e-mail address. */
+  noAddress?: string[];
   /** Nothing was published because of the findings in `checks`; `force` publishes all the same. */
   stopped: boolean;
   checks: PublishCheck[];
@@ -276,20 +278,26 @@ export async function publishWeek(db: DbClient, s: Session, actor: AuditActor, m
   });
   const { before, after, ...counts } = result;
   const notSent: string[] = [];
-  if (opts.notify !== false) for (const u of team) if (!(await mailPlan(db, s, u, monday, ofPeople(before, [u]).map(shiftLine), ofPeople(after, [u])))) notSent.push(u.name);
-  return { ...counts, notSent };
+  const noAddress: string[] = [];
+  if (opts.notify !== false)
+    for (const u of team) {
+      const outcome = await mailPlan(db, s, u, monday, ofPeople(before, [u]).map(shiftLine), ofPeople(after, [u]));
+      if (outcome !== 'ok') (outcome === 'no_address' ? noAddress : notSent).push(u.name);
+    }
+  return { ...counts, notSent, noAddress };
 }
 
 function shiftLine(x: ShiftRow): string {
   return `${WEEKDAYS_SHORT[isoWeekday(x.date) - 1]} ${fmtDate(x.date, { year: false })}  ${x.start_time}–${x.end_time}  Pause ${x.break_minutes} min  ${LOCATION_LABELS[x.location]}${x.note ? '  · ' + x.note : ''}`;
 }
 
-/** `before`: lines of the plan the person knew. No mail when nothing changed for them; false = could not be sent. */
-async function mailPlan(db: DbClient, s: Session, u: UserRow, monday: string, before: string[], shifts: ShiftRow[]): Promise<boolean> {
+/** `before`: lines of the plan the person knew. No mail when nothing changed for them. */
+async function mailPlan(db: DbClient, s: Session, u: UserRow, monday: string, before: string[], shifts: ShiftRow[]): Promise<'ok' | 'failed' | 'no_address'> {
   const now = shifts.map(shiftLine);
   const added = now.filter((l) => !before.includes(l));
   const gone = before.filter((l) => !now.includes(l));
-  if (!added.length && !gone.length) return true;
+  if (!added.length && !gone.length) return 'ok';
+  if (!u.email) return 'no_address';
   const sunday = addDays(monday, 6);
   const week = shifts.filter((x) => x.date >= monday && x.date <= sunday).map(shiftLine);
   const appName = (s.org.theme as { appName?: string })?.appName || s.org.name;
@@ -302,7 +310,7 @@ async function mailPlan(db: DbClient, s: Session, u: UserRow, monday: string, be
   if (now.length) parts.push(`In ${appName} kannst du geplante Tage mit einem Tipp als gearbeitet übernehmen, wenn alles wie geplant war – Abweichungen bitte stempeln oder nachtragen.`);
   const text = `${parts.join('\n\n')}\n${env.appUrl}/app/woche?d=${monday}`;
   const sent = await sendMail({ to: u.email, subject: `Dienstplan ${name}${before.length ? ' geändert' : ''} – ${s.org.name}`, text, html: layout(before.length ? 'Dein Dienstplan wurde geändert' : 'Dein Dienstplan', `<pre style="white-space:pre-wrap;font:inherit">${escapeHtml(text)}</pre>`, { name: appName, color: (s.org.theme as { primary?: string })?.primary }), template: 'roster_published', orgId: s.org.id });
-  return sent.ok;
+  return sent.ok ? 'ok' : 'failed';
 }
 
 /** Employee (or manager for a team member): create time entries from published shifts of a day/range without entries. */

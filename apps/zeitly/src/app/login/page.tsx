@@ -23,7 +23,7 @@ export default async function LoginPage({ searchParams }: { searchParams: { org?
   const name = org?.theme?.appName || org?.name || 'Fairhours';
   let demoAccounts: Array<{ email: string; name: string; role: string; org: string }> = [];
   if (env.demo) {
-    const { rows } = await db.query<{ email: string; name: string; role: string; org: string }>(`select u.email, u.name, u.role, o.name as org from zt_users u join zt_orgs o on o.id = u.org_id where u.active and o.plan <> 'trial' order by o.name, u.role, u.name`);
+    const { rows } = await db.query<{ email: string; name: string; role: string; org: string }>(`select u.email, u.name, u.role, o.name as org from zt_users u join zt_orgs o on o.id = u.org_id where u.active and u.email is not null and o.plan <> 'trial' order by o.name, u.role, u.name`);
     demoAccounts = rows;
   }
   return (
