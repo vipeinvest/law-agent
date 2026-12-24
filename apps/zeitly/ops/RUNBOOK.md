@@ -89,6 +89,12 @@ ssh root@<traefik-vps> 'cd /opt/zeitly && ./ops/deploy.sh'
   - `2`: Cloudflare → Traefik. Vorher in der statischen Traefik-Konfiguration nur die Cloudflare-Netze (https://www.cloudflare.com/ips/) als vertrauenswürdig eintragen: `--entrypoints.websecure.forwardedHeaders.trustedIPs=<Netze>`. Nie `forwardedHeaders.insecure=true` verwenden, sonst kann der Eintrag gefälscht werden.
   - `0`: kein Proxy; es wird keine Adresse verwendet.
   - Prüfen: anmelden, dann Admin → Protokoll. In der Spalte IP muss die eigene öffentliche Adresse stehen.
+- **Datenbank-TLS (`DATABASE_SSL`, `DATABASE_SSL_CA`):** Ohne Angabe ist die Verbindung zu Supabase verschlüsselt, das Zertifikat wird aber nicht geprüft. Empfohlen ist die Prüfung:
+  1. Supabase → Project Settings → Database → SSL Configuration → Zertifikat herunterladen.
+  2. In `.env`: `DATABASE_SSL=verify` und `DATABASE_SSL_CA="-----BEGIN CERTIFICATE-----\nMIID…\n-----END CERTIFICATE-----"` (eine Zeile, Umbrüche als `\n`; erzeugen mit `awk 'NF {printf "%s\\n", $0}' prod-ca.crt`). Alternativ ein Dateipfad im Container (Datei als Volume einbinden).
+  3. `docker compose up -d web`, dann `/api/health` prüfen: `db` muss `ok` sein. Bei `self-signed certificate in certificate chain` passt die CA nicht. Zurück: beide Werte leeren.
+
+  Werte: `verify` (Zertifikat und Hostname geprüft), `require` (nur verschlüsselt), `disable` (nur für lokale Datenbanken). Ein falscher Wert verhindert die Verbindung, statt ungeprüft zu verbinden. Gilt für die App; Backup und Restore laufen über `pg_dump`/`psql` und brauchen dafür `PGSSLMODE=verify-full` und `PGSSLROOTCERT=<Datei im cron-Container>`.
 - CSP, HSTS, X-Frame-Options DENY, keine Third-Party-Skripte, keine Tracker.
 - Rollen: owner/admin/manager/payroll/employee; serverseitige Prüfung in jeder Route; Mitarbeiter sehen nur eigene Daten.
 - Alle schreibenden Aktionen im Audit-Log (`zt_audit_log`, append-only aus Sicht der App).

@@ -4,6 +4,7 @@
  *  - PGlite (in-process WASM Postgres) for tests, local dev and the public demo
  */
 import 'server-only';
+import { pgConnection } from './ssl';
 
 export interface QueryResult<T> {
   rows: T[];
@@ -37,8 +38,7 @@ async function createPg(url: string): Promise<Db> {
   const { Pool, types } = pg.default ?? pg;
   types.setTypeParser(1082, (v: string) => v); // DATE → 'YYYY-MM-DD'
   types.setTypeParser(20, (v: string) => Number(v)); // int8
-  const ssl = /supabase\.co|supabase\.com|sslmode=require/.test(url) ? { rejectUnauthorized: false } : undefined;
-  const pool = new Pool({ connectionString: url, max: Number(process.env.PG_POOL_MAX ?? 8), ssl, statement_timeout: 20000, idleTimeoutMillis: 30000 });
+  const pool = new Pool({ ...pgConnection(url), max: Number(process.env.PG_POOL_MAX ?? 8), statement_timeout: 20000, idleTimeoutMillis: 30000 });
   pool.on('error', (err: Error) => console.error('[db] pool error', err.message));
   const wrap = (q: (text: string, params?: unknown[]) => Promise<{ rows: Record<string, unknown>[] }>): DbClient => ({
     async query<T>(text: string, params?: unknown[]) {
