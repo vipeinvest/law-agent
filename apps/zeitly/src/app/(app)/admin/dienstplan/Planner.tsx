@@ -48,6 +48,9 @@ interface Props {
 
 const eur = (n: number) => new Intl.NumberFormat('de-AT', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 }).format(n);
 
+/** Shifts left out because the person's month is closed already. */
+const lockedHint = (n?: number) => (n ? ` ${n} ausgelassen, weil der Monat schon freigegeben ist.` : '');
+
 function net(s: { start: string; end: string; breakMinutes: number }): number {
   const [sh, sm] = s.start.split(':').map(Number);
   const [eh, em] = s.end.split(':').map(Number);
@@ -109,7 +112,7 @@ export function Planner({ monday, days, today, users, shifts, projects, template
   async function copyPrev() {
     const d = await post({ action: 'copy', fromMonday: addDays(monday, -7), toMonday: monday });
     if (d) {
-      setMsg({ ok: true, text: `${d.copied} Schichten aus der Vorwoche übernommen (als Entwurf).` });
+      setMsg({ ok: true, text: `${d.copied} Schichten aus der Vorwoche übernommen (als Entwurf).${lockedHint(d.locked)}` });
       router.refresh();
     }
   }
@@ -125,7 +128,7 @@ export function Planner({ monday, days, today, users, shifts, projects, template
       setMsg({ ok: false, text: 'Veröffentlichung gestoppt: Der Plan verletzt gesetzliche Grenzen (siehe Prüfung). Korrigieren oder bewusst „trotzdem veröffentlichen“.' });
       return;
     }
-    setMsg({ ok: true, text: `${d.published} Schichten veröffentlicht, Mitarbeiter:innen informiert.` });
+    setMsg({ ok: true, text: `${d.published} Schichten veröffentlicht, Mitarbeiter:innen informiert.${lockedHint(d.locked)}` });
     setChecks(null);
     router.refresh();
   }

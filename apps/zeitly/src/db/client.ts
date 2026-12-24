@@ -56,7 +56,14 @@ async function createPg(url: string): Promise<Db> {
       const client = await pool.connect();
       try {
         await client.query('begin');
-        const result = await fn(wrap((t, p) => client.query(t, p)));
+        // one connection runs one query at a time: queue the ones a caller starts in parallel
+        let last: Promise<unknown> = Promise.resolve();
+        const queued = (t: string, p?: unknown[]) => {
+          const run = last.then(() => client.query(t, p));
+          last = run.catch(() => undefined);
+          return run;
+        };
+        const result = await fn(wrap(queued));
         await client.query('commit');
         return result;
       } catch (e) {

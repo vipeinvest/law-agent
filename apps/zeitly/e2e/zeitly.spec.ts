@@ -297,3 +297,53 @@ test('roster budget: admin sets cost rate and weekly budget, planner shows cost,
   await expect(page.getByTestId('labor-summary')).toBeVisible();
   await expect(page.getByTestId('labor-cost')).toHaveCount(0);
 });
+
+async function personId(page: Page, name: string): Promise<string> {
+  await page.goto('/admin/mitarbeiter');
+  const href = await page.getByRole('link', { name }).first().getAttribute('href');
+  return href!.split('/admin/mitarbeiter/')[1].split('?')[0];
+}
+
+test('approved month: figures stay after a contract change, late sick note is refused, reopening names the consequences', async ({ page }) => {
+  const before = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - 2, 1));
+  const m = before.toISOString().slice(0, 7);
+  const [y, mm] = [Number(m.slice(0, 4)), Number(m.slice(5, 7))];
+  // employee first: logins are limited per address, so this test needs only two
+  await login(page, 'lukas.brandstaetter@steinerfood.com');
+  await page.goto('/app/abwesenheiten');
+  await page.getByLabel('Art').selectOption('sick');
+  await page.getByLabel('Von').fill(`${m}-10`);
+  await page.getByLabel('Bis').fill(`${m}-10`);
+  await page.getByRole('button', { name: 'Melden' }).click();
+  await expect(page.getByText(/ist freigegeben und gesperrt.*Führungskraft/)).toBeVisible();
+
+  await page.context().clearCookies();
+  await login(page, 'inge.steiner@steinerfood.com');
+  const id = await personId(page, 'Lukas Brandstätter');
+  const contract = { weeklyMinutes: 2400, workDays: [1, 2, 3, 4, 5], recordMode: 'full', gleitzeit: false, vacationDaysPerYear: 25, openingBalanceMinutes: 0, allIn: false, startDate: `${m}-01` };
+  const csv = async () => (await page.request.get(`/api/export/payroll?year=${y}&month=${mm}&format=csv&users=${id}`)).text();
+  const target = async () => {
+    await page.goto(`/admin/mitarbeiter/${id}?m=${m}`);
+    await expect(page.getByText('Freigegeben', { exact: true })).toBeVisible();
+    return page.locator('main').getByText(/^Soll$/).first().locator('..').innerText();
+  };
+  const csvBefore = await csv();
+  const targetBefore = await target();
+  expect((await page.request.patch('/api/admin/users', { data: { id, employment: { ...contract, weeklyMinutes: 1800 } } })).status()).toBe(200);
+  expect(await csv()).toBe(csvBefore);
+  expect(await target()).toBe(targetBefore);
+  await page.request.patch('/api/admin/users', { data: { id, employment: contract } });
+
+  // the following month is closed too, so the dialog has to say what happens to it
+  const next = await page.request.post('/api/periods', { data: { action: 'approve', userId: id, year: PY, month: PM } });
+  expect([200, 409]).toContain(next.status());
+  await target();
+  let asked = '';
+  page.on('dialog', async (d) => {
+    asked = d.message();
+    await d.accept('E2E Korrektur');
+  });
+  await page.getByRole('button', { name: 'Öffnen', exact: true }).click();
+  await expect(page.getByText('Wieder geöffnet', { exact: true })).toBeVisible();
+  expect(asked).toContain('Korrektur Vormonate');
+});

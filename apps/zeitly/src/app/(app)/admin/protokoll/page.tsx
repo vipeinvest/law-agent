@@ -24,6 +24,7 @@ const ACTION_LABELS: Record<string, string> = {
   'period.approve': 'Monat freigegeben',
   'period.reopen': 'Monat wieder geöffnet',
   'period.export': 'Monat exportiert',
+  'period.backfill': 'Freigegebener Monat ergänzt',
   'user.create': 'Mitarbeiter angelegt',
   'user.update': 'Mitarbeiter geändert',
   'project.create': 'Projekt angelegt',

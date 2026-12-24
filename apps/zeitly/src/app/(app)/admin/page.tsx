@@ -3,7 +3,7 @@ import { getDb } from '@/db/client';
 import { requireSession } from '@/lib/auth';
 import { evaluateOrgMonth } from '@/lib/export/common';
 import { toISODate } from '@/domain/time';
-import { fmtH, fmtMonth, fmtTime, LOCATION_LABELS, PERIOD_LABELS } from '@/lib/format';
+import { fmtDateTime, fmtH, fmtMonth, fmtTime, LOCATION_LABELS, PERIOD_LABELS } from '@/lib/format';
 import { Badge, Card, PageHeader, Stat } from '@/components/ui';
 import { prevMonth } from '@/lib/period';
 
@@ -48,7 +48,7 @@ export default async function AdminHome({ searchParams }: { searchParams: { m?: 
               <li key={t.user_id} className="py-1.5 flex items-center justify-between">
                 <span className="font-medium">{t.name}</span>
                 <span className="text-muted">
-                  seit {fmtTime(t.started_at, tz)} · {LOCATION_LABELS[t.location]} {t.break_started_at && <Badge tone="amber">Pause</Badge>}
+                  seit {toISODate(t.started_at, tz) === today ? fmtTime(t.started_at, tz) : fmtDateTime(t.started_at, tz)} · {LOCATION_LABELS[t.location]} {t.break_started_at && <Badge tone="amber">Pause</Badge>}
                 </span>
               </li>
             ))}

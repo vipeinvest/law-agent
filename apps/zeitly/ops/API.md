@@ -46,16 +46,18 @@ Dienstplan (SOLL): `date`, `start`, `end` (lokale Zeit `HH:MM`), `breakMinutes`,
 Monatswerte je Mitarbeiter:in – dieselben Zahlen wie der XLSX-Lohnexport.
 ```json
 { "data": [ { "userId": "uuid", "personnelNo": "SF-003", "name": "Manuela Behr",
-  "status": "approved", "submittedAt": "…", "approvedAt": "…",
+  "status": "approved", "submittedAt": "…", "submittedBy": "employee", "submittedByName": "Manuela Behr", "approvedAt": "…",
   "hours": { "target": 168, "worked": 171.5, "travel": 3, "credit": 8, "normal": 160, "mehrarbeit": 0,
              "overtime": 3.5, "overtime50": 3.5, "overtime100": 0, "night": 0, "sunday": 0, "holidayWork": 0,
-             "timeComp": 0, "balanceStart": 2.25, "balanceEnd": 5.75 },
+             "timeComp": 0, "balanceStart": 2.25, "balanceCorrection": 0, "balanceEnd": 5.75 },
   "days": { "worked": 21, "holiday": 1, "remoteOnly": 15, "oncall": 0, "vacation": 0, "sick": 1 },
   "byProject": { "VERTRIEB": 120.5, "SHOP": 51 },
   "findings": [ { "code": "DAILY_MAX", "severity": "error", "date": "2026-10-07", "message": "…", "legalRef": "AZG § 9" } ] } ],
   "meta": { "year": 2026, "month": 10, "unit": "decimal hours / days", "generatedAt": "…" } }
 ```
 `status` zeigt den Freigabestand des Monats (`open|submitted|approved|exported|reopened`); für die Abrechnung sollten nur `approved`/`exported` übernommen werden. `findings` listet AZG/ARG-Auffälligkeiten (Fehler/Warnungen), Zuschlagshöhen folgen dem Kollektivvertrag und werden in der Lohnsoftware bewertet.
+
+Freigegebene und exportierte Monate kommen unverändert aus dem Stand der Freigabe (auch Name, Personalnummer und Vertrag). `submittedBy` sagt, wer den Monat eingereicht hat: `employee` (Mitarbeiter:in hat bestätigt), `employer` (Führungskraft hat eingereicht), `unknown` (nicht aufgezeichnet) oder `null` (ohne Einreichung freigegeben). `balanceCorrection` ist der in `balanceStart` enthaltene Teil aus einer späteren Korrektur schon freigegebener Vormonate.
 
 ## Fehler
 `400` Parameter fehlen/ungültig · `401` kein/ungültiger Schlüssel · `403` Scope fehlt · `404` unbekannter Endpunkt/Datensatz · Body: `{ "error": "…" }`.

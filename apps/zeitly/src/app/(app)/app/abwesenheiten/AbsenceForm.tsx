@@ -59,19 +59,25 @@ export function AbsenceForm({ today, userId, onDone }: { today: string; userId?:
 export function AbsenceRowActions({ id }: { id: string }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
   return (
-    <button
-      className="btn-ghost btn-sm text-red-700"
-      disabled={busy}
-      onClick={async () => {
-        if (!confirm('Antrag zurückziehen?')) return;
-        setBusy(true);
-        await fetch(`/api/absences/${id}`, { method: 'DELETE' });
-        setBusy(false);
-        router.refresh();
-      }}
-    >
-      Zurückziehen
-    </button>
+    <span className="inline-flex flex-wrap items-center justify-end gap-2">
+      {err && <span className="text-xs text-red-700">{err}</span>}
+      <button
+        className="btn-ghost btn-sm text-red-700"
+        disabled={busy}
+        onClick={async () => {
+          if (!confirm('Antrag zurückziehen?')) return;
+          setBusy(true);
+          setErr(null);
+          const res = await fetch(`/api/absences/${id}`, { method: 'DELETE' });
+          setBusy(false);
+          if (!res.ok) return setErr((await res.json().catch(() => ({}))).error || 'Fehler');
+          router.refresh();
+        }}
+      >
+        Zurückziehen
+      </button>
+    </span>
   );
 }

@@ -1,11 +1,13 @@
 import Link from 'next/link';
 import { getDb } from '@/db/client';
 import { requireSession, hasRole } from '@/lib/auth';
-import { visibleUsers, type PeriodRow } from '@/lib/repo';
-import { evaluateOrgMonth } from '@/lib/export/common';
+import { periodCols, visibleUsers, type PeriodRow } from '@/lib/repo';
+import { evaluateOrgMonth, submittedLabel } from '@/lib/export/common';
+import { listBackfillDifferences } from '@/lib/period-backfill';
+import type { SnapshotDifference } from '@/lib/snapshot';
 import { toISODate } from '@/domain/time';
-import { prevMonth } from '@/lib/period';
-import { ABSENCE_LABELS, fmtDate, fmtDateTime, fmtH, fmtMonth } from '@/lib/format';
+import { evaluateUserMonth, prevMonth } from '@/lib/period';
+import { ABSENCE_LABELS, fmtDate, fmtH, fmtMonth } from '@/lib/format';
 import { Badge, Card, EmptyState, PageHeader } from '@/components/ui';
 import { AbsenceDecision, PeriodActions } from './Actions';
 
@@ -18,10 +20,16 @@ export default async function ApprovalsPage() {
   const today = toISODate(new Date(), tz);
   const users = await visibleUsers(db, s.user);
   const userIds = users.map((u) => u.id);
-  const { rows: submitted } = await db.query<PeriodRow & { name: string; personnel_no: string | null }>(
-    `select p.*, u.name, u.personnel_no from zt_periods p join zt_users u on u.id = p.user_id where p.org_id = $1 and p.status = 'submitted' and p.user_id = any($2::uuid[]) order by p.year, p.month, u.name`,
+  const { rows: waiting } = await db.query<PeriodRow>(
+    `select ${periodCols('p')} from zt_periods p join zt_users u on u.id = p.user_id where p.org_id = $1 and p.status = 'submitted' and p.user_id = any($2::uuid[]) order by p.year, p.month, u.name`,
     [s.org.id, userIds],
   );
+  // submitted months can still be corrected: show today's figures, i.e. what would be approved
+  const submitted = [];
+  for (const p of waiting) {
+    const user = users.find((u) => u.id === p.user_id);
+    if (user) submitted.push({ p, e: await evaluateUserMonth(db, s.org, user, p.year, p.month) });
+  }
   const { rows: requests } = await db.query<{ id: string; user_id: string; name: string; date_from: string; date_to: string; type: string; half_day: boolean; note: string | null; created_at: string }>(
     `select a.id, a.user_id, u.name, a.date_from, a.date_to, a.type, a.half_day, a.note, a.created_at from zt_absences a join zt_users u on u.id = a.user_id where a.org_id = $1 and a.status = 'requested' and a.deleted_at is null and a.user_id = any($2::uuid[]) order by a.date_from`,
     [s.org.id, userIds],
@@ -30,7 +38,9 @@ export default async function ApprovalsPage() {
   const [py, pm] = prevMonth(Number(today.slice(0, 4)), Number(today.slice(5, 7)));
   const prev = await evaluateOrgMonth(db, s, py, pm);
   const notSubmitted = prev.employees.filter((e) => !e.period || e.period.status === 'open' || e.period.status === 'reopened');
-  const recent = await db.query<PeriodRow & { name: string }>(`select p.*, u.name from zt_periods p join zt_users u on u.id = p.user_id where p.org_id = $1 and p.status in ('approved','exported') and p.user_id = any($2::uuid[]) order by p.approved_at desc nulls last limit 12`, [s.org.id, userIds]);
+  const recent = await db.query<PeriodRow & { name: string }>(`select ${periodCols('p')}, u.name from zt_periods p join zt_users u on u.id = p.user_id where p.org_id = $1 and p.status in ('approved','exported') and p.user_id = any($2::uuid[]) order by p.approved_at desc nulls last limit 12`, [s.org.id, userIds]);
+  const isAdmin = hasRole(s.user, 'admin');
+  const older = isAdmin ? await listBackfillDifferences(db, s.org.id) : [];
 
   return (
     <div>
@@ -40,24 +50,25 @@ export default async function ApprovalsPage() {
           <p className="text-sm text-muted">Nichts zu prüfen.</p>
         ) : (
           <ul className="divide-y divide-line">
-            {submitted.map((p) => {
-              const sum = p.summary as Record<string, number>;
+            {submitted.map(({ p, e }) => {
+              const sum = e.summary;
               return (
                 <li key={p.id} className="py-3 flex flex-wrap items-center justify-between gap-3">
                   <div className="text-sm">
                     <div className="font-semibold">
-                      {p.name} · {fmtMonth(p.year, p.month)}
+                      {e.user.name} · {fmtMonth(p.year, p.month)}
                     </div>
                     <div className="text-muted">
-                      Ist {fmtH(sum.workedMinutes ?? 0)} · Soll {fmtH(sum.targetMinutes ?? 0)} · ÜSt {fmtH(sum.overtimeMinutes ?? 0)} · Saldo {fmtH(p.balance_end, true)}
-                      {(sum.errorCount ?? 0) > 0 && (
+                      Ist {fmtH(sum.workedMinutes)} · Soll {fmtH(sum.targetMinutes)} · ÜSt {fmtH(sum.overtimeMinutes)} · Saldo {fmtH(sum.balanceEndMinutes, true)}
+                      {sum.errorCount > 0 && (
                         <Badge tone="red" className="ml-2">
                           {sum.errorCount} Verstöße
                         </Badge>
                       )}
                     </div>
                     {p.employee_note && <div className="text-xs mt-1 bg-amber-50 rounded px-2 py-1">Anmerkung: {p.employee_note}</div>}
-                    <div className="text-xs text-muted">eingereicht {fmtDateTime(p.submitted_at, tz)}</div>
+                    <div className="text-xs text-muted">eingereicht {submittedLabel(e)}</div>
+                    {e.changedAfterSubmission && <div className="text-xs text-amber-800">Seit der Bestätigung geändert – das steht auch im PDF.</div>}
                   </div>
                   <div className="flex items-center gap-2">
                     <Link className="btn-ghost btn-sm" href={`/admin/mitarbeiter/${p.user_id}?m=${p.year}-${String(p.month).padStart(2, '0')}`}>
@@ -144,6 +155,27 @@ export default async function ApprovalsPage() {
           </ul>
         )}
       </Card>
+
+      {older.length > 0 && (
+        <Card title={`Ältere Freigaben mit Abweichungen (${older.length})`} className="mt-4">
+          <p className="text-sm text-muted mb-2">Diese Monate wurden freigegeben, bevor Fairhours den ganzen Monat mitgespeichert hat. Es gelten die Werte von der Freigabe. Neu berechnet kämen andere heraus, z. B. wegen einer späteren Vertragsänderung. Stimmt ein Wert nicht, öffne den Monat und gib ihn neu frei.</p>
+          <ul className="divide-y divide-line text-sm" data-testid="older-approvals">
+            {older.map((o) => (
+              <li key={o.id} className="py-2">
+                <Link className="font-medium hover:underline" href={`/admin/mitarbeiter/${o.user_id}?m=${o.year}-${String(o.month).padStart(2, '0')}`}>
+                  {o.name} · {fmtMonth(o.year, o.month)}
+                </Link>
+                <div className="text-muted tabular-nums">{o.differences.map(fmtDifference).join(' · ')}</div>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
     </div>
   );
+}
+
+function fmtDifference(d: SnapshotDifference): string {
+  const f = (n: number) => (d.unit === 'days' ? `${n} T` : fmtH(n, d.field.startsWith('balance')));
+  return `${d.label}: ${f(d.stored)} (heute ${f(d.recalculated)})`;
 }

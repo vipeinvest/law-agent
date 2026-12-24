@@ -2,11 +2,12 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { getDb } from '@/db/client';
 import { requireSession, sessionContext, hasRole } from '@/lib/auth';
-import { getUser, isLockedStatus, listUsers, visibleUsers } from '@/lib/repo';
+import { getTimer, getUser, isLockedStatus, listUsers, visibleUsers } from '@/lib/repo';
 import { evaluateUserMonth, prevMonth } from '@/lib/period';
+import { submittedLabel } from '@/lib/export/common';
 import { userEmployment } from '@/lib/org';
 import { toISODate } from '@/domain/time';
-import { fmtH, fmtMonth, PERIOD_LABELS } from '@/lib/format';
+import { fmtDateTime, fmtH, fmtMonth, PERIOD_LABELS } from '@/lib/format';
 import { Badge, Card, PageHeader, SeverityBadge, Stat } from '@/components/ui';
 import { DayList } from '@/components/DayList';
 import { EmployeeForm } from '../EmployeeForm';
@@ -31,7 +32,9 @@ export default async function EmployeeDetail({ params, searchParams }: { params:
   const m = /^\d{4}-\d{2}$/.test(searchParams.m ?? '') ? searchParams.m! : today.slice(0, 7);
   const year = Number(m.slice(0, 4));
   const month = Number(m.slice(5, 7));
-  const { summary, period, projects } = await evaluateUserMonth(db, s.org, user, year, month);
+  const evaluated = await evaluateUserMonth(db, s.org, user, year, month);
+  const { summary, period, projects } = evaluated;
+  const clock = await getTimer(db, user.id);
   const emp = userEmployment(user, rules);
   const [py, pm] = prevMonth(year, month);
   const [ny, nm] = month === 12 ? [year + 1, 1] : [year, month + 1];
@@ -88,6 +91,7 @@ export default async function EmployeeDetail({ params, searchParams }: { params:
                 ›
               </Link>
               <Badge tone={status === 'approved' || status === 'exported' ? 'green' : status === 'submitted' ? 'blue' : 'gray'}>{PERIOD_LABELS[status]}</Badge>
+              {period?.submitted_at && <span className="text-xs text-muted">eingereicht {submittedLabel(evaluated)}</span>}
             </div>
             <div className="flex items-center gap-2">
               <a className="btn-ghost btn-sm" href={`/api/export/journal?year=${year}&month=${month}&userId=${user.id}&inline=1`} target="_blank" rel="noreferrer">
@@ -97,10 +101,11 @@ export default async function EmployeeDetail({ params, searchParams }: { params:
               {user.id !== s.user.id || hasRole(s.user, 'admin') ? <PeriodActions userId={user.id} year={year} month={month} canReopen={hasRole(s.user, 'admin')} status={status} /> : null}
             </div>
           </div>
+          {clock && <p className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-3">Es läuft eine Uhr seit {fmtDateTime(clock.started_at, tz)}. Der Monat kann erst abgeschlossen werden, wenn ausgestempelt ist.</p>}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
             <Stat label="Soll" value={fmtH(summary.targetMinutes)} />
             <Stat label="Ist" value={fmtH(summary.workedMinutes)} hint={summary.creditMinutes ? `+ ${fmtH(summary.creditMinutes)} Gutschrift` : undefined} />
-            <Stat label="Saldo Monatsende" value={fmtH(summary.balanceEndMinutes, true)} hint={`Start ${fmtH(summary.balanceStartMinutes, true)}`} tone={summary.balanceEndMinutes < 0 ? 'bad' : 'good'} />
+            <Stat label="Saldo Monatsende" value={fmtH(summary.balanceEndMinutes, true)} hint={`Start ${fmtH(summary.balanceStartMinutes, true)}${summary.balanceCorrectionMinutes ? ` · davon Korrektur Vormonate ${fmtH(summary.balanceCorrectionMinutes, true)}` : ''}`} tone={summary.balanceEndMinutes < 0 ? 'bad' : 'good'} />
             <Stat label="Überstunden" value={fmtH(summary.overtimeMinutes)} hint={summary.mehrarbeitMinutes ? `Mehrarbeit ${fmtH(summary.mehrarbeitMinutes)}` : undefined} />
           </div>
           {nonInfo.length > 0 && (
@@ -123,7 +128,7 @@ export default async function EmployeeDetail({ params, searchParams }: { params:
           <Card title="Abwesenheit eintragen (für diese Person)">
             <AbsenceForm today={today} userId={user.id} />
           </Card>
-          <DayList days={summary.days} projects={projects} recordMode={emp.recordMode} timeZone={tz} locked={isLockedStatus(status) && status !== 'submitted'} today={today} userId={user.id} compact />
+          <DayList days={summary.days} projects={projects} recordMode={evaluated.employment.recordMode} timeZone={evaluated.org.time_zone} locked={isLockedStatus(status) && status !== 'submitted'} today={today} userId={user.id} compact />
         </div>
       )}
     </div>

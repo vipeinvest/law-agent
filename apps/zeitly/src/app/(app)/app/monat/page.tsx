@@ -1,11 +1,12 @@
 import Link from 'next/link';
 import { ChevronLeft, ChevronRight, Download } from 'lucide-react';
 import { getDb } from '@/db/client';
-import { requireSession, sessionContext } from '@/lib/auth';
+import { requireSession } from '@/lib/auth';
 import { evaluateUserMonth, prevMonth } from '@/lib/period';
+import { submittedLabel } from '@/lib/export/common';
 import { isLockedStatus } from '@/lib/repo';
 import { toISODate } from '@/domain/time';
-import { ABSENCE_LABELS, fmtDateTime, fmtH, fmtMonth, PERIOD_LABELS } from '@/lib/format';
+import { ABSENCE_LABELS, fmtH, fmtMonth, PERIOD_LABELS } from '@/lib/format';
 import { Badge, Card, PageHeader, SeverityBadge, Stat } from '@/components/ui';
 import { DayList } from '@/components/DayList';
 import { PlanAdopt } from '@/components/PlanAdopt';
@@ -16,14 +17,15 @@ export const dynamic = 'force-dynamic';
 
 export default async function MonthPage({ searchParams }: { searchParams: { m?: string } }) {
   const s = await requireSession();
-  const { employment } = sessionContext(s);
   const db = await getDb();
-  const tz = s.org.time_zone;
-  const today = toISODate(new Date(), tz);
+  const today = toISODate(new Date(), s.org.time_zone);
   const m = /^\d{4}-\d{2}$/.test(searchParams.m ?? '') ? searchParams.m! : today.slice(0, 7);
   const year = Number(m.slice(0, 4));
   const month = Number(m.slice(5, 7));
-  const { summary, period, projects } = await evaluateUserMonth(db, s.org, s.user, year, month);
+  const evaluated = await evaluateUserMonth(db, s.org, s.user, year, month);
+  const { summary, period, projects, employment } = evaluated;
+  const tz = evaluated.org.time_zone;
+  const startHint = `Start ${fmtH(summary.balanceStartMinutes, true)}${summary.balanceCorrectionMinutes ? ` · davon Korrektur Vormonate ${fmtH(summary.balanceCorrectionMinutes, true)}` : ''}`;
   const [py, pm] = prevMonth(year, month);
   const [ny, nm] = month === 12 ? [year + 1, 1] : [year, month + 1];
   const locked = isLockedStatus(period?.status);
@@ -42,7 +44,7 @@ export default async function MonthPage({ searchParams }: { searchParams: { m?: 
         subtitle={
           <span className="inline-flex items-center gap-2">
             <Badge tone={status === 'approved' || status === 'exported' ? 'green' : status === 'submitted' ? 'blue' : 'gray'}>{PERIOD_LABELS[status]}</Badge>
-            {period?.submitted_at && <span>eingereicht {fmtDateTime(period.submitted_at, tz)}</span>}
+            {period?.submitted_at && <span>eingereicht {submittedLabel(evaluated)}</span>}
           </span>
         }
         action={
@@ -64,9 +66,9 @@ export default async function MonthPage({ searchParams }: { searchParams: { m?: 
         <Stat label="Soll" value={fmtH(summary.targetMinutes)} />
         <Stat label="Ist" value={fmtH(summary.workedMinutes)} hint={summary.creditMinutes ? `+ ${fmtH(summary.creditMinutes)} Gutschrift` : undefined} />
         {isCurrent ? (
-          <Stat label="Saldo bis gestern" value={fmtH(balanceToDate, true)} hint={`Start ${fmtH(summary.balanceStartMinutes, true)}`} tone={balanceToDate < 0 ? 'bad' : 'good'} />
+          <Stat label="Saldo bis gestern" value={fmtH(balanceToDate, true)} hint={startHint} tone={balanceToDate < 0 ? 'bad' : 'good'} />
         ) : (
-          <Stat label="Saldo Monatsende" value={fmtH(summary.balanceEndMinutes, true)} hint={`Start ${fmtH(summary.balanceStartMinutes, true)}`} tone={summary.balanceEndMinutes < 0 ? 'bad' : 'good'} />
+          <Stat label="Saldo Monatsende" value={fmtH(summary.balanceEndMinutes, true)} hint={startHint} tone={summary.balanceEndMinutes < 0 ? 'bad' : 'good'} />
         )}
         <Stat label="Überstunden" value={fmtH(summary.overtimeMinutes)} hint={summary.mehrarbeitMinutes ? `Mehrarbeit ${fmtH(summary.mehrarbeitMinutes)}` : employment.allIn ? 'All-in: abgegolten' : undefined} />
       </div>

@@ -37,7 +37,9 @@ docker compose up -d --build --scale web=2
 curl -fsS https://fairhours.malelu.io/api/health
 ```
 
-Das Schema wurde bereits per Migration im Supabase-Projekt angelegt (`zeitly_0001_init`, `zeitly_0002_onboarding_roster_api`); die App prüft beim Start `zt_migrations` und spielt neue Migrationen automatisch ein.
+Das Schema wurde bereits per Migration im Supabase-Projekt angelegt (`zeitly_0001_init`, `zeitly_0002_onboarding_roster_api`); die App prüft beim Start `zt_migrations` und spielt neue Migrationen automatisch ein (starten zwei Replikas gleichzeitig, wartet eine auf die andere).
+
+**Freigegebene Monate:** Mit der Freigabe wird der ganze Monat in `zt_periods.snapshot` gespeichert; Seiten, Exporte und API lesen ihn nur noch von dort. Monate, die vor `0003_period_snapshots` freigegeben wurden, ergänzt die App nach dem Start einmal im Hintergrund (Log: `[backfill] approved months frozen: …, with differences: …`). Gespeicherte Summen und Salden bleiben dabei, wie sie waren. Würde ein Monat heute anders berechnet, steht er für Admins unter Freigaben → „Ältere Freigaben mit Abweichungen“ und im Protokoll (`period.backfill`). Vor diesem Update ein Backup ziehen.
 
 **Mandanten beim Erststart (`ZEITLY_SEED=production`, `src/db/seed-production.ts`):**
 
