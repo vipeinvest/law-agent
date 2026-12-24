@@ -18,7 +18,12 @@ export default async function EmployeesPage() {
   const ob = await onboardingOverview(db, s.org.id);
   return (
     <div>
-      <PageHeader title="Mitarbeiter:innen" subtitle={`${users.filter((u) => u.active).length} aktiv`} action={<Link href="/admin/mitarbeiter/neu" className="btn-primary btn-sm">+ Einladen</Link>} />
+      <PageHeader title="Mitarbeiter:innen" subtitle={`${users.filter((u) => u.active).length} aktiv`} action={
+        <div className="flex gap-2">
+          <Link href="/admin/mitarbeiter/import" className="btn-secondary btn-sm">Liste einfügen</Link>
+          <Link href="/admin/mitarbeiter/neu" className="btn-primary btn-sm">+ Einladen</Link>
+        </div>
+      } />
       <Card padded={false}>
         <div className="overflow-x-auto p-2">
           <table className="table min-w-[640px]">

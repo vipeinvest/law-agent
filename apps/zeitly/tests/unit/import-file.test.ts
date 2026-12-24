@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { decodeText, parseCsv, parseDate, parseMinutes, parseTime, parseWorkbook } from '@/lib/import-file';
+import { decodeText, parseCsv, parseDate, parseHireDate, parseMinutes, parseTime, parseWorkbook } from '@/lib/import-file';
 
 const bytes = (s: string, enc: BufferEncoding) => {
   const b = Buffer.from(s, enc);
@@ -28,6 +28,7 @@ describe('import files', () => {
     expect(['1.9.2026', '01.09.26', '2026-09-01', '01/09/2026', '2026-09-01T00:00:00Z', '01.09.2026 (Di)'].map(parseDate)).toEqual(Array(6).fill('2026-09-01'));
     expect(['31.02.2026', '2026-13-01', '29.02.2026', '1.9.', '01.09.202', '2026-09-011', '1.1.1900', ''].map(parseDate)).toEqual(Array(8).fill(null));
     expect(parseDate('29.02.2028')).toBe('2028-02-29');
+    expect(['1.9.98', '01.09.1998', '1.9.20', '1.1.1949'].map(parseHireDate)).toEqual(['1998-09-01', '1998-09-01', '2020-09-01', null]);
   });
   it('times and durations', () => {
     expect(['8:30', '08.30', '08:30:00', '0,354166667'].map(parseTime)).toEqual(Array(4).fill('08:30'));

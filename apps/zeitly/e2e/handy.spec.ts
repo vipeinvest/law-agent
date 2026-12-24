@@ -603,7 +603,7 @@ test.describe('small screens', () => {
       const ctx = await ownerContext(browser, { width, height: 780 });
       const page = await ctx.newPage();
       const tooWide: string[] = [];
-      for (const path of ['/admin', '/admin/freigaben', '/admin/dienstplan', '/admin/export', '/admin/mitarbeiter', `/admin/mitarbeiter/${p.id}`, `/admin/mitarbeiter/${p.id}?tab=stammdaten`, `/admin/mitarbeiter/${p.id}?tab=onboarding`, '/admin/mitarbeiter/neu', '/admin/projekte', '/admin/import', '/admin/einstellungen', '/admin/protokoll', '/app', '/app/woche', '/app/monat', '/app/abwesenheiten', '/app/profil']) {
+      for (const path of ['/admin', '/admin/freigaben', '/admin/dienstplan', '/admin/export', '/admin/mitarbeiter', '/admin/mitarbeiter/import', `/admin/mitarbeiter/${p.id}`, `/admin/mitarbeiter/${p.id}?tab=stammdaten`, `/admin/mitarbeiter/${p.id}?tab=onboarding`, '/admin/mitarbeiter/neu', '/admin/projekte', '/admin/import', '/admin/einstellungen', '/admin/protokoll', '/app', '/app/woche', '/app/monat', '/app/abwesenheiten', '/app/profil']) {
         await page.goto(path);
         // phones use other fonts than this machine: letters that are about a tenth wider still have to fit
         for (const wider of [false, true]) {
@@ -747,4 +747,24 @@ test('open points: missing days are settled on the phone, then the month is hand
   await expect(dialog).toHaveCount(0);
   for (const name of names) await expect(page.getByRole('listitem').filter({ hasText: `${name} ·` }).getByText('Freigegeben')).toBeVisible();
   await owner.close();
+});
+
+test('staff list: pasted from Excel, checked, and created in one go', async ({ browser }) => {
+  const ctx = await ownerContext(browser);
+  const page = await ctx.newPage();
+  const n = Date.now();
+  await page.goto('/admin/mitarbeiter/import');
+  await page.getByLabel('Mitarbeiterliste').fill(`Name\tE-Mail\tWochenstunden\nLisa Liste\tliste.a.${n}@steinerfood.com\t38,5\nLeo Liste\tliste.b.${n}@steinerfood.com\t20\nOhne Adresse\t\t40`);
+  await page.getByRole('button', { name: 'Vorschau' }).click();
+  await expect(page.getByTestId('staff-summary')).toHaveText('2 Personen neu · 1 mit Problemen');
+  await page.getByLabel('Wochenstunden').selectOption('');
+  await expect(page.getByRole('row').filter({ hasText: 'Leo Liste' })).not.toContainText('20:00');
+  await page.getByLabel('Wochenstunden').selectOption({ label: 'Wochenstunden' });
+  await expect(page.getByRole('row').filter({ hasText: 'Leo Liste' })).toContainText('20:00');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await page.getByRole('button', { name: '2 Personen anlegen' }).click();
+  await expect(page.getByTestId('staff-summary')).toHaveText('2 Personen angelegt · 1 mit Problemen');
+  await page.getByRole('link', { name: 'Zur Mitarbeiterliste' }).click();
+  await expect(page.getByRole('link', { name: 'Leo Liste' }).first()).toBeVisible();
+  await ctx.close();
 });

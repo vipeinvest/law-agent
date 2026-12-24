@@ -26,6 +26,7 @@ const ROUTES: Record<string, 'person' | 'week' | 'export' | 'admin' | 'self' | '
   'admin/shifts': 'week',
   'admin/timer': 'person',
   'admin/users': 'admin',
+  'admin/users/import': 'admin',
   'admin/users/preview': 'admin',
   'auth/logout': 'public',
   'auth/request': 'public',

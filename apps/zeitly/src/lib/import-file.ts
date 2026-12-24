@@ -93,14 +93,19 @@ export async function parseWorkbook(buf: ArrayBuffer, filename: string): Promise
 }
 
 /** 02.11.2026, 2.11.26, 02/11/2026 or 2026-11-02; null when it is no day of the calendar. */
-export function parseDate(s: string): string | null {
+export const parseDate = (s: string): string | null => readDate(s, 2000);
+/** Day of joining: may lie in the last century, also with two digits ("1.9.98"). */
+export const parseHireDate = (s: string): string | null => readDate(s, 1950);
+
+function readDate(s: string, minYear: number): string | null {
   s = s.trim();
   const iso = /^(\d{4})-(\d{2})-(\d{2})(?!\d)/.exec(s);
   const day = /^(\d{1,2})\.(\d{1,2})\.(\d{4}|\d{2})(?!\d)/.exec(s) ?? /^(\d{1,2})\/(\d{1,2})\/(\d{4})(?!\d)/.exec(s);
   if (!iso && !day) return null;
-  const [y, m, d] = iso ? [iso[1], iso[2], iso[3]].map(Number) : [Number(day![3].length === 2 ? `20${day![3]}` : day![3]), Number(day![2]), Number(day![1])];
+  let [y, m, d] = iso ? [iso[1], iso[2], iso[3]].map(Number) : [Number(day![3].length === 2 ? `20${day![3]}` : day![3]), Number(day![2]), Number(day![1])];
+  if (day?.[3].length === 2 && minYear < 2000 && y > new Date().getUTCFullYear() + 1) y -= 100;
   const real = new Date(Date.UTC(y, m - 1, d));
-  if (y < 2000 || y > 2100 || real.getUTCMonth() !== m - 1 || real.getUTCDate() !== d) return null;
+  if (y < minYear || y > 2100 || real.getUTCMonth() !== m - 1 || real.getUTCDate() !== d) return null;
   return real.toISOString().slice(0, 10);
 }
 
