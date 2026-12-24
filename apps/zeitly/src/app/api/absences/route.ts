@@ -4,6 +4,7 @@ import { apiSession, clientIp } from '@/lib/auth';
 import { ApiError, fail, handler, json, parseBody, unauthorized } from '@/lib/api';
 import { audit } from '@/lib/audit';
 import { insertAbsence, listAbsences } from '@/lib/repo';
+import { withdrawAutoBookings } from '@/lib/roster';
 import { assertCanManage } from '@/lib/team';
 import { editRanges } from '@/lib/locks';
 import { sendMail, layout, escapeHtml } from '@/lib/mail';
@@ -46,6 +47,7 @@ export const POST = handler(async (req) => {
   const row = await editRanges(db, s, [{ userId, from: b.dateFrom, to: b.dateTo }], async (c) => {
     const created = await insertAbsence(c, s.org.id, userId, s.user.id, { dateFrom: b.dateFrom, dateTo: b.dateTo, type: b.type, halfDay: b.halfDay, note: b.note?.trim() || null, status });
     await audit(c, actor, s.org.id, 'absence.create', 'absence', created.id, null, created);
+    await withdrawAutoBookings(c, s, actor, created);
     return created;
   });
   if (status === 'requested') {

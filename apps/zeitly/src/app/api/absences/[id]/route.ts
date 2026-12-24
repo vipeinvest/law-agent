@@ -5,6 +5,7 @@ import { ApiError, handler, json, parseBody, unauthorized } from '@/lib/api';
 import { audit } from '@/lib/audit';
 import { decideAbsence, softDeleteAbsence, type AbsenceRow } from '@/lib/repo';
 import { assertRangeEditable, withUserLock } from '@/lib/locks';
+import { withdrawAutoBookings } from '@/lib/roster';
 import { assertCanManage } from '@/lib/team';
 import { layout, sendMail, escapeHtml } from '@/lib/mail';
 import { ABSENCE_LABELS, fmtDate } from '@/lib/format';
@@ -33,6 +34,7 @@ export const PATCH = handler(async (req, { params }) => {
     if (current.status === 'approved' || status === 'approved') await assertRangeEditable(c, s, current.user_id, current.date_from, current.date_to);
     const decided = await decideAbsence(c, s.org.id, params.id, s.user.id, status);
     await audit(c, actor, s.org.id, `absence.${status}`, 'absence', params.id, current, decided);
+    if (decided) await withdrawAutoBookings(c, s, actor, decided);
     return { before: current, row: decided };
   });
   const { rows } = await db.query<{ email: string; name: string }>(`select email, name from zt_users where org_id = $1 and id = $2 and deleted_at is null`, [s.org.id, before.user_id]);

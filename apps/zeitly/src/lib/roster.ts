@@ -5,7 +5,7 @@ import { ApiError } from './api';
 import { audit, type AuditActor } from './audit';
 import { hasRole, type Session } from './auth';
 import { orgRules, userEmployment, type OrgRow, type UserRow } from './org';
-import { insertEntry, isLockedStatus, listEntries, listOrgAbsences, listPeriodsBetween, listUsers } from './repo';
+import { getTimer, insertEntry, isLockedStatus, listAbsences, listEntries, listOrgAbsences, listPeriodsBetween, listUsers, type AbsenceRow, type EntryRow } from './repo';
 import { listShifts, type ShiftRow } from './repo-v2';
 import { assertRangeEditable, editRanges, inTx, lockedError, lockedMonths, lockUsers, withUserLock } from './locks';
 import { assertCanManage, assertProject, plannedPeople } from './team';
@@ -238,17 +238,29 @@ export async function adoptPlan(db: DbClient, s: Session, actor: AuditActor, fro
   });
 }
 
+/** Days on which the plan does not count: `off` = approved for the whole day, `undecided` = half days and open requests. */
+async function daysWithoutPlan(db: DbClient, org: OrgRow, userId: string, from: string, to: string) {
+  const absences = (await listAbsences(db, org.id, userId, from, to)).filter((a) => a.status !== 'rejected');
+  const timer = await getTimer(db, userId);
+  const clockFrom = timer?.org_id === org.id ? toISODate(timer.started_at, org.time_zone) : null;
+  const on = (date: string, whole: boolean) => absences.some((a) => a.date_from <= date && a.date_to >= date && (a.status === 'approved' && !a.half_day) === whole);
+  return { off: (date: string) => on(date, true), undecided: (date: string) => on(date, false), clock: (date: string) => !!clockFrom && date >= clockFrom };
+}
+
 /**
- * Published shifts that are over and can become bookings: neither taken over before nor on a day with a work entry.
+ * Published shifts that are over and can become bookings: not taken over before, not on a day with a work entry, a
+ * whole day off or a running clock. Without the person (`auto`) half days off and open requests wait as well.
  * Call it while the person is locked, so that nothing else books them in between.
  */
-async function dueShifts(c: DbClient, org: OrgRow, userId: string, from: string, to: string): Promise<{ due: Array<{ sh: ShiftRow; startAt: string; endAt: string }>; skipped: number }> {
+async function dueShifts(c: DbClient, org: OrgRow, userId: string, from: string, to: string, auto = false): Promise<{ due: Array<{ sh: ShiftRow; startAt: string; endAt: string }>; skipped: number }> {
   const shifts = (await listShifts(c, org.id, from, to, userId)).filter((x) => x.status === 'published');
   const entries = await listEntries(c, org.id, userId, from, to);
+  const without = await daysWithoutPlan(c, org, userId, from, to);
   const today = toISODate(new Date(), org.time_zone);
   const due: Array<{ sh: ShiftRow; startAt: string; endAt: string }> = [];
   for (const sh of shifts) {
     if (sh.adopted_entry_id || entries.some((e) => e.date === sh.date && e.type === 'work')) continue;
+    if (without.off(sh.date) || without.clock(sh.date) || (auto && without.undecided(sh.date))) continue;
     const startAt = localDateTimeToInstant(sh.date, sh.start_time, org.time_zone);
     let endAt = localDateTimeToInstant(sh.date, sh.end_time, org.time_zone);
     if (endAt <= startAt) endAt = localDateTimeToInstant(addDays(sh.date, 1), sh.end_time, org.time_zone);
@@ -282,12 +294,15 @@ export interface PlanDay {
   adopted: boolean;
   /** shift is published, over, not yet adopted – the user may take it over with one tap */
   adoptable: boolean;
+  /** approved day off: the shift does not take place */
+  absent: boolean;
 }
 
 export async function planForDays(db: DbClient, org: OrgRow, userId: string, from: string, to: string, entries: Array<{ date: string; type: string }>): Promise<Record<string, PlanDay>> {
   const today = toISODate(new Date(), org.time_zone);
   const now = Date.now();
   const shifts = (await listShifts(db, org.id, from, to, userId)).filter((x) => x.status === 'published');
+  const without = await daysWithoutPlan(db, org, userId, from, to);
   const out: Record<string, PlanDay> = {};
   for (const sh of shifts) {
     const startAt = localDateTimeToInstant(sh.date, sh.start_time, org.time_zone);
@@ -295,9 +310,26 @@ export async function planForDays(db: DbClient, org: OrgRow, userId: string, fro
     if (endAt <= startAt) endAt = localDateTimeToInstant(addDays(sh.date, 1), sh.end_time, org.time_zone);
     const hasWork = entries.some((e) => e.date === sh.date && e.type === 'work');
     const adopted = !!sh.adopted_entry_id || hasWork;
-    out[sh.date] = { shiftId: sh.id, start: sh.start_time, end: sh.end_time, breakMinutes: sh.break_minutes, location: sh.location, note: sh.note, adopted, adoptable: !adopted && sh.date <= today && new Date(endAt).getTime() <= now };
+    out[sh.date] = { shiftId: sh.id, start: sh.start_time, end: sh.end_time, breakMinutes: sh.break_minutes, location: sh.location, note: sh.note, adopted, adoptable: !adopted && !without.off(sh.date) && !without.clock(sh.date) && sh.date <= today && new Date(endAt).getTime() <= now, absent: !adopted && without.off(sh.date) };
   }
   return out;
+}
+
+/**
+ * A whole day off was approved after the night run had booked the plan: these bookings go again and their shifts are
+ * open as before. Bookings a person made, confirmed or changed stay; the month check points them out.
+ * Call it while the person is locked and the days are known to be editable.
+ */
+export async function withdrawAutoBookings(c: DbClient, s: Session, actor: AuditActor, a: AbsenceRow): Promise<void> {
+  if (a.status !== 'approved' || a.half_day) return;
+  const { rows } = await c.query<EntryRow>(
+    `update zt_time_entries set deleted_at = now(), updated_at = now()
+     where org_id = $1 and user_id = $2 and date between $3 and $4 and deleted_at is null and source = 'plan' and created_by is null and updated_at = created_at returning *`,
+    [s.org.id, a.user_id, a.date_from, a.date_to],
+  );
+  if (!rows.length) return;
+  await c.query(`update zt_shifts set adopted_entry_id = null where org_id = $1 and adopted_entry_id = any($2::uuid[])`, [s.org.id, rows.map((r) => r.id)]);
+  for (const r of rows) await audit(c, actor, s.org.id, 'plan.auto_withdraw', 'time_entry', r.id, r, { date: r.date, absenceId: a.id });
 }
 
 /**
@@ -317,7 +349,7 @@ export async function autoAdoptPlans(db: DbClient): Promise<{ created: number }>
     for (const u of users) {
       created += await withUserLock(db, u.id, async (c) => {
         let n = 0;
-        for (const { sh, startAt, endAt } of (await dueShifts(c, org, u.id, from, to)).due) {
+        for (const { sh, startAt, endAt } of (await dueShifts(c, org, u.id, from, to, true)).due) {
           const [period] = await listPeriodsBetween(c, org.id, u.id, sh.date, sh.date);
           if (isLockedStatus(period?.status)) continue;
           const row = await insertEntry(c, org.id, u.id, null, { date: sh.date, startAt, endAt, breakMinutes: sh.break_minutes, durationMinutes: null, type: 'work', location: sh.location, projectId: sh.project_id, note: sh.note ? `Plan (automatisch): ${sh.note}` : 'wie geplant (automatisch)', source: 'plan' });

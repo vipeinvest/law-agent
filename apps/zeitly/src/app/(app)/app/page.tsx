@@ -67,7 +67,7 @@ export default async function HomePage() {
                   {todayPlan.breakMinutes > 0 && ` · Pause ${todayPlan.breakMinutes} min`}
                   {todayPlan.note && <span className="text-muted"> · {todayPlan.note}</span>}
                 </span>
-                {todayPlan.adopted ? <Badge tone="green">gebucht</Badge> : todayPlan.adoptable ? <PlanAdopt from={today} small label="Wie geplant übernehmen" /> : <Badge tone="gray">läuft</Badge>}
+                {todayPlan.adopted ? <Badge tone="green">gebucht</Badge> : todayPlan.adoptable ? <PlanAdopt from={today} small label="Wie geplant übernehmen" /> : <Badge tone="gray">{todayPlan.absent ? 'abwesend' : 'läuft'}</Badge>}
               </div>
             ) : (
               <p className="text-muted">Heute keine Schicht geplant.</p>

@@ -33,6 +33,7 @@ export interface PlanDayView {
   note: string | null;
   adopted: boolean;
   adoptable: boolean;
+  absent: boolean;
 }
 
 export function DayList({ days, projects, recordMode, timeZone, locked, lockedMonths, today, userId, compact, plan }: { days: DayView[]; projects: Array<{ id: string; code: string; name: string; color: string | null }>; recordMode: 'full' | 'duration_only'; timeZone: string; locked?: boolean; /** 'YYYY-MM' of closed months, for lists that span two months */ lockedMonths?: string[]; today: string; userId?: string; compact?: boolean; plan?: Record<string, PlanDayView> }) {
@@ -84,12 +85,13 @@ export function DayList({ days, projects, recordMode, timeZone, locked, lockedMo
               </div>
             </header>
             {pl && (
-              <div className={clsx('mt-2 flex items-center justify-between gap-2 rounded-lg px-3 py-1.5 text-xs', pl.adopted ? 'bg-gray-50 text-muted' : 'bg-brand-soft text-brand')} data-testid="plan-line">
+              <div className={clsx('mt-2 flex items-center justify-between gap-2 rounded-lg px-3 py-1.5 text-xs', pl.adopted || pl.absent ? 'bg-gray-50 text-muted' : 'bg-brand-soft text-brand')} data-testid="plan-line">
                 <span className="tabular-nums">
                   <span className="font-semibold">Plan</span> {pl.start} – {pl.end} · {LOCATION_LABELS[pl.location]}
                   {pl.breakMinutes > 0 && ` · Pause ${pl.breakMinutes} min`}
                   {pl.note && ` · ${pl.note}`}
                   {pl.adopted && ' · gebucht'}
+                  {pl.absent && ' · entfällt (abwesend)'}
                 </span>
                 {pl.adoptable && !dayLocked && <PlanAdopt from={d.date} userId={userId} small label="Wie geplant" />}
               </div>
