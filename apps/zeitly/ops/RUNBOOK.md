@@ -20,9 +20,13 @@ Alle Grenzwerte und Rechtsgrundlagen des Regelwerks: `src/domain/rules.ts`. Date
 # 1) DNS: Cloudflare → A-Record fairhours.malelu.io → <VPS-IP> (Proxy orange), wie hoststatement.malelu.io
 # 2) VPS
 ssh root@<traefik-vps>
+#    Traefik (statische Konfiguration, gilt für alle Dienste): nur den Cloudflare-Netzen vertrauen, dann Traefik neu starten.
+#    Aktuelle Liste: https://www.cloudflare.com/ips/ (IPv4 und IPv6, mit Komma getrennt)
+#      --entrypoints.websecure.forwardedHeaders.trustedIPs=173.245.48.0/20,103.21.244.0/22,…
 git clone https://github.com/vipeinvest/law-agent.git /opt/law-agent   # Branch mit apps/zeitly
 ln -s /opt/law-agent/apps/zeitly /opt/zeitly && cd /opt/zeitly
 cp .env.example .env && nano .env
+#   TRUSTED_PROXY_COUNT=2   (Cloudflare mit Proxy orange + Traefik mit trustedIPs, siehe Abschnitt 6; 1 nur ohne Cloudflare-Proxy)
 #   DATABASE_URL   = Supabase → Project Settings → Database → Connection string (Transaction pooler, Port 6543)
 #   SESSION_SECRET = openssl rand -base64 48
 #   CRON_SECRET    = openssl rand -hex 24
@@ -34,7 +38,7 @@ cp .env.example .env && nano .env
 docker network inspect traefik >/dev/null || docker network create traefik
 export GIT_SHA=$(git rev-parse --short HEAD)
 docker compose up -d --build --scale web=2
-curl -fsS https://fairhours.malelu.io/api/health
+curl -fsS https://fairhours.malelu.io/api/health    # "ok":true und "warnings":[]
 ```
 
 Das Schema wurde bereits per Migration im Supabase-Projekt angelegt (`zeitly_0001_init`, `zeitly_0002_onboarding_roster_api`); die App prüft beim Start `zt_migrations` und spielt neue Migrationen automatisch ein.
@@ -59,9 +63,14 @@ ssh root@<traefik-vps> 'cd /opt/zeitly && ./ops/deploy.sh'
 ```
 `deploy.sh` zieht den Branch, baut das Image, startet die zwei Web-Replikas rollierend und prüft `/api/health`.
 
+**Checkliste nach dem Deploy:**
+
+- [ ] `/api/health` von außen: `ok: true` und `warnings: []`. Steht dort etwas über die Cloudflare-Adresse, fehlen `trustedIPs` in Traefik oder `TRUSTED_PROXY_COUNT=2` in `.env` (Abschnitt 6). Bei bestehenden Installationen beides einmalig nachtragen, danach `docker compose up -d web`.
+- [ ] Einmal anmelden: Admin → Protokoll zeigt in der Spalte IP die eigene öffentliche Adresse.
+
 ## 4. Monitoring & Checks
 
-- `GET /api/health` → `{ ok, db, dbMs, mail, problems[] }`; `ok=false` bei fehlender Konfiguration oder DB-Fehler (HTTP 503). In Uptime-Monitor (z. B. Cloudflare Health Check / Betterstack) eintragen, Intervall 1 min.
+- `GET /api/health` → `{ ok, db, dbMs, mail, problems[], warnings[] }`; `ok=false` bei fehlender Konfiguration oder DB-Fehler (HTTP 503). `warnings` (z. B. falsche Proxy-Einstellung) ändern den Status nicht, sollten aber geprüft werden. In Uptime-Monitor (z. B. Cloudflare Health Check / Betterstack) eintragen, Intervall 1 min.
 - `docker compose ps`, `docker compose logs -f web`
 - Backup-Log: `docker compose exec cron cat /backups/backup.log`
 - Mail-Fehler: `select * from zt_mail_log where status='failed' order by created_at desc`
@@ -75,20 +84,23 @@ ssh root@<traefik-vps> 'cd /opt/zeitly && ./ops/deploy.sh'
 
 ## 6. Sicherheit
 
-- Login nur per E-Mail-Einmalcode (6 Stellen, 10 min, max. 5 Versuche); Sitzungen 30 Tage, httpOnly/SameSite=Lax/Secure. Ohne `RESEND_API_KEY` antwortet die Anmeldung mit 503; angezeigt wird ein Code nur im Demo-Modus (`ZEITLY_DEMO=1`).
-- Grenzen beim Login (`LIMITS` in `src/lib/auth.ts`, Zähler in `zt_rate_limits`). Wer sie erreicht, bekommt HTTP 429 mit Wartezeit, bei unbekannten Adressen genauso:
+- Login nur per E-Mail-Einmalcode (6 Stellen, 10 min, max. 5 Versuche je Anschluss und Code-Anforderung); Sitzungen 30 Tage, httpOnly/SameSite=Lax/Secure. Ohne `RESEND_API_KEY` antwortet die Anmeldung mit 503; angezeigt wird ein Code nur im Demo-Modus (`ZEITLY_DEMO=1`).
+- Grenzen beim Login (`LIMITS` in `src/lib/auth.ts`, Zähler in `zt_rate_limits`). Unbekannte Adressen bekommen dieselben Antworten:
 
   | Was | je Internetanschluss | je E-Mail von einem Anschluss | je E-Mail insgesamt |
   |---|---|---|---|
-  | Code anfordern | 200 / h | 5 / 15 min | 20 / h |
-  | falscher Code | 100 / h | 15 / 6 h | 60 / 24 h |
+  | Code anfordern | 200 / h, dann 429 mit Wartezeit | 5 / 15 min, dann 429 mit Wartezeit | 20 / h, danach höchstens alle 5 min eine Mail (der letzte Code gilt weiter) |
+  | falscher sechsstelliger Code | 100 / h | 15 / 6 h | 60 / 24 h |
 
-  Ein Büro mit vielen Personen hinter einem Anschluss passt hinein. „Insgesamt“ gilt nicht an Anschlüssen, an denen sich die Person in den letzten 90 Tagen angemeldet hat. Falsche Codes stehen im Protokoll als „Anmeldung fehlgeschlagen“. Sperre von Hand aufheben: `delete from zt_rate_limits;`
+  - Ein Büro mit vielen Personen hinter einem Anschluss passt hinein.
+  - Ist eine Grenze für falsche Codes erreicht, werden sechsstellige Codes dort mit 429 abgelehnt. Der nächste angeforderte Code hat dann **zehn Stellen**. Er ist nicht zu erraten und wird nie gesperrt. So kommt die Person immer hinein, egal was andere eingeben.
+  - „Insgesamt“ gilt nicht an Anschlüssen, an denen sich die Person in den letzten 90 Tagen angemeldet hat. Ein Gerät, auf dem sie sich schon angemeldet hat (Cookie `zt_device`, 1 Jahr, signiert, ohne E-Mail-Adresse), hat einen eigenen Zähler „insgesamt“ und keine Grenze je Internetanschluss.
+  - Falsche Codes stehen im Protokoll als „Anmeldung fehlgeschlagen“, nach Erreichen einer Grenze nicht mehr einzeln. Zähler von Hand löschen: `delete from zt_rate_limits;`
 - **Client-Adresse (`TRUSTED_PROXY_COUNT`):** Die App nimmt aus `X-Forwarded-For` nur den Eintrag, den der eigene Proxy geschrieben hat, von rechts gezählt.
-  - `1` (Standard): Traefik allein, wie in `docker-compose.yml`. Das ist immer fälschungssicher. Steht Cloudflare davor (Proxy orange), sieht die App damit nur die Cloudflare-Adresse, die sich viele Kund:innen teilen.
+  - `1` (Standard): Traefik allein, wie in `docker-compose.yml`. Das ist immer fälschungssicher. Steht Cloudflare davor (Proxy orange), sieht die App damit nur die Cloudflare-Adresse, die sich viele Kund:innen teilen. Solche Adressen zählen beim Login nicht als Anschluss (keine gemeinsame Sperre, dafür entfallen die Grenzen je Anschluss), und `/api/health` meldet es unter `warnings`.
   - `2`: Cloudflare → Traefik. Vorher in der statischen Traefik-Konfiguration nur die Cloudflare-Netze (https://www.cloudflare.com/ips/) als vertrauenswürdig eintragen: `--entrypoints.websecure.forwardedHeaders.trustedIPs=<Netze>`. Nie `forwardedHeaders.insecure=true` verwenden, sonst kann der Eintrag gefälscht werden.
   - `0`: kein Proxy; es wird keine Adresse verwendet.
-  - Prüfen: anmelden, dann Admin → Protokoll. In der Spalte IP muss die eigene öffentliche Adresse stehen.
+  - Prüfen: `curl https://fairhours.malelu.io/api/health` von außen, `warnings` muss leer sein. Dann anmelden und Admin → Protokoll öffnen: In der Spalte IP muss die eigene öffentliche Adresse stehen.
 - **Datenbank-TLS (`DATABASE_SSL`, `DATABASE_SSL_CA`):** Ohne Angabe ist die Verbindung zu Supabase verschlüsselt, das Zertifikat wird aber nicht geprüft. Empfohlen ist die Prüfung:
   1. Supabase → Project Settings → Database → SSL Configuration → Zertifikat herunterladen.
   2. In `.env`: `DATABASE_SSL=verify` und `DATABASE_SSL_CA="-----BEGIN CERTIFICATE-----\nMIID…\n-----END CERTIFICATE-----"` (eine Zeile, Umbrüche als `\n`; erzeugen mit `awk 'NF {printf "%s\\n", $0}' prod-ca.crt`). Alternativ ein Dateipfad im Container (Datei als Volume einbinden).

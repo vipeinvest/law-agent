@@ -28,7 +28,7 @@ beforeEach(async () => {
   if (await count(db, `pg_tables where tablename = 'zt_rate_limits'`)) await db.exec(`delete from zt_rate_limits`);
 });
 
-const mailedCode = (email = SARAH) => mails.find((m) => m.to === email && m.template === 'login_code')?.text.match(/\b\d{6}\b/)?.[0];
+const mailedCode = (email = SARAH) => mails.find((m) => m.to === email && m.template === 'login_code')?.text.match(/\b\d{6}(?:\d{4})?\b/)?.[0]; // ten digits once a limit for short codes is reached
 const wrong = (code: string, i = 1) => String((Number(code) + i) % 1_000_000).padStart(6, '0');
 const ask = (email = SARAH, xff = OFFICE) => call(requestCode, { json: { email }, xff });
 const enter = (code: string, email = SARAH, xff = OFFICE) => call(verifyCode, { json: { email, code }, xff });
@@ -82,9 +82,10 @@ describe('login code: attempts', () => {
     expect((await enter(mailedCode()!)).status).toBe(200);
     await call(logout); // signing out does not make the connection unknown
     await db.query(`update zt_rate_limits set count = 1000 where key like '%:mail:%'`);
+    request.cookies.clear(); // from here on somebody else's browser
     await ask(SARAH, '203.0.113.9');
     await db.query(`update zt_rate_limits set count = 1000 where key like '%:mail:%'`);
-    expect((await ask(SARAH, '203.0.113.9')).status).toBe(429);
+    expect((await ask(SARAH, '203.0.113.9')).status).toBe(200); // could be the person on a new connection: longer code instead of a lock
     expect((await ask()).status).toBe(200);
     expect((await enter(mailedCode()!)).status).toBe(200);
   });
@@ -161,6 +162,171 @@ describe('login code: requests', () => {
     await ask();
     expect(mails).toHaveLength(4);
     expect((await enter(first)).status).not.toBe(200);
+  });
+});
+
+/** Wrong codes from a connection that is not the person's, until that connection is refused. */
+async function strangerUsesUp(xff: string) {
+  request.cookies.clear();
+  for (let round = 0; round < 3; round++) {
+    await ask(SARAH, xff);
+    for (let i = 1; i <= 5; i++) await enter(wrong(mailedCode()!, i), SARAH, xff);
+  }
+  await ask(SARAH, xff);
+  expect((await enter('000000', SARAH, xff)).status).toBe(429);
+}
+
+describe('login code: others cannot keep a person out', () => {
+  it('entries from elsewhere use neither the attempts nor the code of the person', async () => {
+    await ask();
+    expect((await enter(mailedCode()!)).status).toBe(200);
+    await strangerUsesUp('203.0.113.9');
+    for (let round = 0; round < 4; round++) {
+      mails.length = 0;
+      expect((await ask()).status).toBe(200);
+      const code = mailedCode()!;
+      for (const xff of ['203.0.113.9', `203.0.113.${20 + round}`]) for (let i = 1; i <= 5; i++) expect((await enter(wrong(code, i), SARAH, xff)).status).not.toBe(200);
+      expect((await enter(code)).status, `round ${round}`).toBe(200);
+      request.cookies.clear();
+    }
+  });
+
+  it('a new code from elsewhere does not end the one the person has just received', async () => {
+    await ask();
+    const code = mailedCode()!;
+    await db.exec(`update zt_login_codes set created_at = now() - interval '31 minutes'`);
+    await ask(SARAH, '203.0.113.9');
+    expect(mailedCode()).not.toBe(code);
+    expect((await enter(code)).status).toBe(200);
+  });
+
+  it('after many wrong codes from elsewhere a person on a new connection still gets in, with a longer code', async () => {
+    for (let k = 20; k < 24; k++) await strangerUsesUp(`203.0.113.${k}`);
+    await db.exec(`delete from zt_rate_limits where key like 'code:%'`);
+    mails.length = 0;
+    expect((await ask(SARAH, '91.141.5.5')).body).toEqual({ ok: true, digits: 10 });
+    const code = mailedCode()!;
+    expect(code).toMatch(/^\d{10}$/);
+    expect(mails[0].text).toMatch(/zehnstellig/);
+    // wrong entries, short or long, do not lock the long code
+    for (let i = 0; i < 20; i++) {
+      expect((await enter(wrong(code, i), SARAH, '203.0.113.20')).status).not.toBe(200);
+      expect((await enter('0123456789', SARAH, '91.141.5.5')).status).toBe(401);
+    }
+    expect((await enter(code, SARAH, '91.141.5.5')).status).toBe(200);
+  });
+
+  it('many requests from elsewhere do not stop a person on a new connection from getting a code', async () => {
+    for (let k = 20; k < 24; k++) for (let i = 0; i < 5; i++) await ask(SARAH, `203.0.113.${k}`);
+    // the last mail is recent: its code goes on working, no further mail
+    expect((await ask(SARAH, '91.141.5.5')).body).toEqual({ ok: true, repeated: true });
+    expect((await enter(mailedCode()!, SARAH, '91.141.5.5')).status).toBe(200);
+    // later the old code is gone: a new one is sent
+    await db.exec(`update zt_login_codes set expires_at = now() - interval '1 minute', created_at = now() - interval '20 minutes'`);
+    await db.exec(`update zt_rate_limits set resets_at = resets_at - interval '20 minutes'`);
+    request.cookies.clear();
+    mails.length = 0;
+    expect((await ask(SARAH, '91.141.5.6')).status).toBe(200);
+    expect((await enter(mailedCode()!, SARAH, '91.141.5.6')).status).toBe(200);
+  });
+
+  it('mails per address stay limited, however many connections ask', async () => {
+    for (let k = 1; k <= 60; k++) expect((await ask(SARAH, `10.1.${k}.1`)).status).toBe(200);
+    expect(mails.length).toBeLessThanOrEqual(21);
+  });
+
+  it('a device on which the person has signed in keeps short codes on any connection', async () => {
+    await ask();
+    await enter(mailedCode()!);
+    await call(logout);
+    const device = request.cookies.get('zt_device')!;
+    expect(device).toBeTruthy();
+    expect(device).not.toContain('sarah');
+    for (let k = 20; k < 24; k++) await strangerUsesUp(`203.0.113.${k}`);
+    request.cookies.set('zt_device', device);
+    mails.length = 0;
+    expect((await ask(SARAH, '91.141.5.5')).body).toEqual({ ok: true });
+    const code = mailedCode()!;
+    expect(code).toMatch(/^\d{6}$/);
+    expect((await enter(code, SARAH, '91.141.5.5')).status).toBe(200);
+    // the cookie counts only for this person and only when we have signed it
+    request.cookies.set('zt_device', device.replace(/.$/, (c) => (c === '0' ? '1' : '0')));
+    expect((await ask(SARAH, '91.141.5.7')).body.digits).toBe(10);
+  });
+
+  it('a device shared by several people is remembered for each of them', async () => {
+    const people = ['tab1@firma.at', 'tab2@firma.at', 'tab3@firma.at'];
+    for (const p of people) {
+      await addUser(db, org, p);
+      await ask(p);
+      expect((await enter(mailedCode(p)!, p)).status).toBe(200);
+    }
+    const { knownDevice } = await import('@/lib/device');
+    const cookie = request.cookies.get('zt_device')!;
+    for (const p of people) expect(knownDevice(cookie, p)).toBeTruthy();
+    expect(knownDevice(cookie, SARAH)).toBeNull();
+    expect(knownDevice('x.y.z~~', SARAH)).toBeNull();
+  });
+
+  it('a Cloudflare address does not count as one connection', async () => {
+    const EDGE = '172.70.1.1';
+    for (let i = 0; i < 101; i++) expect((await enter('000000', 'nobody@example.com', EDGE)).status).toBe(401);
+    await ask(SARAH, EDGE);
+    for (let i = 1; i <= 7; i++) await enter(wrong(mailedCode()!, i), SARAH, EDGE);
+    expect((await enter(mailedCode()!, SARAH, EDGE)).status).toBe(200);
+  });
+
+  it('on a connection others have used up, a new code helps at once', async () => {
+    for (let i = 0; i < 101; i++) await enter('000000', 'nobody@example.com');
+    await ask();
+    const code = mailedCode()!;
+    expect(code).toMatch(/^\d{10}$/);
+    const short = await enter('000000');
+    expect(short.status).toBe(429);
+    expect(short.body.error).toMatch(/neuen Code anfordern.*zehnstellig/);
+    expect((await enter(code)).status).toBe(200);
+  });
+});
+
+describe('login code: message at the limit', () => {
+  const VALID = /Ein bereits gesendeter Code gilt weiter/;
+  it('refers to an earlier code only while there is one that can be entered', async () => {
+    for (let i = 0; i < 5; i++) await ask();
+    expect((await ask()).body.error).toMatch(VALID);
+    for (let i = 1; i <= 5; i++) await enter(wrong(mailedCode()!, i));
+    const tried = await ask();
+    expect(tried.status).toBe(429);
+    expect(tried.body.error).not.toMatch(VALID);
+  });
+  it('gives only the waiting time when the code has expired', async () => {
+    for (let i = 0; i < 5; i++) await ask();
+    await db.exec(`update zt_login_codes set expires_at = now() - interval '1 second'; update zt_rate_limits set resets_at = resets_at - interval '11 minutes'`);
+    const r = await ask();
+    expect(r.status).toBe(429);
+    expect(r.body.error).toBe('Zu viele Codes angefordert. Bitte in 4 Minuten erneut versuchen.');
+  });
+});
+
+describe('login code: parallel requests', () => {
+  it('give one code, not several', async () => {
+    await Promise.all([ask(), ask(), ask()]);
+    expect(new Set(mails.map((m) => m.text)).size).toBe(1);
+    expect(await count(db, `zt_login_codes where email = $1`, [SARAH])).toBe(1);
+  });
+});
+
+describe('health check', () => {
+  it('warns, without failing, when the client address is a Cloudflare address', async () => {
+    const { GET } = await import('@/app/api/health/route');
+    const { resetProxyWarning } = await import('@/lib/client-ip');
+    resetProxyWarning();
+    expect((await call(GET, { method: 'GET', xff: OFFICE })).body.warnings).toEqual([]);
+    const r = await call(GET, { method: 'GET', xff: '172.70.1.1' });
+    expect(r.status).toBe(200);
+    expect(r.body.warnings.join()).toMatch(/TRUSTED_PROXY_COUNT/);
+    // also seen later, when the check itself comes from inside
+    expect((await call(GET, { method: 'GET' })).body.warnings).toHaveLength(1);
+    resetProxyWarning();
   });
 });
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { forwardedClientIp, ipBucket, trustedProxyCount } from '@/lib/client-ip';
+import { forwardedClientIp, ipBucket, isCloudflare, trustedProxyCount } from '@/lib/client-ip';
 
 describe('client address from the proxy chain', () => {
   it('one proxy (Traefik): only the entry added by the proxy counts', () => {
@@ -35,5 +35,12 @@ describe('client address from the proxy chain', () => {
     expect(trustedProxyCount('-1')).toBe(1);
     expect(trustedProxyCount('0')).toBe(0);
     expect(trustedProxyCount('2')).toBe(2);
+  });
+});
+
+describe('Cloudflare networks', () => {
+  it('are recognised, other addresses are not', () => {
+    for (const ip of ['172.70.1.1', '104.16.0.1', '162.159.255.255', '2606:4700::1', '2a06:98c7:ffff::1']) expect(isCloudflare(ip), ip).toBe(true);
+    for (const ip of ['81.10.1.1', '172.72.0.1', '104.28.0.1', '10.0.0.1', '2a02:8388::1']) expect(isCloudflare(ip), ip).toBe(false);
   });
 });

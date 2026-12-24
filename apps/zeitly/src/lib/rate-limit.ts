@@ -20,6 +20,12 @@ export async function countEvent(db: DbClient, key: string, limit: Limit): Promi
   return rows[0].count > limit.max ? rows[0].wait : 0;
 }
 
+/** Would the next event be over the limit? Counts nothing. */
+export async function limitReached(db: DbClient, key: string, limit: Limit): Promise<boolean> {
+  const { rows } = await db.query(`select 1 from zt_rate_limits where key = $1 and count >= $2 and resets_at > now()`, [key, limit.max]);
+  return rows.length > 0;
+}
+
 /** Takes one counted event back (it turned out to be legitimate). */
 export async function uncountEvent(db: DbClient, keys: string[]): Promise<void> {
   await db.query(`update zt_rate_limits set count = greatest(count - 1, 0) where key = any($1::text[])`, [keys]);

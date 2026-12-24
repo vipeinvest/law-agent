@@ -11,6 +11,8 @@ export function LoginForm({ orgSlug, next, demoAccounts }: { orgSlug: string | n
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [limited, setLimited] = useState(false);
+  const [digits, setDigits] = useState(6);
+  const [repeated, setRepeated] = useState(false);
   const [demoCode, setDemoCode] = useState<string | null>(null);
 
   async function requestCode(e?: FormEvent) {
@@ -23,6 +25,8 @@ export function LoginForm({ orgSlug, next, demoAccounts }: { orgSlug: string | n
       setLimited(res.status === 429);
       if (!res.ok) throw new Error(data.error || 'Fehler');
       setDemoCode(data.demoCode ?? null);
+      setDigits(data.digits ?? 6);
+      setRepeated(!!data.repeated);
       setStep('code');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Fehler');
@@ -86,7 +90,7 @@ export function LoginForm({ orgSlug, next, demoAccounts }: { orgSlug: string | n
       ) : (
         <form onSubmit={verify} className="space-y-4">
           <p className="text-sm">
-            Wir haben einen Code an <strong>{email}</strong> gesendet, falls ein Konto besteht.
+            Wir haben einen Code an <strong>{email}</strong> gesendet, falls ein Konto besteht.{repeated && ' Der Code aus der letzten E-Mail gilt weiter, wir haben ihn nicht noch einmal geschickt.'}
           </p>
           {demoCode && (
             <p className="text-sm bg-amber-50 border border-amber-200 rounded-lg p-2" data-testid="demo-code">
@@ -95,12 +99,12 @@ export function LoginForm({ orgSlug, next, demoAccounts }: { orgSlug: string | n
           )}
           <div>
             <label className="label" htmlFor="code">
-              6-stelliger Code
+              {digits}-stelliger Code
             </label>
-            <input id="code" className="input text-center text-2xl tracking-[0.5em] font-bold" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} autoComplete="one-time-code" required value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} autoFocus />
+            <input id="code" className={`input text-center text-2xl font-bold ${digits === 6 && code.length <= 6 ? 'tracking-[0.5em]' : 'tracking-widest'}`} inputMode="numeric" pattern="[0-9]{6}|[0-9]{10}" maxLength={10} autoComplete="one-time-code" required value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} autoFocus />
           </div>
           {error && <p className="text-sm text-red-700">{error}</p>}
-          <button className="btn-primary w-full" disabled={busy || code.length !== 6}>
+          <button className="btn-primary w-full" disabled={busy || (code.length !== 6 && code.length !== 10)}>
             {busy ? <Spinner /> : 'Anmelden'}
           </button>
           <div className="flex justify-between text-sm">
