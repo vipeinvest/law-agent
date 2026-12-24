@@ -14,6 +14,13 @@ jobs:
     # ubuntu-latest moved to 26.04, for which Playwright 1.56 has no system-dependency recipe
     runs-on: ubuntu-24.04
     defaults: { run: { working-directory: apps/zeitly } }
+    services:
+      # for the tests with several app instances at the same moment; everything else runs on PGlite
+      postgres:
+        image: postgres:16
+        env: { POSTGRES_HOST_AUTH_METHOD: trust }
+        ports: ['5432:5432']
+        options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -25,6 +32,7 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm lint
       - run: pnpm test
+        env: { TEST_POSTGRES_URL: 'postgres://postgres@127.0.0.1:5432/postgres' }
       - run: pnpm build
         env: { ZEITLY_DB: pglite, ZEITLY_DEMO: '1', SESSION_SECRET: ci-secret-ci-secret-ci-secret-1234 }
       - name: Install Playwright Chromium

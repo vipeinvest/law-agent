@@ -6,6 +6,7 @@ import { getSession } from '@/lib/auth';
 import { env } from '@/lib/env';
 import { DEFAULT_THEME, getOrgBySlug, orgTheme } from '@/lib/org';
 import { BrandMark, ThemeStyle } from '@/components/theme';
+import { QueueLoginHint } from '@/components/QueuePanel';
 import { LoginForm } from './LoginForm';
 
 export const metadata: Metadata = { title: 'Anmelden' };
@@ -33,6 +34,7 @@ export default async function LoginPage({ searchParams }: { searchParams: { org?
         <div className="card p-6">
           <h1 className="text-xl font-bold mb-1">Anmelden</h1>
           <p className="text-sm text-muted mb-5">Kein Passwort nötig: Du bekommst einen Einmalcode per E-Mail.</p>
+          <QueueLoginHint />
           <LoginForm orgSlug={org?.slug ?? null} next={searchParams.next ?? null} demoAccounts={demoAccounts} />
         </div>
         <p className="text-xs text-muted text-center mt-6">

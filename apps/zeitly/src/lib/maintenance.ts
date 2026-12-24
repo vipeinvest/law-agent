@@ -14,6 +14,7 @@ export const RETENTION = {
   sessionsDays: 90, // Anmeldeprotokoll
   mailLogDays: 365,
   importJobsDays: 365,
+  clientActionsDays: 90, // Kennungen übertragener Offline-Stempelungen
   recordsYears: 7, // § 132 BAO
 };
 
@@ -42,6 +43,7 @@ export async function runHousekeeping(db: Db): Promise<HousekeepingResult> {
   } catch (e) {
     console.warn('[housekeeping] clean-up of anonymised people failed', e instanceof Error ? e.message : e);
   }
+  await db.query(`delete from zt_client_actions where created_at < now() - ($1 || ' days')::interval`, [String(RETENTION.clientActionsDays)]);
   let autoAdopted = 0;
   try {
     autoAdopted = (await (await import('./roster')).autoAdoptPlans(db)).created;

@@ -35,7 +35,7 @@ export interface PlanDayView {
   adoptable: boolean;
 }
 
-export function DayList({ days, projects, recordMode, timeZone, locked, today, userId, compact, plan }: { days: DayView[]; projects: Array<{ id: string; code: string; name: string; color: string | null }>; recordMode: 'full' | 'duration_only'; timeZone: string; locked: boolean; today: string; userId?: string; compact?: boolean; plan?: Record<string, PlanDayView> }) {
+export function DayList({ days, projects, recordMode, timeZone, locked, lockedMonths, today, userId, compact, plan }: { days: DayView[]; projects: Array<{ id: string; code: string; name: string; color: string | null }>; recordMode: 'full' | 'duration_only'; timeZone: string; locked?: boolean; /** 'YYYY-MM' of closed months, for lists that span two months */ lockedMonths?: string[]; today: string; userId?: string; compact?: boolean; plan?: Record<string, PlanDayView> }) {
   const [editing, setEditing] = useState<EntryFormValue | null>(null);
   const toTime = (iso: string) => new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone }).format(new Date(iso));
 
@@ -46,6 +46,7 @@ export function DayList({ days, projects, recordMode, timeZone, locked, today, u
         const isToday = d.date === today;
         const isFuture = d.date > today;
         const pl = plan?.[d.date];
+        const dayLocked = locked || !!lockedMonths?.includes(d.date.slice(0, 7));
         return (
           <section key={d.date} className={clsx('card', compact ? 'p-3' : 'p-4', isToday && 'ring-2 ring-brand/30', !d.isWorkDay && !d.entries.length && 'opacity-75')} id={d.date}>
             <header className="flex items-center justify-between gap-2">
@@ -75,7 +76,7 @@ export function DayList({ days, projects, recordMode, timeZone, locked, today, u
               </div>
               <div className="flex items-center gap-2 shrink-0">
                 {(d.isWorkDay || d.workedMinutes > 0) && !isFuture && <span className={clsx('text-sm font-semibold tabular-nums', diff < 0 ? 'text-red-700' : diff > 0 ? 'text-emerald-700' : 'text-muted')}>{formatMinutes(diff, { sign: true })}</span>}
-                {!locked && !isFuture && (
+                {!dayLocked && !isFuture && (
                   <button className="btn-ghost btn-sm" aria-label="Buchung hinzufügen" onClick={() => setEditing({ date: d.date, start: '', end: '', breakMinutes: 0, durationMinutes: null, type: 'work', location: 'office', projectId: null, note: '' })}>
                     <Plus className="w-4 h-4" />
                   </button>
@@ -90,7 +91,7 @@ export function DayList({ days, projects, recordMode, timeZone, locked, today, u
                   {pl.note && ` · ${pl.note}`}
                   {pl.adopted && ' · gebucht'}
                 </span>
-                {pl.adoptable && !locked && <PlanAdopt from={d.date} userId={userId} small label="Wie geplant" />}
+                {pl.adoptable && !dayLocked && <PlanAdopt from={d.date} userId={userId} small label="Wie geplant" />}
               </div>
             )}
             {d.entries.length > 0 && (
@@ -115,7 +116,7 @@ export function DayList({ days, projects, recordMode, timeZone, locked, today, u
                         )}
                         {e.note && <div className="text-xs text-muted truncate">{e.note}</div>}
                       </div>
-                      {!locked && (
+                      {!dayLocked && (
                         <button className="btn-ghost btn-sm" aria-label="Bearbeiten" onClick={() => setEditing({ id: e.id, date: d.date, start: e.startAt ? toTime(e.startAt) : '', end: e.endAt ? toTime(e.endAt) : '', breakMinutes: e.breakMinutes, durationMinutes: e.durationMinutes, type: e.type, location: e.location, projectId: e.projectId, note: e.note ?? '' })}>
                           <Pencil className="w-4 h-4" />
                         </button>

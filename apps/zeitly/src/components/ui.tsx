@@ -18,7 +18,7 @@ export function Card({ children, className, title, action, padded = true }: { ch
 export function PageHeader({ title, subtitle, action }: { title: ReactNode; subtitle?: ReactNode; action?: ReactNode }) {
   return (
     <div className="flex flex-wrap items-end justify-between gap-3 mb-4">
-      <div>
+      <div className="min-w-0 [overflow-wrap:anywhere]">
         <h1 className="text-2xl font-bold tracking-tight">{title}</h1>
         {subtitle && <p className="text-sm text-muted mt-0.5">{subtitle}</p>}
       </div>
@@ -29,9 +29,9 @@ export function PageHeader({ title, subtitle, action }: { title: ReactNode; subt
 
 export function Stat({ label, value, hint, tone = 'default' }: { label: string; value: ReactNode; hint?: ReactNode; tone?: 'default' | 'good' | 'bad' | 'warn' }) {
   return (
-    <div className="card p-3 sm:p-4">
+    <div className="card py-3 px-2.5 min-[400px]:px-3 sm:p-4">
       <div className="text-xs uppercase tracking-wide text-muted font-semibold">{label}</div>
-      <div className={clsx('text-xl sm:text-2xl font-bold mt-1 tabular-nums whitespace-nowrap', tone === 'good' && 'text-emerald-700', tone === 'bad' && 'text-red-700', tone === 'warn' && 'text-amber-700')}>{value}</div>
+      <div className={clsx('text-lg min-[400px]:text-xl sm:text-2xl font-bold mt-1 tabular-nums whitespace-nowrap', tone === 'good' && 'text-emerald-700', tone === 'bad' && 'text-red-700', tone === 'warn' && 'text-amber-700')}>{value}</div>
       {hint && <div className="text-xs text-muted mt-0.5">{hint}</div>}
     </div>
   );

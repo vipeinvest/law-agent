@@ -46,6 +46,7 @@ Next.js 14 (App Router, TypeScript strict), Tailwind, Postgres (Supabase) oder P
 pnpm install
 pnpm dev:demo        # PGlite in-memory + Demo-Daten, Anmeldecodes werden angezeigt
 pnpm test            # Regelwerk (vitest) + Schema (PGlite)
+TEST_POSTGRES_URL=postgres://postgres@127.0.0.1:5432/postgres pnpm test   # zusätzlich: gleichzeitige Starts und Stempelungen auf echtem Postgres
 pnpm e2e             # Playwright gegen den Production-Build im Demo-Modus
 pnpm check           # typecheck + lint + test + build
 ```

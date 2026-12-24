@@ -20,6 +20,7 @@ export default async function HomePage() {
   const { rules, employment } = sessionContext(s);
   const db = await getDb();
   const tz = s.org.time_zone;
+  const asOf = new Date().toISOString(); // before reading, so that a later action on the device counts as newer
   const today = toISODate(new Date(), tz);
   const year = Number(today.slice(0, 4));
   const month = Number(today.slice(5, 7));
@@ -54,7 +55,7 @@ export default async function HomePage() {
         </h1>
       </div>
 
-      <TimerCard initial={ts} projects={projects.map((p) => ({ id: p.id, code: p.code, name: p.name, color: p.color }))} recordMode={employment.recordMode} todayDate={today} hints={hints} workedTodayMinutes={day?.workedMinutes ?? 0} />
+      <TimerCard userId={s.user.id} timeZone={tz} initial={{ ...ts, asOf }} projects={projects.map((p) => ({ id: p.id, code: p.code, name: p.name, color: p.color }))} recordMode={employment.recordMode} todayDate={today} hints={hints} workedTodayMinutes={day?.workedMinutes ?? 0} />
 
       {(todayPlan || nextPlanDate || openPast > 0) && (
         <Card title="Dienstplan">
