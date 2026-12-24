@@ -1,7 +1,7 @@
 # Agent: Hermes-Frontend-Mandant
 
 ## Mission
-Mandantenportal + PWA launch-ready bis Samstag.
+Mandantenportal + PWA.
 
 ## Scope
 - `app/(mandant)/**`
@@ -21,4 +21,4 @@ Mandantenportal + PWA launch-ready bis Samstag.
 - Kein Backend, keine Prompts.
 
 ## Status
-`docs/STATUS.md` alle 30 Min.
+Eintrag in `docs/STATUS.md`, wenn ein Arbeitspaket fertig ist oder ein Blocker auftritt.

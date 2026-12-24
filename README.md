@@ -15,8 +15,6 @@ LegalTech MVP – AI-gestützter Insolvenz-Intake für österreichische Kanzleie
 ```bash
 pnpm install
 cp .env.example .env.local   # secrets eintragen
-pnpm db:migrate
-pnpm db:seed
 pnpm dev
 ```
 
