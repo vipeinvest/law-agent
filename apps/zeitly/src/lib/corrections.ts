@@ -6,7 +6,7 @@ import { absenceSchema, checkAbsence, createAbsence, loadAbsence, removeAbsence,
 import { audit, type AuditActor } from './audit';
 import { hasRole, type Session } from './auth';
 import { correctionText, getCorrection, listCorrections, rangesOf, type AbsenceShape, type CorrectionRow, type EntryShape } from './correction-store';
-import { createEntry, entrySchema, localTime, patchEntry, removeEntry, toInstants } from './entries';
+import { breaksAfter, createEntry, entrySchema, localTime, patchEntry, removeEntry, toBreaks, toInstants } from './entries';
 import { fmtMonth } from './format';
 import { inTx, lockedMonths, lockUsers } from './locks';
 import { wageValues } from './export/wages';
@@ -16,6 +16,7 @@ import { approvePeriod, laterClosedMonths, reopenPeriod } from './periods';
 import { getEntry, isFrozenStatus, isLockedStatus, listPeriodsBetween, type AbsenceRow, type EntryRow, type PeriodRow } from './repo';
 import { monthKey, snapshotDifferences, termsOf, type SnapshotDifference } from './snapshot';
 import { assertCanManage, assertProject } from './team';
+import { breakKey, breakTimes } from '@/domain/breaks';
 import { addDays, weekStart } from '@/domain/time';
 
 /** So many may wait for a decision per person. */
@@ -33,11 +34,15 @@ export const correctionSchema = z.discriminatedUnion('action', [
 ]);
 export type CorrectionPayload = z.infer<typeof correctionSchema>;
 
-const entryShape = (e: EntryRow, tz: string): EntryShape => ({ date: e.date, start: e.start_at && localTime(e.start_at, tz), end: e.end_at && localTime(e.end_at, tz), breakMinutes: e.break_minutes, durationMinutes: e.start_at ? null : e.duration_minutes, type: e.type, location: e.location, projectId: e.project_id, note: e.note || null });
-const entryChange = (e: z.infer<typeof entry>): EntryShape => ({ date: e.date, start: e.start || null, end: e.start ? e.end || null : null, breakMinutes: e.breakMinutes, durationMinutes: e.start ? null : (e.durationMinutes ?? null), type: e.type, location: e.location, projectId: e.projectId ?? null, note: e.note?.trim() || null });
+const entryShape = (e: EntryRow, tz: string): EntryShape => ({ date: e.date, start: e.start_at && localTime(e.start_at, tz), end: e.end_at && localTime(e.end_at, tz), breakMinutes: e.break_minutes, breaks: breakTimes(e.breaks, tz), durationMinutes: e.start_at ? null : e.duration_minutes, type: e.type, location: e.location, projectId: e.project_id, note: e.note || null });
+const entryChange = (e: z.infer<typeof entry>): EntryShape => ({ date: e.date, start: e.start || null, end: e.start ? e.end || null : null, breakMinutes: e.breakMinutes, breaks: e.breaks?.length ? e.breaks : null, durationMinutes: e.start ? null : (e.durationMinutes ?? null), type: e.type, location: e.location, projectId: e.projectId ?? null, note: e.note?.trim() || null });
 const absenceShape = (a: AbsenceRow): AbsenceShape => ({ dateFrom: a.date_from, dateTo: a.date_to, type: a.type, halfDay: a.half_day, note: a.note || null });
 const absenceChange = (a: AbsencePayload): AbsenceShape => ({ dateFrom: a.dateFrom, dateTo: a.dateTo, type: a.type, halfDay: a.halfDay, note: a.note?.trim() || null });
-const same = (a: object, b: object) => Object.keys(a).every((k) => (a as Record<string, unknown>)[k] === (b as Record<string, unknown>)[k]);
+/** A field that an older request does not have counts as empty. */
+const same = (a: object, b: object) => {
+  const field = (x: object, k: string) => (k === 'breaks' ? breakKey((x as EntryShape).breaks) : ((x as Record<string, unknown>)[k] ?? null));
+  return Object.keys({ ...a, ...b }).every((k) => field(a, k) === field(b, k));
+};
 
 /** Closed months the change touches, earliest first: a later one starts with the balance of the one before. */
 async function closedMonths(db: DbClient, s: Session, userId: string, ranges: ReturnType<typeof rangesOf>): Promise<PeriodRow[]> {
@@ -56,9 +61,11 @@ export async function requestCorrection(db: DbClient, s: Session, actor: AuditAc
     await lockUsers(c, [user.id]);
     let before: EntryShape | AbsenceShape | null = null;
     let change: EntryShape | AbsenceShape | null = null;
+    let booked: EntryRow | null = null;
     if (b.action === 'entry_update' || b.action === 'entry_delete') {
       const row = await getEntry(c, s.org.id, b.targetId);
       if (!row) throw new ApiError(404, 'Buchung nicht gefunden.');
+      booked = row;
       before = entryShape(row, tz);
     }
     if (b.action === 'absence_delete') {
@@ -71,7 +78,9 @@ export async function requestCorrection(db: DbClient, s: Session, actor: AuditAc
       if (!startAt && b.entry.durationMinutes == null) throw new ApiError(400, 'Bitte Beginn/Ende oder eine Dauer angeben.');
       if (startAt && !endAt) throw new ApiError(400, 'Bitte ein Ende angeben.');
       await assertProject(c, s.org.id, b.entry.projectId);
-      change = entryChange(b.entry);
+      // the same breaks as when the request is taken over, so that it can be
+      const { breakMinutes, breaks } = booked ? breaksAfter(booked, b.entry, startAt, endAt, tz) : toBreaks(b.entry, startAt, endAt, tz);
+      change = { ...entryChange(b.entry), breakMinutes, breaks: breakTimes(breaks, tz) };
       if (before && same(before, change)) throw new ApiError(400, 'Bitte zuerst etwas ändern.');
     }
     if (b.action === 'absence_create') {

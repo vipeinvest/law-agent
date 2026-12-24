@@ -151,6 +151,12 @@ export const DEFAULT_EMPLOYMENT: Employment = {
   allIn: false,
 };
 
+/** One break with its times. */
+export interface Break {
+  start: ISOInstant;
+  end: ISOInstant;
+}
+
 export interface TimeEntry {
   id: string;
   userId: string;
@@ -158,6 +164,8 @@ export interface TimeEntry {
   startAt: ISOInstant | null;
   endAt: ISOInstant | null;
   breakMinutes: number;
+  /** The breaks behind breakMinutes; missing when only their length is on record. */
+  breaks?: Break[] | null;
   /** Nur bei recordMode duration_only oder Importen ohne Uhrzeiten. */
   durationMinutes: number | null;
   type: EntryType;

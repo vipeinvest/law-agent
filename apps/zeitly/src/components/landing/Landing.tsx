@@ -128,6 +128,7 @@ export function Landing({ signupHref, loginHref }: { signupHref: string; loginHr
             <div className={styles.copy}>
               <h2>Diese Grenzen prüft Fairhours</h2>
               <p>Liegt eine Zeit darüber oder darunter, erscheint ein Hinweis bei der Person und bei dir.</p>
+              <p>Fragt das Arbeitsinspektorat nach den Aufzeichnungen, lädst du mehrere Monate für das ganze Team als ein PDF herunter.</p>
               <p>Einhalten muss sie der Betrieb. Was dein Kollektivvertrag zusätzlich verlangt, klärst du mit der Lohnverrechnung.</p>
             </div>
             <table className={styles.rules}>

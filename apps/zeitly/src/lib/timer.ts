@@ -8,6 +8,7 @@ import { getTimer, insertEntry, type TimerRow } from './repo';
 import { assertRangeEditable, withUserLock } from './locks';
 import { maxClockMinutes } from './clock';
 import { assertProject } from './team';
+import { breaksUntil, breakSum, clockedBreak } from '@/domain/breaks';
 import { minutesBetween, toISODate } from '@/domain/time';
 import type { EntryLocation, EntryType } from '@/domain/types';
 
@@ -84,11 +85,14 @@ export async function breakTimer(db: DbClient, s: Session, actor: AuditActor, ac
     const now = clampAt(at);
     if (action === 'start') {
       if (t.break_started_at) throw new ApiError(409, 'Pause läuft bereits.');
-      await c.query(`update zt_timers set break_started_at = $2, updated_at = now() where user_id = $1`, [s.user.id, now]);
+      // two devices with different clocks: a break begins neither before the work nor during the one before
+      const start = [now, new Date(t.started_at).toISOString(), t.breaks.at(-1)?.end ?? ''].sort().at(-1);
+      await c.query(`update zt_timers set break_started_at = $2, updated_at = now() where user_id = $1`, [s.user.id, start]);
     } else {
       if (!t.break_started_at) throw new ApiError(409, 'Keine Pause aktiv.');
-      const add = Math.max(0, minutesBetween(t.break_started_at, now));
-      await c.query(`update zt_timers set break_started_at = null, break_minutes = break_minutes + $2, updated_at = now() where user_id = $1`, [s.user.id, add]);
+      const taken = clockedBreak(t.break_started_at, now);
+      const add = Math.max(0, breakSum([taken]));
+      await c.query(`update zt_timers set break_started_at = null, break_minutes = break_minutes + $2, breaks = breaks || $3::jsonb, updated_at = now() where user_id = $1`, [s.user.id, add, JSON.stringify(add ? [taken] : [])]);
     }
     await audit(c, actor, s.org.id, `timer.break_${action}`, 'timer', s.user.id, null, { at: now });
     return timerState(await getTimer(c, s.user.id));
@@ -112,14 +116,15 @@ export async function stopTimer(db: DbClient, s: Session, actor: AuditActor, at?
     if (minutesBetween(t.started_at, endAt) > maxClockMinutes(t.type)) {
       throw new ApiError(409, `Die Uhr läuft schon länger als ${maxClockMinutes(t.type) / 60} Stunden. ${by ? 'Bitte prüfe die Uhrzeit.' : 'Bitte gib an, wann du aufgehört hast.'}`, { code: 'clock_too_long' });
     }
-    let breakMinutes = t.break_minutes;
-    if (t.break_started_at) breakMinutes += Math.max(0, minutesBetween(t.break_started_at, endAt));
-    breakMinutes = Math.min(breakMinutes, minutesBetween(t.started_at, endAt));
+    const taken = t.break_started_at ? [...t.breaks, clockedBreak(t.break_started_at, endAt)] : t.breaks;
+    // a clock from before the times were kept has minutes only
+    const breaks = breakSum(t.breaks) === t.break_minutes ? breaksUntil(taken, endAt) : null;
+    const breakMinutes = Math.min(breaks ? breakSum(breaks) : t.break_minutes + (t.break_started_at ? Math.max(0, minutesBetween(t.break_started_at, endAt)) : 0), minutesBetween(t.started_at, endAt));
     const own = finalNote !== undefined ? finalNote : t.note;
     // the person sees in the booking who entered the end
     const entered = by && `Ende eingetragen von ${s.user.name}: ${by.reason}`;
     const note = entered ? [own?.slice(0, Math.max(0, 497 - entered.length)), entered].filter(Boolean).join(' · ') : own;
-    const row = await insertEntry(c, s.org.id, userId, s.user.id, { type: t.type, location: t.location, projectId: t.project_id, note, source: by ? 'correction' : 'timer', durationMinutes: null, date, startAt: t.started_at, endAt, breakMinutes });
+    const row = await insertEntry(c, s.org.id, userId, s.user.id, { type: t.type, location: t.location, projectId: t.project_id, note, source: by ? 'correction' : 'timer', durationMinutes: null, date, startAt: t.started_at, endAt, breakMinutes, breaks });
     await c.query(`delete from zt_timers where user_id = $1`, [userId]);
     await audit(c, actor, s.org.id, 'timer.stop', 'timer', userId, t, { endAt, entryIds: [row.id], reason: by?.reason });
     return { entryIds: [row.id] };

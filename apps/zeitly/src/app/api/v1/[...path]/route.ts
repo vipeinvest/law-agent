@@ -64,7 +64,7 @@ export const GET = handler(async (req, { params }) => {
     const out: unknown[] = [];
     for (const u of users) {
       if (path[0] === 'time-entries') {
-        for (const e of await listEntries(db, p.orgId, u.id, from, to)) out.push({ id: e.id, userId: u.id, personnelNo: u.personnel_no, date: e.date, startAt: e.start_at, endAt: e.end_at, breakMinutes: e.break_minutes, durationMinutes: e.duration_minutes, type: e.type, location: e.location, projectId: e.project_id, note: e.note, source: e.source, status: e.status, updatedAt: e.updated_at });
+        for (const e of await listEntries(db, p.orgId, u.id, from, to)) out.push({ id: e.id, userId: u.id, personnelNo: u.personnel_no, date: e.date, startAt: e.start_at, endAt: e.end_at, breakMinutes: e.break_minutes, breaks: e.breaks, durationMinutes: e.duration_minutes, type: e.type, location: e.location, projectId: e.project_id, note: e.note, source: e.source, status: e.status, updatedAt: e.updated_at });
       } else {
         for (const a of await listAbsences(db, p.orgId, u.id, from, to)) out.push({ id: a.id, userId: u.id, personnelNo: u.personnel_no, dateFrom: a.date_from, dateTo: a.date_to, type: a.type, halfDay: a.half_day, status: a.status, note: a.note });
       }

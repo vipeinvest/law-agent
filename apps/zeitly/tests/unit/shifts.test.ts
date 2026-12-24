@@ -49,6 +49,12 @@ describe('shifts over midnight', () => {
     expect(month(cut('2026-11-03', '22:00', '06:00'), 11, { rules }).workedMinutes).toBe(450);
     expect(month([shift('2026-11-03', '22:00-06:00')], 11, { rules }).workedMinutes).toBe(450);
   });
+  it('also when the part before midnight is shorter than the break', () => {
+    const rules = { ...DEFAULT_RULES, autoBreakDeduction: true, fixedBreakAgreement: true };
+    const r = month(cut('2026-11-03', '23:50', '07:00'), 11, { rules });
+    expect(r.workedMinutes).toBe(400);
+    expect(['2026-11-03', '2026-11-04'].map((d) => [day(r, d).autoBreakMinutes, day(r, d).workedMinutes])).toEqual([[10, 0], [20, 400]]);
+  });
   it('bookings that overlap past midnight are found', () => {
     expect(problems(month([shift('2026-11-03', '22:00-06:00', 30), shift('2026-11-04', '05:00-08:00')]))).toContain('2026-11-04 ENTRY_OVERLAP');
     // the long one covers both others

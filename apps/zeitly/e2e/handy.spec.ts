@@ -650,7 +650,7 @@ test.describe('small screens', () => {
       const ctx = await ownerContext(browser, { width, height: 780 });
       const page = await ctx.newPage();
       const tooWide: string[] = [];
-      for (const path of ['/admin', '/admin/freigaben', '/admin/dienstplan', '/admin/export', '/admin/abwesenheiten', '/admin/mitarbeiter', '/admin/mitarbeiter/import', `/admin/mitarbeiter/${p.id}`, `/admin/mitarbeiter/${p.id}?tab=urlaub`, `/admin/mitarbeiter/${p.id}?tab=stammdaten`, `/admin/mitarbeiter/${p.id}?tab=onboarding`, '/admin/mitarbeiter/neu', '/admin/projekte', '/admin/import', '/admin/einstellungen', '/admin/protokoll', '/app', '/app/woche', '/app/monat', '/app/abwesenheiten', '/app/profil']) {
+      for (const path of ['/admin', '/admin/freigaben', '/admin/dienstplan', '/admin/export', '/admin/export/pruefmappe', '/admin/abwesenheiten', '/admin/mitarbeiter', '/admin/mitarbeiter/import', `/admin/mitarbeiter/${p.id}`, `/admin/mitarbeiter/${p.id}?tab=urlaub`, `/admin/mitarbeiter/${p.id}?tab=stammdaten`, `/admin/mitarbeiter/${p.id}?tab=onboarding`, '/admin/mitarbeiter/neu', '/admin/projekte', '/admin/import', '/admin/einstellungen', '/admin/protokoll', '/app', '/app/woche', '/app/monat', '/app/abwesenheiten', '/app/profil']) {
         await page.goto(path);
         // phones use other fonts than this machine: letters that are about a tenth wider still have to fit
         for (const wider of [false, true]) {
@@ -951,6 +951,66 @@ test('correction: asked for on the phone in a closed month, checked and taken ov
   await page.goto(`/app/monat?m=${key}`);
   await expect(page.getByTestId('corrections')).toContainText('Antwort: Bestätigung fehlt');
   await expect(page.getByText('Exportiert', { exact: true })).toBeVisible();
+  await owner.close();
+});
+
+test('breaks with times, and the folder for an inspection', async ({ page, browser }) => {
+  const p = await createPerson(browser, 'Petra Pause', { gleitzeit: false, startDate: today, trackingStart: null });
+  await page.setViewportSize({ width: 360, height: 740 });
+  await login(page, p.email);
+  await page.goto('/app/woche');
+  await page.waitForLoadState('networkidle');
+  const add = async (start: string, end: string) => {
+    await page.getByRole('button', { name: 'Buchung hinzufügen' }).first().click();
+    const form = page.getByRole('dialog');
+    await form.getByLabel('Datum').fill(today);
+    await form.getByLabel('Beginn').fill(start);
+    await form.getByLabel('Ende').fill(end);
+    return form;
+  };
+  const form = await add('00:00', '00:06');
+  await form.getByRole('button', { name: 'Uhrzeit der Pause angeben' }).click();
+  await form.getByRole('button', { name: 'Speichern' }).click();
+  await expect(form.getByRole('alert')).toContainText('Bitte Beginn und Ende der Pause angeben');
+  await form.getByLabel('Pause von').fill('00:07');
+  await form.getByLabel('Pause bis').fill('00:09');
+  await form.getByRole('button', { name: 'Speichern' }).click();
+  await expect(form.getByRole('alert')).toContainText('liegt nicht zwischen Beginn und Ende');
+  await form.getByLabel('Pause von').fill('00:02');
+  await form.getByLabel('Pause bis').fill('00:04');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  await form.getByRole('button', { name: 'Speichern' }).click();
+  await expect(form).toHaveCount(0);
+  await expect(page.locator(`[id="${today}"]`)).toContainText('00:02–00:04');
+
+  const owner = await ownerContext(browser, { width: 360, height: 740 });
+  const admin = await owner.newPage();
+  await admin.goto('/admin/export');
+  await admin.getByRole('listitem').filter({ hasText: 'Prüfmappe' }).getByRole('link', { name: 'Öffnen' }).click();
+  await admin.waitForURL('**/pruefmappe');
+  await admin.waitForLoadState('networkidle');
+  await admin.getByText(/^Alle \d+ Personen$/).click();
+  await admin.getByRole('checkbox', { name: 'Petra Pause' }).check();
+  await expect(admin.getByText('1 Person, 1 Monatsblatt')).toBeVisible();
+  await expect(admin.getByRole('checkbox', { name: 'Petra Pause' })).toBeFocused();
+  const [file] = await Promise.all([admin.waitForEvent('download'), admin.getByRole('button', { name: 'Prüfmappe herunterladen' }).click()]);
+  expect(file.suggestedFilename()).toMatch(/^Pruefmappe_.*\.pdf$/);
+  expect(readFileSync(await file.path()).subarray(0, 5).toString()).toBe('%PDF-');
+  // the choice survives a reload
+  await admin.reload();
+  await expect(admin.getByRole('checkbox', { name: 'Petra Pause' })).toBeChecked();
+  // a period that is too long, and back: still the same person
+  const from = admin.getByLabel('Von');
+  const start = await from.inputValue();
+  await from.fill(`${Number(start.slice(0, 4)) - 2}-01`);
+  await expect(admin.getByRole('status')).toContainText('höchstens 12 Monate');
+  await expect(from).toBeFocused();
+  await from.fill(start);
+  await expect(admin.getByText('1 Person, 1 Monatsblatt')).toBeVisible();
+  await expect(admin.getByRole('checkbox', { name: 'Petra Pause' })).toBeChecked();
+  await admin.getByRole('button', { name: 'Letzte 12 Monate' }).click();
+  await expect(admin.getByRole('button', { name: 'Letzte 12 Monate' })).toHaveAttribute('aria-pressed', 'true');
+  expect(await admin.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
   await owner.close();
 });
 

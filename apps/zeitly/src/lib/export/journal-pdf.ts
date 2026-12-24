@@ -2,55 +2,13 @@ import 'server-only';
 import { PDFDocument, rgb, type PDFFont, type PDFPage } from 'pdf-lib';
 import { contractsBetween } from '@/domain/contract';
 import { formatMinutes, toISODate } from '@/domain/time';
-import { absenceLabel, fmtDate, fmtDateTime, fmtMonth, LOCATION_LABELS, TYPE_LABELS, WEEKDAYS_SHORT } from '../format';
+import { absenceLabel, fmtBreaks, fmtDate, fmtDateTime, fmtMonth, LOCATION_LABELS, TYPE_LABELS, WEEKDAYS_SHORT } from '../format';
 import { hexToRgb } from '../org';
 import type { EvaluatedPeriod } from '../period';
 import { submittedLabel } from './common';
+import { A4, clockTime, drawFooter, ensure, M, newPage, text, type Ctx } from './pdf-page';
 import { embedFonts, fit, printable, wrap } from './pdf-text';
 import { balanceOf } from '@/domain/workday';
-
-const A4: [number, number] = [595.28, 841.89];
-const M = 40;
-
-interface Ctx {
-  doc: PDFDocument;
-  page: PDFPage;
-  font: PDFFont;
-  bold: PDFFont;
-  y: number;
-  pageNo: number;
-  brand: [number, number, number];
-  header: () => void;
-  footerText: string;
-}
-
-function newPage(ctx: Ctx): void {
-  if (ctx.pageNo > 0) drawFooter(ctx);
-  ctx.page = ctx.doc.addPage(A4);
-  ctx.pageNo++;
-  ctx.y = A4[1] - M;
-  ctx.header();
-}
-
-function drawFooter(ctx: Ctx): void {
-  const pageNo = `Seite ${ctx.pageNo}`;
-  const x = A4[0] - M - ctx.font.widthOfTextAtSize(pageNo, 7.5);
-  ctx.page.drawText(pageNo, { x, y: 22, size: 7.5, font: ctx.font, color: rgb(0.45, 0.45, 0.45) });
-  ctx.page.drawText(fit(ctx.font, 7.5, ctx.footerText, x - M - 10), { x: M, y: 22, size: 7.5, font: ctx.font, color: rgb(0.45, 0.45, 0.45) });
-}
-
-function ensure(ctx: Ctx, needed: number): void {
-  if (ctx.y - needed < 50) newPage(ctx);
-}
-
-function text(ctx: Ctx, s: string, x: number, size = 9, opts: { bold?: boolean; color?: [number, number, number]; maxWidth?: number; align?: 'left' | 'right' } = {}): void {
-  const font = opts.bold ? ctx.bold : ctx.font;
-  const str = opts.maxWidth ? fit(font, size, s, opts.maxWidth) : printable(font, s);
-  if (!str) return;
-  const xx = opts.align === 'right' ? x - font.widthOfTextAtSize(str, size) : x;
-  const c = opts.color ?? [0.07, 0.09, 0.15];
-  ctx.page.drawText(str, { x: xx, y: ctx.y, size, font, color: rgb(c[0] / 255 > 1 ? 1 : c[0] > 1 ? c[0] / 255 : c[0], c[1] > 1 ? c[1] / 255 : c[1], c[2] > 1 ? c[2] / 255 : c[2]) });
-}
 
 export async function buildJournalPdf(inputs: EvaluatedPeriod[]): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
@@ -141,18 +99,19 @@ function renderEmployee(doc: PDFDocument, font: PDFFont, bold: PDFFont, input: E
   };
   drawHead();
   for (const d of summary.days) {
-    const rows: Array<{ start: string; end: string; pause: string; net: string; kind: string; note: string }> = [];
+    const rows: Array<{ start: string; end: string; pause: string; net: string; kind: string; note: string; breaks?: string }> = [];
     const timed = d.entries.filter((e) => e.startAt && e.endAt);
     for (const e of d.entries) {
       const net = e.startAt && e.endAt ? Math.max(0, Math.round((new Date(e.endAt).getTime() - new Date(e.startAt).getTime()) / 60000) - e.breakMinutes) : (e.durationMinutes ?? 0);
       const proj = e.projectId ? projects.find((p) => p.id === e.projectId)?.code : '';
       rows.push({
-        start: e.startAt ? fmtTime(e.startAt, tz) : '',
-        end: e.endAt ? fmtTime(e.endAt, tz) : e.startAt ? 'offen' : '',
+        start: e.startAt ? clockTime(e.startAt, tz) : '',
+        end: e.endAt ? clockTime(e.endAt, tz) : e.startAt ? 'offen' : '',
         pause: e.breakMinutes ? String(e.breakMinutes) : '',
         net: formatMinutes(net),
         kind: `${e.type !== 'work' ? TYPE_LABELS[e.type] + ' · ' : ''}${LOCATION_LABELS[e.location]}`,
         note: [proj, e.note].filter(Boolean).join(' · '),
+        breaks: e.breaks?.length ? fmtBreaks(e, tz) : undefined,
       });
     }
     if (d.autoBreakMinutes > 0) rows.push({ start: '', end: '', pause: String(d.autoBreakMinutes), net: '', kind: 'Pause lt. Vereinbarung', note: 'automatisch abgezogen' });
@@ -162,10 +121,11 @@ function renderEmployee(doc: PDFDocument, font: PDFFont, bold: PDFFont, input: E
     if (rows.length === 0) rows.push({ start: '', end: '', pause: '', net: d.workedMinutes ? formatMinutes(d.workedMinutes) : '', kind: labelParts.join(', '), note: '' });
     else if (labelParts.length) rows[0].kind = `${labelParts.join(', ')} · ${rows[0].kind}`;
     const lineH = 11;
-    ensure(ctx, rows.length * lineH + 4);
+    const height = rows.reduce((sum, r) => sum + lineH + (r.breaks ? 9 : 0), 0);
+    ensure(ctx, height + 4);
     if (ctx.y === A4[1] - 50) drawHead();
     const weekend = d.weekday >= 6;
-    if (weekend || d.isHoliday) ctx.page.drawRectangle({ x: M - 4, y: ctx.y - rows.length * lineH + 8, width: A4[0] - 2 * M + 8, height: rows.length * lineH, color: rgb(0.97, 0.97, 0.98) });
+    if (weekend || d.isHoliday) ctx.page.drawRectangle({ x: M - 4, y: ctx.y - height + 8, width: A4[0] - 2 * M + 8, height, color: rgb(0.97, 0.97, 0.98) });
     const diff = d.isWorkDay || d.workedMinutes > 0 ? balanceOf(d) : 0;
     rows.forEach((r, i) => {
       if (i === 0) {
@@ -180,6 +140,10 @@ function renderEmployee(doc: PDFDocument, font: PDFFont, bold: PDFFont, input: E
       text(ctx, r.kind, cols[7].x, 7.5, { maxWidth: cols[7].w });
       text(ctx, r.note, cols[8].x, 7.5, { maxWidth: cols[8].w, color: [0.3, 0.3, 0.3] });
       ctx.y -= lineH;
+      if (r.breaks) {
+        text(ctx, r.breaks, cols[1].x, 7, { color: [0.35, 0.35, 0.35], maxWidth: 440 });
+        ctx.y -= 9;
+      }
     });
     if (d.entries.length > 1) {
       ensure(ctx, lineH);
@@ -300,7 +264,7 @@ function renderEmployee(doc: PDFDocument, font: PDFFont, bold: PDFFont, input: E
 }
 
 /** States only what is on record: who confirmed the month, who released it, and what changed in between. */
-function confirmationLines(e: EvaluatedPeriod): string[] {
+export function confirmationLines(e: EvaluatedPeriod): string[] {
   const { period, submission } = e;
   if (!period) return [];
   const tz = e.org.time_zone;
@@ -319,8 +283,4 @@ function confirmationLines(e: EvaluatedPeriod): string[] {
   if (e.differences.length) out.push('Summen und Saldo wie bei der Freigabe gespeichert; Buchungen und Vertragsdaten nachträglich ergänzt.');
   if (out.length) out.push('Änderungen sind im Protokoll nachvollziehbar.');
   return out;
-}
-
-function fmtTime(iso: string, tz: string): string {
-  return new Intl.DateTimeFormat('de-AT', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: tz }).format(new Date(iso));
 }

@@ -33,6 +33,12 @@ export function fmtDateTime(iso: string | null | undefined, timeZone = 'Europe/V
 }
 
 /** One figure before and after: "Soll 176:00 → 132:00". */
+/** "Pause 12:00–12:30" where the times are on record, otherwise "Pause 30 min"; empty without a break. */
+export function fmtBreaks(e: { breakMinutes: number; breaks?: Array<{ start: string; end: string }> | null }, timeZone?: string): string {
+  if (e.breaks?.length) return `Pause ${e.breaks.map((b) => `${fmtTime(b.start, timeZone)}–${fmtTime(b.end, timeZone)}`).join(', ')}`;
+  return e.breakMinutes > 0 ? `Pause ${e.breakMinutes} min` : '';
+}
+
 export function fmtChange(d: { field: string; label: string; unit: 'min' | 'days'; stored: number; recalculated: number }): string {
   const f = (n: number) => (d.unit === 'days' ? `${n} T` : fmtH(n, d.field.startsWith('balance')));
   return `${d.label} ${f(d.stored)} → ${f(d.recalculated)}`;

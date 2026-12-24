@@ -39,6 +39,7 @@ const ROUTES: Record<string, 'person' | 'week' | 'export' | 'admin' | 'self' | '
   'entries/[id]': 'person',
   entries: 'person',
   'export/journal': 'person',
+  'export/inspection': 'export',
   'export/payroll': 'export',
   'export/send': 'export',
   'files/[id]': 'admin',

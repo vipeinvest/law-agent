@@ -6,8 +6,10 @@ import type { CorrectionView } from './CorrectionList';
 import { EntryForm, type EntryFormValue } from './EntryForm';
 import { Badge, SeverityBadge } from './ui';
 import { PlanAdopt } from './PlanAdopt';
-import { absenceLabel, fmtDate, fmtH, fmtTime, LOCATION_LABELS, TYPE_LABELS, WEEKDAYS_SHORT } from '@/lib/format';
+import { absenceLabel, fmtBreaks, fmtDate, fmtH, fmtTime, LOCATION_LABELS, TYPE_LABELS, WEEKDAYS_SHORT } from '@/lib/format';
+import { breakTimes } from '@/domain/breaks';
 import { formatMinutes } from '@/domain/time';
+import type { Break } from '@/domain/types';
 import { balanceOf } from '@/domain/workday';
 
 export interface DayView {
@@ -25,7 +27,7 @@ export interface DayView {
   absencePortion?: number;
   beforeAccount?: true;
   absences?: Array<{ type: string; portion: number }>;
-  entries: Array<{ id: string; startAt: string | null; endAt: string | null; breakMinutes: number; durationMinutes: number | null; type: 'work' | 'travel' | 'oncall'; location: 'office' | 'remote' | 'field'; projectId: string | null; note: string | null; source: string }>;
+  entries: Array<{ id: string; startAt: string | null; endAt: string | null; breakMinutes: number; breaks?: Break[] | null; durationMinutes: number | null; type: 'work' | 'travel' | 'oncall'; location: 'office' | 'remote' | 'field'; projectId: string | null; note: string | null; source: string }>;
   violations: Array<{ code: string; severity: 'error' | 'warn' | 'info'; message: string }>;
 }
 
@@ -114,7 +116,7 @@ export function DayList({ days, projects, recordMode, timeZone, locked, lockedMo
                           {' '}
                           · {e.type !== 'work' ? TYPE_LABELS[e.type] + ' · ' : ''}
                           {LOCATION_LABELS[e.location]}
-                          {e.breakMinutes > 0 && ` · Pause ${e.breakMinutes}`}
+                          {e.breakMinutes > 0 && ` · ${fmtBreaks(e, timeZone)}`}
                         </span>
                         {proj && (
                           <span className="ml-1 inline-flex items-center gap-1 text-xs text-muted">
@@ -125,7 +127,7 @@ export function DayList({ days, projects, recordMode, timeZone, locked, lockedMo
                         {e.note && <div className="text-xs text-muted truncate">{e.note}</div>}
                       </div>
                       {editable && !asked.some((c) => c.targetId === e.id) && (
-                        <button className="btn-ghost btn-sm" aria-label={dayLocked ? 'Korrektur beantragen' : 'Bearbeiten'} onClick={() => setEditing({ id: e.id, date: d.date, start: e.startAt ? toTime(e.startAt) : '', end: e.endAt ? toTime(e.endAt) : '', breakMinutes: e.breakMinutes, durationMinutes: e.durationMinutes, type: e.type, location: e.location, projectId: e.projectId, note: e.note ?? '' })}>
+                        <button className="btn-ghost btn-sm" aria-label={dayLocked ? 'Korrektur beantragen' : 'Bearbeiten'} onClick={() => setEditing({ id: e.id, date: d.date, start: e.startAt ? toTime(e.startAt) : '', end: e.endAt ? toTime(e.endAt) : '', breakMinutes: e.breakMinutes, breaks: breakTimes(e.breaks, timeZone) ?? [], durationMinutes: e.durationMinutes, type: e.type, location: e.location, projectId: e.projectId, note: e.note ?? '' })}>
                           <Pencil className="w-4 h-4" />
                         </button>
                       )}

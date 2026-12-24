@@ -246,19 +246,21 @@ export async function getTerms(db: DbClient, period: PeriodRow | null): Promise<
   return rows[0]?.terms ?? null;
 }
 
-export async function evaluateUserMonth(db: DbClient, org: OrgRow, user: UserRow, year: number, month: number): Promise<EvaluatedPeriod> {
+/** With `balances: false` a month nobody handed in yet starts at zero: that saves working out every month before it. */
+export async function evaluateUserMonth(db: DbClient, org: OrgRow, user: UserRow, year: number, month: number, opts: { balances?: boolean } = {}): Promise<EvaluatedPeriod> {
   const period = await getPeriod(db, org.id, user.id, year, month);
   const projects = await listProjects(db, org.id, false);
   if (period && isFrozenStatus(period.status)) {
     const snap = await ensureSnapshot(db, org, user, period.id);
     if (snap) return fromSnapshot(snap, period, org, user, projects);
   }
-  return evaluateLive(db, org, user, year, month, period, projects);
+  // what changed since a submission is told by the balance, too
+  return evaluateLive(db, org, user, year, month, period, projects, opts.balances === false && !period?.submitted_at);
 }
 
 /** The month calculated from today's bookings, whatever its status. */
-export async function evaluateLive(db: DbClient, org: OrgRow, user: UserRow, year: number, month: number, period: PeriodRow | null, projects: ProjectRow[]): Promise<EvaluatedPeriod> {
-  const opening = await openingBalance(db, org, user, year, month);
+export async function evaluateLive(db: DbClient, org: OrgRow, user: UserRow, year: number, month: number, period: PeriodRow | null, projects: ProjectRow[], fromZero = false): Promise<EvaluatedPeriod> {
+  const opening: Pick<OpeningBalance, 'minutes' | 'correction' | 'openMonths'> = fromZero ? { minutes: 0, correction: 0, openMonths: {} } : await openingBalance(db, org, user, year, month);
   const kept = await getTerms(db, period);
   const { employment, rules } = kept ?? termsToday(org, user);
   const summary = await evaluateMonth(db, org, user, year, month, opening.minutes, kept);

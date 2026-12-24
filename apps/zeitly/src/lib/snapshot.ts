@@ -1,4 +1,5 @@
 import 'server-only';
+import { breakKey } from '@/domain/breaks';
 import { createHash } from 'node:crypto';
 import type { DbClient } from '@/db/client';
 import { eachDay } from '@/domain/time';
@@ -133,7 +134,7 @@ export function compactSummary(s: PeriodSummary): Record<string, unknown> {
  */
 export function recordsFingerprint(entries: TimeEntry[], absences: Absence[], from: string, to: string): string {
   const lines = [
-    ...entries.filter((e) => e.date >= from && e.date <= to).map((e) => ['entry', e.date, e.startAt, e.endAt, e.breakMinutes, e.durationMinutes, e.type, e.location, e.projectId, e.note || null]),
+    ...entries.filter((e) => e.date >= from && e.date <= to).map((e) => ['entry', e.date, e.startAt, e.endAt, e.breakMinutes, e.durationMinutes, e.type, e.location, e.projectId, e.note || null, ...(e.breaks?.length ? [breakKey(e.breaks)] : [])]),
     ...absences.filter((a) => a.status === 'approved').flatMap((a) => Array.from(eachDay(a.dateFrom < from ? from : a.dateFrom, a.dateTo > to ? to : a.dateTo)).map((d) => ['absence', d, a.type, a.portion, a.note || null])),
   ];
   return createHash('sha256').update(lines.map((l) => JSON.stringify(l)).sort().join('\n')).digest('hex');

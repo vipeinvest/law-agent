@@ -7,7 +7,9 @@ import { assertRangeEditable, editRanges, withUserLock } from './locks';
 import { insertEntry, softDeleteEntry, updateEntry, getEntry, type EntryRow } from './repo';
 import { localDateTimeToInstant, minutesBetween, toISODate } from '@/domain/time';
 import type { Session } from './auth';
+import { breakKey, breaksFit, breakSum, breakTimes, placeBreaks } from '@/domain/breaks';
 import { clockTime, isoDate } from '@/domain/fields';
+import type { Break } from '@/domain/types';
 import { assertCanManage, assertProject } from './team';
 
 export const entrySchema = z.object({
@@ -16,6 +18,8 @@ export const entrySchema = z.object({
   end: clockTime.nullable().optional(),
   endNextDay: z.boolean().optional(),
   breakMinutes: z.number().int().min(0).max(600).default(0),
+  /** Breaks with their times; breakMinutes then follows from them. */
+  breaks: z.array(z.object({ start: clockTime, end: clockTime })).max(8).nullable().optional(),
   durationMinutes: z.number().int().min(0).max(1440).nullable().optional(),
   type: z.enum(['work', 'travel', 'oncall']).default('work'),
   location: z.enum(['office', 'remote', 'field']).default('office'),
@@ -42,6 +46,14 @@ export function toInstants(p: EntryPayload, timeZone: string): { startAt: string
   return { startAt, endAt };
 }
 
+/** Length and times of the breaks as they are booked. */
+export function toBreaks(p: Pick<EntryPayload, 'date' | 'breakMinutes' | 'breaks'>, startAt: string | null, endAt: string | null, timeZone: string): { breakMinutes: number; breaks: Break[] | null } {
+  if (!startAt || !endAt || !p.breaks?.length) return { breakMinutes: p.breakMinutes, breaks: null };
+  const breaks = placeBreaks(p.breaks, startAt, endAt, p.date, timeZone);
+  if ('error' in breaks) throw new ApiError(400, breaks.error);
+  return { breakMinutes: breakSum(breaks), breaks };
+}
+
 function nextDay(date: string): string {
   const [y, m, d] = date.split('-').map(Number);
   const n = new Date(Date.UTC(y, m - 1, d + 1));
@@ -59,7 +71,7 @@ export async function createEntry(db: DbClient, s: Session, actor: AuditActor, p
       date: p.date,
       startAt,
       endAt,
-      breakMinutes: p.breakMinutes ?? 0,
+      ...toBreaks(p, startAt, endAt, timeZone),
       durationMinutes: startAt ? null : (p.durationMinutes ?? null),
       type: p.type,
       location: p.location,
@@ -85,6 +97,18 @@ async function editEntry<T>(db: DbClient, s: Session, id: string, fn: (c: DbClie
   });
 }
 
+/** The breaks of a changed booking. Who sends only the length keeps the times as long as they still fit. */
+export function breaksAfter(before: EntryRow, p: Pick<EntryPayload, 'date' | 'breakMinutes' | 'breaks'>, startAt: string | null, endAt: string | null, timeZone: string): ReturnType<typeof toBreaks> {
+  const known = breakTimes(before.breaks, timeZone);
+  const keep = p.breaks === undefined ? p.breakMinutes === before.break_minutes : breakKey(p.breaks) === breakKey(known);
+  if (!keep || !known) return toBreaks(p, startAt, endAt, timeZone);
+  // breaks that still fit stay as they are: 02:10 happens twice when the clocks go back
+  if (p.date === before.date && breaksFit(before.breaks!, startAt, endAt, before.break_minutes)) return { breakMinutes: before.break_minutes, breaks: before.breaks };
+  if (p.breaks) return toBreaks(p, startAt, endAt, timeZone);
+  const moved = startAt && endAt ? placeBreaks(known, startAt, endAt, p.date, timeZone) : null;
+  return { breakMinutes: p.breakMinutes, breaks: moved && !('error' in moved) && breakSum(moved) === p.breakMinutes ? moved : null };
+}
+
 export async function patchEntry(db: DbClient, s: Session, actor: AuditActor, id: string, p: Partial<EntryPayload>, timeZone: string): Promise<EntryRow> {
   return editEntry(db, s, id, async (c, before) => {
     const merged: EntryPayload = {
@@ -94,6 +118,7 @@ export async function patchEntry(db: DbClient, s: Session, actor: AuditActor, id
       // new times say themselves whether the end is on the next day (end before start); otherwise it stays as it was
       endNextDay: p.endNextDay ?? (p.start === undefined && p.end === undefined && !!before.start_at && !!before.end_at && toISODate(before.end_at, timeZone) !== before.date),
       breakMinutes: p.breakMinutes ?? before.break_minutes,
+      breaks: p.breaks,
       durationMinutes: p.durationMinutes === undefined ? before.duration_minutes : p.durationMinutes,
       type: p.type ?? before.type,
       location: p.location ?? before.location,
@@ -104,6 +129,7 @@ export async function patchEntry(db: DbClient, s: Session, actor: AuditActor, id
     // Times that stay keep their instants: 02:30 happens twice when the clocks go back.
     const sameTimes = (a: string | null, b: string | null) => !!a && !!b && toISODate(a, timeZone) === toISODate(b, timeZone) && localTime(a, timeZone) === localTime(b, timeZone);
     if (sameTimes(startAt, before.start_at) && sameTimes(endAt, before.end_at)) [startAt, endAt] = [before.start_at, before.end_at];
+    const pause = breaksAfter(before, merged, startAt, endAt, timeZone);
     if (startAt && !endAt) throw new ApiError(400, 'Bitte ein Ende angeben.');
     await assertRangeEditable(c, s, before.user_id, merged.date, merged.date);
     if (merged.projectId !== before.project_id) await assertProject(c, s.org.id, merged.projectId);
@@ -111,7 +137,7 @@ export async function patchEntry(db: DbClient, s: Session, actor: AuditActor, id
       date: merged.date,
       startAt,
       endAt,
-      breakMinutes: merged.breakMinutes,
+      ...pause,
       durationMinutes: startAt ? null : (merged.durationMinutes ?? null),
       type: merged.type,
       location: merged.location,

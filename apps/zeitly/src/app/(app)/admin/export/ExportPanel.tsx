@@ -1,5 +1,6 @@
 'use client';
 import { useState } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Download, Mail } from 'lucide-react';
 import { Spinner } from '@/components/ui';
@@ -89,6 +90,15 @@ export function ExportPanel({ year, month, payrollEmail, employees, approvals, c
             <a className="btn-secondary btn-sm shrink-0" href={`/api/export/journal?${q}&all=1`}>
               <Download className="w-4 h-4" /> PDF
             </a>
+          </li>
+          <li className="flex items-center justify-between gap-3">
+            <div>
+              <div className="font-medium">Prüfmappe</div>
+              <div className="text-xs text-muted">Alle Aufzeichnungen für eine Kontrolle durch das Arbeitsinspektorat, mehrere Monate in einem PDF</div>
+            </div>
+            <Link className="btn-secondary btn-sm shrink-0" href="/admin/export/pruefmappe">
+              Öffnen
+            </Link>
           </li>
           <li className="flex items-center justify-between gap-3">
             <div>

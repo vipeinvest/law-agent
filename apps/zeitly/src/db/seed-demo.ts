@@ -204,9 +204,10 @@ async function insertUser(c: DbClient, org: string, u: SeedUser): Promise<string
 }
 
 async function insertEntry(c: DbClient, org: string, user: string, date: string, start: string, end: string, breakMin: number, type: string, location: string, project: string | null, note: string | null): Promise<void> {
+  const noon = localDateTimeToInstant(date, '12:00', TZ);
   await c.query(
-    `insert into zt_time_entries (org_id, user_id, date, start_at, end_at, break_minutes, type, location, project_id, note, source, created_by) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'timer',$2)`,
-    [org, user, date, localDateTimeToInstant(date, start, TZ), localDateTimeToInstant(date, end, TZ), breakMin, type, location, project, note],
+    `insert into zt_time_entries (org_id, user_id, date, start_at, end_at, break_minutes, type, location, project_id, note, source, created_by, breaks) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'timer',$2,$11)`,
+    [org, user, date, localDateTimeToInstant(date, start, TZ), localDateTimeToInstant(date, end, TZ), breakMin, type, location, project, note, breakMin ? JSON.stringify([{ start: noon, end: new Date(new Date(noon).getTime() + breakMin * 60_000).toISOString() }]) : null],
   );
 }
 

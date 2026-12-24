@@ -226,6 +226,8 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary {
   /** Hours of the contract, also for days before the time account starts – extra hours of part-time staff need them. */
   const contractByDay = new Map<ISODate, { target: number; off: number }>();
   const specialMinutes = new Map<ISODate, { sunday: number; holiday: number }>();
+  /** Automatic break of a shift that its first day is too short for, by the day of its next bookings. */
+  const breakLeft = new Map<ISODate, number>();
 
   for (const date of eachDay(windowFrom, windowTo)) {
     const weekday = isoWeekday(date);
@@ -289,13 +291,19 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary {
     const dayShifts = shiftsByDay.get(date) ?? [];
 
     // auto break deduction (transparent, only when configured and no break recorded)
-    let autoBreak = 0;
+    let autoBreak = breakLeft.get(date) ?? 0;
     for (const s of dayShifts) {
       if (s.workedMinutes <= rules.breakAfterMinutes || s.pauseMinutes >= rules.minBreakMinutes || !rules.autoBreakDeduction || !rules.fixedBreakAgreement) continue;
       const missing = rules.minBreakMinutes - s.pauseMinutes;
       s.workedMinutes -= missing;
       s.pauseMinutes += missing;
-      autoBreak += missing;
+      let left = missing;
+      for (const e of s.bookings) {
+        const taken = Math.min(left, entryNetMinutes(e, rules));
+        left -= taken;
+        if (e.date === date) autoBreak += taken;
+        else breakLeft.set(e.date, (breakLeft.get(e.date) ?? 0) + taken);
+      }
     }
     worked = Math.max(0, worked - autoBreak);
     breaks += autoBreak;

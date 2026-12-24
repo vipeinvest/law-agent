@@ -1,6 +1,7 @@
 import 'server-only';
 import type { DbClient } from '@/db/client';
-import type { Absence, AbsenceType, EntryLocation, EntrySource, EntryType, ISODate, TimeEntry } from '@/domain/types';
+import { breaksFit } from '@/domain/breaks';
+import type { Absence, AbsenceType, Break, EntryLocation, EntrySource, EntryType, ISODate, TimeEntry } from '@/domain/types';
 import type { UserRow } from './org';
 
 // ---------- rows ----------
@@ -12,6 +13,7 @@ export interface EntryRow {
   start_at: string | null;
   end_at: string | null;
   break_minutes: number;
+  breaks: Break[] | null;
   duration_minutes: number | null;
   type: EntryType;
   location: EntryLocation;
@@ -59,6 +61,7 @@ export interface TimerRow {
   note: string | null;
   break_started_at: string | null;
   break_minutes: number;
+  breaks: Break[];
 }
 export interface PeriodRow {
   id: string;
@@ -80,6 +83,9 @@ export interface PeriodRow {
   employee_note: string | null;
 }
 
+/** Times of breaks that do not match the booking (changed by a version that did not know them yet) count as not known. */
+const withKnownBreaks = (r: EntryRow): EntryRow => (r.breaks?.length && !breaksFit(r.breaks, r.start_at, r.end_at, r.break_minutes) ? { ...r, breaks: null } : r);
+
 export function toEntry(r: EntryRow): TimeEntry {
   return {
     id: r.id,
@@ -88,6 +94,7 @@ export function toEntry(r: EntryRow): TimeEntry {
     startAt: r.start_at,
     endAt: r.end_at,
     breakMinutes: r.break_minutes,
+    ...(r.breaks?.length ? { breaks: r.breaks } : {}),
     durationMinutes: r.duration_minutes,
     type: r.type,
     location: r.location,
@@ -155,21 +162,28 @@ export async function listEntries(db: DbClient, orgId: string, userId: string, f
     `select * from zt_time_entries where org_id = $1 and user_id = $2 and deleted_at is null and date between $3 and $4 order by date, start_at nulls last, created_at`,
     [orgId, userId, from, to],
   );
-  return rows;
+  return rows.map(withKnownBreaks);
 }
 export async function listOrgEntries(db: DbClient, orgId: string, from: ISODate, to: ISODate): Promise<EntryRow[]> {
   const { rows } = await db.query<EntryRow>(`select * from zt_time_entries where org_id = $1 and deleted_at is null and date between $2 and $3 order by user_id, date, start_at nulls last`, [orgId, from, to]);
-  return rows;
+  return rows.map(withKnownBreaks);
+}
+/** Bookings of a day that are still going on at a later moment. */
+export async function listEntriesOver(db: DbClient, orgId: string, userIds: string[], date: ISODate, moment: string): Promise<EntryRow[]> {
+  const { rows } = await db.query<EntryRow>(`select * from zt_time_entries where org_id = $1 and user_id = any($2::uuid[]) and deleted_at is null and date = $3 and end_at > $4 order by start_at`, [orgId, userIds, date, moment]);
+  return rows.map(withKnownBreaks);
 }
 export async function getEntry(db: DbClient, orgId: string, id: string): Promise<EntryRow | null> {
   const { rows } = await db.query<EntryRow>(`select * from zt_time_entries where org_id = $1 and id = $2 and deleted_at is null`, [orgId, id]);
-  return rows[0] ?? null;
+  return rows[0] ? withKnownBreaks(rows[0]) : null;
 }
 export interface EntryInput {
   date: ISODate;
   startAt: string | null;
   endAt: string | null;
   breakMinutes: number;
+  /** Has to add up to breakMinutes. */
+  breaks?: Break[] | null;
   durationMinutes: number | null;
   type: EntryType;
   location: EntryLocation;
@@ -177,11 +191,12 @@ export interface EntryInput {
   note: string | null;
   source: EntrySource;
 }
+const breaksJson = (b: Break[] | null | undefined) => (b?.length ? JSON.stringify(b) : null);
 export async function insertEntry(db: DbClient, orgId: string, userId: string, actorId: string | null, e: EntryInput): Promise<EntryRow> {
   const { rows } = await db.query<EntryRow>(
-    `insert into zt_time_entries (org_id, user_id, date, start_at, end_at, break_minutes, duration_minutes, type, location, project_id, note, source, created_by)
-     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) returning *`,
-    [orgId, userId, e.date, e.startAt, e.endAt, e.breakMinutes, e.durationMinutes, e.type, e.location, e.projectId, e.note, e.source, actorId],
+    `insert into zt_time_entries (org_id, user_id, date, start_at, end_at, break_minutes, duration_minutes, type, location, project_id, note, source, created_by, breaks)
+     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) returning *`,
+    [orgId, userId, e.date, e.startAt, e.endAt, e.breakMinutes, e.durationMinutes, e.type, e.location, e.projectId, e.note, e.source, actorId, breaksJson(e.breaks)],
   );
   return rows[0];
 }
@@ -194,6 +209,10 @@ export async function updateEntry(db: DbClient, orgId: string, id: string, e: Pa
       params.push((e as Record<string, unknown>)[k]);
       sets.push(`${col} = $${params.length}`);
     }
+  }
+  if ('breaks' in e) {
+    params.push(breaksJson(e.breaks));
+    sets.push(`breaks = $${params.length}`);
   }
   sets.push(`updated_at = now()`);
   const { rows } = await db.query<EntryRow>(`update zt_time_entries set ${sets.join(', ')} where org_id = $1 and id = $2 returning *`, params);

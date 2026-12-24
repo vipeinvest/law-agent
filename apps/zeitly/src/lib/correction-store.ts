@@ -4,11 +4,12 @@ import type { AbsencePayload } from './absences';
 import type { EntryPayload } from './entries';
 import { ABSENCE_LABELS, fmtDate, fmtRange, LOCATION_LABELS, TYPE_LABELS } from './format';
 import type { CorrectionView } from '@/components/CorrectionList';
+import { breakKey, type BreakTimes } from '@/domain/breaks';
 import { formatMinutes, toISODate } from '@/domain/time';
 import type { ProjectRow } from './repo';
 
 /** A booking as somebody enters it: what a request holds, and what the booking was when it was asked for. */
-export type EntryShape = Required<Pick<EntryPayload, 'date' | 'breakMinutes' | 'type' | 'location'>> & { start: string | null; end: string | null; durationMinutes: number | null; projectId: string | null; note: string | null };
+export type EntryShape = Required<Pick<EntryPayload, 'date' | 'breakMinutes' | 'type' | 'location'>> & { breaks?: BreakTimes[] | null; start: string | null; end: string | null; durationMinutes: number | null; projectId: string | null; note: string | null };
 export type AbsenceShape = Omit<AbsencePayload, 'note'> & { note: string | null };
 type Projects = Array<Pick<ProjectRow, 'id' | 'code'>>;
 
@@ -63,6 +64,8 @@ export async function getCorrection(db: DbClient, orgId: string, id: string): Pr
 }
 
 const times = (e: EntryShape) => (e.start ? `${e.start} – ${e.end ?? '…'}` : `${formatMinutes(e.durationMinutes ?? 0)} h`);
+/** "12:00–12:30" where the times are known, otherwise "30 min". */
+const pause = (e: EntryShape) => breakKey(e.breaks) || (e.breakMinutes ? `${e.breakMinutes} min` : '');
 const absence = (a: AbsenceShape) => `${ABSENCE_LABELS[a.type]} ${fmtRange(a.dateFrom, a.dateTo)}${a.halfDay ? ' (halber Tag)' : ''}`;
 
 /** What is asked for, in one line. Notes are only mentioned: the text goes into mails and the time record. */
@@ -72,14 +75,14 @@ export function correctionText(c: Pick<CorrectionRow, 'action' | 'before' | 'cha
   switch (x.action) {
     case 'entry_create': {
       const e = x.change;
-      return `Neue Buchung ${fmtDate(e.date)}: ${[times(e), e.breakMinutes ? `Pause ${e.breakMinutes} min` : '', e.type === 'work' ? '' : TYPE_LABELS[e.type], LOCATION_LABELS[e.location], e.projectId ? project(e.projectId) : ''].filter(Boolean).join(', ')}`;
+      return `Neue Buchung ${fmtDate(e.date)}: ${[times(e), pause(e) && `Pause ${pause(e)}`, e.type === 'work' ? '' : TYPE_LABELS[e.type], LOCATION_LABELS[e.location], e.projectId ? project(e.projectId) : ''].filter(Boolean).join(', ')}`;
     }
     case 'entry_update': {
       const [a, b] = [x.before, x.change];
       const parts = [
         a.date !== b.date && `am ${fmtDate(b.date)}`,
         times(a) !== times(b) && `${times(b)} statt ${times(a)}`,
-        a.breakMinutes !== b.breakMinutes && `Pause ${b.breakMinutes} statt ${a.breakMinutes} min`,
+        pause(a) !== pause(b) && `Pause ${pause(b) || 'keine'} statt ${pause(a) || 'keine'}`,
         a.type !== b.type && `${TYPE_LABELS[b.type]} statt ${TYPE_LABELS[a.type]}`,
         a.location !== b.location && `${LOCATION_LABELS[b.location]} statt ${LOCATION_LABELS[a.location]}`,
         a.projectId !== b.projectId && `${project(b.projectId)} statt ${project(a.projectId)}`,

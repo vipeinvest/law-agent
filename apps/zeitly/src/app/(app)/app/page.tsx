@@ -10,7 +10,7 @@ import { timerState } from '@/lib/timer';
 import { liveHints } from '@/domain/rules';
 import { balanceOf } from '@/domain/workday';
 import { formatMinutes, isoWeekKey, toISODate } from '@/domain/time';
-import { fmtDateLong, fmtDays, fmtNumber, ofDays, fmtH, fmtMonth, fmtTime, LOCATION_LABELS, TYPE_LABELS } from '@/lib/format';
+import { fmtBreaks, fmtDateLong, fmtDays, fmtNumber, ofDays, fmtH, fmtMonth, fmtTime, LOCATION_LABELS, TYPE_LABELS } from '@/lib/format';
 import { Badge, Card, SeverityBadge, Stat } from '@/components/ui';
 import { TimerCard } from './TimerCard';
 import { PlanAdopt } from '@/components/PlanAdopt';
@@ -174,7 +174,7 @@ export default async function HomePage() {
                     <div className="font-medium tabular-nums">
                       {e.night && 'gestern '}
                       {e.startAt ? `${fmtTime(e.startAt, tz)} – ${e.endAt ? fmtTime(e.endAt, tz) : '…'}` : `${formatMinutes(e.durationMinutes ?? 0)} h`}
-                      {e.breakMinutes > 0 && <span className="text-muted font-normal"> · Pause {e.breakMinutes} min</span>}
+                      {e.breakMinutes > 0 && <span className="text-muted font-normal"> · {fmtBreaks(e, tz)}</span>}
                     </div>
                     <div className="text-xs text-muted flex gap-2 flex-wrap">
                       <span>{TYPE_LABELS[e.type]}</span>

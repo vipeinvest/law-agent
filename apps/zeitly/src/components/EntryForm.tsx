@@ -1,10 +1,11 @@
 'use client';
 import { useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
-import { X } from 'lucide-react';
+import { Plus, X } from 'lucide-react';
 import { sendCorrection } from '@/components/CorrectionList';
 import { DurationInput, durationToBook } from '@/components/HourInputs';
 import { Field, Spinner } from '@/components/ui';
+import type { BreakTimes } from '@/domain/breaks';
 import { LOCATION_LABELS, TYPE_LABELS } from '@/lib/format';
 
 export interface EntryFormValue {
@@ -13,6 +14,7 @@ export interface EntryFormValue {
   start: string;
   end: string;
   breakMinutes: number;
+  breaks?: BreakTimes[];
   durationMinutes: number | null;
   type: 'work' | 'travel' | 'oncall';
   location: 'office' | 'remote' | 'field';
@@ -39,6 +41,8 @@ export function EntryForm({
   const router = useRouter();
   const [v, setV] = useState<EntryFormValue>(initial);
   const [mode, setMode] = useState<'times' | 'duration'>(recordMode === 'duration_only' || (!initial.start && initial.durationMinutes != null) ? 'duration' : 'times');
+  const breaks = v.breaks ?? [];
+  const setBreaks = (next: BreakTimes[]) => setV({ ...v, breaks: next });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [reason, setReason] = useState('');
@@ -57,11 +61,17 @@ export function EntryForm({
       }
       durationMinutes = d.minutes;
     }
+    const filled = mode === 'times' ? breaks : [];
+    if (filled.some((b) => !b.start || !b.end)) {
+      setBusy(false);
+      return setError('Bitte Beginn und Ende der Pause angeben oder die Zeile entfernen.');
+    }
     const payload = {
       date: v.date,
       start: mode === 'times' ? v.start || null : null,
       end: mode === 'times' ? v.end || null : null,
       breakMinutes: mode === 'times' ? Number(v.breakMinutes) || 0 : 0,
+      breaks: filled.length ? filled : null,
       durationMinutes,
       type: v.type,
       location: v.location,
@@ -126,17 +136,42 @@ export function EntryForm({
             </div>
           )}
           {mode === 'times' ? (
-            <div className="grid grid-cols-3 gap-2">
-              <Field label="Beginn" htmlFor="f-start">
-                <input id="f-start" type="time" className="input" value={v.start} onChange={(e) => setV({ ...v, start: e.target.value })} required />
-              </Field>
-              <Field label="Ende" htmlFor="f-end">
-                <input id="f-end" type="time" className="input" value={v.end} onChange={(e) => setV({ ...v, end: e.target.value })} required />
-              </Field>
-              <Field label="Pause (min)" htmlFor="f-break">
-                <input id="f-break" type="number" min={0} step={5} className="input" value={v.breakMinutes} onChange={(e) => setV({ ...v, breakMinutes: Number(e.target.value) })} />
-              </Field>
-            </div>
+            <>
+              <div className={`grid gap-2 ${breaks.length ? 'grid-cols-2' : 'grid-cols-3'}`}>
+                <Field label="Beginn" htmlFor="f-start">
+                  <input id="f-start" type="time" className="input" value={v.start} onChange={(e) => setV({ ...v, start: e.target.value })} required />
+                </Field>
+                <Field label="Ende" htmlFor="f-end">
+                  <input id="f-end" type="time" className="input" value={v.end} onChange={(e) => setV({ ...v, end: e.target.value })} required />
+                </Field>
+                {!breaks.length && (
+                  <Field label="Pause (min)" htmlFor="f-break">
+                    <input id="f-break" type="number" min={0} step={5} className="input" value={v.breakMinutes} onChange={(e) => setV({ ...v, breakMinutes: Number(e.target.value) })} />
+                  </Field>
+                )}
+              </div>
+              {breaks.map((b, i) => {
+                const set = (change: Partial<BreakTimes>) => setBreaks(breaks.map((x, j) => (j === i ? { ...x, ...change } : x)));
+                return (
+                  <div key={i} className="grid grid-cols-[1fr_1fr_auto] items-end gap-2" data-testid="break-row">
+                    <Field label="Pause von" htmlFor={`f-break-${i}`}>
+                      <input id={`f-break-${i}`} type="time" className="input" value={b.start} onChange={(e) => set({ start: e.target.value })} />
+                    </Field>
+                    <Field label="Pause bis" htmlFor={`f-break-end-${i}`}>
+                      <input id={`f-break-end-${i}`} type="time" className="input" value={b.end} onChange={(e) => set({ end: e.target.value })} />
+                    </Field>
+                    <button type="button" className="btn-ghost" aria-label="Pause entfernen" onClick={() => setV({ ...v, breaks: breaks.filter((_, j) => j !== i), breakMinutes: breaks.length === 1 && initial.breaks?.length ? 0 : v.breakMinutes })}>
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                );
+              })}
+              {breaks.length < 8 && (
+                <button type="button" className="btn-ghost btn-sm" onClick={() => setBreaks([...breaks, { start: '', end: '' }])}>
+                  <Plus className="w-4 h-4" /> {breaks.length ? 'Weitere Pause' : 'Uhrzeit der Pause angeben'}
+                </button>
+              )}
+            </>
           ) : (
             <Field label="Dauer (h:mm)" htmlFor="f-dur" hint="Nur Dauer erfassen ist zulässig, wenn Lage der Arbeitszeit und Arbeitsort weitgehend selbst bestimmt werden (§ 26 Abs 3 AZG).">
               <DurationInput id="f-dur" value={durationText} onChange={setDurationText} />
@@ -180,7 +215,11 @@ export function EntryForm({
               <input id="f-reason" className="input" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={500} required placeholder="z. B. Ausstempeln vergessen" />
             </Field>
           )}
-          {error && <p className="text-sm text-red-700">{error}</p>}
+          {error && (
+            <p role="alert" className="text-sm text-red-700">
+              {error}
+            </p>
+          )}
           <div className="flex gap-2 pt-1">
             <button className="btn-primary flex-1" disabled={busy}>
               {busy ? <Spinner /> : request ? 'Beantragen' : 'Speichern'}
