@@ -1889,6 +1889,41 @@ test('flexitime: the limits of the agreement are set once and shown with the mon
   await owner.close();
 });
 
+test('roster on a phone: one day of the week at a time', async ({ browser }) => {
+  const owner = await ownerContext(browser, { width: 360, height: 740 });
+  const name = `Rosa Plan ${Date.now() % 1e6}`;
+  await createPerson(browser, name, { startDate: '2025-12-01' });
+  const page = await owner.newPage();
+  await page.goto('/admin/dienstplan?w=2027-02-01');
+  await page.waitForLoadState('networkidle');
+  const day = page.getByRole('group', { name: 'Tag' });
+  await expect(day.getByRole('button')).toHaveCount(7);
+  await day.getByRole('button', { name: /^Mi 3\.2\.,/ }).click();
+  await expect(page.getByRole('columnheader', { name: /^(Mo|Di|Mi|Do|Fr|Sa|So) / })).toHaveText([/^Mi 03\.02\.$/]);
+  await page.getByRole('button', { name: `Schicht hinzufügen: ${name}, 3.2.` }).click();
+  await expect(page.getByLabel('Datum')).toHaveValue('2027-02-03');
+  const sheet = page.getByRole('dialog', { name: `Schicht planen · ${name}` });
+  await sheet.getByLabel('Beginn').fill('');
+  await sheet.getByRole('button', { name: 'Speichern' }).click();
+  await expect(sheet.getByRole('alert')).toHaveText('Bitte Datum, Beginn und Ende angeben.');
+  await sheet.getByLabel('Beginn').fill('10:00');
+  await sheet.getByLabel('Ende').fill('14:00');
+  await sheet.getByRole('button', { name: 'Speichern' }).click();
+  await expect(sheet).toBeHidden();
+  await expect(day.getByRole('button', { name: 'Mi 3.2., 1 im Dienst' })).toHaveAttribute('aria-pressed', 'true');
+  const shift = page.getByRole('row', { name: new RegExp(name) }).getByRole('button', { name: /10:00–14:00/ });
+  await expect(shift).toBeVisible();
+  // only that day is shown, and nothing slides sideways
+  await day.getByRole('button', { name: /^Do 4\.2\.,/ }).click();
+  await expect(shift).toBeHidden();
+  expect(await page.locator('.card.overflow-x-auto').evaluate((e) => e.scrollWidth - e.clientWidth)).toBe(0);
+  // a wide screen has the whole week
+  await page.setViewportSize({ width: 1200, height: 800 });
+  await expect(shift).toBeVisible();
+  await expect(day).toBeHidden();
+  await owner.close();
+});
+
 async function readText(bytes: Buffer): Promise<{ pages: string[] }> {
   const { extractText } = await import('unpdf');
   return { pages: (await extractText(new Uint8Array(bytes), { mergePages: false })).text };

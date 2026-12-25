@@ -121,8 +121,8 @@ export function SettingsForm({ org, rules, theme, codes, defaultCodes, loginUrl 
           <Field label="Zeitzone" htmlFor="o-tz">
             <input id="o-tz" className="input" value={o.timeZone} onChange={(e) => setO({ ...o, timeZone: e.target.value })} />
           </Field>
-          <Field label="Login-Link für Mitarbeiter:innen">
-            <input className="input text-xs" readOnly value={loginUrl} onFocus={(e) => e.target.select()} />
+          <Field label="Login-Link für Mitarbeiter:innen" htmlFor="o-login">
+            <input id="o-login" className="input text-xs" readOnly value={loginUrl} onFocus={(e) => e.target.select()} />
           </Field>
         </div>
         <button className="btn-primary btn-sm mt-4" disabled={busy !== null} onClick={() => save('org', { name: o.name, legalName: o.legalName || null, address: o.address || null, uidNumber: o.uidNumber || null, contactEmail: o.contactEmail || null, payrollEmail: o.payrollEmail || null, timeZone: o.timeZone })}>

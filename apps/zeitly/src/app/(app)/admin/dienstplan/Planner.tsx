@@ -97,6 +97,8 @@ export function Planner({ monday, days, today, departments, department, users: e
     if (replace) setReplacing(replace);
   }, [replace]);
   const [wishesOf, setWishesOf] = useState<string | null>(null);
+  // a phone shows one day of the week at a time, the same weekday when the week changes
+  const [shownDay, setShownDay] = useState(Math.max(0, days.indexOf(today)));
   const [newTpl, setNewTpl] = useState<Partial<Template> | null>(null);
   const users = useMemo(() => everybody.filter((u) => !department || u.departmentId === department), [everybody, department]);
   const ofDepartment = (id: string | null) => shifts.filter((x) => !id || everybody.some((u) => u.id === x.userId && u.departmentId === id));
@@ -116,20 +118,32 @@ export function Planner({ monday, days, today, departments, department, users: e
     router.refresh();
   }
 
+  /** Opens or closes the window for a shift; what was said before does not belong into it, and its errors not on the page. */
+  function edit(shift: typeof editing) {
+    setMsg(null);
+    setEditing(shift);
+  }
+
+  function editTemplate(template: typeof newTpl) {
+    setMsg(null);
+    setNewTpl(template);
+  }
+
   async function post(body: Record<string, unknown>) {
     setBusy(String(body.action));
     setMsg(null);
-    const r = await fetch('/api/admin/shifts', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
-    const d = await r.json().catch(() => ({}));
+    const r = await fetch('/api/admin/shifts', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null);
+    const d = await r?.json().catch(() => ({}));
     setBusy(null);
-    if (!r.ok) {
-      setMsg({ ok: false, text: d.error || 'Fehler' });
+    if (!r?.ok) {
+      setMsg({ ok: false, text: r ? d.error || 'Das hat nicht funktioniert. Bitte noch einmal versuchen.' : 'Keine Verbindung. Bitte noch einmal versuchen.' });
       return null;
     }
     return d;
   }
   async function save() {
-    if (!editing?.userId || !editing.date || !editing.start || !editing.end) return;
+    if (!editing?.userId) return;
+    if (!editing.date || !editing.start || !editing.end) return setMsg({ ok: false, text: 'Bitte Datum, Beginn und Ende angeben.' });
     const d = await post({ action: 'upsert', shift: { id: editing.id, userId: editing.userId, date: editing.date, start: editing.start, end: editing.end, breakMinutes: Number(editing.breakMinutes ?? 30), location: editing.location ?? places.standard, projectId: editing.projectId ?? null, note: editing.note ?? null } });
     if (d) {
       setEditing(null);
@@ -170,7 +184,8 @@ export function Planner({ monday, days, today, departments, department, users: e
     router.refresh();
   }
   async function saveTemplate() {
-    if (!newTpl?.name || !newTpl.start || !newTpl.end) return;
+    if (!newTpl) return;
+    if (!newTpl.name || !newTpl.start || !newTpl.end) return setMsg({ ok: false, text: 'Bitte Name, Beginn und Ende angeben.' });
     const d = await post({ action: 'template', name: newTpl.name, start: newTpl.start, end: newTpl.end, breakMinutes: Number(newTpl.breakMinutes ?? 30), location: newTpl.location ?? places.standard, color: newTpl.color ?? null });
     if (d) {
       setNewTpl(null);
@@ -200,7 +215,7 @@ export function Planner({ monday, days, today, departments, department, users: e
               </button>
             </span>
           ))}
-          <button className="btn-ghost btn-sm" onClick={() => setNewTpl({ name: '', start: '08:00', end: '16:30', breakMinutes: 30, location: places.standard })}>
+          <button className="btn-ghost btn-sm" onClick={() => editTemplate({ name: '', start: '08:00', end: '16:30', breakMinutes: 30, location: places.standard })}>
             + Vorlage
           </button>
         </div>
@@ -312,7 +327,11 @@ export function Planner({ monday, days, today, departments, department, users: e
                     </div>
                   </>
                 ) : (
-                  <div className="mt-1 text-sm text-muted">Noch kein Budget festgelegt. Mit Budget zeigt der Plan sofort, ob die Woche im Rahmen bleibt.</div>
+                  <div className="mt-1 text-sm text-muted">
+                    {!department && departments.some((d) => d.weeklyBudget)
+                      ? 'Die Budgets der Abteilungen ergeben für diese Woche keine Summe, weil auch jemand ohne Abteilung oder aus einer Abteilung ohne Budget eingeplant ist. Ein Wochenbudget für den ganzen Betrieb gilt immer.'
+                      : 'Noch kein Budget festgelegt. Mit Budget zeigt der Plan sofort, ob die Woche im Rahmen bleibt.'}
+                  </div>
                 )}
                 {!department && (
                   <Link className="text-sm underline" href={`/admin/kosten?w=${monday}`}>
@@ -325,17 +344,29 @@ export function Planner({ monday, days, today, departments, department, users: e
         </div>
       </section>
 
+      <div role="group" aria-label="Tag" className="grid grid-cols-7 gap-1 sm:hidden">
+        {days.map((d, i) => {
+          const planned = users.filter((u) => shifts.some((x) => x.userId === u.id && x.date === d)).length;
+          return (
+            <button key={d} aria-pressed={i === shownDay} aria-label={`${WEEKDAYS_SHORT[i]} ${fmtDate(d, { year: false })}, ${planned} im Dienst`} onClick={() => setShownDay(i)} className={clsx('rounded-lg border py-1.5 text-center leading-tight tabular-nums', i === shownDay ? 'bg-brand text-brand-fg border-brand' : 'bg-white border-line', d === today && i !== shownDay && 'text-brand font-semibold')}>
+              <span className="block text-xs">{WEEKDAYS_SHORT[i]}</span>
+              <span className="block font-semibold">{Number(d.slice(8))}</span>
+              <span className="block text-xs">{planned || '–'}</span>
+            </button>
+          );
+        })}
+      </div>
       <div className="card overflow-x-auto">
-        <table className="table min-w-[900px]">
+        <table className="table sm:min-w-[900px]">
           <thead>
             <tr>
-              <th className="w-44">Mitarbeiter:in</th>
-              {days.map((d) => (
-                <th key={d} className={clsx('text-center', d === today && 'text-brand')}>
-                  {WEEKDAYS_SHORT[new Date(d + 'T00:00:00Z').getUTCDay() === 0 ? 6 : new Date(d + 'T00:00:00Z').getUTCDay() - 1]} {d.slice(8)}.{d.slice(5, 7)}.
+              <th scope="col" className="w-1/3 sm:w-44">Mitarbeiter:in</th>
+              {days.map((d, i) => (
+                <th key={d} scope="col" className={clsx('text-center', d === today && 'text-brand', i !== shownDay && 'max-sm:hidden')}>
+                  {WEEKDAYS_SHORT[i]} {d.slice(8)}.{d.slice(5, 7)}.
                 </th>
               ))}
-              <th className="text-right">Σ</th>
+              <th scope="col" className="text-right">Σ</th>
             </tr>
           </thead>
           <tbody>
@@ -349,14 +380,14 @@ export function Planner({ monday, days, today, departments, department, users: e
                     Vertrag {fmtH(u.weeklyMinutes)} {u.targetMode === 'plan' ? '· Soll aus Plan' : ''}
                   </div>
                 </td>
-                {days.map((d) => {
+                {days.map((d, i) => {
                   const cell = shifts.filter((s) => s.userId === u.id && s.date === d);
                   const abs = absenceOn(absences, u.id, d);
                   const wishes = availabilityOn(availability[u.id] ?? [], d);
                   const blocked = cell.some((x) => availabilityFor(availability[u.id] ?? [], x).no.length > 0);
                   const old = outdated.filter((s) => s.userId === u.id && s.date === d);
                   return (
-                    <td key={d} className={clsx('align-top p-1', d < today && 'bg-gray-50/60', abs && 'bg-sky-50/70')}>
+                    <td key={d} className={clsx('align-top p-1', d < today && 'bg-gray-50/60', abs && 'bg-sky-50/70', i !== shownDay && 'max-sm:hidden')}>
                       <div className="space-y-1 min-h-[44px]">
                         {abs && (
                           <div className={clsx('rounded-lg px-2 py-1 text-xs border', abs.status === 'approved' ? 'bg-sky-100 border-sky-200 text-sky-900' : 'bg-white border-dashed border-sky-300 text-sky-800', cell.length > 0 && abs.status === 'approved' && 'ring-2 ring-red-400')} data-testid="plan-absence" title={cell.length > 0 && abs.status === 'approved' ? 'Schicht trotz genehmigter Abwesenheit geplant' : undefined}>
@@ -372,7 +403,7 @@ export function Planner({ monday, days, today, departments, department, users: e
                           </div>
                         ))}
                         {cell.map((s) => (
-                          <button key={s.id} onClick={() => setEditing(s)} className={clsx('w-full text-left rounded-lg px-2 py-1 text-xs border', s.status === 'published' ? 'bg-brand-soft border-brand/30 text-brand' : 'bg-amber-50 border-amber-200 text-amber-900')}>
+                          <button key={s.id} onClick={() => edit(s)} className={clsx('w-full text-left rounded-lg px-2 py-1 text-xs border', s.status === 'published' ? 'bg-brand-soft border-brand/30 text-brand' : 'bg-amber-50 border-amber-200 text-amber-900')}>
                             <div className="font-semibold tabular-nums">
                               {s.start}–{s.end}
                             </div>
@@ -384,14 +415,14 @@ export function Planner({ monday, days, today, departments, department, users: e
                           </button>
                         ))}
                         {old.map((s) => (
-                          <button key={`old-${s.id}`} onClick={() => setEditing({ ...s })} disabled={!s.removed} className="w-full text-left rounded-lg px-2 py-1 text-xs border border-dashed border-line text-muted" data-testid="plan-outdated" title="Für die Person sichtbar, bis die Woche veröffentlicht wird">
+                          <button key={`old-${s.id}`} onClick={() => edit({ ...s })} disabled={!s.removed} className="w-full text-left rounded-lg px-2 py-1 text-xs border border-dashed border-line text-muted" data-testid="plan-outdated" title="Für die Person sichtbar, bis die Woche veröffentlicht wird">
                             <div className="tabular-nums line-through">
                               {s.start}–{s.end}
                             </div>
                             <div>{s.removed ? 'entfällt' : 'verschoben'}</div>
                           </button>
                         ))}
-                        <button className="w-full rounded-lg border border-dashed border-line text-muted text-xs py-1 hover:bg-black/5" onClick={() => setEditing({ userId: u.id, date: d, start: templates[0]?.start ?? '08:00', end: templates[0]?.end ?? '16:30', breakMinutes: templates[0]?.breakMinutes ?? 30, location: templates[0]?.location ?? places.standard })} aria-label="Schicht hinzufügen">
+                        <button className="w-full rounded-lg border border-dashed border-line text-muted text-xs py-1 max-sm:py-2.5 hover:bg-black/5" onClick={() => edit({ userId: u.id, date: d, start: templates[0]?.start ?? '08:00', end: templates[0]?.end ?? '16:30', breakMinutes: templates[0]?.breakMinutes ?? 30, location: templates[0]?.location ?? places.standard })} aria-label={`Schicht hinzufügen: ${u.name}, ${fmtDate(d, { year: false })}`}>
                           <Plus className="w-3 h-3 inline" />
                         </button>
                       </div>
@@ -412,44 +443,38 @@ export function Planner({ monday, days, today, departments, department, users: e
       </p>
 
       {editing && (
-        <div className="fixed inset-0 z-40 bg-black/40 flex items-end sm:items-center justify-center p-0 sm:p-4" role="dialog" aria-modal="true">
-          <div className="card w-full sm:max-w-md p-5 rounded-b-none sm:rounded-b-[var(--radius)]">
-            <div className="flex items-center justify-between mb-3">
-              <h2 className="font-semibold">
-                {editing.removed ? 'Entfernte Schicht' : editing.id ? 'Schicht bearbeiten' : 'Schicht planen'} · {users.find((u) => u.id === editing.userId)?.name}
-              </h2>
-              <button className="btn-ghost btn-sm" onClick={() => setEditing(null)} aria-label="Schließen">
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            <div className="space-y-3">
-              {templates.length > 0 && (
-                <div className="flex flex-wrap gap-1">
-                  {templates.map((t) => (
-                    <button key={t.id} className="btn-ghost btn-sm border border-line" onClick={() => setEditing({ ...editing, start: t.start, end: t.end, breakMinutes: t.breakMinutes, location: t.location })}>
-                      {t.name}
-                    </button>
-                  ))}
-                </div>
-              )}
-              <div className="grid grid-cols-3 gap-2">
-                <Field label="Datum">
-                  <input type="date" className="input" value={editing.date ?? ''} onChange={(e) => setEditing({ ...editing, date: e.target.value })} />
+        <Sheet title={`${editing.removed ? 'Entfernte Schicht' : editing.id ? 'Schicht bearbeiten' : 'Schicht planen'} · ${users.find((u) => u.id === editing.userId)?.name}`} onClose={() => edit(null)}>
+          <div className="space-y-3">
+            {templates.length > 0 && (
+              <div className="flex flex-wrap gap-1">
+                {templates.map((t) => (
+                  <button key={t.id} className="btn-ghost btn-sm border border-line" onClick={() => setEditing({ ...editing, start: t.start, end: t.end, breakMinutes: t.breakMinutes, location: t.location })}>
+                    {t.name}
+                  </button>
+                ))}
+              </div>
+            )}
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+              <div className="max-sm:col-span-2">
+                <Field label="Datum" htmlFor="ps-date">
+                  <input id="ps-date" type="date" className="input" value={editing.date ?? ''} onChange={(e) => setEditing({ ...editing, date: e.target.value })} />
                 </Field>
-                <Field label="Beginn">
-                  <input type="time" className="input" value={editing.start ?? ''} onChange={(e) => setEditing({ ...editing, start: e.target.value })} />
-                </Field>
-                <Field label="Ende">
-                  <input type="time" className="input" value={editing.end ?? ''} onChange={(e) => setEditing({ ...editing, end: e.target.value })} />
-                </Field>
-                <Field label="Pause (min)">
-                  <input type="number" className="input" value={editing.breakMinutes ?? 30} onChange={(e) => setEditing({ ...editing, breakMinutes: Number(e.target.value) })} />
-                </Field>
-                <Field label="Ort">
-                  <PlaceSelect value={editing.location ?? places.standard} onChange={(location) => setEditing({ ...editing, location })} />
-                </Field>
-                <Field label="Projekt">
-                  <select className="input" value={editing.projectId ?? ''} onChange={(e) => setEditing({ ...editing, projectId: e.target.value || null })}>
+              </div>
+              <Field label="Beginn" htmlFor="ps-start">
+                <input id="ps-start" type="time" className="input" value={editing.start ?? ''} onChange={(e) => setEditing({ ...editing, start: e.target.value })} />
+              </Field>
+              <Field label="Ende" htmlFor="ps-end">
+                <input id="ps-end" type="time" className="input" value={editing.end ?? ''} onChange={(e) => setEditing({ ...editing, end: e.target.value })} />
+              </Field>
+              <Field label="Pause (min)" htmlFor="ps-break">
+                <input id="ps-break" type="number" className="input" value={editing.breakMinutes ?? 30} onChange={(e) => setEditing({ ...editing, breakMinutes: Number(e.target.value) })} />
+              </Field>
+              <Field label="Ort" htmlFor="ps-place">
+                <PlaceSelect id="ps-place" value={editing.location ?? places.standard} onChange={(location) => setEditing({ ...editing, location })} />
+              </Field>
+              <div className="max-sm:col-span-2">
+                <Field label="Projekt" htmlFor="ps-project">
+                  <select id="ps-project" className="input" value={editing.projectId ?? ''} onChange={(e) => setEditing({ ...editing, projectId: e.target.value || null })}>
                     <option value="">–</option>
                     {projects.map((p) => (
                       <option key={p.id} value={p.id}>
@@ -459,35 +484,36 @@ export function Planner({ monday, days, today, departments, department, users: e
                   </select>
                 </Field>
               </div>
-              <Field label="Notiz">
-                <input className="input" value={editing.note ?? ''} onChange={(e) => setEditing({ ...editing, note: e.target.value })} placeholder="optional, z. B. Messe Wien" />
-              </Field>
-              <p className="text-xs text-muted">Netto {fmtH(net({ start: editing.start ?? '00:00', end: editing.end ?? '00:00', breakMinutes: Number(editing.breakMinutes ?? 0) }))} · {editing.removed || editing.changed || editing.status === 'published' ? 'Änderungen sieht die Person erst, wenn die Woche wieder veröffentlicht wird.' : 'Nach dem Speichern ist die Schicht ein Entwurf, bis die Woche veröffentlicht wird.'}</p>
-              {editing.id && !editing.removed && !editing.adopted && (editing.date ?? '') >= addDays(today, -1) && (
-                <button
-                  className="btn-secondary w-full"
-                  onClick={() => {
-                    setReplacing(editing.id!);
-                    setEditing(null);
-                  }}
-                  disabled={busy !== null}
-                >
-                  Ersatz finden
+            </div>
+            <Field label="Notiz" htmlFor="ps-note">
+              <input id="ps-note" className="input" value={editing.note ?? ''} onChange={(e) => setEditing({ ...editing, note: e.target.value })} placeholder="optional, z. B. Messe Wien" />
+            </Field>
+            <p className="text-xs text-muted">Netto {fmtH(net({ start: editing.start ?? '00:00', end: editing.end ?? '00:00', breakMinutes: Number(editing.breakMinutes ?? 0) }))} · {editing.removed || editing.changed || editing.status === 'published' ? 'Änderungen sieht die Person erst, wenn die Woche wieder veröffentlicht wird.' : 'Nach dem Speichern ist die Schicht ein Entwurf, bis die Woche veröffentlicht wird.'}</p>
+            {editing.id && !editing.removed && !editing.adopted && (editing.date ?? '') >= addDays(today, -1) && (
+              <button
+                className="btn-secondary w-full"
+                onClick={() => {
+                  setReplacing(editing.id!);
+                  setEditing(null);
+                }}
+                disabled={busy !== null}
+              >
+                Ersatz finden
+              </button>
+            )}
+            {msg && !msg.ok && <p role="alert" className="text-sm text-red-700">{msg.text}</p>}
+            <div className="flex gap-2">
+              <button className="btn-primary flex-1" onClick={save} disabled={busy !== null}>
+                {busy === 'upsert' ? <Spinner /> : editing.removed ? 'Wieder aufnehmen' : 'Speichern'}
+              </button>
+              {editing.id && !editing.removed && (
+                <button aria-label="Schicht entfernen" className="btn-ghost text-red-700" onClick={() => remove(editing.id!)} disabled={busy !== null}>
+                  <Trash2 className="w-4 h-4" />
                 </button>
               )}
-              <div className="flex gap-2">
-                <button className="btn-primary flex-1" onClick={save} disabled={busy !== null}>
-                  {busy === 'upsert' ? <Spinner /> : editing.removed ? 'Wieder aufnehmen' : 'Speichern'}
-                </button>
-                {editing.id && !editing.removed && (
-                  <button aria-label="Schicht entfernen" className="btn-ghost text-red-700" onClick={() => remove(editing.id!)} disabled={busy !== null}>
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                )}
-              </div>
             </div>
           </div>
-        </div>
+        </Sheet>
       )}
 
       {replacing && (
@@ -511,36 +537,36 @@ export function Planner({ monday, days, today, departments, department, users: e
       )}
 
       {newTpl && (
-        <div className="fixed inset-0 z-40 bg-black/40 flex items-center justify-center p-4" role="dialog" aria-modal="true">
-          <div className="card w-full max-w-sm p-5 space-y-3">
-            <h2 className="font-semibold">Schichtvorlage</h2>
-            <Field label="Name">
-              <input className="input" value={newTpl.name ?? ''} onChange={(e) => setNewTpl({ ...newTpl, name: e.target.value })} placeholder="z. B. Frühdienst" />
+        <Sheet title="Schichtvorlage" onClose={() => editTemplate(null)}>
+          <div className="space-y-3">
+            <Field label="Name" htmlFor="pt-name">
+              <input id="pt-name" className="input" value={newTpl.name ?? ''} onChange={(e) => setNewTpl({ ...newTpl, name: e.target.value })} placeholder="z. B. Frühdienst" />
             </Field>
-            <div className="grid grid-cols-3 gap-2">
-              <Field label="Beginn">
-                <input type="time" className="input" value={newTpl.start ?? ''} onChange={(e) => setNewTpl({ ...newTpl, start: e.target.value })} />
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+              <Field label="Beginn" htmlFor="pt-start">
+                <input id="pt-start" type="time" className="input" value={newTpl.start ?? ''} onChange={(e) => setNewTpl({ ...newTpl, start: e.target.value })} />
               </Field>
-              <Field label="Ende">
-                <input type="time" className="input" value={newTpl.end ?? ''} onChange={(e) => setNewTpl({ ...newTpl, end: e.target.value })} />
+              <Field label="Ende" htmlFor="pt-end">
+                <input id="pt-end" type="time" className="input" value={newTpl.end ?? ''} onChange={(e) => setNewTpl({ ...newTpl, end: e.target.value })} />
               </Field>
-              <Field label="Pause">
-                <input type="number" className="input" value={newTpl.breakMinutes ?? 30} onChange={(e) => setNewTpl({ ...newTpl, breakMinutes: Number(e.target.value) })} />
+              <Field label="Pause (min)" htmlFor="pt-break">
+                <input id="pt-break" type="number" className="input" value={newTpl.breakMinutes ?? 30} onChange={(e) => setNewTpl({ ...newTpl, breakMinutes: Number(e.target.value) })} />
               </Field>
             </div>
-            <Field label="Ort">
-              <PlaceSelect value={newTpl.location ?? places.standard} onChange={(location) => setNewTpl({ ...newTpl, location })} />
+            <Field label="Ort" htmlFor="pt-place">
+              <PlaceSelect id="pt-place" value={newTpl.location ?? places.standard} onChange={(location) => setNewTpl({ ...newTpl, location })} />
             </Field>
+            {msg && !msg.ok && <p role="alert" className="text-sm text-red-700">{msg.text}</p>}
             <div className="flex gap-2">
               <button className="btn-primary flex-1" onClick={saveTemplate} disabled={busy !== null}>
                 Speichern
               </button>
-              <button className="btn-ghost" onClick={() => setNewTpl(null)}>
+              <button className="btn-ghost" onClick={() => editTemplate(null)}>
                 Abbrechen
               </button>
             </div>
           </div>
-        </div>
+        </Sheet>
       )}
     </div>
   );

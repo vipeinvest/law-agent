@@ -69,8 +69,8 @@ export function ImportWizard() {
 
   const colSelect = (key: keyof Mapping, label: string, hint?: string) =>
     sheet && mapping ? (
-      <Field label={label} hint={hint}>
-        <select className="input" value={(mapping[key] as number | null) ?? ''} onChange={(e) => change({ ...mapping, [key]: e.target.value === '' ? null : Number(e.target.value) })}>
+      <Field label={label} hint={hint} htmlFor={`imp-${key}`}>
+        <select id={`imp-${key}`} className="input" value={(mapping[key] as number | null) ?? ''} onChange={(e) => change({ ...mapping, [key]: e.target.value === '' ? null : Number(e.target.value) })}>
           <option value="">– nicht vorhanden –</option>
           {sheet.headers.map((h, i) => (
             <option key={i} value={i}>
@@ -86,7 +86,7 @@ export function ImportWizard() {
       <section className="card p-4 sm:p-5">
         <h2 className="font-semibold mb-2">1. Datei wählen</h2>
         <p className="text-sm text-muted mb-3">Excel (.xlsx) oder CSV. Eine Zeile pro Tag oder pro Buchung. Datum wird in den Formaten 02.11.2026, 2026-11-02 und Excel-Datum erkannt; Zeiten als 08:30, Dauer als 7:30 oder 7,5.</p>
-        <input type="file" accept=".xlsx,.csv" className="input pt-2" onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} disabled={busy} />
+        <input type="file" aria-label="Datei mit Zeiten" accept=".xlsx,.csv" className="input pt-2" onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} disabled={busy} />
         {busy && !parsed && <Spinner className="mt-2" />}
         {error && <p className="text-sm text-red-700 mt-2">{error}</p>}
       </section>
@@ -99,8 +99,8 @@ export function ImportWizard() {
           </p>
           <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
             {parsed.sheets.length > 1 && (
-              <Field label="Tabellenblatt">
-                <select className="input" value={mapping.sheet} onChange={(e) => change({ ...mapping, sheet: e.target.value })}>
+              <Field label="Tabellenblatt" htmlFor="imp-sheet">
+                <select id="imp-sheet" className="input" value={mapping.sheet} onChange={(e) => change({ ...mapping, sheet: e.target.value })}>
                   {parsed.sheets.map((s) => (
                     <option key={s.sheet} value={s.sheet}>
                       {s.sheet} ({s.rows.length})
@@ -116,8 +116,8 @@ export function ImportWizard() {
             {colSelect('duration', 'Dauer (wenn kein Beginn/Ende)')}
             {colSelect('employee', 'Mitarbeiter:in (Name, E-Mail oder Personalnr)')}
             {mapping.employee == null && (
-              <Field label="Alle Zeilen gehören zu">
-                <select className="input" value={mapping.defaultUserId ?? ''} onChange={(e) => change({ ...mapping, defaultUserId: e.target.value || null })}>
+              <Field label="Alle Zeilen gehören zu" htmlFor="imp-user">
+                <select id="imp-user" className="input" value={mapping.defaultUserId ?? ''} onChange={(e) => change({ ...mapping, defaultUserId: e.target.value || null })}>
                   <option value="">– bitte wählen –</option>
                   {parsed.users.map((u) => (
                     <option key={u.id} value={u.id}>

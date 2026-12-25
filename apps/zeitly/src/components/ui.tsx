@@ -1,5 +1,5 @@
 import clsx from 'clsx';
-import type { ReactNode } from 'react';
+import { useId, type ReactNode } from 'react';
 import { SeverityText } from '@/i18n/client';
 
 export function Card({ children, className, title, action, padded = true }: { children: ReactNode; className?: string; title?: ReactNode; action?: ReactNode; padded?: boolean }) {
@@ -50,7 +50,19 @@ export function Badge({ children, tone = 'gray', className }: { children: ReactN
   return <span className={clsx('badge', tones[tone], className)}>{children}</span>;
 }
 
+/** A field with its label. Without `htmlFor` it is a group of several controls, named by the label. */
 export function Field({ label, children, hint, htmlFor }: { label: string; children: ReactNode; hint?: ReactNode; htmlFor?: string }) {
+  const id = useId();
+  if (!htmlFor)
+    return (
+      <div role="group" aria-labelledby={id}>
+        <span id={id} className="label">
+          {label}
+        </span>
+        {children}
+        {hint && <p className="text-xs text-muted mt-1">{hint}</p>}
+      </div>
+    );
   return (
     <div>
       <label className="label" htmlFor={htmlFor}>
