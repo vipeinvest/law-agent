@@ -4,6 +4,7 @@
  * them; an error is what no exception covers.
  */
 import type { Employment, ISODate, ISOInstant, OrgRules, TimeEntry, Violation, ViolationCode } from './types';
+import { entryPauses, longestPause } from './pauses';
 import { addDays, compareISODate, formatMinutes, isoWeekday, localDateTimeToInstant, minutesBetween, nightOverlapMinutes, toISODate } from './time';
 
 const birthday = (birth: ISODate, age: number): string => `${Number(birth.slice(0, 4)) + age}${birth.slice(4)}`;
@@ -19,7 +20,10 @@ export interface YouthShift {
   start: ISOInstant | null;
   end: ISOInstant | null;
   workedMinutes: number;
+  /** Those that count as work. */
   bookings: TimeEntry[];
+  /** With travel that does not count as work: it is no break either. */
+  all: TimeEntry[];
 }
 export interface YouthWeek {
   days: Array<{ date: ISODate; workedMinutes: number; /** hours of the contract */ contractMinutes: number; /** vocational school, booked as training */ schoolMinutes: number }>;
@@ -45,7 +49,8 @@ export function youthFindings(emp: Employment, rules: OrgRules, tz: string, shif
   // calendar days with work
   const worked = new Set<ISODate>();
   for (const e of timed) for (let d = toISODate(e.startAt!, tz); localDateTimeToInstant(d, '00:00', tz) < e.endAt!; d = addDays(d, 1)) worked.add(d);
-  for (const s of shifts) if (!s.start && s.workedMinutes > 0) worked.add(s.date);
+  const untimed = new Set(shifts.filter((s) => !s.start && s.workedMinutes > 0).map((s) => s.date));
+  for (const d of untimed) worked.add(d);
 
   let prevEnd: ISOInstant | null = null;
   for (const s of [...shifts].sort((a, b) => (a.start ?? a.date).localeCompare(b.start ?? b.date))) {
@@ -57,12 +62,11 @@ export function youthFindings(emp: Employment, rules: OrgRules, tz: string, shif
       else if (s.workedMinutes > DAY_SPREAD) add(days, 'YOUTH_DAILY', 'warn', s.date, `Unter 18: ${hours} h an einem Tag. Mehr als 9 h sind nur mit unbedingt nötigen Vor- und Abschlussarbeiten erlaubt.`, 'KJBG § 12');
       else if (s.workedMinutes > Math.max(DAY, contract.get(s.date) ?? 0)) add(days, 'YOUTH_DAILY', 'warn', s.date, `Unter 18: ${hours} h an einem Tag. Mehr als 8 h sind nur erlaubt, wenn die Wochenstunden für längere Freizeit oder nach Kollektivvertrag anders verteilt sind.`, 'KJBG § 11');
 
-      const pauses = pausesOf(s);
+      const pauses = entryPauses(s.all);
       if (s.workedMinutes > BREAK_AFTER && s.start && !rules.fixedBreakAgreement) {
-        const longest = Math.max(0, ...pauses.map((p) => p.minutes));
         const first = pauses.find((p) => p.minutes >= BREAK);
-        if (!first) add(days, 'YOUTH_BREAK', 'error', s.date, `Unter 18: Bei mehr als 4:30 h Arbeit ist eine Pause von mindestens 30 Minuten am Stück nötig (längste erfasste Pause: ${longest} min).`, 'KJBG § 15');
-        else if (first.start && pauses.every((p) => p.start) && minutesBetween(s.start, first.start) > BREAK_LATEST) add(days, 'YOUTH_BREAK', 'error', s.date, 'Unter 18: Die Pause muss spätestens nach 6 h Arbeit beginnen.', 'KJBG § 15');
+        if (!first) add(days, 'YOUTH_BREAK', 'error', s.date, `Unter 18: Bei mehr als 4:30 h Arbeit ist eine Pause von mindestens 30 Minuten am Stück nötig (längste erfasste Pause: ${longestPause(s.all)} min).`, 'KJBG § 15');
+        else if (first.start && pauses.every((p) => p.start) && workBefore(s.bookings, first.start) > BREAK_LATEST) add(days, 'YOUTH_BREAK', 'error', s.date, 'Unter 18: Die Pause muss spätestens nach 6 h Arbeit beginnen.', 'KJBG § 15');
       }
 
       let evening = 0;
@@ -93,34 +97,35 @@ export function youthFindings(emp: Employment, rules: OrgRules, tz: string, shif
   for (const w of weeks) {
     const monday = w.days[0].date;
     const sunday = addDays(monday, 6);
-    if (!isYouth(emp, sunday)) continue;
-    const minutes = w.days.reduce((sum, d) => sum + d.workedMinutes + d.schoolMinutes, 0);
+    // in the week of the 18th birthday the days before it count
+    const minutes = w.days.filter((d) => isYouth(emp, d.date)).reduce((sum, d) => sum + d.workedMinutes + d.schoolMinutes, 0);
     if (minutes > WEEK_MOST) add(ofWeeks, 'YOUTH_WEEKLY', 'error', sunday, `Unter 18: ${formatMinutes(minutes)} h in der Woche samt Berufsschule, erlaubt sind höchstens ${formatMinutes(WEEK_MOST)} h.`, 'KJBG §§ 11, 12');
     else if (minutes > WEEK) add(ofWeeks, 'YOUTH_WEEKLY', 'warn', sunday, `Unter 18: ${formatMinutes(minutes)} h in der Woche samt Berufsschule. Mehr als 40 h sind nur erlaubt, wenn sie sich in anderen Wochen ausgleichen.`, 'KJBG § 11');
 
-    if (!w.days.some((d) => worked.has(d.date))) continue;
+    if (!isYouth(emp, sunday) || !w.days.some((d) => worked.has(d.date))) continue;
     const free = (d: ISODate) => !worked.has(d) && !worked.has(addDays(d, 1));
     // two whole days: with the Sunday, in hotels and restaurants any two of the week
     if ([5, 6].some((i) => free(addDays(monday, i))) || (inHospitality(sunday) && [-1, 0, 1, 2, 3, 4].some((i) => free(addDays(monday, i))))) continue;
-    const rest = worked.has(sunday) ? 0 : restAround(sunday, timed, tz);
+    const rest = worked.has(sunday) || nextTo(sunday, worked).some((d) => untimed.has(d)) ? 0 : restAround(sunday, timed, tz);
     if (rest >= SHORT_WEEK_REST) add(ofWeeks, 'YOUTH_WEEK_REST', 'info', sunday, `Unter 18: Wochenfreizeit von ${formatMinutes(rest)} h. Weniger als zwei ganze Tage sind nur mit Ausgleich oder nach Kollektivvertrag erlaubt.`, 'KJBG § 19');
     else add(ofWeeks, 'YOUTH_WEEK_REST', 'warn', sunday, inHospitality(sunday) ? 'Unter 18: Keine zwei zusammenhängenden freien Tage in dieser Woche.' : 'Unter 18: Keine zwei zusammenhängenden freien Tage mit dem Sonntag.', 'KJBG § 19');
   }
   return { days, weeks: ofWeeks };
 }
 
-/** The breaks of a shift one by one, in order; without `start` when only the length is on record. */
-function pausesOf(s: YouthShift): Array<{ start: ISOInstant | null; minutes: number }> {
-  const out: Array<{ start: ISOInstant | null; minutes: number }> = [];
-  let end: ISOInstant | null = null;
-  for (const e of s.bookings) {
-    if (e.startAt && end && e.startAt > end) out.push({ start: end, minutes: minutesBetween(end, e.startAt) });
-    if (e.breaks?.length) out.push(...e.breaks.map((b) => ({ start: b.start, minutes: minutesBetween(b.start, b.end) })));
-    else if (e.breakMinutes > 0) out.push({ start: null, minutes: e.breakMinutes });
-    if (e.endAt && (!end || e.endAt > end)) end = e.endAt;
+/** Work done before this moment, without the breaks taken until then. */
+function workBefore(bookings: TimeEntry[], until: ISOInstant): number {
+  let minutes = 0;
+  for (const e of bookings) {
+    if (!e.startAt || !e.endAt || e.startAt >= until) continue;
+    minutes += minutesBetween(e.startAt, e.endAt < until ? e.endAt : until);
+    for (const b of e.breaks ?? []) if (b.start < until) minutes -= minutesBetween(b.start, b.end);
   }
-  return out;
+  return minutes;
 }
+
+/** The next days with work before and after this one, looking three days back and ahead. */
+const nextTo = (day: ISODate, worked: Set<ISODate>): ISODate[] => [-1, 1].flatMap((way) => [1, 2, 3].map((n) => addDays(day, way * n)).find((d) => worked.has(d)) ?? []);
 
 /** Minutes without work around a free day, looking three days back and ahead. */
 function restAround(day: ISODate, timed: TimeEntry[], tz: string): number {

@@ -53,6 +53,31 @@ describe('payroll export', () => {
     const [head, row] = await sheet(await buildPayrollXlsx(await b.org(), oct), 'Lohnverrechnung');
     expect(row[head.indexOf('Austritt')]).toBe('31.10.2026');
   });
+  it('names absences from the first to the last day, and who is new, leaves or has another contract', async () => {
+    const vera = await b.addUser('employee', 'Vera Vertrag', { startDate: '2026-03-01', trackingStart: '2026-03-01', weeklyMinutes: 1200, workDays: [1, 2, 3, 4], earlier: [{ until: '2026-06-14', weeklyMinutes: 2400, workDays: [1, 2, 3, 4, 5] }] });
+    const away = (from: string, to: string, type = 'sick', half = false, status = 'approved') => b.db.query(`insert into zt_absences (org_id, user_id, date_from, date_to, type, status, half_day, note) values ($1,$2,$3,$4,$5,$6,$7,'geheim')`, [b.orgId, vera, from, to, type, status, half]);
+    // one illness in two records, begun in May; half a day and another type stay on their own, requests stay out
+    await away('2026-05-28', '2026-06-01');
+    await away('2026-06-02', '2026-06-03');
+    await away('2026-06-04', '2026-06-04', 'sick', true);
+    await away('2026-06-29', '2026-07-10', 'vacation');
+    await away('2026-06-22', '2026-06-23', 'vacation', false, 'requested');
+    await away('2026-07-20', '2026-07-21', 'sick');
+    const file = async (m: number) => {
+      const { res } = await b.call(payroll.GET, { method: 'GET', url: `/api/export/payroll?year=2026&month=${m}&users=${vera}` });
+      return new Uint8Array(await res.arrayBuffer());
+    };
+    const june = await file(6);
+    const rows = (await sheet(june, 'Abwesenheiten')).slice(1).map((r) => r.slice(1));
+    expect(rows).toEqual([
+      ['Vera Vertrag', 'Krankenstand', '28.5.2026', '3.6.2026', '7', ''],
+      ['Vera Vertrag', 'Krankenstand', '4.6.2026', '4.6.2026', '1', 'ja'],
+      ['Vera Vertrag', 'Urlaub', '29.6.2026', '10.7.2026', '12', ''],
+    ]);
+    expect((await sheet(june, 'Änderungen')).slice(1).map((r) => r.slice(1))).toEqual([['Vera Vertrag', '15.6.2026', 'Vertrag geändert', '40:00 h, Mo–Fr', '20:00 h, Mo–Do']]);
+    expect((await sheet(await file(3), 'Änderungen')).slice(1).map((r) => r.slice(1))).toEqual([['Vera Vertrag', '1.3.2026', 'Eintritt', '', '40:00 h, Mo–Fr']]);
+    expect((await sheet(await buildPayrollXlsx(await b.org(), await month(10)), 'Änderungen')).slice(1).map((r) => r.slice(1, 4))).toEqual([['Lukas Šimić', '31.10.2026', 'Austritt']]);
+  });
   it('import sheet and CSV hold the same rows; the pay rows add up to the hours worked', async () => {
     const [org, data] = [await b.org(), await month(10)];
     const csv = buildPayrollCsv(org, data).replace('\uFEFF', '').split('\r\n').map((l) => l.replace(/(\d),(\d)/g, '$1.$2').split(';'));

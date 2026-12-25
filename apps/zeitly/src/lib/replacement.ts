@@ -16,7 +16,7 @@ import { inTx, lockedMonths, lockUsers } from './locks';
 import { escapeHtml, layout, sendMail } from './mail';
 import { orgRules, userEmployment, type OrgRow, type UserRow } from './org';
 import { isForgotten } from './open-points';
-import { listEntriesOf, listOrgAbsences, toEntry, visibleUsers, type AbsenceRow, type EntryRow, type TimerRow } from './repo';
+import { listEntriesOf, listOrgAbsences, toAbsence, toEntry, visibleUsers, type AbsenceRow, type EntryRow, type TimerRow } from './repo';
 import { listPublishedShifts, listShifts, shiftVersion, type ShiftRow, type ShiftVersion } from './repo-v2';
 import { getShift, isBooked, knownVersion, mailPlan, ofPeople, sameVersion, shiftLine, shiftTimes } from './roster';
 import { listDepartments } from './departments';
@@ -120,12 +120,15 @@ function workOf(org: OrgRow, u: UserRow, at: Surroundings): TimeEntry[] {
 }
 
 /** What the law says about this work in the week of the shift; the average over 17 weeks is left to the monthly review. */
-function findings(org: OrgRow, u: UserRow, work: TimeEntry[], sh: ShiftRow): Violation[] {
+function findings(org: OrgRow, u: UserRow, work: TimeEntry[], sh: ShiftRow, absences: AbsenceRow[]): Violation[] {
   const rules = orgRules(org);
   const monday = weekStart(sh.date);
+  const employment = userEmployment(u, rules);
+  // under 18 the days at vocational school count for the week
+  const school = isYouth(employment, monday) ? absences.filter((a) => a.user_id === u.id && a.type === 'training' && a.status === 'approved').map(toAbsence) : [];
   const months = Array.from(new Set([addDays(sh.date, -1), monday, sh.date, addDays(monday, 7)].map((d) => d.slice(0, 7))));
-  const all = months.flatMap((ym) => evaluatePeriod({ userId: u.id, year: Number(ym.slice(0, 4)), month: Number(ym.slice(5, 7)), rules, employment: userEmployment(u, rules), entries: work, absences: [], balanceStartMinutes: 0, now: '2100-01-01T00:00:00Z' }).violations);
-  return all.filter((v, i) => v.severity !== 'info' && v.code !== 'ENTRY_OPEN' && all.findIndex((x) => x.date === v.date && x.message === v.message) === i);
+  const all = months.flatMap((ym) => evaluatePeriod({ userId: u.id, year: Number(ym.slice(0, 4)), month: Number(ym.slice(5, 7)), rules, employment, entries: work, absences: school, balanceStartMinutes: 0, now: '2100-01-01T00:00:00Z' }).violations);
+  return all.filter((v, i) => v.severity !== 'info' && !['ENTRY_OPEN', 'ENTRY_ON_ABSENCE_DAY'].includes(v.code) && all.findIndex((x) => x.date === v.date && x.message === v.message) === i);
 }
 
 const netOf = (e: TimeEntry) => Math.max(0, e.startAt && e.endAt ? minutesBetween(e.startAt, e.endAt) - e.breakMinutes : (e.durationMinutes ?? 0));
@@ -153,11 +156,11 @@ function judge(org: OrgRow, u: UserRow, sh: ShiftRow, at: Surroundings): Omit<Ca
     else ask.push(line);
   }
   if (!no.length && (work.length || isYouth(emp, sh.date))) {
-    const added = findings(org, u, [...work, extra], sh);
+    const added = findings(org, u, [...work, extra], sh, at.absences);
     if (added.length) {
-      const before = new Set(findings(org, u, work, sh).map((v) => `${v.code}|${v.date}|${v.message}`));
+      const before = new Set(findings(org, u, work, sh, at.absences).map((v) => `${v.code}|${v.date}|${v.message}`));
       // what is wrong with the shift itself is the same for everybody and no reason against a person, other than somebody's age
-      const alone = new Set(findings(org, u, [extra], sh).filter((v) => !v.code.startsWith('YOUTH_')).map((v) => `${v.code}|${v.date}`));
+      const alone = new Set(findings(org, u, [extra], sh, at.absences).filter((v) => !v.code.startsWith('YOUTH_')).map((v) => `${v.code}|${v.date}`));
       for (const v of added) if (!before.has(`${v.code}|${v.date}|${v.message}`) && !alone.has(`${v.code}|${v.date}`)) (v.severity === 'error' ? no : ask).push(`${v.message} (${v.legalRef})`);
     }
   }
@@ -247,7 +250,7 @@ export async function findReplacement(db: DbClient, s: Session, id: string): Pro
   const free = (c: Candidate) => c.contractMinutes - c.weekMinutes;
   candidates.sort((a, b) => rank[a.fit] - rank[b.fit] || Number(elsewhere.has(a.userId)) - Number(elsewhere.has(b.userId)) || Number(b.wants) - Number(a.wants) || Number(b.knowsPlace) - Number(a.knowsPlace) || free(b) - free(a) || a.name.localeCompare(b.name, 'de'));
   const anybody = owner ? { ...owner, employment: { ...owner.employment, birthDate: null } } : { ...s.user, employment: {} };
-  const problems = findings(s.org, anybody, [planEntry(sh, anybody.id, s.org.time_zone)], sh).map((v) => `${v.message} (${v.legalRef})`);
+  const problems = findings(s.org, anybody, [planEntry(sh, anybody.id, s.org.time_zone)], sh, []).map((v) => `${v.message} (${v.legalRef})`);
   return { seen: seenAs(sh), shift: { id: sh.id, date: sh.date, start: sh.start_time, end: sh.end_time, breakMinutes: sh.break_minutes, location: sh.location, note: sh.note, person: owner?.name ?? null, away: owner && (await awayText(db, s.org, owner, sh.date)), known: !!knownVersion(sh), started: begins(sh, s.org) <= Date.now(), over: isOver(sh, s.org), problems }, candidates };
 }
 

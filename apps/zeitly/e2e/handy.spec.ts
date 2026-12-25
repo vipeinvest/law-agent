@@ -1959,6 +1959,27 @@ test('open shift: planned without a person, somebody is found and the plan knows
   await owner.close();
 });
 
+test('a manager books planned days for somebody', async ({ browser }) => {
+  const owner = await ownerContext(browser, { width: 1200, height: 900 });
+  const { id } = await createPerson(browser, `Petra Plan ${Date.now() % 1e6}`, { startDate: '2025-12-01' });
+  // two working days of a month that is over
+  const last = new Date(new Date().getFullYear(), new Date().getMonth() - 1, 10, 12);
+  const monday = new Date(last.getTime() - ((last.getDay() + 6) % 7) * 86400000);
+  const day = (n: number) => new Date(monday.getTime() + n * 86400000).toLocaleDateString('sv');
+  for (const n of [0, 1, 2]) expect((await owner.request.post('/api/admin/shifts', { data: { action: 'upsert', shift: { userId: id, date: day(n), start: '08:00', end: '16:30', breakMinutes: 30, location: 'office' } } })).ok()).toBe(true);
+  expect((await owner.request.post('/api/admin/shifts', { data: { action: 'publish', monday: day(0), force: true } })).ok()).toBe(true);
+  const page = await owner.newPage();
+  await page.goto(`/admin/mitarbeiter/${id}?m=${day(0).slice(0, 7)}`);
+  await page.waitForLoadState('networkidle');
+  await expect(page.getByTestId('plan-line')).toHaveCount(3);
+  await page.locator(`section[id="${day(0)}"]`).getByRole('button', { name: 'Wie geplant' }).click();
+  await expect(page.locator(`section[id="${day(0)}"]`).getByTestId('plan-line')).toContainText('gebucht');
+  await page.getByRole('button', { name: '2 geplante Tage übernehmen' }).click();
+  await expect(page.getByTestId('plan-line').filter({ hasText: 'gebucht' })).toHaveCount(3);
+  await expect(page.getByTestId('plan-adopt')).toHaveCount(0);
+  await owner.close();
+});
+
 test('copying a week: the shift of somebody on leave becomes an open one', async ({ browser }) => {
   const owner = await ownerContext(browser, { width: 1200, height: 900 });
   const name = `Ulla Urlaub ${Date.now() % 1e6}`;

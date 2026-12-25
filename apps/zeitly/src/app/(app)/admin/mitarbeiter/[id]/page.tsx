@@ -35,6 +35,8 @@ import { PinControl } from '@/components/TabletPins';
 import { LeavingFigures } from '@/components/LeavingCard';
 import { lastMonth, leavingOf } from '@/lib/leaving';
 import { PlacesProvider } from '@/components/places';
+import { PlanAdopt } from '@/components/PlanAdopt';
+import { planForDays } from '@/lib/roster';
 import { orgPlaces } from '@/lib/places';
 
 export const dynamic = 'force-dynamic';
@@ -73,6 +75,8 @@ export default async function EmployeeDetail({ params, searchParams }: { params:
   const [leaving] = last && (tab === 'urlaub' || (tab === 'zeiten' && last.year === year && last.month === month)) ? await leavingOf(db, s.org, [user], today) : [];
   const care = tab === 'urlaub' ? await careLeave(db, s.org, user, today) : null;
   const nonInfo = summary.violations.filter((v) => v.severity !== 'info');
+  const plan = tab === 'zeiten' ? await planForDays(db, s.org, user.id, summary.from, summary.to, summary.days.flatMap((d) => d.entries)) : {};
+  const adoptable = isLockedStatus(status) ? 0 : Object.values(plan).filter((day) => day.some((x) => x.adoptable)).length;
 
   return (
     <div>
@@ -217,8 +221,9 @@ export default async function EmployeeDetail({ params, searchParams }: { params:
               <AbsenceTable rows={absences} removal={await removalOf(db, s, user.id, absences)} />
             </Card>
           )}
+          {adoptable > 1 && <PlanAdopt from={summary.from} to={summary.to < today ? summary.to : today} userId={user.id} label={`${adoptable} geplante Tage übernehmen`} small />}
           <PlacesProvider places={orgPlaces(s.org)}>
-            <DayList days={summary.days} projects={projects} recordMode={evaluated.employment.recordMode} timeZone={evaluated.org.time_zone} locked={isLockedStatus(status) && status !== 'submitted'} today={today} userId={user.id} compact ask corrections={corrections.filter((c) => c.status === 'open')} />
+            <DayList days={summary.days} projects={projects} recordMode={evaluated.employment.recordMode} timeZone={evaluated.org.time_zone} locked={isLockedStatus(status) && status !== 'submitted'} today={today} userId={user.id} compact plan={plan} ask corrections={corrections.filter((c) => c.status === 'open')} />
           </PlacesProvider>
         </div>
       )}

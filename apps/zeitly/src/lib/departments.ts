@@ -96,6 +96,8 @@ export async function saveDepartment(db: Db, s: Session, actor: AuditActor, b: z
 /** The people stay, without a department. */
 export async function removeDepartment(db: Db, s: Session, actor: AuditActor, id: string): Promise<void> {
   await inTx(db, async (c) => {
+    // whoever copies or changes open shifts of this department holds them first, too
+    await c.query(`select 1 from zt_shifts where org_id = $1 and department_id = $2 order by id for update`, [s.org.id, id]);
     const { rows } = await c.query<Row>(`delete from zt_departments where org_id = $1 and id = $2 returning id, name, cost_center, weekly_budget`, [s.org.id, id]);
     if (rows[0]) await audit(c, actor, s.org.id, 'department.delete', 'department', id, rows[0], null);
   });

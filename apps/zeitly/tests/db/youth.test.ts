@@ -55,6 +55,14 @@ describe('people under 18 in the roster', () => {
     expect(await checks(lena)).toContain('07 YOUTH_WEEKLY');
   });
 
+  it('days at vocational school count when somebody is looked for, too', async () => {
+    for (const d of ['01', '02', '03', '04']) await shift(lena, `2027-02-${d}`, '08:00', '16:30');
+    await b.db.query(`insert into zt_absences (org_id, user_id, date_from, date_to, type, status) values ($1,$2,'2027-02-05','2027-02-05','training','approved')`, [b.orgId, lena]);
+    const id = await shift(null, '2027-02-06', '08:00', '16:30');
+    const { candidates } = (await post({ action: 'candidates', id })).body as Replacement;
+    expect(candidates.find((c) => c.userId === lena)).toMatchObject({ fit: 'ask', reasons: [expect.stringContaining('48:00 h in der Woche samt Berufsschule')] });
+  });
+
   it('are not offered a shift they may not work, whoever had it', async () => {
     const fit = async (id: string) => {
       const r = (await post({ action: 'candidates', id })).body as Replacement;

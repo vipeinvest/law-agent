@@ -193,6 +193,36 @@ describe('open shifts', () => {
       await b.db.query(`delete from zt_absences`);
     });
 
+    it('only a shift of the same department and place counts as there already', async () => {
+      // somebody of the kitchen works at the same time
+      await plan(nina, { departmentId: bar });
+      await has(far, '2027-02-09', { start: '10:00', end: '16:00' });
+      expect(await copy(nina)).toMatchObject({ open: 1 });
+      expect(await copy(boss)).toMatchObject({ open: 0 });
+      expect(await next()).toEqual([['2027-02-09', '10:00', bar]]);
+
+      await b.db.query(`delete from zt_shifts`);
+      await plan(boss, { departmentId: bar });
+      await plan(boss, { departmentId: kitchen, location: 'field' });
+      expect(await copy(otto)).toMatchObject({ open: 1 });
+      expect(await copy(boss)).toMatchObject({ open: 1 });
+      expect((await next()).map((x) => x[2]).sort()).toEqual([bar, kitchen].sort());
+      // one of two places is taken out and comes back as it was
+      const gone = (await openShifts(b.db, await b.session(boss), NEXT, '2027-02-14')).find((x) => x.location === 'office')!;
+      await post(boss, { action: 'open_delete', id: gone.id });
+      await copy(boss);
+      expect((await openShifts(b.db, await b.session(boss), NEXT, '2027-02-14')).map((x) => x.location).sort()).toEqual(['field', 'office']);
+    });
+
+    it('a closed month of the people does not hold up the open shifts', async () => {
+      await has(eva);
+      await b.db.query(`insert into zt_periods (org_id, user_id, year, month, status) values ($1,$2,2027,2,'approved')`, [b.orgId, eva]);
+      expect((await post(boss, { action: 'copy', fromMonday: MON, toMonday: NEXT })).status).toBe(409);
+      await plan(boss);
+      expect(await copy(boss)).toMatchObject({ copied: 0, open: 1, locked: 1 });
+      await b.db.query(`delete from zt_periods`);
+    });
+
     it('two at the same moment add them once, holidays stay free', async () => {
       await plan(boss, { count: 3 });
       const both = await Promise.all([copy(boss), copy(boss)]);

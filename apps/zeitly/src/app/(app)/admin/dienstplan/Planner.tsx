@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import clsx from 'clsx';
 import { Copy, Euro, Plus, Send, Trash2, X } from 'lucide-react';
@@ -91,8 +91,9 @@ function net(s: { start: string; end: string; breakMinutes: number }): number {
 export function Planner({ monday, days, today, departments, department, users: everybody, shifts, open: allOpen, outdated, drafts, projects, templates, prevWeekCount, absences, availability, replace, canSeeCost, costs, budgetWeekly, departmentsBudget }: Props) {
   const router = useRouter();
   const places = usePlaces();
-  const [editing, setEditing] = useState<(Partial<Shift> & { removed?: boolean; /** of a shift without a person */ departmentId?: string | null; count?: number }) | null>(null);
+  const [editing, setEditing] = useState<(Partial<Shift> & { removed?: boolean; /** of a shift without a person */ departmentId?: string | null; /** '' while a new number is typed */ count?: number | '' }) | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const said = useRef<HTMLDivElement>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string; more?: Array<{ label: string; run: () => void }> } | null>(null);
   const [checks, setChecks] = useState<Array<{ userId: string; userName: string; violations: Array<{ code: string; severity: 'error' | 'warn' | 'info'; date: string; message: string; legalRef: string }> }> | null>(null);
   const [replacing, setReplacing] = useState<string | null>(replace);
@@ -154,7 +155,7 @@ export function Planner({ monday, days, today, departments, department, users: e
     if (!editing) return;
     if (!editing.date || !editing.start || !editing.end) return setMsg({ ok: false, text: 'Bitte Datum, Beginn und Ende angeben.' });
     const shift = { id: editing.id, date: editing.date, start: editing.start, end: editing.end, breakMinutes: Number(editing.breakMinutes ?? 30), location: editing.location ?? places.standard, projectId: editing.projectId ?? null, note: editing.note ?? null };
-    const d = await post(editing.userId ? { action: 'upsert', shift: { ...shift, userId: editing.userId } } : { action: 'open', shift: { ...shift, departmentId: editing.departmentId ?? null, count: editing.count ?? 1 } });
+    const d = await post(editing.userId ? { action: 'upsert', shift: { ...shift, userId: editing.userId } } : { action: 'open', shift: { ...shift, departmentId: editing.departmentId ?? null, count: editing.count || 1 } });
     if (d) {
       setEditing(null);
       router.refresh();
@@ -194,7 +195,7 @@ export function Planner({ monday, days, today, departments, department, users: e
       setMsg({ ok: false, text: `Noch nicht veröffentlicht: ${illegal ? 'Der Plan verletzt gesetzliche Grenzen' : 'Es gibt offene Hinweise'} (siehe Prüfung). Korrigieren oder bewusst „trotzdem veröffentlichen“.` });
       return;
     }
-    setMsg({ ok: true, text: `${d.published} Schichten veröffentlicht${d.removed ? `, ${d.removed} entfernt` : ''}. ${d.notSent.length ? `Die E-Mail an ${d.notSent.join(', ')} konnte nicht gesendet werden, bitte selbst Bescheid geben.` : d.published + d.removed ? 'Wer betroffen ist, wurde per Mail informiert.' : ''}${allOpen.length ? ` Noch offen: ${allOpen.length === 1 ? 'eine Schicht' : `${allOpen.length} Schichten`} ohne Person.` : ''}${lockedHint(d.locked)}${d.noAddress?.length ? ` Ohne E-Mail-Adresse, bitte Bescheid geben oder auf die Stempeluhr am Tablet verweisen: ${d.noAddress.join(', ')}.` : ''}${d.foreign ? ` ${d.foreign} ausgelassen, weil ein anderes Team beteiligt ist. Das kann ein Admin veröffentlichen.` : ''}` });
+    setMsg({ ok: true, text: `${d.published === 1 ? 'Eine Schicht' : `${d.published} Schichten`} veröffentlicht${d.removed ? `, ${d.removed} entfernt` : ''}. ${d.notSent.length ? `Die E-Mail an ${d.notSent.join(', ')} konnte nicht gesendet werden, bitte selbst Bescheid geben.` : d.published + d.removed ? 'Wer betroffen ist, wurde per Mail informiert.' : ''}${allOpen.length ? ` Noch offen: ${allOpen.length === 1 ? 'eine Schicht' : `${allOpen.length} Schichten`} ohne Person.` : ''}${lockedHint(d.locked)}${d.noAddress?.length ? ` Ohne E-Mail-Adresse, bitte Bescheid geben oder auf die Stempeluhr am Tablet verweisen: ${d.noAddress.join(', ')}.` : ''}${d.foreign ? ` ${d.foreign} ausgelassen, weil ein anderes Team beteiligt ist. Das kann ein Admin veröffentlichen.` : ''}` });
     setChecks(null);
     router.refresh();
   }
@@ -211,7 +212,7 @@ export function Planner({ monday, days, today, departments, department, users: e
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
-        <button className="btn-ghost btn-sm border border-line" onClick={() => copyPrev()} disabled={busy !== null || prevWeekCount === 0} title={prevWeekCount ? `${prevWeekCount} Schichten in der Vorwoche` : 'Vorwoche leer'}>
+        <button className="btn-ghost btn-sm border border-line" onClick={() => copyPrev()} disabled={busy !== null || prevWeekCount === 0} title={prevWeekCount ? `${prevWeekCount} ${prevWeekCount === 1 ? 'Schicht' : 'Schichten'} in der Vorwoche` : 'Vorwoche leer'}>
           <Copy className="w-4 h-4" /> Vorwoche kopieren
         </button>
         <button className="btn-secondary btn-sm" onClick={check} disabled={busy !== null || shifts.length === 0}>
@@ -235,16 +236,27 @@ export function Planner({ monday, days, today, departments, department, users: e
           </button>
         </div>
       </div>
-      {msg && (
-        <p className={`text-sm rounded-lg px-3 py-2 ${msg.ok ? 'bg-emerald-50 text-emerald-800' : 'bg-red-50 text-red-800'}`}>
-          {msg.text}
-          {msg.more?.map((m) => (
-            <button key={m.label} className="ml-2 underline font-semibold" onClick={m.run} disabled={busy !== null}>
-              {m.label}
-            </button>
-          ))}
-        </p>
-      )}
+      {/* always there, so that screen readers tell what is new in it */}
+      <div role="status" tabIndex={-1} ref={said} className={msg ? '' : 'sr-only'}>
+        {msg && (
+          <p className={`text-sm rounded-lg px-3 py-2 ${msg.ok ? 'bg-emerald-50 text-emerald-800' : 'bg-red-50 text-red-800'}`}>
+            {msg.text}
+            {msg.more?.map((m) => (
+              <button
+                key={m.label}
+                className="ml-2 underline font-semibold"
+                onClick={() => {
+                  said.current?.focus(); // the button goes away with the message
+                  m.run();
+                }}
+                disabled={busy !== null}
+              >
+                {m.label}
+              </button>
+            ))}
+          </p>
+        )}
+      </div>
 
       {checks && (
         <section className="card p-4">
@@ -539,7 +551,7 @@ export function Planner({ monday, days, today, departments, department, users: e
               <div className="grid grid-cols-2 gap-2">
                 {!editing.id && (
                   <Field label="Personen" htmlFor="ps-count">
-                    <input id="ps-count" type="number" min={1} max={20} className="input" value={editing.count ?? 1} onChange={(e) => setEditing({ ...editing, count: Math.min(20, Math.max(1, Math.round(Number(e.target.value)) || 1)) })} />
+                    <input id="ps-count" type="number" min={1} max={20} className="input" value={editing.count ?? 1} onChange={(e) => setEditing({ ...editing, count: e.target.value === '' ? '' : Math.min(20, Math.max(1, Math.round(Number(e.target.value)) || 1)) })} />
                   </Field>
                 )}
                 {departments.length > 0 && (

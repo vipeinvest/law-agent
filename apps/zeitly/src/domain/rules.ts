@@ -101,6 +101,8 @@ interface Shift {
   pauseMinutes: number;
   /** Its bookings that count as work, in order of time. */
   bookings: TimeEntry[];
+  /** All of its bookings, also travel that does not count as work. */
+  all: TimeEntry[];
 }
 
 /**
@@ -127,12 +129,13 @@ function groupShifts(entries: TimeEntry[], rules: OrgRules, countsAsWork: (e: Ti
       overlaps.set(e.date, [...(overlaps.get(e.date) ?? []), v('ENTRY_OVERLAP', 'error', e.date, 'Zwei Buchungen überschneiden sich.', 'AZG § 26 Abs 1', { entryIds: [latest.id, e.id] })]);
     }
     if (!current || (gap > SHIFT_GAP_MINUTES && (e.date !== current.date || gap >= rules.minDailyRestMinutes))) {
-      current = add({ date: e.date, start: e.startAt!, end: e.endAt!, workedMinutes: 0, pauseMinutes: 0, bookings: [] });
+      current = add({ date: e.date, start: e.startAt!, end: e.endAt!, workedMinutes: 0, pauseMinutes: 0, bookings: [], all: [] });
       shifts.push(current);
     } else if (gap > 0) {
       current.pauseMinutes += gap;
       if (gap <= 240) gaps.set(e.date, (gaps.get(e.date) ?? 0) + gap); // more than that is a split shift, not a break
     }
+    current.all.push(e);
     if (countsAsWork(e)) {
       current.workedMinutes += entryNetMinutes(e, rules);
       current.bookings.push(e);
@@ -143,9 +146,10 @@ function groupShifts(entries: TimeEntry[], rules: OrgRules, countsAsWork: (e: Ti
   }
   for (const e of entries) {
     if ((e.startAt && e.endAt) || !countsAsWork(e)) continue;
-    const s = byDay.get(e.date)?.[0] ?? add({ date: e.date, start: null, end: null, workedMinutes: 0, pauseMinutes: 0, bookings: [] });
+    const s = byDay.get(e.date)?.[0] ?? add({ date: e.date, start: null, end: null, workedMinutes: 0, pauseMinutes: 0, bookings: [], all: [] });
     s.workedMinutes += entryNetMinutes(e, rules);
     s.bookings.unshift(e); // no time of day known, so the end of the shift is taken from the others
+    s.all.unshift(e);
     s.pauseMinutes += Math.max(0, e.breakMinutes || 0);
   }
   return { timed, shifts, byDay, overlaps, gaps };
@@ -512,13 +516,22 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary {
   if (emp.birthDate && ordered.some((d) => isYouth(emp, d.date))) {
     for (const d of ordered) if (isYouth(emp, d.date)) d.violations = d.violations.filter((x) => !isForAdults(x));
     for (const w of weeks.values()) w.violations = w.violations.filter((x) => !isYouth(emp, x.date) || !isForAdults(x));
+    // a day at vocational school counts for the week also when it is none of the working days; within a longer course those days count as it is
+    const training = (d: ISODate) => (absenceByDay.get(d) ?? []).reduce((sum, a) => sum + (a.type === 'training' ? a.portion : 0), 0);
+    const schoolOn = (d: ISODate) => {
+      const own = contractByDay.get(d)?.school ?? 0;
+      if (own || !training(d) || isoWeekday(d) > 5 || holidays.has(d) || !isEmployed(emp, d)) return own;
+      for (const way of [-1, 1]) for (let x = addDays(d, way); training(x) && weekStart(x) === weekStart(d); x = addDays(x, way)) if (contractByDay.get(x)?.school) return 0;
+      const c = contractOn(emp, d);
+      return Math.round(Math.min(480, c.weeklyMinutes / Math.max(1, c.workDays.length)) * training(d));
+    };
     const found = youthFindings(
       emp,
       rules,
       tz,
       Array.from(shiftsByDay.values()).flat(),
       timed.filter((e) => countsAsWork(e, rules)),
-      Array.from(weeks.values(), (w) => ({ days: w.days.map((d) => ({ date: d.date, workedMinutes: d.workedMinutes, contractMinutes: contractByDay.get(d.date)!.target, schoolMinutes: contractByDay.get(d.date)!.school })) })),
+      Array.from(weeks.values(), (w) => ({ days: w.days.map((d) => ({ date: d.date, workedMinutes: d.workedMinutes, contractMinutes: dailyTargetMinutes(contractOn(emp, d.date), d.weekday), schoolMinutes: schoolOn(d.date) })) })),
       (d) => !!holidays.get(d)?.statutory,
     );
     for (const x of found.days) dayResults.get(x.date)?.violations.push(x);
@@ -634,10 +647,10 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary {
 }
 
 /** Quick live check for the running day (used by the timer UI): returns advisory hints. */
-export function liveHints(workedTodayMinutes: number, breakTodayMinutes: number, rules: OrgRules, gleitzeit: boolean, youth = false): string[] {
+export function liveHints(workedTodayMinutes: number, breakTodayMinutes: number, rules: OrgRules, gleitzeit: boolean, youth?: { longestBreakMinutes: number }): string[] {
   const hints: string[] = [];
   if (youth) {
-    if (workedTodayMinutes > 270 && breakTodayMinutes < 30 && !rules.fixedBreakAgreement) hints.push('Pause fällig: Unter 18 ist bei mehr als 4:30 h Arbeit eine Pause von mindestens 30 Minuten nötig, spätestens nach 6 h (KJBG § 15).');
+    if (workedTodayMinutes > 270 && youth.longestBreakMinutes < 30 && !rules.fixedBreakAgreement) hints.push('Pause fällig: Unter 18 ist bei mehr als 4:30 h Arbeit eine Pause von mindestens 30 Minuten am Stück nötig, spätestens nach 6 h (KJBG § 15).');
     if (workedTodayMinutes > 480) hints.push(`Du hast heute schon ${formatMinutes(workedTodayMinutes)} h gearbeitet. Unter 18 sind höchstens 8 h am Tag die Regel (KJBG § 11).`);
     return hints;
   }

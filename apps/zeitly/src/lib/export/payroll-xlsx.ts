@@ -1,7 +1,7 @@
 import 'server-only';
 import ExcelJS from 'exceljs';
 import type { OrgRow } from '../org';
-import { absenceLabel, fmtDate, fmtDateTime, fmtMonth, placeLabel, PERIOD_LABELS, TYPE_LABELS } from '../format';
+import { ABSENCE_LABELS, absenceLabel, fmtDate, fmtDateTime, fmtMonth, placeLabel, PERIOD_LABELS, TYPE_LABELS } from '../format';
 import { hoursDecimal, projectLabel, submittedLabel, type OrgMonth } from './common';
 import { csvRows } from './csv';
 import { normalMinutes, wageRows, type WageRow } from './wages';
@@ -9,6 +9,7 @@ import { onceOnly, type CorrectedMonth } from '../payroll-report';
 import { leavingNotes, type Leaving } from '../leaving';
 import type { TeleworkYear } from '../telework';
 import { monthKey } from '../snapshot';
+import { staffChanges, type AbsenceSpan } from './staff-changes';
 import { contractOn, contractsBetween } from '@/domain/contract';
 import { formatMinutes, toLocalTime } from '@/domain/time';
 import { balanceOf } from '@/domain/workday';
@@ -29,7 +30,15 @@ function style(ws: ExcelJS.Worksheet): void {
   });
 }
 
-export async function buildPayrollXlsx(org: OrgRow, data: OrgMonth, corrected: CorrectedMonth[] = [], leaving: Leaving[] = [], telework: TeleworkYear[] = []): Promise<Uint8Array> {
+/** What the workbook holds besides the figures of the month. */
+export interface PayrollExtras {
+  corrected: CorrectedMonth[];
+  leaving: Leaving[];
+  telework: TeleworkYear[];
+  absences: AbsenceSpan[];
+}
+
+export async function buildPayrollXlsx(org: OrgRow, data: OrgMonth, { corrected = [], leaving = [], telework = [], absences = [] }: Partial<PayrollExtras> = {}): Promise<Uint8Array> {
   const wb = new ExcelJS.Workbook();
   wb.creator = 'Fairhours';
   wb.created = new Date();
@@ -177,6 +186,36 @@ export async function buildPayrollXlsx(org: OrgRow, data: OrgMonth, corrected: C
       wa.addRow({ pn: l.pn, name: l.name, end: fmtDate(l.endDate), days: v.days, balance: !l.recordsTime ? '' : l.balanceMinutes === null ? 'offen' : hoursDecimal(l.balanceMinutes), before: v.start ? v.start.days : (v.carryOver ?? ''), entitlement: v.start ? '' : v.entitlement, after: -v.after, corrections: v.corrections, used: -v.used, notes: leavingNotes(l).join(' ') });
     }
     style(wa);
+  }
+
+  // From when to when somebody was away, and what is new about people: both decide what the month is paid with
+  if (absences.length) {
+    const wa = wb.addWorksheet('Abwesenheiten');
+    wa.columns = [
+      { header: 'Personalnr', key: 'pn' },
+      { header: 'Name', key: 'name' },
+      { header: 'Art', key: 'type' },
+      { header: 'Erster Tag', key: 'from' },
+      { header: 'Letzter Tag', key: 'to' },
+      { header: 'Kalendertage gesamt', key: 'days' },
+      { header: 'Halber Tag', key: 'half' },
+    ];
+    for (const a of absences) wa.addRow({ pn: a.pn, name: a.name, type: ABSENCE_LABELS[a.type], from: fmtDate(a.from), to: fmtDate(a.to), days: a.calendarDays, half: a.halfDay ? 'ja' : '' });
+    style(wa);
+  }
+  const changes = staffChanges(data);
+  if (changes.length) {
+    const wc = wb.addWorksheet('Änderungen');
+    wc.columns = [
+      { header: 'Personalnr', key: 'pn' },
+      { header: 'Name', key: 'name' },
+      { header: 'Datum', key: 'date' },
+      { header: 'Was', key: 'what' },
+      { header: 'Bisher', key: 'before' },
+      { header: 'Neu', key: 'after' },
+    ];
+    for (const c of changes) wc.addRow({ ...c, date: fmtDate(c.date) });
+    style(wc);
   }
 
   // Days worked from home only since January, for the wage slip of the year

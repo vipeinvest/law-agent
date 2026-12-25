@@ -10,7 +10,7 @@ import { maxClockMinutes } from './clock';
 import { assertProject } from './team';
 import { breaksUntil, breakSum, clockedBreak } from '@/domain/breaks';
 import { minutesBetween, toISODate } from '@/domain/time';
-import type { EntryLocation, EntryType } from '@/domain/types';
+import type { EntryLocation, EntryType, TimeEntry } from '@/domain/types';
 
 /** Set when a manager ends the clock of somebody else. */
 export interface ByManager {
@@ -49,6 +49,12 @@ export function timerState(t: TimerRow | null, now = new Date()): TimerState {
     note: t.note,
     elapsedMinutes: Math.max(0, gross - breaks),
   };
+}
+
+/** The running clock as a booking that goes until now, with its breaks one by one, the one going on included. */
+export function clockSoFar(t: TimerRow | null, now: string): Array<Pick<TimeEntry, 'startAt' | 'endAt' | 'breakMinutes' | 'breaks'>> {
+  if (!t || t.type === 'oncall') return [];
+  return [{ startAt: new Date(t.started_at).toISOString(), endAt: now, breakMinutes: t.break_minutes, breaks: [...(t.breaks ?? []), ...(t.break_started_at ? [{ start: new Date(t.break_started_at).toISOString(), end: now }] : [])] }];
 }
 
 export async function startTimer(db: DbClient, s: Session, actor: AuditActor, opts: { type: EntryType; location: EntryLocation; projectId: string | null; note: string | null; at?: string }): Promise<TimerState> {

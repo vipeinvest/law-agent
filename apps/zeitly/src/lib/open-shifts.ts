@@ -4,11 +4,12 @@ import type { DbClient } from '@/db/client';
 import { ApiError } from './api';
 import { audit, type AuditActor } from './audit';
 import { hasRole, type Session } from './auth';
-import { assertDepartment } from './departments';
+import { assertDepartment, withDepartment } from './departments';
 import { inTx } from './locks';
 import { placeFor } from './places';
 import { shiftVersion, type ShiftRow } from './repo-v2';
-import { sameVersion, shiftNetMinutes, shiftSchema } from './roster';
+import { ofPeople, sameVersion, shiftNetMinutes, shiftSchema } from './roster';
+import type { UserRow } from './org';
 import { assertProject, plannedPeople } from './team';
 
 /** Shifts without a person: what is needed is planned first, who does it is found later (see replacement.ts). */
@@ -19,8 +20,9 @@ export const openShiftSchema = shiftSchema.omit({ userId: true }).extend({ depar
 export type OpenShiftRow = ShiftRow & { department_id: string | null; created_by: string | null };
 
 const GONE = 'Schicht nicht gefunden oder schon vergeben.';
-const OPEN = `select id, org_id, '' as user_id, date, start_time, end_time, break_minutes, location, project_id, note, status, adopted_entry_id, published, removed, department_id, created_by
-  from zt_shifts where org_id = $1 and user_id is null and deleted_at is null`;
+const ANY = `select id, org_id, coalesce(user_id::text, '') as user_id, date, start_time, end_time, break_minutes, location, project_id, note, status, adopted_entry_id, published, removed, department_id, created_by
+  from zt_shifts where org_id = $1 and deleted_at is null`;
+const OPEN = `${ANY} and user_id is null`;
 
 export async function getOpenShift(db: DbClient, orgId: string, id: string): Promise<OpenShiftRow | null> {
   return (await db.query<OpenShiftRow>(`${OPEN} and id = $2`, [orgId, id])).rows[0] ?? null;
@@ -34,6 +36,13 @@ async function plansFor(db: DbClient, s: Session): Promise<(x: OpenShiftRow) => 
   if (hasRole(s.user, 'admin')) return () => true;
   const mine = new Set((await plannedPeople(db, s)).map((u) => u.department_id));
   return (x) => !x.department_id || mine.has(x.department_id) || x.created_by === s.user.id;
+}
+
+/** Shifts with and without a person at one and the same moment: nobody can be given an open one in between. */
+export async function listAllShifts(db: DbClient, s: Session, from: string, to: string, people: UserRow[]): Promise<{ taken: ShiftRow[]; open: OpenShiftRow[] }> {
+  const { rows } = await db.query<OpenShiftRow>(`${ANY} and date between $2 and $3 and not removed order by date, start_time, created_at, id`, [s.org.id, from, to]);
+  const plans = await plansFor(db, s);
+  return { taken: ofPeople(rows, people), open: rows.filter((x) => !x.user_id && plans(x)) };
 }
 
 export async function listOpenShifts(db: DbClient, s: Session, from: string, to: string): Promise<OpenShiftRow[]> {
@@ -57,7 +66,7 @@ export async function saveOpenShift(db: DbClient, s: Session, actor: AuditActor,
   const values = (location: string) => [s.org.id, input.date, input.start, input.end, input.breakMinutes, location, input.projectId ?? null, input.note || null, input.departmentId ?? null];
   if (input.id) {
     await openShiftOf(db, s, input.id);
-    return inTx(db, async (c) => {
+    return withDepartment(() => inTx(db, async (c) => {
       await lockShift(c, s.org.id, input.id!);
       const before = await openShiftOf(c, s, input.id!);
       await c.query(`update zt_shifts set date = $2, start_time = $3, end_time = $4, break_minutes = $5, location = $6, project_id = $7, note = $8, department_id = $9, updated_at = now() where org_id = $1 and id = $10`, [...values(placeFor(s.org, input.location, before.location)), before.id]);
@@ -66,13 +75,13 @@ export async function saveOpenShift(db: DbClient, s: Session, actor: AuditActor,
       if (!sameVersion(shiftVersion(before), shiftVersion(after))) await endOffers(c, before.id);
       await audit(c, actor, s.org.id, 'shift.open_update', 'shift', before.id, before, after);
       return { count: 1 };
-    });
+    }));
   }
-  return inTx(db, async (c) => {
+  return withDepartment(() => inTx(db, async (c) => {
     const { rows } = await c.query<{ id: string }>(`insert into zt_shifts (org_id, date, start_time, end_time, break_minutes, location, project_id, note, department_id, created_by) select $1, $2::date, $3, $4, $5::int, $6, $7::uuid, $8, $9::uuid, $10::uuid from generate_series(1, $11::int) returning id`, [...values(placeFor(s.org, input.location)), s.user.id, input.count]);
     for (const { id } of rows) await audit(c, actor, s.org.id, 'shift.open_create', 'shift', id, null, await getOpenShift(c, s.org.id, id));
     return { count: rows.length };
-  });
+  }));
 }
 
 export async function deleteOpenShift(db: DbClient, s: Session, actor: AuditActor, id: string): Promise<void> {

@@ -87,4 +87,24 @@ describe('telework days of the year', () => {
     expect((await sheet(3)).slice(1).map((r) => r[5])).toEqual(['2']);
     expect(await sheet(2)).toEqual([]);
   });
+
+  it('goes by the rules of the month: rounding, and those kept when it was opened again', async () => {
+    await b.as(await b.addUser('owner', 'Olga Oben'));
+    const p = await b.addUser('employee', 'Rita Rundung', { startDate: '2026-01-01', trackingStart: '2026-01-01' });
+    const day = async (date: string, from: string, to: string, change = `location = 'remote'`) => b.db.query(`update zt_time_entries set ${change} where id = $1`, [await b.entry(p, date, from, to, 0)]);
+    const rules = (r: object) => b.db.query(`update zt_orgs set settings = settings || $2::jsonb where id = $1`, [b.orgId, JSON.stringify(r)]);
+    await rules({ roundingMinutes: 15, travelCountsAsWork: false });
+    await day('2026-02-03', '08:00', '12:00');
+    await day('2026-02-04', '19:00', '19:05'); // nothing after rounding
+    await day('2026-02-05', '08:00', '12:00');
+    await day('2026-02-05', '13:00', '14:00', `location = 'office', type = 'travel'`);
+    const both = async () => {
+      const [org, user] = [await b.org(), await b.user(p)];
+      return [(await evaluateUserMonth(b.db, org, user, 2026, 2)).summary.remoteOnlyDays, (await teleworkDays(b.db, org, [p], 2026, 2)).get(p)?.total];
+    };
+    expect(await both()).toEqual([2, 2]);
+    for (const action of ['approve', 'reopen']) expect((await b.call(periods.POST, { body: { action, userId: p, year: 2026, month: 2, reason: 'Nachtrag' } })).status).toBe(200);
+    await rules({ roundingMinutes: 0, travelCountsAsWork: true });
+    expect(await both()).toEqual([2, 2]);
+  });
 });

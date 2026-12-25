@@ -8,7 +8,8 @@ import type { OrgRow } from '../org';
 import { payrollCorrections, type CorrectedMonth, type ReportedPeriod } from '../payroll-report';
 import { isFrozenStatus, visibleUsers } from '../repo';
 import { fileSafe, needsApproval, payrollMonth, type OrgMonth } from './common';
-import { buildCorrectionsCsv, buildPayrollCsv, buildPayrollXlsx } from './payroll-xlsx';
+import { buildCorrectionsCsv, buildPayrollCsv, buildPayrollXlsx, type PayrollExtras } from './payroll-xlsx';
+import { absenceSpans } from './staff-changes';
 
 /** Name of a company for files and folders: never empty, and none that Windows keeps for itself. */
 export function orgFileName(org: Pick<OrgRow, 'name' | 'slug'>): string {
@@ -23,6 +24,17 @@ export function approvalsIn(data: OrgMonth, corrected: CorrectedMonth[]): Report
   return [...all].map(([id, approvedAt]) => ({ id, approvedAt }));
 }
 
+/** What else payroll gets to know with a month, for everybody this session sees or for some people. */
+export async function payrollExtras(db: DbClient, s: Session, data: OrgMonth, userIds?: string[]): Promise<PayrollExtras> {
+  const people = (await visibleUsers(db, s.user, { includeInactive: true })).filter((u) => !userIds || userIds.includes(u.id));
+  return {
+    corrected: (await payrollCorrections(db, s, userIds)).months,
+    leaving: await leavingIn(db, s.org, people, data.year, data.month, toISODate(new Date(), s.org.time_zone)),
+    telework: await teleworkYear(db, s, data.year, data.month, userIds),
+    absences: await absenceSpans(db, s.org.id, data),
+  };
+}
+
 export interface PayrollFiles {
   people: number;
   /** Every month that needs an approval had it when the files were made. */
@@ -35,8 +47,8 @@ export interface PayrollFiles {
 /** Everything payroll gets for one company and month: the workbook, the wage types and, if there are any, the corrections. */
 export async function payrollFiles(db: DbClient, s: Session, year: number, month: number): Promise<PayrollFiles> {
   const data = await payrollMonth(db, s, year, month);
-  const corrected = (await payrollCorrections(db, s)).months;
-  const leaving = await leavingIn(db, s.org, await visibleUsers(db, s.user, { includeInactive: true }), year, month, toISODate(new Date(), s.org.time_zone));
+  const extras = await payrollExtras(db, s, data);
+  const { corrected } = extras;
   const stem = fileStem(s.org, year, month);
   const csv = (name: string, text: string) => ({ name: `${name}_${stem}.csv`, content: new TextEncoder().encode(text) });
   return {
@@ -44,7 +56,7 @@ export async function payrollFiles(db: DbClient, s: Session, year: number, month
     complete: data.employees.every((e) => isFrozenStatus(e.period?.status) || !needsApproval(e)),
     approvals: approvalsIn(data, corrected),
     files: [
-      { name: `Lohnverrechnung_${stem}.xlsx`, content: new Uint8Array(await buildPayrollXlsx(s.org, data, corrected, leaving, await teleworkYear(db, s, year, month))) },
+      { name: `Lohnverrechnung_${stem}.xlsx`, content: new Uint8Array(await buildPayrollXlsx(s.org, data, extras)) },
       csv('Lohnarten', buildPayrollCsv(s.org, data)),
       ...(corrected.some((m) => m.rows.length) ? [csv('Korrekturen', buildCorrectionsCsv(corrected))] : []),
     ],

@@ -47,7 +47,7 @@ export default async function RosterPage({ searchParams }: { searchParams: { w?:
     <div>
       <PageHeader
         title={`Dienstplan ${isoWeekKey(monday).replace('-W', ' · KW ')}`}
-        subtitle={`${fmtDate(monday)} – ${fmtDate(addDays(monday, 6))} · ${plan.shifts.length} Schichten${drafts ? ` · ${drafts} unveröffentlicht` : ' · veröffentlicht'}${open.length ? ` · ${open.length} offen` : ''}`}
+        subtitle={`${fmtDate(monday)} – ${fmtDate(addDays(monday, 6))} · ${plan.shifts.length} ${plan.shifts.length === 1 ? 'Schicht' : 'Schichten'}${drafts ? ` · ${drafts} unveröffentlicht` : ' · veröffentlicht'}${open.length ? ` · ${open.length} offen` : ''}`}
         action={
           <div className="flex items-center gap-1">
             <Link className="btn-ghost btn-sm" href={week(addDays(monday, -7))} aria-label="Vorige Woche">

@@ -118,9 +118,10 @@ export async function deleteShift(db: DbClient, s: Session, actor: AuditActor, i
 
 /**
  * Whole-week actions touch many people: shifts in closed months are left out and counted, the rest goes ahead.
- * When nothing else is left the action is refused like any other change to a closed month.
+ * When nothing else is left the action is refused like any other change to a closed month, unless `orNone` says that
+ * there is more to do.
  */
-export async function splitByLock<T extends { user_id: string; date: string }>(c: DbClient, s: Session, items: T[], places: (x: T) => Array<{ user_id: string; date: string }> = (x) => [x]): Promise<{ open: T[]; locked: number }> {
+export async function splitByLock<T extends { user_id: string; date: string }>(c: DbClient, s: Session, items: T[], places: (x: T) => Array<{ user_id: string; date: string }> = (x) => [x], orNone = false): Promise<{ open: T[]; locked: number }> {
   await lockUsers(c, items.flatMap(places).map((x) => x.user_id));
   const open: T[] = [];
   const closed = new Map<string, Awaited<ReturnType<typeof lockedMonths>>>();
@@ -135,7 +136,7 @@ export async function splitByLock<T extends { user_id: string; date: string }>(c
     if (shut) locked++;
     else open.push(x);
   }
-  if (locked && !open.length) {
+  if (locked && !open.length && !orNone) {
     const rows = Array.from(closed.values()).flat();
     throw lockedError(s, rows.filter((r, i) => rows.findIndex((o) => o.year === r.year && o.month === r.month) === i), 'other');
   }

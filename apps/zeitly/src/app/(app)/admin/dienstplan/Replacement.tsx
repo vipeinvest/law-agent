@@ -165,7 +165,7 @@ export function Replacement({ shiftId, onClose }: { shiftId: string; onClose: (d
                 </div>
               )}
               <p className="text-xs text-muted mt-3">
-                Geprüft sind die Höchstarbeitszeit am Tag und in der Woche, Pausen und Ruhezeiten, nicht aber der Durchschnitt über 17 Wochen und Sonderregeln wie Kollektivvertrag, Jugend- oder Mutterschutz. Innerhalb von zwei Wochen vor der Schicht braucht eine Änderung in der Regel das Einverständnis der Person (§ 19c AZG).
+                Geprüft sind die Höchstarbeitszeit am Tag und in der Woche, Pausen und Ruhezeiten, nicht aber der Durchschnitt über 17 Wochen und Sonderregeln wie Kollektivvertrag oder Mutterschutz. Innerhalb von zwei Wochen vor der Schicht braucht eine Änderung in der Regel das Einverständnis der Person (§ 19c AZG).
                 {!sh!.known && ' Die Schicht ist noch nicht veröffentlicht. „Einteilen“ ändert nur den Entwurf. Wer auf eine Anfrage zusagt, hat sie sofort im Plan.'}
               </p>
             </>

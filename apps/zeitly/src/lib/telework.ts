@@ -44,19 +44,24 @@ export async function teleworkDays(db: DbClient, org: OrgRow, userIds: string[],
     `with closed as (
        select user_id, month, coalesce((summary->>'remoteOnlyDays')::int, 0) as days from zt_periods
        where org_id = $1 and user_id = any($2::uuid[]) and year = $3 and month <= $4 and status in ('approved', 'exported')
+     ), rules as (
+       -- a month that was opened again keeps the rules of its approval
+       select u.id as user_id, m.month, coalesce((p.terms->'rules'->>'travelCountsAsWork')::boolean, $7) as travel, greatest(1, coalesce((p.terms->'rules'->>'roundingMinutes')::int, $8::int)) as step
+       from unnest($2::uuid[]) u(id) cross join generate_series(1, $4::int) m(month) left join zt_periods p on p.org_id = $1 and p.user_id = u.id and p.year = $3 and p.month = m.month
      ), recorded as (
-       select user_id, date from zt_time_entries
-       where org_id = $1 and user_id = any($2::uuid[]) and date between $5 and $6 and deleted_at is null and (type = 'work' or (type = 'travel' and $7))
-         and (duration_minutes is not null or (start_at is not null and end_at is not null))
-       group by user_id, date
-       having bool_and(location = 'remote') and sum(case when start_at is not null and end_at is not null then greatest(0, extract(epoch from end_at - start_at) / 60 - break_minutes) else duration_minutes end) > 0
+       select e.user_id, e.date from zt_time_entries e join rules r on r.user_id = e.user_id and r.month = extract(month from e.date)
+       where e.org_id = $1 and e.date between $5 and $6 and e.deleted_at is null and (e.type = 'work' or (e.type = 'travel' and r.travel))
+         and (e.duration_minutes is not null or (e.start_at is not null and e.end_at is not null))
+       group by e.user_id, e.date
+       having bool_and(e.location = 'remote')
+         and sum(floor(case when e.start_at is not null and e.end_at is not null then greatest(0, round(extract(epoch from e.end_at - e.start_at) / 60) - e.break_minutes) else e.duration_minutes end / r.step::numeric + 0.5)) > 0
      )
      select user_id, month, days, true as approved from closed where days > 0
      union all
      select r.user_id, extract(month from r.date)::int, count(*)::int, false from recorded r
      where not exists (select 1 from closed c where c.user_id = r.user_id and c.month = extract(month from r.date)::int)
      group by 1, 2 order by 2`,
-    [org.id, userIds, year, month, `${year}-01-01`, monthRange(year, month).to, orgRules(org).travelCountsAsWork],
+    [org.id, userIds, year, month, `${year}-01-01`, monthRange(year, month).to, orgRules(org).travelCountsAsWork, orgRules(org).roundingMinutes],
   );
   const out = new Map<string, Pick<TeleworkYear, 'months' | 'total' | 'open'>>();
   for (const r of rows) {
