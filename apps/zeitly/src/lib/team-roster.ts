@@ -1,0 +1,55 @@
+import 'server-only';
+import type { DbClient } from '@/db/client';
+import type { ISODate } from '@/domain/types';
+import { addDays, toISODate, weekStart } from '@/domain/time';
+import { ApiError } from './api';
+import { usesRoster } from './availability';
+import type { OrgRow, UserRow } from './org';
+import { orgPlaces } from './places';
+import { currentPlace } from '@/domain/places';
+import { listOrgAbsences, listUsers } from './repo';
+import { listPublishedShifts } from './repo-v2';
+
+/** Whose shifts employees see besides their own: nobody's, those of their department, or everybody's. */
+export const TEAM_ROSTER = ['off', 'department', 'all'] as const;
+export type TeamRoster = (typeof TEAM_ROSTER)[number];
+export const teamRosterOf = (org: Pick<OrgRow, 'settings'>): TeamRoster => TEAM_ROSTER.find((x) => x === org.settings?.teamRoster) ?? 'off';
+
+/** Whether there is a plan of the team to look at. */
+export const showsTeamRoster = async (db: DbClient, org: OrgRow, user: UserRow): Promise<boolean> => mayLook(org, user) && usesRoster(db, org.id);
+/** Not for payroll, and not for people who left and can still sign in for their documents. */
+const mayLook = (org: OrgRow, user: UserRow): boolean => teamRosterOf(org) !== 'off' && user.role !== 'payroll' && !((user.employment?.endDate ?? '9999') < toISODate(new Date(), org.time_zone));
+
+export interface TeamShift {
+  id: string;
+  name: string;
+  own: boolean;
+  start: string;
+  end: string;
+  location: string;
+}
+
+/**
+ * The published plan of a week for colleagues: who works when and where. Who is off is simply not in it, without a word
+ * about it, and so are hours, notes and drafts. Weeks that are over are not shown.
+ */
+export async function teamWeek(db: DbClient, org: OrgRow, viewer: UserRow, week: ISODate): Promise<{ monday: ISODate; days: Array<{ date: ISODate; shifts: TeamShift[] }> }> {
+  const scope = teamRosterOf(org);
+  if (!mayLook(org, viewer)) throw new ApiError(404, 'Nicht gefunden');
+  const first = weekStart(toISODate(new Date(), org.time_zone));
+  const monday = week < first ? first : weekStart(week);
+  const sunday = addDays(monday, 6);
+  const team = (await listUsers(db, org.id)).filter((u) => u.active && (scope === 'all' || u.id === viewer.id || u.department_id === viewer.department_id));
+  const people = new Map(team.map((u) => [u.id, u]));
+  const off = (await listOrgAbsences(db, org.id, monday, sunday, 'approved')).filter((a) => !a.half_day);
+  const shifts = (await listPublishedShifts(db, org.id, monday, sunday, team.map((u) => u.id))).filter((x) => people.has(x.user_id) && !((people.get(x.user_id)!.employment?.endDate ?? '9999') < x.date) && !off.some((a) => a.user_id === x.user_id && a.date_from <= x.date && a.date_to >= x.date));
+  const places = orgPlaces(org);
+  const days = Array.from({ length: 7 }, (_, i) => addDays(monday, i)).map((date) => ({
+    date,
+    shifts: shifts
+      .filter((x) => x.date === date)
+      .map((x) => ({ id: x.id, name: people.get(x.user_id)!.name, own: x.user_id === viewer.id, start: x.start_time, end: x.end_time, location: currentPlace(places, x.location) ?? x.location }))
+      .sort((a, b) => a.start.localeCompare(b.start) || a.end.localeCompare(b.end) || a.name.localeCompare(b.name, 'de')),
+  }));
+  return { monday, days };
+}

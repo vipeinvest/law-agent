@@ -57,7 +57,8 @@ export interface Candidate {
 /** Everything about these people around the shift that the judgement needs, read once for all. */
 async function surroundings(db: DbClient, org: OrgRow, people: UserRow[], sh: ShiftRow, atOnce: boolean) {
   const monday = weekStart(sh.date);
-  const [from, to] = [addDays(monday, -7), addDays(monday, 13)];
+  // three weeks before, as in the check of the plan: a rest across Sunday may already belong to an earlier week
+  const [from, to] = [addDays(monday, -21), addDays(monday, 13)];
   const ids = people.map((u) => u.id);
   const all = await listShifts(db, org.id, from, to);
   const isSame = (k: ShiftRow) => all.some((x) => x.id === k.id && sameVersion(shiftVersion(x), shiftVersion(k)));

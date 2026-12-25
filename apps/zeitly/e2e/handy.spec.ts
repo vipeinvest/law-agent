@@ -1996,6 +1996,36 @@ test('everybody with open days reminded at once, what is coming up, and reminder
   await owner.close();
 });
 
+test('the team sees the published plan when the company wants it', async ({ browser }) => {
+  const owner = await ownerContext(browser);
+  const [a, c] = [await createPerson(browser, 'Tina Team'), await createPerson(browser, 'Kurt Kollege')];
+  const week = localDate(new Date(Date.now() + 7 * 86400_000));
+  await owner.request.post('/api/admin/shifts', { data: { action: 'upsert', shift: { userId: c.id, date: week, start: '10:00', end: '14:00', breakMinutes: 0, location: 'office' } } });
+  const monday = localDate(new Date(new Date(`${week}T12:00:00`).getTime() - ((new Date(`${week}T12:00:00`).getDay() + 6) % 7) * 86400_000));
+  expect((await owner.request.post('/api/admin/shifts', { data: { action: 'publish', monday, force: true, notify: false } })).ok()).toBe(true);
+  const ctx = await browser.newContext({ extraHTTPHeaders: HEADERS, viewport: { width: 360, height: 740 } });
+  const page = await ctx.newPage();
+  await login(page, a.email);
+  expect((await page.goto(`/app/dienstplan?w=${monday}`))!.status()).toBe(404);
+  await page.goto(`/app/woche?d=${monday}`);
+  await expect(page.getByRole('link', { name: 'Dienstplan des Teams' })).toHaveCount(0);
+
+  const settings = await owner.newPage();
+  await settings.goto('/admin/einstellungen');
+  await settings.waitForLoadState('networkidle');
+  const form = settings.locator('#dienstplan');
+  await form.getByLabel('Mitarbeiter:innen sehen').selectOption('all');
+  await form.getByRole('button', { name: 'Speichern' }).click();
+  await expect(form.getByRole('status')).toHaveText('Gespeichert.');
+
+  await page.reload();
+  await page.getByRole('link', { name: 'Dienstplan des Teams' }).click();
+  await expect(page.getByTestId('team-roster').getByRole('listitem').filter({ hasText: 'Kurt Kollege' })).toContainText('10:00–14:00');
+  expect((await owner.request.patch('/api/admin/org', { data: { teamRoster: 'off' } })).ok()).toBe(true);
+  await ctx.close();
+  await owner.close();
+});
+
 test('a shift for several days, and the week copied on', async ({ browser }) => {
   const owner = await ownerContext(browser, { width: 1200, height: 900 });
   const name = `Vera Vielplan ${Date.now() % 1e6}`;
@@ -2018,6 +2048,15 @@ test('a shift for several days, and the week copied on', async ({ browser }) => 
   await page.getByRole('dialog').getByLabel('In wie viele Wochen danach?').selectOption('2');
   await page.getByRole('dialog').getByRole('button', { name: 'Kopieren' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'in die nächsten 2 Wochen übernommen' })).toBeVisible();
+  // on paper there is only the plan of the week
+  await page.emulateMedia({ media: 'print' });
+  const paper = page.getByTestId('print-plan');
+  await expect(paper).toContainText('Dienstplan KW 14, 5.4.2027 – 11.4.2027');
+  await expect(paper).toContainText('Entwurf: noch nicht alles veröffentlicht');
+  await expect(paper.getByRole('row', { name: new RegExp(name) })).toContainText('09:00–13:00');
+  await expect(page.getByRole('button', { name: 'Drucken' })).toBeHidden();
+  await page.emulateMedia({ media: null });
+  await expect(paper).toBeHidden();
   for (const w of ['2027-04-12', '2027-04-19']) {
     await page.goto(`/admin/dienstplan?w=${w}`);
     await expect(row.getByRole('button', { name: /09:00–13:00/ })).toHaveCount(3);

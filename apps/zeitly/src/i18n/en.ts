@@ -679,6 +679,7 @@ const dict: Dict = {
   'Nur {time} h Ruhezeit seit dem Vortag (mindestens {min} h).': 'Only {time} h of rest since the day before (at least {min} h).',
   'Wochenarbeitszeit {time} h überschreitet {max} h.': 'Weekly working time of {time} h is above {max} h.',
   'Keine durchgehende Wochenendruhe von {time} h (längste Pause {longest} h).': 'No continuous weekend rest of {time} h (longest rest {longest} h).',
+  'In dieser Woche fehlt eine Ruhezeit von {time} h am Stück mit einem ganzen freien Tag.': 'This week lacks {time} h of rest in one piece that include a whole day off.',
   'Durchschnittliche Wochenarbeitszeit {time} h über 17 Wochen überschreitet {max} h.': 'Average weekly working time of {time} h over 17 weeks is above {max} h.',
   'Rufbereitschaft an {n} Tagen im Monat, erlaubt sind {max}.': 'On call on {n} days this month, {max} are allowed.',
   'Rufbereitschaft an {n} Tagen in drei Monaten, erlaubt sind {max}.': 'On call on {n} days within three months, {max} are allowed.',
@@ -737,5 +738,8 @@ const dict: Dict = {
   'Lohnzettel {month}': 'Payslip (Lohnzettel) {month}',
   'Jahreslohnzettel {year}': 'Annual payslip (Jahreslohnzettel) {year}',
   'Zu viele Versuche von diesem Internetanschluss.': 'Too many attempts from this internet connection.',
+  'Dienstplan des Teams': 'Team schedule',
+  'Für diese Woche ist noch kein Dienstplan veröffentlicht.': 'No schedule has been published for this week yet.',
+  'Du': 'You',
 };
 export default dict;

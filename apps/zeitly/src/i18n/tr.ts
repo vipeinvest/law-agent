@@ -679,6 +679,7 @@ const dict: Dict = {
   'Nur {time} h Ruhezeit seit dem Vortag (mindestens {min} h).': 'Önceki günden sonra sadece {time} saat dinlenme süresi var (en az {min} saat olmalı).',
   'Wochenarbeitszeit {time} h überschreitet {max} h.': 'Haftalık çalışma {time} saat, sınır olan {max} saati aşıyor.',
   'Keine durchgehende Wochenendruhe von {time} h (längste Pause {longest} h).': '{time} saatlik kesintisiz hafta sonu dinlenmesi yok (en uzun ara: {longest} saat).',
+  'In dieser Woche fehlt eine Ruhezeit von {time} h am Stück mit einem ganzen freien Tag.': 'Bu hafta, tam bir boş günü içeren {time} saatlik kesintisiz dinlenme yok.',
   'Durchschnittliche Wochenarbeitszeit {time} h über 17 Wochen überschreitet {max} h.': '17 haftalık ortalama çalışma {time} saat, sınır olan {max} saati aşıyor.',
   'Rufbereitschaft an {n} Tagen im Monat, erlaubt sind {max}.': 'Bu ay {n} gün çağrı nöbeti var, en fazla {max} gün olabilir.',
   'Rufbereitschaft an {n} Tagen in drei Monaten, erlaubt sind {max}.': 'Üç ay içinde {n} gün çağrı nöbeti var, en fazla {max} gün olabilir.',
@@ -737,5 +738,8 @@ const dict: Dict = {
   'Lohnzettel {month}': 'Maaş bordrosu (Lohnzettel) {month}',
   'Jahreslohnzettel {year}': 'Yıllık bordro (Jahreslohnzettel) {year}',
   'Zu viele Versuche von diesem Internetanschluss.': 'Bu internet bağlantısından çok fazla deneme yapıldı.',
+  'Dienstplan des Teams': 'Ekibin vardiya planı',
+  'Für diese Woche ist noch kein Dienstplan veröffentlicht.': 'Bu hafta için henüz vardiya planı yayımlanmadı.',
+  'Du': 'Sen',
 };
 export default dict;

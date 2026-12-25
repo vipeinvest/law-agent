@@ -679,6 +679,7 @@ const dict: Dict = {
   'Nur {time} h Ruhezeit seit dem Vortag (mindestens {min} h).': 'Doar {time} h de repaus de la sfârșitul zilei de lucru anterioare (obligatoriu cel puțin {min} h).',
   'Wochenarbeitszeit {time} h überschreitet {max} h.': 'Timpul de lucru săptămânal de {time} h depășește {max} h.',
   'Keine durchgehende Wochenendruhe von {time} h (längste Pause {longest} h).': 'Lipsește repausul neîntrerupt de weekend de {time} h (cel mai lung repaus: {longest} h).',
+  'In dieser Woche fehlt eine Ruhezeit von {time} h am Stück mit einem ganzen freien Tag.': 'În această săptămână lipsește un repaus neîntrerupt de {time} h care să cuprindă o zi liberă întreagă.',
   'Durchschnittliche Wochenarbeitszeit {time} h über 17 Wochen überschreitet {max} h.': 'Timpul de lucru săptămânal mediu de {time} h pe 17 săptămâni depășește {max} h.',
   'Rufbereitschaft an {n} Tagen im Monat, erlaubt sind {max}.': 'Disponibilitate la apel în {n} zile din lună, sunt permise {max}.',
   'Rufbereitschaft an {n} Tagen in drei Monaten, erlaubt sind {max}.': 'Disponibilitate la apel în {n} zile din trei luni, sunt permise {max}.',
@@ -737,5 +738,8 @@ const dict: Dict = {
   'Lohnzettel {month}': 'Fluturaș de salariu (Lohnzettel) {month}',
   'Jahreslohnzettel {year}': 'Fluturaș anual (Jahreslohnzettel) {year}',
   'Zu viele Versuche von diesem Internetanschluss.': 'Prea multe încercări de la această conexiune la internet.',
+  'Dienstplan des Teams': 'Programul echipei',
+  'Für diese Woche ist noch kein Dienstplan veröffentlicht.': 'Pentru această săptămână nu a fost publicat încă niciun program.',
+  'Du': 'Tu',
 };
 export default dict;

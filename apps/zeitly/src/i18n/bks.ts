@@ -679,6 +679,7 @@ const dict: Dict = {
   'Nur {time} h Ruhezeit seit dem Vortag (mindestens {min} h).': 'Samo {time} h odmora od kraja prethodnog radnog dana (obavezno je najmanje {min} h).',
   'Wochenarbeitszeit {time} h überschreitet {max} h.': 'Sedmično radno vrijeme {time} h prelazi {max} h.',
   'Keine durchgehende Wochenendruhe von {time} h (längste Pause {longest} h).': 'Nema neprekidnog vikend odmora od {time} h (najduži odmor {longest} h).',
+  'In dieser Woche fehlt eine Ruhezeit von {time} h am Stück mit einem ganzen freien Tag.': 'Ove sedmice nedostaje odmor od {time} h u komadu s cijelim slobodnim danom.',
   'Durchschnittliche Wochenarbeitszeit {time} h über 17 Wochen überschreitet {max} h.': 'Prosječno sedmično radno vrijeme {time} h tokom 17 sedmica prelazi {max} h.',
   'Rufbereitschaft an {n} Tagen im Monat, erlaubt sind {max}.': 'Pripravnost {n} dana u mjesecu, dozvoljeno je {max}.',
   'Rufbereitschaft an {n} Tagen in drei Monaten, erlaubt sind {max}.': 'Pripravnost {n} dana u tri mjeseca, dozvoljeno je {max}.',
@@ -737,5 +738,8 @@ const dict: Dict = {
   'Lohnzettel {month}': 'Platna lista (Lohnzettel), {month}',
   'Jahreslohnzettel {year}': 'Godišnja platna lista (Jahreslohnzettel) {year}.',
   'Zu viele Versuche von diesem Internetanschluss.': 'Previše pokušaja s ove internetske veze.',
+  'Dienstplan des Teams': 'Raspored tima',
+  'Für diese Woche ist noch kein Dienstplan veröffentlicht.': 'Za ovu sedmicu još nije objavljen raspored.',
+  'Du': 'Ti',
 };
 export default dict;

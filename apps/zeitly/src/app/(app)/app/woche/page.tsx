@@ -13,6 +13,7 @@ import { DayList } from '@/components/DayList';
 import { PlanAdopt } from '@/components/PlanAdopt';
 import { correctionView, listCorrections } from '@/lib/correction-store';
 import { usesRoster } from '@/lib/availability';
+import { showsTeamRoster } from '@/lib/team-roster';
 import { planForDays } from '@/lib/roster';
 import { PlacesProvider } from '@/components/places';
 import { orgPlaces } from '@/lib/places';
@@ -87,6 +88,13 @@ export default async function WeekPage({ searchParams }: { searchParams: { d?: s
           <span>{t('{n} geplante Tage ohne Buchung. Alles wie geplant gelaufen? Dann mit einem Tipp übernehmen – Abweichungen bitte einzeln nachtragen.', { n: adoptable })}</span>
           <PlanAdopt from={openDays[0]} to={openDays[openDays.length - 1]} label={t('Woche wie geplant übernehmen')} small />
         </div>
+      )}
+      {monday >= weekStart(today) && (await showsTeamRoster(db, s.org, s.user)) && (
+        <p className="mb-3 text-sm">
+          <Link href={`/app/dienstplan?w=${monday}`} className="underline">
+            {t('Dienstplan des Teams')}
+          </Link>
+        </p>
       )}
       <PlacesProvider places={orgPlaces(s.org)}>
         <DayList days={days} projects={projects} recordMode={employment.recordMode} timeZone={tz} lockedMonths={lockedMonths} today={today} plan={plan} ask corrections={corrections} />

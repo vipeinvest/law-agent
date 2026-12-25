@@ -679,6 +679,7 @@ const dict: Dict = {
   'Nur {time} h Ruhezeit seit dem Vortag (mindestens {min} h).': 'Csak {time} óra pihenő az előző nap óta (legalább {min} óra kell).',
   'Wochenarbeitszeit {time} h überschreitet {max} h.': 'A heti munkaidő {time} óra, ez több a megengedettnél (legfeljebb {max} óra).',
   'Keine durchgehende Wochenendruhe von {time} h (längste Pause {longest} h).': 'Nincs {time} óra folyamatos hétvégi pihenő (a leghosszabb {longest} óra).',
+  'In dieser Woche fehlt eine Ruhezeit von {time} h am Stück mit einem ganzen freien Tag.': 'Ezen a héten hiányzik egy {time} órás, egybefüggő pihenő, amely egy teljes szabadnapot is magában foglal.',
   'Durchschnittliche Wochenarbeitszeit {time} h über 17 Wochen überschreitet {max} h.': 'A heti munkaidő 17 hét átlagában {time} óra, ez több a megengedettnél (legfeljebb {max} óra).',
   'Rufbereitschaft an {n} Tagen im Monat, erlaubt sind {max}.': 'Készenlét ebben a hónapban {n} napon, legfeljebb {max} megengedett.',
   'Rufbereitschaft an {n} Tagen in drei Monaten, erlaubt sind {max}.': 'Készenlét három hónapon belül {n} napon, legfeljebb {max} megengedett.',
@@ -737,5 +738,8 @@ const dict: Dict = {
   'Lohnzettel {month}': 'Bérjegyzék (Lohnzettel), {month}',
   'Jahreslohnzettel {year}': 'Éves bérjegyzék (Jahreslohnzettel), {year}',
   'Zu viele Versuche von diesem Internetanschluss.': 'Túl sok próbálkozás erről az internetkapcsolatról.',
+  'Dienstplan des Teams': 'A csapat beosztása',
+  'Für diese Woche ist noch kein Dienstplan veröffentlicht.': 'Erre a hétre még nincs közzétett beosztás.',
+  'Du': 'Te',
 };
 export default dict;

@@ -143,7 +143,14 @@ body {
   padding-bottom: env(safe-area-inset-bottom);
 }
 
+@page landscape {
+  size: A4 landscape;
+  margin: 10mm;
+}
 @media print {
+  .print-landscape {
+    page: landscape;
+  }
   .no-print {
     display: none !important;
   }

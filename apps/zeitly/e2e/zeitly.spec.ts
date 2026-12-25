@@ -220,7 +220,7 @@ test('roster: manager plans and publishes a shift, employee adopts it as actual 
   await login(page, 'm.behr@steinerfood.com');
   await page.goto('/admin/dienstplan');
   await expect(page.getByRole('heading', { name: /Dienstplan/ })).toBeVisible();
-  await expect(page.getByText('Lukas Brandstätter')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Lukas Brandstätter', exact: true })).toBeVisible();
   await page.goto('/admin/mitarbeiter');
   const href = await page.getByRole('link', { name: 'Lukas Brandstätter', exact: true }).first().getAttribute('href');
   const lukas = { id: href!.split('/admin/mitarbeiter/')[1].split('?')[0] };

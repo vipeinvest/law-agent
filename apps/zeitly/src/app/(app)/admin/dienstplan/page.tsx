@@ -14,9 +14,10 @@ import { isYouth } from '@/domain/youth';
 import { contractOn, contractsBetween } from '@/domain/contract';
 import { orgRules, userEmployment, type UserRow } from '@/lib/org';
 import { addDays, eachDay, isoWeekday, isoWeekKey, toISODate, weekStart } from '@/domain/time';
-import { fmtDate } from '@/lib/format';
+import { fmtDate, fmtDateTime } from '@/lib/format';
 import { PageHeader } from '@/components/ui';
 import { Planner } from './Planner';
+import { PrintPlan } from './PrintPlan';
 import { orgPlaces, startPlace } from '@/lib/places';
 import { PlacesProvider } from '@/components/places';
 
@@ -42,6 +43,10 @@ export default async function RosterPage({ searchParams }: { searchParams: { w?:
     const weeklyMinutes = contracts.length === 1 ? contracts[0].weeklyMinutes : Array.from(eachDay(monday, addDays(monday, 6))).reduce((sum, d) => sum + dailyTargetMinutes(contractOn(emp, d), isoWeekday(d)), 0);
     return { weeklyMinutes: Math.round(weeklyMinutes), targetMode: contracts.some((c) => c.targetMode === 'plan') ? 'plan' : 'contract' };
   };
+
+  const inView = (userId: string) => !department || plan.users.find((u) => u.id === userId)?.department_id === department;
+  // a shift during an approved day off or after the last day of work does not take place
+  const paper = plan.shifts.filter((x) => inView(x.user_id) && !((plan.users.find((u) => u.id === x.user_id)?.employment?.endDate ?? '9999') < x.date) && !plan.absences.some((a) => a.user_id === x.user_id && a.status === 'approved' && !a.half_day && a.date_from <= x.date && a.date_to >= x.date));
 
   return (
     <div>
@@ -75,6 +80,7 @@ export default async function RosterPage({ searchParams }: { searchParams: { w?:
           open={open}
           outdated={plan.outdated}
           drafts={drafts}
+          printable={paper.length > 0}
           projects={projects.map((p) => ({ id: p.id, code: p.code, name: p.name, color: p.color }))}
           templates={templates.map((t) => ({ id: t.id, name: t.name, start: t.start_time, end: t.end_time, breakMinutes: t.break_minutes, location: startPlace(s.org, t.location), color: t.color }))}
           prevWeekCount={plan.prevWeekCount + openBefore.length}
@@ -87,6 +93,17 @@ export default async function RosterPage({ searchParams }: { searchParams: { w?:
           departmentsBudget={canSeeCost ? sumOfBudgets(allDepartments, plan.shifts.map((x) => plan.users.find((u) => u.id === x.user_id)?.department_id ?? null)) : null}
         />
       </PlacesProvider>
+      <PrintPlan
+        company={s.org.name}
+        title={`Dienstplan KW ${Number(isoWeekKey(monday).slice(-2))}, ${fmtDate(monday)} – ${fmtDate(addDays(monday, 6))}`}
+        department={departments.find((d) => d.id === department)?.name ?? null}
+        days={plan.days}
+        users={plan.users}
+        shifts={paper.map((x) => ({ id: x.id, userId: x.user_id, date: x.date, start: x.start_time, end: x.end_time, location: x.location }))}
+        unpublished={paper.some((x) => x.status === 'draft') || plan.outdated.some((x) => inView(x.userId))}
+        printedAt={fmtDateTime(new Date().toISOString(), s.org.time_zone)}
+        places={orgPlaces(s.org)}
+      />
     </div>
   );
 }

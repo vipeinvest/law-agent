@@ -33,6 +33,7 @@ import { isForAdults, isYouth, youthFindings } from './youth';
 import { contractOn } from './contract';
 import { holidayMap, yearsInRange, type Holiday } from './holidays';
 import { ABSENCE_TYPES, absencesOf, balanceOf, dailyTargetMinutes, expandAbsences, isEmployed, workdayOf } from './workday';
+import { freeTimes, hasWeeklyRest, longestFree } from './weekly-rest';
 import {
   addDays,
   compareISODate,
@@ -242,6 +243,8 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary {
   // group entries by work date
   const ownEntries = input.entries.filter((e) => e.userId === userId);
   const { timed, shifts, byDay: shiftsByDay, overlaps, gaps } = groupShifts(ownEntries, rules, (e) => countsAsWork(e, rules));
+  const free = freeTimes(timed);
+  const untimed = new Set(ownEntries.filter((e) => !e.startAt && e.type !== 'oncall').map((e) => e.date));
   const byDate = new Map<ISODate, TimeEntry[]>();
   for (const e of ownEntries) {
     const list = byDate.get(e.date) ?? [];
@@ -462,30 +465,17 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary {
       const ma = Math.max(0, Math.min(nonOT, rules.fullTimeWeeklyMinutes) - weeklyContract);
       mehrarbeitByWeek.set(w.isoWeek, ma);
     }
-    // weekend rest: longest work-free gap within Sat 00:00 .. Mon 24:00 touching Sunday
     const sunday = w.days.find((d) => d.weekday === 7);
-    if (sunday) {
-      const sat = addDays(sunday.date, -1);
-      const monEnd = addDays(sunday.date, 2);
-      const winStart = new Date(localDateTimeToInstant(sat, '00:00', tz)).getTime();
-      const winEnd = new Date(localDateTimeToInstant(monEnd, '00:00', tz)).getTime();
-      const intervals: Array<[number, number]> = [];
-      for (const e of timed) {
-        const s = new Date(e.startAt!).getTime();
-        const en = new Date(e.endAt!).getTime();
-        if (en > winStart && s < winEnd) intervals.push([Math.max(s, winStart), Math.min(en, winEnd)]);
-      }
-      intervals.sort((a, b) => a[0] - b[0]);
-      let cursor = winStart;
-      let maxGap = 0;
-      for (const [s, e] of intervals) {
-        if (s > cursor) maxGap = Math.max(maxGap, s - cursor);
-        cursor = Math.max(cursor, e);
-      }
-      maxGap = Math.max(maxGap, winEnd - cursor);
-      const anyWeekendWork = intervals.length > 0;
-      if (anyWeekendWork && maxGap / 60000 < rules.weeklyRestMinutes && !emp.azgExempt) {
-        w.violations.push(v('WEEKEND_REST_SHORT', 'warn', sunday.date, `Keine durchgehende Wochenendruhe von ${formatMinutes(rules.weeklyRestMinutes)} h (längste Pause ${formatMinutes(Math.round(maxGap / 60000))} h).`, 'ARG §§ 3, 4'));
+    if (sunday && !emp.azgExempt) {
+      if (rules.weekendWork) {
+        if (!hasWeeklyRest(free, addDays(sunday.date, -6), rules.weeklyRestMinutes, tz, untimed))
+          w.violations.push(v('WEEKEND_REST_SHORT', 'warn', sunday.date, `In dieser Woche fehlt eine Ruhezeit von ${formatMinutes(rules.weeklyRestMinutes)} h am Stück mit einem ganzen freien Tag.`, 'ARG § 4'));
+      } else {
+        // weekend rest: longest time without work within Sat 00:00 .. Mon 24:00
+        const [from, to] = [addDays(sunday.date, -1), addDays(sunday.date, 2)].map((d) => new Date(localDateTimeToInstant(d, '00:00', tz)).getTime());
+        const longest = longestFree(free, from, to);
+        if (longest < rules.weeklyRestMinutes)
+          w.violations.push(v('WEEKEND_REST_SHORT', 'warn', sunday.date, `Keine durchgehende Wochenendruhe von ${formatMinutes(rules.weeklyRestMinutes)} h (längste Pause ${formatMinutes(Math.round(longest))} h).`, 'ARG §§ 3, 4'));
       }
     }
   }

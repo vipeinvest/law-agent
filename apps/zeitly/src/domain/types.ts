@@ -67,6 +67,8 @@ export interface OrgRules {
   oncallByQuarter: boolean;
   /** Gastgewerbe: ab 16 Jahren Arbeit bis 23 Uhr und an jedem zweiten Sonntag (KJBG §§ 17, 18). */
   youthHospitality: boolean;
+  /** Arbeit am Wochenende ist für den Betrieb zulässig: geprüft wird die Wochenruhe an beliebigen Tagen (ARG § 4). */
+  weekendWork: boolean;
   /** Gleitzeitperiode in Monaten ab Jänner (AZG § 4b Abs 3). */
   flexPeriodMonths: 1 | 3 | 6 | 12;
   /** Höchstes Guthaben und höchste Zeitschuld, die in die nächste Periode übertragen werden; null = nicht geprüft. */
@@ -103,6 +105,7 @@ export const DEFAULT_RULES: OrgRules = {
   travelCountsAsWork: true,
   oncallByQuarter: false,
   youthHospitality: false,
+  weekendWork: false,
   flexPeriodMonths: 12,
   flexCreditMinutes: null,
   flexDebtMinutes: null,

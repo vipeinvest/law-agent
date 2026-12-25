@@ -122,3 +122,40 @@ describe('average over 17 weeks', () => {
     expect(avg(entries)).toEqual([]);
   });
 });
+
+describe('weekly rest where weekend work is allowed (ARG § 4)', () => {
+  const rules = { ...DEFAULT_RULES, weekendWork: true };
+  const days = (list: string[], times = '10:00-18:00') => list.map((d) => shift(`2026-11-${d}`, times, 30));
+  const rest = (entries: TimeEntry[]) => problems(month(entries, 11, { rules })).filter((x) => x.includes('REST'));
+
+  it('may lie on any days of the week, with one whole day off', () => {
+    // Monday the 9th and Tuesday off, work until Sunday
+    const week = days(['11', '12', '13', '14', '15']);
+    expect(rest(week)).toEqual([]);
+    expect(problems(month(week))).toContain('2026-11-15 WEEKEND_REST_SHORT');
+  });
+  it('is missing with seven days of work, and when no whole day is free', () => {
+    const all = ['09', '10', '11', '12', '13', '14', '15', '16'];
+    expect(rest([...days(['08']), ...days(all)])).toEqual(['2026-11-15 WEEKEND_REST_SHORT']);
+    // Wednesday off, but only from 22:00 to 08:00 on Thursday: 34 hours
+    expect(rest([...days(['08', '09', '10']), shift('2026-11-10', '19:00-22:00'), shift('2026-11-12', '08:00-14:00'), ...days(['13', '14', '15', '16'])])).toEqual(['2026-11-15 WEEKEND_REST_SHORT']);
+  });
+  it('needs a day without work also where only hours are recorded', () => {
+    const hours = (list: string[]) => list.map((d) => ({ ...shift(`2026-11-${d}`, '08:00-16:00'), startAt: null, endAt: null, durationMinutes: 480 }));
+    expect(rest(hours(['09', '10', '11', '12', '13', '14', '15']))).toEqual(['2026-11-15 WEEKEND_REST_SHORT']);
+    expect(rest(hours(['09', '10', '11', '12', '13', '14']))).toEqual([]);
+  });
+  it('across Sunday night counts for one of the two weeks', () => {
+    // off from Saturday evening to Tuesday morning, then work to the end of the next week
+    const before = days(['02', '03', '04', '05', '06', '07']);
+    const after = days(['10', '11', '12', '13', '14', '15', '16']);
+    expect(rest([...before, ...after])).toEqual(['2026-11-15 WEEKEND_REST_SHORT']);
+    // with a day off in the first week as well there is one for each
+    expect(rest([...before.filter((e) => e.date !== '2026-11-04'), ...after])).toEqual([]);
+    // two rests for three weeks are one too few
+    const daily = Array.from({ length: 43 }, (_, i) => addDays('2026-10-19', i)).filter((d) => !['2026-10-21', '2026-10-28', '2026-11-08', '2026-11-09', '2026-11-15', '2026-11-16', '2026-11-25'].includes(d));
+    expect(rest(daily.map((d) => shift(d, '10:00-18:00', 30)))).toEqual(['2026-11-22 WEEKEND_REST_SHORT']);
+    // and a rest of 72 hours is enough for both
+    expect(rest([...before.filter((e) => e.date !== '2026-11-07'), ...after])).toEqual([]);
+  });
+});

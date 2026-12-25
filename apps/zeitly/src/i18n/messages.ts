@@ -137,6 +137,7 @@ export const MESSAGES: string[] = [
   'Nur {time} h Ruhezeit seit dem Vortag (mindestens {min} h).',
   'Wochenarbeitszeit {time} h überschreitet {max} h.',
   'Keine durchgehende Wochenendruhe von {time} h (längste Pause {longest} h).',
+  'In dieser Woche fehlt eine Ruhezeit von {time} h am Stück mit einem ganzen freien Tag.',
   'Durchschnittliche Wochenarbeitszeit {time} h über 17 Wochen überschreitet {max} h.',
   'Rufbereitschaft an {n} Tagen im Monat, erlaubt sind {max}.',
   'Rufbereitschaft an {n} Tagen in drei Monaten, erlaubt sind {max}.',

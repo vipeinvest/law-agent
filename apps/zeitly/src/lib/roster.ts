@@ -166,7 +166,8 @@ export async function checkWeek(db: DbClient, s: Session, monday: string): Promi
   const { org } = s;
   const rules = orgRules(org);
   const sunday = addDays(monday, 6);
-  const shifts = await listShifts(db, org.id, addDays(monday, -7), addDays(sunday, 7));
+  // three weeks before: a rest across Sunday may already belong to an earlier week
+  const shifts = await listShifts(db, org.id, addDays(monday, -21), addDays(sunday, 7));
   const users = await plannedPeople(db, s);
   const approvedAbsences = await listOrgAbsences(db, org.id, monday, sunday, 'approved');
   const wishes = await listAvailability(db, org.id, users.map((u) => u.id), monday, addDays(sunday, 1));

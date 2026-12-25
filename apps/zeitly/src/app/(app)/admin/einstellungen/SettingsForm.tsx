@@ -201,6 +201,10 @@ export function SettingsForm({ org, rules, theme, codes, defaultCodes, loginUrl 
               <span>Der Kollektivvertrag erlaubt Rufbereitschaft an 30 Tagen in drei Monaten (AZG § 20a). Sonst warnt Fairhours ab dem 11. Tag im Monat.</span>
             </label>
             <label className="flex items-start gap-2">
+              <input type="checkbox" className="mt-1" checked={r.weekendWork} onChange={(e) => setR({ ...r, weekendWork: e.target.checked })} />
+              <span>Arbeit am Wochenende ist im Betrieb erlaubt, etwa im Gastgewerbe, im Handel oder in der Pflege. Fairhours prüft dann 36 Stunden Ruhe an beliebigen Tagen der Woche, ein ganzer freier Tag eingeschlossen (ARG § 4). Sonst muss die Ruhe am Wochenende liegen. Kürzere Ruhe mit Ausgleich in Schichtplänen (ARG § 5) meldet Fairhours weiterhin.</span>
+            </label>
+            <label className="flex items-start gap-2">
               <input type="checkbox" className="mt-1" checked={r.youthHospitality} onChange={(e) => setR({ ...r, youthHospitality: e.target.checked })} />
               <span>Gastgewerbe: Unter 18 ist ab 16 Jahren Arbeit bis 23 Uhr und an jedem zweiten Sonntag erlaubt (KJBG §§ 17, 18). Sonst warnt Fairhours ab 20 Uhr und an jedem Sonn- und Feiertag.</span>
             </label>

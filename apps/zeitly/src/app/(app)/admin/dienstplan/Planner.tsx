@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import clsx from 'clsx';
-import { Copy, CopyPlus, Euro, Plus, Send, Trash2, X } from 'lucide-react';
+import { Copy, CopyPlus, Euro, Plus, Printer, Send, Trash2, X } from 'lucide-react';
 import { Badge, Field, SeverityBadge, Spinner } from '@/components/ui';
 import { availabilityFor, availabilityOn, type Availability } from '@/domain/availability';
 import { AvailabilityEditor } from '@/components/AvailabilityEditor';
@@ -60,6 +60,8 @@ interface Props {
   outdated: Outdated[];
   /** changes employees do not know yet */
   drafts: number;
+  /** There is something to put on paper for this department. */
+  printable: boolean;
   projects: Array<{ id: string; code: string; name: string; color: string | null }>;
   templates: Template[];
   prevWeekCount: number;
@@ -88,7 +90,7 @@ function net(s: { start: string; end: string; breakMinutes: number }): number {
   return Math.max(0, g - s.breakMinutes);
 }
 
-export function Planner({ monday, days, today, departments, department, users: everybody, shifts, open: allOpen, outdated, drafts, projects, templates, prevWeekCount, absences, availability, replace, canSeeCost, costs, budgetWeekly, departmentsBudget }: Props) {
+export function Planner({ monday, days, today, departments, department, users: everybody, shifts, open: allOpen, outdated, drafts, printable, projects, templates, prevWeekCount, absences, availability, replace, canSeeCost, costs, budgetWeekly, departmentsBudget }: Props) {
   const router = useRouter();
   const places = usePlaces();
   const [editing, setEditing] = useState<(Partial<Shift> & { removed?: boolean; /** of a shift without a person */ departmentId?: string | null; /** '' while a new number is typed */ count?: number | ''; /** more days of the week for a new shift */ also?: string[] }) | null>(null);
@@ -240,6 +242,9 @@ export function Planner({ monday, days, today, departments, department, users: e
         </button>
         <button className="btn-primary btn-sm" onClick={() => publish(false)} disabled={busy !== null || drafts === 0} data-testid="publish-week">
           {busy === 'publish' ? <Spinner /> : <Send className="w-4 h-4" />} Veröffentlichen & informieren
+        </button>
+        <button className="btn-ghost btn-sm border border-line" onClick={() => window.print()} disabled={!printable}>
+          <Printer className="w-4 h-4" /> Drucken
         </button>
         <div className="ml-auto flex flex-wrap gap-1 items-center text-xs">
           <span className="text-muted mr-1">Vorlagen:</span>
@@ -521,7 +526,7 @@ export function Planner({ monday, days, today, departments, department, users: e
         </table>
       </div>
       <p className="text-xs text-muted">
-        <Euro className="w-3 h-3 inline" /> Kosten und Budget sehen nur Admin und Inhaber, der Kostensatz steht in den Stammdaten der Person. Abwesenheiten erscheinen blau im Plan, Verfügbarkeiten strichliert. Ein Klick auf den Namen zeigt sie und trägt neue ein. <Badge tone="amber">Entwurf</Badge> nur für Vorgesetzte sichtbar · <Badge tone="brand">veröffentlicht</Badge> Mitarbeiter:innen sehen den Plan in der App und per Mail · ✓ als Ist übernommen. Vor dem Veröffentlichen prüft Fairhours 12 h/60 h, Pausen, 11 h Ruhezeit und Wochenendruhe (AZG §§ 9, 11, 12; ARG § 3).
+        <Euro className="w-3 h-3 inline" /> Kosten und Budget sehen nur Admin und Inhaber, der Kostensatz steht in den Stammdaten der Person. Abwesenheiten erscheinen blau im Plan, Verfügbarkeiten strichliert. Ein Klick auf den Namen zeigt sie und trägt neue ein. <Badge tone="amber">Entwurf</Badge> nur für Vorgesetzte sichtbar · <Badge tone="brand">veröffentlicht</Badge> Mitarbeiter:innen sehen den Plan in der App und per Mail · ✓ als Ist übernommen. Vor dem Veröffentlichen prüft Fairhours 12 h/60 h, Pausen, 11 h Ruhezeit und die wöchentliche Ruhe (AZG §§ 9, 11, 12; ARG §§ 3, 4).
       </p>
 
       {editing && (
