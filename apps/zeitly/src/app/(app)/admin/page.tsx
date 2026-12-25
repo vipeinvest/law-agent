@@ -15,6 +15,7 @@ import { monthDue, prevMonth } from '@/lib/period';
 import { balanceOf } from '@/domain/workday';
 import { isForgotten, missingOf, openRequests } from '@/lib/open-points';
 import { openAccess } from '@/lib/access';
+import { teleworkWithoutAgreement } from '@/lib/telework';
 import { retentionDue } from '@/lib/maintenance';
 import { todayBoard, type ClockNow } from '@/lib/today';
 import { StartSteps } from './StartSteps';
@@ -50,6 +51,7 @@ export default async function AdminHome({ searchParams }: { searchParams: { m?: 
   const gaps = data.employees.filter((e) => !isLockedStatus(e.period?.status)).map((e) => ({ user: e.user, days: missingOf(e, requests, timers.find((t) => t.user_id === e.user.id)) })).filter((g) => g.days.length);
   const unfilled = isCurrent && canAct ? await unfilledShifts(db, s) : [];
   const stillIn = isCurrent && hasRole(s.user, 'admin') ? (await openAccess(db, s.org, today)).filter((u) => u.id !== s.user.id && (u.role !== 'owner' || s.user.role === 'owner')) : [];
+  const unagreed = isCurrent && hasRole(s.user, 'admin') ? await teleworkWithoutAgreement(db, s.org.id, today) : [];
   const expired = isCurrent && hasRole(s.user, 'owner') ? await retentionDue(db, s.org.id) : null;
   const [py, pm] = prevMonth(year, month);
   const [ny, nm] = month === 12 ? [year + 1, 1] : [year, month + 1];
@@ -148,6 +150,22 @@ export default async function AdminHome({ searchParams }: { searchParams: { m?: 
               Fairhours kann das von selbst erledigen: <Link href="/admin/einstellungen#zugang" className="underline">Einstellungen</Link>.
             </p>
           )}
+        </Card>
+      )}
+
+      {unagreed.length > 0 && (
+        <Card title="Telearbeit ohne Vereinbarung" className="mb-4">
+          <ul className="divide-y divide-line text-sm" data-testid="telework">
+            {unagreed.map((u) => (
+              <li key={u.id} className="py-2">
+                <Link href={`/admin/mitarbeiter/${u.id}?tab=stammdaten`} className="font-medium hover:underline">
+                  {u.name}
+                </Link>{' '}
+                <span className="text-muted">· {u.days} Tage in den letzten 90 Tagen</span>
+              </li>
+            ))}
+          </ul>
+          <p className="text-xs text-muted mt-2">Regelmäßige Telearbeit braucht eine schriftliche Vereinbarung (§ 2h AVRAG). Liegt sie vor, in den Stammdaten der Person ankreuzen.</p>
         </Card>
       )}
 
