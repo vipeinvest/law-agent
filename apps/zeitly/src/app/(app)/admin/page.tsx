@@ -86,11 +86,11 @@ export default async function AdminHome({ searchParams }: { searchParams: { m?: 
                     {fmtDate(x.date, { weekday: true, year: false })} {x.start}–{x.end}
                   </span>{' '}
                   <span className="text-muted">
-                    · {placeLabel(x.location)} · {x.person} ({x.away}){x.asked > 0 && ` · ${x.asked} gefragt${x.declined ? `, ${x.declined} abgesagt` : ''}`}
+                    · {placeLabel(x.location)} · {x.person ? `${x.person} (${x.away})` : 'noch niemand eingeteilt'}{x.asked > 0 && ` · ${x.asked} gefragt${x.declined ? `, ${x.declined} abgesagt` : ''}`}
                   </span>
                 </span>
                 <Link href={`/admin/dienstplan?w=${weekStart(x.date)}&ersatz=${x.id}`} className="btn-secondary btn-sm">
-                  Ersatz finden
+                  {x.person ? 'Ersatz finden' : 'Jemanden finden'}
                 </Link>
               </li>
             ))}

@@ -1925,6 +1925,38 @@ test('roster on a phone: one day of the week at a time', async ({ browser }) => 
   await owner.close();
 });
 
+test('open shift: planned without a person, somebody is found and the plan knows it', async ({ browser }) => {
+  const owner = await ownerContext(browser, { width: 1200, height: 900 });
+  const name = `Olaf Offen ${Date.now() % 1e6}`;
+  await createPerson(browser, name, { startDate: '2025-12-01' });
+  const page = await owner.newPage();
+  await page.goto('/admin/dienstplan?w=2027-03-01');
+  await page.waitForLoadState('networkidle');
+  const row = page.getByTestId('open-shifts');
+  await row.getByRole('button', { name: 'Offene Schicht hinzufügen: 4.3.' }).click();
+  const sheet = page.getByRole('dialog', { name: 'Offene Schicht planen' });
+  await sheet.getByLabel('Beginn').fill('10:00');
+  await sheet.getByLabel('Ende').fill('14:00');
+  await sheet.getByLabel('Personen').fill('2');
+  await sheet.getByRole('button', { name: 'Speichern' }).click();
+  await expect(row.getByRole('button', { name: /10:00–14:00/ })).toHaveCount(2);
+  await expect(page.getByText(/· 2 offen/)).toBeVisible();
+  await row.getByRole('button', { name: /10:00–14:00/ }).first().click();
+  await page.getByRole('dialog', { name: 'Offene Schicht' }).getByRole('button', { name: 'Jemanden finden' }).click();
+  await page.getByRole('dialog', { name: 'Wer übernimmt die Schicht?' }).getByRole('button', { name: `${name} einteilen` }).click();
+  await expect(page.getByText(`${name} übernimmt die Schicht.`)).toBeVisible();
+  await expect(page.getByRole('row', { name: new RegExp(name) }).getByRole('button', { name: /10:00–14:00/ })).toBeVisible();
+  await expect(row.getByRole('button', { name: /10:00–14:00/ })).toHaveCount(1);
+  // the other one is not needed any more; on a phone the strip says that it is missing
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.getByRole('group', { name: 'Tag' }).getByRole('button', { name: 'Do 4.3., 1 im Dienst, 1 offen' }).click();
+  await row.getByRole('button', { name: /10:00–14:00/ }).click();
+  await page.getByRole('button', { name: 'Schicht entfernen' }).click();
+  await expect(row.getByRole('button', { name: /10:00–14:00/ })).toHaveCount(0);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await owner.close();
+});
+
 async function readText(bytes: Buffer): Promise<{ pages: string[] }> {
   const { extractText } = await import('unpdf');
   return { pages: (await extractText(new Uint8Array(bytes), { mergePages: false })).text };

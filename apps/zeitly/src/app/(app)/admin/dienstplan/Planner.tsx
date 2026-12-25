@@ -15,6 +15,7 @@ import { parseEuro } from '@/domain/costs';
 import { addDays } from '@/domain/time';
 import { PlaceSelect, usePlaces } from '@/components/places';
 import type { EntryLocation } from '@/domain/types';
+import type { OpenShift } from '@/lib/replacement';
 
 interface Shift {
   id: string;
@@ -54,6 +55,8 @@ interface Props {
   department: string | null;
   users: Array<{ id: string; name: string; departmentId: string | null; weeklyMinutes: number; targetMode: string }>;
   shifts: Shift[];
+  /** nobody has these yet */
+  open: OpenShift[];
   outdated: Outdated[];
   /** changes employees do not know yet */
   drafts: number;
@@ -85,10 +88,10 @@ function net(s: { start: string; end: string; breakMinutes: number }): number {
   return Math.max(0, g - s.breakMinutes);
 }
 
-export function Planner({ monday, days, today, departments, department, users: everybody, shifts, outdated, drafts, projects, templates, prevWeekCount, absences, availability, replace, canSeeCost, costs, budgetWeekly, departmentsBudget }: Props) {
+export function Planner({ monday, days, today, departments, department, users: everybody, shifts, open: allOpen, outdated, drafts, projects, templates, prevWeekCount, absences, availability, replace, canSeeCost, costs, budgetWeekly, departmentsBudget }: Props) {
   const router = useRouter();
   const places = usePlaces();
-  const [editing, setEditing] = useState<(Partial<Shift> & { removed?: boolean }) | null>(null);
+  const [editing, setEditing] = useState<(Partial<Shift> & { removed?: boolean; /** of a shift without a person */ departmentId?: string | null; count?: number }) | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string; retry?: () => void } | null>(null);
   const [checks, setChecks] = useState<Array<{ userId: string; userName: string; violations: Array<{ code: string; severity: 'error' | 'warn' | 'info'; date: string; message: string; legalRef: string }> }> | null>(null);
@@ -101,6 +104,7 @@ export function Planner({ monday, days, today, departments, department, users: e
   const [shownDay, setShownDay] = useState(Math.max(0, days.indexOf(today)));
   const [newTpl, setNewTpl] = useState<Partial<Template> | null>(null);
   const users = useMemo(() => everybody.filter((u) => !department || u.departmentId === department), [everybody, department]);
+  const open = allOpen.filter((x) => !department || x.departmentId === department);
   const ofDepartment = (id: string | null) => shifts.filter((x) => !id || everybody.some((u) => u.id === x.userId && u.departmentId === id));
   const totals = useMemo(() => Object.fromEntries(users.map((u) => [u.id, shifts.filter((s) => s.userId === u.id).reduce((a, s) => a + net(s), 0)])), [users, shifts]);
   const labor = summarizeLaborPlan(ofDepartment(department), costs, department ? departments.find((d) => d.id === department)?.weeklyBudget : (budgetWeekly ?? departmentsBudget));
@@ -129,6 +133,9 @@ export function Planner({ monday, days, today, departments, department, users: e
     setNewTpl(template);
   }
 
+  /** What a new shift starts with. */
+  const fromTemplate = (date: string) => ({ date, start: templates[0]?.start ?? '08:00', end: templates[0]?.end ?? '16:30', breakMinutes: templates[0]?.breakMinutes ?? 30, location: templates[0]?.location ?? places.standard });
+
   async function post(body: Record<string, unknown>) {
     setBusy(String(body.action));
     setMsg(null);
@@ -142,16 +149,17 @@ export function Planner({ monday, days, today, departments, department, users: e
     return d;
   }
   async function save() {
-    if (!editing?.userId) return;
+    if (!editing) return;
     if (!editing.date || !editing.start || !editing.end) return setMsg({ ok: false, text: 'Bitte Datum, Beginn und Ende angeben.' });
-    const d = await post({ action: 'upsert', shift: { id: editing.id, userId: editing.userId, date: editing.date, start: editing.start, end: editing.end, breakMinutes: Number(editing.breakMinutes ?? 30), location: editing.location ?? places.standard, projectId: editing.projectId ?? null, note: editing.note ?? null } });
+    const shift = { id: editing.id, date: editing.date, start: editing.start, end: editing.end, breakMinutes: Number(editing.breakMinutes ?? 30), location: editing.location ?? places.standard, projectId: editing.projectId ?? null, note: editing.note ?? null };
+    const d = await post(editing.userId ? { action: 'upsert', shift: { ...shift, userId: editing.userId } } : { action: 'open', shift: { ...shift, departmentId: editing.departmentId ?? null, count: editing.count ?? 1 } });
     if (d) {
       setEditing(null);
       router.refresh();
     }
   }
   async function remove(id: string) {
-    const d = await post({ action: 'delete', id });
+    const d = await post({ action: editing?.userId ? 'delete' : 'open_delete', id });
     if (d) {
       setEditing(null);
       if (d.pending) setMsg({ ok: true, text: 'Schicht entfernt. Sie bleibt für die Person sichtbar, bis du die Woche veröffentlichst; dann wird sie informiert.' });
@@ -179,7 +187,7 @@ export function Planner({ monday, days, today, departments, department, users: e
       setMsg({ ok: false, text: `Noch nicht veröffentlicht: ${illegal ? 'Der Plan verletzt gesetzliche Grenzen' : 'Es gibt offene Hinweise'} (siehe Prüfung). Korrigieren oder bewusst „trotzdem veröffentlichen“.` });
       return;
     }
-    setMsg({ ok: true, text: `${d.published} Schichten veröffentlicht${d.removed ? `, ${d.removed} entfernt` : ''}. ${d.notSent.length ? `Die E-Mail an ${d.notSent.join(', ')} konnte nicht gesendet werden, bitte selbst Bescheid geben.` : d.published + d.removed ? 'Wer betroffen ist, wurde per Mail informiert.' : ''}${lockedHint(d.locked)}${d.noAddress?.length ? ` Ohne E-Mail-Adresse, bitte Bescheid geben oder auf die Stempeluhr am Tablet verweisen: ${d.noAddress.join(', ')}.` : ''}${d.foreign ? ` ${d.foreign} ausgelassen, weil ein anderes Team beteiligt ist. Das kann ein Admin veröffentlichen.` : ''}` });
+    setMsg({ ok: true, text: `${d.published} Schichten veröffentlicht${d.removed ? `, ${d.removed} entfernt` : ''}. ${d.notSent.length ? `Die E-Mail an ${d.notSent.join(', ')} konnte nicht gesendet werden, bitte selbst Bescheid geben.` : d.published + d.removed ? 'Wer betroffen ist, wurde per Mail informiert.' : ''}${allOpen.length ? ` Noch offen: ${allOpen.length === 1 ? 'eine Schicht' : `${allOpen.length} Schichten`} ohne Person.` : ''}${lockedHint(d.locked)}${d.noAddress?.length ? ` Ohne E-Mail-Adresse, bitte Bescheid geben oder auf die Stempeluhr am Tablet verweisen: ${d.noAddress.join(', ')}.` : ''}${d.foreign ? ` ${d.foreign} ausgelassen, weil ein anderes Team beteiligt ist. Das kann ein Admin veröffentlichen.` : ''}` });
     setChecks(null);
     router.refresh();
   }
@@ -347,11 +355,15 @@ export function Planner({ monday, days, today, departments, department, users: e
       <div role="group" aria-label="Tag" className="grid grid-cols-7 gap-1 sm:hidden">
         {days.map((d, i) => {
           const planned = users.filter((u) => shifts.some((x) => x.userId === u.id && x.date === d)).length;
+          const missing = open.filter((x) => x.date === d).length;
           return (
-            <button key={d} aria-pressed={i === shownDay} aria-label={`${WEEKDAYS_SHORT[i]} ${fmtDate(d, { year: false })}, ${planned} im Dienst`} onClick={() => setShownDay(i)} className={clsx('rounded-lg border py-1.5 text-center leading-tight tabular-nums', i === shownDay ? 'bg-brand text-brand-fg border-brand' : 'bg-white border-line', d === today && i !== shownDay && 'text-brand font-semibold')}>
+            <button key={d} aria-pressed={i === shownDay} aria-label={`${WEEKDAYS_SHORT[i]} ${fmtDate(d, { year: false })}, ${planned} im Dienst${missing ? `, ${missing} offen` : ''}`} onClick={() => setShownDay(i)} className={clsx('rounded-lg border py-1.5 text-center leading-tight tabular-nums', i === shownDay ? 'bg-brand text-brand-fg border-brand' : 'bg-white border-line', d === today && i !== shownDay && 'text-brand font-semibold')}>
               <span className="block text-xs">{WEEKDAYS_SHORT[i]}</span>
               <span className="block font-semibold">{Number(d.slice(8))}</span>
-              <span className="block text-xs">{planned || '–'}</span>
+              <span className="block text-xs">
+                {planned || '–'}
+                {missing > 0 && <span className={clsx('font-semibold', i !== shownDay && 'text-red-700')}> +{missing}</span>}
+              </span>
             </button>
           );
         })}
@@ -370,6 +382,34 @@ export function Planner({ monday, days, today, departments, department, users: e
             </tr>
           </thead>
           <tbody>
+            <tr data-testid="open-shifts">
+              <td>
+                <div className="font-medium">Offene Schichten</div>
+                <div className="text-xs text-muted">noch niemand eingeteilt</div>
+              </td>
+              {days.map((d, i) => (
+                <td key={d} className={clsx('align-top p-1', d < today && 'bg-gray-50/60', i !== shownDay && 'max-sm:hidden')}>
+                  <div className="space-y-1 min-h-[44px]">
+                    {open
+                      .filter((x) => x.date === d)
+                      .map((x) => (
+                        <button key={x.id} onClick={() => edit({ ...x })} className="w-full text-left rounded-lg px-2 py-1 text-xs border border-dashed border-red-400 bg-white text-red-800">
+                          <div className="font-semibold tabular-nums">
+                            {x.start}–{x.end}
+                          </div>
+                          <div>
+                            {[!department && departments.find((k) => k.id === x.departmentId)?.name, placeLabel(x.location), x.asked > 0 && `${x.asked} gefragt${x.declined ? `, ${x.declined} abgesagt` : ''}`].filter(Boolean).join(' · ')}
+                          </div>
+                        </button>
+                      ))}
+                    <button className="w-full rounded-lg border border-dashed border-line text-muted text-xs py-1 max-sm:py-2.5 hover:bg-black/5" onClick={() => edit({ ...fromTemplate(d), departmentId: department, count: 1 })} aria-label={`Offene Schicht hinzufügen: ${fmtDate(d, { year: false })}`}>
+                      <Plus className="w-3 h-3 inline" />
+                    </button>
+                  </div>
+                </td>
+              ))}
+              <td className="text-right tabular-nums font-medium">{fmtH(open.reduce((sum, x) => sum + net(x), 0))}</td>
+            </tr>
             {users.map((u) => (
               <tr key={u.id}>
                 <td className="[overflow-wrap:anywhere] hyphens-auto">
@@ -422,7 +462,7 @@ export function Planner({ monday, days, today, departments, department, users: e
                             <div>{s.removed ? 'entfällt' : 'verschoben'}</div>
                           </button>
                         ))}
-                        <button className="w-full rounded-lg border border-dashed border-line text-muted text-xs py-1 max-sm:py-2.5 hover:bg-black/5" onClick={() => edit({ userId: u.id, date: d, start: templates[0]?.start ?? '08:00', end: templates[0]?.end ?? '16:30', breakMinutes: templates[0]?.breakMinutes ?? 30, location: templates[0]?.location ?? places.standard })} aria-label={`Schicht hinzufügen: ${u.name}, ${fmtDate(d, { year: false })}`}>
+                        <button className="w-full rounded-lg border border-dashed border-line text-muted text-xs py-1 max-sm:py-2.5 hover:bg-black/5" onClick={() => edit({ ...fromTemplate(d), userId: u.id })} aria-label={`Schicht hinzufügen: ${u.name}, ${fmtDate(d, { year: false })}`}>
                           <Plus className="w-3 h-3 inline" />
                         </button>
                       </div>
@@ -443,7 +483,7 @@ export function Planner({ monday, days, today, departments, department, users: e
       </p>
 
       {editing && (
-        <Sheet title={`${editing.removed ? 'Entfernte Schicht' : editing.id ? 'Schicht bearbeiten' : 'Schicht planen'} · ${users.find((u) => u.id === editing.userId)?.name}`} onClose={() => edit(null)}>
+        <Sheet title={`${editing.userId ? `${editing.removed ? 'Entfernte Schicht' : editing.id ? 'Schicht bearbeiten' : 'Schicht planen'} · ${users.find((u) => u.id === editing.userId)?.name}` : editing.id ? 'Offene Schicht' : 'Offene Schicht planen'}`} onClose={() => edit(null)}>
           <div className="space-y-3">
             {templates.length > 0 && (
               <div className="flex flex-wrap gap-1">
@@ -485,10 +525,31 @@ export function Planner({ monday, days, today, departments, department, users: e
                 </Field>
               </div>
             </div>
+            {!editing.userId && (
+              <div className="grid grid-cols-2 gap-2">
+                {!editing.id && (
+                  <Field label="Personen" htmlFor="ps-count">
+                    <input id="ps-count" type="number" min={1} max={20} className="input" value={editing.count ?? 1} onChange={(e) => setEditing({ ...editing, count: Math.min(20, Math.max(1, Math.round(Number(e.target.value)) || 1)) })} />
+                  </Field>
+                )}
+                {departments.length > 0 && (
+                  <Field label="Abteilung" htmlFor="ps-dep">
+                    <select id="ps-dep" className="input" value={editing.departmentId ?? ''} onChange={(e) => setEditing({ ...editing, departmentId: e.target.value || null })}>
+                      <option value="">Alle</option>
+                      {departments.map((d) => (
+                        <option key={d.id} value={d.id}>
+                          {d.name}
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+                )}
+              </div>
+            )}
             <Field label="Notiz" htmlFor="ps-note">
               <input id="ps-note" className="input" value={editing.note ?? ''} onChange={(e) => setEditing({ ...editing, note: e.target.value })} placeholder="optional, z. B. Messe Wien" />
             </Field>
-            <p className="text-xs text-muted">Netto {fmtH(net({ start: editing.start ?? '00:00', end: editing.end ?? '00:00', breakMinutes: Number(editing.breakMinutes ?? 0) }))} · {editing.removed || editing.changed || editing.status === 'published' ? 'Änderungen sieht die Person erst, wenn die Woche wieder veröffentlicht wird.' : 'Nach dem Speichern ist die Schicht ein Entwurf, bis die Woche veröffentlicht wird.'}</p>
+            <p className="text-xs text-muted">Netto {fmtH(net({ start: editing.start ?? '00:00', end: editing.end ?? '00:00', breakMinutes: Number(editing.breakMinutes ?? 0) }))} · {!editing.userId ? 'Offene Schichten sehen nur Vorgesetzte und die Personen, die du fragst.' : editing.removed || editing.changed || editing.status === 'published' ? 'Änderungen sieht die Person erst, wenn die Woche wieder veröffentlicht wird.' : 'Nach dem Speichern ist die Schicht ein Entwurf, bis die Woche veröffentlicht wird.'}</p>
             {editing.id && !editing.removed && !editing.adopted && (editing.date ?? '') >= addDays(today, -1) && (
               <button
                 className="btn-secondary w-full"
@@ -498,7 +559,7 @@ export function Planner({ monday, days, today, departments, department, users: e
                 }}
                 disabled={busy !== null}
               >
-                Ersatz finden
+                {editing.userId ? 'Ersatz finden' : 'Jemanden finden'}
               </button>
             )}
             {msg && !msg.ok && <p role="alert" className="text-sm text-red-700">{msg.text}</p>}

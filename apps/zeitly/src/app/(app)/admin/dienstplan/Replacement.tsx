@@ -115,15 +115,14 @@ export function Replacement({ shiftId, onClose }: { shiftId: string; onClose: (d
 
   return (
     <Sheet
-      title="Ersatz finden"
+      title={sh && !sh.person ? 'Wer übernimmt die Schicht?' : 'Ersatz finden'}
       onClose={() => onClose()}
       subtitle={
         sh && (
           <>
             {fmtDateLong(sh.date)}, {sh.start}–{sh.end} · {placeLabel(sh.location)}
             <br />
-            bisher {sh.person}
-            {sh.away && ` (${sh.away})`}
+            {sh.person ? `bisher ${sh.person}${sh.away ? ` (${sh.away})` : ''}` : 'noch niemand eingeteilt'}
           </>
         )
       }
@@ -167,7 +166,7 @@ export function Replacement({ shiftId, onClose }: { shiftId: string; onClose: (d
               )}
               <p className="text-xs text-muted mt-3">
                 Geprüft sind die Höchstarbeitszeit am Tag und in der Woche, Pausen und Ruhezeiten, nicht aber der Durchschnitt über 17 Wochen und Sonderregeln wie Kollektivvertrag, Jugend- oder Mutterschutz. Innerhalb von zwei Wochen vor der Schicht braucht eine Änderung in der Regel das Einverständnis der Person (§ 19c AZG).
-                {!sh!.known && ' Die Schicht ist noch nicht veröffentlicht. „Einteilen“ ändert nur den Entwurf.'}
+                {!sh!.known && ' Die Schicht ist noch nicht veröffentlicht. „Einteilen“ ändert nur den Entwurf. Wer auf eine Anfrage zusagt, hat sie sofort im Plan.'}
               </p>
             </>
           )

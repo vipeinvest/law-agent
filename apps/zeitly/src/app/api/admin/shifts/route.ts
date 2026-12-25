@@ -3,6 +3,7 @@ import { getDb } from '@/db/client';
 import { apiSession, clientIp } from '@/lib/auth';
 import { handler, json, parseBody, unauthorized } from '@/lib/api';
 import { checkWeek, copyWeek, deleteShift, publishWeek, shiftSchema, upsertShift } from '@/lib/roster';
+import { deleteOpenShift, openShiftSchema, saveOpenShift } from '@/lib/open-shifts';
 import { askForShift, assignShift, findReplacement, withdrawOffers } from '@/lib/replacement';
 import { placeSchema } from '@/domain/places';
 import { placeFor } from '@/lib/places';
@@ -12,6 +13,8 @@ export const dynamic = 'force-dynamic';
 const actionSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('upsert'), shift: shiftSchema }),
   z.object({ action: z.literal('delete'), id: z.string().uuid() }),
+  z.object({ action: z.literal('open'), shift: openShiftSchema }),
+  z.object({ action: z.literal('open_delete'), id: z.string().uuid() }),
   z.object({ action: z.literal('copy'), fromMonday: z.string(), toMonday: z.string(), userIds: z.array(z.string().uuid()).optional(), onHolidays: z.boolean().default(false) }),
   z.object({ action: z.literal('check'), monday: z.string() }),
   z.object({ action: z.literal('publish'), monday: z.string(), force: z.boolean().default(false), notify: z.boolean().default(true) }),
@@ -34,6 +37,11 @@ export const POST = handler(async (req) => {
       return json({ shift: await upsertShift(db, s, actor, b.shift) });
     case 'delete':
       return json(await deleteShift(db, s, actor, b.id));
+    case 'open':
+      return json(await saveOpenShift(db, s, actor, b.shift));
+    case 'open_delete':
+      await deleteOpenShift(db, s, actor, b.id);
+      return json({ ok: true });
     case 'copy':
       return json(await copyWeek(db, s, actor, b.fromMonday, b.toMonday, { userIds: b.userIds, onHolidays: b.onHolidays }));
     case 'check':

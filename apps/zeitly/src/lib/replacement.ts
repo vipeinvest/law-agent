@@ -11,20 +11,21 @@ import { hasRole, type Session } from './auth';
 import { listAvailability } from './availability';
 import { env } from './env';
 import { ABSENCE_LABELS, availabilityText, fmtDate, fmtDateLong, placeLabel } from './format';
-import { inTx, lockedMonths, lockUsers, withUserLock } from './locks';
+import { inTx, lockedMonths, lockUsers } from './locks';
 import { escapeHtml, layout, sendMail } from './mail';
 import { orgRules, userEmployment, type OrgRow, type UserRow } from './org';
 import { isForgotten } from './open-points';
 import { listEntriesOf, listOrgAbsences, toEntry, visibleUsers, type AbsenceRow, type EntryRow, type TimerRow } from './repo';
 import { listPublishedShifts, listShifts, shiftVersion, type ShiftRow, type ShiftVersion } from './repo-v2';
-import { currentShift, getShift, isBooked, knownVersion, mailPlan, ofPeople, sameVersion, shiftLine, shiftTimes } from './roster';
+import { getShift, isBooked, knownVersion, mailPlan, ofPeople, sameVersion, shiftLine, shiftTimes } from './roster';
 import { listDepartments } from './departments';
+import { getOpenShift, listOpenShifts, lockShift, openShiftOf } from './open-shifts';
 import { shiftMinutes } from './period';
 import { assertCanManage, managersOf, plannedPeople } from './team';
 
 /**
- * Somebody drops out: who may and can take the shift, giving it to one person, or asking several at once; then the
- * first who agrees has it.
+ * Somebody drops out, or a shift is planned without a person: who may and can take it, giving it to one person, or asking
+ * several at once; then the first who agrees has it.
  */
 
 const GONE = 'Schicht nicht gefunden.';
@@ -176,13 +177,33 @@ const isEmployed = (org: OrgRow, u: UserRow, date: string) => {
 };
 
 /** The shift as the manager has it now, if this session may plan it. */
-async function plannedShift(db: DbClient, s: Session, id: string): Promise<{ sh: ShiftRow; owner: UserRow }> {
+async function plannedShift(db: DbClient, s: Session, id: string): Promise<{ sh: ShiftRow; /** null: an open shift */ owner: UserRow | null; department: string | null }> {
   if (!hasRole(s.user, 'manager')) throw new ApiError(403, 'Keine Berechtigung.');
   const sh = await getShift(db, s.org.id, id);
-  if (!sh || sh.removed) throw new ApiError(404, GONE);
+  if (!sh) {
+    const open = await openShiftOf(db, s, id);
+    return { sh: open, owner: null, department: open.department_id };
+  }
+  if (sh.removed) throw new ApiError(404, GONE);
   const owner = await assertCanManage(db, s, sh.user_id);
   if (sh.published && sh.published.userId !== sh.user_id) await assertCanManage(db, s, sh.published.userId);
-  return { sh, owner };
+  return { sh, owner, department: owner.department_id };
+}
+
+/** With the empty `user_id` of open shifts left out. */
+const real = (ids: string[]) => ids.filter(Boolean);
+/** Everybody the shift concerns; an open shift has nobody, so it is locked itself. */
+async function lockAround(c: DbClient, orgId: string, sh: ShiftRow, more: string[] = []): Promise<void> {
+  await lockUsers(c, real([sh.user_id, ...more, ...(sh.published ? [sh.published.userId] : [])]));
+  if (!sh.user_id) await lockShift(c, orgId, sh.id);
+}
+const anyShift = async (db: DbClient, orgId: string, id: string): Promise<ShiftRow | null> => (await getShift(db, orgId, id)) ?? getOpenShift(db, orgId, id);
+/** The shift as it is now that it is locked, unless it changed in the meantime. */
+async function unchangedShift(c: DbClient, orgId: string, found: ShiftRow, seen: string): Promise<ShiftRow> {
+  const sh = await anyShift(c, orgId, found.id);
+  if (!sh || sh.removed) throw new ApiError(404, GONE);
+  if (seenAs(sh) !== seen) throw new ApiError(409, CHANGED);
+  return sh;
 }
 
 interface OfferRow {
@@ -205,27 +226,28 @@ const isOver = (sh: ShiftRow, org: OrgRow) => new Date(shiftTimes(sh, org.time_z
 export interface Replacement {
   /** The shift as it is shown; giving it away or asking for it is refused once it has changed. */
   seen: string;
-  shift: { id: string; date: string; start: string; end: string; breakMinutes: number; location: EntryLocation; note: string | null; person: string; /** why the person cannot come, if that is known */ away: string | null; /** employees know this shift, so a change is told at once */ known: boolean; started: boolean; over: boolean; /** what the law says about the shift itself, whoever works it */ problems: string[] };
+  shift: { id: string; date: string; start: string; end: string; breakMinutes: number; location: EntryLocation; note: string | null; /** null: nobody has it yet */ person: string | null; /** why the person cannot come, if that is known */ away: string | null; /** employees know this shift, so a change is told at once */ known: boolean; started: boolean; over: boolean; /** what the law says about the shift itself, whoever works it */ problems: string[] };
   candidates: Candidate[];
 }
 
 /** Everybody the manager plans for, the most suitable first. */
 export async function findReplacement(db: DbClient, s: Session, id: string): Promise<Replacement> {
-  const { sh, owner } = await plannedShift(db, s, id);
+  const { sh, owner, department } = await plannedShift(db, s, id);
   const people = (await plannedPeople(db, s)).filter((u) => u.id !== sh.user_id && isEmployed(s.org, u, sh.date));
   const at = await surroundings(db, s.org, people, sh, !!knownVersion(sh));
   const offers = (await offersOf(db, s.org.id, [sh.id])).filter((o) => stillOffered(o, sh));
-  const departments = owner.department_id ? await listDepartments(db, s.org.id) : [];
+  const departments = department ? await listDepartments(db, s.org.id) : [];
   const candidates = people.map((u): Candidate => {
     const last = offers.filter((o) => o.user_id === u.id).at(-1);
-    return { ...judge(s.org, u, sh, at), otherDepartment: departments.find((d) => d.id === u.department_id && d.id !== owner.department_id)?.name ?? null, hasEmail: !!u.email, self: u.id === s.user.id, offer: last ? (last.status as 'open' | 'declined') : null };
+    return { ...judge(s.org, u, sh, at), otherDepartment: departments.find((d) => d.id === u.department_id && d.id !== department)?.name ?? null, hasEmail: !!u.email, self: u.id === s.user.id, offer: last ? (last.status as 'open' | 'declined') : null };
   });
   const rank = { ok: 0, ask: 1, no: 2 };
-  const elsewhere = new Set(people.filter((u) => owner.department_id && u.department_id !== owner.department_id).map((u) => u.id));
+  const elsewhere = new Set(people.filter((u) => department && u.department_id !== department).map((u) => u.id));
   const free = (c: Candidate) => c.contractMinutes - c.weekMinutes;
   candidates.sort((a, b) => rank[a.fit] - rank[b.fit] || Number(elsewhere.has(a.userId)) - Number(elsewhere.has(b.userId)) || Number(b.wants) - Number(a.wants) || Number(b.knowsPlace) - Number(a.knowsPlace) || free(b) - free(a) || a.name.localeCompare(b.name, 'de'));
-  const problems = findings(s.org, owner, [planEntry(sh, owner.id, s.org.time_zone)], sh).map((v) => `${v.message} (${v.legalRef})`);
-  return { seen: seenAs(sh), shift: { id: sh.id, date: sh.date, start: sh.start_time, end: sh.end_time, breakMinutes: sh.break_minutes, location: sh.location, note: sh.note, person: owner.name, away: await awayText(db, s.org, owner, sh.date), known: !!knownVersion(sh), started: begins(sh, s.org) <= Date.now(), over: isOver(sh, s.org), problems }, candidates };
+  const anybody = owner ?? { ...s.user, employment: {} };
+  const problems = findings(s.org, anybody, [planEntry(sh, anybody.id, s.org.time_zone)], sh).map((v) => `${v.message} (${v.legalRef})`);
+  return { seen: seenAs(sh), shift: { id: sh.id, date: sh.date, start: sh.start_time, end: sh.end_time, breakMinutes: sh.break_minutes, location: sh.location, note: sh.note, person: owner?.name ?? null, away: owner && (await awayText(db, s.org, owner, sh.date)), known: !!knownVersion(sh), started: begins(sh, s.org) <= Date.now(), over: isOver(sh, s.org), problems }, candidates };
 }
 
 async function awayText(db: DbClient, org: OrgRow, u: UserRow, date: string): Promise<string | null> {
@@ -258,10 +280,10 @@ async function keepHours(c: DbClient, org: OrgRow, sh: ShiftRow): Promise<void> 
  * and the months are checked by the caller.
  */
 async function giveShift(c: DbClient, s: Session, actor: AuditActor, sh: ShiftRow, to: UserRow, tell: boolean, action: string): Promise<{ before: ShiftRow[]; after: ShiftRow[] }> {
-  const people = [sh.user_id, to.id, ...(sh.published ? [sh.published.userId] : [])];
+  const people = real([sh.user_id, to.id, ...(sh.published ? [sh.published.userId] : [])]);
   const before = tell ? await knownPlan(c, s.org, sh, people) : [];
   await keepHours(c, s.org, sh);
-  const { rows } = await c.query<ShiftRow>(`update zt_shifts set user_id = $3, status = $4, published = null, adopted_entry_id = null, updated_at = now() where org_id = $1 and id = $2 returning *`, [s.org.id, sh.id, to.id, tell ? 'published' : 'draft']);
+  const { rows } = await c.query<ShiftRow>(`update zt_shifts set user_id = $3, status = $4, published = null, adopted_entry_id = null, department_id = null, updated_at = now() where org_id = $1 and id = $2 returning *`, [s.org.id, sh.id, to.id, tell ? 'published' : 'draft']);
   await audit(c, actor, s.org.id, action, 'shift', sh.id, sh, rows[0]);
   await c.query(`update zt_shift_offers set status = 'withdrawn', answered_at = now() where shift_id = $1 and status = 'open'`, [sh.id]);
   return { before, after: tell ? await knownPlan(c, s.org, sh, people) : [] };
@@ -284,7 +306,7 @@ async function tellPlan(db: DbClient, s: Session, sh: ShiftRow, change: { before
 async function assertOpen(c: DbClient, s: Session, sh: ShiftRow, to: string): Promise<void> {
   if (isOver(sh, s.org)) throw new ApiError(409, 'Die Schicht ist schon vorbei.');
   if (sh.adopted_entry_id) throw new ApiError(409, 'Die Schicht ist schon gebucht.');
-  for (const [who, date] of [[sh.user_id, sh.date], [to, sh.date], ...(sh.published ? [[sh.published.userId, sh.published.date]] : [])]) if ((await lockedMonths(c, s, who, date, date)).length) throw new ApiError(409, 'Der Monat ist schon abgeschlossen, die Schicht kann nicht mehr übergeben werden.');
+  for (const [who, date] of [...(sh.user_id ? [[sh.user_id, sh.date]] : []), [to, sh.date], ...(sh.published ? [[sh.published.userId, sh.published.date]] : [])]) if ((await lockedMonths(c, s, who, date, date)).length) throw new ApiError(409, 'Der Monat ist schon abgeschlossen, die Schicht kann nicht mehr übergeben werden.');
 }
 
 export interface AssignResult {
@@ -303,10 +325,8 @@ export async function assignShift(db: DbClient, s: Session, actor: AuditActor, i
   const to = (await plannedPeople(db, s)).find((u) => u.id === userId && isEmployed(s.org, u, found.date));
   if (!to) throw new ApiError(404, 'Mitarbeiter nicht gefunden.');
   const { sh, change, told } = await inTx(db, async (c) => {
-    await lockUsers(c, [found.user_id, userId, ...(found.published ? [found.published.userId] : [])]);
-    const sh = await currentShift(c, s.org.id, found);
-    if (!sh || sh.removed) throw new ApiError(404, GONE);
-    if (seenAs(sh) !== seen) throw new ApiError(409, CHANGED);
+    await lockAround(c, s.org.id, found, [userId]);
+    const sh = await unchangedShift(c, s.org.id, found, seen);
     await assertOpen(c, s, sh, userId);
     const { fit, reasons } = judge(s.org, to, sh, await surroundings(c, s.org, [to], sh, !!knownVersion(sh)));
     if (fit === 'no') throw new ApiError(409, `${to.name} kann die Schicht nicht übernehmen: ${reasons.join('; ')}`);
@@ -330,10 +350,8 @@ export async function askForShift(db: DbClient, s: Session, actor: AuditActor, i
   if (people.length !== new Set(userIds).size) throw new ApiError(404, 'Mitarbeiter nicht gefunden.');
   const left: string[] = [];
   const { sh, asked } = await inTx(db, async (c) => {
-    await lockUsers(c, [found.user_id]);
-    const sh = await currentShift(c, s.org.id, found);
-    if (!sh || sh.removed) throw new ApiError(404, GONE);
-    if (seenAs(sh) !== seen) throw new ApiError(409, CHANGED);
+    await lockAround(c, s.org.id, found);
+    const sh = await unchangedShift(c, s.org.id, found, seen);
     if (begins(sh, s.org) <= Date.now()) throw new ApiError(409, STARTED);
     const open = (await offersOf(c, s.org.id, [sh.id])).filter((o) => o.status === 'open');
     const stale = open.filter((o) => !stillOffered(o, sh)).map((o) => o.id);
@@ -353,9 +371,10 @@ export async function askForShift(db: DbClient, s: Session, actor: AuditActor, i
     return { sh, asked };
   });
   const names: string[] = [];
+  const title = sh.user_id ? 'Kannst du einspringen?' : 'Kannst du diese Schicht übernehmen?';
   for (const { u, offer } of asked) {
-    const text = `Hallo ${u.name.split(' ')[0]},\n\nkannst du einspringen?\n\n${shiftText(sh)}\n\nWer zuerst zusagt, bekommt die Schicht. Du entscheidest frei, ein Nein ist in Ordnung.\n\nZusagen oder absagen: ${env.appUrl}/app?schicht=${offer}`;
-    const sent = await mailTo(s.org, u.email!, `Kannst du einspringen? ${fmtDate(sh.date, { weekday: true, year: false })} ${sh.start_time}–${sh.end_time}`, 'Kannst du einspringen?', text, 'shift_offer');
+    const text = `Hallo ${u.name.split(' ')[0]},\n\n${title.replace(/^K/, 'k')}\n\n${shiftText(sh)}\n\nWer zuerst zusagt, bekommt die Schicht. Du entscheidest frei, ein Nein ist in Ordnung.\n\nZusagen oder absagen: ${env.appUrl}/app?schicht=${offer}`;
+    const sent = await mailTo(s.org, u.email!, `${title} ${fmtDate(sh.date, { weekday: true, year: false })} ${sh.start_time}–${sh.end_time}`, title, text, 'shift_offer');
     if (sent) names.push(u.name);
     else left.push(`${u.name}: Die E-Mail konnte nicht gesendet werden, die Anfrage steht nur in der App`);
   }
@@ -373,7 +392,8 @@ async function mailTo(org: OrgRow, to: string, subject: string, title: string, t
 
 export async function withdrawOffers(db: DbClient, s: Session, actor: AuditActor, id: string): Promise<{ count: number }> {
   const { sh } = await plannedShift(db, s, id);
-  return withUserLock(db, sh.user_id, async (c) => {
+  return inTx(db, async (c) => {
+    await lockAround(c, s.org.id, sh);
     const { rows } = await c.query(`update zt_shift_offers set status = 'withdrawn', answered_at = now() where org_id = $1 and shift_id = $2 and status = 'open' returning id`, [s.org.id, sh.id]);
     if (rows.length) await audit(c, actor, s.org.id, 'shift.unask', 'shift', sh.id, null, { count: rows.length });
     return { count: rows.length };
@@ -387,12 +407,12 @@ export async function answerOffer(db: DbClient, s: Session, actor: AuditActor, i
   const load = async (c: DbClient) => (await c.query<OfferRow>(`select * from zt_shift_offers where org_id = $1 and id = $2 and user_id = $3`, [s.org.id, id, s.user.id])).rows[0];
   const offer = await load(db);
   if (!offer) throw new ApiError(404, 'Anfrage nicht gefunden.');
-  const found = await getShift(db, s.org.id, offer.shift_id);
+  const found = await anyShift(db, s.org.id, offer.shift_id);
   if (offer.status === 'accepted') return { accepted: true };
   if (!found || offer.status === 'withdrawn' || !stillOffered(offer, found)) throw taken();
   const result = await inTx(db, async (c) => {
-    await lockUsers(c, [found.user_id, s.user.id, ...(found.published ? [found.published.userId] : [])]);
-    const sh = await getShift(c, s.org.id, found.id);
+    await lockAround(c, s.org.id, found, [s.user.id]);
+    const sh = await anyShift(c, s.org.id, found.id);
     const now = await load(c);
     if (!sh || now.status === 'withdrawn' || !stillOffered(now, sh)) throw taken();
     if (begins(sh, s.org) <= Date.now()) throw new ApiError(409, 'Die Schicht hat schon begonnen.', { gone: true });
@@ -427,7 +447,7 @@ export async function offersFor(db: DbClient, s: Session, opened?: string): Prom
   const { rows } = await db.query<OfferRow>(`select o.* from zt_shift_offers o where o.org_id = $1 and o.user_id = $2 and (o.status = 'open' or o.id::text = $3) order by o.offered->>'date', o.offered->>'start'`, [s.org.id, s.user.id, opened ?? '']);
   const out: OfferView[] = [];
   for (const o of rows) {
-    const sh = await getShift(db, s.org.id, o.shift_id);
+    const sh = await anyShift(db, s.org.id, o.shift_id);
     const good = !!sh && stillOffered(o, sh) && begins(sh, s.org) > Date.now();
     const state = o.status === 'accepted' ? 'accepted' : !good || o.status === 'withdrawn' ? 'gone' : o.status;
     if (state !== 'open' && o.id !== opened) continue;
@@ -437,32 +457,61 @@ export async function offersFor(db: DbClient, s: Session, opened?: string): Prom
   return out;
 }
 
+/** How many people were asked for the shift as it is now, and how many of them said no. */
+function askedAbout(x: ShiftRow, offers: OfferRow[]): { asked: number; declined: number } {
+  const valid = offers.filter((o) => o.shift_id === x.id && stillOffered(o, x));
+  return { asked: new Set(valid.map((o) => o.user_id)).size, declined: valid.filter((o) => o.status === 'declined' && !valid.some((v) => v.user_id === o.user_id && v.status === 'open')).length };
+}
+
+export interface OpenShift {
+  id: string;
+  date: string;
+  start: string;
+  end: string;
+  breakMinutes: number;
+  location: EntryLocation;
+  projectId: string | null;
+  note: string | null;
+  departmentId: string | null;
+  asked: number;
+  declined: number;
+}
+
+/** The shifts of these days that nobody has yet, for the roster. */
+export async function openShifts(db: DbClient, s: Session, from: string, to: string): Promise<OpenShift[]> {
+  const rows = await listOpenShifts(db, s, from, to);
+  const offers = await offersOf(db, s.org.id, rows.map((x) => x.id));
+  return rows.map((x) => ({ id: x.id, date: x.date, start: x.start_time, end: x.end_time, breakMinutes: x.break_minutes, location: x.location, projectId: x.project_id, note: x.note, departmentId: x.department_id, ...askedAbout(x, offers) }));
+}
+
 export interface UnfilledShift {
   id: string;
   date: string;
   start: string;
   end: string;
   location: EntryLocation;
-  person: string;
-  away: string;
+  /** null: a shift nobody has yet */
+  person: string | null;
+  away: string | null;
   asked: number;
   declined: number;
 }
 
-/** Shifts of the next two weeks whose person is away or has left, for the team page. */
+/** Shifts of the next two weeks that nobody has, or whose person is away or has left, for the team page. */
 export async function unfilledShifts(db: DbClient, s: Session): Promise<UnfilledShift[]> {
   const today = toISODate(new Date(), s.org.time_zone);
   const [from, to] = [addDays(today, -1), addDays(today, 14)];
   const people = await visibleUsers(db, s.user, { includeInactive: true });
   const shifts = ofPeople(await listShifts(db, s.org.id, from, to), people).filter((x) => !x.adopted_entry_id && !isOver(x, s.org));
   const absences = await listOrgAbsences(db, s.org.id, from, to, 'approved');
-  const offers = await offersOf(db, s.org.id, shifts.map((x) => x.id));
-  return shifts.flatMap((x) => {
-    const u = people.find((p) => p.id === x.user_id)!;
-    const off = offOn(absences, u.id, x.date);
-    if (!off && isEmployed(s.org, u, x.date)) return [];
-    const valid = offers.filter((o) => o.shift_id === x.id && stillOffered(o, x));
-    return [{ id: x.id, date: x.date, start: x.start_time, end: x.end_time, location: x.location, person: u.name, away: off ? (ABSENCE_LABELS[off.type] ?? off.type) : 'nicht mehr im Betrieb', asked: new Set(valid.map((o) => o.user_id)).size, declined: valid.filter((o) => o.status === 'declined' && !valid.some((v) => v.user_id === o.user_id && v.status === 'open')).length }];
+  const open = (await listOpenShifts(db, s, from, to)).filter((x) => !isOver(x, s.org));
+  const offers = await offersOf(db, s.org.id, [...shifts, ...open].map((x) => x.id));
+  const all = [...shifts, ...open].sort((a, b) => (a.date + a.start_time < b.date + b.start_time ? -1 : 1));
+  return all.flatMap((x) => {
+    const u = people.find((p) => p.id === x.user_id);
+    const off = u && offOn(absences, u.id, x.date);
+    if (u && !off && isEmployed(s.org, u, x.date)) return [];
+    return [{ id: x.id, date: x.date, start: x.start_time, end: x.end_time, location: x.location, person: u?.name ?? null, away: off ? (ABSENCE_LABELS[off.type] ?? off.type) : u ? 'nicht mehr im Betrieb' : null, ...askedAbout(x, offers) }];
   });
 }
 

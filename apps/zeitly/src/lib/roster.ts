@@ -86,7 +86,7 @@ export const knownVersion = (x: ShiftRow): ShiftVersion | null => (x.status === 
 export const sameVersion = (a: ShiftVersion, b: ShiftVersion) => (Object.keys(b) as Array<keyof ShiftVersion>).every((k) => (a[k] || null) === (b[k] || null));
 
 export async function getShift(db: DbClient, orgId: string, id: string): Promise<ShiftRow | null> {
-  const { rows } = await db.query<ShiftRow>(`select * from zt_shifts where org_id = $1 and id = $2 and deleted_at is null`, [orgId, id]);
+  const { rows } = await db.query<ShiftRow>(`select * from zt_shifts where org_id = $1 and id = $2 and user_id is not null and deleted_at is null`, [orgId, id]);
   return rows[0] ?? null;
 }
 

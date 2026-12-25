@@ -189,11 +189,11 @@ export async function onboardingOverview(db: DbClient, orgId: string): Promise<A
 
 // ---- shifts
 const SHIFT_COLS = 'id, org_id, user_id, date, start_time, end_time, break_minutes, location, project_id, note, status, adopted_entry_id, published, removed';
-/** The plan as the managers have it now, drafts included. For everything that counts for employees use listPublishedShifts. */
+/** The plan as the managers have it now, drafts included; shifts without a person are in open-shifts.ts. For everything that counts for employees use listPublishedShifts. */
 export async function listShifts(db: DbClient, orgId: string, from: string, to: string, users?: string | string[]): Promise<ShiftRow[]> {
   const params: unknown[] = [orgId, from, to];
   if (users) params.push([users].flat());
-  const { rows } = await db.query<ShiftRow>(`select ${SHIFT_COLS} from zt_shifts where org_id = $1 and deleted_at is null and not removed and date between $2 and $3 ${users ? 'and user_id = any($4::uuid[])' : ''} order by date, start_time`, params);
+  const { rows } = await db.query<ShiftRow>(`select ${SHIFT_COLS} from zt_shifts where org_id = $1 and deleted_at is null and not removed and date between $2 and $3 and ${users ? 'user_id = any($4::uuid[])' : 'user_id is not null'} order by date, start_time`, params);
   return rows;
 }
 /** The plan employees know: the version last published, whatever was changed since. */
@@ -221,7 +221,7 @@ async function publishedShifts(db: DbClient, orgId: string, from: string, to: st
 }
 /** Changes in the plan of these days that employees do not know yet, also shifts that leave them. */
 export async function listPendingShifts(db: DbClient, orgId: string, from: string, to: string): Promise<ShiftRow[]> {
-  const { rows } = await db.query<ShiftRow>(`select ${SHIFT_COLS} from zt_shifts where org_id = $1 and deleted_at is null and status = 'draft' and (date between $2::date and $3::date or published->>'date' between $2::text and $3::text) order by date, start_time`, [orgId, from, to]);
+  const { rows } = await db.query<ShiftRow>(`select ${SHIFT_COLS} from zt_shifts where org_id = $1 and deleted_at is null and user_id is not null and status = 'draft' and (date between $2::date and $3::date or published->>'date' between $2::text and $3::text) order by date, start_time`, [orgId, from, to]);
   return rows;
 }
 export const shiftVersion = (r: ShiftRow): ShiftVersion => ({ userId: r.user_id, date: r.date, start: r.start_time, end: r.end_time, breakMinutes: r.break_minutes, location: r.location, projectId: r.project_id, note: r.note });
