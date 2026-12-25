@@ -357,22 +357,22 @@ export function Planner({ monday, days, today, departments, department, users: e
         })}
       </div>
       <div className="card overflow-x-auto">
-        <table className="table sm:min-w-[900px]">
+        <table className="table max-sm:table-fixed sm:min-w-[900px]">
           <thead>
             <tr>
-              <th scope="col" className="w-1/3 sm:w-44">Mitarbeiter:in</th>
+              <th scope="col" className="w-[38%] sm:w-44">Mitarbeiter:in</th>
               {days.map((d, i) => (
                 <th key={d} scope="col" className={clsx('text-center', d === today && 'text-brand', i !== shownDay && 'max-sm:hidden')}>
                   {WEEKDAYS_SHORT[i]} {d.slice(8)}.{d.slice(5, 7)}.
                 </th>
               ))}
-              <th scope="col" className="text-right">Σ</th>
+              <th scope="col" className="text-right max-sm:w-[5.25rem]">Σ</th>
             </tr>
           </thead>
           <tbody>
             {users.map((u) => (
               <tr key={u.id}>
-                <td>
+                <td className="[overflow-wrap:anywhere] hyphens-auto">
                   <button className="font-medium text-left hover:underline" onClick={() => setWishesOf(u.id)} title="Verfügbarkeit ansehen und eintragen">
                     {u.name}
                   </button>

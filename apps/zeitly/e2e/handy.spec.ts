@@ -1893,6 +1893,7 @@ test('roster on a phone: one day of the week at a time', async ({ browser }) => 
   const owner = await ownerContext(browser, { width: 360, height: 740 });
   const name = `Rosa Plan ${Date.now() % 1e6}`;
   await createPerson(browser, name, { startDate: '2025-12-01' });
+  await createPerson(browser, `Donaudampfschifffahrtskapitän ${Date.now() % 1e6}`, { startDate: '2025-12-01' });
   const page = await owner.newPage();
   await page.goto('/admin/dienstplan?w=2027-02-01');
   await page.waitForLoadState('networkidle');
