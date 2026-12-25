@@ -10,7 +10,7 @@ import { Sheet } from '@/components/Sheet';
 import { Replacement } from './Replacement';
 import { ABSENCE_LABELS, availabilityText, fmtDate, fmtH, placeLabel, WEEKDAYS_SHORT, fmtEuro, fmtNumber } from '@/lib/format';
 import Link from 'next/link';
-import { absenceOn, budgetPercent, summarizeLaborPlan, type AbsenceLike } from '@/domain/budget';
+import { absenceOn, budgetPercent, openShiftCost, summarizeLaborPlan, type AbsenceLike } from '@/domain/budget';
 import { parseEuro } from '@/domain/costs';
 import { addDays } from '@/domain/time';
 import { PlaceSelect, usePlaces } from '@/components/places';
@@ -108,6 +108,8 @@ export function Planner({ monday, days, today, departments, department, users: e
   const ofDepartment = (id: string | null) => shifts.filter((x) => !id || everybody.some((u) => u.id === x.userId && u.departmentId === id));
   const totals = useMemo(() => Object.fromEntries(users.map((u) => [u.id, shifts.filter((s) => s.userId === u.id).reduce((a, s) => a + net(s), 0)])), [users, shifts]);
   const labor = summarizeLaborPlan(ofDepartment(department), costs, department ? departments.find((d) => d.id === department)?.weeklyBudget : (budgetWeekly ?? departmentsBudget));
+  const toFill = openShiftCost(open, everybody, costs);
+  const withOpen = labor.budget && toFill.cost ? labor.cost + toFill.cost - labor.budget : 0;
   const contractMinutes = useMemo(() => users.reduce((a, u) => a + u.weeklyMinutes, 0), [users]);
   const [budgetInput, setBudgetInput] = useState<string | null>(null);
   async function saveBudget() {
@@ -298,6 +300,7 @@ export function Planner({ monday, days, today, departments, department, users: e
           <div>
             <div className="text-xs uppercase tracking-wide text-muted">Geplant diese Woche</div>
             <div className="text-xl font-bold tabular-nums">{fmtH(labor.minutes)}</div>
+            {toFill.minutes > 0 && <div className="text-xs font-semibold text-red-700" data-testid="open-hours">dazu {fmtH(toFill.minutes)} offen</div>}
             <div className="text-xs text-muted">Vertragsstunden im Team {fmtH(contractMinutes)}</div>
           </div>
           {canSeeCost && (
@@ -306,6 +309,7 @@ export function Planner({ monday, days, today, departments, department, users: e
                 <div className="text-xs uppercase tracking-wide text-muted">Personalkosten laut Plan</div>
                 <div className="text-xl font-bold tabular-nums" data-testid="labor-cost">{fmtEuro(labor.cost)}</div>
                 <div className="text-xs text-muted">{labor.uncosted.length ? `${labor.uncosted.length} Person(en) ohne Kostensatz nicht enthalten` : 'Stunden mal Kostensatz je Person'}</div>
+                {toFill.minutes > 0 && toFill.cost !== null && <div className="text-xs text-muted" data-testid="open-cost">offene Schichten: etwa {fmtEuro(toFill.cost)} zum Durchschnittssatz, nicht enthalten</div>}
               </div>
               <div className="min-w-[240px] flex-1">
                 <div className="flex items-center justify-between text-xs uppercase tracking-wide text-muted">
@@ -338,6 +342,7 @@ export function Planner({ monday, days, today, departments, department, users: e
                     <div className={clsx('mt-1 text-sm tabular-nums', labor.status === 'over' ? 'text-red-700 font-semibold' : 'text-muted')} data-testid="budget-status">
                       {fmtEuro(labor.cost)} von {fmtEuro(labor.budget)} · {budgetPercent(labor.cost, labor.budget)} · {labor.status === 'over' ? `${fmtEuro(Math.abs(labor.remaining ?? 0))} über Budget` : `${fmtEuro(labor.remaining ?? 0)} frei`}
                     </div>
+                    {labor.status !== 'over' && withOpen > 0 && <div className="text-sm text-amber-800" data-testid="budget-open">Mit den offenen Schichten etwa {fmtEuro(withOpen)} über Budget</div>}
                   </>
                 ) : (
                   <div className="mt-1 text-sm text-muted">

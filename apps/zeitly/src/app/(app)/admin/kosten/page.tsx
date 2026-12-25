@@ -2,11 +2,12 @@ import Link from 'next/link';
 import clsx from 'clsx';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { getDb } from '@/db/client';
-import { budgetPercent } from '@/domain/budget';
+import { budgetPercent, openShiftCost } from '@/domain/budget';
 import type { CostFigures, CostRow } from '@/domain/costs';
 import { addDays, eachDay, isoWeekKey, monthRange, toISODate, weekStart } from '@/domain/time';
 import { requireSession } from '@/lib/auth';
-import { laborCosts, listDepartments } from '@/lib/departments';
+import { hourlyRate, laborCosts, listDepartments } from '@/lib/departments';
+import { listOpenShifts } from '@/lib/open-shifts';
 import { fmtDate, fmtEuro, fmtH, fmtMonth, fmtRange } from '@/lib/format';
 import { nextMonth, prevMonth } from '@/lib/period';
 import { listUsers, recordsTime } from '@/lib/repo';
@@ -29,6 +30,11 @@ export default async function CostsPage({ searchParams }: { searchParams: { w?: 
 
   const [report, departments, users] = [await laborCosts(db, s.org, from, to, today), await listDepartments(db, s.org.id), await listUsers(db, s.org.id)];
   const people = users.filter((u) => u.role !== 'payroll' && recordsTime(u)).map((u) => ({ id: u.id, name: u.name, departmentId: u.department_id }));
+  const toFill = openShiftCost(
+    (await listOpenShifts(db, s, from > today ? from : today, to)).map((x) => ({ date: x.date, start: x.start_time, end: x.end_time, breakMinutes: x.break_minutes, departmentId: x.department_id })),
+    people,
+    Object.fromEntries(users.map((u) => [u.id, hourlyRate(u)])),
+  );
   const when: When = to < today ? 'past' : from >= today ? 'future' : 'now';
   const days = Array.from(eachDay(from, to)).length;
   /** Whether more than a weekend is still without a plan: then the span costs more than it says here. */
@@ -81,6 +87,11 @@ export default async function CostsPage({ searchParams }: { searchParams: { w?: 
         {when !== 'past' && unplanned(report.total) && (
           <div className="mt-1 text-sm">
             {report.total.plannedUntil ? `Geplant ist erst bis ${fmtDate(report.total.plannedUntil)}` : when === 'now' ? 'Ab heute ist noch nichts geplant' : 'Noch nichts geplant'}. Was danach dazukommt, fehlt hier.
+          </div>
+        )}
+        {toFill.minutes > 0 && (
+          <div className="mt-1 text-sm" data-testid="open-cost">
+            Nicht enthalten: {fmtH(toFill.minutes)} in offenen Schichten{toFill.cost !== null && `, etwa ${fmtEuro(toFill.cost)} zum Durchschnittssatz`}.
           </div>
         )}
       </Card>

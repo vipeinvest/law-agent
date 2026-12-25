@@ -1941,6 +1941,8 @@ test('open shift: planned without a person, somebody is found and the plan knows
   await sheet.getByRole('button', { name: 'Speichern' }).click();
   await expect(row.getByRole('button', { name: /10:00–14:00/ })).toHaveCount(2);
   await expect(page.getByText(/· 2 offen/)).toBeVisible();
+  await expect(page.getByTestId('open-hours')).toHaveText('dazu 7:00 h offen');
+  await expect(page.getByTestId('open-cost')).toContainText('zum Durchschnittssatz');
   await row.getByRole('button', { name: /10:00–14:00/ }).first().click();
   await page.getByRole('dialog', { name: 'Offene Schicht' }).getByRole('button', { name: 'Jemanden finden' }).click();
   await page.getByRole('dialog', { name: 'Wer übernimmt die Schicht?' }).getByRole('button', { name: `${name} einteilen` }).click();

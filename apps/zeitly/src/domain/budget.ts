@@ -79,6 +79,25 @@ export function summarizeLaborPlan(shifts: PlanShiftLike[], hourlyCost: Record<s
   return { minutes, cost, perUser, uncosted, budget: b, utilization, remaining: b ? cents(b - cost) : null, status: budgetStatus(cost, b, tightFrom) };
 }
 
+/**
+ * What shifts that nobody has yet will cost about: with the average rate of the people in their department, or of
+ * everybody when it is for all or nobody there has a rate. People at no cost (0) do not lower it. Null without any rate.
+ */
+export function openShiftCost(open: Array<Omit<PlanShiftLike, 'userId'> & { departmentId: string | null }>, people: Array<{ id: string; departmentId: string | null }>, hourlyCost: Record<string, number | null | undefined>): { minutes: number; cost: number | null } {
+  const average = (list: typeof people): number | null => {
+    const rates = list.map((p) => hourlyCost[p.id]).filter((x): x is number => typeof x === 'number' && x > 0);
+    return rates.length ? rates.reduce((a, b) => a + b, 0) / rates.length : null;
+  };
+  const everybody = average(people);
+  let [minutes, cost] = [0, 0];
+  for (const s of open) {
+    const m = shiftNetMinutes(s);
+    minutes += m;
+    cost += (m / 60) * ((s.departmentId && average(people.filter((p) => p.departmentId === s.departmentId))) || everybody || 0);
+  }
+  return { minutes, cost: everybody === null ? null : cents(cost) };
+}
+
 export interface AbsenceLike {
   userId: string;
   from: string; // ISO date
