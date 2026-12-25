@@ -5,7 +5,7 @@ import { ApiError, handler, json, parseBody, unauthorized } from '@/lib/api';
 import { audit } from '@/lib/audit';
 import { clockTime } from '@/domain/fields';
 import { plainName } from '@/lib/signup';
-import type { OrgRow } from '@/lib/org';
+import { orgRules, type OrgRow } from '@/lib/org';
 import { TEAM_ROSTER } from '@/lib/team-roster';
 import { applyHandoverMode } from '@/lib/handover';
 import { settleSwaps } from '@/lib/swap-end';
@@ -13,6 +13,8 @@ import { HANDOVER } from '@/lib/handover-mode';
 
 export const dynamic = 'force-dynamic';
 
+/** An end of 00:00 is midnight. */
+const inOrder = (x: { start: string; end: string }) => (x.end === '00:00' ? x.start !== '00:00' : x.start < x.end);
 const rulesSchema = z
   .object({
     normalDailyMinutes: z.number().int().min(60).max(720),
@@ -35,6 +37,8 @@ const rulesSchema = z
     flexPeriodMonths: z.union([z.literal(1), z.literal(3), z.literal(6), z.literal(12)]),
     flexCreditMinutes: z.number().int().min(0).max(60_000).nullable(),
     flexDebtMinutes: z.number().int().min(0).max(60_000).nullable(),
+    flexFrame: z.object({ start: clockTime, end: clockTime }).refine(inOrder, 'Der Rahmen endet vor dem Beginn.').nullable(),
+    flexCore: z.object({ start: clockTime, end: clockTime, days: z.array(z.number().int().min(1).max(7)).min(1).max(7).transform((days) => [...new Set(days)].sort()) }).refine((x) => x.start < x.end, 'Die Kernzeit endet vor dem Beginn.').nullable(),
     extraHolidays: z.record(z.string().regex(/^\d{2}-\d{2}$/), z.number().min(0).max(1)),
     defaultWorkDays: z.array(z.number().int().min(1).max(7)),
     nightStart: clockTime,
@@ -104,6 +108,10 @@ export const PATCH = handler(async (req) => {
     } catch {
       throw new ApiError(400, 'Ungültige Zeitzone.');
     }
+  }
+  if (b.rules?.flexFrame || b.rules?.flexCore) {
+    const { flexFrame: frame, flexCore: core } = orgRules({ ...org, settings: { ...org.settings, ...b.rules } });
+    if (frame && core && (core.start < frame.start || (frame.end !== '00:00' && core.end > frame.end))) throw new ApiError(400, 'Die Kernzeit muss im Gleitzeitrahmen liegen.');
   }
   // only what changes is written: other settings can be saved at the same moment
   const settings = { ...(b.rules || {}), ...(b.payrollCodes ? { payrollCodes: b.payrollCodes } : {}), ...(b.accessAfterLeaving !== undefined ? { accessAfterLeaving: b.accessAfterLeaving } : {}), ...(b.autoRemind !== undefined ? { autoRemind: b.autoRemind } : {}), ...(b.autoVacation !== undefined ? { autoVacation: b.autoVacation } : {}), ...(b.holidayPayFrom !== undefined ? { holidayPayFrom: b.holidayPayFrom } : {}), ...(b.overtimeAccount !== undefined ? { overtimeAccount: b.overtimeAccount } : {}), ...(b.teamRoster !== undefined ? { teamRoster: b.teamRoster } : {}), ...(b.shiftHandover !== undefined ? { shiftHandover: b.shiftHandover } : {}), ...(b.startHidden !== undefined ? { startHidden: b.startHidden } : {}), ...(b.laborBudgetWeekly !== undefined ? { laborBudgetWeekly: b.laborBudgetWeekly } : {}) };

@@ -28,6 +28,13 @@ const hourTexts = (r: OrgRules) => Object.fromEntries(HOUR_KEYS.map((k) => [k, f
 const limitText = (minutes: number | null) => (minutes === null ? '' : formatHoursInput(minutes));
 const FLEX_FIELDS = { flexCreditMinutes: { id: 'r-fc', label: 'Gleitzeit: Guthaben übertragbar bis (h)' }, flexDebtMinutes: { id: 'r-fd', label: 'Gleitzeit: Zeitschuld übertragbar bis (h)' } } as const;
 
+/** Hours of the flexitime agreement as they stand in the form; both fields empty: none. */
+const spanText = (x: { start: string; end: string } | null | undefined) => ({ start: x?.start ?? '', end: x?.end ?? '' });
+const SPAN_FIELDS = {
+  frame: { id: 'r-ff', label: 'Gleitzeitrahmen', hint: 'Leer = nicht prüfen. Arbeit davor oder danach meldet Fairhours, denn das sind in der Regel Überstunden. 00:00 als Ende ist Mitternacht, unter 5 Minuten gibt es keinen Hinweis.' },
+  core: { id: 'r-core', label: 'Kernzeit', hint: 'Leer = keine. Fairhours weist darauf hin, wenn jemand mindestens 5 Minuten zu spät kommt oder zu früh geht. Pausen dazwischen zählen nicht.' },
+} as const;
+
 type Codes = Record<string, { code: string; label: string; unit: 'h' | 'd' }>;
 
 export function SettingsForm({ org, rules, theme, codes, defaultCodes, loginUrl }: { org: { name: string; legalName: string; address: string; uidNumber: string; contactEmail: string; payrollEmail: string; timeZone: string; slug: string }; rules: OrgRules; theme: OrgTheme; codes: Codes; defaultCodes: Codes; loginUrl: string }) {
@@ -40,6 +47,9 @@ export function SettingsForm({ org, rules, theme, codes, defaultCodes, loginUrl 
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [hours, setHours] = useState(() => hourTexts(rules));
   const [flex, setFlex] = useState({ flexCreditMinutes: limitText(rules.flexCreditMinutes), flexDebtMinutes: limitText(rules.flexDebtMinutes) });
+
+  const [span, setSpan] = useState({ frame: spanText(rules.flexFrame), core: spanText(rules.flexCore) });
+  const [coreDays, setCoreDays] = useState(rules.flexCore?.days ?? [1, 2, 3, 4, 5]);
 
   function hourField(k: HourKey) {
     const f = HOUR_FIELDS[k];
@@ -69,6 +79,18 @@ export function SettingsForm({ org, rules, theme, codes, defaultCodes, loginUrl 
       }
       next[k] = minutes;
     }
+    for (const k of ['frame', 'core'] as const) {
+      const { start, end } = span[k];
+      const midnight = k === 'frame' && end === '00:00' && start !== '00:00';
+      const wrong = !start !== !end ? 'Beginn und Ende angeben oder beides leer lassen' : start && !midnight && start >= end ? 'ein Ende nach dem Beginn angeben' : k === 'core' && start && !coreDays.length ? 'mindestens einen Tag auswählen' : null;
+      if (wrong) {
+        document.getElementById(`${SPAN_FIELDS[k].id}-${start ? 'end' : 'start'}`)?.focus();
+        return setMsg({ ok: false, text: `Nicht gespeichert: Bitte bei „${SPAN_FIELDS[k].label}“ ${wrong}.` });
+      }
+    }
+    if (span.frame.start && span.core.start && (span.core.start < span.frame.start || (span.frame.end !== '00:00' && span.core.end > span.frame.end))) return setMsg({ ok: false, text: 'Nicht gespeichert: Die Kernzeit muss im Gleitzeitrahmen liegen.' });
+    next.flexFrame = span.frame.start ? span.frame : null;
+    next.flexCore = span.core.start ? { ...span.core, days: coreDays } : null;
     setR(next);
     setHours(hourTexts(next));
     setFlex({ flexCreditMinutes: limitText(next.flexCreditMinutes), flexDebtMinutes: limitText(next.flexDebtMinutes) });
@@ -164,6 +186,28 @@ export function SettingsForm({ org, rules, theme, codes, defaultCodes, loginUrl 
             <Field key={k} label={FLEX_FIELDS[k].label} htmlFor={FLEX_FIELDS[k].id} hint="Leer = nicht prüfen. Darüber warnt Fairhours am Ende der Periode.">
               <HoursInput id={FLEX_FIELDS[k].id} value={flex[k]} onChange={(text) => setFlex({ ...flex, [k]: text })} />
             </Field>
+          ))}
+          {(['frame', 'core'] as const).map((k) => (
+            <fieldset key={k} className="min-w-0">
+              <legend className="label">{SPAN_FIELDS[k].label}</legend>
+              <div className="flex items-center gap-2">
+                <input id={`${SPAN_FIELDS[k].id}-start`} type="time" className="input min-w-0 px-2" aria-label={`${SPAN_FIELDS[k].label} von`} aria-describedby={`${SPAN_FIELDS[k].id}-hint`} value={span[k].start} onChange={(e) => setSpan({ ...span, [k]: { ...span[k], start: e.target.value } })} />
+                <span>bis</span>
+                <input id={`${SPAN_FIELDS[k].id}-end`} type="time" className="input min-w-0 px-2" aria-label={`${SPAN_FIELDS[k].label} bis`} aria-describedby={`${SPAN_FIELDS[k].id}-hint`} value={span[k].end} onChange={(e) => setSpan({ ...span, [k]: { ...span[k], end: e.target.value } })} />
+              </div>
+              {k === 'core' && span.core.start && (
+                <div className="flex gap-1 flex-wrap mt-2" role="group" aria-label="Kernzeit an diesen Tagen">
+                  {[1, 2, 3, 4, 5, 6, 7].map((d) => (
+                    <button type="button" key={d} aria-pressed={coreDays.includes(d)} className={`btn btn-sm ${coreDays.includes(d) ? 'btn-secondary' : 'btn-ghost border border-line'}`} onClick={() => setCoreDays(coreDays.includes(d) ? coreDays.filter((x) => x !== d) : [...coreDays, d].sort())}>
+                      {WEEKDAYS_SHORT[d - 1]}
+                    </button>
+                  ))}
+                </div>
+              )}
+              <p id={`${SPAN_FIELDS[k].id}-hint`} className="text-xs text-muted mt-1">
+                {SPAN_FIELDS[k].hint}
+              </p>
+            </fieldset>
           ))}
           <Field label="Mindestpause (min)" htmlFor="r-bm" hint="AZG § 11: 30 min">
             <input id="r-bm" type="number" className="input" value={r.minBreakMinutes} onChange={(e) => setR({ ...r, minBreakMinutes: Number(e.target.value) })} />

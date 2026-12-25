@@ -2016,7 +2016,7 @@ test('a department and a name narrow the lists of the office', async ({ browser 
   await owner.close();
 });
 
-test('flexitime: the limits of the agreement are set once and shown with the month', async ({ browser }) => {
+test('flexitime: limits, frame and core time are set once and shown with the month', async ({ browser }) => {
   const owner = await ownerContext(browser, { width: 360, height: 740 });
   const p = await createPerson(browser, `Gitta Gleit ${Date.now() % 1e6}`, { gleitzeit: true, startDate: '2025-12-01', openingBalanceMinutes: -720 });
   const page = await owner.newPage();
@@ -2035,7 +2035,37 @@ test('flexitime: the limits of the agreement are set once and shown with the mon
   await expect(page.getByText('Gleitzeitperiode bis 28.2.2026: übertragbar sind höchstens 10:30 h Zeitschuld.')).toBeVisible();
   await expect(page.getByText('Ende der Gleitzeitperiode: Zeitschuld 12:00 h, übertragbar sind 10:30 h.').first()).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
-  expect((await owner.request.patch('/api/admin/org', { data: { rules: { flexPeriodMonths: 12, flexCreditMinutes: null, flexDebtMinutes: null } } })).status()).toBe(200);
+
+  // the hours of the agreement: when people may begin and end, and when they have to be there
+  await page.goto('/admin/einstellungen');
+  await page.getByLabel('Gleitzeitrahmen von').fill('06:00');
+  await page.getByRole('button', { name: 'Regeln speichern' }).click();
+  await expect(page.getByText('Nicht gespeichert: Bitte bei „Gleitzeitrahmen“ Beginn und Ende angeben oder beides leer lassen.')).toBeVisible();
+  await page.getByLabel('Gleitzeitrahmen bis').fill('20:00');
+  await page.getByLabel('Kernzeit von').fill('09:00');
+  await page.getByLabel('Kernzeit bis').fill('21:00');
+  await page.getByRole('button', { name: 'Regeln speichern' }).click();
+  await expect(page.getByText('Nicht gespeichert: Die Kernzeit muss im Gleitzeitrahmen liegen.')).toBeVisible();
+  await page.getByLabel('Kernzeit bis').fill('15:00');
+  await page.getByRole('group', { name: 'Kernzeit an diesen Tagen' }).getByRole('button', { name: 'Fr' }).click();
+  await page.getByRole('button', { name: 'Regeln speichern' }).click();
+  await expect(page.getByText('Gespeichert.')).toBeVisible();
+  await page.reload();
+  await expect(page.getByLabel('Kernzeit bis')).toHaveValue('15:00');
+  await expect(page.getByRole('group', { name: 'Kernzeit an diesen Tagen' }).getByRole('button', { name: 'Fr' })).toHaveAttribute('aria-pressed', 'false');
+  if (process.env.SHOT) await page.getByRole('group', { name: 'Kernzeit', exact: true }).screenshot({ path: `${process.env.SHOT}/kernzeit.png` });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  // Thursday and Friday
+  for (const date of ['2026-02-05', '2026-02-06']) expect((await owner.request.post('/api/entries', { data: { userId: p.id, date, start: '05:30', end: '14:00', breakMinutes: 30 } })).ok()).toBeTruthy();
+  await page.goto(`/admin/mitarbeiter/${p.id}?m=2026-02`);
+  await expect(page.getByText('0:30 h außerhalb des Gleitzeitrahmens (06:00–20:00)').first()).toBeVisible();
+  await expect(page.getByText('Kernzeit 09:00–15:00, gearbeitet von 05:30 bis 14:00.').first()).toBeVisible();
+  const own = await (await browser.newContext({ viewport: { width: 360, height: 740 } })).newPage();
+  await login(own, p.email);
+  await own.goto('/app/profil');
+  await expect(own.getByText('Kernzeit 09:00–15:00 (Mo, Di, Mi, Do)')).toBeVisible();
+  await own.context().close();
+  expect((await owner.request.patch('/api/admin/org', { data: { rules: { flexPeriodMonths: 12, flexCreditMinutes: null, flexDebtMinutes: null, flexFrame: null, flexCore: null } } })).status()).toBe(200);
   await owner.close();
 });
 

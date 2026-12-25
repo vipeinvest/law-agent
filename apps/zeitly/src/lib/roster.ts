@@ -200,7 +200,7 @@ export async function checkWeek(db: DbClient, s: Session, monday: string): Promi
     const violations: Violation[] = [];
     for (const ym of months) {
       const r = evaluatePeriod({ userId: u.id, year: Number(ym.slice(0, 4)), month: Number(ym.slice(5, 7)), rules, employment, entries: synthetic, absences: school, balanceStartMinutes: 0, now: '2100-01-01T00:00:00Z' });
-      for (const v of r.violations) if (v.date >= monday && v.date <= sunday && v.severity !== 'info' && !['ENTRY_OPEN', 'ENTRY_ON_ABSENCE_DAY'].includes(v.code)) violations.push(v);
+      for (const v of r.violations) if (v.date >= monday && v.date <= sunday && v.severity !== 'info' && !['ENTRY_OPEN', 'ENTRY_ON_ABSENCE_DAY', 'FLEX_CORE'].includes(v.code)) violations.push(v); // whoever plans a shift decides when it is
     }
     for (const x of mine) {
       if (x.date < monday || x.date > sunday) continue;

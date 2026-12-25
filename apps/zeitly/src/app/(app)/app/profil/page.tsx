@@ -11,6 +11,7 @@ import { getDb } from '@/db/client';
 import { PinControl } from '@/components/TabletPins';
 import { hasSeveralAccounts } from '@/lib/firms';
 import { env } from '@/lib/env';
+import { orgRules } from '@/lib/org';
 import { usesClock } from '@/lib/repo';
 import { heldBy, listQualifications } from '@/lib/qualifications';
 import { toISODate } from '@/domain/time';
@@ -30,6 +31,7 @@ export default async function ProfilePage() {
   const [all, held] = [await listQualifications(db, s.org.id), (await heldBy(db, s.org.id, [s.user.id]))[s.user.id] ?? {}];
   const today = toISODate(new Date(), s.org.time_zone);
   const planned = !!link || (await isPlanned(db, s.user.id));
+  const { flexFrame: frame, flexCore: core } = orgRules(s.org);
   return (
     <div>
       <PageHeader title={t('Profil')} subtitle={s.user.email ?? undefined} />
@@ -71,11 +73,15 @@ export default async function ProfilePage() {
             <dt className="text-muted">{t('Erfassung')}</dt>
             <dd>{employment.recordMode === 'full' ? t('Beginn, Ende, Pausen') : `${t('Nur Dauer')} (§ 26 Abs 3 AZG)`}</dd>
             <dt className="text-muted">{t('Gleitzeit')}</dt>
-            <dd>{employment.gleitzeit ? t('Ja (Normalarbeitszeit bis 10 h)') : t('Nein')}</dd>
+            <dd>
+              {employment.gleitzeit ? t('Ja (Normalarbeitszeit bis 10 h)') : t('Nein')}
+              {employment.gleitzeit && frame && <span className="block">{t('Rahmen {start}–{end}', frame)}</span>}
+              {employment.gleitzeit && core && <span className="block">{t('Kernzeit {start}–{end} ({days})', { ...core, days: core.days.map((d) => t(WEEKDAYS_SHORT[d - 1])).join(', ') })}</span>}
+            </dd>
             <dt className="text-muted">{t('Urlaubsanspruch')}</dt>
             <dd>{t('{n} Arbeitstage / Jahr', { n: employment.vacationDaysPerYear })}</dd>
             <dt className="text-muted">{t('Eintritt')}</dt>
-            <dd>{employment.startDate ?? '–'}</dd>
+            <dd>{employment.startDate ? fmtDate(employment.startDate) : '–'}</dd>
           </dl>
         </Card>
         {atTablet && (

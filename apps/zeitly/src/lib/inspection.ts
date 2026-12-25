@@ -149,7 +149,8 @@ export function findingsOf(p: InspectionPerson): Findings {
     missing: days((m) => missingOf(m, [], p.clock)),
     unfinished: days(withEntry((e) => !!e.startAt && !e.endAt && !stillWorking(e))),
     breaks: days((m) => (m.rules.fixedBreakAgreement ? [] : withEntry(breakWithoutTimes)(m))),
-    limits: p.months.flatMap((m) => m.summary.violations.filter((v) => v.severity !== 'info' && !RECORD_CODES.includes(v.code)).map((v) => ({ date: v.date, message: v.message }))),
+    // what the flexitime agreement says is no limit of the law
+    limits: p.months.flatMap((m) => m.summary.violations.filter((v) => v.severity !== 'info' && !RECORD_CODES.includes(v.code) && !v.code.startsWith('FLEX_')).map((v) => ({ date: v.date, message: v.message }))),
   };
 }
 export const hasFindings = (f: Findings): boolean => Object.values(f).some((list) => list.length > 0);

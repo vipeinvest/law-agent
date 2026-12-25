@@ -30,7 +30,7 @@ import type {
   WeekResult,
 } from './types';
 import type { ExtraWeek } from './extra-hours';
-import { flexLimits } from './flex';
+import { flexLimits, missesCore, outsideFrame } from './flex';
 import { isForAdults, isYouth, youthFindings } from './youth';
 import { contractOn, contractsBetween } from './contract';
 import { holidayMap, yearsInRange, type Holiday } from './holidays';
@@ -389,6 +389,14 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary & { extraWee
       if (s.workedMinutes > rules.breakAfterMinutes && s.pauseMinutes < rules.minBreakMinutes && !rules.fixedBreakAgreement && s.start) {
         violations.push(v('BREAK_MISSING', 'error', date, `Bei mehr als ${formatMinutes(rules.breakAfterMinutes)} h Arbeitszeit ist eine Ruhepause von mindestens ${rules.minBreakMinutes} Minuten zu halten (erfasst: ${s.pauseMinutes} min).`, 'AZG § 11 Abs 1', { minutes: rules.minBreakMinutes - s.pauseMinutes }));
       }
+    }
+    if (contractOn(emp, date).gleitzeit) {
+      const outside = Math.min(worked, outsideFrame(entries, rules));
+      if (outside > 0) violations.push(v('FLEX_FRAME', 'warn', date, `${formatMinutes(outside)} h außerhalb des Gleitzeitrahmens (${rules.flexFrame!.start}–${rules.flexFrame!.end}): Das sind in der Regel Überstunden.`, 'AZG § 4b Abs 3', { minutes: outside }));
+      // nothing can be said of a day that is partly off or not over yet, has a booking without times, or follows a roster
+      const comparable = baseTarget > 0 && !absences.length && !holidayShare && compareISODate(date, today) < 0 && contractOn(emp, date).targetMode !== 'plan' && entries.every((e) => e.type === 'oncall' || (e.startAt && e.endAt));
+      const core = comparable ? missesCore(dayShifts.flatMap((s) => s.all), rules, date) : null;
+      if (core) violations.push(v('FLEX_CORE', 'warn', date, `Kernzeit ${rules.flexCore!.start}–${rules.flexCore!.end}, gearbeitet von ${core.from} bis ${core.until}.`, 'Gleitzeitvereinbarung'));
     }
     if (night > 0) {
       violations.push(v('NIGHT_WORK', 'info', date, `${formatMinutes(night)} h Nachtarbeit (${rules.nightStart}–${rules.nightEnd}).`, 'AZG § 12a / KV', { minutes: night }));

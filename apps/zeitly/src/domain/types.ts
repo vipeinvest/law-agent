@@ -76,6 +76,10 @@ export interface OrgRules {
   /** Höchstes Guthaben und höchste Zeitschuld, die in die nächste Periode übertragen werden; null = nicht geprüft. */
   flexCreditMinutes: number | null;
   flexDebtMinutes: number | null;
+  /** The hours in which people on flexitime choose when they begin and end (AZG § 4b Abs 3), HH:MM; an end of 00:00 is midnight. null: not checked. */
+  flexFrame?: { start: string; end: string } | null;
+  /** The hours in which they have to be at work, on these days of the week; null: none agreed. */
+  flexCore?: { start: string; end: string; days: number[] } | null;
   /** Zusätzliche betriebliche Feiertage/Halbtage, MM-DD → Faktor (1 = frei, 0.5 = halber Tag). */
   extraHolidays: Record<string, number>;
   /** Standard-Arbeitstage ISO (1 = Mo … 7 = So). */
@@ -115,6 +119,8 @@ export const DEFAULT_RULES: OrgRules = {
   flexPeriodMonths: 12,
   flexCreditMinutes: null,
   flexDebtMinutes: null,
+  flexFrame: null,
+  flexCore: null,
   extraHolidays: { '12-24': 0.5, '12-31': 0.5 },
   defaultWorkDays: [1, 2, 3, 4, 5],
   firstYearVacation: 'full',
@@ -233,6 +239,8 @@ export type ViolationCode =
   | 'ONCALL_DAYS'
   | 'ONCALL_REST'
   | 'FLEX_CARRY'
+  | 'FLEX_FRAME'
+  | 'FLEX_CORE'
   | 'YOUTH_DAILY'
   | 'YOUTH_WEEKLY'
   | 'YOUTH_BREAK'
