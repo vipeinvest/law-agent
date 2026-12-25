@@ -12,6 +12,7 @@
  *  - AZG § 20b Reisezeit
  *  - AZG § 26 Aufzeichnungspflicht (Abs 3: nur Dauer bei weitgehend selbstbestimmter Arbeitszeit/Telearbeit; Abs 5: Pausen bei fixer Vereinbarung)
  *  - ARG §§ 3, 4, 7 Wochenend-/Wochenruhe 36 h, Feiertagsruhe
+ *  - KJBG §§ 11–19 strengere Grenzen unter 18 (youth.ts)
  */
 import type {
   Absence,
@@ -28,6 +29,7 @@ import type {
   WeekResult,
 } from './types';
 import { flexLimits } from './flex';
+import { isForAdults, isYouth, youthFindings } from './youth';
 import { contractOn } from './contract';
 import { holidayMap, yearsInRange, type Holiday } from './holidays';
 import { ABSENCE_TYPES, absencesOf, balanceOf, dailyTargetMinutes, expandAbsences, isEmployed, workdayOf } from './workday';
@@ -252,7 +254,7 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary {
   const windowTo = addDays(to, 7 - isoWeekday(to)); // end of the ISO week containing `to`
   const dayResults = new Map<ISODate, DayResult>();
   /** Hours of the contract, also for days before the time account starts – extra hours of part-time staff need them. */
-  const contractByDay = new Map<ISODate, { target: number; off: number }>();
+  const contractByDay = new Map<ISODate, { target: number; off: number; school: number }>();
   const specialMinutes = new Map<ISODate, { sunday: number; holiday: number }>();
   const autoBreaks = deductBreaks(shiftsByDay, rules);
 
@@ -337,7 +339,7 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary {
     const paid = share((t) => t !== 'unpaid' && t !== 'time_comp');
     const paidMinutes = Math.round(baseTarget * (holidayShare + paid));
     const credit = beforeAccount ? 0 : paidMinutes;
-    contractByDay.set(date, { target: contract, off: paidMinutes + timeOff });
+    contractByDay.set(date, { target: contract, off: paidMinutes + timeOff, school: Math.round(baseTarget * share((t) => t === 'training')) });
     if (worked > 0 && baseTarget > 0 && absences.length && holidayShare + share((t) => t !== 'time_comp') >= 1) {
       violations.push(v('ENTRY_ON_ABSENCE_DAY', 'warn', date, 'Arbeitszeit an einem Abwesenheitstag gebucht.', 'Plausibilität'));
     }
@@ -506,6 +508,23 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary {
     }
   }
 
+  // ---- under 18: other limits take the place of those above
+  if (emp.birthDate && ordered.some((d) => isYouth(emp, d.date))) {
+    for (const d of ordered) if (isYouth(emp, d.date)) d.violations = d.violations.filter((x) => !isForAdults(x));
+    for (const w of weeks.values()) w.violations = w.violations.filter((x) => !isYouth(emp, x.date) || !isForAdults(x));
+    const found = youthFindings(
+      emp,
+      rules,
+      tz,
+      Array.from(shiftsByDay.values()).flat(),
+      timed.filter((e) => countsAsWork(e, rules)),
+      Array.from(weeks.values(), (w) => ({ days: w.days.map((d) => ({ date: d.date, workedMinutes: d.workedMinutes, contractMinutes: contractByDay.get(d.date)!.target, schoolMinutes: contractByDay.get(d.date)!.school })) })),
+      (d) => !!holidays.get(d)?.statutory,
+    );
+    for (const x of found.days) dayResults.get(x.date)?.violations.push(x);
+    for (const x of found.weeks) weeks.get(isoWeekKey(x.date))!.violations.push(x);
+  }
+
   // ---- on-call time: days in a month and weekly rests (told on the first day too many)
   if (!emp.azgExempt) {
     const oncall = ownEntries.filter((e) => e.type === 'oncall' && (e.endAt || e.durationMinutes) && e.date <= to);
@@ -615,8 +634,13 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary {
 }
 
 /** Quick live check for the running day (used by the timer UI): returns advisory hints. */
-export function liveHints(workedTodayMinutes: number, breakTodayMinutes: number, rules: OrgRules, gleitzeit: boolean): string[] {
+export function liveHints(workedTodayMinutes: number, breakTodayMinutes: number, rules: OrgRules, gleitzeit: boolean, youth = false): string[] {
   const hints: string[] = [];
+  if (youth) {
+    if (workedTodayMinutes > 270 && breakTodayMinutes < 30 && !rules.fixedBreakAgreement) hints.push('Pause fällig: Unter 18 ist bei mehr als 4:30 h Arbeit eine Pause von mindestens 30 Minuten nötig, spätestens nach 6 h (KJBG § 15).');
+    if (workedTodayMinutes > 480) hints.push(`Du hast heute schon ${formatMinutes(workedTodayMinutes)} h gearbeitet. Unter 18 sind höchstens 8 h am Tag die Regel (KJBG § 11).`);
+    return hints;
+  }
   if (workedTodayMinutes > rules.breakAfterMinutes && breakTodayMinutes < rules.minBreakMinutes && !rules.fixedBreakAgreement) {
     hints.push(`Pause fällig: nach 6 Stunden sind mindestens ${rules.minBreakMinutes} Minuten Ruhepause vorgesehen (AZG § 11).`);
   }

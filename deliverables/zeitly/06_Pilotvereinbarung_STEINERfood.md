@@ -40,7 +40,7 @@
 | Audit-Log | Protokollierung aller Änderungen (wer, wann, was, vorher/nachher) |
 | Benutzer | bis zu [50] Benutzer; darüber hinaus nach Absprache |
 
-2.2 Nicht Gegenstand sind: Lohnverrechnung selbst, Anbindung an Lohnprogramme oder Drittsysteme (außer per Export), Hardware-Terminals, rechtliche Beratung zur Arbeitszeitgestaltung, Erfassung von Jugendlichen nach dem KJBG (eigene Regeln, nicht abgebildet).
+2.2 Nicht Gegenstand sind: Lohnverrechnung selbst, Anbindung an Lohnprogramme oder Drittsysteme (außer per Export), Hardware-Terminals, rechtliche Beratung zur Arbeitszeitgestaltung, vollständige Prüfung der Bestimmungen für Jugendliche nach dem KJBG (Fairhours meldet die wichtigsten Grenzen, siehe Checkliste D1; Kollektivvertrag und Meldepflichten prüft der Auftraggeber).
 
 2.3 Der Anbieter kann den Leistungsumfang während des Pilotbetriebs erweitern; wesentliche Einschränkungen kündigt er mindestens 14 Tage vorher an.
 

@@ -67,7 +67,7 @@ export function AbsenceForm({ today, from, to, userId, onDone }: { today: string
     onDone?.();
   }
   return (
-    <form onSubmit={submit} className="grid sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
+    <form onSubmit={submit} className="grid sm:grid-cols-2 lg:grid-cols-[repeat(4,minmax(0,1fr))_auto] gap-3 items-end">
       <Field label={t('Art')} htmlFor="a-type">
         <select id="a-type" className="input" value={v.type} onChange={(e) => change({ type: e.target.value })}>
           {Object.entries(ABSENCE_LABELS).map(([k, l]) => (

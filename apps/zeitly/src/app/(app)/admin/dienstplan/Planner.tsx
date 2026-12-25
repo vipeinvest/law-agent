@@ -53,7 +53,7 @@ interface Props {
   departments: Array<{ id: string; name: string; weeklyBudget: number | null }>;
   /** only this one is shown */
   department: string | null;
-  users: Array<{ id: string; name: string; departmentId: string | null; weeklyMinutes: number; targetMode: string }>;
+  users: Array<{ id: string; name: string; departmentId: string | null; weeklyMinutes: number; targetMode: string; youth: boolean }>;
   shifts: Shift[];
   /** nobody has these yet */
   open: OpenShift[];
@@ -417,7 +417,7 @@ export function Planner({ monday, days, today, departments, department, users: e
                     {u.name}
                   </button>
                   <div className="text-xs text-muted">
-                    Vertrag {fmtH(u.weeklyMinutes)} {u.targetMode === 'plan' ? '· Soll aus Plan' : ''}
+                    Vertrag {fmtH(u.weeklyMinutes)} {u.targetMode === 'plan' ? '· Soll aus Plan' : ''}{u.youth ? ' · unter 18' : ''}
                   </div>
                 </td>
                 {days.map((d, i) => {

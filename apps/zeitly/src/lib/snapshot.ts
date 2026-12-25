@@ -178,7 +178,7 @@ export function termsOf(s: PeriodSnapshot): PeriodTerms | null {
   return { employment: s.employment, rules: s.rules };
 }
 
-const WEEKLY_CODES = new Set<string>(['WEEKLY_MAX_EXCEEDED', 'AVG_17W_EXCEEDED', 'WEEKEND_REST_SHORT']);
+const WEEKLY_CODES = new Set<string>(['WEEKLY_MAX_EXCEEDED', 'AVG_17W_EXCEEDED', 'WEEKEND_REST_SHORT', 'YOUTH_WEEKLY', 'YOUTH_WEEK_REST']);
 
 /**
  * Figures of a month that was approved before snapshots existed: whatever was stored at approval stays,

@@ -65,6 +65,8 @@ export interface OrgRules {
   travelCountsAsWork: boolean;
   /** Der Kollektivvertrag erlaubt Rufbereitschaft an 30 Tagen in drei Monaten statt an 10 Tagen im Monat (AZG § 20a Abs 1). */
   oncallByQuarter: boolean;
+  /** Gastgewerbe: ab 16 Jahren Arbeit bis 23 Uhr und an jedem zweiten Sonntag (KJBG §§ 17, 18). */
+  youthHospitality: boolean;
   /** Gleitzeitperiode in Monaten ab Jänner (AZG § 4b Abs 3). */
   flexPeriodMonths: 1 | 3 | 6 | 12;
   /** Höchstes Guthaben und höchste Zeitschuld, die in die nächste Periode übertragen werden; null = nicht geprüft. */
@@ -100,6 +102,7 @@ export const DEFAULT_RULES: OrgRules = {
   autoBreakDeduction: false,
   travelCountsAsWork: true,
   oncallByQuarter: false,
+  youthHospitality: false,
   flexPeriodMonths: 12,
   flexCreditMinutes: null,
   flexDebtMinutes: null,
@@ -145,6 +148,8 @@ export interface Employment {
   allIn: boolean;
   /** Vom AZG ausgenommen (z. B. leitende Angestellte, AZG § 1 Abs 2 Z 8) – Aufzeichnung ja, Grenzwert-Prüfung nein. */
   azgExempt?: boolean;
+  /** Only for people under 18: until their 18th birthday the limits of the KJBG apply. */
+  birthDate?: ISODate | null;
   /** Schriftliche Telearbeitsvereinbarung liegt vor (§ 2h AVRAG). */
   teleworkAgreement?: boolean;
   /** Soll-Ermittlung: aus Vertrag (gleichmäßig auf Arbeitstage) oder aus dem veröffentlichten Dienstplan. */
@@ -213,6 +218,13 @@ export type ViolationCode =
   | 'ONCALL_DAYS'
   | 'ONCALL_REST'
   | 'FLEX_CARRY'
+  | 'YOUTH_DAILY'
+  | 'YOUTH_WEEKLY'
+  | 'YOUTH_BREAK'
+  | 'YOUTH_REST'
+  | 'YOUTH_NIGHT'
+  | 'YOUTH_SUNDAY'
+  | 'YOUTH_WEEK_REST'
   | 'SUNDAY_WORK'
   | 'HOLIDAY_WORK'
   | 'NIGHT_WORK'

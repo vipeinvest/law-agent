@@ -1,6 +1,7 @@
 import 'server-only';
 import type { DbClient } from '@/db/client';
 import { availabilityFor } from '@/domain/availability';
+import { isYouth } from '@/domain/youth';
 import { contractOn } from '@/domain/contract';
 import { evaluatePeriod } from '@/domain/rules';
 import { addDays, localDateTimeToInstant, minutesBetween, toISODate, toLocalTime, weekStart } from '@/domain/time';
@@ -151,12 +152,12 @@ function judge(org: OrgRow, u: UserRow, sh: ShiftRow, at: Surroundings): Omit<Ca
     if (overlaps && at.atOnce) no.push(line);
     else ask.push(line);
   }
-  if (!no.length && work.length) {
+  if (!no.length && (work.length || isYouth(emp, sh.date))) {
     const added = findings(org, u, [...work, extra], sh);
     if (added.length) {
       const before = new Set(findings(org, u, work, sh).map((v) => `${v.code}|${v.date}|${v.message}`));
-      // what is wrong with the shift itself is the same for everybody and no reason against a person
-      const alone = new Set(findings(org, u, [extra], sh).map((v) => `${v.code}|${v.date}`));
+      // what is wrong with the shift itself is the same for everybody and no reason against a person, other than somebody's age
+      const alone = new Set(findings(org, u, [extra], sh).filter((v) => !v.code.startsWith('YOUTH_')).map((v) => `${v.code}|${v.date}`));
       for (const v of added) if (!before.has(`${v.code}|${v.date}|${v.message}`) && !alone.has(`${v.code}|${v.date}`)) (v.severity === 'error' ? no : ask).push(`${v.message} (${v.legalRef})`);
     }
   }
@@ -245,7 +246,7 @@ export async function findReplacement(db: DbClient, s: Session, id: string): Pro
   const elsewhere = new Set(people.filter((u) => department && u.department_id !== department).map((u) => u.id));
   const free = (c: Candidate) => c.contractMinutes - c.weekMinutes;
   candidates.sort((a, b) => rank[a.fit] - rank[b.fit] || Number(elsewhere.has(a.userId)) - Number(elsewhere.has(b.userId)) || Number(b.wants) - Number(a.wants) || Number(b.knowsPlace) - Number(a.knowsPlace) || free(b) - free(a) || a.name.localeCompare(b.name, 'de'));
-  const anybody = owner ?? { ...s.user, employment: {} };
+  const anybody = owner ? { ...owner, employment: { ...owner.employment, birthDate: null } } : { ...s.user, employment: {} };
   const problems = findings(s.org, anybody, [planEntry(sh, anybody.id, s.org.time_zone)], sh).map((v) => `${v.message} (${v.legalRef})`);
   return { seen: seenAs(sh), shift: { id: sh.id, date: sh.date, start: sh.start_time, end: sh.end_time, breakMinutes: sh.break_minutes, location: sh.location, note: sh.note, person: owner?.name ?? null, away: owner && (await awayText(db, s.org, owner, sh.date)), known: !!knownVersion(sh), started: begins(sh, s.org) <= Date.now(), over: isOver(sh, s.org), problems }, candidates };
 }

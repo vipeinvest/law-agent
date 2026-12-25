@@ -12,6 +12,8 @@ import { getOrgById } from './org';
 import { getUser } from './repo';
 import { cancelOnboarding, createOnboarding, deleteFile, getFileWithContent, getOnboardingByHash, getProfile, hasSubmitted, insertFile, latestOnboarding, listFiles, lockPerson, markProfileChanged, setOnboardingStatus, upsertProfile, type FileRow, type OnboardingRow, type ProfileRow } from './repo-v2';
 import { checkProfile, completeness, consentsSchema, DOC_KINDS, profileSchema, type DocKind, type Profile, type ProfileInput } from '@/domain/onboarding';
+import { isYouth } from '@/domain/youth';
+import { toISODate } from '@/domain/time';
 import { onboardingState, type OnboardingState } from '@/domain/onboarding-state';
 import { countEvent } from './rate-limit';
 import { aiEnabled, extractDocument, type Extracted } from './ai';
@@ -207,7 +209,8 @@ export async function submitQuestionnaire(db: Db, ctx: OnboardingContext, consen
     await cancelOnboarding(c, ctx.org.id, ctx.user.id); // no other link stays open
     // keep the user record in sync (name, employment start/hours) – only fills gaps, never overwrites admin choices silently
     const emp = (ctx.user.employment || {}) as Record<string, unknown>;
-    const newEmp = { ...emp, startDate: emp.startDate || parsed.data.employment.startDate, weeklyMinutes: emp.weeklyMinutes || Math.round(parsed.data.employment.weeklyHours * 60) };
+    const birthDate = parsed.data.person.birthDate;
+    const newEmp = { ...emp, ...(!emp.birthDate && isYouth({ birthDate }, toISODate(new Date(), ctx.org.time_zone)) ? { birthDate } : {}), startDate: emp.startDate || parsed.data.employment.startDate, weeklyMinutes: emp.weeklyMinutes || Math.round(parsed.data.employment.weeklyHours * 60) };
     await c.query(`update zt_users set name = $2, employment = $3, consent_at = coalesce(consent_at, now()), updated_at = now() where id = $1`, [ctx.user.id, `${parsed.data.person.firstName} ${parsed.data.person.lastName}`.trim(), JSON.stringify(newEmp)]);
     await audit(c, { id: ctx.user.id, email: ctx.user.email, ip }, ctx.org.id, 'onboarding.submit', 'profile', ctx.user.id, null, { completeness: 100, issues: issues.length });
     return { profile, issues };

@@ -48,7 +48,7 @@ Der Auftragsverarbeiter verarbeitet die Daten nicht für eigene Zwecke, insbeson
 
 | Kategorie | Daten |
 |---|---|
-| Stamm- und Vertragsdaten | Name, dienstliche E-Mail (falls vorhanden), Personalnummer, Rolle, Abteilung, Sprache, Wochenstunden, Arbeitstage, Gleitzeit ja/nein, Urlaubsanspruch, Ein- und Austrittsdatum, Salden, Kostensatz je Stunde (falls verwendet) |
+| Stamm- und Vertragsdaten | Name, dienstliche E-Mail (falls vorhanden), Personalnummer, Rolle, Abteilung, Sprache, Wochenstunden, Arbeitstage, Gleitzeit ja/nein, Urlaubsanspruch, Ein- und Austrittsdatum, Salden, Geburtsdatum bei unter 18-Jährigen, Kostensatz je Stunde (falls verwendet) |
 | Arbeitszeitdaten | Datum, Beginn, Ende, Pausen, Dauer, Art (Arbeit/Reisezeit/Rufbereitschaft), Arbeitsort (Büro/Telearbeit/Außendienst oder benannter Ort, keine Ortung), Projekt-/Kostenstellenzuordnung, freiwillige Notizen, Korrekturanträge |
 | Abwesenheitsdaten | Urlaub, Zeitausgleich, Krankenstand (Tatsache und Dauer), Pflegefreistellung, Sonderurlaub, Fortbildung, unbezahlt |
 | Dienstplandaten | Schichten, Verfügbarkeiten ohne Gründe, Anfragen zum Einspringen und Antworten |

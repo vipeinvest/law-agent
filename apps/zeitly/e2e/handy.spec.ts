@@ -1957,6 +1957,32 @@ test('open shift: planned without a person, somebody is found and the plan knows
   await owner.close();
 });
 
+test('under 18: the date of birth in the contract brings the stricter limits into the roster check', async ({ browser }) => {
+  const owner = await ownerContext(browser, { width: 1200, height: 900 });
+  const name = `Lena Lehrling ${Date.now() % 1e6}`;
+  const { id } = await createPerson(browser, name, { startDate: '2025-12-01' });
+  const page = await owner.newPage();
+  await page.goto(`/admin/mitarbeiter/${id}?tab=stammdaten`);
+  await page.waitForLoadState('networkidle');
+  const birth = `${new Date().getFullYear() - 16}-01-01`;
+  await page.getByLabel('Geburtsdatum (nur unter 18)').fill(birth);
+  await page.getByRole('button', { name: 'Speichern' }).first().click();
+  await expect(page.getByText(/[Gg]espeichert/).first()).toBeVisible();
+  await page.goto('/admin/dienstplan?w=2027-03-15');
+  await page.waitForLoadState('networkidle');
+  const row = page.getByRole('row', { name: new RegExp(name) });
+  await expect(row).toContainText('unter 18');
+  await row.getByRole('button', { name: /^Schicht hinzufügen: .*16\.3\.$/ }).click();
+  const sheet = page.getByRole('dialog', { name: /Schicht planen/ });
+  await sheet.getByLabel('Beginn').fill('17:00');
+  await sheet.getByLabel('Ende').fill('21:00');
+  await sheet.getByRole('button', { name: 'Speichern' }).click();
+  await expect(row.getByRole('button', { name: /17:00–21:00/ })).toBeVisible();
+  await page.getByRole('button', { name: 'AZG-Prüfung' }).click();
+  await expect(page.getByText(/Unter 18: Arbeit zwischen 20:00 und 6:00 Uhr/)).toBeVisible();
+  await owner.close();
+});
+
 async function readText(bytes: Buffer): Promise<{ pages: string[] }> {
   const { extractText } = await import('unpdf');
   return { pages: (await extractText(new Uint8Array(bytes), { mergePages: false })).text };

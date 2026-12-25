@@ -5,12 +5,13 @@ import { ApiError } from './api';
 import { audit, type AuditActor } from './audit';
 import { hasRole, type Session } from './auth';
 import { orgRules, userEmployment, type OrgRow, type UserRow } from './org';
-import { getTimer, insertEntry, isLockedStatus, listAbsences, listEntries, listOrgAbsences, listPeriodsBetween, listUsers, recordsTime, visibleUsers, type AbsenceRow, type EntryRow } from './repo';
+import { getTimer, insertEntry, isLockedStatus, listAbsences, listEntries, listOrgAbsences, listPeriodsBetween, listUsers, recordsTime, toAbsence, visibleUsers, type AbsenceRow, type EntryRow } from './repo';
 import { listPendingShifts, listPublishedShifts, listShifts, shiftVersion, type ShiftRow, type ShiftVersion } from './repo-v2';
 import { assertRangeEditable, editRanges, inTx, lockedError, lockedMonths, lockUsers, withUserLock } from './locks';
 import { orgPlaces, placeFor } from './places';
 import { assertCanManage, assertProject, plannedPeople } from './team';
 import { evaluatePeriod } from '@/domain/rules';
+import { isYouth } from '@/domain/youth';
 import type { EntryLocation, TimeEntry, Violation } from '@/domain/types';
 import { holidayMap, yearsInRange } from '@/domain/holidays';
 import { addDays, isoWeekday, isoWeekKey, localDateTimeToInstant, minutesBetween, toISODate, weekStart } from '@/domain/time';
@@ -207,10 +208,13 @@ export async function checkWeek(db: DbClient, s: Session, monday: string): Promi
       return { id: `plan-${x.id}`, userId: u.id, date: x.date, startAt, endAt, breakMinutes: x.break_minutes, durationMinutes: null, type: 'work', location: x.location, projectId: x.project_id, note: null, source: 'plan', status: 'open' };
     });
     const months = new Set([monday.slice(0, 7), sunday.slice(0, 7)]);
+    const employment = userEmployment(u, rules);
+    // under 18 the days at vocational school count for the week
+    const school = isYouth(employment, monday) ? approvedAbsences.filter((a) => a.user_id === u.id && a.type === 'training').map(toAbsence) : [];
     const violations: Violation[] = [];
     for (const ym of months) {
-      const r = evaluatePeriod({ userId: u.id, year: Number(ym.slice(0, 4)), month: Number(ym.slice(5, 7)), rules, employment: userEmployment(u, rules), entries: synthetic, absences: [], balanceStartMinutes: 0, now: '2100-01-01T00:00:00Z' });
-      for (const v of r.violations) if (v.date >= monday && v.date <= sunday && v.severity !== 'info' && v.code !== 'ENTRY_OPEN') violations.push(v);
+      const r = evaluatePeriod({ userId: u.id, year: Number(ym.slice(0, 4)), month: Number(ym.slice(5, 7)), rules, employment, entries: synthetic, absences: school, balanceStartMinutes: 0, now: '2100-01-01T00:00:00Z' });
+      for (const v of r.violations) if (v.date >= monday && v.date <= sunday && v.severity !== 'info' && !['ENTRY_OPEN', 'ENTRY_ON_ABSENCE_DAY'].includes(v.code)) violations.push(v);
     }
     for (const x of mine) {
       if (x.date < monday || x.date > sunday) continue;

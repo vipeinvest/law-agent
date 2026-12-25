@@ -14,6 +14,7 @@ import { vacationYear } from '@/lib/vacation';
 import { getTimer, isLockedStatus, listProjects } from '@/lib/repo';
 import { timerState } from '@/lib/timer';
 import { liveHints } from '@/domain/rules';
+import { isYouth } from '@/domain/youth';
 import { balanceOf } from '@/domain/workday';
 import { formatMinutes, isoWeekKey, toISODate } from '@/domain/time';
 import { fmtBreaks, fmtDateLong, fmtDays, ofDays, fmtH, fmtMonth, fmtTime, noteText, placeText, TYPE_LABELS } from '@/lib/format';
@@ -57,7 +58,7 @@ export default async function HomePage({ searchParams }: { searchParams: { schic
   const day = current.summary.days.find((d) => d.date === today);
   const workedToday = (day?.workedMinutes ?? 0) + ts.elapsedMinutes;
   const breaksToday = (day?.breakMinutes ?? 0) + ts.breakMinutes;
-  const hints = liveHints(workedToday, breaksToday, rules, employment.gleitzeit);
+  const hints = liveHints(workedToday, breaksToday, rules, employment.gleitzeit, isYouth(employment, today));
   const weekKey = isoWeekKey(today);
   const week = current.summary.weeks.find((w) => w.isoWeek === weekKey);
   const weekWorked = (week?.workedMinutes ?? 0) + ts.elapsedMinutes;

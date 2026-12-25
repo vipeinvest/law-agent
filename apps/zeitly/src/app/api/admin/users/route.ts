@@ -8,6 +8,7 @@ import { audit } from '@/lib/audit';
 import { assertDepartment, withDepartment } from '@/lib/departments';
 import type { UserRow } from '@/lib/org';
 import { toISODate } from '@/domain/time';
+import { isYouth } from '@/domain/youth';
 import { employmentSchema } from '@/lib/employment-schema';
 import { fmtMonth } from '@/lib/format';
 import { getTimer, getUser } from '@/lib/repo';
@@ -34,6 +35,12 @@ async function assertRecordsClosed(db: DbClient, orgId: string, userId: string):
 
 async function assertManager(db: Db, orgId: string, managerId: string | null | undefined): Promise<void> {
   if (managerId && !(await getUser(db, orgId, managerId))) throw new ApiError(400, 'Führungskraft nicht gefunden.');
+}
+
+/** The date of birth is only kept for the limits under 18, so that of an adult is not taken in. One already there stays: earlier months need it. */
+function ageOnRecord(birthDate: string | null | undefined, timeZone: string, before?: string | null): string | null {
+  if (!birthDate) return null;
+  return birthDate === before || isYouth({ birthDate }, toISODate(new Date(), timeZone)) ? birthDate : null;
 }
 
 const personSchema = z.object({
@@ -70,6 +77,7 @@ export const POST = handler(async (req) => {
   await assertDepartment(db, s.org.id, b.departmentId);
   // the hire date may lie years back; the account starts now unless the admin says otherwise
   if (b.employment.trackingStart === undefined) b.employment.trackingStart = toISODate(new Date(), s.org.time_zone);
+  b.employment.birthDate = ageOnRecord(b.employment.birthDate, s.org.time_zone);
   const { rows } = await withDepartment(() => inTx(db, async (c) => {
     await assertRoom(c, s.org, 1);
     return c.query<UserRow>(
@@ -116,6 +124,7 @@ export const PATCH = handler(async (req) => {
   if (b.employment && b.contractSince !== undefined && b.contractSince !== currentSince(before.employment ?? {})) throw new ApiError(409, 'Der Vertrag wurde inzwischen an anderer Stelle geändert. Bitte die Seite neu laden und die Änderung noch einmal eintragen.');
   // a form that knows nothing of earlier contracts does not remove them
   if (b.employment && !b.employment.earlier && before.employment?.earlier) b.employment.earlier = before.employment.earlier as z.infer<typeof employmentSchema>['earlier'];
+  if (b.employment) b.employment.birthDate = ageOnRecord(b.employment.birthDate === undefined ? before.employment?.birthDate : b.employment.birthDate, s.org.time_zone, before.employment?.birthDate);
   const sets: string[] = [];
   const params: unknown[] = [s.org.id, b.id];
   const add = (col: string, val: unknown) => {

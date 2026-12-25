@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { contractOn } from '@/domain/contract';
+import { isYouth } from '@/domain/youth';
 import { toISODate } from '@/domain/time';
 import { getDb } from '@/db/client';
 import { requireSession, sessionContext } from '@/lib/auth';
@@ -18,6 +19,7 @@ export const dynamic = 'force-dynamic';
 export default async function EmployeesPage({ searchParams }: { searchParams: { q?: string; abt?: string } }) {
   const s = await requireSession('admin');
   const { rules } = sessionContext(s);
+  const today = toISODate(new Date(), s.org.time_zone);
   const db = await getDb();
   const users = await listUsers(db, s.org.id, { includeInactive: true });
   const all = await listDepartments(db, s.org.id);
@@ -73,7 +75,7 @@ export default async function EmployeesPage({ searchParams }: { searchParams: { 
             </thead>
             <tbody>
               {found.map((u) => {
-                const e = contractOn(userEmployment(u, rules), toISODate(new Date(), s.org.time_zone));
+                const e = contractOn(userEmployment(u, rules), today);
                 return (
                   <tr key={u.id} className={u.active ? '' : 'opacity-60'}>
                     <td>
@@ -92,6 +94,7 @@ export default async function EmployeesPage({ searchParams }: { searchParams: { 
                       {e.gleitzeit ? ' · Gleitzeit' : ''}
                       {e.allIn ? ' · All-in' : ''}
                       {e.azgExempt ? ' · AZG-ausgenommen' : ''}
+                      {isYouth(u.employment ?? {}, today) ? ' · unter 18' : ''}
                     </td>
                     <td data-label="Wochenstunden" className="text-right tabular-nums">{u.role === 'payroll' || e.recordsTime === false ? '–' : fmtH(e.weeklyMinutes)}</td>
                     <td data-label="Onboarding" className="text-xs">{(() => {

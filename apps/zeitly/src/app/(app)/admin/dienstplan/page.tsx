@@ -9,6 +9,7 @@ import { listProjects } from '@/lib/repo';
 import { listTemplates } from '@/lib/repo-v2';
 import { sumOfBudgets } from '@/domain/budget';
 import { dailyTargetMinutes } from '@/domain/workday';
+import { isYouth } from '@/domain/youth';
 import { contractOn, contractsBetween } from '@/domain/contract';
 import { orgRules, userEmployment, type UserRow } from '@/lib/org';
 import { addDays, eachDay, isoWeekday, isoWeekKey, toISODate, weekStart } from '@/domain/time';
@@ -68,7 +69,7 @@ export default async function RosterPage({ searchParams }: { searchParams: { w?:
           today={today}
           departments={departments}
           department={department}
-          users={plan.users.map((u) => ({ id: u.id, name: u.name, departmentId: u.department_id, ...contractOf(u) }))}
+          users={plan.users.map((u) => ({ id: u.id, name: u.name, departmentId: u.department_id, youth: isYouth(u.employment ?? {}, monday), ...contractOf(u) }))}
           shifts={plan.shifts.map((x) => ({ id: x.id, userId: x.user_id, date: x.date, start: x.start_time, end: x.end_time, breakMinutes: x.break_minutes, location: x.location, projectId: x.project_id, note: x.note, status: x.status, changed: !!x.published, adopted: !!x.adopted_entry_id }))}
           open={open}
           outdated={plan.outdated}
