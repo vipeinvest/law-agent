@@ -98,5 +98,19 @@ export function personTables(db: DbClient, org: OrgRow, projects: ProjectRow[], 
           (n) => [at(n.created_at), n.title, n.body, at(n.read_at)],
         ),
     },
+    {
+      name: 'Vertretungen',
+      head: ['Art', 'Person', 'Von', 'Bis'],
+      rows: (ids) =>
+        all(
+          db.query<{ user_id: string; stands_in: boolean; name: string; date_from: string; date_to: string }>(
+            `select p.user_id, p.stands_in, u.name, d.date_from, d.date_to from zt_deputies d
+               cross join lateral (values (d.user_id, d.deputy_id, false), (d.deputy_id, d.user_id, true)) p(user_id, other, stands_in) join zt_users u on u.id = p.other
+              where d.org_id = $1 and p.user_id = any($2::uuid[]) order by d.date_from`,
+            [org.id, ids],
+          ),
+          (d) => [d.stands_in ? 'vertritt' : 'wird vertreten von', d.name, fmtDate(d.date_from), fmtDate(d.date_to)],
+        ),
+    },
   ];
 }

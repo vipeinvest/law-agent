@@ -128,11 +128,18 @@ export async function getUser(db: DbClient, orgId: string, id: string): Promise<
   const { rows } = await db.query<UserRow>(`select * from zt_users where org_id = $1 and id = $2 and deleted_at is null`, [orgId, id]);
   return rows[0] ?? null;
 }
-/** Users visible to a manager: direct reports (and everyone for admins). */
+/** Deputies ($1 company, $3 this moment) whose days include today. Whoever they stand in for has to lead a team themselves still. */
+export const DEPUTIES_TODAY = `zt_deputies d join zt_orgs o on o.id = d.org_id and d.org_id = $1 and ($3::timestamptz at time zone o.time_zone)::date between d.date_from and d.date_to
+  join zt_users away on away.id = d.user_id and away.active and away.deleted_at is null and away.role in ('manager','admin','owner')`;
+/** Users visible to a manager: direct reports, those of somebody they stand in for today (see deputies.ts), and everyone for admins. */
 export async function visibleUsers(db: DbClient, viewer: UserRow, opts: { includeInactive?: boolean } = {}): Promise<UserRow[]> {
   if (viewer.role === 'owner' || viewer.role === 'admin' || viewer.role === 'payroll') return listUsers(db, viewer.org_id, opts);
   if (viewer.role === 'manager') {
-    const { rows } = await db.query<UserRow>(`select * from zt_users where org_id = $1 and deleted_at is null ${opts.includeInactive ? '' : 'and active'} and (manager_id = $2 or id = $2) order by name`, [viewer.org_id, viewer.id]);
+    const { rows } = await db.query<UserRow>(
+      `select * from zt_users where org_id = $1 and deleted_at is null ${opts.includeInactive ? '' : 'and active'} and (manager_id = $2 or id = $2
+         or exists (select 1 from ${DEPUTIES_TODAY} where d.deputy_id = $2 and d.user_id = zt_users.manager_id and d.user_id <> zt_users.id)) order by name`,
+      [viewer.org_id, viewer.id, new Date().toISOString()],
+    );
     return rows;
   }
   return [viewer];

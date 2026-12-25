@@ -7,6 +7,7 @@ import { ApiError } from './api';
 import { audit, type AuditActor } from './audit';
 import { hasRole, type Session } from './auth';
 import { listDepartments } from './departments';
+import { standsInFor } from './deputies';
 import { env } from './env';
 import { inTx } from './locks';
 import { escapeHtml, layout, sendMail } from './mail';
@@ -63,7 +64,7 @@ export async function sendNotice(db: DbClient, s: Session, actor: AuditActor, b:
   if (b.showUntil && b.showUntil < toISODate(new Date(), s.org.time_zone)) throw new ApiError(400, 'Der letzte Tag liegt schon in der Vergangenheit.');
   const people = await noticePeople(db, s);
   let to = people;
-  let audience = hasRole(s.user, 'admin') ? 'Alle' : 'Mein Team';
+  let audience = hasRole(s.user, 'admin') ? 'Alle' : ['Mein Team', ...(await standsInFor(db, s.user)).map((x) => `Team von ${x.name}`)].join(' und ');
   if (b.to.kind === 'department') {
     const { id } = b.to;
     const d = (await listDepartments(db, s.org.id)).find((x) => x.id === id);

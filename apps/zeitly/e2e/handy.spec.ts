@@ -2222,3 +2222,40 @@ test('company holiday: entered for the people chosen, taken back as a whole', as
   await expect(page.getByTestId('absence-list')).not.toContainText('Berta Betriebsurlaub');
   await owner.close();
 });
+
+test('deputy: entered for a manager who is away, shown to whoever stands in, taken out again', async ({ browser }) => {
+  const owner = await ownerContext(browser, { width: 360, height: 740 });
+  const { id } = await createPerson(browser, 'Moni Managerin', { startDate: '2026-01-01' });
+  const paul = await createPerson(browser, 'Veit Vertreter', { startDate: '2026-01-01' });
+  for (const x of [id, paul.id]) expect((await owner.request.patch('/api/admin/users', { data: { id: x, role: 'manager' } })).status()).toBe(200);
+  const page = await owner.newPage();
+  await page.goto('/admin/freigaben');
+  await page.waitForLoadState('networkidle');
+  await page.getByRole('button', { name: 'Vertretung eintragen', exact: true }).click();
+  const form = page.getByRole('dialog');
+  await form.getByLabel('Wer ist weg').selectOption({ label: 'Moni Managerin' });
+  await expect(form.getByLabel('Wer vertritt').getByRole('option', { name: 'Moni Managerin' })).toHaveCount(0);
+  await form.getByLabel('Wer vertritt').selectOption({ label: 'Veit Vertreter' });
+  await form.getByLabel('Erster Tag').fill(today);
+  await form.getByLabel('Letzter Tag').fill(today);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  await form.getByRole('button', { name: 'Eintragen' }).click();
+  await expect(form).toBeHidden();
+  const entry = page.getByTestId('deputies').getByRole('listitem').filter({ hasText: 'Veit Vertreter für Moni Managerin' });
+  await expect(entry).toContainText('läuft');
+  const other = await browser.newContext({ extraHTTPHeaders: HEADERS, viewport: { width: 360, height: 740 } });
+  const his = await other.newPage();
+  await login(his, paul.email);
+  for (const at of ['/admin/freigaben', '/admin/dienstplan', '/admin/mitteilungen', '/admin/abwesenheiten']) {
+    await his.goto(at);
+    await expect(his.getByTestId('stands-in')).toContainText('Du vertrittst Moni Managerin bis');
+  }
+  page.once('dialog', (d) => d.accept());
+  await entry.getByRole('button', { name: /entfernen/ }).click();
+  await expect(entry).toBeHidden();
+  await his.goto('/admin/dienstplan');
+  await expect(his.getByRole('heading', { level: 1 })).toBeVisible();
+  await expect(his.getByTestId('stands-in')).toBeHidden();
+  await other.close();
+  await owner.close();
+});

@@ -14,6 +14,7 @@ import { nextMonth, prevMonth } from '@/lib/period';
 import { toISODate } from '@/domain/time';
 import { ABSENCE_LABELS, fmtDate, fmtMonth, fmtNumber, fmtRange, WEEKDAYS_SHORT } from '@/lib/format';
 import { Badge, Card, EmptyState, PageHeader } from '@/components/ui';
+import { StandsIn } from '../StandsIn';
 import { CompanyHoliday } from './CompanyHoliday';
 import { ExtraHoursCard } from './ExtraHoursCard';
 
@@ -71,6 +72,7 @@ export default async function TeamAbsencesPage({ searchParams }: { searchParams:
           </div>
         }
       />
+      <StandsIn s={s} />
       <DepartmentTabs className="mb-3" departments={departments} current={department} href={(id) => href([year, month], id)} />
       <Card className="mb-4">
         {calendar.rows.length === 0 ? (

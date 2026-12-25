@@ -32,7 +32,7 @@ Eine darüber hinausgehende Leistungs- oder Verhaltenskontrolle, insbesondere di
 
 ### 4. Zugriff
 
-Ich sehe meine eigenen Daten vollständig. Zugriff auf meine Daten haben nur: meine Vorgesetzte / mein Vorgesetzter [Name/Funktion] (Teamdaten), die Geschäftsführung/Administration und die Lohnverrechnung (Auswertungen, Exporte, Lohnzettel). Jeder Zugriff erfolgt über persönliche Konten; Änderungen werden mit Vorher/Nachher-Wert protokolliert.
+Ich sehe meine eigenen Daten vollständig. Zugriff auf meine Daten haben nur: meine Vorgesetzte / mein Vorgesetzter [Name/Funktion] und deren eingetragene Vertretung für die Dauer der Vertretung (Teamdaten), die Geschäftsführung/Administration und die Lohnverrechnung (Auswertungen, Exporte, Lohnzettel). Jeder Zugriff erfolgt über persönliche Konten; Änderungen werden mit Vorher/Nachher-Wert protokolliert.
 
 ### 5. Meine Rechte
 
@@ -90,7 +90,7 @@ gemäß **§ 96 Abs 1 Z 3 ArbVG** (Kontrollmaßnahmen, die die Menschenwürde be
 ### § 3 Beschreibung des Systems
 
 (1) Fairhours ist eine Web-Anwendung (Browser/PWA), betrieben vom Anbieter als Auftragsverarbeiter (Art. 28 DSGVO) auf Servern in der EU (Anwendung: Frankfurt/DE; Datenbank: Irland). E-Mail-Versand und Netzwerkschutz erfolgen durch Dienstleister mit Sitz in den USA auf Grundlage des EU-US Data Privacy Framework bzw. Standardvertragsklauseln. Der Auftragsverarbeitungsvertrag samt Liste der Subunternehmer ist Anlage 1 dieser Vereinbarung.
-(2) Die Anmeldung erfolgt mit dienstlicher E-Mail-Adresse und Einmalcode. Es bestehen die Rollen Mitarbeiter (nur eigene Daten), Vorgesetzte (Daten des zugeordneten Teams), Lohnverrechnung (Auswertungen, Export, Lohnzettel), Admin und Inhaber. Am gemeinsamen Tablet wird mit Name und persönlicher PIN gestempelt.
+(2) Die Anmeldung erfolgt mit dienstlicher E-Mail-Adresse und Einmalcode. Es bestehen die Rollen Mitarbeiter (nur eigene Daten), Vorgesetzte (Daten des zugeordneten Teams und, als eingetragene Vertretung, für deren Dauer des vertretenen Teams), Lohnverrechnung (Auswertungen, Export, Lohnzettel), Admin und Inhaber. Am gemeinsamen Tablet wird mit Name und persönlicher PIN gestempelt.
 (3) Jede Erstellung, Änderung und Löschung von Daten wird mit Benutzer, Zeitpunkt sowie altem und neuem Wert protokolliert (Audit-Log). Wer wann was an ihren Daten geändert hat, sehen Arbeitnehmer in ihrer Datenauskunft.
 
 ### § 4 Umfang der erfassten Daten
@@ -127,7 +127,7 @@ gemäß **§ 96 Abs 1 Z 3 ArbVG** (Kontrollmaßnahmen, die die Menschenwürde be
 ### § 7 Zugriff und Berechtigungen
 
 (1) Zugriff haben ausschließlich die in § 3 Abs 2 genannten Rollen in dem dort beschriebenen Umfang. Die Berechtigungen sind in Anlage 2 (Rollen- und Berechtigungsmatrix) festgelegt; Änderungen sind dem Betriebsrat vorab mitzuteilen.
-(2) Vorgesetzte erhalten nur Zugriff auf die ihnen disziplinär oder fachlich unterstellten Arbeitnehmer.
+(2) Vorgesetzte erhalten nur Zugriff auf die ihnen disziplinär oder fachlich unterstellten Arbeitnehmer. Ist eine Führungskraft abwesend, kann für einen festgelegten Zeitraum eine andere Führungskraft oder ein Admin als Vertretung eingetragen werden; sie erhält für diese Dauer denselben Zugriff auf das vertretene Team. Beginn, Ende und Person der Vertretung werden protokolliert.
 (3) Zugriffe des Anbieters auf Daten erfolgen nur zur Fehlerbehebung auf dokumentierte Anforderung des Arbeitgebers und werden protokolliert.
 (4) Der Betriebsrat erhält auf Verlangen Einsicht in die Berechtigungsvergabe und – soweit zur Überwachung dieser Vereinbarung erforderlich – in das Audit-Log (§ 89 ArbVG).
 

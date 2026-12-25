@@ -16,6 +16,7 @@ import { orgRules, userEmployment, type UserRow } from '@/lib/org';
 import { addDays, eachDay, isoWeekday, isoWeekKey, toISODate, weekStart } from '@/domain/time';
 import { fmtDate, fmtDateTime } from '@/lib/format';
 import { PageHeader } from '@/components/ui';
+import { StandsIn } from '../StandsIn';
 import { Planner } from './Planner';
 import { PrintPlan } from './PrintPlan';
 import { orgPlaces, startPlace } from '@/lib/places';
@@ -67,6 +68,7 @@ export default async function RosterPage({ searchParams }: { searchParams: { w?:
           </div>
         }
       />
+      <StandsIn s={s} />
       <PlacesProvider places={orgPlaces(s.org)}>
         <Planner
           key={monday}

@@ -2,6 +2,7 @@ import 'server-only';
 import { de, HTML_LANG, type T } from '@/i18n/core';
 import { env } from './env';
 import { getDb, type DbClient } from '@/db/client';
+import type { OrgRow } from './org';
 import { countEvent } from './rate-limit';
 import { TRIAL } from './trial';
 
@@ -112,4 +113,10 @@ export function layout(title: string, bodyHtml: string, brand?: { name?: string;
 
 export function escapeHtml(s: string): string {
   return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] as string);
+}
+
+/** A short text to one person, in the colours of the company. */
+export async function mailTo(org: OrgRow, to: string, subject: string, title: string, text: string, template: string): Promise<boolean> {
+  const theme = org.theme as { appName?: string; primary?: string } | null;
+  return (await sendMail({ to, subject, text, html: layout(title, `<p>${escapeHtml(text).replace(/\n/g, '<br>')}</p>`, { name: theme?.appName || org.name, color: theme?.primary }), template, orgId: org.id })).ok;
 }

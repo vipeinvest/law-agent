@@ -33,7 +33,8 @@ async function assertRecordsClosed(db: DbClient, orgId: string, userId: string):
   throw new ApiError(409, `Zeiterfassung nicht ausgeschaltet: Es gibt Buchungen in Monaten, die noch nicht freigegeben sind (${list}). Bitte zuerst freigeben oder die Buchungen löschen.`);
 }
 
-async function assertManager(db: Db, orgId: string, managerId: string | null | undefined): Promise<void> {
+async function assertManager(db: Db, orgId: string, managerId: string | null | undefined, userId?: string): Promise<void> {
+  if (managerId && managerId === userId) throw new ApiError(400, 'Niemand kann die eigene Führungskraft sein.');
   if (managerId && !(await getUser(db, orgId, managerId))) throw new ApiError(400, 'Führungskraft nicht gefunden.');
 }
 
@@ -117,7 +118,7 @@ export const PATCH = handler(async (req) => {
   if (b.email !== undefined || b.role) assertReachable(b.role ?? before.role, b.email === undefined ? before.email : b.email);
   if (b.email && b.email !== before.email) await assertFree(db, s.org.id, b.email, b.id);
   if (b.id === s.user.id && b.active === false) throw new ApiError(400, 'Du kannst dich nicht selbst deaktivieren.');
-  if (b.managerId !== undefined && b.managerId !== before.manager_id) await assertManager(db, s.org.id, b.managerId);
+  if (b.managerId !== undefined && b.managerId !== before.manager_id) await assertManager(db, s.org.id, b.managerId, b.id);
   await assertDepartment(db, s.org.id, b.departmentId);
   if (b.employment?.recordsTime === false && before.employment?.recordsTime !== false) await assertRecordsClosed(db, s.org.id, b.id);
   // sent by the form: the contract it was opened with; an old tab must not undo a change made since

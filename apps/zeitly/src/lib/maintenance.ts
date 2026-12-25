@@ -17,6 +17,7 @@ export const RETENTION = {
   sessionsDays: 90, // Anmeldeprotokoll
   mailLogDays: 365,
   importJobsDays: 365,
+  deputiesDays: 90, // Vertretungen nach dem letzten Tag; wer wen vertreten hat, steht im Protokoll
   availabilityDays: 30, // Verfügbarkeiten nach dem letzten Tag, für den sie gelten
   shiftOffersDays: 90, // Anfragen, ob jemand einspringt
   noticesDays: 3 * 365, // Mitteilungen und wer sie gelesen hat
@@ -56,6 +57,7 @@ export async function runHousekeeping(db: Db): Promise<HousekeepingResult> {
   await db.query(`delete from zt_client_actions where created_at < now() - ($1 || ' days')::interval`, [String(RETENTION.clientActionsDays)]);
   await db.query(`delete from zt_availability where date_to < current_date - $1::int`, [RETENTION.availabilityDays]);
   await db.query(`delete from zt_shift_offers where created_at < now() - ($1 || ' days')::interval and offered->>'date' < current_date::text`, [String(RETENTION.shiftOffersDays)]);
+  await db.query(`delete from zt_deputies where date_to < current_date - $1::int`, [RETENTION.deputiesDays]);
   await db.query(`delete from zt_notices where created_at < now() - ($1 || ' days')::interval`, [String(RETENTION.noticesDays)]);
   let autoAdopted = 0;
   try {

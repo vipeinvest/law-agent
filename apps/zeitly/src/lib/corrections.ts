@@ -13,10 +13,10 @@ import { wageValues } from './export/wages';
 import type { UserRow } from './org';
 import { ensureSnapshot, evaluateMonth, evaluateUserMonth } from './period';
 import { approvePeriod, laterClosedMonths, reopenPeriod } from './periods';
-import { getEntry, isFrozenStatus, isLockedStatus, listPeriodsBetween, type AbsenceRow, type EntryRow, type PeriodRow } from './repo';
+import { getEntry, getUser, isFrozenStatus, isLockedStatus, listPeriodsBetween, type AbsenceRow, type EntryRow, type PeriodRow } from './repo';
 import { monthKey, snapshotDifferences, termsOf, type SnapshotDifference } from './snapshot';
 import { placeFor } from './places';
-import { assertCanManage, assertProject } from './team';
+import { assertCanManage, assertProject, leadsOf } from './team';
 import { breakKey, breakTimes } from '@/domain/breaks';
 import { addDays, toLocalTime, weekStart } from '@/domain/time';
 
@@ -313,13 +313,10 @@ export async function removalOf(db: DbClient, s: Session, userId: string, rows: 
 /** Who gets the mail about a new request: whoever can take it over, without the person asking. */
 export async function decidersOf(db: DbClient, s: Session, row: CorrectionRow): Promise<string[]> {
   const frozen = (await Promise.all(rangesOf(row).map((r) => listPeriodsBetween(db, s.org.id, row.user_id, r.from, r.to)))).flat().some((p) => isFrozenStatus(p.status));
-  const { rows } = await db.query<{ email: string }>(
-    `select u.email from zt_users u,
-            (select (select m.id from zt_users m where m.id = x.manager_id and m.id <> $3 and m.active and m.deleted_at is null and m.role in ('manager','admin','owner')) as manager_id from zt_users x where x.id = $2) p
-      where u.org_id = $1 and u.active and u.deleted_at is null and u.id <> $3
-        and case when $4 or p.manager_id is null then u.role in ('admin','owner') else u.id = p.manager_id end
-      order by u.name limit 5`,
-    [s.org.id, row.user_id, s.user.id, frozen],
-  );
+  if (!frozen) {
+    const person = await getUser(db, s.org.id, row.user_id);
+    return person ? (await leadsOf(db, person, s.user.id)).map((m) => m.email) : [];
+  }
+  const { rows } = await db.query<{ email: string }>(`select email from zt_users where org_id = $1 and active and deleted_at is null and email is not null and id <> $2 and role in ('admin','owner') order by name limit 5`, [s.org.id, s.user.id]);
   return rows.map((r) => r.email);
 }

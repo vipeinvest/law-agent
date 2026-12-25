@@ -13,16 +13,16 @@ import { listAvailability } from './availability';
 import { env } from './env';
 import { ABSENCE_LABELS, availabilityText, fmtDate, fmtDateLong, placeLabel } from './format';
 import { inTx, lockedMonths, lockUsers } from './locks';
-import { escapeHtml, layout, sendMail } from './mail';
+import { mailTo } from './mail';
 import { orgRules, userEmployment, type OrgRow, type UserRow } from './org';
 import { isForgotten } from './open-points';
-import { listEntriesOf, listOrgAbsences, toAbsence, toEntry, visibleUsers, type AbsenceRow, type EntryRow, type TimerRow } from './repo';
+import { getUser, listAbsences, listEntriesOf, listOrgAbsences, toAbsence, toEntry, visibleUsers, type AbsenceRow, type EntryRow, type TimerRow } from './repo';
 import { listPublishedShifts, listShifts, shiftVersion, type ShiftRow, type ShiftVersion } from './repo-v2';
 import { getShift, isBooked, knownVersion, mailPlan, ofPeople, sameVersion, shiftLine, shiftTimes } from './roster';
 import { listDepartments } from './departments';
 import { getOpenShift, listOpenShifts, lockShift, openShiftOf } from './open-shifts';
 import { shiftMinutes } from './period';
-import { assertCanManage, managersOf, plannedPeople } from './team';
+import { assertCanManage, leadsOf, managersOf, plannedPeople } from './team';
 
 /**
  * Somebody drops out, or a shift is planned without a person: who may and can take it, giving it to one person, or asking
@@ -390,10 +390,6 @@ const shiftText = (x: ShiftRow | ShiftVersion) => {
   const v = 'user_id' in x ? shiftVersion(x) : x;
   return `${fmtDateLong(v.date)}, ${v.start}–${v.end}\nPause ${v.breakMinutes} min · ${placeLabel(v.location)}${v.note ? `\n${v.note}` : ''}`;
 };
-async function mailTo(org: OrgRow, to: string, subject: string, title: string, text: string, template: string): Promise<boolean> {
-  const theme = org.theme as { appName?: string; primary?: string } | null;
-  return (await sendMail({ to, subject, text, html: layout(title, `<p>${escapeHtml(text).replace(/\n/g, '<br>')}</p>`, { name: theme?.appName || org.name, color: theme?.primary }), template, orgId: org.id })).ok;
-}
 
 export async function withdrawOffers(db: DbClient, s: Session, actor: AuditActor, id: string): Promise<{ count: number }> {
   const { sh } = await plannedShift(db, s, id);
@@ -434,12 +430,22 @@ export async function answerOffer(db: DbClient, s: Session, actor: AuditActor, i
   });
   if (result.change) await tellPlan(db, s, result.sh, result.change);
   if (result.change || result.last) {
-    const { rows } = await db.query<{ email: string | null; name: string }>(`select email, name from zt_users where org_id = $1 and id = $2 and active and deleted_at is null`, [s.org.id, offer.created_by]);
+    const to = await askersOf(db, s, offer.created_by, result.sh);
     const link = `${env.appUrl}/admin/dienstplan?w=${weekStart(result.sh.date)}`;
     const text = yes ? `${s.user.name} übernimmt die Schicht:\n\n${shiftText(result.sh)}\n\nDer Dienstplan ist angepasst, die anderen Anfragen sind beendet.\n${link}` : `Für diese Schicht haben alle Gefragten abgesagt:\n\n${shiftText(result.sh)}\n\nWeitere Personen fragen: ${link}&ersatz=${result.sh.id}`;
-    if (rows[0]?.email) await mailTo(s.org, rows[0].email, yes ? `${s.user.name} springt ein: ${fmtDate(result.sh.date, { weekday: true, year: false })}` : `Noch kein Ersatz: ${fmtDate(result.sh.date, { weekday: true, year: false })}`, yes ? 'Die Schicht ist besetzt' : 'Alle haben abgesagt', text, 'shift_offer_answer');
+    for (const email of to) await mailTo(s.org, email, yes ? `${s.user.name} springt ein: ${fmtDate(result.sh.date, { weekday: true, year: false })}` : `Noch kein Ersatz: ${fmtDate(result.sh.date, { weekday: true, year: false })}`, yes ? 'Die Schicht ist besetzt' : 'Alle haben abgesagt', text, 'shift_offer_answer');
   }
   return { accepted: yes };
+}
+
+/** Who hears how it went: whoever asked. When they are away or the shift is no longer theirs to plan, also who decides now. */
+async function askersOf(db: DbClient, s: Session, askedBy: string | null, sh: ShiftRow): Promise<string[]> {
+  const [asker, owner] = [askedBy ? await getUser(db, s.org.id, askedBy) : null, sh.user_id ? await getUser(db, s.org.id, sh.user_id) : null];
+  const plans = !!asker?.active && hasRole(asker, 'manager') && (!owner || (await visibleUsers(db, asker, { includeInactive: true })).some((u) => u.id === owner.id));
+  const today = toISODate(new Date(), s.org.time_zone);
+  const away = plans && (await listAbsences(db, s.org.id, asker!.id, today, today)).some((a) => a.status === 'approved' && !a.half_day);
+  const others = plans && !away ? [] : await leadsOf(db, owner ?? { org_id: s.org.id, manager_id: null }, s.user.id);
+  return [...new Set([...(plans && asker!.email ? [asker!.email] : []), ...others.map((o) => o.email)])];
 }
 
 export interface OfferView extends Omit<ShiftVersion, 'userId' | 'projectId'> {

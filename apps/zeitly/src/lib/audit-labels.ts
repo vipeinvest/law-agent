@@ -73,6 +73,8 @@ export const ACTION_LABELS: Record<string, string> = {
   'shift.ask': 'Gefragt, wer einspringt',
   'pay_item.create': 'Zulage oder Prämie eingetragen',
   'pay_item.delete': 'Zulage oder Prämie entfernt',
+  'deputy.create': 'Vertretung eingetragen',
+  'deputy.delete': 'Vertretung entfernt',
   'department.create': 'Abteilung angelegt',
   'department.update': 'Abteilung geändert',
   'department.delete': 'Abteilung gelöscht',

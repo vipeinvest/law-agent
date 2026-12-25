@@ -7,6 +7,7 @@ import { noticePeople, sentNotices } from '@/lib/notices';
 import { visibleUsers } from '@/lib/repo';
 import { NoticeText } from '@/components/Notices';
 import { Badge, Card, PageHeader } from '@/components/ui';
+import { StandsIn } from '../StandsIn';
 import { WithdrawButton, WriteNotice } from './WriteNotice';
 
 export const dynamic = 'force-dynamic';
@@ -21,6 +22,7 @@ export default async function SentNoticesPage() {
   return (
     <div className="space-y-4">
       <PageHeader title="Mitteilungen" subtitle={admin ? 'Allen, einer Abteilung oder einzelnen Personen schreiben und sehen, wer es gelesen hat' : 'Deinem Team schreiben und sehen, wer es gelesen hat'} action={people.length > 0 && <WriteNotice payroll={admin && (await visibleUsers(db, s.user)).some((u) => u.role === 'payroll')} everybody={admin ? 'Alle' : 'Mein Team'} people={people.map((p) => ({ id: p.id, name: p.name }))} departments={groups} today={toISODate(new Date(), tz)} />} />
+      <StandsIn s={s} />
       {!notices.length && (
         <Card>
           <p className="text-sm text-muted max-w-prose">{people.length ? 'Noch keine Mitteilung gesendet. Sie erscheint bei den Empfänger:innen auf der Startseite und am gemeinsamen Tablet, bis sie auf „Gelesen“ tippen.' : 'Du hast noch kein Team, dem du schreiben kannst.'}</p>

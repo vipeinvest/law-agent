@@ -12,10 +12,13 @@ import { toISODate } from '@/domain/time';
 import { evaluateUserMonth, monthDue, prevMonth } from '@/lib/period';
 import { ABSENCE_LABELS, fmtDate, careLeaveText, fmtDays, fmtH, fmtMonth, fmtRange } from '@/lib/format';
 import { Badge, Card, EmptyState, PageHeader } from '@/components/ui';
+import { listDeputies, listGaps, listLeaders } from '@/lib/deputies';
 import { correctionNote, correctionText, listCorrections, touches } from '@/lib/correction-store';
 import { canApply } from '@/lib/corrections';
 import { missingOf, olderOpenMonths, openRequests, reviewReasons } from '@/lib/open-points';
+import { StandsIn } from '../StandsIn';
 import { RemindAll, RemindButton } from '../OpenPoints';
+import { Deputies } from './Deputies';
 import { AbsenceDecision, ApproveClean, CorrectionDecision, PeriodActions } from './Actions';
 
 export const dynamic = 'force-dynamic';
@@ -67,11 +70,13 @@ export default async function ApprovalsPage() {
   const olderOpen = await olderOpenMonths(db, s, users, py, pm);
   const recent = await db.query<PeriodRow & { name: string; unconfirmed: boolean }>(`select ${periodCols('p')}, u.name, ${unconfirmed('p')} as unconfirmed from zt_periods p join zt_users u on u.id = p.user_id where p.org_id = $1 and p.status in ('approved','exported') and p.user_id = any($2::uuid[]) order by p.approved_at desc nulls last limit 12`, [s.org.id, userIds]);
   const isAdmin = hasRole(s.user, 'admin');
+  const [deputies, gaps, leaders] = await Promise.all([listDeputies(db, s), listGaps(db, s), listLeaders(db, s.org.id)]);
   const older = isAdmin ? await listBackfillDifferences(db, s.org.id) : [];
 
   return (
     <div>
       <PageHeader title="Freigaben" subtitle="Monatsabschlüsse, Abwesenheiten und Korrekturen" />
+      <StandsIn s={s} />
       <Card title={`Eingereichte Monate (${submitted.length})`} className="mb-4" action={clean.length > 1 ? <ApproveClean items={clean.map(({ p, e }) => ({ userId: p.user_id, year: p.year, month: p.month, name: e.user.name }))} /> : undefined}>
         {submitted.length === 0 ? (
           <p className="text-sm text-muted">Nichts zu prüfen.</p>
@@ -222,6 +227,8 @@ export default async function ApprovalsPage() {
           </div>
         )}
       </Card>
+
+      {(leaders.length > 1 || deputies.length > 0) && <Deputies me={s.user.id} admin={isAdmin} today={today} deputies={deputies} gaps={gaps} leaders={leaders} />}
 
       <Card title="Zuletzt freigegeben">
         {recent.rows.length === 0 ? (

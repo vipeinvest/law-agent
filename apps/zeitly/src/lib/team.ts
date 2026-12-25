@@ -3,12 +3,12 @@ import type { DbClient } from '@/db/client';
 import { ApiError } from './api';
 import { hasRole, type Session } from './auth';
 import type { UserRow } from './org';
-import { recordsTime, visibleUsers } from './repo';
+import { DEPUTIES_TODAY, recordsTime, visibleUsers } from './repo';
 
 /**
  * Whose data a signed-in person may see and change. One place for every route and page:
  * - everybody: themselves
- * - managers: the people of their own team
+ * - managers: the people of their own team, and of the team of somebody they stand in for today
  * - admins and owners: everybody in the company
  * - payroll: reads everybody in the company, changes nothing
  */
@@ -31,15 +31,25 @@ export async function assertCanRead(db: DbClient, s: Session, userId?: string): 
   return assertCanManage(db, s, userId);
 }
 
-/** Who hears by mail what this person asks for or reports: their manager, or the admins when there is none to reach. */
-export async function managersOf(db: DbClient, u: UserRow): Promise<Array<{ email: string; name: string }>> {
-  const { rows } = await db.query<{ id: string; email: string; name: string }>(
-    `select id, email, name from zt_users where org_id = $1 and active and deleted_at is null and email is not null and id <> $2 and (id = $3 or role in ('admin','owner')) order by created_at`,
-    [u.org_id, u.id, u.manager_id],
+/**
+ * Who hears by mail about somebody in a team: their manager and whoever stands in today. The admins do when there is
+ * neither, and also when all of these are away today. `except`: whoever asks does not decide.
+ */
+export async function leadsOf(db: DbClient, u: Pick<UserRow, 'org_id' | 'manager_id'>, except: string): Promise<Array<{ email: string; name: string }>> {
+  const { rows } = await db.query<{ email: string; name: string; admin: boolean; own: boolean; deputy: boolean; away: boolean }>(
+    `with today as (select ($3::timestamptz at time zone time_zone)::date as day from zt_orgs where id = $1)
+     select l.email, l.name, l.role in ('admin','owner') as admin, l.id is not distinct from $4::uuid as own,
+            exists (select 1 from ${DEPUTIES_TODAY} where d.user_id = $4 and d.deputy_id = l.id) as deputy,
+            exists (select 1 from zt_absences a where a.org_id = $1 and a.user_id = l.id and a.deleted_at is null and a.status = 'approved' and not a.half_day and day between a.date_from and a.date_to) as away
+       from zt_users l, today where l.org_id = $1 and l.active and l.deleted_at is null and l.email is not null and l.role in ('manager','admin','owner') and l.id <> $2 order by l.created_at`,
+    [u.org_id, except, new Date().toISOString(), u.manager_id],
   );
-  const own = rows.filter((r) => r.id === u.manager_id);
-  return (own.length ? own : rows).slice(0, 5);
+  const team = [...rows.filter((r) => r.own), ...rows.filter((r) => r.deputy)];
+  const reached = team.some((r) => !r.away);
+  return [...team, ...(reached ? [] : rows.filter((r) => r.admin && !team.includes(r)))].slice(0, 5).map(({ email, name }) => ({ email, name }));
 }
+/** The same for what the person asks for or reports themselves. */
+export const managersOf = (db: DbClient, u: UserRow) => leadsOf(db, u, u.id);
 
 /** The people a manager plans shifts for; the planner shows exactly these. */
 export async function plannedPeople(db: DbClient, s: Session): Promise<UserRow[]> {

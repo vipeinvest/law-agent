@@ -68,7 +68,7 @@ Da bei der STEINERfood GmbH kein Betriebsrat besteht, ist für die Einführung I
 | Rolle | Sieht | Darf ändern |
 |---|---|---|
 | Mitarbeiter | eigene Daten; wenn der Betrieb es einschaltet, auch den veröffentlichten Dienstplan der Abteilung oder des ganzen Betriebs (nur Name, Zeit und Ort) [vor dem Einschalten entscheiden] | eigene Buchungen bis zum Monatsabschluss, danach Korrekturantrag |
-| Vorgesetzte | Zeiten, Abwesenheiten und Dienstplan des eigenen Teams; keine Lohnzettel, keinen Personalfragebogen, keine Kostensätze, keine Zulagen und Prämien | Buchungen des Teams korrigieren, Abwesenheiten genehmigen, Dienstplan schreiben |
+| Vorgesetzte | Zeiten, Abwesenheiten und Dienstplan des eigenen Teams, als eingetragene Vertretung für deren Dauer auch jene des vertretenen Teams; beim Eintragen einer Vertretung, ob diese Person in der Zeit selbst an einigen Tagen abwesend ist (ohne Grund); keine Lohnzettel, keinen Personalfragebogen, keine Kostensätze, keine Zulagen und Prämien | Buchungen des Teams korrigieren, Abwesenheiten genehmigen, Dienstplan schreiben |
 | Lohnverrechnung | Monatsauswertungen und Exporte aller Mitarbeiter, Lohnzettel | nur Lohnzettel hochladen und entfernen |
 | Admin / Inhaber | alle Daten des Mandanten | Stammdaten, Rollen, Einstellungen |
 

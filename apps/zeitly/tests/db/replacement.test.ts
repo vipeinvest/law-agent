@@ -278,6 +278,21 @@ describe('asking several people', () => {
     expect((await ask(id, eva)).asked).toEqual(['Eva Frei']);
     expect((await answer(eva, true)).status).toBe(200);
   });
+  it('whoever decides now hears it when the one who asked is away or not responsible any more', async () => {
+    const id = await shift(sick, TUE, '08:00', '16:00');
+    await ask(id, eva);
+    await b.db.query(`delete from zt_mail_log`);
+    const [today, bossMail] = [new Date().toISOString().slice(0, 10), await email(boss)];
+    await off(nina, today);
+    await answer(eva, false);
+    expect((await mails()).map((m) => m.to_email).sort()).toEqual([await email(nina), bossMail].sort());
+    await ask(id, eva);
+    await b.db.query(`delete from zt_mail_log`);
+    await b.db.query(`update zt_users set manager_id = null where id = $1`, [sick]);
+    await answer(eva, false);
+    await b.db.query(`update zt_users set manager_id = $2 where id = $1`, [sick, nina]);
+    expect((await mails()).map((m) => m.to_email)).toEqual([bossMail]);
+  });
   it('a changed shift, another absence or the begin of the shift end an offer', async () => {
     const id = await shift(sick, TUE, '08:00', '16:00');
     await ask(id, eva, tom);
