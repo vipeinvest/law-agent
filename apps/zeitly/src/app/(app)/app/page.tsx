@@ -1,3 +1,6 @@
+import type { ReactNode } from 'react';
+import { NewNotices } from '@/components/Notices';
+import { noticesFor } from '@/lib/notices';
 import { monthsToConfirm } from '@/lib/countersign';
 import Link from 'next/link';
 import { missingOf, openRequests } from '@/lib/open-points';
@@ -29,7 +32,7 @@ export default async function HomePage({ searchParams }: { searchParams: { schic
   const { rules, employment } = sessionContext(s);
   if (s.user.role === 'payroll') redirect('/admin/export');
   const running = await getTimer(await getDb(), s.user.id);
-  if (employment.recordsTime === false && !running) return <NoTimeRecording name={s.user.name.split(' ')[0]} admin={hasRole(s.user, 'admin')} userId={s.user.id} />;
+  if (employment.recordsTime === false && !running) return <NoTimeRecording notices={<NewNotices notices={await noticesFor(await getDb(), s.org, s.user.id, { unread: true })} timeZone={s.org.time_zone} />} name={s.user.name.split(' ')[0]} admin={hasRole(s.user, 'admin')} userId={s.user.id} />;
   const db = await getDb();
   const tz = s.org.time_zone;
   const asOf = new Date().toISOString(); // before reading, so that a later action on the device counts as newer
@@ -65,6 +68,7 @@ export default async function HomePage({ searchParams }: { searchParams: { schic
   const firstAdoptable = todayPlan.find((p) => p.adoptable); // its button takes over every shift that is over
   const nextPlanDate = Object.keys(plan).filter((d) => d > today).sort()[0];
   const offers = await offersFor(db, s, searchParams.schicht);
+  const notices = await noticesFor(db, s.org, s.user.id, { unread: true });
   const toConfirm = await monthsToConfirm(db, s);
   const openPast = Object.entries(plan).filter(([d, day]) => d < today && day.some((p) => p.adoptable)).length;
 
@@ -82,6 +86,8 @@ export default async function HomePage({ searchParams }: { searchParams: { schic
       <PlacesProvider places={orgPlaces(s.org)}>
         <TimerCard userId={s.user.id} timeZone={tz} initial={{ ...ts, asOf }} projects={projects.map((p) => ({ id: p.id, code: p.code, name: p.name, color: p.color }))} recordMode={employment.recordMode} todayDate={today} hints={hints} workedTodayMinutes={day?.workedMinutes ?? 0} place={place} />
       </PlacesProvider>
+
+      <NewNotices notices={notices} timeZone={tz} />
 
       {(todayPlan.length > 0 || nextPlanDate || openPast > 0) && (
         <Card title="Dienstplan">
@@ -223,10 +229,11 @@ export default async function HomePage({ searchParams }: { searchParams: { schic
 }
 
 /** Owners and others who do not record their time: no clock, no target, no reminders. */
-function NoTimeRecording({ name, admin, userId }: { name: string; admin: boolean; userId: string }) {
+function NoTimeRecording({ name, admin, userId, notices }: { notices: ReactNode; name: string; admin: boolean; userId: string }) {
   return (
     <div className="space-y-4">
       <h1 className="text-2xl font-bold tracking-tight">Hallo, {name}</h1>
+      {notices}
       <Card title="Für dich ist keine Zeiterfassung aktiv">
         <p className="text-sm text-muted">Du hast kein Soll und kein Zeitkonto und stehst nicht in den Teamlisten und Exporten.</p>
         {admin && (

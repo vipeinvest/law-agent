@@ -19,12 +19,18 @@ type Step =
   | { kind: 'pin'; person: Person; error?: string }
   | { kind: 'open'; person: Person; pin: string; view: TabletView; notice?: string }
   | { kind: 'done'; person: Person; title: string; text: string }
+  /** After clocking, for whoever has something to read; the clock itself is closed already. */
+  | { kind: 'news'; person: Person; pin: string; title: string; notices: TabletView['notices']; error?: string }
   | { kind: 'unsure'; person: Person; action: Action; at: string };
 type Answer = { view: TabletView } | { error: string; status: number } | 'offline';
 
 const PIN_LENGTH = 4;
 /** Nobody signs out on a shared tablet, so an open screen closes by itself. */
 const IDLE_MS = 30_000;
+/** Longer while there is something to read, by the length of the text. */
+const readingMs = (notices: TabletView['notices'] | undefined) => Math.min(IDLE_MS + (notices?.[0]?.body.length ?? 0) * 50, 150_000);
+/** A second tap on a clock button must not confirm a notice that appears in its place. */
+const NOTICE_LOCK_MS = 1_200;
 const DONE_MS = 5_000;
 /** A tap that may not have arrived: long enough to read and to note the time. */
 const UNSURE_MS = 60_000;
@@ -49,7 +55,7 @@ async function load<T>(url: string, init: RequestInit = {}): Promise<{ status: n
     window.clearTimeout(timer);
   }
 }
-type Ask = (userId: string, pin: string, act?: TimerAction & { clientId: string }) => Promise<Answer>;
+type Ask = (userId: string, pin: string, act?: TimerAction & { clientId: string }, read?: string) => Promise<Answer>;
 
 export function TabletClock({ people: initial, orgName, tabletName, timeZone, now: serverNow }: { people: Person[]; orgName: string; tabletName: string; timeZone: string; now: string }) {
   const [people, setPeople] = useState(initial);
@@ -77,8 +83,8 @@ export function TabletClock({ people: initial, orgName, tabletName, timeZone, no
     setOfflineSince(null);
   }, []);
   const ask: Ask = useCallback(
-    async (userId, pin, act) => {
-      const r = await load<TabletView>('/api/tablet/clock', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ userId, pin, act }) });
+    async (userId, pin, act, read) => {
+      const r = await load<TabletView>('/api/tablet/clock', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ userId, pin, act, read }) });
       if (!r) return 'offline';
       if (r.status !== 200) {
         heard();
@@ -131,7 +137,7 @@ export function TabletClock({ people: initial, orgName, tabletName, timeZone, no
     let timer = 0;
     const restart = () => {
       window.clearTimeout(timer);
-      timer = window.setTimeout(home, step.kind === 'done' ? DONE_MS : step.kind === 'unsure' ? UNSURE_MS : IDLE_MS);
+      timer = window.setTimeout(home, step.kind === 'done' ? DONE_MS : step.kind === 'unsure' ? UNSURE_MS : step.kind === 'news' ? readingMs(step.notices) : step.kind === 'open' ? readingMs(step.view.notices) : IDLE_MS);
     };
     restart();
     if (step.kind === 'done') return () => window.clearTimeout(timer);
@@ -151,6 +157,17 @@ export function TabletClock({ people: initial, orgName, tabletName, timeZone, no
     const next: Step = a === 'offline' ? { kind: 'pin', person, error: 'Keine Verbindung zum Server. Bitte gleich nochmals versuchen.' } : 'error' in a ? { kind: 'pin', person, error: a.error } : { kind: 'open', person, pin, view: a.view };
     // an answer that comes late never opens a page in front of somebody else
     setStep((cur) => (cur.kind === 'pin' && cur.person.id === person.id ? next : cur));
+  };
+
+  /** Confirms a notice that was shown after clocking, then the next one or the names. */
+  const readNews = async (from: Extract<Step, { kind: 'news' }>, id: string) => {
+    setBusy(true);
+    const a = await ask(from.person.id, from.pin, undefined, id);
+    setBusy(false);
+    if (a !== 'offline' && 'error' in a && a.status === 401) return window.location.reload();
+    // a server that is just being updated may not know notices yet
+    const next: Step = a === 'offline' || ('view' in a && !a.view.notices) ? { ...from, error: NOT_CONFIRMED } : 'error' in a ? (PIN_OVER.includes(a.status) ? { kind: 'pin', person: from.person, error: a.error } : { ...from, error: a.error }) : a.view.notices.length ? { ...from, error: undefined, notices: a.view.notices } : { kind: 'names' };
+    setStep((cur) => (cur === from ? next : cur));
   };
 
   const clockBar = (
@@ -192,6 +209,23 @@ export function TabletClock({ people: initial, orgName, tabletName, timeZone, no
             <button className="btn-primary mt-6 !min-h-[72px] !px-8 text-xl" onClick={home}>
               Verstanden
             </button>
+          </div>
+        )}
+        {step.kind === 'news' && (
+          <div className="max-w-2xl mx-auto" data-testid="tablet-news">
+            <Back onClick={home} disabled={busy}>
+              Später lesen
+            </Back>
+            <p className="text-xl text-muted">{step.person.name}</p>
+            <h1 className="text-3xl font-bold tracking-tight text-brand" role="status">
+              {step.title}
+            </h1>
+            <Note notices={step.notices} timeZone={timeZone} busy={busy} onRead={(id) => readNews(step, id)} />
+            {step.error && (
+              <p role="alert" className="mt-4 text-lg text-red-700">
+                {step.error}
+              </p>
+            )}
           </div>
         )}
         {step.kind === 'done' && (
@@ -312,6 +346,39 @@ function PinPad({ person, error, busy, onBack, onPin }: { person: Person; error?
   );
 }
 
+const NOT_CONFIRMED = 'Nicht bestätigt: keine Verbindung. Bitte gleich nochmals versuchen.';
+/** Answers after which the PIN has to be entered again. */
+const PIN_OVER = [403, 429];
+
+/** The newest unread notice; the next one follows when it is read. */
+function Note({ notices, timeZone, busy, onRead }: { notices: TabletView['notices']; timeZone: string; busy: boolean; onRead: (id: string) => void }) {
+  const n = notices?.[0];
+  const [ready, setReady] = useState<string | null>(null);
+  const id = n?.id;
+  useEffect(() => {
+    if (!id) return;
+    const timer = window.setTimeout(() => setReady(id), NOTICE_LOCK_MS);
+    return () => window.clearTimeout(timer);
+  }, [id]);
+  if (!n) return null;
+  return (
+    <section className="mt-6 card p-4 sm:p-5" data-testid="tablet-notice">
+      <h2 className="font-semibold text-xl [overflow-wrap:anywhere]">{n.title}</h2>
+      <p className="text-muted">
+        {n.from && `${n.from}, `}
+        {fmtDate(toISODate(n.createdAt, timeZone))}
+      </p>
+      <p className="mt-2 text-lg whitespace-pre-line [overflow-wrap:anywhere]">{n.body}</p>
+      <div className="mt-3 flex flex-wrap items-center gap-4">
+        <button className="btn-secondary !min-h-[60px] !px-8 text-xl" onClick={() => onRead(n.id)} disabled={busy || ready !== n.id}>
+          {busy ? <Spinner /> : 'Gelesen'}
+        </button>
+        {notices.length > 1 && <span className="text-muted">{notices.length === 2 ? 'Danach noch eine Mitteilung' : `Danach noch ${notices.length - 1} Mitteilungen`}</span>}
+      </div>
+    </section>
+  );
+}
+
 const TITLES: Record<Action, string> = { start: 'Eingestempelt', stop: 'Ausgestempelt', break_start: 'Pause begonnen', break_end: 'Pause beendet' };
 
 function Own({ step, now, time, ask, timeZone, onBusy, onStep }: { step: Extract<Step, { kind: 'open' }>; now: number; time: () => number; ask: Ask; timeZone: string; onBusy: (b: boolean) => void; onStep: (s: Step) => void }) {
@@ -372,7 +439,23 @@ function Own({ step, now, time, ask, timeZone, onBusy, onStep }: { step: Extract
       setEnd('');
       return onStep({ ...step, view: a.view, notice: `Gebucht bis ${fmtTime(endedAt, timeZone)}.` });
     }
-    onStep({ kind: 'done', person, title: TITLES[action], text: `um ${fmtTime(at, timeZone)}${booked ? `, ${formatMinutes(booked.minutes)} h gebucht` : ''}` });
+    const text = `um ${fmtTime(at, timeZone)}${booked ? `, ${formatMinutes(booked.minutes)} h gebucht` : ''}`;
+    onStep(a.view.notices?.length ? { kind: 'news', person, pin, title: `${TITLES[action]} ${text}`, notices: a.view.notices } : { kind: 'done', person, title: TITLES[action], text });
+  }
+
+  async function readNotice(id: string) {
+    setError(null);
+    setSending('first');
+    onBusy(true);
+    const a = await ask(person.id, pin, undefined, id);
+    if (left.current) return;
+    setSending(null);
+    onBusy(false);
+    if (a === 'offline' || ('view' in a && !a.view.notices)) return setError(NOT_CONFIRMED);
+    if ('view' in a) return onStep({ ...step, view: a.view });
+    if (a.status === 401) return window.location.reload();
+    if (PIN_OVER.includes(a.status)) return onStep({ kind: 'pin', person, error: a.error });
+    setError(a.error);
   }
 
   function bookForgotten(e: FormEvent) {
@@ -443,6 +526,7 @@ function Own({ step, now, time, ask, timeZone, onBusy, onStep }: { step: Extract
         </p>
       )}
 
+      <Note notices={view.notices} timeZone={timeZone} busy={!!sending} onRead={readNotice} />
       {(view.days.length > 0 || view.shifts.length > 0) && (
         <div className="mt-8 grid gap-6 sm:grid-cols-2">
           {view.days.length > 0 && (

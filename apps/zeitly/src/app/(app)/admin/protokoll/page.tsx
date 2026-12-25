@@ -59,6 +59,8 @@ const ACTION_LABELS: Record<string, string> = {
   'export.send': 'Export versendet',
   'import.run': 'Import',
   'import.undo': 'Import rückgängig gemacht',
+  'notice.send': 'Mitteilung gesendet',
+  'notice.withdraw': 'Mitteilung beendet',
   'availability.create': 'Verfügbarkeit eingetragen',
   'availability.delete': 'Verfügbarkeit entfernt',
   'shift.assign': 'Schicht an andere Person gegeben',

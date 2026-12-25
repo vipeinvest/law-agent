@@ -34,8 +34,8 @@ export async function parseBody<S extends z.ZodTypeAny>(req: Request, schema: S)
   return parsed.data;
 }
 
-/** Postgres: a value that is no id, date or number, or out of range. */
-const BAD_VALUE = /^22(P02|007|008|003)$/;
+/** Postgres: a value that is no id, date or number, or out of range, or a character that no text can hold. */
+const BAD_VALUE = /^22(P02|P05|007|008|003|021)$/;
 
 const current = new AsyncLocalStorage<string>();
 /** Whether the request being handled may change data, by its method. */

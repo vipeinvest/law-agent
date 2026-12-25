@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { readdirSync } from 'node:fs';
 import path from 'node:path';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -17,6 +18,8 @@ const ROUTES: Record<string, 'person' | 'week' | 'export' | 'admin' | 'self' | '
   'absences/[id]': 'person',
   absences: 'person',
   availability: 'person',
+  notices: 'person',
+  'notices/read': 'self',
   'shift-offers/[id]': 'self',
   'admin/apikeys': 'admin',
   'admin/departments': 'admin',
@@ -125,7 +128,7 @@ const clocks = () => b.db.query(`insert into zt_timers (user_id, org_id, started
 /** Everything that can change, to show that a refused call left no trace. */
 async function state(): Promise<string> {
   const out: unknown[] = [];
-  for (const t of ['zt_availability', 'zt_shift_offers', 'zt_corrections', 'zt_payroll_reports', 'zt_time_entries', 'zt_absences', 'zt_periods', 'zt_shifts', 'zt_users', 'zt_timers', 'zt_mail_log', 'zt_pins']) out.push((await b.db.query(`select * from ${t} order by 1`)).rows);
+  for (const t of ['zt_availability', 'zt_shift_offers', 'zt_corrections', 'zt_payroll_reports', 'zt_time_entries', 'zt_absences', 'zt_periods', 'zt_shifts', 'zt_users', 'zt_timers', 'zt_mail_log', 'zt_pins', 'zt_notices', 'zt_notice_recipients']) out.push((await b.db.query(`select * from ${t} order by 1`)).rows);
   return JSON.stringify(out);
 }
 const shift = (userId: string, more: object = {}) => ({ action: 'upsert', shift: { userId, date: '2027-01-12', start: '08:00', end: '12:00', breakMinutes: 0, ...more } });
@@ -166,6 +169,7 @@ const CALLS: Call[] = [
   { name: 'hand a shift over', route: 'admin/shifts', method: 'POST', body: (u) => shift(u, { id: shiftOf[lukas] }) },
   { name: 'enter when somebody cannot work', route: 'availability', method: 'POST', body: (u) => ({ userId: u, kind: 'no', weekday: 1, from: null, to: null, start: null, end: null }) },
   { name: 'remove such an entry', route: 'availability', method: 'DELETE', body: (u) => ({ id: wishOf[u] ?? other.wish }) },
+  { name: 'write a notice', route: 'notices', method: 'POST', body: (u) => ({ id: randomUUID(), title: 'Info', body: 'Text', to: { kind: 'people', ids: [u] } }) },
   { name: 'look for a replacement', route: 'admin/shifts', method: 'POST', body: (u) => ({ action: 'candidates', id: shiftOf[u] ?? other.shift }) },
   { name: 'end the questions about a shift', route: 'admin/shifts', method: 'POST', body: (u) => ({ action: 'unask', id: shiftOf[u] ?? other.shift }) },
   { name: 'delete a shift', route: 'admin/shifts', method: 'POST', body: (u) => ({ action: 'delete', id: shiftOf[u] ?? other.shift }) },

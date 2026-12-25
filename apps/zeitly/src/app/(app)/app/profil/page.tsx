@@ -6,7 +6,8 @@ import { getDb } from '@/db/client';
 import { PinControl } from '@/components/TabletPins';
 import { hasSeveralAccounts } from '@/lib/firms';
 import { env } from '@/lib/env';
-import { listTablets, pinSince, usesClock } from '@/lib/tablet';
+import { usesClock } from '@/lib/repo';
+import { listTablets, pinSince } from '@/lib/tablet';
 
 export const dynamic = 'force-dynamic';
 
@@ -77,6 +78,11 @@ export default async function ProfilePage() {
               Datenauskunft (JSON)
             </a>
           </div>
+        </Card>
+        <Card title="Mitteilungen">
+          <Link className="btn-secondary btn-sm" href="/app/mitteilungen">
+            Mitteilungen ansehen
+          </Link>
         </Card>
         <Card title="Datenschutz & Hilfe">
           <ul className="text-sm space-y-1">

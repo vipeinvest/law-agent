@@ -23,6 +23,7 @@ export default function DatenschutzPage() {
         <li>Gemeinsame Stempeluhr am Tablet, wenn Ihr Arbeitgeber sie nutzt: Ihr Name in der Namensliste am Gerät und eine PIN, die nur verschlüsselt gespeichert wird. Ihre Stempelungen, die Buchungen der letzten sieben Tage und Ihre nächsten Schichten erscheinen erst nach Eingabe der PIN. Fingerabdruck, Gesicht oder andere biometrische Merkmale werden nicht verwendet.</li>
         <li>Abwesenheiten: Urlaub, Zeitausgleich, Krankenstand (nur Tatsache und Dauer, keine Diagnose), Pflegefreistellung, Sonderurlaub, Fortbildung, unbezahlte Zeiten.</li>
         <li>Dienstplan, wenn Ihr Arbeitgeber ihn nutzt: Ihre geplanten Schichten, von Ihnen oder Ihrer Führungskraft eingetragene Verfügbarkeiten (wann Sie nicht können oder gern arbeiten, ohne Angabe von Gründen) und Anfragen, ob Sie einspringen, mit Ihrer Antwort.</li>
+        <li>Mitteilungen, die Ihr Arbeitgeber Ihnen in der Anwendung schreibt, und der Zeitpunkt, zu dem Sie sie als gelesen bestätigt haben. Diesen sehen die verfassende Person und die Admins Ihres Betriebs.</li>
         <li>Monatsabschluss-Bestätigungen (Zeitpunkt, IP-Adresse), Anmeldeprotokoll (Zeitpunkt, IP-Adresse, Browser), Änderungsprotokoll (wer hat wann was geändert).</li>
       </ul>
       <p>
@@ -81,7 +82,7 @@ export default function DatenschutzPage() {
       <ul>
         <li>Arbeitszeitaufzeichnungen und Abrechnungsgrundlagen: 7 Jahre (§ 132 BAO), danach Löschung bzw. Anonymisierung.</li>
         {signupOpen() && <li>Registrierung einer Firma (Firmenname, Name, E-Mail-Adresse, Internetadresse des Anschlusses): 7 Tage. Mit dem Code aus der E-Mail werden daraus das Firmenkonto und der Zugang der Inhaber:in.</li>}
-        <li>Verfügbarkeiten: bis Sie sie entfernen, sonst 30 Tage nach dem letzten Tag, für den sie gelten. Anfragen zum Einspringen: 90 Tage.</li>
+        <li>Verfügbarkeiten: bis Sie sie entfernen, sonst 30 Tage nach dem letzten Tag, für den sie gelten. Anfragen zum Einspringen: 90 Tage. Mitteilungen und Lesebestätigungen: 3 Jahre.</li>
         <li>Anmeldecodes: 24 Stunden. Anmeldeprotokoll: 90 Tage. Sitzungen: 30 Tage nach letzter Nutzung.</li>
         <li>Änderungsprotokoll: solange die zugehörigen Daten gespeichert sind. Backups: 30 Tage (verschlüsselt, EU).</li>
       </ul>

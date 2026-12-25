@@ -18,10 +18,10 @@ function storePage(req, res) {
   return Promise.resolve();
 }
 /* Only this version's store counts: activate deletes the older ones. The page comes with its scripts and styles, else it could not start offline. */
-async function keepPage(path) {
+async function keepPage(path, renew) {
   const login = logins;
   try {
-    if (await caches.open(PAGES).then((c) => c.match(path))) return;
+    if (!renew && await caches.open(PAGES).then((c) => c.match(path))) return;
     const res = await fetch(path, { credentials: 'same-origin' });
     if (!res.ok || res.redirected) return;
     const html = await res.clone().text();
@@ -35,6 +35,8 @@ async function keepPage(path) {
 }
 self.addEventListener('message', (event) => {
   if (event.data === 'keep-start-page') event.waitUntil(keepPage(START));
+  /* Something on it was answered and must not come back without a connection. */
+  if (event.data === 'renew-start-page') event.waitUntil(keepPage(START, true));
 });
 self.addEventListener('fetch', (event) => {
   const req = event.request;

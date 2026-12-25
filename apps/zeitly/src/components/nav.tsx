@@ -2,11 +2,11 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import clsx from 'clsx';
-import { Building2, CalendarClock, CalendarDays, CalendarRange, ClipboardCheck, Clock, Download, Euro, FileSpreadsheet, FolderKanban, LayoutDashboard, LogOut, Menu, Palmtree, Settings, ShieldCheck, UserRound, Users } from 'lucide-react';
+import { Building2, CalendarClock, CalendarDays, CalendarRange, ClipboardCheck, Clock, Download, Euro, FileSpreadsheet, FolderKanban, LayoutDashboard, LogOut, Megaphone, Menu, Palmtree, Settings, ShieldCheck, UserRound, Users } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 
 import type { EdgeLink, NavItem } from './nav-items';
-const ICONS = { clock: Clock, week: CalendarRange, month: CalendarDays, palm: Palmtree, user: UserRound, dash: LayoutDashboard, users: Users, approvals: ClipboardCheck, projects: FolderKanban, export: Download, import: FileSpreadsheet, settings: Settings, audit: ShieldCheck, plan: CalendarClock, costs: Euro };
+const ICONS = { clock: Clock, week: CalendarRange, month: CalendarDays, palm: Palmtree, user: UserRound, dash: LayoutDashboard, users: Users, approvals: ClipboardCheck, projects: FolderKanban, export: Download, import: FileSpreadsheet, settings: Settings, audit: ShieldCheck, plan: CalendarClock, costs: Euro, notices: Megaphone };
 
 const EDGE_ICONS = { clock: Clock, firms: Building2 };
 

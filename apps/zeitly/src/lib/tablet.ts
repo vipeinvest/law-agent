@@ -1,7 +1,6 @@
 import 'server-only';
 import { randomInt } from 'node:crypto';
 import { cookies } from 'next/headers';
-import { contractOn } from '@/domain/contract';
 import { addDays, minutesBetween, toISODate } from '@/domain/time';
 import type { EntryLocation } from '@/domain/types';
 import { getDb, type DbClient } from '@/db/client';
@@ -13,10 +12,11 @@ import { ipBucket, isCloudflare } from './client-ip';
 import { hmac, randomToken, safeEqual } from './crypto';
 import { env } from './env';
 import { inTx } from './locks';
+import { noticesFor, type Notice } from './notices';
 import { placeFor } from './places';
-import { getOrgById, orgRules, userEmployment, type OrgRow, type UserRow } from './org';
+import { getOrgById, type OrgRow, type UserRow } from './org';
 import { clearEvents, countEvent, tooMany, uncountEvent } from './rate-limit';
-import { getTimer, listEntries, listProjects, recordsTime } from './repo';
+import { getTimer, listEntries, listProjects, usesClock } from './repo';
 import { planForDays } from './roster';
 import { assertCanManage } from './team';
 import { timerState } from './timer';
@@ -128,12 +128,6 @@ export function tabletCookieOptions() {
   return { httpOnly: true, sameSite: 'lax' as const, secure: env.appUrl.startsWith('https://'), path: '/', maxAge: 400 * 86400 };
 }
 
-/** Clocking needs a start and an end; whoever records only the hours of a day, or nothing, has no use for a PIN. */
-export function usesClock(user: UserRow, org: OrgRow): boolean {
-  const emp = contractOn(userEmployment(user, orgRules(org)), toISODate(new Date(), org.time_zone));
-  return user.active && user.role !== 'payroll' && recordsTime(user) && emp.recordMode === 'full';
-}
-
 export interface ClockPerson {
   user: UserRow;
   /** Name on the screen and on the PIN slip; the personnel number tells people of the same name apart. */
@@ -225,6 +219,8 @@ export interface TabletView {
   /** Own bookings of the last seven days, newest day first. */
   days: Array<{ date: string; entries: Array<{ startAt: string | null; endAt: string | null; breakMinutes: number; minutes: number }> }>;
   shifts: Array<{ date: string; start: string; end: string }>;
+  /** Unread ones, newest first. They are meant for a group, so others nearby may see them. */
+  notices: Array<Pick<Notice, 'id' | 'title' | 'body' | 'from' | 'createdAt'>>;
 }
 /** What a person sees after the PIN: the own clock, bookings and shifts. No balance and no absences, others stand nearby. */
 export async function tabletView(db: DbClient, org: OrgRow, { user, label }: Pick<ClockPerson, 'user' | 'label'>): Promise<TabletView> {
@@ -243,5 +239,6 @@ export async function tabletView(db: DbClient, org: OrgRow, { user, label }: Pic
     projects: projects.map((p) => ({ id: p.id, code: p.code, name: p.name })),
     days: [...days].reverse().map(([date, list]) => ({ date, entries: list })),
     shifts: Object.entries(plan).sort().flatMap(([date, list]) => list.filter((p) => !p.absent).map((p) => ({ date, start: p.start, end: p.end }))),
+    notices: (await noticesFor(db, org, user.id, { unread: true })).map(({ readAt: _read, ...n }) => n),
   };
 }

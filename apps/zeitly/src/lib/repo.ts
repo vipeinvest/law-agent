@@ -2,7 +2,9 @@ import 'server-only';
 import type { DbClient } from '@/db/client';
 import { breaksFit } from '@/domain/breaks';
 import type { Absence, AbsenceType, Break, EntryLocation, EntrySource, EntryType, ISODate, TimeEntry } from '@/domain/types';
-import type { UserRow } from './org';
+import { contractOn } from '@/domain/contract';
+import { toISODate } from '@/domain/time';
+import { orgRules, userEmployment, type OrgRow, type UserRow } from './org';
 
 // ---------- rows ----------
 export interface EntryRow {
@@ -156,6 +158,11 @@ export async function presentBetween(db: DbClient, orgId: string, users: UserRow
   return users.filter((u) => (u.role === 'payroll' ? there.has(u.id) : recorded.get(u.id) || (recordsTime(u) && (u.active || recorded.has(u.id) || (!!u.employment?.endDate && u.employment.endDate >= from && (u.employment.startDate ?? '') <= to)))));
 }
 export const recordsTime = (u: Pick<UserRow, 'employment'>) => u.employment?.recordsTime !== false;
+/** Clocking needs a start and an end; whoever records only the hours of a day, or nothing, has no use for a PIN. */
+export function usesClock(user: UserRow, org: OrgRow): boolean {
+  const emp = contractOn(userEmployment(user, orgRules(org)), toISODate(new Date(), org.time_zone));
+  return user.active && user.role !== 'payroll' && recordsTime(user) && emp.recordMode === 'full';
+}
 const yearMonth = (d: ISODate) => Number(d.slice(0, 4)) * 100 + Number(d.slice(5, 7));
 
 // ---------- projects ----------

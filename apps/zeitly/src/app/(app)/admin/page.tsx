@@ -1,3 +1,5 @@
+import { NewNotices } from '@/components/Notices';
+import { noticesFor } from '@/lib/notices';
 import Link from 'next/link';
 import { getDb } from '@/db/client';
 import { hasRole, requireSession } from '@/lib/auth';
@@ -50,6 +52,7 @@ export default async function AdminHome({ searchParams }: { searchParams: { m?: 
     <div>
       <PageHeader title="Team" subtitle={s.org.name} action={<Link href="/admin/export" className="btn-secondary btn-sm">Export {fmtMonth(py, pm)}</Link>} />
 
+      <NewNotices notices={await noticesFor(db, s.org, s.user.id, { unread: true })} timeZone={tz} className="mb-4" />
       {hasRole(s.user, 'admin') && <StartSteps db={db} org={s.org} />}
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">

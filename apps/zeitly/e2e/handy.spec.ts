@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { createServer, request as httpRequest } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
@@ -628,7 +629,7 @@ test.describe('small screens', () => {
   test('every admin page is reachable on the phone, and so is the logout', async ({ browser }) => {
     const ctx = await ownerContext(browser);
     const page = await ctx.newPage();
-    for (const [label, path] of [['Team', '/admin'], ['Freigaben', '/admin/freigaben'], ['Dienstplan', '/admin/dienstplan'], ['Export', '/admin/export'], ['Abwesenheiten', '/admin/abwesenheiten'], ['Mitarbeiter', '/admin/mitarbeiter'], ['Kosten', '/admin/kosten'], ['Projekte', '/admin/projekte'], ['Import', '/admin/import'], ['Einstellungen', '/admin/einstellungen'], ['Protokoll', '/admin/protokoll']]) {
+    for (const [label, path] of [['Team', '/admin'], ['Freigaben', '/admin/freigaben'], ['Dienstplan', '/admin/dienstplan'], ['Export', '/admin/export'], ['Abwesenheiten', '/admin/abwesenheiten'], ['Mitteilungen', '/admin/mitteilungen'], ['Mitarbeiter', '/admin/mitarbeiter'], ['Kosten', '/admin/kosten'], ['Projekte', '/admin/projekte'], ['Import', '/admin/import'], ['Einstellungen', '/admin/einstellungen'], ['Protokoll', '/admin/protokoll']]) {
       await page.goto('/admin/freigaben');
       await page.waitForLoadState('networkidle');
       const nav = page.getByRole('navigation', { name: 'Hauptmenü' });
@@ -650,7 +651,7 @@ test.describe('small screens', () => {
       const ctx = await ownerContext(browser, { width, height: 780 });
       const page = await ctx.newPage();
       const tooWide: string[] = [];
-      for (const path of ['/admin', '/admin/freigaben', '/admin/dienstplan', '/admin/export', '/admin/export/pruefmappe', '/admin/abwesenheiten', '/admin/mitarbeiter', '/admin/mitarbeiter/import', `/admin/mitarbeiter/${p.id}`, `/admin/mitarbeiter/${p.id}?tab=urlaub`, `/admin/mitarbeiter/${p.id}?tab=stammdaten`, `/admin/mitarbeiter/${p.id}?tab=onboarding`, '/admin/mitarbeiter/neu', '/admin/kosten', '/admin/projekte', '/admin/import', '/admin/einstellungen', '/admin/protokoll', '/app', '/app/woche', '/app/monat', '/app/abwesenheiten', '/app/profil']) {
+      for (const path of ['/admin', '/admin/freigaben', '/admin/dienstplan', '/admin/export', '/admin/export/pruefmappe', '/admin/abwesenheiten', '/admin/mitarbeiter', '/admin/mitarbeiter/import', `/admin/mitarbeiter/${p.id}`, `/admin/mitarbeiter/${p.id}?tab=urlaub`, `/admin/mitarbeiter/${p.id}?tab=stammdaten`, `/admin/mitarbeiter/${p.id}?tab=onboarding`, '/admin/mitarbeiter/neu', '/admin/kosten', '/admin/mitteilungen', '/admin/projekte', '/admin/import', '/admin/einstellungen', '/admin/protokoll', '/app', '/app/mitteilungen', '/app/woche', '/app/monat', '/app/abwesenheiten', '/app/profil']) {
         await page.goto(path);
         // phones use other fonts than this machine: letters that are about a tenth wider still have to fit
         for (const wider of [false, true]) {
@@ -1063,6 +1064,26 @@ test.describe('shared tablet', () => {
     for (const d of pin) await page.getByRole('button', { name: d, exact: true }).click();
   }
   const done = (page: Page) => page.getByTestId('tablet-done');
+
+  test('a notice is shown after clocking until it is read', async ({ browser }) => {
+    const name = `Nora Notiz ${Date.now()}`; // people of one name get no PIN, and a second run starts counting anew
+    const { owner, ctx, page, id, pin } = await setUp(browser, name);
+    for (const title of ['Schlüssel', 'Betriebsausflug']) expect((await owner.request.post('/api/notices', { data: { id: randomUUID(), title, body: 'Bitte im Büro abholen.', to: { kind: 'people', ids: [id] } } })).status()).toBe(201);
+    await enter(page, name, pin);
+    await page.getByRole('button', { name: 'Einstempeln' }).dblclick(); // the second tap confirms nothing
+    const news = page.getByTestId('tablet-news');
+    await expect(news.getByRole('status')).toContainText('Eingestempelt um');
+    await expect(news).toContainText('Betriebsausflug');
+    await news.getByRole('button', { name: 'Gelesen' }).click();
+    await expect(news).toContainText('Schlüssel');
+    await news.getByRole('button', { name: 'Gelesen' }).click();
+    await expect(page.getByRole('heading', { name: 'Wer bist du?' })).toBeVisible();
+    await enter(page, name, pin);
+    await expect(page.getByTestId('tablet-status')).toContainText('Eingestempelt seit');
+    await expect(page.getByTestId('tablet-notice')).toHaveCount(0);
+    await ctx.close();
+    await owner.close();
+  });
 
   test('admin connects a tablet and hands out PINs, a person clocks in and out', async ({ browser }) => {
     const name = `Tina Tablet ${++seq}`;
@@ -1513,5 +1534,44 @@ test('countersigning: a month approved without its person is confirmed on the ph
   const admin = await owner.newPage();
   await admin.goto('/admin/freigaben');
   await expect(admin.getByRole('listitem').filter({ hasText: 'Gerda Gegen' }).last()).toContainText('gegengezeichnet');
+  await owner.close();
+});
+
+test('notices: written to one person, read on the phone, and the writer sees it', async ({ browser, page }) => {
+  const name = `Mona Mitteilung ${Date.now()}`;
+  const p = await createPerson(browser, name);
+  const owner = await ownerContext(browser);
+  const office = await owner.newPage();
+  await office.goto('/admin/mitteilungen');
+  await office.waitForLoadState('networkidle');
+  await office.getByRole('button', { name: 'Mitteilung schreiben' }).click();
+  const sheet = office.getByRole('dialog');
+  await sheet.getByLabel('An', { exact: true }).selectOption('people');
+  await sheet.getByLabel(name).check();
+  await sheet.getByLabel('Betreff').fill('Neue Öffnungszeiten');
+  await sheet.getByLabel('Text').fill('Ab Montag öffnen wir um 7 Uhr.\nMehr dazu: https://example.com/zeiten.');
+  await sheet.getByRole('button', { name: 'Senden' }).click();
+  await expect(office.getByRole('status').filter({ hasText: 'Gesendet an 1 Person.' })).toBeVisible();
+  const sent = office.getByTestId('sent-notice').filter({ hasText: name }); // ended ones move to the end
+  await expect(sent).toContainText('0 von 1 gelesen');
+
+  await page.setViewportSize({ width: 360, height: 740 });
+  await login(page, p.email);
+  await page.goto('/app');
+  const notice = page.getByTestId('notice');
+  await expect(notice).toContainText('Ab Montag öffnen wir um 7 Uhr.');
+  await expect(notice.getByRole('link')).toHaveAttribute('href', 'https://example.com/zeiten');
+  await notice.getByRole('button', { name: 'Gelesen' }).click();
+  await expect(notice).toHaveCount(0);
+  await page.goto('/app/mitteilungen');
+  await expect(page.getByTestId('notice')).toContainText('Gelesen am');
+
+  await office.reload();
+  await expect(sent).toContainText('1 von 1 gelesen');
+  office.on('dialog', (d) => d.accept());
+  await sent.getByRole('button', { name: 'Neue Öffnungszeiten beenden' }).click();
+  await expect(sent).toContainText('beendet');
+  await page.reload();
+  await expect(page.getByTestId('notice')).toHaveCount(0);
   await owner.close();
 });
