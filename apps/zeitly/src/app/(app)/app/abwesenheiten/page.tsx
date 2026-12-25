@@ -5,6 +5,7 @@ import { requireSession } from '@/lib/auth';
 import { correctionView, listCorrections } from '@/lib/correction-store';
 import { removalOf } from '@/lib/corrections';
 import { listAbsences } from '@/lib/repo';
+import { timeOffAccount } from '@/lib/time-off';
 import { careLeave, vacationYear } from '@/lib/vacation';
 import { addDays, toISODate } from '@/domain/time';
 import { getT } from '@/i18n/server';
@@ -25,6 +26,7 @@ export default async function AbsencesPage({ searchParams }: { searchParams: { v
   const year = Number(today.slice(0, 4));
   const rows = await listAbsences(db, s.org.id, s.user.id, `${year - 1}-01-01`, addDays(today, 400));
   const [vacation, next, care] = await Promise.all([vacationYear(db, s.org, s.user, year, today), vacationYear(db, s.org, s.user, year + 1, today), careLeave(db, s.org, s.user, today)]);
+  const timeOff = await timeOffAccount(db, s.org, s.user, today);
   const upcoming = rows.filter((r) => r.date_to >= today).sort((a, b) => (a.date_from < b.date_from ? -1 : 1));
   const past = rows.filter((r) => r.date_to < today).sort((a, b) => (a.date_from > b.date_from ? -1 : 1)).slice(0, 30);
   const day = (v?: string) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : undefined);
@@ -67,7 +69,7 @@ export default async function AbsencesPage({ searchParams }: { searchParams: { v
         )}
       </div>
       <Card title={t('Neue Abwesenheit')} className="mb-4">
-        <AbsenceForm key={searchParams.von} today={today} from={day(searchParams.von)} to={day(searchParams.bis)} />
+        <AbsenceForm key={searchParams.von} today={today} from={day(searchParams.von)} to={day(searchParams.bis)} timeOff={timeOff} />
       </Card>
       {asked.length > 0 && (
         <Card title={t('Korrekturanträge')} className="mb-4">

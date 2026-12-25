@@ -10,6 +10,8 @@ export function Sheet({ title, subtitle, children, onClose }: { title: string; s
   useEffect(() => {
     const before = document.activeElement;
     if (!dialog.current?.open) dialog.current?.showModal();
+    // opening moves the focus to the first button, whatever had it before
+    dialog.current?.querySelector<HTMLElement>('[data-focus]')?.focus();
     // taken away without being closed, the browser leaves the focus nowhere
     return () => {
       if (document.activeElement === document.body && before instanceof HTMLElement) before.focus();

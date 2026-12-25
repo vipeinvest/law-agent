@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { getDb, type DbClient } from '@/db/client';
 import { handler, json, parseBody, unauthorized } from '@/lib/api';
 import { apiSession, clientIp, type Session } from '@/lib/auth';
-import { correctionText, type CorrectionRow } from '@/lib/correction-store';
+import { correctionMail, type CorrectionRow } from '@/lib/correction-store';
 import { applyCorrection, previewCorrection, rejectCorrection, withdrawCorrection } from '@/lib/corrections';
 import { escapeHtml, layout, sendMail } from '@/lib/mail';
 
@@ -44,7 +44,7 @@ export const DELETE = handler(async (_req, { params }) => {
 async function notify(db: DbClient, s: Session, row: CorrectionRow, outcome: string): Promise<void> {
   const { rows } = await db.query<{ id: string; email: string }>(`select id, email from zt_users where org_id = $1 and id = any($2::uuid[]) and id <> $3 and active and deleted_at is null`, [s.org.id, [row.user_id, row.requested_by].filter(Boolean), s.user.id]);
   for (const u of rows) {
-    const text = `${u.id === row.user_id ? 'Die Korrektur in deinem Monat' : `Die Korrektur für ${row.user_name}`} ${outcome}\n\n${correctionText(row)}`;
+    const text = `${u.id === row.user_id ? 'Die Korrektur in deinem Monat' : `Die Korrektur für ${row.user_name}`} ${outcome}\n\n${correctionMail(row)}`;
     await sendMail({ to: u.email, subject: 'Korrekturantrag entschieden', text, html: layout('Korrekturantrag entschieden', `<p>${escapeHtml(text).replace(/\n/g, '<br>')}</p>`, { name: s.org.name, color: (s.org.theme as { primary?: string })?.primary }), template: 'correction_decision', orgId: s.org.id });
   }
 }

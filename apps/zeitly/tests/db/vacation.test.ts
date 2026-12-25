@@ -12,7 +12,7 @@ let b: Bench;
 let manager: string;
 let u: string;
 const book = (body: object) => b.call(absences.POST, { body: { type: 'vacation', ...body } });
-const decide = (id: string, status: string) => b.call(absence.PATCH, { method: 'PATCH', params: { id }, body: { status } });
+const decide = (id: string, status: string) => b.call(absence.PATCH, { method: 'PATCH', params: { id }, body: { status, reason: 'x' } });
 const account = async (today = '2027-12-31', year = 2027) => vacationYear(b.db, await b.org(), await b.user(u), year, today);
 
 beforeAll(async () => {

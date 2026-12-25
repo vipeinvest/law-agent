@@ -413,7 +413,7 @@ describe('absences of an approved month', () => {
     }
     for (const by of [manager, admin]) {
       await b.as(by);
-      for (const status of ['approved', 'rejected']) expect((await b.call(absenceById.PATCH, { method: 'PATCH', params: { id: taken }, body: { status } })).status).toBe(409);
+      for (const status of ['approved', 'rejected']) expect((await b.call(absenceById.PATCH, { method: 'PATCH', params: { id: taken }, body: { status, reason: 'x' } })).status).toBe(409);
       for (const id of [taken, spanning]) expect((await b.call(absenceById.DELETE, { method: 'DELETE', params: { id } })).status).toBe(409);
     }
     expect(await everyView(u, 2026, 10)).toEqual(before);

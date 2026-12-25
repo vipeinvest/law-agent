@@ -128,8 +128,12 @@ export interface AbsenceCountInput {
 }
 
 /** Absence days by type, counted exactly as in the month calculation. */
-export function countAbsenceDays(input: AbsenceCountInput): Record<AbsenceType, number> {
-  const days = Object.fromEntries(ABSENCE_TYPES.map((t) => [t, 0])) as Record<AbsenceType, number>;
+export const countAbsenceDays = (input: AbsenceCountInput): Record<AbsenceType, number> => countAbsences(input, (portion) => portion);
+/** The same in minutes of the target: what time off takes from the time account. */
+export const absenceMinutes = (input: AbsenceCountInput): Record<AbsenceType, number> => countAbsences(input, (portion, base) => Math.round(base * portion));
+
+function countAbsences(input: AbsenceCountInput, size: (portion: number, baseMinutes: number) => number): Record<AbsenceType, number> {
+  const out = Object.fromEntries(ABSENCE_TYPES.map((t) => [t, 0])) as Record<AbsenceType, number>;
   const holidays = holidayMap(yearsInRange(input.from, input.to), input.rules.extraHolidays);
   const employment = { ...input.employment, recordsTime: true }; // days off are days off, with or without a time account
   // whole weeks: with a roster, the open days of a week depend on its other days
@@ -137,9 +141,11 @@ export function countAbsenceDays(input: AbsenceCountInput): Record<AbsenceType, 
   for (const date of byDay.keys()) {
     if (compareISODate(date, input.from) < 0 || compareISODate(date, input.to) > 0) continue;
     const day = workdayOf(date, employment, holidays.get(date), byDay, input.plannedMinutes);
-    if (day.baseMinutes > 0) for (const a of day.absences) days[a.type] += a.portion;
+    if (day.baseMinutes <= 0) continue;
+    // two half days of the same kind are one day, also when half of it is not a whole minute
+    for (const type of new Set(day.absences.map((a) => a.type))) out[type] += size(day.absences.reduce((n, a) => n + (a.type === type ? a.portion : 0), 0), day.baseMinutes);
   }
-  return days;
+  return out;
 }
 
 /** All absences of a calculated day, also of months stored before there could be more than one. */

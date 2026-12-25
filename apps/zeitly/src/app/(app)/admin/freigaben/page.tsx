@@ -3,6 +3,7 @@ import { getDb } from '@/db/client';
 import { requireSession, hasRole } from '@/lib/auth';
 import { together } from '@/lib/batch';
 import { isLockedStatus, listOrgAbsences, listProjects, periodCols, visibleUsers, type AbsenceRow, type PeriodRow } from '@/lib/repo';
+import { timeOffAccount } from '@/lib/time-off';
 import { absenceLength, careLeave, vacationYears } from '@/lib/vacation';
 import { canCountersign, countersignedAt, unconfirmed } from '@/lib/countersign';
 import { evaluateOrgMonth, submittedLabel } from '@/lib/export/common';
@@ -10,7 +11,7 @@ import { listBackfillDifferences } from '@/lib/period-backfill';
 import type { SnapshotDifference } from '@/lib/snapshot';
 import { toISODate } from '@/domain/time';
 import { evaluateUserMonth, monthDue, prevMonth } from '@/lib/period';
-import { ABSENCE_LABELS, fmtDate, careLeaveText, fmtDays, fmtH, fmtMonth, fmtRange } from '@/lib/format';
+import { ABSENCE_LABELS, fmtDate, careLeaveText, fmtDays, fmtH, fmtMonth, fmtRange, timeOffParts } from '@/lib/format';
 import { Badge, Card, EmptyState, PageHeader } from '@/components/ui';
 import { listDeputies, listGaps, listLeaders } from '@/lib/deputies';
 import { correctionNote, correctionText, listCorrections, touches } from '@/lib/correction-store';
@@ -55,10 +56,10 @@ export default async function ApprovalsPage() {
   const around = requests.length ? await listOrgAbsences(db, s.org.id, requests[0].date_from, requests.map((r) => r.date_to).sort().at(-1)!) : [];
   const waitingFor = await together(db, requests, async (d, r) => {
     const user = users.find((u) => u.id === r.user_id)!;
-    const [days, care] = await Promise.all([absenceLength(d, s.org, user, r), r.type === 'care_leave' ? careLeave(d, s.org, user, r.date_from) : null]);
+    const [days, care, time] = await Promise.all([absenceLength(d, s.org, user, r), r.type === 'care_leave' ? careLeave(d, s.org, user, r.date_from) : null, r.type === 'time_comp' ? timeOffAccount(d, s.org, user, today) : null]);
     const years = yearsOf(r).map((y) => accounts.get(y)!.get(r.user_id)!);
     const away = around.filter((a) => a.date_from <= r.date_to && a.date_to >= r.date_from && a.status !== 'rejected' && a.user_id !== r.user_id && userIds.includes(a.user_id));
-    return { r, days, care, years, away: away.map((a) => ({ id: a.id, text: `${users.find((u) => u.id === a.user_id)!.name} (${fmtRange(a.date_from, a.date_to)}${a.status === 'requested' ? ', beantragt' : ''})` })) };
+    return { r, days, care, time, years, away: away.map((a) => ({ id: a.id, text: `${users.find((u) => u.id === a.user_id)!.name} (${fmtRange(a.date_from, a.date_to)}${a.status === 'requested' ? ', beantragt' : ''})` })) };
   });
   const projects = await listProjects(db, s.org.id, false);
   const corrections = await Promise.all((await listCorrections(db, s.org.id, userIds, { status: 'open' })).reverse().map(async (c) => ({ c, text: [correctionText(c, projects), correctionNote(c)].filter(Boolean).join(' · '), mayApply: await canApply(db, s, c) })));
@@ -133,7 +134,7 @@ export default async function ApprovalsPage() {
           <p className="text-sm text-muted">Keine offenen Anträge.</p>
         ) : (
           <ul className="divide-y divide-line">
-            {waitingFor.map(({ r, days, care, years, away }) => (
+            {waitingFor.map(({ r, days, care, time, years, away }) => (
               <li key={r.id} className="py-3 flex flex-wrap items-center justify-between gap-3 text-sm">
                 <div className="min-w-0 flex-1 basis-60">
                   <div className="font-semibold">
@@ -150,10 +151,11 @@ export default async function ApprovalsPage() {
                       Urlaub {vacation.year}: {vacation.left < 0 ? `${fmtDays(-vacation.left)} zu viel` : `es bleiben ${fmtDays(vacation.left)}`}, wenn alle Anträge genehmigt werden
                     </div>
                   ))}
+                  {time && <div className={time.left < 0 ? 'text-amber-800' : 'text-muted'}>{timeOffParts(time)}</div>}
                   {care && <div className={care.days > care.week ? 'text-amber-800' : 'text-muted'}>{careLeaveText(care)}</div>}
                   <div className={away.length ? 'text-amber-800' : 'text-muted'}>{away.length ? `Gleichzeitig weg: ${away.map((a) => a.text).join(', ')}` : isAdmin ? 'Sonst ist in dieser Zeit niemand weg.' : 'Aus deinem Team ist sonst niemand weg.'}</div>
                 </div>
-                <AbsenceDecision id={r.id} />
+                <AbsenceDecision id={r.id} text={`${r.name} · ${ABSENCE_LABELS[r.type]} · ${fmtRange(r.date_from, r.date_to)}`} />
               </li>
             ))}
           </ul>

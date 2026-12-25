@@ -91,8 +91,8 @@ const load = (route: string) => import(/* @vite-ignore */ path.join(API, route, 
 
 let b: Bench;
 let owner: string, nina: string, max: string, lukas: string, manuela: string, payroll: string;
-let wishOf: Record<string, string>, entryOf: Record<string, string>, requestOf: Record<string, string>, shiftOf: Record<string, string>, correctionOf: Record<string, string>;
-let other: { org: string; user: string; project: string; entry: string; request: string; shift: string; correction: string; wish: string };
+let wishOf: Record<string, string>, entryOf: Record<string, string>, requestOf: Record<string, string>, awayOf: Record<string, string>, shiftOf: Record<string, string>, correctionOf: Record<string, string>;
+let other: { org: string; user: string; project: string; entry: string; request: string; away: string; shift: string; correction: string; wish: string };
 let addCorrection: (org: string, user: string) => Promise<string>;
 const DAY = '2026-11-10';
 const addWish = async (org: string, user: string) => (await b.db.query<{ id: string }>(`insert into zt_availability (org_id, user_id, kind, weekday) values ($1,$2,'no',3) returning id`, [org, user])).rows[0].id;
@@ -116,6 +116,7 @@ beforeAll(async () => {
     project: await one(`insert into zt_projects (org_id, code, name) values ($1, 'X1', 'Fremdprojekt') returning id`, [org]),
     entry: await one(`insert into zt_time_entries (org_id, user_id, date, duration_minutes) values ($1,$2,$3,60) returning id`, [org, user, DAY]),
     request: await one(`insert into zt_absences (org_id, user_id, date_from, date_to, type) values ($1,$2,$3,$3,'vacation') returning id`, [org, user, DAY]),
+    away: await one(`insert into zt_absences (org_id, user_id, date_from, date_to, type, status) values ($1,$2,'2026-12-18','2026-12-18','vacation','approved') returning id`, [org, user]),
     shift: await one(`insert into zt_shifts (org_id, user_id, date, start_time, end_time) values ($1,$2,'2027-01-11','09:00','13:00') returning id`, [org, user]),
     correction: await addCorrection(org, user),
     wish: await addWish(org, user),
@@ -126,10 +127,11 @@ afterAll(async () => {
 });
 beforeEach(async () => {
   for (const t of ['zt_availability', 'zt_corrections', 'zt_payroll_reports', 'zt_shifts', 'zt_periods', 'zt_mail_log', 'zt_timers', 'zt_time_entries', 'zt_absences']) await b.db.query(`delete from ${t} where org_id = $1`, [b.orgId]);
-  [wishOf, entryOf, requestOf, shiftOf, correctionOf] = [{}, {}, {}, {}, {}];
+  [wishOf, entryOf, requestOf, awayOf, shiftOf, correctionOf] = [{}, {}, {}, {}, {}, {}];
   for (const u of [lukas, manuela, owner]) {
     entryOf[u] = await b.entry(u, DAY, '08:00', '16:00', 30);
     requestOf[u] = (await b.db.query<{ id: string }>(`insert into zt_absences (org_id, user_id, date_from, date_to, type) values ($1,$2,'2026-12-21','2026-12-21','vacation') returning id`, [b.orgId, u])).rows[0].id;
+    awayOf[u] = (await b.db.query<{ id: string }>(`insert into zt_absences (org_id, user_id, date_from, date_to, type, status) values ($1,$2,'2026-12-18','2026-12-18','vacation','approved') returning id`, [b.orgId, u])).rows[0].id;
     shiftOf[u] = (await b.db.query<{ id: string }>(`insert into zt_shifts (org_id, user_id, date, start_time, end_time) values ($1,$2,'2027-01-11','09:00','13:00') returning id`, [b.orgId, u])).rows[0].id;
     correctionOf[u] = await addCorrection(b.orgId, u);
     wishOf[u] = await addWish(b.orgId, u);
@@ -163,7 +165,7 @@ const CALLS: Call[] = [
   { name: 'read absences', route: 'absences', method: 'GET', url: (u) => `/?from=2026-11-01&to=2026-12-31&userId=${u}` },
   { name: 'enter an absence', route: 'absences', method: 'POST', body: (u) => ({ dateFrom: '2026-11-12', dateTo: '2026-11-12', type: 'sick', userId: u }) },
   { name: 'decide an absence', route: 'absences/[id]', method: 'PATCH', params: (u) => ({ id: requestOf[u] ?? other.request }), body: () => ({ status: 'approved' }) },
-  { name: 'delete an absence', route: 'absences/[id]', method: 'DELETE', params: (u) => ({ id: requestOf[u] ?? other.request }) },
+  { name: 'delete an absence', route: 'absences/[id]', method: 'DELETE', params: (u) => ({ id: awayOf[u] ?? other.away }) },
   { name: 'ask for a correction', route: 'corrections', method: 'POST', body: (u) => ({ action: 'entry_create', userId: u, reason: 'vergessen', entry: { date: '2026-10-06', start: '08:00', end: '12:00' } }) },
   { name: 'preview a correction', route: 'corrections/[id]', method: 'GET', params: (u) => ({ id: correctionOf[u] ?? other.correction }) },
   { name: 'take over a correction', route: 'corrections/[id]', method: 'PATCH', params: (u) => ({ id: correctionOf[u] ?? other.correction }), body: () => ({ decision: 'apply' }) },

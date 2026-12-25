@@ -5,13 +5,16 @@ import { sendCorrection } from '@/components/CorrectionList';
 import { Field, Spinner } from '@/components/ui';
 import { useT } from '@/i18n/client';
 import { tk, type T } from '@/i18n/core';
-import { ABSENCE_LABELS, fmtDays, fmtMonth } from '@/lib/format';
+import { ABSENCE_LABELS, fmtDays, fmtH, fmtMonth, timeOffParts } from '@/lib/format';
+import type { TimeOffAccount } from '@/lib/time-off';
 
 interface Saved {
   absence?: { status: string };
   days: number;
   /** Vacation left afterwards; null for other absences. */
   left: number | null;
+  /** Minutes left in the time account after all time off, only for time off in lieu. */
+  time?: number | null;
   unfilled?: number;
   told?: boolean;
 }
@@ -19,13 +22,15 @@ interface Saved {
 function savedText(d: Saved, t: T): string {
   const approved = d.absence?.status === 'approved';
   const what = `${approved ? t('Eingetragen') : t('Antrag gesendet')}: ${fmtDays(d.days, t)}`;
-  const parts = [d.left === null ? `${what}.` : d.left < 0 ? t('{what}, danach fehlen {days} Urlaub.', { what, days: fmtDays(-d.left, t) }) : t('{what}, danach bleiben {days} Urlaub.', { what, days: fmtDays(d.left, t) })];
-  if (!approved) parts.push(t('Deine Führungskraft wurde informiert.'));
+  const parts = [d.time != null ? (d.time < 0 ? t('{what}, danach fehlen {time} am Zeitkonto.', { what, time: fmtH(-d.time) }) : t('{what}, danach bleiben {time} am Zeitkonto.', { what, time: fmtH(d.time) })) : d.left === null ? `${what}.` : d.left < 0 ? t('{what}, danach fehlen {days} Urlaub.', { what, days: fmtDays(-d.left, t) }) : t('{what}, danach bleiben {days} Urlaub.', { what, days: fmtDays(d.left, t) })];
+  if (d.told === undefined) return parts.join(' ');
+  if (!approved) parts.push(d.told ? t('Deine Führungskraft wurde informiert.') : t('Deine Führungskraft sieht den Antrag in der App.'));
   else if (d.unfilled) parts.push(d.told ? t('Deine Führungskraft hat eine E-Mail mit deinen unbesetzten Schichten bekommen.') : t('Du bist in diesen Tagen eingeteilt, und deine Führungskraft konnte nicht per E-Mail informiert werden. Bitte ruf an.'));
+  else parts.push(d.told ? t('Deine Führungskraft wurde informiert.') : t('Deine Führungskraft konnte nicht per E-Mail informiert werden. Bitte ruf an.'));
   return parts.join(' ');
 }
 
-export function AbsenceForm({ today, from, to, userId, onDone }: { today: string; from?: string; to?: string; userId?: string; onDone?: () => void }) {
+export function AbsenceForm({ today, from, to, userId, timeOff, onDone }: { today: string; from?: string; to?: string; userId?: string; timeOff?: TimeOffAccount | null; onDone?: () => void }) {
   const t = useT();
   const router = useRouter();
   const [v, setV] = useState({ dateFrom: from ?? today, dateTo: to ?? from ?? today, type: 'vacation', halfDay: false, note: '' });
@@ -95,7 +100,12 @@ export function AbsenceForm({ today, from, to, userId, onDone }: { today: string
         </button>
       </div>
       {v.type === 'sick' && <p className="sm:col-span-2 lg:col-span-5 text-xs text-muted">{t('Krankenstand wird nur als Tatsache und Dauer erfasst – bitte keine Diagnose in die Notiz schreiben. Die Krankmeldung an den Arbeitgeber und die ärztliche Bestätigung laufen wie bisher.')}</p>}
-      {msg && <p className={`sm:col-span-2 lg:col-span-5 text-sm ${msg.ok ? 'text-emerald-700' : 'text-red-700'}`}>{msg.text}</p>}
+      {v.type === 'time_comp' && timeOff && (
+        <p className={`sm:col-span-2 lg:col-span-5 text-sm ${timeOff.left < 0 ? 'text-amber-800' : 'text-muted'}`} data-testid="time-off-account">
+          {timeOffParts(timeOff, t)}
+        </p>
+      )}
+      {msg && <p role="status" className={`sm:col-span-2 lg:col-span-5 text-sm ${msg.ok ? 'text-emerald-700' : 'text-red-700'}`}>{msg.text}</p>}
       {closed && (
         <div className="sm:col-span-2 lg:col-span-5 flex flex-wrap items-end gap-3 rounded-lg bg-gray-50 border border-line p-3">
           <div className="flex-1 min-w-[12rem]">

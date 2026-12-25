@@ -92,6 +92,15 @@ export function careLeaveText(c: { from: string; days: number; week: number }, t
   return c.days < c.week ? used : `${used} ${t('Eine weitere Woche gibt es nur, wenn ein Kind unter 12 Jahren neuerlich krank wird (§ 16 UrlG).')}`;
 }
 
+/** The time account for somebody who takes time off in lieu, with everything that is already planned. */
+export function timeOffParts(a: { now: number; asOf: string; ahead: number; settled: number; left: number }, t: Translate = de): string {
+  const parts = [t('Zeitkonto mit Stand {date}: {time}.', { date: fmtDate(a.asOf), time: fmtH(a.now) })];
+  if (a.settled) parts.push(t('Überstunden bis gestern, Abrechnung am Monatsende: {time}.', { time: fmtH(a.settled, true) }));
+  if (a.ahead) parts.push(t('Zeitausgleich, eingetragen oder beantragt: {time}.', { time: fmtH(a.ahead) }));
+  if (a.settled || a.ahead) parts.push(a.left < 0 ? t('Es fehlen {time}.', { time: fmtH(-a.left) }) : t('Es bleiben {time}.', { time: fmtH(a.left) }));
+  return parts.join(' ');
+}
+
 /** "Gleitzeitperiode bis 31.12.2026: übertragbar sind höchstens 40:00 h Guthaben." */
 export function flexText(f: FlexLimits, t: Translate = de): string {
   const date = fmtDate(f.end);
@@ -99,6 +108,10 @@ export function flexText(f: FlexLimits, t: Translate = de): string {
   if (f.credit === null) return t('Gleitzeitperiode bis {date}: übertragbar sind höchstens {debt} Zeitschuld.', { date, debt: fmtH(f.debt) });
   return t('Gleitzeitperiode bis {date}: übertragbar sind höchstens {credit} Guthaben und {debt} Zeitschuld.', { date, credit: fmtH(f.credit), debt: fmtH(f.debt) });
 }
+
+/** Health is nothing for mails: they call sick and care leave an absence, the app says which. */
+export const mailAbsence = (type: string): string => (isHealth(type) ? 'Abwesenheit' : ABSENCE_LABELS[type]);
+export const isHealth = (type: string): boolean => type === 'sick' || type === 'care_leave';
 
 export const ABSENCE_LABELS: Record<string, string> = {
   vacation: tk('Urlaub'),

@@ -236,8 +236,11 @@ export function plannedByDay(shifts: ShiftRow[], absences: AbsenceRow[]): Record
   return planned;
 }
 
-/** Calculates a month with the given contract and rules, or with today's when there are none. */
-export async function evaluateMonth(db: DbClient, org: OrgRow, user: UserRow, year: number, month: number, balanceStartMinutes: number, terms: PeriodTerms | null, opts: { average?: boolean; extraWeeks?: boolean } = {}): Promise<ReturnType<typeof evaluatePeriod>> {
+/**
+ * Calculates a month with the given contract and rules, or with today's when there are none.
+ * `until` leaves out bookings from that day on; `requested` counts time off that was asked for as granted.
+ */
+export async function evaluateMonth(db: DbClient, org: OrgRow, user: UserRow, year: number, month: number, balanceStartMinutes: number, terms: PeriodTerms | null, opts: { average?: boolean; extraWeeks?: boolean; until?: string; requested?: boolean } = {}): Promise<ReturnType<typeof evaluatePeriod>> {
   const { rules, employment } = terms ?? termsToday(org, user);
   const { from, to } = monthRange(year, month);
   // the average over 17 weeks looks back further than everything else
@@ -251,8 +254,8 @@ export async function evaluateMonth(db: DbClient, org: OrgRow, user: UserRow, ye
     month,
     rules,
     employment,
-    entries: entriesRows.map(toEntry),
-    absences: absenceRows.map(toAbsence),
+    entries: entriesRows.filter((e) => !opts.until || e.date < opts.until).map(toEntry),
+    absences: absenceRows.map((a) => toAbsence(opts.requested && a.type === 'time_comp' && a.status === 'requested' ? { ...a, status: 'approved' } : a)),
     balanceStartMinutes,
     extraWeeks: opts.extraWeeks,
     ...account,

@@ -2,6 +2,7 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Field, Spinner } from '@/components/ui';
+import { Sheet } from '@/components/Sheet';
 import { fmtChange, fmtMonth } from '@/lib/format';
 import type { CorrectionResult } from '@/lib/corrections';
 import type { ReopenPreview } from '@/lib/periods';
@@ -161,27 +162,56 @@ function ReopenDialog({ title, preview, busy, error, onClose, onConfirm }: { tit
   );
 }
 
-export function AbsenceDecision({ id }: { id: string }) {
+/** Approve a request, or turn it down with a reason that the person sees. */
+export function AbsenceDecision({ id, text }: { id: string; text: string }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  async function decide(status: 'approved' | 'rejected') {
+  const [rejecting, setRejecting] = useState(false);
+  const [reason, setReason] = useState('');
+  async function decide(body: { status: 'approved' } | { status: 'rejected'; reason: string }) {
     setBusy(true);
     setErr(null);
-    const res = await fetch(`/api/absences/${id}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ status }) });
+    const res = await fetch(`/api/absences/${id}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null);
     setBusy(false);
-    if (!res.ok) return setErr((await res.json().catch(() => ({}))).error || 'Fehler');
+    if (!res?.ok) return setErr((await res?.json().catch(() => null))?.error || 'Keine Verbindung. Bitte nochmals versuchen.');
+    setRejecting(false);
     router.refresh();
   }
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <button className="btn-primary btn-sm" disabled={busy} onClick={() => decide('approved')}>
+      <button className="btn-primary btn-sm" disabled={busy} onClick={() => decide({ status: 'approved' })}>
         Genehmigen
       </button>
-      <button className="btn-ghost btn-sm text-red-700" disabled={busy} onClick={() => decide('rejected')}>
+      <button className="btn-ghost btn-sm text-red-700" disabled={busy} onClick={() => setRejecting(true)}>
         Ablehnen
       </button>
-      {err && <span className="text-xs text-red-700">{err}</span>}
+      {err && !rejecting && <span className="text-xs text-red-700">{err}</span>}
+      {rejecting && (
+        <Sheet title="Antrag ablehnen" subtitle={text} onClose={() => setRejecting(false)}>
+          <form
+            className="space-y-3 text-sm"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!reason.trim()) return setErr('Bitte einen Grund angeben.');
+              decide({ status: 'rejected', reason });
+            }}
+          >
+            <Field label="Grund (sieht die Person)" htmlFor={`reject-${id}`}>
+              <input id={`reject-${id}`} className="input" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={500} required data-focus />
+            </Field>
+            {err && <p className="text-red-700">{err}</p>}
+            <div className="flex gap-2">
+              <button className="btn-primary flex-1" disabled={busy}>
+                {busy ? <Spinner /> : 'Ablehnen'}
+              </button>
+              <button type="button" className="btn-ghost" onClick={() => setRejecting(false)} disabled={busy}>
+                Abbrechen
+              </button>
+            </div>
+          </form>
+        </Sheet>
+      )}
     </div>
   );
 }

@@ -41,7 +41,7 @@ describe('care leave', () => {
     const id = await ask('2027-04-05', '2027-04-09');
     expect((await count('2027-04-05')).days).toBe(5);
     await b.as(manager);
-    const r = await b.call(decide.PATCH, { method: 'PATCH', body: { status: 'rejected' }, params: { id } });
+    const r = await b.call(decide.PATCH, { method: 'PATCH', body: { status: 'rejected', reason: 'x' }, params: { id } });
     expect([r.status, r.body.error]).toEqual([200, undefined]);
     expect((await count('2027-04-05')).days).toBe(0);
   });

@@ -366,7 +366,7 @@ describe('shifts without anybody', () => {
     await post({ action: 'upsert', shift: { id: moved, userId: tom, date: TUE, start: '08:00', end: '16:00', breakMinutes: 30 } });
     await b.as(sick);
     expect((await b.call(absences.POST, { body: { dateFrom: MON, dateTo: TUE, type: 'sick' } })).body.unfilled).toBeUndefined();
-    expect(await mails()).toEqual([]);
+    expect((await mails()).map((m) => m.template)).toEqual(['absence_reported']);
   });
   it('without a manager to reach the admins hear it; without anybody the person is told', async () => {
     await shift(sick, TUE, '08:00', '16:00');
@@ -379,10 +379,10 @@ describe('shifts without anybody', () => {
     expect((await b.call(absences.POST, { body: { dateFrom: '2027-02-03', dateTo: '2027-02-03', type: 'sick' } })).body).toMatchObject({ unfilled: 1, told: false });
     await b.db.query(`update zt_users set active = true where id = any($1::uuid[])`, [[nina, boss]]);
   });
-  it('a sick note without a planned shift sends nothing', async () => {
+  it('a sick note without a planned shift is told without any shifts', async () => {
     await b.as(sick);
     await b.call(absences.POST, { body: { dateFrom: MON, dateTo: TUE, type: 'sick' } });
-    expect(await mails()).toEqual([]);
+    expect((await mails()).map((m) => m.template)).toEqual(['absence_reported']);
   });
 });
 

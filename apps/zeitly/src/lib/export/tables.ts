@@ -41,8 +41,8 @@ export function personTables(db: DbClient, org: OrgRow, projects: ProjectRow[], 
     },
     {
       name: 'Abwesenheiten',
-      head: ['Von', 'Bis', 'Art', 'Halber Tag', 'Status', 'Notiz', 'Entschieden'],
-      rows: (ids) => all(db.query<AbsenceRow & { decided_at: string | null }>(`select * from zt_absences where org_id = $1 and user_id = any($2::uuid[]) and deleted_at is null order by date_from`, [org.id, ids]), (r) => [fmtDate(r.date_from), fmtDate(r.date_to), ABSENCE_LABELS[r.type], yes(r.half_day), REQUEST_LABELS[r.status], r.note, at(r.decided_at)]),
+      head: ['Von', 'Bis', 'Art', 'Halber Tag', 'Status', 'Notiz', 'Entschieden', 'Grund der Ablehnung'],
+      rows: (ids) => all(db.query<AbsenceRow & { decided_at: string | null }>(`select * from zt_absences where org_id = $1 and user_id = any($2::uuid[]) and deleted_at is null order by date_from`, [org.id, ids]), (r) => [fmtDate(r.date_from), fmtDate(r.date_to), ABSENCE_LABELS[r.type], yes(r.half_day), REQUEST_LABELS[r.status], r.note, at(r.decided_at), r.decision_note ?? null]),
     },
     {
       name: 'Urlaubskonto',

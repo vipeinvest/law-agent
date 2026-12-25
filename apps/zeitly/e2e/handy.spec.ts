@@ -2417,3 +2417,38 @@ test('overtime: settled by a rule, decided otherwise for one month, corrected by
   expect((await owner.request.patch('/api/admin/org', { data: { overtimeAccount: null } })).status()).toBe(200);
   await owner.close();
 });
+
+test('requests: time off in lieu shows the account, a refusal has a reason', async ({ browser }) => {
+  const who = await createPerson(browser, 'Zora Zeitausgleich', { trackingStart: today, openingBalanceMinutes: 600 });
+  const ctx = await browser.newContext({ viewport: { width: 360, height: 780 } });
+  const page = await ctx.newPage();
+  await login(page, who.email);
+  await page.goto('/app/abwesenheiten');
+  await page.waitForLoadState('networkidle');
+  const form = page.locator('form').filter({ has: page.getByLabel('Art') });
+  await form.getByLabel('Art').selectOption('time_comp');
+  await expect(page.getByTestId('time-off-account')).toHaveText(/^Zeitkonto mit Stand \d+\.\d+\.\d{4}: 10:00 h\.$/);
+  await form.getByLabel('Von').fill('2027-03-01'); // a Monday without a holiday
+  await form.getByLabel('Bis').fill('2027-03-01');
+  await form.getByRole('button', { name: 'Beantragen' }).click();
+  await expect(form.getByRole('status')).toContainText('danach bleiben 2:18 h am Zeitkonto.');
+
+  const boss = await ownerContext(browser, { width: 360, height: 780 });
+  const admin = await boss.newPage();
+  await admin.goto('/admin/freigaben');
+  await admin.waitForLoadState('networkidle');
+  const row = admin.locator('li').filter({ hasText: 'Zora Zeitausgleich ·' }).filter({ has: admin.getByRole('button', { name: 'Genehmigen' }) });
+  await expect(row).toContainText('Es bleiben 2:18 h.');
+  await row.getByRole('button', { name: 'Ablehnen' }).click();
+  const sheet = admin.getByRole('dialog', { name: 'Antrag ablehnen' });
+  await expect(sheet.getByLabel('Grund (sieht die Person)')).toBeFocused();
+  await sheet.getByLabel('Grund (sieht die Person)').fill('An dem Tag ist Inventur');
+  expect(await admin.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  await sheet.getByRole('button', { name: 'Ablehnen' }).click();
+  await expect(row).toHaveCount(0);
+
+  await page.reload();
+  await expect(page.getByText('Grund: An dem Tag ist Inventur')).toBeVisible();
+  await boss.close();
+  await ctx.close();
+});

@@ -599,3 +599,11 @@ export async function reportUnfilled(db: DbClient, s: Session, from: string, to:
   for (const m of await managersOf(db, s.user)) told = (await mailTo(s.org, m.email, `Ersatz gesucht: ${s.user.name}, ${fmtDate(first.date, { weekday: true, year: false })}`, 'Schichten ohne Besetzung', text, 'shift_unfilled')) || told;
   return { count: open.length, told };
 }
+
+/** Tells the managers that somebody is away without a shift being open. The kind of absence stands in the app only. False when no mail went out. */
+export async function reportAway(db: DbClient, s: Session, a: AbsenceRow): Promise<boolean> {
+  const when = a.date_from === a.date_to ? `am ${fmtDate(a.date_from)}${a.half_day ? ' (halber Tag)' : ''}` : `von ${fmtDate(a.date_from)} bis ${fmtDate(a.date_to)}`;
+  let told = false;
+  for (const m of await managersOf(db, s.user)) told = (await mailTo(s.org, m.email, `Abwesend: ${s.user.name}, ${fmtDate(a.date_from, { weekday: true, year: false })}`, 'Abwesenheit gemeldet', `${s.user.name} ist ${when} abwesend gemeldet.\n\nDetails: ${env.appUrl}/admin/abwesenheiten?m=${a.date_from.slice(0, 7)}`, 'absence_reported')) || told;
+  return told;
+}

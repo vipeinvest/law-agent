@@ -11,12 +11,12 @@ import { submittedLabel } from '@/lib/export/common';
 import { orgRules, userEmployment } from '@/lib/org';
 import { toISODate } from '@/domain/time';
 import { flexLimits } from '@/domain/flex';
-import { careLeaveText, flexText, fmtDate, fmtDateTime, fmtH, fmtMonth, PERIOD_LABELS } from '@/lib/format';
+import { ABSENCE_LABELS, careLeaveText, flexText, fmtDate, fmtDateTime, fmtH, fmtMonth, fmtRange, PERIOD_LABELS } from '@/lib/format';
 import { Badge, Card, PageHeader, SeverityBadge, Stat } from '@/components/ui';
 import { CorrectionList } from '@/components/CorrectionList';
 import { DayList } from '@/components/DayList';
 import { EmployeeForm } from '../EmployeeForm';
-import { PeriodActions } from '../../freigaben/Actions';
+import { AbsenceDecision, PeriodActions } from '../../freigaben/Actions';
 import { AccountBookings, OvertimeDecision } from '../../TimeAccount';
 import { SettlementList } from '@/components/SettlementList';
 import { ownChoice, settlementLines } from '@/lib/settlement-text';
@@ -235,7 +235,7 @@ export default async function EmployeeDetail({ params, searchParams }: { params:
           </Card>
           {absences.length > 0 && (
             <Card title={`Abwesenheiten ab ${fmtMonth(year, month)}`}>
-              <AbsenceTable rows={absences} removal={await removalOf(db, s, user.id, absences)} />
+              <AbsenceTable rows={absences} removal={await removalOf(db, s, user.id, absences)} decisions={user.id === s.user.id ? undefined : Object.fromEntries(absences.filter((a) => a.status === 'requested').map((a) => [a.id, <AbsenceDecision key={a.id} id={a.id} text={`${user.name} · ${ABSENCE_LABELS[a.type]} · ${fmtRange(a.date_from, a.date_to)}`} />]))} />
             </Card>
           )}
           {adoptable > 1 && <PlanAdopt from={summary.from} to={summary.to < today ? summary.to : today} userId={user.id} label={`${adoptable} geplante Tage übernehmen`} small />}

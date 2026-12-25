@@ -2,7 +2,7 @@ import 'server-only';
 import type { DbClient } from '@/db/client';
 import type { AbsencePayload } from './absences';
 import type { EntryPayload } from './entries';
-import { ABSENCE_LABELS, fmtDate, fmtRange, placeText, TYPE_LABELS } from './format';
+import { ABSENCE_LABELS, isHealth, mailAbsence, fmtDate, fmtRange, placeText, TYPE_LABELS } from './format';
 import type { CorrectionView } from '@/components/CorrectionList';
 import { breakKey, type BreakTimes } from '@/domain/breaks';
 import { formatMinutes, toISODate } from '@/domain/time';
@@ -67,10 +67,10 @@ export async function getCorrection(db: DbClient, orgId: string, id: string): Pr
 const times = (e: EntryShape) => (e.start ? `${e.start} – ${e.end ?? '…'}` : `${formatMinutes(e.durationMinutes ?? 0)} h`);
 /** "12:00–12:30" where the times are known, otherwise "30 min". */
 const pause = (e: EntryShape, t: Translate) => breakKey(e.breaks) || (e.breakMinutes ? t('{n} min', { n: e.breakMinutes }) : '');
-const absence = (a: AbsenceShape, t: Translate) => `${t(ABSENCE_LABELS[a.type])} ${fmtRange(a.dateFrom, a.dateTo)}${a.halfDay ? ` (${t('halber Tag')})` : ''}`;
+const absence = (a: AbsenceShape, t: Translate, mail: boolean) => `${mail ? mailAbsence(a.type) : t(ABSENCE_LABELS[a.type])} ${fmtRange(a.dateFrom, a.dateTo)}${a.halfDay ? ` (${t('halber Tag')})` : ''}`;
 
-/** What is asked for, in one line. Notes are only mentioned: the text goes into mails and the time record. */
-export function correctionText(c: Pick<CorrectionRow, 'action' | 'before' | 'change'>, projects: Projects = [], t: Translate = de): string {
+/** What is asked for, in one line. Notes are only mentioned: the text goes into mails and the time record. A mail does not say that somebody is sick. */
+export function correctionText(c: Pick<CorrectionRow, 'action' | 'before' | 'change'>, projects: Projects = [], t: Translate = de, mail = false): string {
   const project = (id: string | null) => (id ? (projects.find((p) => p.id === id)?.code ?? t('anderes Projekt')) : t('ohne Projekt'));
   const instead = (now: string, before: string) => t('{now} statt {before}', { now, before });
   const x = c as CorrectionRow;
@@ -95,9 +95,9 @@ export function correctionText(c: Pick<CorrectionRow, 'action' | 'before' | 'cha
     case 'entry_delete':
       return t('Buchung {date} ({time}) löschen', { date: fmtDate(x.before.date), time: times(x.before) });
     case 'absence_create':
-      return t('{absence} eintragen', { absence: absence(x.change, t) });
+      return t('{absence} eintragen', { absence: absence(x.change, t, mail) });
     case 'absence_delete':
-      return t('{absence} entfernen', { absence: absence(x.before, t) });
+      return t('{absence} entfernen', { absence: absence(x.before, t, mail) });
   }
 }
 
@@ -107,6 +107,11 @@ export function correctionNote(c: Pick<CorrectionRow, 'before' | 'change'>): str
   if (!c.change || a === b) return null;
   return b ? `Notiz: „${b}“${a ? ` statt „${a}“` : ''}` : `Notiz „${a}“ entfällt`;
 }
+
+/** The same for a mail. */
+export const correctionMail = (c: CorrectionRow): string => correctionText(c, [], de, true);
+/** Whether the reason somebody gives may say something about health, so that it stays in the app. */
+export const isPrivate = (c: CorrectionRow): boolean => [c.before, c.change].some((x) => !!x && 'type' in x && isHealth(x.type));
 
 /** The request as the pages show it, to the person who looks at it. */
 export function correctionView(c: CorrectionRow, viewerId: string, timeZone: string, projects: Projects = [], t: Translate = de): CorrectionView {

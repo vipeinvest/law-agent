@@ -52,7 +52,7 @@ describe('days off', () => {
     const { id } = (await absent({ type: 'vacation' })).body.absence;
     expect((await autoAdoptPlans(b.db)).created).toBe(0);
     await b.as(manager);
-    await b.call(absence.PATCH, { method: 'PATCH', params: { id }, body: { status: 'rejected' } });
+    await b.call(absence.PATCH, { method: 'PATCH', params: { id }, body: { status: 'rejected', reason: 'x' } });
     expect((await autoAdoptPlans(b.db)).created).toBe(1);
   });
 });

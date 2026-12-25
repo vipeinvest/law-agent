@@ -93,7 +93,7 @@ describe('open absence requests', () => {
     expect(r.status).toBe(201);
     return r.body.absence.id as string;
   };
-  const decide = (id: string, status: string) => b.call(absenceById.PATCH, { method: 'PATCH', params: { id }, body: { status } });
+  const decide = (id: string, status: string) => b.call(absenceById.PATCH, { method: 'PATCH', params: { id }, body: { status, reason: 'x' } });
   const withdraw = (id: string) => b.call(absenceById.DELETE, { method: 'DELETE', params: { id } });
 
   it('have to be decided before the month is approved', async () => {

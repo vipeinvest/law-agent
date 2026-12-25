@@ -44,6 +44,8 @@ export interface AbsenceRow {
   status: Absence['status'];
   decided_by: string | null;
   decided_at: string | null;
+  /** Why a request was turned down. */
+  decision_note?: string | null;
   created_by: string | null;
   created_at: string;
 }
@@ -274,8 +276,8 @@ export async function insertAbsence(db: DbClient, orgId: string, userId: string,
   );
   return rows[0];
 }
-export async function decideAbsence(db: DbClient, orgId: string, id: string, actorId: string, status: 'approved' | 'rejected'): Promise<AbsenceRow | null> {
-  const { rows } = await db.query<AbsenceRow>(`update zt_absences set status = $3, decided_by = $4, decided_at = now(), updated_at = now() where org_id = $1 and id = $2 and deleted_at is null returning *`, [orgId, id, status, actorId]);
+export async function decideAbsence(db: DbClient, orgId: string, id: string, actorId: string, status: 'approved' | 'rejected', reason: string | null = null): Promise<AbsenceRow | null> {
+  const { rows } = await db.query<AbsenceRow>(`update zt_absences set status = $3, decided_by = $4, decided_at = now(), decision_note = $5, updated_at = now() where org_id = $1 and id = $2 and deleted_at is null returning *`, [orgId, id, status, actorId, reason]);
   return rows[0] ?? null;
 }
 export async function softDeleteAbsence(db: DbClient, orgId: string, id: string): Promise<void> {
