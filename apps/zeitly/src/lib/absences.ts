@@ -7,6 +7,7 @@ import { ApiError } from './api';
 import { audit, type AuditActor } from './audit';
 import { hasRole, type Session } from './auth';
 import { assertRangeEditable, editRanges, withUserLock } from './locks';
+import { dropFromNotice } from './notices';
 import { insertAbsence, softDeleteAbsence, type AbsenceRow } from './repo';
 import { withdrawAutoBookings } from './roster';
 import { assertNoOverlap } from './vacation';
@@ -54,6 +55,8 @@ export async function removeAbsence(db: DbClient, s: Session, actor: AuditActor,
     // withdrawing a request changes no month, so a closed one does not matter
     if (before.status === 'approved') await assertRangeEditable(c, s, before.user_id, before.date_from, before.date_to);
     await softDeleteAbsence(c, s.org.id, id);
+    // the notice about a company holiday no longer fits somebody who works then
+    if (before.batch && !(await c.query(`select 1 from zt_absences where org_id = $1 and batch = $2 and user_id = $3 and deleted_at is null`, [s.org.id, before.batch, before.user_id])).rows.length) await dropFromNotice(c, s.org.id, before.batch, [before.user_id]);
     await audit(c, actor, s.org.id, 'absence.delete', 'absence', id, before, null);
   });
 }

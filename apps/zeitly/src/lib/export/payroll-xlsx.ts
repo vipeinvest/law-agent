@@ -16,6 +16,7 @@ import { formatMinutes, toLocalTime } from '@/domain/time';
 import { balanceOf } from '@/domain/workday';
 import { siteName } from '@/domain/places';
 import type { EntryLocation } from '@/domain/types';
+import type { PersonHours } from '../extra-hours';
 
 function style(ws: ExcelJS.Worksheet): void {
   ws.getRow(1).font = { bold: true };
@@ -39,9 +40,11 @@ export interface PayrollExtras {
   absences: AbsenceSpan[];
   /** Items of earlier months that payroll was not told yet. */
   late: PayItem[];
+  /** Extra hours of part-time people in the quarter that ends with the month. */
+  quarter: PersonHours[];
 }
 
-export async function buildPayrollXlsx(org: OrgRow, data: OrgMonth, { corrected = [], leaving = [], telework = [], absences = [], late = [] }: Partial<PayrollExtras> = {}): Promise<Uint8Array> {
+export async function buildPayrollXlsx(org: OrgRow, data: OrgMonth, { corrected = [], leaving = [], telework = [], absences = [], late = [], quarter = [] }: Partial<PayrollExtras> = {}): Promise<Uint8Array> {
   const wb = new ExcelJS.Workbook();
   wb.creator = 'Fairhours';
   wb.created = new Date();
@@ -240,6 +243,20 @@ export async function buildPayrollXlsx(org: OrgRow, data: OrgMonth, { corrected 
     style(wc);
   }
 
+  // Which extra hours were not made up for within the quarter
+  if (quarter.length) {
+    const wq = wb.addWorksheet(`Mehrarbeit ${data.month / 3}. Quartal`);
+    wq.columns = [
+      { header: 'Personalnr', key: 'pn' },
+      { header: 'Name', key: 'name' },
+      { header: 'Mehrarbeit im Quartal h', key: 'extra' },
+      { header: 'davon nicht ausgeglichen h', key: 'open' },
+      { header: 'Zeitausgleich dafür noch geplant h', key: 'planned' },
+    ];
+    for (const q of quarter) wq.addRow({ pn: q.pn ?? '', name: q.name, extra: hoursDecimal(q.extra), open: hoursDecimal(q.open), planned: hoursDecimal(q.planned) });
+    style(wq);
+  }
+
   // Days worked from home only since January, for the wage slip of the year
   if (telework.length) {
     const wt = wb.addWorksheet(`Telearbeit ${data.year}`);
@@ -335,6 +352,7 @@ export async function buildPayrollXlsx(org: OrgRow, data: OrgMonth, { corrected 
   if (flexi.length) wh.addRow([`Gleitzeit: Überstunden sind eine Indikation ohne Gleitzeitperiode, bitte prüfen bei ${flexi.join(', ')}.`]);
   if (data.employees.some((e) => e.rules.travelCountsAsWork && e.summary.travelMinutes)) wh.addRow(['Reisezeit ist in Normalstunden, Mehrarbeit und Überstunden bereits enthalten. Nacht-, Sonntags- und Feiertagsstunden sind Zuschlagsbasis und ebenfalls enthalten.']);
   wh.addRow(['Mehrarbeit: Teilzeit – Stunden über Vertragsausmaß bis zur Vollzeitgrenze (§ 19d AZG), Zuschlag 25 % bzw. ZA laut Vereinbarung.']);
+  if (quarter.length) wh.addRow(['Mehrarbeit im Quartal: Der Zuschlag entfällt für Stunden, die im selben Kalendervierteljahr 1:1 ausgeglichen wurden (§ 19d Abs 3b AZG). Gezählt werden die Wochen, die im Quartal enden. „Nicht ausgeglichen“ ist eine Indikation mit Stand vom Erstellungstag und kommt nicht zu den Lohnarten dazu; geplanter Zeitausgleich ist davon noch nicht abgezogen. Ohne Gleitzeit und All-in; wer im Quartal ausgetreten ist, steht unter Austritte. Andere Zeiträume laut Kollektivvertrag sind nicht berücksichtigt.']);
   wh.addRow(['Zeitkonto-Saldo: Vormonatssaldo + Ist + Gutschriften − Soll. Zeitausgleichstage reduzieren den Saldo um das Tagessoll. „davon Korrektur Vormonate“: im Vormonatssaldo enthaltene spätere Änderung bereits freigegebener Monate.']);
   if (differences.length) wh.addRow(['Korrekturen: Monate, die schon gemeldet waren und danach geändert wurden. Differenz = neu − bisher gemeldet. Den Saldo betrifft das nicht, er ist im laufenden Monat berücksichtigt.']);
   if (leaving.length) wh.addRow(['Austritte: Offener Urlaub in Arbeitstagen am letzten Arbeitstag (§ 10 UrlG), Rest aus Vorjahren voll, das laufende Jahr nach Kalendertagen. Bei unberechtigtem vorzeitigem Austritt gebühren für das laufende Jahr nur vier Wochen anteilig.']);

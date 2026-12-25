@@ -28,6 +28,7 @@ import type {
   Violation,
   WeekResult,
 } from './types';
+import type { ExtraWeek } from './extra-hours';
 import { flexLimits } from './flex';
 import { isForAdults, isYouth, youthFindings } from './youth';
 import { contractOn } from './contract';
@@ -70,6 +71,8 @@ export interface EvaluateInput {
   includeRequestedAbsences?: boolean;
   /** Veröffentlichte Dienstplan-Minuten je Datum; bei employment.targetMode 'plan' wird daraus das Tagessoll. */
   plannedMinutes?: Record<ISODate, number>;
+  /** Also return the weeks behind the extra hours, see extra-hours.ts; not part of what is stored of a month. */
+  extraWeeks?: boolean;
 }
 
 
@@ -231,7 +234,7 @@ function v(code: Violation['code'], severity: Violation['severity'], date: ISODa
 }
 
 /** Evaluate one calendar month for one employee. */
-export function evaluatePeriod(input: EvaluateInput): PeriodSummary {
+export function evaluatePeriod(input: EvaluateInput): PeriodSummary & { extraWeeks?: ExtraWeek[] } {
   const { rules, employment: emp, userId, year, month } = input;
   const tz = rules.timeZone || 'Europe/Vienna';
   const now = input.now ?? new Date().toISOString();
@@ -261,7 +264,7 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary {
   const windowTo = addDays(to, 7 - isoWeekday(to)); // end of the ISO week containing `to`
   const dayResults = new Map<ISODate, DayResult>();
   /** Hours of the contract, also for days before the time account starts – extra hours of part-time staff need them. */
-  const contractByDay = new Map<ISODate, { target: number; off: number; school: number }>();
+  const contractByDay = new Map<ISODate, { target: number; off: number; timeOff: number; school: number }>();
   const specialMinutes = new Map<ISODate, { sunday: number; holiday: number }>();
   const autoBreaks = deductBreaks(shiftsByDay, rules);
 
@@ -346,7 +349,7 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary {
     const paid = share((t) => t !== 'unpaid' && t !== 'time_comp');
     const paidMinutes = Math.round(baseTarget * (holidayShare + paid));
     const credit = beforeAccount ? 0 : paidMinutes;
-    contractByDay.set(date, { target: contract, off: paidMinutes + timeOff, school: Math.round(baseTarget * share((t) => t === 'training')) });
+    contractByDay.set(date, { target: contract, off: paidMinutes + timeOff, timeOff, school: Math.round(baseTarget * share((t) => t === 'training')) });
     if (worked > 0 && baseTarget > 0 && absences.length && holidayShare + share((t) => t !== 'time_comp') >= 1) {
       violations.push(v('ENTRY_ON_ABSENCE_DAY', 'warn', date, 'Arbeitszeit an einem Abwesenheitstag gebucht.', 'Plausibilität'));
     }
@@ -447,6 +450,7 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary {
     return premium;
   };
   const mehrarbeitByWeek = new Map<string, number>();
+  const extraByWeek = new Map<string, ExtraWeek>();
   for (const w of weeks.values()) {
     const dailyOT = w.days.reduce((s, d) => s + d.overtimeMinutes, 0);
     w.overtimeMinutes = Math.max(0, w.workedMinutes - weeklyThreshold - dailyOT);
@@ -464,6 +468,16 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary {
       const weeklyContract = w.days.reduce((s, d) => s + contractByDay.get(d.date)!.target, 0) || contractOn(emp, lastDay).weeklyMinutes;
       const ma = Math.max(0, Math.min(nonOT, rules.fullTimeWeeklyMinutes) - weeklyContract);
       mehrarbeitByWeek.set(w.isoWeek, ma);
+      // flexitime has its own period, an all-in salary covers extra hours
+      if (input.extraWeeks && !emp.azgExempt && !w.days.some((d) => isEmployed(emp, d.date) && (contractOn(emp, d.date).gleitzeit || contractOn(emp, d.date).allIn)))
+        extraByWeek.set(w.isoWeek, {
+          extra: ma,
+          overtime: totalOT,
+          days: w.days.map((d) => {
+            const c = contractByDay.get(d.date)!;
+            return { date: d.date, balance: d.workedMinutes + c.off - c.timeOff - c.target, timeOff: c.timeOff };
+          }),
+        });
     }
     const sunday = w.days.find((d) => d.weekday === 7);
     if (sunday && !emp.azgExempt) {
@@ -633,6 +647,7 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary {
     violations,
     errorCount: violations.filter((x) => x.severity === 'error').length,
     warnCount: violations.filter((x) => x.severity === 'warn').length,
+    ...(input.extraWeeks ? { extraWeeks: closingWeeks.flatMap((w) => extraByWeek.get(w.isoWeek) ?? []) } : {}),
   };
 }
 

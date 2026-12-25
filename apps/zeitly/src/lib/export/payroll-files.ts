@@ -2,6 +2,7 @@ import 'server-only';
 import type { DbClient } from '@/db/client';
 import { toISODate } from '@/domain/time';
 import type { Session } from '../auth';
+import { extraHours, quarterOf } from '../extra-hours';
 import { leavingIn } from '../leaving';
 import { teleworkYear } from '../telework';
 import type { OrgRow } from '../org';
@@ -34,6 +35,8 @@ export async function payrollExtras(db: DbClient, s: Session, data: OrgMonth, us
     telework: await teleworkYear(db, s, data.year, data.month, userIds),
     absences: await absenceSpans(db, s.org.id, data),
     late: await latePayItems(db, s, data, userIds),
+    // the last month of a quarter settles its extra hours
+    quarter: data.month % 3 === 0 ? await extraHours(db, s, data.year, quarterOf(data.month), { userIds }) : [],
   };
 }
 

@@ -2183,3 +2183,42 @@ async function readText(bytes: Buffer): Promise<{ pages: string[] }> {
   const { extractText } = await import('unpdf');
   return { pages: (await extractText(new Uint8Array(bytes), { mergePages: false })).text };
 }
+
+test('company holiday: entered for the people chosen, taken back as a whole', async ({ browser }) => {
+  await createPerson(browser, 'Berta Betriebsurlaub', { startDate: '2026-01-01' });
+  const owner = await ownerContext(browser, { width: 360, height: 740 });
+  const page = await owner.newPage();
+  await page.goto('/admin/abwesenheiten');
+  await page.waitForLoadState('networkidle');
+  await page.getByRole('button', { name: 'Betriebsurlaub eintragen' }).click();
+  const form = page.getByRole('dialog');
+  await form.getByLabel('Erster Tag').fill('2027-08-09');
+  await form.getByLabel('Letzter Tag').fill('2027-08-13');
+  const berta = form.getByRole('listitem').filter({ hasText: 'Berta Betriebsurlaub' });
+  await expect(berta).toContainText('5 Tage, danach');
+  await expect(berta.getByRole('checkbox')).toBeChecked();
+  // only her: everybody else is unticked
+  for (const box of await form.getByTestId('holiday-people').getByRole('checkbox', { checked: true }).all().then((all) => all.reverse())) await box.uncheck();
+  const save = form.getByRole('button', { name: /eintragen/i });
+  await expect(save).toBeDisabled();
+  await berta.getByRole('checkbox').check();
+  await expect(save).toBeDisabled(); // not without the agreement
+  await form.getByLabel(/ist mit den angehakten Personen vereinbart/).check();
+  await expect(save).toHaveText('Für 1 Person eintragen');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  await save.click();
+  await expect(form).toBeHidden();
+  await expect(page.getByRole('status')).toContainText('Betriebsurlaub 9.8. – 13.8.2027 für 1 Person eingetragen.');
+  await expect(page).toHaveURL(/m=2027-08/);
+  await expect(page.getByTestId('absence-list')).toContainText('Berta Betriebsurlaub');
+  const list = page.getByTestId('company-holidays');
+  await expect(list).toContainText('9.8. – 13.8.2027 1 Person');
+
+  await list.getByRole('button', { name: 'Betriebsurlaub 9.8. – 13.8.2027 zurücknehmen' }).click();
+  await form.getByRole('button', { name: 'Zurücknehmen' }).click();
+  await expect(form).toBeHidden();
+  await expect(page.getByRole('status')).toHaveText('Betriebsurlaub für 1 Person zurückgenommen.');
+  await expect(list).toBeHidden();
+  await expect(page.getByTestId('absence-list')).not.toContainText('Berta Betriebsurlaub');
+  await owner.close();
+});

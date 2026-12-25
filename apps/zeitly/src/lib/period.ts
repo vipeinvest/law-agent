@@ -1,4 +1,5 @@
 import 'server-only';
+import type { ExtraWeek } from '@/domain/extra-hours';
 import type { DbClient } from '@/db/client';
 import { evaluatePeriod } from '@/domain/rules';
 import type { Employment, OrgRules, PeriodSummary } from '@/domain/types';
@@ -228,7 +229,7 @@ export function plannedByDay(shifts: ShiftRow[], absences: AbsenceRow[]): Record
 }
 
 /** Calculates a month with the given contract and rules, or with today's when there are none. */
-export async function evaluateMonth(db: DbClient, org: OrgRow, user: UserRow, year: number, month: number, balanceStartMinutes: number, terms: PeriodTerms | null, opts: { average?: boolean } = {}): Promise<PeriodSummary> {
+export async function evaluateMonth(db: DbClient, org: OrgRow, user: UserRow, year: number, month: number, balanceStartMinutes: number, terms: PeriodTerms | null, opts: { average?: boolean; extraWeeks?: boolean } = {}): Promise<ReturnType<typeof evaluatePeriod>> {
   const { rules, employment } = terms ?? termsToday(org, user);
   const { from, to } = monthRange(year, month);
   // the average over 17 weeks looks back further than everything else
@@ -245,7 +246,16 @@ export async function evaluateMonth(db: DbClient, org: OrgRow, user: UserRow, ye
     entries: entriesRows.map(toEntry),
     absences: absenceRows.map(toAbsence),
     balanceStartMinutes,
+    extraWeeks: opts.extraWeeks,
   });
+}
+
+/** The weeks of part-time work that end in a month, by the contract and rules the month was or will be approved with. */
+export async function extraWeeksOf(db: DbClient, org: OrgRow, user: UserRow, year: number, month: number): Promise<ExtraWeek[]> {
+  const period = await getPeriod(db, org.id, user.id, year, month);
+  const closed = period && isFrozenStatus(period.status) ? await ensureSnapshot(db, org, user, period.id) : null;
+  const terms = closed ? { rules: closed.rules, employment: closed.employment } : await getTerms(db, period);
+  return (await evaluateMonth(db, org, user, year, month, 0, terms, { average: false, extraWeeks: true })).extraWeeks ?? [];
 }
 
 /** Fingerprint of the month's bookings and absences as they are now (see recordsFingerprint). */

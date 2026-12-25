@@ -59,7 +59,7 @@ export async function noticePeople(db: DbClient, s: Session): Promise<UserRow[]>
   return (await visibleUsers(db, s.user)).filter((u) => u.id !== s.user.id && u.role !== 'payroll');
 }
 
-export async function sendNotice(db: Db, s: Session, actor: AuditActor, b: z.output<typeof noticeSchema>): Promise<{ count: number }> {
+export async function sendNotice(db: DbClient, s: Session, actor: AuditActor, b: z.output<typeof noticeSchema>): Promise<{ count: number }> {
   if (b.showUntil && b.showUntil < toISODate(new Date(), s.org.time_zone)) throw new ApiError(400, 'Der letzte Tag liegt schon in der Vergangenheit.');
   const people = await noticePeople(db, s);
   let to = people;
@@ -180,6 +180,14 @@ export async function sentNotices(db: DbClient, s: Session): Promise<SentNotice[
       mailLimit: noMail.some((p) => p.mail === 'limit'),
     };
   });
+}
+
+/** What a notice said is no longer so for these people; without anybody else it is withdrawn. */
+export async function dropFromNotice(c: DbClient, orgId: string, id: string, userIds: string[]): Promise<void> {
+  const { rows } = await c.query<{ others: boolean }>(`select exists (select 1 from zt_notice_recipients where notice_id = n.id and user_id <> all($3::uuid[])) as others from zt_notices n where n.id = $2 and n.org_id = $1`, [orgId, id, userIds]);
+  if (!rows[0]) return;
+  if (rows[0].others) await c.query(`delete from zt_notice_recipients where notice_id = $1 and user_id = any($2::uuid[])`, [id, userIds]);
+  else await c.query(`update zt_notices set withdrawn_at = now() where id = $1 and withdrawn_at is null`, [id]);
 }
 
 /** Takes it off the pages of the recipients; who had read it stays on record. */

@@ -1,3 +1,4 @@
+import { Suspense } from 'react';
 import Link from 'next/link';
 import clsx from 'clsx';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
@@ -6,12 +7,15 @@ import { getDb } from '@/db/client';
 import { requireSession } from '@/lib/auth';
 import { DepartmentTabs } from '@/components/DepartmentTabs';
 import { departmentsOf, listDepartments } from '@/lib/departments';
+import { companyHolidays } from '@/lib/company-holiday';
 import { absenceCalendar, type CalendarCell } from '@/lib/team-absences';
 import { vacationYears } from '@/lib/vacation';
 import { nextMonth, prevMonth } from '@/lib/period';
 import { toISODate } from '@/domain/time';
 import { ABSENCE_LABELS, fmtDate, fmtMonth, fmtNumber, fmtRange, WEEKDAYS_SHORT } from '@/lib/format';
 import { Badge, Card, EmptyState, PageHeader } from '@/components/ui';
+import { CompanyHoliday } from './CompanyHoliday';
+import { ExtraHoursCard } from './ExtraHoursCard';
 
 export const dynamic = 'force-dynamic';
 
@@ -42,6 +46,7 @@ export default async function TeamAbsencesPage({ searchParams }: { searchParams:
   const calendar = await absenceCalendar(db, s, year, month, searchParams.abt);
   const { departments, department } = departmentsOf(await listDepartments(db, s.org.id), calendar.everyone, searchParams.abt);
   const people = calendar.rows.map((r) => r.user).filter((u) => u.active);
+  const holidays = await companyHolidays(db, s);
   const thisYear = Number(today.slice(0, 4));
   const accounts = await vacationYears(db, s.org, people, year === thisYear + 1 ? year : thisYear, today);
   const accountYear = year === thisYear + 1 ? year : thisYear;
@@ -153,6 +158,12 @@ export default async function TeamAbsencesPage({ searchParams }: { searchParams:
           </>
         )}
       </Card>
+
+      <CompanyHoliday department={department ?? undefined} entered={holidays} departments={departments.map((d) => ({ id: d.id, name: d.name }))} />
+
+      <Suspense key={`${m} ${department}`}>
+        <ExtraHoursCard s={s} year={year} month={month} department={department} today={today} />
+      </Suspense>
 
       {people.length > 0 && (
         <Card title={`Urlaubskonten ${accountYear}`}>

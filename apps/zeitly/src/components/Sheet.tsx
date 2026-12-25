@@ -8,7 +8,12 @@ export function Sheet({ title, subtitle, children, onClose }: { title: string; s
   const t = useT();
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
+    const before = document.activeElement;
     if (!dialog.current?.open) dialog.current?.showModal();
+    // taken away without being closed, the browser leaves the focus nowhere
+    return () => {
+      if (document.activeElement === document.body && before instanceof HTMLElement) before.focus();
+    };
   }, []);
   return (
     <dialog ref={dialog} aria-label={title} onClose={onClose} className="card p-5 w-full sm:max-w-lg max-w-full fixed inset-0 mx-auto !mt-auto !mb-0 sm:!mb-auto rounded-b-none sm:rounded-b-[var(--radius)] max-h-[92dvh] backdrop:bg-black/40">

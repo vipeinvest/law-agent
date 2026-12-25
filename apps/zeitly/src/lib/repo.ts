@@ -39,6 +39,8 @@ export interface AbsenceRow {
   note: string | null;
   /** Shifts of these days that somebody else took over: the hours the person would have worked. */
   covered?: Array<{ shift: string; date: string; minutes: number }> | null;
+  /** Entered together with those of other people, see company-holiday.ts. */
+  batch?: string | null;
   status: Absence['status'];
   decided_by: string | null;
   decided_at: string | null;
@@ -257,11 +259,11 @@ export async function listOrgAbsences(db: DbClient, orgId: string, from: ISODate
   const { rows } = await db.query<AbsenceRow>(sql + ` order by date_from`, params);
   return rows;
 }
-export async function insertAbsence(db: DbClient, orgId: string, userId: string, actorId: string, a: { dateFrom: ISODate; dateTo: ISODate; type: AbsenceType; halfDay: boolean; note: string | null; status: AbsenceRow['status'] }): Promise<AbsenceRow> {
+export async function insertAbsence(db: DbClient, orgId: string, userId: string, actorId: string, a: { dateFrom: ISODate; dateTo: ISODate; type: AbsenceType; halfDay: boolean; note: string | null; status: AbsenceRow['status']; batch?: string }): Promise<AbsenceRow> {
   const { rows } = await db.query<AbsenceRow>(
-    `insert into zt_absences (org_id, user_id, date_from, date_to, type, half_day, note, status, created_by, decided_by, decided_at)
-     values ($1,$2,$3,$4,$5,$6,$7,$8,$9::uuid, case when $8::text = 'approved' then $9::uuid else null end, case when $8::text = 'approved' then now() else null end) returning *`,
-    [orgId, userId, a.dateFrom, a.dateTo, a.type, a.halfDay, a.note, a.status, actorId],
+    `insert into zt_absences (org_id, user_id, date_from, date_to, type, half_day, note, status, created_by, batch, decided_by, decided_at)
+     values ($1,$2,$3,$4,$5,$6,$7,$8,$9::uuid,$10, case when $8::text = 'approved' then $9::uuid else null end, case when $8::text = 'approved' then now() else null end) returning *`,
+    [orgId, userId, a.dateFrom, a.dateTo, a.type, a.halfDay, a.note, a.status, actorId, a.batch ?? null],
   );
   return rows[0];
 }

@@ -1,0 +1,48 @@
+import 'server-only';
+import type { DbClient } from '@/db/client';
+import { contractsBetween } from '@/domain/contract';
+import { quarterHours, type QuarterHours } from '@/domain/extra-hours';
+import { monthRange, toISODate } from '@/domain/time';
+import type { Session } from './auth';
+import { together } from './batch';
+import { orgRules, userEmployment } from './org';
+import { extraWeeksOf } from './period';
+import { recordsTime, visibleUsersBetween } from './repo';
+
+export interface PersonHours extends QuarterHours {
+  userId: string;
+  pn: string | null;
+  name: string;
+}
+export const quarterOf = (month: number) => Math.ceil(month / 3);
+export function quarterRange(year: number, quarter: number): { from: string; to: string } {
+  return { from: monthRange(year, quarter * 3 - 2).from, to: monthRange(year, quarter * 3).to };
+}
+
+/**
+ * Part-time people with extra hours in a quarter. Who leaves in it is not in it: all open hours are settled with the
+ * last month then, see leaving.ts.
+ */
+export async function extraHours(db: DbClient, s: Session, year: number, quarter: number, only: { userIds?: string[]; department?: string | null } = {}): Promise<PersonHours[]> {
+  const today = toISODate(new Date(), s.org.time_zone);
+  const { from, to } = quarterRange(year, quarter);
+  if (from > today) return [];
+  const rules = orgRules(s.org);
+  // approved with another contract than today's
+  const closed = await db.query<{ user_id: string }>(
+    `select distinct user_id from zt_periods where org_id = $1 and make_date(year, month, 1) between $2 and $3 and (snapshot->'summary'->>'mehrarbeitMinutes')::numeric > 0`,
+    [s.org.id, from, to],
+  );
+  const approved = new Set(closed.rows.map((r) => r.user_id));
+  const users = (await visibleUsersBetween(db, s.user, from, to)).filter((u) => {
+    if ((only.userIds && !only.userIds.includes(u.id)) || (only.department && u.department_id !== only.department)) return false;
+    const emp = userEmployment(u, rules);
+    if (emp.endDate && emp.endDate <= to) return false;
+    return approved.has(u.id) || (recordsTime(u) && contractsBetween(emp, from, to).some((c) => c.contract.weeklyMinutes < rules.fullTimeWeeklyMinutes));
+  });
+  const all = await together(db, users, async (d, u): Promise<PersonHours> => {
+    const weeks = await Promise.all([2, 1, 0].map((back) => extraWeeksOf(d, s.org, u, year, quarter * 3 - back)));
+    return { userId: u.id, pn: u.personnel_no, name: u.name, ...quarterHours(weeks.flat(), today) };
+  });
+  return all.filter((p) => p.extra > 0).sort((a, b) => b.open - a.open || a.name.localeCompare(b.name, 'de'));
+}
