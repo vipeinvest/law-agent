@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { signIn } from './sign-in';
 
 const today = new Date();
 const prev = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - 1, 1));
@@ -8,13 +9,7 @@ const PMM = `${PY}-${String(PM).padStart(2, '0')}`;
 
 async function login(page: Page, email: string) {
   await page.goto('/login');
-  await page.waitForLoadState('networkidle');
-  await page.getByLabel('Dienstliche E-Mail-Adresse').fill(email);
-  await page.getByRole('button', { name: 'Code anfordern' }).click();
-  const code = (await page.getByTestId('demo-code').textContent())!.match(/\d{6}/)![0];
-  await page.getByLabel('6-stelliger Code').fill(code);
-  await page.getByRole('button', { name: 'Anmelden' }).click();
-  await page.waitForURL(/\/(app|admin)/);
+  await signIn(page, email);
 }
 
 test.describe.configure({ mode: 'serial' });

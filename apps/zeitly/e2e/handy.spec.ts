@@ -5,6 +5,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { expect, test, type APIRequestContext, type Browser, type BrowserContext, type Page } from '@playwright/test';
+import { signIn } from './sign-in';
 import { payslipPdf } from '../tests/helpers/payslips';
 
 /**
@@ -27,13 +28,7 @@ let seq = 0;
 async function login(page: Page, email: string) {
   await page.setExtraHTTPHeaders({ 'x-forwarded-for': `10.78.${process.pid % 250}.${++logins % 250}` });
   if (!page.url().includes('/login')) await page.goto('/login');
-  await page.waitForLoadState('networkidle');
-  await page.getByLabel('Dienstliche E-Mail-Adresse').fill(email);
-  await page.getByRole('button', { name: 'Code anfordern' }).click();
-  const code = (await page.getByTestId('demo-code').textContent())!.match(/\d{6}/)![0];
-  await page.getByLabel('6-stelliger Code').fill(code);
-  await page.getByRole('button', { name: 'Anmelden' }).click();
-  await page.waitForURL((u) => /^\/(app|admin)/.test(u.pathname));
+  await signIn(page, email);
 }
 
 let ownerState: Awaited<ReturnType<BrowserContext['storageState']>>;
@@ -87,6 +82,14 @@ async function openForOffline(page: Page) {
   await page.waitForLoadState('networkidle');
 }
 
+/** Starts the clock and lets the page load anew after it: a refresh cut off by going offline would open the page again by itself. */
+async function startAndSettle(page: Page) {
+  const refreshed = page.waitForResponse((r) => new URL(r.url()).pathname === '/app' && r.url().includes('_rsc='));
+  await page.getByTestId('timer-start').click();
+  await expect(page.getByTestId('timer-stop')).toBeVisible();
+  await (await refreshed).finished();
+}
+
 type Entry = { note: string | null; start_at: string | null; end_at: string | null; duration_minutes: number | null };
 async function entriesOf(req: APIRequestContext, date = today): Promise<Entry[]> {
   const from = localDate(new Date(Date.now() - 2 * 86400_000));
@@ -129,10 +132,8 @@ test.describe('offline clocking', () => {
     const p = await createPerson(browser, 'Otto Online');
     await login(page, p.email);
     await openForOffline(page);
-    await page.getByTestId('timer-start').click();
-    await expect(page.getByTestId('timer-stop')).toBeVisible();
+    await startAndSettle(page);
     await expect.poll(async () => (await (await context.request.get('/api/timer')).json()).running).toBe(true);
-    await page.waitForLoadState('networkidle');
     await setOffline(context, true);
     await page.reload();
     await expect(page.getByTestId('timer-stop')).toBeVisible();
@@ -197,8 +198,7 @@ test.describe('offline clocking', () => {
     await pb.goto('/app');
     await pb.waitForLoadState('networkidle');
     await expect(pb.getByTestId('queue-pending')).toHaveCount(0);
-    await pb.getByTestId('timer-start').click();
-    await expect(pb.getByTestId('timer-stop')).toBeVisible();
+    await startAndSettle(pb);
     await expect.poll(async () => (await (await context.request.get('/api/timer')).json()).running).toBe(true);
     expect((await entriesOf(context.request)).length).toBe(0);
     // her own clock is what she sees offline, not the page of the person before
