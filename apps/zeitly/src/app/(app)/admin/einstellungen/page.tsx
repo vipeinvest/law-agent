@@ -8,6 +8,8 @@ import { ApiKeysPanel } from './ApiKeysPanel';
 import { DEFAULT_PAYROLL_CODES, payrollCodes } from '@/lib/export/wages';
 import { env } from '@/lib/env';
 import { PlacesForm } from './PlacesForm';
+import { AccessForm } from './AccessForm';
+import { accessDays } from '@/lib/access';
 import { orgPlaces } from '@/lib/places';
 
 export const dynamic = 'force-dynamic';
@@ -26,6 +28,11 @@ export default async function SettingsPage() {
         defaultCodes={DEFAULT_PAYROLL_CODES}
         loginUrl={`${env.appUrl}/login?org=${encodeURIComponent(s.org.slug)}`}
       />
+      <div className="mt-6 scroll-mt-20" id="zugang">
+        <Card title="Zugang nach dem Austritt">
+          <AccessForm days={accessDays(s.org)} />
+        </Card>
+      </div>
       <div className="mt-6 scroll-mt-20" id="arbeitsorte">
         <Card title="Arbeitsorte">
           <PlacesForm places={orgPlaces(s.org)} />

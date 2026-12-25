@@ -1750,6 +1750,32 @@ test('payslips: one file for all, checked, handed out, and everybody opens only 
   await owner.close();
 });
 
+test('somebody who left still has access: shown on the overview, ended there', async ({ browser }) => {
+  const owner = await ownerContext(browser, { width: 360, height: 740 });
+  const name = `Ella Exit ${Date.now() % 1e6}`;
+  await createPerson(browser, name, { startDate: '2026-01-01', endDate: '2026-03-31' });
+  const page = await owner.newPage();
+  await page.goto('/admin');
+  const row = page.getByTestId('open-access').getByRole('listitem').filter({ hasText: name });
+  await expect(row).toContainText('letzter Arbeitstag 31.3.2026');
+  await expect(row).not.toContainText('von selbst');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  page.on('dialog', (d) => d.accept());
+  await row.getByRole('button', { name: 'Zugang beenden' }).click();
+  await expect(row).toHaveCount(0);
+
+  await page.goto('/admin/einstellungen#zugang');
+  await expect(page.getByLabel('Zugang beenden')).toHaveValue('');
+  await page.getByLabel('Zugang beenden').selectOption('90');
+  const card = page.locator('#zugang');
+  await card.getByRole('button', { name: 'Speichern' }).click();
+  await expect(card.getByRole('status')).toHaveText('Gespeichert.');
+  await page.reload();
+  await expect(page.getByLabel('Zugang beenden')).toHaveValue('90');
+  expect((await owner.request.patch('/api/admin/org', { data: { accessAfterLeaving: null } })).status()).toBe(200);
+  await owner.close();
+});
+
 async function readText(bytes: Buffer): Promise<{ pages: string[] }> {
   const { extractText } = await import('unpdf');
   return { pages: (await extractText(new Uint8Array(bytes), { mergePages: false })).text };

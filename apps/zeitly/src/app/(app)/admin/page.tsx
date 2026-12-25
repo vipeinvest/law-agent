@@ -12,9 +12,10 @@ import { Badge, Card, PageHeader, Stat } from '@/components/ui';
 import { monthDue, prevMonth } from '@/lib/period';
 import { balanceOf } from '@/domain/workday';
 import { isForgotten, missingOf, openRequests } from '@/lib/open-points';
+import { openAccess } from '@/lib/access';
 import { todayBoard, type ClockNow } from '@/lib/today';
 import { StartSteps } from './StartSteps';
-import { EndClock, RemindButton } from './OpenPoints';
+import { EndAccess, EndClock, RemindButton } from './OpenPoints';
 import { Today } from './Today';
 
 export const dynamic = 'force-dynamic';
@@ -42,6 +43,7 @@ export default async function AdminHome({ searchParams }: { searchParams: { m?: 
   // a submitted month is the manager's turn, on the page "Freigaben"
   const gaps = data.employees.filter((e) => !isLockedStatus(e.period?.status)).map((e) => ({ user: e.user, days: missingOf(e, requests, timers.find((t) => t.user_id === e.user.id)) })).filter((g) => g.days.length);
   const unfilled = isCurrent && canAct ? await unfilledShifts(db, s) : [];
+  const stillIn = isCurrent && hasRole(s.user, 'admin') ? (await openAccess(db, s.org, today)).filter((u) => u.id !== s.user.id && (u.role !== 'owner' || s.user.role === 'owner')) : [];
   const [py, pm] = prevMonth(year, month);
   const [ny, nm] = month === 12 ? [year + 1, 1] : [year, month + 1];
   const totals = data.employees.reduce((a, e) => ({ worked: a.worked + e.summary.workedMinutes, target: a.target + e.summary.targetMinutes, ot: a.ot + e.summary.overtimeMinutes, errors: a.errors + e.summary.errorCount }), { worked: 0, target: 0, ot: 0, errors: 0 });
@@ -112,6 +114,32 @@ export default async function AdminHome({ searchParams }: { searchParams: { m?: 
               </li>
             ))}
           </ul>
+        </Card>
+      )}
+
+      {stillIn.length > 0 && (
+        <Card title="Ausgetreten, Zugang noch offen" className="mb-4">
+          <ul className="divide-y divide-line text-sm" data-testid="open-access">
+            {stillIn.map((u) => (
+              <li key={u.id} className="py-2 flex flex-wrap items-center justify-between gap-2">
+                <span className="min-w-0">
+                  <Link href={`/admin/mitarbeiter/${u.id}?tab=urlaub`} className="font-medium hover:underline">
+                    {u.name}
+                  </Link>{' '}
+                  <span className="text-muted">
+                    · letzter Arbeitstag {fmtDate(u.endDate)}
+                    {u.until && `, Zugang endet am ${fmtDate(u.until)} von selbst`}
+                  </span>
+                </span>
+                <EndAccess id={u.id} name={u.name} />
+              </li>
+            ))}
+          </ul>
+          {stillIn.some((u) => !u.until) && (
+            <p className="text-xs text-muted mt-2">
+              Fairhours kann das von selbst erledigen: <Link href="/admin/einstellungen#zugang" className="underline">Einstellungen</Link>.
+            </p>
+          )}
         </Card>
       )}
 

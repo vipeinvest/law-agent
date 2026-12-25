@@ -27,6 +27,7 @@ export const ACTION_LABELS: Record<string, string> = {
   'period.backfill': 'Freigegebener Monat ergänzt',
   'user.create': 'Mitarbeiter angelegt',
   'user.update': 'Mitarbeiter geändert',
+  'user.access_ended': 'Zugang nach dem Austritt beendet',
   'user.language': 'Sprache geändert',
   'user.invite': 'Einladung gesendet',
   'pin.set': 'PIN fürs Tablet vergeben',

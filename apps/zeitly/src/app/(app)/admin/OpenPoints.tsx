@@ -29,6 +29,30 @@ export function RemindButton({ userId, year, month }: { userId: string; year: nu
   );
 }
 
+/** Takes the access from somebody who left. */
+export function EndAccess({ id, name }: { id: string; name: string }) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  async function run() {
+    if (!confirm(`Zugang von ${name} jetzt beenden? Die Person kann sich dann nicht mehr anmelden und auch ihre Dokumente nicht mehr öffnen. Alle Aufzeichnungen bleiben erhalten.`)) return;
+    setBusy(true);
+    setError(null);
+    const res = await fetch('/api/admin/users', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id, active: false }) }).catch(() => null);
+    setBusy(false);
+    if (res?.ok) router.refresh();
+    else setError(res ? (await res.json().catch(() => ({}))).error || 'Fehler' : 'Keine Verbindung. Bitte nochmals versuchen.');
+  }
+  return (
+    <span className="flex flex-wrap items-center gap-2">
+      {error && <span role="alert" className="text-xs text-red-700">{error}</span>}
+      <button className="btn-secondary btn-sm" onClick={run} disabled={busy}>
+        {busy ? <Spinner /> : 'Zugang beenden'}
+      </button>
+    </span>
+  );
+}
+
 /** Ends the forgotten clock of somebody in the team. */
 export function EndClock({ userId, startedAt, timeZone }: { userId: string; startedAt: string; timeZone: string }) {
   const router = useRouter();

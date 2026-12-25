@@ -1,5 +1,6 @@
 import 'server-only';
 import type { Db, DbClient } from '@/db/client';
+import { endAccess } from './access';
 import { scrubKnown } from './anonymise';
 import { fileSafe } from './export/common';
 import { audit, type AuditActor } from './audit';
@@ -32,6 +33,7 @@ export interface HousekeepingResult {
   files: number;
   anonymisedCleaned: number;
   autoAdopted: number;
+  accessEnded: number;
   at: string;
 }
 
@@ -61,7 +63,13 @@ export async function runHousekeeping(db: Db): Promise<HousekeepingResult> {
   } catch (e) {
     console.warn('[housekeeping] auto-adopt failed', e instanceof Error ? e.message : e);
   }
-  return { loginCodes, signups, sessions, mailLog, importJobs, files, anonymisedCleaned, autoAdopted, at: new Date().toISOString() };
+  let accessEnded = 0;
+  try {
+    accessEnded = await endAccess(db);
+  } catch (e) {
+    console.warn('[housekeeping] ending access failed', e instanceof Error ? e.message : e);
+  }
+  return { loginCodes, signups, sessions, mailLog, importJobs, files, anonymisedCleaned, autoAdopted, accessEnded, at: new Date().toISOString() };
 }
 
 export interface RetentionPreview {
