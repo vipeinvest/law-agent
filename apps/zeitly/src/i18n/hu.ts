@@ -757,5 +757,12 @@ const dict: Dict = {
   'Du hast in kurzer Zeit sehr oft Schichten abgegeben.': 'Rövid idő alatt nagyon sokszor adtál át műszakot.',
   'Schicht nicht gefunden.': 'A műszak nem található.',
   'Diese Schicht abgeben? Deine Führungskraft bekommt eine E-Mail, und passende Kolleg:innen werden gleich gefragt. Wer zuerst zusagt, hat die Schicht sofort. Bis dahin bleibt sie bei dir.': 'Átadnád ezt a műszakot? A vezetőd e-mailt kap, és a megfelelő kollégákat azonnal megkérdezzük. Aki elsőként igent mond, azonnal megkapja a műszakot. Addig a tiéd marad.',
+  'Bitte nimm deinen alten Urlaub': 'Kérjük, vedd ki a régi szabadságodat',
+  'Von deinem Urlaub aus {year} oder früher sind noch offen: {days}.': 'A {year}. évi vagy korábbi szabadságodból még hátravan: {days}.',
+  'Bitte nimm diesen Urlaub bis {date}. Danach kann er verjähren und damit verloren gehen (§ 4 Abs 5 UrlG).': 'Kérjük, vedd ki ezt a szabadságot eddig: {date}. Utána elévülhet, és így elveszhet (§ 4 Abs 5 UrlG).',
+  'Beantragen kannst du ihn in der App unter „{page}“. Wenn du ihn bis dahin nicht nehmen kannst, sprich bitte gleich mit deiner Führungskraft.': 'Az alkalmazásban a(z) „{page}” menüpontban kérheted. Ha addig nem tudod kivenni, kérjük, azonnal beszélj a vezetőddel.',
+  'Davon aus {year} oder früher: {days}.': 'Ebből {year}. évi vagy korábbi: {days}.',
+  'Dieser Urlaub kann verjähren, plane ihn bitte bald ein.': 'Ez a szabadság elévülhet, kérjük, tervezd be hamarosan.',
+  'Dieser Urlaub kann nach dem {date} verjähren, plane ihn bitte bald ein.': 'Ez a szabadság e nap után elévülhet: {date}. Kérjük, tervezd be hamarosan.',
 };
 export default dict;

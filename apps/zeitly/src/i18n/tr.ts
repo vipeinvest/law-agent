@@ -757,5 +757,12 @@ const dict: Dict = {
   'Du hast in kurzer Zeit sehr oft Schichten abgegeben.': 'Kısa sürede çok sık vardiya devrettin.',
   'Schicht nicht gefunden.': 'Vardiya bulunamadı.',
   'Diese Schicht abgeben? Deine Führungskraft bekommt eine E-Mail, und passende Kolleg:innen werden gleich gefragt. Wer zuerst zusagt, hat die Schicht sofort. Bis dahin bleibt sie bei dir.': 'Bu vardiyayı devretmek istiyor musun? Yöneticine e-posta gönderilir ve uygun iş arkadaşlarına hemen sorulur. İlk evet diyen vardiyayı hemen alır. O zamana kadar vardiya sende kalır.',
+  'Bitte nimm deinen alten Urlaub': 'Lütfen eski iznini kullan',
+  'Von deinem Urlaub aus {year} oder früher sind noch offen: {days}.': '{year} veya öncesinden kalan iznin: {days}.',
+  'Bitte nimm diesen Urlaub bis {date}. Danach kann er verjähren und damit verloren gehen (§ 4 Abs 5 UrlG).': 'Lütfen bu izni en geç {date} tarihine kadar kullan. Sonrasında zaman aşımına uğrayabilir ve yanabilir (§ 4 Abs 5 UrlG).',
+  'Beantragen kannst du ihn in der App unter „{page}“. Wenn du ihn bis dahin nicht nehmen kannst, sprich bitte gleich mit deiner Führungskraft.': 'İzni uygulamada “{page}” bölümünden isteyebilirsin. O zamana kadar kullanamayacaksan lütfen hemen yöneticinle konuş.',
+  'Davon aus {year} oder früher: {days}.': 'Bunun {year} veya öncesinden kalanı: {days}.',
+  'Dieser Urlaub kann verjähren, plane ihn bitte bald ein.': 'Bu izin zaman aşımına uğrayabilir, lütfen yakında planla.',
+  'Dieser Urlaub kann nach dem {date} verjähren, plane ihn bitte bald ein.': 'Bu izin {date} tarihinden sonra zaman aşımına uğrayabilir, lütfen yakında planla.',
 };
 export default dict;

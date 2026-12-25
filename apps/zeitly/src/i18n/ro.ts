@@ -757,5 +757,12 @@ const dict: Dict = {
   'Du hast in kurzer Zeit sehr oft Schichten abgegeben.': 'Ai cedat ture foarte des într-un timp scurt.',
   'Schicht nicht gefunden.': 'Tura nu a fost găsită.',
   'Diese Schicht abgeben? Deine Führungskraft bekommt eine E-Mail, und passende Kolleg:innen werden gleich gefragt. Wer zuerst zusagt, hat die Schicht sofort. Bis dahin bleibt sie bei dir.': 'Vrei să cedezi această tură? Superiorul tău primește un e-mail, iar colegii potriviți sunt întrebați imediat. Primul care spune da primește tura imediat. Până atunci rămâne a ta.',
+  'Bitte nimm deinen alten Urlaub': 'Te rugăm să îți iei concediul vechi',
+  'Von deinem Urlaub aus {year} oder früher sind noch offen: {days}.': 'Din concediul tău din {year} sau mai devreme au mai rămas: {days}.',
+  'Bitte nimm diesen Urlaub bis {date}. Danach kann er verjähren und damit verloren gehen (§ 4 Abs 5 UrlG).': 'Te rugăm să îți iei acest concediu până la {date}. După aceea se poate prescrie și îl poți pierde (§ 4 Abs 5 UrlG).',
+  'Beantragen kannst du ihn in der App unter „{page}“. Wenn du ihn bis dahin nicht nehmen kannst, sprich bitte gleich mit deiner Führungskraft.': 'Îl poți cere în aplicație la „{page}”. Dacă nu îl poți lua până atunci, vorbește, te rugăm, imediat cu superiorul tău.',
+  'Davon aus {year} oder früher: {days}.': 'Din acestea, din {year} sau mai devreme: {days}.',
+  'Dieser Urlaub kann verjähren, plane ihn bitte bald ein.': 'Acest concediu se poate prescrie, te rugăm să îl planifici curând.',
+  'Dieser Urlaub kann nach dem {date} verjähren, plane ihn bitte bald ein.': 'Acest concediu se poate prescrie după {date}, te rugăm să îl planifici curând.',
 };
 export default dict;

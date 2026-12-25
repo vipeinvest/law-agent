@@ -10,6 +10,8 @@ import { departmentsOf, listDepartments } from '@/lib/departments';
 import { companyHolidays } from '@/lib/company-holiday';
 import { absenceCalendar, type CalendarCell } from '@/lib/team-absences';
 import { vacationYears } from '@/lib/vacation';
+import { oldVacation, reminderPeople, reminderText, reminderTitle } from '@/lib/vacation-reminders';
+import { de } from '@/i18n/core';
 import { nextMonth, prevMonth } from '@/lib/period';
 import { toISODate } from '@/domain/time';
 import { ABSENCE_LABELS, fmtDate, fmtMonth, fmtNumber, fmtRange, WEEKDAYS_SHORT } from '@/lib/format';
@@ -17,6 +19,7 @@ import { Badge, Card, EmptyState, PageHeader } from '@/components/ui';
 import { StandsIn } from '../StandsIn';
 import { CompanyHoliday } from './CompanyHoliday';
 import { ExtraHoursCard } from './ExtraHoursCard';
+import { OldVacation } from './OldVacation';
 
 export const dynamic = 'force-dynamic';
 
@@ -49,8 +52,11 @@ export default async function TeamAbsencesPage({ searchParams }: { searchParams:
   const people = calendar.rows.map((r) => r.user).filter((u) => u.active);
   const holidays = await companyHolidays(db, s);
   const thisYear = Number(today.slice(0, 4));
-  const accounts = await vacationYears(db, s.org, people, year === thisYear + 1 ? year : thisYear, today);
   const accountYear = year === thisYear + 1 ? year : thisYear;
+  // the calendar leaves out people without time recording, who have vacation all the same
+  const toRemind = await reminderPeople(db, s, department);
+  const accounts = await vacationYears(db, s.org, accountYear === thisYear ? [...new Map([...people, ...toRemind].map((u) => [u.id, u])).values()] : people, accountYear, today);
+  const old = await oldVacation(db, s, toRemind, accountYear === thisYear ? accounts : undefined);
   const href = ([y, mo]: [number, number], abt = department) => `/admin/abwesenheiten?m=${y}-${String(mo).padStart(2, '0')}${abt ? `&abt=${abt}` : ''}`;
   const used = [...new Set(calendar.absences.map((a) => a.type))];
   const nameOf = new Map(calendar.rows.map((r) => [r.user.id, r.user.name]));
@@ -166,6 +172,8 @@ export default async function TeamAbsencesPage({ searchParams }: { searchParams:
       <Suspense key={`${m} ${department}`}>
         <ExtraHoursCard s={s} year={year} month={month} department={department} today={today} />
       </Suspense>
+
+      {old.length > 0 && <OldVacation key={department ?? ''} people={old} year={thisYear} sample={{ title: reminderTitle(de), text: reminderText(de, thisYear, old[0].old) }} timeZone={s.org.time_zone} />}
 
       {people.length > 0 && (
         <Card title={`Urlaubskonten ${accountYear}`}>

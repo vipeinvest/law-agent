@@ -64,6 +64,7 @@ export const ACTION_LABELS: Record<string, string> = {
   'document.delete': 'Dokument gelöscht',
   'notice.send': 'Mitteilung gesendet',
   'notice.withdraw': 'Mitteilung beendet',
+  'vacation.remind': 'Auf alten Urlaub hingewiesen',
   'availability.create': 'Verfügbarkeit eingetragen',
   'availability.delete': 'Verfügbarkeit entfernt',
   'shift.open_create': 'Offene Schicht geplant',

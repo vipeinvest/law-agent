@@ -2308,3 +2308,41 @@ test('giving a shift away: the person says so, the manager finds somebody or say
   await expect(page.getByTestId('handover')).toContainText('Abgeben geht hier leider nicht.');
   await owner.close();
 });
+
+test('old vacation: the person sees it, the manager reminds them, and it stays on record that it was read', async ({ browser, page }) => {
+  const year = new Date().getFullYear();
+  const person = await createPerson(browser, 'Ute Urlaubsreich');
+  const owner = await ownerContext(browser, { width: 360, height: 740 });
+  const start = await owner.request.post('/api/admin/vacation', { data: { userId: person.id, kind: 'start', date: `${year}-01-01`, days: 57 } });
+  expect(start.status(), await start.text()).toBe(201);
+
+  await page.setViewportSize({ width: 360, height: 740 });
+  await login(page, person.email);
+  await page.goto('/app/abwesenheiten');
+  await expect(page.getByTestId('vacation-old')).toContainText(`Davon aus ${year - 2} oder früher: 7 Tage.`);
+
+  const admin = await owner.newPage();
+  await admin.goto('/admin');
+  await expect(admin.getByTestId('old-vacation-hint')).toContainText('Ute Urlaubsreich');
+  await admin.getByTestId('old-vacation-hint').getByRole('link', { name: 'Ansehen' }).click();
+  const row = admin.getByTestId('old-vacation').getByRole('listitem').filter({ hasText: 'Ute Urlaubsreich' });
+  await expect(row).toContainText('Noch kein Hinweis');
+  await row.getByRole('checkbox').check(); // in the last days of the year it is not ticked by itself
+  expect(await admin.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  for (const other of await admin.getByTestId('old-vacation').getByRole('listitem').filter({ hasNotText: 'Ute Urlaubsreich' }).getByRole('checkbox').all()) await other.uncheck();
+  await admin.getByRole('button', { name: 'Ute Urlaubsreich hinweisen' }).click();
+  await expect(admin.getByText('Hinweis gesendet: Ute Urlaubsreich.')).toBeVisible();
+  await expect(row).toContainText('noch nicht gelesen');
+  await expect(row.getByRole('checkbox')).not.toBeChecked();
+
+  await page.goto('/app');
+  await expect(page.getByTestId('notice')).toContainText('Bitte nimm deinen alten Urlaub');
+  await page.getByRole('button', { name: /^Ganz lesen/ }).click();
+  await page.getByRole('button', { name: /^Gelesen/ }).click();
+  await expect(page.getByTestId('notice')).toHaveCount(0);
+
+  await admin.goto(`/admin/mitarbeiter/${person.id}?tab=urlaub`);
+  await expect(admin.getByTestId('vacation-reminders')).toContainText(`7 Tage aus ${year - 2} oder früher`);
+  await expect(admin.getByTestId('vacation-reminders')).toContainText('gelesen am');
+  await owner.close();
+});

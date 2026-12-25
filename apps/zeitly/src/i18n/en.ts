@@ -757,5 +757,12 @@ const dict: Dict = {
   'Du hast in kurzer Zeit sehr oft Schichten abgegeben.': 'You have given away shifts very often in a short time.',
   'Schicht nicht gefunden.': 'Shift not found.',
   'Diese Schicht abgeben? Deine Führungskraft bekommt eine E-Mail, und passende Kolleg:innen werden gleich gefragt. Wer zuerst zusagt, hat die Schicht sofort. Bis dahin bleibt sie bei dir.': 'Give away this shift? Your manager will get an email, and suitable colleagues will be asked right away. The first one to say yes has the shift at once. Until then it stays yours.',
+  'Bitte nimm deinen alten Urlaub': 'Please take your old holiday',
+  'Von deinem Urlaub aus {year} oder früher sind noch offen: {days}.': 'Still left of your holiday from {year} or earlier: {days}.',
+  'Bitte nimm diesen Urlaub bis {date}. Danach kann er verjähren und damit verloren gehen (§ 4 Abs 5 UrlG).': 'Please take this holiday by {date}. After that it can lapse, and you would lose it (§ 4 Abs 5 UrlG).',
+  'Beantragen kannst du ihn in der App unter „{page}“. Wenn du ihn bis dahin nicht nehmen kannst, sprich bitte gleich mit deiner Führungskraft.': 'You can request it in the app under “{page}”. If you cannot take it by then, please talk to your manager right away.',
+  'Davon aus {year} oder früher: {days}.': 'Of this from {year} or earlier: {days}.',
+  'Dieser Urlaub kann verjähren, plane ihn bitte bald ein.': 'This holiday can lapse, so please plan it soon.',
+  'Dieser Urlaub kann nach dem {date} verjähren, plane ihn bitte bald ein.': 'This holiday can lapse after {date}, so please plan it soon.',
 };
 export default dict;

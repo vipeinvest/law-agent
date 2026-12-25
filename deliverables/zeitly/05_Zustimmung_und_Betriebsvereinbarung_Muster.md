@@ -138,7 +138,7 @@ gemäß **§ 96 Abs 1 Z 3 ArbVG** (Kontrollmaßnahmen, die die Menschenwürde be
 
 ### § 9 Speicherdauer und Löschung
 
-(1) Arbeitszeitaufzeichnungen, Abwesenheiten, Vertragsdaten, Monatsabschlüsse und das zugehörige Änderungsprotokoll werden 7 Jahre ab Ende des jeweiligen Kalenderjahres aufbewahrt (§ 132 BAO) und danach gelöscht oder anonymisiert. Anmeldeprotokolle werden nach 90 Tagen, Einmalcodes nach 24 Stunden, Anfragen zum Einspringen und Wünsche, eine Schicht abzugeben, nach 90 Tagen, Mitteilungen nach 3 Jahren, Sicherungskopien nach 30 Tagen gelöscht.
+(1) Arbeitszeitaufzeichnungen, Abwesenheiten, Vertragsdaten, Monatsabschlüsse und das zugehörige Änderungsprotokoll werden 7 Jahre ab Ende des jeweiligen Kalenderjahres aufbewahrt (§ 132 BAO) und danach gelöscht oder anonymisiert. Anmeldeprotokolle werden nach 90 Tagen, Einmalcodes nach 24 Stunden, Anfragen zum Einspringen und Wünsche, eine Schicht abzugeben, nach 90 Tagen, Mitteilungen nach 3 Jahren (Hinweise auf Urlaub, der verjähren kann, nach 7 Jahren), Sicherungskopien nach 30 Tagen gelöscht.
 (2) Bei Austritt sperrt der Arbeitgeber das Konto am letzten Arbeitstag. Details regelt das Lösch- und Aufbewahrungskonzept (Anlage 3).
 (3) Der Betriebsrat erhält jährlich eine Bestätigung über den durchgeführten Löschlauf.
 

@@ -149,14 +149,17 @@ export async function markRead(db: DbClient, org: OrgRow, userId: string, id: st
   if (!rows.length) throw new ApiError(404, 'Diese Mitteilung gibt es nicht mehr.');
 }
 
-/** What was sent, running ones first, of the others the last 30: admins see everything of the company, managers what they wrote themselves. */
+/** Payroll has no page that shows notices; whoever has no login sees them on the tablet, with a PIN. */
+export const seesNotices = (u: UserRow, pin: boolean, org: OrgRow) => u.role !== 'payroll' && (!!u.email || (pin && usesClock(u, org)));
+
+/** What was sent, running ones first, of the others the last 30: admins see everything of the company, managers what they wrote themselves. Reminders of old vacation stand with the vacation. */
 export async function sentNotices(db: DbClient, s: Session): Promise<SentNotice[]> {
   const today = toISODate(new Date(), s.org.time_zone);
   const { rows } = await db.query<{ id: string; title: string; body: string; audience: string; name: string | null; created_at: string; show_until: string | null; over: boolean }>(
     `select * from (
        select x.*, row_number() over (partition by x.over order by x.created_at desc) as nr from (
          select n.id, n.title, n.body, n.audience, u.name, n.created_at, n.show_until, not (${SHOWN}) as over from zt_notices n left join zt_users u on u.id = n.created_by
-          where n.org_id = $1 and ($2::uuid is null or n.created_by = $2)) x) y
+          where n.org_id = $1 and n.vacation_year is null and ($2::uuid is null or n.created_by = $2)) x) y
       where not over or nr <= 30 order by over, created_at desc`,
     [s.org.id, hasRole(s.user, 'admin') ? null : s.user.id, today],
   );
@@ -166,7 +169,7 @@ export async function sentNotices(db: DbClient, s: Session): Promise<SentNotice[
       where r.notice_id = any($1::uuid[]) and (r.read_at is not null or (u.active and u.deleted_at is null)) order by u.name`,
     [rows.map((r) => r.id)],
   );
-  const shown = (p: (typeof people)[number]) => p.role !== 'payroll' && (!!p.email || (p.pin && usesClock(p, s.org)));
+  const shown = (p: (typeof people)[number]) => seesNotices(p, p.pin, s.org);
   return rows.map((r) => {
     const mine = people.filter((p) => p.notice_id === r.id);
     const unread = mine.filter((p) => !p.read_at);
@@ -191,10 +194,10 @@ export async function dropFromNotice(c: DbClient, orgId: string, id: string, use
   else await c.query(`update zt_notices set withdrawn_at = now() where id = $1 and withdrawn_at is null`, [id]);
 }
 
-/** Takes it off the pages of the recipients; who had read it stays on record. */
+/** Takes it off the pages of the recipients; who had read it stays on record. Not for reminders of old vacation, which are kept as proof. */
 export async function withdrawNotice(db: Db, s: Session, actor: AuditActor, id: string): Promise<void> {
   await inTx(db, async (c) => {
-    const { rows } = await c.query<{ withdrawn_at: string | null }>(`select withdrawn_at from zt_notices where org_id = $1 and id = $2 and ($3::uuid is null or created_by = $3) for update`, [s.org.id, id, hasRole(s.user, 'admin') ? null : s.user.id]);
+    const { rows } = await c.query<{ withdrawn_at: string | null }>(`select withdrawn_at from zt_notices where org_id = $1 and id = $2 and vacation_year is null and ($3::uuid is null or created_by = $3) for update`, [s.org.id, id, hasRole(s.user, 'admin') ? null : s.user.id]);
     if (!rows[0]) throw new ApiError(404, 'Mitteilung nicht gefunden.');
     if (rows[0].withdrawn_at) return;
     await c.query(`update zt_notices set withdrawn_at = now() where id = $1`, [id]);

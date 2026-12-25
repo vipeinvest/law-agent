@@ -757,5 +757,12 @@ const dict: Dict = {
   'Du hast in kurzer Zeit sehr oft Schichten abgegeben.': 'Previše zahtjeva za davanje smjena u kratkom vremenu.',
   'Schicht nicht gefunden.': 'Smjena nije pronađena.',
   'Diese Schicht abgeben? Deine Führungskraft bekommt eine E-Mail, und passende Kolleg:innen werden gleich gefragt. Wer zuerst zusagt, hat die Schicht sofort. Bis dahin bleibt sie bei dir.': 'Želiš li dati ovu smjenu nekom drugom? Nadređena osoba će dobiti e-mail, a odgovarajuće kolege će odmah biti pitane. Ko prvi pristane, odmah dobija smjenu. Do tada ostaje tvoja.',
+  'Bitte nimm deinen alten Urlaub': 'Molimo te, iskoristi stari godišnji',
+  'Von deinem Urlaub aus {year} oder früher sind noch offen: {days}.': 'Od tvog godišnjeg iz {year}. ili ranije još je preostalo: {days}.',
+  'Bitte nimm diesen Urlaub bis {date}. Danach kann er verjähren und damit verloren gehen (§ 4 Abs 5 UrlG).': 'Molimo te da taj godišnji iskoristiš do {date}. Nakon toga može zastarjeti i tako propasti (§ 4 Abs 5 UrlG).',
+  'Beantragen kannst du ihn in der App unter „{page}“. Wenn du ihn bis dahin nicht nehmen kannst, sprich bitte gleich mit deiner Führungskraft.': 'Zatražiti ga možeš u aplikaciji pod „{page}“. Ako ga do tada ne možeš iskoristiti, odmah razgovaraj s nadređenom osobom.',
+  'Davon aus {year} oder früher: {days}.': 'Od toga iz {year}. ili ranije: {days}.',
+  'Dieser Urlaub kann verjähren, plane ihn bitte bald ein.': 'Taj godišnji može zastarjeti, zato ga uskoro isplaniraj.',
+  'Dieser Urlaub kann nach dem {date} verjähren, plane ihn bitte bald ein.': 'Taj godišnji može zastarjeti nakon {date}, zato ga uskoro isplaniraj.',
 };
 export default dict;

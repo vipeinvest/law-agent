@@ -1,5 +1,6 @@
 import { NewNotices } from '@/components/Notices';
 import { noticesFor } from '@/lib/notices';
+import { Suspense } from 'react';
 import Link from 'next/link';
 import { getDb } from '@/db/client';
 import { hasRole, requireSession } from '@/lib/auth';
@@ -24,6 +25,7 @@ import { StartSteps } from './StartSteps';
 import { EndAccess, EndClock, RemindAll, RemindButton } from './OpenPoints';
 import { Today } from './Today';
 import { Handovers } from './Handovers';
+import { OldVacationHint } from './OldVacationHint';
 
 export const dynamic = 'force-dynamic';
 
@@ -113,6 +115,12 @@ export default async function AdminHome({ searchParams }: { searchParams: { m?: 
       )}
 
       <Handovers wishes={wishes} />
+
+      {isCurrent && canAct && (
+        <Suspense key={department ?? ''}>
+          <OldVacationHint db={db} s={s} department={department} />
+        </Suspense>
+      )}
 
       {forgotten.length + gaps.length > 0 && (
         <Card title="Zu klären" className="mb-4">

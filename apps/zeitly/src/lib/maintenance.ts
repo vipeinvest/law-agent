@@ -20,7 +20,7 @@ export const RETENTION = {
   deputiesDays: 90, // Vertretungen nach dem letzten Tag; wer wen vertreten hat, steht im Protokoll
   availabilityDays: 30, // Verfügbarkeiten nach dem letzten Tag, für den sie gelten
   shiftOffersDays: 90, // Anfragen, ob jemand einspringt, und Wünsche, eine Schicht abzugeben
-  noticesDays: 3 * 365, // Mitteilungen und wer sie gelesen hat
+  noticesDays: 3 * 365, // Mitteilungen und wer sie gelesen hat; Hinweise auf alten Urlaub so lange wie die Aufzeichnungen des Jahres
   clientActionsDays: 90, // Kennungen übertragener Offline-Stempelungen
   recordsYears: 7, // § 132 BAO
 };
@@ -59,7 +59,7 @@ export async function runHousekeeping(db: Db): Promise<HousekeepingResult> {
   await db.query(`delete from zt_shift_offers where created_at < now() - ($1 || ' days')::interval and offered->>'date' < current_date::text`, [String(RETENTION.shiftOffersDays)]);
   await db.query(`delete from zt_shift_handovers where created_at < now() - ($1 || ' days')::interval and offered->>'date' < current_date::text`, [String(RETENTION.shiftOffersDays)]);
   await db.query(`delete from zt_deputies where date_to < current_date - $1::int`, [RETENTION.deputiesDays]);
-  await db.query(`delete from zt_notices where created_at < now() - ($1 || ' days')::interval`, [String(RETENTION.noticesDays)]);
+  await db.query(`delete from zt_notices where vacation_year is null and created_at < now() - ($1 || ' days')::interval`, [String(RETENTION.noticesDays)]);
   let autoAdopted = 0;
   try {
     autoAdopted = (await (await import('./roster')).autoAdoptPlans(db)).created;
@@ -227,6 +227,7 @@ async function purgePerson(c: DbClient, p: Person): Promise<PurgeCounts> {
   await c.query(`delete from zt_vacation_bookings where user_id = $1`, [p.id]);
   await c.query(`delete from zt_corrections where user_id = $1`, [p.id]);
   await c.query(`delete from zt_availability where user_id = $1`, [p.id]);
+  await c.query(`delete from zt_notices n using zt_notice_recipients r where r.notice_id = n.id and r.user_id = $1 and n.vacation_year is not null`, [p.id]);
   await c.query(`delete from zt_notice_recipients where user_id = $1`, [p.id]);
   await c.query(`delete from zt_shift_offers where user_id = $1 or offered->>'userId' = $1::text`, [p.id]);
   await c.query(`delete from zt_shift_handovers where user_id = $1`, [p.id]);
@@ -324,6 +325,7 @@ export async function runRetention(db: Db, orgId: string, actor: AuditActor): Pr
     await c.query(`delete from zt_periods where org_id = $1 and make_date(year, month, 1) <= $2::date and ${FREE}`, [orgId, cutoffDate]);
     await c.query(`delete from zt_payroll_reports where org_id = $1 and make_date(year, month, 1) <= $2::date and ${FREE}`, [orgId, cutoffDate]);
     await c.query(`delete from zt_pay_items where org_id = $1 and make_date(year, month, 1) <= $2::date and ${FREE}`, [orgId, cutoffDate]);
+    await c.query(`delete from zt_notices n using zt_notice_recipients r where r.notice_id = n.id and n.org_id = $1 and make_date(n.vacation_year, 12, 31) <= $2::date and r.${FREE}`, [orgId, cutoffDate]);
     await c.query(`delete from zt_corrections where org_id = $1 and date_to <= $2::date and ${FREE}`, [orgId, cutoffDate]);
     await c.query(`delete from zt_shifts where org_id = $1 and date <= $2::date and (user_id is null or ${FREE})`, [orgId, cutoffDate]);
     await audit(c, actor, orgId, 'retention.run', 'org', orgId, null, result);

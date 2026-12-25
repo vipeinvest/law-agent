@@ -45,6 +45,8 @@ export interface VacationYear {
   left: number;
   /** Part of what is left that stems from the year before last or earlier (§ 4 Abs 5 UrlG). */
   old: number;
+  /** Part of `old` that was old last year already: it may have lapsed, if the person had been reminded. */
+  past: number;
   sickDays: number;
 }
 
@@ -165,6 +167,8 @@ async function accounts(db: DbClient, org: OrgRow, users: UserRow[], year: numbe
       // what was there at the start of the year beyond all that last year brought; a start only says so when it is more than two years' worth
       const lastYear = before?.entitlement ?? entitlementOf(emp, y - 1, rules);
       const older = before ? before.left - lastYear - Math.max(0, before.corrections) : opening && lastYear ? opening.days - entitlement - lastYear : 0;
+      const leaves = !!emp.endDate && emp.endDate <= `${y}-12-31`;
+      const stillThere = (days: number) => (leaves ? 0 : round(Math.max(0, days - spent + Math.min(0, corrections))));
       years.push({
         year: y,
         carryOver,
@@ -175,7 +179,8 @@ async function accounts(db: DbClient, org: OrgRow, users: UserRow[], year: numbe
         ...used,
         left: round(available - spent),
         // the oldest days are used first; when somebody leaves, open days are paid out
-        old: emp.endDate && emp.endDate <= `${y}-12-31` ? 0 : round(Math.max(0, older - spent + Math.min(0, corrections))),
+        old: stillThere(older),
+        past: stillThere(before?.old ?? 0),
       });
     }
     out.set(user.id, years);

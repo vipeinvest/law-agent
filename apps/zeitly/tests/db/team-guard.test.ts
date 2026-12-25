@@ -29,6 +29,7 @@ const ROUTES: Record<string, 'person' | 'week' | 'export' | 'admin' | 'payroll' 
   'admin/company-holiday': 'week', // tests/db/company-holiday.test.ts
   'admin/departments': 'admin',
   'admin/deputies': 'week', // tests/db/deputies.test.ts
+  'admin/vacation-reminders': 'week', // tests/db/vacation-reminders.test.ts
   'admin/import': 'admin',
   'admin/onboarding': 'admin',
   'admin/pay-items': 'admin', // amounts, not for managers: tests/db/pay-items.test.ts

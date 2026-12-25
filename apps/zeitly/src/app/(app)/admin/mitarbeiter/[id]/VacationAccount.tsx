@@ -5,9 +5,11 @@ import { Card, Field, Spinner, Stat } from '@/components/ui';
 import { parseDays } from '@/domain/hours';
 import { fmtDate, fmtDays, fmtNumber, ofDays, vacationParts } from '@/lib/format';
 import type { OrgRules } from '@/domain/types';
+import { reminderState } from '@/lib/reminder-state';
 import type { VacationBooking, VacationYear } from '@/lib/vacation';
+import type { VacationReminder } from '@/lib/vacation-reminders';
 
-export function VacationAccount({ firstYear, userId, name, years, bookings, canEdit, today }: { firstYear: OrgRules['firstYearVacation']; userId: string; name: string; years: VacationYear[]; bookings: VacationBooking[]; canEdit: boolean; today: string }) {
+export function VacationAccount({ firstYear, userId, name, years, bookings, reminders, timeZone, canEdit, today }: { firstYear: OrgRules['firstYearVacation']; userId: string; name: string; years: VacationYear[]; bookings: VacationBooking[]; reminders: VacationReminder[]; timeZone: string; canEdit: boolean; today: string }) {
   const router = useRouter();
   const year = Number(today.slice(0, 4));
   const now = years.find((y) => y.year === year) ?? years[0]; // after the last day of work: its year
@@ -56,7 +58,7 @@ export function VacationAccount({ firstYear, userId, name, years, bookings, canE
       )}
       {now.old > 0 && (
         <p className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-3" data-testid="vacation-old">
-          {fmtDays(now.old)} {now.old === 1 || now.old === 0.5 ? 'stammt' : 'stammen'} aus {now.year - 2} oder früher und {now.old === 1 || now.old === 0.5 ? 'kann' : 'können'} mit Ende {now.year} verjähren (§ 4 Abs 5 UrlG). Das gilt nur, wenn {name} rechtzeitig aufgefordert wurde, den Urlaub zu nehmen. Fairhours streicht nichts von selbst.
+          {fmtDays(now.old)} {now.old === 1 || now.old === 0.5 ? 'stammt' : 'stammen'} aus {now.year - 2} oder früher und {now.old === 1 || now.old === 0.5 ? 'kann' : 'können'} {now.past > 0 ? '' : `mit Ende ${now.year} `}verjähren (§ 4 Abs 5 UrlG). Das gilt nur, wenn {name} rechtzeitig aufgefordert wurde, den Urlaub zu nehmen. {now.past > 0 && `${fmtDays(now.past)} davon aus ${now.year - 3} oder früher. `}Fairhours streicht nichts von selbst; was verjährt ist, buchst du unten als Korrektur aus.
         </p>
       )}
       <Card title="Verlauf">
@@ -78,6 +80,27 @@ export function VacationAccount({ firstYear, userId, name, years, bookings, canE
         </ul>
         <p className="text-xs text-muted mt-2">Das Urlaubsjahr ist das Kalenderjahr. {firstYear === 'months' ? 'Im Eintrittsjahr zählt bei Eintritt ab 2. Juli ein Zwölftel je begonnenem Monat, sonst der volle Anspruch.' : 'Im Eintrittsjahr zählt der volle Jahresanspruch; das lässt sich in den Einstellungen ändern.'} Bei Austritt rechnet Fairhours den anteiligen Rest aus.</p>
       </Card>
+      {reminders.length > 0 && (
+        <Card title="Hinweise auf alten Urlaub">
+          <ul className="divide-y divide-line text-sm" data-testid="vacation-reminders">
+            {reminders.map((r) => (
+              <li key={r.id} className="py-2">
+                <span className="font-medium">
+                  {fmtDays(r.days)} aus {r.year - 2} oder früher
+                </span>
+                <span className="block text-muted">
+                  {reminderState(r, timeZone)}
+                  {r.from && ` · von ${r.from}`}
+                </span>
+                <details className="mt-1">
+                  <summary className="cursor-pointer text-muted">Text ansehen</summary>
+                  <p className="whitespace-pre-line mt-1">{r.text}</p>
+                </details>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
       {(canEdit || bookings.length > 0) && (
         <Card title="Stand und Korrekturen">
           {bookings.length > 0 && (

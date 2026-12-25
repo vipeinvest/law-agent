@@ -53,6 +53,12 @@ export default async function AbsencesPage({ searchParams }: { searchParams: { v
       </div>
       <div className="text-sm text-muted -mt-1 mb-4 space-y-1">
         {(vacation.start || !!vacation.carryOver || vacation.corrections !== 0) && <p data-testid="vacation-parts">{vacationParts(vacation, t)}</p>}
+        {vacation.old > 0 && (
+          <p className="text-ink" data-testid="vacation-old">
+            {t('Davon aus {year} oder früher: {days}.', { year: year - 2, days: fmtDays(vacation.old, t) })}{' '}
+            {vacation.past > 0 ? t('Dieser Urlaub kann verjähren, plane ihn bitte bald ein.') : t('Dieser Urlaub kann nach dem {date} verjähren, plane ihn bitte bald ein.', { date: fmtDate(`${year}-12-31`) })}
+          </p>
+        )}
         {care.days > 0 && <p data-testid="care-leave">{careLeaveText(care, t)}</p>}
         {next.ahead + next.requested > 0 && (
           <p>
