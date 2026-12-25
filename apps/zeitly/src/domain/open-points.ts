@@ -11,6 +11,9 @@ export function missingDays(days: DayResult[], today: ISODate, requested: Array<
     .filter((date) => !requested.some((r) => r.from <= date && r.to >= date)); // waits for the manager, not for the person
 }
 
+/** Missing days with less than their whole working time to fill: half a holiday or half a day off. */
+export const partlyCovered = (days: DayResult[], missing: ISODate[]): ISODate[] => days.filter((d) => missing.includes(d.date) && d.creditMinutes + d.timeCompMinutes > 0).map((d) => d.date);
+
 /** Missing days that follow each other, days off in between included: probably one absence. */
 export function missingRuns(days: DayResult[], missing: ISODate[]): ISODate[][] {
   const runs: ISODate[][] = [];

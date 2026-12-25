@@ -21,7 +21,8 @@ import { PlanAdopt } from '@/components/PlanAdopt';
 import { correctionView, listCorrections } from '@/lib/correction-store';
 import { planForDays } from '@/lib/roster';
 import { teleworkDays } from '@/lib/telework';
-import { missingRuns } from '@/domain/open-points';
+import { missingRuns, partlyCovered } from '@/domain/open-points';
+import { lastTimes } from '@/lib/fill-days';
 import { missingOf, openRequests } from '@/lib/open-points';
 import { closedFor } from '@/lib/locks';
 import { trialOf } from '@/lib/trial';
@@ -112,7 +113,7 @@ export default async function MonthPage({ searchParams }: { searchParams: { m?: 
 
       {missing.length > 0 && (
         <PlacesProvider places={orgPlaces(s.org)}>
-          <OpenDays runs={missingRuns(summary.days, missing)} planned={adoptable} range={range} projects={projects.filter((p) => p.active).map((p) => ({ id: p.id, code: p.code, name: p.name }))} recordMode={employment.recordMode} place={await placeToday(db, s.org, s.user.id, undefined)} />
+          <OpenDays runs={missingRuns(summary.days, missing)} planned={adoptable} range={range} projects={projects.filter((p) => p.active).map((p) => ({ id: p.id, code: p.code, name: p.name }))} recordMode={employment.recordMode} place={await placeToday(db, s.org, s.user.id, undefined)} half={partlyCovered(summary.days, missing)} last={await lastTimes(db, s.org, s.user.id, missing)} />
         </PlacesProvider>
       )}
 

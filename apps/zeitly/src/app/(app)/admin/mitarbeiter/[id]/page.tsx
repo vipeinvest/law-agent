@@ -3,13 +3,14 @@ import { notFound } from 'next/navigation';
 import { contractOn } from '@/domain/contract';
 import { getDb } from '@/db/client';
 import { requireSession, sessionContext, hasRole } from '@/lib/auth';
-import { getTimer, getUser, isFrozenStatus, isLockedStatus, listAbsences, listUsers, visibleUsers } from '@/lib/repo';
+import { getTimer, getUser, isFrozenStatus, isLockedStatus, listAbsences, listUsers, recordsTime, visibleUsers } from '@/lib/repo';
 import { clockBlocksMonth } from '@/lib/periods';
 import { evaluateUserMonth, prevMonth } from '@/lib/period';
 import { canCountersign, countersignedAt, needsCountersign } from '@/lib/countersign';
 import { submittedLabel } from '@/lib/export/common';
 import { orgRules, userEmployment } from '@/lib/org';
 import { toISODate } from '@/domain/time';
+import { partlyCovered } from '@/domain/open-points';
 import { flexLimits } from '@/domain/flex';
 import { ABSENCE_LABELS, careLeaveText, flexText, fmtDate, fmtDateTime, fmtH, fmtMonth, fmtRange, PERIOD_LABELS } from '@/lib/format';
 import { Badge, Card, PageHeader, SeverityBadge, Stat } from '@/components/ui';
@@ -39,9 +40,12 @@ import { PinControl } from '@/components/TabletPins';
 import { LeavingFigures } from '@/components/LeavingCard';
 import { lastMonth, leavingOf } from '@/lib/leaving';
 import { PlacesProvider } from '@/components/places';
+import { FillDays } from '@/components/FillDays';
 import { PlanAdopt } from '@/components/PlanAdopt';
+import { lastTimes } from '@/lib/fill-days';
+import { missingOf, openRequests } from '@/lib/open-points';
 import { planForDays } from '@/lib/roster';
-import { orgPlaces } from '@/lib/places';
+import { orgPlaces, placeToday } from '@/lib/places';
 
 export const dynamic = 'force-dynamic';
 
@@ -75,6 +79,7 @@ export default async function EmployeeDetail({ params, searchParams }: { params:
   const status = period?.status ?? 'open';
   const atTablet = tab === 'zeiten' && usesClock(user, s.org) && (!user.email || (await listTablets(db, s.org.id)).length > 0);
   const since = atTablet ? await pinSince(db, user.id) : null;
+  const missing = tab === 'zeiten' && user.active && user.role !== 'payroll' && recordsTime(user) ? missingOf(evaluated, await openRequests(db, s.org.id, year, month), clock) : [];
   const last = lastMonth(user);
   const [leaving] = last && (tab === 'urlaub' || (tab === 'zeiten' && last.year === year && last.month === month)) ? await leavingOf(db, s.org, [user], today) : [];
   const care = tab === 'urlaub' ? await careLeave(db, s.org, user, today) : null;
@@ -240,6 +245,12 @@ export default async function EmployeeDetail({ params, searchParams }: { params:
           )}
           {adoptable > 1 && <PlanAdopt from={summary.from} to={summary.to < today ? summary.to : today} userId={user.id} label={`${adoptable} geplante Tage übernehmen`} small />}
           <PlacesProvider places={orgPlaces(s.org)}>
+            {missing.length > 1 && (
+              <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                <span className="text-muted">An {missing.length} Tagen fehlen Zeiten oder eine Abwesenheit.</span>
+                <FillDays days={missing} half={partlyCovered(summary.days, missing)} last={await lastTimes(db, s.org, user.id, missing)} projects={projects.filter((p) => p.active).map((p) => ({ id: p.id, code: p.code, name: p.name }))} recordMode={evaluated.employment.recordMode} place={await placeToday(db, s.org, user.id, undefined)} userId={user.id} />
+              </div>
+            )}
             <DayList days={summary.days} projects={projects} recordMode={evaluated.employment.recordMode} timeZone={evaluated.org.time_zone} locked={isLockedStatus(status) && status !== 'submitted'} today={today} userId={user.id} compact plan={plan} ask corrections={corrections.filter((c) => c.status === 'open')} />
           </PlacesProvider>
         </div>

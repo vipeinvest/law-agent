@@ -5,20 +5,25 @@ import { requireSession, sessionContext } from '@/lib/auth';
 import { evaluateUserMonth } from '@/lib/period';
 import { closedFor } from '@/lib/locks';
 import { addDays, isoWeekKey, toISODate, weekStart } from '@/domain/time';
+import { partlyCovered } from '@/domain/open-points';
 import { balanceOf } from '@/domain/workday';
 import { getT } from '@/i18n/server';
 import { fmtDate, fmtH, fmtMonth } from '@/lib/format';
 import { PageHeader, Stat } from '@/components/ui';
 import { DayList } from '@/components/DayList';
+import { FillDays } from '@/components/FillDays';
 import { PlanAdopt } from '@/components/PlanAdopt';
 import { correctionView, listCorrections } from '@/lib/correction-store';
 import { usesRoster } from '@/lib/availability';
 import { showsTeamRoster } from '@/lib/team-roster';
+import { lastTimes } from '@/lib/fill-days';
+import { missingOf, openRequests } from '@/lib/open-points';
+import { getTimer } from '@/lib/repo';
 import { planForDays } from '@/lib/roster';
 import { handovers } from '@/lib/handover';
 import { listPublishedShifts } from '@/lib/repo-v2';
 import { PlacesProvider } from '@/components/places';
-import { orgPlaces } from '@/lib/places';
+import { orgPlaces, placeToday } from '@/lib/places';
 
 export const dynamic = 'force-dynamic';
 
@@ -47,6 +52,9 @@ export default async function WeekPage({ searchParams }: { searchParams: { d?: s
   const plan = await planForDays(db, s.org, s.user.id, monday, sunday, days.flatMap((d) => d.entries));
   const giveAway = sunday >= today ? await handovers(db, s.org, s.user, await listPublishedShifts(db, s.org.id, monday, sunday, s.user.id)) : {};
   const corrections = lockedMonths.length ? (await listCorrections(db, s.org.id, [s.user.id], { from: monday, to: sunday, status: 'open' })).map((c) => correctionView(c, s.user.id, tz, projects, t)) : [];
+  const requests = (await Promise.all(Array.from(months).map((ym) => openRequests(db, s.org.id, Number(ym.slice(0, 4)), Number(ym.slice(5, 7)))))).flat();
+  const timer = await getTimer(db, s.user.id);
+  const missing = evals.flatMap((e) => missingOf(e, requests, timer)).filter((d) => openDays.includes(d)).sort();
   const adoptable = openDays.filter((d) => plan[d]?.some((p) => p.adoptable)).length;
   const planned = Object.values(plan).flat().filter((p) => !p.absent).reduce((a, p) => a + Math.max(0, (Number(p.end.slice(0, 2)) * 60 + Number(p.end.slice(3)) - Number(p.start.slice(0, 2)) * 60 - Number(p.start.slice(3)) + 1440) % 1440 - p.breakMinutes), 0);
   const monthName = (ym: string) => fmtMonth(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)), t);
@@ -100,6 +108,12 @@ export default async function WeekPage({ searchParams }: { searchParams: { d?: s
         </p>
       )}
       <PlacesProvider places={orgPlaces(s.org)}>
+        {missing.length > 1 && (
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-sm">
+            <span className="text-muted">{t('An {n} Tagen fehlen Zeiten oder eine Abwesenheit.', { n: missing.length })}</span>
+            <FillDays days={missing} half={partlyCovered(days, missing)} last={await lastTimes(db, s.org, s.user.id, missing)} projects={projects.filter((p) => p.active).map((p) => ({ id: p.id, code: p.code, name: p.name }))} recordMode={employment.recordMode} place={await placeToday(db, s.org, s.user.id, undefined)} />
+          </div>
+        )}
         <DayList days={days} projects={projects} recordMode={employment.recordMode} timeZone={tz} lockedMonths={lockedMonths} today={today} plan={plan} handovers={giveAway} ask corrections={corrections} />
       </PlacesProvider>
       {monday >= weekStart(today) && (await usesRoster(db, s.org.id)) && (

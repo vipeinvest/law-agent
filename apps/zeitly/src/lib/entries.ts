@@ -65,27 +65,36 @@ function nextDay(date: string): string {
 /** `asked`: the change was checked when somebody asked for it. */
 export async function createEntry(db: DbClient, s: Session, actor: AuditActor, p: EntryPayload, timeZone: string, asked = false): Promise<EntryRow> {
   const { id: userId } = await assertCanManage(db, s, p.userId);
-  const { startAt, endAt } = toInstants(p, timeZone);
-  if (!startAt && p.durationMinutes == null) throw new ApiError(400, 'Bitte Beginn/Ende oder eine Dauer angeben.');
-  if (startAt && !endAt) throw new ApiError(400, 'Bitte ein Ende angeben.');
+  assertTimes(p, timeZone);
   const location = asked ? p.location : placeFor(s.org, p.location);
   await assertProject(db, s.org.id, p.projectId);
-  return editRanges(db, s, [{ userId, from: p.date, to: p.date }], async (c) => {
-    const row = await insertEntry(c, s.org.id, userId, s.user.id, {
-      date: p.date,
-      startAt,
-      endAt,
-      ...toBreaks(p, startAt, endAt, timeZone),
-      durationMinutes: startAt ? null : (p.durationMinutes ?? null),
-      type: p.type,
-      location,
-      projectId: p.projectId ?? null,
-      note: p.note?.trim() || null,
-      source: 'manual',
-    });
-    await audit(c, actor, s.org.id, 'entry.create', 'time_entry', row.id, null, row);
-    return row;
+  return editRanges(db, s, [{ userId, from: p.date, to: p.date }], (c) => bookEntry(c, s, actor, userId, { ...p, location }, timeZone));
+}
+
+function assertTimes(p: EntryPayload, timeZone: string) {
+  const at = toInstants(p, timeZone);
+  if (!at.startAt && p.durationMinutes == null) throw new ApiError(400, 'Bitte Beginn/Ende oder eine Dauer angeben.');
+  if (at.startAt && !at.endAt) throw new ApiError(400, 'Bitte ein Ende angeben.');
+  return at;
+}
+
+/** Stores a booking whose person, place and project are checked already. Call it while the person is locked. */
+export async function bookEntry(c: DbClient, s: Session, actor: AuditActor, userId: string, p: EntryPayload, timeZone: string): Promise<EntryRow> {
+  const { startAt, endAt } = assertTimes(p, timeZone);
+  const row = await insertEntry(c, s.org.id, userId, s.user.id, {
+    date: p.date,
+    startAt,
+    endAt,
+    ...toBreaks(p, startAt, endAt, timeZone),
+    durationMinutes: startAt ? null : (p.durationMinutes ?? null),
+    type: p.type,
+    location: p.location,
+    projectId: p.projectId ?? null,
+    note: p.note?.trim() || null,
+    source: 'manual',
   });
+  await audit(c, actor, s.org.id, 'entry.create', 'time_entry', row.id, null, row);
+  return row;
 }
 
 /** Runs a change of an existing booking with the booking as it is once nobody else can change it any more. */

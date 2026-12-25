@@ -2452,3 +2452,50 @@ test('requests: time off in lieu shows the account, a refusal has a reason', asy
   await boss.close();
   await ctx.close();
 });
+
+test('several days are entered in one go, by the person and from a paper sheet by the manager', async ({ browser }) => {
+  const key = localDate(new Date(new Date(`${today.slice(0, 7)}-01T12:00:00Z`).getTime() - 86400_000)).slice(0, 7);
+  const who = await createPerson(browser, 'Theo Mehrtage', { trackingStart: null });
+  const ctx = await browser.newContext({ viewport: { width: 360, height: 780 } });
+  const page = await ctx.newPage();
+  await login(page, who.email);
+  await page.goto(`/app/monat?m=${key}`);
+  await page.waitForLoadState('networkidle');
+  await page.getByRole('button', { name: 'Mehrere Tage eintragen' }).click();
+  const sheet = page.getByRole('dialog', { name: 'Mehrere Tage eintragen' });
+  const rows = sheet.getByTestId('fill-row');
+  const count = await rows.count();
+  expect(count).toBeGreaterThan(15);
+  await sheet.getByLabel('Beginn, alle Tage').fill('08:00');
+  await sheet.getByLabel('Ende, alle Tage').fill('16:30');
+  await sheet.getByLabel('Pause (min), alle Tage').fill('30');
+  await sheet.getByRole('button', { name: 'In alle Tage übernehmen' }).click();
+  await expect(rows.first()).toContainText('8:00 h');
+  // the last day stays open, the second one was shorter
+  await rows.last().getByRole('button', { name: /leeren$/ }).click();
+  await rows.nth(1).getByLabel(/^Ende/).fill('12:00');
+  await rows.nth(1).getByLabel(/^Pause/).fill('');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  await sheet.getByRole('button', { name: `${count - 1} Tage eintragen` }).click();
+  await expect(sheet).toHaveCount(0);
+  await expect(page.getByTestId('open-days').getByRole('button')).toHaveCount(1);
+  await expect(page.getByRole('button', { name: 'Mehrere Tage eintragen' })).toHaveCount(0);
+  await ctx.close();
+
+  const paper = await createPerson(browser, 'Paula Papier', { trackingStart: null });
+  const boss = await ownerContext(browser, { width: 1280, height: 900 });
+  const admin = await boss.newPage();
+  await admin.goto(`/admin/mitarbeiter/${paper.id}?m=${key}`);
+  await admin.waitForLoadState('networkidle');
+  await admin.getByRole('button', { name: 'Mehrere Tage eintragen' }).click();
+  const form = admin.getByRole('dialog', { name: 'Mehrere Tage eintragen' });
+  await form.getByTestId('fill-row').first().getByLabel(/^Beginn/).fill('07:00');
+  await form.getByRole('button', { name: '1 Tag eintragen' }).click();
+  await expect(form.getByRole('alert')).toContainText('Beginn oder Ende fehlt.');
+  await expect(form.getByTestId('fill-row').first().getByLabel(/^Ende/)).toBeFocused();
+  await form.getByTestId('fill-row').first().getByLabel(/^Ende/).fill('11:00');
+  await form.getByRole('button', { name: '1 Tag eintragen' }).click();
+  await expect(form).toHaveCount(0);
+  await expect(admin.getByText('07:00 – 11:00')).toBeVisible();
+  await boss.close();
+});
