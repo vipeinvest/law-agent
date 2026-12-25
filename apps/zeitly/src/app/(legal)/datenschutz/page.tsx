@@ -24,6 +24,7 @@ export default function DatenschutzPage() {
         <li>Abwesenheiten: Urlaub, Zeitausgleich, Krankenstand (nur Tatsache und Dauer, keine Diagnose), Pflegefreistellung, Sonderurlaub, Fortbildung, unbezahlte Zeiten.</li>
         <li>Dienstplan, wenn Ihr Arbeitgeber ihn nutzt: Ihre geplanten Schichten, von Ihnen oder Ihrer Führungskraft eingetragene Verfügbarkeiten (wann Sie nicht können oder gern arbeiten, ohne Angabe von Gründen) und Anfragen, ob Sie einspringen, mit Ihrer Antwort.</li>
         <li>Mitteilungen, die Ihr Arbeitgeber Ihnen in der Anwendung schreibt, und der Zeitpunkt, zu dem Sie sie als gelesen bestätigt haben. Diesen sehen die verfassende Person und die Admins Ihres Betriebs.</li>
+        <li>Lohnzettel und andere Dokumente, die Ihr Arbeitgeber oder seine Lohnverrechnung für Sie bereitstellt, und der Zeitpunkt, zu dem Sie ein Dokument zum ersten Mal öffnen. Zugriff haben Sie, die Admins Ihres Betriebs und bei Lohnzetteln die Lohnverrechnung, nicht aber Ihre Führungskraft. Öffnet jemand anderer als Sie das Dokument, wird das protokolliert.</li>
         <li>Monatsabschluss-Bestätigungen (Zeitpunkt, IP-Adresse), Anmeldeprotokoll (Zeitpunkt, IP-Adresse, Browser), Änderungsprotokoll (wer hat wann was geändert).</li>
       </ul>
       <p>
@@ -83,6 +84,7 @@ export default function DatenschutzPage() {
         <li>Arbeitszeitaufzeichnungen und Abrechnungsgrundlagen: 7 Jahre (§ 132 BAO), danach Löschung bzw. Anonymisierung.</li>
         {signupOpen() && <li>Registrierung einer Firma (Firmenname, Name, E-Mail-Adresse, Internetadresse des Anschlusses): 7 Tage. Mit dem Code aus der E-Mail werden daraus das Firmenkonto und der Zugang der Inhaber:in.</li>}
         <li>Verfügbarkeiten: bis Sie sie entfernen, sonst 30 Tage nach dem letzten Tag, für den sie gelten. Anfragen zum Einspringen: 90 Tage. Mitteilungen und Lesebestätigungen: 3 Jahre.</li>
+        <li>Lohnzettel: 7 Jahre ab Ende des Jahres, für das sie gelten. Andere bereitgestellte Dokumente: bis Ihr Betrieb sie löscht, spätestens mit der Löschung Ihrer übrigen Unterlagen.</li>
         <li>Anmeldecodes: 24 Stunden. Anmeldeprotokoll: 90 Tage. Sitzungen: 30 Tage nach letzter Nutzung.</li>
         <li>Änderungsprotokoll: solange die zugehörigen Daten gespeichert sind. Backups: 30 Tage (verschlüsselt, EU).</li>
       </ul>

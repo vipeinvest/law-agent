@@ -79,10 +79,15 @@ export default async function ProfilePage() {
             </a>
           </div>
         </Card>
-        <Card title="Mitteilungen">
-          <Link className="btn-secondary btn-sm" href="/app/mitteilungen">
-            Mitteilungen ansehen
-          </Link>
+        <Card title="Mitteilungen und Dokumente">
+          <div className="flex flex-wrap gap-2">
+            <Link className="btn-secondary btn-sm" href="/app/mitteilungen">
+              Mitteilungen ansehen
+            </Link>
+            <Link className="btn-secondary btn-sm" href="/app/dokumente">
+              Lohnzettel und Dokumente
+            </Link>
+          </div>
         </Card>
         <Card title="Datenschutz & Hilfe">
           <ul className="text-sm space-y-1">

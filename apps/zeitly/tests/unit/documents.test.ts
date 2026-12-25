@@ -1,0 +1,377 @@
+import { deflateSync, inflateSync } from 'node:zlib';
+import { PDFArray, PDFDict, PDFDocument, PDFName, PDFRawStream, PDFString, StandardFonts, type PDFObject } from 'pdf-lib';
+import { describe, expect, it } from 'vitest';
+import { assignPages, monthsIn, type Candidate } from '@/domain/documents';
+import { pdfJob, PDF_LIMITS } from '@/lib/pdf-pages';
+import { namesUsed, openPdf, partOf } from '@/lib/pdf-worker';
+import { LOCKED_PDF, PROTECTED_PDF } from '../helpers/locked-pdfs';
+import { payslipPdf, sharedPdf } from '../helpers/payslips';
+
+const who = (id: string, name: string, more: Partial<Candidate> = {}): Candidate => ({ id, names: [name], svNumber: null, personnelNo: null, ...more });
+const tobias = who('tobias', 'Tobias Kern', { svNumber: '1237010180', personnelNo: '0012' });
+const manuela = who('manuela', 'Manuela Müller', { personnelNo: '13' });
+const inge = who('inge', 'Inge Steiner');
+const lukas = who('lukas', 'Lukas Brandstätter');
+const team = [tobias, manuela, inge, lukas];
+const one = (text: string, people = team, name = 'lohn.pdf') => assignPages([{ name, pages: [text] }], people)[0][0];
+
+describe('whose page is it', () => {
+  it.each([
+    ['Dienstnehmer: Kern Tobias', 'tobias'],
+    ['KERN,Tobias Lagergasse 3', 'tobias'],
+    ['Herrn Mag. Tobias Kern', 'tobias'],
+    ['Frau Manuela Mueller', 'manuela'],
+    ['Brandstätter Lukas', 'lukas'],
+    ['Tobias Kern-Huber', null],
+    ['Tobias\nHuber, Eva Kern', null],
+    ['Lohnkonto ohne Namen', null],
+  ])('%s', (text, id) => expect(one(text).userId).toBe(id));
+  it('shows what was recognised with the words around it', () => {
+    expect(one('Dienstnehmerin: Frau Manuela Müller Hauptplatz 1').found).toBe('Dienstnehmerin: Frau Manuela Müller Hauptplatz 1');
+  });
+  it.each([
+    ['the employer', 'Dienstgeber: Inge Steiner e.U.\nDienstnehmer: Paula Neumann'],
+    ['the employer without a label', 'Inge Steiner e.U.\nDienstnehmerin Paula Neumann'],
+    ['the employer beside the insurance number of somebody unknown', 'Dienstgeber: Inge Steiner\nSV-Nr. 7824 010190'],
+    ['somebody beside a name the app does not know', 'Lohnabrechnung\nInge Steiner\nDienstnehmer: Paula Neumann'],
+    ['the contact', 'Lohnabrechnung\nSachbearbeiterin: Manuela Müller'],
+    ['a longer name', 'Dienstnehmer: Paul Tobias Kern'],
+    ['a double name without a hyphen', 'Tobias Kern Huber'],
+    ['a name that goes on in the next line', 'Tobias Kern-\nHuber'],
+    ['a street in the next line', 'Dienstnehmer: Paul Inge\nSteiner Gasse 5'],
+    ['a name in two columns', 'Dienstnehmer\tTobias\tKern'],
+    ['words in two columns', 'Paul Tobias\tKern Gasse'],
+    ['a list of the whole company', '12 Kern Tobias 2.101,11\n14 Neumann Paula 1.900,00'],
+    ['a list without amounts', '12 Kern Tobias\n14 Neumann Paula'],
+    ['the number of somebody else', 'Personalnummer: 13 Tobias Kern'],
+    ['a number the app does not know', 'Personalnummer: 99 Tobias Kern'],
+    ['a second insurance number', 'Tobias Kern 1237 010180, mitversichert 7824 010190'],
+  ])('leaves it to a human: %s', (_, text) => expect(one(text).userId).toBeNull());
+  it.each(['Tobias Kern\u2011Huber', 'Tobias Kern\u2013Huber', 'Tobias Kern - Huber', 'Tobias Kern\u00adHuber'])('%s is not Tobias Kern', (text) => expect(one(text).userId).toBeNull());
+  it('the number of the company is no personnel number', () => {
+    const people = [who('inge', 'Inge Steiner', { personnelNo: '1' }), tobias];
+    expect(one('Firma Nr. 1 Inge Steiner e.U.\nDienstnehmer: Kern Tobias', people)).toMatchObject({ userId: 'tobias', by: 'name' });
+  });
+  it('the company is not the person it is called after', () => {
+    expect(assignPages([{ name: 'a.pdf', pages: ['Inge Steiner Catering Netto', 'Inge Steiner Catering\nTobias Kern'] }], team, ['Inge Steiner Catering'])[0].map((g) => g.userId)).toEqual([null, 'tobias']);
+  });
+  it('a supervisor on the pages of others gets the own page all the same', () => {
+    const page = (n: string, boss: string) => `Dienstnehmer: ${n}\nVorgesetzte: ${boss}`;
+    const g = assignPages([{ name: 'a.pdf', pages: [page('Tobias Kern', 'Manuela Müller'), page('Lukas Brandstätter', 'Manuela Müller'), page('Manuela Müller', 'Inge Steiner')] }], team)[0];
+    expect(g.map((x) => x.userId)).toEqual(['tobias', 'lukas', 'manuela']);
+  });
+  it('the same name on several payslips of one file is not taken for the recipient', () => {
+    const slip = (n: string) => `Lohnabrechnung Bezug Zulage Sozialversicherung Lohnsteuer Auszahlung Konto\nInge Steiner\nNetto ${n}`;
+    expect(assignPages([{ name: 'a.pdf', pages: [slip('1.800,00'), slip('1.900,00')] }], team)[0].map((g) => [g.userId, g.people])).toEqual([[null, ['inge']], [null, ['inge']]]);
+  });
+  it('the insurance number decides, also written with gaps, and speaks against a namesake', () => {
+    expect(one('SV-Nr. 1237 010180')).toMatchObject({ userId: 'tobias', by: 'sv' });
+    expect(one('Tobias Kern, SV-Nr. 1237 01 01 80')).toMatchObject({ userId: 'tobias', by: 'sv' });
+    expect(one('Lukas Brandstätter 1237010180')).toMatchObject({ userId: null, people: ['tobias', 'lukas'] });
+    // another person of this name: the number on the page is a real one, but not his
+    expect(one('Tobias Kern, SV-Nr. 7824 010190').userId).toBeNull();
+  });
+  it('two people of one name need the personnel number', () => {
+    const two = [who('a', 'Anna Huber', { personnelNo: '7' }), who('b', 'Anna Huber', { personnelNo: '8' })];
+    expect(one('Anna Huber', two)).toMatchObject({ userId: null, people: ['a', 'b'] });
+    expect(one('Personalnummer: 008\nAnna Huber', two)).toMatchObject({ userId: 'b', by: 'number' });
+  });
+  it('a personnel number alone is only a hint', () => {
+    expect(one('Personalnr. 13 Netto 1.800,00')).toMatchObject({ userId: null, people: ['manuela'], blank: false });
+  });
+  it('the longer name wins', () => {
+    const two = [who('a', 'Anna Huber'), who('b', 'Anna Huber Klein')];
+    expect(one('Anna Huber Klein', two).userId).toBe('b');
+    expect(one('Anna Huber', two).userId).toBe('a');
+  });
+  it('who stands on every page is not taken for the recipient', () => {
+    const g = assignPages([{ name: 'alle.pdf', pages: ['Inge Steiner e.U. Tobias Kern', 'Inge Steiner e.U. Lukas Brandstätter', 'Inge Steiner e.U. Unbekannt Udo', 'Inge Steiner e.U. Steiner Inge'] }], team)[0];
+    expect(g.map((x) => x.userId)).toEqual(['tobias', 'lukas', null, 'inge']);
+  });
+  it('tells a second page from the payslip of somebody unknown', () => {
+    const slip = (name: string) => `Lohnabrechnung Dezember 2026\n${name}\nBruttobezug 2.500,00 Sozialversicherung 450,00 Lohnsteuer 210,00 Auszahlung 1.840,00`;
+    const g = assignPages([{ name: 'alle.pdf', pages: [slip('Tobias Kern'), 'Blatt 2 Aufrollung Vormonat Zulage', slip('Paula Neumann'), 'Blatt 2 Aufrollung Vormonat Zulage', '', slip('Lukas Brandstätter')] }], team)[0];
+    expect(g.map((x) => [x.userId, x.follows])).toEqual([['tobias', false], [null, true], [null, false], [null, true], [null, false], ['lukas', false]]);
+  });
+  it('payslips of several people the app does not know are no second pages', () => {
+    const slip = (name: string) => `Lohnabrechnung ${name} Bruttobezug Sozialversicherung Lohnsteuer Kommunalsteuer`;
+    const g = assignPages([{ name: 'alle.pdf', pages: ['Deckblatt Kanzlei', slip('Neumann'), slip('Unbekannt'), slip('Vogel')] }], team)[0];
+    expect(g.map((x) => x.follows).slice(2)).toEqual([false, false]);
+    expect(assignPages([{ name: 'alle.pdf', pages: ['Neumann', 'Unbekannt', 'Vogel'].map(slip) }], team)[0].map((x) => x.follows)).toEqual([false, false, false]);
+  });
+  it('two people on one page are left to a human', () => {
+    expect(one('Tobias Kern Lukas Brandstätter')).toMatchObject({ userId: null, people: ['tobias', 'lukas'] });
+  });
+  it('the file name speaks for pages without a name, not against others', () => {
+    expect(one('Seite ohne Namen', team, 'Kern_Tobias_2026-12.pdf')).toMatchObject({ userId: 'tobias', by: 'file' });
+    expect(one('Lukas Brandstätter', team, 'Kern_Tobias.pdf')).toMatchObject({ userId: null, people: ['lukas', 'tobias'] });
+    const g = assignPages([{ name: 'Kern Tobias.pdf', pages: ['Tobias Kern', 'Seite 2'] }, { name: 'Kern Tobias.pdf', pages: ['Lukas Brandstätter', 'Seite 2'] }], team);
+    expect(g.map((f) => f.map((x) => x.userId))).toEqual([['tobias', 'tobias'], [null, null]]);
+    // called after the employer, or a collective file
+    expect(one('Seite ohne Namen', team, 'Inge_Steiner_eU_2026-12.pdf').userId).toBeNull();
+    const slip = 'Lohnabrechnung Bruttobezug Sozialversicherung Lohnsteuer';
+    expect(assignPages([{ name: 'Inge Steiner.pdf', pages: [slip, slip] }], team)[0].map((x) => x.userId)).toEqual([null, null]);
+  });
+});
+
+it('months in a text', () => {
+  expect(monthsIn('Abrechnung Dezember 2026, Eintritt 24.12.2025, Zeitraum 11/2026, Jänner 2027')).toEqual(['2026-11', '2026-12', '2027-01']);
+});
+
+/** Everything a file holds, also what no page shows. */
+async function everything(bytes: Uint8Array): Promise<string> {
+  const doc = await PDFDocument.load(bytes);
+  return doc.context
+    .enumerateIndirectObjects()
+    .map(([, o]) => {
+      if (!(o instanceof PDFRawStream)) return o.toString();
+      const flate = o.dict.lookup(PDFName.of('Filter')) === PDFName.of('FlateDecode');
+      return `${o.dict} ${Buffer.from(flate ? inflateSync(o.contents) : o.contents).toString('latin1')}`;
+    })
+    .join('\n');
+}
+const hex = (s: string) => Buffer.from(s, 'latin1').toString('hex').toUpperCase();
+const pagesOf = async (bytes: Uint8Array) => (await openPdf('teil.pdf', bytes, 99)).pages;
+const part = async (file: Uint8Array, pages: number[] | null) => (await partOf(await openPdf('a.pdf', file, 99), pages, 'Lohnzettel')).bytes;
+
+/** Three pages, each showing its own name; `change` adds what is to be tested, with a form per person that says "GEHEIM <name>". */
+const NAMES = ['Anna', 'Berta', 'Clara'];
+async function trickyPdf(change: (x: { doc: PDFDocument; page: PDFDict; i: number; forms: PDFDict; add: (content: string) => void }) => void): Promise<Uint8Array> {
+  const doc = await PDFDocument.create();
+  const { context } = doc;
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  const forms = context.obj({}) as PDFDict;
+  NAMES.forEach((n, i) => forms.set(PDFName.of(`X${i}`), context.register(context.stream(`BT /F1 12 Tf 50 600 Td (GEHEIM ${n}) Tj ET`, { Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 595, 842], Resources: { Font: { F1: font.ref } } }))));
+  NAMES.forEach((n, i) => {
+    const page = doc.addPage([595, 842]);
+    page.drawText(`Lohnabrechnung ${n}`, { x: 50, y: 780, size: 11, font });
+    change({ doc, page: page.node, i, forms, add: (c) => page.node.addContentStream(context.register(context.stream(c))) });
+  });
+  return doc.save({ useObjectStreams: false });
+}
+const put = (page: PDFDict, list: string, name: string, value: PDFObject) => {
+  const resources = page.lookup(PDFName.of('Resources'), PDFDict);
+  const all = resources.lookupMaybe(PDFName.of(list), PDFDict) ?? (resources.context.obj({}) as PDFDict);
+  all.set(PDFName.of(name), value);
+  resources.set(PDFName.of(list), all);
+};
+async function onlyBerta(file: Uint8Array): Promise<string> {
+  const all = await everything(await part(file, [1]));
+  for (const n of ['Anna', 'Clara']) for (const x of [n, hex(n)]) expect(all).not.toContain(x);
+  return all;
+}
+
+describe('taking a file apart', () => {
+  it('reads and keeps the text of each page', async () => {
+    const file = await payslipPdf([['Tobias Kern', 'Netto 1.234,56'], ['Lukas Brandstätter']]);
+    expect(await pagesOf(file)).toEqual(['Tobias Kern\nNetto 1.234,56', 'Lukas Brandstätter']);
+    expect(await pagesOf(await part(file, [1]))).toEqual(['Lukas Brandstätter']);
+  });
+  it('a wide gap between words is a new column', async () => {
+    const doc = await PDFDocument.create();
+    const page = doc.addPage();
+    page.drawText('Paul Tobias', { x: 50, y: 700, size: 10 });
+    page.drawText('Kern Gasse', { x: 300, y: 700, size: 10 });
+    expect(await pagesOf(await doc.save())).toEqual(['Paul Tobias\tKern Gasse']);
+  });
+  it('leaves nothing of the others in it, not even hidden', async () => {
+    const file = await sharedPdf(NAMES);
+    expect(await everything(file)).toContain(hex('Netto Clara'));
+    const all = await onlyBerta(file);
+    expect(all).toContain(hex('Netto Berta'));
+    expect(all).not.toContain('Annots');
+    expect((await pagesOf(await part(file, [1])))![0]).toMatch(/Lohnabrechnung Berta\s*Netto Berta/);
+  });
+  it('nor in the lists of a pattern', async () => {
+    const file = await trickyPdf(({ doc, page, i, forms, add }) => {
+      put(page, 'Pattern', 'P1', doc.context.register(doc.context.stream(`/X${i} Do`, { PatternType: 1, PaintType: 1, TilingType: 1, BBox: [0, 0, 595, 842], XStep: 595, YStep: 842, Resources: { XObject: forms } })));
+      add('/Pattern cs /P1 scn 0 0 595 842 re f');
+    });
+    expect(await onlyBerta(file)).toContain('GEHEIM Berta');
+  });
+  it('nor in those of a mask', async () => {
+    const file = await trickyPdf(({ doc, page, i, forms, add }) => {
+      const group = doc.context.register(doc.context.stream(`/X${i} Do`, { Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 595, 842], Group: { S: 'Transparency' }, Resources: { XObject: forms } }));
+      put(page, 'ExtGState', 'G1', doc.context.obj({ SMask: { S: 'Luminosity', G: group } }));
+      add('/G1 gs 0 0 595 842 re f');
+    });
+    expect(await onlyBerta(file)).toContain('GEHEIM Berta');
+  });
+  it('nor in a form that uses the lists of the page, or in what programs write beside it', async () => {
+    const file = await trickyPdf(({ doc, page, i, forms, add }) => {
+      for (const [k, v] of forms.entries()) put(page, 'XObject', k.decodeText(), v);
+      put(page, 'XObject', 'Outer', doc.context.register(doc.context.stream(`/X${i} Do`, { Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 595, 842], PieceInfo: { App: { Private: PDFString.of(NAMES.join()) } }, Metadata: doc.context.register(doc.context.stream(NAMES.join())) })));
+      page.set(PDFName.of('PieceInfo'), doc.context.obj({ App: { Private: PDFString.of(NAMES.join()) } }));
+      add('/Outer Do');
+    });
+    expect(await onlyBerta(file)).toContain('GEHEIM Berta');
+  });
+  it('tells a font and a form of the same name apart', async () => {
+    const file = await trickyPdf(({ doc, page, i, forms, add }) => {
+      put(page, 'Font', 'X0', page.lookup(PDFName.of('Resources'), PDFDict).lookup(PDFName.of('Font'), PDFDict).values()[0]);
+      page.lookup(PDFName.of('Resources'), PDFDict).set(PDFName.of('XObject'), forms.clone(doc.context));
+      add(`BT /X0 11 Tf 50 500 Td (Text) Tj ET /X${i} Do`);
+    });
+    expect(await onlyBerta(file)).toContain('GEHEIM Berta');
+  });
+  it('refuses letters that draw a page', async () => {
+    const file = await trickyPdf(({ doc, page, i, forms, add }) => {
+      put(page, 'Font', 'T3', doc.context.obj({ Type: 'Font', Subtype: 'Type3', FontBBox: [0, 0, 500, 500], FontMatrix: [0.001, 0, 0, 0.001, 0, 0], CharProcs: { a: doc.context.register(doc.context.stream(`500 0 d0 /X${i} Do`)) }, Encoding: { Type: 'Encoding', Differences: [97, 'a'] }, FirstChar: 97, LastChar: 97, Widths: [500], Resources: { XObject: forms } }));
+      add('BT /T3 12 Tf 50 500 Td (a) Tj ET');
+    });
+    await expect(part(file, [1])).rejects.toThrow('nicht sicher aufteilen');
+  });
+  it('reads names in the content as a viewer does', () => {
+    const used = namesUsed('/F1 9 Tf (nicht /X1 Do \\) (auch /X2 Do) nicht) Tj /X3 Do % /X4 Do\n/P << /K /X5 >> BDC <2F58> Tj BI /W 1 ID /X6 Do EI /Pattern cs 1 0 0 /P1 scn /G gs [/X7] 0 d');
+    expect(Object.fromEntries(Object.entries(used).map(([k, v]) => [k, [...v]]))).toMatchObject({ Font: ['F1'], XObject: ['X3'], Pattern: ['P1'], ExtGState: ['G'], Shading: [] });
+  });
+  it('refuses when programs disagree what stands on a page', async () => {
+    // an old version of a page behind the valid one: readers follow the table of contents of the file, others take the last
+    const file = Buffer.from(await payslipPdf([['Lohnabrechnung Anna'], ['Lohnabrechnung Berta']]).then(async (b) => (await PDFDocument.load(b)).save({ useObjectStreams: false }))).toString('latin1');
+    const [first, second] = [...file.matchAll(/\d+ 0 obj\n<<[^]*?\/Type \/Page\n[^]*?endobj/g)].map((m) => m[0]);
+    const stale = second.replace(/\/Contents (\[[^\]]*\]|\d+ 0 R)/, first.match(/\/Contents (\[[^\]]*\]|\d+ 0 R)/)![0]);
+    expect(stale).not.toBe(second);
+    const at = file.lastIndexOf('xref\n', file.lastIndexOf('startxref') - 1);
+    // the table moves; what it says stays right
+    const moved = file.slice(0, at) + stale + '\n' + file.slice(at).replace(/startxref\n\d+/, `startxref\n${at + stale.length + 1}`);
+    const bytes = new Uint8Array(Buffer.from(moved, 'latin1'));
+    expect(await pagesOf(bytes)).toEqual(['Lohnabrechnung Anna', 'Lohnabrechnung Berta']);
+    for (const pages of [[1], null]) await expect(part(bytes, pages)).rejects.toThrow('nicht sicher aufteilen');
+  });
+  it('a scan has no text to compare: with old versions in the file it is not taken apart', async () => {
+    const doc = await PDFDocument.create();
+    doc.addPage();
+    doc.addPage();
+    const file = await doc.save({ useObjectStreams: false });
+    expect((await openPdf('scan.pdf', file, 9)).whole).toBeNull();
+    const text = Buffer.from(file).toString('latin1');
+    const again = text.match(/\d+ 0 obj\n<<[^]*?\/Type \/Page\n[^]*?endobj/)![0];
+    const at = text.lastIndexOf('xref\n', text.lastIndexOf('startxref') - 1);
+    const twice = text.slice(0, at) + again + '\n' + text.slice(at).replace(/startxref\n\d+/, `startxref\n${at + again.length + 1}`);
+    expect((await openPdf('scan.pdf', new Uint8Array(Buffer.from(twice, 'latin1')), 9)).whole).toBe('fixed');
+  });
+  it('keeps size, rotation and what a page takes over from the list of pages', async () => {
+    const doc = await PDFDocument.load(await payslipPdf([['Tobias Kern'], ['Lukas Brandstätter']]));
+    const all = doc.catalog.Pages();
+    const { node } = doc.getPage(1);
+    for (const [key, value] of [['MediaBox', doc.context.obj([0, 0, 500, 600])], ['CropBox', doc.context.obj([10, 10, 400, 500])], ['Rotate', doc.context.obj(90)], ['Resources', node.get(PDFName.of('Resources'))!]] as const) {
+      all.set(PDFName.of(key), value);
+      for (const p of doc.getPages()) p.node.delete(PDFName.of(key));
+    }
+    node.set(PDFName.of('Group'), doc.context.obj({ S: 'Transparency', CS: 'DeviceRGB' }));
+    const one = await PDFDocument.load(await part(await doc.save(), [1]));
+    const page = one.getPage(0);
+    expect([page.getMediaBox(), page.getCropBox(), page.getRotation().angle]).toEqual([{ x: 0, y: 0, width: 500, height: 600 }, { x: 10, y: 10, width: 390, height: 490 }, 90]);
+    expect(page.node.lookup(PDFName.of('Group'), PDFDict).toString()).toContain('/CS /DeviceRGB');
+    expect(page.node.lookup(PDFName.of('Resources'), PDFDict).lookup(PDFName.of('Font'), PDFDict).keys()).toHaveLength(1);
+  });
+  it('refuses content it cannot look into, rather than losing a picture', async () => {
+    const rows = Buffer.from('BT /X0 Do ET'.padEnd(20)).toString('latin1').match(/.{10}/g)!.map((r) => `\x00${r}`).join('');
+    const file = await trickyPdf(({ doc, page }) => {
+      const packed = PDFRawStream.of(doc.context.obj({ Filter: 'FlateDecode', DecodeParms: { Predictor: 15, Columns: 10 } }) as PDFDict, new Uint8Array(deflateSync(Buffer.from(rows, 'latin1'))));
+      page.set(PDFName.of('Contents'), doc.context.obj([page.get(PDFName.of('Contents'))!, doc.context.register(packed)].flatMap((x) => (x instanceof PDFArray ? x.asArray() : [x]))));
+    });
+    await expect(part(file, [1])).rejects.toThrow('nicht sicher aufteilen');
+  });
+  it('draws a field anew when the file says its picture is old', async () => {
+    const doc = await PDFDocument.create();
+    const f = doc.getForm().createTextField('netto');
+    f.setText('alt');
+    f.addToPage(doc.addPage());
+    doc.addPage();
+    const file = await PDFDocument.load(await doc.save());
+    file.getForm().getTextField('netto').acroField.setValue(PDFString.of('neu') as never);
+    file.catalog.lookup(PDFName.of('AcroForm'), PDFDict).set(PDFName.of('NeedAppearances'), file.context.obj(true));
+    expect(await pagesOf(await part(await file.save({ updateFieldAppearances: false }), [0]))).toEqual(['neu']);
+  });
+  it('keeps what stands in fields and notes, and leaves out what is hidden', async () => {
+    const doc = await PDFDocument.create();
+    const font = await doc.embedFont(StandardFonts.Helvetica);
+    for (const v of ['Tobias', 'Lukas']) {
+      const page = doc.addPage();
+      for (const [name, text] of [['offen', `Feld ${v}`], ['versteckt', `Intern ${v}`]]) {
+        const f = doc.getForm().createTextField(`${name}.${v}`);
+        f.setText(text);
+        f.addToPage(page, { y: name === 'offen' ? 100 : 200 });
+        if (name === 'versteckt') f.acroField.getWidgets()[0].dict.set(PDFName.of('F'), doc.context.obj(2));
+      }
+      const look = doc.context.register(doc.context.stream(`BT /F 12 Tf 0 0 Td (KORREKTUR ${v}) Tj ET`, { Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 200, 20], Resources: { Font: { F: font.ref } } }));
+      page.node.lookup(PDFName.of('Annots'), PDFArray).push(doc.context.obj({ Type: 'Annot', Subtype: 'FreeText', Rect: [50, 400, 250, 420], Contents: PDFString.of(`KORREKTUR ${v}`), AP: { N: look } }));
+    }
+    const file = await doc.save();
+    expect((await pagesOf(file))![1].split('\n').sort()).toEqual(['Feld Lukas', 'KORREKTUR Lukas']);
+    const one = await part(file, [1]);
+    expect((await pagesOf(one))![0]).toMatch(/Feld Lukas\s*KORREKTUR Lukas/);
+    expect(await everything(one)).not.toMatch(new RegExp(`Intern|${hex('Intern')}|Tobias|${hex('Tobias')}`));
+    // fields whose form got lost when files were put together
+    const merged = await PDFDocument.load(file);
+    merged.catalog.delete(PDFName.of('AcroForm'));
+    expect((await pagesOf(await part(await merged.save({ updateFieldAppearances: false }), [0])))![0]).toContain('Feld Tobias');
+  });
+  it('with layers that are switched off a file goes out whole only', async () => {
+    const doc = await PDFDocument.load(await payslipPdf([['Lohnabrechnung Anna'], ['Lohnabrechnung Berta']]));
+    const layer = doc.context.register(doc.context.obj({ Type: 'OCG', Name: PDFString.of('intern') }));
+    doc.catalog.set(PDFName.of('OCProperties'), doc.context.obj({ OCGs: [layer], D: { OFF: [layer] } }));
+    const file = await openPdf('a.pdf', await doc.save(), 9);
+    expect(file).toMatchObject({ whole: 'fixed' });
+    await expect(partOf(file, [1], 'x')).rejects.toThrow('nicht aufteilen');
+    expect(await pagesOf((await partOf(file, null, 'x')).bytes)).toHaveLength(2);
+  });
+  it('a whole file loses pages that were taken out and attachments, a signed one stays as it is', async () => {
+    const doc = await PDFDocument.load(await sharedPdf(['Anna', 'Berta']));
+    doc.removePage(1);
+    const file = await doc.save();
+    expect(await everything(file)).toContain(hex('Netto Berta'));
+    const all = await everything(await part(file, null));
+    expect(all).toContain(hex('Netto Anna'));
+    expect(all).not.toMatch(new RegExp(`${hex('Berta')}|alle.txt`));
+    const plain = await PDFDocument.load(await payslipPdf([['Vertrag']]));
+    await plain.attach(new TextEncoder().encode('alle Gehälter'), 'alle.txt');
+    const old = plain.context.register(plain.context.stream('Fassung von gestern'));
+    expect(old).toBeTruthy();
+    expect(await everything(await part(await plain.save(), null))).not.toMatch(/alle.txt|alle Geh|von gestern/);
+    const signed = new Uint8Array(Buffer.concat([Buffer.from(file), Buffer.from('\n%/ByteRange [0 1 2 3]\n')]));
+    expect(await part(signed, null)).toEqual(signed);
+  });
+  it('protected and locked files can be handed out whole and unchanged', async () => {
+    const [open, locked] = [await openPdf('a.pdf', PROTECTED_PDF.slice(), 9), await openPdf('a.pdf', LOCKED_PDF.slice(), 9)];
+    expect(open).toMatchObject({ whole: 'protected', pages: ['Tobias Kern', 'Lukas Brandstaetter'] });
+    expect(locked).toMatchObject({ whole: 'locked', pages: null });
+    expect((await partOf(locked, null, 'x')).bytes).toEqual(LOCKED_PDF);
+    await expect(partOf(open, [0], 'x')).rejects.toThrow('ohne Kennwortschutz');
+  });
+  it('says what is wrong with a file', async () => {
+    await expect(openPdf('foto.pdf', new Uint8Array([1, 2, 3]), 10)).rejects.toThrow('„foto.pdf“ ist kein PDF.');
+    await expect(openPdf('kaputt.pdf', new TextEncoder().encode('%PDF-1.7 abc'), 10)).rejects.toThrow('lässt sich nicht lesen');
+    await expect(openPdf('lang.pdf', await payslipPdf([['a'], ['b'], ['c']]), 2)).rejects.toThrow('hat 3 Seiten');
+    const doc = await PDFDocument.load(await payslipPdf([['a'], ['b']]));
+    doc.catalog.Pages().Kids().set(1, doc.context.obj(null));
+    await expect(openPdf('luecke.pdf', await doc.save(), 9)).rejects.toThrow('lässt sich nicht lesen');
+  });
+});
+
+describe('the thread that reads files', () => {
+  const job = (bytes: Uint8Array, more = {}) => ({ files: [{ name: 'a.pdf', bytes }], maxPages: 9, ...more });
+  it('reads and splits, and says the same as before when a file is wrong', async () => {
+    const file = () => payslipPdf([['Tobias Kern'], ['Lukas Brandstätter']]);
+    const r = await pdfJob(job(await file(), { split: { parts: [{ file: 0, pages: [1] }, { file: 0, pages: [0] }], title: 'x', maxBytes: 1e6, maxTotal: 1e6 } }));
+    expect(await Promise.all(r.parts.map((p) => pagesOf(p.bytes)))).toEqual([['Lukas Brandstätter'], ['Tobias Kern']]);
+    await expect(pdfJob(job(new Uint8Array([1])))).rejects.toMatchObject({ status: 400, message: '„a.pdf“ ist kein PDF.' });
+    await expect(pdfJob({ files: await Promise.all([1, 2, 3].map(async () => ({ name: 'a.pdf', bytes: await payslipPdf([['a'], ['b'], ['c'], ['d']]) }))), maxPages: 9 })).rejects.toMatchObject({ status: 400 });
+    for (const limit of [{ maxBytes: 10, maxTotal: 1e6 }, { maxBytes: 1e6, maxTotal: 10 }]) await expect(pdfJob(job(await file(), { split: { parts: [{ file: 0, pages: [1] }], title: 'x', ...limit } }))).rejects.toMatchObject({ status: 400 });
+  });
+  it('stops a small file that would need the memory of the whole server, and goes on with the next', async () => {
+    const doc = await PDFDocument.create();
+    const page = doc.addPage();
+    page.node.set(PDFName.of('Contents'), doc.context.register(PDFRawStream.of(doc.context.obj({ Filter: 'FlateDecode' }) as PDFDict, new Uint8Array(deflateSync(Buffer.alloc(400e6, ' '))))));
+    const [bad, good] = await Promise.allSettled([pdfJob(job(await doc.save())), pdfJob(job(await payslipPdf([['Tobias Kern']])))]);
+    expect(bad).toMatchObject({ status: 'rejected', reason: { status: 422 } });
+    expect(good).toMatchObject({ status: 'fulfilled', value: { files: [{ pages: ['Tobias Kern'] }] } });
+  }, 30_000);
+  it('stops one that takes too long, and does not let too many wait', async () => {
+    await expect(pdfJob(job(await payslipPdf([['a']])), { ...PDF_LIMITS, seconds: 0 })).rejects.toMatchObject({ status: 422 });
+    const files = await Promise.all([1, 2].map(() => payslipPdf([['a']])));
+    const r = await Promise.allSettled(files.map((f) => pdfJob(job(f), { ...PDF_LIMITS, waiting: 1 })));
+    expect(r.map((x) => x.status)).toEqual(['fulfilled', 'rejected']);
+  });
+});

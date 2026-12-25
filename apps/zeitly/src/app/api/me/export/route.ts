@@ -10,6 +10,8 @@ import { fileSafe } from '@/lib/export/common';
 import { correctionText, listCorrections } from '@/lib/correction-store';
 import { withKnownBreaks, type EntryRow } from '@/lib/repo';
 import { listAvailability } from '@/lib/availability';
+import { documentsFor } from '@/lib/documents';
+import { env } from '@/lib/env';
 import { listVacationBookings } from '@/lib/vacation';
 import { availabilityText, fmtDate, placeLabel, TYPE_LABELS, ABSENCE_LABELS, CORRECTION_LABELS } from '@/lib/format';
 
@@ -21,7 +23,7 @@ export const GET = handler(async (req) => {
   if (!s) return unauthorized();
   const format = new URL(req.url).searchParams.get('format') === 'json' ? 'json' : 'xlsx';
   const db = await getDb();
-  const [booked, absences, periods, logins, auditRows, vacation, corrections, availability, offers, notices] = await Promise.all([
+  const [booked, absences, periods, logins, auditRows, vacation, corrections, availability, offers, notices, documents] = await Promise.all([
     db.query<Pick<EntryRow, 'breaks' | 'break_minutes' | 'start_at' | 'end_at'>>(`select date, start_at, end_at, break_minutes, breaks, duration_minutes, type, location, project_id, note, source, status, created_at, updated_at from zt_time_entries where org_id = $2 and user_id = $1 and deleted_at is null order by date, start_at`, [s.user.id, s.org.id]),
     db.query(`select date_from, date_to, type, half_day, note, covered, status, created_at, decided_at from zt_absences where org_id = $2 and user_id = $1 and deleted_at is null order by date_from`, [s.user.id, s.org.id]),
     db.query(`select year, month, status, submitted_at, approved_at, case when countersigned_approval = approved_at then countersigned_at end as countersigned_at, balance_start, balance_end, employee_note from zt_periods where org_id = $2 and user_id = $1 order by year, month`, [s.user.id, s.org.id]),
@@ -32,12 +34,13 @@ export const GET = handler(async (req) => {
     listAvailability(db, s.org.id, [s.user.id], '1900-01-01', '9999-12-31'),
     db.query<{ created_at: string; status: string; answered_at: string | null; date: string; start: string; end: string }>(`select created_at, status, answered_at, offered->>'date' as date, offered->>'start' as start, offered->>'end' as "end" from zt_shift_offers where org_id = $2 and user_id = $1 order by created_at`, [s.user.id, s.org.id]),
     db.query<{ created_at: string; title: string; body: string; read_at: string | null }>(`select n.created_at, n.title, n.body, r.read_at from zt_notice_recipients r join zt_notices n on n.id = r.notice_id where n.org_id = $1 and r.user_id = $2 order by n.created_at`, [s.org.id, s.user.id]),
+    documentsFor(db, s.org.id, s.user.id),
   ]);
   const entries = { rows: booked.rows.map(withKnownBreaks) };
   await audit(db, { id: s.user.id, email: s.user.email, ip: clientIp() }, s.org.id, 'me.export', 'user', s.user.id, null, { format });
   const profile = { id: s.user.id, name: s.user.name, email: s.user.email, role: s.user.role, personnel_no: s.user.personnel_no, department: (await listDepartments(db, s.org.id)).find((d) => d.id === s.user.department_id)?.name ?? null, employment: s.user.employment, created_at: s.user.created_at, last_login_at: s.user.last_login_at, consent_at: s.user.consent_at, organisation: { name: s.org.name, legal_name: s.org.legal_name, address: s.org.address } };
   if (format === 'json') {
-    const body = JSON.stringify({ exported_at: new Date().toISOString(), profile, time_entries: entries.rows, absences: absences.rows, notices: notices.rows, vacation_account: vacation.map(({ user_id: _u, ...v }) => v), periods: periods.rows, correction_requests: corrections.map((c) => ({ created_at: c.created_at, requested_by: c.requester_name, what: correctionText(c), before: c.before, change: c.change, reason: c.reason, status: c.status, decided_at: c.decided_at, decision_note: c.decision_note })), availability: availability[s.user.id] ?? [], shift_offers: offers.rows, sessions: logins.rows, audit: auditRows.rows }, null, 2);
+    const body = JSON.stringify({ exported_at: new Date().toISOString(), profile, time_entries: entries.rows, absences: absences.rows, notices: notices.rows, documents: documents.map((d) => ({ title: d.title, created_at: d.createdAt, opened_at: d.openedAt, url: `${env.appUrl}/api/documents/${d.id}` })), vacation_account: vacation.map(({ user_id: _u, ...v }) => v), periods: periods.rows, correction_requests: corrections.map((c) => ({ created_at: c.created_at, requested_by: c.requester_name, what: correctionText(c), before: c.before, change: c.change, reason: c.reason, status: c.status, decided_at: c.decided_at, decision_note: c.decision_note })), availability: availability[s.user.id] ?? [], shift_offers: offers.rows, sessions: logins.rows, audit: auditRows.rows }, null, 2);
     return new Response(body, { headers: { 'content-type': 'application/json', 'content-disposition': `attachment; filename="Datenauskunft_${fileSafe(s.user.name)}.json"` } });
   }
   const wb = new ExcelJS.Workbook();
@@ -67,6 +70,9 @@ export const GET = handler(async (req) => {
   const wn = wb.addWorksheet('Mitteilungen');
   wn.columns = ['Gesendet', 'Betreff', 'Text', 'Gelesen'].map((h) => ({ header: h, width: 28 }));
   for (const n of notices.rows) wn.addRow([n.created_at, n.title, n.body, n.read_at ?? '']);
+  const wf = wb.addWorksheet('Dokumente');
+  wf.columns = ['Dokument', 'Bereitgestellt', 'Geöffnet', 'Datei'].map((h) => ({ header: h, width: 28 }));
+  for (const d of documents) wf.addRow([d.title, d.createdAt, d.openedAt ?? '', `${env.appUrl}/api/documents/${d.id}`]);
   const w4 = wb.addWorksheet('Profil');
   for (const [k, v] of Object.entries(profile)) w4.addRow([k, typeof v === 'object' ? JSON.stringify(v) : String(v ?? '')]);
   const buf = await wb.xlsx.writeBuffer();

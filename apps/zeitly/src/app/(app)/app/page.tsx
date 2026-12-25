@@ -1,6 +1,8 @@
 import type { ReactNode } from 'react';
 import { NewNotices } from '@/components/Notices';
 import { noticesFor } from '@/lib/notices';
+import { NewDocuments } from '@/components/Documents';
+import { documentsFor } from '@/lib/documents';
 import { monthsToConfirm } from '@/lib/countersign';
 import Link from 'next/link';
 import { missingOf, openRequests } from '@/lib/open-points';
@@ -32,7 +34,7 @@ export default async function HomePage({ searchParams }: { searchParams: { schic
   const { rules, employment } = sessionContext(s);
   if (s.user.role === 'payroll') redirect('/admin/export');
   const running = await getTimer(await getDb(), s.user.id);
-  if (employment.recordsTime === false && !running) return <NoTimeRecording notices={<NewNotices notices={await noticesFor(await getDb(), s.org, s.user.id, { unread: true })} timeZone={s.org.time_zone} />} name={s.user.name.split(' ')[0]} admin={hasRole(s.user, 'admin')} userId={s.user.id} />;
+  if (employment.recordsTime === false && !running) return <NoTimeRecording notices={<><NewNotices notices={await noticesFor(await getDb(), s.org, s.user.id, { unread: true })} timeZone={s.org.time_zone} /><NewDocuments documents={await documentsFor(await getDb(), s.org.id, s.user.id, { unopened: true })} /></>} name={s.user.name.split(' ')[0]} admin={hasRole(s.user, 'admin')} userId={s.user.id} />;
   const db = await getDb();
   const tz = s.org.time_zone;
   const asOf = new Date().toISOString(); // before reading, so that a later action on the device counts as newer
@@ -88,6 +90,7 @@ export default async function HomePage({ searchParams }: { searchParams: { schic
       </PlacesProvider>
 
       <NewNotices notices={notices} timeZone={tz} />
+      <NewDocuments documents={await documentsFor(db, s.org.id, s.user.id, { unopened: true })} />
 
       {(todayPlan.length > 0 || nextPlanDate || openPast > 0) && (
         <Card title="Dienstplan">

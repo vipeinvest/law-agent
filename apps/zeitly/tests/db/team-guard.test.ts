@@ -14,11 +14,14 @@ import { waitingCount } from '@/lib/team';
  * the company, nobody anything of another company. Every route needs a decision here; a new one fails until it has one.
  */
 const API = path.resolve(__dirname, '../../src/app/api');
-const ROUTES: Record<string, 'person' | 'week' | 'export' | 'admin' | 'self' | 'public' | 'key'> = {
+const ROUTES: Record<string, 'person' | 'week' | 'export' | 'admin' | 'payroll' | 'self' | 'public' | 'key'> = {
   'absences/[id]': 'person',
   absences: 'person',
   availability: 'person',
   notices: 'person',
+  documents: 'payroll', // admins and payroll, not managers: tests/db/documents.test.ts
+  'documents/preview': 'payroll',
+  'documents/[id]': 'payroll',
   'notices/read': 'self',
   'shift-offers/[id]': 'self',
   'admin/apikeys': 'admin',

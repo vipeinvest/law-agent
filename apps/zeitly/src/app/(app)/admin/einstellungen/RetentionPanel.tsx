@@ -8,6 +8,7 @@ interface Preview {
   oldEntries: number;
   oldAbsences: number;
   oldAudit: number;
+  oldDocuments: number;
 }
 
 export function RetentionPanel({ isOwner }: { isOwner: boolean }) {
@@ -24,20 +25,20 @@ export function RetentionPanel({ isOwner }: { isOwner: boolean }) {
     const d = await r.json().catch(() => ({}));
     setBusy(false);
     if (!r.ok) return setMsg(d.error || 'Fehler');
-    setMsg(`Erledigt: ${d.deletedEntries} Buchungen, ${d.deletedAbsences} Abwesenheiten, ${d.deletedAudit} Protokolleinträge gelöscht; ${d.anonymized} ehemalige Mitarbeiter:innen anonymisiert, dabei ${d.deletedFiles} Dokumente und ${d.deletedProfiles} Fragebögen gelöscht.`);
+    setMsg(`Erledigt: ${d.deletedEntries} Buchungen, ${d.deletedAbsences} Abwesenheiten, ${d.deletedAudit} Protokolleinträge gelöscht; ${d.anonymized} ehemalige Mitarbeiter:innen anonymisiert; ${d.deletedFiles} Dokumente und ${d.deletedProfiles} Fragebögen gelöscht.`);
     setP(await (await fetch('/api/admin/retention')).json());
   }
-  const nothing = p && p.oldEntries === 0 && p.oldAbsences === 0 && p.formerEmployees.length === 0;
+  const nothing = p && p.oldEntries === 0 && p.oldAbsences === 0 && p.oldDocuments === 0 && p.formerEmployees.length === 0;
   return (
     <section className="card p-4 sm:p-5">
       <h2 className="font-semibold mb-1">Datenschutz: Aufbewahrung & Löschlauf</h2>
-      <p className="text-sm text-muted mb-3">Arbeitszeitaufzeichnungen werden 7 Jahre ab Jahresende aufbewahrt (§ 132 BAO). Anmeldecodes (24 h), Anmeldeprotokoll (90 Tage) und Mail-Protokolle (1 Jahr) werden automatisch bereinigt. Bei ausgeschiedenen Mitarbeiter:innen löscht der Löschlauf nach Ablauf der Frist auch Dokumente, Fragebogen und Sitzungen; noch aufzubewahrende Zeiten bleiben ohne Namen. Der jährliche Löschlauf wird hier mit Vorschau ausgeführt und protokolliert.</p>
+      <p className="text-sm text-muted mb-3">Arbeitszeitaufzeichnungen und Lohnzettel werden 7 Jahre ab Jahresende aufbewahrt (§ 132 BAO). Anmeldecodes (24 h), Anmeldeprotokoll (90 Tage) und Mail-Protokolle (1 Jahr) werden automatisch bereinigt. Bei ausgeschiedenen Mitarbeiter:innen löscht der Löschlauf nach Ablauf der Frist auch Dokumente, Fragebogen und Sitzungen; noch aufzubewahrende Zeiten bleiben ohne Namen. Der jährliche Löschlauf wird hier mit Vorschau ausgeführt und protokolliert.</p>
       {!p ? (
         <Spinner />
       ) : (
         <div className="text-sm space-y-2">
           <div>
-            Stichtag: <strong>{p.cutoffDate}</strong> – davor liegende Daten: {p.oldEntries} Buchungen, {p.oldAbsences} Abwesenheiten, {p.oldAudit} Protokolleinträge.
+            Stichtag: <strong>{p.cutoffDate}</strong> – davor liegende Daten: {p.oldEntries} Buchungen, {p.oldAbsences} Abwesenheiten, {p.oldDocuments} Lohnzettel, {p.oldAudit} Protokolleinträge.
           </div>
           <div>
             Zu anonymisierende ehemalige Mitarbeiter:innen (Austritt vor Stichtag): {p.formerEmployees.length === 0 ? 'keine' : p.formerEmployees.map((f) => `${f.name} (${f.entries} Buchungen, ${f.files} Dokumente)`).join(', ')}

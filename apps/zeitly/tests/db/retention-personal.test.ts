@@ -14,7 +14,7 @@ let owner: string;
 const YEAR = new Date().getUTCFullYear();
 const OLD = YEAR - 10; // before the cut-off
 const KEPT = YEAR - 5; // inside the 7 years
-const PERSONAL_TABLES = ['zt_files', 'zt_employee_profiles', 'zt_onboarding', 'zt_timers', 'zt_sessions', 'zt_availability'];
+const PERSONAL_TABLES = ['zt_files', 'zt_documents', 'zt_employee_profiles', 'zt_onboarding', 'zt_timers', 'zt_sessions', 'zt_availability'];
 
 beforeAll(async () => {
   db = await openTestDb();
@@ -32,6 +32,7 @@ beforeEach(async () => {
 async function person(email: string, name: string, opts: { active?: boolean; endDate?: string } = {}): Promise<{ id: string; file: string }> {
   const id = await addUser(db, org, email, { name, active: opts.active ?? false, personnelNo: 'P-777', employment: { endDate: opts.endDate, weeklyMinutes: 2400 } });
   const file = (await db.query<{ id: string }>(`insert into zt_files (org_id, user_id, kind, filename, mime, size_bytes, sha256, content) values ($1,$2,'id_card','pass_${name}.jpg','image/jpeg',3,'x','\\x010203') returning id`, [org, id])).rows[0].id;
+  await db.query(`insert into zt_documents (org_id, user_id, kind, title, month, size_bytes, content, fingerprint) values ($1,$2,'payslip','Lohnzettel',$3,3,'\\x010203','x')`, [org, id, `${KEPT}-03-01`]);
   await db.query(`insert into zt_employee_profiles (user_id, org_id, data) values ($1,$2,$3)`, [id, org, JSON.stringify({ person: { lastName: name, svNumber: '1000010190' }, bank: { iban: 'AT611904300234573201' } })]);
   await db.query(`insert into zt_onboarding (org_id, user_id, token_hash, status, expires_at) values ($1,$2,$3,'reviewed', now())`, [org, id, `hash-${id}`]);
   await db.query(`insert into zt_timers (user_id, org_id, started_at, note) values ($1,$2, now(), 'privat')`, [id, org]);
@@ -74,11 +75,11 @@ describe('retention run', () => {
     const file = () => call(getFile, { method: 'GET', params: { id: p.file } });
     expect((await profile()).status).toBe(200);
     expect((await file()).status).toBe(200);
-    expect((await call(preview, { method: 'GET' })).body.formerEmployees).toMatchObject([{ id: p.id, files: 1 }]);
+    expect((await call(preview, { method: 'GET' })).body.formerEmployees).toMatchObject([{ id: p.id, files: 2 }]);
 
     const r = await call(run);
     expect(r.status).toBe(200);
-    expect(r.body).toMatchObject({ anonymized: 1, deletedFiles: 1, deletedProfiles: 1, deletedOnboardings: 1, deletedSessions: 1 });
+    expect(r.body).toMatchObject({ anonymized: 1, deletedFiles: 2, deletedProfiles: 1, deletedOnboardings: 1, deletedSessions: 1 });
     expect((await profile()).status).toBe(404);
     expect((await file()).status).toBe(404);
     await expectNothingPersonalLeft(p.id, ['Frida', 'frida']);

@@ -3,7 +3,9 @@
  * Organisation 1: STEINERfood GmbH (Pilotkunde), Organisation 2: MALELU AI,
  * Organisation 3: a small café with a finished month. The tax adviser looks after the first and the third.
  */
+import { PDFDocument, StandardFonts } from 'pdf-lib';
 import type { Db, DbClient } from './client';
+import { fmtMonth } from '@/lib/format';
 import type { OrgRow, UserRow } from '@/lib/org';
 import { approvePeriod, submitPeriod } from '@/lib/periods';
 import { addDays, isoWeekday, localDateTimeToInstant, monthRange, toISODate } from '@/domain/time';
@@ -158,6 +160,10 @@ export async function seedDemo(db: Db): Promise<void> {
     // wishes, and a shift next Saturday whose person is at a course: somebody has to stand in
     await c.query(`insert into zt_shifts (org_id, user_id, date, start_time, end_time, break_minutes, location, note, status, created_by) values ($1,$2,$3,'08:00','12:00',0,'field','Wochenmarkt','published',$4)`, [org, users['tobias.kern@steinerfood.com'], addDays(monday, 12), users['nina.hofer@steinerfood.com']]);
     await c.query(`with n as (insert into zt_notices (id, org_id, title, body, audience, created_by) values (gen_random_uuid(),$1,'Inventur im Jänner','Die Inventur ist am zweiten Samstag im Jänner. Bitte gib deiner Führungskraft bis Freitag Bescheid, ob du dabei bist.','Alle',$2) returning id) insert into zt_notice_recipients (notice_id, user_id) select n.id, x from n, unnest($3::uuid[]) x`, [org, users['inge.steiner@steinerfood.com'], Object.entries(users).filter(([mail]) => mail !== 'inge.steiner@steinerfood.com' && STEINERFOOD_USERS.find((u) => u.email === mail)?.role !== 'payroll').map(([, id]) => id)]);
+    for (const u of STEINERFOOD_USERS.filter((x) => x.role !== 'payroll' && x.role !== 'owner')) {
+      const pdf = await demoPayslip(u.name, fmtMonth(py, pm));
+      await c.query(`insert into zt_documents (org_id, user_id, kind, title, month, size_bytes, content, fingerprint, created_by) values ($1,$2,'payslip',$3,$4,$5,$6,$7,$8)`, [org, users[u.email], `Lohnzettel ${fmtMonth(py, pm)}`, `${py}-${String(pm).padStart(2, '0')}-01`, pdf.length, Buffer.from(pdf), `demo-${u.email}`, users['inge.steiner@steinerfood.com']]);
+    }
     await c.query(`insert into zt_availability (org_id, user_id, kind, weekday, time_from) values ($1,$2,'no',5,'13:00'), ($1,$3,'yes',6,null)`, [org, users['lukas.brandstaetter@steinerfood.com'], users['sarah.mayer@steinerfood.com']]);
     await c.query(`insert into zt_absences (org_id, user_id, date_from, date_to, type, status, decided_by, decided_at) values ($1,$2,$3,$3,'training','approved',$4,now())`, [org, users['tobias.kern@steinerfood.com'], addDays(monday, 12), users['nina.hofer@steinerfood.com']]);
     // running timer for Manuela
@@ -286,4 +292,12 @@ async function seedDay(c: DbClient, org: string, user: string, date: string, pro
   if (profile === 'field' && rand() < 0.4) {
     await insertEntry(c, org, user, date, hm(start - 60), hm(start), 0, 'travel', 'field', projects['VERTRIEB'], 'Anfahrt Kunde');
   }
+}
+
+async function demoPayslip(name: string, month: string): Promise<Uint8Array> {
+  const doc = await PDFDocument.create();
+  const page = doc.addPage([595, 842]);
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  [`Lohnabrechnung ${month}`, name, '', 'Muster ohne echte Werte. Hier steht die Abrechnung aus der Lohnverrechnung.'].forEach((t, i) => t && page.drawText(t, { x: 50, y: 780 - i * 22, size: i ? 11 : 16, font }));
+  return doc.save();
 }

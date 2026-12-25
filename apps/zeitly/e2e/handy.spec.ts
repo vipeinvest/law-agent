@@ -5,6 +5,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { expect, test, type APIRequestContext, type Browser, type BrowserContext, type Page } from '@playwright/test';
+import { payslipPdf } from '../tests/helpers/payslips';
 
 /**
  * Phone behaviour: offline clocking, hour inputs, layout at small widths.
@@ -629,7 +630,7 @@ test.describe('small screens', () => {
   test('every admin page is reachable on the phone, and so is the logout', async ({ browser }) => {
     const ctx = await ownerContext(browser);
     const page = await ctx.newPage();
-    for (const [label, path] of [['Team', '/admin'], ['Freigaben', '/admin/freigaben'], ['Dienstplan', '/admin/dienstplan'], ['Export', '/admin/export'], ['Abwesenheiten', '/admin/abwesenheiten'], ['Mitteilungen', '/admin/mitteilungen'], ['Mitarbeiter', '/admin/mitarbeiter'], ['Kosten', '/admin/kosten'], ['Projekte', '/admin/projekte'], ['Import', '/admin/import'], ['Einstellungen', '/admin/einstellungen'], ['Protokoll', '/admin/protokoll']]) {
+    for (const [label, path] of [['Team', '/admin'], ['Freigaben', '/admin/freigaben'], ['Dienstplan', '/admin/dienstplan'], ['Export', '/admin/export'], ['Abwesenheiten', '/admin/abwesenheiten'], ['Mitteilungen', '/admin/mitteilungen'], ['Dokumente', '/admin/dokumente'], ['Mitarbeiter', '/admin/mitarbeiter'], ['Kosten', '/admin/kosten'], ['Projekte', '/admin/projekte'], ['Import', '/admin/import'], ['Einstellungen', '/admin/einstellungen'], ['Protokoll', '/admin/protokoll']]) {
       await page.goto('/admin/freigaben');
       await page.waitForLoadState('networkidle');
       const nav = page.getByRole('navigation', { name: 'Hauptmenü' });
@@ -651,7 +652,7 @@ test.describe('small screens', () => {
       const ctx = await ownerContext(browser, { width, height: 780 });
       const page = await ctx.newPage();
       const tooWide: string[] = [];
-      for (const path of ['/admin', '/admin/freigaben', '/admin/dienstplan', '/admin/export', '/admin/export/pruefmappe', '/admin/abwesenheiten', '/admin/mitarbeiter', '/admin/mitarbeiter/import', `/admin/mitarbeiter/${p.id}`, `/admin/mitarbeiter/${p.id}?tab=urlaub`, `/admin/mitarbeiter/${p.id}?tab=stammdaten`, `/admin/mitarbeiter/${p.id}?tab=onboarding`, '/admin/mitarbeiter/neu', '/admin/kosten', '/admin/mitteilungen', '/admin/projekte', '/admin/import', '/admin/einstellungen', '/admin/protokoll', '/app', '/app/mitteilungen', '/app/woche', '/app/monat', '/app/abwesenheiten', '/app/profil']) {
+      for (const path of ['/admin', '/admin/freigaben', '/admin/dienstplan', '/admin/export', '/admin/export/pruefmappe', '/admin/abwesenheiten', '/admin/mitarbeiter', '/admin/mitarbeiter/import', `/admin/mitarbeiter/${p.id}`, `/admin/mitarbeiter/${p.id}?tab=urlaub`, `/admin/mitarbeiter/${p.id}?tab=stammdaten`, `/admin/mitarbeiter/${p.id}?tab=onboarding`, '/admin/mitarbeiter/neu', '/admin/kosten', '/admin/mitteilungen', '/admin/dokumente', '/admin/dokumente/neu', '/admin/projekte', '/admin/import', '/admin/einstellungen', '/admin/protokoll', '/app', '/app/mitteilungen', '/app/dokumente', '/app/woche', '/app/monat', '/app/abwesenheiten', '/app/profil']) {
         await page.goto(path);
         // phones use other fonts than this machine: letters that are about a tenth wider still have to fit
         for (const wider of [false, true]) {
@@ -1575,3 +1576,61 @@ test('notices: written to one person, read on the phone, and the writer sees it'
   await expect(page.getByTestId('notice')).toHaveCount(0);
   await owner.close();
 });
+
+test('payslips: one file for all, checked, handed out, and everybody opens only the own', async ({ browser, page }) => {
+  const [anna, bert] = [`Anna Abrechnung${Date.now()}`, `Bert Beleg${Date.now()}`];
+  const p = await createPerson(browser, anna);
+  await createPerson(browser, bert);
+  const pdf = await payslipPdf([['Lohnabrechnung', anna, 'Netto 2.101,11, ausbezahlt am Monatsletzten'], ['Fortsetzung der Abrechnung, Summen und Lohnnebenkosten'], ['Lohnabrechnung', bert, 'Netto 2.202,22, ausbezahlt am Monatsletzten'], ['Kontrollsumme aller Dienstnehmer:innen']]);
+  const owner = await ownerContext(browser, { width: 360, height: 740 });
+  const office = await owner.newPage();
+  await office.goto('/admin/dokumente');
+  await office.getByRole('link', { name: 'Dokumente verteilen' }).click();
+  await office.waitForLoadState('networkidle');
+  await office.getByLabel('Zusatz (optional)').fill(`Probe ${anna.slice(-6)}`);
+  await office.getByLabel('PDF-Dateien').setInputFiles({ name: 'alle.pdf', mimeType: 'application/pdf', buffer: Buffer.from(pdf) });
+  await office.getByRole('button', { name: 'Seiten zuordnen' }).click();
+  await expect(office.getByText('2 von 4 Seiten zugeordnet, 2 Personen.')).toBeVisible();
+  const line = (n: number) => office.getByTestId('page-line').filter({ hasText: new RegExp(`^Seite ${n}(?!\\d)`) });
+  await expect(line(1)).toContainText(`Erkannt am Name`);
+  await expect(line(2)).toContainText('Kein Name, vielleicht eine Folgeseite');
+  expect(await office.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  const give = office.getByRole('button', { name: 'An 2 Personen verteilen' });
+  await expect(give).toBeDisabled();
+  await line(2).getByRole('combobox').selectOption({ label: anna });
+  await office.getByRole('button', { name: 'Offene Seiten nicht verteilen' }).click();
+  await office.getByLabel(/Per E-Mail Bescheid geben/).uncheck();
+  await give.click();
+  await expect(office.getByRole('status')).toContainText('2 Dokumente verteilt.');
+  const given = office.getByTestId('given-documents').filter({ hasText: `Probe ${anna.slice(-6)}` });
+  await expect(given).toContainText('0 von 2 geöffnet');
+
+  await page.setViewportSize({ width: 360, height: 740 });
+  await login(page, p.email);
+  await page.goto('/app');
+  const card = page.getByTestId('new-documents');
+  const href = await card.getByRole('link', { name: /Lohnzettel .* speichern/ }).getAttribute('href');
+  const own = await page.request.get(href!);
+  expect(own.headers()['content-type']).toBe('application/pdf');
+  const { pages } = await readText(await own.body());
+  expect(pages).toHaveLength(2);
+  expect(pages.join()).toContain(anna);
+  expect(pages.join()).not.toContain(bert);
+  await page.goto('/app/dokumente');
+  await expect(page.getByTestId('my-documents')).toContainText('Lohnzettel');
+  await page.goto('/app');
+  await expect(card).toHaveCount(0);
+
+  await office.reload();
+  await expect(given).toContainText('1 von 2 geöffnet');
+  await given.locator('summary').click();
+  office.on('dialog', (d) => d.accept());
+  await given.getByRole('button', { name: new RegExp(`von ${bert} löschen`) }).click();
+  await expect(given).toContainText('1 von 1 geöffnet');
+  await owner.close();
+});
+
+async function readText(bytes: Buffer): Promise<{ pages: string[] }> {
+  const { extractText } = await import('unpdf');
+  return { pages: (await extractText(new Uint8Array(bytes), { mergePages: false })).text };
+}
