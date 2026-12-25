@@ -82,13 +82,13 @@ export function Replacement({ shiftId, onClose }: { shiftId: string; onClose: (d
   const row = (c: Candidate) => (
     <li key={c.userId} className="py-2.5 flex items-start gap-3" data-testid="candidate">
       {canAsk && c.fit !== 'no' && !c.self && (
-        <input type="checkbox" className="mt-1" aria-label={`${c.name} fragen`} disabled={busy !== null || !c.hasEmail || c.offer === 'open'} checked={chosen.includes(c.userId)} onChange={(e) => setChosen(e.target.checked ? [...chosen, c.userId] : chosen.filter((x) => x !== c.userId))} />
+        <input type="checkbox" className="mt-1" aria-label={`${c.name} fragen`} disabled={busy !== null || !c.hasEmail || (c.offer === 'open' && !c.fromWish)} checked={chosen.includes(c.userId)} onChange={(e) => setChosen(e.target.checked ? [...chosen, c.userId] : chosen.filter((x) => x !== c.userId))} />
       )}
       <div className="min-w-0 flex-1 text-sm">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <span className="font-medium">{c.name}{c.self && ' (du)'}</span>
           {c.wants && c.fit !== 'no' && <Badge tone="green">arbeitet gern</Badge>}
-          {c.offer === 'open' && <Badge tone="blue">gefragt</Badge>}
+          {c.offer === 'open' && <Badge tone="blue">{c.fromWish ? 'automatisch gefragt' : 'gefragt'}</Badge>}
           {c.offer === 'declined' && <Badge tone="gray">hat abgesagt</Badge>}
         </div>
         {c.fit !== 'no' && (
@@ -122,7 +122,7 @@ export function Replacement({ shiftId, onClose }: { shiftId: string; onClose: (d
           <>
             {fmtDateLong(sh.date)}, {sh.start}–{sh.end} · {placeLabel(sh.location)}
             <br />
-            {sh.person ? `bisher ${sh.person}${sh.away ? ` (${sh.away})` : ''}` : 'noch niemand eingeteilt'}
+            {sh.person ? `bisher ${sh.person}${sh.away ? ` (${sh.away})` : sh.wish ? ' (möchte abgeben)' : ''}` : 'noch niemand eingeteilt'}
           </>
         )
       }

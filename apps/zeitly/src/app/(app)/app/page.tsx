@@ -18,7 +18,7 @@ import { isYouth } from '@/domain/youth';
 import { longestPause } from '@/domain/pauses';
 import { balanceOf } from '@/domain/workday';
 import { formatMinutes, isoWeekKey, toISODate } from '@/domain/time';
-import { fmtBreaks, fmtDateLong, fmtDays, ofDays, fmtH, fmtMonth, fmtTime, noteText, placeText, TYPE_LABELS } from '@/lib/format';
+import { fmtBreaks, fmtDate, fmtDateLong, fmtDays, ofDays, fmtH, fmtMonth, fmtTime, noteText, placeText, TYPE_LABELS } from '@/lib/format';
 import type { T } from '@/i18n/core';
 import { rich } from '@/i18n/rich';
 import { getT } from '@/i18n/server';
@@ -28,6 +28,9 @@ import { ShiftOffers } from './ShiftOffers';
 import { offersFor } from '@/lib/replacement';
 import { PlanAdopt } from '@/components/PlanAdopt';
 import { planForDays } from '@/lib/roster';
+import { handovers } from '@/lib/handover';
+import { listPublishedShifts } from '@/lib/repo-v2';
+import { HandOver } from '@/components/HandOver';
 import { addDays } from '@/domain/time';
 import { orgPlaces, placeToday } from '@/lib/places';
 import { PlacesProvider } from '@/components/places';
@@ -75,6 +78,7 @@ export default async function HomePage({ searchParams }: { searchParams: { schic
   const place = await placeToday(db, s.org, s.user.id, todayPlan.find((p) => !p.absent)?.location);
   const firstAdoptable = todayPlan.find((p) => p.adoptable); // its button takes over every shift that is over
   const nextPlanDate = Object.keys(plan).filter((d) => d > today).sort()[0];
+  const giveAway = nextPlanDate ? await handovers(db, s.org, s.user, await listPublishedShifts(db, s.org.id, nextPlanDate, nextPlanDate, s.user.id)) : {};
   const offers = await offersFor(db, s, searchParams.schicht);
   const notices = await noticesFor(db, s.org, s.user.id, { unread: true });
   const toConfirm = await monthsToConfirm(db, s);
@@ -117,6 +121,7 @@ export default async function HomePage({ searchParams }: { searchParams: { schic
                 {t('Nächste Schicht:')} {fmtDateLong(nextPlanDate, t)}, {plan[nextPlanDate].map((p) => `${p.start} – ${p.end} · ${placeText(p.location, t)}`).join(' + ')}
               </p>
             )}
+            {nextPlanDate && plan[nextPlanDate].map((p) => giveAway[p.shiftId] && <HandOver key={p.shiftId} shiftId={p.shiftId} label={`${fmtDate(nextPlanDate, { weekday: true, year: false }, t)} ${p.start}–${p.end}`} times={plan[nextPlanDate].length > 1 ? `${p.start}–${p.end}` : undefined} view={giveAway[p.shiftId]} />)}
             {openPast > 0 && (
               <div className="flex items-center justify-between gap-3">
                 <span>{openPast === 1 ? t('1 geplanter Tag der letzten Woche ohne Buchung.') : t('{n} geplante Tage der letzten Woche ohne Buchung.', { n: openPast })}</span>

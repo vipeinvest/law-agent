@@ -6,6 +6,8 @@ import type { CorrectionView } from './CorrectionList';
 import { EntryForm, type EntryFormValue } from './EntryForm';
 import { Badge, SeverityBadge } from './ui';
 import { PlanAdopt } from './PlanAdopt';
+import { HandOver } from './HandOver';
+import type { HandoverView } from '@/lib/handover';
 import { absenceLabel, fmtBreaks, fmtDate, fmtH, fmtTime, noteText, placeText, TYPE_LABELS, WEEKDAYS_SHORT } from '@/lib/format';
 import { breakTimes } from '@/domain/breaks';
 import { formatMinutes, toLocalTime } from '@/domain/time';
@@ -36,6 +38,7 @@ export interface DayView {
 }
 
 export interface PlanDayView {
+  shiftId?: string;
   start: string;
   end: string;
   breakMinutes: number;
@@ -46,7 +49,7 @@ export interface PlanDayView {
   absent: boolean;
 }
 
-export function DayList({ days, projects, recordMode, timeZone, locked, lockedMonths, today, userId, compact, plan, corrections, ask }: { days: DayView[]; projects: Array<{ id: string; code: string; name: string; color: string | null }>; recordMode: 'full' | 'duration_only'; timeZone: string; locked?: boolean; /** 'YYYY-MM' of closed months, for lists that span two months */ lockedMonths?: string[]; today: string; userId?: string; compact?: boolean; plan?: Record<string, PlanDayView[]>; /** Requests waiting for a decision */ corrections?: CorrectionView[]; /** Offer to ask for a change on closed days */ ask?: boolean }) {
+export function DayList({ days, projects, recordMode, timeZone, locked, lockedMonths, today, userId, compact, plan, handovers, corrections, ask }: { days: DayView[]; projects: Array<{ id: string; code: string; name: string; color: string | null }>; recordMode: 'full' | 'duration_only'; timeZone: string; locked?: boolean; /** 'YYYY-MM' of closed months, for lists that span two months */ lockedMonths?: string[]; today: string; userId?: string; compact?: boolean; plan?: Record<string, PlanDayView[]>; /** own shifts that can be given away */ handovers?: Record<string, HandoverView>; /** Requests waiting for a decision */ corrections?: CorrectionView[]; /** Offer to ask for a change on closed days */ ask?: boolean }) {
   const t = useT();
   const [editing, setEditing] = useState<EntryFormValue | null>(null);
   const places = usePlaces();
@@ -100,8 +103,8 @@ export function DayList({ days, projects, recordMode, timeZone, locked, lockedMo
               </div>
             </header>
             {shifts.map((pl) => (
-              <div key={pl.start} className={clsx('mt-2 flex items-center justify-between gap-2 rounded-lg px-3 py-1.5 text-xs', pl.adopted || pl.absent ? 'bg-gray-50 text-muted' : 'bg-brand-soft text-brand')} data-testid="plan-line">
-                <span className="tabular-nums">
+              <div key={pl.start} className={clsx('mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg px-3 py-1.5 text-xs', pl.adopted || pl.absent ? 'bg-gray-50 text-muted' : 'bg-brand-soft text-brand')} data-testid="plan-line">
+                <span className="tabular-nums min-w-0 flex-1">
                   <span className="font-semibold">{t('Plan')}</span> {pl.start} – {pl.end} · {placeText(pl.location, t)}
                   {pl.breakMinutes > 0 && ` · ${t('Pause {time}', { time: t('{n} min', { n: pl.breakMinutes }) })}`}
                   {pl.note && ` · ${pl.note}`}
@@ -109,6 +112,7 @@ export function DayList({ days, projects, recordMode, timeZone, locked, lockedMo
                   {pl.absent && ` · ${t('entfällt (abwesend)')}`}
                 </span>
                 {pl === firstAdoptable && !dayLocked && <PlanAdopt from={d.date} userId={userId} small label={t('Wie geplant')} />}
+                {pl.shiftId && handovers?.[pl.shiftId] && <HandOver shiftId={pl.shiftId} label={`${fmtDate(d.date, { weekday: true, year: false }, t)} ${pl.start}–${pl.end}`} view={handovers[pl.shiftId]} />}
               </div>
             ))}
             {d.entries.length > 0 && (

@@ -15,6 +15,8 @@ import { correctionView, listCorrections } from '@/lib/correction-store';
 import { usesRoster } from '@/lib/availability';
 import { showsTeamRoster } from '@/lib/team-roster';
 import { planForDays } from '@/lib/roster';
+import { handovers } from '@/lib/handover';
+import { listPublishedShifts } from '@/lib/repo-v2';
 import { PlacesProvider } from '@/components/places';
 import { orgPlaces } from '@/lib/places';
 
@@ -43,6 +45,7 @@ export default async function WeekPage({ searchParams }: { searchParams: { d?: s
   const difference = days.reduce((a, d) => a + balanceOf(d), 0);
   const weekViolations = evals.flatMap((e) => e.summary.weeks).find((w) => w.isoWeek === isoWeekKey(monday))?.violations ?? [];
   const plan = await planForDays(db, s.org, s.user.id, monday, sunday, days.flatMap((d) => d.entries));
+  const giveAway = sunday >= today ? await handovers(db, s.org, s.user, await listPublishedShifts(db, s.org.id, monday, sunday, s.user.id)) : {};
   const corrections = lockedMonths.length ? (await listCorrections(db, s.org.id, [s.user.id], { from: monday, to: sunday, status: 'open' })).map((c) => correctionView(c, s.user.id, tz, projects, t)) : [];
   const adoptable = openDays.filter((d) => plan[d]?.some((p) => p.adoptable)).length;
   const planned = Object.values(plan).flat().reduce((a, p) => a + Math.max(0, (Number(p.end.slice(0, 2)) * 60 + Number(p.end.slice(3)) - Number(p.start.slice(0, 2)) * 60 - Number(p.start.slice(3)) + 1440) % 1440 - p.breakMinutes), 0);
@@ -97,7 +100,7 @@ export default async function WeekPage({ searchParams }: { searchParams: { d?: s
         </p>
       )}
       <PlacesProvider places={orgPlaces(s.org)}>
-        <DayList days={days} projects={projects} recordMode={employment.recordMode} timeZone={tz} lockedMonths={lockedMonths} today={today} plan={plan} ask corrections={corrections} />
+        <DayList days={days} projects={projects} recordMode={employment.recordMode} timeZone={tz} lockedMonths={lockedMonths} today={today} plan={plan} handovers={giveAway} ask corrections={corrections} />
       </PlacesProvider>
       {monday >= weekStart(today) && (await usesRoster(db, s.org.id)) && (
         <p className="text-sm text-muted mt-4">

@@ -204,6 +204,13 @@ export async function checkWeek(db: DbClient, s: Session, monday: string): Promi
   return out;
 }
 
+/** Wishes and questions about these shifts end where the shift is gone, has another person or another time, so that none comes back later. */
+async function closeStale(c: DbClient, orgId: string, ids: string[]): Promise<void> {
+  const changed = (who: string) => `x.org_id = $1 and x.shift_id = any($2::uuid[]) and x.status = 'open' and sh.id = x.shift_id and (sh.deleted_at is not null or sh.user_id::text is distinct from ${who} or sh.date::text <> x.offered->>'date' or sh.start_time <> x.offered->>'start' or sh.end_time <> x.offered->>'end')`;
+  await c.query(`update zt_shift_handovers x set status = case when sh.deleted_at is null and sh.user_id <> x.user_id then 'done' else 'withdrawn' end, answered_at = now() from zt_shifts sh where ${changed('x.user_id::text')}`, [orgId, ids]);
+  await c.query(`update zt_shift_offers x set status = 'withdrawn', answered_at = now() from zt_shifts sh where ${changed(`x.offered->>'userId'`)}`, [orgId, ids]);
+}
+
 export interface PublishResult {
   published: number;
   /** Shifts that ended with this publication. */
@@ -261,6 +268,7 @@ export async function publishWeek(db: DbClient, s: Session, actor: AuditActor, m
        where org_id = $1 and deleted_at is null and not removed and status = 'draft' and id = any($2::uuid[]) returning id`,
       [s.org.id, ids],
     );
+    await closeStale(c, s.org.id, ids);
     await audit(c, actor, s.org.id, 'shift.publish', 'shift', null, null, { monday, published: rows.length, removed: gone.length, locked, foreign, forced: findings });
     return { published: rows.length, removed: gone.length, locked, foreign, stopped: false, checks, before, after: await listPublishedShifts(c, s.org.id, ...range) };
   });

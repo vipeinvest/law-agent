@@ -6,6 +6,7 @@ import { copyWeek } from '@/lib/copy-week';
 import { checkWeek, deleteShift, publishWeek, shiftSchema, upsertShift } from '@/lib/roster';
 import { deleteOpenShift, openShiftSchema, saveOpenShift } from '@/lib/open-shifts';
 import { askForShift, assignShift, findReplacement, withdrawOffers } from '@/lib/replacement';
+import { declineHandover } from '@/lib/handover';
 import { placeSchema } from '@/domain/places';
 import { placeFor } from '@/lib/places';
 
@@ -23,6 +24,7 @@ const actionSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('assign'), seen: z.string().max(3000), id: z.string().uuid(), userId: z.string().uuid() }),
   z.object({ action: z.literal('ask'), seen: z.string().max(3000), id: z.string().uuid(), userIds: z.array(z.string().uuid()).min(1).max(50) }),
   z.object({ action: z.literal('unask'), id: z.string().uuid() }),
+  z.object({ action: z.literal('handover_decline'), id: z.string().uuid(), seen: z.string().max(3000) }),
   z.object({ action: z.literal('template'), name: z.string().min(1).max(40), start: z.string(), end: z.string(), breakMinutes: z.number().int().min(0).max(600), location: placeSchema, color: z.string().nullable().optional() }),
   z.object({ action: z.literal('template_delete'), id: z.string().uuid() }),
 ]);
@@ -57,6 +59,8 @@ export const POST = handler(async (req) => {
       return json(await askForShift(db, s, actor, b.id, b.userIds, b.seen));
     case 'unask':
       return json(await withdrawOffers(db, s, actor, b.id));
+    case 'handover_decline':
+      return json(await declineHandover(db, s, actor, b.id, b.seen));
     case 'template': {
       const { rows } = await db.query(`insert into zt_shift_templates (org_id, name, start_time, end_time, break_minutes, location, color) values ($1,$2,$3,$4,$5,$6,$7) returning *`, [s.org.id, b.name, b.start, b.end, b.breakMinutes, placeFor(s.org, b.location), b.color ?? null]);
       return json({ template: rows[0] });

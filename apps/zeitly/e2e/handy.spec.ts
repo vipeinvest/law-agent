@@ -2259,3 +2259,52 @@ test('deputy: entered for a manager who is away, shown to whoever stands in, tak
   await other.close();
   await owner.close();
 });
+
+test('giving a shift away: the person says so, the manager finds somebody or says no', async ({ browser, page }) => {
+  const day = new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 10);
+  const giver = await createPerson(browser, 'Gerda Geberin');
+  await createPerson(browser, 'Niko Nehmer');
+  const owner = await ownerContext(browser, { width: 360, height: 740 });
+  const add = async (start: string, end: string) => {
+    const r = await owner.request.post('/api/admin/shifts', { data: { action: 'upsert', shift: { userId: giver.id, date: day, start, end, breakMinutes: 0 } } });
+    expect(r.status(), await r.text()).toBe(200);
+  };
+  await add('08:00', '11:00');
+  await add('13:00', '16:00');
+  const monday = new Date(`${day}T12:00:00Z`);
+  monday.setUTCDate(monday.getUTCDate() - ((monday.getUTCDay() + 6) % 7));
+  const publish = await owner.request.post('/api/admin/shifts', { data: { action: 'publish', monday: monday.toISOString().slice(0, 10), force: true, notify: false } });
+  expect(publish.status(), await publish.text()).toBe(200);
+
+  await page.setViewportSize({ width: 360, height: 740 });
+  await login(page, giver.email);
+  page.on('dialog', (d) => d.accept());
+  const at = (start: string) => page.getByRole('button', { name: new RegExp(`Schicht (abgeben|behalten): .* ${start}`) });
+  for (const start of ['08:00', '13:00']) {
+    await expect(at(start)).toContainText('Schicht abgeben');
+    await at(start).click();
+    await expect(at(start)).toHaveText('Schicht behalten');
+  }
+  await expect(page.getByTestId('handover').first()).toContainText('Bis jemand anderer eingeteilt ist, bleibt sie bei dir.');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+
+  const admin = await owner.newPage();
+  await admin.goto('/admin');
+  const wish = (start: string) => admin.getByTestId('handovers').getByRole('listitem').filter({ hasText: 'Gerda Geberin' }).filter({ hasText: start });
+  await expect(wish('08:00')).toBeVisible();
+  expect(await admin.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  admin.once('dialog', (d) => d.accept());
+  await wish('08:00').getByRole('button', { name: /ablehnen/ }).click();
+  await expect(admin.getByText('Die Schicht bleibt bei Gerda Geberin.')).toBeVisible();
+  await expect(wish('08:00')).toHaveCount(0);
+  await wish('13:00').getByRole('link', { name: 'Ersatz finden' }).click();
+  await expect(admin.getByRole('dialog')).toContainText('bisher Gerda Geberin (möchte abgeben)');
+  admin.once('dialog', (d) => d.accept());
+  await admin.getByRole('button', { name: 'Niko Nehmer einteilen' }).click();
+  await expect(admin.getByText(/Niko Nehmer übernimmt die Schicht/)).toBeVisible();
+
+  await page.goto(`/app/woche?d=${day}`);
+  await expect(page.getByTestId('plan-line')).toHaveCount(1);
+  await expect(page.getByTestId('handover')).toContainText('Abgeben geht hier leider nicht.');
+  await owner.close();
+});

@@ -7,6 +7,7 @@ import { evaluateOrgMonth } from '@/lib/export/common';
 import { isLockedStatus, visibleUsers } from '@/lib/repo';
 import { toISODate, weekStart } from '@/domain/time';
 import { unfilledShifts } from '@/lib/replacement';
+import { handoverWishes } from '@/lib/handover';
 import { fmtDate, fmtDateTime, fmtH, fmtMonth, fmtTime, placeLabel, PERIOD_LABELS } from '@/lib/format';
 import { Badge, Card, PageHeader, Stat } from '@/components/ui';
 import { departmentsOf, listDepartments } from '@/lib/departments';
@@ -22,6 +23,7 @@ import { todayBoard, type ClockNow } from '@/lib/today';
 import { StartSteps } from './StartSteps';
 import { EndAccess, EndClock, RemindAll, RemindButton } from './OpenPoints';
 import { Today } from './Today';
+import { Handovers } from './Handovers';
 
 export const dynamic = 'force-dynamic';
 
@@ -60,6 +62,7 @@ export default async function AdminHome({ searchParams }: { searchParams: { m?: 
   const gaps = data.employees.filter((e) => !isLockedStatus(e.period?.status)).map((e) => ({ user: e.user, days: missingOf(e, requests, timers.find((t) => t.user_id === e.user.id)) })).filter((g) => g.days.length);
   const toRemind = gaps.map((g) => g.user).filter((u) => u.active && u.email && u.id !== s.user.id).map((u) => ({ id: u.id, name: u.name }));
   const unfilled = isCurrent && canAct ? await unfilledShifts(db, s) : [];
+  const wishes = isCurrent && canAct ? await handoverWishes(db, s) : [];
   const stillIn = isCurrent && hasRole(s.user, 'admin') ? (await openAccess(db, s.org, today)).filter((u) => u.id !== s.user.id && (u.role !== 'owner' || s.user.role === 'owner')) : [];
   const coming = isCurrent && hasRole(s.user, 'admin') ? (await upcoming(db, s.org, today)).filter((x) => visible.some((u) => u.id === x.id)) : [];
   const unagreed = isCurrent && hasRole(s.user, 'admin') ? await teleworkWithoutAgreement(db, s.org.id, today) : [];
@@ -108,6 +111,8 @@ export default async function AdminHome({ searchParams }: { searchParams: { m?: 
           </ul>
         </Card>
       )}
+
+      <Handovers wishes={wishes} />
 
       {forgotten.length + gaps.length > 0 && (
         <Card title="Zu klären" className="mb-4">

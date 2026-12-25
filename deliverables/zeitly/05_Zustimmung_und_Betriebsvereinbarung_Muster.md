@@ -20,7 +20,7 @@ Der Arbeitgeber setzt zur Aufzeichnung der Arbeitszeit die Web-Anwendung **Fairh
 
 ### 2. Umfang der Erfassung
 
-Erfasst werden je Arbeitstag: Beginn und Ende der Arbeitszeit, Pausen, Dauer, Art der Zeit (Arbeit, Reisezeit, Rufbereitschaft), Arbeitsort (Büro, Telearbeit, Außendienst oder ein benannter Ort), Projekt-/Kostenstellenzuordnung, freiwillige Notizen sowie Abwesenheiten (Urlaub, Zeitausgleich, Krankenstand ohne Diagnose, Pflegefreistellung, Sonderurlaub, Fortbildung, unbezahlt). [Falls verwendet: Dienstplan mit Verfügbarkeiten und Anfragen zum Einspringen, Mitteilungen mit Lesebestätigung, Lohnzettel und Dokumente mit Zeitpunkt des ersten Öffnens, Stempeln am gemeinsamen Tablet mit PIN, Personalfragebogen.] Die Eingabe erfolgt durch mich selbst; Vorgesetzte können Korrekturen vornehmen. Sie werden protokolliert; wer wann was geändert hat, steht in meiner Datenauskunft.
+Erfasst werden je Arbeitstag: Beginn und Ende der Arbeitszeit, Pausen, Dauer, Art der Zeit (Arbeit, Reisezeit, Rufbereitschaft), Arbeitsort (Büro, Telearbeit, Außendienst oder ein benannter Ort), Projekt-/Kostenstellenzuordnung, freiwillige Notizen sowie Abwesenheiten (Urlaub, Zeitausgleich, Krankenstand ohne Diagnose, Pflegefreistellung, Sonderurlaub, Fortbildung, unbezahlt). [Falls verwendet: Dienstplan mit Verfügbarkeiten, Anfragen zum Einspringen und Wünschen, eine Schicht abzugeben, Mitteilungen mit Lesebestätigung, Lohnzettel und Dokumente mit Zeitpunkt des ersten Öffnens, Stempeln am gemeinsamen Tablet mit PIN, Personalfragebogen.] Die Eingabe erfolgt durch mich selbst; Vorgesetzte können Korrekturen vornehmen. Sie werden protokolliert; wer wann was geändert hat, steht in meiner Datenauskunft.
 
 **Nicht erfasst werden:** Standort-/GPS-Daten, Screenshots, Tastatur- oder Mausaktivität, genutzte Programme oder Webseiten, biometrische Merkmale, Inhalte meiner Arbeit, Telefonate oder Kamerabilder.
 
@@ -102,7 +102,7 @@ gemäß **§ 96 Abs 1 Z 3 ArbVG** (Kontrollmaßnahmen, die die Menschenwürde be
    d) Abwesenheiten: Urlaub, Zeitausgleich, Krankenstand (nur Tatsache und Dauer, keine Diagnose), Pflegefreistellung, Sonderurlaub, Fortbildung, unbezahlte Freistellung;
    e) Monatsabschluss-Bestätigung (Zeitpunkt, IP-Adresse);
    f) Anmeldeprotokolle (Zeitpunkt, IP-Adresse, Browser) und technische Protokolle;
-   g) [falls verwendet] Dienstplan, Verfügbarkeiten ohne Angabe von Gründen und Anfragen zum Einspringen;
+   g) [falls verwendet] Dienstplan, Verfügbarkeiten ohne Angabe von Gründen, Anfragen zum Einspringen und Wünsche, eine Schicht abzugeben;
    h) [falls verwendet] Mitteilungen und Zeitpunkt der Lesebestätigung; Lohnzettel und Dokumente mit Zeitpunkt des ersten Öffnens;
    i) [falls verwendet] Personalfragebogen samt Unterlagen, Kostensatz je Stunde (nur für Admin und Inhaber sichtbar).
 (2) **Nicht erfasst werden** und dürfen auch künftig ohne Änderung dieser Vereinbarung nicht erfasst werden: Standort- oder Bewegungsdaten (GPS, WLAN, Funkzelle), Screenshots, Tastatur-/Mausaktivität, Nutzung von Programmen oder Webseiten, biometrische Daten, Inhalte der Arbeit, Kamera- oder Mikrofonaufnahmen, Diagnosen.
@@ -138,7 +138,7 @@ gemäß **§ 96 Abs 1 Z 3 ArbVG** (Kontrollmaßnahmen, die die Menschenwürde be
 
 ### § 9 Speicherdauer und Löschung
 
-(1) Arbeitszeitaufzeichnungen, Abwesenheiten, Vertragsdaten, Monatsabschlüsse und das zugehörige Änderungsprotokoll werden 7 Jahre ab Ende des jeweiligen Kalenderjahres aufbewahrt (§ 132 BAO) und danach gelöscht oder anonymisiert. Anmeldeprotokolle werden nach 90 Tagen, Einmalcodes nach 24 Stunden, Anfragen zum Einspringen nach 90 Tagen, Mitteilungen nach 3 Jahren, Sicherungskopien nach 30 Tagen gelöscht.
+(1) Arbeitszeitaufzeichnungen, Abwesenheiten, Vertragsdaten, Monatsabschlüsse und das zugehörige Änderungsprotokoll werden 7 Jahre ab Ende des jeweiligen Kalenderjahres aufbewahrt (§ 132 BAO) und danach gelöscht oder anonymisiert. Anmeldeprotokolle werden nach 90 Tagen, Einmalcodes nach 24 Stunden, Anfragen zum Einspringen und Wünsche, eine Schicht abzugeben, nach 90 Tagen, Mitteilungen nach 3 Jahren, Sicherungskopien nach 30 Tagen gelöscht.
 (2) Bei Austritt sperrt der Arbeitgeber das Konto am letzten Arbeitstag. Details regelt das Lösch- und Aufbewahrungskonzept (Anlage 3).
 (3) Der Betriebsrat erhält jährlich eine Bestätigung über den durchgeführten Löschlauf.
 

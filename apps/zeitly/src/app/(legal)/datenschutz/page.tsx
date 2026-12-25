@@ -83,7 +83,7 @@ export default function DatenschutzPage() {
       <ul>
         <li>Arbeitszeitaufzeichnungen und Abrechnungsgrundlagen: 7 Jahre (§ 132 BAO), danach Löschung bzw. Anonymisierung.</li>
         {signupOpen() && <li>Registrierung einer Firma (Firmenname, Name, E-Mail-Adresse, Internetadresse des Anschlusses): 7 Tage. Mit dem Code aus der E-Mail werden daraus das Firmenkonto und der Zugang der Inhaber:in.</li>}
-        <li>Verfügbarkeiten: bis Sie sie entfernen, sonst 30 Tage nach dem letzten Tag, für den sie gelten. Anfragen zum Einspringen: 90 Tage. Mitteilungen und Lesebestätigungen: 3 Jahre.</li>
+        <li>Verfügbarkeiten: bis Sie sie entfernen, sonst 30 Tage nach dem letzten Tag, für den sie gelten. Anfragen zum Einspringen und Wünsche, eine Schicht abzugeben: 90 Tage. Mitteilungen und Lesebestätigungen: 3 Jahre.</li>
         <li>Lohnzettel: 7 Jahre ab Ende des Jahres, für das sie gelten. Andere bereitgestellte Dokumente: bis Ihr Betrieb sie löscht, spätestens mit der Löschung Ihrer übrigen Unterlagen.</li>
         <li>Anmeldecodes: 24 Stunden. Anmeldeprotokoll: 90 Tage. Sitzungen: 30 Tage ab der Anmeldung.</li>
         <li>Änderungsprotokoll: solange die zugehörigen Daten gespeichert sind. Backups: 30 Tage (verschlüsselt, EU).</li>

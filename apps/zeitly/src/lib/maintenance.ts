@@ -19,7 +19,7 @@ export const RETENTION = {
   importJobsDays: 365,
   deputiesDays: 90, // Vertretungen nach dem letzten Tag; wer wen vertreten hat, steht im Protokoll
   availabilityDays: 30, // Verfügbarkeiten nach dem letzten Tag, für den sie gelten
-  shiftOffersDays: 90, // Anfragen, ob jemand einspringt
+  shiftOffersDays: 90, // Anfragen, ob jemand einspringt, und Wünsche, eine Schicht abzugeben
   noticesDays: 3 * 365, // Mitteilungen und wer sie gelesen hat
   clientActionsDays: 90, // Kennungen übertragener Offline-Stempelungen
   recordsYears: 7, // § 132 BAO
@@ -57,6 +57,7 @@ export async function runHousekeeping(db: Db): Promise<HousekeepingResult> {
   await db.query(`delete from zt_client_actions where created_at < now() - ($1 || ' days')::interval`, [String(RETENTION.clientActionsDays)]);
   await db.query(`delete from zt_availability where date_to < current_date - $1::int`, [RETENTION.availabilityDays]);
   await db.query(`delete from zt_shift_offers where created_at < now() - ($1 || ' days')::interval and offered->>'date' < current_date::text`, [String(RETENTION.shiftOffersDays)]);
+  await db.query(`delete from zt_shift_handovers where created_at < now() - ($1 || ' days')::interval and offered->>'date' < current_date::text`, [String(RETENTION.shiftOffersDays)]);
   await db.query(`delete from zt_deputies where date_to < current_date - $1::int`, [RETENTION.deputiesDays]);
   await db.query(`delete from zt_notices where created_at < now() - ($1 || ' days')::interval`, [String(RETENTION.noticesDays)]);
   let autoAdopted = 0;
@@ -228,6 +229,7 @@ async function purgePerson(c: DbClient, p: Person): Promise<PurgeCounts> {
   await c.query(`delete from zt_availability where user_id = $1`, [p.id]);
   await c.query(`delete from zt_notice_recipients where user_id = $1`, [p.id]);
   await c.query(`delete from zt_shift_offers where user_id = $1 or offered->>'userId' = $1::text`, [p.id]);
+  await c.query(`delete from zt_shift_handovers where user_id = $1`, [p.id]);
   // an address may meanwhile belong to somebody else
   await c.query(`delete from zt_mail_log m where org_id = $1 and lower(to_email) = any($2::text[]) and not exists (select 1 from zt_users u where u.org_id = $1 and u.email = lower(m.to_email) and u.id <> $3 and u.deleted_at is null)`, [p.org_id, emails, p.id]);
   await c.query(`update zt_time_entries set note = null where user_id = $1 and note is not null`, [p.id]);

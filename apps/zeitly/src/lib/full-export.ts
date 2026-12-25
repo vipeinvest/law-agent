@@ -33,6 +33,7 @@ const PERSON_TABLES: Array<{ table: string; key?: string; whole?: boolean; only?
   { table: 'zt_shifts', only: `status = 'published'` },
   { table: 'zt_availability' },
   { table: 'zt_shift_offers', whole: true }, // names who dropped out
+  { table: 'zt_shift_handovers' },
   { table: 'zt_notice_recipients' },
   { table: 'zt_documents' },
   { table: 'zt_files' },

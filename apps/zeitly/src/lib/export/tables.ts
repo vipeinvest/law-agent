@@ -90,6 +90,15 @@ export function personTables(db: DbClient, org: OrgRow, projects: ProjectRow[], 
         ),
     },
     {
+      name: 'Schichten abzugeben',
+      head: ['Gemeldet am', 'Schicht', 'Stand', 'Beendet'],
+      rows: (ids) =>
+        all(
+          db.query<{ user_id: string; created_at: string; status: string; answered_at: string | null; date: string; start: string; end: string }>(`select user_id, created_at, status, answered_at, offered->>'date' as date, offered->>'start' as start, offered->>'end' as "end" from zt_shift_handovers where org_id = $1 and user_id = any($2::uuid[]) order by created_at`, [org.id, ids]),
+          (w) => [at(w.created_at), `${fmtDate(w.date)} ${w.start}–${w.end}`, { open: 'offen', withdrawn: 'zurückgezogen', declined: 'abgelehnt', done: 'abgegeben' }[w.status] ?? w.status, at(w.answered_at)],
+        ),
+    },
+    {
       name: 'Mitteilungen',
       head: ['Gesendet', 'Betreff', 'Text', 'Gelesen'],
       rows: (ids) =>

@@ -11,7 +11,9 @@ import { PlacesForm } from './PlacesForm';
 import { AccessForm } from './AccessForm';
 import { RemindForm } from './RemindForm';
 import { TeamRosterForm } from './TeamRosterForm';
+import { HandoverForm } from './HandoverForm';
 import { teamRosterOf } from '@/lib/team-roster';
+import { handoverOf } from '@/lib/handover-mode';
 import { remindsByItself } from '@/lib/reminders';
 import { accessDays } from '@/lib/access';
 import { orgPlaces } from '@/lib/places';
@@ -40,6 +42,11 @@ export default async function SettingsPage() {
       <div className="mt-6 scroll-mt-20" id="dienstplan">
         <Card title="Dienstplan in der App">
           <TeamRosterForm scope={teamRosterOf(s.org)} />
+        </Card>
+      </div>
+      <div className="mt-6 scroll-mt-20" id="abgeben">
+        <Card title="Schicht abgeben">
+          <HandoverForm mode={handoverOf(s.org)} />
         </Card>
       </div>
       <div className="mt-6 scroll-mt-20" id="zugang">

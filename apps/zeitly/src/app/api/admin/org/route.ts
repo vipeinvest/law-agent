@@ -7,6 +7,8 @@ import { clockTime } from '@/domain/fields';
 import { plainName } from '@/lib/signup';
 import type { OrgRow } from '@/lib/org';
 import { TEAM_ROSTER } from '@/lib/team-roster';
+import { applyHandoverMode } from '@/lib/handover';
+import { HANDOVER } from '@/lib/handover-mode';
 
 export const dynamic = 'force-dynamic';
 
@@ -70,6 +72,8 @@ const schema = z.object({
   autoRemind: z.boolean().optional(),
   /** Whose published shifts employees see. */
   teamRoster: z.enum(TEAM_ROSTER).optional(),
+  /** Whether employees can say that they would like to give away a shift. */
+  shiftHandover: z.enum(HANDOVER).optional(),
   /** Wochenbudget Personalkosten in EUR (Dienstplan); null löscht das Budget. */
   laborBudgetWeekly: z.number().min(0).max(10_000_000).nullable().optional(),
 });
@@ -92,13 +96,14 @@ export const PATCH = handler(async (req) => {
     }
   }
   // only what changes is written: other settings can be saved at the same moment
-  const settings = { ...(b.rules || {}), ...(b.payrollCodes ? { payrollCodes: b.payrollCodes } : {}), ...(b.accessAfterLeaving !== undefined ? { accessAfterLeaving: b.accessAfterLeaving } : {}), ...(b.autoRemind !== undefined ? { autoRemind: b.autoRemind } : {}), ...(b.teamRoster !== undefined ? { teamRoster: b.teamRoster } : {}), ...(b.startHidden !== undefined ? { startHidden: b.startHidden } : {}), ...(b.laborBudgetWeekly !== undefined ? { laborBudgetWeekly: b.laborBudgetWeekly } : {}) };
+  const settings = { ...(b.rules || {}), ...(b.payrollCodes ? { payrollCodes: b.payrollCodes } : {}), ...(b.accessAfterLeaving !== undefined ? { accessAfterLeaving: b.accessAfterLeaving } : {}), ...(b.autoRemind !== undefined ? { autoRemind: b.autoRemind } : {}), ...(b.teamRoster !== undefined ? { teamRoster: b.teamRoster } : {}), ...(b.shiftHandover !== undefined ? { shiftHandover: b.shiftHandover } : {}), ...(b.startHidden !== undefined ? { startHidden: b.startHidden } : {}), ...(b.laborBudgetWeekly !== undefined ? { laborBudgetWeekly: b.laborBudgetWeekly } : {}) };
   const theme = b.theme ?? {};
   const { rows } = await db.query<OrgRow>(
     `update zt_orgs set name = coalesce($2, name), legal_name = case when $3::boolean then $4 else legal_name end, address = case when $5::boolean then $6 else address end, uid_number = case when $7::boolean then $8 else uid_number end,
        contact_email = case when $9::boolean then $10 else contact_email end, payroll_email = case when $11::boolean then $12 else payroll_email end, time_zone = coalesce($13, time_zone), settings = coalesce(settings, '{}'::jsonb) || $14::jsonb, theme = coalesce(theme, '{}'::jsonb) || $15::jsonb, updated_at = now() where id = $1 returning *`,
     [s.org.id, b.name ?? null, b.legalName !== undefined, b.legalName ?? null, b.address !== undefined, b.address ?? null, b.uidNumber !== undefined, b.uidNumber ?? null, b.contactEmail !== undefined, b.contactEmail ?? null, b.payrollEmail !== undefined, b.payrollEmail ?? null, b.timeZone ?? null, JSON.stringify(settings), JSON.stringify(theme)],
   );
+  if (b.shiftHandover !== undefined) await applyHandoverMode(db, s.org.id, b.shiftHandover);
   await audit(db, { id: s.user.id, email: s.user.email, ip: clientIp() }, s.org.id, 'org.update', 'org', s.org.id, { ...org, theme: { ...org.theme, logoDataUrl: org.theme?.logoDataUrl ? '[logo]' : null } }, { ...b, theme: b.theme ? { ...b.theme, logoDataUrl: b.theme.logoDataUrl ? '[logo]' : b.theme.logoDataUrl } : undefined });
   return json({ org: rows[0] });
 });

@@ -11,6 +11,7 @@ import { audit, type AuditActor } from './audit';
 import { hasRole, type Session } from './auth';
 import { listAvailability } from './availability';
 import { env } from './env';
+import { handoverOf } from './handover-mode';
 import { ABSENCE_LABELS, availabilityText, fmtDate, fmtDateLong, placeLabel } from './format';
 import { inTx, lockedMonths, lockUsers } from './locks';
 import { mailTo } from './mail';
@@ -52,10 +53,12 @@ export interface Candidate {
   /** The manager who is looking. */
   self: boolean;
   offer: 'open' | 'declined' | null;
+  /** The open offer comes from the colleague's wish, not from whoever plans. */
+  fromWish: boolean;
 }
 
 /** Everything about these people around the shift that the judgement needs, read once for all. */
-async function surroundings(db: DbClient, org: OrgRow, people: UserRow[], sh: ShiftRow, atOnce: boolean) {
+export async function surroundings(db: DbClient, org: OrgRow, people: UserRow[], sh: ShiftRow, atOnce: boolean) {
   const monday = weekStart(sh.date);
   // three weeks before, as in the check of the plan: a rest across Sunday may already belong to an earlier week
   const [from, to] = [addDays(monday, -21), addDays(monday, 13)];
@@ -87,7 +90,7 @@ type Surroundings = Awaited<ReturnType<typeof surroundings>>;
 
 const iso = (t: string) => new Date(t).toISOString();
 const planEntry = (x: ShiftRow, userId: string, tz: string): TimeEntry => ({ id: `plan-${x.id}`, userId, date: x.date, ...shiftTimes(x, tz), breakMinutes: x.break_minutes, durationMinutes: null, type: 'work', location: x.location, projectId: x.project_id, note: null, source: 'plan', status: 'open' });
-const offOn = (absences: AbsenceRow[], userId: string, date: string) => absences.find((a) => a.user_id === userId && a.date_from <= date && a.date_to >= date && a.status === 'approved' && !a.half_day);
+export const offOn = (absences: AbsenceRow[], userId: string, date: string) => absences.find((a) => a.user_id === userId && a.date_from <= date && a.date_to >= date && a.status === 'approved' && !a.half_day);
 
 /** What the person has worked and will work in these weeks: bookings, and the plan where nothing is booked yet. */
 function workOf(org: OrgRow, u: UserRow, at: Surroundings): TimeEntry[] {
@@ -135,7 +138,7 @@ function findings(org: OrgRow, u: UserRow, work: TimeEntry[], sh: ShiftRow, abse
 const netOf = (e: TimeEntry) => Math.max(0, e.startAt && e.endAt ? minutesBetween(e.startAt, e.endAt) - e.breakMinutes : (e.durationMinutes ?? 0));
 
 /** Whether this person may and can take the shift. The law decides about `no`, the person's own wishes never do. */
-function judge(org: OrgRow, u: UserRow, sh: ShiftRow, at: Surroundings): Omit<Candidate, 'otherDepartment' | 'hasEmail' | 'offer' | 'self'> {
+export function judge(org: OrgRow, u: UserRow, sh: ShiftRow, at: Surroundings): Omit<Candidate, 'otherDepartment' | 'hasEmail' | 'offer' | 'fromWish' | 'self'> {
   const tz = org.time_zone;
   const emp = userEmployment(u, orgRules(org));
   const extra = planEntry(sh, u.id, tz);
@@ -176,7 +179,7 @@ function judge(org: OrgRow, u: UserRow, sh: ShiftRow, at: Surroundings): Omit<Ca
   return { userId: u.id, name: u.name, fit: no.length ? 'no' : ask.length ? 'ask' : 'ok', reasons: no.length ? no : ask, wants: wishes.yes.length > 0, knowsPlace: at.there.has(u.id), weekMinutes: week + netOf(extra), contractMinutes: contractOn(emp, sh.date).weeklyMinutes };
 }
 
-const isEmployed = (org: OrgRow, u: UserRow, date: string) => {
+export const isEmployed = (org: OrgRow, u: UserRow, date: string) => {
   const emp = userEmployment(u, orgRules(org));
   return u.active && (emp.startDate ?? '') <= date && (emp.endDate ?? '9999') >= date;
 };
@@ -207,7 +210,7 @@ const anyShift = async (db: DbClient, orgId: string, id: string): Promise<ShiftR
 async function unchangedShift(c: DbClient, orgId: string, found: ShiftRow, seen: string): Promise<ShiftRow> {
   const sh = await anyShift(c, orgId, found.id);
   if (!sh || sh.removed) throw new ApiError(404, GONE);
-  if (seenAs(sh) !== seen) throw new ApiError(409, CHANGED);
+  if (!(await isAsSeen(c, sh, seen))) throw new ApiError(409, CHANGED);
   return sh;
 }
 
@@ -220,18 +223,25 @@ interface OfferRow {
   status: 'open' | 'accepted' | 'declined' | 'withdrawn';
   created_by: string | null;
   created_at: string;
+  /** Put by the wish of the person who has the shift; null: by whoever plans. */
+  handover_id: string | null;
 }
-const offersOf = async (db: DbClient, orgId: string, shiftIds: string[]) => (await db.query<OfferRow>(`select * from zt_shift_offers where org_id = $1 and shift_id = any($2::uuid[]) and status in ('open','declined') order by created_at`, [orgId, shiftIds])).rows;
+export const offersOf = async (db: DbClient, orgId: string, shiftIds: string[]) => (await db.query<OfferRow>(`select * from zt_shift_offers where org_id = $1 and shift_id = any($2::uuid[]) and status in ('open','declined') order by created_at`, [orgId, shiftIds])).rows;
 /** An offer is only good for the shift as it was offered, and until it begins. */
-const stillOffered = (o: Pick<OfferRow, 'offered'>, sh: ShiftRow) => !sh.removed && sameVersion(o.offered, shiftVersion(sh));
-const seenAs = (sh: ShiftRow) => JSON.stringify([shiftVersion(sh), !!knownVersion(sh)]);
+export const stillOffered = (o: Pick<OfferRow, 'offered'>, sh: ShiftRow) => !sh.removed && sameVersion(o.offered, shiftVersion(sh));
+/** `wish`: shown as a shift the person would like to give away. */
+export const seenAs = (sh: ShiftRow, wish: boolean) => JSON.stringify([shiftVersion(sh), !!knownVersion(sh), wish]);
+/** Not once the person has taken back the wish that was shown; a wish that came in since changes nothing. */
+async function isAsSeen(db: DbClient, sh: ShiftRow, seen: string): Promise<boolean> {
+  return seen === seenAs(sh, false) || (seen === seenAs(sh, true) && (await isOffered(db, sh)));
+}
 const begins = (sh: ShiftRow, org: OrgRow) => new Date(shiftTimes(sh, org.time_zone).startAt).getTime();
 const isOver = (sh: ShiftRow, org: OrgRow) => new Date(shiftTimes(sh, org.time_zone).endAt).getTime() <= Date.now();
 
 export interface Replacement {
   /** The shift as it is shown; giving it away or asking for it is refused once it has changed. */
   seen: string;
-  shift: { id: string; date: string; start: string; end: string; breakMinutes: number; location: EntryLocation; note: string | null; /** null: nobody has it yet */ person: string | null; /** why the person cannot come, if that is known */ away: string | null; /** employees know this shift, so a change is told at once */ known: boolean; started: boolean; over: boolean; /** what the law says about the shift itself, whoever works it */ problems: string[] };
+  shift: { id: string; date: string; start: string; end: string; breakMinutes: number; location: EntryLocation; note: string | null; /** null: nobody has it yet */ person: string | null; /** why the person cannot come, if that is known */ away: string | null; /** the person would like to give it away */ wish: boolean; /** employees know this shift, so a change is told at once */ known: boolean; started: boolean; over: boolean; /** what the law says about the shift itself, whoever works it */ problems: string[] };
   candidates: Candidate[];
 }
 
@@ -244,7 +254,7 @@ export async function findReplacement(db: DbClient, s: Session, id: string): Pro
   const departments = department ? await listDepartments(db, s.org.id) : [];
   const candidates = people.map((u): Candidate => {
     const last = offers.filter((o) => o.user_id === u.id).at(-1);
-    return { ...judge(s.org, u, sh, at), otherDepartment: departments.find((d) => d.id === u.department_id && d.id !== department)?.name ?? null, hasEmail: !!u.email, self: u.id === s.user.id, offer: last ? (last.status as 'open' | 'declined') : null };
+    return { ...judge(s.org, u, sh, at), otherDepartment: departments.find((d) => d.id === u.department_id && d.id !== department)?.name ?? null, hasEmail: !!u.email, self: u.id === s.user.id, offer: last ? (last.status as 'open' | 'declined') : null, fromWish: last?.status === 'open' && !!last.handover_id };
   });
   const rank = { ok: 0, ask: 1, no: 2 };
   const elsewhere = new Set(people.filter((u) => department && u.department_id !== department).map((u) => u.id));
@@ -252,8 +262,15 @@ export async function findReplacement(db: DbClient, s: Session, id: string): Pro
   candidates.sort((a, b) => rank[a.fit] - rank[b.fit] || Number(elsewhere.has(a.userId)) - Number(elsewhere.has(b.userId)) || Number(b.wants) - Number(a.wants) || Number(b.knowsPlace) - Number(a.knowsPlace) || free(b) - free(a) || a.name.localeCompare(b.name, 'de'));
   const anybody = owner ? { ...owner, employment: { ...owner.employment, birthDate: null } } : { ...s.user, employment: {} };
   const problems = findings(s.org, anybody, [planEntry(sh, anybody.id, s.org.time_zone)], sh, []).map((v) => `${v.message} (${v.legalRef})`);
-  return { seen: seenAs(sh), shift: { id: sh.id, date: sh.date, start: sh.start_time, end: sh.end_time, breakMinutes: sh.break_minutes, location: sh.location, note: sh.note, person: owner?.name ?? null, away: owner && (await awayText(db, s.org, owner, sh.date)), known: !!knownVersion(sh), started: begins(sh, s.org) <= Date.now(), over: isOver(sh, s.org), problems }, candidates };
+  const wish = await isOffered(db, sh);
+  return { seen: seenAs(sh, wish), shift: { id: sh.id, date: sh.date, start: sh.start_time, end: sh.end_time, breakMinutes: sh.break_minutes, location: sh.location, note: sh.note, person: owner?.name ?? null, away: owner && (await awayText(db, s.org, owner, sh.date)), wish, known: !!knownVersion(sh), started: begins(sh, s.org) <= Date.now(), over: isOver(sh, s.org), problems }, candidates };
 }
+
+/** The person who has the shift would like to give it away, and it is still the shift they meant. */
+const isOffered = async (db: DbClient, sh: ShiftRow): Promise<boolean> =>
+  (await db.query<{ offered: ShiftVersion }>(`select offered from zt_shift_handovers where shift_id = $1 and status = 'open'`, [sh.id])).rows.some((w) => sameTimes(w.offered, shiftVersion(sh)));
+/** The same person at the same time: another note or place does not change that they would like to give it away. */
+export const sameTimes = (a: ShiftVersion, b: ShiftVersion) => a.userId === b.userId && a.date === b.date && a.start === b.start && a.end === b.end;
 
 async function awayText(db: DbClient, org: OrgRow, u: UserRow, date: string): Promise<string | null> {
   const off = offOn(await listOrgAbsences(db, org.id, date, date, 'approved'), u.id, date);
@@ -291,6 +308,7 @@ async function giveShift(c: DbClient, s: Session, actor: AuditActor, sh: ShiftRo
   const { rows } = await c.query<ShiftRow>(`update zt_shifts set user_id = $3, status = $4, published = null, adopted_entry_id = null, department_id = null, updated_at = now() where org_id = $1 and id = $2 returning *`, [s.org.id, sh.id, to.id, tell ? 'published' : 'draft']);
   await audit(c, actor, s.org.id, action, 'shift', sh.id, sh, rows[0]);
   await c.query(`update zt_shift_offers set status = 'withdrawn', answered_at = now() where shift_id = $1 and status = 'open'`, [sh.id]);
+  await c.query(`update zt_shift_handovers set status = 'done', answered_at = now() where shift_id = $1 and status = 'open'`, [sh.id]);
   return { before, after: tell ? await knownPlan(c, s.org, sh, people) : [] };
 }
 
@@ -325,7 +343,7 @@ export interface AssignResult {
 /** The manager gives the shift to somebody, e.g. after a call. When employees know the shift already, both sides hear at once. */
 export async function assignShift(db: DbClient, s: Session, actor: AuditActor, id: string, userId: string, seen: string): Promise<AssignResult> {
   const { sh: found } = await plannedShift(db, s, id);
-  if (seenAs(found) !== seen) throw new ApiError(409, CHANGED);
+  if (!(await isAsSeen(db, found, seen))) throw new ApiError(409, CHANGED);
   if (found.user_id === userId) throw new ApiError(409, 'Diese Person ist schon eingeteilt.');
   const to = (await plannedPeople(db, s)).find((u) => u.id === userId && isEmployed(s.org, u, found.date));
   if (!to) throw new ApiError(404, 'Mitarbeiter nicht gefunden.');
@@ -350,7 +368,7 @@ export interface AskResult {
 /** Asks several people at once by mail and in the app; the first who agrees has the shift. */
 export async function askForShift(db: DbClient, s: Session, actor: AuditActor, id: string, userIds: string[], seen: string): Promise<AskResult> {
   const { sh: found } = await plannedShift(db, s, id);
-  if (seenAs(found) !== seen) throw new ApiError(409, CHANGED);
+  if (!(await isAsSeen(db, found, seen))) throw new ApiError(409, CHANGED);
   const people = (await plannedPeople(db, s)).filter((u) => userIds.includes(u.id) && u.id !== found.user_id && isEmployed(s.org, u, found.date));
   if (people.length !== new Set(userIds).size) throw new ApiError(404, 'Mitarbeiter nicht gefunden.');
   const left: string[] = [];
@@ -358,35 +376,72 @@ export async function askForShift(db: DbClient, s: Session, actor: AuditActor, i
     await lockAround(c, s.org.id, found);
     const sh = await unchangedShift(c, s.org.id, found, seen);
     if (begins(sh, s.org) <= Date.now()) throw new ApiError(409, STARTED);
-    const open = (await offersOf(c, s.org.id, [sh.id])).filter((o) => o.status === 'open');
-    const stale = open.filter((o) => !stillOffered(o, sh)).map((o) => o.id);
-    if (stale.length) await c.query(`update zt_shift_offers set status = 'withdrawn', answered_at = now() where id = any($1::uuid[])`, [stale]);
     const at = await surroundings(c, s.org, people, sh, true);
-    const asked: Array<{ u: UserRow; offer: string }> = [];
-    for (const u of people) {
+    const can = people.filter((u) => {
       const { fit, reasons } = judge(s.org, u, sh, at);
       if (!u.email) left.push(`${u.name}: keine E-Mail-Adresse, bitte anrufen`);
       else if (fit === 'no') left.push(`${u.name}: ${reasons.join('; ')}`);
-      else if (!open.some((o) => o.user_id === u.id && !stale.includes(o.id))) {
-        const { rows } = await c.query<{ id: string }>(`insert into zt_shift_offers (org_id, shift_id, user_id, offered, created_by) values ($1,$2,$3,$4,$5) returning id`, [s.org.id, sh.id, u.id, JSON.stringify(shiftVersion(sh)), s.user.id]);
-        asked.push({ u, offer: rows[0].id });
-      }
-    }
+      return u.email && fit !== 'no';
+    });
+    const asked = await offerTo(c, s, sh, can, null);
     if (asked.length) await audit(c, actor, s.org.id, 'shift.ask', 'shift', sh.id, null, { date: sh.date, users: asked.map((a) => a.u.id) });
     return { sh, asked };
   });
-  const names: string[] = [];
-  const title = sh.user_id ? 'Kannst du einspringen?' : 'Kannst du diese Schicht übernehmen?';
-  for (const { u, offer } of asked) {
-    const text = `Hallo ${u.name.split(' ')[0]},\n\n${title.replace(/^K/, 'k')}\n\n${shiftText(sh)}\n\nWer zuerst zusagt, bekommt die Schicht. Du entscheidest frei, ein Nein ist in Ordnung.\n\nZusagen oder absagen: ${env.appUrl}/app?schicht=${offer}`;
-    const sent = await mailTo(s.org, u.email!, `${title} ${fmtDate(sh.date, { weekday: true, year: false })} ${sh.start_time}–${sh.end_time}`, title, text, 'shift_offer');
-    if (sent) names.push(u.name);
-    else left.push(`${u.name}: Die E-Mail konnte nicht gesendet werden, die Anfrage steht nur in der App`);
-  }
-  return { asked: names, left };
+  const failed = await mailOffers(s.org, sh, asked);
+  left.push(...failed.map((a) => `${a.u.name}: Die E-Mail konnte nicht gesendet werden, die Anfrage steht nur in der App`));
+  return { asked: asked.filter((a) => !failed.includes(a)).map((a) => a.u.name), left };
 }
 
-const shiftText = (x: ShiftRow | ShiftVersion) => {
+type Asked = Array<{ u: UserRow; offer: string; /** they have the question already */ again: boolean }>;
+/**
+ * Puts the question to these people; whoever has it already gets no second one. `handover` is the wish it comes from;
+ * null: whoever plans asks, and stands behind it from then on. Call it while the shift's person is locked.
+ */
+export async function offerTo(c: DbClient, s: Session, sh: ShiftRow, people: UserRow[], handover: string | null): Promise<Asked> {
+  const open = (await offersOf(c, s.org.id, [sh.id])).filter((o) => o.status === 'open');
+  const stale = open.filter((o) => !stillOffered(o, sh)).map((o) => o.id);
+  if (stale.length) await c.query(`update zt_shift_offers set status = 'withdrawn', answered_at = now() where id = any($1::uuid[])`, [stale]);
+  const asked: Asked = [];
+  for (const u of people) {
+    const has = open.find((o) => o.user_id === u.id && !stale.includes(o.id));
+    if (has && (handover || !has.handover_id)) continue;
+    const { rows } = has
+      ? await c.query<{ id: string }>(`update zt_shift_offers set handover_id = null, created_by = $2 where id = $1 returning id`, [has.id, s.user.id])
+      : await c.query<{ id: string }>(`insert into zt_shift_offers (org_id, shift_id, user_id, offered, created_by, handover_id) values ($1,$2,$3,$4,$5,$6) returning id`, [s.org.id, sh.id, u.id, JSON.stringify(shiftVersion(sh)), s.user.id, handover]);
+    asked.push({ u, offer: rows[0].id, again: !!has });
+  }
+  return asked;
+}
+
+/** Returns those the mail could not be sent to. */
+export async function mailOffers(org: OrgRow, sh: ShiftRow, asked: Asked): Promise<Asked> {
+  const failed: Asked = [];
+  const title = sh.user_id ? 'Kannst du einspringen?' : 'Kannst du diese Schicht übernehmen?';
+  for (const a of asked.filter((x) => !x.again)) {
+    const text = `Hallo ${a.u.name.split(' ')[0]},\n\n${title.replace(/^K/, 'k')}\n\n${shiftText(sh)}\n\nWer zuerst zusagt, bekommt die Schicht. Du entscheidest frei, ein Nein ist in Ordnung.\n\nZusagen oder absagen: ${env.appUrl}/app?schicht=${a.offer}`;
+    if (!(await mailTo(org, a.u.email!, `${title} ${fmtDate(sh.date, { weekday: true, year: false })} ${sh.start_time}–${sh.end_time}`, title, text, 'shift_offer'))) failed.push(a);
+  }
+  return failed;
+}
+
+/**
+ * Whether somebody can be asked, and can agree, without anybody who plans having a look: nothing speaks against it, they
+ * have no day off in that week, and the week stays within their contract, public holidays counted as worked.
+ */
+export function fitsByItself(org: OrgRow, u: UserRow, sh: ShiftRow, at: Surroundings, j = judge(org, u, sh, at)): boolean {
+  const monday = weekStart(sh.date);
+  const sunday = addDays(monday, 6);
+  if (j.fit !== 'ok' || at.absences.some((a) => a.user_id === u.id && a.date_from <= sunday && a.date_to >= monday)) return false;
+  const rules = orgRules(org);
+  const months = [...new Set([monday, sunday].map((d) => d.slice(0, 7)))];
+  const entries = workOf(org, u, at);
+  const holidays = months
+    .flatMap((ym) => evaluatePeriod({ userId: u.id, year: Number(ym.slice(0, 4)), month: Number(ym.slice(5, 7)), rules, employment: userEmployment(u, rules), entries, absences: [], balanceStartMinutes: 0, now: '2100-01-01T00:00:00Z' }).days)
+    .reduce((sum, d) => sum + (d.date >= monday && d.date <= sunday ? d.creditMinutes : 0), 0);
+  return j.weekMinutes + holidays <= j.contractMinutes;
+}
+
+export const shiftText = (x: ShiftRow | ShiftVersion) => {
   const v = 'user_id' in x ? shiftVersion(x) : x;
   return `${fmtDateLong(v.date)}, ${v.start}–${v.end}\nPause ${v.breakMinutes} min · ${placeLabel(v.location)}${v.note ? `\n${v.note}` : ''}`;
 };
@@ -420,17 +475,21 @@ export async function answerOffer(db: DbClient, s: Session, actor: AuditActor, i
     if (!yes) {
       await c.query(`update zt_shift_offers set status = 'declined', answered_at = now() where id = $1 and status = 'open'`, [id]);
       const left = (await offersOf(c, s.org.id, [sh.id])).filter((o) => o.status === 'open' && stillOffered(o, sh));
-      return { sh, change: null, last: now.status === 'open' && !left.length };
+      return { sh, asker: askerOf(now), change: null, last: now.status === 'open' && !left.length };
     }
     if (now.status === 'declined') throw new ApiError(409, 'Du hast schon abgesagt. Wenn du doch kannst, melde dich bitte bei deiner Führungskraft.');
     await assertOpen(c, s, sh, s.user.id);
-    if (!isEmployed(s.org, s.user, sh.date) || judge(s.org, s.user, sh, await surroundings(c, s.org, [s.user], sh, true)).fit === 'no') throw new ApiError(409, 'Die Schicht passt nicht mehr zu deinen Zeiten. Bitte melde dich bei deiner Führungskraft.');
+    // from the colleague's wish: nobody who plans has had a look, so it must fit as well as when it was asked
+    if (now.handover_id && handoverOf(s.org) !== 'team') throw taken();
+    const at = await surroundings(c, s.org, [s.user], sh, true);
+    const j = judge(s.org, s.user, sh, at);
+    if (!isEmployed(s.org, s.user, sh.date) || j.fit === 'no' || (now.handover_id && !fitsByItself(s.org, s.user, sh, at, j))) throw new ApiError(409, 'Die Schicht passt nicht mehr zu deinen Zeiten. Bitte melde dich bei deiner Führungskraft.');
     if (!(await c.query(`update zt_shift_offers set status = 'accepted', answered_at = now() where id = $1 and status = 'open' returning id`, [id])).rows.length) throw taken();
-    return { sh, change: await giveShift(c, s, actor, sh, s.user, true, 'shift.offer_accept'), last: false };
+    return { sh, asker: askerOf(now), change: await giveShift(c, s, actor, sh, s.user, true, 'shift.offer_accept'), last: false };
   });
   if (result.change) await tellPlan(db, s, result.sh, result.change);
   if (result.change || result.last) {
-    const to = await askersOf(db, s, offer.created_by, result.sh);
+    const to = await askersOf(db, s, result.asker, result.sh);
     const link = `${env.appUrl}/admin/dienstplan?w=${weekStart(result.sh.date)}`;
     const text = yes ? `${s.user.name} übernimmt die Schicht:\n\n${shiftText(result.sh)}\n\nDer Dienstplan ist angepasst, die anderen Anfragen sind beendet.\n${link}` : `Für diese Schicht haben alle Gefragten abgesagt:\n\n${shiftText(result.sh)}\n\nWeitere Personen fragen: ${link}&ersatz=${result.sh.id}`;
     for (const email of to) await mailTo(s.org, email, yes ? `${s.user.name} springt ein: ${fmtDate(result.sh.date, { weekday: true, year: false })}` : `Noch kein Ersatz: ${fmtDate(result.sh.date, { weekday: true, year: false })}`, yes ? 'Die Schicht ist besetzt' : 'Alle haben abgesagt', text, 'shift_offer_answer');
@@ -438,6 +497,8 @@ export async function answerOffer(db: DbClient, s: Session, actor: AuditActor, i
   return { accepted: yes };
 }
 
+/** Null for a wish: then it is for whoever plans, not for the person who gives the shift away. */
+const askerOf = (o: OfferRow) => (o.handover_id ? null : o.created_by);
 /** Who hears how it went: whoever asked. When they are away or the shift is no longer theirs to plan, also who decides now. */
 async function askersOf(db: DbClient, s: Session, askedBy: string | null, sh: ShiftRow): Promise<string[]> {
   const [asker, owner] = [askedBy ? await getUser(db, s.org.id, askedBy) : null, sh.user_id ? await getUser(db, s.org.id, sh.user_id) : null];
