@@ -13,7 +13,7 @@ import { audit, type AuditActor } from './audit';
 import type { Session } from './auth';
 import { fmtDate, fmtDays } from './format';
 import { inTx, lockUsers } from './locks';
-import { mailNotice, seesNotices } from './notices';
+import { mailNotice, seesNotices, type Sender } from './notices';
 import { orgRules, userEmployment, type OrgRow, type UserRow } from './org';
 import { listOrgAbsences, toAbsence, visibleUsers, type AbsenceRow } from './repo';
 import { vacationYears, type VacationYear } from './vacation';
@@ -68,7 +68,7 @@ export async function vacationReminders(db: DbClient, orgId: string, userIds: st
 export const reminderPeople = async (db: DbClient, s: Session, department?: string | null) => (await visibleUsers(db, s.user)).filter((u) => u.active && u.id !== s.user.id && (!department || u.department_id === department));
 
 /** Whoever of these people has vacation left that can lapse. `accounts` are those of this year, when they are there already. */
-export async function oldVacation(db: DbClient, s: Session, people: UserRow[], accounts?: Map<string, VacationYear>): Promise<OldVacation[]> {
+export async function oldVacation(db: DbClient, s: { org: OrgRow }, people: UserRow[], accounts?: Map<string, VacationYear>): Promise<OldVacation[]> {
   const today = toISODate(new Date(), s.org.time_zone);
   const year = Number(today.slice(0, 4));
   const of = accounts ?? (await vacationYears(db, s.org, people, year, today));
@@ -133,16 +133,22 @@ export async function remindOfVacation(db: DbClient, s: Session, actor: AuditAct
   const ids = new Set(userIds);
   const people = (await reminderPeople(db, s)).filter((u) => ids.has(u.id));
   if (people.length !== ids.size) throw new ApiError(404, 'Eine ausgewählte Person gibt es nicht mehr oder sie gehört nicht zu deinem Team. Bitte die Seite neu laden.');
-  const today = toISODate(new Date(), s.org.time_zone);
+  return tellOfVacation(db, s.org, s.user.id, actor, people, { written });
+}
+
+/** The same for people somebody has chosen, or the app itself (`by` null); `wants` is asked again once nobody else can write to them. */
+export async function tellOfVacation(db: DbClient, org: OrgRow, by: string | null, actor: AuditActor, people: UserRow[], { written = false, wants }: { written?: boolean; wants?: (p: OldVacation) => boolean } = {}): Promise<RemindResult> {
+  const s = { org };
+  const today = toISODate(new Date(), org.time_zone);
   const year = Number(today.slice(0, 4));
   const german = await loadT('de');
   return inTx(db, async (c) => {
-    await lockUsers(c, [...ids]);
+    await lockUsers(c, people.map((u) => u.id));
     const old = new Map((await oldVacation(c, s, people)).map((p) => [p.id, p]));
     const out: RemindResult = { told: [], skipped: [], notices: [] };
     for (const u of people) {
       const p = old.get(u.id);
-      if (!p || (!written && !p.reachable)) {
+      if (!p || (!written && !p.reachable) || (wants && !wants(p))) {
         out.skipped.push(u.name);
         continue;
       }
@@ -161,7 +167,7 @@ export async function remindOfVacation(db: DbClient, s: Session, actor: AuditAct
       // the newest says how many days it is about now; the earlier ones stay on record
       await c.query(`update zt_notices n set withdrawn_at = now() from zt_notice_recipients r where r.notice_id = n.id and r.user_id = $2 and n.org_id = $1 and n.vacation_year is not null and n.withdrawn_at is null`, [s.org.id, u.id]);
       await c.query(`insert into zt_notices (id, org_id, title, body, audience, show_until, created_by, vacation_year, vacation_days, created_at, vacation_written, withdrawn_at) values ($1,$2,$3,$4,'1 ausgewählte Person',$5,$6,$7,$8,$9,$10,case when $10 then now() end)`, [
-        id, s.org.id, title, body, `${year}-12-31`, s.user.id, year, p.old, new Date().toISOString(), written,
+        id, s.org.id, title, body, `${year}-12-31`, by, year, p.old, new Date().toISOString(), written,
       ]);
       await c.query(`insert into zt_notice_recipients (notice_id, user_id, mail) values ($1,$2,$3)`, [id, u.id, u.email && !written ? 'open' : null]);
       await audit(c, actor, s.org.id, 'vacation.remind', 'vacation', id, null, { user_id: u.id, year, days: p.old, written });
@@ -171,6 +177,6 @@ export async function remindOfVacation(db: DbClient, s: Session, actor: AuditAct
   });
 }
 
-export async function mailReminders(db: Db, s: Session, notices: string[]): Promise<void> {
+export async function mailReminders(db: DbClient, s: Sender, notices: string[]): Promise<void> {
   for (const id of notices) await mailNotice(db, s, id);
 }

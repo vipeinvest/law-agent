@@ -71,6 +71,8 @@ const schema = z.object({
   accessAfterLeaving: z.number().int().min(0).max(366).nullable().optional(),
   /** People with open days or months get a mail by itself. */
   autoRemind: z.boolean().optional(),
+  /** Whoever has old vacation is asked to take it, by the app itself. */
+  autoVacation: z.boolean().optional(),
   /** Whose published shifts employees see. */
   teamRoster: z.enum(TEAM_ROSTER).optional(),
   /** Whether employees can say that they would like to give away a shift. */
@@ -104,7 +106,7 @@ export const PATCH = handler(async (req) => {
     }
   }
   // only what changes is written: other settings can be saved at the same moment
-  const settings = { ...(b.rules || {}), ...(b.payrollCodes ? { payrollCodes: b.payrollCodes } : {}), ...(b.accessAfterLeaving !== undefined ? { accessAfterLeaving: b.accessAfterLeaving } : {}), ...(b.autoRemind !== undefined ? { autoRemind: b.autoRemind } : {}), ...(b.holidayPayFrom !== undefined ? { holidayPayFrom: b.holidayPayFrom } : {}), ...(b.overtimeAccount !== undefined ? { overtimeAccount: b.overtimeAccount } : {}), ...(b.teamRoster !== undefined ? { teamRoster: b.teamRoster } : {}), ...(b.shiftHandover !== undefined ? { shiftHandover: b.shiftHandover } : {}), ...(b.startHidden !== undefined ? { startHidden: b.startHidden } : {}), ...(b.laborBudgetWeekly !== undefined ? { laborBudgetWeekly: b.laborBudgetWeekly } : {}) };
+  const settings = { ...(b.rules || {}), ...(b.payrollCodes ? { payrollCodes: b.payrollCodes } : {}), ...(b.accessAfterLeaving !== undefined ? { accessAfterLeaving: b.accessAfterLeaving } : {}), ...(b.autoRemind !== undefined ? { autoRemind: b.autoRemind } : {}), ...(b.autoVacation !== undefined ? { autoVacation: b.autoVacation } : {}), ...(b.holidayPayFrom !== undefined ? { holidayPayFrom: b.holidayPayFrom } : {}), ...(b.overtimeAccount !== undefined ? { overtimeAccount: b.overtimeAccount } : {}), ...(b.teamRoster !== undefined ? { teamRoster: b.teamRoster } : {}), ...(b.shiftHandover !== undefined ? { shiftHandover: b.shiftHandover } : {}), ...(b.startHidden !== undefined ? { startHidden: b.startHidden } : {}), ...(b.laborBudgetWeekly !== undefined ? { laborBudgetWeekly: b.laborBudgetWeekly } : {}) };
   const theme = b.theme ?? {};
   const { rows } = await db.query<OrgRow>(
     `update zt_orgs set name = coalesce($2, name), legal_name = case when $3::boolean then $4 else legal_name end, address = case when $5::boolean then $6 else address end, uid_number = case when $7::boolean then $8 else uid_number end,

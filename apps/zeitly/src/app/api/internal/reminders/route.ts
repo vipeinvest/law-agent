@@ -3,6 +3,7 @@ import { handler, json } from '@/lib/api';
 import { assertOperator } from '@/lib/cron-auth';
 import { mailExpiring } from '@/lib/qualification-mails';
 import { remindAll } from '@/lib/reminders';
+import { remindOldVacation } from '@/lib/vacation-auto';
 
 export const dynamic = 'force-dynamic';
 
@@ -10,9 +11,10 @@ export const dynamic = 'force-dynamic';
 export const POST = handler(async (req) => {
   assertOperator(req, 'CRON_SECRET');
   const db = await getDb();
-  // first, as it takes a moment; the other can take an hour
+  // the last one can take an hour; the one about vacation has much to do on two days of the year only
   const qualifications = await mailExpiring(db);
-  const result = { ...(await remindAll(db)), qualifications };
+  const vacation = await remindOldVacation(db);
+  const result = { ...(await remindAll(db)), qualifications, vacation };
   console.info('[reminders]', JSON.stringify(result));
   return json(result);
 });

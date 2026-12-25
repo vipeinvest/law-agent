@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createBench, nextHeadersMock, type Bench } from '../helpers/app';
 vi.mock('next/headers', () => nextHeadersMock());
 import * as absences from '@/app/api/absences/route';
@@ -12,6 +12,8 @@ import { getLastMails } from '@/lib/mail';
 import { runHousekeeping, runRetention } from '@/lib/maintenance';
 import { noticesFor, sentNotices } from '@/lib/notices';
 import { oldVacation, reminderPeople, vacationReminders } from '@/lib/vacation-reminders';
+import { leftToManagers, remindOldVacation, toldByApp } from '@/lib/vacation-auto';
+import * as orgApi from '@/app/api/admin/org/route';
 
 let b: Bench;
 let owner: string, nina: string, max: string, eva: string, tom: string, pay: string;
@@ -257,5 +259,151 @@ describe('how long it is kept', () => {
     vi.setSystemTime('2035-01-02T08:00:00Z');
     await runRetention(b.db, b.orgId, { id: owner, email: null, ip: null });
     expect((await b.db.query(`select 1 from zt_notices where vacation_year is not null`)).rows).toEqual([]);
+  });
+});
+
+describe('by itself, when the company wants it', () => {
+  const on = async (autoVacation: unknown) => (await b.as(owner), b.call(orgApi.PATCH, { method: 'PATCH', body: { autoVacation } }));
+  const morning = async (day: string) => {
+    await laterOn(`${day}T05:50:00Z`);
+    return remindOldVacation(b.db);
+  };
+  beforeEach(async () => {
+    await b.db.query(`update zt_users set invited_at = now()`);
+    await b.db.query(`delete from zt_rate_limits where key like 'vacation-again:%'`);
+    expect((await on(true)).status).toBe(200);
+  });
+  const left = async () => {
+    const s = await session(owner);
+    const people = await reminderPeople(b.db, s);
+    return [...leftToManagers(s.org, people, await oldVacation(b.db, s, people))];
+  };
+  afterEach(() => b.db.query(`update zt_orgs set settings = settings - 'autoVacation'`));
+
+  it('in February and, for what is still open, in October', async () => {
+    await start(max, 53);
+    expect(await morning('2027-01-29')).toEqual({ told: 0, unsent: 0, failed: 0 }); // a Friday: January is for the accounts
+    expect(await morning('2027-02-01')).toEqual({ told: 1, unsent: 0, failed: 0 });
+    const [n] = await inbox(max);
+    expect(n).toMatchObject({ title: 'Bitte nimm deinen alten Urlaub', from: null });
+    expect((await mailsTo(max))[0].text).toContain((await b.org()).name);
+    expect((await mailsTo(max))[0].replyTo).toBe((await b.user(nina)).email); // an answer goes to the manager
+    expect(await history(max)).toMatchObject([{ days: 3, from: null, mail: 'sent' }]);
+    for (const day of ['2027-02-02', '2027-06-01', '2027-09-30']) expect((await morning(day)).told, day).toBe(0);
+    await off(max, '2027-11-02', '2027-11-02');
+    expect((await morning('2027-10-01')).told).toBe(1);
+    expect((await morning('2027-10-04')).told).toBe(0);
+    expect((await history(max)).map((h) => h.days)).toEqual([2, 3]);
+    expect(await inbox(max)).toHaveLength(1);
+    const { rows } = await b.db.query(`select actor_email from zt_audit_log where action = 'vacation.remind' order by at desc limit 1`);
+    expect(rows).toEqual([{ actor_email: 'system' }]);
+  });
+
+  it('not on a free day, nor to somebody who has planned it all or was told by hand since January', async () => {
+    for (const id of [max, tom]) await start(id, 53);
+    await off(tom, '2027-03-01', '2027-03-03');
+    expect((await morning('2027-02-06')).told).toBe(0); // a Saturday
+    await laterOn('2027-01-20T08:00:00Z');
+    await send(nina, [max]);
+    expect((await morning('2027-02-01')).told).toBe(0);
+    expect((await morning('2027-10-26')).told).toBe(0); // a holiday
+    expect((await morning('2027-10-27')).told).toBe(1);
+    expect(await history(tom)).toEqual([]);
+  });
+
+  it('leaves to the managers whom a letter alone would not help', async () => {
+    for (const id of [max, tom, owner, nina]) await start(id, 53);
+    await off(tom, '2027-02-01', '2027-12-30', 'unpaid'); // no days left to take it
+    await b.db.query(`update zt_users set invited_at = null where id = $1`, [nina]); // does not know the app
+    // told the year before: some may have lapsed
+    await b.db.query(`insert into zt_notices (id, org_id, title, body, audience, vacation_year, vacation_days, created_at) values ('00000000-0000-4000-8000-000000000001',$1,'x','x','x',2026,3,'2026-05-01')`, [b.orgId]);
+    await b.db.query(`insert into zt_notice_recipients (notice_id, user_id) values ('00000000-0000-4000-8000-000000000001',$1)`, [eva]);
+    await start(eva, 80, '2026-01-01');
+    await laterOn('2027-02-01T05:50:00Z');
+    const s = await session(owner);
+    const people = await reminderPeople(b.db, s);
+    const old = await oldVacation(b.db, s, people);
+    const byApp = toldByApp(s.org, people, old);
+    const told = (await morning('2027-02-01')).told;
+    expect(told).toBe(byApp.size);
+    for (const id of [tom, owner, nina]) expect([id, byApp.has(id), (await history(id)).length]).toEqual([id, false, 0]);
+    expect(byApp.has(max)).toBe(true);
+    expect(old.find((p) => p.id === eva)!.lapsed).toBeGreaterThan(0);
+    expect(byApp.has(eva)).toBe(false);
+    expect(toldByApp({ settings: {} } as never, people, old).size).toBe(0);
+    expect(new Set(await left())).toEqual(new Set([tom, nina, eva]));
+  });
+
+  it('two runs write once, and a mail that did not go out is tried again', async () => {
+    await start(max, 53);
+    await laterOn('2027-02-01T05:50:00Z');
+    const both = await Promise.all([remindOldVacation(b.db), remindOldVacation(b.db)]);
+    expect(both.reduce((n, r) => n + r.told, 0)).toBe(1);
+    expect(await history(max)).toHaveLength(1);
+    await b.db.query(`update zt_notice_recipients set mail = 'failed'`);
+    await morning('2027-02-02');
+    expect((await b.db.query(`select mail from zt_notice_recipients`)).rows).toEqual([{ mail: 'sent' }]);
+    // not for ever
+    await b.db.query(`update zt_notice_recipients set mail = 'failed'`);
+    await morning('2027-02-15');
+    expect((await b.db.query(`select mail from zt_notice_recipients`)).rows).toEqual([{ mail: 'failed' }]);
+  });
+
+  it('whoever it does not write to in October stands with the managers again', async () => {
+    await start(max, 53);
+    expect(await left()).toEqual([]);
+    expect((await morning('2027-02-01')).told).toBe(1);
+    await off(max, '2027-06-01', '2027-12-31', 'unpaid'); // no working day left from then on
+    await laterOn('2027-09-30T08:00:00Z');
+    expect(await left()).toEqual([]);
+    expect((await morning('2027-10-01')).told).toBe(0);
+    expect(await left()).toEqual([max]);
+    await b.as(owner);
+    expect((await b.call(remind.POST, { body: { userIds: [max] } })).status).toBe(201);
+    expect(await left()).toEqual([]);
+  });
+
+  it('a mail that was interrupted or over the limit goes out the next day, unless it says what is no longer true', async () => {
+    for (const id of [max, tom, eva]) await start(id, 53);
+    expect((await morning('2027-02-01')).told).toBe(3);
+    const mail = async () => Object.fromEntries((await b.db.query<{ user_id: string; mail: string }>(`select user_id, mail from zt_notice_recipients`)).rows.map((r) => [r.user_id, r.mail]));
+    for (const [id, state] of [[max, 'open'], [eva, 'limit'], [tom, 'failed']]) await b.db.query(`update zt_notice_recipients set mail = $2 where user_id = $1`, [id, state]);
+    await off(tom, '2027-03-01', '2027-03-03');
+    const both = async () => Promise.all([remindOldVacation(b.db), remindOldVacation(b.db)]);
+    const before = (await mailsTo(max)).length;
+    await laterOn('2027-02-02T05:50:00Z');
+    expect((await both()).map((r) => [r.told, r.failed])).toEqual([[0, 0], [0, 0]]);
+    expect(await mail()).toEqual({ [max]: 'sent', [eva]: 'sent', [tom]: 'failed' });
+    expect(await mailsTo(max)).toHaveLength(before + 1);
+    // while a mail is being sent it counts as failed: a second run on that day must not take it
+    await b.db.query(`update zt_notice_recipients set mail = 'failed' where user_id = $1`, [max]);
+    await remindOldVacation(b.db);
+    expect((await mail())[max]).toBe('failed');
+  });
+
+  it('asks nobody for more days than are left, with a roster as well, and says nothing after the trial', async () => {
+    await start(max, 53);
+    const { rows } = await b.db.query<{ employment: object }>(`select employment from zt_users where id = $1`, [max]);
+    await b.db.query(`update zt_users set employment = $2 where id = $1`, [max, { ...rows[0].employment, targetMode: 'plan' }]);
+    expect((await morning('2027-12-30')).told).toBe(0);
+    expect(await left()).toEqual([max]);
+    await b.db.query(`update zt_users set employment = $2 where id = $1`, [max, rows[0].employment]);
+    await b.db.query(`update zt_orgs set trial_ends_at = '2027-01-15'`);
+    try {
+      expect((await morning('2027-10-04')).told).toBe(0);
+      const s = await session(owner);
+      const people = await reminderPeople(b.db, s);
+      expect(toldByApp(s.org, people, await oldVacation(b.db, s, people)).size).toBe(0);
+    } finally {
+      await b.db.query(`update zt_orgs set trial_ends_at = null`);
+    }
+  });
+
+  it('only when it is switched on, and only admins do that', async () => {
+    await start(max, 53);
+    expect((await on(false)).status).toBe(200);
+    expect((await morning('2027-02-01')).told).toBe(0);
+    await b.as(nina);
+    expect((await b.call(orgApi.PATCH, { method: 'PATCH', body: { autoVacation: true } })).status).toBe(401);
   });
 });

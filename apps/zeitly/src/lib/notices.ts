@@ -100,8 +100,14 @@ export async function sendNotice(db: DbClient, s: Session, actor: AuditActor, b:
 }
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
-/** Sends the mails of a notice one after the other, after the answer to the writer; the page shows who got none. */
-export async function mailNotice(db: Db, s: Session, id: string): Promise<void> {
+/** In whose name a notice goes out: a person, or the company when the app writes by itself. */
+export interface Sender {
+  org: OrgRow;
+  user: { name: string; email: string | null };
+}
+/** Sends the mails of a notice one after the other, after the answer to the writer; the page shows who got none. Says how many did not go out. */
+export async function mailNotice(db: DbClient, s: Sender, id: string): Promise<number> {
+  let unsent = 0;
   // taken one by one, so two servers never send the same
   for (;;) {
     const { rows } = await db.query<{ user_id: string; email: string; title: string; body: string }>(
@@ -112,19 +118,20 @@ export async function mailNotice(db: Db, s: Session, id: string): Promise<void> 
       [s.org.id, id],
     );
     const r = rows[0];
-    if (!r) return;
+    if (!r) return unsent;
     const send = () => mailOne(s, r.email, r.title, r.body);
     let result = await send();
     if (!result.ok && /rate.?limit|too many|429/i.test(result.error ?? '')) {
       await wait(2000);
       result = await send();
     }
+    if (!result.ok) unsent++;
     await db.query(`update zt_notice_recipients set mail = $3 where notice_id = $1 and user_id = $2`, [id, r.user_id, result.ok ? 'sent' : result.error?.startsWith('In der Testphase') ? 'limit' : 'failed']);
     if (env.resendApiKey) await wait(500); // the provider takes about two a second
   }
 }
 
-function mailOne(s: Session, to: string, title: string, body: string) {
+function mailOne(s: Sender, to: string, title: string, body: string) {
   const theme = s.org.theme as { appName?: string; primary?: string } | null;
   const link = `${env.appUrl}/app/mitteilungen`;
   const text = `${body}\n\n${s.user.name}\n\nBitte in der App als gelesen bestätigen: ${link}`;

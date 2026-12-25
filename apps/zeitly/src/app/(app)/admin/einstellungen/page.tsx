@@ -18,6 +18,7 @@ import { toISODate } from '@/domain/time';
 import { teamRosterOf } from '@/lib/team-roster';
 import { handoverOf } from '@/lib/handover-mode';
 import { remindsByItself } from '@/lib/reminders';
+import { remindsOfVacation } from '@/lib/vacation-auto';
 import { accessDays } from '@/lib/access';
 import { orgPlaces } from '@/lib/places';
 
@@ -49,7 +50,7 @@ export default async function SettingsPage() {
       </div>
       <div className="mt-6 scroll-mt-20" id="erinnerung">
         <Card title="Automatische Erinnerung">
-          <RemindForm on={remindsByItself(s.org)} />
+          <RemindForm times={remindsByItself(s.org)} vacation={remindsOfVacation(s.org)} />
         </Card>
       </div>
       <div className="mt-6 scroll-mt-20" id="dienstplan">

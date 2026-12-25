@@ -2615,6 +2615,20 @@ test('old vacation: the person sees it, the manager reminds them, and it stays o
   await admin.goto(`/admin/mitarbeiter/${person.id}?tab=urlaub`);
   await expect(admin.getByTestId('vacation-reminders')).toContainText(`7 Tage aus ${year - 2} oder früher`);
   await expect(admin.getByTestId('vacation-reminders')).toContainText('gelesen am');
+
+  // or by itself
+  await admin.goto('/admin/einstellungen#erinnerung');
+  await admin.waitForLoadState('networkidle');
+  const card = admin.locator('#erinnerung');
+  const byItself = card.getByRole('checkbox', { name: /^An alten Urlaub erinnern/ });
+  await byItself.check();
+  await expect(card.getByText('Eingeschaltet.')).toBeVisible();
+  if (process.env.SHOT) await card.screenshot({ path: `${process.env.SHOT}/urlaub-automatisch.png` });
+  expect(await admin.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  await admin.reload();
+  await expect(byItself).toBeChecked();
+  await expect(card.getByRole('checkbox', { name: /^Per E-Mail an offene Zeiten/ })).not.toBeChecked();
+  expect((await owner.request.patch('/api/admin/org', { data: { autoVacation: false } })).status()).toBe(200);
   await owner.close();
 });
 

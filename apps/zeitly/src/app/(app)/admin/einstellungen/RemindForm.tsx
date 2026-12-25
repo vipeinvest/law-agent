@@ -1,9 +1,22 @@
 'use client';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 
-/** Whether the app itself writes to people who have days or months open. */
-export function RemindForm({ on }: { on: boolean }) {
+/** What the app writes to people by itself. */
+export function RemindForm({ times, vacation }: { times: boolean; vacation: boolean }) {
+  return (
+    <div className="space-y-4">
+      <Switch name="autoRemind" on={times} title="Per E-Mail an offene Zeiten erinnern">
+        Wer aus der Woche davor Tage ohne Zeiten hat oder den Vormonat nicht eingereicht hat, bekommt am ersten Arbeitstag der Woche und des Monats in der Früh eine E-Mail. An freien Tagen, im Urlaub und im Krankenstand kommt nichts, sie geht dann am ersten Tag danach hinaus. Wer noch nicht eingeladen ist, bekommt keine.
+      </Switch>
+      <Switch name="autoVacation" on={vacation} title="An alten Urlaub erinnern">
+        Wer noch Urlaub aus dem vorletzten Jahr oder davor hat, wird Anfang Februar aufgefordert, ihn zu nehmen, und bei offenen Tagen nochmals Anfang Oktober. Der Hinweis auf die Verjährung kommt im Namen des Betriebs in die App und per E-Mail. Wer ein Gespräch braucht (zu wenige Arbeitstage übrig, schon in einem früheren Jahr hingewiesen, nicht erreichbar), bleibt auf der Startseite der Führungskräfte. Prüft vorher die Urlaubskonten: Der erste Hinweis geht am nächsten Arbeitstag weg, im Jänner erst im Februar.
+      </Switch>
+    </div>
+  );
+}
+
+function Switch({ name, on, title, children }: { name: 'autoRemind' | 'autoVacation'; on: boolean; title: string; children: ReactNode }) {
   const router = useRouter();
   const [checked, setChecked] = useState(on);
   const [busy, setBusy] = useState(false);
@@ -13,7 +26,7 @@ export function RemindForm({ on }: { on: boolean }) {
     setBusy(true);
     setChecked(value);
     setMsg(null);
-    const res = await fetch('/api/admin/org', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ autoRemind: value }) }).catch(() => null);
+    const res = await fetch('/api/admin/org', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ [name]: value }) }).catch(() => null);
     setBusy(false);
     if (!res?.ok) {
       setChecked(!value);
@@ -28,9 +41,9 @@ export function RemindForm({ on }: { on: boolean }) {
       <label className="flex items-start gap-2 text-sm">
         <input type="checkbox" className="mt-1" checked={checked} aria-disabled={busy} onChange={(e) => !busy && save(e.target.checked)} />
         <span>
-          <span className="font-medium">Per E-Mail an offene Zeiten erinnern</span>
+          <span className="font-medium">{title}</span>
           <span className="block text-muted">
-            Wer aus der Woche davor noch Tage ohne Zeiten hat oder den Vormonat nicht eingereicht hat, bekommt am ersten Arbeitstag der Woche und des Monats in der Früh eine E-Mail mit den offenen Tagen. An freien Tagen, im Urlaub und im Krankenstand kommt nichts, die E-Mail geht dann am ersten Tag danach hinaus. Wer noch nicht eingeladen ist, bekommt keine. Nach dem Einschalten geht die erste am nächsten Arbeitstag weg.
+            {children}
           </span>
         </span>
       </label>

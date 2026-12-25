@@ -10,6 +10,7 @@ import { departmentsOf, listDepartments } from '@/lib/departments';
 import { companyHolidays } from '@/lib/company-holiday';
 import { absenceCalendar, type CalendarCell } from '@/lib/team-absences';
 import { vacationYears } from '@/lib/vacation';
+import { leftToManagers, toldByApp } from '@/lib/vacation-auto';
 import { oldVacation, reminderPeople, reminderText, reminderTitle } from '@/lib/vacation-reminders';
 import { de } from '@/i18n/core';
 import { nextMonth, prevMonth } from '@/lib/period';
@@ -173,7 +174,7 @@ export default async function TeamAbsencesPage({ searchParams }: { searchParams:
         <ExtraHoursCard s={s} year={year} month={month} department={department} today={today} />
       </Suspense>
 
-      {old.length > 0 && <OldVacation key={department ?? ''} people={old} year={thisYear} sample={{ title: reminderTitle(de), text: reminderText(de, thisYear, old[0].old) }} timeZone={s.org.time_zone} />}
+      {old.length > 0 && <OldVacation key={department ?? ''} people={old} year={thisYear} byApp={[...toldByApp(s.org, toRemind, old)]} left={[...leftToManagers(s.org, toRemind, old)]} sample={{ title: reminderTitle(de), text: reminderText(de, thisYear, old[0].old) }} timeZone={s.org.time_zone} />}
 
       {people.length > 0 && (
         <Card title={`Urlaubskonten ${accountYear}`}>
