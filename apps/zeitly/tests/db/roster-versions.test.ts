@@ -200,8 +200,8 @@ it('copying a week leaves out days off and holidays', async () => {
   for (const d of ['2026-12-28', '2026-12-29', '2026-12-30']) await save(d, '08:00', '12:00');
   await b.db.query(`insert into zt_absences (org_id, user_id, date_from, date_to, type, status) values ($1,$2,'2027-01-05','2027-01-05','vacation','approved')`, [b.orgId, u]);
   const copy = (more: object = {}) => post({ action: 'copy', fromMonday: '2026-12-28', toMonday: '2027-01-04', ...more });
-  expect(await copy()).toEqual({ copied: 1, locked: 0, absent: 1, holiday: 1 }); // 6 January is Epiphany
-  expect(await copy({ onHolidays: true })).toEqual({ copied: 1, locked: 0, absent: 1, holiday: 0 });
+  expect(await copy()).toEqual({ copied: 1, open: 0, locked: 0, absent: 1, holiday: 1 }); // 6 January is Epiphany
+  expect(await copy({ onHolidays: true })).toEqual({ copied: 1, open: 0, locked: 0, absent: 1, holiday: 0 });
 });
 
 describe('two shifts on one day', () => {

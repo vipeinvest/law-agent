@@ -93,7 +93,7 @@ export function Planner({ monday, days, today, departments, department, users: e
   const places = usePlaces();
   const [editing, setEditing] = useState<(Partial<Shift> & { removed?: boolean; /** of a shift without a person */ departmentId?: string | null; count?: number }) | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
-  const [msg, setMsg] = useState<{ ok: boolean; text: string; retry?: () => void } | null>(null);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string; more?: Array<{ label: string; run: () => void }> } | null>(null);
   const [checks, setChecks] = useState<Array<{ userId: string; userName: string; violations: Array<{ code: string; severity: 'error' | 'warn' | 'info'; date: string; message: string; legalRef: string }> }> | null>(null);
   const [replacing, setReplacing] = useState<string | null>(replace);
   useEffect(() => {
@@ -166,11 +166,16 @@ export function Planner({ monday, days, today, departments, department, users: e
       router.refresh();
     }
   }
-  async function copyPrev(onHolidays = false) {
-    const d = await post({ action: 'copy', fromMonday: addDays(monday, -7), toMonday: monday, onHolidays });
+  async function copyPrev(more: { onHolidays?: boolean; absentAsOpen?: boolean } = {}) {
+    const d = await post({ action: 'copy', fromMonday: addDays(monday, -7), toMonday: monday, ...more });
     if (d) {
-      const left = [d.absent ? `${d.absent} ausgelassen, weil die Person abwesend ist.` : '', d.holiday ? `${d.holiday} ausgelassen, weil Feiertag ist.` : ''].filter(Boolean).join(' ');
-      setMsg({ ok: true, text: `${d.copied} Schichten aus der Vorwoche übernommen (als Entwurf).${left && ` ${left}`}${lockedHint(d.locked)}`, retry: d.holiday ? () => copyPrev(true) : undefined });
+      const text = [
+        `${d.copied === 1 ? 'Eine Schicht' : `${d.copied || 'Keine'} Schichten`} aus der Vorwoche übernommen (als Entwurf)${d.open ? `, dazu ${d.open === 1 ? 'eine offene' : `${d.open} offene`}` : ''}.`,
+        d.absent ? `${d.absent} ausgelassen, weil die Person abwesend ist.` : '',
+        d.holiday ? `${d.holiday} ausgelassen, weil Feiertag ist.` : '',
+      ];
+      const again = [d.absent && { label: 'Als offene Schichten eintragen', run: () => copyPrev({ absentAsOpen: true }) }, d.holiday && { label: 'Auch am Feiertag übernehmen', run: () => copyPrev({ ...more, onHolidays: true }) }];
+      setMsg({ ok: true, text: `${text.filter(Boolean).join(' ')}${lockedHint(d.locked)}`, more: again.filter(Boolean) });
       router.refresh();
     }
   }
@@ -231,11 +236,11 @@ export function Planner({ monday, days, today, departments, department, users: e
       {msg && (
         <p className={`text-sm rounded-lg px-3 py-2 ${msg.ok ? 'bg-emerald-50 text-emerald-800' : 'bg-red-50 text-red-800'}`}>
           {msg.text}
-          {msg.retry && (
-            <button className="ml-2 underline font-semibold" onClick={msg.retry} disabled={busy !== null}>
-              Auch am Feiertag übernehmen
+          {msg.more?.map((m) => (
+            <button key={m.label} className="ml-2 underline font-semibold" onClick={m.run} disabled={busy !== null}>
+              {m.label}
             </button>
-          )}
+          ))}
         </p>
       )}
 

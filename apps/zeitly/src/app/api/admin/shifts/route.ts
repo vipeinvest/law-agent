@@ -2,7 +2,8 @@ import { z } from 'zod';
 import { getDb } from '@/db/client';
 import { apiSession, clientIp } from '@/lib/auth';
 import { handler, json, parseBody, unauthorized } from '@/lib/api';
-import { checkWeek, copyWeek, deleteShift, publishWeek, shiftSchema, upsertShift } from '@/lib/roster';
+import { copyWeek } from '@/lib/copy-week';
+import { checkWeek, deleteShift, publishWeek, shiftSchema, upsertShift } from '@/lib/roster';
 import { deleteOpenShift, openShiftSchema, saveOpenShift } from '@/lib/open-shifts';
 import { askForShift, assignShift, findReplacement, withdrawOffers } from '@/lib/replacement';
 import { placeSchema } from '@/domain/places';
@@ -15,7 +16,7 @@ const actionSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('delete'), id: z.string().uuid() }),
   z.object({ action: z.literal('open'), shift: openShiftSchema }),
   z.object({ action: z.literal('open_delete'), id: z.string().uuid() }),
-  z.object({ action: z.literal('copy'), fromMonday: z.string(), toMonday: z.string(), userIds: z.array(z.string().uuid()).optional(), onHolidays: z.boolean().default(false) }),
+  z.object({ action: z.literal('copy'), fromMonday: z.string(), toMonday: z.string(), userIds: z.array(z.string().uuid()).optional(), onHolidays: z.boolean().default(false), absentAsOpen: z.boolean().default(false) }),
   z.object({ action: z.literal('check'), monday: z.string() }),
   z.object({ action: z.literal('publish'), monday: z.string(), force: z.boolean().default(false), notify: z.boolean().default(true) }),
   z.object({ action: z.literal('candidates'), id: z.string().uuid() }),
@@ -43,7 +44,7 @@ export const POST = handler(async (req) => {
       await deleteOpenShift(db, s, actor, b.id);
       return json({ ok: true });
     case 'copy':
-      return json(await copyWeek(db, s, actor, b.fromMonday, b.toMonday, { userIds: b.userIds, onHolidays: b.onHolidays }));
+      return json(await copyWeek(db, s, actor, b.fromMonday, b.toMonday, b));
     case 'check':
       return json({ checks: await checkWeek(db, s, b.monday) });
     case 'publish':

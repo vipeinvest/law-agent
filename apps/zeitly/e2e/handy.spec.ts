@@ -1957,6 +1957,25 @@ test('open shift: planned without a person, somebody is found and the plan knows
   await owner.close();
 });
 
+test('copying a week: the shift of somebody on leave becomes an open one', async ({ browser }) => {
+  const owner = await ownerContext(browser, { width: 1200, height: 900 });
+  const name = `Ulla Urlaub ${Date.now() % 1e6}`;
+  const { id } = await createPerson(browser, name, { startDate: '2025-12-01' });
+  const page = await owner.newPage();
+  const shift = await page.request.post('/api/admin/shifts', { data: { action: 'upsert', shift: { userId: id, date: '2027-04-06', start: '07:15', end: '11:15', breakMinutes: 0, location: 'office' } } });
+  expect(shift.ok()).toBeTruthy();
+  const leave = await page.request.post('/api/absences', { data: { userId: id, dateFrom: '2027-04-13', dateTo: '2027-04-13', type: 'vacation' } });
+  expect(leave.ok()).toBeTruthy();
+  await page.goto('/admin/dienstplan?w=2027-04-12');
+  await page.waitForLoadState('networkidle');
+  await page.getByRole('button', { name: 'Vorwoche kopieren' }).click();
+  await expect(page.getByText('1 ausgelassen, weil die Person abwesend ist.')).toBeVisible();
+  await page.getByRole('button', { name: 'Als offene Schichten eintragen' }).click();
+  await expect(page.getByText('dazu eine offene.')).toBeVisible();
+  await expect(page.getByTestId('open-shifts').getByRole('button', { name: /07:15–11:15/ })).toHaveCount(1);
+  await owner.close();
+});
+
 test('under 18: the date of birth in the contract brings the stricter limits into the roster check', async ({ browser }) => {
   const owner = await ownerContext(browser, { width: 1200, height: 900 });
   const name = `Lena Lehrling ${Date.now() % 1e6}`;

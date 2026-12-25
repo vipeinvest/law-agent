@@ -120,7 +120,7 @@ export async function deleteShift(db: DbClient, s: Session, actor: AuditActor, i
  * Whole-week actions touch many people: shifts in closed months are left out and counted, the rest goes ahead.
  * When nothing else is left the action is refused like any other change to a closed month.
  */
-async function splitByLock<T extends { user_id: string; date: string }>(c: DbClient, s: Session, items: T[], places: (x: T) => Array<{ user_id: string; date: string }> = (x) => [x]): Promise<{ open: T[]; locked: number }> {
+export async function splitByLock<T extends { user_id: string; date: string }>(c: DbClient, s: Session, items: T[], places: (x: T) => Array<{ user_id: string; date: string }> = (x) => [x]): Promise<{ open: T[]; locked: number }> {
   await lockUsers(c, items.flatMap(places).map((x) => x.user_id));
   const open: T[] = [];
   const closed = new Map<string, Awaited<ReturnType<typeof lockedMonths>>>();
@@ -140,44 +140,6 @@ async function splitByLock<T extends { user_id: string; date: string }>(c: DbCli
     throw lockedError(s, rows.filter((r, i) => rows.findIndex((o) => o.year === r.year && o.month === r.month) === i), 'other');
   }
   return { open, locked };
-}
-
-export interface CopyResult {
-  copied: number;
-  locked: number;
-  /** Left out: the person has the whole day off. */
-  absent: number;
-  /** Left out: public holiday. */
-  holiday: number;
-}
-
-/** Copy the shifts of the source week to the target week (drafts), but not onto days off and, unless asked for, holidays. */
-export async function copyWeek(db: DbClient, s: Session, actor: AuditActor, fromMonday: string, toMonday: string, opts: { userIds?: string[]; onHolidays?: boolean } = {}): Promise<CopyResult> {
-  if (!hasRole(s.user, 'manager')) throw new ApiError(403, 'Keine Berechtigung.');
-  const offset = Math.round((new Date(toMonday).getTime() - new Date(fromMonday).getTime()) / 86400000);
-  return inTx(db, async (c) => {
-    const team = await plannedPeople(c, s);
-    const source = async () => ofPeople(await listShifts(c, s.org.id, fromMonday, addDays(fromMonday, 6)), team);
-    await lockUsers(c, (await source()).map((sh) => sh.user_id));
-    const src = await source();
-    const existing = await listShifts(c, s.org.id, toMonday, addDays(toMonday, 6));
-    const wanted = src
-      .filter((sh) => !opts.userIds || opts.userIds.includes(sh.user_id))
-      .map((sh) => ({ ...sh, date: addDays(sh.date, offset) }))
-      .filter((sh) => !existing.some((e) => e.user_id === sh.user_id && e.date === sh.date && e.start_time === sh.start_time));
-    const sunday = addDays(toMonday, 6);
-    const off = (await listOrgAbsences(c, s.org.id, toMonday, sunday, 'approved')).filter((a) => !a.half_day);
-    const holidays = holidayMap(yearsInRange(toMonday, sunday), orgRules(s.org).extraHolidays);
-    const working = wanted.filter((sh) => !off.some((a) => a.user_id === sh.user_id && a.date_from <= sh.date && a.date_to >= sh.date));
-    const chosen = opts.onHolidays ? working : working.filter((sh) => (holidays.get(sh.date)?.factor ?? 0) < 1);
-    const left = { absent: wanted.length - working.length, holiday: working.length - chosen.length };
-    const { open, locked } = await splitByLock(c, s, chosen);
-    for (const sh of open) {
-      await c.query(`insert into zt_shifts (org_id, user_id, date, start_time, end_time, break_minutes, location, project_id, note, created_by) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`, [s.org.id, sh.user_id, sh.date, sh.start_time, sh.end_time, sh.break_minutes, currentPlace(orgPlaces(s.org), sh.location) ?? sh.location, sh.project_id, sh.note, s.user.id]);
-    }
-    await audit(c, actor, s.org.id, 'shift.copy_week', 'shift', null, null, { fromMonday, toMonday, copied: open.length, locked, ...left });
-    return { copied: open.length, locked, ...left };
-  });
 }
 
 export const ofPeople = <T extends { user_id: string }>(rows: T[], people: UserRow[]): T[] => rows.filter((r) => people.some((u) => u.id === r.user_id));

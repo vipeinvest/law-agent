@@ -4,6 +4,7 @@ import { getDb } from '@/db/client';
 import { hasRole, requireSession } from '@/lib/auth';
 import { weekPlan } from '@/lib/roster';
 import { openShifts } from '@/lib/replacement';
+import { listOpenShifts } from '@/lib/open-shifts';
 import { companyBudget, hourlyRate, departmentsOf, listDepartments } from '@/lib/departments';
 import { listProjects } from '@/lib/repo';
 import { listTemplates } from '@/lib/repo-v2';
@@ -26,7 +27,7 @@ export default async function RosterPage({ searchParams }: { searchParams: { w?:
   const db = await getDb();
   const today = toISODate(new Date(), s.org.time_zone);
   const monday = weekStart(/^\d{4}-\d{2}-\d{2}$/.test(searchParams.w ?? '') ? searchParams.w! : addDays(today, 7));
-  const [plan, open, projects, templates, allDepartments] = await Promise.all([weekPlan(db, s, monday), openShifts(db, s, monday, addDays(monday, 6)), listProjects(db, s.org.id), listTemplates(db, s.org.id), listDepartments(db, s.org.id)]);
+  const [plan, open, openBefore, projects, templates, allDepartments] = await Promise.all([weekPlan(db, s, monday), openShifts(db, s, monday, addDays(monday, 6)), listOpenShifts(db, s, addDays(monday, -7), addDays(monday, -1)), listProjects(db, s.org.id), listTemplates(db, s.org.id), listDepartments(db, s.org.id)]);
   const drafts = plan.shifts.filter((x) => x.status === 'draft').length + plan.outdated.filter((x) => !plan.shifts.some((y) => y.id === x.id)).length;
   // cost rates are salary-like data: only admin/owner see amounts, managers plan in hours
   const canSeeCost = hasRole(s.user, 'admin');
@@ -76,7 +77,7 @@ export default async function RosterPage({ searchParams }: { searchParams: { w?:
           drafts={drafts}
           projects={projects.map((p) => ({ id: p.id, code: p.code, name: p.name, color: p.color }))}
           templates={templates.map((t) => ({ id: t.id, name: t.name, start: t.start_time, end: t.end_time, breakMinutes: t.break_minutes, location: startPlace(s.org, t.location), color: t.color }))}
-          prevWeekCount={plan.prevWeekCount}
+          prevWeekCount={plan.prevWeekCount + openBefore.length}
           absences={plan.absences.map((a) => ({ userId: a.user_id, from: a.date_from, to: a.date_to, type: a.type, status: a.status, halfDay: a.half_day }))}
           availability={plan.availability}
           replace={/^[0-9a-f-]{36}$/.test(searchParams.ersatz ?? '') ? searchParams.ersatz! : null}

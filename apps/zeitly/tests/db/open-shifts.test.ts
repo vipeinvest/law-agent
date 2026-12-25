@@ -155,6 +155,55 @@ describe('open shifts', () => {
     expect((await answer(eva, true)).status).toBe(409);
   });
 
+  describe('copying the week before', () => {
+    const NEXT = '2027-02-08';
+    const copy = async (by: string, more: object = {}) => (await post(by, { action: 'copy', fromMonday: MON, toMonday: NEXT, ...more })).body;
+    const next = async (by = boss) => (await openShifts(b.db, await b.session(by), NEXT, '2027-02-14')).map((x) => [x.date, x.start, x.departmentId]);
+    const has = async (userId: string, date = TUE, more: object = {}) => post(boss, { action: 'upsert', shift: { userId, date, start: '08:00', end: '12:00', breakMinutes: 0, location: 'office', ...more } });
+
+    it('takes open shifts along, and again only what is missing', async () => {
+      await plan(nina, { departmentId: bar, count: 2, note: 'Theke' });
+      await plan(otto, { departmentId: kitchen });
+      expect(await copy(nina)).toMatchObject({ copied: 0, open: 2 }); // not those of the other department
+      expect(await next()).toEqual([['2027-02-09', '10:00', bar], ['2027-02-09', '10:00', bar]]);
+      expect(await copy(nina)).toMatchObject({ copied: 0, open: 0 });
+      // somebody took one of them: it is not needed a second time
+      const [x] = await openShifts(b.db, await b.session(nina), NEXT, '2027-02-14');
+      expect(x.note).toBe('Theke');
+      await post(nina, { action: 'assign', id: x.id, userId: eva, seen: await seen(nina, x.id) });
+      expect(await copy(nina)).toMatchObject({ copied: 0, open: 0 });
+      await post(nina, { action: 'open_delete', id: (await openShifts(b.db, await b.session(nina), NEXT, '2027-02-14'))[0].id });
+      expect(await copy(nina)).toMatchObject({ copied: 0, open: 1 });
+      // for some people only: open shifts stay out of it
+      await b.db.query(`delete from zt_shifts where date >= $1`, [NEXT]);
+      expect(await copy(nina, { userIds: [eva] })).toMatchObject({ copied: 0, open: 0 });
+    });
+
+    it('shifts of people who are away become open ones when asked for', async () => {
+      await has(eva);
+      await has(tom);
+      await b.db.query(`insert into zt_absences (org_id, user_id, date_from, date_to, type, status) values ($1,$2,$3,$3,'vacation','approved')`, [b.orgId, eva, '2027-02-09']);
+      expect(await copy(boss)).toEqual({ copied: 1, open: 0, locked: 0, absent: 1, holiday: 0 });
+      expect(await next()).toEqual([]);
+      expect(await copy(boss, { absentAsOpen: true })).toEqual({ copied: 0, open: 1, locked: 0, absent: 0, holiday: 0 });
+      expect(await next()).toEqual([['2027-02-09', '08:00', bar]]);
+      // it is taken care of now
+      expect(await copy(boss)).toEqual({ copied: 0, open: 0, locked: 0, absent: 0, holiday: 0 });
+      expect(await copy(boss, { absentAsOpen: true })).toMatchObject({ open: 0 });
+      await b.db.query(`delete from zt_absences`);
+    });
+
+    it('two at the same moment add them once, holidays stay free', async () => {
+      await plan(boss, { count: 3 });
+      const both = await Promise.all([copy(boss), copy(boss)]);
+      expect(both.map((r) => r.open).sort()).toEqual([0, 3]);
+      const epiphany = { action: 'copy', fromMonday: '2026-12-28', toMonday: '2027-01-04' };
+      await plan(boss, { date: '2026-12-30' });
+      expect((await post(boss, epiphany)).body).toMatchObject({ open: 0, holiday: 1 });
+      expect((await post(boss, { ...epiphany, onHolidays: true })).body).toMatchObject({ open: 1, holiday: 0 });
+    });
+  });
+
   it('goes with the yearly deletion like every old shift', async () => {
     await b.db.query(`insert into zt_shifts (org_id, date, start_time, end_time) values ($1, '2015-03-02', '08:00', '12:00')`, [b.orgId]);
     await plan(nina);
