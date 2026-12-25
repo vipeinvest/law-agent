@@ -7,6 +7,8 @@ import { checkWeek, deleteShift, publishWeek, shiftSchema, upsertShift } from '@
 import { deleteOpenShift, openShiftSchema, saveOpenShift } from '@/lib/open-shifts';
 import { askForShift, assignShift, findReplacement, withdrawOffers } from '@/lib/replacement';
 import { declineHandover } from '@/lib/handover';
+import { decideSwap } from '@/lib/swaps';
+import { settleSwaps } from '@/lib/swap-end';
 import { placeSchema } from '@/domain/places';
 import { placeFor } from '@/lib/places';
 import { inTx } from '@/lib/locks';
@@ -26,6 +28,7 @@ const actionSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('assign'), seen: z.string().max(3000), id: z.string().uuid(), userId: z.string().uuid() }),
   z.object({ action: z.literal('ask'), seen: z.string().max(3000), id: z.string().uuid(), userIds: z.array(z.string().uuid()).min(1).max(50) }),
   z.object({ action: z.literal('unask'), id: z.string().uuid() }),
+  z.object({ action: z.literal('swap_decide'), id: z.string().uuid(), yes: z.boolean() }),
   z.object({ action: z.literal('handover_decline'), id: z.string().uuid(), seen: z.string().max(3000) }),
   z.object({ action: z.literal('template'), name: z.string().min(1).max(40), start: z.string(), end: z.string(), breakMinutes: z.number().int().min(0).max(600), location: placeSchema, needs: needsSchema.default([]), color: z.string().nullable().optional() }),
   z.object({ action: z.literal('template_delete'), id: z.string().uuid() }),
@@ -51,8 +54,11 @@ export const POST = handler(async (req) => {
       return json(await copyWeek(db, s, actor, b.fromMonday, b.toMonday, b));
     case 'check':
       return json({ checks: await checkWeek(db, s, b.monday) });
-    case 'publish':
-      return json(await publishWeek(db, s, actor, b.monday, { force: b.force, notify: b.notify }));
+    case 'publish': {
+      const result = await publishWeek(db, s, actor, b.monday, { force: b.force, notify: b.notify });
+      await settleSwaps(db, s.org);
+      return json(result);
+    }
     case 'candidates':
       return json(await findReplacement(db, s, b.id));
     case 'assign':
@@ -61,6 +67,8 @@ export const POST = handler(async (req) => {
       return json(await askForShift(db, s, actor, b.id, b.userIds, b.seen));
     case 'unask':
       return json(await withdrawOffers(db, s, actor, b.id));
+    case 'swap_decide':
+      return json(await decideSwap(db, s, actor, b.id, b.yes));
     case 'handover_decline':
       return json(await declineHandover(db, s, actor, b.id, b.seen));
     case 'template': {

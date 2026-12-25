@@ -2519,6 +2519,66 @@ test('giving a shift away: the person says so, the manager finds somebody or say
   await owner.close();
 });
 
+test('swapping shifts: one asks, the other agrees, the manager lets it happen', async ({ browser, page }) => {
+  const soon = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
+  const [one, two] = [soon(2), soon(4)];
+  const asker = await createPerson(browser, 'Tina Tausch');
+  const other = await createPerson(browser, 'Willi Wechsel');
+  const owner = await ownerContext(browser, { width: 360, height: 740 });
+  const set = async (data: object) => expect((await owner.request.patch('/api/admin/org', { data })).ok()).toBe(true);
+  await set({ teamRoster: 'all' });
+  const mondays = new Set<string>();
+  for (const [userId, date, start, end] of [[asker.id, one, '08:00', '12:00'], [other.id, two, '13:00', '17:00']]) {
+    const r = await owner.request.post('/api/admin/shifts', { data: { action: 'upsert', shift: { userId, date, start, end, breakMinutes: 0 } } });
+    expect(r.status(), await r.text()).toBe(200);
+    const monday = new Date(`${date}T12:00:00Z`);
+    monday.setUTCDate(monday.getUTCDate() - ((monday.getUTCDay() + 6) % 7));
+    mondays.add(monday.toISOString().slice(0, 10));
+  }
+  for (const monday of mondays) expect((await owner.request.post('/api/admin/shifts', { data: { action: 'publish', monday, force: true, notify: false } })).status()).toBe(200);
+
+  await page.setViewportSize({ width: 360, height: 740 });
+  await login(page, asker.email);
+  await page.getByRole('button', { name: /^Schicht tauschen: / }).click();
+  const sheet = page.getByRole('dialog', { name: 'Schicht tauschen' });
+  const option = sheet.getByTestId('swap-option').filter({ hasText: 'Willi Wechsel' });
+  await expect(option).toContainText('13:00–17:00');
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/swap-choose.png` });
+  await option.getByRole('button', { name: /Fragen/ }).click();
+  await expect(sheet).toBeHidden();
+  await expect(page.getByTestId('swap')).toContainText('Tausch angefragt: Willi Wechsel');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/swap-asked.png`, fullPage: true });
+
+  const theirs = await browser.newContext({ viewport: { width: 360, height: 740 } });
+  const phone = await theirs.newPage();
+  await login(phone, other.email);
+  const question = phone.getByTestId('swap-question');
+  await expect(question).toContainText('Tina Tausch möchte mit dir tauschen.');
+  if (process.env.SHOT) await phone.screenshot({ path: `${process.env.SHOT}/swap-question.png` });
+  await question.getByRole('button', { name: 'Ja, tauschen' }).click();
+  await expect(question).toContainText('Jetzt entscheidet noch eure Führungskraft.');
+
+  const admin = await owner.newPage();
+  await admin.goto('/admin');
+  const wish = admin.getByTestId('swaps').getByRole('listitem').filter({ hasText: 'Tina Tausch' });
+  await expect(wish).toContainText('von Willi Wechsel zu Tina Tausch');
+  await wish.scrollIntoViewIfNeeded();
+  if (process.env.SHOT) await admin.screenshot({ path: `${process.env.SHOT}/swap-admin.png` });
+  expect(await admin.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  await wish.getByRole('button', { name: /freigeben/ }).click();
+  await expect(admin.getByText('Tina Tausch und Willi Wechsel haben getauscht, der Dienstplan ist angepasst.')).toBeVisible();
+
+  await page.goto(`/app/woche?d=${two}`);
+  await expect(page.getByTestId('plan-line').filter({ hasText: '13:00 – 17:00' })).toHaveCount(1);
+  await expect(page.getByRole('button', { name: /^Schicht tauschen: / })).toBeVisible();
+  await phone.goto(`/app/woche?d=${one}`);
+  await expect(phone.getByTestId('plan-line').filter({ hasText: '08:00 – 12:00' })).toHaveCount(1);
+  await set({ teamRoster: 'off' });
+  await theirs.close();
+  await owner.close();
+});
+
 test('old vacation: the person sees it, the manager reminds them, and it stays on record that it was read', async ({ browser, page }) => {
   const year = new Date().getFullYear();
   const person = await createPerson(browser, 'Ute Urlaubsreich');

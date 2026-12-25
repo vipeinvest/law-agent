@@ -7,7 +7,9 @@ import { EntryForm, type EntryFormValue } from './EntryForm';
 import { Badge, SeverityBadge } from './ui';
 import { PlanAdopt } from './PlanAdopt';
 import { HandOver } from './HandOver';
+import { SwapShift } from './SwapShift';
 import type { HandoverView } from '@/lib/handover';
+import type { SwapLine } from '@/lib/swaps';
 import { absenceLabel, fmtBreaks, fmtDate, fmtH, fmtTime, noteText, placeText, TYPE_LABELS, WEEKDAYS_SHORT } from '@/lib/format';
 import { breakTimes } from '@/domain/breaks';
 import { formatMinutes, toLocalTime } from '@/domain/time';
@@ -49,7 +51,7 @@ export interface PlanDayView {
   absent: boolean;
 }
 
-export function DayList({ days, projects, recordMode, timeZone, locked, lockedMonths, today, userId, compact, plan, handovers, corrections, ask }: { days: DayView[]; projects: Array<{ id: string; code: string; name: string; color: string | null }>; recordMode: 'full' | 'duration_only'; timeZone: string; locked?: boolean; /** 'YYYY-MM' of closed months, for lists that span two months */ lockedMonths?: string[]; today: string; userId?: string; compact?: boolean; plan?: Record<string, PlanDayView[]>; /** own shifts that can be given away */ handovers?: Record<string, HandoverView>; /** Requests waiting for a decision */ corrections?: CorrectionView[]; /** Offer to ask for a change on closed days */ ask?: boolean }) {
+export function DayList({ days, projects, recordMode, timeZone, locked, lockedMonths, today, userId, compact, plan, handovers, swaps, corrections, ask }: { days: DayView[]; projects: Array<{ id: string; code: string; name: string; color: string | null }>; recordMode: 'full' | 'duration_only'; timeZone: string; locked?: boolean; /** 'YYYY-MM' of closed months, for lists that span two months */ lockedMonths?: string[]; today: string; userId?: string; compact?: boolean; plan?: Record<string, PlanDayView[]>; /** own shifts that can be given away */ handovers?: Record<string, HandoverView>; /** own shifts that can be exchanged, with what is asked for each */ swaps?: Record<string, SwapLine[]>; /** Requests waiting for a decision */ corrections?: CorrectionView[]; /** Offer to ask for a change on closed days */ ask?: boolean }) {
   const t = useT();
   const [editing, setEditing] = useState<EntryFormValue | null>(null);
   const places = usePlaces();
@@ -113,6 +115,7 @@ export function DayList({ days, projects, recordMode, timeZone, locked, lockedMo
                 </span>
                 {pl === firstAdoptable && !dayLocked && <PlanAdopt from={d.date} userId={userId} small label={t('Wie geplant')} />}
                 {pl.shiftId && handovers?.[pl.shiftId] && <HandOver shiftId={pl.shiftId} label={`${fmtDate(d.date, { weekday: true, year: false }, t)} ${pl.start}–${pl.end}`} view={handovers[pl.shiftId]} />}
+                {pl.shiftId && swaps?.[pl.shiftId] && <SwapShift shiftId={pl.shiftId} label={`${fmtDate(d.date, { weekday: true, year: false }, t)} ${pl.start}–${pl.end}`} lines={swaps[pl.shiftId]} />}
               </div>
             ))}
             {d.entries.length > 0 && (

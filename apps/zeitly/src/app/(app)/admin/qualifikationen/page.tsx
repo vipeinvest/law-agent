@@ -59,7 +59,7 @@ export default async function QualificationsPage() {
             </ul>
           </Card>
           <p className="text-sm text-muted">
-            Was eine Schicht braucht, wählst du im <Link className="underline" href="/admin/dienstplan">Dienstplan</Link> bei der Schicht oder in der Vorlage. Läuft etwas in den nächsten {SOON_DAYS} Tagen ab, steht es auf der Teamseite. Jede Person sieht ihre eigenen Einträge im Profil.
+            Was eine Schicht braucht, wählst du im <Link className="underline" href="/admin/dienstplan">Dienstplan</Link> bei der Schicht oder in der Vorlage. Läuft etwas in den nächsten {SOON_DAYS} Tagen ab, steht es auf der Teamseite, und die Person und ihre Führungskraft bekommen einmal eine E-Mail. Jede Person sieht ihre eigenen Einträge im Profil.
           </p>
         </>
       )}

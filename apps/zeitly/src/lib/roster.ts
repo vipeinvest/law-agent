@@ -101,6 +101,9 @@ export async function upsertShift(db: DbClient, s: Session, actor: AuditActor, i
 
 /** What the employee knows about the shift; null when it was never published. */
 export const knownVersion = (x: ShiftRow): ShiftVersion | null => (x.status === 'published' ? shiftVersion(x) : x.published);
+export const ahead = (sh: ShiftRow, org: OrgRow) => !sh.removed && !sh.adopted_entry_id && new Date(shiftTimes(sh, org.time_zone).startAt).getTime() > Date.now();
+/** What the person knows is what is planned. */
+export const settled = (sh: ShiftRow) => sh.status === 'published' && !sh.pending;
 export const sameVersion = (a: ShiftVersion, b: ShiftVersion) => (Object.keys(b) as Array<keyof ShiftVersion>).every((k) => (a[k] || null) === (b[k] || null));
 
 export async function getShift(db: DbClient, orgId: string, id: string): Promise<ShiftRow | null> {

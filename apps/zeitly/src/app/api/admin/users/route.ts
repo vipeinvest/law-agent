@@ -16,6 +16,7 @@ import { endLogins } from '@/lib/access';
 import { cancelOnboarding } from '@/lib/repo-v2';
 import { assertRoom, trialOf, trialOver } from '@/lib/trial';
 import { inTx } from '@/lib/locks';
+import { settleSwaps } from '@/lib/swap-end';
 
 export const dynamic = 'force-dynamic';
 
@@ -156,5 +157,6 @@ export const PATCH = handler(async (req) => {
     await cancelOnboarding(db, s.org.id, b.id);
   }
   await audit(db, { id: s.user.id, email: s.user.email, ip: clientIp() }, s.org.id, 'user.update', 'user', b.id, before, rows[0]);
+  await settleSwaps(db, s.org);
   return json({ user: rows[0] });
 });

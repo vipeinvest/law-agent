@@ -6,7 +6,7 @@ import { correctionText, listCorrections } from '../correction-store';
 import { ABSENCE_LABELS, availabilityText, CORRECTION_LABELS, fmtDate, fmtDateTime, fmtTime, PERIOD_LABELS, placeLabel, TYPE_LABELS } from '../format';
 import type { OrgRow } from '../org';
 import { listEntriesOf, type AbsenceRow, type PeriodRow, type ProjectRow } from '../repo';
-import { listPublishedShifts, listShifts } from '../repo-v2';
+import { listPublishedShifts, listShifts, type ShiftVersion } from '../repo-v2';
 import { listVacationBookings } from '../vacation';
 import { projectLabel } from './common';
 
@@ -112,6 +112,20 @@ export function personTables(db: DbClient, org: OrgRow, projects: ProjectRow[], 
         all(
           db.query<{ user_id: string; created_at: string; status: string; answered_at: string | null; date: string; start: string; end: string }>(`select user_id, created_at, status, answered_at, offered->>'date' as date, offered->>'start' as start, offered->>'end' as "end" from zt_shift_handovers where org_id = $1 and user_id = any($2::uuid[]) order by created_at`, [org.id, ids]),
           (w) => [at(w.created_at), `${fmtDate(w.date)} ${w.start}–${w.end}`, { open: 'offen', withdrawn: 'zurückgezogen', declined: 'abgelehnt', done: 'abgegeben' }[w.status] ?? w.status, at(w.answered_at)],
+        ),
+    },
+    {
+      name: 'Schichttausch',
+      head: ['Gefragt am', 'Eigene Schicht', 'Dafür', 'Gefragt von', 'Stand', 'Beendet'],
+      rows: (ids) =>
+        all(
+          // both of them, each from their side and without the name of the other
+          db.query<{ user_id: string; created_at: string; asked: boolean; status: string; answered_at: string | null; own: ShiftVersion; other: ShiftVersion }>(
+            `select user_id, created_at, true as asked, status, answered_at, give as own, take as other from zt_shift_swaps where org_id = $1 and user_id = any($2::uuid[])
+             union all select other_id, created_at, false, status, answered_at, take, give from zt_shift_swaps where org_id = $1 and other_id = any($2::uuid[]) order by created_at`,
+            [org.id, ids],
+          ),
+          (w) => [at(w.created_at), `${fmtDate(w.own.date)} ${w.own.start}–${w.own.end}`, `${fmtDate(w.other.date)} ${w.other.start}–${w.other.end}`, w.asked ? 'der Person selbst' : 'Kolleg:in', { open: 'offen', agreed: 'einig, wartet auf Freigabe', done: 'getauscht', declined: 'abgesagt', refused: 'nicht freigegeben', withdrawn: 'beendet' }[w.status] ?? w.status, at(w.answered_at)],
         ),
     },
     {

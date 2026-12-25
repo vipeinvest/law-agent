@@ -10,7 +10,7 @@ const CHOICES = [
 ] as const;
 
 const EXPLAINED: Record<string, string> = {
-  off: 'In der App gibt es „Schicht abgeben“ nicht. Offene Wünsche und die Anfragen dazu enden.',
+  off: 'In der App gibt es „Schicht abgeben“ und „Schicht tauschen“ nicht. Offene Wünsche und die Anfragen dazu enden.',
   manager: 'Die Führungskraft bekommt eine E-Mail und sieht den Wunsch auf der Teamseite. Sie findet Ersatz oder lehnt ab.',
   team: 'Zusätzlich gehen Anfragen an bis zu 15 Kolleg:innen derselben Führungskraft und Abteilung hinaus. Wer keine Führungskraft eingetragen hat, fragt andere ohne Führungskraft. Gefragt wird nur, wer an dem Tag Zeit hat, in der Woche nicht abwesend ist, die Grenzen des Arbeitszeitgesetzes einhält und innerhalb der Vertragsstunden bleibt (Feiertage zählen mit). Wer zuerst zusagt, bekommt die Schicht ohne weitere Freigabe, die Führungskraft erfährt es per E-Mail. Braucht eine Schicht eine Qualifikation, trag sie im Dienstplan bei der Schicht ein: Dann werden nur Leute gefragt, die sie haben. Sonst prüft Fairhours das nicht.',
 };
@@ -46,6 +46,11 @@ export function HandoverForm({ mode }: { mode: string }) {
         </Field>
       </div>
       <p className="text-sm text-muted">{EXPLAINED[value]}</p>
+      {value !== 'off' && (
+        <p className="text-sm text-muted">
+          Sehen Mitarbeiter:innen den Dienstplan des Teams (siehe oben), können sie auch Schichten tauschen: Sie fragen jemanden mit derselben Führungskraft und Abteilung. {value === 'team' ? 'Sagt die Person zu, ist sofort getauscht, wenn nichts dagegenspricht. Gibt es etwas zu beachten, gibt die Führungskraft den Tausch auf der Teamseite frei.' : 'Sagt die Person zu, gibt die Führungskraft den Tausch auf der Teamseite frei.'}
+        </p>
+      )}
       <div className="flex items-center gap-3">
         <button className="btn-primary btn-sm" onClick={save} disabled={busy}>
           {busy ? <Spinner /> : 'Speichern'}

@@ -8,6 +8,7 @@ import { plainName } from '@/lib/signup';
 import type { OrgRow } from '@/lib/org';
 import { TEAM_ROSTER } from '@/lib/team-roster';
 import { applyHandoverMode } from '@/lib/handover';
+import { settleSwaps } from '@/lib/swap-end';
 import { HANDOVER } from '@/lib/handover-mode';
 
 export const dynamic = 'force-dynamic';
@@ -109,6 +110,7 @@ export const PATCH = handler(async (req) => {
     [s.org.id, b.name ?? null, b.legalName !== undefined, b.legalName ?? null, b.address !== undefined, b.address ?? null, b.uidNumber !== undefined, b.uidNumber ?? null, b.contactEmail !== undefined, b.contactEmail ?? null, b.payrollEmail !== undefined, b.payrollEmail ?? null, b.timeZone ?? null, JSON.stringify(settings), JSON.stringify(theme)],
   );
   if (b.shiftHandover !== undefined) await applyHandoverMode(db, s.org.id, b.shiftHandover);
+  if (b.shiftHandover !== undefined || b.teamRoster !== undefined) await settleSwaps(db, rows[0]);
   await audit(db, { id: s.user.id, email: s.user.email, ip: clientIp() }, s.org.id, 'org.update', 'org', s.org.id, { ...org, theme: { ...org.theme, logoDataUrl: org.theme?.logoDataUrl ? '[logo]' : null } }, { ...b, theme: b.theme ? { ...b.theme, logoDataUrl: b.theme.logoDataUrl ? '[logo]' : b.theme.logoDataUrl } : undefined });
   return json({ org: rows[0] });
 });

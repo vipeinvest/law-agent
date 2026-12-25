@@ -58,6 +58,7 @@ export async function runHousekeeping(db: Db): Promise<HousekeepingResult> {
   await db.query(`delete from zt_availability where date_to < current_date - $1::int`, [RETENTION.availabilityDays]);
   await db.query(`delete from zt_shift_offers where created_at < now() - ($1 || ' days')::interval and offered->>'date' < current_date::text`, [String(RETENTION.shiftOffersDays)]);
   await db.query(`delete from zt_shift_handovers where created_at < now() - ($1 || ' days')::interval and offered->>'date' < current_date::text`, [String(RETENTION.shiftOffersDays)]);
+  await db.query(`delete from zt_shift_swaps where created_at < now() - ($1 || ' days')::interval and greatest(give->>'date', take->>'date') < current_date::text`, [String(RETENTION.shiftOffersDays)]);
   await db.query(`delete from zt_deputies where date_to < current_date - $1::int`, [RETENTION.deputiesDays]);
   await db.query(`delete from zt_notices where vacation_year is null and created_at < now() - ($1 || ' days')::interval`, [String(RETENTION.noticesDays)]);
   let autoAdopted = 0;
@@ -71,6 +72,12 @@ export async function runHousekeeping(db: Db): Promise<HousekeepingResult> {
     accessEnded = await endAccess(db);
   } catch (e) {
     console.warn('[housekeeping] ending access failed', e instanceof Error ? e.message : e);
+  }
+  try {
+    const { settleSwaps } = await import('./swap-end');
+    for (const org of (await db.query<OrgRow>(`select * from zt_orgs o where deleted_at is null and exists (select 1 from zt_shift_swaps w where w.org_id = o.id and w.status in ('open','agreed'))`)).rows) await settleSwaps(db, org);
+  } catch (e) {
+    console.warn('[housekeeping] ending shift swaps failed', e instanceof Error ? e.message : e);
   }
   return { loginCodes, signups, sessions, mailLog, importJobs, files, anonymisedCleaned, autoAdopted, accessEnded, at: new Date().toISOString() };
 }
@@ -234,6 +241,7 @@ async function purgePerson(c: DbClient, p: Person): Promise<PurgeCounts> {
   await c.query(`delete from zt_notice_recipients where user_id = $1`, [p.id]);
   await c.query(`delete from zt_shift_offers where user_id = $1 or offered->>'userId' = $1::text`, [p.id]);
   await c.query(`delete from zt_shift_handovers where user_id = $1`, [p.id]);
+  await c.query(`delete from zt_shift_swaps where $1 in (user_id, other_id)`, [p.id]);
   // an address may meanwhile belong to somebody else
   await c.query(`delete from zt_mail_log m where org_id = $1 and lower(to_email) = any($2::text[]) and not exists (select 1 from zt_users u where u.org_id = $1 and u.email = lower(m.to_email) and u.id <> $3 and u.deleted_at is null)`, [p.org_id, emails, p.id]);
   await c.query(`update zt_time_entries set note = null where user_id = $1 and note is not null`, [p.id]);

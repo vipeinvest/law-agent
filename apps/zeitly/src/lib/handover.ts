@@ -12,9 +12,9 @@ import { mailTo } from './mail';
 import type { OrgRow, UserRow } from './org';
 import { isLockedStatus, listOrgAbsences, listPeriodsBetween, listUsers, recordsTime, visibleUsers } from './repo';
 import { shiftVersion, type ShiftRow, type ShiftVersion } from './repo-v2';
-import { getShift, knownVersion, shiftTimes } from './roster';
+import { ahead, getShift, knownVersion, settled } from './roster';
 import { fitsByItself, isEmployed, judge, mailOffers, offersOf, offerTo, offOn, sameTimes, seenAs, shiftText, stillOffered, surroundings } from './replacement';
-import { assertCanManage, managersOf } from './team';
+import { assertCanManage, managersOf, sameTeam } from './team';
 
 /**
  * Employees can say that they would like to give away a shift. Nothing changes by that alone: the shift stays theirs
@@ -33,9 +33,6 @@ const wishesOf = async (db: DbClient, orgId: string, by: 'shift_id' | 'user_id',
   ids.length ? (await db.query<HandoverRow>(`select * from zt_shift_handovers where org_id = $1 and ${by} = any($2::uuid[]) and status in ('open','declined') order by created_at`, [orgId, ids])).rows : [];
 /** The wish is about the shift at that time; at another time it can be given away again. */
 const about = (w: HandoverRow, sh: ShiftRow) => sameTimes(w.offered, shiftVersion(sh));
-const ahead = (sh: ShiftRow, org: OrgRow) => !sh.removed && !sh.adopted_entry_id && new Date(shiftTimes(sh, org.time_zone).startAt).getTime() > Date.now();
-/** What the person knows is what is planned. */
-const settled = (sh: ShiftRow) => sh.status === 'published' && !sh.pending;
 
 export interface HandoverView {
   state: 'can' | 'open' | 'declined';
@@ -86,8 +83,8 @@ async function ownShift(c: DbClient, s: Session, id: string): Promise<ShiftRow> 
 /** How many are asked at once; whoever plans can ask more. */
 const MOST = 15;
 /** Same department, same manager, or both without one: who can be asked without anybody having a look first. */
-async function colleagues(db: DbClient, org: OrgRow, u: UserRow, date: string): Promise<UserRow[]> {
-  return (await listUsers(db, org.id)).filter((x) => x.id !== u.id && x.active && x.email && x.role !== 'payroll' && recordsTime(x) && x.manager_id === u.manager_id && (!!u.manager_id || (x.role === 'employee' && u.role === 'employee')) && x.department_id === u.department_id && isEmployed(org, x, date));
+export async function colleagues(db: DbClient, org: OrgRow, u: UserRow, date: string): Promise<UserRow[]> {
+  return (await listUsers(db, org.id)).filter((x) => x.id !== u.id && x.email && recordsTime(x) && sameTeam(u, x) && isEmployed(org, x, date));
 }
 
 /** Those of them nothing speaks against, the most suitable first. */
@@ -193,7 +190,8 @@ async function endWish(c: DbClient, s: Session, actor: AuditActor, sh: ShiftRow,
 export async function applyHandoverMode(db: DbClient, orgId: string, mode: Handover): Promise<void> {
   if (mode === 'team') return;
   await db.query(`update zt_shift_offers set status = 'withdrawn', answered_at = now() where org_id = $1 and status = 'open' and handover_id is not null`, [orgId]);
-  if (mode === 'off') await db.query(`update zt_shift_handovers set status = 'withdrawn', answered_at = now() where org_id = $1 and status = 'open'`, [orgId]);
+  if (mode !== 'off') return;
+  await db.query(`update zt_shift_handovers set status = 'withdrawn', answered_at = now() where org_id = $1 and status = 'open'`, [orgId]);
 }
 
 export interface HandoverWish {

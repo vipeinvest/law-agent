@@ -25,20 +25,23 @@ import { getT } from '@/i18n/server';
 import { Badge, Card, SeverityBadge, Stat } from '@/components/ui';
 import { TimerCard } from './TimerCard';
 import { ShiftOffers } from './ShiftOffers';
+import { SwapQuestions } from './SwapQuestions';
 import { offersFor } from '@/lib/replacement';
 import { PlanAdopt } from '@/components/PlanAdopt';
 import { calendarLink } from '@/lib/calendar-link';
 import { planForDays } from '@/lib/roster';
 import { handovers } from '@/lib/handover';
+import { swapQuestions, swapsOn } from '@/lib/swaps';
 import { listPublishedShifts } from '@/lib/repo-v2';
 import { HandOver } from '@/components/HandOver';
+import { SwapShift } from '@/components/SwapShift';
 import { addDays } from '@/domain/time';
 import { orgPlaces, placeToday } from '@/lib/places';
 import { PlacesProvider } from '@/components/places';
 
 export const dynamic = 'force-dynamic';
 
-export default async function HomePage({ searchParams }: { searchParams: { schicht?: string } }) {
+export default async function HomePage({ searchParams }: { searchParams: { schicht?: string; tausch?: string } }) {
   const s = await requireSession();
   const t = await getT(s.user);
   const { rules, employment } = sessionContext(s);
@@ -80,8 +83,10 @@ export default async function HomePage({ searchParams }: { searchParams: { schic
   const place = await placeToday(db, s.org, s.user.id, todayPlan.find((p) => !p.absent)?.location);
   const firstAdoptable = todayPlan.find((p) => p.adoptable); // its button takes over every shift that is over
   const nextPlanDate = Object.keys(plan).filter((d) => d > today).sort()[0];
-  const giveAway = nextPlanDate ? await handovers(db, s.org, s.user, await listPublishedShifts(db, s.org.id, nextPlanDate, nextPlanDate, s.user.id)) : {};
+  const nextShifts = nextPlanDate ? await listPublishedShifts(db, s.org.id, nextPlanDate, nextPlanDate, s.user.id) : [];
+  const [giveAway, swaps] = [await handovers(db, s.org, s.user, nextShifts), await swapsOn(db, s.org, s.user, nextShifts)];
   const offers = await offersFor(db, s, searchParams.schicht);
+  const questions = await swapQuestions(db, s, searchParams.tausch);
   const notices = await noticesFor(db, s.org, s.user.id, { unread: true });
   const toConfirm = await monthsToConfirm(db, s);
   const openPast = Object.entries(plan).filter(([d, day]) => d < today && day.some((p) => p.adoptable)).length;
@@ -96,6 +101,7 @@ export default async function HomePage({ searchParams }: { searchParams: { schic
       </div>
 
       <ShiftOffers offers={offers} />
+      <SwapQuestions questions={questions} />
 
       <PlacesProvider places={orgPlaces(s.org)}>
         <TimerCard userId={s.user.id} timeZone={tz} initial={{ ...ts, asOf }} projects={projects.map((p) => ({ id: p.id, code: p.code, name: p.name, color: p.color }))} recordMode={employment.recordMode} todayDate={today} hints={hints} workedTodayMinutes={day?.workedMinutes ?? 0} place={place} />
@@ -123,7 +129,16 @@ export default async function HomePage({ searchParams }: { searchParams: { schic
                 {t('Nächste Schicht:')} {fmtDateLong(nextPlanDate, t)}, {plan[nextPlanDate].map((p) => `${p.start} – ${p.end} · ${placeText(p.location, t)}`).join(' + ')}
               </p>
             )}
-            {nextPlanDate && plan[nextPlanDate].map((p) => giveAway[p.shiftId] && <HandOver key={p.shiftId} shiftId={p.shiftId} label={`${fmtDate(nextPlanDate, { weekday: true, year: false }, t)} ${p.start}–${p.end}`} times={plan[nextPlanDate].length > 1 ? `${p.start}–${p.end}` : undefined} view={giveAway[p.shiftId]} />)}
+            {nextPlanDate &&
+              plan[nextPlanDate].filter((p) => giveAway[p.shiftId] || swaps[p.shiftId]).map((p) => {
+                const own = { shiftId: p.shiftId, label: `${fmtDate(nextPlanDate, { weekday: true, year: false }, t)} ${p.start}–${p.end}`, times: plan[nextPlanDate].length > 1 ? `${p.start}–${p.end}` : undefined };
+                return (
+                  <div key={p.shiftId} className="flex flex-wrap items-center gap-x-5 gap-y-2">
+                    {giveAway[p.shiftId] && <HandOver {...own} view={giveAway[p.shiftId]} />}
+                    {swaps[p.shiftId] && <SwapShift {...own} lines={swaps[p.shiftId]} />}
+                  </div>
+                );
+              })}
             {nextPlanDate && !(await calendarLink(db, s.user.id)) && (
               <Link href="/app/profil" className="inline-block underline text-muted">
                 {t('Schichten in den Handykalender')}

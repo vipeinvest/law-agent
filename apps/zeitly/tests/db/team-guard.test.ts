@@ -25,6 +25,8 @@ const ROUTES: Record<string, 'person' | 'week' | 'export' | 'admin' | 'payroll' 
   'notices/read': 'self',
   'shift-offers/[id]': 'self',
   'shift-handovers/[id]': 'self', // tests/db/handover.test.ts
+  'shift-swaps': 'self', // tests/db/swaps.test.ts
+  'shift-swaps/[id]': 'self', // tests/db/swaps.test.ts
   'admin/apikeys': 'admin',
   'admin/company-holiday': 'week', // tests/db/company-holiday.test.ts
   'admin/departments': 'admin',

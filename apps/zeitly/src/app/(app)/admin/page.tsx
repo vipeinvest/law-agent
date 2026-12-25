@@ -26,6 +26,7 @@ import { StartSteps } from './StartSteps';
 import { EndAccess, EndClock, RemindAll, RemindButton } from './OpenPoints';
 import { Today } from './Today';
 import { Handovers } from './Handovers';
+import { SwapCard } from './SwapCard';
 import { OldVacationHint } from './OldVacationHint';
 
 export const dynamic = 'force-dynamic';
@@ -117,6 +118,11 @@ export default async function AdminHome({ searchParams }: { searchParams: { m?: 
       )}
 
       <Handovers wishes={wishes} />
+      {isCurrent && canAct && (
+        <Suspense>
+          <SwapCard db={db} s={s} />
+        </Suspense>
+      )}
 
       {isCurrent && canAct && (
         <Suspense key={department ?? ''}>

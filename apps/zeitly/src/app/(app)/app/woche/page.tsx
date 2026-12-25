@@ -21,6 +21,7 @@ import { missingOf, openRequests } from '@/lib/open-points';
 import { getTimer } from '@/lib/repo';
 import { planForDays } from '@/lib/roster';
 import { handovers } from '@/lib/handover';
+import { swapsOn } from '@/lib/swaps';
 import { listPublishedShifts } from '@/lib/repo-v2';
 import { PlacesProvider } from '@/components/places';
 import { orgPlaces, placeToday } from '@/lib/places';
@@ -50,7 +51,8 @@ export default async function WeekPage({ searchParams }: { searchParams: { d?: s
   const difference = days.reduce((a, d) => a + balanceOf(d), 0);
   const weekViolations = evals.flatMap((e) => e.summary.weeks).find((w) => w.isoWeek === isoWeekKey(monday))?.violations ?? [];
   const plan = await planForDays(db, s.org, s.user.id, monday, sunday, days.flatMap((d) => d.entries));
-  const giveAway = sunday >= today ? await handovers(db, s.org, s.user, await listPublishedShifts(db, s.org.id, monday, sunday, s.user.id)) : {};
+  const ahead = sunday >= today ? await listPublishedShifts(db, s.org.id, monday, sunday, s.user.id) : [];
+  const [giveAway, swaps] = [await handovers(db, s.org, s.user, ahead), await swapsOn(db, s.org, s.user, ahead)];
   const corrections = (await listCorrections(db, s.org.id, [s.user.id], { from: monday, to: sunday, status: 'open' })).map((c) => correctionView(c, s.user.id, tz, projects, t));
   const requests = (await Promise.all(Array.from(months).map((ym) => openRequests(db, s.org.id, Number(ym.slice(0, 4)), Number(ym.slice(5, 7)))))).flat();
   const timer = await getTimer(db, s.user.id);
@@ -114,7 +116,7 @@ export default async function WeekPage({ searchParams }: { searchParams: { d?: s
             <FillDays days={missing} half={partlyCovered(days, missing)} last={await lastTimes(db, s.org, s.user.id, missing)} projects={projects.filter((p) => p.active).map((p) => ({ id: p.id, code: p.code, name: p.name }))} recordMode={employment.recordMode} place={await placeToday(db, s.org, s.user.id, undefined)} />
           </div>
         )}
-        <DayList days={days} projects={projects} recordMode={employment.recordMode} timeZone={tz} lockedMonths={lockedMonths} today={today} plan={plan} handovers={giveAway} ask corrections={corrections} />
+        <DayList days={days} projects={projects} recordMode={employment.recordMode} timeZone={tz} lockedMonths={lockedMonths} today={today} plan={plan} handovers={giveAway} swaps={swaps} ask corrections={corrections} />
       </PlacesProvider>
       {monday >= weekStart(today) && (await usesRoster(db, s.org.id)) && (
         <p className="text-sm text-muted mt-4">

@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { nextHeadersMock, createBench, type Bench } from '../helpers/app';
 
 vi.mock('next/headers', () => nextHeadersMock());
@@ -8,10 +8,13 @@ import * as api from '@/app/api/admin/qualifications/route';
 import * as offersApi from '@/app/api/shift-offers/[id]/route';
 import * as handoversApi from '@/app/api/shift-handovers/[id]/route';
 import { getSession } from '@/lib/auth';
+import * as mail from '@/lib/mail';
+import { mailExpiring } from '@/lib/qualification-mails';
 import { expiringSoon } from '@/lib/qualifications';
 import type { Candidate } from '@/lib/replacement';
 
 /** What people may do until when, what shifts need of it, and who can take them. */
+const lastMails = mail.getLastMails();
 let b: Bench;
 let boss: string, nina: string, eva: string, tom: string, far: string;
 const MON = '2027-02-01';
@@ -87,6 +90,40 @@ describe('the list', () => {
     };
     expect(await soon(nina)).toEqual(['Eva Frei 2027-01-15', 'Tom Voll 2027-04-02']);
     expect(await soon(boss)).toEqual(['Eva Frei 2027-01-15', 'Fritz Fremd 2027-02-20', 'Tom Voll 2027-04-02']);
+  });
+});
+
+describe('the mail before it ends', () => {
+  const sent = async () => (await b.db.query<{ to_email: string }>(`select to_email from zt_mail_log where template = 'qualification_ending' order by to_email`)).rows.map((r) => r.to_email);
+  const email = async (id: string) => (await b.user(id)).email!;
+  beforeEach(() => b.db.query(`delete from zt_mail_log`));
+  afterEach(() => vi.setSystemTime('2027-02-01T05:00:00Z'));
+
+  it('goes once to the person and whoever plans, and again after a renewal', async () => {
+    await b.as(boss);
+    const id = await created('Erste Hilfe', [{ userId: eva, validUntil: '2027-03-01' }, { userId: tom, validUntil: '2027-04-02' }, { userId: far, validUntil: '2027-04-03' }, { userId: nina, validUntil: '2027-01-31' }]);
+    vi.setSystemTime('2027-01-31T05:00:00Z'); // Sunday
+    expect(await mailExpiring(b.db)).toEqual({ sent: 0, failed: 0 });
+    vi.setSystemTime('2027-02-01T05:00:00Z');
+    lastMails.length = 0;
+    expect(await mailExpiring(b.db)).toEqual({ sent: 3, failed: 0 });
+    expect(await sent()).toEqual([await email(eva), await email(tom), await email(nina)].sort());
+    expect(lastMails.find((m) => m.text.startsWith('Hallo Nina,'))!.text).toContain('• Eva Frei: Erste Hilfe, gültig bis 1.3.2027\n• Tom Voll: Erste Hilfe, gültig bis 2.4.2027');
+    expect(await mailExpiring(b.db)).toEqual({ sent: 0, failed: 0 });
+    // the same day saved again is nothing new
+    await save({ id, set: [{ userId: tom, validUntil: '2028-04-02' }] });
+    await save({ id, set: [{ userId: tom, validUntil: '2027-04-02' }] });
+    expect((await mailExpiring(b.db)).sent).toBe(0);
+    await save({ id, set: [{ userId: eva, validUntil: '2027-03-20' }] });
+    expect((await mailExpiring(b.db)).sent).toBe(2);
+  });
+
+  it('is tried again when none went out', async () => {
+    await created('Erste Hilfe', [{ userId: eva, validUntil: '2027-03-01' }]);
+    const broken = vi.spyOn(mail, 'mailTo').mockResolvedValue(false);
+    expect(await mailExpiring(b.db)).toEqual({ sent: 0, failed: 2 });
+    broken.mockRestore();
+    expect(await mailExpiring(b.db)).toEqual({ sent: 2, failed: 0 });
   });
 });
 

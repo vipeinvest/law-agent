@@ -12,7 +12,7 @@ import { hasRole, type Session } from './auth';
 import { listAvailability } from './availability';
 import { env } from './env';
 import { handoverOf } from './handover-mode';
-import { ABSENCE_LABELS, availabilityText, fmtDate, fmtDateLong, lacksText, placeLabel } from './format';
+import { ABSENCE_LABELS, availabilityText, fmtDate, fmtDateLong, fmtH, lacksText, placeLabel } from './format';
 import { heldBy, listQualifications } from './qualifications';
 import { lacking } from '@/domain/qualifications';
 import { inTx, lockedMonths, lockUsers } from './locks';
@@ -22,6 +22,7 @@ import { isForgotten } from './open-points';
 import { getUser, listAbsences, listEntriesOf, listOrgAbsences, toAbsence, toEntry, visibleUsers, type AbsenceRow, type EntryRow, type TimerRow } from './repo';
 import { listPublishedShifts, listShifts, shiftVersion, type ShiftRow, type ShiftVersion } from './repo-v2';
 import { getShift, isBooked, knownVersion, mailPlan, ofPeople, sameVersion, shiftLine, shiftTimes } from './roster';
+import { settleSwaps } from './swap-end';
 import { listDepartments } from './departments';
 import { getOpenShift, listOpenShifts, lockShift, openShiftOf } from './open-shifts';
 import { shiftMinutes } from './period';
@@ -318,9 +319,40 @@ async function giveShift(c: DbClient, s: Session, actor: AuditActor, sh: ShiftRo
   return { before, after: tell ? await knownPlan(c, s.org, sh, people) : [] };
 }
 
+export interface Change {
+  sh: ShiftRow;
+  before: ShiftRow[];
+  after: ShiftRow[];
+}
+/** Two people get each other's shift, both of which they know. One change per week, for the mails. */
+export async function exchange(c: DbClient, s: Session, actor: AuditActor, give: ShiftRow, take: ShiftRow, giver: UserRow, taker: UserRow): Promise<Change[]> {
+  const weeks = weekStart(give.date) === weekStart(take.date) ? [give] : [give, take];
+  const plans = async () => Promise.all(weeks.map((sh) => knownPlan(c, s.org, sh, [giver.id, taker.id])));
+  const before = await plans();
+  await giveShift(c, s, actor, give, taker, true, 'shift.swap');
+  await giveShift(c, s, actor, take, giver, true, 'shift.swap');
+  const after = await plans();
+  return weeks.map((sh, i) => ({ sh, before: before[i], after: after[i] }));
+}
+
+/** Whether somebody can have `gets` when `gives` goes away; `byItself`: without anybody who plans having a look. */
+export async function judgeSwap(c: DbClient, org: OrgRow, u: UserRow, gets: ShiftRow, gives: ShiftRow): Promise<{ fit: Candidate['fit']; reasons: string[]; byItself: boolean }> {
+  const all = await surroundings(c, org, [u], gets, true);
+  const at = { ...all, shifts: all.shifts.filter((x) => x.id !== gives.id), known: all.known.filter((x) => x.id !== gives.id) };
+  const j = judge(org, u, gets, at);
+  const net = (x: ShiftRow) => shiftMinutes(x.start_time, x.end_time, x.break_minutes);
+  // no more hours in that week than before need no look at the contract
+  const noMore = weekStart(gets.date) === weekStart(gives.date) && net(gets) <= net(gives);
+  const byItself = j.fit === 'ok' && (noMore || fitsByItself(org, u, gets, at, j));
+  const away = at.absences.some((a) => a.user_id === u.id && a.date_from <= addDays(weekStart(gets.date), 6) && a.date_to >= weekStart(gets.date));
+  const why = j.weekMinutes > j.contractMinutes ? `kommt in dieser Woche auf ${fmtH(j.weekMinutes)}, vereinbart sind ${fmtH(j.contractMinutes)}` : away ? 'ist in dieser Woche auch abwesend' : 'kommt mit den Feiertagen dieser Woche über die vereinbarten Stunden';
+  return { fit: j.fit, reasons: j.fit === 'ok' && !byItself ? [why] : j.reasons, byItself };
+}
+
 /** Mails the change to everybody it concerns; returns who could not be reached. */
-async function tellPlan(db: DbClient, s: Session, sh: ShiftRow, change: { before: ShiftRow[]; after: ShiftRow[] }): Promise<{ notSent: string[]; noAddress: string[] }> {
+export async function tellPlan(db: DbClient, s: Session, sh: ShiftRow, change: { before: ShiftRow[]; after: ShiftRow[] }): Promise<{ notSent: string[]; noAddress: string[] }> {
   const out = { notSent: [] as string[], noAddress: [] as string[] };
+  await settleSwaps(db, s.org);
   const ids = Array.from(new Set([...change.before, ...change.after].map((x) => x.user_id)));
   if (!ids.length) return out;
   const { rows } = await db.query<UserRow>(`select * from zt_users where org_id = $1 and id = any($2::uuid[]) and active and deleted_at is null`, [s.org.id, ids]);
