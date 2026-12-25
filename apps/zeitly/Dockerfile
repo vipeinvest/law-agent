@@ -15,7 +15,7 @@ COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 ARG GIT_SHA=dev
 ENV GIT_SHA=$GIT_SHA
-RUN node scripts/gen-migrations.mjs && pnpm build
+RUN node scripts/gen-migrations.mjs && pnpm build && node scripts/check-standalone.mjs
 
 FROM node:22-alpine AS runner
 WORKDIR /app

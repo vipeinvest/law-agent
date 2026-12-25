@@ -26,7 +26,11 @@ const nextConfig = {
   output: 'standalone',
   reactStrictMode: true,
   poweredByHeader: false,
-  experimental: { serverComponentsExternalPackages: ['@electric-sql/pglite', 'pg', 'exceljs', 'pdf-lib'] },
+  experimental: {
+    serverComponentsExternalPackages: ['@electric-sql/pglite', 'pg', 'exceljs', 'pdf-lib'],
+    // Node 22 loads these files ("module-sync"), but the tracing of the standalone build does not know them
+    outputFileTracingIncludes: { '/**': ['async', 'generator'].map((x) => `./node_modules/.pnpm/${x}-function@*/node_modules/${x}-function/require.mjs`) },
+  },
   async headers() {
     return [{ source: '/(.*)', headers: securityHeaders }];
   },
