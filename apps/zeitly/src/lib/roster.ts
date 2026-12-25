@@ -20,7 +20,9 @@ import { trialOf } from './trial';
 import { listAvailability } from './availability';
 import { availabilityFor } from '@/domain/availability';
 import { env } from './env';
-import { ABSENCE_LABELS, availabilityText, fmtDate, placeLabel, WEEKDAYS_SHORT } from './format';
+import { ABSENCE_LABELS, availabilityText, fmtDate, lacksText, placeLabel, WEEKDAYS_SHORT } from './format';
+import { endUnqualifiedOffers, heldBy, listQualifications, lockQualifications, needsOf, needsSchema } from './qualifications';
+import { lacking } from '@/domain/qualifications';
 
 import { clockTime, isoDate } from '@/domain/fields';
 import { currentPlace, placeSchema } from '@/domain/places';
@@ -35,6 +37,8 @@ export const shiftSchema = z.object({
   location: placeSchema.default('office'),
   projectId: z.string().uuid().nullable().optional(),
   note: z.string().max(300).nullable().optional(),
+  /** Qualifications it takes; left out: as it was. */
+  needs: needsSchema.optional(),
   /** More days on which a new shift is needed just the same. */
   also: z.array(isoDate).max(31).optional(),
 });
@@ -64,6 +68,7 @@ export async function upsertShift(db: DbClient, s: Session, actor: AuditActor, i
     await assertCanManage(db, s, found.user_id);
     return inTx(db, async (c) => {
       await lockUsers(c, [found.user_id, input.userId]);
+      const existing = await lockQualifications(c, s.org.id, input.needs ?? []);
       const before = await currentShift(c, s.org.id, found);
       if (!before) throw new ApiError(404, 'Schicht nicht gefunden.');
       await assertRangeEditable(c, s, before.user_id, before.date, before.date, 'other');
@@ -73,7 +78,8 @@ export async function upsertShift(db: DbClient, s: Session, actor: AuditActor, i
       const next: ShiftVersion = { userId: input.userId, date: input.date, start: input.start, end: input.end, breakMinutes: input.breakMinutes, location, projectId: input.projectId ?? null, note: input.note || null };
       // back to what employees know: nothing is left to publish
       const unchanged = !!known && sameVersion(known, next);
-      const { rows } = await c.query<ShiftRow>(`update zt_shifts set user_id = $3, date = $4, start_time = $5, end_time = $6, break_minutes = $7, location = $8, project_id = $9, note = $10, status = $11, published = $12, removed = false, updated_at = now() where org_id = $1 and id = $2 returning *`, [s.org.id, input.id, next.userId, next.date, next.start, next.end, next.breakMinutes, next.location, next.projectId, next.note, unchanged ? 'published' : 'draft', unchanged || !known ? null : JSON.stringify(known)]);
+      const { rows } = await c.query<ShiftRow>(`update zt_shifts set user_id = $3, date = $4, start_time = $5, end_time = $6, break_minutes = $7, location = $8, project_id = $9, note = $10, status = $11, published = $12, needs = coalesce($13::uuid[], needs), removed = false, updated_at = now() where org_id = $1 and id = $2 returning *`, [s.org.id, input.id, next.userId, next.date, next.start, next.end, next.breakMinutes, next.location, next.projectId, next.note, unchanged ? 'published' : 'draft', unchanged || !known ? null : JSON.stringify(known), needsOf(input.needs, existing, before.needs)]);
+      if (input.needs) await endUnqualifiedOffers(c, before.id);
       await audit(c, actor, s.org.id, 'shift.update', 'shift', before.id, before, rows[0]);
       return rows[0];
     });
@@ -83,8 +89,9 @@ export async function upsertShift(db: DbClient, s: Session, actor: AuditActor, i
   // all of the days or none
   return editRanges(db, s, days.map((d) => ({ ...target, from: d, to: d })), async (c) => {
     const created: ShiftRow[] = [];
+    const needs = needsOf(input.needs ?? [], await lockQualifications(c, s.org.id, input.needs ?? []));
     for (const date of days) {
-      const { rows } = await c.query<ShiftRow>(`insert into zt_shifts (org_id, user_id, date, start_time, end_time, break_minutes, location, project_id, note, created_by) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) returning *`, [s.org.id, input.userId, date, input.start, input.end, input.breakMinutes, location, input.projectId ?? null, input.note || null, s.user.id]);
+      const { rows } = await c.query<ShiftRow>(`insert into zt_shifts (org_id, user_id, date, start_time, end_time, break_minutes, location, project_id, note, created_by, needs) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) returning *`, [s.org.id, input.userId, date, input.start, input.end, input.breakMinutes, location, input.projectId ?? null, input.note || null, s.user.id, needs]);
       await audit(c, actor, s.org.id, 'shift.create', 'shift', rows[0].id, null, rows[0]);
       created.push(rows[0]);
     }
@@ -171,6 +178,8 @@ export async function checkWeek(db: DbClient, s: Session, monday: string): Promi
   const users = await plannedPeople(db, s);
   const approvedAbsences = await listOrgAbsences(db, org.id, monday, sunday, 'approved');
   const wishes = await listAvailability(db, org.id, users.map((u) => u.id), monday, addDays(sunday, 1));
+  const qualifications = await listQualifications(db, org.id);
+  const held = qualifications.length ? await heldBy(db, org.id, users.map((u) => u.id)) : {};
   const out: PublishCheck[] = [];
   for (const u of users) {
     const mine = shifts.filter((x) => x.user_id === u.id);
@@ -197,9 +206,13 @@ export async function checkWeek(db: DbClient, s: Session, monday: string): Promi
       // only while the shift can still be planned differently without a change for the person
       const [cannot] = x.status === 'draft' ? availabilityFor(wishes[u.id] ?? [], { date: x.date, start: x.start_time, end: x.end_time }).no : [];
       if (cannot) violations.push({ code: 'PLAN_ON_WISH', severity: 'warn', date: x.date, message: `Schicht ${x.start_time}–${x.end_time} geplant, obwohl die Person nicht kann (${availabilityText(cannot)}).`, legalRef: 'Verfügbarkeit' });
+      const lacks = lacking(qualifications, held, u.id, x.needs, x.date);
+      if (lacks.length) violations.push({ code: 'PLAN_UNQUALIFIED', severity: 'warn', date: x.date, message: `Schicht ${x.start_time}–${x.end_time} geplant, aber ${lacksText(lacks)}.`, legalRef: 'Qualifikation' });
     }
+    // what is about one shift is said for each of the day
+    const key = (v: Violation) => v.code + v.date + (v.code.startsWith('PLAN_') ? v.message : '');
     const seen = new Set<string>();
-    out.push({ userId: u.id, userName: u.name, violations: violations.filter((v) => !seen.has(v.code + v.date) && seen.add(v.code + v.date)) });
+    out.push({ userId: u.id, userName: u.name, violations: violations.filter((v) => !seen.has(key(v)) && seen.add(key(v))) });
   }
   return out;
 }
@@ -384,12 +397,14 @@ export async function weekPlan(db: DbClient, s: Session, monday: string) {
   const outdated = (await listPendingShifts(db, s.org.id, monday, sunday)).flatMap((x) => {
     const p = x.published;
     if (!p || !ids.has(p.userId) || p.date < monday || p.date > sunday || (!x.removed && p.userId === x.user_id && p.date === x.date)) return [];
-    return [{ ...p, id: x.id, removed: x.removed }];
+    return [{ ...p, id: x.id, removed: x.removed, needs: x.needs }];
   });
   const prevWeekCount = ofPeople(await listShifts(db, s.org.id, addDays(monday, -7), addDays(monday, -1)), users).length;
   const absences = (await listOrgAbsences(db, s.org.id, monday, addDays(monday, 6))).filter((a) => ids.has(a.user_id) && a.status !== 'rejected');
   const availability = await listAvailability(db, s.org.id, Array.from(ids), monday, sunday);
-  return { users, shifts, outdated, absences, availability, prevWeekCount, monday, days: Array.from({ length: 7 }, (_, i) => addDays(monday, i)) };
+  const qualifications = await listQualifications(db, s.org.id);
+  const held = qualifications.length ? await heldBy(db, s.org.id, Array.from(ids)) : {};
+  return { qualifications, held, users, shifts, outdated, absences, availability, prevWeekCount, monday, days: Array.from({ length: 7 }, (_, i) => addDays(monday, i)) };
 }
 
 export { weekStart };

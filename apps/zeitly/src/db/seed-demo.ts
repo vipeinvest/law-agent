@@ -164,6 +164,12 @@ export async function seedDemo(db: Db): Promise<void> {
       const pdf = await demoPayslip(u.name, fmtMonth(py, pm));
       await c.query(`insert into zt_documents (org_id, user_id, kind, title, month, size_bytes, content, fingerprint, created_by) values ($1,$2,'payslip',$3,$4,$5,$6,$7,$8)`, [org, users[u.email], `Lohnzettel ${fmtMonth(py, pm)}`, `${py}-${String(pm).padStart(2, '0')}-01`, pdf.length, Buffer.from(pdf), `demo-${u.email}`, users['inge.steiner@steinerfood.com']]);
     }
+    // the market needs somebody who drives; the first aid course is due soon
+    for (const [name, needed, people] of [['Führerschein B', true, { 'tobias.kern': null, 'lukas.brandstaetter': null }], ['Erste Hilfe', false, { 'nina.hofer': addDays(today, 34), 'sarah.mayer': addDays(today, 400) }]] as Array<[string, boolean, Record<string, string | null>]>) {
+      const { rows } = await c.query<{ id: string }>(`insert into zt_qualifications (org_id, name) values ($1,$2) returning id`, [org, name]);
+      for (const [mail, until] of Object.entries(people)) await c.query(`insert into zt_user_qualifications (org_id, user_id, qualification_id, valid_until) values ($1,$2,$3,$4)`, [org, users[`${mail}@steinerfood.com`], rows[0].id, until]);
+      if (needed) await c.query(`update zt_shifts set needs = array[$2::uuid] where org_id = $1 and note = 'Wochenmarkt'`, [org, rows[0].id]);
+    }
     await c.query(`insert into zt_availability (org_id, user_id, kind, weekday, time_from) values ($1,$2,'no',5,'13:00'), ($1,$3,'yes',6,null)`, [org, users['lukas.brandstaetter@steinerfood.com'], users['sarah.mayer@steinerfood.com']]);
     await c.query(`insert into zt_absences (org_id, user_id, date_from, date_to, type, status, decided_by, decided_at) values ($1,$2,$3,$3,'training','approved',$4,now())`, [org, users['tobias.kern@steinerfood.com'], addDays(monday, 12), users['nina.hofer@steinerfood.com']]);
     // running timer for Manuela

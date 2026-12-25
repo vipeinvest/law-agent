@@ -15,7 +15,7 @@ let owner: string;
 const YEAR = new Date().getUTCFullYear();
 const OLD = YEAR - 10; // before the cut-off
 const KEPT = YEAR - 5; // inside the 7 years
-const PERSONAL_TABLES = ['zt_files', 'zt_documents', 'zt_employee_profiles', 'zt_onboarding', 'zt_timers', 'zt_sessions', 'zt_availability'];
+const PERSONAL_TABLES = ['zt_files', 'zt_documents', 'zt_employee_profiles', 'zt_onboarding', 'zt_timers', 'zt_sessions', 'zt_availability', 'zt_user_qualifications'];
 
 beforeAll(async () => {
   db = await openTestDb();
@@ -40,6 +40,7 @@ async function person(email: string, name: string, opts: { active?: boolean; end
   await db.query(`insert into zt_sessions (user_id, token_hash, expires_at, ip) values ($1,$2, now() + interval '1 day', '81.10.1.1')`, [id, `s-${id}`]);
   await db.query(`insert into zt_mail_log (org_id, to_email, template, subject, status) values ($1,$2,'invite','Einladung','sent')`, [org, email]);
   await db.query(`insert into zt_availability (org_id, user_id, kind, weekday) values ($1,$2,'no',1)`, [org, id]);
+  await db.query(`with q as (insert into zt_qualifications (org_id, name) values ($1, gen_random_uuid()::text) returning id) insert into zt_user_qualifications (org_id, user_id, qualification_id) select $1, $2, id from q`, [org, id]);
   for (const y of [OLD, KEPT]) {
     await db.query(`insert into zt_time_entries (org_id, user_id, date, duration_minutes, note) values ($1,$2,$3,480,'Arzttermin')`, [org, id, `${y}-03-02`]);
     await db.query(`insert into zt_absences (org_id, user_id, date_from, date_to, type, note) values ($1,$2,$3,$3,'vacation','Hochzeit')`, [org, id, `${y}-03-03`]);
@@ -101,6 +102,13 @@ describe('retention run', () => {
     expect((await db.query(`select date, duration_minutes, note from zt_time_entries ${where}`, [p.id])).rows).toEqual([{ date: `${KEPT}-03-02`, duration_minutes: 480, note: null }]);
     expect((await db.query(`select date_from, type, note from zt_absences ${where}`, [p.id])).rows).toEqual([{ date_from: `${KEPT}-03-03`, type: 'vacation', note: null }]);
     expect((await db.query(`select year, status, balance_end, summary from zt_periods ${where}`, [p.id])).rows).toEqual([{ year: KEPT, status: 'approved', balance_end: 42, summary: { workedMinutes: 480 } }]);
+  });
+
+  it('leaves nobody and nothing about them in the log of the qualifications', async () => {
+    const p = await person('ana@firma.at', 'Ana B', { endDate: `${OLD}-06-30` });
+    await db.query(`insert into zt_audit_log (org_id, action, entity, entity_id, after) values ($1,'qualification.set','qualification','q',$2)`, [org, JSON.stringify({ user_id: p.id, qualification: 'Kranschein', valid_until: null })]);
+    await call(run);
+    expect((await db.query(`select before, after from zt_audit_log where org_id = $1 and action = 'qualification.set'`, [org])).rows).toEqual([{ before: null, after: null }]);
   });
 
   it('does not touch active people or people who left recently', async () => {

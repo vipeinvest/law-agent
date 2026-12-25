@@ -12,7 +12,7 @@ const CHOICES = [
 const EXPLAINED: Record<string, string> = {
   off: 'In der App gibt es „Schicht abgeben“ nicht. Offene Wünsche und die Anfragen dazu enden.',
   manager: 'Die Führungskraft bekommt eine E-Mail und sieht den Wunsch auf der Teamseite. Sie findet Ersatz oder lehnt ab.',
-  team: 'Zusätzlich gehen Anfragen an bis zu 15 Kolleg:innen derselben Führungskraft und Abteilung hinaus. Wer keine Führungskraft eingetragen hat, fragt andere ohne Führungskraft. Gefragt wird nur, wer an dem Tag Zeit hat, in der Woche nicht abwesend ist, die Grenzen des Arbeitszeitgesetzes einhält und innerhalb der Vertragsstunden bleibt (Feiertage zählen mit). Wer zuerst zusagt, bekommt die Schicht ohne weitere Freigabe, die Führungskraft erfährt es per E-Mail. Ausbildung und Qualifikation werden nicht geprüft: Schalte das nur ein, wenn in einer Abteilung jeder jede Schicht übernehmen kann.',
+  team: 'Zusätzlich gehen Anfragen an bis zu 15 Kolleg:innen derselben Führungskraft und Abteilung hinaus. Wer keine Führungskraft eingetragen hat, fragt andere ohne Führungskraft. Gefragt wird nur, wer an dem Tag Zeit hat, in der Woche nicht abwesend ist, die Grenzen des Arbeitszeitgesetzes einhält und innerhalb der Vertragsstunden bleibt (Feiertage zählen mit). Wer zuerst zusagt, bekommt die Schicht ohne weitere Freigabe, die Führungskraft erfährt es per E-Mail. Braucht eine Schicht eine Qualifikation, trag sie im Dienstplan bei der Schicht ein: Dann werden nur Leute gefragt, die sie haben. Sonst prüft Fairhours das nicht.',
 };
 
 /** Whether employees can say that they would like to give away a shift. */

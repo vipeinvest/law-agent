@@ -67,6 +67,8 @@ export interface ShiftRow {
   published: ShiftVersion | null;
   /** Taken out by the manager; ends with the next publication. */
   removed: boolean;
+  /** Ids of the qualifications whoever works it must have; for those who plan, not part of what employees see. */
+  needs: string[];
   /** Only from listPublishedShifts: the manager has changed or taken out this shift since. */
   pending?: boolean;
 }
@@ -79,6 +81,7 @@ export interface ShiftTemplateRow {
   break_minutes: number;
   location: EntryLocation;
   color: string | null;
+  needs: string[];
 }
 export interface ApiKeyRow {
   id: string;
@@ -188,7 +191,7 @@ export async function onboardingOverview(db: DbClient, orgId: string): Promise<A
 }
 
 // ---- shifts
-const SHIFT_COLS = 'id, org_id, user_id, date, start_time, end_time, break_minutes, location, project_id, note, status, adopted_entry_id, published, removed';
+const SHIFT_COLS = 'id, org_id, user_id, date, start_time, end_time, break_minutes, location, project_id, note, status, adopted_entry_id, published, removed, needs';
 /** The plan as the managers have it now, drafts included; shifts without a person are in open-shifts.ts. For everything that counts for employees use listPublishedShifts. */
 export async function listShifts(db: DbClient, orgId: string, from: string, to: string, users?: string | string[]): Promise<ShiftRow[]> {
   const params: unknown[] = [orgId, from, to];

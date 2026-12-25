@@ -226,6 +226,7 @@ async function purgePerson(c: DbClient, p: Person): Promise<PurgeCounts> {
   await c.query(`delete from zt_timers where user_id = $1`, [p.id]);
   await c.query(`delete from zt_pins where user_id = $1`, [p.id]);
   await c.query(`delete from zt_calendar_links where user_id = $1`, [p.id]);
+  await c.query(`delete from zt_user_qualifications where user_id = $1`, [p.id]);
   await c.query(`delete from zt_vacation_bookings where user_id = $1`, [p.id]);
   await c.query(`delete from zt_corrections where user_id = $1`, [p.id]);
   await c.query(`delete from zt_availability where user_id = $1`, [p.id]);
@@ -245,6 +246,7 @@ async function purgePerson(c: DbClient, p: Person): Promise<PurgeCounts> {
   for (const r of rows) await c.query(`update zt_periods set snapshot = $2::jsonb where id = $1`, [r.id, JSON.stringify(anonymizeSnapshot(r.snapshot, [...names, ...emails, p.personnel_no ?? '']))]);
   // audit log: the action and its time stay, the person does not
   await c.query(`update zt_audit_log set before = null, after = null where org_id = $1 and entity in ('user','profile') and entity_id = $2::text`, [p.org_id, p.id]);
+  await c.query(`update zt_audit_log set before = null, after = null where org_id = $1 and entity = 'qualification' and $2::text in (before->>'user_id', after->>'user_id')`, [p.org_id, p.id]);
   const strip = (col: string) => `case when jsonb_typeof(${col}) = 'object' then ${col} - ${TEXT_KEYS} else ${col} end`;
   await c.query(
     `update zt_audit_log set before = ${strip('before')}, after = ${strip('after')}

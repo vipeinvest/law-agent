@@ -20,6 +20,7 @@ import { openAccess } from '@/lib/access';
 import { teleworkWithoutAgreement } from '@/lib/telework';
 import { upcoming, type Upcoming } from '@/lib/upcoming';
 import { retentionDue } from '@/lib/maintenance';
+import { expiringSoon } from '@/lib/qualifications';
 import { todayBoard, type ClockNow } from '@/lib/today';
 import { StartSteps } from './StartSteps';
 import { EndAccess, EndClock, RemindAll, RemindButton } from './OpenPoints';
@@ -69,6 +70,7 @@ export default async function AdminHome({ searchParams }: { searchParams: { m?: 
   const coming = isCurrent && hasRole(s.user, 'admin') ? (await upcoming(db, s.org, today)).filter((x) => visible.some((u) => u.id === x.id)) : [];
   const unagreed = isCurrent && hasRole(s.user, 'admin') ? await teleworkWithoutAgreement(db, s.org.id, today) : [];
   const expired = isCurrent && hasRole(s.user, 'owner') ? await retentionDue(db, s.org.id) : null;
+  const expiring = isCurrent && canAct ? (await expiringSoon(db, s, today)).filter((x) => visible.some((u) => u.id === x.userId)) : [];
   const [py, pm] = prevMonth(year, month);
   const [ny, nm] = month === 12 ? [year + 1, 1] : [year, month + 1];
   const totals = data.employees.reduce((a, e) => ({ worked: a.worked + e.summary.workedMinutes, target: a.target + e.summary.targetMinutes, ot: a.ot + e.summary.overtimeMinutes, errors: a.errors + e.summary.errorCount }), { worked: 0, target: 0, ot: 0, errors: 0 });
@@ -191,6 +193,21 @@ export default async function AdminHome({ searchParams }: { searchParams: { m?: 
             ))}
           </ul>
           {coming.some((x) => x.kind !== 'last_day') && <p className="text-xs text-muted mt-2">{[coming.some((x) => x.kind === 'permit') && 'Ohne gültige Bewilligung darf niemand beschäftigt werden (AuslBG). Eine Verlängerung im Personalfragebogen eintragen.', coming.some((x) => x.kind === 'service') && 'Vordienstzeiten können den höheren Urlaub schon früher auslösen (§§ 2, 3 UrlG).'].filter(Boolean).join(' ')}</p>}
+        </Card>
+      )}
+
+      {expiring.length > 0 && (
+        <Card title="Qualifikationen laufen ab" action={<Link href="/admin/qualifikationen" className="btn-secondary btn-sm">Ansehen</Link>} className="mb-4">
+          <ul className="divide-y divide-line text-sm" data-testid="expiring">
+            {expiring.map((x) => (
+              <li key={`${x.userId}-${x.name}`} className="py-2">
+                <span className="font-medium">{x.person}</span>{' '}
+                <span className={x.until < today ? 'text-red-700' : 'text-muted'}>
+                  · {x.name} {x.until < today ? 'abgelaufen am' : 'gültig bis'} {fmtDate(x.until)}
+                </span>
+              </li>
+            ))}
+          </ul>
         </Card>
       )}
 

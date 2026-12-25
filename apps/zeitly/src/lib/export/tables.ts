@@ -115,6 +115,15 @@ export function personTables(db: DbClient, org: OrgRow, projects: ProjectRow[], 
         ),
     },
     {
+      name: 'Qualifikationen',
+      head: ['Qualifikation', 'Gültig bis'],
+      rows: (ids) =>
+        all(
+          db.query<{ user_id: string; name: string; valid_until: string | null }>(`select h.user_id, q.name, h.valid_until from zt_user_qualifications h join zt_qualifications q on q.id = h.qualification_id where h.org_id = $1 and h.user_id = any($2::uuid[]) order by lower(q.name)`, [org.id, ids]),
+          (q) => [q.name, q.valid_until ? fmtDate(q.valid_until) : 'unbegrenzt'],
+        ),
+    },
+    {
       name: 'Mitteilungen',
       head: ['Gesendet', 'Betreff', 'Text', 'Gelesen'],
       rows: (ids) =>

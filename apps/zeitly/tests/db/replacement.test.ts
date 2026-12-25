@@ -297,7 +297,7 @@ describe('asking several people', () => {
     const id = await shift(sick, TUE, '08:00', '16:00');
     await ask(id, eva, tom);
     await off(tom, TUE);
-    expect((await answer(tom, true)).body.error).toMatch(/passt nicht mehr/);
+    expect((await answer(tom, true)).body.error).toMatch(/nicht mehr übernehmen/);
     await b.as(nina);
     await post({ action: 'upsert', shift: { id, userId: sick, date: TUE, start: '09:00', end: '17:00', breakMinutes: 30 } });
     expect((await answer(eva, true)).status).toBe(409);

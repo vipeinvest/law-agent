@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { requireSession, sessionContext } from '@/lib/auth';
-import { fmtDateTime, fmtH, ROLE_LABELS, WEEKDAYS_SHORT } from '@/lib/format';
+import { fmtDate, fmtDateTime, fmtH, ROLE_LABELS, WEEKDAYS_SHORT } from '@/lib/format';
 import { getT, langOf } from '@/i18n/server';
 import { calendarLink, isPlanned } from '@/lib/calendar-link';
 import { CalendarLink } from './CalendarLink';
@@ -12,6 +12,8 @@ import { PinControl } from '@/components/TabletPins';
 import { hasSeveralAccounts } from '@/lib/firms';
 import { env } from '@/lib/env';
 import { usesClock } from '@/lib/repo';
+import { heldBy, listQualifications } from '@/lib/qualifications';
+import { toISODate } from '@/domain/time';
 import { listTablets, pinSince } from '@/lib/tablet';
 
 export const dynamic = 'force-dynamic';
@@ -25,6 +27,8 @@ export default async function ProfilePage() {
   const atTablet = usesClock(s.user, s.org) && (await listTablets(db, s.org.id)).length > 0;
   const since = atTablet ? await pinSince(db, s.user.id) : null;
   const link = await calendarLink(db, s.user.id);
+  const [all, held] = [await listQualifications(db, s.org.id), (await heldBy(db, s.org.id, [s.user.id]))[s.user.id] ?? {}];
+  const today = toISODate(new Date(), s.org.time_zone);
   const planned = !!link || (await isPlanned(db, s.user.id));
   return (
     <div>
@@ -82,6 +86,22 @@ export default async function ProfilePage() {
         {planned && (
           <Card title={t('Schichten im Handykalender')}>
             <CalendarLink since={link && fmtDateTime(link.created_at, s.org.time_zone)} used={link?.used_at ? fmtDateTime(link.used_at, s.org.time_zone) : null} />
+          </Card>
+        )}
+        {Object.keys(held).length > 0 && (
+          <Card title={t('Qualifikationen')}>
+            <ul className="text-sm space-y-1" data-testid="own-qualifications">
+              {all.filter((q) => q.id in held).map((q) => {
+                const until = held[q.id];
+                return (
+                  <li key={q.id} className="[overflow-wrap:anywhere]">
+                    {q.name}
+                    {until && <span className={until < today ? 'text-red-700' : 'text-muted'}> · {until < today ? t('abgelaufen am {date}', { date: fmtDate(until) }) : t('gültig bis {date}', { date: fmtDate(until) })}</span>}
+                  </li>
+                );
+              })}
+            </ul>
+            <p className="text-xs text-muted mt-3">{t('Stimmt etwas nicht oder hast du etwas verlängert, sag es bitte deiner Führungskraft.')}</p>
           </Card>
         )}
         <Card title={t('Meine Aufzeichnungen')}>

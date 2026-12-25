@@ -102,7 +102,7 @@ gemäß **§ 96 Abs 1 Z 3 ArbVG** (Kontrollmaßnahmen, die die Menschenwürde be
    d) Abwesenheiten: Urlaub, Zeitausgleich, Krankenstand (nur Tatsache und Dauer, keine Diagnose), Pflegefreistellung, Sonderurlaub, Fortbildung, unbezahlte Freistellung;
    e) Monatsabschluss-Bestätigung (Zeitpunkt, IP-Adresse);
    f) Anmeldeprotokolle (Zeitpunkt, IP-Adresse, Browser) und technische Protokolle;
-   g) [falls verwendet] Dienstplan, Verfügbarkeiten ohne Angabe von Gründen, Anfragen zum Einspringen und Wünsche, eine Schicht abzugeben;
+   g) [falls verwendet] Dienstplan, Verfügbarkeiten ohne Angabe von Gründen, Anfragen zum Einspringen und Wünsche, eine Schicht abzugeben, Qualifikationen mit Ablaufdatum;
    h) [falls verwendet] Mitteilungen und Zeitpunkt der Lesebestätigung; Lohnzettel und Dokumente mit Zeitpunkt des ersten Öffnens;
    i) [falls verwendet] Personalfragebogen samt Unterlagen, Kostensatz je Stunde (nur für Admin und Inhaber sichtbar).
 (2) **Nicht erfasst werden** und dürfen auch künftig ohne Änderung dieser Vereinbarung nicht erfasst werden: Standort- oder Bewegungsdaten (GPS, WLAN, Funkzelle), Screenshots, Tastatur-/Mausaktivität, Nutzung von Programmen oder Webseiten, biometrische Daten, Inhalte der Arbeit, Kamera- oder Mikrofonaufnahmen, Diagnosen.

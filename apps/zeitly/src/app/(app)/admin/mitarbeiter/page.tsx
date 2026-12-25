@@ -32,8 +32,9 @@ export default async function EmployeesPage({ searchParams }: { searchParams: { 
   return (
     <div>
       <PageHeader title="Mitarbeiter:innen" subtitle={`${users.filter((u) => u.active).length} aktiv`} action={
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Link href="/admin/stempeluhr" className="btn-secondary btn-sm">Stempeluhr</Link>
+          <Link href="/admin/qualifikationen" className="btn-secondary btn-sm">Qualifikationen</Link>
           <Link href="/admin/mitarbeiter/import" className="btn-secondary btn-sm">Liste einfügen</Link>
           <Link href="/admin/mitarbeiter/neu" className="btn-primary btn-sm">+ Einladen</Link>
         </div>

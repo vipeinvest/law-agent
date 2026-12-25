@@ -121,6 +121,8 @@ export function Replacement({ shiftId, onClose }: { shiftId: string; onClose: (d
         sh && (
           <>
             {fmtDateLong(sh.date)}, {sh.start}–{sh.end} · {placeLabel(sh.location)}
+            {/* not sent by the version before, which can still answer while an update runs */}
+            {!!sh.needs?.length && ` · braucht ${sh.needs.join(', ')}`}
             <br />
             {sh.person ? `bisher ${sh.person}${sh.away ? ` (${sh.away})` : sh.wish ? ' (möchte abgeben)' : ''}` : 'noch niemand eingeteilt'}
           </>

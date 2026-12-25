@@ -7,6 +7,7 @@ import { hasRole, type Session } from './auth';
 import { assertDepartment, withDepartment } from './departments';
 import { inTx } from './locks';
 import { placeFor } from './places';
+import { endUnqualifiedOffers, lockQualifications, needsOf } from './qualifications';
 import { shiftVersion, type ShiftRow } from './repo-v2';
 import { daysOf, ofPeople, sameVersion, shiftNetMinutes, shiftSchema } from './roster';
 import type { UserRow } from './org';
@@ -20,7 +21,7 @@ export const openShiftSchema = shiftSchema.omit({ userId: true }).extend({ depar
 export type OpenShiftRow = ShiftRow & { department_id: string | null; created_by: string | null };
 
 const GONE = 'Schicht nicht gefunden oder schon vergeben.';
-const ANY = `select id, org_id, coalesce(user_id::text, '') as user_id, date, start_time, end_time, break_minutes, location, project_id, note, status, adopted_entry_id, published, removed, department_id, created_by
+const ANY = `select id, org_id, coalesce(user_id::text, '') as user_id, date, start_time, end_time, break_minutes, location, project_id, note, status, adopted_entry_id, published, removed, needs, department_id, created_by
   from zt_shifts where org_id = $1 and deleted_at is null`;
 const OPEN = `${ANY} and user_id is null`;
 
@@ -67,18 +68,21 @@ export async function saveOpenShift(db: DbClient, s: Session, actor: AuditActor,
   if (input.id) {
     await openShiftOf(db, s, input.id);
     return withDepartment(() => inTx(db, async (c) => {
+      const known = await lockQualifications(c, s.org.id, input.needs ?? []);
       await lockShift(c, s.org.id, input.id!);
       const before = await openShiftOf(c, s, input.id!);
-      await c.query(`update zt_shifts set date = $2, start_time = $3, end_time = $4, break_minutes = $5, location = $6, project_id = $7, note = $8, department_id = $9, updated_at = now() where org_id = $1 and id = $10`, [...values(placeFor(s.org, input.location, before.location)), before.id]);
+      await c.query(`update zt_shifts set date = $2, start_time = $3, end_time = $4, break_minutes = $5, location = $6, project_id = $7, note = $8, department_id = $9, needs = coalesce($11::uuid[], needs), updated_at = now() where org_id = $1 and id = $10`, [...values(placeFor(s.org, input.location, before.location)), before.id, needsOf(input.needs, known, before.needs)]);
       const after = (await getOpenShift(c, s.org.id, before.id))!;
       // whoever was asked was asked for another shift
       if (!sameVersion(shiftVersion(before), shiftVersion(after))) await endOffers(c, before.id);
+      else if (input.needs) await endUnqualifiedOffers(c, before.id);
       await audit(c, actor, s.org.id, 'shift.open_update', 'shift', before.id, before, after);
       return { count: 1 };
     }));
   }
   return withDepartment(() => inTx(db, async (c) => {
-    const { rows } = await c.query<{ id: string }>(`insert into zt_shifts (org_id, date, start_time, end_time, break_minutes, location, project_id, note, department_id, created_by) select $1, d, $3, $4, $5::int, $6, $7::uuid, $8, $9::uuid, $10::uuid from unnest($2::date[]) d cross join generate_series(1, $11::int) returning id`, [s.org.id, daysOf(input), ...values(placeFor(s.org, input.location)).slice(2), s.user.id, input.count]);
+    const needs = needsOf(input.needs ?? [], await lockQualifications(c, s.org.id, input.needs ?? []));
+    const { rows } = await c.query<{ id: string }>(`insert into zt_shifts (org_id, date, start_time, end_time, break_minutes, location, project_id, note, department_id, created_by, needs) select $1, d, $3, $4, $5::int, $6, $7::uuid, $8, $9::uuid, $10::uuid, $12::uuid[] from unnest($2::date[]) d cross join generate_series(1, $11::int) returning id`, [s.org.id, daysOf(input), ...values(placeFor(s.org, input.location)).slice(2), s.user.id, input.count, needs]);
     for (const { id } of rows) await audit(c, actor, s.org.id, 'shift.open_create', 'shift', id, null, await getOpenShift(c, s.org.id, id));
     return { count: rows.length };
   }));

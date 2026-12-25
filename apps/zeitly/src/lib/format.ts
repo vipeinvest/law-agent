@@ -25,6 +25,9 @@ export function fmtDate(iso: string, opts: { weekday?: boolean; year?: boolean }
   return opts.weekday ? `${t(WEEKDAYS_SHORT[(wd + 6) % 7])}, ${base}` : base;
 }
 
+/** What somebody lacks for a shift: „Staplerschein“ fehlt, „Erste Hilfe“ war nur bis 3.1.2027 gültig. */
+export const lacksText = (lacks: Array<{ name: string; until: string | null }>) => lacks.map((x) => `„${x.name}“ ${x.until ? `war nur bis ${fmtDate(x.until)} gültig` : 'fehlt'}`).join(', ');
+
 export function fmtDateLong(iso: string, t: Translate = de): string {
   const [y, m, d] = iso.split('-').map(Number);
   const wd = new Date(Date.UTC(y, m - 1, d)).getUTCDay();

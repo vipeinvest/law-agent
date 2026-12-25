@@ -2074,6 +2074,82 @@ test('roster on a phone: one day of the week at a time', async ({ browser }) => 
   await owner.close();
 });
 
+test('qualifications: a shift needs one, and only who has it can be given it', async ({ browser }) => {
+  const owner = await ownerContext(browser, { width: 1200, height: 900 });
+  const stamp = Date.now() % 1e6;
+  const [able, other] = [`Karla Kann ${stamp}`, `Olga Ohne ${stamp}`];
+  for (const name of [able, other]) await createPerson(browser, name, { startDate: '2025-12-01' });
+  const page = await owner.newPage();
+  await page.goto('/admin/qualifikationen');
+  await page.waitForLoadState('networkidle');
+  await page.getByRole('button', { name: '+ Qualifikation anlegen' }).click();
+  const form = page.getByRole('dialog', { name: 'Neue Qualifikation' });
+  await form.getByLabel('Name', { exact: true }).fill(`Kranschein ${stamp}`);
+  await form.getByRole('checkbox', { name: able }).check();
+  await form.getByLabel(`${able}: gültig bis`).fill('2027-04-14');
+  if (process.env.SHOT) {
+    await page.setViewportSize({ width: 360, height: 740 });
+    await page.screenshot({ path: `${process.env.SHOT}/quali-form.png` });
+    await page.setViewportSize({ width: 1200, height: 900 });
+  }
+  await form.getByRole('button', { name: 'Speichern' }).click();
+  await expect(form).toBeHidden();
+  const entry = page.getByTestId('qualifications').getByRole('listitem').filter({ has: page.getByRole('heading', { name: `Kranschein ${stamp}` }) });
+  await expect(entry).toContainText(`${able} bis 14.4.2027`);
+  // half a date is not saved as "without end"
+  await entry.getByRole('button', { name: `Kranschein ${stamp} bearbeiten` }).click();
+  const again = page.getByRole('dialog', { name: `Kranschein ${stamp}` });
+  await again.getByLabel(`${able}: gültig bis`).press('Backspace');
+  await again.getByRole('button', { name: 'Speichern' }).click();
+  await expect(again.getByRole('alert')).toHaveText(`Bitte das Datum vollständig angeben oder ganz leeren: ${able}`);
+  await again.getByRole('button', { name: 'Schließen' }).click();
+  await page.reload();
+  await expect(entry).toContainText(`${able} bis 14.4.2027`);
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/quali-list.png` });
+  for (const width of [360, 1200]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+  }
+
+  await page.goto('/admin/dienstplan?w=2027-04-12');
+  await page.waitForLoadState('networkidle');
+  const row = page.getByTestId('open-shifts');
+  await row.getByRole('button', { name: 'Offene Schicht hinzufügen: 14.4.' }).click();
+  const sheet = page.getByRole('dialog', { name: 'Offene Schicht planen' });
+  await sheet.getByLabel('Beginn').fill('10:00');
+  await sheet.getByLabel('Ende').fill('14:00');
+  await sheet.getByRole('button', { name: `Kranschein ${stamp}` }).click();
+  await sheet.getByRole('button', { name: 'Speichern' }).click();
+  await row.getByRole('button', { name: /10:00–14:00/ }).click();
+  await expect(page.getByRole('dialog').getByRole('button', { name: `Kranschein ${stamp}` })).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: 'Jemanden finden' }).click();
+  const find = page.getByRole('dialog', { name: 'Wer übernimmt die Schicht?' });
+  await expect(find).toContainText(`braucht Kranschein ${stamp}`);
+  await expect(find.getByRole('button', { name: `${other} einteilen` })).toHaveCount(0);
+  await find.getByRole('button', { name: `${able} einteilen` }).click();
+  await expect(page.getByText(`${able} übernimmt die Schicht.`)).toBeVisible();
+
+  // whoever plans somebody without it is told at once and in the plan
+  const cell = page.getByRole('row', { name: new RegExp(able) });
+  await expect(cell.getByTestId('plan-lacks')).toHaveCount(0);
+  await cell.getByRole('button', { name: /10:00–14:00/ }).click();
+  const edit = page.getByRole('dialog', { name: /Schicht bearbeiten/ });
+  await edit.getByLabel('Datum').fill('2027-04-15');
+  await expect(edit.getByTestId('lacks')).toHaveText(`${able}: „Kranschein ${stamp}“ war nur bis 14.4.2027 gültig.`);
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/quali-shift.png` });
+  await edit.getByRole('button', { name: 'Speichern' }).click();
+  await expect(cell.getByTestId('plan-lacks')).toHaveText(`ohne Kranschein ${stamp}`);
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/quali-plan.png` });
+
+  page.on('dialog', (d) => d.accept());
+  await page.goto('/admin/qualifikationen');
+  await page.waitForLoadState('networkidle');
+  await page.getByRole('button', { name: `Kranschein ${stamp} bearbeiten` }).click();
+  await page.getByRole('button', { name: 'Löschen' }).click();
+  await expect(page.getByRole('heading', { name: `Kranschein ${stamp}` })).toHaveCount(0);
+  await owner.close();
+});
+
 test('open shift: planned without a person, somebody is found and the plan knows it', async ({ browser }) => {
   const owner = await ownerContext(browser, { width: 1200, height: 900 });
   const name = `Olaf Offen ${Date.now() % 1e6}`;

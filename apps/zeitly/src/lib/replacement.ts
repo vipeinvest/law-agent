@@ -12,7 +12,9 @@ import { hasRole, type Session } from './auth';
 import { listAvailability } from './availability';
 import { env } from './env';
 import { handoverOf } from './handover-mode';
-import { ABSENCE_LABELS, availabilityText, fmtDate, fmtDateLong, placeLabel } from './format';
+import { ABSENCE_LABELS, availabilityText, fmtDate, fmtDateLong, lacksText, placeLabel } from './format';
+import { heldBy, listQualifications } from './qualifications';
+import { lacking } from '@/domain/qualifications';
 import { inTx, lockedMonths, lockUsers } from './locks';
 import { mailTo } from './mail';
 import { orgRules, userEmployment, type OrgRow, type UserRow } from './org';
@@ -84,7 +86,9 @@ export async function surroundings(db: DbClient, org: OrgRow, people: UserRow[],
         ).rows
       : [],
   ];
-  return { atOnce, shifts, known, entries, absences, availability, timers, closed: new Set(closed.map((r) => r.user_id)), there: new Set(there.map((r) => r.user_id)) };
+  const qualifications = sh.needs.length ? await listQualifications(db, org.id) : [];
+  const held = qualifications.length ? await heldBy(db, org.id, ids) : {};
+  return { atOnce, qualifications, held, shifts, known, entries, absences, availability, timers, closed: new Set(closed.map((r) => r.user_id)), there: new Set(there.map((r) => r.user_id)) };
 }
 type Surroundings = Awaited<ReturnType<typeof surroundings>>;
 
@@ -137,7 +141,7 @@ function findings(org: OrgRow, u: UserRow, work: TimeEntry[], sh: ShiftRow, abse
 
 const netOf = (e: TimeEntry) => Math.max(0, e.startAt && e.endAt ? minutesBetween(e.startAt, e.endAt) - e.breakMinutes : (e.durationMinutes ?? 0));
 
-/** Whether this person may and can take the shift. The law decides about `no`, the person's own wishes never do. */
+/** Whether this person may and can take the shift. The law and what the shift needs decide about `no`, the person's own wishes never do. */
 export function judge(org: OrgRow, u: UserRow, sh: ShiftRow, at: Surroundings): Omit<Candidate, 'otherDepartment' | 'hasEmail' | 'offer' | 'fromWish' | 'self'> {
   const tz = org.time_zone;
   const emp = userEmployment(u, orgRules(org));
@@ -148,6 +152,8 @@ export function judge(org: OrgRow, u: UserRow, sh: ShiftRow, at: Surroundings): 
   if (at.closed.has(u.id)) no.push('der Monat ist schon abgeschlossen');
   const off = offOn(at.absences, u.id, sh.date);
   if (off) no.push(`abwesend (${ABSENCE_LABELS[off.type] ?? off.type})`);
+  const lacks = lacking(at.qualifications, at.held, u.id, sh.needs, sh.date);
+  if (lacks.length) no.push(lacksText(lacks));
   const clash = work.find((e) => e.startAt && e.endAt && e.startAt < extra.endAt! && e.endAt > extra.startAt!);
   const hours = (e: TimeEntry) => `${toLocalTime(e.startAt!, tz)}–${toLocalTime(e.endAt!, tz)}`;
   if (clash) no.push(clash.id === 'clock' && extra.startAt! < new Date().toISOString() ? 'ist gerade eingestempelt' : `${/^(plan-|clock$)/.test(clash.id) ? 'schon eingeteilt' : 'hat gearbeitet'} ${hours(clash)}`);
@@ -241,7 +247,7 @@ const isOver = (sh: ShiftRow, org: OrgRow) => new Date(shiftTimes(sh, org.time_z
 export interface Replacement {
   /** The shift as it is shown; giving it away or asking for it is refused once it has changed. */
   seen: string;
-  shift: { id: string; date: string; start: string; end: string; breakMinutes: number; location: EntryLocation; note: string | null; /** null: nobody has it yet */ person: string | null; /** why the person cannot come, if that is known */ away: string | null; /** the person would like to give it away */ wish: boolean; /** employees know this shift, so a change is told at once */ known: boolean; started: boolean; over: boolean; /** what the law says about the shift itself, whoever works it */ problems: string[] };
+  shift: { id: string; date: string; start: string; end: string; breakMinutes: number; location: EntryLocation; note: string | null; /** qualifications it takes, by name */ needs: string[]; /** null: nobody has it yet */ person: string | null; /** why the person cannot come, if that is known */ away: string | null; /** the person would like to give it away */ wish: boolean; /** employees know this shift, so a change is told at once */ known: boolean; started: boolean; over: boolean; /** what the law says about the shift itself, whoever works it */ problems: string[] };
   candidates: Candidate[];
 }
 
@@ -263,7 +269,7 @@ export async function findReplacement(db: DbClient, s: Session, id: string): Pro
   const anybody = owner ? { ...owner, employment: { ...owner.employment, birthDate: null } } : { ...s.user, employment: {} };
   const problems = findings(s.org, anybody, [planEntry(sh, anybody.id, s.org.time_zone)], sh, []).map((v) => `${v.message} (${v.legalRef})`);
   const wish = await isOffered(db, sh);
-  return { seen: seenAs(sh, wish), shift: { id: sh.id, date: sh.date, start: sh.start_time, end: sh.end_time, breakMinutes: sh.break_minutes, location: sh.location, note: sh.note, person: owner?.name ?? null, away: owner && (await awayText(db, s.org, owner, sh.date)), wish, known: !!knownVersion(sh), started: begins(sh, s.org) <= Date.now(), over: isOver(sh, s.org), problems }, candidates };
+  return { seen: seenAs(sh, wish), shift: { id: sh.id, date: sh.date, start: sh.start_time, end: sh.end_time, breakMinutes: sh.break_minutes, location: sh.location, note: sh.note, needs: at.qualifications.filter((q) => sh.needs.includes(q.id)).map((q) => q.name), person: owner?.name ?? null, away: owner && (await awayText(db, s.org, owner, sh.date)), wish, known: !!knownVersion(sh), started: begins(sh, s.org) <= Date.now(), over: isOver(sh, s.org), problems }, candidates };
 }
 
 /** The person who has the shift would like to give it away, and it is still the shift they meant. */
@@ -483,7 +489,7 @@ export async function answerOffer(db: DbClient, s: Session, actor: AuditActor, i
     if (now.handover_id && handoverOf(s.org) !== 'team') throw taken();
     const at = await surroundings(c, s.org, [s.user], sh, true);
     const j = judge(s.org, s.user, sh, at);
-    if (!isEmployed(s.org, s.user, sh.date) || j.fit === 'no' || (now.handover_id && !fitsByItself(s.org, s.user, sh, at, j))) throw new ApiError(409, 'Die Schicht passt nicht mehr zu deinen Zeiten. Bitte melde dich bei deiner Führungskraft.');
+    if (!isEmployed(s.org, s.user, sh.date) || j.fit === 'no' || (now.handover_id && !fitsByItself(s.org, s.user, sh, at, j))) throw new ApiError(409, 'Du kannst diese Schicht nicht mehr übernehmen. Bitte melde dich bei deiner Führungskraft.');
     if (!(await c.query(`update zt_shift_offers set status = 'accepted', answered_at = now() where id = $1 and status = 'open' returning id`, [id])).rows.length) throw taken();
     return { sh, asker: askerOf(now), change: await giveShift(c, s, actor, sh, s.user, true, 'shift.offer_accept'), last: false };
   });
@@ -545,6 +551,7 @@ export interface OpenShift {
   projectId: string | null;
   note: string | null;
   departmentId: string | null;
+  needs: string[];
   asked: number;
   declined: number;
 }
@@ -553,7 +560,7 @@ export interface OpenShift {
 export async function openShifts(db: DbClient, s: Session, from: string, to: string): Promise<OpenShift[]> {
   const rows = await listOpenShifts(db, s, from, to);
   const offers = await offersOf(db, s.org.id, rows.map((x) => x.id));
-  return rows.map((x) => ({ id: x.id, date: x.date, start: x.start_time, end: x.end_time, breakMinutes: x.break_minutes, location: x.location, projectId: x.project_id, note: x.note, departmentId: x.department_id, ...askedAbout(x, offers) }));
+  return rows.map((x) => ({ id: x.id, date: x.date, start: x.start_time, end: x.end_time, breakMinutes: x.break_minutes, location: x.location, projectId: x.project_id, note: x.note, departmentId: x.department_id, needs: x.needs, ...askedAbout(x, offers) }));
 }
 
 export interface UnfilledShift {

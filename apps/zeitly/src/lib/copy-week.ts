@@ -7,6 +7,7 @@ import { ApiError } from './api';
 import { audit, type AuditActor } from './audit';
 import { hasRole, type Session } from './auth';
 import { withDepartment } from './departments';
+import { lockQualifications } from './qualifications';
 import { inTx, lockUsers } from './locks';
 import { listAllShifts } from './open-shifts';
 import { orgRules } from './org';
@@ -48,6 +49,7 @@ export async function copyWeek(db: DbClient, s: Session, actor: AuditActor, from
     const team = await plannedPeople(c, s);
     // everybody at once and before the open shifts: people and shifts are locked in this order everywhere
     await lockUsers(c, team.map((u) => u.id));
+    const known = await lockQualifications(c, s.org.id);
     if (!opts.userIds) await c.query(`select 1 from zt_shifts where org_id = $1 and user_id is null and deleted_at is null and date between $2 and $3 order by id for update`, [s.org.id, fromMonday, fromSunday]);
     const before = await listAllShifts(c, s, fromMonday, fromSunday, team);
     const { taken: existing, open: existingOpen } = await listAllShifts(c, s, toMonday, sunday, team);
@@ -65,11 +67,11 @@ export async function copyWeek(db: DbClient, s: Session, actor: AuditActor, from
     const chosen = working.filter(works);
 
     // What still needs somebody: open shifts as they are, and those of people who have the day off. One of the same
-    // department, place and hours that is in the target week counts, also when somebody has taken it since. Whatever is
+    // department, place, hours and qualifications that is in the target week counts, also when somebody has taken it since. Whatever is
     // not clearly the same is added: one too many is seen, one that is missing is not.
     const place = (sh: ShiftRow) => currentPlace(orgPlaces(s.org), sh.location) ?? sh.location;
     const departmentOf = (userId: string) => team.find((u) => u.id === userId)?.department_id ?? null;
-    const needOf = (sh: ShiftRow, department: string | null) => `${sh.date} ${sh.start_time} ${sh.end_time} ${place(sh)} ${department}`;
+    const needOf = (sh: ShiftRow, department: string | null) => `${sh.date} ${sh.start_time} ${sh.end_time} ${place(sh)} ${department} ${[...sh.needs].sort().join()}`;
     const there = new Map<string, number>();
     const count = (key: string, n: number) => there.set(key, (there.get(key) ?? 0) + n);
     for (const sh of existingOpen) count(needOf(sh, sh.department_id), 1);
@@ -90,7 +92,7 @@ export async function copyWeek(db: DbClient, s: Session, actor: AuditActor, from
 
     const { open: free, locked } = await splitByLock(c, s, chosen, undefined, added.length > 0 || opts.oneOfMany);
     for (const sh of [...free.map((x) => ({ ...x, department_id: null })), ...added.map((x) => ({ ...x, user_id: null }))]) {
-      await c.query(`insert into zt_shifts (org_id, user_id, date, start_time, end_time, break_minutes, location, project_id, note, department_id, created_by) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`, [s.org.id, sh.user_id, sh.date, sh.start_time, sh.end_time, sh.break_minutes, place(sh as ShiftRow), sh.project_id, sh.note, sh.department_id, s.user.id]);
+      await c.query(`insert into zt_shifts (org_id, user_id, date, start_time, end_time, break_minutes, location, project_id, note, department_id, created_by, needs) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`, [s.org.id, sh.user_id, sh.date, sh.start_time, sh.end_time, sh.break_minutes, place(sh as ShiftRow), sh.project_id, sh.note, sh.department_id, s.user.id, sh.needs.filter((id) => known.has(id))]);
     }
     const result = { copied: free.length, open: added.length, locked, ...left };
     await audit(c, actor, s.org.id, 'shift.copy_week', 'shift', null, null, { fromMonday, toMonday, ...result });

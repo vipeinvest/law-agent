@@ -144,7 +144,7 @@ export const MESSAGES: string[] = [
   'Die Schicht ist schon gebucht.',
   'Der Monat ist schon abgeschlossen, die Schicht kann nicht mehr übergeben werden.',
   'Du hast schon abgesagt. Wenn du doch kannst, melde dich bitte bei deiner Führungskraft.',
-  'Die Schicht passt nicht mehr zu deinen Zeiten. Bitte melde dich bei deiner Führungskraft.',
+  'Du kannst diese Schicht nicht mehr übernehmen. Bitte melde dich bei deiner Führungskraft.',
   'Dokument nicht gefunden.',
   'Diese Mitteilung gibt es nicht mehr.',
   // findings on a day, a week or the running day

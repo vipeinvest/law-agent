@@ -2,19 +2,20 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import clsx from 'clsx';
-import { Copy, CopyPlus, Euro, Plus, Printer, Send, Trash2, X } from 'lucide-react';
+import { BadgeCheck, Copy, CopyPlus, Euro, Plus, Printer, Send, Trash2, X } from 'lucide-react';
 import { Badge, Field, SeverityBadge, Spinner } from '@/components/ui';
 import { availabilityFor, availabilityOn, type Availability } from '@/domain/availability';
 import { AvailabilityEditor } from '@/components/AvailabilityEditor';
 import { Sheet } from '@/components/Sheet';
 import { Replacement } from './Replacement';
-import { ABSENCE_LABELS, availabilityText, fmtDate, fmtH, placeLabel, WEEKDAYS_SHORT, fmtEuro, fmtNumber } from '@/lib/format';
+import { ABSENCE_LABELS, availabilityText, fmtDate, fmtH, lacksText, placeLabel, WEEKDAYS_SHORT, fmtEuro, fmtNumber } from '@/lib/format';
 import Link from 'next/link';
 import { absenceOn, budgetPercent, openShiftCost, summarizeLaborPlan, type AbsenceLike } from '@/domain/budget';
 import { parseEuro } from '@/domain/costs';
 import { addDays } from '@/domain/time';
 import { PlaceSelect, usePlaces } from '@/components/places';
 import type { EntryLocation } from '@/domain/types';
+import { lacking, type Held, type Qualification } from '@/domain/qualifications';
 import type { OpenShift } from '@/lib/replacement';
 
 interface Shift {
@@ -27,6 +28,8 @@ interface Shift {
   location: EntryLocation;
   projectId: string | null;
   note: string | null;
+  /** ids of the qualifications it takes */
+  needs: string[];
   status: 'draft' | 'published';
   /** draft of a shift that employees still see as it was published */
   changed: boolean;
@@ -44,6 +47,7 @@ interface Template {
   breakMinutes: number;
   location: EntryLocation;
   color: string | null;
+  needs: string[];
 }
 interface Props {
   monday: string;
@@ -64,6 +68,9 @@ interface Props {
   printable: boolean;
   projects: Array<{ id: string; code: string; name: string; color: string | null }>;
   templates: Template[];
+  qualifications: Qualification[];
+  /** who has which, until when */
+  held: Held;
   prevWeekCount: number;
   absences: AbsenceLike[];
   /** when people can or cannot work, by person */
@@ -90,10 +97,29 @@ function net(s: { start: string; end: string; breakMinutes: number }): number {
   return Math.max(0, g - s.breakMinutes);
 }
 
-export function Planner({ monday, days, today, departments, department, users: everybody, shifts, open: allOpen, outdated, drafts, printable, projects, templates, prevWeekCount, absences, availability, replace, canSeeCost, costs, budgetWeekly, departmentsBudget }: Props) {
+/** Which qualifications a shift or a template takes. */
+function Needs({ all, value, onChange }: { all: Qualification[]; value: string[]; onChange: (needs: string[]) => void }) {
+  if (!all.length) return null;
+  return (
+    <Field label="Braucht">
+      <div className="flex flex-wrap gap-1">
+        {all.map((q) => {
+          const on = value.includes(q.id);
+          return (
+            <button key={q.id} type="button" aria-pressed={on} onClick={() => onChange(on ? value.filter((x) => x !== q.id) : [...value, q.id])} className={clsx('btn-sm rounded-lg border [overflow-wrap:anywhere]', on ? 'bg-brand text-brand-fg border-brand' : 'border-line bg-white')}>
+              {q.name}
+            </button>
+          );
+        })}
+      </div>
+    </Field>
+  );
+}
+
+export function Planner({ monday, days, today, departments, department, users: everybody, shifts, open: allOpen, outdated, drafts, printable, projects, templates, qualifications, held, prevWeekCount, absences, availability, replace, canSeeCost, costs, budgetWeekly, departmentsBudget }: Props) {
   const router = useRouter();
   const places = usePlaces();
-  const [editing, setEditing] = useState<(Partial<Shift> & { removed?: boolean; /** of a shift without a person */ departmentId?: string | null; /** '' while a new number is typed */ count?: number | ''; /** more days of the week for a new shift */ also?: string[] }) | null>(null);
+  const [editing, setEditing] = useState<(Partial<Shift> & { removed?: boolean; /** of a shift without a person */ departmentId?: string | null; /** '' while a new number is typed */ count?: number | ''; /** more days of the week for a new shift */ also?: string[]; /** somebody has chosen what it needs; otherwise it stays as it is, also when it was changed elsewhere */ needsChosen?: boolean }) | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const said = useRef<HTMLDivElement>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string; more?: Array<{ label: string; run: () => void }> } | null>(null);
@@ -140,8 +166,11 @@ export function Planner({ monday, days, today, departments, department, users: e
     setNewTpl(template);
   }
 
+  const namesOf = (needs: string[]) => qualifications.filter((q) => needs.includes(q.id)).map((q) => q.name).join(', ');
+  const lacks = editing?.userId ? [editing.date, ...(editing.also ?? [])].filter((d): d is string => !!d).sort().map((d) => lacking(qualifications, held, editing.userId!, editing.needs ?? [], d)).sort((a, b) => b.length - a.length)[0] ?? [] : [];
+
   /** What a new shift starts with. */
-  const fromTemplate = (date: string) => ({ date, start: templates[0]?.start ?? '08:00', end: templates[0]?.end ?? '16:30', breakMinutes: templates[0]?.breakMinutes ?? 30, location: templates[0]?.location ?? places.standard });
+  const fromTemplate = (date: string) => ({ date, start: templates[0]?.start ?? '08:00', end: templates[0]?.end ?? '16:30', breakMinutes: templates[0]?.breakMinutes ?? 30, location: templates[0]?.location ?? places.standard, needs: templates[0]?.needs ?? [] });
 
   async function post(body: Record<string, unknown>) {
     setBusy(String(body.action));
@@ -158,7 +187,7 @@ export function Planner({ monday, days, today, departments, department, users: e
   async function save() {
     if (!editing) return;
     if (!editing.date || !editing.start || !editing.end) return setMsg({ ok: false, text: 'Bitte Datum, Beginn und Ende angeben.' });
-    const shift = { id: editing.id, date: editing.date, start: editing.start, end: editing.end, breakMinutes: Number(editing.breakMinutes ?? 30), location: editing.location ?? places.standard, projectId: editing.projectId ?? null, note: editing.note ?? null, also: editing.id ? undefined : editing.also };
+    const shift = { id: editing.id, date: editing.date, start: editing.start, end: editing.end, breakMinutes: Number(editing.breakMinutes ?? 30), location: editing.location ?? places.standard, projectId: editing.projectId ?? null, note: editing.note ?? null, needs: editing.id && !editing.needsChosen ? undefined : editing.needs, also: editing.id ? undefined : editing.also };
     const d = await post(editing.userId ? { action: 'upsert', shift: { ...shift, userId: editing.userId } } : { action: 'open', shift: { ...shift, departmentId: editing.departmentId ?? null, count: editing.count || 1 } });
     if (d) {
       setEditing(null);
@@ -214,7 +243,7 @@ export function Planner({ monday, days, today, departments, department, users: e
   async function saveTemplate() {
     if (!newTpl) return;
     if (!newTpl.name || !newTpl.start || !newTpl.end) return setMsg({ ok: false, text: 'Bitte Name, Beginn und Ende angeben.' });
-    const d = await post({ action: 'template', name: newTpl.name, start: newTpl.start, end: newTpl.end, breakMinutes: Number(newTpl.breakMinutes ?? 30), location: newTpl.location ?? places.standard, color: newTpl.color ?? null });
+    const d = await post({ action: 'template', name: newTpl.name, start: newTpl.start, end: newTpl.end, breakMinutes: Number(newTpl.breakMinutes ?? 30), location: newTpl.location ?? places.standard, color: newTpl.color ?? null, needs: newTpl.needs ?? [] });
     if (d) {
       setNewTpl(null);
       router.refresh();
@@ -246,6 +275,9 @@ export function Planner({ monday, days, today, departments, department, users: e
         <button className="btn-ghost btn-sm border border-line" onClick={() => window.print()} disabled={!printable}>
           <Printer className="w-4 h-4" /> Drucken
         </button>
+        <Link className="btn-ghost btn-sm border border-line" href="/admin/qualifikationen">
+          <BadgeCheck className="w-4 h-4" /> Qualifikationen
+        </Link>
         <div className="ml-auto flex flex-wrap gap-1 items-center text-xs">
           <span className="text-muted mr-1">Vorlagen:</span>
           {templates.map((t) => (
@@ -451,7 +483,7 @@ export function Planner({ monday, days, today, departments, department, users: e
                             {x.start}–{x.end}
                           </div>
                           <div>
-                            {[!department && departments.find((k) => k.id === x.departmentId)?.name, placeLabel(x.location), x.asked > 0 && `${x.asked} gefragt${x.declined ? `, ${x.declined} abgesagt` : ''}`].filter(Boolean).join(' · ')}
+                            {[!department && departments.find((k) => k.id === x.departmentId)?.name, placeLabel(x.location), namesOf(x.needs), x.asked > 0 && `${x.asked} gefragt${x.declined ? `, ${x.declined} abgesagt` : ''}`].filter(Boolean).join(' · ')}
                           </div>
                         </button>
                       ))}
@@ -505,6 +537,7 @@ export function Planner({ monday, days, today, departments, department, users: e
                               {s.changed ? ' · geändert' : ''}
                               {s.adopted ? ' ✓' : ''}
                             </div>
+                            {lacking(qualifications, held, u.id, s.needs, s.date).length > 0 && <div className="font-semibold text-red-700 [overflow-wrap:anywhere]" data-testid="plan-lacks">ohne {lacking(qualifications, held, u.id, s.needs, s.date).map((x) => x.name).join(', ')}</div>}
                           </button>
                         ))}
                         {old.map((s) => (
@@ -532,7 +565,7 @@ export function Planner({ monday, days, today, departments, department, users: e
         </table>
       </div>
       <p className="text-xs text-muted">
-        <Euro className="w-3 h-3 inline" /> Kosten und Budget sehen nur Admin und Inhaber, der Kostensatz steht in den Stammdaten der Person. Abwesenheiten erscheinen blau im Plan, Verfügbarkeiten strichliert. Ein Klick auf den Namen zeigt sie und trägt neue ein. <Badge tone="amber">Entwurf</Badge> nur für Vorgesetzte sichtbar · <Badge tone="brand">veröffentlicht</Badge> Mitarbeiter:innen sehen den Plan in der App und per Mail · ✓ als Ist übernommen. Vor dem Veröffentlichen prüft Fairhours 12 h/60 h, Pausen, 11 h Ruhezeit und die wöchentliche Ruhe (AZG §§ 9, 11, 12; ARG §§ 3, 4).
+        <Euro className="w-3 h-3 inline" /> Kosten und Budget sehen nur Admin und Inhaber, der Kostensatz steht in den Stammdaten der Person. Abwesenheiten erscheinen blau im Plan, Verfügbarkeiten strichliert. Ein Klick auf den Namen zeigt sie und trägt neue ein. <Badge tone="amber">Entwurf</Badge> nur für Vorgesetzte sichtbar · <Badge tone="brand">veröffentlicht</Badge> Mitarbeiter:innen sehen den Plan in der App und per Mail · ✓ als Ist übernommen. Vor dem Veröffentlichen prüft Fairhours 12 h/60 h, Pausen, 11 h Ruhezeit und die wöchentliche Ruhe (AZG §§ 9, 11, 12; ARG §§ 3, 4) und ob jemandem eine Qualifikation fehlt.
       </p>
 
       {editing && (
@@ -541,7 +574,7 @@ export function Planner({ monday, days, today, departments, department, users: e
             {templates.length > 0 && (
               <div className="flex flex-wrap gap-1">
                 {templates.map((t) => (
-                  <button key={t.id} className="btn-ghost btn-sm border border-line" onClick={() => setEditing({ ...editing, start: t.start, end: t.end, breakMinutes: t.breakMinutes, location: t.location })}>
+                  <button key={t.id} className="btn-ghost btn-sm border border-line" onClick={() => setEditing({ ...editing, start: t.start, end: t.end, breakMinutes: t.breakMinutes, location: t.location, ...(!(editing.id && !t.needs.length) && { needs: t.needs, needsChosen: true }) })}>
                     {t.name}
                   </button>
                 ))}
@@ -616,6 +649,8 @@ export function Planner({ monday, days, today, departments, department, users: e
                 )}
               </div>
             )}
+            <Needs all={qualifications} value={editing.needs ?? []} onChange={(needs) => setEditing({ ...editing, needs, needsChosen: true })} />
+            {lacks.length > 0 && <p className="text-sm text-red-700" data-testid="lacks">{users.find((u) => u.id === editing.userId)?.name}: {lacksText(lacks)}.</p>}
             <Field label="Notiz" htmlFor="ps-note">
               <input id="ps-note" className="input" value={editing.note ?? ''} onChange={(e) => setEditing({ ...editing, note: e.target.value })} placeholder="optional, z. B. Messe Wien" />
             </Field>
@@ -714,6 +749,7 @@ export function Planner({ monday, days, today, departments, department, users: e
             <Field label="Ort" htmlFor="pt-place">
               <PlaceSelect id="pt-place" value={newTpl.location ?? places.standard} onChange={(location) => setNewTpl({ ...newTpl, location })} />
             </Field>
+            <Needs all={qualifications} value={newTpl.needs ?? []} onChange={(needs) => setNewTpl({ ...newTpl, needs })} />
             {msg && !msg.ok && <p role="alert" className="text-sm text-red-700">{msg.text}</p>}
             <div className="flex gap-2">
               <button className="btn-primary flex-1" onClick={saveTemplate} disabled={busy !== null}>

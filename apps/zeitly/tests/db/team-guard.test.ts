@@ -37,6 +37,7 @@ const ROUTES: Record<string, 'person' | 'week' | 'export' | 'admin' | 'payroll' 
   'admin/org': 'admin',
   'admin/places': 'admin',
   'admin/projects': 'admin',
+  'admin/qualifications': 'week', // tests/db/qualifications.test.ts
   'admin/retention': 'admin',
   'admin/retention/hold': 'admin',
   'admin/review': 'person',

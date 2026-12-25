@@ -78,13 +78,15 @@ export default async function RosterPage({ searchParams }: { searchParams: { w?:
           departments={departments}
           department={department}
           users={plan.users.map((u) => ({ id: u.id, name: u.name, departmentId: u.department_id, youth: isYouth(u.employment ?? {}, monday), ...contractOf(u) }))}
-          shifts={plan.shifts.map((x) => ({ id: x.id, userId: x.user_id, date: x.date, start: x.start_time, end: x.end_time, breakMinutes: x.break_minutes, location: x.location, projectId: x.project_id, note: x.note, status: x.status, changed: !!x.published, adopted: !!x.adopted_entry_id }))}
+          shifts={plan.shifts.map((x) => ({ id: x.id, userId: x.user_id, date: x.date, start: x.start_time, end: x.end_time, breakMinutes: x.break_minutes, location: x.location, projectId: x.project_id, note: x.note, needs: x.needs, status: x.status, changed: !!x.published, adopted: !!x.adopted_entry_id }))}
           open={open}
           outdated={plan.outdated}
           drafts={drafts}
           printable={paper.length > 0}
           projects={projects.map((p) => ({ id: p.id, code: p.code, name: p.name, color: p.color }))}
-          templates={templates.map((t) => ({ id: t.id, name: t.name, start: t.start_time, end: t.end_time, breakMinutes: t.break_minutes, location: startPlace(s.org, t.location), color: t.color }))}
+          templates={templates.map((t) => ({ id: t.id, name: t.name, start: t.start_time, end: t.end_time, breakMinutes: t.break_minutes, location: startPlace(s.org, t.location), color: t.color, needs: t.needs }))}
+          qualifications={plan.qualifications}
+          held={plan.held}
           prevWeekCount={plan.prevWeekCount + openBefore.length}
           absences={plan.absences.map((a) => ({ userId: a.user_id, from: a.date_from, to: a.date_to, type: a.type, status: a.status, halfDay: a.half_day }))}
           availability={plan.availability}

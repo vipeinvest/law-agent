@@ -43,8 +43,9 @@ const PERSON_TABLES: Array<{ table: string; key?: string; whole?: boolean; only?
   { table: 'zt_onboarding' },
   { table: 'zt_sessions' },
   { table: 'zt_calendar_links' },
+  { table: 'zt_user_qualifications' },
 ];
-const COMPANY_TABLES = ['zt_orgs', 'zt_departments', 'zt_projects', 'zt_holidays', 'zt_shift_templates', 'zt_tablets', 'zt_notices', 'zt_deputies', 'zt_import_jobs', 'zt_mail_log', 'zt_api_keys'];
+const COMPANY_TABLES = ['zt_orgs', 'zt_departments', 'zt_qualifications', 'zt_projects', 'zt_holidays', 'zt_shift_templates', 'zt_tablets', 'zt_notices', 'zt_deputies', 'zt_import_jobs', 'zt_mail_log', 'zt_api_keys'];
 /** Short-lived or worthless without the running app. */
 export const NOT_EXPORTED = ['zt_login_codes', 'zt_signups', 'zt_rate_limits', 'zt_client_actions', 'zt_pins'];
 /** The files themselves are in the ZIP; the others are secrets. */
@@ -101,7 +102,7 @@ interface LogLine {
 }
 /** The log in order, in parts. Of a single person only what was done, not what stood there before and after. */
 async function* logLines(db: DbClient, { org, person }: ExportScope): AsyncGenerator<LogLine[]> {
-  const mine = `(a.actor_id = $4 or (a.entity in ('time_entry','absence','period','user','vacation','correction','availability') and (a.after->>'user_id' = $4::text or a.before->>'user_id' = $4::text or a.entity_id = $4::text)) or (a.action like 'deputy.%' and $4::text in (a.after->>'deputy_id', a.before->>'deputy_id')))`;
+  const mine = `(a.actor_id = $4 or (a.entity in ('time_entry','absence','period','user','vacation','correction','availability','qualification') and (a.after->>'user_id' = $4::text or a.before->>'user_id' = $4::text or a.entity_id = $4::text)) or (a.action like 'deputy.%' and $4::text in (a.after->>'deputy_id', a.before->>'deputy_id')))`;
   for (let last = 0; ; ) {
     const { rows } = await db.query<LogLine>(
       `select a.id, ${person ? `json_build_object('at', a.at, 'actor_email', a.actor_email, 'action', a.action, 'entity', a.entity, 'entity_id', a.entity_id)` : 'row_to_json(a)'}::text as j,
