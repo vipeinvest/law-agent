@@ -42,12 +42,14 @@ export interface T extends Translate {
   msg: (message: string) => string;
 }
 
-const fill = (text: string, params?: Params): string => (params ? text.replace(/\{(\w+)\}/g, (all, name: string) => (name in params ? String(params[name]) : all)) : text);
+const fill = (text: string, params?: Params): string => (params ? text.replace(/\{(\w+)\}/g, (all, name: string) => (Object.hasOwn(params, name) ? String(params[name]) : all)) : text);
 /** Marks a text that is translated later, where it is shown; the test for the dictionaries finds it by this. */
 export const tk = <K extends string>(key: K): K => key;
 
-const MONTH = /(Jänner|Februar|März|April|Mai|Juni|Juli|August|September|Oktober|November|Dezember)(?= 20\d\d)/g;
+const MONTH = /(Jänner|Februar|März|April|Mai|Juni|Juli|August|September|Oktober|November|Dezember) (20\d\d)/g;
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** Placeholders that hold a name somebody gave: a company may call a place "Urlaub". */
+const NAMES = new Set(['place']);
 let templates: Array<{ key: string; names: string[]; pattern: RegExp }> | null = null;
 
 /** Messages with placeholders as patterns, the most precise ones first. Built once, when the first message is translated. */
@@ -63,17 +65,20 @@ function patterns() {
 }
 
 export function makeT(lang: Lang, dict: Dict): T {
-  const t = ((key, params) => fill(dict[key] ?? key, params)) as T;
+  // a place or a note can be called "constructor": only what the dictionary itself holds counts
+  const text = (key: string): string | undefined => (Object.hasOwn(dict, key) ? dict[key] : undefined);
+  const t = ((key, params) => fill(text(key) ?? key, params)) as T;
   t.lang = lang;
   t.msg = (message) => {
     if (lang === 'de') return message;
-    if (dict[message]) return dict[message];
+    const whole = text(message);
+    if (whole) return whole;
     for (const { key, names, pattern } of patterns()) {
       const found = dict[key] && pattern.exec(message);
       // what stands in the placeholders can be a text of ours again: "Urlaub", "in 5 Minuten", "November 2026"
-      if (found) return fill(dict[key], Object.fromEntries(names.map((name, i) => [name, t.msg(found[i + 1])])));
+      if (found) return fill(dict[key], Object.fromEntries(names.map((name, i) => [name, NAMES.has(name) ? found[i + 1] : t.msg(found[i + 1])])));
     }
-    return message.replace(MONTH, (m) => dict[m] ?? m);
+    return message.replace(MONTH, (_, month: string, y: string) => t('{month} {y}', { month: t(month), y }));
   };
   return t;
 }

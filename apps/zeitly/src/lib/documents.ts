@@ -261,16 +261,17 @@ function mailOne(s: Session, to: string, titles: string[]) {
 /** A document as the person it belongs to sees it. */
 export interface MyDocument {
   id: string;
+  kind: DocumentKind;
   title: string;
   createdAt: string;
   openedAt: string | null;
 }
 export async function documentsFor(db: DbClient, orgId: string, userId: string, opts: { unopened?: boolean } = {}): Promise<MyDocument[]> {
-  const { rows } = await db.query<{ id: string; title: string; created_at: string; opened_at: string | null }>(
-    `select id, title, created_at, opened_at from zt_documents where org_id = $1 and user_id = $2 ${opts.unopened ? 'and opened_at is null' : ''} order by coalesce(month, created_at::date) desc, created_at desc`,
+  const { rows } = await db.query<{ id: string; kind: DocumentKind; title: string; created_at: string; opened_at: string | null }>(
+    `select id, kind, title, created_at, opened_at from zt_documents where org_id = $1 and user_id = $2 ${opts.unopened ? 'and opened_at is null' : ''} order by coalesce(month, created_at::date) desc, created_at desc`,
     [orgId, userId],
   );
-  return rows.map((r) => ({ id: r.id, title: r.title, createdAt: r.created_at, openedAt: r.opened_at }));
+  return rows.map((r) => ({ id: r.id, kind: r.kind, title: r.title, createdAt: r.created_at, openedAt: r.opened_at }));
 }
 
 /** For the person it belongs to, which is remembered, and for those who hand documents out, which is logged. */

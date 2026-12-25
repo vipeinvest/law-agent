@@ -7,16 +7,18 @@ import { getT } from '@/i18n/server';
 import { accountsOf, firmMonth, inTurns, MAX_FIRMS, seesPayroll, type Account } from '@/lib/firms';
 import { fmtMonth, ROLE_LABELS } from '@/lib/format';
 import { prevMonth } from '@/lib/period';
+import type { UserRow } from '@/lib/org';
 import { PageHeader } from '@/components/ui';
 import { FirmList, type Firm } from './FirmList';
 
 export const dynamic = 'force-dynamic';
-export const metadata: Metadata = { title: 'Meine Firmen' };
+/** The office works in German, but somebody with two jobs changes the company here as well. */
+const textsFor = async (u: UserRow) => (isManagerOrAbove(u) || u.role === 'payroll' ? de : getT(u));
+export const generateMetadata = async (): Promise<Metadata> => ({ title: (await textsFor((await requireSession()).user))('Meine Firmen') });
 
 export default async function FirmsPage({ searchParams }: { searchParams: { m?: string } }) {
   const s = await requireSession();
-  // the office works in German, but somebody with two jobs changes the company here as well
-  const t = isManagerOrAbove(s.user) || s.user.role === 'payroll' ? de : await getT(s.user);
+  const t = await textsFor(s.user);
   const db = await getDb();
   const today = toISODate(new Date(), s.org.time_zone);
   const [dy, dm] = prevMonth(Number(today.slice(0, 4)), Number(today.slice(5, 7)));

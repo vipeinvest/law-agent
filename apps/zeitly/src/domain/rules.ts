@@ -598,7 +598,7 @@ export function liveHints(workedTodayMinutes: number, breakTodayMinutes: number,
   }
   const threshold = gleitzeit ? Math.max(rules.overtimeThresholdDailyMinutes, 600) : rules.overtimeThresholdDailyMinutes;
   if (workedTodayMinutes > threshold) hints.push(`Du bist über der Normalarbeitszeit (${formatMinutes(threshold)} h) – ab jetzt zählen Überstunden.`);
-  if (workedTodayMinutes > rules.maxDailyMinutes - 30 && workedTodayMinutes <= rules.maxDailyMinutes) hints.push('Achtung: in 30 Minuten ist die gesetzliche Höchstgrenze von 12 Stunden erreicht (AZG § 9).');
+  if (workedTodayMinutes > rules.maxDailyMinutes - 30 && workedTodayMinutes <= rules.maxDailyMinutes) hints.push('Achtung: in weniger als 30 Minuten ist die gesetzliche Höchstgrenze von 12 Stunden erreicht (AZG § 9).');
   if (workedTodayMinutes > rules.maxDailyMinutes) hints.push('Höchstgrenze von 12 Stunden überschritten – bitte Arbeit beenden und Vorgesetzte informieren (AZG § 9).');
   return hints;
 }

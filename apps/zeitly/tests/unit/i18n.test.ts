@@ -6,7 +6,7 @@ import { DEFAULT_RULES } from '@/domain/types';
 import { browserLang, de, LANGS, makeT, type Lang } from '@/i18n/core';
 import { loadDict } from '@/i18n/load';
 import { MESSAGES } from '@/i18n/messages';
-import { fmtDate, fmtDays, fmtMonth } from '@/lib/format';
+import { documentTitle, fmtDate, fmtDateLong, fmtDays, fmtMonth, noteText } from '@/lib/format';
 import { tooMany } from '@/lib/rate-limit';
 import { collectKeys, placeholders, sources } from '../helpers/i18n';
 
@@ -52,7 +52,7 @@ describe('messages of the server', () => {
   it('are found with what stands in the placeholders', async () => {
     const tr = await t('tr');
     expect(tr.msg('Die PIN stimmt nicht.')).toBe('PIN doğru değil.');
-    expect(tr.msg('Nur 9:30 h Ruhezeit seit dem Vortag (mindestens 11:00 h).')).toBe('Önceki günden sonra sadece 9:30 saat dinlenme (en az 11:00 saat).');
+    expect(tr.msg('Nur 9:30 h Ruhezeit seit dem Vortag (mindestens 11:00 h).')).toBe('Önceki günden sonra sadece 9:30 saat dinlenme süresi var (en az 11:00 saat olmalı).');
     const en = await t('en');
     expect(en.msg('Bei mehr als 6:00 h Arbeitszeit ist eine Ruhepause von mindestens 30 Minuten zu halten (erfasst: 10 min).')).toBe('With more than 6:00 h of work, a break of at least 30 minutes is required (recorded: 10 min).');
   });
@@ -65,6 +65,29 @@ describe('messages of the server', () => {
     expect(en.msg('Am 24.12.2026 ist bereits Krankenstand beantragt. Bei einer Verlängerung trage nur die zusätzlichen Tage ein, oder bitte deine Führungskraft, den vorhandenen Eintrag zu entfernen.')).toBe('On 24.12.2026 an absence is already requested: Sick leave (Krankenstand). For an extension enter only the additional days, or ask your manager to remove the existing entry.');
     expect(en.msg('Jänner 2026, März 2026 sind freigegeben und gesperrt. Änderungen kannst du unter „Monat“ beim Tag als Korrektur beantragen.')).toBe('January 2026, March 2026 are approved and locked. You can request changes as a correction under “Month” on the day.');
     expect(en.msg('Zu viele falsche Codes für diese E-Mail-Adresse. Bitte neuen Code anfordern, er ist dann zehnstellig. Sechsstellige Codes gehen wieder in etwa 3 Stunden.')).toBe('Too many wrong codes for this email address. Please request a new code, it will have ten digits. Six-digit codes work again in about 3 hours.');
+  });
+
+  it('leave names alone, also those that mean something in the code or in the app', async () => {
+    const en = await t('en');
+    expect(en.msg('Den Arbeitsort „constructor“ gibt es nicht mehr. Bitte einen anderen wählen.')).toContain('“constructor”');
+    expect(en.msg('Den Arbeitsort „Urlaub“ gibt es nicht mehr. Bitte einen anderen wählen.')).toContain('“Urlaub”');
+    expect(en('constructor')).toBe('constructor');
+    expect(en('Plan: {note}', { note: '{toString}' })).toBe('Plan: {toString}');
+  });
+
+  it('notes and titles that the app wrote are translated, those of people are not', async () => {
+    const en = await t('en');
+    const note = (n: string, source: string, x = en) => noteText({ note: n, source }, x);
+    expect(note('wie geplant', 'plan')).toBe('as planned');
+    expect(note('Plan (automatisch): Urlaub', 'plan')).toBe('Plan (automatic): Urlaub');
+    expect(note('Lieferung · Ende eingetragen von Nina Hofer: Bus: verpasst', 'correction')).toBe('Lieferung · End entered by Nina Hofer: Bus: verpasst');
+    expect(note('wie geplant', 'manual')).toBe('wie geplant');
+    expect(note('Plan: x', 'plan', de)).toBe('Plan: x');
+    const title = (kind: string, d: string, x = en) => documentTitle({ kind, title: d }, x);
+    expect(title('payslip', 'Lohnzettel Dezember 2026, Korrektur')).toBe('Payslip (Lohnzettel) December 2026, Korrektur');
+    expect(title('annual', 'Jahreslohnzettel 2026')).toBe('Annual payslip (Jahreslohnzettel) 2026');
+    expect(title('other', 'Lohnzettel Dezember 2026')).toBe('Lohnzettel Dezember 2026');
+    expect(title('payslip', 'Lohnzettel Dezember 2026', de)).toBe('Lohnzettel Dezember 2026');
   });
 
   it('that nobody listed stay German, and German stays as it is', async () => {
@@ -97,7 +120,10 @@ describe('language of the browser', () => {
 });
 
 describe('dates', () => {
-  it('change the names only, the order stays as in Austria', async () => {
+  it('short ones stay as in Austria, long ones are written as the language does', async () => {
+    expect(fmtDateLong('2026-12-25')).toBe('Freitag, 25. Dezember 2026');
+    expect(await Promise.all(OTHERS.map(async (l) => fmtDateLong('2026-12-25', await t(l))))).toEqual(['Friday, 25 December 2026', 'petak, 25. decembra 2026.', '25 Aralık 2026 Cuma', '2026. december 25., péntek', 'vineri, 25 decembrie 2026']);
+    expect(fmtMonth(2026, 1, await t('hu'))).toBe('2026. január');
     expect(fmtMonth(2026, 1)).toBe('Jänner 2026');
     expect(fmtMonth(2026, 1, await t('tr'))).toBe('Ocak 2026');
     expect(fmtDate('2026-10-12', { weekday: true }, await t('hu'))).toMatch(/^H\S* 12\.10\.2026$/);
@@ -106,7 +132,7 @@ describe('dates', () => {
   it('names are those of Intl, where it has the language', async () => {
     for (const lang of ['en', 'tr', 'hu', 'ro'] as const) {
       const x = await t(lang);
-      for (let m = 0; m < 12; m++) expect(fmtMonth(2026, m + 1, x)).toBe(`${new Intl.DateTimeFormat(lang, { month: 'long', timeZone: 'UTC' }).format(new Date(Date.UTC(2026, m, 15)))} 2026`);
+      for (let m = 0; m < 12; m++) expect(fmtMonth(2026, m + 1, x)).toContain(new Intl.DateTimeFormat(lang, { month: 'long', timeZone: 'UTC' }).format(new Date(Date.UTC(2026, m, 15))));
     }
   });
   it('one day and several', async () => {

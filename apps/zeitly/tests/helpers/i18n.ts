@@ -16,9 +16,9 @@ export function collectKeys(): { keys: Map<string, string>; dynamic: string[] } 
   const dynamic: string[] = [];
   for (const file of sources()) {
     const name = file.slice(SRC.length + 1);
-    if (name.startsWith('i18n/')) continue;
+    if (name.startsWith('i18n/') && name !== 'i18n/client.tsx') continue;
     const text = readFileSync(file, 'utf8');
-    if (!/i18n|\bt\(/.test(text)) continue;
+    if (!/i18n|\btk?\(/.test(text)) continue;
     const tree = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, file.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
     const take = (n: ts.Expression) => {
       if (ts.isStringLiteral(n) || ts.isNoSubstitutionTemplateLiteral(n)) {

@@ -32,11 +32,12 @@ const STEPS: Array<{ title: string; text: string }> = [
 const QUESTIONS: Array<{ q: string; a: ReactNode }> = [
   { q: 'Und wenn auf der Baustelle kein Netz ist?', a: 'Start, Pause und Stopp bleiben am Handy gespeichert und werden mit der richtigen Uhrzeit übertragen, sobald es wieder online ist. Nach mehr als 36 Stunden trägt man die Zeit von Hand nach.' },
   { q: 'Was ist mit Leuten ohne Firmen‑E‑Mail oder eigenes Handy?', a: 'Sie stempeln an einem gemeinsamen Tablet, etwa in der Küche oder in der Werkstatt: Namen antippen, PIN eingeben, fertig. Es genügt ein gewöhnliches Tablet mit Browser und Internet, einen Fingerabdruck speichert Fairhours nicht.' },
+  { q: 'Und wer wenig Deutsch kann?', a: 'Stellt die App und das Tablet auf Englisch, Bosnisch/Kroatisch/Serbisch, Türkisch, Ungarisch oder Rumänisch um. Auch Hinweise auf Pausen und Ruhezeiten erscheinen dann in dieser Sprache. Büro und PDFs bleiben deutsch.' },
   { q: 'Zeichnet Fairhours den Standort auf?', a: 'Nein, es gibt kein GPS. Beim Stempeln wählt man nur einen Ort aus einer Liste, etwa Werkstatt, Telearbeit oder Außendienst.' },
-  { q: 'Wer sieht welche Zeiten?', a: 'Mitarbeiter:innen sehen die eigenen, Vorgesetzte die ihres Teams, Admins alle. Für die Lohnverrechnung gibt es eine Rolle, die lesen und exportieren, aber nichts ändern kann.' },
+  { q: 'Wer sieht welche Zeiten?', a: 'Mitarbeiter:innen sehen die eigenen, Vorgesetzte die ihres Teams, Admins alle. Für die Lohnverrechnung gibt es eine Rolle, die Zeiten lesen und exportieren und Lohnzettel verteilen, aber keine Zeiten ändern kann.' },
   { q: 'Was, wenn jemand das Ausstempeln vergisst?', a: 'Läuft die Uhr länger als 16 Stunden, fragt Fairhours die Person nach dem Arbeitsende. Du kannst es auch selbst eintragen und schreibst einen Grund dazu.' },
   { q: 'Passt das für Teilzeit, Gleitzeit und All‑in?', a: 'Ja. Wochenstunden, Arbeitstage, Gleitzeit und All‑in stellst du je Person ein.' },
-  { q: 'Was macht Fairhours nicht?', a: 'Es rechnet keine Löhne ab und liest keine Chipkarten. Die Oberfläche gibt es derzeit nur auf Deutsch.' },
+  { q: 'Was macht Fairhours nicht?', a: 'Es rechnet keine Löhne ab und liest keine Chipkarten.' },
 ];
 
 /** Public start page for visitors without a session. */
@@ -117,6 +118,7 @@ export function Landing({ signupHref, loginHref }: { signupHref: string; loginHr
               <div>
                 <p>Eine Excel-Datei mit fertigen Lohnarten und alle Nachweise als PDF. Beides verschickst du direkt aus Fairhours an die Steuerberatung.</p>
                 <p>Die Nummern der Lohnarten stellst du so ein, wie euer Lohnprogramm sie braucht. Dieselben Zeilen gibt es auch als CSV, dazu die Stunden je Projekt.</p>
+                <p>Kommt das PDF mit den Lohnzetteln zurück, teilt Fairhours es nach Personen auf. Du prüfst die Zuordnung, danach findet jede Person ihren Zettel in der App.</p>
               </div>
             </div>
             <WageSheet />

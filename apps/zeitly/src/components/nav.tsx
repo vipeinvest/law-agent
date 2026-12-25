@@ -33,12 +33,13 @@ export function SideNav({ items, brand, user, edge }: { items: NavItem[]; brand:
             </Link>
           );
         })}
+        {/* a full load: the menu and its language belong to the layout, which stays on a change within the app */}
         {edge.map((it) => {
           const Icon = EDGE_ICONS[it.icon];
           return (
-            <Link key={it.href} href={it.href} className={clsx('mt-3 flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium border border-dashed border-line', it.icon === 'firms' && isActive(pathname, it.href) ? 'bg-brand-soft text-brand' : 'text-muted hover:bg-black/5')}>
+            <a key={it.href} href={it.href} className={clsx('mt-3 flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium border border-dashed border-line', it.icon === 'firms' && isActive(pathname, it.href) ? 'bg-brand-soft text-brand' : 'text-muted hover:bg-black/5')}>
               <Icon className="w-5 h-5" /> {t(it.label)}
-            </Link>
+            </a>
           );
         })}
       </nav>
@@ -55,7 +56,7 @@ export function SideNav({ items, brand, user, edge }: { items: NavItem[]; brand:
   );
 }
 
-const TAB = 'w-full flex flex-col items-center justify-center gap-0.5 py-2 text-[11px] font-medium relative';
+const TAB = 'w-full flex flex-col items-center justify-center gap-0.5 py-2 text-[11px] max-[340px]:tracking-tighter font-medium relative';
 
 /** Phone navigation. With `more` it shows four items and opens the rest, the area switch and the logout as a sheet. */
 export function BottomNav({ items, more, edge }: { items: NavItem[]; more?: boolean; edge: EdgeLink[] }) {
@@ -92,9 +93,9 @@ export function BottomNav({ items, more, edge }: { items: NavItem[]; more?: bool
             {edge.map((it) => {
               const Icon = EDGE_ICONS[it.icon];
               return (
-                <Link key={it.href} href={it.href} onClick={() => setOpen(false)} className={clsx(row, 'text-ink')}>
+                <a key={it.href} href={it.href} className={clsx(row, 'text-ink')}>
                   <Icon className="w-5 h-5" /> {t(it.label)}
-                </Link>
+                </a>
               );
             })}
             <form action="/api/auth/logout" method="post" className="border-t border-line mt-2 pt-2">

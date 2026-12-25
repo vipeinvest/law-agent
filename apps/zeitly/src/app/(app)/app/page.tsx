@@ -16,7 +16,7 @@ import { timerState } from '@/lib/timer';
 import { liveHints } from '@/domain/rules';
 import { balanceOf } from '@/domain/workday';
 import { formatMinutes, isoWeekKey, toISODate } from '@/domain/time';
-import { fmtBreaks, fmtDateLong, fmtDays, ofDays, fmtH, fmtMonth, fmtTime, placeText, TYPE_LABELS } from '@/lib/format';
+import { fmtBreaks, fmtDateLong, fmtDays, ofDays, fmtH, fmtMonth, fmtTime, noteText, placeText, TYPE_LABELS } from '@/lib/format';
 import type { T } from '@/i18n/core';
 import { rich } from '@/i18n/rich';
 import { getT } from '@/i18n/server';
@@ -210,7 +210,7 @@ export default async function HomePage({ searchParams }: { searchParams: { schic
                           · <span className="w-2 h-2 rounded-full" style={{ background: proj.color || '#999' }} /> {proj.code}
                         </span>
                       )}
-                      {e.note && <span>· {e.note}</span>}
+                      {e.note && <span>· {noteText(e, t)}</span>}
                       {e.night && <span>· {t('zählt zu gestern, dem Tag des Beginns')}</span>}
                     </div>
                   </div>

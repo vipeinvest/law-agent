@@ -35,6 +35,7 @@ export const MESSAGES: string[] = [
   'Für diese Person gibt es keine PIN mehr. Bitte bei der Führungskraft nachfragen.',
   'Zu viele falsche PINs heute. Die Führungskraft kann eine neue PIN vergeben.',
   'Zu viele falsche PINs.',
+  'Zu viele Versuche von diesem Internetanschluss.',
   'Die PIN stimmt nicht.',
   'Dieses Tablet ist nicht mehr verbunden.',
   '{name} gibt es mehrmals. Bitte zuerst Personalnummern eintragen, damit am Tablet jede Person ihren Namen erkennt.',
@@ -137,7 +138,7 @@ export const MESSAGES: string[] = [
   'Plausibilität',
   'Pause fällig: nach 6 Stunden sind mindestens {n} Minuten Ruhepause vorgesehen (AZG § 11).',
   'Du bist über der Normalarbeitszeit ({time} h) – ab jetzt zählen Überstunden.',
-  'Achtung: in 30 Minuten ist die gesetzliche Höchstgrenze von 12 Stunden erreicht (AZG § 9).',
+  'Achtung: in weniger als 30 Minuten ist die gesetzliche Höchstgrenze von 12 Stunden erreicht (AZG § 9).',
   'Höchstgrenze von 12 Stunden überschritten – bitte Arbeit beenden und Vorgesetzte informieren (AZG § 9).',
   // holidays
   'Neujahr',

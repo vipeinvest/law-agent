@@ -1,6 +1,6 @@
 /**
- * Client-safe formatting helpers. Numbers, times and the order of dates are Austrian for everybody; only the words
- * follow the language `t`. German is the default, so admin pages, exports and mails need not pass anything.
+ * Client-safe formatting helpers. Numbers, times and short dates are Austrian for everybody; words and long
+ * dates follow the language `t`. German is the default, so admin pages, exports and mails need not pass anything.
  * Names of months and days come from the dictionary and not from Intl: server and browser know different spellings.
  */
 import type { Availability } from '@/domain/availability';
@@ -10,6 +10,12 @@ import { de, tk, type Translate } from '@/i18n/core';
 export const WEEKDAYS_SHORT = [tk('Mo'), tk('Di'), tk('Mi'), tk('Do'), tk('Fr'), tk('Sa'), tk('So')];
 export const WEEKDAYS_LONG = [tk('Montag'), tk('Dienstag'), tk('Mittwoch'), tk('Donnerstag'), tk('Freitag'), tk('Samstag'), tk('Sonntag')];
 export const MONTHS = [tk('Jänner'), tk('Februar'), tk('März'), tk('April'), tk('Mai'), tk('Juni'), tk('Juli'), tk('August'), tk('September'), tk('Oktober'), tk('November'), tk('Dezember')];
+/** Whole dates: the order and the form of the month differ ("25. decembra 2026.", "2026. december 25."). */
+const LONG = [
+  tk('{weekday}, {d}. Jänner {y}'), tk('{weekday}, {d}. Februar {y}'), tk('{weekday}, {d}. März {y}'), tk('{weekday}, {d}. April {y}'),
+  tk('{weekday}, {d}. Mai {y}'), tk('{weekday}, {d}. Juni {y}'), tk('{weekday}, {d}. Juli {y}'), tk('{weekday}, {d}. August {y}'),
+  tk('{weekday}, {d}. September {y}'), tk('{weekday}, {d}. Oktober {y}'), tk('{weekday}, {d}. November {y}'), tk('{weekday}, {d}. Dezember {y}'),
+];
 
 export function fmtDate(iso: string, opts: { weekday?: boolean; year?: boolean } = {}, t: Translate = de): string {
   const [y, m, d] = iso.split('-').map(Number);
@@ -21,11 +27,11 @@ export function fmtDate(iso: string, opts: { weekday?: boolean; year?: boolean }
 export function fmtDateLong(iso: string, t: Translate = de): string {
   const [y, m, d] = iso.split('-').map(Number);
   const wd = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
-  return `${t(WEEKDAYS_LONG[(wd + 6) % 7])}, ${d}. ${t(MONTHS[m - 1])} ${y}`;
+  return t(LONG[m - 1], { weekday: t(WEEKDAYS_LONG[(wd + 6) % 7]), d, y });
 }
 
 export function fmtMonth(year: number, month: number, t: Translate = de): string {
-  return `${t(MONTHS[month - 1])} ${year}`;
+  return t('{month} {y}', { month: t(MONTHS[month - 1]), y: year });
 }
 
 export function fmtTime(iso: string | null | undefined, timeZone = 'Europe/Vienna'): string {
@@ -91,6 +97,26 @@ export const ABSENCE_LABELS: Record<string, string> = {
 export function absenceLabel(d: { absenceType?: string; absencePortion?: number; absences?: Array<{ type: string; portion: number }> }, half = '½', t: Translate = de): string {
   const list = d.absences ?? (d.absenceType ? [{ type: d.absenceType, portion: d.absencePortion ?? 1 }] : []);
   return list.map((a) => t(ABSENCE_LABELS[a.type]) + (a.portion === 0.5 ? ` (${half})` : '')).join(' + ');
+}
+/** Notes that the app wrote itself are stored in German; what people wrote is shown as it is. */
+export function noteText(e: { note: string | null; source: string }, t: Translate): string {
+  const note = e.note ?? '';
+  if (e.source === 'plan') {
+    if (note === 'wie geplant') return t('wie geplant');
+    if (note === 'wie geplant (automatisch)') return t('wie geplant (automatisch)');
+    const [, auto, own] = note.match(/^Plan( \(automatisch\))?: ([^]*)$/) ?? [];
+    if (own) return auto ? t('Plan (automatisch): {note}', { note: own }) : t('Plan: {note}', { note: own });
+  }
+  if (e.source === 'correction') return note.replace(/(^| · )Ende eingetragen von ([^:]+): /, (_, before: string, name: string) => `${before}${t('Ende eingetragen von {name}: ', { name })}`);
+  return note;
+}
+/** Payslips are named by the app: "Lohnzettel November 2026". The German word stays, as it is on the paper. */
+export function documentTitle(d: { kind: string; title: string }, t: Translate): string {
+  const [, month, year, more = ''] = (d.kind === 'payslip' && d.title.match(/^Lohnzettel (\S+) (\d{4})(, [^]*)?$/)) || [];
+  const at = MONTHS.findIndex((m) => m === month);
+  if (at >= 0) return t('Lohnzettel {month}', { month: fmtMonth(Number(year), at + 1, t) }) + more;
+  const [, annual, rest = ''] = (d.kind === 'annual' && d.title.match(/^Jahreslohnzettel (\d{4})(, [^]*)?$/)) || [];
+  return annual ? t('Jahreslohnzettel {year}', { year: annual }) + rest : d.title;
 }
 /** When an entry about availability applies, e.g. "jeden Montag ab 14:00" or "24.12.–26.12.2026". */
 export function availabilityText(a: Availability, t: Translate = de): string {

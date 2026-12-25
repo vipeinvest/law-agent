@@ -50,7 +50,7 @@ export default async function WeekPage({ searchParams }: { searchParams: { d?: s
   return (
     <div>
       <PageHeader
-        title={t('Woche {n}', { n: isoWeekKey(monday).slice(6) })}
+        title={<span className="inline-block first-letter:uppercase">{t('Woche {n}', { n: isoWeekKey(monday).slice(6) })}</span>}
         subtitle={`${fmtDate(monday)} – ${fmtDate(sunday)}`}
         action={
           <div className="flex items-center gap-1">

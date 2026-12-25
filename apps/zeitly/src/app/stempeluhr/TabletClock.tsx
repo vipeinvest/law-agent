@@ -77,7 +77,8 @@ export function TabletClock({ people: initial, orgName, tabletName, timeZone, no
   // chosen on the start screen; after the PIN the language of the person counts
   const [start, setStart] = useState({ t: de }); // in an object: React would call a function
   const [own, setOwn] = useState<{ t: T } | null>(null);
-  const { t } = idle || step.kind === 'pin' ? start : (own ?? start);
+  // also while the PIN is asked for once more
+  const { t } = idle ? start : (own ?? start);
   useEffect(() => {
     document.documentElement.lang = HTML_LANG[t.lang];
   }, [t.lang]);
@@ -134,19 +135,23 @@ export function TabletClock({ people: initial, orgName, tabletName, timeZone, no
   }, [idle, refresh]);
   useScreenOn();
 
+  // counts taps and changes of the person: a language that comes too late is not used any more
+  const turn = useRef(0);
   const home = useCallback(() => setStep({ kind: 'names' }), []);
   const before = useRef<Step['kind']>('names');
   useEffect(() => {
     // whoever comes next finds German again; somebody who only tapped the wrong name keeps the language
-    if (step.kind === 'names' && before.current !== 'names' && before.current !== 'pin') setStart({ t: de });
+    if (step.kind === 'names' && before.current !== 'names' && (own || before.current !== 'pin')) setStart({ t: de });
+    if (step.kind === 'names') (turn.current++, setOwn(null));
     before.current = step.kind;
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- when the step changes, not when the person's language comes
   }, [step.kind]);
   useEffect(() => {
     if (!idle || start.t.lang === 'de') return;
     let timer = 0;
     const restart = () => {
       window.clearTimeout(timer);
-      timer = window.setTimeout(() => setStart({ t: de }), IDLE_MS);
+      timer = window.setTimeout(() => (turn.current++, setStart({ t: de })), IDLE_MS);
     };
     restart();
     window.addEventListener('pointerdown', restart);
@@ -185,8 +190,9 @@ export function TabletClock({ people: initial, orgName, tabletName, timeZone, no
     setBusy(true);
     const a = await ask(person.id, pin);
     if (a !== 'offline' && 'view' in a) {
+      const mine = turn.current;
       const spoken = a.view.lang && (await speak(a.view.lang));
-      setOwn(spoken ? { t: spoken } : null);
+      if (mine === turn.current) setOwn(spoken ? { t: spoken } : null);
     }
     setBusy(false);
     if (a !== 'offline' && 'error' in a && a.status === 401) return window.location.reload();
@@ -204,6 +210,12 @@ export function TabletClock({ people: initial, orgName, tabletName, timeZone, no
     // a server that is just being updated may not know notices yet
     const next: Step = a === 'offline' || ('view' in a && !a.view.notices) ? { ...from, error: NOT_CONFIRMED } : 'error' in a ? (PIN_OVER.includes(a.status) ? { kind: 'pin', person: from.person, error: a.error } : { ...from, error: a.error }) : a.view.notices.length ? { ...from, error: undefined, notices: a.view.notices } : { kind: 'names' };
     setStep((cur) => (cur === from ? next : cur));
+  };
+
+  const pick = async (lang: Lang) => {
+    const mine = ++turn.current;
+    const t = await speak(lang);
+    if (t && mine === turn.current) setStart({ t });
   };
 
   const clockBar = (
@@ -235,7 +247,7 @@ export function TabletClock({ people: initial, orgName, tabletName, timeZone, no
           )}
           {step.kind === 'names' && (
             <>
-              <Languages now={start.t.lang} onPick={async (lang) => setStart({ t: (await speak(lang)) ?? de })} />
+              <Languages now={start.t.lang} onPick={pick} />
               <Names people={people} onPick={(person) => setStep({ kind: 'pin', person })} />
             </>
           )}

@@ -6,7 +6,7 @@ import type { CorrectionView } from './CorrectionList';
 import { EntryForm, type EntryFormValue } from './EntryForm';
 import { Badge, SeverityBadge } from './ui';
 import { PlanAdopt } from './PlanAdopt';
-import { absenceLabel, fmtBreaks, fmtDate, fmtH, fmtTime, placeText, TYPE_LABELS, WEEKDAYS_SHORT } from '@/lib/format';
+import { absenceLabel, fmtBreaks, fmtDate, fmtH, fmtTime, noteText, placeText, TYPE_LABELS, WEEKDAYS_SHORT } from '@/lib/format';
 import { breakTimes } from '@/domain/breaks';
 import { formatMinutes } from '@/domain/time';
 import type { Break } from '@/domain/types';
@@ -131,7 +131,7 @@ export function DayList({ days, projects, recordMode, timeZone, locked, lockedMo
                             {proj.code}
                           </span>
                         )}
-                        {e.note && <div className="text-xs text-muted truncate">{e.note}</div>}
+                        {e.note && <div className="text-xs text-muted truncate">{noteText(e, t)}</div>}
                       </div>
                       {editable && !asked.some((c) => c.targetId === e.id) && (
                         <button className="btn-ghost btn-sm" aria-label={dayLocked ? t('Korrektur beantragen') : t('Bearbeiten')} onClick={() => setEditing({ id: e.id, date: d.date, start: e.startAt ? toTime(e.startAt) : '', end: e.endAt ? toTime(e.endAt) : '', breakMinutes: e.breakMinutes, breaks: breakTimes(e.breaks, timeZone) ?? [], durationMinutes: e.durationMinutes, type: e.type, location: e.location, projectId: e.projectId, note: e.note ?? '' })}>

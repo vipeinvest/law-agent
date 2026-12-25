@@ -65,7 +65,7 @@ export function TimerCard({ userId, timeZone, initial, projects, recordMode, tod
     return replay(toClock(known), queue.pending.filter((i) => i.userId === userId).map((i) => i.body));
   }, [queue, initial, userId]);
   const onBreak = !!clock.breakStartedAt;
-  const [now, setNow] = useState(() => Date.now());
+  const [now, setNow] = useState(() => new Date(initial.asOf).getTime()); // the same on the server and in the browser
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -77,6 +77,7 @@ export function TimerCard({ userId, timeZone, initial, projects, recordMode, tod
   const [quick, setQuick] = useState({ duration: '', location: place, projectId: '' });
 
   useEffect(() => {
+    setNow(Date.now());
     const tick = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(tick);
   }, []);
@@ -256,15 +257,15 @@ export function TimerCard({ userId, timeZone, initial, projects, recordMode, tod
           ) : (
             <>
               <button className="btn-danger h-14 sm:h-12" onClick={() => press({ action: 'stop', note: note.trim() || null })} disabled={busy} data-testid="timer-stop">
-                <Square className="w-4 h-4" /> {t('Stopp')}
+                <Square className="w-4 h-4 shrink-0" /> {t('Stopp')}
               </button>
               {onBreak ? (
                 <button className="btn-secondary h-14 sm:h-12" onClick={() => press({ action: 'break_end' })} disabled={busy}>
-                  <Play className="w-4 h-4" /> {t('Weiter')}
+                  <Play className="w-4 h-4 shrink-0" /> {t('Weiter')}
                 </button>
               ) : (
                 <button className="btn-secondary h-14 sm:h-12" onClick={() => press({ action: 'break_start' })} disabled={busy} data-testid="timer-break">
-                  <Coffee className="w-4 h-4" /> {t('Pause')}
+                  <Coffee className="w-4 h-4 shrink-0" /> {t('Pause')}
                 </button>
               )}
             </>

@@ -61,7 +61,7 @@ export default async function MonthPage({ searchParams }: { searchParams: { m?: 
   return (
     <div>
       <PageHeader
-        title={fmtMonth(year, month, t)}
+        title={<span className="inline-block first-letter:uppercase">{fmtMonth(year, month, t)}</span>}
         subtitle={
           <span className="inline-flex items-center gap-2">
             <Badge tone={status === 'approved' || status === 'exported' ? 'green' : status === 'submitted' ? 'blue' : 'gray'}>{t(PERIOD_LABELS[status])}</Badge>

@@ -1166,6 +1166,42 @@ test.describe('shared tablet', () => {
     await owner.close();
   });
 
+  test('a language that loads slowly or not at all changes nothing for the next choice, and a new PIN keeps it', async ({ browser }) => {
+    const name = `Emre Tablet ${++seq}`;
+    const { owner, ctx, page, id, pin } = await setUp(browser, name);
+    const languages = page.getByTestId('tablet-languages');
+    let held = 0;
+    await page.route('**/_next/static/chunks/*.js', async (route) => {
+      const response = await route.fetch();
+      const body = await response.text();
+      if (body.includes('Cine ești?')) return route.abort();
+      if (body.includes('Ki vagy?')) (held++, await new Promise((r) => setTimeout(r, 1500)));
+      await route.fulfill({ response, body });
+    });
+    await languages.getByRole('button', { name: 'Magyar' }).click();
+    await languages.getByRole('button', { name: 'English' }).click();
+    await expect(page.getByRole('heading', { name: 'Who are you?' })).toBeVisible();
+    await page.waitForTimeout(2000);
+    expect(held).toBe(1);
+    await expect(page.getByRole('heading', { name: 'Who are you?' })).toBeVisible();
+    await languages.getByRole('button', { name: 'Română' }).click();
+    await page.waitForTimeout(500);
+    await expect(page.getByRole('heading', { name: 'Who are you?' })).toBeVisible();
+
+    expect((await owner.request.patch('/api/admin/users', { data: { id, lang: 'tr' } })).status()).toBe(200);
+    await enter(page, name, pin);
+    await expect(page.getByTestId('tablet-status')).toHaveText('Mesaiye başlamadın.');
+    const { pins } = await (await owner.request.post('/api/pins', { data: { userIds: [id] } })).json();
+    await page.getByRole('button', { name: 'Mesaiye başla' }).click();
+    await expect(page.getByRole('alert').filter({ hasText: 'PIN doğru değil.' })).toBeVisible();
+    for (const d of pins[0].pin as string) await page.keyboard.press(d);
+    await expect(page.getByTestId('tablet-status')).toHaveText('Mesaiye başlamadın.');
+    await page.getByRole('button', { name: 'Tamam', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Wer bist du?' })).toBeVisible();
+    await ctx.close();
+    await owner.close();
+  });
+
   test('speaks the language chosen on the start screen, then that of the person, then German again', async ({ browser }) => {
     const name = `Aylin Tablet ${++seq}`;
     const { owner, ctx, page, id, pin } = await setUp(browser, name);
