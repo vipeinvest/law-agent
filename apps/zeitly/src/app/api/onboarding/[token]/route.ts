@@ -15,7 +15,7 @@ export const GET = handler(async (_req, { params }) => {
     status: ctx.onboarding.status,
     expiresAt: ctx.onboarding.expires_at,
     org,
-    user: { name: ctx.user.name, email: ctx.user.email, employment: ctx.user.employment },
+    user: { name: ctx.user.name, email: ctx.user.email, employment: { startDate: ctx.user.employment?.startDate, weeklyMinutes: ctx.user.employment?.weeklyMinutes } },
     data: ctx.profile?.data ?? {},
     completeness: ctx.profile?.completeness ?? 0,
     validation: ctx.profile?.validation ?? [],

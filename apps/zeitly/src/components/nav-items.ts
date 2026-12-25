@@ -1,7 +1,7 @@
 export interface NavItem {
   href: string;
   label: string;
-  icon: 'clock' | 'week' | 'month' | 'palm' | 'user' | 'dash' | 'users' | 'approvals' | 'projects' | 'export' | 'import' | 'settings' | 'audit' | 'plan';
+  icon: 'clock' | 'week' | 'month' | 'palm' | 'user' | 'dash' | 'users' | 'approvals' | 'projects' | 'export' | 'import' | 'settings' | 'audit' | 'plan' | 'costs';
   badge?: number;
 }
 
@@ -30,7 +30,7 @@ export function adminNav(role: string, pending = 0): NavItem[] {
   ];
   if (role !== 'payroll') items.push({ href: '/admin/abwesenheiten', label: 'Abwesenheiten', icon: 'palm' });
   if (role === 'owner' || role === 'admin') {
-    items.push({ href: '/admin/mitarbeiter', label: 'Mitarbeiter', icon: 'users' }, { href: '/admin/projekte', label: 'Projekte', icon: 'projects' }, { href: '/admin/import', label: 'Import', icon: 'import' }, { href: '/admin/einstellungen', label: 'Einstellungen', icon: 'settings' }, { href: '/admin/protokoll', label: 'Protokoll', icon: 'audit' });
+    items.push({ href: '/admin/mitarbeiter', label: 'Mitarbeiter', icon: 'users' }, { href: '/admin/kosten', label: 'Kosten', icon: 'costs' }, { href: '/admin/projekte', label: 'Projekte', icon: 'projects' }, { href: '/admin/import', label: 'Import', icon: 'import' }, { href: '/admin/einstellungen', label: 'Einstellungen', icon: 'settings' }, { href: '/admin/protokoll', label: 'Protokoll', icon: 'audit' });
   }
   return items;
 }

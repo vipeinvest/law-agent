@@ -63,6 +63,11 @@ export async function seedDemo(db: Db): Promise<void> {
     const users: Record<string, string> = {};
     for (const u of STEINERFOOD_USERS) users[u.email] = await insertUser(c, org, u);
     await c.query(`update zt_users set manager_id = $1 where org_id = $2 and role = 'employee'`, [users['nina.hofer@steinerfood.com'], org]);
+    // departments with budgets; the rates are invented
+    for (const [name, cc, budget, people] of [['Verkauf', 'KST-200', 270_000, { 'lukas.brandstaetter': 34, 'tobias.kern': 29 }], ['Verwaltung', 'KST-100', 420_000, { 'm.behr': 44, 'nina.hofer': 41, 'sarah.mayer': 26 }]] as Array<[string, string, number, Record<string, number>]>) {
+      const { rows } = await c.query<{ id: string }>(`insert into zt_departments (org_id, name, cost_center, weekly_budget) values ($1,$2,$3,$4) returning id`, [org, name, cc, budget]);
+      for (const [mail, rate] of Object.entries(people)) await c.query(`update zt_users set department_id = $2, employment = employment || jsonb_build_object('hourlyCost', $3::numeric) where id = $1`, [users[`${mail}@steinerfood.com`], rows[0].id, rate]);
+    }
     const projects: Record<string, string> = {};
     for (const [code, name, customer, cc, color, billable] of STEINERFOOD_PROJECTS) {
       const { rows } = await c.query<{ id: string }>(`insert into zt_projects (org_id, code, name, customer, cost_center, color, billable) values ($1,$2,$3,$4,$5,$6,$7) returning id`, [org, code, name, customer, cc, color, billable]);

@@ -4,6 +4,7 @@ import { getDb, type Db, type DbClient } from '@/db/client';
 import { apiSession, clientIp, hasRole } from '@/lib/auth';
 import { ApiError, fail, handler, json, parseBody, unauthorized } from '@/lib/api';
 import { audit } from '@/lib/audit';
+import { assertDepartment, withDepartment } from '@/lib/departments';
 import type { UserRow } from '@/lib/org';
 import { toISODate } from '@/domain/time';
 import { employmentSchema } from '@/lib/employment-schema';
@@ -41,6 +42,7 @@ const personSchema = z.object({
   role: z.enum(['owner', 'admin', 'manager', 'payroll', 'employee']),
   personnelNo: z.string().max(40).nullable().optional(),
   managerId: z.string().uuid().nullable().optional(),
+  departmentId: z.string().uuid().nullable().optional(),
   employment: employmentSchema,
   sendInvite: z.boolean().default(true),
   sendOnboarding: z.boolean().default(true),
@@ -63,15 +65,16 @@ export const POST = handler(async (req) => {
   assertReachable(b.role, email);
   await assertFree(db, s.org.id, email);
   await assertManager(db, s.org.id, b.managerId);
+  await assertDepartment(db, s.org.id, b.departmentId);
   // the hire date may lie years back; the account starts now unless the admin says otherwise
   if (b.employment.trackingStart === undefined) b.employment.trackingStart = toISODate(new Date(), s.org.time_zone);
-  const { rows } = await inTx(db, async (c) => {
+  const { rows } = await withDepartment(() => inTx(db, async (c) => {
     await assertRoom(c, s.org, 1);
     return c.query<UserRow>(
-      `insert into zt_users (org_id, email, name, role, personnel_no, manager_id, employment) values ($1,$2,$3,$4,$5,$6,$7) returning *`,
-      [s.org.id, email, b.name.trim(), b.role, b.personnelNo?.trim() || null, b.managerId ?? null, JSON.stringify(b.employment)],
+      `insert into zt_users (org_id, email, name, role, personnel_no, manager_id, employment, department_id) values ($1,$2,$3,$4,$5,$6,$7,$8) returning *`,
+      [s.org.id, email, b.name.trim(), b.role, b.personnelNo?.trim() || null, b.managerId ?? null, JSON.stringify(b.employment), b.departmentId ?? null],
     );
-  });
+  }));
   await audit(db, { id: s.user.id, email: s.user.email, ip: clientIp() }, s.org.id, 'user.create', 'user', rows[0].id, null, { ...rows[0], employment: b.employment });
   if (email && b.sendOnboarding && b.role !== 'payroll' && !s.org.trial_ends_at) {
     const { sendOnboardingInvite } = await import('@/lib/onboarding');
@@ -105,6 +108,7 @@ export const PATCH = handler(async (req) => {
   if (b.email && b.email !== before.email) await assertFree(db, s.org.id, b.email, b.id);
   if (b.id === s.user.id && b.active === false) throw new ApiError(400, 'Du kannst dich nicht selbst deaktivieren.');
   if (b.managerId !== undefined && b.managerId !== before.manager_id) await assertManager(db, s.org.id, b.managerId);
+  await assertDepartment(db, s.org.id, b.departmentId);
   if (b.employment?.recordsTime === false && before.employment?.recordsTime !== false) await assertRecordsClosed(db, s.org.id, b.id);
   // sent by the form: the contract it was opened with; an old tab must not undo a change made since
   if (b.employment && b.contractSince !== undefined && b.contractSince !== currentSince(before.employment ?? {})) throw new ApiError(409, 'Der Vertrag wurde inzwischen an anderer Stelle geändert. Bitte die Seite neu laden und die Änderung noch einmal eintragen.');
@@ -123,14 +127,15 @@ export const PATCH = handler(async (req) => {
   if (b.role) add('role', b.role);
   if (b.personnelNo !== undefined) add('personnel_no', b.personnelNo?.trim() || null);
   if (b.managerId !== undefined) add('manager_id', b.managerId);
+  if (b.departmentId !== undefined) add('department_id', b.departmentId);
   if (b.employment) add('employment', JSON.stringify(b.employment));
   if (b.active !== undefined) add('active', b.active);
   if (!sets.length) return json({ user: before });
   sets.push('updated_at = now()');
-  const { rows } = await inTx(db, async (c) => {
+  const { rows } = await withDepartment(() => inTx(db, async (c) => {
     if (b.active && !before.active) await assertRoom(c, s.org, 1);
     return c.query<UserRow>(`update zt_users set ${sets.join(', ')} where org_id = $1 and id = $2 returning *`, params);
-  });
+  }));
   if (!rows[0].email) await db.query(`delete from zt_sessions where user_id = $1`, [b.id]);
   if (b.active === false) {
     await db.query(`delete from zt_sessions where user_id = $1`, [b.id]);

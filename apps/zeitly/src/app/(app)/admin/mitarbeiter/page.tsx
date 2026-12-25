@@ -6,6 +6,7 @@ import { requireSession, sessionContext } from '@/lib/auth';
 import { listUsers } from '@/lib/repo';
 import { onboardingOverview } from '@/lib/repo-v2';
 import { ONBOARDING_LABELS, onboardingState } from '@/domain/onboarding-state';
+import { listDepartments } from '@/lib/departments';
 import { userEmployment } from '@/lib/org';
 import { fmtDateTime, fmtH, ROLE_LABELS } from '@/lib/format';
 import { InviteButton } from './InviteButton';
@@ -18,6 +19,7 @@ export default async function EmployeesPage() {
   const { rules } = sessionContext(s);
   const db = await getDb();
   const users = await listUsers(db, s.org.id, { includeInactive: true });
+  const departments = await listDepartments(db, s.org.id);
   const ob = await onboardingOverview(db, s.org.id);
   const untold = users.filter((u) => u.active && u.email && !u.invited_at && !u.last_login_at).length;
   return (
@@ -63,6 +65,7 @@ export default async function EmployeesPage() {
                       <div className="text-xs text-muted">
                         {u.email ?? 'ohne E-Mail'}
                         {u.personnel_no ? ` · ${u.personnel_no}` : ''}
+                        {u.department_id ? ` · ${departments.find((d) => d.id === u.department_id)?.name}` : ''}
                       </div>
                     </td>
                     <td>{ROLE_LABELS[u.role]}</td>

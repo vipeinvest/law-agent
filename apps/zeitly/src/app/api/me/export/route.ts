@@ -1,6 +1,7 @@
 import ExcelJS from 'exceljs';
 import { getDb } from '@/db/client';
 import { apiSession, clientIp } from '@/lib/auth';
+import { listDepartments } from '@/lib/departments';
 import { handler, unauthorized } from '@/lib/api';
 import { audit } from '@/lib/audit';
 import { breakKey, breakTimes } from '@/domain/breaks';
@@ -33,7 +34,7 @@ export const GET = handler(async (req) => {
   ]);
   const entries = { rows: booked.rows.map(withKnownBreaks) };
   await audit(db, { id: s.user.id, email: s.user.email, ip: clientIp() }, s.org.id, 'me.export', 'user', s.user.id, null, { format });
-  const profile = { id: s.user.id, name: s.user.name, email: s.user.email, role: s.user.role, personnel_no: s.user.personnel_no, employment: s.user.employment, created_at: s.user.created_at, last_login_at: s.user.last_login_at, consent_at: s.user.consent_at, organisation: { name: s.org.name, legal_name: s.org.legal_name, address: s.org.address } };
+  const profile = { id: s.user.id, name: s.user.name, email: s.user.email, role: s.user.role, personnel_no: s.user.personnel_no, department: (await listDepartments(db, s.org.id)).find((d) => d.id === s.user.department_id)?.name ?? null, employment: s.user.employment, created_at: s.user.created_at, last_login_at: s.user.last_login_at, consent_at: s.user.consent_at, organisation: { name: s.org.name, legal_name: s.org.legal_name, address: s.org.address } };
   if (format === 'json') {
     const body = JSON.stringify({ exported_at: new Date().toISOString(), profile, time_entries: entries.rows, absences: absences.rows, vacation_account: vacation.map(({ user_id: _u, ...v }) => v), periods: periods.rows, correction_requests: corrections.map((c) => ({ created_at: c.created_at, requested_by: c.requester_name, what: correctionText(c), before: c.before, change: c.change, reason: c.reason, status: c.status, decided_at: c.decided_at, decision_note: c.decision_note })), availability: availability[s.user.id] ?? [], shift_offers: offers.rows, sessions: logins.rows, audit: auditRows.rows }, null, 2);
     return new Response(body, { headers: { 'content-type': 'application/json', 'content-disposition': `attachment; filename="Datenauskunft_${fileSafe(s.user.name)}.json"` } });

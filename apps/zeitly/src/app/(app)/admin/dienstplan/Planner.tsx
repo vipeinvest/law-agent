@@ -8,8 +8,10 @@ import { availabilityFor, availabilityOn, type Availability } from '@/domain/ava
 import { AvailabilityEditor } from '@/components/AvailabilityEditor';
 import { Sheet } from '@/components/Sheet';
 import { Replacement } from './Replacement';
-import { ABSENCE_LABELS, availabilityText, fmtDate, fmtH, placeLabel, WEEKDAYS_SHORT } from '@/lib/format';
-import { absenceOn, summarizeLaborPlan, type AbsenceLike } from '@/domain/budget';
+import { ABSENCE_LABELS, availabilityText, fmtDate, fmtH, placeLabel, WEEKDAYS_SHORT, fmtEuro, fmtNumber } from '@/lib/format';
+import Link from 'next/link';
+import { absenceOn, budgetPercent, summarizeLaborPlan, type AbsenceLike } from '@/domain/budget';
+import { parseEuro } from '@/domain/costs';
 import { addDays } from '@/domain/time';
 import { PlaceSelect, usePlaces } from '@/components/places';
 import type { EntryLocation } from '@/domain/types';
@@ -46,7 +48,11 @@ interface Props {
   monday: string;
   days: string[];
   today: string;
-  users: Array<{ id: string; name: string; weeklyMinutes: number; targetMode: string }>;
+  /** departments with people in this plan; budgets only for admin/owner */
+  departments: Array<{ id: string; name: string; weeklyBudget: number | null }>;
+  /** only this one is shown */
+  department: string | null;
+  users: Array<{ id: string; name: string; departmentId: string | null; weeklyMinutes: number; targetMode: string }>;
   shifts: Shift[];
   outdated: Outdated[];
   /** changes employees do not know yet */
@@ -63,9 +69,10 @@ interface Props {
   canSeeCost: boolean;
   costs: Record<string, number | null>;
   budgetWeekly: number | null;
+  /** budgets of the departments together; counts while the company has none of its own */
+  departmentsBudget: number | null;
 }
 
-const eur = (n: number) => new Intl.NumberFormat('de-AT', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 }).format(n);
 
 /** Shifts left out because the person's month is closed already. */
 const lockedHint = (n?: number) => (n ? ` ${n} ausgelassen, weil der Monat schon freigegeben ist.` : '');
@@ -78,7 +85,7 @@ function net(s: { start: string; end: string; breakMinutes: number }): number {
   return Math.max(0, g - s.breakMinutes);
 }
 
-export function Planner({ monday, days, today, users, shifts, outdated, drafts, projects, templates, prevWeekCount, absences, availability, replace, canSeeCost, costs, budgetWeekly }: Props) {
+export function Planner({ monday, days, today, departments, department, users: everybody, shifts, outdated, drafts, projects, templates, prevWeekCount, absences, availability, replace, canSeeCost, costs, budgetWeekly, departmentsBudget }: Props) {
   const router = useRouter();
   const places = usePlaces();
   const [editing, setEditing] = useState<(Partial<Shift> & { removed?: boolean }) | null>(null);
@@ -91,14 +98,16 @@ export function Planner({ monday, days, today, users, shifts, outdated, drafts, 
   }, [replace]);
   const [wishesOf, setWishesOf] = useState<string | null>(null);
   const [newTpl, setNewTpl] = useState<Partial<Template> | null>(null);
+  const users = useMemo(() => everybody.filter((u) => !department || u.departmentId === department), [everybody, department]);
+  const ofDepartment = (id: string | null) => shifts.filter((x) => !id || everybody.some((u) => u.id === x.userId && u.departmentId === id));
   const totals = useMemo(() => Object.fromEntries(users.map((u) => [u.id, shifts.filter((s) => s.userId === u.id).reduce((a, s) => a + net(s), 0)])), [users, shifts]);
-  const labor = useMemo(() => summarizeLaborPlan(shifts, costs, budgetWeekly), [shifts, costs, budgetWeekly]);
+  const labor = summarizeLaborPlan(ofDepartment(department), costs, department ? departments.find((d) => d.id === department)?.weeklyBudget : (budgetWeekly ?? departmentsBudget));
   const contractMinutes = useMemo(() => users.reduce((a, u) => a + u.weeklyMinutes, 0), [users]);
   const [budgetInput, setBudgetInput] = useState<string | null>(null);
   async function saveBudget() {
     if (budgetInput === null) return;
-    const v = budgetInput.trim() === '' ? null : Number(budgetInput.replace(',', '.'));
-    if (v !== null && (!Number.isFinite(v) || v < 0)) return setMsg({ ok: false, text: 'Bitte einen Betrag in Euro eingeben.' });
+    const v = budgetInput.trim() === '' ? null : parseEuro(budgetInput);
+    if (budgetInput.trim() !== '' && (v === null || v > 10_000_000)) return setMsg({ ok: false, text: 'Bitte einen Betrag in Euro eingeben, z. B. 1.500.' });
     setBusy('budget');
     const r = await fetch('/api/admin/org', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ laborBudgetWeekly: v }) });
     setBusy(null);
@@ -241,6 +250,21 @@ export function Planner({ monday, days, today, users, shifts, outdated, drafts, 
         </section>
       )}
 
+      {departments.length > 0 && (
+        <nav aria-label="Abteilung" className="flex flex-wrap items-center gap-1">
+          {[{ id: null, name: 'Alle', weeklyBudget: null }, ...departments].map((d) => {
+            const over = d.id && summarizeLaborPlan(ofDepartment(d.id), costs, d.weeklyBudget).status === 'over';
+            return (
+              <Link key={d.id ?? 'all'} href={`/admin/dienstplan?w=${monday}${d.id ? `&abt=${d.id}` : ''}`} scroll={false} aria-current={department === d.id ? 'true' : undefined} className={clsx('tab', department === d.id && 'tab-active')}>
+                {d.name}
+                {over && <span className="text-red-700"> · über Budget</span>}
+              </Link>
+            );
+          })}
+          {department && <span className="text-xs text-muted">Prüfen, Kopieren und Veröffentlichen gelten für alle Abteilungen.</span>}
+        </nav>
+      )}
+
       <section className="card p-4" data-testid="labor-summary">
         <div className="flex flex-wrap items-end gap-x-8 gap-y-3">
           <div>
@@ -252,15 +276,19 @@ export function Planner({ monday, days, today, users, shifts, outdated, drafts, 
             <>
               <div>
                 <div className="text-xs uppercase tracking-wide text-muted">Personalkosten laut Plan</div>
-                <div className="text-xl font-bold tabular-nums" data-testid="labor-cost">{eur(labor.cost)}</div>
+                <div className="text-xl font-bold tabular-nums" data-testid="labor-cost">{fmtEuro(labor.cost)}</div>
                 <div className="text-xs text-muted">{labor.uncosted.length ? `${labor.uncosted.length} Person(en) ohne Kostensatz nicht enthalten` : 'Stunden mal Kostensatz je Person'}</div>
               </div>
               <div className="min-w-[240px] flex-1">
                 <div className="flex items-center justify-between text-xs uppercase tracking-wide text-muted">
-                  <span>Wochenbudget</span>
-                  {budgetInput === null ? (
-                    <button className="normal-case underline" onClick={() => setBudgetInput(labor.budget ? String(labor.budget) : '')} data-testid="budget-edit">
-                      {labor.budget ? 'ändern' : 'festlegen'}
+                  <span>{department || budgetWeekly || !labor.budget ? 'Wochenbudget' : 'Budget der Abteilungen'}</span>
+                  {department ? (
+                    <Link className="normal-case underline" href={`/admin/kosten?w=${monday}`}>
+                      unter „Kosten“ ändern
+                    </Link>
+                  ) : budgetInput === null ? (
+                    <button className="normal-case underline" onClick={() => setBudgetInput(budgetWeekly ? fmtNumber(budgetWeekly) : '')} data-testid="budget-edit">
+                      {budgetWeekly ? 'ändern' : 'festlegen'}
                     </button>
                   ) : (
                     <span className="flex items-center gap-1 normal-case">
@@ -280,11 +308,16 @@ export function Planner({ monday, days, today, users, shifts, outdated, drafts, 
                       <div className={clsx('h-full rounded-full', labor.status === 'over' ? 'bg-red-600' : labor.status === 'tight' ? 'bg-amber-500' : 'bg-emerald-600')} style={{ width: `${Math.min(100, Math.round((labor.utilization ?? 0) * 100))}%` }} />
                     </div>
                     <div className={clsx('mt-1 text-sm tabular-nums', labor.status === 'over' ? 'text-red-700 font-semibold' : 'text-muted')} data-testid="budget-status">
-                      {eur(labor.cost)} von {eur(labor.budget)} · {Math.round((labor.utilization ?? 0) * 100)} % · {labor.status === 'over' ? `${eur(Math.abs(labor.remaining ?? 0))} über Budget` : `${eur(labor.remaining ?? 0)} frei`}
+                      {fmtEuro(labor.cost)} von {fmtEuro(labor.budget)} · {budgetPercent(labor.cost, labor.budget)} · {labor.status === 'over' ? `${fmtEuro(Math.abs(labor.remaining ?? 0))} über Budget` : `${fmtEuro(labor.remaining ?? 0)} frei`}
                     </div>
                   </>
                 ) : (
                   <div className="mt-1 text-sm text-muted">Noch kein Budget festgelegt. Mit Budget zeigt der Plan sofort, ob die Woche im Rahmen bleibt.</div>
+                )}
+                {!department && (
+                  <Link className="text-sm underline" href={`/admin/kosten?w=${monday}`}>
+                    Plan und Ist vergleichen
+                  </Link>
                 )}
               </div>
             </>
@@ -367,7 +400,7 @@ export function Planner({ monday, days, today, users, shifts, outdated, drafts, 
                 })}
                 <td className={clsx('text-right tabular-nums font-medium', totals[u.id] > u.weeklyMinutes ? 'text-amber-700' : '')}>
                   {fmtH(totals[u.id] ?? 0)}
-                  {canSeeCost && (totals[u.id] ?? 0) > 0 && <div className="text-xs font-normal text-muted">{labor.perUser[u.id]?.cost != null ? eur(labor.perUser[u.id].cost as number) : 'kein Satz'}</div>}
+                  {canSeeCost && (totals[u.id] ?? 0) > 0 && <div className="text-xs font-normal text-muted">{labor.perUser[u.id]?.cost != null ? fmtEuro(labor.perUser[u.id].cost as number) : 'kein Satz'}</div>}
                 </td>
               </tr>
             ))}
@@ -465,7 +498,7 @@ export function Planner({ monday, days, today, users, shifts, outdated, drafts, 
             setReplacing(null);
             if (done) setMsg({ ok: true, text: done });
             // a reload must not open it again
-            if (replace) router.replace(`/admin/dienstplan?w=${monday}`, { scroll: false });
+            if (replace) router.replace(`/admin/dienstplan?w=${monday}${department ? `&abt=${department}` : ''}`, { scroll: false });
           }}
         />
       )}

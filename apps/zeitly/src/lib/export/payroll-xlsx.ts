@@ -3,6 +3,7 @@ import ExcelJS from 'exceljs';
 import type { OrgRow } from '../org';
 import { absenceLabel, fmtDate, fmtDateTime, fmtMonth, placeLabel, PERIOD_LABELS, TYPE_LABELS } from '../format';
 import { hoursDecimal, projectLabel, submittedLabel, type OrgMonth } from './common';
+import { csvRows } from './csv';
 import { normalMinutes, wageRows, type WageRow } from './wages';
 import { onceOnly, type CorrectedMonth } from '../payroll-report';
 import { leavingNotes, type Leaving } from '../leaving';
@@ -345,17 +346,7 @@ export function buildCorrectionsCsv(corrected: CorrectedMonth[]): string {
   return wageCsv(corrected.flatMap((m) => m.rows.map((r) => ({ pn: m.pn, name: m.name, month: monthKey(m.year, m.month), code: r.code, label: r.label, qty: r.difference, unit: r.unit }))));
 }
 
-function wageCsv(rows: WageRow[]): string {
-  const lines = rows.map((r) => [...[r.pn, r.name, r.month, r.code, r.label].map(cellText), String(r.qty).replace('.', ','), r.unit].map(csv).join(';'));
-  return '\uFEFF' + ['Personalnr;Name;Monat;Lohnart;Bezeichnung;Menge;Einheit', ...lines].join('\r\n');
-}
-
-/** Excel would take such a text for a formula. */
-const cellText = (v: string) => (/^([=+@\t\r]|-\D)/.test(v) ? `'${v}` : v);
-
-function csv(v: string): string {
-  return /[;"\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
-}
+const wageCsv = (rows: WageRow[]): string => csvRows(['Personalnr', 'Name', 'Monat', 'Lohnart', 'Bezeichnung', 'Menge', 'Einheit'], rows.map((r) => [r.pn, r.name, r.month, r.code, r.label, String(r.qty).replace('.', ','), r.unit]));
 
 function fmtT(iso: string, tz: string): string {
   return new Intl.DateTimeFormat('de-AT', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: tz }).format(new Date(iso));

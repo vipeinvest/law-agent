@@ -1,5 +1,6 @@
 import { getDb } from '@/db/client';
 import { requireSession, sessionContext } from '@/lib/auth';
+import { listDepartments } from '@/lib/departments';
 import { listUsers } from '@/lib/repo';
 import { toISODate } from '@/domain/time';
 import { DEFAULT_EMPLOYMENT } from '@/domain/types';
@@ -20,8 +21,9 @@ export default async function NewEmployeePage({ searchParams }: { searchParams: 
     <div>
       <PageHeader title={office ? 'Zugang für die Lohnverrechnung' : 'Mitarbeiter:in einladen'} subtitle={office ? 'Diese Person sieht Zeiten und Exporte aller Mitarbeiter:innen, ändert aber nichts. Sie stempelt nicht und steht in keiner Auswertung.' : 'Mit E-Mail-Adresse bekommt die Person eine Anleitung zum Anmelden, ohne stempelt sie am gemeinsamen Tablet'} />
       <EmployeeForm
-        initial={{ email: '', name: '', role: office ? 'payroll' : 'employee', personnelNo: '', managerId: '', active: true, employment: { ...DEFAULT_EMPLOYMENT, weeklyMinutes: rules.normalWeeklyMinutes, workDays: rules.defaultWorkDays, startDate: today, trackingStart: today, ...(office ? { recordsTime: false } : {}) } }}
+        initial={{ email: '', name: '', role: office ? 'payroll' : 'employee', personnelNo: '', managerId: '', departmentId: '', active: true, employment: { ...DEFAULT_EMPLOYMENT, weeklyMinutes: rules.normalWeeklyMinutes, workDays: rules.defaultWorkDays, startDate: today, trackingStart: today, ...(office ? { recordsTime: false } : {}) } }}
         managers={managers}
+        departments={await listDepartments(db, s.org.id)}
         isOwner={s.user.role === 'owner'}
         selfId={s.user.id}
         questionnaire={!s.org.trial_ends_at}

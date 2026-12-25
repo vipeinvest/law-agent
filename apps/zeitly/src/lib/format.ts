@@ -50,6 +50,9 @@ export function fmtH(min: number, sign = false): string {
 
 export const fmtNumber = (n: number) => String(n).replace('.', ',');
 
+/** Whole euros: "1.240 €" is enough to plan by. */
+export const fmtEuro = (n: number) => new Intl.NumberFormat('de-AT', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 }).format(n);
+
 /** 0.5 → "½ Tag", 1 → "1 Tag", 7.5 → "7,5 Tage" */
 export function fmtDays(n: number): string {
   if (n === 0.5) return '½ Tag';

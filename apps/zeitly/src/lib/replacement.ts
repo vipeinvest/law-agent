@@ -18,6 +18,7 @@ import { isForgotten } from './open-points';
 import { listEntriesOf, listOrgAbsences, toEntry, visibleUsers, type AbsenceRow, type EntryRow, type TimerRow } from './repo';
 import { listPublishedShifts, listShifts, shiftVersion, type ShiftRow, type ShiftVersion } from './repo-v2';
 import { currentShift, getShift, isBooked, knownVersion, mailPlan, ofPeople, sameVersion, shiftLine, shiftTimes } from './roster';
+import { listDepartments } from './departments';
 import { shiftMinutes } from './period';
 import { assertCanManage, managersOf, plannedPeople } from './team';
 
@@ -43,6 +44,8 @@ export interface Candidate {
   /** Hours of the week with this shift, next to those of the contract. */
   weekMinutes: number;
   contractMinutes: number;
+  /** Name of their department when it is another one than that of the shift's person. */
+  otherDepartment: string | null;
   hasEmail: boolean;
   /** The manager who is looking. */
   self: boolean;
@@ -126,7 +129,7 @@ function findings(org: OrgRow, u: UserRow, work: TimeEntry[], sh: ShiftRow): Vio
 const netOf = (e: TimeEntry) => Math.max(0, e.startAt && e.endAt ? minutesBetween(e.startAt, e.endAt) - e.breakMinutes : (e.durationMinutes ?? 0));
 
 /** Whether this person may and can take the shift. The law decides about `no`, the person's own wishes never do. */
-function judge(org: OrgRow, u: UserRow, sh: ShiftRow, at: Surroundings): Omit<Candidate, 'hasEmail' | 'offer' | 'self'> {
+function judge(org: OrgRow, u: UserRow, sh: ShiftRow, at: Surroundings): Omit<Candidate, 'otherDepartment' | 'hasEmail' | 'offer' | 'self'> {
   const tz = org.time_zone;
   const emp = userEmployment(u, orgRules(org));
   const extra = planEntry(sh, u.id, tz);
@@ -212,13 +215,15 @@ export async function findReplacement(db: DbClient, s: Session, id: string): Pro
   const people = (await plannedPeople(db, s)).filter((u) => u.id !== sh.user_id && isEmployed(s.org, u, sh.date));
   const at = await surroundings(db, s.org, people, sh, !!knownVersion(sh));
   const offers = (await offersOf(db, s.org.id, [sh.id])).filter((o) => stillOffered(o, sh));
+  const departments = owner.department_id ? await listDepartments(db, s.org.id) : [];
   const candidates = people.map((u): Candidate => {
     const last = offers.filter((o) => o.user_id === u.id).at(-1);
-    return { ...judge(s.org, u, sh, at), hasEmail: !!u.email, self: u.id === s.user.id, offer: last ? (last.status as 'open' | 'declined') : null };
+    return { ...judge(s.org, u, sh, at), otherDepartment: departments.find((d) => d.id === u.department_id && d.id !== owner.department_id)?.name ?? null, hasEmail: !!u.email, self: u.id === s.user.id, offer: last ? (last.status as 'open' | 'declined') : null };
   });
   const rank = { ok: 0, ask: 1, no: 2 };
+  const elsewhere = new Set(people.filter((u) => owner.department_id && u.department_id !== owner.department_id).map((u) => u.id));
   const free = (c: Candidate) => c.contractMinutes - c.weekMinutes;
-  candidates.sort((a, b) => rank[a.fit] - rank[b.fit] || Number(b.wants) - Number(a.wants) || Number(b.knowsPlace) - Number(a.knowsPlace) || free(b) - free(a) || a.name.localeCompare(b.name, 'de'));
+  candidates.sort((a, b) => rank[a.fit] - rank[b.fit] || Number(elsewhere.has(a.userId)) - Number(elsewhere.has(b.userId)) || Number(b.wants) - Number(a.wants) || Number(b.knowsPlace) - Number(a.knowsPlace) || free(b) - free(a) || a.name.localeCompare(b.name, 'de'));
   const problems = findings(s.org, owner, [planEntry(sh, owner.id, s.org.time_zone)], sh).map((v) => `${v.message} (${v.legalRef})`);
   return { seen: seenAs(sh), shift: { id: sh.id, date: sh.date, start: sh.start_time, end: sh.end_time, breakMinutes: sh.break_minutes, location: sh.location, note: sh.note, person: owner.name, away: await awayText(db, s.org, owner, sh.date), known: !!knownVersion(sh), started: begins(sh, s.org) <= Date.now(), over: isOver(sh, s.org), problems }, candidates };
 }

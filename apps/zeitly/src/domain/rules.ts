@@ -69,6 +69,8 @@ export interface EvaluateInput {
 }
 
 
+export const countsAsWork = (e: Pick<TimeEntry, 'type'>, rules: OrgRules): boolean => e.type === 'work' || (e.type === 'travel' && rules.travelCountsAsWork);
+
 /** Net minutes of a single entry according to record mode (rounding applied). */
 export function entryNetMinutes(e: TimeEntry, rules: OrgRules): number {
   let gross: number;
@@ -146,6 +148,32 @@ function groupShifts(entries: TimeEntry[], rules: OrgRules, countsAsWork: (e: Ti
   return { timed, shifts, byDay, overlaps, gaps };
 }
 
+/** Takes the automatic break off shifts that need one and have none recorded; the minutes by the day of the bookings they come off. */
+function deductBreaks(shiftsByDay: Map<ISODate, Shift[]>, rules: OrgRules): Map<ISODate, number> {
+  const out = new Map<ISODate, number>();
+  if (!rules.autoBreakDeduction || !rules.fixedBreakAgreement) return out;
+  for (const s of Array.from(shiftsByDay.values()).flat()) {
+    if (s.workedMinutes <= rules.breakAfterMinutes || s.pauseMinutes >= rules.minBreakMinutes) continue;
+    let left = rules.minBreakMinutes - s.pauseMinutes;
+    s.workedMinutes -= left;
+    s.pauseMinutes += left;
+    for (const e of s.bookings) {
+      const taken = Math.min(left, entryNetMinutes(e, rules));
+      left -= taken;
+      out.set(e.date, (out.get(e.date) ?? 0) + taken);
+    }
+  }
+  return out;
+}
+
+/** Worked minutes of one person by day, as the evaluation of the month counts them; bookings without an end do not count. */
+export function workedByDay(entries: TimeEntry[], rules: OrgRules): Map<ISODate, number> {
+  const out = new Map<ISODate, number>();
+  for (const e of entries) if (countsAsWork(e, rules) && !(e.startAt && !e.endAt)) out.set(e.date, (out.get(e.date) ?? 0) + entryNetMinutes(e, rules));
+  for (const [date, minutes] of deductBreaks(groupShifts(entries, rules, (e) => countsAsWork(e, rules)).byDay, rules)) out.set(date, Math.max(0, (out.get(date) ?? 0) - minutes));
+  return out;
+}
+
 /**
  * Minutes of a booking on each calendar day it touches. When a break was taken is not recorded, so it only shortens a
  * share that is longer than the net time of the booking (in favour of the employee).
@@ -206,8 +234,7 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary {
 
   // group entries by work date
   const ownEntries = input.entries.filter((e) => e.userId === userId);
-  const countsAsWork = (e: TimeEntry) => e.type === 'work' || (e.type === 'travel' && rules.travelCountsAsWork);
-  const { timed, shifts, byDay: shiftsByDay, overlaps, gaps } = groupShifts(ownEntries, rules, countsAsWork);
+  const { timed, shifts, byDay: shiftsByDay, overlaps, gaps } = groupShifts(ownEntries, rules, (e) => countsAsWork(e, rules));
   const byDate = new Map<ISODate, TimeEntry[]>();
   for (const e of ownEntries) {
     const list = byDate.get(e.date) ?? [];
@@ -226,8 +253,7 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary {
   /** Hours of the contract, also for days before the time account starts – extra hours of part-time staff need them. */
   const contractByDay = new Map<ISODate, { target: number; off: number }>();
   const specialMinutes = new Map<ISODate, { sunday: number; holiday: number }>();
-  /** Automatic break of a shift that its first day is too short for, by the day of its next bookings. */
-  const breakLeft = new Map<ISODate, number>();
+  const autoBreaks = deductBreaks(shiftsByDay, rules);
 
   for (const date of eachDay(windowFrom, windowTo)) {
     const weekday = isoWeekday(date);
@@ -291,20 +317,7 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary {
     const dayShifts = shiftsByDay.get(date) ?? [];
 
     // auto break deduction (transparent, only when configured and no break recorded)
-    let autoBreak = breakLeft.get(date) ?? 0;
-    for (const s of dayShifts) {
-      if (s.workedMinutes <= rules.breakAfterMinutes || s.pauseMinutes >= rules.minBreakMinutes || !rules.autoBreakDeduction || !rules.fixedBreakAgreement) continue;
-      const missing = rules.minBreakMinutes - s.pauseMinutes;
-      s.workedMinutes -= missing;
-      s.pauseMinutes += missing;
-      let left = missing;
-      for (const e of s.bookings) {
-        const taken = Math.min(left, entryNetMinutes(e, rules));
-        left -= taken;
-        if (e.date === date) autoBreak += taken;
-        else breakLeft.set(e.date, (breakLeft.get(e.date) ?? 0) + taken);
-      }
-    }
+    const autoBreak = autoBreaks.get(date) ?? 0;
     worked = Math.max(0, worked - autoBreak);
     breaks += autoBreak;
     night = Math.min(worked, night);
@@ -472,7 +485,7 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary {
 
   // average over 17 weeks (AZG § 9 Abs 4): only with records for the whole time; vacation and sick leave stay out of it
   const workedByWeek = new Map<ISODate, number>();
-  for (const e of ownEntries) if (countsAsWork(e)) workedByWeek.set(weekStart(e.date), (workedByWeek.get(weekStart(e.date)) ?? 0) + entryNetMinutes(e, rules));
+  for (const e of ownEntries) if (countsAsWork(e, rules)) workedByWeek.set(weekStart(e.date), (workedByWeek.get(weekStart(e.date)) ?? 0) + entryNetMinutes(e, rules));
   const firstRecord = [...ownEntries.map((e) => e.date), ...absenceByDay.keys()].sort()[0];
   for (const w of weeks.values()) {
     const monday = weekStart(w.days[0].date);

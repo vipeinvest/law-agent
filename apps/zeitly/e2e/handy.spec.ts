@@ -628,7 +628,7 @@ test.describe('small screens', () => {
   test('every admin page is reachable on the phone, and so is the logout', async ({ browser }) => {
     const ctx = await ownerContext(browser);
     const page = await ctx.newPage();
-    for (const [label, path] of [['Team', '/admin'], ['Freigaben', '/admin/freigaben'], ['Dienstplan', '/admin/dienstplan'], ['Export', '/admin/export'], ['Abwesenheiten', '/admin/abwesenheiten'], ['Mitarbeiter', '/admin/mitarbeiter'], ['Projekte', '/admin/projekte'], ['Import', '/admin/import'], ['Einstellungen', '/admin/einstellungen'], ['Protokoll', '/admin/protokoll']]) {
+    for (const [label, path] of [['Team', '/admin'], ['Freigaben', '/admin/freigaben'], ['Dienstplan', '/admin/dienstplan'], ['Export', '/admin/export'], ['Abwesenheiten', '/admin/abwesenheiten'], ['Mitarbeiter', '/admin/mitarbeiter'], ['Kosten', '/admin/kosten'], ['Projekte', '/admin/projekte'], ['Import', '/admin/import'], ['Einstellungen', '/admin/einstellungen'], ['Protokoll', '/admin/protokoll']]) {
       await page.goto('/admin/freigaben');
       await page.waitForLoadState('networkidle');
       const nav = page.getByRole('navigation', { name: 'Hauptmenü' });
@@ -650,7 +650,7 @@ test.describe('small screens', () => {
       const ctx = await ownerContext(browser, { width, height: 780 });
       const page = await ctx.newPage();
       const tooWide: string[] = [];
-      for (const path of ['/admin', '/admin/freigaben', '/admin/dienstplan', '/admin/export', '/admin/export/pruefmappe', '/admin/abwesenheiten', '/admin/mitarbeiter', '/admin/mitarbeiter/import', `/admin/mitarbeiter/${p.id}`, `/admin/mitarbeiter/${p.id}?tab=urlaub`, `/admin/mitarbeiter/${p.id}?tab=stammdaten`, `/admin/mitarbeiter/${p.id}?tab=onboarding`, '/admin/mitarbeiter/neu', '/admin/projekte', '/admin/import', '/admin/einstellungen', '/admin/protokoll', '/app', '/app/woche', '/app/monat', '/app/abwesenheiten', '/app/profil']) {
+      for (const path of ['/admin', '/admin/freigaben', '/admin/dienstplan', '/admin/export', '/admin/export/pruefmappe', '/admin/abwesenheiten', '/admin/mitarbeiter', '/admin/mitarbeiter/import', `/admin/mitarbeiter/${p.id}`, `/admin/mitarbeiter/${p.id}?tab=urlaub`, `/admin/mitarbeiter/${p.id}?tab=stammdaten`, `/admin/mitarbeiter/${p.id}?tab=onboarding`, '/admin/mitarbeiter/neu', '/admin/kosten', '/admin/projekte', '/admin/import', '/admin/einstellungen', '/admin/protokoll', '/app', '/app/woche', '/app/monat', '/app/abwesenheiten', '/app/profil']) {
         await page.goto(path);
         // phones use other fonts than this machine: letters that are about a tenth wider still have to fit
         for (const wider of [false, true]) {
@@ -1440,4 +1440,53 @@ test('somebody drops out: the manager asks the team, and who agrees has the shif
   await expect(admin.locator('main')).not.toContainText('Karla Krank (Krankenstand)');
   await context.close();
   await owner.close();
+});
+
+test('departments: a budget for one, and the costs of the week against it', async ({ browser }) => {
+  const p = await createPerson(browser, 'Kosta Küche', { hourlyCost: 25 });
+  const ctx = await ownerContext(browser);
+  const page = await ctx.newPage();
+  const next = new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10);
+  const plan = await ctx.request.post('/api/admin/shifts', { data: { action: 'upsert', shift: { userId: p.id, date: next, start: '08:00', end: '16:00', breakMinutes: 0 } } });
+  expect(plan.status(), await plan.text()).toBe(200);
+  const name = `Küche ${Date.now()}`;
+  await page.goto(`/admin/kosten?w=${next}`);
+  await page.getByRole('button', { name: 'Abteilung anlegen' }).click();
+  await page.getByLabel('Name', { exact: true }).fill(name);
+  await page.getByLabel('Wochenbudget (EUR)').fill('viel');
+  await page.getByRole('checkbox', { name: 'Kosta Küche' }).check();
+  await page.getByRole('button', { name: 'Speichern' }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'Betrag in Euro' })).toBeVisible();
+  await page.getByLabel('Wochenbudget (EUR)').fill('1.000,00');
+  await page.getByRole('button', { name: 'Speichern' }).click();
+  const row = page.getByTestId('cost-row').filter({ hasText: name });
+  await expect(row).toContainText('€ 200');
+  await expect(row).toContainText('20 % von € 1.000 Budget, € 800 frei');
+  await row.getByText('1 Person').click();
+  await expect(row.getByRole('row', { name: /Kosta Küche/ })).toContainText('8:00 h');
+  // less budget than planned
+  await row.getByRole('button', { name: `${name} bearbeiten` }).click();
+  await expect(page.getByLabel('Wochenbudget (EUR)')).toHaveValue('1000');
+  await page.getByLabel('Wochenbudget (EUR)').fill('150');
+  await page.getByRole('button', { name: 'Speichern' }).click();
+  await expect(row).toContainText('€ 50 darüber');
+  // opened again at once it holds what was just saved, and sends only what is new
+  await row.getByRole('button', { name: `${name} bearbeiten` }).click();
+  await expect(page.getByLabel('Wochenbudget (EUR)')).toHaveValue('150');
+  await expect(page.getByRole('checkbox', { name: 'Kosta Küche' })).toBeChecked();
+  await page.getByLabel('Kostenstelle').fill('KST-7');
+  const sent = page.waitForRequest((r) => r.url().endsWith('/api/admin/departments'));
+  await page.getByRole('button', { name: 'Speichern' }).click();
+  expect(Object.keys((await sent).postDataJSON()).sort()).toEqual(['add', 'costCenter', 'id', 'remove']);
+  await expect(row).toContainText('Kostenstelle KST-7');
+  // the planner says so, too
+  await page.goto(`/admin/dienstplan?w=${next}`);
+  await page.getByRole('navigation', { name: 'Abteilung' }).getByRole('link', { name: `${name} · über Budget` }).click();
+  await expect(page.getByTestId('budget-status')).toContainText('€ 50 über Budget');
+  await page.goto(`/admin/kosten?w=${next}`);
+  await row.getByRole('button', { name: `${name} bearbeiten` }).click();
+  page.once('dialog', (d) => d.accept());
+  await page.getByRole('button', { name: 'Abteilung löschen' }).click();
+  await expect(row).toHaveCount(0);
+  await ctx.close();
 });

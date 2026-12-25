@@ -308,15 +308,21 @@ test('roster budget: admin sets cost rate and weekly budget, planner shows cost,
   await page.goto(`/admin/dienstplan?w=${monday}`);
   const summary = page.getByTestId('labor-summary');
   await expect(summary).toBeVisible();
-  // Tobias: 5 shifts of 8.5 h net at 30 EUR = 1.275 EUR, above the 500 EUR budget
-  await expect(page.getByTestId('labor-cost')).toContainText('1.275');
+  // Tobias 42.5 h at 30, Lukas 40 h at 34, Nina 40 h at 41, Sarah 20 h at 26 EUR, above the 500 EUR budget
+  await expect(page.getByTestId('labor-cost')).toContainText('4.795');
   await expect(page.getByTestId('budget-status')).toContainText('über Budget');
   await expect(page.getByTestId('plan-absence').filter({ hasText: 'Urlaub' }).first()).toBeVisible();
   // raise the budget in the planner itself
   await page.getByTestId('budget-edit').click();
-  await page.getByTestId('budget-input').fill('2000');
+  await page.getByTestId('budget-input').fill('6.000');
   await page.getByTestId('budget-save').click();
+  await expect(page.getByTestId('budget-status')).toContainText('von € 6.000');
   await expect(page.getByTestId('budget-status')).toContainText('frei');
+  // one department alone, held against its own budget
+  await page.getByRole('navigation', { name: 'Abteilung' }).getByRole('link', { name: /^Verkauf/ }).click();
+  await expect(page.getByTestId('labor-cost')).toContainText('2.635');
+  await expect(page.getByTestId('budget-status')).toContainText('von € 2.700');
+  await expect(page.locator('main')).not.toContainText('Nina Hofer');
   // the week check warns about the shift on the approved absence
   const check = await page.request.post('/api/admin/shifts', { data: { action: 'check', monday } });
   const checks = (await check.json()).checks as Array<{ userId: string; violations: Array<{ code: string }> }>;
@@ -327,6 +333,9 @@ test('roster budget: admin sets cost rate and weekly budget, planner shows cost,
   await page.goto(`/admin/dienstplan?w=${monday}`);
   await expect(page.getByTestId('labor-summary')).toBeVisible();
   await expect(page.getByTestId('labor-cost')).toHaveCount(0);
+  await expect(page.getByRole('navigation', { name: 'Abteilung' })).not.toContainText('Budget');
+  await page.goto('/admin/kosten');
+  await expect(page).not.toHaveURL(/kosten/);
 });
 
 async function personId(page: Page, name: string): Promise<string> {

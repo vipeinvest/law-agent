@@ -47,6 +47,7 @@ export interface UserRow {
   role: Role;
   employment: Partial<Employment>;
   manager_id: string | null;
+  department_id: string | null;
   personnel_no: string | null;
   active: boolean;
   invited_at: string | null;

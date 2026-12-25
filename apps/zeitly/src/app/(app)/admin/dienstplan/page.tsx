@@ -3,8 +3,10 @@ import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { getDb } from '@/db/client';
 import { hasRole, requireSession } from '@/lib/auth';
 import { weekPlan } from '@/lib/roster';
+import { companyBudget, hourlyRate, listDepartments } from '@/lib/departments';
 import { listProjects } from '@/lib/repo';
 import { listTemplates } from '@/lib/repo-v2';
+import { sumOfBudgets } from '@/domain/budget';
 import { dailyTargetMinutes } from '@/domain/workday';
 import { contractOn, contractsBetween } from '@/domain/contract';
 import { orgRules, userEmployment, type UserRow } from '@/lib/org';
@@ -17,16 +19,19 @@ import { PlacesProvider } from '@/components/places';
 
 export const dynamic = 'force-dynamic';
 
-export default async function RosterPage({ searchParams }: { searchParams: { w?: string; ersatz?: string } }) {
+export default async function RosterPage({ searchParams }: { searchParams: { w?: string; ersatz?: string; abt?: string } }) {
   const s = await requireSession('manager');
   const db = await getDb();
   const today = toISODate(new Date(), s.org.time_zone);
   const monday = weekStart(/^\d{4}-\d{2}-\d{2}$/.test(searchParams.w ?? '') ? searchParams.w! : addDays(today, 7));
-  const [plan, projects, templates] = await Promise.all([weekPlan(db, s, monday), listProjects(db, s.org.id), listTemplates(db, s.org.id)]);
+  const [plan, projects, templates, allDepartments] = await Promise.all([weekPlan(db, s, monday), listProjects(db, s.org.id), listTemplates(db, s.org.id), listDepartments(db, s.org.id)]);
   const drafts = plan.shifts.filter((x) => x.status === 'draft').length + plan.outdated.filter((x) => !plan.shifts.some((y) => y.id === x.id)).length;
   // cost rates are salary-like data: only admin/owner see amounts, managers plan in hours
   const canSeeCost = hasRole(s.user, 'admin');
-  const budgetWeekly = Number((s.org.settings as { laborBudgetWeekly?: number | null } | null)?.laborBudgetWeekly ?? 0) || null;
+  const budgetWeekly = companyBudget(s.org);
+  const departments = allDepartments.filter((d) => plan.users.some((u) => u.department_id === d.id)).map((d) => ({ id: d.id, name: d.name, weeklyBudget: canSeeCost ? d.weeklyBudget : null }));
+  const department = departments.find((d) => d.id === searchParams.abt)?.id ?? null;
+  const week = (w: string) => `/admin/dienstplan?w=${w}${department ? `&abt=${department}` : ''}`;
   /** Hours of the week; with a change of contract in it, each day counts by its own. */
   const contractOf = (u: UserRow) => {
     const emp = userEmployment(u, orgRules(s.org));
@@ -42,13 +47,13 @@ export default async function RosterPage({ searchParams }: { searchParams: { w?:
         subtitle={`${fmtDate(monday)} – ${fmtDate(addDays(monday, 6))} · ${plan.shifts.length} Schichten${drafts ? ` · ${drafts} unveröffentlicht` : ' · veröffentlicht'}`}
         action={
           <div className="flex items-center gap-1">
-            <Link className="btn-ghost btn-sm" href={`/admin/dienstplan?w=${addDays(monday, -7)}`} aria-label="Vorige Woche">
+            <Link className="btn-ghost btn-sm" href={week(addDays(monday, -7))} aria-label="Vorige Woche">
               <ChevronLeft className="w-5 h-5" />
             </Link>
-            <Link className="btn-ghost btn-sm" href={`/admin/dienstplan?w=${weekStart(today)}`}>
+            <Link className="btn-ghost btn-sm" href={week(weekStart(today))}>
               Diese Woche
             </Link>
-            <Link className="btn-ghost btn-sm" href={`/admin/dienstplan?w=${addDays(monday, 7)}`} aria-label="Nächste Woche">
+            <Link className="btn-ghost btn-sm" href={week(addDays(monday, 7))} aria-label="Nächste Woche">
               <ChevronRight className="w-5 h-5" />
             </Link>
           </div>
@@ -60,7 +65,9 @@ export default async function RosterPage({ searchParams }: { searchParams: { w?:
           monday={monday}
           days={plan.days}
           today={today}
-          users={plan.users.map((u) => ({ id: u.id, name: u.name, ...contractOf(u) }))}
+          departments={departments}
+          department={department}
+          users={plan.users.map((u) => ({ id: u.id, name: u.name, departmentId: u.department_id, ...contractOf(u) }))}
           shifts={plan.shifts.map((x) => ({ id: x.id, userId: x.user_id, date: x.date, start: x.start_time, end: x.end_time, breakMinutes: x.break_minutes, location: x.location, projectId: x.project_id, note: x.note, status: x.status, changed: !!x.published, adopted: !!x.adopted_entry_id }))}
           outdated={plan.outdated}
           drafts={drafts}
@@ -71,8 +78,9 @@ export default async function RosterPage({ searchParams }: { searchParams: { w?:
           availability={plan.availability}
           replace={/^[0-9a-f-]{36}$/.test(searchParams.ersatz ?? '') ? searchParams.ersatz! : null}
           canSeeCost={canSeeCost}
-          costs={canSeeCost ? Object.fromEntries(plan.users.map((u) => [u.id, Number((u.employment as { hourlyCost?: number | null })?.hourlyCost ?? 0) || null])) : {}}
+          costs={canSeeCost ? Object.fromEntries(plan.users.map((u) => [u.id, hourlyRate(u)])) : {}}
           budgetWeekly={canSeeCost ? budgetWeekly : null}
+          departmentsBudget={canSeeCost ? sumOfBudgets(allDepartments, plan.shifts.map((x) => plan.users.find((u) => u.id === x.user_id)?.department_id ?? null)) : null}
         />
       </PlacesProvider>
     </div>

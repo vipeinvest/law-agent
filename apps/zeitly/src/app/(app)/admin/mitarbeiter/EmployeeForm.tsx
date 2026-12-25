@@ -17,6 +17,7 @@ export interface EmployeeFormValue {
   role: Role;
   personnelNo: string;
   managerId: string;
+  departmentId: string;
   active: boolean;
   employment: Employment;
 }
@@ -24,10 +25,11 @@ export interface EmployeeFormValue {
 /** Whether people of a role usually record their time; the default for new ones. */
 const clocks = (role: string) => role !== 'owner' && role !== 'payroll';
 
-export function EmployeeForm({ initial, managers, isOwner, selfId, questionnaire = true }: { initial: EmployeeFormValue; managers: Array<{ id: string; name: string }>; isOwner: boolean; selfId: string; /** personnel questionnaire available */ questionnaire?: boolean }) {
+export function EmployeeForm({ initial, managers, departments, isOwner, selfId, questionnaire = true }: { initial: EmployeeFormValue; managers: Array<{ id: string; name: string }>; departments: Array<{ id: string; name: string }>; isOwner: boolean; selfId: string; /** personnel questionnaire available */ questionnaire?: boolean }) {
   const router = useRouter();
   const [v, setV] = useState(initial);
   const [saved, setSaved] = useState(initial.employment);
+  const [savedDepartment, setSavedDepartment] = useState(initial.departmentId);
   const [sendInvite, setSendInvite] = useState(true);
   const [sendOnboarding, setSendOnboarding] = useState(questionnaire);
   const [busy, setBusy] = useState(false);
@@ -95,7 +97,7 @@ export function EmployeeForm({ initial, managers, isOwner, selfId, questionnaire
     setMsg(null);
     const employment = { ...contract, earlier: contract.earlier ?? [], openingBalanceMinutes, startDate: emp.startDate || null, endDate: emp.endDate || null, trackingStart: emp.trackingStart || null };
     if (v.id && !(await balanceChangeWanted(v.id, employment))) return setBusy(false);
-    const body = { ...(v.id ? { id: v.id, active: v.active, contractSince: currentSince(saved) } : { sendInvite, sendOnboarding }), email: v.email.trim() || null, name: v.name, role: v.role, personnelNo: v.personnelNo || null, managerId: v.managerId || null, employment };
+    const body = { ...(v.id ? { id: v.id, active: v.active, contractSince: currentSince(saved) } : { sendInvite, sendOnboarding }), email: v.email.trim() || null, name: v.name, role: v.role, personnelNo: v.personnelNo || null, managerId: v.managerId || null, ...(v.departmentId !== savedDepartment ? { departmentId: v.departmentId || null } : {}), employment };
     const res = await fetch('/api/admin/users', { method: v.id ? 'PATCH' : 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null);
     if (!res) {
       setBusy(false);
@@ -107,6 +109,7 @@ export function EmployeeForm({ initial, managers, isOwner, selfId, questionnaire
     setHours({ weekly: formatHoursInput(weeklyMinutes), balance: formatHoursInput(openingBalanceMinutes) });
     setV({ ...v, employment: contract });
     setSaved(contract);
+    setSavedDepartment(v.departmentId);
     setValid({ mode: null, date: '' });
     setMsg({ ok: true, text: v.id ? 'Gespeichert.' : 'Angelegt' + (sendInvite && v.email.trim() ? ' und Einladung gesendet.' : '.') });
     if (!v.id) router.push(`/admin/mitarbeiter/${d.user.id}`);
@@ -165,6 +168,18 @@ export function EmployeeForm({ initial, managers, isOwner, selfId, questionnaire
                 ))}
             </select>
           </Field>
+          {departments.length > 0 && (
+            <Field label="Abteilung" htmlFor="e-dept">
+              <select id="e-dept" className="input" value={v.departmentId} onChange={(e) => setV({ ...v, departmentId: e.target.value })}>
+                <option value="">– keine Zuordnung –</option>
+                {departments.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.name}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          )}
           {v.id && v.id !== selfId && (
             <Field label="Status">
               <label className="flex items-center gap-2 h-11 text-sm">
@@ -225,7 +240,7 @@ export function EmployeeForm({ initial, managers, isOwner, selfId, questionnaire
                 <option value="duration_only">Nur Dauer der Tagesarbeitszeit</option>
               </select>
             </Field>
-            <Field label="Kostensatz je Stunde (EUR)" htmlFor="e-cost" hint="Inklusive Lohnnebenkosten. Grundlage für das Personalkosten-Budget im Dienstplan, nur für Admin und Inhaber sichtbar.">
+            <Field label="Kostensatz je Stunde (EUR)" htmlFor="e-cost" hint="Inklusive Lohnnebenkosten. Grundlage für die Personalkosten im Dienstplan und unter „Kosten“, nur für Admin und Inhaber sichtbar.">
               <input id="e-cost" type="number" step="0.01" min="0" className="input" value={emp.hourlyCost ?? ''} onChange={(e) => setEmp({ hourlyCost: e.target.value === '' ? null : Number(e.target.value) })} placeholder="z. B. 28,50" />
             </Field>
             {emp.recordsTime !== false && vacationField}

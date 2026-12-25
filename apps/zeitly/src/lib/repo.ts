@@ -151,7 +151,7 @@ export async function presentBetween(db: DbClient, orgId: string, users: UserRow
   // who does payroll records no time, but may have done so in another role
   return users.filter((u) => (u.role === 'payroll' ? there.has(u.id) : recorded.get(u.id) || (recordsTime(u) && (u.active || recorded.has(u.id) || (!!u.employment?.endDate && u.employment.endDate >= from && (u.employment.startDate ?? '') <= to)))));
 }
-export const recordsTime = (u: UserRow) => u.employment?.recordsTime !== false;
+export const recordsTime = (u: Pick<UserRow, 'employment'>) => u.employment?.recordsTime !== false;
 const yearMonth = (d: ISODate) => Number(d.slice(0, 4)) * 100 + Number(d.slice(5, 7));
 
 // ---------- projects ----------
