@@ -7,6 +7,7 @@ import { addDays, isoWeekday, localDateTimeToInstant, monthRange, toISODate } fr
 import type { ISODate, TimeEntry } from '@/domain/types';
 import { ApiError } from './api';
 import { hasRole, type Session } from './auth';
+import { together } from './batch';
 import { isForgotten, missingOf } from './open-points';
 import { orgRules, type UserRow } from './org';
 import { evaluateUserMonth, monthDue, monthKey, prevMonth, type EvaluatedPeriod } from './period';
@@ -85,19 +86,18 @@ export async function loadInspection(db: DbClient, s: Session, r: InspectionRang
     present.push(new Set((await presentBetween(db, s.org.id, users, from, to)).map((u) => u.id)));
   }
   const { rows: clocks } = await db.query<TimerRow>(`select * from zt_timers where org_id = $1 and user_id = any($2::uuid[])`, [s.org.id, users.map((u) => u.id)]);
-  const people: InspectionPerson[] = [];
-  for (const user of users) {
+  const people = await together(db, users, async (d, user): Promise<InspectionPerson | null> => {
     const clock = clocks.find((c) => c.user_id === user.id) ?? null;
     const evaluated: EvaluatedPeriod[] = [];
     for (const [i, [y, m]] of months.entries()) {
       const running = clock && toISODate(clock.started_at, tz).startsWith(monthKey(y, m)) ? clock : null;
       if (!present[i].has(user.id) && !running) continue;
-      const e = await evaluateUserMonth(db, s.org, user, y, m, { balances: false });
+      const e = await evaluateUserMonth(d, s.org, user, y, m, { balances: false });
       if (running || user.role === 'payroll' || monthDue(e)) evaluated.push(running ? withClock(e, running) : e);
     }
-    if (evaluated.length) people.push({ user, months: evaluated, clock: evaluated.some((e) => e.summary.days.some((d) => d.entries.some((x) => x.id === CLOCK))) ? clock : null });
-  }
-  return { ...r, people, before: await carriedOver(db, s, r, chosen), scope: users.length < all.length ? 'selected' : hasRole(s.user, 'admin') || s.user.role === 'payroll' ? 'all' : 'team' };
+    return evaluated.length ? { user, months: evaluated, clock: evaluated.some((e) => e.summary.days.some((day) => day.entries.some((x) => x.id === CLOCK))) ? clock : null } : null;
+  });
+  return { ...r, people: people.filter((p) => p !== null), before: await carriedOver(db, s, r, chosen), scope: users.length < all.length ? 'selected' : hasRole(s.user, 'admin') || s.user.role === 'payroll' ? 'all' : 'team' };
 }
 
 const CLOCK = 'clock';

@@ -3,6 +3,7 @@ import { contractOn } from '@/domain/contract';
 import { toISODate } from '@/domain/time';
 import { getDb } from '@/db/client';
 import { fail, handler, json } from '@/lib/api';
+import { together } from '@/lib/batch';
 import { leavingIn, leavingNotes } from '@/lib/leaving';
 import { requireApiKey, type ApiScope } from '@/lib/apikeys';
 import { getOrgById, orgRules, userEmployment } from '@/lib/org';
@@ -64,15 +65,16 @@ export const GET = handler(async (req, { params }) => {
       return json({ data: rows.map((r) => ({ id: r.id, userId: r.user_id, date: r.date, start: r.start_time, end: r.end_time, breakMinutes: r.break_minutes, location: placeKind(r.location), site: siteName(r.location), projectId: r.project_id, note: r.note, status: r.status, adoptedEntryId: r.adopted_entry_id })) });
     }
     const users = (await listUsers(db, p.orgId, { includeInactive: true })).filter((u) => !q('userId') || u.id === q('userId'));
-    const out: unknown[] = [];
-    for (const u of users) {
+    const rows = await together(db, users, async (d, u) => {
+      const out: unknown[] = [];
       if (path[0] === 'time-entries') {
-        for (const e of await listEntries(db, p.orgId, u.id, from, to)) out.push({ id: e.id, userId: u.id, personnelNo: u.personnel_no, date: e.date, startAt: e.start_at, endAt: e.end_at, breakMinutes: e.break_minutes, breaks: e.breaks, durationMinutes: e.duration_minutes, type: e.type, location: placeKind(e.location), site: siteName(e.location), projectId: e.project_id, note: e.note, source: e.source, status: e.status, updatedAt: e.updated_at });
+        for (const e of await listEntries(d, p.orgId, u.id, from, to)) out.push({ id: e.id, userId: u.id, personnelNo: u.personnel_no, date: e.date, startAt: e.start_at, endAt: e.end_at, breakMinutes: e.break_minutes, breaks: e.breaks, durationMinutes: e.duration_minutes, type: e.type, location: placeKind(e.location), site: siteName(e.location), projectId: e.project_id, note: e.note, source: e.source, status: e.status, updatedAt: e.updated_at });
       } else {
-        for (const a of await listAbsences(db, p.orgId, u.id, from, to)) out.push({ id: a.id, userId: u.id, personnelNo: u.personnel_no, dateFrom: a.date_from, dateTo: a.date_to, type: a.type, halfDay: a.half_day, status: a.status, note: a.note });
+        for (const a of await listAbsences(d, p.orgId, u.id, from, to)) out.push({ id: a.id, userId: u.id, personnelNo: u.personnel_no, dateFrom: a.date_from, dateTo: a.date_to, type: a.type, halfDay: a.half_day, status: a.status, note: a.note });
       }
-    }
-    return json({ data: out });
+      return out;
+    });
+    return json({ data: rows.flat() });
   }
   if (path[0] === 'payroll' && path.length === 3) {
     const p = await requireApiKey(db, req, 'read:payroll');
@@ -82,11 +84,10 @@ export const GET = handler(async (req, { params }) => {
     const org = await getOrgById(db, p.orgId);
     const { from, to } = monthRange(year, month);
     const users = await presentBetween(db, p.orgId, await listUsers(db, p.orgId, { includeInactive: true }), from, to);
-    const data = [];
-    for (const u of users) {
-      const { summary, period, user, submission } = await evaluateUserMonth(db, org!, u, year, month);
+    const data = await together(db, users, async (d, u) => {
+      const { summary, period, user, submission } = await evaluateUserMonth(d, org!, u, year, month);
       const normal = Math.max(0, summary.workedMinutes - summary.overtimeMinutes - summary.mehrarbeitMinutes);
-      data.push({
+      return {
         userId: u.id,
         personnelNo: user.personnel_no,
         name: user.name,
@@ -100,8 +101,8 @@ export const GET = handler(async (req, { params }) => {
         days: { worked: summary.workedDays, holiday: summary.holidayDays, remoteOnly: summary.remoteOnlyDays, oncall: summary.oncallDays, ...summary.absenceDays },
         byProject: Object.fromEntries(Object.entries(summary.byProject).map(([k, v]) => [k, hoursDecimal(v)])),
         findings: summary.violations.filter((v) => v.severity !== 'info').map((v) => ({ code: v.code, severity: v.severity, date: v.date, message: v.message, legalRef: v.legalRef })),
-      });
-    }
+      };
+    });
     const leaving = (await leavingIn(db, org!, await listUsers(db, p.orgId, { includeInactive: true }), year, month, toISODate(new Date(), org!.time_zone))).map((l) => ({
       userId: l.userId,
       personnelNo: l.pn || null,

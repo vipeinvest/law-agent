@@ -4,8 +4,9 @@ import { monthRange } from '@/domain/time';
 import { contractOn } from '@/domain/contract';
 import type { Employment } from '@/domain/types';
 import { vacationAtEnd, type VacationAtEnd } from '@/domain/vacation';
+import { perPerson, together } from './batch';
 import { fmtDate, fmtDays, fmtMonth } from './format';
-import { balanceAtStart, ensureSnapshot, nextMonth } from './period';
+import { balanceAtStart, ensureSnapshot, monthKey, nextMonth } from './period';
 import { orgRules, userEmployment, type OrgRow, type UserRow } from './org';
 import { getPeriod, isFrozenStatus } from './repo';
 import { vacationYears } from './vacation';
@@ -60,14 +61,18 @@ const endWithin = (endDate: string | null | undefined, year: number, month: numb
   return !endDate || endDate > to ? to : endDate < from ? '' : endDate;
 };
 
+const endsOf = perPerson(
+  (db, ids: string[], orgId: string) => db.query<{ id: string; user_id: string; year: number; month: number; frozen: boolean; stored: boolean; end_date: string | null }>(
+    `select id, user_id, year, month, status in ('approved','exported') as frozen, case when status in ('approved','exported') then snapshot is not null else terms is not null end as stored,
+       (case when status in ('approved','exported') then snapshot else terms end)->'employment'->>'endDate' as end_date
+     from zt_periods where org_id = $1 and user_id = any($2::uuid[]) and (status in ('approved','exported') or terms is not null) order by year, month`,
+    [orgId, ids],
+  ).then((r) => r.rows),
+  (p) => p.user_id,
+);
 /** Months since the start of the job that go on with another last day of work: approved ones, and opened ones that kept their contract. */
 async function monthsWithOtherEnd(db: DbClient, org: OrgRow, user: UserRow, emp: Employment): Promise<Leaving['otherEnd']> {
-  const { rows } = await db.query<{ id: string; year: number; month: number; frozen: boolean; stored: boolean; end_date: string | null }>(
-    `select id, year, month, status in ('approved','exported') as frozen, case when status in ('approved','exported') then snapshot is not null else terms is not null end as stored,
-       (case when status in ('approved','exported') then snapshot else terms end)->'employment'->>'endDate' as end_date
-     from zt_periods where org_id = $1 and user_id = $2 and (status in ('approved','exported') or terms is not null) and (year * 100 + month) >= $3 order by year, month`,
-    [org.id, user.id, Number((emp.startDate ?? '0000-00').slice(0, 7).replace('-', ''))],
-  );
+  const rows = (await endsOf(db, user.id, org.id)).filter((r) => monthKey(r.year, r.month) >= (emp.startDate ?? '').slice(0, 7));
   // approved before months were stored whole: that happens now, with today's contract
   for (const r of rows) if (r.frozen && !r.stored) await ensureSnapshot(db, org, user, r.id);
   return rows.filter((r) => r.stored && endWithin(r.end_date, r.year, r.month) !== endWithin(emp.endDate, r.year, r.month)).map((r) => ({ year: r.year, month: r.month, open: !r.frozen }));
@@ -83,14 +88,14 @@ export async function leavingOf(db: DbClient, org: OrgRow, users: UserRow[], tod
   }
   for (const [year, people] of years) {
     const accounts = await vacationYears(db, org, people, year, today);
-    for (const user of people) {
+    out.push(...(await together(db, people, async (d, user): Promise<Leaving> => {
       const emp = userEmployment(user, rules);
       const endDate = emp.endDate!;
       const { month } = lastMonth(user)!;
       const account = accounts.get(user.id)!;
       const recordsTime = emp.recordsTime !== false && user.role !== 'payroll';
-      const period = await getPeriod(db, org.id, user.id, year, month);
-      out.push({
+      const period = await getPeriod(d, org.id, user.id, year, month);
+      return {
         userId: user.id,
         name: user.name,
         pn: user.personnel_no ?? '',
@@ -98,12 +103,12 @@ export async function leavingOf(db: DbClient, org: OrgRow, users: UserRow[], tod
         vacation: vacationAtEnd(emp, account),
         requested: account.requested,
         recordsTime,
-        balanceMinutes: recordsTime && endDate <= today ? await balanceAtStart(db, org, user, ...nextMonth(year, month)) : null,
+        balanceMinutes: recordsTime && endDate <= today ? await balanceAtStart(d, org, user, ...nextMonth(year, month)) : null,
         allIn: contractOn(emp, endDate).allIn,
         approved: !!period && isFrozenStatus(period.status),
-        otherEnd: await monthsWithOtherEnd(db, org, user, emp),
-      });
-    }
+        otherEnd: await monthsWithOtherEnd(d, org, user, emp),
+      };
+    })));
   }
   return out.sort((a, b) => a.name.localeCompare(b.name, 'de'));
 }

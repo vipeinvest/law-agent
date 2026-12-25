@@ -17,7 +17,10 @@ export async function buildJournalPdf(inputs: EvaluatedPeriod[]): Promise<Uint8A
   doc.setTitle(`Arbeitszeitnachweis ${inputs.length === 1 ? inputs[0].user.name : inputs[0]?.org.name ?? ''}`);
   doc.setAuthor('Fairhours');
   doc.setCreator('Fairhours – Arbeitszeiterfassung');
-  for (const input of inputs) renderEmployee(doc, font, bold, input);
+  for (const input of inputs) {
+    renderEmployee(doc, font, bold, input);
+    await new Promise((next) => setImmediate(next)); // two hundred sheets take a while, others clock in meanwhile
+  }
   return doc.save();
 }
 

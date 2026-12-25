@@ -2,6 +2,7 @@ import 'server-only';
 import type { DbClient } from '@/db/client';
 import type { DocKind, Profile, ProfileIssue } from '@/domain/onboarding';
 import type { EntryLocation } from '@/domain/types';
+import { perPerson } from './batch';
 
 export interface FileRow {
   id: string;
@@ -196,9 +197,13 @@ export async function listShifts(db: DbClient, orgId: string, from: string, to: 
   return rows;
 }
 /** The plan employees know: the version last published, whatever was changed since. */
-export async function listPublishedShifts(db: DbClient, orgId: string, from: string, to: string, users?: string | string[]): Promise<ShiftRow[]> {
+export function listPublishedShifts(db: DbClient, orgId: string, from: string, to: string, users?: string | string[]): Promise<ShiftRow[]> {
+  return typeof users === 'string' ? publishedOf(db, users, orgId, from, to) : publishedShifts(db, orgId, from, to, users);
+}
+const publishedOf = perPerson((db, ids: string[], orgId: string, from: string, to: string) => publishedShifts(db, orgId, from, to, ids), (r: ShiftRow) => r.user_id);
+async function publishedShifts(db: DbClient, orgId: string, from: string, to: string, users?: string[]): Promise<ShiftRow[]> {
   const params: unknown[] = [orgId, from, to];
-  if (users) params.push([users].flat());
+  if (users) params.push(users);
   // `not removed`: during a rolling update an instance of the previous version may publish a shift that was taken out
   const { rows } = await db.query<ShiftRow>(
     `select ${SHIFT_COLS} from zt_shifts where org_id = $1 and deleted_at is null
@@ -211,7 +216,7 @@ export async function listPublishedShifts(db: DbClient, orgId: string, from: str
       const p = r.status === 'draft' ? r.published : null;
       return p ? { ...r, user_id: p.userId, date: p.date, start_time: p.start, end_time: p.end, break_minutes: p.breakMinutes, location: p.location, project_id: p.projectId, note: p.note, status: 'published', pending: true } : r;
     })
-    .filter((r) => !users || [users].flat().includes(r.user_id))
+    .filter((r) => !users || users.includes(r.user_id))
     .sort((a, b) => (a.date + a.start_time < b.date + b.start_time ? -1 : 1));
 }
 /** Changes in the plan of these days that employees do not know yet, also shifts that leave them. */

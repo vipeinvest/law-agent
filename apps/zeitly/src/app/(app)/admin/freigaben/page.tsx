@@ -1,8 +1,9 @@
 import Link from 'next/link';
 import { getDb } from '@/db/client';
 import { requireSession, hasRole } from '@/lib/auth';
+import { together } from '@/lib/batch';
 import { isLockedStatus, listOrgAbsences, listProjects, periodCols, visibleUsers, type AbsenceRow, type PeriodRow } from '@/lib/repo';
-import { absenceLength, vacationYear } from '@/lib/vacation';
+import { absenceLength, vacationYears } from '@/lib/vacation';
 import { canCountersign, countersignedAt, unconfirmed } from '@/lib/countersign';
 import { evaluateOrgMonth, submittedLabel } from '@/lib/export/common';
 import { listBackfillDifferences } from '@/lib/period-backfill';
@@ -32,28 +33,27 @@ export default async function ApprovalsPage() {
     [s.org.id, userIds],
   );
   // submitted months can still be corrected: show today's figures, i.e. what would be approved
-  const submitted = [];
-  for (const p of waiting) {
-    const user = users.find((u) => u.id === p.user_id);
-    if (!user) continue;
-    const e = await evaluateUserMonth(db, s.org, user, p.year, p.month);
-    submitted.push({ p, e, reasons: reviewReasons(e, missingOf(e, [])) });
-  }
+  const submitted = await together(db, waiting, async (d, p) => {
+    const e = await evaluateUserMonth(d, s.org, users.find((u) => u.id === p.user_id)!, p.year, p.month);
+    return { p, e, reasons: reviewReasons(e, missingOf(e, [])) };
+  });
   const { rows: requests } = await db.query<AbsenceRow & { name: string }>(
     `select a.*, u.name from zt_absences a join zt_users u on u.id = a.user_id where a.org_id = $1 and a.status = 'requested' and a.deleted_at is null and a.user_id = any($2::uuid[]) order by a.date_from`,
     [s.org.id, userIds],
   );
   // what a decision needs: how many days it takes, what is left, and who else is away
-  const waitingFor = await Promise.all(requests.map(async (r) => {
-    const user = users.find((u) => u.id === r.user_id)!;
-    const [days, years, others] = await Promise.all([
-      absenceLength(db, s.org, user, r),
-      r.type === 'vacation' ? Promise.all([...new Set([r.date_from, r.date_to].map((d) => Number(d.slice(0, 4))))].map((y) => vacationYear(db, s.org, user, y, today))) : [],
-      listOrgAbsences(db, s.org.id, r.date_from, r.date_to),
-    ]);
-    const away = others.filter((a) => a.status !== 'rejected' && a.user_id !== r.user_id && userIds.includes(a.user_id));
+  const yearsOf = (r: AbsenceRow) => (r.type === 'vacation' ? [...new Set([r.date_from, r.date_to].map((d) => Number(d.slice(0, 4))))] : []);
+  const accounts = new Map(await Promise.all([...new Set(requests.flatMap(yearsOf))].map(async (y) => {
+    const askers = new Set(requests.filter((r) => yearsOf(r).includes(y)).map((r) => r.user_id));
+    return [y, await vacationYears(db, s.org, users.filter((u) => askers.has(u.id)), y, today)] as const;
+  })));
+  const around = requests.length ? await listOrgAbsences(db, s.org.id, requests[0].date_from, requests.map((r) => r.date_to).sort().at(-1)!) : [];
+  const waitingFor = await together(db, requests, async (d, r) => {
+    const days = await absenceLength(d, s.org, users.find((u) => u.id === r.user_id)!, r);
+    const years = yearsOf(r).map((y) => accounts.get(y)!.get(r.user_id)!);
+    const away = around.filter((a) => a.date_from <= r.date_to && a.date_to >= r.date_from && a.status !== 'rejected' && a.user_id !== r.user_id && userIds.includes(a.user_id));
     return { r, days, years, away: away.map((a) => ({ id: a.id, text: `${users.find((u) => u.id === a.user_id)!.name} (${fmtRange(a.date_from, a.date_to)}${a.status === 'requested' ? ', beantragt' : ''})` })) };
-  }));
+  });
   const projects = await listProjects(db, s.org.id, false);
   const corrections = await Promise.all((await listCorrections(db, s.org.id, userIds, { status: 'open' })).reverse().map(async (c) => ({ c, text: [correctionText(c, projects), correctionNote(c)].filter(Boolean).join(' · '), mayApply: await canApply(db, s, c) })));
   // previous month: who has not submitted yet

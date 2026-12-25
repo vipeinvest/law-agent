@@ -1,6 +1,7 @@
 import 'server-only';
 import type { DbClient } from '@/db/client';
 import type { Session } from '../auth';
+import { together } from '../batch';
 import { fmtDateTime } from '../format';
 import { evaluateUserMonth, monthDue, type EvaluatedPeriod } from '../period';
 import { isLockedStatus, visibleUsersBetween, type ProjectRow } from '../repo';
@@ -20,9 +21,7 @@ export interface OrgMonth {
 export async function evaluateOrgMonth(db: DbClient, s: Session, year: number, month: number, userIds?: string[]): Promise<OrgMonth> {
   const { from, to } = monthRange(year, month);
   const users = (await visibleUsersBetween(db, s.user, from, to)).filter((u) => !userIds || userIds.includes(u.id));
-  const employees: EmployeeMonth[] = [];
-  for (const user of users) employees.push(await evaluateUserMonth(db, s.org, user, year, month));
-  return { year, month, employees };
+  return { year, month, employees: await together(db, users, (d, user) => evaluateUserMonth(d, s.org, user, year, month)) };
 }
 
 /** Whether payroll waits for this month: it is closed or being corrected, or the person had to record time in it. */

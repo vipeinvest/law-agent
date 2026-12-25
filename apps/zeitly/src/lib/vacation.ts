@@ -210,7 +210,7 @@ export async function vacationTable(db: DbClient, org: OrgRow, user: UserRow, to
 export async function absenceLength(db: DbClient, org: OrgRow, user: UserRow, row: AbsenceRow): Promise<number> {
   const rules = orgRules(org);
   const week = [addDays(row.date_from, -6), addDays(row.date_to, 6)] as const;
-  const [shifts, absences] = [await listPublishedShifts(db, org.id, ...week, user.id), await listAbsences(db, org.id, user.id, ...week)];
+  const [shifts, absences] = await Promise.all([listPublishedShifts(db, org.id, ...week, user.id), listAbsences(db, org.id, user.id, ...week)]);
   return countAbsenceDays({ rules, employment: userEmployment(user, rules), absences: [{ ...toAbsence(row), status: 'approved' }], plannedMinutes: plannedByDay(shifts, absences), from: row.date_from, to: row.date_to })[row.type];
 }
 

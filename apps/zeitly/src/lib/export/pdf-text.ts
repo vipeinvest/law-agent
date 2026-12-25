@@ -16,12 +16,30 @@ function fontFiles(): Promise<[Buffer, Buffer]> {
   return files;
 }
 
+/** Setting a text means going through the rules of the font; a folder repeats the same times and words thousands of times. */
+function remembering(font: PDFFont): PDFFont {
+  const [encode, width] = [font.encodeText.bind(font), font.widthOfTextAtSize.bind(font)];
+  const codes = new Map<string, ReturnType<typeof encode>>();
+  const widths = new Map<string, number>();
+  font.encodeText = (text) => {
+    let code = codes.get(text);
+    if (!code) codes.set(text, (code = encode(text)));
+    return code;
+  };
+  font.widthOfTextAtSize = (text, size) => {
+    let full = widths.get(text);
+    if (full === undefined) widths.set(text, (full = width(text, 1000)));
+    return full * (size / 1000);
+  };
+  return font;
+}
+
 export async function embedFonts(doc: PDFDocument): Promise<{ font: PDFFont; bold: PDFFont }> {
   doc.registerFontkit(fontkit);
   const [regular, heavy] = await fontFiles();
   // without ligatures a reader can search and copy every letter
   const opts = { subset: true, features: { liga: false } };
-  return { font: await doc.embedFont(regular, opts), bold: await doc.embedFont(heavy, opts) };
+  return { font: remembering(await doc.embedFont(regular, opts)), bold: remembering(await doc.embedFont(heavy, opts)) };
 }
 
 const known = new WeakMap<PDFFont, Set<number>>();

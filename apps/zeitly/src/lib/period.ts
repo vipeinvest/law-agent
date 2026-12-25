@@ -4,6 +4,7 @@ import { evaluatePeriod } from '@/domain/rules';
 import type { Employment, OrgRules, PeriodSummary } from '@/domain/types';
 import { addDays, monthRange } from '@/domain/time';
 import { audit } from './audit';
+import { perPerson } from './batch';
 import { inTx, lockUsers } from './locks';
 import { orgRules, userEmployment, type OrgRow, type UserRow } from './org';
 import { getPeriod, isFrozenStatus, listAbsences, listEntries, listProjects, PERIOD_COLS, toAbsence, toEntry, type PeriodRow, type ProjectRow, type AbsenceRow } from './repo';
@@ -77,9 +78,9 @@ export interface HistoryCut {
   openingBalance: number | null;
 }
 
+const cutOf = perPerson((db, ids: string[]) => db.query<{ id: string; history_cut: HistoryCut | null }>(`select id, history_cut from zt_users where id = any($1::uuid[])`, [ids]).then((r) => r.rows), (u) => u.id);
 async function historyCut(db: DbClient, userId: string): Promise<HistoryCut | null> {
-  const { rows } = await db.query<{ history_cut: HistoryCut | null }>(`select history_cut from zt_users where id = $1`, [userId]);
-  return rows[0]?.history_cut ?? null;
+  return (await cutOf(db, userId))[0]?.history_cut ?? null;
 }
 
 /** First month of the time account and the balance it starts with. */
@@ -162,13 +163,17 @@ export async function openingBalance(db: DbClient, org: OrgRow, user: UserRow, y
   return { minutes: balance, correction: last && lastYm === ym(py, pm) ? correction : 0, openMonths, starts };
 }
 
+const lastClosed = perPerson(
+  (db, ids: string[], orgId: string) => db.query<{ user_id: string; year: number; month: number }>(`select distinct on (user_id) user_id, year, month from zt_periods where org_id = $1 and user_id = any($2::uuid[]) and status in ('approved','exported') order by user_id, year desc, month desc`, [orgId, ids]).then((r) => r.rows),
+  (p) => p.user_id,
+);
 /**
  * Balance at the start of a month as the later months use it, i.e. including what closed months after it assumed
  * about unclosed ones before it.
  */
 export async function balanceAtStart(db: DbClient, org: OrgRow, user: UserRow, year: number, month: number): Promise<number> {
-  const { rows } = await db.query<{ year: number; month: number }>(`select year, month from zt_periods where org_id = $1 and user_id = $2 and status in ('approved','exported') order by year desc, month desc limit 1`, [org.id, user.id]);
-  const after = rows[0] ? nextMonth(rows[0].year, rows[0].month) : null;
+  const [last] = await lastClosed(db, user.id, org.id);
+  const after = last ? nextMonth(last.year, last.month) : null;
   const [y, m] = after && ym(...after) > ym(year, month) ? after : [year, month];
   const { starts, minutes } = await openingBalance(db, org, user, y, m);
   return starts[monthKey(year, month)] ?? minutes;
@@ -185,12 +190,15 @@ export async function unapprovedBefore(db: DbClient, org: OrgRow, user: UserRow,
   return out;
 }
 
-async function chainRows(db: DbClient, orgId: string, userId: string, year: number, month: number): Promise<ChainRow[]> {
-  const { rows } = await db.query<ChainRow>(
-    `select id, year, month, status, balance_start, balance_end, snapshot is not null as frozen, snapshot->'openMonths' as open_months, terms from zt_periods where org_id = $1 and user_id = $2 and (year * 100 + month) < $3 order by year, month`,
-    [orgId, userId, ym(year, month)],
+const chainOf = perPerson(async (db, ids: string[], orgId: string, before: number) => {
+  const { rows } = await db.query<ChainRow & { user_id: string }>(
+    `select id, user_id, year, month, status, balance_start, balance_end, snapshot is not null as frozen, snapshot->'openMonths' as open_months, terms from zt_periods where org_id = $1 and user_id = any($2::uuid[]) and (year * 100 + month) < $3 order by year, month`,
+    [orgId, ids, before],
   );
   return rows;
+}, (p) => p.user_id);
+function chainRows(db: DbClient, orgId: string, userId: string, year: number, month: number): Promise<ChainRow[]> {
+  return chainOf(db, userId, orgId, ym(year, month));
 }
 
 function yearMonthOf(d: string): [number, number] {
@@ -243,21 +251,20 @@ export async function evaluateMonth(db: DbClient, org: OrgRow, user: UserRow, ye
 /** Fingerprint of the month's bookings and absences as they are now (see recordsFingerprint). */
 export async function monthFingerprint(db: DbClient, orgId: string, userId: string, year: number, month: number): Promise<string> {
   const { from, to } = monthRange(year, month);
-  const [entries, absences] = [await listEntries(db, orgId, userId, from, to), await listAbsences(db, orgId, userId, from, to)];
+  const [entries, absences] = await Promise.all([listEntries(db, orgId, userId, from, to), listAbsences(db, orgId, userId, from, to)]);
   return recordsFingerprint(entries.map(toEntry), absences.map(toAbsence), from, to);
 }
 
+const termsOf = perPerson((db, ids: string[]) => db.query<{ id: string; terms: PeriodTerms | null }>(`select id, terms from zt_periods where id = any($1::uuid[])`, [ids]).then((r) => r.rows), (p) => p.id);
 /** Contract and rules kept from an earlier approval; only reopened months that were not approved again have them. */
 export async function getTerms(db: DbClient, period: PeriodRow | null): Promise<PeriodTerms | null> {
   if (!period || isFrozenStatus(period.status)) return null;
-  const { rows } = await db.query<{ terms: PeriodTerms | null }>(`select terms from zt_periods where id = $1`, [period.id]);
-  return rows[0]?.terms ?? null;
+  return (await termsOf(db, period.id))[0]?.terms ?? null;
 }
 
 /** With `balances: false` a month nobody handed in yet starts at zero: that saves working out every month before it. */
 export async function evaluateUserMonth(db: DbClient, org: OrgRow, user: UserRow, year: number, month: number, opts: { balances?: boolean } = {}): Promise<EvaluatedPeriod> {
-  const period = await getPeriod(db, org.id, user.id, year, month);
-  const projects = await listProjects(db, org.id, false);
+  const [period, projects] = await Promise.all([getPeriod(db, org.id, user.id, year, month), listProjects(db, org.id, false)]);
   if (period && isFrozenStatus(period.status)) {
     const snap = await ensureSnapshot(db, org, user, period.id);
     if (snap) return fromSnapshot(snap, period, org, user, projects);
@@ -327,10 +334,9 @@ async function submissionOf(db: DbClient, period: PeriodRow | null): Promise<Sub
   return { by: submittedBy(period), name: await personName(db, period.submitted_by) };
 }
 
+const nameOf = perPerson((db, ids: string[]) => db.query<{ id: string; name: string }>(`select id, name from zt_users where id = any($1::uuid[])`, [ids]).then((r) => r.rows), (u) => u.id);
 async function personName(db: DbClient, id: string | null): Promise<string | null> {
-  if (!id) return null;
-  const { rows } = await db.query<{ name: string }>(`select name from zt_users where id = $1`, [id]);
-  return rows[0]?.name ?? null;
+  return id ? ((await nameOf(db, id))[0]?.name ?? null) : null;
 }
 
 /** The month as it is stored with an approval. */
@@ -353,14 +359,15 @@ export function buildSnapshot(e: EvaluatedPeriod, approverName: string | null): 
   };
 }
 
+const snapshotOf = perPerson((db, ids: string[]) => db.query<{ id: string; snapshot: PeriodSnapshot | null }>(`select id, snapshot from zt_periods where id = any($1::uuid[])`, [ids]).then((r) => r.rows), (p) => p.id);
 /**
  * Snapshot of a closed month. Months approved before snapshots existed get theirs here, once: stored figures and
  * balances stay as approved, only what was not stored then is taken from today's data, and figures that would come
  * out differently today are listed. Safe to call from several replicas at the same time.
  */
 export async function ensureSnapshot(db: DbClient, org: OrgRow, user: UserRow, periodId: string): Promise<PeriodSnapshot | null> {
-  const { rows } = await db.query<{ snapshot: PeriodSnapshot | null }>(`select snapshot from zt_periods where id = $1`, [periodId]);
-  if (rows[0]?.snapshot) return rows[0].snapshot;
+  const stored = (await snapshotOf(db, periodId))[0]?.snapshot;
+  if (stored) return stored;
   return inTx(db, async (c) => {
     await lockUsers(c, [user.id]);
     const { rows: cur } = await c.query<PeriodRow & { snapshot: PeriodSnapshot | null }>(`select ${PERIOD_COLS}, snapshot from zt_periods where id = $1`, [periodId]);

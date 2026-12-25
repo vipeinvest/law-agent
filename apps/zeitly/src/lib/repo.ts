@@ -4,6 +4,7 @@ import { breaksFit } from '@/domain/breaks';
 import type { Absence, AbsenceType, Break, EntryLocation, EntrySource, EntryType, ISODate, TimeEntry } from '@/domain/types';
 import { contractOn } from '@/domain/contract';
 import { toISODate } from '@/domain/time';
+import { perPerson } from './batch';
 import { orgRules, userEmployment, type OrgRow, type UserRow } from './org';
 
 // ---------- rows ----------
@@ -166,25 +167,22 @@ export function usesClock(user: UserRow, org: OrgRow): boolean {
 const yearMonth = (d: ISODate) => Number(d.slice(0, 4)) * 100 + Number(d.slice(5, 7));
 
 // ---------- projects ----------
-export async function listProjects(db: DbClient, orgId: string, onlyActive = true): Promise<ProjectRow[]> {
-  const { rows } = await db.query<ProjectRow>(`select * from zt_projects where org_id = $1 ${onlyActive ? 'and active' : ''} order by code`, [orgId]);
-  return rows;
+const projectsOf = perPerson((db, orgIds: string[], onlyActive: boolean) => db.query<ProjectRow>(`select * from zt_projects where org_id = any($1::uuid[]) ${onlyActive ? 'and active' : ''} order by code`, [orgIds]).then((r) => r.rows), (p) => p.org_id);
+export function listProjects(db: DbClient, orgId: string, onlyActive = true): Promise<ProjectRow[]> {
+  return projectsOf(db, orgId, onlyActive);
 }
 
 // ---------- entries ----------
-export async function listEntries(db: DbClient, orgId: string, userId: string, from: ISODate, to: ISODate): Promise<EntryRow[]> {
-  const { rows } = await db.query<EntryRow>(
-    `select * from zt_time_entries where org_id = $1 and user_id = $2 and deleted_at is null and date between $3 and $4 order by date, start_at nulls last, created_at`,
-    [orgId, userId, from, to],
-  );
-  return rows.map(withKnownBreaks);
+const entriesOf = perPerson((db, ids: string[], orgId: string, from: string, to: string) => listEntriesOf(db, orgId, ids, from, to), (e) => e.user_id);
+export function listEntries(db: DbClient, orgId: string, userId: string, from: ISODate, to: ISODate): Promise<EntryRow[]> {
+  return entriesOf(db, userId, orgId, from, to);
 }
 export async function listOrgEntries(db: DbClient, orgId: string, from: ISODate, to: ISODate): Promise<EntryRow[]> {
   const { rows } = await db.query<EntryRow>(`select * from zt_time_entries where org_id = $1 and deleted_at is null and date between $2 and $3 order by user_id, date, start_at nulls last`, [orgId, from, to]);
   return rows.map(withKnownBreaks);
 }
 export async function listEntriesOf(db: DbClient, orgId: string, userIds: string[], from: ISODate, to: ISODate): Promise<EntryRow[]> {
-  const { rows } = await db.query<EntryRow>(`select * from zt_time_entries where org_id = $1 and user_id = any($2::uuid[]) and deleted_at is null and date between $3 and $4 order by date, start_at nulls last`, [orgId, userIds, from, to]);
+  const { rows } = await db.query<EntryRow>(`select * from zt_time_entries where org_id = $1 and user_id = any($2::uuid[]) and deleted_at is null and date between $3 and $4 order by date, start_at nulls last, created_at`, [orgId, userIds, from, to]);
   return rows.map(withKnownBreaks);
 }
 /** Bookings of a day that are still going on at a later moment. */
@@ -242,12 +240,12 @@ export async function softDeleteEntry(db: DbClient, orgId: string, id: string): 
 }
 
 // ---------- absences ----------
-export async function listAbsences(db: DbClient, orgId: string, userId: string, from: ISODate, to: ISODate): Promise<AbsenceRow[]> {
-  const { rows } = await db.query<AbsenceRow>(
-    `select * from zt_absences where org_id = $1 and user_id = $2 and deleted_at is null and date_from <= $4 and date_to >= $3 order by date_from`,
-    [orgId, userId, from, to],
-  );
-  return rows;
+const absencesOf = perPerson(
+  (db, ids: string[], orgId: string, from: string, to: string) => db.query<AbsenceRow>(`select * from zt_absences where org_id = $1 and user_id = any($2::uuid[]) and deleted_at is null and date_from <= $4 and date_to >= $3 order by date_from`, [orgId, ids, from, to]).then((r) => r.rows),
+  (a) => a.user_id,
+);
+export function listAbsences(db: DbClient, orgId: string, userId: string, from: ISODate, to: ISODate): Promise<AbsenceRow[]> {
+  return absencesOf(db, userId, orgId, from, to);
 }
 export async function listOrgAbsences(db: DbClient, orgId: string, from: ISODate, to: ISODate, status?: AbsenceRow['status']): Promise<AbsenceRow[]> {
   const params: unknown[] = [orgId, from, to];
@@ -287,9 +285,9 @@ const PERIOD_FIELDS = ['id', 'org_id', 'user_id', 'year', 'month', 'status', 'su
 export const PERIOD_COLS = PERIOD_FIELDS.join(', ');
 export const periodCols = (alias: string) => PERIOD_FIELDS.map((f) => `${alias}.${f}`).join(', ');
 
+const periodOf = perPerson((db, ids: string[], orgId: string, year: number, month: number) => db.query<PeriodRow>(`select ${PERIOD_COLS} from zt_periods where org_id = $1 and user_id = any($2::uuid[]) and year = $3 and month = $4`, [orgId, ids, year, month]).then((r) => r.rows), (p) => p.user_id);
 export async function getPeriod(db: DbClient, orgId: string, userId: string, year: number, month: number): Promise<PeriodRow | null> {
-  const { rows } = await db.query<PeriodRow>(`select ${PERIOD_COLS} from zt_periods where org_id = $1 and user_id = $2 and year = $3 and month = $4`, [orgId, userId, year, month]);
-  return rows[0] ?? null;
+  return (await periodOf(db, userId, orgId, year, month))[0] ?? null;
 }
 /** Period rows of all months touched by the days from..to. */
 export async function listPeriodsBetween(db: DbClient, orgId: string, userId: string, from: ISODate, to: ISODate): Promise<PeriodRow[]> {

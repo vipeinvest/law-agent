@@ -48,6 +48,20 @@ function offsetAt(ms: number, timeZone: string): number {
   return offset;
 }
 
+/** A small memory for pure functions that are asked the same things for every person of a company. */
+function remember<K, V>(work: (key: K) => V): (key: K) => V {
+  const known = new Map<K, V>();
+  return (key) => {
+    let value = known.get(key);
+    if (value === undefined) {
+      value = work(key);
+      if (known.size >= 20_000) known.clear();
+      known.set(key, value);
+    }
+    return value;
+  };
+}
+
 export function zonedParts(instant: Date | ISOInstant, timeZone: string): ZonedParts {
   const ms = new Date(instant).getTime();
   const d = new Date(ms + offsetAt(ms, timeZone));
@@ -70,26 +84,26 @@ export function toLocalTime(instant: Date | ISOInstant, timeZone: string): strin
 
 /** Offset (minutes) of timeZone at the given UTC instant. */
 export function tzOffsetMinutes(utc: Date, timeZone: string): number {
-  const p = zonedParts(utc, timeZone);
-  const asUTC = Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second);
-  return Math.round((asUTC - utc.getTime()) / 60000);
+  return Math.round(offsetAt(utc.getTime(), timeZone) / 60000);
 }
 
 /** Build a UTC instant from local wall-clock values in timeZone (handles DST transitions). */
 export function zonedToUTC(year: number, month: number, day: number, hour: number, minute: number, timeZone: string): Date {
-  let guess = Date.UTC(year, month - 1, day, hour, minute, 0);
+  const local = Date.UTC(year, month - 1, day, hour, minute, 0);
+  let guess = local;
   // two-pass correction
-  for (let i = 0; i < 2; i++) {
-    const off = tzOffsetMinutes(new Date(guess), timeZone);
-    guess = Date.UTC(year, month - 1, day, hour, minute, 0) - off * 60000;
-  }
+  for (let i = 0; i < 2; i++) guess = local - tzOffsetMinutes(new Date(guess), timeZone) * 60000;
   return new Date(guess);
 }
 
-export function localDateTimeToInstant(date: ISODate, time: string, timeZone: string): ISOInstant {
+const instantOf = remember((key: string) => {
+  const [date, time, timeZone] = key.split(' ');
   const [y, m, d] = date.split('-').map(Number);
   const [hh, mm] = time.split(':').map(Number);
   return zonedToUTC(y, m, d, hh, mm, timeZone).toISOString();
+});
+export function localDateTimeToInstant(date: ISODate, time: string, timeZone: string): ISOInstant {
+  return instantOf(`${date} ${time} ${timeZone}`);
 }
 
 export function parseISODate(date: ISODate): { year: number; month: number; day: number } {
@@ -101,11 +115,19 @@ export function isoDateFromYMD(year: number, month: number, day: number): ISODat
   return `${year}-${pad2(month)}-${pad2(day)}`;
 }
 
+/** Days since 1 January 1970, and back. */
+const dayNumber = remember((date: ISODate): number => {
+  const { year, month, day } = parseISODate(date);
+  return Date.UTC(year, month - 1, day) / 86_400_000;
+});
+const dayName = remember((number: number): ISODate => {
+  const d = new Date(number * 86_400_000);
+  return isoDateFromYMD(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate());
+});
+
 /** Add days to an ISO date (calendar arithmetic, no time zone needed). */
 export function addDays(date: ISODate, days: number): ISODate {
-  const { year, month, day } = parseISODate(date);
-  const d = new Date(Date.UTC(year, month - 1, day + days));
-  return isoDateFromYMD(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate());
+  return dayName(dayNumber(date) + days);
 }
 
 /** Days from a to b; 0 for the same day. */
@@ -119,9 +141,7 @@ export function compareISODate(a: ISODate, b: ISODate): number {
 
 /** ISO weekday 1 (Mon) … 7 (Sun). */
 export function isoWeekday(date: ISODate): number {
-  const { year, month, day } = parseISODate(date);
-  const wd = new Date(Date.UTC(year, month - 1, day)).getUTCDay();
-  return wd === 0 ? 7 : wd;
+  return ((((dayNumber(date) + 3) % 7) + 7) % 7) + 1; // 1 January 1970 was a Thursday
 }
 
 export function isoWeekKey(date: ISODate): string {
@@ -185,21 +205,15 @@ export function nightOverlapMinutes(startAt: ISOInstant, endAt: ISOInstant, nigh
   const start = new Date(startAt);
   const end = new Date(endAt);
   if (end <= start) return 0;
-  const [nsH, nsM] = nightStart.split(':').map(Number);
-  const [neH, neM] = nightEnd.split(':').map(Number);
+  const at = (day: ISODate, time: string) => Date.parse(localDateTimeToInstant(day, time, timeZone));
   // iterate over the local days touched by the interval (max a few)
   let total = 0;
   const firstDay = toISODate(start, timeZone);
   for (let i = -1; i <= 2; i++) {
     const day = addDays(firstDay, i);
-    const { year, month, day: dd } = parseISODate(day);
-    const ws = zonedToUTC(year, month, dd, nsH, nsM, timeZone).getTime();
-    let we = zonedToUTC(year, month, dd, neH, neM, timeZone).getTime();
-    if (we <= ws) {
-      const next = addDays(day, 1);
-      const n = parseISODate(next);
-      we = zonedToUTC(n.year, n.month, n.day, neH, neM, timeZone).getTime();
-    }
+    const ws = at(day, nightStart);
+    let we = at(day, nightEnd);
+    if (we <= ws) we = at(addDays(day, 1), nightEnd);
     const s = Math.max(start.getTime(), ws);
     const e = Math.min(end.getTime(), we);
     if (e > s) total += (e - s) / 60000;
