@@ -34,6 +34,8 @@ export interface AbsenceRow {
   type: AbsenceType;
   half_day: boolean;
   note: string | null;
+  /** Shifts of these days that somebody else took over: the hours the person would have worked. */
+  covered?: Array<{ shift: string; date: string; minutes: number }> | null;
   status: Absence['status'];
   decided_by: string | null;
   decided_at: string | null;
@@ -168,6 +170,10 @@ export async function listEntries(db: DbClient, orgId: string, userId: string, f
 }
 export async function listOrgEntries(db: DbClient, orgId: string, from: ISODate, to: ISODate): Promise<EntryRow[]> {
   const { rows } = await db.query<EntryRow>(`select * from zt_time_entries where org_id = $1 and deleted_at is null and date between $2 and $3 order by user_id, date, start_at nulls last`, [orgId, from, to]);
+  return rows.map(withKnownBreaks);
+}
+export async function listEntriesOf(db: DbClient, orgId: string, userIds: string[], from: ISODate, to: ISODate): Promise<EntryRow[]> {
+  const { rows } = await db.query<EntryRow>(`select * from zt_time_entries where org_id = $1 and user_id = any($2::uuid[]) and deleted_at is null and date between $3 and $4 order by date, start_at nulls last`, [orgId, userIds, from, to]);
   return rows.map(withKnownBreaks);
 }
 /** Bookings of a day that are still going on at a later moment. */

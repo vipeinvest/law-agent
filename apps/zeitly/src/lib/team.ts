@@ -31,6 +31,16 @@ export async function assertCanRead(db: DbClient, s: Session, userId?: string): 
   return assertCanManage(db, s, userId);
 }
 
+/** Who hears by mail what this person asks for or reports: their manager, or the admins when there is none to reach. */
+export async function managersOf(db: DbClient, u: UserRow): Promise<Array<{ email: string; name: string }>> {
+  const { rows } = await db.query<{ id: string; email: string; name: string }>(
+    `select id, email, name from zt_users where org_id = $1 and active and deleted_at is null and email is not null and id <> $2 and (id = $3 or role in ('admin','owner')) order by created_at`,
+    [u.org_id, u.id, u.manager_id],
+  );
+  const own = rows.filter((r) => r.id === u.manager_id);
+  return (own.length ? own : rows).slice(0, 5);
+}
+
 /** The people a manager plans shifts for; the planner shows exactly these. */
 export async function plannedPeople(db: DbClient, s: Session): Promise<UserRow[]> {
   return (await visibleUsers(db, s.user)).filter((u) => u.role !== 'payroll' && recordsTime(u));

@@ -134,7 +134,7 @@ async function accounts(db: DbClient, org: OrgRow, users: UserRow[], year: numbe
   const shiftsOf = groupBy(planned.length ? await listPublishedShifts(db, org.id, addDays(planned.map((m) => m.from).sort()[0], -7), addDays(planned.map((m) => m.to).sort().at(-1)!, 7), [...new Set(planned.map((m) => m.id))]) : []);
 
   for (const { user, emp, mine, start, first, all, months } of people) {
-    const plannedMinutes = plannedByDay(shiftsOf(user.id));
+    const plannedMinutes = plannedByDay(shiftsOf(user.id), absencesOf(user.id));
     const years: VacationYear[] = [];
     for (let y = first; y <= year; y++) {
       const used = { taken: 0, ahead: 0, requested: 0, sickDays: 0 };
@@ -209,8 +209,9 @@ export async function vacationTable(db: DbClient, org: OrgRow, user: UserRow, to
 /** Working days that one absence takes, as if it were approved. */
 export async function absenceLength(db: DbClient, org: OrgRow, user: UserRow, row: AbsenceRow): Promise<number> {
   const rules = orgRules(org);
-  const shifts = await listPublishedShifts(db, org.id, addDays(row.date_from, -6), addDays(row.date_to, 6), user.id);
-  return countAbsenceDays({ rules, employment: userEmployment(user, rules), absences: [{ ...toAbsence(row), status: 'approved' }], plannedMinutes: plannedByDay(shifts), from: row.date_from, to: row.date_to })[row.type];
+  const week = [addDays(row.date_from, -6), addDays(row.date_to, 6)] as const;
+  const [shifts, absences] = [await listPublishedShifts(db, org.id, ...week, user.id), await listAbsences(db, org.id, user.id, ...week)];
+  return countAbsenceDays({ rules, employment: userEmployment(user, rules), absences: [{ ...toAbsence(row), status: 'approved' }], plannedMinutes: plannedByDay(shifts, absences), from: row.date_from, to: row.date_to })[row.type];
 }
 
 /**

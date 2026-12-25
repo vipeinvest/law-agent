@@ -31,6 +31,10 @@ body {
     @apply bg-card shadow-card border border-line;
     border-radius: var(--radius);
   }
+  /* a window over the page takes no spacing from the list it stands in */
+  [role='dialog'].fixed {
+    margin-top: 0 !important;
+  }
   .btn {
     @apply inline-flex items-center justify-center gap-2 font-semibold transition active:scale-[0.98] disabled:opacity-50 disabled:pointer-events-none select-none;
     border-radius: calc(var(--radius) - 2px);

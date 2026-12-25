@@ -206,6 +206,7 @@ export type ViolationCode =
   | 'ENTRY_OPEN'
   | 'ENTRY_ON_ABSENCE_DAY'
   | 'PLAN_ON_ABSENCE'
+  | 'PLAN_ON_WISH'
   | 'DURATION_ONLY_WITHOUT_DURATION';
 
 export type Severity = 'error' | 'warn' | 'info';

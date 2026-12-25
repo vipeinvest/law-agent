@@ -13,6 +13,8 @@ import { formatMinutes, isoWeekKey, toISODate } from '@/domain/time';
 import { fmtBreaks, fmtDateLong, fmtDays, fmtNumber, ofDays, fmtH, fmtMonth, fmtTime, placeLabel, TYPE_LABELS } from '@/lib/format';
 import { Badge, Card, SeverityBadge, Stat } from '@/components/ui';
 import { TimerCard } from './TimerCard';
+import { ShiftOffers } from './ShiftOffers';
+import { offersFor } from '@/lib/replacement';
 import { PlanAdopt } from '@/components/PlanAdopt';
 import { planForDays } from '@/lib/roster';
 import { addDays } from '@/domain/time';
@@ -21,7 +23,7 @@ import { PlacesProvider } from '@/components/places';
 
 export const dynamic = 'force-dynamic';
 
-export default async function HomePage() {
+export default async function HomePage({ searchParams }: { searchParams: { schicht?: string } }) {
   const s = await requireSession();
   const { rules, employment } = sessionContext(s);
   if (s.user.role === 'payroll') redirect('/admin/export');
@@ -61,6 +63,7 @@ export default async function HomePage() {
   const place = await placeToday(db, s.org, s.user.id, todayPlan.find((p) => !p.absent)?.location);
   const firstAdoptable = todayPlan.find((p) => p.adoptable); // its button takes over every shift that is over
   const nextPlanDate = Object.keys(plan).filter((d) => d > today).sort()[0];
+  const offers = await offersFor(db, s, searchParams.schicht);
   const openPast = Object.entries(plan).filter(([d, day]) => d < today && day.some((p) => p.adoptable)).length;
 
   return (
@@ -71,6 +74,8 @@ export default async function HomePage() {
           {greeting}, {s.user.name.split(' ')[0]}
         </h1>
       </div>
+
+      <ShiftOffers offers={offers} />
 
       <PlacesProvider places={orgPlaces(s.org)}>
         <TimerCard userId={s.user.id} timeZone={tz} initial={{ ...ts, asOf }} projects={projects.map((p) => ({ id: p.id, code: p.code, name: p.name, color: p.color }))} recordMode={employment.recordMode} todayDate={today} hints={hints} workedTodayMinutes={day?.workedMinutes ?? 0} place={place} />

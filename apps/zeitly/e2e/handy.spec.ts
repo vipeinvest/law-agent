@@ -1385,3 +1385,59 @@ test('several companies: the tax adviser fetches what is ready, marks it and cha
   await expect(firm(to)).toContainText('hier angemeldet');
   await ctx.close();
 });
+
+test('somebody drops out: the manager asks the team, and who agrees has the shift', async ({ browser, page, context }) => {
+  const day = new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 10);
+  const weekday = ['Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag', 'Sonntag'][(new Date(`${day}T12:00:00Z`).getUTCDay() + 6) % 7];
+  const away = await createPerson(browser, 'Karla Krank');
+  const free = await createPerson(browser, 'Eli Einspringer');
+  const owner = await ownerContext(browser);
+  const plan = await owner.request.post('/api/admin/shifts', { data: { action: 'upsert', shift: { userId: away.id, date: day, start: '10:00', end: '14:00', breakMinutes: 0, note: 'Mittagsdienst' } } });
+  expect(plan.status(), await plan.text()).toBe(200);
+  const later = await owner.request.post('/api/admin/shifts', { data: { action: 'upsert', shift: { userId: away.id, date: day, start: '15:00', end: '17:00', breakMinutes: 0 } } });
+  expect(later.status()).toBe(200);
+
+  // the person who will stand in would like to work on that day of the week
+  await login(page, free.email);
+  await page.goto('/app/abwesenheiten');
+  await page.getByRole('link', { name: 'Verfügbarkeit' }).click();
+  await page.getByLabel('Was').selectOption('yes');
+  await page.getByLabel('Wochentag').selectOption(weekday);
+  await page.getByRole('button', { name: 'Eintragen' }).click();
+  await expect(page.getByTestId('availability-list')).toContainText(`jeden ${weekday}`);
+
+  const sick = await owner.request.post('/api/absences', { data: { userId: away.id, dateFrom: day, dateTo: day, type: 'sick' } });
+  expect(sick.status(), await sick.text()).toBe(201);
+  const admin = await owner.newPage();
+  await admin.goto('/admin');
+  const unfilled = (time: string) => admin.getByTestId('unfilled').locator('li', { hasText: 'Karla Krank' }).filter({ hasText: time });
+  await unfilled('10:00').getByRole('link', { name: 'Ersatz finden' }).click();
+  const row = admin.getByTestId('candidate').filter({ hasText: 'Eli Einspringer' });
+  await expect(row).toContainText('arbeitet gern');
+  await row.getByRole('checkbox').check();
+  await admin.getByRole('button', { name: '1 Person fragen' }).click();
+  await expect(admin.getByRole('dialog').getByRole('status')).toContainText('Gefragt: Eli Einspringer');
+  await expect(row).toContainText('gefragt');
+  expect(await admin.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+
+  await page.goto('/app');
+  const offer = page.getByTestId('shift-offer');
+  await expect(offer).toContainText('10:00–14:00');
+  await offer.getByRole('button', { name: 'Ja, ich übernehme' }).click();
+  await expect(offer).toContainText('Du übernimmst diese Schicht');
+  await page.goto(`/app/woche?d=${day}`);
+  await expect(page.getByTestId('plan-line')).toContainText('10:00 – 14:00');
+
+  // the other shift is given away directly; what happened stays readable after the window has closed
+  await admin.goto('/admin');
+  await expect(unfilled('10:00')).toHaveCount(0);
+  await unfilled('15:00').getByRole('link', { name: 'Ersatz finden' }).click();
+  await admin.getByRole('button', { name: 'Eli Einspringer einteilen' }).click();
+  await expect(admin.getByRole('dialog')).toHaveCount(0);
+  await expect(admin).not.toHaveURL(/ersatz=/);
+  await expect(admin.getByText('Eli Einspringer übernimmt die Schicht. Sie bleibt ein Entwurf')).toBeVisible();
+  await admin.goto('/admin');
+  await expect(admin.locator('main')).not.toContainText('Karla Krank (Krankenstand)');
+  await context.close();
+  await owner.close();
+});

@@ -16,8 +16,10 @@ import { holidayMap, yearsInRange } from '@/domain/holidays';
 import { addDays, isoWeekday, isoWeekKey, localDateTimeToInstant, minutesBetween, toISODate, weekStart } from '@/domain/time';
 import { escapeHtml, layout, sendMail } from './mail';
 import { trialOf } from './trial';
+import { listAvailability } from './availability';
+import { availabilityFor } from '@/domain/availability';
 import { env } from './env';
-import { ABSENCE_LABELS, fmtDate, placeLabel, WEEKDAYS_SHORT } from './format';
+import { ABSENCE_LABELS, availabilityText, fmtDate, placeLabel, WEEKDAYS_SHORT } from './format';
 
 import { clockTime, isoDate } from '@/domain/fields';
 import { currentPlace, placeSchema } from '@/domain/places';
@@ -80,16 +82,16 @@ export async function upsertShift(db: DbClient, s: Session, actor: AuditActor, i
 }
 
 /** What the employee knows about the shift; null when it was never published. */
-const knownVersion = (x: ShiftRow): ShiftVersion | null => (x.status === 'published' ? shiftVersion(x) : x.published);
-const sameVersion = (a: ShiftVersion, b: ShiftVersion) => (Object.keys(b) as Array<keyof ShiftVersion>).every((k) => (a[k] || null) === (b[k] || null));
+export const knownVersion = (x: ShiftRow): ShiftVersion | null => (x.status === 'published' ? shiftVersion(x) : x.published);
+export const sameVersion = (a: ShiftVersion, b: ShiftVersion) => (Object.keys(b) as Array<keyof ShiftVersion>).every((k) => (a[k] || null) === (b[k] || null));
 
-async function getShift(db: DbClient, orgId: string, id: string): Promise<ShiftRow | null> {
+export async function getShift(db: DbClient, orgId: string, id: string): Promise<ShiftRow | null> {
   const { rows } = await db.query<ShiftRow>(`select * from zt_shifts where org_id = $1 and id = $2 and deleted_at is null`, [orgId, id]);
   return rows[0] ?? null;
 }
 
 /** The shift as it is now that its person is locked; refused when it went to somebody else in the meantime. */
-async function currentShift(c: DbClient, orgId: string, found: ShiftRow): Promise<ShiftRow | null> {
+export async function currentShift(c: DbClient, orgId: string, found: ShiftRow): Promise<ShiftRow | null> {
   const now = await getShift(c, orgId, found.id);
   if (now && now.user_id !== found.user_id) throw new ApiError(409, 'Die Schicht wurde gerade geändert. Bitte neu laden.');
   return now;
@@ -177,7 +179,7 @@ export async function copyWeek(db: DbClient, s: Session, actor: AuditActor, from
   });
 }
 
-const ofPeople = <T extends { user_id: string }>(rows: T[], people: UserRow[]): T[] => rows.filter((r) => people.some((u) => u.id === r.user_id));
+export const ofPeople = <T extends { user_id: string }>(rows: T[], people: UserRow[]): T[] => rows.filter((r) => people.some((u) => u.id === r.user_id));
 
 export interface PublishCheck {
   userId: string;
@@ -185,7 +187,7 @@ export interface PublishCheck {
   violations: Violation[];
 }
 
-/** AZG pre-check of the planned week for the own people (treats shifts as if worked; includes real entries of surrounding days). */
+/** AZG pre-check of the planned week for the own people (treats shifts as if worked). */
 export async function checkWeek(db: DbClient, s: Session, monday: string): Promise<PublishCheck[]> {
   const { org } = s;
   const rules = orgRules(org);
@@ -193,6 +195,7 @@ export async function checkWeek(db: DbClient, s: Session, monday: string): Promi
   const shifts = await listShifts(db, org.id, addDays(monday, -7), addDays(sunday, 7));
   const users = await plannedPeople(db, s);
   const approvedAbsences = await listOrgAbsences(db, org.id, monday, sunday, 'approved');
+  const wishes = await listAvailability(db, org.id, users.map((u) => u.id), monday, addDays(sunday, 1));
   const out: PublishCheck[] = [];
   for (const u of users) {
     const mine = shifts.filter((x) => x.user_id === u.id);
@@ -213,6 +216,9 @@ export async function checkWeek(db: DbClient, s: Session, monday: string): Promi
       if (x.date < monday || x.date > sunday) continue;
       const a = approvedAbsences.find((ab) => ab.user_id === u.id && ab.date_from <= x.date && ab.date_to >= x.date);
       if (a) violations.push({ code: 'PLAN_ON_ABSENCE', severity: 'warn', date: x.date, message: `Schicht ${x.start_time}–${x.end_time} geplant trotz genehmigter Abwesenheit (${ABSENCE_LABELS[a.type] ?? a.type}${a.half_day ? ', halber Tag' : ''}).`, legalRef: 'Dienstplan' });
+      // only while the shift can still be planned differently without a change for the person
+      const [cannot] = x.status === 'draft' ? availabilityFor(wishes[u.id] ?? [], { date: x.date, start: x.start_time, end: x.end_time }).no : [];
+      if (cannot) violations.push({ code: 'PLAN_ON_WISH', severity: 'warn', date: x.date, message: `Schicht ${x.start_time}–${x.end_time} geplant, obwohl die Person nicht kann (${availabilityText(cannot)}).`, legalRef: 'Verfügbarkeit' });
     }
     const seen = new Set<string>();
     out.push({ userId: u.id, userName: u.name, violations: violations.filter((v) => !seen.has(v.code + v.date) && seen.add(v.code + v.date)) });
@@ -291,12 +297,12 @@ export async function publishWeek(db: DbClient, s: Session, actor: AuditActor, m
   return { ...counts, notSent, noAddress };
 }
 
-function shiftLine(x: ShiftRow): string {
+export function shiftLine(x: ShiftRow): string {
   return `${WEEKDAYS_SHORT[isoWeekday(x.date) - 1]} ${fmtDate(x.date, { year: false })}  ${x.start_time}–${x.end_time}  Pause ${x.break_minutes} min  ${placeLabel(x.location)}${x.note ? '  · ' + x.note : ''}`;
 }
 
 /** `before`: lines of the plan the person knew. No mail when nothing changed for them. */
-async function mailPlan(db: DbClient, s: Session, u: UserRow, monday: string, before: string[], shifts: ShiftRow[]): Promise<'ok' | 'failed' | 'no_address'> {
+export async function mailPlan(db: DbClient, s: Session, u: UserRow, monday: string, before: string[], shifts: ShiftRow[]): Promise<'ok' | 'failed' | 'no_address'> {
   const now = shifts.map(shiftLine);
   const added = now.filter((l) => !before.includes(l));
   const gone = before.filter((l) => !now.includes(l));
@@ -345,7 +351,7 @@ async function daysWithoutPlan(db: DbClient, org: OrgRow, userId: string, from: 
   return { off: (date: string) => on(date, true), undecided: (date: string) => on(date, false), clock: (date: string) => !!clockFrom && date >= clockFrom };
 }
 
-function shiftTimes(sh: ShiftRow, timeZone: string): { startAt: string; endAt: string } {
+export function shiftTimes(sh: ShiftRow, timeZone: string): { startAt: string; endAt: string } {
   const startAt = localDateTimeToInstant(sh.date, sh.start_time, timeZone);
   const endAt = localDateTimeToInstant(sh.date, sh.end_time, timeZone);
   return { startAt, endAt: endAt > startAt ? endAt : localDateTimeToInstant(addDays(sh.date, 1), sh.end_time, timeZone) };
@@ -353,7 +359,7 @@ function shiftTimes(sh: ShiftRow, timeZone: string): { startAt: string; endAt: s
 
 type WorkTime = Pick<TimeEntry, 'date' | 'type' | 'startAt' | 'endAt'>;
 /** Whether the work of a shift is booked: any work on that day, or with two shifts a day a booking in its hours. */
-function isBooked(sh: ShiftRow, shifts: ShiftRow[], entries: WorkTime[], timeZone: string): boolean {
+export function isBooked(sh: ShiftRow, shifts: ShiftRow[], entries: WorkTime[], timeZone: string): boolean {
   const work = entries.filter((e) => e.date === sh.date && e.type === 'work');
   if (!work.length || shifts.filter((x) => x.date === sh.date).length < 2 || work.some((e) => !e.startAt)) return work.length > 0;
   const { startAt, endAt } = shiftTimes(sh, timeZone);
@@ -396,7 +402,8 @@ export async function weekPlan(db: DbClient, s: Session, monday: string) {
   });
   const prevWeekCount = ofPeople(await listShifts(db, s.org.id, addDays(monday, -7), addDays(monday, -1)), users).length;
   const absences = (await listOrgAbsences(db, s.org.id, monday, addDays(monday, 6))).filter((a) => ids.has(a.user_id) && a.status !== 'rejected');
-  return { users, shifts, outdated, absences, prevWeekCount, monday, days: Array.from({ length: 7 }, (_, i) => addDays(monday, i)) };
+  const availability = await listAvailability(db, s.org.id, Array.from(ids), monday, sunday);
+  return { users, shifts, outdated, absences, availability, prevWeekCount, monday, days: Array.from({ length: 7 }, (_, i) => addDays(monday, i)) };
 }
 
 export { weekStart };

@@ -1,4 +1,5 @@
 /** Client-safe formatting helpers (German, Austria). */
+import type { Availability } from '@/domain/availability';
 import { formatMinutes } from '@/domain/time';
 
 export const WEEKDAYS_SHORT = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
@@ -82,6 +83,13 @@ export const ABSENCE_LABELS: Record<string, string> = {
 export function absenceLabel(d: { absenceType?: string; absencePortion?: number; absences?: Array<{ type: string; portion: number }> }, half = '½'): string {
   const list = d.absences ?? (d.absenceType ? [{ type: d.absenceType, portion: d.absencePortion ?? 1 }] : []);
   return list.map((a) => ABSENCE_LABELS[a.type] + (a.portion === 0.5 ? ` (${half})` : '')).join(' + ');
+}
+/** When an entry about availability applies, e.g. "jeden Montag ab 14:00" or "24.12.–26.12.2026". */
+export function availabilityText(a: Availability): string {
+  const time = a.start && a.end ? ` ${a.start}–${a.end}` : a.start ? ` ab ${a.start}` : a.end ? ` bis ${a.end}` : '';
+  if (a.weekday === null) return (a.from === a.to ? fmtDate(a.from!, { weekday: true }) : `${fmtDate(a.from!, { year: a.from!.slice(0, 4) !== a.to!.slice(0, 4) })} bis ${fmtDate(a.to!)}`) + time;
+  const limits = [a.from && `ab ${fmtDate(a.from)}`, a.to && `bis ${fmtDate(a.to)}`].filter(Boolean).join(' ');
+  return `jeden ${WEEKDAYS_LONG[a.weekday - 1]}${time}${limits && ` (${limits})`}`;
 }
 export { placeLabel } from '@/domain/places';
 export const TYPE_LABELS: Record<string, string> = { work: 'Arbeit', travel: 'Reisezeit', oncall: 'Rufbereitschaft' };

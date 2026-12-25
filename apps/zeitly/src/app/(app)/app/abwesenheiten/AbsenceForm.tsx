@@ -39,7 +39,7 @@ export function AbsenceForm({ today, from, to, userId, onDone }: { today: string
       setClosed(!!months);
       return setMsg({ ok: false, text: months ? `${months.map((m) => fmtMonth(m.year, m.month)).join(', ')} ${months.length > 1 ? 'sind' : 'ist'} schon abgeschlossen. Die Abwesenheit braucht deshalb einen Korrekturantrag.` : d.error || 'Fehler' });
     }
-    setMsg({ ok: true, text: `${d.absence?.status === 'approved' ? 'Eingetragen' : 'Antrag gesendet'}: ${fmtDays(d.days)}${d.left === null ? '' : `, danach ${d.left < 0 ? `fehlen ${fmtDays(-d.left)} Urlaub` : `bleiben ${fmtDays(d.left)} Urlaub`}`}.${d.absence?.status === 'approved' ? '' : ' Deine Führungskraft wurde informiert.'}` });
+    setMsg({ ok: true, text: `${d.absence?.status === 'approved' ? 'Eingetragen' : 'Antrag gesendet'}: ${fmtDays(d.days)}${d.left === null ? '' : `, danach ${d.left < 0 ? `fehlen ${fmtDays(-d.left)} Urlaub` : `bleiben ${fmtDays(d.left)} Urlaub`}`}.${d.absence?.status === 'approved' ? (d.unfilled ? (d.told ? ' Deine Führungskraft hat eine E-Mail mit deinen unbesetzten Schichten bekommen.' : ' Du bist in diesen Tagen eingeteilt, und deine Führungskraft konnte nicht per E-Mail informiert werden. Bitte ruf an.') : '') : ' Deine Führungskraft wurde informiert.'}` });
     setV({ ...v, halfDay: false, note: '' });
     router.refresh();
     onDone?.();

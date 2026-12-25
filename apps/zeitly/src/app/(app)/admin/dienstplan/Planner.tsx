@@ -1,10 +1,14 @@
 'use client';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import clsx from 'clsx';
 import { Copy, Euro, Plus, Send, Trash2, X } from 'lucide-react';
 import { Badge, Field, SeverityBadge, Spinner } from '@/components/ui';
-import { ABSENCE_LABELS, fmtDate, fmtH, placeLabel, WEEKDAYS_SHORT } from '@/lib/format';
+import { availabilityFor, availabilityOn, type Availability } from '@/domain/availability';
+import { AvailabilityEditor } from '@/components/AvailabilityEditor';
+import { Sheet } from '@/components/Sheet';
+import { Replacement } from './Replacement';
+import { ABSENCE_LABELS, availabilityText, fmtDate, fmtH, placeLabel, WEEKDAYS_SHORT } from '@/lib/format';
 import { absenceOn, summarizeLaborPlan, type AbsenceLike } from '@/domain/budget';
 import { addDays } from '@/domain/time';
 import { PlaceSelect, usePlaces } from '@/components/places';
@@ -51,6 +55,10 @@ interface Props {
   templates: Template[];
   prevWeekCount: number;
   absences: AbsenceLike[];
+  /** when people can or cannot work, by person */
+  availability: Record<string, Availability[]>;
+  /** opens the search for a replacement of this shift, e.g. from a mail */
+  replace: string | null;
   /** amounts are only shown to admin/owner */
   canSeeCost: boolean;
   costs: Record<string, number | null>;
@@ -70,13 +78,18 @@ function net(s: { start: string; end: string; breakMinutes: number }): number {
   return Math.max(0, g - s.breakMinutes);
 }
 
-export function Planner({ monday, days, today, users, shifts, outdated, drafts, projects, templates, prevWeekCount, absences, canSeeCost, costs, budgetWeekly }: Props) {
+export function Planner({ monday, days, today, users, shifts, outdated, drafts, projects, templates, prevWeekCount, absences, availability, replace, canSeeCost, costs, budgetWeekly }: Props) {
   const router = useRouter();
   const places = usePlaces();
   const [editing, setEditing] = useState<(Partial<Shift> & { removed?: boolean }) | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string; retry?: () => void } | null>(null);
   const [checks, setChecks] = useState<Array<{ userId: string; userName: string; violations: Array<{ code: string; severity: 'error' | 'warn' | 'info'; date: string; message: string; legalRef: string }> }> | null>(null);
+  const [replacing, setReplacing] = useState<string | null>(replace);
+  useEffect(() => {
+    if (replace) setReplacing(replace);
+  }, [replace]);
+  const [wishesOf, setWishesOf] = useState<string | null>(null);
   const [newTpl, setNewTpl] = useState<Partial<Template> | null>(null);
   const totals = useMemo(() => Object.fromEntries(users.map((u) => [u.id, shifts.filter((s) => s.userId === u.id).reduce((a, s) => a + net(s), 0)])), [users, shifts]);
   const labor = useMemo(() => summarizeLaborPlan(shifts, costs, budgetWeekly), [shifts, costs, budgetWeekly]);
@@ -296,7 +309,9 @@ export function Planner({ monday, days, today, users, shifts, outdated, drafts, 
             {users.map((u) => (
               <tr key={u.id}>
                 <td>
-                  <div className="font-medium">{u.name}</div>
+                  <button className="font-medium text-left hover:underline" onClick={() => setWishesOf(u.id)} title="Verfügbarkeit ansehen und eintragen">
+                    {u.name}
+                  </button>
                   <div className="text-xs text-muted">
                     Vertrag {fmtH(u.weeklyMinutes)} {u.targetMode === 'plan' ? '· Soll aus Plan' : ''}
                   </div>
@@ -304,6 +319,8 @@ export function Planner({ monday, days, today, users, shifts, outdated, drafts, 
                 {days.map((d) => {
                   const cell = shifts.filter((s) => s.userId === u.id && s.date === d);
                   const abs = absenceOn(absences, u.id, d);
+                  const wishes = availabilityOn(availability[u.id] ?? [], d);
+                  const blocked = cell.some((x) => availabilityFor(availability[u.id] ?? [], x).no.length > 0);
                   const old = outdated.filter((s) => s.userId === u.id && s.date === d);
                   return (
                     <td key={d} className={clsx('align-top p-1', d < today && 'bg-gray-50/60', abs && 'bg-sky-50/70')}>
@@ -315,6 +332,12 @@ export function Planner({ monday, days, today, users, shifts, outdated, drafts, 
                             {abs.status === 'requested' ? ' · beantragt' : ''}
                           </div>
                         )}
+                        {wishes.map((a) => (
+                          <div key={a.id} data-testid="plan-wish" title={availabilityText(a)} className={clsx('rounded-lg px-2 py-0.5 text-xs border border-dashed', a.kind === 'no' ? 'bg-gray-100 border-gray-300 text-gray-700' : 'bg-emerald-50 border-emerald-300 text-emerald-800', a.kind === 'no' && blocked && 'ring-2 ring-amber-400')}>
+                            {a.kind === 'no' ? 'kann nicht' : 'gern'}
+                            {a.start && a.end ? ` ${a.start}–${a.end}` : a.start ? ` ab ${a.start}` : a.end ? ` bis ${a.end}` : ''}
+                          </div>
+                        ))}
                         {cell.map((s) => (
                           <button key={s.id} onClick={() => setEditing(s)} className={clsx('w-full text-left rounded-lg px-2 py-1 text-xs border', s.status === 'published' ? 'bg-brand-soft border-brand/30 text-brand' : 'bg-amber-50 border-amber-200 text-amber-900')}>
                             <div className="font-semibold tabular-nums">
@@ -352,7 +375,7 @@ export function Planner({ monday, days, today, users, shifts, outdated, drafts, 
         </table>
       </div>
       <p className="text-xs text-muted">
-        <Euro className="w-3 h-3 inline" /> Kosten und Budget sehen nur Admin und Inhaber, der Kostensatz steht in den Stammdaten der Person. Abwesenheiten erscheinen blau im Plan. <Badge tone="amber">Entwurf</Badge> nur für Vorgesetzte sichtbar · <Badge tone="brand">veröffentlicht</Badge> Mitarbeiter:innen sehen den Plan in der App und per Mail · ✓ als Ist übernommen. Vor dem Veröffentlichen prüft Fairhours 12 h/60 h, Pausen, 11 h Ruhezeit und Wochenendruhe (AZG §§ 9, 11, 12; ARG § 3).
+        <Euro className="w-3 h-3 inline" /> Kosten und Budget sehen nur Admin und Inhaber, der Kostensatz steht in den Stammdaten der Person. Abwesenheiten erscheinen blau im Plan, Verfügbarkeiten strichliert. Ein Klick auf den Namen zeigt sie und trägt neue ein. <Badge tone="amber">Entwurf</Badge> nur für Vorgesetzte sichtbar · <Badge tone="brand">veröffentlicht</Badge> Mitarbeiter:innen sehen den Plan in der App und per Mail · ✓ als Ist übernommen. Vor dem Veröffentlichen prüft Fairhours 12 h/60 h, Pausen, 11 h Ruhezeit und Wochenendruhe (AZG §§ 9, 11, 12; ARG § 3).
       </p>
 
       {editing && (
@@ -407,6 +430,18 @@ export function Planner({ monday, days, today, users, shifts, outdated, drafts, 
                 <input className="input" value={editing.note ?? ''} onChange={(e) => setEditing({ ...editing, note: e.target.value })} placeholder="optional, z. B. Messe Wien" />
               </Field>
               <p className="text-xs text-muted">Netto {fmtH(net({ start: editing.start ?? '00:00', end: editing.end ?? '00:00', breakMinutes: Number(editing.breakMinutes ?? 0) }))} · {editing.removed || editing.changed || editing.status === 'published' ? 'Änderungen sieht die Person erst, wenn die Woche wieder veröffentlicht wird.' : 'Nach dem Speichern ist die Schicht ein Entwurf, bis die Woche veröffentlicht wird.'}</p>
+              {editing.id && !editing.removed && !editing.adopted && (editing.date ?? '') >= addDays(today, -1) && (
+                <button
+                  className="btn-secondary w-full"
+                  onClick={() => {
+                    setReplacing(editing.id!);
+                    setEditing(null);
+                  }}
+                  disabled={busy !== null}
+                >
+                  Ersatz finden
+                </button>
+              )}
               <div className="flex gap-2">
                 <button className="btn-primary flex-1" onClick={save} disabled={busy !== null}>
                   {busy === 'upsert' ? <Spinner /> : editing.removed ? 'Wieder aufnehmen' : 'Speichern'}
@@ -420,6 +455,26 @@ export function Planner({ monday, days, today, users, shifts, outdated, drafts, 
             </div>
           </div>
         </div>
+      )}
+
+      {replacing && (
+        <Replacement
+          key={replacing}
+          shiftId={replacing}
+          onClose={(done) => {
+            setReplacing(null);
+            if (done) setMsg({ ok: true, text: done });
+            // a reload must not open it again
+            if (replace) router.replace(`/admin/dienstplan?w=${monday}`, { scroll: false });
+          }}
+        />
+      )}
+
+      {wishesOf && (
+        <Sheet title={`Verfügbarkeit von ${users.find((u) => u.id === wishesOf)?.name}`} onClose={() => setWishesOf(null)}>
+          <AvailabilityEditor items={availability[wishesOf] ?? []} today={today} userId={wishesOf} />
+          <p className="text-xs text-muted mt-3">Hier steht, was in dieser Woche gilt. Wer die App verwendet, trägt es unter „Verfügbarkeit“ selbst ein.</p>
+        </Sheet>
       )}
 
       {newTpl && (

@@ -22,6 +22,7 @@ export default function DatenschutzPage() {
         <li>Personalfragebogen, wenn Ihr Arbeitgeber ihn nutzt: Geburtsdatum und -ort, Staatsbürgerschaft, Familienstand, Adresse und Kontakt, Notfallkontakt, Sozialversicherungsnummer, Bankverbindung, Angaben für Lohnsteuer und Familienbonus, dazu hochgeladene Dokumente (z. B. Ausweis, e-card, Meldezettel, Aufenthaltstitel, Bankkarte).</li>
         <li>Gemeinsame Stempeluhr am Tablet, wenn Ihr Arbeitgeber sie nutzt: Ihr Name in der Namensliste am Gerät und eine PIN, die nur verschlüsselt gespeichert wird. Ihre Stempelungen, die Buchungen der letzten sieben Tage und Ihre nächsten Schichten erscheinen erst nach Eingabe der PIN. Fingerabdruck, Gesicht oder andere biometrische Merkmale werden nicht verwendet.</li>
         <li>Abwesenheiten: Urlaub, Zeitausgleich, Krankenstand (nur Tatsache und Dauer, keine Diagnose), Pflegefreistellung, Sonderurlaub, Fortbildung, unbezahlte Zeiten.</li>
+        <li>Dienstplan, wenn Ihr Arbeitgeber ihn nutzt: Ihre geplanten Schichten, von Ihnen oder Ihrer Führungskraft eingetragene Verfügbarkeiten (wann Sie nicht können oder gern arbeiten, ohne Angabe von Gründen) und Anfragen, ob Sie einspringen, mit Ihrer Antwort.</li>
         <li>Monatsabschluss-Bestätigungen (Zeitpunkt, IP-Adresse), Anmeldeprotokoll (Zeitpunkt, IP-Adresse, Browser), Änderungsprotokoll (wer hat wann was geändert).</li>
       </ul>
       <p>
@@ -32,6 +33,7 @@ export default function DatenschutzPage() {
         <li>Erfüllung der gesetzlichen Aufzeichnungspflicht und Einhaltung der Höchstgrenzen und Ruhezeiten (AZG §§ 9, 11, 12, 26; ARG) – Art. 6 Abs 1 lit c DSGVO.</li>
         <li>Entgeltabrechnung, Zeitkonto, Urlaubsverwaltung – Art. 6 Abs 1 lit b und c DSGVO (Arbeitsvertrag, § 76 EStG, UrlG).</li>
         <li>Krankenstand als Abwesenheitsgrund – Art. 9 Abs 2 lit b DSGVO iVm arbeitsrechtlichen Pflichten.</li>
+        <li>Dienstplanung und Suche nach Ersatz – Art. 6 Abs 1 lit b und f DSGVO (Arbeitsvertrag, berechtigtes Interesse an einem verlässlichen Betrieb).</li>
         <li>Projekt- und Kostenstellenauswertung, IT-Sicherheit, Nachvollziehbarkeit von Änderungen – Art. 6 Abs 1 lit f DSGVO (berechtigtes Interesse).</li>
       </ul>
       <h2>Wer Ihre Daten sieht</h2>
@@ -79,6 +81,7 @@ export default function DatenschutzPage() {
       <ul>
         <li>Arbeitszeitaufzeichnungen und Abrechnungsgrundlagen: 7 Jahre (§ 132 BAO), danach Löschung bzw. Anonymisierung.</li>
         {signupOpen() && <li>Registrierung einer Firma (Firmenname, Name, E-Mail-Adresse, Internetadresse des Anschlusses): 7 Tage. Mit dem Code aus der E-Mail werden daraus das Firmenkonto und der Zugang der Inhaber:in.</li>}
+        <li>Verfügbarkeiten: bis Sie sie entfernen, sonst 30 Tage nach dem letzten Tag, für den sie gelten. Anfragen zum Einspringen: 90 Tage.</li>
         <li>Anmeldecodes: 24 Stunden. Anmeldeprotokoll: 90 Tage. Sitzungen: 30 Tage nach letzter Nutzung.</li>
         <li>Änderungsprotokoll: solange die zugehörigen Daten gespeichert sind. Backups: 30 Tage (verschlüsselt, EU).</li>
       </ul>

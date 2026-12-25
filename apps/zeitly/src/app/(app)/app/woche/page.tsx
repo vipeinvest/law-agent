@@ -11,6 +11,7 @@ import { PageHeader, Stat } from '@/components/ui';
 import { DayList } from '@/components/DayList';
 import { PlanAdopt } from '@/components/PlanAdopt';
 import { correctionView, listCorrections } from '@/lib/correction-store';
+import { usesRoster } from '@/lib/availability';
 import { planForDays } from '@/lib/roster';
 import { PlacesProvider } from '@/components/places';
 import { orgPlaces } from '@/lib/places';
@@ -89,6 +90,14 @@ export default async function WeekPage({ searchParams }: { searchParams: { d?: s
       <PlacesProvider places={orgPlaces(s.org)}>
         <DayList days={days} projects={projects} recordMode={employment.recordMode} timeZone={tz} lockedMonths={lockedMonths} today={today} plan={plan} ask corrections={corrections} />
       </PlacesProvider>
+      {monday >= weekStart(today) && (await usesRoster(db, s.org.id)) && (
+        <p className="text-sm text-muted mt-4">
+          Du kannst an einem Tag nicht oder arbeitest gern?{' '}
+          <Link href="/app/verfuegbarkeit" className="underline">
+            Verfügbarkeit eintragen
+          </Link>
+        </p>
+      )}
     </div>
   );
 }

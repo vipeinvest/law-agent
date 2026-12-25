@@ -150,6 +150,10 @@ export async function seedDemo(db: Db): Promise<void> {
       }
     }
     await c.query(`update zt_users set employment = employment || '{"targetMode":"plan","autoAdoptPlan":true}'::jsonb where id = $1`, [users['sarah.mayer@steinerfood.com']]);
+    // wishes, and a shift next Saturday whose person is at a course: somebody has to stand in
+    await c.query(`insert into zt_shifts (org_id, user_id, date, start_time, end_time, break_minutes, location, note, status, created_by) values ($1,$2,$3,'08:00','12:00',0,'field','Wochenmarkt','published',$4)`, [org, users['tobias.kern@steinerfood.com'], addDays(monday, 12), users['nina.hofer@steinerfood.com']]);
+    await c.query(`insert into zt_availability (org_id, user_id, kind, weekday, time_from) values ($1,$2,'no',5,'13:00'), ($1,$3,'yes',6,null)`, [org, users['lukas.brandstaetter@steinerfood.com'], users['sarah.mayer@steinerfood.com']]);
+    await c.query(`insert into zt_absences (org_id, user_id, date_from, date_to, type, status, decided_by, decided_at) values ($1,$2,$3,$3,'training','approved',$4,now())`, [org, users['tobias.kern@steinerfood.com'], addDays(monday, 12), users['nina.hofer@steinerfood.com']]);
     // running timer for Manuela
     await c.query(`insert into zt_timers (user_id, org_id, started_at, type, location, project_id, note) values ($1,$2, now() - interval '2 hours 17 minutes', 'work', 'remote', $3, 'Angebote LEH Q1')`, [users['m.behr@steinerfood.com'], org, projects['VERTRIEB']]);
 

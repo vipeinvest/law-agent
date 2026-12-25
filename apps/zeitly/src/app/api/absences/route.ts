@@ -4,8 +4,9 @@ import { absenceSchema, createAbsence } from '@/lib/absences';
 import { apiSession, clientIp } from '@/lib/auth';
 import { fail, handler, json, parseBody, unauthorized } from '@/lib/api';
 import { listAbsences } from '@/lib/repo';
-import { assertCanManage } from '@/lib/team';
+import { assertCanManage, managersOf } from '@/lib/team';
 import { absenceLength, vacationYear } from '@/lib/vacation';
+import { reportUnfilled } from '@/lib/replacement';
 import { toISODate } from '@/domain/time';
 import { sendMail, layout, escapeHtml } from '@/lib/mail';
 import { ABSENCE_LABELS, fmtDate, fmtDays } from '@/lib/format';
@@ -39,13 +40,13 @@ export const POST = handler(async (req) => {
   const row = await createAbsence(db, s, actor, userId, b, status);
   const days = await absenceLength(db, s.org, person, row);
   const left = b.type === 'vacation' ? (await vacationYear(db, s.org, person, Number(b.dateFrom.slice(0, 4)), toISODate(new Date(), s.org.time_zone))).left : null;
+  if (status === 'approved' && !byManager && !b.halfDay) {
+    const { count, told } = await reportUnfilled(db, s, b.dateFrom, b.dateTo);
+    if (count) return json({ absence: row, days, left, unfilled: count, told }, { status: 201 });
+  }
   if (status === 'requested') {
     // notify manager/admins
-    const { rows } = await db.query<{ email: string; name: string }>(
-      `select email, name from zt_users where org_id = $1 and active and deleted_at is null and (id = $2 or (role in ('admin','owner') and $2 is null)) limit 5`,
-      [s.org.id, s.user.manager_id],
-    );
-    for (const m of rows) {
+    for (const m of await managersOf(db, person)) {
       const text = `${s.user.name} beantragt ${ABSENCE_LABELS[b.type]} von ${fmtDate(b.dateFrom)} bis ${fmtDate(b.dateTo)}${b.halfDay ? ' (halber Tag)' : ` (${fmtDays(days)})`}.${b.note ? `\nNotiz: ${b.note}` : ''}\n\nFreigeben: ${env.appUrl}/admin/freigaben`;
       await sendMail({ to: m.email, subject: `Antrag: ${ABSENCE_LABELS[b.type]} ${s.user.name}`, text, html: layout('Neuer Abwesenheitsantrag', `<p>${escapeHtml(text).replace(/\n/g, '<br>')}</p>`, { name: s.org.name, color: (s.org.theme as { primary?: string })?.primary }), template: 'absence_request', orgId: s.org.id });
     }

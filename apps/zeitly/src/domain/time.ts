@@ -29,11 +29,29 @@ export interface ZonedParts {
   second: number;
 }
 
+/** Clocks are only ever put forward or back on a quarter of an hour, so the offset is the same within one. */
+const QUARTER = 900_000;
+const offsets = new Map<string, Map<number, number>>();
+/** Difference to UTC in ms. Asking Intl is slow and a month needs it hundreds of times, hence the memory. */
+function offsetAt(ms: number, timeZone: string): number {
+  let known = offsets.get(timeZone);
+  if (!known) offsets.set(timeZone, (known = new Map()));
+  const quarter = Math.floor(ms / QUARTER);
+  let offset = known.get(quarter);
+  if (offset === undefined) {
+    const parts = dtf(timeZone).formatToParts(new Date(quarter * QUARTER));
+    const get = (t: string) => Number(parts.find((p) => p.type === t)?.value ?? '0');
+    offset = Date.UTC(get('year'), get('month') - 1, get('day'), get('hour'), get('minute'), get('second')) - quarter * QUARTER;
+    if (known.size >= 50_000) known.clear();
+    known.set(quarter, offset);
+  }
+  return offset;
+}
+
 export function zonedParts(instant: Date | ISOInstant, timeZone: string): ZonedParts {
-  const d = typeof instant === 'string' ? new Date(instant) : instant;
-  const parts = dtf(timeZone).formatToParts(d);
-  const get = (t: string) => Number(parts.find((p) => p.type === t)?.value ?? '0');
-  return { year: get('year'), month: get('month'), day: get('day'), hour: get('hour'), minute: get('minute'), second: get('second') };
+  const ms = new Date(instant).getTime();
+  const d = new Date(ms + offsetAt(ms, timeZone));
+  return { year: d.getUTCFullYear(), month: d.getUTCMonth() + 1, day: d.getUTCDate(), hour: d.getUTCHours(), minute: d.getUTCMinutes(), second: d.getUTCSeconds() };
 }
 
 export function pad2(n: number): string {

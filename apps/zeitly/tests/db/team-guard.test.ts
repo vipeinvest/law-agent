@@ -16,6 +16,8 @@ const API = path.resolve(__dirname, '../../src/app/api');
 const ROUTES: Record<string, 'person' | 'week' | 'export' | 'admin' | 'self' | 'public' | 'key'> = {
   'absences/[id]': 'person',
   absences: 'person',
+  availability: 'person',
+  'shift-offers/[id]': 'self',
   'admin/apikeys': 'admin',
   'admin/import': 'admin',
   'admin/onboarding': 'admin',
@@ -70,10 +72,11 @@ const load = (route: string) => import(/* @vite-ignore */ path.join(API, route, 
 
 let b: Bench;
 let owner: string, nina: string, max: string, lukas: string, manuela: string, payroll: string;
-let entryOf: Record<string, string>, requestOf: Record<string, string>, shiftOf: Record<string, string>, correctionOf: Record<string, string>;
-let other: { org: string; user: string; project: string; entry: string; request: string; shift: string; correction: string };
+let wishOf: Record<string, string>, entryOf: Record<string, string>, requestOf: Record<string, string>, shiftOf: Record<string, string>, correctionOf: Record<string, string>;
+let other: { org: string; user: string; project: string; entry: string; request: string; shift: string; correction: string; wish: string };
 let addCorrection: (org: string, user: string) => Promise<string>;
 const DAY = '2026-11-10';
+const addWish = async (org: string, user: string) => (await b.db.query<{ id: string }>(`insert into zt_availability (org_id, user_id, kind, weekday) values ($1,$2,'no',3) returning id`, [org, user])).rows[0].id;
 
 beforeAll(async () => {
   b = await createBench();
@@ -96,19 +99,21 @@ beforeAll(async () => {
     request: await one(`insert into zt_absences (org_id, user_id, date_from, date_to, type) values ($1,$2,$3,$3,'vacation') returning id`, [org, user, DAY]),
     shift: await one(`insert into zt_shifts (org_id, user_id, date, start_time, end_time) values ($1,$2,'2027-01-11','09:00','13:00') returning id`, [org, user]),
     correction: await addCorrection(org, user),
+    wish: await addWish(org, user),
   };
 });
 afterAll(async () => {
   await b.close();
 });
 beforeEach(async () => {
-  for (const t of ['zt_corrections', 'zt_payroll_reports', 'zt_shifts', 'zt_periods', 'zt_mail_log', 'zt_timers', 'zt_time_entries', 'zt_absences']) await b.db.query(`delete from ${t} where org_id = $1`, [b.orgId]);
-  [entryOf, requestOf, shiftOf, correctionOf] = [{}, {}, {}, {}];
+  for (const t of ['zt_availability', 'zt_corrections', 'zt_payroll_reports', 'zt_shifts', 'zt_periods', 'zt_mail_log', 'zt_timers', 'zt_time_entries', 'zt_absences']) await b.db.query(`delete from ${t} where org_id = $1`, [b.orgId]);
+  [wishOf, entryOf, requestOf, shiftOf, correctionOf] = [{}, {}, {}, {}, {}];
   for (const u of [lukas, manuela, owner]) {
     entryOf[u] = await b.entry(u, DAY, '08:00', '16:00', 30);
     requestOf[u] = (await b.db.query<{ id: string }>(`insert into zt_absences (org_id, user_id, date_from, date_to, type) values ($1,$2,'2026-12-21','2026-12-21','vacation') returning id`, [b.orgId, u])).rows[0].id;
     shiftOf[u] = (await b.db.query<{ id: string }>(`insert into zt_shifts (org_id, user_id, date, start_time, end_time) values ($1,$2,'2027-01-11','09:00','13:00') returning id`, [b.orgId, u])).rows[0].id;
     correctionOf[u] = await addCorrection(b.orgId, u);
+    wishOf[u] = await addWish(b.orgId, u);
   }
 });
 
@@ -118,7 +123,7 @@ const clocks = () => b.db.query(`insert into zt_timers (user_id, org_id, started
 /** Everything that can change, to show that a refused call left no trace. */
 async function state(): Promise<string> {
   const out: unknown[] = [];
-  for (const t of ['zt_corrections', 'zt_payroll_reports', 'zt_time_entries', 'zt_absences', 'zt_periods', 'zt_shifts', 'zt_users', 'zt_timers', 'zt_mail_log', 'zt_pins']) out.push((await b.db.query(`select * from ${t} order by 1`)).rows);
+  for (const t of ['zt_availability', 'zt_shift_offers', 'zt_corrections', 'zt_payroll_reports', 'zt_time_entries', 'zt_absences', 'zt_periods', 'zt_shifts', 'zt_users', 'zt_timers', 'zt_mail_log', 'zt_pins']) out.push((await b.db.query(`select * from ${t} order by 1`)).rows);
   return JSON.stringify(out);
 }
 const shift = (userId: string, more: object = {}) => ({ action: 'upsert', shift: { userId, date: '2027-01-12', start: '08:00', end: '12:00', breakMinutes: 0, ...more } });
@@ -157,6 +162,10 @@ const CALLS: Call[] = [
   { name: 'plan a shift', route: 'admin/shifts', method: 'POST', body: (u) => shift(u) },
   { name: 'change a shift', route: 'admin/shifts', method: 'POST', body: (u) => shift(lukas, { id: shiftOf[u] ?? other.shift }) },
   { name: 'hand a shift over', route: 'admin/shifts', method: 'POST', body: (u) => shift(u, { id: shiftOf[lukas] }) },
+  { name: 'enter when somebody cannot work', route: 'availability', method: 'POST', body: (u) => ({ userId: u, kind: 'no', weekday: 1, from: null, to: null, start: null, end: null }) },
+  { name: 'remove such an entry', route: 'availability', method: 'DELETE', body: (u) => ({ id: wishOf[u] ?? other.wish }) },
+  { name: 'look for a replacement', route: 'admin/shifts', method: 'POST', body: (u) => ({ action: 'candidates', id: shiftOf[u] ?? other.shift }) },
+  { name: 'end the questions about a shift', route: 'admin/shifts', method: 'POST', body: (u) => ({ action: 'unask', id: shiftOf[u] ?? other.shift }) },
   { name: 'delete a shift', route: 'admin/shifts', method: 'POST', body: (u) => ({ action: 'delete', id: shiftOf[u] ?? other.shift }) },
 ];
 async function run(c: Call, as: string, target: string) {

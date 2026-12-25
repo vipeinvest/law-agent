@@ -3,7 +3,8 @@ import { getDb } from '@/db/client';
 import { hasRole, requireSession } from '@/lib/auth';
 import { evaluateOrgMonth } from '@/lib/export/common';
 import { isLockedStatus, visibleUsers } from '@/lib/repo';
-import { toISODate } from '@/domain/time';
+import { toISODate, weekStart } from '@/domain/time';
+import { unfilledShifts } from '@/lib/replacement';
 import { fmtDate, fmtDateTime, fmtH, fmtMonth, fmtTime, placeLabel, PERIOD_LABELS } from '@/lib/format';
 import { Badge, Card, PageHeader, Stat } from '@/components/ui';
 import { monthDue, prevMonth } from '@/lib/period';
@@ -38,6 +39,7 @@ export default async function AdminHome({ searchParams }: { searchParams: { m?: 
   const board = isCurrent ? await todayBoard(db, s.org, data.employees, timers, requests) : [];
   // a submitted month is the manager's turn, on the page "Freigaben"
   const gaps = data.employees.filter((e) => !isLockedStatus(e.period?.status)).map((e) => ({ user: e.user, days: missingOf(e, requests, timers.find((t) => t.user_id === e.user.id)) })).filter((g) => g.days.length);
+  const unfilled = isCurrent && canAct ? await unfilledShifts(db, s) : [];
   const [py, pm] = prevMonth(year, month);
   const [ny, nm] = month === 12 ? [year + 1, 1] : [year, month + 1];
   const totals = data.employees.reduce((a, e) => ({ worked: a.worked + e.summary.workedMinutes, target: a.target + e.summary.targetMinutes, ot: a.ot + e.summary.overtimeMinutes, errors: a.errors + e.summary.errorCount }), { worked: 0, target: 0, ot: 0, errors: 0 });
@@ -58,6 +60,28 @@ export default async function AdminHome({ searchParams }: { searchParams: { m?: 
       </div>
 
       {isCurrent && board.length > 0 && <Today rows={board} timeZone={tz} />}
+
+      {unfilled.length > 0 && (
+        <Card title="Schichten ohne Besetzung" className="mb-4">
+          <ul className="divide-y divide-line text-sm" data-testid="unfilled">
+            {unfilled.map((x) => (
+              <li key={x.id} className="py-2 flex flex-wrap items-center justify-between gap-2">
+                <span className="min-w-0">
+                  <span className="font-medium">
+                    {fmtDate(x.date, { weekday: true, year: false })} {x.start}–{x.end}
+                  </span>{' '}
+                  <span className="text-muted">
+                    · {placeLabel(x.location)} · {x.person} ({x.away}){x.asked > 0 && ` · ${x.asked} gefragt${x.declined ? `, ${x.declined} abgesagt` : ''}`}
+                  </span>
+                </span>
+                <Link href={`/admin/dienstplan?w=${weekStart(x.date)}&ersatz=${x.id}`} className="btn-secondary btn-sm">
+                  Ersatz finden
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
 
       {forgotten.length + gaps.length > 0 && (
         <Card title="Zu klären" className="mb-4">

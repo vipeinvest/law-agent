@@ -1,4 +1,6 @@
+import Link from 'next/link';
 import { getDb } from '@/db/client';
+import { usesRoster } from '@/lib/availability';
 import { requireSession } from '@/lib/auth';
 import { correctionView, listCorrections } from '@/lib/correction-store';
 import { removalOf } from '@/lib/corrections';
@@ -28,7 +30,17 @@ export default async function AbsencesPage({ searchParams }: { searchParams: { v
   const asked = (await listCorrections(db, s.org.id, [s.user.id])).filter((c) => c.action.startsWith('absence') && (c.status === 'open' || (c.status !== 'withdrawn' && c.decided_at! >= addDays(today, -30)))).map((c) => correctionView(c, s.user.id, tz));
   return (
     <div>
-      <PageHeader title="Abwesenheiten" subtitle="Urlaub beantragen, Krankenstand melden, Zeitausgleich nehmen" />
+      <PageHeader
+        title="Abwesenheiten"
+        subtitle="Urlaub beantragen, Krankenstand melden, Zeitausgleich nehmen"
+        action={
+          (await usesRoster(db, s.org.id)) && (
+            <Link href="/app/verfuegbarkeit" className="btn-ghost btn-sm border border-line">
+              Verfügbarkeit
+            </Link>
+          )
+        }
+      />
       <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 sm:gap-3 mb-4">
         <div className="col-span-2 sm:col-span-1 grid">
           <Stat label="Urlaub offen" value={fmtDays(vacation.left)} hint={`${ofDays(vacation.available)} ${year}`} tone={vacation.left < 0 ? 'warn' : 'default'} />

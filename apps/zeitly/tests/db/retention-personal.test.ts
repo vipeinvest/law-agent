@@ -14,7 +14,7 @@ let owner: string;
 const YEAR = new Date().getUTCFullYear();
 const OLD = YEAR - 10; // before the cut-off
 const KEPT = YEAR - 5; // inside the 7 years
-const PERSONAL_TABLES = ['zt_files', 'zt_employee_profiles', 'zt_onboarding', 'zt_timers', 'zt_sessions'];
+const PERSONAL_TABLES = ['zt_files', 'zt_employee_profiles', 'zt_onboarding', 'zt_timers', 'zt_sessions', 'zt_availability'];
 
 beforeAll(async () => {
   db = await openTestDb();
@@ -37,6 +37,7 @@ async function person(email: string, name: string, opts: { active?: boolean; end
   await db.query(`insert into zt_timers (user_id, org_id, started_at, note) values ($1,$2, now(), 'privat')`, [id, org]);
   await db.query(`insert into zt_sessions (user_id, token_hash, expires_at, ip) values ($1,$2, now() + interval '1 day', '81.10.1.1')`, [id, `s-${id}`]);
   await db.query(`insert into zt_mail_log (org_id, to_email, template, subject, status) values ($1,$2,'invite','Einladung','sent')`, [org, email]);
+  await db.query(`insert into zt_availability (org_id, user_id, kind, weekday) values ($1,$2,'no',1)`, [org, id]);
   for (const y of [OLD, KEPT]) {
     await db.query(`insert into zt_time_entries (org_id, user_id, date, duration_minutes, note) values ($1,$2,$3,480,'Arzttermin')`, [org, id, `${y}-03-02`]);
     await db.query(`insert into zt_absences (org_id, user_id, date_from, date_to, type, note) values ($1,$2,$3,$3,'vacation','Hochzeit')`, [org, id, `${y}-03-03`]);

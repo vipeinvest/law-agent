@@ -17,7 +17,7 @@ import { PlacesProvider } from '@/components/places';
 
 export const dynamic = 'force-dynamic';
 
-export default async function RosterPage({ searchParams }: { searchParams: { w?: string } }) {
+export default async function RosterPage({ searchParams }: { searchParams: { w?: string; ersatz?: string } }) {
   const s = await requireSession('manager');
   const db = await getDb();
   const today = toISODate(new Date(), s.org.time_zone);
@@ -56,6 +56,7 @@ export default async function RosterPage({ searchParams }: { searchParams: { w?:
       />
       <PlacesProvider places={orgPlaces(s.org)}>
         <Planner
+          key={monday}
           monday={monday}
           days={plan.days}
           today={today}
@@ -67,6 +68,8 @@ export default async function RosterPage({ searchParams }: { searchParams: { w?:
           templates={templates.map((t) => ({ id: t.id, name: t.name, start: t.start_time, end: t.end_time, breakMinutes: t.break_minutes, location: startPlace(s.org, t.location), color: t.color }))}
           prevWeekCount={plan.prevWeekCount}
           absences={plan.absences.map((a) => ({ userId: a.user_id, from: a.date_from, to: a.date_to, type: a.type, status: a.status, halfDay: a.half_day }))}
+          availability={plan.availability}
+          replace={/^[0-9a-f-]{36}$/.test(searchParams.ersatz ?? '') ? searchParams.ersatz! : null}
           canSeeCost={canSeeCost}
           costs={canSeeCost ? Object.fromEntries(plan.users.map((u) => [u.id, Number((u.employment as { hourlyCost?: number | null })?.hourlyCost ?? 0) || null])) : {}}
           budgetWeekly={canSeeCost ? budgetWeekly : null}
