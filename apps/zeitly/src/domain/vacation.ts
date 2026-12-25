@@ -1,6 +1,6 @@
 import { contractOn, contractsBetween } from './contract';
-import { diffDays } from './time';
-import type { Employment, OrgRules } from './types';
+import { addDays, diffDays } from './time';
+import type { Employment, ISODate, OrgRules } from './types';
 
 const round = (n: number) => Math.round(n * 100) / 100;
 
@@ -17,6 +17,14 @@ export function entitlementOf(emp: Employment, year: number, rules: Pick<OrgRule
   const days = contractOn(emp, contractDay(emp, year)).vacationDaysPerYear;
   if (rules.firstYearVacation !== 'months' || !emp.startDate || emp.startDate < lateHire(year)) return days;
   return Math.ceil(round((days * (13 - Number(emp.startDate.slice(5, 7)))) / 12));
+}
+
+/** The working year that a day belongs to: it begins on the day somebody was hired. Without that day, the calendar year. */
+export function workingYear(emp: Pick<Employment, 'startDate'>, day: ISODate): { from: ISODate; to: ISODate } {
+  const begin = emp.startDate?.slice(5) ?? '01-01';
+  const year = Number(day.slice(0, 4)) - (day.slice(5) < begin ? 1 : 0);
+  const at = (y: number) => addDays(`${y}-${begin}`, 0); // 29 February is 1 March in other years
+  return { from: at(year), to: addDays(at(year + 1), -1) };
 }
 
 export interface VacationAtEnd {

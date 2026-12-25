@@ -25,6 +25,7 @@ const rulesSchema = z
     fixedBreakAgreement: z.boolean(),
     autoBreakDeduction: z.boolean(),
     travelCountsAsWork: z.boolean(),
+    oncallByQuarter: z.boolean(),
     extraHolidays: z.record(z.string().regex(/^\d{2}-\d{2}$/), z.number().min(0).max(1)),
     defaultWorkDays: z.array(z.number().int().min(1).max(7)),
     nightStart: clockTime,

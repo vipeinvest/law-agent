@@ -505,6 +505,21 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary {
     }
   }
 
+  // ---- on-call time: days in a month and weekly rests (told on the first day too many)
+  if (!emp.azgExempt) {
+    const oncall = ownEntries.filter((e) => e.type === 'oncall' && (e.endAt || e.durationMinutes) && e.date <= to);
+    const first = rules.oncallByQuarter ? `${addDays(from, -45).slice(0, 7)}-01` : from; // the month before last
+    const onDays = [...new Set(oncall.map((e) => e.date))].filter((d) => d >= first).sort();
+    const most = rules.oncallByQuarter ? 30 : 10;
+    const over = onDays.slice(most).find((d) => d >= from);
+    if (over) {
+      const message = rules.oncallByQuarter ? `Rufbereitschaft an ${onDays.length} Tagen in drei Monaten, erlaubt sind ${most}.` : `Rufbereitschaft an ${onDays.length} Tagen im Monat, erlaubt sind ${most}.`;
+      dayResults.get(over)!.violations.push(v('ONCALL_DAYS', 'warn', over, message, 'AZG § 20a Abs 1'));
+    }
+    const sundays = [...new Set(oncall.flatMap((e) => (e.startAt ? minutesByDay(e, Infinity, tz).map(([d]) => d) : [e.date])))].filter((d) => isoWeekday(d) === 7 && d >= from && d <= to).sort();
+    if (sundays[2]) dayResults.get(sundays[2])!.violations.push(v('ONCALL_REST', 'warn', sundays[2], `Rufbereitschaft in ${sundays.length} Wochenruhen des Monats, erlaubt sind 2.`, 'ARG § 6a'));
+  }
+
   // ---- aggregate month
   const days = ordered.filter((d) => compareISODate(d.date, from) >= 0 && compareISODate(d.date, to) <= 0);
   const monthWeeks = Array.from(weeks.values()).filter((w) => w.days.some((d) => compareISODate(d.date, from) >= 0 && compareISODate(d.date, to) <= 0));

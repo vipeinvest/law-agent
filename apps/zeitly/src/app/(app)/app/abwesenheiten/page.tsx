@@ -5,10 +5,10 @@ import { requireSession } from '@/lib/auth';
 import { correctionView, listCorrections } from '@/lib/correction-store';
 import { removalOf } from '@/lib/corrections';
 import { listAbsences } from '@/lib/repo';
-import { vacationYear } from '@/lib/vacation';
+import { careLeave, vacationYear } from '@/lib/vacation';
 import { addDays, toISODate } from '@/domain/time';
 import { getT } from '@/i18n/server';
-import { fmtDate, fmtDays, fmtNumber, ofDays, vacationParts } from '@/lib/format';
+import { fmtDate, fmtDays, fmtNumber, careLeaveText, ofDays, vacationParts } from '@/lib/format';
 import { Card, PageHeader, Stat } from '@/components/ui';
 import { CorrectionList } from '@/components/CorrectionList';
 import { AbsenceForm } from './AbsenceForm';
@@ -24,7 +24,7 @@ export default async function AbsencesPage({ searchParams }: { searchParams: { v
   const today = toISODate(new Date(), tz);
   const year = Number(today.slice(0, 4));
   const rows = await listAbsences(db, s.org.id, s.user.id, `${year - 1}-01-01`, addDays(today, 400));
-  const [vacation, next] = await Promise.all([vacationYear(db, s.org, s.user, year, today), vacationYear(db, s.org, s.user, year + 1, today)]);
+  const [vacation, next, care] = await Promise.all([vacationYear(db, s.org, s.user, year, today), vacationYear(db, s.org, s.user, year + 1, today), careLeave(db, s.org, s.user, today)]);
   const upcoming = rows.filter((r) => r.date_to >= today).sort((a, b) => (a.date_from < b.date_from ? -1 : 1));
   const past = rows.filter((r) => r.date_to < today).sort((a, b) => (a.date_from > b.date_from ? -1 : 1)).slice(0, 30);
   const day = (v?: string) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : undefined);
@@ -53,6 +53,7 @@ export default async function AbsencesPage({ searchParams }: { searchParams: { v
       </div>
       <div className="text-sm text-muted -mt-1 mb-4 space-y-1">
         {(vacation.start || !!vacation.carryOver || vacation.corrections !== 0) && <p data-testid="vacation-parts">{vacationParts(vacation, t)}</p>}
+        {care.days > 0 && <p data-testid="care-leave">{careLeaveText(care, t)}</p>}
         {next.ahead + next.requested > 0 && (
           <p>
             {next.carryOver ? t('Für {year} sind {planned} geplant, offen bleiben {left} {total} (mit {days} Übertrag aus {before}).', { ...coming, days: fmtDays(next.carryOver, t), before: year }) : t('Für {year} sind {planned} geplant, offen bleiben {left} {total}.', coming)}

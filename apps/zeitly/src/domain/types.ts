@@ -63,6 +63,8 @@ export interface OrgRules {
   autoBreakDeduction: boolean;
   /** Reisezeit zählt als Arbeitszeit (AZG § 20b) – Standard true, eigener Bucket im Export. */
   travelCountsAsWork: boolean;
+  /** Der Kollektivvertrag erlaubt Rufbereitschaft an 30 Tagen in drei Monaten statt an 10 Tagen im Monat (AZG § 20a Abs 1). */
+  oncallByQuarter: boolean;
   /** Zusätzliche betriebliche Feiertage/Halbtage, MM-DD → Faktor (1 = frei, 0.5 = halber Tag). */
   extraHolidays: Record<string, number>;
   /** Standard-Arbeitstage ISO (1 = Mo … 7 = So). */
@@ -92,6 +94,7 @@ export const DEFAULT_RULES: OrgRules = {
   fixedBreakAgreement: false,
   autoBreakDeduction: false,
   travelCountsAsWork: true,
+  oncallByQuarter: false,
   extraHolidays: { '12-24': 0.5, '12-31': 0.5 },
   defaultWorkDays: [1, 2, 3, 4, 5],
   firstYearVacation: 'full',
@@ -199,6 +202,8 @@ export type ViolationCode =
   | 'WEEKLY_MAX_EXCEEDED'
   | 'AVG_17W_EXCEEDED'
   | 'WEEKEND_REST_SHORT'
+  | 'ONCALL_DAYS'
+  | 'ONCALL_REST'
   | 'SUNDAY_WORK'
   | 'HOLIDAY_WORK'
   | 'NIGHT_WORK'

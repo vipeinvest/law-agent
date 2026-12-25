@@ -169,6 +169,10 @@ export function SettingsForm({ org, rules, theme, codes, defaultCodes, loginUrl 
               <input type="checkbox" className="mt-1" checked={r.travelCountsAsWork} onChange={(e) => setR({ ...r, travelCountsAsWork: e.target.checked })} />
               <span>Reisezeit zählt als Arbeitszeit (AZG § 20b) – eigener Bucket im Export bleibt erhalten.</span>
             </label>
+            <label className="flex items-start gap-2">
+              <input type="checkbox" className="mt-1" checked={r.oncallByQuarter} onChange={(e) => setR({ ...r, oncallByQuarter: e.target.checked })} />
+              <span>Der Kollektivvertrag erlaubt Rufbereitschaft an 30 Tagen in drei Monaten (AZG § 20a). Sonst warnt Fairhours ab dem 11. Tag im Monat.</span>
+            </label>
             <div className="flex flex-wrap gap-4 pt-1">
               <label className="flex items-center gap-2">
                 24.12. <input type="checkbox" checked={(r.extraHolidays['12-24'] ?? 0) > 0} onChange={(e) => setR({ ...r, extraHolidays: { ...r.extraHolidays, '12-24': e.target.checked ? 0.5 : 0 } })} /> halber Tag frei

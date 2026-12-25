@@ -85,6 +85,12 @@ export function vacationParts(v: { year: number; start: { date: string; days: nu
 /** "von 25 Tagen", "von 1 Tag" */
 export const ofDays = (n: number, t: Translate = de) => (n === 1 || n === 0.5 ? t('von {days}', { days: fmtDays(n, t) }) : t('von {n} Tagen', { n: fmtNumber(n) }));
 
+/** Care leave of a working year, with what applies once the first week is used up. */
+export function careLeaveText(c: { from: string; days: number; week: number }, t: Translate = de): string {
+  const used = t('Pflegefreistellung im Arbeitsjahr ab {date}: {days} {total}.', { date: fmtDate(c.from), days: fmtNumber(c.days), total: ofDays(c.week, t) });
+  return c.days < c.week ? used : `${used} ${t('Eine weitere Woche gibt es nur, wenn ein Kind unter 12 Jahren neuerlich krank wird (§ 16 UrlG).')}`;
+}
+
 export const ABSENCE_LABELS: Record<string, string> = {
   vacation: tk('Urlaub'),
   sick: tk('Krankenstand'),

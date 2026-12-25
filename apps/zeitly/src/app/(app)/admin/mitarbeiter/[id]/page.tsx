@@ -10,7 +10,7 @@ import { canCountersign, countersignedAt, needsCountersign } from '@/lib/counter
 import { submittedLabel } from '@/lib/export/common';
 import { userEmployment } from '@/lib/org';
 import { toISODate } from '@/domain/time';
-import { fmtDate, fmtDateTime, fmtH, fmtMonth, PERIOD_LABELS } from '@/lib/format';
+import { careLeaveText, fmtDate, fmtDateTime, fmtH, fmtMonth, PERIOD_LABELS } from '@/lib/format';
 import { Badge, Card, PageHeader, SeverityBadge, Stat } from '@/components/ui';
 import { CorrectionList } from '@/components/CorrectionList';
 import { DayList } from '@/components/DayList';
@@ -25,7 +25,7 @@ import { correctionView, listCorrections } from '@/lib/correction-store';
 import { removalOf } from '@/lib/corrections';
 import { trialOf } from '@/lib/trial';
 import { listDepartments } from '@/lib/departments';
-import { listVacationBookings, vacationTable } from '@/lib/vacation';
+import { careLeave, listVacationBookings, vacationTable } from '@/lib/vacation';
 import { loadOnboardingForAdmin } from '@/lib/onboarding';
 import { usesClock } from '@/lib/repo';
 import { listTablets, pinSince } from '@/lib/tablet';
@@ -68,6 +68,7 @@ export default async function EmployeeDetail({ params, searchParams }: { params:
   const since = atTablet ? await pinSince(db, user.id) : null;
   const last = lastMonth(user);
   const [leaving] = last && (tab === 'urlaub' || (tab === 'zeiten' && last.year === year && last.month === month)) ? await leavingOf(db, s.org, [user], today) : [];
+  const care = tab === 'urlaub' ? await careLeave(db, s.org, user, today) : null;
   const nonInfo = summary.violations.filter((v) => v.severity !== 'info');
 
   return (
@@ -112,6 +113,11 @@ export default async function EmployeeDetail({ params, searchParams }: { params:
           {leaving && (
             <Card title={`Austritt am ${fmtDate(leaving.endDate)}`}>
               <LeavingFigures l={leaving} />
+            </Card>
+          )}
+          {care && care.days > 0 && (
+            <Card title="Pflegefreistellung">
+              <p className={`text-sm ${care.days > care.week ? 'text-amber-800' : 'text-muted'}`}>{careLeaveText(care)}</p>
             </Card>
           )}
           <VacationAccount firstYear={rules.firstYearVacation} userId={user.id} name={user.name} years={await vacationTable(db, s.org, user, today)} bookings={await listVacationBookings(db, s.org.id, [user.id])} canEdit={canEditMaster && !(trialOf(s.org)?.over)} today={today} />
