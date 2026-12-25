@@ -11,7 +11,8 @@ const BY: Record<NonNullable<PageGuess['by']>, string> = { sv: 'SV-Nummer', numb
 const WHOLE: Record<NonNullable<Proposal['files'][number]['whole']>, string> = {
   locked: 'Mit Kennwort geschützt: Die Datei geht unverändert an eine Person, sie braucht das Kennwort.',
   protected: 'Gegen Änderungen geschützt: Die Datei geht unverändert an eine Person. Zum Aufteilen bitte ohne Schutz speichern.',
-  fixed: 'Lässt sich nicht aufteilen und geht im Ganzen an eine Person. Zum Aufteilen bitte über „Drucken“ neu als PDF speichern.',
+  signed: 'Digital signiert: Die Datei geht unverändert an eine Person. Zum Aufteilen bitte über „Drucken“ neu als PDF speichern.',
+  fixed: 'Lässt sich nicht sicher aufteilen und wird nicht verteilt. Bitte öffnen, über „Drucken“ neu als PDF speichern und diese Datei hochladen.',
 };
 const SKIP = 'skip';
 const NO_ANSWER = 'Keine Antwort vom Server. Bitte Verbindung prüfen und nochmals versuchen.';
@@ -34,6 +35,10 @@ export function Distribute({ kinds, year, month, maxBytes }: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  /** After the files are read the focus goes to the new content, also for screen readers. */
+  const shown = useRef(false);
+  const main = useRef<HTMLButtonElement>(null);
+
   const data = { kind: v.kind, month: v.kind === 'other' ? null : `${v.year}-${String(v.kind === 'annual' ? 1 : v.month).padStart(2, '0')}`, label: v.kind === 'annual' ? '' : v.label };
 
   async function post(url: string, more: object): Promise<any> {
@@ -54,7 +59,7 @@ export function Distribute({ kinds, year, month, maxBytes }: Props) {
     try {
       const p: Proposal = await post('/api/documents/preview', {});
       setProposal(p);
-      setWho(p.files.map((f) => f.pages.map((g) => g.userId ?? '')));
+      setWho(p.files.map((f) => f.pages.map((g) => (f.whole === 'fixed' ? SKIP : g.userId ?? ''))));
     } catch (e) {
       setError((e as Error).message);
     }
@@ -148,7 +153,8 @@ export function Distribute({ kinds, year, month, maxBytes }: Props) {
   const noAccess = people.filter((p) => !p.access);
   const twice = people.filter((p) => proposal.has.includes(p.id));
   // second pages without a name
-  const following = who.flatMap((f, i) => f.flatMap((u, k) => (!u && proposal.files[i].pages[k].follows ? [[i, k]] : [])));
+  const likely = who.flatMap((f, i) => f.filter((u, k) => !u && proposal.files[i].pages[k].likely)).length;
+  const following = who.flatMap((f, i) => f.flatMap((u, k) => (!u && k > 0 && f[k - 1] && f[k - 1] !== SKIP && proposal.files[i].pages[k].follows ? [[i, k]] : [])));
   const follow = () =>
     setWho(
       who.map((f, i) => {
@@ -162,7 +168,7 @@ export function Distribute({ kinds, year, month, maxBytes }: Props) {
     <div className="space-y-4 pb-4">
       <Card>
         <div className="text-sm space-y-2">
-          <h2 className="font-semibold text-base [overflow-wrap:anywhere]">{title}</h2>
+          <h2 ref={(e) => (e && !shown.current ? ((shown.current = true), e.focus()) : undefined)} tabIndex={-1} className="font-semibold text-base outline-none [overflow-wrap:anywhere]">{title}</h2>
           <p>
             {total - open} von {total} {total === 1 ? 'Seite' : 'Seiten'} zugeordnet, {people.length} {people.length === 1 ? 'Person' : 'Personen'}. Bitte kontrolliere die Zuordnung, bevor du verteilst.
           </p>
@@ -172,10 +178,18 @@ export function Distribute({ kinds, year, month, maxBytes }: Props) {
             </p>
           )}
           {twice.length > 0 && <p className="text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 [overflow-wrap:anywhere]">Haben „{title}“ schon: {twice.map((p) => p.name).join(', ')}. Eine geänderte Fassung kommt dazu, dieselbe nicht nochmals. Eine falsche Fassung löschst du unter „Dokumente“.</p>}
+          {likely > 1 && (
+            <p>
+              Auf {likely} Seiten steht ein Name aus dem Team, die SV-Nummer dazu fehlt aber in der App. Bitte vergleiche die Namen unten.{' '}
+              <button type="button" className="underline py-1.5" onClick={() => setWho(who.map((f, i) => f.map((u, k) => u || (proposal.files[i].pages[k].likely ? proposal.files[i].pages[k].people[0] : ''))))}>
+                Alle {likely} Namen stimmen
+              </button>
+            </p>
+          )}
           {following.length > 0 && (
             <p>
               {following.length} {following.length === 1 ? 'Seite sieht' : 'Seiten sehen'} aus wie eine Folgeseite ohne Namen.{' '}
-              <button type="button" className="underline" onClick={follow}>
+              <button type="button" className="underline py-1.5" onClick={follow}>
                 Der Person der Seite davor geben
               </button>
             </p>
@@ -187,25 +201,25 @@ export function Distribute({ kinds, year, month, maxBytes }: Props) {
       ))}
       <Card>
         <div className="space-y-3 text-sm">
-          <label className="flex items-center gap-3">
-            <input type="checkbox" checked={mail} onChange={(e) => setMail(e.target.checked)} />
+          <label className="flex items-center gap-3 py-1.5">
+            <input type="checkbox" className="h-5 w-5 shrink-0" checked={mail} onChange={(e) => setMail(e.target.checked)} />
             Per E-Mail Bescheid geben (ohne Anhang, nur mit Link zur App)
           </label>
           {noAccess.length > 0 && <p className="text-amber-800 [overflow-wrap:anywhere]">Ohne Zugang zur App: {noAccess.map((p) => p.name).join(', ')}. Diese Dokumente kannst du danach öffnen und ausdrucken.</p>}
           {open > 0 && (
             <p>
               {open} {open === 1 ? 'Seite ist' : 'Seiten sind'} noch offen.{' '}
-              <button type="button" className="underline" onClick={() => setWho(who.map((f) => f.map((u) => u || SKIP)))}>
+              <button type="button" className="underline py-1.5" onClick={() => (setWho(who.map((f) => f.map((u) => u || SKIP))), setTimeout(() => main.current?.focus()))}>
                 Offene Seiten nicht verteilen
               </button>
             </p>
           )}
           {problem}
           <div className="flex flex-wrap gap-2">
-            <button className="btn-primary" onClick={give} disabled={busy || open > 0 || !parts.length}>
+            <button ref={main} className="btn-primary" onClick={give} disabled={busy || open > 0 || !parts.length}>
               {busy ? <Spinner /> : `An ${people.length} ${people.length === 1 ? 'Person' : 'Personen'} verteilen`}
             </button>
-            <button className="btn-ghost" onClick={() => (setProposal(null), setFiles([]), setError(null))} disabled={busy}>
+            <button className="btn-ghost" onClick={() => (setProposal(null), setFiles([]), setError(null), (shown.current = false))} disabled={busy}>
               Zurück
             </button>
           </div>
@@ -237,24 +251,24 @@ function FilePages({ file, proposal, who, recipients, onSet }: { file: File; pro
         {lines.map((pages) => {
           const g = proposal.pages[pages[0]];
           const user = who[pages[0]];
-          const label = proposal.whole ? 'Ganze Datei' : pages.length === 1 ? `Seite ${pages[0] + 1}` : `Seiten ${pages[0] + 1}–${pages[pages.length - 1] + 1}`;
+          const label = proposal.whole && !(proposal.count === 1) ? 'Ganze Datei' : pages.length === 1 ? `Seite ${pages[0] + 1}` : `Seiten ${pages[0] + 1}–${pages[pages.length - 1] + 1}`;
           return (
             <li key={pages[0]} className="py-2.5 grid sm:grid-cols-[7rem_minmax(0,1fr)_16rem] gap-x-4 gap-y-1.5 sm:items-center" data-testid="page-line">
-              <a className="underline" href={url ? `${url}#page=${pages[0] + 1}` : undefined} target="_blank" rel="noreferrer">
+              <a className="underline py-1.5" href={url ? `${url}#page=${pages[0] + 1}` : undefined} target="_blank" rel="noreferrer">
                 {label}
               </a>
               <p className="text-muted [overflow-wrap:anywhere]">
-                {reason(g, user, name)}
+                {proposal.whole !== 'fixed' && reason(g, user, name)}
                 {!user && g.people.length === 1 && (
                   <>
                     {' '}
-                    <button type="button" className="underline text-ink" onClick={() => onSet(pages, g.people[0])}>
+                    <button type="button" className="underline text-ink py-1.5" onClick={() => onSet(pages, g.people[0])}>
                       {name(g.people[0])} stimmt
                     </button>
                   </>
                 )}
               </p>
-              <select className={`input ${user ? '' : 'border-amber-500'}`} aria-label={`${label} von ${file.name} geht an`} value={user} onChange={(e) => onSet(pages, e.target.value)}>
+              {proposal.whole !== 'fixed' && <select className={`input ${user ? '' : 'border-amber-500'}`} aria-label={`${label} von ${file.name} geht an`} value={user} onChange={(e) => onSet(pages, e.target.value)}>
                 <option value="">Bitte auswählen</option>
                 <option value={SKIP}>Nicht verteilen</option>
                 {recipients.map((r) => (
@@ -262,7 +276,7 @@ function FilePages({ file, proposal, who, recipients, onSet }: { file: File; pro
                     {r.name}
                   </option>
                 ))}
-              </select>
+              </select>}
             </li>
           );
         })}
@@ -274,6 +288,7 @@ function FilePages({ file, proposal, who, recipients, onSet }: { file: File; pro
 function reason(g: PageGuess, user: string, name: (id: string) => string): string {
   if (user && user !== g.userId) return user === SKIP ? '' : 'Von dir ausgewählt';
   if (g.by) return `Erkannt am ${BY[g.by]}${g.found ? `: „${g.found}“` : ''}`.replace('am SV-Nummer', 'an der SV-Nummer');
+  if (g.likely) return `Der Name ${name(g.people[0])} passt, die SV-Nummer ist nicht in der App.`;
   if (g.people.length === 1) return `Vielleicht ${name(g.people[0])}. Bitte ansehen.`;
   if (g.people.length) return `Mehrere Personen auf der Seite: ${g.people.map(name).join(', ')}`;
   return g.follows ? 'Kein Name, vielleicht eine Folgeseite' : 'Kein bekannter Name gefunden. Bitte ansehen.';

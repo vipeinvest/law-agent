@@ -1,17 +1,15 @@
 /**
- * Reads PDFs and takes them apart. Runs in a thread of its own (see pdf-pages.ts), because a file can be built so that it
+ * Reads PDFs and takes them apart. Runs in a process of its own (see pdf-pages.ts), because a file can be built so that it
  * needs any amount of time and memory. Node loads this file as it is: no imports from the app, only types that can be erased.
  */
-import { isMainThread, parentPort, workerData } from 'node:worker_threads';
-import { PDFArray, PDFContentStream, PDFDict, PDFDocument, PDFName, PDFNumber, PDFObjectCopier, PDFPage, PDFRawStream, PDFRef, PDFStream, decodePDFRawStream, type PDFContext, type PDFObject, type PDFPageLeaf } from 'pdf-lib';
+import { PDFArray, PDFContentStream, PDFContext, PDFDict, PDFDocument, PDFName, PDFNumber, PDFObjectCopier, PDFPage, PDFRawStream, PDFRef, PDFStream, decodePDFRawStream, type PDFObject, type PDFPageLeaf } from 'pdf-lib';
 import { getDocumentProxy } from 'unpdf';
 
-/** locked: needs a password; protected: may be read but not changed; fixed: holds something that would get lost. */
-export type Whole = 'locked' | 'protected' | 'fixed';
+/** locked: needs a password; protected: may be read but not changed; signed: a change would break the signature. These go to one person, unchanged. fixed: cannot be handed out like this. */
+export type Whole = 'locked' | 'protected' | 'signed' | 'fixed';
 export interface PdfText {
   /** Text per page, with fields and notes after it; a tab stands for a wide gap. Null = locked. */
   pages: string[] | null;
-  /** Why it can only be handed on whole. */
   whole: Whole | null;
 }
 export interface PdfPart {
@@ -39,8 +37,9 @@ const N = (s: string) => PDFName.of(s);
 export interface OpenPdf extends PdfText {
   name: string;
   bytes: Uint8Array;
-  /** What stands in the pages themselves, without fields and notes. */
+  /** What stands in the pages themselves, and in the fields and notes on them. */
   content: string[];
+  notes: string[][];
   doc: PDFDocument | null;
 }
 
@@ -51,12 +50,14 @@ interface TextItem {
   height?: number;
 }
 /** What a reader sees: per page the text of the page itself, and that of fields and notes on it. */
-async function textOf(bytes: Uint8Array, maxPages: number, tooMany: (n: number) => Error): Promise<{ content: string[]; pages: string[] }> {
+async function textOf(bytes: Uint8Array, maxPages: number, tooMany: (n: number) => Error): Promise<{ content: string[]; notes: string[][]; pages: string[]; refs: string[] }> {
   const doc = await getDocumentProxy(bytes.slice()); // takes the buffer over
   try {
     if (doc.numPages > maxPages) throw tooMany(doc.numPages);
     const content: string[] = [];
     const pages: string[] = [];
+    const all: string[][] = [];
+    const refs: string[] = [];
     for (let i = 1; i <= doc.numPages; i++) {
       const page = await doc.getPage(i);
       let size = 10;
@@ -71,10 +72,12 @@ async function textOf(bytes: Uint8Array, maxPages: number, tooMany: (n: number) 
         .map((a: any) => (a.subtype === 'Widget' ? (a.fieldType === 'Btn' ? '' : [a.fieldValue ?? ''].flat().join(' ')) : (a.contentsObj?.str ?? '')))
         .filter((t: string) => t.trim());
       content.push(text);
+      all.push(notes);
+      refs.push(page.ref ? `${page.ref.num} ${page.ref.gen}` : '');
       pages.push([text, ...notes].join('\n').replace(/^\n/, ''));
       page.cleanup();
     }
-    return { content, pages };
+    return { content, notes: all, pages, refs };
   } finally {
     await doc.loadingTask.destroy();
   }
@@ -83,47 +86,60 @@ async function textOf(bytes: Uint8Array, maxPages: number, tooMany: (n: number) 
 export async function openPdf(name: string, bytes: Uint8Array, maxPages: number): Promise<OpenPdf> {
   if (!Buffer.from(bytes.subarray(0, 1024)).includes('%PDF-')) throw new PdfError(400, `„${name}“ ist kein PDF.`);
   let doc: PDFDocument | null = null;
+  let twice = false;
   try {
-    doc = await PDFDocument.load(bytes, { updateMetadata: false });
+    ({ doc, twice } = await load(bytes));
   } catch (e) {
     if (!/is encrypted/i.test(String((e as Error)?.message))) throw unreadable(name);
   }
-  let text: { content: string[]; pages: string[] };
+  let text: Awaited<ReturnType<typeof textOf>>;
   try {
     text = await textOf(bytes, maxPages, (n) => new PdfError(400, `„${name}“ hat ${n} Seiten, möglich sind ${maxPages}. Bitte in mehrere Dateien aufteilen.`));
   } catch (e) {
     if (e instanceof PdfError) throw e;
-    if ((e as Error)?.name === 'PasswordException') return { name, bytes, pages: null, content: [], whole: 'locked', doc: null };
+    if ((e as Error)?.name === 'PasswordException') return { name, bytes, pages: null, content: [], notes: [], whole: 'locked', doc: null };
     throw unreadable(name);
   }
-  const open: OpenPdf = { name, bytes, ...text, whole: null, doc };
+  const { refs, ...rest } = text;
+  const open: OpenPdf = { name, bytes, ...rest, whole: null, doc };
   if (!doc) return { ...open, whole: 'protected' };
+  if (Buffer.from(bytes).includes('/ByteRange')) return { ...open, whole: 'signed' };
   try {
-    if (doc.getPageCount() !== text.pages.length || (hasOldObjects(bytes) && text.content.some((t) => !t.trim()))) open.whole = 'fixed';
+    // two programs read the file; they have to find the same pages in the same order, and only one version of each object
+    const same = !twice && doc.getPageCount() === refs.length && doc.getPages().every((p, i) => !refs[i] || refs[i] === `${p.ref.objectNumber} ${p.ref.generationNumber}`);
+    if (!same) open.whole = 'fixed';
     else checkSplittable(doc);
-  } catch (e) {
-    if (!(e instanceof PdfError) && !(e instanceof Error)) throw e;
+  } catch {
     open.whole = 'fixed';
   }
   return open;
 }
 
-/** The same object several times: programs may disagree which one counts. With text this is compared; a scan has none. */
-function hasOldObjects(bytes: Uint8Array): boolean {
+/** Also says whether an object is in the file several times: programs may disagree which one counts. */
+async function load(bytes: Uint8Array): Promise<{ doc: PDFDocument; twice: boolean }> {
+  const { assign } = PDFContext.prototype;
   const seen = new Set<string>();
-  for (const m of Buffer.from(bytes).toString('latin1').matchAll(/(?:^|[\r\n\s])(\d{1,8}) (\d{1,5}) obj\b/g)) {
-    if (seen.has(m[1])) return true;
-    seen.add(m[1]);
+  let twice = false;
+  PDFContext.prototype.assign = function (ref, object) {
+    if (seen.has(ref.tag)) twice = true;
+    seen.add(ref.tag);
+    return assign.call(this, ref, object);
+  };
+  try {
+    return { doc: await PDFDocument.load(bytes, { updateMetadata: false }), twice };
+  } finally {
+    PDFContext.prototype.assign = assign;
   }
-  return false;
 }
 
 const refuse = (what: string) => new PdfError(422, `${what} ${PRINT}`);
 
 function checkSplittable(doc: PDFDocument): void {
+  const some = (d: PDFDict, key: string) => (d.lookupMaybe(N(key), PDFArray)?.size() ?? 0) > 0;
   const layers = doc.catalog.lookupMaybe(N('OCProperties'), PDFDict)?.lookupMaybe(N('D'), PDFDict);
-  if (layers && ((layers.lookupMaybe(N('OFF'), PDFArray)?.size() ?? 0) > 0 || layers.lookup(N('BaseState')) === N('OFF'))) throw refuse('Diese Datei enthält ausgeblendete Ebenen.');
-  for (const page of doc.getPages()) for (const a of annotations(page.node)) if (visible(a) && NEEDS_LOOK.includes(nameOf(a, 'Subtype')) && !appearance(a) && !fieldType(a)) throw refuse('Diese Datei enthält Anmerkungen, die sich nicht übernehmen lassen.');
+  const rules = doc.context.enumerateIndirectObjects().some(([, o]) => o instanceof PDFDict && nameOf(o, 'Type') === 'OCMD');
+  if (rules || (layers && (some(layers, 'OFF') || some(layers, 'AS') || layers.lookup(N('BaseState')) === N('OFF')))) throw refuse('Diese Datei enthält ausgeblendete Ebenen.');
+  for (const page of doc.getPages()) for (const a of annotations(page.node)) if (visible(a) && nameOf(a, 'Subtype') !== 'Widget' && !appearance(a)) throw refuse('Diese Datei enthält Anmerkungen, die sich nicht übernehmen lassen.');
 }
 
 // --- fields and notes become part of the page ---
@@ -132,7 +148,6 @@ function checkSplittable(doc: PDFDocument): void {
 const HIDDEN = 1 | 2 | 32;
 /** Shown as an icon or not at all; what they point to does not go along. */
 const NOT_DRAWN = ['Link', 'Popup', 'Text', 'FileAttachment', 'Sound', 'Movie', 'Screen', 'RichMedia', 'PrinterMark', 'TrapNet', '3D'];
-const NEEDS_LOOK = ['FreeText', 'Stamp', 'Widget', 'Ink', 'Redact', 'Watermark'];
 
 const nameOf = (d: PDFDict, key: string): string => {
   const v = d.lookup(N(key));
@@ -144,16 +159,6 @@ const visible = (a: PDFDict) => {
   const f = a.lookup(N('F'));
   return !((f instanceof PDFNumber ? f.asNumber() : 0) & HIDDEN) && !NOT_DRAWN.includes(nameOf(a, 'Subtype'));
 };
-/** Fields without a picture get one below; buttons and signatures without one show nothing. */
-function fieldType(a: PDFDict): string {
-  let d: PDFDict | undefined = a;
-  for (let i = 0; d && i < 20; i++) {
-    const t = nameOf(d, 'FT');
-    if (t) return t;
-    d = d.lookupMaybe(N('Parent'), PDFDict);
-  }
-  return '';
-}
 function appearance(a: PDFDict): PDFRawStream | PDFContentStream | null {
   const n = a.lookup(N('AP')) instanceof PDFDict ? (a.lookup(N('AP')) as PDFDict).lookup(N('N')) : undefined;
   const o = n instanceof PDFDict ? n.lookup(N(nameOf(a, 'AS') || 'Off')) : n;
@@ -167,7 +172,7 @@ const numbers = (a: PDFArray | undefined, otherwise: number[]): number[] => {
 };
 
 /** Once per file, before pages are taken out of it. */
-export function flatten(doc: PDFDocument): void {
+export async function flatten(doc: PDFDocument, pruner: Pruner): Promise<void> {
   const { context } = doc;
   const acro = doc.catalog.lookupMaybe(N('AcroForm'), PDFDict);
   if (acro) {
@@ -176,6 +181,7 @@ export function flatten(doc: PDFDocument): void {
       const form = doc.getForm();
       if (redraw) for (const f of form.getFields()) form.markFieldAsDirty(f.ref);
       form.updateFieldAppearances();
+      await doc.flush(); // writes the font of the fields
     } catch {
       throw refuse('Diese Datei enthält Formularfelder, die sich nicht übernehmen lassen.');
     }
@@ -204,7 +210,10 @@ export function flatten(doc: PDFDocument): void {
       draw.push(`q ${[sx, 0, 0, sy, x - left * sx, y - bottom * sy].map((n) => n.toFixed(5)).join(' ')} cm ${name} Do Q`);
     }
     if (draw.length) {
-      node.wrapContentStreams(context.register(context.stream('q\n')), context.register(context.stream('\nQ\n')));
+      // whatever the page leaves open is closed first, else the fields land somewhere else
+      const { low, end } = walk(pruner.text(node.get(N('Contents'))));
+      const before = 1 + Math.max(0, -low);
+      node.wrapContentStreams(context.register(context.stream('q\n'.repeat(before))), context.register(context.stream('\nQ'.repeat(before + end) + '\n')));
       node.addContentStream(context.register(context.stream(`${draw.join('\n')}\n`)));
     }
     node.delete(N('Annots'));
@@ -213,42 +222,93 @@ export function flatten(doc: PDFDocument): void {
 
 // --- only what a page draws goes along with it ---
 
-type List = 'XObject' | 'Font' | 'Pattern' | 'Shading' | 'ExtGState' | 'Properties';
-const LISTS: List[] = ['XObject', 'Font', 'Pattern', 'Shading', 'ExtGState', 'Properties'];
+type List = 'XObject' | 'Font' | 'Pattern' | 'Shading' | 'ExtGState' | 'Properties' | 'ColorSpace';
+const LISTS: List[] = ['XObject', 'Font', 'Pattern', 'Shading', 'ExtGState', 'Properties', 'ColorSpace'];
 type Used = Record<List, Set<string>>;
-const OPERATORS: Record<string, List> = { Do: 'XObject', Tf: 'Font', scn: 'Pattern', SCN: 'Pattern', sh: 'Shading', gs: 'ExtGState', BDC: 'Properties', DP: 'Properties' };
+const OPERATORS: Record<string, List> = { Do: 'XObject', Tf: 'Font', scn: 'Pattern', SCN: 'Pattern', sh: 'Shading', gs: 'ExtGState', BDC: 'Properties', DP: 'Properties', cs: 'ColorSpace', CS: 'ColorSpace' };
+type Matrix = number[];
+const times = (a: Matrix, b: Matrix): Matrix => [a[0] * b[0] + a[1] * b[2], a[0] * b[1] + a[1] * b[3], a[2] * b[0] + a[3] * b[2], a[2] * b[1] + a[3] * b[3], a[4] * b[0] + a[5] * b[2] + b[4], a[4] * b[1] + a[5] * b[3] + b[5]];
 
-/** The names that operators use, told apart by operator: "/F1" can be a font and a form. */
-export function namesUsed(text: string, used: Used = Object.fromEntries(LISTS.map((l) => [l, new Set<string>()])) as Used): Used {
+interface Walk {
+  /** The names that operators use, told apart by operator: "/F1" can be a font and a form. */
+  used: Used;
+  /** What is drawn, and where. */
+  drawn: Array<{ name: string; at: Matrix }>;
+  /** Lowest and last depth of saved states. */
+  low: number;
+  end: number;
+}
+/** Goes through the content as a viewer does. White space in a PDF includes NUL. */
+export function walk(text: string, start: Matrix = [1, 0, 0, 1, 0, 0]): Walk {
+  const used = Object.fromEntries(LISTS.map((l) => [l, new Set<string>()])) as Used;
+  const drawn: Walk['drawn'] = [];
+  const saved: Matrix[] = [];
+  let [at, depth, low] = [start, 0, 0];
   let names: string[] = [];
-  const token = /%[^\r\n]*|\((?:[^()\\]|\\[\s\S])*|<<|>>|<[^<>]*>|\/([^\s/<>[\](){}%]*)|[^\s/<>[\](){}%]+|[[\](){}>]/g;
+  let numbers: number[] = [];
+  let image = -1;
+  const token = /%[^\r\n]*|\(|<<|>>|<[^<>]*>|\/([^\s\0/<>[\](){}%]*)|[^\s\0/<>[\](){}%]+|[[\](){}>]/g;
   for (let m = token.exec(text); m; m = token.exec(text)) {
     const t = m[0];
-    if (t[0] === '(') {
+    if (t === '(') {
       // strings may hold brackets: go on until they are closed
-      let depth = 0;
+      let open = 0;
       let i = m.index;
       for (; i < text.length; i++) {
         if (text[i] === '\\') i++;
-        else if (text[i] === '(') depth++;
-        else if (text[i] === ')' && --depth === 0) break;
+        else if (text[i] === '(') open++;
+        else if (text[i] === ')' && --open === 0) break;
       }
       token.lastIndex = i + 1;
     } else if (m[1] !== undefined) names.push(m[1]);
-    else if (t === 'ID') {
-      const end = /\sEI(?=[\s/]|$)/g;
-      end.lastIndex = token.lastIndex;
-      const found = end.exec(text);
-      token.lastIndex = found ? end.lastIndex : text.length;
-      names = [];
-    } else if (/^[A-Za-z'"]/.test(t)) {
-      if (t === 'true' || t === 'false' || t === 'null') continue;
+    else if (/^[+-]?[\d.]/.test(t)) numbers.push(Number.parseFloat(t));
+    else if (t === 'BI') [image, names] = [token.lastIndex, []];
+    else if (t === 'ID' && image >= 0) {
+      const space = names.findIndex((n) => n === 'CS' || n === 'ColorSpace');
+      if (space >= 0 && names[space + 1]) used.ColorSpace.add(names[space + 1]);
+      token.lastIndex = endOfImage(text, text.slice(image, m.index), token.lastIndex);
+      [image, names, numbers] = [-1, [], []];
+    } else if (/^[A-Za-z'"]/.test(t) && !['true', 'false', 'null'].includes(t)) {
       const list = OPERATORS[t];
-      if (list && names.length) used[list].add(names[names.length - 1]);
-      names = [];
+      const name = names[names.length - 1];
+      if (list && name !== undefined) used[list].add(name);
+      if (t === 'q') (saved.push(at), depth++);
+      else if (t === 'Q') [at, depth, low] = [saved.pop() ?? at, depth - 1, Math.min(low, depth - 1)];
+      else if (t === 'cm' && numbers.length >= 6) at = times(numbers.slice(-6), at);
+      else if (t === 'Do' && name !== undefined) drawn.push({ name, at });
+      [names, numbers] = [[], []];
     }
   }
-  return used;
+  return { used, drawn, low, end: depth };
+}
+export const namesUsed = (text: string): Used => walk(text).used;
+
+/** Behind the EI of a picture written into the content. Its data can hold anything, so guessing is not enough. */
+function endOfImage(text: string, dict: string, from: number): number {
+  const get = (...keys: string[]) => dict.match(new RegExp(`/(?:${keys.join('|')})[\\s\\0]*(\\[[^\\]]*\\]|/?[^\\s\\0/<>\\[\\]]+)`))?.[1];
+  const filter = get('Filter', 'F');
+  const first = filter?.match(/\/?(\w+)/)?.[1];
+  let at = from + 1; // one white space after ID
+  if (!filter) {
+    const [w, h] = [Number(get('Width', 'W')), Number(get('Height', 'H'))];
+    const mask = /true/.test(get('ImageMask', 'IM') ?? '');
+    const bits = mask ? 1 : Number(get('BitsPerComponent', 'BPC'));
+    const parts = mask ? 1 : { G: 1, DeviceGray: 1, RGB: 3, DeviceRGB: 3, CMYK: 4, DeviceCMYK: 4 }[(get('ColorSpace', 'CS') ?? '').replace('/', '')] ?? (/Indexed|\/I\b/.test(get('ColorSpace', 'CS') ?? '') ? 1 : NaN);
+    const size = Math.ceil((w * bits * parts) / 8) * h;
+    if (!Number.isFinite(size)) throw refuse(UNSAFE);
+    at += size;
+  } else if (/^(ASCII85Decode|A85)$/.test(first!)) at = text.indexOf('~>', at) + 2;
+  else if (/^(ASCIIHexDecode|AHx)$/.test(first!)) at = text.indexOf('>', at) + 1;
+  else {
+    // packed data: the first EI that stands alone and is followed by what looks like content
+    const end = /EI(?=[\s\0]|$)/g;
+    end.lastIndex = at;
+    for (let m = end.exec(text); m; m = end.exec(text)) if (!/[^\t\n\r -~]/.test(text.slice(m.index + 2, m.index + 40)) && /^[\s\0]*($|[\d.+/[(<%-]|(?:q|Q|S|s|f|F|B|b|n|W|h|BT|ET|EMC|BI|BX|EX)(?![\w])|f\*|B\*|b\*|W\*)/.test(text.slice(m.index + 2, m.index + 40))) return m.index + 2;
+    throw refuse(UNSAFE);
+  }
+  const rest = /^[\s\0]*EI(?=[\s\0]|$)/.exec(text.slice(at, at + 40));
+  if (at < from || !rest) throw refuse(UNSAFE);
+  return at + rest[0].length;
 }
 
 const FORM = ['Type', 'Subtype', 'FormType', 'BBox', 'Matrix', 'Filter', 'DecodeParms', 'Length'];
@@ -263,12 +323,13 @@ function pick(d: PDFDict, keys: string[]): PDFDict {
   for (const k of keys) if (d.get(N(k))) out.set(N(k), d.get(N(k))!);
   return out;
 }
-const UNSAFE = 'Diese Datei ist so aufgebaut, dass sie sich nicht sicher aufteilen lässt.';
+export const UNSAFE = 'Diese Datei ist so aufgebaut, dass sie sich nicht sicher aufteilen lässt.';
 
 class Pruner {
   readonly context: PDFContext;
   /** Forms and the like that bring their own lists look the same on every page. */
   private readonly done = new Map<PDFObject, PDFRef>();
+  private readonly masks = new Map<PDFObject, PDFRef>();
   constructor(context: PDFContext) {
     this.context = context;
   }
@@ -293,7 +354,9 @@ class Pruner {
     if (depth > 12) throw refuse(UNSAFE);
     const { context } = this;
     const used = namesUsed(content);
-    const out = pick(all, ['ColorSpace', 'ProcSet']);
+    const out = pick(all, ['ProcSet']);
+    // a name that stands before its operator but was not found by reading: the content was misread
+    for (const m of content.matchAll(/\/([^\s\0/<>[\](){}%]+)[\s\0]+(Do|gs|sh|scn|SCN)(?![\w])/g)) if (!used[OPERATORS[m[2]]].has(m[1])) throw refuse(UNSAFE);
     const kept = Object.fromEntries(LISTS.map((l) => [l, new Map<string, PDFObject>()])) as Record<List, Map<string, PDFObject>>;
     // what has no lists of its own uses those of the page, which can add names; so go on until nothing is new
     for (let more = true; more; ) {
@@ -304,6 +367,8 @@ class Pruner {
           if (kept[list].has(name)) continue;
           const value = from instanceof PDFDict ? from.get(N(name)) : undefined;
           more = true;
+          // a colour space can be named directly, and a pattern can be missing in a plain colour; everything else has to be there
+          if (value === undefined && !['ColorSpace', 'Properties'].includes(list)) throw refuse(UNSAFE);
           kept[list].set(name, value === undefined ? context.obj(null) : this.entry(list, value, used, depth, all));
         }
       }
@@ -318,10 +383,27 @@ class Pruner {
     return out;
   }
 
+  /** A sheet with the payslips of several people, of which each page shows a part: pictures that lie mostly beside the page. */
+  hidesPictures(all: PDFObject | undefined, content: string, box: number[], start?: Matrix, budget = { left: 5000 }, depth = 0): boolean {
+    const forms = all instanceof PDFDict ? all.lookup(N('XObject')) : undefined;
+    if (!(forms instanceof PDFDict)) return false;
+    return walk(content, start).drawn.some(({ name, at }) => {
+      if (budget.left-- <= 0 || depth > 12) throw refuse(UNSAFE);
+      const x = forms.lookup(N(name));
+      if (!(x instanceof PDFRawStream)) return false;
+      if (nameOf(x.dict, 'Subtype') === 'Form') return this.hidesPictures(x.dict.lookup(N('Resources')) ?? all, this.text(x), box, times(numbers(x.dict.lookupMaybe(N('Matrix'), PDFArray), [1, 0, 0, 1, 0, 0]), at), budget, depth + 1);
+      const corners = [[0, 0], [1, 0], [1, 1], [0, 1]].map(([u, v]) => [at[0] * u + at[2] * v + at[4], at[1] * u + at[3] * v + at[5]]);
+      const [xs, ys] = [corners.map((c) => c[0]), corners.map((c) => c[1])];
+      const [l, r, b, t] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+      const inside = Math.max(0, Math.min(r, box[2]) - Math.max(l, box[0])) * Math.max(0, Math.min(t, box[3]) - Math.max(b, box[1]));
+      return inside < 0.85 * (r - l) * (t - b);
+    });
+  }
+
   private entry(list: List, value: PDFObject, used: Used, depth: number, all: PDFDict): PDFObject {
     const o = this.context.lookup(value);
     if (list === 'Properties') return this.context.obj({});
-    if (list === 'Shading' || !o) return value;
+    if (list === 'Shading' || list === 'ColorSpace' || !o) return value;
     if (list === 'Font') {
       if (!(o instanceof PDFDict) || nameOf(o, 'Subtype') !== 'Type3') return value;
       return o.lookup(N('Resources')) instanceof PDFDict ? this.once(o, () => this.type3(o, used, depth, all)) : this.type3(o, used, depth, all);
@@ -337,11 +419,16 @@ class Pruner {
     throw refuse(UNSAFE);
   }
 
-  private once(o: PDFObject, make: () => PDFObject): PDFRef {
-    const known = this.done.get(o);
+  private add(text: string, used: Used): void {
+    const more = namesUsed(text);
+    for (const l of LISTS) for (const n of more[l]) used[l].add(n);
+  }
+
+  private once(o: PDFObject, make: () => PDFObject, done = this.done): PDFRef {
+    const known = done.get(o);
     if (known) return known;
     const ref = this.context.register(make());
-    this.done.set(o, ref);
+    done.set(o, ref);
     return ref;
   }
 
@@ -355,7 +442,7 @@ class Pruner {
       const group = o.dict.lookup(N('Group'));
       if (group instanceof PDFDict) dict.set(N('Group'), pick(group, ['Type', 'S', 'CS', 'I', 'K']));
       if (own instanceof PDFDict) dict.set(N('Resources'), this.resources(own, text, depth + 1));
-      else namesUsed(text, used); // an old way of writing: it uses the lists of the page
+      else this.add(text, used); // an old way of writing: it uses the lists of the page
       return PDFRawStream.of(dict, o.contents);
     };
     return own instanceof PDFDict ? this.once(o, make) : this.context.register(make());
@@ -369,7 +456,7 @@ class Pruner {
         if (mask instanceof PDFRawStream && mask !== o) {
           const inner = pick(mask.dict, IMAGE);
           if (inner.lookup(N('Mask')) instanceof PDFStream) inner.delete(N('Mask'));
-          dict.set(N(key), this.once(mask, () => PDFRawStream.of(inner, mask.contents)));
+          dict.set(N(key), this.once(mask, () => PDFRawStream.of(inner, mask.contents), this.masks));
         }
       }
       return PDFRawStream.of(dict, o.contents);
@@ -403,7 +490,7 @@ class Pruner {
       if (x instanceof PDFStream && nameOf(x.dict, 'Subtype') !== 'Image') throw refuse(UNSAFE);
     }
     if (own instanceof PDFDict) out.set(N('Resources'), this.resources(own, text, depth + 1));
-    else namesUsed(text, used);
+    else this.add(text, used);
     return out;
   }
 }
@@ -412,12 +499,13 @@ const PAGE = ['Type', 'MediaBox', 'CropBox', 'Rotate', 'Contents', 'UserUnit'];
 const pruners = new WeakMap<PDFDocument, Pruner>();
 
 /** A new file with nothing but these pages: no links to other pages, no attachments, nothing hidden of other people. */
-async function takePages(doc: PDFDocument, indices: number[], title: string): Promise<Uint8Array> {
+async function takePages(doc: PDFDocument, indices: number[], title: string, unbounded = false): Promise<Uint8Array> {
   let pruner = pruners.get(doc);
   if (!pruner) {
     checkSplittable(doc);
-    flatten(doc);
-    pruners.set(doc, (pruner = new Pruner(doc.context)));
+    pruner = new Pruner(doc.context);
+    await flatten(doc, pruner);
+    pruners.set(doc, pruner);
   }
   const out = await PDFDocument.create();
   const copier = PDFObjectCopier.for(doc.context, out.context);
@@ -433,11 +521,24 @@ async function takePages(doc: PDFDocument, indices: number[], title: string): Pr
     const group = page.lookup(N('Group'));
     for (const key of node.keys()) if (!PAGE.includes(key.decodeText())) node.delete(key);
     node.set(N('Contents'), doc.context.obj(streamsOf(doc.context, contents)));
-    node.set(N('Resources'), pruner.resources(resources instanceof PDFDict ? resources : (doc.context.obj({}) as PDFDict), pruner.text(contents)));
+    const content = pruner.text(contents);
+    const { x, y, width, height } = doc.getPage(i).getCropBox();
+    if (pruner.hidesPictures(resources, content, [x, y, x + width, y + height])) throw refuse(UNSAFE);
+    node.set(N('Resources'), pruner.resources(resources instanceof PDFDict ? resources : (doc.context.obj({}) as PDFDict), content));
+    if (unbounded) (node.delete(N('CropBox')), node.delete(N('Rotate')), node.set(N('MediaBox'), doc.context.obj([-14000, -14000, 14000, 14000])));
     if (group instanceof PDFDict) node.set(N('Group'), pick(group, ['Type', 'S', 'CS', 'I', 'K']));
     const copy = copier.copy(node);
     out.addPage(PDFPage.of(copy, out.context.register(copy), out));
   }
+  // notes that programs leave for themselves, wherever they stand
+  let count = 0;
+  for (const [, o] of out.context.enumerateIndirectObjects()) {
+    const d = o instanceof PDFStream ? o.dict : o;
+    if (!(d instanceof PDFDict)) continue;
+    for (const key of ['Metadata', 'PieceInfo', 'AF', 'OPI', 'Alternates', 'StructParent', 'StructParents', 'LastModified']) d.delete(N(key));
+    if (nameOf(d, 'Type') === 'Page') count++;
+  }
+  if (count !== indices.length) throw refuse(UNSAFE);
   out.setTitle(title);
   out.setProducer('Fairhours');
   out.setCreator('Fairhours');
@@ -451,61 +552,29 @@ function streamsOf(context: PDFContext, c: PDFObject | undefined): PDFObject[] {
   return o instanceof PDFContentStream && c ? [c instanceof PDFRef ? c : context.register(o)] : [];
 }
 
-/** The whole file as it was, but without what no page shows any more: pages that were taken out, older versions, attachments. */
-async function cleanWhole(doc: PDFDocument): Promise<Uint8Array | null> {
-  const { context, catalog } = doc;
-  const pages = new Set<PDFObject>(doc.getPages().map((p) => p.node));
-  for (const key of ['AF', 'PieceInfo', 'Collection', 'OpenAction', 'AA', 'Metadata']) catalog.delete(N(key));
-  const names = catalog.lookupMaybe(N('Names'), PDFDict);
-  for (const key of ['EmbeddedFiles', 'JavaScript']) names?.delete(N(key));
-  for (const p of doc.getPages()) {
-    for (const key of ['AF', 'PieceInfo', 'AA', 'Metadata']) p.node.delete(N(key));
-    const list = p.node.lookupMaybe(N('Annots'), PDFArray);
-    for (let i = (list?.size() ?? 0) - 1; i >= 0; i--) {
-      const a = list!.lookup(i);
-      if (a instanceof PDFDict && nameOf(a, 'Subtype') === 'FileAttachment') list!.remove(i);
-    }
-  }
-  const seen = new Set<PDFRef>();
-  const todo: Array<PDFObject | undefined> = [context.trailerInfo.Root, context.trailerInfo.Info];
-  while (todo.length) {
-    const o = todo.pop();
-    if (o instanceof PDFRef) {
-      if (!seen.has(o)) (seen.add(o), todo.push(context.lookup(o)));
-    } else if (o instanceof PDFArray) todo.push(...o.asArray());
-    else if (o instanceof PDFDict) {
-      if (nameOf(o, 'Type') === 'Page' && !pages.has(o)) return null; // somebody still points to a page that is gone
-      todo.push(...o.values());
-    } else if (o instanceof PDFStream) todo.push(o.dict);
-  }
-  for (const [ref] of context.enumerateIndirectObjects()) if (!seen.has(ref)) context.delete(ref);
-  return doc.save({ updateFieldAppearances: false });
-}
-
-const bare = (s: string) => s.replace(/\s+/g, '');
-/** The part once more, as a reader sees it: it has to show what was shown when the pages were given to somebody. */
+const bare = (s: string) => s.replace(/[\s\0]+/g, '');
+/** The part once more, as a reader sees it: it has to show what was shown when the pages were given to somebody, and hold no text beside the page. */
 async function check(open: OpenPdf, pages: number[], part: Uint8Array): Promise<void> {
-  const again = await textOf(part, pages.length, () => new Error('more pages')).catch(() => null);
-  if (!again || again.content.length !== pages.length || !pages.every((p, i) => bare(again.content[i]).startsWith(bare(open.content[p])))) throw new PdfError(422, `„${open.name}“ lässt sich nicht sicher aufteilen. ${PRINT}`);
+  const read = (bytes: Uint8Array) => textOf(bytes, pages.length, () => new Error('more pages')).catch(() => null);
+  const again = await read(part);
+  const beside = await read(await takePages(open.doc!, pages, '', true));
+  const same = pages.every((p, i) => {
+    const text = bare(again?.content[i] ?? '\0');
+    return text.startsWith(bare(open.content[p])) && open.notes[p].every((n) => text.includes(bare(n))) && bare(beside?.content[i] ?? '\0') === text;
+  });
+  if (!same || again?.content.length !== pages.length) throw new PdfError(422, `„${open.name}“ lässt sich nicht sicher aufteilen. ${PRINT}`);
 }
 
 /** Pages of a file as a file of its own. */
 export async function partOf(open: OpenPdf, pages: number[] | null, title: string): Promise<{ bytes: Uint8Array; text: string }> {
-  const all = !pages || pages.length === open.pages?.length;
-  const text = open.pages ? (pages ?? [...open.pages.keys()]).map((i) => open.pages![i]).join('\n') : '';
+  const every = [...(open.pages?.keys() ?? [])];
+  const wanted = pages ?? every;
+  const text = open.pages ? wanted.map((i) => open.pages![i]).join('\n') : '';
   try {
-    if (all) {
-      // unchanged, so signatures and passwords stay
-      if (!open.doc || Buffer.from(open.bytes).includes('/ByteRange')) return { bytes: open.bytes, text };
-      const every = [...open.content.keys()];
-      const own = await PDFDocument.load(open.bytes, { updateMetadata: false });
-      const bytes = (await cleanWhole(own)) ?? (await takePages(open.doc, every, title));
-      await check(open, every, bytes);
-      return { bytes, text };
-    }
-    if (open.whole || !open.doc) throw new PdfError(422, `„${open.name}“ lässt sich nicht aufteilen. ${open.whole === 'fixed' ? PRINT : 'Bitte ohne Kennwortschutz speichern.'}`);
-    const bytes = await takePages(open.doc, pages!, title);
-    await check(open, pages!, bytes);
+    if (open.whole && open.whole !== 'fixed' && (!pages || pages.length === every.length)) return { bytes: open.bytes, text }; // unchanged
+    if (open.whole || !open.doc) throw new PdfError(422, `„${open.name}“ lässt sich nicht aufteilen. ${open.whole === 'fixed' || open.whole === 'signed' ? PRINT : 'Bitte ohne Kennwortschutz speichern.'}`);
+    const bytes = await takePages(open.doc, wanted, title);
+    await check(open, wanted, bytes);
     return { bytes, text };
   } catch (e) {
     if (e instanceof PdfError) throw e;
@@ -521,6 +590,8 @@ export async function runJob(job: PdfJob): Promise<PdfDone> {
     if (left < 1) throw new PdfError(400, `Zusammen höchstens ${job.maxPages} Seiten auf einmal.`);
     const o = await openPdf(f.name, f.bytes, left);
     left -= o.pages?.length ?? 1;
+    // say it before somebody has gone through all pages, not after
+    if (!job.split && !o.whole) await partOf(o, null, '').catch(() => (o.whole = 'fixed'));
     open.push(o);
   }
   const parts: PdfDone['parts'] = [];
@@ -544,17 +615,13 @@ export async function runJob(job: PdfJob): Promise<PdfDone> {
   return { files: open.map(({ pages, whole }) => ({ pages, whole })), parts };
 }
 
-if (!isMainThread && workerData?.pdfJob) {
-  runJob(workerData.pdfJob).then(
-    (done) => {
-      // several parts can be the same bytes only when a file is given whole; each buffer is handed over once
-      const buffers = new Set<ArrayBuffer>();
-      for (const p of done.parts) {
-        if (p.bytes.byteLength !== p.bytes.buffer.byteLength || buffers.has(p.bytes.buffer as ArrayBuffer)) p.bytes = p.bytes.slice();
-        buffers.add(p.bytes.buffer as ArrayBuffer);
-      }
-      parentPort!.postMessage({ done }, [...buffers]);
-    },
-    (e) => parentPort!.postMessage({ error: { status: e instanceof PdfError ? e.status : 500, message: String(e?.message ?? e) } }),
+// started by pdf-pages.ts
+if (process.env.PDF_JOB && process.send) {
+  const answer = (m: object) => process.send!(m, () => process.exit(0));
+  process.once('message', (job: PdfJob) =>
+    runJob(job).then(
+      (done) => answer({ done }),
+      (e) => answer({ error: { status: e instanceof PdfError ? e.status : 500, message: String(e?.message ?? e) } }),
+    ),
   );
 }

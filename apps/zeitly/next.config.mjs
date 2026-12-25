@@ -31,7 +31,7 @@ const nextConfig = {
     // Node 22 loads these files ("module-sync"), but the tracing of the standalone build does not know them
     outputFileTracingIncludes: {
       '/**': ['async', 'generator'].map((x) => `./node_modules/.pnpm/${x}-function@*/node_modules/${x}-function/require.mjs`),
-      // runs in a thread of its own and is loaded by path: src/lib/pdf-pages.ts
+      // runs in a process of its own and is loaded by path: src/lib/pdf-pages.ts
       '/api/documents': ['./src/lib/pdf-worker.ts', './node_modules/unpdf/package.json', './node_modules/unpdf/dist/**/*'],
     },
   },

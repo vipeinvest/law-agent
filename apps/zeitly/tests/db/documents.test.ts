@@ -11,7 +11,7 @@ import * as documents from '@/app/api/documents/route';
 import * as preview from '@/app/api/documents/preview/route';
 import * as document from '@/app/api/documents/[id]/route';
 import * as meExport from '@/app/api/me/export/route';
-import { documentsFor, givenDocuments, mailDocuments, type Proposal } from '@/lib/documents';
+import { documentsFor, givenDocuments, mailDocuments, type Proposal, uploadForm } from '@/lib/documents';
 import { getLastMails } from '@/lib/mail';
 import { retentionPreview, runRetention } from '@/lib/maintenance';
 import { openPdf } from '@/lib/pdf-worker';
@@ -91,6 +91,11 @@ describe('proposal', () => {
     const tiny = new Uint8Array([1]);
     expect((await send(preview.POST, owner, DEZ, Array.from({ length: 101 }, (_, i): [string, Uint8Array] => [`${i}.pdf`, tiny]))).body.error).toBe('Höchstens 100 Dateien auf einmal.');
     expect((await send(preview.POST, owner, DEZ, [['a.pdf', new Uint8Array(21 * 1024 * 1024)]])).status).toBe(413);
+    // also when the sender does not say how much is coming
+    let sent = 0;
+    const endless = new ReadableStream<Uint8Array>({ pull: (c) => ((sent += 1 << 20), c.enqueue(new Uint8Array(1 << 20))) });
+    await expect(uploadForm(new Request('http://x/', { method: 'POST', body: endless, duplex: 'half', headers: { 'content-type': 'multipart/form-data; boundary=x' } } as RequestInit))).rejects.toMatchObject({ status: 413 });
+    expect(sent).toBeLessThan(40 << 20);
   });
   it('a protected file goes to one person, and only when it speaks of nobody else', async () => {
     const [f] = (await send(preview.POST, owner, DEZ, [['alle.pdf', PROTECTED_PDF]])).body.files;

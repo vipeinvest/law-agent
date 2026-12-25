@@ -13,6 +13,8 @@ export interface Candidate {
   names: string[];
   svNumber: string | null;
   personnelNo: string | null;
+  /** Runs the company: the name may stand at the head of every page. */
+  boss?: boolean;
 }
 export interface PageGuess {
   userId: string | null;
@@ -25,9 +27,13 @@ export interface PageGuess {
   blank: boolean;
   /** And it looks like the second page of what stands before it, not like a payslip of somebody unknown. */
   follows: boolean;
+  /** The name is clear, but the insurance number beside it is not known here and could not be compared. */
+  likely: boolean;
 }
 
 const TITLES = /^(dr|mag|di|dipl|ing|dkfm|prof|bakk|bsc|msc|mba|ba|ma|llm|llb|phd|fh|herr|herrn|frau|fr|hr)$/;
+/** "Di Marco" and "Li Ma" are names, "DI Kern" and "Kern, MA" have a title. */
+const isTitle = (raw: string, norm: string) => TITLES.test(norm) && (!/^(di|ma|ba)$/.test(norm) || /^\W*[A-Z]{2}\W*$/.test(raw));
 const fold = (s: string) =>
   s
     .normalize('NFC')
@@ -36,6 +42,10 @@ const fold = (s: string) =>
     .replace(/ö/g, 'oe')
     .replace(/ü/g, 'ue')
     .replace(/ß/g, 'ss')
+    .replace(/đ/g, 'd')
+    .replace(/ł/g, 'l')
+    .replace(/ı/g, 'i')
+    .replace(/ø/g, 'o')
     .normalize('NFKD')
     .replace(/[\u0300-\u036f]/g, '');
 /** All the dashes a program may write are one hyphen, and those only for breaking a line too. */
@@ -50,7 +60,10 @@ const tokens = (s: string) =>
 
 /** "Tobias Kern" and "Kern Tobias"; a single word is no name. */
 function spellings(name: string): string[][] {
-  const t = tokens(name).filter((x) => !TITLES.test(x));
+  const words = dashes(name).split(/[\s,]+/).flatMap((raw) => tokens(raw).map((norm) => ({ norm, title: isTitle(raw, norm) })));
+  while (words[0]?.title) words.shift();
+  while (words[words.length - 1]?.title) words.pop();
+  const t = words.map((w) => w.norm);
   if (t.length < 2) return [];
   const out = [t];
   for (let i = 1; i < t.length; i++) out.push([...t.slice(i), ...t.slice(0, i)]);
@@ -63,31 +76,39 @@ interface Word {
   /** Line and column: a name does not go on in the next one. */
   line: number;
   cell: number;
+  /** Which column of its line. */
+  col: number;
 }
 function wordsOf(text: string): Word[] {
   let cell = 0;
   return dashes(text)
     .split('\n')
-    .flatMap((l, line) => l.split('\t').flatMap((c) => (cell++, c.split(/\s+/).flatMap((raw) => tokens(raw).map((norm) => ({ raw, norm, line, cell }))))));
+    .flatMap((l, line) => l.split('\t').flatMap((c, col) => (cell++, c.split(/\s+/).flatMap((raw) => tokens(raw).map((norm) => ({ raw, norm, line, cell, col }))))));
 }
 
-/** Words before a name that say whose it is, and after which somebody else is meant. */
-const RECIPIENT = /^(dienstnehmer(in|innen)?|arbeitnehmer(in)?|mitarbeiter(in)?|angestellter?|empfaenger(in)?|name|vorname|nachname|familienname|zuname|lohnabrechnung|gehaltsabrechnung|lohnzettel|abrechnung|fuer|an|von|dn)$/;
-const SOMEBODY_ELSE = /^(dienstgeber(in)?|arbeitgeber(in)?|firma|unternehmen|betrieb|mandant(in)?|klient(in)?|vorgesetzter?|fuehrungskraft|abteilungsleit(er|erin|ung)|leitung|leiter(in)?|sachbearbeit(er|erin|ung)|bearbeit(er|erin|et)|ansprechpartner(in)?|ansprechperson|kontakt|lohnverrechn(er|erin|ung)|personalverrechn(er|erin|ung)|erstellt|geschaeftsfuehr(er|erin|ung)|inhaber(in)?|steuerberat(er|erin|ung)|unterschrift|telefon|tel|mail|e-mail)$/;
+/** Words before a name that say the page is for them, headings of a payslip, and words after which somebody else is meant. */
+const RECIPIENT = /^(dienstnehmer(in|innen)?|arbeitnehmer(in)?|mitarbeiter(in)?|angestellter?|empfaenger(in)?|name|vorname|nachname|familienname|zuname|dn)$/;
+const NAME = /^(name|vorname|nachname|familienname|zuname)$/;
+const HEADING = /^(lohnabrechnung|gehaltsabrechnung|lohnzettel|gehaltszettel|jahreslohnzettel|bezugsabrechnung|verdienstabrechnung|entgeltabrechnung|abrechnung|fuer|januar|jaenner|februar|feber|maerz|april|mai|juni|juli|august|september|oktober|november|dezember)$/;
+const SOMEBODY_ELSE = /^(dienstgeber(in)?|arbeitgeber(in)?|firma|unternehmen|betrieb|mandant(in)?|klient(in)?|vorgesetzte[rn]?|fuehrungskraft|(abteilungs|filial|betriebs|personal|team)?leit(er|erin|ung)|personalabteilung|sachbearbeit(er|erin|ung)|bearbeit(er|erin|et)|ansprechpartner(in)?|ansprechperson|kontakt|lohnverrechn(er|erin|ung)|personalverrechn(er|erin|ung)|erstellt|geprueft|freigegeben|geschaeftsfuehr(er|erin|ung)|inhaber(in)?|steuerberat(er|erin|ung)|unterschrift|telefon|tel|mail|e-mail)$/;
 /** "e.U." comes apart into e and u. */
 const COMPANY = /^(gmbh|gesmbh|eu|kg|og|ag|se|co|gesbr|keg|oeg|verein|sohn|soehne|partner|gastro|gastronomie|baeckerei|handel|handels|bau|transporte)$/;
 const STREET = /(gasse|strasse|str|weg|platz|allee|ring|siedlung|zeile|promenade|kai|markt|hof|steig|graben|damm|ufer|lande|dorf|berg|feld|au)$/;
+/** What stands behind "Dienstnehmer" in headings: "SV Dienstnehmer Anteil Laufend". */
+const NO_NAME = /^(anteile?|beitrag|beitraege|nummer|nr|laufend|sonderzahlung(en)?|sv.*|sozialversicherung|personal.*|steuer.*|lohn.*|gehalt.*|eintritt|austritt|geburtsdatum|adresse|anschrift|kostenstelle|abteilung|taetigkeit|verwendung|brutto|netto|summe|gesamt|sehr|geehrter?)$/;
 const AMOUNT = /(?<!\d)\d{1,3}(\.\d{3})*,\d\d(?!\d)/;
 
 interface Named {
   /** The words with those around them, as shown to the human. */
   found: string;
-  /** Nothing beside the name speaks against it. */
-  sure: boolean;
+  /** Nothing beside the name speaks against it: no further name, no list, no line break. */
+  clean: boolean;
+  /** What the place says: this is the recipient; unclear; or just the name, and where on the page. */
+  who: 'recipient' | 'open' | `${number}/${number}`;
 }
 
 /** People named in the text as those it is for. The longer name wins where one contains the other. */
-function namesIn(text: string, people: Candidate[], company: string[][]): { named: Map<string, Named>; stranger: boolean } {
+function namesIn(text: string, people: Candidate[], company: string[][]): { named: Map<string, Named>; stranger: boolean; heads: Set<string> } {
   const list = wordsOf(text);
   const lines = dashes(text).split('\n');
   const taken = list.map(() => false);
@@ -105,11 +126,65 @@ function namesIn(text: string, people: Candidate[], company: string[][]): { name
   };
   /** Another word that could belong to the name: "Paul" in "Paul Martin Steiner". */
   const alsoName = (w: Word | undefined, name: Word, after: boolean, next?: Word) => {
-    if (!w || w.cell !== name.cell || TITLES.test(w.norm) || RECIPIENT.test(w.norm)) return false;
+    if (!w || w.cell !== name.cell || isTitle(w.raw, w.norm) || RECIPIENT.test(w.norm) || HEADING.test(w.norm)) return false;
     if (!after && /[:;.]$/.test(w.raw) && w.raw.length > 2) return false;
     if (/\d/.test(w.raw) || !/^[("]?\p{Lu}/u.test(w.raw)) return false;
     return !(after && STREET.test(w.norm) && w.norm.length > 4 && next && /^\d/.test(next.raw));
   };
+
+  const grid: Word[][][] = lines.map(() => []);
+  for (const w of list) (grid[w.line][w.col] ??= []).push(w);
+  const columns = lines.map((l) => l.split('\t').length);
+  /** The words above or below in the same column; null when the lines are divided differently. */
+  const beside = (line: number, col: number, by: 1 | -1): Word[] | null => {
+    const l = line + by;
+    if (l < 0 || l >= lines.length) return [];
+    return columns[l] === columns[line] || (columns[l] === 1 && col === 0) ? (grid[l][col] ?? []) : grid[l].flat().length ? null : [];
+  };
+  const street = (words: Word[] | null) => !!words && words.length > 1 && /^\p{L}/u.test(words[0].raw) && /^\d+[a-z]?([/-]\w+)*[,;]?$/i.test(words[words.length - 1].raw) && !words.some((w) => RECIPIENT.test(w.norm) || HEADING.test(w.norm)) && words.slice(0, -1).some((w) => STREET.test(w.norm) || words.length === 2);
+  const town = (words: Word[] | null) => !!words && /^\d{4,5}$/.test(words[0]?.norm ?? '') && /^\p{Lu}/u.test(words[1]?.raw ?? '');
+  const address = (line: number, col: number) => {
+    const next = beside(line, col, 1);
+    return street(next) && town(beside(line + 1, col, 1));
+  };
+  type Says = 'recipient' | 'heading' | 'else' | 'polite' | 'other' | 'nothing';
+  /** What the words before a name say about it, read from the name backwards. */
+  const says = (words: Word[]): Says => {
+    let out: Says = 'nothing';
+    for (let i = words.length - 1; i >= 0; i--) {
+      const w = words[i];
+      if (SOMEBODY_ELSE.test(w.norm)) return 'else';
+      if (NAME.test(w.norm)) {
+        // "Kontakt Name: ..." is no recipient either
+        const before = says(words.slice(0, i));
+        return before === 'nothing' ? 'recipient' : before;
+      }
+      if (RECIPIENT.test(w.norm)) return 'recipient';
+      if (HEADING.test(w.norm) && !/:$/.test(w.raw)) out = 'heading';
+      else if (/^(herrn?|frau|fr|hr)$/.test(w.norm)) out = out === 'nothing' ? 'polite' : out;
+      else if (!isTitle(w.raw, w.norm) && !/^\d+$/.test(w.norm)) return 'other';
+    }
+    return out;
+  };
+  /** Whom the place of a name means. Only a clear sign makes it the recipient; everything unknown is left open. */
+  const meant = (k: number, boss: boolean): Named['who'] | 'else' => {
+    const { line, col, cell } = list[k];
+    let here = says(list.slice(0, k).filter((w) => w.cell === cell));
+    if (here === 'nothing' && col > 0) here = says(grid[line][col - 1] ?? []);
+    if (here === 'else') return 'else';
+    if (here === 'other') return 'open';
+    const label = list.slice(0, k).filter((w) => w.line === line).pop();
+    if (here === 'recipient' && !(label && NAME.test(label.norm))) return 'recipient';
+    let above = beside(line, col, -1);
+    if (above === null) return here === 'recipient' ? 'recipient' : 'open';
+    let up = says(above);
+    if (up === 'polite') [here, above, up] = ['polite', beside(line - 1, col, -1), says(beside(line - 1, col, -1) ?? [])];
+    if (up === 'else') return 'else';
+    if (here === 'recipient' || up === 'recipient') return 'recipient';
+    if (!boss && (here === 'heading' || up === 'heading' || address(line, col))) return 'recipient';
+    return here === 'nothing' || here === 'polite' ? `${line}/${col}` : 'open';
+  };
+  const bosses = new Set(people.filter((p) => p.boss).map((p) => p.id));
 
   const all = people.flatMap((p) => p.names.flatMap(spellings).map((name) => ({ id: p.id, name }))).sort((a, b) => b.name.length - a.name.length);
   for (let i = 0; i < all.length; ) {
@@ -121,32 +196,43 @@ function namesIn(text: string, people: Candidate[], company: string[][]): { name
         if (!at(k, name) || taken.slice(k, end).some(Boolean)) continue;
         for (let x = k; x < end; x++) hits.push(x);
         const [first, last] = [list[k], list[end - 1]];
-        const before = list.slice(0, k).filter((w) => w.cell === first.cell || (w.line === first.line && w.cell === first.cell - 1)).map((w) => w.norm);
-        const label = [...before].reverse().find((w) => SOMEBODY_ELSE.test(w) || RECIPIENT.test(w)) ?? '';
         const after = list.slice(end, end + 4).filter((w) => w.cell === last.cell);
         const suffix = after.slice(0, 3).some((w) => COMPANY.test(w.norm)) || (after[0]?.norm === 'e' && after[1]?.norm === 'u');
-        if (SOMEBODY_ELSE.test(label) || suffix) continue;
+        const who = suffix ? 'else' : meant(k, bosses.has(id));
+        if (who === 'else') continue;
         const broken = /-$/.test(last.raw) || /^-/.test(first.raw) || /^-/.test(list[end]?.raw ?? '') || (list[k - 1]?.line === first.line - 1 && /\p{L}-$/u.test(list[k - 1].raw));
-        const sure = first.cell === last.cell && !broken && !alsoName(list[k - 1], first, false) && !alsoName(list[end], last, true, list[end + 1]) && !inList(first.line);
+        const clean = first.cell === last.cell && !broken && !alsoName(list[k - 1], first, false) && !alsoName(list[end], last, true, list[end + 1]) && !inList(first.line);
         const found = list.slice(Math.max(0, k - 2), end + 2).map((w) => w.raw).filter((w, x, l) => w !== l[x - 1]).join(' ');
-        if (!named.get(id)?.sure) named.set(id, { found, sure });
+        const known = named.get(id);
+        if (!known || !(known.clean && known.who === 'recipient')) named.set(id, { found, clean, who });
       }
     }
     for (const h of hits) taken[h] = true;
     i += same.length;
   }
-  // "Dienstnehmer: Paula Neumann" names somebody, also when the app does not know her
+  // "Dienstnehmer: Paula Neumann" names somebody, also when the app does not know her, and so does the line below "Frau"
+  const looksLikeName = (words: Word[]) => words.length > 1 && words.every((w) => /^\p{Lu}\p{L}/u.test(w.raw) && !/\d/.test(w.raw) && !RECIPIENT.test(w.norm) && !HEADING.test(w.norm) && !SOMEBODY_ELSE.test(w.norm) && !NO_NAME.test(w.norm) && !COMPANY.test(w.norm)) && !words.some((w) => taken[list.indexOf(w)]);
   const stranger = list.some((w, k) => {
-    if (!/^(dienstnehmer(in)?|arbeitnehmer(in)?|mitarbeiter(in)?|name|herrn?|frau)$/.test(w.norm) || (w.norm === 'name' && !/:$/.test(w.raw))) return false;
-    const next = list.slice(k + 1, k + 6).filter((x) => x.line === w.line && !TITLES.test(x.norm)).slice(0, 2);
-    return next.length === 2 && next.every((x) => /^\p{Lu}\p{L}/u.test(x.raw) && !RECIPIENT.test(x.norm)) && !next.some((x) => taken[list.indexOf(x)]);
+    if (!RECIPIENT.test(w.norm) && !/^(herrn?|frau)$/.test(w.norm)) return false;
+    if (NAME.test(w.norm) && !/:$/.test(w.raw) && list.some((x) => x.cell === w.cell && x !== w)) return false;
+    const rest = list.slice(k + 1).filter((x) => x.cell === w.cell && !isTitle(x.raw, x.norm));
+    const next = rest.length ? rest : list.filter((x) => x.line === w.line && x.col === w.col + 1 && !RECIPIENT.test(x.norm));
+    return looksLikeName(next.slice(0, 2)) || (!rest.length && looksLikeName((beside(w.line, w.col, 1) ?? []).filter((x) => !isTitle(x.raw, x.norm)).slice(0, 2)));
   });
-  return { named, stranger };
+  // a name with an address below: somebody unknown, or the head of the paper
+  const heads = new Set<string>();
+  grid.forEach((cells, line) => cells.forEach((c, col) => {
+    const words = c.filter((x) => !isTitle(x.raw, x.norm));
+    if (words.length <= 4 && looksLikeName(words) && street(beside(line, col, 1))) heads.add(words.map((x) => x.norm).join(' '));
+  }));
+  return { named, stranger, heads };
 }
 
-const SV = /(?<!\d)\d{4}[ ./-]?\d{2}[ ./-]?\d{2}[ ./-]?\d{2}(?!\d)/g;
+const SV = /(?<!\d)\d{4}[ ./-]{0,3}\d{2}[ ./-]?\d{2}[ ./-]?\d{2}(?!\d)/g;
 const svNumbers = (text: string) => [...new Set((dashes(text).replace(/\t/g, ' ').match(SV) ?? []).map((x) => x.replace(/\D/g, '')).filter((x) => validateSvNumber(x).ok))];
-const LABELLED = /(?<![a-zäöüß])(?:personal|pers\.?|dienstnehmer|dn|mitarbeiter|ma)[ -]*(?:nummer|nr|no)\b\.?[ \t:]*([a-z0-9][a-z0-9./-]*)/gi;
+const SV_LABEL = /(?<![a-zäöüß])(?:(?:sv|vs|vers|versicherungs|sozialversicherungs|sozialvers)[ .-]*(?:nummer|nr|no)|vnr)(?![a-zäöüß])/i;
+const NUMBER = String.raw`(?<![a-zäöüß])(?:personal|pers|p|dienstnehmer|dn|mitarbeiter|ma)[ .-]*(?:nummer|nr|no|id)(?![a-zäöüß])\.?`;
+const LABELLED = new RegExp(String.raw`${NUMBER}[\s:]*([a-z0-9][a-z0-9./-]*)`, 'gi');
 const plainNo = (s: string) => s.toLowerCase().replace(/^0+(?=.)/, '').replace(/[./-]+$/, '');
 
 interface Signs {
@@ -158,13 +244,18 @@ interface Signs {
   /** People whose personnel number stands here, and all numbers that do. */
   numbers: string[];
   labelled: Set<string>;
+  /** A number is announced here, whether or not it could be read. */
+  svLabel: boolean;
+  numberLabel: boolean;
+  words: Set<string>;
+  heads: Set<string>;
 }
 function signs(text: string, people: Candidate[], company: string[][]): Signs {
   const seen = svNumbers(text);
   const labelled = new Set(Array.from(dashes(text).matchAll(LABELLED), (m) => plainNo(m[1])).filter((n) => /\d/.test(n)));
   const sv = people.filter((p) => p.svNumber && seen.includes(p.svNumber));
-  const { named, stranger } = namesIn(text, people, company);
-  return { names: named, stranger, sv: sv.map((p) => p.id), foreignSv: seen.length > new Set(sv.map((p) => p.svNumber)).size, numbers: people.filter((p) => p.personnelNo && labelled.has(plainNo(p.personnelNo))).map((p) => p.id), labelled };
+  const { named, stranger, heads } = namesIn(text, people, company);
+  return { names: named, stranger, sv: sv.map((p) => p.id), foreignSv: seen.length > new Set(sv.map((p) => p.svNumber)).size, numbers: people.filter((p) => p.personnelNo && labelled.has(plainNo(p.personnelNo))).map((p) => p.id), labelled, svLabel: SV_LABEL.test(dashes(text)), numberLabel: new RegExp(NUMBER, 'i').test(dashes(text)), words: new Set(text.split(/\s+/).map(plainNo)), heads };
 }
 
 /** How much of what stands on a page also stands on the other: payslips of two people share nearly all their labels. */
@@ -174,7 +265,7 @@ function alike(a: Set<string>, b: Set<string>): number {
   return a.size ? same / a.size : 0;
 }
 const labels = (text: string) => new Set(tokens(text).filter((t) => /[a-z]{3}/.test(t)));
-const nobody = (people: string[], blank = false): PageGuess => ({ userId: null, by: null, found: null, people, blank, follows: false });
+const nobody = (people: string[], blank = false): PageGuess => ({ userId: null, by: null, found: null, people, blank, follows: false, likely: false });
 
 /** One guess per page of every file. "company" = names of the company itself. */
 export function assignPages(files: Array<{ name: string; pages: string[] }>, people: Candidate[], company: string[] = []): PageGuess[][] {
@@ -183,23 +274,39 @@ export function assignPages(files: Array<{ name: string; pages: string[] }>, peo
   // who stands on every page beside the others is the employer or the contact, not the recipient
   const all = read.flatMap((r) => r.pages).filter((p) => p.names.size);
   const everywhere = new Set(people.map((p) => p.id).filter((id) => all.length > 2 && all.every((p) => p.names.has(id))));
+  const paper = new Set([...(all.length > 2 ? all[0].heads : [])].filter((h) => read.every((r) => r.pages.every((p) => p.heads.has(h)))));
   const byId = new Map(people.map((p) => [p.id, p]));
 
   return read.map(({ file, pages }, f) => {
     const words = files[f].pages.map(labels);
+    // no label, but at the same place of each page stands somebody else: that is where the recipient stands
+    const places = new Map<string, string[]>();
+    for (const p of pages) for (const [id, n] of p.names) if (n.clean) places.set(n.who, [...(places.get(n.who) ?? []), id]);
+    const always = (who: string) => who.includes('/') && places.get(who)!.length > 2 && new Set(places.get(who)).size === places.get(who)!.length;
+    const inFile = [...new Set([...file.sv, ...file.names.keys()])];
+    const fileOf = inFile.length === 1 && !file.foreignSv ? inFile[0] : null;
     const guess = (p: Signs): PageGuess => {
       const hints = [...new Set([...p.sv, ...p.names.keys(), ...p.numbers])];
-      if (!hints.length) return nobody([], !p.foreignSv && !p.labelled.size && !p.stranger);
-      const give = (id: string, by: PageGuess['by']): PageGuess => ({ userId: id, by, found: p.names.get(id)?.found ?? null, people: [], blank: false, follows: false });
-      // any number of somebody else, known or not, leaves the page to a human
-      if (p.foreignSv || p.stranger || p.numbers.length > 1) return nobody(hints);
-      if (p.sv.length) return hints.length === 1 ? give(p.sv[0], 'sv') : nobody(hints);
+      const stranger = p.stranger || [...p.heads].some((h) => !paper.has(h));
+      if (!hints.length) return nobody([], !p.foreignSv && !p.labelled.size && !stranger);
+      const give = (id: string, by: PageGuess['by']): PageGuess => ({ userId: id, by, found: p.names.get(id)?.found ?? null, people: [], blank: false, follows: false, likely: false });
+      if (p.numbers.length > 1) return nobody(hints);
+      // name and insurance number say the same: then "stranger" was a heading or the paper
+      if (p.sv.length === 1 && hints.length === 1 && !p.foreignSv && (p.names.has(p.sv[0]) || !stranger)) return give(p.sv[0], 'sv');
+      if (p.sv.length || stranger) return nobody(hints);
       const named = [...p.names.keys()].filter((id) => !everywhere.has(id));
       const numbered = named.filter((id) => p.numbers.includes(id));
       // two of one name: the personnel number tells which
       const id = named.length === 1 ? named[0] : numbered.length === 1 && named.every((x) => p.names.get(x)!.found === p.names.get(numbered[0])!.found) ? numbered[0] : null;
-      if (!id || !p.names.get(id)!.sure || (p.numbers.length && !p.numbers.includes(id))) return nobody(hints);
-      if (byId.get(id)!.personnelNo && p.labelled.size && !p.numbers.length) return nobody(hints);
+      if (!id || (p.numbers.length && !p.numbers.includes(id))) return nobody(hints);
+      const { clean, who } = p.names.get(id)!;
+      if (!clean || !(who === 'recipient' || p.numbers.length || always(who) || (who !== 'open' && fileOf === id))) return nobody(hints);
+      // a number is announced that is not the one of this person
+      const { svNumber, personnelNo } = byId.get(id)!;
+      if (personnelNo && !p.numbers.length && (p.labelled.size || (p.numberLabel && !p.words.has(plainNo(personnelNo))))) return nobody(hints);
+      if (svNumber && (p.foreignSv || p.svLabel)) return nobody(hints);
+      // an insurance number that cannot be compared: name and personnel number are enough, the name alone is not
+      if (p.foreignSv && !p.numbers.length) return { ...nobody(hints), likely: hints.length === 1 };
       return give(id, p.numbers.length ? 'number' : 'name');
     };
     let guesses = pages.map(guess);
@@ -210,17 +317,20 @@ export function assignPages(files: Array<{ name: string; pages: string[] }>, peo
     guesses.forEach((g, i) => {
       if (!heads[i]) heads[i] = words[i].size < 2 || ['netto', 'auszahlung', 'auszahlungsbetrag'].some((w) => words[i].has(w)) || guesses.some((_, k) => (heads[k] || k === i - 1) && k !== i && alike(words[i], words[k]) >= 0.4);
     });
-    guesses = guesses.map((g, i) => ({ ...g, follows: g.blank && !heads[i] }));
+    // the number alone can be that of the whole file; then it has a heading or looks like the one before it
+    const numbered = (t: string) => /\b(seite|blatt)[ \t]*(nr\.?[ \t]*)?([2-9]|\d\d)\b/.test(fold(t)) && !/abrechnung|lohnzettel|gehaltszettel/.test(fold(t));
+    const says = (t: string) => /\b(fortsetzung|uebertrag)\b/.test(fold(t));
+    guesses = guesses.map((g, i) => ({ ...g, follows: i > 0 && g.blank && (says(files[f].pages[i]) || (!heads[i] && numbered(files[f].pages[i]))) }));
     // the name of the file speaks for pages without any sign, and against a page that says something else
-    const named = [...new Set([...file.sv, ...file.names.keys()])];
-    const id = named.length === 1 && !file.foreignSv ? named[0] : null;
+    const id = fileOf;
     if (!id) return guesses;
     const found = new Set(guesses.flatMap((g) => [g.userId, ...g.people]).filter(Boolean));
     const several = words.some((a, i) => words.some((b, k) => k > i && a.size > 1 && alike(a, b) >= 0.8 && alike(b, a) >= 0.8));
     const alone = !several && [...found].every((x) => x === id) && guesses.every((g) => g.userId || g.people.length || g.blank);
     return guesses.map((g): PageGuess => {
-      if (g.blank && alone) return { userId: id, by: 'file', found: null, people: [], blank: false, follows: false };
-      return g.userId && g.userId !== id && g.by !== 'sv' ? nobody([g.userId, id]) : g;
+      if (g.blank && alone) return { userId: id, by: 'file', found: null, people: [], blank: false, follows: false, likely: false };
+      if (g.userId && g.userId !== id && g.by !== 'sv') return nobody([g.userId, id]);
+      return !g.userId && g.people.length && !g.people.includes(id) ? { ...g, people: [...g.people, id], likely: false } : g;
     });
   });
 }

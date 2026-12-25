@@ -79,6 +79,19 @@ export async function uploadsOf(form: FormData): Promise<Upload[]> {
   if (files.reduce((n, f) => n + f.size, 0) > LIMITS.bytes) throw new ApiError(413, `Zusammen höchstens ${LIMITS.bytes / 1024 / 1024} MB auf einmal.`);
   return Promise.all(files.map(async (f) => ({ name: f.name.slice(0, 200), bytes: new Uint8Array(await f.arrayBuffer()) })));
 }
+/** Reads an upload, and stops as soon as it is larger than allowed: the whole of it would lie in memory otherwise. */
+export async function uploadForm(req: Request): Promise<FormData> {
+  const max = LIMITS.bytes + 1024 * 1024;
+  const tooLarge = () => new ApiError(413, `Zusammen höchstens ${LIMITS.bytes / 1024 / 1024} MB auf einmal.`);
+  if (Number(req.headers.get('content-length')) > max) throw tooLarge();
+  let size = 0;
+  const counted = req.body?.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({ transform: (chunk, to) => ((size += chunk.byteLength) > max ? to.error(tooLarge()) : to.enqueue(chunk)) }));
+  try {
+    return await new Response(counted, { headers: { 'content-type': req.headers.get('content-type') ?? '' } }).formData();
+  } catch {
+    throw size > max ? tooLarge() : new ApiError(400, 'Der Upload ist nicht vollständig angekommen. Bitte nochmals versuchen.');
+  }
+}
 export function formData(form: FormData): unknown {
   try {
     return JSON.parse(String(form.get('data')));
@@ -115,7 +128,7 @@ export async function proposeDocuments(db: Db, s: Session, files: Upload[], d: D
   const byId = new Map(profiles.map((p) => [p.user_id, p]));
   const people: Candidate[] = users.map((u) => {
     const p = byId.get(u.id);
-    return { id: u.id, names: [...new Set([u.name, p?.first && p.last ? `${p.first} ${p.last}` : u.name])], svNumber: p?.sv?.replace(/\D/g, '') || null, personnelNo: u.personnel_no };
+    return { id: u.id, names: [...new Set([u.name, p?.first && p.last ? `${p.first} ${p.last}` : u.name])], svNumber: p?.sv?.replace(/\D/g, '') || null, personnelNo: u.personnel_no, boss: u.role === 'admin' || u.role === 'owner' };
   });
   const hashes = files.map((f) => sha(f.bytes));
   const { files: read } = await pdfJob({ files, maxPages: LIMITS.pages });
@@ -126,8 +139,7 @@ export async function proposeDocuments(db: Db, s: Session, files: Upload[], d: D
   const fits = d.kind === 'payslip' ? months.includes(d.month!) : d.kind === 'annual' ? months.some((m) => m.startsWith(d.month!.slice(0, 4))) : true;
   return {
     files: read.map((r, i) => {
-      const whole = r.pages?.length === 1 ? null : r.whole;
-      return { pages: whole ? [wholeGuess(guesses[i])] : guesses[i], count: r.pages?.length ?? 0, whole, hash: hashes[i] };
+      return { pages: r.whole ? [wholeGuess(guesses[i])] : guesses[i], count: r.pages?.length ?? 0, whole: r.whole, hash: hashes[i] };
     }),
     recipients: users.map((u) => ({ id: u.id, name: u.name, access: hasAccess(u) })),
     has: has.map((r) => r.user_id),
@@ -138,7 +150,7 @@ export async function proposeDocuments(db: Db, s: Session, files: Upload[], d: D
 function wholeGuess(pages: PageGuess[]): PageGuess {
   const ids = [...new Set(pages.flatMap((p) => (p.userId ? [p.userId] : p.people)))];
   const sure = pages.find((p) => p.userId);
-  return ids.length === 1 && sure ? sure : { userId: null, by: null, found: null, people: ids, blank: !ids.length, follows: false };
+  return ids.length === 1 && sure ? sure : { userId: null, by: null, found: null, people: ids, blank: !ids.length, follows: false, likely: false };
 }
 
 const sha = (...parts: Array<string | Uint8Array>) => parts.reduce((h, p) => h.update(p), createHash('sha256')).digest('hex');

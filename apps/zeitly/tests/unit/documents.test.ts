@@ -3,7 +3,7 @@ import { PDFArray, PDFDict, PDFDocument, PDFName, PDFRawStream, PDFString, Stand
 import { describe, expect, it } from 'vitest';
 import { assignPages, monthsIn, type Candidate } from '@/domain/documents';
 import { pdfJob, PDF_LIMITS } from '@/lib/pdf-pages';
-import { namesUsed, openPdf, partOf } from '@/lib/pdf-worker';
+import { namesUsed, openPdf, partOf, walk } from '@/lib/pdf-worker';
 import { LOCKED_PDF, PROTECTED_PDF } from '../helpers/locked-pdfs';
 import { payslipPdf, sharedPdf } from '../helpers/payslips';
 
@@ -18,10 +18,15 @@ const one = (text: string, people = team, name = 'lohn.pdf') => assignPages([{ n
 describe('whose page is it', () => {
   it.each([
     ['Dienstnehmer: Kern Tobias', 'tobias'],
-    ['KERN,Tobias Lagergasse 3', 'tobias'],
-    ['Herrn Mag. Tobias Kern', 'tobias'],
-    ['Frau Manuela Mueller', 'manuela'],
-    ['Brandstätter Lukas', 'lukas'],
+    ['Dienstnehmer\tPersonalnummer\nKERN,Tobias\t12', 'tobias'],
+    ['STEINERfood GmbH\n\nHerrn Mag. Tobias Kern\nLagergasse 3\n8020 Graz', 'tobias'],
+    ['Frau\nManuela Mueller\nAm Damm 3/12\n8020 Graz', 'manuela'],
+    ['Lohnabrechnung Dezember 2026\nBrandstätter Lukas', 'lukas'],
+    ['Abrechnung für Lukas Brandstätter', 'lukas'],
+    ['SV Dienstnehmer Anteil Laufend 450,00\nName: Tobias Kern', 'tobias'],
+    // only a name: it can be anybody's
+    ['Lukas Brandstätter', null],
+    ['Herrn Lukas Brandstätter', null],
     ['Tobias Kern-Huber', null],
     ['Tobias\nHuber, Eva Kern', null],
     ['Lohnkonto ohne Namen', null],
@@ -47,13 +52,54 @@ describe('whose page is it', () => {
     ['a number the app does not know', 'Personalnummer: 99 Tobias Kern'],
     ['a second insurance number', 'Tobias Kern 1237 010180, mitversichert 7824 010190'],
   ])('leaves it to a human: %s', (_, text) => expect(one(text).userId).toBeNull());
+  it.each([
+    'Erstellt von Manuela Müller', 'Erstellt von: Manuela Müller', 'Geprüft von Manuela Müller', 'Rückfragen an Manuela Müller', 'Kontoinhaber: Manuela Müller', 'Zahlungsempfänger: Manuela Müller',
+    'Ehepartner: Manuela Müller', 'Kind: Manuela Müller', 'Lohnpfändung zugunsten Manuela Müller', 'Personalabteilung: Manuela Müller', 'HR: Manuela Müller', 'Filialleiter: Manuela Müller',
+    'Freigegeben: Manuela Müller', 'Vertretung: Manuela Müller', 'i.A. Manuela Müller', 'Kunde: Manuela Müller', 'Abrechnung: Manuela Müller', 'Kontakt Name: Manuela Müller', 'Ansprechpartnerin\nName: Manuela Müller',
+    'Ansprechpartnerin\nFrau\nManuela Müller', 'Manuela Müller', 'Dienstgeber\tDienstnehmer\nManuela Müller\tPaula Neumann', 'Dienstgeber\nManuela Müller\nHauptplatz 1\n8010 Graz\nDienstnehmer\nPaula Neumann',
+  ])('a name with another meaning is no recipient: %s', (line) => {
+    for (const text of [line, `Lohnabrechnung Dezember 2026\nFrau\nPaula Neumann\nHauptstraße 1\n8010 Graz\n${line}`]) expect(one(text).userId).toBeNull();
+  });
+  it('the head of the paper is not the recipient, whether the other name is known or not', () => {
+    const text = 'Inge Steiner\nHauptplatz 1\n8010 Graz\n\nPaula Neumann\nDorfstraße 2\nNetto 1.800,00';
+    expect(one(text).userId).toBeNull();
+    const boss = [who('inge', 'Inge Steiner', { boss: true }), tobias];
+    expect(one('Inge Steiner\nHauptplatz 1\n8010 Graz\nLohnabrechnung', boss).userId).toBeNull();
+    expect(one('Dienstnehmerin: Inge Steiner\nHauptplatz 1', boss).userId).toBe('inge');
+    // an office that stands on every page
+    const page = (n: string) => `Kanzlei Vogel\nHauptplatz 1\n8010 Graz\nDienstnehmer: ${n}`;
+    expect(assignPages([{ name: 'a.pdf', pages: ['Tobias Kern', 'Lukas Brandstätter', 'Manuela Müller'].map(page) }], team)[0].map((g) => g.userId)).toEqual(['tobias', 'lukas', 'manuela']);
+    expect(assignPages([{ name: 'a.pdf', pages: ['Tobias Kern', 'Lukas Brandstätter'].map(page) }], team)[0].map((g) => g.userId)).toEqual([null, null]);
+  });
+  it('without a label the place counts when it names somebody else on every page', () => {
+    const page = (n: string) => `STEINERfood\n${n}\nNetto 1.800,00`;
+    const names = ['Tobias Kern', 'Lukas Brandstätter', 'Manuela Müller'];
+    expect(assignPages([{ name: 'a.pdf', pages: names.map(page) }], team)[0].map((g) => g.userId)).toEqual(['tobias', 'lukas', 'manuela']);
+    expect(assignPages([{ name: 'a.pdf', pages: names.slice(1).map(page) }], team)[0].map((g) => g.userId)).toEqual([null, null]);
+    expect(assignPages([{ name: 'a.pdf', pages: [...names, names[2]].map(page) }], team)[0].map((g) => g.userId)).toEqual([null, null, null, null]);
+  });
+  it.each(['SV-Nr. 7824 / 010190', 'SV-Nr. 7824 - 010190', 'SV-Nr. 7824  010190', 'SV-Nr. 78 24 01 01 90', 'VSNR 7824 01.01.1990', 'SV-Nummer 7825 010190', 'Personalnummer\n99', 'PNr 99', 'Pers.Nr. 99', 'Personal-ID 99', 'Personalnummer\tEintritt\n99\t01.01.2020'])('a number that is not the own one speaks against the name: %s', (line) => {
+    expect(one('Dienstnehmer: Tobias Kern').userId).toBe('tobias');
+    expect(one(`Dienstnehmer: Tobias Kern\n${line}`)).toMatchObject({ userId: null, people: ['tobias'], likely: false });
+  });
+  it('a clear name with an insurance number the app does not have is one click for all', () => {
+    expect(one('Dienstnehmer: Lukas Brandstätter\nSV-Nr. 7824 010190')).toMatchObject({ userId: null, people: ['lukas'], likely: true });
+    expect(one('Lukas Brandstätter\nSV-Nr. 7824 010190').likely).toBe(false);
+    expect(one('Manuela Müller\nPersonalnummer: 13\nSV-Nr. 7824 010190')).toMatchObject({ userId: 'manuela', by: 'number' });
+  });
+  it('names with letters and words of other languages', () => {
+    const people = [who('dm', 'Paolo Di Marco'), who('ma', 'Li Ma'), who('dj', 'Đorđe Đurić'), who('tr', 'Işıl Yıldız'), who('pl', 'Łukasz Bąk'), who('ti', 'DI Eva Berg, MA')];
+    const found = (n: string) => one(`Dienstnehmer: ${n}`, people).userId;
+    expect(['Paolo Di Marco', 'Di Marco Paolo', 'Li Ma', 'Dorde Duric', 'Isil Yildiz', 'Lukasz Bak', 'Eva Berg', 'DI Berg Eva', 'Paolo Marco'].map(found)).toEqual(['dm', 'dm', 'ma', 'dj', 'tr', 'pl', 'ti', 'ti', null]);
+    expect(one('Dienstnehmer: Paolo Di Marco', [who('x', 'Marco Paolo')]).userId).toBeNull();
+  });
   it.each(['Tobias Kern\u2011Huber', 'Tobias Kern\u2013Huber', 'Tobias Kern - Huber', 'Tobias Kern\u00adHuber'])('%s is not Tobias Kern', (text) => expect(one(text).userId).toBeNull());
   it('the number of the company is no personnel number', () => {
     const people = [who('inge', 'Inge Steiner', { personnelNo: '1' }), tobias];
     expect(one('Firma Nr. 1 Inge Steiner e.U.\nDienstnehmer: Kern Tobias', people)).toMatchObject({ userId: 'tobias', by: 'name' });
   });
   it('the company is not the person it is called after', () => {
-    expect(assignPages([{ name: 'a.pdf', pages: ['Inge Steiner Catering Netto', 'Inge Steiner Catering\nTobias Kern'] }], team, ['Inge Steiner Catering'])[0].map((g) => g.userId)).toEqual([null, 'tobias']);
+    expect(assignPages([{ name: 'a.pdf', pages: ['Inge Steiner Catering Netto', 'Inge Steiner Catering\nName: Tobias Kern'] }], team, ['Inge Steiner Catering'])[0].map((g) => g.userId)).toEqual([null, 'tobias']);
   });
   it('a supervisor on the pages of others gets the own page all the same', () => {
     const page = (n: string, boss: string) => `Dienstnehmer: ${n}\nVorgesetzte: ${boss}`;
@@ -73,7 +119,7 @@ describe('whose page is it', () => {
   });
   it('two people of one name need the personnel number', () => {
     const two = [who('a', 'Anna Huber', { personnelNo: '7' }), who('b', 'Anna Huber', { personnelNo: '8' })];
-    expect(one('Anna Huber', two)).toMatchObject({ userId: null, people: ['a', 'b'] });
+    expect(one('Name: Anna Huber', two)).toMatchObject({ userId: null, people: ['a', 'b'] });
     expect(one('Personalnummer: 008\nAnna Huber', two)).toMatchObject({ userId: 'b', by: 'number' });
   });
   it('a personnel number alone is only a hint', () => {
@@ -81,17 +127,23 @@ describe('whose page is it', () => {
   });
   it('the longer name wins', () => {
     const two = [who('a', 'Anna Huber'), who('b', 'Anna Huber Klein')];
-    expect(one('Anna Huber Klein', two).userId).toBe('b');
-    expect(one('Anna Huber', two).userId).toBe('a');
+    expect(one('Name: Anna Huber Klein', two).userId).toBe('b');
+    expect(one('Name: Anna Huber', two).userId).toBe('a');
   });
   it('who stands on every page is not taken for the recipient', () => {
-    const g = assignPages([{ name: 'alle.pdf', pages: ['Inge Steiner e.U. Tobias Kern', 'Inge Steiner e.U. Lukas Brandstätter', 'Inge Steiner e.U. Unbekannt Udo', 'Inge Steiner e.U. Steiner Inge'] }], team)[0];
-    expect(g.map((x) => x.userId)).toEqual(['tobias', 'lukas', null, 'inge']);
+    const g = assignPages([{ name: 'alle.pdf', pages: ['Tobias Kern', 'Lukas Brandstätter', 'Unbekannt Udo', 'Steiner Inge'].map((n) => `Ihr Büro Inge Steiner\nDienstnehmer: ${n}`) }], team)[0];
+    expect(g.map((x) => x.userId)).toEqual(['tobias', 'lukas', null, null]);
   });
   it('tells a second page from the payslip of somebody unknown', () => {
     const slip = (name: string) => `Lohnabrechnung Dezember 2026\n${name}\nBruttobezug 2.500,00 Sozialversicherung 450,00 Lohnsteuer 210,00 Auszahlung 1.840,00`;
-    const g = assignPages([{ name: 'alle.pdf', pages: [slip('Tobias Kern'), 'Blatt 2 Aufrollung Vormonat Zulage', slip('Paula Neumann'), 'Blatt 2 Aufrollung Vormonat Zulage', '', slip('Lukas Brandstätter')] }], team)[0];
+    const g = assignPages([{ name: 'alle.pdf', pages: [slip('Tobias Kern'), 'Blatt 2 Aufrollung Vormonat Zulage', slip('Paula Neumann'), 'Seite 2/2 Zulage', 'Abrechnung Sonderzahlung\nPaula Neumann\nUrlaubszuschuss', slip('Lukas Brandstätter')] }], team)[0];
     expect(g.map((x) => [x.userId, x.follows])).toEqual([['tobias', false], [null, true], [null, false], [null, true], [null, false], ['lukas', false]]);
+  });
+  it('several pages that go on, and running numbers of the whole file', () => {
+    const more = (n: number) => `Fortsetzung Seite ${n} Lohnart Menge Satz Betrag Kostenstelle`;
+    expect(assignPages([{ name: 'a.pdf', pages: ['Dienstnehmer: Tobias Kern', more(2), more(3), more(4)] }], team)[0].map((x) => x.follows)).toEqual([false, true, true, true]);
+    const slip = (n: number) => `Lohnabrechnung Neumann Bruttobezug Sozialversicherung Lohnsteuer Seite ${n}`;
+    expect(assignPages([{ name: 'a.pdf', pages: ['Dienstnehmer: Tobias Kern', slip(2), slip(3), slip(4)] }], team)[0].map((x) => x.follows)).toEqual([false, false, false, false]);
   });
   it('payslips of several people the app does not know are no second pages', () => {
     const slip = (name: string) => `Lohnabrechnung ${name} Bruttobezug Sozialversicherung Lohnsteuer Kommunalsteuer`;
@@ -222,7 +274,7 @@ describe('taking a file apart', () => {
     await expect(part(file, [1])).rejects.toThrow('nicht sicher aufteilen');
   });
   it('reads names in the content as a viewer does', () => {
-    const used = namesUsed('/F1 9 Tf (nicht /X1 Do \\) (auch /X2 Do) nicht) Tj /X3 Do % /X4 Do\n/P << /K /X5 >> BDC <2F58> Tj BI /W 1 ID /X6 Do EI /Pattern cs 1 0 0 /P1 scn /G gs [/X7] 0 d');
+    const used = namesUsed('/F1 9 Tf (nicht /X1 Do \\) (auch /X2 Do) nicht) Tj /X3\0Do % /X4 Do\n/P << /K /X5 >> BDC <2F58> Tj BI /W 6 /H 1 /BPC 8 /CS /G ID /X6 Do EI /Pattern cs 1 0 0 /P1 scn /G gs [/X7] 0 d');
     expect(Object.fromEntries(Object.entries(used).map(([k, v]) => [k, [...v]]))).toMatchObject({ Font: ['F1'], XObject: ['X3'], Pattern: ['P1'], ExtGState: ['G'], Shading: [] });
   });
   it('refuses when programs disagree what stands on a page', async () => {
@@ -236,7 +288,7 @@ describe('taking a file apart', () => {
     const moved = file.slice(0, at) + stale + '\n' + file.slice(at).replace(/startxref\n\d+/, `startxref\n${at + stale.length + 1}`);
     const bytes = new Uint8Array(Buffer.from(moved, 'latin1'));
     expect(await pagesOf(bytes)).toEqual(['Lohnabrechnung Anna', 'Lohnabrechnung Berta']);
-    for (const pages of [[1], null]) await expect(part(bytes, pages)).rejects.toThrow('nicht sicher aufteilen');
+    for (const pages of [[1], null]) await expect(part(bytes, pages)).rejects.toThrow('nicht aufteilen');
   });
   it('a scan has no text to compare: with old versions in the file it is not taken apart', async () => {
     const doc = await PDFDocument.create();
@@ -254,14 +306,14 @@ describe('taking a file apart', () => {
     const doc = await PDFDocument.load(await payslipPdf([['Tobias Kern'], ['Lukas Brandstätter']]));
     const all = doc.catalog.Pages();
     const { node } = doc.getPage(1);
-    for (const [key, value] of [['MediaBox', doc.context.obj([0, 0, 500, 600])], ['CropBox', doc.context.obj([10, 10, 400, 500])], ['Rotate', doc.context.obj(90)], ['Resources', node.get(PDFName.of('Resources'))!]] as const) {
+    for (const [key, value] of [['MediaBox', doc.context.obj([0, 0, 700, 900])], ['CropBox', doc.context.obj([10, 10, 600, 850])], ['Rotate', doc.context.obj(90)], ['Resources', node.get(PDFName.of('Resources'))!]] as const) {
       all.set(PDFName.of(key), value);
       for (const p of doc.getPages()) p.node.delete(PDFName.of(key));
     }
     node.set(PDFName.of('Group'), doc.context.obj({ S: 'Transparency', CS: 'DeviceRGB' }));
     const one = await PDFDocument.load(await part(await doc.save(), [1]));
     const page = one.getPage(0);
-    expect([page.getMediaBox(), page.getCropBox(), page.getRotation().angle]).toEqual([{ x: 0, y: 0, width: 500, height: 600 }, { x: 10, y: 10, width: 390, height: 490 }, 90]);
+    expect([page.getMediaBox(), page.getCropBox(), page.getRotation().angle]).toEqual([{ x: 0, y: 0, width: 700, height: 900 }, { x: 10, y: 10, width: 590, height: 840 }, 90]);
     expect(page.node.lookup(PDFName.of('Group'), PDFDict).toString()).toContain('/CS /DeviceRGB');
     expect(page.node.lookup(PDFName.of('Resources'), PDFDict).lookup(PDFName.of('Font'), PDFDict).keys()).toHaveLength(1);
   });
@@ -308,14 +360,14 @@ describe('taking a file apart', () => {
     merged.catalog.delete(PDFName.of('AcroForm'));
     expect((await pagesOf(await part(await merged.save({ updateFieldAppearances: false }), [0])))![0]).toContain('Feld Tobias');
   });
-  it('with layers that are switched off a file goes out whole only', async () => {
+  it('with layers that are switched off a file is not handed out', async () => {
     const doc = await PDFDocument.load(await payslipPdf([['Lohnabrechnung Anna'], ['Lohnabrechnung Berta']]));
     const layer = doc.context.register(doc.context.obj({ Type: 'OCG', Name: PDFString.of('intern') }));
     doc.catalog.set(PDFName.of('OCProperties'), doc.context.obj({ OCGs: [layer], D: { OFF: [layer] } }));
     const file = await openPdf('a.pdf', await doc.save(), 9);
     expect(file).toMatchObject({ whole: 'fixed' });
     await expect(partOf(file, [1], 'x')).rejects.toThrow('nicht aufteilen');
-    expect(await pagesOf((await partOf(file, null, 'x')).bytes)).toHaveLength(2);
+    await expect(partOf(file, null, 'x')).rejects.toThrow('nicht aufteilen');
   });
   it('a whole file loses pages that were taken out and attachments, a signed one stays as it is', async () => {
     const doc = await PDFDocument.load(await sharedPdf(['Anna', 'Berta']));
@@ -332,6 +384,84 @@ describe('taking a file apart', () => {
     expect(await everything(await part(await plain.save(), null))).not.toMatch(/alle.txt|alle Geh|von gestern/);
     const signed = new Uint8Array(Buffer.concat([Buffer.from(file), Buffer.from('\n%/ByteRange [0 1 2 3]\n')]));
     expect(await part(signed, null)).toEqual(signed);
+  });
+  it('a page that shows only a part of a sheet does not take the rest along', async () => {
+    const sheet = async (draw: (doc: PDFDocument, page: ReturnType<PDFDocument['addPage']>) => Promise<void>) => {
+      const doc = await PDFDocument.create();
+      for (const x of [0, 595]) {
+        const page = doc.addPage([1190, 842]);
+        await draw(doc, page);
+        page.setCropBox(x, 0, 595, 842);
+      }
+      return doc.save();
+    };
+    const two = await sheet(async (doc, page) => {
+      const font = await doc.embedFont(StandardFonts.Helvetica);
+      page.drawText('Lohnabrechnung Anna', { x: 50, y: 700, font });
+      page.drawText('Lohnabrechnung Berta', { x: 645, y: 700, font });
+    });
+    expect(await pagesOf(two)).toEqual(['Lohnabrechnung Anna', 'Lohnabrechnung Berta']);
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+    const scan = (width: number) => sheet(async (doc, page) => page.drawImage(await doc.embedPng(png), { x: 0, y: 0, width, height: 842 }));
+    for (const file of [two, await scan(1190)]) {
+      await expect(part(file, [0])).rejects.toThrow('nicht sicher aufteilen');
+      expect((await pdfJob({ files: [{ name: 'a.pdf', bytes: file }], maxPages: 9 })).files[0].whole).toBe('fixed');
+    }
+    expect(await part(await scan(595).then(async (f) => { const d = await PDFDocument.load(f); d.removePage(1); return d.save(); }), [0])).toBeTruthy();
+  });
+  it('one page of a collective file saved on its own: bookmarks, fields and forms of the others stay out', async () => {
+    const doc = await PDFDocument.load(await sharedPdf(['Anna', 'Berta']));
+    const { context } = doc;
+    context.lookup(doc.getPage(0).ref);
+    const mark = context.register(context.obj({ Title: PDFString.of('Berta 7824 010190') }));
+    doc.catalog.set(PDFName.of('Outlines'), context.register(context.obj({ First: mark, Last: mark, Count: 1 })));
+    const f = doc.getForm().createTextField('netto');
+    f.setText('Netto Berta 2.500');
+    f.addToPage(doc.getPage(1));
+    doc.removePage(1);
+    const all = await everything(await part(await doc.save(), null));
+    expect(all).toContain(hex('Netto Anna'));
+    expect(all).not.toMatch(new RegExp(`Berta|${hex('Berta')}`));
+  });
+  it('refuses layers that show something else depending on where they are opened', async () => {
+    for (const D of [{ AS: [{ Event: 'View' }] }, { BaseState: 'OFF' }]) {
+      const doc = await PDFDocument.load(await payslipPdf([['Anna'], ['Berta']]));
+      doc.catalog.set(PDFName.of('OCProperties'), doc.context.obj({ OCGs: [], D }));
+      expect((await openPdf('a.pdf', await doc.save(), 9)).whole).toBe('fixed');
+    }
+    const doc = await PDFDocument.load(await payslipPdf([['Anna'], ['Berta']]));
+    doc.context.register(doc.context.obj({ Type: 'OCMD', P: 'AllOff' }));
+    expect((await openPdf('a.pdf', await doc.save(), 9)).whole).toBe('fixed');
+  });
+  it('pictures written into the content end where they end', async () => {
+    const raw = 'BI /W 4 /H 1 /BPC 8 /CS /G ID \x01 EI EI /X1 Do';
+    expect([...walk(raw).used.XObject]).toEqual(['X1']);
+    expect([...walk('BI /W 1 /H 1 /BPC 8 /CS /G /F /A85 ID !!~>EI /X1 Do').used.XObject]).toEqual(['X1']);
+    expect([...walk('BI /W 1 /H 1 /BPC 8 /CS /G /F /AHx ID 00>EI\n/X1 Do').used.XObject]).toEqual(['X1']);
+    expect([...walk('BI /W 1 /H 1 /F /Fl ID \x80\x01EI \x82\x90 EI\nQ /X1 Do').used.XObject]).toEqual(['X1']);
+    for (const bad of ['BI /W 4 /H 1 /BPC 8 /CS /G ID abcdefg EI', 'BI /W 4 /H 1 /CS /Eigen /BPC 8 ID abcd EI', 'BI /F /Fl ID abc']) expect(() => walk(bad)).toThrow('nicht sicher aufteilen');
+  });
+  it('refuses a page that draws something its list does not have', async () => {
+    const file = await trickyPdf(({ add }) => add('/Fehlt Do'));
+    await expect(part(file, [1])).rejects.toThrow('nicht sicher aufteilen');
+  });
+  it('saved states: how deep a page goes below its start and what it leaves open', () => {
+    expect(walk('Q Q q q q')).toMatchObject({ low: -2, end: 1 });
+    expect(walk('q 2 0 0 2 10 20 cm q 1 0 0 1 5 5 cm /A Do Q /B Do Q /C Do').drawn).toEqual([{ name: 'A', at: [2, 0, 0, 2, 20, 30] }, { name: 'B', at: [2, 0, 0, 2, 10, 20] }, { name: 'C', at: [1, 0, 0, 1, 0, 0] }]);
+  });
+  it('says a field with its font, and refuses one that shows a value without a picture', async () => {
+    const doc = await PDFDocument.create();
+    const page = doc.addPage();
+    const f = doc.getForm().createTextField('netto');
+    f.setText('Netto 100');
+    f.addToPage(page);
+    page.node.Annots()!.lookup(0, PDFDict).delete(PDFName.of('AP'));
+    const file = await doc.save({ updateFieldAppearances: false });
+    const out = await PDFDocument.load(await part(file, [0]));
+    const fonts = out.context.enumerateIndirectObjects().filter(([, o]) => o instanceof PDFDict && o.lookup(PDFName.of('Type')) === PDFName.of('Font'));
+    expect(fonts).toHaveLength(1);
+    doc.catalog.delete(PDFName.of('AcroForm'));
+    await expect(part(await doc.save({ updateFieldAppearances: false }), [0])).rejects.toThrow('nicht sicher aufteilen');
   });
   it('protected and locked files can be handed out whole and unchanged', async () => {
     const [open, locked] = [await openPdf('a.pdf', PROTECTED_PDF.slice(), 9), await openPdf('a.pdf', LOCKED_PDF.slice(), 9)];
@@ -350,7 +480,7 @@ describe('taking a file apart', () => {
   });
 });
 
-describe('the thread that reads files', () => {
+describe('the process that reads files', () => {
   const job = (bytes: Uint8Array, more = {}) => ({ files: [{ name: 'a.pdf', bytes }], maxPages: 9, ...more });
   it('reads and splits, and says the same as before when a file is wrong', async () => {
     const file = () => payslipPdf([['Tobias Kern'], ['Lukas Brandstätter']]);
@@ -368,6 +498,11 @@ describe('the thread that reads files', () => {
     expect(bad).toMatchObject({ status: 'rejected', reason: { status: 422 } });
     expect(good).toMatchObject({ status: 'fulfilled', value: { files: [{ pages: ['Tobias Kern'] }] } });
   }, 30_000);
+  it('gives back the memory of what it stopped', async () => {
+    const before = process.memoryUsage().rss;
+    for (let i = 0; i < 3; i++) await expect(pdfJob({ files: [{ name: 'a.pdf', bytes: await payslipPdf([['a']]) }], maxPages: 9 }, { ...PDF_LIMITS, bytes: 60 * 1024 * 1024 })).rejects.toMatchObject({ status: 422 });
+    expect(process.memoryUsage().rss - before).toBeLessThan(60 * 1024 * 1024);
+  });
   it('stops one that takes too long, and does not let too many wait', async () => {
     await expect(pdfJob(job(await payslipPdf([['a']])), { ...PDF_LIMITS, seconds: 0 })).rejects.toMatchObject({ status: 422 });
     const files = await Promise.all([1, 2].map(() => payslipPdf([['a']])));
