@@ -2,6 +2,7 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Download, FileText } from 'lucide-react';
+import { useT } from '@/i18n/client';
 import type { MyDocument } from '@/lib/documents';
 import { Badge, Card } from './ui';
 
@@ -15,6 +16,7 @@ function useOpened() {
 }
 
 export function DocumentItem({ d, date }: { d: MyDocument; date?: string }) {
+  const t = useT();
   const opened = useOpened();
   return (
     <li className="flex items-center gap-3 py-2.5">
@@ -24,9 +26,9 @@ export function DocumentItem({ d, date }: { d: MyDocument; date?: string }) {
           <span className="font-medium underline underline-offset-2">{d.title}</span>
           {date && <span className="block text-xs text-muted">{date}</span>}
         </span>
-        {!d.openedAt && <Badge tone="brand">Neu</Badge>}
+        {!d.openedAt && <Badge tone="brand">{t('Neu')}</Badge>}
       </a>
-      <a href={`/api/documents/${d.id}?save=1`} onClick={opened} className="btn-ghost btn-sm shrink-0" aria-label={`${d.title} speichern`}>
+      <a href={`/api/documents/${d.id}?save=1`} onClick={opened} className="btn-ghost btn-sm shrink-0" aria-label={t('{title} speichern', { title: d.title })}>
         <Download className="w-5 h-5" />
       </a>
     </li>
@@ -35,9 +37,10 @@ export function DocumentItem({ d, date }: { d: MyDocument; date?: string }) {
 
 /** On the start page until opened. */
 export function NewDocuments({ documents }: { documents: MyDocument[] }) {
+  const t = useT();
   if (!documents.length) return null;
   return (
-    <Card title={documents.length === 1 ? 'Neues Dokument' : 'Neue Dokumente'}>
+    <Card title={documents.length === 1 ? t('Neues Dokument') : t('Neue Dokumente')}>
       <ul className="divide-y divide-line text-sm" data-testid="new-documents">
         {documents.slice(0, 3).map((d) => (
           <DocumentItem key={d.id} d={d} />
@@ -45,7 +48,7 @@ export function NewDocuments({ documents }: { documents: MyDocument[] }) {
       </ul>
       {documents.length > 3 && (
         <Link className="underline text-sm" href="/app/dokumente">
-          Alle ansehen
+          {t('Alle ansehen')}
         </Link>
       )}
     </Card>

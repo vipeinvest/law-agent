@@ -4,6 +4,8 @@ import clsx from 'clsx';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Card, Spinner } from '@/components/ui';
+import { useT } from '@/i18n/client';
+import { tk } from '@/i18n/core';
 import { fmtDateTime } from '@/lib/format';
 import type { Notice } from '@/lib/notices';
 
@@ -35,6 +37,7 @@ export function NoticeText({ body, short }: { body: string; short?: boolean }) {
 
 /** On a page with other things a long text is folded; it is confirmed only when it was opened. */
 export function NoticeItem({ n, timeZone, fold }: { n: Notice; timeZone: string; fold?: boolean }) {
+  const t = useT();
   const router = useRouter();
   const [short, setShort] = useState(!!fold && (n.body.length > 300 || n.body.split('\n').length > 5));
   const [busy, setBusy] = useState(false);
@@ -45,7 +48,7 @@ export function NoticeItem({ n, timeZone, fold }: { n: Notice; timeZone: string;
     const r = await fetch('/api/notices/read', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: n.id }) }).catch(() => null);
     const d = await r?.json().catch(() => null);
     setBusy(false);
-    if (!r?.ok) return setError(d?.error || 'Keine Verbindung. Bitte nochmals versuchen.');
+    if (!r?.ok) return setError(t.msg(d?.error || tk('Keine Verbindung. Bitte nochmals versuchen.')));
     navigator.serviceWorker?.controller?.postMessage('renew-start-page');
     router.refresh();
   }
@@ -60,14 +63,14 @@ export function NoticeItem({ n, timeZone, fold }: { n: Notice; timeZone: string;
       </div>
       <NoticeText body={n.body} short={short} />
       {short ? (
-        <button className="btn-ghost btn-sm border border-line" onClick={() => setShort(false)} aria-label={`Ganz lesen: ${n.title}`}>
-          Ganz lesen
+        <button className="btn-ghost btn-sm border border-line" onClick={() => setShort(false)} aria-label={t('Ganz lesen: {title}', { title: n.title })}>
+          {t('Ganz lesen')}
         </button>
       ) : n.readAt ? (
-        <p className="text-muted">Gelesen am {fmtDateTime(n.readAt, timeZone)}</p>
+        <p className="text-muted">{t('Gelesen am {date}', { date: fmtDateTime(n.readAt, timeZone) })}</p>
       ) : (
-        <button className="btn-primary btn-sm" onClick={read} disabled={busy} aria-label={`Gelesen: ${n.title}`}>
-          {busy ? <Spinner /> : 'Gelesen'}
+        <button className="btn-primary btn-sm" onClick={read} disabled={busy} aria-label={t('Gelesen: {title}', { title: n.title })}>
+          {busy ? <Spinner /> : t('Gelesen')}
         </button>
       )}
       {error && (
@@ -81,10 +84,11 @@ export function NoticeItem({ n, timeZone, fold }: { n: Notice; timeZone: string;
 
 /** Unread notices on the first page somebody opens. */
 export function NewNotices({ notices, timeZone, className }: { notices: Notice[]; timeZone: string; className?: string }) {
+  const t = useT();
   if (!notices.length) return null;
   const rest = notices.length - 2;
   return (
-    <Card title={notices.length === 1 ? 'Neue Mitteilung' : 'Neue Mitteilungen'} className={className}>
+    <Card title={notices.length === 1 ? t('Neue Mitteilung') : t('Neue Mitteilungen')} className={className}>
       <ul className="divide-y divide-line">
         {notices.slice(0, 2).map((n) => (
           <NoticeItem key={n.id} n={n} timeZone={timeZone} fold />
@@ -92,7 +96,7 @@ export function NewNotices({ notices, timeZone, className }: { notices: Notice[]
       </ul>
       {rest > 0 && (
         <Link href="/app/mitteilungen" className="btn-ghost btn-sm mt-3 border border-line">
-          {rest === 1 ? 'Eine weitere ansehen' : `${rest} weitere ansehen`}
+          {rest === 1 ? t('Eine weitere ansehen') : t('{n} weitere ansehen', { n: rest })}
         </Link>
       )}
     </Card>

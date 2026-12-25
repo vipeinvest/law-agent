@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { currentSince } from '@/domain/contract';
 import { getDb, type Db, type DbClient } from '@/db/client';
 import { apiSession, clientIp, hasRole } from '@/lib/auth';
+import { LANGS } from '@/i18n/core';
 import { ApiError, fail, handler, json, parseBody, unauthorized } from '@/lib/api';
 import { audit } from '@/lib/audit';
 import { assertDepartment, withDepartment } from '@/lib/departments';
@@ -43,6 +44,7 @@ const personSchema = z.object({
   personnelNo: z.string().max(40).nullable().optional(),
   managerId: z.string().uuid().nullable().optional(),
   departmentId: z.string().uuid().nullable().optional(),
+  lang: z.enum(LANGS).nullable().optional(),
   employment: employmentSchema,
   sendInvite: z.boolean().default(true),
   sendOnboarding: z.boolean().default(true),
@@ -71,8 +73,8 @@ export const POST = handler(async (req) => {
   const { rows } = await withDepartment(() => inTx(db, async (c) => {
     await assertRoom(c, s.org, 1);
     return c.query<UserRow>(
-      `insert into zt_users (org_id, email, name, role, personnel_no, manager_id, employment, department_id) values ($1,$2,$3,$4,$5,$6,$7,$8) returning *`,
-      [s.org.id, email, b.name.trim(), b.role, b.personnelNo?.trim() || null, b.managerId ?? null, JSON.stringify(b.employment), b.departmentId ?? null],
+      `insert into zt_users (org_id, email, name, role, personnel_no, manager_id, employment, department_id, lang) values ($1,$2,$3,$4,$5,$6,$7,$8,$9) returning *`,
+      [s.org.id, email, b.name.trim(), b.role, b.personnelNo?.trim() || null, b.managerId ?? null, JSON.stringify(b.employment), b.departmentId ?? null, b.lang ?? null],
     );
   }));
   await audit(db, { id: s.user.id, email: s.user.email, ip: clientIp() }, s.org.id, 'user.create', 'user', rows[0].id, null, { ...rows[0], employment: b.employment });
@@ -128,6 +130,7 @@ export const PATCH = handler(async (req) => {
   if (b.personnelNo !== undefined) add('personnel_no', b.personnelNo?.trim() || null);
   if (b.managerId !== undefined) add('manager_id', b.managerId);
   if (b.departmentId !== undefined) add('department_id', b.departmentId);
+  if (b.lang !== undefined) add('lang', b.lang);
   if (b.employment) add('employment', JSON.stringify(b.employment));
   if (b.active !== undefined) add('active', b.active);
   if (!sets.length) return json({ user: before });

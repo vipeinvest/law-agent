@@ -1,4 +1,5 @@
 import 'server-only';
+import { de, HTML_LANG, type T } from '@/i18n/core';
 import { env } from './env';
 import { getDb, type DbClient } from '@/db/client';
 import { countEvent } from './rate-limit';
@@ -98,14 +99,14 @@ export async function sendMail(mail: MailInput): Promise<MailResult> {
   return result;
 }
 
-export function layout(title: string, bodyHtml: string, brand?: { name?: string; color?: string }): string {
+export function layout(title: string, bodyHtml: string, brand?: { name?: string; color?: string }, t: T = de): string {
   const color = brand?.color || '#1f5f5b';
   const name = brand?.name || 'Fairhours';
-  return `<!doctype html><html lang="de"><body style="margin:0;background:#f5f6f8;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#111827">
+  return `<!doctype html><html lang="${HTML_LANG[t.lang].slice(0, 2)}"><body style="margin:0;background:#f5f6f8;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#111827">
   <div style="max-width:560px;margin:24px auto;background:#fff;border-radius:14px;overflow:hidden;border:1px solid #e5e7eb">
     <div style="background:${color};color:#fff;padding:18px 24px;font-weight:700;font-size:18px">${escapeHtml(name)}</div>
     <div style="padding:24px;font-size:16px;line-height:1.5"><h1 style="font-size:20px;margin:0 0 12px">${escapeHtml(title)}</h1>${bodyHtml}</div>
-    <div style="padding:14px 24px;color:#6b7280;font-size:12px;border-top:1px solid #e5e7eb">Diese Nachricht wurde automatisch von ${escapeHtml(name)} gesendet. Antworten gehen an ${escapeHtml(env.mailReplyTo)}.</div>
+    <div style="padding:14px 24px;color:#6b7280;font-size:12px;border-top:1px solid #e5e7eb">${escapeHtml(t('Diese Nachricht wurde automatisch von {name} gesendet. Antworten gehen an {address}.', { name, address: env.mailReplyTo }))}</div>
   </div></body></html>`;
 }
 

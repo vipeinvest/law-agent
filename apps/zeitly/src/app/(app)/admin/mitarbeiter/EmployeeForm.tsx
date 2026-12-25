@@ -8,6 +8,7 @@ import { changeFrom, currentSince, replacedBy, describeContract, sameContract, w
 import { formatHoursInput, parseHours } from '@/domain/hours';
 import { formatMinutes, toISODate } from '@/domain/time';
 import { fmtDate } from '@/lib/format';
+import { LANG_NAMES, LANGS } from '@/i18n/core';
 import type { Employment, Role } from '@/domain/types';
 
 export interface EmployeeFormValue {
@@ -18,6 +19,8 @@ export interface EmployeeFormValue {
   personnelNo: string;
   managerId: string;
   departmentId: string;
+  /** Empty while nobody has chosen one. */
+  lang: string;
   active: boolean;
   employment: Employment;
 }
@@ -30,6 +33,7 @@ export function EmployeeForm({ initial, managers, departments, isOwner, selfId, 
   const [v, setV] = useState(initial);
   const [saved, setSaved] = useState(initial.employment);
   const [savedDepartment, setSavedDepartment] = useState(initial.departmentId);
+  const [savedLang, setSavedLang] = useState(initial.lang);
   const [sendInvite, setSendInvite] = useState(true);
   const [sendOnboarding, setSendOnboarding] = useState(questionnaire);
   const [busy, setBusy] = useState(false);
@@ -97,7 +101,7 @@ export function EmployeeForm({ initial, managers, departments, isOwner, selfId, 
     setMsg(null);
     const employment = { ...contract, earlier: contract.earlier ?? [], openingBalanceMinutes, startDate: emp.startDate || null, endDate: emp.endDate || null, trackingStart: emp.trackingStart || null };
     if (v.id && !(await balanceChangeWanted(v.id, employment))) return setBusy(false);
-    const body = { ...(v.id ? { id: v.id, active: v.active, contractSince: currentSince(saved) } : { sendInvite, sendOnboarding }), email: v.email.trim() || null, name: v.name, role: v.role, personnelNo: v.personnelNo || null, managerId: v.managerId || null, ...(v.departmentId !== savedDepartment ? { departmentId: v.departmentId || null } : {}), employment };
+    const body = { ...(v.id ? { id: v.id, active: v.active, contractSince: currentSince(saved) } : { sendInvite, sendOnboarding }), email: v.email.trim() || null, name: v.name, role: v.role, personnelNo: v.personnelNo || null, managerId: v.managerId || null, ...(v.departmentId !== savedDepartment ? { departmentId: v.departmentId || null } : {}), ...(v.lang !== savedLang ? { lang: v.lang || null } : {}), employment };
     const res = await fetch('/api/admin/users', { method: v.id ? 'PATCH' : 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null);
     if (!res) {
       setBusy(false);
@@ -110,6 +114,7 @@ export function EmployeeForm({ initial, managers, departments, isOwner, selfId, 
     setV({ ...v, employment: contract });
     setSaved(contract);
     setSavedDepartment(v.departmentId);
+    setSavedLang(v.lang);
     setValid({ mode: null, date: '' });
     setMsg({ ok: true, text: v.id ? 'Gespeichert.' : 'Angelegt' + (sendInvite && v.email.trim() ? ' und Einladung gesendet.' : '.') });
     if (!v.id) router.push(`/admin/mitarbeiter/${d.user.id}`);
@@ -180,6 +185,16 @@ export function EmployeeForm({ initial, managers, departments, isOwner, selfId, 
               </select>
             </Field>
           )}
+          <Field label="Sprache der App" htmlFor="e-lang" hint="Für Stempeluhr, eigene Zeiten und den Anmeldecode. Die Person kann sie im Profil ändern.">
+            <select id="e-lang" className="input" value={v.lang} onChange={(e) => setV({ ...v, lang: e.target.value })}>
+              <option value="">– noch nicht gewählt –</option>
+              {LANGS.map((l) => (
+                <option key={l} value={l}>
+                  {LANG_NAMES[l]}
+                </option>
+              ))}
+            </select>
+          </Field>
           {v.id && v.id !== selfId && (
             <Field label="Status">
               <label className="flex items-center gap-2 h-11 text-sm">

@@ -1,4 +1,5 @@
 import 'server-only';
+import type { Lang } from '@/i18n/core';
 import { randomInt } from 'node:crypto';
 import { cookies } from 'next/headers';
 import { addDays, minutesBetween, toISODate } from '@/domain/time';
@@ -214,6 +215,8 @@ export async function personByPin(db: DbClient, org: OrgRow, userId: string, pin
 
 export interface TabletView {
   name: string;
+  /** Null: not chosen yet, the tablet goes on in the language of its start screen. */
+  lang: Lang | null;
   clock: ServerClock;
   projects: Array<{ id: string; code: string; name: string }>;
   /** Own bookings of the last seven days, newest day first. */
@@ -235,6 +238,7 @@ export async function tabletView(db: DbClient, org: OrgRow, { user, label }: Pic
   }
   return {
     name: label,
+    lang: user.lang ?? null,
     clock: { ...timerState(timer), note: null, asOf },
     projects: projects.map((p) => ({ id: p.id, code: p.code, name: p.name })),
     days: [...days].reverse().map(([date, list]) => ({ date, entries: list })),

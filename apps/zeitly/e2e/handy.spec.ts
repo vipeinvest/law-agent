@@ -646,13 +646,16 @@ test.describe('small screens', () => {
     await ctx.close();
   });
 
-  for (const width of [360, 390]) {
-    test(`no page scrolls sideways at ${width} px`, async ({ browser }) => {
+  // Hungarian has the longest words; the pages of the office stay German
+  for (const { width, lang } of [{ width: 360 }, { width: 390 }, { width: 360, lang: 'hu' }]) {
+    test(`no page scrolls sideways at ${width} px${lang ? ` in the language ${lang}` : ''}`, async ({ browser }) => {
       const p = await createPerson(browser, 'Maximiliane Musterfrau-Oberhuber');
       const ctx = await ownerContext(browser, { width, height: 780 });
       const page = await ctx.newPage();
+      if (lang) expect((await ctx.request.patch('/api/me', { data: { lang } })).status()).toBe(200);
       const tooWide: string[] = [];
-      for (const path of ['/admin', '/admin/freigaben', '/admin/dienstplan', '/admin/export', '/admin/export/pruefmappe', '/admin/abwesenheiten', '/admin/mitarbeiter', '/admin/mitarbeiter/import', `/admin/mitarbeiter/${p.id}`, `/admin/mitarbeiter/${p.id}?tab=urlaub`, `/admin/mitarbeiter/${p.id}?tab=stammdaten`, `/admin/mitarbeiter/${p.id}?tab=onboarding`, '/admin/mitarbeiter/neu', '/admin/kosten', '/admin/mitteilungen', '/admin/dokumente', '/admin/dokumente/neu', '/admin/projekte', '/admin/import', '/admin/einstellungen', '/admin/protokoll', '/app', '/app/mitteilungen', '/app/dokumente', '/app/woche', '/app/monat', '/app/abwesenheiten', '/app/profil']) {
+      const own = ['/app', '/app/mitteilungen', '/app/dokumente', '/app/woche', '/app/monat', '/app/abwesenheiten', '/app/verfuegbarkeit', '/app/profil'];
+      for (const path of lang ? own : ['/admin', '/admin/freigaben', '/admin/dienstplan', '/admin/export', '/admin/export/pruefmappe', '/admin/abwesenheiten', '/admin/mitarbeiter', '/admin/mitarbeiter/import', `/admin/mitarbeiter/${p.id}`, `/admin/mitarbeiter/${p.id}?tab=urlaub`, `/admin/mitarbeiter/${p.id}?tab=stammdaten`, `/admin/mitarbeiter/${p.id}?tab=onboarding`, '/admin/mitarbeiter/neu', '/admin/kosten', '/admin/mitteilungen', '/admin/dokumente', '/admin/dokumente/neu', '/admin/projekte', '/admin/import', '/admin/einstellungen', '/admin/protokoll', ...own]) {
         await page.goto(path);
         // phones use other fonts than this machine: letters that are about a tenth wider still have to fit
         for (const wider of [false, true]) {
@@ -663,10 +666,52 @@ test.describe('small screens', () => {
           for (const c of cut) tooWide.push(`${path}${wider ? ' with wider letters' : ''}: "${c}" sticks out of its card`);
         }
       }
+      if (lang) expect((await ctx.request.patch('/api/me', { data: { lang: 'de' } })).status()).toBe(200); // the owner is shared by all tests
       expect(tooWide).toEqual([]);
       await ctx.close();
     });
   }
+});
+
+test('the language chosen in the profile counts everywhere, also offline and on the login page', async ({ page, context, browser }) => {
+  const p = await createPerson(browser, 'Aylin Yılmaz');
+  await login(page, p.email);
+  await openForOffline(page);
+  await page.goto('/app/profil');
+  await page.getByLabel('Sprache').selectOption('tr');
+  await expect(page.getByRole('heading', { name: 'Profil', level: 1 })).toBeVisible();
+  await expect(page.getByLabel('Dil', { exact: true })).toHaveValue('tr');
+  await expect(page.locator('html')).toHaveAttribute('lang', 'tr');
+  await expect(page.getByText('Almanca metin bağlayıcıdır.')).toBeVisible();
+  await page.waitForLoadState('networkidle');
+
+  // the start page that is kept for offline use was renewed with the change
+  await setOffline(context, true);
+  await page.goto('/app');
+  await expect(page.getByTestId('timer-start')).toHaveText('Başla');
+  await page.getByTestId('timer-start').click();
+  await expect(page.getByText('1 kayıt bekliyor, yeniden çevrimiçi olunca gönderilir.')).toBeVisible();
+  await setOffline(context, false);
+  await page.reload();
+  await expect(page.getByText('kayıt bekliyor')).toHaveCount(0);
+  await expect(page.getByTestId('timer-stop')).toHaveText('Bitir');
+  await page.getByTestId('timer-stop').click();
+  await expect(page.getByTestId('timer-start')).toBeVisible();
+  await expect.poll(async () => (await entriesOf(context.request)).length).toBe(1);
+
+  // a refusal of the server
+  await page.goto('/app/abwesenheiten');
+  for (let i = 0; i < 2; i++) expect([200, 201, 409]).toContain((await context.request.post('/api/absences', { data: { type: 'vacation', dateFrom: '2027-06-07', dateTo: '2027-06-07' } })).status());
+  await page.locator('input[type=date]').first().fill('2027-06-07');
+  await page.locator('input[type=date]').nth(1).fill('2027-06-07');
+  await page.getByRole('button', { name: 'Talep et' }).click();
+  await expect(page.getByText('7.6.2027 için zaten talep var: Yıllık izin (Urlaub).')).toBeVisible();
+
+  await context.clearCookies({ name: 'zt_session' });
+  await page.goto('/login');
+  await expect(page.getByRole('heading', { name: 'Giriş yap' })).toBeVisible();
+  await page.getByTestId('language').selectOption('ro');
+  await expect(page.getByRole('heading', { name: 'Autentificare' })).toBeVisible();
 });
 
 test('week view: only the days of the submitted month are locked', async ({ page, context, browser }) => {
@@ -1117,6 +1162,45 @@ test.describe('shared tablet', () => {
     await done(page).click();
     await enter(page, name, pin);
     await expect(page.getByRole('heading', { name: 'Dieses Tablet verbinden' })).toBeVisible();
+    await ctx.close();
+    await owner.close();
+  });
+
+  test('speaks the language chosen on the start screen, then that of the person, then German again', async ({ browser }) => {
+    const name = `Aylin Tablet ${++seq}`;
+    const { owner, ctx, page, id, pin } = await setUp(browser, name);
+    const languages = page.getByTestId('tablet-languages');
+    await languages.getByRole('button', { name: 'English' }).click();
+    await expect(page.getByRole('heading', { name: 'Who are you?' })).toBeVisible();
+    await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+    await enter(page, name, pin);
+    await expect(page.getByTestId('tablet-status')).toHaveText('You are not clocked in.'); // no language of their own: the chosen one stays
+    await page.getByRole('button', { name: 'Done' }).click();
+    await expect(page.getByRole('heading', { name: 'Wer bist du?' })).toBeVisible();
+
+    expect((await owner.request.patch('/api/admin/users', { data: { id, lang: 'tr' } })).status()).toBe(200);
+    const wrong = pin === '0258' ? '0259' : '0258';
+    await enter(page, name, wrong);
+    await expect(page.getByRole('alert').filter({ hasText: 'Die PIN stimmt nicht.' })).toBeVisible();
+    for (const d of pin) await page.keyboard.press(d);
+    await expect(page.getByTestId('tablet-status')).toHaveText('Mesaiye başlamadın.');
+    await page.getByRole('button', { name: 'Mesaiye başla' }).click();
+    await expect(done(page)).toContainText('Mesai başladı');
+    await expect(page.locator('html')).toHaveAttribute('lang', 'tr');
+    await done(page).click();
+    await expect(page.getByRole('heading', { name: 'Wer bist du?' })).toBeVisible();
+    await expect(page.locator('html')).toHaveAttribute('lang', 'de-AT');
+    await enter(page, name, pin);
+    await page.getByRole('button', { name: 'Mesaiyi bitir' }).click();
+    await expect(done(page)).toContainText('Mesai bitti');
+    await done(page).click();
+
+    // whoever walks away leaves it in German
+    await page.clock.install();
+    await languages.getByRole('button', { name: 'Magyar' }).click();
+    await expect(page.getByRole('heading', { name: 'Ki vagy?' })).toBeVisible();
+    await page.clock.runFor(120_000);
+    await expect(page.getByRole('heading', { name: 'Wer bist du?' })).toBeVisible();
     await ctx.close();
     await owner.close();
   });

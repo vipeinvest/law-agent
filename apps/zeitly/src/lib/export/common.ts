@@ -5,6 +5,7 @@ import { fmtDateTime } from '../format';
 import { evaluateUserMonth, monthDue, type EvaluatedPeriod } from '../period';
 import { isLockedStatus, visibleUsersBetween, type ProjectRow } from '../repo';
 import { monthRange } from '@/domain/time';
+import { de, type Translate } from '@/i18n/core';
 
 /** One person's month as shown and exported; closed months carry the approved names, contract and project labels. */
 export type EmployeeMonth = EvaluatedPeriod;
@@ -37,10 +38,10 @@ export async function payrollMonth(db: DbClient, s: Session, year: number, month
 }
 
 /** "24.12.2026, 08:00" – with "· durch Nina Hofer" when a manager submitted on the employee's behalf. */
-export function submittedLabel(e: Pick<EvaluatedPeriod, 'period' | 'submission' | 'org'>): string | null {
+export function submittedLabel(e: Pick<EvaluatedPeriod, 'period' | 'submission' | 'org'>, t: Translate = de): string | null {
   if (!e.period?.submitted_at) return null;
   const at = fmtDateTime(e.period.submitted_at, e.org.time_zone);
-  return e.submission?.by === 'employer' ? `${at} · durch ${e.submission.name ?? 'Arbeitgeber'}` : at;
+  return e.submission?.by === 'employer' ? `${at} · ${t('durch {name}', { name: e.submission.name ?? t('Arbeitgeber') })}` : at;
 }
 
 export function hoursDecimal(min: number): number {

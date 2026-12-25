@@ -1,6 +1,9 @@
 import Link from 'next/link';
 import { requireSession, sessionContext } from '@/lib/auth';
 import { fmtDateTime, fmtH, ROLE_LABELS, WEEKDAYS_SHORT } from '@/lib/format';
+import { getT, langOf } from '@/i18n/server';
+import { LanguageChoice } from './LanguageChoice';
+import { rich } from '@/i18n/rich';
 import { Card, PageHeader } from '@/components/ui';
 import { getDb } from '@/db/client';
 import { PinControl } from '@/components/TabletPins';
@@ -13,6 +16,7 @@ export const dynamic = 'force-dynamic';
 
 export default async function ProfilePage() {
   const s = await requireSession();
+  const t = await getT(s.user);
   const { employment } = sessionContext(s);
   const db = await getDb();
   const several = await hasSeveralAccounts(db, s);
@@ -20,93 +24,96 @@ export default async function ProfilePage() {
   const since = atTablet ? await pinSince(db, s.user.id) : null;
   return (
     <div>
-      <PageHeader title="Profil" subtitle={s.user.email ?? undefined} />
+      <PageHeader title={t('Profil')} subtitle={s.user.email ?? undefined} />
       <div className="grid md:grid-cols-2 gap-4">
-        <Card title="Meine Daten">
+        <Card title={t('Sprache')}>
+          <LanguageChoice lang={langOf(s.user)} />
+        </Card>
+        <Card title={t('Meine Daten')}>
           <dl className="text-sm grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
-            <dt className="text-muted">Name</dt>
+            <dt className="text-muted">{t('Name')}</dt>
             <dd>{s.user.name}</dd>
-            <dt className="text-muted">Rolle</dt>
-            <dd>{ROLE_LABELS[s.user.role]}</dd>
-            <dt className="text-muted">Betrieb</dt>
+            <dt className="text-muted">{t('Rolle')}</dt>
+            <dd>{t(ROLE_LABELS[s.user.role])}</dd>
+            <dt className="text-muted">{t('Betrieb')}</dt>
             <dd>
               {s.org.name}
               {several && (
                 <>
                   {' · '}
                   <Link className="underline" href="/firmen">
-                    Firma wechseln
+                    {t('Firma wechseln')}
                   </Link>
                 </>
               )}
             </dd>
-            <dt className="text-muted">Personalnummer</dt>
+            <dt className="text-muted">{t('Personalnummer')}</dt>
             <dd>{s.user.personnel_no || '–'}</dd>
-            <dt className="text-muted">Letzte Anmeldung</dt>
+            <dt className="text-muted">{t('Letzte Anmeldung')}</dt>
             <dd>{fmtDateTime(s.user.last_login_at, s.org.time_zone)}</dd>
           </dl>
-          <p className="text-xs text-muted mt-3">Änderungen an Stammdaten nimmt dein Admin vor.</p>
+          <p className="text-xs text-muted mt-3">{t('Änderungen an Stammdaten nimmt dein Admin vor.')}</p>
         </Card>
-        <Card title="Arbeitszeitmodell">
+        <Card title={t('Arbeitszeitmodell')}>
           <dl className="text-sm grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
-            <dt className="text-muted">Wochenstunden</dt>
+            <dt className="text-muted">{t('Wochenstunden')}</dt>
             <dd>{fmtH(employment.weeklyMinutes)}</dd>
-            <dt className="text-muted">Arbeitstage</dt>
-            <dd>{employment.workDays.map((d) => WEEKDAYS_SHORT[d - 1]).join(', ')}</dd>
-            <dt className="text-muted">Erfassung</dt>
-            <dd>{employment.recordMode === 'full' ? 'Beginn, Ende, Pausen' : 'Nur Dauer (§ 26 Abs 3 AZG)'}</dd>
-            <dt className="text-muted">Gleitzeit</dt>
-            <dd>{employment.gleitzeit ? 'Ja (Normalarbeitszeit bis 10 h)' : 'Nein'}</dd>
-            <dt className="text-muted">Urlaubsanspruch</dt>
-            <dd>{employment.vacationDaysPerYear} Arbeitstage / Jahr</dd>
-            <dt className="text-muted">Eintritt</dt>
+            <dt className="text-muted">{t('Arbeitstage')}</dt>
+            <dd>{employment.workDays.map((d) => t(WEEKDAYS_SHORT[d - 1])).join(', ')}</dd>
+            <dt className="text-muted">{t('Erfassung')}</dt>
+            <dd>{employment.recordMode === 'full' ? t('Beginn, Ende, Pausen') : `${t('Nur Dauer')} (§ 26 Abs 3 AZG)`}</dd>
+            <dt className="text-muted">{t('Gleitzeit')}</dt>
+            <dd>{employment.gleitzeit ? t('Ja (Normalarbeitszeit bis 10 h)') : t('Nein')}</dd>
+            <dt className="text-muted">{t('Urlaubsanspruch')}</dt>
+            <dd>{t('{n} Arbeitstage / Jahr', { n: employment.vacationDaysPerYear })}</dd>
+            <dt className="text-muted">{t('Eintritt')}</dt>
             <dd>{employment.startDate ?? '–'}</dd>
           </dl>
         </Card>
         {atTablet && (
-          <Card title="Stempeln am gemeinsamen Tablet">
+          <Card title={t('Stempeln am gemeinsamen Tablet')}>
             <PinControl userId={s.user.id} since={since && fmtDateTime(since, s.org.time_zone)} own />
           </Card>
         )}
-        <Card title="Meine Aufzeichnungen">
-          <p className="text-sm text-muted mb-3">Du hast jederzeit Anspruch auf deine Arbeitszeitaufzeichnungen (§ 26 Abs 8 AZG) und auf Auskunft nach Art. 15 DSGVO.</p>
+        <Card title={t('Meine Aufzeichnungen')}>
+          <p className="text-sm text-muted mb-3">{t('Du hast jederzeit Anspruch auf deine Arbeitszeitaufzeichnungen (§ 26 Abs 8 AZG) und auf Auskunft nach Art. 15 DSGVO.')}</p>
           <div className="flex flex-wrap gap-2">
             <a className="btn-secondary btn-sm" href="/api/me/export?format=xlsx">
-              Alle Buchungen (Excel)
+              {t('Alle Buchungen')} (Excel)
             </a>
             <a className="btn-secondary btn-sm" href="/api/me/export?format=json">
-              Datenauskunft (JSON)
+              {t('Datenauskunft')} (JSON)
             </a>
           </div>
         </Card>
-        <Card title="Mitteilungen und Dokumente">
+        <Card title={t('Mitteilungen und Dokumente')}>
           <div className="flex flex-wrap gap-2">
             <Link className="btn-secondary btn-sm" href="/app/mitteilungen">
-              Mitteilungen ansehen
+              {t('Mitteilungen ansehen')}
             </Link>
             <Link className="btn-secondary btn-sm" href="/app/dokumente">
-              Lohnzettel und Dokumente
+              {t('Lohnzettel und Dokumente')}
             </Link>
           </div>
         </Card>
-        <Card title="Datenschutz & Hilfe">
+        <Card title={t('Datenschutz & Hilfe')}>
           <ul className="text-sm space-y-1">
             <li>
               <Link className="underline" href="/datenschutz">
-                Datenschutzinformation
+                {t('Datenschutzinformation')}
               </Link>
             </li>
             <li>
               <Link className="underline" href="/impressum">
-                Impressum / Betreiber
+                {t('Impressum / Betreiber')}
               </Link>
             </li>
             <li className="text-muted">
-              Fragen zur App: <a className="underline" href={`mailto:${env.operatorEmail}`}>{env.operatorEmail}</a>
+              {rich(t, 'Fragen zur App: {contact}', { contact: <a className="underline" href={`mailto:${env.operatorEmail}`}>{env.operatorEmail}</a> })}
             </li>
           </ul>
           <form action="/api/auth/logout" method="post" className="mt-4">
-            <button className="btn-ghost btn-sm border border-line">Abmelden</button>
+            <button className="btn-ghost btn-sm border border-line">{t('Abmelden')}</button>
           </form>
         </Card>
       </div>

@@ -1,3 +1,5 @@
+import { tk } from '@/i18n/core';
+
 export interface NavItem {
   href: string;
   label: string;
@@ -14,11 +16,11 @@ export interface EdgeLink {
 
 export function employeeNav(): NavItem[] {
   return [
-    { href: '/app', label: 'Heute', icon: 'clock' },
-    { href: '/app/woche', label: 'Woche', icon: 'week' },
-    { href: '/app/monat', label: 'Monat', icon: 'month' },
-    { href: '/app/abwesenheiten', label: 'Abwesenheit', icon: 'palm' },
-    { href: '/app/profil', label: 'Profil', icon: 'user' },
+    { href: '/app', label: tk('Heute'), icon: 'clock' },
+    { href: '/app/woche', label: tk('Woche'), icon: 'week' },
+    { href: '/app/monat', label: tk('Monat'), icon: 'month' },
+    { href: '/app/abwesenheiten', label: tk('Abwesenheit'), icon: 'palm' },
+    { href: '/app/profil', label: tk('Profil'), icon: 'user' },
   ];
 }
 export function adminNav(role: string, pending = 0): NavItem[] {

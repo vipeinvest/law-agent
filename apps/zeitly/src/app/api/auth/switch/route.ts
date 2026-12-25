@@ -4,6 +4,7 @@ import { getDb } from '@/db/client';
 import { fail, handler, json, parseBody, unauthorized } from '@/lib/api';
 import { apiSession, clientIp, homeOf, sessionCookieOptions, switchSession } from '@/lib/auth';
 import { ownAccount } from '@/lib/firms';
+import { rememberLang } from '@/i18n/server';
 
 export const dynamic = 'force-dynamic';
 
@@ -24,5 +25,6 @@ export const POST = handler(async (req) => {
   if (!token) return fail(401, 'Die Anmeldung ist abgelaufen. Bitte melde dich neu an.');
   const { name, options } = sessionCookieOptions();
   cookies().set(name, token, options);
+  if (to.user.lang) rememberLang(to.user.lang);
   return json({ ok: true, redirect: homeOf(to.user) });
 });

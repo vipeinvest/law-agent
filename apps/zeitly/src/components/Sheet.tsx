@@ -1,9 +1,11 @@
 'use client';
 import { useEffect, useRef, type ReactNode } from 'react';
 import { X } from 'lucide-react';
+import { useT } from '@/i18n/client';
 
 /** A window over the page, on phones at the bottom edge. Escape closes it, and the page behind cannot be reached. */
 export function Sheet({ title, subtitle, children, onClose }: { title: string; subtitle?: ReactNode; children: ReactNode; onClose: () => void }) {
+  const t = useT();
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     if (!dialog.current?.open) dialog.current?.showModal();
@@ -15,7 +17,7 @@ export function Sheet({ title, subtitle, children, onClose }: { title: string; s
           <h2 className="font-semibold text-lg">{title}</h2>
           {subtitle && <p className="text-sm text-muted">{subtitle}</p>}
         </div>
-        <button className="btn-ghost btn-sm" onClick={() => dialog.current?.close()} aria-label="Schließen">
+        <button className="btn-ghost btn-sm" onClick={() => dialog.current?.close()} aria-label={t('Schließen')}>
           <X className="w-5 h-5" />
         </button>
       </div>

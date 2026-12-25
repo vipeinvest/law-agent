@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { tk, type Translate } from '@/i18n/core';
 import type { EntryLocation } from './types';
 
 /**
@@ -6,7 +7,7 @@ import type { EntryLocation } from './types';
  * A booking keeps the name of the place as it was called then, so old records never change with the settings.
  */
 export const BUILT_IN_PLACES = ['office', 'remote', 'field'] as const;
-const LABELS: Record<string, string> = { office: 'Büro', remote: 'Telearbeit', field: 'Außendienst' };
+const LABELS: Record<string, string> = { office: tk('Büro'), remote: tk('Telearbeit'), field: tk('Außendienst') };
 const PREFIX = 'site:';
 export const MAX_SITES = 20;
 export const MAX_SITE_NAME = 40;
@@ -15,6 +16,8 @@ export const siteLocation = (name: string): EntryLocation => `site:${name}`;
 /** Name of a place that the company added, null for the three that exist everywhere. */
 export const siteName = (l: string): string | null => (l.startsWith(PREFIX) ? l.slice(PREFIX.length) : null);
 export const placeLabel = (l: string): string => siteName(l) ?? LABELS[l] ?? l;
+/** In the language of the reader. Only the three have a translation, the others are names. */
+export const placeText = (l: string, t: Translate): string => siteName(l) ?? t(placeLabel(l));
 /** Places of the company count as on site. */
 export const placeKind = (l: EntryLocation): (typeof BUILT_IN_PLACES)[number] => (l === 'remote' || l === 'field' ? l : 'office');
 

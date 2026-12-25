@@ -39,8 +39,8 @@ export async function openTestDb(): Promise<Db> {
 type Handler = (req: Request, ctx: { params: Record<string, string> }) => Promise<Response>;
 
 /** Calls a route handler as a client with the given forwarded-for header (as the proxy hands it over). */
-export async function call(fn: Handler, opts: { method?: string; url?: string; json?: unknown; form?: FormData; params?: Record<string, string>; xff?: string; auth?: string } = {}): Promise<{ status: number; body: any; res: Response }> {
-  request.headers = new Headers(opts.xff ? { 'x-forwarded-for': opts.xff } : {});
+export async function call(fn: Handler, opts: { method?: string; url?: string; json?: unknown; form?: FormData; params?: Record<string, string>; xff?: string; auth?: string; browser?: string } = {}): Promise<{ status: number; body: any; res: Response }> {
+  request.headers = new Headers({ ...(opts.xff && { 'x-forwarded-for': opts.xff }), ...(opts.browser && { 'accept-language': opts.browser }) });
   const init: RequestInit = { method: opts.method ?? 'POST' };
   if (opts.json !== undefined) init.body = JSON.stringify(opts.json);
   if (opts.form) init.body = opts.form;

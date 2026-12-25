@@ -3,6 +3,8 @@ import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Download } from 'lucide-react';
 import { Badge, Spinner } from '@/components/ui';
+import { useT } from '@/i18n/client';
+import { tk } from '@/i18n/core';
 import type { FirmApprovals, FirmMonth } from '@/lib/firms';
 import { deviceQueue } from '@/lib/offline-queue';
 
@@ -24,8 +26,8 @@ const GROUPS: Array<{ title: string; hint?: string; has: (f: Firm) => boolean }>
   { title: 'Noch nicht vollständig freigegeben', has: (f) => f.month?.state === 'open' },
   { title: 'Schon übernommen', has: (f) => f.month?.state === 'done' },
   { title: 'Niemand mit Arbeitszeit in diesem Monat', has: (f) => f.month?.state === 'none' },
-  { title: 'Weitere Firmen', has: (f) => !f.month && !f.isNew },
-  { title: 'Noch nie geöffnet', hint: 'Hier hat jemand deine E-Mail-Adresse eingetragen. Öffne die Firma nur, wenn du sie kennst.', has: (f) => f.isNew },
+  { title: tk('Weitere Firmen'), has: (f) => !f.month && !f.isNew },
+  { title: tk('Noch nie geöffnet'), hint: tk('Hier hat jemand deine E-Mail-Adresse eingetragen. Öffne die Firma nur, wenn du sie kennst.'), has: (f) => f.isNew },
 ];
 
 function details({ month: m, team }: Firm): string {
@@ -38,6 +40,8 @@ function details({ month: m, team }: Firm): string {
 }
 
 export function FirmList({ firms, year, month, payroll, userId, max }: { firms: Firm[]; max: number; year: number; month: number; payroll: boolean; userId: string }) {
+  // only what employees see too is translated: the payroll part is for the office
+  const t = useT();
   const router = useRouter();
   const [busy, setBusy] = useState<string | null>(null);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
@@ -55,14 +59,14 @@ export function FirmList({ firms, year, month, payroll, userId, max }: { firms: 
     const target = f.month ? `/admin/export?m=${m}` : null;
     if (f.current) return router.push(target ?? '/');
     const waiting = deviceQueue().pending(userId).length;
-    if (waiting && !confirm(`Auf diesem Gerät ${waiting === 1 ? 'wartet noch 1 Stempelung' : `warten noch ${waiting} Stempelungen`} der jetzigen Firma. Übertragen wird erst, wenn du wieder dorthin wechselst. Trotzdem wechseln?`)) return;
+    if (waiting && !confirm(waiting === 1 ? t('Auf diesem Gerät wartet noch 1 Stempelung der jetzigen Firma. Übertragen wird erst, wenn du wieder dorthin wechselst. Trotzdem wechseln?') : t('Auf diesem Gerät warten noch {n} Stempelungen der jetzigen Firma. Übertragen wird erst, wenn du wieder dorthin wechselst. Trotzdem wechseln?', { n: waiting }))) return;
     setBusy(f.account);
     setMessage(null);
     const res = await fetch('/api/auth/switch', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ account: f.account }) }).catch(() => null);
     const d = await res?.json().catch(() => null);
     if (res?.ok && d) return window.location.assign(target ?? d.redirect); // a new page load: nothing of the other company stays
     setBusy(null);
-    setMessage({ ok: false, text: d?.error || 'Keine Verbindung.' });
+    setMessage({ ok: false, text: t.msg(d?.error || tk('Keine Verbindung.')) });
   }
 
   async function download() {
@@ -133,7 +137,7 @@ export function FirmList({ firms, year, month, payroll, userId, max }: { firms: 
         return (
           <section key={g.title} className="card p-4 sm:p-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="font-semibold">{payroll || g !== GROUPS[4] ? `${g.title} (${list.length})` : 'Firmen'}</h2>
+              <h2 className="font-semibold">{payroll || g !== GROUPS[4] ? `${t(g.title)} (${list.length})` : t('Firmen')}</h2>
               {pick && !fetched && (
                 <button className="btn-primary btn-sm" onClick={download} disabled={!!busy || !chosen.length}>
                   {busy === 'zip' ? <Spinner /> : <Download className="w-4 h-4" />} {chosen.length === 1 ? '1 Firma laden' : `${chosen.length} Firmen laden`} (ZIP)
@@ -141,19 +145,19 @@ export function FirmList({ firms, year, month, payroll, userId, max }: { firms: 
               )}
             </div>
             {pick && <p className="text-sm text-muted mt-1">Je Firma ein Ordner mit Excel, Lohnarten (CSV) und allfälligen Korrekturen.{wanted.length > max && ` Auf einmal gehen höchstens ${max} Firmen, die übrigen danach.`}</p>}
-            {g.hint && <p className="text-sm text-muted mt-1">{g.hint}</p>}
+            {g.hint && <p className="text-sm text-muted mt-1">{t(g.hint)}</p>}
             <ul className="divide-y divide-line mt-2">
               {list.map((f) => (
                 <li key={f.account} className="py-3 flex items-center gap-3" data-testid="firm">
                   {pick && <input type="checkbox" aria-label={`${f.name} laden`} checked={!left.includes(f.account)} disabled={!!busy || !!fetched} onChange={(e) => setLeft(e.target.checked ? left.filter((x) => x !== f.account) : [...left, f.account])} />}
                   <div className="min-w-0 flex-1 text-sm">
                     <div className="font-medium [overflow-wrap:anywhere]">
-                      {f.name} {f.current && <Badge tone="brand">hier angemeldet</Badge>}
+                      {f.name} {f.current && <Badge tone="brand">{t('hier angemeldet')}</Badge>}
                     </div>
                     <div className="text-muted">{[details(f), !f.month || !payroll ? f.role : ''].filter(Boolean).join(' · ')}</div>
                   </div>
-                  <button className="btn-secondary btn-sm shrink-0" onClick={() => open(f)} disabled={!!busy} aria-label={`${f.name} öffnen`}>
-                    {busy === f.account ? <Spinner /> : 'Öffnen'}
+                  <button className="btn-secondary btn-sm shrink-0" onClick={() => open(f)} disabled={!!busy} aria-label={t('{name} öffnen', { name: f.name })}>
+                    {busy === f.account ? <Spinner /> : t('Öffnen')}
                   </button>
                 </li>
               ))}

@@ -2,10 +2,11 @@ import 'server-only';
 import type { DbClient } from '@/db/client';
 import type { AbsencePayload } from './absences';
 import type { EntryPayload } from './entries';
-import { ABSENCE_LABELS, fmtDate, fmtRange, placeLabel, TYPE_LABELS } from './format';
+import { ABSENCE_LABELS, fmtDate, fmtRange, placeText, TYPE_LABELS } from './format';
 import type { CorrectionView } from '@/components/CorrectionList';
 import { breakKey, type BreakTimes } from '@/domain/breaks';
 import { formatMinutes, toISODate } from '@/domain/time';
+import { de, type Translate } from '@/i18n/core';
 import type { ProjectRow } from './repo';
 
 /** A booking as somebody enters it: what a request holds, and what the booking was when it was asked for. */
@@ -65,37 +66,38 @@ export async function getCorrection(db: DbClient, orgId: string, id: string): Pr
 
 const times = (e: EntryShape) => (e.start ? `${e.start} – ${e.end ?? '…'}` : `${formatMinutes(e.durationMinutes ?? 0)} h`);
 /** "12:00–12:30" where the times are known, otherwise "30 min". */
-const pause = (e: EntryShape) => breakKey(e.breaks) || (e.breakMinutes ? `${e.breakMinutes} min` : '');
-const absence = (a: AbsenceShape) => `${ABSENCE_LABELS[a.type]} ${fmtRange(a.dateFrom, a.dateTo)}${a.halfDay ? ' (halber Tag)' : ''}`;
+const pause = (e: EntryShape, t: Translate) => breakKey(e.breaks) || (e.breakMinutes ? t('{n} min', { n: e.breakMinutes }) : '');
+const absence = (a: AbsenceShape, t: Translate) => `${t(ABSENCE_LABELS[a.type])} ${fmtRange(a.dateFrom, a.dateTo)}${a.halfDay ? ` (${t('halber Tag')})` : ''}`;
 
 /** What is asked for, in one line. Notes are only mentioned: the text goes into mails and the time record. */
-export function correctionText(c: Pick<CorrectionRow, 'action' | 'before' | 'change'>, projects: Projects = []): string {
-  const project = (id: string | null) => (id ? (projects.find((p) => p.id === id)?.code ?? 'anderes Projekt') : 'ohne Projekt');
+export function correctionText(c: Pick<CorrectionRow, 'action' | 'before' | 'change'>, projects: Projects = [], t: Translate = de): string {
+  const project = (id: string | null) => (id ? (projects.find((p) => p.id === id)?.code ?? t('anderes Projekt')) : t('ohne Projekt'));
+  const instead = (now: string, before: string) => t('{now} statt {before}', { now, before });
   const x = c as CorrectionRow;
   switch (x.action) {
     case 'entry_create': {
       const e = x.change;
-      return `Neue Buchung ${fmtDate(e.date)}: ${[times(e), pause(e) && `Pause ${pause(e)}`, e.type === 'work' ? '' : TYPE_LABELS[e.type], placeLabel(e.location), e.projectId ? project(e.projectId) : ''].filter(Boolean).join(', ')}`;
+      return `${t('Neue Buchung {date}', { date: fmtDate(e.date) })}: ${[times(e), pause(e, t) && t('Pause {time}', { time: pause(e, t) }), e.type === 'work' ? '' : t(TYPE_LABELS[e.type]), placeText(e.location, t), e.projectId ? project(e.projectId) : ''].filter(Boolean).join(', ')}`;
     }
     case 'entry_update': {
       const [a, b] = [x.before, x.change];
       const parts = [
-        a.date !== b.date && `am ${fmtDate(b.date)}`,
-        times(a) !== times(b) && `${times(b)} statt ${times(a)}`,
-        pause(a) !== pause(b) && `Pause ${pause(b) || 'keine'} statt ${pause(a) || 'keine'}`,
-        a.type !== b.type && `${TYPE_LABELS[b.type]} statt ${TYPE_LABELS[a.type]}`,
-        a.location !== b.location && `${placeLabel(b.location)} statt ${placeLabel(a.location)}`,
-        a.projectId !== b.projectId && `${project(b.projectId)} statt ${project(a.projectId)}`,
-        a.note !== b.note && 'andere Notiz',
+        a.date !== b.date && t('am {date}', { date: fmtDate(b.date) }),
+        times(a) !== times(b) && instead(times(b), times(a)),
+        pause(a, t) !== pause(b, t) && t('Pause {time}', { time: instead(pause(b, t) || t('keine'), pause(a, t) || t('keine')) }),
+        a.type !== b.type && instead(t(TYPE_LABELS[b.type]), t(TYPE_LABELS[a.type])),
+        a.location !== b.location && instead(placeText(b.location, t), placeText(a.location, t)),
+        a.projectId !== b.projectId && instead(project(b.projectId), project(a.projectId)),
+        a.note !== b.note && t('andere Notiz'),
       ].filter(Boolean);
-      return `Buchung ${fmtDate(a.date)}${times(a) === times(b) ? ` (${times(a)})` : ''}: ${parts.join(', ')}`;
+      return `${t('Buchung {date}', { date: fmtDate(a.date) })}${times(a) === times(b) ? ` (${times(a)})` : ''}: ${parts.join(', ')}`;
     }
     case 'entry_delete':
-      return `Buchung ${fmtDate(x.before.date)} (${times(x.before)}) löschen`;
+      return t('Buchung {date} ({time}) löschen', { date: fmtDate(x.before.date), time: times(x.before) });
     case 'absence_create':
-      return `${absence(x.change)} eintragen`;
+      return t('{absence} eintragen', { absence: absence(x.change, t) });
     case 'absence_delete':
-      return `${absence(x.before)} entfernen`;
+      return t('{absence} entfernen', { absence: absence(x.before, t) });
   }
 }
 
@@ -107,16 +109,16 @@ export function correctionNote(c: Pick<CorrectionRow, 'before' | 'change'>): str
 }
 
 /** The request as the pages show it, to the person who looks at it. */
-export function correctionView(c: CorrectionRow, viewerId: string, timeZone: string, projects: Projects = []): CorrectionView {
+export function correctionView(c: CorrectionRow, viewerId: string, timeZone: string, projects: Projects = [], t: Translate = de): CorrectionView {
   return {
     id: c.id,
     days: rangesOf(c),
     targetId: c.target_id,
-    text: correctionText(c, projects),
+    text: correctionText(c, projects, t),
     reason: c.reason,
     status: c.status,
     answer: c.decision_note,
-    asked: `${c.requested_by === viewerId ? '' : `von ${c.requester_name ?? 'unbekannt'} `}am ${fmtDate(toISODate(c.created_at, timeZone))}`,
+    asked: c.requested_by === viewerId ? t('am {date}', { date: fmtDate(toISODate(c.created_at, timeZone)) }) : t('von {name} am {date}', { name: c.requester_name ?? t('unbekannt'), date: fmtDate(toISODate(c.created_at, timeZone)) }),
     mine: c.requested_by === viewerId || c.user_id === viewerId,
   };
 }

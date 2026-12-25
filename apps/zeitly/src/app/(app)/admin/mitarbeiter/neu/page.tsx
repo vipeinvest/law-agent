@@ -21,7 +21,7 @@ export default async function NewEmployeePage({ searchParams }: { searchParams: 
     <div>
       <PageHeader title={office ? 'Zugang für die Lohnverrechnung' : 'Mitarbeiter:in einladen'} subtitle={office ? 'Diese Person sieht Zeiten und Exporte aller Mitarbeiter:innen, ändert aber nichts. Sie stempelt nicht und steht in keiner Auswertung.' : 'Mit E-Mail-Adresse bekommt die Person eine Anleitung zum Anmelden, ohne stempelt sie am gemeinsamen Tablet'} />
       <EmployeeForm
-        initial={{ email: '', name: '', role: office ? 'payroll' : 'employee', personnelNo: '', managerId: '', departmentId: '', active: true, employment: { ...DEFAULT_EMPLOYMENT, weeklyMinutes: rules.normalWeeklyMinutes, workDays: rules.defaultWorkDays, startDate: today, trackingStart: today, ...(office ? { recordsTime: false } : {}) } }}
+        initial={{ email: '', name: '', role: office ? 'payroll' : 'employee', personnelNo: '', managerId: '', departmentId: '', lang: '', active: true, employment: { ...DEFAULT_EMPLOYMENT, weeklyMinutes: rules.normalWeeklyMinutes, workDays: rules.defaultWorkDays, startDate: today, trackingStart: today, ...(office ? { recordsTime: false } : {}) } }}
         managers={managers}
         departments={await listDepartments(db, s.org.id)}
         isOwner={s.user.role === 'owner'}

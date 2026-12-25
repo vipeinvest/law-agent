@@ -1,26 +1,31 @@
-/** Client-safe formatting helpers (German, Austria). */
+/**
+ * Client-safe formatting helpers. Numbers, times and the order of dates are Austrian for everybody; only the words
+ * follow the language `t`. German is the default, so admin pages, exports and mails need not pass anything.
+ * Names of months and days come from the dictionary and not from Intl: server and browser know different spellings.
+ */
 import type { Availability } from '@/domain/availability';
 import { formatMinutes } from '@/domain/time';
+import { de, tk, type Translate } from '@/i18n/core';
 
-export const WEEKDAYS_SHORT = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
-export const WEEKDAYS_LONG = ['Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag', 'Sonntag'];
-export const MONTHS = ['Jänner', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
+export const WEEKDAYS_SHORT = [tk('Mo'), tk('Di'), tk('Mi'), tk('Do'), tk('Fr'), tk('Sa'), tk('So')];
+export const WEEKDAYS_LONG = [tk('Montag'), tk('Dienstag'), tk('Mittwoch'), tk('Donnerstag'), tk('Freitag'), tk('Samstag'), tk('Sonntag')];
+export const MONTHS = [tk('Jänner'), tk('Februar'), tk('März'), tk('April'), tk('Mai'), tk('Juni'), tk('Juli'), tk('August'), tk('September'), tk('Oktober'), tk('November'), tk('Dezember')];
 
-export function fmtDate(iso: string, opts: { weekday?: boolean; year?: boolean } = {}): string {
+export function fmtDate(iso: string, opts: { weekday?: boolean; year?: boolean } = {}, t: Translate = de): string {
   const [y, m, d] = iso.split('-').map(Number);
   const wd = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
   const base = `${d}.${m}.${opts.year === false ? '' : y}`.replace(/\.$/, '.');
-  return opts.weekday ? `${WEEKDAYS_SHORT[(wd + 6) % 7]}, ${base}` : base;
+  return opts.weekday ? `${t(WEEKDAYS_SHORT[(wd + 6) % 7])}, ${base}` : base;
 }
 
-export function fmtDateLong(iso: string): string {
+export function fmtDateLong(iso: string, t: Translate = de): string {
   const [y, m, d] = iso.split('-').map(Number);
   const wd = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
-  return `${WEEKDAYS_LONG[(wd + 6) % 7]}, ${d}. ${MONTHS[m - 1]} ${y}`;
+  return `${t(WEEKDAYS_LONG[(wd + 6) % 7])}, ${d}. ${t(MONTHS[m - 1])} ${y}`;
 }
 
-export function fmtMonth(year: number, month: number): string {
-  return `${MONTHS[month - 1]} ${year}`;
+export function fmtMonth(year: number, month: number, t: Translate = de): string {
+  return `${t(MONTHS[month - 1])} ${year}`;
 }
 
 export function fmtTime(iso: string | null | undefined, timeZone = 'Europe/Vienna'): string {
@@ -35,9 +40,9 @@ export function fmtDateTime(iso: string | null | undefined, timeZone = 'Europe/V
 
 /** One figure before and after: "Soll 176:00 → 132:00". */
 /** "Pause 12:00–12:30" where the times are on record, otherwise "Pause 30 min"; empty without a break. */
-export function fmtBreaks(e: { breakMinutes: number; breaks?: Array<{ start: string; end: string }> | null }, timeZone?: string): string {
-  if (e.breaks?.length) return `Pause ${e.breaks.map((b) => `${fmtTime(b.start, timeZone)}–${fmtTime(b.end, timeZone)}`).join(', ')}`;
-  return e.breakMinutes > 0 ? `Pause ${e.breakMinutes} min` : '';
+export function fmtBreaks(e: { breakMinutes: number; breaks?: Array<{ start: string; end: string }> | null }, timeZone?: string, t: Translate = de): string {
+  if (e.breaks?.length) return t('Pause {time}', { time: e.breaks.map((b) => `${fmtTime(b.start, timeZone)}–${fmtTime(b.end, timeZone)}`).join(', ') });
+  return e.breakMinutes > 0 ? t('Pause {time}', { time: t('{n} min', { n: e.breakMinutes }) }) : '';
 }
 
 export function fmtChange(d: { field: string; label: string; unit: 'min' | 'days'; stored: number; recalculated: number }): string {
@@ -54,48 +59,50 @@ export const fmtNumber = (n: number) => String(n).replace('.', ',');
 export const fmtEuro = (n: number) => new Intl.NumberFormat('de-AT', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 }).format(n);
 
 /** 0.5 → "½ Tag", 1 → "1 Tag", 7.5 → "7,5 Tage" */
-export function fmtDays(n: number): string {
-  if (n === 0.5) return '½ Tag';
-  return `${fmtNumber(n)} ${n === 1 ? 'Tag' : 'Tage'}`;
+export function fmtDays(n: number, t: Translate = de): string {
+  if (n === 0.5) return t('½ Tag');
+  return n === 1 ? t('1 Tag') : t('{n} Tage', { n: fmtNumber(n) });
 }
 
 /** "4.1.2027" or "4.1. – 8.1.2027" */
 export const fmtRange = (from: string, to: string) => (from === to ? fmtDate(from) : `${fmtDate(from, { year: from.slice(0, 4) !== to.slice(0, 4) })} – ${fmtDate(to)}`);
 
 /** "25 Tage Anspruch + 5 Tage Übertrag − 2 Tage Korrektur" */
-export function vacationParts(v: { year: number; start: { date: string; days: number } | null; carryOver: number | null; entitlement: number; corrections: number }): string {
-  const signed = (n: number, label: string) => (n ? ` ${n < 0 ? '−' : '+'} ${fmtDays(Math.abs(n))} ${label}` : '');
-  const base = v.start ? `Stand ${fmtDate(v.start.date)}: ${fmtDays(v.start.days)}` : `${fmtDays(v.entitlement)} Anspruch${signed(v.carryOver ?? 0, `Übertrag aus ${v.year - 1}`)}`;
-  return base + signed(v.corrections, 'Korrektur');
+export function vacationParts(v: { year: number; start: { date: string; days: number } | null; carryOver: number | null; entitlement: number; corrections: number }, t: Translate = de): string {
+  const signed = (n: number, label: string) => (n ? ` ${n < 0 ? '−' : '+'} ${fmtDays(Math.abs(n), t)} ${label}` : '');
+  const base = v.start ? t('Stand {date}: {days}', { date: fmtDate(v.start.date), days: fmtDays(v.start.days, t) }) : `${t('{days} Anspruch', { days: fmtDays(v.entitlement, t) })}${signed(v.carryOver ?? 0, t('Übertrag aus {year}', { year: v.year - 1 }))}`;
+  return base + signed(v.corrections, t('Korrektur'));
 }
 
 /** "von 25 Tagen", "von 1 Tag" */
-export const ofDays = (n: number) => (n === 1 || n === 0.5 ? `von ${fmtDays(n)}` : `von ${fmtNumber(n)} Tagen`);
+export const ofDays = (n: number, t: Translate = de) => (n === 1 || n === 0.5 ? t('von {days}', { days: fmtDays(n, t) }) : t('von {n} Tagen', { n: fmtNumber(n) }));
 
 export const ABSENCE_LABELS: Record<string, string> = {
-  vacation: 'Urlaub',
-  sick: 'Krankenstand',
-  time_comp: 'Zeitausgleich',
-  special_leave: 'Sonderurlaub',
-  care_leave: 'Pflegefreistellung',
-  training: 'Fortbildung',
-  unpaid: 'Unbezahlt',
-  other: 'Sonstiges',
+  vacation: tk('Urlaub'),
+  sick: tk('Krankenstand'),
+  time_comp: tk('Zeitausgleich'),
+  special_leave: tk('Sonderurlaub'),
+  care_leave: tk('Pflegefreistellung'),
+  training: tk('Fortbildung'),
+  unpaid: tk('Unbezahlt'),
+  other: tk('Sonstiges'),
 };
 /** "Urlaub (½) + Zeitausgleich (½)" – empty when the person was not away. */
-export function absenceLabel(d: { absenceType?: string; absencePortion?: number; absences?: Array<{ type: string; portion: number }> }, half = '½'): string {
+export function absenceLabel(d: { absenceType?: string; absencePortion?: number; absences?: Array<{ type: string; portion: number }> }, half = '½', t: Translate = de): string {
   const list = d.absences ?? (d.absenceType ? [{ type: d.absenceType, portion: d.absencePortion ?? 1 }] : []);
-  return list.map((a) => ABSENCE_LABELS[a.type] + (a.portion === 0.5 ? ` (${half})` : '')).join(' + ');
+  return list.map((a) => t(ABSENCE_LABELS[a.type]) + (a.portion === 0.5 ? ` (${half})` : '')).join(' + ');
 }
 /** When an entry about availability applies, e.g. "jeden Montag ab 14:00" or "24.12.–26.12.2026". */
-export function availabilityText(a: Availability): string {
-  const time = a.start && a.end ? ` ${a.start}–${a.end}` : a.start ? ` ab ${a.start}` : a.end ? ` bis ${a.end}` : '';
-  if (a.weekday === null) return (a.from === a.to ? fmtDate(a.from!, { weekday: true }) : `${fmtDate(a.from!, { year: a.from!.slice(0, 4) !== a.to!.slice(0, 4) })} bis ${fmtDate(a.to!)}`) + time;
-  const limits = [a.from && `ab ${fmtDate(a.from)}`, a.to && `bis ${fmtDate(a.to)}`].filter(Boolean).join(' ');
-  return `jeden ${WEEKDAYS_LONG[a.weekday - 1]}${time}${limits && ` (${limits})`}`;
+export function availabilityText(a: Availability, t: Translate = de): string {
+  const time = a.start && a.end ? ` ${a.start}–${a.end}` : a.start ? ` ${t('ab {time}', { time: a.start })}` : a.end ? ` ${t('bis {time}', { time: a.end })}` : '';
+  if (a.weekday === null) return (a.from === a.to ? fmtDate(a.from!, { weekday: true }, t) : t('{from} bis {to}', { from: fmtDate(a.from!, { year: a.from!.slice(0, 4) !== a.to!.slice(0, 4) }), to: fmtDate(a.to!) })) + time;
+  const limits = [a.from && t('ab {time}', { time: fmtDate(a.from) }), a.to && t('bis {time}', { time: fmtDate(a.to) })].filter(Boolean).join(' ');
+  return `${t(EVERY[a.weekday - 1])}${time}${limits && ` (${limits})`}`;
 }
-export { placeLabel } from '@/domain/places';
-export const TYPE_LABELS: Record<string, string> = { work: 'Arbeit', travel: 'Reisezeit', oncall: 'Rufbereitschaft' };
-export const ROLE_LABELS: Record<string, string> = { owner: 'Inhaber:in', admin: 'Admin', manager: 'Vorgesetzte:r', payroll: 'Lohnverrechnung', employee: 'Mitarbeiter:in' };
-export const PERIOD_LABELS: Record<string, string> = { open: 'Offen', submitted: 'Eingereicht', approved: 'Freigegeben', exported: 'Exportiert', reopened: 'Wieder geöffnet' };
-export const CORRECTION_LABELS: Record<string, string> = { open: 'Beantragt', applied: 'Übernommen', rejected: 'Abgelehnt', withdrawn: 'Zurückgezogen' };
+/** Whole phrases: other languages bend the name of the day here. */
+const EVERY = [tk('jeden Montag'), tk('jeden Dienstag'), tk('jeden Mittwoch'), tk('jeden Donnerstag'), tk('jeden Freitag'), tk('jeden Samstag'), tk('jeden Sonntag')];
+export { placeLabel, placeText } from '@/domain/places';
+export const TYPE_LABELS: Record<string, string> = { work: tk('Arbeit'), travel: tk('Reisezeit'), oncall: tk('Rufbereitschaft') };
+export const ROLE_LABELS: Record<string, string> = { owner: tk('Inhaber:in'), admin: tk('Admin'), manager: tk('Vorgesetzte:r'), payroll: tk('Lohnverrechnung'), employee: tk('Mitarbeiter:in') };
+export const PERIOD_LABELS: Record<string, string> = { open: tk('Offen'), submitted: tk('Eingereicht'), approved: tk('Freigegeben'), exported: tk('Exportiert'), reopened: tk('Wieder geöffnet') };
+export const CORRECTION_LABELS: Record<string, string> = { open: tk('Beantragt'), applied: tk('Übernommen'), rejected: tk('Abgelehnt'), withdrawn: tk('Zurückgezogen') };

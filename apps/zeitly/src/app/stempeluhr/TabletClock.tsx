@@ -5,6 +5,9 @@ import { ArrowLeft, Coffee, Delete, Play, Square } from 'lucide-react';
 import { Spinner } from '@/components/ui';
 import { formatMinutes, toISODate } from '@/domain/time';
 import { clockEnd, clockSeconds, maxClockMinutes, sameInstant, toClock, type TimerAction } from '@/lib/clock';
+import { LanguageOf, useT } from '@/i18n/client';
+import { de, HTML_LANG, LANG_NAMES, LANGS, tk, type Lang, type T } from '@/i18n/core';
+import { loadT } from '@/i18n/load';
 import { fmtDate, fmtDateLong, fmtTime } from '@/lib/format';
 import { newId } from '@/lib/offline-queue';
 import type { TabletView } from '@/lib/tablet';
@@ -55,6 +58,8 @@ async function load<T>(url: string, init: RequestInit = {}): Promise<{ status: n
     window.clearTimeout(timer);
   }
 }
+/** The texts of a language. They are a file of their own: when it does not come soon, the tablet goes on as it is. */
+const speak = (lang: Lang): Promise<T | null> => Promise.race([loadT(lang).catch(() => null), new Promise<null>((r) => window.setTimeout(() => r(null), 4000))]);
 type Ask = (userId: string, pin: string, act?: TimerAction & { clientId: string }, read?: string) => Promise<Answer>;
 
 export function TabletClock({ people: initial, orgName, tabletName, timeZone, now: serverNow }: { people: Person[]; orgName: string; tabletName: string; timeZone: string; now: string }) {
@@ -69,6 +74,13 @@ export function TabletClock({ people: initial, orgName, tabletName, timeZone, no
   const loadedAt = useRef(0);
   const refreshedAt = useRef(0);
   const idle = step.kind === 'names';
+  // chosen on the start screen; after the PIN the language of the person counts
+  const [start, setStart] = useState({ t: de }); // in an object: React would call a function
+  const [own, setOwn] = useState<{ t: T } | null>(null);
+  const { t } = idle || step.kind === 'pin' ? start : (own ?? start);
+  useEffect(() => {
+    document.documentElement.lang = HTML_LANG[t.lang];
+  }, [t.lang]);
 
   useEffect(() => {
     offset.current = new Date(serverNow).getTime() - Date.now();
@@ -88,7 +100,7 @@ export function TabletClock({ people: initial, orgName, tabletName, timeZone, no
       if (!r) return 'offline';
       if (r.status !== 200) {
         heard();
-        return { error: r.data.error || 'Das hat nicht geklappt.', status: r.status };
+        return { error: r.data.error || tk('Das hat nicht geklappt.'), status: r.status };
       }
       heard(r.data.clock.asOf);
       return { view: r.data };
@@ -123,6 +135,26 @@ export function TabletClock({ people: initial, orgName, tabletName, timeZone, no
   useScreenOn();
 
   const home = useCallback(() => setStep({ kind: 'names' }), []);
+  const before = useRef<Step['kind']>('names');
+  useEffect(() => {
+    // whoever comes next finds German again; somebody who only tapped the wrong name keeps the language
+    if (step.kind === 'names' && before.current !== 'names' && before.current !== 'pin') setStart({ t: de });
+    before.current = step.kind;
+  }, [step.kind]);
+  useEffect(() => {
+    if (!idle || start.t.lang === 'de') return;
+    let timer = 0;
+    const restart = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => setStart({ t: de }), IDLE_MS);
+    };
+    restart();
+    window.addEventListener('pointerdown', restart);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('pointerdown', restart);
+    };
+  }, [idle, start]);
   // a tablet that was switched off or put away shows nobody's page when it comes back
   useEffect(() => {
     const change = () => {
@@ -152,9 +184,13 @@ export function TabletClock({ people: initial, orgName, tabletName, timeZone, no
   const enter = async (person: Person, pin: string) => {
     setBusy(true);
     const a = await ask(person.id, pin);
+    if (a !== 'offline' && 'view' in a) {
+      const spoken = a.view.lang && (await speak(a.view.lang));
+      setOwn(spoken ? { t: spoken } : null);
+    }
     setBusy(false);
     if (a !== 'offline' && 'error' in a && a.status === 401) return window.location.reload();
-    const next: Step = a === 'offline' ? { kind: 'pin', person, error: 'Keine Verbindung zum Server. Bitte gleich nochmals versuchen.' } : 'error' in a ? { kind: 'pin', person, error: a.error } : { kind: 'open', person, pin, view: a.view };
+    const next: Step = a === 'offline' ? { kind: 'pin', person, error: tk('Keine Verbindung zum Server. Bitte gleich nochmals versuchen.') } : 'error' in a ? { kind: 'pin', person, error: a.error } : { kind: 'open', person, pin, view: a.view };
     // an answer that comes late never opens a page in front of somebody else
     setStep((cur) => (cur.kind === 'pin' && cur.person.id === person.id ? next : cur));
   };
@@ -180,69 +216,90 @@ export function TabletClock({ people: initial, orgName, tabletName, timeZone, no
         <time className={clsx('block font-bold tabular-nums tracking-tight leading-none text-6xl sm:text-8xl landscape:text-[clamp(3.5rem,11vw,9rem)]', !idle && 'max-sm:portrait:text-4xl')} suppressHydrationWarning>
           {fmtTime(new Date(now).toISOString(), timeZone)}
         </time>
-        <div className="mt-2 text-sm sm:text-lg opacity-90 whitespace-nowrap" suppressHydrationWarning>
-          {fmtDateLong(toISODate(new Date(now), timeZone))}
+        <div className="mt-2 text-sm sm:text-lg opacity-90 whitespace-nowrap first-letter:uppercase" suppressHydrationWarning>
+          {fmtDateLong(toISODate(new Date(now), timeZone), t)}
         </div>
       </div>
     </header>
   );
 
   return (
-    <div className="min-h-screen min-h-dvh bg-paper grid grid-rows-[auto_1fr] landscape:grid-rows-1 landscape:grid-cols-[minmax(15rem,2fr)_3fr] select-none">
-      {clockBar}
-      <main className="p-4 sm:p-8 landscape:max-h-screen landscape:max-h-dvh landscape:overflow-y-auto min-w-0">
-        {offlineSince && step.kind === 'names' && (
-          <p role="status" className="mb-4 rounded-lg bg-amber-100 text-amber-900 px-4 py-3">
-            Seit {fmtTime(offlineSince, timeZone)} keine Verbindung. Stempeln geht wieder, sobald sie da ist.
-          </p>
-        )}
-        {step.kind === 'names' && <Names people={people} onPick={(person) => setStep({ kind: 'pin', person })} />}
-        {step.kind === 'pin' && <PinPad key={step.person.id} person={step.person} error={step.error} busy={busy} onBack={home} onPin={(pin) => enter(step.person, pin)} />}
-        {step.kind === 'open' && <Own step={step} now={now} time={time} ask={ask} timeZone={timeZone} onBusy={setBusy} onStep={setStep} />}
-        {step.kind === 'unsure' && (
-          <div className="max-w-2xl mx-auto" role="alert" data-testid="tablet-unsure">
-            <p className="text-xl text-muted">{step.person.name}</p>
-            <h1 className="text-3xl sm:text-4xl font-bold tracking-tight">
-              „{TITLES[step.action]}“ um {fmtTime(step.at, timeZone)} ist nicht bestätigt
-            </h1>
-            <p className="text-xl mt-3">Es gab keine Verbindung. Melde dich hier nochmals an, sobald sie wieder da ist, und schau nach, ob die Zeit gebucht ist. Wenn nicht, sag deiner Führungskraft diese Uhrzeit.</p>
-            <button className="btn-primary mt-6 !min-h-[72px] !px-8 text-xl" onClick={home}>
-              Verstanden
+    <LanguageOf t={t}>
+      <div className="min-h-screen min-h-dvh bg-paper grid grid-rows-[auto_1fr] landscape:grid-rows-1 landscape:grid-cols-[minmax(15rem,2fr)_3fr] select-none">
+        {clockBar}
+        <main className="p-4 sm:p-8 landscape:max-h-screen landscape:max-h-dvh landscape:overflow-y-auto min-w-0">
+          {offlineSince && step.kind === 'names' && (
+            <p role="status" className="mb-4 rounded-lg bg-amber-100 text-amber-900 px-4 py-3">
+              {t('Seit {time} keine Verbindung. Stempeln geht wieder, sobald sie da ist.', { time: fmtTime(offlineSince, timeZone) })}
+            </p>
+          )}
+          {step.kind === 'names' && (
+            <>
+              <Languages now={start.t.lang} onPick={async (lang) => setStart({ t: (await speak(lang)) ?? de })} />
+              <Names people={people} onPick={(person) => setStep({ kind: 'pin', person })} />
+            </>
+          )}
+          {step.kind === 'pin' && <PinPad key={step.person.id} person={step.person} error={step.error} busy={busy} onBack={home} onPin={(pin) => enter(step.person, pin)} />}
+          {step.kind === 'open' && <Own step={step} now={now} time={time} ask={ask} timeZone={timeZone} onBusy={setBusy} onStep={setStep} />}
+          {step.kind === 'unsure' && (
+            <div className="max-w-2xl mx-auto" role="alert" data-testid="tablet-unsure">
+              <p className="text-xl text-muted">{step.person.name}</p>
+              <h1 className="text-3xl sm:text-4xl font-bold tracking-tight">
+                {t('„{what}“ um {time} ist nicht bestätigt', { what: t(TITLES[step.action]), time: fmtTime(step.at, timeZone) })}
+              </h1>
+              <p className="text-xl mt-3">{t('Es gab keine Verbindung. Melde dich hier nochmals an, sobald sie wieder da ist, und schau nach, ob die Zeit gebucht ist. Wenn nicht, sag deiner Führungskraft diese Uhrzeit.')}</p>
+              <button className="btn-primary mt-6 !min-h-[72px] !px-8 text-xl" onClick={home}>
+                {t('Verstanden')}
+              </button>
+            </div>
+          )}
+          {step.kind === 'news' && (
+            <div className="max-w-2xl mx-auto" data-testid="tablet-news">
+              <Back onClick={home} disabled={busy}>
+                {t('Später lesen')}
+              </Back>
+              <p className="text-xl text-muted">{step.person.name}</p>
+              <h1 className="text-3xl font-bold tracking-tight text-brand" role="status">
+                {step.title}
+              </h1>
+              <Note notices={step.notices} timeZone={timeZone} busy={busy} onRead={(id) => readNews(step, id)} />
+              {step.error && (
+                <p role="alert" className="mt-4 text-lg text-red-700">
+                  {t.msg(step.error)}
+                </p>
+              )}
+            </div>
+          )}
+          {step.kind === 'done' && (
+            <button className="w-full min-h-[50vh] flex flex-col items-center justify-center text-center gap-2" onClick={home} data-testid="tablet-done">
+              <span className="text-xl text-muted">{step.person.name}</span>
+              <span className="text-4xl sm:text-6xl font-bold tracking-tight text-brand" role="status">
+                {step.title}
+              </span>
+              <span className="text-xl">{step.text}</span>
             </button>
-          </div>
-        )}
-        {step.kind === 'news' && (
-          <div className="max-w-2xl mx-auto" data-testid="tablet-news">
-            <Back onClick={home} disabled={busy}>
-              Später lesen
-            </Back>
-            <p className="text-xl text-muted">{step.person.name}</p>
-            <h1 className="text-3xl font-bold tracking-tight text-brand" role="status">
-              {step.title}
-            </h1>
-            <Note notices={step.notices} timeZone={timeZone} busy={busy} onRead={(id) => readNews(step, id)} />
-            {step.error && (
-              <p role="alert" className="mt-4 text-lg text-red-700">
-                {step.error}
-              </p>
-            )}
-          </div>
-        )}
-        {step.kind === 'done' && (
-          <button className="w-full min-h-[50vh] flex flex-col items-center justify-center text-center gap-2" onClick={home} data-testid="tablet-done">
-            <span className="text-xl text-muted">{step.person.name}</span>
-            <span className="text-4xl sm:text-6xl font-bold tracking-tight text-brand" role="status">
-              {step.title}
-            </span>
-            <span className="text-xl">{step.text}</span>
-          </button>
-        )}
-      </main>
+          )}
+        </main>
+      </div>
+    </LanguageOf>
+  );
+}
+
+/** Small, because most people are fine without it; it only counts until somebody signs in or walks away. */
+function Languages({ now, onPick }: { now: Lang; onPick: (lang: Lang) => void }) {
+  return (
+    <div className="flex flex-wrap gap-1 mb-5" role="group" aria-label="Sprache / Language" data-testid="tablet-languages">
+      {LANGS.map((l) => (
+        <button key={l} lang={HTML_LANG[l]} className={clsx('btn !min-h-[48px] !px-2 text-sm', now === l ? 'bg-brand-soft text-brand' : 'text-muted')} aria-pressed={now === l} onClick={() => onPick(l)}>
+          {LANG_NAMES[l]}
+        </button>
+      ))}
     </div>
   );
 }
 
 function Names({ people, onPick }: { people: Person[]; onPick: (p: Person) => void }) {
+  const t = useT();
   const [letter, setLetter] = useState<string | null>(null);
   const first = (p: Person) => p.name.trim().slice(0, 1).toUpperCase();
   const letters = people.length > LETTERS_FROM ? [...new Set(people.map(first))].sort((a, b) => a.localeCompare(b, 'de')) : [];
@@ -250,18 +307,18 @@ function Names({ people, onPick }: { people: Person[]; onPick: (p: Person) => vo
   if (!people.length)
     return (
       <div className="text-lg max-w-md">
-        <h1 className="text-3xl font-bold tracking-tight">Noch keine Namen</h1>
-        <p className="mt-2 text-muted">Hier steht, wer eine PIN hat. Ein Admin vergibt sie unter „Mitarbeiter“, „Stempeluhr“. Die Namen erscheinen dann von selbst.</p>
+        <h1 className="text-3xl font-bold tracking-tight">{t('Noch keine Namen')}</h1>
+        <p className="mt-2 text-muted">{t('Hier steht, wer eine PIN hat. Ein Admin vergibt sie unter „Mitarbeiter“, „Stempeluhr“. Die Namen erscheinen dann von selbst.')}</p>
       </div>
     );
   return (
     <>
-      <h1 className="text-3xl font-bold tracking-tight mb-4">Wer bist du?</h1>
+      <h1 className="text-3xl font-bold tracking-tight mb-4">{t('Wer bist du?')}</h1>
       {letters.length > 0 && (
-        <div className="flex flex-wrap gap-2 mb-4" role="group" aria-label="Nach Anfangsbuchstaben">
+        <div className="flex flex-wrap gap-2 mb-4" role="group" aria-label={t('Nach Anfangsbuchstaben')}>
           {[null, ...letters].map((l) => (
             <button key={l ?? 'all'} className={clsx('btn !px-4', letter === l ? 'bg-brand text-brand-fg' : 'bg-card border border-line')} aria-pressed={letter === l} onClick={() => setLetter(l)}>
-              {l ?? 'Alle'}
+              {l ?? t('Alle')}
             </button>
           ))}
         </div>
@@ -288,6 +345,7 @@ function Back({ onClick, disabled, children }: { onClick: () => void; disabled?:
 }
 
 function PinPad({ person, error, busy, onBack, onPin }: { person: Person; error?: string; busy: boolean; onBack: () => void; onPin: (pin: string) => void }) {
+  const t = useT();
   const [pin, setPin] = useState('');
   const [typed, setTyped] = useState(false); // the message stays until the next digit
   const press = useCallback(
@@ -317,13 +375,13 @@ function PinPad({ person, error, busy, onBack, onPin }: { person: Person; error?
   return (
     <div className="max-w-sm mx-auto">
       <Back onClick={onBack} disabled={busy}>
-        Andere Person
+        {t('Andere Person')}
       </Back>
       <h1 className="text-3xl font-bold tracking-tight [overflow-wrap:anywhere]">{person.name}</h1>
       <p className="text-lg text-muted" id="pin-hint">
-        Gib deine PIN ein.
+        {t('Gib deine PIN ein.')}
       </p>
-      <div className="flex gap-4 my-5 h-6 items-center" role="status" aria-label={busy ? 'Wird geprüft' : `${pin.length} von ${PIN_LENGTH} Ziffern eingegeben`}>
+      <div className="flex gap-4 my-5 h-6 items-center" role="status" aria-label={busy ? t('Wird geprüft') : t('{n} von {total} Ziffern eingegeben', { n: pin.length, total: PIN_LENGTH })}>
         {busy ? <Spinner className="!w-6 !h-6 text-brand" /> : Array.from({ length: PIN_LENGTH }, (_, i) => <span key={i} className={clsx('w-5 h-5 rounded-full border-2 border-brand', i < pin.length && 'bg-brand')} />)}
       </div>
       <div className="grid grid-cols-3 gap-3" role="group" aria-describedby="pin-hint">
@@ -331,7 +389,7 @@ function PinPad({ person, error, busy, onBack, onPin }: { person: Person; error?
           k === '' ? (
             <span key="gap" />
           ) : (
-            <button key={k} type="button" className="btn !min-h-[68px] text-3xl bg-card border border-line active:bg-brand-soft tabular-nums" onClick={() => press(k)} disabled={busy} aria-label={k === 'back' ? 'Letzte Ziffer löschen' : k}>
+            <button key={k} type="button" className="btn !min-h-[68px] text-3xl bg-card border border-line active:bg-brand-soft tabular-nums" onClick={() => press(k)} disabled={busy} aria-label={k === 'back' ? t('Letzte Ziffer löschen') : k}>
               {k === 'back' ? <Delete className="w-7 h-7" /> : k}
             </button>
           ),
@@ -339,19 +397,20 @@ function PinPad({ person, error, busy, onBack, onPin }: { person: Person; error?
       </div>
       {error && !typed && (
         <p role="alert" className="mt-4 text-lg text-red-700">
-          {error}
+          {t.msg(error)}
         </p>
       )}
     </div>
   );
 }
 
-const NOT_CONFIRMED = 'Nicht bestätigt: keine Verbindung. Bitte gleich nochmals versuchen.';
+const NOT_CONFIRMED = tk('Nicht bestätigt: keine Verbindung. Bitte gleich nochmals versuchen.');
 /** Answers after which the PIN has to be entered again. */
 const PIN_OVER = [403, 429];
 
 /** The newest unread notice; the next one follows when it is read. */
 function Note({ notices, timeZone, busy, onRead }: { notices: TabletView['notices']; timeZone: string; busy: boolean; onRead: (id: string) => void }) {
+  const t = useT();
   const n = notices?.[0];
   const [ready, setReady] = useState<string | null>(null);
   const id = n?.id;
@@ -371,17 +430,18 @@ function Note({ notices, timeZone, busy, onRead }: { notices: TabletView['notice
       <p className="mt-2 text-lg whitespace-pre-line [overflow-wrap:anywhere]">{n.body}</p>
       <div className="mt-3 flex flex-wrap items-center gap-4">
         <button className="btn-secondary !min-h-[60px] !px-8 text-xl" onClick={() => onRead(n.id)} disabled={busy || ready !== n.id}>
-          {busy ? <Spinner /> : 'Gelesen'}
+          {busy ? <Spinner /> : t('Gelesen')}
         </button>
-        {notices.length > 1 && <span className="text-muted">{notices.length === 2 ? 'Danach noch eine Mitteilung' : `Danach noch ${notices.length - 1} Mitteilungen`}</span>}
+        {notices.length > 1 && <span className="text-muted">{notices.length === 2 ? t('Danach noch eine Mitteilung') : t('Danach noch {n} Mitteilungen', { n: notices.length - 1 })}</span>}
       </div>
     </section>
   );
 }
 
-const TITLES: Record<Action, string> = { start: 'Eingestempelt', stop: 'Ausgestempelt', break_start: 'Pause begonnen', break_end: 'Pause beendet' };
+const TITLES: Record<Action, string> = { start: tk('Eingestempelt'), stop: tk('Ausgestempelt'), break_start: tk('Pause begonnen'), break_end: tk('Pause beendet') };
 
 function Own({ step, now, time, ask, timeZone, onBusy, onStep }: { step: Extract<Step, { kind: 'open' }>; now: number; time: () => number; ask: Ask; timeZone: string; onBusy: (b: boolean) => void; onStep: (s: Step) => void }) {
+  const t = useT();
   const { person, pin, view } = step;
   const clock = toClock(view.clock);
   const seconds = clockSeconds(clock, now);
@@ -437,10 +497,10 @@ function Own({ step, now, time, ask, timeZone, onBusy, onStep }: { step: Extract
     const booked = action === 'stop' ? a.view.days.flatMap((d) => d.entries).find((e) => sameInstant(e.startAt, startedAt)) : undefined;
     if (endedAt) {
       setEnd('');
-      return onStep({ ...step, view: a.view, notice: `Gebucht bis ${fmtTime(endedAt, timeZone)}.` });
+      return onStep({ ...step, view: a.view, notice: t('Gebucht bis {time}.', { time: fmtTime(endedAt, timeZone) }) });
     }
-    const text = `um ${fmtTime(at, timeZone)}${booked ? `, ${formatMinutes(booked.minutes)} h gebucht` : ''}`;
-    onStep(a.view.notices?.length ? { kind: 'news', person, pin, title: `${TITLES[action]} ${text}`, notices: a.view.notices } : { kind: 'done', person, title: TITLES[action], text });
+    const text = booked ? t('um {time}, {hours} h gebucht', { time: fmtTime(at, timeZone), hours: formatMinutes(booked.minutes) }) : t('um {time}', { time: fmtTime(at, timeZone) });
+    onStep(a.view.notices?.length ? { kind: 'news', person, pin, title: `${t(TITLES[action])} ${text}`, notices: a.view.notices } : { kind: 'done', person, title: t(TITLES[action]), text });
   }
 
   async function readNotice(id: string) {
@@ -460,22 +520,28 @@ function Own({ step, now, time, ask, timeZone, onBusy, onStep }: { step: Extract
 
   function bookForgotten(e: FormEvent) {
     e.preventDefault();
-    if (!startedAt || !/^\d{2}:\d{2}$/.test(end)) return setError('Bitte gib die Uhrzeit an, zu der du aufgehört hast.');
+    if (!startedAt || !/^\d{2}:\d{2}$/.test(end)) return setError(tk('Bitte gib die Uhrzeit an, zu der du aufgehört hast.'));
     const endedAt = clockEnd(startedAt, end, timeZone);
-    if (new Date(endedAt).getTime() - new Date(startedAt).getTime() > maxClockMinutes(clock.type) * 60_000) return setError(`Das wären mehr als ${maxClockMinutes(clock.type) / 60} Stunden. Bitte prüfe die Uhrzeit.`);
+    if (new Date(endedAt).getTime() - new Date(startedAt).getTime() > maxClockMinutes(clock.type) * 60_000) return setError(t('Das wären mehr als {n} Stunden. Bitte prüfe die Uhrzeit.', { n: maxClockMinutes(clock.type) / 60 }));
     press('stop', endedAt);
   }
 
   const today = toISODate(new Date(now), timeZone);
-  const moment = (iso: string) => `${toISODate(iso, timeZone) === today ? '' : `${fmtDate(toISODate(iso, timeZone), { weekday: true, year: false })} `}${fmtTime(iso, timeZone)}`;
+  const moment = (iso: string) => `${toISODate(iso, timeZone) === today ? '' : `${fmtDate(toISODate(iso, timeZone), { weekday: true, year: false }, t)} `}${fmtTime(iso, timeZone)}`;
   const big = 'w-full !min-h-[84px] text-2xl';
   const label = (icon: ReactNode, text: string) => (sending ? <Spinner /> : <>{icon} {text}</>);
   return (
     <div className="max-w-2xl mx-auto">
-      <Back onClick={leave} disabled={sending === 'first'}>{sending === 'again' ? 'Abbrechen' : 'Fertig'}</Back>
+      <Back onClick={leave} disabled={sending === 'first'}>{sending === 'again' ? t('Abbrechen') : t('Fertig')}</Back>
       <h1 className="text-3xl font-bold tracking-tight [overflow-wrap:anywhere]">{person.name}</h1>
       <p className="text-xl mt-1" data-testid="tablet-status">
-        {!startedAt ? 'Du bist nicht eingestempelt.' : forgotten ? `Die Uhr läuft seit ${moment(startedAt)}. Wann hast du aufgehört?` : clock.breakStartedAt ? `Pause seit ${moment(clock.breakStartedAt)}` : `Eingestempelt seit ${moment(startedAt)}, bisher ${formatMinutes(Math.floor(seconds.worked / 60))} h`}
+        {!startedAt
+          ? t('Du bist nicht eingestempelt.')
+          : forgotten
+            ? t('Die Uhr läuft seit {time}. Wann hast du aufgehört?', { time: moment(startedAt) })
+            : clock.breakStartedAt
+              ? t('Pause seit {time}', { time: moment(clock.breakStartedAt) })
+              : t('Eingestempelt seit {time}, bisher {hours} h', { time: moment(startedAt), hours: formatMinutes(Math.floor(seconds.worked / 60)) })}
       </p>
       {step.notice && <p role="status" className="mt-3 rounded-lg bg-emerald-50 text-emerald-900 px-4 py-3 text-lg">{step.notice}</p>}
 
@@ -483,8 +549,8 @@ function Own({ step, now, time, ask, timeZone, onBusy, onStep }: { step: Extract
         {!startedAt ? (
           <>
             {view.projects.length > 0 && (
-              <select className="input !min-h-[60px] text-lg sm:col-span-2" value={projectId} onChange={(e) => setProjectId(e.target.value)} aria-label="Projekt / Kostenstelle" disabled={!!sending}>
-                <option value="">Kein Projekt</option>
+              <select className="input !min-h-[60px] text-lg sm:col-span-2" value={projectId} onChange={(e) => setProjectId(e.target.value)} aria-label={t('Projekt / Kostenstelle')} disabled={!!sending}>
+                <option value="">{t('Kein Projekt')}</option>
                 {view.projects.map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.code} – {p.name}
@@ -493,36 +559,36 @@ function Own({ step, now, time, ask, timeZone, onBusy, onStep }: { step: Extract
               </select>
             )}
             <button className={clsx('btn-primary sm:col-span-2', big)} onClick={() => press('start')} disabled={!!sending}>
-              {label(<Play className="w-7 h-7" />, 'Einstempeln')}
+              {label(<Play className="w-7 h-7" />, t('Einstempeln'))}
             </button>
           </>
         ) : forgotten ? (
           <form className="sm:col-span-2 flex flex-wrap gap-3 items-end" onSubmit={bookForgotten}>
             <div>
               <label className="label" htmlFor="t-end">
-                Arbeitsende
+                {t('Arbeitsende')}
               </label>
               <input id="t-end" type="time" className="input !min-h-[60px] !w-44 text-2xl tabular-nums" value={end} onChange={(e) => setEnd(e.target.value)} required />
             </div>
             <button className="btn-primary !min-h-[60px] text-xl" disabled={!!sending}>
-              {label(null, 'Buchen')}
+              {label(null, t('Buchen'))}
             </button>
           </form>
         ) : (
           <>
             <button className={clsx('btn-secondary', big)} onClick={() => press(clock.breakStartedAt ? 'break_end' : 'break_start')} disabled={!!sending}>
-              {clock.breakStartedAt ? label(<Play className="w-7 h-7" />, 'Pause beenden') : label(<Coffee className="w-7 h-7" />, 'Pause beginnen')}
+              {clock.breakStartedAt ? label(<Play className="w-7 h-7" />, t('Pause beenden')) : label(<Coffee className="w-7 h-7" />, t('Pause beginnen'))}
             </button>
             <button className={clsx('btn-danger', big)} onClick={() => press('stop')} disabled={!!sending}>
-              {label(<Square className="w-6 h-6" />, 'Ausstempeln')}
+              {label(<Square className="w-6 h-6" />, t('Ausstempeln'))}
             </button>
           </>
         )}
       </div>
-      {sending === 'again' && <p role="status" className="mt-4 text-lg rounded-lg bg-amber-100 text-amber-900 px-4 py-3">Keine Verbindung. Es wird weiter versucht, die Uhrzeit bleibt erhalten. Bitte noch kurz warten.</p>}
+      {sending === 'again' && <p role="status" className="mt-4 text-lg rounded-lg bg-amber-100 text-amber-900 px-4 py-3">{t('Keine Verbindung. Es wird weiter versucht, die Uhrzeit bleibt erhalten. Bitte noch kurz warten.')}</p>}
       {error && (
         <p role="alert" className="mt-4 text-lg text-red-700">
-          {error}
+          {t.msg(error)}
         </p>
       )}
 
@@ -531,16 +597,16 @@ function Own({ step, now, time, ask, timeZone, onBusy, onStep }: { step: Extract
         <div className="mt-8 grid gap-6 sm:grid-cols-2">
           {view.days.length > 0 && (
             <section>
-              <h2 className="font-semibold mb-1">Zuletzt gebucht</h2>
+              <h2 className="font-semibold mb-1">{t('Zuletzt gebucht')}</h2>
               <ul className="divide-y divide-line">
                 {view.days.map((d) => (
                   <li key={d.date} className="py-2 flex justify-between gap-3 tabular-nums">
-                    <span className="text-muted">{fmtDate(d.date, { weekday: true, year: false })}</span>
+                    <span className="text-muted">{fmtDate(d.date, { weekday: true, year: false }, t)}</span>
                     <span className="text-right">
                       {d.entries.map((e, i) => (
                         <span key={i} className="block">
                           {e.startAt ? `${fmtTime(e.startAt, timeZone)} – ${e.endAt ? fmtTime(e.endAt, timeZone) : '…'}` : `${formatMinutes(e.minutes)} h`}
-                          {e.breakMinutes > 0 && <span className="text-muted">, {e.breakMinutes} min Pause</span>}
+                          {e.breakMinutes > 0 && <span className="text-muted">, {t('{n} min Pause', { n: e.breakMinutes })}</span>}
                         </span>
                       ))}
                     </span>
@@ -551,11 +617,11 @@ function Own({ step, now, time, ask, timeZone, onBusy, onStep }: { step: Extract
           )}
           {view.shifts.length > 0 && (
             <section>
-              <h2 className="font-semibold mb-1">Dein Dienstplan</h2>
+              <h2 className="font-semibold mb-1">{t('Dein Dienstplan')}</h2>
               <ul className="divide-y divide-line">
                 {view.shifts.map((s, i) => (
                   <li key={i} className="py-2 flex justify-between gap-3 tabular-nums">
-                    <span className="text-muted">{fmtDate(s.date, { weekday: true, year: false })}</span>
+                    <span className="text-muted">{fmtDate(s.date, { weekday: true, year: false }, t)}</span>
                     <span>
                       {s.start} – {s.end}
                     </span>
@@ -566,7 +632,7 @@ function Own({ step, now, time, ask, timeZone, onBusy, onStep }: { step: Extract
           )}
         </div>
       )}
-      <p className="mt-6 text-muted">Stimmt etwas nicht? Deine Führungskraft kann Zeiten ändern und nachtragen.</p>
+      <p className="mt-6 text-muted">{t('Stimmt etwas nicht? Deine Führungskraft kann Zeiten ändern und nachtragen.')}</p>
     </div>
   );
 }

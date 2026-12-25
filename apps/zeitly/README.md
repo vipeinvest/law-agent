@@ -10,6 +10,7 @@ Fairhours ist eine schlanke, mobile-first Web-App (PWA) für die gesetzeskonform
 
 - **Stempeluhr** mit Start/Pause/Stopp, Arbeitsort (Büro · Telearbeit · Außendienst und eigene Orte wie Werkstatt oder Filiale, auch je Tablet), Reisezeit, Projekt/Kostenstelle, Notiz – offline-fähig, Nachbuchung per Tag/Woche.
 - **Gemeinsame Stempeluhr am Tablet:** Für Küche, Werkstatt, Lager und alle ohne Firmen-E-Mail oder eigenes Handy. Ein Admin verbindet ein beliebiges Tablet einmal per Code (`/stempeluhr`), danach tippt man auf den eigenen Namen, gibt eine 4-stellige PIN ein und stempelt Start, Pause und Stopp. Nach der PIN sieht man die eigenen Buchungen der letzten sieben Tage und die nächsten Schichten, aber keinen Saldo und keine Abwesenheiten; der Bildschirm schließt sich von selbst. PINs vergibt Admin, Führungskraft (eigenes Team) oder die Person selbst im Profil, sie sind nur einmal lesbar und druckbar. Mitarbeiter:innen brauchen keine E-Mail-Adresse mehr. Kurze Netzausfälle überbrückt das Tablet beim Stempeln (zwei Minuten, mit der richtigen Uhrzeit), längere nicht.
+- **Sechs Sprachen für Mitarbeiter:innen:** Deutsch, Englisch, Bosnisch/Kroatisch/Serbisch (eine Fassung), Türkisch, Ungarisch und Rumänisch, vom Tablet über Anmeldung und Code-Mail bis zu allen eigenen Seiten samt Fehlermeldungen und Hinweisen zu Pausen und Ruhezeiten. Jede Person stellt ihre Sprache im Profil ein, oder der Admin bei den Stammdaten; am Tablet gilt sie nach der PIN. Ohne Einstellung geht es in der Sprache der Anmeldeseite weiter, und die folgt dem Browser. Begriffe, die man am Amt oder auf dem Lohnzettel braucht, stehen auch auf Deutsch dabei. Verwaltung, Exporte, PDFs und Rechtstexte bleiben deutsch, und die deutsche Fassung ist verbindlich.
 - **Pausen mit Uhrzeit:** Die Stempeluhr merkt sich Beginn und Ende jeder Pause; beim Nachtragen kann man sie angeben oder nur die Minuten eintragen. Die Zeiten stehen im Arbeitszeitnachweis und in der Schnittstelle.
 - **AZG-Prüfregeln live und im Monat:** 12 h/60 h Höchstgrenzen, Ø 48 h/17 Wochen, Ruhepause ab 6 h, 11 h Ruhezeit, 36 h Wochenendruhe, Sonn-/Feiertags- und Nachtarbeit, Überlappungen, offene Buchungen. Geprüft wird je Schicht: Nachtdienste über Mitternacht zählen zum Tag des Beginns, Sonn-, Feiertags- und Nachtstunden nach der Uhr. Jede Meldung mit Paragraph.
 - **Zeitkonto ab „Zeiterfassung ab“:** Das Eintrittsdatum darf Jahre zurückliegen, das Konto beginnt mit dem Startsaldo am eingestellten Tag. Feiertage verbrauchen keinen Urlaub, halbe Tage zählen einzeln, Krankenstand über drei Tage unterbricht den Urlaub. Wer keine Zeit erfasst (z. B. Inhaber:in), steht nicht in Teamlisten und Exporten. Das gilt auch, wenn er in mehreren Teilen gemeldet wird. Mit Dienstplan-Soll kostet eine Woche Urlaub die geplanten Schichten, nicht zusätzlich die freien Tage. Zur Abgabe erinnert wird nur, wer in dem Monat Zeit erfassen musste.
@@ -45,7 +46,7 @@ Fairhours ist eine schlanke, mobile-first Web-App (PWA) für die gesetzeskonform
 
 Noch nicht gebaut:
 
-1. Mehrsprachigkeit und Länder-Regelpakete (derzeit Deutsch und österreichisches Arbeitszeitrecht).
+1. Länder-Regelpakete (derzeit österreichisches Arbeitszeitrecht).
 
 Bewusst nicht geplant: eine eigene Lohnverrechnung – dafür gibt es die Schnittstelle zu Lohnsoftware und Steuerberatung.
 
@@ -72,6 +73,7 @@ Gegen echtes Postgres: `.env` mit `DATABASE_URL` (siehe `.env.example`); Migrati
 ```
 src/domain/     Regelwerk (rules.ts), Feiertage, Zeit-Helfer – reine Funktionen, unit-getestet
 src/db/         Migrationen (zt_* Tabellen), Treiber-Adapter pg/PGlite, Demo-Seed, Produktions-Seed (MALELU + STEINERfood), Bootstrap
+src/i18n/       Texte für Mitarbeiter:innen: Der deutsche Text ist der Schlüssel, `t('…')`; je Sprache eine Datei. Neue Meldungen des Servers in messages.ts eintragen. tests/unit/i18n.test.ts findet, was fehlt.
 src/lib/        Auth (E-Mail-Code), Sessions, Repos, Monatsbewertung, Exporte, Mail, Audit, Löschkonzept, Onboarding, Dienstplan, API-Schlüssel, KI
 src/app/        Login, Mitarbeiter-App (/app), Tablet (/stempeluhr), Verwaltung (/admin), Onboarding (/onboarding/[token]), Rechtstexte, API-Routen (/api, /api/v1)
 ops/            Deploy, Backup/Restore, Housekeeping, RUNBOOK.md

@@ -6,6 +6,7 @@ import { evaluateUserMonth } from '@/lib/period';
 import { closedFor } from '@/lib/locks';
 import { addDays, isoWeekKey, toISODate, weekStart } from '@/domain/time';
 import { balanceOf } from '@/domain/workday';
+import { getT } from '@/i18n/server';
 import { fmtDate, fmtH, fmtMonth } from '@/lib/format';
 import { PageHeader, Stat } from '@/components/ui';
 import { DayList } from '@/components/DayList';
@@ -20,6 +21,7 @@ export const dynamic = 'force-dynamic';
 
 export default async function WeekPage({ searchParams }: { searchParams: { d?: string } }) {
   const s = await requireSession();
+  const t = await getT(s.user);
   const { employment, rules } = sessionContext(s);
   const db = await getDb();
   const tz = s.org.time_zone;
@@ -40,51 +42,50 @@ export default async function WeekPage({ searchParams }: { searchParams: { d?: s
   const difference = days.reduce((a, d) => a + balanceOf(d), 0);
   const weekViolations = evals.flatMap((e) => e.summary.weeks).find((w) => w.isoWeek === isoWeekKey(monday))?.violations ?? [];
   const plan = await planForDays(db, s.org, s.user.id, monday, sunday, days.flatMap((d) => d.entries));
-  const corrections = lockedMonths.length ? (await listCorrections(db, s.org.id, [s.user.id], { from: monday, to: sunday, status: 'open' })).map((c) => correctionView(c, s.user.id, tz, projects)) : [];
+  const corrections = lockedMonths.length ? (await listCorrections(db, s.org.id, [s.user.id], { from: monday, to: sunday, status: 'open' })).map((c) => correctionView(c, s.user.id, tz, projects, t)) : [];
   const adoptable = openDays.filter((d) => plan[d]?.some((p) => p.adoptable)).length;
   const planned = Object.values(plan).flat().reduce((a, p) => a + Math.max(0, (Number(p.end.slice(0, 2)) * 60 + Number(p.end.slice(3)) - Number(p.start.slice(0, 2)) * 60 - Number(p.start.slice(3)) + 1440) % 1440 - p.breakMinutes), 0);
+  const monthName = (ym: string) => fmtMonth(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)), t);
 
   return (
     <div>
       <PageHeader
-        title={`Woche ${isoWeekKey(monday).slice(6)}`}
+        title={t('Woche {n}', { n: isoWeekKey(monday).slice(6) })}
         subtitle={`${fmtDate(monday)} – ${fmtDate(sunday)}`}
         action={
           <div className="flex items-center gap-1">
-            <Link className="btn-ghost btn-sm" href={`/app/woche?d=${addDays(monday, -7)}`} aria-label="Vorige Woche">
+            <Link className="btn-ghost btn-sm" href={`/app/woche?d=${addDays(monday, -7)}`} aria-label={t('Vorige Woche')}>
               <ChevronLeft className="w-5 h-5" />
             </Link>
             <Link className="btn-ghost btn-sm" href="/app/woche">
-              Heute
+              {t('Heute')}
             </Link>
-            <Link className="btn-ghost btn-sm" href={`/app/woche?d=${addDays(monday, 7)}`} aria-label="Nächste Woche">
+            <Link className="btn-ghost btn-sm" href={`/app/woche?d=${addDays(monday, 7)}`} aria-label={t('Nächste Woche')}>
               <ChevronRight className="w-5 h-5" />
             </Link>
           </div>
         }
       />
       <div className="grid grid-cols-3 gap-2 sm:gap-3 mb-4">
-        <Stat label="Ist" value={fmtH(worked)} hint={credit ? `+ ${fmtH(credit)} Gutschrift` : undefined} />
-        <Stat label="Soll" value={fmtH(target)} hint={planned ? `Dienstplan ${fmtH(planned)}` : undefined} />
-        <Stat label="Differenz" value={fmtH(difference, true)} tone={difference < 0 ? 'bad' : 'good'} />
+        <Stat label={t('Ist')} value={fmtH(worked)} hint={credit ? t('+ {time} Gutschrift', { time: fmtH(credit) }) : undefined} />
+        <Stat label={t('Soll')} value={fmtH(target)} hint={planned ? t('Dienstplan {time}', { time: fmtH(planned) }) : undefined} />
+        <Stat label={t('Differenz')} value={fmtH(difference, true)} tone={difference < 0 ? 'bad' : 'good'} />
       </div>
-      {worked > rules.maxWeeklyMinutes && <p className="mb-3 text-sm text-red-800 bg-red-50 border border-red-200 rounded-lg p-3">Die Wochenarbeitszeit überschreitet die gesetzliche Höchstgrenze von {fmtH(rules.maxWeeklyMinutes)} (AZG § 9).</p>}
+      {worked > rules.maxWeeklyMinutes && <p className="mb-3 text-sm text-red-800 bg-red-50 border border-red-200 rounded-lg p-3">{t('Die Wochenarbeitszeit überschreitet die gesetzliche Höchstgrenze von {time} (AZG § 9).', { time: fmtH(rules.maxWeeklyMinutes) })}</p>}
       {weekViolations.map((v, i) => (
         <p key={i} className="mb-3 text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-3">
-          {v.message} <span className="text-muted">({v.legalRef})</span>
+          {t.msg(v.message)} <span className="text-muted">({t.msg(v.legalRef)})</span>
         </p>
       ))}
       {lockedMonths.map((ym) => (
         <p key={ym} className="mb-3 text-sm text-muted bg-gray-50 border border-line rounded-lg p-3">
-          {fmtMonth(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)))} ist eingereicht oder freigegeben. Änderungen {openDays.length ? 'an diesen Tagen ' : ''}kannst du beim Tag als Korrektur beantragen.
+          {openDays.length ? t('{month} ist eingereicht oder freigegeben. Änderungen an diesen Tagen kannst du beim Tag als Korrektur beantragen.', { month: monthName(ym) }) : t('{month} ist eingereicht oder freigegeben. Änderungen kannst du beim Tag als Korrektur beantragen.', { month: monthName(ym) })}
         </p>
       ))}
       {adoptable > 1 && (
         <div className="mb-3 flex items-center justify-between gap-3 text-sm bg-brand-soft border border-brand/20 rounded-lg p-3">
-          <span>
-            {adoptable} geplante Tage ohne Buchung. Alles wie geplant gelaufen? Dann mit einem Tipp übernehmen – Abweichungen bitte einzeln nachtragen.
-          </span>
-          <PlanAdopt from={openDays[0]} to={openDays[openDays.length - 1]} label="Woche wie geplant übernehmen" small />
+          <span>{t('{n} geplante Tage ohne Buchung. Alles wie geplant gelaufen? Dann mit einem Tipp übernehmen – Abweichungen bitte einzeln nachtragen.', { n: adoptable })}</span>
+          <PlanAdopt from={openDays[0]} to={openDays[openDays.length - 1]} label={t('Woche wie geplant übernehmen')} small />
         </div>
       )}
       <PlacesProvider places={orgPlaces(s.org)}>
@@ -92,9 +93,9 @@ export default async function WeekPage({ searchParams }: { searchParams: { d?: s
       </PlacesProvider>
       {monday >= weekStart(today) && (await usesRoster(db, s.org.id)) && (
         <p className="text-sm text-muted mt-4">
-          Du kannst an einem Tag nicht oder arbeitest gern?{' '}
+          {t('Du kannst an einem Tag nicht oder arbeitest gern?')}{' '}
           <Link href="/app/verfuegbarkeit" className="underline">
-            Verfügbarkeit eintragen
+            {t('Verfügbarkeit eintragen')}
           </Link>
         </p>
       )}

@@ -117,7 +117,7 @@ export default async function EmployeeDetail({ params, searchParams }: { params:
           <VacationAccount firstYear={rules.firstYearVacation} userId={user.id} name={user.name} years={await vacationTable(db, s.org, user, today)} bookings={await listVacationBookings(db, s.org.id, [user.id])} canEdit={canEditMaster && !(trialOf(s.org)?.over)} today={today} />
         </div>
       ) : tab === 'stammdaten' ? (
-        <EmployeeForm initial={{ id: user.id, email: user.email ?? '', name: user.name, role: user.role, personnelNo: user.personnel_no ?? '', managerId: user.manager_id ?? '', departmentId: user.department_id ?? '', active: user.active, employment: emp }} managers={managers} departments={await listDepartments(db, s.org.id)} isOwner={s.user.role === 'owner'} selfId={s.user.id} />
+        <EmployeeForm initial={{ id: user.id, email: user.email ?? '', name: user.name, role: user.role, personnelNo: user.personnel_no ?? '', managerId: user.manager_id ?? '', departmentId: user.department_id ?? '', lang: user.lang ?? '', active: user.active, employment: emp }} managers={managers} departments={await listDepartments(db, s.org.id)} isOwner={s.user.role === 'owner'} selfId={s.user.id} />
       ) : (
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">

@@ -1,6 +1,7 @@
 'use client';
 import { createContext, useContext, type ReactNode } from 'react';
-import { placeLabel, type Places } from '@/domain/places';
+import { useT } from '@/i18n/client';
+import { placeText, type Places } from '@/domain/places';
 import type { EntryLocation } from '@/domain/types';
 
 const Context = createContext<Places | null>(null);
@@ -18,11 +19,12 @@ export function PlacesProvider({ places, children }: { places: Places; children:
 /** The places to choose from; one that is no longer offered stays as long as it is set. */
 export function PlaceSelect({ id, value, onChange }: { id?: string; value: EntryLocation; onChange: (l: EntryLocation) => void }) {
   const { list } = usePlaces();
+  const t = useT();
   return (
     <select id={id} className="input" value={value} onChange={(e) => onChange(e.target.value as EntryLocation)}>
       {[...list, ...(list.includes(value) ? [] : [value])].map((l) => (
         <option key={l} value={l}>
-          {placeLabel(l)}
+          {placeText(l, t)}
         </option>
       ))}
     </select>

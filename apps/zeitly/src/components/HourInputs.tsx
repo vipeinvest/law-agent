@@ -1,5 +1,7 @@
 'use client';
 import clsx from 'clsx';
+import { useT } from '@/i18n/client';
+import { de, tk, type Translate } from '@/i18n/core';
 import { formatMinutes } from '@/domain/time';
 import { parseDuration, parseHours, spellMinutes } from '@/domain/hours';
 
@@ -20,34 +22,35 @@ export function HoursInput({ id, value, onChange, signed }: { id: string; value:
 
 /** Length of a working day. Shows how the text is understood and offers a choice where two readings are possible. In a grid the answer takes the full row below. */
 export function DurationInput({ id, value, onChange, className, label }: { id: string; value: string; onChange: (text: string) => void; className?: string; label?: string }) {
+  const t = useT();
   const d = parseDuration(value);
   return (
     <>
-      <input id={id} className={clsx('input', className)} placeholder="z. B. 7:30 oder 7,5" inputMode="decimal" autoComplete="off" value={value} onChange={(e) => onChange(e.target.value)} aria-label={label} aria-describedby={`${id}-read`} />
+      <input id={id} className={clsx('input', className)} placeholder={t('z. B. 7:30 oder 7,5')} inputMode="decimal" autoComplete="off" value={value} onChange={(e) => onChange(e.target.value)} aria-label={label} aria-describedby={`${id}-read`} />
       <div id={`${id}-read`} className="order-last col-span-full text-sm mt-1 min-h-5" data-testid="duration-hint" aria-live="polite">
-        {d.kind === 'ok' && <span className="text-muted">= {spellMinutes(d.minutes)}</span>}
+        {d.kind === 'ok' && <span className="text-muted">= {spellMinutes(d.minutes, t)}</span>}
         {d.kind === 'ask' && (
           <span className="flex flex-wrap items-center gap-2">
-            Meinst du
+            {t('Meinst du')}
             {d.options.map((m) => (
               <button key={m} type="button" className="btn-secondary btn-sm" onClick={() => onChange(formatMinutes(m))}>
-                {spellMinutes(m)}
+                {spellMinutes(m, t)}
               </button>
             ))}
           </span>
         )}
-        {d.kind === 'bad' && value.trim().length > 1 && <span className="text-red-700">{DURATION_HELP}</span>}
+        {d.kind === 'bad' && value.trim().length > 1 && <span className="text-red-700">{t(DURATION_HELP)}</span>}
       </div>
     </>
   );
 }
 
-export const DURATION_HELP = 'Bitte Dauer angeben, z. B. 7:30, 730 oder 7,5.';
+export const DURATION_HELP = tk('Bitte Dauer angeben, z. B. 7:30, 730 oder 7,5.');
 
 /** Minutes for booking, or the message to show instead. */
-export function durationToBook(text: string): { minutes: number } | { error: string } {
+export function durationToBook(text: string, t: Translate = de): { minutes: number } | { error: string } {
   const d = parseDuration(text);
   if (d.kind === 'ok') return { minutes: d.minutes };
-  if (d.kind === 'ask') return { error: `Bitte auswählen, was gemeint ist: ${d.options.map(spellMinutes).join(' oder ')}.` };
-  return { error: DURATION_HELP };
+  if (d.kind === 'ask') return { error: t('Bitte auswählen, was gemeint ist: {times}.', { times: d.options.map((m) => spellMinutes(m, t)).join(` ${t('oder')} `) }) };
+  return { error: t(DURATION_HELP) };
 }

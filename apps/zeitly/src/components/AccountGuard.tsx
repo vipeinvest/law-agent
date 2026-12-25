@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
+import { useT } from '@/i18n/client';
 
 const KEY = 'fairhours:account';
 const read = () => {
@@ -23,6 +24,7 @@ const write = (account: string) => {
  * only the server knows, because a page of the old company may arrive after the change.
  */
 export function AccountGuard({ account, firm }: { account: string; firm: string }) {
+  const t = useT();
   const [now, setNow] = useState<string | null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -59,13 +61,13 @@ export function AccountGuard({ account, firm }: { account: string; firm: string 
     // modal: nothing behind it can be reached, also not by keyboard; closing it by key opens it again
     <dialog ref={dialog} role="alertdialog" aria-labelledby="guard-title" aria-describedby="guard-text" onCancel={(e) => e.preventDefault()} onClose={() => dialog.current?.showModal()} className="card p-5 max-w-sm w-[calc(100%-2rem)] backdrop:bg-black/50 no-print">
       <h2 id="guard-title" className="font-semibold [overflow-wrap:anywhere]">
-        Du bist jetzt bei {now} angemeldet
+        {t('Du bist jetzt bei {firm} angemeldet', { firm: now })}
       </h2>
       <p id="guard-text" className="text-sm text-muted mt-1 mb-4">
-        Dieses Fenster zeigt noch {firm}. Damit nichts in der falschen Firma landet, lade es bitte neu.
+        {t('Dieses Fenster zeigt noch {firm}. Damit nichts in der falschen Firma landet, lade es bitte neu.', { firm })}
       </p>
       <button className="btn-primary w-full" onClick={() => window.location.assign('/')}>
-        Neu laden
+        {t('Neu laden')}
       </button>
     </dialog>
   );

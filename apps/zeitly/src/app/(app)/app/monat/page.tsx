@@ -8,7 +8,8 @@ import { balanceOf } from '@/domain/workday';
 import { submittedLabel } from '@/lib/export/common';
 import { getTimer, isLockedStatus } from '@/lib/repo';
 import { toISODate } from '@/domain/time';
-import { ABSENCE_LABELS, fmtDateTime, fmtH, fmtMonth, PERIOD_LABELS } from '@/lib/format';
+import { getT } from '@/i18n/server';
+import { ABSENCE_LABELS, fmtDateTime, fmtDays, fmtH, fmtMonth, PERIOD_LABELS } from '@/lib/format';
 import { Badge, Card, PageHeader, SeverityBadge, Stat } from '@/components/ui';
 import { CorrectionList } from '@/components/CorrectionList';
 import { DayList } from '@/components/DayList';
@@ -30,6 +31,7 @@ export const dynamic = 'force-dynamic';
 
 export default async function MonthPage({ searchParams }: { searchParams: { m?: string } }) {
   const s = await requireSession();
+  const t = await getT(s.user);
   const db = await getDb();
   const today = toISODate(new Date(), s.org.time_zone);
   const m = /^\d{4}-\d{2}$/.test(searchParams.m ?? '') ? searchParams.m! : today.slice(0, 7);
@@ -38,7 +40,7 @@ export default async function MonthPage({ searchParams }: { searchParams: { m?: 
   const evaluated = await evaluateUserMonth(db, s.org, s.user, year, month);
   const { summary, period, projects, employment } = evaluated;
   const tz = evaluated.org.time_zone;
-  const startHint = `Start ${fmtH(summary.balanceStartMinutes, true)}${summary.balanceCorrectionMinutes ? ` · davon Korrektur Vormonate ${fmtH(summary.balanceCorrectionMinutes, true)}` : ''}`;
+  const startHint = `${t('Start {time}', { time: fmtH(summary.balanceStartMinutes, true) })}${summary.balanceCorrectionMinutes ? ` · ${t('davon Korrektur Vormonate {time}', { time: fmtH(summary.balanceCorrectionMinutes, true) })}` : ''}`;
   const [py, pm] = prevMonth(year, month);
   const [ny, nm] = month === 12 ? [year + 1, 1] : [year, month + 1];
   const locked = isLockedStatus(period?.status);
@@ -53,25 +55,25 @@ export default async function MonthPage({ searchParams }: { searchParams: { m?: 
   const adoptable = Object.values(plan).filter((day) => day.some((p) => p.adoptable)).length;
 
   const missing = locked ? [] : missingOf(evaluated, await openRequests(db, s.org.id, year, month), await getTimer(db, s.user.id));
-  const corrections = (await listCorrections(db, s.org.id, [s.user.id], { from: summary.from, to: summary.to })).map((c) => correctionView(c, s.user.id, tz, projects));
+  const corrections = (await listCorrections(db, s.org.id, [s.user.id], { from: summary.from, to: summary.to })).map((c) => correctionView(c, s.user.id, tz, projects, t));
   const range = { from: summary.from, to: summary.to < today ? summary.to : today };
 
   return (
     <div>
       <PageHeader
-        title={fmtMonth(year, month)}
+        title={fmtMonth(year, month, t)}
         subtitle={
           <span className="inline-flex items-center gap-2">
-            <Badge tone={status === 'approved' || status === 'exported' ? 'green' : status === 'submitted' ? 'blue' : 'gray'}>{PERIOD_LABELS[status]}</Badge>
-            {period?.submitted_at && <span>eingereicht {submittedLabel(evaluated)}</span>}
+            <Badge tone={status === 'approved' || status === 'exported' ? 'green' : status === 'submitted' ? 'blue' : 'gray'}>{t(PERIOD_LABELS[status])}</Badge>
+            {period?.submitted_at && <span>{t('eingereicht {when}', { when: submittedLabel(evaluated, t)! })}</span>}
           </span>
         }
         action={
           <div className="flex items-center gap-1">
-            <Link className="btn-ghost btn-sm" href={`/app/monat?m=${py}-${String(pm).padStart(2, '0')}`} aria-label="Voriger Monat">
+            <Link className="btn-ghost btn-sm" href={`/app/monat?m=${py}-${String(pm).padStart(2, '0')}`} aria-label={t('Voriger Monat')}>
               <ChevronLeft className="w-5 h-5" />
             </Link>
-            <Link className="btn-ghost btn-sm" href={`/app/monat?m=${ny}-${String(nm).padStart(2, '0')}`} aria-label="Nächster Monat">
+            <Link className="btn-ghost btn-sm" href={`/app/monat?m=${ny}-${String(nm).padStart(2, '0')}`} aria-label={t('Nächster Monat')}>
               <ChevronRight className="w-5 h-5" />
             </Link>
             <a className="btn-secondary btn-sm" href={`/api/export/journal?year=${year}&month=${month}`}>
@@ -82,14 +84,14 @@ export default async function MonthPage({ searchParams }: { searchParams: { m?: 
       />
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
-        <Stat label="Soll" value={fmtH(summary.targetMinutes)} />
-        <Stat label="Ist" value={fmtH(summary.workedMinutes)} hint={summary.creditMinutes ? `+ ${fmtH(summary.creditMinutes)} Gutschrift` : undefined} />
+        <Stat label={t('Soll')} value={fmtH(summary.targetMinutes)} />
+        <Stat label={t('Ist')} value={fmtH(summary.workedMinutes)} hint={summary.creditMinutes ? t('+ {time} Gutschrift', { time: fmtH(summary.creditMinutes) }) : undefined} />
         {isCurrent ? (
-          <Stat label="Saldo bis gestern" value={fmtH(balanceToDate, true)} hint={startHint} tone={balanceToDate < 0 ? 'bad' : 'good'} />
+          <Stat label={t('Saldo bis gestern')} value={fmtH(balanceToDate, true)} hint={startHint} tone={balanceToDate < 0 ? 'bad' : 'good'} />
         ) : (
-          <Stat label="Saldo Monatsende" value={fmtH(summary.balanceEndMinutes, true)} hint={startHint} tone={summary.balanceEndMinutes < 0 ? 'bad' : 'good'} />
+          <Stat label={t('Saldo Monatsende')} value={fmtH(summary.balanceEndMinutes, true)} hint={startHint} tone={summary.balanceEndMinutes < 0 ? 'bad' : 'good'} />
         )}
-        <Stat label="Überstunden" value={fmtH(summary.overtimeMinutes)} hint={summary.mehrarbeitMinutes ? `Mehrarbeit ${fmtH(summary.mehrarbeitMinutes)}` : contractOn(employment, summary.to).allIn ? 'All-in: abgegolten' : undefined} />
+        <Stat label={t('Überstunden')} value={fmtH(summary.overtimeMinutes)} hint={summary.mehrarbeitMinutes ? t('Mehrarbeit {time}', { time: fmtH(summary.mehrarbeitMinutes) }) : contractOn(employment, summary.to).allIn ? t('All-in: abgegolten') : undefined} />
       </div>
 
       {missing.length > 0 && (
@@ -99,33 +101,33 @@ export default async function MonthPage({ searchParams }: { searchParams: { m?: 
       )}
 
       <div className="grid md:grid-cols-2 gap-4 mb-4">
-        <Card title="Abwesenheiten & Feiertage">
+        <Card title={t('Abwesenheiten & Feiertage')}>
           <dl className="text-sm grid grid-cols-2 gap-y-1">
             {Object.entries(summary.absenceDays)
               .filter(([, n]) => n > 0)
               .map(([k, n]) => (
                 <div key={k} className="contents">
-                  <dt className="text-muted">{ABSENCE_LABELS[k]}</dt>
-                  <dd className="text-right font-medium">{n} Tage</dd>
+                  <dt className="text-muted">{t(ABSENCE_LABELS[k])}</dt>
+                  <dd className="text-right font-medium">{fmtDays(n, t)}</dd>
                 </div>
               ))}
-            <dt className="text-muted">Feiertage</dt>
-            <dd className="text-right font-medium">{summary.holidayDays} Tage</dd>
-            <dt className="text-muted">Arbeitstage gebucht</dt>
+            <dt className="text-muted">{t('Feiertage')}</dt>
+            <dd className="text-right font-medium">{fmtDays(summary.holidayDays, t)}</dd>
+            <dt className="text-muted">{t('Arbeitstage gebucht')}</dt>
             <dd className="text-right font-medium">{summary.workedDays}</dd>
-            <dt className="text-muted">Reine Telearbeitstage</dt>
+            <dt className="text-muted">{t('Reine Telearbeitstage')}</dt>
             <dd className="text-right font-medium">{summary.remoteOnlyDays}</dd>
             {summary.nightMinutes > 0 && (
               <>
-                <dt className="text-muted">Nachtstunden</dt>
+                <dt className="text-muted">{t('Nachtstunden')}</dt>
                 <dd className="text-right font-medium">{fmtH(summary.nightMinutes)}</dd>
               </>
             )}
           </dl>
         </Card>
-        <Card title={`Prüfung (${nonInfo.length})`}>
+        <Card title={t('Prüfung ({n})', { n: nonInfo.length })}>
           {nonInfo.length === 0 ? (
-            <p className="text-sm text-emerald-700">Keine Auffälligkeiten – alle Buchungen entsprechen den eingestellten Regeln.</p>
+            <p className="text-sm text-emerald-700">{t('Keine Auffälligkeiten – alle Buchungen entsprechen den eingestellten Regeln.')}</p>
           ) : (
             <ul className="space-y-1.5 text-sm max-h-56 overflow-auto">
               {nonInfo.map((v, i) => (
@@ -135,7 +137,7 @@ export default async function MonthPage({ searchParams }: { searchParams: { m?: 
                     <a href={`#${v.date}`} className="font-medium tabular-nums">
                       {v.date.slice(8, 10)}.{v.date.slice(5, 7)}.
                     </a>{' '}
-                    {v.message} <span className="text-muted">({v.legalRef})</span>
+                    {t.msg(v.message)} <span className="text-muted">({t.msg(v.legalRef)})</span>
                   </span>
                 </li>
               ))}
@@ -146,7 +148,7 @@ export default async function MonthPage({ searchParams }: { searchParams: { m?: 
 
       {signed && (
         <p className="card p-4 mb-4 text-sm" role="status">
-          Du hast die Zeiten dieses Monats am {fmtDateTime(signed, tz)} bestätigt.
+          {t('Du hast die Zeiten dieses Monats am {date} bestätigt.', { date: fmtDateTime(signed, tz) })}
         </p>
       )}
       {needsCountersign(evaluated) && !trialOf(s.org)?.over && !corrections.some((c) => c.status === 'open') && (
@@ -154,7 +156,7 @@ export default async function MonthPage({ searchParams }: { searchParams: { m?: 
           year={year}
           month={month}
           approvedAt={period!.approved_at!}
-          why={period!.countersigned_at ? 'Seit deiner letzten Bestätigung wurde der Monat geöffnet und neu freigegeben.' : evaluated.submission?.by !== 'employee' ? `${evaluated.approverName ?? 'Dein Betrieb'} hat diesen Monat freigegeben, ohne dass du diese Fassung bestätigt hast.` : evaluated.changedAfterSubmission ? 'Seit du diesen Monat eingereicht hast, wurden Buchungen oder Abwesenheiten geändert.' : 'Seit du diesen Monat eingereicht hast, wurden Soll oder Summen neu berechnet.'}
+          why={period!.countersigned_at ? t('Seit deiner letzten Bestätigung wurde der Monat geöffnet und neu freigegeben.') : evaluated.submission?.by !== 'employee' ? t('{name} hat diesen Monat freigegeben, ohne dass du diese Fassung bestätigt hast.', { name: evaluated.approverName ?? t('Dein Betrieb') }) : evaluated.changedAfterSubmission ? t('Seit du diesen Monat eingereicht hast, wurden Buchungen oder Abwesenheiten geändert.') : t('Seit du diesen Monat eingereicht hast, wurden Soll oder Summen neu berechnet.')}
         />
       )}
 
@@ -163,16 +165,16 @@ export default async function MonthPage({ searchParams }: { searchParams: { m?: 
       )}
 
       {corrections.length > 0 && (
-        <Card title="Korrekturanträge" className="mb-4">
+        <Card title={t('Korrekturanträge')} className="mb-4">
           <CorrectionList items={corrections} />
         </Card>
       )}
 
       <div className="flex items-center justify-between gap-3 mt-6 mb-2">
-        <h2 className="font-semibold">Tage</h2>
-        {adoptable > 0 && !locked && !missing.length && <PlanAdopt from={range.from} to={range.to} label={`${adoptable} geplante Tage übernehmen`} small />}
+        <h2 className="font-semibold">{t('Tage')}</h2>
+        {adoptable > 0 && !locked && !missing.length && <PlanAdopt from={range.from} to={range.to} label={t('{n} geplante Tage übernehmen', { n: adoptable })} small />}
       </div>
-      {closed && <p className="text-sm text-muted mb-2">Der Monat ist abgeschlossen. Stimmt etwas nicht, tippe beim Tag auf den Stift oder das Plus und beantrage eine Korrektur.</p>}
+      {closed && <p className="text-sm text-muted mb-2">{t('Der Monat ist abgeschlossen. Stimmt etwas nicht, tippe beim Tag auf den Stift oder das Plus und beantrage eine Korrektur.')}</p>}
       <PlacesProvider places={orgPlaces(s.org)}>
         <DayList days={summary.days} projects={projects} recordMode={employment.recordMode} timeZone={tz} locked={closed} today={today} compact plan={plan} ask corrections={corrections.filter((c) => c.status === 'open')} />
       </PlacesProvider>

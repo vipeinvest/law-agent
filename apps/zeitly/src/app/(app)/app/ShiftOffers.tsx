@@ -2,13 +2,16 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Card, Spinner } from '@/components/ui';
-import { fmtDateLong, placeLabel } from '@/lib/format';
+import { useT } from '@/i18n/client';
+import { tk } from '@/i18n/core';
+import { fmtDateLong, placeText } from '@/lib/format';
 import type { OfferView } from '@/lib/replacement';
 
-const DONE = { accepted: 'Du übernimmst diese Schicht. Sie steht in deinem Dienstplan.', declined: 'Du hast abgesagt. Danke für die Antwort.', gone: 'Diese Schicht ist schon vergeben oder wurde geändert. Danke, dass du geschaut hast.' };
+const DONE = { accepted: tk('Du übernimmst diese Schicht. Sie steht in deinem Dienstplan.'), declined: tk('Du hast abgesagt. Danke für die Antwort.'), gone: tk('Diese Schicht ist schon vergeben oder wurde geändert. Danke, dass du geschaut hast.') };
 
 /** Shifts the person is asked to take over. */
 export function ShiftOffers({ offers }: { offers: OfferView[] }) {
+  const t = useT();
   const router = useRouter();
   const [busy, setBusy] = useState<string | null>(null);
   const [answers, setAnswers] = useState<Record<string, { state: OfferView['state']; error?: string }>>({});
@@ -17,7 +20,7 @@ export function ShiftOffers({ offers }: { offers: OfferView[] }) {
     const r = await fetch(`/api/shift-offers/${id}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ yes }) }).catch(() => null);
     const d = await r?.json().catch(() => null);
     setBusy(null);
-    setAnswers({ ...answers, [id]: r?.ok ? { state: yes ? 'accepted' : 'declined' } : d?.details?.gone ? { state: 'gone' } : { state: 'open', error: d?.error || 'Keine Verbindung. Bitte nochmals versuchen.' } });
+    setAnswers({ ...answers, [id]: r?.ok ? { state: yes ? 'accepted' : 'declined' } : d?.details?.gone ? { state: 'gone' } : { state: 'open', error: t.msg(d?.error || tk('Keine Verbindung. Bitte nochmals versuchen.')) } });
     if (r?.ok || d?.details?.gone) router.refresh();
   }
   // an answered one is not in the next list any more, but its confirmation stays
@@ -26,7 +29,7 @@ export function ShiftOffers({ offers }: { offers: OfferView[] }) {
   const shown = Array.from(seen.values()).filter((o) => offers.includes(o) || answers[o.id]);
   if (!shown.length) return null;
   return (
-    <Card title="Kannst du einspringen?">
+    <Card title={t('Kannst du einspringen?')}>
       <ul className="divide-y divide-line">
         {shown.map((o) => {
           const { state, error } = answers[o.id]?.state && answers[o.id].state !== 'open' ? answers[o.id] : { state: o.state, error: answers[o.id]?.error };
@@ -34,11 +37,11 @@ export function ShiftOffers({ offers }: { offers: OfferView[] }) {
             <li key={o.id} className="py-3 first:pt-0 last:pb-0 space-y-2 text-sm" data-testid="shift-offer">
               <div>
                 <div className="font-medium tabular-nums">
-                  {fmtDateLong(o.date)}, {o.start}–{o.end}
+                  {fmtDateLong(o.date, t)}, {o.start}–{o.end}
                 </div>
                 <div className="text-muted">
-                  {placeLabel(o.location)}
-                  {o.breakMinutes > 0 && ` · Pause ${o.breakMinutes} min`}
+                  {placeText(o.location, t)}
+                  {o.breakMinutes > 0 && ` · ${t('Pause {time}', { time: t('{n} min', { n: o.breakMinutes }) })}`}
                   {o.note && ` · ${o.note}`}
                 </div>
               </div>
@@ -46,17 +49,17 @@ export function ShiftOffers({ offers }: { offers: OfferView[] }) {
                 <>
                   <div className="flex gap-2">
                     <button className="btn-primary flex-1 sm:flex-none" onClick={() => answer(o.id, true)} disabled={busy !== null}>
-                      {busy === `${o.id}true` ? <Spinner /> : 'Ja, ich übernehme'}
+                      {busy === `${o.id}true` ? <Spinner /> : t('Ja, ich übernehme')}
                     </button>
                     <button className="btn-ghost border border-line" onClick={() => answer(o.id, false)} disabled={busy !== null}>
-                      {busy === `${o.id}false` ? <Spinner /> : 'Nein'}
+                      {busy === `${o.id}false` ? <Spinner /> : t('Nein')}
                     </button>
                   </div>
-                  <p className="text-xs text-muted">Wer zuerst zusagt, bekommt die Schicht.</p>
+                  <p className="text-xs text-muted">{t('Wer zuerst zusagt, bekommt die Schicht.')}</p>
                 </>
               ) : (
                 <p role="status" className={state === 'accepted' ? 'text-emerald-700' : 'text-muted'}>
-                  {DONE[state]}
+                  {t(DONE[state])}
                 </p>
               )}
               {error && (

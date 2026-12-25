@@ -48,12 +48,13 @@ self.addEventListener('fetch', (event) => {
     event.waitUntil(caches.delete(PAGES));
     return;
   }
-  /* The same for a change of the company, but only when it worked: without a connection the pages are still needed. */
-  if (req.method === 'POST' && url.pathname === '/api/auth/switch') {
+  /* The same for a change of the company or the language, but only when it worked: without a connection the pages are still needed. */
+  if ((req.method === 'POST' && url.pathname === '/api/auth/switch') || (req.method === 'PATCH' && url.pathname === '/api/me')) {
     event.respondWith(fetch(req).then(async (res) => {
       if (res.ok) {
         logins += 1;
         await caches.delete(PAGES);
+        if (url.pathname === '/api/me') event.waitUntil(keepPage(START)); // the connection may be gone before the next page
       }
       return res;
     }));

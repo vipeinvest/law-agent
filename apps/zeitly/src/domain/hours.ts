@@ -1,4 +1,5 @@
 /** Reading and writing hours the way people type them ("38,5", "38:30", "7 h 30", "730"). No database, no React. */
+import { de, type Translate } from '@/i18n/core';
 import { formatMinutes } from './time';
 
 const UNIT = '(?:h|std\\.?|stunden?)';
@@ -62,9 +63,9 @@ export function parseDuration(text: string): Duration {
 }
 
 /** "7 Std 30 Min" – unambiguous wording for confirming an input. */
-export function spellMinutes(minutes: number): string {
+export function spellMinutes(minutes: number, t: Translate = de): string {
   const abs = Math.abs(minutes);
   const h = Math.floor(abs / 60);
   const m = abs % 60;
-  return (minutes < 0 ? '−' : '') + ([h ? `${h} Std` : '', m ? `${m} Min` : ''].filter(Boolean).join(' ') || '0 Std');
+  return (minutes < 0 ? '−' : '') + ([h ? t('{n} Std', { n: h }) : '', m ? t('{n} Min', { n: m }) : ''].filter(Boolean).join(' ') || t('{n} Std', { n: 0 }));
 }

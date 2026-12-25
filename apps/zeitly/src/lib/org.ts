@@ -1,4 +1,5 @@
 import 'server-only';
+import type { Lang } from '@/i18n/core';
 import type { DbClient } from '@/db/client';
 import { DEFAULT_EMPLOYMENT, DEFAULT_RULES, type Employment, type OrgRules, type Role } from '@/domain/types';
 
@@ -49,6 +50,8 @@ export interface UserRow {
   manager_id: string | null;
   department_id: string | null;
   personnel_no: string | null;
+  /** Language of the app; empty until somebody chooses one. */
+  lang?: Lang | null;
   active: boolean;
   invited_at: string | null;
   last_login_at: string | null;

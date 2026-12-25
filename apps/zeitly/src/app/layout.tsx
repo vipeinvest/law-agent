@@ -18,7 +18,8 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="de-AT">
+    // the pages in other languages set their own (see HtmlLang), before the browser compares it with this one
+    <html lang="de-AT" suppressHydrationWarning>
       <body>{children}</body>
     </html>
   );

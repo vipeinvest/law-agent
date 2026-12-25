@@ -1,7 +1,9 @@
 import type { Metadata } from 'next';
 import { getDb } from '@/db/client';
 import { toISODate } from '@/domain/time';
-import { requireSession } from '@/lib/auth';
+import { isManagerOrAbove, requireSession } from '@/lib/auth';
+import { de } from '@/i18n/core';
+import { getT } from '@/i18n/server';
 import { accountsOf, firmMonth, inTurns, MAX_FIRMS, seesPayroll, type Account } from '@/lib/firms';
 import { fmtMonth, ROLE_LABELS } from '@/lib/format';
 import { prevMonth } from '@/lib/period';
@@ -13,6 +15,8 @@ export const metadata: Metadata = { title: 'Meine Firmen' };
 
 export default async function FirmsPage({ searchParams }: { searchParams: { m?: string } }) {
   const s = await requireSession();
+  // the office works in German, but somebody with two jobs changes the company here as well
+  const t = isManagerOrAbove(s.user) || s.user.role === 'payroll' ? de : await getT(s.user);
   const db = await getDb();
   const today = toISODate(new Date(), s.org.time_zone);
   const [dy, dm] = prevMonth(Number(today.slice(0, 4)), Number(today.slice(5, 7)));
@@ -26,17 +30,17 @@ export default async function FirmsPage({ searchParams }: { searchParams: { m?: 
   const firms: Firm[] = await inTurns(accounts, async (a) => ({
     account: a.user.id,
     name: a.org.name,
-    role: ROLE_LABELS[a.user.role],
+    role: t(ROLE_LABELS[a.user.role]),
     current: a.user.id === s.user.id,
     isNew: a.isNew,
     team: a.user.role === 'manager',
     month: seesPayroll(a) ? await stateOf(a) : null,
   }));
   const payroll = firms.some((f) => f.month);
-  const text = !s.confirmedEmail && firms.length < 2 ? 'Melde dich einmal neu an, dann stehen hier alle Firmen, in denen du mit dieser E-Mail-Adresse angelegt bist.' : 'Alle Firmen, in denen du mit dieser E-Mail-Adresse angelegt bist';
+  const text = !s.confirmedEmail && firms.length < 2 ? t('Melde dich einmal neu an, dann stehen hier alle Firmen, in denen du mit dieser E-Mail-Adresse angelegt bist.') : t('Alle Firmen, in denen du mit dieser E-Mail-Adresse angelegt bist');
   return (
     <div>
-      <PageHeader title="Meine Firmen" subtitle={payroll ? `Lohnverrechnung ${fmtMonth(year, month)}` : text} />
+      <PageHeader title={t('Meine Firmen')} subtitle={payroll ? `Lohnverrechnung ${fmtMonth(year, month)}` : text} />
       <FirmList firms={firms} year={year} month={month} payroll={payroll} userId={s.user.id} max={MAX_FIRMS} />
     </div>
   );

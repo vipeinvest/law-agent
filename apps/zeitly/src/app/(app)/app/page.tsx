@@ -16,7 +16,10 @@ import { timerState } from '@/lib/timer';
 import { liveHints } from '@/domain/rules';
 import { balanceOf } from '@/domain/workday';
 import { formatMinutes, isoWeekKey, toISODate } from '@/domain/time';
-import { fmtBreaks, fmtDateLong, fmtDays, fmtNumber, ofDays, fmtH, fmtMonth, fmtTime, placeLabel, TYPE_LABELS } from '@/lib/format';
+import { fmtBreaks, fmtDateLong, fmtDays, ofDays, fmtH, fmtMonth, fmtTime, placeText, TYPE_LABELS } from '@/lib/format';
+import type { T } from '@/i18n/core';
+import { rich } from '@/i18n/rich';
+import { getT } from '@/i18n/server';
 import { Badge, Card, SeverityBadge, Stat } from '@/components/ui';
 import { TimerCard } from './TimerCard';
 import { ShiftOffers } from './ShiftOffers';
@@ -31,10 +34,11 @@ export const dynamic = 'force-dynamic';
 
 export default async function HomePage({ searchParams }: { searchParams: { schicht?: string } }) {
   const s = await requireSession();
+  const t = await getT(s.user);
   const { rules, employment } = sessionContext(s);
   if (s.user.role === 'payroll') redirect('/admin/export');
   const running = await getTimer(await getDb(), s.user.id);
-  if (employment.recordsTime === false && !running) return <NoTimeRecording notices={<><NewNotices notices={await noticesFor(await getDb(), s.org, s.user.id, { unread: true })} timeZone={s.org.time_zone} /><NewDocuments documents={await documentsFor(await getDb(), s.org.id, s.user.id, { unopened: true })} /></>} name={s.user.name.split(' ')[0]} admin={hasRole(s.user, 'admin')} userId={s.user.id} />;
+  if (employment.recordsTime === false && !running) return <NoTimeRecording notices={<><NewNotices notices={await noticesFor(await getDb(), s.org, s.user.id, { unread: true })} timeZone={s.org.time_zone} /><NewDocuments documents={await documentsFor(await getDb(), s.org.id, s.user.id, { unopened: true })} /></>} t={t} name={s.user.name.split(' ')[0]} admin={hasRole(s.user, 'admin')} userId={s.user.id} />;
   const db = await getDb();
   const tz = s.org.time_zone;
   const asOf = new Date().toISOString(); // before reading, so that a later action on the device counts as newer
@@ -63,7 +67,7 @@ export default async function HomePage({ searchParams }: { searchParams: { schic
   const todaysViolations = day?.violations.filter((v) => v.severity !== 'info') ?? [];
   const monthErrors = current.summary.violations.filter((v) => v.severity === 'error');
   const missing = missingOf(current, await openRequests(db, s.org.id, year, month), timer);
-  const greeting = new Date().getUTCHours() + 1 < 11 ? 'Guten Morgen' : new Date().getUTCHours() + 1 < 17 ? 'Hallo' : 'Guten Abend';
+  const greeting = new Date().getUTCHours() + 1 < 11 ? t('Guten Morgen') : new Date().getUTCHours() + 1 < 17 ? t('Hallo') : t('Guten Abend');
   const plan = await planForDays(db, s.org, s.user.id, addDays(today, -7), addDays(today, 7), current.summary.days.flatMap((d) => d.entries));
   const todayPlan = plan[today] ?? [];
   const place = await placeToday(db, s.org, s.user.id, todayPlan.find((p) => !p.absent)?.location);
@@ -77,7 +81,7 @@ export default async function HomePage({ searchParams }: { searchParams: { schic
   return (
     <div className="space-y-4">
       <div>
-        <p className="text-sm text-muted">{fmtDateLong(today)}</p>
+        <p className="text-sm text-muted first-letter:uppercase">{fmtDateLong(today, t)}</p>
         <h1 className="text-2xl font-bold tracking-tight">
           {greeting}, {s.user.name.split(' ')[0]}
         </h1>
@@ -93,31 +97,29 @@ export default async function HomePage({ searchParams }: { searchParams: { schic
       <NewDocuments documents={await documentsFor(db, s.org.id, s.user.id, { unopened: true })} />
 
       {(todayPlan.length > 0 || nextPlanDate || openPast > 0) && (
-        <Card title="Dienstplan">
+        <Card title={t('Dienstplan')}>
           <div className="text-sm space-y-2">
             {todayPlan.map((p) => (
               <div key={p.shiftId} className="flex items-center justify-between gap-3">
                 <span className="tabular-nums">
-                  Heute geplant: <strong>{p.start} – {p.end}</strong> · {placeLabel(p.location)}
-                  {p.breakMinutes > 0 && ` · Pause ${p.breakMinutes} min`}
+                  {t('Heute geplant:')} <strong>{p.start} – {p.end}</strong> · {placeText(p.location, t)}
+                  {p.breakMinutes > 0 && ` · ${t('Pause {time}', { time: t('{n} min', { n: p.breakMinutes }) })}`}
                   {p.note && <span className="text-muted"> · {p.note}</span>}
                 </span>
-                {p.adopted ? <Badge tone="green">gebucht</Badge> : p === firstAdoptable ? <PlanAdopt from={today} small label="Wie geplant übernehmen" /> : <Badge tone="gray">{p.absent ? 'abwesend' : p.adoptable ? 'vorbei' : 'offen'}</Badge>}
+                {p.adopted ? <Badge tone="green">{t('gebucht')}</Badge> : p === firstAdoptable ? <PlanAdopt from={today} small /> : <Badge tone="gray">{p.absent ? t('abwesend') : p.adoptable ? t('vorbei') : t('offen')}</Badge>}
               </div>
             ))}
-            {!todayPlan.length && <p className="text-muted">Heute keine Schicht geplant.</p>}
+            {!todayPlan.length && <p className="text-muted">{t('Heute keine Schicht geplant.')}</p>}
             {nextPlanDate && (
               <p className="text-muted">
-                Nächste Schicht: {fmtDateLong(nextPlanDate)}, {plan[nextPlanDate].map((p) => `${p.start} – ${p.end} · ${placeLabel(p.location)}`).join(' und ')}
+                {t('Nächste Schicht:')} {fmtDateLong(nextPlanDate, t)}, {plan[nextPlanDate].map((p) => `${p.start} – ${p.end} · ${placeText(p.location, t)}`).join(' + ')}
               </p>
             )}
             {openPast > 0 && (
               <div className="flex items-center justify-between gap-3">
-                <span>
-                  {openPast} geplante {openPast === 1 ? 'Tag' : 'Tage'} der letzten Woche ohne Buchung.
-                </span>
+                <span>{openPast === 1 ? t('1 geplanter Tag der letzten Woche ohne Buchung.') : t('{n} geplante Tage der letzten Woche ohne Buchung.', { n: openPast })}</span>
                 <Link href={`/app/woche?d=${addDays(today, -7)}`} className="btn-ghost btn-sm">
-                  Ansehen
+                  {t('Ansehen')}
                 </Link>
               </div>
             )}
@@ -126,59 +128,51 @@ export default async function HomePage({ searchParams }: { searchParams: { schic
       )}
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <Stat label="Heute" value={fmtH(workedToday)} hint={`Soll ${fmtH(day?.targetMinutes ?? 0)}`} />
-        <Stat label="Diese Woche" value={fmtH(weekWorked)} hint={`Soll ${fmtH(weekTarget)}`} tone={weekWorked > rules.maxWeeklyMinutes ? 'bad' : 'default'} />
-        <Stat label="Zeitkonto" value={formatMinutes(balanceToDate, { sign: true }) + ' h'} hint="Stand gestern" tone={balanceToDate < -600 ? 'warn' : balanceToDate > 0 ? 'good' : 'default'} />
-        <Stat label="Urlaub offen" value={fmtDays(vacation.left)} hint={vacation.requested > 0 ? `${fmtDays(vacation.requested)} beantragt, schon abgezogen` : `${ofDays(vacation.available)} ${year}`} />
+        <Stat label={t('Heute')} value={fmtH(workedToday)} hint={t('Soll {time}', { time: fmtH(day?.targetMinutes ?? 0) })} />
+        <Stat label={t('Diese Woche')} value={fmtH(weekWorked)} hint={t('Soll {time}', { time: fmtH(weekTarget) })} tone={weekWorked > rules.maxWeeklyMinutes ? 'bad' : 'default'} />
+        <Stat label={t('Zeitkonto')} value={formatMinutes(balanceToDate, { sign: true }) + ' h'} hint={t('Stand gestern')} tone={balanceToDate < -600 ? 'warn' : balanceToDate > 0 ? 'good' : 'default'} />
+        <Stat label={t('Urlaub offen')} value={fmtDays(vacation.left, t)} hint={vacation.requested > 0 ? t('{days} beantragt, schon abgezogen', { days: fmtDays(vacation.requested, t) }) : t('{total} {year}', { total: ofDays(vacation.available, t), year })} />
       </div>
 
       {(todaysViolations.length > 0 || monthErrors.length > 0 || lastMonthOpen || missing.length > 0 || toConfirm.length > 0) && (
-        <Card title="Zu erledigen">
+        <Card title={t('Zu erledigen')}>
           <ul className="space-y-2 text-sm">
             {lastMonthOpen ? (
               <li className="flex items-center justify-between gap-3">
-                <span>
-                  Monat <strong>{fmtMonth(py, pm)}</strong> noch nicht abgeschlossen.
-                </span>
+                <span>{rich(t, 'Monat {month} noch nicht abgeschlossen.', { month: <strong>{fmtMonth(py, pm, t)}</strong> })}</span>
                 <Link href={`/app/monat?m=${py}-${String(pm).padStart(2, '0')}`} className="btn-secondary btn-sm">
-                  Prüfen & einreichen
+                  {t('Prüfen & einreichen')}
                 </Link>
               </li>
             ) : null}
             {toConfirm.slice(0, 2).map((m) => (
               <li key={`${m.year}-${m.month}`} className="flex items-center justify-between gap-3">
-                <span>
-                  <strong>{fmtMonth(m.year, m.month)}</strong> ist freigegeben. Bitte prüfe, ob die Zeiten stimmen.
-                </span>
+                <span>{rich(t, '{month} ist freigegeben. Bitte prüfe, ob die Zeiten stimmen.', { month: <strong>{fmtMonth(m.year, m.month, t)}</strong> })}</span>
                 <Link href={`/app/monat?m=${m.year}-${String(m.month).padStart(2, '0')}`} className="btn-secondary btn-sm shrink-0">
-                  Prüfen & bestätigen
+                  {t('Prüfen & bestätigen')}
                 </Link>
               </li>
             ))}
-            {toConfirm.length > 2 && <li className="text-muted">Danach {toConfirm.length === 3 ? 'wartet noch 1 früherer Monat' : `warten noch ${toConfirm.length - 2} frühere Monate`}.</li>}
+            {toConfirm.length > 2 && <li className="text-muted">{toConfirm.length === 3 ? t('Danach wartet noch 1 früherer Monat.') : t('Danach warten noch {n} frühere Monate.', { n: toConfirm.length - 2 })}</li>}
             {missing.length > 0 && (
               <li className="flex items-center justify-between gap-3">
-                <span>
-                  An {missing.length} {missing.length === 1 ? 'Tag' : 'Tagen'} im {fmtMonth(year, month)} fehlen Zeiten.
-                </span>
+                <span>{missing.length === 1 ? t('An 1 Tag im {month} fehlen Zeiten.', { month: fmtMonth(year, month, t) }) : t('An {n} Tagen im {month} fehlen Zeiten.', { n: missing.length, month: fmtMonth(year, month, t) })}</span>
                 <Link href="/app/monat" className="btn-secondary btn-sm">
-                  Ergänzen
+                  {t('Ergänzen')}
                 </Link>
               </li>
             )}
             {todaysViolations.map((v, i) => (
               <li key={i} className="flex items-start gap-2">
                 <SeverityBadge severity={v.severity} />
-                <span>{v.message}</span>
+                <span>{t.msg(v.message)}</span>
               </li>
             ))}
             {monthErrors.length > 0 && (
               <li className="flex items-center justify-between gap-3">
-                <span>
-                  {monthErrors.length} offene {monthErrors.length === 1 ? 'Auffälligkeit' : 'Auffälligkeiten'} im {fmtMonth(year, month)}.
-                </span>
+                <span>{monthErrors.length === 1 ? t('1 offene Auffälligkeit im {month}.', { month: fmtMonth(year, month, t) }) : t('{n} offene Auffälligkeiten im {month}.', { n: monthErrors.length, month: fmtMonth(year, month, t) })}</span>
                 <Link href="/app/monat" className="btn-ghost btn-sm">
-                  Ansehen
+                  {t('Ansehen')}
                 </Link>
               </li>
             )}
@@ -187,15 +181,15 @@ export default async function HomePage({ searchParams }: { searchParams: { schic
       )}
 
       <Card
-        title="Heute gebucht"
+        title={t('Heute gebucht')}
         action={
           <Link href={`/app/woche?d=${today}#neu`} className="btn-ghost btn-sm">
-            + Nachtragen
+            + {t('Nachtragen')}
           </Link>
         }
       >
         {booked.length === 0 ? (
-          <p className="text-sm text-muted">Noch keine Buchung heute.</p>
+          <p className="text-sm text-muted">{t('Noch keine Buchung heute.')}</p>
         ) : (
           <ul className="divide-y divide-line">
             {booked.map((e) => {
@@ -204,23 +198,23 @@ export default async function HomePage({ searchParams }: { searchParams: { schic
                 <li key={e.id} className="py-2 flex items-center justify-between gap-3 text-sm">
                   <div>
                     <div className="font-medium tabular-nums">
-                      {e.night && 'gestern '}
+                      {e.night && `${t('gestern')} `}
                       {e.startAt ? `${fmtTime(e.startAt, tz)} – ${e.endAt ? fmtTime(e.endAt, tz) : '…'}` : `${formatMinutes(e.durationMinutes ?? 0)} h`}
-                      {e.breakMinutes > 0 && <span className="text-muted font-normal"> · {fmtBreaks(e, tz)}</span>}
+                      {e.breakMinutes > 0 && <span className="text-muted font-normal"> · {fmtBreaks(e, tz, t)}</span>}
                     </div>
                     <div className="text-xs text-muted flex gap-2 flex-wrap">
-                      <span>{TYPE_LABELS[e.type]}</span>
-                      <span>· {placeLabel(e.location)}</span>
+                      <span>{t(TYPE_LABELS[e.type])}</span>
+                      <span>· {placeText(e.location, t)}</span>
                       {proj && (
                         <span className="inline-flex items-center gap-1">
                           · <span className="w-2 h-2 rounded-full" style={{ background: proj.color || '#999' }} /> {proj.code}
                         </span>
                       )}
                       {e.note && <span>· {e.note}</span>}
-                      {e.night && <span>· zählt zu gestern, dem Tag des Beginns</span>}
+                      {e.night && <span>· {t('zählt zu gestern, dem Tag des Beginns')}</span>}
                     </div>
                   </div>
-                  <Badge tone="gray">{e.source === 'timer' ? 'Stempel' : e.source === 'import' ? 'Import' : e.source === 'plan' ? 'Plan' : 'Manuell'}</Badge>
+                  <Badge tone="gray">{e.source === 'timer' ? t('Stempel') : e.source === 'import' ? t('Import') : e.source === 'plan' ? t('Plan') : t('Manuell')}</Badge>
                 </li>
               );
             })}
@@ -232,20 +226,20 @@ export default async function HomePage({ searchParams }: { searchParams: { schic
 }
 
 /** Owners and others who do not record their time: no clock, no target, no reminders. */
-function NoTimeRecording({ name, admin, userId, notices }: { notices: ReactNode; name: string; admin: boolean; userId: string }) {
+function NoTimeRecording({ t, name, admin, userId, notices }: { t: T; notices: ReactNode; name: string; admin: boolean; userId: string }) {
   return (
     <div className="space-y-4">
-      <h1 className="text-2xl font-bold tracking-tight">Hallo, {name}</h1>
+      <h1 className="text-2xl font-bold tracking-tight">{t('Hallo')}, {name}</h1>
       {notices}
-      <Card title="Für dich ist keine Zeiterfassung aktiv">
-        <p className="text-sm text-muted">Du hast kein Soll und kein Zeitkonto und stehst nicht in den Teamlisten und Exporten.</p>
+      <Card title={t('Für dich ist keine Zeiterfassung aktiv')}>
+        <p className="text-sm text-muted">{t('Du hast kein Soll und kein Zeitkonto und stehst nicht in den Teamlisten und Exporten.')}</p>
         {admin && (
           <div className="flex flex-wrap gap-2 mt-3">
             <Link href="/admin" className="btn-primary btn-sm">
-              Zum Team
+              {t('Zum Team')}
             </Link>
             <Link href={`/admin/mitarbeiter/${userId}?tab=stammdaten`} className="btn-ghost btn-sm border border-line">
-              Eigene Zeiterfassung einschalten
+              {t('Eigene Zeiterfassung einschalten')}
             </Link>
           </div>
         )}

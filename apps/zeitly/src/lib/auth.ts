@@ -1,4 +1,7 @@
 import 'server-only';
+import type { Lang } from '@/i18n/core';
+import { loadT } from '@/i18n/load';
+import { langOf } from '@/i18n/server';
 import { cookies, headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { randomUUID } from 'node:crypto';
@@ -144,7 +147,7 @@ export interface CodeRequested {
 }
 
 /** Step 1: request a login code. Answers and limits are the same for unknown addresses (no account enumeration). */
-export async function requestLoginCode(emailRaw: string, ip: string | null, deviceCookie: string | null = null): Promise<CodeRequested> {
+export async function requestLoginCode(emailRaw: string, ip: string | null, deviceCookie: string | null = null, lang?: Lang): Promise<CodeRequested> {
   // `next dev` prints mails to the console; everywhere else a missing mail service means nobody could receive the code
   if (!env.demo && !env.resendApiKey && process.env.NODE_ENV !== 'development') throw new ApiError(503, 'Die Anmeldung ist gerade nicht möglich, weil der E-Mail-Versand nicht eingerichtet ist. Bitte die Administration informieren.');
   const email = normalizeEmail(emailRaw);
@@ -174,10 +177,13 @@ export async function requestLoginCode(emailRaw: string, ip: string | null, devi
   const first = known ?? users[0];
   const place = known ? known.org_name : 'Fairhours';
   const brand = { name: place, color: known && (known.theme as { primary?: string })?.primary };
-  const why = digits === SHORT ? '' : 'Der Code ist diesmal zehnstellig, weil vorher mehrere falsche Codes eingegeben wurden. Dein Konto bleibt damit geschützt.';
-  const text = `Dein Anmeldecode für ${place}: ${code}\n\nDer Code ist ${env.codeTtlMinutes} Minuten gültig. Wenn du dich nicht anmelden wolltest, ignoriere diese Nachricht.${why && `\n\n${why}`}`;
-  const html = layout('Dein Anmeldecode', `<p>Hallo${known ? ` ${escapeHtml(known.name)}` : ''},</p><p>dein Code für die Zeiterfassung:</p><p style="font-size:32px;letter-spacing:${digits === SHORT ? 6 : 3}px;font-weight:700;margin:12px 0">${code}</p><p style="color:#6b7280">Gültig für ${env.codeTtlMinutes} Minuten.${why && ` ${why}`}</p>`, brand);
-  const res = await sendMail({ to: email, subject: `${code} – dein Anmeldecode`, html, text, template: 'login_code', orgId: first.org_id });
+  // what was chosen on the login page just now counts, then the setting of the person, then the browser
+  const t = await loadT(lang ?? langOf(users.find((u) => u.lang)));
+  const minutes = { n: env.codeTtlMinutes };
+  const why = digits === SHORT ? '' : t('Der Code ist diesmal zehnstellig, weil vorher mehrere falsche Codes eingegeben wurden. Dein Konto bleibt damit geschützt.');
+  const text = `${t('Dein Anmeldecode für {firm}: {code}', { firm: place, code })}\n\n${t('Der Code ist {n} Minuten gültig. Wenn du dich nicht anmelden wolltest, ignoriere diese Nachricht.', minutes)}${why && `\n\n${why}`}`;
+  const html = layout(t('Dein Anmeldecode'), `<p>${t('Hallo')}${known ? ` ${escapeHtml(known.name)}` : ''},</p><p>${t('dein Code für die Zeiterfassung:')}</p><p style="font-size:32px;letter-spacing:${digits === SHORT ? 6 : 3}px;font-weight:700;margin:12px 0">${code}</p><p style="color:#6b7280">${t('Gültig für {n} Minuten.', minutes)}${why && ` ${why}`}</p>`, brand, t);
+  const res = await sendMail({ to: email, subject: t('{code} – dein Anmeldecode', { code }), html, text, template: 'login_code', orgId: first.org_id });
   if (!res.ok) {
     console.error('[auth] login code mail failed', res.error);
     await clearEvents(db, [sentKey]); // the next request sends it again
