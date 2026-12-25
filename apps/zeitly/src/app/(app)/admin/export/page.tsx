@@ -8,10 +8,13 @@ import { onceOnly, payrollCorrections } from '@/lib/payroll-report';
 import Link from 'next/link';
 import { LeavingFigures } from '@/components/LeavingCard';
 import { leavingIn } from '@/lib/leaving';
+import { hasPayItems, knownPayItems, latePayItems, openPayItems, payableUsers, payItems, seesPayItems } from '@/lib/pay-items';
+import { fmtAmount } from '@/domain/pay-items';
 import { listUsers, visibleUsers } from '@/lib/repo';
 import { fmtDate, fmtH, fmtMonth, fmtNumber, PERIOD_LABELS } from '@/lib/format';
 import { Badge, Card, PageHeader } from '@/components/ui';
 import { ExportPanel } from './ExportPanel';
+import { PayItems } from './PayItems';
 
 export const dynamic = 'force-dynamic';
 
@@ -24,10 +27,14 @@ export default async function ExportPage({ searchParams }: { searchParams: { m?:
   const year = Number(m.slice(0, 4));
   const month = Number(m.slice(5, 7));
   const data = await payrollMonth(db, s, year, month);
-  const leaving = await leavingIn(db, s.org, await visibleUsers(db, s.user, { includeInactive: true }), year, month, today);
+  const team = await visibleUsers(db, s.user, { includeInactive: true });
+  const leaving = await leavingIn(db, s.org, team, year, month, today);
   const office = !isAdmin(s.user) || (await listUsers(db, s.org.id)).some((u) => u.role === 'payroll');
   const corrected = await payrollCorrections(db, s);
   const differences = corrected.months.filter((c) => c.rows.length);
+  const items = data.items ?? [];
+  const late = await latePayItems(db, s, { year, month });
+  const people = isAdmin(s.user) ? await payableUsers(db, s, year, month) : [];
   const once = onceOnly(corrected.months, data);
   const due = data.employees.filter(needsApproval);
   const approvals = approvalsIn(data, corrected.months);
@@ -35,7 +42,7 @@ export default async function ExportPage({ searchParams }: { searchParams: { m?:
   return (
     <div>
       <PageHeader title="Export Lohnverrechnung & Buchhaltung" subtitle={`${fmtMonth(year, month)} · ${approved} von ${due.length} Monaten freigegeben`} />
-      <ExportPanel year={year} month={month} payrollEmail={s.org.payroll_email} employees={due.map((e) => ({ id: e.user.id, name: e.user.name, status: e.period?.status ?? 'open' }))} approvals={approvals} corrections={differences.map((c) => `${c.name}, ${fmtMonth(c.year, c.month)}`)} />
+      <ExportPanel year={year} month={month} payrollEmail={s.org.payroll_email} employees={due.map((e) => ({ id: e.user.id, name: e.user.name, status: e.period?.status ?? 'open' }))} approvals={approvals} items={openPayItems(items, late)} corrections={[...differences.map((c) => `${c.name}, ${fmtMonth(c.year, c.month)}`), ...late.map((i) => `${i.name}, ${fmtMonth(i.year, i.month)}: ${i.label} (Nachtrag)`)]} />
       {!office && (
         <p className="text-sm text-muted mt-3">
           Deine Steuerberatung kann die Daten auch selbst abholen, ohne etwas ändern zu können. Betreut sie mehrere Firmen mit Fairhours, sieht sie alle in einer Übersicht.{' '}
@@ -82,6 +89,35 @@ export default async function ExportPage({ searchParams }: { searchParams: { m?:
             ))}
           </ul>
         </Card>
+      )}
+      {late.length > 0 && (
+        <Card title="Nachträge für frühere Monate" className="mt-4">
+          <p className="text-sm text-muted mb-2">Zulagen und Prämien, die noch nicht als gemeldet markiert sind. Sie stehen im Excel im Blatt „Zulagen und Prämien“ und für den CSV-Import in der Datei „Korrekturen“.</p>
+          <ul className="divide-y divide-line text-sm" data-testid="late-items">
+            {late.map((i) => (
+              <li key={i.id} className="py-2 flex flex-wrap justify-between gap-x-3">
+                <span>
+                  {i.name} · {fmtMonth(i.year, i.month)} · {i.label}
+                </span>
+                <span className="tabular-nums">{fmtAmount(i.qty, i.unit)}</span>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
+      {seesPayItems(s.user) ? (
+        <PayItems
+          key={m}
+          year={year}
+          month={month}
+          people={people.map((u) => ({ id: u.id, name: u.name }))}
+          items={items}
+          known={isAdmin(s.user) ? await knownPayItems(db, s.org.id) : []}
+          before={isAdmin(s.user) ? (await payItems(db, s, ...prevMonth(year, month))).length : 0}
+          canEdit={isAdmin(s.user)}
+        />
+      ) : (
+        (await hasPayItems(db, s.org.id, year, month, team.map((u) => u.id))) && <p className="text-sm text-muted mt-4">Für diesen Monat sind auch Zulagen oder Prämien eingetragen. Sie stehen nur in den Dateien, die Admins oder die Lohnverrechnung selbst laden.</p>
       )}
       {leaving.length > 0 && (
         <Card title={`Austritte im ${fmtMonth(year, month)}`} className="mt-4">

@@ -11,6 +11,7 @@ interface Preview {
   oldAbsences: number;
   oldAudit: number;
   oldDocuments: number;
+  oldPayItems: number;
   held: Array<{ id: string; name: string; reason: string }>;
 }
 
@@ -31,7 +32,7 @@ export function RetentionPanel({ isOwner }: { isOwner: boolean }) {
     setMsg(`Erledigt: ${d.deletedEntries} Buchungen, ${d.deletedAbsences} Abwesenheiten, ${d.deletedAudit} Protokolleinträge gelöscht; ${d.anonymized} ehemalige Mitarbeiter:innen anonymisiert; ${d.deletedFiles} Dokumente und ${d.deletedProfiles} Fragebögen gelöscht.`);
     setP(await (await fetch('/api/admin/retention')).json());
   }
-  const nothing = p && p.oldEntries === 0 && p.oldAbsences === 0 && p.oldDocuments === 0 && p.formerEmployees.length === 0;
+  const nothing = p && p.oldEntries === 0 && p.oldAbsences === 0 && p.oldDocuments === 0 && p.oldPayItems === 0 && p.formerEmployees.length === 0;
   return (
     <section className="card p-4 sm:p-5 scroll-mt-20" id="loeschlauf">
       <h2 className="font-semibold mb-1">Datenschutz: Aufbewahrung & Löschlauf</h2>
@@ -41,7 +42,7 @@ export function RetentionPanel({ isOwner }: { isOwner: boolean }) {
       ) : (
         <div className="text-sm space-y-2">
           <div>
-            Stichtag: <strong>{fmtDate(p.cutoffDate)}</strong> – davor liegende Daten: {p.oldEntries} Buchungen, {p.oldAbsences} Abwesenheiten, {p.oldDocuments} Lohnzettel, {p.oldAudit} Protokolleinträge.
+            Stichtag: <strong>{fmtDate(p.cutoffDate)}</strong> – davor liegende Daten: {p.oldEntries} Buchungen, {p.oldAbsences} Abwesenheiten, {p.oldDocuments} Lohnzettel, {p.oldPayItems} Zulagen und Prämien, {p.oldAudit} Protokolleinträge.
           </div>
           <div>
             Zu anonymisierende ehemalige Mitarbeiter:innen (Austritt vor Stichtag): {p.formerEmployees.length === 0 ? 'keine' : p.formerEmployees.map((f) => `${f.name} (${f.entries} Buchungen, ${f.files} Dokumente)`).join(', ')}

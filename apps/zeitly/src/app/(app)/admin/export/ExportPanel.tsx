@@ -6,7 +6,14 @@ import { Download, Mail } from 'lucide-react';
 import { Spinner } from '@/components/ui';
 import { MONTHS } from '@/lib/format';
 
-export function ExportPanel({ year, month, payrollEmail, employees, approvals, corrections }: { year: number; month: number; payrollEmail: string | null; employees: Array<{ id: string; name: string; status: string }>; /** What the files of this page hold and payroll was not told yet */ approvals: Array<{ id: string; approvedAt: string }>; /** Corrected months with a difference */ corrections: string[] }) {
+/** "3 Monate und 2 Zulagen"; months alone are named also when there are none. */
+const what = (months: number, items: number) => [months || !items ? `${months} ${months === 1 ? 'Monat' : 'Monate'}` : '', items ? `${items} ${items === 1 ? 'Zulage oder Prämie' : 'Zulagen und Prämien'}` : ''].filter(Boolean).join(' und ');
+
+/** What happened to pay items between the files and the mark. */
+export const itemNote = (d: { gone?: number; again?: number }) =>
+  `${d.gone ? ` Achtung: ${d.gone === 1 ? 'Eine Zulage oder Prämie aus deinen Dateien wurde' : `${d.gone} Zulagen oder Prämien aus deinen Dateien wurden`} inzwischen entfernt. Bitte die Dateien neu laden.` : ''}${d.again ? ` ${d.again} ${d.again === 1 ? 'Zulage oder Prämie war' : 'Zulagen und Prämien waren'} schon als gemeldet markiert.` : ''}`;
+
+export function ExportPanel({ year, month, payrollEmail, employees, approvals, items, corrections }: { year: number; month: number; payrollEmail: string | null; /** Pay items that payroll was not told yet. */ items: string[]; employees: Array<{ id: string; name: string; status: string }>; /** What the files of this page hold and payroll was not told yet */ approvals: Array<{ id: string; approvedAt: string }>; /** Corrected months with a difference */ corrections: string[] }) {
   const router = useRouter();
   const [to, setTo] = useState(payrollEmail ?? '');
   const [opts, setOpts] = useState({ includeJournals: true, includeProjects: false, markExported: true });
@@ -15,18 +22,19 @@ export function ExportPanel({ year, month, payrollEmail, employees, approvals, c
   const [res, setRes] = useState<{ ok: boolean; text: string } | null>(null);
   const [marked, setMarked] = useState<{ ok: boolean; text: string } | null>(null);
   const q = `year=${year}&month=${month}`;
+  const open = approvals.length + items.length;
   const notApproved = employees.filter((e) => e.status !== 'approved' && e.status !== 'exported').length;
 
   async function mark() {
-    const extra = corrections.length ? `\n\nDarin sind Korrekturen zu früher gemeldeten Monaten:\n${corrections.join('\n')}\n\nSie stehen im Excel und in „Korrekturen (CSV)“, nicht in „Lohnarten (CSV)“.` : '';
-    if (!confirm(`${approvals.length} ${approvals.length === 1 ? 'Monat' : 'Monate'} als exportiert markieren?${extra}`)) return;
+    const extra = corrections.length ? `\n\nDarin sind Korrekturen und Nachträge zu früheren Monaten:\n${corrections.join('\n')}\n\nSie stehen im Excel und in „Korrekturen (CSV)“, nicht in „Lohnarten (CSV)“.` : '';
+    if (!confirm(`${what(approvals.length, items.length)} als exportiert markieren?${extra}`)) return;
     setBusy(true);
     setMarked(null);
-    const r = await fetch('/api/periods', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'export', year, month, periods: approvals }) }).catch(() => null);
+    const r = await fetch('/api/periods', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'export', year, month, periods: approvals, items }) }).catch(() => null);
     const d = await r?.json().catch(() => null);
     setBusy(false);
     if (!r?.ok || !d) return setMarked({ ok: false, text: d?.error || 'Keine Verbindung.' });
-    setMarked({ ok: !d.skipped && !d.added, text: `${d.count} ${d.count === 1 ? 'Monat' : 'Monate'} als exportiert markiert.${d.skipped ? ` ${d.skipped} ${d.skipped === 1 ? 'wurde' : 'wurden'} inzwischen geändert und ${d.skipped === 1 ? 'bleibt' : 'bleiben'} offen. Bitte die Dateien neu herunterladen.` : ''}${d.added ? ` ${d.added} ${d.added === 1 ? 'Monat wurde' : 'Monate wurden'} freigegeben, seit diese Seite geladen ist. Stehen sie schon in deinen Dateien, markiere sie bitte auch.` : ''}` });
+    setMarked({ ok: !d.skipped && !d.added && !d.gone, text: `${what(d.count, d.items ?? 0)} als exportiert markiert.${d.skipped ? ` ${d.skipped} ${d.skipped === 1 ? 'wurde' : 'wurden'} inzwischen geändert und ${d.skipped === 1 ? 'bleibt' : 'bleiben'} offen. Bitte die Dateien neu herunterladen.` : ''}${itemNote(d)}${d.added ? ` ${d.added} ${d.added === 1 ? 'Freigabe oder Zulage ist' : 'Freigaben oder Zulagen sind'} dazugekommen, seit diese Seite geladen ist. Stehen sie schon in deinen Dateien, markiere sie bitte auch.` : ''}` });
     router.refresh();
   }
 
@@ -38,7 +46,7 @@ export function ExportPanel({ year, month, payrollEmail, employees, approvals, c
     const d = await r.json().catch(() => ({}));
     setBusy(false);
     if (!r.ok) return setRes({ ok: false, text: d.error || 'Fehler' });
-    setRes({ ok: true, text: `Gesendet an ${d.to} (${d.attachments.join(', ')}).${d.exported ? ` ${d.exported} Monat(e) als exportiert markiert.` : ''}${d.preview ? ' (Demo: Mail nur protokolliert)' : ''}` });
+    setRes({ ok: true, text: `Gesendet an ${d.to} (${d.attachments.join(', ')}).${d.exported || d.items ? ` ${what(d.exported, d.items)} als exportiert markiert.` : ''}${d.preview ? ' (Demo: Mail nur protokolliert)' : ''}` });
     router.refresh();
   }
 
@@ -110,13 +118,13 @@ export function ExportPanel({ year, month, payrollEmail, employees, approvals, c
             </a>
           </li>
         </ul>
-        {(approvals.length > 0 || marked) && (
+        {(open > 0 || marked) && (
           <div className="mt-4 pt-3 border-t border-line text-sm space-y-2">
-            {approvals.length > 0 && (
+            {open > 0 && (
               <>
                 <p className="text-muted">Dateien selbst weitergegeben? Dann hier festhalten. Spätere Änderungen an diesen Monaten erscheinen danach als Differenz.</p>
                 <button className="btn-secondary btn-sm" onClick={mark} disabled={busy}>
-                  Als exportiert markieren ({approvals.length})
+                  Als exportiert markieren ({approvals.length || items.length})
                 </button>
               </>
             )}
@@ -144,7 +152,7 @@ export function ExportPanel({ year, month, payrollEmail, employees, approvals, c
               <input type="checkbox" checked={opts.includeProjects} onChange={(e) => setOpts({ ...opts, includeProjects: e.target.checked })} /> Projektauswertung beilegen (Buchhaltung)
             </label>
             <label className="flex items-center gap-2">
-              <input type="checkbox" checked={opts.markExported} onChange={(e) => setOpts({ ...opts, markExported: e.target.checked })} /> Freigegebene Monate als „exportiert“ markieren
+              <input type="checkbox" checked={opts.markExported} onChange={(e) => setOpts({ ...opts, markExported: e.target.checked })} /> Freigegebene Monate und Zulagen als „exportiert“ markieren
             </label>
           </div>
           {res && <p className={`text-sm ${res.ok ? 'text-emerald-700' : 'text-red-700'}`}>{res.text}</p>}

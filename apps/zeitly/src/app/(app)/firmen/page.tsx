@@ -26,8 +26,8 @@ export default async function FirmsPage({ searchParams }: { searchParams: { m?: 
   const [year, month] = y ? [Number(y), Number(m)] : [dy, dm];
   const accounts = await accountsOf(db, s);
   const stateOf = async (a: Account) => {
-    const { approvals: _, ...month_ } = await firmMonth(db, a, year, month);
-    return month_;
+    const { approvals: _, items, ...month_ } = await firmMonth(db, a, year, month);
+    return { ...month_, items: items.length };
   };
   const firms: Firm[] = await inTurns(accounts, async (a) => ({
     account: a.user.id,

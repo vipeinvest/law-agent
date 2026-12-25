@@ -71,6 +71,8 @@ export const ACTION_LABELS: Record<string, string> = {
   'shift.open_delete': 'Offene Schicht entfernt',
   'shift.assign': 'Schicht an andere Person gegeben',
   'shift.ask': 'Gefragt, wer einspringt',
+  'pay_item.create': 'Zulage oder Prämie eingetragen',
+  'pay_item.delete': 'Zulage oder Prämie entfernt',
   'department.create': 'Abteilung angelegt',
   'department.update': 'Abteilung geändert',
   'department.delete': 'Abteilung gelöscht',

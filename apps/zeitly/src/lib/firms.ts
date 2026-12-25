@@ -5,6 +5,7 @@ import { ApiError } from './api';
 import { audit, type AuditActor } from './audit';
 import { canSeePayroll, type Session } from './auth';
 import { orgFileName, payrollFiles } from './export/payroll-files';
+import { latePayItems, openPayItems, payItems, type ReportedItems } from './pay-items';
 import type { ZipEntry } from './export/zip';
 import { orgRules, userEmployment, type OrgRow, type UserRow } from './org';
 import { hadToRecord } from './period';
@@ -67,6 +68,8 @@ export interface FirmMonth {
   state: 'ready' | 'open' | 'done' | 'none';
   /** What the files hold and payroll was not told yet. */
   approvals: ReportedPeriod[];
+  /** Pay items payroll was not told yet. */
+  items: string[];
 }
 
 /** How far one company is with a month, by the same people as its export page. */
@@ -85,7 +88,8 @@ export async function firmMonth(db: DbClient, a: Account, year: number, month: n
   const approved = people.filter((u) => isFrozenStatus(status.get(u.id))).length;
   const corrections = corrected.months.filter((m) => m.rows.length).length;
   const approvals = new Map([...periods.flatMap((p) => (p.status === 'approved' ? [[p.id, p.approved_at!] as const] : [])), ...corrected.months.map((m) => [m.id, m.approvedAt] as const)]);
-  const fresh = periods.some((p) => p.status === 'approved');
+  const items = openPayItems(await payItems(db, sessionOf(a), year, month), await latePayItems(db, sessionOf(a), { year, month }));
+  const fresh = items.length > 0 || periods.some((p) => p.status === 'approved');
   return {
     people: people.length,
     approved,
@@ -94,6 +98,7 @@ export async function firmMonth(db: DbClient, a: Account, year: number, month: n
     waiting: corrected.waiting.length,
     state: approved < people.length ? 'open' : fresh || corrections ? 'ready' : people.length ? 'done' : 'none',
     approvals: [...approvals].map(([id, approvedAt]) => ({ id, approvedAt })),
+    items,
   };
 }
 
@@ -116,6 +121,7 @@ async function payrollAccounts(db: DbClient, s: Session, userIds: string[]): Pro
 export interface FirmApprovals {
   account: string;
   periods: ReportedPeriod[];
+  items: string[];
 }
 
 /**
@@ -139,25 +145,28 @@ export async function firmFiles(db: DbClient, s: Session, userIds: string[], yea
     entries.push(...f.files.map((x) => ({ ...x, name: `${folder}/${x.name}` })));
     await audit(db, { id: a.user.id, email: a.user.email, ip }, a.org.id, 'export.xlsx', 'period', null, null, { year, month, users: f.people, bundle: true });
   }
-  return { entries, approvals: made.flatMap(({ a, f }) => (f.approvals.length ? [{ account: a.user.id, periods: f.approvals }] : [])) };
+  return { entries, approvals: made.flatMap(({ a, f }) => (f.approvals.length + f.items.length ? [{ account: a.user.id, periods: f.approvals, items: f.items }] : [])) };
 }
 
 /** Marks what was fetched as handed over, in each company with the rights and in the log of the own account there. */
-export async function markFirms(db: DbClient, s: Session, ip: string | null, run: { year: number; month: number }, firms: FirmApprovals[]): Promise<{ count: number; skipped: number }> {
+export async function markFirms(db: DbClient, s: Session, ip: string | null, run: { year: number; month: number }, firms: FirmApprovals[]): Promise<{ count: number; skipped: number } & Partial<ReportedItems>> {
   const accounts = await payrollAccounts(db, s, firms.map((f) => f.account));
   const out = { count: 0, skipped: 0 };
+  const told = { items: 0, gone: 0, again: 0 };
   for (const a of accounts) {
     const actor: AuditActor = { id: a.user.id, email: a.user.email, ip };
-    const r = await markExported(db, sessionOf(a), actor, run, firms.find((f) => f.account === a.user.id)!.periods);
+    const f = firms.find((x) => x.account === a.user.id)!;
+    const r = await markExported(db, sessionOf(a), actor, run, f.periods, f.items);
     out.count += r.count;
     out.skipped += r.skipped;
+    for (const k of ['items', 'gone', 'again'] as const) told[k] += r[k] ?? 0;
   }
-  return out;
+  return { ...out, ...(firms.some((x) => x.items.length) && told) };
 }
 
-/** Months approved since a list of approvals was made; files fetched in the meantime may hold them. */
+/** Months approved and pay items entered since a list of approvals was made; files fetched in the meantime may hold them. */
 export async function approvedSince(db: DbClient, s: Session, year: number, month: number, known: ReportedPeriod[]): Promise<number> {
-  const { approvals } = await firmMonth(db, { user: s.user, org: s.org, isNew: false }, year, month);
+  const { approvals, items } = await firmMonth(db, { user: s.user, org: s.org, isNew: false }, year, month);
   const last = Math.max(...known.map((k) => Date.parse(k.approvedAt)));
-  return approvals.filter((p) => Date.parse(p.approvedAt) > last && !known.some((k) => k.id === p.id)).length;
+  return approvals.filter((p) => Date.parse(p.approvedAt) > last && !known.some((k) => k.id === p.id)).length + items.length;
 }

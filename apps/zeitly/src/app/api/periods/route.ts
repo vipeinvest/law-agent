@@ -30,9 +30,10 @@ export const GET = handler(async (req) => {
 });
 
 const month = { userId: z.string().uuid(), year: schema.shape.year, month: schema.shape.month };
-const approvals = z.array(z.object({ id: z.string().uuid(), approvedAt: z.string().datetime() })).min(1).max(5000);
+const approvals = z.array(z.object({ id: z.string().uuid(), approvedAt: z.string().datetime() })).max(5000);
+const items = z.array(z.string().uuid()).max(20_000).default([]);
 const anySchema = z.union([
-  z.object({ action: z.literal('export'), year: month.year, month: month.month, periods: approvals }),
+  z.object({ action: z.literal('export'), year: month.year, month: month.month, periods: approvals, items }),
   z.object({ action: z.literal('approve_clean'), items: z.array(z.object(month)).min(1).max(200) }),
   z.object({ action: z.literal('remind'), ...month }),
   z.object({ action: z.literal('countersign'), year: month.year, month: month.month, approvedAt: z.string().datetime() }),
@@ -61,7 +62,7 @@ export const POST = handler(async (req) => {
     case 'reopen':
       return json({ period: await reopenPeriod(db, s, actor, b.userId ?? s.user.id, b.year, b.month, b.reason ?? '', b.terms) });
     case 'export': {
-      const done = await markExported(db, s, actor, b, b.periods);
+      const done = await markExported(db, s, actor, b, b.periods, b.items);
       const added = await approvedSince(db, s, b.year, b.month, b.periods);
       return json(added ? { ...done, added } : done);
     }

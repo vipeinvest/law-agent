@@ -1,5 +1,7 @@
+import { PAY_UNITS } from '@/domain/pay-items';
 import type { PeriodSummary } from '@/domain/types';
 import type { OrgRow } from '../org';
+import type { PayItem } from '../pay-items';
 import { hoursDecimal, type OrgMonth } from './common';
 
 /** Default wage-type codes – adjustable per organisation in settings.payrollCodes. */
@@ -43,7 +45,7 @@ export interface WageRow {
   code: string;
   label: string;
   qty: number;
-  unit: 'Stunden' | 'Tage';
+  unit: (typeof PAY_UNITS)[keyof typeof PAY_UNITS];
 }
 
 /** Hours (decimal) and days of a month per wage type. */
@@ -65,12 +67,14 @@ export function wageValues(s: PeriodSummary): Record<string, number> {
   };
 }
 
-/** One line per person and wage type, the same for the import sheet and the CSV file. Empty ones are left out, except the balance. */
+/** One line per person and wage type and per pay item, the same for the import sheet and the CSV file. Empty ones are left out, except the balance. */
 export function wageRows(org: OrgRow, data: OrgMonth): WageRow[] {
   const codes = payrollCodes(org);
-  return data.employees.flatMap((e) => {
+  const items = data.items ?? [];
+  const known = new Set(data.employees.map((e) => e.user.id));
+  const hours = data.employees.flatMap((e) => {
     const values = wageValues(e.summary);
-    return Object.entries(codes)
+    const rows: WageRow[] = Object.entries(codes)
       .filter(([k]) => values[k] || k === 'balanceEnd')
       .map(([k, c]) => ({
         pn: e.user.personnel_no || '',
@@ -79,10 +83,15 @@ export function wageRows(org: OrgRow, data: OrgMonth): WageRow[] {
         code: c.code,
         label: wageLabel(k, c.label, e.rules.travelCountsAsWork),
         qty: values[k],
-        unit: c.unit === 'h' ? ('Stunden' as const) : ('Tage' as const),
+        unit: c.unit === 'h' ? 'Stunden' : 'Tage',
       }));
+    return [...rows, ...items.filter((i) => i.userId === e.user.id).map((i) => ({ ...itemRow(i), pn: e.user.personnel_no || '', name: e.user.name }))];
   });
+  // people without hours and days in this month, who record no time for example
+  return [...hours, ...items.filter((i) => !known.has(i.userId)).map(itemRow)];
 }
+
+export const itemRow = (i: PayItem): WageRow => ({ pn: i.pn, name: i.name, month: `${i.year}-${String(i.month).padStart(2, '0')}`, code: i.code, label: i.label, qty: i.qty, unit: PAY_UNITS[i.unit] });
 
 /** Travel that counts as work is part of the hours above and must not be paid a second time. */
 export const wageLabel = (key: string, label: string, travelCountsAsWork: boolean) => (key === 'travel' && travelCountsAsWork && !/enthalten/i.test(label) ? `davon ${label} (enthalten)` : label);

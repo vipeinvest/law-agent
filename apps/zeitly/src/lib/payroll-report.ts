@@ -7,6 +7,7 @@ import { hasRole, type Session } from './auth';
 import { payrollCodes, wageLabel, wageValues } from './export/wages';
 import { fmtMonth } from './format';
 import { inTx, lockUsers } from './locks';
+import { reportPayItems, type ReportedItems } from './pay-items';
 import { ensureSnapshot } from './period';
 import { PERIOD_COLS, visibleUsers, type PeriodRow } from './repo';
 
@@ -104,9 +105,9 @@ export interface ReportedPeriod {
 
 /**
  * Marks these approvals as handed over to payroll and keeps their figures. A month that was approved anew since the
- * files were made is left out: payroll does not have its figures yet.
+ * files were made is left out: payroll does not have its figures yet. `items` are the pay items the files held.
  */
-export async function markExported(db: DbClient, s: Session, actor: AuditActor, run: { year: number; month: number }, periods: ReportedPeriod[]): Promise<{ count: number; skipped: number }> {
+export async function markExported(db: DbClient, s: Session, actor: AuditActor, run: { year: number; month: number }, periods: ReportedPeriod[], items: string[] = []): Promise<{ count: number; skipped: number } & Partial<ReportedItems>> {
   if (!hasRole(s.user, 'manager') && s.user.role !== 'payroll') throw new ApiError(403, 'Keine Berechtigung.');
   const users = new Map((await visibleUsers(db, s.user, { includeInactive: true })).map((u) => [u.id, u]));
   return inTx(db, async (c) => {
@@ -120,7 +121,8 @@ export async function markExported(db: DbClient, s: Session, actor: AuditActor, 
       await insertReport(c, s.org.id, p, snap!.summary, s.user.id);
       await c.query(`update zt_periods set status = 'exported', exported_at = now(), updated_at = now() where id = $1`, [p.id]);
     }
-    if (ready.length) await audit(c, actor, s.org.id, 'period.export', 'period', null, null, { year: run.year, month: run.month, count: ready.length, corrected: ready.filter((p) => p.year !== run.year || p.month !== run.month).length });
-    return { count: ready.length, skipped: found.filter((p) => p.status !== 'exported').length - ready.length };
+    const told = await reportPayItems(c, s, items);
+    if (ready.length + told.items) await audit(c, actor, s.org.id, 'period.export', 'period', null, null, { year: run.year, month: run.month, count: ready.length, corrected: ready.filter((p) => p.year !== run.year || p.month !== run.month).length, ...(told.items && { items: told.items }) });
+    return { count: ready.length, skipped: found.filter((p) => p.status !== 'exported').length - ready.length, ...(items.length && told) };
   });
 }

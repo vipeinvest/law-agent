@@ -54,13 +54,14 @@ Der Auftragsverarbeiter verarbeitet die Daten nicht für eigene Zwecke, insbeson
 | Dienstplandaten | Schichten, Verfügbarkeiten ohne Gründe, Anfragen zum Einspringen und Antworten |
 | Mitteilungen | Text, Empfänger, Zeitpunkt der Lesebestätigung |
 | Lohnzettel und Dokumente | vom Verantwortlichen oder seiner Lohnverrechnung hochgeladene PDF-Dateien, Zeitpunkt des ersten Öffnens |
+| Zulagen und Prämien (falls verwendet) | Bezeichnung, Betrag oder Menge, Lohnart und Monat |
 | Personalfragebogen (falls verwendet) | Geburtsdatum und -ort, Staatsbürgerschaft, Familienstand, Adresse, Kontakt, Notfallkontakt, Sozialversicherungsnummer, Bankverbindung, Angaben für Lohnsteuer und Familienbonus (auch zu Kindern), hochgeladene Unterlagen (Ausweis, e-card, Meldezettel, Aufenthaltstitel, Bankkarte) |
 | Stempeln am Tablet (falls verwendet) | Name in der Liste, PIN als Prüfwert |
 | Bestätigungs- und Protokolldaten | Monatsabschluss (Zeitstempel, IP), Anmeldeprotokolle (Zeitpunkt, IP, Browser), Audit-Log (wer/wann/was/vorher/nachher), technische Logs |
 
 (3) **Besondere Kategorien (Art. 9 DSGVO):** Die Abwesenheitsarten „Krankenstand" und „Pflegefreistellung" stellen Gesundheitsdaten dar. Es werden ausschließlich Tatsache und Dauer verarbeitet, keine Diagnosen. Lohnzettel und hochgeladene Unterlagen können weitere Angaben dieser Art enthalten (z. B. Kirchenbeitrag, Gewerkschaftsbeitrag). Der Verantwortliche stellt sicher, dass Nutzer keine Diagnosen in Notizfelder eintragen; der Auftragsverarbeiter weist in der Anwendung darauf hin.
 
-(4) **Ausdrücklich nicht verarbeitet:** Standort-/GPS-Daten, Screenshots, Aktivitäts- oder Produktivitätsmessungen, biometrische Daten. Private Kontakt-, Bank- und Entgeltdaten nur, soweit der Verantwortliche den Personalfragebogen oder die Dokumentenablage verwendet.
+(4) **Ausdrücklich nicht verarbeitet:** Standort-/GPS-Daten, Screenshots, Aktivitäts- oder Produktivitätsmessungen, biometrische Daten. Private Kontakt-, Bank- und Entgeltdaten nur, soweit der Verantwortliche den Personalfragebogen, die Dokumentenablage oder die Eingabe von Zulagen und Prämien verwendet.
 
 ## § 4 Pflichten des Auftragsverarbeiters
 

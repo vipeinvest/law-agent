@@ -4,9 +4,10 @@ import type { OrgRow } from '../org';
 import { ABSENCE_LABELS, absenceLabel, fmtDate, fmtDateTime, fmtMonth, placeLabel, PERIOD_LABELS, TYPE_LABELS } from '../format';
 import { hoursDecimal, projectLabel, submittedLabel, type OrgMonth } from './common';
 import { csvRows } from './csv';
-import { normalMinutes, wageRows, type WageRow } from './wages';
+import { itemRow, normalMinutes, wageRows, type WageRow } from './wages';
 import { onceOnly, type CorrectedMonth } from '../payroll-report';
 import { leavingNotes, type Leaving } from '../leaving';
+import type { PayItem } from '../pay-items';
 import type { TeleworkYear } from '../telework';
 import { monthKey } from '../snapshot';
 import { staffChanges, type AbsenceSpan } from './staff-changes';
@@ -36,9 +37,11 @@ export interface PayrollExtras {
   leaving: Leaving[];
   telework: TeleworkYear[];
   absences: AbsenceSpan[];
+  /** Items of earlier months that payroll was not told yet. */
+  late: PayItem[];
 }
 
-export async function buildPayrollXlsx(org: OrgRow, data: OrgMonth, { corrected = [], leaving = [], telework = [], absences = [] }: Partial<PayrollExtras> = {}): Promise<Uint8Array> {
+export async function buildPayrollXlsx(org: OrgRow, data: OrgMonth, { corrected = [], leaving = [], telework = [], absences = [], late = [] }: Partial<PayrollExtras> = {}): Promise<Uint8Array> {
   const wb = new ExcelJS.Workbook();
   wb.creator = 'Fairhours';
   wb.created = new Date();
@@ -144,6 +147,25 @@ export async function buildPayrollXlsx(org: OrgRow, data: OrgMonth, { corrected 
   ];
   for (const r of wageRows(org, data)) wl.addRow(r);
   style(wl);
+
+  // Bonuses, allowances and deductions once more on their own, with those that came too late for an earlier month
+  const items = data.items ?? [];
+  if (items.length + late.length) {
+    const wp = wb.addWorksheet('Zulagen und Prämien');
+    wp.columns = [
+      { header: 'Personalnr', key: 'pn' },
+      { header: 'Name', key: 'name' },
+      { header: 'Monat', key: 'month' },
+      { header: 'Lohnart', key: 'code' },
+      { header: 'Bezeichnung', key: 'label' },
+      { header: 'Menge', key: 'qty' },
+      { header: 'Einheit', key: 'unit' },
+      { header: 'Hinweis', key: 'hint' },
+    ];
+    for (const i of items) wp.addRow({ ...itemRow(i), hint: i.reported ? 'schon gemeldet' : '' });
+    for (const i of late) wp.addRow({ ...itemRow(i), hint: 'Nachtrag für einen früheren Monat, nicht im Blatt „Lohnarten-Import“' });
+    style(wp);
+  }
 
   // Corrections of months that payroll has already
   const differences = corrected.filter((m) => m.rows.length);
@@ -391,8 +413,8 @@ export function buildPayrollCsv(org: OrgRow, data: OrgMonth): string {
 }
 
 /** The same columns, with what changed since payroll was told about the month; negative means less. */
-export function buildCorrectionsCsv(corrected: CorrectedMonth[]): string {
-  return wageCsv(corrected.flatMap((m) => m.rows.map((r) => ({ pn: m.pn, name: m.name, month: monthKey(m.year, m.month), code: r.code, label: r.label, qty: r.difference, unit: r.unit }))));
+export function buildCorrectionsCsv(corrected: CorrectedMonth[], late: PayItem[] = []): string {
+  return wageCsv([...corrected.flatMap((m) => m.rows.map((r) => ({ pn: m.pn, name: m.name, month: monthKey(m.year, m.month), code: r.code, label: r.label, qty: r.difference, unit: r.unit }))), ...late.map(itemRow)]);
 }
 
 const wageCsv = (rows: WageRow[]): string => csvRows(['Personalnr', 'Name', 'Monat', 'Lohnart', 'Bezeichnung', 'Menge', 'Einheit'], rows.map((r) => [r.pn, r.name, r.month, r.code, r.label, String(r.qty).replace('.', ','), r.unit]));

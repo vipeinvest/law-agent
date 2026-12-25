@@ -5,6 +5,7 @@ import { Download } from 'lucide-react';
 import { Badge, Spinner } from '@/components/ui';
 import { useT } from '@/i18n/client';
 import { tk } from '@/i18n/core';
+import { itemNote } from '../admin/export/ExportPanel';
 import type { FirmApprovals, FirmMonth } from '@/lib/firms';
 import { deviceQueue } from '@/lib/offline-queue';
 
@@ -17,7 +18,7 @@ export interface Firm {
   /** Sees the own team only. */
   team: boolean;
   /** Null for accounts that see no payroll. */
-  month: Omit<FirmMonth, 'approvals'> | null;
+  month: (Omit<FirmMonth, 'approvals' | 'items'> & { items: number }) | null;
 }
 
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
@@ -35,6 +36,7 @@ function details({ month: m, team }: Firm): string {
   const parts = [m.people ? `${m.approved} von ${count(m.people, 'Person', 'Personen')}${team ? ' deines Teams' : ''} freigegeben` : ''];
   if (m.state === 'open' && m.submitted) parts.push(`${m.submitted} eingereicht`);
   if (m.corrections) parts.push(count(m.corrections, 'Korrektur zu einem gemeldeten Monat', 'Korrekturen zu gemeldeten Monaten'));
+  if (m.items) parts.push(count(m.items, 'neue Zulage oder Prämie', 'neue Zulagen und Prämien'));
   if (m.waiting) parts.push(`${count(m.waiting, 'gemeldeter Monat', 'gemeldete Monate')} wieder geöffnet`);
   return parts.filter(Boolean).join(' · ');
 }
@@ -97,7 +99,7 @@ export function FirmList({ firms, year, month, payroll, userId, max }: { firms: 
     setBusy(null);
     if (!res?.ok || !d) return setMessage({ ok: false, text: d?.error || 'Keine Verbindung.' });
     setFetched(null);
-    setMessage({ ok: !d.skipped, text: `${count(d.count, 'Monat', 'Monate')} als übernommen markiert.${d.skipped ? ` ${count(d.skipped, 'Monat wurde', 'Monate wurden')} inzwischen geändert und ${d.skipped === 1 ? 'bleibt' : 'bleiben'} offen. Bitte die Dateien neu laden.` : ''}` });
+    setMessage({ ok: !d.skipped && !d.gone, text: `${count(d.count, 'Monat', 'Monate')}${d.items ? ` und ${count(d.items, 'Zulage oder Prämie', 'Zulagen und Prämien')}` : ''} als übernommen markiert.${itemNote(d)}${d.skipped ? ` ${count(d.skipped, 'Monat wurde', 'Monate wurden')} inzwischen geändert und ${d.skipped === 1 ? 'bleibt' : 'bleiben'} offen. Bitte die Dateien neu laden.` : ''}` });
     router.refresh();
   }
 

@@ -283,6 +283,12 @@ export function Planner({ monday, days, today, departments, department, users: e
         )}
       </div>
 
+      {drafts > 0 && days[6] >= today && monday < addDays(today, 14) && (
+        <p className="text-sm text-muted" data-testid="short-notice">
+          Bis zu dieser Woche sind es weniger als zwei Wochen. Teilst du die Arbeitszeit ein, muss sie mindestens zwei Wochen vorher bekannt sein (§ 19c AZG). Kurzfristige Schichten also mit den Leuten vereinbaren und prüfen, ob der Kollektivvertrag etwas anderes vorsieht.
+        </p>
+      )}
+
       {checks && (
         <section className="card p-4">
           <div className="flex items-center justify-between">

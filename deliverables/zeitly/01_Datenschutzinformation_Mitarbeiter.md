@@ -34,6 +34,7 @@ MALELU AI betreibt Fairhours technisch im Auftrag und nach Weisung der STEINERfo
 | **Stempeln am Tablet** | Ihr Name in der Namensliste am Gerät; eine vierstellige PIN, nur als Prüfwert gespeichert | Zeiterfassung ohne eigenes Handy oder E-Mail-Adresse | Art. 6 Abs 1 lit b, lit c | PIN bis zum Austritt oder zur neuen PIN; Buchungen wie oben | Namensliste: alle mit Zugang zum Gerät; Zeiten erst nach Eingabe der PIN |
 | **Personalfragebogen** | Geburtsdatum und -ort, Staatsbürgerschaft, Familienstand, Adresse, Kontakt, Notfallkontakt, Sozialversicherungsnummer, Bankverbindung, Angaben für Lohnsteuer und Familienbonus (auch zu Kindern); hochgeladene Unterlagen (z. B. Ausweis, e-card, Meldezettel, Aufenthaltstitel) | Anmeldung zur Sozialversicherung, Lohnverrechnung, Beschäftigungsberechtigung | Art. 6 Abs 1 lit b, lit c (§ 33 ASVG, § 76 EStG, AuslBG) | Dauer des Dienstverhältnisses + 7 Jahre; Ausweiskopien: [kürzere Frist festlegen, z. B. bis zur Prüfung] | Inhaber/Admin; Personalstammblatt an die Lohnverrechnung |
 | **Kostensatz** | Kosten je Arbeitsstunde, wenn der Betrieb damit rechnet | Personalkosten im Dienstplan und je Abteilung | Art. 6 Abs 1 lit f | wie Vertragsdaten | nur Inhaber/Admin; Sie finden ihn in Ihrer Datenauskunft |
+| **Zulagen und Prämien** | Bezeichnung, Betrag oder Menge und Lohnart je Monat, wenn der Betrieb sie hier einträgt | Übergabe an die Lohnverrechnung | Art. 6 Abs 1 lit b, lit c | 7 Jahre ab Jahresende | Inhaber/Admin, Lohnverrechnung; **nicht** Ihre Vorgesetzten; Sie finden sie in Ihrer Datenauskunft |
 | **Projekt-/Kostenstellenzuordnung** | Zuordnung einer Buchung zu Projekt oder Kostenstelle | Projektkostenrechnung, interne Kalkulation | Art. 6 Abs 1 lit f (berechtigtes Interesse an betriebswirtschaftlicher Auswertung); keine Leistungskontrolle | 7 Jahre | Inhaber/Admin, Vorgesetzte |
 | **Notizen** | freiwillige Anmerkung zu einer Buchung (z. B. „Kundentermin Wien") | Nachvollziehbarkeit, Rückfragen | Art. 6 Abs 1 lit b; freiwillig | wie Buchung | wie Buchung |
 | **Abwesenheiten** | Urlaub, Zeitausgleich, Krankenstand (**nur Tatsache und Dauer, keine Diagnose**), Pflegefreistellung, Sonderurlaub, Fortbildung, unbezahlter Urlaub | Urlaubsverwaltung (UrlG), Entgeltfortzahlung (EFZG, AngG), Abrechnung | Art. 6 Abs 1 lit b, lit c; für Krankenstand/Pflegefreistellung: **Art. 9 Abs 2 lit b DSGVO** iVm arbeits- und sozialrechtlichen Pflichten (EFZG, AngG, UrlG) | 7 Jahre | Inhaber/Admin, Vorgesetzte (eigenes Team: nur Abwesenheitsart und Dauer), Lohnverrechnung |
@@ -66,8 +67,8 @@ Da bei der STEINERfood GmbH kein Betriebsrat besteht, ist für die Einführung I
 
 | Rolle | Sieht | Darf ändern |
 |---|---|---|
-| Mitarbeiter | ausschließlich eigene Daten | eigene Buchungen bis zum Monatsabschluss, danach Korrekturantrag |
-| Vorgesetzte | Zeiten, Abwesenheiten und Dienstplan des eigenen Teams; keine Lohnzettel, keinen Personalfragebogen, keine Kostensätze | Buchungen des Teams korrigieren, Abwesenheiten genehmigen, Dienstplan schreiben |
+| Mitarbeiter | eigene Daten; wenn der Betrieb es einschaltet, auch den veröffentlichten Dienstplan der Abteilung oder des ganzen Betriebs (nur Name, Zeit und Ort) [vor dem Einschalten entscheiden] | eigene Buchungen bis zum Monatsabschluss, danach Korrekturantrag |
+| Vorgesetzte | Zeiten, Abwesenheiten und Dienstplan des eigenen Teams; keine Lohnzettel, keinen Personalfragebogen, keine Kostensätze, keine Zulagen und Prämien | Buchungen des Teams korrigieren, Abwesenheiten genehmigen, Dienstplan schreiben |
 | Lohnverrechnung | Monatsauswertungen und Exporte aller Mitarbeiter, Lohnzettel | nur Lohnzettel hochladen und entfernen |
 | Admin / Inhaber | alle Daten des Mandanten | Stammdaten, Rollen, Einstellungen |
 

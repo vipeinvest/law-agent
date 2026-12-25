@@ -778,6 +778,15 @@ test('roster: a removed shift stays visible for the employee until the week is p
   await expect(planner.getByText('bis du die Woche veröffentlichst')).toBeVisible();
   await expect(row.getByTestId('plan-outdated')).toContainText('entfällt');
 
+  // far enough away for no hint; this week with a draft is not
+  await expect(planner.getByTestId('short-notice')).toHaveCount(0);
+  const soon = await planner.context().newPage();
+  const draft = (await (await api({ action: 'upsert', shift: { userId: p.id, date: today, start: '08:00', end: '10:00', breakMinutes: 0 } })).json()).shift;
+  await soon.goto('/admin/dienstplan');
+  await expect(soon.getByTestId('short-notice')).toContainText('§ 19c AZG');
+  expect((await api({ action: 'delete', id: draft.id })).status()).toBe(200);
+  await soon.close();
+
   await login(page, p.email);
   await page.goto('/app/woche?d=2027-03-02');
   await expect(page.getByTestId('plan-line')).toContainText('08:00 – 16:30');
@@ -1000,6 +1009,46 @@ test('correction: asked for on the phone in a closed month, checked and taken ov
   await page.goto(`/app/monat?m=${key}`);
   await expect(page.getByTestId('corrections')).toContainText('Antwort: Bestätigung fehlt');
   await expect(page.getByText('Exportiert', { exact: true })).toBeVisible();
+  await owner.close();
+});
+
+test('a bonus for payroll, taken over into the next month', async ({ browser }) => {
+  await createPerson(browser, 'Bodo Bonus', { startDate: '2026-01-01', recordsTime: false });
+  const owner = await ownerContext(browser, { width: 360, height: 740 });
+  const page = await owner.newPage();
+  page.on('dialog', (d) => d.accept());
+  await page.goto('/admin/export?m=2026-02');
+  await page.waitForLoadState('networkidle');
+  await page.getByRole('button', { name: 'Eintragen' }).click();
+  const form = page.getByRole('dialog');
+  await form.getByLabel('Für wen').selectOption({ label: 'Bodo Bonus' });
+  await form.getByLabel('Was').fill('Montagezulage');
+  await form.getByLabel('Betrag oder Menge').fill('viel');
+  await form.getByLabel('Lohnart (Nummer)').fill('4711');
+  await form.getByRole('button', { name: 'Speichern' }).click();
+  await expect(form.getByRole('alert')).toContainText('Bitte einen Betrag oder eine Menge angeben');
+  await form.getByLabel('Betrag oder Menge').fill('1.250,50');
+  await form.getByRole('button', { name: 'Speichern' }).click();
+  await expect(page.getByRole('status')).toHaveText('Montagezulage (1.250,50 €) für Bodo Bonus eingetragen.');
+  const list = page.getByTestId('pay-items');
+  await expect(list).toContainText('4711 Montagezulage');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  const csv = await (await page.request.get('/api/export/payroll?year=2026&month=2&format=csv')).text();
+  expect(csv).toContain('Bodo Bonus;2026-02;4711;Montagezulage;1250,5;Euro');
+
+  await page.goto('/admin/export?m=2026-03');
+  await page.waitForLoadState('networkidle');
+  await page.getByRole('button', { name: 'Vom Vormonat übernehmen' }).click();
+  await expect(page.getByRole('status')).toContainText('1 Eintrag vom Vormonat übernommen');
+  // the number of the wage type is known by now
+  await page.getByRole('button', { name: 'Eintragen' }).click();
+  await form.getByLabel('Was').fill('Montagezulage');
+  await expect(form.getByLabel('Lohnart (Nummer)')).toHaveValue('4711');
+  await form.getByLabel('Was').fill('Montagezulage Nacht');
+  await expect(form.getByLabel('Lohnart (Nummer)')).toHaveValue('');
+  await form.getByRole('button', { name: 'Schließen' }).click();
+  await page.getByRole('button', { name: 'Montagezulage von Bodo Bonus entfernen' }).click();
+  await expect(list).toHaveCount(0);
   await owner.close();
 });
 

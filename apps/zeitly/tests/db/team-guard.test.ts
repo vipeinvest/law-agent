@@ -28,6 +28,7 @@ const ROUTES: Record<string, 'person' | 'week' | 'export' | 'admin' | 'payroll' 
   'admin/departments': 'admin',
   'admin/import': 'admin',
   'admin/onboarding': 'admin',
+  'admin/pay-items': 'admin', // amounts, not for managers: tests/db/pay-items.test.ts
   'admin/org': 'admin',
   'admin/places': 'admin',
   'admin/projects': 'admin',

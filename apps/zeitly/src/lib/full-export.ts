@@ -26,6 +26,7 @@ const PERSON_TABLES: Array<{ table: string; key?: string; whole?: boolean; only?
   { table: 'zt_absences' },
   { table: 'zt_periods', batch: 1 }, // with the whole month as it was approved
   { table: 'zt_payroll_reports' },
+  { table: 'zt_pay_items' },
   { table: 'zt_vacation_bookings' },
   { table: 'zt_corrections' },
   { table: 'zt_timers' },

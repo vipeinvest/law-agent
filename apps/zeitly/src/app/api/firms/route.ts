@@ -6,8 +6,9 @@ import { markFirms, MAX_FIRMS } from '@/lib/firms';
 
 export const dynamic = 'force-dynamic';
 
-const periods = z.array(z.object({ id: z.string().uuid(), approvedAt: z.string().datetime() })).min(1).max(5000);
-const schema = z.object({ year: z.number().int().min(2020).max(2100), month: z.number().int().min(1).max(12), firms: z.array(z.object({ account: z.string().uuid(), periods })).min(1).max(MAX_FIRMS) });
+const periods = z.array(z.object({ id: z.string().uuid(), approvedAt: z.string().datetime() })).max(5000);
+const items = z.array(z.string().uuid()).max(20_000).default([]);
+const schema = z.object({ year: z.number().int().min(2020).max(2100), month: z.number().int().min(1).max(12), firms: z.array(z.object({ account: z.string().uuid(), periods, items })).min(1).max(MAX_FIRMS) });
 
 /** Marks the months of several companies as handed over to payroll. */
 export const POST = handler(async (req) => {

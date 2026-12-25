@@ -5,6 +5,7 @@ import type { Session } from '../auth';
 import { leavingIn } from '../leaving';
 import { teleworkYear } from '../telework';
 import type { OrgRow } from '../org';
+import { latePayItems, openPayItems } from '../pay-items';
 import { payrollCorrections, type CorrectedMonth, type ReportedPeriod } from '../payroll-report';
 import { isFrozenStatus, visibleUsers } from '../repo';
 import { fileSafe, needsApproval, payrollMonth, type OrgMonth } from './common';
@@ -32,6 +33,7 @@ export async function payrollExtras(db: DbClient, s: Session, data: OrgMonth, us
     leaving: await leavingIn(db, s.org, people, data.year, data.month, toISODate(new Date(), s.org.time_zone)),
     telework: await teleworkYear(db, s, data.year, data.month, userIds),
     absences: await absenceSpans(db, s.org.id, data),
+    late: await latePayItems(db, s, data, userIds),
   };
 }
 
@@ -41,6 +43,7 @@ export interface PayrollFiles {
   complete: boolean;
   /** What the files hold and payroll was not told yet, to be marked as handed over. */
   approvals: ReportedPeriod[];
+  items: string[];
   files: Array<{ name: string; content: Uint8Array }>;
 }
 
@@ -48,17 +51,18 @@ export interface PayrollFiles {
 export async function payrollFiles(db: DbClient, s: Session, year: number, month: number): Promise<PayrollFiles> {
   const data = await payrollMonth(db, s, year, month);
   const extras = await payrollExtras(db, s, data);
-  const { corrected } = extras;
+  const { corrected, late } = extras;
   const stem = fileStem(s.org, year, month);
   const csv = (name: string, text: string) => ({ name: `${name}_${stem}.csv`, content: new TextEncoder().encode(text) });
   return {
     people: data.employees.length,
     complete: data.employees.every((e) => isFrozenStatus(e.period?.status) || !needsApproval(e)),
     approvals: approvalsIn(data, corrected),
+    items: openPayItems(data.items ?? [], late),
     files: [
       { name: `Lohnverrechnung_${stem}.xlsx`, content: new Uint8Array(await buildPayrollXlsx(s.org, data, extras)) },
       csv('Lohnarten', buildPayrollCsv(s.org, data)),
-      ...(corrected.some((m) => m.rows.length) ? [csv('Korrekturen', buildCorrectionsCsv(corrected))] : []),
+      ...(late.length || corrected.some((m) => m.rows.length) ? [csv('Korrekturen', buildCorrectionsCsv(corrected, late))] : []),
     ],
   };
 }
