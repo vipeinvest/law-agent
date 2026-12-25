@@ -12,6 +12,7 @@ import { isFrozenStatus, visibleUsers } from '@/lib/repo';
 import { audit } from '@/lib/audit';
 import { markExported, onceOnly, payrollCorrections } from '@/lib/payroll-report';
 import { leavingIn } from '@/lib/leaving';
+import { teleworkYear } from '@/lib/telework';
 import { formatMinutes, toISODate } from '@/domain/time';
 
 export const dynamic = 'force-dynamic';
@@ -29,7 +30,7 @@ export const POST = handler(async (req) => {
   const leaving = await leavingIn(db, s.org, await visibleUsers(db, s.user, { includeInactive: true }), b.year, b.month, toISODate(new Date(), s.org.time_zone));
   const notApproved = data.employees.filter((e) => needsApproval(e) && !isFrozenStatus(e.period?.status));
   const stem = fileStem(s.org, b.year, b.month);
-  const attachments: Array<{ filename: string; content: Uint8Array }> = [{ filename: `Lohnverrechnung_${stem}.xlsx`, content: await buildPayrollXlsx(s.org, data, corrected, leaving) }];
+  const attachments: Array<{ filename: string; content: Uint8Array }> = [{ filename: `Lohnverrechnung_${stem}.xlsx`, content: await buildPayrollXlsx(s.org, data, corrected, leaving, await teleworkYear(db, s, b.year, b.month)) }];
   if (b.includeJournals) attachments.push({ filename: `Arbeitszeitnachweise_${stem}.pdf`, content: await buildJournalPdf(data.employees) });
   if (b.includeProjects) attachments.push({ filename: `Projekte_${stem}.xlsx`, content: await buildProjectsXlsx(s.org, data) });
   const label = fmtMonth(b.year, b.month);

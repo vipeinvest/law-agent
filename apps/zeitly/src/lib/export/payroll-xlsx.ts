@@ -7,6 +7,7 @@ import { csvRows } from './csv';
 import { normalMinutes, wageRows, type WageRow } from './wages';
 import { onceOnly, type CorrectedMonth } from '../payroll-report';
 import { leavingNotes, type Leaving } from '../leaving';
+import type { TeleworkYear } from '../telework';
 import { monthKey } from '../snapshot';
 import { contractOn, contractsBetween } from '@/domain/contract';
 import { formatMinutes, toLocalTime } from '@/domain/time';
@@ -28,7 +29,7 @@ function style(ws: ExcelJS.Worksheet): void {
   });
 }
 
-export async function buildPayrollXlsx(org: OrgRow, data: OrgMonth, corrected: CorrectedMonth[] = [], leaving: Leaving[] = []): Promise<Uint8Array> {
+export async function buildPayrollXlsx(org: OrgRow, data: OrgMonth, corrected: CorrectedMonth[] = [], leaving: Leaving[] = [], telework: TeleworkYear[] = []): Promise<Uint8Array> {
   const wb = new ExcelJS.Workbook();
   wb.creator = 'Fairhours';
   wb.created = new Date();
@@ -176,6 +177,15 @@ export async function buildPayrollXlsx(org: OrgRow, data: OrgMonth, corrected: C
       wa.addRow({ pn: l.pn, name: l.name, end: fmtDate(l.endDate), days: v.days, balance: !l.recordsTime ? '' : l.balanceMinutes === null ? 'offen' : hoursDecimal(l.balanceMinutes), before: v.start ? v.start.days : (v.carryOver ?? ''), entitlement: v.start ? '' : v.entitlement, after: -v.after, corrections: v.corrections, used: -v.used, notes: leavingNotes(l).join(' ') });
     }
     style(wa);
+  }
+
+  // Days worked from home only since January, for the wage slip of the year
+  if (telework.length) {
+    const wt = wb.addWorksheet(`Telearbeit ${data.year}`);
+    const name = (m: number) => fmtMonth(data.year, m).split(' ')[0];
+    wt.columns = [{ header: 'Personalnr', key: 'pn' }, { header: 'Name', key: 'name' }, ...telework[0].months.map((_, i) => ({ header: name(i + 1), key: `m${i}` })), { header: `Summe bis ${name(data.month)}`, key: 'total' }, { header: 'Hinweis', key: 'hint' }];
+    for (const t of telework) wt.addRow({ pn: t.pn, name: t.name, ...Object.fromEntries(t.months.map((n, i) => [`m${i}`, n])), total: t.total, hint: t.open.length ? `noch nicht freigegeben: ${t.open.map(name).join(', ')}` : '' });
+    style(wt);
   }
 
   // Sheet 3: Tage

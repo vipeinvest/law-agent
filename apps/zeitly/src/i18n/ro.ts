@@ -234,6 +234,7 @@ const dict: Dict = {
   'Feiertage': 'Sărbători legale',
   'Arbeitstage gebucht': 'Zile lucrate înregistrate',
   'Reine Telearbeitstage': 'Zile lucrate doar de acasă',
+  'Reine Telearbeitstage seit Jänner': 'Zile lucrate doar de acasă din ianuarie',
   'Nachtstunden': 'Ore de noapte',
   'Prüfung ({n})': 'Verificare ({n})',
   'Keine Auffälligkeiten – alle Buchungen entsprechen den eingestellten Regeln.': 'Nicio avertizare – toate înregistrările respectă regulile setate.',

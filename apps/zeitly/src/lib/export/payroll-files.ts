@@ -3,6 +3,7 @@ import type { DbClient } from '@/db/client';
 import { toISODate } from '@/domain/time';
 import type { Session } from '../auth';
 import { leavingIn } from '../leaving';
+import { teleworkYear } from '../telework';
 import type { OrgRow } from '../org';
 import { payrollCorrections, type CorrectedMonth, type ReportedPeriod } from '../payroll-report';
 import { isFrozenStatus, visibleUsers } from '../repo';
@@ -43,7 +44,7 @@ export async function payrollFiles(db: DbClient, s: Session, year: number, month
     complete: data.employees.every((e) => isFrozenStatus(e.period?.status) || !needsApproval(e)),
     approvals: approvalsIn(data, corrected),
     files: [
-      { name: `Lohnverrechnung_${stem}.xlsx`, content: new Uint8Array(await buildPayrollXlsx(s.org, data, corrected, leaving)) },
+      { name: `Lohnverrechnung_${stem}.xlsx`, content: new Uint8Array(await buildPayrollXlsx(s.org, data, corrected, leaving, await teleworkYear(db, s, year, month))) },
       csv('Lohnarten', buildPayrollCsv(s.org, data)),
       ...(corrected.some((m) => m.rows.length) ? [csv('Korrekturen', buildCorrectionsCsv(corrected))] : []),
     ],

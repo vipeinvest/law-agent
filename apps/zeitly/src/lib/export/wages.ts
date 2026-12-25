@@ -22,7 +22,7 @@ export const DEFAULT_PAYROLL_CODES: Record<string, { code: string; label: string
   unpaid: { code: '2600', label: 'Unbezahlt', unit: 'd' },
   holiday: { code: '2700', label: 'Feiertag (bezahlt)', unit: 'd' },
   other: { code: '2800', label: 'Sonstige bezahlte Abwesenheit', unit: 'd' },
-  remoteDays: { code: '3000', label: 'Telearbeitstage (Pauschale § 26 Z 9 EStG)', unit: 'd' },
+  remoteDays: { code: '3000', label: 'Reine Telearbeitstage', unit: 'd' },
   balanceEnd: { code: '9000', label: 'Zeitkonto Saldo Monatsende', unit: 'h' },
 };
 

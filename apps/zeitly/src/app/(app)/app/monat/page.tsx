@@ -18,6 +18,7 @@ import { DayList } from '@/components/DayList';
 import { PlanAdopt } from '@/components/PlanAdopt';
 import { correctionView, listCorrections } from '@/lib/correction-store';
 import { planForDays } from '@/lib/roster';
+import { teleworkDays } from '@/lib/telework';
 import { missingRuns } from '@/domain/open-points';
 import { missingOf, openRequests } from '@/lib/open-points';
 import { closedFor } from '@/lib/locks';
@@ -57,6 +58,7 @@ export default async function MonthPage({ searchParams }: { searchParams: { m?: 
   const plan = await planForDays(db, s.org, s.user.id, summary.from, summary.to, summary.days.flatMap((d) => d.entries));
   const adoptable = Object.values(plan).filter((day) => day.some((p) => p.adoptable)).length;
 
+  const remoteThisYear = (await teleworkDays(db, s.org, [s.user.id], year, month)).get(s.user.id)?.total ?? 0;
   const missing = locked ? [] : missingOf(evaluated, await openRequests(db, s.org.id, year, month), await getTimer(db, s.user.id));
   const corrections = (await listCorrections(db, s.org.id, [s.user.id], { from: summary.from, to: summary.to })).map((c) => correctionView(c, s.user.id, tz, projects, t));
   const range = { from: summary.from, to: summary.to < today ? summary.to : today };
@@ -122,6 +124,12 @@ export default async function MonthPage({ searchParams }: { searchParams: { m?: 
             <dd className="text-right font-medium">{summary.workedDays}</dd>
             <dt className="text-muted">{t('Reine Telearbeitstage')}</dt>
             <dd className="text-right font-medium">{summary.remoteOnlyDays}</dd>
+            {remoteThisYear > summary.remoteOnlyDays && (
+              <>
+                <dt className="text-muted">{t('Reine Telearbeitstage seit Jänner')}</dt>
+                <dd className="text-right font-medium">{remoteThisYear}</dd>
+              </>
+            )}
             {summary.nightMinutes > 0 && (
               <>
                 <dt className="text-muted">{t('Nachtstunden')}</dt>

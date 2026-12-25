@@ -234,6 +234,7 @@ const dict: Dict = {
   'Feiertage': 'Ünnepnapok',
   'Arbeitstage gebucht': 'Rögzített munkanapok',
   'Reine Telearbeitstage': 'Csak távmunkás napok',
+  'Reine Telearbeitstage seit Jänner': 'Csak távmunkás napok január óta',
   'Nachtstunden': 'Éjszakai órák',
   'Prüfung ({n})': 'Ellenőrzés ({n})',
   'Keine Auffälligkeiten – alle Buchungen entsprechen den eingestellten Regeln.': 'Nincs figyelmeztetés – minden bejegyzés megfelel a beállított szabályoknak.',

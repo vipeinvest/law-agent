@@ -234,6 +234,7 @@ const dict: Dict = {
   'Feiertage': 'Resmî tatiller',
   'Arbeitstage gebucht': 'Kayıtlı iş günleri',
   'Reine Telearbeitstage': 'Sadece uzaktan çalışılan günler',
+  'Reine Telearbeitstage seit Jänner': 'Ocaktan beri sadece uzaktan çalışılan günler',
   'Nachtstunden': 'Gece saatleri',
   'Prüfung ({n})': 'Kontrol ({n})',
   'Keine Auffälligkeiten – alle Buchungen entsprechen den eingestellten Regeln.': 'Uyarı yok – tüm kayıtlar ayarlanan kurallara uygun.',

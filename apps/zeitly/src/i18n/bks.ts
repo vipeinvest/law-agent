@@ -234,6 +234,7 @@ const dict: Dict = {
   'Feiertage': 'Praznici',
   'Arbeitstage gebucht': 'Upisani radni dani',
   'Reine Telearbeitstage': 'Dani s radom samo od kuće',
+  'Reine Telearbeitstage seit Jänner': 'Dani s radom samo od kuće od januara',
   'Nachtstunden': 'Noćni sati',
   'Prüfung ({n})': 'Provjera ({n})',
   'Keine Auffälligkeiten – alle Buchungen entsprechen den eingestellten Regeln.': 'Nema upozorenja – svi unosi su u skladu s postavljenim pravilima.',

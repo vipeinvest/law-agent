@@ -7,6 +7,7 @@ import { fileStem } from '@/lib/export/payroll-files';
 import { payrollCorrections } from '@/lib/payroll-report';
 import { buildCorrectionsCsv, buildPayrollCsv, buildPayrollXlsx, buildProjectsXlsx } from '@/lib/export/payroll-xlsx';
 import { leavingIn } from '@/lib/leaving';
+import { teleworkYear } from '@/lib/telework';
 import { toISODate } from '@/domain/time';
 import { visibleUsers } from '@/lib/repo';
 import { audit } from '@/lib/audit';
@@ -28,7 +29,7 @@ export const GET = handler(async (req) => {
   const csv = (name: string, body: string) => new Response(body, { headers: { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': `attachment; filename="${name}_${stem}.csv"`, 'cache-control': 'no-store' } });
   if (q.data.format === 'corrections') return csv('Korrekturen', buildCorrectionsCsv((await payrollCorrections(db, s, userIds)).months));
   if (q.data.format === 'csv') return csv('Lohnarten', buildPayrollCsv(s.org, data));
-  const buf = q.data.format === 'projects' ? await buildProjectsXlsx(s.org, data) : await buildPayrollXlsx(s.org, data, (await payrollCorrections(db, s, userIds)).months, await leavingIn(db, s.org, (await visibleUsers(db, s.user, { includeInactive: true })).filter((u) => !userIds || userIds.includes(u.id)), data.year, data.month, toISODate(new Date(), s.org.time_zone)));
+  const buf = q.data.format === 'projects' ? await buildProjectsXlsx(s.org, data) : await buildPayrollXlsx(s.org, data, (await payrollCorrections(db, s, userIds)).months, await leavingIn(db, s.org, (await visibleUsers(db, s.user, { includeInactive: true })).filter((u) => !userIds || userIds.includes(u.id)), data.year, data.month, toISODate(new Date(), s.org.time_zone)), await teleworkYear(db, s, data.year, data.month, userIds));
   return new Response(Buffer.from(buf), {
     headers: { 'content-type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'content-disposition': `attachment; filename="${q.data.format === 'projects' ? 'Projekte' : 'Lohnverrechnung'}_${stem}.xlsx"`, 'cache-control': 'no-store' },
   });

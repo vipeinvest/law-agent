@@ -234,6 +234,7 @@ const dict: Dict = {
   'Feiertage': 'Public holidays',
   'Arbeitstage gebucht': 'Working days recorded',
   'Reine Telearbeitstage': 'Remote-only days',
+  'Reine Telearbeitstage seit Jänner': 'Remote-only days since January',
   'Nachtstunden': 'Night hours',
   'Prüfung ({n})': 'Check ({n})',
   'Keine Auffälligkeiten – alle Buchungen entsprechen den eingestellten Regeln.': 'No issues – all entries follow the rules that are set.',

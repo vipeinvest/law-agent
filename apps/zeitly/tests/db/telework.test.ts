@@ -3,7 +3,11 @@ import { nextHeadersMock, createBench, type Bench } from '../helpers/app';
 
 vi.mock('next/headers', () => nextHeadersMock());
 
-import { teleworkWithoutAgreement } from '@/lib/telework';
+import ExcelJS from 'exceljs';
+import * as payroll from '@/app/api/export/payroll/route';
+import * as periods from '@/app/api/periods/route';
+import { evaluateUserMonth } from '@/lib/period';
+import { teleworkDays, teleworkWithoutAgreement } from '@/lib/telework';
 
 let b: Bench;
 const TODAY = '2026-12-15';
@@ -44,5 +48,43 @@ describe('telework without an agreement', () => {
     await b.db.query(`update zt_users set employment = employment || '{"endDate": "2026-12-14"}' where id = $1`, [late]);
     expect(await list('2026-12-14')).toEqual([['Lea Lang', 5]]);
     expect(await list()).toEqual([]);
+  });
+});
+
+describe('telework days of the year', () => {
+  const sheet = async (month: number) => {
+    const { res } = await b.call(payroll.GET, { method: 'GET', url: `/api/export/payroll?year=2026&month=${month}` });
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(await res.arrayBuffer());
+    const rows: string[][] = [];
+    wb.getWorksheet('Telearbeit 2026')?.eachRow((x) => rows.push((x.values as unknown[]).slice(1).map((c) => String(c ?? ''))));
+    return rows;
+  };
+  it('counts what the months count, stays with an approved month and names the open ones', async () => {
+    const boss = await b.addUser('owner', 'Ina Inhaber');
+    const p = await b.addUser('employee', 'Jana Jahr', { startDate: '2026-01-01', trackingStart: '2026-01-01' });
+    const day = async (date: string, from: string, to: string, rest = 0, change = `location = 'remote'`) => b.db.query(`update zt_time_entries set ${change} where id = $1`, [await b.entry(p, date, from, to, rest)]);
+    for (const d of ['02', '03', '04']) await day(`2026-03-${d}`, '08:00', '12:00');
+    await day('2026-03-04', '13:00', '15:00', 0, `location = 'office'`); // partly in the office
+    await day('2026-03-05', '08:00', '08:30', 30); // nothing left after the break
+    await day('2026-03-06', '08:00', '12:00', 0, `location = 'remote', type = 'oncall'`);
+    await day('2026-05-04', '08:00', '12:00');
+    await day('2026-05-05', '08:00', '12:00', 0, `location = 'remote', deleted_at = now()`);
+    await b.db.query(`update zt_time_entries set start_at = null, end_at = null, duration_minutes = 240 where id = $1`, [await b.entry(p, '2026-05-06', '08:00', '12:00')]);
+    await b.db.query(`update zt_time_entries set location = 'remote' where user_id = $1 and date = '2026-05-06'`, [p]);
+    const [org, user] = [await b.org(), await b.user(p)];
+    const months = await Promise.all([1, 2, 3, 4, 5].map(async (m) => (await evaluateUserMonth(b.db, org, user, 2026, m)).summary.remoteOnlyDays));
+    expect(months).toEqual([0, 0, 2, 0, 2]);
+    expect((await teleworkDays(b.db, org, [p], 2026, 5)).get(p)).toEqual({ months, total: 4, open: [3, 5] });
+
+    await b.as(boss);
+    expect((await b.call(periods.POST, { body: { action: 'approve', userId: p, year: 2026, month: 3 } })).status).toBe(200);
+    // an approved month stays as approved, whatever happens to its records
+    await b.db.query(`update zt_time_entries set location = 'office' where user_id = $1 and date = '2026-03-02'`, [p]);
+    const [head, ...rows] = await sheet(5);
+    expect(head.slice(1)).toEqual(['Name', 'Jänner', 'Februar', 'März', 'April', 'Mai', 'Summe bis Mai', 'Hinweis']);
+    expect(rows.map((r) => r.slice(1))).toEqual([['Jana Jahr', '0', '0', '2', '0', '2', '4', 'noch nicht freigegeben: Mai']]);
+    expect((await sheet(3)).slice(1).map((r) => r[5])).toEqual(['2']);
+    expect(await sheet(2)).toEqual([]);
   });
 });
