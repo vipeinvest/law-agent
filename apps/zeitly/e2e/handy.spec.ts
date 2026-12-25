@@ -84,10 +84,12 @@ async function openForOffline(page: Page) {
 
 /** Starts the clock and lets the page load anew after it: a refresh cut off by going offline would open the page again by itself. */
 async function startAndSettle(page: Page) {
-  const refreshed = page.waitForResponse((r) => new URL(r.url()).pathname === '/app' && r.url().includes('_rsc='));
+  // counted in the page: the browser lists a request there once its whole answer has arrived
+  const loads = () => performance.getEntriesByType('resource').filter((e) => /\/app\?(.*&)?_rsc=/.test(e.name)).length;
+  const before = await page.evaluate(loads);
   await page.getByTestId('timer-start').click();
   await expect(page.getByTestId('timer-stop')).toBeVisible();
-  await (await refreshed).finished();
+  await expect.poll(() => page.evaluate(loads)).toBeGreaterThan(before);
 }
 
 type Entry = { note: string | null; start_at: string | null; end_at: string | null; duration_minutes: number | null };
@@ -1956,6 +1958,70 @@ test('open shift: planned without a person, somebody is found and the plan knows
   await page.getByRole('button', { name: 'Schicht entfernen' }).click();
   await expect(row.getByRole('button', { name: /10:00–14:00/ })).toHaveCount(0);
   await expect(page.getByRole('dialog')).toHaveCount(0);
+  await owner.close();
+});
+
+test('everybody with open days reminded at once, what is coming up, and reminders by themselves', async ({ browser }) => {
+  const owner = await ownerContext(browser, { width: 1200, height: 900 });
+  const mark = `${Date.now() % 1e6}`;
+  const inDays = (n: number) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
+  const people = [await createPerson(browser, `Ada Offen ${mark}`, { trackingStart: '2025-12-01' }), await createPerson(browser, `Bert Offen ${mark}`, { startDate: '2025-12-01', trackingStart: '2025-12-01', endDate: inDays(20) })];
+  const made = await owner.request.post('/api/admin/departments', { data: { name: `Erinnern ${mark}`, costCenter: null, weeklyBudget: null, add: people.map((p) => p.id) } });
+  const { id } = (await made.json()).department;
+  const page = await owner.newPage();
+  // the month before has open days in any case
+  const last = new Date(new Date().getFullYear(), new Date().getMonth() - 1, 15);
+  await page.goto(`/admin?m=${last.getFullYear()}-${String(last.getMonth() + 1).padStart(2, '0')}&abt=${id}`);
+  await page.waitForLoadState('networkidle');
+  await page.getByRole('button', { name: 'Alle 2 erinnern' }).click();
+  await expect(page.getByRole('status').filter({ hasText: '2 Erinnerungen gesendet.' })).toBeVisible();
+  await page.getByRole('button', { name: 'Alle 2 erinnern' }).click();
+  await expect(page.getByRole('status').filter({ hasText: `Keine Erinnerungen gesendet. Ada Offen ${mark} wurde heute schon erinnert.` })).toBeVisible();
+
+  await page.goto(`/admin?abt=${id}`);
+  await expect(page.getByTestId('coming').getByRole('listitem')).toHaveText([new RegExp(`Bert Offen ${mark} · letzter Arbeitstag am`)]);
+
+  await page.goto('/admin/einstellungen');
+  await page.waitForLoadState('networkidle');
+  const box = page.getByLabel('Per E-Mail an offene Zeiten erinnern');
+  await expect(box).not.toBeChecked();
+  await box.click();
+  await expect(page.getByText('Eingeschaltet.')).toBeVisible();
+  await page.reload();
+  await page.waitForLoadState('networkidle');
+  await expect(box).toBeChecked();
+  await box.click();
+  await expect(page.getByText('Ausgeschaltet.')).toBeVisible();
+  expect((await owner.request.delete('/api/admin/departments', { data: { id } })).ok()).toBe(true);
+  await owner.close();
+});
+
+test('a shift for several days, and the week copied on', async ({ browser }) => {
+  const owner = await ownerContext(browser, { width: 1200, height: 900 });
+  const name = `Vera Vielplan ${Date.now() % 1e6}`;
+  await createPerson(browser, name, { startDate: '2025-12-01' });
+  const page = await owner.newPage();
+  await page.goto('/admin/dienstplan?w=2027-04-05');
+  await page.waitForLoadState('networkidle');
+  const row = page.getByRole('row', { name: new RegExp(name) });
+  await row.getByRole('button', { name: /^Schicht hinzufügen/ }).first().click();
+  const sheet = page.getByRole('dialog');
+  await sheet.getByLabel('Beginn').fill('09:00');
+  await sheet.getByLabel('Ende').fill('13:00');
+  const more = sheet.getByRole('group', { name: 'Auch an diesen Tagen' });
+  for (const d of ['Di 6.', 'Do 8.']) await more.getByRole('button', { name: d }).click();
+  await expect(more.getByRole('button', { name: 'Di 6.' })).toHaveAttribute('aria-pressed', 'true');
+  await sheet.getByRole('button', { name: 'Speichern' }).click();
+  await expect(row.getByRole('button', { name: /09:00–13:00/ })).toHaveCount(3);
+
+  await page.getByRole('button', { name: 'Weiter kopieren' }).click();
+  await page.getByRole('dialog').getByLabel('In wie viele Wochen danach?').selectOption('2');
+  await page.getByRole('dialog').getByRole('button', { name: 'Kopieren' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'in die nächsten 2 Wochen übernommen' })).toBeVisible();
+  for (const w of ['2027-04-12', '2027-04-19']) {
+    await page.goto(`/admin/dienstplan?w=${w}`);
+    await expect(row.getByRole('button', { name: /09:00–13:00/ })).toHaveCount(3);
+  }
   await owner.close();
 });
 

@@ -77,6 +77,8 @@ export const ACTION_LABELS: Record<string, string> = {
   'export.costs': 'Personalkosten exportiert',
   'shift.unask': 'Anfragen beendet',
   'shift.offer_accept': 'Schicht übernommen (eingesprungen)',
+  'period.remind': 'Erinnerung gesendet',
+  'period.auto_remind': 'Automatische Erinnerung gesendet',
   'plan.adopt': 'Dienstplan übernommen',
   'plan.auto_adopt': 'Dienstplan automatisch übernommen',
   'plan.auto_withdraw': 'Automatische Buchung zurückgenommen (abwesend)',

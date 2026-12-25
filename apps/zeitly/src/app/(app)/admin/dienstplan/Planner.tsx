@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import clsx from 'clsx';
-import { Copy, Euro, Plus, Send, Trash2, X } from 'lucide-react';
+import { Copy, CopyPlus, Euro, Plus, Send, Trash2, X } from 'lucide-react';
 import { Badge, Field, SeverityBadge, Spinner } from '@/components/ui';
 import { availabilityFor, availabilityOn, type Availability } from '@/domain/availability';
 import { AvailabilityEditor } from '@/components/AvailabilityEditor';
@@ -91,7 +91,7 @@ function net(s: { start: string; end: string; breakMinutes: number }): number {
 export function Planner({ monday, days, today, departments, department, users: everybody, shifts, open: allOpen, outdated, drafts, projects, templates, prevWeekCount, absences, availability, replace, canSeeCost, costs, budgetWeekly, departmentsBudget }: Props) {
   const router = useRouter();
   const places = usePlaces();
-  const [editing, setEditing] = useState<(Partial<Shift> & { removed?: boolean; /** of a shift without a person */ departmentId?: string | null; /** '' while a new number is typed */ count?: number | '' }) | null>(null);
+  const [editing, setEditing] = useState<(Partial<Shift> & { removed?: boolean; /** of a shift without a person */ departmentId?: string | null; /** '' while a new number is typed */ count?: number | ''; /** more days of the week for a new shift */ also?: string[] }) | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const said = useRef<HTMLDivElement>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string; more?: Array<{ label: string; run: () => void }> } | null>(null);
@@ -103,6 +103,8 @@ export function Planner({ monday, days, today, departments, department, users: e
   const [wishesOf, setWishesOf] = useState<string | null>(null);
   // a phone shows one day of the week at a time, the same weekday when the week changes
   const [shownDay, setShownDay] = useState(Math.max(0, days.indexOf(today)));
+  /** For how many weeks this one is copied, while somebody chooses. */
+  const [ahead, setAhead] = useState<number | null>(null);
   const [newTpl, setNewTpl] = useState<Partial<Template> | null>(null);
   const users = useMemo(() => everybody.filter((u) => !department || u.departmentId === department), [everybody, department]);
   const open = allOpen.filter((x) => !department || x.departmentId === department);
@@ -154,7 +156,7 @@ export function Planner({ monday, days, today, departments, department, users: e
   async function save() {
     if (!editing) return;
     if (!editing.date || !editing.start || !editing.end) return setMsg({ ok: false, text: 'Bitte Datum, Beginn und Ende angeben.' });
-    const shift = { id: editing.id, date: editing.date, start: editing.start, end: editing.end, breakMinutes: Number(editing.breakMinutes ?? 30), location: editing.location ?? places.standard, projectId: editing.projectId ?? null, note: editing.note ?? null };
+    const shift = { id: editing.id, date: editing.date, start: editing.start, end: editing.end, breakMinutes: Number(editing.breakMinutes ?? 30), location: editing.location ?? places.standard, projectId: editing.projectId ?? null, note: editing.note ?? null, also: editing.id ? undefined : editing.also };
     const d = await post(editing.userId ? { action: 'upsert', shift: { ...shift, userId: editing.userId } } : { action: 'open', shift: { ...shift, departmentId: editing.departmentId ?? null, count: editing.count || 1 } });
     if (d) {
       setEditing(null);
@@ -169,18 +171,26 @@ export function Planner({ monday, days, today, departments, department, users: e
       router.refresh();
     }
   }
-  async function copyPrev(more: { onHolidays?: boolean; absentAsOpen?: boolean } = {}) {
-    const d = await post({ action: 'copy', fromMonday: addDays(monday, -7), toMonday: monday, ...more });
-    if (d) {
-      const text = [
-        `${d.copied === 1 ? 'Eine Schicht' : `${d.copied || 'Keine'} Schichten`} aus der Vorwoche übernommen (als Entwurf)${d.open ? `, dazu ${d.open === 1 ? 'eine offene' : `${d.open} offene`}` : ''}.`,
-        d.absent ? `${d.absent} ausgelassen, weil die Person abwesend ist.` : '',
-        d.holiday ? `${d.holiday} ausgelassen, weil Feiertag ist.` : '',
-      ];
-      const again = [d.absent && { label: 'Als offene Schichten eintragen', run: () => copyPrev({ absentAsOpen: true }) }, d.holiday && { label: 'Auch am Feiertag übernehmen', run: () => copyPrev({ ...more, onHolidays: true }) }];
-      setMsg({ ok: true, text: `${text.filter(Boolean).join(' ')}${lockedHint(d.locked)}`, more: again.filter(Boolean) });
-      router.refresh();
+  /** Copies a week to one or more others; what was left out can be added with one more click. */
+  async function copy(from: string, to: string[], where: string, more: { onHolidays?: boolean; absentAsOpen?: boolean } = {}) {
+    const d = { copied: 0, open: 0, locked: 0, absent: 0, holiday: 0 };
+    for (const [done, week] of to.entries()) {
+      const one = await post({ action: 'copy', fromMonday: from, toMonday: week, oneOfMany: to.length > 1, ...more });
+      if (!one) {
+        if (done) setMsg((m) => m && { ...m, text: `${m.text} ${done === 1 ? 'Die erste Woche ist' : `Die ersten ${done} Wochen sind`} schon übernommen, ein neuer Versuch ergänzt nur den Rest.` });
+        return router.refresh();
+      }
+      for (const k of Object.keys(d) as Array<keyof typeof d>) d[k] += one[k];
     }
+    setAhead(null);
+    const text = [
+      `${d.copied === 1 ? 'Eine Schicht' : `${d.copied || 'Keine'} Schichten`} ${where} übernommen (als Entwurf)${d.open ? `, dazu ${d.open === 1 ? 'eine offene' : `${d.open} offene`}` : ''}.`,
+      d.absent ? `${d.absent} ausgelassen, weil die Person abwesend ist.` : '',
+      d.holiday ? `${d.holiday} ausgelassen, weil Feiertag ist.` : '',
+    ];
+    const again = [...(d.absent ? [{ label: 'Als offene Schichten eintragen', run: () => copy(from, to, where, { ...more, absentAsOpen: true }) }] : []), ...(d.holiday ? [{ label: 'Auch am Feiertag übernehmen', run: () => copy(from, to, where, { ...more, onHolidays: true }) }] : [])];
+    setMsg({ ok: true, text: `${text.filter(Boolean).join(' ')}${lockedHint(d.locked)}`, more: again });
+    router.refresh();
   }
   async function check() {
     const d = await post({ action: 'check', monday });
@@ -212,8 +222,18 @@ export function Planner({ monday, days, today, departments, department, users: e
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
-        <button className="btn-ghost btn-sm border border-line" onClick={() => copyPrev()} disabled={busy !== null || prevWeekCount === 0} title={prevWeekCount ? `${prevWeekCount} ${prevWeekCount === 1 ? 'Schicht' : 'Schichten'} in der Vorwoche` : 'Vorwoche leer'}>
+        <button className="btn-ghost btn-sm border border-line" onClick={() => copy(addDays(monday, -7), [monday], 'aus der Vorwoche')} disabled={busy !== null || prevWeekCount === 0} title={prevWeekCount ? `${prevWeekCount} ${prevWeekCount === 1 ? 'Schicht' : 'Schichten'} in der Vorwoche` : 'Vorwoche leer'}>
           <Copy className="w-4 h-4" /> Vorwoche kopieren
+        </button>
+        <button
+          className="btn-ghost btn-sm border border-line"
+          onClick={() => {
+            setMsg(null);
+            setAhead(4);
+          }}
+          disabled={busy !== null || shifts.length + allOpen.length === 0}
+        >
+          <CopyPlus className="w-4 h-4" /> Weiter kopieren
         </button>
         <button className="btn-secondary btn-sm" onClick={check} disabled={busy !== null || shifts.length === 0}>
           {busy === 'check' ? <Spinner /> : 'AZG-Prüfung'}
@@ -547,6 +567,23 @@ export function Planner({ monday, days, today, departments, department, users: e
                 </Field>
               </div>
             </div>
+            {!editing.id && (
+              <Field label="Auch an diesen Tagen">
+                <div className="flex flex-wrap gap-1">
+                  {days.map((d, i) => {
+                    if (d === editing.date) return null;
+                    const on = !!editing.also?.includes(d);
+                    const abs = editing.userId ? absenceOn(absences, editing.userId, d) : undefined;
+                    const away = abs?.status === 'approved' && !abs.halfDay;
+                    return (
+                      <button key={d} type="button" aria-pressed={on} onClick={() => setEditing({ ...editing, also: on ? editing.also!.filter((x) => x !== d) : [...(editing.also ?? []), d] })} className={clsx('btn-sm rounded-lg border', on ? 'bg-brand text-brand-fg border-brand' : 'border-line bg-white')}>
+                        {WEEKDAYS_SHORT[i]} {Number(d.slice(8))}.{away && ' (abwesend)'}
+                      </button>
+                    );
+                  })}
+                </div>
+              </Field>
+            )}
             {!editing.userId && (
               <div className="grid grid-cols-2 gap-2">
                 {!editing.id && (
@@ -596,6 +633,33 @@ export function Planner({ monday, days, today, departments, department, users: e
               )}
             </div>
           </div>
+        </Sheet>
+      )}
+
+      {ahead !== null && (
+        <Sheet title="Diese Woche weiter kopieren" onClose={() => setAhead(null)}>
+          <form
+            className="space-y-3"
+            onSubmit={(e) => {
+              e.preventDefault();
+              copy(monday, Array.from({ length: ahead }, (_, i) => addDays(monday, 7 * (i + 1))), ahead === 1 ? 'in die nächste Woche' : `in die nächsten ${ahead} Wochen`);
+            }}
+          >
+            <Field label="In wie viele Wochen danach?" htmlFor="ahead">
+              <select id="ahead" className="input" value={ahead} onChange={(e) => setAhead(Number(e.target.value))}>
+                {[1, 2, 3, 4, 5, 6, 7, 8, 12].map((n) => (
+                  <option key={n} value={n}>
+                    {n === 1 ? 'nur die nächste' : n} (bis {fmtDate(addDays(monday, 7 * n + 6))})
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <p className="text-sm text-muted">Alles kommt als Entwurf in den Plan. Was dort schon steht, bleibt. An Feiertagen und für Abwesende wird nichts eingetragen, das kannst du danach mit einem Klick ergänzen.</p>
+            {msg && !msg.ok && <p role="alert" className="text-sm text-red-700">{msg.text}</p>}
+            <button className="btn-primary w-full" disabled={busy !== null}>
+              {busy === 'copy' ? <Spinner /> : 'Kopieren'}
+            </button>
+          </form>
         </Sheet>
       )}
 

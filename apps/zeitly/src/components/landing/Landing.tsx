@@ -106,7 +106,7 @@ export function Landing({ signupHref, loginHref }: { signupHref: string; loginHr
             <div className={styles.copy}>
               <h2>Am Monatsersten siehst du, wer noch fehlt</h2>
               <p>Eingereichte Monate stehen oben. Was in Ordnung ist, gibst du gesammelt frei, den Rest schaust du dir einzeln an.</p>
-              <p>Fehlen irgendwo Tage, schickst du mit einem Klick eine Erinnerung. In der E‑Mail stehen genau die offenen Tage.</p>
+              <p>Fehlen irgendwo Tage, schickst du mit einem Klick eine Erinnerung. In der E‑Mail stehen genau die offenen Tage. Auf Wunsch erinnert Fairhours jede Woche von selbst.</p>
             </div>
             <Approvals />
           </div>

@@ -8,7 +8,7 @@ import { assertDepartment, withDepartment } from './departments';
 import { inTx } from './locks';
 import { placeFor } from './places';
 import { shiftVersion, type ShiftRow } from './repo-v2';
-import { ofPeople, sameVersion, shiftNetMinutes, shiftSchema } from './roster';
+import { daysOf, ofPeople, sameVersion, shiftNetMinutes, shiftSchema } from './roster';
 import type { UserRow } from './org';
 import { assertProject, plannedPeople } from './team';
 
@@ -78,7 +78,7 @@ export async function saveOpenShift(db: DbClient, s: Session, actor: AuditActor,
     }));
   }
   return withDepartment(() => inTx(db, async (c) => {
-    const { rows } = await c.query<{ id: string }>(`insert into zt_shifts (org_id, date, start_time, end_time, break_minutes, location, project_id, note, department_id, created_by) select $1, $2::date, $3, $4, $5::int, $6, $7::uuid, $8, $9::uuid, $10::uuid from generate_series(1, $11::int) returning id`, [...values(placeFor(s.org, input.location)), s.user.id, input.count]);
+    const { rows } = await c.query<{ id: string }>(`insert into zt_shifts (org_id, date, start_time, end_time, break_minutes, location, project_id, note, department_id, created_by) select $1, d, $3, $4, $5::int, $6, $7::uuid, $8, $9::uuid, $10::uuid from unnest($2::date[]) d cross join generate_series(1, $11::int) returning id`, [s.org.id, daysOf(input), ...values(placeFor(s.org, input.location)).slice(2), s.user.id, input.count]);
     for (const { id } of rows) await audit(c, actor, s.org.id, 'shift.open_create', 'shift', id, null, await getOpenShift(c, s.org.id, id));
     return { count: rows.length };
   }));

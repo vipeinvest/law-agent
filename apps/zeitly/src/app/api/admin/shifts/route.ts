@@ -16,7 +16,7 @@ const actionSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('delete'), id: z.string().uuid() }),
   z.object({ action: z.literal('open'), shift: openShiftSchema }),
   z.object({ action: z.literal('open_delete'), id: z.string().uuid() }),
-  z.object({ action: z.literal('copy'), fromMonday: z.string(), toMonday: z.string(), userIds: z.array(z.string().uuid()).optional(), onHolidays: z.boolean().default(false), absentAsOpen: z.boolean().default(false) }),
+  z.object({ action: z.literal('copy'), fromMonday: z.string(), toMonday: z.string(), userIds: z.array(z.string().uuid()).optional(), onHolidays: z.boolean().default(false), absentAsOpen: z.boolean().default(false), oneOfMany: z.boolean().default(false) }),
   z.object({ action: z.literal('check'), monday: z.string() }),
   z.object({ action: z.literal('publish'), monday: z.string(), force: z.boolean().default(false), notify: z.boolean().default(true) }),
   z.object({ action: z.literal('candidates'), id: z.string().uuid() }),

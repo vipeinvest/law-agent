@@ -16,13 +16,22 @@ import { balanceOf } from '@/domain/workday';
 import { isForgotten, missingOf, openRequests } from '@/lib/open-points';
 import { openAccess } from '@/lib/access';
 import { teleworkWithoutAgreement } from '@/lib/telework';
+import { upcoming, type Upcoming } from '@/lib/upcoming';
 import { retentionDue } from '@/lib/maintenance';
 import { todayBoard, type ClockNow } from '@/lib/today';
 import { StartSteps } from './StartSteps';
-import { EndAccess, EndClock, RemindButton } from './OpenPoints';
+import { EndAccess, EndClock, RemindAll, RemindButton } from './OpenPoints';
 import { Today } from './Today';
 
 export const dynamic = 'force-dynamic';
+
+/** What a date that comes up means for whoever has to act on it. */
+const comingText = (x: Upcoming, today: string): string =>
+  x.kind === 'permit'
+    ? `Aufenthaltstitel oder Bewilligung ${x.date < today ? 'abgelaufen am' : 'gültig bis'} ${fmtDate(x.date)}`
+    : x.kind === 'last_day'
+      ? `letzter Arbeitstag am ${fmtDate(x.date)}`
+      : `25 Dienstjahre am ${fmtDate(x.date)}, ab dann sechs Wochen Urlaub`;
 
 export default async function AdminHome({ searchParams }: { searchParams: { m?: string; abt?: string } }) {
   const s = await requireSession();
@@ -49,8 +58,10 @@ export default async function AdminHome({ searchParams }: { searchParams: { m?: 
   const board = isCurrent ? await todayBoard(db, s.org, data.employees, timers, requests) : [];
   // a submitted month is the manager's turn, on the page "Freigaben"
   const gaps = data.employees.filter((e) => !isLockedStatus(e.period?.status)).map((e) => ({ user: e.user, days: missingOf(e, requests, timers.find((t) => t.user_id === e.user.id)) })).filter((g) => g.days.length);
+  const toRemind = gaps.map((g) => g.user).filter((u) => u.active && u.email && u.id !== s.user.id).map((u) => ({ id: u.id, name: u.name }));
   const unfilled = isCurrent && canAct ? await unfilledShifts(db, s) : [];
   const stillIn = isCurrent && hasRole(s.user, 'admin') ? (await openAccess(db, s.org, today)).filter((u) => u.id !== s.user.id && (u.role !== 'owner' || s.user.role === 'owner')) : [];
+  const coming = isCurrent && hasRole(s.user, 'admin') ? (await upcoming(db, s.org, today)).filter((x) => visible.some((u) => u.id === x.id)) : [];
   const unagreed = isCurrent && hasRole(s.user, 'admin') ? await teleworkWithoutAgreement(db, s.org.id, today) : [];
   const expired = isCurrent && hasRole(s.user, 'owner') ? await retentionDue(db, s.org.id) : null;
   const [py, pm] = prevMonth(year, month);
@@ -100,6 +111,7 @@ export default async function AdminHome({ searchParams }: { searchParams: { m?: 
 
       {forgotten.length + gaps.length > 0 && (
         <Card title="Zu klären" className="mb-4">
+          {canAct && toRemind.length > 1 && <RemindAll key={`${m} ${department}`} people={toRemind} year={year} month={month} />}
           <ul className="divide-y divide-line text-sm" data-testid="to-clear">
             {forgotten.map((t) => (
               <li key={`clock-${t.user_id}`} className="py-2 flex flex-wrap items-center justify-between gap-2">
@@ -150,6 +162,22 @@ export default async function AdminHome({ searchParams }: { searchParams: { m?: 
               Fairhours kann das von selbst erledigen: <Link href="/admin/einstellungen#zugang" className="underline">Einstellungen</Link>.
             </p>
           )}
+        </Card>
+      )}
+
+      {coming.length > 0 && (
+        <Card title="Demnächst" className="mb-4">
+          <ul className="divide-y divide-line text-sm" data-testid="coming">
+            {coming.map((x) => (
+              <li key={`${x.id}-${x.kind}`} className="py-2">
+                <Link href={`/admin/mitarbeiter/${x.id}?tab=${x.kind === 'permit' ? 'onboarding' : x.kind === 'last_day' ? 'urlaub' : 'stammdaten'}`} className="font-medium hover:underline">
+                  {x.name}
+                </Link>{' '}
+                <span className={x.kind === 'permit' && x.date < today ? 'text-red-700' : 'text-muted'}>· {comingText(x, today)}</span>
+              </li>
+            ))}
+          </ul>
+          {coming.some((x) => x.kind !== 'last_day') && <p className="text-xs text-muted mt-2">{[coming.some((x) => x.kind === 'permit') && 'Ohne gültige Bewilligung darf niemand beschäftigt werden (AuslBG). Eine Verlängerung im Personalfragebogen eintragen.', coming.some((x) => x.kind === 'service') && 'Vordienstzeiten können den höheren Urlaub schon früher auslösen (§§ 2, 3 UrlG).'].filter(Boolean).join(' ')}</p>}
         </Card>
       )}
 

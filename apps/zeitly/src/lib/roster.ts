@@ -35,7 +35,11 @@ export const shiftSchema = z.object({
   location: placeSchema.default('office'),
   projectId: z.string().uuid().nullable().optional(),
   note: z.string().max(300).nullable().optional(),
+  /** More days on which a new shift is needed just the same. */
+  also: z.array(isoDate).max(31).optional(),
 });
+/** All days a new shift is planned for. */
+export const daysOf = (input: Pick<ShiftInput, 'date' | 'also'>): string[] => Array.from(new Set([input.date, ...(input.also ?? [])])).sort();
 export type ShiftInput = z.infer<typeof shiftSchema>;
 
 export function shiftNetMinutes(s: Pick<ShiftRow, 'start_time' | 'end_time' | 'break_minutes'>): number {
@@ -75,10 +79,16 @@ export async function upsertShift(db: DbClient, s: Session, actor: AuditActor, i
     });
   }
   const location = placeFor(s.org, input.location);
-  return editRanges(db, s, [target], async (c) => {
-    const { rows } = await c.query<ShiftRow>(`insert into zt_shifts (org_id, user_id, date, start_time, end_time, break_minutes, location, project_id, note, created_by) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) returning *`, [s.org.id, input.userId, input.date, input.start, input.end, input.breakMinutes, location, input.projectId ?? null, input.note || null, s.user.id]);
-    await audit(c, actor, s.org.id, 'shift.create', 'shift', rows[0].id, null, rows[0]);
-    return rows[0];
+  const days = daysOf(input);
+  // all of the days or none
+  return editRanges(db, s, days.map((d) => ({ ...target, from: d, to: d })), async (c) => {
+    const created: ShiftRow[] = [];
+    for (const date of days) {
+      const { rows } = await c.query<ShiftRow>(`insert into zt_shifts (org_id, user_id, date, start_time, end_time, break_minutes, location, project_id, note, created_by) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) returning *`, [s.org.id, input.userId, date, input.start, input.end, input.breakMinutes, location, input.projectId ?? null, input.note || null, s.user.id]);
+      await audit(c, actor, s.org.id, 'shift.create', 'shift', rows[0].id, null, rows[0]);
+      created.push(rows[0]);
+    }
+    return created[0];
   }, 'other');
 }
 

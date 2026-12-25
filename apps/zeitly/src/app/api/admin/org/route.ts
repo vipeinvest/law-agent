@@ -64,6 +64,8 @@ const schema = z.object({
   startHidden: z.boolean().optional(),
   /** Days after the last day of work until the access ends by itself; null: by hand. */
   accessAfterLeaving: z.number().int().min(0).max(366).nullable().optional(),
+  /** People with open days or months get a mail by itself. */
+  autoRemind: z.boolean().optional(),
   /** Wochenbudget Personalkosten in EUR (Dienstplan); null löscht das Budget. */
   laborBudgetWeekly: z.number().min(0).max(10_000_000).nullable().optional(),
 });
@@ -86,7 +88,7 @@ export const PATCH = handler(async (req) => {
     }
   }
   // only what changes is written: other settings can be saved at the same moment
-  const settings = { ...(b.rules || {}), ...(b.payrollCodes ? { payrollCodes: b.payrollCodes } : {}), ...(b.accessAfterLeaving !== undefined ? { accessAfterLeaving: b.accessAfterLeaving } : {}), ...(b.startHidden !== undefined ? { startHidden: b.startHidden } : {}), ...(b.laborBudgetWeekly !== undefined ? { laborBudgetWeekly: b.laborBudgetWeekly } : {}) };
+  const settings = { ...(b.rules || {}), ...(b.payrollCodes ? { payrollCodes: b.payrollCodes } : {}), ...(b.accessAfterLeaving !== undefined ? { accessAfterLeaving: b.accessAfterLeaving } : {}), ...(b.autoRemind !== undefined ? { autoRemind: b.autoRemind } : {}), ...(b.startHidden !== undefined ? { startHidden: b.startHidden } : {}), ...(b.laborBudgetWeekly !== undefined ? { laborBudgetWeekly: b.laborBudgetWeekly } : {}) };
   const theme = b.theme ?? {};
   const { rows } = await db.query<OrgRow>(
     `update zt_orgs set name = coalesce($2, name), legal_name = case when $3::boolean then $4 else legal_name end, address = case when $5::boolean then $6 else address end, uid_number = case when $7::boolean then $8 else uid_number end,

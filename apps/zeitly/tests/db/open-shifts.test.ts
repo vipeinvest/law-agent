@@ -73,6 +73,29 @@ describe('open shifts', () => {
     expect((await list(boss)).length).toBe(3);
   });
 
+  it('several days at once, for somebody or open: all of them or none', async () => {
+    await plan(nina, { count: 2, also: ['2027-02-04', TUE, '2027-02-05'] });
+    expect((await list(nina)).map((x) => x.date)).toEqual([TUE, TUE, '2027-02-04', '2027-02-04', '2027-02-05', '2027-02-05']);
+    const some = (also: string[]) => post(nina, { action: 'upsert', shift: { userId: eva, date: '2027-02-26', start: '08:00', end: '12:00', breakMinutes: 0, location: 'office', also } });
+    const hers = async () => (await b.db.query<{ date: string }>(`select date from zt_shifts where user_id = $1 order by date`, [eva])).rows.map((x) => x.date);
+    await b.db.query(`insert into zt_periods (org_id, user_id, year, month, status) values ($1,$2,2027,3,'approved')`, [b.orgId, eva]);
+    expect((await some(['2027-02-25', '2027-03-01'])).status).toBe(409);
+    expect(await hers()).toEqual([]);
+    expect((await some(['2027-02-25'])).status).toBe(200);
+    expect(await hers()).toEqual(['2027-02-25', '2027-02-26']);
+    await b.db.query(`delete from zt_periods`);
+  });
+
+  it('a closed week among several is counted, alone it is refused', async () => {
+    await b.db.query(`insert into zt_shifts (org_id, user_id, date, start_time, end_time, break_minutes, location) values ($1,$2,'2027-02-22','08:00','12:00',0,'office')`, [b.orgId, eva]);
+    await b.db.query(`insert into zt_periods (org_id, user_id, year, month, status) values ($1,$2,2027,3,'approved')`, [b.orgId, eva]);
+    const copy = (oneOfMany?: boolean) => post(nina, { action: 'copy', fromMonday: '2027-02-22', toMonday: '2027-03-01', userIds: [eva], oneOfMany });
+    expect((await copy()).status).toBe(409);
+    const many = await copy(true);
+    expect([many.status, many.body.copied, many.body.locked]).toEqual([200, 0, 1]);
+    await b.db.query(`delete from zt_periods`);
+  });
+
   it('is changed and taken out by whoever plans it, and refuses what cannot be worked', async () => {
     await plan(nina, { departmentId: bar });
     const [x] = await list(nina);

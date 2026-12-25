@@ -56,6 +56,7 @@ services:
     volumes:
       - ./ops/backup.sh:/ops/backup.sh:ro
       - ./ops/housekeeping.sh:/ops/housekeeping.sh:ro
+      - ./ops/reminders.sh:/ops/reminders.sh:ro
       - zeitly-backups:/backups
     networks:
       - internal
@@ -65,6 +66,7 @@ services:
         apk add --no-cache postgresql16-client curl gnupg coreutils >/dev/null
         echo '15 2 * * * /bin/sh /ops/backup.sh >> /backups/backup.log 2>&1' > /etc/crontabs/root
         echo '45 3 * * * /bin/sh /ops/housekeeping.sh >> /backups/housekeeping.log 2>&1' >> /etc/crontabs/root
+        echo '50 6 * * * /bin/sh /ops/reminders.sh >> /backups/reminders.log 2>&1' >> /etc/crontabs/root
         crond -f -l 6
     logging:
       driver: json-file

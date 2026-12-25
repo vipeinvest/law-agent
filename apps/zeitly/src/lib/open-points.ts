@@ -9,9 +9,9 @@ import type { Session } from './auth';
 import { maxClockMinutes } from './clock';
 import { env } from './env';
 import { fmtDate, fmtDateTime, fmtMonth } from './format';
-import { escapeHtml, layout, sendMail } from './mail';
-import { accountFrom, evaluateUserMonth, monthKey, prevMonth, type EvaluatedPeriod } from './period';
-import { orgRules, userEmployment, type UserRow } from './org';
+import { escapeHtml, layout, sendMail, type MailResult } from './mail';
+import { accountFrom, evaluateUserMonth, monthDue, monthKey, prevMonth, type EvaluatedPeriod } from './period';
+import { orgRules, userEmployment, type OrgRow, type UserRow } from './org';
 import { countEvent, tooMany, uncountEvent } from './rate-limit';
 import { getTimer, isFrozenStatus, isLockedStatus, listOrgAbsences, type AbsenceRow, type TimerRow } from './repo';
 import { assertCanManage } from './team';
@@ -71,38 +71,60 @@ export async function olderOpenMonths(db: DbClient, s: Session, users: UserRow[]
   });
 }
 
-const REMIND = { max: 1, windowMinutes: 20 * 60 };
+/** At most one mail in this time about what is open, whoever sends it. */
+export const REMIND = { max: 1, windowMinutes: 20 * 60 };
+export const remindKey = (userId: string) => `remind:${userId}`;
 
-/** A mail to one person about what is open in a month; sent only when a manager asks for it, once a day at most. */
+export interface OpenMonth {
+  year: number;
+  month: number;
+  missing: ISODate[];
+  /** The month is over, has to be handed in and is not. */
+  over: boolean;
+}
+
+/** What is open for this person in a month; null once it is handed in. */
+export async function openMonth(db: DbClient, org: OrgRow, user: UserRow, year: number, month: number, clock: TimerRow | null): Promise<OpenMonth | null> {
+  const e = await evaluateUserMonth(db, org, user, year, month, { balances: false });
+  if (isLockedStatus(e.period?.status)) return null;
+  const missing = missingOf(e, await openRequests(db, org.id, year, month), clock);
+  return { year, month, missing, over: monthDue(e) && toISODate(new Date(), org.time_zone) > e.summary.to };
+}
+
+/** The mail that says what is open, in the name of `from`. */
+export function mailOpenPoints(org: OrgRow, user: UserRow, months: OpenMonth[], forgotten: TimerRow | null, from: string): Promise<MailResult> {
+  const missing = months.flatMap((m) => m.missing);
+  const over = months.filter((m) => m.over).map((m) => fmtMonth(m.year, m.month));
+  const lines = [
+    forgotten && `Deine Uhr läuft noch seit ${fmtDateTime(forgotten.started_at, org.time_zone)}. Bitte trag ein, wann du aufgehört hast.`,
+    missing.length && `An ${missing.length === 1 ? 'diesem Tag' : 'diesen Tagen'} fehlen Zeiten oder eine Abwesenheit:\n${missing.map((d) => fmtDate(d, { weekday: true })).join('\n')}`,
+    ...over.map((label) => `Der Monat ${label} ist noch nicht eingereicht.`),
+  ].filter(Boolean);
+  const [first] = months;
+  const link = `${env.appUrl}${forgotten || !first ? '/app' : `/app/monat?m=${monthKey(first.year, first.month)}`}`;
+  const theme = org.theme as { appName?: string; primary?: string } | null;
+  const text = `Hallo ${user.name.split(' ')[0]},\n\n${lines.join('\n\n')}\n\n${link}\n\nViele Grüße\n${from}`;
+  const subject = first ? `Zeiterfassung ${fmtMonth(first.year, first.month)}: bitte ergänzen` : 'Zeiterfassung: bitte ergänzen';
+  return sendMail({ to: user.email, subject, text, html: layout('Bitte Zeiten ergänzen', `<pre style="white-space:pre-wrap;font:inherit">${escapeHtml(text)}</pre>`, { name: theme?.appName || org.name, color: theme?.primary }), template: 'open_points', orgId: org.id });
+}
+
+/** A mail to one person about what is open in a month, when a manager asks for it. */
 export async function remindPerson(db: DbClient, s: Session, actor: AuditActor, userId: string, year: number, month: number): Promise<void> {
   const user = await assertCanManage(db, s, userId);
   if (user.id === s.user.id) throw new ApiError(400, 'Das bist du selbst.');
   if (!user.active) throw new ApiError(400, 'Die Person ist deaktiviert und kann sich nicht anmelden.');
   if (!user.email) throw new ApiError(400, `Für ${user.name} ist keine E-Mail-Adresse hinterlegt. Bitte persönlich Bescheid geben.`);
-  const e = await evaluateUserMonth(db, s.org, user, year, month);
-  if (isLockedStatus(e.period?.status)) throw new ApiError(409, 'Der Monat ist schon eingereicht.');
   const clock = await getTimer(db, user.id);
-  const missing = missingOf(e, await openRequests(db, s.org.id, year, month), clock);
+  const open = await openMonth(db, s.org, user, year, month, clock);
+  if (!open) throw new ApiError(409, 'Der Monat ist schon eingereicht.');
   const forgotten = clock && isForgotten(clock) ? clock : null;
-  const over = toISODate(new Date(), s.org.time_zone) > e.summary.to;
-  if (!missing.length && !forgotten && !over) throw new ApiError(400, 'Es ist nichts offen.');
-  const key = `remind:${user.id}`;
+  if (!open.missing.length && !forgotten && !open.over) throw new ApiError(400, 'Es ist nichts offen.');
+  const key = remindKey(user.id);
   const wait = await countEvent(db, key, REMIND);
   if (wait) throw tooMany(`${user.name} wurde heute schon erinnert.`, wait);
-  const label = fmtMonth(year, month);
-  const lines = [
-    forgotten && `Deine Uhr läuft noch seit ${fmtDateTime(forgotten.started_at, s.org.time_zone)}. Bitte trag ein, wann du aufgehört hast.`,
-    missing.length && `An ${missing.length === 1 ? 'diesem Tag' : 'diesen Tagen'} fehlen Zeiten oder eine Abwesenheit:\n${missing.map((d) => fmtDate(d, { weekday: true })).join('\n')}`,
-    over && `Der Monat ${label} ist noch nicht eingereicht.`,
-  ].filter(Boolean);
-  const link = `${env.appUrl}${forgotten ? '/app' : `/app/monat?m=${monthKey(year, month)}`}`;
-  const theme = s.org.theme as { appName?: string; primary?: string } | null;
-  const name = theme?.appName || s.org.name;
-  const text = `Hallo ${user.name.split(' ')[0]},\n\n${lines.join('\n\n')}\n\n${link}\n\nViele Grüße\n${s.user.name}`;
-  const sent = await sendMail({ to: user.email, subject: `Zeiterfassung ${label}: bitte ergänzen`, text, html: layout('Bitte Zeiten ergänzen', `<pre style="white-space:pre-wrap;font:inherit">${escapeHtml(text)}</pre>`, { name, color: theme?.primary }), template: 'open_points', orgId: s.org.id });
-  if (!sent.ok) {
+  if (!(await mailOpenPoints(s.org, user, [open], forgotten, s.user.name)).ok) {
     await uncountEvent(db, [key]);
     throw new ApiError(502, 'Die E-Mail konnte nicht gesendet werden. Bitte später erneut versuchen.');
   }
-  await audit(db, actor, s.org.id, 'period.remind', 'user', user.id, null, { year, month, missing, clock: forgotten?.started_at ?? null });
+  await audit(db, actor, s.org.id, 'period.remind', 'user', user.id, null, { year, month, missing: open.missing, clock: forgotten?.started_at ?? null });
 }

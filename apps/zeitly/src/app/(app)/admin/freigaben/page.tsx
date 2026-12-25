@@ -15,7 +15,7 @@ import { Badge, Card, EmptyState, PageHeader } from '@/components/ui';
 import { correctionNote, correctionText, listCorrections, touches } from '@/lib/correction-store';
 import { canApply } from '@/lib/corrections';
 import { missingOf, olderOpenMonths, openRequests, reviewReasons } from '@/lib/open-points';
-import { RemindButton } from '../OpenPoints';
+import { RemindAll, RemindButton } from '../OpenPoints';
 import { AbsenceDecision, ApproveClean, CorrectionDecision, PeriodActions } from './Actions';
 
 export const dynamic = 'force-dynamic';
@@ -62,6 +62,7 @@ export default async function ApprovalsPage() {
   const prev = await evaluateOrgMonth(db, s, py, pm);
   const waitingRequests = await openRequests(db, s.org.id, py, pm);
   const notSubmitted = prev.employees.filter((e) => !isLockedStatus(e.period?.status) && monthDue(e));
+  const toRemind = notSubmitted.map((e) => e.user).filter((u) => u.active && u.email && u.id !== s.user.id).map((u) => ({ id: u.id, name: u.name }));
   const clean = submitted.filter((x) => !x.reasons.length && x.p.user_id !== s.user.id && !corrections.some(({ c }) => c.user_id === x.p.user_id && touches(c, x.e.summary.from, x.e.summary.to)) && !requests.some((r) => r.user_id === x.p.user_id && r.date_from <= x.e.summary.to && r.date_to >= x.e.summary.from));
   const olderOpen = await olderOpenMonths(db, s, users, py, pm);
   const recent = await db.query<PeriodRow & { name: string; unconfirmed: boolean }>(`select ${periodCols('p')}, u.name, ${unconfirmed('p')} as unconfirmed from zt_periods p join zt_users u on u.id = p.user_id where p.org_id = $1 and p.status in ('approved','exported') and p.user_id = any($2::uuid[]) order by p.approved_at desc nulls last limit 12`, [s.org.id, userIds]);
@@ -172,6 +173,8 @@ export default async function ApprovalsPage() {
         {notSubmitted.length === 0 ? (
           <p className="text-sm text-emerald-700">Alle Monate liegen vor.</p>
         ) : (
+          <>
+          {toRemind.length > 1 && <RemindAll people={toRemind} year={py} month={pm} />}
           <ul className="divide-y divide-line text-sm">
             {notSubmitted.map((e) => {
               const missing = missingOf(e, waitingRequests).length;
@@ -196,6 +199,7 @@ export default async function ApprovalsPage() {
               );
             })}
           </ul>
+          </>
         )}
         {olderOpen.length > 0 && (
           <div className="mt-3 pt-3 border-t border-line text-sm" data-testid="older-open">

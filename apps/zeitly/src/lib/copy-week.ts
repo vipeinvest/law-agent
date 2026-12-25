@@ -32,6 +32,8 @@ export interface CopyOptions {
   onHolidays?: boolean;
   /** Shifts of people who have the day off become open shifts instead of being left out. */
   absentAsOpen?: boolean;
+  /** One of several weeks: when all of its months are closed it is counted, not refused. */
+  oneOfMany?: boolean;
 }
 
 /**
@@ -86,7 +88,7 @@ export async function copyWeek(db: DbClient, s: Session, actor: AuditActor, from
     const added = needed.filter(works);
     const left = { absent: opts.absentAsOpen ? 0 : absent.length, holiday: working.length - chosen.length + needed.length - added.length };
 
-    const { open: free, locked } = await splitByLock(c, s, chosen, undefined, added.length > 0);
+    const { open: free, locked } = await splitByLock(c, s, chosen, undefined, added.length > 0 || opts.oneOfMany);
     for (const sh of [...free.map((x) => ({ ...x, department_id: null })), ...added.map((x) => ({ ...x, user_id: null }))]) {
       await c.query(`insert into zt_shifts (org_id, user_id, date, start_time, end_time, break_minutes, location, project_id, note, department_id, created_by) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`, [s.org.id, sh.user_id, sh.date, sh.start_time, sh.end_time, sh.break_minutes, place(sh as ShiftRow), sh.project_id, sh.note, sh.department_id, s.user.id]);
     }

@@ -29,6 +29,32 @@ export function RemindButton({ userId, year, month }: { userId: string; year: nu
   );
 }
 
+/** The same for several people, one after the other; says who could not be reached. */
+export function RemindAll({ people, year, month }: { people: Array<{ id: string; name: string }>; year: number; month: number }) {
+  const [at, setAt] = useState<number | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
+  async function run() {
+    setMsg(null);
+    const failed: string[] = [];
+    for (const [i, p] of people.entries()) {
+      setAt(i + 1);
+      const error = await post('/api/periods', { action: 'remind', userId: p.id, year, month });
+      if (error) failed.push(error.includes(p.name) ? error : `${p.name}: ${error}`);
+    }
+    setAt(null);
+    const sent = people.length - failed.length;
+    setMsg([`${sent || 'Keine'} ${sent === 1 ? 'Erinnerung' : 'Erinnerungen'} gesendet.`, ...failed].join(' '));
+  }
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mb-2">
+      <button className="btn-secondary btn-sm" onClick={run} disabled={at !== null}>
+        {at !== null ? <Spinner /> : <BellRing className="w-4 h-4" />} {at !== null ? `${at} von ${people.length}` : `Alle ${people.length} erinnern`}
+      </button>
+      <span role="status" className="text-sm text-muted">{msg}</span>
+    </div>
+  );
+}
+
 /** Takes the access from somebody who left. */
 export function EndAccess({ id, name }: { id: string; name: string }) {
   const router = useRouter();
