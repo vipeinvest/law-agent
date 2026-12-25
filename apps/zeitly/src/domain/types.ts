@@ -84,6 +84,8 @@ export interface OrgRules {
   firstYearVacation: 'full' | 'months';
   /** Overtime is settled every month: paid, or kept as time with its surcharge. null: it is reported and stays in the account as well. */
   overtimeAccount?: OvertimeRules | null;
+  /** First month ("2027-01") from which work on public holidays is paid (§ 9 Abs 5 ARG); null: it stays in the account as time. */
+  holidayPayFrom?: string | null;
   /** Zeitzone des Betriebs. */
   timeZone: string;
 }
@@ -117,6 +119,7 @@ export const DEFAULT_RULES: OrgRules = {
   defaultWorkDays: [1, 2, 3, 4, 5],
   firstYearVacation: 'full',
   overtimeAccount: null,
+  holidayPayFrom: null,
   timeZone: 'Europe/Vienna',
 };
 
@@ -156,6 +159,8 @@ export interface Employment {
   allIn: boolean;
   /** What happens to overtime of this person when the company settles it monthly; empty: as the company does. */
   overtimeRule?: 'pay' | 'time' | null;
+  /** Work on public holidays of this person where the company pays it; empty: as the company does, with all-in it stays time. */
+  holidayRule?: 'pay' | 'time' | null;
   /** Vom AZG ausgenommen (z. B. leitende Angestellte, AZG § 1 Abs 2 Z 8) – Aufzeichnung ja, Grenzwert-Prüfung nein. */
   azgExempt?: boolean;
   /** Only for people under 18: until their 18th birthday the limits of the KJBG apply. */
@@ -273,6 +278,8 @@ export interface DayResult {
   autoBreakMinutes: number;
   nightMinutes: number;
   creditMinutes: number; // Gutschrift durch Feiertag/Urlaub/Krankenstand etc.
+  /** Work on this public holiday that is paid, so it does not count in the account. */
+  holidayPaidMinutes?: number;
   timeCompMinutes: number; // Zeitausgleich-Verbrauch
   absenceType?: AbsenceType;
   absencePortion?: number;
@@ -327,6 +334,8 @@ export interface PeriodSummary {
   nightMinutes: number;
   sundayMinutes: number;
   holidayMinutes: number;
+  /** Of these, paid on top of the holiday instead of standing in the account. */
+  holidayPaidMinutes?: number;
   absenceDays: Record<AbsenceType, number>;
   holidayDays: number;
   remoteOnlyDays: number;

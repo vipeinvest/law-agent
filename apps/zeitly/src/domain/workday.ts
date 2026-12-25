@@ -154,8 +154,8 @@ export function absencesOf(d: { absenceType?: AbsenceType; absencePortion?: numb
 }
 
 /** What a day changes in the time account. */
-export function balanceOf(d: { workedMinutes: number; creditMinutes: number; targetMinutes: number; beforeAccount?: true }): number {
-  return d.beforeAccount ? 0 : d.workedMinutes + d.creditMinutes - d.targetMinutes;
+export function balanceOf(d: { workedMinutes: number; creditMinutes: number; targetMinutes: number; holidayPaidMinutes?: number; beforeAccount?: true }): number {
+  return d.beforeAccount ? 0 : d.workedMinutes + d.creditMinutes - d.targetMinutes - (d.holidayPaidMinutes ?? 0);
 }
 
 /** The account as of yesterday evening: overtime of the running month is settled with its end, not day by day. */

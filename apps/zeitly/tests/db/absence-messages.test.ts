@@ -13,6 +13,9 @@ import { addDays, eachDay, isoWeekday, toISODate, weekStart } from '@/domain/tim
 import { DEFAULT_OVERTIME } from '@/domain/settlement';
 import { fmtDate, timeOffParts } from '@/lib/format';
 import { correctionMail, isPrivate, type CorrectionRow } from '@/lib/correction-store';
+import { de } from '@/i18n/core';
+import { savedText, type Saved } from '@/lib/absence-text';
+import { getLastMails } from '@/lib/mail';
 import { timeOffAccount } from '@/lib/time-off';
 
 let b: Bench;
@@ -44,6 +47,20 @@ const decide = async (id: string, body: object) => {
 };
 const mails = async () => (await b.db.query<{ to_email: string; template: string; subject: string }>(`select to_email, template, subject from zt_mail_log order by created_at, id`)).rows;
 const mailOf = async (id: string) => (await b.user(id)).email;
+
+describe('days that are free anyway', () => {
+  it('says so to the person and to whoever decides, but not for sick leave', async () => {
+    const text = 'Diese Tage sind laut Vertrag, Dienstplan oder Feiertag ohnehin frei.';
+    const [SAT, SUN] = [addDays(MON, 5), addDays(MON, 6)];
+    const free = await ask('vacation', SAT, SUN);
+    expect(savedText(free as unknown as Saved, de)).toContain(text);
+    expect(getLastMails()[0].text).toContain(text);
+    const some = await ask('vacation', MON, addDays(MON, 1));
+    expect(savedText(some as unknown as Saved, de)).not.toContain(text);
+    expect(getLastMails()[0].text).not.toContain(text);
+    expect(savedText((await ask('sick', SAT)) as unknown as Saved, de)).not.toContain(text);
+  });
+});
 
 describe('sick leave', () => {
   it('is told to the manager without a shift too, and the mail does not say why somebody is away', async () => {

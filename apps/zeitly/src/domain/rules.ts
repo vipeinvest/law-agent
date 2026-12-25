@@ -14,7 +14,7 @@
  *  - ARG §§ 3, 4, 7 Wochenend-/Wochenruhe 36 h, Feiertagsruhe
  *  - KJBG §§ 11–19 strengere Grenzen unter 18 (youth.ts)
  */
-import { agreedDay, bookedMinutes, overtimeRulesFor, settle, sizeOf, type AccountBooking, type OvertimeDecision, type OvertimePart } from './settlement';
+import { agreedDay, bookedMinutes, overtimeRulesFor, paysHoliday, settle, sizeOf, type AccountBooking, type OvertimeDecision, type OvertimePart } from './settlement';
 import type {
   Absence,
   AbsenceType,
@@ -74,6 +74,11 @@ export interface EvaluateInput {
   plannedMinutes?: Record<ISODate, number>;
   /** Also return the weeks behind the extra hours, see extra-hours.ts; not part of what is stored of a month. */
   extraWeeks?: boolean;
+  /**
+   * Public holidays of the first week that lie in the month before: the minutes its approval paid for them, or what
+   * applies to it while it is open. Extra hours of a week across both months count what that month did not pay.
+   */
+  holidayPayBefore?: Record<ISODate, number | 'pay' | 'time'>;
   /** What was decided about the overtime of this month, and changes of the time account by hand. */
   decision?: OvertimeDecision | null;
   bookings?: AccountBooking[];
@@ -206,11 +211,12 @@ function minutesByDay(e: TimeEntry, net: number, timeZone: string): Array<[ISODa
 }
 
 /**
- * How much of the overtime of a shift lies in the night, on a Sunday or on a holiday. Overtime is the end of the work:
- * `skip` minutes from the end are left out, the `take` minutes before them are looked at. No minute counts twice.
+ * How much of the overtime of a shift lies on the days that `counts` names, and by `otherwise` on the others. Overtime is
+ * the end of the work: `skip` minutes from the end are left out, the `take` minutes before them are looked at. No minute
+ * counts twice.
  */
-function premiumMinutes(s: Shift, skip: number, take: number, rules: OrgRules, tz: string, isRestDay: (d: ISODate) => boolean): number {
-  let premium = 0;
+function minutesAtEnd(s: Shift, skip: number, take: number, rules: OrgRules, tz: string, counts: (d: ISODate) => boolean, otherwise: (from: ISOInstant, to: ISOInstant) => number = () => 0): number {
+  let found = 0;
   for (let i = s.bookings.length - 1; i >= 0 && take > 0; i--) {
     const e = s.bookings[i];
     const net = entryNetMinutes(e, rules);
@@ -220,7 +226,7 @@ function premiumMinutes(s: Shift, skip: number, take: number, rules: OrgRules, t
     take -= taken;
     if (!taken) continue;
     if (!e.startAt || !e.endAt) {
-      if (isRestDay(e.date)) premium += taken;
+      if (counts(e.date)) found += taken;
       continue;
     }
     const at = (minutesBeforeEnd: number) => new Date(new Date(e.endAt!).getTime() - minutesBeforeEnd * 60000).toISOString();
@@ -228,10 +234,10 @@ function premiumMinutes(s: Shift, skip: number, take: number, rules: OrgRules, t
     for (const d of eachDay(toISODate(from, tz), toISODate(to, tz))) {
       const [dayStart, dayEnd] = [localDateTimeToInstant(d, '00:00', tz), localDateTimeToInstant(addDays(d, 1), '00:00', tz)];
       const [a, b] = [from > dayStart ? from : dayStart, to < dayEnd ? to : dayEnd];
-      if (b > a) premium += isRestDay(d) ? minutesBetween(a, b) : nightOverlapMinutes(a, b, rules.nightStart, rules.nightEnd, tz);
+      if (b > a) found += counts(d) ? minutesBetween(a, b) : otherwise(a, b);
     }
   }
-  return premium;
+  return found;
 }
 
 function v(code: Violation['code'], severity: Violation['severity'], date: ISODate, message: string, legalRef: string, extra: Partial<Violation> = {}): Violation {
@@ -282,7 +288,7 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary & { extraWee
   const windowTo = addDays(to, 7 - isoWeekday(to)); // end of the ISO week containing `to`
   const dayResults = new Map<ISODate, DayResult>();
   /** Hours of the contract, also for days before the time account starts – extra hours of part-time staff need them. */
-  const contractByDay = new Map<ISODate, { target: number; off: number; timeOff: number; school: number }>();
+  const contractByDay = new Map<ISODate, { target: number; off: number; holiday: number; timeOff: number; school: number }>();
   const specialMinutes = new Map<ISODate, { sunday: number; holiday: number }>();
   const autoBreaks = deductBreaks(shiftsByDay, rules);
 
@@ -367,7 +373,7 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary & { extraWee
     const paid = share((t) => t !== 'unpaid' && t !== 'time_comp');
     const paidMinutes = Math.round(baseTarget * (holidayShare + paid));
     const credit = beforeAccount ? 0 : paidMinutes;
-    contractByDay.set(date, { target: contract, off: paidMinutes + timeOff, timeOff, school: Math.round(baseTarget * share((t) => t === 'training')) });
+    contractByDay.set(date, { target: contract, off: paidMinutes + timeOff, holiday: Math.round(baseTarget * holidayShare), timeOff, school: Math.round(baseTarget * share((t) => t === 'training')) });
     if (worked > 0 && baseTarget > 0 && absences.length && holidayShare + share((t) => t !== 'time_comp') >= 1) {
       violations.push(v('ENTRY_ON_ABSENCE_DAY', 'warn', date, 'Arbeitszeit an einem Abwesenheitstag gebucht.', 'Plausibilität'));
     }
@@ -457,13 +463,18 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary & { extraWee
   const weeklyThreshold = rules.overtimeThresholdWeeklyMinutes;
   const isRestDay = (d: ISODate) => isoWeekday(d) === 7 || (holidays.get(d)?.factor ?? 0) >= 1;
   const dailyOvertime = (s: Shift) => Math.max(0, s.workedMinutes - dailyLimit(s.date));
+  const premiumMinutes = (s: Shift, skip: number, take: number) => minutesAtEnd(s, skip, take, rules, tz, isRestDay, (a, b) => nightOverlapMinutes(a, b, rules.nightStart, rules.nightEnd, tz));
   /** Part of the overtime beyond the weekly limit – the last hours of the week – at night, on Sundays and holidays. */
   const weeklyPremium = (w: { days: DayResult[]; overtimeMinutes: number }) => {
     let left = w.overtimeMinutes;
     let premium = 0;
+    const holidayPay = new Map(w.days.map((d) => [d.date, d.holidayPaidMinutes ?? 0]));
     for (const s of w.days.flatMap((d) => shiftsByDay.get(d.date) ?? []).reverse()) {
-      const take = Math.min(left, s.workedMinutes - dailyOvertime(s));
-      premium += premiumMinutes(s, dailyOvertime(s), take, rules, tz, isRestDay);
+      // hours that are paid as work on a holiday are not the ones beyond the week
+      const paid = Math.min(holidayPay.get(s.date) ?? 0, s.workedMinutes - dailyOvertime(s));
+      holidayPay.set(s.date, (holidayPay.get(s.date) ?? 0) - paid);
+      const take = Math.min(left, s.workedMinutes - dailyOvertime(s) - paid);
+      premium += premiumMinutes(s, dailyOvertime(s), take);
       left -= take;
     }
     return premium;
@@ -471,13 +482,50 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary & { extraWee
   /** With flexitime a week up to 50 hours is credit until the period ends; settled as overtime it would be gone from there. */
   const inFlexitime = (lastDay: ISODate) => !!settling && contractOn(emp, lastDay).gleitzeit;
   const weeklyLimit = (lastDay: ISODate) => (inFlexitime(lastDay) ? Math.max(weeklyThreshold, 3000) : weeklyThreshold);
+  for (const w of weeks.values()) w.overtimeMinutes = Math.max(0, w.workedMinutes - weeklyLimit(w.days[w.days.length - 1].date) - w.days.reduce((n, d) => n + d.overtimeMinutes, 0));
+
+  // ---- work on a public holiday that is paid: as much as the holiday itself is worth, and no overtime. What goes
+  // beyond, or work on a holiday that was a free day anyway, is time, extra hours or overtime like on every other day.
+  for (const d of ordered) {
+    const own = contractOn(emp, d.date);
+    const before = input.holidayPayBefore?.[d.date];
+    if (typeof before === 'number') {
+      if (before > 0) d.holidayPaidMinutes = before;
+      continue;
+    }
+    const pays = before ? before === 'pay' : paysHoliday(rules, emp.holidayRule, own.allIn, d.date);
+    if (!pays || emp.recordsTime === false || !holidays.get(d.date)?.statutory || d.weekday === 7) continue;
+    /** Hours of a shift that lie in the holiday; the last ones of its day, and `alsoOver` before them, are overtime. */
+    const inHoliday = (s: Shift, alsoOver = 0) => {
+      const over = dailyOvertime(s) + alsoOver;
+      const all = s.bookings.reduce((n, e) => {
+        const net = entryNetMinutes(e, rules);
+        const days = minutesByDay(e, net, tz);
+        // within one day it is the time as it was rounded
+        return n + (days.length === 1 && days[0][0] === d.date ? net : (days.find(([day]) => day === d.date)?.[1] ?? 0));
+      }, 0);
+      return Math.max(0, Math.min(s.workedMinutes - over, all - minutesAtEnd(s, 0, over, rules, tz, (day) => day === d.date)));
+    };
+    const shiftsOfDay = shiftsByDay.get(d.date) ?? [];
+    // Holiday rest may begin with the end of a night shift (§ 7 ARG). So the night before is paid only as far as somebody
+    // also works on the holiday itself: alone it was the work of its own day, and paying it would leave a debt.
+    let weekly = d.weekday === 1 ? (weeks.get(isoWeekKey(addDays(d.date, -1)))?.overtimeMinutes ?? 0) : 0;
+    let nightBefore = 0;
+    for (const s of [...(shiftsByDay.get(addDays(d.date, -1)) ?? [])].reverse()) {
+      const over = Math.min(weekly, s.workedMinutes - dailyOvertime(s));
+      weekly -= over;
+      nightBefore += inHoliday(s, over);
+    }
+    const paid = Math.min(contractByDay.get(d.date)!.holiday, shiftsOfDay.reduce((n, s) => n + s.workedMinutes - dailyOvertime(s), 0), shiftsOfDay.reduce((n, s) => n + inHoliday(s), 0) + nightBefore);
+    if (paid > 0) d.holidayPaidMinutes = paid;
+  }
+
   const mehrarbeitByWeek = new Map<string, number>();
   const extraByWeek = new Map<string, ExtraWeek>();
   for (const w of weeks.values()) {
     const dailyOT = w.days.reduce((s, d) => s + d.overtimeMinutes, 0);
     const lastDay = w.days[w.days.length - 1].date;
     const flexible = inFlexitime(lastDay);
-    w.overtimeMinutes = Math.max(0, w.workedMinutes - weeklyLimit(lastDay) - dailyOT);
     if (w.workedMinutes > rules.maxWeeklyMinutes && !emp.azgExempt) {
       w.violations.push(v('WEEKLY_MAX_EXCEEDED', 'error', lastDay, `Wochenarbeitszeit ${formatMinutes(w.workedMinutes)} h überschreitet ${formatMinutes(rules.maxWeeklyMinutes)} h.`, 'AZG § 9 Abs 1', { minutes: w.workedMinutes - rules.maxWeeklyMinutes }));
     }
@@ -487,7 +535,7 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary & { extraWee
     if ((inUse.length ? inUse : w.days).some((d) => contractOn(emp, d.date).weeklyMinutes < rules.fullTimeWeeklyMinutes)) {
       const totalOT = dailyOT + w.overtimeMinutes;
       // days off count as if they had been worked, so a week with a holiday gives the same extra hours as one without
-      const nonOT = Math.max(0, w.workedMinutes - totalOT) + w.days.reduce((s, d) => s + contractByDay.get(d.date)!.off, 0);
+      const nonOT = Math.max(0, w.workedMinutes - totalOT) + w.days.reduce((s, d) => s + contractByDay.get(d.date)!.off - (d.holidayPaidMinutes ?? 0), 0);
       const weeklyContract = w.days.reduce((s, d) => s + contractByDay.get(d.date)!.target, 0) || contractOn(emp, lastDay).weeklyMinutes;
       const ma = Math.max(0, Math.min(nonOT, rules.fullTimeWeeklyMinutes) - weeklyContract);
       if (!flexible) mehrarbeitByWeek.set(w.isoWeek, ma);
@@ -498,7 +546,7 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary & { extraWee
           overtime: totalOT,
           days: w.days.map((d) => {
             const c = contractByDay.get(d.date)!;
-            return { date: d.date, balance: d.workedMinutes + c.off - c.timeOff - c.target, timeOff: c.timeOff };
+            return { date: d.date, balance: d.workedMinutes + c.off - c.timeOff - c.target - (d.holidayPaidMinutes ?? 0), timeOff: c.timeOff };
           }),
         });
     }
@@ -602,7 +650,8 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary & { extraWee
   const nightMinutes = sum((d) => d.nightMinutes);
   const sundayMinutes = sum((d) => specialMinutes.get(d.date)?.sunday ?? 0);
   const holidayMinutes = sum((d) => specialMinutes.get(d.date)?.holiday ?? 0);
-  const premiumOn = (d: DayResult) => (shiftsByDay.get(d.date) ?? []).reduce((s, x) => s + premiumMinutes(x, 0, dailyOvertime(x), rules, tz, isRestDay), 0);
+  const holidayPaidMinutes = sum((d) => d.holidayPaidMinutes ?? 0);
+  const premiumOn = (d: DayResult) => (shiftsByDay.get(d.date) ?? []).reduce((s, x) => s + premiumMinutes(x, 0, dailyOvertime(x)), 0);
   const dailyPremium = sum(premiumOn);
   const overtime100 = Math.min(overtimeMinutes, dailyPremium + closingWeeks.reduce((s, w) => s + weeklyPremium(w), 0));
 
@@ -638,7 +687,10 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary & { extraWee
     // hours of the target that had to be worked: holidays, sick leave and time off are in the account in their own right
     const toWork = (d: DayResult) => {
       const c = contractByDay.get(d.date)!; // also before the account begins
-      return Math.max(0, c.target - c.off);
+      const must = Math.max(0, c.target - c.off);
+      // whoever works on the holiday all the same does the hours of the roster
+      const normal = (shiftsByDay.get(d.date) ?? []).reduce((n, s) => n + s.workedMinutes - dailyOvertime(s), 0);
+      return must + Math.min(c.holiday, Math.max(0, normal - must));
     };
     const plannedOver = (d: DayResult) => Math.max(0, Math.min(d.overtimeMinutes, toWork(d) - dailyLimit(d.date)));
     const found = days.filter((d) => d.overtimeMinutes > 0).map((d) => part(d.overtimeMinutes, premiumOn(d), 0, d.date, !!d.beforeAccount, plannedOver(d)));
@@ -712,6 +764,7 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary & { extraWee
     nightMinutes,
     sundayMinutes,
     holidayMinutes,
+    ...(holidayPaidMinutes ? { holidayPaidMinutes } : {}),
     absenceDays,
     holidayDays,
     remoteOnlyDays,

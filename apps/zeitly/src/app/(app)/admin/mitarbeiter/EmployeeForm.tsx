@@ -29,7 +29,7 @@ export interface EmployeeFormValue {
 /** Whether people of a role usually record their time; the default for new ones. */
 const clocks = (role: string) => role !== 'owner' && role !== 'payroll';
 
-export function EmployeeForm({ initial, managers, departments, isOwner, selfId, questionnaire = true, settlesOvertime = false }: { initial: EmployeeFormValue; managers: Array<{ id: string; name: string }>; departments: Array<{ id: string; name: string }>; isOwner: boolean; selfId: string; /** personnel questionnaire available */ questionnaire?: boolean; /** the company settles overtime every month */ settlesOvertime?: boolean }) {
+export function EmployeeForm({ initial, managers, departments, isOwner, selfId, questionnaire = true, settlesOvertime = false, paysHolidays = false }: { initial: EmployeeFormValue; managers: Array<{ id: string; name: string }>; departments: Array<{ id: string; name: string }>; isOwner: boolean; selfId: string; /** personnel questionnaire available */ questionnaire?: boolean; /** the company settles overtime every month */ settlesOvertime?: boolean; /** and pays work on public holidays */ paysHolidays?: boolean }) {
   const router = useRouter();
   const [v, setV] = useState(initial);
   const [saved, setSaved] = useState(initial.employment);
@@ -277,6 +277,15 @@ export function EmployeeForm({ initial, managers, departments, isOwner, selfId, 
                   <option value="">{emp.allIn ? 'Mit All-in abgegolten' : 'Wie im Betrieb'}</option>
                   <option value="pay">Auszahlen</option>
                   <option value="time">Als Zeit gutschreiben</option>
+                </select>
+              </Field>
+            )}
+            {emp.recordsTime !== false && paysHolidays && (
+              <Field label="Arbeit an Feiertagen" htmlFor="e-holiday" hint="Zeitausgleich statt Geld braucht eine Vereinbarung mit der Person (§ 7 Abs 6 ARG).">
+                <select id="e-holiday" className="input" value={emp.holidayRule ?? ''} onChange={(e) => setEmp({ holidayRule: (e.target.value || null) as Employment['holidayRule'] })}>
+                  <option value="">{emp.allIn ? 'All-in: am Zeitkonto gutschreiben' : 'Wie im Betrieb: auszahlen'}</option>
+                  <option value="pay">Auszahlen</option>
+                  <option value="time">Am Zeitkonto gutschreiben</option>
                 </select>
               </Field>
             )}

@@ -1,4 +1,5 @@
 import { paidOut } from '@/domain/settlement';
+import { normalMinutes } from '@/lib/export/wages';
 import { countersignedAt } from '@/lib/countersign';
 import { contractOn } from '@/domain/contract';
 import { toISODate } from '@/domain/time';
@@ -88,7 +89,6 @@ export const GET = handler(async (req, { params }) => {
     const data = await together(db, users, async (d, u) => {
       const { summary, period, user, submission } = await evaluateUserMonth(d, org!, u, year, month);
       const x = summary.settlement;
-      const normal = Math.max(0, summary.workedMinutes - summary.overtimeMinutes - summary.mehrarbeitMinutes);
       return {
         userId: u.id,
         personnelNo: user.personnel_no,
@@ -99,7 +99,7 @@ export const GET = handler(async (req, { params }) => {
         submittedByName: submission?.name ?? null,
         approvedAt: period?.approved_at ?? null,
         countersignedAt: countersignedAt(period),
-        hours: { target: hoursDecimal(summary.targetMinutes), worked: hoursDecimal(summary.workedMinutes), travel: hoursDecimal(summary.travelMinutes), oncall: hoursDecimal(summary.oncallMinutes), credit: hoursDecimal(summary.creditMinutes), normal: hoursDecimal(normal), mehrarbeit: hoursDecimal(summary.mehrarbeitMinutes), overtime: hoursDecimal(summary.overtimeMinutes), overtime50: hoursDecimal(summary.overtime50Minutes), overtime100: hoursDecimal(summary.overtime100Minutes), night: hoursDecimal(summary.nightMinutes), sunday: hoursDecimal(summary.sundayMinutes), holidayWork: hoursDecimal(summary.holidayMinutes), timeComp: hoursDecimal(summary.timeCompMinutes), balanceStart: hoursDecimal(summary.balanceStartMinutes), balanceCorrection: hoursDecimal(summary.balanceCorrectionMinutes ?? 0), balanceEnd: hoursDecimal(summary.balanceEndMinutes) },
+        hours: { target: hoursDecimal(summary.targetMinutes), worked: hoursDecimal(summary.workedMinutes), travel: hoursDecimal(summary.travelMinutes), oncall: hoursDecimal(summary.oncallMinutes), credit: hoursDecimal(summary.creditMinutes), normal: hoursDecimal(normalMinutes(summary)), mehrarbeit: hoursDecimal(summary.mehrarbeitMinutes), overtime: hoursDecimal(summary.overtimeMinutes), overtime50: hoursDecimal(summary.overtime50Minutes), overtime100: hoursDecimal(summary.overtime100Minutes), night: hoursDecimal(summary.nightMinutes), sunday: hoursDecimal(summary.sundayMinutes), holidayWork: hoursDecimal(summary.holidayMinutes), holidayPaid: hoursDecimal(summary.holidayPaidMinutes ?? 0), timeComp: hoursDecimal(summary.timeCompMinutes), balanceStart: hoursDecimal(summary.balanceStartMinutes), balanceCorrection: hoursDecimal(summary.balanceCorrectionMinutes ?? 0), balanceEnd: hoursDecimal(summary.balanceEndMinutes) },
         settlement: x ? { paid50: hoursDecimal(x.paid50), paid100: hoursDecimal(x.paid100), paidMehrarbeit: hoursDecimal(x.paidExtra), kept: hoursDecimal(x.kept50 + x.kept100 + x.keptExtra), surchargeAsTime: hoursDecimal(x.bonus), surchargePaid50: hoursDecimal(x.bonusPaid ? x.kept50 : 0), surchargePaid100: hoursDecimal(x.bonusPaid ? x.kept100 : 0), covered: hoursDecimal(x.covered), creditPaid: hoursDecimal(paidOut(summary, 'payout')), creditPaid50: hoursDecimal(paidOut(summary, 'payout50')) } : null,
         days: { worked: summary.workedDays, holiday: summary.holidayDays, remoteOnly: summary.remoteOnlyDays, oncall: summary.oncallDays, ...summary.absenceDays },
         byProject: Object.fromEntries(Object.entries(summary.byProject).map(([k, v]) => [k, hoursDecimal(v)])),

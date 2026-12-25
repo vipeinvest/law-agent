@@ -35,7 +35,7 @@ export async function enterAbsence(db: Db, s: Session, actor: AuditActor, person
     const { count, told } = b.halfDay ? { count: 0, told: false } : await reportUnfilled(db, s, b.dateFrom, b.dateTo);
     return { ...saved, ...(count ? { unfilled: count } : {}), ...(nobody ? {} : { told: count ? told : await reportAway(db, s, row) }) };
   }
-  const text = `${s.user.name} beantragt ${mailAbsence(b.type)} von ${fmtDate(b.dateFrom)} bis ${fmtDate(b.dateTo)}${b.halfDay ? ' (halber Tag)' : ` (${fmtDays(days)})`}.${time === null ? '' : `\nAm Zeitkonto ${time < 0 ? `fehlen danach ${fmtH(-time)}` : `bleiben danach ${fmtH(time)}`}.`}${b.note && !isHealth(b.type) ? `\nNotiz: ${b.note}` : ''}\n\nFreigeben: ${env.appUrl}/admin/freigaben`;
+  const text = `${s.user.name} beantragt ${mailAbsence(b.type)} von ${fmtDate(b.dateFrom)} bis ${fmtDate(b.dateTo)}${b.halfDay ? ' (halber Tag)' : ` (${fmtDays(days)})`}.${time === null ? '' : `\nAm Zeitkonto ${time < 0 ? `fehlen danach ${fmtH(-time)}` : `bleiben danach ${fmtH(time)}`}.`}${days ? '' : '\nDiese Tage sind laut Vertrag, Dienstplan oder Feiertag ohnehin frei.'}${b.note && !isHealth(b.type) ? `\nNotiz: ${b.note}` : ''}\n\nFreigeben: ${env.appUrl}/admin/freigaben`;
   let told = false;
   for (const m of managers) told = (await mailTo(s.org, m.email, `Antrag: ${mailAbsence(b.type)} ${s.user.name}`, 'Neuer Abwesenheitsantrag', text, 'absence_request')) || told;
   return { ...saved, ...(nobody ? {} : { told }) };

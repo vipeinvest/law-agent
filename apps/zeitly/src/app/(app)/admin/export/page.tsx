@@ -3,7 +3,7 @@ import { getDb } from '@/db/client';
 import { isAdmin, requireSession } from '@/lib/auth';
 import { needsApproval, payrollMonth } from '@/lib/export/common';
 import { approvalsIn } from '@/lib/export/payroll-files';
-import { countsTwice } from '@/lib/export/wages';
+import { countsTwice, normalMinutes, wageRows } from '@/lib/export/wages';
 import { toISODate } from '@/domain/time';
 import { prevMonth } from '@/lib/period';
 import { onceOnly, payrollCorrections } from '@/lib/payroll-report';
@@ -38,7 +38,9 @@ export default async function ExportPage({ searchParams }: { searchParams: { m?:
   const late = await latePayItems(db, s, { year, month });
   const people = isAdmin(s.user) ? await payableUsers(db, s, year, month) : [];
   const once = onceOnly(corrected.months, data);
-  const settling = data.employees.some((e) => e.summary.settlement);
+  // without a rule for overtime, only work on holidays is known to be paid
+  const paying = data.employees.some((e) => e.summary.settlement) ? 'Auszahlen' : data.employees.some((e) => e.summary.holidayPaidMinutes) ? 'Feiertagsarbeit' : null;
+  const noCode = [...new Set(wageRows(s.org, data).filter((r) => !r.code).map((r) => r.label))];
   // reported and kept: an all-in salary holds them, so there is nothing to pay
   const doubled = data.employees.some((e) => e.summary.overtimeMinutes > 0 && countsTwice(e.summary, e.employment));
   const due = data.employees.filter(needsApproval);
@@ -149,6 +151,16 @@ export default async function ExportPage({ searchParams }: { searchParams: { m?:
           )}
         </p>
       )}
+      {noCode.length > 0 && (
+        <p className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-3 mt-4" data-testid="wage-code-missing">
+          Ohne Lohnartnummer in den Dateien: {noCode.join(', ')}.{' '}
+          {isAdmin(s.user) && (
+            <Link className="underline" href="/admin/einstellungen">
+              Nummer eintragen
+            </Link>
+          )}
+        </p>
+      )}
       <Card title="Vorschau Summen" className="mt-4" padded={false}>
         <div className="overflow-x-auto p-2">
           <table className="table table-stack sm:min-w-[640px]">
@@ -161,7 +173,7 @@ export default async function ExportPage({ searchParams }: { searchParams: { m?:
                 <th scope="col" className="text-right">Mehrarbeit</th>
                 <th scope="col" className="text-right">ÜSt 50</th>
                 <th scope="col" className="text-right">ÜSt 100</th>
-                {settling && <th scope="col" className="text-right">Auszahlen</th>}
+                {paying && <th scope="col" className="text-right">{paying}</th>}
                 <th scope="col" className="text-right">Url./KS/ZA</th>
                 <th scope="col" className="text-right">Saldo</th>
                 <th scope="col">Status</th>
@@ -176,11 +188,11 @@ export default async function ExportPage({ searchParams }: { searchParams: { m?:
                     <td className="font-medium">{e.user.name}</td>
                     <td data-label="Soll" className="text-right tabular-nums">{fmtH(x.targetMinutes)}</td>
                     <td data-label="Ist" className="text-right tabular-nums">{fmtH(x.workedMinutes)}</td>
-                    <td data-label="Normal" className="text-right tabular-nums">{fmtH(Math.max(0, x.workedMinutes - x.overtimeMinutes - x.mehrarbeitMinutes))}</td>
+                    <td data-label="Normal" className="text-right tabular-nums">{fmtH(normalMinutes(x))}</td>
                     <td data-label="Mehrarbeit" className="text-right tabular-nums">{fmtH(x.mehrarbeitMinutes)}</td>
                     <td data-label="ÜSt 50" className="text-right tabular-nums">{fmtH(x.overtime50Minutes)}</td>
                     <td data-label="ÜSt 100" className="text-right tabular-nums">{fmtH(x.overtime100Minutes)}</td>
-                    {settling && <td data-label="Auszahlen" className="text-right tabular-nums font-medium">{x.settlement ? fmtH(x.settlement.paid50 + x.settlement.paid100 + x.settlement.paidExtra + paidOut(x, 'payout') + paidOut(x, 'payout50')) : '–'}</td>}
+                    {paying && <td data-label={paying} className="text-right tabular-nums font-medium">{x.settlement || x.holidayPaidMinutes ? fmtH((x.settlement ? x.settlement.paid50 + x.settlement.paid100 + x.settlement.paidExtra : 0) + (x.holidayPaidMinutes ?? 0) + paidOut(x, 'payout') + paidOut(x, 'payout50')) : '–'}</td>}
                     <td data-label="Url./KS/ZA" className="text-right tabular-nums">
                       {x.absenceDays.vacation}/{x.absenceDays.sick}/{x.absenceDays.time_comp}
                     </td>

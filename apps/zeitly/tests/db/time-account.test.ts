@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import ExcelJS from 'exceljs';
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { nextHeadersMock, createBench, type Bench } from '../helpers/app';
 
 vi.mock('next/headers', () => nextHeadersMock());
@@ -303,6 +303,74 @@ describe('who may', () => {
     expect((await b.org()).settings).toMatchObject({ overtimeAccount: null });
     await b.as(nina);
     expect((await save(null)).status).toBe(401);
+  });
+});
+
+describe('work on public holidays', () => {
+  const save = (holidayPayFrom: unknown) => b.call(orgApi.PATCH, { method: 'PATCH', body: { holidayPayFrom } });
+  afterEach(() => b.db.query(`update zt_orgs set settings = settings - 'holidayPayFrom'`));
+
+  it('is paid from the month in the settings on, with a wage type of its own', async () => {
+    await b.entry(max, '2026-10-26', '08:00', '16:30', 30); // the national holiday, a Monday
+    const before = (await of(max, 10)).balanceEndMinutes;
+    expect(await csv(10)).toEqual(['1420 8', '2700 1']);
+    expect((await save('2026-13')).status).toBe(400);
+    expect((await save('2026-11')).status).toBe(200);
+    expect((await of(max, 10)).balanceEndMinutes).toBe(before);
+    expect((await save('2026-10')).status).toBe(200);
+    expect(await of(max, 10)).toMatchObject({ holidayPaidMinutes: 480, balanceEndMinutes: before - 480 });
+    expect(await csv(10)).toEqual(['1420 8', '1430 8', '2700 1']);
+    // agreed with this person: time off instead
+    const { employment } = await b.user(max);
+    await b.db.query(`update zt_users set employment = employment || '{"holidayRule":"time"}' where id = $1`, [max]);
+    expect((await of(max, 10)).balanceEndMinutes).toBe(before);
+    await b.db.query(`update zt_users set employment = $2 where id = $1`, [max, JSON.stringify(employment)]);
+    await b.as(nina);
+    expect((await save(null)).status).toBe(401);
+  });
+
+  it('an approved month keeps what it was approved with', async () => {
+    await work(max, 10, '16:30');
+    const before = (await of(max, 10)).balanceEndMinutes;
+    await b.as(max);
+    expect((await period('submit', 10)).status).toBe(200);
+    await b.as(boss);
+    expect((await period('approve', 10)).status).toBe(200);
+    expect((await save('2026-10')).status).toBe(200);
+    expect((await of(max, 10)).balanceEndMinutes).toBe(before);
+    expect(await csv(10)).not.toContain('1430 8');
+  });
+
+  it('a week that ends in the next month counts what the approved month has paid', async () => {
+    const { employment } = await b.user(max);
+    await b.db.query(`update zt_users set employment = employment || '{"weeklyMinutes":1200}' where id = $1`, [max]);
+    try {
+      expect((await save('2026-10')).status).toBe(200);
+      await work(max, 10, '12:30'); // the national holiday too, a Monday whose week ends on 1 November
+      expect(await of(max, 10)).toMatchObject({ holidayPaidMinutes: 240 });
+      expect((await of(max, 11)).mehrarbeitMinutes).toBe(0);
+      await b.as(max);
+      expect((await period('submit', 10)).status).toBe(200);
+      await b.as(boss);
+      expect((await period('approve', 10)).status).toBe(200);
+      expect((await save(null)).status).toBe(200);
+      expect(await of(max, 10)).toMatchObject({ holidayPaidMinutes: 240 });
+      expect((await of(max, 11)).mehrarbeitMinutes).toBe(0);
+    } finally {
+      await b.db.query(`update zt_users set employment = $2 where id = $1`, [max, JSON.stringify(employment)]);
+    }
+  });
+
+  it('the workbook tells it apart', async () => {
+    await b.entry(max, '2026-10-26', '08:00', '16:30', 30);
+    await save('2026-10');
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load((await payrollFiles(b.db, await b.session(boss), 2026, 10)).files.find((f) => f.name.endsWith('.xlsx'))!.content.buffer as ArrayBuffer);
+    const ws = wb.getWorksheet('Lohnverrechnung')!;
+    const head = (ws.getRow(1).values as string[]).slice(1);
+    const row = ws.getRows(2, ws.rowCount - 1)!.find((r) => r.getCell(2).value === 'Max Muster')!;
+    expect(['Normalstunden h', 'Feiertagsarbeit h', 'ausbezahlt: Feiertagsarbeit h'].map((h) => row.getCell(head.indexOf(h) + 1).value)).toEqual([0, 8, 8]);
+    expect(wb.getWorksheet('Hinweise')!.getSheetValues().join()).toContain('Feiertagsarbeitsentgelt (§ 9 Abs 5 ARG)');
   });
 });
 

@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { expect, test, type APIRequestContext, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { signIn } from './sign-in';
+import { statutoryHolidaysAT } from '../src/domain/holidays';
 import { payslipPdf } from '../tests/helpers/payslips';
 
 /**
@@ -2685,6 +2686,60 @@ test('overtime: settled by a rule, decided otherwise for one month, corrected by
   await expect(page.getByTestId('settlement')).toContainText('Korrektur: Stand laut alter Liste');
   await fits(page);
   expect((await owner.request.patch('/api/admin/org', { data: { overtimeAccount: null } })).status()).toBe(200);
+  await owner.close();
+});
+
+test('work on public holidays: paid by a setting, with an exception for one person', async ({ browser }) => {
+  const year = Number(today.slice(0, 4));
+  const holiday = [year - 1, year].flatMap((y) => statutoryHolidaysAT(y)).map((h) => h.date).filter((d) => d < today && ![0, 6].includes(new Date(d).getUTCDay())).sort().at(-1)!;
+  const p = await createPerson(browser, 'Fanny Feiertag', { trackingStart: holiday });
+  const fits = async (pg: Page) => expect(await pg.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+  const owner = await ownerContext(browser, { width: 360, height: 740 });
+  const page = await owner.newPage();
+  await page.goto('/admin/einstellungen#feiertage');
+  await page.waitForLoadState('networkidle');
+  const card = page.locator('#feiertage');
+  await card.getByLabel('Gearbeitete Stunden an Feiertagen').selectOption({ label: 'Auszahlen' });
+  await card.getByLabel('Gilt ab').fill('');
+  await card.getByRole('button', { name: 'Speichern' }).click();
+  await expect(card.getByRole('status')).toContainText('Bitte angeben, ab welchem Monat');
+  await card.getByLabel('Gilt ab').fill(today.slice(0, 7));
+  await card.getByRole('button', { name: 'Speichern' }).click();
+  await expect(card.getByRole('status')).toHaveText('Gespeichert.');
+  if (process.env.SHOT) await card.screenshot({ path: `${process.env.SHOT}/feiertag-einstellung.png` });
+  await fits(page);
+  // what the person and payroll see of eight hours on a holiday worth 7:42 h
+  expect((await owner.request.patch('/api/admin/org', { data: { holidayPayFrom: holiday.slice(0, 7) } })).status()).toBe(200);
+  expect((await owner.request.post('/api/entries', { data: { userId: p.id, date: holiday, start: '08:00', end: '16:30', breakMinutes: 30 } })).ok()).toBeTruthy();
+  const own = await browser.newContext({ viewport: { width: 360, height: 740 } });
+  const mine = await own.newPage();
+  await login(mine, p.email);
+  await mine.goto(`/app/monat?m=${holiday.slice(0, 7)}`);
+  await expect(mine.locator(`[id="${holiday}"]`)).toContainText('Ausbezahlt 7:42 h');
+  if (process.env.SHOT) await mine.locator(`[id="${holiday}"]`).screenshot({ path: `${process.env.SHOT}/feiertag-tag.png` });
+  await fits(mine);
+  await own.close();
+  await page.goto(`/admin/export?m=${holiday.slice(0, 7)}`);
+  const row = page.getByRole('row').filter({ hasText: 'Fanny Feiertag' });
+  await expect(row.locator('[data-label="Auszahlen"], [data-label="Feiertagsarbeit"]')).toHaveText('7:42 h');
+  await expect(row.locator('[data-label="Normal"]')).toHaveText('0:18 h');
+  if (process.env.SHOT) await row.screenshot({ path: `${process.env.SHOT}/feiertag-export.png` });
+  await fits(page);
+  await page.goto(`/admin/mitarbeiter/${p.id}?tab=stammdaten`);
+  await page.waitForLoadState('networkidle');
+  await page.getByLabel('Arbeit an Feiertagen').selectOption({ label: 'Am Zeitkonto gutschreiben' });
+  // the hours of the holiday go back to the account, which is asked first
+  let asked = '';
+  page.once('dialog', (d) => ((asked = d.message()), d.accept()));
+  const saved = page.waitForResponse((r) => r.request().method() === 'PATCH');
+  await page.getByRole('button', { name: 'Speichern', exact: true }).first().click();
+  const answer = await saved;
+  expect(answer.status(), await answer.text()).toBe(200);
+  expect(asked).toContain('Das Zeitkonto von Fanny Feiertag');
+  await page.reload();
+  await expect(page.getByLabel('Arbeit an Feiertagen')).toHaveValue('time');
+  await fits(page);
+  expect((await owner.request.patch('/api/admin/org', { data: { holidayPayFrom: null } })).status()).toBe(200);
   await owner.close();
 });
 

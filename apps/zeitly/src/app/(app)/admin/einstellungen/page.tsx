@@ -12,6 +12,7 @@ import { AccessForm } from './AccessForm';
 import { RemindForm } from './RemindForm';
 import { TeamRosterForm } from './TeamRosterForm';
 import { HandoverForm } from './HandoverForm';
+import { HolidayPayForm } from './HolidayPayForm';
 import { OvertimeForm } from './OvertimeForm';
 import { toISODate } from '@/domain/time';
 import { teamRosterOf } from '@/lib/team-roster';
@@ -39,6 +40,11 @@ export default async function SettingsPage() {
       <div className="mt-6 scroll-mt-20" id="ueberstunden">
         <Card title="Überstunden abrechnen">
           <OvertimeForm rules={rules.overtimeAccount ?? null} thisMonth={toISODate(new Date(), s.org.time_zone).slice(0, 7)} />
+        </Card>
+      </div>
+      <div className="mt-6 scroll-mt-20" id="feiertage">
+        <Card title="Arbeit an Feiertagen">
+          <HolidayPayForm since={rules.holidayPayFrom ?? null} thisMonth={toISODate(new Date(), s.org.time_zone).slice(0, 7)} />
         </Card>
       </div>
       <div className="mt-6 scroll-mt-20" id="erinnerung">

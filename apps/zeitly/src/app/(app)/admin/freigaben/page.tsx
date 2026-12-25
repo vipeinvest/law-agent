@@ -96,6 +96,7 @@ export default async function ApprovalsPage() {
                     <div className="text-muted">
                       Ist {fmtH(sum.workedMinutes)} · Soll {fmtH(sum.targetMinutes)} · ÜSt {fmtH(sum.overtimeMinutes)} · Saldo {fmtH(sum.balanceEndMinutes, true)}
                     </div>
+                    {!!sum.holidayPaidMinutes && <div>Arbeit am Feiertag: {fmtH(sum.holidayPaidMinutes)} ausbezahlt</div>}
                     {settlementShort(sum) && (
                       <div className="flex flex-wrap items-center gap-x-2" data-testid="overtime-line">
                         <span>

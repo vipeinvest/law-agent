@@ -28,6 +28,7 @@ export default async function NewEmployeePage({ searchParams }: { searchParams: 
         selfId={s.user.id}
         questionnaire={!s.org.trial_ends_at}
         settlesOvertime={!!rules.overtimeAccount}
+        paysHolidays={!!rules.holidayPayFrom}
       />
     </div>
   );

@@ -191,7 +191,7 @@ const WEEKLY_CODES = new Set<string>(['WEEKLY_MAX_EXCEEDED', 'AVG_17W_EXCEEDED',
 export function restoreSummary(stored: Record<string, unknown>, live: PeriodSummary, balanceStart: number, balanceEnd: number): PeriodSummary {
   const out: PeriodSummary = { ...live, balanceStartMinutes: balanceStart, balanceEndMinutes: balanceEnd };
   // nothing was settled then: overtime was reported and stayed in the account
-  for (const k of ['settlement', 'bookings', 'allInOvertime'] as const) delete out[k];
+  for (const k of ['settlement', 'bookings', 'allInOvertime', 'holidayPaidMinutes'] as const) delete out[k];
   for (const k of TOTALS) if (typeof stored[k] === 'number') out[k] = stored[k];
   if (stored.absenceDays) out.absenceDays = { ...live.absenceDays, ...(stored.absenceDays as PeriodSummary['absenceDays']) };
   if (stored.byProject) out.byProject = stored.byProject as PeriodSummary['byProject'];
@@ -201,7 +201,7 @@ export function restoreSummary(stored: Record<string, unknown>, live: PeriodSumm
     out.violations = (stored.violations as Violation[]).map((v) => live.violations.find((l) => l.code === v.code && l.date === v.date && l.message === v.message) ?? { ...v, legalRef: v.legalRef ?? refs.get(v.code) ?? 'AZG/ARG' });
   }
   const days = new Map(((stored.days as CompactDay[] | undefined) ?? []).map((d) => [d.date, d]));
-  out.days = live.days.map((d) => {
+  out.days = live.days.map(({ holidayPaidMinutes: _, ...d }) => {
     const s = days.get(d.date);
     const violations = Array.isArray(stored.violations) ? out.violations.filter((v) => v.date === d.date && !WEEKLY_CODES.has(v.code)) : d.violations;
     if (!s) return { ...d, violations };
@@ -214,6 +214,7 @@ const COMPARED: Array<[keyof PeriodSummary & string, string, 'min' | 'days']> = 
   ['targetMinutes', 'Soll', 'min'],
   ['workedMinutes', 'Ist', 'min'],
   ['creditMinutes', 'Gutschriften', 'min'],
+  ['holidayPaidMinutes', 'Feiertagsarbeit, ausbezahlt', 'min'],
   ['overtimeMinutes', 'Überstunden', 'min'],
   ['mehrarbeitMinutes', 'Mehrarbeit', 'min'],
 ];
@@ -224,7 +225,7 @@ export function snapshotDifferences(kept: PeriodSummary, live: PeriodSummary): S
   const add = (field: string, label: string, unit: 'min' | 'days', stored: number, recalculated: number) => {
     if (stored !== recalculated) out.push({ field, label, unit, stored, recalculated });
   };
-  for (const [k, label, unit] of COMPARED) add(k, label, unit, kept[k] as number, live[k] as number);
+  for (const [k, label, unit] of COMPARED) add(k, label, unit, (kept[k] as number | undefined) ?? 0, (live[k] as number | undefined) ?? 0);
   add('vacation', 'Urlaub', 'days', kept.absenceDays.vacation, live.absenceDays.vacation);
   add('sick', 'Krankenstand', 'days', kept.absenceDays.sick, live.absenceDays.sick);
   add('balanceChange', 'Saldo-Veränderung im Monat', 'min', kept.balanceEndMinutes - kept.balanceStartMinutes, live.balanceEndMinutes - live.balanceStartMinutes);

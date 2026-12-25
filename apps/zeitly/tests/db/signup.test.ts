@@ -290,7 +290,7 @@ describe('operator', () => {
     const longer = await op({ action: 'extend', slug: org.slug, days: 14 });
     expect(Math.round((new Date(longer.body.trialEndsAt).getTime() - Date.now()) / 86_400_000)).toBe(14);
     expect((await op({ action: 'activate', slug: org.slug })).body).toMatchObject({ plan: 'active', trialEndsAt: null });
-    expect((await db.query<any>(`select settings from zt_orgs where id = $1`, [org.id])).rows[0].settings).toEqual({ normalWeeklyMinutes: 2310, overtimeAccount: expect.objectContaining({ overtime: 'pay', extra: 'time' }) }); // AI helpers as for everybody else
+    expect((await db.query<any>(`select settings from zt_orgs where id = $1`, [org.id])).rows[0].settings).toEqual({ normalWeeklyMinutes: 2310, overtimeAccount: expect.objectContaining({ overtime: 'pay', extra: 'time' }), holidayPayFrom: expect.stringMatching(/-01$/) }); // AI helpers as for everybody else
     expect((await op({ action: 'extend', slug: org.slug, days: 14 })).status).toBe(404); // a paying company never gets an end date by accident
   });
 });

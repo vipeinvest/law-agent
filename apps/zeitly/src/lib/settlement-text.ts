@@ -6,7 +6,7 @@ import { fmtH } from './format';
 /** What became of the overtime of a month and what was booked by hand, line by line. German is the default (files, admin pages). */
 export function settlementLines(s: PeriodSummary, t: Translate = de): Array<[string, string]> {
   const x = s.settlement;
-  const out: Array<[string, number, boolean?]> = [];
+  const out: Array<[string, number, boolean?]> = [[t('Arbeit am Feiertag, wird ausbezahlt'), s.holidayPaidMinutes ?? 0]];
   if (x) {
     out.push([t('Überstunden, werden ausbezahlt'), x.paid50 + x.paid100], [t('Mehrarbeit, wird ausbezahlt'), x.paidExtra]);
     out.push([t('Als Zeit am Konto'), x.kept50 + x.kept100 + x.keptExtra], [t('Zuschlag als Zeit'), x.bonus, true]);

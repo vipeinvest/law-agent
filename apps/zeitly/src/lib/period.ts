@@ -3,7 +3,8 @@ import type { ExtraWeek } from '@/domain/extra-hours';
 import type { DbClient } from '@/db/client';
 import { evaluatePeriod } from '@/domain/rules';
 import type { Employment, OrgRules, PeriodSummary } from '@/domain/types';
-import { addDays, monthRange } from '@/domain/time';
+import { holidayMap } from '@/domain/holidays';
+import { addDays, eachDay, monthRange, weekStart } from '@/domain/time';
 import { audit } from './audit';
 import { perPerson } from './batch';
 import { inTx, lockUsers } from './locks';
@@ -13,7 +14,8 @@ import { listPublishedShifts, type ShiftRow } from './repo-v2';
 import { changesSince, frozenEmployment, frozenProjects, monthKey, recordsFingerprint, restoreSummary, snapshotDifferences, type PeriodSnapshot, type PeriodTerms, type SnapshotDifference } from './snapshot';
 import type { AppliedCorrection } from './correction-store';
 import { accountEntries } from './account-entries';
-import { paidOut } from '@/domain/settlement';
+import { contractOn } from '@/domain/contract';
+import { paidOut, paysHoliday } from '@/domain/settlement';
 
 /** Who handed the month in: the employee (= confirmation) or a manager on their behalf; 'unknown' for old rows without a record. */
 export interface Submission {
@@ -236,6 +238,23 @@ export function plannedByDay(shifts: ShiftRow[], absences: AbsenceRow[]): Record
   return planned;
 }
 
+const periodBefore = perPerson(
+  (db, ids: string[], orgId: string, year: number, month: number) => db.query<{ user_id: string; status: PeriodRow['status']; terms: PeriodTerms | null; days: PeriodSummary['days'] | null }>(`select user_id, status, terms, snapshot->'summary'->'days' as days from zt_periods where org_id = $1 and user_id = any($2::uuid[]) and year = $3 and month = $4`, [orgId, ids, year, month]).then((r) => r.rows),
+  (p) => p.user_id,
+);
+/** What the month before does with work on public holidays in the week that both months share; see EvaluateInput. */
+async function holidayPayBefore(db: DbClient, org: OrgRow, user: UserRow, year: number, month: number): Promise<Record<string, number | 'pay' | 'time'> | undefined> {
+  const { from } = monthRange(year, month);
+  if (weekStart(from) === from) return undefined;
+  const all = holidayMap([year - 1, year]);
+  const dates = Array.from(eachDay(weekStart(from), addDays(from, -1))).filter((d) => all.get(d)?.statutory);
+  if (!dates.length) return undefined;
+  const [row] = await periodBefore(db, user.id, org.id, ...prevMonth(year, month));
+  if (row && isFrozenStatus(row.status)) return Object.fromEntries(dates.map((d) => [d, row.days?.find((x) => x.date === d)?.holidayPaidMinutes ?? 0]));
+  const { rules, employment } = row?.terms ?? termsToday(org, user);
+  return Object.fromEntries(dates.map((d) => [d, paysHoliday(rules, employment.holidayRule, contractOn(employment, d).allIn, d) ? 'pay' : 'time']));
+}
+
 /**
  * Calculates a month with the given contract and rules, or with today's when there are none.
  * `until` leaves out bookings from that day on; `requested` counts time off that was asked for as granted.
@@ -245,7 +264,7 @@ export async function evaluateMonth(db: DbClient, org: OrgRow, user: UserRow, ye
   const { from, to } = monthRange(year, month);
   // the average over 17 weeks looks back further than everything else
   const since = addDays(from, opts.average === false ? -14 : -126);
-  const [account, entriesRows, absenceRows, shiftRows] = await Promise.all([accountEntries(db, org.id, user.id, year, month), listEntries(db, org.id, user.id, since, addDays(to, 7)), listAbsences(db, org.id, user.id, since, addDays(to, 7)), listPublishedShifts(db, org.id, addDays(from, -14), addDays(to, 7), user.id)]);
+  const [account, before, entriesRows, absenceRows, shiftRows] = await Promise.all([accountEntries(db, org.id, user.id, year, month), holidayPayBefore(db, org, user, year, month), listEntries(db, org.id, user.id, since, addDays(to, 7)), listAbsences(db, org.id, user.id, since, addDays(to, 7)), listPublishedShifts(db, org.id, addDays(from, -14), addDays(to, 7), user.id)]);
   const plannedMinutes = plannedByDay(shiftRows, absenceRows);
   return evaluatePeriod({
     plannedMinutes,
@@ -258,6 +277,7 @@ export async function evaluateMonth(db: DbClient, org: OrgRow, user: UserRow, ye
     absences: absenceRows.map((a) => toAbsence(opts.requested && a.type === 'time_comp' && a.status === 'requested' ? { ...a, status: 'approved' } : a)),
     balanceStartMinutes,
     extraWeeks: opts.extraWeeks,
+    holidayPayBefore: before,
     ...account,
   });
 }

@@ -31,6 +31,8 @@ export interface DayView {
   breakMinutes: number;
   creditMinutes: number;
   timeCompMinutes: number;
+  /** Work on a public holiday that is paid and so not in the account. */
+  holidayPaidMinutes?: number;
   absenceType?: string;
   absencePortion?: number;
   beforeAccount?: true;
@@ -90,6 +92,7 @@ export function DayList({ days, projects, recordMode, timeZone, locked, lockedMo
                   <div className="text-xs text-muted tabular-nums">
                     {t('Ist {time}', { time: fmtH(d.workedMinutes) })} · {t('Soll {time}', { time: fmtH(d.targetMinutes) })}
                     {d.creditMinutes > 0 && ` · ${t('Gutschrift {time}', { time: fmtH(d.creditMinutes) })}`}
+                    {!!d.holidayPaidMinutes && ` · ${t('Ausbezahlt {time}', { time: fmtH(d.holidayPaidMinutes) })}`}
                     {d.timeCompMinutes > 0 && ` · ${t('ZA {time}', { time: fmtH(d.timeCompMinutes) })}`}
                     {d.breakMinutes > 0 && ` · ${t('Pause {time}', { time: t('{n} min', { n: d.breakMinutes }) })}`}
                   </div>

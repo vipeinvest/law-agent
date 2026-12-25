@@ -131,6 +131,9 @@ export function settle({ rules, allIn, own, parts, decision }: SettleInput): Set
 /** The rules if they apply to a month. */
 export const overtimeRulesFor = (rules: { overtimeAccount?: OvertimeRules | null }, year: number, month: number): OvertimeRules | null => (rules.overtimeAccount && `${year}-${pad2(month)}` >= rules.overtimeAccount.from ? rules.overtimeAccount : null);
 
+/** Whether work on a public holiday is paid (§ 9 Abs 5 ARG) or stays in the account as time off (§ 7 Abs 6). */
+export const paysHoliday = (rules: { holidayPayFrom?: string | null }, own: 'pay' | 'time' | null | undefined, allIn: boolean, date: string): boolean => !!rules.holidayPayFrom && date.slice(0, 7) >= rules.holidayPayFrom && (own ?? (allIn ? 'time' : 'pay')) === 'pay';
+
 /**
  * Longest day that is still normal working time by the contract: with a longer weekly rest up to 9 hours, with at most
  * four working days up to 10 (§ 4 AZG).
@@ -138,9 +141,9 @@ export const overtimeRulesFor = (rules: { overtimeAccount?: OvertimeRules | null
 export const agreedDay = (target: number, workDays: number): number => Math.min(target, workDays <= 4 ? 600 : 540);
 
 /** What was settled and booked, to tell whether it changed since somebody confirmed the month. */
-export const accountKey = (s: Pick<PeriodSummary, 'settlement' | 'bookings'>): string => {
+export const accountKey = (s: Pick<PeriodSummary, 'settlement' | 'bookings' | 'holidayPaidMinutes'>): string => {
   const x = s.settlement;
-  return JSON.stringify([x ? [x.paid50, x.paid100, x.paidExtra, x.kept50, x.kept100, x.keptExtra, x.bonus, x.bonusPaid, x.covered] : null, (s.bookings ?? []).map((b) => [b.kind, b.minutes])]);
+  return JSON.stringify([x ? [x.paid50, x.paid100, x.paidExtra, x.kept50, x.kept100, x.keptExtra, x.bonus, x.bonusPaid, x.covered] : null, (s.bookings ?? []).map((b) => [b.kind, b.minutes]), ...(s.holidayPaidMinutes ? [s.holidayPaidMinutes] : [])]);
 };
 
 export const bookedMinutes = (s: Pick<PeriodSummary, 'bookings'>): number => (s.bookings ?? []).reduce((n, b) => n + b.minutes, 0);

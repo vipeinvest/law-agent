@@ -19,6 +19,7 @@ export const DEFAULT_PAYROLL_CODES: Record<string, { code: string; label: string
   night: { code: '1400', label: 'Nachtstunden (Zuschlagsbasis)', unit: 'h' },
   sunday: { code: '1410', label: 'Sonntagsstunden (Zuschlagsbasis)', unit: 'h' },
   holidayWork: { code: '1420', label: 'Feiertagsarbeit (Zuschlagsbasis)', unit: 'h' },
+  holidayPay: { code: '1430', label: 'Feiertagsarbeitsentgelt', unit: 'h' },
   oncall: { code: '1500', label: 'Rufbereitschaft', unit: 'h' },
   vacation: { code: '2000', label: 'Urlaub', unit: 'd' },
   sick: { code: '2100', label: 'Krankenstand', unit: 'd' },
@@ -81,6 +82,7 @@ export function wageValues(s: PeriodSummary, emp: Employment): Record<string, nu
     night: hoursDecimal(s.nightMinutes),
     sunday: hoursDecimal(s.sundayMinutes),
     holidayWork: hoursDecimal(s.holidayMinutes),
+    holidayPay: hoursDecimal(s.holidayPaidMinutes ?? 0),
     oncall: hoursDecimal(s.oncallMinutes),
     ...s.absenceDays,
     holiday: s.holidayDays,
@@ -118,4 +120,5 @@ export const itemRow = (i: PayItem): WageRow => ({ pn: i.pn, name: i.name, month
 /** Travel that counts as work is part of the hours above and must not be paid a second time. */
 export const wageLabel = (key: string, label: string, travelCountsAsWork: boolean) => (key === 'travel' && travelCountsAsWork && !/enthalten/i.test(label) ? `davon ${label} (enthalten)` : label);
 
-export const normalMinutes = (s: PeriodSummary) => Math.max(0, s.workedMinutes - s.overtimeMinutes - s.mehrarbeitMinutes);
+/** Paid work on holidays has a wage type of its own. */
+export const normalMinutes = (s: PeriodSummary) => Math.max(0, s.workedMinutes - s.overtimeMinutes - s.mehrarbeitMinutes - (s.holidayPaidMinutes ?? 0));
