@@ -74,6 +74,9 @@ export async function savePlaces(db: DbClient, s: Session, actor: AuditActor, in
     const names = JSON.stringify(renamed);
     const map = `jsonb_to_recordset($2::jsonb) as r("from" text, "to" text)`;
     if (renamed.length) {
+      const moved = (col: string) => `jsonb_set(${col}, '{location}', to_jsonb(coalesce((select r."to" from ${map} where r."from" = ${col}->>'location'), ${col}->>'location')))`;
+      // what people were asked is still about the same shift; before the shifts, as whoever swaps takes them in this order
+      await c.query(`update zt_shift_swaps set give = ${moved('give')}, take = ${moved('take')} where org_id = $1 and (give->>'location' in (select r."from" from ${map}) or take->>'location' in (select r."from" from ${map}))`, [s.org.id, names]);
       for (const table of ['zt_tablets', 'zt_shift_templates', 'zt_timers']) await c.query(`update ${table} t set location = r."to" from ${map} where t.org_id = $1 and t.location = r."from"`, [s.org.id, names]);
       await c.query(
         `update zt_shifts t set location = coalesce((select r."to" from ${map} where r."from" = t.location), t.location),
@@ -81,6 +84,7 @@ export async function savePlaces(db: DbClient, s: Session, actor: AuditActor, in
          where t.org_id = $1 and (t.location in (select r."from" from ${map}) or t.published->>'location' in (select r."from" from ${map}))`,
         [s.org.id, names],
       );
+      await c.query(`update zt_shift_offers set offered = ${moved('offered')} where org_id = $1 and offered->>'location' in (select r."from" from ${map})`, [s.org.id, names]);
     }
     await audit(c, actor, s.org.id, 'org.places', 'org', s.org.id, before, places);
     return places;

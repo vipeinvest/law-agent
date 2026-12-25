@@ -18,12 +18,15 @@ export function SwapShift({ shiftId, label, times, lines }: { shiftId: string; /
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** The choice that was refused; the reason stands there, as the list can be long. */
+  const [refused, setRefused] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const start = useRef<HTMLButtonElement>(null);
 
   async function call(what: string, url: string, init?: RequestInit) {
     setBusy(what);
     setError(null);
+    setRefused(null);
     const r = await fetch(url, init).catch(() => null);
     const d = await r?.json().catch(() => null);
     setBusy(null);
@@ -39,7 +42,7 @@ export function SwapShift({ shiftId, label, times, lines }: { shiftId: string; /
   }
   async function ask(o: SwapOption) {
     const d = await call(o.id, '/api/shift-swaps', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ give: shiftId, take: o.id }) });
-    if (!d) return;
+    if (!d) return setRefused(o.id);
     setOpen(false);
     setNote(d.told ? null : t('Die E-Mail an {name} ist nicht hinausgegangen. Die Frage steht aber in der App.', { name: d.name }));
     router.refresh();
@@ -74,7 +77,7 @@ export function SwapShift({ shiftId, label, times, lines }: { shiftId: string; /
       {open && (
         <Sheet title={t('Schicht tauschen')} subtitle={label} onClose={() => setOpen(false)}>
           <p className="text-sm text-muted mb-3">{t('Welche Schicht möchtest du dafür? Die Person bekommt eine E-Mail und entscheidet frei. Bis alles geklärt ist, bleibt jede Schicht, wo sie ist.')}</p>
-          {error && (
+          {error && !refused && (
             <p role="alert" className="text-sm text-red-700 mb-3">
               {error}
             </p>
@@ -90,8 +93,8 @@ export function SwapShift({ shiftId, label, times, lines }: { shiftId: string; /
                   <h3 className="text-sm font-medium first-letter:uppercase">{fmtDateLong(d, t)}</h3>
                   <ul className="divide-y divide-line">
                     {options.filter((o) => o.date === d).map((o) => (
-                      <li key={o.id} className="py-2 flex items-center justify-between gap-3 text-sm" data-testid="swap-option">
-                        <span className="min-w-0 [overflow-wrap:anywhere]">
+                      <li key={o.id} className="py-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-sm" data-testid="swap-option">
+                        <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
                           <span className="tabular-nums font-medium">
                             {o.start}–{o.end}
                           </span>{' '}
@@ -100,6 +103,11 @@ export function SwapShift({ shiftId, label, times, lines }: { shiftId: string; /
                         <button className="btn-secondary btn-sm shrink-0" onClick={() => ask(o)} disabled={busy !== null} aria-label={`${o.name}, ${day(o)}: ${t('Fragen')}`}>
                           {busy === o.id ? <Spinner /> : t('Fragen')}
                         </button>
+                        {refused === o.id && error && (
+                          <p role="alert" className="w-full text-red-700">
+                            {error}
+                          </p>
+                        )}
                       </li>
                     ))}
                   </ul>

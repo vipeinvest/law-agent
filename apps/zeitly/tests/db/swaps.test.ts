@@ -5,6 +5,7 @@ vi.mock('next/headers', () => nextHeadersMock());
 
 import * as shiftsApi from '@/app/api/admin/shifts/route';
 import * as orgApi from '@/app/api/admin/org/route';
+import * as placesApi from '@/app/api/admin/places/route';
 import * as usersApi from '@/app/api/admin/users/route';
 import * as mail from '@/lib/mail';
 import * as swapsApi from '@/app/api/shift-swaps/route';
@@ -318,6 +319,7 @@ describe('between the question and the end', () => {
     expect((await decide(nina, true)).status).toBe(409);
     expect([await owner(own), await owner(thu)]).toEqual([eva, tom]);
     expect(await mails('shift_swap_answer')).toEqual([await email(eva), await email(eva)]); // the yes, and that it is none
+    expect(await mails('shift_swap_decide')).toEqual([await email(nina), await email(nina)]); // also that there is nothing to decide
     const next = await shift(tom, NEXT);
     await settings({ shiftHandover: 'team' });
     await ask(eva, own, next);
@@ -452,6 +454,36 @@ describe('between the question and the end', () => {
     await ask(eva, own, thu);
     expect((await answer(tom, true)).body).toEqual({ state: 'agreed' });
     expect((await wishes(nina))[0].sides[0].hints.join()).toMatch(/das wurde abgelehnt/);
+  });
+
+  it('goes on when a place gets another name', async () => {
+    const places = async (list: string[], known: string[], renamed: object[]) => (await b.as(boss), b.call(placesApi.PATCH, { method: 'PATCH', body: { list, standard: 'office', known, renamed } }));
+    const base = ['office', 'remote', 'field'];
+    expect((await places([...base, 'site:Lager'], base, [])).status).toBe(200);
+    await b.db.query(`update zt_shifts set location = 'site:Lager'`);
+    await ask(eva, own, thu);
+    await answer(tom, true);
+    expect((await places([...base, 'site:Lager Nord'], [...base, 'site:Lager'], [{ from: 'site:Lager', to: 'site:Lager Nord' }])).status).toBe(200);
+    expect((await wishes(nina))[0].sides[0].location).toBe('site:Lager Nord');
+    expect((await decide(nina, true)).status).toBe(200);
+    await b.db.query(`update zt_orgs set settings = settings - 'places'`);
+  });
+
+  it('a change that nobody has published ends nothing, a shift that has begun does', async () => {
+    await ask(eva, own, thu);
+    await answer(tom, true);
+    vi.setSystemTime('2027-02-02T18:00:00Z');
+    const move = (date: string) => post(nina, { action: 'upsert', shift: { id: thu, userId: tom, date, start: '08:00', end: '16:00', breakMinutes: 30, location: 'office' } });
+    expect((await move(TUE)).status).toBe(200);
+    await person(ute, { name: 'Ute Auch' });
+    expect((await last()).status).toBe('agreed');
+    await move(THU);
+    expect(await wishes(nina)).toHaveLength(1);
+    vi.setSystemTime('2027-02-04T02:00:00Z');
+    lastMails.length = 0;
+    await runHousekeeping(b.db);
+    expect((await last()).status).toBe('withdrawn');
+    expect(texts('shift_swap_answer')).toEqual([expect.stringContaining('nicht rechtzeitig freigegeben'), expect.stringContaining('nicht rechtzeitig freigegeben')]);
   });
 
   it('two decisions at the same moment do not get in each other’s way', async () => {

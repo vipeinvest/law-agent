@@ -11,7 +11,7 @@ const DONE = {
   agreed: tk('Danke! Jetzt entscheidet noch eure Führungskraft. Bis dahin bleibt jede Schicht, wo sie ist.'),
   done: tk('Getauscht. Die neue Schicht steht in deinem Dienstplan.'),
   declined: tk('Du hast abgesagt. Danke für die Antwort.'),
-  gone: tk('Dieser Tausch geht nicht mehr. Deine Schicht bleibt bei dir.'),
+  gone: tk('Dieser Tausch geht nicht mehr. Welche Schichten du hast, siehst du unter „Woche“.'),
 };
 
 /** The button that was pressed is gone; whoever uses the keyboard goes on from the answer. */

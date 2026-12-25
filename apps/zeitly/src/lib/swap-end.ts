@@ -7,7 +7,7 @@ import { handoverOf } from './handover-mode';
 import { mailTo } from './mail';
 import type { OrgRow, UserRow } from './org';
 import { shiftVersion, type ShiftRow, type ShiftVersion } from './repo-v2';
-import { ahead, sameVersion, settled } from './roster';
+import { ahead, knownVersion, sameVersion, settled } from './roster';
 import { sameTeam } from './team';
 import { teamRosterOf } from './team-roster';
 
@@ -38,8 +38,12 @@ async function settle(db: DbClient, org: OrgRow): Promise<void> {
   const shifts = (await db.query<ShiftRow>(`select * from zt_shifts where org_id = $1 and id = any($2::uuid[]) and deleted_at is null and user_id is not null`, [org.id, rows.flatMap((w) => [w.give_shift, w.take_shift])])).rows;
   const off = handoverOf(org) === 'off' || teamRosterOf(org) === 'off';
   const person = (id: string) => people.find((u) => u.id === id);
-  const begun = (id: string) => shifts.some((x) => x.id === id && !x.removed && !ahead(x, org));
-  // a change that is not published yet can still be taken back
+  // a change that is not published yet can still be taken back, so what counts is the time people know
+  const begun = (id: string) =>
+    shifts.some((x) => {
+      const k = x.id === id && knownVersion(x);
+      return k && !ahead({ ...x, removed: false, date: k.date, start_time: k.start, end_time: k.end }, org);
+    });
   const other = (id: string, was: ShiftVersion) => {
     const x = shifts.find((k) => k.id === id);
     return !x || (settled(x) && !sameVersion(was, shiftVersion(x)));
@@ -55,10 +59,11 @@ async function settle(db: DbClient, org: OrgRow): Promise<void> {
   const agreed = await end('agreed');
   for (const w of over.filter((k) => agreed.includes(k.id))) {
     const [a, b] = [person(w.user_id), person(w.other_id)];
+    const late = begun(w.give_shift) || begun(w.take_shift);
     for (const [u, name, own] of [[a, b?.name, w.give], [b, a?.name, w.take]] as const) {
       if (!u?.active || !u.email) continue;
       const day = fmtDate(own.date, { weekday: true, year: false });
-      await mailTo(org, u.email, `Kein Tausch: ${day}`, 'Aus dem Tausch wird nichts', `Hallo ${u.name.split(' ')[0]},\n\nder Tausch${name ? ` mit ${name}` : ''} (${day} ${own.start}–${own.end}) geht nicht mehr, weil sich inzwischen etwas geändert hat.\n\nWelche Schichten du hast, siehst du hier: ${env.appUrl}/app/woche?d=${weekStart(own.date)}`, 'shift_swap_answer');
+      await mailTo(org, u.email, `Kein Tausch: ${day}`, 'Aus dem Tausch wird nichts', `Hallo ${u.name.split(' ')[0]},\n\nder Tausch${name ? ` mit ${name}` : ''} (${day} ${own.start}–${own.end}) ${late ? 'wurde nicht rechtzeitig freigegeben und findet nicht statt.' : 'geht nicht mehr, weil sich inzwischen etwas geändert hat.'}\n\nWelche Schichten du hast, siehst du hier: ${env.appUrl}/app/woche?d=${weekStart(own.date)}`, 'shift_swap_answer');
     }
   }
 }

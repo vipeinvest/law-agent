@@ -859,7 +859,7 @@ const dict: Dict = {
   'Fragen': 'Sor',
   'Danke! Jetzt entscheidet noch eure Führungskraft. Bis dahin bleibt jede Schicht, wo sie ist.': 'Teşekkürler! Şimdi kararı yöneticiniz verecek. O zamana kadar vardiyalar olduğu gibi kalır.',
   'Getauscht. Die neue Schicht steht in deinem Dienstplan.': 'Değiştirildi. Yeni vardiya çalışma planında.',
-  'Dieser Tausch geht nicht mehr. Deine Schicht bleibt bei dir.': 'Bu değişim artık mümkün değil. Vardiyan sende kalıyor.',
+  'Dieser Tausch geht nicht mehr. Welche Schichten du hast, siehst du unter „Woche“.': 'Bu değişim artık mümkün değil. Hangi vardiyaların olduğunu “Hafta” altında görebilirsin.',
   'Schicht tauschen?': 'Vardiya değiştirilsin mi?',
   '{name} möchte mit dir tauschen.': '{name} seninle vardiya değiştirmek istiyor.',
   'Du gibst ab:': 'Verdiğin:',

@@ -209,7 +209,7 @@ export async function answerSwap(db: DbClient, s: Session, actor: AuditActor, id
   const asker = await getUser(db, s.org.id, found.user_id);
   if (!asker) throw new ApiError(404, 'Tauschanfrage nicht gefunden.');
   const still = sameTeam(asker, s.user) && (await canSwap(db, s.org, asker));
-  const done = await inTx(db, async (c): Promise<{ state: SwapState; first: boolean; changes?: Change[] }> => {
+  const done = await inTx(db, async (c): Promise<{ state: SwapState; first: boolean; /** a yes that is none any more */ back?: boolean; changes?: Change[] }> => {
     const { now, x } = await locked(c, s, found);
     if (now.status === 'done' || (now.status === 'agreed' && yes)) return { state: now.status, first: false };
     // a yes can be taken back until it is decided
@@ -218,7 +218,7 @@ export async function answerSwap(db: DbClient, s: Session, actor: AuditActor, id
     if (!yes) {
       await setState(c, id, 'declined');
       await audit(c, actor, s.org.id, 'shift.swap_decline', 'shift', x.give.id, null, note);
-      return { state: 'declined', first: true };
+      return { state: 'declined', first: true, back: now.status === 'agreed' };
     }
     const { mine, theirs } = await looked(c, s, x, asker, s.user);
     if (!still || mine.fit === 'no' || theirs.fit === 'no') {
@@ -234,6 +234,7 @@ export async function answerSwap(db: DbClient, s: Session, actor: AuditActor, id
     return { state: 'agreed', first: true };
   });
   if (!done.first) return { state: done.state };
+  if (done.back) await tellOver(db, s, asker, s.user, found);
   for (const x of done.changes ?? []) await tellPlan(db, s, x.sh, x);
   const both = `${asker.name} gibt ab:\n${shiftText(found.give)}\n\n${s.user.name} gibt dafür ab:\n${shiftText(found.take)}`;
   // neither of the two decides, also when one of them stands in for whoever plans
@@ -251,6 +252,12 @@ export async function answerSwap(db: DbClient, s: Session, actor: AuditActor, id
   return { state: done.state };
 }
 
+/** Whoever was asked to decide does not have to any more. */
+async function tellOver(db: DbClient, s: Session, asker: UserRow, other: UserRow, w: SwapRow): Promise<void> {
+  const text = `${s.user.name} möchte doch nicht tauschen. Du musst nichts tun, jede Schicht bleibt, wo sie ist:\n\n${asker.name}:\n${shiftText(w.give)}\n\n${other.name}:\n${shiftText(w.take)}`;
+  for (const m of await leadsOf(db, asker, [asker.id, other.id])) await mailTo(s.org, m.email, `Kein Schichttausch: ${asker.name} und ${other.name}, ${dayOf(w.give)} und ${dayOf(w.take)}`, 'Aus dem Tausch wird nichts', text, 'shift_swap_decide');
+}
+
 /** Either of the two does not want it any more; the one who was asked can only take back a yes. */
 export async function withdrawSwap(db: DbClient, s: Session, actor: AuditActor, id: string): Promise<{ ended: boolean }> {
   const found = await swapOf(db, s.org.id, id);
@@ -264,6 +271,7 @@ export async function withdrawSwap(db: DbClient, s: Session, actor: AuditActor, 
     return now.status;
   });
   const other = was === 'agreed' ? await getUser(db, s.org.id, found.user_id === s.user.id ? found.other_id : found.user_id) : null;
+  if (other) await tellOver(db, s, ...((found.user_id === s.user.id ? [s.user, other] : [other, s.user]) as [UserRow, UserRow]), found);
   if (other?.active && other.email) await mailTo(s.org, other.email, `${s.user.name} tauscht doch nicht: ${dayOf(found.give)} und ${dayOf(found.take)}`, 'Aus dem Tausch wird nichts', `Hallo ${other.name.split(' ')[0]},\n\n${s.user.name} möchte doch nicht tauschen. Deine Schicht bleibt bei dir:\n\n${shiftText(found.user_id === other.id ? found.give : found.take)}\n\n${env.appUrl}/app/woche?d=${weekStart((found.user_id === other.id ? found.give : found.take).date)}`, 'shift_swap_answer');
   return { ended: !!was };
 }

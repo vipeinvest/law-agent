@@ -859,7 +859,7 @@ const dict: Dict = {
   'Fragen': 'Megkérdezem',
   'Danke! Jetzt entscheidet noch eure Führungskraft. Bis dahin bleibt jede Schicht, wo sie ist.': 'Köszönjük! Most még a vezetőtök dönt. Addig minden műszak a helyén marad.',
   'Getauscht. Die neue Schicht steht in deinem Dienstplan.': 'Elcserélve. Az új műszak benne van a beosztásodban.',
-  'Dieser Tausch geht nicht mehr. Deine Schicht bleibt bei dir.': 'Ez a csere már nem lehetséges. A műszakod a tiéd marad.',
+  'Dieser Tausch geht nicht mehr. Welche Schichten du hast, siehst du unter „Woche“.': 'Ez a csere már nem lehetséges. A műszakjaidat a „Hét” alatt látod.',
   'Schicht tauschen?': 'Műszakot cserélsz?',
   '{name} möchte mit dir tauschen.': '{name} cserélni szeretne veled.',
   'Du gibst ab:': 'Ezt adod:',

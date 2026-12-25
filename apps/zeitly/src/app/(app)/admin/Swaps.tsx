@@ -64,7 +64,7 @@ export function Swaps({ wishes }: { wishes: SwapWish[] }) {
           </li>
         ))}
       </ul>
-      <p className="text-xs text-muted mt-2">Die beiden sind sich einig. Bis du entscheidest, bleibt jede Schicht, wo sie ist.</p>
+      {wishes.length > 0 && <p className="text-xs text-muted mt-2">Die beiden sind sich einig. Bis du entscheidest, bleibt jede Schicht, wo sie ist.</p>}
     </Card>
   );
 }

@@ -328,6 +328,8 @@ export interface Change {
 export async function exchange(c: DbClient, s: Session, actor: AuditActor, give: ShiftRow, take: ShiftRow, giver: UserRow, taker: UserRow): Promise<Change[]> {
   const weeks = weekStart(give.date) === weekStart(take.date) ? [give] : [give, take];
   const plans = async () => Promise.all(weeks.map((sh) => knownPlan(c, s.org, sh, [giver.id, taker.id])));
+  // in the order everybody locks them
+  await c.query(`select 1 from zt_shifts where id = any($1::uuid[]) order by id for update`, [[give.id, take.id]]);
   const before = await plans();
   await giveShift(c, s, actor, give, taker, true, 'shift.swap');
   await giveShift(c, s, actor, take, giver, true, 'shift.swap');

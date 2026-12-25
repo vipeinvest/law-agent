@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import clsx from 'clsx';
 import { BadgeCheck, Copy, CopyPlus, Euro, Plus, Printer, Send, Trash2, X } from 'lucide-react';
@@ -116,10 +116,96 @@ function Needs({ all, value, onChange }: { all: Qualification[]; value: string[]
   );
 }
 
+type Editing = Partial<Shift> & { removed?: boolean; /** of a shift without a person */ departmentId?: string | null; /** '' while a new number is typed */ count?: number | ''; /** more days of the week for a new shift */ also?: string[]; /** somebody has chosen what it needs; otherwise it stays as it is, also when it was changed elsewhere */ needsChosen?: boolean };
+
+/** On its own, so that a plan for hundreds of people is not drawn again with every key pressed in a window above it. */
+const PeopleRows = memo(function PeopleRows({ users, days, today, shownDay, shifts, outdated, absences, availability, qualifications, held, totals, costs, edit, add, showWishes }: Pick<Props, 'users' | 'days' | 'today' | 'shifts' | 'outdated' | 'absences' | 'availability' | 'qualifications' | 'held'> & {
+  shownDay: number;
+  totals: Record<string, number>;
+  /** null: not for this person to see */
+  costs: ReturnType<typeof summarizeLaborPlan>['perUser'] | null;
+  edit: (shift: Editing) => void;
+  add: (date: string, userId: string) => void;
+  showWishes: (userId: string) => void;
+}) {
+  const byPerson = new Map<string, Shift[]>();
+  for (const x of shifts) byPerson.set(x.userId, [...(byPerson.get(x.userId) ?? []), x]);
+  return (
+    <>
+      {users.map((u) => (
+        <tr key={u.id}>
+          <td className="[overflow-wrap:anywhere] hyphens-auto">
+            <button className="font-medium text-left hover:underline" onClick={() => showWishes(u.id)} title="Verfügbarkeit ansehen und eintragen">
+              {u.name}
+            </button>
+            <div className="text-xs text-muted">
+              Vertrag {fmtH(u.weeklyMinutes)} {u.targetMode === 'plan' ? '· Soll aus Plan' : ''}{u.youth ? ' · unter 18' : ''}
+            </div>
+          </td>
+          {days.map((d, i) => {
+            const cell = (byPerson.get(u.id) ?? []).filter((s) => s.date === d);
+            const abs = absenceOn(absences, u.id, d);
+            const wishes = availabilityOn(availability[u.id] ?? [], d);
+            const blocked = cell.some((x) => availabilityFor(availability[u.id] ?? [], x).no.length > 0);
+            const old = outdated.filter((s) => s.userId === u.id && s.date === d);
+            return (
+              <td key={d} className={clsx('align-top p-1', d < today && 'bg-gray-50/60', abs && 'bg-sky-50/70', i !== shownDay && 'max-sm:hidden')}>
+                <div className="space-y-1 min-h-[44px]">
+                  {abs && (
+                    <div className={clsx('rounded-lg px-2 py-1 text-xs border', abs.status === 'approved' ? 'bg-sky-100 border-sky-200 text-sky-900' : 'bg-white border-dashed border-sky-300 text-sky-800', cell.length > 0 && abs.status === 'approved' && 'ring-2 ring-red-400')} data-testid="plan-absence" title={cell.length > 0 && abs.status === 'approved' ? 'Schicht trotz genehmigter Abwesenheit geplant' : undefined}>
+                      <span className="font-semibold">{ABSENCE_LABELS[abs.type] ?? abs.type}</span>
+                      {abs.halfDay ? ' (½)' : ''}
+                      {abs.status === 'requested' ? ' · beantragt' : ''}
+                    </div>
+                  )}
+                  {wishes.map((a) => (
+                    <div key={a.id} data-testid="plan-wish" title={availabilityText(a)} className={clsx('rounded-lg px-2 py-0.5 text-xs border border-dashed', a.kind === 'no' ? 'bg-gray-100 border-gray-300 text-gray-700' : 'bg-emerald-50 border-emerald-300 text-emerald-800', a.kind === 'no' && blocked && 'ring-2 ring-amber-400')}>
+                      {a.kind === 'no' ? 'kann nicht' : 'gern'}
+                      {a.start && a.end ? ` ${a.start}–${a.end}` : a.start ? ` ab ${a.start}` : a.end ? ` bis ${a.end}` : ''}
+                    </div>
+                  ))}
+                  {cell.map((s) => (
+                    <button key={s.id} onClick={() => edit(s)} className={clsx('w-full text-left rounded-lg px-2 py-1 text-xs border', s.status === 'published' ? 'bg-brand-soft border-brand/30 text-brand' : 'bg-amber-50 border-amber-200 text-amber-900')}>
+                      <div className="font-semibold tabular-nums">
+                        {s.start}–{s.end}
+                      </div>
+                      <div className="opacity-80">
+                        {placeLabel(s.location)} · {fmtH(net(s))}
+                        {s.changed ? ' · geändert' : ''}
+                        {s.adopted ? ' ✓' : ''}
+                      </div>
+                      {lacking(qualifications, held, u.id, s.needs, s.date).length > 0 && <div className="font-semibold text-red-700 [overflow-wrap:anywhere]" data-testid="plan-lacks">ohne {lacking(qualifications, held, u.id, s.needs, s.date).map((x) => x.name).join(', ')}</div>}
+                    </button>
+                  ))}
+                  {old.map((s) => (
+                    <button key={`old-${s.id}`} onClick={() => edit({ ...s })} disabled={!s.removed} className="w-full text-left rounded-lg px-2 py-1 text-xs border border-dashed border-line text-muted" data-testid="plan-outdated" title="Für die Person sichtbar, bis die Woche veröffentlicht wird">
+                      <div className="tabular-nums line-through">
+                        {s.start}–{s.end}
+                      </div>
+                      <div>{s.removed ? 'entfällt' : 'verschoben'}</div>
+                    </button>
+                  ))}
+                  <button className="w-full rounded-lg border border-dashed border-line text-muted text-xs py-1 max-sm:py-2.5 hover:bg-black/5" onClick={() => add(d, u.id)} aria-label={`Schicht hinzufügen: ${u.name}, ${fmtDate(d, { year: false })}`}>
+                    <Plus className="w-3 h-3 inline" />
+                  </button>
+                </div>
+              </td>
+            );
+          })}
+          <td className={clsx('text-right tabular-nums font-medium', totals[u.id] > u.weeklyMinutes ? 'text-amber-700' : '')}>
+            {fmtH(totals[u.id] ?? 0)}
+            {costs && (totals[u.id] ?? 0) > 0 && <div className="text-xs font-normal text-muted">{costs[u.id]?.cost != null ? fmtEuro(costs[u.id].cost as number) : 'kein Satz'}</div>}
+          </td>
+        </tr>
+      ))}
+    </>
+  );
+});
+
 export function Planner({ monday, days, today, departments, department, users: everybody, shifts, open: allOpen, outdated, drafts, printable, projects, templates, qualifications, held, prevWeekCount, absences, availability, replace, canSeeCost, costs, budgetWeekly, departmentsBudget }: Props) {
   const router = useRouter();
   const places = usePlaces();
-  const [editing, setEditing] = useState<(Partial<Shift> & { removed?: boolean; /** of a shift without a person */ departmentId?: string | null; /** '' while a new number is typed */ count?: number | ''; /** more days of the week for a new shift */ also?: string[]; /** somebody has chosen what it needs; otherwise it stays as it is, also when it was changed elsewhere */ needsChosen?: boolean }) | null>(null);
+  const [editing, setEditing] = useState<Editing | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const said = useRef<HTMLDivElement>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string; more?: Array<{ label: string; run: () => void }> } | null>(null);
@@ -135,11 +221,26 @@ export function Planner({ monday, days, today, departments, department, users: e
   const [ahead, setAhead] = useState<number | null>(null);
   const [newTpl, setNewTpl] = useState<Partial<Template> | null>(null);
   const users = useMemo(() => everybody.filter((u) => !department || u.departmentId === department), [everybody, department]);
-  const open = allOpen.filter((x) => !department || x.departmentId === department);
-  const ofDepartment = (id: string | null) => shifts.filter((x) => !id || everybody.some((u) => u.id === x.userId && u.departmentId === id));
-  const totals = useMemo(() => Object.fromEntries(users.map((u) => [u.id, shifts.filter((s) => s.userId === u.id).reduce((a, s) => a + net(s), 0)])), [users, shifts]);
-  const labor = summarizeLaborPlan(ofDepartment(department), costs, department ? departments.find((d) => d.id === department)?.weeklyBudget : (budgetWeekly ?? departmentsBudget));
-  const toFill = openShiftCost(open, everybody, costs);
+  const open = useMemo(() => allOpen.filter((x) => !department || x.departmentId === department), [allOpen, department]);
+  const totals = useMemo(() => {
+    const out: Record<string, number> = Object.fromEntries(users.map((u) => [u.id, 0]));
+    for (const x of shifts) if (x.userId in out) out[x.userId] += net(x);
+    return out;
+  }, [users, shifts]);
+  const { labor, over } = useMemo(() => {
+    const departmentOf = new Map(everybody.map((u) => [u.id, u.departmentId]));
+    const plan = (id: string | null, budget: number | null | undefined) => summarizeLaborPlan(shifts.filter((x) => !id || departmentOf.get(x.userId) === id), costs, budget);
+    return {
+      labor: plan(department, department ? departments.find((d) => d.id === department)?.weeklyBudget : (budgetWeekly ?? departmentsBudget)),
+      over: departments.filter((d) => plan(d.id, d.weeklyBudget).status === 'over').map((d) => d.id),
+    };
+  }, [everybody, shifts, costs, departments, department, budgetWeekly, departmentsBudget]);
+  /** How many work on each day. */
+  const onDuty = useMemo(() => {
+    const shown = new Set(users.map((u) => u.id));
+    return days.map((d) => new Set(shifts.filter((x) => x.date === d && shown.has(x.userId)).map((x) => x.userId)).size);
+  }, [users, shifts, days]);
+  const toFill = useMemo(() => openShiftCost(open, everybody, costs), [open, everybody, costs]);
   const withOpen = labor.budget && toFill.cost ? labor.cost + toFill.cost - labor.budget : 0;
   const contractMinutes = useMemo(() => users.reduce((a, u) => a + u.weeklyMinutes, 0), [users]);
   const [budgetInput, setBudgetInput] = useState<string | null>(null);
@@ -156,10 +257,10 @@ export function Planner({ monday, days, today, departments, department, users: e
   }
 
   /** Opens or closes the window for a shift; what was said before does not belong into it, and its errors not on the page. */
-  function edit(shift: typeof editing) {
+  const edit = useCallback((shift: Editing | null) => {
     setMsg(null);
     setEditing(shift);
-  }
+  }, []);
 
   function editTemplate(template: typeof newTpl) {
     setMsg(null);
@@ -170,7 +271,8 @@ export function Planner({ monday, days, today, departments, department, users: e
   const lacks = editing?.userId ? [editing.date, ...(editing.also ?? [])].filter((d): d is string => !!d).sort().map((d) => lacking(qualifications, held, editing.userId!, editing.needs ?? [], d)).sort((a, b) => b.length - a.length)[0] ?? [] : [];
 
   /** What a new shift starts with. */
-  const fromTemplate = (date: string) => ({ date, start: templates[0]?.start ?? '08:00', end: templates[0]?.end ?? '16:30', breakMinutes: templates[0]?.breakMinutes ?? 30, location: templates[0]?.location ?? places.standard, needs: templates[0]?.needs ?? [] });
+  const fromTemplate = useCallback((date: string) => ({ date, start: templates[0]?.start ?? '08:00', end: templates[0]?.end ?? '16:30', breakMinutes: templates[0]?.breakMinutes ?? 30, location: templates[0]?.location ?? places.standard, needs: templates[0]?.needs ?? [] }), [templates, places.standard]);
+  const add = useCallback((date: string, userId: string) => edit({ ...fromTemplate(date), userId }), [edit, fromTemplate]);
 
   async function post(body: Record<string, unknown>) {
     setBusy(String(body.action));
@@ -358,11 +460,10 @@ export function Planner({ monday, days, today, departments, department, users: e
       {departments.length > 0 && (
         <nav aria-label="Abteilung" className="flex flex-wrap items-center gap-1">
           {[{ id: null, name: 'Alle', weeklyBudget: null }, ...departments].map((d) => {
-            const over = d.id && summarizeLaborPlan(ofDepartment(d.id), costs, d.weeklyBudget).status === 'over';
             return (
               <Link key={d.id ?? 'all'} href={`/admin/dienstplan?w=${monday}${d.id ? `&abt=${d.id}` : ''}`} scroll={false} aria-current={department === d.id ? 'true' : undefined} className={clsx('tab', department === d.id && 'tab-active')}>
                 {d.name}
-                {over && <span className="text-red-700"> · über Budget</span>}
+                {d.id && over.includes(d.id) && <span className="text-red-700"> · über Budget</span>}
               </Link>
             );
           })}
@@ -439,7 +540,7 @@ export function Planner({ monday, days, today, departments, department, users: e
 
       <div role="group" aria-label="Tag" className="grid grid-cols-7 gap-1 sm:hidden">
         {days.map((d, i) => {
-          const planned = users.filter((u) => shifts.some((x) => x.userId === u.id && x.date === d)).length;
+          const planned = onDuty[i];
           const missing = open.filter((x) => x.date === d).length;
           return (
             <button key={d} aria-pressed={i === shownDay} aria-label={`${WEEKDAYS_SHORT[i]} ${fmtDate(d, { year: false })}, ${planned} im Dienst${missing ? `, ${missing} offen` : ''}`} onClick={() => setShownDay(i)} className={clsx('rounded-lg border py-1.5 text-center leading-tight tabular-nums', i === shownDay ? 'bg-brand text-brand-fg border-brand' : 'bg-white border-line', d === today && i !== shownDay && 'text-brand font-semibold')}>
@@ -495,72 +596,7 @@ export function Planner({ monday, days, today, departments, department, users: e
               ))}
               <td className="text-right tabular-nums font-medium">{fmtH(open.reduce((sum, x) => sum + net(x), 0))}</td>
             </tr>
-            {users.map((u) => (
-              <tr key={u.id}>
-                <td className="[overflow-wrap:anywhere] hyphens-auto">
-                  <button className="font-medium text-left hover:underline" onClick={() => setWishesOf(u.id)} title="Verfügbarkeit ansehen und eintragen">
-                    {u.name}
-                  </button>
-                  <div className="text-xs text-muted">
-                    Vertrag {fmtH(u.weeklyMinutes)} {u.targetMode === 'plan' ? '· Soll aus Plan' : ''}{u.youth ? ' · unter 18' : ''}
-                  </div>
-                </td>
-                {days.map((d, i) => {
-                  const cell = shifts.filter((s) => s.userId === u.id && s.date === d);
-                  const abs = absenceOn(absences, u.id, d);
-                  const wishes = availabilityOn(availability[u.id] ?? [], d);
-                  const blocked = cell.some((x) => availabilityFor(availability[u.id] ?? [], x).no.length > 0);
-                  const old = outdated.filter((s) => s.userId === u.id && s.date === d);
-                  return (
-                    <td key={d} className={clsx('align-top p-1', d < today && 'bg-gray-50/60', abs && 'bg-sky-50/70', i !== shownDay && 'max-sm:hidden')}>
-                      <div className="space-y-1 min-h-[44px]">
-                        {abs && (
-                          <div className={clsx('rounded-lg px-2 py-1 text-xs border', abs.status === 'approved' ? 'bg-sky-100 border-sky-200 text-sky-900' : 'bg-white border-dashed border-sky-300 text-sky-800', cell.length > 0 && abs.status === 'approved' && 'ring-2 ring-red-400')} data-testid="plan-absence" title={cell.length > 0 && abs.status === 'approved' ? 'Schicht trotz genehmigter Abwesenheit geplant' : undefined}>
-                            <span className="font-semibold">{ABSENCE_LABELS[abs.type] ?? abs.type}</span>
-                            {abs.halfDay ? ' (½)' : ''}
-                            {abs.status === 'requested' ? ' · beantragt' : ''}
-                          </div>
-                        )}
-                        {wishes.map((a) => (
-                          <div key={a.id} data-testid="plan-wish" title={availabilityText(a)} className={clsx('rounded-lg px-2 py-0.5 text-xs border border-dashed', a.kind === 'no' ? 'bg-gray-100 border-gray-300 text-gray-700' : 'bg-emerald-50 border-emerald-300 text-emerald-800', a.kind === 'no' && blocked && 'ring-2 ring-amber-400')}>
-                            {a.kind === 'no' ? 'kann nicht' : 'gern'}
-                            {a.start && a.end ? ` ${a.start}–${a.end}` : a.start ? ` ab ${a.start}` : a.end ? ` bis ${a.end}` : ''}
-                          </div>
-                        ))}
-                        {cell.map((s) => (
-                          <button key={s.id} onClick={() => edit(s)} className={clsx('w-full text-left rounded-lg px-2 py-1 text-xs border', s.status === 'published' ? 'bg-brand-soft border-brand/30 text-brand' : 'bg-amber-50 border-amber-200 text-amber-900')}>
-                            <div className="font-semibold tabular-nums">
-                              {s.start}–{s.end}
-                            </div>
-                            <div className="opacity-80">
-                              {placeLabel(s.location)} · {fmtH(net(s))}
-                              {s.changed ? ' · geändert' : ''}
-                              {s.adopted ? ' ✓' : ''}
-                            </div>
-                            {lacking(qualifications, held, u.id, s.needs, s.date).length > 0 && <div className="font-semibold text-red-700 [overflow-wrap:anywhere]" data-testid="plan-lacks">ohne {lacking(qualifications, held, u.id, s.needs, s.date).map((x) => x.name).join(', ')}</div>}
-                          </button>
-                        ))}
-                        {old.map((s) => (
-                          <button key={`old-${s.id}`} onClick={() => edit({ ...s })} disabled={!s.removed} className="w-full text-left rounded-lg px-2 py-1 text-xs border border-dashed border-line text-muted" data-testid="plan-outdated" title="Für die Person sichtbar, bis die Woche veröffentlicht wird">
-                            <div className="tabular-nums line-through">
-                              {s.start}–{s.end}
-                            </div>
-                            <div>{s.removed ? 'entfällt' : 'verschoben'}</div>
-                          </button>
-                        ))}
-                        <button className="w-full rounded-lg border border-dashed border-line text-muted text-xs py-1 max-sm:py-2.5 hover:bg-black/5" onClick={() => edit({ ...fromTemplate(d), userId: u.id })} aria-label={`Schicht hinzufügen: ${u.name}, ${fmtDate(d, { year: false })}`}>
-                          <Plus className="w-3 h-3 inline" />
-                        </button>
-                      </div>
-                    </td>
-                  );
-                })}
-                <td className={clsx('text-right tabular-nums font-medium', totals[u.id] > u.weeklyMinutes ? 'text-amber-700' : '')}>
-                  {fmtH(totals[u.id] ?? 0)}
-                  {canSeeCost && (totals[u.id] ?? 0) > 0 && <div className="text-xs font-normal text-muted">{labor.perUser[u.id]?.cost != null ? fmtEuro(labor.perUser[u.id].cost as number) : 'kein Satz'}</div>}
-                </td>
-              </tr>
-            ))}
+            <PeopleRows users={users} days={days} today={today} shownDay={shownDay} shifts={shifts} outdated={outdated} absences={absences} availability={availability} qualifications={qualifications} held={held} totals={totals} costs={canSeeCost ? labor.perUser : null} edit={edit} add={add} showWishes={setWishesOf} />
           </tbody>
         </table>
       </div>

@@ -859,7 +859,7 @@ const dict: Dict = {
   'Fragen': 'Ask',
   'Danke! Jetzt entscheidet noch eure Führungskraft. Bis dahin bleibt jede Schicht, wo sie ist.': 'Thank you! Your manager still has to decide. Until then every shift stays where it is.',
   'Getauscht. Die neue Schicht steht in deinem Dienstplan.': 'Swapped. The new shift is in your roster.',
-  'Dieser Tausch geht nicht mehr. Deine Schicht bleibt bei dir.': 'This swap is no longer possible. Your shift stays yours.',
+  'Dieser Tausch geht nicht mehr. Welche Schichten du hast, siehst du unter „Woche“.': 'This swap is no longer possible. You can see which shifts you have under “Week”.',
   'Schicht tauschen?': 'Swap shift?',
   '{name} möchte mit dir tauschen.': '{name} would like to swap with you.',
   'Du gibst ab:': 'You give:',

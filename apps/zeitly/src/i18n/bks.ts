@@ -859,7 +859,7 @@ const dict: Dict = {
   'Fragen': 'Pitaj',
   'Danke! Jetzt entscheidet noch eure Führungskraft. Bis dahin bleibt jede Schicht, wo sie ist.': 'Hvala! Još odlučuje nadređena osoba. Do tada svaka smjena ostaje gdje jeste.',
   'Getauscht. Die neue Schicht steht in deinem Dienstplan.': 'Zamijenjeno. Nova smjena je u tvom rasporedu.',
-  'Dieser Tausch geht nicht mehr. Deine Schicht bleibt bei dir.': 'Ova zamjena više nije moguća. Tvoja smjena ostaje tvoja.',
+  'Dieser Tausch geht nicht mehr. Welche Schichten du hast, siehst du unter „Woche“.': 'Ova zamjena više nije moguća. Koje smjene imaš, vidiš pod „Sedmica“.',
   'Schicht tauschen?': 'Zamijeniti smjenu?',
   '{name} möchte mit dir tauschen.': '{name} želi zamijeniti smjenu s tobom.',
   'Du gibst ab:': 'Daješ:',

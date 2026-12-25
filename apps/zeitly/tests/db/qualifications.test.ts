@@ -9,6 +9,7 @@ import * as offersApi from '@/app/api/shift-offers/[id]/route';
 import * as handoversApi from '@/app/api/shift-handovers/[id]/route';
 import { getSession } from '@/lib/auth';
 import * as mail from '@/lib/mail';
+import * as team from '@/lib/team';
 import { mailExpiring } from '@/lib/qualification-mails';
 import { expiringSoon } from '@/lib/qualifications';
 import type { Candidate } from '@/lib/replacement';
@@ -124,6 +125,30 @@ describe('the mail before it ends', () => {
     expect(await mailExpiring(b.db)).toEqual({ sent: 0, failed: 2 });
     broken.mockRestore();
     expect(await mailExpiring(b.db)).toEqual({ sent: 2, failed: 0 });
+  });
+
+  it('is not lost when something breaks, and does not come twice for what went out', async () => {
+    await created('Erste Hilfe', [{ userId: eva, validUntil: '2027-03-01' }]);
+    const reached = vi.spyOn(team, 'managersOf').mockRejectedValueOnce(new Error('connection lost'));
+    expect(await mailExpiring(b.db)).toEqual({ sent: 0, failed: 1 });
+    expect(await mailExpiring(b.db)).toEqual({ sent: 2, failed: 0 });
+    reached.mockRestore();
+    const next = await created('Kran', [{ userId: eva, validUntil: '2027-03-02' }]);
+    const broken = vi.spyOn(mail, 'mailTo').mockResolvedValue(false);
+    await mailExpiring(b.db);
+    broken.mockRestore();
+    lastMails.length = 0;
+    expect(await mailExpiring(b.db)).toEqual({ sent: 2, failed: 0 });
+    expect(lastMails.map((m) => m.text).join()).not.toContain('Erste Hilfe');
+    expect(next).toBeTruthy();
+  });
+
+  it('does not go to whoever has left by then', async () => {
+    await created('Erste Hilfe', [{ userId: eva, validUntil: '2027-03-01' }]);
+    const before = (await b.db.query<{ e: object }>(`select employment as e from zt_users where id = $1`, [eva])).rows[0].e;
+    await b.db.query(`update zt_users set employment = employment || '{"endDate":"2027-02-20"}' where id = $1`, [eva]);
+    expect(await mailExpiring(b.db)).toEqual({ sent: 0, failed: 0 });
+    await b.db.query(`update zt_users set employment = $2 where id = $1`, [eva, JSON.stringify(before)]);
   });
 });
 

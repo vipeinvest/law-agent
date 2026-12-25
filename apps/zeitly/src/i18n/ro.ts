@@ -859,7 +859,7 @@ const dict: Dict = {
   'Fragen': 'Întreabă',
   'Danke! Jetzt entscheidet noch eure Führungskraft. Bis dahin bleibt jede Schicht, wo sie ist.': 'Mulțumim! Acum mai decide superiorul vostru. Până atunci fiecare tură rămâne unde este.',
   'Getauscht. Die neue Schicht steht in deinem Dienstplan.': 'Schimbat. Noua tură este în programul tău.',
-  'Dieser Tausch geht nicht mehr. Deine Schicht bleibt bei dir.': 'Acest schimb nu mai este posibil. Tura ta rămâne a ta.',
+  'Dieser Tausch geht nicht mehr. Welche Schichten du hast, siehst du unter „Woche“.': 'Acest schimb nu mai este posibil. Turele tale le vezi la „Săptămână”.',
   'Schicht tauschen?': 'Schimbi tura?',
   '{name} möchte mit dir tauschen.': '{name} vrea să schimbe o tură cu tine.',
   'Du gibst ab:': 'Dai:',
