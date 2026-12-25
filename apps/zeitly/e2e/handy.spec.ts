@@ -1866,6 +1866,29 @@ test('a department and a name narrow the lists of the office', async ({ browser 
   await owner.close();
 });
 
+test('flexitime: the limits of the agreement are set once and shown with the month', async ({ browser }) => {
+  const owner = await ownerContext(browser, { width: 360, height: 740 });
+  const p = await createPerson(browser, `Gitta Gleit ${Date.now() % 1e6}`, { gleitzeit: true, startDate: '2025-12-01', openingBalanceMinutes: -720 });
+  const page = await owner.newPage();
+  await page.goto('/admin/einstellungen');
+  await page.getByLabel('Gleitzeitperiode').selectOption('1');
+  await page.getByLabel('Gleitzeit: Guthaben übertragbar bis (h)').fill('viel');
+  await page.getByRole('button', { name: 'Regeln speichern' }).click();
+  await expect(page.getByText(/^Nicht gespeichert: .*Guthaben/)).toBeVisible();
+  await page.getByLabel('Gleitzeit: Guthaben übertragbar bis (h)').fill('');
+  await page.getByLabel('Gleitzeit: Zeitschuld übertragbar bis (h)').fill('10,5');
+  await page.getByRole('button', { name: 'Regeln speichern' }).click();
+  await expect(page.getByText('Gespeichert.')).toBeVisible();
+  await page.reload();
+  await expect(page.getByLabel('Gleitzeit: Zeitschuld übertragbar bis (h)')).toHaveValue('10,5');
+  await page.goto(`/admin/mitarbeiter/${p.id}?m=2026-02`);
+  await expect(page.getByText('Gleitzeitperiode bis 28.2.2026: übertragbar sind höchstens 10:30 h Zeitschuld.')).toBeVisible();
+  await expect(page.getByText('Ende der Gleitzeitperiode: Zeitschuld 12:00 h, übertragbar sind 10:30 h.').first()).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  expect((await owner.request.patch('/api/admin/org', { data: { rules: { flexPeriodMonths: 12, flexCreditMinutes: null, flexDebtMinutes: null } } })).status()).toBe(200);
+  await owner.close();
+});
+
 async function readText(bytes: Buffer): Promise<{ pages: string[] }> {
   const { extractText } = await import('unpdf');
   return { pages: (await extractText(new Uint8Array(bytes), { mergePages: false })).text };

@@ -138,6 +138,8 @@ export const MESSAGES: string[] = [
   'Rufbereitschaft an {n} Tagen im Monat, erlaubt sind {max}.',
   'Rufbereitschaft an {n} Tagen in drei Monaten, erlaubt sind {max}.',
   'Rufbereitschaft in {n} Wochenruhen des Monats, erlaubt sind 2.',
+  'Ende der Gleitzeitperiode: Guthaben {time} h, übertragbar sind {max} h.',
+  'Ende der Gleitzeitperiode: Zeitschuld {time} h, übertragbar sind {max} h.',
   'Plausibilität',
   'Pause fällig: nach 6 Stunden sind mindestens {n} Minuten Ruhepause vorgesehen (AZG § 11).',
   'Du bist über der Normalarbeitszeit ({time} h) – ab jetzt zählen Überstunden.',

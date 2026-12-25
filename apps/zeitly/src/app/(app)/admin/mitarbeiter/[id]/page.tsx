@@ -8,9 +8,10 @@ import { clockBlocksMonth } from '@/lib/periods';
 import { evaluateUserMonth, prevMonth } from '@/lib/period';
 import { canCountersign, countersignedAt, needsCountersign } from '@/lib/countersign';
 import { submittedLabel } from '@/lib/export/common';
-import { userEmployment } from '@/lib/org';
+import { orgRules, userEmployment } from '@/lib/org';
 import { toISODate } from '@/domain/time';
-import { careLeaveText, fmtDate, fmtDateTime, fmtH, fmtMonth, PERIOD_LABELS } from '@/lib/format';
+import { flexLimits } from '@/domain/flex';
+import { careLeaveText, flexText, fmtDate, fmtDateTime, fmtH, fmtMonth, PERIOD_LABELS } from '@/lib/format';
 import { Badge, Card, PageHeader, SeverityBadge, Stat } from '@/components/ui';
 import { CorrectionList } from '@/components/CorrectionList';
 import { DayList } from '@/components/DayList';
@@ -53,6 +54,7 @@ export default async function EmployeeDetail({ params, searchParams }: { params:
   const month = Number(m.slice(5, 7));
   const evaluated = await evaluateUserMonth(db, s.org, user, year, month);
   const { summary, period, projects } = evaluated;
+  const flex = flexLimits(orgRules(evaluated.org), evaluated.employment, year, month);
   const clock = await getTimer(db, user.id);
   const emp = userEmployment(user, rules);
   const [py, pm] = prevMonth(year, month);
@@ -169,6 +171,7 @@ export default async function EmployeeDetail({ params, searchParams }: { params:
             <Stat label="Saldo Monatsende" value={fmtH(summary.balanceEndMinutes, true)} hint={`Start ${fmtH(summary.balanceStartMinutes, true)}${summary.balanceCorrectionMinutes ? ` · davon Korrektur Vormonate ${fmtH(summary.balanceCorrectionMinutes, true)}` : ''}`} tone={summary.balanceEndMinutes < 0 ? 'bad' : 'good'} />
             <Stat label="Überstunden" value={fmtH(summary.overtimeMinutes)} hint={summary.mehrarbeitMinutes ? `Mehrarbeit ${fmtH(summary.mehrarbeitMinutes)}` : undefined} />
           </div>
+          {flex && <p className="text-sm text-muted">{flexText(flex)}</p>}
           {leaving && (
             <Card title={`Austritt am ${fmtDate(leaving.endDate)}`}>
               <LeavingFigures l={leaving} />

@@ -27,6 +27,7 @@ import type {
   Violation,
   WeekResult,
 } from './types';
+import { flexLimits } from './flex';
 import { contractOn } from './contract';
 import { holidayMap, yearsInRange, type Holiday } from './holidays';
 import { ABSENCE_TYPES, absencesOf, balanceOf, dailyTargetMinutes, expandAbsences, isEmployed, workdayOf } from './workday';
@@ -565,9 +566,17 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary {
     for (const [k, m] of Object.entries(d.locations)) byLocation[k as EntryLocation] = (byLocation[k as EntryLocation] ?? 0) + (m ?? 0);
   }
 
-  const violations = [...days.flatMap((d) => d.violations), ...monthWeeks.flatMap((w) => w.violations.filter((x) => compareISODate(x.date, from) >= 0 && compareISODate(x.date, to) <= 0))].sort((a, b) => compareISODate(a.date, b.date));
-
   const balanceEndMinutes = input.balanceStartMinutes + sum(balanceOf);
+
+  // ---- flexitime: what the period may hand on, told once its last day is over
+  const flex = to < today ? flexLimits(rules, emp, year, month) : null;
+  if (flex?.end === to) {
+    const carry = (message: string) => days[days.length - 1].violations.push(v('FLEX_CARRY', 'warn', to, message, 'AZG § 4b Abs 3'));
+    if (flex.credit !== null && balanceEndMinutes > flex.credit) carry(`Ende der Gleitzeitperiode: Guthaben ${formatMinutes(balanceEndMinutes)} h, übertragbar sind ${formatMinutes(flex.credit)} h.`);
+    if (flex.debt !== null && -balanceEndMinutes > flex.debt) carry(`Ende der Gleitzeitperiode: Zeitschuld ${formatMinutes(-balanceEndMinutes)} h, übertragbar sind ${formatMinutes(flex.debt)} h.`);
+  }
+
+  const violations = [...days.flatMap((d) => d.violations), ...monthWeeks.flatMap((w) => w.violations.filter((x) => compareISODate(x.date, from) >= 0 && compareISODate(x.date, to) <= 0))].sort((a, b) => compareISODate(a.date, b.date));
 
   return {
     userId,

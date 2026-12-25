@@ -3,6 +3,7 @@
  * dates follow the language `t`. German is the default, so admin pages, exports and mails need not pass anything.
  * Names of months and days come from the dictionary and not from Intl: server and browser know different spellings.
  */
+import type { FlexLimits } from '@/domain/flex';
 import type { Availability } from '@/domain/availability';
 import { formatMinutes, pad2, toLocalTime, zonedParts } from '@/domain/time';
 import { de, tk, type Translate } from '@/i18n/core';
@@ -89,6 +90,14 @@ export const ofDays = (n: number, t: Translate = de) => (n === 1 || n === 0.5 ? 
 export function careLeaveText(c: { from: string; days: number; week: number }, t: Translate = de): string {
   const used = t('Pflegefreistellung im Arbeitsjahr ab {date}: {days} {total}.', { date: fmtDate(c.from), days: fmtNumber(c.days), total: ofDays(c.week, t) });
   return c.days < c.week ? used : `${used} ${t('Eine weitere Woche gibt es nur, wenn ein Kind unter 12 Jahren neuerlich krank wird (§ 16 UrlG).')}`;
+}
+
+/** "Gleitzeitperiode bis 31.12.2026: übertragbar sind höchstens 40:00 h Guthaben." */
+export function flexText(f: FlexLimits, t: Translate = de): string {
+  const date = fmtDate(f.end);
+  if (f.debt === null) return t('Gleitzeitperiode bis {date}: übertragbar sind höchstens {credit} Guthaben.', { date, credit: fmtH(f.credit!) });
+  if (f.credit === null) return t('Gleitzeitperiode bis {date}: übertragbar sind höchstens {debt} Zeitschuld.', { date, debt: fmtH(f.debt) });
+  return t('Gleitzeitperiode bis {date}: übertragbar sind höchstens {credit} Guthaben und {debt} Zeitschuld.', { date, credit: fmtH(f.credit), debt: fmtH(f.debt) });
 }
 
 export const ABSENCE_LABELS: Record<string, string> = {

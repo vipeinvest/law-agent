@@ -24,6 +24,10 @@ type HourKey = keyof typeof HOUR_FIELDS;
 const HOUR_KEYS = Object.keys(HOUR_FIELDS) as HourKey[];
 const hourTexts = (r: OrgRules) => Object.fromEntries(HOUR_KEYS.map((k) => [k, formatHoursInput(r[k])])) as Record<HourKey, string>;
 
+/** Empty: not limited. */
+const limitText = (minutes: number | null) => (minutes === null ? '' : formatHoursInput(minutes));
+const FLEX_FIELDS = { flexCreditMinutes: { id: 'r-fc', label: 'Gleitzeit: Guthaben übertragbar bis (h)' }, flexDebtMinutes: { id: 'r-fd', label: 'Gleitzeit: Zeitschuld übertragbar bis (h)' } } as const;
+
 type Codes = Record<string, { code: string; label: string; unit: 'h' | 'd' }>;
 
 export function SettingsForm({ org, rules, theme, codes, defaultCodes, loginUrl }: { org: { name: string; legalName: string; address: string; uidNumber: string; contactEmail: string; payrollEmail: string; timeZone: string; slug: string }; rules: OrgRules; theme: OrgTheme; codes: Codes; defaultCodes: Codes; loginUrl: string }) {
@@ -35,6 +39,7 @@ export function SettingsForm({ org, rules, theme, codes, defaultCodes, loginUrl 
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [hours, setHours] = useState(() => hourTexts(rules));
+  const [flex, setFlex] = useState({ flexCreditMinutes: limitText(rules.flexCreditMinutes), flexDebtMinutes: limitText(rules.flexDebtMinutes) });
 
   function hourField(k: HourKey) {
     const f = HOUR_FIELDS[k];
@@ -56,8 +61,17 @@ export function SettingsForm({ org, rules, theme, codes, defaultCodes, loginUrl 
       }
       next[k] = minutes;
     }
+    for (const k of ['flexCreditMinutes', 'flexDebtMinutes'] as const) {
+      const minutes = flex[k].trim() ? parseHours(flex[k]) : null;
+      if ((flex[k].trim() && minutes === null) || (minutes !== null && (minutes < 0 || minutes > 60_000))) {
+        document.getElementById(FLEX_FIELDS[k].id)?.focus();
+        return setMsg({ ok: false, text: `Nicht gespeichert: Bitte bei „${FLEX_FIELDS[k].label}“ Stunden bis 1000 angeben oder das Feld leer lassen.` });
+      }
+      next[k] = minutes;
+    }
     setR(next);
     setHours(hourTexts(next));
+    setFlex({ flexCreditMinutes: limitText(next.flexCreditMinutes), flexDebtMinutes: limitText(next.flexDebtMinutes) });
     await save('rules', { rules: next });
   }
 
@@ -138,6 +152,19 @@ export function SettingsForm({ org, rules, theme, codes, defaultCodes, loginUrl 
           {hourField('maxWeeklyMinutes')}
           {hourField('minDailyRestMinutes')}
           {hourField('breakAfterMinutes')}
+          <Field label="Gleitzeitperiode" htmlFor="r-fp" hint="Laut Gleitzeitvereinbarung, gerechnet ab Jänner (AZG § 4b)">
+            <select id="r-fp" className="input" value={r.flexPeriodMonths} onChange={(e) => setR({ ...r, flexPeriodMonths: Number(e.target.value) as OrgRules['flexPeriodMonths'] })}>
+              <option value={1}>Monat</option>
+              <option value={3}>Vierteljahr</option>
+              <option value={6}>Halbjahr</option>
+              <option value={12}>Kalenderjahr</option>
+            </select>
+          </Field>
+          {(['flexCreditMinutes', 'flexDebtMinutes'] as const).map((k) => (
+            <Field key={k} label={FLEX_FIELDS[k].label} htmlFor={FLEX_FIELDS[k].id} hint="Leer = nicht prüfen. Darüber warnt Fairhours am Ende der Periode.">
+              <HoursInput id={FLEX_FIELDS[k].id} value={flex[k]} onChange={(text) => setFlex({ ...flex, [k]: text })} />
+            </Field>
+          ))}
           <Field label="Mindestpause (min)" htmlFor="r-bm" hint="AZG § 11: 30 min">
             <input id="r-bm" type="number" className="input" value={r.minBreakMinutes} onChange={(e) => setR({ ...r, minBreakMinutes: Number(e.target.value) })} />
           </Field>

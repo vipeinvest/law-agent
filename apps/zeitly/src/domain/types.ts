@@ -65,6 +65,11 @@ export interface OrgRules {
   travelCountsAsWork: boolean;
   /** Der Kollektivvertrag erlaubt Rufbereitschaft an 30 Tagen in drei Monaten statt an 10 Tagen im Monat (AZG § 20a Abs 1). */
   oncallByQuarter: boolean;
+  /** Gleitzeitperiode in Monaten ab Jänner (AZG § 4b Abs 3). */
+  flexPeriodMonths: 1 | 3 | 6 | 12;
+  /** Höchstes Guthaben und höchste Zeitschuld, die in die nächste Periode übertragen werden; null = nicht geprüft. */
+  flexCreditMinutes: number | null;
+  flexDebtMinutes: number | null;
   /** Zusätzliche betriebliche Feiertage/Halbtage, MM-DD → Faktor (1 = frei, 0.5 = halber Tag). */
   extraHolidays: Record<string, number>;
   /** Standard-Arbeitstage ISO (1 = Mo … 7 = So). */
@@ -95,6 +100,9 @@ export const DEFAULT_RULES: OrgRules = {
   autoBreakDeduction: false,
   travelCountsAsWork: true,
   oncallByQuarter: false,
+  flexPeriodMonths: 12,
+  flexCreditMinutes: null,
+  flexDebtMinutes: null,
   extraHolidays: { '12-24': 0.5, '12-31': 0.5 },
   defaultWorkDays: [1, 2, 3, 4, 5],
   firstYearVacation: 'full',
@@ -204,6 +212,7 @@ export type ViolationCode =
   | 'WEEKEND_REST_SHORT'
   | 'ONCALL_DAYS'
   | 'ONCALL_REST'
+  | 'FLEX_CARRY'
   | 'SUNDAY_WORK'
   | 'HOLIDAY_WORK'
   | 'NIGHT_WORK'
