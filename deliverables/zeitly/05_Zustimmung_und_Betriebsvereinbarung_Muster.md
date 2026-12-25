@@ -1,11 +1,11 @@
-# Elektronische Zeiterfassung „Zeitly" – Muster für Einzelzustimmung und Betriebsvereinbarung
+# Elektronische Zeiterfassung „Fairhours" – Muster für Einzelzustimmung und Betriebsvereinbarung
 
 Dieses Dokument enthält zwei Muster:
 
 - **Teil (a): Einzelzustimmung** des Arbeitnehmers nach § 10 AVRAG – für Betriebe **ohne Betriebsrat** (z. B. STEINERfood GmbH).
-- **Teil (b): Betriebsvereinbarung** nach § 96 Abs 1 Z 3 bzw. § 96a Abs 1 Z 1 ArbVG – für Betriebe **mit Betriebsrat** (Vorlage für künftige Zeitly-Kunden).
+- **Teil (b): Betriebsvereinbarung** nach § 96 Abs 1 Z 3 bzw. § 96a Abs 1 Z 1 ArbVG – für Betriebe **mit Betriebsrat** (Vorlage für künftige Fairhours-Kunden).
 
-**Rechtlicher Hintergrund in Kürze:** Eine elektronische Zeiterfassung, die personenbezogene Arbeitszeitdaten speichert und auswertet, ist eine Kontrollmaßnahme bzw. ein System zur automationsunterstützten Verarbeitung von Arbeitnehmerdaten. Berührt sie die Menschenwürde, ist sie nach § 96 Abs 1 Z 3 ArbVG nur mit Zustimmung des Betriebsrats (zwingende Betriebsvereinbarung, nicht durch Schlichtungsstelle ersetzbar) zulässig; geht sie über die Erfüllung gesetzlicher Pflichten hinaus, greift § 96a Abs 1 Z 1 ArbVG (ersetzbar durch Schlichtungsstelle). Ob die reine Arbeitszeiterfassung ohne Standort- und Verhaltensdaten die Menschenwürde „berührt", wird unterschiedlich beurteilt; da Zeitly auch Auswertungen (Salden, Projektzuordnung, Arbeitsort-Kategorie, Audit-Log) ermöglicht, wird hier vorsorglich der strengere Maßstab angelegt (bitte vor Einsatz prüfen). Ohne Betriebsrat tritt an die Stelle der Betriebsvereinbarung die Zustimmung des einzelnen Arbeitnehmers (§ 10 Abs 1 AVRAG). Die gesetzliche Aufzeichnungspflicht nach § 26 AZG besteht unabhängig davon.
+**Rechtlicher Hintergrund in Kürze:** Eine elektronische Zeiterfassung, die personenbezogene Arbeitszeitdaten speichert und auswertet, ist eine Kontrollmaßnahme bzw. ein System zur automationsunterstützten Verarbeitung von Arbeitnehmerdaten. Berührt sie die Menschenwürde, ist sie nach § 96 Abs 1 Z 3 ArbVG nur mit Zustimmung des Betriebsrats (zwingende Betriebsvereinbarung, nicht durch Schlichtungsstelle ersetzbar) zulässig; geht sie über die Erfüllung gesetzlicher Pflichten hinaus, greift § 96a Abs 1 Z 1 ArbVG (ersetzbar durch Schlichtungsstelle). Ob die reine Arbeitszeiterfassung ohne Standort- und Verhaltensdaten die Menschenwürde „berührt", wird unterschiedlich beurteilt; da Fairhours auch Auswertungen (Salden, Projektzuordnung, Arbeitsort-Kategorie, Audit-Log) ermöglicht, wird hier vorsorglich der strengere Maßstab angelegt (bitte vor Einsatz prüfen). Ohne Betriebsrat tritt an die Stelle der Betriebsvereinbarung die Zustimmung des einzelnen Arbeitnehmers (§ 10 Abs 1 AVRAG). Die gesetzliche Aufzeichnungspflicht nach § 26 AZG besteht unabhängig davon.
 
 ---
 
@@ -16,13 +16,13 @@ Dieses Dokument enthält zwei Muster:
 
 ### 1. Gegenstand
 
-Der Arbeitgeber setzt zur Aufzeichnung der Arbeitszeit die Web-Anwendung **Zeitly** (Betreiber: MALELU AI – Peter Vitzthum, Salzburg, als Auftragsverarbeiter) ein. Die Anwendung ersetzt die bisherige Aufzeichnung [in Papierform / in Excel].
+Der Arbeitgeber setzt zur Aufzeichnung der Arbeitszeit die Web-Anwendung **Fairhours** (Betreiber: MALELU AI – Peter Vitzthum, Salzburg, als Auftragsverarbeiter) ein. Die Anwendung ersetzt die bisherige Aufzeichnung [in Papierform / in Excel].
 
 ### 2. Umfang der Erfassung
 
-Erfasst werden je Arbeitstag: Beginn und Ende der Arbeitszeit, Pausen, Dauer, Art der Zeit (Arbeit, Reisezeit, Rufbereitschaft), Arbeitsort-Kategorie (Büro, Telearbeit, Außendienst), Projekt-/Kostenstellenzuordnung, freiwillige Notizen sowie Abwesenheiten (Urlaub, Zeitausgleich, Krankenstand ohne Diagnose, Pflegefreistellung, Sonderurlaub, Fortbildung, unbezahlt). Die Eingabe erfolgt durch mich selbst; Vorgesetzte können Korrekturen vornehmen, die protokolliert und für mich sichtbar sind.
+Erfasst werden je Arbeitstag: Beginn und Ende der Arbeitszeit, Pausen, Dauer, Art der Zeit (Arbeit, Reisezeit, Rufbereitschaft), Arbeitsort (Büro, Telearbeit, Außendienst oder ein benannter Ort), Projekt-/Kostenstellenzuordnung, freiwillige Notizen sowie Abwesenheiten (Urlaub, Zeitausgleich, Krankenstand ohne Diagnose, Pflegefreistellung, Sonderurlaub, Fortbildung, unbezahlt). [Falls verwendet: Dienstplan mit Verfügbarkeiten und Anfragen zum Einspringen, Mitteilungen mit Lesebestätigung, Lohnzettel und Dokumente mit Zeitpunkt des ersten Öffnens, Stempeln am gemeinsamen Tablet mit PIN, Personalfragebogen.] Die Eingabe erfolgt durch mich selbst; Vorgesetzte können Korrekturen vornehmen. Sie werden protokolliert; wer wann was geändert hat, steht in meiner Datenauskunft.
 
-**Nicht erfasst werden:** Standort-/GPS-Daten, Screenshots, Tastatur- oder Mausaktivität, genutzte Programme oder Webseiten, Inhalte meiner Arbeit, Telefonate oder Kamera.
+**Nicht erfasst werden:** Standort-/GPS-Daten, Screenshots, Tastatur- oder Mausaktivität, genutzte Programme oder Webseiten, biometrische Merkmale, Inhalte meiner Arbeit, Telefonate oder Kamerabilder.
 
 ### 3. Zweck und Grenzen der Auswertung
 
@@ -32,19 +32,19 @@ Eine darüber hinausgehende Leistungs- oder Verhaltenskontrolle, insbesondere di
 
 ### 4. Zugriff
 
-Ich sehe meine eigenen Daten vollständig. Zugriff auf meine Daten haben nur: meine Vorgesetzte / mein Vorgesetzter [Name/Funktion] (Teamdaten), die Geschäftsführung/Administration und die Lohnverrechnung (nur lesen und exportieren). Jeder Zugriff erfolgt über persönliche Konten; Änderungen werden mit Vorher/Nachher-Wert protokolliert.
+Ich sehe meine eigenen Daten vollständig. Zugriff auf meine Daten haben nur: meine Vorgesetzte / mein Vorgesetzter [Name/Funktion] (Teamdaten), die Geschäftsführung/Administration und die Lohnverrechnung (Auswertungen, Exporte, Lohnzettel). Jeder Zugriff erfolgt über persönliche Konten; Änderungen werden mit Vorher/Nachher-Wert protokolliert.
 
 ### 5. Meine Rechte
 
-Ich kann meine Aufzeichnungen jederzeit einsehen und als PDF/CSV exportieren (§ 26 Abs 8 AZG, Art. 15 und 20 DSGVO), Fehler bis zum Monatsabschluss selbst korrigieren und danach die Korrektur bei meiner/meinem Vorgesetzten beantragen. Die Datenschutzinformation nach Art. 13 DSGVO (Stand [Datum]) habe ich erhalten.
+Ich kann meine Aufzeichnungen jederzeit einsehen und herunterladen (PDF, Excel, vollständige Datenauskunft als ZIP) (§ 26 Abs 8 AZG, Art. 15 und 20 DSGVO), Fehler bis zum Monatsabschluss selbst korrigieren und danach in der Anwendung eine Korrektur beantragen. Die Datenschutzinformation nach Art. 13 DSGVO (Stand [Datum]) habe ich erhalten.
 
 ### 6. Speicherdauer
 
-Arbeitszeitaufzeichnungen und Abwesenheiten werden 7 Jahre ab Ende des jeweiligen Kalenderjahres aufbewahrt (§ 132 BAO), Anmeldeprotokolle 90 Tage. Nach meinem Austritt wird mein Konto sofort gesperrt.
+Arbeitszeitaufzeichnungen und Abwesenheiten werden 7 Jahre ab Ende des jeweiligen Kalenderjahres aufbewahrt (§ 132 BAO), Anmeldeprotokolle 90 Tage. Mit meinem Austritt sperrt der Arbeitgeber mein Konto.
 
 ### 7. Zustimmung und Widerruf
 
-**Ich stimme der Einführung und Verwendung der elektronischen Arbeitszeiterfassung Zeitly in dem oben beschriebenen Umfang zu.**
+**Ich stimme der Einführung und Verwendung der elektronischen Arbeitszeiterfassung Fairhours in dem oben beschriebenen Umfang zu.**
 
 Ich kann diese Zustimmung jederzeit schriftlich mit Wirkung für die Zukunft widerrufen. Mir ist bewusst, dass ich auch dann zur Aufzeichnung meiner Arbeitszeit verpflichtet bleibe und der Arbeitgeber für mich auf eine andere, nicht elektronische Form der Aufzeichnung umstellt. Aus dem Widerruf entstehen mir keine weiteren Nachteile. Jede Erweiterung des Erfassungsumfangs oder der Auswertungszwecke bedarf meiner neuerlichen Zustimmung.
 
@@ -57,7 +57,7 @@ Ich kann diese Zustimmung jederzeit schriftlich mit Wirkung für die Zukunft wid
 
 ---
 
-## Teil (b) – Muster-Betriebsvereinbarung „Elektronische Arbeitszeiterfassung Zeitly"
+## Teil (b) – Muster-Betriebsvereinbarung „Elektronische Arbeitszeiterfassung Fairhours"
 
 abgeschlossen zwischen
 
@@ -73,11 +73,11 @@ gemäß **§ 96 Abs 1 Z 3 ArbVG** (Kontrollmaßnahmen, die die Menschenwürde be
 
 (1) Räumlich: der Betrieb [Standort] einschließlich aller Telearbeitsplätze und Außendienstmitarbeiter.
 (2) Persönlich: alle Arbeitnehmerinnen und Arbeitnehmer im Sinne des § 36 ArbVG. [Leitende Angestellte nach § 36 Abs 2 Z 3 ArbVG sind ausgenommen; für sie gilt § 10 AVRAG.]
-(3) Sachlich: Einführung, Betrieb, Änderung und Auswertung des elektronischen Zeiterfassungssystems „Zeitly" des Anbieters MALELU AI – Peter Vitzthum, Salzburg.
+(3) Sachlich: Einführung, Betrieb, Änderung und Auswertung des elektronischen Zeiterfassungssystems „Fairhours" des Anbieters MALELU AI – Peter Vitzthum, Salzburg.
 
 ### § 2 Gegenstand und Zweck
 
-(1) Zeitly dient der Erfassung, Verwaltung und Auswertung von Arbeitszeiten und Abwesenheiten der Arbeitnehmer.
+(1) Fairhours dient der Erfassung, Verwaltung und Auswertung von Arbeitszeiten und Abwesenheiten der Arbeitnehmer.
 (2) Zwecke sind ausschließlich:
    a) die Erfüllung der Aufzeichnungspflicht nach § 26 AZG und § 25 ARG (bitte vor Einsatz prüfen),
    b) die Entgeltabrechnung einschließlich der Ermittlung von Mehr- und Überstunden, Zuschlägen und Zeitguthaben,
@@ -85,13 +85,13 @@ gemäß **§ 96 Abs 1 Z 3 ArbVG** (Kontrollmaßnahmen, die die Menschenwürde be
    d) die Verwaltung von Urlaub, Zeitausgleich und sonstigen Abwesenheiten,
    e) der Nachweis von Telearbeit (§ 2h AVRAG) und die steuerliche Telearbeitspauschale,
    f) die Zuordnung von Arbeitszeiten zu Projekten und Kostenstellen für die betriebliche Kostenrechnung.
-(3) Jede Nutzung des Systems oder seiner Daten für andere Zwecke ist unzulässig. Insbesondere dient Zeitly **nicht** der Leistungs- oder Verhaltenskontrolle über die in Abs 2 genannten gesetzlichen und abrechnungstechnischen Zwecke hinaus.
+(3) Jede Nutzung des Systems oder seiner Daten für andere Zwecke ist unzulässig. Insbesondere dient Fairhours **nicht** der Leistungs- oder Verhaltenskontrolle über die in Abs 2 genannten gesetzlichen und abrechnungstechnischen Zwecke hinaus.
 
 ### § 3 Beschreibung des Systems
 
-(1) Zeitly ist eine Web-Anwendung (Browser/PWA), betrieben vom Anbieter als Auftragsverarbeiter (Art. 28 DSGVO) auf Servern in der EU (Anwendung: Frankfurt/DE; Datenbank: Irland). E-Mail-Versand und Netzwerkschutz erfolgen durch Dienstleister mit Sitz in den USA auf Grundlage des EU-US Data Privacy Framework bzw. Standardvertragsklauseln. Der Auftragsverarbeitungsvertrag samt Liste der Subunternehmer ist Anlage 1 dieser Vereinbarung.
-(2) Die Anmeldung erfolgt mit dienstlicher E-Mail-Adresse und Einmalcode. Es bestehen die Rollen Mitarbeiter (nur eigene Daten), Vorgesetzte (Daten des zugeordneten Teams), Lohnverrechnung (Lesen/Export), Admin und Inhaber.
-(3) Jede Erstellung, Änderung und Löschung von Daten wird mit Benutzer, Zeitpunkt sowie altem und neuem Wert protokolliert (Audit-Log). Arbeitnehmer sehen die Änderungen an ihren eigenen Daten.
+(1) Fairhours ist eine Web-Anwendung (Browser/PWA), betrieben vom Anbieter als Auftragsverarbeiter (Art. 28 DSGVO) auf Servern in der EU (Anwendung: Frankfurt/DE; Datenbank: Irland). E-Mail-Versand und Netzwerkschutz erfolgen durch Dienstleister mit Sitz in den USA auf Grundlage des EU-US Data Privacy Framework bzw. Standardvertragsklauseln. Der Auftragsverarbeitungsvertrag samt Liste der Subunternehmer ist Anlage 1 dieser Vereinbarung.
+(2) Die Anmeldung erfolgt mit dienstlicher E-Mail-Adresse und Einmalcode. Es bestehen die Rollen Mitarbeiter (nur eigene Daten), Vorgesetzte (Daten des zugeordneten Teams), Lohnverrechnung (Auswertungen, Export, Lohnzettel), Admin und Inhaber. Am gemeinsamen Tablet wird mit Name und persönlicher PIN gestempelt.
+(3) Jede Erstellung, Änderung und Löschung von Daten wird mit Benutzer, Zeitpunkt sowie altem und neuem Wert protokolliert (Audit-Log). Wer wann was an ihren Daten geändert hat, sehen Arbeitnehmer in ihrer Datenauskunft.
 
 ### § 4 Umfang der erfassten Daten
 
@@ -101,7 +101,10 @@ gemäß **§ 96 Abs 1 Z 3 ArbVG** (Kontrollmaßnahmen, die die Menschenwürde be
    c) Arbeitszeitbuchungen: Datum, Beginn, Ende, Pausen, Dauer, Art (Arbeit, Reisezeit, Rufbereitschaft), Arbeitsort-Kategorie (Büro, Telearbeit, Außendienst), Projekt/Kostenstelle, freiwillige Notiz;
    d) Abwesenheiten: Urlaub, Zeitausgleich, Krankenstand (nur Tatsache und Dauer, keine Diagnose), Pflegefreistellung, Sonderurlaub, Fortbildung, unbezahlte Freistellung;
    e) Monatsabschluss-Bestätigung (Zeitpunkt, IP-Adresse);
-   f) Anmeldeprotokolle (Zeitpunkt, IP-Adresse, Browser) und technische Protokolle.
+   f) Anmeldeprotokolle (Zeitpunkt, IP-Adresse, Browser) und technische Protokolle;
+   g) [falls verwendet] Dienstplan, Verfügbarkeiten ohne Angabe von Gründen und Anfragen zum Einspringen;
+   h) [falls verwendet] Mitteilungen und Zeitpunkt der Lesebestätigung; Lohnzettel und Dokumente mit Zeitpunkt des ersten Öffnens;
+   i) [falls verwendet] Personalfragebogen samt Unterlagen, Kostensatz je Stunde (nur für Admin und Inhaber sichtbar).
 (2) **Nicht erfasst werden** und dürfen auch künftig ohne Änderung dieser Vereinbarung nicht erfasst werden: Standort- oder Bewegungsdaten (GPS, WLAN, Funkzelle), Screenshots, Tastatur-/Mausaktivität, Nutzung von Programmen oder Webseiten, biometrische Daten, Inhalte der Arbeit, Kamera- oder Mikrofonaufnahmen, Diagnosen.
 (3) Die Arbeitsort-Kategorie dient ausschließlich dem Nachweis der Telearbeit und der steuerlichen Pauschale; eine Prüfung des tatsächlichen Aufenthaltsorts findet nicht statt.
 
@@ -109,7 +112,7 @@ gemäß **§ 96 Abs 1 Z 3 ArbVG** (Kontrollmaßnahmen, die die Menschenwürde be
 
 (1) Die Arbeitnehmer erfassen ihre Arbeitszeiten selbst, grundsätzlich arbeitstäglich, spätestens bis zum [3.] Arbeitstag des Folgemonats. Der Arbeitgeber überträgt damit die Aufzeichnung gemäß § 26 Abs 2 AZG und kontrolliert sie durch den Monatsabschluss.
 (2) [Für Arbeitnehmer mit weitgehend selbstbestimmter Arbeitszeit/Telearbeit (§ 26 Abs 3 AZG): Aufzeichnung nur der Dauer der Tagesarbeitszeit; Beginn/Ende und Pausen entfallen. Betroffene Gruppen: [Aufzählung].]
-(3) Korrekturen können Arbeitnehmer bis zum Monatsabschluss selbst vornehmen; danach nur Vorgesetzte oder Admin mit Begründung im Protokoll. Der Arbeitnehmer wird über jede Fremdkorrektur in der Anwendung informiert.
+(3) Korrekturen können Arbeitnehmer bis zum Monatsabschluss selbst vornehmen; danach beantragen sie eine Korrektur in der Anwendung. Fremdkorrekturen werden protokolliert; [der Arbeitgeber informiert den Arbeitnehmer über jede Fremdkorrektur].
 (4) Am Monatsende bestätigt der Arbeitnehmer die Richtigkeit seiner Aufzeichnungen (Monatsabschluss). Bei Einwänden gegen Fremdkorrekturen kann er den Betriebsrat beiziehen.
 
 ### § 6 Zulässige Auswertungen
@@ -130,13 +133,13 @@ gemäß **§ 96 Abs 1 Z 3 ArbVG** (Kontrollmaßnahmen, die die Menschenwürde be
 
 ### § 8 Verwendung der Daten in personellen Angelegenheiten
 
-(1) Daten aus Zeitly dürfen nur im Rahmen der in § 2 genannten Zwecke verwendet werden. Werden Daten aus Zeitly als Grundlage für eine Ermahnung, Verwarnung, Versetzung oder Beendigung herangezogen, ist dem Arbeitnehmer zuvor Gelegenheit zur Stellungnahme zu geben; der Betriebsrat ist auf Wunsch des Arbeitnehmers beizuziehen.
+(1) Daten aus Fairhours dürfen nur im Rahmen der in § 2 genannten Zwecke verwendet werden. Werden Daten aus Fairhours als Grundlage für eine Ermahnung, Verwarnung, Versetzung oder Beendigung herangezogen, ist dem Arbeitnehmer zuvor Gelegenheit zur Stellungnahme zu geben; der Betriebsrat ist auf Wunsch des Arbeitnehmers beizuziehen.
 (2) Unter Verstoß gegen diese Vereinbarung gewonnene Erkenntnisse dürfen nicht verwertet werden.
 
 ### § 9 Speicherdauer und Löschung
 
-(1) Arbeitszeitaufzeichnungen, Abwesenheiten, Vertragsdaten, Monatsabschlüsse und das zugehörige Änderungsprotokoll werden 7 Jahre ab Ende des jeweiligen Kalenderjahres aufbewahrt (§ 132 BAO) und danach gelöscht oder anonymisiert. Anmeldeprotokolle werden nach 90 Tagen, Einmalcodes nach 24 Stunden, Sicherungskopien nach 30 Tagen gelöscht.
-(2) Bei Austritt wird das Konto sofort gesperrt. Details regelt das Lösch- und Aufbewahrungskonzept (Anlage 3).
+(1) Arbeitszeitaufzeichnungen, Abwesenheiten, Vertragsdaten, Monatsabschlüsse und das zugehörige Änderungsprotokoll werden 7 Jahre ab Ende des jeweiligen Kalenderjahres aufbewahrt (§ 132 BAO) und danach gelöscht oder anonymisiert. Anmeldeprotokolle werden nach 90 Tagen, Einmalcodes nach 24 Stunden, Anfragen zum Einspringen nach 90 Tagen, Mitteilungen nach 3 Jahren, Sicherungskopien nach 30 Tagen gelöscht.
+(2) Bei Austritt sperrt der Arbeitgeber das Konto am letzten Arbeitstag. Details regelt das Lösch- und Aufbewahrungskonzept (Anlage 3).
 (3) Der Betriebsrat erhält jährlich eine Bestätigung über den durchgeführten Löschlauf.
 
 ### § 10 Information und Rechte der Arbeitnehmer

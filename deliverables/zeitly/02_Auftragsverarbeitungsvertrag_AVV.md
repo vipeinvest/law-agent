@@ -14,44 +14,53 @@ gemeinsam „Parteien".
 
 ## Präambel
 
-Der Auftragsverarbeiter stellt dem Verantwortlichen die Software „Zeitly" zur elektronischen Arbeitszeiterfassung als Software-as-a-Service (SaaS) zur Verfügung (Hauptvertrag: Pilotvereinbarung vom [Datum], danach ein allfälliger Folgevertrag). Dabei verarbeitet der Auftragsverarbeiter personenbezogene Daten im Auftrag des Verantwortlichen. Diese Vereinbarung konkretisiert die datenschutzrechtlichen Pflichten der Parteien nach Art. 28 DSGVO und geht dem Hauptvertrag in datenschutzrechtlichen Fragen vor.
+Der Auftragsverarbeiter stellt dem Verantwortlichen die Software „Fairhours" zur elektronischen Arbeitszeiterfassung als Software-as-a-Service (SaaS) zur Verfügung (Hauptvertrag: Pilotvereinbarung vom [Datum], danach ein allfälliger Folgevertrag). Dabei verarbeitet der Auftragsverarbeiter personenbezogene Daten im Auftrag des Verantwortlichen. Diese Vereinbarung konkretisiert die datenschutzrechtlichen Pflichten der Parteien nach Art. 28 DSGVO und geht dem Hauptvertrag in datenschutzrechtlichen Fragen vor.
 
 ## § 1 Gegenstand, Dauer
 
-(1) Gegenstand ist die Verarbeitung personenbezogener Daten im Rahmen des Betriebs, der Wartung und des Supports der Anwendung Zeitly für den Mandanten des Verantwortlichen, einschließlich Hosting, Datenbankbetrieb, Sicherung, Versand von Transaktions-E-Mails und Bereitstellung von Exporten.
+(1) Gegenstand ist die Verarbeitung personenbezogener Daten im Rahmen des Betriebs, der Wartung und des Supports der Anwendung Fairhours für den Mandanten des Verantwortlichen, einschließlich Hosting, Datenbankbetrieb, Sicherung, Versand von Transaktions-E-Mails und Bereitstellung von Exporten.
 
 (2) Die Vereinbarung gilt für die Dauer des Hauptvertrags. Sie endet mit dessen Beendigung, frühestens jedoch, wenn der Auftragsverarbeiter alle Daten gemäß § 10 zurückgegeben oder gelöscht hat.
 
 ## § 2 Art und Zweck der Verarbeitung
 
-Die Verarbeitung umfasst das Erheben (durch Eingabe der Nutzer), Speichern, Verändern, Auslesen, Abfragen, Verwenden zur Berechnung (Salden, Prüfregeln), Übermitteln (Exporte, E-Mails), Sichern, Einschränken und Löschen. Zweck ist ausschließlich die Bereitstellung der Funktionen von Zeitly für den Verantwortlichen:
+Die Verarbeitung umfasst das Erheben (durch Eingabe der Nutzer), Speichern, Verändern, Auslesen, Abfragen, Verwenden zur Berechnung (Salden, Prüfregeln), Übermitteln (Exporte, E-Mails), Sichern, Einschränken und Löschen. Zweck ist ausschließlich die Bereitstellung der Funktionen von Fairhours für den Verantwortlichen:
 
 - Erfüllung der Aufzeichnungspflicht nach § 26 AZG,
 - Grundlage für Entgeltabrechnung und Lohnkonto (§ 76 EStG),
 - Überwachung von Höchstarbeitszeiten und Ruhezeiten (AZG, ARG),
 - Urlaubs- und Abwesenheitsverwaltung (UrlG, EFZG, AngG),
 - Dokumentation von Telearbeit (§ 2h AVRAG),
-- Projekt-/Kostenstellenzuordnung,
+- Projekt-/Kostenstellenzuordnung und Personalkosten,
+- Dienstplanung einschließlich Verfügbarkeiten und Suche nach Ersatz,
+- Mitteilungen an die Belegschaft mit Lesebestätigung,
+- Bereitstellung von Lohnzetteln und anderen Dokumenten,
+- Personalfragebogen für die Anmeldung zur Sozialversicherung und die Lohnverrechnung (§ 33 ASVG, § 76 EStG),
 - IT-Sicherheit und Nachvollziehbarkeit (Audit-Log).
 
 Der Auftragsverarbeiter verarbeitet die Daten nicht für eigene Zwecke, insbesondere nicht für Werbung, Profilbildung, Training von KI-Modellen oder Weitergabe an Dritte.
 
 ## § 3 Datenkategorien und betroffene Personen
 
-(1) **Kategorien betroffener Personen:** Arbeitnehmerinnen und Arbeitnehmer des Verantwortlichen (einschließlich freier Dienstnehmer, Lehrlinge, geringfügig Beschäftigte), Vorgesetzte, Administratoren sowie Nutzer der Lohnverrechnung.
+(1) **Kategorien betroffener Personen:** Arbeitnehmerinnen und Arbeitnehmer des Verantwortlichen (einschließlich freier Dienstnehmer, Lehrlinge, geringfügig Beschäftigte), Vorgesetzte, Administratoren sowie Nutzer der Lohnverrechnung; über den Personalfragebogen auch Kinder und Notfallkontakte.
 
 (2) **Kategorien personenbezogener Daten:**
 
 | Kategorie | Daten |
 |---|---|
-| Stamm- und Vertragsdaten | Name, dienstliche E-Mail, Personalnummer, Rolle, Wochenstunden, Arbeitstage, Gleitzeit ja/nein, Urlaubsanspruch, Eintrittsdatum, Salden |
-| Arbeitszeitdaten | Datum, Beginn, Ende, Pausen, Dauer, Art (Arbeit/Reisezeit/Rufbereitschaft), Arbeitsort-Kategorie (Büro/Telearbeit/Außendienst), Projekt-/Kostenstellenzuordnung, freiwillige Notizen |
+| Stamm- und Vertragsdaten | Name, dienstliche E-Mail (falls vorhanden), Personalnummer, Rolle, Abteilung, Sprache, Wochenstunden, Arbeitstage, Gleitzeit ja/nein, Urlaubsanspruch, Ein- und Austrittsdatum, Salden, Kostensatz je Stunde (falls verwendet) |
+| Arbeitszeitdaten | Datum, Beginn, Ende, Pausen, Dauer, Art (Arbeit/Reisezeit/Rufbereitschaft), Arbeitsort (Büro/Telearbeit/Außendienst oder benannter Ort, keine Ortung), Projekt-/Kostenstellenzuordnung, freiwillige Notizen, Korrekturanträge |
 | Abwesenheitsdaten | Urlaub, Zeitausgleich, Krankenstand (Tatsache und Dauer), Pflegefreistellung, Sonderurlaub, Fortbildung, unbezahlt |
+| Dienstplandaten | Schichten, Verfügbarkeiten ohne Gründe, Anfragen zum Einspringen und Antworten |
+| Mitteilungen | Text, Empfänger, Zeitpunkt der Lesebestätigung |
+| Lohnzettel und Dokumente | vom Verantwortlichen oder seiner Lohnverrechnung hochgeladene PDF-Dateien, Zeitpunkt des ersten Öffnens |
+| Personalfragebogen (falls verwendet) | Geburtsdatum und -ort, Staatsbürgerschaft, Familienstand, Adresse, Kontakt, Notfallkontakt, Sozialversicherungsnummer, Bankverbindung, Angaben für Lohnsteuer und Familienbonus (auch zu Kindern), hochgeladene Unterlagen (Ausweis, e-card, Meldezettel, Aufenthaltstitel, Bankkarte) |
+| Stempeln am Tablet (falls verwendet) | Name in der Liste, PIN als Prüfwert |
 | Bestätigungs- und Protokolldaten | Monatsabschluss (Zeitstempel, IP), Anmeldeprotokolle (Zeitpunkt, IP, Browser), Audit-Log (wer/wann/was/vorher/nachher), technische Logs |
 
-(3) **Besondere Kategorien (Art. 9 DSGVO):** Die Abwesenheitsarten „Krankenstand" und „Pflegefreistellung" stellen Gesundheitsdaten dar. Es werden ausschließlich Tatsache und Dauer verarbeitet, keine Diagnosen. Der Verantwortliche stellt sicher, dass Nutzer keine Diagnosen in Notizfelder eintragen; der Auftragsverarbeiter weist in der Anwendung darauf hin.
+(3) **Besondere Kategorien (Art. 9 DSGVO):** Die Abwesenheitsarten „Krankenstand" und „Pflegefreistellung" stellen Gesundheitsdaten dar. Es werden ausschließlich Tatsache und Dauer verarbeitet, keine Diagnosen. Lohnzettel und hochgeladene Unterlagen können weitere Angaben dieser Art enthalten (z. B. Kirchenbeitrag, Gewerkschaftsbeitrag). Der Verantwortliche stellt sicher, dass Nutzer keine Diagnosen in Notizfelder eintragen; der Auftragsverarbeiter weist in der Anwendung darauf hin.
 
-(4) **Ausdrücklich nicht verarbeitet:** Standort-/GPS-Daten, Screenshots, Aktivitäts- oder Produktivitätsmessungen, private Kontaktdaten, Bankdaten, Gehaltshöhe.
+(4) **Ausdrücklich nicht verarbeitet:** Standort-/GPS-Daten, Screenshots, Aktivitäts- oder Produktivitätsmessungen, biometrische Daten. Private Kontakt-, Bank- und Entgeltdaten nur, soweit der Verantwortliche den Personalfragebogen oder die Dokumentenablage verwendet.
 
 ## § 4 Pflichten des Auftragsverarbeiters
 
@@ -61,7 +70,7 @@ Der Auftragsverarbeiter verarbeitet die Daten nicht für eigene Zwecke, insbeson
 
 (3) **Sicherheit der Verarbeitung.** Der Auftragsverarbeiter trifft die in **Anhang 1** beschriebenen technischen und organisatorischen Maßnahmen (Art. 32 DSGVO) und passt diese dem Stand der Technik an; das Schutzniveau darf dabei nicht unterschritten werden.
 
-(4) **Unterstützung.** Der Auftragsverarbeiter unterstützt den Verantwortlichen mit geeigneten technischen und organisatorischen Maßnahmen bei der Beantwortung von Betroffenenanfragen (Art. 12–22 DSGVO), insbesondere durch die in Zeitly integrierten Funktionen Selbstauskunft, Export (CSV/PDF), Berichtigung mit Protokoll, Sperre und Löschung/Anonymisierung. Er unterstützt ferner bei der Einhaltung der Pflichten nach Art. 32–36 DSGVO (Sicherheit, Meldung von Verletzungen, Datenschutz-Folgenabschätzung, Konsultation), soweit ihm dies unter Berücksichtigung der Art der Verarbeitung und der ihm zur Verfügung stehenden Informationen möglich ist.
+(4) **Unterstützung.** Der Auftragsverarbeiter unterstützt den Verantwortlichen mit geeigneten technischen und organisatorischen Maßnahmen bei der Beantwortung von Betroffenenanfragen (Art. 12–22 DSGVO), insbesondere durch die in Fairhours integrierten Funktionen Selbstauskunft, vollständige Datenauskunft je Person (ZIP mit Tabellen, Dokumenten und JSON), Berichtigung mit Protokoll, Sperre und Löschung/Anonymisierung. Er unterstützt ferner bei der Einhaltung der Pflichten nach Art. 32–36 DSGVO (Sicherheit, Meldung von Verletzungen, Datenschutz-Folgenabschätzung, Konsultation), soweit ihm dies unter Berücksichtigung der Art der Verarbeitung und der ihm zur Verfügung stehenden Informationen möglich ist.
 
 (5) **Betroffenenanfragen.** Wendet sich eine betroffene Person unmittelbar an den Auftragsverarbeiter, leitet er das Ersuchen unverzüglich an den Verantwortlichen weiter und beantwortet es nicht selbst, außer er wird dazu angewiesen.
 
@@ -115,7 +124,7 @@ Der Verantwortliche prüft eigenverantwortlich, ob eine Datenschutz-Folgenabsch�
 
 ## § 10 Löschung und Rückgabe
 
-(1) Nach Beendigung des Hauptvertrags stellt der Auftragsverarbeiter dem Verantwortlichen für **30 Tage** einen vollständigen Export aller Daten des Mandanten in maschinenlesbaren Formaten (CSV, JSON) sowie als PDF-Berichte zur Verfügung. Der Verantwortliche kann den Export jederzeit auch während der Laufzeit selbst in der Anwendung auslösen.
+(1) Nach Beendigung des Hauptvertrags stellt der Auftragsverarbeiter dem Verantwortlichen für **30 Tage** einen vollständigen Export aller Daten des Mandanten zur Verfügung: eine ZIP-Datei mit Tabellen (CSV), den Dokumenten je Person und allen Datensätzen in maschinenlesbarer Form (JSON); Zugangsgeheimnisse wie Anmeldecodes und PINs sind nicht enthalten. Inhaber des Mandanten können den Export jederzeit auch während der Laufzeit selbst in der Anwendung auslösen („Einstellungen → Alle Daten herunterladen"), ebenso die Arbeitszeitaufzeichnungen als PDF.
 
 (2) Nach Ablauf der 30 Tage – oder früher auf Weisung des Verantwortlichen – löscht der Auftragsverarbeiter alle Daten des Mandanten in der Produktivdatenbank und bestätigt die Löschung schriftlich. Backups werden durch die rollierende 30-Tage-Aufbewahrung spätestens 30 Tage nach der Löschung in der Produktivdatenbank überschrieben; bis dahin sind sie verschlüsselt und werden nicht wiederhergestellt, es sei denn, dies ist zur Wiederherstellung des Gesamtsystems erforderlich; in diesem Fall werden die Daten des Verantwortlichen unverzüglich erneut gelöscht.
 
@@ -148,34 +157,36 @@ Die Haftung richtet sich nach Art. 82 DSGVO und dem Hauptvertrag. Die Haftungsbe
 
 ## Anhang 1 – Technische und organisatorische Maßnahmen (Art. 32 DSGVO)
 
-| Bereich | Maßnahme in Zeitly |
+| Bereich | Maßnahme in Fairhours |
 |---|---|
 | **Zutrittskontrolle** | Rechenzentren der Unterauftragsverarbeiter (Hostinger Frankfurt, AWS eu-west-1) mit physischer Zugangssicherung, Zertifizierungen (ISO 27001 / SOC 2) der Betreiber. Keine lokale Datenhaltung beim Auftragsverarbeiter außer temporären, verschlüsselten Arbeitsgeräten mit Festplattenverschlüsselung. |
-| **Zugangskontrolle (Authentifizierung)** | Anmeldung ausschließlich per dienstlicher E-Mail und Einmalcode (One-Time-Code, Gültigkeit 24 h, einmal verwendbar, Rate-Limiting bei Fehlversuchen); keine Passwörter, daher kein Passwortdiebstahl/-wiederverwendung. Sitzungen mit Ablauf; Abmeldung an allen Geräten möglich. Administrativer Zugriff auf Server und Datenbank nur über SSH-Schlüssel bzw. Supabase-Konto mit Zwei-Faktor-Authentifizierung. |
-| **Zugriffskontrolle (Autorisierung)** | Rollenmodell: Inhaber, Admin, Vorgesetzte, Lohnverrechnung (nur lesen/exportieren), Mitarbeiter (nur eigene Daten). Durchsetzung auf Datenbankebene über Row Level Security (RLS) – Abfragen liefern technisch nur Datensätze des eigenen Mandanten und der eigenen Berechtigung. Least Privilege für Service-Konten; keine geteilten Konten. |
-| **Mandantentrennung** | Jeder Datensatz trägt eine Mandanten-ID; RLS-Richtlinien verhindern mandantenübergreifende Zugriffe. White-Label-Konfiguration je Mandant ohne Datenaustausch. |
+| **Zugangskontrolle (Authentifizierung)** | Anmeldung ausschließlich per dienstlicher E-Mail und Einmalcode (10 Minuten gültig, einmal verwendbar, höchstens 5 Versuche je Code, Grenzen je Person und Internetanschluss); keine Passwörter, daher kein Passwortdiebstahl/-wiederverwendung. Sitzungen enden 30 Tage nach der Anmeldung; wird ein Konto deaktiviert, enden alle seine Sitzungen sofort. Gemeinsames Tablet: eigener Geräteschlüssel, jederzeit sperrbar, Stempeln nur mit persönlicher PIN (vom System vergeben, nur als Prüfwert gespeichert, Sperre nach 5 falschen Eingaben). Administrativer Zugriff auf Server und Datenbank nur über SSH-Schlüssel bzw. Supabase-Konto mit Zwei-Faktor-Authentifizierung [bitte bestätigen]. |
+| **Zugriffskontrolle (Autorisierung)** | Rollenmodell: Inhaber, Admin, Vorgesetzte (eigenes Team), Lohnverrechnung (Auswertungen, Exporte, Lohnzettel), Mitarbeiter (nur eigene Daten). Die Anwendung prüft Rolle und Mandant bei jedem Aufruf am Server; automatisierte Tests decken alle Schnittstellen ab. Die Datenbank ist nur für die Anwendung erreichbar, Row Level Security sperrt jeden anderen Zugang. Lohnzettel, Personalfragebogen und Kostensätze sehen Vorgesetzte nicht. Keine geteilten Konten. |
+| **Mandantentrennung** | Jeder Datensatz trägt eine Mandanten-ID; die Anwendung schränkt jede Abfrage auf den eigenen Mandanten ein. White-Label-Konfiguration je Mandant ohne Datenaustausch. |
 | **Übertragungskontrolle** | Transportverschlüsselung TLS 1.2+ (bevorzugt TLS 1.3) für alle Verbindungen Nutzer–Cloudflare–Anwendung–Datenbank; HSTS; E-Mail-Versand über TLS. Exporte nur für berechtigte Rollen, Download über authentifizierte Sitzung. |
-| **Speicherkontrolle (Verschlüsselung at rest)** | Datenbank und Backups bei Supabase/AWS mit AES-256 verschlüsselt; Server-Volumes bei Hostinger verschlüsselt [bitte Konfiguration bestätigen]. |
-| **Eingabekontrolle** | Lückenloses Audit-Log: jede Erstellung, Änderung und Löschung von Buchungen, Abwesenheiten, Stamm- und Vertragsdaten wird mit Benutzer, Zeitstempel, Objekt sowie altem und neuem Wert protokolliert; Audit-Log ist für Nutzer nicht änderbar (append-only). Monatsabschluss friert Buchungen ein; nachträgliche Änderungen nur durch berechtigte Rollen mit Protokoll. |
-| **Verfügbarkeitskontrolle** | Tägliche verschlüsselte Datenbank-Backups, 30 Tage Aufbewahrung, Speicherort EU; regelmäßiger Wiederherstellungstest [Intervall, z. B. halbjährlich]. Containerisierte Anwendung (Docker) – Neuaufbau aus Image jederzeit möglich. DDoS-Schutz und Web Application Firewall über Cloudflare. Monitoring und Alarmierung bei Ausfall. |
+| **Speicherkontrolle (Verschlüsselung at rest)** | Datenbank bei Supabase/AWS mit AES-256 verschlüsselt; eigene Sicherungen zusätzlich mit AES-256 verschlüsselt (GPG); Server-Volumes bei Hostinger verschlüsselt [bitte Konfiguration bestätigen]. |
+| **Eingabekontrolle** | Änderungsprotokoll: jede Erstellung, Änderung und Löschung von Buchungen, Abwesenheiten, Stamm- und Vertragsdaten wird mit Benutzer, Zeitstempel, Objekt sowie altem und neuem Wert protokolliert, ebenso Exporte und das Öffnen fremder Dokumente. Nutzer können das Protokoll nicht ändern; nur Löschlauf und Anonymisierung entfernen daraus personenbezogene Angaben. Der Monatsabschluss friert Buchungen und Vertragsdaten ein; nachträgliche Änderungen nur durch Wiederöffnen mit Grund. |
+| **Verfügbarkeitskontrolle** | Tägliche verschlüsselte Datenbank-Backups mit Prüfung nach jedem Lauf, 30 Tage Aufbewahrung, Server in Frankfurt [und Zweitkopie bei: Anbieter, Ort in der EU]; Wiederherstellungstest vierteljährlich. Containerisierte Anwendung (Docker) – Neuaufbau aus Image jederzeit möglich. DDoS-Schutz über Cloudflare [Proxy und Web Application Firewall bitte bestätigen]. Monitoring und Alarmierung bei Ausfall [Dienst eintragen]. |
 | **Trennungskontrolle** | Getrennte Umgebungen für Entwicklung/Test und Produktion; keine Produktivdaten in Testumgebungen (nur synthetische Daten). |
 | **Geheimnisverwaltung** | Zugangsdaten, API-Schlüssel und Secrets ausschließlich in Umgebungsvariablen bzw. im Secret-Store des Hosting-Anbieters, niemals im Quellcode oder Repository; regelmäßige Rotation; Zugriff nur für den Auftragsverarbeiter. |
-| **Protokollierung und Überwachung** | Anmeldeprotokolle (90 Tage), Server- und Fehlerlogs (90 Tage) mit Zugriffsbeschränkung; keine Inhaltsdaten in Logs; Prüfung sicherheitsrelevanter Ereignisse. |
-| **Datensparsamkeit / Privacy by Design** | Keine Standort-, Screenshot- oder Aktivitätsdaten; Krankenstand nur als Tatsache/Dauer; Arbeitsort nur als Kategorie; Pflichtfelder auf das gesetzlich Erforderliche beschränkt. |
-| **Löschkonzept** | Automatisierte Löschung: Einmalcodes 24 h, Anmeldeprotokolle 90 Tage, Backups 30 Tage; Sperre bei Austritt; Anonymisierung/Löschung nach Ablauf der 7-Jahres-Frist durch den Verantwortlichen auslösbar (siehe Lösch- und Aufbewahrungskonzept). |
+| **Protokollierung und Überwachung** | Anmeldeprotokolle (90 Tage); Server- und Fehlerlogs mit Zugriffsbeschränkung, begrenzt nach Größe und laufend überschrieben; Prüfung sicherheitsrelevanter Ereignisse. |
+| **Datensparsamkeit / Privacy by Design** | Keine Standort-, Screenshot-, Aktivitäts- oder biometrischen Daten; Krankenstand nur als Tatsache/Dauer; Verfügbarkeiten ohne Gründe; Arbeitsort nur als Auswahl aus einer Liste; Dienstplan, Dokumente, Tablet, Personalfragebogen und KI-Unterstützung nur, wenn der Verantwortliche sie verwendet. |
+| **Löschkonzept** | Automatisierte Löschung: Einmalcodes 24 h, Anmeldeprotokolle 90 Tage, E-Mail-Protokoll 1 Jahr, Verfügbarkeiten 30 Tage nach dem letzten Tag, Anfragen zum Einspringen 90 Tage, Mitteilungen 3 Jahre, Backups 30 Tage; Sperre bei Austritt durch den Verantwortlichen; Anonymisierung/Löschung nach Ablauf der 7-Jahres-Frist durch den Verantwortlichen auslösbar (siehe Lösch- und Aufbewahrungskonzept). |
 | **Incident Response** | Dokumentierter Prozess: Erkennung → Eindämmung → Bewertung → Meldung an Verantwortlichen binnen 24 h (so dass die 72-h-Frist des Art. 33 DSGVO gewahrt werden kann) → Behebung → Nachbereitung; Kontakt: office@malelu.io, [Telefon Notfall]. |
-| **Organisation** | Auftragsverarbeiter ist Einzelunternehmer; Vertraulichkeitsverpflichtung aller allenfalls beigezogenen Personen; Sicherheitsupdates für Betriebssystem, Container-Images und Abhängigkeiten (automatisiertes Dependency-Scanning); Änderungen über versionierte Deployments; jährliche Überprüfung dieser Maßnahmen. |
+| **Organisation** | Auftragsverarbeiter ist Einzelunternehmer; Vertraulichkeitsverpflichtung aller allenfalls beigezogenen Personen; Sicherheitsupdates für Betriebssystem, Container-Images und Abhängigkeiten (Dependency-Scanning [bitte bestätigen]); Änderungen über versionierte Deployments; jährliche Überprüfung dieser Maßnahmen. |
 
 ## Anhang 2 – Genehmigte Unterauftragsverarbeiter
 
 | Nr. | Unternehmen, Sitz | Leistung / Zweck | Verarbeitete Daten | Standort der Verarbeitung | Transfermechanismus / Garantie |
 |-|----|-----|----|----|------|
 | 1 | **Hostinger International Ltd.**, 61 Lordou Vironos Street, 6023 Larnaca, Zypern (bitte Adresse vor Einsatz prüfen) | Virtueller Server (VPS) für die Anwendung in Docker-Containern | Alle Daten im Durchlauf (Anwendungsserver), Anwendungs- und Serverlogs | Rechenzentrum Frankfurt am Main, Deutschland | Sitz und Verarbeitung in der EU; AVV nach Art. 28 DSGVO (Data Processing Agreement des Anbieters) |
-| 2 | **Supabase Inc.**, 970 Toa Payoh North #07-04, Singapur (bitte Adresse prüfen – Konzernsitz USA/Singapur) | Gehostete PostgreSQL-Datenbank, Authentifizierungsdienst, Backups | Sämtliche gespeicherten Daten des Mandanten | AWS-Region eu-west-1 (Irland); Backups EU | Datenhaltung in der EU; DPA mit EU-Standardvertragsklauseln (Durchführungsbeschluss (EU) 2021/914) für allfällige Support-Zugriffe aus Drittländern; Supabase ist SOC 2 Type II zertifiziert |
+| 2 | **Supabase Inc.**, 970 Toa Payoh North #07-04, Singapur (bitte Adresse prüfen – Konzernsitz USA/Singapur) | Gehostete PostgreSQL-Datenbank | Sämtliche gespeicherten Daten des Mandanten | AWS-Region eu-west-1 (Irland); Backups EU | Datenhaltung in der EU; DPA mit EU-Standardvertragsklauseln (Durchführungsbeschluss (EU) 2021/914) für allfällige Support-Zugriffe aus Drittländern; Supabase ist SOC 2 Type II zertifiziert |
 | 3 | **Cloudflare, Inc.**, 101 Townsend Street, San Francisco, CA 94107, USA | DNS, TLS-Terminierung, Reverse-Proxy, DDoS-Schutz, Web Application Firewall | Verbindungs- und Metadaten (IP-Adresse, Header, Zeitstempel); verschlüsselte Inhaltsdaten im Durchlauf, keine dauerhafte Speicherung von Inhaltsdaten | Globales Netzwerk; Verbindungsdaten können in den USA verarbeitet werden | Zertifizierung nach dem EU-US Data Privacy Framework (Angemessenheitsbeschluss der Kommission vom 10.7.2023, Art. 45 DSGVO); zusätzlich Standardvertragsklauseln im DPA von Cloudflare |
 | 4 | **Resend, Inc.**, [Adresse], San Francisco, USA (bitte Adresse prüfen) | Versand von Transaktions-E-Mails: Einmal-Anmeldecodes, Erinnerungen (z. B. Monatsabschluss), Versand von Exporten | E-Mail-Adresse, Name, Nachrichteninhalt (Code, Hinweistext, ggf. Export-Anhang), Zustellprotokoll | USA (ggf. EU-Region, sofern konfiguriert [bitte prüfen]) | EU-Standardvertragsklauseln (Durchführungsbeschluss (EU) 2021/914, Modul 3) im DPA von Resend; Transfer-Folgenabschätzung durch den Auftragsverarbeiter dokumentiert [Datum] |
 
-Hinweis: Exporte werden standardmäßig als Download in der Anwendung bereitgestellt; ein Versand per E-Mail (über Resend) erfolgt nur, wenn der Nutzer dies ausdrücklich anfordert.
+Hinweis: Exporte werden beim Herunterladen erzeugt und nicht am Server abgelegt. Sie werden standardmäßig als Download in der Anwendung bereitgestellt; ein Versand per E-Mail (über Resend) erfolgt nur, wenn der Nutzer dies ausdrücklich anfordert.
+
+Wird die KI-Unterstützung (Auslesen von Unterlagen des Personalfragebogens, Prüftext zu Monatswerten) verwendet, kommt hinzu: **Anthropic PBC**, San Francisco, USA (bitte Adresse prüfen); verarbeitet werden die hochgeladene Unterlage bzw. Monatswerte ohne Namen und ohne Krankenstände; Standort USA; EU-Standardvertragsklauseln [DPA ablegen, Transfer-Folgenabschätzung dokumentieren]. [Nicht verwendet: Absatz streichen, die Funktion ist dann abgeschaltet.]
 
 Stand des Anhangs 2: [Datum]. Aktuelle Fassung abrufbar unter [URL / auf Anfrage an office@malelu.io].
 
