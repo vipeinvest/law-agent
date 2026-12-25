@@ -7,7 +7,9 @@ import * as users from '@/app/api/admin/users/route';
 import * as onboarding from '@/app/api/onboarding/[token]/route';
 import * as exportCosts from '@/app/api/export/costs/route';
 import * as meExport from '@/app/api/me/export/route';
-import { laborCosts, listDepartments } from '@/lib/departments';
+import { apiSession } from '@/lib/auth';
+import { departmentsOf, laborCosts, listDepartments } from '@/lib/departments';
+import { absenceCalendar } from '@/lib/team-absences';
 import { sendOnboardingInvite } from '@/lib/onboarding';
 
 let b: Bench;
@@ -37,6 +39,26 @@ beforeEach(async () => {
 });
 
 describe('departments', () => {
+  it('narrow the absences to one of them, for the people a manager sees', async () => {
+    const kitchen = (await save({ name: 'Küche', costCenter: null, weeklyBudget: null, add: [eva] })).body.department.id as string;
+    const office = (await save({ name: 'Büro', costCenter: null, weeklyBudget: null, add: [boss] })).body.department.id as string;
+    for (const id of [eva, tom]) await b.db.query(`insert into zt_absences (org_id, user_id, date_from, date_to, type, status) values ($1,$2,'2027-02-02','2027-02-02','vacation','approved')`, [b.orgId, id]);
+    await b.as(nina);
+    const s = (await apiSession())!;
+    const see = async (id?: string) => {
+      const c = await absenceCalendar(b.db, s, 2027, 2, id);
+      const { departments: shown, department } = departmentsOf(await listDepartments(b.db, b.orgId), c.everyone, id);
+      return [c.rows.map((r) => r.user.name).sort(), c.absences.length, c.days[1].away, shown.map((d) => d.name), department];
+    };
+    const everybody = await see();
+    expect(everybody.slice(1)).toEqual([2, 2, ['Küche'], null]);
+    expect(await see(kitchen)).toEqual([['Eva Frei'], 1, 1, ['Küche'], kitchen]);
+    // not among the people of this manager, and nonsense: as if nothing was chosen
+    expect(await see(office)).toEqual(everybody);
+    expect(await see('x')).toEqual(everybody);
+    await b.db.query(`delete from zt_absences where org_id = $1`, [b.orgId]);
+  });
+
   it('are created with people, changed and deleted; the people stay', async () => {
     const r = await save({ name: ' Küche ', costCenter: '100', weeklyBudget: 1500.5, add: [eva, tom] });
     expect([r.status, r.body.department]).toMatchObject([201, { name: 'Küche', costCenter: '100', weeklyBudget: 1500.5 }]);

@@ -1813,6 +1813,42 @@ test('the tables of the office fit a phone without sliding them', async ({ brows
   await owner.close();
 });
 
+test('a department and a name narrow the lists of the office', async ({ browser }) => {
+  const owner = await ownerContext(browser, { width: 360, height: 740 });
+  const mark = Date.now() % 1e6;
+  const [inside, outside] = [`Dora Drinnen ${mark}`, `Otto Draussen ${mark}`];
+  const p = await createPerson(browser, inside, { startDate: '2026-01-01' });
+  await createPerson(browser, outside, { startDate: '2026-01-01' });
+  const made = await owner.request.post('/api/admin/departments', { data: { name: `Filter ${mark}`, costCenter: null, weeklyBudget: null, add: [p.id] } });
+  expect(made.status(), await made.text()).toBe(201);
+  const page = await owner.newPage();
+  await page.goto('/admin');
+  const rows = page.locator('table tbody tr');
+  await expect(rows.filter({ hasText: outside })).toHaveCount(1);
+  await page.getByRole('navigation', { name: 'Abteilung' }).getByRole('link', { name: `Filter ${mark}` }).click();
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText(inside);
+  await page.getByRole('link', { name: '‹' }).click();
+  await expect(page).toHaveURL(/m=\d{4}-\d{2}&abt=/);
+  await expect(rows).toHaveCount(1);
+
+  await page.goto('/admin/abwesenheiten');
+  await page.getByRole('navigation', { name: 'Abteilung' }).getByRole('link', { name: `Filter ${mark}` }).click();
+  await expect(page.getByTestId('vacation-accounts').getByRole('listitem')).toHaveCount(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+
+  await page.goto(`/admin/mitarbeiter?q=${mark}`);
+  await expect(rows).toHaveCount(2);
+  await page.getByRole('searchbox', { name: 'Person suchen' }).fill(`${mark} otto`);
+  await page.getByRole('button', { name: 'Suchen' }).click();
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText(outside);
+  await page.goto('/admin/mitarbeiter?q=niemandheisstso');
+  await expect(page.getByRole('status').filter({ hasText: 'Niemand gefunden' })).toBeVisible();
+  expect((await owner.request.delete('/api/admin/departments', { data: { id: (await made.json()).department.id } })).ok()).toBe(true);
+  await owner.close();
+});
+
 async function readText(bytes: Buffer): Promise<{ pages: string[] }> {
   const { extractText } = await import('unpdf');
   return { pages: (await extractText(new Uint8Array(bytes), { mergePages: false })).text };

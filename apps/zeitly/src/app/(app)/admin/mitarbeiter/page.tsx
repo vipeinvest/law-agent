@@ -6,7 +6,8 @@ import { requireSession, sessionContext } from '@/lib/auth';
 import { listUsers } from '@/lib/repo';
 import { onboardingOverview } from '@/lib/repo-v2';
 import { ONBOARDING_LABELS, onboardingState } from '@/domain/onboarding-state';
-import { listDepartments } from '@/lib/departments';
+import { departmentsOf, listDepartments } from '@/lib/departments';
+import { DepartmentTabs } from '@/components/DepartmentTabs';
 import { userEmployment } from '@/lib/org';
 import { fmtDateTime, fmtH, ROLE_LABELS } from '@/lib/format';
 import { InviteButton } from './InviteButton';
@@ -14,12 +15,16 @@ import { Badge, Card, PageHeader } from '@/components/ui';
 
 export const dynamic = 'force-dynamic';
 
-export default async function EmployeesPage() {
+export default async function EmployeesPage({ searchParams }: { searchParams: { q?: string; abt?: string } }) {
   const s = await requireSession('admin');
   const { rules } = sessionContext(s);
   const db = await getDb();
   const users = await listUsers(db, s.org.id, { includeInactive: true });
-  const departments = await listDepartments(db, s.org.id);
+  const all = await listDepartments(db, s.org.id);
+  const { departments, department } = departmentsOf(all, users, searchParams.abt);
+  const q = (searchParams.q ?? '').trim().slice(0, 100);
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  const found = users.filter((u) => (!department || u.department_id === department) && words.every((w) => `${u.name} ${u.email ?? ''} ${u.personnel_no ?? ''}`.toLowerCase().includes(w)));
   const ob = await onboardingOverview(db, s.org.id);
   const untold = users.filter((u) => u.active && u.email && !u.invited_at && !u.last_login_at).length;
   return (
@@ -39,22 +44,35 @@ export default async function EmployeesPage() {
           </div>
         </Card>
       )}
+      {(users.length > 10 || q) && (
+        <form className="flex gap-2 mb-3" role="search">
+          {department && <input type="hidden" name="abt" value={department} />}
+          <input name="q" type="search" className="input" placeholder="Name, E-Mail oder Personalnummer" aria-label="Person suchen" defaultValue={q} />
+          <button className="btn-secondary">Suchen</button>
+        </form>
+      )}
+      <DepartmentTabs className="mb-3" departments={departments} current={department} href={(id) => `/admin/mitarbeiter?${new URLSearchParams({ ...(q && { q }), ...(id && { abt: id }) })}`} />
+      {found.length === 0 && (
+        <p className="text-sm text-muted mb-3" role="status">
+          Niemand gefunden. <Link href="/admin/mitarbeiter" className="underline">Alle anzeigen</Link>
+        </p>
+      )}
       <Card padded={false}>
         <div className="overflow-x-auto p-2">
           <table className="table table-stack stack-3 sm:min-w-[640px]">
             <thead>
               <tr>
-                <th>Name</th>
-                <th>Rolle</th>
-                <th>Modell</th>
-                <th className="text-right">Wo-Std</th>
-                <th>Onboarding</th>
-                <th>Letzte Anmeldung</th>
-                <th>Status</th>
+                <th scope="col">Name</th>
+                <th scope="col">Rolle</th>
+                <th scope="col">Modell</th>
+                <th scope="col" className="text-right">Wo-Std</th>
+                <th scope="col">Onboarding</th>
+                <th scope="col">Letzte Anmeldung</th>
+                <th scope="col">Status</th>
               </tr>
             </thead>
             <tbody>
-              {users.map((u) => {
+              {found.map((u) => {
                 const e = contractOn(userEmployment(u, rules), toISODate(new Date(), s.org.time_zone));
                 return (
                   <tr key={u.id} className={u.active ? '' : 'opacity-60'}>
@@ -65,7 +83,7 @@ export default async function EmployeesPage() {
                       <div className="text-xs text-muted">
                         {u.email ?? 'ohne E-Mail'}
                         {u.personnel_no ? ` · ${u.personnel_no}` : ''}
-                        {u.department_id ? ` · ${departments.find((d) => d.id === u.department_id)?.name}` : ''}
+                        {u.department_id ? ` · ${all.find((d) => d.id === u.department_id)?.name}` : ''}
                       </div>
                     </td>
                     <td data-label="Rolle">{ROLE_LABELS[u.role]}</td>

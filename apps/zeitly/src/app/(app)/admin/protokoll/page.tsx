@@ -31,12 +31,12 @@ export default async function AuditPage({ searchParams }: { searchParams: { q?: 
           <table className="table table-stack stack-2 sm:min-w-[720px] text-xs">
             <thead>
               <tr>
-                <th>Zeit</th>
-                <th>Wer</th>
-                <th>Aktion</th>
-                <th>Objekt</th>
-                <th>Details</th>
-                <th>IP</th>
+                <th scope="col">Zeit</th>
+                <th scope="col">Wer</th>
+                <th scope="col">Aktion</th>
+                <th scope="col">Objekt</th>
+                <th scope="col">Details</th>
+                <th scope="col">IP</th>
               </tr>
             </thead>
             <tbody>

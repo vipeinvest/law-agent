@@ -79,13 +79,13 @@ export function ProjectsTable({ projects }: { projects: P[] }) {
         <table className="table table-stack stack-3 sm:min-w-[560px]">
           <thead>
             <tr>
-              <th>Kürzel</th>
-              <th>Name</th>
-              <th>Kunde</th>
-              <th>Kostenstelle</th>
-              <th>Verrechenbar</th>
-              <th>Status</th>
-              <th></th>
+              <th scope="col">Kürzel</th>
+              <th scope="col">Name</th>
+              <th scope="col">Kunde</th>
+              <th scope="col">Kostenstelle</th>
+              <th scope="col">Verrechenbar</th>
+              <th scope="col">Status</th>
+              <th scope="col"></th>
             </tr>
           </thead>
           <tbody>

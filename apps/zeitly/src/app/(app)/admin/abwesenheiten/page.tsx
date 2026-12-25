@@ -4,6 +4,8 @@ import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { redirect } from 'next/navigation';
 import { getDb } from '@/db/client';
 import { requireSession } from '@/lib/auth';
+import { DepartmentTabs } from '@/components/DepartmentTabs';
+import { departmentsOf, listDepartments } from '@/lib/departments';
 import { absenceCalendar, type CalendarCell } from '@/lib/team-absences';
 import { vacationYears } from '@/lib/vacation';
 import { nextMonth, prevMonth } from '@/lib/period';
@@ -30,19 +32,20 @@ function describe(name: string, c: CalendarCell): string | undefined {
   return `${name}, ${fmtDate(c.date)}: ${ABSENCE_LABELS[c.absence.type]}${c.absence.half ? ' (½ Tag)' : ''}${c.absence.requested ? ', beantragt' : ''}`;
 }
 
-export default async function TeamAbsencesPage({ searchParams }: { searchParams: { m?: string } }) {
+export default async function TeamAbsencesPage({ searchParams }: { searchParams: { m?: string; abt?: string } }) {
   const s = await requireSession('manager');
   if (s.user.role === 'payroll') redirect('/admin/export');
   const db = await getDb();
   const today = toISODate(new Date(), s.org.time_zone);
   const m = /^20\d{2}-(0[1-9]|1[0-2])$/.test(searchParams.m ?? '') ? searchParams.m! : today.slice(0, 7);
   const [year, month] = [Number(m.slice(0, 4)), Number(m.slice(5, 7))];
-  const calendar = await absenceCalendar(db, s, year, month);
+  const calendar = await absenceCalendar(db, s, year, month, searchParams.abt);
+  const { departments, department } = departmentsOf(await listDepartments(db, s.org.id), calendar.everyone, searchParams.abt);
   const people = calendar.rows.map((r) => r.user).filter((u) => u.active);
   const thisYear = Number(today.slice(0, 4));
   const accounts = await vacationYears(db, s.org, people, year === thisYear + 1 ? year : thisYear, today);
   const accountYear = year === thisYear + 1 ? year : thisYear;
-  const href = ([y, mo]: [number, number]) => `/admin/abwesenheiten?m=${y}-${String(mo).padStart(2, '0')}`;
+  const href = ([y, mo]: [number, number], abt = department) => `/admin/abwesenheiten?m=${y}-${String(mo).padStart(2, '0')}${abt ? `&abt=${abt}` : ''}`;
   const used = [...new Set(calendar.absences.map((a) => a.type))];
   const nameOf = new Map(calendar.rows.map((r) => [r.user.id, r.user.name]));
 
@@ -63,6 +66,7 @@ export default async function TeamAbsencesPage({ searchParams }: { searchParams:
           </div>
         }
       />
+      <DepartmentTabs className="mb-3" departments={departments} current={department} href={(id) => href([year, month], id)} />
       <Card className="mb-4">
         {calendar.rows.length === 0 ? (
           <EmptyState title="Niemand im Team" text="Ordne Mitarbeiter:innen in den Stammdaten einer Führungskraft zu." />

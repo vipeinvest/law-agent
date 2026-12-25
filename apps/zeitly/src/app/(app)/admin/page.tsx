@@ -9,6 +9,8 @@ import { toISODate, weekStart } from '@/domain/time';
 import { unfilledShifts } from '@/lib/replacement';
 import { fmtDate, fmtDateTime, fmtH, fmtMonth, fmtTime, placeLabel, PERIOD_LABELS } from '@/lib/format';
 import { Badge, Card, PageHeader, Stat } from '@/components/ui';
+import { departmentsOf, listDepartments } from '@/lib/departments';
+import { DepartmentTabs } from '@/components/DepartmentTabs';
 import { monthDue, prevMonth } from '@/lib/period';
 import { balanceOf } from '@/domain/workday';
 import { isForgotten, missingOf, openRequests } from '@/lib/open-points';
@@ -21,7 +23,7 @@ import { Today } from './Today';
 
 export const dynamic = 'force-dynamic';
 
-export default async function AdminHome({ searchParams }: { searchParams: { m?: string } }) {
+export default async function AdminHome({ searchParams }: { searchParams: { m?: string; abt?: string } }) {
   const s = await requireSession();
   const db = await getDb();
   const tz = s.org.time_zone;
@@ -30,8 +32,11 @@ export default async function AdminHome({ searchParams }: { searchParams: { m?: 
   const year = Number(m.slice(0, 4));
   const month = Number(m.slice(5, 7));
   const isCurrent = m === today.slice(0, 7);
-  const data = await evaluateOrgMonth(db, s, year, month);
-  const visible = await visibleUsers(db, s.user, { includeInactive: true });
+  const all = await evaluateOrgMonth(db, s, year, month);
+  const { departments, department } = departmentsOf(await listDepartments(db, s.org.id), all.employees.map((e) => e.user), searchParams.abt);
+  const data = { ...all, employees: all.employees.filter((e) => !department || e.user.department_id === department) };
+  const href = (month: string, abt = department) => `/admin?m=${month}${abt ? `&abt=${abt}` : ''}`;
+  const visible = (await visibleUsers(db, s.user, { includeInactive: true })).filter((u) => !department || u.department_id === department);
   const { rows: timers } = await db.query<ClockNow>(`select t.user_id, u.name, t.started_at, t.location, t.type, t.break_started_at from zt_timers t join zt_users u on u.id = t.user_id where t.org_id = $1 and t.user_id = any($2::uuid[]) order by t.started_at`, [s.org.id, visible.map((u) => u.id)]);
   const { rows: todayDone } = await db.query<{ user_id: string; minutes: number }>(
     `select user_id, sum(coalesce(duration_minutes, extract(epoch from (end_at - start_at))/60 - break_minutes))::int as minutes from zt_time_entries where org_id = $1 and date = $2 and deleted_at is null and end_at is not null group by user_id`,
@@ -59,6 +64,7 @@ export default async function AdminHome({ searchParams }: { searchParams: { m?: 
       <NewNotices notices={await noticesFor(db, s.org, s.user.id, { unread: true })} timeZone={tz} className="mb-4" />
       {hasRole(s.user, 'admin') && <StartSteps db={db} org={s.org} />}
 
+      <DepartmentTabs className="mb-3" departments={departments} current={department} href={(id) => href(m, id)} />
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
         <Stat label="Jetzt eingestempelt" value={timers.length} hint={`von ${data.employees.length} Mitarbeiter:innen`} />
         <Stat label={`Ist ${isCurrent ? 'bisher' : ''}`} value={fmtH(totals.worked)} hint={`Soll ${fmtH(totals.target)}`} />
@@ -158,10 +164,10 @@ export default async function AdminHome({ searchParams }: { searchParams: { m?: 
         title={`Monatsübersicht ${fmtMonth(year, month)}`}
         action={
           <div className="flex items-center gap-1 text-sm">
-            <Link className="btn-ghost btn-sm" href={`/admin?m=${py}-${String(pm).padStart(2, '0')}`}>
+            <Link className="btn-ghost btn-sm" href={href(`${py}-${String(pm).padStart(2, '0')}`)}>
               ‹
             </Link>
-            <Link className="btn-ghost btn-sm" href={`/admin?m=${ny}-${String(nm).padStart(2, '0')}`}>
+            <Link className="btn-ghost btn-sm" href={href(`${ny}-${String(nm).padStart(2, '0')}`)}>
               ›
             </Link>
           </div>
@@ -172,15 +178,15 @@ export default async function AdminHome({ searchParams }: { searchParams: { m?: 
           <table className="table table-stack sm:min-w-[720px]">
             <thead>
               <tr>
-                <th>Mitarbeiter:in</th>
-                <th className="text-right">Heute</th>
-                <th className="text-right">Ist</th>
-                <th className="text-right">Soll</th>
-                <th className="text-right">Saldo</th>
-                <th className="text-right">ÜSt</th>
-                <th className="text-right">Urlaub/KS</th>
-                <th className="text-center">Prüfung</th>
-                <th>Status</th>
+                <th scope="col">Mitarbeiter:in</th>
+                <th scope="col" className="text-right">Heute</th>
+                <th scope="col" className="text-right">Ist</th>
+                <th scope="col" className="text-right">Soll</th>
+                <th scope="col" className="text-right">Saldo</th>
+                <th scope="col" className="text-right">ÜSt</th>
+                <th scope="col" className="text-right">Urlaub/KS</th>
+                <th scope="col" className="text-center">Prüfung</th>
+                <th scope="col">Status</th>
               </tr>
             </thead>
             <tbody>

@@ -103,16 +103,16 @@ export default async function ExportPage({ searchParams }: { searchParams: { m?:
           <table className="table table-stack sm:min-w-[640px]">
             <thead>
               <tr>
-                <th>Mitarbeiter:in</th>
-                <th className="text-right">Soll</th>
-                <th className="text-right">Ist</th>
-                <th className="text-right">Normal</th>
-                <th className="text-right">Mehrarbeit</th>
-                <th className="text-right">ÜSt 50</th>
-                <th className="text-right">ÜSt 100</th>
-                <th className="text-right">Url./KS/ZA</th>
-                <th className="text-right">Saldo</th>
-                <th>Status</th>
+                <th scope="col">Mitarbeiter:in</th>
+                <th scope="col" className="text-right">Soll</th>
+                <th scope="col" className="text-right">Ist</th>
+                <th scope="col" className="text-right">Normal</th>
+                <th scope="col" className="text-right">Mehrarbeit</th>
+                <th scope="col" className="text-right">ÜSt 50</th>
+                <th scope="col" className="text-right">ÜSt 100</th>
+                <th scope="col" className="text-right">Url./KS/ZA</th>
+                <th scope="col" className="text-right">Saldo</th>
+                <th scope="col">Status</th>
               </tr>
             </thead>
             <tbody>

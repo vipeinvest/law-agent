@@ -3,7 +3,7 @@ import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { getDb } from '@/db/client';
 import { hasRole, requireSession } from '@/lib/auth';
 import { weekPlan } from '@/lib/roster';
-import { companyBudget, hourlyRate, listDepartments } from '@/lib/departments';
+import { companyBudget, hourlyRate, departmentsOf, listDepartments } from '@/lib/departments';
 import { listProjects } from '@/lib/repo';
 import { listTemplates } from '@/lib/repo-v2';
 import { sumOfBudgets } from '@/domain/budget';
@@ -29,8 +29,8 @@ export default async function RosterPage({ searchParams }: { searchParams: { w?:
   // cost rates are salary-like data: only admin/owner see amounts, managers plan in hours
   const canSeeCost = hasRole(s.user, 'admin');
   const budgetWeekly = companyBudget(s.org);
-  const departments = allDepartments.filter((d) => plan.users.some((u) => u.department_id === d.id)).map((d) => ({ id: d.id, name: d.name, weeklyBudget: canSeeCost ? d.weeklyBudget : null }));
-  const department = departments.find((d) => d.id === searchParams.abt)?.id ?? null;
+  const { departments: shown, department } = departmentsOf(allDepartments, plan.users, searchParams.abt);
+  const departments = shown.map((d) => ({ id: d.id, name: d.name, weeklyBudget: canSeeCost ? d.weeklyBudget : null }));
   const week = (w: string) => `/admin/dienstplan?w=${w}${department ? `&abt=${department}` : ''}`;
   /** Hours of the week; with a change of contract in it, each day counts by its own. */
   const contractOf = (u: UserRow) => {

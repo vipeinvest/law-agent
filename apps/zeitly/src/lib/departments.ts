@@ -36,6 +36,12 @@ export async function listDepartments(db: DbClient, orgId: string): Promise<Depa
   return rows.map(toDepartment);
 }
 
+/** The departments these people belong to, and the one that is asked for if it is among them. */
+export function departmentsOf(all: Department[], people: Array<Pick<UserRow, 'department_id'>>, asked?: string): { departments: Department[]; department: string | null } {
+  const departments = all.filter((d) => people.some((u) => u.department_id === d.id));
+  return { departments, department: departments.find((d) => d.id === asked)?.id ?? null };
+}
+
 export async function assertDepartment(db: DbClient, orgId: string, id: string | null | undefined): Promise<void> {
   if (!id) return;
   const { rows } = await db.query(`select 1 from zt_departments where org_id = $1 and id = $2`, [orgId, id]);
