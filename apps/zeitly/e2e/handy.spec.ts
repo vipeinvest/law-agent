@@ -1391,7 +1391,7 @@ test.describe('shared tablet', () => {
   test('a person reports a forgotten end, the manager takes it over', async ({ browser }) => {
     const name = `Zita Zeit ${++seq}`;
     const { owner, ctx, page, id, pin } = await setUp(browser, name);
-    const day = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
+    const day = localDate(new Date(Date.now() - 86_400_000));
     expect((await owner.request.post('/api/entries', { data: { userId: id, date: day, start: '08:00', end: '09:00', breakMinutes: 0 } })).ok()).toBeTruthy();
     await enter(page, name, pin);
     await page.getByTestId('tablet-open-times').click();
@@ -1432,7 +1432,7 @@ test.describe('shared tablet', () => {
   test('a person asks for days off, sees the decision and withdraws a request', async ({ browser }) => {
     const name = `Uwe Urlaub ${++seq}`;
     const { owner, ctx, page, id, pin } = await setUp(browser, name);
-    const day = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
+    const day = (n: number) => localDate(new Date(Date.now() + n * 86_400_000));
     await enter(page, name, pin);
     await page.getByTestId('tablet-open-leave').click();
     const leave = page.getByTestId('tablet-leave');
@@ -1490,7 +1490,7 @@ test.describe('shared tablet', () => {
       await fits();
       await page.getByTestId('tablet-open-leave').click();
       const leave = page.getByTestId('tablet-leave');
-      await leave.getByLabel('Von').fill(new Date(Date.now() + 20 * 86_400_000).toISOString().slice(0, 10));
+      await leave.getByLabel('Von').fill(localDate(new Date(Date.now() + 20 * 86_400_000)));
       await leave.getByRole('button', { name: 'Beantragen' }).click();
       await expect(page.getByTestId('tablet-leave-item')).toHaveCount(1);
       await fits();
@@ -1696,7 +1696,7 @@ test('several companies: the tax adviser fetches what is ready, marks it and cha
 });
 
 test('somebody drops out: the manager asks the team, and who agrees has the shift', async ({ browser, page, context }) => {
-  const day = new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 10);
+  const day = localDate(new Date(Date.now() + 2 * 86_400_000));
   const weekday = ['Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag', 'Sonntag'][(new Date(`${day}T12:00:00Z`).getUTCDay() + 6) % 7];
   const away = await createPerson(browser, 'Karla Krank');
   const free = await createPerson(browser, 'Eli Einspringer');
@@ -1755,7 +1755,7 @@ test('departments: a budget for one, and the costs of the week against it', asyn
   const p = await createPerson(browser, 'Kosta Küche', { hourlyCost: 25 });
   const ctx = await ownerContext(browser);
   const page = await ctx.newPage();
-  const next = new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10);
+  const next = localDate(new Date(Date.now() + 7 * 86_400_000));
   const plan = await ctx.request.post('/api/admin/shifts', { data: { action: 'upsert', shift: { userId: p.id, date: next, start: '08:00', end: '16:00', breakMinutes: 0 } } });
   expect(plan.status(), await plan.text()).toBe(200);
   const name = `Küche ${Date.now()}`;
@@ -2188,7 +2188,7 @@ test('open shift: planned without a person, somebody is found and the plan knows
 test('everybody with open days reminded at once, what is coming up, and reminders by themselves', async ({ browser }) => {
   const owner = await ownerContext(browser, { width: 1200, height: 900 });
   const mark = `${Date.now() % 1e6}`;
-  const inDays = (n: number) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
+  const inDays = (n: number) => localDate(new Date(Date.now() + n * 86400000));
   const people = [await createPerson(browser, `Ada Offen ${mark}`, { trackingStart: '2025-12-01' }), await createPerson(browser, `Bert Offen ${mark}`, { startDate: '2025-12-01', trackingStart: '2025-12-01', endDate: inDays(20) })];
   const made = await owner.request.post('/api/admin/departments', { data: { name: `Erinnern ${mark}`, costCenter: null, weeklyBudget: null, add: people.map((p) => p.id) } });
   const { id } = (await made.json()).department;
@@ -2332,7 +2332,7 @@ test('a person subscribes to the own shifts in the phone calendar', async ({ bro
   const name = `Karin Kalender ${Date.now() % 1e6}`;
   const { id, email } = await createPerson(browser, name, { startDate: '2025-12-01' });
   const owner = await ownerContext(browser);
-  const day = new Date(Date.now() + 5 * 86_400_000).toISOString().slice(0, 10);
+  const day = localDate(new Date(Date.now() + 5 * 86_400_000));
   const monday = new Date(new Date(`${day}T12:00:00Z`).getTime() - ((new Date(`${day}T12:00:00Z`).getUTCDay() + 6) % 7) * 86_400_000).toISOString().slice(0, 10);
   expect((await owner.request.post('/api/admin/shifts', { data: { action: 'upsert', shift: { userId: id, date: day, start: '08:00', end: '12:00', breakMinutes: 0 } } })).ok()).toBeTruthy();
   const published = await owner.request.post('/api/admin/shifts', { data: { action: 'publish', monday, force: true, notify: false } });
@@ -2472,7 +2472,7 @@ test('deputy: entered for a manager who is away, shown to whoever stands in, tak
 });
 
 test('giving a shift away: the person says so, the manager finds somebody or says no', async ({ browser, page }) => {
-  const day = new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 10);
+  const day = localDate(new Date(Date.now() + 2 * 86_400_000));
   const giver = await createPerson(browser, 'Gerda Geberin');
   await createPerson(browser, 'Niko Nehmer');
   const owner = await ownerContext(browser, { width: 360, height: 740 });
@@ -2521,7 +2521,7 @@ test('giving a shift away: the person says so, the manager finds somebody or say
 });
 
 test('swapping shifts: one asks, the other agrees, the manager lets it happen', async ({ browser, page }) => {
-  const soon = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
+  const soon = (n: number) => localDate(new Date(Date.now() + n * 86_400_000));
   const [one, two] = [soon(2), soon(4)];
   const asker = await createPerson(browser, 'Tina Tausch');
   const other = await createPerson(browser, 'Willi Wechsel');

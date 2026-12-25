@@ -1,7 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
 import { signIn } from './sign-in';
 
-const today = new Date();
+/** Noon of the day it is in Vienna, as for the app: shortly after midnight there it is still yesterday in UTC. */
+const today = new Date(`${new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Vienna' }).format(new Date())}T12:00:00Z`);
 const prev = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - 1, 1));
 const PY = prev.getUTCFullYear();
 const PM = prev.getUTCMonth() + 1;
@@ -306,6 +307,7 @@ test('roster budget: admin sets cost rate and weekly budget, planner shows cost,
   // Tobias 42.5 h at 30, Lukas 40 h at 34, Nina 40 h at 41, Sarah 20 h at 26 EUR, above the 500 EUR budget
   await expect(page.getByTestId('labor-cost')).toContainText('4.795');
   await expect(page.getByTestId('budget-status')).toContainText('über Budget');
+  await page.getByRole('button', { name: /^Fr \d/ }).click(); // a phone shows one day, at first today
   await expect(page.getByTestId('plan-absence').filter({ hasText: 'Urlaub' }).first()).toBeVisible();
   // raise the budget in the planner itself
   await page.getByTestId('budget-edit').click();
