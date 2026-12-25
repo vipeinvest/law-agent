@@ -1,8 +1,8 @@
 'use client';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import clsx from 'clsx';
-import { ArrowLeft, Coffee, Delete, Play, Square } from 'lucide-react';
-import { Spinner } from '@/components/ui';
+import { CalendarDays, Coffee, Delete, Play, Square } from 'lucide-react';
+import { Badge, Spinner } from '@/components/ui';
 import { formatMinutes, toISODate } from '@/domain/time';
 import { clockEnd, clockSeconds, maxClockMinutes, sameInstant, toClock, type TimerAction } from '@/lib/clock';
 import { LanguageOf, useT } from '@/i18n/client';
@@ -11,16 +11,17 @@ import { loadT } from '@/i18n/load';
 import { fmtDate, fmtDateLong, fmtTime } from '@/lib/format';
 import { newId } from '@/lib/offline-queue';
 import type { TabletView } from '@/lib/tablet';
+import type { LeaveAct, LeaveView } from '@/lib/tablet-leave';
+import { Leave, type LeaveAnswer } from './Leave';
+import { Back, type Person } from './parts';
 
-interface Person {
-  id: string;
-  name: string;
-}
 type Action = 'start' | 'stop' | 'break_start' | 'break_end';
 type Step =
   | { kind: 'names' }
   | { kind: 'pin'; person: Person; error?: string }
   | { kind: 'open'; person: Person; pin: string; view: TabletView; notice?: string }
+  /** Days off; `from` is the clock to go back to. */
+  | { kind: 'leave'; from: Extract<Step, { kind: 'open' }>; view: LeaveView }
   | { kind: 'done'; person: Person; title: string; text: string }
   /** After clocking, for whoever has something to read; the clock itself is closed already. */
   | { kind: 'news'; person: Person; pin: string; title: string; notices: TabletView['notices']; error?: string }
@@ -34,6 +35,8 @@ const IDLE_MS = 30_000;
 const readingMs = (notices: TabletView['notices'] | undefined) => Math.min(IDLE_MS + (notices?.[0]?.body.length ?? 0) * 50, 150_000);
 /** A second tap on a clock button must not confirm a notice that appears in its place. */
 const NOTICE_LOCK_MS = 1_200;
+/** Choosing days takes longer than clocking, and a calendar that is open sends no sign of life. */
+const LEAVE_MS = 90_000;
 const DONE_MS = 5_000;
 /** A tap that may not have arrived: long enough to read and to note the time. */
 const UNSURE_MS = 60_000;
@@ -108,6 +111,15 @@ export function TabletClock({ people: initial, orgName, tabletName, timeZone, no
     },
     [heard],
   );
+  const askLeave = useCallback(
+    async (userId: string, pin: string, act?: LeaveAct): Promise<LeaveAnswer> => {
+      const r = await load<LeaveView>('/api/tablet/leave', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ userId, pin, act }) });
+      if (!r) return 'offline';
+      heard();
+      return r.status === 200 ? r.data : { error: r.data.error || tk('Das hat nicht geklappt.'), status: r.status };
+    },
+    [heard],
+  );
   const refresh = useCallback(async () => {
     refreshedAt.current = performance.now();
     const r = await load<{ now: string; people: Person[] }>('/api/tablet');
@@ -169,12 +181,16 @@ export function TabletClock({ people: initial, orgName, tabletName, timeZone, no
     document.addEventListener('visibilitychange', change);
     return () => document.removeEventListener('visibilitychange', change);
   }, [busy, step.kind, home, refresh]);
+  // an answer that came while the screen was dark
+  useEffect(() => {
+    if (!busy && !idle && step.kind !== 'unsure' && document.visibilityState === 'hidden') home();
+  }, [busy, idle, step, home]);
   useEffect(() => {
     if (idle || busy) return;
     let timer = 0;
     const restart = () => {
       window.clearTimeout(timer);
-      timer = window.setTimeout(home, step.kind === 'done' ? DONE_MS : step.kind === 'unsure' ? UNSURE_MS : step.kind === 'news' ? readingMs(step.notices) : step.kind === 'open' ? readingMs(step.view.notices) : IDLE_MS);
+      timer = window.setTimeout(home, step.kind === 'done' ? DONE_MS : step.kind === 'unsure' ? UNSURE_MS : step.kind === 'leave' ? LEAVE_MS : step.kind === 'news' ? readingMs(step.notices) : step.kind === 'open' ? readingMs(step.view.notices) : IDLE_MS);
     };
     restart();
     if (step.kind === 'done') return () => window.clearTimeout(timer);
@@ -252,7 +268,18 @@ export function TabletClock({ people: initial, orgName, tabletName, timeZone, no
             </>
           )}
           {step.kind === 'pin' && <PinPad key={step.person.id} person={step.person} error={step.error} busy={busy} onBack={home} onPin={(pin) => enter(step.person, pin)} />}
-          {step.kind === 'open' && <Own step={step} now={now} time={time} ask={ask} timeZone={timeZone} onBusy={setBusy} onStep={setStep} />}
+          {step.kind === 'leave' && (
+            <Leave
+              person={step.from.person}
+              view={step.view}
+              ask={(act) => askLeave(step.from.person.id, step.from.pin, act)}
+              onView={(view) => setStep((cur) => (cur.kind === 'leave' && cur.from === step.from ? { ...cur, view } : cur))}
+              onBusy={setBusy}
+              onBack={() => setStep(step.from)}
+              onPin={(error) => setStep({ kind: 'pin', person: step.from.person, error })}
+            />
+          )}
+          {step.kind === 'open' && <Own step={step} now={now} time={time} ask={ask} askLeave={askLeave} timeZone={timeZone} onBusy={setBusy} onStep={setStep} />}
           {step.kind === 'unsure' && (
             <div className="max-w-2xl mx-auto" role="alert" data-testid="tablet-unsure">
               <p className="text-xl text-muted">{step.person.name}</p>
@@ -345,14 +372,6 @@ function Names({ people, onPick }: { people: Person[]; onPick: (p: Person) => vo
         ))}
       </ul>
     </>
-  );
-}
-
-function Back({ onClick, disabled, children }: { onClick: () => void; disabled?: boolean; children: ReactNode }) {
-  return (
-    <button className="btn-ghost -ml-4 mb-2 !min-h-[52px] text-lg" onClick={onClick} disabled={disabled}>
-      <ArrowLeft className="w-5 h-5" /> {children}
-    </button>
   );
 }
 
@@ -454,7 +473,7 @@ function Note({ notices, timeZone, busy, onRead }: { notices: TabletView['notice
 
 const TITLES: Record<Action, string> = { start: tk('Eingestempelt'), stop: tk('Ausgestempelt'), break_start: tk('Pause begonnen'), break_end: tk('Pause beendet') };
 
-function Own({ step, now, time, ask, timeZone, onBusy, onStep }: { step: Extract<Step, { kind: 'open' }>; now: number; time: () => number; ask: Ask; timeZone: string; onBusy: (b: boolean) => void; onStep: (s: Step) => void }) {
+function Own({ step, now, time, ask, askLeave, timeZone, onBusy, onStep }: { step: Extract<Step, { kind: 'open' }>; now: number; time: () => number; ask: Ask; askLeave: (userId: string, pin: string) => Promise<LeaveAnswer>; timeZone: string; onBusy: (b: boolean) => void; onStep: (s: Step) => void }) {
   const t = useT();
   const { person, pin, view } = step;
   const clock = toClock(view.clock);
@@ -527,6 +546,21 @@ function Own({ step, now, time, ask, timeZone, onBusy, onStep }: { step: Extract
     onBusy(false);
     if (a === 'offline' || ('view' in a && !a.view.notices)) return setError(NOT_CONFIRMED);
     if ('view' in a) return onStep({ ...step, view: a.view });
+    if (a.status === 401) return window.location.reload();
+    if (PIN_OVER.includes(a.status)) return onStep({ kind: 'pin', person, error: a.error });
+    setError(a.error);
+  }
+
+  async function openLeave() {
+    setError(null);
+    setSending('first');
+    onBusy(true);
+    const a = await askLeave(person.id, pin);
+    if (left.current) return;
+    setSending(null);
+    onBusy(false);
+    if (a === 'offline') return setError(tk('Keine Verbindung zum Server. Bitte gleich nochmals versuchen.'));
+    if (!('error' in a)) return onStep({ kind: 'leave', from: step, view: a });
     if (a.status === 401) return window.location.reload();
     if (PIN_OVER.includes(a.status)) return onStep({ kind: 'pin', person, error: a.error });
     setError(a.error);
@@ -607,6 +641,11 @@ function Own({ step, now, time, ask, timeZone, onBusy, onStep }: { step: Extract
       )}
 
       <Note notices={view.notices} timeZone={timeZone} busy={!!sending} onRead={readNotice} />
+      {/* what it is about is behind the button: others stand nearby */}
+      <button className="btn-secondary mt-6 w-full !min-h-[60px] text-lg flex-wrap" onClick={openLeave} disabled={!!sending} data-testid="tablet-open-leave">
+        <CalendarDays className="w-6 h-6" /> {t('Urlaub und Zeitausgleich')}
+        {view.leaveDecided && <Badge tone="blue">{t('Neue Entscheidung')}</Badge>}
+      </button>
       {(view.days.length > 0 || view.shifts.length > 0) && (
         <div className="mt-8 grid gap-6 sm:grid-cols-2">
           {view.days.length > 0 && (

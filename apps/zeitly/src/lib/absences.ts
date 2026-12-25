@@ -36,9 +36,11 @@ export async function loadAbsence(db: DbClient, orgId: string, id: string): Prom
   return rows[0];
 }
 
-export async function createAbsence(db: DbClient, s: Session, actor: AuditActor, userId: string, b: AbsencePayload, status: AbsenceRow['status']): Promise<AbsenceRow> {
+/** `first` runs under the lock of the person, before anything is checked; what it throws stops everything. */
+export async function createAbsence(db: DbClient, s: Session, actor: AuditActor, userId: string, b: AbsencePayload, status: AbsenceRow['status'], first?: (c: DbClient) => Promise<void>): Promise<AbsenceRow> {
   checkAbsence(b);
   return editRanges(db, s, [{ userId, from: b.dateFrom, to: b.dateTo }], async (c) => {
+    await first?.(c);
     await assertNoOverlap(c, s.org.id, { ...b, userId }, hasRole(s.user, 'manager'));
     const created = await insertAbsence(c, s.org.id, userId, s.user.id, { dateFrom: b.dateFrom, dateTo: b.dateTo, type: b.type, halfDay: b.halfDay, note: b.note?.trim() || null, status });
     await audit(c, actor, s.org.id, 'absence.create', 'absence', created.id, null, created);

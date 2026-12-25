@@ -21,6 +21,7 @@ import { getTimer, listEntries, listProjects, usesClock } from './repo';
 import { planForDays } from './roster';
 import { assertCanManage } from './team';
 import { timerState } from './timer';
+import { leaveDecided } from './tablet-leave';
 
 /** A tablet that several people share for clocking. It has a key of its own and is nobody's login. */
 export const TABLET_COOKIE = 'zt_tablet';
@@ -222,10 +223,12 @@ export interface TabletView {
   /** Own bookings of the last seven days, newest day first. */
   days: Array<{ date: string; entries: Array<{ startAt: string | null; endAt: string | null; breakMinutes: number; minutes: number }> }>;
   shifts: Array<{ date: string; start: string; end: string }>;
+  /** Somebody has decided about a request for days off lately; which one is on the page for it. */
+  leaveDecided: boolean;
   /** Unread ones, newest first. They are meant for a group, so others nearby may see them. */
   notices: Array<Pick<Notice, 'id' | 'title' | 'body' | 'from' | 'createdAt'>>;
 }
-/** What a person sees after the PIN: the own clock, bookings and shifts. No balance and no absences, others stand nearby. */
+/** What a person sees after the PIN: the own clock, bookings and shifts. No balance and no absences, others stand nearby; days off are a page of their own, see tablet-leave.ts. */
 export async function tabletView(db: DbClient, org: OrgRow, { user, label }: Pick<ClockPerson, 'user' | 'label'>): Promise<TabletView> {
   const asOf = new Date().toISOString();
   const today = toISODate(asOf, org.time_zone);
@@ -243,6 +246,7 @@ export async function tabletView(db: DbClient, org: OrgRow, { user, label }: Pic
     projects: projects.map((p) => ({ id: p.id, code: p.code, name: p.name })),
     days: [...days].reverse().map(([date, list]) => ({ date, entries: list })),
     shifts: Object.entries(plan).sort().flatMap(([date, list]) => list.filter((p) => !p.absent).map((p) => ({ date, start: p.start, end: p.end }))),
+    leaveDecided: await leaveDecided(db, org, user.id, today),
     notices: (await noticesFor(db, org, user.id, { unread: true })).map(({ readAt: _read, ...n }) => n),
   };
 }

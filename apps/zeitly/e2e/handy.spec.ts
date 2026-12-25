@@ -1387,6 +1387,50 @@ test.describe('shared tablet', () => {
     await owner.close();
   });
 
+  test('a person asks for days off, sees the decision and withdraws a request', async ({ browser }) => {
+    const name = `Uwe Urlaub ${++seq}`;
+    const { owner, ctx, page, id, pin } = await setUp(browser, name);
+    const day = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
+    await enter(page, name, pin);
+    await page.getByTestId('tablet-open-leave').click();
+    const leave = page.getByTestId('tablet-leave');
+    const items = page.getByTestId('tablet-leave-item');
+    await expect(leave.getByTestId('tablet-left')).toContainText('Urlaub offen');
+    await leave.getByLabel('Von').fill(day(20));
+    await expect(leave.getByLabel('Bis')).toHaveValue(day(20));
+    await leave.getByLabel('Bis').fill(day(26));
+    await leave.getByRole('button', { name: 'Beantragen' }).click();
+    await expect(leave.getByRole('status')).toContainText('Antrag gesendet');
+    await expect(items).toHaveCount(1);
+    const { absences } = await (await owner.request.get(`/api/absences?userId=${id}&from=${day(0)}&to=${day(60)}`)).json();
+    const no = await owner.request.patch(`/api/absences/${absences[0].id}`, { data: { status: 'rejected', reason: 'Inventur' } });
+    expect(no.status(), await no.text()).toBe(200);
+    // decided meanwhile: the tablet says so and shows the reason
+    await items.getByRole('button', { name: 'Zurückziehen' }).click();
+    await items.getByRole('button', { name: 'Antrag zurückziehen?' }).click();
+    await expect(leave.getByRole('alert')).toContainText('schon entschieden');
+    await expect(items).toContainText('Grund: Inventur');
+    await leave.getByRole('button', { name: 'Zeitausgleich' }).click();
+    await expect(leave.getByTestId('tablet-left')).toContainText('Zeitkonto');
+    await leave.getByLabel('Von').fill(day(30));
+    await leave.getByLabel('Nur ein halber Tag').check();
+    await leave.getByRole('button', { name: 'Beantragen' }).click();
+    await expect(items).toHaveCount(2);
+    if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/leave.png`, fullPage: true });
+    await items.filter({ hasText: 'halber Tag' }).getByRole('button', { name: 'Zurückziehen' }).dblclick(); // the second tap confirms nothing
+    await expect(items).toHaveCount(2);
+    await items.getByRole('button', { name: 'Antrag zurückziehen?' }).click();
+    await expect(leave.getByRole('status')).toContainText('Antrag zurückgezogen');
+    await expect(items).toHaveCount(1);
+    await leave.getByRole('button', { name: 'Zur Stempeluhr' }).click();
+    await page.getByRole('button', { name: 'Fertig' }).click();
+    await enter(page, name, pin);
+    await expect(page.getByTestId('tablet-open-leave')).toContainText('Neue Entscheidung');
+    if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/own.png`, fullPage: true });
+    await ctx.close();
+    await owner.close();
+  });
+
   for (const viewport of [{ width: 360, height: 640 }, { width: 800, height: 1280 }, { width: 1024, height: 600 }])
     test(`fits a screen of ${viewport.width} × ${viewport.height}`, async ({ browser }) => {
       const name = `Aleksandra Wiśniewska-Hohenberger ${++seq}`;
@@ -1402,6 +1446,13 @@ test.describe('shared tablet', () => {
       for (const d of pin) await page.getByRole('button', { name: d, exact: true }).click();
       await expect(page.getByTestId('tablet-status')).toBeVisible();
       await fits();
+      await page.getByTestId('tablet-open-leave').click();
+      const leave = page.getByTestId('tablet-leave');
+      await leave.getByLabel('Von').fill(new Date(Date.now() + 20 * 86_400_000).toISOString().slice(0, 10));
+      await leave.getByRole('button', { name: 'Beantragen' }).click();
+      await expect(page.getByTestId('tablet-leave-item')).toHaveCount(1);
+      await fits();
+      if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/fit-${viewport.width}.png`, fullPage: true });
       await ctx.close();
       await owner.close();
     });
@@ -2162,8 +2213,9 @@ test('under 18: the date of birth in the contract brings the stricter limits int
   await page.waitForLoadState('networkidle');
   const birth = `${new Date().getFullYear() - 16}-01-01`;
   await page.getByLabel('Geburtsdatum (nur unter 18)').fill(birth);
+  const saved = page.waitForResponse((r) => r.url().endsWith('/api/admin/users') && r.request().method() === 'PATCH');
   await page.getByRole('button', { name: 'Speichern' }).first().click();
-  await expect(page.getByText(/[Gg]espeichert/).first()).toBeVisible();
+  expect((await saved).status()).toBe(200);
   await page.goto('/admin/dienstplan?w=2027-03-15');
   await page.waitForLoadState('networkidle');
   const row = page.getByRole('row', { name: new RegExp(name) });

@@ -82,6 +82,7 @@ const ROUTES: Record<string, 'person' | 'week' | 'export' | 'admin' | 'payroll' 
   'plan/adopt': 'person',
   tablet: 'key',
   'tablet/clock': 'key',
+  'tablet/leave': 'key',
   'tablet/pair': 'public',
   timer: 'self',
   'v1/[...path]': 'key',

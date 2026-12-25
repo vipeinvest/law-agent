@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createBench, nextHeadersMock, tabletJar, TZ, type Bench } from '../helpers/app';
 
@@ -10,6 +11,7 @@ import * as periodsRoute from '@/app/api/periods/route';
 import * as pinsRoute from '@/app/api/pins/route';
 import * as tabletRoute from '@/app/api/tablet/route';
 import * as clockRoute from '@/app/api/tablet/clock/route';
+import * as leaveRoute from '@/app/api/tablet/leave/route';
 import * as pairRoute from '@/app/api/tablet/pair/route';
 import { hmac } from '@/lib/crypto';
 import { env } from '@/lib/env';
@@ -301,5 +303,111 @@ describe('people without an e-mail address', () => {
     await runRetention(b.db, b.orgId, { id: owner, email: null });
     expect((await b.db.query(`select 1 from zt_pins`)).rows).toHaveLength(0);
     expect((await b.user(id)).name).not.toContain('Karim');
+  });
+});
+
+describe('days off', () => {
+  const at = (n: number) => addDays(toISODate(new Date(), TZ), n);
+  // a Monday that is no matter when this runs in the coming weeks
+  const monday = weekStart(at(21));
+  const ask = (dateFrom: string, dateTo = dateFrom, more: object = {}) => ({ ask: { clientId: randomUUID(), type: 'vacation', dateFrom, dateTo, ...more } });
+  let pin: string;
+  const leave = (act?: object, code = pin) => b.call(leaveRoute.POST, { body: { userId: max, pin: code, act } });
+  const stored = async () => (await b.db.query<{ id: string; status: string; type: string }>(`select id, status, type from zt_absences where deleted_at is null order by date_from`)).rows;
+  beforeEach(async () => {
+    await b.db.query(`delete from zt_absences`);
+    pin = await pinOf(max);
+    await connect();
+  });
+
+  it('are asked for once, however often the same is sent, and the manager gets a mail', async () => {
+    const same = ask(monday, addDays(monday, 1));
+    const first = await leave(same);
+    expect(first.status, JSON.stringify(first.body)).toBe(200);
+    expect(first.body.saved.absence).toEqual({ status: 'requested' });
+    expect(first.body.items).toMatchObject([{ type: 'vacation', from: monday, to: addDays(monday, 1), status: 'requested', reason: null }]);
+    const again = await leave(same);
+    expect([again.status, again.body.saved, again.body.items.length]).toEqual([200, undefined, 1]);
+    expect((await b.db.query(`select 1 from zt_mail_log where template = 'absence_request'`)).rows).toHaveLength(1);
+    const log = (await b.db.query<{ actor_id: string; via: string }>(`select * from zt_audit_log where action = 'absence.create'`)).rows;
+    expect(log).toHaveLength(1);
+    expect(log[0].actor_id).toBe(max);
+    expect(JSON.stringify(log[0])).toContain('Küche');
+    // other days that overlap are refused as in the app
+    expect((await leave(ask(addDays(monday, 1), addDays(monday, 2)))).status).toBe(409);
+  });
+
+  it('are stored once when the same is sent twice at a time, and two different halves of a day are two requests', async () => {
+    const half = ask(monday, monday, { halfDay: true });
+    const both = await Promise.all([leave(half), leave(half)]);
+    expect(both.map((r) => r.status)).toEqual([200, 200]);
+    expect(await stored()).toHaveLength(1);
+    expect((await leave(ask(monday, monday, { halfDay: true }))).body.saved.absence.status).toBe('requested');
+    expect(await stored()).toHaveLength(2);
+    expect((await leave(ask(monday, monday, { halfDay: true }))).status).toBe(409);
+  });
+
+  it('say nothing of sick leave when the days are taken, nor of pages that are not here', async () => {
+    await b.db.query(`insert into zt_absences (org_id, user_id, date_from, date_to, type, status) values ($1,$2,$3,$3,'sick','approved')`, [b.orgId, max, monday]);
+    const taken = await leave(ask(monday));
+    expect([taken.status, taken.body.error]).toEqual([409, 'In diesem Zeitraum ist schon eine Abwesenheit eingetragen oder beantragt. Bitte wähle andere Tage.']);
+    await b.db.query(`insert into zt_periods (org_id, user_id, year, month, status) values ($1,$2,$3,$4,'submitted')`, [b.orgId, max, Number(monday.slice(0, 4)), Number(monday.slice(5, 7))]);
+    const closed = await leave(ask(addDays(monday, 1)));
+    expect([closed.status, closed.body.error]).toEqual([409, 'Dieser Monat ist schon abgeschlossen. Bitte sprich mit deiner Führungskraft.']);
+    await b.db.query(`delete from zt_periods`);
+  });
+
+  it('need the PIN, a day from today on, and a type that others nearby may see', async () => {
+    expect((await leave(ask(monday), wrong(pin))).status).toBe(403);
+    expect((await leave(ask(at(-1)))).status).toBe(400);
+    expect((await leave(ask(at(500)))).status).toBe(400);
+    expect((await leave(ask(monday, monday, { type: 'sick' }))).status).toBe(400);
+    expect((await leave(ask(monday, addDays(monday, 1), { halfDay: true }))).status).toBe(400);
+    expect(await stored()).toEqual([]);
+    tabletJar.token = null;
+    expect((await leave()).status).toBe(401);
+  });
+
+  it('show the decision with its reason, and never sick leave', async () => {
+    await leave(ask(monday));
+    expect((await clock(max, pin)).body.leaveDecided).toBe(false);
+    const [{ id }] = await stored();
+    await b.db.query(`update zt_absences set status = 'rejected', decided_by = $2, decided_at = now(), decision_note = 'Inventur' where id = $1`, [id, nina]);
+    await b.db.query(`insert into zt_absences (org_id, user_id, date_from, date_to, type, status, created_by, decided_at, note) values ($1,$2,$3,$3,'sick','approved',$2, now(), 'Grippe')`, [b.orgId, max, addDays(monday, 7)]);
+    const { body } = await leave();
+    expect(body.items).toEqual([{ id, type: 'vacation', from: monday, to: monday, halfDay: false, status: 'rejected', reason: 'Inventur' }]);
+    const seen = await clock(max, pin);
+    expect(seen.body.leaveDecided).toBe(true);
+    expect(JSON.stringify([body, seen.body])).not.toMatch(/sick|Grippe/);
+    // two weeks later it is no news any more
+    await b.db.query(`update zt_absences set decided_at = now() - interval '16 days'`);
+    expect((await clock(max, pin)).body.leaveDecided).toBe(false);
+    // the days can be asked for again
+    expect((await leave(ask(monday))).body.saved.absence.status).toBe('requested');
+  });
+
+  it('are withdrawn while nobody has decided, only by the person', async () => {
+    await leave(ask(monday));
+    const [{ id }] = await stored();
+    await signIn();
+    const other = await pinOf(anna);
+    expect((await b.call(leaveRoute.POST, { body: { userId: anna, pin: other, act: { withdraw: id } } })).status).toBe(200);
+    expect(await stored()).toHaveLength(1);
+    await b.db.query(`update zt_absences set status = 'approved', decided_by = $1, decided_at = now()`, [nina]);
+    expect((await leave({ withdraw: id })).status).toBe(409);
+    await b.db.query(`update zt_absences set status = 'requested', decided_by = null, decided_at = null`);
+    // days that have passed without a decision still stand there
+    await b.db.query(`update zt_absences set date_from = $1, date_to = $1`, [at(-30)]);
+    expect((await leave()).body.items).toHaveLength(1);
+    const twice = await Promise.all([leave({ withdraw: id }), leave({ withdraw: id })]);
+    expect(twice.map((r) => [r.status, r.body.items])).toEqual([[200, []], [200, []]]);
+    expect((await leave({ withdraw: id })).status).toBe(200); // the answer got lost, sent once more
+    expect(await stored()).toEqual([]);
+  });
+
+  it('can be looked at after the trial, not asked for', async () => {
+    await b.db.query(`update zt_orgs set trial_ends_at = now() - interval '1 day'`);
+    expect((await leave()).status).toBe(200);
+    expect((await leave(ask(monday))).status).toBe(402);
   });
 });

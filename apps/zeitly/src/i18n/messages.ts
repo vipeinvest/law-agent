@@ -98,6 +98,10 @@ export const MESSAGES: string[] = [
   'Antrag nicht gefunden.',
   'Der Antrag wurde zurückgezogen.',
   'Der Antrag wurde schon entschieden.',
+  'Hier geht das höchstens ein Jahr im Voraus. Bitte das Datum prüfen.',
+  'Dieser Monat ist schon abgeschlossen. Bitte sprich mit deiner Führungskraft.',
+  'In diesem Zeitraum ist schon eine Abwesenheit eingetragen oder beantragt. Bitte wähle andere Tage.',
+  'Hier geht das nur für heute und später. Vergangene Tage trägt deine Führungskraft ein.',
   'Zurückziehen kann nur, wer den Antrag gestellt hat.',
   'Bitte einen Grund angeben.',
   // months
