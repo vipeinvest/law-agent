@@ -2,6 +2,7 @@ import { requireSession, sessionContext } from '@/lib/auth';
 import Link from 'next/link';
 import { Card, PageHeader } from '@/components/ui';
 import { SettingsForm } from './SettingsForm';
+import { AllDataPanel } from './AllDataPanel';
 import { RetentionPanel } from './RetentionPanel';
 import { ApiKeysPanel } from './ApiKeysPanel';
 import { DEFAULT_PAYROLL_CODES, payrollCodes } from '@/lib/export/wages';
@@ -42,6 +43,9 @@ export default async function SettingsPage() {
       </div>
       <div className="mt-6">
         <ApiKeysPanel isOwner={s.user.role === 'owner'} apiBase={env.appUrl} timeZone={s.org.time_zone} />
+      </div>
+      <div className="mt-6">
+        <AllDataPanel isOwner={s.user.role === 'owner'} />
       </div>
       <div className="mt-6">
         <RetentionPanel isOwner={s.user.role === 'owner'} />

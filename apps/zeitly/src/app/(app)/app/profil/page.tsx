@@ -81,8 +81,8 @@ export default async function ProfilePage() {
             <a className="btn-secondary btn-sm" href="/api/me/export?format=xlsx">
               {t('Alle Buchungen')} (Excel)
             </a>
-            <a className="btn-secondary btn-sm" href="/api/me/export?format=json">
-              {t('Datenauskunft')} (JSON)
+            <a className="btn-secondary btn-sm" href="/api/me/export?format=zip">
+              {t('Datenauskunft')} (ZIP)
             </a>
           </div>
         </Card>

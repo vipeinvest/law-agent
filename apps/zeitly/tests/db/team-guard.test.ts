@@ -62,6 +62,8 @@ const ROUTES: Record<string, 'person' | 'week' | 'export' | 'admin' | 'payroll' 
   'internal/orgs': 'key',
   me: 'self', // tests/db/language.test.ts
   'me/export': 'self',
+  'export/all': 'admin', // owners only: tests/db/full-export.test.ts
+  'export/person': 'admin',
   'onboarding/[token]/file': 'key',
   'onboarding/[token]': 'key',
   periods: 'person',

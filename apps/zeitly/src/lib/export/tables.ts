@@ -1,0 +1,102 @@
+import 'server-only';
+import type { DbClient } from '@/db/client';
+import { breakKey, breakTimes } from '@/domain/breaks';
+import { listAvailability } from '../availability';
+import { correctionText, listCorrections } from '../correction-store';
+import { ABSENCE_LABELS, availabilityText, CORRECTION_LABELS, fmtDate, fmtDateTime, fmtTime, PERIOD_LABELS, placeLabel, TYPE_LABELS } from '../format';
+import type { OrgRow } from '../org';
+import { listEntriesOf, type AbsenceRow, type PeriodRow, type ProjectRow } from '../repo';
+import { listPublishedShifts, listShifts } from '../repo-v2';
+import { listVacationBookings } from '../vacation';
+import { projectLabel } from './common';
+
+export type Cell = string | number | null;
+/** Records of people as somebody reads them, for spreadsheets. */
+export interface PersonTable {
+  name: string;
+  head: string[];
+  rows(userIds: string[]): Promise<Array<{ userId: string; cells: Cell[] }>>;
+}
+
+const [FIRST, LAST] = ['1900-01-01', '9999-12-31'];
+const REQUEST_LABELS = { requested: 'Beantragt', approved: 'Genehmigt', rejected: 'Abgelehnt' };
+const SOURCE_LABELS: Record<string, string> = { timer: 'Stempeluhr', manual: 'eingetragen', import: 'Import', correction: 'Korrektur', plan: 'Dienstplan' };
+const yes = (v: unknown) => (v ? 'ja' : '');
+
+/** `drafts`: also shifts that nobody was told about yet. */
+export function personTables(db: DbClient, org: OrgRow, projects: ProjectRow[], opts: { drafts?: boolean } = {}): PersonTable[] {
+  const tz = org.time_zone;
+  const at = (v: string | null | undefined) => (v ? fmtDateTime(v, tz) : '');
+  const time = (v: string | null) => (v ? fmtTime(v, tz) : '');
+  const project = (id: string | null) => (id ? projectLabel(projects, id) : '');
+  const all = async <T extends { user_id: string }>(rows: Promise<{ rows: T[] }> | Promise<T[]>, cells: (r: T) => Cell[]) => {
+    const r = await rows;
+    return (Array.isArray(r) ? r : r.rows).map((x) => ({ userId: x.user_id, cells: cells(x) }));
+  };
+  return [
+    {
+      name: 'Buchungen',
+      head: ['Datum', 'Beginn', 'Ende', 'Pause min', 'Pause von–bis', 'Dauer min', 'Art', 'Ort', 'Projekt', 'Notiz', 'Quelle'],
+      rows: (ids) => all(listEntriesOf(db, org.id, ids, FIRST, LAST), (r) => [fmtDate(r.date), time(r.start_at), time(r.end_at), r.break_minutes, breakKey(breakTimes(r.breaks, tz)), r.duration_minutes, TYPE_LABELS[r.type], placeLabel(r.location), project(r.project_id), r.note, SOURCE_LABELS[r.source] ?? r.source]),
+    },
+    {
+      name: 'Abwesenheiten',
+      head: ['Von', 'Bis', 'Art', 'Halber Tag', 'Status', 'Notiz', 'Entschieden'],
+      rows: (ids) => all(db.query<AbsenceRow & { decided_at: string | null }>(`select * from zt_absences where org_id = $1 and user_id = any($2::uuid[]) and deleted_at is null order by date_from`, [org.id, ids]), (r) => [fmtDate(r.date_from), fmtDate(r.date_to), ABSENCE_LABELS[r.type], yes(r.half_day), REQUEST_LABELS[r.status], r.note, at(r.decided_at)]),
+    },
+    {
+      name: 'Urlaubskonto',
+      head: ['Datum', 'Art', 'Tage', 'Grund'],
+      rows: (ids) => all(listVacationBookings(db, org.id, ids), (r) => [fmtDate(r.date), r.kind === 'start' ? 'Stand' : 'Korrektur', r.days, r.note]),
+    },
+    {
+      name: 'Monate',
+      head: ['Jahr', 'Monat', 'Status', 'Eingereicht', 'Freigegeben', 'Gegengezeichnet', 'Saldo Start min', 'Saldo Ende min', 'Bemerkung'],
+      rows: (ids) =>
+        all(
+          db.query<PeriodRow & { confirmed_at: string | null }>(
+            `select user_id, year, month, status, submitted_at, approved_at, case when countersigned_approval = approved_at then countersigned_at end as confirmed_at, balance_start, balance_end, employee_note from zt_periods where org_id = $1 and user_id = any($2::uuid[]) order by year, month`,
+            [org.id, ids],
+          ),
+          (r) => [r.year, r.month, PERIOD_LABELS[r.status], at(r.submitted_at), at(r.approved_at), at(r.confirmed_at), r.balance_start, r.balance_end, r.employee_note],
+        ),
+    },
+    {
+      name: 'Korrekturanträge',
+      head: ['Beantragt', 'Von', 'Änderung', 'Grund', 'Status', 'Entschieden', 'Antwort'],
+      rows: (ids) => all(listCorrections(db, org.id, ids), (c) => [at(c.created_at), c.requester_name, correctionText(c, projects), c.reason, CORRECTION_LABELS[c.status], at(c.decided_at), c.decision_note]),
+    },
+    {
+      name: 'Dienstplan',
+      head: ['Datum', 'Beginn', 'Ende', 'Pause min', 'Ort', 'Projekt', 'Notiz', 'Stand'],
+      rows: (ids) =>
+        all(
+          opts.drafts ? listShifts(db, org.id, FIRST, LAST, ids) : listPublishedShifts(db, org.id, FIRST, LAST, ids),
+          (r) => [fmtDate(r.date), r.start_time, r.end_time, r.break_minutes, placeLabel(r.location), project(r.project_id), r.note, opts.drafts && r.status === 'draft' ? 'Entwurf' : 'veröffentlicht'],
+        ),
+    },
+    {
+      name: 'Verfügbarkeit',
+      head: ['Art', 'Wann'],
+      rows: async (ids) => Object.entries(await listAvailability(db, org.id, ids, FIRST, LAST)).flatMap(([userId, list]) => list.map((a) => ({ userId, cells: [a.kind === 'no' ? 'kann nicht' : 'arbeitet gern', availabilityText(a)] }))),
+    },
+    {
+      name: 'Anfragen einzuspringen',
+      head: ['Gefragt am', 'Schicht', 'Antwort', 'Beantwortet'],
+      rows: (ids) =>
+        all(
+          db.query<{ user_id: string; created_at: string; status: string; answered_at: string | null; date: string; start: string; end: string }>(`select user_id, created_at, status, answered_at, offered->>'date' as date, offered->>'start' as start, offered->>'end' as "end" from zt_shift_offers where org_id = $1 and user_id = any($2::uuid[]) order by created_at`, [org.id, ids]),
+          (o) => [at(o.created_at), `${fmtDate(o.date)} ${o.start}–${o.end}`, { open: 'offen', accepted: 'zugesagt', declined: 'abgesagt', withdrawn: 'beendet' }[o.status] ?? o.status, at(o.answered_at)],
+        ),
+    },
+    {
+      name: 'Mitteilungen',
+      head: ['Gesendet', 'Betreff', 'Text', 'Gelesen'],
+      rows: (ids) =>
+        all(
+          db.query<{ user_id: string; created_at: string; title: string; body: string; read_at: string | null }>(`select r.user_id, n.created_at, n.title, n.body, r.read_at from zt_notice_recipients r join zt_notices n on n.id = r.notice_id where n.org_id = $1 and r.user_id = any($2::uuid[]) order by n.created_at`, [org.id, ids]),
+          (n) => [at(n.created_at), n.title, n.body, at(n.read_at)],
+        ),
+    },
+  ];
+}

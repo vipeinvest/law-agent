@@ -5,7 +5,7 @@ import { ApiError } from './api';
 import { audit, type AuditActor } from './audit';
 import { assertRangeEditable, editRanges, withUserLock } from './locks';
 import { insertEntry, softDeleteEntry, updateEntry, getEntry, type EntryRow } from './repo';
-import { localDateTimeToInstant, minutesBetween, toISODate } from '@/domain/time';
+import { localDateTimeToInstant, minutesBetween, toISODate, toLocalTime } from '@/domain/time';
 import type { Session } from './auth';
 import { breakKey, breaksFit, breakSum, breakTimes, placeBreaks } from '@/domain/breaks';
 import { clockTime, isoDate } from '@/domain/fields';
@@ -117,8 +117,8 @@ export async function patchEntry(db: DbClient, s: Session, actor: AuditActor, id
   return editEntry(db, s, id, async (c, before) => {
     const merged: EntryPayload = {
       date: p.date ?? before.date,
-      start: p.start === undefined ? (before.start_at ? localTime(before.start_at, timeZone) : null) : p.start,
-      end: p.end === undefined ? (before.end_at ? localTime(before.end_at, timeZone) : null) : p.end,
+      start: p.start === undefined ? (before.start_at ? toLocalTime(before.start_at, timeZone) : null) : p.start,
+      end: p.end === undefined ? (before.end_at ? toLocalTime(before.end_at, timeZone) : null) : p.end,
       // new times say themselves whether the end is on the next day (end before start); otherwise it stays as it was
       endNextDay: p.endNextDay ?? (p.start === undefined && p.end === undefined && !!before.start_at && !!before.end_at && toISODate(before.end_at, timeZone) !== before.date),
       breakMinutes: p.breakMinutes ?? before.break_minutes,
@@ -131,7 +131,7 @@ export async function patchEntry(db: DbClient, s: Session, actor: AuditActor, id
     };
     let { startAt, endAt } = toInstants(merged, timeZone);
     // Times that stay keep their instants: 02:30 happens twice when the clocks go back.
-    const sameTimes = (a: string | null, b: string | null) => !!a && !!b && toISODate(a, timeZone) === toISODate(b, timeZone) && localTime(a, timeZone) === localTime(b, timeZone);
+    const sameTimes = (a: string | null, b: string | null) => !!a && !!b && toISODate(a, timeZone) === toISODate(b, timeZone) && toLocalTime(a, timeZone) === toLocalTime(b, timeZone);
     if (sameTimes(startAt, before.start_at) && sameTimes(endAt, before.end_at)) [startAt, endAt] = [before.start_at, before.end_at];
     const pause = breaksAfter(before, merged, startAt, endAt, timeZone);
     if (startAt && !endAt) throw new ApiError(400, 'Bitte ein Ende angeben.');
@@ -160,8 +160,4 @@ export async function removeEntry(db: DbClient, s: Session, actor: AuditActor, i
     await softDeleteEntry(c, s.org.id, id);
     await audit(c, actor, s.org.id, 'entry.delete', 'time_entry', id, before, null);
   });
-}
-
-export function localTime(iso: string, tz: string): string {
-  return new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: tz }).format(new Date(iso));
 }

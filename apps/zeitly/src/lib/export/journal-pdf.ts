@@ -1,13 +1,13 @@
 import 'server-only';
 import { PDFDocument, rgb, type PDFFont, type PDFPage } from 'pdf-lib';
 import { contractsBetween } from '@/domain/contract';
-import { formatMinutes, toISODate } from '@/domain/time';
+import { formatMinutes, toISODate, toLocalTime } from '@/domain/time';
 import { absenceLabel, fmtBreaks, fmtDate, fmtDateTime, fmtMonth, placeLabel, TYPE_LABELS, WEEKDAYS_SHORT } from '../format';
 import { hexToRgb } from '../org';
 import type { EvaluatedPeriod } from '../period';
 import { countersignedAt } from '../countersign';
 import { submittedLabel } from './common';
-import { A4, clockTime, drawFooter, ensure, M, newPage, text, type Ctx } from './pdf-page';
+import { A4, drawFooter, ensure, M, newPage, text, type Ctx } from './pdf-page';
 import { embedFonts, fit, printable, wrap } from './pdf-text';
 import { balanceOf } from '@/domain/workday';
 
@@ -106,8 +106,8 @@ function renderEmployee(doc: PDFDocument, font: PDFFont, bold: PDFFont, input: E
       const net = e.startAt && e.endAt ? Math.max(0, Math.round((new Date(e.endAt).getTime() - new Date(e.startAt).getTime()) / 60000) - e.breakMinutes) : (e.durationMinutes ?? 0);
       const proj = e.projectId ? projects.find((p) => p.id === e.projectId)?.code : '';
       rows.push({
-        start: e.startAt ? clockTime(e.startAt, tz) : '',
-        end: e.endAt ? clockTime(e.endAt, tz) : e.startAt ? 'offen' : '',
+        start: e.startAt ? toLocalTime(e.startAt, tz) : '',
+        end: e.endAt ? toLocalTime(e.endAt, tz) : e.startAt ? 'offen' : '',
         pause: e.breakMinutes ? String(e.breakMinutes) : '',
         net: formatMinutes(net),
         kind: `${e.type !== 'work' ? TYPE_LABELS[e.type] + ' · ' : ''}${placeLabel(e.location)}`,

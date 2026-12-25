@@ -189,10 +189,10 @@ export async function onboardingOverview(db: DbClient, orgId: string): Promise<A
 // ---- shifts
 const SHIFT_COLS = 'id, org_id, user_id, date, start_time, end_time, break_minutes, location, project_id, note, status, adopted_entry_id, published, removed';
 /** The plan as the managers have it now, drafts included. For everything that counts for employees use listPublishedShifts. */
-export async function listShifts(db: DbClient, orgId: string, from: string, to: string, userId?: string): Promise<ShiftRow[]> {
+export async function listShifts(db: DbClient, orgId: string, from: string, to: string, users?: string | string[]): Promise<ShiftRow[]> {
   const params: unknown[] = [orgId, from, to];
-  if (userId) params.push(userId);
-  const { rows } = await db.query<ShiftRow>(`select ${SHIFT_COLS} from zt_shifts where org_id = $1 and deleted_at is null and not removed and date between $2 and $3 ${userId ? 'and user_id = $4' : ''} order by date, start_time`, params);
+  if (users) params.push([users].flat());
+  const { rows } = await db.query<ShiftRow>(`select ${SHIFT_COLS} from zt_shifts where org_id = $1 and deleted_at is null and not removed and date between $2 and $3 ${users ? 'and user_id = any($4::uuid[])' : ''} order by date, start_time`, params);
   return rows;
 }
 /** The plan employees know: the version last published, whatever was changed since. */

@@ -2,14 +2,14 @@ import 'server-only';
 import { PDFDocument, rgb } from 'pdf-lib';
 import { contractsBetween } from '@/domain/contract';
 import { entryNetMinutes } from '@/domain/rules';
-import { formatMinutes, isoWeekKey, toISODate } from '@/domain/time';
+import { formatMinutes, isoWeekKey, toISODate, toLocalTime } from '@/domain/time';
 import type { DayResult, TimeEntry } from '@/domain/types';
 import { fmtDate, fmtDateTime, fmtMonth, placeLabel, WEEKDAYS_SHORT } from '../format';
 import { isOpen, modelsOf, specialWork, withoutSheet, type CarriedOver, type Inspection, type InspectionPerson } from '../inspection';
 import { hexToRgb, type OrgRow } from '../org';
 import { monthKey, type EvaluatedPeriod } from '../period';
 import { confirmationLines } from './journal-pdf';
-import { A4, clockTime, ensure, M, newPage, text, type Ctx } from './pdf-page';
+import { A4, ensure, M, newPage, text, type Ctx } from './pdf-page';
 import { embedFonts, fit, wrap } from './pdf-text';
 
 const GREY: [number, number, number] = [0.38, 0.38, 0.38];
@@ -112,7 +112,7 @@ export async function buildInspectionPdf(org: OrgRow, inspection: Inspection, cr
 const ym = (m: string): [number, number] => [Number(m.slice(0, 4)), Number(m.slice(5, 7))];
 
 const carriedText = ({ entry: e, timeZone: tz }: CarriedOver): string =>
-  `Nicht enthalten, weil vor dem Zeitraum begonnen: ${fmtDate(e.date)}, ${clockTime(e.startAt!, tz)}${e.endAt ? ` bis ${clockTime(e.endAt, tz)}` : ', Ende offen'}${e.type === 'work' ? '' : ` (${e.type === 'travel' ? 'Reisezeit' : 'Rufbereitschaft'})`}.`;
+  `Nicht enthalten, weil vor dem Zeitraum begonnen: ${fmtDate(e.date)}, ${toLocalTime(e.startAt!, tz)}${e.endAt ? ` bis ${toLocalTime(e.endAt, tz)}` : ', Ende offen'}${e.type === 'work' ? '' : ` (${e.type === 'travel' ? 'Reisezeit' : 'Rufbereitschaft'})`}.`;
 
 function facts(ctx: Ctx, rows: Array<[string, string]>, x = 110): void {
   for (const [k, v] of rows) {
@@ -310,7 +310,7 @@ function monthSheet(ctx: Ctx, m: EvaluatedPeriod, today: string, week: (d: DayRe
 /** Times of the breaks, two to a line. */
 function pauseLines(e: TimeEntry, tz: string): string[] {
   if (!e.breaks?.length) return e.breakMinutes ? [`${e.breakMinutes} min`] : [];
-  const all = e.breaks.map((b) => `${clockTime(b.start, tz)}–${clockTime(b.end, tz)}`);
+  const all = e.breaks.map((b) => `${toLocalTime(b.start, tz)}–${toLocalTime(b.end, tz)}`);
   return all.flatMap((_, i) => (i % 2 ? [] : [all.slice(i, i + 2).join(', ')]));
 }
 
@@ -321,9 +321,9 @@ function rowsOf(d: DayResult, m: EvaluatedPeriod, onBreakSince: string | null): 
     const counts = e.type === 'work' || (e.type === 'travel' && m.rules.travelCountsAsWork);
     const open = !!e.startAt && !e.endAt;
     return {
-      start: e.startAt ? clockTime(e.startAt, tz) : '–',
-      end: open ? 'offen' : e.endAt ? clockTime(e.endAt, tz) : '–',
-      pause: [...pauseLines(e, tz), ...(e.id === 'clock' && onBreakSince ? [`${clockTime(onBreakSince, tz)}–offen`] : [])],
+      start: e.startAt ? toLocalTime(e.startAt, tz) : '–',
+      end: open ? 'offen' : e.endAt ? toLocalTime(e.endAt, tz) : '–',
+      pause: [...pauseLines(e, tz), ...(e.id === 'clock' && onBreakSince ? [`${toLocalTime(onBreakSince, tz)}–offen`] : [])],
       net: counts && !open ? formatMinutes(entryNetMinutes(e, m.rules)) : '',
       place: placeLabel(e.location),
       remark: e.type === 'travel' ? 'Reisezeit' : e.type === 'oncall' ? 'Rufbereitschaft' : '',
@@ -345,7 +345,7 @@ function specialSheet(ctx: Ctx, list: ReturnType<typeof specialWork>): void {
   band(ctx, cols);
   for (const w of list) {
     const e = w.entry;
-    const time = e.startAt ? `${clockTime(e.startAt, w.timeZone)} – ${e.endAt ? clockTime(e.endAt, w.timeZone) : 'offen'}` : `${formatMinutes(e.durationMinutes ?? 0)} h`;
+    const time = e.startAt ? `${toLocalTime(e.startAt, w.timeZone)} – ${e.endAt ? toLocalTime(e.endAt, w.timeZone) : 'offen'}` : `${formatMinutes(e.durationMinutes ?? 0)} h`;
     cells(ctx, cols, 8, [fmtDate(w.date), w.day, w.name, time, pauseLines(e, w.timeZone).join(', '), placeLabel(e.location), w.work ?? '–']);
   }
 }

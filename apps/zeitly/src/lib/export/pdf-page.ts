@@ -46,7 +46,3 @@ export function text(ctx: Ctx, s: string, x: number, size = 9, opts: { bold?: bo
   const c = opts.color ?? [0.07, 0.09, 0.15];
   ctx.page.drawText(str, { x: xx, y: ctx.y, size, font, color: rgb(c[0] / 255 > 1 ? 1 : c[0] > 1 ? c[0] / 255 : c[0], c[1] > 1 ? c[1] / 255 : c[1], c[2] > 1 ? c[2] / 255 : c[2]) });
 }
-
-export function clockTime(iso: string, tz: string): string {
-  return new Intl.DateTimeFormat('de-AT', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: tz }).format(new Date(iso));
-}

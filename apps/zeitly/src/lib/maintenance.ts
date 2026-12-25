@@ -275,6 +275,7 @@ export async function runRetention(db: Db, orgId: string, actor: AuditActor): Pr
     await c.query(`delete from zt_periods where org_id = $1 and make_date(year, month, 1) <= $2::date`, [orgId, cutoffDate]);
     await c.query(`delete from zt_payroll_reports where org_id = $1 and make_date(year, month, 1) <= $2::date`, [orgId, cutoffDate]);
     await c.query(`delete from zt_corrections where org_id = $1 and date_to <= $2::date`, [orgId, cutoffDate]);
+    await c.query(`delete from zt_shifts where org_id = $1 and date <= $2::date`, [orgId, cutoffDate]);
     await audit(c, actor, orgId, 'retention.run', 'org', orgId, null, result);
     return result;
   });

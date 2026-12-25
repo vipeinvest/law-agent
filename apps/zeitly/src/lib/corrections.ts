@@ -6,7 +6,7 @@ import { absenceSchema, checkAbsence, createAbsence, loadAbsence, removeAbsence,
 import { audit, type AuditActor } from './audit';
 import { hasRole, type Session } from './auth';
 import { correctionText, getCorrection, listCorrections, rangesOf, type AbsenceShape, type CorrectionRow, type EntryShape } from './correction-store';
-import { breaksAfter, createEntry, entrySchema, localTime, patchEntry, removeEntry, toBreaks, toInstants } from './entries';
+import { breaksAfter, createEntry, entrySchema, patchEntry, removeEntry, toBreaks, toInstants } from './entries';
 import { fmtMonth } from './format';
 import { inTx, lockedMonths, lockUsers } from './locks';
 import { wageValues } from './export/wages';
@@ -18,7 +18,7 @@ import { monthKey, snapshotDifferences, termsOf, type SnapshotDifference } from 
 import { placeFor } from './places';
 import { assertCanManage, assertProject } from './team';
 import { breakKey, breakTimes } from '@/domain/breaks';
-import { addDays, weekStart } from '@/domain/time';
+import { addDays, toLocalTime, weekStart } from '@/domain/time';
 
 /** So many may wait for a decision per person. */
 const MAX_OPEN = 40;
@@ -35,7 +35,7 @@ export const correctionSchema = z.discriminatedUnion('action', [
 ]);
 export type CorrectionPayload = z.infer<typeof correctionSchema>;
 
-const entryShape = (e: EntryRow, tz: string): EntryShape => ({ date: e.date, start: e.start_at && localTime(e.start_at, tz), end: e.end_at && localTime(e.end_at, tz), breakMinutes: e.break_minutes, breaks: breakTimes(e.breaks, tz), durationMinutes: e.start_at ? null : e.duration_minutes, type: e.type, location: e.location, projectId: e.project_id, note: e.note || null });
+const entryShape = (e: EntryRow, tz: string): EntryShape => ({ date: e.date, start: e.start_at && toLocalTime(e.start_at, tz), end: e.end_at && toLocalTime(e.end_at, tz), breakMinutes: e.break_minutes, breaks: breakTimes(e.breaks, tz), durationMinutes: e.start_at ? null : e.duration_minutes, type: e.type, location: e.location, projectId: e.project_id, note: e.note || null });
 const entryChange = (e: z.infer<typeof entry>): EntryShape => ({ date: e.date, start: e.start || null, end: e.start ? e.end || null : null, breakMinutes: e.breakMinutes, breaks: e.breaks?.length ? e.breaks : null, durationMinutes: e.start ? null : (e.durationMinutes ?? null), type: e.type, location: e.location, projectId: e.projectId ?? null, note: e.note?.trim() || null });
 const absenceShape = (a: AbsenceRow): AbsenceShape => ({ dateFrom: a.date_from, dateTo: a.date_to, type: a.type, halfDay: a.half_day, note: a.note || null });
 const absenceChange = (a: AbsencePayload): AbsenceShape => ({ dateFrom: a.dateFrom, dateTo: a.dateTo, type: a.type, halfDay: a.halfDay, note: a.note?.trim() || null });

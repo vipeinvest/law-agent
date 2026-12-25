@@ -37,6 +37,7 @@ const QUESTIONS: Array<{ q: string; a: ReactNode }> = [
   { q: 'Wer sieht welche Zeiten?', a: 'Mitarbeiter:innen sehen die eigenen, Vorgesetzte die ihres Teams, Admins alle. Für die Lohnverrechnung gibt es eine Rolle, die Zeiten lesen und exportieren und Lohnzettel verteilen, aber keine Zeiten ändern kann.' },
   { q: 'Was, wenn jemand das Ausstempeln vergisst?', a: 'Läuft die Uhr länger als 16 Stunden, fragt Fairhours die Person nach dem Arbeitsende. Du kannst es auch selbst eintragen und schreibst einen Grund dazu.' },
   { q: 'Passt das für Teilzeit, Gleitzeit und All‑in?', a: 'Ja. Wochenstunden, Arbeitstage, Gleitzeit und All‑in stellst du je Person ein.' },
+  { q: 'Kommen wir wieder an unsere Daten, wenn wir wechseln?', a: 'Ja, jederzeit und ohne uns zu fragen. Inhaber:innen laden alles als eine ZIP‑Datei herunter: Tabellen für Excel, die Dokumente je Person und alle Datensätze in maschinenlesbarer Form.' },
   { q: 'Was macht Fairhours nicht?', a: 'Es rechnet keine Löhne ab und liest keine Chipkarten.' },
 ];
 

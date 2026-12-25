@@ -4,7 +4,7 @@
  * Names of months and days come from the dictionary and not from Intl: server and browser know different spellings.
  */
 import type { Availability } from '@/domain/availability';
-import { formatMinutes } from '@/domain/time';
+import { formatMinutes, pad2, toLocalTime, zonedParts } from '@/domain/time';
 import { de, tk, type Translate } from '@/i18n/core';
 
 export const WEEKDAYS_SHORT = [tk('Mo'), tk('Di'), tk('Mi'), tk('Do'), tk('Fr'), tk('Sa'), tk('So')];
@@ -34,14 +34,16 @@ export function fmtMonth(year: number, month: number, t: Translate = de): string
   return t('{month} {y}', { month: t(MONTHS[month - 1]), y: year });
 }
 
+/** Not with Intl: a formatter for every single time takes long and a lot of memory in long lists. */
 export function fmtTime(iso: string | null | undefined, timeZone = 'Europe/Vienna'): string {
   if (!iso) return '–';
-  return new Intl.DateTimeFormat('de-AT', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone }).format(new Date(iso));
+  return toLocalTime(iso, timeZone);
 }
 
 export function fmtDateTime(iso: string | null | undefined, timeZone = 'Europe/Vienna'): string {
   if (!iso) return '–';
-  return new Intl.DateTimeFormat('de-AT', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone }).format(new Date(iso));
+  const p = zonedParts(iso, timeZone);
+  return `${pad2(p.day)}.${pad2(p.month)}.${p.year}, ${pad2(p.hour)}:${pad2(p.minute)}`;
 }
 
 /** One figure before and after: "Soll 176:00 → 132:00". */

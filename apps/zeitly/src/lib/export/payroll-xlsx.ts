@@ -9,7 +9,7 @@ import { onceOnly, type CorrectedMonth } from '../payroll-report';
 import { leavingNotes, type Leaving } from '../leaving';
 import { monthKey } from '../snapshot';
 import { contractOn, contractsBetween } from '@/domain/contract';
-import { formatMinutes } from '@/domain/time';
+import { formatMinutes, toLocalTime } from '@/domain/time';
 import { balanceOf } from '@/domain/workday';
 import { siteName } from '@/domain/places';
 import type { EntryLocation } from '@/domain/types';
@@ -209,8 +209,8 @@ export async function buildPayrollXlsx(org: OrgRow, data: OrgMonth, corrected: C
         wd: WD[d.weekday - 1],
         hol: d.holidayName || '',
         abs: absenceLabel(d),
-        first: d.firstStart ? fmtT(d.firstStart, e.org.time_zone) : '',
-        last: d.lastEnd ? fmtT(d.lastEnd, e.org.time_zone) : '',
+        first: d.firstStart ? toLocalTime(d.firstStart, e.org.time_zone) : '',
+        last: d.lastEnd ? toLocalTime(d.lastEnd, e.org.time_zone) : '',
         break: d.breakMinutes,
         worked: hoursDecimal(d.workedMinutes),
         target: hoursDecimal(d.targetMinutes),
@@ -246,7 +246,7 @@ export async function buildPayrollXlsx(org: OrgRow, data: OrgMonth, corrected: C
       for (const en of d.entries) {
         const net = en.startAt && en.endAt ? Math.max(0, Math.round((new Date(en.endAt).getTime() - new Date(en.startAt).getTime()) / 60000) - en.breakMinutes) : (en.durationMinutes ?? 0);
         const p = en.projectId ? e.projects.find((x) => x.id === en.projectId) : undefined;
-        wb2.addRow({ pn: e.user.personnel_no || '', name: e.user.name, date: fmtDate(d.date), start: en.startAt ? fmtT(en.startAt, e.org.time_zone) : '', end: en.endAt ? fmtT(en.endAt, e.org.time_zone) : '', break: en.breakMinutes, dur: hoursDecimal(net), type: TYPE_LABELS[en.type], loc: placeLabel(en.location), proj: p ? `${p.code} – ${p.name}` : '', cc: p?.cost_center || '', note: en.note || '', src: en.source });
+        wb2.addRow({ pn: e.user.personnel_no || '', name: e.user.name, date: fmtDate(d.date), start: en.startAt ? toLocalTime(en.startAt, e.org.time_zone) : '', end: en.endAt ? toLocalTime(en.endAt, e.org.time_zone) : '', break: en.breakMinutes, dur: hoursDecimal(net), type: TYPE_LABELS[en.type], loc: placeLabel(en.location), proj: p ? `${p.code} – ${p.name}` : '', cc: p?.cost_center || '', note: en.note || '', src: en.source });
       }
     }
   }
@@ -347,7 +347,3 @@ export function buildCorrectionsCsv(corrected: CorrectedMonth[]): string {
 }
 
 const wageCsv = (rows: WageRow[]): string => csvRows(['Personalnr', 'Name', 'Monat', 'Lohnart', 'Bezeichnung', 'Menge', 'Einheit'], rows.map((r) => [r.pn, r.name, r.month, r.code, r.label, String(r.qty).replace('.', ','), r.unit]));
-
-function fmtT(iso: string, tz: string): string {
-  return new Intl.DateTimeFormat('de-AT', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: tz }).format(new Date(iso));
-}

@@ -81,3 +81,10 @@ it('anonymising a former employee also covers the months stored with their appro
   const e = await evaluateUserMonth(b.db, await b.org(), await b.user(max), lastYear + 1, 1);
   expect(e.summary.workedMinutes).toBe(120);
 });
+
+it('old shifts go with the records, planned and later ones stay', async () => {
+  const zoe = await b.addUser('employee', 'Zoe Lang');
+  for (const day of [`${lastYear}-12-31`, `${lastYear + 1}-01-01`]) await b.db.query(`insert into zt_shifts (org_id, user_id, date, start_time, end_time, status) values ($1,$2,$3,'08:00','12:00','published')`, [b.orgId, zoe, day]);
+  await runRetention(b.db, b.orgId, actor());
+  expect((await b.db.query<{ date: string }>(`select date::text from zt_shifts where user_id = $1`, [zoe])).rows).toEqual([{ date: `${lastYear + 1}-01-01` }]);
+});

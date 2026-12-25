@@ -8,7 +8,7 @@ import { Badge, SeverityBadge } from './ui';
 import { PlanAdopt } from './PlanAdopt';
 import { absenceLabel, fmtBreaks, fmtDate, fmtH, fmtTime, noteText, placeText, TYPE_LABELS, WEEKDAYS_SHORT } from '@/lib/format';
 import { breakTimes } from '@/domain/breaks';
-import { formatMinutes } from '@/domain/time';
+import { formatMinutes, toLocalTime } from '@/domain/time';
 import type { Break } from '@/domain/types';
 import { balanceOf } from '@/domain/workday';
 import { useT } from '@/i18n/client';
@@ -51,7 +51,7 @@ export function DayList({ days, projects, recordMode, timeZone, locked, lockedMo
   const [editing, setEditing] = useState<EntryFormValue | null>(null);
   const places = usePlaces();
   const workedAt = days.flatMap((d) => d.entries).filter((e) => e.type === 'work').map((e) => e.location).reverse();
-  const toTime = (iso: string) => new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone }).format(new Date(iso));
+  const toTime = (iso: string) => toLocalTime(iso, timeZone);
 
   return (
     <div className="space-y-2">
