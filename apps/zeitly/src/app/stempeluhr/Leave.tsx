@@ -1,78 +1,37 @@
 'use client';
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import clsx from 'clsx';
 import { Badge, Spinner } from '@/components/ui';
 import { useT } from '@/i18n/client';
-import { tk } from '@/i18n/core';
 import { savedText } from '@/lib/absence-text';
 import { ABSENCE_LABELS, fmtDate, fmtDays, timeOffParts } from '@/lib/format';
 import { newId } from '@/lib/offline-queue';
 import type { LeaveAct, LeaveView } from '@/lib/tablet-leave';
-import { Back, type Person } from './parts';
-
-export type LeaveAnswer = LeaveView | { error: string; status: number } | 'offline';
-
-/** A second tap must not confirm what appears in the same place. */
-const SURE_LOCK_MS = 1_200;
-const UNSURE = tk('Keine Verbindung. Ob es angekommen ist, ist nicht sicher. Bitte gleich nochmals versuchen, doppelt gesendet wird nichts.');
+import { Back, MessageBox, useSend, Withdraw, type PageProps } from './parts';
 
 /** Days off at the shared tablet: what is left, a request, and what became of earlier ones. */
-export function Leave({ person, view, ask, onView, onBusy, onBack, onPin }: { person: Person; view: LeaveView; ask: (act?: LeaveAct) => Promise<LeaveAnswer>; onView: (v: LeaveView) => void; onBusy: (b: boolean) => void; onBack: () => void; onPin: (error: string) => void }) {
+export function Leave(props: PageProps<LeaveView, LeaveAct>) {
+  const { person, view, onBack } = props;
   const t = useT();
+  const { sending, msg, sure, setSure, send } = useSend(props);
   const [v, setV] = useState<{ type: 'vacation' | 'time_comp'; dateFrom: string; dateTo: string; halfDay: boolean }>({ type: 'vacation', dateFrom: '', dateTo: '', halfDay: false });
-  const [sending, setSending] = useState<'ask' | 'withdraw' | null>(null);
-  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  const [sure, setSure] = useState<string | null>(null);
-  const [ready, setReady] = useState(false);
-  useEffect(() => {
-    setReady(false);
-    if (!sure) return;
-    const timer = window.setTimeout(() => setReady(true), SURE_LOCK_MS);
-    return () => window.clearTimeout(timer);
-  }, [sure]);
   /** A request without an answer: sent again it has the same id, so it counts once. */
   const unsure = useRef<{ what: string; clientId: string } | null>(null);
-  const gone = useRef(false);
-  useEffect(() => {
-    gone.current = false;
-    return () => {
-      gone.current = true;
-    };
-  }, []);
   const oneDay = !!v.dateFrom && v.dateFrom === v.dateTo;
   const year = view.years.find((y) => y.year === Number((v.dateFrom || view.today).slice(0, 4)));
 
-  async function send(act: LeaveAct, done: (a: LeaveView) => string) {
-    setSending('ask' in act ? 'ask' : 'withdraw');
-    setMsg(null);
-    onBusy(true);
-    const a = await ask(act);
-    if (gone.current) return;
-    // it may have been decided about meanwhile: show how it is now
-    const fresh = a !== 'offline' && 'error' in a && a.status === 409 ? await ask() : null;
-    if (gone.current) return;
-    setSending(null);
-    setSure(null);
-    onBusy(false);
-    if (a === 'offline') return setMsg({ ok: false, text: t(UNSURE) });
-    unsure.current = null;
-    if ('error' in a) {
-      if (a.status === 401) return window.location.reload();
-      if (a.status === 403 || a.status === 429 || a.status === 404) return onPin(a.error);
-      if (fresh && fresh !== 'offline' && !('error' in fresh)) onView(fresh);
-      return setMsg({ ok: false, text: t.msg(a.error) });
-    }
-    onView(a);
-    setMsg({ ok: true, text: done(a) });
-    if ('ask' in act) setV({ ...v, dateFrom: '', dateTo: '', halfDay: false });
+  async function withdraw(id: string) {
+    // with a definite answer the list is fresh, so whatever was unsure before can be seen there
+    if ((await send(id, { withdraw: id }, () => t('Antrag zurückgezogen.'))) !== 'unsure') unsure.current = null;
   }
-  function submit(e: FormEvent) {
+  async function submit(e: FormEvent) {
     e.preventDefault();
-    setSure(null);
     const days = { ...v, halfDay: oneDay && v.halfDay };
     const what = JSON.stringify(days);
     if (unsure.current?.what !== what) unsure.current = { what, clientId: newId() };
-    send({ ask: { ...days, clientId: unsure.current.clientId } }, (a) => (a.saved ? savedText(a.saved, t) : `${t('Antrag gesendet')}.`));
+    const result = await send('ask', { ask: { ...days, clientId: unsure.current.clientId } }, (a) => (a.saved ? savedText(a.saved, t) : `${t('Antrag gesendet')}.`));
+    if (result !== 'unsure') unsure.current = null;
+    if (result === 'done') setV({ ...v, dateFrom: '', dateTo: '', halfDay: false });
   }
   const range = (i: { from: string; to: string }) => (i.from === i.to ? fmtDate(i.from, { weekday: true }, t) : `${fmtDate(i.from, { weekday: true }, t)} – ${fmtDate(i.to, { weekday: true }, t)}`);
 
@@ -118,11 +77,7 @@ export function Leave({ person, view, ask, onView, onBusy, onBack, onPin }: { pe
           {sending === 'ask' ? <Spinner /> : t('Beantragen')}
         </button>
       </form>
-      {msg && (
-        <p role={msg.ok ? 'status' : 'alert'} className={clsx('mt-4 text-lg rounded-lg px-4 py-3', msg.ok ? 'bg-emerald-50 text-emerald-900' : 'bg-red-50 text-red-800')}>
-          {msg.text}
-        </p>
-      )}
+      <MessageBox msg={msg} />
 
       {view.items.length > 0 && (
         <section className="mt-8">
@@ -139,11 +94,7 @@ export function Leave({ person, view, ask, onView, onBusy, onBack, onPin }: { pe
                   {i.reason && <div className="text-red-700 [overflow-wrap:anywhere]">{t('Grund: {reason}', { reason: i.reason })}</div>}
                 </div>
                 <Badge tone={i.status === 'approved' ? 'green' : i.status === 'rejected' ? 'red' : 'amber'}>{i.status === 'approved' ? t('Genehmigt') : i.status === 'rejected' ? t('Abgelehnt') : t('Beantragt')}</Badge>
-                {i.status === 'requested' && (
-                  <button type="button" className={clsx('!min-h-[52px]', sure === i.id ? 'btn-danger' : 'btn-secondary')} disabled={!!sending || (sure === i.id && !ready)} onClick={() => (sure === i.id ? send({ withdraw: i.id }, () => t('Antrag zurückgezogen.')) : setSure(i.id))}>
-                    {sending === 'withdraw' && sure === i.id ? <Spinner /> : sure === i.id ? t('Antrag zurückziehen?') : t('Zurückziehen')}
-                  </button>
-                )}
+                {i.status === 'requested' && <Withdraw busy={sending === i.id} disabled={!!sending} sure={sure === i.id} onAsk={() => setSure(i.id)} onSure={() => withdraw(i.id)} />}
               </li>
             ))}
           </ul>

@@ -197,7 +197,7 @@ export function AbsenceDecision({ id, text }: { id: string; text: string }) {
               decide({ status: 'rejected', reason });
             }}
           >
-            <Field label="Grund (sieht die Person)" htmlFor={`reject-${id}`}>
+            <Field label="Grund (sieht die Person, auch am Tablet)" htmlFor={`reject-${id}`}>
               <input id={`reject-${id}`} className="input" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={500} required data-focus />
             </Field>
             {err && <p className="text-red-700">{err}</p>}
@@ -287,7 +287,7 @@ export function CorrectionDecision({ id, text, canApply }: { id: string; text: s
               </p>
             )}
             {rejecting && (
-              <Field label="Grund (sieht die Person)" htmlFor="c-reject">
+              <Field label="Grund (sieht die Person, auch am Tablet)" htmlFor="c-reject">
                 <input id="c-reject" className="input" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={500} required autoFocus />
               </Field>
             )}

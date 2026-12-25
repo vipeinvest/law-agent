@@ -4,7 +4,7 @@ import type { Db } from '@/db/client';
 import { localDateTimeToInstant } from '@/domain/time';
 import { evaluateUserMonth } from '@/lib/period';
 import type { OrgRow, UserRow } from '@/lib/org';
-import { openRequests } from '@/lib/open-points';
+import { listOrgAbsences } from '@/lib/repo';
 import { todayBoard, type ClockNow } from '@/lib/today';
 
 let db: Db;
@@ -51,7 +51,7 @@ it('shows who is there, away, expected and missing at half past nine', async () 
   for (const u of users) employees.push(await evaluateUserMonth(db, orgRow, u, 2026, 11));
   const clocks = [clock('Arno', at('07:02')), clock('Hugo', at('08:00'), 'field', at('09:20'))];
   vi.useFakeTimers({ toFake: ['Date'], now: new Date(at('09:30')) });
-  const rows = await todayBoard(db, orgRow, employees, clocks, await openRequests(db, org, 2026, 11));
+  const rows = await todayBoard(db, orgRow, employees, clocks, await listOrgAbsences(db, org, '2026-11-01', '2026-11-30', 'requested'));
   expect(rows.map((r) => [r.state, r.name, r.detail, r.onBreak]).sort((a, b) => String(a[1]).localeCompare(String(b[1])))).toEqual([
     ['working', 'Arno', 'seit 07:02', false],
     ['late', 'Bea', 'geplant 07:00–15:30', false],

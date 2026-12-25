@@ -11,7 +11,9 @@ import * as periodsRoute from '@/app/api/periods/route';
 import * as pinsRoute from '@/app/api/pins/route';
 import * as tabletRoute from '@/app/api/tablet/route';
 import * as clockRoute from '@/app/api/tablet/clock/route';
+import * as correctionRoute from '@/app/api/corrections/[id]/route';
 import * as leaveRoute from '@/app/api/tablet/leave/route';
+import * as timesRoute from '@/app/api/tablet/times/route';
 import * as pairRoute from '@/app/api/tablet/pair/route';
 import { hmac } from '@/lib/crypto';
 import { env } from '@/lib/env';
@@ -41,7 +43,7 @@ async function signIn() {
   await b.as(owner);
 }
 beforeEach(async () => {
-  for (const t of ['zt_tablets', 'zt_pins', 'zt_timers', 'zt_time_entries', 'zt_shifts', 'zt_rate_limits', 'zt_audit_log', 'zt_mail_log', 'zt_client_actions']) await b.db.query(`delete from ${t}`);
+  for (const t of ['zt_tablets', 'zt_pins', 'zt_timers', 'zt_time_entries', 'zt_shifts', 'zt_rate_limits', 'zt_audit_log', 'zt_mail_log', 'zt_client_actions', 'zt_corrections', 'zt_periods']) await b.db.query(`delete from ${t}`);
   await b.db.query(`update zt_orgs set trial_ends_at = null`);
   tabletJar.token = null;
   await signIn();
@@ -409,5 +411,124 @@ describe('days off', () => {
     await b.db.query(`update zt_orgs set trial_ends_at = now() - interval '1 day'`);
     expect((await leave()).status).toBe(200);
     expect((await leave(ask(monday))).status).toBe(402);
+  });
+});
+
+describe('wrong times', () => {
+  const at = (n: number) => addDays(toISODate(new Date(), TZ), n);
+  const day = at(-1);
+  let pin: string;
+  const times = (act?: object, userId = max, code = pin) => b.call(timesRoute.POST, { body: { userId, pin: code, act } });
+  const add = (more: object = {}) => ({ add: { clientId: randomUUID(), date: day, start: '08:00', end: '12:00', breakMinutes: 0, reason: 'forgot_in', ...more } });
+  const change = (id: string, more: object = {}) => ({ change: { clientId: randomUUID(), id, start: '08:00', end: '17:30', breakMinutes: 30, reason: 'forgot_out', ...more } });
+  const entries = async () => (await b.db.query<{ id: string; start_at: string; end_at: string; location: string; break_minutes: number }>(`select id, start_at, end_at, location, break_minutes from zt_time_entries where deleted_at is null order by start_at`)).rows;
+  const decide = async (id: string, body: object = { decision: 'apply' }, who = nina) => {
+    await b.as(who);
+    return b.call(correctionRoute.PATCH, { method: 'PATCH', body, params: { id } });
+  };
+  beforeEach(async () => {
+    pin = await pinOf(max);
+    await connect();
+  });
+
+  it('are reported in an open month, change nothing by themselves, and the manager takes them over', async () => {
+    await b.entry(max, day, '08:00', '12:00', 0);
+    const [before] = await entries();
+    const act = change(before.id);
+    const first = await times(act);
+    expect(first.status, JSON.stringify(first.body)).toBe(200);
+    expect(first.body.entries).toMatchObject([{ id: before.id, start: '08:00', end: '12:00', asked: true }]);
+    expect(first.body.items).toMatchObject([{ status: 'open', answer: null }]);
+    expect(first.body.items[0].text).toContain('08:00 – 17:30 statt 08:00 – 12:00');
+    expect(await entries()).toEqual([before]);
+    // the same once more counts once, another one for the same booking does not go
+    expect([(await times(act)).status, (await times(change(before.id))).status]).toEqual([200, 409]);
+    const mails = (await b.db.query<{ to_email: string; template: string }>(`select * from zt_mail_log where template = 'correction_request'`)).rows;
+    expect(mails).toHaveLength(1);
+    expect((await clock(max, pin)).body.timesDecided).toBe(false);
+    const done = await decide(first.body.items[0].id);
+    expect(done.status, JSON.stringify(done.body)).toBe(200);
+    const [after] = await entries();
+    expect([after.id, after.break_minutes, Date.parse(after.end_at) - Date.parse(after.start_at)]).toEqual([before.id, 30, 9.5 * 3600_000]);
+    expect((await clock(max, pin)).body.timesDecided).toBe(true);
+    expect((await times()).body.items).toMatchObject([{ status: 'applied' }]);
+    const log = (await actions()).find((a) => a.action === 'correction.request')!;
+    expect(log.actor_id).toBe(max);
+    expect(log.after).toMatchObject({ reason: 'Ausstempeln vergessen' });
+  });
+
+  it('can be a missing booking, which gets the place of the tablet, or one too many', async () => {
+    const missing = await times(add());
+    expect((await decide(missing.body.items[0].id)).status).toBe(200);
+    const [e] = await entries();
+    expect(e.location).toBe('office');
+    const gone = await times({ remove: { clientId: randomUUID(), id: e.id, reason: 'twice' } });
+    expect(gone.status, JSON.stringify(gone.body)).toBe(200);
+    expect((await decide(gone.body.items[0].id)).status).toBe(200);
+    expect(await entries()).toEqual([]);
+  });
+
+  it('show a refusal with its reason, and an open one can be taken back once or twice', async () => {
+    const { body } = await times(add());
+    expect((await decide(body.items[0].id, { decision: 'reject', reason: 'Da war Betriebsurlaub' })).status).toBe(200);
+    expect((await times()).body.items).toMatchObject([{ status: 'rejected', answer: 'Da war Betriebsurlaub' }]);
+    expect((await times({ withdraw: body.items[0].id })).status).toBe(409);
+    const id = (await times(add())).body.items.find((i: { status: string }) => i.status === 'open').id;
+    expect([(await times({ withdraw: id })).status, (await times({ withdraw: id })).status]).toEqual([200, 200]);
+    expect((await times()).body.items).toHaveLength(1);
+  });
+
+  it('are checked: what cannot be, what is booked already, other people, a running clock, the end of the trial', async () => {
+    await b.entry(max, day, '08:00', '12:00', 0);
+    const status = async (act: object) => (await times(act)).status;
+    expect(await status(add({ start: '11:00', end: '13:00' }))).toBe(409);
+    expect(await status(add({ start: '12:00', end: '13:00' }))).toBe(200);
+    expect(await status(add({ start: '13:00', end: '12:30' }))).toBe(400); // 23 and a half hours
+    expect(await status(add({ start: '13:00', end: '14:00', breakMinutes: 60 }))).toBe(400);
+    expect(await status(add({ date: at(1) }))).toBe(400);
+    expect(await status(add({ date: at(-60) }))).toBe(400);
+    expect(await status(add({ start: '14:00', end: '15:00', reason: 'other' }))).toBe(400);
+    await b.entry(anna, day, '08:00', '12:00', 0);
+    const hers = (await b.db.query<{ id: string }>(`select id from zt_time_entries where user_id = $1`, [anna])).rows[0].id;
+    expect(await status(change(hers))).toBe(409);
+    const request = (await times()).body.items[0].id;
+    await signIn();
+    const other = await pinOf(anna);
+    await connect();
+    expect((await times({ withdraw: request }, anna, other)).status).toBe(409);
+    await b.db.query(`insert into zt_timers (user_id, org_id, started_at) values ($1,$2, now() - interval '40 hours')`, [max, b.orgId]);
+    expect(await status(add({ start: '18:00', end: '19:00' }))).toBe(409);
+    await b.db.query(`delete from zt_timers`);
+    await b.db.query(`update zt_orgs set trial_ends_at = now() - interval '1 day'`);
+    expect(await status(add({ start: '18:00', end: '19:00' }))).toBe(402);
+    expect((await times()).status).toBe(200);
+  });
+
+  it('follow a booking that the clock ended some seconds later, and leave its seconds alone', async () => {
+    await b.entry(max, day, '08:00', '12:00', 0);
+    await b.entry(max, day, '12:00', '14:00', 0);
+    await b.db.query(`update zt_time_entries set end_at = end_at + interval '40 seconds' where start_at = (select min(start_at) from zt_time_entries)`);
+    await b.db.query(`update zt_time_entries set start_at = start_at + interval '50 seconds' where start_at = (select max(start_at) from zt_time_entries)`);
+    const [, second] = await entries();
+    const r = await times(change(second.id, { start: '12:00', end: '15:00', breakMinutes: 0 }));
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect((await decide(r.body.items[0].id)).status).toBe(200);
+    expect(new Date((await entries())[1].start_at).getTime()).toBe(new Date(second.start_at).getTime());
+    expect((await times(add({ start: '15:00', end: '16:00' }))).status).toBe(200);
+    // told on the page: at the tablet 404 is about the PIN
+    await b.db.query(`update zt_time_entries set deleted_at = now()`);
+    expect((await times(change(second.id))).status).toBe(409);
+  });
+
+  it('show and take back only what the person asked for', async () => {
+    await b.db.query(`insert into zt_corrections (org_id, user_id, requested_by, action, change, date_from, date_to, reason) values ($1,$2,$3,'entry_create',$4,$5,$5,'intern')`, [b.orgId, max, nina, JSON.stringify({ date: day, start: '08:00', end: '09:00', breakMinutes: 0, durationMinutes: null, type: 'work', location: 'office', projectId: null, note: null }), day]);
+    expect((await times()).body.items).toEqual([]);
+    const { id } = (await b.db.query<{ id: string }>(`select id from zt_corrections`)).rows[0];
+    expect((await times({ withdraw: id })).status).toBe(409);
+  });
+
+  it('do not mention absences', async () => {
+    await b.db.query(`insert into zt_corrections (org_id, user_id, requested_by, action, change, date_from, date_to, reason) values ($1,$2,$2,'absence_create',$3,$4,$4,'x')`, [b.orgId, max, JSON.stringify({ dateFrom: day, dateTo: day, type: 'sick', halfDay: false, note: null }), day]);
+    expect((await times()).body.items).toEqual([]);
   });
 });

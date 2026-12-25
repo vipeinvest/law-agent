@@ -9,6 +9,7 @@ import { removeAbsence } from './absences';
 import { ApiError } from './api';
 import type { AuditActor } from './audit';
 import type { Session } from './auth';
+import { claimOnce, Repeated } from './once';
 import type { OrgRow, UserRow } from './org';
 import { listAbsences, type AbsenceRow } from './repo';
 import { timeOffAccount, type TimeOffAccount } from './time-off';
@@ -61,8 +62,6 @@ export async function leaveView(db: DbClient, org: OrgRow, user: UserRow): Promi
   };
 }
 
-class Repeated extends Error {}
-
 /** Asks for days off or withdraws a request. Sending the same once more, because the answer got lost, changes nothing. */
 export async function leaveAct(db: Db, s: Session, actor: AuditActor, act: LeaveAct): Promise<Saved | undefined> {
   if (trialOf(s.org)?.over) throw trialOver();
@@ -80,11 +79,7 @@ export async function leaveAct(db: Db, s: Session, actor: AuditActor, act: Leave
   if (b.dateFrom < today) throw new ApiError(400, 'Hier geht das nur für heute und später. Vergangene Tage trägt deine Führungskraft ein.');
   if (b.dateTo > addDays(today, AHEAD_DAYS)) throw new ApiError(400, 'Hier geht das höchstens ein Jahr im Voraus. Bitte das Datum prüfen.');
   try {
-    // taken in the same transaction as the request: a refused one frees the id again, a parallel repeat waits for the first one
-    return await enterAbsence(db, s, actor, s.user, b, async (c) => {
-      const { rows } = await c.query(`insert into zt_client_actions (user_id, client_id, org_id) values ($1,$2,$3) on conflict do nothing returning client_id`, [s.user.id, clientId, s.org.id]);
-      if (!rows.length) throw new Repeated();
-    });
+    return await enterAbsence(db, s, actor, s.user, b, (c) => claimOnce(c, s, clientId));
   } catch (e) {
     if (e instanceof Repeated) return undefined;
     // the usual messages name the kind of the other absence, which may be sick leave, and pages that are not here

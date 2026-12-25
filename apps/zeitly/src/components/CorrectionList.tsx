@@ -32,7 +32,7 @@ export function CorrectionList({ items }: { items: CorrectionView[] }) {
           <div className="min-w-0">
             <div className="font-medium break-words">{c.text}</div>
             <div className="text-xs text-muted break-words">
-              {c.reason} · {c.asked}
+              {t.msg(c.reason)} · {c.asked}
             </div>
             {c.answer && <div className="text-xs mt-0.5 break-words">{t('Antwort: {text}', { text: c.answer })}</div>}
           </div>

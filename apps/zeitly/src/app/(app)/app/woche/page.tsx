@@ -51,7 +51,7 @@ export default async function WeekPage({ searchParams }: { searchParams: { d?: s
   const weekViolations = evals.flatMap((e) => e.summary.weeks).find((w) => w.isoWeek === isoWeekKey(monday))?.violations ?? [];
   const plan = await planForDays(db, s.org, s.user.id, monday, sunday, days.flatMap((d) => d.entries));
   const giveAway = sunday >= today ? await handovers(db, s.org, s.user, await listPublishedShifts(db, s.org.id, monday, sunday, s.user.id)) : {};
-  const corrections = lockedMonths.length ? (await listCorrections(db, s.org.id, [s.user.id], { from: monday, to: sunday, status: 'open' })).map((c) => correctionView(c, s.user.id, tz, projects, t)) : [];
+  const corrections = (await listCorrections(db, s.org.id, [s.user.id], { from: monday, to: sunday, status: 'open' })).map((c) => correctionView(c, s.user.id, tz, projects, t));
   const requests = (await Promise.all(Array.from(months).map((ym) => openRequests(db, s.org.id, Number(ym.slice(0, 4)), Number(ym.slice(5, 7)))))).flat();
   const timer = await getTimer(db, s.user.id);
   const missing = evals.flatMap((e) => missingOf(e, requests, timer)).filter((d) => openDays.includes(d)).sort();

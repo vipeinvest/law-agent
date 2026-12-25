@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { getDb } from '@/db/client';
 import { hasRole, requireSession } from '@/lib/auth';
 import { evaluateOrgMonth } from '@/lib/export/common';
-import { isLockedStatus, visibleUsers } from '@/lib/repo';
+import { isLockedStatus, listOrgAbsences, visibleUsers } from '@/lib/repo';
 import { toISODate, weekStart } from '@/domain/time';
 import { unfilledShifts } from '@/lib/replacement';
 import { handoverWishes } from '@/lib/handover';
@@ -59,7 +59,7 @@ export default async function AdminHome({ searchParams }: { searchParams: { m?: 
   const canAct = hasRole(s.user, 'manager'); // payroll only reads
   const forgotten = timers.filter(isForgotten);
   const requests = await openRequests(db, s.org.id, year, month);
-  const board = isCurrent ? await todayBoard(db, s.org, data.employees, timers, requests) : [];
+  const board = isCurrent ? await todayBoard(db, s.org, data.employees, timers, await listOrgAbsences(db, s.org.id, today, today, 'requested')) : [];
   // a submitted month is the manager's turn, on the page "Freigaben"
   const gaps = data.employees.filter((e) => !isLockedStatus(e.period?.status)).map((e) => ({ user: e.user, days: missingOf(e, requests, timers.find((t) => t.user_id === e.user.id)) })).filter((g) => g.days.length);
   const toRemind = gaps.map((g) => g.user).filter((u) => u.active && u.email && u.id !== s.user.id).map((u) => ({ id: u.id, name: u.name }));

@@ -22,6 +22,7 @@ import { planForDays } from './roster';
 import { assertCanManage } from './team';
 import { timerState } from './timer';
 import { leaveDecided } from './tablet-leave';
+import { timesDecided } from './tablet-times';
 
 /** A tablet that several people share for clocking. It has a key of its own and is nobody's login. */
 export const TABLET_COOKIE = 'zt_tablet';
@@ -225,6 +226,8 @@ export interface TabletView {
   shifts: Array<{ date: string; start: string; end: string }>;
   /** Somebody has decided about a request for days off lately; which one is on the page for it. */
   leaveDecided: boolean;
+  /** The same for a time that was reported as wrong. */
+  timesDecided: boolean;
   /** Unread ones, newest first. They are meant for a group, so others nearby may see them. */
   notices: Array<Pick<Notice, 'id' | 'title' | 'body' | 'from' | 'createdAt'>>;
 }
@@ -247,6 +250,7 @@ export async function tabletView(db: DbClient, org: OrgRow, { user, label }: Pic
     days: [...days].reverse().map(([date, list]) => ({ date, entries: list })),
     shifts: Object.entries(plan).sort().flatMap(([date, list]) => list.filter((p) => !p.absent).map((p) => ({ date, start: p.start, end: p.end }))),
     leaveDecided: await leaveDecided(db, org, user.id, today),
+    timesDecided: await timesDecided(db, org, user.id),
     notices: (await noticesFor(db, org, user.id, { unread: true })).map(({ readAt: _read, ...n }) => n),
   };
 }

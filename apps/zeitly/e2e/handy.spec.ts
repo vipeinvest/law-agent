@@ -993,7 +993,7 @@ test('correction: asked for on the phone in a closed month, checked and taken ov
   await expect(row).toHaveCount(0);
   const sick = admin.getByTestId('correction').filter({ hasText: 'Karla Korrektur' });
   await sick.getByRole('button', { name: 'Ablehnen' }).click();
-  await admin.getByLabel('Grund (sieht die Person)').fill('Bestätigung fehlt');
+  await admin.getByLabel('Grund (sieht die Person, auch am Tablet)').fill('Bestätigung fehlt');
   await admin.getByRole('dialog').getByRole('button', { name: 'Ablehnen' }).click();
   await expect(sick).toHaveCount(0);
 
@@ -1387,6 +1387,47 @@ test.describe('shared tablet', () => {
     await owner.close();
   });
 
+  test('a person reports a forgotten end, the manager takes it over', async ({ browser }) => {
+    const name = `Zita Zeit ${++seq}`;
+    const { owner, ctx, page, id, pin } = await setUp(browser, name);
+    const day = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
+    expect((await owner.request.post('/api/entries', { data: { userId: id, date: day, start: '08:00', end: '09:00', breakMinutes: 0 } })).ok()).toBeTruthy();
+    await enter(page, name, pin);
+    await page.getByTestId('tablet-open-times').click();
+    const times = page.getByTestId('tablet-times');
+    const items = page.getByTestId('tablet-times-item');
+    await times.getByRole('button', { name: 'Tag davor' }).click();
+    await times.getByRole('button', { name: /08:00 – 09:00/ }).click();
+    await times.getByRole('button', { name: 'An die Führungskraft senden' }).click();
+    await expect(times.getByRole('alert')).toContainText('zuerst etwas ändern');
+    await times.getByLabel('Ende').fill('16:30');
+    await times.getByLabel('Pause (min)').fill('30');
+    await times.getByRole('button', { name: 'An die Führungskraft senden' }).click();
+    await expect(times.getByRole('alert')).toContainText('Grund antippen');
+    await times.getByRole('button', { name: 'Ausstempeln vergessen' }).click();
+    if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/times.png`, fullPage: true });
+    await times.getByRole('button', { name: 'An die Führungskraft senden' }).click();
+    await expect(times.getByRole('status')).toContainText('Deine Führungskraft entscheidet');
+    await expect(items).toContainText('08:00 – 16:30 statt 08:00 – 09:00');
+    if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/times-sent.png`, fullPage: true });
+    const admin = await owner.newPage();
+    await admin.goto('/admin/freigaben');
+    const row = admin.getByTestId('correction').filter({ hasText: name });
+    await expect(row).toContainText('Ausstempeln vergessen');
+    await admin.waitForLoadState('networkidle');
+    if (process.env.SHOT) await admin.screenshot({ path: `${process.env.SHOT}/times-admin.png` });
+    await row.getByRole('button', { name: /Prüfen|Übernehmen/ }).first().click();
+    await admin.getByRole('button', { name: /übernehmen/i }).last().click();
+    await expect(row).toHaveCount(0);
+    await times.getByRole('button', { name: 'Zur Stempeluhr' }).click();
+    await page.getByRole('button', { name: 'Fertig' }).click();
+    await enter(page, name, pin);
+    await expect(page.getByTestId('tablet-open-times')).toContainText('Neue Entscheidung');
+    await expect(page.getByText('08:00 – 16:30')).toBeVisible();
+    await ctx.close();
+    await owner.close();
+  });
+
   test('a person asks for days off, sees the decision and withdraws a request', async ({ browser }) => {
     const name = `Uwe Urlaub ${++seq}`;
     const { owner, ctx, page, id, pin } = await setUp(browser, name);
@@ -1453,6 +1494,12 @@ test.describe('shared tablet', () => {
       await expect(page.getByTestId('tablet-leave-item')).toHaveCount(1);
       await fits();
       if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/fit-${viewport.width}.png`, fullPage: true });
+      await leave.getByRole('button', { name: 'Zur Stempeluhr' }).click();
+      await page.getByTestId('tablet-open-times').click();
+      await page.getByRole('button', { name: 'Eine Zeit fehlt' }).click();
+      await page.getByRole('button', { name: 'Anderer Grund' }).click();
+      await fits();
+      if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/fit-times-${viewport.width}.png`, fullPage: true });
       await ctx.close();
       await owner.close();
     });
@@ -2528,8 +2575,8 @@ test('requests: time off in lieu shows the account, a refusal has a reason', asy
   await expect(row).toContainText('Es bleiben 2:18 h.');
   await row.getByRole('button', { name: 'Ablehnen' }).click();
   const sheet = admin.getByRole('dialog', { name: 'Antrag ablehnen' });
-  await expect(sheet.getByLabel('Grund (sieht die Person)')).toBeFocused();
-  await sheet.getByLabel('Grund (sieht die Person)').fill('An dem Tag ist Inventur');
+  await expect(sheet.getByLabel('Grund (sieht die Person, auch am Tablet)')).toBeFocused();
+  await sheet.getByLabel('Grund (sieht die Person, auch am Tablet)').fill('An dem Tag ist Inventur');
   expect(await admin.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
   await sheet.getByRole('button', { name: 'Ablehnen' }).click();
   await expect(row).toHaveCount(0);

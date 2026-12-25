@@ -52,14 +52,18 @@ async function closedMonths(db: DbClient, s: Session, userId: string, ranges: Re
   return [...found.values()].sort((a, b) => a.year * 12 + a.month - (b.year * 12 + b.month));
 }
 
-/** Asks for a change in a month that is closed for this person. */
-export async function requestCorrection(db: DbClient, s: Session, actor: AuditActor, b: CorrectionPayload): Promise<CorrectionRow> {
+/**
+ * Asks for a change in a month that is closed for this person. `openMonth`: also in an open one, for somebody who cannot
+ * change it directly where they are. `first` runs in the same transaction before everything else.
+ */
+export async function requestCorrection(db: DbClient, s: Session, actor: AuditActor, b: CorrectionPayload, opts: { openMonth?: boolean; first?: (c: DbClient) => Promise<void> } = {}): Promise<CorrectionRow> {
   const tz = s.org.time_zone;
   const found = b.action === 'entry_update' || b.action === 'entry_delete' ? await getEntry(db, s.org.id, b.targetId) : b.action === 'absence_delete' ? await loadAbsence(db, s.org.id, b.targetId) : null;
   if (!found && (b.action === 'entry_update' || b.action === 'entry_delete')) throw new ApiError(404, 'Buchung nicht gefunden.');
   const user = await assertCanManage(db, s, found?.user_id ?? b.userId);
   return inTx(db, async (c) => {
     await lockUsers(c, [user.id]);
+    await opts.first?.(c);
     let before: EntryShape | AbsenceShape | null = null;
     let change: EntryShape | AbsenceShape | null = null;
     let booked: EntryRow | null = null;
@@ -91,7 +95,7 @@ export async function requestCorrection(db: DbClient, s: Session, actor: AuditAc
     }
     const ranges = rangesOf({ before, change } as CorrectionRow);
     // somebody without the right to take an approved absence out can always ask for it
-    const askOnly = b.action === 'absence_delete' && !hasRole(s.user, 'manager');
+    const askOnly = opts.openMonth || (b.action === 'absence_delete' && !hasRole(s.user, 'manager'));
     if (!askOnly && !(await closedMonths(c, s, user.id, ranges)).length) throw new ApiError(409, 'Der Monat ist offen, du kannst das direkt ändern.');
     const { rows: open } = await c.query<{ target_id: string | null; change: unknown; action: string }>(`select target_id, change, action from zt_corrections where org_id = $1 and user_id = $2 and status = 'open'`, [s.org.id, user.id]);
     if (open.some((o) => ('targetId' in b ? o.target_id === b.targetId : o.action === b.action && same(change!, o.change as object)))) throw new ApiError(409, 'Dafür gibt es schon einen offenen Antrag.');

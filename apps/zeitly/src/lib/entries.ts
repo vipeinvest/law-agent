@@ -31,7 +31,7 @@ export const entrySchema = z.object({
 });
 export type EntryPayload = z.infer<typeof entrySchema>;
 
-export function toInstants(p: EntryPayload, timeZone: string): { startAt: string | null; endAt: string | null } {
+export function toInstants(p: Pick<EntryPayload, 'date' | 'start' | 'end' | 'endNextDay'>, timeZone: string): { startAt: string | null; endAt: string | null } {
   if (!p.start) return { startAt: null, endAt: null };
   const startAt = localDateTimeToInstant(p.date, p.start, timeZone);
   let endAt: string | null = null;
@@ -141,7 +141,9 @@ export async function patchEntry(db: DbClient, s: Session, actor: AuditActor, id
     let { startAt, endAt } = toInstants(merged, timeZone);
     // Times that stay keep their instants: 02:30 happens twice when the clocks go back.
     const sameTimes = (a: string | null, b: string | null) => !!a && !!b && toISODate(a, timeZone) === toISODate(b, timeZone) && toLocalTime(a, timeZone) === toLocalTime(b, timeZone);
-    if (sameTimes(startAt, before.start_at) && sameTimes(endAt, before.end_at)) [startAt, endAt] = [before.start_at, before.end_at];
+    const [sameStart, sameEnd] = [sameTimes(startAt, before.start_at), sameTimes(endAt, before.end_at)];
+    const kept = [sameStart ? before.start_at : startAt, sameEnd ? before.end_at : endAt];
+    if ((sameStart && sameEnd) || (kept[0] && kept[1] && new Date(kept[0]) < new Date(kept[1]))) [startAt, endAt] = kept;
     const pause = breaksAfter(before, merged, startAt, endAt, timeZone);
     if (startAt && !endAt) throw new ApiError(400, 'Bitte ein Ende angeben.');
     await assertRangeEditable(c, s, before.user_id, merged.date, merged.date);

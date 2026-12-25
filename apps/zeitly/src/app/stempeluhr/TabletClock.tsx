@@ -1,7 +1,7 @@
 'use client';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import clsx from 'clsx';
-import { CalendarDays, Coffee, Delete, Play, Square } from 'lucide-react';
+import { CalendarDays, Clock, Coffee, Delete, Play, Square } from 'lucide-react';
 import { Badge, Spinner } from '@/components/ui';
 import { formatMinutes, toISODate } from '@/domain/time';
 import { clockEnd, clockSeconds, maxClockMinutes, sameInstant, toClock, type TimerAction } from '@/lib/clock';
@@ -12,16 +12,19 @@ import { fmtDate, fmtDateLong, fmtTime } from '@/lib/format';
 import { newId } from '@/lib/offline-queue';
 import type { TabletView } from '@/lib/tablet';
 import type { LeaveAct, LeaveView } from '@/lib/tablet-leave';
-import { Leave, type LeaveAnswer } from './Leave';
-import { Back, type Person } from './parts';
+import type { TimesAct, TimesView } from '@/lib/tablet-times';
+import { Leave } from './Leave';
+import { Back, type PageAnswer, type Person } from './parts';
+import { Times } from './Times';
 
 type Action = 'start' | 'stop' | 'break_start' | 'break_end';
 type Step =
   | { kind: 'names' }
   | { kind: 'pin'; person: Person; error?: string }
   | { kind: 'open'; person: Person; pin: string; view: TabletView; notice?: string }
-  /** Days off; `from` is the clock to go back to. */
+  /** Pages behind the clock: days off, and times that are wrong. `from` is the clock to go back to. */
   | { kind: 'leave'; from: Extract<Step, { kind: 'open' }>; view: LeaveView }
+  | { kind: 'times'; from: Extract<Step, { kind: 'open' }>; view: TimesView }
   | { kind: 'done'; person: Person; title: string; text: string }
   /** After clocking, for whoever has something to read; the clock itself is closed already. */
   | { kind: 'news'; person: Person; pin: string; title: string; notices: TabletView['notices']; error?: string }
@@ -35,8 +38,8 @@ const IDLE_MS = 30_000;
 const readingMs = (notices: TabletView['notices'] | undefined) => Math.min(IDLE_MS + (notices?.[0]?.body.length ?? 0) * 50, 150_000);
 /** A second tap on a clock button must not confirm a notice that appears in its place. */
 const NOTICE_LOCK_MS = 1_200;
-/** Choosing days takes longer than clocking, and a calendar that is open sends no sign of life. */
-const LEAVE_MS = 90_000;
+/** Choosing days and times takes longer than clocking, and a calendar that is open sends no sign of life. */
+const PAGE_MS = 90_000;
 const DONE_MS = 5_000;
 /** A tap that may not have arrived: long enough to read and to note the time. */
 const UNSURE_MS = 60_000;
@@ -63,6 +66,13 @@ async function load<T>(url: string, init: RequestInit = {}): Promise<{ status: n
 }
 /** The texts of a language. They are a file of their own: when it does not come soon, the tablet goes on as it is. */
 const speak = (lang: Lang): Promise<T | null> => Promise.race([loadT(lang).catch(() => null), new Promise<null>((r) => window.setTimeout(() => r(null), 4000))]);
+/** What the pages behind the clock show and send; the name is also that of the route. */
+interface Pages {
+  leave: { view: LeaveView; act: LeaveAct };
+  times: { view: TimesView; act: TimesAct };
+}
+type Page = keyof Pages;
+type AskPage = <K extends Page>(kind: K, userId: string, pin: string, act?: Pages[K]['act']) => Promise<PageAnswer<Pages[K]['view']>>;
 type Ask = (userId: string, pin: string, act?: TimerAction & { clientId: string }, read?: string) => Promise<Answer>;
 
 export function TabletClock({ people: initial, orgName, tabletName, timeZone, now: serverNow }: { people: Person[]; orgName: string; tabletName: string; timeZone: string; now: string }) {
@@ -111,14 +121,14 @@ export function TabletClock({ people: initial, orgName, tabletName, timeZone, no
     },
     [heard],
   );
-  const askLeave = useCallback(
-    async (userId: string, pin: string, act?: LeaveAct): Promise<LeaveAnswer> => {
-      const r = await load<LeaveView>('/api/tablet/leave', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ userId, pin, act }) });
+  const askPage: AskPage = useCallback(
+    async <K extends Page>(kind: K, userId: string, pin: string, act?: Pages[K]['act']): Promise<PageAnswer<Pages[K]['view']>> => {
+      const r = await load<Pages[K]['view']>(`/api/tablet/${kind}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ userId, pin, act, lang: t.lang }) });
       if (!r) return 'offline';
       heard();
       return r.status === 200 ? r.data : { error: r.data.error || tk('Das hat nicht geklappt.'), status: r.status };
     },
-    [heard],
+    [heard, t.lang],
   );
   const refresh = useCallback(async () => {
     refreshedAt.current = performance.now();
@@ -190,7 +200,7 @@ export function TabletClock({ people: initial, orgName, tabletName, timeZone, no
     let timer = 0;
     const restart = () => {
       window.clearTimeout(timer);
-      timer = window.setTimeout(home, step.kind === 'done' ? DONE_MS : step.kind === 'unsure' ? UNSURE_MS : step.kind === 'leave' ? LEAVE_MS : step.kind === 'news' ? readingMs(step.notices) : step.kind === 'open' ? readingMs(step.view.notices) : IDLE_MS);
+      timer = window.setTimeout(home, step.kind === 'done' ? DONE_MS : step.kind === 'unsure' ? UNSURE_MS : step.kind === 'leave' || step.kind === 'times' ? PAGE_MS : step.kind === 'news' ? readingMs(step.notices) : step.kind === 'open' ? readingMs(step.view.notices) : IDLE_MS);
     };
     restart();
     if (step.kind === 'done') return () => window.clearTimeout(timer);
@@ -234,6 +244,8 @@ export function TabletClock({ people: initial, orgName, tabletName, timeZone, no
     if (t && mine === turn.current) setStart({ t });
   };
 
+  const page = (from: Extract<Step, { kind: 'open' }>) => ({ person: from.person, onBusy: setBusy, onBack: () => setStep(from), onPin: (error: string) => setStep({ kind: 'pin', person: from.person, error }) });
+
   const clockBar = (
     <header className={clsx('bg-brand text-brand-fg flex landscape:flex-col landscape:justify-between items-end landscape:items-start justify-between gap-x-6 p-5 sm:p-8', !idle && 'max-sm:portrait:py-3')}>
       <div className="font-semibold landscape:order-1 max-landscape:text-right [overflow-wrap:anywhere]">
@@ -268,25 +280,16 @@ export function TabletClock({ people: initial, orgName, tabletName, timeZone, no
             </>
           )}
           {step.kind === 'pin' && <PinPad key={step.person.id} person={step.person} error={step.error} busy={busy} onBack={home} onPin={(pin) => enter(step.person, pin)} />}
-          {step.kind === 'leave' && (
-            <Leave
-              person={step.from.person}
-              view={step.view}
-              ask={(act) => askLeave(step.from.person.id, step.from.pin, act)}
-              onView={(view) => setStep((cur) => (cur.kind === 'leave' && cur.from === step.from ? { ...cur, view } : cur))}
-              onBusy={setBusy}
-              onBack={() => setStep(step.from)}
-              onPin={(error) => setStep({ kind: 'pin', person: step.from.person, error })}
-            />
-          )}
-          {step.kind === 'open' && <Own step={step} now={now} time={time} ask={ask} askLeave={askLeave} timeZone={timeZone} onBusy={setBusy} onStep={setStep} />}
+          {step.kind === 'leave' && <Leave {...page(step.from)} view={step.view} ask={(act) => askPage('leave', step.from.person.id, step.from.pin, act)} onView={(view) => setStep((cur) => (cur.kind === 'leave' && cur.from === step.from ? { ...cur, view } : cur))} />}
+          {step.kind === 'times' && <Times {...page(step.from)} view={step.view} ask={(act) => askPage('times', step.from.person.id, step.from.pin, act)} onView={(view) => setStep((cur) => (cur.kind === 'times' && cur.from === step.from ? { ...cur, view } : cur))} />}
+          {step.kind === 'open' && <Own step={step} now={now} time={time} ask={ask} askPage={askPage} timeZone={timeZone} onBusy={setBusy} onStep={setStep} />}
           {step.kind === 'unsure' && (
             <div className="max-w-2xl mx-auto" role="alert" data-testid="tablet-unsure">
               <p className="text-xl text-muted">{step.person.name}</p>
               <h1 className="text-3xl sm:text-4xl font-bold tracking-tight">
                 {t('„{what}“ um {time} ist nicht bestätigt', { what: t(TITLES[step.action]), time: fmtTime(step.at, timeZone) })}
               </h1>
-              <p className="text-xl mt-3">{t('Es gab keine Verbindung. Melde dich hier nochmals an, sobald sie wieder da ist, und schau nach, ob die Zeit gebucht ist. Wenn nicht, sag deiner Führungskraft diese Uhrzeit.')}</p>
+              <p className="text-xl mt-3">{t('Es gab keine Verbindung. Melde dich hier nochmals an, sobald sie wieder da ist, und schau nach, ob die Zeit gebucht ist. Wenn nicht, melde sie dort unter „Zeit stimmt nicht“.')}</p>
               <button className="btn-primary mt-6 !min-h-[72px] !px-8 text-xl" onClick={home}>
                 {t('Verstanden')}
               </button>
@@ -473,7 +476,7 @@ function Note({ notices, timeZone, busy, onRead }: { notices: TabletView['notice
 
 const TITLES: Record<Action, string> = { start: tk('Eingestempelt'), stop: tk('Ausgestempelt'), break_start: tk('Pause begonnen'), break_end: tk('Pause beendet') };
 
-function Own({ step, now, time, ask, askLeave, timeZone, onBusy, onStep }: { step: Extract<Step, { kind: 'open' }>; now: number; time: () => number; ask: Ask; askLeave: (userId: string, pin: string) => Promise<LeaveAnswer>; timeZone: string; onBusy: (b: boolean) => void; onStep: (s: Step) => void }) {
+function Own({ step, now, time, ask, askPage, timeZone, onBusy, onStep }: { step: Extract<Step, { kind: 'open' }>; now: number; time: () => number; ask: Ask; askPage: AskPage; timeZone: string; onBusy: (b: boolean) => void; onStep: (s: Step) => void }) {
   const t = useT();
   const { person, pin, view } = step;
   const clock = toClock(view.clock);
@@ -551,16 +554,16 @@ function Own({ step, now, time, ask, askLeave, timeZone, onBusy, onStep }: { ste
     setError(a.error);
   }
 
-  async function openLeave() {
+  async function openPage(kind: Page) {
     setError(null);
     setSending('first');
     onBusy(true);
-    const a = await askLeave(person.id, pin);
+    const a = await askPage(kind, person.id, pin);
     if (left.current) return;
     setSending(null);
     onBusy(false);
     if (a === 'offline') return setError(tk('Keine Verbindung zum Server. Bitte gleich nochmals versuchen.'));
-    if (!('error' in a)) return onStep({ kind: 'leave', from: step, view: a });
+    if (!('error' in a)) return onStep({ kind, from: step, view: a } as Step);
     if (a.status === 401) return window.location.reload();
     if (PIN_OVER.includes(a.status)) return onStep({ kind: 'pin', person, error: a.error });
     setError(a.error);
@@ -642,10 +645,16 @@ function Own({ step, now, time, ask, askLeave, timeZone, onBusy, onStep }: { ste
 
       <Note notices={view.notices} timeZone={timeZone} busy={!!sending} onRead={readNotice} />
       {/* what it is about is behind the button: others stand nearby */}
-      <button className="btn-secondary mt-6 w-full !min-h-[60px] text-lg flex-wrap" onClick={openLeave} disabled={!!sending} data-testid="tablet-open-leave">
-        <CalendarDays className="w-6 h-6" /> {t('Urlaub und Zeitausgleich')}
-        {view.leaveDecided && <Badge tone="blue">{t('Neue Entscheidung')}</Badge>}
-      </button>
+      <div className="mt-6 grid gap-3 min-[1100px]:grid-cols-2">
+        <button className="btn-secondary !min-h-[60px] text-lg flex-wrap" onClick={() => openPage('leave')} disabled={!!sending} data-testid="tablet-open-leave">
+          <CalendarDays className="w-6 h-6" /> {t('Urlaub und Zeitausgleich')}
+          {view.leaveDecided && <Badge tone="blue">{t('Neue Entscheidung')}</Badge>}
+        </button>
+        <button className="btn-secondary !min-h-[60px] text-lg flex-wrap" onClick={() => openPage('times')} disabled={!!sending} data-testid="tablet-open-times">
+          <Clock className="w-6 h-6" /> {t('Zeit stimmt nicht')}
+          {view.timesDecided && <Badge tone="blue">{t('Neue Entscheidung')}</Badge>}
+        </button>
+      </div>
       {(view.days.length > 0 || view.shifts.length > 0) && (
         <div className="mt-8 grid gap-6 sm:grid-cols-2">
           {view.days.length > 0 && (
@@ -685,7 +694,6 @@ function Own({ step, now, time, ask, askLeave, timeZone, onBusy, onStep }: { ste
           )}
         </div>
       )}
-      <p className="mt-6 text-muted">{t('Stimmt etwas nicht? Deine Führungskraft kann Zeiten ändern und nachtragen.')}</p>
     </div>
   );
 }

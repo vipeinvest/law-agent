@@ -16,14 +16,16 @@ import { countEvent, tooMany, uncountEvent } from './rate-limit';
 import { getTimer, isFrozenStatus, isLockedStatus, listOrgAbsences, type AbsenceRow, type TimerRow } from './repo';
 import { assertCanManage } from './team';
 
-/** Requests that nobody has decided yet, for `missingOf`. */
-export function openRequests(db: DbClient, orgId: string, year: number, month: number): Promise<AbsenceRow[]> {
+type OpenRequest = Pick<AbsenceRow, 'user_id' | 'half_day' | 'date_from' | 'date_to'>;
+/** Requests that nobody has decided yet, for `missingOf`: days off, and bookings that somebody reported as missing. */
+export async function openRequests(db: DbClient, orgId: string, year: number, month: number): Promise<OpenRequest[]> {
   const { from, to } = monthRange(year, month);
-  return listOrgAbsences(db, orgId, from, to, 'requested');
+  const { rows } = await db.query<OpenRequest>(`select user_id, false as half_day, date_from, date_to from zt_corrections where org_id = $1 and status = 'open' and action = 'entry_create' and date_from <= $3 and date_to >= $2`, [orgId, from, to]);
+  return [...(await listOrgAbsences(db, orgId, from, to, 'requested')), ...rows];
 }
 
 /** Days of an unapproved month that still need a booking or an absence; not the day of a clock that still runs. */
-export function missingOf(e: Pick<EvaluatedPeriod, 'summary' | 'period' | 'user' | 'org' | 'employment'>, requests: AbsenceRow[], clock?: Pick<TimerRow, 'started_at'> | null): ISODate[] {
+export function missingOf(e: Pick<EvaluatedPeriod, 'summary' | 'period' | 'user' | 'org' | 'employment'>, requests: OpenRequest[], clock?: Pick<TimerRow, 'started_at'> | null): ISODate[] {
   if (isFrozenStatus(e.period?.status)) return [];
   const own = requests.filter((r) => r.user_id === e.user.id && !r.half_day).map((r) => ({ from: r.date_from, to: r.date_to }));
   const tz = e.org.time_zone;

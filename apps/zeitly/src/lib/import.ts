@@ -110,7 +110,7 @@ async function prepare(db: DbClient, s: Session, req: ImportRequest): Promise<{ 
     if (!start && durationMinutes == null) throw new ApiError(400, end ? 'Beginn fehlt' : 'Weder Beginn/Ende noch Dauer vorhanden');
     if (start && !end) throw new ApiError(400, 'Ende fehlt');
     if (durationMinutes != null && durationMinutes > 1440) throw new ApiError(400, 'Die Dauer ist länger als 24 Stunden.');
-    const { startAt, endAt } = toInstants({ date, start, end, breakMinutes, type: 'work', location: mapping.defaultLocation }, s.org.time_zone);
+    const { startAt, endAt } = toInstants({ date, start, end }, s.org.time_zone);
     if (startAt && endAt && breakMinutes >= minutesBetween(startAt, endAt)) throw new ApiError(400, 'Die Pause ist so lang wie die Arbeitszeit oder länger.');
     const project = cell(mapping.project);
     return { row: rowNo, userId, userName: names.get(userId)!, date, start, end: start ? end : null, startAt, endAt, breakMinutes, durationMinutes, note: cell(mapping.note).slice(0, 500) || null, projectId: projectIds.get(norm(project)) ?? null };

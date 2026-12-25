@@ -133,7 +133,8 @@ function groupShifts(entries: TimeEntry[], rules: OrgRules, countsAsWork: (e: Ti
   let latest = null as TimeEntry | null; // the booking that ends last so far
   for (const e of timed) {
     const gap = latest ? minutesBetween(latest.endAt!, e.startAt!) : 0;
-    if (latest && e.startAt! < latest.endAt!) {
+    // a clock keeps the seconds, a time typed in does not: less than a minute is no overlap that anybody could see
+    if (latest && new Date(latest.endAt!).getTime() - new Date(e.startAt!).getTime() >= 60_000) {
       overlaps.set(e.date, [...(overlaps.get(e.date) ?? []), v('ENTRY_OVERLAP', 'error', e.date, 'Zwei Buchungen überschneiden sich.', 'AZG § 26 Abs 1', { entryIds: [latest.id, e.id] })]);
     }
     if (!current || (gap > SHIFT_GAP_MINUTES && (e.date !== current.date || gap >= rules.minDailyRestMinutes))) {

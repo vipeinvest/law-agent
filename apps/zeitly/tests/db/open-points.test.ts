@@ -56,6 +56,13 @@ describe('missing days', () => {
     const e = await evaluateUserMonth(b.db, await b.org(), await b.user(u), 2026, 10);
     expect(missingOf(e, [], { started_at: '2026-10-30T07:00:00Z' })).not.toContain('2026-10-30'); // its clock still runs
   });
+  it('leaves out a day that was reported as missing, until somebody decides', async () => {
+    await work(u, workdays.slice(1));
+    await b.db.query(`insert into zt_corrections (org_id, user_id, requested_by, action, change, date_from, date_to, reason) values ($1,$2,$2,'entry_create','{}',$3,$3,'x')`, [b.orgId, u, workdays[0]]);
+    expect((await missing()).days).toEqual([]);
+    await b.db.query(`update zt_corrections set status = 'rejected' where user_id = $1`, [u]);
+    expect((await missing()).days).toEqual([workdays[0]]);
+  });
   it('asks for a reason before the month is handed in, and the manager sees it', async () => {
     await work(u, workdays.slice(1));
     await b.as(u);
