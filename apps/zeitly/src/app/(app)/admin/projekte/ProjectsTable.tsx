@@ -76,7 +76,7 @@ export function ProjectsTable({ projects }: { projects: P[] }) {
         )}
       </div>
       <div className="card overflow-x-auto p-2">
-        <table className="table min-w-[560px]">
+        <table className="table table-stack stack-3 sm:min-w-[560px]">
           <thead>
             <tr>
               <th>Kürzel</th>
@@ -97,12 +97,12 @@ export function ProjectsTable({ projects }: { projects: P[] }) {
                     {p.code}
                   </span>
                 </td>
-                <td>{p.name}</td>
-                <td>{p.customer}</td>
-                <td>{p.costCenter}</td>
-                <td>{p.billable ? 'ja' : ''}</td>
-                <td>{p.active ? 'aktiv' : 'archiviert'}</td>
-                <td className="text-right">
+                <td data-label="Name">{p.name}</td>
+                <td data-label="Kunde">{p.customer || '–'}</td>
+                <td data-label="Kostenstelle">{p.costCenter || '–'}</td>
+                <td data-label="Verrechenbar">{p.billable ? 'ja' : 'nein'}</td>
+                <td data-label="Status">{p.active ? 'aktiv' : 'archiviert'}</td>
+                <td className="text-right stack-top max-sm:-mt-2">
                   <button className="btn-ghost btn-sm" onClick={() => setEdit({ ...p })}>
                     Bearbeiten
                   </button>

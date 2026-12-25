@@ -169,7 +169,7 @@ export default async function AdminHome({ searchParams }: { searchParams: { m?: 
         padded={false}
       >
         <div className="overflow-x-auto p-2">
-          <table className="table min-w-[720px]">
+          <table className="table table-stack sm:min-w-[720px]">
             <thead>
               <tr>
                 <th>Mitarbeiter:in</th>
@@ -197,16 +197,16 @@ export default async function AdminHome({ searchParams }: { searchParams: { m?: 
                       </Link>
                       <div className="text-xs text-muted">{e.user.personnel_no || e.user.email}</div>
                     </td>
-                    <td className="text-right tabular-nums">{isCurrent ? fmtH(t) : '–'}</td>
-                    <td className="text-right tabular-nums">{fmtH(sum.workedMinutes)}</td>
-                    <td className="text-right tabular-nums">{fmtH(sum.targetMinutes)}</td>
-                    <td className={`text-right tabular-nums font-medium ${bal < 0 ? 'text-red-700' : 'text-emerald-700'}`}>{fmtH(bal, true)}</td>
-                    <td className="text-right tabular-nums">{fmtH(sum.overtimeMinutes)}</td>
-                    <td className="text-right tabular-nums">
+                    <td data-label="Heute" className="text-right tabular-nums">{isCurrent ? fmtH(t) : '–'}</td>
+                    <td data-label="Ist" className="text-right tabular-nums">{fmtH(sum.workedMinutes)}</td>
+                    <td data-label="Soll" className="text-right tabular-nums">{fmtH(sum.targetMinutes)}</td>
+                    <td data-label="Saldo" className={`text-right tabular-nums font-medium ${bal < 0 ? 'text-red-700' : 'text-emerald-700'}`}>{fmtH(bal, true)}</td>
+                    <td data-label="ÜSt" className="text-right tabular-nums">{fmtH(sum.overtimeMinutes)}</td>
+                    <td data-label="Urlaub/KS" className="text-right tabular-nums">
                       {sum.absenceDays.vacation} / {sum.absenceDays.sick}
                     </td>
-                    <td className="text-center">{sum.errorCount ? <Badge tone="red">{sum.errorCount}</Badge> : sum.warnCount ? <Badge tone="amber">{sum.warnCount}</Badge> : <Badge tone="green">ok</Badge>}</td>
-                    <td>
+                    <td data-label="Prüfung" className="text-center">{sum.errorCount ? <Badge tone="red">{sum.errorCount}</Badge> : sum.warnCount ? <Badge tone="amber">{sum.warnCount}</Badge> : <Badge tone="green">ok</Badge>}</td>
+                    <td className="stack-top">
                       <Badge tone={st === 'approved' || st === 'exported' ? 'green' : st === 'submitted' ? 'blue' : 'gray'}>{PERIOD_LABELS[st]}</Badge>
                     </td>
                   </tr>

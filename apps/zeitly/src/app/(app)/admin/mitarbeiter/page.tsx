@@ -41,7 +41,7 @@ export default async function EmployeesPage() {
       )}
       <Card padded={false}>
         <div className="overflow-x-auto p-2">
-          <table className="table min-w-[640px]">
+          <table className="table table-stack stack-3 sm:min-w-[640px]">
             <thead>
               <tr>
                 <th>Name</th>
@@ -68,15 +68,15 @@ export default async function EmployeesPage() {
                         {u.department_id ? ` · ${departments.find((d) => d.id === u.department_id)?.name}` : ''}
                       </div>
                     </td>
-                    <td>{ROLE_LABELS[u.role]}</td>
-                    <td className="text-xs">
+                    <td data-label="Rolle">{ROLE_LABELS[u.role]}</td>
+                    <td data-label="Modell" className="text-xs">
                       {e.recordsTime === false ? 'Keine Zeiterfassung' : e.recordMode === 'full' ? 'Beginn/Ende' : 'Nur Dauer'}
                       {e.gleitzeit ? ' · Gleitzeit' : ''}
                       {e.allIn ? ' · All-in' : ''}
                       {e.azgExempt ? ' · AZG-ausgenommen' : ''}
                     </td>
-                    <td className="text-right tabular-nums">{u.role === 'payroll' || e.recordsTime === false ? '–' : fmtH(e.weeklyMinutes)}</td>
-                    <td className="text-xs">{(() => {
+                    <td data-label="Wochenstunden" className="text-right tabular-nums">{u.role === 'payroll' || e.recordsTime === false ? '–' : fmtH(e.weeklyMinutes)}</td>
+                    <td data-label="Onboarding" className="text-xs">{(() => {
                       const o = ob.find((x) => x.user_id === u.id);
                       if (u.role === 'payroll') return <span className="text-muted">–</span>;
                       const href = `/admin/mitarbeiter/${u.id}?tab=onboarding`;
@@ -86,8 +86,8 @@ export default async function EmployeesPage() {
                       if (kind === 'submitted' || kind === 'changed') return <Link href={href}><Badge tone={tone}>{text} – prüfen</Badge></Link>;
                       return <Badge tone={tone}>{kind === 'opened' ? `offen (${o?.completeness ?? 0} %)` : text}</Badge>;
                     })()}</td>
-                    <td className="text-xs text-muted">{u.last_login_at ? fmtDateTime(u.last_login_at, s.org.time_zone) : u.invited_at ? <>eingeladen{u.active && u.email && <InviteButton userId={u.id} label="nochmals senden" className="block underline" />}</> : '–'}</td>
-                    <td>{u.active ? <Badge tone="green">aktiv</Badge> : <Badge tone="gray">deaktiviert</Badge>}</td>
+                    <td data-label="Letzte Anmeldung" className="text-xs text-muted">{u.last_login_at ? fmtDateTime(u.last_login_at, s.org.time_zone) : u.invited_at ? <>eingeladen{u.active && u.email && <InviteButton userId={u.id} label="nochmals senden" className="block underline" />}</> : '–'}</td>
+                    <td className="stack-top">{u.active ? <Badge tone="green">aktiv</Badge> : <Badge tone="gray">deaktiviert</Badge>}</td>
                   </tr>
                 );
               })}

@@ -1794,6 +1794,25 @@ test('a hold keeps a person out of the yearly deletion', async ({ browser }) => 
   await owner.close();
 });
 
+test('the tables of the office fit a phone without sliding them', async ({ browser }) => {
+  const owner = await ownerContext(browser, { width: 360, height: 740 });
+  const page = await owner.newPage();
+  for (const path of ['/admin', '/admin/mitarbeiter', '/admin/export', '/admin/projekte', '/admin/protokoll']) {
+    await page.goto(path);
+    const table = page.locator('table').first();
+    await expect(table, path).toBeVisible();
+    expect(await table.evaluate((t) => t.parentElement!.scrollWidth - t.parentElement!.clientWidth), path).toBeLessThanOrEqual(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth), path).toBeLessThanOrEqual(360);
+  }
+  await page.goto('/admin');
+  // what used to be far to the right is on the first line of the row
+  const box = (await page.locator('tbody tr').first().locator('.stack-top').boundingBox())!;
+  expect(box.x + box.width).toBeLessThanOrEqual(360);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expect(page.getByRole('columnheader', { name: 'Saldo' })).toBeVisible();
+  await owner.close();
+});
+
 async function readText(bytes: Buffer): Promise<{ pages: string[] }> {
   const { extractText } = await import('unpdf');
   return { pages: (await extractText(new Uint8Array(bytes), { mergePages: false })).text };

@@ -100,7 +100,7 @@ export default async function ExportPage({ searchParams }: { searchParams: { m?:
       )}
       <Card title="Vorschau Summen" className="mt-4" padded={false}>
         <div className="overflow-x-auto p-2">
-          <table className="table min-w-[640px]">
+          <table className="table table-stack sm:min-w-[640px]">
             <thead>
               <tr>
                 <th>Mitarbeiter:in</th>
@@ -122,17 +122,17 @@ export default async function ExportPage({ searchParams }: { searchParams: { m?:
                 return (
                   <tr key={e.user.id}>
                     <td className="font-medium">{e.user.name}</td>
-                    <td className="text-right tabular-nums">{fmtH(x.targetMinutes)}</td>
-                    <td className="text-right tabular-nums">{fmtH(x.workedMinutes)}</td>
-                    <td className="text-right tabular-nums">{fmtH(Math.max(0, x.workedMinutes - x.overtimeMinutes - x.mehrarbeitMinutes))}</td>
-                    <td className="text-right tabular-nums">{fmtH(x.mehrarbeitMinutes)}</td>
-                    <td className="text-right tabular-nums">{fmtH(x.overtime50Minutes)}</td>
-                    <td className="text-right tabular-nums">{fmtH(x.overtime100Minutes)}</td>
-                    <td className="text-right tabular-nums">
+                    <td data-label="Soll" className="text-right tabular-nums">{fmtH(x.targetMinutes)}</td>
+                    <td data-label="Ist" className="text-right tabular-nums">{fmtH(x.workedMinutes)}</td>
+                    <td data-label="Normal" className="text-right tabular-nums">{fmtH(Math.max(0, x.workedMinutes - x.overtimeMinutes - x.mehrarbeitMinutes))}</td>
+                    <td data-label="Mehrarbeit" className="text-right tabular-nums">{fmtH(x.mehrarbeitMinutes)}</td>
+                    <td data-label="ÜSt 50" className="text-right tabular-nums">{fmtH(x.overtime50Minutes)}</td>
+                    <td data-label="ÜSt 100" className="text-right tabular-nums">{fmtH(x.overtime100Minutes)}</td>
+                    <td data-label="Url./KS/ZA" className="text-right tabular-nums">
                       {x.absenceDays.vacation}/{x.absenceDays.sick}/{x.absenceDays.time_comp}
                     </td>
-                    <td className={`text-right tabular-nums ${x.balanceEndMinutes < 0 ? 'text-red-700' : 'text-emerald-700'}`}>{fmtH(x.balanceEndMinutes, true)}</td>
-                    <td>
+                    <td data-label="Saldo" className={`text-right tabular-nums ${x.balanceEndMinutes < 0 ? 'text-red-700' : 'text-emerald-700'}`}>{fmtH(x.balanceEndMinutes, true)}</td>
+                    <td className="stack-top">
                       <Badge tone={st === 'approved' || st === 'exported' ? 'green' : st === 'submitted' ? 'blue' : 'gray'}>{PERIOD_LABELS[st]}</Badge>
                     </td>
                   </tr>

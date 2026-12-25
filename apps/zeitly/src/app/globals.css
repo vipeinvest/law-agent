@@ -88,6 +88,55 @@ body {
   .table td {
     @apply py-2 px-2 border-b border-line align-top;
   }
+  .table td.tabular-nums {
+    white-space: nowrap;
+  }
+  /* On a phone each row becomes a block: the first cell and .stack-top on one line, below them the others with their data-label. */
+  @media (max-width: 639px) {
+    .table-stack,
+    .table-stack tbody {
+      display: block;
+    }
+    .table-stack thead {
+      display: none;
+    }
+    .table-stack tr {
+      @apply grid grid-cols-4 gap-x-2 gap-y-2 px-2 py-3 border-b border-line;
+    }
+    .table-stack.stack-2 tr {
+      @apply grid-cols-2;
+    }
+    .table-stack.stack-3 tr {
+      @apply grid-cols-3;
+    }
+    .table-stack tr:last-child {
+      border-bottom: 0;
+    }
+    .table-stack td {
+      @apply block min-w-0 p-0 border-0 text-left;
+      overflow-wrap: anywhere;
+      hyphens: auto;
+    }
+    .table-stack td:first-child {
+      grid-area: 1 / 1 / 2 / -1;
+      padding-right: 6.5rem;
+    }
+    .table-stack td.stack-top {
+      grid-area: 1 / 1 / 2 / -1;
+      justify-self: end;
+    }
+    .table-stack td.stack-full {
+      grid-column: 1 / -1;
+      order: 1;
+    }
+    .table-stack td[data-label]::before {
+      content: attr(data-label);
+      @apply block text-[11px] leading-4 font-normal text-muted;
+    }
+    .table-stack td:empty {
+      display: none;
+    }
+  }
 }
 
 .safe-bottom {
