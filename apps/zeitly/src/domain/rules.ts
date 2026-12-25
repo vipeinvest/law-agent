@@ -14,6 +14,7 @@
  *  - ARG §§ 3, 4, 7 Wochenend-/Wochenruhe 36 h, Feiertagsruhe
  *  - KJBG §§ 11–19 strengere Grenzen unter 18 (youth.ts)
  */
+import { agreedDay, bookedMinutes, overtimeRulesFor, settle, sizeOf, type AccountBooking, type OvertimeDecision, type OvertimePart } from './settlement';
 import type {
   Absence,
   AbsenceType,
@@ -31,7 +32,7 @@ import type {
 import type { ExtraWeek } from './extra-hours';
 import { flexLimits } from './flex';
 import { isForAdults, isYouth, youthFindings } from './youth';
-import { contractOn } from './contract';
+import { contractOn, contractsBetween } from './contract';
 import { holidayMap, yearsInRange, type Holiday } from './holidays';
 import { ABSENCE_TYPES, absencesOf, balanceOf, dailyTargetMinutes, expandAbsences, isEmployed, workdayOf } from './workday';
 import { freeTimes, hasWeeklyRest, longestFree } from './weekly-rest';
@@ -73,6 +74,9 @@ export interface EvaluateInput {
   plannedMinutes?: Record<ISODate, number>;
   /** Also return the weeks behind the extra hours, see extra-hours.ts; not part of what is stored of a month. */
   extraWeeks?: boolean;
+  /** What was decided about the overtime of this month, and changes of the time account by hand. */
+  decision?: OvertimeDecision | null;
+  bookings?: AccountBooking[];
 }
 
 
@@ -257,7 +261,20 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary & { extraWee
   for (const list of byDate.values()) list.sort((a, b) => (a.startAt ?? '').localeCompare(b.startAt ?? ''));
 
   /** Hours of a shift that are no overtime yet, by the contract of its day. */
-  const dailyLimit = (date: ISODate) => (contractOn(emp, date).gleitzeit ? Math.max(rules.overtimeThresholdDailyMinutes, 600) : rules.overtimeThresholdDailyMinutes);
+  const settling = emp.recordsTime === false ? null : overtimeRulesFor(rules, year, month);
+  const dailyLimit = (date: ISODate) => {
+    const c = contractOn(emp, date);
+    if (c.gleitzeit) return Math.max(rules.overtimeThresholdDailyMinutes, 600);
+    // long days that the contract agrees on are no overtime; settled as such they would be missing in the account. Days
+    // of a month without the rule stay as that month reports them, or a week across both would count them twice.
+    const usual = rules.overtimeThresholdDailyMinutes;
+    if (emp.recordsTime === false || !overtimeRulesFor(rules, Number(date.slice(0, 4)), Number(date.slice(5, 7)))) return usual;
+    if (c.targetMode !== 'plan') return Math.max(usual, agreedDay(dailyTargetMinutes(c, isoWeekday(date)), c.workDays.length));
+    // a roster may spread the hours of the contract over fewer, longer days, but not add any
+    const monday = weekStart(date);
+    const shiftsPlanned = Array.from(eachDay(monday, addDays(monday, 6)), (d) => input.plannedMinutes?.[d] ?? 0).filter((m) => m > 0);
+    return shiftsPlanned.reduce((n, m) => n + m, 0) <= c.weeklyMinutes ? Math.max(usual, agreedDay(input.plannedMinutes?.[date] ?? 0, shiftsPlanned.length)) : usual;
+  };
 
   // ---- per-day evaluation (we evaluate a wider window for rest/week checks, but report only the month)
   const windowFrom = addDays(weekStart(from), -7);
@@ -402,6 +419,7 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary & { extraWee
       ...(absences.length > 1 ? { absences } : {}),
       ...(beforeAccount ? { beforeAccount } : {}),
       overtimeMinutes: overtime,
+      ...(!contractOn(emp, date).gleitzeit && dailyOvertimeThreshold > rules.overtimeThresholdDailyMinutes ? { agreedMinutes: dailyOvertimeThreshold } : {}),
       firstStart,
       lastEnd,
       locations,
@@ -449,12 +467,16 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary & { extraWee
     }
     return premium;
   };
+  /** With flexitime a week up to 50 hours is credit until the period ends; settled as overtime it would be gone from there. */
+  const inFlexitime = (lastDay: ISODate) => !!settling && contractOn(emp, lastDay).gleitzeit;
+  const weeklyLimit = (lastDay: ISODate) => (inFlexitime(lastDay) ? Math.max(weeklyThreshold, 3000) : weeklyThreshold);
   const mehrarbeitByWeek = new Map<string, number>();
   const extraByWeek = new Map<string, ExtraWeek>();
   for (const w of weeks.values()) {
     const dailyOT = w.days.reduce((s, d) => s + d.overtimeMinutes, 0);
-    w.overtimeMinutes = Math.max(0, w.workedMinutes - weeklyThreshold - dailyOT);
     const lastDay = w.days[w.days.length - 1].date;
+    const flexible = inFlexitime(lastDay);
+    w.overtimeMinutes = Math.max(0, w.workedMinutes - weeklyLimit(lastDay) - dailyOT);
     if (w.workedMinutes > rules.maxWeeklyMinutes && !emp.azgExempt) {
       w.violations.push(v('WEEKLY_MAX_EXCEEDED', 'error', lastDay, `Wochenarbeitszeit ${formatMinutes(w.workedMinutes)} h überschreitet ${formatMinutes(rules.maxWeeklyMinutes)} h.`, 'AZG § 9 Abs 1', { minutes: w.workedMinutes - rules.maxWeeklyMinutes }));
     }
@@ -467,7 +489,7 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary & { extraWee
       const nonOT = Math.max(0, w.workedMinutes - totalOT) + w.days.reduce((s, d) => s + contractByDay.get(d.date)!.off, 0);
       const weeklyContract = w.days.reduce((s, d) => s + contractByDay.get(d.date)!.target, 0) || contractOn(emp, lastDay).weeklyMinutes;
       const ma = Math.max(0, Math.min(nonOT, rules.fullTimeWeeklyMinutes) - weeklyContract);
-      mehrarbeitByWeek.set(w.isoWeek, ma);
+      if (!flexible) mehrarbeitByWeek.set(w.isoWeek, ma);
       // flexitime has its own period, an all-in salary covers extra hours
       if (input.extraWeeks && !emp.azgExempt && !w.days.some((d) => isEmployed(emp, d.date) && (contractOn(emp, d.date).gleitzeit || contractOn(emp, d.date).allIn)))
         extraByWeek.set(w.isoWeek, {
@@ -579,7 +601,8 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary & { extraWee
   const nightMinutes = sum((d) => d.nightMinutes);
   const sundayMinutes = sum((d) => specialMinutes.get(d.date)?.sunday ?? 0);
   const holidayMinutes = sum((d) => specialMinutes.get(d.date)?.holiday ?? 0);
-  const dailyPremium = days.flatMap((d) => shiftsByDay.get(d.date) ?? []).reduce((s, x) => s + premiumMinutes(x, 0, dailyOvertime(x), rules, tz, isRestDay), 0);
+  const premiumOn = (d: DayResult) => (shiftsByDay.get(d.date) ?? []).reduce((s, x) => s + premiumMinutes(x, 0, dailyOvertime(x), rules, tz, isRestDay), 0);
+  const dailyPremium = sum(premiumOn);
   const overtime100 = Math.min(overtimeMinutes, dailyPremium + closingWeeks.reduce((s, w) => s + weeklyPremium(w), 0));
 
   const absenceDays = Object.fromEntries(ABSENCE_TYPES.map((t) => [t, 0])) as Record<AbsenceType, number>;
@@ -602,7 +625,58 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary & { extraWee
     for (const [k, m] of Object.entries(d.locations)) byLocation[k as EntryLocation] = (byLocation[k as EntryLocation] ?? 0) + (m ?? 0);
   }
 
-  const balanceEndMinutes = input.balanceStartMinutes + sum(balanceOf);
+  const overtime50 = Math.max(0, overtimeMinutes - overtime100);
+  /** The overtime day by day and week by week, with what decides about it. The hours of 100 % add up to those of the month. */
+  function overtimeParts(): OvertimePart[] {
+    let premiumLeft = overtime100;
+    const part = (minutes: number, premium: number, extra: number, date: ISODate, before: boolean, planned: number): OvertimePart => {
+      const ot100 = Math.min(minutes, premium, premiumLeft);
+      premiumLeft -= ot100;
+      return { ot50: minutes - ot100, ot100, extra, allIn: contractOn(emp, date).allIn, before, planned: Math.min(planned, minutes + extra) };
+    };
+    // hours of the target that had to be worked: holidays, sick leave and time off are in the account in their own right
+    const toWork = (d: DayResult) => {
+      const c = contractByDay.get(d.date)!; // also before the account begins
+      return Math.max(0, c.target - c.off);
+    };
+    const plannedOver = (d: DayResult) => Math.max(0, Math.min(d.overtimeMinutes, toWork(d) - dailyLimit(d.date)));
+    const found = days.filter((d) => d.overtimeMinutes > 0).map((d) => part(d.overtimeMinutes, premiumOn(d), 0, d.date, !!d.beforeAccount, plannedOver(d)));
+    for (const w of closingWeeks) {
+      const extra = mehrarbeitByWeek.get(w.isoWeek) ?? 0;
+      if (!(w.overtimeMinutes + extra)) continue;
+      const premium = weeklyPremium(w);
+      // extra hours are counted from the roster on, so only overtime can have been planned
+      const over = w.days.reduce((n, d) => n + toWork(d) - plannedOver(d), 0) - weeklyLimit(w.days[w.days.length - 1].date);
+      const planned = Math.min(w.overtimeMinutes, Math.max(0, over));
+      const inAccount = w.days.filter((d) => !d.beforeAccount);
+      if (inAccount.length < w.days.length) {
+        // the account began in this week: it holds what its own days brought beyond their target
+        const held = Math.max(0, inAccount.reduce((n, d) => n + balanceOf(d) + d.timeCompMinutes - d.overtimeMinutes, 0));
+        // overtime comes at the end of a week: what of it the roster had planned was worked on these days
+        const own = Math.min(planned, inAccount.reduce((n, d) => n + d.workedMinutes - d.overtimeMinutes, 0));
+        const ot = Math.min(w.overtimeMinutes, held + own);
+        const more = Math.min(extra, held - (ot - own));
+        found.push(part(ot, premium, more, closingDay(w), false, own), part(w.overtimeMinutes - ot, Math.max(0, premium - ot), extra - more, closingDay(w), true, 0));
+      } else {
+        found.push(part(w.overtimeMinutes, premium, extra, closingDay(w), false, planned));
+      }
+    }
+    // what the split per week could not place
+    for (const p of found) {
+      const more = Math.min(p.ot50, premiumLeft);
+      p.ot50 -= more;
+      p.ot100 += more;
+      premiumLeft -= more;
+    }
+    return found.filter((p) => sizeOf(p) > 0);
+  }
+  const parts = overtimeParts();
+  const settlement = settling && settle({ rules: settling, allIn: contractOn(emp, to).allIn, own: emp.overtimeRule, parts, decision: input.decision });
+  // the contract changed from or to all-in in this month: only its own days are covered by the salary
+  const allInParts = new Set(contractsBetween(emp, from, to).map((c) => c.contract.allIn)).size > 1 ? parts.filter((p) => p.allIn) : null;
+  const allInOvertime = allInParts && { ot50: allInParts.reduce((n, p) => n + p.ot50, 0), ot100: allInParts.reduce((n, p) => n + p.ot100, 0), extra: allInParts.reduce((n, p) => n + p.extra, 0) };
+  const bookings = input.bookings?.length ? input.bookings : undefined;
+  const balanceEndMinutes = input.balanceStartMinutes + sum(balanceOf) + (settlement?.balance ?? 0) + bookedMinutes({ bookings });
 
   // ---- flexitime: what the period may hand on, told once its last day is over
   const flex = to < today ? flexLimits(rules, emp, year, month) : null;
@@ -633,7 +707,7 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary & { extraWee
     overtimeMinutes,
     mehrarbeitMinutes: mehrarbeit,
     overtime100Minutes: overtime100,
-    overtime50Minutes: Math.max(0, overtimeMinutes - overtime100),
+    overtime50Minutes: overtime50,
     nightMinutes,
     sundayMinutes,
     holidayMinutes,
@@ -642,6 +716,9 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary & { extraWee
     remoteOnlyDays,
     workedDays,
     oncallDays,
+    ...(settlement ? { settlement } : {}),
+    ...(allInOvertime ? { allInOvertime } : {}),
+    ...(bookings ? { bookings } : {}),
     byProject,
     byLocation,
     violations,
@@ -652,7 +729,7 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary & { extraWee
 }
 
 /** Quick live check for the running day (used by the timer UI): returns advisory hints. */
-export function liveHints(workedTodayMinutes: number, breakTodayMinutes: number, rules: OrgRules, gleitzeit: boolean, youth?: { longestBreakMinutes: number }): string[] {
+export function liveHints(workedTodayMinutes: number, breakTodayMinutes: number, rules: OrgRules, gleitzeit: boolean, youth?: { longestBreakMinutes: number }, agreedMinutes = 0): string[] {
   const hints: string[] = [];
   if (youth) {
     if (workedTodayMinutes > 270 && youth.longestBreakMinutes < 30 && !rules.fixedBreakAgreement) hints.push('Pause fällig: Unter 18 ist bei mehr als 4:30 h Arbeit eine Pause von mindestens 30 Minuten am Stück nötig, spätestens nach 6 h (KJBG § 15).');
@@ -662,7 +739,7 @@ export function liveHints(workedTodayMinutes: number, breakTodayMinutes: number,
   if (workedTodayMinutes > rules.breakAfterMinutes && breakTodayMinutes < rules.minBreakMinutes && !rules.fixedBreakAgreement) {
     hints.push(`Pause fällig: nach 6 Stunden sind mindestens ${rules.minBreakMinutes} Minuten Ruhepause vorgesehen (AZG § 11).`);
   }
-  const threshold = gleitzeit ? Math.max(rules.overtimeThresholdDailyMinutes, 600) : rules.overtimeThresholdDailyMinutes;
+  const threshold = Math.max(rules.overtimeThresholdDailyMinutes, gleitzeit ? 600 : agreedMinutes);
   if (workedTodayMinutes > threshold) hints.push(`Du bist über der Normalarbeitszeit (${formatMinutes(threshold)} h) – ab jetzt zählen Überstunden.`);
   if (workedTodayMinutes > rules.maxDailyMinutes - 30 && workedTodayMinutes <= rules.maxDailyMinutes) hints.push('Achtung: in weniger als 30 Minuten ist die gesetzliche Höchstgrenze von 12 Stunden erreicht (AZG § 9).');
   if (workedTodayMinutes > rules.maxDailyMinutes) hints.push('Höchstgrenze von 12 Stunden überschritten – bitte Arbeit beenden und Vorgesetzte informieren (AZG § 9).');

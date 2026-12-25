@@ -164,7 +164,7 @@ export async function reopenPeriod(db: DbClient, s: Session, actor: AuditActor, 
     if (!existing) throw new ApiError(404, 'Kein Monatsabschluss vorhanden.');
     if (existing.status === 'open' || existing.status === 'reopened') throw new ApiError(409, 'Der Monat ist bereits offen.');
     const snap = isFrozenStatus(existing.status) ? await ensureSnapshot(c, s.org, user, existing.id) : null;
-    if (snap) await keepReported(c, s.org.id, existing, snap.summary);
+    if (snap) await keepReported(c, s.org.id, existing, snap);
     const terms = use === 'today' ? null : snap ? termsOf(snap) : await getTerms(c, existing);
     const { rows } = await c.query<PeriodRow>(
       `update zt_periods set status = 'reopened', submitted_at = null, submitted_ip = null, submitted_by = null, approved_by = null, approved_at = null, exported_at = null, snapshot = null, terms = $2, updated_at = now() where id = $1 returning ${PERIOD_COLS}`,

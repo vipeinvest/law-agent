@@ -27,6 +27,7 @@ export default async function NewEmployeePage({ searchParams }: { searchParams: 
         isOwner={s.user.role === 'owner'}
         selfId={s.user.id}
         questionnaire={!s.org.trial_ends_at}
+        settlesOvertime={!!rules.overtimeAccount}
       />
     </div>
   );

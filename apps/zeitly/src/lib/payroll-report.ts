@@ -1,6 +1,6 @@
 import 'server-only';
 import type { DbClient } from '@/db/client';
-import type { PeriodSummary } from '@/domain/types';
+import type { PeriodSnapshot } from './snapshot';
 import { ApiError } from './api';
 import { audit, type AuditActor } from './audit';
 import { hasRole, type Session } from './auth';
@@ -15,16 +15,16 @@ import { PERIOD_COLS, visibleUsers, type PeriodRow } from './repo';
  * What payroll was told about a month: hours and days per wage type, kept whenever a month is marked as exported.
  * When such a month is corrected later, payroll needs the difference to these figures, not the whole month again.
  */
-export async function insertReport(db: DbClient, orgId: string, period: Pick<PeriodRow, 'user_id' | 'year' | 'month'>, summary: PeriodSummary, by: string | null, at: string | null = null): Promise<void> {
-  const figures = Object.fromEntries(Object.entries(wageValues(summary)).filter(([, v]) => v));
+export async function insertReport(db: DbClient, orgId: string, period: Pick<PeriodRow, 'user_id' | 'year' | 'month'>, { summary, employment }: Pick<PeriodSnapshot, 'summary' | 'employment'>, by: string | null, at: string | null = null): Promise<void> {
+  const figures = Object.fromEntries(Object.entries(wageValues(summary, employment)).filter(([, v]) => v));
   await db.query(`insert into zt_payroll_reports (org_id, user_id, year, month, figures, reported_by, reported_at) values ($1,$2,$3,$4,$5,$6, coalesce($7::timestamptz, now()))`, [orgId, period.user_id, period.year, period.month, JSON.stringify(figures), by, at]);
 }
 
-/** Months exported before the figures were kept: they are taken from the approval that is about to be opened. */
-export async function keepReported(db: DbClient, orgId: string, period: PeriodRow, summary: PeriodSummary): Promise<void> {
+/** Months exported before the figures were kept: they are taken from the approval that is about to be opened. Files of that time held overtime of all-in contracts, too. */
+export async function keepReported(db: DbClient, orgId: string, period: PeriodRow, snap: PeriodSnapshot): Promise<void> {
   if (period.status !== 'exported') return;
   const { rows } = await db.query(`select 1 from zt_payroll_reports where org_id = $1 and user_id = $2 and year = $3 and month = $4 limit 1`, [orgId, period.user_id, period.year, period.month]);
-  if (!rows.length) await insertReport(db, orgId, period, summary, null, period.exported_at);
+  if (!rows.length) await insertReport(db, orgId, period, { summary: snap.summary, employment: { ...snap.employment, allIn: false, earlier: undefined } }, null, period.exported_at);
 }
 
 export interface WageDifference {
@@ -78,7 +78,7 @@ export async function payrollCorrections(db: DbClient, s: Session, userIds?: str
       continue;
     }
     const snap = (await ensureSnapshot(db, s.org, user, p.id))!;
-    const now = wageValues(snap.summary);
+    const now = wageValues(snap.summary, snap.employment);
     out.months.push({
       id: p.id,
       approvedAt: p.approved_at!,
@@ -118,7 +118,7 @@ export async function markExported(db: DbClient, s: Session, actor: AuditActor, 
     const ready = found.filter(same);
     for (const p of ready) {
       const snap = await ensureSnapshot(c, s.org, users.get(p.user_id)!, p.id);
-      await insertReport(c, s.org.id, p, snap!.summary, s.user.id);
+      await insertReport(c, s.org.id, p, snap!, s.user.id);
       await c.query(`update zt_periods set status = 'exported', exported_at = now(), updated_at = now() where id = $1`, [p.id]);
     }
     const told = await reportPayItems(c, s, items);

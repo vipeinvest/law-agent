@@ -1,4 +1,5 @@
 import 'server-only';
+import { DEFAULT_OVERTIME } from '@/domain/settlement';
 import { randomInt, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { Db, DbClient } from '@/db/client';
@@ -127,7 +128,7 @@ export async function confirmSignup(db: Db, id: string, code: string, ip: string
 
 async function createCompany(c: DbClient, row: SignupRow): Promise<OrgRow> {
   // AI helpers stay off for companies that registered themselves
-  const settings = { normalWeeklyMinutes: row.weekly_minutes, ai: false };
+  const settings = { normalWeeklyMinutes: row.weekly_minutes, ai: false, overtimeAccount: { ...DEFAULT_OVERTIME, from: `${new Date().getUTCFullYear()}-01` } };
   const base = slugOf(row.company);
   for (let n = RESERVED.has(base) ? 2 : 1; n < 50; n++) {
     const slug = n === 1 ? base : n < 10 ? `${base}-${n}` : `${base}-${randomInt(10_000, 100_000)}`;

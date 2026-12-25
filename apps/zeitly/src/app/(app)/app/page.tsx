@@ -16,8 +16,8 @@ import { clockSoFar, timerState } from '@/lib/timer';
 import { liveHints } from '@/domain/rules';
 import { isYouth } from '@/domain/youth';
 import { longestPause } from '@/domain/pauses';
-import { balanceOf } from '@/domain/workday';
-import { formatMinutes, isoWeekKey, toISODate } from '@/domain/time';
+import { balanceToDate } from '@/domain/workday';
+import { formatMinutes, isoWeekKey, toISODate, zonedParts } from '@/domain/time';
 import { fmtBreaks, fmtDate, fmtDateLong, fmtDays, ofDays, fmtH, fmtMonth, fmtTime, noteText, placeText, TYPE_LABELS } from '@/lib/format';
 import type { T } from '@/i18n/core';
 import { rich } from '@/i18n/rich';
@@ -62,17 +62,18 @@ export default async function HomePage({ searchParams }: { searchParams: { schic
   const day = current.summary.days.find((d) => d.date === today);
   const workedToday = (day?.workedMinutes ?? 0) + ts.elapsedMinutes;
   const breaksToday = (day?.breakMinutes ?? 0) + ts.breakMinutes;
-  const hints = liveHints(workedToday, breaksToday, rules, employment.gleitzeit, isYouth(employment, today) ? { longestBreakMinutes: longestPause([...(day?.entries ?? []).filter((e) => e.type !== 'oncall').sort((a, b) => (a.startAt ?? '').localeCompare(b.startAt ?? '')), ...clockSoFar(timer, asOf)]) } : undefined);
+  const hints = liveHints(workedToday, breaksToday, rules, employment.gleitzeit, isYouth(employment, today) ? { longestBreakMinutes: longestPause([...(day?.entries ?? []).filter((e) => e.type !== 'oncall').sort((a, b) => (a.startAt ?? '').localeCompare(b.startAt ?? '')), ...clockSoFar(timer, asOf)]) } : undefined, day?.agreedMinutes);
   const weekKey = isoWeekKey(today);
   const week = current.summary.weeks.find((w) => w.isoWeek === weekKey);
   const weekWorked = (week?.workedMinutes ?? 0) + ts.elapsedMinutes;
   const weekTarget = week?.targetMinutes ?? employment.weeklyMinutes;
   // balance up to yesterday (today's target is still open)
-  const balanceToDate = current.summary.balanceStartMinutes + current.summary.days.filter((d) => d.date < today).reduce((acc, d) => acc + balanceOf(d), 0);
+  const balance = balanceToDate(current.summary, today);
   const todaysViolations = day?.violations.filter((v) => v.severity !== 'info') ?? [];
   const monthErrors = current.summary.violations.filter((v) => v.severity === 'error');
   const missing = missingOf(current, await openRequests(db, s.org.id, year, month), timer);
-  const greeting = new Date().getUTCHours() + 1 < 11 ? t('Guten Morgen') : new Date().getUTCHours() + 1 < 17 ? t('Hallo') : t('Guten Abend');
+  const { hour } = zonedParts(new Date(), tz);
+  const greeting = hour < 11 ? t('Guten Morgen') : hour < 17 ? t('Hallo') : t('Guten Abend');
   const plan = await planForDays(db, s.org, s.user.id, addDays(today, -7), addDays(today, 7), current.summary.days.flatMap((d) => d.entries));
   const todayPlan = plan[today] ?? [];
   const place = await placeToday(db, s.org, s.user.id, todayPlan.find((p) => !p.absent)?.location);
@@ -137,7 +138,7 @@ export default async function HomePage({ searchParams }: { searchParams: { schic
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <Stat label={t('Heute')} value={fmtH(workedToday)} hint={t('Soll {time}', { time: fmtH(day?.targetMinutes ?? 0) })} />
         <Stat label={t('Diese Woche')} value={fmtH(weekWorked)} hint={t('Soll {time}', { time: fmtH(weekTarget) })} tone={weekWorked > rules.maxWeeklyMinutes ? 'bad' : 'default'} />
-        <Stat label={t('Zeitkonto')} value={formatMinutes(balanceToDate, { sign: true }) + ' h'} hint={t('Stand gestern')} tone={balanceToDate < -600 ? 'warn' : balanceToDate > 0 ? 'good' : 'default'} />
+        <Stat label={t('Zeitkonto')} value={formatMinutes(balance, { sign: true }) + ' h'} hint={t('Stand gestern')} tone={balance < -600 ? 'warn' : balance > 0 ? 'good' : 'default'} />
         <Stat label={t('Urlaub offen')} value={fmtDays(vacation.left, t)} hint={vacation.requested > 0 ? t('{days} beantragt, schon abgezogen', { days: fmtDays(vacation.requested, t) }) : t('{total} {year}', { total: ofDays(vacation.available, t), year })} />
       </div>
 

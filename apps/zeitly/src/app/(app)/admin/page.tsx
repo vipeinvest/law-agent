@@ -14,7 +14,7 @@ import { Badge, Card, PageHeader, Stat } from '@/components/ui';
 import { departmentsOf, listDepartments } from '@/lib/departments';
 import { DepartmentTabs } from '@/components/DepartmentTabs';
 import { monthDue, prevMonth } from '@/lib/period';
-import { balanceOf } from '@/domain/workday';
+import { balanceToDate } from '@/domain/workday';
 import { isForgotten, missingOf, openRequests } from '@/lib/open-points';
 import { openAccess } from '@/lib/access';
 import { teleworkWithoutAgreement } from '@/lib/telework';
@@ -53,7 +53,7 @@ export default async function AdminHome({ searchParams }: { searchParams: { m?: 
   const visible = (await visibleUsers(db, s.user, { includeInactive: true })).filter((u) => !department || u.department_id === department);
   const { rows: timers } = await db.query<ClockNow>(`select t.user_id, u.name, t.started_at, t.location, t.type, t.break_started_at from zt_timers t join zt_users u on u.id = t.user_id where t.org_id = $1 and t.user_id = any($2::uuid[]) order by t.started_at`, [s.org.id, visible.map((u) => u.id)]);
   const { rows: todayDone } = await db.query<{ user_id: string; minutes: number }>(
-    `select user_id, sum(coalesce(duration_minutes, extract(epoch from (end_at - start_at))/60 - break_minutes))::int as minutes from zt_time_entries where org_id = $1 and date = $2 and deleted_at is null and end_at is not null group by user_id`,
+    `select user_id, sum(coalesce(duration_minutes, extract(epoch from (end_at - start_at))/60 - break_minutes))::int as minutes from zt_time_entries where org_id = $1 and date = $2 and deleted_at is null and end_at is not null and type <> 'oncall' group by user_id`,
     [s.org.id, today],
   );
   const canAct = hasRole(s.user, 'manager'); // payroll only reads
@@ -252,7 +252,7 @@ export default async function AdminHome({ searchParams }: { searchParams: { m?: 
               {data.employees.map((e) => {
                 const sum = e.summary;
                 const t = todayDone.find((x) => x.user_id === e.user.id)?.minutes ?? 0;
-                const bal = isCurrent ? sum.balanceStartMinutes + sum.days.filter((d) => d.date < today).reduce((a, d) => a + balanceOf(d), 0) : sum.balanceEndMinutes;
+                const bal = isCurrent ? balanceToDate(sum, today) : sum.balanceEndMinutes;
                 const st = e.period?.status ?? 'open';
                 return (
                   <tr key={e.user.id} className="hover:bg-black/[0.02]">

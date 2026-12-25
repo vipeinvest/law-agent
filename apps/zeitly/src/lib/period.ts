@@ -12,6 +12,8 @@ import { getPeriod, isFrozenStatus, listAbsences, listEntries, listProjects, PER
 import { listPublishedShifts, type ShiftRow } from './repo-v2';
 import { changesSince, frozenEmployment, frozenProjects, monthKey, recordsFingerprint, restoreSummary, snapshotDifferences, type PeriodSnapshot, type PeriodTerms, type SnapshotDifference } from './snapshot';
 import type { AppliedCorrection } from './correction-store';
+import { accountEntries } from './account-entries';
+import { paidOut } from '@/domain/settlement';
 
 /** Who handed the month in: the employee (= confirmation) or a manager on their behalf; 'unknown' for old rows without a record. */
 export interface Submission {
@@ -168,6 +170,12 @@ const lastClosed = perPerson(
   (db, ids: string[], orgId: string) => db.query<{ user_id: string; year: number; month: number }>(`select distinct on (user_id) user_id, year, month from zt_periods where org_id = $1 and user_id = any($2::uuid[]) and status in ('approved','exported') order by user_id, year desc, month desc`, [orgId, ids]).then((r) => r.rows),
   (p) => p.user_id,
 );
+/** Whether a month after this one is closed. */
+export async function laterClosed(db: DbClient, orgId: string, userId: string, year: number, month: number): Promise<boolean> {
+  const [last] = await lastClosed(db, userId, orgId);
+  return !!last && ym(last.year, last.month) > ym(year, month);
+}
+
 /**
  * Balance at the start of a month as the later months use it, i.e. including what closed months after it assumed
  * about unclosed ones before it.
@@ -234,7 +242,7 @@ export async function evaluateMonth(db: DbClient, org: OrgRow, user: UserRow, ye
   const { from, to } = monthRange(year, month);
   // the average over 17 weeks looks back further than everything else
   const since = addDays(from, opts.average === false ? -14 : -126);
-  const [entriesRows, absenceRows, shiftRows] = await Promise.all([listEntries(db, org.id, user.id, since, addDays(to, 7)), listAbsences(db, org.id, user.id, since, addDays(to, 7)), listPublishedShifts(db, org.id, addDays(from, -14), addDays(to, 7), user.id)]);
+  const [account, entriesRows, absenceRows, shiftRows] = await Promise.all([accountEntries(db, org.id, user.id, year, month), listEntries(db, org.id, user.id, since, addDays(to, 7)), listAbsences(db, org.id, user.id, since, addDays(to, 7)), listPublishedShifts(db, org.id, addDays(from, -14), addDays(to, 7), user.id)]);
   const plannedMinutes = plannedByDay(shiftRows, absenceRows);
   return evaluatePeriod({
     plannedMinutes,
@@ -247,15 +255,18 @@ export async function evaluateMonth(db: DbClient, org: OrgRow, user: UserRow, ye
     absences: absenceRows.map(toAbsence),
     balanceStartMinutes,
     extraWeeks: opts.extraWeeks,
+    ...account,
   });
 }
 
-/** The weeks of part-time work that end in a month, by the contract and rules the month was or will be approved with. */
-export async function extraWeeksOf(db: DbClient, org: OrgRow, user: UserRow, year: number, month: number): Promise<ExtraWeek[]> {
+/** The weeks of part-time work that end in a month, by the contract and rules the month was or will be approved with, what of their extra hours is paid, and credit paid out by hand next to the overtime that was kept as time. */
+export async function extraWeeksOf(db: DbClient, org: OrgRow, user: UserRow, year: number, month: number): Promise<{ weeks: ExtraWeek[]; paid: number; paidCredit: number; paidKept: number; keptOvertime: number }> {
   const period = await getPeriod(db, org.id, user.id, year, month);
   const closed = period && isFrozenStatus(period.status) ? await ensureSnapshot(db, org, user, period.id) : null;
   const terms = closed ? { rules: closed.rules, employment: closed.employment } : await getTerms(db, period);
-  return (await evaluateMonth(db, org, user, year, month, 0, terms, { average: false, extraWeeks: true })).extraWeeks ?? [];
+  const { extraWeeks = [], settlement, bookings } = await evaluateMonth(db, org, user, year, month, 0, terms, { average: false, extraWeeks: true });
+  // credit paid without a surcharge had it already, so it is kept overtime and no extra hours
+  return { weeks: extraWeeks, paid: settlement?.paidExtra ?? 0, paidCredit: paidOut({ bookings }, 'payout50'), paidKept: paidOut({ bookings }, 'payout'), keptOvertime: settlement ? settlement.kept50 + settlement.kept100 + settlement.bonus : 0 };
 }
 
 /** Fingerprint of the month's bookings and absences as they are now (see recordsFingerprint). */

@@ -29,7 +29,7 @@ export interface EmployeeFormValue {
 /** Whether people of a role usually record their time; the default for new ones. */
 const clocks = (role: string) => role !== 'owner' && role !== 'payroll';
 
-export function EmployeeForm({ initial, managers, departments, isOwner, selfId, questionnaire = true }: { initial: EmployeeFormValue; managers: Array<{ id: string; name: string }>; departments: Array<{ id: string; name: string }>; isOwner: boolean; selfId: string; /** personnel questionnaire available */ questionnaire?: boolean }) {
+export function EmployeeForm({ initial, managers, departments, isOwner, selfId, questionnaire = true, settlesOvertime = false }: { initial: EmployeeFormValue; managers: Array<{ id: string; name: string }>; departments: Array<{ id: string; name: string }>; isOwner: boolean; selfId: string; /** personnel questionnaire available */ questionnaire?: boolean; /** the company settles overtime every month */ settlesOvertime?: boolean }) {
   const router = useRouter();
   const [v, setV] = useState(initial);
   const [saved, setSaved] = useState(initial.employment);
@@ -271,12 +271,21 @@ export function EmployeeForm({ initial, managers, departments, isOwner, selfId, 
             <Field label="Zeitkonto-Startsaldo (Stunden)" htmlFor="e-ob" hint="Übertrag aus dem bisherigen System, z. B. 12,5 oder -3">
               <HoursInput id="e-ob" signed value={hours.balance} onChange={(balance) => setHours({ ...hours, balance })} />
             </Field>
+            {emp.recordsTime !== false && settlesOvertime && (
+              <Field label="Überstunden dieser Person" htmlFor="e-overtime" hint="Gilt auch für Mehrarbeit und für Monate, die noch nicht freigegeben sind.">
+                <select id="e-overtime" className="input" value={emp.overtimeRule ?? ''} onChange={(e) => setEmp({ overtimeRule: (e.target.value || null) as Employment['overtimeRule'] })}>
+                  <option value="">{emp.allIn ? 'Mit All-in abgegolten' : 'Wie im Betrieb'}</option>
+                  <option value="pay">Auszahlen</option>
+                  <option value="time">Als Zeit gutschreiben</option>
+                </select>
+              </Field>
+            )}
             <div className="space-y-2 text-sm pt-6">
               <label className="flex items-center gap-2">
                 <input type="checkbox" checked={emp.gleitzeit} onChange={(e) => setEmp({ gleitzeit: e.target.checked })} /> Gleitzeitvereinbarung (§ 4b AZG, Normalarbeitszeit bis 10 h)
               </label>
               <label className="flex items-center gap-2">
-                <input type="checkbox" checked={emp.allIn} onChange={(e) => setEmp({ allIn: e.target.checked })} /> All-in / Überstundenpauschale (ÜSt werden ausgewiesen, als abgegolten markiert)
+                <input type="checkbox" checked={emp.allIn} onChange={(e) => setEmp({ allIn: e.target.checked })} /> All-in / Überstundenpauschale (ÜSt werden ausgewiesen, aber nicht zur Auszahlung gemeldet)
               </label>
               <label className="flex items-center gap-2">
                 <input type="checkbox" checked={!!emp.teleworkAgreement} onChange={(e) => setEmp({ teleworkAgreement: e.target.checked })} /> Schriftliche Telearbeitsvereinbarung liegt vor (§ 2h AVRAG)

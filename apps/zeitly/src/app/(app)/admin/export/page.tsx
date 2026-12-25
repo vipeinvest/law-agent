@@ -1,7 +1,9 @@
+import { paidOut } from '@/domain/settlement';
 import { getDb } from '@/db/client';
 import { isAdmin, requireSession } from '@/lib/auth';
 import { needsApproval, payrollMonth } from '@/lib/export/common';
 import { approvalsIn } from '@/lib/export/payroll-files';
+import { countsTwice } from '@/lib/export/wages';
 import { toISODate } from '@/domain/time';
 import { prevMonth } from '@/lib/period';
 import { onceOnly, payrollCorrections } from '@/lib/payroll-report';
@@ -36,6 +38,9 @@ export default async function ExportPage({ searchParams }: { searchParams: { m?:
   const late = await latePayItems(db, s, { year, month });
   const people = isAdmin(s.user) ? await payableUsers(db, s, year, month) : [];
   const once = onceOnly(corrected.months, data);
+  const settling = data.employees.some((e) => e.summary.settlement);
+  // reported and kept: an all-in salary holds them, so there is nothing to pay
+  const doubled = data.employees.some((e) => e.summary.overtimeMinutes > 0 && countsTwice(e.summary, e.employment));
   const due = data.employees.filter(needsApproval);
   const approvals = approvalsIn(data, corrected.months);
   const approved = data.employees.filter((e) => e.period && (e.period.status === 'approved' || e.period.status === 'exported')).length;
@@ -134,6 +139,16 @@ export default async function ExportPage({ searchParams }: { searchParams: { m?:
           </ul>
         </Card>
       )}
+      {doubled && (
+        <p className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-3 mt-4" data-testid="overtime-twice">
+          Die Überstunden in diesen Dateien bleiben zugleich am Zeitkonto stehen. Zahlt ihr sie aus, müssen sie dort abgezogen werden, sonst zählen sie doppelt.{' '}
+          {isAdmin(s.user) && (
+            <Link className="underline" href="/admin/einstellungen#ueberstunden">
+              Monatlich abrechnen lassen
+            </Link>
+          )}
+        </p>
+      )}
       <Card title="Vorschau Summen" className="mt-4" padded={false}>
         <div className="overflow-x-auto p-2">
           <table className="table table-stack sm:min-w-[640px]">
@@ -146,6 +161,7 @@ export default async function ExportPage({ searchParams }: { searchParams: { m?:
                 <th scope="col" className="text-right">Mehrarbeit</th>
                 <th scope="col" className="text-right">ÜSt 50</th>
                 <th scope="col" className="text-right">ÜSt 100</th>
+                {settling && <th scope="col" className="text-right">Auszahlen</th>}
                 <th scope="col" className="text-right">Url./KS/ZA</th>
                 <th scope="col" className="text-right">Saldo</th>
                 <th scope="col">Status</th>
@@ -164,6 +180,7 @@ export default async function ExportPage({ searchParams }: { searchParams: { m?:
                     <td data-label="Mehrarbeit" className="text-right tabular-nums">{fmtH(x.mehrarbeitMinutes)}</td>
                     <td data-label="ÜSt 50" className="text-right tabular-nums">{fmtH(x.overtime50Minutes)}</td>
                     <td data-label="ÜSt 100" className="text-right tabular-nums">{fmtH(x.overtime100Minutes)}</td>
+                    {settling && <td data-label="Auszahlen" className="text-right tabular-nums font-medium">{x.settlement ? fmtH(x.settlement.paid50 + x.settlement.paid100 + x.settlement.paidExtra + paidOut(x, 'payout') + paidOut(x, 'payout50')) : '–'}</td>}
                     <td data-label="Url./KS/ZA" className="text-right tabular-nums">
                       {x.absenceDays.vacation}/{x.absenceDays.sick}/{x.absenceDays.time_comp}
                     </td>

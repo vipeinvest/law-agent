@@ -2346,3 +2346,74 @@ test('old vacation: the person sees it, the manager reminds them, and it stays o
   await expect(admin.getByTestId('vacation-reminders')).toContainText('gelesen am');
   await owner.close();
 });
+
+test('overtime: settled by a rule, decided otherwise for one month, corrected by hand, and the person sees it', async ({ browser, page }) => {
+  const now = new Date();
+  const first = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1));
+  const m = first.toISOString().slice(0, 7);
+  const p = await createPerson(browser, `Ute Stunden ${Date.now() % 1e6}`, { gleitzeit: false, startDate: `${m}-01`, trackingStart: `${m}-01` });
+  const owner = await ownerContext(browser, { width: 360, height: 740 });
+  const admin = await owner.newPage();
+  // three days of ten hours in a full week without holidays: six hours of overtime
+  const monday = new Date(first.getTime() + ((8 - first.getUTCDay()) % 7) * 864e5 + 7 * 864e5);
+  for (const n of [0, 1, 2]) {
+    const date = new Date(monday.getTime() + n * 864e5).toISOString().slice(0, 10);
+    const res = await owner.request.post('/api/entries', { data: { userId: p.id, date, start: '08:00', end: '18:30', breakMinutes: 30 } });
+    expect(res.ok(), await res.text()).toBe(true);
+  }
+
+  await admin.goto('/admin/einstellungen#ueberstunden');
+  await admin.waitForLoadState('networkidle');
+  const card = admin.locator('#ueberstunden');
+  await card.getByLabel('Überstunden am Monatsende').selectOption('on');
+  await card.getByLabel('Gilt ab').fill(m);
+  await card.getByLabel('Für 50-%-Stunden (%)').fill('viel');
+  await card.getByRole('button', { name: 'Speichern' }).click();
+  await expect(card.getByText('Bitte die Zuschläge in Prozent angeben')).toBeVisible();
+  await card.getByLabel('Für 50-%-Stunden (%)').fill('50');
+  await card.getByRole('button', { name: 'Speichern' }).click();
+  await expect(card.getByText('Gespeichert.')).toBeVisible();
+  const fits = async (pg: Page) => expect(await pg.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+  await fits(admin);
+
+  await admin.goto(`/admin/mitarbeiter/${p.id}?m=${m}`);
+  await admin.waitForLoadState('networkidle');
+  const lines = admin.getByTestId('settlement');
+  await expect(lines).toContainText('Überstunden, werden ausbezahlt6:00 h');
+  await admin.getByTestId('decide-overtime').click();
+  const sheet = admin.getByRole('dialog');
+  await sheet.getByLabel('Aufteilen').check();
+  await sheet.getByLabel('Überstunden 50 % auszahlen').fill('7');
+  await sheet.getByRole('button', { name: 'Übernehmen' }).click();
+  await expect(sheet.getByRole('alert')).toContainText('zwischen 0 und 6');
+  await sheet.getByLabel('Überstunden 50 % auszahlen').fill('4');
+  await sheet.getByRole('button', { name: 'Übernehmen' }).click();
+  await expect(sheet).toHaveCount(0);
+  await expect(lines).toContainText('Überstunden, werden ausbezahlt4:00 h');
+  await expect(lines).toContainText('Als Zeit am Konto2:00 h');
+  await expect(lines).toContainText(/Zuschlag als Zeit\+\s?1:00 h/);
+
+  await admin.getByText('Zeitkonto korrigieren oder Guthaben auszahlen').click();
+  await admin.getByLabel('Stunden (+ oder −)').fill('-1:30');
+  await admin.getByRole('button', { name: 'Am Zeitkonto eintragen' }).click();
+  await expect(admin.getByText('Bitte einen Grund angeben.')).toBeVisible();
+  await admin.getByLabel('Grund', { exact: true }).fill('Stand laut alter Liste');
+  await admin.getByRole('button', { name: 'Am Zeitkonto eintragen' }).click();
+  await expect(admin.getByTestId('account-bookings')).toContainText('Stand laut alter Liste');
+  await fits(admin);
+
+  await admin.goto(`/admin/export?m=${m}`);
+  await expect(admin.getByRole('row').filter({ hasText: 'Ute Stunden' }).locator('[data-label="Auszahlen"]').first()).toContainText('4:00 h');
+  await fits(admin);
+  const csv = await (await owner.request.get(`/api/export/payroll?year=${m.slice(0, 4)}&month=${Number(m.slice(5))}&format=csv`)).text();
+  expect(csv.split('\n').filter((l) => l.includes('Ute Stunden') && l.includes(';1100;'))[0]).toContain(';4;');
+
+  await page.setViewportSize({ width: 360, height: 740 });
+  await login(page, p.email);
+  await page.goto(`/app/monat?m=${m}`);
+  await expect(page.getByTestId('settlement')).toContainText('Überstunden, werden ausbezahlt4:00 h');
+  await expect(page.getByTestId('settlement')).toContainText('Korrektur: Stand laut alter Liste');
+  await fits(page);
+  expect((await owner.request.patch('/api/admin/org', { data: { overtimeAccount: null } })).status()).toBe(200);
+  await owner.close();
+});

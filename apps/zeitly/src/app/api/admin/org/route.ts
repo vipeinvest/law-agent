@@ -74,6 +74,11 @@ const schema = z.object({
   teamRoster: z.enum(TEAM_ROSTER).optional(),
   /** Whether employees can say that they would like to give away a shift. */
   shiftHandover: z.enum(HANDOVER).optional(),
+  /** What happens to overtime every month; null: it is reported and stays in the account as well. */
+  overtimeAccount: z
+    .object({ from: z.string().regex(/^20\d{2}-(0[1-9]|1[0-2])$/), overtime: z.enum(['pay', 'time']), extra: z.enum(['pay', 'time']), surcharge: z.enum(['time', 'pay']), percent50: z.number().min(0).max(200), percent100: z.number().min(0).max(200) })
+    .nullable()
+    .optional(),
   /** Wochenbudget Personalkosten in EUR (Dienstplan); null löscht das Budget. */
   laborBudgetWeekly: z.number().min(0).max(10_000_000).nullable().optional(),
 });
@@ -96,7 +101,7 @@ export const PATCH = handler(async (req) => {
     }
   }
   // only what changes is written: other settings can be saved at the same moment
-  const settings = { ...(b.rules || {}), ...(b.payrollCodes ? { payrollCodes: b.payrollCodes } : {}), ...(b.accessAfterLeaving !== undefined ? { accessAfterLeaving: b.accessAfterLeaving } : {}), ...(b.autoRemind !== undefined ? { autoRemind: b.autoRemind } : {}), ...(b.teamRoster !== undefined ? { teamRoster: b.teamRoster } : {}), ...(b.shiftHandover !== undefined ? { shiftHandover: b.shiftHandover } : {}), ...(b.startHidden !== undefined ? { startHidden: b.startHidden } : {}), ...(b.laborBudgetWeekly !== undefined ? { laborBudgetWeekly: b.laborBudgetWeekly } : {}) };
+  const settings = { ...(b.rules || {}), ...(b.payrollCodes ? { payrollCodes: b.payrollCodes } : {}), ...(b.accessAfterLeaving !== undefined ? { accessAfterLeaving: b.accessAfterLeaving } : {}), ...(b.autoRemind !== undefined ? { autoRemind: b.autoRemind } : {}), ...(b.overtimeAccount !== undefined ? { overtimeAccount: b.overtimeAccount } : {}), ...(b.teamRoster !== undefined ? { teamRoster: b.teamRoster } : {}), ...(b.shiftHandover !== undefined ? { shiftHandover: b.shiftHandover } : {}), ...(b.startHidden !== undefined ? { startHidden: b.startHidden } : {}), ...(b.laborBudgetWeekly !== undefined ? { laborBudgetWeekly: b.laborBudgetWeekly } : {}) };
   const theme = b.theme ?? {};
   const { rows } = await db.query<OrgRow>(
     `update zt_orgs set name = coalesce($2, name), legal_name = case when $3::boolean then $4 else legal_name end, address = case when $5::boolean then $6 else address end, uid_number = case when $7::boolean then $8 else uid_number end,

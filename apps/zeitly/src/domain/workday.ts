@@ -1,5 +1,6 @@
 /** Target, holiday and absence of a single day – shared by the month calculation and the vacation account. Pure functions. */
-import type { Absence, AbsenceType, Employment, ISODate, OrgRules } from './types';
+import type { Absence, AbsenceType, Employment, ISODate, OrgRules, PeriodSummary } from './types';
+import { bookedMinutes } from './settlement';
 import { contractNo, contractOn, sameWork } from './contract';
 import { holidayMap, yearsInRange, type Holiday } from './holidays';
 import { addDays, compareISODate, eachDay, isoWeekday, weekStart } from './time';
@@ -150,3 +151,6 @@ export function absencesOf(d: { absenceType?: AbsenceType; absencePortion?: numb
 export function balanceOf(d: { workedMinutes: number; creditMinutes: number; targetMinutes: number; beforeAccount?: true }): number {
   return d.beforeAccount ? 0 : d.workedMinutes + d.creditMinutes - d.targetMinutes;
 }
+
+/** The account as of yesterday evening: overtime of the running month is settled with its end, not day by day. */
+export const balanceToDate = (s: PeriodSummary, today: ISODate): number => s.balanceStartMinutes + bookedMinutes(s) + s.days.reduce((sum, d) => sum + (d.date < today ? balanceOf(d) : 0), 0);

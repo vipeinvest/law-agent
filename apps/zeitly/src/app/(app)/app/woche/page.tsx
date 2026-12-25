@@ -48,7 +48,7 @@ export default async function WeekPage({ searchParams }: { searchParams: { d?: s
   const giveAway = sunday >= today ? await handovers(db, s.org, s.user, await listPublishedShifts(db, s.org.id, monday, sunday, s.user.id)) : {};
   const corrections = lockedMonths.length ? (await listCorrections(db, s.org.id, [s.user.id], { from: monday, to: sunday, status: 'open' })).map((c) => correctionView(c, s.user.id, tz, projects, t)) : [];
   const adoptable = openDays.filter((d) => plan[d]?.some((p) => p.adoptable)).length;
-  const planned = Object.values(plan).flat().reduce((a, p) => a + Math.max(0, (Number(p.end.slice(0, 2)) * 60 + Number(p.end.slice(3)) - Number(p.start.slice(0, 2)) * 60 - Number(p.start.slice(3)) + 1440) % 1440 - p.breakMinutes), 0);
+  const planned = Object.values(plan).flat().filter((p) => !p.absent).reduce((a, p) => a + Math.max(0, (Number(p.end.slice(0, 2)) * 60 + Number(p.end.slice(3)) - Number(p.start.slice(0, 2)) * 60 - Number(p.start.slice(3)) + 1440) % 1440 - p.breakMinutes), 0);
   const monthName = (ym: string) => fmtMonth(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)), t);
 
   return (

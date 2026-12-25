@@ -41,8 +41,11 @@ export async function extraHours(db: DbClient, s: Session, year: number, quarter
     return approved.has(u.id) || (recordsTime(u) && contractsBetween(emp, from, to).some((c) => c.contract.weeklyMinutes < rules.fullTimeWeeklyMinutes));
   });
   const all = await together(db, users, async (d, u): Promise<PersonHours> => {
-    const weeks = await Promise.all([2, 1, 0].map((back) => extraWeeksOf(d, s.org, u, year, quarter * 3 - back)));
-    return { userId: u.id, pn: u.personnel_no, name: u.name, ...quarterHours(weeks.flat(), today) };
+    const months = await Promise.all([2, 1, 0].map((back) => extraWeeksOf(d, s.org, u, year, quarter * 3 - back)));
+    const sum = (k: 'paid' | 'paidCredit' | 'paidKept' | 'keptOvertime') => months.reduce((n, m) => n + m[k], 0);
+    // credit that is paid out takes kept overtime first, only the rest can be extra hours
+    const paid = sum('paid') + Math.max(0, sum('paidCredit') - Math.max(0, sum('keptOvertime') - sum('paidKept')));
+    return { userId: u.id, pn: u.personnel_no, name: u.name, ...quarterHours(months.flatMap((m) => m.weeks), today, paid) };
   });
   return all.filter((p) => p.extra > 0).sort((a, b) => b.open - a.open || a.name.localeCompare(b.name, 'de'));
 }

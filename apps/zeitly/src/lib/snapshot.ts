@@ -1,5 +1,6 @@
 import 'server-only';
 import { breakKey } from '@/domain/breaks';
+import { accountKey } from '@/domain/settlement';
 import { createHash } from 'node:crypto';
 import type { DbClient } from '@/db/client';
 import { eachDay } from '@/domain/time';
@@ -76,7 +77,9 @@ export function frozenEmployment(e: Employment): Employment {
 export function anonymizeSnapshot(snapshot: unknown, knownValues: string[]): unknown {
   const s = scrubPersonal(snapshot, knownValues);
   if (!s || typeof s !== 'object' || !('user' in s)) return s;
-  return { ...s, user: { name: 'Ehemalige:r Mitarbeiter:in', email: '', personnel_no: null }, submitterName: null };
+  const { summary } = s as PeriodSnapshot;
+  const bookings = summary?.bookings?.map((b) => ({ ...b, reason: '' }));
+  return { ...s, ...(bookings && { summary: { ...summary, bookings } }), user: { name: 'Ehemalige:r Mitarbeiter:in', email: '', personnel_no: null }, submitterName: null };
 }
 
 const TOTALS = [
@@ -120,6 +123,7 @@ const compactDay = (d: DayResult): CompactDay => ({ date: d.date, target: d.targ
 export function compactSummary(s: PeriodSummary): Record<string, unknown> {
   return {
     ...Object.fromEntries(TOTALS.map((k) => [k, s[k]])),
+    account: accountKey(s),
     absenceDays: s.absenceDays,
     byProject: s.byProject,
     byLocation: s.byLocation,
@@ -156,7 +160,7 @@ export function changesSince(stored: Record<string, unknown>, current: PeriodSum
     const records = stored.records !== fingerprint;
     // hours of a week belong to it as a whole: the end of the month before can turn hours of this one into overtime
     const overtime = (['overtimeMinutes', 'overtime50Minutes', 'overtime100Minutes', 'mehrarbeitMinutes'] as const).some((k) => typeof stored[k] === 'number' && stored[k] !== current[k]);
-    return { records, figures: target || (!records && (overtime || pairs.some(differs(Object.keys(days[0] ?? {}) as Array<keyof CompactDay>)) || !sameNumbers(stored.byProject as Record<string, number> | undefined, current.byProject))) };
+    return { records, figures: target || (!records && (overtime || (typeof stored.account === 'string' && stored.account !== accountKey(current)) || pairs.some(differs(Object.keys(days[0] ?? {}) as Array<keyof CompactDay>)) || !sameNumbers(stored.byProject as Record<string, number> | undefined, current.byProject))) };
   }
   // submitted before fingerprints existed: only the figures per day are known
   const sameTarget = pairs.filter((p) => !differs(['target', 'holiday'])(p));
@@ -186,6 +190,8 @@ const WEEKLY_CODES = new Set<string>(['WEEKLY_MAX_EXCEEDED', 'AVG_17W_EXCEEDED',
  */
 export function restoreSummary(stored: Record<string, unknown>, live: PeriodSummary, balanceStart: number, balanceEnd: number): PeriodSummary {
   const out: PeriodSummary = { ...live, balanceStartMinutes: balanceStart, balanceEndMinutes: balanceEnd };
+  // nothing was settled then: overtime was reported and stayed in the account
+  for (const k of ['settlement', 'bookings', 'allInOvertime'] as const) delete out[k];
   for (const k of TOTALS) if (typeof stored[k] === 'number') out[k] = stored[k];
   if (stored.absenceDays) out.absenceDays = { ...live.absenceDays, ...(stored.absenceDays as PeriodSummary['absenceDays']) };
   if (stored.byProject) out.byProject = stored.byProject as PeriodSummary['byProject'];

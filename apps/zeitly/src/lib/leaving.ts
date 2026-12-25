@@ -2,6 +2,7 @@ import 'server-only';
 import type { DbClient } from '@/db/client';
 import { monthRange } from '@/domain/time';
 import { contractOn } from '@/domain/contract';
+import { overtimeRulesFor } from '@/domain/settlement';
 import type { Employment } from '@/domain/types';
 import { vacationAtEnd, type VacationAtEnd } from '@/domain/vacation';
 import { perPerson, together } from './batch';
@@ -24,6 +25,8 @@ export interface Leaving {
   /** Time account after the last month, later corrections of closed months included; null until the last day has come and for people who record no time. */
   balanceMinutes: number | null;
   allIn: boolean;
+  /** Overtime is settled every month: what was paid that way is taken off already. */
+  settles: boolean;
   /** The last month is approved. */
   approved: boolean;
   /** Months that were approved with another last day of work, or are open and still go by it. */
@@ -45,7 +48,7 @@ export function leavingNotes(l: Leaving): string[] {
     v.check === 'start' && v.start && `Der Stand vom ${fmtDate(v.start.date)} liegt im Eintrittsjahr. Gerechnet ist, dass er ${fmtDays(v.entitlement)} Anspruch für dieses Jahr enthält. Bitte prüfen, ob das stimmt.`,
     v.corrections < 0 && `Korrekturen von −${fmtDays(-v.corrections)} sind abgezogen. Den Anspruch für die Zeit nach dem Austritt braucht keine davon zu kürzen, das ist hier schon berücksichtigt.`,
     v.over > 0 && `${fmtDays(v.over)} Urlaub mehr verbraucht, als bis zum Austritt anteilig ${v.over === 1 || v.over === 0.5 ? 'zusteht' : 'zustehen'}. Zurückzuzahlen ist das nur bei unberechtigtem vorzeitigem Austritt oder verschuldeter Entlassung (§ 10 UrlG).`,
-    (l.balanceMinutes ?? 0) > 0 && (l.allIn ? 'All-in-Vertrag: Bitte prüfen, ob das Zeitguthaben mit dem Gehalt abgegolten ist.' : 'Im Zeitguthaben stecken auch Überstunden, die schon ausbezahlt wurden; diese bitte abziehen. Für offene Normalstunden gebührt in der Regel ein Zuschlag von 50 % (§ 19e AZG).'),
+    (l.balanceMinutes ?? 0) > 0 && (l.allIn ? 'All-in-Vertrag: Bitte prüfen, ob das Zeitguthaben mit dem Gehalt abgegolten ist.' : `${l.settles ? 'Überstunden, die Fairhours monatlich abgerechnet hat, sind schon abgezogen. Wurden davor welche ausbezahlt, diese bitte noch abziehen.' : 'Im Zeitguthaben stecken auch Überstunden, die schon ausbezahlt wurden; diese bitte abziehen.'} Für offene Normalstunden gebührt in der Regel ein Zuschlag von 50 % (§ 19e AZG).`),
   ].filter((x): x is string => !!x);
 }
 
@@ -105,6 +108,7 @@ export async function leavingOf(db: DbClient, org: OrgRow, users: UserRow[], tod
         recordsTime,
         balanceMinutes: recordsTime && endDate <= today ? await balanceAtStart(d, org, user, ...nextMonth(year, month)) : null,
         allIn: contractOn(emp, endDate).allIn,
+        settles: !!overtimeRulesFor(rules, year, month),
         approved: !!period && isFrozenStatus(period.status),
         otherEnd: await monthsWithOtherEnd(d, org, user, emp),
       };

@@ -25,6 +25,7 @@ export const employmentSchema = z.object({
   recordsTime: z.boolean().optional(),
   openingBalanceMinutes: z.number().int().min(-60000).max(60000),
   azgExempt: z.boolean().optional(),
+  overtimeRule: z.enum(['pay', 'time']).nullable().optional(),
   teleworkAgreement: z.boolean().optional(),
   birthDate: isoDate.nullable().optional(),
   autoAdoptPlan: z.boolean().optional(),

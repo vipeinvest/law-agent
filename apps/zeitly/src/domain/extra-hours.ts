@@ -21,13 +21,13 @@ export interface QuarterHours {
  * Extra hours of part-time work carry a surcharge of 25 % unless they are made up for 1:1 within the quarter they
  * fall in (§ 19d Abs 3a, 3b AZG). `weeks` are those that end in the quarter, as in payroll; days from `today` on only
  * count when time off is approved for them. An indication: collective agreements may set other periods, and time off
- * taken for hours of the quarter before counts for this one.
+ * taken for hours of the quarter before counts for this one. `paid`: extra hours of the quarter that are paid out.
  */
-export function quarterHours(weeks: ExtraWeek[], today: ISODate): QuarterHours {
+export function quarterHours(weeks: ExtraWeek[], today: ISODate, paid = 0): QuarterHours {
   const sum = (f: (w: ExtraWeek) => number) => weeks.reduce((n, w) => n + f(w), 0);
   const extra = sum((w) => w.extra);
   const account = sum((w) => w.days.reduce((n, d) => n + (d.date < today ? d.balance : 0), 0));
-  const open = Math.max(0, Math.min(extra, account - sum((w) => w.overtime)));
+  const open = Math.max(0, Math.min(extra, account - sum((w) => w.overtime)) - paid);
   const planned = sum((w) => w.days.reduce((n, d) => n + (d.date >= today ? d.timeOff : 0), 0));
   return { extra, open, planned: Math.min(open, planned) };
 }

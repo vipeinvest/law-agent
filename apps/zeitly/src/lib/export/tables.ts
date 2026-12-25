@@ -50,6 +50,22 @@ export function personTables(db: DbClient, org: OrgRow, projects: ProjectRow[], 
       rows: (ids) => all(listVacationBookings(db, org.id, ids), (r) => [fmtDate(r.date), r.kind === 'start' ? 'Stand' : 'Korrektur', r.days, r.note]),
     },
     {
+      name: 'Zeitkonto',
+      head: ['Jahr', 'Monat', 'Was', 'Minuten', 'Grund'],
+      rows: (ids) =>
+        all(
+          db.query<{ user_id: string; year: number; month: number; what: string; minutes: number | null; reason: string }>(
+            `select user_id, year, month, what, minutes, reason from (
+               select user_id, year, month, case kind when 'correction' then 'Korrektur' when 'payout' then 'Guthaben ausbezahlt, ohne Zuschlag' else 'Guthaben ausbezahlt, mit 50 % Zuschlag' end as what, minutes, reason, created_at from zt_account_bookings where org_id = $1 and user_id = any($2::uuid[])
+               union all
+               select user_id, year, month, case mode when 'pay' then 'Entschieden: Überstunden auszahlen' when 'time' then 'Entschieden: Überstunden als Zeit' else 'Entschieden: Überstunden aufteilen, ausbezahlt werden' end, case when mode = 'split' then pay50 + pay100 + pay_extra end, '', created_at from zt_overtime_decisions where org_id = $1 and user_id = any($2::uuid[])
+             ) x order by year, month, created_at`,
+            [org.id, ids],
+          ),
+          (r) => [r.year, r.month, r.what, r.minutes ?? '', r.reason],
+        ),
+    },
+    {
       name: 'Monate',
       head: ['Jahr', 'Monat', 'Status', 'Eingereicht', 'Freigegeben', 'Gegengezeichnet', 'Saldo Start min', 'Saldo Ende min', 'Bemerkung'],
       rows: (ids) =>

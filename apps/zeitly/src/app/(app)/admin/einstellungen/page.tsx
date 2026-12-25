@@ -12,6 +12,8 @@ import { AccessForm } from './AccessForm';
 import { RemindForm } from './RemindForm';
 import { TeamRosterForm } from './TeamRosterForm';
 import { HandoverForm } from './HandoverForm';
+import { OvertimeForm } from './OvertimeForm';
+import { toISODate } from '@/domain/time';
 import { teamRosterOf } from '@/lib/team-roster';
 import { handoverOf } from '@/lib/handover-mode';
 import { remindsByItself } from '@/lib/reminders';
@@ -34,6 +36,11 @@ export default async function SettingsPage() {
         defaultCodes={DEFAULT_PAYROLL_CODES}
         loginUrl={`${env.appUrl}/login?org=${encodeURIComponent(s.org.slug)}`}
       />
+      <div className="mt-6 scroll-mt-20" id="ueberstunden">
+        <Card title="Überstunden abrechnen">
+          <OvertimeForm rules={rules.overtimeAccount ?? null} thisMonth={toISODate(new Date(), s.org.time_zone).slice(0, 7)} />
+        </Card>
+      </div>
       <div className="mt-6 scroll-mt-20" id="erinnerung">
         <Card title="Automatische Erinnerung">
           <RemindForm on={remindsByItself(s.org)} />

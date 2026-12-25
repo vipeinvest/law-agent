@@ -246,8 +246,9 @@ async function monthsSharingWeeks(c: DbClient, s: Session, user: UserRow, ranges
   const own = (p: PeriodRow) => ranges.some((r) => r.from.slice(0, 7) <= monthKey(p.year, p.month) && r.to.slice(0, 7) >= monthKey(p.year, p.month));
   return Promise.all(
     [...found.values()].filter((p) => !own(p)).map(async (period) => {
-      const terms = termsOf((await ensureSnapshot(c, s.org, user, period.id))!);
-      return { period, figures: async () => JSON.stringify(wageValues(await evaluateMonth(c, s.org, user, period.year, period.month, 0, terms, { average: false }))) };
+      const snap = (await ensureSnapshot(c, s.org, user, period.id))!;
+      const terms = termsOf(snap);
+      return { period, figures: async () => JSON.stringify(wageValues(await evaluateMonth(c, s.org, user, period.year, period.month, 0, terms, { average: false }), snap.employment)) };
     }),
   );
 }

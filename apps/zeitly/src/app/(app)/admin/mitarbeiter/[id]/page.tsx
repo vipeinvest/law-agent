@@ -17,6 +17,9 @@ import { CorrectionList } from '@/components/CorrectionList';
 import { DayList } from '@/components/DayList';
 import { EmployeeForm } from '../EmployeeForm';
 import { PeriodActions } from '../../freigaben/Actions';
+import { AccountBookings, OvertimeDecision } from '../../TimeAccount';
+import { SettlementList } from '@/components/SettlementList';
+import { ownChoice, settlementLines } from '@/lib/settlement-text';
 import { AbsenceForm } from '@/app/(app)/app/abwesenheiten/AbsenceForm';
 import { AbsenceTable } from '@/app/(app)/app/abwesenheiten/AbsenceTable';
 import { OnboardingPanel } from './OnboardingPanel';
@@ -132,7 +135,7 @@ export default async function EmployeeDetail({ params, searchParams }: { params:
         </div>
       ) : tab === 'stammdaten' ? (
         <div className="space-y-4">
-          <EmployeeForm initial={{ id: user.id, email: user.email ?? '', name: user.name, role: user.role, personnelNo: user.personnel_no ?? '', managerId: user.manager_id ?? '', departmentId: user.department_id ?? '', lang: user.lang ?? '', active: user.active, employment: emp }} managers={managers} departments={await listDepartments(db, s.org.id)} isOwner={s.user.role === 'owner'} selfId={s.user.id} />
+          <EmployeeForm initial={{ id: user.id, email: user.email ?? '', name: user.name, role: user.role, personnelNo: user.personnel_no ?? '', managerId: user.manager_id ?? '', departmentId: user.department_id ?? '', lang: user.lang ?? '', active: user.active, employment: emp }} managers={managers} departments={await listDepartments(db, s.org.id)} isOwner={s.user.role === 'owner'} selfId={s.user.id} settlesOvertime={!!rules.overtimeAccount} />
           <Card title="Datenauskunft">
             <p className="text-sm text-muted mb-3">
               Alles, was über {user.name} gespeichert ist, als ZIP-Datei (Art. 15 DSGVO). Für Personen ohne eigenen Zugang oder nach dem Austritt; wer sich anmelden kann, lädt sie selbst unter „Profil“ herunter.
@@ -177,6 +180,19 @@ export default async function EmployeeDetail({ params, searchParams }: { params:
             <Stat label="Überstunden" value={fmtH(summary.overtimeMinutes)} hint={summary.mehrarbeitMinutes ? `Mehrarbeit ${fmtH(summary.mehrarbeitMinutes)}` : undefined} />
           </div>
           {flex && <p className="text-sm text-muted">{flexText(flex)}</p>}
+          {evaluated.employment.recordsTime !== false && user.role !== 'payroll' && (canEditMaster || settlementLines(summary).length > 0) && (
+            <Card
+              title="Zeitkonto"
+              action={
+                summary.settlement && !isFrozenStatus(status) && summary.overtimeMinutes + summary.mehrarbeitMinutes > 0 && (canEditMaster || user.id !== s.user.id) ? (
+                  <OvertimeDecision key={`${m}-${summary.settlement.decided}`} userId={user.id} year={year} month={month} name={user.name} settlement={summary.settlement} hours={{ ot50: summary.overtime50Minutes, ot100: summary.overtime100Minutes, extra: summary.mehrarbeitMinutes }} ownChoice={ownChoice(summary)} />
+                ) : undefined
+              }
+            >
+              <SettlementList summary={summary} />
+              {canEditMaster && <AccountBookings key={m} userId={user.id} year={year} month={month} bookings={summary.bookings ?? []} settling={!!summary.settlement} closed={isFrozenStatus(status)} />}
+            </Card>
+          )}
           {leaving && (
             <Card title={`Austritt am ${fmtDate(leaving.endDate)}`}>
               <LeavingFigures l={leaving} />

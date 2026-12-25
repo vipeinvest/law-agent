@@ -19,6 +19,8 @@ import { missingOf, olderOpenMonths, openRequests, reviewReasons } from '@/lib/o
 import { StandsIn } from '../StandsIn';
 import { RemindAll, RemindButton } from '../OpenPoints';
 import { Deputies } from './Deputies';
+import { ownChoice, settlementShort } from '@/lib/settlement-text';
+import { OvertimeDecision } from '../TimeAccount';
 import { AbsenceDecision, ApproveClean, CorrectionDecision, PeriodActions } from './Actions';
 
 export const dynamic = 'force-dynamic';
@@ -93,13 +95,22 @@ export default async function ApprovalsPage() {
                     <div className="text-muted">
                       Ist {fmtH(sum.workedMinutes)} · Soll {fmtH(sum.targetMinutes)} · ÜSt {fmtH(sum.overtimeMinutes)} · Saldo {fmtH(sum.balanceEndMinutes, true)}
                     </div>
+                    {settlementShort(sum) && (
+                      <div className="flex flex-wrap items-center gap-x-2" data-testid="overtime-line">
+                        <span>
+                          Überstunden: {settlementShort(sum)}
+                          {sum.settlement!.decided && <span className="text-muted"> (für diesen Monat entschieden)</span>}
+                        </span>
+                        {(isAdmin || p.user_id !== s.user.id) && <OvertimeDecision userId={p.user_id} year={p.year} month={p.month} name={e.user.name} settlement={sum.settlement!} hours={{ ot50: sum.overtime50Minutes, ot100: sum.overtime100Minutes, extra: sum.mehrarbeitMinutes }} ownChoice={ownChoice(sum)} />}
+                      </div>
+                    )}
                     <div className="flex flex-wrap gap-1 my-1">
                       {reasons.length ? reasons.map((r) => <Badge key={r} tone={/Verst/.test(r) ? 'red' : 'amber'}>{r}</Badge>) : <Badge tone="green">ohne Auffälligkeiten</Badge>}
                     </div>
                     {p.employee_note && <div className="text-xs mt-1 bg-amber-50 rounded px-2 py-1">Anmerkung: {p.employee_note}</div>}
                     <div className="text-xs text-muted">eingereicht {submittedLabel(e)}</div>
                     {e.changedAfterSubmission && <div className="text-xs text-amber-800">Buchungen oder Abwesenheiten seit der Bestätigung geändert – das steht auch im PDF.</div>}
-                    {e.recalculatedAfterSubmission && <div className="text-xs text-amber-800">Soll oder Gutschriften seit der Bestätigung neu berechnet (Vertrag, Dienstplan oder Einstellungen) – das steht auch im PDF.</div>}
+                    {e.recalculatedAfterSubmission && <div className="text-xs text-amber-800">Soll, Gutschriften oder Zeitkonto seit der Bestätigung geändert (Vertrag, Dienstplan, Einstellungen oder eine Entscheidung über Überstunden) – das steht auch im PDF.</div>}
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
                     <Link className="btn-ghost btn-sm" href={`/admin/mitarbeiter/${p.user_id}?m=${p.year}-${String(p.month).padStart(2, '0')}`}>

@@ -4,7 +4,7 @@ import { contractOn } from '@/domain/contract';
 import { getDb } from '@/db/client';
 import { requireSession } from '@/lib/auth';
 import { evaluateUserMonth, monthDue, prevMonth } from '@/lib/period';
-import { balanceOf } from '@/domain/workday';
+import { balanceToDate } from '@/domain/workday';
 import { submittedLabel } from '@/lib/export/common';
 import { getTimer, isLockedStatus } from '@/lib/repo';
 import { toISODate } from '@/domain/time';
@@ -14,6 +14,8 @@ import { orgRules } from '@/lib/org';
 import { ABSENCE_LABELS, flexText, fmtDateTime, fmtDays, fmtH, fmtMonth, PERIOD_LABELS } from '@/lib/format';
 import { Badge, Card, PageHeader, SeverityBadge, Stat } from '@/components/ui';
 import { CorrectionList } from '@/components/CorrectionList';
+import { SettlementList } from '@/components/SettlementList';
+import { settlementLines } from '@/lib/settlement-text';
 import { DayList } from '@/components/DayList';
 import { PlanAdopt } from '@/components/PlanAdopt';
 import { correctionView, listCorrections } from '@/lib/correction-store';
@@ -54,7 +56,7 @@ export default async function MonthPage({ searchParams }: { searchParams: { m?: 
   const status = period?.status ?? 'open';
   const nonInfo = summary.violations.filter((v) => v.severity !== 'info');
   const isCurrent = today >= summary.from && today <= summary.to;
-  const balanceToDate = summary.balanceStartMinutes + summary.days.filter((d) => d.date < today).reduce((acc, d) => acc + balanceOf(d), 0);
+  const balance = balanceToDate(summary, today);
   const plan = await planForDays(db, s.org, s.user.id, summary.from, summary.to, summary.days.flatMap((d) => d.entries));
   const adoptable = Object.values(plan).filter((day) => day.some((p) => p.adoptable)).length;
 
@@ -92,7 +94,7 @@ export default async function MonthPage({ searchParams }: { searchParams: { m?: 
         <Stat label={t('Soll')} value={fmtH(summary.targetMinutes)} />
         <Stat label={t('Ist')} value={fmtH(summary.workedMinutes)} hint={summary.creditMinutes ? t('+ {time} Gutschrift', { time: fmtH(summary.creditMinutes) }) : undefined} />
         {isCurrent ? (
-          <Stat label={t('Saldo bis gestern')} value={fmtH(balanceToDate, true)} hint={startHint} tone={balanceToDate < 0 ? 'bad' : 'good'} />
+          <Stat label={t('Saldo bis gestern')} value={fmtH(balance, true)} hint={startHint} tone={balance < 0 ? 'bad' : 'good'} />
         ) : (
           <Stat label={t('Saldo Monatsende')} value={fmtH(summary.balanceEndMinutes, true)} hint={startHint} tone={summary.balanceEndMinutes < 0 ? 'bad' : 'good'} />
         )}
@@ -100,6 +102,13 @@ export default async function MonthPage({ searchParams }: { searchParams: { m?: 
       </div>
 
       {flex && <p className="text-sm text-muted mb-4" data-testid="flex">{flexText(flex, t)}</p>}
+
+      {settlementLines(summary, t).length > 0 && (
+        <Card title={t('Überstunden und Zeitkonto')} className="mb-4">
+          <SettlementList summary={summary} t={t} />
+          {!locked && summary.settlement && <p className="text-xs text-muted mt-2">{isCurrent ? t('Überstunden werden mit Ende des Monats abgerechnet, bis dahin stehen sie im Saldo.') : t('Vorläufig, bis der Monat freigegeben ist.')}</p>}
+        </Card>
+      )}
 
       {missing.length > 0 && (
         <PlacesProvider places={orgPlaces(s.org)}>

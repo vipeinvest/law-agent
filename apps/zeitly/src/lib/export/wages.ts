@@ -1,5 +1,7 @@
 import { PAY_UNITS } from '@/domain/pay-items';
-import type { PeriodSummary } from '@/domain/types';
+import { contractsBetween } from '@/domain/contract';
+import { paidOut } from '@/domain/settlement';
+import type { Employment, PeriodSummary } from '@/domain/types';
 import type { OrgRow } from '../org';
 import type { PayItem } from '../pay-items';
 import { hoursDecimal, type OrgMonth } from './common';
@@ -9,7 +11,10 @@ export const DEFAULT_PAYROLL_CODES: Record<string, { code: string; label: string
   normal: { code: '1000', label: 'Normalstunden', unit: 'h' },
   mehrarbeit: { code: '1050', label: 'Mehrarbeit (Teilzeit)', unit: 'h' },
   ot50: { code: '1100', label: 'Überstunden 50 %', unit: 'h' },
+  payout: { code: '1110', label: 'Zeitguthaben ausbezahlt (ohne Zuschlag)', unit: 'h' },
+  bonus50: { code: '1150', label: 'Nur Zuschlag 50 % (Stunde als Zeitausgleich)', unit: 'h' },
   ot100: { code: '1200', label: 'Überstunden 100 % (Nacht/So/Feiertag)', unit: 'h' },
+  bonus100: { code: '1250', label: 'Nur Zuschlag 100 % (Stunde als Zeitausgleich)', unit: 'h' },
   travel: { code: '1300', label: 'Reisezeit', unit: 'h' },
   night: { code: '1400', label: 'Nachtstunden (Zuschlagsbasis)', unit: 'h' },
   sunday: { code: '1410', label: 'Sonntagsstunden (Zuschlagsbasis)', unit: 'h' },
@@ -48,13 +53,30 @@ export interface WageRow {
   unit: (typeof PAY_UNITS)[keyof typeof PAY_UNITS];
 }
 
-/** Hours (decimal) and days of a month per wage type. */
-export function wageValues(s: PeriodSummary): Record<string, number> {
+/** Overtime and extra hours that an all-in salary covers. Months approved before both parts were told apart stay as they were reported. */
+export const inSalary = (s: PeriodSummary, emp: Employment): NonNullable<PeriodSummary['allInOvertime']> =>
+  s.allInOvertime ?? (contractsBetween(emp, s.from, s.to).every((c) => c.contract.allIn) ? { ot50: s.overtime50Minutes, ot100: s.overtime100Minutes, extra: s.mehrarbeitMinutes } : { ot50: 0, ot100: 0, extra: 0 });
+
+/** Reported to payroll and still in the time account: nothing settles these hours. */
+export function countsTwice(s: PeriodSummary, emp: Employment): boolean {
+  const covered = inSalary(s, emp);
+  return !s.settlement && s.overtimeMinutes + s.mehrarbeitMinutes > covered.ot50 + covered.ot100 + covered.extra;
+}
+
+/** Overtime that payroll has to pay for a month. An all-in salary holds it already. */
+function payable(s: PeriodSummary, emp: Employment): Record<'mehrarbeit' | 'ot50' | 'ot100' | 'payout' | 'bonus50' | 'bonus100', number> {
+  const x = s.settlement;
+  const extra = { payout: paidOut(s, 'payout'), bonus50: x?.bonusPaid ? x.kept50 : 0, bonus100: x?.bonusPaid ? x.kept100 : 0 };
+  if (x) return { mehrarbeit: x.paidExtra, ot50: x.paid50 + paidOut(s, 'payout50'), ot100: x.paid100, ...extra };
+  const covered = inSalary(s, emp);
+  return { mehrarbeit: s.mehrarbeitMinutes - covered.extra, ot50: s.overtime50Minutes - covered.ot50, ot100: s.overtime100Minutes - covered.ot100, ...extra };
+}
+
+/** Hours (decimal) and days of a month per wage type, by the contract the month was worked out with. */
+export function wageValues(s: PeriodSummary, emp: Employment): Record<string, number> {
   return {
     normal: hoursDecimal(normalMinutes(s)),
-    mehrarbeit: hoursDecimal(s.mehrarbeitMinutes),
-    ot50: hoursDecimal(s.overtime50Minutes),
-    ot100: hoursDecimal(s.overtime100Minutes),
+    ...Object.fromEntries(Object.entries(payable(s, emp)).map(([k, minutes]) => [k, hoursDecimal(minutes)])),
     travel: hoursDecimal(s.travelMinutes),
     night: hoursDecimal(s.nightMinutes),
     sunday: hoursDecimal(s.sundayMinutes),
@@ -73,7 +95,7 @@ export function wageRows(org: OrgRow, data: OrgMonth): WageRow[] {
   const items = data.items ?? [];
   const known = new Set(data.employees.map((e) => e.user.id));
   const hours = data.employees.flatMap((e) => {
-    const values = wageValues(e.summary);
+    const values = wageValues(e.summary, e.employment);
     const rows: WageRow[] = Object.entries(codes)
       .filter(([k]) => values[k] || k === 'balanceEnd')
       .map(([k, c]) => ({

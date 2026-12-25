@@ -8,7 +8,7 @@ import { fmtMonth } from '@/lib/format';
 import { evaluateUserMonth, unapprovedBefore } from '@/lib/period';
 import { getUser } from '@/lib/repo';
 import { toISODate } from '@/domain/time';
-import { balanceOf } from '@/domain/workday';
+import { balanceToDate } from '@/domain/workday';
 
 export const dynamic = 'force-dynamic';
 
@@ -24,7 +24,7 @@ export const POST = handler(async (req) => {
   const today = toISODate(new Date(), s.org.time_zone);
   const balance = async (u: UserRow) => {
     const { summary } = await evaluateUserMonth(db, s.org, u, Number(today.slice(0, 4)), Number(today.slice(5, 7)));
-    return summary.balanceStartMinutes + summary.days.filter((d) => d.date < today).reduce((sum, d) => sum + balanceOf(d), 0);
+    return balanceToDate(summary, today);
   };
   const changed = { ...user, employment: { ...b.employment, earlier: b.employment.earlier ?? user.employment?.earlier } as UserRow['employment'] };
   const waiting = async (u: UserRow) => (await unapprovedBefore(db, s.org, u, Number(today.slice(0, 4)), Number(today.slice(5, 7)))).map(([y, m]) => fmtMonth(y, m));

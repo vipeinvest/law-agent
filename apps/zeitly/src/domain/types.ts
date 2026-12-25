@@ -1,3 +1,5 @@
+import type { AccountBooking, OvertimeRules, Settlement } from './settlement';
+
 /**
  * Fairhours domain types – shared between rules engine, DB layer and UI.
  * All durations are integer minutes. Dates are ISO calendar dates (YYYY-MM-DD) in the
@@ -80,6 +82,8 @@ export interface OrgRules {
   defaultWorkDays: number[];
   /** Vacation of the year somebody is hired in: the whole of it, or a twelfth per month begun when the waiting time of six months is not over by New Year (§ 2 Abs 4 UrlG). */
   firstYearVacation: 'full' | 'months';
+  /** Overtime is settled every month: paid, or kept as time with its surcharge. null: it is reported and stays in the account as well. */
+  overtimeAccount?: OvertimeRules | null;
   /** Zeitzone des Betriebs. */
   timeZone: string;
 }
@@ -112,6 +116,7 @@ export const DEFAULT_RULES: OrgRules = {
   extraHolidays: { '12-24': 0.5, '12-31': 0.5 },
   defaultWorkDays: [1, 2, 3, 4, 5],
   firstYearVacation: 'full',
+  overtimeAccount: null,
   timeZone: 'Europe/Vienna',
 };
 
@@ -149,6 +154,8 @@ export interface Employment {
   openingBalanceMinutes: number;
   /** Überstundenpauschale/All-in: Überstunden werden ausgewiesen, aber als abgegolten markiert. */
   allIn: boolean;
+  /** What happens to overtime of this person when the company settles it monthly; empty: as the company does. */
+  overtimeRule?: 'pay' | 'time' | null;
   /** Vom AZG ausgenommen (z. B. leitende Angestellte, AZG § 1 Abs 2 Z 8) – Aufzeichnung ja, Grenzwert-Prüfung nein. */
   azgExempt?: boolean;
   /** Only for people under 18: until their 18th birthday the limits of the KJBG apply. */
@@ -272,6 +279,8 @@ export interface DayResult {
   beforeAccount?: true;
   /** Only when there is more than one on the day; the first one is absenceType. */
   absences?: Array<{ type: AbsenceType; portion: number }>;
+  /** Longer day that the contract or roster agrees on; overtime begins only after it. */
+  agreedMinutes?: number;
   overtimeMinutes: number; // täglich ermittelte Überstunden (über Tagesgrenze)
   firstStart: ISOInstant | null;
   lastEnd: ISOInstant | null;
@@ -322,6 +331,11 @@ export interface PeriodSummary {
   remoteOnlyDays: number;
   workedDays: number;
   oncallDays: number;
+  /** What becomes of the overtime, for companies that settle it monthly. Part of balanceEndMinutes, like the bookings. */
+  settlement?: Settlement;
+  bookings?: AccountBooking[];
+  /** Only when the contract changed from or to all-in within the month: overtime and extra hours that the salary covers. */
+  allInOvertime?: { ot50: number; ot100: number; extra: number };
   byProject: Record<string, number>;
   byLocation: Partial<Record<EntryLocation, number>>;
   violations: Violation[];

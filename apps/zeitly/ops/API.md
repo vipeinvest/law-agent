@@ -53,12 +53,15 @@ Monatswerte je Mitarbeiter:in – dieselben Personen und Zahlen wie im XLSX-Lohn
   "hours": { "target": 168, "worked": 171.5, "travel": 3, "oncall": 0, "credit": 8, "normal": 160, "mehrarbeit": 0,
              "overtime": 3.5, "overtime50": 3.5, "overtime100": 0, "night": 0, "sunday": 0, "holidayWork": 0,
              "timeComp": 0, "balanceStart": 2.25, "balanceCorrection": 0, "balanceEnd": 5.75 },
+  "settlement": { "paid50": 2, "paid100": 0, "paidMehrarbeit": 0, "kept": 1.5, "surchargeAsTime": 0.75, "surchargePaid50": 0, "surchargePaid100": 0, "covered": 0, "creditPaid": 0, "creditPaid50": 0 },
   "days": { "worked": 21, "holiday": 1, "remoteOnly": 15, "oncall": 0, "vacation": 0, "sick": 1 },
   "byProject": { "VERTRIEB": 120.5, "SHOP": 51 },
   "findings": [ { "code": "DAILY_MAX", "severity": "error", "date": "2026-10-07", "message": "…", "legalRef": "AZG § 9" } ] } ],
   "leaving": [],
   "meta": { "year": 2026, "month": 10, "unit": "decimal hours / days", "generatedAt": "…" } }
 ```
+`settlement` sagt, was mit den Überstunden geschieht, wenn der Betrieb sie monatlich abrechnet (Einstellungen → Überstunden abrechnen): `paid50`, `paid100` und `paidMehrarbeit` sind auszuzahlen und in `balanceEnd` abgezogen, `kept` bleibt mit `surchargeAsTime` am Zeitkonto, bei `surchargePaid50`/`surchargePaid100` ist nur der Zuschlag auszuzahlen, `covered` ist mit All-in abgegolten. `creditPaid` (ohne Zuschlag) und `creditPaid50` (mit 50 % Zuschlag) sind Guthaben früherer Monate, die ausbezahlt werden. `null`: Der Betrieb rechnet nicht monatlich ab, dann stehen die Überstunden aus `hours` zugleich in `balanceEnd`.
+
 `status` zeigt den Freigabestand des Monats (`open|submitted|approved|exported|reopened`); für die Abrechnung sollten nur `approved`/`exported` übernommen werden. `findings` listet AZG/ARG-Auffälligkeiten (Fehler/Warnungen), Zuschlagshöhen folgen dem Kollektivvertrag und werden in der Lohnsoftware bewertet. `countersignedAt`: wann die Person genau diese freigegebene Fassung bestätigt hat; `null`, wenn sie nicht gefragt wurde (sie hat den Monat unverändert selbst eingereicht) oder noch nicht geantwortet hat.
 
 `leaving` listet alle, deren letzter Arbeitstag in diesem Monat liegt, auch Personen ohne Zeiterfassung: `userId`, `personnelNo`, `name`, `endDate`, `vacationDays` (offener Urlaub in Arbeitstagen nach § 10 UrlG, laufendes Jahr nach Kalendertagen), `vacationDaysOver` (über den Anteil hinaus verbraucht), `balance` (Zeitkonto in Stunden; `null` ohne Zeiterfassung und solange der letzte Tag nicht erreicht ist), `approved` (letzter Monat freigegeben) und `notes` (Hinweise als Text, bitte vor der Abrechnung lesen). Diese Werte kommen immer aus dem heutigen Stand.

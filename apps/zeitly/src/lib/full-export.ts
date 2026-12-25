@@ -28,6 +28,8 @@ const PERSON_TABLES: Array<{ table: string; key?: string; whole?: boolean; only?
   { table: 'zt_payroll_reports' },
   { table: 'zt_pay_items' },
   { table: 'zt_vacation_bookings' },
+  { table: 'zt_overtime_decisions' },
+  { table: 'zt_account_bookings' },
   { table: 'zt_corrections' },
   { table: 'zt_timers' },
   { table: 'zt_shifts', only: `status = 'published'` },

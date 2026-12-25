@@ -6,6 +6,7 @@ import { absenceLabel, fmtBreaks, fmtDate, fmtDateTime, fmtMonth, placeLabel, TY
 import { hexToRgb } from '../org';
 import type { EvaluatedPeriod } from '../period';
 import { countersignedAt } from '../countersign';
+import { settlementLines } from '../settlement-text';
 import { submittedLabel } from './common';
 import { A4, drawFooter, ensure, M, newPage, text, type Ctx } from './pdf-page';
 import { embedFonts, fit, printable, wrap } from './pdf-text';
@@ -170,7 +171,8 @@ function renderEmployee(doc: PDFDocument, font: PDFFont, bold: PDFFont, input: E
 
   // totals
   ctx.y -= 10;
-  ensure(ctx, 145);
+  const settled = settlementLines(summary);
+  ensure(ctx, 145 + settled.length * 11);
   ctx.page.drawLine({ start: { x: M, y: ctx.y + 12 }, end: { x: A4[0] - M, y: ctx.y + 12 }, thickness: 0.8, color: rgb(brand[0], brand[1], brand[2]) });
   text(ctx, 'Monatssummen', M, 10, { bold: true });
   ctx.y -= 14;
@@ -186,6 +188,7 @@ function renderEmployee(doc: PDFDocument, font: PDFFont, bold: PDFFont, input: E
     ['Nacht- / Sonntags- / Feiertagsstunden', `${formatMinutes(summary.nightMinutes)} / ${formatMinutes(summary.sundayMinutes)} / ${formatMinutes(summary.holidayMinutes)}`],
     ['Saldo Vormonat → Monatsende', `${formatMinutes(summary.balanceStartMinutes, { sign: true })} → ${formatMinutes(summary.balanceEndMinutes, { sign: true })}`],
   ];
+  totals.splice(-1, 0, ...settled.map(([k, v]): [string, string] => [`  ${k}`, v]));
   if (summary.balanceCorrectionMinutes) totals.push(['  davon Korrektur Vormonate', formatMinutes(summary.balanceCorrectionMinutes, { sign: true })]);
   const right: Array<[string, string]> = [
     ['Arbeitstage gebucht', String(summary.workedDays)],
@@ -281,7 +284,7 @@ export function confirmationLines(e: EvaluatedPeriod): string[] {
   if (submission?.by === 'employee') {
     out.push(`Elektronisch bestätigt durch ${submission.name ?? e.user.name} am ${fmtDateTime(period.submitted_at, tz)}${released ? `; ${released}` : ''}.`);
     if (e.changedAfterSubmission) out.push('Nach der Bestätigung geändert: Buchungen oder Abwesenheiten wurden seither korrigiert.');
-    if (e.recalculatedAfterSubmission) out.push('Soll, Gutschriften oder Summen seit der Bestätigung neu berechnet (Vertrag, Dienstplan, Einstellungen oder die Woche zum Nachbarmonat geändert).');
+    if (e.recalculatedAfterSubmission) out.push('Soll, Gutschriften oder Summen seit der Bestätigung neu berechnet (Vertrag, Dienstplan, Einstellungen, Abrechnung der Überstunden oder die Woche zum Nachbarmonat geändert).');
   } else if (submission) {
     out.push(`Eingereicht am ${submission.by === 'employer' ? `${fmtDateTime(period.submitted_at, tz)} durch ${submission.name ?? 'den Arbeitgeber'}` : `${fmtDateTime(period.submitted_at, tz)} (einreichende Person nicht aufgezeichnet)`}${released ? `; ${released}` : ''}.`);
   } else if (released) {
