@@ -71,6 +71,18 @@ function expectNoPersonalData(body: unknown) {
 }
 
 describe('questionnaire link', () => {
+  it('a first day that comes in with it does not end the time on the list of young people', async () => {
+    const birthDate = `${new Date().getUTCFullYear() - 18}-01-01`; // 18 since the first of January
+    await db.query(`update zt_users set employment = $2, created_at = now() - interval '2 years' where id = $1`, [eva, JSON.stringify({ birthDate })]);
+    await db.query(`insert into zt_youth_records (user_id, org_id, guardians, updated_at) values ($1,$2,'Eltern', now() - interval '3 years')`, [eva, org]);
+    const token = await invite();
+    await upload(token);
+    await save(token, { ...DATA, employment: { ...DATA.employment, startDate: new Date().toISOString().slice(0, 10) } });
+    expect((await submit(token)).status).toBe(200);
+    const { rows } = await db.query<{ former_until: string | null; fresh: boolean }>(`select former_until, updated_at > now() - interval '1 day' as fresh from zt_youth_records where user_id = $1`, [eva]);
+    expect(rows).toEqual([{ former_until: new Date().toISOString().slice(0, 10), fresh: true }]);
+  });
+
   it('works until it is submitted', async () => {
     const token = await invite();
     await save(token);

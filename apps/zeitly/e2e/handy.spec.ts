@@ -2387,6 +2387,30 @@ test('under 18: the date of birth in the contract brings the stricter limits int
   await expect(row.getByRole('button', { name: /17:00–21:00/ })).toBeVisible();
   await page.getByRole('button', { name: 'AZG-Prüfung' }).click();
   await expect(page.getByText(/Unter 18: Arbeit zwischen 20:00 und 6:00 Uhr/)).toBeVisible();
+
+  // the list the law asks for, on a phone
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.goto('/admin/mitarbeiter');
+  await page.getByTestId('youth-hint').getByRole('link').click();
+  const entry = page.getByTestId('youth').getByRole('listitem').filter({ hasText: name });
+  await expect(entry).toContainText('Fehlt');
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/jugend.png`, fullPage: true });
+  await entry.getByRole('button', { name: `${name} bearbeiten` }).click();
+  const form = page.getByRole('dialog', { name });
+  await form.getByLabel('Wohnort', { exact: true }).fill('Hauptstraße 1, 4020 Linz');
+  await form.getByLabel('Art der Beschäftigung').fill('Lehrling Einzelhandel');
+  await form.getByLabel('Gesetzliche Vertretung', { exact: true }).fill('Maria und Karl Lehrling');
+  await form.getByRole('button', { name: /^Gleicher Wohnort/ }).click();
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/jugend-form.png` });
+  await form.getByRole('button', { name: 'Speichern' }).click();
+  await expect(form).toHaveCount(0);
+  await expect(entry).toContainText('Wohnort der gesetzlichen Vertretung: Hauptstraße 1, 4020 Linz');
+  await expect(entry).not.toContainText('Fehlt');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  const list = await owner.request.get('/api/export/youth');
+  expect(list.status()).toBe(200);
+  if (process.env.SHOT) writeFileSync(`${process.env.SHOT}/jugend.pdf`, await list.body());
+  expect((await readText(await list.body())).pages.join(' ')).toContain('Maria und Karl Lehrling');
   await owner.close();
 });
 

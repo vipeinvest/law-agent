@@ -84,6 +84,8 @@ export const ACTION_LABELS: Record<string, string> = {
   'department.create': 'Abteilung angelegt',
   'department.update': 'Abteilung geändert',
   'department.delete': 'Abteilung gelöscht',
+  'youth.update': 'Verzeichnis der Jugendlichen geändert',
+  'export.youth': 'Verzeichnis der Jugendlichen erstellt',
   'qualification.create': 'Qualifikation angelegt',
   'qualification.update': 'Qualifikation umbenannt',
   'qualification.delete': 'Qualifikation gelöscht',

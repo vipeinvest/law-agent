@@ -8,7 +8,7 @@ import { audit } from '@/lib/audit';
 import { assertDepartment, withDepartment } from '@/lib/departments';
 import type { UserRow } from '@/lib/org';
 import { toISODate } from '@/domain/time';
-import { isYouth } from '@/domain/youth';
+import { adultOn, isYouth } from '@/domain/youth';
 import { employmentSchema } from '@/lib/employment-schema';
 import { fmtMonth } from '@/lib/format';
 import { getTimer, getUser } from '@/lib/repo';
@@ -17,6 +17,7 @@ import { cancelOnboarding } from '@/lib/repo-v2';
 import { assertRoom, trialOf, trialOver } from '@/lib/trial';
 import { inTx } from '@/lib/locks';
 import { settleSwaps } from '@/lib/swap-end';
+import { isPastList, keepYouthRecord, sameDates } from '@/lib/youth-register';
 
 export const dynamic = 'force-dynamic';
 
@@ -40,10 +41,14 @@ async function assertManager(db: Db, orgId: string, managerId: string | null | u
   if (managerId && !(await getUser(db, orgId, managerId))) throw new ApiError(400, 'Führungskraft nicht gefunden.');
 }
 
-/** The date of birth is only kept for the limits under 18, so that of an adult is not taken in. One already there stays: earlier months need it. */
-function ageOnRecord(birthDate: string | null | undefined, timeZone: string, before?: string | null): string | null {
+/** The date of birth is kept for the limits under 18 and the list of young people, so that of an adult is not taken in. One already there stays or is corrected: earlier months and the two years after the list need it. */
+function ageOnRecord({ birthDate, startDate }: { birthDate?: string | null; startDate?: string | null }, timeZone: string, before?: string | null): string | null {
   if (!birthDate) return null;
-  return birthDate === before || isYouth({ birthDate }, toISODate(new Date(), timeZone)) ? birthDate : null;
+  const today = toISODate(new Date(), timeZone);
+  if (birthDate === before || isYouth({ birthDate }, today)) return birthDate;
+  if (!isPastList(birthDate, today) && (before || (startDate && startDate < adultOn(birthDate)))) return birthDate;
+  if (before) throw new ApiError(400, 'Mit diesem Geburtsdatum wäre die Person 20 Jahre alt oder älter. Bitte prüfen. War sie nie unter 18 im Betrieb, leere das Feld.');
+  return null;
 }
 
 const personSchema = z.object({
@@ -80,7 +85,7 @@ export const POST = handler(async (req) => {
   await assertDepartment(db, s.org.id, b.departmentId);
   // the hire date may lie years back; the account starts now unless the admin says otherwise
   if (b.employment.trackingStart === undefined) b.employment.trackingStart = toISODate(new Date(), s.org.time_zone);
-  b.employment.birthDate = ageOnRecord(b.employment.birthDate, s.org.time_zone);
+  b.employment.birthDate = ageOnRecord(b.employment, s.org.time_zone);
   const { rows } = await withDepartment(() => inTx(db, async (c) => {
     await assertRoom(c, s.org, 1);
     return c.query<UserRow>(
@@ -101,7 +106,7 @@ export const POST = handler(async (req) => {
   return json({ user: rows[0] }, { status: 201 });
 });
 
-const patchSchema = personSchema.partial().extend({ id: z.string().uuid(), active: z.boolean().optional(), contractSince: z.string().nullable().optional() });
+const patchSchema = personSchema.partial().extend({ id: z.string().uuid(), active: z.boolean().optional(), contractSince: z.string().nullable().optional(), dates: z.object({ birthDate: z.string().nullish(), startDate: z.string().nullish(), endDate: z.string().nullish() }).optional() });
 
 export const PATCH = handler(async (req) => {
   const s = await apiSession('admin', { afterTrial: 'open' });
@@ -124,10 +129,10 @@ export const PATCH = handler(async (req) => {
   await assertDepartment(db, s.org.id, b.departmentId);
   if (b.employment?.recordsTime === false && before.employment?.recordsTime !== false) await assertRecordsClosed(db, s.org.id, b.id);
   // sent by the form: the contract it was opened with; an old tab must not undo a change made since
-  if (b.employment && b.contractSince !== undefined && b.contractSince !== currentSince(before.employment ?? {})) throw new ApiError(409, 'Der Vertrag wurde inzwischen an anderer Stelle geändert. Bitte die Seite neu laden und die Änderung noch einmal eintragen.');
+  if (b.employment && ((b.contractSince !== undefined && b.contractSince !== currentSince(before.employment ?? {})) || (b.dates && !sameDates(before.employment, b.dates)))) throw new ApiError(409, 'Der Vertrag wurde inzwischen an anderer Stelle geändert. Bitte die Seite neu laden und die Änderung noch einmal eintragen.');
   // a form that knows nothing of earlier contracts does not remove them
   if (b.employment && !b.employment.earlier && before.employment?.earlier) b.employment.earlier = before.employment.earlier as z.infer<typeof employmentSchema>['earlier'];
-  if (b.employment) b.employment.birthDate = ageOnRecord(b.employment.birthDate === undefined ? before.employment?.birthDate : b.employment.birthDate, s.org.time_zone, before.employment?.birthDate);
+  if (b.employment) b.employment.birthDate = ageOnRecord({ ...b.employment, birthDate: b.employment.birthDate === undefined ? before.employment?.birthDate : b.employment.birthDate }, s.org.time_zone, before.employment?.birthDate);
   const sets: string[] = [];
   const params: unknown[] = [s.org.id, b.id];
   const add = (col: string, val: unknown) => {
@@ -149,7 +154,9 @@ export const PATCH = handler(async (req) => {
   sets.push('updated_at = now()');
   const { rows } = await withDepartment(() => inTx(db, async (c) => {
     if (b.active && !before.active) await assertRoom(c, s.org, 1);
-    return c.query<UserRow>(`update zt_users set ${sets.join(', ')} where org_id = $1 and id = $2 returning *`, params);
+    const saved = await c.query<UserRow>(`update zt_users set ${sets.join(', ')} where org_id = $1 and id = $2 returning *`, params);
+    await keepYouthRecord(c, s.org, before, saved.rows[0]);
+    return saved;
   }));
   if (!rows[0].email) await endLogins(db, b.id);
   if (b.active === false) {

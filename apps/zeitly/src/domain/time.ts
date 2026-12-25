@@ -130,6 +130,12 @@ export function addDays(date: ISODate, days: number): ISODate {
   return dayName(dayNumber(date) + days);
 }
 
+/** The same day some years later; 29 February becomes 1 March. */
+export function addYears(date: ISODate, years: number): ISODate {
+  const { year, month, day } = parseISODate(date);
+  return day <= daysInMonth(year + years, month) ? isoDateFromYMD(year + years, month, day) : isoDateFromYMD(year + years, month + 1, 1);
+}
+
 /** Days from a to b; 0 for the same day. */
 export function diffDays(a: ISODate, b: ISODate): number {
   return Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000);

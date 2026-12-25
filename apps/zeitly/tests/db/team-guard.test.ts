@@ -40,6 +40,7 @@ const ROUTES: Record<string, 'person' | 'week' | 'export' | 'admin' | 'payroll' 
   'admin/places': 'admin',
   'admin/projects': 'admin',
   'admin/qualifications': 'week', // tests/db/qualifications.test.ts
+  'admin/youth': 'admin', // tests/db/youth-register.test.ts
   'admin/retention': 'admin',
   'admin/retention/hold': 'admin',
   'admin/review': 'person',
@@ -78,6 +79,7 @@ const ROUTES: Record<string, 'person' | 'week' | 'export' | 'admin' | 'payroll' 
   'calendar/dienstplan.ics': 'key',
   'export/all': 'admin', // owners only: tests/db/full-export.test.ts
   'export/person': 'admin',
+  'export/youth': 'admin',
   'onboarding/[token]/file': 'key',
   'onboarding/[token]': 'key',
   periods: 'person',

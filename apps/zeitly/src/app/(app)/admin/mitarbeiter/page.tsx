@@ -11,6 +11,7 @@ import { departmentsOf, listDepartments } from '@/lib/departments';
 import { DepartmentTabs } from '@/components/DepartmentTabs';
 import { userEmployment } from '@/lib/org';
 import { fmtDateTime, fmtH, ROLE_LABELS } from '@/lib/format';
+import { youthRegister } from '@/lib/youth-register';
 import { InviteButton } from './InviteButton';
 import { Badge, Card, PageHeader } from '@/components/ui';
 
@@ -28,6 +29,9 @@ export default async function EmployeesPage({ searchParams }: { searchParams: { 
   const words = q.toLowerCase().split(/\s+/).filter(Boolean);
   const found = users.filter((u) => (!department || u.department_id === department) && words.every((w) => `${u.name} ${u.email ?? ''} ${u.personnel_no ?? ''}`.toLowerCase().includes(w)));
   const ob = await onboardingOverview(db, s.org.id);
+  const register = await youthRegister(db, s.org);
+  const young = register.filter((e) => !e.former);
+  const incomplete = young.filter((e) => e.missing.length).length;
   const untold = users.filter((u) => u.active && u.email && !u.invited_at && !u.last_login_at).length;
   return (
     <div>
@@ -44,6 +48,19 @@ export default async function EmployeesPage({ searchParams }: { searchParams: { 
           <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
             <span>{untold === 1 ? '1 Person hat' : `${untold} Personen haben`} noch keine Einladung bekommen.</span>
             <InviteButton waiting={untold} label="Alle einladen" className="btn-primary btn-sm" />
+          </div>
+        </Card>
+      )}
+      {register.length > 0 && (
+        <Card className="mb-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 text-sm" data-testid="youth-hint">
+            <span>
+              {young.length === 1 ? '1 Person ist' : `${young.length || 'Keine'} Personen sind`} unter 18.{' '}
+              {!young.length ? 'Im Verzeichnis der Jugendlichen stehen noch frühere Eintragungen.' : incomplete > 0 ? `Im Verzeichnis der Jugendlichen fehlen Angaben bei ${incomplete === 1 ? '1 Person' : `${incomplete} Personen`}.` : 'Das Verzeichnis der Jugendlichen ist vollständig.'}
+            </span>
+            <Link href="/admin/jugendliche" className="btn-secondary btn-sm">
+              {incomplete > 0 ? 'Ergänzen' : 'Ansehen'}
+            </Link>
           </div>
         </Card>
       )}

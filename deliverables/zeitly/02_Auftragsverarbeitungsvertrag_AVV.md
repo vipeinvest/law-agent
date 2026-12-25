@@ -42,13 +42,13 @@ Der Auftragsverarbeiter verarbeitet die Daten nicht für eigene Zwecke, insbeson
 
 ## § 3 Datenkategorien und betroffene Personen
 
-(1) **Kategorien betroffener Personen:** Arbeitnehmerinnen und Arbeitnehmer des Verantwortlichen (einschließlich freier Dienstnehmer, Lehrlinge, geringfügig Beschäftigte), Vorgesetzte, Administratoren sowie Nutzer der Lohnverrechnung; über den Personalfragebogen auch Kinder und Notfallkontakte.
+(1) **Kategorien betroffener Personen:** Arbeitnehmerinnen und Arbeitnehmer des Verantwortlichen (einschließlich freier Dienstnehmer, Lehrlinge, geringfügig Beschäftigte), Vorgesetzte, Administratoren sowie Nutzer der Lohnverrechnung; über den Personalfragebogen auch Kinder und Notfallkontakte; bei Beschäftigten unter 18 auch deren gesetzliche Vertretung.
 
 (2) **Kategorien personenbezogener Daten:**
 
 | Kategorie | Daten |
 |---|---|
-| Stamm- und Vertragsdaten | Name, dienstliche E-Mail (falls vorhanden), Personalnummer, Rolle, Abteilung, Sprache, Wochenstunden, Arbeitstage, Gleitzeit ja/nein, Urlaubsanspruch, Ein- und Austrittsdatum, Salden, Geburtsdatum bei unter 18-Jährigen, Kostensatz je Stunde (falls verwendet) |
+| Stamm- und Vertragsdaten | Name, dienstliche E-Mail (falls vorhanden), Personalnummer, Rolle, Abteilung, Sprache, Wochenstunden, Arbeitstage, Gleitzeit ja/nein, Urlaubsanspruch, Ein- und Austrittsdatum, Salden, Geburtsdatum bei unter 18-Jährigen; bei unter 18-Jährigen für das Verzeichnis nach § 26 KJBG auch Wohnort, Art der Beschäftigung, Name und Wohnort der gesetzlichen Vertretung; Kostensatz je Stunde (falls verwendet) |
 | Arbeitszeitdaten | Datum, Beginn, Ende, Pausen, Dauer, Art (Arbeit/Reisezeit/Rufbereitschaft), Arbeitsort (Büro/Telearbeit/Außendienst oder benannter Ort, keine Ortung), Projekt-/Kostenstellenzuordnung, freiwillige Notizen, Korrekturanträge |
 | Abwesenheitsdaten | Urlaub, Zeitausgleich, Krankenstand (Tatsache und Dauer), Pflegefreistellung, Sonderurlaub, Fortbildung, unbezahlt |
 | Dienstplandaten | Schichten, Verfügbarkeiten ohne Gründe, Anfragen zum Einspringen und Antworten, Wünsche, eine Schicht abzugeben oder zu tauschen, Qualifikationen mit Ablaufdatum (falls verwendet) |

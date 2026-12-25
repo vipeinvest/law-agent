@@ -102,7 +102,7 @@ export function EmployeeForm({ initial, managers, departments, isOwner, selfId, 
     setMsg(null);
     const employment = { ...contract, earlier: contract.earlier ?? [], openingBalanceMinutes, startDate: emp.startDate || null, endDate: emp.endDate || null, trackingStart: emp.trackingStart || null };
     if (v.id && !(await balanceChangeWanted(v.id, employment))) return setBusy(false);
-    const body = { ...(v.id ? { id: v.id, active: v.active, contractSince: currentSince(saved) } : { sendInvite, sendOnboarding }), email: v.email.trim() || null, name: v.name, role: v.role, personnelNo: v.personnelNo || null, managerId: v.managerId || null, ...(v.departmentId !== savedDepartment ? { departmentId: v.departmentId || null } : {}), ...(v.lang !== savedLang ? { lang: v.lang || null } : {}), employment };
+    const body = { ...(v.id ? { id: v.id, active: v.active, contractSince: currentSince(saved), dates: { birthDate: saved.birthDate || null, startDate: saved.startDate || null, endDate: saved.endDate || null } } : { sendInvite, sendOnboarding }), email: v.email.trim() || null, name: v.name, role: v.role, personnelNo: v.personnelNo || null, managerId: v.managerId || null, ...(v.departmentId !== savedDepartment ? { departmentId: v.departmentId || null } : {}), ...(v.lang !== savedLang ? { lang: v.lang || null } : {}), employment };
     const res = await fetch('/api/admin/users', { method: v.id ? 'PATCH' : 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null);
     if (!res) {
       setBusy(false);
@@ -112,12 +112,16 @@ export function EmployeeForm({ initial, managers, departments, isOwner, selfId, 
     setBusy(false);
     if (!res.ok) return setMsg({ ok: false, text: d.error || 'Fehler' });
     setHours({ weekly: formatHoursInput(weeklyMinutes), balance: formatHoursInput(openingBalanceMinutes) });
+    // that of an adult is not stored, so the field must not look as if it were
+    const birthDate: string | null = d.user?.employment?.birthDate ?? null;
+    const dropped = !!contract.birthDate && !birthDate;
+    contract = { ...contract, birthDate };
     setV({ ...v, employment: contract });
     setSaved(contract);
     setSavedDepartment(v.departmentId);
     setSavedLang(v.lang);
     setValid({ mode: null, date: '' });
-    setMsg({ ok: true, text: v.id ? 'Gespeichert.' : 'Angelegt' + (sendInvite && v.email.trim() ? ' und Einladung gesendet.' : '.') });
+    setMsg({ ok: true, text: v.id ? 'Gespeichert.' : 'Angelegt' + (sendInvite && v.email.trim() ? ' und Einladung gesendet.' : '.') + (dropped ? ' Das Geburtsdatum nicht: Es wird nur für Personen gebraucht, die unter 18 im Betrieb sind oder waren.' : '') });
     if (!v.id) router.push(`/admin/mitarbeiter/${d.user.id}`);
     router.refresh();
   }
@@ -265,7 +269,7 @@ export function EmployeeForm({ initial, managers, departments, isOwner, selfId, 
               <input id="e-track" type="date" className="input" value={emp.trackingStart ?? ''} onChange={(e) => setEmp({ trackingStart: e.target.value || null })} />
             </Field>
             {emp.recordsTime !== false && endField}
-            <Field label="Geburtsdatum (nur unter 18)" htmlFor="e-birth" hint={emp.birthDate && !isYouth(emp, new Date().toISOString().slice(0, 10)) ? 'Ab 18 Jahren wird das Datum nicht gebraucht und nicht neu gespeichert.' : 'Bis zum 18. Geburtstag gelten dann die Grenzen des KJBG. Tage in der Berufsschule bitte als Abwesenheit „Fortbildung“ eintragen, sie zählen in der Woche mit.'}>
+            <Field label="Geburtsdatum (nur unter 18)" htmlFor="e-birth" hint={emp.birthDate && !isYouth(emp, new Date().toISOString().slice(0, 10)) ? 'War die Person unter 18 im Betrieb, lass das Datum stehen: Das Verzeichnis der Jugendlichen braucht es noch zwei Jahre. Sonst wird es ab 18 nicht gespeichert.' : 'Bis zum 18. Geburtstag gelten dann die Grenzen des KJBG. Tage in der Berufsschule bitte als Abwesenheit „Fortbildung“ eintragen, sie zählen in der Woche mit.'}>
               <input id="e-birth" type="date" className="input" value={emp.birthDate ?? ''} onChange={(e) => setEmp({ birthDate: e.target.value || null })} />
             </Field>
             <Field label="Zeitkonto-Startsaldo (Stunden)" htmlFor="e-ob" hint="Übertrag aus dem bisherigen System, z. B. 12,5 oder -3">

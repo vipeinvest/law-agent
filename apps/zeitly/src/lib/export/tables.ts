@@ -138,6 +138,15 @@ export function personTables(db: DbClient, org: OrgRow, projects: ProjectRow[], 
         ),
     },
     {
+      name: 'Verzeichnis unter 18',
+      head: ['Wohnort', 'Art der Beschäftigung', 'Gesetzliche Vertretung', 'Wohnort der Vertretung', 'Zuletzt geändert'],
+      rows: (ids) =>
+        all(
+          db.query<{ user_id: string; residence: string; job: string; guardians: string; guardians_residence: string; updated_at: string }>(`select user_id, residence, job, guardians, guardians_residence, updated_at from zt_youth_records where org_id = $1 and user_id = any($2::uuid[])`, [org.id, ids]),
+          (y) => [y.residence, y.job, y.guardians, y.guardians_residence, at(y.updated_at)],
+        ),
+    },
+    {
       name: 'Mitteilungen',
       head: ['Gesendet', 'Betreff', 'Text', 'Gelesen'],
       rows: (ids) =>

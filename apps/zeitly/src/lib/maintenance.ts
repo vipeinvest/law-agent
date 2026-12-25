@@ -9,6 +9,7 @@ import { orgRules, userEmployment, type OrgRow, type UserRow } from './org';
 import { balanceAtStart, type HistoryCut } from './period';
 import { anonymizeSnapshot } from './snapshot';
 import { vacationYears } from './vacation';
+import { dropOldYouthRecords } from './youth-register';
 
 /** Löschkonzept – automatisierte Fristen (siehe deliverables/zeitly/04_Loesch_und_Aufbewahrungskonzept). */
 export const RETENTION = {
@@ -61,6 +62,7 @@ export async function runHousekeeping(db: Db): Promise<HousekeepingResult> {
   await db.query(`delete from zt_shift_swaps where created_at < now() - ($1 || ' days')::interval and greatest(give->>'date', take->>'date') < current_date::text`, [String(RETENTION.shiftOffersDays)]);
   await db.query(`delete from zt_deputies where date_to < current_date - $1::int`, [RETENTION.deputiesDays]);
   await db.query(`delete from zt_notices where vacation_year is null and created_at < now() - ($1 || ' days')::interval`, [String(RETENTION.noticesDays)]);
+  await dropOldYouthRecords(db);
   let autoAdopted = 0;
   try {
     autoAdopted = (await (await import('./roster')).autoAdoptPlans(db)).created;
@@ -234,6 +236,7 @@ async function purgePerson(c: DbClient, p: Person): Promise<PurgeCounts> {
   await c.query(`delete from zt_pins where user_id = $1`, [p.id]);
   await c.query(`delete from zt_calendar_links where user_id = $1`, [p.id]);
   await c.query(`delete from zt_user_qualifications where user_id = $1`, [p.id]);
+  await c.query(`delete from zt_youth_records where user_id = $1`, [p.id]);
   await c.query(`delete from zt_vacation_bookings where user_id = $1`, [p.id]);
   await c.query(`delete from zt_corrections where user_id = $1`, [p.id]);
   await c.query(`delete from zt_availability where user_id = $1`, [p.id]);

@@ -5,10 +5,12 @@
  */
 import type { Employment, ISODate, ISOInstant, OrgRules, TimeEntry, Violation, ViolationCode } from './types';
 import { entryPauses, longestPause } from './pauses';
-import { addDays, compareISODate, formatMinutes, isoWeekday, localDateTimeToInstant, minutesBetween, nightOverlapMinutes, toISODate } from './time';
+import { addDays, addYears, compareISODate, formatMinutes, isoWeekday, localDateTimeToInstant, minutesBetween, nightOverlapMinutes, toISODate } from './time';
 
 const birthday = (birth: ISODate, age: number): string => `${Number(birth.slice(0, 4)) + age}${birth.slice(4)}`;
 export const isUnder = (emp: Pick<Employment, 'birthDate'>, date: ISODate, age: number): boolean => !!emp.birthDate && date < birthday(emp.birthDate, age);
+/** The 18th birthday. */
+export const adultOn = (birth: ISODate): ISODate => addYears(birth, 18);
 export const isYouth = (emp: Pick<Employment, 'birthDate'>, date: ISODate): boolean => isUnder(emp, date, 18);
 
 /** Findings of the rules for adults that say something else for people under 18. */

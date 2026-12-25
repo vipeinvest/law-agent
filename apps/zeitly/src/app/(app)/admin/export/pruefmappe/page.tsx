@@ -2,7 +2,8 @@ import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { getDb } from '@/db/client';
 import { ApiError } from '@/lib/api';
-import { requireSession } from '@/lib/auth';
+import { hasRole, requireSession } from '@/lib/auth';
+import { youthRegister } from '@/lib/youth-register';
 import { findingsOf, hasFindings, inspectionPeople, isOpen, lastMonths, loadInspection, papersOf, withoutSheet, type Findings, type Inspection } from '@/lib/inspection';
 import { fmtDate, fmtMonth } from '@/lib/format';
 import type { UserRow } from '@/lib/org';
@@ -51,6 +52,11 @@ export default async function InspectionPage({ searchParams }: { searchParams: {
   return (
     <div>
       <PageHeader title="Prüfmappe" subtitle="Für eine Kontrolle der Arbeitszeiten: alle Aufzeichnungen in einem PDF" action={<Link className="btn-ghost btn-sm" href="/admin/export">Zum Export</Link>} />
+      {hasRole(s.user, 'admin') && (await youthRegister(db, s.org)).length > 0 && (
+        <p className="text-sm mb-3">
+          Für Personen unter 18 kann die Kontrolle auch das <Link className="underline" href="/admin/jugendliche">Verzeichnis der Jugendlichen</Link> verlangen.
+        </p>
+      )}
       <InspectionPanel choice={{ ...range, userIds }} presets={presets} latest={presets[0].to} people={people} sheets={sheets || carried ? [sheets && `${count(checked.length, 'Person', 'Personen')}, ${count(sheets, 'Monatsblatt', 'Monatsblätter')}`, carried && count(carried, 'Schicht vom Vortag ohne Blatt', 'Schichten vom Vortag ohne Blatt')].filter(Boolean).join(', ') : null} problem={problem} />
       {sheets > 0 && (
         <>
