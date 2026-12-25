@@ -1,6 +1,8 @@
 'use client';
 import { useEffect, useState } from 'react';
+import Link from 'next/link';
 import { Spinner } from '@/components/ui';
+import { fmtDate } from '@/lib/format';
 
 interface Preview {
   cutoffDate: string;
@@ -9,6 +11,7 @@ interface Preview {
   oldAbsences: number;
   oldAudit: number;
   oldDocuments: number;
+  held: Array<{ id: string; name: string; reason: string }>;
 }
 
 export function RetentionPanel({ isOwner }: { isOwner: boolean }) {
@@ -19,7 +22,7 @@ export function RetentionPanel({ isOwner }: { isOwner: boolean }) {
     fetch('/api/admin/retention').then(async (r) => r.ok && setP(await r.json()));
   }, []);
   async function run() {
-    if (!p || !confirm(`Löschlauf wirklich ausführen? Daten bis ${p.cutoffDate} werden unwiderruflich gelöscht bzw. anonymisiert (wird protokolliert).`)) return;
+    if (!p || !confirm(`Löschlauf wirklich ausführen? Daten bis ${fmtDate(p.cutoffDate)} werden unwiderruflich gelöscht bzw. anonymisiert (wird protokolliert).`)) return;
     setBusy(true);
     const r = await fetch('/api/admin/retention', { method: 'POST' });
     const d = await r.json().catch(() => ({}));
@@ -30,7 +33,7 @@ export function RetentionPanel({ isOwner }: { isOwner: boolean }) {
   }
   const nothing = p && p.oldEntries === 0 && p.oldAbsences === 0 && p.oldDocuments === 0 && p.formerEmployees.length === 0;
   return (
-    <section className="card p-4 sm:p-5">
+    <section className="card p-4 sm:p-5 scroll-mt-20" id="loeschlauf">
       <h2 className="font-semibold mb-1">Datenschutz: Aufbewahrung & Löschlauf</h2>
       <p className="text-sm text-muted mb-3">Arbeitszeitaufzeichnungen und Lohnzettel werden 7 Jahre ab Jahresende aufbewahrt (§ 132 BAO). Anmeldecodes (24 h), Anmeldeprotokoll (90 Tage) und Mail-Protokolle (1 Jahr) werden automatisch bereinigt. Bei ausgeschiedenen Mitarbeiter:innen löscht der Löschlauf nach Ablauf der Frist auch Dokumente, Fragebogen und Sitzungen; noch aufzubewahrende Zeiten bleiben ohne Namen. Der jährliche Löschlauf wird hier mit Vorschau ausgeführt und protokolliert.</p>
       {!p ? (
@@ -38,11 +41,27 @@ export function RetentionPanel({ isOwner }: { isOwner: boolean }) {
       ) : (
         <div className="text-sm space-y-2">
           <div>
-            Stichtag: <strong>{p.cutoffDate}</strong> – davor liegende Daten: {p.oldEntries} Buchungen, {p.oldAbsences} Abwesenheiten, {p.oldDocuments} Lohnzettel, {p.oldAudit} Protokolleinträge.
+            Stichtag: <strong>{fmtDate(p.cutoffDate)}</strong> – davor liegende Daten: {p.oldEntries} Buchungen, {p.oldAbsences} Abwesenheiten, {p.oldDocuments} Lohnzettel, {p.oldAudit} Protokolleinträge.
           </div>
           <div>
             Zu anonymisierende ehemalige Mitarbeiter:innen (Austritt vor Stichtag): {p.formerEmployees.length === 0 ? 'keine' : p.formerEmployees.map((f) => `${f.name} (${f.entries} Buchungen, ${f.files} Dokumente)`).join(', ')}
           </div>
+          {p.held.length > 0 && (
+            <div data-testid="held">
+              Löschsperre, vom Löschlauf ausgenommen:
+              <ul className="list-disc pl-5">
+                {p.held.map((h) => (
+                  <li key={h.id}>
+                    <Link href={`/admin/mitarbeiter/${h.id}?tab=stammdaten`} className="underline">
+                      {h.name}
+                    </Link>{' '}
+                    <span className="text-muted">({h.reason})</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          <p className="text-muted">Läuft ein Verfahren, für das Aufzeichnungen gebraucht werden? Dann vorher bei der Person unter Stammdaten eine Löschsperre setzen.</p>
           {nothing ? <p className="text-emerald-700">Aktuell ist nichts zu löschen.</p> : isOwner ? <button className="btn-danger btn-sm" onClick={run} disabled={busy}>{busy ? <Spinner /> : 'Löschlauf ausführen'}</button> : <p className="text-muted">Den Löschlauf können nur Inhaber:innen ausführen.</p>}
           {msg && <p className="text-emerald-700">{msg}</p>}
         </div>

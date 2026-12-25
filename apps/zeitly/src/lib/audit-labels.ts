@@ -27,6 +27,8 @@ export const ACTION_LABELS: Record<string, string> = {
   'period.backfill': 'Freigegebener Monat ergänzt',
   'user.create': 'Mitarbeiter angelegt',
   'user.update': 'Mitarbeiter geändert',
+  'user.hold': 'Löschsperre gesetzt',
+  'user.release': 'Löschsperre aufgehoben',
   'user.access_ended': 'Zugang nach dem Austritt beendet',
   'user.language': 'Sprache geändert',
   'user.invite': 'Einladung gesendet',

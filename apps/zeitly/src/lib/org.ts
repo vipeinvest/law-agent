@@ -52,6 +52,8 @@ export interface UserRow {
   personnel_no: string | null;
   /** Language of the app; empty until somebody chooses one. */
   lang?: Lang | null;
+  /** Why the retention run leaves this person's records alone; empty: it does not. */
+  retention_hold?: string | null;
   active: boolean;
   invited_at: string | null;
   last_login_at: string | null;

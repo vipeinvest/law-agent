@@ -34,7 +34,7 @@ Grundsatz: Arbeitszeitaufzeichnungen sind **Abrechnungsgrundlagen** und als solc
 
 Hinweis zur 7-Jahres-Frist: Die Frist läuft ab Ende des Kalenderjahres, auf das sich die Aufzeichnung bezieht (§ 132 Abs 1 BAO). Beispiel: Buchungen aus 2026 dürfen frühestens am 1.1.2034 gelöscht werden. Bei anhängigen Abgaben-, Sozialversicherungs-, Verwaltungsstraf- oder Gerichtsverfahren, für die die Aufzeichnungen von Bedeutung sind, ist die Löschung bis zum Abschluss auszusetzen.
 
-Den Löschlauf bestimmt der Verantwortliche: Läuft ein solches Verfahren, führt er ihn bis zum Abschluss **nicht** aus. Einzelne Personen oder Zeiträume lassen sich in Fairhours nicht ausnehmen.
+Den Löschlauf bestimmt der Verantwortliche: Betrifft ein solches Verfahren einzelne Personen, setzt ein Admin bei ihnen vorher eine **Löschsperre** (Mitarbeiter → Person → Stammdaten, mit Grund): Der Lauf lässt dann alle ihre Aufzeichnungen stehen, bis die Sperre aufgehoben wird. Betrifft das Verfahren den ganzen Betrieb oder einen Zeitraum, führt er den Lauf bis zum Abschluss **nicht** aus.
 
 ## 3. Löschmethoden
 
@@ -60,9 +60,9 @@ Sonderfall Löschersuchen (Art. 17) eines ausgeschiedenen Mitarbeiters: Es ist z
 
 ## 5. Jährlicher Löschlauf (Verantwortlicher)
 
-1. **Termin:** jeweils im Jänner, Verantwortung: Inhaber STEINERfood (Vertretung: [Name]). Bitte im Kalender eintragen, Fairhours erinnert nicht von selbst.
-2. **Vorschau:** „Einstellungen → Datenschutz: Aufbewahrung & Löschlauf" zeigt den Stichtag, die Anzahl der Buchungen, Abwesenheiten, Lohnzettel und Protokolleinträge davor sowie die Personen, die anonymisiert werden.
-3. **Verfahren prüfen:** Ist ein Verfahren anhängig, für das Aufzeichnungen aus diesem Zeitraum von Bedeutung sind, den Lauf bis zum Abschluss nicht durchführen und den Grund dokumentieren.
+1. **Termin:** jeweils im Jänner, Verantwortung: Inhaber STEINERfood (Vertretung: [Name]). Sobald Aufzeichnungen ihre Frist überschritten haben, weist Fairhours Inhaber auf der Übersicht darauf hin.
+2. **Vorschau:** „Einstellungen → Datenschutz: Aufbewahrung & Löschlauf" zeigt den Stichtag, die Anzahl der Buchungen, Abwesenheiten, Lohnzettel und Protokolleinträge davor sowie die Personen, die anonymisiert werden, und jene mit Löschsperre.
+3. **Verfahren prüfen:** Ist ein Verfahren anhängig, für das Aufzeichnungen aus diesem Zeitraum von Bedeutung sind, bei den betroffenen Personen eine Löschsperre setzen (Setzen und Aufheben werden protokolliert); betrifft es den ganzen Betrieb, den Lauf bis zum Abschluss nicht durchführen und den Grund dokumentieren.
 4. **Sichern:** Bei Bedarf vorher „Alle Daten herunterladen". Der Lauf lässt sich nicht rückgängig machen.
 5. **Durchführung:** Nur Inhaber können den Lauf starten und bestätigen ihn in einem eigenen Dialog. Er läuft ganz oder gar nicht: Personen mit Austritt bis zum Stichtag werden anonymisiert, ältere Datensätze gelöscht. **Nachweis** ist der Eintrag im Protokoll mit Zeitpunkt, ausführender Person und Anzahl der Datensätze (ohne Namen); für die Datenschutzdokumentation einen Ausdruck ablegen.
 6. **Backups:** Gelöschte Daten verschwinden spätestens 30 Tage nach dem Lauf aus allen Sicherungen. Wird innerhalb dieser Frist eine Sicherung eingespielt, die älter ist als der Lauf, informiert der Auftragsverarbeiter den Verantwortlichen und der Lauf ist zu wiederholen.
@@ -71,7 +71,7 @@ Sonderfall Löschersuchen (Art. 17) eines ausgeschiedenen Mitarbeiters: Es ist z
 
 | Beteiligter | Pflicht |
 |---|---|
-| **STEINERfood GmbH (Verantwortlicher)** | Austritt eintragen und Konto deaktivieren; jährlichen Löschlauf durchführen, bei anhängigen Verfahren aussetzen; Frist für Ausweiskopien festlegen; eigene Exporte (Personalakt, Lohnverrechnung) nach eigenem Löschkonzept behandeln; Löschersuchen beantworten |
+| **STEINERfood GmbH (Verantwortlicher)** | Austritt eintragen und Konto deaktivieren; jährlichen Löschlauf durchführen, bei anhängigen Verfahren Löschsperren setzen oder den Lauf aussetzen; Frist für Ausweiskopien festlegen; eigene Exporte (Personalakt, Lohnverrechnung) nach eigenem Löschkonzept behandeln; Löschersuchen beantworten |
 | **MALELU AI (Auftragsverarbeiter)** | Automatisierte Löschjobs betreiben und überwachen; Backup-Aufbewahrung von 30 Tagen sicherstellen; Löschfunktionen bereitstellen; auf Weisung löschen; bei Vertragsende Export und Löschbestätigung; Änderungen an Fristen nur nach Weisung |
 | **Vorgesetzte** | Keine Kopien von Teamauswertungen außerhalb von Fairhours aufbewahren, die über den Zweck hinausgehen; lokale Exporte nach Verwendung löschen |
 | **Lohnverrechnung** | Exporte nach Übernahme in das Lohnprogramm gemäß eigener Aufbewahrungsregel (7 Jahre) ablegen; keine zusätzlichen Kopien |

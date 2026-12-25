@@ -1776,6 +1776,24 @@ test('somebody who left still has access: shown on the overview, ended there', a
   await owner.close();
 });
 
+test('a hold keeps a person out of the yearly deletion', async ({ browser }) => {
+  const owner = await ownerContext(browser, { width: 360, height: 740 });
+  const name = `Petra Prozess ${Date.now() % 1e6}`;
+  const p = await createPerson(browser, name, { startDate: '2026-01-01' });
+  const page = await owner.newPage();
+  await page.goto(`/admin/mitarbeiter/${p.id}?tab=stammdaten`);
+  await page.getByLabel('Grund', { exact: true }).fill('GZ 12 Cga 3/26');
+  await page.getByRole('button', { name: 'Löschsperre setzen' }).click();
+  await expect(page.getByTestId('hold')).toContainText('GZ 12 Cga 3/26');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  await page.goto('/admin/einstellungen#loeschlauf');
+  await page.getByTestId('held').getByRole('link', { name }).click();
+  page.on('dialog', (d) => d.accept());
+  await page.getByRole('button', { name: 'Löschsperre aufheben' }).click();
+  await expect(page.getByRole('button', { name: 'Löschsperre setzen' })).toBeVisible();
+  await owner.close();
+});
+
 async function readText(bytes: Buffer): Promise<{ pages: string[] }> {
   const { extractText } = await import('unpdf');
   return { pages: (await extractText(new Uint8Array(bytes), { mergePages: false })).text };

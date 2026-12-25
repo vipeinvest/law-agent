@@ -32,6 +32,7 @@ const ROUTES: Record<string, 'person' | 'week' | 'export' | 'admin' | 'payroll' 
   'admin/places': 'admin',
   'admin/projects': 'admin',
   'admin/retention': 'admin',
+  'admin/retention/hold': 'admin',
   'admin/review': 'person',
   'admin/shifts': 'week',
   'admin/tablets': 'admin',

@@ -13,6 +13,7 @@ import { monthDue, prevMonth } from '@/lib/period';
 import { balanceOf } from '@/domain/workday';
 import { isForgotten, missingOf, openRequests } from '@/lib/open-points';
 import { openAccess } from '@/lib/access';
+import { retentionDue } from '@/lib/maintenance';
 import { todayBoard, type ClockNow } from '@/lib/today';
 import { StartSteps } from './StartSteps';
 import { EndAccess, EndClock, RemindButton } from './OpenPoints';
@@ -44,6 +45,7 @@ export default async function AdminHome({ searchParams }: { searchParams: { m?: 
   const gaps = data.employees.filter((e) => !isLockedStatus(e.period?.status)).map((e) => ({ user: e.user, days: missingOf(e, requests, timers.find((t) => t.user_id === e.user.id)) })).filter((g) => g.days.length);
   const unfilled = isCurrent && canAct ? await unfilledShifts(db, s) : [];
   const stillIn = isCurrent && hasRole(s.user, 'admin') ? (await openAccess(db, s.org, today)).filter((u) => u.id !== s.user.id && (u.role !== 'owner' || s.user.role === 'owner')) : [];
+  const expired = isCurrent && hasRole(s.user, 'owner') ? await retentionDue(db, s.org.id) : null;
   const [py, pm] = prevMonth(year, month);
   const [ny, nm] = month === 12 ? [year + 1, 1] : [year, month + 1];
   const totals = data.employees.reduce((a, e) => ({ worked: a.worked + e.summary.workedMinutes, target: a.target + e.summary.targetMinutes, ot: a.ot + e.summary.overtimeMinutes, errors: a.errors + e.summary.errorCount }), { worked: 0, target: 0, ot: 0, errors: 0 });
@@ -141,6 +143,15 @@ export default async function AdminHome({ searchParams }: { searchParams: { m?: 
             </p>
           )}
         </Card>
+      )}
+
+      {expired && (
+        <p className="card p-4 mb-4 text-sm" data-testid="retention-due">
+          <span className="font-medium">Löschlauf fällig:</span> Für Aufzeichnungen bis {fmtDate(expired)} ist die Aufbewahrungsfrist abgelaufen.{' '}
+          <Link href="/admin/einstellungen#loeschlauf" className="underline">
+            Ansehen und löschen
+          </Link>
+        </p>
       )}
 
       <Card

@@ -80,30 +80,61 @@ export interface RetentionPreview {
   oldAudit: number;
   /** Payslips and yearly statements. */
   oldDocuments: number;
+  /** People whose records stay whatever their age, not counted above. */
+  held: Array<{ id: string; name: string; reason: string }>;
 }
+
+// the records of people with a hold; $1 is the company
+const HELD = `(select id from zt_users where org_id = $1 and retention_hold is not null)`;
+const FREE = `user_id not in ${HELD}`;
+/** Log entries that are not about somebody with a hold and were not made by them. */
+const FREE_LOG = `not exists (select 1 from zt_users h where h.org_id = $1 and h.retention_hold is not null and (l.actor_id = h.id or l.before->>'user_id' = h.id::text or l.after->>'user_id' = h.id::text
+  or (l.entity in ('user','profile') and l.entity_id = h.id::text) or (l.entity = 'period' and l.entity_id in (select p.id::text from zt_periods p where p.user_id = h.id))))`;
+
+/** A hold counts for the whole run or not at all. */
+export const lockRetention = (c: DbClient, orgId: string) => c.query(`select 1 from zt_orgs where id = $1 for no key update`, [orgId]);
+
+/** The last day of the years whose retention period is over: it runs from the end of the year. */
+const cutoff = () => `${new Date().getUTCFullYear() - RETENTION.recordsYears - 1}-12-31`;
+
+/** The cut-off date if there is anything that the yearly run would delete, else null. */
+export async function retentionDue(db: DbClient, orgId: string): Promise<string | null> {
+  const date = cutoff();
+  const { rows } = await db.query<{ due: boolean }>(
+    `select exists (select 1 from zt_time_entries where org_id = $1 and date <= $2::date and ${FREE})
+         or exists (select 1 from zt_absences where org_id = $1 and date_to <= $2::date and ${FREE})
+         or exists (select 1 from zt_documents where org_id = $1 and month <= $2::date and ${FREE})
+         or exists (select 1 from zt_users u where ${FORMER}) as due`,
+    [orgId, date],
+  );
+  return rows[0].due ? date : null;
+}
+
+/** People who left before the cut-off date and are not anonymised yet. */
+const FORMER = `u.org_id = $1 and u.deleted_at is null and u.active = false and u.retention_hold is null
+        and coalesce((u.employment->>'endDate')::date, u.updated_at::date) <= $2::date
+        and coalesce(u.email, '') not like 'geloescht-%'`;
 
 /** Vorschau Löschlauf: Daten, deren Aufbewahrungsfrist (7 Jahre nach Jahresende) abgelaufen ist. */
 export async function retentionPreview(db: DbClient, orgId: string): Promise<RetentionPreview> {
-  const cutoffYear = new Date().getUTCFullYear() - RETENTION.recordsYears - 1; // Frist läuft ab Ende des Jahres
-  const cutoffDate = `${cutoffYear}-12-31`;
+  const cutoffDate = cutoff();
   const { rows: former } = await db.query<{ id: string; name: string; email: string | null; end_date: string | null; entries: number; files: number; last_entry: string | null }>(
     `select u.id, u.name, u.email, u.employment->>'endDate' as end_date,
             (select count(*) from zt_time_entries e where e.user_id = u.id)::int as entries,
             ((select count(*) from zt_files f where f.user_id = u.id) + (select count(*) from zt_documents d where d.user_id = u.id))::int as files,
             (select max(date)::text from zt_time_entries e where e.user_id = u.id) as last_entry
-       from zt_users u where u.org_id = $1 and u.deleted_at is null and u.active = false
-        and coalesce((u.employment->>'endDate')::date, u.updated_at::date) <= $2::date
-        and coalesce(u.email, '') not like 'geloescht-%'`,
+       from zt_users u where ${FORMER}`,
     [orgId, cutoffDate],
   );
   const count = async (sql: string) => (await db.query<{ n: number }>(sql, [orgId, cutoffDate])).rows[0]?.n ?? 0;
   return {
     cutoffDate,
     formerEmployees: former.map((f) => ({ id: f.id, name: f.name, email: f.email, endDate: f.end_date, entries: f.entries, files: f.files, lastEntry: f.last_entry })),
-    oldEntries: await count(`select count(*)::int as n from zt_time_entries where org_id = $1 and date <= $2::date`),
-    oldAbsences: await count(`select count(*)::int as n from zt_absences where org_id = $1 and date_to <= $2::date`),
-    oldAudit: await count(`select count(*)::int as n from zt_audit_log where org_id = $1 and at <= ($2::date + interval '1 day')`),
-    oldDocuments: await count(`select count(*)::int as n from zt_documents where org_id = $1 and month <= $2::date`),
+    oldEntries: await count(`select count(*)::int as n from zt_time_entries where org_id = $1 and date <= $2::date and ${FREE}`),
+    oldAbsences: await count(`select count(*)::int as n from zt_absences where org_id = $1 and date_to <= $2::date and ${FREE}`),
+    oldAudit: await count(`select count(*)::int as n from zt_audit_log l where org_id = $1 and at <= ($2::date + interval '1 day') and ${FREE_LOG}`),
+    oldDocuments: await count(`select count(*)::int as n from zt_documents where org_id = $1 and month <= $2::date and ${FREE}`),
+    held: (await db.query<{ id: string; name: string; reason: string }>(`select id, name, retention_hold as reason from zt_users where org_id = $1 and deleted_at is null and retention_hold is not null order by name, id`, [orgId])).rows,
   };
 }
 
@@ -113,7 +144,7 @@ export async function retentionPreview(db: DbClient, orgId: string): Promise<Ret
  */
 async function keepBalances(db: DbClient, orgId: string, cutoffDate: string): Promise<void> {
   const { rows: users } = await db.query<UserRow>(
-    `select u.* from zt_users u where u.org_id = $1 and u.deleted_at is null and (
+    `select u.* from zt_users u where u.org_id = $1 and u.deleted_at is null and u.retention_hold is null and (
        exists (select 1 from zt_periods p where p.user_id = u.id and make_date(p.year, p.month, 1) <= $2::date)
        or exists (select 1 from zt_time_entries e where e.user_id = u.id and e.date <= $2::date)
        or exists (select 1 from zt_absences a where a.user_id = u.id and a.date_to <= $2::date)
@@ -135,7 +166,7 @@ async function keepBalances(db: DbClient, orgId: string, cutoffDate: string): Pr
     if (v.carryOver === null || (hired && hired >= first)) continue; // no account, one that starts later, or one that already starts here
     await db.query(`insert into zt_vacation_bookings (org_id, user_id, kind, date, days, note) values ($1,$2,'start',$3,$4,'Übertrag aus gelöschten Jahren')`, [orgId, userId, first, v.available - v.corrections]);
   }
-  await db.query(`delete from zt_vacation_bookings where org_id = $1 and date < $2::date`, [orgId, first]);
+  await db.query(`delete from zt_vacation_bookings where org_id = $1 and date < $2::date and ${FREE}`, [orgId, first]);
 }
 
 type Counter = (sql: string, params: unknown[]) => Promise<number>;
@@ -254,6 +285,7 @@ export interface RetentionResult extends PurgeCounts {
 /** Löschlauf: Buchungen/Abwesenheiten/Protokoll vor dem Stichtag löschen; ausgeschiedene Mitarbeiter anonymisieren und ihre Unterlagen löschen. Alles oder nichts. */
 export async function runRetention(db: Db, orgId: string, actor: AuditActor): Promise<RetentionResult> {
   return db.tx(async (c) => {
+    await lockRetention(c, orgId);
     const { cutoffDate, formerEmployees } = await retentionPreview(c, orgId);
     const del = deleter(c);
     const result: RetentionResult = {
@@ -276,14 +308,14 @@ export async function runRetention(db: Db, orgId: string, actor: AuditActor): Pr
       await c.query(`update zt_users set name = 'Ehemalige:r Mitarbeiter:in', email = 'geloescht-' || substr(md5(id::text), 1, 12) || '@anonym.invalid', personnel_no = null, employment = '{}'::jsonb, manager_id = null, department_id = null, invited_at = null, last_login_at = null, consent_at = null, lang = null, updated_at = now(), deleted_at = now() where id = $1`, [f.id]);
       result.anonymized++;
     }
-    result.deletedEntries = await del(`delete from zt_time_entries where org_id = $1 and date <= $2::date`, [orgId, cutoffDate]);
-    result.deletedAbsences = await del(`delete from zt_absences where org_id = $1 and date_to <= $2::date`, [orgId, cutoffDate]);
-    result.deletedAudit = await del(`delete from zt_audit_log where org_id = $1 and at <= ($2::date + interval '1 day')`, [orgId, cutoffDate]);
-    result.deletedFiles += await del(`delete from zt_documents where org_id = $1 and month <= $2::date`, [orgId, cutoffDate]);
-    await c.query(`delete from zt_periods where org_id = $1 and make_date(year, month, 1) <= $2::date`, [orgId, cutoffDate]);
-    await c.query(`delete from zt_payroll_reports where org_id = $1 and make_date(year, month, 1) <= $2::date`, [orgId, cutoffDate]);
-    await c.query(`delete from zt_corrections where org_id = $1 and date_to <= $2::date`, [orgId, cutoffDate]);
-    await c.query(`delete from zt_shifts where org_id = $1 and date <= $2::date`, [orgId, cutoffDate]);
+    result.deletedEntries = await del(`delete from zt_time_entries where org_id = $1 and date <= $2::date and ${FREE}`, [orgId, cutoffDate]);
+    result.deletedAbsences = await del(`delete from zt_absences where org_id = $1 and date_to <= $2::date and ${FREE}`, [orgId, cutoffDate]);
+    result.deletedAudit = await del(`delete from zt_audit_log l where org_id = $1 and at <= ($2::date + interval '1 day') and ${FREE_LOG}`, [orgId, cutoffDate]);
+    result.deletedFiles += await del(`delete from zt_documents where org_id = $1 and month <= $2::date and ${FREE}`, [orgId, cutoffDate]);
+    await c.query(`delete from zt_periods where org_id = $1 and make_date(year, month, 1) <= $2::date and ${FREE}`, [orgId, cutoffDate]);
+    await c.query(`delete from zt_payroll_reports where org_id = $1 and make_date(year, month, 1) <= $2::date and ${FREE}`, [orgId, cutoffDate]);
+    await c.query(`delete from zt_corrections where org_id = $1 and date_to <= $2::date and ${FREE}`, [orgId, cutoffDate]);
+    await c.query(`delete from zt_shifts where org_id = $1 and date <= $2::date and ${FREE}`, [orgId, cutoffDate]);
     await audit(c, actor, orgId, 'retention.run', 'org', orgId, null, result);
     return result;
   });

@@ -2,10 +2,11 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { addOrg, addUser, call, count, openTestDb, signIn } from '../support/app';
 import type { Db } from '@/db/client';
 import { GET as preview, POST as run } from '@/app/api/admin/retention/route';
+import { POST as hold } from '@/app/api/admin/retention/hold/route';
 import { GET as getFile } from '@/app/api/files/[id]/route';
 import { GET as apiV1 } from '@/app/api/v1/[...path]/route';
 import { createApiKey } from '@/lib/apikeys';
-import { runHousekeeping } from '@/lib/maintenance';
+import { retentionDue, runHousekeeping } from '@/lib/maintenance';
 
 let db: Db;
 let n = 0;
@@ -112,6 +113,57 @@ describe('retention run', () => {
       expect(await count(db, `zt_time_entries where user_id = $1 and note = 'Arzttermin'`, [p.id])).toBe(1);
     }
     expect(await count(db, `zt_audit_log where org_id = $1 and entity = 'user' and after->>'name' = 'Anna Aktiv'`, [org])).toBe(1);
+  });
+
+  it('leaves everything of a person with a hold alone until it is lifted', async () => {
+    const held = await person('petra.prozess@firma.at', 'Petra Prozess', { endDate: `${OLD}-06-30` });
+    const other = await person('otto.ohne@firma.at', 'Otto Ohne', { endDate: `${OLD}-06-30` });
+    for (const p of [held, other]) {
+      await db.query(`insert into zt_documents (org_id, user_id, kind, title, month, size_bytes, content, fingerprint) values ($1,$2,'payslip','Lohnzettel',$3,3,'\\x010203','y')`, [org, p.id, `${OLD}-03-01`]);
+      await db.query(`insert into zt_vacation_bookings (org_id, user_id, kind, date, days, note) values ($1,$2,'start',$3,5,'Stand')`, [org, p.id, `${OLD}-01-01`]);
+      await db.query(`insert into zt_payroll_reports (org_id, user_id, year, month, figures) values ($1,$2,$3,3,'{}')`, [org, p.id, OLD]);
+      await db.query(`insert into zt_corrections (org_id, user_id, action, date_from, date_to, reason) values ($1,$2,'entry_create',$3,$3,'vergessen')`, [org, p.id, `${OLD}-03-02`]);
+    }
+    await db.query(`update zt_audit_log set at = '${OLD}-05-05' where org_id = $1`, [org]);
+    const TABLES = [...PERSONAL_TABLES, 'zt_time_entries', 'zt_absences', 'zt_shifts', 'zt_periods', 'zt_vacation_bookings', 'zt_payroll_reports', 'zt_corrections'];
+    const state = async (id: string) => {
+      const out: Record<string, unknown> = { user: (await db.query(`select * from zt_users where id = $1`, [id])).rows };
+      for (const t of TABLES) out[t] = (await db.query(`select * from ${t} where user_id = $1 order by 1, 2`, [id])).rows;
+      out.log = (await db.query(`select * from zt_audit_log where org_id = $1 and at < '${YEAR - 1}-01-01' and (actor_id = $2::uuid or entity_id = $2::text or before->>'user_id' = $2::text) order by id`, [org, id])).rows;
+      return out;
+    };
+    expect((await call(hold, { json: { userId: held.id, reason: 'GZ 12 Cga 3/26' } })).status).toBe(200);
+    const before = await state(held.id);
+    expect((before.log as unknown[]).length).toBeGreaterThan(3);
+    expect(await retentionDue(db, org)).toBe(`${YEAR - 8}-12-31`);
+    const p1 = (await call(preview, { method: 'GET' })).body;
+    expect(p1).toMatchObject({ oldEntries: 1, oldAbsences: 1, oldDocuments: 1, held: [{ id: held.id, name: 'Petra Prozess', reason: 'GZ 12 Cga 3/26' }] });
+    expect(p1.formerEmployees.map((f: { id: string }) => f.id)).toEqual([other.id]);
+
+    expect((await call(run)).body).toMatchObject({ anonymized: 1, deletedEntries: 1, deletedAbsences: 1, deletedAudit: p1.oldAudit });
+    expect(await state(held.id)).toEqual(before);
+    for (const t of ['zt_time_entries', 'zt_absences', 'zt_shifts', 'zt_periods']) expect(await count(db, `${t} where user_id = $1`, [other.id]), t).toBe(1);
+    for (const t of ['zt_documents', 'zt_vacation_bookings', 'zt_payroll_reports', 'zt_corrections']) expect(await count(db, `${t} where user_id = $1`, [other.id]), t).toBe(0);
+    expect(await retentionDue(db, org)).toBeNull();
+
+    expect((await call(hold, { json: { userId: held.id, reason: null } })).status).toBe(200);
+    expect(await retentionDue(db, org)).toBe(`${YEAR - 8}-12-31`);
+    expect((await call(run)).body).toMatchObject({ anonymized: 1, deletedEntries: 1 });
+    await expectNothingPersonalLeft(held.id, ['Petra', 'petra', '12 Cga']);
+    expect((await db.query(`select action from zt_audit_log where org_id = $1 and action in ('user.hold','user.release') order by id`, [org])).rows).toEqual([{ action: 'user.hold' }, { action: 'user.release' }]);
+  });
+
+  it('a hold needs a reason and an admin, and stays in the company', async () => {
+    const p = await person('petra.prozess@firma.at', 'Petra Prozess', { endDate: `${YEAR - 1}-06-30` });
+    expect(await retentionDue(db, org)).toBe(`${YEAR - 8}-12-31`);
+    expect((await call(hold, { json: { userId: p.id, reason: '  ' } })).status).toBe(400);
+    await signIn(db, await addUser(db, org, `leitung${n}@firma.at`, { role: 'manager', name: 'Leitung' }));
+    expect((await call(hold, { json: { userId: p.id, reason: 'Klage' } })).status).toBe(401);
+    const strange = await addOrg(db, `andere${n}`);
+    await signIn(db, await addUser(db, strange, `chef${n}@andere.at`, { role: 'owner', name: 'Andere' }));
+    expect((await call(hold, { json: { userId: p.id, reason: 'Klage' } })).status).toBe(404);
+    expect(await retentionDue(db, strange)).toBeNull();
+    expect(await count(db, `zt_users where retention_hold is not null and org_id = $1`, [org])).toBe(0);
   });
 
   it('is all or nothing', async () => {

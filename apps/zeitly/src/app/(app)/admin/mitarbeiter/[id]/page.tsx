@@ -20,6 +20,7 @@ import { AbsenceForm } from '@/app/(app)/app/abwesenheiten/AbsenceForm';
 import { AbsenceTable } from '@/app/(app)/app/abwesenheiten/AbsenceTable';
 import { OnboardingPanel } from './OnboardingPanel';
 import { ReviewButton } from './ReviewButton';
+import { RetentionHold } from './RetentionHold';
 import { VacationAccount } from './VacationAccount';
 import { correctionView, listCorrections } from '@/lib/correction-store';
 import { removalOf } from '@/lib/corrections';
@@ -132,6 +133,9 @@ export default async function EmployeeDetail({ params, searchParams }: { params:
             <a className="btn-secondary btn-sm" href={`/api/export/person?userId=${user.id}`}>
               ZIP herunterladen
             </a>
+          </Card>
+          <Card title="Löschsperre">
+            <RetentionHold userId={user.id} name={user.name} reason={user.retention_hold ?? null} />
           </Card>
         </div>
       ) : (
