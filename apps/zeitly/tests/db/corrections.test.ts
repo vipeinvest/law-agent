@@ -242,7 +242,7 @@ describe('months around the change', () => {
     const live = await evaluateMonth(b.db, await b.org(), await b.user(lukas), 2026, 11, 0, null);
     const nov = await month(11);
     expect(live.overtimeMinutes).toBeGreaterThan(0);
-    expect([nov.period!.status, nov.summary.overtimeMinutes, nov.changedAfterSubmission]).toEqual(['approved', live.overtimeMinutes, true]);
+    expect([nov.period!.status, nov.summary.overtimeMinutes, nov.changedAfterSubmission, nov.recalculatedAfterSubmission]).toEqual(['approved', live.overtimeMinutes, false, true]);
     expect((await open()).months.find((m) => m.month === 11)!.rows).toMatchObject([{ code: '1000' }, { code: '1100', before: 0, after: live.overtimeMinutes / 60 }]);
     expect((await open()).waiting).toEqual([]);
     // another day in the middle of the month leaves November alone

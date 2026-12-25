@@ -8,7 +8,7 @@ import { balanceOf } from '@/domain/workday';
 import { submittedLabel } from '@/lib/export/common';
 import { getTimer, isLockedStatus } from '@/lib/repo';
 import { toISODate } from '@/domain/time';
-import { ABSENCE_LABELS, fmtH, fmtMonth, PERIOD_LABELS } from '@/lib/format';
+import { ABSENCE_LABELS, fmtDateTime, fmtH, fmtMonth, PERIOD_LABELS } from '@/lib/format';
 import { Badge, Card, PageHeader, SeverityBadge, Stat } from '@/components/ui';
 import { CorrectionList } from '@/components/CorrectionList';
 import { DayList } from '@/components/DayList';
@@ -18,8 +18,11 @@ import { planForDays } from '@/lib/roster';
 import { missingRuns } from '@/domain/open-points';
 import { missingOf, openRequests } from '@/lib/open-points';
 import { closedFor } from '@/lib/locks';
+import { trialOf } from '@/lib/trial';
 import { OpenDays } from './OpenDays';
 import { SubmitMonth } from './SubmitMonth';
+import { ConfirmMonth } from './ConfirmMonth';
+import { countersignedAt, needsCountersign } from '@/lib/countersign';
 import { orgPlaces, placeToday } from '@/lib/places';
 import { PlacesProvider } from '@/components/places';
 
@@ -41,6 +44,7 @@ export default async function MonthPage({ searchParams }: { searchParams: { m?: 
   const locked = isLockedStatus(period?.status);
   const closed = closedFor(s, period?.status);
   const monthOver = today > summary.to;
+  const signed = countersignedAt(period);
   const status = period?.status ?? 'open';
   const nonInfo = summary.violations.filter((v) => v.severity !== 'info');
   const isCurrent = today >= summary.from && today <= summary.to;
@@ -139,6 +143,20 @@ export default async function MonthPage({ searchParams }: { searchParams: { m?: 
           )}
         </Card>
       </div>
+
+      {signed && (
+        <p className="card p-4 mb-4 text-sm" role="status">
+          Du hast die Zeiten dieses Monats am {fmtDateTime(signed, tz)} bestätigt.
+        </p>
+      )}
+      {needsCountersign(evaluated) && !trialOf(s.org)?.over && !corrections.some((c) => c.status === 'open') && (
+        <ConfirmMonth
+          year={year}
+          month={month}
+          approvedAt={period!.approved_at!}
+          why={period!.countersigned_at ? 'Seit deiner letzten Bestätigung wurde der Monat geöffnet und neu freigegeben.' : evaluated.submission?.by !== 'employee' ? `${evaluated.approverName ?? 'Dein Betrieb'} hat diesen Monat freigegeben, ohne dass du diese Fassung bestätigt hast.` : evaluated.changedAfterSubmission ? 'Seit du diesen Monat eingereicht hast, wurden Buchungen oder Abwesenheiten geändert.' : 'Seit du diesen Monat eingereicht hast, wurden Soll oder Summen neu berechnet.'}
+        />
+      )}
 
       {(status === 'open' || status === 'reopened') && monthDue(evaluated) && (
         <SubmitMonth year={year} month={month} monthOver={monthOver} hasBlocking={summary.violations.some((v) => v.code === 'ENTRY_OPEN' || v.code === 'ENTRY_OVERLAP')} errorCount={summary.errorCount} missing={missing.length} />

@@ -1,3 +1,4 @@
+import { countersignedAt } from '@/lib/countersign';
 import { contractOn } from '@/domain/contract';
 import { toISODate } from '@/domain/time';
 import { getDb } from '@/db/client';
@@ -94,6 +95,7 @@ export const GET = handler(async (req, { params }) => {
         submittedBy: submission?.by ?? null,
         submittedByName: submission?.name ?? null,
         approvedAt: period?.approved_at ?? null,
+        countersignedAt: countersignedAt(period),
         hours: { target: hoursDecimal(summary.targetMinutes), worked: hoursDecimal(summary.workedMinutes), travel: hoursDecimal(summary.travelMinutes), oncall: hoursDecimal(summary.oncallMinutes), credit: hoursDecimal(summary.creditMinutes), normal: hoursDecimal(normal), mehrarbeit: hoursDecimal(summary.mehrarbeitMinutes), overtime: hoursDecimal(summary.overtimeMinutes), overtime50: hoursDecimal(summary.overtime50Minutes), overtime100: hoursDecimal(summary.overtime100Minutes), night: hoursDecimal(summary.nightMinutes), sunday: hoursDecimal(summary.sundayMinutes), holidayWork: hoursDecimal(summary.holidayMinutes), timeComp: hoursDecimal(summary.timeCompMinutes), balanceStart: hoursDecimal(summary.balanceStartMinutes), balanceCorrection: hoursDecimal(summary.balanceCorrectionMinutes ?? 0), balanceEnd: hoursDecimal(summary.balanceEndMinutes) },
         days: { worked: summary.workedDays, holiday: summary.holidayDays, remoteOnly: summary.remoteOnlyDays, oncall: summary.oncallDays, ...summary.absenceDays },
         byProject: Object.fromEntries(Object.entries(summary.byProject).map(([k, v]) => [k, hoursDecimal(v)])),

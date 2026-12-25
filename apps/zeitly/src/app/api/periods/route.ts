@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { getDb } from '@/db/client';
 import { apiSession, clientIp } from '@/lib/auth';
 import { fail, handler, json, parseBody, unauthorized } from '@/lib/api';
+import { countersign } from '@/lib/countersign';
 import { approvedSince } from '@/lib/firms';
 import { remindPerson } from '@/lib/open-points';
 import { markExported } from '@/lib/payroll-report';
@@ -34,6 +35,7 @@ const anySchema = z.union([
   z.object({ action: z.literal('export'), year: month.year, month: month.month, periods: approvals }),
   z.object({ action: z.literal('approve_clean'), items: z.array(z.object(month)).min(1).max(200) }),
   z.object({ action: z.literal('remind'), ...month }),
+  z.object({ action: z.literal('countersign'), year: month.year, month: month.month, approvedAt: z.string().datetime() }),
   schema,
 ]);
 
@@ -52,6 +54,9 @@ export const POST = handler(async (req) => {
       return json({ results: await approveClean(db, s, actor, b.items) });
     case 'remind':
       await remindPerson(db, s, actor, b.userId, b.year, b.month);
+      return json({ ok: true });
+    case 'countersign':
+      await countersign(db, s, actor, b.year, b.month, b.approvedAt);
       return json({ ok: true });
     case 'reopen':
       return json({ period: await reopenPeriod(db, s, actor, b.userId ?? s.user.id, b.year, b.month, b.reason ?? '', b.terms) });

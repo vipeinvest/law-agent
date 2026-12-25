@@ -24,7 +24,7 @@ export const GET = handler(async (req) => {
   const [booked, absences, periods, logins, auditRows, vacation, corrections, availability, offers] = await Promise.all([
     db.query<Pick<EntryRow, 'breaks' | 'break_minutes' | 'start_at' | 'end_at'>>(`select date, start_at, end_at, break_minutes, breaks, duration_minutes, type, location, project_id, note, source, status, created_at, updated_at from zt_time_entries where org_id = $2 and user_id = $1 and deleted_at is null order by date, start_at`, [s.user.id, s.org.id]),
     db.query(`select date_from, date_to, type, half_day, note, covered, status, created_at, decided_at from zt_absences where org_id = $2 and user_id = $1 and deleted_at is null order by date_from`, [s.user.id, s.org.id]),
-    db.query(`select year, month, status, submitted_at, approved_at, balance_start, balance_end, employee_note from zt_periods where org_id = $2 and user_id = $1 order by year, month`, [s.user.id, s.org.id]),
+    db.query(`select year, month, status, submitted_at, approved_at, case when countersigned_approval = approved_at then countersigned_at end as countersigned_at, balance_start, balance_end, employee_note from zt_periods where org_id = $2 and user_id = $1 order by year, month`, [s.user.id, s.org.id]),
     db.query(`select created_at, last_seen_at, ip, user_agent from zt_sessions where user_id = $1 order by created_at desc limit 100`, [s.user.id]),
     db.query(`select action, entity, entity_id, at, actor_email from zt_audit_log where org_id = $1 and (actor_id = $2 or (entity in ('time_entry','absence','period','user','vacation','correction','availability') and (after->>'user_id' = $2::text or before->>'user_id' = $2::text or entity_id = $2::text))) order by at desc limit 2000`, [s.org.id, s.user.id]),
     listVacationBookings(db, s.org.id, [s.user.id]),
@@ -52,8 +52,8 @@ export const GET = handler(async (req) => {
   wv.columns = ['Datum', 'Art', 'Tage', 'Grund'].map((h) => ({ header: h, width: 18 }));
   for (const v of vacation) wv.addRow([fmtDate(v.date), v.kind === 'start' ? 'Stand' : 'Korrektur', v.days, v.note ?? '']);
   const w3 = wb.addWorksheet('Monate');
-  w3.columns = ['Jahr', 'Monat', 'Status', 'Eingereicht', 'Freigegeben', 'Saldo Start min', 'Saldo Ende min'].map((h) => ({ header: h, width: 16 }));
-  for (const r of periods.rows as Record<string, unknown>[]) w3.addRow([r.year, r.month, r.status, r.submitted_at ?? '', r.approved_at ?? '', r.balance_start, r.balance_end]);
+  w3.columns = ['Jahr', 'Monat', 'Status', 'Eingereicht', 'Freigegeben', 'Gegengezeichnet', 'Saldo Start min', 'Saldo Ende min'].map((h) => ({ header: h, width: 16 }));
+  for (const r of periods.rows as Record<string, unknown>[]) w3.addRow([r.year, r.month, r.status, r.submitted_at ?? '', r.approved_at ?? '', r.countersigned_at ?? '', r.balance_start, r.balance_end]);
   const wk = wb.addWorksheet('Korrekturanträge');
   wk.columns = ['Beantragt', 'Änderung', 'Grund', 'Status', 'Entschieden', 'Antwort'].map((h) => ({ header: h, width: 24 }));
   for (const c of corrections) wk.addRow([c.created_at, correctionText(c), c.reason, CORRECTION_LABELS[c.status], c.decided_at ?? '', c.decision_note ?? '']);

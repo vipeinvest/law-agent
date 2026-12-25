@@ -31,6 +31,7 @@ Fairhours ist eine schlanke, mobile-first Web-App (PWA) für die gesetzeskonform
 - **Verfügbarkeit:** Mitarbeiter:innen tragen ein, wann sie nicht können oder gern arbeiten, jede Woche oder an bestimmten Tagen, ganz oder ab/bis zu einer Uhrzeit, ohne einen Grund zu nennen. Für Personen ohne Zugang trägt es die Führungskraft ein. Der Planer zeigt es in der Woche und weist vor dem Veröffentlichen auf Schichten hin, die dagegen geplant sind. Es ist ein Wunsch, keine Abwesenheit.
 - **Ersatz finden:** Meldet sich jemand krank, bekommt die Führungskraft eine Mail mit den unbesetzten Schichten; sie stehen auch auf der Teamseite. Zu jeder Schicht zeigt die App, wer im Team sie übernehmen kann: Wer abwesend ist, schon arbeitet oder damit Höchstarbeitszeit oder Ruhezeit verletzen würde, ist ausgeschlossen (mit Grund und Paragraph); Wünsche und offene Anträge sind nur Hinweise. Gereiht wird nach Wunsch, bekanntem Arbeitsort und freien Vertragsstunden. Die Führungskraft teilt direkt ein oder fragt mehrere zugleich per Mail und App; die erste Zusage gilt, der Plan ist sofort für alle Beteiligten aktuell. Nicht geprüft werden Kollektivvertrag, Jugend- und Mutterschutz sowie Qualifikationen.
 - **Personalkosten-Budget im Plan:** Kostensatz je Stunde pro Person (nur für Admin/Inhaber sichtbar) und ein Wochenbudget je Mandant. Der Planer zeigt schon beim Planen geplante Stunden, Kosten, Auslastung des Budgets (frei / knapp / über Budget) und markiert Abwesenheiten in der Woche; Schichten auf genehmigten Abwesenheiten erscheinen in der Vorabprüfung als Hinweis.
+- **Gegenzeichnung:** Wurde ein Monat ohne Bestätigung der Person freigegeben oder danach geändert, fragt die Startseite sie, ob die Zeiten stimmen. Sie bestätigt genau die freigegebene Fassung oder beantragt eine Korrektur. PDF, Kontrollmappe und API nennen den Zeitpunkt; nach einer neuen Freigabe wird neu gefragt.
 - **Abteilungen und Personalkosten Plan gegen Ist:** Unter „Kosten“ (nur Admin/Inhaber) teilt man das Team in Abteilungen mit eigenem Wochenbudget und Kostenstelle. Die Seite zeigt je Woche oder Monat, wo jede Abteilung voraussichtlich landet (bis gestern gebuchte Stunden, ab heute der Plan), wie das zum Budget steht und um wie viel Euro das Ist vom Plan abweicht, je Person aufklappbar und als CSV. Personen ohne Kostensatz und geplante Stunden ohne Buchung werden genannt. Im Dienstplan lässt sich eine Abteilung allein ansehen (auch für Führungskräfte, ohne Beträge); bei der Suche nach Ersatz kommt die eigene Abteilung zuerst. Gerechnet wird mit den heutigen Sätzen und Abteilungen, ohne Zuschläge.
 - **Agentische Prüfung Arbeitsrecht:** deterministischer Monats-Prüfbericht je Person (Soll/Ist/Saldo, Zuschlagsbuckets, Verstöße mit Paragraph, Empfehlung) plus optionale KI-Einordnung in Klartext für die Übergabe an die Lohnverrechnung.
 - **Schnittstelle LV/BH:** REST-API v1 (read-only, Bearer-Schlüssel mit Scopes, je Mandant unter Einstellungen) für Lohnsoftware/Steuerberatung: Mitarbeiter, Personalstammdaten, Buchungen, Abwesenheiten, Dienstplan, Monatswerte – siehe `ops/API.md`.
@@ -42,9 +43,8 @@ Fairhours ist eine schlanke, mobile-first Web-App (PWA) für die gesetzeskonform
 
 Noch nicht gebaut, in dieser Reihenfolge sinnvoll:
 
-1. Monatsnachweis digital gegenzeichnen (Mitarbeiter:in und Führungskraft) statt nur einreichen/freigeben.
-2. Team-Mitteilungen und Dokumentenablage (z. B. Lohnzettel aus der Lohnverrechnung).
-3. Mehrsprachigkeit und Länder-Regelpakete (derzeit Deutsch und österreichisches Arbeitszeitrecht).
+1. Team-Mitteilungen und Dokumentenablage (z. B. Lohnzettel aus der Lohnverrechnung).
+2. Mehrsprachigkeit und Länder-Regelpakete (derzeit Deutsch und österreichisches Arbeitszeitrecht).
 
 Bewusst nicht geplant: eine eigene Lohnverrechnung – dafür gibt es die Schnittstelle zu Lohnsoftware und Steuerberatung.
 

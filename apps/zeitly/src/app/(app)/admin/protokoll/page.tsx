@@ -23,6 +23,7 @@ const ACTION_LABELS: Record<string, string> = {
   'absence.delete': 'Abwesenheit entfernt',
   'period.submit': 'Monat eingereicht',
   'period.approve': 'Monat freigegeben',
+  'period.countersign': 'Monat gegengezeichnet',
   'period.reopen': 'Monat wieder geöffnet',
   'period.export': 'Monat exportiert',
   'correction.request': 'Korrektur beantragt',

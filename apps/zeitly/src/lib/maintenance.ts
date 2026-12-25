@@ -144,7 +144,7 @@ interface PurgeCounts {
 
 const ANONYMOUS = `email like 'geloescht-%@anonym.invalid'`;
 /** Free text in log entries */
-const TEXT_KEYS = `'{note,employee_note,submitted_ip,snapshot,reason}'::text[]`;
+const TEXT_KEYS = `'{note,employee_note,submitted_ip,countersigned_ip,snapshot,reason}'::text[]`;
 
 /** Names and e-mail addresses of the person, earlier ones included as far as the log still has them. */
 async function knownValues(c: DbClient, p: Person): Promise<{ emails: string[]; names: string[] }> {
@@ -182,7 +182,7 @@ async function purgePerson(c: DbClient, p: Person): Promise<PurgeCounts> {
   await c.query(`update zt_time_entries set note = null where user_id = $1 and note is not null`, [p.id]);
   await c.query(`update zt_absences set note = null where user_id = $1 and note is not null`, [p.id]);
   await c.query(`update zt_shifts set note = null, published = published - 'note' where user_id = $1 and (note is not null or published is not null)`, [p.id]);
-  await c.query(`update zt_periods set employee_note = null, submitted_ip = null where user_id = $1`, [p.id]);
+  await c.query(`update zt_periods set employee_note = null, submitted_ip = null, countersigned_ip = null where user_id = $1`, [p.id]);
   const { rows } = await c.query<{ id: string; snapshot: unknown }>(`select id, snapshot from zt_periods where user_id = $1 and snapshot is not null`, [p.id]);
   for (const r of rows) await c.query(`update zt_periods set snapshot = $2::jsonb where id = $1`, [r.id, JSON.stringify(anonymizeSnapshot(r.snapshot, [...names, ...emails, p.personnel_no ?? '']))]);
   // audit log: the action and its time stay, the person does not
@@ -219,7 +219,7 @@ async function cleanAnonymised(db: Db): Promise<number> {
       where ${ANONYMOUS} and deleted_at is not null
         and (${['zt_files', 'zt_employee_profiles', 'zt_onboarding', 'zt_sessions', 'zt_timers'].map((t) => has(t)).join(' or ')}
           or ${['zt_time_entries', 'zt_absences', 'zt_shifts'].map((t) => has(t, 'note is not null')).join(' or ')}
-          or ${has('zt_periods', '(employee_note is not null or submitted_ip is not null)')}
+          or ${has('zt_periods', '(employee_note is not null or submitted_ip is not null or countersigned_ip is not null)')}
           or exists (select 1 from zt_audit_log a where a.org_id = u.org_id and (
                (a.entity in ('user','profile') and a.entity_id = u.id::text and (a.before is not null or a.after is not null or (a.action = 'login.failed' and coalesce(a.actor_email, a.ip) is not null)))
             or (a.actor_id = u.id and coalesce(a.actor_email, a.ip) is not null)

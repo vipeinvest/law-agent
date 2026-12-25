@@ -142,7 +142,8 @@ export function recordsFingerprint(entries: TimeEntry[], absences: Absence[], fr
 
 /**
  * What changed between the submission and now: the records themselves (bookings, absences), or only what is
- * calculated from them because contract, roster or rules are different.
+ * calculated from them because contract, roster or rules are different, or the week that began in the month before.
+ * The balance brought forward is left out: it is no record of this month.
  */
 export function changesSince(stored: Record<string, unknown>, current: PeriodSummary, fingerprint: string): { records: boolean; figures: boolean } {
   const days = Array.isArray(stored.days) ? (stored.days as CompactDay[]) : [];
@@ -153,7 +154,9 @@ export function changesSince(stored: Record<string, unknown>, current: PeriodSum
   const target = pairs.some((p) => p[0].absence !== 'unpaid' && p[1]?.absence !== 'unpaid' && differs(['target', 'holiday'])(p));
   if (typeof stored.records === 'string') {
     const records = stored.records !== fingerprint;
-    return { records, figures: target || (!records && (pairs.some(differs(Object.keys(days[0] ?? {}) as Array<keyof CompactDay>)) || !sameNumbers(stored.byProject as Record<string, number> | undefined, current.byProject))) };
+    // hours of a week belong to it as a whole: the end of the month before can turn hours of this one into overtime
+    const overtime = (['overtimeMinutes', 'overtime50Minutes', 'overtime100Minutes', 'mehrarbeitMinutes'] as const).some((k) => typeof stored[k] === 'number' && stored[k] !== current[k]);
+    return { records, figures: target || (!records && (overtime || pairs.some(differs(Object.keys(days[0] ?? {}) as Array<keyof CompactDay>)) || !sameNumbers(stored.byProject as Record<string, number> | undefined, current.byProject))) };
   }
   // submitted before fingerprints existed: only the figures per day are known
   const sameTarget = pairs.filter((p) => !differs(['target', 'holiday'])(p));

@@ -1,3 +1,4 @@
+import { monthsToConfirm } from '@/lib/countersign';
 import Link from 'next/link';
 import { missingOf, openRequests } from '@/lib/open-points';
 import { redirect } from 'next/navigation';
@@ -64,6 +65,7 @@ export default async function HomePage({ searchParams }: { searchParams: { schic
   const firstAdoptable = todayPlan.find((p) => p.adoptable); // its button takes over every shift that is over
   const nextPlanDate = Object.keys(plan).filter((d) => d > today).sort()[0];
   const offers = await offersFor(db, s, searchParams.schicht);
+  const toConfirm = await monthsToConfirm(db, s);
   const openPast = Object.entries(plan).filter(([d, day]) => d < today && day.some((p) => p.adoptable)).length;
 
   return (
@@ -121,7 +123,7 @@ export default async function HomePage({ searchParams }: { searchParams: { schic
         <Stat label="Urlaub offen" value={fmtDays(vacation.left)} hint={vacation.requested > 0 ? `${fmtDays(vacation.requested)} beantragt, schon abgezogen` : `${ofDays(vacation.available)} ${year}`} />
       </div>
 
-      {(todaysViolations.length > 0 || monthErrors.length > 0 || lastMonthOpen || missing.length > 0) && (
+      {(todaysViolations.length > 0 || monthErrors.length > 0 || lastMonthOpen || missing.length > 0 || toConfirm.length > 0) && (
         <Card title="Zu erledigen">
           <ul className="space-y-2 text-sm">
             {lastMonthOpen ? (
@@ -134,6 +136,17 @@ export default async function HomePage({ searchParams }: { searchParams: { schic
                 </Link>
               </li>
             ) : null}
+            {toConfirm.slice(0, 2).map((m) => (
+              <li key={`${m.year}-${m.month}`} className="flex items-center justify-between gap-3">
+                <span>
+                  <strong>{fmtMonth(m.year, m.month)}</strong> ist freigegeben. Bitte prüfe, ob die Zeiten stimmen.
+                </span>
+                <Link href={`/app/monat?m=${m.year}-${String(m.month).padStart(2, '0')}`} className="btn-secondary btn-sm shrink-0">
+                  Prüfen & bestätigen
+                </Link>
+              </li>
+            ))}
+            {toConfirm.length > 2 && <li className="text-muted">Danach {toConfirm.length === 3 ? 'wartet noch 1 früherer Monat' : `warten noch ${toConfirm.length - 2} frühere Monate`}.</li>}
             {missing.length > 0 && (
               <li className="flex items-center justify-between gap-3">
                 <span>

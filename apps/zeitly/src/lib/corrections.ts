@@ -189,10 +189,11 @@ export async function applyCorrection(db: DbClient, s: Session, actor: AuditActo
     const weekBefore = await week();
     const afterClose = (await Promise.all(ranges.map((r) => listPeriodsBetween(c, s.org.id, user.id, r.from, r.to)))).flat().some((p) => isLockedStatus(p.status));
     const reason = `Antrag${row.requester_name ? ` von ${row.requester_name}` : ''}: ${row.reason}`.slice(0, 500);
-    const opened: Array<{ p: PeriodRow; recalculated: boolean; newTerms: boolean }> = [];
-    const open = async (p: PeriodRow) => {
+    const opened: Array<{ p: PeriodRow; changed: boolean; recalculated: boolean; newTerms: boolean }> = [];
+    // `weekOnly`: the records of the month stay, only its overtime moves
+    const open = async (p: PeriodRow, weekOnly = false) => {
       const snap = (await ensureSnapshot(c, s.org, user, p.id))!;
-      opened.push({ p, recalculated: !!snap.recalculatedAfterSubmission, newTerms: !termsOf(snap) });
+      opened.push({ p, changed: !weekOnly || snap.changedAfterSubmission, recalculated: weekOnly || !!snap.recalculatedAfterSubmission, newTerms: !termsOf(snap) });
       await reopenPeriod(c, s, actor, user.id, p.year, p.month, reason);
       if (p.submitted_at) await c.query(`update zt_periods set submitted_at = $2, submitted_ip = $3, submitted_by = $4 where id = $1`, [p.id, p.submitted_at, p.submitted_ip, p.submitted_by]);
     };
@@ -201,12 +202,12 @@ export async function applyCorrection(db: DbClient, s: Session, actor: AuditActo
     const weekAfter = await week();
     const moved = nearby.filter((_, i) => weekBefore[i] !== weekAfter[i]).map((n) => n.period);
     assertMayOpen(s, moved);
-    for (const p of moved) await open(p);
+    for (const p of moved) await open(p, true);
     await decide(c, s, id, 'applied', null);
     await c.query(`update zt_corrections set after_close = $2 where id = $1`, [id, afterClose]);
     await audit(c, actor, s.org.id, 'correction.apply', 'correction', id, null, { user_id: user.id, date: row.date_from, what: correctionText(row) });
     opened.sort((a, b) => a.p.year * 12 + a.p.month - (b.p.year * 12 + b.p.month));
-    for (const { p, recalculated } of opened) await approvePeriod(c, s, actor, user.id, p.year, p.month, { correction: { changed: true, recalculated } });
+    for (const { p, changed, recalculated } of opened) await approvePeriod(c, s, actor, user.id, p.year, p.month, { correction: { changed, recalculated } });
     const after = await figures();
     // also a month that was corrected before and waits for the next export: payroll still has the first figures
     const { rows: reports } = await c.query<{ year: number; month: number }>(`select distinct year, month from zt_payroll_reports where org_id = $1 and user_id = $2`, [s.org.id, user.id]);

@@ -3,6 +3,7 @@ import { getDb } from '@/db/client';
 import { requireSession, hasRole } from '@/lib/auth';
 import { isLockedStatus, listOrgAbsences, listProjects, periodCols, visibleUsers, type AbsenceRow, type PeriodRow } from '@/lib/repo';
 import { absenceLength, vacationYear } from '@/lib/vacation';
+import { canCountersign, countersignedAt, unconfirmed } from '@/lib/countersign';
 import { evaluateOrgMonth, submittedLabel } from '@/lib/export/common';
 import { listBackfillDifferences } from '@/lib/period-backfill';
 import type { SnapshotDifference } from '@/lib/snapshot';
@@ -62,7 +63,7 @@ export default async function ApprovalsPage() {
   const notSubmitted = prev.employees.filter((e) => !isLockedStatus(e.period?.status) && monthDue(e));
   const clean = submitted.filter((x) => !x.reasons.length && x.p.user_id !== s.user.id && !corrections.some(({ c }) => c.user_id === x.p.user_id && touches(c, x.e.summary.from, x.e.summary.to)) && !requests.some((r) => r.user_id === x.p.user_id && r.date_from <= x.e.summary.to && r.date_to >= x.e.summary.from));
   const olderOpen = await olderOpenMonths(db, s, users, py, pm);
-  const recent = await db.query<PeriodRow & { name: string }>(`select ${periodCols('p')}, u.name from zt_periods p join zt_users u on u.id = p.user_id where p.org_id = $1 and p.status in ('approved','exported') and p.user_id = any($2::uuid[]) order by p.approved_at desc nulls last limit 12`, [s.org.id, userIds]);
+  const recent = await db.query<PeriodRow & { name: string; unconfirmed: boolean }>(`select ${periodCols('p')}, u.name, ${unconfirmed('p')} as unconfirmed from zt_periods p join zt_users u on u.id = p.user_id where p.org_id = $1 and p.status in ('approved','exported') and p.user_id = any($2::uuid[]) order by p.approved_at desc nulls last limit 12`, [s.org.id, userIds]);
   const isAdmin = hasRole(s.user, 'admin');
   const older = isAdmin ? await listBackfillDifferences(db, s.org.id) : [];
 
@@ -227,6 +228,7 @@ export default async function ApprovalsPage() {
                   {p.name} · {fmtMonth(p.year, p.month)} <span className="text-muted">· Saldo {fmtH(p.balance_end, true)}</span>
                 </span>
                 <div className="flex flex-wrap items-center gap-2">
+                  {countersignedAt(p) ? <span className="text-xs text-muted">gegengezeichnet {fmtDate(toISODate(countersignedAt(p)!, tz))}</span> : p.unconfirmed && users.some((u) => u.id === p.user_id && canCountersign(u)) && <Badge tone="gray">Gegenzeichnung offen</Badge>}
                   <Badge tone="green">{p.status === 'exported' ? 'Exportiert' : 'Freigegeben'}</Badge>
                   {hasRole(s.user, 'admin') && <PeriodActions userId={p.user_id} year={p.year} month={p.month} canReopen status={p.status} />}
                 </div>

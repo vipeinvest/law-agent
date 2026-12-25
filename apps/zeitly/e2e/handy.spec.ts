@@ -1490,3 +1490,28 @@ test('departments: a budget for one, and the costs of the week against it', asyn
   await expect(row).toHaveCount(0);
   await ctx.close();
 });
+
+test('countersigning: a month approved without its person is confirmed on the phone', async ({ browser, page }) => {
+  const now = new Date();
+  const first = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1));
+  const [year, month] = [first.getUTCFullYear(), first.getUTCMonth() + 1];
+  const m = `${year}-${String(month).padStart(2, '0')}`;
+  const p = await createPerson(browser, 'Gerda Gegen', { startDate: `${m}-01`, trackingStart: `${m}-01` });
+  const owner = await ownerContext(browser);
+  const approved = await owner.request.post('/api/periods', { data: { action: 'approve', userId: p.id, year, month } });
+  expect(approved.status(), await approved.text()).toBe(200);
+  await page.setViewportSize({ width: 360, height: 740 });
+  await login(page, p.email);
+  await page.goto('/app');
+  await page.getByRole('link', { name: 'Prüfen & bestätigen' }).click();
+  await expect(page.getByTestId('confirm-month')).toContainText('ohne dass du diese Fassung bestätigt hast');
+  await page.getByRole('button', { name: 'Zeiten sind richtig' }).click();
+  await expect(page.getByText(/Du hast die Zeiten dieses Monats am .* bestätigt/)).toBeInViewport();
+  await expect(page.getByTestId('confirm-month')).toHaveCount(0);
+  await page.goto('/app');
+  await expect(page.getByRole('link', { name: 'Prüfen & bestätigen' })).toHaveCount(0);
+  const admin = await owner.newPage();
+  await admin.goto('/admin/freigaben');
+  await expect(admin.getByRole('listitem').filter({ hasText: 'Gerda Gegen' }).last()).toContainText('gegengezeichnet');
+  await owner.close();
+});

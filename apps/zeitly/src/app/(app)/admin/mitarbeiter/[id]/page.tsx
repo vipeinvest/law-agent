@@ -6,6 +6,7 @@ import { requireSession, sessionContext, hasRole } from '@/lib/auth';
 import { getTimer, getUser, isFrozenStatus, isLockedStatus, listAbsences, listUsers, visibleUsers } from '@/lib/repo';
 import { clockBlocksMonth } from '@/lib/periods';
 import { evaluateUserMonth, prevMonth } from '@/lib/period';
+import { canCountersign, countersignedAt, needsCountersign } from '@/lib/countersign';
 import { submittedLabel } from '@/lib/export/common';
 import { userEmployment } from '@/lib/org';
 import { toISODate } from '@/domain/time';
@@ -129,6 +130,7 @@ export default async function EmployeeDetail({ params, searchParams }: { params:
               </Link>
               <Badge tone={status === 'approved' || status === 'exported' ? 'green' : status === 'submitted' ? 'blue' : 'gray'}>{PERIOD_LABELS[status]}</Badge>
               {period?.submitted_at && <span className="text-xs text-muted">eingereicht {submittedLabel(evaluated)}</span>}
+              {countersignedAt(period) ? <span className="text-xs text-muted">gegengezeichnet {fmtDateTime(countersignedAt(period)!, tz)}</span> : needsCountersign(evaluated) && canCountersign(user) && <Badge tone="gray">Gegenzeichnung offen</Badge>}
             </div>
             <div className="flex items-center gap-2">
               <a className="btn-ghost btn-sm" href={`/api/export/journal?year=${year}&month=${month}&userId=${user.id}&inline=1`} target="_blank" rel="noreferrer">

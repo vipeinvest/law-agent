@@ -49,7 +49,7 @@ Dienstplan (SOLL): `date`, `start`, `end` (lokale Zeit `HH:MM`), `breakMinutes`,
 Monatswerte je Mitarbeiter:in – dieselben Personen und Zahlen wie im XLSX-Lohnexport, auch Ausgetretene und Personen, die erst später in die Lohnverrechnung gewechselt sind (sie fehlen in `/employees`). `travel`, `night`, `sunday` und `holidayWork` sind in `worked` enthalten (`travel` nur, wenn Reisezeit als Arbeitszeit zählt); `overtime100` sind Überstunden, die in der Nacht, am Sonntag oder am Feiertag liegen.
 ```json
 { "data": [ { "userId": "uuid", "personnelNo": "SF-003", "name": "Manuela Behr",
-  "status": "approved", "submittedAt": "…", "submittedBy": "employee", "submittedByName": "Manuela Behr", "approvedAt": "…",
+  "status": "approved", "submittedAt": "…", "submittedBy": "employee", "submittedByName": "Manuela Behr", "approvedAt": "…", "countersignedAt": null,
   "hours": { "target": 168, "worked": 171.5, "travel": 3, "oncall": 0, "credit": 8, "normal": 160, "mehrarbeit": 0,
              "overtime": 3.5, "overtime50": 3.5, "overtime100": 0, "night": 0, "sunday": 0, "holidayWork": 0,
              "timeComp": 0, "balanceStart": 2.25, "balanceCorrection": 0, "balanceEnd": 5.75 },
@@ -59,7 +59,7 @@ Monatswerte je Mitarbeiter:in – dieselben Personen und Zahlen wie im XLSX-Lohn
   "leaving": [],
   "meta": { "year": 2026, "month": 10, "unit": "decimal hours / days", "generatedAt": "…" } }
 ```
-`status` zeigt den Freigabestand des Monats (`open|submitted|approved|exported|reopened`); für die Abrechnung sollten nur `approved`/`exported` übernommen werden. `findings` listet AZG/ARG-Auffälligkeiten (Fehler/Warnungen), Zuschlagshöhen folgen dem Kollektivvertrag und werden in der Lohnsoftware bewertet.
+`status` zeigt den Freigabestand des Monats (`open|submitted|approved|exported|reopened`); für die Abrechnung sollten nur `approved`/`exported` übernommen werden. `findings` listet AZG/ARG-Auffälligkeiten (Fehler/Warnungen), Zuschlagshöhen folgen dem Kollektivvertrag und werden in der Lohnsoftware bewertet. `countersignedAt`: wann die Person genau diese freigegebene Fassung bestätigt hat; `null`, wenn sie nicht gefragt wurde (sie hat den Monat unverändert selbst eingereicht) oder noch nicht geantwortet hat.
 
 `leaving` listet alle, deren letzter Arbeitstag in diesem Monat liegt, auch Personen ohne Zeiterfassung: `userId`, `personnelNo`, `name`, `endDate`, `vacationDays` (offener Urlaub in Arbeitstagen nach § 10 UrlG, laufendes Jahr nach Kalendertagen), `vacationDaysOver` (über den Anteil hinaus verbraucht), `balance` (Zeitkonto in Stunden; `null` ohne Zeiterfassung und solange der letzte Tag nicht erreicht ist), `approved` (letzter Monat freigegeben) und `notes` (Hinweise als Text, bitte vor der Abrechnung lesen). Diese Werte kommen immer aus dem heutigen Stand.
 

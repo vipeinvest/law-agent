@@ -83,6 +83,10 @@ export interface PeriodRow {
   balance_end: number;
   summary: Record<string, unknown>;
   employee_note: string | null;
+  /** The employee's confirmation of an approved month and the approval it belongs to: read it with countersignedAt. */
+  countersigned_at: string | null;
+  countersigned_ip: string | null;
+  countersigned_approval: string | null;
 }
 
 /** Times of breaks that do not match the booking (changed by a version that did not know them yet) count as not known. */
@@ -271,7 +275,7 @@ export async function getTimer(db: DbClient, userId: string): Promise<TimerRow |
 }
 
 // ---------- periods ----------
-const PERIOD_FIELDS = ['id', 'org_id', 'user_id', 'year', 'month', 'status', 'submitted_at', 'submitted_ip', 'submitted_by', 'approved_by', 'approved_at', 'exported_at', 'balance_start', 'balance_end', 'summary', 'employee_note'];
+const PERIOD_FIELDS = ['id', 'org_id', 'user_id', 'year', 'month', 'status', 'submitted_at', 'submitted_ip', 'submitted_by', 'approved_by', 'approved_at', 'exported_at', 'balance_start', 'balance_end', 'summary', 'employee_note', 'countersigned_at', 'countersigned_ip', 'countersigned_approval'];
 /** Columns of PeriodRow. The snapshot is large and stays on the server; read it with getSnapshot (lib/snapshot). */
 export const PERIOD_COLS = PERIOD_FIELDS.join(', ');
 export const periodCols = (alias: string) => PERIOD_FIELDS.map((f) => `${alias}.${f}`).join(', ');

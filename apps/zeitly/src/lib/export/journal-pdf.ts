@@ -5,6 +5,7 @@ import { formatMinutes, toISODate } from '@/domain/time';
 import { absenceLabel, fmtBreaks, fmtDate, fmtDateTime, fmtMonth, placeLabel, TYPE_LABELS, WEEKDAYS_SHORT } from '../format';
 import { hexToRgb } from '../org';
 import type { EvaluatedPeriod } from '../period';
+import { countersignedAt } from '../countersign';
 import { submittedLabel } from './common';
 import { A4, clockTime, drawFooter, ensure, M, newPage, text, type Ctx } from './pdf-page';
 import { embedFonts, fit, printable, wrap } from './pdf-text';
@@ -277,13 +278,15 @@ export function confirmationLines(e: EvaluatedPeriod): string[] {
   if (submission?.by === 'employee') {
     out.push(`Elektronisch bestätigt durch ${submission.name ?? e.user.name} am ${fmtDateTime(period.submitted_at, tz)}${released ? `; ${released}` : ''}.`);
     if (e.changedAfterSubmission) out.push('Nach der Bestätigung geändert: Buchungen oder Abwesenheiten wurden seither korrigiert.');
-    if (e.recalculatedAfterSubmission) out.push('Soll, Gutschriften oder Summen seit der Bestätigung neu berechnet (Vertrag, Dienstplan oder Einstellungen geändert).');
+    if (e.recalculatedAfterSubmission) out.push('Soll, Gutschriften oder Summen seit der Bestätigung neu berechnet (Vertrag, Dienstplan, Einstellungen oder die Woche zum Nachbarmonat geändert).');
   } else if (submission) {
     out.push(`Eingereicht am ${submission.by === 'employer' ? `${fmtDateTime(period.submitted_at, tz)} durch ${submission.name ?? 'den Arbeitgeber'}` : `${fmtDateTime(period.submitted_at, tz)} (einreichende Person nicht aufgezeichnet)`}${released ? `; ${released}` : ''}.`);
   } else if (released) {
     out.push(`${released.charAt(0).toUpperCase()}${released.slice(1)}.`);
   }
-  if (released && submission?.by !== 'employee' && submission?.by !== 'unknown') out.push('Freigabe durch Arbeitgeber ohne Bestätigung der Arbeitnehmer:in.');
+  const signed = countersignedAt(period);
+  if (signed) out.push(`Freigegebene Fassung elektronisch bestätigt durch ${e.user.name} am ${fmtDateTime(signed, tz)}.`);
+  else if (released && period.approved_by !== period.user_id && submission?.by !== 'employee' && submission?.by !== 'unknown') out.push('Freigabe durch Arbeitgeber ohne Bestätigung der Arbeitnehmer:in.');
   if (e.differences.length) out.push('Summen und Saldo wie bei der Freigabe gespeichert; Buchungen und Vertragsdaten nachträglich ergänzt.');
   if (out.length) out.push('Änderungen sind im Protokoll nachvollziehbar.');
   return out;
