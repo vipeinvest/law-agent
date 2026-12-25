@@ -1166,6 +1166,23 @@ test.describe('shared tablet', () => {
     await owner.close();
   });
 
+  test('takes every digit from the moment it says that the PIN was wrong', async ({ browser }) => {
+    const name = `Rita Rasch ${++seq}`;
+    const { owner, ctx, page, pin } = await setUp(browser, name);
+    // types in the very moment the message appears, faster than any hand
+    await page.evaluate((digits) => {
+      new MutationObserver((_, o) => {
+        if (![...document.querySelectorAll('[role=alert]')].some((e) => e.textContent?.includes('PIN stimmt nicht'))) return;
+        o.disconnect();
+        for (const key of digits) window.dispatchEvent(new KeyboardEvent('keydown', { key }));
+      }).observe(document.body, { childList: true, subtree: true });
+    }, pin);
+    await enter(page, name, pin === '0258' ? '0259' : '0258');
+    await expect(page.getByTestId('tablet-status')).toHaveText('Du bist nicht eingestempelt.');
+    await ctx.close();
+    await owner.close();
+  });
+
   test('a language that loads slowly or not at all changes nothing for the next choice, and a new PIN keeps it', async ({ browser }) => {
     const name = `Emre Tablet ${++seq}`;
     const { owner, ctx, page, id, pin } = await setUp(browser, name);

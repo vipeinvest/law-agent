@@ -1,5 +1,5 @@
 'use client';
-import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import clsx from 'clsx';
 import { ArrowLeft, Coffee, Delete, Play, Square } from 'lucide-react';
 import { Spinner } from '@/components/ui';
@@ -360,30 +360,32 @@ function PinPad({ person, error, busy, onBack, onPin }: { person: Person; error?
   const t = useT();
   const [pin, setPin] = useState('');
   const [typed, setTyped] = useState(false); // the message stays until the next digit
-  const press = useCallback(
-    (key: string) => {
-      if (busy) return;
-      setTyped(true);
-      const next = key === 'back' ? pin.slice(0, -1) : (pin + key).slice(0, PIN_LENGTH);
-      setPin(next);
-      if (next.length < PIN_LENGTH || next === pin) return;
-      setTyped(false);
-      onPin(next);
-    },
-    [busy, pin, onPin],
-  );
-  useEffect(() => {
-    if (error) setPin('');
-  }, [error, busy]);
+  // digits can come faster than the screen is drawn, so they do not wait for it
+  const digits = useRef('');
+  const now = useRef({ busy, onPin, onBack });
+  useLayoutEffect(() => {
+    now.current = { busy, onPin, onBack };
+  });
+  const press = useCallback((key: string) => {
+    if (now.current.busy) return;
+    const next = key === 'back' ? digits.current.slice(0, -1) : digits.current + key;
+    const full = next.length === PIN_LENGTH;
+    digits.current = full ? '' : next;
+    setPin(digits.current);
+    setTyped(!full);
+    if (!full) return;
+    now.current.busy = true;
+    now.current.onPin(next);
+  }, []);
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (/^\d$/.test(e.key)) press(e.key);
       else if (e.key === 'Backspace') press('back');
-      else if (e.key === 'Escape' && !busy) onBack();
+      else if (e.key === 'Escape' && !now.current.busy) now.current.onBack();
     };
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
-  }, [press, onBack, busy]);
+  }, [press]);
   return (
     <div className="max-w-sm mx-auto">
       <Back onClick={onBack} disabled={busy}>
