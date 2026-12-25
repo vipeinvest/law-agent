@@ -11,8 +11,8 @@ const BY: Record<NonNullable<PageGuess['by']>, string> = { sv: 'SV-Nummer', numb
 const WHOLE: Record<NonNullable<Proposal['files'][number]['whole']>, string> = {
   locked: 'Mit Kennwort geschützt: Die Datei geht unverändert an eine Person, sie braucht das Kennwort.',
   protected: 'Gegen Änderungen geschützt: Die Datei geht unverändert an eine Person. Zum Aufteilen bitte ohne Schutz speichern.',
-  signed: 'Digital signiert: Die Datei geht unverändert an eine Person. Zum Aufteilen bitte über „Drucken“ neu als PDF speichern.',
-  fixed: 'Lässt sich nicht sicher aufteilen und wird nicht verteilt. Bitte öffnen, über „Drucken“ neu als PDF speichern und diese Datei hochladen.',
+  signed: 'Digital signiert: Die Datei geht unverändert an eine Person. Zum Aufteilen bitte im Lohnprogramm ohne Signatur ausgeben.',
+  fixed: 'Lässt sich nicht sicher aufteilen und wird nicht verteilt, zum Beispiel weil Teile der Seiten verdeckt sind. Bitte im Lohnprogramm neu als PDF ausgeben, am besten eine Datei je Person.',
 };
 const SKIP = 'skip';
 const NO_ANSWER = 'Keine Antwort vom Server. Bitte Verbindung prüfen und nochmals versuchen.';
@@ -178,6 +178,11 @@ export function Distribute({ kinds, year, month, maxBytes }: Props) {
             </p>
           )}
           {twice.length > 0 && <p className="text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 [overflow-wrap:anywhere]">Haben „{title}“ schon: {twice.map((p) => p.name).join(', ')}. Eine geänderte Fassung kommt dazu, dieselbe nicht nochmals. Eine falsche Fassung löschst du unter „Dokumente“.</p>}
+          {proposal.steps > 1 && (
+            <p>
+              Jede Seite bringt große Bilder mit, zusammen zu viel für einmal. Verteile in {proposal.steps} Schritten: Stelle zuerst einen Teil der Personen auf „Nicht verteilen“ und lade die Datei danach für die anderen nochmals hoch.
+            </p>
+          )}
           {likely > 1 && (
             <p>
               Auf {likely} Seiten steht ein Name aus dem Team, die SV-Nummer dazu fehlt aber in der App. Bitte vergleiche die Namen unten.{' '}
@@ -237,7 +242,7 @@ function FilePages({ file, proposal, who, recipients, onSet }: { file: File; pro
     const out: number[][] = [];
     g.forEach((x, i) => {
       const last = g[i - 1];
-      if (x.userId && last?.userId === x.userId && last.by === x.by) out[out.length - 1].push(i);
+      if (x.userId && last?.userId === x.userId && last.by === x.by && last.found === x.found) out[out.length - 1].push(i);
       else out.push([i]);
     });
     return out.sort((a, b) => Number(!!g[a[0]].userId) - Number(!!g[b[0]].userId) || a[0] - b[0]);
@@ -288,7 +293,7 @@ function FilePages({ file, proposal, who, recipients, onSet }: { file: File; pro
 function reason(g: PageGuess, user: string, name: (id: string) => string): string {
   if (user && user !== g.userId) return user === SKIP ? '' : 'Von dir ausgewählt';
   if (g.by) return `Erkannt am ${BY[g.by]}${g.found ? `: „${g.found}“` : ''}`.replace('am SV-Nummer', 'an der SV-Nummer');
-  if (g.likely) return `Der Name ${name(g.people[0])} passt, die SV-Nummer ist nicht in der App.`;
+  if (g.likely) return `Der Name ${name(g.people[0])} passt${g.found ? ` („${g.found}“)` : ''}, die SV-Nummer ist nicht in der App.`;
   if (g.people.length === 1) return `Vielleicht ${name(g.people[0])}. Bitte ansehen.`;
   if (g.people.length) return `Mehrere Personen auf der Seite: ${g.people.map(name).join(', ')}`;
   return g.follows ? 'Kein Name, vielleicht eine Folgeseite' : 'Kein bekannter Name gefunden. Bitte ansehen.';

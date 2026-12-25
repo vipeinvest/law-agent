@@ -87,6 +87,40 @@ describe('whose page is it', () => {
     expect(one('Lukas Brandstätter\nSV-Nr. 7824 010190').likely).toBe(false);
     expect(one('Manuela Müller\nPersonalnummer: 13\nSV-Nr. 7824 010190')).toMatchObject({ userId: 'manuela', by: 'number' });
   });
+  it.each(['Eva Svoboda', 'Sven Neumann', 'Eva Lohninger', 'Eva Steuerer', '14 Neumann Paula', 'Neumann P.', 'Maria da Silva', 'Jan van Dyk', "Sean O'Brien"])('notices somebody the app does not know: %s', (n) => {
+    for (const at of [`Dienstnehmer: ${n}`, `Dienstnehmer/in: ${n}`, `Dienstnehmer\tEintritt\n${n}\t01.01.2020`]) expect(one(`Manuela Müller\nHauptplatz 1\n8010 Graz\n${at}`).userId).toBeNull();
+    // page 2 of a file called after somebody else, neither by the file name nor as the page that follows
+    const g = assignPages([{ name: 'Kern_Tobias_12_2026.pdf', pages: ['Dienstnehmer: Tobias Kern', `Zeitkonto Seite 2\nDienstnehmerin: ${n}\nUrlaubsstand 12 Tage`] }], team)[0];
+    expect(g.map((x) => [x.userId, x.follows])).toEqual([['tobias', false], [null, false]]);
+  });
+  it.each(['Bei Fragen wenden Sie sich an:\nName: Manuela Müller', 'Zuständige Mitarbeiterin: Manuela Müller', 'Kontoinhaber/Empfänger: Manuela Müller', 'Unterschrift Dienstnehmer\nManuela Müller', 'Vertretung:\nManuela Müller'])('a label with another meaning in front: %s', (text) => {
+    expect(one(`Lohnabrechnung\nNeumann P\n${text}`).userId).toBeNull();
+  });
+  it('family name and first name with a label each', () => {
+    for (const text of ['Nachname: Kern\nVorname: Tobias', 'Familienname: Kern\tVorname: Tobias', 'Familien- oder Nachname\tVorname\nKern\tTobias']) expect(one(text)).toMatchObject({ userId: 'tobias', by: 'name' });
+    expect(one('Manuela Müller\nHauptplatz 1\n8010 Graz\nFamilienname: Neumann\tVorname: Paula').userId).toBeNull();
+    expect(one('Ehepartner\nNachname: Kern\tVorname: Tobias').userId).toBeNull();
+  });
+  it('one name with two insurance numbers is not that of the recipient', () => {
+    const page = (sv: string, what: string) => `Lohnabrechnung\nLukas Brandstätter\n${what}\nSV-Nr. ${sv}`;
+    const g = assignPages([{ name: 'a.pdf', pages: [page('7824 010190', 'Grundlohn Zulage Kost'), page('1237 010180', 'Urlaubszuschuss Pfändung')] }], [lukas, manuela])[0];
+    expect(g.map((x) => [x.userId, x.likely])).toEqual([[null, false], [null, false]]);
+  });
+  it('a contact on every page does not stand in the way of a number that fits', () => {
+    const page = (n: string, sv: string) => `Dienstnehmer: ${n}\nSV-Nr. ${sv}\nErstellt von Manuela Müller`;
+    const people = [tobias, manuela, { ...lukas, svNumber: '7824010190' }, inge];
+    expect(assignPages([{ name: 'a.pdf', pages: [page('Tobias Kern', '1237 010180'), page('Lukas Brandstätter', '7824 010190'), page('Paula Neumann', '')] }], people)[0].map((x) => x.userId)).toEqual(['tobias', 'lukas', null]);
+  });
+  it.each(['Kollektivvertrag Gastgewerbe\nStufe 3', 'Resturlaub Tage\nSeite 1', 'Gasthaus Adler\nFiliale 3', 'Lohnverrechnung: Tel. 0316 123', 'Kontoinhaber: Lukas Brandstätter'])('does not take for a person: %s', (line) => {
+    expect(one(`Dienstnehmer: Lukas Brandstätter\n${line}`).userId).toBe('lukas');
+  });
+  it('the own personnel number has to stand where the word for it stands', () => {
+    expect(one('Dienstnehmer: Tobias Kern\nPersonalnummer\tEintritt\n12\t01.01.2020').userId).toBe('tobias');
+    expect(one('Dienstnehmer: Tobias Kern\nPersonalnummer\tEintritt\nneu\t01.01.2020\nUrlaubstage 12').userId).toBeNull();
+  });
+  it('a scan without text called after the owner is no payslip of the owner', () => {
+    expect(assignPages([{ name: 'Inge Steiner 12-2026.pdf', pages: ['', ''] }], [who('inge', 'Inge Steiner', { boss: true }), tobias])[0].map((x) => [x.userId, x.people])).toEqual([[null, ['inge']], [null, ['inge']]]);
+  });
   it('names with letters and words of other languages', () => {
     const people = [who('dm', 'Paolo Di Marco'), who('ma', 'Li Ma'), who('dj', 'Đorđe Đurić'), who('tr', 'Işıl Yıldız'), who('pl', 'Łukasz Bąk'), who('ti', 'DI Eva Berg, MA')];
     const found = (n: string) => one(`Dienstnehmer: ${n}`, people).userId;
@@ -306,6 +340,8 @@ describe('taking a file apart', () => {
     const doc = await PDFDocument.load(await payslipPdf([['Tobias Kern'], ['Lukas Brandstätter']]));
     const all = doc.catalog.Pages();
     const { node } = doc.getPage(1);
+    const [mine, other] = [1, 0].map((i) => doc.getPage(i).node.lookup(PDFName.of('Resources'), PDFDict).lookup(PDFName.of('Font'), PDFDict));
+    for (const [k, v] of other.entries()) mine.set(k, v);
     for (const [key, value] of [['MediaBox', doc.context.obj([0, 0, 700, 900])], ['CropBox', doc.context.obj([10, 10, 600, 850])], ['Rotate', doc.context.obj(90)], ['Resources', node.get(PDFName.of('Resources'))!]] as const) {
       all.set(PDFName.of(key), value);
       for (const p of doc.getPages()) p.node.delete(PDFName.of(key));
@@ -409,6 +445,67 @@ describe('taking a file apart', () => {
     }
     expect(await part(await scan(595).then(async (f) => { const d = await PDFDocument.load(f); d.removePage(1); return d.save(); }), [0])).toBeTruthy();
   });
+  it('nor when the sheet is cut inside the page, as a picture or as text', async () => {
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+    // a scan of two payslips, one half shown on each page
+    const doc = await PDFDocument.create();
+    const image = await doc.embedPng(png);
+    for (const i of [0, 1]) {
+      const page = doc.addPage([595, 842]);
+      const name = page.node.newXObject('Im', image.ref).toString();
+      page.node.addContentStream(doc.context.register(doc.context.stream(`q 50 400 400 300 re W n 400 0 0 600 50 ${i ? 400 : 100} cm ${name} Do Q`)));
+    }
+    await expect(part(await doc.save(), [0])).rejects.toThrow('nicht sicher aufteilen');
+    // the text of somebody else below the edge of the shown part
+    const lines = (n: number) => Array.from({ length: n }, (_, i) => `1 0 0 1 60 ${300 - i * 14} Tm (Berta ${i}) Tj`).join(' ');
+    const text = (n: number) => trickyPdf(({ add }) => add(`q 50 400 500 300 re W n BT /F1 9 Tf ${lines(n)} ET Q`));
+    const withFont = async (n: number) => { const d = await PDFDocument.load(await text(n)); for (const p of d.getPages()) { const f = p.node.lookup(PDFName.of('Resources'), PDFDict).lookup(PDFName.of('Font'), PDFDict); f.set(PDFName.of('F1'), f.values()[0]); } return d.save(); };
+    await expect(part(await withFont(9), [1])).rejects.toThrow('nicht sicher aufteilen');
+    expect(await part(await withFont(2), [1])).toBeTruthy();
+    // and one line in a form that shows only its upper half
+    const form = await trickyPdf(({ doc: d, page, add }) => {
+      put(page, 'XObject', 'Half', d.context.register(d.context.stream('BT /F1 12 Tf 50 700 Td (Anna) Tj 0 -400 Td (Berta 2.222,22) Tj ET', { Type: 'XObject', Subtype: 'Form', BBox: [0, 421, 595, 842], Resources: { Font: { F1: { Type: 'Font', Subtype: 'Type1', BaseFont: 'Helvetica' } } } })));
+      add('/Half Do');
+    });
+    await expect(part(form, [1])).rejects.toThrow('nicht sicher aufteilen');
+  });
+  it('an untidy layout is no reason to refuse: logo over the edge, larger scan, lines that run out', async () => {
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+    const doc = await PDFDocument.create();
+    const font = await doc.embedFont(StandardFonts.Helvetica);
+    const paper = await doc.embedPng(png);
+    for (const n of NAMES) {
+      const page = doc.addPage([595, 842]);
+      page.drawImage(await doc.embedPng(png), { x: -40, y: 800, width: 120, height: 80 });
+      page.drawImage(await doc.embedPng(png), { x: -8, y: -83, width: 612, height: 1008 });
+      page.drawImage(paper, { x: -100, y: -50, width: 800, height: 950 });
+      page.drawText(`Lohnabrechnung ${n}`, { x: 50, y: 700, size: 11, font });
+      page.drawText(`Netto ${n} ${'sehr lang '.repeat(20)}`, { x: 300, y: 600, size: 11, font });
+      page.drawText('Fusszeile', { x: 50, y: -6, size: 8, font });
+      page.drawText(`Druckzeile ${n.length}`, { x: 50, y: -60, size: 8, font });
+      page.drawText('Mo/Mi Do gs', { x: 50, y: 500, size: 8, font });
+    }
+    const [file] = (await pdfJob({ files: [{ name: 'a.pdf', bytes: await doc.save() }], maxPages: 9 })).files;
+    expect(file.whole).toBeNull();
+  });
+  it('knows the same pages again, and a correction that changes a picture only', async () => {
+    const slip = async (color: number, title: string) => {
+      const doc = await PDFDocument.create();
+      const page = doc.addPage();
+      page.drawText('Lohnabrechnung Tobias Kern, die Beträge stehen im Bild darunter', { x: 50, y: 700, font: await doc.embedFont(StandardFonts.Helvetica) });
+      page.drawImage(await doc.embedPng(Buffer.from(['iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='][color], 'base64')), { x: 50, y: 300 });
+      doc.setTitle(title);
+      return (await partOf(await openPdf('a.pdf', await doc.save(), 9), null, 'Lohnzettel')).look;
+    };
+    expect(await slip(0, 'neu')).toBe(await slip(0, 'alt'));
+    expect(await slip(1, 'neu')).not.toBe(await slip(0, 'neu'));
+  });
+  it('weighs every page with its own copy of what is shared', async () => {
+    const weight = async (n: number) => (await pdfJob({ files: [{ name: 'a.pdf', bytes: await sharedPdf(Array.from({ length: n }, (_, i) => `Person ${i}`)) }], maxPages: 99 })).files[0].weight;
+    const [one, many] = [await weight(1), await weight(50)];
+    expect(many / one).toBeGreaterThan(40);
+    expect(many / one).toBeLessThan(60);
+  });
   it('one page of a collective file saved on its own: bookmarks, fields and forms of the others stay out', async () => {
     const doc = await PDFDocument.load(await sharedPdf(['Anna', 'Berta']));
     const { context } = doc;
@@ -447,7 +544,7 @@ describe('taking a file apart', () => {
   });
   it('saved states: how deep a page goes below its start and what it leaves open', () => {
     expect(walk('Q Q q q q')).toMatchObject({ low: -2, end: 1 });
-    expect(walk('q 2 0 0 2 10 20 cm q 1 0 0 1 5 5 cm /A Do Q /B Do Q /C Do').drawn).toEqual([{ name: 'A', at: [2, 0, 0, 2, 20, 30] }, { name: 'B', at: [2, 0, 0, 2, 10, 20] }, { name: 'C', at: [1, 0, 0, 1, 0, 0] }]);
+    expect(walk('q 2 0 0 2 10 20 cm q 1 0 0 1 5 5 cm /A Do Q /B Do Q /C Do').drawn).toMatchObject([{ name: 'A', at: [2, 0, 0, 2, 20, 30] }, { name: 'B', at: [2, 0, 0, 2, 10, 20] }, { name: 'C', at: [1, 0, 0, 1, 0, 0] }]);
   });
   it('says a field with its font, and refuses one that shows a value without a picture', async () => {
     const doc = await PDFDocument.create();

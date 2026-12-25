@@ -17,7 +17,7 @@ import type { Whole } from './pdf-worker';
 import { countEvent, tooMany } from './rate-limit';
 import { visibleUsers } from './repo';
 
-export const LIMITS = { files: 100, bytes: 20 * 1024 * 1024, pages: 400, documentBytes: 10 * 1024 * 1024, totalBytes: 60 * 1024 * 1024, trialUploads: 100 };
+export const LIMITS = { files: 100, bytes: 20 * 1024 * 1024, pages: 400, documentBytes: 10 * 1024 * 1024, totalBytes: 60 * 1024 * 1024, trialUploads: 100, uploads: 4 };
 /** Final payslips come after somebody has left. */
 const LEFT_DAYS = 400;
 
@@ -100,6 +100,25 @@ export function formData(form: FormData): unknown {
   }
 }
 
+let uploads = 0;
+/** One request with files, from the limits to the answer. The container has 512 MB, so few at a time; the others are told before they send. */
+export async function withUpload<T>(db: Db, s: Session, req: Request, work: (data: unknown, files: () => Promise<Upload[]>) => Promise<T>): Promise<T> {
+  if (uploads >= LIMITS.uploads) throw new ApiError(503, 'Gerade werden andere Dateien verarbeitet. Bitte in einer Minute nochmals versuchen.');
+  uploads++;
+  try {
+    await trialLimit(db, s);
+    let form: FormData | null = await uploadForm(req);
+    const data = formData(form);
+    return await work(data, async () => {
+      const files = await uploadsOf(form!);
+      form = null; // else every file lies in memory twice
+      return files;
+    });
+  } finally {
+    uploads--;
+  }
+}
+
 export interface FileProposal {
   /** One per page; for a file that can only be handed on whole there is one for all of it. */
   pages: PageGuess[];
@@ -109,6 +128,8 @@ export interface FileProposal {
   hash: string;
 }
 export interface Proposal {
+  /** In how many steps to hand it out when every page carries its own copy of large pictures. */
+  steps: number;
   files: FileProposal[];
   recipients: Recipient[];
   /** Have one of this kind for this time already. */
@@ -119,7 +140,6 @@ export interface Proposal {
 
 /** Reads the files and proposes who gets which page. Keeps nothing. */
 export async function proposeDocuments(db: Db, s: Session, files: Upload[], d: DocumentInput): Promise<Proposal> {
-  await trialLimit(db, s);
   const users = await possibleRecipients(db, s);
   const { rows: profiles } = await db.query<{ user_id: string; first: string | null; last: string | null; sv: string | null }>(
     `select user_id, data->'person'->>'firstName' as first, data->'person'->>'lastName' as last, data->'person'->>'svNumber' as sv from zt_employee_profiles where org_id = $1`,
@@ -138,6 +158,7 @@ export async function proposeDocuments(db: Db, s: Session, files: Upload[], d: D
   const months = [...new Set(read.flatMap((r) => (r.pages ?? []).flatMap(monthsIn)))].sort();
   const fits = d.kind === 'payslip' ? months.includes(d.month!) : d.kind === 'annual' ? months.some((m) => m.startsWith(d.month!.slice(0, 4))) : true;
   return {
+    steps: Math.ceil(read.reduce((n, r) => n + r.weight, 0) / LIMITS.totalBytes),
     files: read.map((r, i) => {
       return { pages: r.whole ? [wholeGuess(guesses[i])] : guesses[i], count: r.pages?.length ?? 0, whole: r.whole, hash: hashes[i] };
     }),
@@ -169,7 +190,6 @@ export interface Distributed {
 }
 export async function distributeDocuments(db: Db, s: Session, actor: AuditActor, files: Upload[], d: DocumentInput, b: z.output<typeof distributeSchema>): Promise<Distributed> {
   if (!kindsOf(s.user).includes(d.kind)) throw new ApiError(403, 'Diese Art von Dokument kann nur die Verwaltung der Firma verteilen.');
-  await trialLimit(db, s);
   const people = new Map((await possibleRecipients(db, s)).map((u) => [u.id, u]));
   if (b.parts.some((p) => !files[p.file] || !people.has(p.userId))) throw new ApiError(404, 'Person oder Datei nicht gefunden. Bitte die Seite neu laden.');
   // what was checked on the page and what is handed out have to be the same files
@@ -177,10 +197,10 @@ export async function distributeDocuments(db: Db, s: Session, actor: AuditActor,
   if (hashes.join() !== b.hashes.join()) throw new ApiError(409, 'Die Dateien haben sich seit der Kontrolle geändert. Bitte nochmals hochladen und die Zuordnung prüfen.');
   const title = titleOf(d);
   const { parts } = await pdfJob({ files, maxPages: LIMITS.pages, split: { parts: b.parts.map(({ file, pages }) => ({ file, pages })), title, maxBytes: LIMITS.documentBytes, maxTotal: LIMITS.totalBytes } });
-  const ready = parts.map(({ bytes, text }, i) => {
+  const ready = parts.map(({ bytes, text, look }, i) => {
     const p = b.parts[i];
     const what = JSON.stringify([d.kind, monthOf(d), title]);
-    return { userId: p.userId, content: bytes, fingerprint: text.trim().length > 40 ? sha(what, text) : sha(what, hashes[p.file], (p.pages ?? ['alle']).join()) };
+    return { userId: p.userId, content: bytes, fingerprint: sha(what, text, look) };
   });
   const count = await db.tx(async (c) => {
     await lockUsers(c, [...new Set(ready.map((r) => r.userId))]);

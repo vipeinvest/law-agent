@@ -2,6 +2,7 @@
  * Reads PDFs and takes them apart. Runs in a process of its own (see pdf-pages.ts), because a file can be built so that it
  * needs any amount of time and memory. Node loads this file as it is: no imports from the app, only types that can be erased.
  */
+import { createHash } from 'node:crypto';
 import { PDFArray, PDFContentStream, PDFContext, PDFDict, PDFDocument, PDFName, PDFNumber, PDFObjectCopier, PDFPage, PDFRawStream, PDFRef, PDFStream, decodePDFRawStream, type PDFObject, type PDFPageLeaf } from 'pdf-lib';
 import { getDocumentProxy } from 'unpdf';
 
@@ -11,6 +12,8 @@ export interface PdfText {
   /** Text per page, with fields and notes after it; a tab stands for a wide gap. Null = locked. */
   pages: string[] | null;
   whole: Whole | null;
+  /** What the pages weigh one by one, each with its own copy of shared pictures and fonts. */
+  weight: number;
 }
 export interface PdfPart {
   file: number;
@@ -20,7 +23,8 @@ export interface PdfPart {
 export type PdfJob = { files: Array<{ name: string; bytes: Uint8Array }>; maxPages: number; split?: { parts: PdfPart[]; title: string; maxBytes: number; maxTotal: number } };
 export interface PdfDone {
   files: PdfText[];
-  parts: Array<{ bytes: Uint8Array; text: string }>;
+  /** look = the same for the same pages, also when a program writes them anew. */
+  parts: Array<{ bytes: Uint8Array; text: string; look: string }>;
 }
 
 export class PdfError extends Error {
@@ -30,8 +34,9 @@ export class PdfError extends Error {
     this.status = status;
   }
 }
-const PRINT = 'Bitte über „Drucken“ neu als PDF speichern.';
-const unreadable = (name: string) => new PdfError(400, `„${name}“ lässt sich nicht lesen. Bitte die Datei neu als PDF speichern.`);
+/** Not "print it as a PDF": a browser takes hidden parts along, and hidden layers become visible. */
+const PRINT = 'Bitte im Lohnprogramm neu als PDF ausgeben, am besten eine Datei je Person.';
+const unreadable = (name: string) => new PdfError(400, `„${name}“ lässt sich nicht lesen. Bitte die Datei neu als PDF ausgeben.`);
 const N = (s: string) => PDFName.of(s);
 
 export interface OpenPdf extends PdfText {
@@ -41,6 +46,8 @@ export interface OpenPdf extends PdfText {
   content: string[];
   notes: string[][];
   doc: PDFDocument | null;
+  /** Per page the text that lies beside it; read once. */
+  off?: string[];
 }
 
 interface TextItem {
@@ -48,9 +55,10 @@ interface TextItem {
   hasEOL?: boolean;
   width?: number;
   height?: number;
+  transform?: number[];
 }
 /** What a reader sees: per page the text of the page itself, and that of fields and notes on it. */
-async function textOf(bytes: Uint8Array, maxPages: number, tooMany: (n: number) => Error): Promise<{ content: string[]; notes: string[][]; pages: string[]; refs: string[] }> {
+async function textOf(bytes: Uint8Array, maxPages: number, tooMany: (n: number) => Error, boxes?: number[][]): Promise<{ content: string[]; notes: string[][]; pages: string[]; refs: string[]; off: string[] }> {
   const doc = await getDocumentProxy(bytes.slice()); // takes the buffer over
   try {
     if (doc.numPages > maxPages) throw tooMany(doc.numPages);
@@ -58,29 +66,43 @@ async function textOf(bytes: Uint8Array, maxPages: number, tooMany: (n: number) 
     const pages: string[] = [];
     const all: string[][] = [];
     const refs: string[] = [];
+    const off: string[] = [];
     for (let i = 1; i <= doc.numPages; i++) {
       const page = await doc.getPage(i);
       let size = 10;
       let text = '';
+      let beside = '';
+      const box = boxes?.[i - 1];
       for (const x of (await page.getTextContent()).items as TextItem[]) {
         const gap = !x.str?.trim() && !x.hasEOL && (x.width ?? 0) > size * 1.2;
         if (x.str?.trim() && x.height) size = x.height;
+        if (box && x.str?.trim() && x.transform && isBeside(x, box)) beside += x.str;
         text += (gap ? '\t' : (x.str ?? '')) + (x.hasEOL ? '\n' : '');
       }
       const notes = (await page.getAnnotations())
         .filter((a: any) => !((a.annotationFlags ?? 0) & HIDDEN) && (a.subtype === 'Widget' || a.subtype === 'FreeText'))
         .map((a: any) => (a.subtype === 'Widget' ? (a.fieldType === 'Btn' ? '' : [a.fieldValue ?? ''].flat().join(' ')) : (a.contentsObj?.str ?? '')))
         .filter((t: string) => t.trim());
+      off.push(beside);
       content.push(text);
       all.push(notes);
       refs.push(page.ref ? `${page.ref.num} ${page.ref.gen}` : '');
       pages.push([text, ...notes].join('\n').replace(/^\n/, ''));
       page.cleanup();
     }
-    return { content, notes: all, pages, refs };
+    return { content, notes: all, pages, refs, off };
   } finally {
     await doc.loadingTask.destroy();
   }
+}
+
+/** A line that runs out of the page or stands at its very edge is an untidy layout; only what lies clearly beside it is hidden. */
+const EDGE = 20;
+function isBeside(x: TextItem, box: number[]): boolean {
+  const [a, b, , , e, f] = x.transform!;
+  const long = Math.hypot(a, b) || 1;
+  const [dx, dy] = [((x.width ?? 0) * a) / long, ((x.width ?? 0) * b) / long];
+  return Math.max(e, e + dx) < box[0] - EDGE || Math.min(e, e + dx) > box[2] + EDGE || Math.max(f, f + dy) < box[1] - EDGE || Math.min(f, f + dy) > box[3] + EDGE;
 }
 
 export async function openPdf(name: string, bytes: Uint8Array, maxPages: number): Promise<OpenPdf> {
@@ -97,11 +119,11 @@ export async function openPdf(name: string, bytes: Uint8Array, maxPages: number)
     text = await textOf(bytes, maxPages, (n) => new PdfError(400, `„${name}“ hat ${n} Seiten, möglich sind ${maxPages}. Bitte in mehrere Dateien aufteilen.`));
   } catch (e) {
     if (e instanceof PdfError) throw e;
-    if ((e as Error)?.name === 'PasswordException') return { name, bytes, pages: null, content: [], notes: [], whole: 'locked', doc: null };
+    if ((e as Error)?.name === 'PasswordException') return { name, bytes, pages: null, content: [], notes: [], whole: 'locked', weight: bytes.length, doc: null };
     throw unreadable(name);
   }
-  const { refs, ...rest } = text;
-  const open: OpenPdf = { name, bytes, ...rest, whole: null, doc };
+  const { refs, content, notes, pages } = text;
+  const open: OpenPdf = { name, bytes, content, notes, pages, whole: null, weight: bytes.length, doc };
   if (!doc) return { ...open, whole: 'protected' };
   if (Buffer.from(bytes).includes('/ByteRange')) return { ...open, whole: 'signed' };
   try {
@@ -229,21 +251,44 @@ const OPERATORS: Record<string, List> = { Do: 'XObject', Tf: 'Font', scn: 'Patte
 type Matrix = number[];
 const times = (a: Matrix, b: Matrix): Matrix => [a[0] * b[0] + a[1] * b[2], a[0] * b[1] + a[1] * b[3], a[2] * b[0] + a[3] * b[2], a[2] * b[1] + a[3] * b[3], a[4] * b[0] + a[5] * b[2] + b[4], a[4] * b[1] + a[5] * b[3] + b[5]];
 
+/** Left, bottom, right, top. */
+type Box = number[];
+const ALL: Box = [-Infinity, -Infinity, Infinity, Infinity];
+const both = (a: Box, b: Box): Box => [Math.max(a[0], b[0]), Math.max(a[1], b[1]), Math.min(a[2], b[2]), Math.min(a[3], b[3])];
+const area = (b: Box) => Math.max(0, b[2] - b[0]) * Math.max(0, b[3] - b[1]);
+const point = (m: Matrix, x: number, y: number) => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
+/** The box around a rectangle after it was turned or scaled. */
+function around(m: Matrix, [l, b, r, t]: Box): Box {
+  const [xs, ys] = [0, 1].map((k) => [point(m, l, b), point(m, r, b), point(m, r, t), point(m, l, t)].map((p) => p[k]));
+  return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+}
+const ONE: Matrix = [1, 0, 0, 1, 0, 0];
+
 interface Walk {
   /** The names that operators use, told apart by operator: "/F1" can be a font and a form. */
   used: Used;
   /** What is drawn, and where. */
-  drawn: Array<{ name: string; at: Matrix }>;
+  drawn: Array<{ name: string; at: Matrix; clip: Box }>;
+  /** How often text is written where the content itself cuts it off. */
+  cut: number;
   /** Lowest and last depth of saved states. */
   low: number;
   end: number;
 }
 /** Goes through the content as a viewer does. White space in a PDF includes NUL. */
-export function walk(text: string, start: Matrix = [1, 0, 0, 1, 0, 0]): Walk {
+export function walk(text: string, start: Matrix = ONE, within: Box = ALL): Walk {
   const used = Object.fromEntries(LISTS.map((l) => [l, new Set<string>()])) as Used;
   const drawn: Walk['drawn'] = [];
-  const saved: Matrix[] = [];
+  const saved: Array<{ at: Matrix; clip: Box }> = [];
   let [at, depth, low] = [start, 0, 0];
+  // the area a path cuts out, as the box around it; and where text is written
+  let clip = within;
+  let path: Box | null = null;
+  let cuts = false;
+  let cut = 0;
+  let line = ONE;
+  let lead = 0;
+  const move = (x: number, y: number) => (line = times([1, 0, 0, 1, x, y], line));
   let names: string[] = [];
   let numbers: number[] = [];
   let image = -1;
@@ -272,14 +317,37 @@ export function walk(text: string, start: Matrix = [1, 0, 0, 1, 0, 0]): Walk {
       const list = OPERATORS[t];
       const name = names[names.length - 1];
       if (list && name !== undefined) used[list].add(name);
-      if (t === 'q') (saved.push(at), depth++);
-      else if (t === 'Q') [at, depth, low] = [saved.pop() ?? at, depth - 1, Math.min(low, depth - 1)];
-      else if (t === 'cm' && numbers.length >= 6) at = times(numbers.slice(-6), at);
-      else if (t === 'Do' && name !== undefined) drawn.push({ name, at });
+      const n = numbers;
+      if (t === 'q') (saved.push({ at, clip }), depth++);
+      else if (t === 'Q') {
+        ({ at, clip } = saved.pop() ?? { at, clip });
+        depth--;
+        low = Math.min(low, depth);
+      } else if (t === 'cm' && n.length >= 6) at = times(n.slice(-6), at);
+      else if (t === 'Do' && name !== undefined) drawn.push({ name, at, clip });
+      else if (/^(re|m|l|c|v|y)$/.test(t)) {
+        const add = t === 're' ? around(at, [n[0], n[1], n[0] + n[2], n[1] + n[3]]) : n.flatMap((x, i) => (i % 2 ? [] : [[...point(at, x, n[i + 1]), ...point(at, x, n[i + 1])]])).reduce((a, b) => [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])], [Infinity, Infinity, -Infinity, -Infinity]);
+        path = path ? [Math.min(path[0], add[0]), Math.min(path[1], add[1]), Math.max(path[2], add[2]), Math.max(path[3], add[3])] : add;
+      } else if (t === 'W' || t === 'W*') cuts = true;
+      else if (/^(n|f|F|f\*|S|s|B|B\*|b|b\*)$/.test(t)) {
+        if (cuts && path && !path.some(Number.isNaN)) clip = both(clip, path);
+        [path, cuts] = [null, false];
+      } else if (t === 'BT') line = ONE;
+      else if (t === 'Tm' && n.length >= 6) line = n.slice(-6);
+      else if ((t === 'Td' || t === 'TD') && n.length >= 2) {
+        if (t === 'TD') lead = -n[1];
+        move(n[0], n[1]);
+      } else if (t === 'TL') lead = n[0] ?? 0;
+      else if (t === 'T*') move(0, -lead);
+      else if (/^(Tj|TJ|'|")$/.test(t)) {
+        if (t.length === 1) move(0, -lead);
+        const [x, y] = point(times(line, at), 0, 0);
+        if (x < clip[0] - EDGE || x > clip[2] + EDGE || y < clip[1] - EDGE || y > clip[3] + EDGE) cut++;
+      }
       [names, numbers] = [[], []];
     }
   }
-  return { used, drawn, low, end: depth };
+  return { used, drawn, cut, low, end: depth };
 }
 export const namesUsed = (text: string): Used => walk(text).used;
 
@@ -303,7 +371,7 @@ function endOfImage(text: string, dict: string, from: number): number {
     // packed data: the first EI that stands alone and is followed by what looks like content
     const end = /EI(?=[\s\0]|$)/g;
     end.lastIndex = at;
-    for (let m = end.exec(text); m; m = end.exec(text)) if (!/[^\t\n\r -~]/.test(text.slice(m.index + 2, m.index + 40)) && /^[\s\0]*($|[\d.+/[(<%-]|(?:q|Q|S|s|f|F|B|b|n|W|h|BT|ET|EMC|BI|BX|EX)(?![\w])|f\*|B\*|b\*|W\*)/.test(text.slice(m.index + 2, m.index + 40))) return m.index + 2;
+    for (let m = end.exec(text); m; m = end.exec(text)) if (!/[^\t\n\r -~]/.test(text.slice(m.index + 2, m.index + 40).replace(/\([^)]*(\)|$)/g, '')) && /^[\s\0]*($|[\d.+/[(<%-]|(?:q|Q|S|s|f|F|B|b|n|W|h|BT|ET|EMC|BI|BX|EX)(?![\w])|f\*|B\*|b\*|W\*)/.test(text.slice(m.index + 2, m.index + 40))) return m.index + 2;
     throw refuse(UNSAFE);
   }
   const rest = /^[\s\0]*EI(?=[\s\0]|$)/.exec(text.slice(at, at + 40));
@@ -330,8 +398,14 @@ class Pruner {
   /** Forms and the like that bring their own lists look the same on every page. */
   private readonly done = new Map<PDFObject, PDFRef>();
   private readonly masks = new Map<PDFObject, PDFRef>();
-  constructor(context: PDFContext) {
-    this.context = context;
+  private readonly layers: boolean;
+  /** Per picture the part of it that was shown first. */
+  private readonly shown = new Map<PDFObject, Box>();
+  /** Pictures of which a page hides a large part, and on how many pages: the same on several is the paper of the company. */
+  private readonly hiding = new Map<PDFObject, number>();
+  constructor(doc: PDFDocument) {
+    this.context = doc.context;
+    this.layers = !!doc.catalog.get(N('OCProperties'));
   }
 
   text(c: PDFObject | undefined): string {
@@ -356,7 +430,7 @@ class Pruner {
     const used = namesUsed(content);
     const out = pick(all, ['ProcSet']);
     // a name that stands before its operator but was not found by reading: the content was misread
-    for (const m of content.matchAll(/\/([^\s\0/<>[\](){}%]+)[\s\0]+(Do|gs|sh|scn|SCN)(?![\w])/g)) if (!used[OPERATORS[m[2]]].has(m[1])) throw refuse(UNSAFE);
+    for (const m of content.replace(/\((?:\\[^]|[^\\()])*\)/g, '()').matchAll(/\/([^\s\0/<>[\](){}%]+)[\s\0]+(Do|gs|sh|scn|SCN)(?![\w])/g)) if (!used[OPERATORS[m[2]]].has(m[1])) throw refuse(UNSAFE);
     const kept = Object.fromEntries(LISTS.map((l) => [l, new Map<string, PDFObject>()])) as Record<List, Map<string, PDFObject>>;
     // what has no lists of its own uses those of the page, which can add names; so go on until nothing is new
     for (let more = true; more; ) {
@@ -383,25 +457,61 @@ class Pruner {
     return out;
   }
 
-  /** A sheet with the payslips of several people, of which each page shows a part: pictures that lie mostly beside the page. */
-  hidesPictures(all: PDFObject | undefined, content: string, box: number[], start?: Matrix, budget = { left: 5000 }, depth = 0): boolean {
-    const forms = all instanceof PDFDict ? all.lookup(N('XObject')) : undefined;
-    if (!(forms instanceof PDFDict)) return false;
-    return walk(content, start).drawn.some(({ name, at }) => {
-      if (budget.left-- <= 0 || depth > 12) throw refuse(UNSAFE);
-      const x = forms.lookup(N(name));
-      if (!(x instanceof PDFRawStream)) return false;
-      if (nameOf(x.dict, 'Subtype') === 'Form') return this.hidesPictures(x.dict.lookup(N('Resources')) ?? all, this.text(x), box, times(numbers(x.dict.lookupMaybe(N('Matrix'), PDFArray), [1, 0, 0, 1, 0, 0]), at), budget, depth + 1);
-      const corners = [[0, 0], [1, 0], [1, 1], [0, 1]].map(([u, v]) => [at[0] * u + at[2] * v + at[4], at[1] * u + at[3] * v + at[5]]);
-      const [xs, ys] = [corners.map((c) => c[0]), corners.map((c) => c[1])];
-      const [l, r, b, t] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
-      const inside = Math.max(0, Math.min(r, box[2]) - Math.max(l, box[0])) * Math.max(0, Math.min(t, box[3]) - Math.max(b, box[1]));
-      return inside < 0.85 * (r - l) * (t - b);
-    });
+  /**
+   * A sheet with the payslips of several people, of which each page shows a part: the whole of it would go along.
+   * A logo over the edge or a scan a little larger than the page is none.
+   */
+  look(page: PDFPage): void {
+    const { x, y, width, height } = page.getCropBox();
+    const box = [x, y, x + width, y + height];
+    const paper = width * height;
+    const budget = { left: 5000 };
+    const go = (all: PDFObject | undefined, content: string, at: Matrix, clip: Box, depth: number): number => {
+      const forms = all instanceof PDFDict ? all.lookup(N('XObject')) : undefined;
+      const seen = walk(content, at, clip);
+      let { cut } = seen;
+      for (const d of seen.drawn) {
+        if (budget.left-- <= 0 || depth > 12) throw refuse(UNSAFE);
+        const o = forms instanceof PDFDict ? forms.lookup(N(d.name)) : undefined;
+        if (!(o instanceof PDFRawStream)) continue;
+        if (nameOf(o.dict, 'Subtype') === 'Form') {
+          const m = times(numbers(o.dict.lookupMaybe(N('Matrix'), PDFArray), ONE), d.at);
+          const own = numbers(o.dict.lookupMaybe(N('BBox'), PDFArray), [NaN, 0, 0, 0]);
+          // a form that shows a part of itself is how sheets are cut up; one line is enough
+          cut += 3 * go(o.dict.lookup(N('Resources')) ?? all, this.text(o), m, Number.isFinite(own[0]) ? both(d.clip, around(m, [Math.min(own[0], own[2]), Math.min(own[1], own[3]), Math.max(own[0], own[2]), Math.max(own[1], own[3])])) : d.clip, depth + 1);
+          continue;
+        }
+        const [a, b, c, e] = d.at;
+        if (Math.min(Math.abs(a) + Math.abs(e), Math.abs(b) + Math.abs(c)) > 1) continue; // askew: the box around it says nothing
+        const whole = around(d.at, [0, 0, 1, 1]);
+        const part = both(both(whole, d.clip), box);
+        const hidden = area(whole) - area(part);
+        if (!area(part) || !area(whole)) {
+          if (hidden > 0.1 * paper) throw refuse(UNSAFE);
+          continue;
+        }
+        if (hidden > 0.3 * paper) this.hiding.set(o, (this.hiding.get(o) ?? 0) + 1);
+        const [w, h] = [whole[2] - whole[0], whole[3] - whole[1]];
+        const share = [(part[0] - whole[0]) / w, (part[1] - whole[1]) / h, (part[2] - whole[0]) / w, (part[3] - whole[1]) / h];
+        const first = this.shown.get(o);
+        if (!first) this.shown.set(o, share);
+        else if (hidden > 0.05 * paper && first.some((v, i) => Math.abs(v - share[i]) > 0.1)) throw refuse(UNSAFE);
+      }
+      return cut;
+    };
+    const { node } = page;
+    // three lines or more that the page itself cuts off are no accident
+    if (go(this.context.lookup(node.getInheritableAttribute(N('Resources'))), this.text(node.get(N('Contents'))), ONE, ALL, 0) > 2) throw refuse(UNSAFE);
+  }
+
+  settle(): void {
+    if ([...this.hiding.values()].some((n) => n < 2)) throw refuse(UNSAFE);
   }
 
   private entry(list: List, value: PDFObject, used: Used, depth: number, all: PDFDict): PDFObject {
     const o = this.context.lookup(value);
+    // a layer in a file without a list of layers: some programs show it, some do not
+    if (list === 'Properties' && o instanceof PDFDict && /^OC/.test(nameOf(o, 'Type')) && !this.layers) throw refuse(UNSAFE);
     if (list === 'Properties') return this.context.obj({});
     if (list === 'Shading' || list === 'ColorSpace' || !o) return value;
     if (list === 'Font') {
@@ -499,12 +609,15 @@ const PAGE = ['Type', 'MediaBox', 'CropBox', 'Rotate', 'Contents', 'UserUnit'];
 const pruners = new WeakMap<PDFDocument, Pruner>();
 
 /** A new file with nothing but these pages: no links to other pages, no attachments, nothing hidden of other people. */
-async function takePages(doc: PDFDocument, indices: number[], title: string, unbounded = false): Promise<Uint8Array> {
+async function takePages(doc: PDFDocument, indices: number[], title: string, unbounded = false): Promise<{ bytes: Uint8Array; weight: number }> {
   let pruner = pruners.get(doc);
   if (!pruner) {
     checkSplittable(doc);
-    pruner = new Pruner(doc.context);
+    pruner = new Pruner(doc);
     await flatten(doc, pruner);
+    // all pages, also when only some are taken: what a page hides can be what another one shows
+    for (const page of doc.getPages()) pruner.look(page);
+    pruner.settle();
     pruners.set(doc, pruner);
   }
   const out = await PDFDocument.create();
@@ -522,8 +635,6 @@ async function takePages(doc: PDFDocument, indices: number[], title: string, unb
     for (const key of node.keys()) if (!PAGE.includes(key.decodeText())) node.delete(key);
     node.set(N('Contents'), doc.context.obj(streamsOf(doc.context, contents)));
     const content = pruner.text(contents);
-    const { x, y, width, height } = doc.getPage(i).getCropBox();
-    if (pruner.hidesPictures(resources, content, [x, y, x + width, y + height])) throw refuse(UNSAFE);
     node.set(N('Resources'), pruner.resources(resources instanceof PDFDict ? resources : (doc.context.obj({}) as PDFDict), content));
     if (unbounded) (node.delete(N('CropBox')), node.delete(N('Rotate')), node.set(N('MediaBox'), doc.context.obj([-14000, -14000, 14000, 14000])));
     if (group instanceof PDFDict) node.set(N('Group'), pick(group, ['Type', 'S', 'CS', 'I', 'K']));
@@ -542,7 +653,8 @@ async function takePages(doc: PDFDocument, indices: number[], title: string, unb
   out.setTitle(title);
   out.setProducer('Fairhours');
   out.setCreator('Fairhours');
-  return out.save();
+  const weight = out.getPages().reduce((n, p) => n + weigh(out, p), 0);
+  return { bytes: await out.save(), weight };
 }
 /** The content of a page without anything else its streams may carry. */
 function streamsOf(context: PDFContext, c: PDFObject | undefined): PDFObject[] {
@@ -553,29 +665,75 @@ function streamsOf(context: PDFContext, c: PDFObject | undefined): PDFObject[] {
 }
 
 const bare = (s: string) => s.replace(/[\s\0]+/g, '');
+const BLOCK = 40;
+/** Text beside the pages of the file. The same on every page, such as a line of the printer, says nothing about anybody. */
+async function besides(open: OpenPdf): Promise<boolean[]> {
+  if (!open.off) {
+    open.off = [];
+    const all = open.doc!.getPages();
+    for (let i = 0; i < all.length; i += BLOCK) {
+      const pages = all.slice(i, i + BLOCK);
+      const boxes = pages.map((p) => p.getCropBox()).map(({ x, y, width, height }) => [x, y, x + width, y + height]);
+      const { off } = await textOf((await takePages(open.doc!, pages.map((_, k) => i + k), '', true)).bytes, BLOCK, () => new Error('more pages'), boxes);
+      open.off.push(...off.map((t) => bare(t).replace(/\d/g, '')));
+    }
+  }
+  const { off } = open;
+  const same = off.length > 1 && off.every((t) => t === off[0]);
+  return off.map((t) => !!t && !same);
+}
 /** The part once more, as a reader sees it: it has to show what was shown when the pages were given to somebody, and hold no text beside the page. */
 async function check(open: OpenPdf, pages: number[], part: Uint8Array): Promise<void> {
-  const read = (bytes: Uint8Array) => textOf(bytes, pages.length, () => new Error('more pages')).catch(() => null);
-  const again = await read(part);
-  const beside = await read(await takePages(open.doc!, pages, '', true));
+  const again = await textOf(part, pages.length, () => new Error('more pages')).catch(() => null);
+  const beside = await besides(open).catch((e) => {
+    if (e instanceof PdfError) throw e;
+    return null;
+  });
   const same = pages.every((p, i) => {
     const text = bare(again?.content[i] ?? '\0');
-    return text.startsWith(bare(open.content[p])) && open.notes[p].every((n) => text.includes(bare(n))) && bare(beside?.content[i] ?? '\0') === text;
+    return text.startsWith(bare(open.content[p])) && open.notes[p].every((n) => text.includes(bare(n))) && beside?.[p] === false;
   });
   if (!same || again?.content.length !== pages.length) throw new PdfError(422, `„${open.name}“ lässt sich nicht sicher aufteilen. ${PRINT}`);
 }
 
+/** Pictures and content of a part. Names a program gives anew each time are left out, and so are fonts. */
+async function lookOf(part: Uint8Array): Promise<string> {
+  const doc = await PDFDocument.load(part, { updateMetadata: false });
+  const pruner = new Pruner(doc);
+  const sha = (x: string | Uint8Array) => createHash('sha256').update(x).digest('hex');
+  const drawn = (text: string) => sha(text.replace(/\/[^\s\0/<>[\](){}%]+/g, '/'));
+  const all = doc.context.enumerateIndirectObjects().flatMap(([, o]) => {
+    const kind = o instanceof PDFRawStream ? nameOf(o.dict, 'Subtype') : '';
+    return kind === 'Image' ? [sha((o as PDFRawStream).contents)] : kind === 'Form' ? [drawn(pruner.text(o))] : [];
+  });
+  return sha([...doc.getPages().map((p) => drawn(pruner.text(p.node.get(N('Contents'))))), ...all.sort()].join());
+}
+
+/** What a page weighs on its own: everything its lists lead to. */
+function weigh(doc: PDFDocument, page: PDFPage): number {
+  const seen = new Set<PDFObject>();
+  const go = (x: PDFObject | undefined): number => {
+    const o = doc.context.lookup(x);
+    if (!o || seen.has(o)) return 0;
+    if (o instanceof PDFDict || o instanceof PDFArray || o instanceof PDFStream) seen.add(o);
+    if (o instanceof PDFRawStream) return o.contents.length + go(o.dict);
+    if (o instanceof PDFArray) return o.asArray().reduce((n, v) => n + go(v), 0);
+    return o instanceof PDFDict ? o.entries().reduce((n, [k, v]) => n + (k === N('Parent') ? 0 : go(v)), 0) : 0;
+  };
+  return go(page.node.get(N('Contents'))) + go(page.node.getInheritableAttribute(N('Resources')));
+}
+
 /** Pages of a file as a file of its own. */
-export async function partOf(open: OpenPdf, pages: number[] | null, title: string): Promise<{ bytes: Uint8Array; text: string }> {
+export async function partOf(open: OpenPdf, pages: number[] | null, title: string): Promise<{ bytes: Uint8Array; text: string; look: string; weight: number }> {
   const every = [...(open.pages?.keys() ?? [])];
   const wanted = pages ?? every;
   const text = open.pages ? wanted.map((i) => open.pages![i]).join('\n') : '';
   try {
-    if (open.whole && open.whole !== 'fixed' && (!pages || pages.length === every.length)) return { bytes: open.bytes, text }; // unchanged
+    if (open.whole && open.whole !== 'fixed' && (!pages || pages.length === every.length)) return { bytes: open.bytes, text, look: createHash('sha256').update(open.bytes).digest('hex'), weight: open.bytes.length }; // unchanged
     if (open.whole || !open.doc) throw new PdfError(422, `„${open.name}“ lässt sich nicht aufteilen. ${open.whole === 'fixed' || open.whole === 'signed' ? PRINT : 'Bitte ohne Kennwortschutz speichern.'}`);
-    const bytes = await takePages(open.doc, wanted, title);
+    const { bytes, weight } = await takePages(open.doc, wanted, title);
     await check(open, wanted, bytes);
-    return { bytes, text };
+    return { bytes, text, look: title ? await lookOf(bytes) : '', weight };
   } catch (e) {
     if (e instanceof PdfError) throw e;
     console.warn('[documents] splitting failed', e instanceof Error ? e.message : e);
@@ -591,7 +749,16 @@ export async function runJob(job: PdfJob): Promise<PdfDone> {
     const o = await openPdf(f.name, f.bytes, left);
     left -= o.pages?.length ?? 1;
     // say it before somebody has gone through all pages, not after
-    if (!job.split && !o.whole) await partOf(o, null, '').catch(() => (o.whole = 'fixed'));
+    if (!job.split && !o.whole) {
+      try {
+        // in blocks: all pages at once need several times the memory of the file
+        const every = [...o.pages!.keys()];
+        o.weight = 0;
+        for (let i = 0; i < every.length; i += BLOCK) o.weight += (await partOf(o, every.slice(i, i + BLOCK), '')).weight;
+      } catch {
+        o.whole = 'fixed';
+      }
+    }
     open.push(o);
   }
   const parts: PdfDone['parts'] = [];
@@ -610,14 +777,15 @@ export async function runJob(job: PdfJob): Promise<PdfDone> {
     if (part.bytes.length > job.split!.maxBytes) throw new PdfError(400, `Ein Dokument aus „${o.name}“ ist größer als ${job.split!.maxBytes / 1024 / 1024} MB.`);
     total += part.bytes.length;
     if (total > job.split!.maxTotal) throw new PdfError(400, `Die einzelnen Dokumente sind zusammen zu groß. Bitte in zwei oder mehr Schritten verteilen: Stelle einen Teil der Personen auf „Nicht verteilen“ und wiederhole es für die anderen.`);
-    parts.push(part);
+    parts.push({ bytes: part.bytes, text: part.text, look: part.look });
   }
-  return { files: open.map(({ pages, whole }) => ({ pages, whole })), parts };
+  return { files: open.map(({ pages, whole, weight }) => ({ pages, whole, weight })), parts };
 }
 
 // started by pdf-pages.ts
 if (process.env.PDF_JOB && process.send) {
   const answer = (m: object) => process.send!(m, () => process.exit(0));
+  process.once('disconnect', () => process.exit(1)); // the app is gone
   process.once('message', (job: PdfJob) =>
     runJob(job).then(
       (done) => answer({ done }),
