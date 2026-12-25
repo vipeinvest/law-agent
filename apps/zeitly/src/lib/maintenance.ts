@@ -225,6 +225,7 @@ async function purgePerson(c: DbClient, p: Person): Promise<PurgeCounts> {
   };
   await c.query(`delete from zt_timers where user_id = $1`, [p.id]);
   await c.query(`delete from zt_pins where user_id = $1`, [p.id]);
+  await c.query(`delete from zt_calendar_links where user_id = $1`, [p.id]);
   await c.query(`delete from zt_vacation_bookings where user_id = $1`, [p.id]);
   await c.query(`delete from zt_corrections where user_id = $1`, [p.id]);
   await c.query(`delete from zt_availability where user_id = $1`, [p.id]);

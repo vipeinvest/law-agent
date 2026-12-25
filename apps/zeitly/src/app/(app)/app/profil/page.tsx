@@ -2,6 +2,8 @@ import Link from 'next/link';
 import { requireSession, sessionContext } from '@/lib/auth';
 import { fmtDateTime, fmtH, ROLE_LABELS, WEEKDAYS_SHORT } from '@/lib/format';
 import { getT, langOf } from '@/i18n/server';
+import { calendarLink, isPlanned } from '@/lib/calendar-link';
+import { CalendarLink } from './CalendarLink';
 import { LanguageChoice } from './LanguageChoice';
 import { rich } from '@/i18n/rich';
 import { Card, PageHeader } from '@/components/ui';
@@ -22,6 +24,8 @@ export default async function ProfilePage() {
   const several = await hasSeveralAccounts(db, s);
   const atTablet = usesClock(s.user, s.org) && (await listTablets(db, s.org.id)).length > 0;
   const since = atTablet ? await pinSince(db, s.user.id) : null;
+  const link = await calendarLink(db, s.user.id);
+  const planned = !!link || (await isPlanned(db, s.user.id));
   return (
     <div>
       <PageHeader title={t('Profil')} subtitle={s.user.email ?? undefined} />
@@ -73,6 +77,11 @@ export default async function ProfilePage() {
         {atTablet && (
           <Card title={t('Stempeln am gemeinsamen Tablet')}>
             <PinControl userId={s.user.id} since={since && fmtDateTime(since, s.org.time_zone)} own />
+          </Card>
+        )}
+        {planned && (
+          <Card title={t('Schichten im Handykalender')}>
+            <CalendarLink since={link && fmtDateTime(link.created_at, s.org.time_zone)} used={link?.used_at ? fmtDateTime(link.used_at, s.org.time_zone) : null} />
           </Card>
         )}
         <Card title={t('Meine Aufzeichnungen')}>

@@ -12,6 +12,7 @@ import { isYouth } from '@/domain/youth';
 import { employmentSchema } from '@/lib/employment-schema';
 import { fmtMonth } from '@/lib/format';
 import { getTimer, getUser } from '@/lib/repo';
+import { endLogins } from '@/lib/access';
 import { cancelOnboarding } from '@/lib/repo-v2';
 import { assertRoom, trialOf, trialOver } from '@/lib/trial';
 import { inTx } from '@/lib/locks';
@@ -149,9 +150,9 @@ export const PATCH = handler(async (req) => {
     if (b.active && !before.active) await assertRoom(c, s.org, 1);
     return c.query<UserRow>(`update zt_users set ${sets.join(', ')} where org_id = $1 and id = $2 returning *`, params);
   }));
-  if (!rows[0].email) await db.query(`delete from zt_sessions where user_id = $1`, [b.id]);
+  if (!rows[0].email) await endLogins(db, b.id);
   if (b.active === false) {
-    await db.query(`delete from zt_sessions where user_id = $1`, [b.id]);
+    await endLogins(db, b.id);
     await cancelOnboarding(db, s.org.id, b.id);
   }
   await audit(db, { id: s.user.id, email: s.user.email, ip: clientIp() }, s.org.id, 'user.update', 'user', b.id, before, rows[0]);

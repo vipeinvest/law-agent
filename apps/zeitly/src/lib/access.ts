@@ -33,6 +33,12 @@ export async function openAccess(db: DbClient, org: OrgRow, today: string): Prom
   return rows.map((r) => ({ id: r.id, name: r.name, role: r.role, endDate: r.end_date, until: days === null || r.ended || r.role === 'owner' ? null : addDays(r.end_date, days + 1) }));
 }
 
+/** Signs a person out everywhere, for good: an address for the own calendar would otherwise go on without a login. */
+export async function endLogins(db: DbClient, userId: string): Promise<void> {
+  await db.query(`delete from zt_sessions where user_id = $1`, [userId]);
+  await db.query(`delete from zt_calendar_links where user_id = $1`, [userId]);
+}
+
 /** Ends the access of everybody whose time is over, in the companies that want that. Part of the housekeeping. */
 export async function endAccess(db: Db, now = new Date()): Promise<number> {
   const { rows: orgs } = await db.query<Pick<OrgRow, 'id' | 'settings' | 'time_zone'>>(`select id, settings, time_zone from zt_orgs where jsonb_typeof(settings->'accessAfterLeaving') = 'number'`);
@@ -42,7 +48,7 @@ export async function endAccess(db: Db, now = new Date()): Promise<number> {
     ended += await inTx(db, async (c) => {
       const { rows } = await c.query<{ id: string; end_date: string }>(`update zt_users u set active = false, updated_at = now() where ${LEFT} and u.role <> 'owner' and not ${ENDED} returning u.id, u.employment->>'endDate' as end_date`, [org.id, before]);
       for (const u of rows) {
-        await c.query(`delete from zt_sessions where user_id = $1`, [u.id]);
+        await endLogins(c, u.id);
         await cancelOnboarding(c, org.id, u.id);
         await audit(c, { id: null, email: 'system', ip: null }, org.id, 'user.access_ended', 'user', u.id, { active: true }, { active: false, endDate: u.end_date });
       }

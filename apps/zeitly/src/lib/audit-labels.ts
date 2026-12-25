@@ -32,6 +32,8 @@ export const ACTION_LABELS: Record<string, string> = {
   'user.access_ended': 'Zugang nach dem Austritt beendet',
   'user.language': 'Sprache geändert',
   'user.invite': 'Einladung gesendet',
+  'calendar.link': 'Kalender-Link erstellt',
+  'calendar.unlink': 'Kalender-Link gesperrt',
   'pin.set': 'PIN fürs Tablet vergeben',
   'pin.remove': 'PIN fürs Tablet entfernt',
   'tablet.code': 'Code für Tablet erstellt',

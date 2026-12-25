@@ -2204,6 +2204,41 @@ test('copying a week: the shift of somebody on leave becomes an open one', async
   await owner.close();
 });
 
+test('a person subscribes to the own shifts in the phone calendar', async ({ browser, page }) => {
+  const name = `Karin Kalender ${Date.now() % 1e6}`;
+  const { id, email } = await createPerson(browser, name, { startDate: '2025-12-01' });
+  const owner = await ownerContext(browser);
+  const day = new Date(Date.now() + 5 * 86_400_000).toISOString().slice(0, 10);
+  const monday = new Date(new Date(`${day}T12:00:00Z`).getTime() - ((new Date(`${day}T12:00:00Z`).getUTCDay() + 6) % 7) * 86_400_000).toISOString().slice(0, 10);
+  expect((await owner.request.post('/api/admin/shifts', { data: { action: 'upsert', shift: { userId: id, date: day, start: '08:00', end: '12:00', breakMinutes: 0 } } })).ok()).toBeTruthy();
+  const published = await owner.request.post('/api/admin/shifts', { data: { action: 'publish', monday, force: true, notify: false } });
+  expect(published.ok(), await published.text()).toBeTruthy();
+  await page.setViewportSize({ width: 360, height: 740 });
+  await login(page, email);
+  await page.goto('/app');
+  await page.getByRole('link', { name: 'Schichten in den Handykalender' }).click();
+  const card = page.getByTestId('calendar-link');
+  await page.waitForLoadState('networkidle');
+  await card.getByRole('button', { name: 'Link erstellen' }).click();
+  await expect(card.getByRole('link', { name: 'Im Kalender abonnieren' })).toHaveAttribute('href', /^webcal:\/\/.*dienstplan\.ics\?k=/);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  if (process.env.SHOT) await card.screenshot({ path: `${process.env.SHOT}/calendar.png` });
+  const url = new URL(await card.getByLabel('Link zum Kalender').inputValue());
+  const anybody = await browser.newContext({ extraHTTPHeaders: HEADERS });
+  const file = await anybody.request.get(url.pathname + url.search);
+  expect([file.status(), file.headers()['content-type']]).toEqual([200, 'text/calendar; charset=utf-8']);
+  expect(await file.text()).toContain('BEGIN:VEVENT');
+  await page.reload();
+  await expect(card).toContainText('zuletzt abgerufen');
+  page.on('dialog', (d) => d.accept());
+  await page.waitForLoadState('networkidle');
+  await card.getByRole('button', { name: 'Link sperren' }).click();
+  await expect(card.getByRole('button', { name: 'Link erstellen' })).toBeVisible();
+  expect((await anybody.request.get(url.pathname + url.search)).status()).toBe(404);
+  await anybody.close();
+  await owner.close();
+});
+
 test('under 18: the date of birth in the contract brings the stricter limits into the roster check', async ({ browser }) => {
   const owner = await ownerContext(browser, { width: 1200, height: 900 });
   const name = `Lena Lehrling ${Date.now() % 1e6}`;

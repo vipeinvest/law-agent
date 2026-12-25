@@ -58,6 +58,7 @@ Der Auftragsverarbeiter verarbeitet die Daten nicht für eigene Zwecke, insbeson
 | Zulagen und Prämien (falls verwendet) | Bezeichnung, Betrag oder Menge, Lohnart und Monat |
 | Personalfragebogen (falls verwendet) | Geburtsdatum und -ort, Staatsbürgerschaft, Familienstand, Adresse, Kontakt, Notfallkontakt, Sozialversicherungsnummer, Bankverbindung, Angaben für Lohnsteuer und Familienbonus (auch zu Kindern), hochgeladene Unterlagen (Ausweis, e-card, Meldezettel, Aufenthaltstitel, Bankkarte) |
 | Stempeln am Tablet (falls verwendet) | Name in der Liste, PIN als Prüfwert |
+| Schichten im eigenen Kalender (falls die Person es einrichtet) | geheimer Link als Prüfwert, Zeitpunkt der Erstellung und des letzten Abrufs; abrufbar sind Zeit, Ort, Pause und Firmenname |
 | Bestätigungs- und Protokolldaten | Monatsabschluss (Zeitstempel, IP), Anmeldeprotokolle (Zeitpunkt, IP, Browser), Audit-Log (wer/wann/was/vorher/nachher), technische Logs |
 
 (3) **Besondere Kategorien (Art. 9 DSGVO):** Die Abwesenheitsarten „Krankenstand" und „Pflegefreistellung" stellen Gesundheitsdaten dar. Es werden ausschließlich Tatsache und Dauer verarbeitet, keine Diagnosen. Lohnzettel und hochgeladene Unterlagen können weitere Angaben dieser Art enthalten (z. B. Kirchenbeitrag, Gewerkschaftsbeitrag). Der Verantwortliche stellt sicher, dass Nutzer keine Diagnosen in Notizfelder eintragen; der Auftragsverarbeiter weist in der Anwendung darauf hin.

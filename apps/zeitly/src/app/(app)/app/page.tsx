@@ -27,6 +27,7 @@ import { TimerCard } from './TimerCard';
 import { ShiftOffers } from './ShiftOffers';
 import { offersFor } from '@/lib/replacement';
 import { PlanAdopt } from '@/components/PlanAdopt';
+import { calendarLink } from '@/lib/calendar-link';
 import { planForDays } from '@/lib/roster';
 import { handovers } from '@/lib/handover';
 import { listPublishedShifts } from '@/lib/repo-v2';
@@ -123,6 +124,11 @@ export default async function HomePage({ searchParams }: { searchParams: { schic
               </p>
             )}
             {nextPlanDate && plan[nextPlanDate].map((p) => giveAway[p.shiftId] && <HandOver key={p.shiftId} shiftId={p.shiftId} label={`${fmtDate(nextPlanDate, { weekday: true, year: false }, t)} ${p.start}–${p.end}`} times={plan[nextPlanDate].length > 1 ? `${p.start}–${p.end}` : undefined} view={giveAway[p.shiftId]} />)}
+            {nextPlanDate && !(await calendarLink(db, s.user.id)) && (
+              <Link href="/app/profil" className="inline-block underline text-muted">
+                {t('Schichten in den Handykalender')}
+              </Link>
+            )}
             {openPast > 0 && (
               <div className="flex items-center justify-between gap-3">
                 <span>{openPast === 1 ? t('1 geplanter Tag der letzten Woche ohne Buchung.') : t('{n} geplante Tage der letzten Woche ohne Buchung.', { n: openPast })}</span>
