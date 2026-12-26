@@ -4,6 +4,7 @@ import { nextHeadersMock, createBench, type Bench } from '../helpers/app';
 
 vi.mock('next/headers', () => nextHeadersMock());
 
+import { getLastMails } from '@/lib/mail';
 import * as route from '@/app/api/admin/users/import/route';
 import { toISODate } from '@/domain/time';
 
@@ -357,6 +358,19 @@ it('a phone number is taken only from a column about nothing else', async () => 
   for (const h of ['Telefon', 'Tel.-Nr.', 'Handy-Nr.', 'Mobilnummer', 'Telefon (dienstlich)', 'Tel./Mobil', 'Diensthandy']) expect((await of(`Name\tMobiles Arbeiten\t${h}`, 'Anna Arm', 'ja', '0664 1234567')).phone, h).toBe(2);
   // without headings a date or a number of the staff is none
   for (const c of ['01/09/2020', '01234567']) expect((await read(`Anna Arm\t${c}\nBert Bein\t${c}`)).columns.phone, c).toBeUndefined();
+});
+
+it('takes over the language, and the invitation comes in it', async () => {
+  const list = 'Name\tE-Mail\tSprache\nAda Ak\tada@list.at\tTürkisch\nBojan B\tbojan@list.at\tBosnisch/Kroatisch\nCora C\tcora@list.at\tDeutsch, Ungarisch\nDana D\tdana@list.at\tPolnisch\nEmil E\temil@list.at\t';
+  const { table, columns } = await read(list);
+  expect(columns).toMatchObject({ name: 0, email: 1, lang: 2 });
+  const preview = await post({ table, columns });
+  expect(preview.rows.map((r: { lang: string | null; langUnknown?: string }) => [r.lang, r.langUnknown])).toEqual([['tr', undefined], ['bks', undefined], [null, 'Deutsch, Ungarisch'], [null, 'Polnisch'], [null, undefined]]);
+  await run(list, { invite: true });
+  const { rows } = await b.db.query<{ lang: string | null }>(`select lang from zt_users where email like '%@list.at' order by email`);
+  expect(rows.map((r) => r.lang)).toEqual(['tr', 'bks', null, null, null]);
+  expect(getLastMails().find((m) => m.to === 'ada@list.at')?.subject).toMatch(/^Davet: /);
+  expect((await read('Name\tMuttersprache\nAda Ak\tTürkisch')).columns.lang).toBeUndefined();
 });
 
 it('takes over phone numbers, also those Excel has made shorter', async () => {

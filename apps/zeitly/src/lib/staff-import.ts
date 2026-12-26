@@ -6,6 +6,7 @@ import { parseWorkDays } from '@/domain/work-days';
 import { toISODate } from '@/domain/time';
 import { usualDayHours, type DayHours } from '@/domain/day-hours';
 import { readPhone } from '@/domain/phone';
+import type { Lang } from '@/i18n/core';
 import { DEFAULT_EMPLOYMENT, type Employment } from '@/domain/types';
 import { isYouth } from '@/domain/youth';
 import { ApiError } from './api';
@@ -21,7 +22,7 @@ import { insertVacationBooking } from './vacation';
 
 export const MAX_STAFF = 200;
 
-export const STAFF_FIELDS = ['name', 'firstName', 'lastName', 'email', 'personnelNo', 'weeklyHours', 'workDays', 'startDate', 'vacationDays', 'vacationLeft', 'balance', 'department', 'birthDate', 'phone'] as const;
+export const STAFF_FIELDS = ['name', 'firstName', 'lastName', 'email', 'personnelNo', 'weeklyHours', 'workDays', 'startDate', 'vacationDays', 'vacationLeft', 'balance', 'department', 'birthDate', 'phone', 'lang'] as const;
 export type StaffField = (typeof STAFF_FIELDS)[number];
 export type StaffColumns = Partial<Record<StaffField, number | null>>;
 
@@ -69,6 +70,10 @@ export interface StaffRow {
   phone: string | null;
   /** What stands in the list as a number but can't be dialled. */
   phoneUnread?: string;
+  /** What the person reads the app and its mails in; null = as chosen at the login. */
+  lang: Lang | null;
+  /** What stands there and is none of the languages of the app, or several. */
+  langUnknown?: string;
   /** The list calls this person an apprentice, but nothing says how old they are. */
   ageUnknown?: boolean;
 }
@@ -87,6 +92,8 @@ const NEEDLES: Array<[StaffField, (h: string) => boolean]> = (
   [
     ['email', /e-?mail/],
     ['phone', isPhone],
+    // a mother tongue says something about the origin and is only taken when somebody chooses the column
+    ['lang', /^((app|korrespondenz|kontakt)-?)?sprache( \(.*\))?$|^language$/],
     ['birthDate', /^(?!.*(name|kind|partner|gatt|ehe|angehör)).*(geburtsda|geburtstag|^geb\.?( ?(am|datum|dat\.?))?$|geboren|birth)/],
     ['department', /^(?!.*(leit|nr|nummer)).*(abteilung|^bereich$|^team$)/],
     ['name', BOTH_NAMES],
@@ -112,7 +119,7 @@ const NEEDLES: Array<[StaffField, (h: string) => boolean]> = (
 const HOURS = /\d ?(h|std|stunden?)\b/i;
 const filledCells = (row: string[]) => row.map((c) => c.trim()).filter(Boolean);
 /** Words of headings. A job ("Mitarbeiter Service", "Personalchef") or a name has others as well. */
-const WORDS = /(name|namens?|nummer|telefon|handy|mobil|stunden|tage|urlaub|adresse|datum|ausmaß|anspruch|saldo|konto|arbeitszeit)$|^(mitarbeiter|dienstnehmer|arbeitnehmer|beschäftigte|person)(in|innen|nen|n|r|en|s)?$|^(personal|pers|nr|no|pnr|e|e?mail|std|wo?std|wochenstd|h|wo|woche|eintritt|eintritts|beginn|dienstbeginn|start|seit|jahr|übertrag|stand|rest|offen|soll|und|u|pro|je|p|lt|laut|vertrag|in|am|ab|inkl|ohne|der|des|vor|nach|first|last|nur|dienstlich|privat|vollständige[rn]?|wöchentliche?|vereinbarte?|ma|kv|tatsächliche?|normal|aktuelle?)$|^(personal|pers|mitarbeiter|dienstnehmer)nr$/;
+const WORDS = /(name|namens?|nummer|sprache|telefon|handy|mobil|stunden|tage|urlaub|adresse|datum|ausmaß|anspruch|saldo|konto|arbeitszeit)$|^(mitarbeiter|dienstnehmer|arbeitnehmer|beschäftigte|person)(in|innen|nen|n|r|en|s)?$|^(personal|pers|nr|no|pnr|e|e?mail|std|wo?std|wochenstd|h|wo|woche|eintritt|eintritts|beginn|dienstbeginn|start|seit|jahr|übertrag|stand|rest|offen|soll|und|u|pro|je|p|lt|laut|vertrag|in|am|ab|inkl|ohne|der|des|vor|nach|first|last|nur|dienstlich|privat|vollständige[rn]?|wöchentliche?|vereinbarte?|ma|kv|tatsächliche?|normal|aktuelle?)$|^(personal|pers|mitarbeiter|dienstnehmer)nr$/;
 const SIDE = /^(abteilung|bereich|filiale|standort|team|gruppe|tätigkeit|funktion|position|beruf|anrede|titel|tel|handy|geb|lfd|status|firma|mobil)/;
 const wordsOf = (h: string) => h.toLowerCase().split(/[^\p{L}]+/u).filter(Boolean);
 const isHeading = (h: string) => !HOURS.test(h) && !/^(seit|ab|am) \d|^[^\d]*\b20\d\d$/i.test(h) && NEEDLES.some(([, fits]) => fits(h.toLowerCase())) && wordsOf(h).every((w) => WORDS.test(w));
@@ -247,6 +254,22 @@ function listPhone(text: string): Pick<StaffRow, 'phone' | 'phoneUnread'> {
   return !text || (phone && /^\(?[+0]/.test(phone)) ? { phone } : { phone: null, phoneUnread: text };
 }
 
+const SPOKEN: Array<[Lang, RegExp]> = [
+  ['de', /^(de|ger|deu|deutsch|german)$/],
+  ['en', /^(en|eng|englisch|english)$/],
+  ['bks', /^(bks|bs|hr|sr|bos|hrv|srp|bosnisch|kroatisch|serbisch|serbokroatisch|bosanski|hrvatski|srpski)$/],
+  ['tr', /^(tr|tur|türkisch|tuerkisch|türkçe|turkish)$/],
+  ['hu', /^(hu|hun|ungarisch|magyar|hungarian)$/],
+  ['ro', /^(ro|ron|rum|rumänisch|rumaenisch|română|romana|romanian)$/],
+];
+/** "Bosnisch/Kroatisch" is one of ours; with "Deutsch, Türkisch" nobody can say which one is meant. */
+function spoken(text: string): Pick<StaffRow, 'lang' | 'langUnknown'> {
+  const words = text.normalize('NFC').toLocaleLowerCase('de').split(/[^\p{L}]+/u).filter(Boolean);
+  const found = new Set(words.map((w) => SPOKEN.find(([, re]) => re.test(w))?.[0]));
+  const lang = found.size === 1 ? [...found][0] : undefined;
+  return lang || !text ? { lang: lang ?? null } : { lang: null, langUnknown: text };
+}
+
 /** "Paul Klein, BA" is no surname followed by a first name. */
 const TITLES = /,(?: ?(?:dr|mag|ing|di|fh|dipl|ba|bsc|bed|msc|ma|mba|med|bakk|phd|ll\.?[bm]|jun|sen|jr|sr)\b[.()]*)+$/i;
 type Known = Pick<UserRow, 'id' | 'name' | 'email' | 'personnel_no' | 'active' | 'invited_at' | 'last_login_at'>;
@@ -276,7 +299,7 @@ function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: strin
     const swapped = (TITLES.test(whole) ? null : /^([^,]+), ?([^,]+)$/.exec(whole)) ?? (lastFirst ? /^(\S+) (\S+)$/.exec(whole) : null);
     const full = first && last ? `${first} ${last}` : swapped ? `${swapped[2]} ${swapped[1]}` : first && !whole.toLowerCase().includes(first.toLowerCase()) ? `${first} ${whole}` : whole;
     const name = full.trim();
-    if (skip.has(i)) return { row: i + 1, state: 'skipped', name: filledCells(r).join(' '), email: '', personnelNo: null, weeklyMinutes: 0, usualHours: true, workDays: [], byRoster: false, startDate: null, vacationDays: 0, vacationLeft: null, openingBalanceMinutes: 0, department: null, phone: null, birthDate: null };
+    if (skip.has(i)) return { row: i + 1, state: 'skipped', name: filledCells(r).join(' '), email: '', personnelNo: null, weeklyMinutes: 0, usualHours: true, workDays: [], byRoster: false, startDate: null, vacationDays: 0, vacationLeft: null, openingBalanceMinutes: 0, department: null, phone: null, lang: null, birthDate: null };
     const email = cell('email').replace(/^mailto:/i, '').toLowerCase();
     const errors: string[] = [];
     const faults: StaffField[] = [];
@@ -319,6 +342,7 @@ function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: strin
       department: cell('department') || null,
       birthDate: null,
       ...listPhone(cell('phone')),
+      ...spoken(cell('lang')),
     };
     if (row.department && row.department.length > 60) wrong('department', 'Name der Abteilung ist zu lang');
     // only needed for those under 18, so an unreadable one keeps nobody out
@@ -398,7 +422,7 @@ export async function importStaff(db: DbClient, s: Session, actor: AuditActor, r
     for (const r of list.filter((x) => x.state === 'new')) {
       // the hire date may lie years back, and without one it stays open instead of looking like a new hire; the account starts now with the balance of the list
       const employment: Employment = { ...defaults, weeklyMinutes: r.weeklyMinutes, workDays: r.workDays, dailyPattern: r.dayHours, targetMode: r.byRoster ? 'plan' : undefined, vacationDaysPerYear: r.vacationDays, openingBalanceMinutes: r.openingBalanceMinutes, startDate: r.startDate ?? undefined, trackingStart: today, ...(r.birthDate && { birthDate: r.birthDate }) };
-      const { rows: user } = await c.query<UserRow>(`insert into zt_users (org_id, email, name, role, personnel_no, employment, department_id, phone) values ($1,$2,$3,'employee',$4,$5,$6,$7) returning *`, [s.org.id, r.email || null, r.name, r.personnelNo, JSON.stringify(employment), r.department && departments.get(r.department.toLowerCase()), r.phone]);
+      const { rows: user } = await c.query<UserRow>(`insert into zt_users (org_id, email, name, role, personnel_no, employment, department_id, phone, lang) values ($1,$2,$3,'employee',$4,$5,$6,$7,$8) returning *`, [s.org.id, r.email || null, r.name, r.personnelNo, JSON.stringify(employment), r.department && departments.get(r.department.toLowerCase()), r.phone, r.lang]);
       await audit(c, actor, s.org.id, 'user.create', 'user', user[0].id, null, { ...forLog(user[0]), source: 'list' });
       if (r.vacationLeft !== null) await insertVacationBooking(c, actor, s.org.id, { userId: user[0].id, kind: 'start', date: `${(r.startDate && r.startDate > today ? r.startDate : today).slice(0, 7)}-01`, days: r.vacationLeft, note: 'aus der Mitarbeiterliste' });
       made.push(user[0].id);

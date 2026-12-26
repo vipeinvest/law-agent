@@ -6,6 +6,7 @@ import { Badge, Card, Field, Spinner } from '@/components/ui';
 import { fmtDate, fmtH, fmtNumber, WEEKDAYS_SHORT } from '@/lib/format';
 import { DayHoursFields, dayHoursProblem } from '@/components/DayHoursFields';
 import { describeDays } from '@/domain/contract';
+import { LANG_NAMES } from '@/i18n/core';
 import { dayTexts, describeDayHours, fitsWeek, readDays, usualDayHours, type DayHours, type DayTexts } from '@/domain/day-hours';
 import type { StaffColumns, StaffField, StaffResult, StaffRow } from '@/lib/staff-import';
 
@@ -29,6 +30,7 @@ const FIELDS: Array<[StaffField, string]> = [
   ['department', 'Abteilung'],
   ['birthDate', 'Geburtsdatum (nur unter 18 gespeichert)'],
   ['phone', 'Telefon'],
+  ['lang', 'Sprache'],
 ];
 const labelOf = (f: StaffField) => FIELDS.find(([x]) => x === f)![1].replace(' *', '');
 const daysOf = (r: StaffRow) => (r.byRoster ? 'Dienstplan' : r.dayHours ? describeDayHours(r.workDays, r.dayHours) : describeDays(r.workDays));
@@ -340,7 +342,7 @@ export function StaffImport({ weekly, usual }: { weekly: string; usual: Days & {
                       {r.state !== 'skipped' && <div className="text-xs text-muted">{r.email || (r.state === 'error' ? '–' : 'ohne E-Mail, stempelt am Tablet')}</div>}
                       {/* on a phone the other columns lie outside the picture */}
                       {r.state === 'new' && <div className="text-xs sm:hidden">{fmtH(r.weeklyMinutes)}, {daysOf(r)}, {fmtNumber(r.vacationDays)} Tage Urlaub</div>}
-                      {r.state === 'new' && (r.department || r.birthDate || r.phone || r.phoneUnread) && <div className="text-xs text-muted">{[r.department, r.phone, r.phoneUnread && `Telefon „${r.phoneUnread}“ nicht lesbar, wird nicht übernommen`, r.birthDate && `unter 18, geboren ${fmtDate(r.birthDate)}`].filter(Boolean).join(' · ')}</div>}
+                      {r.state === 'new' && (r.department || r.birthDate || r.phone || r.phoneUnread || r.lang || r.langUnknown) && <div className="text-xs text-muted">{[r.department, r.phone, r.phoneUnread && `Telefon „${r.phoneUnread}“ nicht lesbar, wird nicht übernommen`, r.lang && LANG_NAMES[r.lang], r.langUnknown && `Sprache „${r.langUnknown}“ keine der App-Sprachen, die Person wählt selbst`, r.birthDate && `unter 18, geboren ${fmtDate(r.birthDate)}`].filter(Boolean).join(' · ')}</div>}
                       {r.error && (
                         <div className="text-xs text-red-700" id={`fault-${r.row}`}>
                           Zeile {r.row}: {r.error}
