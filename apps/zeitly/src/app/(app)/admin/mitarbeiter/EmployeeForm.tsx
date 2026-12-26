@@ -33,13 +33,18 @@ export interface EmployeeFormValue {
 /** Whether people of a role usually record their time; the default for new ones. */
 const clocks = (role: string) => role !== 'owner' && role !== 'payroll';
 
+/** What is sent of a person. */
+const personOf = (v: EmployeeFormValue) => ({ email: v.email.trim() || null, name: v.name, role: v.role, personnelNo: v.personnelNo.trim() || null, managerId: v.managerId || null, departmentId: v.departmentId || null, lang: v.lang || null, phone: v.phone || null });
+const contractOf = (e: Employment) => ({ ...e, earlier: withVacationDays(e.earlier, e.vacationDaysPerYear), startDate: e.startDate || null, endDate: e.endDate || null, trackingStart: e.trackingStart || null });
+const asText = (o: object) => JSON.stringify(Object.entries(o).filter(([, x]) => x !== undefined).sort(([a], [b]) => (a < b ? -1 : 1)));
+/** Only what is different now: a form that was open for long must not take back what somebody else changed meanwhile. */
+const changedOnly = <T extends object>(now: T, was: T): Partial<T> => Object.fromEntries(Object.entries(now).filter(([k, x]) => x !== was[k as keyof T])) as Partial<T>;
+
 export function EmployeeForm({ initial, managers, departments, isOwner, selfId, usual, questionnaire = true, settlesOvertime = false, paysHolidays = false }: { initial: EmployeeFormValue; managers: Array<{ id: string; name: string }>; departments: Array<{ id: string; name: string }>; isOwner: boolean; selfId: string; /** the usual week of the company, for new people */ usual?: { weeklyMinutes: number; workDays: number[]; dayHours?: DayHours | null }; /** personnel questionnaire available */ questionnaire?: boolean; /** the company settles overtime every month */ settlesOvertime?: boolean; /** and pays work on public holidays */ paysHolidays?: boolean }) {
   const router = useRouter();
   const [v, setV] = useState(initial);
   const [saved, setSaved] = useState(initial.employment);
-  const [savedDepartment, setSavedDepartment] = useState(initial.departmentId);
-  const [savedLang, setSavedLang] = useState(initial.lang);
-  const [savedPhone, setSavedPhone] = useState(initial.phone);
+  const [savedPerson, setSavedPerson] = useState({ ...personOf(initial), active: initial.active });
   const [sendInvite, setSendInvite] = useState(true);
   const [sendOnboarding, setSendOnboarding] = useState(questionnaire);
   const [busy, setBusy] = useState(false);
@@ -125,9 +130,14 @@ export function EmployeeForm({ initial, managers, departments, isOwner, selfId, 
     }
     setBusy(true);
     setMsg(null);
-    const employment = { ...contract, earlier: contract.earlier ?? [], openingBalanceMinutes, startDate: emp.startDate || null, endDate: emp.endDate || null, trackingStart: emp.trackingStart || null };
-    if (v.id && !(await balanceChangeWanted(v.id, employment))) return setBusy(false);
-    const body = { ...(v.id ? { id: v.id, active: v.active, contractSince: currentSince(saved), dates: { birthDate: saved.birthDate || null, startDate: saved.startDate || null, endDate: saved.endDate || null } } : { sendInvite, sendOnboarding }), email: v.email.trim() || null, name: v.name, role: v.role, personnelNo: v.personnelNo || null, managerId: v.managerId || null, ...(v.departmentId !== savedDepartment ? { departmentId: v.departmentId || null } : {}), ...(v.lang !== savedLang ? { lang: v.lang || null } : {}), ...(phone !== savedPhone ? { phone: phone || null } : {}), employment };
+    const employment = { ...contractOf(contract), openingBalanceMinutes };
+    const newContract = !v.id || asText(employment) !== asText(contractOf(saved));
+    if (v.id && newContract && !(await balanceChangeWanted(v.id, employment))) return setBusy(false);
+    const person = { ...personOf({ ...v, phone }), active: v.active };
+    const { active: _active, ...added } = person;
+    const body = v.id
+      ? { id: v.id, ...changedOnly(person, savedPerson), ...(newContract && { employment, contractSince: currentSince(saved), dates: { birthDate: saved.birthDate || null, startDate: saved.startDate || null, endDate: saved.endDate || null } }) }
+      : { ...added, employment, sendInvite, sendOnboarding };
     const res = await fetch('/api/admin/users', { method: v.id ? 'PATCH' : 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null);
     if (!res) {
       setBusy(false);
@@ -140,12 +150,10 @@ export function EmployeeForm({ initial, managers, departments, isOwner, selfId, 
     // that of an adult is not stored, so the field must not look as if it were
     const birthDate: string | null = d.user?.employment?.birthDate ?? null;
     const dropped = !!contract.birthDate && !birthDate;
-    contract = { ...contract, birthDate };
+    contract = { ...contract, openingBalanceMinutes, birthDate };
     setV({ ...v, phone, employment: contract });
     setSaved(contract);
-    setSavedDepartment(v.departmentId);
-    setSavedLang(v.lang);
-    setSavedPhone(phone);
+    setSavedPerson(person);
     setValid({ mode: null, date: '' });
     setMsg({ ok: true, text: v.id ? 'Gespeichert.' : 'Angelegt' + (sendInvite && v.email.trim() ? ' und Einladung gesendet.' : '.') + (dropped ? ' Das Geburtsdatum nicht: Es wird nur für Personen gebraucht, die unter 18 im Betrieb sind oder waren.' : '') });
     // whoever gives payroll access comes from the export and goes on there

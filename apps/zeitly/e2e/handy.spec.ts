@@ -3548,9 +3548,29 @@ test('new hours for several people at once: a short Friday from next month on', 
   await page.getByRole('button', { name: 'Für 2 Personen ändern' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'gilt für 2 Personen' })).toContainText('34:30 h, Mo–Do 7:30, Fr 4:30');
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/stunden-fertig.png` });
-  await page.goto(`/admin/mitarbeiter/${people[0].id}`);
+  await page.goto(`/admin/mitarbeiter/${people[0].id}?tab=stammdaten`);
   await expect(page.getByTestId('earlier-contracts')).toContainText(`${text} h`);
-  await page.goto(`/admin/mitarbeiter/${people[2].id}`);
+  await page.goto(`/admin/mitarbeiter/${people[2].id}?tab=stammdaten`);
   await expect(page.getByTestId('earlier-contracts')).toHaveCount(0);
+  await ctx.close();
+});
+
+test('a staff form that was open for long changes only what was changed in it', async ({ browser }) => {
+  const { id } = await createPerson(browser, 'Alma Altbau', { trackingStart: '2026-01-01' });
+  const ctx = await ownerContext(browser);
+  const page = await ctx.newPage();
+  await page.goto(`/admin/mitarbeiter/${id}?tab=stammdaten`);
+  await page.waitForLoadState('networkidle');
+  // meanwhile, on another device
+  const no = `A${Date.now() % 1e7}`;
+  expect((await ctx.request.patch('/api/admin/users', { data: { id, name: 'Alma Neubau', personnelNo: no, active: false } })).status()).toBe(200);
+  await page.getByLabel('Telefon (optional)').fill('0664 1234567');
+  await page.getByRole('button', { name: 'Speichern', exact: true }).click();
+  await expect(page.getByText('Gespeichert.', { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Alma Neubau');
+  await expect(page.getByLabel('Personalnummer')).toHaveValue(no);
+  await expect(page.getByLabel('Telefon (optional)')).toHaveValue(/664/);
+  await expect(page.getByRole('checkbox', { name: /^aktiv/ })).not.toBeChecked();
   await ctx.close();
 });
