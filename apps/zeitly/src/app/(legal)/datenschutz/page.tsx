@@ -40,7 +40,7 @@ export default function DatenschutzPage() {
         <li>Projekt- und Kostenstellenauswertung, Stundennachweis zu Rechnungen an Kunden, IT-Sicherheit, Nachvollziehbarkeit von Änderungen – Art. 6 Abs 1 lit f DSGVO (berechtigtes Interesse).</li>
       </ul>
       <h2>Wer Ihre Daten sieht</h2>
-      <p>Sie selbst sehen nur Ihre eigenen Daten. Ihre Führungskraft sieht die Daten ihres Teams, Administrator:innen des Betriebs alle Mitarbeiter:innen, die Rolle „Lohnverrechnung“ nur Monatsauswertungen und Exporte. Der Betreiber greift nur für Wartung und Support auf Daten zu und ist durch einen Auftragsverarbeitungsvertrag (Art. 28 DSGVO) gebunden.</p>
+      <p>Sie selbst sehen nur Ihre eigenen Daten. Ihre Führungskraft sieht die Daten ihres Teams, Administrator:innen des Betriebs alle Mitarbeiter:innen, die Rolle „Lohnverrechnung“ nur Monatsauswertungen und Exporte. Rückfragen der Lohnverrechnung zu einem Monat und die Antworten darauf sehen nur sie und die Administrator:innen; betreffen sie Sie, stehen sie in Ihrer Datenauskunft. Der Betreiber greift nur für Wartung und Support auf Daten zu und ist durch einen Auftragsverarbeitungsvertrag (Art. 28 DSGVO) gebunden.</p>
       <p>Kunden Ihres Betriebs können zu einer Rechnung einen Stundennachweis über ihr Projekt bekommen. Er enthält Datum und Dauer der Arbeit. Ihr Name, Beginn und Ende und Ihre Notiz zur Buchung stehen nur darin, wenn Ihr Betrieb das für den Nachweis auswählt.</p>
       <h2>Empfänger und Hosting</h2>
       <table>

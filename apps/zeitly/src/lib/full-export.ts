@@ -28,6 +28,7 @@ const PERSON_TABLES: Array<{ table: string; key?: string; whole?: boolean; only?
   { table: 'zt_periods', batch: 1 }, // with the whole month as it was approved
   { table: 'zt_payroll_reports' },
   { table: 'zt_pay_items' },
+  { table: 'zt_payroll_questions' },
   { table: 'zt_vacation_bookings' },
   { table: 'zt_overtime_decisions' },
   { table: 'zt_account_bookings' },
@@ -214,6 +215,13 @@ async function* parts(db: DbClient, scope: ExportScope, now: Date): AsyncGenerat
       yield await records(db, table, columns, `${table === 'zt_orgs' ? 'id' : 'org_id'} = $1`, [org.id]);
     };
     yield { name: file(table), content: jsonList(chunks()) };
+  }
+  if (!person) {
+    // those about a person stand with the records of people
+    const general = async function* () {
+      yield await records(db, 'zt_payroll_questions', await columnsOf(db, 'zt_payroll_questions'), 'user_id is null and org_id = $1', [org.id]);
+    };
+    yield { name: file('zt_payroll_questions_allgemein'), content: jsonList(general()) };
   }
   const raw = async function* () {
     for await (const lines of logLines(db, scope)) yield lines.map((l) => l.j);

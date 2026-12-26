@@ -5,7 +5,7 @@ import { ApiError } from './api';
 import { audit, type AuditActor } from './audit';
 import { canSeePayroll, type Session } from './auth';
 import { orgFileName, payrollFiles } from './export/payroll-files';
-import { latePayItems, openPayItems, payItems, type ReportedItems } from './pay-items';
+import { latePayItems, openPayItems, payItems, seesPayItems, type ReportedItems } from './pay-items';
 import type { ZipEntry } from './export/zip';
 import { orgRules, userEmployment, type OrgRow, type UserRow } from './org';
 import { hadToRecord } from './period';
@@ -62,6 +62,8 @@ export interface FirmMonth {
   submitted: number;
   /** Months handed over before that have other figures now. */
   corrections: number;
+  /** Asked by payroll about this month and not answered yet. */
+  questions: number;
   /** Opened again after they were handed over, not approved yet. */
   waiting: number;
   /** ready: approved as a whole, not handed over yet (or corrections are) */
@@ -100,6 +102,7 @@ export async function firmMonth(db: DbClient, a: Account, year: number, month: n
     approved,
     submitted: people.filter((u) => status.get(u.id) === 'submitted').length,
     corrections,
+    questions: seesPayItems(a.user) ? (await db.query(`select 1 from zt_payroll_questions where org_id = $1 and year = $2 and month = $3 and answer is null`, [a.org.id, year, month])).rows.length : 0,
     waiting: corrected.waiting.length,
     state: approved < people.length ? 'open' : items.length || waits.length || corrections ? 'ready' : people.length ? 'done' : 'none',
     fresh: waits.filter((p) => !known.has(p.id)).length,

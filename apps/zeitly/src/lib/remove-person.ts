@@ -30,6 +30,7 @@ const WHY: Record<string, string> = {
   zt_employee_profiles: 'einen ausgefüllten Fragebogen',
   zt_files: 'hochgeladene Unterlagen',
   zt_documents: 'Dokumente',
+  zt_payroll_questions: 'Rückfragen der Lohnverrechnung',
   zt_notice_recipients: 'Mitteilungen, die ein Nachweis sind',
   zt_users: 'ein Team, für das sie Führungskraft ist',
 };

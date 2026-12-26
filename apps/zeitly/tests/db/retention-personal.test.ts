@@ -113,6 +113,18 @@ describe('retention run', () => {
     expect((await db.query(`select phone, personnel_no from zt_users where id = $1`, [p.id])).rows).toEqual([{ phone: null, personnel_no: null }]);
   });
 
+  it('takes along the questions of payroll that are about the person or name them', async () => {
+    const p = await person('frage@firma.at', 'Frida Fragner', { active: false, endDate: `${OLD}-06-30` });
+    const other = await person('bleibt@firma.at', 'Bea Bleibt');
+    const ask = (userId: string | null, question: string, answer: string | null = null) => db.query(`insert into zt_payroll_questions (org_id, user_id, year, month, question, answer) values ($1,$2,$3,5,$4,$5)`, [org, userId, KEPT, question, answer]);
+    await ask(p.id, 'Wie viele Tage?');
+    await ask(null, 'Stimmt die Prämie von frida fragner?');
+    await ask(other.id, 'Wer hat vertreten?', 'Frida Fragner');
+    await ask(other.id, 'Wie viele Kilometer?');
+    expect((await call(run)).status).toBe(200);
+    expect((await db.query<{ question: string }>(`select question from zt_payroll_questions`)).rows).toEqual([{ question: 'Wie viele Kilometer?' }]);
+  });
+
   it('leaves nobody and nothing about them in the log of the qualifications', async () => {
     const p = await person('ana@firma.at', 'Ana B', { endDate: `${OLD}-06-30` });
     await db.query(`insert into zt_audit_log (org_id, action, entity, entity_id, after) values ($1,'qualification.set','qualification','q',$2)`, [org, JSON.stringify({ user_id: p.id, qualification: 'Kranschein', valid_until: null })]);

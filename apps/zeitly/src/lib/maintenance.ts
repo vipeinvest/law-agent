@@ -94,6 +94,7 @@ export interface RetentionPreview {
   oldDocuments: number;
   /** Bonuses and allowances entered for payroll. */
   oldPayItems: number;
+  oldQuestions: number;
   /** People whose records stay whatever their age, not counted above. */
   held: Array<{ id: string; name: string; reason: string }>;
 }
@@ -119,6 +120,7 @@ export async function retentionDue(db: DbClient, orgId: string): Promise<string 
          or exists (select 1 from zt_absences where org_id = $1 and date_to <= $2::date and ${FREE})
          or exists (select 1 from zt_documents where org_id = $1 and month <= $2::date and ${FREE})
          or exists (select 1 from zt_pay_items where org_id = $1 and make_date(year, month, 1) <= $2::date and ${FREE})
+         or exists (select 1 from zt_payroll_questions where org_id = $1 and make_date(year, month, 1) <= $2::date and (user_id is null or ${FREE}))
          or exists (select 1 from zt_account_bookings where org_id = $1 and make_date(year, month, 1) <= $2::date and ${FREE})
          or exists (select 1 from zt_users u where ${FORMER}) as due`,
     [orgId, date],
@@ -151,6 +153,7 @@ export async function retentionPreview(db: DbClient, orgId: string): Promise<Ret
     oldAudit: await count(`select count(*)::int as n from zt_audit_log l where org_id = $1 and at <= ($2::date + interval '1 day') and ${FREE_LOG}`),
     oldDocuments: await count(`select count(*)::int as n from zt_documents where org_id = $1 and month <= $2::date and ${FREE}`),
     oldPayItems: await count(`select count(*)::int as n from zt_pay_items where org_id = $1 and make_date(year, month, 1) <= $2::date and ${FREE}`),
+    oldQuestions: await count(`select count(*)::int as n from zt_payroll_questions where org_id = $1 and make_date(year, month, 1) <= $2::date and (user_id is null or ${FREE})`),
     held: (await db.query<{ id: string; name: string; reason: string }>(`select id, name, retention_hold as reason from zt_users where org_id = $1 and deleted_at is null and retention_hold is not null order by name, id`, [orgId])).rows,
   };
 }
@@ -278,6 +281,8 @@ async function purgePerson(c: DbClient, p: Person): Promise<PurgeCounts> {
   await c.query(`update zt_time_entries set note = null where user_id = $1 and note is not null`, [p.id]);
   await c.query(`update zt_absences set note = null, decision_note = null where user_id = $1 and (note is not null or decision_note is not null)`, [p.id]);
   await c.query(`update zt_pay_items set label = 'Eintrag' where user_id = $1`, [p.id]);
+  // also those about somebody else, or about the month, that name the person
+  await c.query(`delete from zt_payroll_questions q where q.user_id = $1 or (q.org_id = $2 and exists (select 1 from unnest($3::text[]) n where position(lower(n) in lower(q.question || ' ' || coalesce(q.answer, ''))) > 0))`, [p.id, p.org_id, names.filter((n) => n.length > 5)]);
   await c.query(`update zt_account_bookings set reason = '' where user_id = $1`, [p.id]);
   await c.query(`update zt_shifts set note = null, published = published - 'note' where user_id = $1 and (note is not null or published is not null)`, [p.id]);
   await c.query(`update zt_periods set employee_note = null, submitted_ip = null, countersigned_ip = null where user_id = $1`, [p.id]);
@@ -349,6 +354,7 @@ export async function runRetention(db: Db, orgId: string, actor: AuditActor): Pr
     await c.query(`delete from zt_payroll_reports where org_id = $1 and make_date(year, month, 1) <= $2::date and ${FREE}`, [orgId, cutoffDate]);
     for (const table of ['zt_pay_items', 'zt_overtime_decisions', 'zt_account_bookings']) await c.query(`delete from ${table} where org_id = $1 and make_date(year, month, 1) <= $2::date and ${FREE}`, [orgId, cutoffDate]);
     await c.query(`delete from zt_notices n using zt_notice_recipients r where r.notice_id = n.id and n.org_id = $1 and make_date(n.vacation_year, 12, 31) <= $2::date and r.${FREE}`, [orgId, cutoffDate]);
+    await c.query(`delete from zt_payroll_questions where org_id = $1 and make_date(year, month, 1) <= $2::date and (user_id is null or ${FREE})`, [orgId, cutoffDate]);
     await c.query(`delete from zt_corrections where org_id = $1 and date_to <= $2::date and ${FREE}`, [orgId, cutoffDate]);
     await c.query(`delete from zt_sick_claims where org_id = $1 and date_to <= $2::date and ${FREE}`, [orgId, cutoffDate]);
     await c.query(`delete from zt_shifts where org_id = $1 and date <= $2::date and (user_id is null or ${FREE})`, [orgId, cutoffDate]);

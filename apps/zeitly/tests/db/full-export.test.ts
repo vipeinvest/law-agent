@@ -91,6 +91,14 @@ it('gives the owner everything, and only the own company', async () => {
   expect(exportBusy(b.orgId)).toBe(false);
 });
 
+it('has the questions of payroll, also those about nobody', async () => {
+  for (const id of [eva, null]) await b.db.query(`insert into zt_payroll_questions (org_id, user_id, year, month, question) values ($1,$2,2026,10,$3)`, [b.orgId, id, id ? 'Zu Eva' : 'Zum Monat']);
+  await b.as(boss);
+  const zip = await download(all, '/');
+  const asked = ['payroll_questions', 'payroll_questions_allgemein'].map((t) => zip.json(t).map((q: { question: string }) => q.question));
+  expect(asked).toEqual([['Zu Eva'], ['Zum Monat']]);
+});
+
 it('is for owners only', async () => {
   for (const who of [admin, eva]) {
     await b.as(who);

@@ -3423,3 +3423,34 @@ test('a link from a mail leads to its page after the login', async ({ page, brow
   await login(page, email);
   await page.waitForURL(/\/app\/monat\?m=2026-11$/);
 });
+
+test('payroll asks about a month, and an admin answers on the phone', async ({ page, browser }) => {
+  await createPerson(browser, 'Rita Rückfrage', { trackingStart: '2026-01-01' });
+  const ctx = await ownerContext(browser);
+  const email = `handy.kanzlei.${process.pid}.${Date.now()}@steinerfood.com`;
+  expect((await ctx.request.post('/api/admin/users', { data: { email, name: 'Kanzlei Fragner', role: 'payroll', personnelNo: null, managerId: null, sendInvite: false, sendOnboarding: false, employment: EMPLOYMENT } })).status()).toBe(201);
+  await login(page, email);
+  await page.goto('/admin/export?m=2026-03');
+  const mine = page.locator('#rueckfragen');
+  await mine.getByLabel('Zu wem im März 2026').selectOption({ label: 'Rita Rückfrage' });
+  await mine.getByLabel('Rückfrage', { exact: true }).fill('Wie viele Kilometer waren es am 12.?');
+  await mine.getByRole('button', { name: 'Rückfrage senden' }).click();
+  await expect(mine.getByRole('status')).toHaveText('Rückfrage gesendet.');
+  await expect(mine.getByTestId('payroll-questions')).toContainText('Noch keine Antwort');
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/rueckfrage-kanzlei.png`, fullPage: true });
+
+  const admin = await ctx.newPage();
+  await admin.goto('/admin');
+  await admin.getByTestId('payroll-asks').getByRole('link').click();
+  await admin.waitForURL(/\/admin\/export\?m=\d{4}-\d\d#rueckfragen/);
+  const item = admin.getByTestId('payroll-questions').locator('li').filter({ hasText: 'Rita Rückfrage' });
+  await item.getByLabel('Antwort').fill('84 km, die Liste liegt bei den Belegen.');
+  if (process.env.SHOT) await admin.screenshot({ path: `${process.env.SHOT}/rueckfrage-admin.png`, fullPage: true });
+  await item.getByRole('button', { name: 'Antworten' }).click();
+  await expect(admin.locator('#rueckfragen').getByRole('status')).toHaveText('Antwort gesendet.');
+  await ctx.close();
+
+  await page.reload();
+  await expect(mine.getByTestId('payroll-questions')).toContainText('84 km, die Liste liegt bei den Belegen.');
+  await expect(mine.getByRole('button', { name: 'Zurücknehmen' })).toHaveCount(0);
+});

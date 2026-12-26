@@ -37,6 +37,7 @@ function details({ month: m, team }: Firm): string {
   if (m.state === 'open' && m.submitted) parts.push(`${m.submitted} eingereicht`);
   if (m.corrections) parts.push(count(m.corrections, 'Korrektur zu einem gemeldeten Monat', 'Korrekturen zu gemeldeten Monaten'));
   if (m.items) parts.push(count(m.items, 'neue Zulage oder Prämie', 'neue Zulagen und Prämien'));
+  if (m.questions) parts.push(count(m.questions, 'offene Rückfrage', 'offene Rückfragen'));
   if (m.waiting) parts.push(`${count(m.waiting, 'gemeldeter Monat', 'gemeldete Monate')} wieder geöffnet`);
   return parts.filter(Boolean).join(' · ');
 }

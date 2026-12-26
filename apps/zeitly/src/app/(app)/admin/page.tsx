@@ -7,6 +7,7 @@ import { hasRole, requireSession } from '@/lib/auth';
 import { evaluateOrgMonth } from '@/lib/export/common';
 import { isLockedStatus, listEntriesOf, listOrgAbsences, visibleUsers } from '@/lib/repo';
 import { addDays, toISODate, weekStart } from '@/domain/time';
+import { waitingQuestions } from '@/lib/payroll-questions';
 import { unfilledShifts } from '@/lib/replacement';
 import { handoverWishes } from '@/lib/handover';
 import { fmtDate, fmtDateTime, fmtH, fmtMonth, fmtTime, placeLabel, PERIOD_LABELS } from '@/lib/format';
@@ -85,6 +86,7 @@ export default async function AdminHome({ searchParams }: { searchParams: { m?: 
   // a submitted month is the manager's turn, on the page "Freigaben"
   const gaps = data.employees.filter((e) => !isLockedStatus(e.period?.status)).map((e) => ({ user: e.user, days: missingOf(e, requests, timers.find((t) => t.user_id === e.user.id)) })).filter((g) => g.days.length);
   const toRemind = gaps.map((g) => g.user).filter((u) => u.active && u.email && u.id !== s.user.id).map((u) => ({ id: u.id, name: u.name }));
+  const asked = isCurrent && hasRole(s.user, 'admin') ? await waitingQuestions(db, s.org.id) : null;
   const unfilled = isCurrent && canAct ? await unfilledShifts(db, s) : [];
   const wishes = isCurrent && canAct ? await handoverWishes(db, s) : [];
   const stillIn = isCurrent && hasRole(s.user, 'admin') ? (await openAccess(db, s.org, today)).filter((u) => u.id !== s.user.id && (u.role !== 'owner' || s.user.role === 'owner')) : [];
@@ -105,6 +107,14 @@ export default async function AdminHome({ searchParams }: { searchParams: { m?: 
       <NewNotices notices={await noticesFor(db, s.org, s.user.id, { unread: true })} timeZone={tz} className="mb-4" />
       {hasRole(s.user, 'admin') && <StartSteps db={db} org={s.org} />}
 
+      {asked && (
+        <p className="text-sm bg-amber-50 text-amber-900 rounded-lg p-3 mb-4" data-testid="payroll-asks">
+          Die Lohnverrechnung hat {asked.count === 1 ? 'eine Rückfrage' : `${asked.count} Rückfragen`}.{' '}
+          <Link className="underline" href={`/admin/export?m=${asked.month}#rueckfragen`}>
+            Lesen und antworten
+          </Link>
+        </p>
+      )}
       <DepartmentTabs className="mb-3" departments={departments} current={department} href={(id) => href(m, id)} />
       {unfilled.length > 0 && (
         <Card title="Schichten ohne Besetzung" className="mb-4">

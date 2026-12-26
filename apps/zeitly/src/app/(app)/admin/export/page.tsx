@@ -12,6 +12,7 @@ import { LeavingFigures } from '@/components/LeavingCard';
 import { leavingIn } from '@/lib/leaving';
 import { hasPayItems, knownPayItems, latePayItems, openPayItems, payableUsers, payItems, seesPayItems } from '@/lib/pay-items';
 import { fmtAmount } from '@/domain/pay-items';
+import { payrollQuestions } from '@/lib/payroll-questions';
 import { needsNumber } from '@/lib/staff-details';
 import { listUsers, visibleUsers } from '@/lib/repo';
 import { reducedSickPay, SICK_PAY_NOTE } from '@/lib/sick-pay';
@@ -20,6 +21,7 @@ import { fmtDate, fmtH, fmtMonth, fmtNumber, fmtRange, PERIOD_LABELS } from '@/l
 import { Badge, Card, PageHeader } from '@/components/ui';
 import { ExportPanel } from './ExportPanel';
 import { PayItems } from './PayItems';
+import { PayrollQuestions } from './PayrollQuestions';
 
 export const dynamic = 'force-dynamic';
 
@@ -47,6 +49,8 @@ export default async function ExportPage({ searchParams }: { searchParams: { m?:
   const toCheck = claimable.length - unnoted + (subsidy?.gone.length ?? 0);
   const late = await latePayItems(db, s, { year, month });
   const people = isAdmin(s.user) ? await payableUsers(db, s, year, month) : [];
+  const questions = await payrollQuestions(db, s, year, month);
+  const asks = s.user.role === 'payroll';
   const once = onceOnly(corrected.months, data);
   // without a rule for overtime, only work on holidays is known to be paid
   const paying = data.employees.some((e) => e.summary.settlement) ? 'Auszahlen' : data.employees.some((e) => e.summary.holidayPaidMinutes) ? 'Feiertagsarbeit' : null;
@@ -85,6 +89,7 @@ export default async function ExportPage({ searchParams }: { searchParams: { m?:
           </Link>
         </p>
       )}
+      {(asks || questions.length > 0) && <PayrollQuestions year={year} month={month} questions={questions} people={data.employees.map((e) => ({ id: e.user.id, name: e.user.name }))} asks={asks} />}
       {(differences.length > 0 || corrected.waiting.length > 0) && (
         <Card title="Korrekturen zu schon gemeldeten Monaten" className="mt-4">
           <p className="text-sm text-muted mb-2">Diese Monate hatte die Lohnverrechnung schon. Danach wurden sie geändert. Die Differenz steht im Excel und in der E-Mail, für den CSV-Import in der Datei „Korrekturen“.</p>
