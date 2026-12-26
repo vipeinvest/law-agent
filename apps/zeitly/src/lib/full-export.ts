@@ -10,6 +10,7 @@ import { personTables, type Cell } from './export/tables';
 import { zipStream, type ZipPart } from './export/zip';
 import { fmtDate, fmtDateTime, ROLE_LABELS } from './format';
 import type { OrgRow, UserRow } from './org';
+import { ratedProjects } from './project-report';
 import { listProjects } from './repo';
 import { getFileWithContent, getProfile, listFiles } from './repo-v2';
 
@@ -147,7 +148,8 @@ async function* parts(db: DbClient, scope: ExportScope, now: Date): AsyncGenerat
     const departments = new Map((await listDepartments(db, org.id)).map((d) => [d.id, d.name]));
     const rows = users.map((u): Cell[] => [u.name, u.personnel_no, u.email, ROLE_LABELS[u.role], (u.department_id && departments.get(u.department_id)) || '', (u.manager_id && byId.get(u.manager_id)?.name) || '', u.employment?.startDate ? fmtDate(u.employment.startDate) : '', u.employment?.endDate ? fmtDate(u.employment.endDate) : '', u.active ? 'ja' : 'nein']);
     yield { name: 'Tabellen/Personen.csv', content: Buffer.from(csvRows(['Person', 'Personalnummer', 'E-Mail', 'Rolle', 'Abteilung', 'Vorgesetzt', 'Eintritt', 'Austritt', 'Aktiv'], rows.map((r) => r.map(text)))) };
-    yield { name: 'Tabellen/Projekte.csv', content: Buffer.from(csvRows(['Nummer', 'Name', 'Kunde', 'Kostenstelle', 'Aktiv'], projects.map((p) => [p.code, p.name, p.customer, p.cost_center, p.active ? 'ja' : 'nein'].map((v) => v ?? '')))) };
+    const rated = await ratedProjects(db, org.id);
+    yield { name: 'Tabellen/Projekte.csv', content: Buffer.from(csvRows(['Nummer', 'Name', 'Kunde', 'Kostenstelle', 'Stundensatz netto', 'Aktiv'], rated.filter((p) => projects.some((x) => x.id === p.id)).map((p) => [p.code, p.name, p.customer, p.cost_center, p.rate === null ? '' : String(p.rate).replace('.', ','), p.active ? 'ja' : 'nein'].map((v) => v ?? '')))) };
   }
   for (const t of personTables(db, org, projects, { drafts: !person })) {
     const rows = async function* () {

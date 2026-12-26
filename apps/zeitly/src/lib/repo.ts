@@ -178,7 +178,7 @@ export function usesClock(user: UserRow, org: OrgRow): boolean {
 const yearMonth = (d: ISODate) => Number(d.slice(0, 4)) * 100 + Number(d.slice(5, 7));
 
 // ---------- projects ----------
-const projectsOf = perPerson((db, orgIds: string[], onlyActive: boolean) => db.query<ProjectRow>(`select * from zt_projects where org_id = any($1::uuid[]) ${onlyActive ? 'and active' : ''} order by code`, [orgIds]).then((r) => r.rows), (p) => p.org_id);
+const projectsOf = perPerson((db, orgIds: string[], onlyActive: boolean) => db.query<ProjectRow>(`select id, org_id, code, name, customer, cost_center, color, billable, active from zt_projects where org_id = any($1::uuid[]) ${onlyActive ? 'and active' : ''} order by code`, [orgIds]).then((r) => r.rows), (p) => p.org_id);
 export function listProjects(db: DbClient, orgId: string, onlyActive = true): Promise<ProjectRow[]> {
   return projectsOf(db, orgId, onlyActive);
 }

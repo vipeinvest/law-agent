@@ -39,6 +39,7 @@ const ROUTES: Record<string, 'person' | 'week' | 'export' | 'admin' | 'payroll' 
   'admin/org': 'admin',
   'admin/places': 'admin',
   'admin/projects': 'admin',
+  'admin/projects/assign': 'admin', // tests/db/project-report.test.ts
   'admin/qualifications': 'week', // tests/db/qualifications.test.ts
   'admin/sick-claims': 'payroll', // tests/db/sick-subsidy.test.ts
   'admin/youth': 'admin', // tests/db/youth-register.test.ts
@@ -64,6 +65,7 @@ const ROUTES: Record<string, 'person' | 'week' | 'export' | 'admin' | 'payroll' 
   entries: 'person',
   'export/costs': 'admin',
   'export/journal': 'person',
+  'export/project': 'admin', // tests/db/project-report.test.ts
   'export/inspection': 'export',
   'export/payroll': 'export',
   'export/send': 'export',

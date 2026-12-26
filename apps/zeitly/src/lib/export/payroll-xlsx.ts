@@ -20,14 +20,14 @@ import type { EntryLocation } from '@/domain/types';
 import type { PersonHours } from '../extra-hours';
 import { SICK_PAY_NOTE, type SickPayPart } from '../sick-pay';
 
-function style(ws: ExcelJS.Worksheet): void {
+export function style(ws: ExcelJS.Worksheet): void {
   ws.getRow(1).font = { bold: true };
   ws.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE4EFEE' } };
   ws.views = [{ state: 'frozen', ySplit: 1 }];
   ws.columns.forEach((c) => {
     let max = 10;
     c.eachCell?.({ includeEmpty: false }, (cell) => {
-      const l = String(cell.value ?? '').length;
+      const l = String(typeof cell.value === 'number' ? Math.round(cell.value * 100) / 100 : (cell.value ?? '')).length;
       if (l > max) max = Math.min(60, l);
     });
     c.width = max + 2;

@@ -677,7 +677,7 @@ test.describe('small screens', () => {
       if (lang) expect((await ctx.request.patch('/api/me', { data: { lang } })).status()).toBe(200);
       const tooWide: string[] = [];
       const own = ['/app', '/app/mitteilungen', '/app/dokumente', '/app/woche', '/app/monat', '/app/abwesenheiten', '/app/verfuegbarkeit', '/app/profil'];
-      for (const path of lang ? own : ['/admin', '/admin/freigaben', '/admin/dienstplan', '/admin/export', '/admin/export/pruefmappe', '/admin/auva-zuschuss', '/admin/abwesenheiten', '/admin/mitarbeiter', '/admin/mitarbeiter/import', '/admin/mitarbeiter/angaben', `/admin/mitarbeiter/${p.id}`, `/admin/mitarbeiter/${p.id}?tab=urlaub`, `/admin/mitarbeiter/${p.id}?tab=stammdaten`, `/admin/mitarbeiter/${p.id}?tab=onboarding`, '/admin/mitarbeiter/neu', '/admin/kosten', '/admin/mitteilungen', '/admin/dokumente', '/admin/dokumente/neu', '/admin/projekte', '/admin/import', '/admin/einstellungen', '/admin/protokoll', ...own]) {
+      for (const path of lang ? own : ['/admin', '/admin/freigaben', '/admin/dienstplan', '/admin/export', '/admin/export/pruefmappe', '/admin/auva-zuschuss', '/admin/abwesenheiten', '/admin/mitarbeiter', '/admin/mitarbeiter/import', '/admin/mitarbeiter/angaben', `/admin/mitarbeiter/${p.id}`, `/admin/mitarbeiter/${p.id}?tab=urlaub`, `/admin/mitarbeiter/${p.id}?tab=stammdaten`, `/admin/mitarbeiter/${p.id}?tab=onboarding`, '/admin/mitarbeiter/neu', '/admin/kosten', '/admin/mitteilungen', '/admin/dokumente', '/admin/dokumente/neu', '/admin/projekte', '/admin/projekte/ohne', '/admin/import', '/admin/einstellungen', '/admin/protokoll', ...own]) {
         await page.goto(path);
         // phones use other fonts than this machine: letters that are about a tenth wider still have to fit
         for (const wider of [false, true]) {
@@ -3238,5 +3238,50 @@ test('a short Friday is entered for a person and has to make up the week', async
   await expect(days.getByLabel('Fr')).toHaveValue('4,5');
   await page.locator('form').getByRole('button', { name: /anlegen|einladen|speichern/i }).last().click();
   await expect(page).not.toHaveURL(/neu$/);
+  await owner.close();
+});
+
+test('hours without a project are put on one and downloaded for the customer', async ({ browser }) => {
+  const owner = await ownerContext(browser);
+  const page = await owner.newPage();
+  const code = `K${Date.now() % 1e6}`;
+  const { id } = await createPerson(browser, `Paul Projekt ${code}`, { startDate: '2026-02-01', trackingStart: '2026-02-01' });
+  for (const [date, note] of [['2026-02-09', 'Fenster gesetzt'], ['2026-02-10', 'Abdichtung']]) expect((await owner.request.post('/api/entries', { data: { userId: id, date, start: '08:00', end: '12:00', breakMinutes: 0, note } })).ok()).toBeTruthy();
+  await page.goto('/admin/projekte');
+  await page.waitForLoadState('networkidle');
+  await page.getByRole('button', { name: '+ Projekt anlegen' }).click();
+  await page.getByLabel('Kürzel').fill(code);
+  await page.getByLabel('Name', { exact: true }).fill(`Umbau ${code}`);
+  await page.getByLabel('Kunde').fill('Familie Muster');
+  await page.getByLabel('Stundensatz netto (€)').fill('acht');
+  await page.getByRole('button', { name: 'Speichern' }).click();
+  await expect(page.getByText('Bitte den Stundensatz als Betrag angeben')).toBeVisible();
+  await page.getByLabel('Stundensatz netto (€)').fill('72,50');
+  await page.getByRole('button', { name: 'Speichern' }).click();
+  await expect(page.getByRole('link', { name: `Stunden von Umbau ${code}` })).toBeVisible();
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/projekte.png`, fullPage: true });
+
+  await page.goto('/admin/projekte/ohne?von=2026-02-09&bis=2026-02-10');
+  await page.waitForLoadState('networkidle');
+  for (const box of await page.getByRole('checkbox', { name: new RegExp(`Paul Projekt ${code}`) }).all()) await box.check();
+  await page.getByLabel('2 Buchungen zuordnen zu').selectOption({ label: `${code} – Umbau ${code}` });
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/zuordnen.png`, fullPage: true });
+  await page.getByRole('button', { name: 'Zuordnen' }).click();
+  await expect(page.getByText('2 Buchungen geändert.')).toBeVisible();
+  await expect(page.getByText(`Paul Projekt ${code}`)).toHaveCount(0);
+
+  await page.goto('/admin/projekte');
+  await page.getByRole('link', { name: `Stunden von Umbau ${code}` }).click();
+  await page.getByLabel('Von', { exact: true }).fill('2026-02-01');
+  await page.getByLabel('Bis', { exact: true }).fill('2026-02-28');
+  await page.getByLabel('Namen der Personen').check();
+  await page.getByRole('button', { name: 'Anzeigen' }).click();
+  await expect(page.getByText('580,00 €')).toBeVisible();
+  await expect(page.getByText(`Noch nicht freigegeben, die Stunden können sich also ändern: Paul Projekt ${code} (Februar 2026).`)).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/projekt.png`, fullPage: true });
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('link', { name: 'PDF herunterladen' }).click()]);
+  expect(download.suggestedFilename()).toBe(`Stundennachweis_${code}_2026-02-01_2026-02-28.pdf`);
+  if (process.env.SHOT) await download.saveAs(`${process.env.SHOT}/nachweis.pdf`);
   await owner.close();
 });

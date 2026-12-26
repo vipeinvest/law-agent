@@ -4,7 +4,7 @@ import type { DbClient } from '@/db/client';
 import { ApiError } from './api';
 import { audit, type AuditActor } from './audit';
 import { assertRangeEditable, editRanges, withUserLock } from './locks';
-import { insertEntry, softDeleteEntry, updateEntry, getEntry, type EntryRow } from './repo';
+import { insertEntry, softDeleteEntry, updateEntry, getEntry, isLockedStatus, listPeriodsBetween, type EntryRow } from './repo';
 import { localDateTimeToInstant, minutesBetween, toISODate, toLocalTime } from '@/domain/time';
 import type { Session } from './auth';
 import { breakKey, breaksFit, breakSum, breakTimes, placeBreaks } from '@/domain/breaks';
@@ -139,11 +139,14 @@ export async function patchEntry(db: DbClient, s: Session, actor: AuditActor, id
       note: p.note === undefined ? before.note : p.note,
     };
     let { startAt, endAt } = toInstants(merged, timeZone);
+    // the same day and times as before: on the night the clocks go back, 02:50 to 02:10 can be twenty minutes
+    const asBefore = !!before.start_at && !!before.end_at && merged.date === before.date && merged.start === toLocalTime(before.start_at, timeZone) && merged.end === toLocalTime(before.end_at, timeZone) && (p.endNextDay === undefined || p.endNextDay === (toISODate(before.end_at, timeZone) !== before.date));
     // Times that stay keep their instants: 02:30 happens twice when the clocks go back.
     const sameTimes = (a: string | null, b: string | null) => !!a && !!b && toISODate(a, timeZone) === toISODate(b, timeZone) && toLocalTime(a, timeZone) === toLocalTime(b, timeZone);
     const [sameStart, sameEnd] = [sameTimes(startAt, before.start_at), sameTimes(endAt, before.end_at)];
     const kept = [sameStart ? before.start_at : startAt, sameEnd ? before.end_at : endAt];
-    if ((sameStart && sameEnd) || (kept[0] && kept[1] && new Date(kept[0]) < new Date(kept[1]))) [startAt, endAt] = kept;
+    if (asBefore) [startAt, endAt] = [before.start_at, before.end_at];
+    else if ((sameStart && sameEnd) || (kept[0] && kept[1] && new Date(kept[0]) < new Date(kept[1]))) [startAt, endAt] = kept;
     const pause = breaksAfter(before, merged, startAt, endAt, timeZone);
     if (startAt && !endAt) throw new ApiError(400, 'Bitte ein Ende angeben.');
     await assertRangeEditable(c, s, before.user_id, merged.date, merged.date);
@@ -163,6 +166,21 @@ export async function patchEntry(db: DbClient, s: Session, actor: AuditActor, id
     });
     await audit(c, actor, s.org.id, 'entry.update', 'time_entry', id, before, row);
     return row;
+  });
+}
+
+/**
+ * Puts a booking on another project and leaves everything else as it is, also where it came from: it stays a stamp or
+ * a booking from the plan. Months that were handed in are left alone, also by admins. False: it is on that project already.
+ */
+export async function moveToProject(db: DbClient, s: Session, actor: AuditActor, id: string, projectId: string | null): Promise<boolean> {
+  return editEntry(db, s, id, async (c, before) => {
+    if ((await listPeriodsBetween(c, s.org.id, before.user_id, before.date, before.date)).some((p) => isLockedStatus(p.status))) throw new ApiError(409, 'Der Monat ist schon eingereicht oder abgeschlossen.');
+    if (before.project_id === projectId) return false;
+    // a booking made from the plan by itself still goes when a day off is approved later (see withdrawAutoBookings)
+    const { rows } = await c.query<EntryRow>(`update zt_time_entries set project_id = $3, updated_at = case when source = 'plan' and created_by is null and updated_at = created_at then updated_at else now() end where org_id = $1 and id = $2 returning *`, [s.org.id, id, projectId]);
+    await audit(c, actor, s.org.id, 'entry.update', 'time_entry', id, before, rows[0]);
+    return true;
   });
 }
 
