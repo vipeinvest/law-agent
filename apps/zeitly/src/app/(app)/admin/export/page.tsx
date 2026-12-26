@@ -19,6 +19,8 @@ import { fmtAmount } from '@/domain/pay-items';
 import { tripRules } from '@/domain/trips';
 import { payrollQuestions } from '@/lib/payroll-questions';
 import { openTrips } from '@/lib/trips';
+import { journeyRules } from '@/domain/journeys';
+import { openJourneys } from '@/lib/journeys';
 import { needsNumber } from '@/lib/staff-details';
 import { listUsers, visibleUsers } from '@/lib/repo';
 import { reducedSickPay, SICK_PAY_NOTE } from '@/lib/sick-pay';
@@ -27,6 +29,7 @@ import { fmtDate, fmtH, fmtMonth, fmtNumber, fmtRange, PERIOD_LABELS } from '@/l
 import { Badge, Card, PageHeader } from '@/components/ui';
 import { ExportPanel } from './ExportPanel';
 import { OpenTrips } from './OpenTrips';
+import { OpenJourneys } from './OpenJourneys';
 import { PayItems } from './PayItems';
 import { PayrollQuestions } from './PayrollQuestions';
 
@@ -60,6 +63,7 @@ export default async function ExportPage({ searchParams }: { searchParams: { m?:
   const asks = s.user.role === 'payroll';
   const travel = tripRules(s.org.settings);
   const trips = seesPayItems(s.user) ? await openTrips(db, s, year, month) : null;
+  const journeys = seesPayItems(s.user) ? await openJourneys(db, s, year, month) : null;
   const once = onceOnly(corrected.months, data);
   // without a rule for overtime, only work on holidays is known to be paid
   const paying = data.employees.some((e) => e.summary.settlement) ? 'Auszahlen' : data.employees.some((e) => e.summary.holidayPaidMinutes) ? 'Feiertagsarbeit' : null;
@@ -180,6 +184,7 @@ export default async function ExportPage({ searchParams }: { searchParams: { m?:
         </Card>
       )}
       {trips && (travel.on || trips.people.length + trips.earlier.length > 0) && <OpenTrips key={`trips-${m}`} year={year} month={month} people={trips.people} earlier={trips.earlier} log={trips.log} rules={travel} canEdit={isAdmin(s.user)} />}
+      {journeys && (journeyRules(s.org.settings).on || journeys.people.length + journeys.earlier.length > 0) && <OpenJourneys key={`journeys-${m}`} year={year} month={month} people={journeys.people} earlier={journeys.earlier} log={journeys.log} canEdit={isAdmin(s.user)} />}
       {seesPayItems(s.user) ? (
         <PayItems
           key={m}

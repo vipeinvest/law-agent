@@ -2,6 +2,7 @@ import 'server-only';
 import type { DbClient } from '@/db/client';
 import { breakKey, breakTimes } from '@/domain/breaks';
 import { listDuties } from '../oncall';
+import { listJourneys } from '../journeys';
 import { listTrips } from '../trips';
 import { routeOf, VEHICLES } from '@/domain/trips';
 import { listAvailability } from '../availability';
@@ -103,6 +104,11 @@ export function personTables(db: DbClient, org: OrgRow, projects: ProjectRow[], 
       name: 'Fahrten',
       head: ['Datum', 'Von – nach', 'Zweck', 'Fahrzeug', 'Kilometer', 'Mitfahrende', 'Kilometerstand', 'Stand', 'Bezahlt €'],
       rows: async (ids) => (await listTrips(db, org.id, FIRST, LAST, ids)).map((x) => ({ userId: x.userId, cells: [fmtDate(x.date), routeOf(x), x.purpose, VEHICLES[x.vehicle], x.km, x.passengers || null, x.odometer, x.refused ? `nicht übernommen: ${x.refused}` : x.paid ? 'abgerechnet' : 'offen', x.amount] })),
+    },
+    {
+      name: 'Dienstreisen',
+      head: ['Beginn', 'Uhrzeit', 'Ende', 'Uhrzeit', 'Ziel', 'Land', 'Zweck', 'Nächte pauschal', 'Bezahlte Essen', 'Stand', 'Taggeld bezahlt €', 'Nächtigungsgeld bezahlt €'],
+      rows: async (ids) => (await listJourneys(db, org.id, FIRST, LAST, ids)).map((x) => ({ userId: x.userId, cells: [fmtDate(x.fromDate), x.fromTime, fmtDate(x.toDate), x.toTime, x.destination, x.country ?? 'Inland', x.purpose, x.nights || null, Object.entries(x.meals).sort().map(([d, n]) => `${fmtDate(d)}: ${n}`).join(', ') || null, x.refused ? `nicht übernommen: ${x.refused}` : x.paid ? 'abgerechnet' : x.nothingDue ? 'nichts zu zahlen' : 'offen', x.dayAmount, x.nightAmount] })),
     },
     {
       name: 'Verfügbarkeit',

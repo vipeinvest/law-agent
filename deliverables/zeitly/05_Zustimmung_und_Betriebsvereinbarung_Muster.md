@@ -105,7 +105,8 @@ gemäß **§ 96 Abs 1 Z 3 ArbVG** (Kontrollmaßnahmen, die die Menschenwürde be
    g) [falls verwendet] Dienstplan, Verfügbarkeiten ohne Angabe von Gründen, Anfragen zum Einspringen und Wünsche, eine Schicht abzugeben oder zu tauschen, Qualifikationen mit Ablaufdatum;
    h) [falls verwendet] Mitteilungen und Zeitpunkt der Lesebestätigung; Lohnzettel und Dokumente mit Zeitpunkt des ersten Öffnens;
    i) [falls verwendet] Personalfragebogen samt Unterlagen, Kostensatz je Stunde (nur für Admin und Inhaber sichtbar);
-   j) [falls verwendet] Fahrten mit dem eigenen Fahrzeug für das Kilometergeld, von der Person selbst eingetragen: Datum, Strecke, Zweck, Kilometer, Mitfahrende, Kilometerstand.
+   j) [falls verwendet] Fahrten mit dem eigenen Fahrzeug für das Kilometergeld, von der Person selbst eingetragen: Datum, Strecke, Zweck, Kilometer, Mitfahrende, Kilometerstand;
+   k) [falls verwendet] Dienstreisen für Taggeld und Nächtigungsgeld, von der Person selbst eingetragen: Abreise, Rückkehr, Ziel, Land, Zweck, Nächte, bezahlte Essen.
 (2) **Nicht erfasst werden** und dürfen auch künftig ohne Änderung dieser Vereinbarung nicht erfasst werden: Standort- oder Bewegungsdaten (GPS, WLAN, Funkzelle), Screenshots, Tastatur-/Mausaktivität, Nutzung von Programmen oder Webseiten, biometrische Daten, Inhalte der Arbeit, Kamera- oder Mikrofonaufnahmen, Diagnosen.
 (3) Die Arbeitsort-Kategorie dient ausschließlich dem Nachweis der Telearbeit und der steuerlichen Pauschale; eine Prüfung des tatsächlichen Aufenthaltsorts findet nicht statt.
 

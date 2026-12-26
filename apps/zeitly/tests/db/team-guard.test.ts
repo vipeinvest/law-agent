@@ -40,6 +40,7 @@ const ROUTES: Record<string, 'person' | 'week' | 'export' | 'admin' | 'payroll' 
   'admin/hours': 'admin', // tests/db/change-hours.test.ts
   'admin/oncall': 'week', // tests/db/oncall.test.ts
   'admin/trips': 'admin', // tests/db/trips.test.ts
+  'admin/journeys': 'admin', // tests/db/journeys.test.ts
   'admin/org': 'admin',
   'admin/places': 'admin',
   'admin/projects': 'admin',
@@ -92,6 +93,8 @@ const ROUTES: Record<string, 'person' | 'week' | 'export' | 'admin' | 'payroll' 
   'onboarding/[token]': 'key',
   oncall: 'self', // tests/db/oncall.test.ts
   trips: 'self', // tests/db/trips.test.ts
+  'export/journeys': 'self', // those of everybody for admins and payroll: tests/db/journeys.test.ts
+  journeys: 'self', // tests/db/journeys.test.ts
   periods: 'person',
   pins: 'person',
   signup: 'public',

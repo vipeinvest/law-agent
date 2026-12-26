@@ -4,7 +4,7 @@ import { useRouter } from 'next/navigation';
 import { Calculator, Copy, Plus, X } from 'lucide-react';
 import { Sheet } from '@/components/Sheet';
 import { Card, Field, Spinner } from '@/components/ui';
-import { fmtAmount, parseAmount, PAY_UNITS, type PayUnit } from '@/domain/pay-items';
+import { fmtAmount, JOURNEY_ITEMS, parseAmount, PAY_UNITS, type PayUnit } from '@/domain/pay-items';
 import { fmtMonth } from '@/lib/format';
 import { newId } from '@/lib/offline-queue';
 import type { PayItem } from '@/lib/pay-items';
@@ -25,7 +25,7 @@ interface Props {
   allowances: Pick<AllowanceProps, 'rules' | 'suggestions' | 'places' | 'departments'>;
 }
 
-async function call(method: 'POST' | 'DELETE', body: object): Promise<{ count?: number; left?: number; counted?: number; error?: string }> {
+async function call(method: 'POST' | 'DELETE', body: object): Promise<{ count?: number; left?: number; counted?: number; labels?: string[]; error?: string }> {
   const r = await fetch('/api/admin/pay-items', { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null);
   const d = await r?.json().catch(() => null);
   return r?.ok && d ? d : { error: d?.error || 'Keine Verbindung.' };
@@ -35,7 +35,7 @@ const copied = (n: number, left: number, counted: number) =>
   [
     n ? `${n} ${n === 1 ? 'Eintrag' : 'Einträge'} vom Vormonat übernommen. Bitte prüfen, ob alles noch stimmt.` : 'Nichts übernommen.',
     left ? `${left} ${left === 1 ? 'wurde' : 'wurden'} ausgelassen: Es gibt für die Person schon einen gleichnamigen Eintrag, oder sie hat in diesem Monat keinen Vertrag.` : '',
-    counted ? 'Berechnete Zulagen und Kilometergeld aus Fahrten kommen nicht mit, sie gelten je Monat.' : '',
+    counted ? 'Berechnete Zulagen, Kilometergeld aus Fahrten und Geld für Dienstreisen kommen nicht mit, sie gelten je Monat.' : '',
   ].filter(Boolean).join(' ');
 
 /** What payroll gets besides hours and days: bonuses, allowances, kilometres, deductions. */
@@ -47,12 +47,12 @@ export function PayItems({ year, month, people, items, known, before, canEdit, a
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const persons = [...new Map(items.map((i) => [i.userId, i.name]))];
 
-  async function run(key: string, method: 'POST' | 'DELETE', body: object, done: (count: number, left: number, counted: number) => string) {
+  async function run(key: string, method: 'POST' | 'DELETE', body: object, done: (count: number, left: number, counted: number, labels: string[]) => string) {
     setBusy(key);
     setMessage(null);
     const d = await call(method, body);
     setBusy(null);
-    setMessage(d.error ? { ok: false, text: d.error } : { ok: true, text: done(d.count ?? 0, d.left ?? 0, d.counted ?? 0) });
+    setMessage(d.error ? { ok: false, text: d.error } : { ok: true, text: done(d.count ?? 0, d.left ?? 0, d.counted ?? 0, d.labels ?? []) });
     router.refresh();
   }
 
@@ -79,7 +79,7 @@ export function PayItems({ year, month, people, items, known, before, canEdit, a
                       ) : (
                         canEdit && (
                           <span className="w-16 text-right shrink-0">
-                            <button className="btn-ghost btn-sm" aria-label={`${i.label} von ${name} entfernen`} disabled={!!busy} onClick={() => confirm(`${i.label} (${fmtAmount(i.qty, i.unit)}) von ${name} entfernen?`) && void run(i.id, 'DELETE', { id: i.id }, () => `${i.label} von ${name} entfernt.`)}>
+                            <button className="btn-ghost btn-sm" aria-label={`${i.label} von ${name} entfernen`} disabled={!!busy} onClick={() => confirm(`${i.label} (${fmtAmount(i.qty, i.unit)}) von ${name} entfernen?${i.allowance === JOURNEY_ITEMS ? ' Taggeld und Nächtigungsgeld derselben Dienstreisen gehen nur gemeinsam.' : ''}`) && void run(i.id, 'DELETE', { id: i.id }, (_n, _l, _c, labels) => `${labels.join(' und ')} von ${name} entfernt.${labels.length > 1 ? ' Beides gehört zu denselben Dienstreisen, die jetzt wieder offen sind.' : ''}`)}>
                               <X className="w-4 h-4" />
                             </button>
                           </span>

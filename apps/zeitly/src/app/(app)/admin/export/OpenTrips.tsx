@@ -6,12 +6,10 @@ import { Badge, Card, Field, Spinner } from '@/components/ui';
 import { fmtAmount } from '@/domain/pay-items';
 import { routeOf, tripAmount, VEHICLES, type Trip, type TripRules } from '@/domain/trips';
 import { fmtDate, fmtMonth, fmtNumber } from '@/lib/format';
+import type { LateItems } from '@/lib/pay-items';
 import type { OpenTrips as Person } from '@/lib/trips';
+import { lateText } from './late';
 
-const LATE = {
-  next: ' Der Monat ist schon gemeldet: Der Betrag geht als Nachtrag mit den nächsten Dateien mit.',
-  again: ' Hast du die Dateien dieses Monats schon weitergegeben, lade sie bitte noch einmal und gib sie der Lohnverrechnung.',
-};
 const LIMIT = { motor: 'Mehr als 30.000 km in diesem Jahr', bike: 'Mehr als 3.000 km mit dem Fahrrad in diesem Jahr' };
 
 /** Trips of the month that are not with payroll yet: looked at, taken over, or turned down one by one. */
@@ -24,9 +22,11 @@ export function OpenTrips({ year, month, people, earlier, log, rules, canEdit }:
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const picked = people.filter((p) => p.contract && p.amount > 0 && (chosen[p.userId] ?? !p.typed));
+  // a choice counts for the trips that were there
+  const keyOf = (p: Person) => [p.userId, ...p.trips.map((t) => t.version)].join(' ');
+  const picked = people.filter((p) => p.contract && p.amount > 0 && (chosen[keyOf(p)] ?? !p.typed));
 
-  async function call(body: object): Promise<{ count?: number; late?: 'next' | 'again' | null; told?: boolean; error?: string }> {
+  async function call(body: object): Promise<{ count?: number; late?: LateItems; told?: boolean; error?: string }> {
     setBusy(true);
     setMessage(null);
     setError(null);
@@ -38,7 +38,7 @@ export function OpenTrips({ year, month, people, earlier, log, rules, canEdit }:
   }
   async function pay() {
     const d = await call({ action: 'pay', year, month, picks: picked.map((p) => ({ userId: p.userId, trips: p.trips.map(({ id, version }) => ({ id, version })), amount: p.amount })) });
-    setMessage(d.error ? { ok: false, text: d.error } : { ok: true, text: `Kilometergeld für ${d.count} ${d.count === 1 ? 'Person' : 'Personen'} übernommen. Es steht unter „Zulagen und Prämien“.${d.late ? LATE[d.late] : ''}` });
+    setMessage(d.error ? { ok: false, text: d.error } : { ok: true, text: `Kilometergeld für ${d.count} ${d.count === 1 ? 'Person' : 'Personen'} übernommen. Es steht unter „Zulagen und Prämien“.${lateText(d.late)}` });
   }
   async function refuse(e: FormEvent) {
     e.preventDefault();
@@ -58,7 +58,7 @@ export function OpenTrips({ year, month, people, earlier, log, rules, canEdit }:
         {people.map((p) => (
           <li key={p.userId} className="py-2">
             <div className="flex items-start gap-2">
-              {canEdit && <input type="checkbox" className="mt-1" aria-label={`Kilometergeld von ${p.name} übernehmen`} checked={picked.includes(p)} disabled={!p.contract || !p.amount} onChange={(e) => setChosen((c) => ({ ...c, [p.userId]: e.target.checked }))} />}
+              {canEdit && <input type="checkbox" className="mt-1" aria-label={`Kilometergeld von ${p.name} übernehmen`} checked={picked.includes(p)} disabled={!p.contract || !p.amount} onChange={(e) => setChosen((c) => ({ ...c, [keyOf(p)]: e.target.checked }))} />}
               <details className="min-w-0 flex-1">
                 <summary className="cursor-pointer">
                   <span className="font-medium [overflow-wrap:anywhere]">{p.name}</span>{' '}
@@ -110,7 +110,7 @@ export function OpenTrips({ year, month, people, earlier, log, rules, canEdit }:
                 )}
               </p>
             )}
-            {p.typed && <p className="text-amber-800 mt-1">Für diesen Monat ist schon Kilometergeld von Hand eingetragen ({p.typed}). Bitte prüfen, ob es dieselben Fahrten sind.</p>}
+            {p.typed && <p className="text-amber-800 mt-1">Unter „Zulagen und Prämien“ steht für diesen Monat schon Kilometergeld ({p.typed}). Bitte prüfen, ob es für dieselben Fahrten ist.</p>}
             {p.twice.length > 0 && <p className="text-amber-800 mt-1">Eine gleiche Fahrt steht mehrmals am selben Tag. Bitte ansehen, ob sie doppelt eingetragen ist.</p>}
             {p.beyond.map((k) => (
               <p key={k} className="text-amber-800 mt-1">

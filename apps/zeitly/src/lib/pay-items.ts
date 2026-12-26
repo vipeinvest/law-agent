@@ -2,7 +2,7 @@ import 'server-only';
 import { z } from 'zod';
 import type { Db, DbClient } from '@/db/client';
 import { PAY_UNITS, type PayUnit } from '@/domain/pay-items';
-import { monthRange } from '@/domain/time';
+import { monthRange, toISODate } from '@/domain/time';
 import { ApiError } from './api';
 import { audit, type AuditActor } from './audit';
 import { isAdmin, type Session } from './auth';
@@ -52,7 +52,7 @@ const toItem = (r: Row): PayItem => ({ id: r.id, userId: r.user_id, pn: r.pn ?? 
 
 export async function payItems(db: DbClient, s: Session, year: number, month: number, userIds?: string[]): Promise<PayItem[]> {
   if (!seesPayItems(s.user)) return [];
-  const { rows } = await db.query<Row>(`select ${COLS} from ${FROM} where i.org_id = $1 and i.year = $2 and i.month = $3 and ($4::uuid[] is null or i.user_id = any($4::uuid[])) order by lower(u.name), u.id, i.created_at, i.id`, [s.org.id, year, month, userIds ?? null]);
+  const { rows } = await db.query<Row>(`select ${COLS} from ${FROM} where i.org_id = $1 and i.year = $2 and i.month = $3 and ($4::uuid[] is null or i.user_id = any($4::uuid[])) order by lower(u.name), u.id, i.created_at, i.code, i.label, i.id`, [s.org.id, year, month, userIds ?? null]);
   return rows.map(toItem);
 }
 
@@ -71,10 +71,20 @@ export async function latePayItems(db: DbClient, s: Session, run: { year: number
      select ${COLS} from ${FROM}
       where i.org_id = $1 and i.reported_at is null and i.year * 100 + i.month < $2 and ($3::uuid[] is null or i.user_id = any($3::uuid[]))
         and exists (select 1 from told where told.ym >= i.year * 100 + i.month or told.at <= i.created_at)
-      order by i.year, i.month, lower(u.name), i.created_at, i.id`,
+      order by i.year, i.month, lower(u.name), u.id, i.created_at, i.code, i.label, i.id`,
     [s.org.id, run.year * 100 + run.month, userIds ?? null],
   );
   return rows.map(toItem);
+}
+
+/** The files of the month are likely out already: `next` the items go along with the next ones, `again` they have to be loaded again. */
+export type LateItems = 'next' | 'again' | null;
+export async function lateItems(db: DbClient, s: Session, year: number, month: number, made: string[]): Promise<LateItems> {
+  const today = toISODate(new Date(), s.org.time_zone);
+  const [py, pm] = prevMonth(Number(today.slice(0, 4)), Number(today.slice(5, 7)));
+  const [ny, nm] = month === 12 ? [year + 1, 1] : [year, month + 1];
+  if ((await latePayItems(db, s, { year: ny, month: nm })).some((i) => made.includes(i.id))) return 'next';
+  return year * 100 + month < py * 100 + pm ? 'again' : null;
 }
 
 /** The items in the files of a month that payroll was not told yet. */
@@ -161,15 +171,18 @@ export async function copyPayItems(db: Db, s: Session, actor: AuditActor, year: 
   });
 }
 
-export async function removePayItem(db: Db, s: Session, actor: AuditActor, id: string): Promise<void> {
-  await inTx(db, async (c) => {
-    const { rows } = await c.query<Row>(`delete from zt_pay_items i using zt_users u where u.id = i.user_id and i.org_id = $1 and i.id = $2 and i.reported_at is null returning ${COLS}`, [s.org.id, id]);
-    if (!rows.length) {
-      const known = (await c.query(`select 1 from zt_pay_items where org_id = $1 and id = $2`, [s.org.id, id])).rows.length;
-      throw known ? new ApiError(409, 'Das hat die Lohnverrechnung schon. Bitte mit einem zweiten Eintrag mit Minus ausgleichen.') : new ApiError(404, 'Nicht gefunden.');
-    }
-    const i = toItem(rows[0]);
-    await audit(c, actor, s.org.id, 'pay_item.delete', 'user', i.userId, { year: i.year, month: i.month, label: i.label, code: i.code, qty: i.qty, unit: i.unit }, null);
+/** Takes an item out again. The days and nights of the same journeys only go together, so that the journeys are open again. */
+export async function removePayItem(db: Db, s: Session, actor: AuditActor, id: string): Promise<{ labels: string[] }> {
+  return inTx(db, async (c) => {
+    await lockPayItems(c, s.org.id);
+    const { rows: pairs } = await c.query<{ day_item: string | null; night_item: string | null }>(`select distinct day_item, night_item from zt_journeys where org_id = $1 and (day_item = $2 or night_item = $2)`, [s.org.id, id]);
+    const ids = [...new Set([id, ...pairs.flatMap((p) => [p.day_item, p.night_item])])].filter((x) => x !== null);
+    const { rows: there } = await c.query<{ reported: boolean }>(`select reported_at is not null as reported from zt_pay_items where org_id = $1 and id = any($2::uuid[]) order by id for update`, [s.org.id, ids]);
+    if (there.some((i) => i.reported)) throw new ApiError(409, 'Das hat die Lohnverrechnung schon. Bitte mit einem zweiten Eintrag mit Minus ausgleichen.');
+    const { rows } = await c.query<Row>(`delete from zt_pay_items i using zt_users u where u.id = i.user_id and i.org_id = $1 and i.id = any($2::uuid[]) and i.reported_at is null returning ${COLS}`, [s.org.id, ids]);
+    if (!rows.length) throw new ApiError(404, 'Nicht gefunden.');
+    for (const i of rows.map(toItem)) await audit(c, actor, s.org.id, 'pay_item.delete', 'user', i.userId, { year: i.year, month: i.month, label: i.label, code: i.code, qty: i.qty, unit: i.unit }, null);
+    return { labels: rows.map((i) => i.label) };
   });
 }
 

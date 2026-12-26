@@ -32,8 +32,9 @@ import { SwapQuestions } from './SwapQuestions';
 import { offersFor } from '@/lib/replacement';
 import { PlanAdopt } from '@/components/PlanAdopt';
 import { calendarLink } from '@/lib/calendar-link';
+import { journeyRules } from '@/domain/journeys';
 import { tripRules } from '@/domain/trips';
-import { Car } from 'lucide-react';
+import { Briefcase, Car } from 'lucide-react';
 import { planForDays } from '@/lib/roster';
 import { handovers } from '@/lib/handover';
 import { swapQuestions, swapsOn } from '@/lib/swaps';
@@ -52,13 +53,23 @@ export default async function HomePage({ searchParams }: { searchParams: { schic
   const t = await getT(s.user);
   const { rules, employment } = sessionContext(s);
   if (s.user.role === 'payroll') redirect('/admin/export');
-  const drive = tripRules(s.org.settings).on && (
-    <Link href="/app/fahrten" className="btn-secondary w-full sm:w-auto">
-      <Car className="w-4 h-4" /> {t('Fahrt mit dem eigenen Fahrzeug')}
-    </Link>
+  const journeys = journeyRules(s.org.settings).on;
+  const expenses = (tripRules(s.org.settings).on || journeys) && (
+    <div className="flex flex-wrap gap-2">
+      {tripRules(s.org.settings).on && (
+        <Link href="/app/fahrten" className="btn-secondary w-full sm:w-auto">
+          <Car className="w-4 h-4" /> {t('Fahrt mit dem eigenen Fahrzeug')}
+        </Link>
+      )}
+      {journeys && (
+        <Link href="/app/dienstreisen" className="btn-secondary w-full sm:w-auto">
+          <Briefcase className="w-4 h-4" /> {t('Dienstreisen')}
+        </Link>
+      )}
+    </div>
   );
   const running = await getTimer(await getDb(), s.user.id);
-  if (employment.recordsTime === false && !running) return <NoTimeRecording notices={<>{drive}<NewNotices notices={await noticesFor(await getDb(), s.org, s.user.id, { unread: true })} timeZone={s.org.time_zone} /><NewDocuments documents={await documentsFor(await getDb(), s.org.id, s.user.id, { unopened: true })} /></>} t={t} name={s.user.name.split(' ')[0]} admin={hasRole(s.user, 'admin')} userId={s.user.id} />;
+  if (employment.recordsTime === false && !running) return <NoTimeRecording notices={<>{expenses}<NewNotices notices={await noticesFor(await getDb(), s.org, s.user.id, { unread: true })} timeZone={s.org.time_zone} /><NewDocuments documents={await documentsFor(await getDb(), s.org.id, s.user.id, { unopened: true })} /></>} t={t} name={s.user.name.split(' ')[0]} admin={hasRole(s.user, 'admin')} userId={s.user.id} />;
   const db = await getDb();
   const tz = s.org.time_zone;
   const asOf = new Date().toISOString(); // before reading, so that a later action on the device counts as newer
@@ -125,7 +136,7 @@ export default async function HomePage({ searchParams }: { searchParams: { schic
         <TimerCard userId={s.user.id} timeZone={tz} initial={{ ...ts, asOf }} projects={projects.map((p) => ({ id: p.id, code: p.code, name: p.name, color: p.color }))} recordMode={employment.recordMode} todayDate={today} hints={hints} workedTodayMinutes={day?.workedMinutes ?? 0} place={place} planned={planned} />
       </PlacesProvider>
 
-      {drive}
+      {expenses}
       <DutyCard duties={duties} t={t} />
       <NewNotices notices={notices} timeZone={tz} />
       <NewDocuments documents={await documentsFor(db, s.org.id, s.user.id, { unopened: true })} />

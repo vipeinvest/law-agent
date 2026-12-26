@@ -44,7 +44,7 @@ export function RetentionPanel({ isOwner }: { isOwner: boolean }) {
       ) : (
         <div className="text-sm space-y-2">
           <div>
-            Stichtag: <strong>{fmtDate(p.cutoffDate)}</strong> – davor liegende Daten: {p.oldEntries} Buchungen, {p.oldAbsences} Abwesenheiten, {p.oldDocuments} Lohnzettel, {p.oldPayItems} Zulagen und Prämien, {p.oldTrips} Fahrten, {p.oldQuestions} Rückfragen der Lohnverrechnung, {p.oldAudit} Protokolleinträge.
+            Stichtag: <strong>{fmtDate(p.cutoffDate)}</strong> – davor liegende Daten: {p.oldEntries} Buchungen, {p.oldAbsences} Abwesenheiten, {p.oldDocuments} Lohnzettel, {p.oldPayItems} Zulagen und Prämien, {p.oldTrips} Fahrten und Dienstreisen, {p.oldQuestions} Rückfragen der Lohnverrechnung, {p.oldAudit} Protokolleinträge.
           </div>
           <div>
             Zu anonymisierende ehemalige Mitarbeiter:innen (Austritt vor Stichtag): {p.formerEmployees.length === 0 ? 'keine' : p.formerEmployees.map((f) => `${f.name} (${f.entries} Buchungen, ${f.files} Dokumente)`).join(', ')}

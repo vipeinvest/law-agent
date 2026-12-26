@@ -31,6 +31,5 @@ export const DELETE = handler(async (req) => {
   const s = await apiSession('admin');
   if (!s) return unauthorized();
   const { id } = await parseBody(req, z.object({ id: z.string().uuid() }));
-  await removePayItem(await getDb(), s, { id: s.user.id, email: s.user.email, ip: clientIp() }, id);
-  return json({ ok: true });
+  return json(await removePayItem(await getDb(), s, { id: s.user.id, email: s.user.email, ip: clientIp() }, id));
 });

@@ -676,7 +676,7 @@ test.describe('small screens', () => {
       const page = await ctx.newPage();
       if (lang) expect((await ctx.request.patch('/api/me', { data: { lang } })).status()).toBe(200);
       const tooWide: string[] = [];
-      const own = ['/app', '/app/mitteilungen', '/app/dokumente', '/app/woche', '/app/monat', '/app/abwesenheiten', '/app/verfuegbarkeit', '/app/fahrten', '/app/profil'];
+      const own = ['/app', '/app/mitteilungen', '/app/dokumente', '/app/woche', '/app/monat', '/app/abwesenheiten', '/app/verfuegbarkeit', '/app/fahrten', '/app/dienstreisen', '/app/profil'];
       for (const path of lang ? own : ['/admin', '/admin/freigaben', '/admin/dienstplan', '/admin/rufbereitschaft', '/admin/mitarbeiter/arbeitszeit', '/admin/export', '/admin/export/pruefmappe', '/admin/auva-zuschuss', '/admin/abwesenheiten', '/admin/mitarbeiter', '/admin/mitarbeiter/import', '/admin/mitarbeiter/angaben', `/admin/mitarbeiter/${p.id}`, `/admin/mitarbeiter/${p.id}?tab=urlaub`, `/admin/mitarbeiter/${p.id}?tab=stammdaten`, `/admin/mitarbeiter/${p.id}?tab=onboarding`, '/admin/mitarbeiter/neu', '/admin/kosten', '/admin/mitteilungen', '/admin/dokumente', '/admin/dokumente/neu', '/admin/projekte', '/admin/projekte/ohne', '/admin/import', '/admin/einstellungen', '/admin/protokoll', ...own]) {
         await page.goto(path);
         // phones use other fonts than this machine: letters that are about a tenth wider still have to fit
@@ -1208,6 +1208,89 @@ test('a trip in the own car is entered on the phone and paid with the month', as
   await expect(page.getByTestId('trips')).toContainText('abgerechnet');
   await expect(page.getByTestId('trips').getByRole('button', { name: 'Bearbeiten' })).toHaveCount(1);
   await shot(page, 'fahrt-fertig', true);
+  await owner.close();
+});
+
+test('a business journey is entered on the phone and its days and nights go to payroll', async ({ page, browser }) => {
+  const shot = async (p: Page, name: string, full = false) => void (process.env.SHOT && (await p.screenshot({ path: `${process.env.SHOT}/${name}.png`, fullPage: full })));
+  const stamp = Date.now() % 1e6;
+  const person = await createPerson(browser, `Rita Reisen ${stamp}`, { startDate: '2026-01-01', trackingStart: null });
+  const owner = await ownerContext(browser, { width: 360, height: 740 });
+  const office = await owner.newPage();
+  await office.goto('/admin/einstellungen#dienstreisen');
+  await office.waitForLoadState('networkidle');
+  const settings = office.locator('#dienstreisen');
+  await settings.getByLabel('Mitarbeiter:innen tragen Dienstreisen für das Taggeld ein').check();
+  await expect(settings.getByLabel('Taggeld', { exact: true })).toHaveValue('30,00');
+  await settings.getByLabel('Lohnart Taggeld').fill('3100');
+  await settings.getByRole('button', { name: 'Speichern' }).click();
+  await expect(settings.getByRole('status')).toHaveText('Gespeichert.');
+  await settings.getByLabel('Taggeld', { exact: true }).scrollIntoViewIfNeeded();
+  await shot(office, 'reise-einstellung', true);
+
+  await page.setViewportSize({ width: 360, height: 740 });
+  await login(page, person.email);
+  await page.getByRole('link', { name: 'Dienstreisen' }).click();
+  await page.getByRole('button', { name: 'Dienstreise eintragen' }).click();
+  const form = page.getByRole('dialog');
+  const [start, end] = [new Date(Date.now() - 3 * 864e5), new Date(Date.now() - 2 * 864e5)].map((d) => d.toLocaleDateString('sv-SE', { timeZone: 'Europe/Vienna' }));
+  await form.getByLabel('Abreise', { exact: true }).fill(start);
+  await form.getByLabel('Rückkehr', { exact: true }).fill(end);
+  await form.getByLabel('Uhrzeit').first().fill('07:00');
+  await form.getByRole('button', { name: 'Speichern' }).click();
+  await expect(form.getByRole('alert')).toContainText('Tag und Uhrzeit');
+  await form.getByLabel('Uhrzeit').last().fill('16:30');
+  await form.getByLabel('Ziel').fill('Linz');
+  await form.getByLabel('Zweck').fill('Montage bei Kunde Huber');
+  await form.getByLabel('Nächte ohne Hotelrechnung').selectOption('1');
+  await expect(form.getByTestId('journey-amount')).toContainText('Taggeld: 60,00 €');
+  await form.getByLabel(/Bezahlte Essen am/).first().selectOption('1');
+  await expect(form.getByTestId('journey-amount')).toContainText('Taggeld: 45,00 €');
+  await expect(form.getByTestId('journey-amount')).toContainText('Nächtigungsgeld: 17,00 €');
+  await shot(page, 'reise-formular');
+  await form.getByLabel('Ziel').scrollIntoViewIfNeeded();
+  await shot(page, 'reise-formular-2');
+  await form.getByRole('button', { name: 'Speichern' }).click();
+  await expect(page.getByTestId('journeys')).toContainText('62,00 €');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  // abroad the office enters the amount
+  await page.getByRole('button', { name: 'Dienstreise eintragen' }).click();
+  const before = new Date(Date.now() - 4 * 864e5).toLocaleDateString('sv-SE', { timeZone: 'Europe/Vienna' });
+  await form.getByLabel('Abreise', { exact: true }).fill(before);
+  await expect(form.getByLabel('Rückkehr', { exact: true })).toHaveValue(before); // follows as long as it was the same day
+  await form.getByLabel('Uhrzeit').first().fill('08:00');
+  await form.getByLabel('Uhrzeit').last().fill('19:00');
+  await form.getByLabel('Ziel').fill('Bozen');
+  await form.getByLabel('Im Ausland').check();
+  await form.getByLabel('Land', { exact: true }).fill('Italien');
+  await form.getByLabel('Zweck').fill('Messe');
+  await form.getByRole('button', { name: 'Speichern' }).click();
+  await expect(page.getByRole('status')).toContainText('gespeichert');
+
+  // both may have ended in another month than this one
+  const months = [...new Set([before, end].map((d) => d.slice(0, 7)))];
+  for (const m of months) {
+    await office.goto(`/admin/export?m=${m}`);
+    await office.waitForLoadState('networkidle');
+    const row = office.getByTestId('open-journeys').locator('> li').filter({ hasText: person.name });
+    if (m === before.slice(0, 7)) {
+      await expect(row.getByRole('checkbox')).toBeDisabled();
+      await row.getByLabel('Taggeld €').pressSequentially('35,80'); // the field stays there after the first digit
+      await expect(row.getByLabel('Taggeld €')).toHaveValue('35,80');
+      await expect(row.getByRole('checkbox')).not.toBeChecked();
+      await row.getByRole('checkbox').check();
+    }
+    await expect(row.getByRole('checkbox')).toBeChecked();
+    await row.scrollIntoViewIfNeeded();
+    await shot(office, 'reise-buero');
+    expect(await office.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+    // other people of this run may have open ones too
+    await office.getByTestId('open-journeys').locator('xpath=..').getByRole('button', { name: /€ übernehmen/ }).click();
+    await expect(office.getByTestId('pay-items')).toContainText('3100 Taggeld');
+  }
+  await page.goto(`/app/dienstreisen?m=${end.slice(0, 7)}`);
+  await expect(page.getByTestId('journeys')).toContainText('abgerechnet');
+  await shot(page, 'reise-fertig', true);
   await owner.close();
 });
 

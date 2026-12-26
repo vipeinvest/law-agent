@@ -14,8 +14,7 @@ import { fmtDate } from './format';
 import { inTx } from './locks';
 import { hello, mailPerson } from './mail-person';
 import type { OrgRow, UserRow } from './org';
-import { insertPayItem, latePayItems, lockPayItems, payableUsers, payItems, type PayItem } from './pay-items';
-import { prevMonth } from './period';
+import { insertPayItem, lateItems, lockPayItems, payableUsers, payItems, type LateItems, type PayItem } from './pay-items';
 
 interface Row {
   id: string;
@@ -106,11 +105,11 @@ export interface OpenTrips {
   twice: string[];
   /** Has a contract in the month, so that it can be paid. */
   contract: boolean;
-  /** Entered by hand for the same thing already ("50,00 €"). */
+  /** Payroll gets something for the same thing already ("50,00 €"). */
   typed: string | null;
 }
-/** What was typed as mileage allowance, whatever it was called. */
-const isMileage = (i: PayItem, code: string) => !i.allowance && (i.unit === 'km' || /kilometer|km-geld/i.test(i.label) || (!!code && i.code === code));
+/** Mileage allowance that does not come from trips, whatever it was called. */
+const isMileage = (i: PayItem, code: string) => i.allowance !== TRIP_ITEMS && (i.unit === 'km' || /kilometer|km-geld/i.test(i.label) || (!!code && i.code === code));
 export async function openTrips(db: DbClient, s: Session, year: number, month: number): Promise<{ people: OpenTrips[]; /** Earlier months with open trips ("2026-03"). */ earlier: string[]; /** There is a logbook for the month, and for the year. */ log: { month: boolean; year: boolean } }> {
   const { org } = s;
   const { from, to } = monthRange(year, month);
@@ -144,7 +143,7 @@ export const payTripsSchema = z.object({
 });
 
 /** One item for payroll for each person and month, as long as the trips are still those that were looked at. */
-export async function payTrips(db: Db, s: Session, actor: AuditActor, b: z.infer<typeof payTripsSchema>): Promise<{ count: number; /** The files of the month are likely out already: `next` they go along with the next ones, `again` they have to be loaded again. */ late: 'next' | 'again' | null }> {
+export async function payTrips(db: Db, s: Session, actor: AuditActor, b: z.infer<typeof payTripsSchema>): Promise<{ count: number; late: LateItems }> {
   const { from, to } = monthRange(b.year, b.month);
   const people = await payableUsers(db, s, b.year, b.month);
   if (b.picks.some((p) => !people.some((u) => u.id === p.userId))) throw new ApiError(400, 'Nicht jede der Personen hat in diesem Monat einen Vertrag. Bitte die Seite neu laden.');
@@ -167,11 +166,7 @@ export async function payTrips(db: Db, s: Session, actor: AuditActor, b: z.infer
     }
     return made;
   });
-  const today = toISODate(new Date(), s.org.time_zone);
-  const [py, pm] = prevMonth(Number(today.slice(0, 4)), Number(today.slice(5, 7)));
-  const [ny, nm] = b.month === 12 ? [b.year + 1, 1] : [b.year, b.month + 1];
-  const next = (await latePayItems(db, s, { year: ny, month: nm })).some((i) => made.includes(i.id));
-  return { count: made.length, late: next ? 'next' : b.year * 100 + b.month < py * 100 + pm ? 'again' : null };
+  return { count: made.length, late: await lateItems(db, s, b.year, b.month, made) };
 }
 
 export const refuseTripSchema = seen.extend({ reason: z.string().trim().min(1).max(300) });
