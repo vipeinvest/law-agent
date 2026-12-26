@@ -34,8 +34,12 @@ export function currentSince(emp: Pick<Employment, 'earlier'>): ISODate | null {
 const patternOf = (t: ContractTerms) => (t.targetMode === 'plan' ? [] : [...t.workDays].sort().map((d) => t.dailyPattern?.[d] ?? null));
 const key = (t: ContractTerms) => JSON.stringify([t.weeklyMinutes, [...t.workDays].sort(), patternOf(t), !!t.gleitzeit, !!t.allIn, t.targetMode ?? 'contract']);
 const sameVacation = (a: ContractTerms, b: ContractTerms) => a.vacationDaysPerYear === undefined || b.vacationDaysPerYear === undefined || a.vacationDaysPerYear === b.vacationDaysPerYear;
+/** Hours and days of a contract as one text: whoever has the same one works the same week. */
+export const weekKey = (t: ContractTerms) => JSON.stringify([t.weeklyMinutes, [...t.workDays].sort(), t.targetMode ?? 'contract', patternOf(t)]);
 /** The same hours on the same days. */
-export const sameDays = (a: ContractTerms, b: ContractTerms) => JSON.stringify([a.weeklyMinutes, [...a.workDays].sort(), a.targetMode ?? 'contract', patternOf(a)]) === JSON.stringify([b.weeklyMinutes, [...b.workDays].sort(), b.targetMode ?? 'contract', patternOf(b)]);
+export const sameDays = (a: ContractTerms, b: ContractTerms) => weekKey(a) === weekKey(b);
+/** Vacation in working days for another number of days a week: the weeks stay the same (30 Werktage, § 2 UrlG). In half days. */
+export const vacationFor = (days: number, before: number, after: number): number => (before && after && before !== after ? Math.min(60, Math.round((days * after * 2) / before) / 2) : days);
 /** The same working time; what else differs does not matter for the hours of a day. */
 export const sameWork = (a: ContractTerms, b: ContractTerms) => key(a) === key(b);
 export const sameContract = (a: ContractTerms, b: ContractTerms) => sameWork(a, b) && sameVacation(a, b);

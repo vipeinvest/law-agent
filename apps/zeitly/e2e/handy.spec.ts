@@ -677,7 +677,7 @@ test.describe('small screens', () => {
       if (lang) expect((await ctx.request.patch('/api/me', { data: { lang } })).status()).toBe(200);
       const tooWide: string[] = [];
       const own = ['/app', '/app/mitteilungen', '/app/dokumente', '/app/woche', '/app/monat', '/app/abwesenheiten', '/app/verfuegbarkeit', '/app/profil'];
-      for (const path of lang ? own : ['/admin', '/admin/freigaben', '/admin/dienstplan', '/admin/rufbereitschaft', '/admin/export', '/admin/export/pruefmappe', '/admin/auva-zuschuss', '/admin/abwesenheiten', '/admin/mitarbeiter', '/admin/mitarbeiter/import', '/admin/mitarbeiter/angaben', `/admin/mitarbeiter/${p.id}`, `/admin/mitarbeiter/${p.id}?tab=urlaub`, `/admin/mitarbeiter/${p.id}?tab=stammdaten`, `/admin/mitarbeiter/${p.id}?tab=onboarding`, '/admin/mitarbeiter/neu', '/admin/kosten', '/admin/mitteilungen', '/admin/dokumente', '/admin/dokumente/neu', '/admin/projekte', '/admin/projekte/ohne', '/admin/import', '/admin/einstellungen', '/admin/protokoll', ...own]) {
+      for (const path of lang ? own : ['/admin', '/admin/freigaben', '/admin/dienstplan', '/admin/rufbereitschaft', '/admin/mitarbeiter/arbeitszeit', '/admin/export', '/admin/export/pruefmappe', '/admin/auva-zuschuss', '/admin/abwesenheiten', '/admin/mitarbeiter', '/admin/mitarbeiter/import', '/admin/mitarbeiter/angaben', `/admin/mitarbeiter/${p.id}`, `/admin/mitarbeiter/${p.id}?tab=urlaub`, `/admin/mitarbeiter/${p.id}?tab=stammdaten`, `/admin/mitarbeiter/${p.id}?tab=onboarding`, '/admin/mitarbeiter/neu', '/admin/kosten', '/admin/mitteilungen', '/admin/dokumente', '/admin/dokumente/neu', '/admin/projekte', '/admin/projekte/ohne', '/admin/import', '/admin/einstellungen', '/admin/protokoll', ...own]) {
         await page.goto(path);
         // phones use other fonts than this machine: letters that are about a tenth wider still have to fit
         for (const wider of [false, true]) {
@@ -3516,5 +3516,41 @@ test('on-call weeks go round, a day changes hands, and what is over is taken ove
     for (let i = 0; i < 28; i++) await ctx.request.post('/api/admin/oncall', { data: { action: 'change', userId: id, dates: [new Date(day.getTime() + i * 86400_000).toISOString().slice(0, 10)], to: null } });
     expect((await ctx.request.patch('/api/admin/users', { data: { id, active: false } })).status()).toBe(200);
   }
+  await ctx.close();
+});
+
+test('new hours for several people at once: a short Friday from next month on', async ({ browser }) => {
+  const stamp = Date.now() % 1e6;
+  // a week nobody else in the test company has
+  const minutes = 2000 + (stamp % 200);
+  const text = `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, '0')}`;
+  const names = [`Frieda Freitag ${stamp}`, `Fritz Freitag ${stamp}`, `Otto Ohne ${stamp}`];
+  const people = [];
+  for (const name of names) people.push(await createPerson(browser, name, { weeklyMinutes: minutes, trackingStart: '2026-01-01' }));
+  const ctx = await ownerContext(browser);
+  const page = await ctx.newPage();
+  await page.goto('/admin/mitarbeiter');
+  await page.getByRole('link', { name: 'Arbeitszeit ändern' }).click();
+  await page.waitForURL('**/admin/mitarbeiter/arbeitszeit');
+  await page.waitForLoadState('networkidle');
+  const from = await page.getByLabel('Die neue Arbeitszeit gilt ab').inputValue();
+  expect(from).toMatch(/-01$/);
+  await page.getByRole('radio', { name: new RegExp(`^${text} h, Mo–Fr`) }).check();
+  await page.getByLabel('Wochenstunden').fill('34:30');
+  await page.getByRole('checkbox', { name: /^Die Tage sind verschieden lang/ }).check();
+  for (const [d, h] of [[1, '7:30'], [2, '7:30'], [3, '7:30'], [4, '7:30'], [5, '4:00']]) await page.locator(`#h-days-${d}`).fill(String(h));
+  const list = page.getByTestId('hours-people');
+  await list.getByRole('checkbox', { name: names[2] }).uncheck();
+  await page.getByRole('button', { name: 'Für 2 Personen ändern' }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'Die Tage ergeben zusammen' })).toBeVisible();
+  await page.locator('#h-days-5').fill('4:30');
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/stunden-mehrere.png`, fullPage: true });
+  await page.getByRole('button', { name: 'Für 2 Personen ändern' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'gilt für 2 Personen' })).toContainText('34:30 h, Mo–Do 7:30, Fr 4:30');
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/stunden-fertig.png` });
+  await page.goto(`/admin/mitarbeiter/${people[0].id}`);
+  await expect(page.getByTestId('earlier-contracts')).toContainText(`${text} h`);
+  await page.goto(`/admin/mitarbeiter/${people[2].id}`);
+  await expect(page.getByTestId('earlier-contracts')).toHaveCount(0);
   await ctx.close();
 });

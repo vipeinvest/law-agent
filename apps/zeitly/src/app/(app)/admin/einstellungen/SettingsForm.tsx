@@ -254,7 +254,7 @@ export function SettingsForm({ org, rules, theme, codes, defaultCodes, loginUrl 
           <Field label="Mindestpause (min)" htmlFor="r-bm" hint="AZG § 11: 30 min">
             <input id="r-bm" type="number" className="input" value={r.minBreakMinutes} onChange={(e) => setR({ ...r, minBreakMinutes: Number(e.target.value) })} />
           </Field>
-          <Field label="Standard-Arbeitstage" hint="Für neue Personen. Bei schon angelegten stehen die Tage unter „Stammdaten“.">
+          <Field label="Standard-Arbeitstage" hint={<>Für neue Personen. Bei schon angelegten kannst du die <a href="/admin/mitarbeiter/arbeitszeit" className="underline">Arbeitszeit für mehrere ändern</a>.</>}>
             <div className="flex gap-1 flex-wrap">
               {[1, 2, 3, 4, 5, 6, 7].map((d) => (
                 <button type="button" key={d} className={`btn btn-sm ${r.defaultWorkDays.includes(d) ? 'btn-secondary' : 'btn-ghost border border-line'}`} onClick={() => setR({ ...r, defaultWorkDays: r.defaultWorkDays.includes(d) ? r.defaultWorkDays.filter((x) => x !== d) : [...r.defaultWorkDays, d].sort() })}>
