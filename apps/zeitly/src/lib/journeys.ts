@@ -136,7 +136,7 @@ export async function openJourneys(db: DbClient, s: Session, year: number, month
   const rules = journeyRules(org.settings);
   const all = await listJourneys(db, org.id, `${year - 1}-12-01`, `${year}-12-31`);
   const open = all.filter((j) => lastDay(j) >= from && lastDay(j) <= to && counts(j, rules, tz));
-  const closed = all.filter((j) => lastDay(j) >= from && lastDay(j) <= to && (j.refused || j.nothingDue));
+  const closed = all.filter((j) => lastDay(j) >= from && lastDay(j) <= to && (j.refused ? counts({ ...j, refused: null, nothingDue: false }, rules, tz) : j.nothingDue));
   const ids = [...new Set([...open, ...closed].map((j) => j.userId))];
   const [payable, items] = [new Set((await payableUsers(db, s, year, month)).map((u) => u.id)), await payItems(db, s, year, month)];
   const { rows: users } = await db.query<Pick<UserRow, 'id' | 'name'>>(`select id, name from zt_users where org_id = $1 and id = any($2::uuid[]) order by lower(name), id`, [org.id, ids]);
@@ -160,7 +160,7 @@ export async function openJourneys(db: DbClient, s: Session, year: number, month
         typed: typed.join(' und ') || null,
       };
     }),
-    returned: closed.map((j) => ({ id: j.id, text: `${users.find((u) => u.id === j.userId)?.name ?? ''}, ${fmtDate(j.fromDate)}: ${j.destination}`, reason: j.refused ? `Grund: ${j.refused}` : 'Abgeschlossen, nichts zu zahlen' })),
+    returned: closed.map((j) => ({ id: j.id, text: `${users.find((u) => u.id === j.userId)?.name ?? ''}, ${fmtDate(j.fromDate)}: ${j.destination}`, reason: j.refused ? `Grund: ${j.refused}` : 'Abgeschlossen, nichts zu zahlen', refused: j.refused })),
     earlier: [...new Set(before.map(toJourney).filter((j) => counts(j, rules, tz)).map((j) => lastDay(j).slice(0, 7)))].sort(),
     log: { month: all.some((j) => lastDay(j) >= from && lastDay(j) <= to), year: all.some((j) => lastDay(j) >= `${year}-01-01`) },
   };
@@ -241,12 +241,19 @@ export async function refuseJourney(db: Db, s: Session, actor: AuditActor, b: z.
   return { told: sent.ok };
 }
 
-export const reopenJourneySchema = z.object({ id: z.string().uuid() });
+export const reopenJourneySchema = z.object({ id: z.string().uuid(), /** The reason that stood there; null for one that was closed. */ refused: z.string().nullable() });
 /** Given back, or closed without paying, by mistake: open again. */
-export async function reopenJourney(db: Db, s: Session, actor: AuditActor, id: string): Promise<void> {
-  const { rows } = await db.query<Row>(`update zt_journeys set refused = null, nothing_due = false, updated_at = now() where org_id = $1 and id = $2 and (refused is not null or nothing_due) returning ${COLS}`, [s.org.id, id]);
-  if (!rows[0]) throw new ApiError(409, 'An der Dienstreise hat sich inzwischen etwas geändert. Bitte die Seite neu laden.');
-  await audit(db, actor, s.org.id, 'journey.reopen', 'user', rows[0].user_id, null, logged(toJourney(rows[0])));
+export async function reopenJourney(db: Db, s: Session, actor: AuditActor, b: z.infer<typeof reopenJourneySchema>): Promise<void> {
+  await inTx(db, async (c) => {
+    const { rows: found } = await c.query<Row>(`select ${COLS} from zt_journeys where org_id = $1 and id = $2`, [s.org.id, b.id]);
+    if (found[0]) await lockUsers(c, [found[0].user_id]);
+    // the person may have entered it anew in the meantime
+    const { rows: clash } = await c.query<Row>(`select ${COLS} from zt_journeys x where x.org_id = $1 and x.id <> $2 and x.refused is null and exists (select 1 from zt_journeys j where j.id = $2 and j.user_id = x.user_id and j.refused is not null and (x.from_date + x.from_time::time) < (j.to_date + j.to_time::time) and (x.to_date + x.to_time::time) > (j.from_date + j.from_time::time)) limit 1`, [s.org.id, b.id]);
+    if (clash[0]) throw new ApiError(409, `In dieser Zeit ist inzwischen eine andere Dienstreise eingetragen: ${toJourney(clash[0]).destination}, ab ${fmtDate(toJourney(clash[0]).fromDate)}. Beide zusammen gehen nicht.`);
+    const { rows } = await c.query<Row>(`update zt_journeys set refused = null, nothing_due = false, updated_at = now() where org_id = $1 and id = $2 and refused is not distinct from $3::text and (refused is not null or nothing_due) returning ${COLS}`, [s.org.id, b.id, b.refused]);
+    if (!rows[0]) throw new ApiError(409, 'An der Dienstreise hat sich inzwischen etwas geändert. Bitte die Seite neu laden.');
+    await audit(c, actor, s.org.id, 'journey.reopen', 'user', rows[0].user_id, null, logged(toJourney(rows[0])));
+  });
 }
 
 export const saveJourneyRulesSchema = journeyRulesSchema;

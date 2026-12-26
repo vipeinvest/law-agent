@@ -1,7 +1,7 @@
 import type { Returned as Item } from '@/lib/pay-items';
 
 /** What the office has given back, or closed without paying: a mistake is undone here, also for somebody who has left. */
-export function Returned({ title, items, onReopen, testId }: { title: string; items: Item[]; /** Null for whoever only looks. */ onReopen: ((x: Item) => void) | null; testId: string }) {
+export function Returned({ title, items, onReopen, busy, testId }: { title: string; items: Item[]; /** Null for whoever only looks. */ onReopen: ((x: Item) => void) | null; busy: boolean; testId: string }) {
   if (!items.length) return null;
   return (
     <details className="text-sm mt-3">
@@ -14,7 +14,7 @@ export function Returned({ title, items, onReopen, testId }: { title: string; it
               <span className="block text-muted">{x.reason}</span>
             </span>
             {onReopen && (
-              <button className="btn-ghost btn-sm shrink-0" onClick={() => onReopen(x)} aria-label={`${x.text} wieder öffnen`}>
+              <button className="btn-ghost btn-sm shrink-0" disabled={busy} onClick={() => onReopen(x)} aria-label={`${x.text} wieder öffnen`}>
                 Wieder öffnen
               </button>
             )}

@@ -83,6 +83,8 @@ export interface Returned {
   id: string;
   text: string;
   reason: string;
+  /** The reason itself, null for one that was closed: opened again only as it was looked at. */
+  refused: string | null;
 }
 
 export type LateItems = 'next' | 'again' | null;

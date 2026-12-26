@@ -187,13 +187,29 @@ describe('taking over', () => {
     expect((await open()).people).toEqual([]);
     expect((await journeys(anna))[0]).toMatchObject({ paid: false, nothingDue: true });
     // a mistake is undone in the office
-    expect((await open()).returned).toEqual([{ id, text: expect.stringContaining('Anna Arm'), reason: 'Abgeschlossen, nichts zu zahlen' }]);
+    expect((await open()).returned).toEqual([{ id, text: expect.stringContaining('Anna Arm'), reason: 'Abgeschlossen, nichts zu zahlen', refused: null }]);
     await b.as(boss);
-    expect((await b.call(office.POST, { body: { action: 'reopen', id } })).status).toBe(200);
+    expect((await b.call(office.POST, { body: { action: 'reopen', id, refused: null } })).status).toBe(200);
     expect([(await open()).people.length, (await open()).returned]).toEqual([1, []]);
     expect((await pay(await picks({ day: 0, night: 0 }))).status).toBe(200);
     await enter(anna, { id, country: 'Italien', purpose: 'Messe' });
     expect((await open()).people).toHaveLength(1);
+  });
+
+  it('one that was given back is not opened next to a new one for the same time', async () => {
+    const { id, version } = (await enter(anna)).body.journey;
+    await b.as(boss);
+    await b.call(office.POST, { body: { action: 'refuse', id, version, reason: 'Ziel fehlt' } });
+    const again = (await enter(anna, { destination: 'Linz, Hafen' })).body.journey;
+    await enter(bert); // of somebody else it does not matter
+    await b.as(boss);
+    const reopen = () => b.call(office.POST, { body: { action: 'reopen', id, refused: 'Ziel fehlt' } });
+    const no = await reopen();
+    expect([no.status, no.body.error]).toEqual([409, expect.stringContaining('Linz, Hafen')]);
+    expect((await open()).returned).toHaveLength(1);
+    await b.db.query(`delete from zt_journeys where id = $1`, [again.id]);
+    expect((await reopen()).status).toBe(200);
+    expect((await open()).returned).toEqual([]);
   });
 
   it('one that ends at midnight counts for the month before, with its last night', async () => {

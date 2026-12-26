@@ -152,7 +152,7 @@ describe('entering', () => {
     const { rows: user } = await b.db.query<{ id: string }>(`insert into zt_users (org_id, email, name, role) values ($1, 'x@andere.at', 'Xaver', 'employee') returning id`, [org[0].id]);
     const { rows } = await b.db.query<{ id: string }>(`insert into zt_expenses (org_id, user_id, date, kind, purpose, amount, mime, size_bytes, sha256, content) values ($1,$2,$3,'other','Fremd',5,'image/jpeg',5,'x',$4) returning id`, [org[0].id, user[0].id, D(3), JPEG()]);
     expect((await look(boss, rows[0].id)).status).toBe(404);
-    expect((await act({ action: 'reopen', id: rows[0].id })).status).toBe(409);
+    expect((await act({ action: 'reopen', id: rows[0].id, refused: null })).status).toBe(409);
     expect((await pay('direct', [{ userId: user[0].id, expenses: [{ id: rows[0].id, version: 'x' }] }])).status).toBe(409);
   });
 });
@@ -189,8 +189,8 @@ describe('the office', () => {
     expect(now.people).toEqual([]);
     expect(now.settled).toEqual([{ id, name: 'Anna Arm', purpose: EXPENSE.purpose, amount: 24.9, on: TODAY }]);
     expect((await enter(anna, { id, amount: 99 })).status).toBe(409);
-    expect((await act({ action: 'reopen', id })).status).toBe(200);
-    expect((await act({ action: 'reopen', id })).status).toBe(409);
+    expect((await act({ action: 'reopen', id, refused: null })).status).toBe(200);
+    expect((await act({ action: 'reopen', id, refused: null })).status).toBe(409);
     expect((await open()).people).toHaveLength(1);
   });
 
@@ -222,13 +222,14 @@ describe('the office', () => {
     expect(JSON.stringify(sent)).toContain(`/app/auslagen?m=${D(3).slice(0, 7)}`);
     expect((await open()).people).toEqual([]);
     expect((await expenses(anna))[0]).toMatchObject({ state: 'refused', refused: 'Der Beleg ist nicht lesbar.' });
-    expect((await open()).returned).toEqual([{ id: x.id, text: `Anna Arm: ${EXPENSE.purpose}, 24,90 €`, reason: 'Grund: Der Beleg ist nicht lesbar.' }]);
+    expect((await open()).returned).toEqual([{ id: x.id, text: `Anna Arm: ${EXPENSE.purpose}, 24,90 €`, reason: 'Grund: Der Beleg ist nicht lesbar.', refused: 'Der Beleg ist nicht lesbar.' }]);
     await enter(anna, { id: x.id }, JPEG('sharp'));
     expect((await open()).people).toHaveLength(1);
     // turned down by mistake: the office opens it itself
     const again = (await expenses(anna))[0];
     await act({ action: 'refuse', id: x.id, version: again.version, reason: 'Falsch' });
-    expect((await act({ action: 'reopen', id: x.id })).status).toBe(200);
+    expect((await act({ action: 'reopen', id: x.id, refused: 'Der Beleg ist nicht lesbar.' })).status).toBe(409); // an old page
+    expect((await act({ action: 'reopen', id: x.id, refused: 'Falsch' })).status).toBe(200);
     expect([(await open()).people.length, (await open()).returned]).toEqual([1, []]);
   });
 
@@ -253,7 +254,7 @@ describe('the office', () => {
     for (const who of [anna, nina, lena]) {
       expect((await pay('wage', [{ userId: anna, expenses: [{ id: x.id, version: x.version }] }], who)).status).toBe(401);
       expect((await act({ action: 'refuse', id: x.id, version: x.version, reason: 'x' }, who)).status).toBe(401);
-      expect((await act({ action: 'reopen', id: x.id }, who)).status).toBe(401);
+      expect((await act({ action: 'reopen', id: x.id, refused: null }, who)).status).toBe(401);
       expect((await b.call(office.PATCH, { method: 'PATCH', body: { on: false, code: '' } })).status).toBe(401);
     }
     for (const [who, status] of [[lena, 200], [boss, 200], [nina, 401], [anna, 401]] as const) {

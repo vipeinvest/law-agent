@@ -33,6 +33,7 @@ export const ACTION_LABELS: Record<string, string> = {
   'user.access_ended': 'Zugang nach dem Austritt beendet',
   'user.language': 'Sprache geändert',
   'user.phone': 'Telefonnummer geändert',
+  'user.decline': 'Zugang zur Lohnverrechnung abgelehnt',
   'user.invite': 'Einladung gesendet',
   'calendar.link': 'Kalender-Link erstellt',
   'calendar.unlink': 'Kalender-Link gesperrt',

@@ -78,6 +78,8 @@ const ROUTES: Record<string, 'person' | 'week' | 'export' | 'admin' | 'payroll' 
   'export/send': 'export',
   'files/[id]': 'admin',
   firms: 'self',
+  'firms/link': 'self',
+  'firms/decline': 'self',
   'firms/export': 'self',
   health: 'public',
   'internal/housekeeping': 'key',

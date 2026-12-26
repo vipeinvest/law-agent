@@ -15,6 +15,8 @@ export interface Firm {
   role: string;
   current: boolean;
   isNew: boolean;
+  /** Payroll access that nobody asked for. */
+  canDecline: boolean;
   /** Sees the own team only. */
   team: boolean;
   /** Null for accounts that see no payroll. */
@@ -70,6 +72,17 @@ export function FirmList({ firms, year, month, payroll, userId, max }: { firms: 
     if (res?.ok && d) return window.location.assign(target ?? d.redirect); // a new page load: nothing of the other company stays
     setBusy(null);
     setMessage({ ok: false, text: t.msg(d?.error || tk('Keine Verbindung.')) });
+  }
+
+  async function decline(f: Firm) {
+    if (!confirm(`${f.name} aus deiner Liste entfernen? Dein Zugang dort wird beendet.`)) return;
+    setBusy(f.account);
+    setMessage(null);
+    const res = await fetch('/api/firms/decline', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ account: f.account }) }).catch(() => null);
+    const d = await res?.json().catch(() => null);
+    setBusy(null);
+    setMessage(res?.ok ? { ok: true, text: `${f.name} ist entfernt.` } : { ok: false, text: d?.error || 'Keine Verbindung.' });
+    router.refresh();
   }
 
   async function download() {
@@ -151,14 +164,19 @@ export function FirmList({ firms, year, month, payroll, userId, max }: { firms: 
             {g.hint && <p className="text-sm text-muted mt-1">{t(g.hint)}</p>}
             <ul className="divide-y divide-line mt-2">
               {list.map((f) => (
-                <li key={f.account} className="py-3 flex items-center gap-3" data-testid="firm">
+                <li key={f.account} className="py-3 flex flex-wrap items-center justify-end gap-3" data-testid="firm">
                   {pick && <input type="checkbox" aria-label={`${f.name} laden`} checked={!left.includes(f.account)} disabled={!!busy || !!fetched} onChange={(e) => setLeft(e.target.checked ? left.filter((x) => x !== f.account) : [...left, f.account])} />}
-                  <div className="min-w-0 flex-1 text-sm">
+                  <div className={`min-w-0 text-sm ${f.canDecline ? 'grow basis-full sm:basis-0' : 'flex-1'}`}>
                     <div className="font-medium [overflow-wrap:anywhere]">
                       {f.name} {f.current && <Badge tone="brand">{t('hier angemeldet')}</Badge>}
                     </div>
                     <div className="text-muted">{[details(f), !f.month || !payroll ? f.role : ''].filter(Boolean).join(' · ')}</div>
                   </div>
+                  {f.canDecline && (
+                    <button className="btn-ghost btn-sm shrink-0" onClick={() => decline(f)} disabled={!!busy} aria-label={`${f.name} ist nicht meine Firma`}>
+                      Kenne ich nicht
+                    </button>
+                  )}
                   <button className="btn-secondary btn-sm shrink-0" onClick={() => open(f)} disabled={!!busy} aria-label={t('{name} öffnen', { name: f.name })}>
                     {busy === f.account ? <Spinner /> : t('Öffnen')}
                   </button>

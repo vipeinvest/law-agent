@@ -1,5 +1,6 @@
 import 'server-only';
 import type { Db, DbClient } from '@/db/client';
+import { dropAdviserLinks } from './adviser';
 import { endAccess } from './access';
 import { scrubKnown } from './anonymise';
 import { fileSafe } from './export/common';
@@ -65,6 +66,7 @@ export async function runHousekeeping(db: Db): Promise<HousekeepingResult> {
   await db.query(`delete from zt_deputies where date_to < current_date - $1::int`, [RETENTION.deputiesDays]);
   await db.query(`delete from zt_notices where vacation_year is null and created_at < now() - ($1 || ' days')::interval`, [String(RETENTION.noticesDays)]);
   await db.query(`delete from zt_orders o using zt_orgs g where g.id = o.org_id and o.confirmed_at is null and g.trial_ends_at < now() - ($1 || ' days')::interval`, [String(RETENTION.openOrdersDays)]);
+  await dropAdviserLinks(db);
   await dropOldYouthRecords(db);
   let autoAdopted = 0;
   try {
@@ -296,7 +298,7 @@ async function purgePerson(c: DbClient, p: Person): Promise<PurgeCounts> {
   await c.query(`update zt_pay_items set label = 'Eintrag' where user_id = $1`, [p.id]);
   // also those about somebody else, or about the month, that name the person
   await c.query(`delete from zt_payroll_questions q where q.user_id = $1 or (q.org_id = $2 and exists (select 1 from unnest($3::text[]) n where position(lower(n) in lower(q.question || ' ' || coalesce(q.answer, ''))) > 0))`, [p.id, p.org_id, names.filter((n) => n.length > 5)]);
-  await c.query(`update zt_orders set ordered_by = 'nicht mehr im Betrieb' where org_id = $1 and exists (select 1 from unnest($2::text[]) e where position(e in lower(ordered_by)) > 0)`, [p.org_id, emails]);
+  await c.query(`update zt_orders set ordered_by = 'nicht mehr im Betrieb' where org_id = $1 and lower(substring(ordered_by from '[^ ]+$')) = any($2::text[])`, [p.org_id, emails]);
   await c.query(`update zt_account_bookings set reason = '' where user_id = $1`, [p.id]);
   await c.query(`update zt_shifts set note = null, published = published - 'note' where user_id = $1 and (note is not null or published is not null)`, [p.id]);
   await c.query(`update zt_periods set employee_note = null, submitted_ip = null, countersigned_ip = null where user_id = $1`, [p.id]);

@@ -1,10 +1,13 @@
 'use client';
-import { useRef, useState } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { Card } from '@/components/ui';
 
 /** For whoever does the wages for several companies: clients that register through the link show up in the list by themselves. */
-export function InviteClients({ link, name, email }: { link: string; name: string; email: string }) {
+export function InviteClients({ link, name: saved, email }: { link: string; name: string; email: string }) {
   const [copied, setCopied] = useState(false);
+  const [name, setName] = useState(saved);
+  const [typed, setTyped] = useState<string | null>(null); // while the name is being changed
+  const [error, setError] = useState<string | null>(null);
   const field = useRef<HTMLInputElement>(null);
   const subject = 'Zeiterfassung mit Fairhours';
   const text = `Guten Tag,\n\nfür die Zeiterfassung empfehle ich Fairhours: Ihre Leute stempeln am Handy, und ich hole die fertigen Monatsdaten für die Lohnverrechnung selbst ab.\n\nÜber diesen Link können Sie Ihre Firma anlegen und kostenlos testen:\n${link}\n\nViele Grüße\n${name}`;
@@ -15,6 +18,15 @@ export function InviteClients({ link, name, email }: { link: string; name: strin
     } catch {
       field.current?.select(); // not allowed here: ready to be copied by hand
     }
+  }
+  async function rename(e: FormEvent) {
+    e.preventDefault();
+    const res = await fetch('/api/firms/link', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: typed }) }).catch(() => null);
+    const d = await res?.json().catch(() => null);
+    if (!res?.ok || !d) return setError(d?.error || 'Keine Verbindung.');
+    setName(d.name);
+    setTyped(null);
+    setError(null);
   }
   return (
     <Card title="Klienten einladen" className="mt-4">
@@ -32,7 +44,27 @@ export function InviteClients({ link, name, email }: { link: string; name: strin
             {copied && 'Kopiert.'}
           </span>
         </div>
-        <p className="text-xs text-muted [overflow-wrap:anywhere]">Wer den Link öffnet, sieht deinen Namen ({name}) und deine E-Mail-Adresse ({email}).</p>
+        {typed === null ? (
+          <p className="text-muted [overflow-wrap:anywhere]">
+            Wer den Link öffnet, liest: {name} ({email}).{' '}
+            <button className="underline" onClick={() => setTyped(name)}>
+              Namen ändern
+            </button>
+          </p>
+        ) : (
+          <form onSubmit={rename} className="space-y-2">
+            <label className="label" htmlFor="adviser-name">
+              Name, den deine Klienten lesen
+            </label>
+            <input id="adviser-name" className="input" maxLength={120} autoFocus value={typed} onChange={(e) => setTyped(e.target.value)} />
+            {error && (
+              <p role="alert" className="text-red-700">
+                {error}
+              </p>
+            )}
+            <button className="btn-secondary btn-sm">Speichern</button>
+          </form>
+        )}
       </div>
     </Card>
   );

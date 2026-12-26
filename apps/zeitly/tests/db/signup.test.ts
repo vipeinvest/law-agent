@@ -15,7 +15,9 @@ import { POST as timer } from '@/app/api/timer/route';
 import { POST as sendExport } from '@/app/api/export/send/route';
 import { env, signupOpen } from '@/lib/env';
 import { runHousekeeping } from '@/lib/maintenance';
-import { adviserLink } from '@/lib/adviser';
+import { adviserLink, adviserOf, dropAdviserLinks } from '@/lib/adviser';
+import { PATCH as renameLink } from '@/app/api/firms/link/route';
+import { POST as decline } from '@/app/api/firms/decline/route';
 import { slugOf } from '@/lib/signup';
 import { orgRules } from '@/lib/org';
 
@@ -36,7 +38,7 @@ beforeEach(async () => {
   open();
   mails.length = 0;
   request.cookies.clear();
-  await db.exec(`delete from zt_signups; delete from zt_rate_limits; delete from zt_mail_log; delete from zt_orgs;`);
+  await db.exec(`delete from zt_signups; delete from zt_rate_limits; delete from zt_mail_log; delete from zt_adviser_links; delete from zt_orgs;`);
 });
 
 const ask = (more: object = {}, xff = VISITOR) => call(signup, { json: { ...form, ...more }, xff });
@@ -263,6 +265,12 @@ describe('trial', () => {
     const many = await Promise.all(['b1@o.at', 'b2@o.at', 'b3@o.at'].map((e) => call(createUser, { json: person(e) })));
     expect(many.map((r) => r.status).sort()).toEqual([201, 403, 403]);
     expect(many.find((r) => r.status === 403)!.body.error).toContain('bis zu 50 Personen');
+    // whoever does the wages takes no place, until they become one of the people
+    expect((await call(createUser, { json: { ...person('lohn@o.at'), role: 'payroll' } })).status).toBeLessThan(300);
+    const { rows } = await db.query<{ id: string }>(`select id from zt_users where email = 'lohn@o.at'`);
+    expect((await call(changeUser, { method: 'PATCH', json: { id: rows[0].id, role: 'employee' } })).status).toBe(403);
+    expect((await call(changeUser, { method: 'PATCH', json: { id: rows[0].id, active: false } })).status).toBe(200);
+    expect((await call(changeUser, { method: 'PATCH', json: { id: rows[0].id, active: true } })).status).toBe(200);
   });
 });
 
@@ -323,15 +331,15 @@ describe('through the link of whoever does the wages', () => {
   it('gives them the account for payroll when the company says so, and tells both', async () => {
     const { first, second, session } = await lina();
     const mine = await adviserLink(db, await session(second));
-    expect(mine).toMatchObject({ name: 'Lina Lohn', email: LINA });
+    expect(mine).toMatchObject({ name: 'L. Lohn', email: LINA });
     expect(await adviserLink(db, await session(first))).toEqual(mine); // one link, wherever they are signed in
     const { org } = await register({ adviser: tokenIn(mine) });
     expect(org.payroll_email).toBe(LINA);
     const { rows } = await db.query<any>(`select name, email, role, employment, invited_at from zt_users where org_id = $1 and role <> 'owner'`, [org.id]);
-    expect(rows).toEqual([{ name: 'Lina Lohn', email: LINA, role: 'payroll', employment: expect.objectContaining({ recordsTime: false }), invited_at: expect.anything() }]);
+    expect(rows).toEqual([{ name: 'L. Lohn', email: LINA, role: 'payroll', employment: expect.objectContaining({ recordsTime: false }), invited_at: expect.anything() }]);
     expect(mails.filter((m) => m.to === LINA).map((m) => m.subject)).toEqual([`Zugang zu den Lohndaten von ${form.company}`]);
-    expect(mails.find((m) => m.template === 'signup_welcome')!.text).toContain(`Lina Lohn (${LINA}) hat Zugang für die Lohnverrechnung.`);
-    expect(mails.find((m) => m.template === 'signup_notice')!.text).toContain(`Eingeladen von: Lina Lohn, ${LINA}`);
+    expect(mails.find((m) => m.template === 'signup_welcome')!.text).toContain(`L. Lohn (${LINA}) hat Zugang für die Lohnverrechnung.`);
+    expect(mails.find((m) => m.template === 'signup_notice')!.text).toContain(`Eingeladen von: L. Lohn, ${LINA}`);
     expect((await db.query(`select 1 from zt_audit_log where org_id = $1 and action = 'user.create'`, [org.id])).rows).toHaveLength(1);
   });
 
@@ -345,35 +353,64 @@ describe('through the link of whoever does the wages', () => {
     expect(await adviserLink(db, await session(first))).toBeNull();
   });
 
-  it('is no longer valid when it was changed, the address is another one or the access is gone', async () => {
-    const { first, session } = await lina();
+  it('belongs to the mailbox: no single company can end it or change the name in it', async () => {
+    const { first, second, session } = await lina();
     const token = tokenIn(await adviserLink(db, await session(first)));
-    for (const wrong of [token.slice(0, -1) + (token.endsWith('0') ? '1' : '0'), 'x', `${first}.`]) expect((await ask({ adviser: wrong })).status).toBe(409);
-    await db.query(`update zt_users set email = 'neu@lohnbuero.at' where id = $1`, [first]);
-    expect((await ask({ adviser: token })).status).toBe(409);
-    await db.query(`update zt_users set email = $2 where id = $1`, [first, LINA]);
+    for (const wrong of [token.slice(0, -1), token + 'x', 'x']) expect((await ask({ adviser: wrong })).status).toBe(409);
+    await db.query(`update zt_users set active = false, name = 'Bitte 0900 123 anrufen' where id = $1`, [first]);
+    expect(await adviserOf(db, token)).toMatchObject({ name: 'Lina Lohn', email: LINA });
+    await dropAdviserLinks(db);
     expect((await ask({ adviser: token })).status).toBe(200);
-    // gone while the code was on its way: the company is there, without the account
+    // gone everywhere while the code was on its way: the company is there without the account, and is told so
     const { body } = await ask({ adviser: token });
-    await db.query(`update zt_users set active = false where id = $1`, [first]);
-    mails.reverse();
-    const code = mails.filter((m) => m.template === 'signup_code').map((m) => m.text.match(/\b\d{6}\b/)![0]);
+    await db.query(`update zt_users set role = 'employee' where id = $1`, [second]);
     const done = [];
-    for (const c of code) done.push((await enter(body.id, c)).status);
+    for (const m of mails.filter((x) => x.template === 'signup_code')) done.push((await enter(body.id, m.text.match(/\b\d{6}\b/)![0])).status);
     expect(done).toContain(200);
     const { rows } = await db.query<any>(`select u.role from zt_users u join zt_orgs o on o.id = u.org_id where o.plan = 'trial'`);
     expect(rows).toEqual([{ role: 'owner' }]);
+    expect(mails.find((m) => m.template === 'signup_welcome')!.text).toContain('Der Zugang für die Lohnverrechnung ließ sich nicht anlegen');
+    await dropAdviserLinks(db);
+    expect((await db.query(`select 1 from zt_adviser_links`)).rows).toEqual([]);
   });
 
-  it('adds nobody twice when they register themselves, and stops the mails when far too many come', async () => {
+  it('carries the name its owner wants, but no address of a page', async () => {
+    const { first, session } = await lina();
+    await signIn(db, first);
+    const patch = (name: string) => call(renameLink, { method: 'PATCH', json: { name } });
+    expect((await patch('Lohnbüro Lina')).status).toBe(404); // there is no link yet
+    const mine = await adviserLink(db, await session(first));
+    for (const bad of ['', 'x', 'Lina https://boese.example/login', 'www.boese.example']) expect((await patch(bad)).status, bad).toBe(400);
+    expect((await patch('  Lohnbüro\n Lina ')).body).toEqual({ name: 'Lohnbüro Lina' });
+    expect(await adviserLink(db, await session(first))).toEqual({ ...mine, name: 'Lohnbüro Lina' });
+  });
+
+  it('a company nobody knows is taken off the list, one that was opened is not', async () => {
+    const { first, session } = await lina();
+    const { org } = await register({ adviser: tokenIn(await adviserLink(db, await session(first))) });
+    const { rows: [there] } = await db.query<{ id: string }>(`select id from zt_users where org_id = $1 and role = 'payroll'`, [org.id]);
+    const { rows: [owner] } = await db.query<{ id: string }>(`select id from zt_users where org_id = $1 and role = 'owner'`, [org.id]);
+    await signIn(db, first);
+    const no = (account: string) => call(decline, { json: { account } });
+    expect((await no(owner.id)).status).toBe(404);
+    expect((await no(first)).status).toBe(409);
+    expect((await no(there.id)).status).toBe(200);
+    expect((await no(there.id)).status).toBe(404);
+    const { rows } = await db.query<any>(`select u.active, o.payroll_email from zt_users u join zt_orgs o on o.id = u.org_id where u.id = $1`, [there.id]);
+    expect(rows).toEqual([{ active: false, payroll_email: null }]);
+    expect((await db.query(`select 1 from zt_audit_log where org_id = $1 and action = 'user.decline'`, [org.id])).rows).toHaveLength(1);
+  });
+
+  it('adds nobody twice when they register themselves, and nobody at all when far too many come', async () => {
     const { first, session } = await lina('owner');
     const token = tokenIn(await adviserLink(db, await session(first)));
     const { org } = await register({ adviser: token, email: 'lina+test@lohnbuero.at' });
     expect((await db.query(`select 1 from zt_users where org_id = $1`, [org.id])).rows).toHaveLength(1);
-    await db.query(`insert into zt_rate_limits (key, count, resets_at) values ($1, 40, now() + interval '1 day')`, [`signup:adviser:${first}`]);
+    expect(mails.find((m) => m.template === 'signup_welcome')!.text).not.toContain('Zugang für die Lohnverrechnung');
+    await db.query(`insert into zt_rate_limits (key, count, resets_at) values ($1, 40, now() + interval '1 day') on conflict (key) do update set count = 40`, [`signup:adviser:${token}`]);
     mails.length = 0;
     const next = await register({ adviser: token });
-    expect((await db.query(`select 1 from zt_users where org_id = $1`, [next.org.id])).rows).toHaveLength(2);
+    expect((await db.query(`select 1 from zt_users where org_id = $1`, [next.org.id])).rows).toHaveLength(1);
     expect(mails.filter((m) => m.to === LINA)).toEqual([]);
   });
 });

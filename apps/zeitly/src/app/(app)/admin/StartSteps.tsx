@@ -10,9 +10,9 @@ import { HideSteps } from './HideSteps';
 export async function StartSteps({ db, org }: { db: DbClient; org: OrgRow }) {
   if (org.plan !== 'trial' || trialOf(org)?.over || org.settings.startHidden) return null;
   const { rows } = await db.query<{ people: boolean; reachable: boolean; invited: boolean; pinless: boolean; planned: boolean; booked: boolean }>(
-    `select exists (select 1 from zt_users where org_id = $1 and deleted_at is null and role <> 'owner') as people,
-            exists (select 1 from zt_users where org_id = $1 and deleted_at is null and role <> 'owner' and email is not null) as reachable,
-            exists (select 1 from zt_users where org_id = $1 and deleted_at is null and role <> 'owner' and coalesce(invited_at, last_login_at) is not null) as invited,
+    `select exists (select 1 from zt_users where org_id = $1 and deleted_at is null and role not in ('owner','payroll')) as people,
+            exists (select 1 from zt_users where org_id = $1 and deleted_at is null and role not in ('owner','payroll') and email is not null) as reachable,
+            exists (select 1 from zt_users where org_id = $1 and deleted_at is null and role not in ('owner','payroll') and coalesce(invited_at, last_login_at) is not null) as invited,
             exists (select 1 from zt_users u where org_id = $1 and deleted_at is null and active and email is null and not exists (select 1 from zt_pins p where p.user_id = u.id)) as pinless,
             exists (select 1 from zt_shifts where org_id = $1 and status = 'published') as planned,
             exists (select 1 from zt_time_entries where org_id = $1 and deleted_at is null) or exists (select 1 from zt_timers where org_id = $1) as booked`,

@@ -1,5 +1,5 @@
 'use client';
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { Sheet } from '@/components/Sheet';
 import { Badge, Card, Field, Spinner } from '@/components/ui';
@@ -21,6 +21,7 @@ export function OpenTrips({ year, month, people, returned, earlier, log, rules, 
   const [refusing, setRefusing] = useState<{ trip: Trip; name: string } | null>(null);
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
+  const status = useRef<HTMLParagraphElement>(null);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   // a choice counts for the trips that were there
@@ -42,8 +43,9 @@ export function OpenTrips({ year, month, people, returned, earlier, log, rules, 
     setMessage(d.error ? { ok: false, text: d.error } : { ok: true, text: `Kilometergeld für ${d.count} ${d.count === 1 ? 'Person' : 'Personen'} übernommen. Es steht unter „Zulagen und Prämien“.${lateText(d.late)}` });
   }
   async function reopen(x: Item) {
-    const d = await call({ action: 'reopen', id: x.id });
+    const d = await call({ action: 'reopen', id: x.id, refused: x.refused });
     setMessage(d.error ? { ok: false, text: d.error } : { ok: true, text: `${x.text}: ist wieder offen.` });
+    setTimeout(() => status.current?.focus()); // the button that was pressed is gone
   }
   async function refuse(e: FormEvent) {
     e.preventDefault();
@@ -126,7 +128,7 @@ export function OpenTrips({ year, month, people, returned, earlier, log, rules, 
         ))}
       </ul>
       {message && (
-        <p role="status" className={`text-sm mt-3 ${message.ok ? 'text-emerald-700' : 'text-red-700'}`}>
+        <p ref={status} tabIndex={-1} role="status" className={`text-sm mt-3 ${message.ok ? 'text-emerald-700' : 'text-red-700'}`}>
           {message.text}
         </p>
       )}
@@ -147,7 +149,7 @@ export function OpenTrips({ year, month, people, returned, earlier, log, rules, 
           </a>
         )}
       </div>
-      <Returned title={returned.length === 1 ? '1 Fahrt ist zurückgegeben' : `${returned.length} Fahrten sind zurückgegeben`} items={returned} onReopen={canEdit && !busy ? reopen : null} testId="returned" />
+      <Returned title={returned.length === 1 ? '1 Fahrt ist zurückgegeben' : `${returned.length} Fahrten sind zurückgegeben`} items={returned} onReopen={canEdit ? reopen : null} busy={busy} testId="returned" />
       {earlier.length > 0 && (
         <p className="text-sm text-amber-800 mt-3" data-testid="earlier-trips">
           Offen sind auch Fahrten aus{' '}

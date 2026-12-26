@@ -1,5 +1,5 @@
 import 'server-only';
-import type { DbClient } from '@/db/client';
+import type { Db, DbClient } from '@/db/client';
 import { monthRange } from '@/domain/time';
 import { ApiError } from './api';
 import { audit, type AuditActor } from './audit';
@@ -49,6 +49,18 @@ export async function ownAccount(db: DbClient, s: Session, userId: string): Prom
   const found = (await accountsOf(db, s)).find((a) => a.user.id === userId);
   if (!found) throw new ApiError(404, 'Firma nicht gefunden. Bitte die Seite neu laden oder dich neu anmelden.');
   return found;
+}
+
+/** "Not my company": only for payroll, and only as long as nobody has ever signed in there with it. */
+export async function declineFirm(db: Db, s: Session, userId: string, ip: string | null): Promise<void> {
+  const a = await ownAccount(db, s, userId);
+  if (!a.isNew || a.user.role !== 'payroll') throw new ApiError(409, 'Diese Firma hast du schon geöffnet. Den Zugang beendet die Firma selbst.');
+  await db.tx(async (c) => {
+    const { rows } = await c.query(`update zt_users set active = false, updated_at = now() where id = $1 and active and last_login_at is null returning id`, [a.user.id]);
+    if (!rows.length) return;
+    await c.query(`update zt_orgs set payroll_email = null where id = $1 and lower(payroll_email) = $2`, [a.org.id, a.user.email]);
+    await audit(c, { id: a.user.id, email: a.user.email, ip }, a.org.id, 'user.decline', 'user', a.user.id, { active: true }, { active: false });
+  });
 }
 
 /** Reads and exports with the rights of the account, as if it was signed in with. */

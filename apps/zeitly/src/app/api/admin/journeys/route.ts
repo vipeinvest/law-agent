@@ -17,7 +17,7 @@ export const POST = handler(async (req) => {
   const db = await getDb();
   if (b.action === 'pay') return json(await payJourneys(db, s, actor, b));
   if (b.action === 'refuse') return json(await refuseJourney(db, s, actor, b));
-  await reopenJourney(db, s, actor, b.id);
+  await reopenJourney(db, s, actor, b);
   return json({ ok: true });
 });
 

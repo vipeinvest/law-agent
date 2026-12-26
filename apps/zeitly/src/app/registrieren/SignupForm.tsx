@@ -20,6 +20,8 @@ export function SignupForm({ termsUrl, dpaUrl, adviser }: { termsUrl: string; dp
   const [other, setOther] = useState('');
   const [weekend, setWeekend] = useState(false);
   const [access, setAccess] = useState<boolean | null>(null);
+  /** The link that went out with the request; another one opened since needs its own answer. */
+  const [via, setVia] = useState<string | null>(null);
   const [accepted, setAccepted] = useState(false);
   const [signup, setSignup] = useState<{ id: string; demoCode?: string } | null>(null);
   const [code, setCode] = useState('');
@@ -31,30 +33,33 @@ export function SignupForm({ termsUrl, dpaUrl, adviser }: { termsUrl: string; dp
 
   // back from the mail app, and the phone has loaded the page anew: the code can still be entered
   useEffect(() => {
-    const waiting = recall<{ v: typeof v; week: string; other: string; weekend: boolean; access?: boolean | null; signup: { id: string; demoCode?: string } }>('signup', 30);
+    const waiting = recall<{ v: typeof v; week: string; other: string; weekend: boolean; access?: boolean | null; via?: string | null; signup: { id: string; demoCode?: string } }>('signup', 30);
     if (!waiting) return;
     setV(waiting.v);
     setWeek(waiting.week);
     setOther(waiting.other);
     setWeekend(waiting.weekend);
-    setAccess(waiting.access ?? null);
+    setVia(waiting.via ?? null);
+    if ((waiting.via ?? adviser?.token) === adviser?.token) setAccess(waiting.access ?? null);
     setAccepted(true);
     setSignup(waiting.signup);
-  }, []);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps -- once, when the page opens
 
   async function request(e?: FormEvent) {
     e?.preventDefault();
     const weeklyMinutes = parseHours(week === 'other' ? other : week);
     if (weeklyMinutes === null || weeklyMinutes < 1200 || weeklyMinutes > 2400) return setError('Bitte die Wochenstunden angeben, 20 bis 40.');
-    if (adviser && access === null) return setError(`Bitte wählen, ob ${adviser.name} Zugang bekommt.`);
+    const token = signup ? via : adviser && access ? adviser.token : null;
+    if (!signup && adviser && access === null) return setError(`Bitte wählen, ob ${adviser.name} Zugang bekommt.`);
     setBusy(true);
     setError(null);
-    const r = await post('/api/signup', { ...v, weeklyMinutes, weekend, accepted, ...(adviser && access && { adviser: adviser.token }) });
+    const r = await post('/api/signup', { ...v, weeklyMinutes, weekend, accepted, ...(token && { adviser: token }) });
     setBusy(false);
     if (!r.ok) return setError(r.error);
     setAgain(!!signup);
     setSignup(r.data);
-    remember('signup', { v, week, other, weekend, access, signup: r.data });
+    setVia(token);
+    remember('signup', { v, week, other, weekend, access, via: token, signup: r.data });
     setCode('');
   }
   async function verify(e: FormEvent) {
@@ -163,7 +168,7 @@ export function SignupForm({ termsUrl, dpaUrl, adviser }: { termsUrl: string; dp
               </label>
             ))}
           </div>
-          <p className="text-xs text-muted mt-1">Du hast den Link von dort bekommen. Der Zugang reicht zum Lesen und Abholen der Monatsdaten aller Mitarbeiter:innen, Zeiten ändern geht damit nicht. Du kannst ihn jederzeit entziehen.</p>
+          <p className="text-xs text-muted mt-1">Du hast den Einladungslink dieser Person geöffnet. Mit dem Zugang sieht sie die Monatsdaten aller Mitarbeiter:innen, holt sie für die Lohnverrechnung ab und kann Lohnzettel verteilen. Zeiten ändern kann sie nicht. Du kannst den Zugang jederzeit entziehen.</p>
         </fieldset>
       )}
       <label className="flex items-start gap-2 text-sm">

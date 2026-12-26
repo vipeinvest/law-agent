@@ -1,5 +1,5 @@
 'use client';
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { Sheet } from '@/components/Sheet';
 import { Badge, Card, Field, Spinner } from '@/components/ui';
@@ -21,6 +21,7 @@ export function OpenExpenses({ year, month, people, settled, returned, earlier, 
   const [refusing, setRefusing] = useState<{ expense: OpenExpense; name: string } | null>(null);
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
+  const status = useRef<HTMLParagraphElement>(null);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -47,9 +48,10 @@ export function OpenExpenses({ year, month, people, settled, returned, earlier, 
     const who = `Auslagen von ${d.count} ${d.count === 1 ? 'Person' : 'Personen'}`;
     setMessage({ ok: true, text: how === 'wage' ? `${who} übernommen. Der Betrag steht unter „Zulagen und Prämien“.${lateText(d.late)}` : `${who} als ausbezahlt vermerkt.` });
   }
-  async function reopen(x: { id: string; text: string }) {
-    const d = await call({ action: 'reopen', id: x.id });
+  async function reopen(x: Omit<Item, 'reason'>) {
+    const d = await call({ action: 'reopen', id: x.id, refused: x.refused });
     setMessage(d.error ? { ok: false, text: d.error } : { ok: true, text: `${x.text}: ist wieder offen.` });
+    setTimeout(() => status.current?.focus()); // the button that was pressed is gone
   }
   async function refuse(e: FormEvent) {
     e.preventDefault();
@@ -134,7 +136,7 @@ export function OpenExpenses({ year, month, people, settled, returned, earlier, 
         })}
       </ul>
       {message && (
-        <p role="status" className={`text-sm mt-3 ${message.ok ? 'text-emerald-700' : 'text-red-700'}`}>
+        <p ref={status} tabIndex={-1} role="status" className={`text-sm mt-3 ${message.ok ? 'text-emerald-700' : 'text-red-700'}`}>
           {message.text}
         </p>
       )}
@@ -174,7 +176,7 @@ export function OpenExpenses({ year, month, people, settled, returned, earlier, 
                   </span>
                 </span>
                 {canEdit && (
-                  <button className="btn-ghost btn-sm shrink-0" disabled={busy} onClick={() => reopen({ id: x.id, text: `${x.name}: ${x.purpose}, ${euro(x.amount)}` })} aria-label={`Auslage über ${euro(x.amount)} von ${x.name} wieder öffnen`}>
+                  <button className="btn-ghost btn-sm shrink-0" disabled={busy} onClick={() => reopen({ id: x.id, refused: null, text: `${x.name}: ${x.purpose}, ${euro(x.amount)}` })} aria-label={`Auslage über ${euro(x.amount)} von ${x.name} wieder öffnen`}>
                     Wieder öffnen
                   </button>
                 )}
@@ -183,7 +185,7 @@ export function OpenExpenses({ year, month, people, settled, returned, earlier, 
           </ul>
         </details>
       )}
-      <Returned title={returned.length === 1 ? '1 Auslage ist zurückgegeben' : `${returned.length} Auslagen sind zurückgegeben`} items={returned} onReopen={canEdit && !busy ? (x) => reopen(x) : null} testId="refused-expenses" />
+      <Returned title={returned.length === 1 ? '1 Auslage ist zurückgegeben' : `${returned.length} Auslagen sind zurückgegeben`} items={returned} onReopen={canEdit ? reopen : null} busy={busy} testId="refused-expenses" />
       {earlier.length > 0 && (
         <p className="text-sm text-amber-800 mt-3" data-testid="earlier-expenses">
           Offen sind auch Auslagen aus{' '}

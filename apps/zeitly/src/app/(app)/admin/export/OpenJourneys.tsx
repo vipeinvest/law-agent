@@ -1,5 +1,5 @@
 'use client';
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { Sheet } from '@/components/Sheet';
 import { Badge, Card, Field, Spinner } from '@/components/ui';
@@ -25,6 +25,7 @@ export function OpenJourneys({ year, month, people, returned, earlier, log, canE
   const [refusing, setRefusing] = useState<{ journey: OpenJourney; name: string } | null>(null);
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
+  const status = useRef<HTMLParagraphElement>(null);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -55,8 +56,9 @@ export function OpenJourneys({ year, month, people, returned, earlier, log, canE
     setMessage(d.error ? { ok: false, text: d.error } : { ok: true, text: `Dienstreisen von ${d.count} ${d.count === 1 ? 'Person' : 'Personen'} ${d.items ? `übernommen. Taggeld und Nächtigungsgeld stehen unter „Zulagen und Prämien“.${lateText(d.late)}` : 'abgeschlossen, es ist nichts zu zahlen.'}` });
   }
   async function reopen(x: Item) {
-    const d = await call({ action: 'reopen', id: x.id });
+    const d = await call({ action: 'reopen', id: x.id, refused: x.refused });
     setMessage(d.error ? { ok: false, text: d.error } : { ok: true, text: `${x.text}: ist wieder offen.` });
+    setTimeout(() => status.current?.focus()); // the button that was pressed is gone
   }
   async function refuse(e: FormEvent) {
     e.preventDefault();
@@ -158,7 +160,7 @@ export function OpenJourneys({ year, month, people, returned, earlier, log, canE
         ))}
       </ul>
       {message && (
-        <p role="status" className={`text-sm mt-3 ${message.ok ? 'text-emerald-700' : 'text-red-700'}`}>
+        <p ref={status} tabIndex={-1} role="status" className={`text-sm mt-3 ${message.ok ? 'text-emerald-700' : 'text-red-700'}`}>
           {message.text}
         </p>
       )}
@@ -179,7 +181,7 @@ export function OpenJourneys({ year, month, people, returned, earlier, log, canE
           </a>
         )}
       </div>
-      <Returned title={returned.length === 1 ? '1 Dienstreise ist zurückgegeben oder ohne Taggeld abgeschlossen' : `${returned.length} Dienstreisen sind zurückgegeben oder ohne Taggeld abgeschlossen`} items={returned} onReopen={canEdit && !busy ? reopen : null} testId="returned" />
+      <Returned title={returned.length === 1 ? '1 Dienstreise ist zurückgegeben oder ohne Taggeld abgeschlossen' : `${returned.length} Dienstreisen sind zurückgegeben oder ohne Taggeld abgeschlossen`} items={returned} onReopen={canEdit ? reopen : null} busy={busy} testId="returned" />
       {earlier.length > 0 && (
         <p className="text-sm text-amber-800 mt-3" data-testid="earlier-journeys">
           Offen sind auch Dienstreisen aus{' '}

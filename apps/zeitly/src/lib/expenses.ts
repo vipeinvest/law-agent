@@ -193,7 +193,7 @@ export async function openExpenses(db: DbClient, s: Session, year: number, month
       })
       .filter((p) => p.expenses.length > 0),
     settled: list.filter((x) => x.state === 'settled').map((x) => ({ id: x.id, name: names.get(x.userId) ?? '', purpose: x.purpose, amount: x.amount, on: x.settledOn! })),
-    returned: list.filter((x) => x.state === 'refused').map((x) => ({ id: x.id, text: `${names.get(x.userId) ?? ''}: ${x.purpose}, ${fmtAmount(x.amount, 'eur')}`, reason: `Grund: ${x.refused}` })),
+    returned: list.filter((x) => x.state === 'refused').map((x) => ({ id: x.id, text: `${names.get(x.userId) ?? ''}: ${x.purpose}, ${fmtAmount(x.amount, 'eur')}`, reason: `Grund: ${x.refused}`, refused: x.refused })),
     earlier: more.map((r) => r.m),
     log: { month: list.length > 0, year: any.length > 0 },
   };
@@ -244,10 +244,10 @@ export async function payExpenses(db: Db, s: Session, actor: AuditActor, b: z.in
   return { count: b.picks.length, late: made.length ? await lateItems(db, s, b.year, b.month, made) : null };
 }
 
-export const reopenExpenseSchema = z.object({ id: z.string().uuid() });
+export const reopenExpenseSchema = z.object({ id: z.string().uuid(), /** The reason that stood there; null for one that was marked as paid. */ refused: z.string().nullable() });
 /** Marked as paid or turned down by mistake: open again. */
-export async function reopenExpense(db: Db, s: Session, actor: AuditActor, id: string): Promise<void> {
-  const { rows } = await db.query<Row>(`update zt_expenses set settled_on = null, refused = null where org_id = $1 and id = $2 and (settled_on is not null or refused is not null) returning ${COLS}`, [s.org.id, id]);
+export async function reopenExpense(db: Db, s: Session, actor: AuditActor, b: z.infer<typeof reopenExpenseSchema>): Promise<void> {
+  const { rows } = await db.query<Row>(`update zt_expenses set settled_on = null, refused = null where org_id = $1 and id = $2 and refused is not distinct from $3::text and (settled_on is not null or refused is not null) returning ${COLS}`, [s.org.id, b.id, b.refused]);
   if (!rows[0]) throw new ApiError(409, 'An der Auslage hat sich inzwischen etwas geändert. Bitte die Seite neu laden.');
   await audit(db, actor, s.org.id, 'expense.reopen', 'user', rows[0].user_id, null, logged(toExpense(rows[0])));
 }

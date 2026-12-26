@@ -20,9 +20,10 @@ export function trialOf(org: Pick<OrgRow, 'trial_ends_at'>): Trial | null {
 /** After the trial everything stays readable and can be exported; changes wait for the contract. */
 export const trialOver = () => new ApiError(402, 'Die Testphase ist zu Ende. Ansehen und Exportieren geht weiter, neue Einträge sind gesperrt.', { code: 'trial_over' });
 
+/** Whoever only fetches the payroll takes no place. */
 export async function assertRoom(db: DbClient, org: OrgRow, adding: number): Promise<void> {
   if (!org.trial_ends_at || adding < 1) return;
   await db.query(`select id from zt_orgs where id = $1 for update`, [org.id]); // inside a transaction: two at the same time count each other
-  const { rows } = await db.query<{ n: number }>(`select count(*)::int as n from zt_users where org_id = $1 and active and deleted_at is null`, [org.id]);
+  const { rows } = await db.query<{ n: number }>(`select count(*)::int as n from zt_users where org_id = $1 and role <> 'payroll' and active and deleted_at is null`, [org.id]);
   if (rows[0].n + adding > TRIAL.people) throw new ApiError(403, `In der Testphase sind bis zu ${TRIAL.people} Personen möglich, ${rows[0].n} sind schon angelegt. Schreib uns, wenn du mehr brauchst.`);
 }

@@ -107,7 +107,7 @@ export const POST = handler(async (req) => {
   if (b.employment.trackingStart === undefined) b.employment.trackingStart = toISODate(new Date(), s.org.time_zone);
   b.employment.birthDate = ageOnRecord(b.employment, s.org.time_zone);
   const { rows } = await withDepartment(() => inTx(db, async (c) => {
-    await assertRoom(c, s.org, 1);
+    await assertRoom(c, s.org, b.role === 'payroll' ? 0 : 1);
     await assertNumberFree(c, s.org.id, b.personnelNo, null);
     return c.query<UserRow>(
       `insert into zt_users (org_id, email, name, role, personnel_no, manager_id, employment, department_id, lang, phone) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) returning *`,
@@ -183,7 +183,8 @@ export const PATCH = handler(async (req) => {
       if (contractVersion(now[0]) !== contractVersion(before)) throw contractChanged();
     }
     const back = !!b.active && !before.active;
-    if (back) await assertRoom(c, s.org, 1);
+    const counts = (role: string, active: boolean) => active && role !== 'payroll';
+    if (counts(b.role ?? before.role, b.active ?? before.active) && !counts(before.role, before.active)) await assertRoom(c, s.org, 1);
     const no = b.personnelNo === undefined ? before.personnel_no : b.personnelNo?.trim();
     if ((b.active ?? before.active) && (back || no !== before.personnel_no)) await assertNumberFree(c, s.org.id, no, b.id);
     const saved = await c.query<UserRow>(`update zt_users set ${sets.join(', ')} where org_id = $1 and id = $2 returning *`, params);

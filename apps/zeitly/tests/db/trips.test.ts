@@ -229,8 +229,8 @@ describe('turning down', () => {
     expect((await open()).people).toEqual([]);
     expect((await trips(anna))[0].refused).toContain('370');
     // given back by mistake: the office opens it itself, once, and only admins do
-    expect((await open()).returned).toEqual([{ id, text: expect.stringMatching(/^Anna .*Linz/), reason: 'Grund: Linz sind hin und zurück 370 km?' }]);
-    const reopen = () => b.call(office.POST, { body: { action: 'reopen', id } });
+    expect((await open()).returned).toEqual([{ id, text: expect.stringMatching(/^Anna .*Linz/), reason: 'Grund: Linz sind hin und zurück 370 km?', refused: 'Linz sind hin und zurück 370 km?' }]);
+    const reopen = () => b.call(office.POST, { body: { action: 'reopen', id, refused: 'Linz sind hin und zurück 370 km?' } });
     await b.as(anna);
     expect((await reopen()).status).toBe(401);
     await b.as(boss);

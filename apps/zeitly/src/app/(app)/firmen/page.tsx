@@ -37,6 +37,7 @@ export default async function FirmsPage({ searchParams }: { searchParams: { m?: 
     role: t(ROLE_LABELS[a.user.role]),
     current: a.user.id === s.user.id,
     isNew: a.isNew,
+    canDecline: a.isNew && a.user.role === 'payroll' && a.user.id !== s.user.id,
     team: a.user.role === 'manager',
     month: seesPayroll(a) ? await stateOf(a) : null,
   }));
