@@ -8,14 +8,15 @@ import { totalOf, type Worth } from '@/domain/journeys';
 import { fmtAmount } from '@/domain/pay-items';
 import { fmtDate, fmtMonth } from '@/lib/format';
 import type { OpenJourney, OpenJourneys as Person } from '@/lib/journeys';
-import type { LateItems } from '@/lib/pay-items';
+import type { LateItems, Returned as Item } from '@/lib/pay-items';
 import { lateText } from './late';
+import { Returned } from './Returned';
 
 const euro = (n: number) => fmtAmount(n, 'eur');
 const spanOf = (j: OpenJourney) => (j.fromDate === j.toDate ? `${fmtDate(j.fromDate)}, ${j.fromTime} – ${j.toTime}` : `${fmtDate(j.fromDate)}, ${j.fromTime} – ${fmtDate(j.toDate)}, ${j.toTime}`);
 
 /** Journeys of the month that are not with payroll yet: looked at, taken over, or turned down one by one. */
-export function OpenJourneys({ year, month, people, earlier, log, canEdit }: { year: number; month: number; people: Person[]; earlier: string[]; log: { month: boolean; year: boolean }; canEdit: boolean }) {
+export function OpenJourneys({ year, month, people, returned, earlier, log, canEdit }: { year: number; month: number; people: Person[]; returned: Item[]; earlier: string[]; log: { month: boolean; year: boolean }; canEdit: boolean }) {
   const router = useRouter();
   // what needs a look first is not picked by itself; a choice counts for the journeys that were there
   const [chosen, setChosen] = useState<Record<string, boolean>>({});
@@ -52,6 +53,10 @@ export function OpenJourneys({ year, month, people, earlier, log, canEdit }: { y
   async function pay() {
     const d = await call({ action: 'pay', year, month, picks: picked.map((p) => ({ userId: p.userId, journeys: p.journeys.map((j) => ({ id: j.id, version: j.version, ...worth(j)! })) })) });
     setMessage(d.error ? { ok: false, text: d.error } : { ok: true, text: `Dienstreisen von ${d.count} ${d.count === 1 ? 'Person' : 'Personen'} ${d.items ? `übernommen. Taggeld und Nächtigungsgeld stehen unter „Zulagen und Prämien“.${lateText(d.late)}` : 'abgeschlossen, es ist nichts zu zahlen.'}` });
+  }
+  async function reopen(x: Item) {
+    const d = await call({ action: 'reopen', id: x.id });
+    setMessage(d.error ? { ok: false, text: d.error } : { ok: true, text: `${x.text}: ist wieder offen.` });
   }
   async function refuse(e: FormEvent) {
     e.preventDefault();
@@ -174,6 +179,7 @@ export function OpenJourneys({ year, month, people, earlier, log, canEdit }: { y
           </a>
         )}
       </div>
+      <Returned title={returned.length === 1 ? '1 Dienstreise ist zurückgegeben oder ohne Taggeld abgeschlossen' : `${returned.length} Dienstreisen sind zurückgegeben oder ohne Taggeld abgeschlossen`} items={returned} onReopen={canEdit && !busy ? reopen : null} testId="returned" />
       {earlier.length > 0 && (
         <p className="text-sm text-amber-800 mt-3" data-testid="earlier-journeys">
           Offen sind auch Dienstreisen aus{' '}

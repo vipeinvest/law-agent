@@ -212,7 +212,7 @@ describe('taking over', () => {
 
   it('names earlier months that are still open', async () => {
     await b.db.query(`insert into zt_trips (org_id, user_id, date, origin, destination, purpose, vehicle, km) values ($1,$2,'2025-03-04','A','B','C','car',10)`, [b.orgId, anna]);
-    expect(await open()).toEqual({ people: [], earlier: ['2025-03'], log: { month: false, year: false } });
+    expect(await open()).toEqual({ people: [], returned: [], earlier: ['2025-03'], log: { month: false, year: false } });
   });
 });
 
@@ -228,6 +228,15 @@ describe('turning down', () => {
     expect((await refuse()).status).toBe(409);
     expect((await open()).people).toEqual([]);
     expect((await trips(anna))[0].refused).toContain('370');
+    // given back by mistake: the office opens it itself, once, and only admins do
+    expect((await open()).returned).toEqual([{ id, text: expect.stringMatching(/^Anna .*Linz/), reason: 'Grund: Linz sind hin und zurück 370 km?' }]);
+    const reopen = () => b.call(office.POST, { body: { action: 'reopen', id } });
+    await b.as(anna);
+    expect((await reopen()).status).toBe(401);
+    await b.as(boss);
+    expect([(await reopen()).status, (await reopen()).status]).toEqual([200, 409]);
+    expect([(await open()).people.length, (await open()).returned]).toEqual([1, []]);
+    expect((await refuse()).status).toBe(200);
     await enter(anna, { id, km: 370 });
     expect((await open()).people[0].km).toBe(370);
   });

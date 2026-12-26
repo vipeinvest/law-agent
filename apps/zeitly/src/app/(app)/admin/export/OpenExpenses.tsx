@@ -7,13 +7,14 @@ import { EXPENSE_KINDS, totalOfExpenses } from '@/domain/expenses';
 import { fmtAmount } from '@/domain/pay-items';
 import type { OpenExpense, OpenExpenses as Person } from '@/lib/expenses';
 import { fmtDate, fmtMonth } from '@/lib/format';
-import type { LateItems } from '@/lib/pay-items';
+import type { LateItems, Returned as Item } from '@/lib/pay-items';
 import { lateText } from './late';
+import { Returned } from './Returned';
 
 const euro = (n: number) => fmtAmount(n, 'eur');
 
 /** Expenses of the month that nobody has decided on yet: looked at with their receipt, paid, or turned down one by one. */
-export function OpenExpenses({ year, month, people, settled, refused, earlier, log, canEdit }: { year: number; month: number; people: Person[]; settled: Array<{ id: string; name: string; purpose: string; amount: number; on: string }>; refused: Array<{ id: string; name: string; purpose: string; amount: number; reason: string }>; earlier: string[]; log: { month: boolean; year: boolean }; canEdit: boolean }) {
+export function OpenExpenses({ year, month, people, settled, returned, earlier, log, canEdit }: { year: number; month: number; people: Person[]; settled: Array<{ id: string; name: string; purpose: string; amount: number; on: string }>; returned: Item[]; earlier: string[]; log: { month: boolean; year: boolean }; canEdit: boolean }) {
   const router = useRouter();
   // what needs a look first is not picked by itself; a choice counts for the expenses that were there
   const [chosen, setChosen] = useState<Record<string, boolean>>({});
@@ -46,9 +47,9 @@ export function OpenExpenses({ year, month, people, settled, refused, earlier, l
     const who = `Auslagen von ${d.count} ${d.count === 1 ? 'Person' : 'Personen'}`;
     setMessage({ ok: true, text: how === 'wage' ? `${who} übernommen. Der Betrag steht unter „Zulagen und Prämien“.${lateText(d.late)}` : `${who} als ausbezahlt vermerkt.` });
   }
-  async function reopen(x: { id: string; name: string }) {
+  async function reopen(x: { id: string; text: string }) {
     const d = await call({ action: 'reopen', id: x.id });
-    setMessage(d.error ? { ok: false, text: d.error } : { ok: true, text: `Auslage von ${x.name} ist wieder offen.` });
+    setMessage(d.error ? { ok: false, text: d.error } : { ok: true, text: `${x.text}: ist wieder offen.` });
   }
   async function refuse(e: FormEvent) {
     e.preventDefault();
@@ -173,7 +174,7 @@ export function OpenExpenses({ year, month, people, settled, refused, earlier, l
                   </span>
                 </span>
                 {canEdit && (
-                  <button className="btn-ghost btn-sm shrink-0" disabled={busy} onClick={() => reopen(x)} aria-label={`Auslage über ${euro(x.amount)} von ${x.name} wieder öffnen`}>
+                  <button className="btn-ghost btn-sm shrink-0" disabled={busy} onClick={() => reopen({ id: x.id, text: `${x.name}: ${x.purpose}, ${euro(x.amount)}` })} aria-label={`Auslage über ${euro(x.amount)} von ${x.name} wieder öffnen`}>
                     Wieder öffnen
                   </button>
                 )}
@@ -182,26 +183,7 @@ export function OpenExpenses({ year, month, people, settled, refused, earlier, l
           </ul>
         </details>
       )}
-      {refused.length > 0 && (
-        <details className="text-sm mt-3">
-          <summary className="cursor-pointer">{refused.length === 1 ? '1 Auslage ist' : `${refused.length} Auslagen sind`} zurückgegeben</summary>
-          <ul className="mt-2 divide-y divide-line" data-testid="refused-expenses">
-            {refused.map((x) => (
-              <li key={x.id} className="py-2 flex items-start justify-between gap-3">
-                <span className="min-w-0 [overflow-wrap:anywhere]">
-                  {x.name}: {x.purpose}, <span className="tabular-nums">{euro(x.amount)}</span>
-                  <span className="block text-muted">Grund: {x.reason}</span>
-                </span>
-                {canEdit && (
-                  <button className="btn-ghost btn-sm shrink-0" disabled={busy} onClick={() => reopen(x)} aria-label={`Auslage über ${euro(x.amount)} von ${x.name} wieder öffnen`}>
-                    Wieder öffnen
-                  </button>
-                )}
-              </li>
-            ))}
-          </ul>
-        </details>
-      )}
+      <Returned title={returned.length === 1 ? '1 Auslage ist zurückgegeben' : `${returned.length} Auslagen sind zurückgegeben`} items={returned} onReopen={canEdit && !busy ? (x) => reopen(x) : null} testId="refused-expenses" />
       {earlier.length > 0 && (
         <p className="text-sm text-amber-800 mt-3" data-testid="earlier-expenses">
           Offen sind auch Auslagen aus{' '}

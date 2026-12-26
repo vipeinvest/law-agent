@@ -17,7 +17,7 @@ import { fmtDate } from './format';
 import { inTx, lockUsers } from './locks';
 import { hello, mailPerson } from './mail-person';
 import type { OrgRow, UserRow } from './org';
-import { insertPayItem, lateItems, lockPayItems, payableUsers, payItems, seesPayItems, type LateItems, type PayItem } from './pay-items';
+import { insertPayItem, lateItems, lockPayItems, payableUsers, payItems, seesPayItems, type LateItems, type PayItem, type Returned } from './pay-items';
 import { countEvent, tooMany } from './rate-limit';
 
 interface Row {
@@ -171,7 +171,7 @@ export interface OpenExpenses {
 }
 const isExpense = (i: PayItem, r: ExpenseRules) => !isCounted(i.allowance) && (/auslage|spesen|\bbelege?\b/i.test(i.label) || (!!r.code && i.code === r.code));
 
-export async function openExpenses(db: DbClient, s: Session, year: number, month: number): Promise<{ people: OpenExpenses[]; /** Given back outside the wage. */ settled: Array<{ id: string; name: string; purpose: string; amount: number; on: string }>; /** With the person, who may put them right. */ refused: Array<{ id: string; name: string; purpose: string; amount: number; reason: string }>; /** Earlier months with open expenses ("2026-03"). */ earlier: string[]; log: { month: boolean; year: boolean } }> {
+export async function openExpenses(db: DbClient, s: Session, year: number, month: number): Promise<{ people: OpenExpenses[]; /** Given back outside the wage. */ settled: Array<{ id: string; name: string; purpose: string; amount: number; on: string }>; /** With the person, who may put them right. */ returned: Returned[]; /** Earlier months with open expenses ("2026-03"). */ earlier: string[]; log: { month: boolean; year: boolean } }> {
   const { from, to } = monthRange(year, month);
   const rules = expenseRules(s.org.settings);
   const list = await listExpenses(db, s.org.id, from, to);
@@ -193,7 +193,7 @@ export async function openExpenses(db: DbClient, s: Session, year: number, month
       })
       .filter((p) => p.expenses.length > 0),
     settled: list.filter((x) => x.state === 'settled').map((x) => ({ id: x.id, name: names.get(x.userId) ?? '', purpose: x.purpose, amount: x.amount, on: x.settledOn! })),
-    refused: list.filter((x) => x.state === 'refused').map((x) => ({ id: x.id, name: names.get(x.userId) ?? '', purpose: x.purpose, amount: x.amount, reason: x.refused! })),
+    returned: list.filter((x) => x.state === 'refused').map((x) => ({ id: x.id, text: `${names.get(x.userId) ?? ''}: ${x.purpose}, ${fmtAmount(x.amount, 'eur')}`, reason: `Grund: ${x.refused}` })),
     earlier: more.map((r) => r.m),
     log: { month: list.length > 0, year: any.length > 0 },
   };

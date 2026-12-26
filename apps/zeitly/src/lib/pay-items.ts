@@ -78,6 +78,13 @@ export async function latePayItems(db: DbClient, s: Session, run: { year: number
 }
 
 /** The files of the month are likely out already: `next` the items go along with the next ones, `again` they have to be loaded again. */
+/** Given back by the office, or closed without paying; it can be opened again there. */
+export interface Returned {
+  id: string;
+  text: string;
+  reason: string;
+}
+
 export type LateItems = 'next' | 'again' | null;
 export async function lateItems(db: DbClient, s: Session, year: number, month: number, made: string[]): Promise<LateItems> {
   const today = toISODate(new Date(), s.org.time_zone);

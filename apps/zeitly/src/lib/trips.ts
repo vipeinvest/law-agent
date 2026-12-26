@@ -3,7 +3,7 @@ import { z } from 'zod';
 import type { Db, DbClient } from '@/db/client';
 import { fmtAmount, isCounted, TRIP_ITEMS } from '@/domain/pay-items';
 import { monthRange, toISODate } from '@/domain/time';
-import { beyondYear, firstTripDay, kmOf, sumOf, tripAmount, tripRules, tripRulesSchema, tripSchema, twice, VEHICLES, type Trip, type TripInput, type TripRules, type Vehicle } from '@/domain/trips';
+import { beyondYear, firstTripDay, kmOf, sumOf, routeOf, tripAmount, tripRules, tripRulesSchema, tripSchema, twice, VEHICLES, type Trip, type TripInput, type TripRules, type Vehicle } from '@/domain/trips';
 import type { ISODate } from '@/domain/types';
 import { tk } from '@/i18n/core';
 import { ApiError } from './api';
@@ -14,7 +14,7 @@ import { fmtDate } from './format';
 import { inTx } from './locks';
 import { hello, mailPerson } from './mail-person';
 import type { OrgRow, UserRow } from './org';
-import { insertPayItem, lateItems, lockPayItems, payableUsers, payItems, type LateItems, type PayItem } from './pay-items';
+import { insertPayItem, lateItems, lockPayItems, payableUsers, payItems, type LateItems, type PayItem, type Returned } from './pay-items';
 
 interface Row {
   id: string;
@@ -110,7 +110,7 @@ export interface OpenTrips {
 }
 /** Mileage allowance that does not come from trips, whatever it was called. */
 const isMileage = (i: PayItem, code: string) => !isCounted(i.allowance) && (i.unit === 'km' || /kilometer|km-geld/i.test(i.label) || (!!code && i.code === code));
-export async function openTrips(db: DbClient, s: Session, year: number, month: number): Promise<{ people: OpenTrips[]; /** Earlier months with open trips ("2026-03"). */ earlier: string[]; /** There is a logbook for the month, and for the year. */ log: { month: boolean; year: boolean } }> {
+export async function openTrips(db: DbClient, s: Session, year: number, month: number): Promise<{ people: OpenTrips[]; /** With the person, who may put them right. */ returned: Returned[]; /** Earlier months with open trips ("2026-03"). */ earlier: string[]; /** There is a logbook for the month, and for the year. */ log: { month: boolean; year: boolean } }> {
   const { org } = s;
   const { from, to } = monthRange(year, month);
   const rules = tripRules(org.settings);
@@ -119,16 +119,18 @@ export async function openTrips(db: DbClient, s: Session, year: number, month: n
   // a vehicle for which nothing is paid has nothing to decide on
   const worth = (Object.keys(VEHICLES) as Vehicle[]).filter((v) => rules[v] > 0);
   const open = all.filter((t) => t.date >= from && !t.paid && !t.refused && worth.includes(t.vehicle));
+  const refused = all.filter((t) => t.date >= from && t.refused);
   const [payable, items] = [new Set((await payableUsers(db, s, year, month)).map((u) => u.id)), await payItems(db, s, year, month)];
-  const { rows: users } = await db.query<Pick<UserRow, 'id' | 'name'>>(`select id, name from zt_users where org_id = $1 and id = any($2::uuid[]) order by lower(name), id`, [org.id, [...new Set(open.map((t) => t.userId))]]);
+  const { rows: users } = await db.query<Pick<UserRow, 'id' | 'name'>>(`select id, name from zt_users where org_id = $1 and id = any($2::uuid[]) order by lower(name), id`, [org.id, [...new Set([...open, ...refused].map((t) => t.userId))]]);
   const { rows: earlier } = await db.query<{ m: string }>(`select distinct to_char(date, 'YYYY-MM') as m from zt_trips where org_id = $1 and date < $2 and pay_item is null and refused is null and vehicle = any($3::text[]) order by m`, [org.id, from, worth]);
   return {
-    people: users.map((u) => {
+    people: users.filter((u) => open.some((t) => t.userId === u.id)).map((u) => {
       const trips = open.filter((t) => t.userId === u.id);
       const again = twice(all.filter((t) => t.userId === u.id && !t.refused));
       const typed = items.filter((i) => i.userId === u.id && isMileage(i, rules.code)).map((i) => fmtAmount(i.qty, i.unit));
       return { userId: u.id, name: u.name, trips, km: kmOf(trips), amount: sumOf(trips, rules), beyond: beyondYear(all.filter((t) => t.userId === u.id)), twice: trips.filter((t) => again.has(t.id)).map((t) => t.id), contract: payable.has(u.id), typed: typed.join(' und ') || null };
     }),
+    returned: refused.map((t) => ({ id: t.id, text: `${users.find((u) => u.id === t.userId)?.name ?? ''}, ${fmtDate(t.date)}: ${routeOf(t)}`, reason: `Grund: ${t.refused}` })),
     earlier: earlier.map((r) => r.m),
     log: { month: all.some((t) => t.date >= from), year: whole.length > 0 },
   };
@@ -194,6 +196,14 @@ export async function refuseTrip(db: Db, s: Session, actor: AuditActor, b: z.inf
     { link: `${env.appUrl}/app/fahrten?m=${trip.date.slice(0, 7)}`, replyTo: s.user.email ?? undefined },
   ).catch(() => ({ ok: false }));
   return { told: sent.ok };
+}
+
+export const reopenTripSchema = z.object({ id: z.string().uuid() });
+/** Given back by mistake: open again. */
+export async function reopenTrip(db: Db, s: Session, actor: AuditActor, id: string): Promise<void> {
+  const { rows } = await db.query<Row>(`update zt_trips set refused = null, updated_at = now() where org_id = $1 and id = $2 and refused is not null returning ${COLS}`, [s.org.id, id]);
+  if (!rows[0]) throw new ApiError(409, 'An der Fahrt hat sich inzwischen etwas geändert. Bitte die Seite neu laden.');
+  await audit(db, actor, s.org.id, 'trip.reopen', 'user', rows[0].user_id, null, logged(toTrip(rows[0])));
 }
 
 export const saveTripRulesSchema = tripRulesSchema;

@@ -222,14 +222,14 @@ describe('the office', () => {
     expect(JSON.stringify(sent)).toContain(`/app/auslagen?m=${D(3).slice(0, 7)}`);
     expect((await open()).people).toEqual([]);
     expect((await expenses(anna))[0]).toMatchObject({ state: 'refused', refused: 'Der Beleg ist nicht lesbar.' });
-    expect((await open()).refused).toEqual([{ id: x.id, name: 'Anna Arm', purpose: EXPENSE.purpose, amount: 24.9, reason: 'Der Beleg ist nicht lesbar.' }]);
+    expect((await open()).returned).toEqual([{ id: x.id, text: `Anna Arm: ${EXPENSE.purpose}, 24,90 €`, reason: 'Grund: Der Beleg ist nicht lesbar.' }]);
     await enter(anna, { id: x.id }, JPEG('sharp'));
     expect((await open()).people).toHaveLength(1);
     // turned down by mistake: the office opens it itself
     const again = (await expenses(anna))[0];
     await act({ action: 'refuse', id: x.id, version: again.version, reason: 'Falsch' });
     expect((await act({ action: 'reopen', id: x.id })).status).toBe(200);
-    expect([(await open()).people.length, (await open()).refused]).toEqual([1, []]);
+    expect([(await open()).people.length, (await open()).returned]).toEqual([1, []]);
   });
 
   it('sees what looks wrong: the same receipt twice, and what was typed already', async () => {

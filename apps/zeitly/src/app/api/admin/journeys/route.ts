@@ -2,11 +2,11 @@ import { z } from 'zod';
 import { getDb } from '@/db/client';
 import { apiSession, clientIp } from '@/lib/auth';
 import { handler, json, parseBody, unauthorized } from '@/lib/api';
-import { payJourneys, payJourneysSchema, refuseJourney, refuseJourneySchema, saveJourneyRules, saveJourneyRulesSchema } from '@/lib/journeys';
+import { payJourneys, payJourneysSchema, refuseJourney, refuseJourneySchema, reopenJourney, reopenJourneySchema, saveJourneyRules, saveJourneyRulesSchema } from '@/lib/journeys';
 
 export const dynamic = 'force-dynamic';
 
-const schema = z.union([payJourneysSchema.extend({ action: z.literal('pay') }), refuseJourneySchema.extend({ action: z.literal('refuse') })]);
+const schema = z.union([payJourneysSchema.extend({ action: z.literal('pay') }), refuseJourneySchema.extend({ action: z.literal('refuse') }), reopenJourneySchema.extend({ action: z.literal('reopen') })]);
 
 /** Journeys go to payroll, or back to whoever entered them. */
 export const POST = handler(async (req) => {
@@ -15,7 +15,10 @@ export const POST = handler(async (req) => {
   const b = await parseBody(req, schema);
   const actor = { id: s.user.id, email: s.user.email, ip: clientIp() };
   const db = await getDb();
-  return json(b.action === 'pay' ? await payJourneys(db, s, actor, b) : await refuseJourney(db, s, actor, b));
+  if (b.action === 'pay') return json(await payJourneys(db, s, actor, b));
+  if (b.action === 'refuse') return json(await refuseJourney(db, s, actor, b));
+  await reopenJourney(db, s, actor, b.id);
+  return json({ ok: true });
 });
 
 /** Whether journeys are entered here, and what a day and a night are worth. */

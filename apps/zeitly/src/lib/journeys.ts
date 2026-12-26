@@ -15,7 +15,7 @@ import { ABSENCE_LABELS, fmtDate } from './format';
 import { inTx, lockUsers } from './locks';
 import { hello, mailPerson } from './mail-person';
 import type { OrgRow, UserRow } from './org';
-import { insertPayItem, lateItems, lockPayItems, payableUsers, payItems, type LateItems, type PayItem } from './pay-items';
+import { insertPayItem, lateItems, lockPayItems, payableUsers, payItems, type LateItems, type PayItem, type Returned } from './pay-items';
 
 interface Row {
   id: string;
@@ -129,20 +129,21 @@ const isAllowance = (i: PayItem, r: JourneyRules) => !isCounted(i.allowance) && 
 /** Too short to be worth anything: nothing to decide on. */
 const counts = (j: Journey, r: JourneyRules, tz: string) => !j.paid && !j.refused && !j.nothingDue && (!!j.country || totalOf(journeyWorth(j, r, tz)) > 0);
 
-export async function openJourneys(db: DbClient, s: Session, year: number, month: number): Promise<{ people: OpenJourneys[]; /** Earlier months with open journeys ("2026-03"). */ earlier: string[]; /** There are any in the month, and in the year. */ log: { month: boolean; year: boolean } }> {
+export async function openJourneys(db: DbClient, s: Session, year: number, month: number): Promise<{ people: OpenJourneys[]; /** With the person, who may put them right, or closed without paying. */ returned: Returned[]; /** Earlier months with open journeys ("2026-03"). */ earlier: string[]; /** There are any in the month, and in the year. */ log: { month: boolean; year: boolean } }> {
   const { org } = s;
   const tz = org.time_zone;
   const { from, to } = monthRange(year, month);
   const rules = journeyRules(org.settings);
   const all = await listJourneys(db, org.id, `${year - 1}-12-01`, `${year}-12-31`);
   const open = all.filter((j) => lastDay(j) >= from && lastDay(j) <= to && counts(j, rules, tz));
-  const ids = [...new Set(open.map((j) => j.userId))];
+  const closed = all.filter((j) => lastDay(j) >= from && lastDay(j) <= to && (j.refused || j.nothingDue));
+  const ids = [...new Set([...open, ...closed].map((j) => j.userId))];
   const [payable, items] = [new Set((await payableUsers(db, s, year, month)).map((u) => u.id)), await payItems(db, s, year, month)];
   const { rows: users } = await db.query<Pick<UserRow, 'id' | 'name'>>(`select id, name from zt_users where org_id = $1 and id = any($2::uuid[]) order by lower(name), id`, [org.id, ids]);
   const { rows: off } = await db.query<{ user_id: string; type: string; a: string; b: string }>(`select user_id, type, to_char(date_from, 'YYYY-MM-DD') as a, to_char(date_to, 'YYYY-MM-DD') as b from zt_absences where org_id = $1 and user_id = any($2::uuid[]) and status = 'approved' and deleted_at is null and not half_day and type <> 'training' and date_to >= $3 and date_from <= $4 order by date_from`, [org.id, ids, open.reduce((d, j) => (j.fromDate < d ? j.fromDate : d), from), to]);
   const { rows: before } = await db.query<Row>(`select ${COLS} from zt_journeys where org_id = $1 and ${LAST_DAY} < $2 and ${OPEN} and refused is null`, [org.id, from]);
   return {
-    people: users.map((u) => {
+    people: users.filter((u) => open.some((j) => j.userId === u.id)).map((u) => {
       const own = all.filter((j) => j.userId === u.id);
       const shared = sharedDays(own);
       const typed = items.filter((i) => i.userId === u.id && isAllowance(i, rules)).map((i) => fmtAmount(i.qty, i.unit));
@@ -159,6 +160,7 @@ export async function openJourneys(db: DbClient, s: Session, year: number, month
         typed: typed.join(' und ') || null,
       };
     }),
+    returned: closed.map((j) => ({ id: j.id, text: `${users.find((u) => u.id === j.userId)?.name ?? ''}, ${fmtDate(j.fromDate)}: ${j.destination}`, reason: j.refused ? `Grund: ${j.refused}` : 'Abgeschlossen, nichts zu zahlen' })),
     earlier: [...new Set(before.map(toJourney).filter((j) => counts(j, rules, tz)).map((j) => lastDay(j).slice(0, 7)))].sort(),
     log: { month: all.some((j) => lastDay(j) >= from && lastDay(j) <= to), year: all.some((j) => lastDay(j) >= `${year}-01-01`) },
   };
@@ -237,6 +239,14 @@ export async function refuseJourney(db: Db, s: Session, actor: AuditActor, b: z.
     { link: `${env.appUrl}/app/dienstreisen?m=${journey.toDate.slice(0, 7)}`, replyTo: s.user.email ?? undefined },
   ).catch(() => ({ ok: false }));
   return { told: sent.ok };
+}
+
+export const reopenJourneySchema = z.object({ id: z.string().uuid() });
+/** Given back, or closed without paying, by mistake: open again. */
+export async function reopenJourney(db: Db, s: Session, actor: AuditActor, id: string): Promise<void> {
+  const { rows } = await db.query<Row>(`update zt_journeys set refused = null, nothing_due = false, updated_at = now() where org_id = $1 and id = $2 and (refused is not null or nothing_due) returning ${COLS}`, [s.org.id, id]);
+  if (!rows[0]) throw new ApiError(409, 'An der Dienstreise hat sich inzwischen etwas geändert. Bitte die Seite neu laden.');
+  await audit(db, actor, s.org.id, 'journey.reopen', 'user', rows[0].user_id, null, logged(toJourney(rows[0])));
 }
 
 export const saveJourneyRulesSchema = journeyRulesSchema;

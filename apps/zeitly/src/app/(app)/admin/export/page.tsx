@@ -187,9 +187,9 @@ export default async function ExportPage({ searchParams }: { searchParams: { m?:
           </p>
         </Card>
       )}
-      {trips && (travel.on || trips.people.length + trips.earlier.length > 0) && <OpenTrips key={`trips-${m}`} year={year} month={month} people={trips.people} earlier={trips.earlier} log={trips.log} rules={travel} canEdit={isAdmin(s.user)} />}
-      {journeys && (journeyRules(s.org.settings).on || journeys.people.length + journeys.earlier.length > 0) && <OpenJourneys key={`journeys-${m}`} year={year} month={month} people={journeys.people} earlier={journeys.earlier} log={journeys.log} canEdit={isAdmin(s.user)} />}
-      {expenses && (expenseRules(s.org.settings).on || expenses.people.length + expenses.earlier.length > 0 || expenses.log.month) && <OpenExpenses key={`expenses-${m}`} year={year} month={month} people={expenses.people} settled={expenses.settled} refused={expenses.refused} earlier={expenses.earlier} log={expenses.log} canEdit={isAdmin(s.user)} />}
+      {trips && (travel.on || trips.people.length + trips.returned.length + trips.earlier.length > 0) && <OpenTrips key={`trips-${m}`} year={year} month={month} people={trips.people} returned={trips.returned} earlier={trips.earlier} log={trips.log} rules={travel} canEdit={isAdmin(s.user)} />}
+      {journeys && (journeyRules(s.org.settings).on || journeys.people.length + journeys.returned.length + journeys.earlier.length > 0) && <OpenJourneys key={`journeys-${m}`} year={year} month={month} people={journeys.people} returned={journeys.returned} earlier={journeys.earlier} log={journeys.log} canEdit={isAdmin(s.user)} />}
+      {expenses && (expenseRules(s.org.settings).on || expenses.people.length + expenses.earlier.length > 0 || expenses.log.month) && <OpenExpenses key={`expenses-${m}`} year={year} month={month} people={expenses.people} settled={expenses.settled} returned={expenses.returned} earlier={expenses.earlier} log={expenses.log} canEdit={isAdmin(s.user)} />}
       {seesPayItems(s.user) ? (
         <PayItems
           key={m}

@@ -6,14 +6,15 @@ import { Badge, Card, Field, Spinner } from '@/components/ui';
 import { fmtAmount } from '@/domain/pay-items';
 import { routeOf, tripAmount, VEHICLES, type Trip, type TripRules } from '@/domain/trips';
 import { fmtDate, fmtMonth, fmtNumber } from '@/lib/format';
-import type { LateItems } from '@/lib/pay-items';
+import type { LateItems, Returned as Item } from '@/lib/pay-items';
 import type { OpenTrips as Person } from '@/lib/trips';
 import { lateText } from './late';
+import { Returned } from './Returned';
 
 const LIMIT = { motor: 'Mehr als 30.000 km in diesem Jahr', bike: 'Mehr als 3.000 km mit dem Fahrrad in diesem Jahr' };
 
 /** Trips of the month that are not with payroll yet: looked at, taken over, or turned down one by one. */
-export function OpenTrips({ year, month, people, earlier, log, rules, canEdit }: { year: number; month: number; people: Person[]; earlier: string[]; log: { month: boolean; year: boolean }; rules: TripRules; canEdit: boolean }) {
+export function OpenTrips({ year, month, people, returned, earlier, log, rules, canEdit }: { year: number; month: number; people: Person[]; returned: Item[]; earlier: string[]; log: { month: boolean; year: boolean }; rules: TripRules; canEdit: boolean }) {
   const router = useRouter();
   // what needs a look first is not picked by itself
   const [chosen, setChosen] = useState<Record<string, boolean>>({});
@@ -39,6 +40,10 @@ export function OpenTrips({ year, month, people, earlier, log, rules, canEdit }:
   async function pay() {
     const d = await call({ action: 'pay', year, month, picks: picked.map((p) => ({ userId: p.userId, trips: p.trips.map(({ id, version }) => ({ id, version })), amount: p.amount })) });
     setMessage(d.error ? { ok: false, text: d.error } : { ok: true, text: `Kilometergeld für ${d.count} ${d.count === 1 ? 'Person' : 'Personen'} übernommen. Es steht unter „Zulagen und Prämien“.${lateText(d.late)}` });
+  }
+  async function reopen(x: Item) {
+    const d = await call({ action: 'reopen', id: x.id });
+    setMessage(d.error ? { ok: false, text: d.error } : { ok: true, text: `${x.text}: ist wieder offen.` });
   }
   async function refuse(e: FormEvent) {
     e.preventDefault();
@@ -142,6 +147,7 @@ export function OpenTrips({ year, month, people, earlier, log, rules, canEdit }:
           </a>
         )}
       </div>
+      <Returned title={returned.length === 1 ? '1 Fahrt ist zurückgegeben' : `${returned.length} Fahrten sind zurückgegeben`} items={returned} onReopen={canEdit && !busy ? reopen : null} testId="returned" />
       {earlier.length > 0 && (
         <p className="text-sm text-amber-800 mt-3" data-testid="earlier-trips">
           Offen sind auch Fahrten aus{' '}

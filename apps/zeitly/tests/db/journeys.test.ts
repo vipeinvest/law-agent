@@ -186,6 +186,12 @@ describe('taking over', () => {
     expect(await paid()).toEqual([]);
     expect((await open()).people).toEqual([]);
     expect((await journeys(anna))[0]).toMatchObject({ paid: false, nothingDue: true });
+    // a mistake is undone in the office
+    expect((await open()).returned).toEqual([{ id, text: expect.stringContaining('Anna Arm'), reason: 'Abgeschlossen, nichts zu zahlen' }]);
+    await b.as(boss);
+    expect((await b.call(office.POST, { body: { action: 'reopen', id } })).status).toBe(200);
+    expect([(await open()).people.length, (await open()).returned]).toEqual([1, []]);
+    expect((await pay(await picks({ day: 0, night: 0 }))).status).toBe(200);
     await enter(anna, { id, country: 'Italien', purpose: 'Messe' });
     expect((await open()).people).toHaveLength(1);
   });
@@ -246,6 +252,7 @@ describe('taking over', () => {
     expect(mail.getLastMails()[0]).toMatchObject({ subject: expect.stringContaining('Eine Dienstreise wurde nicht übernommen') });
     expect(mail.getLastMails()[0].text).toContain('Der Kunde hat das Essen bezahlt.');
     expect((await open()).people).toEqual([]);
+    expect((await open()).returned.map((x) => x.reason)).toEqual(['Grund: Der Kunde hat das Essen bezahlt.']);
     expect((await enter(anna, { id, meals: { [D(3)]: 2 } })).body.journey.refused).toBeNull();
     expect((await open()).people[0].journeys[0].worth).toEqual({ day: 30, night: 17 });
   });
