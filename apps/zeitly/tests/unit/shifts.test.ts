@@ -109,6 +109,23 @@ describe('split shifts and on-call time', () => {
     expect(rest(['18:00-19:00'])).toEqual([]); // still eleven hours in one piece
     expect(rest(['22:00-23:00'], '08:00-16:30', null)).toEqual(['2026-11-04 error AZG § 12 Abs 1']); // not on call
   });
+  it('a call-out is one too when on-call time is booked in parts, day after day, or ends during it', () => {
+    const rest = (night: Array<[string, string, boolean?]>) => {
+      const r = month([shift('2026-11-03', '08:00-16:30', 30), ...night.map(([d, x, duty]) => shift(d, x, 0, duty ? { type: 'oncall' } : {})), shift('2026-11-04', '08:00-16:30', 30)]);
+      return r.violations.filter((x) => x.code === 'REST_TOO_SHORT').map((x) => `${x.date} ${x.severity}`);
+    };
+    expect(rest([['2026-11-03', '17:00-22:00', true], ['2026-11-03', '22:00-23:00'], ['2026-11-03', '23:00-08:00', true]])).toEqual(['2026-11-04 warn']);
+    expect(rest([['2026-11-03', '16:30-23:00', true], ['2026-11-03', '22:15-23:15']])).toEqual(['2026-11-04 warn']);
+    expect(rest([['2026-11-03', '00:00-00:00', true], ['2026-11-04', '00:00-00:00', true], ['2026-11-03', '22:00-23:00']])).not.toContain('2026-11-04 error');
+    // between two duties, but no call-out: the shift itself
+    expect(rest([['2026-11-02', '16:30-08:00', true], ['2026-11-03', '16:30-08:00', true], ['2026-11-03', '22:00-23:00']])).toEqual(['2026-11-04 warn']);
+  });
+  it('a planned shift during on-call time is no call-out', () => {
+    const list = [shift('2026-11-06', '14:00-22:00', 30), shift('2026-11-07', '08:00-08:00', 0, { type: 'oncall' }), shift('2026-11-07', '08:00-14:00')];
+    const of = (planned?: Record<string, number>) => month(list, 11, { plannedMinutes: planned }).violations.filter((x) => x.code === 'REST_TOO_SHORT').map((x) => x.severity);
+    expect(of({ '2026-11-07': 360 })).toEqual(['error']);
+    expect(of()).toEqual(['warn']); // nobody can tell
+  });
   it('a short weekend is seen when Sunday is the last day of the month', () => {
     const r = month([shift('2026-05-30', '12:00-20:00', 30), shift('2026-06-01', '06:00-14:00', 30)], 5);
     expect(problems(r)).toEqual(['2026-05-31 WEEKEND_REST_SHORT']);

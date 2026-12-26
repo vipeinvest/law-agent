@@ -6,7 +6,7 @@ import { dutyPlan, lastHours, type PlannedBlock } from '@/lib/oncall';
 import { fmtDate } from '@/lib/format';
 import { Badge, Card, EmptyState, PageHeader } from '@/components/ui';
 import { StandsIn } from '../StandsIn';
-import { ChangeDuty, PlanDuty } from './Duties';
+import { BookFor, ChangeDuty, PlanDuty } from './Duties';
 
 export const dynamic = 'force-dynamic';
 
@@ -14,8 +14,8 @@ export default async function OncallPage() {
   const s = await requireSession('manager');
   const db = await getDb();
   const today = toISODate(new Date(), s.org.time_zone);
-  const { people, blocks } = await dutyPlan(db, s, addDays(today, -62), addDays(today, 400));
-  const choice = people.map((u) => ({ id: u.id, name: u.name }));
+  const { people, blocks } = await dutyPlan(db, s, addDays(today, -62), addDays(today, 800));
+  const choice = people.map((u) => ({ id: u.id, name: u.name, mailed: !!u.email && u.id !== s.user.id }));
   // a night that began yesterday still goes on this morning
   const [past, ahead] = [blocks.filter((b) => b.past === b.days.length), blocks.filter((b) => b.past < b.days.length)];
   const plan = people.length > 0 && <PlanDuty people={choice} from={addDays(weekStart(today), 7)} hours={await lastHours(db, s.org.id)} primary={!blocks.length} />;
@@ -28,6 +28,7 @@ export default async function OncallPage() {
             <p className="tabular-nums">{b.text}</p>
             {b.missing.length > 0 && <Badge tone="red" className="mt-1">{b.missing.length === b.days.length ? 'nicht da' : `nicht da: ${b.missing.map((d) => fmtDate(d, { weekday: true, year: false })).join(', ')}`}</Badge>}
             {b.past > 0 && <p className="text-muted">{b.booked === b.past ? 'eingetragen' : `${b.booked} von ${b.past} ${b.past === 1 ? 'Tag' : 'Tagen'} eingetragen`}</p>}
+            {b.due.length > 0 && <BookFor userId={b.userId} name={b.name} dates={b.due} />}
           </div>
           <ChangeDuty block={b} people={choice} />
         </li>
@@ -53,7 +54,7 @@ export default async function OncallPage() {
         </details>
       )}
       <p className="text-sm text-muted">
-        In die Zeiten kommt die Rufbereitschaft erst, wenn die Person sie nachher mit einem Klick übernimmt. Schichten planst du im{' '}
+        In die Zeiten kommt die Rufbereitschaft erst, wenn die Person sie nachher mit einem Klick übernimmt. Für alle, die Fairhours nicht selbst öffnen, trägst du sie hier ein. Schichten planst du im{' '}
         <Link href="/admin/dienstplan" className="underline">
           Dienstplan
         </Link>

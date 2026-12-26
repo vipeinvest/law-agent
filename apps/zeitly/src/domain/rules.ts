@@ -169,6 +169,38 @@ function groupShifts(entries: TimeEntry[], rules: OrgRules, countsAsWork: (e: Ti
   return { timed, shifts, byDay, overlaps, gaps };
 }
 
+/** One duty with call-outs in it is no longer than a day and the hour of the clock change. */
+const DUTY_MINUTES = 25 * 60;
+
+/**
+ * Which work was a call-out: it began while the person was on call, or right when a part of it ended that goes on after
+ * the work. On-call days one after the other are one stretch. On a day with a shift in the roster and no work outside
+ * the on-call time, the longest bookings are that shift.
+ */
+function callOuts(entries: TimeEntry[], planned: Record<ISODate, number> | undefined): (e: TimeEntry) => boolean {
+  const timed = entries.filter((e) => e.startAt && e.endAt).sort((a, b) => a.startAt!.localeCompare(b.startAt!));
+  const work = timed.filter((e) => e.type !== 'oncall');
+  const stretches: Array<{ since: ISOInstant; from: ISOInstant; to: ISOInstant }> = [];
+  for (const o of timed.filter((e) => e.type === 'oncall')) {
+    const [last, from, to] = [stretches.at(-1), o.startAt!, o.endAt!];
+    let reach = last?.to ?? '';
+    for (const e of last ? work : []) if (e.startAt! <= reach && e.endAt! > reach) reach = e.endAt!;
+    if (last && from <= last.to) [last.since, last.to] = [from, to > last.to ? to : last.to];
+    else if (last && from <= reach && minutesBetween(last.since, to) <= DUTY_MINUTES) last.to = to;
+    else stretches.push({ since: from, from, to });
+  }
+  const out = new Set(work.filter((e) => stretches.some((x) => x.from <= e.startAt! && e.startAt! < x.to)));
+  const outside = new Set(work.filter((e) => !out.has(e)).map((e) => e.date));
+  const left = new Map<ISODate, number>();
+  const length = (e: TimeEntry) => minutesBetween(e.startAt!, e.endAt!);
+  for (const e of [...out].filter((x) => planned?.[x.date] && !outside.has(x.date)).sort((a, b) => length(b) - length(a))) {
+    const shift = left.get(e.date) ?? planned![e.date];
+    if (shift > length(e) / 2) out.delete(e);
+    left.set(e.date, shift - length(e));
+  }
+  return (e) => out.has(e);
+}
+
 /** So long one part of the daily rest has to be when somebody on call is called out. */
 const CALL_OUT_REST_MINUTES = 480;
 
@@ -177,19 +209,17 @@ const CALL_OUT_REST_MINUTES = 480;
  * around it, from the end of the regular work to its next start. 0 when neither side was such a call-out, or when the
  * regular work itself leaves less than the daily rest.
  */
-function restAroundCallOut(entries: TimeEntry[], end: ISOInstant, start: ISOInstant, daily: number): number {
-  const oncall = entries.filter((e) => e.type === 'oncall' && e.startAt && e.endAt);
+function restAroundCallOut(entries: TimeEntry[], calledOut: (e: TimeEntry) => boolean, end: ISOInstant, start: ISOInstant, daily: number): number {
   const near = (hours: number, from: ISOInstant) => new Date(new Date(from).getTime() + hours * 3600_000).toISOString();
   const [first, last] = [near(-24, start), near(24, end)];
   const work = entries.filter((e) => e.type !== 'oncall' && e.startAt && e.endAt && e.endAt > first && e.startAt < last).sort((a, b) => a.startAt!.localeCompare(b.startAt!));
-  const calledOut = (e: TimeEntry) => oncall.some((o) => o.startAt! <= e.startAt! && e.endAt! <= o.endAt!);
   if (!work.some((e) => (e.endAt === end || e.startAt === start) && calledOut(e))) return 0;
   const regular = work.filter((e) => !calledOut(e));
   const from = regular.filter((e) => e.endAt! <= end).reduce((m, e) => (e.endAt! > m ? e.endAt! : m), first);
   const to = regular.filter((e) => e.startAt! >= start).reduce((m, e) => (e.startAt! < m ? e.startAt! : m), last);
   if (minutesBetween(from, to) < daily) return 0;
   let [longest, at] = [0, from];
-  for (const e of work.filter((x) => calledOut(x) && x.startAt! >= from && x.endAt! <= to)) {
+  for (const e of work.filter((x) => calledOut(x) && x.startAt! >= from && x.startAt! < to)) {
     longest = Math.max(longest, minutesBetween(at, e.startAt!));
     if (e.endAt! > at) at = e.endAt!;
   }
@@ -475,13 +505,14 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary & { extraWee
 
   // ---- rest period between the shifts of consecutive working days (11 h)
   const ordered = Array.from(dayResults.values()).sort((a, b) => compareISODate(a.date, b.date));
+  const calledOut = callOuts(ownEntries, input.plannedMinutes);
   let prevEnd: ISOInstant | null = null;
   for (const shift of shifts) {
     const d = dayResults.get(shift.date);
     if (prevEnd && d) {
       const rest = minutesBetween(prevEnd, shift.start);
       if (rest >= 0 && rest < rules.minDailyRestMinutes && !emp.azgExempt) {
-        if (restAroundCallOut(ownEntries, prevEnd, shift.start, rules.minDailyRestMinutes) >= CALL_OUT_REST_MINUTES) d.violations.push(v('REST_TOO_SHORT', 'warn', d.date, 'Ruhezeit durch einen Einsatz in der Rufbereitschaft unterbrochen. Innerhalb von zwei Wochen muss dafür eine andere Ruhezeit um 4 h länger sein.', 'AZG § 20a Abs 2'));
+        if (restAroundCallOut(ownEntries, calledOut, prevEnd, shift.start, rules.minDailyRestMinutes) >= CALL_OUT_REST_MINUTES) d.violations.push(v('REST_TOO_SHORT', 'warn', d.date, 'Ruhezeit durch einen Einsatz in der Rufbereitschaft unterbrochen. Innerhalb von zwei Wochen muss dafür eine andere Ruhezeit um 4 h länger sein.', 'AZG § 20a Abs 2'));
         else d.violations.push(v('REST_TOO_SHORT', 'error', d.date, `Nur ${formatMinutes(rest)} h Ruhezeit seit dem Vortag (mindestens ${formatMinutes(rules.minDailyRestMinutes)} h).`, 'AZG § 12 Abs 1', { minutes: rules.minDailyRestMinutes - rest }));
       }
     }

@@ -19,6 +19,7 @@ import { lacking } from '@/domain/qualifications';
 import { inTx, lockedMonths, lockUsers } from './locks';
 import { mailTo } from './mail';
 import { hello, mailPerson } from './mail-person';
+import { dutiesLeft } from './oncall';
 import { orgRules, userEmployment, type OrgRow, type UserRow } from './org';
 import { isForgotten } from './open-points';
 import { getUser, listAbsences, listEntriesOf, listOrgAbsences, toAbsence, toEntry, visibleUsers, type AbsenceRow, type EntryRow, type TimerRow } from './repo';
@@ -645,7 +646,8 @@ export async function reportUnfilled(db: DbClient, s: Session, from: string, to:
   if (!open.length) return { count: 0, told: true };
   const [first] = open;
   const list = open.slice(0, 10).map((x) => shiftLine(x)).join('\n') + (open.length > 10 ? `\nund ${open.length - 10} weitere` : '');
-  const text = `${s.user.name} ist von ${fmtDate(from)} bis ${fmtDate(to)} abwesend gemeldet.\n\nDiese Schichten sind damit unbesetzt:\n${list}\n\nErsatz finden: ${env.appUrl}/admin/dienstplan?w=${weekStart(first.date)}&ersatz=${first.id}`;
+  const duties = await dutiesLeft(db, s, s.user, from, to);
+  const text = `${s.user.name} ist von ${fmtDate(from)} bis ${fmtDate(to)} abwesend gemeldet.\n\nDiese Schichten sind damit unbesetzt:\n${list}\n\nErsatz finden: ${env.appUrl}/admin/dienstplan?w=${weekStart(first.date)}&ersatz=${first.id}${duties ? `\n\n${duties}` : ''}`;
   let told = false;
   for (const m of await managersOf(db, s.user)) told = (await mailTo(s.org, m.email, `Ersatz gesucht: ${s.user.name}, ${fmtDate(first.date, { weekday: true, year: false })}`, 'Schichten ohne Besetzung', text, 'shift_unfilled')) || told;
   return { count: open.length, told };
@@ -653,8 +655,9 @@ export async function reportUnfilled(db: DbClient, s: Session, from: string, to:
 
 /** Tells the managers that somebody is away without a shift being open. The kind of absence stands in the app only. False when no mail went out. */
 export async function reportAway(db: DbClient, s: Session, a: AbsenceRow): Promise<boolean> {
+  const duties = a.half_day ? null : await dutiesLeft(db, s, s.user, a.date_from, a.date_to);
   const when = a.date_from === a.date_to ? `am ${fmtDate(a.date_from)}${a.half_day ? ' (halber Tag)' : ''}` : `von ${fmtDate(a.date_from)} bis ${fmtDate(a.date_to)}`;
   let told = false;
-  for (const m of await managersOf(db, s.user)) told = (await mailTo(s.org, m.email, `Abwesend: ${s.user.name}, ${fmtDate(a.date_from, { weekday: true, year: false })}`, 'Abwesenheit gemeldet', `${s.user.name} ist ${when} abwesend gemeldet.\n\nDetails: ${env.appUrl}/admin/abwesenheiten?m=${a.date_from.slice(0, 7)}`, 'absence_reported')) || told;
+  for (const m of await managersOf(db, s.user)) told = (await mailTo(s.org, m.email, `Abwesend: ${s.user.name}, ${fmtDate(a.date_from, { weekday: true, year: false })}`, 'Abwesenheit gemeldet', `${s.user.name} ist ${when} abwesend gemeldet.\n\n${duties ? `${duties}\n\n` : ''}Details: ${env.appUrl}/admin/abwesenheiten?m=${a.date_from.slice(0, 7)}`, 'absence_reported')) || told;
   return told;
 }

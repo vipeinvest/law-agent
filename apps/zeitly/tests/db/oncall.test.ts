@@ -4,6 +4,7 @@ import { createBench, nextHeadersMock, type Bench } from '../helpers/app';
 
 vi.mock('next/headers', () => nextHeadersMock());
 
+import * as absences from '@/app/api/absences/route';
 import * as admin from '@/app/api/admin/oncall/route';
 import * as calendar from '@/app/api/calendar/dienstplan.ics/route';
 import * as own from '@/app/api/oncall/route';
@@ -12,7 +13,8 @@ import { getSession } from '@/lib/auth';
 import { createCalendarLink } from '@/lib/calendar-link';
 import * as mail from '@/lib/mail';
 import { dutyPlan, ownDuties, uncoveredDuties } from '@/lib/oncall';
-import { teamWeek } from '@/lib/team-roster';
+import { canSwap } from '@/lib/swaps';
+import { showsTeamRoster, teamWeek } from '@/lib/team-roster';
 
 let b: Bench;
 let owner: string, nina: string, anna: string, bert: string, fremd: string;
@@ -67,7 +69,7 @@ describe('planning', () => {
     await plan(nina);
     expect(news()).toEqual([]); // the same plan again
     await plan(nina, { start: '18:00' });
-    expect(news()[0].text).toMatch(/deine Rufbereitschaft wurde geändert:\nentfällt: .+ 17:00 [^]+\nneu: .+ 18:00 /);
+    expect(news()[0].text).toMatch(/deine Rufbereitschaft wurde geändert:\nentfällt: .+ 17:00–08:00[^]+\nneu: .+ 18:00–08:00/);
   });
 
   it('says before saving who is away and who is on call too often, and changes nothing', async () => {
@@ -77,7 +79,7 @@ describe('planning', () => {
     const r = await b.call(admin.POST, { body: { action: 'preview', from: MONDAY, weeks: 6, people: [anna], start: '17:00', end: '08:00', daysOff: 'whole' } });
     expect(r.body.blocks).toHaveLength(6);
     expect(r.body.hints[0]).toMatch(/^Anna Arm ist abwesend oder hat frei beantragt: /);
-    expect(r.body.hints.join('\n')).toMatch(/Anna Arm: \d\d Tage Rufbereitschaft im .+, erlaubt sind 10 \(AZG § 20a\)\.\nAnna Arm: Rufbereitschaft in [345] Wochenruhen im .+, erlaubt sind 2 \(ARG § 6a\)\./);
+    expect(r.body.hints.join('\n')).toMatch(/Anna Arm: mehr als 10 Tage Rufbereitschaft im .+ \(\d\d Tage\).*\. Erlaubt sind 10 \(AZG § 20a\)\.\nAnna Arm: Rufbereitschaft in mehr als 2 Wochenruhen im .+ \([345] Wochenruhen\).*\. Erlaubt sind 2 \(ARG § 6a\)\./);
     const two = await b.call(admin.POST, { body: { action: 'preview', from: MONDAY, weeks: 2, people: [anna, bert], start: '17:00', end: '08:00', daysOff: 'whole' } });
     expect(two.body.hints.filter((h: string) => h.startsWith('Bert'))).toEqual([expect.stringMatching(/^Bert Bein ist da nicht im Betrieb beschäftigt: /)]);
     expect(await days(anna)).toEqual([]);
@@ -95,6 +97,7 @@ describe('planning', () => {
     expect(await days(fremd)).toHaveLength(7);
     expect((await plan(nina, { people: [anna, anna] })).status).toBe(400);
     expect((await plan(nina, { from: addDays(TODAY, -40) })).status).toBe(400);
+    expect((await plan(nina, { from: addDays(TODAY, 400) })).status).toBe(400);
   });
 
   it('days go to somebody else, and both hear of it in their language', async () => {
@@ -129,7 +132,46 @@ describe('planning', () => {
     const s = (await getSession())!;
     expect(await uncoveredDuties(b.db, s)).toEqual([]);
     await away(anna, addDays(MONDAY, 5), addDays(MONDAY, 12));
-    expect((await uncoveredDuties(b.db, s)).map((x) => [x.name, x.missing])).toEqual([['Anna Arm', [addDays(MONDAY, 5), addDays(MONDAY, 6)]]]);
+    expect((await uncoveredDuties(b.db, s)).map((x) => [x.name, x.text])).toEqual([['Anna Arm', expect.stringMatching(/^Sa, \S+ – So, \S+, 08:00–08:00 \(24 h\)$/)]]);
+  });
+
+  it('the days of somebody who is deactivated need somebody else, and can be given away', async () => {
+    await plan(nina, { weeks: 1, people: [anna] });
+    await b.db.query(`update zt_users set active = false where id = $1`, [anna]);
+    try {
+      await b.as(nina);
+      const s = (await getSession())!;
+      const { people, blocks } = await dutyPlan(b.db, s, TODAY, addDays(MONDAY, 30));
+      expect(people.map((u) => u.id)).not.toContain(anna);
+      expect(blocks.map((x) => [x.name, x.missing.length, x.mailed])).toEqual([['Anna Arm', 7, false]]);
+      expect(await uncoveredDuties(b.db, s)).toHaveLength(1);
+      news();
+      expect((await change(nina, { dates: blocks[0].missing, to: bert })).body).toEqual({ notTold: [] });
+      expect(news().map((m) => m.to)).toEqual([(await b.user(bert)).email]);
+      expect((await change(nina, { userId: bert, dates: [MONDAY], to: anna })).status).toBe(404);
+      expect([await days(anna), await days(bert)].map((d) => d.length)).toEqual([0, 7]);
+    } finally {
+      await b.db.query(`update zt_users set active = true where id = $1`, [anna]);
+    }
+  });
+
+  it('who reports sick is missing on call as well, and the mail says so', async () => {
+    await plan(nina, { weeks: 1, people: [anna], from: TODAY });
+    news();
+    await b.as(anna);
+    expect((await b.call(absences.POST, { body: { type: 'sick', dateFrom: TODAY, dateTo: addDays(TODAY, 1) } })).status).toBeLessThan(300);
+    const [m] = news();
+    expect(m.to).toBe((await b.user(nina)).email);
+    expect(m.text).toMatch(/In Rufbereitschaft eingeteilt:\n.+\n\nJemand anderen einteilen: \S+\/admin\/rufbereitschaft\n\nDetails: /);
+  });
+
+  it('a month that is closed keeps its plan', async () => {
+    await plan(nina, { weeks: 1, people: [anna] });
+    await b.db.query(`insert into zt_periods (org_id, user_id, year, month, status) values ($1,$2,$3,$4,'approved')`, [b.orgId, anna, Number(MONDAY.slice(0, 4)), Number(MONDAY.slice(5, 7))]);
+    expect((await change(nina, { dates: [MONDAY] })).status).toBe(409);
+    expect((await plan(nina, { weeks: 1, people: [anna], start: '18:00' })).status).toBe(409);
+    expect((await plan(nina, { weeks: 1, people: [bert] })).status).toBe(200);
+    expect(await days(anna)).toHaveLength(7);
   });
 });
 
@@ -152,6 +194,31 @@ describe('afterwards', () => {
     expect(blocks.map((x) => [x.name, x.booked, x.missing])).toEqual([['Anna Arm', due.length, [addDays(BEFORE, 1)]]]);
   });
 
+  it('what somebody has recorded stays with them; a night in parts does not count for the next one', async () => {
+    await plan(nina, { from: BEFORE, weeks: 1, people: [anna] });
+    const book = (d: string, start: string, end: string) => b.db.query(`insert into zt_time_entries (org_id, user_id, date, start_at, end_at, type, location, source, created_by) values ($1,$2,$3::text::date,($3::text || ' ' || $4)::timestamp at time zone 'Europe/Vienna',($3::text || ' ' || $5)::timestamp at time zone 'Europe/Vienna','oncall','office','manual',$2)`, [b.orgId, anna, d, start, end]);
+    await book(BEFORE, '17:00', '23:00');
+    await book(addDays(BEFORE, 1), '02:00', '08:00');
+    expect((await mine(anna)).slice(0, 2).map((d) => d.state)).toEqual(['booked', 'due']);
+    const r = await change(nina, { dates: [BEFORE, addDays(BEFORE, 1)], to: bert });
+    expect([r.status, r.body.error]).toEqual([409, expect.stringMatching(/^Anna Arm hat die Rufbereitschaft am \d+\.\d+\. schon in den Zeiten\./)]);
+    expect((await change(nina, { dates: [addDays(BEFORE, 1)], to: bert })).status).toBe(200);
+    expect(await days(anna)).toHaveLength(6);
+  });
+
+  it('a manager enters it for somebody who does not use the app, and for nobody else\'s people', async () => {
+    await plan(owner, { from: BEFORE, weeks: 2, people: [anna, fremd] });
+    const book = (who: string, userId: string) => b.as(who).then(() => b.call(admin.POST, { body: { action: 'book', userId, dates: [BEFORE] } }));
+    expect((await book(anna, anna)).status).toBe(401);
+    expect((await book(nina, fremd)).status).toBe(404);
+    expect((await book(nina, anna)).body).toEqual({ booked: 1 });
+    expect((await book(nina, anna)).body).toEqual({ booked: 0 });
+    const { rows } = await b.db.query(`select user_id, type, created_by from zt_time_entries`);
+    expect(rows).toEqual([{ user_id: anna, type: 'oncall', created_by: nina }]);
+    await b.as(nina);
+    expect((await dutyPlan(b.db, (await getSession())!, BEFORE, BEFORE)).blocks.map((x) => [x.booked, x.past, x.due])).toEqual([[1, 1, []]]);
+  });
+
   it('a month that was handed in stays as it is', async () => {
     await plan(nina, { from: BEFORE, weeks: 1, people: [anna] });
     const [y, m] = [Number(BEFORE.slice(0, 4)), Number(BEFORE.slice(5, 7))];
@@ -171,6 +238,8 @@ it('stands in the own calendar and in the plan of the team', async () => {
   expect(file.match(/SUMMARY:Rufbereitschaft: /g)).toHaveLength(7);
   expect(file).not.toContain('Bert');
   const org = { ...(await b.org()), settings: { teamRoster: 'all' } } as never;
+  // without a single shift
+  expect([await showsTeamRoster(b.db, org, s.user), await canSwap(b.db, org, s.user)]).toEqual([true, false]);
   const week = await teamWeek(b.db, org, s.user, addDays(MONDAY, 7));
   expect(week.days.map((d) => d.oncall.map((x) => [x.name, x.own]))).toEqual(Array(7).fill([['Bert Bein', false]]));
   await away(bert, addDays(MONDAY, 7), addDays(MONDAY, 7));

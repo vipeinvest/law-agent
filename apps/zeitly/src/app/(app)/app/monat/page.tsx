@@ -68,6 +68,7 @@ export default async function MonthPage({ searchParams }: { searchParams: { m?: 
   const corrections = (await listCorrections(db, s.org.id, [s.user.id], { from: summary.from, to: summary.to })).map((c) => correctionView(c, s.user.id, tz, projects, t));
   const range = { from: summary.from, to: summary.to < today ? summary.to : today };
 
+  const duties = await ownDuties(db, s, range.from, range.to);
   return (
     <div>
       <PageHeader
@@ -186,7 +187,7 @@ export default async function MonthPage({ searchParams }: { searchParams: { m?: 
       )}
 
       {(status === 'open' || status === 'reopened') && monthDue(evaluated) && (
-        <SubmitMonth year={year} month={month} monthOver={monthOver} hasBlocking={summary.violations.some((v) => v.code === 'ENTRY_OPEN' || v.code === 'ENTRY_OVERLAP')} errorCount={summary.errorCount} missing={missing.length} />
+        <SubmitMonth year={year} month={month} monthOver={monthOver} hasBlocking={summary.violations.some((v) => v.code === 'ENTRY_OPEN' || v.code === 'ENTRY_OVERLAP')} errorCount={summary.errorCount} missing={missing.length} oncall={duties.filter((d) => d.state === 'due').length} />
       )}
 
       {corrections.length > 0 && (
@@ -195,7 +196,7 @@ export default async function MonthPage({ searchParams }: { searchParams: { m?: 
         </Card>
       )}
 
-      <DutyCard duties={await ownDuties(db, s, range.from, range.to)} t={t} />
+      <DutyCard duties={duties} t={t} />
 
       <div className="flex items-center justify-between gap-3 mt-6 mb-2">
         <h2 className="font-semibold">{t('Tage')}</h2>

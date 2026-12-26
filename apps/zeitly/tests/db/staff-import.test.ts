@@ -360,6 +360,16 @@ it('a phone number is taken only from a column about nothing else', async () => 
   for (const c of ['01/09/2020', '01234567']) expect((await read(`Anna Arm\t${c}\nBert Bein\t${c}`)).columns.phone, c).toBeUndefined();
 });
 
+it('reads a language however the list writes it', async () => {
+  const texts = ['de-AT', 'en_GB', 'Deutsch (Österreich)', 'Deutsch B2', 'Deutsch (Muttersprache)', 'Serbo-Kroatisch', 'Deutsch (Türkisch)', 'B2'];
+  const list = ['Name\tE-Mail\tSprache', ...texts.map((x, i) => `Person ${'ABCDEFGH'[i]}\tsprache${i}@list.at\t${x}`)].join('\n');
+  const { table, columns } = await read(list);
+  const preview = await post({ table, columns });
+  expect(preview.rows.map((r: { lang: string | null }) => r.lang)).toEqual(['de', 'en', 'de', 'de', 'de', 'bks', null, null]);
+  expect((await read('Name\tSprache (Muttersprache)\nAda Ak\tTürkisch')).columns.lang).toBeUndefined();
+  expect((await read('Name\tSprache (App)\nAda Ak\tTürkisch')).columns.lang).toBe(1);
+});
+
 it('takes over the language, and the invitation comes in it', async () => {
   const list = 'Name\tE-Mail\tSprache\nAda Ak\tada@list.at\tTürkisch\nBojan B\tbojan@list.at\tBosnisch/Kroatisch\nCora C\tcora@list.at\tDeutsch, Ungarisch\nDana D\tdana@list.at\tPolnisch\nEmil E\temil@list.at\t';
   const { table, columns } = await read(list);

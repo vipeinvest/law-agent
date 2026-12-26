@@ -33,45 +33,47 @@ export function rotaDays(r: Rota, isHoliday: (d: ISODate) => boolean): Array<Dut
   });
 }
 
+/** Days in a row of one person, whatever their hours. */
 export interface DutyBlock<T extends DutyDay = DutyDay> {
   from: ISODate;
-  start: string;
-  /** The day it ends on. */
+  /** The last day, which may end on the one after it. */
   to: ISODate;
-  end: string;
   days: T[];
 }
 
-/** Days in a row as one stretch. `days`: of one person, at most one a day. */
+/** `days`: of one person, at most one a day. */
 export function dutyBlocks<T extends DutyDay>(days: T[]): Array<DutyBlock<T>> {
   const out: Array<DutyBlock<T>> = [];
   for (const d of [...days].sort((a, b) => a.date.localeCompare(b.date))) {
     const last = out.at(-1);
-    const end = { to: overnight(d) ? addDays(d.date, 1) : d.date, end: d.end };
-    if (last && addDays(last.days.at(-1)!.date, 1) === d.date) {
+    if (last && addDays(last.to, 1) === d.date) {
       last.days.push(d);
-      Object.assign(last, end);
-    } else out.push({ from: d.date, start: d.start, ...end, days: [d] });
+      last.to = d.date;
+    } else out.push({ from: d.date, to: d.date, days: [d] });
   }
   return out;
 }
 
 /**
- * More on-call time than § 20a AZG and § 6a ARG allow: the first month with too many days, and the first with more than
- * two weekly rests. `days`: everything known of the person, also what was before.
+ * Months with more on-call time than § 20a AZG and § 6a ARG allow: too many days, or more than two weekly rests. Only
+ * months that the planned days count in. `days`: everything known of the person, also what is before and after.
  */
-export function dutyLimits(days: DutyDay[], byQuarter: boolean): { days?: { month: string; count: number; most: number }; rests?: { month: string; count: number } } {
+export function dutyLimits(days: DutyDay[], byQuarter: boolean, planned: DutyDay[] = days): { most: number; days: Array<{ month: string; count: number }>; rests: Array<{ month: string; count: number }> } {
   const per = (list: ISODate[]) => {
     const n = new Map<string, number>();
     for (const d of new Set(list)) n.set(d.slice(0, 7), (n.get(d.slice(0, 7)) ?? 0) + 1);
     return [...n].sort(([a], [b]) => a.localeCompare(b));
   };
-  const months = per(days.map((d) => d.date));
   const back = (m: string, n: number) => addDays(`${m}-15`, -30 * n).slice(0, 7);
-  const most = byQuarter ? 30 : 10;
-  const counts = months.map(([month, n]) => ({ month, count: byQuarter ? n + months.filter(([m]) => m === back(month, 1) || m === back(month, 2)).reduce((s, [, x]) => s + x, 0) : n, most }));
   // a night that ends after midnight reaches into the next day
-  const sundays = per(days.flatMap((d) => (overnight(d) && d.end > '00:00' ? [d.date, addDays(d.date, 1)] : [d.date])).filter((d) => isoWeekday(d) === 7));
-  const rests = sundays.find(([, n]) => n > 2);
-  return { days: counts.find((c) => c.count > most), rests: rests && { month: rests[0], count: rests[1] } };
+  const sundays = (list: DutyDay[]) => list.flatMap((d) => (overnight(d) && d.end > '00:00' ? [d.date, addDays(d.date, 1)] : [d.date])).filter((d) => isoWeekday(d) === 7);
+  const months = per(days.map((d) => d.date));
+  const [ownMonths, ownSundays] = [new Set(planned.map((d) => d.date.slice(0, 7))), new Set(sundays(planned).map((d) => d.slice(0, 7)))];
+  const window = (m: string) => (byQuarter ? [m, back(m, 1), back(m, 2)] : [m]);
+  const most = byQuarter ? 30 : 10;
+  return {
+    most,
+    days: months.map(([month]) => ({ month, count: months.filter(([m]) => window(month).includes(m)).reduce((n, [, x]) => n + x, 0) })).filter((c) => c.count > most && window(c.month).some((m) => ownMonths.has(m))),
+    rests: per(sundays(days)).filter(([m, n]) => n > 2 && ownSundays.has(m)).map(([month, count]) => ({ month, count })),
+  };
 }

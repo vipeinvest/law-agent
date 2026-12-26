@@ -3,10 +3,10 @@
  * dates follow the language `t`. German is the default, so admin pages, exports and mails need not pass anything.
  * Names of months and days come from the dictionary and not from Intl: server and browser know different spellings.
  */
-import { overnight, type DutyBlock } from '@/domain/oncall';
+import type { DutyDay } from '@/domain/oncall';
 import type { FlexLimits } from '@/domain/flex';
 import type { Availability } from '@/domain/availability';
-import { formatMinutes, pad2, toLocalTime, zonedParts } from '@/domain/time';
+import { formatMinutes, isoWeekday, pad2, toLocalTime, zonedParts } from '@/domain/time';
 import { de, tk, type Translate } from '@/i18n/core';
 
 export const WEEKDAYS_SHORT = [tk('Mo'), tk('Di'), tk('Mi'), tk('Do'), tk('Fr'), tk('Sa'), tk('So')];
@@ -167,9 +167,21 @@ export const ROLE_LABELS: Record<string, string> = { owner: tk('Inhaber:in'), ad
 export const PERIOD_LABELS: Record<string, string> = { open: tk('Offen'), submitted: tk('Eingereicht'), approved: tk('Freigegeben'), exported: tk('Exportiert'), reopened: tk('Wieder geöffnet') };
 export const CORRECTION_LABELS: Record<string, string> = { open: tk('Beantragt'), applied: tk('Übernommen'), rejected: tk('Abgelehnt'), withdrawn: tk('Zurückgezogen') };
 
-/** "Mo, 4.1. 17:00 – Mo, 11.1. 08:00", or "Mo, 4.1. – Fr, 8.1., 08:00–16:00" when nobody is on call at night. */
-export function dutyText(b: DutyBlock, t: Translate = de): string {
+/** "17:00–08:00", or "08:00–08:00 (24 h)". */
+export const dutyHours = (d: Pick<DutyDay, 'start' | 'end'>) => `${d.start}–${d.end}${d.start === d.end ? ' (24 h)' : ''}`;
+/** "Mo, 4.1. – So, 10.1.: Mo–Fr 17:00–08:00, Sa, So 08:00–08:00 (24 h)", or one after the other where weeks differ. */
+export function dutyText(days: DutyDay[], t: Translate = de): string {
   const day = (d: string) => fmtDate(d, { weekday: true, year: false }, t);
-  if (b.days.length > 1 && !b.days.some(overnight)) return `${day(b.from)} – ${day(b.to)}, ${b.start}–${b.end}`;
-  return b.from === b.to ? `${day(b.from)} ${b.start}–${b.end}` : `${day(b.from)} ${b.start} – ${day(b.to)} ${b.end}`;
+  const [first, last] = [days[0], days[days.length - 1]];
+  if (days.length === 1) return `${day(first.date)} ${dutyHours(first)}`;
+  const span = `${day(first.date)} – ${day(last.date)}`;
+  const kinds = [...new Set(days.map(dutyHours))];
+  if (kinds.length === 1) return `${span}, ${kinds[0]}`;
+  const on = (kind: string) => [...new Set(days.filter((d) => dutyHours(d) === kind).map((d) => isoWeekday(d.date)))].sort();
+  if (days.length > 7 && kinds.reduce((n, k) => n + on(k).length, 0) > 7) return `${dutyText(days.slice(0, 7), t)}; ${dutyText(days.slice(7), t)}`;
+  const names = (list: number[]) => {
+    const run = list.length > 2 && list.every((d, i) => d === list[0] + i);
+    return run ? `${t(WEEKDAYS_SHORT[list[0] - 1])}–${t(WEEKDAYS_SHORT[list[list.length - 1] - 1])}` : list.map((d) => t(WEEKDAYS_SHORT[d - 1])).join(', ');
+  };
+  return `${span}: ${kinds.map((k) => `${names(on(k))} ${k}`).join(', ')}`;
 }

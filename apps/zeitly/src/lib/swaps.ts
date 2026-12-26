@@ -5,6 +5,7 @@ import { lacking } from '@/domain/qualifications';
 import { addDays, toISODate, weekStart } from '@/domain/time';
 import type { EntryLocation } from '@/domain/types';
 import { ApiError } from './api';
+import { usesRoster } from './availability';
 import { audit, type AuditActor } from './audit';
 import { hasRole, type Session } from './auth';
 import { env } from './env';
@@ -43,7 +44,7 @@ interface SwapRow {
 }
 
 /** Whether people of this company can exchange shifts: they may give theirs away and see those of the others. */
-export const canSwap = async (db: DbClient, org: OrgRow, user: UserRow): Promise<boolean> => handoverOf(org) !== 'off' && (await showsTeamRoster(db, org, user));
+export const canSwap = async (db: DbClient, org: OrgRow, user: UserRow): Promise<boolean> => handoverOf(org) !== 'off' && (await usesRoster(db, org.id)) && (await showsTeamRoster(db, org, user));
 
 /** How many days before and after the own shift the other one may be. */
 const AROUND = 14;

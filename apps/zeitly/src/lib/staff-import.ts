@@ -93,7 +93,7 @@ const NEEDLES: Array<[StaffField, (h: string) => boolean]> = (
     ['email', /e-?mail/],
     ['phone', isPhone],
     // a mother tongue says something about the origin and is only taken when somebody chooses the column
-    ['lang', /^((app|korrespondenz|kontakt)-?)?sprache( \(.*\))?$|^language$/],
+    ['lang', /^((app|korrespondenz|kontakt)-?)?sprache( \((?!.*mutter).*\))?$|^language$/],
     ['birthDate', /^(?!.*(name|kind|partner|gatt|ehe|angehör)).*(geburtsda|geburtstag|^geb\.?( ?(am|datum|dat\.?))?$|geboren|birth)/],
     ['department', /^(?!.*(leit|nr|nummer)).*(abteilung|^bereich$|^team$)/],
     ['name', BOTH_NAMES],
@@ -262,10 +262,16 @@ const SPOKEN: Array<[Lang, RegExp]> = [
   ['hu', /^(hu|hun|ungarisch|magyar|hungarian)$/],
   ['ro', /^(ro|ron|rum|rumänisch|rumaenisch|română|romana|romanian)$/],
 ];
-/** "Bosnisch/Kroatisch" is one of ours; with "Deutsch, Türkisch" nobody can say which one is meant. */
+/**
+ * "Bosnisch/Kroatisch" is one of ours; with "Deutsch, Türkisch" nobody can say which one is meant. Region, level and
+ * remarks do not count: "de-AT", "Deutsch B2", "Deutsch (Muttersprache)".
+ */
 function spoken(text: string): Pick<StaffRow, 'lang' | 'langUnknown'> {
-  const words = text.normalize('NFC').toLocaleLowerCase('de').split(/[^\p{L}]+/u).filter(Boolean);
-  const found = new Set(words.map((w) => SPOKEN.find(([, re]) => re.test(w))?.[0]));
+  const ours = (w: string) => SPOKEN.find(([, re]) => re.test(w))?.[0];
+  const words = (x: string) => x.split(/[^\p{L}]+/u).filter(Boolean);
+  const plain = text.normalize('NFC').toLocaleLowerCase('de').trim().replace(/^([a-z]{2})[-_][a-z]{2}$/, '$1').replace(/serbo[- ]?kroat/g, 'serbokroat').replace(/(^|[^\p{L}])[abc][12](?![\p{L}\d])/gu, '$1');
+  const remarks = (plain.match(/\([^)]*\)?/g) ?? []).flatMap(words).filter(ours);
+  const found = new Set([...words(plain.replace(/\([^)]*\)?/g, ' ')), ...remarks].map(ours));
   const lang = found.size === 1 ? [...found][0] : undefined;
   return lang || !text ? { lang: lang ?? null } : { lang: null, langUnknown: text };
 }

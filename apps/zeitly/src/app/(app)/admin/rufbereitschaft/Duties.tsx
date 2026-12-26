@@ -7,7 +7,7 @@ import { fmtDate } from '@/lib/format';
 import { Sheet } from '@/components/Sheet';
 import { Field, Spinner } from '@/components/ui';
 
-type Person = { id: string; name: string };
+type Person = { id: string; name: string; /** hears of a change by mail */ mailed: boolean };
 
 async function post<T>(body: object, signal?: AbortSignal): Promise<{ data?: T; error?: string }> {
   const r = await fetch('/api/admin/oncall', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal }).catch(() => null);
@@ -167,6 +167,9 @@ export function ChangeDuty({ block, people }: { block: PlannedBlock; people: Per
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
+  const ahead = block.days.slice(block.past).map((d) => d.date);
+  // nobody is written to about days that are over
+  const tells = dates.some((d) => ahead.includes(d));
 
   function done() {
     setOpen(false);
@@ -190,8 +193,8 @@ export function ChangeDuty({ block, people }: { block: PlannedBlock; people: Per
         className="btn-ghost btn-sm"
         aria-label={`Rufbereitschaft von ${block.name} ändern, ${block.text}`}
         onClick={() => {
-          // whoever is away gives up those days first of all
-          setDates(block.missing.length ? block.missing : block.days.map((d) => d.date));
+          // whoever is away gives up those days first of all; what is over stays with whoever did it
+          setDates(block.missing.some((d) => ahead.includes(d)) ? block.missing.filter((d) => ahead.includes(d)) : ahead);
           setTo('');
           setError(null);
           setOpen(true);
@@ -245,14 +248,41 @@ export function ChangeDuty({ block, people }: { block: PlannedBlock; people: Per
             )}
             <div className="flex flex-wrap items-center justify-between gap-2">
               <button className="btn-primary" disabled={busy || !to || !dates.length} onClick={() => send(to)}>
-                {busy ? <Spinner /> : 'Übergeben und verständigen'}
+                {busy ? <Spinner /> : tells && (block.mailed || people.find((p) => p.id === to)?.mailed) ? 'Übergeben und verständigen' : 'Übergeben'}
               </button>
-              <button className="btn-ghost btn-sm text-red-700" disabled={busy || !dates.length} onClick={() => confirm(`${dates.length === 1 ? 'Diesen Tag' : `Diese ${dates.length} Tage`} aus dem Plan nehmen? ${block.name} bekommt eine E-Mail.`) && send(null)}>
+              <button className="btn-ghost btn-sm text-red-700" disabled={busy || !dates.length} onClick={() => confirm(`${dates.length === 1 ? 'Diesen Tag' : `Diese ${dates.length} Tage`} aus dem Plan nehmen?${tells && block.mailed ? ` ${block.name} bekommt eine E-Mail.` : ''}`) && send(null)}>
                 Aus dem Plan nehmen
               </button>
             </div>
           </div>
         </Sheet>
+      )}
+    </div>
+  );
+}
+
+/** Enters the days that are over for somebody who does not use the app. */
+export function BookFor({ userId, name, dates }: { userId: string; name: string; dates: string[] }) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  async function run() {
+    setBusy(true);
+    const { error: failed } = await post({ action: 'book', userId, dates });
+    setBusy(false);
+    setError(failed ?? null);
+    if (!failed) router.refresh();
+  }
+  const days = dates.length === 1 ? '1 Tag' : `${dates.length} Tage`;
+  return (
+    <div className="mt-1">
+      <button className="btn-secondary btn-sm" disabled={busy} aria-label={`${days} für ${name} eintragen`} onClick={() => confirm(`${days} Rufbereitschaft in die Zeiten von ${name} eintragen? ${dates.map((d) => fmtDate(d, { weekday: true, year: false })).join(', ')}`) && run()}>
+        {busy ? <Spinner /> : `${days} eintragen`}
+      </button>
+      {error && (
+        <p className="text-sm text-red-700 mt-1" role="alert">
+          {error}
+        </p>
       )}
     </div>
   );

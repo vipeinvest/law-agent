@@ -16,8 +16,9 @@ export const TEAM_ROSTER = ['off', 'department', 'all'] as const;
 export type TeamRoster = (typeof TEAM_ROSTER)[number];
 export const teamRosterOf = (org: Pick<OrgRow, 'settings'>): TeamRoster => TEAM_ROSTER.find((x) => x === org.settings?.teamRoster) ?? 'off';
 
-/** Whether there is a plan of the team to look at. */
-export const showsTeamRoster = async (db: DbClient, org: OrgRow, user: UserRow): Promise<boolean> => mayLook(org, user) && usesRoster(db, org.id);
+/** Whether there is a plan of the team to look at: shifts, or who is on call. */
+export const showsTeamRoster = async (db: DbClient, org: OrgRow, user: UserRow): Promise<boolean> =>
+  mayLook(org, user) && ((await usesRoster(db, org.id)) || (await db.query(`select 1 from zt_oncall where org_id = $1 and date > current_date - 60 limit 1`, [org.id])).rows.length > 0);
 /** Not for payroll, and not for people who left and can still sign in for their documents. */
 const mayLook = (org: OrgRow, user: UserRow): boolean => teamRosterOf(org) !== 'off' && user.role !== 'payroll' && !((user.employment?.endDate ?? '9999') < toISODate(new Date(), org.time_zone));
 

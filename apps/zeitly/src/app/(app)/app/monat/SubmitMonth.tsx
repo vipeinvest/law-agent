@@ -5,7 +5,7 @@ import { Spinner } from '@/components/ui';
 import { useT } from '@/i18n/client';
 import { tk } from '@/i18n/core';
 
-export function SubmitMonth({ year, month, monthOver, hasBlocking, errorCount, missing }: { year: number; month: number; monthOver: boolean; hasBlocking: boolean; errorCount: number; /** days without booking or absence */ missing: number }) {
+export function SubmitMonth({ year, month, monthOver, hasBlocking, errorCount, missing, oncall }: { year: number; month: number; monthOver: boolean; hasBlocking: boolean; errorCount: number; /** days without booking or absence */ missing: number; /** days on call that are not entered */ oncall: number }) {
   const t = useT();
   const router = useRouter();
   const [confirm, setConfirm] = useState(false);
@@ -30,6 +30,7 @@ export function SubmitMonth({ year, month, monthOver, hasBlocking, errorCount, m
           <p className="text-sm text-muted">{t('Mit dem Einreichen bestätigst du die Richtigkeit deiner Arbeitszeitaufzeichnungen (§ 26 Abs 2 AZG). Danach kann nur noch deine Führungskraft korrigieren.')}</p>
           {errorCount > 0 && <p className="text-sm text-amber-800 bg-amber-50 rounded-lg p-2">{t('Es gibt {n} Auffälligkeit(en). Du kannst trotzdem einreichen; sie werden deiner Führungskraft angezeigt. Ergänze unten gern eine Erklärung.', { n: errorCount })}</p>}
           {missing > 0 && <p className="text-sm text-amber-800 bg-amber-50 rounded-lg p-2">{missing === 1 ? t('An 1 Tag fehlen Zeiten oder eine Abwesenheit. Ergänze sie oben oder schreib kurz dazu, warum das passt.') : t('An {n} Tagen fehlen Zeiten oder eine Abwesenheit. Ergänze sie oben oder schreib kurz dazu, warum das passt.', { n: missing })}</p>}
+          {oncall > 0 && <p className="text-sm text-amber-800 bg-amber-50 rounded-lg p-2">{oncall === 1 ? t('1 Tag Rufbereitschaft ist noch nicht eingetragen. Trage ihn unten bei „Rufbereitschaft“ ein, bevor du einreichst.') : t('{n} Tage Rufbereitschaft sind noch nicht eingetragen. Trage sie unten bei „Rufbereitschaft“ ein, bevor du einreichst.', { n: oncall })}</p>}
           <textarea className="input" aria-label={t('Anmerkung für die Führungskraft')} placeholder={missing > 0 ? t('Warum an diesen Tagen nichts gebucht ist') : t('Anmerkung für die Führungskraft (optional), z. B. Grund für Überstunden')} value={note} onChange={(e) => setNote(e.target.value)} maxLength={1000} />
           <label className="flex items-start gap-2 text-sm">
             <input type="checkbox" className="mt-1" checked={confirm} onChange={(e) => setConfirm(e.target.checked)} />

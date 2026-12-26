@@ -59,7 +59,7 @@ export default async function TeamRosterPage({ searchParams }: { searchParams: {
                 <li key={x.id} className={clsx('flex flex-wrap items-baseline gap-x-3 py-2', x.own && 'font-semibold text-brand')}>
                   <span className="tabular-nums w-24 shrink-0">{x.start}–{x.end}</span>
                   <span className="min-w-0 flex-1">
-                    {x.own ? t('Du') : x.name} <span className={x.own ? 'font-normal' : 'text-muted'}>· {t('Rufbereitschaft')}</span>
+                    {x.own ? t('Du') : x.name} <span className={x.own ? 'font-normal' : 'text-muted'}>· {t('Rufbereitschaft')}{x.start === x.end && ' (24 h)'}</span>
                   </span>
                 </li>
               ))}

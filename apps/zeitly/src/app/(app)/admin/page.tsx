@@ -112,9 +112,11 @@ export default async function AdminHome({ searchParams }: { searchParams: { m?: 
       {uncovered.length > 0 && (
         <p className="text-sm bg-amber-50 text-amber-900 rounded-lg p-3 mb-4" data-testid="oncall-missing">
           In Rufbereitschaft eingeteilt, aber nicht da: {uncovered.map((b) => `${b.name} (${b.text})`).join(', ')}.{' '}
-          <Link className="underline" href="/admin/rufbereitschaft">
-            Jemand anderen einteilen
-          </Link>
+          {canAct && (
+            <Link className="underline" href="/admin/rufbereitschaft">
+              Jemand anderen einteilen
+            </Link>
+          )}
         </p>
       )}
       {asked && (

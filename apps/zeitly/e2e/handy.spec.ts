@@ -3457,6 +3457,7 @@ test('payroll asks about a month, and an admin answers on the phone', async ({ p
 
 test('on-call weeks go round, a day changes hands, and what is over is taken over with one tap', async ({ page, browser }) => {
   const stamp = Date.now() % 1e6;
+  const three = await createPerson(browser, `Ohne App ${stamp}`, { trackingStart: '2026-01-01' });
   const [one, two] = [await createPerson(browser, `Rudi Ruf ${stamp}`, { trackingStart: '2026-01-01' }), await createPerson(browser, `Berta Bereit ${stamp}`, { trackingStart: '2026-01-01' })];
   const ctx = await ownerContext(browser);
   const admin = await ctx.newPage();
@@ -3487,12 +3488,22 @@ test('on-call weeks go round, a day changes hands, and what is over is taken ove
   if (process.env.SHOT) await admin.screenshot({ path: `${process.env.SHOT}/ruf-aendern.png` });
   await sheet.getByRole('button', { name: 'Übergeben und verständigen' }).click();
   await expect(sheet).toBeHidden();
+  // for somebody who never opens the app
+  expect((await ctx.request.post('/api/admin/oncall', { data: { action: 'save', from: day.toISOString().slice(0, 10), weeks: 1, people: [three.id], start: '17:00', end: '08:00', daysOff: 'none' } })).status()).toBe(200);
+  await admin.reload();
+  await admin.getByText('Die letzten zwei Monate').click();
+  const over = admin.getByTestId('duty-past').locator('li').filter({ hasText: `Ohne App ${stamp}` });
+  if (process.env.SHOT) await admin.screenshot({ path: `${process.env.SHOT}/ruf-eintragen.png`, fullPage: true });
+  admin.once('dialog', (d) => d.accept());
+  await over.getByRole('button', { name: /eintragen/ }).click();
+  await expect(over.getByRole('button', { name: /eintragen/ })).toHaveCount(0);
+  await expect(over).toContainText('eingetragen');
 
   await login(page, one.email);
   await page.goto(`/app/woche?d=${day.toISOString().slice(0, 10)}`);
   await page.waitForLoadState('networkidle');
   await expect(page.getByTestId('duties').locator('li')).toHaveCount(7);
-  await expect(page.getByTestId('duties').locator('li').nth(5)).toHaveText(/^Sa, .+ 08:00 – So, .+ 08:00$/);
+  await expect(page.getByTestId('duties').locator('li').nth(5)).toHaveText(/^Sa, \S+ 08:00–08:00 \(24 h\)$/);
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/ruf-woche.png`, fullPage: true });
   await page.getByTestId('book-duties').click();
   await expect(page.getByTestId('book-duties')).toHaveCount(0);
@@ -3500,7 +3511,10 @@ test('on-call weeks go round, a day changes hands, and what is over is taken ove
   await page.goto('/app');
   await expect(page.getByTestId('duties').locator('li')).toHaveCount(1);
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/ruf-heute.png`, fullPage: true });
-  // the plan is shared by all tests of the company
-  for (const { id } of [one, two]) expect((await ctx.request.patch('/api/admin/users', { data: { id, active: false } })).status()).toBe(200);
+  // the plan is shared by all tests of the company, and who is on call and gone stays in it
+  for (const { id } of [one, two, three]) {
+    for (let i = 0; i < 28; i++) await ctx.request.post('/api/admin/oncall', { data: { action: 'change', userId: id, dates: [new Date(day.getTime() + i * 86400_000).toISOString().slice(0, 10)], to: null } });
+    expect((await ctx.request.patch('/api/admin/users', { data: { id, active: false } })).status()).toBe(200);
+  }
   await ctx.close();
 });
