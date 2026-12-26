@@ -35,7 +35,7 @@ const copied = (n: number, left: number, counted: number) =>
   [
     n ? `${n} ${n === 1 ? 'Eintrag' : 'Einträge'} vom Vormonat übernommen. Bitte prüfen, ob alles noch stimmt.` : 'Nichts übernommen.',
     left ? `${left} ${left === 1 ? 'wurde' : 'wurden'} ausgelassen: Es gibt für die Person schon einen gleichnamigen Eintrag, oder sie hat in diesem Monat keinen Vertrag.` : '',
-    counted ? 'Was aus den Zeiten berechnet war, wird für diesen Monat neu gezählt.' : '',
+    counted ? 'Berechnete Zulagen und Kilometergeld aus Fahrten kommen nicht mit, sie gelten je Monat.' : '',
   ].filter(Boolean).join(' ');
 
 /** What payroll gets besides hours and days: bonuses, allowances, kilometres, deductions. */

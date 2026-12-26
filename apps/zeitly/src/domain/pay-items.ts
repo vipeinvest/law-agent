@@ -3,6 +3,8 @@ import { parseEuro } from './costs';
 /** Units of an item for payroll, by the names the payroll files use. */
 export const PAY_UNITS = { eur: 'Euro', h: 'Stunden', d: 'Tage', st: 'Stück', km: 'Kilometer' } as const;
 export type PayUnit = keyof typeof PAY_UNITS;
+/** Where an item came from when it was counted from trips; those from an allowance have its id. */
+export const TRIP_ITEMS = '00000000-0000-4000-8000-0000000000f1';
 
 /** A figure as people type it here, also less than nothing for a deduction: "150", "-30", "1.250,50"; null when it is none. */
 export function parseAmount(text: string): number | null {

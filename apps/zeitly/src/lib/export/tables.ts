@@ -2,6 +2,8 @@ import 'server-only';
 import type { DbClient } from '@/db/client';
 import { breakKey, breakTimes } from '@/domain/breaks';
 import { listDuties } from '../oncall';
+import { listTrips } from '../trips';
+import { routeOf, VEHICLES } from '@/domain/trips';
 import { listAvailability } from '../availability';
 import { correctionText, listCorrections } from '../correction-store';
 import { ABSENCE_LABELS, availabilityText, CORRECTION_LABELS, fmtDate, fmtDateTime, fmtTime, PERIOD_LABELS, placeLabel, TYPE_LABELS } from '../format';
@@ -96,6 +98,11 @@ export function personTables(db: DbClient, org: OrgRow, projects: ProjectRow[], 
       name: 'Rufbereitschaft (Plan)',
       head: ['Datum', 'Beginn', 'Ende'],
       rows: async (ids) => (await listDuties(db, org.id, ids, FIRST, LAST)).map((d) => ({ userId: d.userId, cells: [fmtDate(d.date), d.start, d.end] })),
+    },
+    {
+      name: 'Fahrten',
+      head: ['Datum', 'Von – nach', 'Zweck', 'Fahrzeug', 'Kilometer', 'Mitfahrende', 'Kilometerstand', 'Stand', 'Bezahlt €'],
+      rows: async (ids) => (await listTrips(db, org.id, FIRST, LAST, ids)).map((x) => ({ userId: x.userId, cells: [fmtDate(x.date), routeOf(x), x.purpose, VEHICLES[x.vehicle], x.km, x.passengers || null, x.odometer, x.refused ? `nicht übernommen: ${x.refused}` : x.paid ? 'abgerechnet' : 'offen', x.amount] })),
     },
     {
       name: 'Verfügbarkeit',

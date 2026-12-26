@@ -11,7 +11,7 @@ import { toISODate } from '@/domain/time';
 import { getT } from '@/i18n/server';
 import { flexLimits } from '@/domain/flex';
 import { orgRules } from '@/lib/org';
-import { ABSENCE_LABELS, flexText, fmtDateTime, fmtDays, fmtH, fmtMonth, PERIOD_LABELS } from '@/lib/format';
+import { ABSENCE_LABELS, flexText, fmtDateTime, fmtDays, fmtH, fmtMonth, fmtNumber, PERIOD_LABELS } from '@/lib/format';
 import { Badge, Card, PageHeader, SeverityBadge, Stat } from '@/components/ui';
 import { CorrectionList } from '@/components/CorrectionList';
 import { SettlementList } from '@/components/SettlementList';
@@ -19,6 +19,9 @@ import { settlementLines } from '@/lib/settlement-text';
 import { DayList } from '@/components/DayList';
 import { DutyCard } from '@/components/DutyCard';
 import { ownDuties } from '@/lib/oncall';
+import { listTrips } from '@/lib/trips';
+import { fmtAmount } from '@/domain/pay-items';
+import { kmOf, sumOf, tripRules } from '@/domain/trips';
 import { PlanAdopt } from '@/components/PlanAdopt';
 import { correctionView, listCorrections } from '@/lib/correction-store';
 import { planForDays } from '@/lib/roster';
@@ -57,6 +60,9 @@ export default async function MonthPage({ searchParams }: { searchParams: { m?: 
   const monthOver = today > summary.to;
   const signed = countersignedAt(period);
   const status = period?.status ?? 'open';
+  const trips = await listTrips(db, s.org.id, summary.from, summary.to, [s.user.id]);
+  const rides = trips.filter((x) => !x.refused);
+  const back = trips.length - rides.length;
   const nonInfo = summary.violations.filter((v) => v.severity !== 'info');
   const isCurrent = today >= summary.from && today <= summary.to;
   const balance = balanceToDate(summary, today);
@@ -197,6 +203,13 @@ export default async function MonthPage({ searchParams }: { searchParams: { m?: 
       )}
 
       <DutyCard duties={duties} t={t} />
+      {(trips.length > 0 || tripRules(s.org.settings).on) && (
+        <Card title={t('Fahrten')} className="mb-4" action={<Link href={`/app/fahrten?m=${m}`} className="btn-ghost btn-sm">{trips.length ? t('Ansehen') : t('Fahrt eintragen')}</Link>}>
+          {rides.length > 0 && <p className="text-sm tabular-nums">{`${fmtNumber(kmOf(rides))} km · ${fmtAmount(sumOf(rides, tripRules(s.org.settings)), 'eur')}`}</p>}
+          {back > 0 && <p className="text-sm text-red-700">{t('Zurückgegebene Fahrten: {n}. Bitte ansehen und richtigstellen.', { n: back })}</p>}
+          {!trips.length && <p className="text-sm text-muted">{t('In diesem Monat ist noch keine Fahrt eingetragen.')}</p>}
+        </Card>
+      )}
 
       <div className="flex items-center justify-between gap-3 mt-6 mb-2">
         <h2 className="font-semibold">{t('Tage')}</h2>

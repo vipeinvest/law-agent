@@ -13,6 +13,8 @@ import { RemindForm } from './RemindForm';
 import { tellsPayroll } from '@/lib/payroll-ready';
 import { TeamRosterForm } from './TeamRosterForm';
 import { HandoverForm } from './HandoverForm';
+import { TripsForm } from './TripsForm';
+import { tripRules } from '@/domain/trips';
 import { HolidayPayForm } from './HolidayPayForm';
 import { OvertimeForm } from './OvertimeForm';
 import { toISODate } from '@/domain/time';
@@ -72,6 +74,11 @@ export default async function SettingsPage() {
       <div className="mt-6 scroll-mt-20" id="arbeitsorte">
         <Card title="Arbeitsorte">
           <PlacesForm places={orgPlaces(s.org)} />
+        </Card>
+      </div>
+      <div className="mt-6 scroll-mt-20" id="fahrten">
+        <Card title="Fahrten und Kilometergeld">
+          <TripsForm rules={tripRules(s.org.settings)} />
         </Card>
       </div>
       <div className="mt-6">

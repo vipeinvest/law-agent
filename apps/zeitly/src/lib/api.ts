@@ -22,6 +22,15 @@ export function fail(status: number, message: string, details?: unknown): NextRe
   return NextResponse.json({ error: message, details }, { status });
 }
 
+/** Control characters and halves of characters: nobody types them, and a workbook that holds one cannot be opened. */
+// eslint-disable-next-line no-control-regex
+const NO_TEXT = /[\u0001-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
+export function clean(v: unknown): unknown {
+  if (typeof v === 'string') return v.replace(NO_TEXT, '');
+  if (Array.isArray(v)) return v.map(clean);
+  return v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, clean(x)])) : v;
+}
+
 export async function parseBody<S extends z.ZodTypeAny>(req: Request, schema: S): Promise<z.output<S>> {
   let body: unknown;
   try {
@@ -29,7 +38,7 @@ export async function parseBody<S extends z.ZodTypeAny>(req: Request, schema: S)
   } catch {
     throw new ApiError(400, 'Ungültiger Request-Body.');
   }
-  const parsed = schema.safeParse(body);
+  const parsed = schema.safeParse(clean(body));
   if (!parsed.success) throw new ApiError(400, 'Eingaben unvollständig oder ungültig.', parsed.error.flatten());
   return parsed.data;
 }

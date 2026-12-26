@@ -676,7 +676,7 @@ test.describe('small screens', () => {
       const page = await ctx.newPage();
       if (lang) expect((await ctx.request.patch('/api/me', { data: { lang } })).status()).toBe(200);
       const tooWide: string[] = [];
-      const own = ['/app', '/app/mitteilungen', '/app/dokumente', '/app/woche', '/app/monat', '/app/abwesenheiten', '/app/verfuegbarkeit', '/app/profil'];
+      const own = ['/app', '/app/mitteilungen', '/app/dokumente', '/app/woche', '/app/monat', '/app/abwesenheiten', '/app/verfuegbarkeit', '/app/fahrten', '/app/profil'];
       for (const path of lang ? own : ['/admin', '/admin/freigaben', '/admin/dienstplan', '/admin/rufbereitschaft', '/admin/mitarbeiter/arbeitszeit', '/admin/export', '/admin/export/pruefmappe', '/admin/auva-zuschuss', '/admin/abwesenheiten', '/admin/mitarbeiter', '/admin/mitarbeiter/import', '/admin/mitarbeiter/angaben', `/admin/mitarbeiter/${p.id}`, `/admin/mitarbeiter/${p.id}?tab=urlaub`, `/admin/mitarbeiter/${p.id}?tab=stammdaten`, `/admin/mitarbeiter/${p.id}?tab=onboarding`, '/admin/mitarbeiter/neu', '/admin/kosten', '/admin/mitteilungen', '/admin/dokumente', '/admin/dokumente/neu', '/admin/projekte', '/admin/projekte/ohne', '/admin/import', '/admin/einstellungen', '/admin/protokoll', ...own]) {
         await page.goto(path);
         // phones use other fonts than this machine: letters that are about a tenth wider still have to fit
@@ -1141,6 +1141,73 @@ test('allowances are counted from the records and entered with one tap', async (
   await page.getByRole('button', { name: 'Aus den Zeiten berechnen' }).click();
   await form.getByRole('button', { name: `Außendienst ${stamp} löschen` }).click();
   await expect(form.getByTestId('allowance-rules')).toHaveCount(0);
+  await owner.close();
+});
+
+test('a trip in the own car is entered on the phone and paid with the month', async ({ page, browser }) => {
+  const shot = async (p: Page, name: string, full = false) => void (process.env.SHOT && (await p.screenshot({ path: `${process.env.SHOT}/${name}.png`, fullPage: full })));
+  const stamp = Date.now() % 1e6;
+  const person = await createPerson(browser, `Fritz Fahrer ${stamp}`, { startDate: '2026-01-01', trackingStart: null });
+  const owner = await ownerContext(browser, { width: 360, height: 740 });
+  const office = await owner.newPage();
+  await office.goto('/admin/einstellungen#fahrten');
+  await office.waitForLoadState('networkidle');
+  const settings = office.locator('#fahrten');
+  await settings.getByLabel('Mitarbeiter:innen tragen Fahrten mit dem eigenen Fahrzeug ein').check();
+  await expect(settings.getByLabel('Auto')).toHaveValue('0,50');
+  await settings.getByLabel('Lohnart').fill('3010');
+  await shot(office, 'fahrt-einstellung');
+  await settings.getByRole('button', { name: 'Speichern' }).click();
+  await expect(settings.getByRole('status')).toHaveText('Gespeichert.');
+
+  await page.setViewportSize({ width: 360, height: 740 });
+  await login(page, person.email);
+  await page.getByRole('link', { name: 'Fahrt mit dem eigenen Fahrzeug' }).click();
+  await page.getByRole('button', { name: 'Fahrt eintragen' }).click();
+  const form = page.getByRole('dialog');
+  await form.getByLabel('Startort').fill('Büro');
+  await form.getByLabel('Ziel').fill('Linz');
+  await form.getByLabel('Zweck').fill('Montage bei Kunde Huber');
+  await form.getByLabel('Kilometer', { exact: true }).fill('viel');
+  await form.getByRole('button', { name: 'Speichern' }).click();
+  await expect(form.getByRole('alert')).toContainText('Kilometer als Zahl');
+  await form.getByLabel('Kilometer', { exact: true }).fill('24,5');
+  await form.getByLabel('Mitfahrende').selectOption('1');
+  await expect(form.getByTestId('trip-amount')).toHaveText('Kilometergeld: 15,93 €');
+  await shot(page, 'fahrt-formular');
+  await form.getByRole('button', { name: 'Speichern' }).click();
+  await expect(page.getByTestId('trips')).toContainText('Büro – Linz und zurück');
+  // the same way again: only the date is left to check
+  await page.getByTestId('usual-trips').getByRole('button').click();
+  await expect(form.getByLabel('Zweck')).toHaveValue('Montage bei Kunde Huber');
+  await form.getByRole('button', { name: 'Speichern' }).click();
+  await expect(page.getByTestId('trips').locator('> li')).toHaveCount(2);
+  await expect(page.getByTestId('trip-sum')).toContainText('31,86 €');
+  await shot(page, 'fahrt-liste', true);
+
+  await office.goto(`/admin/export?m=${today.slice(0, 7)}`);
+  await office.waitForLoadState('networkidle');
+  const row = office.getByTestId('open-trips').locator('> li').filter({ hasText: person.name });
+  await expect(row).toContainText('2 Fahrten, 49 km');
+  await expect(row).toContainText('doppelt eingetragen');
+  await row.locator('summary').click();
+  await row.getByRole('button', { name: /zurückgeben/ }).first().click();
+  await office.getByRole('dialog').getByLabel('Grund').fill('Bitte den Kilometerstand ergänzen.');
+  await shot(office, 'fahrt-zurueck');
+  await office.getByRole('dialog').getByRole('button', { name: 'Zurückgeben' }).click();
+  await expect(office.getByRole('status').filter({ hasText: 'zurückgegeben' })).toBeVisible();
+  await expect(row).toContainText('1 Fahrt, 24,5 km');
+  expect(await office.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  await row.scrollIntoViewIfNeeded();
+  await shot(office, 'fahrt-buero');
+  await office.getByRole('button', { name: /€ übernehmen/ }).click();
+  await expect(office.getByTestId('pay-items')).toContainText('3010 Kilometergeld');
+
+  await page.reload();
+  await expect(page.getByTestId('trips')).toContainText('Bitte den Kilometerstand ergänzen.');
+  await expect(page.getByTestId('trips')).toContainText('abgerechnet');
+  await expect(page.getByTestId('trips').getByRole('button', { name: 'Bearbeiten' })).toHaveCount(1);
+  await shot(page, 'fahrt-fertig', true);
   await owner.close();
 });
 

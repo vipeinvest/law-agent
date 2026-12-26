@@ -56,6 +56,7 @@ Der Auftragsverarbeiter verarbeitet die Daten nicht für eigene Zwecke, insbeson
 | Lohnzettel und Dokumente | vom Verantwortlichen oder seiner Lohnverrechnung hochgeladene PDF-Dateien, Zeitpunkt des ersten Öffnens |
 | Zeitkonto | Abrechnung der Überstunden je Monat, Korrekturen und ausbezahltes Guthaben mit Stunden und Grund |
 | Zulagen und Prämien (falls verwendet) | Bezeichnung, Betrag oder Menge, Lohnart und Monat |
+| Fahrten mit dem eigenen Fahrzeug (falls verwendet) | Datum, Strecke, Zweck, Fahrzeugart, Kilometer, Zahl der Mitfahrenden, Kilometerstand; von der Person eingetragen, keine Ortung |
 | Rückfragen der Lohnverrechnung (falls verwendet) | Frage und Antwort zu einem Monat, betroffene Person, Verfasser:innen und Zeitpunkte |
 | Personalfragebogen (falls verwendet) | Geburtsdatum und -ort, Staatsbürgerschaft, Familienstand, Adresse, Kontakt, Notfallkontakt, Sozialversicherungsnummer, Bankverbindung, Angaben für Lohnsteuer und Familienbonus (auch zu Kindern), hochgeladene Unterlagen (Ausweis, e-card, Meldezettel, Aufenthaltstitel, Bankkarte) |
 | Stempeln am Tablet (falls verwendet) | Name in der Liste, PIN als Prüfwert |

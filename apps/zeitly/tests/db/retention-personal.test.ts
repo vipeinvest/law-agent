@@ -15,7 +15,7 @@ let owner: string;
 const YEAR = new Date().getUTCFullYear();
 const OLD = YEAR - 10; // before the cut-off
 const KEPT = YEAR - 5; // inside the 7 years
-const PERSONAL_TABLES = ['zt_files', 'zt_documents', 'zt_employee_profiles', 'zt_onboarding', 'zt_timers', 'zt_sessions', 'zt_availability', 'zt_oncall', 'zt_user_qualifications', 'zt_youth_records', 'zt_sick_claims'];
+const PERSONAL_TABLES = ['zt_files', 'zt_documents', 'zt_employee_profiles', 'zt_onboarding', 'zt_timers', 'zt_sessions', 'zt_availability', 'zt_oncall', 'zt_trips', 'zt_user_qualifications', 'zt_youth_records', 'zt_sick_claims'];
 
 beforeAll(async () => {
   db = await openTestDb();
@@ -41,6 +41,7 @@ async function person(email: string, name: string, opts: { active?: boolean; end
   await db.query(`insert into zt_mail_log (org_id, to_email, template, subject, status) values ($1,$2,'invite','Einladung','sent')`, [org, email]);
   await db.query(`insert into zt_availability (org_id, user_id, kind, weekday) values ($1,$2,'no',1)`, [org, id]);
   await db.query(`insert into zt_oncall (org_id, user_id, date, start_time, end_time) values ($1,$2,$3,'17:00','08:00')`, [org, id, `${KEPT}-03-02`]);
+  await db.query(`insert into zt_trips (org_id, user_id, date, origin, destination, purpose, vehicle, km) values ($1,$2,$3,'Wien','Linz','Kunde','car',184)`, [org, id, `${KEPT}-03-02`]);
   await db.query(`with q as (insert into zt_qualifications (org_id, name) values ($1, gen_random_uuid()::text) returning id) insert into zt_user_qualifications (org_id, user_id, qualification_id) select $1, $2, id from q`, [org, id]);
   await db.query(`insert into zt_youth_records (org_id, user_id, residence) values ($1,$2,'Wien')`, [org, id]);
   await db.query(`insert into zt_sick_claims (org_id, user_id, date_from, date_to, status) values ($1,$2,$3,$3,'claimed')`, [org, id, `${YEAR - 1}-02-01`]);
@@ -183,6 +184,16 @@ describe('retention run', () => {
     expect((await call(run)).body).toMatchObject({ anonymized: 1, deletedEntries: 1 });
     await expectNothingPersonalLeft(held.id, ['Petra', 'petra', '12 Cga']);
     expect((await db.query(`select action from zt_audit_log where org_id = $1 and action in ('user.hold','user.release') order by id`, [org])).rows).toEqual([{ action: 'user.hold' }, { action: 'user.release' }]);
+  });
+
+  it('counts trips on their own', async () => {
+    const id = await addUser(db, org, `fahrer${n}@firma.at`, { name: 'Fritz' });
+    expect(await retentionDue(db, org)).toBeNull();
+    await db.query(`insert into zt_trips (org_id, user_id, date, origin, destination, purpose, vehicle, km) values ($1,$2,$3,'Wien','Linz','Kunde','car',184)`, [org, id, `${OLD}-03-02`]);
+    expect(await retentionDue(db, org)).toBe(`${YEAR - 8}-12-31`);
+    expect((await call(preview, { method: 'GET' })).body.oldTrips).toBe(1);
+    await call(run);
+    expect(await count(db, `zt_trips where user_id = $1`, [id])).toBe(0);
   });
 
   it('a hold needs a reason and an admin, and stays in the company', async () => {
