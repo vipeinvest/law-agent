@@ -52,6 +52,7 @@ export const ACTION_LABELS: Record<string, string> = {
   'export.project': 'Stundennachweis für Kunden erstellt',
   'org.update': 'Einstellungen geändert',
   'org.places': 'Arbeitsorte geändert',
+  'org.allowances': 'Zulagen aus den Zeiten geändert',
   'tablet.place': 'Ort eines Tablets geändert',
   'export.journal': 'PDF-Export',
   'export.inspection': 'Prüfmappe erstellt',

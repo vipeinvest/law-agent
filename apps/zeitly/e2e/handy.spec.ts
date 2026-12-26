@@ -1093,6 +1093,48 @@ test('a bonus for payroll, taken over into the next month', async ({ browser }) 
   await owner.close();
 });
 
+test('allowances are counted from the records and entered with one tap', async ({ browser }) => {
+  const stamp = Date.now() % 1e6;
+  const person = await createPerson(browser, `Zita Zulage ${stamp}`, { startDate: '2026-01-01', trackingStart: '2026-01-01' });
+  const owner = await ownerContext(browser, { width: 360, height: 740 });
+  for (const date of ['2026-04-07', '2026-04-08', '2026-04-11']) expect((await owner.request.post('/api/entries', { data: { userId: person.id, date, start: '08:00', end: '13:00', type: 'work', location: 'field' } })).status()).toBeLessThan(300);
+  const page = await owner.newPage();
+  page.on('dialog', (d) => d.accept());
+  await page.goto('/admin/export?m=2026-04');
+  await page.waitForLoadState('networkidle');
+  await page.getByRole('button', { name: 'Aus den Zeiten berechnen' }).click();
+  const form = page.getByRole('dialog');
+  await form.getByLabel('Name der Zulage').fill(`Außendienst ${stamp}`);
+  await form.getByLabel('Für jeden Tag mit').selectOption({ label: 'Arbeit am Ort: Außendienst' });
+  await form.getByLabel('An welchen Tagen').selectOption({ label: 'Montag bis Freitag, ohne Feiertage' });
+  await form.getByLabel('Was gemeldet wird').selectOption({ label: 'Betrag je Tag' });
+  await form.getByLabel('Euro je Tag').fill('12,50');
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/zulage-regel.png` });
+  await form.getByRole('button', { name: 'Speichern' }).click();
+  await expect(form.getByTestId('allowance-rules')).toContainText('je Tag am Ort „Außendienst“, nur Mo–Fr ohne Feiertage, 12,50 € je Tag');
+  await form.getByRole('button', { name: 'Schließen' }).click();
+  await expect(page.getByTestId('allowance-hint')).toContainText('noch nicht eingetragen');
+  if (process.env.SHOT) await page.getByTestId('allowance-hint').scrollIntoViewIfNeeded();
+  await page.getByRole('button', { name: 'Ansehen und übernehmen' }).click();
+  const row = form.getByTestId('allowance-list').locator('li').filter({ hasText: `Zita Zulage ${stamp}` });
+  await expect(row).toContainText('2 Tage');
+  await expect(row).toContainText('25,00 €');
+  await expect(row).toContainText('Monat nicht freigegeben');
+  await expect(row.getByRole('checkbox')).not.toBeChecked();
+  await row.getByRole('checkbox').check();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/zulage-liste.png` });
+  await form.getByRole('button', { name: '1 übernehmen' }).click();
+  await expect(page.getByRole('status')).toHaveText('1 Eintrag aus den Zeiten übernommen.');
+  await expect(page.getByTestId('pay-items')).toContainText(`Außendienst ${stamp}`);
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/zulage-fertig.png`, fullPage: true });
+  // the other tests of the company go on without it
+  await page.getByRole('button', { name: 'Aus den Zeiten berechnen' }).click();
+  await form.getByRole('button', { name: `Außendienst ${stamp} löschen` }).click();
+  await expect(form.getByTestId('allowance-rules')).toHaveCount(0);
+  await owner.close();
+});
+
 test('breaks with times, and the folder for an inspection', async ({ page, browser }) => {
   const p = await createPerson(browser, 'Petra Pause', { gleitzeit: false, startDate: today, trackingStart: null });
   await page.setViewportSize({ width: 360, height: 740 });

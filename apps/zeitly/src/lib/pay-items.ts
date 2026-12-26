@@ -119,8 +119,11 @@ export const payItemSchema = z.object({
   unit: z.enum(Object.keys(PAY_UNITS) as [PayUnit, ...PayUnit[]]),
 });
 
-const insert = (c: DbClient, s: Session, userId: string, year: number, month: number, i: Pick<PayItem, 'label' | 'code' | 'qty' | 'unit'> & { request?: string }) =>
+export const insertPayItem = (c: DbClient, s: Session, userId: string, year: number, month: number, i: Pick<PayItem, 'label' | 'code' | 'qty' | 'unit'> & { request?: string }) =>
   c.query(`insert into zt_pay_items (org_id, user_id, year, month, label, code, qty, unit, created_by, request) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) on conflict (user_id, request) do nothing returning id`, [s.org.id, userId, year, month, i.label, i.code, Math.round(i.qty * 100) / 100, i.unit, s.user.id, i.request ?? null]);
+
+/** Whatever is entered for several people out of what is there already: one after the other. */
+export const lockPayItems = (c: DbClient, orgId: string) => c.query(`select pg_advisory_xact_lock(hashtext($1))`, [`pay-items:${orgId}`]);
 
 /** One item for one person or the same for several. */
 export async function addPayItems(db: Db, s: Session, actor: AuditActor, b: z.infer<typeof payItemSchema>): Promise<number> {
@@ -129,7 +132,7 @@ export async function addPayItems(db: Db, s: Session, actor: AuditActor, b: z.in
   if (ids.some((id) => !people.some((u) => u.id === id))) throw new ApiError(400, 'In diesem Monat hat nicht jede der Personen einen Vertrag. Bitte die Seite neu laden.');
   await inTx(db, async (c) => {
     for (const id of ids) {
-      if (!(await insert(c, s, id, b.year, b.month, b)).rows.length) continue;
+      if (!(await insertPayItem(c, s, id, b.year, b.month, b)).rows.length) continue;
       await audit(c, actor, s.org.id, 'pay_item.create', 'user', id, null, { year: b.year, month: b.month, label: b.label, code: b.code, qty: b.qty, unit: b.unit });
     }
   });
@@ -141,13 +144,13 @@ export async function copyPayItems(db: Db, s: Session, actor: AuditActor, year: 
   const people = new Set((await payableUsers(db, s, year, month)).map((u) => u.id));
   const [py, pm] = prevMonth(year, month);
   return inTx(db, async (c) => {
-    await c.query(`select pg_advisory_xact_lock(hashtext($1))`, [`pay-items:${s.org.id}`]); // two clicks at once must not copy twice
+    await lockPayItems(c, s.org.id); // two clicks at once must not copy twice
     const key = (i: PayItem) => JSON.stringify([i.userId, i.label.toLowerCase(), i.code, i.unit]);
     const there = new Set((await payItems(c, s, year, month)).map(key));
     const all = await payItems(c, s, py, pm);
     const items = all.filter((i) => people.has(i.userId) && !there.has(key(i)));
     for (const i of items) {
-      await insert(c, s, i.userId, year, month, i);
+      await insertPayItem(c, s, i.userId, year, month, i);
       await audit(c, actor, s.org.id, 'pay_item.create', 'user', i.userId, null, { year, month, label: i.label, code: i.code, qty: i.qty, unit: i.unit, copied: true });
     }
     return { count: items.length, left: all.length - items.length };

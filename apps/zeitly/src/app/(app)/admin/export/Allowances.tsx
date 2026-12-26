@@ -1,0 +1,256 @@
+'use client';
+import { useState, type FormEvent } from 'react';
+import { useRouter } from 'next/navigation';
+import { Plus, X } from 'lucide-react';
+import { HoursInput } from '@/components/HourInputs';
+import { Sheet } from '@/components/Sheet';
+import { Badge, Field, Spinner } from '@/components/ui';
+import { describeAllowance, MAX_ALLOWANCES, type Allowance } from '@/domain/allowances';
+import { formatHoursInput, parseHours } from '@/domain/hours';
+import { fmtAmount, parseAmount } from '@/domain/pay-items';
+import { placeLabel } from '@/domain/places';
+import type { EntryLocation } from '@/domain/types';
+import { fmtMonth } from '@/lib/format';
+import { newId } from '@/lib/offline-queue';
+import type { Suggestion } from '@/lib/allowances';
+
+export interface AllowanceProps {
+  year: number;
+  month: number;
+  rules: Allowance[];
+  suggestions: Suggestion[];
+  places: EntryLocation[];
+  departments: Array<{ id: string; name: string }>;
+}
+
+async function send(method: 'POST' | 'PATCH', body: object): Promise<{ count?: number; rules?: Allowance[]; error?: string }> {
+  const r = await fetch('/api/admin/pay-items', { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null);
+  const d = await r?.json().catch(() => null);
+  return r?.ok && d ? d : { error: d?.error || 'Keine Verbindung.' };
+}
+const keyOf = (x: Suggestion) => `${x.rule} ${x.userId}`;
+
+/** What the records of the month say about allowances and is not entered yet. */
+export function TakeAllowances({ year, month, rules, suggestions, onSaved }: AllowanceProps & { onSaved: (text: string) => void }) {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  if (!suggestions.length) return null;
+  const chosen = suggestions.filter((x) => picked.has(keyOf(x)));
+
+  function toggle(keys: string[], on: boolean) {
+    const next = new Set(picked);
+    for (const k of keys) if (on) next.add(k);
+    else next.delete(k);
+    setPicked(next);
+  }
+  async function save() {
+    setBusy(true);
+    setError(null);
+    const d = await send('POST', { action: 'take', year, month, picks: chosen.map(({ rule, userId, qty }) => ({ rule, userId, qty })) });
+    setBusy(false);
+    if (d.error) {
+      setError(d.error);
+      return router.refresh();
+    }
+    setOpen(false);
+    onSaved(`${d.count} ${d.count === 1 ? 'Eintrag' : 'Einträge'} aus den Zeiten übernommen.`);
+  }
+  return (
+    <div className="bg-brand/5 rounded-lg p-3 mb-3 text-sm" data-testid="allowance-hint">
+      <p>
+        Aus den Zeiten: {suggestions.length === 1 ? '1 Zulage ist' : `${suggestions.length} Zulagen sind`} noch nicht eingetragen.{' '}
+        <button
+          className="underline font-medium"
+          onClick={() => {
+            // months that can still change, and what would be taken away again, need a look first
+            setPicked(new Set(suggestions.filter((x) => !x.open && x.qty > 0).map(keyOf)));
+            setError(null);
+            setOpen(true);
+          }}
+        >
+          Ansehen und übernehmen
+        </button>
+      </p>
+      {open && (
+        <Sheet title={`Zulagen aus den Zeiten, ${fmtMonth(year, month)}`} onClose={() => setOpen(false)}>
+          <div className="space-y-4" data-testid="allowance-list">
+            {rules
+              .map((r) => ({ r, list: suggestions.filter((x) => x.rule === r.id) }))
+              .filter(({ list }) => list.length)
+              .map(({ r, list }) => (
+                <fieldset key={r.id}>
+                  <legend className="sr-only">{r.label}</legend>
+                  <label className="flex items-center gap-3 font-semibold text-sm">
+                    <input type="checkbox" checked={list.every((x) => picked.has(keyOf(x)))} onChange={(e) => toggle(list.map(keyOf), e.target.checked)} />
+                    <span className="min-w-0 [overflow-wrap:anywhere]">{r.label}</span>
+                  </label>
+                  <ul className="border border-line rounded-lg divide-y divide-line mt-2">
+                    {list.map((x) => (
+                      <li key={x.userId}>
+                        <label className="flex items-start gap-3 px-3 py-2.5 text-sm">
+                          <input type="checkbox" className="mt-0.5" checked={picked.has(keyOf(x))} onChange={(e) => toggle([keyOf(x)], e.target.checked)} />
+                          <span className="flex-1 min-w-0">
+                            <span className="[overflow-wrap:anywhere]">{x.name}</span>
+                            <span className="block text-muted">
+                              {x.days} {x.days === 1 ? 'Tag' : 'Tage'}
+                              {x.there !== 0 && `, eingetragen sind schon ${fmtAmount(x.there, x.unit)}`}
+                            </span>
+                            {x.open && <Badge tone="amber">Monat nicht freigegeben</Badge>}
+                          </span>
+                          <span className="tabular-nums shrink-0">{fmtAmount(x.qty, x.unit)}</span>
+                        </label>
+                      </li>
+                    ))}
+                  </ul>
+                </fieldset>
+              ))}
+            {error && (
+              <p className="text-sm text-red-700" role="alert">
+                {error}
+              </p>
+            )}
+            <button className="btn-primary" disabled={busy || !chosen.length} onClick={save}>
+              {busy ? <Spinner /> : chosen.length ? `${chosen.length} übernehmen` : 'Übernehmen'}
+            </button>
+          </div>
+        </Sheet>
+      )}
+    </div>
+  );
+}
+
+const EMPTY = { id: '', label: '', code: '', what: '', min: '', days: 'all' as Allowance['days'], unit: 'st' as Allowance['unit'], amount: '', departmentId: '' };
+const draftOf = (r: Allowance): typeof EMPTY => ({ id: r.id, label: r.label, code: r.code, what: r.kind === 'place' ? `place:${r.place}` : r.kind, min: r.minMinutes > 1 ? formatHoursInput(r.minMinutes) : '', days: r.days, unit: r.unit, amount: r.amount === null ? '' : String(r.amount).replace('.', ','), departmentId: r.departmentId ?? '' });
+
+/** Which allowances the company pays for which days. */
+export function AllowanceRules({ rules: known, places, departments, onClose }: Pick<AllowanceProps, 'rules' | 'places' | 'departments'> & { onClose: () => void }) {
+  const router = useRouter();
+  const [rules, setRules] = useState(known);
+  const [v, setV] = useState<typeof EMPTY | null>(known.length ? null : EMPTY);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const used = rules.flatMap((r) => (r.place && !places.includes(r.place) ? [r.place] : []));
+
+  async function store(next: Allowance[]) {
+    setBusy(true);
+    setError(null);
+    const d = await send('PATCH', { known: rules, rules: next });
+    setBusy(false);
+    if (d.error) return setError(d.error);
+    setRules(d.rules ?? next);
+    setV(null);
+    router.refresh();
+  }
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    if (!v) return;
+    const min = v.min.trim() ? parseHours(v.min) : 0;
+    if (min === null || min > 1440) return setError('Bitte bei „Ab wie vielen Stunden am Tag“ höchstens 24 Stunden angeben, z. B. 3 oder 4:30.');
+    const amount = v.unit === 'eur' ? parseAmount(v.amount) : null;
+    if (v.unit === 'eur' && (amount === null || amount <= 0 || amount > 10_000)) return setError('Bitte den Betrag je Tag angeben, z. B. 12,50.');
+    const place = v.what.startsWith('place:') ? (v.what.slice(6) as EntryLocation) : null;
+    const rule: Allowance = { id: v.id || newId(), label: v.label.trim(), code: v.code.trim(), kind: place ? 'place' : (v.what as Allowance['kind']), place, minMinutes: min, days: v.days, unit: v.unit, amount, departmentId: v.departmentId || null };
+    void store(v.id ? rules.map((r) => (r.id === v.id ? rule : r)) : [...rules, rule]);
+  }
+
+  return (
+    <Sheet title="Zulagen aus den Zeiten" onClose={onClose}>
+      <div className="space-y-4">
+        <p className="text-sm text-muted">Fairhours zählt jeden Monat mit und schlägt vor, was einzutragen ist. Welche Zulagen zustehen, steht im Kollektivvertrag oder im Dienstvertrag.</p>
+        {rules.length > 0 && (
+          <ul className="border border-line rounded-lg divide-y divide-line text-sm" data-testid="allowance-rules">
+            {rules.map((r) => (
+              <li key={r.id} className="flex items-start gap-2 px-3 py-2">
+                <button className="flex-1 min-w-0 text-left" aria-label={`${r.label} ändern`} disabled={busy} onClick={() => { setError(null); setV(draftOf(r)); }}>
+                  <span className="font-medium underline [overflow-wrap:anywhere]">{r.label}</span>
+                  <span className="block text-muted [overflow-wrap:anywhere]">{describeAllowance(r, departments.find((d) => d.id === r.departmentId)?.name)}</span>
+                </button>
+                <button className="btn-ghost btn-sm shrink-0" aria-label={`${r.label} löschen`} disabled={busy} onClick={() => confirm(`${r.label} nicht mehr vorschlagen? Was schon eingetragen ist, bleibt.`) && void store(rules.filter((x) => x.id !== r.id))}>
+                  <X className="w-4 h-4" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        {!v && rules.length < MAX_ALLOWANCES && (
+          <button className="btn-secondary btn-sm" onClick={() => { setError(null); setV(EMPTY); }}>
+            <Plus className="w-4 h-4" /> Weitere Zulage
+          </button>
+        )}
+        {v && (
+          <form onSubmit={submit} className="space-y-3" key={v.id}>
+            <Field label="Name der Zulage" htmlFor="al-label">
+              <input id="al-label" className="input" value={v.label} onChange={(e) => setV({ ...v, label: e.target.value })} maxLength={80} required placeholder="z. B. Außendienst" autoComplete="off" />
+            </Field>
+            <Field label="Für jeden Tag mit" htmlFor="al-what">
+              <select id="al-what" className="input" value={v.what} onChange={(e) => setV({ ...v, what: e.target.value })} required>
+                <option value="">Bitte wählen</option>
+                {[...new Set([...places, ...used])].map((l) => (
+                  <option key={l} value={`place:${l}`}>
+                    Arbeit am Ort: {placeLabel(l)}
+                  </option>
+                ))}
+                <option value="oncall">Rufbereitschaft</option>
+                <option value="night">Nachtarbeit</option>
+                <option value="work">Arbeit</option>
+              </select>
+            </Field>
+            <Field label="An welchen Tagen" htmlFor="al-days">
+              <select id="al-days" className="input" value={v.days} onChange={(e) => setV({ ...v, days: e.target.value as Allowance['days'] })}>
+                <option value="all">An allen</option>
+                <option value="workdays">Montag bis Freitag, ohne Feiertage</option>
+                <option value="off">Samstag, Sonntag und Feiertag</option>
+              </select>
+            </Field>
+            <Field label="Ab wie vielen Stunden am Tag (optional)" htmlFor="al-min">
+              <HoursInput id="al-min" value={v.min} onChange={(min) => setV({ ...v, min })} />
+            </Field>
+            {departments.length > 0 && (
+              <Field label="Für wen" htmlFor="al-dep">
+                <select id="al-dep" className="input" value={v.departmentId} onChange={(e) => setV({ ...v, departmentId: e.target.value })}>
+                  <option value="">Alle</option>
+                  {departments.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      Nur {d.name}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            )}
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="Was gemeldet wird" htmlFor="al-unit">
+                <select id="al-unit" className="input" value={v.unit} onChange={(e) => setV({ ...v, unit: e.target.value as Allowance['unit'] })}>
+                  <option value="st">Anzahl (Stück)</option>
+                  <option value="d">Anzahl (Tage)</option>
+                  <option value="h">Stunden</option>
+                  <option value="eur">Betrag je Tag</option>
+                </select>
+              </Field>
+              {v.unit === 'eur' ? (
+                <Field label="Euro je Tag" htmlFor="al-amount">
+                  <input id="al-amount" className="input" inputMode="decimal" value={v.amount} onChange={(e) => setV({ ...v, amount: e.target.value })} required placeholder="12,50" autoComplete="off" />
+                </Field>
+              ) : (
+                <span />
+              )}
+            </div>
+            <Field label="Lohnart (Nummer)" htmlFor="al-code">
+              <input id="al-code" className="input" value={v.code} onChange={(e) => setV({ ...v, code: e.target.value })} maxLength={20} placeholder="optional" autoComplete="off" />
+            </Field>
+            <button className="btn-primary" disabled={busy || !v.label.trim() || !v.what}>
+              {busy ? <Spinner /> : 'Speichern'}
+            </button>
+          </form>
+        )}
+        {error && (
+          <p className="text-sm text-red-700" role="alert">
+            {error}
+          </p>
+        )}
+      </div>
+    </Sheet>
+  );
+}

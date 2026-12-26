@@ -1,13 +1,14 @@
 'use client';
 import { useRef, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
-import { Copy, Plus, X } from 'lucide-react';
+import { Calculator, Copy, Plus, X } from 'lucide-react';
 import { Sheet } from '@/components/Sheet';
 import { Card, Field, Spinner } from '@/components/ui';
 import { fmtAmount, parseAmount, PAY_UNITS, type PayUnit } from '@/domain/pay-items';
 import { fmtMonth } from '@/lib/format';
 import { newId } from '@/lib/offline-queue';
 import type { PayItem } from '@/lib/pay-items';
+import { AllowanceRules, TakeAllowances, type AllowanceProps } from './Allowances';
 
 type Known = Pick<PayItem, 'label' | 'code' | 'unit'>;
 interface Props {
@@ -21,6 +22,7 @@ interface Props {
   before: number;
   /** Payroll reads, admins enter. */
   canEdit: boolean;
+  allowances: Pick<AllowanceProps, 'rules' | 'suggestions' | 'places' | 'departments'>;
 }
 
 async function call(method: 'POST' | 'DELETE', body: object): Promise<{ count?: number; left?: number; error?: string }> {
@@ -36,9 +38,10 @@ const copied = (n: number, left: number) =>
   ].join(' ').trim();
 
 /** What payroll gets besides hours and days: bonuses, allowances, kilometres, deductions. */
-export function PayItems({ year, month, people, items, known, before, canEdit }: Props) {
+export function PayItems({ year, month, people, items, known, before, canEdit, allowances }: Props) {
   const router = useRouter();
   const [adding, setAdding] = useState(false);
+  const [ruling, setRuling] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const persons = [...new Map(items.map((i) => [i.userId, i.name]))];
@@ -95,6 +98,16 @@ export function PayItems({ year, month, people, items, known, before, canEdit }:
         </p>
       )}
       {canEdit && (
+        <TakeAllowances
+          {...{ year, month }}
+          {...allowances}
+          onSaved={(text) => {
+            setMessage({ ok: true, text });
+            router.refresh();
+          }}
+        />
+      )}
+      {canEdit && (
         <div className="flex flex-wrap gap-2">
           <button className="btn-secondary btn-sm" onClick={() => setAdding(true)} disabled={!people.length}>
             <Plus className="w-4 h-4" /> Eintragen
@@ -104,8 +117,12 @@ export function PayItems({ year, month, people, items, known, before, canEdit }:
               {busy === 'copy' ? <Spinner /> : <Copy className="w-4 h-4" />} Vom Vormonat übernehmen
             </button>
           )}
+          <button className="btn-ghost btn-sm" onClick={() => setRuling(true)}>
+            <Calculator className="w-4 h-4" /> Aus den Zeiten berechnen
+          </button>
         </div>
       )}
+      {ruling && <AllowanceRules {...allowances} onClose={() => setRuling(false)} />}
       {adding && (
         <PayItemSheet
           {...{ year, month, people, known }}

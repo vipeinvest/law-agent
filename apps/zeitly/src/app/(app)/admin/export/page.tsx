@@ -10,6 +10,10 @@ import { onceOnly, payrollCorrections } from '@/lib/payroll-report';
 import Link from 'next/link';
 import { LeavingFigures } from '@/components/LeavingCard';
 import { leavingIn } from '@/lib/leaving';
+import { allowancesOf } from '@/domain/allowances';
+import { suggestions } from '@/lib/allowances';
+import { listDepartments } from '@/lib/departments';
+import { orgPlaces } from '@/lib/places';
 import { hasPayItems, knownPayItems, latePayItems, openPayItems, payableUsers, payItems, seesPayItems } from '@/lib/pay-items';
 import { fmtAmount } from '@/domain/pay-items';
 import { payrollQuestions } from '@/lib/payroll-questions';
@@ -180,6 +184,12 @@ export default async function ExportPage({ searchParams }: { searchParams: { m?:
           known={isAdmin(s.user) ? await knownPayItems(db, s.org.id) : []}
           before={isAdmin(s.user) ? (await payItems(db, s, ...prevMonth(year, month))).length : 0}
           canEdit={isAdmin(s.user)}
+          allowances={{
+            rules: allowancesOf(s.org.settings),
+            suggestions: isAdmin(s.user) ? suggestions(s.org, data, items) : [],
+            places: orgPlaces(s.org).list,
+            departments: isAdmin(s.user) ? (await listDepartments(db, s.org.id)).map(({ id, name }) => ({ id, name })) : [],
+          }}
         />
       ) : (
         (await hasPayItems(db, s.org.id, year, month, team.map((u) => u.id))) && <p className="text-sm text-muted mt-4">Für diesen Monat sind auch Zulagen oder Prämien eingetragen. Sie stehen nur in den Dateien, die Admins oder die Lohnverrechnung selbst laden.</p>
