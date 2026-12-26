@@ -32,9 +32,10 @@ import { SwapQuestions } from './SwapQuestions';
 import { offersFor } from '@/lib/replacement';
 import { PlanAdopt } from '@/components/PlanAdopt';
 import { calendarLink } from '@/lib/calendar-link';
+import { expenseRules } from '@/domain/expenses';
 import { journeyRules } from '@/domain/journeys';
 import { tripRules } from '@/domain/trips';
-import { Briefcase, Car } from 'lucide-react';
+import { Briefcase, Car, ReceiptText } from 'lucide-react';
 import { planForDays } from '@/lib/roster';
 import { handovers } from '@/lib/handover';
 import { swapQuestions, swapsOn } from '@/lib/swaps';
@@ -54,7 +55,8 @@ export default async function HomePage({ searchParams }: { searchParams: { schic
   const { rules, employment } = sessionContext(s);
   if (s.user.role === 'payroll') redirect('/admin/export');
   const journeys = journeyRules(s.org.settings).on;
-  const expenses = (tripRules(s.org.settings).on || journeys) && (
+  const receipts = expenseRules(s.org.settings).on;
+  const expenses = (tripRules(s.org.settings).on || journeys || receipts) && (
     <div className="flex flex-wrap gap-2">
       {tripRules(s.org.settings).on && (
         <Link href="/app/fahrten" className="btn-secondary w-full sm:w-auto">
@@ -64,6 +66,11 @@ export default async function HomePage({ searchParams }: { searchParams: { schic
       {journeys && (
         <Link href="/app/dienstreisen" className="btn-secondary w-full sm:w-auto">
           <Briefcase className="w-4 h-4" /> {t('Dienstreisen')}
+        </Link>
+      )}
+      {receipts && (
+        <Link href="/app/auslagen" className="btn-secondary w-full sm:w-auto">
+          <ReceiptText className="w-4 h-4" /> {t('Auslagen')}
         </Link>
       )}
     </div>

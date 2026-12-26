@@ -1,7 +1,7 @@
 import 'server-only';
 import { z } from 'zod';
 import type { Db, DbClient } from '@/db/client';
-import { fmtAmount, TRIP_ITEMS } from '@/domain/pay-items';
+import { fmtAmount, isCounted, TRIP_ITEMS } from '@/domain/pay-items';
 import { monthRange, toISODate } from '@/domain/time';
 import { beyondYear, firstTripDay, kmOf, sumOf, tripAmount, tripRules, tripRulesSchema, tripSchema, twice, VEHICLES, type Trip, type TripInput, type TripRules, type Vehicle } from '@/domain/trips';
 import type { ISODate } from '@/domain/types';
@@ -109,7 +109,7 @@ export interface OpenTrips {
   typed: string | null;
 }
 /** Mileage allowance that does not come from trips, whatever it was called. */
-const isMileage = (i: PayItem, code: string) => i.allowance !== TRIP_ITEMS && (i.unit === 'km' || /kilometer|km-geld/i.test(i.label) || (!!code && i.code === code));
+const isMileage = (i: PayItem, code: string) => !isCounted(i.allowance) && (i.unit === 'km' || /kilometer|km-geld/i.test(i.label) || (!!code && i.code === code));
 export async function openTrips(db: DbClient, s: Session, year: number, month: number): Promise<{ people: OpenTrips[]; /** Earlier months with open trips ("2026-03"). */ earlier: string[]; /** There is a logbook for the month, and for the year. */ log: { month: boolean; year: boolean } }> {
   const { org } = s;
   const { from, to } = monthRange(year, month);

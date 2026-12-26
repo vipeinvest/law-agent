@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { ChevronLeft, ChevronRight, Download } from 'lucide-react';
 import { getDb } from '@/db/client';
+import { expenseRules } from '@/domain/expenses';
 import { journeyRules, totalOf, worthOf } from '@/domain/journeys';
 import { fmtAmount } from '@/domain/pay-items';
 import { monthRange, toISODate } from '@/domain/time';
@@ -60,7 +61,7 @@ export default async function JourneysPage({ searchParams }: { searchParams: { m
           <Download className="w-4 h-4" /> {t('Dienstreisen')} (Excel)
         </a>
       )}
-      <p className="text-sm text-muted mt-3">{t('Eine Dienstreise zählt zu dem Monat, in dem sie endet. Arbeitszeit und Fahrten mit dem eigenen Fahrzeug trägst du extra ein. Rechnungen für Hotel oder Bahn gibst du wie bisher im Büro ab.')}</p>
+      <p className="text-sm text-muted mt-3">{t('Eine Dienstreise zählt zu dem Monat, in dem sie endet. Arbeitszeit und Fahrten mit dem eigenen Fahrzeug trägst du extra ein.')} {expenseRules(s.org.settings).on ? t('Rechnungen für Hotel oder Bahn trägst du unter „Auslagen“ ein.') : t('Rechnungen für Hotel oder Bahn gibst du wie bisher im Büro ab.')}</p>
     </div>
   );
 }

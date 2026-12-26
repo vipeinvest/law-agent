@@ -91,6 +91,17 @@ it('gives the owner everything, and only the own company', async () => {
   expect(exportBusy(b.orgId)).toBe(false);
 });
 
+it('has the receipts of expenses with their list', async () => {
+  await b.db.query(`insert into zt_expenses (org_id, user_id, date, kind, purpose, amount, mime, size_bytes, sha256, content) values ($1,$2,'2026-10-05','material','Schrauben',24.9,'image/png',4,'s','\\x01020304'), ($1,$2,'2026-10-05','material','Schrauben',3,'application/pdf',1,'t','\\x05')`, [b.orgId, eva]);
+  await b.as(boss);
+  const zip = await download(all, '/');
+  expect(Object.keys(zip.files).filter((n) => n.includes('/Belege/')).sort()).toEqual(['Personen/Eva_Muller_P-3/Belege/2026-10-05_Schrauben.pdf', 'Personen/Eva_Muller_P-3/Belege/2026-10-05_Schrauben.png']);
+  expect([...zip.files['Personen/Eva_Muller_P-3/Belege/2026-10-05_Schrauben.png']]).toEqual([1, 2, 3, 4]);
+  expect(zip.text('Tabellen/Auslagen.csv')).toContain('Eva Müller;P-3;5.10.2026;Material und Werkzeug;Schrauben;24,9;ja;offen');
+  expect(zip.json('expenses')[0]).not.toHaveProperty('content');
+  await b.db.query(`delete from zt_expenses`);
+});
+
 it('has the questions of payroll, also those about nobody', async () => {
   for (const id of [eva, null]) await b.db.query(`insert into zt_payroll_questions (org_id, user_id, year, month, question) values ($1,$2,2026,10,$3)`, [b.orgId, id, id ? 'Zu Eva' : 'Zum Monat']);
   await b.as(boss);

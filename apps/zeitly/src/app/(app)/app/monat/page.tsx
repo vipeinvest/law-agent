@@ -22,6 +22,8 @@ import { ownDuties } from '@/lib/oncall';
 import { listTrips } from '@/lib/trips';
 import { listJourneys } from '@/lib/journeys';
 import { journeyRules, totalOf, worthOf } from '@/domain/journeys';
+import { expenseRules, totalOfExpenses } from '@/domain/expenses';
+import { listExpenses } from '@/lib/expenses';
 import { fmtAmount } from '@/domain/pay-items';
 import { kmOf, sumOf, tripRules } from '@/domain/trips';
 import { PlanAdopt } from '@/components/PlanAdopt';
@@ -69,6 +71,8 @@ export default async function MonthPage({ searchParams }: { searchParams: { m?: 
   const journeys = await listJourneys(db, s.org.id, summary.from, summary.to, [s.user.id]);
   const returned = journeys.filter((x) => x.refused).length;
   const due = journeys.filter((x) => !x.refused).reduce((n, x) => n + totalOf(worthOf(x, allowance, s.org.time_zone)) * 100, 0) / 100;
+  const expenses = await listExpenses(db, s.org.id, summary.from, summary.to, [s.user.id]);
+  const sentBack = expenses.filter((x) => x.state === 'refused').length;
   const nonInfo = summary.violations.filter((v) => v.severity !== 'info');
   const isCurrent = today >= summary.from && today <= summary.to;
   const balance = balanceToDate(summary, today);
@@ -222,6 +226,13 @@ export default async function MonthPage({ searchParams }: { searchParams: { m?: 
           {returned > 0 && <p className="text-sm text-red-700">{t('Zurückgegebene Dienstreisen: {n}. Bitte ansehen und richtigstellen.', { n: returned })}</p>}
           {journeys.length > returned && !due && <p className="text-sm text-muted">{t('Eingetragene Dienstreisen: {n}', { n: journeys.length - returned })}</p>}
           {!journeys.length && <p className="text-sm text-muted">{t('In diesem Monat ist noch keine Dienstreise eingetragen.')}</p>}
+        </Card>
+      )}
+      {(expenses.length > 0 || expenseRules(s.org.settings).on) && (
+        <Card title={t('Auslagen')} className="mb-4" action={<Link href={`/app/auslagen?m=${m}`} className="btn-ghost btn-sm">{expenses.length ? t('Ansehen') : t('Auslage eintragen')}</Link>}>
+          {expenses.length > sentBack && <p className="text-sm tabular-nums">{t('Für die Firma bezahlt: {amount}', { amount: fmtAmount(totalOfExpenses(expenses.filter((x) => x.state !== 'refused')), 'eur') })}</p>}
+          {sentBack > 0 && <p className="text-sm text-red-700">{t('Zurückgegebene Auslagen: {n}. Bitte ansehen und richtigstellen.', { n: sentBack })}</p>}
+          {!expenses.length && <p className="text-sm text-muted">{t('In diesem Monat ist noch keine Auslage eingetragen.')}</p>}
         </Card>
       )}
 

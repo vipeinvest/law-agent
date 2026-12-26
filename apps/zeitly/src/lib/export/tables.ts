@@ -2,7 +2,10 @@ import 'server-only';
 import type { DbClient } from '@/db/client';
 import { breakKey, breakTimes } from '@/domain/breaks';
 import { listDuties } from '../oncall';
+import { EXPENSE_KINDS } from '@/domain/expenses';
+import { listExpenses } from '../expenses';
 import { listJourneys } from '../journeys';
+import { expenseState } from './expenses-xlsx';
 import { listTrips } from '../trips';
 import { routeOf, VEHICLES } from '@/domain/trips';
 import { listAvailability } from '../availability';
@@ -109,6 +112,11 @@ export function personTables(db: DbClient, org: OrgRow, projects: ProjectRow[], 
       name: 'Dienstreisen',
       head: ['Beginn', 'Uhrzeit', 'Ende', 'Uhrzeit', 'Ziel', 'Land', 'Zweck', 'Nächte pauschal', 'Bezahlte Essen', 'Stand', 'Taggeld bezahlt €', 'Nächtigungsgeld bezahlt €'],
       rows: async (ids) => (await listJourneys(db, org.id, FIRST, LAST, ids)).map((x) => ({ userId: x.userId, cells: [fmtDate(x.fromDate), x.fromTime, fmtDate(x.toDate), x.toTime, x.destination, x.country ?? 'Inland', x.purpose, x.nights || null, Object.entries(x.meals).sort().map(([d, n]) => `${fmtDate(d)}: ${n}`).join(', ') || null, x.refused ? `nicht übernommen: ${x.refused}` : x.paid ? 'abgerechnet' : x.nothingDue ? 'nichts zu zahlen' : 'offen', x.dayAmount, x.nightAmount] })),
+    },
+    {
+      name: 'Auslagen',
+      head: ['Datum', 'Art', 'Zweck', 'Betrag €', 'Beleg', 'Stand'],
+      rows: async (ids) => (await listExpenses(db, org.id, FIRST, LAST, ids)).map((x) => ({ userId: x.userId, cells: [fmtDate(x.date), EXPENSE_KINDS[x.kind], x.purpose, x.amount, x.receipt ? 'ja' : 'fehlt', expenseState(x)] })),
     },
     {
       name: 'Verfügbarkeit',

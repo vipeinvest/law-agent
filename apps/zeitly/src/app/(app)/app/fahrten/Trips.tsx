@@ -63,7 +63,11 @@ export function Trips({ trips, usual, rules, day, first, last }: { trips: Trip[]
     setError(null);
     const d = await call('POST', { ...form, km, odometer: odometer ? Number(odometer) : null, ...(form.id ? {} : { request: request.current }) });
     setBusy(false);
-    if (d.error) return setError(t.msg(d.error));
+    if (d.error) {
+      setForm((f) => f ?? form); // closed meanwhile: nothing that was entered gets lost
+      setError(t.msg(d.error));
+      return router.refresh(); // it may have been saved, with only the answer lost
+    }
     setForm(null);
     setMessage({ ok: true, text: t('Fahrt vom {date} gespeichert.', { date: fmtDate(form.date, {}, t) }) });
     router.refresh();

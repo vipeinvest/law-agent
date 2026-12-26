@@ -4,6 +4,7 @@ import { Camera, Check, ChevronLeft, ChevronRight, FileText, Mic, MicOff, Sparkl
 import clsx from 'clsx';
 import { Field, Spinner } from '@/components/ui';
 import { DOC_KINDS, DOC_LABELS, needsWorkPermit, validateIban, validateSvNumber, type DocKind } from '@/domain/onboarding';
+import { smallPhoto } from '@/lib/photo';
 
 type Data = Record<string, Record<string, unknown>>;
 interface Ctx {
@@ -137,7 +138,7 @@ export function OnboardingWizard({ token }: { token: string }) {
     setSaving(true);
     setError(null);
     try {
-      const blob = await downscale(file);
+      const blob = await smallPhoto(file);
       const fd = new FormData();
       fd.append('kind', kind);
       fd.append('file', blob, file.name || `${kind}.jpg`);
@@ -509,23 +510,5 @@ export function OnboardingWizard({ token }: { token: string }) {
       else list[i] = { ...list[i], ...patch };
       return { ...d, tax: { ...(d.tax || {}), children: list } };
     });
-  }
-}
-
-/** Client-side downscale to max 1600 px JPEG (keeps uploads small, PDFs pass through). */
-async function downscale(file: File): Promise<Blob> {
-  if (!file.type.startsWith('image/') || file.size < 400 * 1024) return file;
-  try {
-    const bmp = await createImageBitmap(file);
-    const max = 1600;
-    const scale = Math.min(1, max / Math.max(bmp.width, bmp.height));
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.round(bmp.width * scale);
-    canvas.height = Math.round(bmp.height * scale);
-    canvas.getContext('2d')!.drawImage(bmp, 0, 0, canvas.width, canvas.height);
-    const blob = await new Promise<Blob | null>((res) => canvas.toBlob(res, 'image/jpeg', 0.86));
-    return blob || file;
-  } catch {
-    return file;
   }
 }

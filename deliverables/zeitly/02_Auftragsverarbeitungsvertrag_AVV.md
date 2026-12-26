@@ -58,6 +58,7 @@ Der Auftragsverarbeiter verarbeitet die Daten nicht für eigene Zwecke, insbeson
 | Zulagen und Prämien (falls verwendet) | Bezeichnung, Betrag oder Menge, Lohnart und Monat |
 | Fahrten mit dem eigenen Fahrzeug (falls verwendet) | Datum, Strecke, Zweck, Fahrzeugart, Kilometer, Zahl der Mitfahrenden, Kilometerstand; von der Person eingetragen, keine Ortung |
 | Dienstreisen (falls verwendet) | Abreise und Rückkehr mit Uhrzeit, Ziel, Land, Zweck, Zahl der Nächte und der bezahlten Essen; von der Person eingetragen |
+| Auslagen (falls verwendet) | Datum, Art, Zweck, Betrag, Foto oder PDF des Belegs, Stand der Auszahlung; von der Person eingetragen |
 | Rückfragen der Lohnverrechnung (falls verwendet) | Frage und Antwort zu einem Monat, betroffene Person, Verfasser:innen und Zeitpunkte |
 | Personalfragebogen (falls verwendet) | Geburtsdatum und -ort, Staatsbürgerschaft, Familienstand, Adresse, Kontakt, Notfallkontakt, Sozialversicherungsnummer, Bankverbindung, Angaben für Lohnsteuer und Familienbonus (auch zu Kindern), hochgeladene Unterlagen (Ausweis, e-card, Meldezettel, Aufenthaltstitel, Bankkarte) |
 | Stempeln am Tablet (falls verwendet) | Name in der Liste, PIN als Prüfwert |

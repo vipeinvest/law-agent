@@ -2,7 +2,7 @@ import 'server-only';
 import { z } from 'zod';
 import type { Db, DbClient } from '@/db/client';
 import { endOf, journeyRules, journeyRulesSchema, journeySchema, journeyWorth, lastDay, MAX_JOURNEY_DAYS, nightsOf, sharedDays, startOf, totalOf, type Journey, type JourneyInput, type JourneyRules, type Worth } from '@/domain/journeys';
-import { fmtAmount, JOURNEY_ITEMS } from '@/domain/pay-items';
+import { fmtAmount, isCounted, JOURNEY_ITEMS } from '@/domain/pay-items';
 import { eachDay, monthRange, toISODate, toLocalTime } from '@/domain/time';
 import { firstTripDay } from '@/domain/trips';
 import type { ISODate } from '@/domain/types';
@@ -125,7 +125,7 @@ export interface OpenJourneys {
   /** Payroll gets something for the same thing already ("60,00 €"). */
   typed: string | null;
 }
-const isAllowance = (i: PayItem, r: JourneyRules) => i.allowance !== JOURNEY_ITEMS && (/taggeld|tagesgeld|tagsatz|diäten|nächtigung|nachtgeld/i.test(i.label) || (!!i.code && [r.dayCode, r.nightCode].includes(i.code)));
+const isAllowance = (i: PayItem, r: JourneyRules) => !isCounted(i.allowance) && (/taggeld|tagesgeld|tagsatz|diäten|nächtigung|nachtgeld/i.test(i.label) || (!!i.code && [r.dayCode, r.nightCode].includes(i.code)));
 /** Too short to be worth anything: nothing to decide on. */
 const counts = (j: Journey, r: JourneyRules, tz: string) => !j.paid && !j.refused && !j.nothingDue && (!!j.country || totalOf(journeyWorth(j, r, tz)) > 0);
 

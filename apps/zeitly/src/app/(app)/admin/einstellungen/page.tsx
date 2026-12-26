@@ -15,6 +15,8 @@ import { TeamRosterForm } from './TeamRosterForm';
 import { HandoverForm } from './HandoverForm';
 import { TripsForm } from './TripsForm';
 import { JourneysForm } from './JourneysForm';
+import { ExpensesForm } from './ExpensesForm';
+import { expenseRules } from '@/domain/expenses';
 import { tripRules } from '@/domain/trips';
 import { journeyRules } from '@/domain/journeys';
 import { HolidayPayForm } from './HolidayPayForm';
@@ -86,6 +88,11 @@ export default async function SettingsPage() {
       <div className="mt-6 scroll-mt-20" id="dienstreisen">
         <Card title="Dienstreisen und Taggeld">
           <JourneysForm rules={journeyRules(s.org.settings)} />
+        </Card>
+      </div>
+      <div className="mt-6 scroll-mt-20" id="auslagen">
+        <Card title="Auslagen mit Beleg">
+          <ExpensesForm rules={expenseRules(s.org.settings)} />
         </Card>
       </div>
       <div className="mt-6">

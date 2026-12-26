@@ -77,7 +77,11 @@ export function Journeys({ journeys, rules, tz, day, first, last }: { journeys: 
     const { abroad: _, ...body } = entered;
     const d = await call('POST', { ...body, ...(form.id ? {} : { request: request.current }) });
     setBusy(false);
-    if (d.error) return setError(t.msg(d.error));
+    if (d.error) {
+      setForm((f) => f ?? form); // closed meanwhile: nothing that was entered gets lost
+      setError(t.msg(d.error));
+      return router.refresh(); // it may have been saved, with only the answer lost
+    }
     setForm(null);
     // it stands in the month in which it ended
     const month = lastDay(form).slice(0, 7);

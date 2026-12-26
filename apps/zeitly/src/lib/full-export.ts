@@ -1,11 +1,13 @@
 import 'server-only';
 import type { DbClient } from '@/db/client';
+import { RECEIPT_TYPES } from '@/domain/expenses';
 import { DOC_LABELS } from '@/domain/onboarding';
 import { ACTION_LABELS } from './audit-labels';
 import { listDepartments } from './departments';
 import { fileSafe } from './export/common';
 import { csvLines, csvRows } from './export/csv';
 import { buildPersonnelSheetPdf } from './export/personnel-pdf';
+import { listExpenses, receiptFiles } from './expenses';
 import { personTables, type Cell } from './export/tables';
 import { zipStream, type ZipPart } from './export/zip';
 import { fmtDate, fmtDateTime, ROLE_LABELS } from './format';
@@ -38,6 +40,7 @@ const PERSON_TABLES: Array<{ table: string; key?: string; whole?: boolean; only?
   { table: 'zt_oncall' },
   { table: 'zt_trips' },
   { table: 'zt_journeys' },
+  { table: 'zt_expenses' },
   { table: 'zt_availability' },
   { table: 'zt_shift_offers', whole: true }, // names who dropped out
   { table: 'zt_shift_handovers' },
@@ -193,6 +196,7 @@ async function* parts(db: DbClient, scope: ExportScope, now: Date): AsyncGenerat
       const c = content[0]?.content;
       if (c) yield { name: `${folder}/${free(taken, fileSafe(d.title) || 'Dokument', '.pdf')}`, content: typeof c === 'string' ? Buffer.from(c.replace(/^\\x/, ''), 'hex') : c };
     }
+    yield* receiptFiles(db, await listExpenses(db, org.id, '1900-01-01', '9999-12-31', [u.id]), (x) => `${folder}/Belege/${free(taken, fileSafe(`${x.date} ${x.purpose}`).slice(0, 80) || 'Beleg', `.${RECEIPT_TYPES[x.receipt!]}`)}`);
   }
 
   // the records as they are stored
@@ -243,7 +247,7 @@ function readme({ org, person }: ExportScope, now: Date): string {
         'Diese Datei enthält, was in Fairhours über diese Person gespeichert ist (Art. 15 und 20 DSGVO, § 26 Abs 8 AZG).',
         '',
         'Tabellen    Arbeitszeiten, Abwesenheiten, Monate und mehr zum Öffnen in Excel',
-        'Dokumente   Lohnzettel, andere Dokumente, Personalfragebogen und hochgeladene Unterlagen',
+        'Dokumente   Lohnzettel, andere Dokumente, Personalfragebogen, hochgeladene Unterlagen und Belege',
         'Daten       dieselben Angaben vollständig in maschinenlesbarer Form (JSON)',
         '',
         'Zwecke, Empfänger, Speicherdauer und Rechte stehen in der Datenschutzinformation des Arbeitgebers.',
@@ -254,7 +258,7 @@ function readme({ org, person }: ExportScope, now: Date): string {
         made,
         '',
         'Tabellen    Arbeitszeiten, Abwesenheiten, Monate, Dienstplan und mehr zum Öffnen in Excel',
-        'Personen    je Person ein Ordner mit Lohnzetteln, Dokumenten, Personalfragebogen und Unterlagen',
+        'Personen    je Person ein Ordner mit Lohnzetteln, Dokumenten, Personalfragebogen, Unterlagen und Belegen',
         'Daten       alle Datensätze vollständig in maschinenlesbarer Form (JSON), eine Datei je Tabelle',
         '',
         'Freigegebene Monate stehen in Daten/periods.json im Feld "snapshot" so, wie sie freigegeben wurden.',
@@ -270,8 +274,8 @@ function readme({ org, person }: ExportScope, now: Date): string {
 export async function exportSize(db: DbClient, orgId: string): Promise<{ people: number; documents: number; bytes: number }> {
   const { rows } = await db.query<{ people: number; documents: number; bytes: number }>(
     `select (select count(*) from zt_users where org_id = $1)::int as people,
-            ((select count(*) from zt_documents where org_id = $1) + (select count(*) from zt_files where org_id = $1 and deleted_at is null))::int as documents,
-            ((select coalesce(sum(size_bytes), 0) from zt_documents where org_id = $1) + (select coalesce(sum(size_bytes), 0) from zt_files where org_id = $1 and deleted_at is null))::float8 as bytes`,
+            ((select count(*) from zt_documents where org_id = $1) + (select count(*) from zt_files where org_id = $1 and deleted_at is null) + (select count(*) from zt_expenses where org_id = $1 and content is not null))::int as documents,
+            ((select coalesce(sum(size_bytes), 0) from zt_documents where org_id = $1) + (select coalesce(sum(size_bytes), 0) from zt_files where org_id = $1 and deleted_at is null) + (select coalesce(sum(size_bytes), 0) from zt_expenses where org_id = $1))::float8 as bytes`,
     [orgId],
   );
   return rows[0];

@@ -95,7 +95,7 @@ export interface RetentionPreview {
   oldDocuments: number;
   /** Bonuses and allowances entered for payroll. */
   oldPayItems: number;
-  /** Trips in the own vehicle and business journeys. */
+  /** Trips in the own vehicle, business journeys and expenses. */
   oldTrips: number;
   oldQuestions: number;
   /** People whose records stay whatever their age, not counted above. */
@@ -125,6 +125,7 @@ export async function retentionDue(db: DbClient, orgId: string): Promise<string 
          or exists (select 1 from zt_pay_items where org_id = $1 and make_date(year, month, 1) <= $2::date and ${FREE})
          or exists (select 1 from zt_trips where org_id = $1 and date <= $2::date and ${FREE})
          or exists (select 1 from zt_journeys where org_id = $1 and ${LAST_DAY} <= $2::date and ${FREE})
+         or exists (select 1 from zt_expenses where org_id = $1 and date <= $2::date and ${FREE})
          or exists (select 1 from zt_payroll_questions where org_id = $1 and make_date(year, month, 1) <= $2::date and (user_id is null or ${FREE}))
          or exists (select 1 from zt_account_bookings where org_id = $1 and make_date(year, month, 1) <= $2::date and ${FREE})
          or exists (select 1 from zt_users u where ${FORMER}) as due`,
@@ -144,7 +145,7 @@ export async function retentionPreview(db: DbClient, orgId: string): Promise<Ret
   const { rows: former } = await db.query<{ id: string; name: string; email: string | null; end_date: string | null; entries: number; files: number; last_entry: string | null }>(
     `select u.id, u.name, u.email, u.employment->>'endDate' as end_date,
             (select count(*) from zt_time_entries e where e.user_id = u.id)::int as entries,
-            ((select count(*) from zt_files f where f.user_id = u.id) + (select count(*) from zt_documents d where d.user_id = u.id))::int as files,
+            ((select count(*) from zt_files f where f.user_id = u.id) + (select count(*) from zt_documents d where d.user_id = u.id) + (select count(*) from zt_expenses e where e.user_id = u.id and e.content is not null))::int as files,
             (select max(date)::text from zt_time_entries e where e.user_id = u.id) as last_entry
        from zt_users u where ${FORMER}`,
     [orgId, cutoffDate],
@@ -158,7 +159,7 @@ export async function retentionPreview(db: DbClient, orgId: string): Promise<Ret
     oldAudit: await count(`select count(*)::int as n from zt_audit_log l where org_id = $1 and at <= ($2::date + interval '1 day') and ${FREE_LOG}`),
     oldDocuments: await count(`select count(*)::int as n from zt_documents where org_id = $1 and month <= $2::date and ${FREE}`),
     oldPayItems: await count(`select count(*)::int as n from zt_pay_items where org_id = $1 and make_date(year, month, 1) <= $2::date and ${FREE}`),
-    oldTrips: (await count(`select count(*)::int as n from zt_trips where org_id = $1 and date <= $2::date and ${FREE}`)) + (await count(`select count(*)::int as n from zt_journeys where org_id = $1 and ${LAST_DAY} <= $2::date and ${FREE}`)),
+    oldTrips: (await count(`select count(*)::int as n from zt_trips where org_id = $1 and date <= $2::date and ${FREE}`)) + (await count(`select count(*)::int as n from zt_journeys where org_id = $1 and ${LAST_DAY} <= $2::date and ${FREE}`)) + (await count(`select count(*)::int as n from zt_expenses where org_id = $1 and date <= $2::date and ${FREE}`)),
     oldQuestions: await count(`select count(*)::int as n from zt_payroll_questions where org_id = $1 and make_date(year, month, 1) <= $2::date and (user_id is null or ${FREE})`),
     held: (await db.query<{ id: string; name: string; reason: string }>(`select id, name, retention_hold as reason from zt_users where org_id = $1 and deleted_at is null and retention_hold is not null order by name, id`, [orgId])).rows,
   };
@@ -263,7 +264,7 @@ async function purgePerson(c: DbClient, p: Person): Promise<PurgeCounts> {
   const del = deleter(c);
   const { emails, names } = await knownValues(c, p);
   const counts = {
-    deletedFiles: (await del(`delete from zt_files where user_id = $1`, [p.id])) + (await del(`delete from zt_documents where user_id = $1`, [p.id])),
+    deletedFiles: (await del(`delete from zt_files where user_id = $1`, [p.id])) + (await del(`delete from zt_documents where user_id = $1`, [p.id])) + (await del(`delete from zt_expenses where user_id = $1 and content is not null`, [p.id])),
     deletedProfiles: await del(`delete from zt_employee_profiles where user_id = $1`, [p.id]),
     deletedOnboardings: await del(`delete from zt_onboarding where user_id = $1`, [p.id]),
     deletedSessions: await del(`delete from zt_sessions where user_id = $1`, [p.id]),
@@ -279,6 +280,7 @@ async function purgePerson(c: DbClient, p: Person): Promise<PurgeCounts> {
   await c.query(`delete from zt_oncall where user_id = $1`, [p.id]);
   await c.query(`delete from zt_trips where user_id = $1`, [p.id]);
   await c.query(`delete from zt_journeys where user_id = $1`, [p.id]);
+  await c.query(`delete from zt_expenses where user_id = $1`, [p.id]);
   await c.query(`delete from zt_availability where user_id = $1`, [p.id]);
   await c.query(`delete from zt_notices n using zt_notice_recipients r where r.notice_id = n.id and r.user_id = $1 and n.vacation_year is not null`, [p.id]);
   await c.query(`delete from zt_notice_recipients where user_id = $1`, [p.id]);
@@ -369,6 +371,7 @@ export async function runRetention(db: Db, orgId: string, actor: AuditActor): Pr
     await c.query(`delete from zt_oncall where org_id = $1 and date <= $2::date and ${FREE}`, [orgId, cutoffDate]);
     await c.query(`delete from zt_trips where org_id = $1 and date <= $2::date and ${FREE}`, [orgId, cutoffDate]);
     await c.query(`delete from zt_journeys where org_id = $1 and ${LAST_DAY} <= $2::date and ${FREE}`, [orgId, cutoffDate]);
+    await c.query(`delete from zt_expenses where org_id = $1 and date <= $2::date and ${FREE}`, [orgId, cutoffDate]);
     await c.query(`delete from zt_shifts where org_id = $1 and date <= $2::date and (user_id is null or ${FREE})`, [orgId, cutoffDate]);
     await audit(c, actor, orgId, 'retention.run', 'org', orgId, null, result);
     return result;

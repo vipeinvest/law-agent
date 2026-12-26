@@ -676,7 +676,7 @@ test.describe('small screens', () => {
       const page = await ctx.newPage();
       if (lang) expect((await ctx.request.patch('/api/me', { data: { lang } })).status()).toBe(200);
       const tooWide: string[] = [];
-      const own = ['/app', '/app/mitteilungen', '/app/dokumente', '/app/woche', '/app/monat', '/app/abwesenheiten', '/app/verfuegbarkeit', '/app/fahrten', '/app/dienstreisen', '/app/profil'];
+      const own = ['/app', '/app/mitteilungen', '/app/dokumente', '/app/woche', '/app/monat', '/app/abwesenheiten', '/app/verfuegbarkeit', '/app/fahrten', '/app/dienstreisen', '/app/auslagen', '/app/profil'];
       for (const path of lang ? own : ['/admin', '/admin/freigaben', '/admin/dienstplan', '/admin/rufbereitschaft', '/admin/mitarbeiter/arbeitszeit', '/admin/export', '/admin/export/pruefmappe', '/admin/auva-zuschuss', '/admin/abwesenheiten', '/admin/mitarbeiter', '/admin/mitarbeiter/import', '/admin/mitarbeiter/angaben', `/admin/mitarbeiter/${p.id}`, `/admin/mitarbeiter/${p.id}?tab=urlaub`, `/admin/mitarbeiter/${p.id}?tab=stammdaten`, `/admin/mitarbeiter/${p.id}?tab=onboarding`, '/admin/mitarbeiter/neu', '/admin/kosten', '/admin/mitteilungen', '/admin/dokumente', '/admin/dokumente/neu', '/admin/projekte', '/admin/projekte/ohne', '/admin/import', '/admin/einstellungen', '/admin/protokoll', ...own]) {
         await page.goto(path);
         // phones use other fonts than this machine: letters that are about a tenth wider still have to fit
@@ -1208,6 +1208,133 @@ test('a trip in the own car is entered on the phone and paid with the month', as
   await expect(page.getByTestId('trips')).toContainText('abgerechnet');
   await expect(page.getByTestId('trips').getByRole('button', { name: 'Bearbeiten' })).toHaveCount(1);
   await shot(page, 'fahrt-fertig', true);
+  await owner.close();
+});
+
+test('an expense is photographed on the phone, looked at in the office and paid with the wage', async ({ page, browser }) => {
+  const shot = async (p: Page, name: string, full = false) => void (process.env.SHOT && (await p.screenshot({ path: `${process.env.SHOT}/${name}.png`, fullPage: full })));
+  const stamp = Date.now() % 1e6;
+  const person = await createPerson(browser, `Beate Beleg ${stamp}`, { startDate: '2026-01-01', trackingStart: null });
+  const owner = await ownerContext(browser, { width: 360, height: 740 });
+  const office = await owner.newPage();
+  await office.goto('/admin/einstellungen#auslagen');
+  await office.waitForLoadState('networkidle');
+  const settings = office.locator('#auslagen');
+  await settings.getByLabel('Mitarbeiter:innen tragen Auslagen mit Beleg ein').check();
+  await settings.getByLabel('Lohnart Auslagenersatz').fill('4100');
+  await shot(office, 'auslage-einstellung');
+  await settings.getByRole('button', { name: 'Speichern' }).click();
+  await expect(settings.getByRole('status')).toHaveText('Gespeichert.');
+
+  await page.setViewportSize({ width: 360, height: 740 });
+  await login(page, person.email);
+  // a photo as large as a phone takes it, with something to recognise it by
+  const photo = await page.evaluate(async () => {
+    const c = Object.assign(document.createElement('canvas'), { width: 3000, height: 4000 });
+    const g = c.getContext('2d')!;
+    g.fillStyle = '#fff';
+    g.fillRect(0, 0, 3000, 4000);
+    g.fillStyle = '#111';
+    g.font = '300px sans-serif';
+    ['BAUMARKT', 'Schrauben', 'Summe 24,90', '22.12.2026'].forEach((x, i) => g.fillText(x, 300, 700 + i * 700));
+    return c.toDataURL('image/png').split(',')[1];
+  });
+  await page.getByRole('link', { name: 'Auslagen' }).click();
+  await page.getByRole('button', { name: 'Auslage eintragen' }).click();
+  const form = page.getByRole('dialog');
+  await shot(page, 'auslage-leer');
+  await form.getByRole('button', { name: 'Speichern' }).click();
+  await expect(form.getByRole('alert')).toContainText('Betrag');
+  await form.getByLabel('Foto', { exact: true }).setInputFiles({ name: 'IMG_1.png', mimeType: 'image/png', buffer: Buffer.from(photo, 'base64') });
+  await expect(form.getByRole('img', { name: 'Foto vom Beleg' })).toBeVisible();
+  await form.getByLabel('Betrag in €').fill('24,90');
+  await form.getByLabel('Was war es?').selectOption({ label: 'Material und Werkzeug' });
+  await form.getByLabel('Wofür?').fill('Schrauben für Kunde Huber');
+  await shot(page, 'auslage-formular');
+  await form.getByRole('button', { name: 'Speichern' }).click();
+  await expect(page.getByRole('status')).toContainText('24,90 € gespeichert');
+  // the connection breaks while the window is closed already: what was entered comes back, a long receipt stays wide enough
+  const long = await page.evaluate(() => Object.assign(document.createElement('canvas'), { width: 1080, height: 9000 }).toDataURL('image/png').split(',')[1]);
+  await page.getByRole('button', { name: 'Auslage eintragen' }).click();
+  await form.getByLabel('Datei', { exact: true }).focus();
+  await form.getByLabel('Datei', { exact: true }).setInputFiles({ name: 'lang.png', mimeType: '', buffer: Buffer.from(long, 'base64') });
+  const small = form.getByRole('img', { name: 'Foto vom Beleg' });
+  await expect(small).toBeVisible();
+  expect(await small.evaluate((i: HTMLImageElement) => [i.naturalWidth, i.naturalHeight])).toEqual([1080, 9000]);
+  await expect(form.getByRole('button', { name: /Größer anzeigen/ })).toBeFocused();
+  await form.getByRole('button', { name: /Größer anzeigen/ }).click();
+  await shot(page, 'auslage-gross');
+  await form.getByRole('button', { name: /Kleiner anzeigen/ }).click();
+  await form.getByLabel('Betrag in €').fill('189,60');
+  await form.getByLabel('Was war es?').selectOption({ label: 'Material und Werkzeug' });
+  await form.getByLabel('Wofür?').fill('Lange Liste');
+  await page.route('**/api/expenses', async (r) => {
+    await new Promise((done) => setTimeout(done, 1500));
+    await r.abort();
+  });
+  await form.getByRole('button', { name: 'Speichern' }).click();
+  await page.keyboard.press('Escape');
+  await expect(form).toHaveCount(0);
+  await expect(form.getByRole('alert')).toContainText('Keine Verbindung');
+  await expect(form.getByLabel('Betrag in €')).toHaveValue('189,60');
+  await expect(small).toBeVisible();
+  await page.unroute('**/api/expenses');
+  await page.keyboard.press('Escape');
+  await form.getByLabel('Betrag in €').waitFor({ state: 'detached' });
+  // a file that is no picture is refused at once
+  await page.getByRole('button', { name: 'Auslage eintragen' }).click();
+  await form.getByLabel('Datei', { exact: true }).setInputFiles({ name: 'x.jpg', mimeType: 'image/jpeg', buffer: Buffer.from('kein Bild') });
+  await expect(form.getByRole('alert')).toContainText('lässt sich nicht als Beleg speichern');
+  await page.keyboard.press('Escape');
+  // one without a receipt, in the month before
+  await page.getByRole('button', { name: 'Auslage eintragen' }).click();
+  await form.getByLabel('Betrag in €').fill('6');
+  const [y, m] = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Vienna' }).split('-').map(Number);
+  const before = m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, '0')}`;
+  await form.getByLabel('Datum').fill(`${before}-15`);
+  await form.getByLabel('Was war es?').selectOption({ label: 'Parken und Maut' });
+  await form.getByLabel('Wofür?').fill('Parkhaus beim Kunden');
+  await form.getByRole('button', { name: 'Speichern' }).click();
+  await expect(page).toHaveURL(new RegExp(before));
+  await expect(page.getByRole('status')).toContainText('6,00 € gespeichert');
+  await expect(page.getByTestId('expenses')).toContainText('Beleg fehlt');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+
+  await office.goto('/admin/export');
+  await office.waitForLoadState('networkidle');
+  // only this month's one is looked at first; the page opens on the month that is due
+  const now = `${y}-${String(m).padStart(2, '0')}`;
+  await office.goto(`/admin/export?m=${now}`);
+  await office.waitForLoadState('networkidle');
+  const row = office.getByTestId('open-expenses').locator('> li').filter({ hasText: person.name });
+  await expect(row.getByRole('checkbox')).toBeChecked();
+  await row.locator('summary').click();
+  await row.scrollIntoViewIfNeeded();
+  await shot(office, 'auslage-buero');
+  const [receipt] = await Promise.all([owner.waitForEvent('page'), row.getByRole('link', { name: /Beleg über 24,90/ }).click()]);
+  await receipt.waitForLoadState();
+  const seen = await receipt.evaluate(() => [document.images[0].naturalWidth, document.images[0].naturalHeight, document.contentType]);
+  expect(seen).toEqual([1500, 2000, 'image/jpeg']);
+  await receipt.close();
+  expect(await office.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  await office.getByRole('button', { name: /€ mit dem Lohn/ }).click();
+  await expect(office.getByTestId('pay-items')).toContainText('4100 Auslagenersatz');
+  // the one without a receipt is not picked by itself, and was paid in cash
+  await office.goto(`/admin/export?m=${before}`);
+  await office.waitForLoadState('networkidle');
+  await expect(row.getByRole('checkbox')).not.toBeChecked();
+  await row.getByRole('checkbox').check();
+  office.once('dialog', (d) => d.accept());
+  await office.getByRole('button', { name: '6,00 € schon ausbezahlt' }).click();
+  await expect(office.getByText('als ausbezahlt vermerkt')).toBeVisible();
+  await office.getByText(/^Direkt ausbezahlt/).click();
+  await expect(office.getByTestId('settled-expenses')).toContainText('Parkhaus beim Kunden');
+  await office.getByTestId('settled-expenses').scrollIntoViewIfNeeded();
+  await shot(office, 'auslage-bar');
+
+  await page.goto('/app/auslagen');
+  await expect(page.getByTestId('expenses')).toContainText('abgerechnet');
+  await shot(page, 'auslage-fertig', true);
   await owner.close();
 });
 
