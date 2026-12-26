@@ -77,6 +77,8 @@ interface Props {
   availability: Record<string, Availability[]>;
   /** opens the search for a replacement of this shift, e.g. from a mail */
   replace: string | null;
+  /** may say that the company works at weekends, which the check does not expect yet */
+  canAllowWeekend: boolean;
   /** amounts are only shown to admin/owner */
   canSeeCost: boolean;
   costs: Record<string, number | null>;
@@ -202,7 +204,7 @@ const PeopleRows = memo(function PeopleRows({ users, days, today, shownDay, shif
   );
 });
 
-export function Planner({ monday, days, today, departments, department, users: everybody, shifts, open: allOpen, outdated, drafts, printable, projects, templates, qualifications, held, prevWeekCount, absences, availability, replace, canSeeCost, costs, budgetWeekly, departmentsBudget }: Props) {
+export function Planner({ monday, days, today, departments, department, users: everybody, shifts, open: allOpen, outdated, drafts, printable, projects, templates, qualifications, held, prevWeekCount, absences, availability, replace, canAllowWeekend, canSeeCost, costs, budgetWeekly, departmentsBudget }: Props) {
   const router = useRouter();
   const places = usePlaces();
   const [editing, setEditing] = useState<Editing | null>(null);
@@ -329,6 +331,15 @@ export function Planner({ monday, days, today, departments, department, users: e
     const d = await post({ action: 'check', monday });
     if (d) setChecks(d.checks);
   }
+  /** Weekly rest then counts on any days instead of the weekend only; the plan is checked again. */
+  async function allowWeekend() {
+    setBusy('weekend');
+    const r = await fetch('/api/admin/org', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ rules: { weekendWork: true } }) }).catch(() => null);
+    setBusy(null);
+    if (!r?.ok) return setMsg({ ok: false, text: 'Das konnte nicht gespeichert werden. Bitte noch einmal versuchen.' });
+    router.refresh();
+    await check();
+  }
   async function publish(force = false) {
     const d = await post({ action: 'publish', monday, force });
     if (!d) return;
@@ -448,6 +459,15 @@ export function Planner({ monday, days, today, departments, department, users: e
                   )),
                 )}
             </ul>
+          )}
+          {canAllowWeekend && checks.some((c) => c.violations.some((v) => v.code === 'WEEKEND_REST_SHORT')) && (
+            <div className="mt-3 rounded-lg px-3 py-2 bg-amber-50 text-sm text-amber-900">
+              <p>Arbeitet ihr regelmäßig am Wochenende, etwa im Gastgewerbe, im Handel oder in der Pflege? Dann muss die Wochenruhe von 36 Stunden nicht am Wochenende liegen, sondern irgendwann in der Woche (ARG § 4).</p>
+              <button className="btn-secondary btn-sm mt-2" onClick={allowWeekend} disabled={busy !== null}>
+                {busy === 'weekend' ? <Spinner /> : 'Ja, bei uns ist Wochenendarbeit erlaubt'}
+              </button>
+              <p className="text-xs mt-1">Gilt für den ganzen Betrieb und steht unter Einstellungen bei den Arbeitszeitregeln.</p>
+            </div>
           )}
           {drafts > 0 && checks.some((c) => c.violations.length) && (
             <button className="btn-danger btn-sm mt-3" onClick={() => publish(true)} disabled={busy !== null}>

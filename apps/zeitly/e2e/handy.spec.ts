@@ -867,9 +867,20 @@ test('staff list: pasted from Excel, checked, and created in one go', async ({ b
   await expect(page.getByRole('row').filter({ hasText: 'Leo Liste' })).not.toContainText('20:00');
   await page.getByLabel('Wochenstunden').selectOption({ label: 'Wochenstunden' });
   await expect(page.getByRole('row').filter({ hasText: 'Leo Liste' })).toContainText('20:00');
+  // corrected on the spot, and changing days for everybody
+  await page.getByLabel('E-Mail in Zeile 4').fill(`liste.d.${n}@steinerfood.com`);
+  await page.getByLabel('E-Mail in Zeile 4').press('Enter');
+  await expect(page.getByTestId('staff-summary')).toHaveText('4 Personen neu');
+  await page.getByLabel(/An wechselnden Tagen/).check();
+  await expect(page.getByRole('row').filter({ hasText: 'Leo Liste' })).toContainText('Dienstplan');
+  await page.getByRole('button', { name: 'Sa', exact: true }).click();
+  await expect(page.getByRole('row').filter({ hasText: 'Leo Liste' })).toContainText('Mo–Sa');
+  await page.getByRole('button', { name: 'Sa', exact: true }).click();
+  await expect(page.getByRole('row').filter({ hasText: 'Leo Liste' })).toContainText('Mo–Fr');
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
-  await page.getByRole('button', { name: '3 Personen anlegen' }).click();
-  await expect(page.getByTestId('staff-summary')).toHaveText('3 Personen angelegt · 1 mit Problemen');
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/liste.png`, fullPage: true });
+  await page.getByRole('button', { name: '4 Personen anlegen' }).click();
+  await expect(page.getByTestId('staff-summary')).toHaveText('4 Personen angelegt');
   await expect(page.getByRole('link', { name: 'PINs fürs Tablet vergeben' })).toBeVisible();
   await page.getByRole('link', { name: 'Zur Mitarbeiterliste' }).click();
   await expect(page.getByRole('link', { name: 'Leo Liste' }).first()).toBeVisible();
@@ -2137,6 +2148,28 @@ test('sick for longer than the pay goes on: the team page says when it ends, the
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
   if (process.env.SHOT) await page.getByTestId('reduced-pay').screenshot({ path: `${process.env.SHOT}/entgelt.png` });
   await owner.close();
+});
+
+test('roster check: weekend work can be allowed where it is missed', async ({ browser }) => {
+  const owner = await ownerContext(browser, { width: 360, height: 740 });
+  const name = `Wanda Wochenende ${Date.now() % 1e6}`;
+  const p = await createPerson(browser, name);
+  for (const date of ['2027-05-08', '2027-05-09']) expect((await owner.request.post('/api/admin/shifts', { data: { action: 'upsert', shift: { userId: p.id, date, start: '08:00', end: '16:00', breakMinutes: 30, location: 'office', projectId: null, note: null } } })).ok()).toBe(true);
+  const page = await owner.newPage();
+  try {
+    await page.goto('/admin/dienstplan?w=2027-05-03');
+    await page.waitForLoadState('networkidle');
+    await page.getByRole('button', { name: 'AZG-Prüfung' }).click();
+    const missed = page.getByRole('listitem').filter({ hasText: name }).filter({ hasText: 'Wochenendruhe' });
+    await expect(missed).toBeVisible();
+    if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/wochenende.png` });
+    await page.getByRole('button', { name: 'Ja, bei uns ist Wochenendarbeit erlaubt' }).click();
+    await expect(missed).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /Wochenendarbeit erlaubt/ })).toHaveCount(0);
+  } finally {
+    await owner.request.patch('/api/admin/org', { data: { rules: { weekendWork: false } } });
+    await owner.close();
+  }
 });
 
 test('roster on a phone: one day of the week at a time', async ({ browser }) => {

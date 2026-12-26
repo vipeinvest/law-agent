@@ -17,6 +17,7 @@ export function SignupForm({ termsUrl, dpaUrl }: { termsUrl: string; dpaUrl: str
   const [v, setV] = useState({ company: '', name: '', email: '' });
   const [week, setWeek] = useState('38,5');
   const [other, setOther] = useState('');
+  const [weekend, setWeekend] = useState(false);
   const [accepted, setAccepted] = useState(false);
   const [signup, setSignup] = useState<{ id: string; demoCode?: string } | null>(null);
   const [code, setCode] = useState('');
@@ -32,7 +33,7 @@ export function SignupForm({ termsUrl, dpaUrl }: { termsUrl: string; dpaUrl: str
     if (weeklyMinutes === null || weeklyMinutes < 1200 || weeklyMinutes > 2400) return setError('Bitte die Wochenstunden angeben, 20 bis 40.');
     setBusy(true);
     setError(null);
-    const r = await post('/api/signup', { ...v, weeklyMinutes, accepted });
+    const r = await post('/api/signup', { ...v, weeklyMinutes, weekend, accepted });
     setBusy(false);
     if (!r.ok) return setError(r.error);
     setAgain(!!signup);
@@ -120,6 +121,17 @@ export function SignupForm({ termsUrl, dpaUrl }: { termsUrl: string; dpaUrl: str
           </div>
         )}
         <p className="text-xs text-muted mt-1">Laut Kollektivvertrag. Du kannst das später je Person ändern.</p>
+      </fieldset>
+      <fieldset>
+        <legend className="label">Wann arbeitet dein Team?</legend>
+        <div className="flex flex-wrap gap-x-5 gap-y-2 text-sm">
+          {([[false, 'Montag bis Freitag'], [true, 'auch am Wochenende']] as const).map(([value, label]) => (
+            <label key={label} className="flex items-center gap-2 min-h-[2.75rem]">
+              <input type="radio" name="weekend" checked={weekend === value} onChange={() => setWeekend(value)} /> {label}
+            </label>
+          ))}
+        </div>
+        {weekend && <p className="text-xs text-muted mt-1">Etwa im Gastgewerbe, im Handel oder in der Pflege. Du planst die Tage im Dienstplan, und Fairhours prüft die Wochenruhe an beliebigen Tagen statt nur am Wochenende. Beides lässt sich später ändern.</p>}
       </fieldset>
       <label className="flex items-start gap-2 text-sm">
         <input type="checkbox" className="mt-1" checked={accepted} onChange={(e) => setAccepted(e.target.checked)} />

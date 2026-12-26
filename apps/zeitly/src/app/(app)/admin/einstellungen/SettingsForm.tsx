@@ -220,6 +220,10 @@ export function SettingsForm({ org, rules, theme, codes, defaultCodes, loginUrl 
                 </button>
               ))}
             </div>
+            <label className="flex items-start gap-2 text-sm mt-2">
+              <input type="checkbox" className="mt-1" checked={r.defaultByRoster} onChange={(e) => setR({ ...r, defaultByRoster: e.target.checked })} />
+              <span>Wechselnde Tage: Bei neuen Personen kommt die Soll-Zeit aus dem Dienstplan.</span>
+            </label>
           </Field>
           <Field label="Urlaub im Eintrittsjahr" htmlFor="r-vac" hint="Wie im Dienstvertrag oder in der Betriebsvereinbarung geregelt (§ 2 Abs 4 UrlG). Gilt auch für schon angelegte Personen, deren Urlaubskonto mit dem Eintritt beginnt. Korrekturen, die das Eintrittsjahr schon kürzen, bitte entfernen.">
             <select id="r-vac" className="input" value={r.firstYearVacation} onChange={(e) => setR({ ...r, firstYearVacation: e.target.value as OrgRules['firstYearVacation'] })}>

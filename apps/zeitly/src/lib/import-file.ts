@@ -11,6 +11,8 @@ export interface ParsedSheet {
   sheet: string;
   headers: string[];
   rows: string[][];
+  /** Lines above the headings, such as a title. */
+  above?: string[][];
 }
 
 function cellText(v: ExcelJS.CellValue): string {
@@ -43,8 +45,9 @@ export function decodeText(buf: ArrayBuffer): string {
 
 /** CSV with ; , or tab between the fields; quoted fields may hold separators, line breaks and doubled quotes. */
 export function parseCsv(text: string): string[][] {
-  const firstLine = text.slice(0, (text.search(/[\r\n]/) + 1 || text.length + 1) - 1);
-  const sep = [';', '\t', ','].find((x) => firstLine.includes(x)) ?? ';';
+  // a title above the table has no separators, or only a comma of its own
+  const lines = text.split(/\r?\n/, 10).filter((l) => l.trim());
+  const sep = [';', '\t'].find((x) => lines[0]?.includes(x) || lines.filter((l) => l.includes(x)).length * 2 >= lines.length) ?? (lines[0]?.includes(',') ? ',' : ';');
   const rows: string[][] = [];
   let row: string[] = [];
   let cell = '';
@@ -74,11 +77,14 @@ export function parseCsv(text: string): string[][] {
   return rows.filter((r) => r.some((c) => c));
 }
 
+const isWide = (row: string[]) => row.filter((x) => x).length >= 2;
+
 /** An ApiError says why a file is not read; any other error means that it is no spreadsheet. `oneColumn`: a sheet with a single column counts when there is no other. */
 export async function parseWorkbook(buf: ArrayBuffer, filename: string, opts: { oneColumn?: boolean } = {}): Promise<ParsedSheet[]> {
   if (/\.csv$/i.test(filename)) {
     const rows = parseCsv(decodeText(buf));
-    return rows.length ? [{ sheet: 'CSV', headers: rows[0], rows: rows.slice(1) }] : [];
+    const hi = Math.max(rows.findIndex(isWide), 0);
+    return rows.length ? [{ sheet: 'CSV', headers: rows[hi], rows: rows.slice(hi + 1), above: rows.slice(0, hi) }] : [];
   }
   if (unpackedSize(buf, MAX_UNPACKED) === null) throw new ApiError(400, 'Diese Datei lässt sich nicht lesen: Sie ist zu groß, beschädigt oder keine Excel-Datei (.xlsx). Bitte in Excel nur das Blatt mit den Daten neu speichern, oder als CSV.');
   const wb = new ExcelJS.Workbook();
@@ -94,9 +100,9 @@ export async function parseWorkbook(buf: ArrayBuffer, filename: string, opts: { 
     });
     if (rows.length === 0) return;
     // header = first row with >= 2 non-empty cells
-    const wide = rows.findIndex((r) => r.filter((x) => x).length >= 2);
+    const wide = rows.findIndex(isWide);
     const hi = Math.max(wide, 0);
-    (wide < 0 ? narrow : out).push({ sheet: ws.name, headers: rows[hi].map((h, i) => h || `Spalte ${i + 1}`), rows: rows.slice(hi + 1).filter((r) => r.some((x) => x)) });
+    (wide < 0 ? narrow : out).push({ sheet: ws.name, headers: rows[hi].map((h, i) => h || `Spalte ${i + 1}`), rows: rows.slice(hi + 1).filter((r) => r.some((x) => x)), above: rows.slice(0, hi) });
   });
   return out.length || !opts.oneColumn ? out : narrow;
 }

@@ -41,10 +41,12 @@ export const signupSchema = z.object({
   name: plainName(2, 120),
   email: z.string().email().max(200),
   weeklyMinutes: z.number().int().min(1200).max(2400),
+  /** The team works at weekends, too. */
+  weekend: z.boolean().default(false),
   /** Terms and data-processing agreement accepted, on behalf of a business. */
   accepted: z.literal(true),
 });
-export type SignupInput = z.infer<typeof signupSchema>;
+export type SignupInput = z.input<typeof signupSchema>;
 
 export function assertOpen(): void {
   if (!signupOpen()) throw new ApiError(404, 'Die Registrierung ist nicht geöffnet.');
@@ -77,7 +79,7 @@ export async function requestSignup(db: Db, b: SignupInput, ip: string | null): 
   }
   const id = randomUUID();
   const code = String(randomInt(1_000_000)).padStart(6, '0');
-  await db.query(`insert into zt_signups (id, email, company, name, weekly_minutes, code_hash, terms_version, ip, expires_at) values ($1,$2,$3,$4,$5,$6,$7,$8, now() + ($9 || ' minutes')::interval)`, [id, email, b.company, b.name, b.weeklyMinutes, codeHash(id, code), env.signupTermsVersion, ip, String(CODE_MINUTES)]);
+  await db.query(`insert into zt_signups (id, email, company, name, weekly_minutes, code_hash, terms_version, ip, weekend, expires_at) values ($1,$2,$3,$4,$5,$6,$7,$8,$9, now() + ($10 || ' minutes')::interval)`, [id, email, b.company, b.name, b.weeklyMinutes, codeHash(id, code), env.signupTermsVersion, ip, b.weekend, String(CODE_MINUTES)]);
   // nothing the visitor typed: the address may belong to somebody else
   const text = `Dein Code für die Registrierung bei Fairhours: ${code}\n\nDer Code ist ${CODE_MINUTES} Minuten gültig. Wenn du dich nicht registrieren wolltest, ignoriere diese Nachricht. Ohne den Code wird nichts angelegt.`;
   const sent = await sendMail({ to: email, subject: `${code} – dein Code für Fairhours`, text, html: layout('Dein Code', `<p>Hallo,</p><p>dein Code für die Registrierung:</p><p style="font-size:32px;letter-spacing:6px;font-weight:700;margin:12px 0">${code}</p><p style="color:#6b7280">Gültig für ${CODE_MINUTES} Minuten. Wenn du dich nicht registrieren wolltest, ignoriere diese Nachricht. Ohne den Code wird nichts angelegt.</p>`), template: 'signup_code' });
@@ -95,6 +97,7 @@ interface SignupRow {
   company: string;
   name: string;
   weekly_minutes: number;
+  weekend: boolean;
   code_hash: string;
   terms_version: string;
 }
@@ -128,7 +131,7 @@ export async function confirmSignup(db: Db, id: string, code: string, ip: string
 
 async function createCompany(c: DbClient, row: SignupRow): Promise<OrgRow> {
   // AI helpers stay off for companies that registered themselves
-  const settings = { normalWeeklyMinutes: row.weekly_minutes, ai: false, overtimeAccount: { ...DEFAULT_OVERTIME, from: `${new Date().getUTCFullYear()}-01` }, holidayPayFrom: `${new Date().getUTCFullYear()}-01` };
+  const settings = { normalWeeklyMinutes: row.weekly_minutes, ai: false, ...(row.weekend ? { weekendWork: true, defaultByRoster: true } : {}), overtimeAccount: { ...DEFAULT_OVERTIME, from: `${new Date().getUTCFullYear()}-01` }, holidayPayFrom: `${new Date().getUTCFullYear()}-01` };
   const base = slugOf(row.company);
   for (let n = RESERVED.has(base) ? 2 : 1; n < 50; n++) {
     const slug = n === 1 ? base : n < 10 ? `${base}-${n}` : `${base}-${randomInt(10_000, 100_000)}`;

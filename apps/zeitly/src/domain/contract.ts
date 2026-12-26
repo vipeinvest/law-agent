@@ -61,9 +61,13 @@ export function replacedBy(emp: Pick<Employment, 'earlier'>, from: ISODate): ISO
 }
 
 const DAYS = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
+/** "Mo–Fr" or "Sa, So". */
+export function describeDays(workDays: number[]): string {
+  const days = [...workDays].sort();
+  const run = days.length > 2 && days.every((d, i) => d === days[0] + i);
+  return run ? `${DAYS[days[0] - 1]}–${DAYS[days[days.length - 1] - 1]}` : days.map((d) => DAYS[d - 1]).join(', ');
+}
 /** "38:30 h, Mo–Fr, Gleitzeit", with the vacation days when they differ from those of `other`. */
 export function describeContract(t: ContractTerms, other?: ContractTerms): string {
-  const days = [...t.workDays].sort();
-  const run = days.length > 2 && days.every((d, i) => d === days[0] + i);
-  return [`${formatMinutes(t.weeklyMinutes)} h`, run ? `${DAYS[days[0] - 1]}–${DAYS[days[days.length - 1] - 1]}` : days.map((d) => DAYS[d - 1]).join(', '), t.gleitzeit && 'Gleitzeit', t.allIn && 'All-in', t.targetMode === 'plan' && 'Soll aus Dienstplan', other && !sameVacation(t, other) && `${String(t.vacationDaysPerYear).replace('.', ',')} Urlaubstage`].filter(Boolean).join(', ');
+  return [`${formatMinutes(t.weeklyMinutes)} h`, describeDays(t.workDays), t.gleitzeit && 'Gleitzeit', t.allIn && 'All-in', t.targetMode === 'plan' && 'Soll aus Dienstplan', other && !sameVacation(t, other) && `${String(t.vacationDaysPerYear).replace('.', ',')} Urlaubstage`].filter(Boolean).join(', ');
 }

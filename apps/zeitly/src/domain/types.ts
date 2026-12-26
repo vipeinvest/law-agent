@@ -84,6 +84,8 @@ export interface OrgRules {
   extraHolidays: Record<string, number>;
   /** Standard-Arbeitstage ISO (1 = Mo … 7 = So). */
   defaultWorkDays: number[];
+  /** New people work on changing days: their hours of a day come from the published roster. */
+  defaultByRoster: boolean;
   /** Vacation of the year somebody is hired in: the whole of it, or a twelfth per month begun when the waiting time of six months is not over by New Year (§ 2 Abs 4 UrlG). */
   firstYearVacation: 'full' | 'months';
   /** Overtime is settled every month: paid, or kept as time with its surcharge. null: it is reported and stays in the account as well. */
@@ -123,6 +125,7 @@ export const DEFAULT_RULES: OrgRules = {
   flexCore: null,
   extraHolidays: { '12-24': 0.5, '12-31': 0.5 },
   defaultWorkDays: [1, 2, 3, 4, 5],
+  defaultByRoster: false,
   firstYearVacation: 'full',
   overtimeAccount: null,
   holidayPayFrom: null,

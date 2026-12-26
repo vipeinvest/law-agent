@@ -41,6 +41,7 @@ const rulesSchema = z
     flexCore: z.object({ start: clockTime, end: clockTime, days: z.array(z.number().int().min(1).max(7)).min(1).max(7).transform((days) => [...new Set(days)].sort()) }).refine((x) => x.start < x.end, 'Die Kernzeit endet vor dem Beginn.').nullable(),
     extraHolidays: z.record(z.string().regex(/^\d{2}-\d{2}$/), z.number().min(0).max(1)),
     defaultWorkDays: z.array(z.number().int().min(1).max(7)),
+    defaultByRoster: z.boolean(),
     nightStart: clockTime,
     nightEnd: clockTime,
     firstYearVacation: z.enum(['full', 'months']),

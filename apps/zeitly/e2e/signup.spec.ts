@@ -16,6 +16,10 @@ test('a company registers itself and sees its first steps', async ({ page }) => 
   await page.getByLabel('Deine E-Mail-Adresse').fill('eva@holzer-tischlerei.at');
   await page.getByLabel('andere').check();
   await page.getByLabel('Stunden pro Woche').fill('39');
+  await page.getByLabel('auch am Wochenende').check();
+  await expect(page.getByText('Du planst die Tage im Dienstplan')).toBeVisible();
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/registrieren.png`, fullPage: true });
+  await page.getByLabel('Montag bis Freitag').check();
   await expect(page.getByRole('button', { name: 'Weiter' })).toBeDisabled();
   await page.getByLabel(/Ich registriere mich für ein Unternehmen/).check();
   await page.getByRole('button', { name: 'Weiter' }).click();

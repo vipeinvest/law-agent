@@ -3,8 +3,9 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Badge, Card, Field, Spinner } from '@/components/ui';
-import { fmtDate, fmtH, fmtNumber } from '@/lib/format';
-import type { StaffColumns, StaffField, StaffResult } from '@/lib/staff-import';
+import { fmtDate, fmtH, fmtNumber, WEEKDAYS_SHORT } from '@/lib/format';
+import { describeDays } from '@/domain/contract';
+import type { StaffColumns, StaffField, StaffResult, StaffRow } from '@/lib/staff-import';
 
 interface Table {
   headers: string[];
@@ -18,18 +19,28 @@ const FIELDS: Array<[StaffField, string]> = [
   ['email', 'E-Mail'],
   ['personnelNo', 'Personalnummer'],
   ['weeklyHours', 'Wochenstunden'],
+  ['workDays', 'Arbeitstage'],
   ['startDate', 'Eintritt'],
   ['vacationDays', 'Urlaubstage im Jahr'],
   ['vacationLeft', 'Resturlaub (mit heurigem Anspruch)'],
   ['balance', 'Startsaldo (Stunden)'],
 ];
+const labelOf = (f: StaffField) => FIELDS.find(([x]) => x === f)![1].replace(' *', '');
+const daysOf = (r: StaffRow) => (r.byRoster ? 'Dienstplan' : describeDays(r.workDays));
 const people = (n: number) => `${n} ${n === 1 ? 'Person' : 'Personen'}`;
 
-export function StaffImport({ weekly }: { weekly: string }) {
+/** When people work for whom the list does not say so. */
+interface Days {
+  byRoster: boolean;
+  workDays: number[];
+}
+
+export function StaffImport({ weekly, usual }: { weekly: string; usual: Days }) {
   const router = useRouter();
   const [text, setText] = useState('');
   const [table, setTable] = useState<Table | null>(null);
   const [columns, setColumns] = useState<StaffColumns>({});
+  const [days, setDays] = useState(usual);
   const [result, setResult] = useState<StaffResult | null>(null);
   const [invite, setInvite] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -50,15 +61,24 @@ export function StaffImport({ weekly }: { weekly: string }) {
     const d = await send<{ table: Table; columns: StaffColumns }>(body);
     if (d) await check(d.table, d.columns);
   }
-  async function check(t: Table, c: StaffColumns) {
+  async function check(t: Table, c: StaffColumns, d = days) {
     setTable(t);
     setColumns(c);
-    setResult(null);
-    if (c.name == null && c.lastName == null) return setError('Bitte die Spalte für den Namen auswählen.');
-    setResult(await send<StaffResult>({ table: t, columns: c, dryRun: true }));
+    setDays(d);
+    const missing = !d.workDays.length ? 'Bitte mindestens einen Arbeitstag auswählen.' : c.name == null && c.lastName == null ? 'Bitte die Spalte für den Namen auswählen.' : null;
+    // the preview stays in its place while a correction is checked
+    if (missing || t.headers !== table?.headers) setResult(null);
+    if (missing) return setError(missing);
+    setResult(await send<StaffResult>({ table: t, columns: c, ...d, dryRun: true }));
+  }
+  /** Another text for one cell of the list. */
+  function correct(row: number, field: StaffField, value: string) {
+    const col = columns[field];
+    if (!table || col == null || table.rows[row - 1][col] === value) return;
+    check({ headers: table.headers, rows: table.rows.map((r, i) => (i === row - 1 ? r.map((c, k) => (k === col ? value : c)) : r)) }, columns);
   }
   async function save() {
-    const d = await send<StaffResult>({ table, columns, dryRun: false, invite });
+    const d = await send<StaffResult>({ table, columns, ...days, dryRun: false, invite });
     if (!d) return;
     setResult(d);
     router.refresh();
@@ -66,11 +86,12 @@ export function StaffImport({ weekly }: { weekly: string }) {
 
   const count = (state: string) => result?.rows.filter((r) => r.state === state).length ?? 0;
   const done = result && !result.dryRun;
+  const unused = table?.headers.filter((h, i) => !Object.values(columns).includes(i) && table.rows.some((r) => r[i]?.trim())) ?? [];
   return (
     <div className="space-y-4">
       {!done && (
         <Card title="1. Liste einfügen">
-          <p className="text-sm text-muted mb-3">In Excel die Zeilen samt Überschriften markieren, kopieren und hier einfügen. Nötig ist nur der Name. Wer keine E-Mail-Adresse hat, stempelt am gemeinsamen Tablet. Personalnummer, Wochenstunden, Eintritt, Urlaubstage und Startsaldo werden erkannt, wenn es sie gibt.</p>
+          <p className="text-sm text-muted mb-3">In Excel die Zeilen samt Überschriften markieren, kopieren und hier einfügen. Nötig ist nur der Name. Wer keine E-Mail-Adresse hat, stempelt am gemeinsamen Tablet. Personalnummer, Wochenstunden, Arbeitstage, Eintritt, Urlaubstage und Startsaldo werden erkannt, wenn es sie gibt.</p>
           <textarea className="input font-mono text-xs min-h-[7rem]" aria-label="Mitarbeiterliste" value={text} onChange={(e) => setText(e.target.value)} placeholder={'Name\tE-Mail\tWochenstunden\tEintritt\nAnna Huber\tanna@firma.at\t38,5\t01.09.2020'} />
           <div className="mt-3 flex flex-col sm:flex-row sm:items-center gap-3">
             <button className="btn-primary" onClick={() => read({ text })} disabled={busy || !text.trim()}>
@@ -117,6 +138,34 @@ export function StaffImport({ weekly }: { weekly: string }) {
               </Field>
             ))}
           </div>
+          {unused.length > 0 && (
+            <p className="text-sm text-amber-800 mt-3 [overflow-wrap:anywhere]" data-testid="staff-unused">
+              Nicht übernommen: {unused.map((h) => `„${h}“`).join(', ')}. Brauchst du etwas davon, wähle es oben aus.
+            </p>
+          )}
+          <fieldset className="mt-4 text-sm" disabled={busy}>
+            <legend className="label">{columns.workDays == null ? 'Wann arbeiten diese Leute?' : 'Wo keine Arbeitstage stehen:'}</legend>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <label className="flex items-center gap-2 min-h-[2.75rem]">
+                <input type="radio" name="days" checked={!days.byRoster} onChange={() => check(table, columns, { ...days, byRoster: false })} /> Jede Woche an diesen Tagen:
+              </label>
+              <div className="flex gap-1 flex-wrap" role="group" aria-label="Arbeitstage">
+                {[1, 2, 3, 4, 5, 6, 7].map((d) => (
+                  <button type="button" key={d} aria-pressed={!days.byRoster && days.workDays.includes(d)} className={`btn btn-sm ${!days.byRoster && days.workDays.includes(d) ? 'btn-secondary' : 'btn-ghost border border-line'}`} onClick={() => check(table, columns, { byRoster: false, workDays: days.workDays.includes(d) ? days.workDays.filter((x) => x !== d) : [...days.workDays, d].sort() })}>
+                    {WEEKDAYS_SHORT[d - 1]}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <label className="flex items-start gap-2 py-2">
+              <input type="radio" name="days" className="mt-1" checked={days.byRoster} onChange={() => check(table, columns, { byRoster: true, workDays: usual.workDays })} />
+              <span>
+                An wechselnden Tagen, nach Dienstplan
+                <span className="block text-xs text-muted">Die Soll-Zeit kommt dann aus dem veröffentlichten Dienstplan. In Wochen ohne Dienstplan zählt jede Stunde als Plus.</span>
+              </span>
+            </label>
+            <p className="text-xs text-muted">Einzelne Personen kannst du später unter „Stammdaten“ ändern.</p>
+          </fieldset>
         </Card>
       )}
 
@@ -129,14 +178,20 @@ export function StaffImport({ weekly }: { weekly: string }) {
             {result.invited > 0 && ` · ${result.invited} eingeladen`}
           </p>
           {result.notSent.length > 0 && <p className="text-sm text-red-700 mt-1">Einladung nicht gesendet an: {result.notSent.join(', ')}. Füge die Liste nochmals ein, um es erneut zu versuchen.</p>}
-          {!done && <p className="text-xs text-muted mt-1">Wo nichts steht, gelten {weekly} pro Woche und 25 Urlaubstage, der Eintritt bleibt offen. Das Zeitkonto beginnt heute mit dem Startsaldo.{result.rows.some((r) => r.vacationLeft !== null) && ' Der Resturlaub gilt als Stand am Ersten dieses Monats, bei späterem Eintritt am Ersten des Eintrittsmonats.'} Vorhandene Personen und Zeilen mit Problemen bleiben unverändert.</p>}
+          {!done && <p className="text-xs text-muted mt-1">Wo nichts steht, gelten {weekly} pro Woche und fünf Wochen Urlaub, der Eintritt bleibt offen. Das Zeitkonto beginnt heute mit dem Startsaldo.{result.rows.some((r) => r.vacationLeft !== null) && ' Der Resturlaub gilt als Stand am Ersten dieses Monats, bei späterem Eintritt am Ersten des Eintrittsmonats.'} Vorhandene Personen und Zeilen mit Problemen bleiben unverändert.</p>}
+          {!done && columns.weeklyHours == null && count('new') > 0 && (
+            <p className="text-sm rounded-lg px-3 py-2 mt-2 bg-amber-50 text-amber-800" data-testid="staff-no-hours">
+              In der Liste sind keine Wochenstunden erkannt: Alle bekommen {weekly}. Stehen sie in einer Spalte, wähle sie oben bei „Wochenstunden“ aus.
+            </p>
+          )}
           <div className="overflow-x-auto mt-3">
-            <table className="table text-sm min-w-[640px]">
+            <table className="table text-sm min-w-[720px]">
               <thead>
                 <tr>
                   <th>Name</th>
                   <th>Nr.</th>
                   <th className="text-right">Woche</th>
+                  <th>Tage</th>
                   <th>Eintritt</th>
                   <th className="text-right">Urlaub</th>
                   <th className="text-right">Saldo</th>
@@ -149,14 +204,27 @@ export function StaffImport({ weekly }: { weekly: string }) {
                     <td>
                       <div className="font-medium">{r.name || '–'}</div>
                       <div className="text-xs text-muted">{r.email || (r.state === 'error' ? '–' : 'ohne E-Mail, stempelt am Tablet')}</div>
+                      {/* on a phone the other columns lie outside the picture */}
+                      {r.state === 'new' && <div className="text-xs sm:hidden">{fmtH(r.weeklyMinutes)}, {daysOf(r)}</div>}
                       {r.error && (
                         <div className="text-xs text-red-700">
                           Zeile {r.row}: {r.error}
                         </div>
                       )}
+                      {!done && table && (
+                        <div className="flex flex-wrap gap-2">
+                          {r.faults?.filter((f) => columns[f] != null).map((f) => (
+                            <label key={f} className="text-xs text-muted mt-1">
+                              {labelOf(f)} ändern
+                              <input className="input btn-sm w-44 block" aria-label={`${labelOf(f)} in Zeile ${r.row}`} key={table.rows[r.row - 1][columns[f]!]} defaultValue={table.rows[r.row - 1][columns[f]!]} onBlur={(e) => correct(r.row, f, e.target.value)} onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} maxLength={200} />
+                            </label>
+                          ))}
+                        </div>
+                      )}
                     </td>
                     <td>{r.personnelNo ?? '–'}</td>
                     <td className="text-right tabular-nums">{r.state === 'new' ? fmtH(r.weeklyMinutes) : '–'}</td>
+                    <td className="whitespace-nowrap">{r.state === 'new' ? daysOf(r) : '–'}</td>
                     <td className="tabular-nums">{r.state === 'new' ? (r.startDate ? fmtDate(r.startDate) : 'offen') : '–'}</td>
                     <td className="text-right tabular-nums">{r.state === 'new' ? fmtNumber(r.vacationDays) : '–'}
                       {r.vacationLeft !== null && r.state === 'new' && <div className="text-xs text-muted">{fmtNumber(r.vacationLeft)} offen</div>}

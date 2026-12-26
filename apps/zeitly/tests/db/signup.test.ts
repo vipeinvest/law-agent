@@ -94,6 +94,13 @@ describe('registration', () => {
     expect(orgRules(org)).toMatchObject({ overtimeThresholdDailyMinutes: 480, normalWeeklyMinutes: 2310 });
   });
 
+  it('a team that works at weekends starts with the matching rules', async () => {
+    const { body } = await ask({ weekend: true });
+    await enter(body.id, mailed());
+    const { rows: [org] } = await db.query<any>(`select * from zt_orgs`);
+    expect(orgRules(org)).toMatchObject({ weekendWork: true, defaultByRoster: true });
+  });
+
   it('the mail with the code repeats nothing the visitor typed', async () => {
     await ask({ company: 'Gewinnspiel GmbH', name: 'Jetzt Klicken' });
     expect(JSON.stringify(mails)).not.toMatch(/Gewinnspiel|Klicken/);

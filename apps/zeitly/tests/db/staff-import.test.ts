@@ -1,5 +1,5 @@
 import ExcelJS from 'exceljs';
-import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { nextHeadersMock, createBench, type Bench } from '../helpers/app';
 
 vi.mock('next/headers', () => nextHeadersMock());
@@ -153,4 +153,55 @@ it('is for admins, and for 200 people at most', async () => {
   expect((await b.call(route.POST, { body: { text: many } })).status).toBe(400);
   await b.as(await b.addUser('manager', 'Nina Leitung'));
   expect((await b.call(route.POST, { body: { text: LIST } })).status).toBe(401);
+});
+
+describe('a list as it is in real life', () => {
+  const upload = async (name: string, content: BlobPart) => {
+    const form = new FormData();
+    form.append('file', new File([content], name));
+    return (await route.POST(new Request('http://localhost/', { method: 'POST', body: form }), { params: {} })).json();
+  };
+  const xlsx = async (rows: unknown[][]) => {
+    const wb = new ExcelJS.Workbook();
+    wb.addWorksheet('Personal').addRows(rows);
+    return (await wb.xlsx.writeBuffer()) as ArrayBuffer;
+  };
+  const preview = async (d: { table: object; columns: object }, more: object = {}) => (await post({ table: d.table, columns: d.columns, ...more })).rows;
+
+  it('a title above, a total below and hours under any heading', async () => {
+    const rows = [['Personal Café Morgenrot, Stand Dezember 2026'], ['Name', 'Tätigkeit', 'Std', 'Dienste'], ['Petra Meier', 'Service', '20 Std', 'Mo-Mi'], ['Paul Klein', 'Service', '12', 'Sa, So'], ['Ivan Novak', 'Backstube', '30h', 'Dienstplan'], ['Summe', '', '62', '']];
+    for (const d of [await upload('p.csv', rows.map((r) => r.join(';')).join('\r\n')), await upload('p.xlsx', await xlsx(rows)), await read(rows.map((r) => r.join('\t')).join('\n'))]) {
+      expect(d.table.headers).toEqual(['Name', 'Tätigkeit', 'Std', 'Dienste']);
+      expect((await preview(d)).map((r: { name: string; weeklyMinutes: number; workDays: number[]; byRoster: boolean; vacationDays: number }) => [r.name, r.weeklyMinutes, r.workDays, r.byRoster, r.vacationDays])).toEqual([
+        ['Petra Meier', 1200, [1, 2, 3], false, 15],
+        ['Paul Klein', 720, [6, 7], false, 10],
+        ['Ivan Novak', 1800, [1, 2, 3, 4, 5], true, 25],
+      ]);
+    }
+    for (const h of ['Std.', 'Std/Wo', 'h/Woche', 'Wochenstd.', 'Beschäftigungsausmaß', 'Kontingent']) expect((await read(`Name;${h}\nAnna Huber;20 Std`)).columns.weeklyHours, h).toBe(1);
+    for (const h of ['Überstunden', 'Stundenlohn', 'Mehrstunden']) expect((await read(`Name;${h}\nAnna Huber;12`)).columns.weeklyHours, h).toBeUndefined();
+    // the number of days does not say which ones
+    expect((await read('Name;Arbeitstage\nAnna Huber;5')).columns.workDays).toBeUndefined();
+  });
+
+  it('hours behind the name in a single column, and lines without headings stay people', async () => {
+    const one = await read('Petra Meier 20 Std\nPaul Klein (12h)\nMax Moser');
+    expect((await preview(one)).map((r: { name: string; weeklyMinutes: number }) => [r.name, r.weeklyMinutes])).toEqual([['Petra Meier', 1200], ['Paul Klein', 720], ['Max Moser', 2400]]);
+    const bare = await read('Max Moser\nPetra Meier\tpetra@firma.at');
+    expect((await preview(bare)).map((r: { name: string }) => r.name)).toEqual(['Max Moser', 'Petra Meier']);
+    expect((await read('Name\nHuber, Anna\nKlein, Paul')).table.rows).toEqual([['Huber, Anna'], ['Klein, Paul']]);
+  });
+
+  it('says which field is wrong, reads a month as its first day, and takes the days chosen for everybody else', async () => {
+    const d = await read('Name;Wochenstunden;Eintritt;Arbeitstage;E-Mail\nAnna Huber;12-15;März 2021;Mo-Fr;anna@\nBert Bauer;20;03/2019;;\nCora Cerny;20;1.5.2020;Mi–So;');
+    const rows = await preview(d, { byRoster: false, workDays: [7, 6, 6] });
+    expect(rows[0]).toMatchObject({ state: 'error', faults: ['email', 'weeklyHours'], startDate: '2021-03-01' });
+    expect(rows[1]).toMatchObject({ state: 'new', workDays: [6, 7], vacationDays: 10, startDate: '2019-03-01' });
+    expect(rows[2]).toMatchObject({ workDays: [3, 4, 5, 6, 7], vacationDays: 25 });
+    d.table.rows[0][1] = '15';
+    d.table.rows[0][4] = '';
+    await post({ table: d.table, columns: d.columns, byRoster: true, dryRun: false });
+    const { rows: saved } = await b.db.query<{ name: string; employment: { workDays: number[]; targetMode?: string } }>(`select name, employment from zt_users where id <> $1 order by name`, [owner]);
+    expect(saved.map((u) => [u.name, u.employment.workDays, u.employment.targetMode])).toEqual([['Anna Huber', [1, 2, 3, 4, 5], undefined], ['Bert Bauer', [1, 2, 3, 4, 5], 'plan'], ['Cora Cerny', [3, 4, 5, 6, 7], undefined]]);
+  });
 });

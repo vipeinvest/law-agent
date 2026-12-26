@@ -91,6 +91,7 @@ export default async function RosterPage({ searchParams }: { searchParams: { w?:
           absences={plan.absences.map((a) => ({ userId: a.user_id, from: a.date_from, to: a.date_to, type: a.type, status: a.status, halfDay: a.half_day }))}
           availability={plan.availability}
           replace={/^[0-9a-f-]{36}$/.test(searchParams.ersatz ?? '') ? searchParams.ersatz! : null}
+          canAllowWeekend={canSeeCost && !orgRules(s.org).weekendWork}
           canSeeCost={canSeeCost}
           costs={canSeeCost ? Object.fromEntries(plan.users.map((u) => [u.id, hourlyRate(u)])) : {}}
           budgetWeekly={canSeeCost ? budgetWeekly : null}
