@@ -1,0 +1,422 @@
+'use client';
+import { useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { Badge, Card, Field, Spinner } from '@/components/ui';
+import { fmtDate, fmtH, fmtNumber, WEEKDAYS_SHORT } from '@/lib/format';
+import { DayHoursFields, dayHoursProblem } from '@/components/DayHoursFields';
+import { describeDays } from '@/domain/contract';
+import { LANG_NAMES } from '@/i18n/core';
+import { dayTexts, describeDayHours, fitsWeek, readDays, usualDayHours, type DayHours, type DayTexts } from '@/domain/day-hours';
+import type { StaffColumns, StaffField, StaffResult, StaffRow } from '@/lib/staff-import';
+
+interface Table {
+  headers: string[];
+  rows: string[][];
+}
+
+const FIELDS: Array<[StaffField, string]> = [
+  ['name', 'Name *'],
+  ['firstName', 'Vorname'],
+  ['lastName', 'Nachname'],
+  ['email', 'E-Mail'],
+  ['personnelNo', 'Personalnummer'],
+  ['weeklyHours', 'Wochenstunden'],
+  ['workDays', 'Arbeitstage'],
+  ['startDate', 'Eintritt'],
+  ['vacationDays', 'Urlaubstage im Jahr'],
+  ['vacationLeft', 'Resturlaub (mit heurigem Anspruch)'],
+  ['balance', 'Startsaldo (Stunden)'],
+  ['department', 'Abteilung'],
+  ['birthDate', 'Geburtsdatum (nur unter 18 gespeichert)'],
+  ['phone', 'Telefon'],
+  ['lang', 'Sprache'],
+];
+const labelOf = (f: StaffField) => FIELDS.find(([x]) => x === f)![1].replace(' *', '');
+const daysOf = (r: StaffRow) => (r.byRoster ? 'Dienstplan' : r.dayHours ? describeDayHours(r.workDays, r.dayHours) : describeDays(r.workDays));
+const people = (n: number) => `${n} ${n === 1 ? 'Person' : 'Personen'}`;
+
+/** What was read out of a text or a file. */
+interface Reading {
+  table: Table;
+  columns: StaffColumns;
+  /** Lines that are not wanted. */
+  skip: number[];
+  above: string[];
+  sheets?: string[];
+  sheet?: number;
+}
+
+/** When people work for whom the list does not say so. */
+interface Days {
+  byRoster: boolean;
+  workDays: number[];
+  /** null: all days equally long */
+  dayHours: DayHours | null;
+}
+
+export function StaffImport({ weekly, usual }: { weekly: string; usual: Days & { weeklyMinutes: number } }) {
+  const router = useRouter();
+  const [text, setText] = useState('');
+  const [table, setTable] = useState<Table | null>(null);
+  const [columns, setColumns] = useState<StaffColumns>({});
+  const [days, setDays] = useState<Days>({ byRoster: usual.byRoster, workDays: usual.workDays, dayHours: usual.byRoster ? null : usual.dayHours });
+  const [texts, setTexts] = useState<DayTexts | null>(dayTexts(days.dayHours));
+  const [result, setResult] = useState<StaffResult | null>(null);
+  const [invite, setInvite] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [skip, setSkip] = useState<number[]>([]);
+  const [source, setSource] = useState<{ above: string[]; sheets: string[]; sheet: number }>({ above: [], sheets: [], sheet: 0 });
+  const [saving, setSaving] = useState(false);
+  /** The preview is older than the list: a check did not get through. */
+  const [stale, setStale] = useState(false);
+  const file = useRef<File | null>(null);
+  // corrections follow each other quickly: only the answer to the last question counts
+  const asked = useRef(0);
+  const byEnter = useRef(false);
+  const preview = useRef<HTMLDivElement>(null);
+  const summary = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (!byEnter.current || busy || stale) return;
+    byEnter.current = false;
+    // the field is gone when it was right: on to the next one
+    (preview.current?.querySelector<HTMLElement>('input[aria-invalid]') ?? summary.current)?.focus();
+  }, [result, busy, stale]);
+
+  async function send<T>(body: object | FormData): Promise<T | null> {
+    const mine = ++asked.current;
+    setBusy(true);
+    setError(null);
+    const form = body instanceof FormData;
+    const res = await fetch('/api/admin/users/import', { method: 'POST', ...(form ? {} : { headers: { 'content-type': 'application/json' } }), body: form ? body : JSON.stringify(body) }).catch(() => null);
+    const d = await res?.json().catch(() => null);
+    if (mine !== asked.current) return null;
+    setBusy(false);
+    if (res?.ok && d) return d;
+    setError(d?.error || 'Keine Verbindung. Bitte nochmals versuchen.');
+    return null;
+  }
+  async function read(body: object | FormData) {
+    setTable(null);
+    setResult(null);
+    const d = await send<Reading>(body);
+    if (!d) return;
+    setSource({ above: d.above, sheets: d.sheets ?? [], sheet: d.sheet ?? 0 });
+    await check(d.table, d.columns, days, d.skip);
+  }
+  function readFile(sheet?: number) {
+    if (!file.current) return;
+    const fd = new FormData();
+    fd.append('file', file.current);
+    if (sheet !== undefined) fd.append('sheet', String(sheet));
+    read(fd);
+  }
+  async function check(t: Table, c: StaffColumns, d = days, s = skip) {
+    setTable(t);
+    setColumns(c);
+    setDays(d);
+    setSkip(s);
+    const missing = !d.byRoster && !d.workDays.length ? 'Bitte mindestens einen Arbeitstag auswählen.' : c.name == null && c.lastName == null ? 'Bitte die Spalte für den Namen auswählen.' : null;
+    // the preview stays in its place while a correction is checked
+    if (missing || t.headers !== table?.headers) setResult(null);
+    if (missing) {
+      asked.current++;
+      setBusy(false);
+      return setError(missing);
+    }
+    setStale(true);
+    const r = await send<StaffResult>({ table: t, columns: c, ...d, workDays: d.workDays.length ? d.workDays : undefined, skip: s, dryRun: true });
+    if (!r) return;
+    setResult(r);
+    setStale(false);
+  }
+  function setWorkDays(workDays: number[]) {
+    const dayHours = usualDayHours({ defaultDayHours: usual.dayHours }, { weeklyMinutes: usual.weeklyMinutes, workDays }) ?? null;
+    setTexts(dayTexts(dayHours));
+    if (table) check(table, columns, { byRoster: false, workDays, dayHours });
+  }
+  /** The preview follows as soon as the days make up the week. */
+  function typeDays(next: DayTexts | null) {
+    setTexts(next);
+    const read = next && readDays(days.workDays, next).hours;
+    const dayHours = read && fitsWeek(days.workDays, usual.weeklyMinutes, read) ? read : null;
+    if (table && JSON.stringify(dayHours) !== JSON.stringify(days.dayHours)) check(table, columns, { ...days, dayHours });
+  }
+  const leaveOut = (row: number, out: boolean) => table && check(table, columns, days, out ? [...skip, row - 1] : skip.filter((i) => i !== row - 1));
+  /** Another text for one cell of the list. */
+  function correct(row: number, field: StaffField, value: string) {
+    const col = columns[field];
+    if (!table || col == null || table.rows[row - 1][col] === value) return;
+    check({ headers: table.headers, rows: table.rows.map((r, i) => (i === row - 1 ? r.map((c, k) => (k === col ? value : c)) : r)) }, columns);
+  }
+  async function save() {
+    const wrong = days.byRoster ? null : dayHoursProblem('staff-days', days.workDays, usual.weeklyMinutes, texts);
+    if (wrong) {
+      document.getElementById(wrong.field)?.focus();
+      return setError(wrong.text);
+    }
+    setSaving(true);
+    const d = await send<StaffResult>({ table, columns, ...days, workDays: days.workDays.length ? days.workDays : undefined, skip, dryRun: false, invite });
+    setSaving(false);
+    if (!d) return;
+    setResult(d);
+    router.refresh();
+  }
+  /** The whole list again out of the company, as long as nobody has records. */
+  async function undo() {
+    const d = result;
+    if (!d || !confirm(`${people(d.created)} wieder entfernen?${d.invited ? ' Verschickte Einladungen gelten dann nicht mehr.' : ''}`)) return;
+    setSaving(true);
+    setError(null);
+    const res = await fetch('/api/admin/users', { method: 'DELETE', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ids: d.ids }) }).catch(() => null);
+    const r = await res?.json().catch(() => null);
+    setSaving(false);
+    if (!res?.ok || !r) return setError(r?.error || 'Keine Verbindung. Bitte nochmals versuchen.');
+    router.refresh();
+    if (table) await check(table, columns);
+    if (r.kept.length) setError(`Nicht entfernt: ${r.kept.map((k: { name: string; reason: string }) => `${k.name} (${k.reason})`).join(', ')}`);
+  }
+  function another() {
+    setText('');
+    setTable(null);
+    setResult(null);
+    if (source.sheets.length > 1) readFile((source.sheet + 1) % source.sheets.length);
+  }
+
+  const count = (state: string) => result?.rows.filter((r) => r.state === state).length ?? 0;
+  const done = result && !result.dryRun;
+  const apprentices = result?.rows.filter((r) => r.state === 'new' && r.ageUnknown).map((r) => r.name) ?? [];
+  const unused = table?.headers.filter((h, i) => !Object.values(columns).includes(i) && table.rows.some((r, k) => !skip.includes(k) && r[i]?.trim())) ?? [];
+  return (
+    <div className="space-y-4">
+      {!done && (
+        <Card title="1. Liste einfügen">
+          <p className="text-sm text-muted mb-3">In Excel die Zeilen samt Überschriften markieren, kopieren und hier einfügen. Nötig ist nur der Name. Wer keine E-Mail-Adresse hat, stempelt am gemeinsamen Tablet. Personalnummer, Wochenstunden, Arbeitstage, Eintritt, Urlaubstage, Startsaldo, Abteilung, Geburtsdatum und Telefon werden erkannt, wenn es sie gibt.</p>
+          <textarea className="input font-mono text-xs min-h-[7rem]" aria-label="Mitarbeiterliste" value={text} onChange={(e) => setText(e.target.value)} placeholder={'Name\tE-Mail\tWochenstunden\tEintritt\nAnna Huber\tanna@firma.at\t38,5\t01.09.2020'} />
+          <div className="mt-3 flex flex-col sm:flex-row sm:items-center gap-3">
+            <button className="btn-primary" onClick={() => read({ text })} disabled={busy || !text.trim()}>
+              {busy ? <Spinner /> : 'Vorschau'}
+            </button>
+            <label className="text-sm flex flex-col sm:flex-row sm:items-center gap-2 min-w-0">
+              <span className="shrink-0">oder Datei (.xlsx, .csv)</span>
+              <input
+                type="file"
+                accept=".xlsx,.csv"
+                className="input pt-2 min-w-0"
+                disabled={busy}
+                onChange={(e) => {
+                  file.current = e.target.files?.[0] ?? null;
+                  readFile();
+                }}
+              />
+            </label>
+          </div>
+        </Card>
+      )}
+      {error && (
+        <p role="alert" className="text-sm rounded-lg px-3 py-2 bg-red-50 text-red-800">
+          {error}
+          {stale && table && !busy && (
+            <button className="btn-ghost btn-sm underline ml-2" onClick={() => check(table, columns)}>
+              Nochmals prüfen
+            </button>
+          )}
+        </p>
+      )}
+
+      {table && !done && (
+        <Card title="2. Spalten prüfen">
+          {source.sheets.length > 1 && (
+            <div className="mb-3 max-w-sm">
+              <Field label="Blatt der Datei" htmlFor="staff-sheet" hint="Jedes Blatt wird für sich übernommen.">
+                <select id="staff-sheet" className="input" disabled={busy} value={source.sheet} onChange={(e) => readFile(Number(e.target.value))}>
+                  {source.sheets.map((name, i) => (
+                    <option key={i} value={i}>
+                      {name}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            </div>
+          )}
+          {source.above.length > 0 && (
+            <p className="text-sm text-muted mb-3 [overflow-wrap:anywhere]" data-testid="staff-above">
+              Über den Überschriften steht: {source.above.map((l) => `„${l}“`).join(', ')}. Das wird nicht übernommen.
+            </p>
+          )}
+          <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">
+            {FIELDS.map(([f, label]) => (
+              <Field key={f} label={label} htmlFor={`col-${f}`}>
+                <select id={`col-${f}`} className="input" disabled={busy} value={columns[f] ?? ''} onChange={(e) => check(table, { ...columns, [f]: e.target.value === '' ? null : Number(e.target.value) })}>
+                  <option value="">– nicht vorhanden –</option>
+                  {table.headers.map((h, i) => (
+                    <option key={i} value={i}>
+                      {h}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            ))}
+          </div>
+          {unused.length > 0 && (
+            <p className="text-sm text-amber-800 mt-3 [overflow-wrap:anywhere]" data-testid="staff-unused">
+              Nicht übernommen: {unused.map((h) => `„${h}“`).join(', ')}. Passt etwas davon zu einem Feld oben, wähle es dort aus. Für den Rest gibt es hier kein Feld.
+            </p>
+          )}
+          <fieldset className="mt-4 text-sm" disabled={busy}>
+            <legend className="label">{columns.workDays == null ? 'Wann arbeiten diese Leute?' : 'Wo keine Arbeitstage stehen:'}</legend>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <label className="flex items-center gap-2 min-h-[2.75rem]">
+                <input type="radio" name="days" checked={!days.byRoster} onChange={() => check(table, columns, { ...days, byRoster: false })} /> Jede Woche an diesen Tagen:
+              </label>
+              <div className="flex gap-1 flex-wrap" role="group" aria-label="Arbeitstage">
+                {[1, 2, 3, 4, 5, 6, 7].map((d) => (
+                  <button type="button" key={d} aria-pressed={!days.byRoster && days.workDays.includes(d)} className={`btn btn-sm ${!days.byRoster && days.workDays.includes(d) ? 'btn-secondary' : 'btn-ghost border border-line'}`} onClick={() => setWorkDays(days.workDays.includes(d) ? days.workDays.filter((x) => x !== d) : [...days.workDays, d].sort())}>
+                    {WEEKDAYS_SHORT[d - 1]}
+                  </button>
+                ))}
+              </div>
+            </div>
+            {!days.byRoster && (
+              <div className="max-w-md">
+                <DayHoursFields id="staff-days" workDays={days.workDays} weeklyMinutes={usual.weeklyMinutes} value={texts} onChange={typeDays} />
+                {texts && <p className="text-xs text-muted mt-1">Gilt für alle mit {weekly} pro Woche an diesen Tagen.</p>}
+              </div>
+            )}
+            <label className="flex items-start gap-2 py-2">
+              <input type="radio" name="days" className="mt-1" checked={days.byRoster} onChange={() => {
+                setTexts(null);
+                check(table, columns, { byRoster: true, workDays: usual.workDays, dayHours: null });
+              }} />
+              <span>
+                An wechselnden Tagen, nach Dienstplan
+                <span className="block text-xs text-muted">Die Soll-Zeit kommt dann aus dem veröffentlichten Dienstplan. In Wochen ohne Dienstplan zählt jede Stunde als Plus.</span>
+              </span>
+            </label>
+            <p className="text-xs text-muted">Einzelne Personen kannst du später unter „Stammdaten“ ändern.</p>
+          </fieldset>
+        </Card>
+      )}
+
+      {result && (
+        <Card title={done ? 'Fertig' : '3. Vorschau'}>
+          <p className="text-sm" data-testid="staff-summary" role="status" tabIndex={-1} ref={summary}>
+            {done ? `${people(result.created)} angelegt` : `${people(count('new'))} neu`}
+            {count('exists') > 0 && ` · ${count('exists')} schon vorhanden`}
+            {count('error') > 0 && <span className="text-amber-800"> · {count('error')} mit Problemen</span>}
+            {count('skipped') > 0 && ` · ${count('skipped')} ${count('skipped') === 1 ? 'Zeile' : 'Zeilen'} weggelassen`}
+            {result.invited > 0 && ` · ${result.invited} eingeladen`}
+          </p>
+          {result.notSent.length > 0 && <p className="text-sm text-red-700 mt-1">Einladung nicht gesendet an: {result.notSent.join(', ')}. Füge die Liste nochmals ein, um es erneut zu versuchen.</p>}
+          {!done && <p className="text-xs text-muted mt-1">Wo nichts steht, gelten {weekly} pro Woche und fünf Wochen Urlaub, der Eintritt bleibt offen. Das Zeitkonto beginnt heute mit dem Startsaldo.{result.rows.some((r) => r.vacationLeft !== null) && ' Der Resturlaub gilt als Stand am Ersten dieses Monats, bei späterem Eintritt am Ersten des Eintrittsmonats.'} Vorhandene Personen und Zeilen mit Problemen bleiben unverändert.</p>}
+          {!done && columns.weeklyHours == null && count('new') > 0 && result.rows.every((r) => r.state !== 'new' || r.usualHours) && (
+            <p className="text-sm rounded-lg px-3 py-2 mt-2 bg-amber-50 text-amber-800" data-testid="staff-no-hours">
+              In der Liste sind keine Wochenstunden erkannt: Alle bekommen {weekly}. Stehen sie in einer Spalte, wähle sie oben bei „Wochenstunden“ aus.
+            </p>
+          )}
+          {apprentices.length > 0 && (
+            <p className="text-sm rounded-lg px-3 py-2 mt-2 bg-amber-50 text-amber-800 [overflow-wrap:anywhere]" data-testid="staff-age">
+              {apprentices.join(', ')}: Geburtsdatum fehlt oder ist nicht lesbar. Nötig ist es nur bei Personen unter 18: Für sie gelten strengere Arbeitszeiten (KJBG), und Fairhours kann sie sonst nicht prüfen. Bitte in der Liste ergänzen (z. B. 24.03.2010) oder später unter „Stammdaten“ eintragen.
+            </p>
+          )}
+          <div className="overflow-x-auto mt-3" ref={preview}>
+            <table className="table text-sm min-w-[720px]">
+              <thead>
+                <tr>
+                  <th>Name</th>
+                  <th>Nr.</th>
+                  <th className="text-right">Woche</th>
+                  <th>Tage</th>
+                  <th>Eintritt</th>
+                  <th className="text-right">Urlaub</th>
+                  <th className="text-right">Saldo</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {result.rows.map((r) => (
+                  <tr key={r.row} className={r.state === 'skipped' ? 'text-muted' : ''}>
+                    <td>
+                      <div className={r.state === 'skipped' ? '[overflow-wrap:anywhere]' : 'font-medium'}>{r.name || '–'}</div>
+                      {r.state !== 'skipped' && <div className="text-xs text-muted">{r.email || (r.state === 'error' ? '–' : 'ohne E-Mail, stempelt am Tablet')}</div>}
+                      {/* on a phone the other columns lie outside the picture */}
+                      {r.state === 'new' && <div className="text-xs sm:hidden">{fmtH(r.weeklyMinutes)}, {daysOf(r)}, {fmtNumber(r.vacationDays)} Tage Urlaub</div>}
+                      {r.state === 'new' && (r.department || r.birthDate || r.phone || r.phoneUnread || r.lang || r.langUnknown) && <div className="text-xs text-muted">{[r.department, r.phone, r.phoneUnread && `Telefon „${r.phoneUnread}“ nicht lesbar, wird nicht übernommen`, r.lang && LANG_NAMES[r.lang], r.langUnknown && `Sprache „${r.langUnknown}“ keine der App-Sprachen, die Person wählt selbst`, r.birthDate && `unter 18, geboren ${fmtDate(r.birthDate)}`].filter(Boolean).join(' · ')}</div>}
+                      {r.error && (
+                        <div className="text-xs text-red-700" id={`fault-${r.row}`}>
+                          Zeile {r.row}: {r.error}
+                        </div>
+                      )}
+                      {!done && table && (
+                        <div className="flex flex-wrap gap-2">
+                          {r.faults?.filter((f) => columns[f] != null).map((f) => (
+                            <label key={f} className="text-xs text-muted mt-1">
+                              {labelOf(f)} ändern
+                              <input disabled={saving} className="input btn-sm w-44 block" aria-invalid aria-describedby={`fault-${r.row}`} aria-label={`${labelOf(f)} in Zeile ${r.row}`} key={table.rows[r.row - 1][columns[f]!]} defaultValue={table.rows[r.row - 1][columns[f]!]} onBlur={(e) => correct(r.row, f, e.target.value)} onKeyDown={(e) => {
+                                if (e.key !== 'Enter') return;
+                                byEnter.current = e.currentTarget.value !== e.currentTarget.defaultValue;
+                                e.currentTarget.blur();
+                              }} maxLength={200} />
+                            </label>
+                          ))}
+                          {r.state !== 'exists' && (
+                            <button type="button" disabled={saving} className="text-xs underline self-end min-h-[2.75rem] sm:min-h-0" onClick={() => leaveOut(r.row, r.state !== 'skipped')} aria-label={`${r.name || `Zeile ${r.row}`} ${r.state === 'skipped' ? 'doch anlegen' : 'weglassen'}`}>
+                              {r.state === 'skipped' ? 'doch anlegen' : 'weglassen'}
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </td>
+                    <td>{r.personnelNo ?? '–'}</td>
+                    <td className="text-right tabular-nums">{r.state === 'new' ? fmtH(r.weeklyMinutes) : '–'}</td>
+                    <td className="whitespace-nowrap">{r.state === 'new' ? daysOf(r) : '–'}</td>
+                    <td className="tabular-nums">{r.state === 'new' ? (r.startDate ? fmtDate(r.startDate) : 'offen') : '–'}</td>
+                    <td className="text-right tabular-nums">{r.state === 'new' ? fmtNumber(r.vacationDays) : '–'}
+                      {r.vacationLeft !== null && r.state === 'new' && <div className="text-xs text-muted">{fmtNumber(r.vacationLeft)} offen</div>}
+                    </td>
+                    <td className="text-right tabular-nums">{r.state === 'new' ? fmtH(r.openingBalanceMinutes, true) : '–'}</td>
+                    <td>{r.state === 'error' ? <Badge tone="red">Problem</Badge> : r.state === 'exists' ? <Badge tone="gray">vorhanden</Badge> : r.state === 'skipped' ? <Badge tone="gray">weggelassen</Badge> : <Badge tone="green">{done ? 'angelegt' : 'neu'}</Badge>}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {done ? (
+            <div className="mt-4 flex flex-wrap gap-2">
+              <Link href="/admin/mitarbeiter" className="btn-primary">
+                Zur Mitarbeiterliste
+              </Link>
+              {result.rows.some((r) => r.state === 'new' && !r.email) && (
+                <Link href="/admin/stempeluhr" className="btn-secondary">
+                  PINs fürs Tablet vergeben
+                </Link>
+              )}
+              {result.ids.length > 0 && (
+                <button className="btn-ghost" onClick={undo} disabled={saving}>
+                  Rückgängig machen
+                </button>
+              )}
+              <button className="btn-ghost" onClick={another} disabled={saving}>
+                {source.sheets.length > 1 ? `Weiter mit Blatt „${source.sheets[(source.sheet + 1) % source.sheets.length]}“` : 'Weitere Liste einfügen'}
+              </button>
+            </div>
+          ) : (
+            <div className="mt-4 space-y-3">
+              {result.invitable > 0 && <label className="flex items-start gap-2 text-sm">
+                <input type="checkbox" className="mt-1" checked={invite} onChange={(e) => setInvite(e.target.checked)} />
+                <span>
+                  Einladung gleich per E-Mail senden ({people(result.invitable)})
+                  <span className="block text-xs text-muted">Ohne Haken bekommt niemand eine Mail. Du kannst später unter „Mitarbeiter“ alle auf einmal einladen.</span>
+                </span>
+              </label>}
+              <button className="btn-primary" onClick={save} disabled={busy || stale || (count('new') === 0 && !(invite && result.invitable > 0))}>
+                {busy ? <Spinner /> : count('new') > 0 ? `${people(count('new'))} anlegen` : 'Einladen'}
+              </button>
+            </div>
+          )}
+        </Card>
+      )}
+    </div>
+  );
+}

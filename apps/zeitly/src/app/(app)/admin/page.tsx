@@ -1,15 +1,62 @@
+import { NewNotices } from '@/components/Notices';
+import { noticesFor } from '@/lib/notices';
+import { Suspense } from 'react';
 import Link from 'next/link';
 import { getDb } from '@/db/client';
-import { requireSession } from '@/lib/auth';
+import { hasRole, requireSession } from '@/lib/auth';
 import { evaluateOrgMonth } from '@/lib/export/common';
-import { toISODate } from '@/domain/time';
-import { fmtH, fmtMonth, fmtTime, LOCATION_LABELS, PERIOD_LABELS } from '@/lib/format';
+import { isLockedStatus, listEntriesOf, listOrgAbsences, visibleUsers } from '@/lib/repo';
+import { addDays, toISODate, weekStart } from '@/domain/time';
+import { uncoveredDuties } from '@/lib/oncall';
+import { waitingQuestions } from '@/lib/payroll-questions';
+import { unfilledShifts } from '@/lib/replacement';
+import { handoverWishes } from '@/lib/handover';
+import { fmtDate, fmtDateTime, fmtH, fmtMonth, fmtTime, placeLabel, PERIOD_LABELS } from '@/lib/format';
 import { Badge, Card, PageHeader, Stat } from '@/components/ui';
-import { prevMonth } from '@/lib/period';
+import { departmentsOf, listDepartments } from '@/lib/departments';
+import { DepartmentTabs } from '@/components/DepartmentTabs';
+import { monthDue, prevMonth } from '@/lib/period';
+import { balanceToDate } from '@/domain/workday';
+import { isForgotten, missingOf, openRequests } from '@/lib/open-points';
+import { plannedStop } from '@/lib/clock';
+import { listPublishedShifts } from '@/lib/repo-v2';
+import { openAccess } from '@/lib/access';
+import { teleworkWithoutAgreement } from '@/lib/telework';
+import { upcoming, type Upcoming } from '@/lib/upcoming';
+import { retentionDue } from '@/lib/maintenance';
+import { expiringSoon } from '@/lib/qualifications';
+import { todayBoard, type ClockNow } from '@/lib/today';
+import { StartSteps } from './StartSteps';
+import { EndAccess, EndClock, RemindAll, RemindButton } from './OpenPoints';
+import { Today } from './Today';
+import { Handovers } from './Handovers';
+import { SwapCard } from './SwapCard';
+import { MonthEnd } from './MonthEnd';
+import { OldVacationHint } from './OldVacationHint';
 
 export const dynamic = 'force-dynamic';
 
-export default async function AdminHome({ searchParams }: { searchParams: { m?: string } }) {
+/** What a date that comes up means for whoever has to act on it. */
+function comingText(x: Upcoming, today: string): string {
+  const day = fmtDate(x.date);
+  switch (x.kind) {
+    case 'permit':
+      return `Aufenthaltstitel oder Bewilligung ${x.date < today ? 'abgelaufen am' : 'gültig bis'} ${day}`;
+    case 'last_day':
+      return `letzter Arbeitstag am ${day}`;
+    case 'service':
+      return `25 Dienstjahre am ${day}, ab dann sechs Wochen Urlaub`;
+    case 'subsidy':
+      return `Krankenstand: Zuschuss der AUVA nur noch bis ${day} beantragen`;
+    case 'half_pay':
+      return x.date <= today ? `Krankenstand: seit ${day} nur noch halbes Entgelt vom Betrieb` : `dauert der Krankenstand an, ab ${day} nur noch halbes Entgelt vom Betrieb`;
+    case 'no_pay':
+      return x.date <= today ? `Krankenstand: seit ${day} kein Entgelt vom Betrieb mehr` : `dauert der Krankenstand an, ab ${day} kein Entgelt vom Betrieb mehr`;
+  }
+}
+const COMING_TAB = { permit: 'onboarding', last_day: 'urlaub', half_pay: 'urlaub', no_pay: 'urlaub', service: 'stammdaten' };
+
+export default async function AdminHome({ searchParams }: { searchParams: { m?: string; abt?: string } }) {
   const s = await requireSession();
   const db = await getDb();
   const tz = s.org.time_zone;
@@ -18,21 +65,90 @@ export default async function AdminHome({ searchParams }: { searchParams: { m?: 
   const year = Number(m.slice(0, 4));
   const month = Number(m.slice(5, 7));
   const isCurrent = m === today.slice(0, 7);
-  const data = await evaluateOrgMonth(db, s, year, month);
-  const { rows: timers } = await db.query<{ user_id: string; name: string; started_at: string; location: string; break_started_at: string | null }>(`select t.user_id, u.name, t.started_at, t.location, t.break_started_at from zt_timers t join zt_users u on u.id = t.user_id where t.org_id = $1 order by t.started_at`, [s.org.id]);
+  const all = await evaluateOrgMonth(db, s, year, month);
+  const { departments, department } = departmentsOf(await listDepartments(db, s.org.id), all.employees.map((e) => e.user), searchParams.abt);
+  const data = { ...all, employees: all.employees.filter((e) => !department || e.user.department_id === department) };
+  const href = (month: string, abt = department) => `/admin?m=${month}${abt ? `&abt=${abt}` : ''}`;
+  const visible = (await visibleUsers(db, s.user, { includeInactive: true })).filter((u) => !department || u.department_id === department);
+  const { rows: timers } = await db.query<ClockNow & { break_minutes: number }>(`select t.user_id, u.name, t.started_at, t.location, t.type, t.break_started_at, t.break_minutes from zt_timers t join zt_users u on u.id = t.user_id where t.org_id = $1 and t.user_id = any($2::uuid[]) order by t.started_at`, [s.org.id, visible.map((u) => u.id)]);
   const { rows: todayDone } = await db.query<{ user_id: string; minutes: number }>(
-    `select user_id, sum(coalesce(duration_minutes, extract(epoch from (end_at - start_at))/60 - break_minutes))::int as minutes from zt_time_entries where org_id = $1 and date = $2 and deleted_at is null and end_at is not null group by user_id`,
+    `select user_id, sum(coalesce(duration_minutes, extract(epoch from (end_at - start_at))/60 - break_minutes))::int as minutes from zt_time_entries where org_id = $1 and date = $2 and deleted_at is null and end_at is not null and type <> 'oncall' group by user_id`,
     [s.org.id, today],
   );
+  const canAct = hasRole(s.user, 'manager'); // payroll only reads
+  const forgotten = timers.filter(isForgotten);
+  const startDays = forgotten.map((t) => toISODate(t.started_at, tz)).sort();
+  const span = startDays.length ? ([addDays(startDays[0], -1), startDays.at(-1)!] as const) : null;
+  const theirShifts = span ? await listPublishedShifts(db, s.org.id, ...span, forgotten.map((t) => t.user_id)) : [];
+  const theirEntries = span ? await listEntriesOf(db, s.org.id, forgotten.map((t) => t.user_id), ...span) : [];
+  const plannedEnd = (t: ClockNow) => plannedStop(theirShifts.filter((x) => x.user_id === t.user_id).map((x) => ({ date: x.date, start: x.start_time, end: x.end_time, breakMinutes: x.break_minutes })), t.started_at, tz, theirEntries.filter((e) => e.user_id === t.user_id).map((e) => ({ startAt: e.start_at, endAt: e.end_at, breakMinutes: e.break_minutes })));
+  const requests = await openRequests(db, s.org.id, year, month);
+  const board = isCurrent ? await todayBoard(db, s.org, data.employees, timers, await listOrgAbsences(db, s.org.id, today, today, 'requested')) : [];
+  // a submitted month is the manager's turn, on the page "Freigaben"
+  const gaps = data.employees.filter((e) => !isLockedStatus(e.period?.status)).map((e) => ({ user: e.user, days: missingOf(e, requests, timers.find((t) => t.user_id === e.user.id)) })).filter((g) => g.days.length);
+  const toRemind = gaps.map((g) => g.user).filter((u) => u.active && u.email && u.id !== s.user.id).map((u) => ({ id: u.id, name: u.name }));
+  const uncovered = isCurrent ? await uncoveredDuties(db, s) : [];
+  const asked = isCurrent && hasRole(s.user, 'admin') ? await waitingQuestions(db, s.org.id) : null;
+  const unfilled = isCurrent && canAct ? await unfilledShifts(db, s) : [];
+  const wishes = isCurrent && canAct ? await handoverWishes(db, s) : [];
+  const stillIn = isCurrent && hasRole(s.user, 'admin') ? (await openAccess(db, s.org, today)).filter((u) => u.id !== s.user.id && (u.role !== 'owner' || s.user.role === 'owner')) : [];
+  const coming = isCurrent && hasRole(s.user, 'admin') ? (await upcoming(db, s.org, today)).filter((x) => visible.some((u) => u.id === x.id)) : [];
+  const unagreed = isCurrent && hasRole(s.user, 'admin') ? await teleworkWithoutAgreement(db, s.org.id, today) : [];
+  const expired = isCurrent && hasRole(s.user, 'owner') ? await retentionDue(db, s.org.id) : null;
+  const expiring = isCurrent && canAct ? (await expiringSoon(db, s, today)).filter((x) => visible.some((u) => u.id === x.userId)) : [];
   const [py, pm] = prevMonth(year, month);
   const [ny, nm] = month === 12 ? [year + 1, 1] : [year, month + 1];
   const totals = data.employees.reduce((a, e) => ({ worked: a.worked + e.summary.workedMinutes, target: a.target + e.summary.targetMinutes, ot: a.ot + e.summary.overtimeMinutes, errors: a.errors + e.summary.errorCount }), { worked: 0, target: 0, ot: 0, errors: 0 });
-  const openPeriods = data.employees.filter((e) => !e.period || e.period.status === 'open' || e.period.status === 'reopened').length;
+  const openPeriods = data.employees.filter((e) => !isLockedStatus(e.period?.status) && monthDue(e)).length;
   const submitted = data.employees.filter((e) => e.period?.status === 'submitted').length;
 
   return (
     <div>
       <PageHeader title="Team" subtitle={s.org.name} action={<Link href="/admin/export" className="btn-secondary btn-sm">Export {fmtMonth(py, pm)}</Link>} />
+
+      <NewNotices notices={await noticesFor(db, s.org, s.user.id, { unread: true })} timeZone={tz} className="mb-4" />
+      {hasRole(s.user, 'admin') && <StartSteps db={db} org={s.org} />}
+
+      {uncovered.length > 0 && (
+        <p className="text-sm bg-amber-50 text-amber-900 rounded-lg p-3 mb-4" data-testid="oncall-missing">
+          In Rufbereitschaft eingeteilt, aber nicht da: {uncovered.map((b) => `${b.name} (${b.text})`).join(', ')}.{' '}
+          {canAct && (
+            <Link className="underline" href="/admin/rufbereitschaft">
+              Jemand anderen einteilen
+            </Link>
+          )}
+        </p>
+      )}
+      {asked && (
+        <p className="text-sm bg-amber-50 text-amber-900 rounded-lg p-3 mb-4" data-testid="payroll-asks">
+          Die Lohnverrechnung hat {asked.count === 1 ? 'eine Rückfrage' : `${asked.count} Rückfragen`}.{' '}
+          <Link className="underline" href={`/admin/export?m=${asked.month}#rueckfragen`}>
+            Lesen und antworten
+          </Link>
+        </p>
+      )}
+      <DepartmentTabs className="mb-3" departments={departments} current={department} href={(id) => href(m, id)} />
+      {unfilled.length > 0 && (
+        <Card title="Schichten ohne Besetzung" className="mb-4">
+          <ul className="divide-y divide-line text-sm" data-testid="unfilled">
+            {unfilled.map((x) => (
+              <li key={x.id} className="py-2 flex flex-wrap items-center justify-between gap-2">
+                <span className="min-w-0">
+                  <span className="font-medium">
+                    {fmtDate(x.date, { weekday: true, year: false })} {x.start}–{x.end}
+                  </span>{' '}
+                  <span className="text-muted">
+                    · {placeLabel(x.location)} · {x.person ? `${x.person} (${x.away})` : 'noch niemand eingeteilt'}{x.asked > 0 && ` · ${x.asked} gefragt${x.declined ? `, ${x.declined} abgesagt` : ''}`}
+                  </span>
+                </span>
+                <Link href={`/admin/dienstplan?w=${weekStart(x.date)}&ersatz=${x.id}`} className="btn-secondary btn-sm">
+                  {x.person ? 'Ersatz finden' : 'Jemanden finden'}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
         <Stat label="Jetzt eingestempelt" value={timers.length} hint={`von ${data.employees.length} Mitarbeiter:innen`} />
@@ -41,14 +157,107 @@ export default async function AdminHome({ searchParams }: { searchParams: { m?: 
         <Stat label="Auffälligkeiten" value={totals.errors} tone={totals.errors ? 'warn' : 'good'} hint="Verstöße gegen AZG-Grenzen" />
       </div>
 
-      {timers.length > 0 && (
-        <Card title="Gerade aktiv" className="mb-4">
-          <ul className="divide-y divide-line text-sm">
-            {timers.map((t) => (
-              <li key={t.user_id} className="py-1.5 flex items-center justify-between">
-                <span className="font-medium">{t.name}</span>
-                <span className="text-muted">
-                  seit {fmtTime(t.started_at, tz)} · {LOCATION_LABELS[t.location]} {t.break_started_at && <Badge tone="amber">Pause</Badge>}
+      {isCurrent && board.length > 0 && <Today rows={board} timeZone={tz} canCall={canAct} />}
+
+      {isCurrent && canAct && (
+        <Suspense key={`end-${department ?? ''}`}>
+          <MonthEnd db={db} s={s} department={department} />
+        </Suspense>
+      )}
+
+      <Handovers wishes={wishes} />
+      {isCurrent && canAct && (
+        <Suspense>
+          <SwapCard db={db} s={s} />
+        </Suspense>
+      )}
+
+      {isCurrent && canAct && (
+        <Suspense key={department ?? ''}>
+          <OldVacationHint db={db} s={s} department={department} />
+        </Suspense>
+      )}
+
+      {forgotten.length + gaps.length > 0 && (
+        <Card title={isCurrent ? 'Zu klären' : `Zu klären im ${fmtMonth(year, month)}`} id="klaeren" className="mb-4">
+          {canAct && toRemind.length > 1 && <RemindAll key={`${m} ${department}`} people={toRemind} year={year} month={month} />}
+          <ul className="divide-y divide-line text-sm" data-testid="to-clear">
+            {forgotten.map((t) => (
+              <li key={`clock-${t.user_id}`} className="py-2 flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  <span className="font-medium">{t.name}</span> <span className="text-muted">· Uhr läuft seit {fmtDateTime(t.started_at, tz)}</span>
+                </span>
+                {canAct && <EndClock userId={t.user_id} startedAt={t.started_at} timeZone={tz} clocked={t.break_minutes > 0 || !!t.break_started_at} planned={plannedEnd(t)} />}
+              </li>
+            ))}
+            {gaps.map(({ user, days }) => (
+              <li key={user.id} className="py-2 flex flex-wrap items-center justify-between gap-2">
+                <span className="min-w-0">
+                  <Link href={`/admin/mitarbeiter/${user.id}?m=${m}#${days[0]}`} className="font-medium hover:underline">
+                    {user.name}
+                  </Link>{' '}
+                  <span className="text-muted">
+                    · {days.length} {days.length === 1 ? 'Tag' : 'Tage'} ohne Zeiten: {days.slice(0, 5).map((d) => fmtDate(d, { weekday: true, year: false })).join(' · ')}
+                    {days.length > 5 && ` und ${days.length - 5} weitere`}
+                  </span>
+                </span>
+                {canAct && user.active && user.id !== s.user.id && <RemindButton userId={user.id} year={year} month={month} />}
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
+
+      {stillIn.length > 0 && (
+        <Card title="Ausgetreten, Zugang noch offen" className="mb-4">
+          <ul className="divide-y divide-line text-sm" data-testid="open-access">
+            {stillIn.map((u) => (
+              <li key={u.id} className="py-2 flex flex-wrap items-center justify-between gap-2">
+                <span className="min-w-0">
+                  <Link href={`/admin/mitarbeiter/${u.id}?tab=urlaub`} className="font-medium hover:underline">
+                    {u.name}
+                  </Link>{' '}
+                  <span className="text-muted">
+                    · letzter Arbeitstag {fmtDate(u.endDate)}
+                    {u.until && `, Zugang endet am ${fmtDate(u.until)} von selbst`}
+                  </span>
+                </span>
+                <EndAccess id={u.id} name={u.name} />
+              </li>
+            ))}
+          </ul>
+          {stillIn.some((u) => !u.until) && (
+            <p className="text-xs text-muted mt-2">
+              Fairhours kann das von selbst erledigen: <Link href="/admin/einstellungen#zugang" className="underline">Einstellungen</Link>.
+            </p>
+          )}
+        </Card>
+      )}
+
+      {coming.length > 0 && (
+        <Card title="Demnächst" className="mb-4">
+          <ul className="divide-y divide-line text-sm" data-testid="coming">
+            {coming.map((x) => (
+              <li key={`${x.id}-${x.kind}-${x.date}`} className="py-2">
+                <Link href={x.kind === 'subsidy' ? '/admin/auva-zuschuss' : `/admin/mitarbeiter/${x.id}?tab=${COMING_TAB[x.kind]}`} className="font-medium hover:underline">
+                  {x.name}
+                </Link>{' '}
+                <span className={x.kind === 'permit' && x.date < today ? 'text-red-700' : 'text-muted'}>· {comingText(x, today)}</span>
+              </li>
+            ))}
+          </ul>
+          {coming.some((x) => x.kind !== 'last_day' && x.kind !== 'subsidy') && <p className="text-xs text-muted mt-2">{[coming.some((x) => x.kind === 'permit') && 'Ohne gültige Bewilligung darf niemand beschäftigt werden (AuslBG). Eine Verlängerung im Personalfragebogen eintragen.', coming.some((x) => x.kind === 'service') && 'Vordienstzeiten können den höheren Urlaub schon früher auslösen (§§ 2, 3 UrlG).', coming.some((x) => x.kind === 'half_pay' || x.kind === 'no_pay') && 'Danach zahlt meist die Krankenkasse Krankengeld, dafür braucht sie eine Arbeits- und Entgeltbestätigung. Nach einem Arbeitsunfall und für Lehrlinge gelten andere Fristen.'].filter(Boolean).join(' ')}</p>}
+        </Card>
+      )}
+
+      {expiring.length > 0 && (
+        <Card title="Qualifikationen laufen ab" action={<Link href="/admin/qualifikationen" className="btn-secondary btn-sm">Ansehen</Link>} className="mb-4">
+          <ul className="divide-y divide-line text-sm" data-testid="expiring">
+            {expiring.map((x) => (
+              <li key={`${x.userId}-${x.name}`} className="py-2">
+                <span className="font-medium">{x.person}</span>{' '}
+                <span className={x.until < today ? 'text-red-700' : 'text-muted'}>
+                  · {x.name} {x.until < today ? 'abgelaufen am' : 'gültig bis'} {fmtDate(x.until)}
                 </span>
               </li>
             ))}
@@ -56,14 +265,39 @@ export default async function AdminHome({ searchParams }: { searchParams: { m?: 
         </Card>
       )}
 
+      {unagreed.length > 0 && (
+        <Card title="Telearbeit ohne Vereinbarung" className="mb-4">
+          <ul className="divide-y divide-line text-sm" data-testid="telework">
+            {unagreed.map((u) => (
+              <li key={u.id} className="py-2">
+                <Link href={`/admin/mitarbeiter/${u.id}?tab=stammdaten`} className="font-medium hover:underline">
+                  {u.name}
+                </Link>{' '}
+                <span className="text-muted">· {u.days} Tage in den letzten 90 Tagen</span>
+              </li>
+            ))}
+          </ul>
+          <p className="text-xs text-muted mt-2">Regelmäßige Telearbeit braucht eine schriftliche Vereinbarung (§ 2h AVRAG). Liegt sie vor, in den Stammdaten der Person ankreuzen.</p>
+        </Card>
+      )}
+
+      {expired && (
+        <p className="card p-4 mb-4 text-sm" data-testid="retention-due">
+          <span className="font-medium">Löschlauf fällig:</span> Für Aufzeichnungen bis {fmtDate(expired)} ist die Aufbewahrungsfrist abgelaufen.{' '}
+          <Link href="/admin/einstellungen#loeschlauf" className="underline">
+            Ansehen und löschen
+          </Link>
+        </p>
+      )}
+
       <Card
         title={`Monatsübersicht ${fmtMonth(year, month)}`}
         action={
           <div className="flex items-center gap-1 text-sm">
-            <Link className="btn-ghost btn-sm" href={`/admin?m=${py}-${String(pm).padStart(2, '0')}`}>
+            <Link className="btn-ghost btn-sm" aria-label={fmtMonth(py, pm)} href={href(`${py}-${String(pm).padStart(2, '0')}`)}>
               ‹
             </Link>
-            <Link className="btn-ghost btn-sm" href={`/admin?m=${ny}-${String(nm).padStart(2, '0')}`}>
+            <Link className="btn-ghost btn-sm" aria-label={fmtMonth(ny, nm)} href={href(`${ny}-${String(nm).padStart(2, '0')}`)}>
               ›
             </Link>
           </div>
@@ -71,25 +305,25 @@ export default async function AdminHome({ searchParams }: { searchParams: { m?: 
         padded={false}
       >
         <div className="overflow-x-auto p-2">
-          <table className="table min-w-[720px]">
+          <table className="table table-stack sm:min-w-[720px]">
             <thead>
               <tr>
-                <th>Mitarbeiter:in</th>
-                <th className="text-right">Heute</th>
-                <th className="text-right">Ist</th>
-                <th className="text-right">Soll</th>
-                <th className="text-right">Saldo</th>
-                <th className="text-right">ÜSt</th>
-                <th className="text-right">Urlaub/KS</th>
-                <th className="text-center">Prüfung</th>
-                <th>Status</th>
+                <th scope="col">Mitarbeiter:in</th>
+                <th scope="col" className="text-right">Heute</th>
+                <th scope="col" className="text-right">Ist</th>
+                <th scope="col" className="text-right">Soll</th>
+                <th scope="col" className="text-right">Saldo</th>
+                <th scope="col" className="text-right">ÜSt</th>
+                <th scope="col" className="text-right">Urlaub/KS</th>
+                <th scope="col" className="text-center">Prüfung</th>
+                <th scope="col">Status</th>
               </tr>
             </thead>
             <tbody>
               {data.employees.map((e) => {
                 const sum = e.summary;
                 const t = todayDone.find((x) => x.user_id === e.user.id)?.minutes ?? 0;
-                const bal = isCurrent ? sum.balanceStartMinutes + sum.days.filter((d) => d.date < today).reduce((a, d) => a + d.workedMinutes + d.creditMinutes - d.targetMinutes, 0) : sum.balanceEndMinutes;
+                const bal = isCurrent ? balanceToDate(sum, today) : sum.balanceEndMinutes;
                 const st = e.period?.status ?? 'open';
                 return (
                   <tr key={e.user.id} className="hover:bg-black/[0.02]">
@@ -99,16 +333,16 @@ export default async function AdminHome({ searchParams }: { searchParams: { m?: 
                       </Link>
                       <div className="text-xs text-muted">{e.user.personnel_no || e.user.email}</div>
                     </td>
-                    <td className="text-right tabular-nums">{isCurrent ? fmtH(t) : '–'}</td>
-                    <td className="text-right tabular-nums">{fmtH(sum.workedMinutes)}</td>
-                    <td className="text-right tabular-nums">{fmtH(sum.targetMinutes)}</td>
-                    <td className={`text-right tabular-nums font-medium ${bal < 0 ? 'text-red-700' : 'text-emerald-700'}`}>{fmtH(bal, true)}</td>
-                    <td className="text-right tabular-nums">{fmtH(sum.overtimeMinutes)}</td>
-                    <td className="text-right tabular-nums">
+                    <td data-label="Heute" className="text-right tabular-nums">{isCurrent ? fmtH(t) : '–'}</td>
+                    <td data-label="Ist" className="text-right tabular-nums">{fmtH(sum.workedMinutes)}</td>
+                    <td data-label="Soll" className="text-right tabular-nums">{fmtH(sum.targetMinutes)}</td>
+                    <td data-label="Saldo" className={`text-right tabular-nums font-medium ${bal < 0 ? 'text-red-700' : 'text-emerald-700'}`}>{fmtH(bal, true)}</td>
+                    <td data-label="ÜSt" className="text-right tabular-nums">{fmtH(sum.overtimeMinutes)}</td>
+                    <td data-label="Urlaub/KS" className="text-right tabular-nums">
                       {sum.absenceDays.vacation} / {sum.absenceDays.sick}
                     </td>
-                    <td className="text-center">{sum.errorCount ? <Badge tone="red">{sum.errorCount}</Badge> : sum.warnCount ? <Badge tone="amber">{sum.warnCount}</Badge> : <Badge tone="green">ok</Badge>}</td>
-                    <td>
+                    <td data-label="Prüfung" className="text-center">{sum.errorCount ? <Badge tone="red">{sum.errorCount}</Badge> : sum.warnCount ? <Badge tone="amber">{sum.warnCount}</Badge> : <Badge tone="green">ok</Badge>}</td>
+                    <td className="stack-top">
                       <Badge tone={st === 'approved' || st === 'exported' ? 'green' : st === 'submitted' ? 'blue' : 'gray'}>{PERIOD_LABELS[st]}</Badge>
                     </td>
                   </tr>

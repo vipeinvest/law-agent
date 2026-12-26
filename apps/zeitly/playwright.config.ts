@@ -17,6 +17,6 @@ export default defineConfig({
     url: `http://127.0.0.1:${port}/api/health`,
     reuseExistingServer: true,
     timeout: 120_000,
-    env: { ZEITLY_DB: 'pglite', ZEITLY_DEMO: '1', SESSION_SECRET: 'e2e-secret-not-for-prod' },
+    env: { ZEITLY_DB: 'pglite', ZEITLY_DEMO: '1', ZEITLY_SIGNUP: '1', SESSION_SECRET: 'e2e-secret-not-for-prod' },
   },
 });

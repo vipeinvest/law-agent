@@ -1,22 +1,72 @@
-/* Fairhours service worker: app-shell cache + network-first navigation. API calls are never cached. */
-const VERSION = 'fairhours-v1';
-const SHELL = ['/app', '/login', '/manifest.webmanifest', '/icons/icon.svg'];
+/* Fairhours service worker: static files from the cache, pages network-first with the last copy for offline use. API calls are never cached. */
+const STATIC = 'fairhours-static-v2';
+const PAGES = 'fairhours-pages-v2';
+const START = '/app';
+let logins = 0;
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL).catch(() => undefined)).then(() => self.skipWaiting()));
+  event.waitUntil(Promise.all([caches.open(STATIC).then((c) => c.addAll(['/manifest.webmanifest', '/icons/icon.svg']).catch(() => undefined)), keepPage(START)]).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', (event) => {
-  event.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== VERSION).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
+  event.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== STATIC && k !== PAGES).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
+});
+/* Redirects (for example to the login) are not a copy of the page and stay out of the cache. */
+function storePage(req, res) {
+  if (res.ok && !res.redirected && res.type === 'basic') {
+    const copy = res.clone();
+    return caches.open(PAGES).then((c) => c.put(req, copy));
+  }
+  return Promise.resolve();
+}
+/* Only this version's store counts: activate deletes the older ones. The page comes with its scripts and styles, else it could not start offline. */
+async function keepPage(path, renew) {
+  const login = logins;
+  try {
+    if (!renew && await caches.open(PAGES).then((c) => c.match(path))) return;
+    const res = await fetch(path, { credentials: 'same-origin' });
+    if (!res.ok || res.redirected) return;
+    const html = await res.clone().text();
+    const files = [...new Set((html.match(/static\/(?:chunks|css)\/[^"'\\\s<>&?]+\.(?:js|css)/g) || []).map((f) => `/_next/${f}`))];
+    const store = await caches.open(STATIC);
+    await Promise.all(files.map(async (f) => (await store.match(f)) || store.add(f).catch(() => undefined)));
+    if (login === logins) await storePage(path, res);
+  } catch {
+    /* no connection: the next page view tries again */
+  }
+}
+self.addEventListener('message', (event) => {
+  if (event.data === 'keep-start-page') event.waitUntil(keepPage(START));
+  /* Something on it was answered and must not come back without a connection. */
+  if (event.data === 'renew-start-page') event.waitUntil(keepPage(START, true));
 });
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   const url = new URL(req.url);
-  if (req.method !== 'GET' || url.origin !== self.location.origin) return;
-  if (url.pathname.startsWith('/api/')) return;
+  if (url.origin !== self.location.origin) return;
+  /* Another person may follow on this device: stored pages end with the login they were made for. */
+  if (req.method === 'POST' && ['/api/auth/verify', '/api/auth/logout', '/api/tablet/pair'].includes(url.pathname)) {
+    logins += 1; // a page that is still being fetched belongs to the login before
+    event.waitUntil(caches.delete(PAGES));
+    return;
+  }
+  /* The same for a change of the company or the language, but only when it worked: without a connection the pages are still needed. */
+  if ((req.method === 'POST' && url.pathname === '/api/auth/switch') || (req.method === 'PATCH' && url.pathname === '/api/me')) {
+    event.respondWith(fetch(req).then(async (res) => {
+      if (res.ok) {
+        logins += 1;
+        await caches.delete(PAGES);
+        if (url.pathname === '/api/me') event.waitUntil(keepPage(START)); // the connection may be gone before the next page
+      }
+      return res;
+    }));
+    return;
+  }
+  /* The shared tablet needs the server for everything; an old copy would bring an old time and old names. */
+  if (req.method !== 'GET' || url.pathname.startsWith('/api/') || url.pathname.startsWith('/stempeluhr')) return;
   if (url.pathname.startsWith('/_next/static/') || url.pathname.startsWith('/icons/')) {
-    event.respondWith(caches.match(req).then((hit) => hit || fetch(req).then((res) => { const copy = res.clone(); caches.open(VERSION).then((c) => c.put(req, copy)); return res; })));
+    event.respondWith(caches.match(req).then((hit) => hit || fetch(req).then((res) => { if (res.ok) { const copy = res.clone(); caches.open(STATIC).then((c) => c.put(req, copy)); } return res; })));
     return;
   }
   if (req.mode === 'navigate') {
-    event.respondWith(fetch(req).then((res) => { const copy = res.clone(); caches.open(VERSION).then((c) => c.put(req, copy)); return res; }).catch(() => caches.match(req).then((hit) => hit || caches.match('/app'))));
+    event.respondWith(fetch(req).then((res) => { storePage(req, res); return res; }).catch(() => caches.match(req).then((hit) => hit || caches.match(START)).then((hit) => hit || Response.error())));
   }
 });

@@ -1,4 +1,5 @@
 import 'server-only';
+import { trustedProxyCount } from './client-ip';
 
 function bool(v: string | undefined, def = false): boolean {
   if (v == null || v === '') return def;
@@ -15,12 +16,29 @@ export const env = {
   mailReplyTo: process.env.MAIL_REPLY_TO || 'office@malelu.io',
   operatorName: process.env.OPERATOR_NAME || 'MALELU AI – Peter Vitzthum',
   operatorAddress: process.env.OPERATOR_ADDRESS || 'Salzburg, Österreich',
+  operatorUid: process.env.OPERATOR_UID || '',
+  operatorAuthority: process.env.OPERATOR_AUTHORITY || '',
   operatorEmail: process.env.OPERATOR_EMAIL || 'office@malelu.io',
+  /** Companies may register themselves; see signupOpen(). */
+  signup: bool(process.env.ZEITLY_SIGNUP),
+  signupTermsUrl: process.env.SIGNUP_TERMS_URL || '',
+  signupDpaUrl: process.env.SIGNUP_DPA_URL || '',
+  signupTermsVersion: process.env.SIGNUP_TERMS_VERSION || '',
+  /** What it costs after the trial, as one sentence; empty: nothing is said about it. */
+  priceText: process.env.PRICE_TEXT?.trim() || '',
   sessionDays: Number(process.env.SESSION_DAYS || 30),
+  trustedProxies: trustedProxyCount(process.env.TRUSTED_PROXY_COUNT),
   codeTtlMinutes: Number(process.env.LOGIN_CODE_TTL_MINUTES || 10),
   version: process.env.ZEITLY_VERSION || process.env.npm_package_version || '0.1.0',
   buildSha: process.env.GIT_SHA || '',
 };
+
+const signupDocs = () => !!env.signupTermsUrl && !!env.signupDpaUrl && !!env.signupTermsVersion;
+/** Registration needs the operator's own terms and data-processing agreement: without them it stays closed. */
+export const signupOpen = () => env.signup && (env.demo || signupDocs());
+
+/** For the health page; the app itself works without it. */
+export const signupWarning = () => (env.signup && !signupOpen() ? 'ZEITLY_SIGNUP is on, but SIGNUP_TERMS_URL, SIGNUP_DPA_URL or SIGNUP_TERMS_VERSION is missing (registration stays closed)' : null);
 
 export function assertProdConfig(): string[] {
   const problems: string[] = [];

@@ -1,7 +1,12 @@
 import type { Metadata } from 'next';
+import { aiEnabled } from '@/lib/ai';
+import { signupOpen } from '@/lib/env';
 import { env } from '@/lib/env';
 
 export const metadata: Metadata = { title: 'Datenschutz' };
+
+/** Change it together with the text. */
+const LAST_CHANGE = '26. Dezember 2026';
 
 export default function DatenschutzPage() {
   return (
@@ -12,9 +17,17 @@ export default function DatenschutzPage() {
       </p>
       <h2>Welche Daten verarbeitet werden</h2>
       <ul>
-        <li>Stammdaten: Name, dienstliche E-Mail-Adresse, Personalnummer, Rolle, Vertragsdaten (Wochenstunden, Arbeitstage, Gleitzeit, Urlaubsanspruch, Ein-/Austritt, Zeitkonto-Saldo).</li>
-        <li>Arbeitszeitaufzeichnungen (§ 26 AZG): Datum, Beginn, Ende, Pausen bzw. Dauer, Art (Arbeit, Reisezeit, Rufbereitschaft), Arbeitsort-Kategorie (Büro, Telearbeit, Außendienst), Projekt-/Kostenstellenzuordnung, freiwillige Notizen.</li>
-        <li>Abwesenheiten: Urlaub, Zeitausgleich, Krankenstand (nur Tatsache und Dauer, keine Diagnose), Pflegefreistellung, Sonderurlaub, Fortbildung, unbezahlte Zeiten.</li>
+        <li>Stammdaten: Name, dienstliche E-Mail-Adresse (falls vorhanden), Telefonnummer (freiwillig, sichtbar für Führungskräfte und Administration), Personalnummer, Rolle, Abteilung, Vertragsdaten (Wochenstunden, Arbeitstage, Gleitzeit, Urlaubsanspruch, Ein-/Austritt, Zeitkonto-Saldo; bei unter 18-Jährigen das Geburtsdatum für die Schutzbestimmungen des KJBG), dazu ein Kostensatz je Stunde, wenn Ihr Arbeitgeber damit Personalkosten berechnet (im Betrieb sehen ihn nur Administrator:innen und Inhaber:innen, Sie selbst finden ihn in Ihrer Datenauskunft).</li>
+        <li>Arbeitszeitaufzeichnungen (§ 26 AZG): Datum, Beginn, Ende, Pausen bzw. Dauer, Art (Arbeit, Reisezeit, Rufbereitschaft), Arbeitsort (Büro, Telearbeit, Außendienst oder ein vom Arbeitgeber benannter Ort, etwa „Werkstatt“; keine Standortbestimmung), Projekt-/Kostenstellenzuordnung, freiwillige Notizen.</li>
+        <li>Personalfragebogen, wenn Ihr Arbeitgeber ihn nutzt: Geburtsdatum und -ort, Staatsbürgerschaft, Familienstand, Adresse und Kontakt, Notfallkontakt, Sozialversicherungsnummer, Bankverbindung, Angaben für Lohnsteuer und Familienbonus, dazu hochgeladene Dokumente (z. B. Ausweis, e-card, Meldezettel, Aufenthaltstitel, Bankkarte).</li>
+        <li>Nur bei unter 18-Jährigen, für das gesetzliche Verzeichnis der Jugendlichen (§ 26 KJBG): Wohnort, Art der Beschäftigung sowie Name und Wohnort der gesetzlichen Vertretung. Diese Angaben sehen nur Administrator:innen und Inhaber:innen. Sie werden zwei Jahre nach dem 18. Geburtstag oder dem Austritt gelöscht, frühestens zwei Jahre nach der letzten Änderung und nicht während einer Aufbewahrungssperre.</li>
+        <li>Gemeinsame Stempeluhr am Tablet, wenn Ihr Arbeitgeber sie nutzt: Ihr Name in der Namensliste am Gerät und eine PIN, die nur verschlüsselt gespeichert wird. Ihre Stempelungen, die Buchungen der letzten sieben Tage und Ihre nächsten Schichten erscheinen erst nach Eingabe der PIN. Fingerabdruck, Gesicht oder andere biometrische Merkmale werden nicht verwendet.</li>
+        <li>Abwesenheiten: Urlaub, Zeitausgleich, Krankenstand (nur Tatsache und Dauer, keine Diagnose, und ob der Betrieb dafür einen Zuschuss der AUVA beantragt), Pflegefreistellung, Sonderurlaub, Fortbildung, unbezahlte Zeiten.</li>
+        <li>Dienstplan, wenn Ihr Arbeitgeber ihn nutzt: Ihre geplanten Schichten und Tage in Rufbereitschaft, von Ihnen oder Ihrer Führungskraft eingetragene Verfügbarkeiten (wann Sie nicht können oder gern arbeiten, ohne Angabe von Gründen) und Anfragen, ob Sie einspringen, mit Ihrer Antwort.</li>
+        <li>Fahrten mit dem eigenen Fahrzeug, wenn Ihr Arbeitgeber das Kilometergeld hier abrechnet: Datum, Strecke, Zweck, Fahrzeugart, Kilometer, Zahl der Mitfahrenden und, wenn Sie ihn angeben, der Kilometerstand. Sie tragen sie selbst ein; eine Ortung findet nicht statt. Zugriff haben die Admins Ihres Betriebs und die Lohnverrechnung, nicht aber Ihre Führungskraft.</li>
+        <li>Dienstreisen, wenn Ihr Arbeitgeber Taggeld und Nächtigungsgeld hier abrechnet: Abreise und Rückkehr mit Uhrzeit, Ziel, Land, Zweck, Zahl der Nächte und der bezahlten Essen. Sie tragen sie selbst ein. Zugriff haben die Admins Ihres Betriebs und die Lohnverrechnung, nicht aber Ihre Führungskraft.</li>
+        <li>Mitteilungen, die Ihr Arbeitgeber Ihnen in der Anwendung schreibt, und der Zeitpunkt, zu dem Sie sie als gelesen bestätigt haben. Diesen sehen die verfassende Person und die Admins Ihres Betriebs, bei Hinweisen auf alten Urlaub auch Ihre Führungskraft und deren Vertretung.</li>
+        <li>Lohnzettel und andere Dokumente, die Ihr Arbeitgeber oder seine Lohnverrechnung für Sie bereitstellt, und der Zeitpunkt, zu dem Sie ein Dokument zum ersten Mal öffnen. Zugriff haben Sie, die Admins Ihres Betriebs und bei Lohnzetteln die Lohnverrechnung, nicht aber Ihre Führungskraft. Öffnet jemand anderer als Sie das Dokument, wird das protokolliert.</li>
         <li>Monatsabschluss-Bestätigungen (Zeitpunkt, IP-Adresse), Anmeldeprotokoll (Zeitpunkt, IP-Adresse, Browser), Änderungsprotokoll (wer hat wann was geändert).</li>
       </ul>
       <p>
@@ -25,10 +38,12 @@ export default function DatenschutzPage() {
         <li>Erfüllung der gesetzlichen Aufzeichnungspflicht und Einhaltung der Höchstgrenzen und Ruhezeiten (AZG §§ 9, 11, 12, 26; ARG) – Art. 6 Abs 1 lit c DSGVO.</li>
         <li>Entgeltabrechnung, Zeitkonto, Urlaubsverwaltung – Art. 6 Abs 1 lit b und c DSGVO (Arbeitsvertrag, § 76 EStG, UrlG).</li>
         <li>Krankenstand als Abwesenheitsgrund – Art. 9 Abs 2 lit b DSGVO iVm arbeitsrechtlichen Pflichten.</li>
-        <li>Projekt- und Kostenstellenauswertung, IT-Sicherheit, Nachvollziehbarkeit von Änderungen – Art. 6 Abs 1 lit f DSGVO (berechtigtes Interesse).</li>
+        <li>Dienstplanung und Suche nach Ersatz – Art. 6 Abs 1 lit b und f DSGVO (Arbeitsvertrag, berechtigtes Interesse an einem verlässlichen Betrieb).</li>
+        <li>Projekt- und Kostenstellenauswertung, Stundennachweis zu Rechnungen an Kunden, IT-Sicherheit, Nachvollziehbarkeit von Änderungen – Art. 6 Abs 1 lit f DSGVO (berechtigtes Interesse).</li>
       </ul>
       <h2>Wer Ihre Daten sieht</h2>
-      <p>Sie selbst sehen nur Ihre eigenen Daten. Ihre Führungskraft sieht die Daten ihres Teams, Administrator:innen des Betriebs alle Mitarbeiter:innen, die Rolle „Lohnverrechnung“ nur Monatsauswertungen und Exporte. Der Betreiber greift nur für Wartung und Support auf Daten zu und ist durch einen Auftragsverarbeitungsvertrag (Art. 28 DSGVO) gebunden.</p>
+      <p>Sie selbst sehen nur Ihre eigenen Daten. Ihre Führungskraft sieht die Daten ihres Teams, Administrator:innen des Betriebs alle Mitarbeiter:innen, die Rolle „Lohnverrechnung“ nur Monatsauswertungen und Exporte. Rückfragen der Lohnverrechnung zu einem Monat und die Antworten darauf sehen nur sie und die Administrator:innen; betreffen sie Sie, stehen sie in Ihrer Datenauskunft. Der Betreiber greift nur für Wartung und Support auf Daten zu und ist durch einen Auftragsverarbeitungsvertrag (Art. 28 DSGVO) gebunden.</p>
+      <p>Kunden Ihres Betriebs können zu einer Rechnung einen Stundennachweis über ihr Projekt bekommen. Er enthält Datum und Dauer der Arbeit. Ihr Name, Beginn und Ende und Ihre Notiz zur Buchung stehen nur darin, wenn Ihr Betrieb das für den Nachweis auswählt.</p>
       <h2>Empfänger und Hosting</h2>
       <table>
         <thead>
@@ -59,21 +74,31 @@ export default function DatenschutzPage() {
             <td>Transaktions-E-Mails (Anmeldecodes, Benachrichtigungen, Exporte)</td>
             <td>USA (Standardvertragsklauseln)</td>
           </tr>
+          {aiEnabled() && (
+            <tr>
+              <td>Anthropic PBC</td>
+              <td>KI-Dienst: liest hochgeladene Dokumente aus dem Personalfragebogen aus (Vorschlag, den Sie prüfen und ändern können) und formuliert einen Prüftext zu Monatswerten ohne Ihren Namen und ohne Krankenstände. Es gibt keine automatisierten Entscheidungen.</td>
+              <td>USA (Standardvertragsklauseln)</td>
+            </tr>
+          )}
         </tbody>
       </table>
       <h2>Speicherdauer</h2>
       <ul>
         <li>Arbeitszeitaufzeichnungen und Abrechnungsgrundlagen: 7 Jahre (§ 132 BAO), danach Löschung bzw. Anonymisierung.</li>
-        <li>Anmeldecodes: 24 Stunden. Anmeldeprotokoll: 90 Tage. Sitzungen: 30 Tage nach letzter Nutzung.</li>
+        {signupOpen() && <li>Registrierung einer Firma (Firmenname, Name, E-Mail-Adresse, übliche Wochenstunden, ob auch am Wochenende gearbeitet wird, Internetadresse des Anschlusses): 7 Tage. Mit dem Code aus der E-Mail werden daraus das Firmenkonto und der Zugang der Inhaber:in.</li>}
+        <li>Verfügbarkeiten: bis Sie sie entfernen, sonst 30 Tage nach dem letzten Tag, für den sie gelten. Anfragen zum Einspringen und Wünsche, eine Schicht abzugeben: 90 Tage. Mitteilungen und Lesebestätigungen: 3 Jahre. Hinweise auf Urlaub, der verjähren kann: 7 Jahre ab Ende des Jahres, um das es geht.</li>
+        <li>Lohnzettel: 7 Jahre ab Ende des Jahres, für das sie gelten. Andere bereitgestellte Dokumente: bis Ihr Betrieb sie löscht, spätestens mit der Löschung Ihrer übrigen Unterlagen.</li>
+        <li>Anmeldecodes: 24 Stunden. Anmeldeprotokoll: 90 Tage. Sitzungen: 30 Tage ab der Anmeldung.</li>
         <li>Änderungsprotokoll: solange die zugehörigen Daten gespeichert sind. Backups: 30 Tage (verschlüsselt, EU).</li>
       </ul>
       <h2>Ihre Rechte</h2>
       <p>
-        Sie haben das Recht auf Auskunft, Berichtigung, Löschung (soweit keine Aufbewahrungspflicht besteht), Einschränkung, Datenübertragbarkeit und Widerspruch. Ihre Aufzeichnungen können Sie jederzeit selbst unter „Profil“ herunterladen (§ 26 Abs 8 AZG, Art. 15/20 DSGVO). Beschwerden richten Sie an Ihren Arbeitgeber oder an die österreichische Datenschutzbehörde, Barichgasse 40–42, 1030 Wien, <a href="https://www.dsb.gv.at">dsb.gv.at</a>.
+        Sie haben das Recht auf Auskunft, Berichtigung, Löschung (soweit keine Aufbewahrungspflicht besteht), Einschränkung, Datenübertragbarkeit und Widerspruch. Ihre Aufzeichnungen können Sie jederzeit selbst unter „Profil“ herunterladen (§ 26 Abs 8 AZG, Art. 15/20 DSGVO); haben Sie keinen eigenen Zugang, bekommen Sie sie von Ihrem Arbeitgeber. Beschwerden richten Sie an Ihren Arbeitgeber oder an die österreichische Datenschutzbehörde, Barichgasse 40–42, 1030 Wien, <a href="https://www.dsb.gv.at">dsb.gv.at</a>.
       </p>
       <h2>Cookies und lokale Speicherung</h2>
-      <p>Fairhours verwendet ausschließlich ein technisch notwendiges Sitzungs-Cookie (Anmeldung) sowie lokalen Speicher im Browser für die Offline-Funktion der Stempeluhr (Buchungen werden zwischengespeichert, bis wieder Verbindung besteht). Es gibt kein Tracking, keine Werbung und keine Analyse-Cookies.</p>
-      <p className="text-muted text-sm">Stand: {new Date().toLocaleDateString('de-AT', { month: 'long', year: 'numeric' })}</p>
+      <p>Fairhours verwendet ausschließlich technisch notwendige Cookies (Sitzung nach der Anmeldung; Wiedererkennen eines Geräts, auf dem Sie sich schon angemeldet haben, 1 Jahr, ohne Name oder E-Mail-Adresse, zum Schutz der Anmeldung; gewählte Sprache, 400 Tage; Verbindung eines gemeinsamen Tablets mit dem Betrieb, 400 Tage) sowie lokalen Speicher im Browser für die Offline-Funktion der Stempeluhr (Buchungen werden zwischengespeichert, bis wieder Verbindung besteht) und für eine begonnene Anmeldung oder Registrierung (Ihre Eingaben bleiben höchstens 30 Minuten im offenen Tab, damit ein Neuladen der Seite sie nicht löscht). Es gibt kein Tracking, keine Werbung und keine Analyse-Cookies.</p>
+      <p className="text-muted text-sm">Stand: {LAST_CHANGE}</p>
     </>
   );
 }

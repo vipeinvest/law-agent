@@ -1,11 +1,20 @@
+import { paidOut } from '@/domain/settlement';
+import { normalMinutes } from '@/lib/export/wages';
+import { countersignedAt } from '@/lib/countersign';
+import { contractOn } from '@/domain/contract';
+import { toISODate } from '@/domain/time';
 import { getDb } from '@/db/client';
 import { fail, handler, json } from '@/lib/api';
+import { together } from '@/lib/batch';
+import { leavingIn, leavingNotes } from '@/lib/leaving';
 import { requireApiKey, type ApiScope } from '@/lib/apikeys';
 import { getOrgById, orgRules, userEmployment } from '@/lib/org';
-import { listAbsences, listEntries, listUsers } from '@/lib/repo';
-import { listShifts, getProfile, listFiles } from '@/lib/repo-v2';
+import { listAbsences, listEntries, listUsers, presentBetween } from '@/lib/repo';
+import { listPublishedShifts, listShifts, getProfile, listFiles } from '@/lib/repo-v2';
 import { evaluateUserMonth } from '@/lib/period';
 import { hoursDecimal } from '@/lib/export/common';
+import { monthRange } from '@/domain/time';
+import { placeKind, siteName } from '@/domain/places';
 
 export const dynamic = 'force-dynamic';
 
@@ -33,8 +42,8 @@ export const GET = handler(async (req, { params }) => {
     const users = (await listUsers(db, p.orgId, { includeInactive: q('includeInactive') === '1' })).filter((u) => u.role !== 'payroll');
     return json({
       data: users.map((u) => {
-        const e = userEmployment(u, rules);
-        return { id: u.id, personnelNo: u.personnel_no, name: u.name, email: u.email, role: u.role, active: u.active, weeklyHours: hoursDecimal(e.weeklyMinutes), workDays: e.workDays, recordMode: e.recordMode, gleitzeit: e.gleitzeit, allIn: e.allIn, startDate: e.startDate ?? null, endDate: e.endDate ?? null, vacationDaysPerYear: e.vacationDaysPerYear };
+        const e = contractOn(userEmployment(u, rules), toISODate(new Date(), rules.timeZone));
+        return { id: u.id, personnelNo: u.personnel_no, name: u.name, email: u.email, role: u.role, active: u.active, weeklyHours: hoursDecimal(e.weeklyMinutes), workDays: e.workDays, recordsTime: e.recordsTime !== false, trackingStart: e.trackingStart ?? null, recordMode: e.recordMode, gleitzeit: e.gleitzeit, allIn: e.allIn, startDate: e.startDate ?? null, endDate: e.endDate ?? null, vacationDaysPerYear: e.vacationDaysPerYear };
       }),
     });
   }
@@ -52,19 +61,22 @@ export const GET = handler(async (req, { params }) => {
     const to = q('to');
     if (!from || !to || !dateRe.test(from) || !dateRe.test(to)) return fail(400, 'from und to (YYYY-MM-DD) erforderlich.');
     if (path[0] === 'shifts') {
-      const rows = await listShifts(db, p.orgId, from, to, q('userId') || undefined);
-      return json({ data: rows.map((r) => ({ id: r.id, userId: r.user_id, date: r.date, start: r.start_time, end: r.end_time, breakMinutes: r.break_minutes, location: r.location, projectId: r.project_id, note: r.note, status: r.status, adoptedEntryId: r.adopted_entry_id })) });
+      const who = q('userId') || undefined;
+      const drafts = (await listShifts(db, p.orgId, from, to, who)).filter((r) => r.status === 'draft' && !r.published);
+      const rows = [...(await listPublishedShifts(db, p.orgId, from, to, who)), ...drafts].sort((a, b) => (a.date + a.start_time < b.date + b.start_time ? -1 : 1));
+      return json({ data: rows.map((r) => ({ id: r.id, userId: r.user_id, date: r.date, start: r.start_time, end: r.end_time, breakMinutes: r.break_minutes, location: placeKind(r.location), site: siteName(r.location), projectId: r.project_id, note: r.note, status: r.status, adoptedEntryId: r.adopted_entry_id })) });
     }
     const users = (await listUsers(db, p.orgId, { includeInactive: true })).filter((u) => !q('userId') || u.id === q('userId'));
-    const out: unknown[] = [];
-    for (const u of users) {
+    const rows = await together(db, users, async (d, u) => {
+      const out: unknown[] = [];
       if (path[0] === 'time-entries') {
-        for (const e of await listEntries(db, p.orgId, u.id, from, to)) out.push({ id: e.id, userId: u.id, personnelNo: u.personnel_no, date: e.date, startAt: e.start_at, endAt: e.end_at, breakMinutes: e.break_minutes, durationMinutes: e.duration_minutes, type: e.type, location: e.location, projectId: e.project_id, note: e.note, source: e.source, status: e.status, updatedAt: e.updated_at });
+        for (const e of await listEntries(d, p.orgId, u.id, from, to)) out.push({ id: e.id, userId: u.id, personnelNo: u.personnel_no, date: e.date, startAt: e.start_at, endAt: e.end_at, breakMinutes: e.break_minutes, breaks: e.breaks, durationMinutes: e.duration_minutes, type: e.type, location: placeKind(e.location), site: siteName(e.location), projectId: e.project_id, note: e.note, source: e.source, status: e.status, updatedAt: e.updated_at });
       } else {
-        for (const a of await listAbsences(db, p.orgId, u.id, from, to)) out.push({ id: a.id, userId: u.id, personnelNo: u.personnel_no, dateFrom: a.date_from, dateTo: a.date_to, type: a.type, halfDay: a.half_day, status: a.status, note: a.note });
+        for (const a of await listAbsences(d, p.orgId, u.id, from, to)) out.push({ id: a.id, userId: u.id, personnelNo: u.personnel_no, dateFrom: a.date_from, dateTo: a.date_to, type: a.type, halfDay: a.half_day, status: a.status, note: a.note });
       }
-    }
-    return json({ data: out });
+      return out;
+    });
+    return json({ data: rows.flat() });
   }
   if (path[0] === 'payroll' && path.length === 3) {
     const p = await requireApiKey(db, req, 'read:payroll');
@@ -72,25 +84,40 @@ export const GET = handler(async (req, { params }) => {
     const month = Number(path[2]);
     if (!year || !month || month < 1 || month > 12) return fail(400, 'Pfad: /payroll/{year}/{month}');
     const org = await getOrgById(db, p.orgId);
-    const users = (await listUsers(db, p.orgId, { includeInactive: true })).filter((u) => u.role !== 'payroll');
-    const data = [];
-    for (const u of users) {
-      const { summary, period } = await evaluateUserMonth(db, org!, u, year, month);
-      const normal = Math.max(0, summary.workedMinutes - summary.overtimeMinutes - summary.mehrarbeitMinutes);
-      data.push({
+    const { from, to } = monthRange(year, month);
+    const users = await presentBetween(db, p.orgId, await listUsers(db, p.orgId, { includeInactive: true }), from, to);
+    const data = await together(db, users, async (d, u) => {
+      const { summary, period, user, submission } = await evaluateUserMonth(d, org!, u, year, month);
+      const x = summary.settlement;
+      return {
         userId: u.id,
-        personnelNo: u.personnel_no,
-        name: u.name,
+        personnelNo: user.personnel_no,
+        name: user.name,
         status: period?.status ?? 'open',
         submittedAt: period?.submitted_at ?? null,
+        submittedBy: submission?.by ?? null,
+        submittedByName: submission?.name ?? null,
         approvedAt: period?.approved_at ?? null,
-        hours: { target: hoursDecimal(summary.targetMinutes), worked: hoursDecimal(summary.workedMinutes), travel: hoursDecimal(summary.travelMinutes), credit: hoursDecimal(summary.creditMinutes), normal: hoursDecimal(normal), mehrarbeit: hoursDecimal(summary.mehrarbeitMinutes), overtime: hoursDecimal(summary.overtimeMinutes), overtime50: hoursDecimal(summary.overtime50Minutes), overtime100: hoursDecimal(summary.overtime100Minutes), night: hoursDecimal(summary.nightMinutes), sunday: hoursDecimal(summary.sundayMinutes), holidayWork: hoursDecimal(summary.holidayMinutes), timeComp: hoursDecimal(summary.timeCompMinutes), balanceStart: hoursDecimal(summary.balanceStartMinutes), balanceEnd: hoursDecimal(summary.balanceEndMinutes) },
+        countersignedAt: countersignedAt(period),
+        hours: { target: hoursDecimal(summary.targetMinutes), worked: hoursDecimal(summary.workedMinutes), travel: hoursDecimal(summary.travelMinutes), oncall: hoursDecimal(summary.oncallMinutes), credit: hoursDecimal(summary.creditMinutes), normal: hoursDecimal(normalMinutes(summary)), mehrarbeit: hoursDecimal(summary.mehrarbeitMinutes), overtime: hoursDecimal(summary.overtimeMinutes), overtime50: hoursDecimal(summary.overtime50Minutes), overtime100: hoursDecimal(summary.overtime100Minutes), night: hoursDecimal(summary.nightMinutes), sunday: hoursDecimal(summary.sundayMinutes), holidayWork: hoursDecimal(summary.holidayMinutes), holidayPaid: hoursDecimal(summary.holidayPaidMinutes ?? 0), rosterBeyondContract: hoursDecimal(summary.rosterOverMinutes ?? 0), timeComp: hoursDecimal(summary.timeCompMinutes), balanceStart: hoursDecimal(summary.balanceStartMinutes), balanceCorrection: hoursDecimal(summary.balanceCorrectionMinutes ?? 0), balanceEnd: hoursDecimal(summary.balanceEndMinutes) },
+        settlement: x ? { paid50: hoursDecimal(x.paid50), paid100: hoursDecimal(x.paid100), paidMehrarbeit: hoursDecimal(x.paidExtra), kept: hoursDecimal(x.kept50 + x.kept100 + x.keptExtra), surchargeAsTime: hoursDecimal(x.bonus), surchargePaid50: hoursDecimal(x.bonusPaid ? x.kept50 : 0), surchargePaid100: hoursDecimal(x.bonusPaid ? x.kept100 : 0), covered: hoursDecimal(x.covered), creditPaid: hoursDecimal(paidOut(summary, 'payout')), creditPaid50: hoursDecimal(paidOut(summary, 'payout50')) } : null,
         days: { worked: summary.workedDays, holiday: summary.holidayDays, remoteOnly: summary.remoteOnlyDays, oncall: summary.oncallDays, ...summary.absenceDays },
         byProject: Object.fromEntries(Object.entries(summary.byProject).map(([k, v]) => [k, hoursDecimal(v)])),
         findings: summary.violations.filter((v) => v.severity !== 'info').map((v) => ({ code: v.code, severity: v.severity, date: v.date, message: v.message, legalRef: v.legalRef })),
-      });
-    }
-    return json({ data, meta: { year, month, unit: 'decimal hours / days', generatedAt: new Date().toISOString() } });
+      };
+    });
+    const leaving = (await leavingIn(db, org!, await listUsers(db, p.orgId, { includeInactive: true }), year, month, toISODate(new Date(), org!.time_zone))).map((l) => ({
+      userId: l.userId,
+      personnelNo: l.pn || null,
+      name: l.name,
+      endDate: l.endDate,
+      vacationDays: l.unknown ? null : l.vacation.days,
+      vacationDaysOver: l.unknown ? null : l.vacation.over,
+      balance: l.balanceMinutes === null ? null : hoursDecimal(l.balanceMinutes),
+      approved: l.approved,
+      notes: leavingNotes(l),
+    }));
+    return json({ data, leaving, meta: { year, month, unit: 'decimal hours / days', generatedAt: new Date().toISOString() } });
   }
   return fail(404, 'Unbekannter Endpunkt. Siehe /api/v1 Dokumentation (ops/API.md).');
 });

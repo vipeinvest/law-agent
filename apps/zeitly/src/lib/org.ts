@@ -1,6 +1,8 @@
 import 'server-only';
+import { createHash } from 'node:crypto';
+import type { Lang } from '@/i18n/core';
 import type { DbClient } from '@/db/client';
-import { DEFAULT_EMPLOYMENT, DEFAULT_RULES, type Employment, type OrgRules, type Role } from '@/domain/types';
+import { DEFAULT_EMPLOYMENT, DEFAULT_RULES, type Employment, type ISODate, type OrgRules, type Role } from '@/domain/types';
 
 export interface OrgTheme {
   primary: string; // hex
@@ -33,18 +35,30 @@ export interface OrgRow {
   theme: Partial<OrgTheme>;
   time_zone: string;
   plan: string;
+  /** End of the trial of a company that registered itself; null = no limit. */
+  trial_ends_at: string | null;
   created_at: string;
 }
 
 export interface UserRow {
   id: string;
   org_id: string;
-  email: string;
+  /** Null for people who only clock at the shared tablet; they cannot sign in and get no mail. */
+  email: string | null;
   name: string;
   role: Role;
   employment: Partial<Employment>;
   manager_id: string | null;
+  department_id: string | null;
+  /** Earlier ones, each with the day from which it was over; kept by the database. */
+  department_history?: Array<{ id: string; until: ISODate }>;
   personnel_no: string | null;
+  /** Voluntary; for whoever plans and leads, never shown to colleagues. */
+  phone?: string | null;
+  /** Language of the app; empty until somebody chooses one. */
+  lang?: Lang | null;
+  /** Why the retention run leaves this person's records alone; empty: it does not. */
+  retention_hold?: string | null;
   active: boolean;
   invited_at: string | null;
   last_login_at: string | null;
@@ -52,6 +66,9 @@ export interface UserRow {
   created_at: string;
   deleted_at: string | null;
 }
+
+/** Changes with whatever is stored of the contract: a form that was opened before must not take it back. */
+export const contractVersion = (u: Pick<UserRow, 'employment'>): string => createHash('sha256').update(JSON.stringify(u.employment ?? {})).digest('hex').slice(0, 24);
 
 export function orgRules(org: Pick<OrgRow, 'settings' | 'time_zone'>): OrgRules {
   const s = org.settings || {};
@@ -77,7 +94,8 @@ export function orgTheme(org: Pick<OrgRow, 'theme' | 'name'>): OrgTheme {
 export function userEmployment(u: Pick<UserRow, 'employment'>, rules?: OrgRules): Employment {
   const base: Employment = { ...DEFAULT_EMPLOYMENT, workDays: rules?.defaultWorkDays ?? DEFAULT_EMPLOYMENT.workDays, weeklyMinutes: rules?.normalWeeklyMinutes ?? DEFAULT_EMPLOYMENT.weeklyMinutes };
   const e = u.employment || {};
-  return { ...base, ...e, workDays: Array.isArray(e.workDays) && e.workDays.length ? e.workDays : base.workDays };
+  const workDays = (days: unknown) => (Array.isArray(days) && days.length ? (days as number[]) : base.workDays);
+  return { ...base, ...e, workDays: workDays(e.workDays), ...(e.earlier ? { earlier: e.earlier.map((x) => ({ ...x, workDays: workDays(x.workDays) })) } : {}) };
 }
 
 export async function getOrgById(db: DbClient, id: string): Promise<OrgRow | null> {

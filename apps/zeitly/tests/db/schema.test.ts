@@ -22,11 +22,17 @@ describe('schema + seed', () => {
     const again = await migrate(db);
     expect(again).toEqual([]);
   });
-  it('seeded two organisations with users, projects, entries', async () => {
+  it('two replicas starting together both succeed, each migration runs once', async () => {
+    const fresh = await createDb({ kind: 'pglite' });
+    const [a, b] = await Promise.all([migrate(fresh), migrate(fresh)]);
+    expect([...a, ...b].sort()).toEqual((await fresh.query<{ name: string }>(`select name from zt_migrations order by name`)).rows.map((r) => r.name));
+    await fresh.close();
+  });
+  it('seeded three organisations with users, projects, entries', async () => {
     const orgs = await db.query<{ slug: string }>(`select slug from zt_orgs order by slug`);
-    expect(orgs.rows.map((o) => o.slug)).toEqual(['malelu', 'steinerfood']);
+    expect(orgs.rows.map((o) => o.slug)).toEqual(['cafe-lindner', 'malelu', 'steinerfood']);
     const users = await db.query<{ n: number }>(`select count(*)::int as n from zt_users`);
-    expect(users.rows[0].n).toBe(9);
+    expect(users.rows[0].n).toBe(13);
     const entries = await db.query<{ n: number }>(`select count(*)::int as n from zt_time_entries`);
     expect(entries.rows[0].n).toBeGreaterThan(100);
     const d = await db.query<{ date: string }>(`select date from zt_time_entries limit 1`);

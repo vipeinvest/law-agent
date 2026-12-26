@@ -3,57 +3,114 @@ import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { getDb } from '@/db/client';
 import { hasRole, requireSession } from '@/lib/auth';
 import { weekPlan } from '@/lib/roster';
+import { openShifts } from '@/lib/replacement';
+import { listOpenShifts } from '@/lib/open-shifts';
+import { companyBudget, hourlyRate, departmentsOf, listDepartments } from '@/lib/departments';
 import { listProjects } from '@/lib/repo';
 import { listTemplates } from '@/lib/repo-v2';
-import { addDays, isoWeekKey, toISODate, weekStart } from '@/domain/time';
-import { fmtDate } from '@/lib/format';
+import { sumOfBudgets } from '@/domain/budget';
+import { dailyTargetMinutes } from '@/domain/workday';
+import { isYouth } from '@/domain/youth';
+import { contractOn, contractsBetween } from '@/domain/contract';
+import { contractVersion, orgRules, userEmployment, type UserRow } from '@/lib/org';
+import { addDays, eachDay, isoWeekday, isoWeekKey, toISODate, weekStart } from '@/domain/time';
+import { fmtDate, fmtDateTime } from '@/lib/format';
 import { PageHeader } from '@/components/ui';
+import { StandsIn } from '../StandsIn';
 import { Planner } from './Planner';
+import { JoinRoster } from './JoinRoster';
+import { PrintPlan } from './PrintPlan';
+import { orgPlaces, startPlace } from '@/lib/places';
+import { PlacesProvider } from '@/components/places';
 
 export const dynamic = 'force-dynamic';
 
-export default async function RosterPage({ searchParams }: { searchParams: { w?: string } }) {
+export default async function RosterPage({ searchParams }: { searchParams: { w?: string; ersatz?: string; abt?: string } }) {
   const s = await requireSession('manager');
   const db = await getDb();
   const today = toISODate(new Date(), s.org.time_zone);
   const monday = weekStart(/^\d{4}-\d{2}-\d{2}$/.test(searchParams.w ?? '') ? searchParams.w! : addDays(today, 7));
-  const [plan, projects, templates] = await Promise.all([weekPlan(db, s, monday), listProjects(db, s.org.id), listTemplates(db, s.org.id)]);
-  const drafts = plan.shifts.filter((x) => x.status === 'draft').length;
+  const [plan, open, openBefore, projects, templates, allDepartments] = await Promise.all([weekPlan(db, s, monday), openShifts(db, s, monday, addDays(monday, 6)), listOpenShifts(db, s, addDays(monday, -7), addDays(monday, -1)), listProjects(db, s.org.id), listTemplates(db, s.org.id), listDepartments(db, s.org.id)]);
+  const drafts = plan.shifts.filter((x) => x.status === 'draft').length + plan.outdated.filter((x) => !plan.shifts.some((y) => y.id === x.id)).length;
   // cost rates are salary-like data: only admin/owner see amounts, managers plan in hours
   const canSeeCost = hasRole(s.user, 'admin');
-  const budgetWeekly = Number((s.org.settings as { laborBudgetWeekly?: number | null } | null)?.laborBudgetWeekly ?? 0) || null;
+  const budgetWeekly = companyBudget(s.org);
+  const { departments: shown, department } = departmentsOf(allDepartments, [...plan.users, ...open.map((x) => ({ department_id: x.departmentId }))], searchParams.abt);
+  const departments = shown.map((d) => ({ id: d.id, name: d.name, weeklyBudget: canSeeCost ? d.weeklyBudget : null }));
+  const week = (w: string) => `/admin/dienstplan?w=${w}${department ? `&abt=${department}` : ''}`;
+  /** Hours of the week; with a change of contract in it, each day counts by its own. */
+  const contractOf = (u: UserRow) => {
+    const emp = userEmployment(u, orgRules(s.org));
+    const contracts = contractsBetween(emp, monday, addDays(monday, 6)).map((c) => c.contract);
+    const weeklyMinutes = contracts.length === 1 ? contracts[0].weeklyMinutes : Array.from(eachDay(monday, addDays(monday, 6))).reduce((sum, d) => sum + dailyTargetMinutes(contractOn(emp, d), isoWeekday(d)), 0);
+    return { weeklyMinutes: Math.round(weeklyMinutes), targetMode: contracts.some((c) => c.targetMode === 'plan') ? 'plan' : 'contract' };
+  };
+
+  const inView = (userId: string) => !department || plan.users.find((u) => u.id === userId)?.department_id === department;
+  // a shift during an approved day off or after the last day of work does not take place
+  const paper = plan.shifts.filter((x) => inView(x.user_id) && !((plan.users.find((u) => u.id === x.user_id)?.employment?.endDate ?? '9999') < x.date) && !plan.absences.some((a) => a.user_id === x.user_id && a.status === 'approved' && !a.half_day && a.date_from <= x.date && a.date_to >= x.date));
+
   return (
     <div>
       <PageHeader
         title={`Dienstplan ${isoWeekKey(monday).replace('-W', ' · KW ')}`}
-        subtitle={`${fmtDate(monday)} – ${fmtDate(addDays(monday, 6))} · ${plan.shifts.length} Schichten${drafts ? ` · ${drafts} unveröffentlicht` : ' · veröffentlicht'}`}
+        subtitle={`${fmtDate(monday)} – ${fmtDate(addDays(monday, 6))} · ${plan.shifts.length || drafts ? `${plan.shifts.length} ${plan.shifts.length === 1 ? 'Schicht' : 'Schichten'}${drafts ? ` · ${drafts} unveröffentlicht` : ' · veröffentlicht'}` : 'noch keine Schichten'}${open.length ? ` · ${open.length} offen` : ''}`}
         action={
           <div className="flex items-center gap-1">
-            <Link className="btn-ghost btn-sm" href={`/admin/dienstplan?w=${addDays(monday, -7)}`} aria-label="Vorige Woche">
+            <Link className="btn-ghost btn-sm" href={week(addDays(monday, -7))} aria-label="Vorige Woche">
               <ChevronLeft className="w-5 h-5" />
             </Link>
-            <Link className="btn-ghost btn-sm" href={`/admin/dienstplan?w=${weekStart(today)}`}>
+            <Link className="btn-ghost btn-sm" href={week(weekStart(today))}>
               Diese Woche
             </Link>
-            <Link className="btn-ghost btn-sm" href={`/admin/dienstplan?w=${addDays(monday, 7)}`} aria-label="Nächste Woche">
+            <Link className="btn-ghost btn-sm" href={week(addDays(monday, 7))} aria-label="Nächste Woche">
               <ChevronRight className="w-5 h-5" />
             </Link>
           </div>
         }
       />
-      <Planner
-        monday={monday}
+      <StandsIn s={s} />
+      <PlacesProvider places={orgPlaces(s.org)}>
+        <Planner
+          key={monday}
+          monday={monday}
+          days={plan.days}
+          today={today}
+          departments={departments}
+          department={department}
+          users={plan.users.map((u) => ({ id: u.id, name: u.name, departmentId: u.department_id, youth: isYouth(u.employment ?? {}, monday), ...contractOf(u) }))}
+          shifts={plan.shifts.map((x) => ({ id: x.id, userId: x.user_id, date: x.date, start: x.start_time, end: x.end_time, breakMinutes: x.break_minutes, location: x.location, projectId: x.project_id, note: x.note, needs: x.needs, status: x.status, changed: !!x.published, adopted: !!x.adopted_entry_id }))}
+          open={open}
+          outdated={plan.outdated}
+          drafts={drafts}
+          printable={paper.length > 0}
+          projects={projects.map((p) => ({ id: p.id, code: p.code, name: p.name, color: p.color }))}
+          templates={templates.map((t) => ({ id: t.id, name: t.name, start: t.start_time, end: t.end_time, breakMinutes: t.break_minutes, location: startPlace(s.org, t.location), color: t.color, needs: t.needs, second: t.second_start && t.second_end ? { start: t.second_start, end: t.second_end, breakMinutes: t.second_break_minutes } : null }))}
+          qualifications={plan.qualifications}
+          held={plan.held}
+          prevWeekCount={plan.prevWeekCount + openBefore.length}
+          absences={plan.absences.map((a) => ({ userId: a.user_id, from: a.date_from, to: a.date_to, type: a.type, status: a.status, halfDay: a.half_day }))}
+          availability={plan.availability}
+          replace={/^[0-9a-f-]{36}$/.test(searchParams.ersatz ?? '') ? searchParams.ersatz! : null}
+          canAllowWeekend={canSeeCost && !orgRules(s.org).weekendWork}
+          canAllowYouth={canSeeCost && !orgRules(s.org).youthHospitality}
+          canSeeCost={canSeeCost}
+          costs={canSeeCost ? Object.fromEntries(plan.users.map((u) => [u.id, hourlyRate(u)])) : {}}
+          budgetWeekly={canSeeCost ? budgetWeekly : null}
+          departmentsBudget={canSeeCost ? sumOfBudgets(allDepartments, plan.shifts.map((x) => plan.users.find((u) => u.id === x.user_id)?.department_id ?? null)) : null}
+        />
+      </PlacesProvider>
+      {canSeeCost && s.user.employment?.recordsTime === false && <JoinRoster version={contractVersion(s.user)} id={s.user.id} employment={{ ...userEmployment(s.user, orgRules(s.org)), ...(orgRules(s.org).defaultByRoster ? { targetMode: 'plan' as const } : {}), recordsTime: true, trackingStart: today }} />}
+      <PrintPlan
+        company={s.org.name}
+        title={`Dienstplan KW ${Number(isoWeekKey(monday).slice(-2))}, ${fmtDate(monday)} – ${fmtDate(addDays(monday, 6))}`}
+        department={departments.find((d) => d.id === department)?.name ?? null}
         days={plan.days}
-        today={today}
-        users={plan.users.map((u) => ({ id: u.id, name: u.name, weeklyMinutes: Number((u.employment as { weeklyMinutes?: number })?.weeklyMinutes ?? 2400), targetMode: (u.employment as { targetMode?: string })?.targetMode ?? 'contract' }))}
-        shifts={plan.shifts.map((x) => ({ id: x.id, userId: x.user_id, date: x.date, start: x.start_time, end: x.end_time, breakMinutes: x.break_minutes, location: x.location, projectId: x.project_id, note: x.note, status: x.status, adopted: !!x.adopted_entry_id }))}
-        projects={projects.map((p) => ({ id: p.id, code: p.code, name: p.name, color: p.color }))}
-        templates={templates.map((t) => ({ id: t.id, name: t.name, start: t.start_time, end: t.end_time, breakMinutes: t.break_minutes, location: t.location, color: t.color }))}
-        prevWeekCount={plan.prevWeekCount}
-        absences={plan.absences.map((a) => ({ userId: a.user_id, from: a.date_from, to: a.date_to, type: a.type, status: a.status, halfDay: a.half_day }))}
-        canSeeCost={canSeeCost}
-        costs={canSeeCost ? Object.fromEntries(plan.users.map((u) => [u.id, Number((u.employment as { hourlyCost?: number | null })?.hourlyCost ?? 0) || null])) : {}}
-        budgetWeekly={canSeeCost ? budgetWeekly : null}
+        users={plan.users}
+        shifts={paper.map((x) => ({ id: x.id, userId: x.user_id, date: x.date, start: x.start_time, end: x.end_time, location: x.location }))}
+        unpublished={paper.some((x) => x.status === 'draft') || plan.outdated.some((x) => inView(x.userId))}
+        printedAt={fmtDateTime(new Date().toISOString(), s.org.time_zone)}
+        places={orgPlaces(s.org)}
       />
     </div>
   );

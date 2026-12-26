@@ -1,0 +1,185 @@
+'use client';
+import { useCallback, useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { CallLink } from '@/components/CallLink';
+import { Sheet } from '@/components/Sheet';
+import { Badge, Spinner } from '@/components/ui';
+import { fmtDateLong, fmtH, placeLabel } from '@/lib/format';
+import type { AskResult, AssignResult, Candidate, Replacement as Data } from '@/lib/replacement';
+
+async function post<T>(body: unknown): Promise<{ data?: T; error?: string }> {
+  const r = await fetch('/api/admin/shifts', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null);
+  const d = await r?.json().catch(() => null);
+  return r?.ok && d ? { data: d as T } : { error: d?.error || 'Keine Verbindung. Bitte nochmals versuchen.' };
+}
+
+/** Who can take a shift: give it to one person, or ask several at once. */
+export function Replacement({ shiftId, onClose }: { shiftId: string; onClose: (done?: string) => void }) {
+  const router = useRouter();
+  const [data, setData] = useState<Data | null>(null);
+  const [chosen, setChosen] = useState<string[]>([]);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [openNo, setShowNo] = useState<boolean | null>(null);
+  const load = useCallback(async () => {
+    const r = await post<Data>({ action: 'candidates', id: shiftId });
+    if (r.data) setData(r.data);
+    else setMsg({ ok: false, text: r.error! });
+  }, [shiftId]);
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  async function assign(c: Candidate) {
+    if (data?.shift.known && !confirm(`${c.self ? 'Dich' : c.name} für diese Schicht einteilen? Der Plan ändert sich sofort, und alle Beteiligten bekommen eine E-Mail.`)) return;
+    setBusy(c.userId);
+    setMsg(null);
+    const r = await post<AssignResult>({ action: 'assign', seen: data?.seen, id: shiftId, userId: c.userId });
+    if (!r.data) {
+      // the shift or the person has changed since the list was made
+      setMsg({ ok: false, text: r.error! });
+      await load();
+      return setBusy(null);
+    }
+    setBusy(null);
+    const { told, notSent, noAddress } = r.data;
+    const reach = [notSent.length ? `Die E-Mail an ${notSent.join(', ')} konnte nicht gesendet werden, bitte selbst Bescheid geben.` : '', noAddress.length ? `Ohne E-Mail-Adresse, bitte Bescheid geben: ${noAddress.join(', ')}.` : ''].filter(Boolean).join(' ');
+    router.refresh();
+    onClose(`${c.name} übernimmt die Schicht.${told ? ` Der Plan ist für alle Beteiligten aktuell${reach ? '.' : ', sie haben eine E-Mail bekommen.'}` : ' Sie bleibt ein Entwurf, bis du die Woche veröffentlichst.'}${reach && ` ${reach}`}`);
+  }
+  async function ask() {
+    setBusy('ask');
+    setMsg(null);
+    const r = await post<AskResult>({ action: 'ask', seen: data?.seen, id: shiftId, userIds: chosen });
+    if (r.data) {
+      const { asked, left } = r.data;
+      setMsg({ ok: !left.length, text: [asked.length ? `Gefragt: ${asked.join(', ')}. Wer zuerst zusagt, bekommt die Schicht, und du bekommst eine E-Mail.` : '', ...left.map((l) => `${l}.`)].filter(Boolean).join(' ') || 'Diese Personen sind schon gefragt.' });
+      setChosen([]);
+      await load();
+      router.refresh();
+    } else {
+      setMsg({ ok: false, text: r.error! });
+      setChosen([]);
+      await load();
+    }
+    setBusy(null);
+  }
+  async function unask() {
+    setBusy('unask');
+    const r = await post({ action: 'unask', id: shiftId });
+    setMsg(r.error ? { ok: false, text: r.error } : { ok: true, text: 'Die offenen Anfragen sind beendet.' });
+    await load();
+    setBusy(null);
+    router.refresh();
+  }
+
+  const sh = data?.shift;
+  const possible = data?.candidates.filter((c) => c.fit !== 'no') ?? [];
+  const not = data?.candidates.filter((c) => c.fit === 'no') ?? [];
+  // when nobody can, the reasons are what matters
+  const showNo = openNo ?? !possible.length;
+  const open = possible.filter((c) => c.offer === 'open').length;
+  const canAsk = !!sh && !sh.started;
+  const row = (c: Candidate) => (
+    <li key={c.userId} className="py-2.5 flex items-start gap-3" data-testid="candidate">
+      {canAsk && c.fit !== 'no' && !c.self && (
+        <input type="checkbox" className="mt-1" aria-label={`${c.name} fragen`} disabled={busy !== null || !c.hasEmail || (c.offer === 'open' && !c.fromWish)} checked={chosen.includes(c.userId)} onChange={(e) => setChosen(e.target.checked ? [...chosen, c.userId] : chosen.filter((x) => x !== c.userId))} />
+      )}
+      <div className="min-w-0 flex-1 text-sm">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <span className="font-medium">{c.name}{c.self && ' (du)'}</span>
+          {c.wants && c.fit !== 'no' && <Badge tone="green">arbeitet gern</Badge>}
+          {c.offer === 'open' && <Badge tone="blue">{c.fromWish ? 'automatisch gefragt' : 'gefragt'}</Badge>}
+          {c.offer === 'declined' && <Badge tone="gray">hat abgesagt</Badge>}
+        </div>
+        {c.fit !== 'no' && (
+          <div className={c.weekMinutes > c.contractMinutes ? 'text-xs text-amber-700' : 'text-xs text-muted'}>
+            Woche dann <span className="whitespace-nowrap">{fmtH(c.weekMinutes)}</span>, Vertrag <span className="whitespace-nowrap">{fmtH(c.contractMinutes)}</span>
+            {c.otherDepartment && ` · Abteilung ${c.otherDepartment}`}
+            {c.knowsPlace && ' · kennt den Ort'}
+            {canAsk && !c.hasEmail && ' · ohne E-Mail, bitte anrufen'}
+          </div>
+        )}
+        {/* not sent by the version before, which can still answer while an update runs */}
+        {c.phone && !c.self && (
+          <div className="text-xs">
+            <CallLink phone={c.phone} name={c.name} />
+          </div>
+        )}
+        {c.reasons.map((r) => (
+          <div key={r} className="text-xs text-muted [overflow-wrap:anywhere]">
+            {r}
+          </div>
+        ))}
+      </div>
+      {c.fit !== 'no' && (
+        <button className="btn-secondary btn-sm shrink-0" onClick={() => assign(c)} disabled={busy !== null} aria-label={`${c.name} einteilen`}>
+          {busy === c.userId ? <Spinner /> : 'Einteilen'}
+        </button>
+      )}
+    </li>
+  );
+
+  return (
+    <Sheet
+      title={sh && !sh.person ? 'Wer übernimmt die Schicht?' : 'Ersatz finden'}
+      onClose={() => onClose()}
+      subtitle={
+        sh && (
+          <>
+            {fmtDateLong(sh.date)}, {sh.start}–{sh.end} · {placeLabel(sh.location)}
+            {/* not sent by the version before, which can still answer while an update runs */}
+            {!!sh.needs?.length && ` · braucht ${sh.needs.join(', ')}`}
+            <br />
+            {sh.person ? `bisher ${sh.person}${sh.away ? ` (${sh.away})` : sh.wish ? ' (möchte abgeben)' : ''}` : 'noch niemand eingeteilt'}
+          </>
+        )
+      }
+    >
+        {!data && !msg && <Spinner />}
+        {msg && (
+          <p role="status" className={`text-sm rounded-lg px-3 py-2 mb-2 ${msg.ok ? 'bg-emerald-50 text-emerald-800' : 'bg-red-50 text-red-800'}`}>
+            {msg.text}
+          </p>
+        )}
+        {sh?.over ? (
+          <p className="text-sm">Diese Schicht ist schon vorbei.</p>
+        ) : (
+          data && (
+            <>
+              {sh!.problems.length > 0 && (
+                <div className="text-sm rounded-lg bg-amber-50 text-amber-900 px-3 py-2 mb-2">
+                  Zu dieser Schicht selbst, egal wer sie übernimmt: {sh!.problems.join('; ')}
+                </div>
+              )}
+              {possible.length ? <ul className="divide-y divide-line">{possible.map(row)}</ul> : <p className="text-sm py-2">Von den Personen in deinem Plan kann niemand diese Schicht übernehmen.</p>}
+              {canAsk && possible.length > 0 && (
+                <div className="flex flex-wrap items-center gap-2 mt-3">
+                  <button className="btn-primary" onClick={ask} disabled={busy !== null || !chosen.length}>
+                    {busy === 'ask' ? <Spinner /> : chosen.length === 1 ? '1 Person fragen' : chosen.length ? `${chosen.length} Personen fragen` : 'Ausgewählte fragen'}
+                  </button>
+                  {open > 0 && (
+                    <button className="btn-ghost btn-sm" onClick={unask} disabled={busy !== null}>
+                      Offene Anfragen beenden
+                    </button>
+                  )}
+                </div>
+              )}
+              {not.length > 0 && (
+                <div className="mt-3">
+                  <button className="text-sm underline text-muted" onClick={() => setShowNo(!showNo)} aria-expanded={showNo}>
+                    {not.length} {not.length === 1 ? 'Person' : 'Personen'} nicht möglich
+                  </button>
+                  {showNo && <ul className="divide-y divide-line">{not.map(row)}</ul>}
+                </div>
+              )}
+              <p className="text-xs text-muted mt-3">
+                Geprüft sind die Höchstarbeitszeit am Tag und in der Woche, Pausen und Ruhezeiten, nicht aber der Durchschnitt über 17 Wochen und Sonderregeln wie Kollektivvertrag oder Mutterschutz. Innerhalb von zwei Wochen vor der Schicht braucht eine Änderung in der Regel das Einverständnis der Person (§ 19c AZG).
+                {!sh!.known && ' Die Schicht ist noch nicht veröffentlicht. „Einteilen“ ändert nur den Entwurf. Wer auf eine Anfrage zusagt, hat sie sofort im Plan.'}
+              </p>
+            </>
+          )
+        )}
+    </Sheet>
+  );
+}

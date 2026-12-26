@@ -4,9 +4,12 @@ import { ApiError } from './api';
 import { audit, type AuditActor } from './audit';
 import { env } from './env';
 import { hmac, randomToken } from './crypto';
+import { countEvent, tooMany } from './rate-limit';
 import { findApiKey, type ApiKeyRow } from './repo-v2';
 
 export const API_SCOPES = ['read:employees', 'read:time', 'read:payroll', 'read:profiles', 'read:shifts'] as const;
+/** Per key. A payroll run asks for each month and list once; more than this is a loop. */
+export const API_LIMIT = { max: 120, windowMinutes: 1 };
 export type ApiScope = (typeof API_SCOPES)[number];
 
 function keyHash(key: string): string {
@@ -42,6 +45,8 @@ export async function requireApiKey(db: DbClient, req: Request, scope: ApiScope)
   if (!m) throw new ApiError(401, 'API-Schlüssel fehlt (Authorization: Bearer zt_live_…).');
   const row = await findApiKey(db, keyHash(m[1]));
   if (!row) throw new ApiError(401, 'API-Schlüssel ungültig oder widerrufen.');
+  const wait = await countEvent(db, `api:${row.id}`, API_LIMIT);
+  if (wait) throw tooMany(`Zu viele Anfragen: höchstens ${API_LIMIT.max} je Minute und Schlüssel.`, wait);
   if (!row.scopes.includes(scope)) throw new ApiError(403, `Schlüssel hat nicht die Berechtigung ${scope}.`);
   return { orgId: row.org_id, keyId: row.id, scopes: row.scopes, timeZone: row.time_zone };
 }

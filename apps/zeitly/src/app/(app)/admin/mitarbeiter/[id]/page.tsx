@@ -1,20 +1,54 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
+import { contractOn } from '@/domain/contract';
 import { getDb } from '@/db/client';
 import { requireSession, sessionContext, hasRole } from '@/lib/auth';
-import { getUser, isLockedStatus, listUsers, visibleUsers } from '@/lib/repo';
+import { getTimer, getUser, isFrozenStatus, isLockedStatus, listAbsences, listUsers, recordsTime, visibleUsers } from '@/lib/repo';
+import { clockBlocksMonth } from '@/lib/periods';
 import { evaluateUserMonth, prevMonth } from '@/lib/period';
-import { userEmployment } from '@/lib/org';
+import { canCountersign, countersignedAt, needsCountersign } from '@/lib/countersign';
+import { submittedLabel } from '@/lib/export/common';
+import { contractVersion, orgRules, userEmployment } from '@/lib/org';
 import { toISODate } from '@/domain/time';
-import { fmtH, fmtMonth, PERIOD_LABELS } from '@/lib/format';
+import { partlyCovered } from '@/domain/open-points';
+import { flexLimits } from '@/domain/flex';
+import { ABSENCE_LABELS, careLeaveText, flexText, fmtDate, fmtDateTime, fmtH, fmtMonth, fmtRange, PERIOD_LABELS } from '@/lib/format';
 import { Badge, Card, PageHeader, SeverityBadge, Stat } from '@/components/ui';
+import { CorrectionList } from '@/components/CorrectionList';
 import { DayList } from '@/components/DayList';
 import { EmployeeForm } from '../EmployeeForm';
-import { PeriodActions } from '../../freigaben/Actions';
+import { AbsenceDecision, PeriodActions } from '../../freigaben/Actions';
+import { AccountBookings, OvertimeDecision } from '../../TimeAccount';
+import { SettlementList } from '@/components/SettlementList';
+import { ownChoice, settlementLines } from '@/lib/settlement-text';
 import { AbsenceForm } from '@/app/(app)/app/abwesenheiten/AbsenceForm';
+import { AbsenceTable } from '@/app/(app)/app/abwesenheiten/AbsenceTable';
 import { OnboardingPanel } from './OnboardingPanel';
 import { ReviewButton } from './ReviewButton';
+import { RemovePerson } from './RemovePerson';
+import { recordsOf } from '@/lib/remove-person';
+import { RetentionHold } from './RetentionHold';
+import { VacationAccount } from './VacationAccount';
+import { correctionView, listCorrections } from '@/lib/correction-store';
+import { removalOf } from '@/lib/corrections';
+import { trialOf } from '@/lib/trial';
+import { listDepartments } from '@/lib/departments';
+import { careLeave, listVacationBookings, vacationTable } from '@/lib/vacation';
+import { vacationReminders } from '@/lib/vacation-reminders';
 import { loadOnboardingForAdmin } from '@/lib/onboarding';
+import { usesClock } from '@/lib/repo';
+import { listTablets, pinSince } from '@/lib/tablet';
+import { PinControl } from '@/components/TabletPins';
+import { CallLink } from '@/components/CallLink';
+import { LeavingFigures } from '@/components/LeavingCard';
+import { lastMonth, leavingOf } from '@/lib/leaving';
+import { PlacesProvider } from '@/components/places';
+import { FillDays } from '@/components/FillDays';
+import { PlanAdopt } from '@/components/PlanAdopt';
+import { lastTimes } from '@/lib/fill-days';
+import { missingOf, openRequests } from '@/lib/open-points';
+import { planForDays } from '@/lib/roster';
+import { orgPlaces, placeToday } from '@/lib/places';
 
 export const dynamic = 'force-dynamic';
 
@@ -24,42 +58,68 @@ export default async function EmployeeDetail({ params, searchParams }: { params:
   const db = await getDb();
   const user = await getUser(db, s.org.id, params.id);
   if (!user) notFound();
-  const visible = await visibleUsers(db, s.user);
+  const visible = await visibleUsers(db, s.user, { includeInactive: true });
   if (!visible.some((u) => u.id === user.id)) notFound();
   const tz = s.org.time_zone;
   const today = toISODate(new Date(), tz);
   const m = /^\d{4}-\d{2}$/.test(searchParams.m ?? '') ? searchParams.m! : today.slice(0, 7);
   const year = Number(m.slice(0, 4));
   const month = Number(m.slice(5, 7));
-  const { summary, period, projects } = await evaluateUserMonth(db, s.org, user, year, month);
+  const evaluated = await evaluateUserMonth(db, s.org, user, year, month);
+  const { summary, period, projects } = evaluated;
+  const flex = flexLimits(orgRules(evaluated.org), evaluated.employment, year, month);
+  const clock = await getTimer(db, user.id);
   const emp = userEmployment(user, rules);
   const [py, pm] = prevMonth(year, month);
   const [ny, nm] = month === 12 ? [year + 1, 1] : [year, month + 1];
   const canEditMaster = hasRole(s.user, 'admin');
-  const tab = (searchParams.tab === 'stammdaten' || searchParams.tab === 'onboarding') && canEditMaster ? searchParams.tab : 'zeiten';
+  const questionnaire = canEditMaster && !s.org.trial_ends_at; // not part of the trial
+  // an account for payroll has neither times nor vacation, unless the person worked here in another role before
+  const noTimes = canEditMaster && user.role === 'payroll' && !(await db.query(`select 1 from zt_time_entries where user_id = $1 and deleted_at is null union all select 1 from zt_absences where user_id = $1 and deleted_at is null union all select 1 from zt_periods where user_id = $1 limit 1`, [user.id])).rows.length;
+  const tab = noTimes ? 'stammdaten' : searchParams.tab === 'urlaub' || (searchParams.tab === 'stammdaten' && canEditMaster) || (searchParams.tab === 'onboarding' && questionnaire) ? searchParams.tab : 'zeiten';
   const ob = tab === 'onboarding' ? await loadOnboardingForAdmin(db, s.org, user.id) : null;
   const managers = (await listUsers(db, s.org.id)).filter((u) => ['owner', 'admin', 'manager'].includes(u.role)).map((u) => ({ id: u.id, name: u.name }));
+  const absences = tab === 'zeiten' ? await listAbsences(db, s.org.id, user.id, summary.from, '9999-12-31') : [];
+  const corrections = tab === 'zeiten' ? (await listCorrections(db, s.org.id, [user.id], { from: summary.from, to: summary.to })).map((c) => correctionView(c, s.user.id, tz, projects)) : [];
   const status = period?.status ?? 'open';
+  const atTablet = tab === 'zeiten' && usesClock(user, s.org) && (!user.email || (await listTablets(db, s.org.id)).length > 0);
+  const since = atTablet ? await pinSince(db, user.id) : null;
+  const missing = tab === 'zeiten' && user.active && user.role !== 'payroll' && recordsTime(user) ? missingOf(evaluated, await openRequests(db, s.org.id, year, month), clock) : [];
+  const last = lastMonth(user);
+  const [leaving] = last && (tab === 'urlaub' || (tab === 'zeiten' && last.year === year && last.month === month)) ? await leavingOf(db, s.org, [user], today) : [];
+  const care = tab === 'urlaub' ? await careLeave(db, s.org, user, today) : null;
   const nonInfo = summary.violations.filter((v) => v.severity !== 'info');
+  const plan = tab === 'zeiten' ? await planForDays(db, s.org, user.id, summary.from, summary.to, summary.days.flatMap((d) => d.entries)) : {};
+  const adoptable = isLockedStatus(status) ? 0 : Object.values(plan).filter((day) => day.some((x) => x.adoptable)).length;
 
   return (
     <div>
       <PageHeader
         title={user.name}
-        subtitle={`${user.email}${user.personnel_no ? ' · ' + user.personnel_no : ''} · ${fmtH(emp.weeklyMinutes)}/Woche`}
+        subtitle={
+          <>
+            {`${user.email ?? 'ohne E-Mail'}${user.personnel_no ? ' · ' + user.personnel_no : ''}${noTimes ? ' · Zugang für die Lohnverrechnung' : ` · ${fmtH(contractOn(emp, today).weeklyMinutes)}/Woche`}`}
+            {user.phone && <> · <CallLink phone={user.phone} name={user.name} /></>}
+          </>
+        }
         action={
-          <div className="flex gap-1">
+          !noTimes && <div className="flex flex-wrap gap-1">
             <Link href={`/admin/mitarbeiter/${user.id}?m=${m}`} className={`tab ${tab === 'zeiten' ? 'tab-active' : ''}`}>
               Zeiten
+            </Link>
+            <Link href={`/admin/mitarbeiter/${user.id}?m=${m}&tab=urlaub`} className={`tab ${tab === 'urlaub' ? 'tab-active' : ''}`}>
+              Urlaub
             </Link>
             {canEditMaster && (
               <>
                 <Link href={`/admin/mitarbeiter/${user.id}?m=${m}&tab=stammdaten`} className={`tab ${tab === 'stammdaten' ? 'tab-active' : ''}`}>
                   Stammdaten
                 </Link>
-                <Link href={`/admin/mitarbeiter/${user.id}?m=${m}&tab=onboarding`} className={`tab ${tab === 'onboarding' ? 'tab-active' : ''}`}>
-                  Onboarding
-                </Link>
+                {questionnaire && (
+                  <Link href={`/admin/mitarbeiter/${user.id}?m=${m}&tab=onboarding`} className={`tab ${tab === 'onboarding' ? 'tab-active' : ''}`}>
+                    Onboarding
+                  </Link>
+                )}
               </>
             )}
           </div>
@@ -70,26 +130,58 @@ export default async function EmployeeDetail({ params, searchParams }: { params:
           userId={user.id}
           userName={user.name}
           payrollEmail={s.org.payroll_email}
-          onboarding={ob.onboarding ? { status: ob.onboarding.status, expiresAt: ob.onboarding.expires_at, submittedAt: ob.onboarding.submitted_at } : null}
+          state={ob.state}
           profile={ob.profile ? { data: ob.profile.data as Record<string, Record<string, unknown>>, completeness: ob.profile.completeness, validation: ob.profile.validation, submittedAt: ob.profile.submitted_at, reviewedAt: ob.profile.reviewed_at, sentToPayrollAt: ob.profile.sent_to_payroll_at } : null}
           files={ob.files.map((f) => ({ id: f.id, kind: f.kind, filename: f.filename, mime: f.mime, size: f.size_bytes }))}
         />
+      ) : tab === 'urlaub' ? (
+        <div className="space-y-4">
+          {leaving && (
+            <Card title={`Austritt am ${fmtDate(leaving.endDate)}`}>
+              <LeavingFigures l={leaving} />
+            </Card>
+          )}
+          {care && care.days > 0 && (
+            <Card title="Pflegefreistellung">
+              <p className={`text-sm ${care.days > care.week ? 'text-amber-800' : 'text-muted'}`}>{careLeaveText(care)}</p>
+            </Card>
+          )}
+          <VacationAccount firstYear={rules.firstYearVacation} userId={user.id} name={user.name} years={await vacationTable(db, s.org, user, today)} bookings={await listVacationBookings(db, s.org.id, [user.id])} reminders={(await vacationReminders(db, s.org.id, [user.id])).get(user.id)!} timeZone={s.org.time_zone} canEdit={canEditMaster && !(trialOf(s.org)?.over)} today={today} />
+        </div>
       ) : tab === 'stammdaten' ? (
-        <EmployeeForm initial={{ id: user.id, email: user.email, name: user.name, role: user.role, personnelNo: user.personnel_no ?? '', managerId: user.manager_id ?? '', active: user.active, employment: emp }} managers={managers} isOwner={s.user.role === 'owner'} selfId={s.user.id} />
+        <div className="space-y-4">
+          <EmployeeForm version={contractVersion(user)} initial={{ id: user.id, email: user.email ?? '', name: user.name, role: user.role, personnelNo: user.personnel_no ?? '', phone: user.phone ?? '', managerId: user.manager_id ?? '', departmentId: user.department_id ?? '', lang: user.lang ?? '', active: user.active, employment: emp }} managers={managers} departments={await listDepartments(db, s.org.id)} isOwner={s.user.role === 'owner'} selfId={s.user.id} settlesOvertime={!!rules.overtimeAccount} paysHolidays={!!rules.holidayPayFrom} />
+          <Card title="Datenauskunft">
+            <p className="text-sm text-muted mb-3">
+              Alles, was über {user.name} gespeichert ist, als ZIP-Datei (Art. 15 DSGVO). Für Personen ohne eigenen Zugang oder nach dem Austritt; wer sich anmelden kann, lädt sie selbst unter „Profil“ herunter.
+            </p>
+            <a className="btn-secondary btn-sm" href={`/api/export/person?userId=${user.id}`}>
+              ZIP herunterladen
+            </a>
+          </Card>
+          {user.id !== s.user.id && (user.role !== 'owner' || s.user.role === 'owner') && !trialOf(s.org)?.over && !(await recordsOf(db, s.org.id, [user.id])).size && <RemovePerson id={user.id} name={user.name} />}
+          <Card title="Löschsperre">
+            <RetentionHold userId={user.id} name={user.name} reason={user.retention_hold ?? null} />
+          </Card>
+        </div>
       ) : (
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-1">
-              <Link className="btn-ghost btn-sm" href={`/admin/mitarbeiter/${user.id}?m=${py}-${String(pm).padStart(2, '0')}`}>
-                ‹
-              </Link>
-              <span className="font-semibold">{fmtMonth(year, month)}</span>
-              <Link className="btn-ghost btn-sm" href={`/admin/mitarbeiter/${user.id}?m=${ny}-${String(nm).padStart(2, '0')}`}>
-                ›
-              </Link>
+            <div className="flex flex-wrap items-center gap-1">
+              <div className="flex items-center gap-1 whitespace-nowrap">
+                <Link className="btn-ghost btn-sm" aria-label={fmtMonth(py, pm)} href={`/admin/mitarbeiter/${user.id}?m=${py}-${String(pm).padStart(2, '0')}`}>
+                  ‹
+                </Link>
+                <span className="font-semibold">{fmtMonth(year, month)}</span>
+                <Link className="btn-ghost btn-sm" aria-label={fmtMonth(ny, nm)} href={`/admin/mitarbeiter/${user.id}?m=${ny}-${String(nm).padStart(2, '0')}`}>
+                  ›
+                </Link>
+              </div>
               <Badge tone={status === 'approved' || status === 'exported' ? 'green' : status === 'submitted' ? 'blue' : 'gray'}>{PERIOD_LABELS[status]}</Badge>
+              {period?.submitted_at && <span className="text-xs text-muted">eingereicht {submittedLabel(evaluated)}</span>}
+              {countersignedAt(period) ? <span className="text-xs text-muted">gegengezeichnet {fmtDateTime(countersignedAt(period)!, tz)}</span> : needsCountersign(evaluated) && canCountersign(user) && <Badge tone="gray">Gegenzeichnung offen</Badge>}
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <a className="btn-ghost btn-sm" href={`/api/export/journal?year=${year}&month=${month}&userId=${user.id}&inline=1`} target="_blank" rel="noreferrer">
                 PDF
               </a>
@@ -97,12 +189,33 @@ export default async function EmployeeDetail({ params, searchParams }: { params:
               {user.id !== s.user.id || hasRole(s.user, 'admin') ? <PeriodActions userId={user.id} year={year} month={month} canReopen={hasRole(s.user, 'admin')} status={status} /> : null}
             </div>
           </div>
+          {evaluated.keptTerms && <p className="text-sm text-muted bg-white border border-line rounded-lg p-3">Wieder geöffnet: Es gelten weiter Vertrag und Einstellungen von der Freigabe.</p>}
+          {!isFrozenStatus(status) && clockBlocksMonth(clock, year, month, tz) && <p className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-3">Es läuft eine Uhr seit {fmtDateTime(clock.started_at, tz)}. Der Monat kann erst abgeschlossen werden, wenn ausgestempelt ist.</p>}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
             <Stat label="Soll" value={fmtH(summary.targetMinutes)} />
             <Stat label="Ist" value={fmtH(summary.workedMinutes)} hint={summary.creditMinutes ? `+ ${fmtH(summary.creditMinutes)} Gutschrift` : undefined} />
-            <Stat label="Saldo Monatsende" value={fmtH(summary.balanceEndMinutes, true)} hint={`Start ${fmtH(summary.balanceStartMinutes, true)}`} tone={summary.balanceEndMinutes < 0 ? 'bad' : 'good'} />
+            <Stat label="Saldo Monatsende" value={fmtH(summary.balanceEndMinutes, true)} hint={`Start ${fmtH(summary.balanceStartMinutes, true)}${summary.balanceCorrectionMinutes ? ` · davon Korrektur Vormonate ${fmtH(summary.balanceCorrectionMinutes, true)}` : ''}`} tone={summary.balanceEndMinutes < 0 ? 'bad' : 'good'} />
             <Stat label="Überstunden" value={fmtH(summary.overtimeMinutes)} hint={summary.mehrarbeitMinutes ? `Mehrarbeit ${fmtH(summary.mehrarbeitMinutes)}` : undefined} />
           </div>
+          {flex && <p className="text-sm text-muted">{flexText(flex)}</p>}
+          {evaluated.employment.recordsTime !== false && user.role !== 'payroll' && (canEditMaster || settlementLines(summary).length > 0) && (
+            <Card
+              title="Zeitkonto"
+              action={
+                summary.settlement && !isFrozenStatus(status) && summary.overtimeMinutes + summary.mehrarbeitMinutes > 0 && (canEditMaster || user.id !== s.user.id) ? (
+                  <OvertimeDecision key={`${m}-${summary.settlement.decided}`} userId={user.id} year={year} month={month} name={user.name} settlement={summary.settlement} hours={{ ot50: summary.overtime50Minutes, ot100: summary.overtime100Minutes, extra: summary.mehrarbeitMinutes }} ownChoice={ownChoice(summary)} />
+                ) : undefined
+              }
+            >
+              <SettlementList summary={summary} />
+              {canEditMaster && <AccountBookings key={m} userId={user.id} year={year} month={month} bookings={summary.bookings ?? []} settling={!!summary.settlement} closed={isFrozenStatus(status)} />}
+            </Card>
+          )}
+          {leaving && (
+            <Card title={`Austritt am ${fmtDate(leaving.endDate)}`}>
+              <LeavingFigures l={leaving} />
+            </Card>
+          )}
           {nonInfo.length > 0 && (
             <Card title={`Prüfung (${nonInfo.length})`}>
               <ul className="space-y-1 text-sm max-h-48 overflow-auto">
@@ -120,10 +233,39 @@ export default async function EmployeeDetail({ params, searchParams }: { params:
               </ul>
             </Card>
           )}
+          {corrections.length > 0 && (
+            <Card title="Korrekturanträge">
+              <CorrectionList items={corrections} />
+              {corrections.some((c) => c.status === 'open') && (
+                <Link className="text-sm underline" href="/admin/freigaben">
+                  Unter Freigaben entscheiden
+                </Link>
+              )}
+            </Card>
+          )}
+          {atTablet && (
+            <Card title="Stempeln am gemeinsamen Tablet">
+              <PinControl userId={user.id} since={since && fmtDateTime(since, tz)} />
+            </Card>
+          )}
           <Card title="Abwesenheit eintragen (für diese Person)">
             <AbsenceForm today={today} userId={user.id} />
           </Card>
-          <DayList days={summary.days} projects={projects} recordMode={emp.recordMode} timeZone={tz} locked={isLockedStatus(status) && status !== 'submitted'} today={today} userId={user.id} compact />
+          {absences.length > 0 && (
+            <Card title={`Abwesenheiten ab ${fmtMonth(year, month)}`}>
+              <AbsenceTable rows={absences} removal={await removalOf(db, s, user.id, absences)} decisions={user.id === s.user.id ? undefined : Object.fromEntries(absences.filter((a) => a.status === 'requested').map((a) => [a.id, <AbsenceDecision key={a.id} id={a.id} text={`${user.name} · ${ABSENCE_LABELS[a.type]} · ${fmtRange(a.date_from, a.date_to)}`} />]))} />
+            </Card>
+          )}
+          {adoptable > 1 && <PlanAdopt from={summary.from} to={summary.to < today ? summary.to : today} userId={user.id} label={`${adoptable} geplante Tage übernehmen`} small />}
+          <PlacesProvider places={orgPlaces(s.org)}>
+            {missing.length > 1 && (
+              <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                <span className="text-muted">An {missing.length} Tagen fehlen Zeiten oder eine Abwesenheit.</span>
+                <FillDays days={missing} half={partlyCovered(summary.days, missing)} last={await lastTimes(db, s.org, user.id, missing)} projects={projects.filter((p) => p.active).map((p) => ({ id: p.id, code: p.code, name: p.name }))} recordMode={evaluated.employment.recordMode} place={await placeToday(db, s.org, user.id, undefined)} userId={user.id} />
+              </div>
+            )}
+            <DayList days={summary.days} projects={projects} recordMode={evaluated.employment.recordMode} timeZone={evaluated.org.time_zone} locked={isLockedStatus(status) && status !== 'submitted'} today={today} userId={user.id} compact plan={plan} ask corrections={corrections.filter((c) => c.status === 'open')} />
+          </PlacesProvider>
         </div>
       )}
     </div>

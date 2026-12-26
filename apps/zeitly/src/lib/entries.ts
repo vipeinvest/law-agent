@@ -3,43 +3,35 @@ import { z } from 'zod';
 import type { DbClient } from '@/db/client';
 import { ApiError } from './api';
 import { audit, type AuditActor } from './audit';
-import { getPeriod, insertEntry, isLockedStatus, softDeleteEntry, updateEntry, getEntry, type EntryRow } from './repo';
-import { localDateTimeToInstant, minutesBetween, toISODate } from '@/domain/time';
+import { assertRangeEditable, editRanges, withUserLock } from './locks';
+import { insertEntry, softDeleteEntry, updateEntry, getEntry, isLockedStatus, listPeriodsBetween, type EntryRow } from './repo';
+import { localDateTimeToInstant, minutesBetween, toISODate, toLocalTime } from '@/domain/time';
 import type { Session } from './auth';
-import { hasRole } from './auth';
+import { breakKey, breaksFit, breakSum, breakTimes, placeBreaks } from '@/domain/breaks';
+import { clockTime, isoDate } from '@/domain/fields';
+import { placeSchema } from '@/domain/places';
+import type { Break } from '@/domain/types';
+import { placeFor } from './places';
+import { assertCanManage, assertProject } from './team';
 
 export const entrySchema = z.object({
-  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-  start: z.string().regex(/^\d{2}:\d{2}$/).nullable().optional(),
-  end: z.string().regex(/^\d{2}:\d{2}$/).nullable().optional(),
+  date: isoDate,
+  start: clockTime.nullable().optional(),
+  end: clockTime.nullable().optional(),
   endNextDay: z.boolean().optional(),
   breakMinutes: z.number().int().min(0).max(600).default(0),
+  /** Breaks with their times; breakMinutes then follows from them. */
+  breaks: z.array(z.object({ start: clockTime, end: clockTime })).max(100).nullable().optional(),
   durationMinutes: z.number().int().min(0).max(1440).nullable().optional(),
   type: z.enum(['work', 'travel', 'oncall']).default('work'),
-  location: z.enum(['office', 'remote', 'field']).default('office'),
+  location: placeSchema.default('office'),
   projectId: z.string().uuid().nullable().optional(),
   note: z.string().max(500).nullable().optional(),
   userId: z.string().uuid().optional(), // admins may book for others
 });
 export type EntryPayload = z.infer<typeof entrySchema>;
 
-export async function assertPeriodEditable(db: DbClient, s: Session, userId: string, date: string): Promise<void> {
-  const year = Number(date.slice(0, 4));
-  const month = Number(date.slice(5, 7));
-  const p = await getPeriod(db, s.org.id, userId, year, month);
-  if (p && isLockedStatus(p.status)) {
-    if (p.status === 'submitted' && hasRole(s.user, 'manager')) return; // managers may correct submitted months before approval
-    throw new ApiError(409, p.status === 'submitted' ? 'Der Monat wurde bereits eingereicht. Bitte Vorgesetzte um Korrektur bitten.' : 'Der Monat ist freigegeben und gesperrt.');
-  }
-}
-
-export function resolveTargetUser(s: Session, requested?: string): string {
-  if (!requested || requested === s.user.id) return s.user.id;
-  if (!hasRole(s.user, 'manager')) throw new ApiError(403, 'Keine Berechtigung für andere Mitarbeiter.');
-  return requested;
-}
-
-function toInstants(p: EntryPayload, timeZone: string): { startAt: string | null; endAt: string | null } {
+export function toInstants(p: Pick<EntryPayload, 'date' | 'start' | 'end' | 'endNextDay'>, timeZone: string): { startAt: string | null; endAt: string | null } {
   if (!p.start) return { startAt: null, endAt: null };
   const startAt = localDateTimeToInstant(p.date, p.start, timeZone);
   let endAt: string | null = null;
@@ -50,9 +42,18 @@ function toInstants(p: EntryPayload, timeZone: string): { startAt: string | null
       // tolerate implicit next-day end (e.g. 22:00–02:00)
       endAt = localDateTimeToInstant(nextDay(p.date), p.end, timeZone);
     }
-    if (minutesBetween(startAt, endAt) > 24 * 60) throw new ApiError(400, 'Eine Buchung darf nicht länger als 24 Stunden sein.');
+    // by the clock on the wall: the night in autumn has an hour more
+    if (endAt > localDateTimeToInstant(nextDay(p.date), p.start, timeZone)) throw new ApiError(400, 'Eine Buchung darf nicht länger als 24 Stunden sein.');
   }
   return { startAt, endAt };
+}
+
+/** Length and times of the breaks as they are booked. */
+export function toBreaks(p: Pick<EntryPayload, 'date' | 'breakMinutes' | 'breaks'>, startAt: string | null, endAt: string | null, timeZone: string): { breakMinutes: number; breaks: Break[] | null } {
+  if (!startAt || !endAt || !p.breaks?.length) return { breakMinutes: p.breakMinutes, breaks: null };
+  const breaks = placeBreaks(p.breaks, startAt, endAt, p.date, timeZone);
+  if ('error' in breaks) throw new ApiError(400, breaks.error);
+  return { breakMinutes: breakSum(breaks), breaks };
 }
 
 function nextDay(date: string): string {
@@ -61,73 +62,131 @@ function nextDay(date: string): string {
   return n.toISOString().slice(0, 10);
 }
 
-export async function createEntry(db: DbClient, s: Session, actor: AuditActor, p: EntryPayload, timeZone: string, source: 'manual' | 'import' | 'correction' = 'manual'): Promise<EntryRow> {
-  const userId = resolveTargetUser(s, p.userId);
-  await assertPeriodEditable(db, s, userId, p.date);
-  const { startAt, endAt } = toInstants(p, timeZone);
-  if (!startAt && p.durationMinutes == null) throw new ApiError(400, 'Bitte Beginn/Ende oder eine Dauer angeben.');
-  if (startAt && !endAt) throw new ApiError(400, 'Bitte ein Ende angeben.');
-  const row = await insertEntry(db, s.org.id, userId, s.user.id, {
+/** `asked`: the change was checked when somebody asked for it. */
+export async function createEntry(db: DbClient, s: Session, actor: AuditActor, p: EntryPayload, timeZone: string, asked = false): Promise<EntryRow> {
+  const { id: userId } = await assertCanManage(db, s, p.userId);
+  assertTimes(p, timeZone);
+  const location = asked ? p.location : placeFor(s.org, p.location);
+  await assertProject(db, s.org.id, p.projectId);
+  return editRanges(db, s, [{ userId, from: p.date, to: p.date }], (c) => bookEntry(c, s, actor, userId, { ...p, location }, timeZone));
+}
+
+function assertTimes(p: EntryPayload, timeZone: string) {
+  const at = toInstants(p, timeZone);
+  if (!at.startAt && p.durationMinutes == null) throw new ApiError(400, 'Bitte Beginn/Ende oder eine Dauer angeben.');
+  if (at.startAt && !at.endAt) throw new ApiError(400, 'Bitte ein Ende angeben.');
+  return at;
+}
+
+/** Stores a booking whose person, place and project are checked already. Call it while the person is locked. */
+export async function bookEntry(c: DbClient, s: Session, actor: AuditActor, userId: string, p: EntryPayload, timeZone: string): Promise<EntryRow> {
+  const { startAt, endAt } = assertTimes(p, timeZone);
+  const row = await insertEntry(c, s.org.id, userId, s.user.id, {
     date: p.date,
     startAt,
     endAt,
-    breakMinutes: p.breakMinutes ?? 0,
+    ...toBreaks(p, startAt, endAt, timeZone),
     durationMinutes: startAt ? null : (p.durationMinutes ?? null),
     type: p.type,
     location: p.location,
     projectId: p.projectId ?? null,
     note: p.note?.trim() || null,
-    source,
+    source: 'manual',
   });
-  await audit(db, actor, s.org.id, 'entry.create', 'time_entry', row.id, null, row);
+  await audit(c, actor, s.org.id, 'entry.create', 'time_entry', row.id, null, row);
   return row;
 }
 
-export async function patchEntry(db: DbClient, s: Session, actor: AuditActor, id: string, p: Partial<EntryPayload>, timeZone: string): Promise<EntryRow> {
-  const before = await getEntry(db, s.org.id, id);
-  if (!before) throw new ApiError(404, 'Buchung nicht gefunden.');
-  if (before.user_id !== s.user.id && !hasRole(s.user, 'manager')) throw new ApiError(403, 'Keine Berechtigung.');
-  await assertPeriodEditable(db, s, before.user_id, before.date);
-  if (p.date) await assertPeriodEditable(db, s, before.user_id, p.date);
-  const merged: EntryPayload = {
-    date: p.date ?? before.date,
-    start: p.start === undefined ? (before.start_at ? toTime(before.start_at, timeZone) : null) : p.start,
-    end: p.end === undefined ? (before.end_at ? toTime(before.end_at, timeZone) : null) : p.end,
-    endNextDay: p.endNextDay ?? (before.start_at && before.end_at ? toISODate(before.end_at, timeZone) !== before.date : false),
-    breakMinutes: p.breakMinutes ?? before.break_minutes,
-    durationMinutes: p.durationMinutes === undefined ? before.duration_minutes : p.durationMinutes,
-    type: p.type ?? before.type,
-    location: p.location ?? before.location,
-    projectId: p.projectId === undefined ? before.project_id : p.projectId,
-    note: p.note === undefined ? before.note : p.note,
-  };
-  const { startAt, endAt } = toInstants(merged, timeZone);
-  if (startAt && !endAt) throw new ApiError(400, 'Bitte ein Ende angeben.');
-  const row = await updateEntry(db, s.org.id, id, {
-    date: merged.date,
-    startAt,
-    endAt,
-    breakMinutes: merged.breakMinutes,
-    durationMinutes: startAt ? null : (merged.durationMinutes ?? null),
-    type: merged.type,
-    location: merged.location,
-    projectId: merged.projectId ?? null,
-    note: merged.note?.trim() || null,
-    source: before.user_id !== s.user.id ? 'correction' : before.source,
+/** Runs a change of an existing booking with the booking as it is once nobody else can change it any more. */
+async function editEntry<T>(db: DbClient, s: Session, id: string, fn: (c: DbClient, before: EntryRow) => Promise<T>): Promise<T> {
+  const found = await getEntry(db, s.org.id, id);
+  if (!found) throw new ApiError(404, 'Buchung nicht gefunden.');
+  await assertCanManage(db, s, found.user_id);
+  return withUserLock(db, found.user_id, async (c) => {
+    const before = await getEntry(c, s.org.id, id);
+    if (!before) throw new ApiError(404, 'Buchung nicht gefunden.');
+    await assertRangeEditable(c, s, before.user_id, before.date, before.date);
+    return fn(c, before);
   });
-  await audit(db, actor, s.org.id, 'entry.update', 'time_entry', id, before, row);
-  return row;
+}
+
+/** The breaks of a changed booking. Who sends only the length keeps the times as long as they still fit. */
+export function breaksAfter(before: EntryRow, p: Pick<EntryPayload, 'date' | 'breakMinutes' | 'breaks'>, startAt: string | null, endAt: string | null, timeZone: string): ReturnType<typeof toBreaks> {
+  const known = breakTimes(before.breaks, timeZone);
+  const keep = p.breaks === undefined ? p.breakMinutes === before.break_minutes : breakKey(p.breaks) === breakKey(known);
+  if (!keep || !known) return toBreaks(p, startAt, endAt, timeZone);
+  // breaks that still fit stay as they are: 02:10 happens twice when the clocks go back
+  if (p.date === before.date && breaksFit(before.breaks!, startAt, endAt, before.break_minutes)) return { breakMinutes: before.break_minutes, breaks: before.breaks };
+  if (p.breaks) return toBreaks(p, startAt, endAt, timeZone);
+  const moved = startAt && endAt ? placeBreaks(known, startAt, endAt, p.date, timeZone) : null;
+  return { breakMinutes: p.breakMinutes, breaks: moved && !('error' in moved) && breakSum(moved) === p.breakMinutes ? moved : null };
+}
+
+export async function patchEntry(db: DbClient, s: Session, actor: AuditActor, id: string, p: Partial<EntryPayload>, timeZone: string, asked = false): Promise<EntryRow> {
+  return editEntry(db, s, id, async (c, before) => {
+    const merged: EntryPayload = {
+      date: p.date ?? before.date,
+      start: p.start === undefined ? (before.start_at ? toLocalTime(before.start_at, timeZone) : null) : p.start,
+      end: p.end === undefined ? (before.end_at ? toLocalTime(before.end_at, timeZone) : null) : p.end,
+      // new times say themselves whether the end is on the next day (end before start); otherwise it stays as it was
+      endNextDay: p.endNextDay ?? (p.start === undefined && p.end === undefined && !!before.start_at && !!before.end_at && toISODate(before.end_at, timeZone) !== before.date),
+      breakMinutes: p.breakMinutes ?? before.break_minutes,
+      breaks: p.breaks,
+      durationMinutes: p.durationMinutes === undefined ? before.duration_minutes : p.durationMinutes,
+      type: p.type ?? before.type,
+      location: p.location ?? before.location,
+      projectId: p.projectId === undefined ? before.project_id : p.projectId,
+      note: p.note === undefined ? before.note : p.note,
+    };
+    let { startAt, endAt } = toInstants(merged, timeZone);
+    // the same day and times as before: on the night the clocks go back, 02:50 to 02:10 can be twenty minutes
+    const asBefore = !!before.start_at && !!before.end_at && merged.date === before.date && merged.start === toLocalTime(before.start_at, timeZone) && merged.end === toLocalTime(before.end_at, timeZone) && (p.endNextDay === undefined || p.endNextDay === (toISODate(before.end_at, timeZone) !== before.date));
+    // Times that stay keep their instants: 02:30 happens twice when the clocks go back.
+    const sameTimes = (a: string | null, b: string | null) => !!a && !!b && toISODate(a, timeZone) === toISODate(b, timeZone) && toLocalTime(a, timeZone) === toLocalTime(b, timeZone);
+    const [sameStart, sameEnd] = [sameTimes(startAt, before.start_at), sameTimes(endAt, before.end_at)];
+    const kept = [sameStart ? before.start_at : startAt, sameEnd ? before.end_at : endAt];
+    if (asBefore) [startAt, endAt] = [before.start_at, before.end_at];
+    else if ((sameStart && sameEnd) || (kept[0] && kept[1] && new Date(kept[0]) < new Date(kept[1]))) [startAt, endAt] = kept;
+    const pause = breaksAfter(before, merged, startAt, endAt, timeZone);
+    if (startAt && !endAt) throw new ApiError(400, 'Bitte ein Ende angeben.');
+    await assertRangeEditable(c, s, before.user_id, merged.date, merged.date);
+    if (!asked) merged.location = placeFor(s.org, merged.location, before.location);
+    if (merged.projectId !== before.project_id) await assertProject(c, s.org.id, merged.projectId);
+    const row = await updateEntry(c, s.org.id, id, {
+      date: merged.date,
+      startAt,
+      endAt,
+      ...pause,
+      durationMinutes: startAt ? null : (merged.durationMinutes ?? null),
+      type: merged.type,
+      location: merged.location,
+      projectId: merged.projectId ?? null,
+      note: merged.note?.trim() || null,
+      source: before.user_id !== s.user.id ? 'correction' : before.source,
+    });
+    await audit(c, actor, s.org.id, 'entry.update', 'time_entry', id, before, row);
+    return row;
+  });
+}
+
+/**
+ * Puts a booking on another project and leaves everything else as it is, also where it came from: it stays a stamp or
+ * a booking from the plan. Months that were handed in are left alone, also by admins. False: it is on that project already.
+ */
+export async function moveToProject(db: DbClient, s: Session, actor: AuditActor, id: string, projectId: string | null): Promise<boolean> {
+  return editEntry(db, s, id, async (c, before) => {
+    if ((await listPeriodsBetween(c, s.org.id, before.user_id, before.date, before.date)).some((p) => isLockedStatus(p.status))) throw new ApiError(409, 'Der Monat ist schon eingereicht oder abgeschlossen.');
+    if (before.project_id === projectId) return false;
+    // a booking made from the plan by itself still goes when a day off is approved later (see withdrawAutoBookings)
+    const { rows } = await c.query<EntryRow>(`update zt_time_entries set project_id = $3, updated_at = case when source = 'plan' and created_by is null and updated_at = created_at then updated_at else now() end where org_id = $1 and id = $2 returning *`, [s.org.id, id, projectId]);
+    await audit(c, actor, s.org.id, 'entry.update', 'time_entry', id, before, rows[0]);
+    return true;
+  });
 }
 
 export async function removeEntry(db: DbClient, s: Session, actor: AuditActor, id: string): Promise<void> {
-  const before = await getEntry(db, s.org.id, id);
-  if (!before) throw new ApiError(404, 'Buchung nicht gefunden.');
-  if (before.user_id !== s.user.id && !hasRole(s.user, 'manager')) throw new ApiError(403, 'Keine Berechtigung.');
-  await assertPeriodEditable(db, s, before.user_id, before.date);
-  await softDeleteEntry(db, s.org.id, id);
-  await audit(db, actor, s.org.id, 'entry.delete', 'time_entry', id, before, null);
-}
-
-function toTime(iso: string, tz: string): string {
-  return new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: tz }).format(new Date(iso));
+  await editEntry(db, s, id, async (c, before) => {
+    await softDeleteEntry(c, s.org.id, id);
+    await audit(c, actor, s.org.id, 'entry.delete', 'time_entry', id, before, null);
+  });
 }

@@ -1,3 +1,5 @@
+import type { AccountBooking, OvertimeRules, Settlement } from './settlement';
+
 /**
  * Fairhours domain types – shared between rules engine, DB layer and UI.
  * All durations are integer minutes. Dates are ISO calendar dates (YYYY-MM-DD) in the
@@ -11,7 +13,7 @@ export type ISOInstant = string; // 2026-11-02T07:00:00.000Z
 export type Role = 'owner' | 'admin' | 'manager' | 'payroll' | 'employee';
 
 export type EntryType = 'work' | 'travel' | 'oncall';
-export type EntryLocation = 'office' | 'remote' | 'field';
+export type EntryLocation = 'office' | 'remote' | 'field' | `site:${string}`;
 export type EntrySource = 'timer' | 'manual' | 'import' | 'correction' | 'plan';
 export type EntryStatus = 'open' | 'submitted' | 'approved' | 'locked';
 
@@ -63,10 +65,35 @@ export interface OrgRules {
   autoBreakDeduction: boolean;
   /** Reisezeit zählt als Arbeitszeit (AZG § 20b) – Standard true, eigener Bucket im Export. */
   travelCountsAsWork: boolean;
+  /** Der Kollektivvertrag erlaubt Rufbereitschaft an 30 Tagen in drei Monaten statt an 10 Tagen im Monat (AZG § 20a Abs 1). */
+  oncallByQuarter: boolean;
+  /** Gastgewerbe: ab 16 Jahren Arbeit bis 23 Uhr und an jedem zweiten Sonntag (KJBG §§ 17, 18). */
+  youthHospitality: boolean;
+  /** Arbeit am Wochenende ist für den Betrieb zulässig: geprüft wird die Wochenruhe an beliebigen Tagen (ARG § 4). */
+  weekendWork: boolean;
+  /** Gleitzeitperiode in Monaten ab Jänner (AZG § 4b Abs 3). */
+  flexPeriodMonths: 1 | 3 | 6 | 12;
+  /** Höchstes Guthaben und höchste Zeitschuld, die in die nächste Periode übertragen werden; null = nicht geprüft. */
+  flexCreditMinutes: number | null;
+  flexDebtMinutes: number | null;
+  /** The hours in which people on flexitime choose when they begin and end (AZG § 4b Abs 3), HH:MM; an end of 00:00 is midnight. null: not checked. */
+  flexFrame?: { start: string; end: string } | null;
+  /** The hours in which they have to be at work, on these days of the week; null: none agreed. */
+  flexCore?: { start: string; end: string; days: number[] } | null;
   /** Zusätzliche betriebliche Feiertage/Halbtage, MM-DD → Faktor (1 = frei, 0.5 = halber Tag). */
   extraHolidays: Record<string, number>;
   /** Standard-Arbeitstage ISO (1 = Mo … 7 = So). */
   defaultWorkDays: number[];
+  /** Usual hours of each of these days, when they are not equally long; for new people with the usual week. */
+  defaultDayHours?: Partial<Record<number, number>> | null;
+  /** New people work on changing days: their hours of a day come from the published roster. */
+  defaultByRoster: boolean;
+  /** Vacation of the year somebody is hired in: the whole of it, or a twelfth per month begun when the waiting time of six months is not over by New Year (§ 2 Abs 4 UrlG). */
+  firstYearVacation: 'full' | 'months';
+  /** Overtime is settled every month: paid, or kept as time with its surcharge. null: it is reported and stays in the account as well. */
+  overtimeAccount?: OvertimeRules | null;
+  /** First month ("2027-01") from which work on public holidays is paid (§ 9 Abs 5 ARG); null: it stays in the account as time. */
+  holidayPayFrom?: string | null;
   /** Zeitzone des Betriebs. */
   timeZone: string;
 }
@@ -90,12 +117,34 @@ export const DEFAULT_RULES: OrgRules = {
   fixedBreakAgreement: false,
   autoBreakDeduction: false,
   travelCountsAsWork: true,
+  oncallByQuarter: false,
+  youthHospitality: false,
+  weekendWork: false,
+  flexPeriodMonths: 12,
+  flexCreditMinutes: null,
+  flexDebtMinutes: null,
+  flexFrame: null,
+  flexCore: null,
   extraHolidays: { '12-24': 0.5, '12-31': 0.5 },
   defaultWorkDays: [1, 2, 3, 4, 5],
+  defaultDayHours: null,
+  defaultByRoster: false,
+  firstYearVacation: 'full',
+  overtimeAccount: null,
+  holidayPayFrom: null,
   timeZone: 'Europe/Vienna',
 };
 
+/** What a change of contract can alter from one day to the next. */
+export type ContractTerms = Pick<Employment, 'weeklyMinutes' | 'workDays' | 'dailyPattern' | 'gleitzeit' | 'allIn' | 'targetMode'> & Partial<Pick<Employment, 'vacationDaysPerYear'>>;
+
+/**
+ * The contract of a person. Hours, work days and the other ContractTerms are those entered last; `earlier` holds the
+ * ones before. Read them with contractOn(employment, day), never directly, when the day matters.
+ */
 export interface Employment {
+  /** Contracts before, the oldest first, each with its last day. */
+  earlier?: Array<ContractTerms & { until: ISODate }>;
   /** Vertragliche Wochenarbeitszeit in Minuten. */
   weeklyMinutes: number;
   /** Arbeitstage ISO 1..7. */
@@ -109,12 +158,25 @@ export interface Employment {
   vacationDaysPerYear: number;
   startDate?: ISODate;
   endDate?: ISODate | null;
+  /**
+   * First day of the time account ("Zeiterfassung ab"): no target before it, and earlier bookings do not change the
+   * balance. Accounts created before this setting existed have none and count from the hire date.
+   */
+  trackingStart?: ISODate | null;
+  /** false: no target, no account, not in team lists and exports (owners by default). */
+  recordsTime?: boolean;
   /** Zeitkonto-Saldo zu Beginn der Nutzung (Minuten, kann negativ sein). */
   openingBalanceMinutes: number;
   /** Überstundenpauschale/All-in: Überstunden werden ausgewiesen, aber als abgegolten markiert. */
   allIn: boolean;
+  /** What happens to overtime of this person when the company settles it monthly; empty: as the company does. */
+  overtimeRule?: 'pay' | 'time' | null;
+  /** Work on public holidays of this person where the company pays it; empty: as the company does, with all-in it stays time. */
+  holidayRule?: 'pay' | 'time' | null;
   /** Vom AZG ausgenommen (z. B. leitende Angestellte, AZG § 1 Abs 2 Z 8) – Aufzeichnung ja, Grenzwert-Prüfung nein. */
   azgExempt?: boolean;
+  /** Only for people under 18: until their 18th birthday the limits of the KJBG apply. */
+  birthDate?: ISODate | null;
   /** Schriftliche Telearbeitsvereinbarung liegt vor (§ 2h AVRAG). */
   teleworkAgreement?: boolean;
   /** Soll-Ermittlung: aus Vertrag (gleichmäßig auf Arbeitstage) oder aus dem veröffentlichten Dienstplan. */
@@ -135,6 +197,12 @@ export const DEFAULT_EMPLOYMENT: Employment = {
   allIn: false,
 };
 
+/** One break with its times. */
+export interface Break {
+  start: ISOInstant;
+  end: ISOInstant;
+}
+
 export interface TimeEntry {
   id: string;
   userId: string;
@@ -142,6 +210,8 @@ export interface TimeEntry {
   startAt: ISOInstant | null;
   endAt: ISOInstant | null;
   breakMinutes: number;
+  /** The breaks behind breakMinutes; missing when only their length is on record. */
+  breaks?: Break[] | null;
   /** Nur bei recordMode duration_only oder Importen ohne Uhrzeiten. */
   durationMinutes: number | null;
   type: EntryType;
@@ -172,6 +242,18 @@ export type ViolationCode =
   | 'WEEKLY_MAX_EXCEEDED'
   | 'AVG_17W_EXCEEDED'
   | 'WEEKEND_REST_SHORT'
+  | 'ONCALL_DAYS'
+  | 'ONCALL_REST'
+  | 'FLEX_CARRY'
+  | 'FLEX_FRAME'
+  | 'FLEX_CORE'
+  | 'YOUTH_DAILY'
+  | 'YOUTH_WEEKLY'
+  | 'YOUTH_BREAK'
+  | 'YOUTH_REST'
+  | 'YOUTH_NIGHT'
+  | 'YOUTH_SUNDAY'
+  | 'YOUTH_WEEK_REST'
   | 'SUNDAY_WORK'
   | 'HOLIDAY_WORK'
   | 'NIGHT_WORK'
@@ -179,6 +261,8 @@ export type ViolationCode =
   | 'ENTRY_OPEN'
   | 'ENTRY_ON_ABSENCE_DAY'
   | 'PLAN_ON_ABSENCE'
+  | 'PLAN_ON_WISH'
+  | 'PLAN_UNQUALIFIED'
   | 'DURATION_ONLY_WITHOUT_DURATION';
 
 export type Severity = 'error' | 'warn' | 'info';
@@ -208,9 +292,17 @@ export interface DayResult {
   autoBreakMinutes: number;
   nightMinutes: number;
   creditMinutes: number; // Gutschrift durch Feiertag/Urlaub/Krankenstand etc.
+  /** Work on this public holiday that is paid, so it does not count in the account. */
+  holidayPaidMinutes?: number;
   timeCompMinutes: number; // Zeitausgleich-Verbrauch
   absenceType?: AbsenceType;
   absencePortion?: number;
+  /** Before the first day of the time account, or no account at all: the day does not change the balance. */
+  beforeAccount?: true;
+  /** Only when there is more than one on the day; the first one is absenceType. */
+  absences?: Array<{ type: AbsenceType; portion: number }>;
+  /** Longer day that the contract or roster agrees on; overtime begins only after it. */
+  agreedMinutes?: number;
   overtimeMinutes: number; // täglich ermittelte Überstunden (über Tagesgrenze)
   firstStart: ISOInstant | null;
   lastEnd: ISOInstant | null;
@@ -244,6 +336,8 @@ export interface PeriodSummary {
   timeCompMinutes: number;
   balanceStartMinutes: number;
   balanceEndMinutes: number;
+  /** In balanceStartMinutes enthalten: spätere Korrektur bereits abgeschlossener Vormonate (nur im ersten offenen Monat danach). */
+  balanceCorrectionMinutes?: number;
   /** Überstunden gesamt (Tages- + Wochenmethode, ohne Doppelzählung). */
   overtimeMinutes: number;
   /** Mehrarbeit bei Teilzeit bis Vollzeitgrenze (AZG § 19d). */
@@ -254,11 +348,22 @@ export interface PeriodSummary {
   nightMinutes: number;
   sundayMinutes: number;
   holidayMinutes: number;
+  /** Of these, paid on top of the holiday instead of standing in the account. */
+  holidayPaidMinutes?: number;
   absenceDays: Record<AbsenceType, number>;
   holidayDays: number;
   remoteOnlyDays: number;
   workedDays: number;
   oncallDays: number;
+  /** Hours the roster had planned beyond the contract; in a running week those already worked. They are in the target of their days, so the balance gets them back here. */
+  rosterOverMinutes?: number;
+  /** Of these what counts by yesterday evening, where that differs. */
+  rosterOverToDate?: number;
+  /** What becomes of the overtime, for companies that settle it monthly. Part of balanceEndMinutes, like the bookings. */
+  settlement?: Settlement;
+  bookings?: AccountBooking[];
+  /** Only when the contract changed from or to all-in within the month: overtime and extra hours that the salary covers. */
+  allInOvertime?: { ot50: number; ot100: number; extra: number };
   byProject: Record<string, number>;
   byLocation: Partial<Record<EntryLocation, number>>;
   violations: Violation[];

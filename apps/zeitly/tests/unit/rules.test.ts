@@ -189,6 +189,11 @@ describe('evaluatePeriod – AZG checks', () => {
     expect(codes).toContain('ENTRY_OVERLAP');
     expect(codes).toContain('ENTRY_OPEN');
   });
+  it('takes seconds of a clock for no overlap, a whole minute for one', () => {
+    const until = (endAt: string) => evalMonth([{ ...entry('2026-11-02', '08:00', '12:00'), endAt }, entry('2026-11-02', '12:00', '15:00')]).violations.map((x) => x.code);
+    expect(until('2026-11-02T11:00:40.000Z')).not.toContain('ENTRY_OVERLAP');
+    expect(until('2026-11-02T11:01:00.000Z')).toContain('ENTRY_OVERLAP');
+  });
   it('reports Sunday/holiday/night work as info and weekend rest', () => {
     const r = evalMonth([entry('2026-11-07', '14:00', '23:00', 30), entry('2026-11-08', '10:00', '14:00'), entry('2026-11-09', '06:00', '14:00', 30)]);
     const codes = r.violations.map((x) => x.code);

@@ -2,6 +2,7 @@ import 'server-only';
 import type { DbClient } from '@/db/client';
 import type { DocKind, Profile, ProfileIssue } from '@/domain/onboarding';
 import type { EntryLocation } from '@/domain/types';
+import { perPerson } from './batch';
 
 export interface FileRow {
   id: string;
@@ -38,6 +39,17 @@ export interface OnboardingRow {
   submitted_at: string | null;
   created_at: string;
 }
+/** What employees were told about a shift. */
+export interface ShiftVersion {
+  userId: string;
+  date: string;
+  start: string;
+  end: string;
+  breakMinutes: number;
+  location: EntryLocation;
+  projectId: string | null;
+  note: string | null;
+}
 export interface ShiftRow {
   id: string;
   org_id: string;
@@ -51,6 +63,14 @@ export interface ShiftRow {
   note: string | null;
   status: 'draft' | 'published';
   adopted_entry_id: string | null;
+  /** Of a draft that was published before: the version that still counts for the employee. */
+  published: ShiftVersion | null;
+  /** Taken out by the manager; ends with the next publication. */
+  removed: boolean;
+  /** Ids of the qualifications whoever works it must have; for those who plan, not part of what employees see. */
+  needs: string[];
+  /** Only from listPublishedShifts: the manager has changed or taken out this shift since. */
+  pending?: boolean;
 }
 export interface ShiftTemplateRow {
   id: string;
@@ -61,6 +81,11 @@ export interface ShiftTemplateRow {
   break_minutes: number;
   location: EntryLocation;
   color: string | null;
+  needs: string[];
+  /** second part on the same day */
+  second_start: string | null;
+  second_end: string | null;
+  second_break_minutes: number;
 }
 export interface ApiKeyRow {
   id: string;
@@ -92,8 +117,8 @@ export async function insertFile(db: DbClient, f: { orgId: string; userId: strin
   );
   return rows[0];
 }
-export async function softDeleteFile(db: DbClient, orgId: string, id: string): Promise<void> {
-  await db.query(`update zt_files set deleted_at = now() where org_id = $1 and id = $2`, [orgId, id]);
+export async function deleteFile(db: DbClient, orgId: string, id: string): Promise<void> {
+  await db.query(`delete from zt_files where org_id = $1 and id = $2`, [orgId, id]);
 }
 
 // ---- profiles
@@ -111,6 +136,9 @@ export async function upsertProfile(db: DbClient, orgId: string, userId: string,
        completeness = coalesce($5, zt_employee_profiles.completeness),
        validation = coalesce($6::jsonb, zt_employee_profiles.validation),
        submitted_at = case when $7 then now() else zt_employee_profiles.submitted_at end,
+       reviewed_by = case when $7 then null else zt_employee_profiles.reviewed_by end, -- a new submission needs a new review
+       reviewed_at = case when $7 then null else zt_employee_profiles.reviewed_at end,
+       sent_to_payroll_at = case when $7 then null else zt_employee_profiles.sent_to_payroll_at end,
        updated_at = now()
      returning *`,
     [orgId, userId, patch.data == null ? null : JSON.stringify(patch.data), patch.consents == null ? null : JSON.stringify(patch.consents), patch.completeness ?? null, patch.validation == null ? null : JSON.stringify(patch.validation), !!patch.submitted],
@@ -118,11 +146,29 @@ export async function upsertProfile(db: DbClient, orgId: string, userId: string,
   return rows[0];
 }
 
+/** The data are no longer the ones that were submitted or reviewed. */
+export async function markProfileChanged(db: DbClient, orgId: string, userId: string): Promise<void> {
+  await db.query(`update zt_employee_profiles set submitted_at = null, reviewed_by = null, reviewed_at = null, sent_to_payroll_at = null, updated_at = now() where org_id = $1 and user_id = $2 and (submitted_at is not null or reviewed_at is not null)`, [orgId, userId]);
+}
+
 // ---- onboarding tokens
-export async function createOnboarding(db: DbClient, orgId: string, userId: string, tokenHash: string, createdBy: string | null, days = 14): Promise<OnboardingRow> {
-  await db.query(`update zt_onboarding set status = 'cancelled' where org_id = $1 and user_id = $2 and status in ('sent','opened')`, [orgId, userId]);
-  const { rows } = await db.query<OnboardingRow>(`insert into zt_onboarding (org_id, user_id, token_hash, expires_at, created_by) values ($1,$2,$3, now() + ($4 || ' days')::interval, $5) returning id, org_id, user_id, status, expires_at, opened_at, submitted_at, created_at`, [orgId, userId, tokenHash, String(days), createdBy]);
+/** Serialises everything that creates, ends or uses the links of one person. Always taken before the link row. */
+export async function lockPerson(c: DbClient, userId: string): Promise<{ active: boolean } | null> {
+  return (await c.query<{ active: boolean }>(`select active from zt_users where id = $1 and deleted_at is null for update`, [userId])).rows[0] ?? null;
+}
+/** Inside a transaction, after lockPerson: the new link replaces all earlier ones. */
+export async function createOnboarding(c: DbClient, orgId: string, userId: string, tokenHash: string, createdBy: string | null, days = 14): Promise<OnboardingRow> {
+  await c.query(`update zt_onboarding set status = 'cancelled' where org_id = $1 and user_id = $2 and status <> 'cancelled'`, [orgId, userId]);
+  const { rows } = await c.query<OnboardingRow>(`insert into zt_onboarding (org_id, user_id, token_hash, expires_at, created_by, created_at) values ($1,$2,$3, now() + ($4 || ' days')::interval, $5, clock_timestamp()) returning id, org_id, user_id, status, expires_at, opened_at, submitted_at, created_at`, [orgId, userId, tokenHash, String(days), createdBy]);
   return rows[0];
+}
+export async function hasSubmitted(db: DbClient, orgId: string, userId: string): Promise<boolean> {
+  return (await db.query(`select 1 from zt_onboarding where org_id = $1 and user_id = $2 and submitted_at is not null limit 1`, [orgId, userId])).rows.length > 0;
+}
+/** Ends links that are not submitted yet; returns how many there were. */
+export async function cancelOnboarding(db: DbClient, orgId: string, userId: string): Promise<number> {
+  const { rows } = await db.query(`update zt_onboarding set status = 'cancelled' where org_id = $1 and user_id = $2 and status in ('sent','opened') returning id`, [orgId, userId]);
+  return rows.length;
 }
 export async function getOnboardingByHash(db: DbClient, tokenHash: string): Promise<OnboardingRow | null> {
   const { rows } = await db.query<OnboardingRow>(`select id, org_id, user_id, status, expires_at, opened_at, submitted_at, created_at from zt_onboarding where token_hash = $1`, [tokenHash]);
@@ -133,11 +179,12 @@ export async function latestOnboarding(db: DbClient, orgId: string, userId: stri
   return rows[0] ?? null;
 }
 export async function setOnboardingStatus(db: DbClient, id: string, status: OnboardingRow['status']): Promise<void> {
-  await db.query(`update zt_onboarding set status = $2, opened_at = case when $2 = 'opened' and opened_at is null then now() else opened_at end, submitted_at = case when $2 = 'submitted' then now() else submitted_at end where id = $1`, [id, status]);
+  await db.query(`update zt_onboarding set status = $2, opened_at = case when $2 = 'opened' and opened_at is null then now() else opened_at end, submitted_at = case when $2 = 'submitted' then now() else submitted_at end where id = $1 and case $2 when 'opened' then status = 'sent' when 'expired' then status in ('sent','opened') else true end`, [id, status]);
 }
-export async function onboardingOverview(db: DbClient, orgId: string): Promise<Array<{ user_id: string; status: string | null; completeness: number | null; submitted_at: string | null; reviewed_at: string | null; sent_to_payroll_at: string | null; expires_at: string | null }>> {
-  const { rows } = await db.query<{ user_id: string; status: string | null; completeness: number | null; submitted_at: string | null; reviewed_at: string | null; sent_to_payroll_at: string | null; expires_at: string | null }>(
-    `select u.id as user_id, o.status, p.completeness, p.submitted_at, p.reviewed_at, p.sent_to_payroll_at, o.expires_at
+export async function onboardingOverview(db: DbClient, orgId: string): Promise<Array<{ user_id: string; status: string | null; completeness: number | null; submitted_at: string | null; reviewed_at: string | null; sent_to_payroll_at: string | null; expires_at: string | null; submitted_before: boolean }>> {
+  const { rows } = await db.query<{ user_id: string; status: string | null; completeness: number | null; submitted_at: string | null; reviewed_at: string | null; sent_to_payroll_at: string | null; expires_at: string | null; submitted_before: boolean }>(
+    `select u.id as user_id, o.status, p.completeness, p.submitted_at, p.reviewed_at, p.sent_to_payroll_at, o.expires_at,
+            exists (select 1 from zt_onboarding where user_id = u.id and submitted_at is not null) as submitted_before
        from zt_users u
        left join lateral (select status, expires_at from zt_onboarding where user_id = u.id order by created_at desc limit 1) o on true
        left join zt_employee_profiles p on p.user_id = u.id
@@ -148,16 +195,43 @@ export async function onboardingOverview(db: DbClient, orgId: string): Promise<A
 }
 
 // ---- shifts
-export async function listShifts(db: DbClient, orgId: string, from: string, to: string, userId?: string): Promise<ShiftRow[]> {
+const SHIFT_COLS = 'id, org_id, user_id, date, start_time, end_time, break_minutes, location, project_id, note, status, adopted_entry_id, published, removed, needs';
+/** The plan as the managers have it now, drafts included; shifts without a person are in open-shifts.ts. For everything that counts for employees use listPublishedShifts. */
+export async function listShifts(db: DbClient, orgId: string, from: string, to: string, users?: string | string[]): Promise<ShiftRow[]> {
   const params: unknown[] = [orgId, from, to];
-  let sql = `select id, org_id, user_id, date, start_time, end_time, break_minutes, location, project_id, note, status, adopted_entry_id from zt_shifts where org_id = $1 and deleted_at is null and date between $2 and $3`;
-  if (userId) {
-    params.push(userId);
-    sql += ` and user_id = $4`;
-  }
-  const { rows } = await db.query<ShiftRow>(sql + ` order by date, start_time`, params);
+  if (users) params.push([users].flat());
+  const { rows } = await db.query<ShiftRow>(`select ${SHIFT_COLS} from zt_shifts where org_id = $1 and deleted_at is null and not removed and date between $2 and $3 and ${users ? 'user_id = any($4::uuid[])' : 'user_id is not null'} order by date, start_time`, params);
   return rows;
 }
+/** The plan employees know: the version last published, whatever was changed since. */
+export function listPublishedShifts(db: DbClient, orgId: string, from: string, to: string, users?: string | string[]): Promise<ShiftRow[]> {
+  return typeof users === 'string' ? publishedOf(db, users, orgId, from, to) : publishedShifts(db, orgId, from, to, users);
+}
+const publishedOf = perPerson((db, ids: string[], orgId: string, from: string, to: string) => publishedShifts(db, orgId, from, to, ids), (r: ShiftRow) => r.user_id);
+async function publishedShifts(db: DbClient, orgId: string, from: string, to: string, users?: string[]): Promise<ShiftRow[]> {
+  const params: unknown[] = [orgId, from, to];
+  if (users) params.push(users);
+  // `not removed`: during a rolling update an instance of the previous version may publish a shift that was taken out
+  const { rows } = await db.query<ShiftRow>(
+    `select ${SHIFT_COLS} from zt_shifts where org_id = $1 and deleted_at is null
+     and ((status = 'published' and not removed and date between $2::date and $3::date) or (status = 'draft' and published->>'date' between $2::text and $3::text))
+     ${users ? `and (user_id = any($4::uuid[]) or published->>'userId' = any($4::text[]))` : ''}`,
+    params,
+  );
+  return rows
+    .map((r): ShiftRow => {
+      const p = r.status === 'draft' ? r.published : null;
+      return p ? { ...r, user_id: p.userId, date: p.date, start_time: p.start, end_time: p.end, break_minutes: p.breakMinutes, location: p.location, project_id: p.projectId, note: p.note, status: 'published', pending: true } : r;
+    })
+    .filter((r) => !users || users.includes(r.user_id))
+    .sort((a, b) => (a.date + a.start_time < b.date + b.start_time ? -1 : 1));
+}
+/** Changes in the plan of these days that employees do not know yet, also shifts that leave them. */
+export async function listPendingShifts(db: DbClient, orgId: string, from: string, to: string): Promise<ShiftRow[]> {
+  const { rows } = await db.query<ShiftRow>(`select ${SHIFT_COLS} from zt_shifts where org_id = $1 and deleted_at is null and user_id is not null and status = 'draft' and (date between $2::date and $3::date or published->>'date' between $2::text and $3::text) order by date, start_time`, [orgId, from, to]);
+  return rows;
+}
+export const shiftVersion = (r: ShiftRow): ShiftVersion => ({ userId: r.user_id, date: r.date, start: r.start_time, end: r.end_time, breakMinutes: r.break_minutes, location: r.location, projectId: r.project_id, note: r.note });
 export async function listTemplates(db: DbClient, orgId: string): Promise<ShiftTemplateRow[]> {
   const { rows } = await db.query<ShiftTemplateRow>(`select * from zt_shift_templates where org_id = $1 order by start_time`, [orgId]);
   return rows;

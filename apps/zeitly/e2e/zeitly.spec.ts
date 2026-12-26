@@ -1,6 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
+import { signIn } from './sign-in';
 
-const today = new Date();
+/** Noon of the day it is in Vienna, as for the app: shortly after midnight there it is still yesterday in UTC. */
+const today = new Date(`${new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Vienna' }).format(new Date())}T12:00:00Z`);
 const prev = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - 1, 1));
 const PY = prev.getUTCFullYear();
 const PM = prev.getUTCMonth() + 1;
@@ -8,13 +10,7 @@ const PMM = `${PY}-${String(PM).padStart(2, '0')}`;
 
 async function login(page: Page, email: string) {
   await page.goto('/login');
-  await page.waitForLoadState('networkidle');
-  await page.getByLabel('Dienstliche E-Mail-Adresse').fill(email);
-  await page.getByRole('button', { name: 'Code anfordern' }).click();
-  const code = (await page.getByTestId('demo-code').textContent())!.match(/\d{6}/)![0];
-  await page.getByLabel('6-stelliger Code').fill(code);
-  await page.getByRole('button', { name: 'Anmelden' }).click();
-  await page.waitForURL(/\/(app|admin)/);
+  await signIn(page, email);
 }
 
 test.describe.configure({ mode: 'serial' });
@@ -74,7 +70,12 @@ test('employee: absence request appears for manager and can be approved', async 
   await page.getByLabel('Bis').fill(d);
   await page.getByLabel('Notiz').fill('E2E Urlaub');
   await page.getByRole('button', { name: 'Beantragen' }).click();
-  await expect(page.getByText('Antrag gesendet')).toBeVisible();
+  await expect(page.getByText(/Antrag gesendet: .+, danach bleiben .+ Urlaub\./)).toBeVisible();
+  // both pages show the same vacation account
+  const left = page.getByText('Urlaub offen').locator('xpath=following-sibling::div[1]');
+  const days = (await left.textContent())!;
+  await page.goto('/app');
+  await expect(left).toHaveText(days);
   await page.context().clearCookies();
   await login(page, 'nina.hofer@steinerfood.com');
   await page.goto('/admin/freigaben');
@@ -112,6 +113,8 @@ test('admin: settings page saves theme and rules; employee list and audit log re
   await expect(page.getByText('Lukas Brandstätter')).toBeVisible();
   await page.goto('/admin/protokoll');
   await expect(page.getByText('Einstellungen geändert').first()).toBeVisible();
+  await page.goto('/admin');
+  await expect(page.getByTestId('today').getByRole('link', { name: 'Manuela Behr' })).toBeVisible(); // her clock runs
 });
 
 test('security: employee cannot access admin or other users data', async ({ page }) => {
@@ -178,13 +181,37 @@ test('onboarding: admin creates employee, questionnaire link works end-to-end an
   expect(submit.status()).toBe(200);
   expect((await request.put(`/api/onboarding/${token}`, { data: { consents: { privacyInfoRead: true, timeTrackingConsent: true, dataCorrect: true } } })).status()).toBe(409);
 
+  // the link is closed now: confirmation only, no answers, no uploads
+  const closed = await request.get(`/api/onboarding/${token}`);
+  expect(closed.status()).toBe(200);
+  expect(await closed.text()).not.toMatch(/1237010180|AT611904300234573201|Teststraße/);
+  expect((await request.post(`/api/onboarding/${token}/file`, { multipart: { kind: 'id_card', file: { name: 'a.jpg', mimeType: 'image/jpeg', buffer: Buffer.from('x') } } })).status()).toBe(409);
+  await page.goto(`/onboarding/${token}`);
+  await expect(page.getByRole('heading', { name: 'Danke!' })).toBeVisible();
+
   // admin sees submitted status + personnel sheet PDF; new employee can log in
   await login(page, 'm.behr@steinerfood.com');
   await page.goto(`/admin/mitarbeiter/${user.id}?tab=onboarding`);
   await expect(page.getByText('eingereicht', { exact: true }).first()).toBeVisible();
+  await expect(page.getByTestId('onb-reopen')).toBeVisible();
   const pdf = await page.request.post('/api/admin/onboarding', { data: { action: 'pdf', userId: user.id } });
   expect(pdf.status()).toBe(200);
   expect(pdf.headers()['content-type']).toContain('application/pdf');
+
+  // reviewed, opened again, changed, link withdrawn: needs a new review before payroll
+  await page.getByRole('button', { name: 'Als geprüft markieren' }).click();
+  await expect(page.getByText('geprüft', { exact: true })).toBeVisible();
+  const reopened = await (await page.request.post('/api/admin/onboarding', { data: { action: 'reopen', userId: user.id } })).json();
+  expect((await request.post(`/api/onboarding/${reopened.link.split('/onboarding/')[1]}`, { data: { data: { contact: { city: 'Graz' } } } })).status()).toBe(200);
+  await page.reload();
+  await expect(page.getByText('wieder geöffnet', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'An Lohnverrechnung senden' })).toHaveCount(0);
+  await page.getByTestId('onb-revoke').click();
+  await expect(page.getByText('geändert', { exact: true })).toBeVisible();
+  await expect(page.getByTestId('onb-reopen')).toHaveText(/Wieder öffnen/);
+  await expect(page.getByRole('button', { name: 'An Lohnverrechnung senden' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Als geprüft markieren' }).click();
+  await expect(page.getByRole('button', { name: 'An Lohnverrechnung senden' })).toBeVisible();
   await page.context().clearCookies();
   await login(page, email);
   await expect(page.getByRole('heading', { name: /Hallo|Guten/ })).toBeVisible();
@@ -194,7 +221,7 @@ test('roster: manager plans and publishes a shift, employee adopts it as actual 
   await login(page, 'm.behr@steinerfood.com');
   await page.goto('/admin/dienstplan');
   await expect(page.getByRole('heading', { name: /Dienstplan/ })).toBeVisible();
-  await expect(page.getByText('Lukas Brandstätter')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Lukas Brandstätter', exact: true })).toBeVisible();
   await page.goto('/admin/mitarbeiter');
   const href = await page.getByRole('link', { name: 'Lukas Brandstätter', exact: true }).first().getAttribute('href');
   const lukas = { id: href!.split('/admin/mitarbeiter/')[1].split('?')[0] };
@@ -277,15 +304,22 @@ test('roster budget: admin sets cost rate and weekly budget, planner shows cost,
   await page.goto(`/admin/dienstplan?w=${monday}`);
   const summary = page.getByTestId('labor-summary');
   await expect(summary).toBeVisible();
-  // Tobias: 5 shifts of 8.5 h net at 30 EUR = 1.275 EUR, above the 500 EUR budget
-  await expect(page.getByTestId('labor-cost')).toContainText('1.275');
+  // Tobias 42.5 h at 30, Lukas 40 h at 34, Nina 40 h at 41, Sarah 20 h at 26 EUR, above the 500 EUR budget
+  await expect(page.getByTestId('labor-cost')).toContainText('4.795');
   await expect(page.getByTestId('budget-status')).toContainText('über Budget');
+  await page.getByRole('button', { name: /^Fr \d/ }).click(); // a phone shows one day, at first today
   await expect(page.getByTestId('plan-absence').filter({ hasText: 'Urlaub' }).first()).toBeVisible();
   // raise the budget in the planner itself
   await page.getByTestId('budget-edit').click();
-  await page.getByTestId('budget-input').fill('2000');
+  await page.getByTestId('budget-input').fill('6.000');
   await page.getByTestId('budget-save').click();
+  await expect(page.getByTestId('budget-status')).toContainText('von € 6.000');
   await expect(page.getByTestId('budget-status')).toContainText('frei');
+  // one department alone, held against its own budget
+  await page.getByRole('navigation', { name: 'Abteilung' }).getByRole('link', { name: /^Verkauf/ }).click();
+  await expect(page.getByTestId('labor-cost')).toContainText('2.635');
+  await expect(page.getByTestId('budget-status')).toContainText('von € 2.700');
+  await expect(page.locator('main')).not.toContainText('Nina Hofer');
   // the week check warns about the shift on the approved absence
   const check = await page.request.post('/api/admin/shifts', { data: { action: 'check', monday } });
   const checks = (await check.json()).checks as Array<{ userId: string; violations: Array<{ code: string }> }>;
@@ -296,4 +330,70 @@ test('roster budget: admin sets cost rate and weekly budget, planner shows cost,
   await page.goto(`/admin/dienstplan?w=${monday}`);
   await expect(page.getByTestId('labor-summary')).toBeVisible();
   await expect(page.getByTestId('labor-cost')).toHaveCount(0);
+  await expect(page.getByRole('navigation', { name: 'Abteilung' })).not.toContainText('Budget');
+  await page.goto('/admin/kosten');
+  await expect(page).not.toHaveURL(/kosten/);
+});
+
+async function personId(page: Page, name: string): Promise<string> {
+  await page.goto('/admin/mitarbeiter');
+  const href = await page.getByRole('link', { name }).first().getAttribute('href');
+  return href!.split('/admin/mitarbeiter/')[1].split('?')[0];
+}
+
+test('approved month: figures stay after a contract change, late sick note is refused, reopening names the consequences', async ({ page }) => {
+  const before = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - 2, 1));
+  const m = before.toISOString().slice(0, 7);
+  const [y, mm] = [Number(m.slice(0, 4)), Number(m.slice(5, 7))];
+  // employee first: logins are limited per address, so this test needs only two
+  await login(page, 'lukas.brandstaetter@steinerfood.com');
+  await page.goto('/app/abwesenheiten');
+  await page.getByLabel('Art').selectOption('sick');
+  await page.getByLabel('Von').fill(`${m}-10`);
+  await page.getByLabel('Bis').fill(`${m}-10`);
+  await page.getByRole('button', { name: 'Melden' }).click();
+  await expect(page.getByText(/ist schon abgeschlossen.*Korrekturantrag/)).toBeVisible();
+
+  await page.context().clearCookies();
+  await login(page, 'inge.steiner@steinerfood.com');
+  const id = await personId(page, 'Lukas Brandstätter');
+  const contract = { weeklyMinutes: 2400, workDays: [1, 2, 3, 4, 5], recordMode: 'full', gleitzeit: false, vacationDaysPerYear: 25, openingBalanceMinutes: 0, allIn: false, startDate: `${m}-01` };
+  const csv = async () => (await page.request.get(`/api/export/payroll?year=${y}&month=${mm}&format=csv&users=${id}`)).text();
+  const target = async () => {
+    await page.goto(`/admin/mitarbeiter/${id}?m=${m}`);
+    await expect(page.getByText('Freigegeben', { exact: true })).toBeVisible();
+    return page.locator('main').getByText(/^Soll$/).first().locator('..').innerText();
+  };
+  const csvBefore = await csv();
+  const targetBefore = await target();
+  expect((await page.request.patch('/api/admin/users', { data: { id, employment: { ...contract, weeklyMinutes: 1800 } } })).status()).toBe(200);
+  expect(await csv()).toBe(csvBefore);
+  expect(await target()).toBe(targetBefore);
+
+  // the following month is closed too, so the dialog has to say what happens to it
+  const next = await page.request.post('/api/periods', { data: { action: 'approve', gapsSeen: true, userId: id, year: PY, month: PM } });
+  expect([200, 409]).toContain(next.status());
+  await target();
+  await page.getByRole('button', { name: 'Wieder öffnen', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText('Korrektur Vormonate');
+  // … and that the contract is another one now
+  await expect(dialog.getByLabel('Wie bei der Freigabe')).toBeChecked();
+  await expect(dialog.getByText(/Soll \d+:\d\d h → \d+:\d\d h/)).toBeVisible();
+  await dialog.getByLabel('Grund').fill('E2E Korrektur');
+  await dialog.getByRole('button', { name: 'Monat öffnen' }).click();
+  await expect(page.getByText('Wieder geöffnet', { exact: true })).toBeVisible();
+  await expect(page.getByText('Es gelten weiter Vertrag und Einstellungen von der Freigabe.')).toBeVisible();
+  await page.getByTestId('approve-period').click();
+  expect(await target()).toBe(targetBefore);
+  await page.request.patch('/api/admin/users', { data: { id, employment: contract } });
+
+  // a running clock is named only in the months it keeps open
+  const manuela = await personId(page, 'Manuela Behr');
+  const clock = page.getByText('Der Monat kann erst abgeschlossen werden, wenn ausgestempelt ist.');
+  await page.goto(`/admin/mitarbeiter/${manuela}`);
+  await expect(clock).toBeVisible();
+  await page.goto(`/admin/mitarbeiter/${manuela}?m=${PMM}`);
+  await expect(page.getByTestId('approve-period')).toBeVisible();
+  await expect(clock).toHaveCount(0);
 });

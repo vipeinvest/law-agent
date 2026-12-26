@@ -2,7 +2,17 @@
 import { useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { Field, Spinner } from '@/components/ui';
+import { DayHoursFields, dayHoursProblem } from '@/components/DayHoursFields';
+import { HoursInput } from '@/components/HourInputs';
 import { ROLE_LABELS, WEEKDAYS_SHORT } from '@/lib/format';
+import { changeFrom, currentSince, replacedBy, describeContract, sameContract, withVacationDays } from '@/domain/contract';
+import { dayTexts, fitsWeek, readDays, usualDayHours, type DayHours, type DayTexts } from '@/domain/day-hours';
+import { isYouth } from '@/domain/youth';
+import { formatHoursInput, parseHours } from '@/domain/hours';
+import { PHONE_HINT, readPhone } from '@/domain/phone';
+import { formatMinutes, toISODate } from '@/domain/time';
+import { fmtDate } from '@/lib/format';
+import { LANG_NAMES, LANGS } from '@/i18n/core';
 import type { Employment, Role } from '@/domain/types';
 
 export interface EmployeeFormValue {
@@ -11,35 +21,165 @@ export interface EmployeeFormValue {
   name: string;
   role: Role;
   personnelNo: string;
+  phone: string;
   managerId: string;
+  departmentId: string;
+  /** Empty while nobody has chosen one. */
+  lang: string;
   active: boolean;
   employment: Employment;
 }
 
-export function EmployeeForm({ initial, managers, isOwner, selfId }: { initial: EmployeeFormValue; managers: Array<{ id: string; name: string }>; isOwner: boolean; selfId: string }) {
+/** Whether people of a role usually record their time; the default for new ones. */
+const clocks = (role: string) => role !== 'owner' && role !== 'payroll';
+
+/** What is sent of a person. */
+const personOf = (v: EmployeeFormValue) => ({ email: v.email.trim() || null, name: v.name, role: v.role, personnelNo: v.personnelNo.trim() || null, managerId: v.managerId || null, departmentId: v.departmentId || null, lang: v.lang || null, phone: v.phone || null });
+const contractOf = (e: Employment) => ({ ...e, earlier: withVacationDays(e.earlier, e.vacationDaysPerYear), startDate: e.startDate || null, endDate: e.endDate || null, trackingStart: e.trackingStart || null });
+const asText = (o: object) => JSON.stringify(Object.entries(o).filter(([, x]) => x !== undefined).sort(([a], [b]) => (a < b ? -1 : 1)));
+/** Only what is different now: a form that was open for long must not take back what somebody else changed meanwhile. */
+const changedOnly = <T extends object>(now: T, was: T): Partial<T> => Object.fromEntries(Object.entries(now).filter(([k, x]) => x !== was[k as keyof T])) as Partial<T>;
+
+export function EmployeeForm({ initial, version: opened, managers, departments, isOwner, selfId, usual, questionnaire = true, settlesOvertime = false, paysHolidays = false }: { initial: EmployeeFormValue; /** of the contract, see contractVersion */ version?: string; managers: Array<{ id: string; name: string }>; departments: Array<{ id: string; name: string }>; isOwner: boolean; selfId: string; /** the usual week of the company, for new people */ usual?: { weeklyMinutes: number; workDays: number[]; dayHours?: DayHours | null }; /** personnel questionnaire available */ questionnaire?: boolean; /** the company settles overtime every month */ settlesOvertime?: boolean; /** and pays work on public holidays */ paysHolidays?: boolean }) {
   const router = useRouter();
   const [v, setV] = useState(initial);
+  const [saved, setSaved] = useState(initial.employment);
+  const [version, setVersion] = useState(opened);
+  const [savedPerson, setSavedPerson] = useState({ ...personOf(initial), active: initial.active });
   const [sendInvite, setSendInvite] = useState(true);
-  const [sendOnboarding, setSendOnboarding] = useState(true);
+  const [sendOnboarding, setSendOnboarding] = useState(questionnaire);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const emp = v.employment;
+  // the questionnaire is for employees, not for the tax adviser
+  const asks = questionnaire && v.role !== 'payroll';
   const setEmp = (patch: Partial<Employment>) => setV({ ...v, employment: { ...emp, ...patch } });
-  const weeklyHours = (emp.weeklyMinutes / 60).toString().replace('.', ',');
+  /** From when a changed contract applies: a day, or 'always' for a correction. */
+  const [valid, setValid] = useState<{ mode: 'from' | 'always' | null; date: string }>({ mode: null, date: '' });
+  const today = toISODate(new Date(), 'Europe/Vienna');
+  const [hours, setHours] = useState({ weekly: formatHoursInput(emp.weeklyMinutes), balance: formatHoursInput(emp.openingBalanceMinutes) });
+
+  /** Hours of each day as typed; null while all are equally long. For somebody new they follow the week until they are touched. */
+  const [days, setDays] = useState<{ texts: DayTexts | null; own: boolean }>({ texts: dayTexts(emp.dailyPattern), own: !!v.id });
+  const follow = (weeklyMinutes: number | null, workDays: number[]) => !days.own && usual && setDays({ texts: dayTexts(usualDayHours({ defaultDayHours: usual.dayHours }, { weeklyMinutes: weeklyMinutes ?? 0, workDays })), own: false });
+  const byRoster = emp.targetMode === 'plan';
+  /** Hours of the days that were stored and that nobody touched, whether they make up the week or not. */
+  const untouched = (weeklyMinutes: number) => !!v.id && !!saved.dailyPattern && weeklyMinutes === saved.weeklyMinutes && emp.targetMode === saved.targetMode && JSON.stringify([emp.workDays, days.texts]) === JSON.stringify([saved.workDays, dayTexts(saved.dailyPattern)]);
+  const patternNow = (weeklyMinutes: number): DayHours | undefined => {
+    if (untouched(weeklyMinutes)) return saved.dailyPattern;
+    const read = days.texts && !byRoster ? readDays(emp.workDays, days.texts).hours : null;
+    return read && fitsWeek(emp.workDays, weeklyMinutes, read) ? read : undefined;
+  };
+  const weekNow = parseHours(hours.weekly) ?? emp.weeklyMinutes;
+  const typed: Employment = { ...emp, weeklyMinutes: weekNow, dailyPattern: patternNow(weekNow) };
+
+  const since = currentSince(emp);
+  const asksFrom = !!v.id && emp.recordsTime !== false && !sameContract(saved, typed);
+  // an account that has not begun yet has no past to keep: then the new contract applies from its start, if nothing else is chosen
+  const begins = emp.trackingStart || emp.startDate || '';
+  const mode = valid.mode ?? (begins >= today ? 'always' : null);
+  const removed = (saved.earlier?.length ?? 0) !== (emp.earlier?.length ?? 0);
+  const replaced = mode === 'from' && valid.date ? replacedBy(saved, valid.date) : [];
+
+  function refuse(id: string, text: string) {
+    setMsg({ ok: false, text });
+    document.getElementById(id)?.focus();
+  }
+
+  /** Without a last day the target would go on after somebody left, and the last payslip would show missing hours. */
+  function setActive(active: boolean) {
+    const today = toISODate(new Date(), 'Europe/Vienna');
+    const endDate = active ? (emp.endDate && emp.endDate <= today ? null : emp.endDate) : emp.endDate || today;
+    setV({ ...v, active, employment: { ...emp, endDate } });
+  }
+
+  /** Switched on for somebody who had none, the account starts today: the time before was not recorded. */
+  function setRecordsTime(recordsTime: boolean) {
+    setEmp({ recordsTime, ...(recordsTime && v.id && saved.recordsTime === false ? { trackingStart: toISODate(new Date(), 'Europe/Vienna') } : {}) });
+  }
+
+  /** Contract data also changes the past of the account: say by how much before it is saved. */
+  async function balanceChangeWanted(id: string, employment: object): Promise<boolean> {
+    const res = await fetch('/api/admin/users/preview', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id, employment }) }).catch(() => null);
+    const d = res?.ok ? ((await res.json().catch(() => null)) as { before: number; after: number; waiting: string[] } | null) : null;
+    if (!d) return true; // saving itself reports a missing connection or a wrong value
+    const text = [];
+    if (d.before !== d.after) text.push(`Das Zeitkonto von ${v.name} (Stand gestern) ändert sich von ${formatMinutes(d.before, { sign: true })} h auf ${formatMinutes(d.after, { sign: true })} h.`);
+    if (d.waiting.length) text.push(`Diese Monate zählen erst nach ihrer Freigabe, weil ein späterer Monat schon freigegeben ist: ${d.waiting.slice(0, 6).join(', ')}${d.waiting.length > 6 ? ` und ${d.waiting.length - 6} weitere` : ''}.`);
+    return !text.length || confirm(`${text.join('\n\n')}\n\nSo speichern?`);
+  }
 
   async function submit(e: FormEvent) {
     e.preventDefault();
+    const phone = v.phone.trim() ? readPhone(v.phone) : '';
+    if (phone === null) return refuse('e-phone', `Nicht gespeichert: ${PHONE_HINT}`);
+    const weeklyMinutes = parseHours(hours.weekly);
+    if (weeklyMinutes === null || weeklyMinutes > 3600) return refuse('e-wh', 'Nicht gespeichert: Bitte bei „Wochenstunden laut Vertrag“ eine Zahl von 0 bis 60 angeben, z. B. 38,5.');
+    const openingBalanceMinutes = parseHours(hours.balance, { signed: true });
+    if (openingBalanceMinutes === null || Math.abs(openingBalanceMinutes) > 60000) return refuse('e-ob', 'Nicht gespeichert: Bitte beim Startsaldo Stunden angeben, z. B. 12,5 oder -3. Ohne Übertrag 0.');
+    if (v.active && emp.endDate && emp.startDate && emp.endDate < emp.startDate) return refuse('e-end', `Nicht gespeichert: Der Austritt liegt vor dem Eintritt am ${fmtDate(emp.startDate)}. Bei einem Wiedereintritt das alte Austrittsdatum löschen.`);
+    const wrongDays = byRoster || emp.recordsTime === false || untouched(weeklyMinutes) ? null : dayHoursProblem('e-days', emp.workDays, weeklyMinutes, days.texts);
+    if (wrongDays) return refuse(wrongDays.field, `Nicht gespeichert: ${wrongDays.text}`);
+    let contract: Employment = { ...emp, weeklyMinutes, dailyPattern: patternNow(weeklyMinutes), earlier: withVacationDays(emp.earlier, saved.vacationDaysPerYear) };
+    if (asksFrom) {
+      if (!mode || (mode === 'from' && !valid.date)) return refuse(mode ? 'e-from' : 'e-from-day', 'Nicht gespeichert: Bitte angeben, ab wann der neue Vertrag gilt.');
+      if (mode === 'from') {
+        if (removed) return refuse('e-from', 'Nicht gespeichert: Du hast auch einen früheren Vertrag entfernt. Bitte lade die Seite neu und mache beides nacheinander, sonst ist unklar, was für die Zeit davor gilt.');
+        if (valid.date > '2100-01-01' || valid.date < (emp.startDate || '2000-01-01')) return refuse('e-from', `Nicht gespeichert: Bitte prüfe den Tag, ab dem der neue Vertrag gilt${emp.startDate ? `. Er liegt vor dem Eintritt am ${fmtDate(emp.startDate)} oder ist kein sinnvolles Datum` : ''}.`);
+        contract = changeFrom(saved, contract, valid.date);
+      }
+    }
     setBusy(true);
     setMsg(null);
-    const body = { ...(v.id ? { id: v.id, active: v.active } : { sendInvite, sendOnboarding }), email: v.email, name: v.name, role: v.role, personnelNo: v.personnelNo || null, managerId: v.managerId || null, employment: { ...emp, startDate: emp.startDate || null, endDate: emp.endDate || null } };
-    const res = await fetch('/api/admin/users', { method: v.id ? 'PATCH' : 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    const employment = { ...contractOf(contract), openingBalanceMinutes };
+    const newContract = !v.id || asText(employment) !== asText(contractOf(saved));
+    if (v.id && newContract && !(await balanceChangeWanted(v.id, employment))) return setBusy(false);
+    const person = { ...personOf({ ...v, phone }), active: v.active };
+    const { active: _active, ...added } = person;
+    const body = v.id
+      ? { id: v.id, ...changedOnly(person, savedPerson), ...(newContract && { employment, version }) }
+      : { ...added, employment, sendInvite, sendOnboarding };
+    const res = await fetch('/api/admin/users', { method: v.id ? 'PATCH' : 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null);
+    if (!res) {
+      setBusy(false);
+      return setMsg({ ok: false, text: 'Nicht gespeichert: Keine Verbindung zum Server.' });
+    }
     const d = await res.json().catch(() => ({}));
     setBusy(false);
     if (!res.ok) return setMsg({ ok: false, text: d.error || 'Fehler' });
-    setMsg({ ok: true, text: v.id ? 'Gespeichert.' : 'Angelegt' + (sendInvite ? ' und Einladung gesendet.' : '.') });
-    if (!v.id) router.push(`/admin/mitarbeiter/${d.user.id}`);
+    setHours({ weekly: formatHoursInput(weeklyMinutes), balance: formatHoursInput(openingBalanceMinutes) });
+    // that of an adult is not stored, so the field must not look as if it were
+    const birthDate: string | null = d.user?.employment?.birthDate ?? null;
+    const dropped = !!contract.birthDate && !birthDate;
+    contract = { ...contract, openingBalanceMinutes, birthDate };
+    setV({ ...v, phone, employment: contract });
+    setSaved(contract);
+    // whatever else was sent leaves the contract as it was opened, also if somebody has changed it since
+    if (newContract) setVersion(d.version);
+    setSavedPerson(person);
+    setValid({ mode: null, date: '' });
+    setMsg({ ok: true, text: v.id ? 'Gespeichert.' : 'Angelegt' + (sendInvite && v.email.trim() ? ' und Einladung gesendet.' : '.') + (dropped ? ' Das Geburtsdatum nicht: Es wird nur für Personen gebraucht, die unter 18 im Betrieb sind oder waren.' : '') });
+    // whoever gives payroll access comes from the export and goes on there
+    if (!v.id) router.push(v.role === 'payroll' ? `/admin/export?zugang=${d.user.id}` : `/admin/mitarbeiter/${d.user.id}`);
     router.refresh();
   }
+
+  // also for people who record no time: they have vacation, too
+  const vacationField = (
+    <Field label="Urlaubsanspruch (Arbeitstage/Jahr)" htmlFor="e-vac">
+      <input id="e-vac" type="number" step="0.5" className="input" value={emp.vacationDaysPerYear} onChange={(e) => setEmp({ vacationDaysPerYear: Number(e.target.value) })} />
+    </Field>
+  );
+  const startField = (
+    <Field label="Eintritt" htmlFor="e-start" hint={v.id ? undefined : 'Der erste Tag im Betrieb, auch wenn er Jahre zurückliegt. Dann fragt das Urlaubskonto nach dem offenen Urlaub.'}>
+      <input id="e-start" type="date" className="input" value={emp.startDate ?? ''} onChange={(e) => setEmp({ startDate: e.target.value || undefined })} />
+    </Field>
+  );
+  const endField = (
+    <Field label="Austritt (optional)" htmlFor="e-end" hint="Letzter Arbeitstag. Offener Urlaub und Zeitkonto dazu stehen dann im Reiter „Urlaub“ und im Export.">
+      <input id="e-end" type="date" className="input" value={emp.endDate ?? ''} onChange={(e) => setEmp({ endDate: e.target.value || null })} />
+    </Field>
+  );
 
   return (
     <form onSubmit={submit} className="space-y-6">
@@ -49,17 +189,20 @@ export function EmployeeForm({ initial, managers, isOwner, selfId }: { initial: 
           <Field label="Name" htmlFor="e-name">
             <input id="e-name" className="input" value={v.name} onChange={(e) => setV({ ...v, name: e.target.value })} required />
           </Field>
-          <Field label="Dienstliche E-Mail (Login)" htmlFor="e-email">
-            <input id="e-email" type="email" className="input" value={v.email} onChange={(e) => setV({ ...v, email: e.target.value })} required />
+          <Field label="Dienstliche E-Mail (Login)" htmlFor="e-email" hint={v.role === 'employee' ? 'Leer lassen, wenn die Person nur am gemeinsamen Tablet stempelt.' : undefined}>
+            <input id="e-email" type="email" className="input" value={v.email} onChange={(e) => setV({ ...v, email: e.target.value })} required={v.role !== 'employee'} />
           </Field>
           <Field label="Rolle" htmlFor="e-role" hint="Mitarbeiter sehen nur eigene Zeiten. Vorgesetzte ihr Team. Lohnverrechnung nur Exporte.">
-            <select id="e-role" className="input" value={v.role} onChange={(e) => setV({ ...v, role: e.target.value as Role })} disabled={v.id === selfId}>
+            <select id="e-role" className="input" value={v.role} onChange={(e) => setV({ ...v, role: e.target.value as Role, employment: v.id || clocks(v.role) === clocks(e.target.value) ? emp : { ...emp, recordsTime: clocks(e.target.value) } })} disabled={v.id === selfId}>
               {(Object.keys(ROLE_LABELS) as Role[]).filter((r) => r !== 'owner' || isOwner || v.role === 'owner').map((r) => (
                 <option key={r} value={r}>
                   {ROLE_LABELS[r]}
                 </option>
               ))}
             </select>
+          </Field>
+          <Field label="Telefon (optional)" htmlFor="e-phone" hint="Zum Anrufen, etwa wenn Ersatz gesucht wird. Kolleg:innen sehen die Nummer nicht. Die Person kann sie im Profil selbst ändern.">
+            <input id="e-phone" type="tel" className="input" maxLength={40} value={v.phone} onChange={(e) => setV({ ...v, phone: e.target.value })} />
           </Field>
           <Field label="Personalnummer" htmlFor="e-pn" hint="Für den Lohn-Export">
             <input id="e-pn" className="input" value={v.personnelNo} onChange={(e) => setV({ ...v, personnelNo: e.target.value })} />
@@ -76,10 +219,32 @@ export function EmployeeForm({ initial, managers, isOwner, selfId }: { initial: 
                 ))}
             </select>
           </Field>
+          {departments.length > 0 && (
+            <Field label="Abteilung" htmlFor="e-dept">
+              <select id="e-dept" className="input" value={v.departmentId} onChange={(e) => setV({ ...v, departmentId: e.target.value })}>
+                <option value="">– keine Zuordnung –</option>
+                {departments.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.name}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          )}
+          <Field label="Sprache der App" htmlFor="e-lang" hint="Für die App und die E-Mails an die Person, auch schon für die Einladung. Sie kann die Sprache im Profil ändern.">
+            <select id="e-lang" className="input" value={v.lang} onChange={(e) => setV({ ...v, lang: e.target.value })}>
+              <option value="">– noch nicht gewählt –</option>
+              {LANGS.map((l) => (
+                <option key={l} value={l}>
+                  {LANG_NAMES[l]}
+                </option>
+              ))}
+            </select>
+          </Field>
           {v.id && v.id !== selfId && (
             <Field label="Status">
               <label className="flex items-center gap-2 h-11 text-sm">
-                <input type="checkbox" checked={v.active} onChange={(e) => setV({ ...v, active: e.target.checked })} /> aktiv (deaktivierte Konten können sich nicht anmelden; Daten bleiben erhalten)
+                <input type="checkbox" checked={v.active} onChange={(e) => setActive(e.target.checked)} /> aktiv (deaktivierte Konten können sich nicht anmelden; Daten bleiben erhalten{!v.active && emp.endDate ? `; Soll und Zeitkonto enden mit dem Austritt am ${fmtDate(emp.endDate)}` : ''})
               </label>
             </Field>
           )}
@@ -89,18 +254,54 @@ export function EmployeeForm({ initial, managers, isOwner, selfId }: { initial: 
       {v.role !== 'payroll' && (
         <section className="card p-4 sm:p-5">
           <h2 className="font-semibold mb-3">Arbeitszeitmodell</h2>
-          <div className="grid sm:grid-cols-2 gap-3">
-            <Field label="Wochenstunden laut Vertrag" htmlFor="e-wh" hint="z. B. 38,5 oder 20">
-              <input id="e-wh" className="input" inputMode="decimal" defaultValue={weeklyHours} onBlur={(e) => setEmp({ weeklyMinutes: Math.round(Number(e.target.value.replace(',', '.')) * 60) || 0 })} />
+          <label className="flex items-center gap-2 text-sm mb-3">
+            <input type="checkbox" checked={emp.recordsTime !== false} onChange={(e) => setRecordsTime(e.target.checked)} /> Erfasst Arbeitszeit (sonst kein Soll, kein Zeitkonto, nicht in Teamlisten und Exporten)
+          </label>
+          {emp.recordsTime === false && (
+            <div className="grid sm:grid-cols-2 gap-3">
+              {vacationField}
+              {startField}
+              {endField}
+            </div>
+          )}
+          <div className={emp.recordsTime === false ? 'hidden' : 'grid sm:grid-cols-2 gap-3'}>
+            {!!emp.earlier?.length && (
+              <div className="sm:col-span-2 rounded-lg border border-line p-3 text-sm" data-testid="earlier-contracts">
+                <div className="font-medium mb-1">Frühere Verträge</div>
+                <ul className="space-y-1">
+                  {emp.earlier.map((e, i) => (
+                    <li key={e.until} className="flex flex-wrap items-center justify-between gap-x-3">
+                      <span>
+                        bis {fmtDate(e.until)}: {describeContract(e, emp)}
+                      </span>
+                      <button type="button" className="btn-ghost btn-sm" aria-label={`Vertrag bis ${fmtDate(e.until)} entfernen`} onClick={() => setEmp({ earlier: emp.earlier!.filter((_, j) => j !== i) })}>
+                        Entfernen
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+                <p className="text-muted mt-1">Die Angaben darunter gelten ab {fmtDate(since!)}. Wird ein Eintrag entfernt, gilt für seine Zeit der nächste Vertrag.</p>
+              </div>
+            )}
+            <Field label="Wochenstunden laut Vertrag" htmlFor="e-wh">
+              <HoursInput id="e-wh" value={hours.weekly} onChange={(weekly) => {
+                setHours({ ...hours, weekly });
+                follow(parseHours(weekly), emp.workDays);
+              }} />
             </Field>
             <Field label="Arbeitstage">
               <div className="flex gap-1 flex-wrap">
                 {[1, 2, 3, 4, 5, 6, 7].map((d) => (
-                  <button type="button" key={d} className={`btn btn-sm ${emp.workDays.includes(d) ? 'btn-secondary' : 'btn-ghost border border-line'}`} onClick={() => setEmp({ workDays: emp.workDays.includes(d) ? emp.workDays.filter((x) => x !== d) : [...emp.workDays, d].sort() })}>
+                  <button type="button" key={d} className={`btn btn-sm ${emp.workDays.includes(d) ? 'btn-secondary' : 'btn-ghost border border-line'}`} aria-pressed={emp.workDays.includes(d)} onClick={() => {
+                    const workDays = emp.workDays.includes(d) ? emp.workDays.filter((x) => x !== d) : [...emp.workDays, d].sort();
+                    setEmp({ workDays });
+                    follow(parseHours(hours.weekly), workDays);
+                  }}>
                     {WEEKDAYS_SHORT[d - 1]}
                   </button>
                 ))}
               </div>
+              {!byRoster && <DayHoursFields id="e-days" workDays={emp.workDays} weeklyMinutes={parseHours(hours.weekly)} value={days.texts} onChange={(texts) => setDays({ texts, own: true })} />}
             </Field>
             <Field label="Erfassungsart" htmlFor="e-rm" hint="„Nur Dauer“ nur bei weitgehend selbstbestimmter Arbeitszeit/Arbeitsort (§ 26 Abs 3 AZG).">
               <select id="e-rm" className="input" value={emp.recordMode} onChange={(e) => setEmp({ recordMode: e.target.value as Employment['recordMode'] })}>
@@ -108,27 +309,45 @@ export function EmployeeForm({ initial, managers, isOwner, selfId }: { initial: 
                 <option value="duration_only">Nur Dauer der Tagesarbeitszeit</option>
               </select>
             </Field>
-            <Field label="Kostensatz je Stunde (EUR)" htmlFor="e-cost" hint="Inklusive Lohnnebenkosten. Grundlage für das Personalkosten-Budget im Dienstplan, nur für Admin und Inhaber sichtbar.">
+            <Field label="Kostensatz je Stunde (EUR)" htmlFor="e-cost" hint="Inklusive Lohnnebenkosten. Grundlage für die Personalkosten im Dienstplan und unter „Kosten“, nur für Admin und Inhaber sichtbar.">
               <input id="e-cost" type="number" step="0.01" min="0" className="input" value={emp.hourlyCost ?? ''} onChange={(e) => setEmp({ hourlyCost: e.target.value === '' ? null : Number(e.target.value) })} placeholder="z. B. 28,50" />
             </Field>
-            <Field label="Urlaubsanspruch (Arbeitstage/Jahr)" htmlFor="e-vac">
-              <input id="e-vac" type="number" step="0.5" className="input" value={emp.vacationDaysPerYear} onChange={(e) => setEmp({ vacationDaysPerYear: Number(e.target.value) })} />
+            {emp.recordsTime !== false && vacationField}
+            {emp.recordsTime !== false && startField}
+            <Field label="Zeiterfassung ab" htmlFor="e-track" hint={emp.trackingStart ? 'Ab diesem Tag zählt das Zeitkonto. Der Startsaldo ist der Stand am Morgen dieses Tages.' : 'Leer: Das Zeitkonto zählt ab dem Eintritt.'}>
+              <input id="e-track" type="date" className="input" value={emp.trackingStart ?? ''} onChange={(e) => setEmp({ trackingStart: e.target.value || null })} />
             </Field>
-            <Field label="Eintritt" htmlFor="e-start">
-              <input id="e-start" type="date" className="input" value={emp.startDate ?? ''} onChange={(e) => setEmp({ startDate: e.target.value || undefined })} />
-            </Field>
-            <Field label="Austritt (optional)" htmlFor="e-end">
-              <input id="e-end" type="date" className="input" value={emp.endDate ?? ''} onChange={(e) => setEmp({ endDate: e.target.value || null })} />
+            {emp.recordsTime !== false && endField}
+            <Field label="Geburtsdatum (nur unter 18)" htmlFor="e-birth" hint={emp.birthDate && !isYouth(emp, new Date().toISOString().slice(0, 10)) ? 'War die Person unter 18 im Betrieb, lass das Datum stehen: Das Verzeichnis der Jugendlichen braucht es noch zwei Jahre. Sonst wird es ab 18 nicht gespeichert.' : 'Bis zum 18. Geburtstag gelten dann die Grenzen des KJBG. Tage in der Berufsschule bitte als Abwesenheit „Fortbildung“ eintragen, sie zählen in der Woche mit.'}>
+              <input id="e-birth" type="date" className="input" value={emp.birthDate ?? ''} onChange={(e) => setEmp({ birthDate: e.target.value || null })} />
             </Field>
             <Field label="Zeitkonto-Startsaldo (Stunden)" htmlFor="e-ob" hint="Übertrag aus dem bisherigen System, z. B. 12,5 oder -3">
-              <input id="e-ob" className="input" inputMode="decimal" defaultValue={(emp.openingBalanceMinutes / 60).toString().replace('.', ',')} onBlur={(e) => setEmp({ openingBalanceMinutes: Math.round(Number(e.target.value.replace(',', '.')) * 60) || 0 })} />
+              <HoursInput id="e-ob" signed value={hours.balance} onChange={(balance) => setHours({ ...hours, balance })} />
             </Field>
+            {emp.recordsTime !== false && settlesOvertime && (
+              <Field label="Überstunden dieser Person" htmlFor="e-overtime" hint="Gilt auch für Mehrarbeit und für Monate, die noch nicht freigegeben sind.">
+                <select id="e-overtime" className="input" value={emp.overtimeRule ?? ''} onChange={(e) => setEmp({ overtimeRule: (e.target.value || null) as Employment['overtimeRule'] })}>
+                  <option value="">{emp.allIn ? 'Mit All-in abgegolten' : 'Wie im Betrieb'}</option>
+                  <option value="pay">Auszahlen</option>
+                  <option value="time">Als Zeit gutschreiben</option>
+                </select>
+              </Field>
+            )}
+            {emp.recordsTime !== false && paysHolidays && (
+              <Field label="Arbeit an Feiertagen" htmlFor="e-holiday" hint="Zeitausgleich statt Geld braucht eine Vereinbarung mit der Person (§ 7 Abs 6 ARG).">
+                <select id="e-holiday" className="input" value={emp.holidayRule ?? ''} onChange={(e) => setEmp({ holidayRule: (e.target.value || null) as Employment['holidayRule'] })}>
+                  <option value="">{emp.allIn ? 'All-in: am Zeitkonto gutschreiben' : 'Wie im Betrieb: auszahlen'}</option>
+                  <option value="pay">Auszahlen</option>
+                  <option value="time">Am Zeitkonto gutschreiben</option>
+                </select>
+              </Field>
+            )}
             <div className="space-y-2 text-sm pt-6">
               <label className="flex items-center gap-2">
                 <input type="checkbox" checked={emp.gleitzeit} onChange={(e) => setEmp({ gleitzeit: e.target.checked })} /> Gleitzeitvereinbarung (§ 4b AZG, Normalarbeitszeit bis 10 h)
               </label>
               <label className="flex items-center gap-2">
-                <input type="checkbox" checked={emp.allIn} onChange={(e) => setEmp({ allIn: e.target.checked })} /> All-in / Überstundenpauschale (ÜSt werden ausgewiesen, als abgegolten markiert)
+                <input type="checkbox" checked={emp.allIn} onChange={(e) => setEmp({ allIn: e.target.checked })} /> All-in / Überstundenpauschale (ÜSt werden ausgewiesen, aber nicht zur Auszahlung gemeldet)
               </label>
               <label className="flex items-center gap-2">
                 <input type="checkbox" checked={!!emp.teleworkAgreement} onChange={(e) => setEmp({ teleworkAgreement: e.target.checked })} /> Schriftliche Telearbeitsvereinbarung liegt vor (§ 2h AVRAG)
@@ -150,22 +369,49 @@ export function EmployeeForm({ initial, managers, isOwner, selfId }: { initial: 
         </section>
       )}
 
-      {!v.id && (
+      {asksFrom && (
+        <fieldset className="card p-4 sm:p-5 text-sm" aria-labelledby="contract-from" data-testid="contract-from">
+          <h2 id="contract-from" className="font-semibold mb-1">Ab wann gilt der neue Vertrag?</h2>
+          <p className="text-muted mb-2">
+            Bisher: {describeContract(saved, emp)}. Neu: {describeContract(typed, saved)}.
+          </p>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <label className="flex items-center gap-2 min-h-[2.75rem]">
+              <input id="e-from-day" type="radio" name="valid" checked={mode === 'from'} onChange={() => setValid({ ...valid, mode: 'from' })} /> Ab diesem Tag, vorher bleibt alles wie bisher:
+            </label>
+            <input id="e-from" type="date" aria-label="Neuer Vertrag gilt ab" className="input !w-auto" value={valid.date} onChange={(e) => setValid({ mode: 'from', date: e.target.value })} />
+          </div>
+          {replaced.length > 0 && <p className="text-amber-800">Dadurch entfällt der bisherige Vertrag ab {replaced.map((d) => fmtDate(d)).join(' und ab ')}.</p>}
+          <label className="flex items-center gap-2 min-h-[2.75rem]">
+            <input type="radio" name="valid" checked={mode === 'always'} onChange={() => setValid({ mode: 'always', date: '' })} />{' '}
+            {begins >= today ? `Von Beginn an: Das Zeitkonto startet erst am ${fmtDate(begins)}` : `Korrektur: Die bisherige Angabe war falsch${since ? `, auch für die Zeit seit ${fmtDate(since)}` : ' (gilt auch rückwirkend)'}`}
+          </label>
+          {(emp.workDays.length !== saved.workDays.length || emp.vacationDaysPerYear !== saved.vacationDaysPerYear) && (
+            <p className="mt-1 text-amber-800">
+              {emp.workDays.length !== saved.workDays.length && 'Die Zahl der Arbeitstage ändert sich, bitte prüfe auch den Urlaubsanspruch. '}
+              Für das Urlaubskonto zählt der Vertrag am 1. Jänner. Bei einem Wechsel während des Jahres trage den Unterschied im Urlaubskonto der Person als Korrektur ein.
+            </p>
+          )}
+          <p className="mt-1 text-muted">Freigegebene Monate ändern sich in keinem Fall.</p>
+        </fieldset>
+      )}
+
+      {!v.id && !!v.email.trim() && (
         <div className="space-y-1 text-sm">
-          <label className="flex items-start gap-2">
+          {asks && <label className="flex items-start gap-2">
             <input type="checkbox" className="mt-1" checked={sendOnboarding} onChange={(e) => setSendOnboarding(e.target.checked)} />
             <span>
               <strong>Onboarding-Fragebogen senden</strong> (empfohlen): Die Person ergänzt Stammdaten für ÖGK-Anmeldung und Lohnverrechnung selbst – per Foto von Ausweis/e-card/Meldezettel, Spracheingabe, Dokumenten-Upload. Nach dem Absenden erhält sie automatisch ihren Zugang zur Zeiterfassung.
             </span>
-          </label>
-          {!sendOnboarding && (
+          </label>}
+          {!(asks && sendOnboarding) && (
             <label className="flex items-center gap-2">
-              <input type="checkbox" checked={sendInvite} onChange={(e) => setSendInvite(e.target.checked)} /> Nur Einladungs-E-Mail mit Login-Anleitung senden
+              <input type="checkbox" checked={sendInvite} onChange={(e) => setSendInvite(e.target.checked)} /> {asks ? 'Nur Einladungs-E-Mail' : 'Einladung per E-Mail'} mit Login-Anleitung senden
             </label>
           )}
         </div>
       )}
-      {msg && <p className={`text-sm ${msg.ok ? 'text-emerald-700' : 'text-red-700'}`}>{msg.text}</p>}
+      {msg && <p data-testid="form-message" role={msg.ok ? 'status' : 'alert'} className={`text-sm ${msg.ok ? 'text-emerald-700' : 'text-red-700'}`}>{msg.text}</p>}
       <button className="btn-primary" disabled={busy}>
         {busy ? <Spinner /> : v.id ? 'Speichern' : 'Anlegen'}
       </button>

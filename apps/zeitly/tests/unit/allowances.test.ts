@@ -1,0 +1,71 @@
+import { describe, expect, it } from 'vitest';
+import { allowanceSchema, allowancesIn, allowancesOf, countAllowance, describeAllowance, withAllowance, type Allowance } from '@/domain/allowances';
+import { DEFAULT_PLACES, type Places } from '@/domain/places';
+
+const rule = (more: Partial<Allowance> = {}): Allowance => ({ id: '11111111-1111-4111-8111-111111111111', from: '2026-01', label: 'Außendienst', code: '', kind: 'place', place: 'field', minMinutes: 0, days: 'all', unit: 'st', amount: null, departmentId: null, ...more });
+type Day = Parameters<typeof countAllowance>[1][number];
+const day = (weekday: number, more: Partial<Day> = {}): Day => ({ date: `2026-03-0${weekday + 1}`, weekday, holidayFactor: 0, workedMinutes: 0, oncallMinutes: 0, nightMinutes: 0, locations: {}, entries: [], ...more });
+const at = (place: Day['locations'], workedMinutes = Object.values(place).reduce<number>((a, b) => a + (b ?? 0), 0)) => ({ locations: place, workedMinutes });
+const count = (r: Partial<Allowance>, days: Day[], places: Places = DEFAULT_PLACES) => countAllowance(rule(r), days, places);
+
+describe('allowances that follow from the records', () => {
+  it('days at a place, also under its earlier name, from so many hours on', () => {
+    const days = [day(1, at({ field: 120, office: 360 })), day(2, at({ field: 480 })), day(3, at({ office: 480 }))];
+    expect(count({}, days)).toEqual({ days: 2, qty: 2 });
+    expect(count({ minMinutes: 180 }, days)).toEqual({ days: 1, qty: 1 });
+    const places: Places = { list: ['site:Filiale Graz', 'office'], standard: 'office', former: [['site:Graz', 'site:Filiale Graz']] };
+    const moved = [day(1, at({ 'site:Graz': 60 })), day(2, at({ 'site:Filiale Graz': 60 })), day(3, at({ 'site:Linz': 60 }))];
+    expect(count({ place: 'site:Filiale Graz' }, moved, places).days).toBe(2);
+    // chosen before the place was renamed
+    expect(count({ place: 'site:Graz' }, moved, places).days).toBe(2);
+    expect(count({ place: 'site:Linz' }, moved, places).days).toBe(1);
+    // the break that is taken off by itself
+    expect(count({ unit: 'h' }, [day(1, at({ field: 510 }, 480))])).toEqual({ days: 1, qty: 8 });
+  });
+  it('days, hours or an amount for each day', () => {
+    const days = [day(1, { nightMinutes: 100 }), day(2, { nightMinutes: 150 }), day(3)];
+    const night = { kind: 'night', place: null } as const;
+    expect(count({ ...night, unit: 'h' }, days)).toEqual({ days: 2, qty: 4.17 });
+    expect(count({ ...night, unit: 'eur', amount: 12.35 }, days)).toEqual({ days: 2, qty: 24.7 });
+    expect(count({ ...night, unit: 'd' }, [])).toEqual({ days: 0, qty: 0 });
+  });
+  it('a holiday counts with the weekend', () => {
+    const days = [1, 2, 6, 7].map((w) => day(w, { oncallMinutes: 900, holidayFactor: w === 2 ? 1 : w === 1 ? 0.5 : 0 }));
+    expect((['all', 'workdays', 'off'] as const).map((d) => count({ kind: 'oncall', place: null, days: d }, days).days)).toEqual([4, 1, 3]);
+    expect(count({ kind: 'work', place: null }, days).days).toBe(0);
+  });
+  it('a place, an amount: only where they belong, and broken settings are none', () => {
+    const ok = (r: Partial<Allowance>) => allowanceSchema.safeParse(rule(r)).success;
+    expect([ok({}), ok({ place: null }), ok({ kind: 'work' }), ok({ unit: 'eur' }), ok({ amount: 5 }), ok({ unit: 'eur', amount: 5 })]).toEqual([true, false, false, false, false, true]);
+    expect(allowancesOf({ allowances: [{ label: 'x' }] })).toEqual([]);
+    expect(allowancesOf({ allowances: [rule()] })).toEqual([rule()]);
+  });
+  it('a night in two parts counts for the day it began', () => {
+    // Monday 2 to Wednesday 4 March 2026, times in UTC, one hour behind
+    const part = (type: string, from: string, to: string) => ({ type, startAt: `2026-03-${from}:00.000Z`, endAt: `2026-03-${to}:00.000Z` }) as never;
+    const duty = (...days: Array<[number, unknown[]]>) => count({ kind: 'oncall', place: null }, days.map(([w, entries]) => day(w, { oncallMinutes: 400, entries: entries as never }))).days;
+    const evening = part('oncall', '02T16:00', '02T22:59');
+    expect(duty([1, [evening]], [2, [part('oncall', '02T23:00', '03T07:00')]])).toBe(1);
+    // the same evening again, and a duty that begins when a whole night ends
+    expect(duty([1, [evening]], [2, [part('oncall', '02T23:00', '03T07:00'), part('oncall', '03T16:00', '03T22:59')]])).toBe(2);
+    expect(duty([1, [part('oncall', '02T16:00', '03T07:00')]], [2, [part('oncall', '03T07:00', '03T15:00')]])).toBe(2);
+    // called out at one, on call again from two
+    expect(duty([1, [part('oncall', '02T16:00', '03T00:00')]], [2, [part('work', '03T00:00', '03T01:00'), part('oncall', '03T01:00', '03T07:00')]])).toBe(1);
+    expect(duty([1, [part('oncall', '02T16:00', '03T00:00')]], [2, [part('oncall', '03T01:00', '03T07:00')]])).toBe(2);
+    const night = [day(1, { nightMinutes: 120, entries: [part('work', '02T21:00', '02T23:00')] }), day(2, { nightMinutes: 300, entries: [part('work', '02T23:00', '03T04:00')] })];
+    expect(count({ kind: 'night', place: null, unit: 'h' }, night)).toEqual({ days: 1, qty: 7 });
+  });
+  it('a change applies from its month on', () => {
+    const other = rule({ id: '22222222-2222-4222-8222-222222222222', from: '2026-03' });
+    const all = withAllowance([rule(), other], rule({ from: '2026-04', label: 'Montage' }));
+    expect(['2025-12', '2026-01', '2026-03', '2026-04'].map((m) => allowancesIn(all, m).map((r) => r.label))).toEqual([[], ['Außendienst'], ['Außendienst', 'Außendienst'], ['Montage', 'Außendienst']]);
+    expect(allowancesIn(all).map((r) => r.label)).toEqual(['Montage', 'Außendienst']);
+    // set for an earlier month it replaces what was planned after it
+    expect(withAllowance(all, rule({ from: '2026-02', label: 'Neu' })).filter((r) => r.id === rule().id).map((r) => r.label)).toEqual(['Außendienst', 'Neu']);
+    expect(allowancesOf({ allowances: [rule(), rule()] })).toEqual([]);
+  });
+  it('is said in one line', () => {
+    expect(describeAllowance(rule({ minMinutes: 180, days: 'off', unit: 'eur', amount: 12.5, departmentId: rule().id }), 'Montage')).toBe('je Tag am Ort „Außendienst“ ab 3 h, nur Sa, So und Feiertage, nur Montage, 12,50 € je Tag');
+    expect(describeAllowance(rule({ kind: 'oncall', place: null }))).toBe('je Tag Rufbereitschaft, gemeldet wird die Zahl der Tage (Stück)');
+  });
+});

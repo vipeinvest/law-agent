@@ -5,27 +5,48 @@ import { ApiError } from './api';
 import { audit, type AuditActor } from './audit';
 import { hasRole, type Session } from './auth';
 import { orgRules, userEmployment, type OrgRow, type UserRow } from './org';
-import { getPeriod, getUser, insertEntry, isLockedStatus, listEntries, listOrgAbsences, listUsers, visibleUsers } from './repo';
-import { listShifts, type ShiftRow } from './repo-v2';
-import { assertPeriodEditable } from './entries';
+import { getTimer, insertEntry, isLockedStatus, listAbsences, listEntries, listOrgAbsences, listPeriodsBetween, listUsers, recordsTime, toAbsence, visibleUsers, type AbsenceRow, type EntryRow } from './repo';
+import { listPendingShifts, listPublishedShifts, listShifts, shiftVersion, type ShiftRow, type ShiftVersion } from './repo-v2';
+import { assertRangeEditable, editRanges, inTx, lockedError, lockedMonths, lockUsers, withUserLock } from './locks';
+import { orgPlaces, placeFor } from './places';
+import { assertCanManage, assertProject, plannedPeople } from './team';
 import { evaluatePeriod } from '@/domain/rules';
-import type { EntryLocation, TimeEntry, Violation } from '@/domain/types';
-import { addDays, isoWeekKey, localDateTimeToInstant, minutesBetween, toISODate, weekStart } from '@/domain/time';
-import { escapeHtml, layout, sendMail } from './mail';
+import { isYouth } from '@/domain/youth';
+import type { EntryLocation, OrgRules, TimeEntry, Violation } from '@/domain/types';
+import { holidayMap, yearsInRange } from '@/domain/holidays';
+import { addDays, isoWeekday, isoWeekKey, localDateTimeToInstant, minutesBetween, toISODate, weekStart } from '@/domain/time';
+import { hello, mailPerson } from './mail-person';
+import { trialOf } from './trial';
+import { listAvailability } from './availability';
+import { availabilityFor } from '@/domain/availability';
 import { env } from './env';
-import { ABSENCE_LABELS, fmtDate, LOCATION_LABELS, WEEKDAYS_SHORT } from './format';
+import { de, type Translate } from '@/i18n/core';
+import { ABSENCE_LABELS, availabilityText, fmtDate, lacksText, placeText, WEEKDAYS_SHORT } from './format';
+import { endUnqualifiedOffers, heldBy, listQualifications, lockQualifications, needsOf, needsSchema } from './qualifications';
+import { lacking } from '@/domain/qualifications';
+
+import { clockTime, isoDate } from '@/domain/fields';
+import { currentPlace, placeSchema } from '@/domain/places';
 
 export const shiftSchema = z.object({
   id: z.string().uuid().optional(),
   userId: z.string().uuid(),
-  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-  start: z.string().regex(/^\d{2}:\d{2}$/),
-  end: z.string().regex(/^\d{2}:\d{2}$/),
+  date: isoDate,
+  start: clockTime,
+  end: clockTime,
   breakMinutes: z.number().int().min(0).max(600).default(30),
-  location: z.enum(['office', 'remote', 'field']).default('office'),
+  location: placeSchema.default('office'),
   projectId: z.string().uuid().nullable().optional(),
   note: z.string().max(300).nullable().optional(),
+  /** Qualifications it takes; left out: as it was. */
+  needs: needsSchema.optional(),
+  /** More days on which a new shift is needed just the same. */
+  also: z.array(isoDate).max(31).optional(),
+  /** Second part of a new shift on the same day, after a longer pause. */
+  second: z.object({ start: clockTime, end: clockTime, breakMinutes: z.number().int().min(0).max(600).default(0) }).optional(),
 });
+/** All days a new shift is planned for. */
+export const daysOf = (input: Pick<ShiftInput, 'date' | 'also'>): string[] => Array.from(new Set([input.date, ...(input.also ?? [])])).sort();
 export type ShiftInput = z.infer<typeof shiftSchema>;
 
 export function shiftNetMinutes(s: Pick<ShiftRow, 'start_time' | 'end_time' | 'break_minutes'>): number {
@@ -36,70 +57,145 @@ export function shiftNetMinutes(s: Pick<ShiftRow, 'start_time' | 'end_time' | 'b
   return Math.max(0, gross - s.break_minutes);
 }
 
-/** Planned minutes per date for one employee (published shifts only). */
-export async function plannedMinutes(db: DbClient, orgId: string, userId: string, from: string, to: string): Promise<Record<string, number>> {
-  const shifts = await listShifts(db, orgId, from, to, userId);
-  const out: Record<string, number> = {};
-  for (const s of shifts) if (s.status === 'published') out[s.date] = (out[s.date] ?? 0) + shiftNetMinutes(s);
-  return out;
+type Part = { start: string; end: string; breakMinutes: number };
+/** The one or two parts of a shift, checked. */
+export function partsOf(input: Part & { id?: string; second?: Part }): Part[] {
+  const parts: Part[] = [{ start: input.start, end: input.end, breakMinutes: input.breakMinutes }, ...(!input.id && input.second ? [input.second] : [])];
+  if (parts.some((p) => p.start === p.end)) throw new ApiError(400, 'Beginn und Ende sind gleich.');
+  if (parts[1] && (parts[0].end < parts[0].start || parts[1].start <= parts[0].end)) throw new ApiError(400, 'Der zweite Teil muss am selben Tag nach dem Ende des ersten beginnen.');
+  if (parts.reduce((sum, p) => sum + shiftNetMinutes({ start_time: p.start, end_time: p.end, break_minutes: p.breakMinutes }), 0) > 720) throw new ApiError(400, 'Eine Schicht darf netto nicht länger als 12 Stunden sein (AZG § 9).');
+  return parts;
 }
 
 export async function upsertShift(db: DbClient, s: Session, actor: AuditActor, input: ShiftInput): Promise<ShiftRow> {
   if (!hasRole(s.user, 'manager')) throw new ApiError(403, 'Keine Berechtigung.');
-  const user = await getUser(db, s.org.id, input.userId);
-  if (!user) throw new ApiError(404, 'Mitarbeiter nicht gefunden.');
-  if (input.start === input.end) throw new ApiError(400, 'Beginn und Ende sind gleich.');
-  const net = shiftNetMinutes({ start_time: input.start, end_time: input.end, break_minutes: input.breakMinutes });
-  if (net > 720) throw new ApiError(400, 'Eine Schicht darf netto nicht länger als 12 Stunden sein (AZG § 9).');
+  await assertCanManage(db, s, input.userId);
+  const parts = partsOf(input);
+  await assertProject(db, s.org.id, input.projectId);
+  const target = { userId: input.userId, from: input.date, to: input.date };
   if (input.id) {
-    const { rows: before } = await db.query<ShiftRow>(`select * from zt_shifts where org_id = $1 and id = $2 and deleted_at is null`, [s.org.id, input.id]);
-    if (!before[0]) throw new ApiError(404, 'Schicht nicht gefunden.');
-    const { rows } = await db.query<ShiftRow>(`update zt_shifts set user_id = $3, date = $4, start_time = $5, end_time = $6, break_minutes = $7, location = $8, project_id = $9, note = $10, status = 'draft', updated_at = now() where org_id = $1 and id = $2 returning *`, [s.org.id, input.id, input.userId, input.date, input.start, input.end, input.breakMinutes, input.location, input.projectId ?? null, input.note ?? null]);
-    await audit(db, actor, s.org.id, 'shift.update', 'shift', input.id, before[0], rows[0]);
-    return rows[0];
+    const found = await getShift(db, s.org.id, input.id);
+    if (!found) throw new ApiError(404, 'Schicht nicht gefunden.');
+    await assertCanManage(db, s, found.user_id);
+    return inTx(db, async (c) => {
+      await lockUsers(c, [found.user_id, input.userId]);
+      const existing = await lockQualifications(c, s.org.id, input.needs ?? []);
+      const before = await currentShift(c, s.org.id, found);
+      if (!before) throw new ApiError(404, 'Schicht nicht gefunden.');
+      await assertRangeEditable(c, s, before.user_id, before.date, before.date, 'other');
+      await assertRangeEditable(c, s, target.userId, target.from, target.to, 'other');
+      const location = placeFor(s.org, input.location, before.location);
+      const known = knownVersion(before);
+      const next: ShiftVersion = { userId: input.userId, date: input.date, start: input.start, end: input.end, breakMinutes: input.breakMinutes, location, projectId: input.projectId ?? null, note: input.note || null };
+      // back to what employees know: nothing is left to publish
+      const unchanged = !!known && sameVersion(known, next);
+      const { rows } = await c.query<ShiftRow>(`update zt_shifts set user_id = $3, date = $4, start_time = $5, end_time = $6, break_minutes = $7, location = $8, project_id = $9, note = $10, status = $11, published = $12, needs = coalesce($13::uuid[], needs), removed = false, updated_at = now() where org_id = $1 and id = $2 returning *`, [s.org.id, input.id, next.userId, next.date, next.start, next.end, next.breakMinutes, next.location, next.projectId, next.note, unchanged ? 'published' : 'draft', unchanged || !known ? null : JSON.stringify(known), needsOf(input.needs, existing, before.needs)]);
+      if (input.needs) await endUnqualifiedOffers(c, before.id);
+      await audit(c, actor, s.org.id, 'shift.update', 'shift', before.id, before, rows[0]);
+      return rows[0];
+    });
   }
-  const { rows } = await db.query<ShiftRow>(`insert into zt_shifts (org_id, user_id, date, start_time, end_time, break_minutes, location, project_id, note, created_by) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) returning *`, [s.org.id, input.userId, input.date, input.start, input.end, input.breakMinutes, input.location, input.projectId ?? null, input.note ?? null, s.user.id]);
-  await audit(db, actor, s.org.id, 'shift.create', 'shift', rows[0].id, null, rows[0]);
-  return rows[0];
+  const location = placeFor(s.org, input.location);
+  const days = daysOf(input);
+  // all of the days or none
+  return editRanges(db, s, days.map((d) => ({ ...target, from: d, to: d })), async (c) => {
+    const created: ShiftRow[] = [];
+    const needs = needsOf(input.needs ?? [], await lockQualifications(c, s.org.id, input.needs ?? []));
+    for (const [date, part] of days.flatMap((d) => parts.map((p) => [d, p] as const))) {
+      const { rows } = await c.query<ShiftRow>(`insert into zt_shifts (org_id, user_id, date, start_time, end_time, break_minutes, location, project_id, note, created_by, needs) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) returning *`, [s.org.id, input.userId, date, part.start, part.end, part.breakMinutes, location, input.projectId ?? null, input.note || null, s.user.id, needs]);
+      await audit(c, actor, s.org.id, 'shift.create', 'shift', rows[0].id, null, rows[0]);
+      created.push(rows[0]);
+    }
+    return created[0];
+  }, 'other');
 }
 
-export async function deleteShift(db: DbClient, s: Session, actor: AuditActor, id: string): Promise<void> {
-  if (!hasRole(s.user, 'manager')) throw new ApiError(403, 'Keine Berechtigung.');
-  const { rows } = await db.query<ShiftRow>(`update zt_shifts set deleted_at = now(), updated_at = now() where org_id = $1 and id = $2 and deleted_at is null returning *`, [s.org.id, id]);
-  if (rows[0]) await audit(db, actor, s.org.id, 'shift.delete', 'shift', id, rows[0], null);
+/** What the employee knows about the shift; null when it was never published. */
+export const knownVersion = (x: ShiftRow): ShiftVersion | null => (x.status === 'published' ? shiftVersion(x) : x.published);
+export const ahead = (sh: ShiftRow, org: OrgRow) => !sh.removed && !sh.adopted_entry_id && new Date(shiftTimes(sh, org.time_zone).startAt).getTime() > Date.now();
+/** What the person knows is what is planned. */
+export const settled = (sh: ShiftRow) => sh.status === 'published' && !sh.pending;
+export const sameVersion = (a: ShiftVersion, b: ShiftVersion) => (Object.keys(b) as Array<keyof ShiftVersion>).every((k) => (a[k] || null) === (b[k] || null));
+
+export async function getShift(db: DbClient, orgId: string, id: string): Promise<ShiftRow | null> {
+  const { rows } = await db.query<ShiftRow>(`select * from zt_shifts where org_id = $1 and id = $2 and user_id is not null and deleted_at is null`, [orgId, id]);
+  return rows[0] ?? null;
 }
 
-/** Copy all shifts of the source week to the target week (drafts). */
-export async function copyWeek(db: DbClient, s: Session, actor: AuditActor, fromMonday: string, toMonday: string, userIds?: string[]): Promise<number> {
-  if (!hasRole(s.user, 'manager')) throw new ApiError(403, 'Keine Berechtigung.');
-  const src = await listShifts(db, s.org.id, fromMonday, addDays(fromMonday, 6));
-  const existing = await listShifts(db, s.org.id, toMonday, addDays(toMonday, 6));
-  const offset = Math.round((new Date(toMonday).getTime() - new Date(fromMonday).getTime()) / 86400000);
-  let n = 0;
-  for (const sh of src) {
-    if (userIds && !userIds.includes(sh.user_id)) continue;
-    const date = addDays(sh.date, offset);
-    if (existing.some((e) => e.user_id === sh.user_id && e.date === date && e.start_time === sh.start_time)) continue;
-    await db.query(`insert into zt_shifts (org_id, user_id, date, start_time, end_time, break_minutes, location, project_id, note, created_by) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`, [s.org.id, sh.user_id, date, sh.start_time, sh.end_time, sh.break_minutes, sh.location, sh.project_id, sh.note, s.user.id]);
-    n++;
-  }
-  await audit(db, actor, s.org.id, 'shift.copy_week', 'shift', null, null, { fromMonday, toMonday, copied: n });
-  return n;
+/** The shift as it is now that its person is locked; refused when it went to somebody else in the meantime. */
+export async function currentShift(c: DbClient, orgId: string, found: ShiftRow): Promise<ShiftRow | null> {
+  const now = await getShift(c, orgId, found.id);
+  if (now && now.user_id !== found.user_id) throw new ApiError(409, 'Die Schicht wurde gerade geändert. Bitte neu laden.');
+  return now;
 }
+
+/** A shift that employees know stays in their plan until the next publication tells them (`pending`). */
+export async function deleteShift(db: DbClient, s: Session, actor: AuditActor, id: string): Promise<{ pending: boolean }> {
+  if (!hasRole(s.user, 'manager')) throw new ApiError(403, 'Keine Berechtigung.');
+  const found = await getShift(db, s.org.id, id);
+  if (!found) return { pending: false };
+  await assertCanManage(db, s, found.user_id);
+  return withUserLock(db, found.user_id, async (c) => {
+    const before = await currentShift(c, s.org.id, found);
+    if (!before) return { pending: false };
+    await assertRangeEditable(c, s, before.user_id, before.date, before.date, 'other');
+    const known = knownVersion(before);
+    if (known) await c.query(`update zt_shifts set status = 'draft', removed = true, published = $3, updated_at = now() where org_id = $1 and id = $2`, [s.org.id, id, JSON.stringify(known)]);
+    else await c.query(`update zt_shifts set deleted_at = now(), updated_at = now() where org_id = $1 and id = $2`, [s.org.id, id]);
+    await audit(c, actor, s.org.id, 'shift.delete', 'shift', id, before, null);
+    return { pending: !!known };
+  });
+}
+
+/**
+ * Whole-week actions touch many people: shifts in closed months are left out and counted, the rest goes ahead.
+ * When nothing else is left the action is refused like any other change to a closed month, unless `orNone` says that
+ * there is more to do.
+ */
+export async function splitByLock<T extends { user_id: string; date: string }>(c: DbClient, s: Session, items: T[], places: (x: T) => Array<{ user_id: string; date: string }> = (x) => [x], orNone = false): Promise<{ open: T[]; locked: number }> {
+  await lockUsers(c, items.flatMap(places).map((x) => x.user_id));
+  const open: T[] = [];
+  const closed = new Map<string, Awaited<ReturnType<typeof lockedMonths>>>();
+  let locked = 0;
+  for (const x of items) {
+    let shut = false;
+    for (const p of places(x)) {
+      const key = `${p.user_id}:${p.date.slice(0, 7)}`;
+      if (!closed.has(key)) closed.set(key, await lockedMonths(c, s, p.user_id, p.date, p.date));
+      shut ||= !!closed.get(key)?.length;
+    }
+    if (shut) locked++;
+    else open.push(x);
+  }
+  if (locked && !open.length && !orNone) {
+    const rows = Array.from(closed.values()).flat();
+    throw lockedError(s, rows.filter((r, i) => rows.findIndex((o) => o.year === r.year && o.month === r.month) === i), 'other');
+  }
+  return { open, locked };
+}
+
+export const ofPeople = <T extends { user_id: string }>(rows: T[], people: UserRow[]): T[] => rows.filter((r) => people.some((u) => u.id === r.user_id));
 
 export interface PublishCheck {
   userId: string;
   userName: string;
   violations: Violation[];
+  /** under 18: fewer findings with the rule for hotels and restaurants */
+  hospitality?: true;
 }
 
-/** AZG pre-check of the planned week (treats shifts as if worked; includes real entries of surrounding days). */
-export async function checkWeek(db: DbClient, org: OrgRow, monday: string, userIds?: string[]): Promise<PublishCheck[]> {
+/** AZG pre-check of the planned week for the own people (treats shifts as if worked). */
+export async function checkWeek(db: DbClient, s: Session, monday: string): Promise<PublishCheck[]> {
+  const { org } = s;
   const rules = orgRules(org);
   const sunday = addDays(monday, 6);
-  const shifts = await listShifts(db, org.id, addDays(monday, -7), addDays(sunday, 7));
-  const users = (await listUsers(db, org.id)).filter((u) => !userIds || userIds.includes(u.id));
+  // three weeks before: a rest across Sunday may already belong to an earlier week
+  const shifts = await listShifts(db, org.id, addDays(monday, -21), addDays(sunday, 7));
+  const users = await plannedPeople(db, s);
   const approvedAbsences = await listOrgAbsences(db, org.id, monday, sunday, 'approved');
+  const wishes = await listAvailability(db, org.id, users.map((u) => u.id), monday, addDays(sunday, 1));
+  const qualifications = await listQualifications(db, org.id);
+  const held = qualifications.length ? await heldBy(db, org.id, users.map((u) => u.id)) : {};
   const out: PublishCheck[] = [];
   for (const u of users) {
     const mine = shifts.filter((x) => x.user_id === u.id);
@@ -111,93 +207,243 @@ export async function checkWeek(db: DbClient, org: OrgRow, monday: string, userI
       return { id: `plan-${x.id}`, userId: u.id, date: x.date, startAt, endAt, breakMinutes: x.break_minutes, durationMinutes: null, type: 'work', location: x.location, projectId: x.project_id, note: null, source: 'plan', status: 'open' };
     });
     const months = new Set([monday.slice(0, 7), sunday.slice(0, 7)]);
+    const employment = userEmployment(u, rules);
+    // under 18 the days at vocational school count for the week
+    const school = isYouth(employment, monday) ? approvedAbsences.filter((a) => a.user_id === u.id && a.type === 'training').map(toAbsence) : [];
     const violations: Violation[] = [];
+    const evaluate = (ym: string, by: OrgRules) => evaluatePeriod({ userId: u.id, year: Number(ym.slice(0, 4)), month: Number(ym.slice(5, 7)), rules: by, employment, entries: synthetic, absences: school, balanceStartMinutes: 0, now: '2100-01-01T00:00:00Z' });
+    const youth = (list: Violation[]) => list.filter((v) => v.code.startsWith('YOUTH_') && v.date >= monday && v.date <= sunday).length;
+    let hospitality = false;
     for (const ym of months) {
-      const r = evaluatePeriod({ userId: u.id, year: Number(ym.slice(0, 4)), month: Number(ym.slice(5, 7)), rules, employment: userEmployment(u, rules), entries: synthetic, absences: [], balanceStartMinutes: 0, now: '2100-01-01T00:00:00Z' });
-      for (const v of r.violations) if (v.date >= monday && v.date <= sunday && v.severity !== 'info' && v.code !== 'ENTRY_OPEN') violations.push(v);
+      const r = evaluate(ym, rules);
+      if (!rules.youthHospitality && youth(r.violations)) hospitality ||= youth(evaluate(ym, { ...rules, youthHospitality: true }).violations) < youth(r.violations);
+      for (const v of r.violations) if (v.date >= monday && v.date <= sunday && v.severity !== 'info' && !['ENTRY_OPEN', 'ENTRY_ON_ABSENCE_DAY', 'FLEX_CORE'].includes(v.code)) violations.push(v); // whoever plans a shift decides when it is
     }
     for (const x of mine) {
       if (x.date < monday || x.date > sunday) continue;
       const a = approvedAbsences.find((ab) => ab.user_id === u.id && ab.date_from <= x.date && ab.date_to >= x.date);
       if (a) violations.push({ code: 'PLAN_ON_ABSENCE', severity: 'warn', date: x.date, message: `Schicht ${x.start_time}–${x.end_time} geplant trotz genehmigter Abwesenheit (${ABSENCE_LABELS[a.type] ?? a.type}${a.half_day ? ', halber Tag' : ''}).`, legalRef: 'Dienstplan' });
+      // only while the shift can still be planned differently without a change for the person
+      const [cannot] = x.status === 'draft' ? availabilityFor(wishes[u.id] ?? [], { date: x.date, start: x.start_time, end: x.end_time }).no : [];
+      if (cannot) violations.push({ code: 'PLAN_ON_WISH', severity: 'warn', date: x.date, message: `Schicht ${x.start_time}–${x.end_time} geplant, obwohl die Person nicht kann (${availabilityText(cannot)}).`, legalRef: 'Verfügbarkeit' });
+      const lacks = lacking(qualifications, held, u.id, x.needs, x.date);
+      if (lacks.length) violations.push({ code: 'PLAN_UNQUALIFIED', severity: 'warn', date: x.date, message: `Schicht ${x.start_time}–${x.end_time} geplant, aber ${lacksText(lacks)}.`, legalRef: 'Qualifikation' });
     }
+    // what is about one shift is said for each of the day
+    const key = (v: Violation) => v.code + v.date + (v.code.startsWith('PLAN_') ? v.message : '');
     const seen = new Set<string>();
-    out.push({ userId: u.id, userName: u.name, violations: violations.filter((v) => !seen.has(v.code + v.date) && seen.add(v.code + v.date)) });
+    out.push({ userId: u.id, userName: u.name, violations: violations.filter((v) => !seen.has(key(v)) && seen.add(key(v))), ...(hospitality && { hospitality }) });
   }
   return out;
 }
 
-export async function publishWeek(db: DbClient, s: Session, actor: AuditActor, monday: string, opts: { force?: boolean; notify?: boolean } = {}): Promise<{ published: number; checks: PublishCheck[] }> {
+/** Wishes and questions about these shifts end where the shift is gone, has another person or another time, so that none comes back later. */
+async function closeStale(c: DbClient, orgId: string, ids: string[]): Promise<void> {
+  const changed = (who: string) => `x.org_id = $1 and x.shift_id = any($2::uuid[]) and x.status = 'open' and sh.id = x.shift_id and (sh.deleted_at is not null or sh.user_id::text is distinct from ${who} or sh.date::text <> x.offered->>'date' or sh.start_time <> x.offered->>'start' or sh.end_time <> x.offered->>'end')`;
+  await c.query(`update zt_shift_handovers x set status = case when sh.deleted_at is null and sh.user_id <> x.user_id then 'done' else 'withdrawn' end, answered_at = now() from zt_shifts sh where ${changed('x.user_id::text')}`, [orgId, ids]);
+  await c.query(`update zt_shift_offers x set status = 'withdrawn', answered_at = now() from zt_shifts sh where ${changed(`x.offered->>'userId'`)}`, [orgId, ids]);
+}
+
+export interface PublishResult {
+  published: number;
+  /** Shifts that ended with this publication. */
+  removed: number;
+  locked: number;
+  /** Left out: shifts handed over between teams, which only an admin can publish. */
+  foreign: number;
+  /** People whose plan changed but whose mail could not be sent. */
+  notSent: string[];
+  /** Affected people without an e-mail address. */
+  noAddress?: string[];
+  /** Nothing was published because of the findings in `checks`; `force` publishes all the same. */
+  stopped: boolean;
+  checks: PublishCheck[];
+}
+
+/** Makes the week known to the employees. Everybody whose plan changed gets a mail that says what is new and what is gone. */
+export async function publishWeek(db: DbClient, s: Session, actor: AuditActor, monday: string, opts: { force?: boolean; notify?: boolean } = {}): Promise<PublishResult> {
   if (!hasRole(s.user, 'manager')) throw new ApiError(403, 'Keine Berechtigung.');
   const sunday = addDays(monday, 6);
-  const checks = await checkWeek(db, s.org, monday);
-  const hasErrors = checks.some((c) => c.violations.some((v) => v.severity === 'error'));
-  if (hasErrors && !opts.force) return { published: 0, checks };
-  const { rows } = await db.query<{ id: string; user_id: string }>(`update zt_shifts set status = 'published', updated_at = now() where org_id = $1 and deleted_at is null and status = 'draft' and date between $2 and $3 returning id, user_id`, [s.org.id, monday, sunday]);
-  await audit(db, actor, s.org.id, 'shift.publish', 'shift', null, null, { monday, published: rows.length, forced: hasErrors });
-  if (opts.notify !== false && rows.length) {
-    const shifts = await listShifts(db, s.org.id, monday, sunday);
-    const users = await listUsers(db, s.org.id);
-    const byUser = new Map<string, ShiftRow[]>();
-    for (const sh of shifts) if (sh.status === 'published') byUser.set(sh.user_id, [...(byUser.get(sh.user_id) ?? []), sh]);
-    const appName = (s.org.theme as { appName?: string })?.appName || s.org.name;
-    for (const [uid, list] of byUser) {
-      const u = users.find((x) => x.id === uid);
-      if (!u) continue;
-      const lines = list.map((x) => `${WEEKDAYS_SHORT[new Date(x.date + 'T00:00:00Z').getUTCDay() === 0 ? 6 : new Date(x.date + 'T00:00:00Z').getUTCDay() - 1]} ${fmtDate(x.date, { year: false })}  ${x.start_time}–${x.end_time}  Pause ${x.break_minutes} min  ${LOCATION_LABELS[x.location]}${x.note ? '  · ' + x.note : ''}`);
-      const text = `Hallo ${u.name.split(' ')[0]},\n\ndein Dienstplan für ${isoWeekKey(monday).replace('-W', ' KW ')} (${fmtDate(monday)}–${fmtDate(sunday)}):\n\n${lines.join('\n')}\n\nIn ${appName} kannst du geplante Tage mit einem Tipp als gearbeitet übernehmen, wenn alles wie geplant war – Abweichungen bitte stempeln oder nachtragen.\n${env.appUrl}/app/woche?d=${monday}`;
-      await sendMail({ to: u.email, subject: `Dienstplan ${isoWeekKey(monday).replace('-W', ' KW ')} – ${s.org.name}`, text, html: layout('Dein Dienstplan', `<pre style="white-space:pre-wrap;font:inherit">${escapeHtml(text)}</pre>`, { name: appName, color: (s.org.theme as { primary?: string })?.primary }), template: 'roster_published', orgId: s.org.id });
+  const team = await plannedPeople(db, s);
+  const mine = new Set(team.map((u) => u.id));
+  // a shift can also be taken from somebody who has left or records no time any more
+  const givers = new Set((await visibleUsers(db, s.user, { includeInactive: true })).map((u) => u.id));
+  const places = (x: ShiftRow) => [...(x.removed ? [] : [{ user_id: x.user_id, date: x.date }]), ...(x.published ? [{ user_id: x.published.userId, date: x.published.date }] : [])];
+  const result = await inTx(db, async (c) => {
+    // what is checked is what gets published: from here on nobody changes a shift of these people
+    await lockUsers(c, [...Array.from(mine), ...(await listPendingShifts(c, s.org.id, monday, sunday)).flatMap(places).map((p) => p.user_id)]);
+    const waiting = (await listPendingShifts(c, s.org.id, monday, sunday)).filter((x) => places(x).some((p) => mine.has(p.user_id)));
+    const pending = waiting.filter((x) => (x.removed || mine.has(x.user_id)) && (!x.published || givers.has(x.published.userId)));
+    const foreign = waiting.length - pending.length;
+    const checks = await checkWeek(c, s, monday);
+    // a shift can move to another week, where only its person has to be looked at
+    const moved = pending.filter((x) => !x.removed && (x.date < monday || x.date > sunday));
+    for (const week of Array.from(new Set(moved.map((x) => weekStart(x.date)))).sort()) {
+      for (const found of await checkWeek(c, s, week)) {
+        if (!found.violations.length || !moved.some((x) => x.user_id === found.userId && weekStart(x.date) === week)) continue;
+        const same = checks.find((k) => k.userId === found.userId);
+        if (same) {
+          same.violations.push(...found.violations);
+          if (found.hospitality) same.hospitality = true;
+        }
+        else checks.push(found);
+      }
     }
-  }
-  return { published: rows.length, checks };
+    const findings = checks.some((k) => k.violations.length);
+    if (findings && !opts.force) return { published: 0, removed: 0, locked: 0, foreign, stopped: true, checks, before: [], after: [] };
+    const { open, locked } = await splitByLock(c, s, pending, places);
+    const dates = [monday, sunday, ...open.flatMap(places).map((p) => p.date)].sort();
+    const range = [dates[0], dates[dates.length - 1]] as const;
+    const before = await listPublishedShifts(c, s.org.id, ...range);
+    const ids = open.map((x) => x.id);
+    const { rows: gone } = await c.query(`update zt_shifts set deleted_at = now(), updated_at = now() where org_id = $1 and deleted_at is null and removed and id = any($2::uuid[]) returning id`, [s.org.id, ids]);
+    // a booking belongs to the person and day it was made for; at its new place the shift is still to be worked
+    const { rows } = await c.query(
+      `update zt_shifts set status = 'published', published = null, updated_at = now(),
+         adopted_entry_id = case when published is null or (published->>'userId' = user_id::text and published->>'date' = date::text) then adopted_entry_id end
+       where org_id = $1 and deleted_at is null and not removed and status = 'draft' and id = any($2::uuid[]) returning id`,
+      [s.org.id, ids],
+    );
+    await closeStale(c, s.org.id, ids);
+    await audit(c, actor, s.org.id, 'shift.publish', 'shift', null, null, { monday, published: rows.length, removed: gone.length, locked, foreign, forced: findings });
+    return { published: rows.length, removed: gone.length, locked, foreign, stopped: false, checks, before, after: await listPublishedShifts(c, s.org.id, ...range) };
+  });
+  const { before, after, ...counts } = result;
+  const notSent: string[] = [];
+  const noAddress: string[] = [];
+  if (opts.notify !== false)
+    for (const u of team) {
+      const outcome = await mailPlan(db, s, u, monday, ofPeople(before, [u]), ofPeople(after, [u]));
+      if (outcome !== 'ok') (outcome === 'no_address' ? noAddress : notSent).push(u.name);
+    }
+  return { ...counts, notSent, noAddress };
+}
+
+export function shiftLine(x: ShiftRow, t: Translate = de): string {
+  return `${t(WEEKDAYS_SHORT[isoWeekday(x.date) - 1])} ${fmtDate(x.date, { year: false })}  ${x.start_time}–${x.end_time}  ${t('Pause {time}', { time: t('{n} min', { n: x.break_minutes }) })}  ${placeText(x.location, t)}${x.note ? '  · ' + x.note : ''}`;
+}
+
+/** `before`: the plan the person knew. No mail when nothing changed for them. */
+export async function mailPlan(db: DbClient, s: Session, u: UserRow, monday: string, before: ShiftRow[], shifts: ShiftRow[]): Promise<'ok' | 'failed' | 'no_address'> {
+  const lacking = (from: ShiftRow[], list: ShiftRow[]) => {
+    const lines = new Set(list.map((x) => shiftLine(x)));
+    return from.filter((x) => !lines.has(shiftLine(x)));
+  };
+  const [added, gone] = [lacking(shifts, before), lacking(before, shifts)];
+  if (!added.length && !gone.length) return 'ok';
+  if (!u.email) return 'no_address';
+  const sunday = addDays(monday, 6);
+  const week = shifts.filter((x) => x.date >= monday && x.date <= sunday);
+  const elsewhere = before.length ? [] : added.filter((x) => !week.includes(x));
+  const app = (s.org.theme as { appName?: string })?.appName || s.org.name;
+  const [year, n] = isoWeekKey(monday).split('-W');
+  const sent = await mailPerson(s.org, u, 'roster_published', (t) => {
+    const line = (x: ShiftRow) => shiftLine(x, t);
+    const span = { week: t('{year} KW {week}', { year, week: n }), from: fmtDate(monday), to: fmtDate(sunday) };
+    const parts = [hello(u.name, t)];
+    if (before.length) parts.push([t('dein Dienstplan wurde geändert:'), ...gone.map((x) => t('entfällt: {shift}', { shift: line(x) })), ...added.map((x) => t('neu: {shift}', { shift: line(x) }))].join('\n'));
+    if (elsewhere.length) parts.push([t('neu für dich geplant:'), ...elsewhere.map(line)].join('\n'));
+    if (week.length) parts.push(before.length ? t('Damit ist {week} ({from}–{to}) so geplant:', span) : t('dein Dienstplan für {week} ({from}–{to}):', span), week.map(line).join('\n'));
+    else if (before.length) parts.push(t('In {week} ({from}–{to}) ist für dich keine Schicht mehr geplant.', span));
+    if (shifts.length) parts.push(t('In {app} kannst du geplante Tage mit einem Tipp als gearbeitet übernehmen, wenn alles wie geplant war – Abweichungen bitte stempeln oder nachtragen.', { app }));
+    return {
+      subject: `${before.length ? t('Dienstplan {week} geändert', span) : t('Dienstplan {week}', span)} – ${s.org.name}`,
+      title: before.length ? t('Dein Dienstplan wurde geändert') : t('Dein Dienstplan'),
+      text: `${parts.join('\n\n')}\n${env.appUrl}/app/woche?d=${monday}`,
+    };
+  });
+  return sent.ok ? 'ok' : 'failed';
 }
 
 /** Employee (or manager for a team member): create time entries from published shifts of a day/range without entries. */
 export async function adoptPlan(db: DbClient, s: Session, actor: AuditActor, from: string, to: string, targetUserId?: string): Promise<{ created: number; skipped: number }> {
-  const userId = targetUserId && targetUserId !== s.user.id ? targetUserId : s.user.id;
-  if (userId !== s.user.id && !hasRole(s.user, 'manager')) throw new ApiError(403, 'Keine Berechtigung.');
+  const { id: userId } = await assertCanManage(db, s, targetUserId);
   const today = toISODate(new Date(), s.org.time_zone);
   if (to > today) to = today;
   if (from > to) return { created: 0, skipped: 0 };
-  const shifts = (await listShifts(db, s.org.id, from, to, userId)).filter((x) => x.status === 'published');
-  const entries = await listEntries(db, s.org.id, userId, from, to);
-  let created = 0;
-  let skipped = 0;
+  return withUserLock(db, userId, async (c) => {
+    const { due, skipped } = await dueShifts(c, s.org, userId, from, to);
+    // all or nothing: either every day of the range can still be booked or none is
+    for (const { sh } of due) await assertRangeEditable(c, s, userId, sh.date, sh.date);
+    for (const { sh, startAt, endAt } of due) {
+      const row = await insertEntry(c, s.org.id, userId, s.user.id, { date: sh.date, startAt, endAt, breakMinutes: sh.break_minutes, durationMinutes: null, type: 'work', location: currentPlace(orgPlaces(s.org), sh.location) ?? sh.location, projectId: sh.project_id, note: sh.note ? `Plan: ${sh.note}` : 'wie geplant', source: 'plan' });
+      await c.query(`update zt_shifts set adopted_entry_id = $2 where id = $1`, [sh.id, row.id]);
+      await audit(c, actor, s.org.id, 'plan.adopt', 'time_entry', row.id, null, { shiftId: sh.id, date: sh.date, minutes: minutesBetween(startAt, endAt) - sh.break_minutes });
+    }
+    return { created: due.length, skipped };
+  });
+}
+
+/** Days on which the plan does not count: `off` = approved for the whole day, `undecided` = half days and open requests. */
+async function daysWithoutPlan(db: DbClient, org: OrgRow, userId: string, from: string, to: string) {
+  const absences = (await listAbsences(db, org.id, userId, from, to)).filter((a) => a.status !== 'rejected');
+  const timer = await getTimer(db, userId);
+  const clockFrom = timer?.org_id === org.id ? toISODate(timer.started_at, org.time_zone) : null;
+  const on = (date: string, whole: boolean) => absences.some((a) => a.date_from <= date && a.date_to >= date && (a.status === 'approved' && !a.half_day) === whole);
+  return { off: (date: string) => on(date, true), undecided: (date: string) => on(date, false), clock: (date: string) => !!clockFrom && date >= clockFrom };
+}
+
+export function shiftTimes(sh: ShiftRow, timeZone: string): { startAt: string; endAt: string } {
+  const startAt = localDateTimeToInstant(sh.date, sh.start_time, timeZone);
+  const endAt = localDateTimeToInstant(sh.date, sh.end_time, timeZone);
+  return { startAt, endAt: endAt > startAt ? endAt : localDateTimeToInstant(addDays(sh.date, 1), sh.end_time, timeZone) };
+}
+
+type WorkTime = Pick<TimeEntry, 'date' | 'type' | 'startAt' | 'endAt'>;
+/** Whether the work of a shift is booked: any work on that day, or with two shifts a day a booking in its hours. */
+export function isBooked(sh: ShiftRow, shifts: ShiftRow[], entries: WorkTime[], timeZone: string): boolean {
+  const work = entries.filter((e) => e.date === sh.date && e.type === 'work');
+  if (!work.length || shifts.filter((x) => x.date === sh.date).length < 2 || work.some((e) => !e.startAt)) return work.length > 0;
+  const { startAt, endAt } = shiftTimes(sh, timeZone);
+  return work.some((e) => e.startAt! < endAt && (e.endAt ?? '9999') > startAt);
+}
+
+/**
+ * Published shifts that are over and can become bookings: not taken over before, not booked yet, not on a
+ * whole day off or a running clock. Without the person (`auto`) half days off, open requests and shifts that the
+ * manager is changing wait as well, and any booking by hand on that day keeps the plan out.
+ * Call it while the person is locked, so that nothing else books them in between.
+ */
+async function dueShifts(c: DbClient, org: OrgRow, userId: string, from: string, to: string, auto = false): Promise<{ due: Array<{ sh: ShiftRow; startAt: string; endAt: string }>; skipped: number }> {
+  const shifts = await listPublishedShifts(c, org.id, from, to, userId);
+  const entries = (await listEntries(c, org.id, userId, from, to)).map((e) => ({ id: e.id, date: e.date, type: e.type, startAt: e.start_at, endAt: e.end_at }));
+  const without = await daysWithoutPlan(c, org, userId, from, to);
+  const due: Array<{ sh: ShiftRow; startAt: string; endAt: string }> = [];
   for (const sh of shifts) {
-    if (entries.some((e) => e.date === sh.date && e.type === 'work')) {
-      skipped++;
-      continue;
-    }
-    await assertPeriodEditable(db, s, userId, sh.date);
-    const startAt = localDateTimeToInstant(sh.date, sh.start_time, s.org.time_zone);
-    let endAt = localDateTimeToInstant(sh.date, sh.end_time, s.org.time_zone);
-    if (endAt <= startAt) endAt = localDateTimeToInstant(addDays(sh.date, 1), sh.end_time, s.org.time_zone);
-    if (sh.date === today && new Date(endAt) > new Date()) {
-      skipped++;
-      continue; // shift not over yet
-    }
-    const row = await insertEntry(db, s.org.id, userId, s.user.id, { date: sh.date, startAt, endAt, breakMinutes: sh.break_minutes, durationMinutes: null, type: 'work', location: sh.location, projectId: sh.project_id, note: sh.note ? `Plan: ${sh.note}` : 'wie geplant', source: 'plan' });
-    await db.query(`update zt_shifts set adopted_entry_id = $2 where id = $1`, [sh.id, row.id]);
-    await audit(db, actor, s.org.id, 'plan.adopt', 'time_entry', row.id, null, { shiftId: sh.id, date: sh.date, minutes: minutesBetween(startAt, endAt) - sh.break_minutes });
-    created++;
+    const { startAt, endAt } = shiftTimes(sh, org.time_zone);
+    if (sh.adopted_entry_id || isBooked(sh, shifts, entries, org.time_zone)) continue;
+    if (auto && (sh.pending || entries.some((e) => e.date === sh.date && e.type === 'work' && !shifts.some((x) => x.adopted_entry_id === e.id)))) continue;
+    if (without.off(sh.date) || without.clock(sh.date) || (auto && without.undecided(sh.date))) continue;
+    if (new Date(endAt) > new Date()) continue; // not over yet, also a night shift of yesterday
+    due.push({ sh, startAt, endAt });
   }
-  return { created, skipped };
+  return { due, skipped: shifts.length - due.length };
 }
 
 /** Week view data for the planner. */
 export async function weekPlan(db: DbClient, s: Session, monday: string) {
-  const users = (await visibleUsers(db, s.user)).filter((u) => u.role !== 'payroll');
-  const shifts = await listShifts(db, s.org.id, monday, addDays(monday, 6));
-  const prevWeekCount = (await listShifts(db, s.org.id, addDays(monday, -7), addDays(monday, -1))).length;
+  const users = await plannedPeople(db, s);
+  const shifts = ofPeople(await listShifts(db, s.org.id, monday, addDays(monday, 6)), users);
+  const sunday = addDays(monday, 6);
   const ids = new Set(users.map((u) => u.id));
+  // what employees still see of shifts that were taken out or moved since
+  const outdated = (await listPendingShifts(db, s.org.id, monday, sunday)).flatMap((x) => {
+    const p = x.published;
+    if (!p || !ids.has(p.userId) || p.date < monday || p.date > sunday || (!x.removed && p.userId === x.user_id && p.date === x.date)) return [];
+    return [{ ...p, id: x.id, removed: x.removed, needs: x.needs }];
+  });
+  const prevWeekCount = ofPeople(await listShifts(db, s.org.id, addDays(monday, -7), addDays(monday, -1)), users).length;
   const absences = (await listOrgAbsences(db, s.org.id, monday, addDays(monday, 6))).filter((a) => ids.has(a.user_id) && a.status !== 'rejected');
-  return { users, shifts, absences, prevWeekCount, monday, days: Array.from({ length: 7 }, (_, i) => addDays(monday, i)) };
+  const availability = await listAvailability(db, s.org.id, Array.from(ids), monday, sunday);
+  const qualifications = await listQualifications(db, s.org.id);
+  const held = qualifications.length ? await heldBy(db, s.org.id, Array.from(ids)) : {};
+  return { qualifications, held, users, shifts, outdated, absences, availability, prevWeekCount, monday, days: Array.from({ length: 7 }, (_, i) => addDays(monday, i)) };
 }
 
 export { weekStart };
 export type { UserRow };
 
-/** Per-day plan view for the employee pages (which days are planned, adopted or still adoptable). */
+/** One published shift on the employee pages: planned, booked or still to be taken over. */
 export interface PlanDay {
   shiftId: string;
   start: string;
@@ -208,22 +454,40 @@ export interface PlanDay {
   adopted: boolean;
   /** shift is published, over, not yet adopted – the user may take it over with one tap */
   adoptable: boolean;
+  /** approved day off: the shift does not take place */
+  absent: boolean;
 }
 
-export async function planForDays(db: DbClient, org: OrgRow, userId: string, from: string, to: string, entries: Array<{ date: string; type: string }>): Promise<Record<string, PlanDay>> {
+/** The published shifts of each day in the order of the day; most days have one, split duties two. */
+export async function planForDays(db: DbClient, org: OrgRow, userId: string, from: string, to: string, entries: WorkTime[]): Promise<Record<string, PlanDay[]>> {
   const today = toISODate(new Date(), org.time_zone);
   const now = Date.now();
-  const shifts = (await listShifts(db, org.id, from, to, userId)).filter((x) => x.status === 'published');
-  const out: Record<string, PlanDay> = {};
+  const shifts = await listPublishedShifts(db, org.id, from, to, userId);
+  const without = await daysWithoutPlan(db, org, userId, from, to);
+  const out: Record<string, PlanDay[]> = {};
   for (const sh of shifts) {
-    const startAt = localDateTimeToInstant(sh.date, sh.start_time, org.time_zone);
-    let endAt = localDateTimeToInstant(sh.date, sh.end_time, org.time_zone);
-    if (endAt <= startAt) endAt = localDateTimeToInstant(addDays(sh.date, 1), sh.end_time, org.time_zone);
-    const hasWork = entries.some((e) => e.date === sh.date && e.type === 'work');
-    const adopted = !!sh.adopted_entry_id || hasWork;
-    out[sh.date] = { shiftId: sh.id, start: sh.start_time, end: sh.end_time, breakMinutes: sh.break_minutes, location: sh.location, note: sh.note, adopted, adoptable: !adopted && sh.date <= today && new Date(endAt).getTime() <= now };
+    const { endAt } = shiftTimes(sh, org.time_zone);
+    const adopted = !!sh.adopted_entry_id || isBooked(sh, shifts, entries, org.time_zone);
+    (out[sh.date] ??= []).push({ shiftId: sh.id, start: sh.start_time, end: sh.end_time, breakMinutes: sh.break_minutes, location: sh.location, note: sh.note, adopted, adoptable: !adopted && !without.off(sh.date) && !without.clock(sh.date) && sh.date <= today && new Date(endAt).getTime() <= now, absent: !adopted && without.off(sh.date) });
   }
   return out;
+}
+
+/**
+ * A whole day off was approved after the night run had booked the plan: these bookings go again and their shifts are
+ * open as before. Bookings a person made, confirmed or changed stay; the month check points them out.
+ * Call it while the person is locked and the days are known to be editable.
+ */
+export async function withdrawAutoBookings(c: DbClient, s: Session, actor: AuditActor, a: AbsenceRow): Promise<void> {
+  if (a.status !== 'approved' || a.half_day) return;
+  const { rows } = await c.query<EntryRow>(
+    `update zt_time_entries set deleted_at = now(), updated_at = now()
+     where org_id = $1 and user_id = $2 and date between $3 and $4 and deleted_at is null and source = 'plan' and created_by is null and updated_at = created_at returning *`,
+    [s.org.id, a.user_id, a.date_from, a.date_to],
+  );
+  if (!rows.length) return;
+  await c.query(`update zt_shifts set adopted_entry_id = null where org_id = $1 and adopted_entry_id = any($2::uuid[])`, [s.org.id, rows.map((r) => r.id)]);
+  for (const r of rows) await audit(c, actor, s.org.id, 'plan.auto_withdraw', 'time_entry', r.id, r, { date: r.date, absenceId: a.id });
 }
 
 /**
@@ -236,27 +500,38 @@ export async function autoAdoptPlans(db: DbClient): Promise<{ created: number }>
   const { rows: orgs } = await db.query<OrgRow>(`select * from zt_orgs where deleted_at is null`);
   let created = 0;
   for (const org of orgs) {
-    const today = toISODate(new Date(), org.time_zone);
-    const from = addDays(today, -7);
-    const to = addDays(today, -1);
-    const users = (await listUsers(db, org.id)).filter((u) => (u.employment as { autoAdoptPlan?: boolean } | null)?.autoAdoptPlan);
-    for (const u of users) {
-      const shifts = (await listShifts(db, org.id, from, to, u.id)).filter((x) => x.status === 'published' && !x.adopted_entry_id);
-      if (!shifts.length) continue;
-      const entries = await listEntries(db, org.id, u.id, from, to);
-      for (const sh of shifts) {
-        if (entries.some((e) => e.date === sh.date && e.type === 'work')) continue;
-        const period = await getPeriod(db, org.id, u.id, Number(sh.date.slice(0, 4)), Number(sh.date.slice(5, 7)));
-        if (isLockedStatus(period?.status)) continue;
-        const startAt = localDateTimeToInstant(sh.date, sh.start_time, org.time_zone);
-        let endAt = localDateTimeToInstant(sh.date, sh.end_time, org.time_zone);
-        if (endAt <= startAt) endAt = localDateTimeToInstant(addDays(sh.date, 1), sh.end_time, org.time_zone);
-        const row = await insertEntry(db, org.id, u.id, null, { date: sh.date, startAt, endAt, breakMinutes: sh.break_minutes, durationMinutes: null, type: 'work', location: sh.location, projectId: sh.project_id, note: sh.note ? `Plan (automatisch): ${sh.note}` : 'wie geplant (automatisch)', source: 'plan' });
-        await db.query(`update zt_shifts set adopted_entry_id = $2 where id = $1`, [sh.id, row.id]);
-        await audit(db, { id: null, email: 'system', ip: null }, org.id, 'plan.auto_adopt', 'time_entry', row.id, null, { shiftId: sh.id, date: sh.date, userId: u.id });
-        created++;
-      }
-    }
+    if (trialOf(org)?.over) continue;
+    // one company or person with a problem never stops the others
+    created += await adoptForOrg(db, org).catch((e) => {
+      console.warn('[auto-adopt] company skipped', org.id, e instanceof Error ? e.message : e);
+      return 0;
+    });
   }
   return { created };
+}
+
+async function adoptForOrg(db: DbClient, org: OrgRow): Promise<number> {
+  const today = toISODate(new Date(), org.time_zone);
+  const from = addDays(today, -7);
+  const to = addDays(today, -1);
+  let created = 0;
+  const users = (await listUsers(db, org.id)).filter((u) => (u.employment as { autoAdoptPlan?: boolean } | null)?.autoAdoptPlan && recordsTime(u));
+  for (const u of users) {
+    created += await withUserLock(db, u.id, async (c) => {
+      let n = 0;
+      for (const { sh, startAt, endAt } of (await dueShifts(c, org, u.id, from, to, true)).due) {
+        const [period] = await listPeriodsBetween(c, org.id, u.id, sh.date, sh.date);
+        if (isLockedStatus(period?.status)) continue;
+        const row = await insertEntry(c, org.id, u.id, null, { date: sh.date, startAt, endAt, breakMinutes: sh.break_minutes, durationMinutes: null, type: 'work', location: currentPlace(orgPlaces(org), sh.location) ?? sh.location, projectId: sh.project_id, note: sh.note ? `Plan (automatisch): ${sh.note}` : 'wie geplant (automatisch)', source: 'plan' });
+        await c.query(`update zt_shifts set adopted_entry_id = $2 where id = $1`, [sh.id, row.id]);
+        await audit(c, { id: null, email: 'system', ip: null }, org.id, 'plan.auto_adopt', 'time_entry', row.id, null, { shiftId: sh.id, date: sh.date, userId: u.id });
+        n++;
+      }
+      return n;
+    }).catch((e) => {
+      console.warn('[auto-adopt] person skipped', u.id, e instanceof Error ? e.message : e);
+      return 0;
+    });
+  }
+  return created;
 }

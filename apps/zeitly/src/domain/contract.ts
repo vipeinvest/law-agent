@@ -1,0 +1,82 @@
+import { describeDayHours } from './day-hours';
+import { addDays, formatMinutes } from './time';
+import type { ContractTerms, Employment, ISODate } from './types';
+
+const FIELDS = ['weeklyMinutes', 'workDays', 'dailyPattern', 'gleitzeit', 'allIn', 'targetMode', 'vacationDaysPerYear'] as const satisfies ReadonlyArray<keyof ContractTerms>;
+
+function termsOf(emp: Employment): ContractTerms {
+  return Object.fromEntries(FIELDS.filter((f) => emp[f] !== undefined).map((f) => [f, emp[f]])) as unknown as ContractTerms;
+}
+
+/** The contract as it is on a day. What does not change over time (hire date, opening balance …) stays as it is. */
+export function contractOn(emp: Employment, date: ISODate): Employment {
+  if (!emp.earlier?.length) return emp;
+  const { earlier, ...now } = emp;
+  const then = earlier.find((e) => date <= e.until);
+  if (!then) return now;
+  const { until: _until, ...terms } = then;
+  return { ...now, dailyPattern: undefined, targetMode: undefined, ...terms };
+}
+
+/** The contracts that apply between two days, each with its first day in that time. */
+export function contractsBetween(emp: Employment, from: ISODate, to: ISODate): Array<{ from: ISODate; contract: Employment }> {
+  const starts = [from, ...(emp.earlier ?? []).map((e) => addDays(e.until, 1)).filter((d) => d > from && d <= to)];
+  return starts.map((d) => ({ from: d, contract: contractOn(emp, d) }));
+}
+
+/** First day of the contract that is entered last; null when there was never another one. */
+export function currentSince(emp: Pick<Employment, 'earlier'>): ISODate | null {
+  const last = emp.earlier?.at(-1);
+  return last ? addDays(last.until, 1) : null;
+}
+
+/** Hours of single days as far as they matter: a roster has its own, and days off need none. */
+const patternOf = (t: ContractTerms) => (t.targetMode === 'plan' ? [] : [...t.workDays].sort().map((d) => t.dailyPattern?.[d] ?? null));
+const key = (t: ContractTerms) => JSON.stringify([t.weeklyMinutes, [...t.workDays].sort(), patternOf(t), !!t.gleitzeit, !!t.allIn, t.targetMode ?? 'contract']);
+const sameVacation = (a: ContractTerms, b: ContractTerms) => a.vacationDaysPerYear === undefined || b.vacationDaysPerYear === undefined || a.vacationDaysPerYear === b.vacationDaysPerYear;
+/** Hours and days of a contract as one text: whoever has the same one works the same week. */
+export const weekKey = (t: ContractTerms) => JSON.stringify([t.weeklyMinutes, [...t.workDays].sort(), t.targetMode ?? 'contract', patternOf(t)]);
+/** The same hours on the same days. */
+export const sameDays = (a: ContractTerms, b: ContractTerms) => weekKey(a) === weekKey(b);
+/** Vacation in working days for another number of days a week: the weeks stay the same (30 Werktage, § 2 UrlG). In half days. */
+export const vacationFor = (days: number, before: number, after: number): number => (before && after && before !== after ? Math.min(60, Math.round((days * after * 2) / before) / 2) : days);
+/** The same working time; what else differs does not matter for the hours of a day. */
+export const sameWork = (a: ContractTerms, b: ContractTerms) => key(a) === key(b);
+export const sameContract = (a: ContractTerms, b: ContractTerms) => sameWork(a, b) && sameVacation(a, b);
+
+/** Which contract applies on a day: days with the same number have the same one. */
+export function contractNo(emp: Employment, date: ISODate): number {
+  const i = (emp.earlier ?? []).findIndex((e) => date <= e.until);
+  return i < 0 ? (emp.earlier?.length ?? 0) : i;
+}
+
+/** Earlier contracts stored before they had vacation days of their own keep the ones they were counted with. */
+export const withVacationDays = (earlier: Employment['earlier'], days: number): NonNullable<Employment['earlier']> => (earlier ?? []).map((e) => (e.vacationDaysPerYear === undefined ? { ...e, vacationDaysPerYear: days } : e));
+
+/**
+ * `next` applies from a day on and replaces every contract that begins on that day or later; the time before keeps the
+ * contracts it had. From the hire date on there is no time before.
+ */
+export function changeFrom(before: Employment, next: Employment, from: ISODate): Employment {
+  const earlier = withVacationDays(before.earlier, before.vacationDaysPerYear).filter((e) => e.until < from);
+  const lastDay = addDays(from, -1);
+  if (!(next.startDate && from <= next.startDate) && earlier.at(-1)?.until !== lastDay) earlier.push({ ...termsOf(contractOn(before, lastDay)), until: lastDay });
+  return { ...next, earlier: earlier.length ? earlier : undefined };
+}
+
+/** First days of the contracts that a new one from this day on would replace. */
+export function replacedBy(emp: Pick<Employment, 'earlier'>, from: ISODate): ISODate[] {
+  return (emp.earlier ?? []).map((e) => addDays(e.until, 1)).filter((d) => d >= from);
+}
+
+const DAYS = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
+/** "Mo–Fr" or "Sa, So". */
+export function describeDays(workDays: number[]): string {
+  const days = [...workDays].sort();
+  const run = days.length > 2 && days.every((d, i) => d === days[0] + i);
+  return run ? `${DAYS[days[0] - 1]}–${DAYS[days[days.length - 1] - 1]}` : days.map((d) => DAYS[d - 1]).join(', ');
+}
+/** "38:30 h, Mo–Fr, Gleitzeit" or "38:30 h, Mo–Do 8:30, Fr 4:30", with the vacation days when they differ from those of `other`. */
+export function describeContract(t: ContractTerms, other?: ContractTerms): string {
+  return [`${formatMinutes(t.weeklyMinutes)} h`, t.dailyPattern && t.targetMode !== 'plan' ? describeDayHours(t.workDays, t.dailyPattern) : describeDays(t.workDays), t.gleitzeit && 'Gleitzeit', t.allIn && 'All-in', t.targetMode === 'plan' && 'Soll aus Dienstplan', other && !sameVacation(t, other) && `${String(t.vacationDaysPerYear).replace('.', ',')} Urlaubstage`].filter(Boolean).join(', ');
+}

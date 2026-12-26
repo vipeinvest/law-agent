@@ -1,6 +1,10 @@
 'use client';
 import { useState } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { parseEuro } from '@/domain/costs';
+import { fmtAmount } from '@/domain/pay-items';
+import { fmtH } from '@/lib/format';
 import { Field, Spinner } from '@/components/ui';
 
 interface P {
@@ -12,19 +16,31 @@ interface P {
   color: string | null;
   billable: boolean;
   active: boolean;
+  /** Euros an hour, without tax. */
+  rate: number | null;
 }
-const EMPTY: P = { code: '', name: '', customer: '', costCenter: '', color: '#1f5f5b', billable: false, active: true };
+/** With the minutes of this month and the last one. */
+type Row = P & { id: string; minutes: number; before: number };
+const EMPTY: P = { code: '', name: '', customer: '', costCenter: '', color: '#1f5f5b', billable: false, active: true, rate: null };
 
-export function ProjectsTable({ projects }: { projects: P[] }) {
+export function ProjectsTable({ projects }: { projects: Row[] }) {
   const router = useRouter();
   const [edit, setEdit] = useState<P | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [rate, setRate] = useState('');
+  const open = (p: P) => {
+    setErr(null);
+    setRate(p.rate === null ? '' : p.rate.toFixed(2).replace('.', ',').replace(/,00$/, ''));
+    setEdit({ id: p.id, code: p.code, name: p.name, customer: p.customer, costCenter: p.costCenter, color: p.color, billable: p.billable, active: p.active, rate: p.rate });
+  };
   async function save() {
     if (!edit) return;
+    const amount = rate.trim() ? parseEuro(rate) : null;
+    if (rate.trim() && (amount === null || amount > 9999)) return setErr('Bitte den Stundensatz als Betrag angeben, z. B. 85 oder 85,50.');
     setBusy(true);
     setErr(null);
-    const res = await fetch('/api/admin/projects', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...edit, customer: edit.customer || null, costCenter: edit.costCenter || null, color: edit.color || null }) });
+    const res = await fetch('/api/admin/projects', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...edit, customer: edit.customer || null, costCenter: edit.costCenter || null, color: edit.color || null, rate: amount }) });
     setBusy(false);
     if (!res.ok) return setErr((await res.json().catch(() => ({}))).error || 'Fehler');
     setEdit(null);
@@ -35,11 +51,11 @@ export function ProjectsTable({ projects }: { projects: P[] }) {
       <div className="card p-4 sm:p-5">
         <h2 className="font-semibold mb-3">{edit?.id ? 'Projekt bearbeiten' : 'Neues Projekt'}</h2>
         {!edit ? (
-          <button className="btn-primary btn-sm" onClick={() => setEdit({ ...EMPTY })}>
+          <button className="btn-primary btn-sm" onClick={() => open(EMPTY)}>
             + Projekt anlegen
           </button>
         ) : (
-          <div className="grid sm:grid-cols-3 lg:grid-cols-6 gap-3 items-end">
+          <div className="grid sm:grid-cols-3 lg:grid-cols-4 gap-3 items-end">
             <Field label="Kürzel" htmlFor="p-code">
               <input id="p-code" className="input uppercase" value={edit.code} onChange={(e) => setEdit({ ...edit, code: e.target.value })} maxLength={30} />
             </Field>
@@ -52,6 +68,9 @@ export function ProjectsTable({ projects }: { projects: P[] }) {
             <Field label="Kostenstelle" htmlFor="p-cc">
               <input id="p-cc" className="input" value={edit.costCenter ?? ''} onChange={(e) => setEdit({ ...edit, costCenter: e.target.value })} />
             </Field>
+            <Field label="Stundensatz netto (€)" htmlFor="p-rate">
+              <input id="p-rate" className="input" inputMode="decimal" placeholder="z. B. 85" value={rate} onChange={(e) => setRate(e.target.value)} />
+            </Field>
             <Field label="Farbe" htmlFor="p-col">
               <input id="p-col" type="color" className="input h-11 p-1" value={edit.color ?? '#1f5f5b'} onChange={(e) => setEdit({ ...edit, color: e.target.value })} />
             </Field>
@@ -63,29 +82,32 @@ export function ProjectsTable({ projects }: { projects: P[] }) {
                 <input type="checkbox" checked={edit.active} onChange={(e) => setEdit({ ...edit, active: e.target.checked })} /> aktiv
               </label>
             </div>
-            <div className="sm:col-span-3 lg:col-span-6 flex gap-2">
+            <div className="sm:col-span-3 lg:col-span-4 flex flex-wrap gap-2">
               <button className="btn-primary btn-sm" onClick={save} disabled={busy || !edit.code || !edit.name}>
                 {busy ? <Spinner /> : 'Speichern'}
               </button>
               <button className="btn-ghost btn-sm" onClick={() => setEdit(null)}>
                 Abbrechen
               </button>
-              {err && <span className="text-sm text-red-700">{err}</span>}
+              {err && <span role="alert" className="text-sm text-red-700 self-center">{err}</span>}
             </div>
           </div>
         )}
       </div>
       <div className="card overflow-x-auto p-2">
-        <table className="table min-w-[560px]">
+        <table className="table table-stack stack-3 sm:min-w-[560px]">
           <thead>
             <tr>
-              <th>Kürzel</th>
-              <th>Name</th>
-              <th>Kunde</th>
-              <th>Kostenstelle</th>
-              <th>Verrechenbar</th>
-              <th>Status</th>
-              <th></th>
+              <th scope="col">Kürzel</th>
+              <th scope="col">Name</th>
+              <th scope="col">Kunde</th>
+              <th scope="col">Kostenstelle</th>
+              <th scope="col">Verrechenbar</th>
+              <th scope="col">Voriger Monat</th>
+              <th scope="col">Dieser Monat</th>
+              <th scope="col">
+                <span className="sr-only">Aktionen</span>
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -96,16 +118,30 @@ export function ProjectsTable({ projects }: { projects: P[] }) {
                     <span className="w-3 h-3 rounded-full" style={{ background: p.color || '#999' }} />
                     {p.code}
                   </span>
+                  {!p.active && <span className="ml-2 text-xs text-muted">archiviert</span>}
                 </td>
-                <td>{p.name}</td>
-                <td>{p.customer}</td>
-                <td>{p.costCenter}</td>
-                <td>{p.billable ? 'ja' : ''}</td>
-                <td>{p.active ? 'aktiv' : 'archiviert'}</td>
-                <td className="text-right">
-                  <button className="btn-ghost btn-sm" onClick={() => setEdit({ ...p })}>
-                    Bearbeiten
-                  </button>
+                <td data-label="Name">{p.name}</td>
+                <td data-label="Kunde">{p.customer || '–'}</td>
+                <td data-label="Kostenstelle">{p.costCenter || '–'}</td>
+                <td data-label="Verrechenbar">
+                  {p.billable ? 'ja' : 'nein'}
+                  {p.rate !== null && <span className="block text-xs text-muted">{fmtAmount(p.rate, 'eur')} je Stunde</span>}
+                </td>
+                <td data-label="Voriger Monat" className="tabular-nums">
+                  {fmtH(p.before)}
+                </td>
+                <td data-label="Dieser Monat" className="tabular-nums">
+                  {fmtH(p.minutes)}
+                </td>
+                <td className="sm:text-right stack-full">
+                  <div className="flex flex-wrap sm:justify-end gap-1">
+                    <Link className="btn-ghost btn-sm" href={`/admin/projekte/${p.id}`} aria-label={`Stunden von ${p.name}`}>
+                      Stunden
+                    </Link>
+                    <button className="btn-ghost btn-sm" onClick={() => open(p)} aria-label={`${p.name} bearbeiten`}>
+                      Bearbeiten
+                    </button>
+                  </div>
                 </td>
               </tr>
             ))}

@@ -13,7 +13,7 @@ export async function bootstrap(db: Db): Promise<void> {
   }
   const u = await db.query<{ id: string }>(`select id from zt_users where org_id = $1 and email = $2`, [orgId, email]);
   if (!u.rows[0]) {
-    await db.query(`insert into zt_users (org_id, email, name, role, invited_at) values ($1,$2,$3,'owner', now())`, [orgId, email, process.env.BOOTSTRAP_OWNER_NAME || email]);
+    await db.query(`insert into zt_users (org_id, email, name, role, employment, invited_at) values ($1,$2,$3,'owner',$4, now())`, [orgId, email, process.env.BOOTSTRAP_OWNER_NAME || email, JSON.stringify({ recordsTime: false, trackingStart: new Date().toISOString().slice(0, 10) })]);
     console.info(`[bootstrap] created owner ${email}`);
   }
 }

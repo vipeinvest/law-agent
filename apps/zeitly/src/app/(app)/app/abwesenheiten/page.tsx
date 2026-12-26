@@ -1,88 +1,87 @@
+import Link from 'next/link';
 import { getDb } from '@/db/client';
-import { requireSession, sessionContext } from '@/lib/auth';
+import { usesRoster } from '@/lib/availability';
+import { requireSession } from '@/lib/auth';
+import { correctionView, listCorrections } from '@/lib/correction-store';
+import { removalOf } from '@/lib/corrections';
 import { listAbsences } from '@/lib/repo';
-import { evaluateUserMonth } from '@/lib/period';
+import { timeOffAccount } from '@/lib/time-off';
+import { careLeave, vacationYear } from '@/lib/vacation';
 import { addDays, toISODate } from '@/domain/time';
-import { ABSENCE_LABELS, fmtDate } from '@/lib/format';
-import { Badge, Card, PageHeader, Stat } from '@/components/ui';
-import { AbsenceForm, AbsenceRowActions } from './AbsenceForm';
+import { getT } from '@/i18n/server';
+import { fmtDate, fmtDays, fmtNumber, careLeaveText, ofDays, vacationParts } from '@/lib/format';
+import { Card, PageHeader, Stat } from '@/components/ui';
+import { CorrectionList } from '@/components/CorrectionList';
+import { AbsenceForm } from './AbsenceForm';
+import { AbsenceTable } from './AbsenceTable';
 
 export const dynamic = 'force-dynamic';
 
-export default async function AbsencesPage() {
+export default async function AbsencesPage({ searchParams }: { searchParams: { von?: string; bis?: string } }) {
   const s = await requireSession();
-  const { employment } = sessionContext(s);
+  const t = await getT(s.user);
   const db = await getDb();
   const tz = s.org.time_zone;
   const today = toISODate(new Date(), tz);
   const year = Number(today.slice(0, 4));
   const rows = await listAbsences(db, s.org.id, s.user.id, `${year - 1}-01-01`, addDays(today, 400));
-  // vacation taken this year (approved, work days) – approximate by evaluating months Jan..now
-  let vacationTaken = 0;
-  let sickDays = 0;
-  for (let m = 1; m <= Number(today.slice(5, 7)); m++) {
-    const { summary } = await evaluateUserMonth(db, s.org, s.user, year, m);
-    vacationTaken += summary.absenceDays.vacation;
-    sickDays += summary.absenceDays.sick;
-  }
-  const planned = rows.filter((r) => r.type === 'vacation' && r.status !== 'rejected' && r.date_from > today && r.date_from.startsWith(String(year))).reduce((a, r) => a + spanDays(r.date_from, r.date_to, r.half_day), 0);
+  const [vacation, next, care] = await Promise.all([vacationYear(db, s.org, s.user, year, today), vacationYear(db, s.org, s.user, year + 1, today), careLeave(db, s.org, s.user, today)]);
+  const timeOff = await timeOffAccount(db, s.org, s.user, today);
   const upcoming = rows.filter((r) => r.date_to >= today).sort((a, b) => (a.date_from < b.date_from ? -1 : 1));
   const past = rows.filter((r) => r.date_to < today).sort((a, b) => (a.date_from > b.date_from ? -1 : 1)).slice(0, 30);
+  const day = (v?: string) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : undefined);
+  const removal = await removalOf(db, s, s.user.id, [...upcoming, ...past]);
+  const asked = (await listCorrections(db, s.org.id, [s.user.id])).filter((c) => c.action.startsWith('absence') && (c.status === 'open' || (c.status !== 'withdrawn' && c.decided_at! >= addDays(today, -30)))).map((c) => correctionView(c, s.user.id, tz, undefined, t));
+  const coming = { year: next.year, planned: fmtDays(next.ahead + next.requested, t), left: fmtNumber(next.left), total: ofDays(next.available, t) };
   return (
     <div>
-      <PageHeader title="Abwesenheiten" subtitle="Urlaub beantragen, Krankenstand melden, Zeitausgleich nehmen" />
-      <div className="grid grid-cols-3 gap-3 mb-4">
-        <Stat label="Urlaub genommen" value={`${vacationTaken}`} hint={`von ${employment.vacationDaysPerYear} Tagen ${year}`} />
-        <Stat label="Urlaub geplant" value={`${planned}`} hint="genehmigt/beantragt" />
-        <Stat label="Krankenstand" value={`${sickDays}`} hint={`Tage ${year}`} />
+      <PageHeader
+        title={t('Abwesenheiten')}
+        subtitle={t('Urlaub beantragen, Krankenstand melden, Zeitausgleich nehmen')}
+        action={
+          (await usesRoster(db, s.org.id)) && (
+            <Link href="/app/verfuegbarkeit" className="btn-ghost btn-sm border border-line">
+              {t('Verfügbarkeit')}
+            </Link>
+          )
+        }
+      />
+      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 sm:gap-3 mb-4">
+        <div className="col-span-2 sm:col-span-1 grid">
+          <Stat label={t('Urlaub offen')} value={vacation.unknown ? '–' : fmtDays(vacation.left, t)} hint={vacation.unknown ? t('Stand noch nicht eingetragen') : t('{total} {year}', { total: ofDays(vacation.available, t), year })} tone={vacation.left < 0 && !vacation.unknown ? 'warn' : 'default'} />
+        </div>
+        <Stat label={t('Urlaub genommen')} value={fmtDays(vacation.taken, t)} hint={vacation.ahead + vacation.requested > 0 ? t('{approved} genehmigt, {requested} beantragt', { approved: fmtDays(vacation.ahead, t), requested: fmtDays(vacation.requested, t) }) : vacation.start && !vacation.start.date.endsWith('-01-01') ? t('seit {date}', { date: fmtDate(vacation.start.date) }) : t('bis heute, {year}', { year })} />
+        <Stat label={t('Krankenstand')} value={fmtDays(vacation.sickDays, t)} hint={t('bis heute, {year}', { year })} />
       </div>
-      <Card title="Neue Abwesenheit" className="mb-4">
-        <AbsenceForm today={today} />
+      <div className="text-sm text-muted -mt-1 mb-4 space-y-1">
+        {(vacation.start || !!vacation.carryOver || vacation.corrections !== 0) && <p data-testid="vacation-parts">{vacationParts(vacation, t)}</p>}
+        {vacation.old > 0 && (
+          <p className="text-ink" data-testid="vacation-old">
+            {t('Davon aus {year} oder früher: {days}.', { year: year - 2, days: fmtDays(vacation.old, t) })}{' '}
+            {vacation.past > 0 ? t('Dieser Urlaub kann verjähren, plane ihn bitte bald ein.') : t('Dieser Urlaub kann nach dem {date} verjähren, plane ihn bitte bald ein.', { date: fmtDate(`${year}-12-31`) })}
+          </p>
+        )}
+        {care.days > 0 && <p data-testid="care-leave">{careLeaveText(care, t)}</p>}
+        {!next.unknown && next.ahead + next.requested > 0 && (
+          <p>
+            {next.carryOver ? t('Für {year} sind {planned} geplant, offen bleiben {left} {total} (mit {days} Übertrag aus {before}).', { ...coming, days: fmtDays(next.carryOver, t), before: year }) : t('Für {year} sind {planned} geplant, offen bleiben {left} {total}.', coming)}
+          </p>
+        )}
+      </div>
+      <Card title={t('Neue Abwesenheit')} className="mb-4">
+        <AbsenceForm key={searchParams.von} today={today} from={day(searchParams.von)} to={day(searchParams.bis)} timeOff={timeOff} />
       </Card>
-      <Card title="Bevorstehend & laufend" className="mb-4">
-        <AbsenceTable rows={upcoming} canCancel />
+      {asked.length > 0 && (
+        <Card title={t('Korrekturanträge')} className="mb-4">
+          <CorrectionList items={asked} />
+        </Card>
+      )}
+      <Card title={t('Bevorstehend & laufend')} className="mb-4">
+        <AbsenceTable rows={upcoming} removal={removal} />
       </Card>
-      <Card title="Vergangen">
-        <AbsenceTable rows={past} />
+      <Card title={t('Vergangen')}>
+        <AbsenceTable rows={past} removal={removal} />
       </Card>
     </div>
-  );
-}
-
-function spanDays(from: string, to: string, half: boolean): number {
-  if (half) return 0.5;
-  let n = 0;
-  let d = from;
-  while (d <= to) {
-    const wd = new Date(d + 'T00:00:00Z').getUTCDay();
-    if (wd !== 0 && wd !== 6) n++;
-    d = addDays(d, 1);
-  }
-  return n;
-}
-
-function AbsenceTable({ rows, canCancel }: { rows: Array<{ id: string; date_from: string; date_to: string; type: string; half_day: boolean; status: string; note: string | null }>; canCancel?: boolean }) {
-  if (rows.length === 0) return <p className="text-sm text-muted">Keine Einträge.</p>;
-  return (
-    <ul className="divide-y divide-line">
-      {rows.map((r) => (
-        <li key={r.id} className="py-2 flex items-center justify-between gap-3 text-sm">
-          <div>
-            <div className="font-medium">
-              {ABSENCE_LABELS[r.type]}
-              {r.half_day ? ' (halber Tag)' : ''}
-            </div>
-            <div className="text-xs text-muted">
-              {r.date_from === r.date_to ? fmtDate(r.date_from, { weekday: true }) : `${fmtDate(r.date_from, { weekday: true })} – ${fmtDate(r.date_to, { weekday: true })}`}
-              {r.note && ` · ${r.note}`}
-            </div>
-          </div>
-          <div className="flex items-center gap-2">
-            <Badge tone={r.status === 'approved' ? 'green' : r.status === 'rejected' ? 'red' : 'amber'}>{r.status === 'approved' ? 'Genehmigt' : r.status === 'rejected' ? 'Abgelehnt' : 'Beantragt'}</Badge>
-            {canCancel && r.status === 'requested' && <AbsenceRowActions id={r.id} />}
-          </div>
-        </li>
-      ))}
-    </ul>
   );
 }

@@ -1,0 +1,153 @@
+import Link from 'next/link';
+import { notFound } from 'next/navigation';
+import { getDb } from '@/db/client';
+import { fmtAmount } from '@/domain/pay-items';
+import { isoWeekday, monthRange, toISODate } from '@/domain/time';
+import { requireSession } from '@/lib/auth';
+import { fmtDate, fmtH, fmtMonth, fmtRange, fmtTime, placeLabel, TYPE_LABELS, WEEKDAYS_SHORT } from '@/lib/format';
+import { nextMonth, prevMonth } from '@/lib/period';
+import { amountOf, NO_PROJECT, projectReport, ratedProjects, readReport, reportQuery, type ReportView } from '@/lib/project-report';
+import { Card, EmptyState, Field, PageHeader, Stat } from '@/components/ui';
+import { Bookings } from './Bookings';
+
+export const dynamic = 'force-dynamic';
+
+const CHOICES: Array<{ key: keyof ReportView; name: string; label: string }> = [
+  { key: 'names', name: 'namen', label: 'Namen der Personen' },
+  { key: 'notes', name: 'notizen', label: 'Notizen als Leistung' },
+  { key: 'times', name: 'zeiten', label: 'Beginn und Ende' },
+  { key: 'travel', name: 'reise', label: 'Reisezeit' },
+  { key: 'amounts', name: 'betrag', label: 'Stundensatz und Betrag' },
+];
+
+/** The hours of one project, or those on none, over any span; the list for the customer is downloaded from here. */
+export default async function ProjectPage({ params, searchParams }: { params: { id: string }; searchParams: Record<string, string | undefined> }) {
+  const s = await requireSession('admin');
+  const db = await getDb();
+  const loose = params.id === NO_PROJECT;
+  const projects = await ratedProjects(db, s.org.id);
+  const project = projects.find((p) => p.id === params.id);
+  if (!project && !loose) notFound();
+  const today = toISODate(new Date(), s.org.time_zone);
+  const { from, to, view } = readReport(searchParams, today);
+  const report = await projectReport(db, s.org, project?.id ?? null, from, to, loose || view.travel);
+  const total = report.work + report.travel;
+  const tz = s.org.time_zone;
+  const month: [number, number] = [Number(from.slice(0, 4)), Number(from.slice(5, 7))];
+  const months = [prevMonth(...month), nextMonth(...month)].map(([y, m]) => ({ label: fmtMonth(y, m), ...monthRange(y, m) }));
+  const file = `/api/export/project?id=${params.id}&${reportQuery(from, to, view)}`;
+  const targets = projects.filter((p) => p.active && p.id !== project?.id).map((p) => ({ id: p.id, label: `${p.code} – ${p.name}` }));
+  const open = report.open.map((o) => `${o.name} (${fmtMonth(o.year, o.month)})`);
+
+  return (
+    <div className="space-y-4">
+      <PageHeader
+        title={project ? project.name : 'Stunden ohne Projekt'}
+        subtitle={[project?.code, project?.customer, fmtRange(from, to)].filter(Boolean).join(', ')}
+        action={
+          <Link className="btn-ghost btn-sm" href="/admin/projekte">
+            Alle Projekte
+          </Link>
+        }
+      />
+
+      <form method="get" className="card p-4 sm:p-5 space-y-4">
+        <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-end gap-3">
+          <Field label="Von" htmlFor="von">
+            <input key={from} id="von" name="von" type="date" className="input" defaultValue={from} required />
+          </Field>
+          <Field label="Bis" htmlFor="bis">
+            <input key={to} id="bis" name="bis" type="date" className="input" defaultValue={to} required />
+          </Field>
+          <nav aria-label="Monat" className="col-span-2 flex flex-wrap gap-1">
+            {months.map((m) => (
+              <Link key={m.from} className="tab" href={`/admin/projekte/${params.id}?${reportQuery(m.from, m.to, view)}`}>
+                {m.label}
+              </Link>
+            ))}
+          </nav>
+        </div>
+        {!loose && (
+          <fieldset>
+            <legend className="label">Der Kunde sieht</legend>
+            <div className="flex flex-wrap gap-x-5 gap-y-2 text-sm">
+              {CHOICES.map((c) => (
+                <label key={c.key} className="flex items-center gap-2 min-h-8">
+                  <input key={String(view[c.key])} type="checkbox" className="w-5 h-5" name={c.name} value="1" defaultChecked={view[c.key]} /> {c.label}
+                </label>
+              ))}
+            </div>
+            {view.notes && <p className="text-xs text-muted mt-2">Was Fairhours selbst dazuschreibt, etwa wer eine Uhr beendet hat, bleibt weg.</p>}
+            {view.amounts && project?.rate == null && <p className="text-xs text-muted mt-2">Für den Betrag beim Projekt den Stundensatz eintragen.</p>}
+          </fieldset>
+        )}
+        <button className="btn-secondary btn-sm">Anzeigen</button>
+        <input type="hidden" name="f" value="1" />
+      </form>
+
+      {!loose && (open.length > 0 || report.running > 0) && (
+        <div className="rounded-xl bg-amber-50 border border-amber-200 p-4 text-sm text-amber-900 space-y-1 [overflow-wrap:anywhere]">
+          {report.running > 0 && <p>{report.running === 1 ? 'Eine Buchung läuft noch oder hat kein Ende. Sie fehlt in der Liste.' : `${report.running} Buchungen laufen noch oder haben kein Ende. Sie fehlen in der Liste.`}</p>}
+          {open.length > 0 && (
+            <p>
+              Noch nicht freigegeben, die Stunden können sich also ändern: {open.slice(0, 5).join(', ')}
+              {open.length > 5 && ` und ${open.length - 5} weitere`}.
+            </p>
+          )}
+        </div>
+      )}
+
+      {report.lines.length > 0 && !loose && (
+        <>
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+            <Stat label="Stunden gesamt" value={fmtH(total)} hint={report.travel ? `davon ${fmtH(report.travel)} Reisezeit` : undefined} />
+            {project?.rate != null && <Stat label="Betrag netto" value={fmtAmount(amountOf(total, project.rate), 'eur')} hint={`${fmtAmount(project.rate, 'eur')} je Stunde`} />}
+          </div>
+          <Card title="Stundennachweis für den Kunden">
+            <p className="text-sm text-muted mb-3">Mit den Häkchen von oben und einer Zeile für die Unterschrift.</p>
+            <div className="flex flex-wrap gap-2">
+              <a className="btn-primary btn-sm" href={file}>
+                PDF herunterladen
+              </a>
+              <a className="btn-secondary btn-sm" href={`${file}&format=xlsx`}>
+                Excel herunterladen
+              </a>
+            </div>
+          </Card>
+          {report.people.length > 1 && (
+            <Card title="Je Person">
+              <ul className="text-sm divide-y divide-line">
+                {report.people.map((p, i) => (
+                  <li key={i} className="flex justify-between gap-3 py-2">
+                    <span className="min-w-0 [overflow-wrap:anywhere]">{p.name}</span>
+                    <span className="tabular-nums shrink-0">{fmtH(p.minutes)}</span>
+                  </li>
+                ))}
+              </ul>
+            </Card>
+          )}
+        </>
+      )}
+
+      <Card title={!report.lines.length ? 'Buchungen' : report.lines.length === 1 ? '1 Buchung' : `${report.lines.length} Buchungen`} padded={false}>
+        <Bookings
+          loose={loose}
+          projects={targets}
+          bookings={report.lines.map((l) => ({
+            id: l.id,
+            day: `${WEEKDAYS_SHORT[isoWeekday(l.date) - 1]} ${fmtDate(l.date)}`,
+            name: l.name,
+            times: l.start && l.end ? `${fmtTime(l.start, tz)}–${fmtTime(l.end, tz)}` : '',
+            kind: l.type === 'travel' ? TYPE_LABELS.travel : placeLabel(l.location),
+            note: l.note ?? '',
+            hours: fmtH(l.minutes),
+            fixed: l.gone ? 'Person entfernt' : l.locked ? 'abgeschlossen' : null,
+          }))}
+        />
+        {!report.lines.length && (
+          <EmptyState title="Keine Stunden in diesem Zeitraum" text={loose ? 'Alle Buchungen gehören zu einem Projekt.' : 'Wähle einen anderen Zeitraum oder ordne Buchungen ohne Projekt zu.'} action={loose ? undefined : <Link className="btn-secondary btn-sm" href={`/admin/projekte/${NO_PROJECT}?von=${from}&bis=${to}`}>Stunden ohne Projekt</Link>} />
+        )}
+      </Card>
+    </div>
+  );
+}

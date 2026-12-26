@@ -1,0 +1,45 @@
+import { z } from 'zod';
+import { sameDays } from '@/domain/contract';
+import { fitsWeek } from '@/domain/day-hours';
+import { isoDate } from '@/domain/fields';
+import type { ContractTerms } from '@/domain/types';
+import { ApiError } from './api';
+
+const terms = {
+  weeklyMinutes: z.number().int().min(0).max(3600),
+  workDays: z.array(z.number().int().min(1).max(7)).min(0).max(7),
+  dailyPattern: z.record(z.string(), z.number().int().min(0).max(720)).optional(),
+  gleitzeit: z.boolean(),
+  allIn: z.boolean(),
+  targetMode: z.enum(['contract', 'plan']).optional(),
+};
+
+export const employmentSchema = z.object({
+  ...terms,
+  earlier: z
+    .array(z.object({ ...terms, vacationDaysPerYear: z.number().min(0).max(60).optional(), until: isoDate }))
+    .max(60)
+    .refine((list) => list.every((e, i) => !i || list[i - 1].until < e.until), 'Die Verträge überschneiden sich.')
+    .optional(),
+  recordMode: z.enum(['full', 'duration_only']),
+  vacationDaysPerYear: z.number().min(0).max(60),
+  startDate: isoDate.nullable().optional(),
+  endDate: isoDate.nullable().optional(),
+  trackingStart: isoDate.nullable().optional(),
+  recordsTime: z.boolean().optional(),
+  openingBalanceMinutes: z.number().int().min(-60000).max(60000),
+  azgExempt: z.boolean().optional(),
+  overtimeRule: z.enum(['pay', 'time']).nullable().optional(),
+  holidayRule: z.enum(['pay', 'time']).nullable().optional(),
+  teleworkAgreement: z.boolean().optional(),
+  birthDate: isoDate.nullable().optional(),
+  autoAdoptPlan: z.boolean().optional(),
+  hourlyCost: z.number().min(0).max(1000).nullable().optional(),
+});
+
+/** Hours of single days have to make up the week. What was stored before stays as it is while nothing of it changes. */
+export function assertDayHours(next: ContractTerms, stored?: ContractTerms | null): void {
+  if (!next.dailyPattern || next.targetMode === 'plan' || fitsWeek(next.workDays, next.weeklyMinutes, next.dailyPattern)) return;
+  if (stored?.dailyPattern && sameDays(next, stored)) return;
+  throw new ApiError(400, 'Die Stunden der Tage ergeben zusammen nicht die Wochenstunden.');
+}

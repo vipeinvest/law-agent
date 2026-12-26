@@ -1,0 +1,402 @@
+import ExcelJS from 'exceljs';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { nextHeadersMock, createBench, type Bench } from '../helpers/app';
+
+vi.mock('next/headers', () => nextHeadersMock());
+
+import { getLastMails } from '@/lib/mail';
+import * as route from '@/app/api/admin/users/import/route';
+import { toISODate } from '@/domain/time';
+
+/** A staff list from Excel becomes people with their contract, once, and nobody gets a mail unasked. */
+let b: Bench;
+let owner: string;
+const TODAY = toISODate(new Date(), 'Europe/Vienna');
+const post = async (body: object) => {
+  const r = await b.call(route.POST, { body });
+  expect(r.status, JSON.stringify(r.body)).toBe(200);
+  return r.body;
+};
+const read = async (text: string) => post({ text });
+const run = async (text: string, more: object = {}) => {
+  const { table, columns } = await read(text);
+  return post({ table, columns, dryRun: false, ...more });
+};
+const states = (r: { rows: Array<{ state: string }> }) => ['new', 'exists', 'error'].map((s) => r.rows.filter((x) => x.state === s).length);
+const mails = async () => (await b.db.query<{ to_email: string }>(`select to_email from zt_mail_log where template = 'invite' order by 1`)).rows.map((m) => m.to_email);
+const LIST = `Pers.-Nr.\tNachname\tVorname\tE-Mail\tWochenstunden\tEintritt\tUrlaubstage\tSaldo
+7\tHuber\tAnna\tAnna.Huber@Firma.at\t38,5\t01.09.1998\t30\t12,5
+8\tMüller\tJörg\tjoerg@firma.at\t20\t2.1.26\t\t-3:15
+9\tLeer\tLea\tlea@firma.at\t\t\t\t`;
+
+beforeAll(async () => {
+  b = await createBench();
+  owner = await b.addUser('owner', 'Olga Inhaber');
+});
+afterAll(async () => {
+  await b.close();
+});
+beforeEach(async () => {
+  await b.db.query(`delete from zt_users where id <> $1`, [owner]);
+  await b.db.query(`delete from zt_mail_log`);
+  await b.as(owner);
+});
+
+it('creates everybody with contract, balance and a time account that starts today, without a mail', async () => {
+  const { table, columns } = await read(LIST);
+  expect(columns).toEqual({ personnelNo: 0, lastName: 1, firstName: 2, email: 3, weeklyHours: 4, startDate: 5, vacationDays: 6, balance: 7, name: null });
+  const preview = await post({ table, columns });
+  expect([preview.dryRun, states(preview), preview.invitable]).toEqual([true, [3, 0, 0], 3]);
+  expect((await b.db.query(`select 1 from zt_users`)).rows).toHaveLength(1);
+  expect((await run(LIST)).created).toBe(3);
+  const { rows } = await b.db.query<{ name: string; email: string; role: string; personnel_no: string; employment: Record<string, unknown> }>(`select * from zt_users where id <> $1 order by personnel_no`, [owner]);
+  expect(rows.map((r) => [r.name, r.email, r.role, r.employment.weeklyMinutes, r.employment.startDate, r.employment.vacationDaysPerYear, r.employment.openingBalanceMinutes, r.employment.trackingStart])).toEqual([
+    ['Anna Huber', 'anna.huber@firma.at', 'employee', 2310, '1998-09-01', 30, 750, TODAY],
+    ['Jörg Müller', 'joerg@firma.at', 'employee', 1200, '2026-01-02', 25, -195, TODAY],
+    ['Lea Leer', 'lea@firma.at', 'employee', 2400, undefined, 25, 0, TODAY],
+  ]);
+  expect(await mails()).toEqual([]);
+  const again = await run(LIST);
+  expect([again.created, states(again)]).toEqual([0, [0, 3, 0]]);
+});
+
+it('starts the vacation account with the days left, where the list has them', async () => {
+  const list = 'Name;E-Mail;Resturlaub;Urlaub/Jahr\nAnna Huber;anna@firma.at;12,5 Tage;30\nBert Bauer;bert@firma.at;;\nCora Chaos;cora@firma.at;viel;';
+  const { columns } = await read(list);
+  expect(columns).toMatchObject({ vacationLeft: 2, vacationDays: 3 });
+  const r = await run(list);
+  expect(states(r)).toEqual([2, 0, 1]);
+  expect(r.rows.find((x: { state: string }) => x.state === 'error').error).toContain('Resturlaub unklar');
+  const { rows } = await b.db.query(`select u.name, v.kind, v.date, v.days::float8 as days from zt_vacation_bookings v join zt_users u on u.id = v.user_id`);
+  expect(rows).toEqual([{ name: 'Anna Huber', kind: 'start', date: `${TODAY.slice(0, 7)}-01`, days: 12.5 }]);
+});
+
+it('does not take old days, claims or money for the days left, and starts later hires in their month', async () => {
+  for (const h of ['Resturlaub Vorjahr', 'Alturlaub', 'Gehalt inkl. Urlaubsgeld', 'Übertrag Urlaub']) expect(Object.values((await read(`Name;E-Mail;${h}\nAnna Huber;anna@firma.at;5`)).columns), h).not.toContain(2);
+  expect((await read('Name;E-Mail;Urlaubsanspruch (Stand 2026)\nAnna Huber;anna@firma.at;25')).columns.vacationDays).toBe(2);
+  const next = Number(TODAY.slice(0, 4)) + 1;
+  await run(`Name;E-Mail;Eintritt;Resturlaub\nKarl Kommt;karl@firma.at;01.03.${next};25`);
+  expect((await b.db.query(`select date from zt_vacation_bookings`)).rows).toEqual([{ date: `${next}-03-01` }]);
+});
+
+it('invites when asked, also people who were created earlier without one, and nobody twice', async () => {
+  await run(LIST);
+  const [one, two] = await Promise.all([run(LIST, { invite: true }), run(LIST, { invite: true })]);
+  expect(one.invited + two.invited).toBe(3);
+  await run(LIST, { invite: true });
+  expect(await mails()).toEqual(['anna.huber@firma.at', 'joerg@firma.at', 'lea@firma.at']);
+});
+
+it('says for each line what is wrong and creates the others', async () => {
+  const r = await run(`Name;E-Mail;Std/Woche;Eintritt;Personalnummer
+Huber, Anna;anna@firma.at;38.5;1.9.2020;1
+Anna Zwei;ANNA@firma.at;;;
+Ohne Mail;;;;
+Bert Datum;bert@firma.at;;31.02.2020;
+Cora Stunden;cora@firma.at;viel;;
+Dora Nummer;dora@firma.at;;;1
+Emil Gut;emil@firma.at;40;;2`);
+  expect(states(r)).toEqual([3, 0, 4]);
+  expect(r.rows.map((x: { error?: string }) => x.error ?? 'ok')).toEqual(['ok', 'E-Mail steht schon weiter oben in der Liste', 'ok', 'Eintritt unklar, z. B. 01.09.2020 („31.02.2020“)', 'Wochenstunden unklar, z. B. 38,5 („viel“)', 'Personalnummer hat schon Anna Huber', 'ok']);
+  expect((await b.db.query(`select name from zt_users where id <> $1 order by name`, [owner])).rows).toEqual([{ name: 'Anna Huber' }, { name: 'Emil Gut' }, { name: 'Ohne Mail' }]);
+});
+
+it('people without an address are recognised by name and number', async () => {
+  const list = 'Name;Personalnummer\nKarim Demir;11\nLena Bauer;\nPaul Moser;12\nPaul Moser;13';
+  const first = await run(list, { invite: true });
+  expect([first.created, first.invitable, await mails()]).toEqual([4, 0, []]);
+  expect((await b.db.query(`select 1 from zt_users where email is null`)).rows).toHaveLength(4);
+  expect(states(await run(list))).toEqual([0, 4, 0]);
+  // another number is another person; a number on one side only has to be checked, so nobody is left out without a word
+  const other = await run('Name;Personalnummer\nkarim demir;\nLena Bauer;21\nPaul Moser;14');
+  expect(other.rows.map((r: { state: string; error?: string }) => r.error ?? r.state)).toEqual([expect.stringContaining('Karim Demir gibt es schon (Nr. 11)'), expect.stringContaining('Lena Bauer gibt es schon (ohne Personalnummer)'), 'new']);
+  const twice = await run('Name\nEva Klein\nEva Klein');
+  expect([states(twice), twice.rows[1].error]).toEqual([[1, 0, 1], expect.stringContaining('Personalnummern')]);
+  await b.db.query(`update zt_users set active = false where name = 'Eva Klein'`);
+  expect((await run('Name;Personalnummer\nEva Klein;77')).rows[0].error).toContain('ohne Personalnummer, deaktiviert');
+  const later = await run('Name;E-Mail\nLena Bauer;lena@firma.at');
+  expect([states(later), later.rows[0].error]).toEqual([[0, 0, 1], expect.stringContaining('schon ohne E-Mail angelegt')]);
+});
+
+it('reads a list without headings and an Excel file', async () => {
+  expect((await read('Nr\tName\tE-Mail\n7\tAnna Huber\tanna@firma.at')).columns).toMatchObject({ personnelNo: 0, name: 1, email: 2 });
+  const bare = await read('Anna Huber\tanna@firma.at\nJörg Müller\tjoerg@firma.at');
+  expect([bare.columns, bare.table.rows.length]).toEqual([{ email: 1, name: 0 }, 2]);
+  for (const [text, people] of [
+    ['Anna Huber\t38,5\nBert Bauer\t20', 2],
+    ['Anna Huber\nBert Bauer\nCora Cerny', 3],
+    ['Eva Startinger;38,5\nBert Bauer;20', 2],
+    ['Mitarbeiter\nBert Bauer', 1],
+    ['Dienstnehmer;Std\nBert Bauer;20', 1],
+  ] as const) {
+    const t = await read(text);
+    expect([t.table.rows.length, t.columns.name], text).toEqual([people, 0]);
+  }
+  const names = new ExcelJS.Workbook();
+  names.addWorksheet('Tabelle1').addRows([['Name'], ['Anna Huber'], ['Bert Bauer']]);
+  const list = new FormData();
+  list.append('file', new File([(await names.xlsx.writeBuffer()) as ArrayBuffer], 'namen.xlsx'));
+  const only = await (await route.POST(new Request('http://localhost/', { method: 'POST', body: list }), { params: {} })).json();
+  expect((await post({ table: only.table, columns: only.columns })).rows).toMatchObject([{ state: 'new', name: 'Anna Huber' }, { state: 'new', name: 'Bert Bauer' }]);
+  const wb = new ExcelJS.Workbook();
+  const ws = wb.addWorksheet('Personal');
+  ws.addRow(['Mitarbeiter', 'E-Mail-Adresse', 'Wochenstunden', 'Eintrittsdatum']);
+  ws.addRow(['Anna Huber', { text: 'anna@firma.at', hyperlink: 'mailto:anna@firma.at' }, 38.5, new Date(Date.UTC(2019, 2, 1))]);
+  const form = new FormData();
+  form.append('file', new File([(await wb.xlsx.writeBuffer()) as ArrayBuffer], 'personal.xlsx'));
+  const res = await route.POST(new Request('http://localhost/', { method: 'POST', body: form }), { params: {} });
+  const { table, columns } = await res.json();
+  expect((await post({ table, columns })).rows).toMatchObject([{ state: 'new', name: 'Anna Huber', email: 'anna@firma.at', weeklyMinutes: 2310, startDate: '2019-03-01' }]);
+});
+
+it('is for admins, and for 200 people at most', async () => {
+  const many = 'Name\tE-Mail\n' + Array.from({ length: 201 }, (_, i) => `Person ${i}\tp${i}@firma.at`).join('\n');
+  expect((await b.call(route.POST, { body: { text: many } })).status).toBe(400);
+  await b.as(await b.addUser('manager', 'Nina Leitung'));
+  expect((await b.call(route.POST, { body: { text: LIST } })).status).toBe(401);
+});
+
+describe('a list as it is in real life', () => {
+  const upload = async (name: string, content: BlobPart) => {
+    const form = new FormData();
+    form.append('file', new File([content], name));
+    return (await route.POST(new Request('http://localhost/', { method: 'POST', body: form }), { params: {} })).json();
+  };
+  const xlsx = async (rows: unknown[][]) => {
+    const wb = new ExcelJS.Workbook();
+    wb.addWorksheet('Personal').addRows(rows);
+    return (await wb.xlsx.writeBuffer()) as ArrayBuffer;
+  };
+  const preview = async (d: { table: object; columns: object; skip?: number[] }, more: object = {}) => (await post({ table: d.table, columns: d.columns, skip: d.skip, ...more })).rows.filter((r: { state: string }) => r.state !== 'skipped');
+
+  it('a title above, a total below and hours under any heading', async () => {
+    const rows = [['Personal Café Morgenrot, Stand Dezember 2026'], ['Name', 'Tätigkeit', 'Std', 'Dienste'], ['Petra Meier', 'Service', '20 Std', 'Mo-Mi'], ['Paul Klein', 'Service', '12', 'Sa, So'], ['Ivan Novak', 'Backstube', '30h', 'Dienstplan'], ['Summe', '', '62', '']];
+    for (const d of [await upload('p.csv', rows.map((r) => r.join(';')).join('\r\n')), await upload('p.xlsx', await xlsx(rows)), await read(rows.map((r) => r.join('\t')).join('\n'))]) {
+      expect(d.table.headers).toEqual(['Name', 'Tätigkeit', 'Std', 'Dienste']);
+      expect((await preview(d)).map((r: { name: string; weeklyMinutes: number; workDays: number[]; byRoster: boolean; vacationDays: number }) => [r.name, r.weeklyMinutes, r.workDays, r.byRoster, r.vacationDays])).toEqual([
+        ['Petra Meier', 1200, [1, 2, 3], false, 15],
+        ['Paul Klein', 720, [6, 7], false, 10],
+        ['Ivan Novak', 1800, [1, 2, 3, 4, 5], true, 25],
+      ]);
+    }
+    for (const h of ['Std.', 'Std/Wo', 'h/Woche', 'Wochenstd.', 'Beschäftigungsausmaß', 'Kontingent']) expect((await read(`Name;${h}\nAnna Huber;20 Std`)).columns.weeklyHours, h).toBe(1);
+    for (const h of ['Überstunden', 'Stundenlohn', 'Mehrstunden']) expect((await read(`Name;${h}\nAnna Huber;12`)).columns.weeklyHours, h).toBeUndefined();
+    // the number of days does not say which ones
+    expect((await read('Name;Arbeitstage\nAnna Huber;5')).columns.workDays).toBeUndefined();
+  });
+
+  it('takes hours, days and dates only from columns that mean them', async () => {
+    for (const [heading, cells, field] of [
+      ['Wochenstunden inkl. Mehrarbeit', ['38,5', '20'], 'weeklyHours'],
+      ['Einsatzstunden/Woche', ['38,5', '20'], 'weeklyHours'],
+      ['Vertragsstunden', ['38,5', '20'], 'weeklyHours'],
+      ['Überstunden', ['12 Std', '3 Std'], null],
+      ['ZA Std', ['12', '3'], null],
+      ['Brutto/Std.', ['14,50', '15'], null],
+      ['€/Std', ['14,50', '15'], null],
+      ['Std/Tag', ['8', '4'], null],
+      ['Stunden/Monat', ['43', '40'], null],
+      ['Pause', ['1h', '1h'], null],
+      ['Mo', ['8h', '4h'], null],
+      ['Anmerkung', ['', '10h'], null],
+      ['Ruhetag', ['Montag', 'Dienstag'], null],
+      ['Freier Tag', ['Mo', 'Di'], null],
+      ['Kürzel', ['Mi', 'So'], null],
+      ['Bemerkung', ['macht den Dienstplan', ''], null],
+      ['Dienst', ['Dienstplan', 'lt. Plan'], 'workDays'],
+      ['Eintritt', ['03.2021', '11.2020'], 'startDate'],
+      ['Arbeitsbeginn', ['08:00', '09:00'], null],
+      ['Karenz seit', ['1.3.2026', ''], null],
+      ['Startsaldo', ['12', '-3'], 'balance'],
+      ['Urlaub verbraucht', ['13', '4'], null],
+      ['Nummer', ['0664 1234567', '0676 7654321'], null],
+      ['Vorgesetzter (Name)', ['Olga Chef', 'Olga Chef'], null],
+    ] as const) {
+      const d = await read(`Mitarbeiter\t${heading}\nAnna Huber\t${cells[0]}\nPaul Klein\t${cells[1]}`);
+      expect(Object.entries(d.columns).filter(([, c]) => c === 1).map(([f]) => f), heading).toEqual(field ? [field] : []);
+      expect((await preview(d)).map((r: { state: string; name: string }) => [r.state, r.name]), heading).toEqual([['new', 'Anna Huber'], ['new', 'Paul Klein']]);
+    }
+    const both = await read('Name\tStd/Tag\tBeschäftigungsausmaß\tWochenstunden\nAnna Huber\t8\t50%\t20');
+    expect(both.columns.weeklyHours).toBe(3);
+  });
+
+  it('nobody is lost: a job is no heading, and a total only what has no person next to it', async () => {
+    const names = async (text: string) => (await preview(await read(text))).map((r: { name: string }) => r.name);
+    expect(await names('Anna Huber\tKöchin\t2019\nPaul Klein\tMitarbeiter Service\tseit 2021\nMia Lang\tLehrling\t2023')).toEqual(['Anna Huber', 'Paul Klein', 'Mia Lang']);
+    expect(await names('Mitarbeiter\t\nPaul Klein\tPersonalchef\nMia Lang\tService')).toEqual(['Paul Klein', 'Mia Lang']);
+    expect(await names('Unser Team 2026\nEva Startinger\tKüche\nAnna Huber\tKüche')).toEqual(['Eva Startinger', 'Anna Huber']);
+    expect(await names('Nachname\tVorname\tStunden\nTotal\tPeter\t20\nSumme\tEva\t38,5\nSumme\t\t58,5')).toEqual(['Peter Total', 'Eva Summe']);
+    expect(await names('Abteilung\tName\tStunden\nGesamt\tOlga Chef\t40\nKüche\tAnna Huber\t20')).toEqual(['Olga Chef', 'Anna Huber']);
+    // what is left out by itself is said, and can be taken all the same
+    const d = await read('Personalstand per\t1.12.2026\nName\tStunden\nKüche\t\nAnna Huber\t20\nMax Moser\t\nMia Lang\t10\nGesamtstunden\t20\n* geringfügig\t');
+    expect([d.above, d.skip]).toEqual([['Personalstand per 1.12.2026'], [0, 4, 5]]);
+    const r = await post({ table: d.table, columns: d.columns, skip: [4, 5], dryRun: false });
+    expect(r.rows.map((x: { state: string; name: string }) => [x.state, x.name])).toEqual([['new', 'Küche'], ['new', 'Anna Huber'], ['new', 'Max Moser'], ['new', 'Mia Lang'], ['skipped', 'Gesamtstunden 20'], ['skipped', '* geringfügig']]);
+    expect(r.created).toBe(4);
+  });
+
+  it('headings with words of their own, a title of one word, and totals with a text', async () => {
+    const show = async (text: string) => (await preview(await read(text))).map((r: { name: string; weeklyMinutes: number }) => `${r.name} ${r.weeklyMinutes / 60}`);
+    const two = 'Anna Huber\t38,5\nPaul Klein\t20';
+    for (const head of ['Vollständiger Name\tStd (vereinbart)', 'MA-Name\tStunden wöchentlich', 'Kollege\tStunden wöchentlich', 'Name\tStunden lt. KV', 'Name\tStd (Winter)']) expect(await show(`${head}\n${two}`), head).toEqual(['Anna Huber 38.5', 'Paul Klein 20']);
+    expect((await read('Name\tKV-Stunden\tIst-Stunden\nAnna Huber\t38,5\t20')).columns.weeklyHours).toBe(2);
+    for (const title of ['Mitarbeiter', 'Personal']) expect(await show(`${title}\nName\tTelefon\tTätigkeit\nAnna Huber\t0664 123\tKoch`), title).toEqual(['Anna Huber 40']);
+    for (const total of ['Summe: 2 Personen\t58,5', 'Gesamt 2 Mitarbeiter\t58,5', 'Total Stunden\t58,5', 'Summe der Stunden\t58,5', 'Summe\t58,5\tentspricht 1,46 VZÄ']) expect(await show(`Name\tStunden\n${two}\n${total}`), total).toEqual(['Anna Huber 38.5', 'Paul Klein 20']);
+    expect(await show('Name\tStunden\nTotal Peter\t20\nMaria Summerer\t20')).toEqual(['Total Peter 20', 'Maria Summerer 20']);
+    expect(await show('Name\tBeschäftigungsausmaß\nAnna Huber\t100\nPaul Klein\t50')).toEqual(['Anna Huber 40', 'Paul Klein 20']);
+    // hours stay hours: with a total below, an explanation in the heading, or a slip of the pen
+    expect(await show('Name\tBeschäftigungsausmaß\nAnna Huber\t38,5\nPaul Klein\t20\nMia Berg\t30\nSumme\t88,5')).toEqual(['Anna Huber 38.5', 'Paul Klein 20', 'Mia Berg 30']);
+    expect(await show('Name\tStd (100% = 38,5)\nAnna Huber\t38,5\nPaul Klein\t20')).toEqual(['Anna Huber 38.5', 'Paul Klein 20']);
+    expect((await show('Name\tBeschäftigungsausmaß\nAnna Huber\t385\nPaul Klein\t20'))[1]).toBe('Paul Klein 20');
+    expect(await show('Name\tStunden\tNotiz\nAnna Huber\t38,5\t\nPaul Klein\t20\t\nSumme\t58,5\tohne Lehrlinge')).toEqual(['Anna Huber 38.5', 'Paul Klein 20']);
+    expect(await show('Name\tStunden\nPaul Klein, BA\t20\nHuber, Anna\t20')).toEqual(['Paul Klein, BA 20', 'Anna Huber 20']);
+    expect((await read('Name\tPersonalnummer\nAnna Huber\t0012345\nPaul Klein\t0012346')).columns.personnelNo).toBe(1);
+  });
+
+  it('surname and first name in any order, and hours behind a dash or as a share of full-time work', async () => {
+    const show = async (text: string) => (await preview(await read(text))).map((r: { name: string; weeklyMinutes: number }) => `${r.name} ${r.weeklyMinutes / 60}`);
+    expect(await show('Name\tVorname\tStunden\nHuber\tAnna\t38,5')).toEqual(['Anna Huber 38.5']);
+    expect(await show('Name\tVorname\nAnna Huber\tAnna')).toEqual(['Anna Huber 40']);
+    expect(await show('Nachname Vorname\nHuber Anna\nvan der Berg Mia')).toEqual(['Anna Huber 40', 'van der Berg Mia 40']);
+    expect(await show('Name, Vorname\tStunden\nHuber, Anna\t20')).toEqual(['Anna Huber 20']);
+    expect(await show('Anna Huber 38,5 Std\nPaul Klein - 20h\nMia Lang: 10 Std')).toEqual(['Anna Huber 38.5', 'Paul Klein 20', 'Mia Lang 10']);
+    expect(await show('Name\tBeschäftigungsausmaß\nAnna Huber\t100%\nPaul Klein\t50 %')).toEqual(['Anna Huber 40', 'Paul Klein 20']);
+    expect(await show('Name\tAusmaß in %\nAnna Huber\t100\nPaul Klein\t50')).toEqual(['Anna Huber 40', 'Paul Klein 20']);
+    // unclear ones can be put right next to the name
+    const rows = await preview(await read('Paul Klein 10-15 Std\nJo Berg (99h)'));
+    expect(rows.map((r: { state: string; faults: string[] }) => [r.state, r.faults])).toEqual([['error', ['name']], ['error', ['name']]]);
+  });
+
+  it('an Excel file with merged titles, hours above 24, percentages and several sheets', async () => {
+    const wb = new ExcelJS.Workbook();
+    wb.addWorksheet('Info').addRows([['Firma', 'Café Rose'], ['Stand', '1.12.2026']]);
+    const a = wb.addWorksheet('Küche');
+    a.addRows([['Personalliste 2026'], ['Name', 'Wochenstunden'], ['Anna Huber', 38.5 / 24], ['Paul Klein', 20 / 24]]);
+    a.mergeCells('A1:B1');
+    a.getColumn('B').numFmt = '[h]:mm';
+    const c = wb.addWorksheet('Service');
+    c.addRows([['Name', 'Beschäftigungsausmaß'], ['Mia Lang', 0.5]]);
+    c.getColumn('B').numFmt = '0%';
+    const file = (await wb.xlsx.writeBuffer()) as ArrayBuffer;
+    const d = await upload('team.xlsx', file);
+    expect([d.sheets, d.sheet, d.above]).toEqual([['Info', 'Küche', 'Service'], 1, ['Personalliste 2026']]);
+    expect((await preview(d)).map((r: { name: string; weeklyMinutes: number }) => [r.name, r.weeklyMinutes])).toEqual([['Anna Huber', 2310], ['Paul Klein', 1200]]);
+    const form = new FormData();
+    form.append('file', new File([file], 'team.xlsx'));
+    form.append('sheet', '2');
+    const e = await (await route.POST(new Request('http://localhost/', { method: 'POST', body: form }), { params: {} })).json();
+    expect((await preview(e)).map((r: { name: string; weeklyMinutes: number }) => [r.name, r.weeklyMinutes])).toEqual([['Mia Lang', 1200]]);
+  });
+
+  it('hours behind the name in a single column, and lines without headings stay people', async () => {
+    const one = await read('Petra Meier 20 Std\nPaul Klein (12h)\nMax Moser');
+    expect((await preview(one)).map((r: { name: string; weeklyMinutes: number }) => [r.name, r.weeklyMinutes])).toEqual([['Petra Meier', 1200], ['Paul Klein', 720], ['Max Moser', 2400]]);
+    const bare = await read('Max Moser\nPetra Meier\tpetra@firma.at');
+    expect((await preview(bare)).map((r: { name: string }) => r.name)).toEqual(['Max Moser', 'Petra Meier']);
+    expect((await read('Name\nHuber, Anna\nKlein, Paul')).table.rows).toEqual([['Huber, Anna'], ['Klein, Paul']]);
+  });
+
+  it('says which field is wrong, reads a month as its first day, and takes the days chosen for everybody else', async () => {
+    const d = await read('Name;Wochenstunden;Eintritt;Arbeitstage;E-Mail\nAnna Huber;12-15;März 2021;Mo-Fr;anna@\nBert Bauer;20;03/2019;;\nCora Cerny;20;1.5.2020;Mi–So;');
+    const rows = await preview(d, { byRoster: false, workDays: [7, 6, 6] });
+    expect(rows[0]).toMatchObject({ state: 'error', faults: ['email', 'weeklyHours'], startDate: '2021-03-01' });
+    expect(rows[1]).toMatchObject({ state: 'new', workDays: [6, 7], vacationDays: 10, startDate: '2019-03-01' });
+    expect(rows[2]).toMatchObject({ workDays: [3, 4, 5, 6, 7], vacationDays: 25 });
+    d.table.rows[0][1] = '15';
+    d.table.rows[0][4] = '';
+    await post({ table: d.table, columns: d.columns, byRoster: true, dryRun: false });
+    const { rows: saved } = await b.db.query<{ name: string; employment: { workDays: number[]; targetMode?: string } }>(`select name, employment from zt_users where id <> $1 order by name`, [owner]);
+    expect(saved.map((u) => [u.name, u.employment.workDays, u.employment.targetMode])).toEqual([['Anna Huber', [1, 2, 3, 4, 5], undefined], ['Bert Bauer', [1, 2, 3, 4, 5], 'plan'], ['Cora Cerny', [3, 4, 5, 6, 7], undefined]]);
+  });
+});
+
+it('takes departments and the birth date of people under 18, and names apprentices without one', async () => {
+  const year = Number(TODAY.slice(0, 4));
+  await b.db.query(`insert into zt_departments (org_id, name) values ($1,'Service')`, [b.orgId]);
+  const list = `Name\tE-Mail\tAbteilung\tGeburtsdatum\tFunktion
+Lena Lehrling-Test\tlena@firma.at\tservice\t01.02.${year - 16}\tLehrling 2. Lehrjahr
+Paul Alt\tpaul@firma.at\tKüche\t01.02.1980\tKoch
+Kim Ohne\tkim@firma.at\tKüche\t\t1. Lehrjahr`;
+  const { table, columns } = await read(list);
+  expect([columns.department, columns.birthDate]).toEqual([2, 3]);
+  const preview = await post({ table, columns });
+  expect(preview.rows.map((r: { name: string; birthDate: string | null; ageUnknown?: boolean }) => [r.name, r.birthDate, !!r.ageUnknown])).toEqual([['Lena Lehrling-Test', `${year - 16}-02-01`, false], ['Paul Alt', null, false], ['Kim Ohne', null, true]]);
+  await run(list);
+  const { rows } = await b.db.query<{ name: string; department: string; employment: { birthDate?: string } }>(`select u.name, d.name as department, u.employment from zt_users u join zt_departments d on d.id = u.department_id order by u.name`);
+  expect(rows.map((r) => [r.name, r.department, r.employment.birthDate])).toEqual([['Kim Ohne', 'Küche', undefined], ['Lena Lehrling-Test', 'Service', `${year - 16}-02-01`], ['Paul Alt', 'Küche', undefined]]);
+  await b.db.query(`update zt_users set department_id = null`);
+  await b.db.query(`delete from zt_departments`);
+});
+
+it('a birth date that is not needed or not readable keeps nobody out', async () => {
+  const { table, columns } = await read(`Name (geboren am)\tGeburtsdatum\tGeburtsdatum Kind
+Hanna Haus\t12.05.1948\t01.02.2015
+Ivo Immer\t03.04.48\t
+Jana Jung\t12.05.
+Karl Kern\t01.01.1970\t`);
+  expect([columns.name, columns.birthDate]).toEqual([0, 1]);
+  const preview = await post({ table, columns });
+  expect(preview.rows.map((r: { state: string; birthDate: string | null; ageUnknown?: boolean }) => [r.state, r.birthDate, !!r.ageUnknown])).toEqual([['new', null, false], ['new', null, false], ['new', null, true], ['new', null, false]]);
+  // social security numbers are no dates
+  expect((await read(`Name\tSVNr./Geburtsdatum\nHanna Haus\t1234 120548\nKarl Kern\t4321 010170`)).columns.birthDate).toBeUndefined();
+});
+
+it('gives the hours of each weekday to people with the usual week only', async () => {
+  await b.db.query(`update zt_orgs set settings = settings || '{"normalWeeklyMinutes":2310}'`);
+  const dayHours = { 1: 510, 2: 510, 3: 510, 4: 510, 5: 270 };
+  await run('Name\tE-Mail\tWochenstunden\nAnna Voll\tanna@firma.at\t38,5\nTom Teil\ttom@firma.at\t20', { dayHours });
+  const { rows } = await b.db.query<{ employment: { dailyPattern?: object } }>(`select employment from zt_users where id <> $1 order by name`, [owner]);
+  expect(rows.map((r) => r.employment.dailyPattern)).toEqual([dayHours, undefined]);
+  await b.db.query(`update zt_orgs set settings = settings - 'normalWeeklyMinutes'`);
+});
+
+it('a phone number is taken only from a column about nothing else', async () => {
+  const of = async (heads: string, ...cells: string[]) => (await read(`${heads}\n${cells.join('\t')}`)).columns;
+  for (const h of ['Stunden pro Woche (Mobil)', 'Wochenstunden Mobile Dienste']) expect(await of(`Name\t${h}`, 'Anna Arm', '20'), h).toMatchObject({ weeklyHours: 1 });
+  expect((await of('Name\tEintritt mobiler Dienst', 'Anna Arm', '01.02.2024')).startDate).toBe(1);
+  for (const h of ['Tel. Eltern', 'Tel. Mutter', 'Telefonnummer Ehepartner', 'Telefon Vorgesetzte', 'Telefonzulage', 'Mobiles Arbeiten', 'Telefon Firma']) expect((await of(`Name\t${h}`, 'Anna Arm', '0664 1234567')).phone, h).toBeUndefined();
+  for (const h of ['Telefon', 'Tel.-Nr.', 'Handy-Nr.', 'Mobilnummer', 'Telefon (dienstlich)', 'Tel./Mobil', 'Diensthandy']) expect((await of(`Name\tMobiles Arbeiten\t${h}`, 'Anna Arm', 'ja', '0664 1234567')).phone, h).toBe(2);
+  // without headings a date or a number of the staff is none
+  for (const c of ['01/09/2020', '01234567']) expect((await read(`Anna Arm\t${c}\nBert Bein\t${c}`)).columns.phone, c).toBeUndefined();
+});
+
+it('reads a language however the list writes it', async () => {
+  const texts = ['de-AT', 'en_GB', 'Deutsch (Österreich)', 'Deutsch B2', 'Deutsch (Muttersprache)', 'Serbo-Kroatisch', 'Deutsch (Türkisch)', 'B2'];
+  const list = ['Name\tE-Mail\tSprache', ...texts.map((x, i) => `Person ${'ABCDEFGH'[i]}\tsprache${i}@list.at\t${x}`)].join('\n');
+  const { table, columns } = await read(list);
+  const preview = await post({ table, columns });
+  expect(preview.rows.map((r: { lang: string | null }) => r.lang)).toEqual(['de', 'en', 'de', 'de', 'de', 'bks', null, null]);
+  expect((await read('Name\tSprache (Muttersprache)\nAda Ak\tTürkisch')).columns.lang).toBeUndefined();
+  expect((await read('Name\tSprache (App)\nAda Ak\tTürkisch')).columns.lang).toBe(1);
+});
+
+it('takes over the language, and the invitation comes in it', async () => {
+  const list = 'Name\tE-Mail\tSprache\nAda Ak\tada@list.at\tTürkisch\nBojan B\tbojan@list.at\tBosnisch/Kroatisch\nCora C\tcora@list.at\tDeutsch, Ungarisch\nDana D\tdana@list.at\tPolnisch\nEmil E\temil@list.at\t';
+  const { table, columns } = await read(list);
+  expect(columns).toMatchObject({ name: 0, email: 1, lang: 2 });
+  const preview = await post({ table, columns });
+  expect(preview.rows.map((r: { lang: string | null; langUnknown?: string }) => [r.lang, r.langUnknown])).toEqual([['tr', undefined], ['bks', undefined], [null, 'Deutsch, Ungarisch'], [null, 'Polnisch'], [null, undefined]]);
+  await run(list, { invite: true });
+  const { rows } = await b.db.query<{ lang: string | null }>(`select lang from zt_users where email like '%@list.at' order by email`);
+  expect(rows.map((r) => r.lang)).toEqual(['tr', 'bks', null, null, null]);
+  expect(getLastMails().find((m) => m.to === 'ada@list.at')?.subject).toMatch(/^Davet: /);
+  expect((await read('Name\tMuttersprache\nAda Ak\tTürkisch')).columns.lang).toBeUndefined();
+});
+
+it('takes over phone numbers, also those Excel has made shorter', async () => {
+  const list = `Name\tHandy\tTelefon Notfall
+Anna Arm\t0664/123 45 67\t01 111111
+Bert Bein\t6641234567\t
+Cora Chor\t436641234567\t
+Dora Dach\tnur Mail\t`;
+  const { table, columns } = await read(list);
+  expect([columns.name, columns.phone]).toEqual([0, 1]);
+  const preview = await post({ table, columns });
+  expect(preview.rows.map((r: { state: string; phone: string | null; phoneUnread?: string }) => [r.state, r.phone, r.phoneUnread])).toEqual([['new', '0664/123 45 67', undefined], ['new', '06641234567', undefined], ['new', '+436641234567', undefined], ['new', null, 'nur Mail']]);
+  await run(list);
+  const { rows } = await b.db.query<{ phone: string | null }>(`select phone from zt_users where id <> $1 order by name`, [owner]);
+  expect(rows.map((r) => r.phone)).toEqual(['0664/123 45 67', '06641234567', '+436641234567', null]);
+  // without headings the numbers speak for themselves, and a private one is only taken when somebody chooses the column
+  expect((await read('Anna Arm\t0664 1234567\nBert Bein\t0664 7654321')).columns.phone).toBe(1);
+  expect((await read('Name\tTelefon privat\nAnna Arm\t0664 1234567')).columns.phone).toBeUndefined();
+});

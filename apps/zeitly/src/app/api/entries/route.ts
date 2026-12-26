@@ -2,8 +2,9 @@ import { z } from 'zod';
 import { getDb } from '@/db/client';
 import { apiSession, clientIp } from '@/lib/auth';
 import { fail, handler, json, parseBody, unauthorized } from '@/lib/api';
-import { createEntry, entrySchema, resolveTargetUser } from '@/lib/entries';
+import { createEntry, entrySchema } from '@/lib/entries';
 import { listEntries } from '@/lib/repo';
+import { assertCanManage } from '@/lib/team';
 
 export const dynamic = 'force-dynamic';
 
@@ -13,8 +14,8 @@ export const GET = handler(async (req) => {
   const url = new URL(req.url);
   const q = z.object({ from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), userId: z.string().uuid().optional() }).safeParse(Object.fromEntries(url.searchParams));
   if (!q.success) return fail(400, 'from/to erforderlich (YYYY-MM-DD).');
-  const userId = resolveTargetUser(s, q.data.userId);
   const db = await getDb();
+  const { id: userId } = await assertCanManage(db, s, q.data.userId);
   return json({ entries: await listEntries(db, s.org.id, userId, q.data.from, q.data.to) });
 });
 

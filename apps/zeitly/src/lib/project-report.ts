@@ -1,0 +1,160 @@
+import 'server-only';
+import { z } from 'zod';
+import type { DbClient } from '@/db/client';
+import { isoDate } from '@/domain/fields';
+import { entryNetMinutes } from '@/domain/rules';
+import { addDays, monthRange } from '@/domain/time';
+import type { EntryLocation, EntryType, ISODate } from '@/domain/types';
+import type { AuditActor } from './audit';
+import { ApiError } from './api';
+import type { Session } from './auth';
+import { moveToProject } from './entries';
+import { hoursDecimal } from './export/common';
+import { orgRules, type OrgRow } from './org';
+import { prevMonth } from './period';
+import { isFrozenStatus, isLockedStatus, listOrgEntries, toEntry, type EntryRow, type PeriodRow, type ProjectRow } from './repo';
+import { assertProject } from './team';
+
+/** What stands for bookings without a project in the address and in the calls. */
+export const NO_PROJECT = 'ohne';
+
+export interface ReportLine {
+  id: string;
+  date: ISODate;
+  userId: string;
+  name: string;
+  type: EntryType;
+  location: EntryLocation;
+  start: string | null;
+  end: string | null;
+  minutes: number;
+  note: string | null;
+  /** The note without what the app itself wrote into it: who ended a clock and why is not for customers. */
+  done: string;
+  /** The person was removed from the company; their bookings only stay on record. */
+  gone: boolean;
+  /** The month is handed in or closed: the booking cannot be changed any more. */
+  locked: boolean;
+}
+
+export interface ProjectReport {
+  lines: ReportLine[];
+  /** Hours per person, most first. */
+  people: Array<{ name: string; minutes: number }>;
+  work: number;
+  travel: number;
+  /** Clocks that are still running on the project, and bookings whose end is missing. */
+  running: number;
+  /** People and months that are not approved yet, so that hours can still change. */
+  open: Array<{ name: string; year: number; month: number }>;
+}
+
+/** What the customer gets to see, as chosen on the page. */
+export interface ReportView {
+  names: boolean;
+  notes: boolean;
+  times: boolean;
+  travel: boolean;
+  amounts: boolean;
+}
+
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+/** Longest span of a list. */
+const MOST_DAYS = 400;
+
+/** Span and choices from the address. Names are left out unless they are asked for. `f` says that the form was sent: then a missing tick means no. */
+export function readReport(q: Record<string, string | undefined>, today: ISODate): { from: ISODate; to: ISODate; view: ReportView } {
+  const [y, m] = [Number(today.slice(0, 4)), Number(today.slice(5, 7))];
+  // early in a month the last one is billed
+  const usual = Number(today.slice(8)) <= 10 ? monthRange(...prevMonth(y, m)) : monthRange(y, m);
+  const valid = (d: string | undefined): d is string => !!d && DAY.test(d) && isoDate.safeParse(d).success;
+  let [from, to] = valid(q.von) && valid(q.bis) ? [q.von, q.bis] : [usual.from, usual.to];
+  if (from > to) [from, to] = [to, from];
+  if (to > addDays(from, MOST_DAYS)) to = addDays(from, MOST_DAYS);
+  const tick = (key: string, usually: boolean) => (q.f ? q[key] === '1' : usually);
+  return { from, to, view: { names: tick('namen', false), notes: tick('notizen', true), times: tick('zeiten', false), travel: tick('reise', true), amounts: tick('betrag', true) } };
+}
+/** The same choices as an address, for the files. */
+export const reportQuery = (from: ISODate, to: ISODate, v: ReportView): string =>
+  new URLSearchParams({ von: from, bis: to, f: '1', ...(v.names && { namen: '1' }), ...(v.notes && { notizen: '1' }), ...(v.times && { zeiten: '1' }), ...(v.travel && { reise: '1' }), ...(v.amounts && { betrag: '1' }) }).toString();
+
+export type RatedProject = ProjectRow & { rate: number | null };
+
+/** Projects with what an hour costs the customer. Only for admins: listProjects() leaves the rate out, it reaches everybody's screens. */
+export async function ratedProjects(db: DbClient, orgId: string): Promise<RatedProject[]> {
+  const { rows } = await db.query<ProjectRow & { hourly_rate: string | null }>(`select * from zt_projects where org_id = $1 order by code`, [orgId]);
+  return rows.map(({ hourly_rate, ...p }) => ({ ...p, rate: hourly_rate === null ? null : Number(hourly_rate) }));
+}
+
+/** What the app adds to notes, taken off again. */
+export const ownNote = (note: string | null): string =>
+  (note ?? '')
+    .replace(/(^| · )Ende eingetragen von [^]*$/, '')
+    .replace(/^wie geplant( \(automatisch\))?$/, '')
+    .replace(/^Plan( \(automatisch\))?: /, '')
+    .trim();
+
+type Month = Pick<PeriodRow, 'user_id' | 'year' | 'month' | 'status'> & { rounding: number | null };
+/** Status of the months of a span, and the minutes of a booking as its month counts them: closed and reopened ones round as they did then. */
+async function monthsOf(db: DbClient, org: OrgRow, from: ISODate, to: ISODate) {
+  const { rows } = await db.query<Month>(`select user_id, year, month, status, (coalesce(snapshot, terms)->'rules'->>'roundingMinutes')::int as rounding from zt_periods where org_id = $1 and make_date(year, month, 1) between date_trunc('month', $2::date) and $3::date`, [org.id, from, to]);
+  const rules = orgRules(org);
+  const months = new Map(rows.map((p) => [`${p.user_id} ${p.year}-${String(p.month).padStart(2, '0')}`, p]));
+  const monthOf = (e: EntryRow) => months.get(`${e.user_id} ${e.date.slice(0, 7)}`);
+  return {
+    status: (e: EntryRow) => monthOf(e)?.status,
+    minutes: (e: EntryRow) => entryNetMinutes(toEntry(e), { ...rules, roundingMinutes: (monthOf(e)?.rounding ?? rules.roundingMinutes) as typeof rules.roundingMinutes }),
+  };
+}
+
+/** Hours of each project in a span, by its id or NO_PROJECT; standby is no work on a project. */
+export async function projectMinutes(db: DbClient, org: OrgRow, from: ISODate, to: ISODate): Promise<Record<string, number>> {
+  const { minutes } = await monthsOf(db, org, from, to);
+  const out: Record<string, number> = {};
+  for (const e of await listOrgEntries(db, org.id, from, to)) if (e.type !== 'oncall') out[e.project_id ?? NO_PROJECT] = (out[e.project_id ?? NO_PROJECT] ?? 0) + minutes(e);
+  return out;
+}
+
+/** Bookings of one project, or of none, as they are now. */
+export async function projectReport(db: DbClient, org: OrgRow, projectId: string | null, from: ISODate, to: ISODate, travel = true): Promise<ProjectReport> {
+  const [entries, users, { status, minutes }, timers] = [
+    (await listOrgEntries(db, org.id, from, to)).filter((e) => e.project_id === projectId && e.type !== 'oncall' && (travel || e.type !== 'travel')),
+    await db.query<{ id: string; name: string; gone: boolean }>(`select id, name, deleted_at is not null as gone from zt_users where org_id = $1`, [org.id]),
+    await monthsOf(db, org, from, to),
+    await db.query<{ n: number }>(`select count(*)::int as n from zt_timers where org_id = $1 and project_id is not distinct from $2 and type <> 'oncall' and (started_at at time zone $3)::date between $4 and $5`, [org.id, projectId, org.time_zone, from, to]),
+  ];
+  const nameOf = new Map(users.rows.map((u) => [u.id, u.name]));
+  const gone = new Set(users.rows.flatMap((u) => (u.gone ? [u.id] : [])));
+  const done = entries.filter((e) => e.duration_minutes !== null || (e.start_at && e.end_at));
+  const lines = done
+    .map((e): ReportLine => ({ id: e.id, date: e.date, userId: e.user_id, name: nameOf.get(e.user_id) ?? 'Unbekannt', type: e.type, location: e.location, start: e.start_at, end: e.end_at, minutes: minutes(e), note: e.note, done: ownNote(e.note), gone: gone.has(e.user_id), locked: isLockedStatus(status(e)) }))
+    .sort((a, b) => a.date.localeCompare(b.date) || a.name.localeCompare(b.name, 'de') || (a.start ?? '').localeCompare(b.start ?? ''));
+  const people = new Map<string, { name: string; minutes: number }>();
+  for (const l of lines) people.set(l.userId, { name: l.name, minutes: (people.get(l.userId)?.minutes ?? 0) + l.minutes });
+  const open = new Map<string, { name: string; year: number; month: number }>();
+  for (const e of done) if (!isFrozenStatus(status(e))) open.set(`${e.user_id} ${e.date.slice(0, 7)}`, { name: nameOf.get(e.user_id) ?? 'Unbekannt', year: Number(e.date.slice(0, 4)), month: Number(e.date.slice(5, 7)) });
+  const sum = (type: EntryType) => lines.reduce((n, l) => n + (l.type === type ? l.minutes : 0), 0);
+  return { lines, people: [...people.values()].sort((a, b) => b.minutes - a.minutes || a.name.localeCompare(b.name, 'de')), work: sum('work'), travel: sum('travel'), running: timers.rows[0].n + entries.length - done.length, open: [...open.values()].sort((a, b) => a.year - b.year || a.month - b.month || a.name.localeCompare(b.name, 'de')) };
+}
+
+/** Euros at an hourly rate, from the hours with two decimals as they stand on the paper: whoever checks it gets the same. */
+export const amountOf = (minutes: number, rate: number): number => Math.round((Math.round(hoursDecimal(minutes) * 100) * Math.round(rate * 100)) / 100) / 100;
+
+export const assignSchema = z.object({ projectId: z.string().uuid().nullable(), entryIds: z.array(z.string().uuid()).min(1).max(200) });
+
+/** Puts bookings on another project; those of months that were handed in or closed stay and are counted. */
+export async function assignEntries(db: DbClient, s: Session, actor: AuditActor, { projectId, entryIds }: z.infer<typeof assignSchema>): Promise<{ changed: number; kept: number }> {
+  await assertProject(db, s.org.id, projectId);
+  let changed = 0;
+  let kept = 0;
+  for (const id of new Set(entryIds)) {
+    try {
+      if (await moveToProject(db, s, actor, id, projectId)) changed++;
+    } catch (e) {
+      // closed since the page was opened, or deleted
+      if (!(e instanceof ApiError) || ![404, 409].includes(e.status)) throw e;
+      kept++;
+    }
+  }
+  return { changed, kept };
+}

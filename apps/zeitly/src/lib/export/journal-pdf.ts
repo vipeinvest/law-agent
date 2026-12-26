@@ -1,90 +1,31 @@
 import 'server-only';
-import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from 'pdf-lib';
-import type { PeriodSummary } from '@/domain/types';
-import { formatMinutes } from '@/domain/time';
-import { ABSENCE_LABELS, fmtDate, fmtDateTime, fmtMonth, LOCATION_LABELS, TYPE_LABELS, WEEKDAYS_SHORT } from '../format';
-import type { OrgRow, UserRow } from '../org';
-import type { PeriodRow, ProjectRow } from '../repo';
+import { PDFDocument, rgb, type PDFFont, type PDFPage } from 'pdf-lib';
+import { contractsBetween } from '@/domain/contract';
+import { formatMinutes, toISODate, toLocalTime } from '@/domain/time';
+import { absenceLabel, fmtBreaks, fmtDate, fmtDateTime, fmtMonth, placeLabel, TYPE_LABELS, WEEKDAYS_SHORT } from '../format';
 import { hexToRgb } from '../org';
+import type { EvaluatedPeriod } from '../period';
+import { countersignedAt } from '../countersign';
+import { settlementLines } from '../settlement-text';
+import { submittedLabel } from './common';
+import { A4, drawFooter, ensure, M, newPage, text, type Ctx } from './pdf-page';
+import { embedFonts, fit, printable, wrap } from './pdf-text';
+import { balanceOf } from '@/domain/workday';
 
-const A4: [number, number] = [595.28, 841.89];
-const M = 40;
-
-/** Replace characters outside WinAnsi so Helvetica can encode them. */
-function safe(s: string): string {
-  return s
-    .replace(/Λ/g, 'A')
-    .replace(/[–—]/g, '-')
-    .replace(/[‘’]/g, "'")
-    .replace(/[“„”]/g, '"')
-    .replace(/…/g, '...')
-    .replace(/[^\x00-\xff]/g, '?');
-}
-
-interface Ctx {
-  doc: PDFDocument;
-  page: PDFPage;
-  font: PDFFont;
-  bold: PDFFont;
-  y: number;
-  pageNo: number;
-  brand: [number, number, number];
-  header: () => void;
-  footerText: string;
-}
-
-function newPage(ctx: Ctx): void {
-  if (ctx.pageNo > 0) drawFooter(ctx);
-  ctx.page = ctx.doc.addPage(A4);
-  ctx.pageNo++;
-  ctx.y = A4[1] - M;
-  ctx.header();
-}
-
-function drawFooter(ctx: Ctx): void {
-  const text = safe(`${ctx.footerText} · Seite ${ctx.pageNo}`);
-  ctx.page.drawText(text, { x: M, y: 22, size: 7.5, font: ctx.font, color: rgb(0.45, 0.45, 0.45) });
-}
-
-function ensure(ctx: Ctx, needed: number): void {
-  if (ctx.y - needed < 50) newPage(ctx);
-}
-
-function text(ctx: Ctx, s: string, x: number, size = 9, opts: { bold?: boolean; color?: [number, number, number]; maxWidth?: number; align?: 'left' | 'right' } = {}): void {
-  const font = opts.bold ? ctx.bold : ctx.font;
-  let str = safe(s);
-  if (opts.maxWidth) {
-    while (str.length > 1 && font.widthOfTextAtSize(str, size) > opts.maxWidth) str = str.slice(0, -2) + '…'.replace('…', '.');
-  }
-  const w = font.widthOfTextAtSize(str, size);
-  const xx = opts.align === 'right' ? x - w : x;
-  const c = opts.color ?? [0.07, 0.09, 0.15];
-  ctx.page.drawText(str, { x: xx, y: ctx.y, size, font, color: rgb(c[0] / 255 > 1 ? 1 : c[0] > 1 ? c[0] / 255 : c[0], c[1] > 1 ? c[1] / 255 : c[1], c[2] > 1 ? c[2] / 255 : c[2]) });
-}
-
-export interface JournalInput {
-  org: OrgRow;
-  user: UserRow;
-  summary: PeriodSummary;
-  period: PeriodRow | null;
-  projects: ProjectRow[];
-  weeklyMinutes: number;
-  recordMode: 'full' | 'duration_only';
-  approverName?: string | null;
-}
-
-export async function buildJournalPdf(inputs: JournalInput[]): Promise<Uint8Array> {
+export async function buildJournalPdf(inputs: EvaluatedPeriod[]): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
-  const font = await doc.embedFont(StandardFonts.Helvetica);
-  const bold = await doc.embedFont(StandardFonts.HelveticaBold);
+  const { font, bold } = await embedFonts(doc);
   doc.setTitle(`Arbeitszeitnachweis ${inputs.length === 1 ? inputs[0].user.name : inputs[0]?.org.name ?? ''}`);
   doc.setAuthor('Fairhours');
   doc.setCreator('Fairhours – Arbeitszeiterfassung');
-  for (const input of inputs) renderEmployee(doc, font, bold, input);
+  for (const input of inputs) {
+    renderEmployee(doc, font, bold, input);
+    await new Promise((next) => setImmediate(next)); // two hundred sheets take a while, others clock in meanwhile
+  }
   return doc.save();
 }
 
-function renderEmployee(doc: PDFDocument, font: PDFFont, bold: PDFFont, input: JournalInput): void {
+function renderEmployee(doc: PDFDocument, font: PDFFont, bold: PDFFont, input: EvaluatedPeriod): void {
   const { org, user, summary, period, projects } = input;
   const tz = org.time_zone;
   const brandRgb = hexToRgb((org.theme as { primary?: string })?.primary || '#1f5f5b') ?? [31, 95, 91];
@@ -101,8 +42,10 @@ function renderEmployee(doc: PDFDocument, font: PDFFont, bold: PDFFont, input: J
     footerText: `${org.name} · ${user.name} · ${title} · Aufzeichnung gemäß § 26 AZG · erstellt ${fmtDateTime(new Date().toISOString(), tz)} mit Fairhours`,
     header: () => {
       ctx.page.drawRectangle({ x: 0, y: A4[1] - 26, width: A4[0], height: 26, color: rgb(brand[0], brand[1], brand[2]) });
-      ctx.page.drawText(safe((org.theme as { appName?: string })?.appName || org.name), { x: M, y: A4[1] - 17, size: 10, font: bold, color: rgb(1, 1, 1) });
-      ctx.page.drawText(safe(`${user.name} · ${title}`), { x: A4[0] - M - bold.widthOfTextAtSize(safe(`${user.name} · ${title}`), 9), y: A4[1] - 17, size: 9, font: bold, color: rgb(1, 1, 1) });
+      const heading = fit(bold, 9, `${user.name} · ${title}`, 330);
+      const headingX = A4[0] - M - bold.widthOfTextAtSize(heading, 9);
+      ctx.page.drawText(fit(bold, 10, (org.theme as { appName?: string })?.appName || org.name, headingX - M - 12), { x: M, y: A4[1] - 17, size: 10, font: bold, color: rgb(1, 1, 1) });
+      ctx.page.drawText(heading, { x: headingX, y: A4[1] - 17, size: 9, font: bold, color: rgb(1, 1, 1) });
       ctx.y = A4[1] - 50;
     },
   };
@@ -116,14 +59,14 @@ function renderEmployee(doc: PDFDocument, font: PDFFont, bold: PDFFont, input: J
   const infoLeft = [
     ['Mitarbeiter:in', user.name],
     ['Personalnummer', user.personnel_no || '–'],
-    ['E-Mail', user.email],
-    ['Wochenarbeitszeit (Vertrag)', `${formatMinutes(input.weeklyMinutes)} h`],
-    ['Erfassungsart', input.recordMode === 'full' ? 'Beginn, Ende, Pausen (§ 26 Abs 1 AZG)' : 'Nur Dauer (§ 26 Abs 3 AZG)'],
+    ['E-Mail', user.email ?? '–'],
+    ['Wochenarbeitszeit (Vertrag)', contractsBetween(input.employment, summary.from, summary.to).filter((c, i, all) => !i || c.contract.weeklyMinutes !== all[i - 1].contract.weeklyMinutes).map(({ from, contract }, i) => `${i ? `ab ${fmtDate(from, { year: false })} ` : ''}${formatMinutes(contract.weeklyMinutes)} h`).join(', ')],
+    ['Erfassungsart', input.employment.recordMode === 'full' ? 'Beginn, Ende, Pausen (§ 26 Abs 1 AZG)' : 'Nur Dauer (§ 26 Abs 3 AZG)'],
   ];
   const infoRight = [
     ['Zeitraum', `${fmtDate(summary.from)} – ${fmtDate(summary.to)}`],
     ['Status', period ? ({ open: 'Offen', submitted: 'Eingereicht', approved: 'Freigegeben', exported: 'Exportiert', reopened: 'Wieder geöffnet' } as Record<string, string>)[period.status] : 'Offen (Entwurf)'],
-    ['Eingereicht', period?.submitted_at ? `${fmtDateTime(period.submitted_at, tz)}${period.submitted_ip ? ' · IP ' + period.submitted_ip : ''}` : '–'],
+    ['Eingereicht', period?.submitted_at ? `${submittedLabel(input)}${input.submission?.by === 'employee' && period.submitted_ip ? ' · IP ' + period.submitted_ip : ''}` : '–'],
     ['Freigegeben', period?.approved_at ? `${fmtDateTime(period.approved_at, tz)}${input.approverName ? ' · ' + input.approverName : ''}` : '–'],
     ['Saldo Vormonat', `${formatMinutes(summary.balanceStartMinutes, { sign: true })} h`],
   ];
@@ -161,45 +104,55 @@ function renderEmployee(doc: PDFDocument, font: PDFFont, bold: PDFFont, input: J
   };
   drawHead();
   for (const d of summary.days) {
-    const rows: Array<{ start: string; end: string; pause: string; net: string; kind: string; note: string }> = [];
+    const rows: Array<{ start: string; end: string; pause: string; net: string; kind: string; note: string; breaks?: string }> = [];
     const timed = d.entries.filter((e) => e.startAt && e.endAt);
     for (const e of d.entries) {
       const net = e.startAt && e.endAt ? Math.max(0, Math.round((new Date(e.endAt).getTime() - new Date(e.startAt).getTime()) / 60000) - e.breakMinutes) : (e.durationMinutes ?? 0);
       const proj = e.projectId ? projects.find((p) => p.id === e.projectId)?.code : '';
       rows.push({
-        start: e.startAt ? fmtTime(e.startAt, tz) : '',
-        end: e.endAt ? fmtTime(e.endAt, tz) : e.startAt ? 'offen' : '',
+        start: e.startAt ? toLocalTime(e.startAt, tz) : '',
+        end: e.endAt ? toLocalTime(e.endAt, tz) : e.startAt ? 'offen' : '',
         pause: e.breakMinutes ? String(e.breakMinutes) : '',
         net: formatMinutes(net),
-        kind: `${e.type !== 'work' ? TYPE_LABELS[e.type] + ' · ' : ''}${LOCATION_LABELS[e.location]}`,
+        kind: `${e.type !== 'work' ? TYPE_LABELS[e.type] + ' · ' : ''}${placeLabel(e.location)}`,
         note: [proj, e.note].filter(Boolean).join(' · '),
+        breaks: e.breaks?.length ? fmtBreaks(e, tz) : undefined,
       });
     }
     if (d.autoBreakMinutes > 0) rows.push({ start: '', end: '', pause: String(d.autoBreakMinutes), net: '', kind: 'Pause lt. Vereinbarung', note: 'automatisch abgezogen' });
     const labelParts: string[] = [];
     if (d.holidayName) labelParts.push(d.holidayName);
-    if (d.absenceType) labelParts.push(`${ABSENCE_LABELS[d.absenceType]}${d.absencePortion === 0.5 ? ' (1/2)' : ''}`);
+    if (d.absenceType) labelParts.push(absenceLabel(d, '1/2'));
     if (rows.length === 0) rows.push({ start: '', end: '', pause: '', net: d.workedMinutes ? formatMinutes(d.workedMinutes) : '', kind: labelParts.join(', '), note: '' });
     else if (labelParts.length) rows[0].kind = `${labelParts.join(', ')} · ${rows[0].kind}`;
     const lineH = 11;
-    ensure(ctx, rows.length * lineH + 4);
+    const kinds = rows.map((r) => wrap(font, 7.5, r.kind, cols[7].w));
+    const height = rows.reduce((sum, r, i) => sum + lineH + (kinds[i].length - 1) * 9 + (r.breaks ? 9 : 0), 0);
+    ensure(ctx, height + 4);
     if (ctx.y === A4[1] - 50) drawHead();
     const weekend = d.weekday >= 6;
-    if (weekend || d.isHoliday) ctx.page.drawRectangle({ x: M - 4, y: ctx.y - rows.length * lineH + 8, width: A4[0] - 2 * M + 8, height: rows.length * lineH, color: rgb(0.97, 0.97, 0.98) });
-    const diff = d.isWorkDay || d.workedMinutes > 0 ? d.workedMinutes + d.creditMinutes - d.targetMinutes : 0;
+    if (weekend || d.isHoliday) ctx.page.drawRectangle({ x: M - 4, y: ctx.y - height + 8, width: A4[0] - 2 * M + 8, height, color: rgb(0.97, 0.97, 0.98) });
+    const diff = d.isWorkDay || d.workedMinutes > 0 ? balanceOf(d) : 0;
     rows.forEach((r, i) => {
       if (i === 0) {
         text(ctx, `${WEEKDAYS_SHORT[d.weekday - 1]} ${fmtDate(d.date, { year: false })}`, cols[0].x, 8, { bold: weekend || d.isHoliday ? false : true });
         text(ctx, formatMinutes(d.targetMinutes), cols[5].x + cols[5].w, 8, { align: 'right' });
-        if (d.isWorkDay || d.workedMinutes > 0) text(ctx, formatMinutes(diff, { sign: true }), cols[6].x + cols[6].w, 8, { align: 'right', color: diff < 0 ? [0.7, 0.1, 0.1] : diff > 0 ? [0.05, 0.45, 0.25] : [0.3, 0.3, 0.3] });
+        if ((d.isWorkDay || d.workedMinutes > 0) && !d.beforeAccount) text(ctx, formatMinutes(diff, { sign: true }), cols[6].x + cols[6].w, 8, { align: 'right', color: diff < 0 ? [0.7, 0.1, 0.1] : diff > 0 ? [0.05, 0.45, 0.25] : [0.3, 0.3, 0.3] });
       }
       text(ctx, r.start, cols[1].x, 8);
       text(ctx, r.end, cols[2].x, 8);
       text(ctx, r.pause, cols[3].x + cols[3].w, 8, { align: 'right' });
       text(ctx, r.net, cols[4].x + cols[4].w, 8, { align: 'right' });
-      text(ctx, r.kind, cols[7].x, 7.5, { maxWidth: cols[7].w });
       text(ctx, r.note, cols[8].x, 7.5, { maxWidth: cols[8].w, color: [0.3, 0.3, 0.3] });
+      kinds[i].forEach((line, k) => {
+        if (k) ctx.y -= 9;
+        text(ctx, line, cols[7].x, 7.5);
+      });
       ctx.y -= lineH;
+      if (r.breaks) {
+        text(ctx, r.breaks, cols[1].x, 7, { color: [0.35, 0.35, 0.35], maxWidth: 440 });
+        ctx.y -= 9;
+      }
     });
     if (d.entries.length > 1) {
       ensure(ctx, lineH);
@@ -217,15 +170,16 @@ function renderEmployee(doc: PDFDocument, font: PDFFont, bold: PDFFont, input: J
   }
 
   // totals
-  ctx.y -= 6;
-  ensure(ctx, 120);
-  ctx.page.drawLine({ start: { x: M, y: ctx.y + 8 }, end: { x: A4[0] - M, y: ctx.y + 8 }, thickness: 0.8, color: rgb(brand[0], brand[1], brand[2]) });
+  ctx.y -= 10;
+  const settled = settlementLines(summary);
+  ensure(ctx, 145 + settled.length * 11);
+  ctx.page.drawLine({ start: { x: M, y: ctx.y + 12 }, end: { x: A4[0] - M, y: ctx.y + 12 }, thickness: 0.8, color: rgb(brand[0], brand[1], brand[2]) });
   text(ctx, 'Monatssummen', M, 10, { bold: true });
   ctx.y -= 14;
   const totals: Array<[string, string]> = [
     ['Sollstunden', formatMinutes(summary.targetMinutes)],
-    ['Iststunden (inkl. Reisezeit)', formatMinutes(summary.workedMinutes)],
-    ['davon Reisezeit', formatMinutes(summary.travelMinutes)],
+    [input.rules.travelCountsAsWork ? 'Iststunden (inkl. Reisezeit)' : 'Iststunden', formatMinutes(summary.workedMinutes)],
+    [input.rules.travelCountsAsWork ? 'davon Reisezeit' : 'Reisezeit (nicht im Ist)', formatMinutes(summary.travelMinutes)],
     ['Gutschriften (Feiertag/Urlaub/Krankenstand …)', formatMinutes(summary.creditMinutes)],
     ['Zeitausgleich verbraucht', formatMinutes(summary.timeCompMinutes)],
     ['Überstunden gesamt', formatMinutes(summary.overtimeMinutes)],
@@ -234,6 +188,8 @@ function renderEmployee(doc: PDFDocument, font: PDFFont, bold: PDFFont, input: J
     ['Nacht- / Sonntags- / Feiertagsstunden', `${formatMinutes(summary.nightMinutes)} / ${formatMinutes(summary.sundayMinutes)} / ${formatMinutes(summary.holidayMinutes)}`],
     ['Saldo Vormonat → Monatsende', `${formatMinutes(summary.balanceStartMinutes, { sign: true })} → ${formatMinutes(summary.balanceEndMinutes, { sign: true })}`],
   ];
+  totals.splice(-1, 0, ...settled.map(([k, v]): [string, string] => [`  ${k}`, v]));
+  if (summary.balanceCorrectionMinutes) totals.push(['  davon Korrektur Vormonate', formatMinutes(summary.balanceCorrectionMinutes, { sign: true })]);
   const right: Array<[string, string]> = [
     ['Arbeitstage gebucht', String(summary.workedDays)],
     ['Feiertage (Arbeitstage)', String(summary.holidayDays)],
@@ -242,6 +198,8 @@ function renderEmployee(doc: PDFDocument, font: PDFFont, bold: PDFFont, input: J
     ['Zeitausgleich (Tage)', String(summary.absenceDays.time_comp)],
     ['Pflegefreistellung / Sonderurlaub', `${summary.absenceDays.care_leave} / ${summary.absenceDays.special_leave}`],
     ['Fortbildung / Unbezahlt', `${summary.absenceDays.training} / ${summary.absenceDays.unpaid}`],
+    ['Sonstige Abwesenheit (Tage)', String(summary.absenceDays.other)],
+    ['Rufbereitschaft (Stunden / Tage)', `${formatMinutes(summary.oncallMinutes)} / ${summary.oncallDays}`],
     ['Reine Telearbeitstage', String(summary.remoteOnlyDays)],
     ['Auffälligkeiten (Verstöße / Hinweise)', `${summary.errorCount} / ${summary.warnCount}`],
   ];
@@ -279,23 +237,63 @@ function renderEmployee(doc: PDFDocument, font: PDFFont, bold: PDFFont, input: J
     ensure(ctx, 30);
     text(ctx, 'Anmerkung Mitarbeiter:in:', M, 8, { bold: true });
     ctx.y -= 11;
-    text(ctx, period.employee_note, M, 8, { maxWidth: 500 });
-    ctx.y -= 14;
+    for (const line of wrap(font, 8, period.employee_note, A4[0] - 2 * M)) {
+      ensure(ctx, 11);
+      text(ctx, line, M, 8);
+      ctx.y -= 11;
+    }
+    ctx.y -= 3;
+  }
+
+  if (input.corrections.length) {
+    ensure(ctx, 30);
+    text(ctx, 'Auf Antrag geändert:', M, 8, { bold: true });
+    ctx.y -= 11;
+    for (const line of input.corrections.flatMap((c) => wrap(font, 8, `${c.what} · beantragt am ${fmtDate(toISODate(c.requestedAt, tz))}${c.requestedBy ? ` von ${c.requestedBy}` : ''}`, A4[0] - 2 * M))) {
+      ensure(ctx, 11);
+      text(ctx, line, M, 8);
+      ctx.y -= 11;
+    }
+    ctx.y -= 3;
   }
 
   // signatures
-  ensure(ctx, 70);
+  ensure(ctx, 100);
   ctx.y -= 20;
   for (const [i, label] of ['Arbeitnehmer:in', 'Arbeitgeber:in / Vorgesetzte:r'].entries()) {
     const x = M + i * 260;
     ctx.page.drawLine({ start: { x, y: ctx.y }, end: { x: x + 220, y: ctx.y }, thickness: 0.6, color: rgb(0.5, 0.5, 0.5) });
-    ctx.page.drawText(safe(label), { x, y: ctx.y - 10, size: 7.5, font, color: rgb(0.4, 0.4, 0.4) });
+    ctx.page.drawText(printable(font, label), { x, y: ctx.y - 10, size: 7.5, font, color: rgb(0.4, 0.4, 0.4) });
   }
   ctx.y -= 24;
-  if (period?.submitted_at) text(ctx, `Elektronisch bestätigt durch ${user.name} am ${fmtDateTime(period.submitted_at, tz)}${period.approved_at ? `; freigegeben am ${fmtDateTime(period.approved_at, tz)}` : ''}. Änderungen sind im Protokoll nachvollziehbar.`, M, 7, { color: [0.35, 0.35, 0.35], maxWidth: 520 });
+  for (const line of confirmationLines(input).flatMap((l) => wrap(font, 7, l, A4[0] - 2 * M))) {
+    ensure(ctx, 10);
+    text(ctx, line, M, 7, { color: [0.35, 0.35, 0.35] });
+    ctx.y -= 9;
+  }
   drawFooter(ctx);
 }
 
-function fmtTime(iso: string, tz: string): string {
-  return new Intl.DateTimeFormat('de-AT', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: tz }).format(new Date(iso));
+/** States only what is on record: who confirmed the month, who released it, and what changed in between. */
+export function confirmationLines(e: EvaluatedPeriod): string[] {
+  const { period, submission } = e;
+  if (!period) return [];
+  const tz = e.org.time_zone;
+  const released = period.approved_at ? `freigegeben am ${fmtDateTime(period.approved_at, tz)}${e.approverName ? ` durch ${e.approverName}` : ''}` : null;
+  const out: string[] = [];
+  if (submission?.by === 'employee') {
+    out.push(`Elektronisch bestätigt durch ${submission.name ?? e.user.name} am ${fmtDateTime(period.submitted_at, tz)}${released ? `; ${released}` : ''}.`);
+    if (e.changedAfterSubmission) out.push('Nach der Bestätigung geändert: Buchungen oder Abwesenheiten wurden seither korrigiert.');
+    if (e.recalculatedAfterSubmission) out.push('Soll, Gutschriften oder Summen seit der Bestätigung neu berechnet (Vertrag, Dienstplan, Einstellungen, Abrechnung der Überstunden oder die Woche zum Nachbarmonat geändert).');
+  } else if (submission) {
+    out.push(`Eingereicht am ${submission.by === 'employer' ? `${fmtDateTime(period.submitted_at, tz)} durch ${submission.name ?? 'den Arbeitgeber'}` : `${fmtDateTime(period.submitted_at, tz)} (einreichende Person nicht aufgezeichnet)`}${released ? `; ${released}` : ''}.`);
+  } else if (released) {
+    out.push(`${released.charAt(0).toUpperCase()}${released.slice(1)}.`);
+  }
+  const signed = countersignedAt(period);
+  if (signed) out.push(`Freigegebene Fassung elektronisch bestätigt durch ${e.user.name} am ${fmtDateTime(signed, tz)}.`);
+  else if (released && period.approved_by !== period.user_id && submission?.by !== 'employee' && submission?.by !== 'unknown') out.push('Freigabe durch Arbeitgeber ohne Bestätigung der Arbeitnehmer:in.');
+  if (e.differences.length) out.push('Summen und Saldo wie bei der Freigabe gespeichert; Buchungen und Vertragsdaten nachträglich ergänzt.');
+  if (out.length) out.push('Änderungen sind im Protokoll nachvollziehbar.');
+  return out;
 }

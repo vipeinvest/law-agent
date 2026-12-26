@@ -1,0 +1,94 @@
+import { expect, test } from '@playwright/test';
+
+test('a company registers itself and sees its first steps', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('Die Arbeitszeiten deiner Leute');
+  for (const width of [320, 390, 768, 1280]) {
+    await page.setViewportSize({ width, height: 844 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `${width} px`).toBeLessThanOrEqual(0);
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('link', { name: '30 Tage kostenlos testen' }).first().click();
+  await expect(page.getByRole('heading', { name: 'Firma registrieren' })).toBeVisible();
+  await page.waitForLoadState('networkidle');
+  await page.getByLabel('Firma', { exact: true }).fill('Tischlerei Holzer GmbH');
+  await page.getByLabel('Dein Name').fill('Eva Holzer');
+  await page.getByLabel('Deine E-Mail-Adresse').fill('eva@holzer-tischlerei.at');
+  await page.getByLabel('andere').check();
+  await page.getByLabel('Stunden pro Woche').fill('39');
+  await page.getByLabel('auch am Wochenende').check();
+  await expect(page.getByText('Du planst die Tage im Dienstplan')).toBeVisible();
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/registrieren.png`, fullPage: true });
+  await page.getByLabel('Montag bis Freitag').check();
+  await expect(page.getByRole('button', { name: 'Weiter' })).toBeDisabled();
+  await page.getByLabel(/Ich registriere mich für ein Unternehmen/).check();
+  await page.getByRole('button', { name: 'Weiter' }).click();
+  const code = (await page.getByTestId('demo-code').textContent())!.match(/\d{6}/)![0];
+  // the phone loads the page anew while the mail app is open
+  await page.reload();
+  await expect(page.getByLabel('6-stelliger Code')).toBeVisible();
+  await expect(page.getByText('eva@holzer-tischlerei.at')).toBeVisible();
+  // a wrong code is refused and the right one still works
+  await page.getByLabel('6-stelliger Code').fill(String((Number(code) + 1) % 1_000_000).padStart(6, '0'));
+  await page.getByRole('button', { name: 'Firma anlegen' }).click();
+  await expect(page.getByText('Der Code ist nicht korrekt.')).toBeVisible();
+  await page.getByLabel('6-stelliger Code').fill(code);
+  await page.getByRole('button', { name: 'Firma anlegen' }).click();
+  await page.waitForURL('**/admin');
+
+  const steps = page.getByTestId('start-steps');
+  await expect(steps.getByRole('listitem')).toHaveCount(5);
+  await expect(steps.locator('[data-done=true]')).toHaveCount(0);
+  await expect(page.getByTestId('trial-banner')).toHaveCount(0); // the end is far away
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+
+  // a step is done as soon as the data is there
+  const res = await page.request.patch('/api/admin/org', { data: { legalName: 'Tischlerei Holzer GmbH', address: 'Dorfplatz 1, 5020 Salzburg' } });
+  expect(res.ok()).toBe(true);
+  await page.goto('/admin');
+  await expect(steps.locator('[data-done=true]')).toHaveText([/Firmendaten ergänzen/]);
+  // people first, invitations later with one click
+  await page.request.post('/api/admin/users', { data: { email: 'max@holzer-tischlerei.at', name: 'Max Holzer', role: 'employee', employment: { weeklyMinutes: 2340, workDays: [1, 2, 3, 4, 5], recordMode: 'full', gleitzeit: false, vacationDaysPerYear: 25, openingBalanceMinutes: 0, allIn: false }, sendInvite: false, sendOnboarding: false } });
+  await page.goto('/admin/mitarbeiter');
+  await page.waitForLoadState('networkidle');
+  await expect(page.getByText('1 Person hat noch keine Einladung bekommen.')).toBeVisible();
+  page.once('dialog', (d) => d.accept());
+  await page.getByRole('button', { name: 'Alle einladen' }).click();
+  await expect(page.getByText('noch keine Einladung')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'nochmals senden' })).toBeVisible();
+  await page.goto('/admin');
+  await expect(steps.locator('[data-done=true]')).toHaveCount(3);
+  // where the target time comes from the roster, the first one belongs to the start
+  expect((await page.request.patch('/api/admin/org', { data: { rules: { defaultByRoster: true } } })).ok()).toBe(true);
+  await page.reload();
+  await expect(steps.getByText('Ersten Dienstplan veröffentlichen')).toBeVisible();
+  await page.request.post('/api/admin/users', { data: { email: null, name: 'Pia Plan', role: 'employee', employment: { weeklyMinutes: 1200, workDays: [1, 2, 3, 4, 5], targetMode: 'plan', recordMode: 'full', gleitzeit: false, vacationDaysPerYear: 25, openingBalanceMinutes: 0, allIn: false }, sendInvite: false, sendOnboarding: false } });
+  await page.goto('/admin/mitarbeiter');
+  await expect(page.getByTestId('roster-hint')).toContainText('Bei 1 Person');
+  // the owner works shifts too
+  await page.goto('/admin/dienstplan');
+  await page.waitForLoadState('networkidle');
+  await expect(page.getByRole('main').getByText('Eva Holzer')).toHaveCount(0);
+  page.once('dialog', (d) => d.accept());
+  await page.getByRole('button', { name: 'Mich selbst einplanen' }).click();
+  await expect(page.getByRole('main').getByText('Eva Holzer').first()).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Mich selbst einplanen' })).toHaveCount(0);
+  await page.goto('/admin');
+  await page.waitForLoadState('networkidle');
+  await page.getByRole('button', { name: 'Ausblenden' }).click();
+  await expect(steps).toHaveCount(0);
+});
+
+test('after signing in only paths of the app are opened', async ({ page }) => {
+  await page.goto('/login?next=//example.org');
+  await page.waitForLoadState('networkidle');
+  await page.getByLabel('Dienstliche E-Mail-Adresse').fill('lukas.brandstaetter@steinerfood.com');
+  await page.getByRole('button', { name: 'Code anfordern' }).click();
+  const code = (await page.getByTestId('demo-code').textContent())!.match(/\d{6}/)![0];
+  await page.reload();
+  await expect(page.getByText('lukas.brandstaetter@steinerfood.com')).toBeVisible();
+  await page.getByLabel('6-stelliger Code').fill(code);
+  await page.getByRole('button', { name: 'Anmelden' }).click();
+  await page.waitForURL('**/app');
+  expect(await page.evaluate(() => Object.keys(sessionStorage).filter((k) => k.startsWith('zt:step')))).toEqual([]);
+});
