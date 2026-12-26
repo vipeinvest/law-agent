@@ -15,6 +15,7 @@ import { POST as timer } from '@/app/api/timer/route';
 import { POST as sendExport } from '@/app/api/export/send/route';
 import { env, signupOpen } from '@/lib/env';
 import { runHousekeeping } from '@/lib/maintenance';
+import { adviserLink } from '@/lib/adviser';
 import { slugOf } from '@/lib/signup';
 import { orgRules } from '@/lib/org';
 
@@ -299,5 +300,80 @@ describe('operator', () => {
     expect((await op({ action: 'activate', slug: org.slug })).body).toMatchObject({ plan: 'active', trialEndsAt: null });
     expect((await db.query<any>(`select settings from zt_orgs where id = $1`, [org.id])).rows[0].settings).toEqual({ normalWeeklyMinutes: 2310, places: { list: ['site:Betrieb', 'remote', 'field'], standard: 'site:Betrieb', former: [] }, overtimeAccount: expect.objectContaining({ overtime: 'pay', extra: 'time' }), holidayPayFrom: expect.stringMatching(/-01$/) }); // AI helpers as for everybody else
     expect((await op({ action: 'extend', slug: org.slug, days: 14 })).status).toBe(404); // a paying company never gets an end date by accident
+  });
+});
+
+describe('through the link of whoever does the wages', () => {
+  const LINA = 'lina@lohnbuero.at';
+  /** Lina does the wages of two companies and is signed in at the second one. */
+  async function lina(role: 'payroll' | 'employee' | 'owner' = 'payroll') {
+    const first = await addUser(db, await addOrg(db, 'eins'), LINA, { role, name: 'Lina Lohn' });
+    const second = await addUser(db, await addOrg(db, 'zwei'), LINA, { role, name: 'L. Lohn' });
+    await db.query(`update zt_users set last_login_at = now()`);
+    await db.query(`update zt_users set created_at = now() - interval '1 year' where id = $1`, [first]);
+    const session = async (id: string, confirmedEmail: string | null = LINA) => {
+      const { rows: [user] } = await db.query<any>(`select * from zt_users where id = $1`, [id]);
+      const { rows: [org] } = await db.query<any>(`select * from zt_orgs where id = $1`, [user.org_id]);
+      return { user, org, sessionId: 's', confirmedEmail } as never;
+    };
+    return { first, second, session };
+  }
+  const tokenIn = (l: { link: string } | null) => new URL(l!.link).searchParams.get('lohn')!;
+
+  it('gives them the account for payroll when the company says so, and tells both', async () => {
+    const { first, second, session } = await lina();
+    const mine = await adviserLink(db, await session(second));
+    expect(mine).toMatchObject({ name: 'Lina Lohn', email: LINA });
+    expect(await adviserLink(db, await session(first))).toEqual(mine); // one link, wherever they are signed in
+    const { org } = await register({ adviser: tokenIn(mine) });
+    expect(org.payroll_email).toBe(LINA);
+    const { rows } = await db.query<any>(`select name, email, role, employment, invited_at from zt_users where org_id = $1 and role <> 'owner'`, [org.id]);
+    expect(rows).toEqual([{ name: 'Lina Lohn', email: LINA, role: 'payroll', employment: expect.objectContaining({ recordsTime: false }), invited_at: expect.anything() }]);
+    expect(mails.filter((m) => m.to === LINA).map((m) => m.subject)).toEqual([`Zugang zu den Lohndaten von ${form.company}`]);
+    expect(mails.find((m) => m.template === 'signup_welcome')!.text).toContain(`Lina Lohn (${LINA}) hat Zugang für die Lohnverrechnung.`);
+    expect(mails.find((m) => m.template === 'signup_notice')!.text).toContain(`Eingeladen von: Lina Lohn, ${LINA}`);
+    expect((await db.query(`select 1 from zt_audit_log where org_id = $1 and action = 'user.create'`, [org.id])).rows).toHaveLength(1);
+  });
+
+  it('is only for a confirmed mailbox and for people who see payroll', async () => {
+    const { first, session } = await lina();
+    expect(await adviserLink(db, await session(first, null))).toBeNull();
+    env.signup = false;
+    expect(await adviserLink(db, await session(first))).toBeNull();
+    env.signup = true;
+    await db.query(`update zt_users set role = 'manager'`);
+    expect(await adviserLink(db, await session(first))).toBeNull();
+  });
+
+  it('is no longer valid when it was changed, the address is another one or the access is gone', async () => {
+    const { first, session } = await lina();
+    const token = tokenIn(await adviserLink(db, await session(first)));
+    for (const wrong of [token.slice(0, -1) + (token.endsWith('0') ? '1' : '0'), 'x', `${first}.`]) expect((await ask({ adviser: wrong })).status).toBe(409);
+    await db.query(`update zt_users set email = 'neu@lohnbuero.at' where id = $1`, [first]);
+    expect((await ask({ adviser: token })).status).toBe(409);
+    await db.query(`update zt_users set email = $2 where id = $1`, [first, LINA]);
+    expect((await ask({ adviser: token })).status).toBe(200);
+    // gone while the code was on its way: the company is there, without the account
+    const { body } = await ask({ adviser: token });
+    await db.query(`update zt_users set active = false where id = $1`, [first]);
+    mails.reverse();
+    const code = mails.filter((m) => m.template === 'signup_code').map((m) => m.text.match(/\b\d{6}\b/)![0]);
+    const done = [];
+    for (const c of code) done.push((await enter(body.id, c)).status);
+    expect(done).toContain(200);
+    const { rows } = await db.query<any>(`select u.role from zt_users u join zt_orgs o on o.id = u.org_id where o.plan = 'trial'`);
+    expect(rows).toEqual([{ role: 'owner' }]);
+  });
+
+  it('adds nobody twice when they register themselves, and stops the mails when far too many come', async () => {
+    const { first, session } = await lina('owner');
+    const token = tokenIn(await adviserLink(db, await session(first)));
+    const { org } = await register({ adviser: token, email: 'lina+test@lohnbuero.at' });
+    expect((await db.query(`select 1 from zt_users where org_id = $1`, [org.id])).rows).toHaveLength(1);
+    await db.query(`insert into zt_rate_limits (key, count, resets_at) values ($1, 40, now() + interval '1 day')`, [`signup:adviser:${first}`]);
+    mails.length = 0;
+    const next = await register({ adviser: token });
+    expect((await db.query(`select 1 from zt_users where org_id = $1`, [next.org.id])).rows).toHaveLength(2);
+    expect(mails.filter((m) => m.to === LINA)).toEqual([]);
   });
 });

@@ -1,5 +1,6 @@
 import { paidOut } from '@/domain/settlement';
 import { getDb } from '@/db/client';
+import { adviserLink } from '@/lib/adviser';
 import { isAdmin, requireSession } from '@/lib/auth';
 import { needsApproval, payrollMonth } from '@/lib/export/common';
 import { approvalsIn } from '@/lib/export/payroll-files';
@@ -79,6 +80,7 @@ export default async function ExportPage({ searchParams }: { searchParams: { m?:
   const unnumbered = noNumber.length;
   const approvals = approvalsIn(data, corrected.months);
   const approved = data.employees.filter((e) => e.period && (e.period.status === 'approved' || e.period.status === 'exported')).length;
+  const invites = !office && !!(await adviserLink(db, s));
   return (
     <div>
       <PageHeader title="Export Lohnverrechnung & Buchhaltung" subtitle={`${fmtMonth(year, month)} · ${approved} von ${due.length} Monaten freigegeben`} />
@@ -103,7 +105,15 @@ export default async function ExportPage({ searchParams }: { searchParams: { m?:
           Deine Steuerberatung kann die Daten auch selbst abholen, ohne etwas ändern zu können. Betreut sie mehrere Firmen mit Fairhours, sieht sie alle in einer Übersicht.{' '}
           <Link className="underline" href="/admin/mitarbeiter/neu?rolle=payroll">
             Zugang anlegen
-          </Link>
+          </Link>{' '}
+          {invites && (
+            <>
+              Machst du selbst die Lohnverrechnung für andere Firmen?{' '}
+              <Link className="underline" href="/firmen">
+                Klienten einladen
+              </Link>
+            </>
+          )}
         </p>
       )}
       {(asks || questions.length > 0) && <PayrollQuestions year={year} month={month} questions={questions} people={data.employees.map((e) => ({ id: e.user.id, name: e.user.name }))} asks={asks} />}

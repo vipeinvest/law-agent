@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 
 test('a company registers itself and sees its first steps', async ({ page }) => {
   await page.goto('/');
@@ -110,4 +110,57 @@ test('after signing in only paths of the app are opened', async ({ page }) => {
   await page.getByRole('button', { name: 'Anmelden' }).click();
   await page.waitForURL('**/app');
   expect(await page.evaluate(() => Object.keys(sessionStorage).filter((k) => k.startsWith('zt:step')))).toEqual([]);
+});
+
+test('a client registers through the link of the payroll office and is in its list', async ({ browser, baseURL }) => {
+  const open = async () => {
+    const ctx = await browser.newContext({ baseURL, viewport: { width: 390, height: 844 } });
+    return ctx.newPage();
+  };
+  const shot = async (page: Page, name: string) => void (process.env.SHOT && (await page.screenshot({ path: `${process.env.SHOT}/${name}.png`, fullPage: true })));
+  const signIn = async (page: Page) => {
+    await page.goto('/login');
+    await page.waitForLoadState('networkidle');
+    await page.getByLabel('Dienstliche E-Mail-Adresse').fill('lohn@steuerberatung-demo.at');
+    await page.getByRole('button', { name: 'Code anfordern' }).click();
+    await page.getByLabel('6-stelliger Code').fill((await page.getByTestId('demo-code').textContent())!.match(/\d{6}/)![0]);
+    await page.getByRole('button', { name: 'Anmelden' }).click();
+    await page.getByRole('button', { name: 'Alle Firmen im Überblick' }).click();
+    await page.waitForURL('**/firmen');
+    await page.waitForLoadState('networkidle');
+  };
+  const office = await open();
+  await signIn(office);
+  const invite = office.getByTestId('invite-clients');
+  const link = await invite.getByLabel('Dein Einladungslink').inputValue();
+  await expect(invite.getByRole('link', { name: 'E-Mail schreiben' })).toHaveAttribute('href', new RegExp(`^mailto:.*${encodeURIComponent(new URL(link).search)}`));
+  expect(await office.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+  await shot(office, 'klienten');
+
+  const page = await open();
+  await page.goto('/registrieren?lohn=falsch');
+  await expect(page.getByText('Der Einladungslink gilt nicht mehr.')).toBeVisible();
+  await page.goto(new URL(link).pathname + new URL(link).search);
+  await page.waitForLoadState('networkidle');
+  const ask = page.getByTestId('adviser');
+  await expect(ask).toContainText('lohn@steuerberatung-demo.at');
+  await page.getByLabel('Firma', { exact: true }).fill('Malerei Pichler');
+  await page.getByLabel('Dein Name').fill('Paul Pichler');
+  await page.getByLabel('Deine E-Mail-Adresse').fill('paul@malerei-pichler.at');
+  await page.getByLabel(/Ich registriere mich für ein Unternehmen/).check();
+  await page.getByRole('button', { name: 'Weiter' }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'Bitte wählen' })).toBeVisible(); // nobody gets access without being told so
+  await ask.getByLabel('Ja').check();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+  await shot(page, 'registrieren-link');
+  await page.getByRole('button', { name: 'Weiter' }).click();
+  await page.getByLabel('6-stelliger Code').fill((await page.getByTestId('demo-code').textContent())!.match(/\d{6}/)![0]);
+  await page.getByRole('button', { name: 'Firma anlegen' }).click();
+  await page.waitForURL('**/admin');
+
+  await office.reload();
+  const firm = office.getByTestId('firm').filter({ hasText: 'Malerei Pichler' });
+  await firm.getByRole('button', { name: 'Malerei Pichler öffnen' }).click();
+  await office.waitForURL(/admin/);
+  await expect(office.getByRole('banner').getByText('Malerei Pichler')).toBeVisible();
 });

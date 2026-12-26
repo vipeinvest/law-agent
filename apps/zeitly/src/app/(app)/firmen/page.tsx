@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { getDb } from '@/db/client';
 import { toISODate } from '@/domain/time';
+import { adviserLink } from '@/lib/adviser';
 import { isManagerOrAbove, requireSession } from '@/lib/auth';
 import { de } from '@/i18n/core';
 import { getT } from '@/i18n/server';
@@ -10,6 +11,7 @@ import { prevMonth } from '@/lib/period';
 import type { UserRow } from '@/lib/org';
 import { PageHeader } from '@/components/ui';
 import { FirmList, type Firm } from './FirmList';
+import { InviteClients } from './InviteClients';
 
 export const dynamic = 'force-dynamic';
 /** The office works in German, but somebody with two jobs changes the company here as well. */
@@ -39,11 +41,13 @@ export default async function FirmsPage({ searchParams }: { searchParams: { m?: 
     month: seesPayroll(a) ? await stateOf(a) : null,
   }));
   const payroll = firms.some((f) => f.month);
+  const invite = await adviserLink(db, s);
   const text = !s.confirmedEmail && firms.length < 2 ? t('Melde dich einmal neu an, dann stehen hier alle Firmen, in denen du mit dieser E-Mail-Adresse angelegt bist.') : t('Alle Firmen, in denen du mit dieser E-Mail-Adresse angelegt bist');
   return (
     <div>
       <PageHeader title={t('Meine Firmen')} subtitle={payroll ? `Lohnverrechnung ${fmtMonth(year, month)}` : text} />
       <FirmList firms={firms} year={year} month={month} payroll={payroll} userId={s.user.id} max={MAX_FIRMS} />
+      {invite && <InviteClients {...invite} />}
     </div>
   );
 }

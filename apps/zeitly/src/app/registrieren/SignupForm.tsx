@@ -13,12 +13,13 @@ const post = async (url: string, body: object) => {
   return { ok: !!res?.ok && !!data, data, error: data?.error ?? 'Keine Verbindung. Bitte nochmals versuchen.', code: data?.details?.code as string | undefined };
 };
 
-export function SignupForm({ termsUrl, dpaUrl }: { termsUrl: string; dpaUrl: string }) {
+export function SignupForm({ termsUrl, dpaUrl, adviser }: { termsUrl: string; dpaUrl: string; /** Whose link it was. */ adviser: { token: string; name: string; email: string } | null }) {
   const router = useRouter();
   const [v, setV] = useState({ company: '', name: '', email: '' });
   const [week, setWeek] = useState('38,5');
   const [other, setOther] = useState('');
   const [weekend, setWeekend] = useState(false);
+  const [access, setAccess] = useState<boolean | null>(null);
   const [accepted, setAccepted] = useState(false);
   const [signup, setSignup] = useState<{ id: string; demoCode?: string } | null>(null);
   const [code, setCode] = useState('');
@@ -30,12 +31,13 @@ export function SignupForm({ termsUrl, dpaUrl }: { termsUrl: string; dpaUrl: str
 
   // back from the mail app, and the phone has loaded the page anew: the code can still be entered
   useEffect(() => {
-    const waiting = recall<{ v: typeof v; week: string; other: string; weekend: boolean; signup: { id: string; demoCode?: string } }>('signup', 30);
+    const waiting = recall<{ v: typeof v; week: string; other: string; weekend: boolean; access?: boolean | null; signup: { id: string; demoCode?: string } }>('signup', 30);
     if (!waiting) return;
     setV(waiting.v);
     setWeek(waiting.week);
     setOther(waiting.other);
     setWeekend(waiting.weekend);
+    setAccess(waiting.access ?? null);
     setAccepted(true);
     setSignup(waiting.signup);
   }, []);
@@ -44,14 +46,15 @@ export function SignupForm({ termsUrl, dpaUrl }: { termsUrl: string; dpaUrl: str
     e?.preventDefault();
     const weeklyMinutes = parseHours(week === 'other' ? other : week);
     if (weeklyMinutes === null || weeklyMinutes < 1200 || weeklyMinutes > 2400) return setError('Bitte die Wochenstunden angeben, 20 bis 40.');
+    if (adviser && access === null) return setError(`Bitte wählen, ob ${adviser.name} Zugang bekommt.`);
     setBusy(true);
     setError(null);
-    const r = await post('/api/signup', { ...v, weeklyMinutes, weekend, accepted });
+    const r = await post('/api/signup', { ...v, weeklyMinutes, weekend, accepted, ...(adviser && access && { adviser: adviser.token }) });
     setBusy(false);
     if (!r.ok) return setError(r.error);
     setAgain(!!signup);
     setSignup(r.data);
-    remember('signup', { v, week, other, weekend, signup: r.data });
+    remember('signup', { v, week, other, weekend, access, signup: r.data });
     setCode('');
   }
   async function verify(e: FormEvent) {
@@ -148,6 +151,21 @@ export function SignupForm({ termsUrl, dpaUrl }: { termsUrl: string; dpaUrl: str
         </div>
         {weekend && <p className="text-xs text-muted mt-1">Etwa im Gastgewerbe, im Handel oder in der Pflege. Du planst die Tage im Dienstplan, und Fairhours prüft die Wochenruhe an beliebigen Tagen statt nur am Wochenende. Beides lässt sich später ändern.</p>}
       </fieldset>
+      {adviser && (
+        <fieldset data-testid="adviser">
+          <legend className="label [overflow-wrap:anywhere]">
+            Soll {adviser.name} ({adviser.email}) Zugang für die Lohnverrechnung bekommen?
+          </legend>
+          <div className="flex flex-wrap gap-x-5 gap-y-2 text-sm">
+            {([[true, 'Ja'], [false, 'Nein, noch nicht']] as const).map(([value, label]) => (
+              <label key={label} className="flex items-center gap-2 min-h-[2.75rem]">
+                <input type="radio" name="access" checked={access === value} onChange={() => (setAccess(value), setError(null))} /> {label}
+              </label>
+            ))}
+          </div>
+          <p className="text-xs text-muted mt-1">Du hast den Link von dort bekommen. Der Zugang reicht zum Lesen und Abholen der Monatsdaten aller Mitarbeiter:innen, Zeiten ändern geht damit nicht. Du kannst ihn jederzeit entziehen.</p>
+        </fieldset>
+      )}
       <label className="flex items-start gap-2 text-sm">
         <input type="checkbox" className="mt-1" checked={accepted} onChange={(e) => setAccepted(e.target.checked)} />
         <span>

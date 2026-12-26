@@ -5,6 +5,7 @@ import { z } from 'zod';
 import type { Db, DbClient } from '@/db/client';
 import { FIRST_SITE, siteLocation, type Places } from '@/domain/places';
 import { toISODate } from '@/domain/time';
+import { adviserOf, type Adviser } from './adviser';
 import { ApiError } from './api';
 import { audit } from './audit';
 import { normalizeEmail, openSession } from './auth';
@@ -12,6 +13,7 @@ import { ipBucket, isCloudflare } from './client-ip';
 import { hmac, safeEqual } from './crypto';
 import { env, signupOpen } from './env';
 import { escapeHtml, layout, sendMail } from './mail';
+import { inviteUntold } from './invite';
 import type { OrgRow, UserRow } from './org';
 import { countEvent, tooMany, uncountEvent, type Limit } from './rate-limit';
 import { TRIAL } from './trial';
@@ -21,6 +23,7 @@ const LIMITS = {
   ipDay: { max: 20, windowMinutes: 24 * 60 },
   mail: { max: 5, windowMinutes: 60 },
   mailDay: { max: 10, windowMinutes: 24 * 60 },
+  adviser: { max: 40, windowMinutes: 24 * 60 },
   verifyIp: { max: 60, windowMinutes: 60 },
   all: { max: 300, windowMinutes: 24 * 60 }, // brake against mass registration from many connections
 } satisfies Record<string, Limit>;
@@ -46,6 +49,8 @@ export const signupSchema = z.object({
   weekend: z.boolean().default(false),
   /** Terms and data-processing agreement accepted, on behalf of a business. */
   accepted: z.literal(true),
+  /** From the link of whoever does the wages, when they shall have access. */
+  adviser: z.string().max(80).optional(),
 });
 export type SignupInput = z.input<typeof signupSchema>;
 
@@ -66,6 +71,7 @@ async function limit(db: DbClient, key: string, l: Limit, what: string): Promise
 export async function requestSignup(db: Db, b: SignupInput, ip: string | null): Promise<{ id: string; demoCode?: string }> {
   assertOpen();
   const email = normalizeEmail(b.email);
+  if (b.adviser && !(await adviserOf(db, b.adviser))) throw new ApiError(409, 'Der Einladungslink gilt nicht mehr. Bitte die Seite neu laden. Den Zugang für die Lohnverrechnung kannst du später selbst anlegen.');
   const line = ip && !isCloudflare(ip) ? ipBucket(ip) : null;
   const box = hmac(env.sessionSecret || 'dev', `signup:${mailbox(email)}`).slice(0, 32);
   const counted: string[] = [];
@@ -80,7 +86,7 @@ export async function requestSignup(db: Db, b: SignupInput, ip: string | null): 
   }
   const id = randomUUID();
   const code = String(randomInt(1_000_000)).padStart(6, '0');
-  await db.query(`insert into zt_signups (id, email, company, name, weekly_minutes, code_hash, terms_version, ip, weekend, expires_at) values ($1,$2,$3,$4,$5,$6,$7,$8,$9, now() + ($10 || ' minutes')::interval)`, [id, email, b.company, b.name, b.weeklyMinutes, codeHash(id, code), env.signupTermsVersion, ip, b.weekend, String(CODE_MINUTES)]);
+  await db.query(`insert into zt_signups (id, email, company, name, weekly_minutes, code_hash, terms_version, ip, weekend, adviser, expires_at) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10, now() + ($11 || ' minutes')::interval)`, [id, email, b.company, b.name, b.weeklyMinutes, codeHash(id, code), env.signupTermsVersion, ip, b.weekend, b.adviser ?? null, String(CODE_MINUTES)]);
   // nothing the visitor typed: the address may belong to somebody else
   const text = `Dein Code für die Registrierung bei Fairhours: ${code}\n\nDer Code ist ${CODE_MINUTES} Minuten gültig. Wenn du dich nicht registrieren wolltest, ignoriere diese Nachricht. Ohne den Code wird nichts angelegt.`;
   const sent = await sendMail({ to: email, subject: `${code} – dein Code für Fairhours`, text, html: layout('Dein Code', `<p>Hallo,</p><p>dein Code für die Registrierung:</p><p style="font-size:32px;letter-spacing:6px;font-weight:700;margin:12px 0">${code}</p><p style="color:#6b7280">Gültig für ${CODE_MINUTES} Minuten. Wenn du dich nicht registrieren wolltest, ignoriere diese Nachricht. Ohne den Code wird nichts angelegt.</p>`), template: 'signup_code' });
@@ -101,6 +107,7 @@ interface SignupRow {
   weekend: boolean;
   code_hash: string;
   terms_version: string;
+  adviser: string | null;
 }
 
 /** Step 2: the right code creates the company with its owner and signs them in, once. */
@@ -124,10 +131,22 @@ export async function confirmSignup(db: Db, id: string, code: string, ip: string
     const org = await createCompany(c, row);
     const { rows: users } = await c.query<UserRow>(`insert into zt_users (org_id, email, name, role, employment, invited_at) values ($1,$2,$3,'owner',$4, now()) returning *`, [org.id, row.email, row.name, JSON.stringify({ recordsTime: false, weeklyMinutes: row.weekly_minutes, trackingStart: toISODate(new Date(), org.time_zone) })]);
     await audit(c, { id: users[0].id, email: row.email, ip }, org.id, 'org.signup', 'org', org.id, null, { termsVersion: row.terms_version, trialEndsAt: org.trial_ends_at });
-    return { org, user: users[0], token: await openSession(c, users[0], ip, userAgent, 'signup') };
+    const adviser = row.adviser ? await addAdviser(c, org, users[0], row, ip) : null;
+    return { org, user: users[0], adviser, token: await openSession(c, users[0], ip, userAgent, 'signup') };
   });
-  await tellAfterSignup(created.org, created.user);
+  await tellAfterSignup(db, created.org, created.user, created.adviser);
   return created;
+}
+
+/** Whoever does the wages gets the same account as if the owner had entered it; not their own company twice. */
+async function addAdviser(c: DbClient, org: OrgRow, owner: UserRow, row: SignupRow, ip: string | null): Promise<(Adviser & { account: string }) | null> {
+  const adviser = await adviserOf(c, row.adviser!);
+  if (!adviser || mailbox(adviser.email) === mailbox(row.email)) return null;
+  const employment = { recordsTime: false, weeklyMinutes: row.weekly_minutes, trackingStart: toISODate(new Date(), org.time_zone) };
+  const { rows } = await c.query<UserRow>(`insert into zt_users (org_id, email, name, role, employment) values ($1,$2,$3,'payroll',$4) returning *`, [org.id, adviser.email, adviser.name, JSON.stringify(employment)]);
+  await c.query(`update zt_orgs set payroll_email = $2 where id = $1`, [org.id, adviser.email]);
+  await audit(c, { id: owner.id, email: owner.email, ip }, org.id, 'user.create', 'user', rows[0].id, null, { name: adviser.name, email: adviser.email, role: 'payroll' });
+  return { ...adviser, account: rows[0].id };
 }
 
 /** Not everybody works in an office: a kitchen, a shop or a workshop starts with a name that fits, and can be renamed. */
@@ -168,10 +187,12 @@ export function slugOf(company: string): string {
 }
 
 /** The way back in for the owner, and a note for the operator. The company exists either way. */
-async function tellAfterSignup(org: OrgRow, user: UserRow): Promise<void> {
+async function tellAfterSignup(db: DbClient, org: OrgRow, user: UserRow, adviser: (Adviser & { account: string }) | null): Promise<void> {
   const link = `${env.appUrl}/login?org=${encodeURIComponent(org.slug)}`;
-  const text = `Hallo ${user.name},\n\n${org.name} ist angelegt. Du kannst Fairhours ${TRIAL.days} Tage kostenlos testen, danach endet der Test von selbst.\n\nSo kommst du wieder hinein:\n${link}\n\nDie ersten Schritte stehen auf deiner Startseite unter „Team“.\n\nFragen? Antworte einfach auf diese E-Mail.`;
+  const text = `Hallo ${user.name},\n\n${org.name} ist angelegt. Du kannst Fairhours ${TRIAL.days} Tage kostenlos testen, danach endet der Test von selbst.\n\nSo kommst du wieder hinein:\n${link}\n\nDie ersten Schritte stehen auf deiner Startseite unter „Team“.${adviser ? `\n\n${adviser.name} (${adviser.email}) hat Zugang für die Lohnverrechnung. Entziehen kannst du ihn unter „Mitarbeiter:innen“.` : ''}\n\nFragen? Antworte einfach auf diese E-Mail.`;
   await sendMail({ to: user.email, subject: 'Fairhours: deine Firma ist angelegt', text, html: layout('Deine Firma ist angelegt', `<p>${escapeHtml(text).replace(/\n/g, '<br>')}</p>`), template: 'signup_welcome', orgId: org.id });
-  const note = `Neue Testfirma: ${org.name}\nKontakt: ${user.name}, ${user.email}\nTest bis: ${toISODate(org.trial_ends_at!, org.time_zone)}`;
+  const note = `Neue Testfirma: ${org.name}\nKontakt: ${user.name}, ${user.email}\nTest bis: ${toISODate(org.trial_ends_at!, org.time_zone)}${adviser ? `\nEingeladen von: ${adviser.name}, ${adviser.email}` : ''}`;
   await sendMail({ to: env.operatorEmail, subject: `Neue Testfirma: ${org.name}`, text: note, html: layout('Neue Testfirma', `<p>${escapeHtml(note).replace(/\n/g, '<br>')}</p>`), template: 'signup_notice', orgId: null, replyTo: user.email ?? undefined });
+  // many companies through one link in a day are not real ones: the accounts are there, the mails stop
+  if (adviser && !(await countEvent(db, `signup:adviser:${adviser.id}`, LIMITS.adviser))) await inviteUntold(db, org, user.name, [adviser.account]);
 }
