@@ -13,8 +13,9 @@ import { leavingIn } from '@/lib/leaving';
 import { hasPayItems, knownPayItems, latePayItems, openPayItems, payableUsers, payItems, seesPayItems } from '@/lib/pay-items';
 import { fmtAmount } from '@/domain/pay-items';
 import { listUsers, visibleUsers } from '@/lib/repo';
+import { reducedSickPay, SICK_PAY_NOTE } from '@/lib/sick-pay';
 import { subsidyList, toClaim } from '@/lib/sick-subsidy';
-import { fmtDate, fmtH, fmtMonth, fmtNumber, PERIOD_LABELS } from '@/lib/format';
+import { fmtDate, fmtH, fmtMonth, fmtNumber, fmtRange, PERIOD_LABELS } from '@/lib/format';
 import { Badge, Card, PageHeader } from '@/components/ui';
 import { ExportPanel } from './ExportPanel';
 import { PayItems } from './PayItems';
@@ -37,6 +38,7 @@ export default async function ExportPage({ searchParams }: { searchParams: { m?:
   const differences = corrected.months.filter((c) => c.rows.length);
   const items = data.items ?? [];
   const subsidy = seesPayItems(s.user) ? await subsidyList(db, s.org, today) : null;
+  const reduced = await reducedSickPay(db, s.org, year, month, data.employees.map((e) => e.user.id));
   const claimable = toClaim(subsidy?.cases ?? []);
   const unnoted = claimable.filter((c) => c.state === 'open').length;
   const toCheck = claimable.length - unnoted + (subsidy?.gone.length ?? 0);
@@ -115,6 +117,18 @@ export default async function ExportPage({ searchParams }: { searchParams: { m?:
               </li>
             ))}
           </ul>
+        </Card>
+      )}
+      {reduced.length > 0 && (
+        <Card title="Krankenstand ohne volles Entgelt" className="mt-4">
+          <ul className="divide-y divide-line text-sm" data-testid="reduced-pay">
+            {reduced.map((x) => (
+              <li key={`${x.userId}-${x.from}`} className="py-2 [overflow-wrap:anywhere]">
+                {x.name} · {fmtRange(x.from, x.to)}: {x.pay === 'half' ? 'halbes' : 'kein'} Entgelt für {fmtNumber(x.days)} {x.days === 1 ? 'Arbeitstag' : 'Arbeitstage'}
+              </li>
+            ))}
+          </ul>
+          <p className="text-xs text-muted mt-2">{SICK_PAY_NOTE}</p>
         </Card>
       )}
       {subsidy && subsidy.cases.length + subsidy.gone.length > 0 && (

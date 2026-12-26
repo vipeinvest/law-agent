@@ -18,6 +18,7 @@ import { balanceOf } from '@/domain/workday';
 import { siteName } from '@/domain/places';
 import type { EntryLocation } from '@/domain/types';
 import type { PersonHours } from '../extra-hours';
+import { SICK_PAY_NOTE, type SickPayPart } from '../sick-pay';
 
 function style(ws: ExcelJS.Worksheet): void {
   ws.getRow(1).font = { bold: true };
@@ -39,13 +40,15 @@ export interface PayrollExtras {
   leaving: Leaving[];
   telework: TeleworkYear[];
   absences: AbsenceSpan[];
+  /** Sick leave beyond full pay. */
+  sickPay: SickPayPart[];
   /** Items of earlier months that payroll was not told yet. */
   late: PayItem[];
   /** Extra hours of part-time people in the quarter that ends with the month. */
   quarter: PersonHours[];
 }
 
-export async function buildPayrollXlsx(org: OrgRow, data: OrgMonth, { corrected = [], leaving = [], telework = [], absences = [], late = [], quarter = [] }: Partial<PayrollExtras> = {}): Promise<Uint8Array> {
+export async function buildPayrollXlsx(org: OrgRow, data: OrgMonth, { corrected = [], leaving = [], telework = [], absences = [], sickPay = [], late = [], quarter = [] }: Partial<PayrollExtras> = {}): Promise<Uint8Array> {
   const wb = new ExcelJS.Workbook();
   wb.creator = 'Fairhours';
   wb.created = new Date();
@@ -256,6 +259,21 @@ export async function buildPayrollXlsx(org: OrgRow, data: OrgMonth, { corrected 
     ];
     for (const a of absences) wa.addRow({ pn: a.pn, name: a.name, type: ABSENCE_LABELS[a.type], from: fmtDate(a.from), to: fmtDate(a.to), days: a.calendarDays, half: a.halfDay ? 'ja' : '' });
     style(wa);
+  }
+  if (sickPay.length) {
+    const wk = wb.addWorksheet('Entgeltfortzahlung');
+    wk.columns = [
+      { header: 'Personalnr', key: 'pn' },
+      { header: 'Name', key: 'name' },
+      { header: 'Entgelt', key: 'pay' },
+      { header: 'Erster Tag', key: 'from' },
+      { header: 'Letzter Tag', key: 'to' },
+      { header: 'Arbeitstage', key: 'days' },
+    ];
+    for (const x of sickPay) wk.addRow({ pn: x.pn, name: x.name, pay: x.pay === 'half' ? 'halb' : 'keines', from: fmtDate(x.from), to: fmtDate(x.to), days: x.days });
+    style(wk);
+    wk.addRow([]);
+    wk.addRow([SICK_PAY_NOTE]);
   }
   const changes = staffChanges(data);
   if (changes.length) {

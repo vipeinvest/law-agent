@@ -2122,6 +2122,23 @@ test('long sick leave: the export page leads to the subsidy, which is marked as 
   await owner.close();
 });
 
+test('sick for longer than the pay goes on: the team page says when it ends, the export page which days', async ({ browser }) => {
+  const owner = await ownerContext(browser, { width: 360, height: 740 });
+  const name = `Lukas Langzeit ${Date.now() % 1e6}`;
+  const day = (n: number) => localDate(new Date(Date.now() - n * 864e5));
+  const p = await createPerson(browser, name, { startDate: day(200) });
+  // six weeks in the first year are over since about two weeks ago, the four at half pay end in about two
+  expect((await owner.request.post('/api/absences', { data: { userId: p.id, type: 'sick', dateFrom: day(56), dateTo: day(-3) } })).status()).toBe(201);
+  const page = await owner.newPage();
+  await page.goto('/admin');
+  await expect(page.getByTestId('coming').getByRole('listitem').filter({ hasText: name })).toContainText('kein Entgelt vom Betrieb mehr');
+  await page.goto(`/admin/export?m=${day(0).slice(0, 7)}`);
+  await expect(page.getByTestId('reduced-pay').getByRole('listitem').filter({ hasText: name })).toContainText('halbes Entgelt für');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  if (process.env.SHOT) await page.getByTestId('reduced-pay').screenshot({ path: `${process.env.SHOT}/entgelt.png` });
+  await owner.close();
+});
+
 test('roster on a phone: one day of the week at a time', async ({ browser }) => {
   const owner = await ownerContext(browser, { width: 360, height: 740 });
   const name = `Rosa Plan ${Date.now() % 1e6}`;

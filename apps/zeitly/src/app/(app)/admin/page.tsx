@@ -32,14 +32,24 @@ import { OldVacationHint } from './OldVacationHint';
 export const dynamic = 'force-dynamic';
 
 /** What a date that comes up means for whoever has to act on it. */
-const comingText = (x: Upcoming, today: string): string =>
-  x.kind === 'permit'
-    ? `Aufenthaltstitel oder Bewilligung ${x.date < today ? 'abgelaufen am' : 'gültig bis'} ${fmtDate(x.date)}`
-    : x.kind === 'last_day'
-      ? `letzter Arbeitstag am ${fmtDate(x.date)}`
-      : x.kind === 'subsidy'
-        ? `Krankenstand: Zuschuss der AUVA nur noch bis ${fmtDate(x.date)} beantragen`
-        : `25 Dienstjahre am ${fmtDate(x.date)}, ab dann sechs Wochen Urlaub`;
+function comingText(x: Upcoming, today: string): string {
+  const day = fmtDate(x.date);
+  switch (x.kind) {
+    case 'permit':
+      return `Aufenthaltstitel oder Bewilligung ${x.date < today ? 'abgelaufen am' : 'gültig bis'} ${day}`;
+    case 'last_day':
+      return `letzter Arbeitstag am ${day}`;
+    case 'service':
+      return `25 Dienstjahre am ${day}, ab dann sechs Wochen Urlaub`;
+    case 'subsidy':
+      return `Krankenstand: Zuschuss der AUVA nur noch bis ${day} beantragen`;
+    case 'half_pay':
+      return x.date <= today ? `Krankenstand: seit ${day} nur noch halbes Entgelt vom Betrieb` : `dauert der Krankenstand an, ab ${day} nur noch halbes Entgelt vom Betrieb`;
+    case 'no_pay':
+      return x.date <= today ? `Krankenstand: seit ${day} kein Entgelt vom Betrieb mehr` : `dauert der Krankenstand an, ab ${day} kein Entgelt vom Betrieb mehr`;
+  }
+}
+const COMING_TAB = { permit: 'onboarding', last_day: 'urlaub', half_pay: 'urlaub', no_pay: 'urlaub', service: 'stammdaten' };
 
 export default async function AdminHome({ searchParams }: { searchParams: { m?: string; abt?: string } }) {
   const s = await requireSession();
@@ -193,14 +203,14 @@ export default async function AdminHome({ searchParams }: { searchParams: { m?: 
           <ul className="divide-y divide-line text-sm" data-testid="coming">
             {coming.map((x) => (
               <li key={`${x.id}-${x.kind}-${x.date}`} className="py-2">
-                <Link href={x.kind === 'subsidy' ? '/admin/auva-zuschuss' : `/admin/mitarbeiter/${x.id}?tab=${x.kind === 'permit' ? 'onboarding' : x.kind === 'last_day' ? 'urlaub' : 'stammdaten'}`} className="font-medium hover:underline">
+                <Link href={x.kind === 'subsidy' ? '/admin/auva-zuschuss' : `/admin/mitarbeiter/${x.id}?tab=${COMING_TAB[x.kind]}`} className="font-medium hover:underline">
                   {x.name}
                 </Link>{' '}
                 <span className={x.kind === 'permit' && x.date < today ? 'text-red-700' : 'text-muted'}>· {comingText(x, today)}</span>
               </li>
             ))}
           </ul>
-          {coming.some((x) => x.kind === 'permit' || x.kind === 'service') && <p className="text-xs text-muted mt-2">{[coming.some((x) => x.kind === 'permit') && 'Ohne gültige Bewilligung darf niemand beschäftigt werden (AuslBG). Eine Verlängerung im Personalfragebogen eintragen.', coming.some((x) => x.kind === 'service') && 'Vordienstzeiten können den höheren Urlaub schon früher auslösen (§§ 2, 3 UrlG).'].filter(Boolean).join(' ')}</p>}
+          {coming.some((x) => x.kind !== 'last_day' && x.kind !== 'subsidy') && <p className="text-xs text-muted mt-2">{[coming.some((x) => x.kind === 'permit') && 'Ohne gültige Bewilligung darf niemand beschäftigt werden (AuslBG). Eine Verlängerung im Personalfragebogen eintragen.', coming.some((x) => x.kind === 'service') && 'Vordienstzeiten können den höheren Urlaub schon früher auslösen (§§ 2, 3 UrlG).', coming.some((x) => x.kind === 'half_pay' || x.kind === 'no_pay') && 'Danach zahlt meist die Krankenkasse Krankengeld, dafür braucht sie eine Arbeits- und Entgeltbestätigung. Nach einem Arbeitsunfall und für Lehrlinge gelten andere Fristen.'].filter(Boolean).join(' ')}</p>}
         </Card>
       )}
 

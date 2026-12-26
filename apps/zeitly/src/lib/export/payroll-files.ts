@@ -7,6 +7,7 @@ import { leavingIn } from '../leaving';
 import { teleworkYear } from '../telework';
 import type { OrgRow } from '../org';
 import { latePayItems, openPayItems } from '../pay-items';
+import { reducedSickPay } from '../sick-pay';
 import { payrollCorrections, type CorrectedMonth, type ReportedPeriod } from '../payroll-report';
 import { isFrozenStatus, visibleUsers } from '../repo';
 import { fileSafe, needsApproval, payrollMonth, type OrgMonth } from './common';
@@ -34,6 +35,7 @@ export async function payrollExtras(db: DbClient, s: Session, data: OrgMonth, us
     leaving: await leavingIn(db, s.org, people, data.year, data.month, toISODate(new Date(), s.org.time_zone)),
     telework: await teleworkYear(db, s, data.year, data.month, userIds),
     absences: await absenceSpans(db, s.org.id, data),
+    sickPay: await reducedSickPay(db, s.org, data.year, data.month, data.employees.map((e) => e.user.id)),
     late: await latePayItems(db, s, data, userIds),
     // the last month of a quarter settles its extra hours
     quarter: data.month % 3 === 0 ? await extraHours(db, s, data.year, quarterOf(data.month), { userIds }) : [],

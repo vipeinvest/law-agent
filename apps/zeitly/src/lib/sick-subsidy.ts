@@ -1,12 +1,11 @@
 import 'server-only';
 import { z } from 'zod';
 import type { DbClient } from '@/db/client';
-import { contractOn, contractsBetween } from '@/domain/contract';
-import { holidayMap } from '@/domain/holidays';
 import { ACCIDENT_WAIT, ILLNESS_WAIT, sickLeaves, SUBSIDY_STAFF, SUBSIDY_YEARS, subsidyDays, type SickLeave } from '@/domain/sick-leave';
-import { addDays, addYears, isoWeekday, toISODate } from '@/domain/time';
+import { addDays, addYears, toISODate } from '@/domain/time';
 import { ApiError } from './api';
 import { audit, type AuditActor } from './audit';
+import { daysOff } from './days-off';
 import { inTx, lockUsers } from './locks';
 import { orgRules, userEmployment, type OrgRow, type UserRow } from './org';
 import { listOrgAbsences, listUsers } from './repo';
@@ -38,7 +37,7 @@ interface Mark {
 const HEADCOUNT_MONTHS = 12;
 
 /** Neither is an employee: owners, and the payroll office, which mostly works for many companies. */
-const isStaff = (u: Pick<UserRow, 'role'>) => u.role !== 'owner' && u.role !== 'payroll';
+export const isStaff = (u: Pick<UserRow, 'role'>) => u.role !== 'owner' && u.role !== 'payroll';
 
 type Stay = { from: string; to: string };
 /** From when to when people were employed, as far as Fairhours knows; without a first day, always. */
@@ -70,24 +69,17 @@ export async function subsidyList(db: DbClient, org: OrgRow, today: string, only
   const rules = orgRules(org);
   // from a year earlier, so that a sick leave from then is not taken for one that began later
   const first = addYears(since, -1);
-  const onPlan = users.filter((u) => (!only || u.id === only) && contractsBetween(userEmployment(u, rules), first, today).some((c) => c.contract.targetMode === 'plan')).map((u) => u.id);
-  const [notes, { rows: marks }, { rows: shifts }] = await Promise.all([
+  const [notes, { rows: marks }, isOff] = await Promise.all([
     listOrgAbsences(db, org.id, first, '9999-12-31', 'approved').then((all) => all.filter((a) => a.type === 'sick' && (!only || a.user_id === only))),
     db.query<{ user_id: string; date_from: string; date_to: string; status: 'claimed' | 'skipped'; rest: boolean }>(`select user_id, date_from, date_to, status, rest from zt_sick_claims where org_id = $1 order by date_from`, [org.id]),
-    onPlan.length ? db.query<{ user_id: string; date: string }>(`select distinct user_id, date from zt_shifts where org_id = $1 and user_id = any($2::uuid[]) and date >= $3 and status = 'published' and deleted_at is null`, [org.id, onPlan, first]) : { rows: [] },
+    daysOff(db, org, only ? users.filter((u) => u.id === only) : users, first, `${Number(today.slice(0, 4)) + 1}-12-31`),
   ]);
-  const holidays = holidayMap(Array.from({ length: SUBSIDY_YEARS + 3 }, (_, i) => Number(today.slice(0, 4)) - SUBSIDY_YEARS - 1 + i), rules.extraHolidays);
-  const planned = new Set(shifts.map((x) => `${x.user_id} ${x.date}`));
   const employed = stays(users, org);
   const cases = users.filter(isStaff).flatMap((u) => {
     const mine = notes.filter((n) => n.user_id === u.id).map((n) => ({ dateFrom: n.date_from, dateTo: n.date_to }));
     if (!mine.length) return [];
     const emp = userEmployment(u, rules);
-    const isOff = (d: string) => {
-      const c = contractOn(emp, d);
-      return c.targetMode === 'plan' ? !planned.has(`${u.id} ${d}`) : (holidays.get(d)?.factor ?? 0) >= 1 || !c.workDays.includes(isoWeekday(d));
-    };
-    const leaves = sickLeaves(mine, isOff).filter((s) => s.from <= today).map((leave) => {
+    const leaves = sickLeaves(mine, (d) => isOff(u, d)).filter((s) => s.from <= today).map((leave) => {
       const own = marks.filter((m) => m.user_id === u.id && m.date_from <= leave.to && m.date_to >= leave.from).map((m) => ({ from: m.date_from, to: m.date_to, status: m.status, rest: m.rest }));
       const deadline = addDays(addYears(leave.from, SUBSIDY_YEARS), -1);
       const staff = average(employed, leave.from);
