@@ -251,15 +251,16 @@ describe('months around the change', () => {
     expect((await month(11)).period!.approved_at).toBe(approvedAt);
   });
   it('a booking moved over a month in between leaves that month alone', async () => {
-    const sara = await b.addUser('employee', 'Sara Ruck', { trackingStart: '2026-09-01', startDate: '2026-09-01' }, nina);
-    const id = await b.entry(sara, '2026-09-08', '08:00', '16:30', 30);
-    await b.entry(sara, '2026-10-08', '08:00', '16:30', 30);
-    for (const m of [9, 10]) await call(sara, periods.POST, { body: { action: 'submit', year: 2026, month: m, note: 'passt' } });
-    const wish = { action: 'entry_update', targetId: id, entry: entry({ date: '2026-11-10' }) };
+    // June begins on a Monday, so it need not wait for May
+    const sara = await b.addUser('employee', 'Sara Ruck', { trackingStart: '2026-05-01', startDate: '2026-05-01' }, nina);
+    const id = await b.entry(sara, '2026-05-12', '08:00', '16:30', 30);
+    await b.entry(sara, '2026-06-09', '08:00', '16:30', 30);
+    for (const m of [5, 6]) await call(sara, periods.POST, { body: { action: 'submit', year: 2026, month: m, note: 'passt' } });
+    const wish = { action: 'entry_update', targetId: id, entry: entry({ date: '2026-07-14' }) };
     const move = (await ask(wish, sara)).body.id;
     expect((await mails()).at(-1)!.to_email).toBe(await email(nina));
-    expect((await call(nina, periods.POST, { body: { action: 'approve', year: 2026, month: 10, userId: sara } })).status).toBe(200);
-    expect(await waitingCount(b.db, await b.user(nina))).toBe(2); // September and the request
+    expect((await call(nina, periods.POST, { body: { action: 'approve', year: 2026, month: 6, userId: sara } })).status).toBe(200);
+    expect(await waitingCount(b.db, await b.user(nina))).toBe(2); // May and the request
     expect((await decide(move, nina)).status).toBe(200);
   });
   it('a new opening balance is shown when an earlier month was corrected in between', async () => {
@@ -317,7 +318,7 @@ describe('months around the change', () => {
     await b.entry(lukas, '2026-11-03', '08:00', '16:30', 30);
     await close(2026, 10);
     await close(2026, 11);
-    expect((await call(owner, periods.GET, { url: `/?userId=${lukas}&year=2026&month=10` })).body).toMatchObject({ laterClosed: ['November 2026'], sharedWeek: 'November 2026' });
+    expect((await call(owner, periods.GET, { url: `/?userId=${lukas}&year=2026&month=10` })).body).toMatchObject({ laterClosed: ['November 2026'], sharedWeek: { month: 'November 2026', from: '2026-10-26', to: '2026-11-01' } });
   });
 });
 

@@ -156,19 +156,21 @@ export default async function EmployeeDetail({ params, searchParams }: { params:
       ) : (
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-1">
-              <Link className="btn-ghost btn-sm" href={`/admin/mitarbeiter/${user.id}?m=${py}-${String(pm).padStart(2, '0')}`}>
-                ‹
-              </Link>
-              <span className="font-semibold">{fmtMonth(year, month)}</span>
-              <Link className="btn-ghost btn-sm" href={`/admin/mitarbeiter/${user.id}?m=${ny}-${String(nm).padStart(2, '0')}`}>
-                ›
-              </Link>
+            <div className="flex flex-wrap items-center gap-1">
+              <div className="flex items-center gap-1 whitespace-nowrap">
+                <Link className="btn-ghost btn-sm" aria-label={fmtMonth(py, pm)} href={`/admin/mitarbeiter/${user.id}?m=${py}-${String(pm).padStart(2, '0')}`}>
+                  ‹
+                </Link>
+                <span className="font-semibold">{fmtMonth(year, month)}</span>
+                <Link className="btn-ghost btn-sm" aria-label={fmtMonth(ny, nm)} href={`/admin/mitarbeiter/${user.id}?m=${ny}-${String(nm).padStart(2, '0')}`}>
+                  ›
+                </Link>
+              </div>
               <Badge tone={status === 'approved' || status === 'exported' ? 'green' : status === 'submitted' ? 'blue' : 'gray'}>{PERIOD_LABELS[status]}</Badge>
               {period?.submitted_at && <span className="text-xs text-muted">eingereicht {submittedLabel(evaluated)}</span>}
               {countersignedAt(period) ? <span className="text-xs text-muted">gegengezeichnet {fmtDateTime(countersignedAt(period)!, tz)}</span> : needsCountersign(evaluated) && canCountersign(user) && <Badge tone="gray">Gegenzeichnung offen</Badge>}
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <a className="btn-ghost btn-sm" href={`/api/export/journal?year=${year}&month=${month}&userId=${user.id}&inline=1`} target="_blank" rel="noreferrer">
                 PDF
               </a>

@@ -142,11 +142,10 @@ describe('work on public holidays that is paid', () => {
     // the national holiday is a Monday, its week ends on 1 November
     const emp = { weeklyMinutes: 1200 };
     const list = [...eachDay('2026-10-26', '2026-10-30')].map((d) => entry(d, '08:00', '12:00', 0));
-    const extra = (rules: OrgRules, before?: Record<string, number | 'pay' | 'time'>) => run([], emp, rules, list, 11, { holidayPayBefore: before }).mehrarbeitMinutes;
+    const extra = (rules: OrgRules, before?: Record<string, number>) => run([], emp, rules, list, 11, { holidayPayBefore: before }).mehrarbeitMinutes;
     const never = { ...org, holidayPayFrom: null };
     expect([extra(org), extra(never)]).toEqual([0, 240]);
-    expect([extra(never, { '2026-10-26': 240 }), extra(never, { '2026-10-26': 'pay' })]).toEqual([0, 0]);
-    expect([extra(org, { '2026-10-26': 0 }), extra(org, { '2026-10-26': 'time' })]).toEqual([240, 240]);
+    expect([extra(never, { '2026-10-26': 240 }), extra(org, { '2026-10-26': 0 })]).toEqual([0, 240]);
   });
 
   it('whoever works on a holiday gets every hour once, on top of what staying at home would have brought', () => {

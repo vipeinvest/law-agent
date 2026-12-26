@@ -246,10 +246,10 @@ export default async function AdminHome({ searchParams }: { searchParams: { m?: 
         title={`Monatsübersicht ${fmtMonth(year, month)}`}
         action={
           <div className="flex items-center gap-1 text-sm">
-            <Link className="btn-ghost btn-sm" href={href(`${py}-${String(pm).padStart(2, '0')}`)}>
+            <Link className="btn-ghost btn-sm" aria-label={fmtMonth(py, pm)} href={href(`${py}-${String(pm).padStart(2, '0')}`)}>
               ‹
             </Link>
-            <Link className="btn-ghost btn-sm" href={href(`${ny}-${String(nm).padStart(2, '0')}`)}>
+            <Link className="btn-ghost btn-sm" aria-label={fmtMonth(ny, nm)} href={href(`${ny}-${String(nm).padStart(2, '0')}`)}>
               ›
             </Link>
           </div>

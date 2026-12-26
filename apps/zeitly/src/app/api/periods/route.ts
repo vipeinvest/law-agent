@@ -6,7 +6,7 @@ import { countersign } from '@/lib/countersign';
 import { approvedSince } from '@/lib/firms';
 import { remindPerson } from '@/lib/open-points';
 import { markExported } from '@/lib/payroll-report';
-import { approveClean, approvePeriod, reopenPeriod, reopenPreview, submitPeriod } from '@/lib/periods';
+import { approveClean, approvePeriod, reopenPeriod, reopenPreview, reopenWithNext, submitPeriod } from '@/lib/periods';
 
 export const dynamic = 'force-dynamic';
 
@@ -18,6 +18,7 @@ const schema = z.object({
   note: z.string().max(1000).nullable().optional(),
   reason: z.string().max(500).optional(),
   terms: z.enum(['keep', 'today']).optional(),
+  withNext: z.boolean().optional(),
 });
 
 /** Before reopening a month: which later months are closed already, and how its own figures would change. */
@@ -60,7 +61,7 @@ export const POST = handler(async (req) => {
       await countersign(db, s, actor, b.year, b.month, b.approvedAt);
       return json({ ok: true });
     case 'reopen':
-      return json({ period: await reopenPeriod(db, s, actor, b.userId ?? s.user.id, b.year, b.month, b.reason ?? '', b.terms) });
+      return json({ period: await (b.withNext ? reopenWithNext : reopenPeriod)(db, s, actor, b.userId ?? s.user.id, b.year, b.month, b.reason ?? '', b.terms) });
     case 'export': {
       const done = await markExported(db, s, actor, b, b.periods, b.items);
       const added = await approvedSince(db, s, b.year, b.month, b.periods);

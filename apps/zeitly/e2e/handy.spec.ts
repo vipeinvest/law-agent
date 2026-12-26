@@ -1995,7 +1995,7 @@ test('a department and a name narrow the lists of the office', async ({ browser 
   await page.getByRole('navigation', { name: 'Abteilung' }).getByRole('link', { name: `Filter ${mark}` }).click();
   await expect(rows).toHaveCount(1);
   await expect(rows).toContainText(inside);
-  await page.getByRole('link', { name: '‹' }).click();
+  await page.getByText('‹', { exact: true }).click();
   await expect(page).toHaveURL(/m=\d{4}-\d{2}&abt=/);
   await expect(rows).toHaveCount(1);
 
@@ -2066,6 +2066,34 @@ test('flexitime: limits, frame and core time are set once and shown with the mon
   await expect(own.getByText('Kernzeit 09:00–15:00 (Mo, Di, Mi, Do)')).toBeVisible();
   await own.context().close();
   expect((await owner.request.patch('/api/admin/org', { data: { rules: { flexPeriodMonths: 12, flexCreditMinutes: null, flexDebtMinutes: null, flexFrame: null, flexCore: null } } })).status()).toBe(200);
+  await owner.close();
+});
+
+test('reopening a month: the next one opens with it when a week belongs to both', async ({ browser }) => {
+  const owner = await ownerContext(browser, { width: 360, height: 740 });
+  const p = await createPerson(browser, `Wanda Woche ${Date.now() % 1e6}`, { startDate: '2026-02-01' });
+  for (const month of [2, 3]) expect((await owner.request.post('/api/periods', { data: { action: 'approve', userId: p.id, year: 2026, month } })).status()).toBe(200);
+  expect((await owner.request.patch('/api/admin/users', { data: { id: p.id, employment: { ...EMPLOYMENT, startDate: '2026-02-01', weeklyMinutes: 1800 } } })).status()).toBe(200);
+  const page = await owner.newPage();
+  await page.goto(`/admin/mitarbeiter/${p.id}?m=2026-02`);
+  await expect(page.getByText('Gegenzeichnung offen')).toBeInViewport({ ratio: 1 });
+  await page.getByTestId('reopen-period').click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText('Nötig, wenn du Tage in der Woche 23.2. – 1.3.2026 änderst');
+  await expect(dialog).toContainText('März 2026 ist schon freigegeben und bleibt unverändert.');
+  await dialog.getByLabel('Auch März 2026 öffnen').check();
+  await expect(dialog).not.toContainText('bleibt unverändert');
+  await expect(dialog.getByLabel('Wie bei der Freigabe')).toBeChecked();
+  await expect(dialog.getByText(/^März 2026: Soll \d+:\d\d h → 132:00 h/)).toBeVisible();
+  await dialog.getByLabel('Grund').fill('Nachtrag in der letzten Woche');
+  expect(await dialog.evaluate((d) => Array.from(d.querySelectorAll('*')).some((x) => x.getBoundingClientRect().right > 360))).toBe(false);
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/oeffnen.png` });
+  await dialog.getByRole('button', { name: 'Beide Monate öffnen' }).click();
+  await expect(dialog).toHaveCount(0);
+  for (const m of ['2026-02', '2026-03']) {
+    await page.goto(`/admin/mitarbeiter/${p.id}?m=${m}`);
+    await expect(page.getByText('Wieder geöffnet', { exact: true })).toBeVisible();
+  }
   await owner.close();
 });
 

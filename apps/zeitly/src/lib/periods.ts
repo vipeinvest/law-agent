@@ -5,16 +5,17 @@ import { audit, type AuditActor } from './audit';
 import { hasRole, type Session } from './auth';
 import { ABSENCE_LABELS, fmtDate, fmtDateTime, fmtMonth } from './format';
 import { inTx, lockUsers } from './locks';
-import { buildSnapshot, ensureSnapshot, evaluateLive, evaluateMonth, getTerms, monthDue, monthFingerprint, nextMonth } from './period';
+import { buildSnapshot, ensureSnapshot, evaluateLive, evaluateMonth, getTerms, monthDue, monthFingerprint, nextMonth, prevMonth, termsToday } from './period';
 import { getPeriod, getTimer, isFrozenStatus, listAbsences, listProjects, PERIOD_COLS, type PeriodRow, type TimerRow } from './repo';
+import { payable } from './export/wages';
 import { keepReported } from './payroll-report';
-import { compactSummary, snapshotDifferences, termsOf, type SnapshotDifference } from './snapshot';
+import { compactSummary, snapshotDifferences, termsOf, type PeriodTerms, type SnapshotDifference } from './snapshot';
 import { appliedCorrections, listCorrections } from './correction-store';
 import { missingOf, openRequests, reviewReasons } from './open-points';
 import { listPendingShifts } from './repo-v2';
 import { assertCanManage } from './team';
-import type { PeriodSummary } from '@/domain/types';
-import { isoWeekday, monthRange, toISODate } from '@/domain/time';
+import type { Employment, PeriodSummary } from '@/domain/types';
+import { addDays, isoWeekday, monthRange, toISODate, weekStart } from '@/domain/time';
 
 /** A running clock would later write into the month if it was started on or before the month's last day. */
 export function clockBlocksMonth(t: Pick<TimerRow, 'started_at'> | null, year: number, month: number, timeZone: string): t is Pick<TimerRow, 'started_at'> {
@@ -40,6 +41,31 @@ async function assertNoOpenRequest(db: DbClient, orgId: string, userId: string, 
 async function assertNoOpenCorrection(db: DbClient, orgId: string, userId: string, year: number, month: number): Promise<void> {
   const open = await listCorrections(db, orgId, [userId], { ...monthRange(year, month), status: 'open' });
   if (open.length) throw new ApiError(409, 'Für diesen Monat gibt es noch einen offenen Korrekturantrag. Bitte zuerst übernehmen oder ablehnen.');
+}
+
+/** The month before when a week reaches into both, else null. */
+export const monthSharingWeek = (year: number, month: number): [number, number] | null => (isoWeekday(monthRange(year, month).from) === 1 ? null : prevMonth(year, month));
+
+/** Leaves out months that have to wait for the one before, which is neither closed nor in the list itself. Takes them oldest first. */
+export async function withoutWaiting<T extends { p: Pick<PeriodRow, 'user_id' | 'year' | 'month'> }>(db: DbClient, orgId: string, items: T[]): Promise<T[]> {
+  if (!items.length) return [];
+  const { rows } = await db.query<{ user_id: string; year: number; month: number }>(`select user_id, year, month from zt_periods where org_id = $1 and user_id = any($2::uuid[]) and status in ('reopened','submitted')`, [orgId, items.map((x) => x.p.user_id)]);
+  const key = (u: string, y: number, m: number) => `${u} ${y}-${m}`;
+  const undone = new Set(rows.map((r) => key(r.user_id, r.year, r.month)));
+  return items.filter(({ p }) => {
+    const before = monthSharingWeek(p.year, p.month);
+    if (before && undone.has(key(p.user_id, ...before))) return false;
+    undone.delete(key(p.user_id, p.year, p.month));
+    return true;
+  });
+}
+
+/** Hours of a week across two months count in the later one: approved first, it would miss what is corrected in the earlier one. */
+async function assertMonthBeforeDone(db: DbClient, orgId: string, userId: string, year: number, month: number): Promise<void> {
+  const before = monthSharingWeek(year, month);
+  const status = before && (await getPeriod(db, orgId, userId, ...before))?.status;
+  if (!before || (status !== 'reopened' && status !== 'submitted')) return;
+  throw new ApiError(409, `Bitte zuerst ${fmtMonth(...before)} freigeben: Der Monat ist ${status === 'submitted' ? 'eingereicht' : 'wieder geöffnet'}, und eine Woche reicht in beide Monate.`);
 }
 
 /** Once the month is closed, a changed shift could neither be published nor taken back. */
@@ -97,7 +123,10 @@ export async function approvePeriod(db: DbClient, s: Session, actor: AuditActor,
     if (existing && isFrozenStatus(existing.status)) throw new ApiError(409, 'Der Monat ist bereits freigegeben.');
     await assertNoRunningClock(c, s, userId, year, month);
     await assertNoOpenRequest(c, s.org.id, userId, year, month);
-    if (!opts.correction) await assertNoOpenCorrection(c, s.org.id, userId, year, month);
+    if (!opts.correction) {
+      await assertNoOpenCorrection(c, s.org.id, userId, year, month);
+      await assertMonthBeforeDone(c, s.org.id, userId, year, month);
+    }
     await assertPlanPublished(c, s.org.id, userId, year, month);
     // managers may approve directly (e.g. employee without own login): then there is no submission on record
     const evaluated = await evaluateLive(c, s.org, user, year, month, existing, await listProjects(c, s.org.id, false));
@@ -177,31 +206,75 @@ export async function reopenPeriod(db: DbClient, s: Session, actor: AuditActor, 
   });
 }
 
+/** Opens a month together with the one after it, if that is closed, or neither: a week across both counts in the later one. */
+export async function reopenWithNext(db: DbClient, s: Session, actor: AuditActor, userId: string, year: number, month: number, reason: string, use: 'keep' | 'today' = 'keep'): Promise<PeriodRow> {
+  return inTx(db, async (c) => {
+    const period = await reopenPeriod(c, s, actor, userId, year, month, reason, use);
+    const [y, m] = nextMonth(year, month);
+    const next = await getPeriod(c, s.org.id, userId, y, m);
+    if (next && isFrozenStatus(next.status)) await reopenPeriod(c, s, actor, userId, y, m, reason, use);
+    return period;
+  });
+}
+
+/**
+ * How the figures change by reopening alone, set only when they do: `kept` with contract and rules of the approval,
+ * `today` with the current ones. When those of the approval are not on record (`lost`), the month always takes the
+ * current ones, and the two differ only by what the month before brings along.
+ */
+export interface ReopenTerms {
+  kept: SnapshotDifference[];
+  today: SnapshotDifference[];
+  lost: boolean;
+}
 export interface ReopenPreview {
   laterClosed: string[];
   /** The next month is closed too, and holds the overtime of the week that begins in this one. */
-  sharedWeek?: string;
-  /**
-   * How the approved figures change by reopening alone, set only when they do: `kept` with contract and rules of the
-   * approval (null = not on record), `today` with the current ones.
-   */
-  terms?: { kept: SnapshotDifference[] | null; today: SnapshotDifference[] };
+  sharedWeek?: { month: string; from: string; to: string; terms?: ReopenTerms };
+  terms?: ReopenTerms;
+}
+
+const PAID: Array<[keyof ReturnType<typeof payable>, string]> = [
+  ['mehrarbeit', 'Mehrarbeit, ausbezahlt'],
+  ['ot50', 'Überstunden 50 %, ausbezahlt'],
+  ['ot100', 'Überstunden 100 %, ausbezahlt'],
+  ['bonus50', 'Nur Zuschlag 50 %, ausbezahlt'],
+  ['bonus100', 'Nur Zuschlag 100 %, ausbezahlt'],
+];
+type Calculated = { summary: PeriodSummary; employment: Employment };
+/** The changes that reopening brings, also when only what is paid of the overtime differs. */
+function reopenDifferences(was: Calculated, now: Calculated): SnapshotDifference[] {
+  const [a, b] = [payable(was.summary, was.employment), payable(now.summary, now.employment)];
+  const paid = PAID.map(([k, label]) => ({ field: `paid_${k}`, label, unit: 'min' as const, stored: a[k], recalculated: b[k] }));
+  return [...snapshotDifferences(was.summary, now.summary), ...paid.filter((d) => d.stored !== d.recalculated)];
 }
 
 /** What an admin should know before reopening a month. */
 export async function reopenPreview(db: DbClient, s: Session, userId: string, year: number, month: number): Promise<ReopenPreview> {
   const user = await assertCanManage(db, s, userId);
+  type Before = Record<'kept' | 'today', { terms: PeriodTerms | null }>;
+  const check = async (y: number, m: number, before?: Before): Promise<{ own: PeriodTerms | null; terms?: ReopenTerms }> => {
+    const period = await getPeriod(db, s.org.id, userId, y, m);
+    const snap = period && isFrozenStatus(period.status) ? await ensureSnapshot(db, s.org, user, period.id) : null;
+    const own = snap ? termsOf(snap) : await getTerms(db, period);
+    // submitted and never approved: there is nothing that could change
+    if (!snap && !own) return { own };
+    const start = snap?.summary.balanceStartMinutes ?? 0;
+    const evaluate = async (terms: PeriodTerms | null, open?: Before['kept']): Promise<Calculated> => ({ summary: await evaluateMonth(db, s.org, user, y, m, start, terms, { before: open }), employment: (terms ?? termsToday(s.org, user)).employment });
+    const was = snap ?? (await evaluate(own));
+    const kept = reopenDifferences(was, await evaluate(own, before?.kept));
+    const today = reopenDifferences(was, await evaluate(null, before?.today));
+    return { own, ...((kept.length || today.length) && { terms: { kept, today, lost: !own } }) };
+  };
   const laterClosed = await laterClosedMonths(db, s.org.id, userId, year, month);
-  const next = fmtMonth(...nextMonth(year, month));
-  const shared = laterClosed.includes(next) && isoWeekday(monthRange(year, month).to) !== 7 ? { sharedWeek: next } : {};
-  const period = await getPeriod(db, s.org.id, userId, year, month);
-  const snap = period && isFrozenStatus(period.status) ? await ensureSnapshot(db, s.org, user, period.id) : null;
-  if (!snap) return { laterClosed, ...shared };
-  const start = snap.summary.balanceStartMinutes;
-  const own = termsOf(snap);
-  const kept = own && snapshotDifferences(snap.summary, await evaluateMonth(db, s.org, user, year, month, start, own));
-  const today = snapshotDifferences(snap.summary, await evaluateMonth(db, s.org, user, year, month, start, null));
-  return kept?.length || today.length ? { laterClosed, ...shared, terms: { kept, today } } : { laterClosed, ...shared };
+  const after = nextMonth(year, month);
+  const { to: last } = monthRange(year, month);
+  const { own, terms } = await check(year, month);
+  const preview = { laterClosed, ...(terms && { terms }) };
+  if (!laterClosed.includes(fmtMonth(...after)) || isoWeekday(last) === 7) return preview;
+  const next = await check(...after, { kept: { terms: own }, today: { terms: null } });
+  const week = weekStart(last);
+  return { ...preview, sharedWeek: { month: fmtMonth(...after), from: week, to: addDays(week, 6), ...(next.terms && { terms: next.terms }) } };
 }
 
 /** Later months that are already closed: they keep their figures when this month is corrected. */

@@ -65,7 +65,7 @@ export function countsTwice(s: PeriodSummary, emp: Employment): boolean {
 }
 
 /** Overtime that payroll has to pay for a month. An all-in salary holds it already. */
-function payable(s: PeriodSummary, emp: Employment): Record<'mehrarbeit' | 'ot50' | 'ot100' | 'payout' | 'bonus50' | 'bonus100', number> {
+export function payable(s: PeriodSummary, emp: Employment): Record<'mehrarbeit' | 'ot50' | 'ot100' | 'payout' | 'bonus50' | 'bonus100', number> {
   const x = s.settlement;
   const extra = { payout: paidOut(s, 'payout'), bonus50: x?.bonusPaid ? x.kept50 : 0, bonus100: x?.bonusPaid ? x.kept100 : 0 };
   if (x) return { mehrarbeit: x.paidExtra, ot50: x.paid50 + paidOut(s, 'payout50'), ot100: x.paid100, ...extra };

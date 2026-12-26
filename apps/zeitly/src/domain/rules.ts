@@ -75,10 +75,10 @@ export interface EvaluateInput {
   /** Also return the weeks behind the extra hours, see extra-hours.ts; not part of what is stored of a month. */
   extraWeeks?: boolean;
   /**
-   * Public holidays of the first week that lie in the month before: the minutes its approval paid for them, or what
-   * applies to it while it is open. Extra hours of a week across both months count what that month did not pay.
+   * Public holidays of the first week that lie in the month before: the minutes it pays for work on them, by its own
+   * contract. Extra hours of a week across both months count what that month does not pay.
    */
-  holidayPayBefore?: Record<ISODate, number | 'pay' | 'time'>;
+  holidayPayBefore?: Record<ISODate, number>;
   /** What was decided about the overtime of this month, and changes of the time account by hand. */
   decision?: OvertimeDecision | null;
   bookings?: AccountBooking[];
@@ -497,12 +497,11 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary & { extraWee
   for (const d of ordered) {
     const own = contractOn(emp, d.date);
     const before = input.holidayPayBefore?.[d.date];
-    if (typeof before === 'number') {
+    if (before !== undefined) {
       if (before > 0) d.holidayPaidMinutes = before;
       continue;
     }
-    const pays = before ? before === 'pay' : paysHoliday(rules, emp.holidayRule, own.allIn, d.date);
-    if (!pays || emp.recordsTime === false || !holidays.get(d.date)?.statutory || d.weekday === 7) continue;
+    if (!paysHoliday(rules, emp.holidayRule, own.allIn, d.date) || emp.recordsTime === false || !holidays.get(d.date)?.statutory || d.weekday === 7) continue;
     /** Hours of a shift that lie in the holiday; the last ones of its day, and `alsoOver` before them, are overtime. */
     const inHoliday = (s: Shift, alsoOver = 0) => {
       const over = dailyOvertime(s) + alsoOver;

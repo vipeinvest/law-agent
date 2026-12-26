@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Field, Spinner } from '@/components/ui';
 import { Sheet } from '@/components/Sheet';
-import { fmtChange, fmtMonth } from '@/lib/format';
+import { fmtChange, fmtMonth, fmtRange } from '@/lib/format';
 import type { CorrectionResult } from '@/lib/corrections';
 import type { ReopenPreview } from '@/lib/periods';
 import type { SnapshotDifference } from '@/lib/snapshot';
@@ -44,7 +44,7 @@ export function PeriodActions({ userId, year, month, canReopen, status }: { user
         </button>
       )}
       {err && !preview && <span className="text-xs text-red-700">{err}</span>}
-      {preview && <ReopenDialog title={fmtMonth(year, month)} preview={preview} busy={busy} error={err} onClose={() => setPreview(null)} onConfirm={(reason, terms) => post({ action: 'reopen', reason, terms })} />}
+      {preview && <ReopenDialog title={fmtMonth(year, month)} preview={preview} busy={busy} error={err} onClose={() => setPreview(null)} onConfirm={(choice) => post({ action: 'reopen', ...choice })} />}
     </div>
   );
 }
@@ -103,55 +103,80 @@ export function ApproveClean({ items }: { items: Array<{ userId: string; year: n
   );
 }
 
-function ReopenDialog({ title, preview, busy, error, onClose, onConfirm }: { title: string; preview: ReopenPreview; busy: boolean; error: string | null; onClose: () => void; onConfirm: (reason: string, terms: 'keep' | 'today') => void }) {
+function ReopenDialog({ title, preview, busy, error, onClose, onConfirm }: { title: string; preview: ReopenPreview; busy: boolean; error: string | null; onClose: () => void; onConfirm: (choice: { reason: string; terms: 'keep' | 'today'; withNext: boolean }) => void }) {
   const [reason, setReason] = useState('');
-  const { laterClosed: later, sharedWeek, terms: calc } = preview;
+  const { laterClosed, sharedWeek, terms: calc } = preview;
+  const [withNext, setWithNext] = useState(false);
+  const later = laterClosed.filter((m) => !withNext || m !== sharedWeek?.month);
   const [terms, setTerms] = useState<'keep' | 'today'>('keep');
+  const months = [{ name: title, calc }, ...(withNext && sharedWeek ? [{ name: sharedWeek.month, calc: sharedWeek.terms }] : [])];
+  const choices = months.filter((m) => m.calc && !m.calc.lost);
+  const use = choices.length ? terms : 'keep';
+  const lost = months.filter((m) => m.calc?.lost).map((m) => ({ name: m.name, list: use === 'keep' ? m.calc!.kept : m.calc!.today }));
   const changes = (list: SnapshotDifference[]) => (list.length ? list.map(fmtChange).join(' · ') : 'Alle Werte bleiben gleich, bis du etwas änderst.');
-  const option = (value: 'keep' | 'today', label: string, list: SnapshotDifference[]) => (
-    <label className="flex items-start gap-2">
-      <input type="radio" name="reopen-terms" className="mt-1" checked={terms === value} onChange={() => setTerms(value)} />
-      <span>
-        <span className="font-medium">{label}</span>
-        <span className="block text-muted tabular-nums">{changes(list)}</span>
-      </span>
-    </label>
-  );
+  const option = (value: 'keep' | 'today', label: string) => {
+    const changed = choices.map((m) => ({ name: m.name, list: value === 'keep' ? m.calc!.kept : m.calc!.today })).filter((m) => m.list.length);
+    return (
+      <label className="flex items-start gap-2">
+        <input type="radio" name="reopen-terms" className="mt-1" checked={terms === value} onChange={() => setTerms(value)} />
+        <span>
+          <span className="font-medium">{label}</span>
+          {!changed.length && <span className="block text-muted">{lost.length > 0 && `${choices.map((m) => m.name).join(', ')}: `}{changes([])}</span>}
+          {changed.map((m) => (
+            <span key={m.name} className="block text-muted tabular-nums">
+              {months.length > 1 && `${m.name}: `}
+              {changes(m.list)}
+            </span>
+          ))}
+        </span>
+      </label>
+    );
+  };
   return (
     <div className="fixed inset-0 z-40 flex items-end sm:items-center justify-center bg-black/40 p-0 sm:p-4" role="dialog" aria-modal="true" aria-label={`${title} wieder öffnen`}>
       <form
         className="card w-full sm:max-w-md p-5 rounded-b-none sm:rounded-b-[var(--radius)] max-h-[92dvh] overflow-auto space-y-3 text-sm text-left"
         onSubmit={(e) => {
           e.preventDefault();
-          onConfirm(reason, terms);
+          onConfirm({ reason, terms: use, withNext });
         }}
       >
         <h2 className="font-semibold text-lg">{title} wieder öffnen</h2>
-        {calc?.kept && (
+        {sharedWeek && (
+          <label className="flex items-start gap-2">
+            <input type="checkbox" className="mt-1" checked={withNext} onChange={(e) => setWithNext(e.target.checked)} />
+            <span>
+              <span className="font-medium">Auch {sharedWeek.month} öffnen</span>
+              <span className="block text-muted">
+                Nötig, wenn du Tage in der Woche {fmtRange(sharedWeek.from, sharedWeek.to)} änderst: Überstunden und Mehrarbeit, die sich erst aus der ganzen Woche ergeben, zählen im {sharedWeek.month}.
+              </span>
+            </span>
+          </label>
+        )}
+        {choices.length > 0 && (
           <fieldset className="space-y-2">
             <legend className="mb-1">Seit der Freigabe haben sich Vertrag oder Einstellungen geändert. Womit soll gerechnet werden?</legend>
-            {option('keep', 'Wie bei der Freigabe', calc.kept)}
-            {option('today', 'Mit heutigem Vertrag und heutigen Einstellungen', calc.today)}
+            {option('keep', 'Wie bei der Freigabe')}
+            {option('today', 'Mit heutigem Vertrag und heutigen Einstellungen')}
           </fieldset>
         )}
-        {calc && !calc.kept && (
-          <p className="text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-3">
-            Der Vertrag von damals ist nicht gespeichert. Nach dem Öffnen wird der Monat neu berechnet: <span className="tabular-nums">{changes(calc.today)}</span>
+        {lost.filter((m) => m.list.length).map((m) => (
+          <p key={m.name} className="text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-3">
+            Der Vertrag von damals ist nicht gespeichert. Nach dem Öffnen wird {months.length > 1 ? m.name : 'der Monat'} neu berechnet: <span className="tabular-nums">{changes(m.list)}</span>
           </p>
-        )}
+        ))}
         {later.length > 0 && (
           <p className="text-muted">
             {later.join(', ')} {later.length > 1 ? 'sind' : 'ist'} schon freigegeben und {later.length > 1 ? 'bleiben' : 'bleibt'} unverändert. Ändert sich hier der Saldo, steht der Unterschied im nächsten offenen Monat als „Korrektur Vormonate“.
           </p>
         )}
-        {sharedWeek && <p className="text-muted">Überstunden der Woche am Monatswechsel zählen in {sharedWeek}. Änderst du Tage dieser Woche, öffne auch diesen Monat.</p>}
         <Field label="Grund (wird protokolliert)" htmlFor="reopen-reason">
           <input id="reopen-reason" className="input" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={500} required autoFocus />
         </Field>
         {error && <p className="text-red-700">{error}</p>}
         <div className="flex gap-2 pt-1">
           <button className="btn-primary flex-1" disabled={busy || !reason.trim()}>
-            {busy ? <Spinner /> : 'Monat öffnen'}
+            {busy ? <Spinner /> : withNext ? 'Beide Monate öffnen' : 'Monat öffnen'}
           </button>
           <button type="button" className="btn-ghost" onClick={onClose} disabled={busy}>
             Abbrechen
