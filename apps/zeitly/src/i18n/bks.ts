@@ -796,6 +796,7 @@ const dict: Dict = {
   'Keine durchgehende Wochenendruhe von {time} h (längste Pause {longest} h).': 'Nema neprekidnog vikend odmora od {time} h (najduži odmor {longest} h).',
   'In dieser Woche fehlt eine Ruhezeit von {time} h am Stück mit einem ganzen freien Tag.': 'Ove sedmice nedostaje odmor od {time} h u komadu s cijelim slobodnim danom.',
   'Durchschnittliche Wochenarbeitszeit {time} h über 17 Wochen überschreitet {max} h.': 'Prosječno sedmično radno vrijeme {time} h tokom 17 sedmica prelazi {max} h.',
+  'Ruhezeit durch einen Einsatz in der Rufbereitschaft unterbrochen. Innerhalb von zwei Wochen muss dafür eine andere Ruhezeit um 4 h länger sein.': 'Odmor je prekinut intervencijom tokom pripravnosti. Zato u roku od dvije sedmice drugi odmor mora biti duži za 4 h.',
   'Rufbereitschaft an {n} Tagen im Monat, erlaubt sind {max}.': 'Pripravnost {n} dana u mjesecu, dozvoljeno je {max}.',
   'Rufbereitschaft an {n} Tagen in drei Monaten, erlaubt sind {max}.': 'Pripravnost {n} dana u tri mjeseca, dozvoljeno je {max}.',
   'Rufbereitschaft in {n} Wochenruhen des Monats, erlaubt sind 2.': 'Pripravnost tokom {n} sedmičnih odmora u mjesecu, dozvoljena su 2.',

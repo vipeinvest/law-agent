@@ -796,6 +796,7 @@ const dict: Dict = {
   'Keine durchgehende Wochenendruhe von {time} h (längste Pause {longest} h).': '{time} saatlik kesintisiz hafta sonu dinlenmesi yok (en uzun ara: {longest} saat).',
   'In dieser Woche fehlt eine Ruhezeit von {time} h am Stück mit einem ganzen freien Tag.': 'Bu hafta, tam bir boş günü içeren {time} saatlik kesintisiz dinlenme yok.',
   'Durchschnittliche Wochenarbeitszeit {time} h über 17 Wochen überschreitet {max} h.': '17 haftalık ortalama çalışma {time} saat, sınır olan {max} saati aşıyor.',
+  'Ruhezeit durch einen Einsatz in der Rufbereitschaft unterbrochen. Innerhalb von zwei Wochen muss dafür eine andere Ruhezeit um 4 h länger sein.': 'Dinlenme süresi çağrı nöbetindeki bir görev nedeniyle bölündü. Bunun için iki hafta içinde başka bir dinlenme süresi 4 saat daha uzun olmalı.',
   'Rufbereitschaft an {n} Tagen im Monat, erlaubt sind {max}.': 'Bu ay {n} gün çağrı nöbeti var, en fazla {max} gün olabilir.',
   'Rufbereitschaft an {n} Tagen in drei Monaten, erlaubt sind {max}.': 'Üç ay içinde {n} gün çağrı nöbeti var, en fazla {max} gün olabilir.',
   'Rufbereitschaft in {n} Wochenruhen des Monats, erlaubt sind 2.': 'Bu ay {n} haftalık dinlenme süresinde çağrı nöbeti var, en fazla 2 olabilir.',

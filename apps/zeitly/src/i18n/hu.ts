@@ -796,6 +796,7 @@ const dict: Dict = {
   'Keine durchgehende Wochenendruhe von {time} h (längste Pause {longest} h).': 'Nincs {time} óra folyamatos hétvégi pihenő (a leghosszabb {longest} óra).',
   'In dieser Woche fehlt eine Ruhezeit von {time} h am Stück mit einem ganzen freien Tag.': 'Ezen a héten hiányzik egy {time} órás, egybefüggő pihenő, amely egy teljes szabadnapot is magában foglal.',
   'Durchschnittliche Wochenarbeitszeit {time} h über 17 Wochen überschreitet {max} h.': 'A heti munkaidő 17 hét átlagában {time} óra, ez több a megengedettnél (legfeljebb {max} óra).',
+  'Ruhezeit durch einen Einsatz in der Rufbereitschaft unterbrochen. Innerhalb von zwei Wochen muss dafür eine andere Ruhezeit um 4 h länger sein.': 'A pihenőidőt készenlét alatti munkavégzés szakította meg. Ezért két héten belül egy másik pihenőidőnek 4 órával hosszabbnak kell lennie.',
   'Rufbereitschaft an {n} Tagen im Monat, erlaubt sind {max}.': 'Készenlét ebben a hónapban {n} napon, legfeljebb {max} megengedett.',
   'Rufbereitschaft an {n} Tagen in drei Monaten, erlaubt sind {max}.': 'Készenlét három hónapon belül {n} napon, legfeljebb {max} megengedett.',
   'Rufbereitschaft in {n} Wochenruhen des Monats, erlaubt sind 2.': 'Készenlét a hónap {n} heti pihenőidejében, legfeljebb 2 megengedett.',

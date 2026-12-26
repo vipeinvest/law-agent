@@ -96,6 +96,19 @@ describe('split shifts and on-call time', () => {
     expect(problems(r)).toEqual([]);
     expect(r.oncallMinutes).toBe(840);
   });
+  it('a call-out may interrupt the rest when one part of it has eight hours', () => {
+    const rest = (called: string[], next = '08:00-16:30', duty: Partial<TimeEntry> | null = { type: 'oncall' }) => {
+      const nights = called.map((x) => (x < '12' ? shift('2026-11-04', x) : shift('2026-11-03', x)));
+      const r = month([shift('2026-11-03', '08:00-16:30', 30), shift('2026-11-03', '17:00-08:00', 0, duty ?? {}), ...nights, shift('2026-11-04', next, 30)].filter((e) => duty || e.startAt !== localDateTimeToInstant('2026-11-03', '17:00', TZ)));
+      return r.violations.filter((x) => x.code === 'REST_TOO_SHORT').map((x) => `${x.date} ${x.severity} ${x.legalRef}`);
+    };
+    expect(rest(['22:00-23:00'])).toEqual(['2026-11-04 warn AZG § 20a Abs 2']); // nine hours after it
+    expect(rest(['02:00-04:00'])).toEqual(['2026-11-04 warn AZG § 20a Abs 2']); // nine and a half before it
+    expect(rest(['23:00-00:30'])).toEqual(['2026-11-04 error AZG § 12 Abs 1']); // neither
+    expect(rest(['22:00-23:00', '03:00-04:00'])).toEqual(['2026-11-04 error AZG § 12 Abs 1']);
+    expect(rest(['18:00-19:00'])).toEqual([]); // still eleven hours in one piece
+    expect(rest(['22:00-23:00'], '08:00-16:30', null)).toEqual(['2026-11-04 error AZG § 12 Abs 1']); // not on call
+  });
   it('a short weekend is seen when Sunday is the last day of the month', () => {
     const r = month([shift('2026-05-30', '12:00-20:00', 30), shift('2026-06-01', '06:00-14:00', 30)], 5);
     expect(problems(r)).toEqual(['2026-05-31 WEEKEND_REST_SHORT']);

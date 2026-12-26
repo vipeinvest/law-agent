@@ -796,6 +796,7 @@ const dict: Dict = {
   'Keine durchgehende Wochenendruhe von {time} h (längste Pause {longest} h).': 'Lipsește repausul neîntrerupt de weekend de {time} h (cel mai lung repaus: {longest} h).',
   'In dieser Woche fehlt eine Ruhezeit von {time} h am Stück mit einem ganzen freien Tag.': 'În această săptămână lipsește un repaus neîntrerupt de {time} h care să cuprindă o zi liberă întreagă.',
   'Durchschnittliche Wochenarbeitszeit {time} h über 17 Wochen überschreitet {max} h.': 'Timpul de lucru săptămânal mediu de {time} h pe 17 săptămâni depășește {max} h.',
+  'Ruhezeit durch einen Einsatz in der Rufbereitschaft unterbrochen. Innerhalb von zwei Wochen muss dafür eine andere Ruhezeit um 4 h länger sein.': 'Repausul a fost întrerupt de o intervenție în timpul disponibilității la apel. În schimb, un alt repaus în următoarele două săptămâni trebuie să fie cu 4 h mai lung.',
   'Rufbereitschaft an {n} Tagen im Monat, erlaubt sind {max}.': 'Disponibilitate la apel în {n} zile din lună, sunt permise {max}.',
   'Rufbereitschaft an {n} Tagen in drei Monaten, erlaubt sind {max}.': 'Disponibilitate la apel în {n} zile din trei luni, sunt permise {max}.',
   'Rufbereitschaft in {n} Wochenruhen des Monats, erlaubt sind 2.': 'Disponibilitate la apel în {n} repausuri săptămânale din lună, sunt permise 2.',
