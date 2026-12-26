@@ -11,6 +11,8 @@ import { getT } from '@/i18n/server';
 import { fmtDate, fmtH, fmtMonth } from '@/lib/format';
 import { PageHeader, Stat } from '@/components/ui';
 import { DayList } from '@/components/DayList';
+import { DutyCard } from '@/components/DutyCard';
+import { ownDuties } from '@/lib/oncall';
 import { FillDays } from '@/components/FillDays';
 import { PlanAdopt } from '@/components/PlanAdopt';
 import { correctionView, listCorrections } from '@/lib/correction-store';
@@ -109,6 +111,7 @@ export default async function WeekPage({ searchParams }: { searchParams: { d?: s
           </Link>
         </p>
       )}
+      <DutyCard duties={await ownDuties(db, s, monday, sunday)} daily t={t} />
       <PlacesProvider places={orgPlaces(s.org)}>
         {missing.length > 1 && (
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-sm">

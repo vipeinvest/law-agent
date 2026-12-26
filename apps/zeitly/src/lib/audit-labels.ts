@@ -106,6 +106,7 @@ export const ACTION_LABELS: Record<string, string> = {
   'shift.swap_withdraw': 'Tausch zurückgezogen',
   'shift.swap_refuse': 'Tausch nicht freigegeben',
   'shift.swap': 'Schicht getauscht',
+  'oncall.plan': 'Rufbereitschaft eingeteilt oder geändert',
   'shift.offer_accept': 'Schicht übernommen (eingesprungen)',
   'period.remind': 'Erinnerung gesendet',
   'period.auto_remind': 'Automatische Erinnerung gesendet',

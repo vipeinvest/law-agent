@@ -5,6 +5,7 @@ import { addDays, toISODate, weekStart } from '@/domain/time';
 import { ApiError } from './api';
 import { usesRoster } from './availability';
 import type { OrgRow, UserRow } from './org';
+import { listDuties } from './oncall';
 import { orgPlaces } from './places';
 import { currentPlace } from '@/domain/places';
 import { listOrgAbsences, listUsers } from './repo';
@@ -33,7 +34,7 @@ export interface TeamShift {
  * The published plan of a week for colleagues: who works when and where. Who is off is simply not in it, without a word
  * about it, and so are hours, notes and drafts. Weeks that are over are not shown.
  */
-export async function teamWeek(db: DbClient, org: OrgRow, viewer: UserRow, week: ISODate): Promise<{ monday: ISODate; days: Array<{ date: ISODate; shifts: TeamShift[] }> }> {
+export async function teamWeek(db: DbClient, org: OrgRow, viewer: UserRow, week: ISODate): Promise<{ monday: ISODate; days: Array<{ date: ISODate; shifts: TeamShift[]; oncall: Array<Omit<TeamShift, 'location'>> }> }> {
   const scope = teamRosterOf(org);
   if (!mayLook(org, viewer)) throw new ApiError(404, 'Nicht gefunden');
   const first = weekStart(toISODate(new Date(), org.time_zone));
@@ -43,6 +44,8 @@ export async function teamWeek(db: DbClient, org: OrgRow, viewer: UserRow, week:
   const people = new Map(team.map((u) => [u.id, u]));
   const off = (await listOrgAbsences(db, org.id, monday, sunday, 'approved')).filter((a) => !a.half_day);
   const shifts = (await listPublishedShifts(db, org.id, monday, sunday, team.map((u) => u.id))).filter((x) => people.has(x.user_id) && !((people.get(x.user_id)!.employment?.endDate ?? '9999') < x.date) && !off.some((a) => a.user_id === x.user_id && a.date_from <= x.date && a.date_to >= x.date));
+  const there = (id: string, date: ISODate) => !((people.get(id)!.employment?.endDate ?? '9999') < date) && !off.some((a) => a.user_id === id && a.date_from <= date && a.date_to >= date);
+  const duties = (await listDuties(db, org.id, [...people.keys()], monday, sunday)).filter((d) => there(d.userId, d.date));
   const places = orgPlaces(org);
   const days = Array.from({ length: 7 }, (_, i) => addDays(monday, i)).map((date) => ({
     date,
@@ -50,6 +53,7 @@ export async function teamWeek(db: DbClient, org: OrgRow, viewer: UserRow, week:
       .filter((x) => x.date === date)
       .map((x) => ({ id: x.id, name: people.get(x.user_id)!.name, own: x.user_id === viewer.id, start: x.start_time, end: x.end_time, location: currentPlace(places, x.location) ?? x.location }))
       .sort((a, b) => a.start.localeCompare(b.start) || a.end.localeCompare(b.end) || a.name.localeCompare(b.name, 'de')),
+    oncall: duties.filter((d) => d.date === date).map((d) => ({ id: d.userId, name: people.get(d.userId)!.name, own: d.userId === viewer.id, start: d.start, end: d.end })),
   }));
   return { monday, days };
 }

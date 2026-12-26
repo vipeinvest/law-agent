@@ -25,6 +25,9 @@ import { getT } from '@/i18n/server';
 import { Badge, Card, SeverityBadge, Stat } from '@/components/ui';
 import { TimerCard } from './TimerCard';
 import { ShiftOffers } from './ShiftOffers';
+import { dutyBlocks } from '@/domain/oncall';
+import { ownDuties } from '@/lib/oncall';
+import { DutyCard } from '@/components/DutyCard';
 import { SwapQuestions } from './SwapQuestions';
 import { offersFor } from '@/lib/replacement';
 import { PlanAdopt } from '@/components/PlanAdopt';
@@ -93,6 +96,10 @@ export default async function HomePage({ searchParams }: { searchParams: { schic
   const questions = await swapQuestions(db, s, searchParams.tausch);
   const notices = await noticesFor(db, s.org, s.user.id, { unread: true });
   const toConfirm = await monthsToConfirm(db, s);
+  // what is over and not taken over yet, and the next stretch when it begins within two weeks
+  const known = await ownDuties(db, s, addDays(today, -35), addDays(today, 28));
+  const next = dutyBlocks(known.filter((d) => d.state === 'ahead'))[0];
+  const duties = [...known.filter((d) => d.state === 'due'), ...(next && next.from <= addDays(today, 14) ? next.days : [])];
   const openPast = Object.keys(plan).filter((d) => d < today && plan[d].some((p) => p.adoptable)).sort();
 
   return (
@@ -111,6 +118,7 @@ export default async function HomePage({ searchParams }: { searchParams: { schic
         <TimerCard userId={s.user.id} timeZone={tz} initial={{ ...ts, asOf }} projects={projects.map((p) => ({ id: p.id, code: p.code, name: p.name, color: p.color }))} recordMode={employment.recordMode} todayDate={today} hints={hints} workedTodayMinutes={day?.workedMinutes ?? 0} place={place} planned={planned} />
       </PlacesProvider>
 
+      <DutyCard duties={duties} t={t} />
       <NewNotices notices={notices} timeZone={tz} />
       <NewDocuments documents={await documentsFor(db, s.org.id, s.user.id, { unopened: true })} />
 

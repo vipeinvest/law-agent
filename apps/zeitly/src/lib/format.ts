@@ -3,6 +3,7 @@
  * dates follow the language `t`. German is the default, so admin pages, exports and mails need not pass anything.
  * Names of months and days come from the dictionary and not from Intl: server and browser know different spellings.
  */
+import { overnight, type DutyBlock } from '@/domain/oncall';
 import type { FlexLimits } from '@/domain/flex';
 import type { Availability } from '@/domain/availability';
 import { formatMinutes, pad2, toLocalTime, zonedParts } from '@/domain/time';
@@ -165,3 +166,10 @@ export const TYPE_LABELS: Record<string, string> = { work: tk('Arbeit'), travel:
 export const ROLE_LABELS: Record<string, string> = { owner: tk('Inhaber:in'), admin: tk('Admin'), manager: tk('Vorgesetzte:r'), payroll: tk('Lohnverrechnung'), employee: tk('Mitarbeiter:in') };
 export const PERIOD_LABELS: Record<string, string> = { open: tk('Offen'), submitted: tk('Eingereicht'), approved: tk('Freigegeben'), exported: tk('Exportiert'), reopened: tk('Wieder geöffnet') };
 export const CORRECTION_LABELS: Record<string, string> = { open: tk('Beantragt'), applied: tk('Übernommen'), rejected: tk('Abgelehnt'), withdrawn: tk('Zurückgezogen') };
+
+/** "Mo, 4.1. 17:00 – Mo, 11.1. 08:00", or "Mo, 4.1. – Fr, 8.1., 08:00–16:00" when nobody is on call at night. */
+export function dutyText(b: DutyBlock, t: Translate = de): string {
+  const day = (d: string) => fmtDate(d, { weekday: true, year: false }, t);
+  if (b.days.length > 1 && !b.days.some(overnight)) return `${day(b.from)} – ${day(b.to)}, ${b.start}–${b.end}`;
+  return b.from === b.to ? `${day(b.from)} ${b.start}–${b.end}` : `${day(b.from)} ${b.start} – ${day(b.to)} ${b.end}`;
+}

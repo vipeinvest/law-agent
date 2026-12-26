@@ -18,7 +18,7 @@ export function Sheet({ title, subtitle, children, onClose }: { title: string; s
     };
   }, []);
   return (
-    <dialog ref={dialog} aria-label={title} onClose={onClose} className="card p-5 w-full sm:max-w-lg max-w-full fixed inset-0 mx-auto !mt-auto !mb-0 sm:!mb-auto rounded-b-none sm:rounded-b-[var(--radius)] max-h-[92dvh] backdrop:bg-black/40">
+    <dialog ref={dialog} aria-label={title} onClose={onClose} className="card p-5 text-left w-full sm:max-w-lg max-w-full fixed inset-0 mx-auto !mt-auto !mb-0 sm:!mb-auto rounded-b-none sm:rounded-b-[var(--radius)] max-h-[92dvh] backdrop:bg-black/40">
       <div className="flex items-start justify-between gap-3 mb-3">
         <div className="min-w-0">
           <h2 className="font-semibold text-lg">{title}</h2>

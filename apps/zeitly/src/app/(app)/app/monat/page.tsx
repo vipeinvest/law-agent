@@ -17,6 +17,8 @@ import { CorrectionList } from '@/components/CorrectionList';
 import { SettlementList } from '@/components/SettlementList';
 import { settlementLines } from '@/lib/settlement-text';
 import { DayList } from '@/components/DayList';
+import { DutyCard } from '@/components/DutyCard';
+import { ownDuties } from '@/lib/oncall';
 import { PlanAdopt } from '@/components/PlanAdopt';
 import { correctionView, listCorrections } from '@/lib/correction-store';
 import { planForDays } from '@/lib/roster';
@@ -192,6 +194,8 @@ export default async function MonthPage({ searchParams }: { searchParams: { m?: 
           <CorrectionList items={corrections} />
         </Card>
       )}
+
+      <DutyCard duties={await ownDuties(db, s, range.from, range.to)} t={t} />
 
       <div className="flex items-center justify-between gap-3 mt-6 mb-2">
         <h2 className="font-semibold">{t('Tage')}</h2>

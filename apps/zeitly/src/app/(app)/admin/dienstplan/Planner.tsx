@@ -2,7 +2,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import clsx from 'clsx';
-import { BadgeCheck, Copy, CopyPlus, Euro, ListChecks, Plus, Printer, Send, Trash2, X } from 'lucide-react';
+import { BadgeCheck, PhoneCall, Copy, CopyPlus, Euro, ListChecks, Plus, Printer, Send, Trash2, X } from 'lucide-react';
 import { Badge, Field, SeverityBadge, Spinner } from '@/components/ui';
 import { availabilityFor, availabilityOn, type Availability } from '@/domain/availability';
 import { AvailabilityEditor } from '@/components/AvailabilityEditor';
@@ -512,6 +512,9 @@ export function Planner({ monday, days, today, departments, department, users: e
         </button>
         <Link className="btn-ghost btn-sm border border-line" href="/admin/qualifikationen">
           <BadgeCheck className="w-4 h-4" /> Qualifikationen
+        </Link>
+        <Link className="btn-ghost btn-sm border border-line" href="/admin/rufbereitschaft">
+          <PhoneCall className="w-4 h-4" /> Rufbereitschaft
         </Link>
         <div className="ml-auto flex flex-wrap gap-1 items-center text-xs">
           <span className="text-muted mr-1">Vorlagen:</span>

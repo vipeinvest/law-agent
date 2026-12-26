@@ -1,6 +1,7 @@
 import 'server-only';
 import type { Db, DbClient } from '@/db/client';
 import { calendarFile } from '@/domain/ics';
+import { overnight } from '@/domain/oncall';
 import { placeText, siteName } from '@/domain/places';
 import { addDays, localDateTimeToInstant, toISODate } from '@/domain/time';
 import { isLang } from '@/i18n/core';
@@ -11,6 +12,7 @@ import { hmac, randomToken } from './crypto';
 import { env } from './env';
 import { inTx } from './locks';
 import { getOrgById, type UserRow } from './org';
+import { ownDuties } from './oncall';
 import { orgPlaces } from './places';
 import { listEntries, toEntry } from './repo';
 import { planForDays } from './roster';
@@ -31,7 +33,7 @@ export async function calendarLink(db: DbClient, userId: string): Promise<Calend
 
 /** Only who is on a published roster has something to subscribe to. */
 export async function isPlanned(db: DbClient, userId: string): Promise<boolean> {
-  return (await db.query(`select 1 from zt_shifts where deleted_at is null and ((status = 'published' and user_id = $1) or published->>'userId' = $1::text) and date > current_date - 60 limit 1`, [userId])).rows.length > 0;
+  return (await db.query(`select 1 from zt_shifts where deleted_at is null and ((status = 'published' and user_id = $1) or published->>'userId' = $1::text) and date > current_date - 60 union all select 1 from zt_oncall where user_id = $1::uuid and date > current_date - 60 limit 1`, [userId])).rows.length > 0;
 }
 
 /** A new secret address for the own shifts; the one before ends with it. It can be read only now. */
@@ -78,5 +80,6 @@ export async function calendarOf(db: DbClient, token: string): Promise<string | 
       return { uid: `${p.shiftId}@${host}`, startAt, endAt, title: t('Dienst: {firm}', { firm: org.name }), place: p.location === usual && siteName(p.location) === null ? undefined : placeText(p.location, t), text: p.breakMinutes ? t('Pause {time}', { time: t('{n} min', { n: p.breakMinutes }) }) : undefined };
     }),
   );
-  return calendarFile(t('Dienst: {firm}', { firm: org.name }), events, now);
+  const duties = (await ownDuties(db, { user, org }, from, addDays(today, DAYS_AHEAD))).filter((d) => d.state !== 'off').map((d) => ({ uid: `ruf-${d.date}-${user.id}@${host}`, startAt: localDateTimeToInstant(d.date, d.start, org.time_zone), endAt: localDateTimeToInstant(overnight(d) ? addDays(d.date, 1) : d.date, d.end, org.time_zone), title: t('Rufbereitschaft: {firm}', { firm: org.name }) }));
+  return calendarFile(t('Dienst: {firm}', { firm: org.name }), [...events, ...duties.filter((d) => d.endAt > d.startAt)], now);
 }

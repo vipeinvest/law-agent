@@ -35,7 +35,7 @@ export async function lockedMonths(db: DbClient, s: Session, userId: string, fro
 }
 
 /** Whether this session can change nothing in a month with this status; it can ask for a correction instead. */
-export function closedFor(s: Session, status: PeriodRow['status'] | null | undefined): boolean {
+export function closedFor(s: Pick<Session, 'user'>, status: PeriodRow['status'] | null | undefined): boolean {
   return isLockedStatus(status ?? undefined) && !(status === 'submitted' && hasRole(s.user, 'manager'));
 }
 

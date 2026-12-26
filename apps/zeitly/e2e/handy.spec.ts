@@ -677,7 +677,7 @@ test.describe('small screens', () => {
       if (lang) expect((await ctx.request.patch('/api/me', { data: { lang } })).status()).toBe(200);
       const tooWide: string[] = [];
       const own = ['/app', '/app/mitteilungen', '/app/dokumente', '/app/woche', '/app/monat', '/app/abwesenheiten', '/app/verfuegbarkeit', '/app/profil'];
-      for (const path of lang ? own : ['/admin', '/admin/freigaben', '/admin/dienstplan', '/admin/export', '/admin/export/pruefmappe', '/admin/auva-zuschuss', '/admin/abwesenheiten', '/admin/mitarbeiter', '/admin/mitarbeiter/import', '/admin/mitarbeiter/angaben', `/admin/mitarbeiter/${p.id}`, `/admin/mitarbeiter/${p.id}?tab=urlaub`, `/admin/mitarbeiter/${p.id}?tab=stammdaten`, `/admin/mitarbeiter/${p.id}?tab=onboarding`, '/admin/mitarbeiter/neu', '/admin/kosten', '/admin/mitteilungen', '/admin/dokumente', '/admin/dokumente/neu', '/admin/projekte', '/admin/projekte/ohne', '/admin/import', '/admin/einstellungen', '/admin/protokoll', ...own]) {
+      for (const path of lang ? own : ['/admin', '/admin/freigaben', '/admin/dienstplan', '/admin/rufbereitschaft', '/admin/export', '/admin/export/pruefmappe', '/admin/auva-zuschuss', '/admin/abwesenheiten', '/admin/mitarbeiter', '/admin/mitarbeiter/import', '/admin/mitarbeiter/angaben', `/admin/mitarbeiter/${p.id}`, `/admin/mitarbeiter/${p.id}?tab=urlaub`, `/admin/mitarbeiter/${p.id}?tab=stammdaten`, `/admin/mitarbeiter/${p.id}?tab=onboarding`, '/admin/mitarbeiter/neu', '/admin/kosten', '/admin/mitteilungen', '/admin/dokumente', '/admin/dokumente/neu', '/admin/projekte', '/admin/projekte/ohne', '/admin/import', '/admin/einstellungen', '/admin/protokoll', ...own]) {
         await page.goto(path);
         // phones use other fonts than this machine: letters that are about a tenth wider still have to fit
         for (const wider of [false, true]) {
@@ -3453,4 +3453,54 @@ test('payroll asks about a month, and an admin answers on the phone', async ({ p
   await page.reload();
   await expect(mine.getByTestId('payroll-questions')).toContainText('84 km, die Liste liegt bei den Belegen.');
   await expect(mine.getByRole('button', { name: 'Zurücknehmen' })).toHaveCount(0);
+});
+
+test('on-call weeks go round, a day changes hands, and what is over is taken over with one tap', async ({ page, browser }) => {
+  const stamp = Date.now() % 1e6;
+  const [one, two] = [await createPerson(browser, `Rudi Ruf ${stamp}`, { trackingStart: '2026-01-01' }), await createPerson(browser, `Berta Bereit ${stamp}`, { trackingStart: '2026-01-01' })];
+  const ctx = await ownerContext(browser);
+  const admin = await ctx.newPage();
+  await admin.goto('/admin/dienstplan');
+  await admin.getByRole('link', { name: 'Rufbereitschaft' }).click();
+  await admin.waitForURL('**/admin/rufbereitschaft');
+  await admin.waitForLoadState('networkidle');
+  await admin.getByRole('button', { name: '+ Einteilen' }).click();
+  const form = admin.getByRole('dialog', { name: 'Rufbereitschaft einteilen' });
+  await form.getByRole('checkbox', { name: `Rudi Ruf ${stamp}` }).check();
+  await form.getByRole('checkbox', { name: `Berta Bereit ${stamp}` }).check();
+  // the week before last, so that there is something to take over, and the three after it
+  const day = new Date();
+  day.setUTCDate(day.getUTCDate() - ((day.getUTCDay() + 6) % 7) - 7);
+  await form.getByLabel('Erster Tag').fill(day.toISOString().slice(0, 10));
+  await expect(form.getByTestId('rota-preview').locator('li')).toHaveCount(4);
+  await expect(form.getByTestId('rota-preview').locator('li').nth(1)).toContainText(`Berta Bereit ${stamp}`);
+  if (process.env.SHOT) await admin.screenshot({ path: `${process.env.SHOT}/ruf-einteilen.png` });
+  await form.getByRole('button', { name: 'Einteilen und verständigen' }).click();
+  await expect(form).toBeHidden();
+  const plan = admin.getByTestId('duty-plan');
+  await expect(plan.locator('li').filter({ hasText: `${stamp}` })).toHaveCount(3);
+  if (process.env.SHOT) await admin.screenshot({ path: `${process.env.SHOT}/ruf-plan.png`, fullPage: true });
+  await plan.locator('li').filter({ hasText: `Berta Bereit ${stamp}` }).last().getByRole('button', { name: /ändern/ }).click();
+  const sheet = admin.getByRole('dialog', { name: `Rufbereitschaft: Berta Bereit ${stamp}` });
+  for (const i of [1, 2, 3, 4, 5, 6]) await sheet.getByRole('checkbox').nth(i).uncheck();
+  await sheet.getByLabel('Wer übernimmt?').selectOption({ label: `Rudi Ruf ${stamp}` });
+  if (process.env.SHOT) await admin.screenshot({ path: `${process.env.SHOT}/ruf-aendern.png` });
+  await sheet.getByRole('button', { name: 'Übergeben und verständigen' }).click();
+  await expect(sheet).toBeHidden();
+
+  await login(page, one.email);
+  await page.goto(`/app/woche?d=${day.toISOString().slice(0, 10)}`);
+  await page.waitForLoadState('networkidle');
+  await expect(page.getByTestId('duties').locator('li')).toHaveCount(7);
+  await expect(page.getByTestId('duties').locator('li').nth(5)).toHaveText(/^Sa, .+ 08:00 – So, .+ 08:00$/);
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/ruf-woche.png`, fullPage: true });
+  await page.getByTestId('book-duties').click();
+  await expect(page.getByTestId('book-duties')).toHaveCount(0);
+  await expect(page.getByTestId('duties').getByText('gebucht').first()).toBeVisible();
+  await page.goto('/app');
+  await expect(page.getByTestId('duties').locator('li')).toHaveCount(1);
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/ruf-heute.png`, fullPage: true });
+  // the plan is shared by all tests of the company
+  for (const { id } of [one, two]) expect((await ctx.request.patch('/api/admin/users', { data: { id, active: false } })).status()).toBe(200);
+  await ctx.close();
 });

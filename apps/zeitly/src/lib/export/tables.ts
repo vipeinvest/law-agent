@@ -1,6 +1,7 @@
 import 'server-only';
 import type { DbClient } from '@/db/client';
 import { breakKey, breakTimes } from '@/domain/breaks';
+import { listDuties } from '../oncall';
 import { listAvailability } from '../availability';
 import { correctionText, listCorrections } from '../correction-store';
 import { ABSENCE_LABELS, availabilityText, CORRECTION_LABELS, fmtDate, fmtDateTime, fmtTime, PERIOD_LABELS, placeLabel, TYPE_LABELS } from '../format';
@@ -90,6 +91,11 @@ export function personTables(db: DbClient, org: OrgRow, projects: ProjectRow[], 
           opts.drafts ? listShifts(db, org.id, FIRST, LAST, ids) : listPublishedShifts(db, org.id, FIRST, LAST, ids),
           (r) => [fmtDate(r.date), r.start_time, r.end_time, r.break_minutes, placeLabel(r.location), project(r.project_id), r.note, opts.drafts && r.status === 'draft' ? 'Entwurf' : 'veröffentlicht'],
         ),
+    },
+    {
+      name: 'Rufbereitschaft (Plan)',
+      head: ['Datum', 'Beginn', 'Ende'],
+      rows: async (ids) => (await listDuties(db, org.id, ids, FIRST, LAST)).map((d) => ({ userId: d.userId, cells: [fmtDate(d.date), d.start, d.end] })),
     },
     {
       name: 'Verfügbarkeit',

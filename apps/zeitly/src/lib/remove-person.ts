@@ -26,6 +26,7 @@ const WHY: Record<string, string> = {
   zt_absences: 'Abwesenheiten',
   zt_periods: 'eingereichte Monate',
   zt_shifts: 'Schichten im Dienstplan',
+  zt_oncall: 'Tage im Plan der Rufbereitschaft',
   zt_vacation_bookings: 'Buchungen im Urlaubskonto',
   zt_employee_profiles: 'einen ausgefüllten Fragebogen',
   zt_files: 'hochgeladene Unterlagen',
