@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { fmtTime } from '@/lib/format';
 import type { TodayRow } from '@/lib/today';
 import type { TodayState } from '@/domain/today';
+import { CallLink } from '@/components/CallLink';
 import { Badge, Card } from '@/components/ui';
 
 const GROUPS: Array<[TodayState, string]> = [
@@ -15,7 +16,7 @@ const GROUPS: Array<[TodayState, string]> = [
 ];
 
 /** The team at a glance: who is there, who is away and who is missing according to the published plan. */
-export function Today({ rows, timeZone }: { rows: TodayRow[]; timeZone: string }) {
+export function Today({ rows, timeZone, canCall }: { rows: TodayRow[]; timeZone: string; canCall: boolean }) {
   const groups = GROUPS.map(([state, label]) => ({ state, label, people: rows.filter((r) => r.state === state) })).filter((g) => g.people.length);
   const off = rows.filter((r) => r.state === 'off').length;
   return (
@@ -34,7 +35,7 @@ export function Today({ rows, timeZone }: { rows: TodayRow[]; timeZone: string }
                       <Link href={`/admin/mitarbeiter/${p.userId}`} className="font-medium hover:underline">
                         {p.name}
                       </Link>
-                      {p.detail && <span className="text-muted"> {p.detail}</span>} {p.onBreak && <Badge tone="amber">Pause</Badge>}
+                      {p.detail && <span className="text-muted"> {p.detail}</span>} {p.onBreak && <Badge tone="amber">Pause</Badge>} {canCall && p.phone && <CallLink phone={p.phone} name={p.name} />}
                     </li>
                   ))}
                 </ul>

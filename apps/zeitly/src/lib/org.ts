@@ -50,6 +50,8 @@ export interface UserRow {
   manager_id: string | null;
   department_id: string | null;
   personnel_no: string | null;
+  /** Voluntary; for whoever plans and leads, never shown to colleagues. */
+  phone?: string | null;
   /** Language of the app; empty until somebody chooses one. */
   lang?: Lang | null;
   /** Why the retention run leaves this person's records alone; empty: it does not. */

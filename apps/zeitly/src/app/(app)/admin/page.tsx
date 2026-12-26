@@ -106,15 +106,6 @@ export default async function AdminHome({ searchParams }: { searchParams: { m?: 
       {hasRole(s.user, 'admin') && <StartSteps db={db} org={s.org} />}
 
       <DepartmentTabs className="mb-3" departments={departments} current={department} href={(id) => href(m, id)} />
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
-        <Stat label="Jetzt eingestempelt" value={timers.length} hint={`von ${data.employees.length} Mitarbeiter:innen`} />
-        <Stat label={`Ist ${isCurrent ? 'bisher' : ''}`} value={fmtH(totals.worked)} hint={`Soll ${fmtH(totals.target)}`} />
-        <Stat label="Überstunden" value={fmtH(totals.ot)} hint={fmtMonth(year, month)} />
-        <Stat label="Auffälligkeiten" value={totals.errors} tone={totals.errors ? 'warn' : 'good'} hint="Verstöße gegen AZG-Grenzen" />
-      </div>
-
-      {isCurrent && board.length > 0 && <Today rows={board} timeZone={tz} />}
-
       {unfilled.length > 0 && (
         <Card title="Schichten ohne Besetzung" className="mb-4">
           <ul className="divide-y divide-line text-sm" data-testid="unfilled">
@@ -136,6 +127,15 @@ export default async function AdminHome({ searchParams }: { searchParams: { m?: 
           </ul>
         </Card>
       )}
+
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
+        <Stat label="Jetzt eingestempelt" value={timers.length} hint={`von ${data.employees.length} Mitarbeiter:innen`} />
+        <Stat label={`Ist ${isCurrent ? 'bisher' : ''}`} value={fmtH(totals.worked)} hint={`Soll ${fmtH(totals.target)}`} />
+        <Stat label="Überstunden" value={fmtH(totals.ot)} hint={fmtMonth(year, month)} />
+        <Stat label="Auffälligkeiten" value={totals.errors} tone={totals.errors ? 'warn' : 'good'} hint="Verstöße gegen AZG-Grenzen" />
+      </div>
+
+      {isCurrent && board.length > 0 && <Today rows={board} timeZone={tz} canCall={canAct} />}
 
       {isCurrent && canAct && (
         <Suspense key={`end-${department ?? ''}`}>

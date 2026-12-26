@@ -907,5 +907,9 @@ const dict: Dict = {
   'Davon aus {year} oder früher: {days}.': 'Din acestea, din {year} sau mai devreme: {days}.',
   'Dieser Urlaub kann verjähren, plane ihn bitte bald ein.': 'Acest concediu se poate prescrie, te rugăm să îl planifici curând.',
   'Dieser Urlaub kann nach dem {date} verjähren, plane ihn bitte bald ein.': 'Acest concediu se poate prescrie după {date}, te rugăm să îl planifici curând.',
+  'Telefon': 'Telefon',
+  'Gespeichert.': 'Salvat.',
+  'Freiwillig, für Rückfragen, etwa wenn jemand ausfällt. Deine Führungskraft und die Administration sehen die Nummer, Kolleg:innen nicht.': 'Voluntar, pentru întrebări, de exemplu când lipsește cineva. Numărul îl văd șeful tău și administrația, colegii nu.',
+  'Bitte prüfe die Telefonnummer, z. B. +43 664 1234567.': 'Te rugăm să verifici numărul de telefon, de ex. +43 664 1234567.',
 };
 export default dict;

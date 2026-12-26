@@ -1,6 +1,7 @@
 'use client';
 import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { CallLink } from '@/components/CallLink';
 import { Sheet } from '@/components/Sheet';
 import { Badge, Spinner } from '@/components/ui';
 import { fmtDateLong, fmtH, placeLabel } from '@/lib/format';
@@ -97,6 +98,12 @@ export function Replacement({ shiftId, onClose }: { shiftId: string; onClose: (d
             {c.otherDepartment && ` · Abteilung ${c.otherDepartment}`}
             {c.knowsPlace && ' · kennt den Ort'}
             {canAsk && !c.hasEmail && ' · ohne E-Mail, bitte anrufen'}
+          </div>
+        )}
+        {/* not sent by the version before, which can still answer while an update runs */}
+        {c.phone && !c.self && (
+          <div className="text-xs">
+            <CallLink phone={c.phone} name={c.name} />
           </div>
         )}
         {c.reasons.map((r) => (

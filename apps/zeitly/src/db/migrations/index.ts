@@ -41,4 +41,5 @@ export const MIGRATIONS: Array<{ name: string; sql: string }> = [
   { name: "0038_signup_weekend", sql: "-- Whether a company that registers works at weekends; decides what its first settings are.\nalter table zt_signups add column if not exists weekend boolean not null default false;\n" },
   { name: "0039_project_rate", sql: "-- What an hour of a project costs the customer, without tax; for the list of hours that goes with the invoice.\nalter table zt_projects add column if not exists hourly_rate numeric(8,2) check (hourly_rate >= 0);\n" },
   { name: "0040_split_shift", sql: "-- A template can have a second part on the same day, as with a break of hours between lunch and dinner.\nalter table zt_shift_templates add column if not exists second_start text;\nalter table zt_shift_templates add column if not exists second_end text;\nalter table zt_shift_templates add column if not exists second_break_minutes int not null default 0;\n" },
+  { name: "0041_staff_phone", sql: "-- The number a person can be called at when a shift needs somebody. Voluntary.\nalter table zt_users add column if not exists phone text;\n" },
 ];

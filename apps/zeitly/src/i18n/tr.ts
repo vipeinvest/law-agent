@@ -907,5 +907,9 @@ const dict: Dict = {
   'Davon aus {year} oder früher: {days}.': 'Bunun {year} veya öncesinden kalanı: {days}.',
   'Dieser Urlaub kann verjähren, plane ihn bitte bald ein.': 'Bu izin zaman aşımına uğrayabilir, lütfen yakında planla.',
   'Dieser Urlaub kann nach dem {date} verjähren, plane ihn bitte bald ein.': 'Bu izin {date} tarihinden sonra zaman aşımına uğrayabilir, lütfen yakında planla.',
+  'Telefon': 'Telefon',
+  'Gespeichert.': 'Kaydedildi.',
+  'Freiwillig, für Rückfragen, etwa wenn jemand ausfällt. Deine Führungskraft und die Administration sehen die Nummer, Kolleg:innen nicht.': 'İsteğe bağlı, sorular için, örneğin biri işe gelemediğinde. Numarayı yöneticin ve idare görür, iş arkadaşların görmez.',
+  'Bitte prüfe die Telefonnummer, z. B. +43 664 1234567.': 'Lütfen telefon numarasını kontrol et, örn. +43 664 1234567.',
 };
 export default dict;

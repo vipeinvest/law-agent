@@ -39,6 +39,7 @@ import { loadOnboardingForAdmin } from '@/lib/onboarding';
 import { usesClock } from '@/lib/repo';
 import { listTablets, pinSince } from '@/lib/tablet';
 import { PinControl } from '@/components/TabletPins';
+import { CallLink } from '@/components/CallLink';
 import { LeavingFigures } from '@/components/LeavingCard';
 import { lastMonth, leavingOf } from '@/lib/leaving';
 import { PlacesProvider } from '@/components/places';
@@ -95,7 +96,12 @@ export default async function EmployeeDetail({ params, searchParams }: { params:
     <div>
       <PageHeader
         title={user.name}
-        subtitle={`${user.email ?? 'ohne E-Mail'}${user.personnel_no ? ' · ' + user.personnel_no : ''}${noTimes ? ' · Zugang für die Lohnverrechnung' : ` · ${fmtH(contractOn(emp, today).weeklyMinutes)}/Woche`}`}
+        subtitle={
+          <>
+            {`${user.email ?? 'ohne E-Mail'}${user.personnel_no ? ' · ' + user.personnel_no : ''}${noTimes ? ' · Zugang für die Lohnverrechnung' : ` · ${fmtH(contractOn(emp, today).weeklyMinutes)}/Woche`}`}
+            {user.phone && <> · <CallLink phone={user.phone} name={user.name} /></>}
+          </>
+        }
         action={
           !noTimes && <div className="flex flex-wrap gap-1">
             <Link href={`/admin/mitarbeiter/${user.id}?m=${m}`} className={`tab ${tab === 'zeiten' ? 'tab-active' : ''}`}>
@@ -144,7 +150,7 @@ export default async function EmployeeDetail({ params, searchParams }: { params:
         </div>
       ) : tab === 'stammdaten' ? (
         <div className="space-y-4">
-          <EmployeeForm initial={{ id: user.id, email: user.email ?? '', name: user.name, role: user.role, personnelNo: user.personnel_no ?? '', managerId: user.manager_id ?? '', departmentId: user.department_id ?? '', lang: user.lang ?? '', active: user.active, employment: emp }} managers={managers} departments={await listDepartments(db, s.org.id)} isOwner={s.user.role === 'owner'} selfId={s.user.id} settlesOvertime={!!rules.overtimeAccount} paysHolidays={!!rules.holidayPayFrom} />
+          <EmployeeForm initial={{ id: user.id, email: user.email ?? '', name: user.name, role: user.role, personnelNo: user.personnel_no ?? '', phone: user.phone ?? '', managerId: user.manager_id ?? '', departmentId: user.department_id ?? '', lang: user.lang ?? '', active: user.active, employment: emp }} managers={managers} departments={await listDepartments(db, s.org.id)} isOwner={s.user.role === 'owner'} selfId={s.user.id} settlesOvertime={!!rules.overtimeAccount} paysHolidays={!!rules.holidayPayFrom} />
           <Card title="Datenauskunft">
             <p className="text-sm text-muted mb-3">
               Alles, was über {user.name} gespeichert ist, als ZIP-Datei (Art. 15 DSGVO). Für Personen ohne eigenen Zugang oder nach dem Austritt; wer sich anmelden kann, lädt sie selbst unter „Profil“ herunter.

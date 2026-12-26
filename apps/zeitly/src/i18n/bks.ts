@@ -907,5 +907,9 @@ const dict: Dict = {
   'Davon aus {year} oder früher: {days}.': 'Od toga iz {year}. ili ranije: {days}.',
   'Dieser Urlaub kann verjähren, plane ihn bitte bald ein.': 'Taj godišnji može zastarjeti, zato ga uskoro isplaniraj.',
   'Dieser Urlaub kann nach dem {date} verjähren, plane ihn bitte bald ein.': 'Taj godišnji može zastarjeti nakon {date}, zato ga uskoro isplaniraj.',
+  'Telefon': 'Telefon',
+  'Gespeichert.': 'Sačuvano.',
+  'Freiwillig, für Rückfragen, etwa wenn jemand ausfällt. Deine Führungskraft und die Administration sehen die Nummer, Kolleg:innen nicht.': 'Dobrovoljno, za pitanja, na primjer kad neko izostane. Broj vide tvoj nadređeni i administracija, kolege ne.',
+  'Bitte prüfe die Telefonnummer, z. B. +43 664 1234567.': 'Provjeri broj telefona, npr. +43 664 1234567.',
 };
 export default dict;

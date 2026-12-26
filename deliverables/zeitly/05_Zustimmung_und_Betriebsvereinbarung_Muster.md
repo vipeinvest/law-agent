@@ -96,7 +96,7 @@ gemäß **§ 96 Abs 1 Z 3 ArbVG** (Kontrollmaßnahmen, die die Menschenwürde be
 ### § 4 Umfang der erfassten Daten
 
 (1) Je Arbeitnehmer werden verarbeitet:
-   a) Stammdaten: Name, dienstliche E-Mail, Personalnummer, Rolle, Teamzuordnung;
+   a) Stammdaten: Name, dienstliche E-Mail, Telefonnummer (freiwillig), Personalnummer, Rolle, Teamzuordnung;
    b) Vertragsdaten: Wochenstunden, Arbeitstage, Gleitzeitvereinbarung ja/nein, Urlaubsanspruch, Eintrittsdatum, Zeit- und Urlaubssaldo;
    c) Arbeitszeitbuchungen: Datum, Beginn, Ende, Pausen, Dauer, Art (Arbeit, Reisezeit, Rufbereitschaft), Arbeitsort-Kategorie (Büro, Telearbeit, Außendienst), Projekt/Kostenstelle, freiwillige Notiz;
    d) Abwesenheiten: Urlaub, Zeitausgleich, Krankenstand (nur Tatsache und Dauer, keine Diagnose), Pflegefreistellung, Sonderurlaub, Fortbildung, unbezahlte Freistellung;

@@ -3376,3 +3376,42 @@ test('roster check: a finding opens the shift it is about and is looked for agai
   await owner.request.patch('/api/admin/users', { data: { id: p.id, active: false } });
   await owner.close();
 });
+
+test('phone: the own number is entered in the profile and starts a call when somebody is needed', async ({ browser, page }) => {
+  const owner = await ownerContext(browser, { width: 390, height: 844 });
+  const stamp = Date.now() % 1e6;
+  const away = await createPerson(browser, `Vera Verhindert ${stamp}`, { startDate: '2025-12-01' });
+  const helper = await createPerson(browser, `Hanno Hilft ${stamp}`, { startDate: '2025-12-01' });
+  await login(page, helper.email);
+  await page.goto('/app/profil');
+  await page.waitForLoadState('networkidle');
+  const field = page.getByLabel('Telefon');
+  await field.fill('gerne per Mail');
+  await page.getByRole('button', { name: 'Speichern' }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'Bitte prüfe die Telefonnummer' })).toBeVisible();
+  await field.fill('0664 / 123 45 67');
+  await page.getByRole('button', { name: 'Speichern' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Gespeichert.' })).toBeVisible();
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/telefon-profil.png`, fullPage: true });
+
+  expect((await owner.request.post('/api/admin/shifts', { data: { action: 'upsert', shift: { userId: away.id, date: '2027-09-07', start: '08:00', end: '12:00', breakMinutes: 0, location: 'office' } } })).ok()).toBe(true);
+  const admin = await owner.newPage();
+  await admin.goto(`/admin/mitarbeiter/${helper.id}?tab=stammdaten`);
+  await admin.waitForLoadState('networkidle');
+  await expect(admin.getByRole('link', { name: `Hanno Hilft ${stamp} anrufen: 0664 / 123 45 67` })).toHaveAttribute('href', 'tel:06641234567');
+  // another change in the form leaves the number alone
+  await admin.getByLabel('Personalnummer').fill(`T${stamp}`);
+  await admin.getByRole('button', { name: 'Speichern', exact: true }).click();
+  await expect(admin.getByText('Gespeichert.', { exact: true })).toBeVisible();
+  await expect(admin.getByLabel('Telefon (optional)')).toHaveValue('0664 / 123 45 67');
+
+  const plan = await owner.request.get('/admin/dienstplan?w=2027-09-06');
+  const shift = new RegExp(`"id":"([0-9a-f-]{36})"[^{}]*${away.id}`).exec((await plan.text()).replaceAll('\\"', '"'))![1];
+  await admin.goto(`/admin/dienstplan?w=2027-09-06&ersatz=${shift}`);
+  const row = admin.getByTestId('candidate').filter({ hasText: `Hanno Hilft ${stamp}` });
+  await expect(row.getByRole('link', { name: /anrufen/ })).toHaveAttribute('href', 'tel:06641234567');
+  await row.scrollIntoViewIfNeeded();
+  if (process.env.SHOT) await admin.screenshot({ path: `${process.env.SHOT}/telefon-ersatz.png` });
+  for (const p of [away, helper]) await owner.request.patch('/api/admin/users', { data: { id: p.id, active: false } });
+  await owner.close();
+});

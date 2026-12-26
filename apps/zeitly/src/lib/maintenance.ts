@@ -293,7 +293,8 @@ async function cleanAnonymised(db: Db): Promise<number> {
   const { rows } = await db.query<Person>(
     `select id, org_id, name, email, personnel_no from zt_users u
       where ${ANONYMOUS} and deleted_at is not null
-        and (${['zt_files', 'zt_documents', 'zt_employee_profiles', 'zt_onboarding', 'zt_sessions', 'zt_timers'].map((t) => has(t)).join(' or ')}
+        and (u.phone is not null
+          or ${['zt_files', 'zt_documents', 'zt_employee_profiles', 'zt_onboarding', 'zt_sessions', 'zt_timers'].map((t) => has(t)).join(' or ')}
           or ${['zt_time_entries', 'zt_absences', 'zt_shifts'].map((t) => has(t, 'note is not null')).join(' or ')}
           or ${has('zt_absences', 'decision_note is not null')}
           or ${has('zt_periods', '(employee_note is not null or submitted_ip is not null or countersigned_ip is not null)')}
@@ -337,7 +338,7 @@ export async function runRetention(db: Db, orgId: string, actor: AuditActor): Pr
       const { rows } = await c.query<Person>(`select id, org_id, name, email, personnel_no from zt_users where id = $1 for update`, [f.id]);
       const counts = await purgePerson(c, rows[0]);
       for (const k of Object.keys(counts) as Array<keyof PurgeCounts>) result[k] += counts[k];
-      await c.query(`update zt_users set name = 'Ehemalige:r Mitarbeiter:in', email = 'geloescht-' || substr(md5(id::text), 1, 12) || '@anonym.invalid', personnel_no = null, employment = '{}'::jsonb, manager_id = null, department_id = null, invited_at = null, last_login_at = null, consent_at = null, lang = null, updated_at = now(), deleted_at = now() where id = $1`, [f.id]);
+      await c.query(`update zt_users set name = 'Ehemalige:r Mitarbeiter:in', email = 'geloescht-' || substr(md5(id::text), 1, 12) || '@anonym.invalid', personnel_no = null, phone = null, employment = '{}'::jsonb, manager_id = null, department_id = null, invited_at = null, last_login_at = null, consent_at = null, lang = null, updated_at = now(), deleted_at = now() where id = $1`, [f.id]);
       result.anonymized++;
     }
     result.deletedEntries = await del(`delete from zt_time_entries where org_id = $1 and date <= $2::date and ${FREE}`, [orgId, cutoffDate]);

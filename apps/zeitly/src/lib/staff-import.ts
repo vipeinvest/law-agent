@@ -5,6 +5,7 @@ import { parseDays, parseHours } from '@/domain/hours';
 import { parseWorkDays } from '@/domain/work-days';
 import { toISODate } from '@/domain/time';
 import { usualDayHours, type DayHours } from '@/domain/day-hours';
+import { readPhone } from '@/domain/phone';
 import { DEFAULT_EMPLOYMENT, type Employment } from '@/domain/types';
 import { isYouth } from '@/domain/youth';
 import { ApiError } from './api';
@@ -14,12 +15,13 @@ import { parseHireDate, readDate } from './import-file';
 import { inviteUntold } from './invite';
 import { inTx } from './locks';
 import { orgRules, type UserRow } from './org';
+import { forLog } from './own-details';
 import { assertRoom } from './trial';
 import { insertVacationBooking } from './vacation';
 
 export const MAX_STAFF = 200;
 
-export const STAFF_FIELDS = ['name', 'firstName', 'lastName', 'email', 'personnelNo', 'weeklyHours', 'workDays', 'startDate', 'vacationDays', 'vacationLeft', 'balance', 'department', 'birthDate'] as const;
+export const STAFF_FIELDS = ['name', 'firstName', 'lastName', 'email', 'personnelNo', 'weeklyHours', 'workDays', 'startDate', 'vacationDays', 'vacationLeft', 'balance', 'department', 'birthDate', 'phone'] as const;
 export type StaffField = (typeof STAFF_FIELDS)[number];
 export type StaffColumns = Partial<Record<StaffField, number | null>>;
 
@@ -64,6 +66,9 @@ export interface StaffRow {
   department: string | null;
   /** Only of people under 18: their hours have rules of their own. Older ones are not kept. */
   birthDate: string | null;
+  phone: string | null;
+  /** What stands in the list as a number but can't be dialled. */
+  phoneUnread?: string;
   /** The list calls this person an apprentice, but nothing says how old they are. */
   ageUnknown?: boolean;
 }
@@ -74,10 +79,14 @@ const WEEKDAY = /^(mo|di|mi|do|fr|sa|so|(mon|diens|donners|frei|sams|sonn)tag|mi
 const OTHER_HOURS = /urlaub|über|mehr|gut|plus|minus|saldo|lohn|gehalt|satz|€|eur|brutto|netto|verdienst|kosten|tag|tägl|monat|jahr|\bza\b|ausgleich|konto|offen|pause|krank|nacht|anmerk|bemerk|notiz|kommentar/;
 const otherHours = (h: string) => WEEKDAY.test(h) || OTHER_HOURS.test(h);
 const BOTH_NAMES = /(nach|familien|zu)name.*vorname|vorname.*(nach|familien|zu)name|\bname\b.*\bvorname|vor-? ?(und|u\.|&|\+|\/) ?(nach|zu|familien)name/;
+const PHONE = /^(telefon|tel|handy|mobil|mobile|mobiltelefon|diensthandy|firmenhandy|diensttelefon|phone|rufnummer|(telefon|tel|handy|mobil|mobiltelefon)(nr|nummer))$/;
+/** Nothing else in the heading: a number of the parents, of the company or for emergencies is only taken when somebody chooses the column, and "Stunden mobil" are hours. */
+const isPhone = (h: string) => ((words) => words.some((w) => PHONE.test(w)) && words.every((w) => PHONE.test(w) || /^(nr|nummer|dienstlich|beruflich)$/.test(w)))(h.split(/[^\p{L}]+/u).filter(Boolean));
 /** Which heading means what; the first entry of a field that fits a column wins. */
 const NEEDLES: Array<[StaffField, (h: string) => boolean]> = (
   [
     ['email', /e-?mail/],
+    ['phone', isPhone],
     ['birthDate', /^(?!.*(name|kind|partner|gatt|ehe|angehör)).*(geburtsda|geburtstag|^geb\.?( ?(am|datum|dat\.?))?$|geboren|birth)/],
     ['department', /^(?!.*(leit|nr|nummer)).*(abteilung|^bereich$|^team$)/],
     ['name', BOTH_NAMES],
@@ -103,8 +112,8 @@ const NEEDLES: Array<[StaffField, (h: string) => boolean]> = (
 const HOURS = /\d ?(h|std|stunden?)\b/i;
 const filledCells = (row: string[]) => row.map((c) => c.trim()).filter(Boolean);
 /** Words of headings. A job ("Mitarbeiter Service", "Personalchef") or a name has others as well. */
-const WORDS = /(name|namens?|nummer|stunden|tage|urlaub|adresse|datum|ausmaß|anspruch|saldo|konto|arbeitszeit)$|^(mitarbeiter|dienstnehmer|arbeitnehmer|beschäftigte|person)(in|innen|nen|n|r|en|s)?$|^(personal|pers|nr|no|pnr|e|e?mail|std|wo?std|wochenstd|h|wo|woche|eintritt|eintritts|beginn|dienstbeginn|start|seit|jahr|übertrag|stand|rest|offen|soll|und|u|pro|je|p|lt|laut|vertrag|in|am|ab|inkl|ohne|der|des|vor|nach|first|last|nur|dienstlich|privat|vollständige[rn]?|wöchentliche?|vereinbarte?|ma|kv|tatsächliche?|normal|aktuelle?)$|^(personal|pers|mitarbeiter|dienstnehmer)nr$/;
-const SIDE = /^(abteilung|bereich|filiale|standort|team|gruppe|tätigkeit|funktion|position|beruf|anrede|titel|tel|handy|geb|lfd|status|firma)/;
+const WORDS = /(name|namens?|nummer|telefon|handy|mobil|stunden|tage|urlaub|adresse|datum|ausmaß|anspruch|saldo|konto|arbeitszeit)$|^(mitarbeiter|dienstnehmer|arbeitnehmer|beschäftigte|person)(in|innen|nen|n|r|en|s)?$|^(personal|pers|nr|no|pnr|e|e?mail|std|wo?std|wochenstd|h|wo|woche|eintritt|eintritts|beginn|dienstbeginn|start|seit|jahr|übertrag|stand|rest|offen|soll|und|u|pro|je|p|lt|laut|vertrag|in|am|ab|inkl|ohne|der|des|vor|nach|first|last|nur|dienstlich|privat|vollständige[rn]?|wöchentliche?|vereinbarte?|ma|kv|tatsächliche?|normal|aktuelle?)$|^(personal|pers|mitarbeiter|dienstnehmer)nr$/;
+const SIDE = /^(abteilung|bereich|filiale|standort|team|gruppe|tätigkeit|funktion|position|beruf|anrede|titel|tel|handy|geb|lfd|status|firma|mobil)/;
 const wordsOf = (h: string) => h.toLowerCase().split(/[^\p{L}]+/u).filter(Boolean);
 const isHeading = (h: string) => !HOURS.test(h) && !/^(seit|ab|am) \d|^[^\d]*\b20\d\d$/i.test(h) && NEEDLES.some(([, fits]) => fits(h.toLowerCase())) && wordsOf(h).every((w) => WORDS.test(w));
 
@@ -174,8 +183,8 @@ export function staffTable(lines: string[][]): StaffTable {
     above: raw.slice(0, Math.max(at, 0)).map((r) => filledCells(r).join(' ')).filter(Boolean),
   };
 }
-/** The sheet with the people: the one with the most headings, otherwise the first. */
-export const staffSheet = (sheets: string[][][]): number => ((n) => n.indexOf(Math.max(...n)))(sheets.map((raw) => Math.max(0, ...raw.slice(0, 10).map(headingsIn))));
+/** The sheet with the people: the one with the most headings, otherwise the first. Numbers do not count: a list of contacts has several. */
+export const staffSheet = (sheets: string[][][]): number => ((n) => n.indexOf(Math.max(...n)))(sheets.map((raw) => Math.max(0, ...raw.slice(0, 10).map((r) => headingsIn(r) && headingsIn(r.filter((h) => !isPhone(h.trim().toLowerCase())))))));
 
 export function guessColumns(t: { headers: string[]; rows: string[][]; skip?: number[] }): StaffColumns {
   const out: StaffColumns = {};
@@ -202,6 +211,8 @@ export function guessColumns(t: { headers: string[]; rows: string[][]; skip?: nu
   // when work starts in the morning, and a phone number below "Nr."
   if (out.startDate != null && mostly(out.startDate, (c) => /^\d{1,2}:\d{2}/.test(c))) drop('startDate');
   if (out.personnelNo != null && /tel|handy|mobil|^nr\.?$|^nummer$/.test(heads[out.personnelNo]) && mostly(out.personnelNo, (c) => /^(\+|0[1-9])[\d /()-]{6,}$/.test(c))) drop('personnelNo');
+  // without a heading only what cannot be a date or a personnel number
+  take('phone', heads.findIndex((h, i) => !taken.has(i) && /^spalte \d+$/.test(h) && mostly(i, (c) => /^(\+|0[1-9])[\d /()-]{6,}$/.test(c) && c.replace(/\D/g, '').length >= 9)));
   // "20 Std" are hours and "Mo-Fr" are days, unless the heading speaks of others
   take('weeklyHours', heads.findIndex((h, i) => !taken.has(i) && !otherHours(h) && rows.some((r) => HOURS.test(r[i] ?? '')) && mostly(i, (c) => weekHours(c) !== null)));
   take('workDays', heads.findIndex((h, i) => !taken.has(i) && /^spalte \d+$|tag|dienst|arbeit|wann|einsatz|woche|plan/.test(h) && !/frei|ruhe|putz|kürzel|geschlossen|urlaub|schul|liefer|notdienst|bereitschaft/.test(h) && mostly(i, (c) => parseWorkDays(c) !== null)));
@@ -227,6 +238,13 @@ function hireDate(s: string): string | null {
   const m = /^(?:(\d{1,2})[./ ]|(\p{L}+)\.? )(\d{4})$/u.exec(s);
   const month = m && (m[1] ? Number(m[1]) : MONTH_NAMES.findIndex((re) => new RegExp(`^(?:${re})`, 'i').test(m[2])) + 1);
   return parseHireDate(m ? `1.${month}.${m[3]}` : s);
+}
+
+/** Excel takes away the zero or the plus in front. An unreadable number keeps nobody out. */
+function listPhone(text: string): Pick<StaffRow, 'phone' | 'phoneUnread'> {
+  const phone = text ? readPhone(text.replace(/^(?=6\d{7,}$)/, '0').replace(/^(?=43\d{8,}$|491[5-7]\d{8,9}$|36[237]0\d{7}$)/, '+')) : null;
+  // of other numbers nobody can say what is missing in front
+  return !text || (phone && /^\(?[+0]/.test(phone)) ? { phone } : { phone: null, phoneUnread: text };
 }
 
 /** "Paul Klein, BA" is no surname followed by a first name. */
@@ -258,7 +276,7 @@ function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: strin
     const swapped = (TITLES.test(whole) ? null : /^([^,]+), ?([^,]+)$/.exec(whole)) ?? (lastFirst ? /^(\S+) (\S+)$/.exec(whole) : null);
     const full = first && last ? `${first} ${last}` : swapped ? `${swapped[2]} ${swapped[1]}` : first && !whole.toLowerCase().includes(first.toLowerCase()) ? `${first} ${whole}` : whole;
     const name = full.trim();
-    if (skip.has(i)) return { row: i + 1, state: 'skipped', name: filledCells(r).join(' '), email: '', personnelNo: null, weeklyMinutes: 0, usualHours: true, workDays: [], byRoster: false, startDate: null, vacationDays: 0, vacationLeft: null, openingBalanceMinutes: 0, department: null, birthDate: null };
+    if (skip.has(i)) return { row: i + 1, state: 'skipped', name: filledCells(r).join(' '), email: '', personnelNo: null, weeklyMinutes: 0, usualHours: true, workDays: [], byRoster: false, startDate: null, vacationDays: 0, vacationLeft: null, openingBalanceMinutes: 0, department: null, phone: null, birthDate: null };
     const email = cell('email').replace(/^mailto:/i, '').toLowerCase();
     const errors: string[] = [];
     const faults: StaffField[] = [];
@@ -300,6 +318,7 @@ function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: strin
       openingBalanceMinutes: read('balance', 0, (s) => ((n) => (n !== null && Math.abs(n) <= 60000 ? n : null))(parseHours(s, { signed: true })), 'Startsaldo unklar, z. B. 12,5 oder -3'),
       department: cell('department') || null,
       birthDate: null,
+      ...listPhone(cell('phone')),
     };
     if (row.department && row.department.length > 60) wrong('department', 'Name der Abteilung ist zu lang');
     // only needed for those under 18, so an unreadable one keeps nobody out
@@ -379,8 +398,8 @@ export async function importStaff(db: DbClient, s: Session, actor: AuditActor, r
     for (const r of list.filter((x) => x.state === 'new')) {
       // the hire date may lie years back, and without one it stays open instead of looking like a new hire; the account starts now with the balance of the list
       const employment: Employment = { ...defaults, weeklyMinutes: r.weeklyMinutes, workDays: r.workDays, dailyPattern: r.dayHours, targetMode: r.byRoster ? 'plan' : undefined, vacationDaysPerYear: r.vacationDays, openingBalanceMinutes: r.openingBalanceMinutes, startDate: r.startDate ?? undefined, trackingStart: today, ...(r.birthDate && { birthDate: r.birthDate }) };
-      const { rows: user } = await c.query<UserRow>(`insert into zt_users (org_id, email, name, role, personnel_no, employment, department_id) values ($1,$2,$3,'employee',$4,$5,$6) returning *`, [s.org.id, r.email || null, r.name, r.personnelNo, JSON.stringify(employment), r.department && departments.get(r.department.toLowerCase())]);
-      await audit(c, actor, s.org.id, 'user.create', 'user', user[0].id, null, { ...user[0], source: 'list' });
+      const { rows: user } = await c.query<UserRow>(`insert into zt_users (org_id, email, name, role, personnel_no, employment, department_id, phone) values ($1,$2,$3,'employee',$4,$5,$6,$7) returning *`, [s.org.id, r.email || null, r.name, r.personnelNo, JSON.stringify(employment), r.department && departments.get(r.department.toLowerCase()), r.phone]);
+      await audit(c, actor, s.org.id, 'user.create', 'user', user[0].id, null, { ...forLog(user[0]), source: 'list' });
       if (r.vacationLeft !== null) await insertVacationBooking(c, actor, s.org.id, { userId: user[0].id, kind: 'start', date: `${(r.startDate && r.startDate > today ? r.startDate : today).slice(0, 7)}-01`, days: r.vacationLeft, note: 'aus der Mitarbeiterliste' });
       made.push(user[0].id);
     }

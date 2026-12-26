@@ -4,7 +4,7 @@ import { clientIp, homeOf, normalizeEmail, sessionCookieOptions, verifyLoginCode
 import { DEVICE_COOKIE, deviceCookieOptions, rememberDevice } from '@/lib/device';
 import { LANGS } from '@/i18n/core';
 import { langOf, rememberLang } from '@/i18n/server';
-import { saveLang } from '@/lib/language';
+import { saveLang } from '@/lib/own-details';
 import { fail, handler, json, parseBody } from '@/lib/api';
 
 export const dynamic = 'force-dynamic';

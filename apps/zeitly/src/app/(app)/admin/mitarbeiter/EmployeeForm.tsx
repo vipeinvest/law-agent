@@ -9,6 +9,7 @@ import { changeFrom, currentSince, replacedBy, describeContract, sameContract, w
 import { dayTexts, fitsWeek, readDays, usualDayHours, type DayHours, type DayTexts } from '@/domain/day-hours';
 import { isYouth } from '@/domain/youth';
 import { formatHoursInput, parseHours } from '@/domain/hours';
+import { PHONE_HINT, readPhone } from '@/domain/phone';
 import { formatMinutes, toISODate } from '@/domain/time';
 import { fmtDate } from '@/lib/format';
 import { LANG_NAMES, LANGS } from '@/i18n/core';
@@ -20,6 +21,7 @@ export interface EmployeeFormValue {
   name: string;
   role: Role;
   personnelNo: string;
+  phone: string;
   managerId: string;
   departmentId: string;
   /** Empty while nobody has chosen one. */
@@ -37,6 +39,7 @@ export function EmployeeForm({ initial, managers, departments, isOwner, selfId, 
   const [saved, setSaved] = useState(initial.employment);
   const [savedDepartment, setSavedDepartment] = useState(initial.departmentId);
   const [savedLang, setSavedLang] = useState(initial.lang);
+  const [savedPhone, setSavedPhone] = useState(initial.phone);
   const [sendInvite, setSendInvite] = useState(true);
   const [sendOnboarding, setSendOnboarding] = useState(questionnaire);
   const [busy, setBusy] = useState(false);
@@ -102,6 +105,8 @@ export function EmployeeForm({ initial, managers, departments, isOwner, selfId, 
 
   async function submit(e: FormEvent) {
     e.preventDefault();
+    const phone = v.phone.trim() ? readPhone(v.phone) : '';
+    if (phone === null) return refuse('e-phone', `Nicht gespeichert: ${PHONE_HINT}`);
     const weeklyMinutes = parseHours(hours.weekly);
     if (weeklyMinutes === null || weeklyMinutes > 3600) return refuse('e-wh', 'Nicht gespeichert: Bitte bei „Wochenstunden laut Vertrag“ eine Zahl von 0 bis 60 angeben, z. B. 38,5.');
     const openingBalanceMinutes = parseHours(hours.balance, { signed: true });
@@ -122,7 +127,7 @@ export function EmployeeForm({ initial, managers, departments, isOwner, selfId, 
     setMsg(null);
     const employment = { ...contract, earlier: contract.earlier ?? [], openingBalanceMinutes, startDate: emp.startDate || null, endDate: emp.endDate || null, trackingStart: emp.trackingStart || null };
     if (v.id && !(await balanceChangeWanted(v.id, employment))) return setBusy(false);
-    const body = { ...(v.id ? { id: v.id, active: v.active, contractSince: currentSince(saved), dates: { birthDate: saved.birthDate || null, startDate: saved.startDate || null, endDate: saved.endDate || null } } : { sendInvite, sendOnboarding }), email: v.email.trim() || null, name: v.name, role: v.role, personnelNo: v.personnelNo || null, managerId: v.managerId || null, ...(v.departmentId !== savedDepartment ? { departmentId: v.departmentId || null } : {}), ...(v.lang !== savedLang ? { lang: v.lang || null } : {}), employment };
+    const body = { ...(v.id ? { id: v.id, active: v.active, contractSince: currentSince(saved), dates: { birthDate: saved.birthDate || null, startDate: saved.startDate || null, endDate: saved.endDate || null } } : { sendInvite, sendOnboarding }), email: v.email.trim() || null, name: v.name, role: v.role, personnelNo: v.personnelNo || null, managerId: v.managerId || null, ...(v.departmentId !== savedDepartment ? { departmentId: v.departmentId || null } : {}), ...(v.lang !== savedLang ? { lang: v.lang || null } : {}), ...(phone !== savedPhone ? { phone: phone || null } : {}), employment };
     const res = await fetch('/api/admin/users', { method: v.id ? 'PATCH' : 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null);
     if (!res) {
       setBusy(false);
@@ -136,10 +141,11 @@ export function EmployeeForm({ initial, managers, departments, isOwner, selfId, 
     const birthDate: string | null = d.user?.employment?.birthDate ?? null;
     const dropped = !!contract.birthDate && !birthDate;
     contract = { ...contract, birthDate };
-    setV({ ...v, employment: contract });
+    setV({ ...v, phone, employment: contract });
     setSaved(contract);
     setSavedDepartment(v.departmentId);
     setSavedLang(v.lang);
+    setSavedPhone(phone);
     setValid({ mode: null, date: '' });
     setMsg({ ok: true, text: v.id ? 'Gespeichert.' : 'Angelegt' + (sendInvite && v.email.trim() ? ' und Einladung gesendet.' : '.') + (dropped ? ' Das Geburtsdatum nicht: Es wird nur für Personen gebraucht, die unter 18 im Betrieb sind oder waren.' : '') });
     // whoever gives payroll access comes from the export and goes on there
@@ -183,6 +189,9 @@ export function EmployeeForm({ initial, managers, departments, isOwner, selfId, 
                 </option>
               ))}
             </select>
+          </Field>
+          <Field label="Telefon (optional)" htmlFor="e-phone" hint="Zum Anrufen, etwa wenn Ersatz gesucht wird. Kolleg:innen sehen die Nummer nicht. Die Person kann sie im Profil selbst ändern.">
+            <input id="e-phone" type="tel" className="input" maxLength={40} value={v.phone} onChange={(e) => setV({ ...v, phone: e.target.value })} />
           </Field>
           <Field label="Personalnummer" htmlFor="e-pn" hint="Für den Lohn-Export">
             <input id="e-pn" className="input" value={v.personnelNo} onChange={(e) => setV({ ...v, personnelNo: e.target.value })} />

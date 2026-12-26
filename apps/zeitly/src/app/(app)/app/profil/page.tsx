@@ -5,6 +5,7 @@ import { getT, langOf } from '@/i18n/server';
 import { calendarLink, isPlanned } from '@/lib/calendar-link';
 import { CalendarLink } from './CalendarLink';
 import { LanguageChoice } from './LanguageChoice';
+import { OwnPhone } from './OwnPhone';
 import { rich } from '@/i18n/rich';
 import { Card, PageHeader } from '@/components/ui';
 import { getDb } from '@/db/client';
@@ -63,6 +64,7 @@ export default async function ProfilePage() {
             <dd>{fmtDateTime(s.user.last_login_at, s.org.time_zone)}</dd>
           </dl>
           <p className="text-xs text-muted mt-3">{t('Änderungen an Stammdaten nimmt dein Admin vor.')}</p>
+          {(s.user.role !== 'payroll' || s.user.phone) && <OwnPhone phone={s.user.phone ?? null} />}
         </Card>
         <Card title={t('Arbeitszeitmodell')}>
           <dl className="text-sm grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">

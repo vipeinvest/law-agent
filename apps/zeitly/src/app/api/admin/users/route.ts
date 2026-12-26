@@ -11,6 +11,8 @@ import { toISODate } from '@/domain/time';
 import { adultOn, isYouth } from '@/domain/youth';
 import { assertDayHours, employmentSchema } from '@/lib/employment-schema';
 import { fmtMonth } from '@/lib/format';
+import { forLog } from '@/lib/own-details';
+import { PHONE_HINT, readPhone } from '@/domain/phone';
 import { getTimer, getUser } from '@/lib/repo';
 import { endLogins } from '@/lib/access';
 import { cancelOnboarding } from '@/lib/repo-v2';
@@ -60,12 +62,21 @@ function ageOnRecord({ birthDate, startDate }: { birthDate?: string | null; star
   return null;
 }
 
+/** What was typed, tidied up; empty takes the number out. */
+function phoneOf(text: string | null | undefined): string | null {
+  if (!text?.trim()) return null;
+  const phone = readPhone(text);
+  if (!phone) throw new ApiError(400, PHONE_HINT);
+  return phone;
+}
+
 const personSchema = z.object({
   /** Null for people who only clock at the shared tablet: no login, no mails. */
   email: z.string().trim().toLowerCase().email().max(200).nullable(),
   name: z.string().min(1).max(120),
   role: z.enum(['owner', 'admin', 'manager', 'payroll', 'employee']),
   personnelNo: z.string().max(40).nullable().optional(),
+  phone: z.string().max(100).nullable().optional(),
   managerId: z.string().uuid().nullable().optional(),
   departmentId: z.string().uuid().nullable().optional(),
   lang: z.enum(LANGS).nullable().optional(),
@@ -100,11 +111,11 @@ export const POST = handler(async (req) => {
     await assertRoom(c, s.org, 1);
     await assertNumberFree(c, s.org.id, b.personnelNo, null);
     return c.query<UserRow>(
-      `insert into zt_users (org_id, email, name, role, personnel_no, manager_id, employment, department_id, lang) values ($1,$2,$3,$4,$5,$6,$7,$8,$9) returning *`,
-      [s.org.id, email, b.name.trim(), b.role, b.personnelNo?.trim() || null, b.managerId ?? null, JSON.stringify(b.employment), b.departmentId ?? null, b.lang ?? null],
+      `insert into zt_users (org_id, email, name, role, personnel_no, manager_id, employment, department_id, lang, phone) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) returning *`,
+      [s.org.id, email, b.name.trim(), b.role, b.personnelNo?.trim() || null, b.managerId ?? null, JSON.stringify(b.employment), b.departmentId ?? null, b.lang ?? null, phoneOf(b.phone)],
     );
   }));
-  await audit(db, { id: s.user.id, email: s.user.email, ip: clientIp() }, s.org.id, 'user.create', 'user', rows[0].id, null, { ...rows[0], employment: b.employment });
+  await audit(db, { id: s.user.id, email: s.user.email, ip: clientIp() }, s.org.id, 'user.create', 'user', rows[0].id, null, forLog({ ...rows[0], employment: b.employment }));
   if (email && b.sendOnboarding && b.role !== 'payroll' && !s.org.trial_ends_at) {
     const { sendOnboardingInvite } = await import('@/lib/onboarding');
     const r = await sendOnboardingInvite(db, s.org, rows[0], { id: s.user.id, email: s.user.email, ip: clientIp() });
@@ -157,6 +168,7 @@ export const PATCH = handler(async (req) => {
   if (b.name) add('name', b.name.trim());
   if (b.role) add('role', b.role);
   if (b.personnelNo !== undefined) add('personnel_no', b.personnelNo?.trim() || null);
+  if (b.phone !== undefined) add('phone', phoneOf(b.phone));
   if (b.managerId !== undefined) add('manager_id', b.managerId);
   if (b.departmentId !== undefined) add('department_id', b.departmentId);
   if (b.lang !== undefined) add('lang', b.lang);
@@ -178,7 +190,7 @@ export const PATCH = handler(async (req) => {
     await endLogins(db, b.id);
     await cancelOnboarding(db, s.org.id, b.id);
   }
-  await audit(db, { id: s.user.id, email: s.user.email, ip: clientIp() }, s.org.id, 'user.update', 'user', b.id, before, rows[0]);
+  await audit(db, { id: s.user.id, email: s.user.email, ip: clientIp() }, s.org.id, 'user.update', 'user', b.id, forLog(before), forLog(rows[0]));
   await settleSwaps(db, s.org);
   return json({ user: rows[0] });
 });

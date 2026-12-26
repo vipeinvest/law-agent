@@ -45,6 +45,7 @@ it('shows who is there, away, expected and missing at half past nine', async () 
   await db.query(`insert into zt_time_entries (org_id, user_id, date, start_at, end_at, break_minutes, type, location, source) values ($1,$2,'2026-11-03','2026-11-03T06:00:00Z','2026-11-03T14:00:00Z',30,'work','office','timer')`, [org, ids.Bea]);
   const clock = (who: string, started_at: string, location = 'office', break_started_at: string | null = null): ClockNow => ({ user_id: ids[who], name: who, started_at, location, type: 'work', break_started_at });
 
+  await db.query(`update zt_users set phone = '0664 1234567' where org_id = $1`, [org]);
   const orgRow = (await db.query<OrgRow>(`select * from zt_orgs where id = $1`, [org])).rows[0];
   const users = (await db.query<UserRow>(`select * from zt_users where org_id = $1 order by name`, [org])).rows;
   const employees = [];
@@ -64,6 +65,8 @@ it('shows who is there, away, expected and missing at half past nine', async () 
     ['planned', 'Ines', 'geplant 07:00–15:30', false],
     ['off', 'Jan', '', false],
   ]);
+  // the number is there when somebody is missing, and only then
+  expect(rows.filter((r) => r.phone).map((r) => [r.name, r.phone])).toEqual([['Bea', '0664 1234567']]);
   const old = [clock('Arno', localDateTimeToInstant('2026-11-08', '07:00', 'Europe/Vienna'))];
   expect((await todayBoard(db, orgRow, employees, old, [])).some((r) => r.name === 'Arno')).toBe(false);
 });

@@ -907,5 +907,9 @@ const dict: Dict = {
   'Davon aus {year} oder früher: {days}.': 'Of this from {year} or earlier: {days}.',
   'Dieser Urlaub kann verjähren, plane ihn bitte bald ein.': 'This holiday can lapse, so please plan it soon.',
   'Dieser Urlaub kann nach dem {date} verjähren, plane ihn bitte bald ein.': 'This holiday can lapse after {date}, so please plan it soon.',
+  'Telefon': 'Phone',
+  'Gespeichert.': 'Saved.',
+  'Freiwillig, für Rückfragen, etwa wenn jemand ausfällt. Deine Führungskraft und die Administration sehen die Nummer, Kolleg:innen nicht.': 'Voluntary, for questions, for example when somebody is off. Your manager and the administration see the number, colleagues do not.',
+  'Bitte prüfe die Telefonnummer, z. B. +43 664 1234567.': 'Please check the phone number, e.g. +43 664 1234567.',
 };
 export default dict;

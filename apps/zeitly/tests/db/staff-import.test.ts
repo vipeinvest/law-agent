@@ -348,3 +348,31 @@ it('gives the hours of each weekday to people with the usual week only', async (
   expect(rows.map((r) => r.employment.dailyPattern)).toEqual([dayHours, undefined]);
   await b.db.query(`update zt_orgs set settings = settings - 'normalWeeklyMinutes'`);
 });
+
+it('a phone number is taken only from a column about nothing else', async () => {
+  const of = async (heads: string, ...cells: string[]) => (await read(`${heads}\n${cells.join('\t')}`)).columns;
+  for (const h of ['Stunden pro Woche (Mobil)', 'Wochenstunden Mobile Dienste']) expect(await of(`Name\t${h}`, 'Anna Arm', '20'), h).toMatchObject({ weeklyHours: 1 });
+  expect((await of('Name\tEintritt mobiler Dienst', 'Anna Arm', '01.02.2024')).startDate).toBe(1);
+  for (const h of ['Tel. Eltern', 'Tel. Mutter', 'Telefonnummer Ehepartner', 'Telefon Vorgesetzte', 'Telefonzulage', 'Mobiles Arbeiten', 'Telefon Firma']) expect((await of(`Name\t${h}`, 'Anna Arm', '0664 1234567')).phone, h).toBeUndefined();
+  for (const h of ['Telefon', 'Tel.-Nr.', 'Handy-Nr.', 'Mobilnummer', 'Telefon (dienstlich)', 'Tel./Mobil', 'Diensthandy']) expect((await of(`Name\tMobiles Arbeiten\t${h}`, 'Anna Arm', 'ja', '0664 1234567')).phone, h).toBe(2);
+  // without headings a date or a number of the staff is none
+  for (const c of ['01/09/2020', '01234567']) expect((await read(`Anna Arm\t${c}\nBert Bein\t${c}`)).columns.phone, c).toBeUndefined();
+});
+
+it('takes over phone numbers, also those Excel has made shorter', async () => {
+  const list = `Name\tHandy\tTelefon Notfall
+Anna Arm\t0664/123 45 67\t01 111111
+Bert Bein\t6641234567\t
+Cora Chor\t436641234567\t
+Dora Dach\tnur Mail\t`;
+  const { table, columns } = await read(list);
+  expect([columns.name, columns.phone]).toEqual([0, 1]);
+  const preview = await post({ table, columns });
+  expect(preview.rows.map((r: { state: string; phone: string | null; phoneUnread?: string }) => [r.state, r.phone, r.phoneUnread])).toEqual([['new', '0664/123 45 67', undefined], ['new', '06641234567', undefined], ['new', '+436641234567', undefined], ['new', null, 'nur Mail']]);
+  await run(list);
+  const { rows } = await b.db.query<{ phone: string | null }>(`select phone from zt_users where id <> $1 order by name`, [owner]);
+  expect(rows.map((r) => r.phone)).toEqual(['0664/123 45 67', '06641234567', '+436641234567', null]);
+  // without headings the numbers speak for themselves, and a private one is only taken when somebody chooses the column
+  expect((await read('Anna Arm\t0664 1234567\nBert Bein\t0664 7654321')).columns.phone).toBe(1);
+  expect((await read('Name\tTelefon privat\nAnna Arm\t0664 1234567')).columns.phone).toBeUndefined();
+});

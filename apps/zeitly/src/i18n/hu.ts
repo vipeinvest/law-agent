@@ -907,5 +907,9 @@ const dict: Dict = {
   'Davon aus {year} oder früher: {days}.': 'Ebből {year}. évi vagy korábbi: {days}.',
   'Dieser Urlaub kann verjähren, plane ihn bitte bald ein.': 'Ez a szabadság elévülhet, kérjük, tervezd be hamarosan.',
   'Dieser Urlaub kann nach dem {date} verjähren, plane ihn bitte bald ein.': 'Ez a szabadság e nap után elévülhet: {date}. Kérjük, tervezd be hamarosan.',
+  'Telefon': 'Telefon',
+  'Gespeichert.': 'Mentve.',
+  'Freiwillig, für Rückfragen, etwa wenn jemand ausfällt. Deine Führungskraft und die Administration sehen die Nummer, Kolleg:innen nicht.': 'Önkéntes, kérdések esetére, például ha valaki kiesik. A számot a vezetőd és az adminisztráció látja, a kollégák nem.',
+  'Bitte prüfe die Telefonnummer, z. B. +43 664 1234567.': 'Kérjük, ellenőrizd a telefonszámot, pl. +43 664 1234567.',
 };
 export default dict;

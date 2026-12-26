@@ -53,6 +53,7 @@ export interface Candidate {
   /** Name of their department when it is another one than that of the shift's person. */
   otherDepartment: string | null;
   hasEmail: boolean;
+  phone: string | null;
   /** The manager who is looking. */
   self: boolean;
   offer: 'open' | 'declined' | null;
@@ -144,7 +145,7 @@ function findings(org: OrgRow, u: UserRow, work: TimeEntry[], sh: ShiftRow, abse
 const netOf = (e: TimeEntry) => Math.max(0, e.startAt && e.endAt ? minutesBetween(e.startAt, e.endAt) - e.breakMinutes : (e.durationMinutes ?? 0));
 
 /** Whether this person may and can take the shift. The law and what the shift needs decide about `no`, the person's own wishes never do. */
-export function judge(org: OrgRow, u: UserRow, sh: ShiftRow, at: Surroundings): Omit<Candidate, 'otherDepartment' | 'hasEmail' | 'offer' | 'fromWish' | 'self'> {
+export function judge(org: OrgRow, u: UserRow, sh: ShiftRow, at: Surroundings): Omit<Candidate, 'otherDepartment' | 'hasEmail' | 'phone' | 'offer' | 'fromWish' | 'self'> {
   const tz = org.time_zone;
   const emp = userEmployment(u, orgRules(org));
   const extra = planEntry(sh, u.id, tz);
@@ -262,7 +263,7 @@ export async function findReplacement(db: DbClient, s: Session, id: string): Pro
   const departments = department ? await listDepartments(db, s.org.id) : [];
   const candidates = people.map((u): Candidate => {
     const last = offers.filter((o) => o.user_id === u.id).at(-1);
-    return { ...judge(s.org, u, sh, at), otherDepartment: departments.find((d) => d.id === u.department_id && d.id !== department)?.name ?? null, hasEmail: !!u.email, self: u.id === s.user.id, offer: last ? (last.status as 'open' | 'declined') : null, fromWish: last?.status === 'open' && !!last.handover_id };
+    return { ...judge(s.org, u, sh, at), otherDepartment: departments.find((d) => d.id === u.department_id && d.id !== department)?.name ?? null, hasEmail: !!u.email, phone: u.phone ?? null, self: u.id === s.user.id, offer: last ? (last.status as 'open' | 'declined') : null, fromWish: last?.status === 'open' && !!last.handover_id };
   });
   const rank = { ok: 0, ask: 1, no: 2 };
   const elsewhere = new Set(people.filter((u) => department && u.department_id !== department).map((u) => u.id));

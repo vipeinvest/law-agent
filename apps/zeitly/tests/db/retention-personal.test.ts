@@ -106,6 +106,13 @@ describe('retention run', () => {
     expect((await db.query(`select year, status, balance_end, summary from zt_periods ${where}`, [p.id])).rows).toEqual([{ year: KEPT, status: 'approved', balance_end: 42, summary: { workedMinutes: 480 } }]);
   });
 
+  it('takes the phone number out with the name', async () => {
+    const p = await person('tina@firma.at', 'Tina T', { endDate: `${OLD}-06-30` });
+    await db.query(`update zt_users set phone = '0664 1234567' where id = $1`, [p.id]);
+    await call(run);
+    expect((await db.query(`select phone, personnel_no from zt_users where id = $1`, [p.id])).rows).toEqual([{ phone: null, personnel_no: null }]);
+  });
+
   it('leaves nobody and nothing about them in the log of the qualifications', async () => {
     const p = await person('ana@firma.at', 'Ana B', { endDate: `${OLD}-06-30` });
     await db.query(`insert into zt_audit_log (org_id, action, entity, entity_id, after) values ($1,'qualification.set','qualification','q',$2)`, [org, JSON.stringify({ user_id: p.id, qualification: 'Kranschein', valid_until: null })]);
