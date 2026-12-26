@@ -82,6 +82,10 @@ export interface ShiftTemplateRow {
   location: EntryLocation;
   color: string | null;
   needs: string[];
+  /** second part on the same day */
+  second_start: string | null;
+  second_end: string | null;
+  second_break_minutes: number;
 }
 export interface ApiKeyRow {
   id: string;

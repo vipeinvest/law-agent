@@ -78,6 +78,8 @@ export async function savePlaces(db: DbClient, s: Session, actor: AuditActor, in
       // what people were asked is still about the same shift; before the shifts, as whoever swaps takes them in this order
       await c.query(`update zt_shift_swaps set give = ${moved('give')}, take = ${moved('take')} where org_id = $1 and (give->>'location' in (select r."from" from ${map}) or take->>'location' in (select r."from" from ${map}))`, [s.org.id, names]);
       for (const table of ['zt_tablets', 'zt_shift_templates', 'zt_timers']) await c.query(`update ${table} t set location = r."to" from ${map} where t.org_id = $1 and t.location = r."from"`, [s.org.id, names]);
+      // in one order, as whoever changes several shifts at once takes them
+      await c.query(`select 1 from zt_shifts where org_id = $1 and (location in (select r."from" from ${map}) or published->>'location' in (select r."from" from ${map})) order by id for update`, [s.org.id, names]);
       await c.query(
         `update zt_shifts t set location = coalesce((select r."to" from ${map} where r."from" = t.location), t.location),
            published = case when t.published is null then null else jsonb_set(t.published, '{location}', to_jsonb(coalesce((select r."to" from ${map} where r."from" = t.published->>'location'), t.published->>'location'))) end

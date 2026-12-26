@@ -3285,3 +3285,94 @@ test('hours without a project are put on one and downloaded for the customer', a
   if (process.env.SHOT) await download.saveAs(`${process.env.SHOT}/nachweis.pdf`);
   await owner.close();
 });
+
+test('roster: several shifts are changed at once, a day has two parts and weeks take turns', async ({ browser }) => {
+  const owner = await ownerContext(browser, { width: 360, height: 740 });
+  const name = `Gerda Geteilt ${Date.now() % 1e6}`;
+  const p = await createPerson(browser, name, { startDate: '2025-12-01' });
+  const page = await owner.newPage();
+  await page.goto('/admin/dienstplan?w=2027-06-07');
+  await page.waitForLoadState('networkidle');
+  await page.getByRole('group', { name: 'Tag' }).getByRole('button', { name: /^Mo 7\.6\.,/ }).click();
+  const row = page.getByRole('row', { name: new RegExp(name) });
+
+  // lunch and dinner on Monday and Tuesday
+  await row.getByRole('button', { name: /^Schicht hinzufügen/ }).click();
+  const sheet = page.getByRole('dialog');
+  await sheet.getByLabel('Beginn').fill('10:30');
+  await sheet.getByLabel('Ende').fill('14:30');
+  await sheet.getByLabel('Pause (min)').fill('0');
+  await sheet.getByRole('button', { name: 'Geteilter Dienst' }).click();
+  const second = sheet.getByRole('group', { name: /Zweiter Teil/ });
+  await second.getByLabel('Beginn').fill('14:00');
+  await second.getByLabel('Ende').fill('21:30');
+  await sheet.getByRole('group', { name: 'Auch an diesen Tagen' }).getByRole('button', { name: 'Di 8.' }).click();
+  await sheet.getByRole('button', { name: 'Speichern' }).click();
+  await expect(sheet.getByRole('alert')).toContainText('nach dem Ende des ersten');
+  await second.getByLabel('Beginn').fill('17:00');
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/geteilt.png` });
+  await sheet.getByRole('button', { name: 'Speichern' }).click();
+  await expect(row.getByRole('button', { name: /17:00–21:30/ })).toBeVisible();
+  await expect(row).toContainText('17:00 h');
+
+  // the name takes all shifts of the week, one of them is left out again
+  await page.getByRole('button', { name: 'Mehrere ändern' }).click();
+  const bar = page.getByTestId('picked');
+  await expect(bar.getByRole('button', { name: 'Ändern' })).toBeDisabled();
+  await row.getByRole('button', { name }).click();
+  await expect(bar).toContainText('4 Schichten gewählt');
+  await row.getByRole('button', { name: /17:00–21:30/ }).click();
+  await expect(bar).toContainText('3 Schichten gewählt');
+  await row.getByRole('button', { name: /10:30–14:30/ }).click();
+  await expect(bar).toContainText('2 Schichten gewählt');
+  await page.getByRole('button', { name: 'Alle Schichten dieses Tages wählen' }).or(page.getByRole('columnheader', { name: /^Mo / }).getByRole('button')).first().click();
+  await expect(bar).toContainText('4 Schichten gewählt');
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/mehrere.png` });
+  await bar.getByRole('button', { name: 'Ändern' }).click();
+  const change = page.getByRole('dialog', { name: '4 Schichten ändern' });
+  await change.getByRole('button', { name: 'Ändern' }).click();
+  await expect(change.getByRole('alert')).toHaveText('Bitte angeben, was sich ändern soll.');
+  await change.getByLabel('Notiz').fill('Festzelt');
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/mehrere-fenster.png` });
+  await change.getByRole('button', { name: 'Ändern' }).click();
+  await expect(page.getByRole('status').filter({ hasText: '4 Schichten geändert.' })).toBeVisible();
+  await expect(bar).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Mehrere ändern' })).toBeFocused();
+
+  // every second week
+  await page.getByRole('button', { name: 'Weiter kopieren' }).click();
+  const copy = page.getByRole('dialog');
+  await copy.getByLabel('Wie oft?').selectOption('2');
+  await copy.getByLabel('Wie viele Male?').selectOption('2');
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/abwechselnd.png` });
+  await copy.getByRole('button', { name: 'Kopieren' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'in 2 Wochen (jede zweite Woche) übernommen' })).toBeVisible();
+  for (const [w, n] of [['2027-06-14', 0], ['2027-06-21', 4], ['2027-06-28', 0], ['2027-07-05', 4]] as const) {
+    await page.goto(`/admin/dienstplan?w=${w}`);
+    await page.waitForLoadState('networkidle');
+    await expect(page.getByRole('row', { name: new RegExp(name) }).getByText('–14:30').or(page.getByRole('row', { name: new RegExp(name) }).getByText('–21:30'))).toHaveCount(n);
+  }
+  await owner.request.patch('/api/admin/users', { data: { id: p.id, active: false } });
+  await owner.close();
+});
+
+test('roster check: a finding opens the shift it is about and is looked for again', async ({ browser }) => {
+  const owner = await ownerContext(browser, { width: 1200, height: 900 });
+  const name = `Paul Pause ${Date.now() % 1e6}`;
+  const p = await createPerson(browser, name, { startDate: '2025-12-01' });
+  expect((await owner.request.post('/api/admin/shifts', { data: { action: 'upsert', shift: { userId: p.id, date: '2027-08-03', start: '08:00', end: '16:00', breakMinutes: 0, location: 'office' } } })).ok()).toBe(true);
+  const page = await owner.newPage();
+  await page.goto('/admin/dienstplan?w=2027-08-02');
+  await page.waitForLoadState('networkidle');
+  await page.getByRole('button', { name: 'AZG-Prüfung' }).click();
+  const finding = page.getByRole('listitem').filter({ hasText: name });
+  await expect(finding).toContainText('ause');
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/hinweis.png` });
+  await finding.getByRole('button', { name: `Schicht 08:00–16:00 von ${name} am 3.8. ändern` }).click();
+  const sheet = page.getByRole('dialog', { name: `Schicht bearbeiten · ${name}` });
+  await sheet.getByLabel('Pause (min)').fill('30');
+  await sheet.getByRole('button', { name: 'Speichern' }).click();
+  await expect(finding).toHaveCount(0);
+  await owner.request.patch('/api/admin/users', { data: { id: p.id, active: false } });
+  await owner.close();
+});

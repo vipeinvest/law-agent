@@ -41,6 +41,8 @@ export const shiftSchema = z.object({
   needs: needsSchema.optional(),
   /** More days on which a new shift is needed just the same. */
   also: z.array(isoDate).max(31).optional(),
+  /** Second part of a new shift on the same day, after a longer pause. */
+  second: z.object({ start: clockTime, end: clockTime, breakMinutes: z.number().int().min(0).max(600).default(0) }).optional(),
 });
 /** All days a new shift is planned for. */
 export const daysOf = (input: Pick<ShiftInput, 'date' | 'also'>): string[] => Array.from(new Set([input.date, ...(input.also ?? [])])).sort();
@@ -54,12 +56,20 @@ export function shiftNetMinutes(s: Pick<ShiftRow, 'start_time' | 'end_time' | 'b
   return Math.max(0, gross - s.break_minutes);
 }
 
+type Part = { start: string; end: string; breakMinutes: number };
+/** The one or two parts of a shift, checked. */
+export function partsOf(input: Part & { id?: string; second?: Part }): Part[] {
+  const parts: Part[] = [{ start: input.start, end: input.end, breakMinutes: input.breakMinutes }, ...(!input.id && input.second ? [input.second] : [])];
+  if (parts.some((p) => p.start === p.end)) throw new ApiError(400, 'Beginn und Ende sind gleich.');
+  if (parts[1] && (parts[0].end < parts[0].start || parts[1].start <= parts[0].end)) throw new ApiError(400, 'Der zweite Teil muss am selben Tag nach dem Ende des ersten beginnen.');
+  if (parts.reduce((sum, p) => sum + shiftNetMinutes({ start_time: p.start, end_time: p.end, break_minutes: p.breakMinutes }), 0) > 720) throw new ApiError(400, 'Eine Schicht darf netto nicht länger als 12 Stunden sein (AZG § 9).');
+  return parts;
+}
+
 export async function upsertShift(db: DbClient, s: Session, actor: AuditActor, input: ShiftInput): Promise<ShiftRow> {
   if (!hasRole(s.user, 'manager')) throw new ApiError(403, 'Keine Berechtigung.');
   await assertCanManage(db, s, input.userId);
-  if (input.start === input.end) throw new ApiError(400, 'Beginn und Ende sind gleich.');
-  const net = shiftNetMinutes({ start_time: input.start, end_time: input.end, break_minutes: input.breakMinutes });
-  if (net > 720) throw new ApiError(400, 'Eine Schicht darf netto nicht länger als 12 Stunden sein (AZG § 9).');
+  const parts = partsOf(input);
   await assertProject(db, s.org.id, input.projectId);
   const target = { userId: input.userId, from: input.date, to: input.date };
   if (input.id) {
@@ -90,8 +100,8 @@ export async function upsertShift(db: DbClient, s: Session, actor: AuditActor, i
   return editRanges(db, s, days.map((d) => ({ ...target, from: d, to: d })), async (c) => {
     const created: ShiftRow[] = [];
     const needs = needsOf(input.needs ?? [], await lockQualifications(c, s.org.id, input.needs ?? []));
-    for (const date of days) {
-      const { rows } = await c.query<ShiftRow>(`insert into zt_shifts (org_id, user_id, date, start_time, end_time, break_minutes, location, project_id, note, created_by, needs) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) returning *`, [s.org.id, input.userId, date, input.start, input.end, input.breakMinutes, location, input.projectId ?? null, input.note || null, s.user.id, needs]);
+    for (const [date, part] of days.flatMap((d) => parts.map((p) => [d, p] as const))) {
+      const { rows } = await c.query<ShiftRow>(`insert into zt_shifts (org_id, user_id, date, start_time, end_time, break_minutes, location, project_id, note, created_by, needs) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) returning *`, [s.org.id, input.userId, date, part.start, part.end, part.breakMinutes, location, input.projectId ?? null, input.note || null, s.user.id, needs]);
       await audit(c, actor, s.org.id, 'shift.create', 'shift', rows[0].id, null, rows[0]);
       created.push(rows[0]);
     }

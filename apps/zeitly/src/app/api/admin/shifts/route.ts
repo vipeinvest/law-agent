@@ -3,7 +3,8 @@ import { getDb } from '@/db/client';
 import { apiSession, clientIp } from '@/lib/auth';
 import { handler, json, parseBody, unauthorized } from '@/lib/api';
 import { copyWeek } from '@/lib/copy-week';
-import { checkWeek, deleteShift, publishWeek, shiftSchema, upsertShift } from '@/lib/roster';
+import { changeSchema, changeShifts } from '@/lib/change-shifts';
+import { checkWeek, deleteShift, partsOf, publishWeek, shiftSchema, upsertShift } from '@/lib/roster';
 import { deleteOpenShift, openShiftSchema, saveOpenShift } from '@/lib/open-shifts';
 import { askForShift, assignShift, findReplacement, withdrawOffers } from '@/lib/replacement';
 import { declineHandover } from '@/lib/handover';
@@ -19,6 +20,7 @@ export const dynamic = 'force-dynamic';
 const actionSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('upsert'), shift: shiftSchema }),
   z.object({ action: z.literal('delete'), id: z.string().uuid() }),
+  changeSchema.extend({ action: z.literal('change') }),
   z.object({ action: z.literal('open'), shift: openShiftSchema }),
   z.object({ action: z.literal('open_delete'), id: z.string().uuid() }),
   z.object({ action: z.literal('copy'), fromMonday: z.string(), toMonday: z.string(), userIds: z.array(z.string().uuid()).optional(), onHolidays: z.boolean().default(false), absentAsOpen: z.boolean().default(false), oneOfMany: z.boolean().default(false) }),
@@ -30,7 +32,7 @@ const actionSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('unask'), id: z.string().uuid() }),
   z.object({ action: z.literal('swap_decide'), id: z.string().uuid(), yes: z.boolean() }),
   z.object({ action: z.literal('handover_decline'), id: z.string().uuid(), seen: z.string().max(3000) }),
-  z.object({ action: z.literal('template'), name: z.string().min(1).max(40), start: z.string(), end: z.string(), breakMinutes: z.number().int().min(0).max(600), location: placeSchema, needs: needsSchema.default([]), color: z.string().nullable().optional() }),
+  z.object({ action: z.literal('template'), name: z.string().min(1).max(40), start: shiftSchema.shape.start, end: shiftSchema.shape.end, breakMinutes: z.number().int().min(0).max(600), second: shiftSchema.shape.second, location: placeSchema, needs: needsSchema.default([]), color: z.string().nullable().optional() }),
   z.object({ action: z.literal('template_delete'), id: z.string().uuid() }),
 ]);
 
@@ -45,6 +47,8 @@ export const POST = handler(async (req) => {
       return json({ shift: await upsertShift(db, s, actor, b.shift) });
     case 'delete':
       return json(await deleteShift(db, s, actor, b.id));
+    case 'change':
+      return json(await changeShifts(db, s, actor, b));
     case 'open':
       return json(await saveOpenShift(db, s, actor, b.shift));
     case 'open_delete':
@@ -72,9 +76,10 @@ export const POST = handler(async (req) => {
     case 'handover_decline':
       return json(await declineHandover(db, s, actor, b.id, b.seen));
     case 'template': {
+      partsOf(b);
       const template = await inTx(db, async (c) => {
         const needs = needsOf(b.needs, await lockQualifications(c, s.org.id, b.needs));
-        return (await c.query(`insert into zt_shift_templates (org_id, name, start_time, end_time, break_minutes, location, color, needs) values ($1,$2,$3,$4,$5,$6,$7,$8) returning *`, [s.org.id, b.name, b.start, b.end, b.breakMinutes, placeFor(s.org, b.location), b.color ?? null, needs])).rows[0];
+        return (await c.query(`insert into zt_shift_templates (org_id, name, start_time, end_time, break_minutes, location, color, needs, second_start, second_end, second_break_minutes) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) returning *`, [s.org.id, b.name, b.start, b.end, b.breakMinutes, placeFor(s.org, b.location), b.color ?? null, needs, b.second?.start ?? null, b.second?.end ?? null, b.second?.breakMinutes ?? 0])).rows[0];
       });
       return json({ template });
     }

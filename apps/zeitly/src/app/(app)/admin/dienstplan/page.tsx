@@ -85,7 +85,7 @@ export default async function RosterPage({ searchParams }: { searchParams: { w?:
           drafts={drafts}
           printable={paper.length > 0}
           projects={projects.map((p) => ({ id: p.id, code: p.code, name: p.name, color: p.color }))}
-          templates={templates.map((t) => ({ id: t.id, name: t.name, start: t.start_time, end: t.end_time, breakMinutes: t.break_minutes, location: startPlace(s.org, t.location), color: t.color, needs: t.needs }))}
+          templates={templates.map((t) => ({ id: t.id, name: t.name, start: t.start_time, end: t.end_time, breakMinutes: t.break_minutes, location: startPlace(s.org, t.location), color: t.color, needs: t.needs, second: t.second_start && t.second_end ? { start: t.second_start, end: t.second_end, breakMinutes: t.second_break_minutes } : null }))}
           qualifications={plan.qualifications}
           held={plan.held}
           prevWeekCount={plan.prevWeekCount + openBefore.length}
