@@ -8,9 +8,9 @@ import { ApiError } from './api';
 import { audit, type AuditActor } from './audit';
 import type { Session } from './auth';
 import { env } from './env';
-import { fmtMonth } from './format';
+import { documentTitle, fmtMonth } from './format';
 import { lockUsers } from './locks';
-import { escapeHtml, layout, sendMail } from './mail';
+import { mailPerson } from './mail-person';
 import type { UserRow } from './org';
 import { pdfJob } from './pdf-pages';
 import type { Whole } from './pdf-worker';
@@ -226,11 +226,11 @@ const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 export async function mailDocuments(db: Db, s: Session): Promise<void> {
   const tried = new Set<string>();
   for (;;) {
-    const { rows } = await db.query<{ id: string; title: string; email: string }>(
+    const { rows } = await db.query<{ id: string; kind: string; title: string; email: string; lang: string | null }>(
       `update zt_documents d set mail = 'failed' from zt_users u
         where u.id = d.user_id and d.org_id = $1 and d.mail = 'open' and u.email is not null and u.active
           and d.user_id = (select user_id from zt_documents where org_id = $1 and mail = 'open' and not user_id = any($2::uuid[]) order by user_id limit 1)
-        returning d.id, d.title, u.email`,
+        returning d.id, d.kind, d.title, u.email, u.lang`,
       [s.org.id, [...tried]],
     );
     if (!rows.length) {
@@ -240,8 +240,7 @@ export async function mailDocuments(db: Db, s: Session): Promise<void> {
       tried.add(next[0].user_id);
       continue;
     }
-    const titles = rows.map((r) => r.title);
-    const send = () => mailOne(s, rows[0].email, titles);
+    const send = () => mailOne(s, rows);
     let result = await send();
     if (!result.ok && /rate.?limit|too many|429/i.test(result.error ?? '')) {
       await wait(2000);
@@ -251,12 +250,18 @@ export async function mailDocuments(db: Db, s: Session): Promise<void> {
     if (env.resendApiKey) await wait(500); // the provider takes about two a second
   }
 }
-function mailOne(s: Session, to: string, titles: string[]) {
-  const theme = s.org.theme as { appName?: string; primary?: string } | null;
-  const subject = titles.length === 1 ? titles[0] : `${titles.length} neue Dokumente`;
-  const text = `Für dich ${titles.length === 1 ? 'liegt ein neues Dokument' : 'liegen neue Dokumente'} bereit:\n\n${titles.join('\n')}\n\nAnsehen: ${env.appUrl}/app/dokumente`;
-  return sendMail({ to, replyTo: s.user.email ?? undefined, subject: `${subject} – ${s.org.name}`, text, html: layout(subject, `<p>${escapeHtml(text).replace(/\n/g, '<br>')}</p>`, { name: theme?.appName || s.org.name, color: theme?.primary }), template: 'document', orgId: s.org.id });
-}
+const mailOne = (s: Session, docs: Array<{ kind: string; title: string; email: string; lang: string | null }>) =>
+  mailPerson(
+    s.org,
+    docs[0],
+    'document',
+    (t) => {
+      const titles = docs.map((d) => documentTitle(d, t));
+      const title = titles.length === 1 ? titles[0] : t('{n} neue Dokumente', { n: titles.length });
+      return { subject: `${title} – ${s.org.name}`, title, text: [titles.length === 1 ? t('Für dich liegt ein neues Dokument bereit:') : t('Für dich liegen neue Dokumente bereit:'), titles.join('\n'), t('Ansehen: {link}', { link: `${env.appUrl}/app/dokumente` })].join('\n\n') };
+    },
+    { replyTo: s.user.email ?? undefined },
+  );
 
 /** A document as the person it belongs to sees it. */
 export interface MyDocument {

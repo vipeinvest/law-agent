@@ -10,7 +10,8 @@ import { withdrawAutoBookings } from '@/lib/roster';
 import { assertCanManage } from '@/lib/team';
 import { assertNoOverlap } from '@/lib/vacation';
 import { env } from '@/lib/env';
-import { mailTo } from '@/lib/mail';
+import type { T } from '@/i18n/core';
+import { mailPerson, type MailText } from '@/lib/mail-person';
 import { fmtDate, mailAbsence } from '@/lib/format';
 import { toISODate } from '@/domain/time';
 
@@ -37,8 +38,12 @@ export const PATCH = handler(async (req, { params }) => {
     if (decided) await withdrawAutoBookings(c, s, actor, decided);
     return { before: current, row: decided };
   });
-  const what = `${mailAbsence(before.type)} ${status === 'approved' ? 'genehmigt' : 'abgelehnt'}`;
-  await tell(db, s, before, what, 'Antrag entschieden', `Dein Antrag auf ${described(before)} wurde ${status === 'approved' ? 'genehmigt' : 'abgelehnt'}.${status === 'rejected' ? `\nGrund: ${reason}` : ''}`);
+  await tell(db, s, before, (t) => {
+    const [absence, own] = [mailAbsence(before.type, t), described(before, t)];
+    return status === 'approved'
+      ? { subject: t('{absence} genehmigt', { absence }), title: t('Antrag entschieden'), text: t('Dein Antrag wurde genehmigt: {absence}', { absence: own }) }
+      : { subject: t('{absence} abgelehnt', { absence }), title: t('Antrag entschieden'), text: `${t('Dein Antrag wurde abgelehnt: {absence}', { absence: own })}\n${t('Grund: {reason}', { reason: reason ?? '' })}` };
+  });
   return json({ absence: row });
 });
 
@@ -52,14 +57,18 @@ export const DELETE = handler(async (_req, { params }) => {
   await removeAbsence(db, s, { id: s.user.id, email: s.user.email, ip: clientIp() }, found.user_id, params.id);
   // somebody who relies on days off has to hear that they are gone
   if (found.user_id !== s.user.id && found.status === 'approved' && found.date_to >= toISODate(new Date(), s.org.time_zone))
-    await tell(db, s, found, `${mailAbsence(found.type)} entfernt`, 'Abwesenheit entfernt', `${s.user.name} hat ${described(found)} entfernt.`);
+    await tell(db, s, found, (t) => ({ subject: t('{absence} entfernt', { absence: mailAbsence(found.type, t) }), title: t('Abwesenheit entfernt'), text: t('{name} hat {absence} entfernt.', { name: s.user.name, absence: described(found, t) }) }));
   return json({ ok: true });
 });
 
-const described = (a: AbsenceRow) => `${mailAbsence(a.type)} (${a.date_from === a.date_to ? fmtDate(a.date_from) : `${fmtDate(a.date_from)} – ${fmtDate(a.date_to)}`}${a.half_day ? ', halber Tag' : ''})`;
+const described = (a: AbsenceRow, t: T) => `${mailAbsence(a.type, t)} (${a.date_from === a.date_to ? fmtDate(a.date_from) : `${fmtDate(a.date_from)} – ${fmtDate(a.date_to)}`}${a.half_day ? `, ${t('halber Tag')}` : ''})`;
 
-async function tell(db: DbClient, s: Session, a: AbsenceRow, subject: string, title: string, text: string): Promise<void> {
+async function tell(db: DbClient, s: Session, a: AbsenceRow, say: (t: T) => MailText): Promise<void> {
   if (a.user_id === s.user.id) return;
-  const { rows } = await db.query<{ email: string | null }>(`select email from zt_users where org_id = $1 and id = $2 and active and deleted_at is null`, [s.org.id, a.user_id]);
-  if (rows[0]?.email) await mailTo(s.org, rows[0].email, subject, title, `${text}\n\n${env.appUrl}/app/abwesenheiten`, 'absence_decision');
+  const { rows } = await db.query<{ email: string | null; lang: string | null }>(`select email, lang from zt_users where org_id = $1 and id = $2 and active and deleted_at is null`, [s.org.id, a.user_id]);
+  if (!rows[0]?.email) return;
+  await mailPerson(s.org, rows[0], 'absence_decision', (t) => {
+    const said = say(t);
+    return { ...said, text: `${said.text}\n\n${env.appUrl}/app/abwesenheiten` };
+  });
 }

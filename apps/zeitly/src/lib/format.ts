@@ -113,7 +113,7 @@ export function flexText(f: FlexLimits, t: Translate = de): string {
 }
 
 /** Health is nothing for mails: they call sick and care leave an absence, the app says which. */
-export const mailAbsence = (type: string): string => (isHealth(type) ? 'Abwesenheit' : ABSENCE_LABELS[type]);
+export const mailAbsence = (type: string, t: Translate = de): string => (isHealth(type) ? t('Abwesenheit') : t(ABSENCE_LABELS[type]));
 export const isHealth = (type: string): boolean => type === 'sick' || type === 'care_leave';
 
 export const ABSENCE_LABELS: Record<string, string> = {

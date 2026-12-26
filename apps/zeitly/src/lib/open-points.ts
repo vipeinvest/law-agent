@@ -9,7 +9,8 @@ import type { Session } from './auth';
 import { maxClockMinutes } from './clock';
 import { env } from './env';
 import { fmtDate, fmtDateTime, fmtMonth } from './format';
-import { escapeHtml, layout, sendMail, type MailResult } from './mail';
+import { type MailResult } from './mail';
+import { hello, mailPerson } from './mail-person';
 import { accountFrom, evaluateUserMonth, monthDue, monthKey, prevMonth, type EvaluatedPeriod } from './period';
 import { orgRules, userEmployment, type OrgRow, type UserRow } from './org';
 import { countEvent, tooMany, uncountEvent } from './rate-limit';
@@ -113,18 +114,19 @@ export async function openMonth(db: DbClient, org: OrgRow, user: UserRow, year: 
 /** The mail that says what is open, in the name of `from`. */
 export function mailOpenPoints(org: OrgRow, user: UserRow, months: OpenMonth[], forgotten: TimerRow | null, from: string): Promise<MailResult> {
   const missing = months.flatMap((m) => m.missing);
-  const over = months.filter((m) => m.over).map((m) => fmtMonth(m.year, m.month));
-  const lines = [
-    forgotten && `Deine Uhr läuft noch seit ${fmtDateTime(forgotten.started_at, org.time_zone)}. Bitte trag ein, wann du aufgehört hast.`,
-    missing.length && `An ${missing.length === 1 ? 'diesem Tag' : 'diesen Tagen'} fehlen Zeiten oder eine Abwesenheit:\n${missing.map((d) => fmtDate(d, { weekday: true })).join('\n')}`,
-    ...over.map((label) => `Der Monat ${label} ist noch nicht eingereicht.`),
-  ].filter(Boolean);
   const [first] = months;
   const link = `${env.appUrl}${forgotten || !first ? '/app' : `/app/monat?m=${monthKey(first.year, first.month)}`}`;
-  const theme = org.theme as { appName?: string; primary?: string } | null;
-  const text = `Hallo ${user.name.split(' ')[0]},\n\n${lines.join('\n\n')}\n\n${link}\n\nViele Grüße\n${from}`;
-  const subject = first ? `Zeiterfassung ${fmtMonth(first.year, first.month)}: bitte ergänzen` : 'Zeiterfassung: bitte ergänzen';
-  return sendMail({ to: user.email, subject, text, html: layout('Bitte Zeiten ergänzen', `<pre style="white-space:pre-wrap;font:inherit">${escapeHtml(text)}</pre>`, { name: theme?.appName || org.name, color: theme?.primary }), template: 'open_points', orgId: org.id });
+  return mailPerson(org, user, 'open_points', (t) => {
+    const parts = [
+      hello(user.name, t),
+      forgotten && t('Deine Uhr läuft noch seit {time}. Bitte trag ein, wann du aufgehört hast.', { time: fmtDateTime(forgotten.started_at, org.time_zone) }),
+      missing.length && `${missing.length === 1 ? t('An diesem Tag fehlen Zeiten oder eine Abwesenheit:') : t('An diesen Tagen fehlen Zeiten oder eine Abwesenheit:')}\n${missing.map((d) => fmtDate(d, { weekday: true }, t)).join('\n')}`,
+      ...months.filter((m) => m.over).map((m) => t('Der Monat {month} ist noch nicht eingereicht.', { month: fmtMonth(m.year, m.month, t) })),
+      link,
+      `${t('Viele Grüße')}\n${from}`,
+    ];
+    return { subject: first ? t('Zeiterfassung {month}: bitte ergänzen', { month: fmtMonth(first.year, first.month, t) }) : t('Zeiterfassung: bitte ergänzen'), title: t('Bitte Zeiten ergänzen'), text: parts.filter(Boolean).join('\n\n') };
+  });
 }
 
 /** A mail to one person about what is open in a month, when a manager asks for it. */

@@ -28,7 +28,7 @@ export function LanguageChoice({ lang }: { lang: Lang }) {
           {error}
         </p>
       )}
-      <p className="text-xs text-muted mt-3">{t('Verbindlich ist die deutsche Fassung. PDFs und die meisten E-Mails sind auf Deutsch.')}</p>
+      <p className="text-xs text-muted mt-3">{t('Verbindlich ist die deutsche Fassung. E-Mails kommen in deiner Sprache und auf Deutsch, PDFs nur auf Deutsch.')}</p>
     </>
   );
 }

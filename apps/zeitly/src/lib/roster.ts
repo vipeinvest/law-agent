@@ -15,12 +15,13 @@ import { isYouth } from '@/domain/youth';
 import type { EntryLocation, OrgRules, TimeEntry, Violation } from '@/domain/types';
 import { holidayMap, yearsInRange } from '@/domain/holidays';
 import { addDays, isoWeekday, isoWeekKey, localDateTimeToInstant, minutesBetween, toISODate, weekStart } from '@/domain/time';
-import { escapeHtml, layout, sendMail } from './mail';
+import { hello, mailPerson } from './mail-person';
 import { trialOf } from './trial';
 import { listAvailability } from './availability';
 import { availabilityFor } from '@/domain/availability';
 import { env } from './env';
-import { ABSENCE_LABELS, availabilityText, fmtDate, lacksText, placeLabel, WEEKDAYS_SHORT } from './format';
+import { de, type Translate } from '@/i18n/core';
+import { ABSENCE_LABELS, availabilityText, fmtDate, lacksText, placeText, WEEKDAYS_SHORT } from './format';
 import { endUnqualifiedOffers, heldBy, listQualifications, lockQualifications, needsOf, needsSchema } from './qualifications';
 import { lacking } from '@/domain/qualifications';
 
@@ -312,35 +313,45 @@ export async function publishWeek(db: DbClient, s: Session, actor: AuditActor, m
   const noAddress: string[] = [];
   if (opts.notify !== false)
     for (const u of team) {
-      const outcome = await mailPlan(db, s, u, monday, ofPeople(before, [u]).map(shiftLine), ofPeople(after, [u]));
+      const outcome = await mailPlan(db, s, u, monday, ofPeople(before, [u]), ofPeople(after, [u]));
       if (outcome !== 'ok') (outcome === 'no_address' ? noAddress : notSent).push(u.name);
     }
   return { ...counts, notSent, noAddress };
 }
 
-export function shiftLine(x: ShiftRow): string {
-  return `${WEEKDAYS_SHORT[isoWeekday(x.date) - 1]} ${fmtDate(x.date, { year: false })}  ${x.start_time}–${x.end_time}  Pause ${x.break_minutes} min  ${placeLabel(x.location)}${x.note ? '  · ' + x.note : ''}`;
+export function shiftLine(x: ShiftRow, t: Translate = de): string {
+  return `${t(WEEKDAYS_SHORT[isoWeekday(x.date) - 1])} ${fmtDate(x.date, { year: false })}  ${x.start_time}–${x.end_time}  ${t('Pause {time}', { time: t('{n} min', { n: x.break_minutes }) })}  ${placeText(x.location, t)}${x.note ? '  · ' + x.note : ''}`;
 }
 
-/** `before`: lines of the plan the person knew. No mail when nothing changed for them. */
-export async function mailPlan(db: DbClient, s: Session, u: UserRow, monday: string, before: string[], shifts: ShiftRow[]): Promise<'ok' | 'failed' | 'no_address'> {
-  const now = shifts.map(shiftLine);
-  const added = now.filter((l) => !before.includes(l));
-  const gone = before.filter((l) => !now.includes(l));
+/** `before`: the plan the person knew. No mail when nothing changed for them. */
+export async function mailPlan(db: DbClient, s: Session, u: UserRow, monday: string, before: ShiftRow[], shifts: ShiftRow[]): Promise<'ok' | 'failed' | 'no_address'> {
+  const lacking = (from: ShiftRow[], list: ShiftRow[]) => {
+    const lines = new Set(list.map((x) => shiftLine(x)));
+    return from.filter((x) => !lines.has(shiftLine(x)));
+  };
+  const [added, gone] = [lacking(shifts, before), lacking(before, shifts)];
   if (!added.length && !gone.length) return 'ok';
   if (!u.email) return 'no_address';
   const sunday = addDays(monday, 6);
-  const week = shifts.filter((x) => x.date >= monday && x.date <= sunday).map(shiftLine);
-  const appName = (s.org.theme as { appName?: string })?.appName || s.org.name;
-  const name = isoWeekKey(monday).replace('-W', ' KW ');
-  const parts = [`Hallo ${u.name.split(' ')[0]},`];
-  if (before.length) parts.push(['dein Dienstplan wurde geändert:', ...gone.map((l) => `entfällt: ${l}`), ...added.map((l) => `neu: ${l}`)].join('\n'));
-  const elsewhere = before.length ? [] : added.filter((l) => !week.includes(l));
-  if (elsewhere.length) parts.push(['neu für dich geplant:', ...elsewhere].join('\n'));
-  if (week.length || before.length) parts.push(week.length ? `${before.length ? 'Damit ist' : 'dein Dienstplan für'} ${name} (${fmtDate(monday)}–${fmtDate(sunday)})${before.length ? ' so geplant' : ''}:\n\n${week.join('\n')}` : `In ${name} (${fmtDate(monday)}–${fmtDate(sunday)}) ist für dich keine Schicht mehr geplant.`);
-  if (now.length) parts.push(`In ${appName} kannst du geplante Tage mit einem Tipp als gearbeitet übernehmen, wenn alles wie geplant war – Abweichungen bitte stempeln oder nachtragen.`);
-  const text = `${parts.join('\n\n')}\n${env.appUrl}/app/woche?d=${monday}`;
-  const sent = await sendMail({ to: u.email, subject: `Dienstplan ${name}${before.length ? ' geändert' : ''} – ${s.org.name}`, text, html: layout(before.length ? 'Dein Dienstplan wurde geändert' : 'Dein Dienstplan', `<pre style="white-space:pre-wrap;font:inherit">${escapeHtml(text)}</pre>`, { name: appName, color: (s.org.theme as { primary?: string })?.primary }), template: 'roster_published', orgId: s.org.id });
+  const week = shifts.filter((x) => x.date >= monday && x.date <= sunday);
+  const elsewhere = before.length ? [] : added.filter((x) => !week.includes(x));
+  const app = (s.org.theme as { appName?: string })?.appName || s.org.name;
+  const [year, n] = isoWeekKey(monday).split('-W');
+  const sent = await mailPerson(s.org, u, 'roster_published', (t) => {
+    const line = (x: ShiftRow) => shiftLine(x, t);
+    const span = { week: t('{year} KW {week}', { year, week: n }), from: fmtDate(monday), to: fmtDate(sunday) };
+    const parts = [hello(u.name, t)];
+    if (before.length) parts.push([t('dein Dienstplan wurde geändert:'), ...gone.map((x) => t('entfällt: {shift}', { shift: line(x) })), ...added.map((x) => t('neu: {shift}', { shift: line(x) }))].join('\n'));
+    if (elsewhere.length) parts.push([t('neu für dich geplant:'), ...elsewhere.map(line)].join('\n'));
+    if (week.length) parts.push(before.length ? t('Damit ist {week} ({from}–{to}) so geplant:', span) : t('dein Dienstplan für {week} ({from}–{to}):', span), week.map(line).join('\n'));
+    else if (before.length) parts.push(t('In {week} ({from}–{to}) ist für dich keine Schicht mehr geplant.', span));
+    if (shifts.length) parts.push(t('In {app} kannst du geplante Tage mit einem Tipp als gearbeitet übernehmen, wenn alles wie geplant war – Abweichungen bitte stempeln oder nachtragen.', { app }));
+    return {
+      subject: `${before.length ? t('Dienstplan {week} geändert', span) : t('Dienstplan {week}', span)} – ${s.org.name}`,
+      title: before.length ? t('Dein Dienstplan wurde geändert') : t('Dein Dienstplan'),
+      text: `${parts.join('\n\n')}\n${env.appUrl}/app/woche?d=${monday}`,
+    };
+  });
   return sent.ok ? 'ok' : 'failed';
 }
 

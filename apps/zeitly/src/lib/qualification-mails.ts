@@ -5,6 +5,7 @@ import { addDays, isoWeekday, toISODate } from '@/domain/time';
 import { env } from './env';
 import { fmtDate } from './format';
 import { mailTo } from './mail';
+import { hello, mailPerson } from './mail-person';
 import { orgRules, type OrgRow, type UserRow } from './org';
 import { SOON_DAYS } from './qualifications';
 import { managersOf } from './team';
@@ -61,8 +62,8 @@ async function mailOrg(db: DbClient, org: OrgRow, result: { sent: number; failed
 async function mailTeam(db: DbClient, org: OrgRow, rows: Ending[], told: Set<string>, result: { sent: number; failed: number }): Promise<void> {
   rows.sort((a, b) => a.valid_until.localeCompare(b.valid_until) || a.name.localeCompare(b.name, 'de'));
   const people = (await db.query<UserRow>(`select * from zt_users where org_id = $1 and id = any($2::uuid[]) order by name`, [org.id, [...new Set(rows.map((r) => r.user_id))]])).rows;
-  const send = async (to: string, subject: string, title: string, text: string) => {
-    const ok = await mailTo(org, to, subject, title, text, 'qualification_ending').catch(() => false);
+  const send = async (mail: () => Promise<boolean>) => {
+    const ok = await mail().catch(() => false);
     result[ok ? 'sent' : 'failed']++;
     if (env.resendApiKey) await new Promise((r) => setTimeout(r, 500)); // the provider takes about two a second
     return ok;
@@ -75,10 +76,18 @@ async function mailTeam(db: DbClient, org: OrgRow, rows: Ending[], told: Set<str
   }
   for (const { lead, team } of leads.values()) {
     const list = rows.filter((r) => team.some((u) => u.id === r.user_id)).map((r) => `• ${team.find((u) => u.id === r.user_id)!.name}: ${r.name}, gültig bis ${fmtDate(r.valid_until)}`);
-    if (await send(lead.email, 'Qualifikationen laufen bald ab', 'Qualifikationen laufen bald ab', `Hallo ${lead.name.split(' ')[0]},\n\nin deinem Team läuft bald ab:\n${list.join('\n')}\n\nNach dem letzten Tag kommen diese Personen für Schichten, die das brauchen, nicht mehr infrage. Neues Datum eintragen: ${env.appUrl}/admin/qualifikationen`)) for (const u of team) told.add(u.id);
+    if (await send(() => mailTo(org, lead.email, 'Qualifikationen laufen bald ab', 'Qualifikationen laufen bald ab', `Hallo ${lead.name.split(' ')[0]},\n\nin deinem Team läuft bald ab:\n${list.join('\n')}\n\nNach dem letzten Tag kommen diese Personen für Schichten, die das brauchen, nicht mehr infrage. Neues Datum eintragen: ${env.appUrl}/admin/qualifikationen`, 'qualification_ending'))) for (const u of team) told.add(u.id);
   }
   for (const u of people) {
     const mine = rows.filter((r) => r.user_id === u.id);
-    if (u.email && (await send(u.email, `${mine.length === 1 ? `${mine[0].name} läuft` : 'Qualifikationen laufen'} bald ab`, 'Bitte rechtzeitig verlängern', `Hallo ${u.name.split(' ')[0]},\n\nbald läuft bei dir ab:\n${mine.map((r) => `• ${r.name}: gültig bis ${fmtDate(r.valid_until)}`).join('\n')}\n\nNach dem letzten Tag kannst du für Schichten, die das brauchen, nicht mehr eingeteilt werden. Wenn du verlängert hast, gib bitte deiner Führungskraft Bescheid.\n\n${env.appUrl}/app/profil`))) told.add(u.id);
+    if (!u.email) continue;
+    const ok = await send(() =>
+      mailPerson(org, u, 'qualification_ending', (t) => ({
+        subject: mine.length === 1 ? t('{name} läuft bald ab', { name: mine[0].name }) : t('Qualifikationen laufen bald ab'),
+        title: t('Bitte rechtzeitig verlängern'),
+        text: [hello(u.name, t), `${t('bald läuft bei dir ab:')}\n${mine.map((r) => `• ${r.name}: ${t('gültig bis {date}', { date: fmtDate(r.valid_until) })}`).join('\n')}`, t('Nach dem letzten Tag kannst du für Schichten, die das brauchen, nicht mehr eingeteilt werden. Wenn du verlängert hast, gib bitte deiner Führungskraft Bescheid.'), `${env.appUrl}/app/profil`].join('\n\n'),
+      })).then((r) => r.ok),
+    );
+    if (ok) told.add(u.id);
   }
 }

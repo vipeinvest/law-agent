@@ -9,6 +9,7 @@ import { handoverOf, type Handover } from './handover-mode';
 import { fmtDate } from './format';
 import { inTx, lockedMonths, lockUsers } from './locks';
 import { mailTo } from './mail';
+import { hello, mailPerson } from './mail-person';
 import type { OrgRow, UserRow } from './org';
 import { isLockedStatus, listOrgAbsences, listPeriodsBetween, listUsers, recordsTime, visibleUsers } from './repo';
 import { shiftVersion, type ShiftRow, type ShiftVersion } from './repo-v2';
@@ -168,9 +169,12 @@ export async function declineHandover(db: DbClient, s: Session, actor: AuditActo
     if (!sh || seenAs(sh, true) !== seen || !(await endWish(c, s, actor, sh, 'declined', 'shift.handover_decline'))) throw new ApiError(409, 'Der Wunsch ist nicht mehr offen. Bitte schau auf den neuen Stand.');
     return sh;
   });
-  const text = `Hallo ${owner.name.split(' ')[0]},\n\ndiese Schicht kannst du leider nicht abgeben, sie bleibt bei dir:\n\n${shiftText(sh)}\n\nWenn es für dich gar nicht geht, melde dich bitte direkt bei ${s.user.name}.\n${env.appUrl}/app/woche?d=${weekStart(sh.date)}`;
-  const told = !!owner.email && (await mailTo(s.org, owner.email, `Deine Schicht bleibt bei dir: ${fmtDate(sh.date, { weekday: true, year: false })}`, 'Deine Schicht bleibt bei dir', text, 'shift_handover_answer'));
-  return { name: owner.name, told };
+  const sent = await mailPerson(s.org, owner, 'shift_handover_answer', (t) => ({
+    subject: `${t('Deine Schicht bleibt bei dir')}: ${fmtDate(sh.date, { weekday: true, year: false }, t)}`,
+    title: t('Deine Schicht bleibt bei dir'),
+    text: [hello(owner.name, t), t('diese Schicht kannst du leider nicht abgeben, sie bleibt bei dir:'), shiftText(sh, t), `${t('Wenn es für dich gar nicht geht, melde dich bitte direkt bei {name}.', { name: s.user.name })}\n${env.appUrl}/app/woche?d=${weekStart(sh.date)}`].join('\n\n'),
+  }));
+  return { name: owner.name, told: sent.ok };
 }
 
 /** Ends the open wish and the questions put since then; what whoever plans had asked before has another reason. */

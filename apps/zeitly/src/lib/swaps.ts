@@ -10,9 +10,11 @@ import { hasRole, type Session } from './auth';
 import { env } from './env';
 import { colleagues } from './handover';
 import { handoverOf } from './handover-mode';
+import { de, type T, type Translate } from '@/i18n/core';
 import { ABSENCE_LABELS, fmtDate } from './format';
 import { inTx, lockedMonths, lockUsers } from './locks';
 import { mailTo } from './mail';
+import { hello, mailPerson } from './mail-person';
 import type { OrgRow, UserRow } from './org';
 import { orgPlaces } from './places';
 import { heldBy, listQualifications } from './qualifications';
@@ -125,10 +127,12 @@ export async function swapOptions(db: DbClient, s: Session, id: string): Promise
   });
 }
 
-const linesOf = (give: string, get: string) => `Abgeben:\n${give}\n\nDafür bekommen:\n${get}`;
+const linesOf = (give: string, get: string, t: T) => `${t('Abgeben:')}\n${give}\n\n${t('Dafür bekommen:')}\n${get}`;
 /** A shift as the other of the two reads about it; notes are for the person whose shift it is. */
-const plain = (x: ShiftRow | ShiftVersion) => shiftText({ ...('user_id' in x ? shiftVersion(x) : x), note: null });
-const dayOf = (x: { date: string }) => fmtDate(x.date, { weekday: true, year: false });
+const plain = (x: ShiftRow | ShiftVersion, t: T) => shiftText({ ...('user_id' in x ? shiftVersion(x) : x), note: null }, t);
+const dayOf = (x: { date: string }, t: Translate = de) => fmtDate(x.date, { weekday: true, year: false }, t);
+/** Where the person sees the week of a shift. */
+const weekLink = (x: { date: string }) => `${env.appUrl}/app/woche?d=${weekStart(x.date)}`;
 
 /** Asks the colleague who has the other shift. Doing it twice changes nothing. */
 export async function askSwap(db: DbClient, s: Session, actor: AuditActor, giveId: string, takeId: string): Promise<{ name: string; told: boolean }> {
@@ -162,8 +166,12 @@ export async function askSwap(db: DbClient, s: Session, actor: AuditActor, giveI
     return { id: rows[0].id, give, take };
   });
   if (!done) return { name: other.name, told: true };
-  const text = `Hallo ${other.name.split(' ')[0]},\n\n${s.user.name} möchte mit dir eine Schicht tauschen.\n\n${linesOf(shiftText(done.take), plain(done.give))}\n\nDu entscheidest frei, ein Nein ist in Ordnung. Bis alles geklärt ist, bleibt jede Schicht, wo sie ist.\n\nZusagen oder absagen: ${env.appUrl}/app?tausch=${done.id}`;
-  return { name: other.name, told: await mailTo(s.org, other.email!, `${s.user.name} möchte tauschen: ${dayOf(done.take)} gegen ${dayOf(done.give)}`, 'Schicht tauschen?', text, 'shift_swap') };
+  const sent = await mailPerson(s.org, other, 'shift_swap', (t) => ({
+    subject: t('{name} möchte tauschen: {give} gegen {get}', { name: s.user.name, give: dayOf(done.take, t), get: dayOf(done.give, t) }),
+    title: t('Schicht tauschen?'),
+    text: [hello(other.name, t), t('{name} möchte mit dir eine Schicht tauschen.', { name: s.user.name }), linesOf(shiftText(done.take, t), plain(done.give, t), t), t('Du entscheidest frei, ein Nein ist in Ordnung. Bis alles geklärt ist, bleibt jede Schicht, wo sie ist.'), t('Zusagen oder absagen: {link}', { link: `${env.appUrl}/app?tausch=${done.id}` })].join('\n\n'),
+  }));
+  return { name: other.name, told: sent.ok };
 }
 
 /** An entry about an earlier state of the two shifts makes room for a new one. */
@@ -241,14 +249,16 @@ export async function answerSwap(db: DbClient, s: Session, actor: AuditActor, id
   const leads = done.state === 'agreed' || done.state === 'done' ? await leadsOf(db, asker, [asker.id, s.user.id]) : [];
   if (done.state === 'agreed') for (const m of leads) await mailTo(s.org, m.email, `Schichttausch: ${asker.name} und ${s.user.name}, ${dayOf(found.give)} und ${dayOf(found.take)}`, 'Schichttausch freigeben?', `${asker.name} und ${s.user.name} möchten Schichten tauschen und sind sich einig.\n\n${both}\n\nBis du entscheidest, bleibt jede Schicht, wo sie ist.\n\nFreigeben oder ablehnen: ${env.appUrl}/admin`, 'shift_swap_decide');
   if (done.state === 'done') for (const m of leads) await mailTo(s.org, m.email, `Getauscht: ${asker.name} und ${s.user.name}, ${dayOf(found.give)} und ${dayOf(found.take)}`, 'Zwei Schichten sind getauscht', `${asker.name} und ${s.user.name} haben Schichten getauscht. Der Dienstplan ist angepasst, du musst nichts tun.\n\n${both}\n\nZum Dienstplan: ${env.appUrl}/admin/dienstplan?w=${weekStart(found.give.date)}`, 'shift_swap_done');
-  if (asker.active && asker.email && done.state !== 'done') {
-    const [title, what] = {
-      agreed: [`${s.user.name} tauscht mit dir`, `${s.user.name} ist einverstanden. Jetzt entscheidet noch eure Führungskraft, du bekommst dann eine E-Mail. Bis dahin bleibt jede Schicht, wo sie ist.`],
-      declined: ['Der Tausch klappt nicht', `${s.user.name} kann leider nicht tauschen. Deine Schicht bleibt bei dir.`],
-      gone: ['Der Tausch klappt nicht', 'Der Tausch geht sich inzwischen nicht mehr aus. Deine Schicht bleibt bei dir.'],
-    }[done.state as 'agreed' | 'declined' | 'gone'];
-    await mailTo(s.org, asker.email, `${title}: ${dayOf(found.give)}`, title, `Hallo ${asker.name.split(' ')[0]},\n\n${what}\n\n${linesOf(shiftText(found.give), plain(found.take))}\n\n${env.appUrl}/app/woche?d=${weekStart(found.give.date)}`, 'shift_swap_answer');
-  }
+  if (asker.active && asker.email && done.state !== 'done')
+    await mailPerson(s.org, asker, 'shift_swap_answer', (t) => {
+      const name = s.user.name;
+      const [title, what] = {
+        agreed: [t('{name} tauscht mit dir', { name }), t('{name} ist einverstanden. Jetzt entscheidet noch eure Führungskraft, du bekommst dann eine E-Mail. Bis dahin bleibt jede Schicht, wo sie ist.', { name })],
+        declined: [t('Der Tausch klappt nicht'), t('{name} kann leider nicht tauschen. Deine Schicht bleibt bei dir.', { name })],
+        gone: [t('Der Tausch klappt nicht'), t('Der Tausch geht sich inzwischen nicht mehr aus. Deine Schicht bleibt bei dir.')],
+      }[done.state as 'agreed' | 'declined' | 'gone'];
+      return { subject: `${title}: ${dayOf(found.give, t)}`, title, text: [hello(asker.name, t), what, linesOf(shiftText(found.give, t), plain(found.take, t), t), weekLink(found.give)].join('\n\n') };
+    });
   return { state: done.state };
 }
 
@@ -272,7 +282,14 @@ export async function withdrawSwap(db: DbClient, s: Session, actor: AuditActor, 
   });
   const other = was === 'agreed' ? await getUser(db, s.org.id, found.user_id === s.user.id ? found.other_id : found.user_id) : null;
   if (other) await tellOver(db, s, ...((found.user_id === s.user.id ? [s.user, other] : [other, s.user]) as [UserRow, UserRow]), found);
-  if (other?.active && other.email) await mailTo(s.org, other.email, `${s.user.name} tauscht doch nicht: ${dayOf(found.give)} und ${dayOf(found.take)}`, 'Aus dem Tausch wird nichts', `Hallo ${other.name.split(' ')[0]},\n\n${s.user.name} möchte doch nicht tauschen. Deine Schicht bleibt bei dir:\n\n${shiftText(found.user_id === other.id ? found.give : found.take)}\n\n${env.appUrl}/app/woche?d=${weekStart((found.user_id === other.id ? found.give : found.take).date)}`, 'shift_swap_answer');
+  if (other?.active && other.email) {
+    const own = found.user_id === other.id ? found.give : found.take;
+    await mailPerson(s.org, other, 'shift_swap_answer', (t) => ({
+      subject: t('{name} tauscht doch nicht: {give} und {get}', { name: s.user.name, give: dayOf(found.give, t), get: dayOf(found.take, t) }),
+      title: t('Aus dem Tausch wird nichts'),
+      text: [hello(other.name, t), t('{name} möchte doch nicht tauschen. Deine Schicht bleibt bei dir:', { name: s.user.name }), shiftText(own, t), weekLink(own)].join('\n\n'),
+    }));
+  }
   return { ended: !!was };
 }
 
@@ -302,8 +319,12 @@ export async function decideSwap(db: DbClient, s: Session, actor: AuditActor, id
   for (const x of changes ?? []) for (const n of Object.values(await tellPlan(db, s, x.sh, x)).flat()) notSent.add(n);
   if (!changes)
     for (const [u, own] of [[asker, found.give], [other, found.take]] as const) {
-      const text = `Hallo ${u.name.split(' ')[0]},\n\nder Tausch zwischen ${asker.name} und ${other.name} ist leider nicht möglich. Deine Schicht bleibt bei dir:\n\n${shiftText(own)}\n\nWenn du Fragen dazu hast, melde dich bitte direkt bei ${s.user.name}.\n${env.appUrl}/app/woche?d=${weekStart(own.date)}`;
-      if (!u.email || !(await mailTo(s.org, u.email, `Kein Tausch: ${dayOf(own)}`, 'Der Tausch ist nicht möglich', text, 'shift_swap_answer'))) notSent.add(u.name);
+      const sent = await mailPerson(s.org, u, 'shift_swap_answer', (t) => ({
+        subject: t('Kein Tausch: {day}', { day: dayOf(own, t) }),
+        title: t('Der Tausch ist nicht möglich'),
+        text: [hello(u.name, t), t('der Tausch zwischen {a} und {b} ist leider nicht möglich. Deine Schicht bleibt bei dir:', { a: asker.name, b: other.name }), shiftText(own, t), `${t('Wenn du Fragen dazu hast, melde dich bitte direkt bei {name}.', { name: s.user.name })}\n${weekLink(own)}`].join('\n\n'),
+      }));
+      if (!sent.ok) notSent.add(u.name);
     }
   return { names, notSent: [...notSent] };
 }

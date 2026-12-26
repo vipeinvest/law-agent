@@ -10,6 +10,8 @@ import { listDepartments } from './departments';
 import { standsInFor } from './deputies';
 import { env } from './env';
 import { inTx } from './locks';
+import { de, isLang, type T } from '@/i18n/core';
+import { loadT } from '@/i18n/load';
 import { escapeHtml, layout, sendMail } from './mail';
 import type { OrgRow, UserRow } from './org';
 import { usesClock, visibleUsers } from './repo';
@@ -110,16 +112,16 @@ export async function mailNotice(db: DbClient, s: Sender, id: string): Promise<n
   let unsent = 0;
   // taken one by one, so two servers never send the same
   for (;;) {
-    const { rows } = await db.query<{ user_id: string; email: string; title: string; body: string }>(
+    const { rows } = await db.query<{ user_id: string; email: string; lang: string | null; title: string; body: string }>(
       `update zt_notice_recipients r set mail = 'failed' from zt_users u, zt_notices n
         where u.id = r.user_id and n.id = r.notice_id and n.org_id = $1 and n.id = $2 and n.withdrawn_at is null and u.email is not null and r.mail = 'open'
           and r.user_id = (select user_id from zt_notice_recipients where notice_id = $2 and mail = 'open' order by user_id limit 1 for update skip locked)
-        returning r.user_id, u.email, n.title, n.body`,
+        returning r.user_id, u.email, u.lang, n.title, n.body`,
       [s.org.id, id],
     );
     const r = rows[0];
     if (!r) return unsent;
-    const send = () => mailOne(s, r.email, r.title, r.body);
+    const send = () => mailOne(s, r);
     let result = await send();
     if (!result.ok && /rate.?limit|too many|429/i.test(result.error ?? '')) {
       await wait(2000);
@@ -131,11 +133,14 @@ export async function mailNotice(db: DbClient, s: Sender, id: string): Promise<n
   }
 }
 
-function mailOne(s: Sender, to: string, title: string, body: string) {
+/** What somebody wrote goes out as it is; only the line about confirming is ours. */
+async function mailOne(s: Sender, r: { email: string; lang: string | null; title: string; body: string }) {
   const theme = s.org.theme as { appName?: string; primary?: string } | null;
+  const own = await loadT(isLang(r.lang) ? r.lang : 'de');
   const link = `${env.appUrl}/app/mitteilungen`;
-  const text = `${body}\n\n${s.user.name}\n\nBitte in der App als gelesen bestätigen: ${link}`;
-  return sendMail({ to, replyTo: s.user.email ?? undefined, subject: `${title} – ${s.org.name}`, text, html: layout(title, `<p>${escapeHtml(text).replace(/\n/g, '<br>')}</p>`, { name: theme?.appName || s.org.name, color: theme?.primary }), template: 'notice', orgId: s.org.id });
+  const confirm = (t: T) => t('Bitte in der App als gelesen bestätigen: {link}', { link });
+  const text = `${r.body}\n\n${s.user.name}\n\n${[...new Set([confirm(own), confirm(de)])].join('\n')}`;
+  return sendMail({ to: r.email, replyTo: s.user.email ?? undefined, subject: `${r.title} – ${s.org.name}`, text, html: layout(r.title, `<p>${escapeHtml(text).replace(/\n/g, '<br>')}</p>`, { name: theme?.appName || s.org.name, color: theme?.primary }, own), template: 'notice', orgId: s.org.id });
 }
 
 const SHOWN = `n.withdrawn_at is null and (n.show_until is null or n.show_until >= $3::date)`;

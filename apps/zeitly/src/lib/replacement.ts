@@ -12,11 +12,13 @@ import { hasRole, type Session } from './auth';
 import { listAvailability } from './availability';
 import { env } from './env';
 import { handoverOf } from './handover-mode';
-import { ABSENCE_LABELS, availabilityText, fmtDate, fmtDateLong, fmtH, lacksText, placeLabel } from './format';
+import { de, type Translate } from '@/i18n/core';
+import { ABSENCE_LABELS, availabilityText, fmtDate, fmtDateLong, fmtH, lacksText, placeLabel, placeText } from './format';
 import { heldBy, listQualifications } from './qualifications';
 import { lacking } from '@/domain/qualifications';
 import { inTx, lockedMonths, lockUsers } from './locks';
 import { mailTo } from './mail';
+import { hello, mailPerson } from './mail-person';
 import { orgRules, userEmployment, type OrgRow, type UserRow } from './org';
 import { isForgotten } from './open-points';
 import { getUser, listAbsences, listEntriesOf, listOrgAbsences, toAbsence, toEntry, visibleUsers, type AbsenceRow, type EntryRow, type TimerRow } from './repo';
@@ -361,7 +363,7 @@ export async function tellPlan(db: DbClient, s: Session, sh: ShiftRow, change: {
   if (!ids.length) return out;
   const { rows } = await db.query<UserRow>(`select * from zt_users where org_id = $1 and id = any($2::uuid[]) and active and deleted_at is null`, [s.org.id, ids]);
   for (const u of rows) {
-    const outcome = await mailPlan(db, s, u, weekStart(sh.date), ofPeople(change.before, [u]).map(shiftLine), ofPeople(change.after, [u]));
+    const outcome = await mailPlan(db, s, u, weekStart(sh.date), ofPeople(change.before, [u]), ofPeople(change.after, [u]));
     if (outcome !== 'ok') (outcome === 'no_address' ? out.noAddress : out.notSent).push(u.name);
   }
   return out;
@@ -458,10 +460,16 @@ export async function offerTo(c: DbClient, s: Session, sh: ShiftRow, people: Use
 /** Returns those the mail could not be sent to. */
 export async function mailOffers(org: OrgRow, sh: ShiftRow, asked: Asked): Promise<Asked> {
   const failed: Asked = [];
-  const title = sh.user_id ? 'Kannst du einspringen?' : 'Kannst du diese Schicht übernehmen?';
   for (const a of asked.filter((x) => !x.again)) {
-    const text = `Hallo ${a.u.name.split(' ')[0]},\n\n${title.replace(/^K/, 'k')}\n\n${shiftText(sh)}\n\nWer zuerst zusagt, bekommt die Schicht. Du entscheidest frei, ein Nein ist in Ordnung.\n\nZusagen oder absagen: ${env.appUrl}/app?schicht=${a.offer}`;
-    if (!(await mailTo(org, a.u.email!, `${title} ${fmtDate(sh.date, { weekday: true, year: false })} ${sh.start_time}–${sh.end_time}`, title, text, 'shift_offer'))) failed.push(a);
+    const sent = await mailPerson(org, a.u, 'shift_offer', (t) => {
+      const title = sh.user_id ? t('Kannst du einspringen?') : t('Kannst du diese Schicht übernehmen?');
+      return {
+        subject: `${title} ${fmtDate(sh.date, { weekday: true, year: false }, t)} ${sh.start_time}–${sh.end_time}`,
+        title,
+        text: [hello(a.u.name, t), title.replace(/^K/, 'k'), shiftText(sh, t), t('Wer zuerst zusagt, bekommt die Schicht. Du entscheidest frei, ein Nein ist in Ordnung.'), t('Zusagen oder absagen: {link}', { link: `${env.appUrl}/app?schicht=${a.offer}` })].join('\n\n'),
+      };
+    });
+    if (!sent.ok) failed.push(a);
   }
   return failed;
 }
@@ -483,9 +491,9 @@ export function fitsByItself(org: OrgRow, u: UserRow, sh: ShiftRow, at: Surround
   return j.weekMinutes + holidays <= j.contractMinutes;
 }
 
-export const shiftText = (x: ShiftRow | ShiftVersion) => {
+export const shiftText = (x: ShiftRow | ShiftVersion, t: Translate = de) => {
   const v = 'user_id' in x ? shiftVersion(x) : x;
-  return `${fmtDateLong(v.date)}, ${v.start}–${v.end}\nPause ${v.breakMinutes} min · ${placeLabel(v.location)}${v.note ? `\n${v.note}` : ''}`;
+  return `${fmtDateLong(v.date, t)}, ${v.start}–${v.end}\n${t('Pause {time}', { time: t('{n} min', { n: v.breakMinutes }) })} · ${placeText(v.location, t)}${v.note ? `\n${v.note}` : ''}`;
 };
 
 export async function withdrawOffers(db: DbClient, s: Session, actor: AuditActor, id: string): Promise<{ count: number }> {
@@ -636,7 +644,7 @@ export async function reportUnfilled(db: DbClient, s: Session, from: string, to:
   const open = (await listShifts(db, s.org.id, from, to, s.user.id)).filter((x) => knownVersion(x) && !x.adopted_entry_id && !isOver(x, s.org));
   if (!open.length) return { count: 0, told: true };
   const [first] = open;
-  const list = open.slice(0, 10).map(shiftLine).join('\n') + (open.length > 10 ? `\nund ${open.length - 10} weitere` : '');
+  const list = open.slice(0, 10).map((x) => shiftLine(x)).join('\n') + (open.length > 10 ? `\nund ${open.length - 10} weitere` : '');
   const text = `${s.user.name} ist von ${fmtDate(from)} bis ${fmtDate(to)} abwesend gemeldet.\n\nDiese Schichten sind damit unbesetzt:\n${list}\n\nErsatz finden: ${env.appUrl}/admin/dienstplan?w=${weekStart(first.date)}&ersatz=${first.id}`;
   let told = false;
   for (const m of await managersOf(db, s.user)) told = (await mailTo(s.org, m.email, `Ersatz gesucht: ${s.user.name}, ${fmtDate(first.date, { weekday: true, year: false })}`, 'Schichten ohne Besetzung', text, 'shift_unfilled')) || told;

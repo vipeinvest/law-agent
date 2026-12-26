@@ -9,6 +9,7 @@ import * as offersApi from '@/app/api/shift-offers/[id]/route';
 import * as handoversApi from '@/app/api/shift-handovers/[id]/route';
 import { getSession } from '@/lib/auth';
 import * as mail from '@/lib/mail';
+import * as person from '@/lib/mail-person';
 import * as team from '@/lib/team';
 import { mailExpiring } from '@/lib/qualification-mails';
 import { expiringSoon } from '@/lib/qualifications';
@@ -16,6 +17,12 @@ import type { Candidate } from '@/lib/replacement';
 
 /** What people may do until when, what shifts need of it, and who can take them. */
 const lastMails = mail.getLastMails();
+/** Nothing goes out, neither to whoever leads nor to the person; the answer ends it. */
+function noMail(): () => void {
+  const spies = [vi.spyOn(mail, 'mailTo').mockResolvedValue(false), vi.spyOn(person, 'mailPerson').mockResolvedValue({ ok: false })];
+  return () => spies.forEach((x) => x.mockRestore());
+}
+
 let b: Bench;
 let boss: string, nina: string, eva: string, tom: string, far: string;
 const MON = '2027-02-01';
@@ -121,9 +128,9 @@ describe('the mail before it ends', () => {
 
   it('is tried again when none went out', async () => {
     await created('Erste Hilfe', [{ userId: eva, validUntil: '2027-03-01' }]);
-    const broken = vi.spyOn(mail, 'mailTo').mockResolvedValue(false);
+    const broken = noMail();
     expect(await mailExpiring(b.db)).toEqual({ sent: 0, failed: 2 });
-    broken.mockRestore();
+    broken();
     expect(await mailExpiring(b.db)).toEqual({ sent: 2, failed: 0 });
   });
 
@@ -134,9 +141,9 @@ describe('the mail before it ends', () => {
     expect(await mailExpiring(b.db)).toEqual({ sent: 2, failed: 0 });
     reached.mockRestore();
     const next = await created('Kran', [{ userId: eva, validUntil: '2027-03-02' }]);
-    const broken = vi.spyOn(mail, 'mailTo').mockResolvedValue(false);
+    const broken = noMail();
     await mailExpiring(b.db);
-    broken.mockRestore();
+    broken();
     lastMails.length = 0;
     expect(await mailExpiring(b.db)).toEqual({ sent: 2, failed: 0 });
     expect(lastMails.map((m) => m.text).join()).not.toContain('Erste Hilfe');

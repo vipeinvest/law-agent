@@ -6,7 +6,9 @@ import { ApiError } from './api';
 import { audit, type AuditActor } from './audit';
 import { env } from './env';
 import { hmac, randomToken } from './crypto';
+import { loginSteps } from './invite';
 import { escapeHtml, layout, sendMail } from './mail';
+import { hello, mailPerson } from './mail-person';
 import type { OrgRow, UserRow } from './org';
 import { getOrgById } from './org';
 import { getUser } from './repo';
@@ -228,8 +230,18 @@ async function notifyAfterSubmit(db: DbClient, ctx: OnboardingContext, issues: R
   const color = (org.theme as { primary?: string })?.primary;
   // 1) employee: access to the time tracking app
   const loginLink = `${env.appUrl}/login?org=${encodeURIComponent(org.slug)}`;
-  const textEmp = `Danke, ${user.name.split(' ')[0]} – dein Fragebogen ist eingegangen.\n\nDein Zugang zur Zeiterfassung ${appName}:\n${loginLink}\n\nSo geht's: Link öffnen, E-Mail ${user.email} eingeben, 6-stelligen Code aus der Mail eintippen. Kein Passwort nötig. Am Handy: „Zum Startbildschirm hinzufügen“, dann funktioniert ${appName} wie eine App – auch offline.\n\nIn der App findest du unter „Profil“ deine Arbeitszeitregeln und kannst deine Aufzeichnungen jederzeit herunterladen.\n\nViele Grüße\n${org.name}`;
-  await sendMail({ to: user.email, subject: `Dein Zugang zu ${appName}`, text: textEmp, html: layout(`Dein Zugang zu ${appName}`, `<p>${escapeHtml(textEmp).replace(/\n/g, '<br>')}</p><p><a href="${loginLink}" style="display:inline-block;padding:12px 18px;background:${color || '#1f5f5b'};color:#fff;border-radius:10px;text-decoration:none;font-weight:600">Jetzt anmelden</a></p>`, { name: appName, color }), template: 'onboarding_access', orgId: org.id });
+  await mailPerson(
+    org,
+    user,
+    'onboarding_access',
+    (t) => ({
+      subject: t('Dein Zugang zu {app}', { app: appName }),
+      title: t('Dein Zugang zu {app}', { app: appName }),
+      text: [hello(user.name, t), t('danke, dein Fragebogen ist eingegangen. Ab jetzt kannst du deine Zeiten mit {app} erfassen.', { app: appName }), loginSteps(t, loginLink, user.email), t('In der App findest du unter „Profil“ deine Arbeitszeitregeln und kannst deine Aufzeichnungen jederzeit herunterladen.'), `${t('Viele Grüße')}\n${org.name}`].join('\n\n'),
+      button: t('Jetzt anmelden'),
+    }),
+    { link: loginLink },
+  );
   // 2) admins: review request
   const { rows: admins } = await db.query<{ email: string; name: string }>(`select email, name from zt_users where org_id = $1 and active and deleted_at is null and role in ('owner','admin') limit 10`, [org.id]);
   const errs = issues.filter((i) => i.severity === 'error');

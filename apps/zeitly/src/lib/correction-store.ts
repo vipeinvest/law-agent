@@ -67,7 +67,7 @@ export async function getCorrection(db: DbClient, orgId: string, id: string): Pr
 const times = (e: EntryShape) => (e.start ? `${e.start} – ${e.end ?? '…'}` : `${formatMinutes(e.durationMinutes ?? 0)} h`);
 /** "12:00–12:30" where the times are known, otherwise "30 min". */
 const pause = (e: EntryShape, t: Translate) => breakKey(e.breaks) || (e.breakMinutes ? t('{n} min', { n: e.breakMinutes }) : '');
-const absence = (a: AbsenceShape, t: Translate, mail: boolean) => `${mail ? mailAbsence(a.type) : t(ABSENCE_LABELS[a.type])} ${fmtRange(a.dateFrom, a.dateTo)}${a.halfDay ? ` (${t('halber Tag')})` : ''}`;
+const absence = (a: AbsenceShape, t: Translate, mail: boolean) => `${mail ? mailAbsence(a.type, t) : t(ABSENCE_LABELS[a.type])} ${fmtRange(a.dateFrom, a.dateTo)}${a.halfDay ? ` (${t('halber Tag')})` : ''}`;
 
 /** What is asked for, in one line. Notes are only mentioned: the text goes into mails and the time record. A mail does not say that somebody is sick. */
 export function correctionText(c: Pick<CorrectionRow, 'action' | 'before' | 'change'>, projects: Projects = [], t: Translate = de, mail = false): string {
@@ -109,7 +109,7 @@ export function correctionNote(c: Pick<CorrectionRow, 'before' | 'change'>): str
 }
 
 /** The same for a mail. */
-export const correctionMail = (c: CorrectionRow): string => correctionText(c, [], de, true);
+export const correctionMail = (c: CorrectionRow, t: Translate = de): string => correctionText(c, [], t, true);
 /** Whether the reason somebody gives may say something about health, so that it stays in the app. */
 export const isPrivate = (c: CorrectionRow): boolean => [c.before, c.change].some((x) => !!x && 'type' in x && isHealth(x.type));
 

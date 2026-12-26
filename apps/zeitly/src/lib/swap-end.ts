@@ -4,7 +4,7 @@ import { weekStart } from '@/domain/time';
 import { env } from './env';
 import { fmtDate } from './format';
 import { handoverOf } from './handover-mode';
-import { mailTo } from './mail';
+import { hello, mailPerson } from './mail-person';
 import type { OrgRow, UserRow } from './org';
 import { shiftVersion, type ShiftRow, type ShiftVersion } from './repo-v2';
 import { ahead, knownVersion, sameVersion, settled } from './roster';
@@ -62,8 +62,15 @@ async function settle(db: DbClient, org: OrgRow): Promise<void> {
     const late = begun(w.give_shift) || begun(w.take_shift);
     for (const [u, name, own] of [[a, b?.name, w.give], [b, a?.name, w.take]] as const) {
       if (!u?.active || !u.email) continue;
-      const day = fmtDate(own.date, { weekday: true, year: false });
-      await mailTo(org, u.email, `Kein Tausch: ${day}`, 'Aus dem Tausch wird nichts', `Hallo ${u.name.split(' ')[0]},\n\nder Tausch${name ? ` mit ${name}` : ''} (${day} ${own.start}–${own.end}) ${late ? 'wurde nicht rechtzeitig freigegeben und findet nicht statt.' : 'geht nicht mehr, weil sich inzwischen etwas geändert hat.'}\n\nWelche Schichten du hast, siehst du hier: ${env.appUrl}/app/woche?d=${weekStart(own.date)}`, 'shift_swap_answer');
+      await mailPerson(org, u, 'shift_swap_answer', (t) => {
+        const day = fmtDate(own.date, { weekday: true, year: false }, t);
+        const swap = `${name ? `${name}, ` : ''}${day} ${own.start}–${own.end}`;
+        return {
+          subject: t('Kein Tausch: {day}', { day }),
+          title: t('Aus dem Tausch wird nichts'),
+          text: [hello(u.name, t), late ? t('der Tausch ({swap}) wurde nicht rechtzeitig freigegeben und findet nicht statt.', { swap }) : t('der Tausch ({swap}) geht nicht mehr, weil sich inzwischen etwas geändert hat.', { swap }), t('Welche Schichten du hast, siehst du hier: {link}', { link: `${env.appUrl}/app/woche?d=${weekStart(own.date)}` })].join('\n\n'),
+        };
+      });
     }
   }
 }

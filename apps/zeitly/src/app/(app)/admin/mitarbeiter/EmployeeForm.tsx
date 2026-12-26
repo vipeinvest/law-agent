@@ -220,7 +220,7 @@ export function EmployeeForm({ initial, managers, departments, isOwner, selfId, 
               </select>
             </Field>
           )}
-          <Field label="Sprache der App" htmlFor="e-lang" hint="Für Stempeluhr, eigene Zeiten und den Anmeldecode. Die Person kann sie im Profil ändern.">
+          <Field label="Sprache der App" htmlFor="e-lang" hint="Für die App und die E-Mails an die Person, auch schon für die Einladung. Sie kann die Sprache im Profil ändern.">
             <select id="e-lang" className="input" value={v.lang} onChange={(e) => setV({ ...v, lang: e.target.value })}>
               <option value="">– noch nicht gewählt –</option>
               {LANGS.map((l) => (
