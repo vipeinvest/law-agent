@@ -6,7 +6,7 @@ import { AllDataPanel } from './AllDataPanel';
 import { RetentionPanel } from './RetentionPanel';
 import { ApiKeysPanel } from './ApiKeysPanel';
 import { DEFAULT_PAYROLL_CODES, payrollCodes } from '@/lib/export/wages';
-import { env } from '@/lib/env';
+import { env, orderOpen } from '@/lib/env';
 import { PlacesForm } from './PlacesForm';
 import { AccessForm } from './AccessForm';
 import { RemindForm } from './RemindForm';
@@ -26,6 +26,10 @@ import { teamRosterOf } from '@/lib/team-roster';
 import { handoverOf } from '@/lib/handover-mode';
 import { remindsByItself } from '@/lib/reminders';
 import { remindsOfVacation } from '@/lib/vacation-auto';
+import { getDb } from '@/db/client';
+import { fmtDate } from '@/lib/format';
+import { orderOf } from '@/lib/orders';
+import { trialOf } from '@/lib/trial';
 import { accessDays } from '@/lib/access';
 import { orgPlaces } from '@/lib/places';
 
@@ -34,6 +38,7 @@ export const dynamic = 'force-dynamic';
 export default async function SettingsPage() {
   const s = await requireSession('admin');
   const { rules, theme } = sessionContext(s);
+  const [trial, order] = [trialOf(s.org), await orderOf(await getDb(), s.org.id)];
   return (
     <div>
       <PageHeader title="Einstellungen" subtitle="Betrieb, Arbeitszeitregeln, Erscheinungsbild, Lohnarten, Arbeitsorte" />
@@ -108,6 +113,18 @@ export default async function SettingsPage() {
       <div className="mt-6">
         <ApiKeysPanel isOwner={s.user.role === 'owner'} apiBase={env.appUrl} timeZone={s.org.time_zone} />
       </div>
+      {(trial || order) && (
+        <div className="mt-6 scroll-mt-20" id="vertrag">
+          <Card title={trial ? 'Testphase' : 'Vertrag'}>
+            <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
+              <span className="text-muted">{order ? `Bestellt am ${fmtDate(toISODate(order.orderedAt, s.org.time_zone))}${trial ? ', noch nicht bestätigt' : ''}.` : `${trial!.over ? 'Zu Ende seit' : 'Läuft bis'} ${fmtDate(toISODate(trial!.endsAt, s.org.time_zone))}. ${orderOpen() ? (s.user.role === 'owner' ? 'Du kannst jederzeit bestellen, alle Daten bleiben.' : 'Bestellen kann die Inhaberin oder der Inhaber, alle Daten bleiben.') : ''}`}</span>
+              <Link href="/admin/bestellen" className="btn-secondary btn-sm">
+                {order ? 'Bestellung ansehen' : orderOpen() && s.user.role === 'owner' ? 'Bestellen' : 'Mehr dazu'}
+              </Link>
+            </div>
+          </Card>
+        </div>
+      )}
       <div className="mt-6">
         <AllDataPanel isOwner={s.user.role === 'owner'} />
       </div>

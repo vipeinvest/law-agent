@@ -77,6 +77,25 @@ test('a company registers itself and sees its first steps', async ({ page }) => 
   await page.waitForLoadState('networkidle');
   await page.getByRole('button', { name: 'Ausblenden' }).click();
   await expect(steps).toHaveCount(0);
+
+  // from the trial to the contract, without writing to anybody
+  const shot = async (name: string) => void (process.env.SHOT && (await page.screenshot({ path: `${process.env.SHOT}/${name}.png`, fullPage: true })));
+  await page.goto('/admin/einstellungen#vertrag');
+  await page.locator('#vertrag').getByRole('link', { name: 'Bestellen' }).click();
+  await page.waitForLoadState('networkidle');
+  await expect(page.getByLabel('Firma laut Rechnung')).toHaveValue('Tischlerei Holzer GmbH');
+  await expect(page.getByLabel('Anschrift')).toHaveValue('Dorfplatz 1, 5020 Salzburg');
+  await page.getByLabel('UID-Nummer').fill('ATU1234');
+  await page.getByRole('button', { name: 'Kostenpflichtig bestellen' }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'UID-Nummer' })).toBeVisible();
+  await page.getByLabel('UID-Nummer').fill('atu 1234 5678');
+  await page.getByRole('checkbox').check();
+  await shot('bestellen');
+  await page.getByRole('button', { name: 'Kostenpflichtig bestellen' }).click();
+  await expect(page.getByTestId('order-state')).toContainText('bestätigen sie per E-Mail');
+  await expect(page.getByText('ATU12345678')).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+  await shot('bestellt');
 });
 
 test('after signing in only paths of the app are opened', async ({ page }) => {

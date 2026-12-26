@@ -37,6 +37,9 @@ const signupDocs = () => !!env.signupTermsUrl && !!env.signupDpaUrl && !!env.sig
 /** Registration needs the operator's own terms and data-processing agreement: without them it stays closed. */
 export const signupOpen = () => env.signup && (env.demo || signupDocs());
 
+/** Whoever orders needs to see a price and the terms; without them the app names the operator's address. */
+export const orderOpen = () => !!env.priceText && (env.demo || signupDocs());
+
 /** For the health page; the app itself works without it. */
 export const signupWarning = () => (env.signup && !signupOpen() ? 'ZEITLY_SIGNUP is on, but SIGNUP_TERMS_URL, SIGNUP_DPA_URL or SIGNUP_TERMS_VERSION is missing (registration stays closed)' : null);
 

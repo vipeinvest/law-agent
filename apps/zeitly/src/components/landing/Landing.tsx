@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import type { ReactNode } from 'react';
-import { env } from '@/lib/env';
+import { env, orderOpen } from '@/lib/env';
 import { TRIAL } from '@/lib/trial';
 import { HourRuler } from './HourRuler';
 import { Approvals, PhoneClock, TimeSheet, WageSheet, WeekPlan } from './Screens';
@@ -204,7 +204,7 @@ export function Landing({ signupHref, loginHref }: { signupHref: string; loginHr
               )}
               <div>
                 <dt>Was ist nach dem Test?</dt>
-                <dd>Der Test endet von selbst, es wird nichts verrechnet. Deine Daten kannst du weiter ansehen und exportieren, neue Einträge gehen erst wieder mit einem Vertrag. In der Testphase sind bis zu {TRIAL.people} Personen möglich.</dd>
+                <dd>Der Test endet von selbst, es wird nichts verrechnet. Deine Daten kannst du weiter ansehen und exportieren, neue Einträge gehen erst wieder mit einem Vertrag{orderOpen() ? ', den du direkt in der App bestellst' : ''}. In der Testphase sind bis zu {TRIAL.people} Personen möglich.</dd>
               </div>
               <div>
                 <dt>Wo liegen die Daten?</dt>

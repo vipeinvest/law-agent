@@ -146,16 +146,18 @@ Dokumentation in `ops/API.md`. Schlüssel je Mandant unter Einstellungen → Sch
 ## 9. Registrierung und Testphase
 
 - **Öffnen:** erst wenn Nutzungsbedingungen und Vertrag zur Auftragsverarbeitung geprüft und öffentlich abrufbar sind. Dann in `.env`: `ZEITLY_SIGNUP=1`, `SIGNUP_TERMS_URL`, `SIGNUP_DPA_URL`, `SIGNUP_TERMS_VERSION` (z. B. `2027-01`). Fehlt eine Angabe, bleiben `/registrieren` und `/api/signup` geschlossen (404) und `/api/health` nennt den Grund unter `warnings`; die App selbst läuft normal weiter. Schließen: `ZEITLY_SIGNUP=0`; bestehende Testfirmen laufen weiter.
-- **Preis:** `PRICE_TEXT` in `.env`, ein Satz, so wie ihn Interessenten lesen sollen. Er steht auf der Startseite unter den Fragen und bei Admins im Hinweis auf das Ende der Testphase. Leer = die App sagt nichts zum Preis.
+- **Preis:** `PRICE_TEXT` in `.env`, ein Satz, so wie ihn Interessenten lesen sollen. Er steht auf der Startseite unter den Fragen und bei Admins im Hinweis auf das Ende der Testphase. Leer = die App sagt nichts zum Preis, und bestellt wird per E-Mail statt in der App.
 - **Ablauf:** Formular → Code per E-Mail (30 min, 5 Versuche) → Firma, Inhaber:in und Sitzung. Zustimmung mit Version, Zeitpunkt und E-Mail steht in `zt_orgs.terms_*`. Eine Nachricht geht an `OPERATOR_EMAIL`.
 - **Grenzen:** 10 Registrierungen je Anschluss und Stunde, 5 je E-Mail-Adresse und Stunde, 300 am Tag insgesamt (`LIMITS` in `src/lib/signup.ts`). In der Testphase 50 Personen und 100 E-Mails am Tag, davon 10 an Adressen außerhalb der Firma (`TRIAL` in `src/lib/trial.ts`); Webadressen werden aus diesen Mails entfernt. Anmeldecodes zählen nicht. Den Personalfragebogen mit Ausweisdokumenten gibt es erst nach der Umstellung. KI-Funktionen sind für registrierte Firmen aus (`settings.ai = false`).
 - **Nach 30 Tagen:** Ansehen, Exportieren und das Beenden einer laufenden Uhr gehen weiter, neue Einträge werden mit 402 abgelehnt. Admins sehen den Hinweis ab 10 Tagen vorher, danach sehen ihn alle. Es wird nichts gelöscht und nichts verrechnet.
+- **Bestellen in der App:** offen, sobald `PRICE_TEXT` und die drei Angaben `SIGNUP_TERMS_*`/`SIGNUP_DPA_URL` gesetzt sind. Inhaber:innen bestellen unter „Einstellungen → Testphase“ oder über den Hinweis: Firma, Anschrift, UID, Rechnungsadresse. Die Bestellung steht in `zt_orders` mit Preis und Version der Bedingungen, wie sie angezeigt wurden; beides bleibt, wenn die Firma ihre Angaben später richtigstellt; eine Nachricht mit allen Angaben geht an `OPERATOR_EMAIL` (kommt sie nicht hinaus, versucht es der Lauf um 06:50 wieder). Mit der ersten Bestellung läuft der Test noch mindestens 14 Tage, damit niemand warten muss. Bestätigt wird mit `activate` (unten); dann bekommt die Firma eine E-Mail und hat keine Grenzen mehr. Steht in der Antwort `"ownerTold":false`, ging die E-Mail nicht hinaus: denselben Aufruf wiederholen, er schickt nur sie noch einmal. Rechnungen schreibt die App nicht.
+- **E-Mails zum Testende:** Der Lauf um 06:50 schreibt Inhaber:innen einmal in der letzten Woche und einmal nach dem Ende. Liegt eine Bestellung vor, geht die Erinnerung stattdessen an `OPERATOR_EMAIL`; ist der Test zu Ende und die Bestellung noch offen, erfahren es beide.
 - **Von Hand angelegte Firmen** haben kein Enddatum (`trial_ends_at` leer) und keine dieser Grenzen.
 - **Verlängern oder umstellen** (braucht `OPERATOR_SECRET` in `.env`, z. B. `openssl rand -hex 24`; ohne ist die Schnittstelle zu):
 
   ```bash
   A="Authorization: Bearer $OPERATOR_SECRET"; U=https://fairhours.malelu.io/api/internal/orgs
-  curl -s -H "$A" $U                                                             # Firmen mit Testende, Personen, letzter Buchung
+  curl -s -H "$A" $U                                                             # Firmen mit Testende, Personen, letzter Buchung, Bestellung
   curl -s -H "$A" -d '{"action":"extend","slug":"holzer-gmbh","days":14}' $U
   curl -s -H "$A" -d '{"action":"activate","slug":"holzer-gmbh"}' $U             # Vertrag geschlossen: keine Grenzen mehr
   ```

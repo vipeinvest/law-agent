@@ -42,6 +42,7 @@ export const ACTION_LABELS: Record<string, string> = {
   'tablet.pair': 'Tablet verbunden',
   'tablet.remove': 'Tablet entfernt',
   'org.signup': 'Firma registriert',
+  'org.order': 'Fairhours bestellt',
   'org.trial_extend': 'Testphase verlängert',
   'org.trial_activate': 'Testphase in Vertrag umgestellt',
   'onboarding.reopen': 'Fragebogen wieder geöffnet',

@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import { aiEnabled } from '@/lib/ai';
-import { signupOpen } from '@/lib/env';
+import { orderOpen, signupOpen } from '@/lib/env';
 import { env } from '@/lib/env';
 
 export const metadata: Metadata = { title: 'Datenschutz' };
@@ -87,6 +87,7 @@ export default function DatenschutzPage() {
       <h2>Speicherdauer</h2>
       <ul>
         <li>Arbeitszeitaufzeichnungen und Abrechnungsgrundlagen: 7 Jahre (§ 132 BAO), danach Löschung bzw. Anonymisierung.</li>
+        {orderOpen() && <li>Bestellung einer Firma (Firmenname, Anschrift, UID-Nummer, E-Mail-Adresse für die Rechnung, Name und E-Mail-Adresse der bestellenden Person, Zahl der Personen, Preis): solange der Vertrag besteht, ohne Bestätigung bis 6 Monate nach dem Ende der Testphase; Rechnungsunterlagen 7 Jahre (§ 132 BAO).</li>}
         {signupOpen() && <li>Registrierung einer Firma (Firmenname, Name, E-Mail-Adresse, übliche Wochenstunden, ob auch am Wochenende gearbeitet wird, Internetadresse des Anschlusses): 7 Tage. Mit dem Code aus der E-Mail werden daraus das Firmenkonto und der Zugang der Inhaber:in.</li>}
         <li>Verfügbarkeiten: bis Sie sie entfernen, sonst 30 Tage nach dem letzten Tag, für den sie gelten. Anfragen zum Einspringen und Wünsche, eine Schicht abzugeben: 90 Tage. Mitteilungen und Lesebestätigungen: 3 Jahre. Hinweise auf Urlaub, der verjähren kann: 7 Jahre ab Ende des Jahres, um das es geht.</li>
         <li>Lohnzettel: 7 Jahre ab Ende des Jahres, für das sie gelten. Andere bereitgestellte Dokumente: bis Ihr Betrieb sie löscht, spätestens mit der Löschung Ihrer übrigen Unterlagen.</li>

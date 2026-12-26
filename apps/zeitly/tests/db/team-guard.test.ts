@@ -28,6 +28,7 @@ const ROUTES: Record<string, 'person' | 'week' | 'export' | 'admin' | 'payroll' 
   'shift-swaps': 'self', // tests/db/swaps.test.ts
   'shift-swaps/[id]': 'self', // tests/db/swaps.test.ts
   'admin/apikeys': 'admin',
+  'admin/order': 'admin', // for the owner only: tests/db/orders.test.ts
   'admin/company-holiday': 'week', // tests/db/company-holiday.test.ts
   'admin/departments': 'admin',
   'admin/deputies': 'week', // tests/db/deputies.test.ts

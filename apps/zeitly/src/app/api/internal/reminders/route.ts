@@ -4,6 +4,7 @@ import { assertOperator } from '@/lib/cron-auth';
 import { mailExpiring } from '@/lib/qualification-mails';
 import { tellQuestions } from '@/lib/payroll-questions';
 import { mailReady } from '@/lib/payroll-ready';
+import { tellOfTrialEnd } from '@/lib/orders';
 import { remindAll } from '@/lib/reminders';
 import { remindOldVacation } from '@/lib/vacation-auto';
 
@@ -17,8 +18,9 @@ export const POST = handler(async (req) => {
   const qualifications = await mailExpiring(db);
   const payroll = await mailReady(db);
   const questions = await tellQuestions(db);
+  const trials = await tellOfTrialEnd(db);
   const vacation = await remindOldVacation(db);
-  const result = { ...(await remindAll(db)), qualifications, payroll, questions, vacation };
+  const result = { ...(await remindAll(db)), qualifications, payroll, questions, trials, vacation };
   console.info('[reminders]', JSON.stringify(result));
   return json(result);
 });
