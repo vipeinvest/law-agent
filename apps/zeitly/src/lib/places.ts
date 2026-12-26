@@ -1,6 +1,7 @@
 import 'server-only';
 import { z } from 'zod';
 import type { DbClient } from '@/db/client';
+import { allowancesOf } from '@/domain/allowances';
 import { MAX_SITES, currentPlace, formerNames, placeLabel, placeSchema, placesOf, siteLocation, siteName, suggestedPlace, BUILT_IN_PLACES, MAX_SITE_NAME, type Places } from '@/domain/places';
 import type { EntryLocation } from '@/domain/types';
 import { ApiError } from './api';
@@ -69,7 +70,9 @@ export async function savePlaces(db: DbClient, s: Session, actor: AuditActor, in
     if (JSON.stringify(before.list) !== JSON.stringify(input.known)) throw new ApiError(409, 'Die Arbeitsorte wurden inzwischen an anderer Stelle geändert. Bitte die Seite neu laden.');
     const renamed = input.renamed.map((r) => ({ from: r.from, to: clean(r.to) })).filter((r) => before.list.includes(r.from));
     const places: Places = { list, standard, former: formerNames(before, renamed, list) };
-    await c.query(`update zt_orgs set settings = settings || jsonb_build_object('places', $2::jsonb), updated_at = now() where id = $1`, [s.org.id, JSON.stringify(places)]);
+    // allowances for a place go along with it; else they would pass to a new one that takes the old name
+    const allowances = allowancesOf(rows[0].settings).map((r) => ({ ...r, place: renamed.find((x) => x.from === r.place)?.to ?? r.place }));
+    await c.query(`update zt_orgs set settings = settings || jsonb_build_object('places', $2::jsonb) || $3::jsonb, updated_at = now() where id = $1`, [s.org.id, JSON.stringify(places), JSON.stringify(allowances.length ? { allowances } : {})]);
     // Whatever still lies ahead goes along; bookings keep the name of their day. All names change in one step, so that two places can swap theirs.
     const names = JSON.stringify(renamed);
     const map = `jsonb_to_recordset($2::jsonb) as r("from" text, "to" text)`;

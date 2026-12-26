@@ -590,7 +590,7 @@ const dict: Dict = {
   'Einsätze in dieser Zeit trägst du zusätzlich als Arbeit ein.': 'Bu sürede göreve çağrıldıysan, onu ayrıca iş olarak kaydet.',
   'Deine neue Arbeitszeit': 'Yeni çalışma saatlerin',
   'ab {date} gilt für dich eine neue Arbeitszeit:': '{date} tarihinden itibaren yeni çalışma saatlerin:',
-  'Urlaub im Jahr: {n} Arbeitstage, das sind gleich viele Wochen wie bisher.': 'Yıllık izin: {n} iş günü; bu, eskisiyle aynı sayıda haftadır.',
+  'Urlaub im Jahr ab {date}: {n} Arbeitstage, das sind gleich viele Wochen wie bisher.': '{date} tarihinden itibaren yıllık izin: {n} iş günü; bu, eskisiyle aynı sayıda haftadır.',
   'Dienst: {firm}': 'Vardiya: {firm}',
   'Neuen Link erstellen? Der bisherige gilt dann nicht mehr.': 'Yeni bağlantı oluşturulsun mu? Eskisi artık geçerli olmaz.',
   'Link sperren? Dein Kalender bekommt dann keine Schichten mehr.': 'Bağlantı kapatılsın mı? O zaman takvimine artık vardiya gelmez.',

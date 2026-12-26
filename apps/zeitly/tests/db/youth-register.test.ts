@@ -8,6 +8,7 @@ import * as pdfApi from '@/app/api/export/youth/route';
 import * as meExport from '@/app/api/me/export/route';
 import * as usersApi from '@/app/api/admin/users/route';
 import { DEFAULT_EMPLOYMENT } from '@/domain/types';
+import { contractVersion } from '@/lib/org';
 import { runHousekeeping } from '@/lib/maintenance';
 import { youthRegister } from '@/lib/youth-register';
 
@@ -277,10 +278,12 @@ describe('when the contract is changed', () => {
 
   it('a form opened before somebody entered the date of birth does not take it out', async () => {
     const employment = { ...DEFAULT_EMPLOYMENT, ...(await b.user(lena)).employment };
-    const send = (dates: object) => b.call(usersApi.PATCH, { body: { id: lena, dates, employment: { ...employment, birthDate: null } } });
-    expect((await send({ birthDate: null, startDate: '2026-09-01', endDate: null })).status).toBe(409);
+    const version = contractVersion(await b.user(lena));
+    const send = (v: string) => b.call(usersApi.PATCH, { body: { id: lena, version: v, employment: { ...employment, birthDate: null } } });
+    await b.db.query(`update zt_users set employment = employment || '{"startDate": "2026-09-02"}'::jsonb where id = $1`, [lena]);
+    expect((await send(version)).status).toBe(409);
     expect(await register()).toHaveLength(1);
-    expect((await send({ birthDate: '2010-05-10', startDate: '2026-09-01', endDate: null })).status).toBe(200);
+    expect((await send(contractVersion(await b.user(lena)))).status).toBe(200);
   });
 
   it('a change of anything else notes nothing', async () => {

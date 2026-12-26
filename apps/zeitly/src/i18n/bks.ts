@@ -590,7 +590,7 @@ const dict: Dict = {
   'Einsätze in dieser Zeit trägst du zusätzlich als Arbeit ein.': 'Intervencije u tom vremenu dodatno upisuješ kao rad.',
   'Deine neue Arbeitszeit': 'Tvoje novo radno vrijeme',
   'ab {date} gilt für dich eine neue Arbeitszeit:': 'od {date} za tebe vrijedi novo radno vrijeme:',
-  'Urlaub im Jahr: {n} Arbeitstage, das sind gleich viele Wochen wie bisher.': 'Godišnji odmor: {n} radnih dana godišnje, to je isti broj sedmica kao i do sada.',
+  'Urlaub im Jahr ab {date}: {n} Arbeitstage, das sind gleich viele Wochen wie bisher.': 'Godišnji odmor od {date}: {n} radnih dana godišnje, to je isti broj sedmica kao i do sada.',
   'Dienst: {firm}': 'Smjena: {firm}',
   'Neuen Link erstellen? Der bisherige gilt dann nicht mehr.': 'Napraviti novi link? Stari tada više ne važi.',
   'Link sperren? Dein Kalender bekommt dann keine Schichten mehr.': 'Blokirati link? Tvoj kalendar tada više ne dobija smjene.',

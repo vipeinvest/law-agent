@@ -590,7 +590,7 @@ const dict: Dict = {
   'Einsätze in dieser Zeit trägst du zusätzlich als Arbeit ein.': 'Intervențiile din acest timp le înregistrezi separat, ca muncă.',
   'Deine neue Arbeitszeit': 'Noul tău program de lucru',
   'ab {date} gilt für dich eine neue Arbeitszeit:': 'de la {date} ai un nou program de lucru:',
-  'Urlaub im Jahr: {n} Arbeitstage, das sind gleich viele Wochen wie bisher.': 'Concediu pe an: {n} zile lucrătoare, adică tot atâtea săptămâni ca până acum.',
+  'Urlaub im Jahr ab {date}: {n} Arbeitstage, das sind gleich viele Wochen wie bisher.': 'Concediu pe an începând cu {date}: {n} zile lucrătoare, adică tot atâtea săptămâni ca până acum.',
   'Dienst: {firm}': 'Tură: {firm}',
   'Neuen Link erstellen? Der bisherige gilt dann nicht mehr.': 'Creezi un link nou? Cel vechi nu va mai fi valabil.',
   'Link sperren? Dein Kalender bekommt dann keine Schichten mehr.': 'Blochezi linkul? Calendarul tău nu va mai primi ture.',

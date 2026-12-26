@@ -12,7 +12,7 @@ import { sumOfBudgets } from '@/domain/budget';
 import { dailyTargetMinutes } from '@/domain/workday';
 import { isYouth } from '@/domain/youth';
 import { contractOn, contractsBetween } from '@/domain/contract';
-import { orgRules, userEmployment, type UserRow } from '@/lib/org';
+import { contractVersion, orgRules, userEmployment, type UserRow } from '@/lib/org';
 import { addDays, eachDay, isoWeekday, isoWeekKey, toISODate, weekStart } from '@/domain/time';
 import { fmtDate, fmtDateTime } from '@/lib/format';
 import { PageHeader } from '@/components/ui';
@@ -100,7 +100,7 @@ export default async function RosterPage({ searchParams }: { searchParams: { w?:
           departmentsBudget={canSeeCost ? sumOfBudgets(allDepartments, plan.shifts.map((x) => plan.users.find((u) => u.id === x.user_id)?.department_id ?? null)) : null}
         />
       </PlacesProvider>
-      {canSeeCost && s.user.employment?.recordsTime === false && <JoinRoster id={s.user.id} employment={{ ...userEmployment(s.user, orgRules(s.org)), ...(orgRules(s.org).defaultByRoster ? { targetMode: 'plan' as const } : {}), recordsTime: true, trackingStart: today }} />}
+      {canSeeCost && s.user.employment?.recordsTime === false && <JoinRoster version={contractVersion(s.user)} id={s.user.id} employment={{ ...userEmployment(s.user, orgRules(s.org)), ...(orgRules(s.org).defaultByRoster ? { targetMode: 'plan' as const } : {}), recordsTime: true, trackingStart: today }} />}
       <PrintPlan
         company={s.org.name}
         title={`Dienstplan KW ${Number(isoWeekKey(monday).slice(-2))}, ${fmtDate(monday)} – ${fmtDate(addDays(monday, 6))}`}

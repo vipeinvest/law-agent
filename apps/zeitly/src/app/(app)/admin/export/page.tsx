@@ -182,7 +182,7 @@ export default async function ExportPage({ searchParams }: { searchParams: { m?:
           people={people.map((u) => ({ id: u.id, name: u.name }))}
           items={items}
           known={isAdmin(s.user) ? await knownPayItems(db, s.org.id) : []}
-          before={isAdmin(s.user) ? (await payItems(db, s, ...prevMonth(year, month))).length : 0}
+          before={isAdmin(s.user) ? (await payItems(db, s, ...prevMonth(year, month))).filter((i) => !i.allowance).length : 0}
           canEdit={isAdmin(s.user)}
           allowances={{
             rules: allowancesOf(s.org.settings),

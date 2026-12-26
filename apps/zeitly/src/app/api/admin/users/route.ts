@@ -1,12 +1,11 @@
 import { z } from 'zod';
-import { currentSince } from '@/domain/contract';
 import { getDb, type Db, type DbClient } from '@/db/client';
 import { apiSession, clientIp, hasRole } from '@/lib/auth';
 import { LANGS } from '@/i18n/core';
 import { ApiError, fail, handler, json, parseBody, unauthorized } from '@/lib/api';
 import { audit } from '@/lib/audit';
 import { assertDepartment, withDepartment } from '@/lib/departments';
-import type { UserRow } from '@/lib/org';
+import { contractVersion, type UserRow } from '@/lib/org';
 import { toISODate } from '@/domain/time';
 import { adultOn, isYouth } from '@/domain/youth';
 import { assertDayHours, employmentSchema } from '@/lib/employment-schema';
@@ -17,10 +16,10 @@ import { getTimer, getUser } from '@/lib/repo';
 import { endLogins } from '@/lib/access';
 import { cancelOnboarding } from '@/lib/repo-v2';
 import { assertRoom, trialOf, trialOver } from '@/lib/trial';
-import { inTx } from '@/lib/locks';
+import { inTx, lockUsers } from '@/lib/locks';
 import { removePeople } from '@/lib/remove-person';
 import { settleSwaps } from '@/lib/swap-end';
-import { isPastList, keepYouthRecord, sameDates } from '@/lib/youth-register';
+import { isPastList, keepYouthRecord } from '@/lib/youth-register';
 
 export const dynamic = 'force-dynamic';
 
@@ -128,7 +127,8 @@ export const POST = handler(async (req) => {
   return json({ user: rows[0] }, { status: 201 });
 });
 
-const patchSchema = personSchema.partial().extend({ id: z.string().uuid(), active: z.boolean().optional(), contractSince: z.string().nullable().optional(), dates: z.object({ birthDate: z.string().nullish(), startDate: z.string().nullish(), endDate: z.string().nullish() }).optional() });
+const contractChanged = () => new ApiError(409, 'Der Vertrag wurde inzwischen an anderer Stelle geändert. Bitte die Seite neu laden und die Änderung noch einmal eintragen.');
+const patchSchema = personSchema.partial().extend({ id: z.string().uuid(), active: z.boolean().optional(), /** The contract that the form was opened with. */ version: z.string().max(100).optional() });
 
 export const PATCH = handler(async (req) => {
   const s = await apiSession('admin', { afterTrial: 'open' });
@@ -150,8 +150,8 @@ export const PATCH = handler(async (req) => {
   if (b.managerId !== undefined && b.managerId !== before.manager_id) await assertManager(db, s.org.id, b.managerId, b.id);
   await assertDepartment(db, s.org.id, b.departmentId);
   if (b.employment?.recordsTime === false && before.employment?.recordsTime !== false) await assertRecordsClosed(db, s.org.id, b.id);
-  // sent by the form: the contract it was opened with; an old tab must not undo a change made since
-  if (b.employment && ((b.contractSince !== undefined && b.contractSince !== currentSince(before.employment ?? {})) || (b.dates && !sameDates(before.employment, b.dates)))) throw new ApiError(409, 'Der Vertrag wurde inzwischen an anderer Stelle geändert. Bitte die Seite neu laden und die Änderung noch einmal eintragen.');
+  // an old tab must not undo a change made since
+  if (b.employment && b.version !== undefined && b.version !== contractVersion(before)) throw contractChanged();
   if (b.employment) assertDayHours(b.employment, before.employment as z.infer<typeof employmentSchema> | null);
   // a form that knows nothing of earlier contracts does not remove them
   if (b.employment && !b.employment.earlier && before.employment?.earlier) b.employment.earlier = before.employment.earlier as z.infer<typeof employmentSchema>['earlier'];
@@ -177,6 +177,11 @@ export const PATCH = handler(async (req) => {
   if (!sets.length) return json({ user: before });
   sets.push('updated_at = now()');
   const { rows } = await withDepartment(() => inTx(db, async (c) => {
+    if (b.employment) {
+      await lockUsers(c, [b.id]);
+      const { rows: now } = await c.query<Pick<UserRow, 'employment'>>(`select employment from zt_users where id = $1 for update`, [b.id]);
+      if (contractVersion(now[0]) !== contractVersion(before)) throw contractChanged();
+    }
     const back = !!b.active && !before.active;
     if (back) await assertRoom(c, s.org, 1);
     const no = b.personnelNo === undefined ? before.personnel_no : b.personnelNo?.trim();
@@ -192,7 +197,7 @@ export const PATCH = handler(async (req) => {
   }
   await audit(db, { id: s.user.id, email: s.user.email, ip: clientIp() }, s.org.id, 'user.update', 'user', b.id, forLog(before), forLog(rows[0]));
   await settleSwaps(db, s.org);
-  return json({ user: rows[0] });
+  return json({ user: rows[0], version: contractVersion(rows[0]) });
 });
 
 /** Takes back accounts that were created by mistake; whoever has records is named and stays. */

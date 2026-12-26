@@ -1109,9 +1109,18 @@ test('allowances are counted from the records and entered with one tap', async (
   await form.getByLabel('An welchen Tagen').selectOption({ label: 'Montag bis Freitag, ohne Feiertage' });
   await form.getByLabel('Was gemeldet wird').selectOption({ label: 'Betrag je Tag' });
   await form.getByLabel('Euro je Tag').fill('12,50');
+  await expect(form.getByLabel('Gilt ab')).toHaveValue('2026-04');
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/zulage-regel.png` });
   await form.getByRole('button', { name: 'Speichern' }).click();
-  await expect(form.getByTestId('allowance-rules')).toContainText('je Tag am Ort „Außendienst“, nur Mo–Fr ohne Feiertage, 12,50 € je Tag');
+  await expect(form.getByTestId('allowance-rules')).toContainText('je Tag am Ort „Außendienst“, nur Mo–Fr ohne Feiertage, 12,50 € je Tag, ab April 2026');
+  // from the next month on another amount
+  await form.getByRole('button', { name: `Außendienst ${stamp} ändern` }).click();
+  await form.getByLabel('Euro je Tag').fill('15');
+  await form.getByLabel('Gilt ab').selectOption({ label: 'Mai 2026' });
+  await expect(form.getByText('Für die Monate davor bleibt es, wie es war.')).toBeVisible();
+  await form.getByRole('button', { name: 'Speichern' }).click();
+  await expect(form.getByTestId('allowance-rules')).toContainText('15,00 € je Tag, ab Mai 2026');
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/zulage-liste-regeln.png` });
   await form.getByRole('button', { name: 'Schließen' }).click();
   await expect(page.getByTestId('allowance-hint')).toContainText('noch nicht eingetragen');
   if (process.env.SHOT) await page.getByTestId('allowance-hint').scrollIntoViewIfNeeded();

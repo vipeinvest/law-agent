@@ -7,6 +7,7 @@ import * as users from '@/app/api/admin/users/route';
 import * as preview from '@/app/api/admin/users/preview/route';
 import { changeFrom, contractOn } from '@/domain/contract';
 import { DEFAULT_EMPLOYMENT, type Employment } from '@/domain/types';
+import { contractVersion } from '@/lib/org';
 import { evaluateOrgMonth } from '@/lib/export/common';
 import { buildJournalPdf } from '@/lib/export/journal-pdf';
 import { buildPayrollXlsx } from '@/lib/export/payroll-xlsx';
@@ -68,10 +69,15 @@ describe('a contract that changes on a day', () => {
 
   it('a form opened before the last change does not undo it', async () => {
     const u = await b.addUser('employee', 'Alma Altertab', changeFrom(full, part, '2026-11-01') as never);
-    const patch = (contractSince: string | null) => b.call(users.PATCH, { method: 'PATCH', body: { id: u, name: 'Alma Neu', employment: { ...full, earlier: [] }, contractSince } });
-    expect((await patch(null)).status).toBe(409);
+    const opened = contractVersion(await b.user(u));
+    const patch = (version: string, more: object = {}) => b.call(users.PATCH, { method: 'PATCH', body: { id: u, name: 'Alma Neu', employment: { ...full, earlier: [], ...more }, version } });
+    await b.db.query(`update zt_users set employment = employment || '{"telework": true}'::jsonb where id = $1`, [u]);
+    expect((await patch(opened)).status).toBe(409);
     expect((await b.user(u)).employment.earlier).toHaveLength(1);
-    expect((await patch('2026-11-01')).status).toBe(200);
+    const saved = await patch(contractVersion(await b.user(u)));
+    expect(saved.status).toBe(200);
+    // what comes back is good for the next change, and two forms cannot both begin from it
+    expect((await Promise.all([patch(saved.body.version, { hourlyCost: 20 }), patch(saved.body.version, { hourlyCost: 30 })])).map((r) => r.status).sort()).toEqual([200, 409]);
   });
 
   it('the preview counts with the day as well', async () => {

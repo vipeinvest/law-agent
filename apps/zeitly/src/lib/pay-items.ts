@@ -25,6 +25,8 @@ export interface PayItem {
   unit: PayUnit;
   /** Payroll has it: it stays, and is countered by another item if it was wrong. */
   reported: boolean;
+  /** Counted from the records: the allowance it came from. */
+  allowance: string | null;
 }
 
 /** Amounts are for admins and payroll; managers do not see them. */
@@ -42,10 +44,11 @@ interface Row {
   qty: string | number;
   unit: PayUnit;
   reported: boolean;
+  allowance: string | null;
 }
-const COLS = `i.id, i.user_id, u.personnel_no as pn, u.name, i.year, i.month, i.label, i.code, i.qty, i.unit, i.reported_at is not null as reported`;
+const COLS = `i.id, i.user_id, u.personnel_no as pn, u.name, i.year, i.month, i.label, i.code, i.qty, i.unit, i.reported_at is not null as reported, i.allowance`;
 const FROM = `zt_pay_items i join zt_users u on u.id = i.user_id`;
-const toItem = (r: Row): PayItem => ({ id: r.id, userId: r.user_id, pn: r.pn ?? '', name: r.name, year: r.year, month: r.month, label: r.label, code: r.code, qty: Number(r.qty), unit: r.unit, reported: r.reported });
+const toItem = (r: Row): PayItem => ({ id: r.id, userId: r.user_id, pn: r.pn ?? '', name: r.name, year: r.year, month: r.month, label: r.label, code: r.code, qty: Number(r.qty), unit: r.unit, reported: r.reported, allowance: r.allowance });
 
 export async function payItems(db: DbClient, s: Session, year: number, month: number, userIds?: string[]): Promise<PayItem[]> {
   if (!seesPayItems(s.user)) return [];
@@ -119,8 +122,8 @@ export const payItemSchema = z.object({
   unit: z.enum(Object.keys(PAY_UNITS) as [PayUnit, ...PayUnit[]]),
 });
 
-export const insertPayItem = (c: DbClient, s: Session, userId: string, year: number, month: number, i: Pick<PayItem, 'label' | 'code' | 'qty' | 'unit'> & { request?: string }) =>
-  c.query(`insert into zt_pay_items (org_id, user_id, year, month, label, code, qty, unit, created_by, request) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) on conflict (user_id, request) do nothing returning id`, [s.org.id, userId, year, month, i.label, i.code, Math.round(i.qty * 100) / 100, i.unit, s.user.id, i.request ?? null]);
+export const insertPayItem = (c: DbClient, s: Session, userId: string, year: number, month: number, i: Pick<PayItem, 'label' | 'code' | 'qty' | 'unit'> & { request?: string; allowance?: string | null }) =>
+  c.query(`insert into zt_pay_items (org_id, user_id, year, month, label, code, qty, unit, created_by, request, allowance) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) on conflict (user_id, request) do nothing returning id`, [s.org.id, userId, year, month, i.label, i.code, Math.round(i.qty * 100) / 100, i.unit, s.user.id, i.request ?? null, i.allowance ?? null]);
 
 /** Whatever is entered for several people out of what is there already: one after the other. */
 export const lockPayItems = (c: DbClient, orgId: string) => c.query(`select pg_advisory_xact_lock(hashtext($1))`, [`pay-items:${orgId}`]);
@@ -139,21 +142,22 @@ export async function addPayItems(db: Db, s: Session, actor: AuditActor, b: z.in
   return ids.length;
 }
 
-/** The items of the month before once more, without those that are there already and people who left. */
-export async function copyPayItems(db: Db, s: Session, actor: AuditActor, year: number, month: number): Promise<{ count: number; left: number }> {
+/** The items of the month before once more, without those that are there already and people who left. What was counted from the records is counted anew. */
+export async function copyPayItems(db: Db, s: Session, actor: AuditActor, year: number, month: number): Promise<{ count: number; left: number; counted: number }> {
   const people = new Set((await payableUsers(db, s, year, month)).map((u) => u.id));
   const [py, pm] = prevMonth(year, month);
   return inTx(db, async (c) => {
     await lockPayItems(c, s.org.id); // two clicks at once must not copy twice
     const key = (i: PayItem) => JSON.stringify([i.userId, i.label.toLowerCase(), i.code, i.unit]);
     const there = new Set((await payItems(c, s, year, month)).map(key));
-    const all = await payItems(c, s, py, pm);
+    const before = await payItems(c, s, py, pm);
+    const all = before.filter((i) => !i.allowance);
     const items = all.filter((i) => people.has(i.userId) && !there.has(key(i)));
     for (const i of items) {
       await insertPayItem(c, s, i.userId, year, month, i);
       await audit(c, actor, s.org.id, 'pay_item.create', 'user', i.userId, null, { year, month, label: i.label, code: i.code, qty: i.qty, unit: i.unit, copied: true });
     }
-    return { count: items.length, left: all.length - items.length };
+    return { count: items.length, left: all.length - items.length, counted: before.length - all.length };
   });
 }
 

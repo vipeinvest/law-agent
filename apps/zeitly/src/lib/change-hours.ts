@@ -39,16 +39,18 @@ export interface WeekGroup {
   byRoster: boolean;
   /** The company has other hours for the days of this week: what new people get. */
   usual: DayHours | null;
-  /** `why`: cannot be changed here. */
-  people: Array<{ id: string; name: string; vacation: number; why: string | null }>;
+  /** `why`: cannot be changed here; `alone`: but on their own page. */
+  people: Array<{ id: string; name: string; vacation: number; why: string | null; alone: boolean }>;
 }
 
 /** The first day that can be chosen: months before are closed or about to be. */
 export const firstDay = (today: ISODate): ISODate => `${today.slice(0, 7)}-01`;
 
-/** Why the hours of somebody have to be changed on their own page instead. */
+/** Contracts of owners are for owners. */
+const forOwners = (s: Session, u: UserRow) => u.role === 'owner' && s.user.role !== 'owner';
+/** Why the hours of somebody cannot be changed together with others. */
 function whyNot(s: Session, u: UserRow, emp: Employment, from: ISODate, closed: Set<string>): string | null {
-  if (u.role === 'owner' && s.user.role !== 'owner') return 'nur durch Inhaber:innen';
+  if (forOwners(s, u)) return 'nur durch Inhaber:innen';
   const later = replacedBy(emp, addDays(from, 1))[0];
   if (later) return `hat schon einen anderen Vertrag ab ${fmtDate(later)}`;
   return closed.has(u.id) ? 'Monat schon eingereicht oder freigegeben' : null;
@@ -83,7 +85,7 @@ export async function weekGroups(db: DbClient, s: Session, from: ISODate): Promi
         people: [],
       });
     }
-    groups.get(week)!.people.push({ id: u.id, name: u.name, vacation: now.vacationDaysPerYear, why: whyNot(s, u, emp, from, closed) });
+    groups.get(week)!.people.push({ id: u.id, name: u.name, vacation: now.vacationDaysPerYear, why: whyNot(s, u, emp, from, closed), alone: !forOwners(s, u) });
   }
   return [...groups.values()].sort((a, b) => b.people.length - a.people.length || b.weeklyMinutes - a.weeklyMinutes);
 }
@@ -106,7 +108,7 @@ export async function changeHours(db: Db, s: Session, actor: AuditActor, b: z.in
       const was = contractOn(emp, b.from);
       if (weekKey(was) !== b.week || u.role === 'payroll' || emp.recordsTime === false) throw new ApiError(409, `Der Vertrag von ${u.name} wurde inzwischen geändert. Bitte die Seite neu laden.`);
       const why = whyNot(s, u, emp, b.from, closed);
-      if (why) throw new ApiError(409, `${u.name}: ${why}. Bitte auf der Seite der Person ändern.`);
+      if (why) throw new ApiError(409, `${u.name}: ${why}.${forOwners(s, u) ? '' : ' Bitte auf der Seite der Person ändern.'}`);
       const now: Employment = { ...emp, weeklyMinutes: b.weeklyMinutes, workDays, dailyPattern: was.targetMode === 'plan' ? undefined : (b.dayHours ?? undefined), vacationDaysPerYear: vacationFor(was.vacationDaysPerYear, was.workDays.length, workDays.length) };
       assertDayHours(now);
       if (weekKey(now) === b.week) throw new ApiError(400, 'Die neue Arbeitszeit ist gleich wie die bisherige.');
@@ -117,6 +119,8 @@ export async function changeHours(db: Db, s: Session, actor: AuditActor, b: z.in
     }
     return out;
   });
+  // the vacation account goes by the contract of 1 January
+  const nextYear = b.from.endsWith('-01-01') ? b.from : `${Number(b.from.slice(0, 4)) + 1}-01-01`;
   const notTold: string[] = [];
   for (const { user, was, now } of b.tell ? people : []) {
     if (user.id === s.user.id) continue;
@@ -133,7 +137,7 @@ export async function changeHours(db: Db, s: Session, actor: AuditActor, b: z.in
             t('ab {date} gilt für dich eine neue Arbeitszeit:', { date: fmtDate(b.from, { weekday: true }, t) }),
             ...(now.targetMode === 'plan' ? [] : workDays.map((d) => `${t(WEEKDAYS_SHORT[d - 1])}  ${fmtH(now.dailyPattern?.[d] ?? now.weeklyMinutes / workDays.length)}`)),
             `${t('Wochenstunden')}: ${fmtH(now.weeklyMinutes)}`,
-            ...(now.vacationDaysPerYear !== was.vacationDaysPerYear ? [t('Urlaub im Jahr: {n} Arbeitstage, das sind gleich viele Wochen wie bisher.', { n: String(now.vacationDaysPerYear).replace('.', ',') })] : []),
+            ...(now.vacationDaysPerYear !== was.vacationDaysPerYear ? [t('Urlaub im Jahr ab {date}: {n} Arbeitstage, das sind gleich viele Wochen wie bisher.', { date: fmtDate(nextYear, {}, t), n: String(now.vacationDaysPerYear).replace('.', ',') })] : []),
           ].join('\n'),
           t('Wenn du Fragen dazu hast, melde dich bitte direkt bei {name}.', { name: s.user.name }),
         ].join('\n\n'),

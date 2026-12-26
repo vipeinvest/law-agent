@@ -158,8 +158,8 @@ export async function saveYouth(db: Db, org: OrgRow, actor: AuditActor, { userId
 }
 
 type Dates = { birthDate?: string | null; startDate?: string | null; endDate?: string | null } | null | undefined;
-/** Whether date of birth, first and last day are the same, also for a form that was opened earlier. */
-export const sameDates = (a: Dates, b: Dates): boolean => (['birthDate', 'startDate', 'endDate'] as const).every((k) => (a?.[k] || null) === (b?.[k] || null));
+/** Whether date of birth, first and last day are the same. */
+const sameDates = (a: Dates, b: Dates): boolean => (['birthDate', 'startDate', 'endDate'] as const).every((k) => (a?.[k] || null) === (b?.[k] || null));
 
 /**
  * After a change of the contract. The two years start anew for the details, so that a slip in a date does not delete

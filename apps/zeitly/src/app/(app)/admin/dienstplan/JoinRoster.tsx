@@ -6,7 +6,7 @@ import { Spinner } from '@/components/ui';
 import type { Employment } from '@/domain/types';
 
 /** For whoever runs the company and works shifts too: until now they record no time, so they are not in the roster. */
-export function JoinRoster({ id, employment }: { id: string; employment: Employment }) {
+export function JoinRoster({ id, employment, version }: { id: string; employment: Employment; version: string }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -14,7 +14,7 @@ export function JoinRoster({ id, employment }: { id: string; employment: Employm
     if (!confirm('Du stehst dann im Dienstplan und Fairhours führt für dich eigene Arbeitszeiten und ein Zeitkonto. Ausschalten kannst du das in deinen Stammdaten unter „Mitarbeiter“.')) return;
     setBusy(true);
     setError(null);
-    const res = await fetch('/api/admin/users', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id, employment }) }).catch(() => null);
+    const res = await fetch('/api/admin/users', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id, employment, version }) }).catch(() => null);
     setBusy(false);
     if (!res?.ok) return setError(res ? ((await res.json().catch(() => null))?.error ?? 'Nicht gespeichert.') : 'Keine Verbindung. Bitte nochmals versuchen.');
     router.refresh();

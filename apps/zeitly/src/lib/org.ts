@@ -1,7 +1,8 @@
 import 'server-only';
+import { createHash } from 'node:crypto';
 import type { Lang } from '@/i18n/core';
 import type { DbClient } from '@/db/client';
-import { DEFAULT_EMPLOYMENT, DEFAULT_RULES, type Employment, type OrgRules, type Role } from '@/domain/types';
+import { DEFAULT_EMPLOYMENT, DEFAULT_RULES, type Employment, type ISODate, type OrgRules, type Role } from '@/domain/types';
 
 export interface OrgTheme {
   primary: string; // hex
@@ -49,6 +50,8 @@ export interface UserRow {
   employment: Partial<Employment>;
   manager_id: string | null;
   department_id: string | null;
+  /** Earlier ones, each with the day from which it was over; kept by the database. */
+  department_history?: Array<{ id: string; until: ISODate }>;
   personnel_no: string | null;
   /** Voluntary; for whoever plans and leads, never shown to colleagues. */
   phone?: string | null;
@@ -63,6 +66,9 @@ export interface UserRow {
   created_at: string;
   deleted_at: string | null;
 }
+
+/** Changes with whatever is stored of the contract: a form that was opened before must not take it back. */
+export const contractVersion = (u: Pick<UserRow, 'employment'>): string => createHash('sha256').update(JSON.stringify(u.employment ?? {})).digest('hex').slice(0, 24);
 
 export function orgRules(org: Pick<OrgRow, 'settings' | 'time_zone'>): OrgRules {
   const s = org.settings || {};

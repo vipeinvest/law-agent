@@ -79,7 +79,7 @@ describe('hours of several people', () => {
     expect((await emp(anna)).workDays).toEqual([1, 2, 3, 4]);
     const [toBert, toAnna] = mail.getLastMails();
     expect(toAnna.to).toBe((await b.user(anna)).email);
-    expect(toAnna.text).toMatch(/gilt für dich eine neue Arbeitszeit:\nMo {2}9:38 h\nDi {2}9:38 h\nMi {2}9:38 h\nDo {2}9:38 h\nWochenstunden: 38:30 h\nUrlaub im Jahr: 20 Arbeitstage/);
+    expect(toAnna.text).toMatch(/gilt für dich eine neue Arbeitszeit:\nMo {2}9:38 h\nDi {2}9:38 h\nMi {2}9:38 h\nDo {2}9:38 h\nWochenstunden: 38:30 h\nUrlaub im Jahr ab 1\.1\.20\d\d: 20 Arbeitstage/);
     expect(toBert.subject).toMatch(/^Your new working hours – /);
     expect(toBert.text).toContain('Deutsch:');
     expect([vacationFor(25, 5, 3), vacationFor(25, 5, 5), vacationFor(26, 5, 4), vacationFor(20, 4, 5)]).toEqual([15, 25, 21, 25]);

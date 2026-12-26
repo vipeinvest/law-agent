@@ -19,6 +19,10 @@ export function ChangeHours({ groups, from, min, max, today }: { groups: WeekGro
   const [week, setWeek] = useState(groups[0].week);
   const [day, setDay] = useState(from);
   const [done, setDone] = useState<{ text: string; notTold: string[] } | null>(null);
+  /** Kept here: people who can no longer be changed make the form begin anew. */
+  const [error, setError] = useState<string | null>(null);
+  const [round, setRound] = useState(0);
+  const inRange = day >= min && day <= max;
   const group = groups.find((g) => g.week === week) ?? groups[0];
 
   return (
@@ -31,7 +35,7 @@ export function ChangeHours({ groups, from, min, max, today }: { groups: WeekGro
       )}
       <Card>
         <div className="space-y-4">
-          <Field label="Die neue Arbeitszeit gilt ab" htmlFor="h-from" hint={day && day < today ? 'Der Tag liegt in der Vergangenheit: Das Soll ändert sich auch für die Tage seither.' : undefined}>
+          <Field label="Die neue Arbeitszeit gilt ab" htmlFor="h-from" hint={!inRange ? `Möglich ist ein Tag von ${fmtDate(min)} bis ${fmtDate(max)}.` : day < today ? 'Der Tag liegt in der Vergangenheit: Das Soll ändert sich auch für die Tage seither.' : undefined}>
             <input
               id="h-from"
               type="date"
@@ -41,6 +45,7 @@ export function ChangeHours({ groups, from, min, max, today }: { groups: WeekGro
               value={day}
               onChange={(e) => {
                 setDay(e.target.value);
+                setError(null);
                 // who can be changed depends on the day
                 if (e.target.value >= min && e.target.value <= max) router.replace(`/admin/mitarbeiter/arbeitszeit?ab=${e.target.value}`, { scroll: false });
               }}
@@ -51,7 +56,7 @@ export function ChangeHours({ groups, from, min, max, today }: { groups: WeekGro
             <div className="rounded-lg border border-line divide-y divide-line">
               {groups.map((g) => (
                 <label key={g.week} className="flex items-start gap-3 px-3 py-2.5 text-sm">
-                  <input type="radio" name="week" className="mt-1" checked={g.week === group.week} onChange={() => setWeek(g.week)} />
+                  <input type="radio" name="week" className="mt-1" checked={g.week === group.week} onChange={() => { setWeek(g.week); setError(null); }} />
                   <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{g.text}</span>
                   <span className="text-muted shrink-0">{persons(g.people.length)}</span>
                 </label>
@@ -61,13 +66,16 @@ export function ChangeHours({ groups, from, min, max, today }: { groups: WeekGro
         </div>
       </Card>
       <NewHours
-        // another group or day begins anew, with those who can be changed then
-        key={`${from} ${group.week} ${can(group).join()}`}
+        // another group begins anew, with those who can be changed
+        key={`${group.week} ${round}`}
         group={group}
         from={from}
-        waiting={day !== from}
+        waiting={day !== from || !inRange}
+        error={error}
+        setError={setError}
         onDone={(text, notTold) => {
           setDone({ text, notTold });
+          setRound(round + 1);
           router.refresh();
           window.scrollTo({ top: 0 });
         }}
@@ -76,15 +84,15 @@ export function ChangeHours({ groups, from, min, max, today }: { groups: WeekGro
   );
 }
 
-function NewHours({ group, from, waiting, onDone }: { group: WeekGroup; from: string; waiting: boolean; onDone: (text: string, notTold: string[]) => void }) {
+function NewHours({ group, from, waiting, error, setError, onDone }: { group: WeekGroup; from: string; waiting: boolean; error: string | null; setError: (text: string | null) => void; onDone: (text: string, notTold: string[]) => void }) {
   const router = useRouter();
   const [weekly, setWeekly] = useState(formatHoursInput(group.weeklyMinutes));
   const [workDays, setWorkDays] = useState(group.workDays);
   const [days, setDays] = useState<DayTexts | null>(dayTexts(group.usual ?? group.dayHours));
-  const [chosen, setChosen] = useState(new Set(can(group)));
+  /** Everybody who can be changed on that day but these. */
+  const [without, setWithout] = useState<Set<string>>(new Set());
   const [tell, setTell] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
 
   const weeklyMinutes = parseHours(weekly);
   const next = weeklyMinutes === null ? null : { weeklyMinutes, workDays, dailyPattern: !group.byRoster && days ? readDays(workDays, days).hours : undefined, gleitzeit: false, allIn: false, ...(group.byRoster && { targetMode: 'plan' as const }) };
@@ -92,6 +100,7 @@ function NewHours({ group, from, waiting, onDone }: { group: WeekGroup; from: st
   const vacation = (n: number) => vacationFor(n, group.workDays.length, workDays.length);
   const show = (n: number) => String(n).replace('.', ',');
   const all = can(group);
+  const chosen = all.filter((id) => !without.has(id));
 
   function refuse(id: string, message: string) {
     setError(message);
@@ -105,10 +114,10 @@ function NewHours({ group, from, waiting, onDone }: { group: WeekGroup; from: st
     const wrong = group.byRoster ? null : dayHoursProblem('h-days', workDays, weeklyMinutes, days);
     if (wrong) return refuse(wrong.field, wrong.text);
     if (text === group.text) return refuse('h-week', 'Die Arbeitszeit ist gleich wie bisher. Bitte Stunden oder Tage ändern.');
-    if (!chosen.size) return setError('Bitte mindestens eine Person auswählen.');
+    if (!chosen.length) return setError('Bitte mindestens eine Person auswählen.');
     setBusy(true);
     setError(null);
-    const r = await fetch('/api/admin/hours', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ from, week: group.week, ids: [...chosen], weeklyMinutes, workDays, dayHours: next?.dailyPattern ?? null, tell }) }).catch(() => null);
+    const r = await fetch('/api/admin/hours', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ from, week: group.week, ids: chosen, weeklyMinutes, workDays, dayHours: next?.dailyPattern ?? null, tell }) }).catch(() => null);
     const d = await r?.json().catch(() => null);
     setBusy(false);
     if (!r?.ok) {
@@ -149,7 +158,7 @@ function NewHours({ group, from, waiting, onDone }: { group: WeekGroup; from: st
             <div className="rounded-lg border border-line divide-y divide-line max-h-72 overflow-y-auto" data-testid="hours-people">
               {all.length > 1 && (
                 <label className="flex items-center gap-3 px-3 py-2.5 text-sm font-medium">
-                  <input type="checkbox" checked={chosen.size === all.length} onChange={(e) => setChosen(new Set(e.target.checked ? all : []))} /> Alle
+                  <input type="checkbox" checked={chosen.length === all.length} onChange={(e) => setWithout(new Set(e.target.checked ? [] : all))} /> Alle
                 </label>
               )}
               {group.people.map((p) => (
@@ -158,22 +167,27 @@ function NewHours({ group, from, waiting, onDone }: { group: WeekGroup; from: st
                     type="checkbox"
                     className="mt-1"
                     disabled={!!p.why}
-                    checked={chosen.has(p.id)}
+                    checked={chosen.includes(p.id)}
                     onChange={(e) => {
-                      const now = new Set(chosen);
-                      if (e.target.checked) now.add(p.id);
-                      else now.delete(p.id);
-                      setChosen(now);
+                      const now = new Set(without);
+                      if (e.target.checked) now.delete(p.id);
+                      else now.add(p.id);
+                      setWithout(now);
                     }}
                   />
                   <span className="min-w-0 [overflow-wrap:anywhere]">
                     {p.name}
                     {p.why && (
                       <span className="block text-xs text-muted">
-                        {p.why},{' '}
-                        <Link href={`/admin/mitarbeiter/${p.id}`} className="underline">
-                          einzeln ändern
-                        </Link>
+                        {p.why}
+                        {p.alone && (
+                          <>
+                            ,{' '}
+                            <Link href={`/admin/mitarbeiter/${p.id}?tab=stammdaten`} className="underline">
+                              einzeln ändern
+                            </Link>
+                          </>
+                        )}
                       </span>
                     )}
                     {!p.why && workDays.length > 0 && vacation(p.vacation) !== p.vacation && (
@@ -201,8 +215,8 @@ function NewHours({ group, from, waiting, onDone }: { group: WeekGroup; from: st
               {error}
             </p>
           )}
-          <button className="btn-primary w-full sm:w-auto" disabled={busy || waiting || !chosen.size}>
-            {busy ? <Spinner /> : `Für ${persons(chosen.size)} ändern`}
+          <button className="btn-primary w-full sm:w-auto" disabled={busy || waiting || !chosen.length}>
+            {busy ? <Spinner /> : `Für ${persons(chosen.length)} ändern`}
           </button>
         </div>
       </Card>

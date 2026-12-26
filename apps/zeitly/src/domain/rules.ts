@@ -175,7 +175,8 @@ const DUTY_MINUTES = 25 * 60;
 /**
  * Which work was a call-out: it began while the person was on call, or right when a part of it ended that goes on after
  * the work. On-call days one after the other are one stretch. On a day with a shift in the roster and no work outside
- * the on-call time, the longest bookings are that shift.
+ * the on-call time, the longest bookings are that shift. Work that goes on longer after the end of the on-call time than
+ * it lasted in it is the regular day that began early.
  */
 function callOuts(entries: TimeEntry[], planned: Record<ISODate, number> | undefined): (e: TimeEntry) => boolean {
   const timed = entries.filter((e) => e.startAt && e.endAt).sort((a, b) => a.startAt!.localeCompare(b.startAt!));
@@ -189,7 +190,7 @@ function callOuts(entries: TimeEntry[], planned: Record<ISODate, number> | undef
     else if (last && from <= reach && minutesBetween(last.since, to) <= DUTY_MINUTES) last.to = to;
     else stretches.push({ since: from, from, to });
   }
-  const out = new Set(work.filter((e) => stretches.some((x) => x.from <= e.startAt! && e.startAt! < x.to)));
+  const out = new Set(work.filter((e) => stretches.some((x) => x.from <= e.startAt! && e.startAt! < x.to && (e.endAt! <= x.to || minutesBetween(x.to, e.endAt!) <= minutesBetween(e.startAt!, x.to)))));
   const outside = new Set(work.filter((e) => !out.has(e)).map((e) => e.date));
   const left = new Map<ISODate, number>();
   const length = (e: TimeEntry) => minutesBetween(e.startAt!, e.endAt!);

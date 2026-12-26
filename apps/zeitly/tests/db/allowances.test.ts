@@ -5,14 +5,17 @@ import { createBench, nextHeadersMock, type Bench } from '../helpers/app';
 vi.mock('next/headers', () => nextHeadersMock());
 
 import * as api from '@/app/api/admin/pay-items/route';
+import * as departments from '@/app/api/admin/departments/route';
+import * as users from '@/app/api/admin/users/route';
 import type { Allowance } from '@/domain/allowances';
-import { suggestions } from '@/lib/allowances';
+import { departmentOn, suggestions } from '@/lib/allowances';
 import { payrollMonth } from '@/lib/export/common';
 import { payItems } from '@/lib/pay-items';
+import { savePlaces } from '@/lib/places';
 
 let b: Bench;
 let boss: string, nina: string, lena: string, anna: string, bert: string, dep: string;
-const FIELD: Allowance = { id: '11111111-1111-4111-8111-111111111111', label: 'Außendienst', code: '4200', kind: 'place', place: 'field', minMinutes: 0, days: 'all', unit: 'eur', amount: 12.5, departmentId: null };
+const FIELD: Allowance = { id: '11111111-1111-4111-8111-111111111111', from: '2026-01', label: 'Außendienst', code: '4200', kind: 'place', place: 'field', minMinutes: 0, days: 'all', unit: 'eur', amount: 12.5, departmentId: null };
 const WORK: Allowance = { ...FIELD, id: '22222222-2222-4222-8222-222222222222', label: 'Essensgeld', code: '', kind: 'work', place: null, unit: 'st', amount: null };
 
 beforeAll(async () => {
@@ -28,24 +31,26 @@ beforeAll(async () => {
 afterAll(() => b.close());
 beforeEach(async () => {
   for (const t of ['zt_pay_items', 'zt_time_entries', 'zt_periods', 'zt_audit_log']) await b.db.query(`delete from ${t}`);
-  await b.db.query(`update zt_orgs set settings = settings - 'allowances' where id = $1`, [b.orgId]);
+  await b.db.query(`update zt_orgs set settings = settings - 'allowances' - 'places' where id = $1`, [b.orgId]);
+  await b.db.query(`update zt_users set department_id = case when id = $1 then $2::uuid end`, [bert, dep]);
+  await b.db.query(`update zt_users set department_since = null, department_history = '[]'::jsonb, created_at = '2026-01-01'`);
   await b.as(boss);
   for (const d of ['02', '03', '04']) await b.db.query(`update zt_time_entries set location = 'field' where id = $1`, [await b.entry(anna, `2026-03-${d}`, '08:00', '13:00')]);
   await b.entry(bert, '2026-03-02', '08:00', '13:00');
 });
 
 const save = (rules: Allowance[], known: Allowance[] = []) => b.call(api.PATCH, { method: 'PATCH', body: { known, rules } });
-const open = async (who = boss) => {
+const open = async (month = 3, who = boss) => {
   const s = await b.session(who);
-  return suggestions(s.org, await payrollMonth(b.db, s, 2026, 3), await payItems(b.db, s, 2026, 3));
+  return suggestions(s.org, await payrollMonth(b.db, s, 2026, month), await payItems(b.db, s, 2026, month));
 };
-const brief = async () => (await open()).map((x) => `${x.name} ${x.label} ${x.qty} ${x.unit}, ${x.days} da ${x.there}`);
+const brief = async (month = 3) => (await open(month)).map((x) => `${x.name} ${x.label} ${x.qty} ${x.unit}, ${x.days} da ${x.there}`);
 const take = async (list?: Array<{ rule: string; userId: string; qty: number }>) => b.call(api.POST, { body: { action: 'take', year: 2026, month: 3, picks: (list ?? (await open())).map(({ rule, userId, qty }) => ({ rule, userId, qty })) } });
 const items = async () => (await payItems(b.db, await b.session(boss), 2026, 3)).map((i) => `${i.name} ${i.code} ${i.label} ${i.qty} ${i.unit}`).sort();
 
 it('counts for everybody, is entered once, and later says only the difference', async () => {
   expect((await save([FIELD, WORK])).status).toBe(200);
-  expect(await brief()).toEqual(['Anna Arm Außendienst 37.5 eur, 3 da 0', 'Anna Arm Essensgeld 3 st, 3 da 0', 'Bert Bein Essensgeld 1 st, 1 da 0']);
+  expect(await brief()).toEqual(['Anna Arm Außendienst 37.5 eur, 3 da null', 'Anna Arm Essensgeld 3 st, 3 da null', 'Bert Bein Essensgeld 1 st, 1 da null']);
   const list = await open();
   expect((await take(list)).body).toEqual({ count: 3 });
   expect(await items()).toEqual(['Anna Arm  Essensgeld 3 st', 'Anna Arm 4200 Außendienst 37.5 eur', 'Bert Bein  Essensgeld 1 st']);
@@ -55,7 +60,7 @@ it('counts for everybody, is entered once, and later says only the difference', 
   // corrected afterwards: one day at the office, and one more for the other
   await b.db.query(`update zt_time_entries set location = 'office' where user_id = $1 and date = '2026-03-04'`, [anna]);
   await b.entry(bert, '2026-03-05', '08:00', '13:00');
-  expect(await brief()).toEqual(['Anna Arm Außendienst -12.5 eur, 2 da 37.5', 'Bert Bein Essensgeld 1 st, 2 da 1']);
+  expect(await brief()).toEqual(['Anna Arm Außendienst -12.5 eur, 2 da 37,50 €', 'Bert Bein Essensgeld 1 st, 2 da 1 Stück']);
   await take();
   expect(await open()).toEqual([]);
   const { rows } = await b.db.query<{ after: Record<string, unknown> }>(`select after from zt_audit_log where action = 'pay_item.create' and after->>'qty' = '37.5'`);
@@ -102,4 +107,94 @@ it('admins set the rules, one after the other, and nobody else', async () => {
   expect(await open()).toEqual([]);
   const { rows } = await b.db.query(`select 1 from zt_audit_log where action = 'org.allowances'`);
   expect(rows).toHaveLength(3);
+});
+
+const approve = (id: string, month = 3) => b.db.query(`insert into zt_periods (org_id, user_id, year, month, status) values ($1,$2,2026,$3,'exported')`, [b.orgId, id, month]);
+const type = (qty: number, label = 'Außendienst') => b.call(api.POST, { body: { action: 'add', year: 2026, month: 3, userIds: [anna], label, code: '', qty, unit: 'eur' } });
+
+it('with another name, unit or amount it is not counted twice, and earlier months keep theirs', async () => {
+  await save([FIELD]);
+  await approve(anna);
+  expect((await open())[0].sure).toBe(true);
+  await take();
+  const renamed = { ...FIELD, label: 'Außendienstzulage' };
+  await save([renamed], [FIELD]);
+  expect(await open()).toEqual([]);
+  const inDays = { ...renamed, unit: 'd' as const, amount: null };
+  await save([inDays], [renamed]);
+  expect((await open()).map((x) => [x.qty, x.there, x.sure])).toEqual([[3, '37,50 €', false]]);
+  await b.db.query(`update zt_time_entries set date = date + 30 where user_id = $1 and date > '2026-03-02'`, [anna]);
+  await b.db.query(`delete from zt_pay_items`);
+  await b.db.query(`delete from zt_periods`);
+  const dearer = { ...FIELD, from: '2026-04', amount: 15 };
+  expect((await save([FIELD, dearer], [inDays])).status).toBe(200);
+  expect([await brief(3), await brief(4)]).toEqual([['Anna Arm Außendienst 12.5 eur, 1 da null'], ['Anna Arm Außendienst 30 eur, 2 da null']]);
+});
+
+it('what was typed by hand stays as it was meant', async () => {
+  await save([FIELD]);
+  await type(37.5);
+  expect(await open()).toEqual([]);
+  await b.entry(anna, '2026-03-05', '08:00', '13:00').then((id) => b.db.query(`update zt_time_entries set location = 'field' where id = $1`, [id]));
+  await take();
+  expect(await items()).toEqual(['Anna Arm  Außendienst 37.5 eur', 'Anna Arm 4200 Außendienst 12.5 eur']);
+  await b.db.query(`delete from zt_pay_items`);
+  await take();
+  await type(-12.5); // one day is not due
+  expect(await open()).toEqual([]);
+  await type(20); // and something extra
+  expect(await open()).toEqual([]);
+});
+
+it('copying the month before leaves out what is counted', async () => {
+  await save([FIELD]);
+  await take();
+  await type(100, 'Fixum');
+  expect((await b.call(api.POST, { body: { action: 'copy', year: 2026, month: 4 } })).body).toEqual({ count: 1, left: 0, counted: 1 });
+  expect((await payItems(b.db, await b.session(boss), 2026, 4)).map((i) => i.label)).toEqual(['Fixum']);
+});
+
+it('follows the days on which people were in the department', async () => {
+  await b.as(boss);
+  const move = async (id: string, departmentId: string | null) => expect((await b.call(users.PATCH, { method: 'PATCH', body: { id, departmentId } })).status).toBe(200);
+  const on = async (id: string, date: string) => departmentOn(await b.user(id), date);
+  await save([{ ...WORK, departmentId: dep }]);
+  await approve(bert);
+  const other = (await b.db.query<{ id: string }>(`insert into zt_departments (org_id, name) values ($1, 'Büro') returning id`, [b.orgId])).rows[0].id;
+  // whoever had none before was probably just not assigned yet
+  await move(anna, other);
+  expect(await on(anna, '2026-03-02')).toBe(other);
+  await b.db.query(`update zt_users set department_since = '2026-02-01' where id = $1`, [anna]);
+  await move(anna, dep);
+  await move(bert, null);
+  expect([await on(anna, '2026-03-02'), await on(anna, '2999-01-01'), await on(bert, '2026-03-02'), await on(bert, '2999-01-01')]).toEqual([other, dep, dep, null]);
+  expect((await open()).map((x) => [x.name, x.qty, !!x.moved, x.sure])).toEqual([['Bert Bein', 1, true, false]]);
+  // a slip on the same day leaves nothing behind
+  await move(anna, null);
+  expect((await b.user(anna)).department_history).toHaveLength(1);
+});
+
+it('a department with an allowance is not deleted without a word, and one that is gone blocks nothing', async () => {
+  await b.as(boss);
+  const rule = { ...WORK, departmentId: dep };
+  await save([rule]);
+  const remove = () => b.call(departments.DELETE, { method: 'DELETE', body: { id: dep } });
+  const r = await remove();
+  expect([r.status, r.body.error]).toEqual([409, expect.stringContaining('„Essensgeld“')]);
+  const later = { ...WORK, from: '2026-04' };
+  await save([rule, later], [rule]);
+  expect((await remove()).status).toBeLessThan(300);
+  expect((await save([rule, later, FIELD], [rule, later])).status).toBe(200);
+  dep = (await b.db.query<{ id: string }>(`insert into zt_departments (org_id, name) values ($1, 'Montage') returning id`, [b.orgId])).rows[0].id;
+});
+
+it('goes along when its place gets another name', async () => {
+  const s = await b.session(boss);
+  const actor = { id: boss, email: null, ip: null };
+  const places = (list: string[], known: string[], renamed: Array<{ from: string; to: string }> = []) => savePlaces(b.db, s, actor, { list, known, renamed, standard: 'office' } as never);
+  const known = ['office', 'remote', 'field'];
+  await places(['office', 'site:Werk Nord'], known);
+  await save([{ ...FIELD, place: 'site:Werk Nord' }]);
+  await places(['office', 'site:Halle 1'], ['office', 'site:Werk Nord'], [{ from: 'site:Werk Nord', to: 'site:Halle 1' }]);
+  expect((await b.org()).settings).toMatchObject({ allowances: [{ place: 'site:Halle 1' }] });
 });

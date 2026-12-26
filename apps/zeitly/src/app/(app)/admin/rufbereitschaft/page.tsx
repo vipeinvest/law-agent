@@ -28,6 +28,7 @@ export default async function OncallPage() {
             <p className="tabular-nums">{b.text}</p>
             {b.missing.length > 0 && <Badge tone="red" className="mt-1">{b.missing.length === b.days.length ? 'nicht da' : `nicht da: ${b.missing.map((d) => fmtDate(d, { weekday: true, year: false })).join(', ')}`}</Badge>}
             {b.past > 0 && <p className="text-muted">{b.booked === b.past ? 'eingetragen' : `${b.booked} von ${b.past} ${b.past === 1 ? 'Tag' : 'Tagen'} eingetragen`}</p>}
+            {b.closed > 0 && <p className="text-muted">{b.closed === 1 ? 'Ein Tag fehlt, sein Monat ist' : `${b.closed} Tage fehlen, ihr Monat ist`} aber schon abgeschlossen.</p>}
             {b.due.length > 0 && <BookFor userId={b.userId} name={b.name} dates={b.due} />}
           </div>
           <ChangeDuty block={b} people={choice} />

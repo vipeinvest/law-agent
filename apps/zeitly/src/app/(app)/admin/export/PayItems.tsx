@@ -25,17 +25,18 @@ interface Props {
   allowances: Pick<AllowanceProps, 'rules' | 'suggestions' | 'places' | 'departments'>;
 }
 
-async function call(method: 'POST' | 'DELETE', body: object): Promise<{ count?: number; left?: number; error?: string }> {
+async function call(method: 'POST' | 'DELETE', body: object): Promise<{ count?: number; left?: number; counted?: number; error?: string }> {
   const r = await fetch('/api/admin/pay-items', { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null);
   const d = await r?.json().catch(() => null);
   return r?.ok && d ? d : { error: d?.error || 'Keine Verbindung.' };
 }
 
-const copied = (n: number, left: number) =>
+const copied = (n: number, left: number, counted: number) =>
   [
     n ? `${n} ${n === 1 ? 'Eintrag' : 'Einträge'} vom Vormonat übernommen. Bitte prüfen, ob alles noch stimmt.` : 'Nichts übernommen.',
     left ? `${left} ${left === 1 ? 'wurde' : 'wurden'} ausgelassen: Es gibt für die Person schon einen gleichnamigen Eintrag, oder sie hat in diesem Monat keinen Vertrag.` : '',
-  ].join(' ').trim();
+    counted ? 'Was aus den Zeiten berechnet war, wird für diesen Monat neu gezählt.' : '',
+  ].filter(Boolean).join(' ');
 
 /** What payroll gets besides hours and days: bonuses, allowances, kilometres, deductions. */
 export function PayItems({ year, month, people, items, known, before, canEdit, allowances }: Props) {
@@ -46,12 +47,12 @@ export function PayItems({ year, month, people, items, known, before, canEdit, a
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const persons = [...new Map(items.map((i) => [i.userId, i.name]))];
 
-  async function run(key: string, method: 'POST' | 'DELETE', body: object, done: (count: number, left: number) => string) {
+  async function run(key: string, method: 'POST' | 'DELETE', body: object, done: (count: number, left: number, counted: number) => string) {
     setBusy(key);
     setMessage(null);
     const d = await call(method, body);
     setBusy(null);
-    setMessage(d.error ? { ok: false, text: d.error } : { ok: true, text: done(d.count ?? 0, d.left ?? 0) });
+    setMessage(d.error ? { ok: false, text: d.error } : { ok: true, text: done(d.count ?? 0, d.left ?? 0, d.counted ?? 0) });
     router.refresh();
   }
 
@@ -122,7 +123,7 @@ export function PayItems({ year, month, people, items, known, before, canEdit, a
           </button>
         </div>
       )}
-      {ruling && <AllowanceRules {...allowances} onClose={() => setRuling(false)} />}
+      {ruling && <AllowanceRules {...{ year, month }} {...allowances} onClose={() => setRuling(false)} />}
       {adding && (
         <PayItemSheet
           {...{ year, month, people, known }}

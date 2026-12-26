@@ -40,10 +40,11 @@ const asText = (o: object) => JSON.stringify(Object.entries(o).filter(([, x]) =>
 /** Only what is different now: a form that was open for long must not take back what somebody else changed meanwhile. */
 const changedOnly = <T extends object>(now: T, was: T): Partial<T> => Object.fromEntries(Object.entries(now).filter(([k, x]) => x !== was[k as keyof T])) as Partial<T>;
 
-export function EmployeeForm({ initial, managers, departments, isOwner, selfId, usual, questionnaire = true, settlesOvertime = false, paysHolidays = false }: { initial: EmployeeFormValue; managers: Array<{ id: string; name: string }>; departments: Array<{ id: string; name: string }>; isOwner: boolean; selfId: string; /** the usual week of the company, for new people */ usual?: { weeklyMinutes: number; workDays: number[]; dayHours?: DayHours | null }; /** personnel questionnaire available */ questionnaire?: boolean; /** the company settles overtime every month */ settlesOvertime?: boolean; /** and pays work on public holidays */ paysHolidays?: boolean }) {
+export function EmployeeForm({ initial, version: opened, managers, departments, isOwner, selfId, usual, questionnaire = true, settlesOvertime = false, paysHolidays = false }: { initial: EmployeeFormValue; /** of the contract, see contractVersion */ version?: string; managers: Array<{ id: string; name: string }>; departments: Array<{ id: string; name: string }>; isOwner: boolean; selfId: string; /** the usual week of the company, for new people */ usual?: { weeklyMinutes: number; workDays: number[]; dayHours?: DayHours | null }; /** personnel questionnaire available */ questionnaire?: boolean; /** the company settles overtime every month */ settlesOvertime?: boolean; /** and pays work on public holidays */ paysHolidays?: boolean }) {
   const router = useRouter();
   const [v, setV] = useState(initial);
   const [saved, setSaved] = useState(initial.employment);
+  const [version, setVersion] = useState(opened);
   const [savedPerson, setSavedPerson] = useState({ ...personOf(initial), active: initial.active });
   const [sendInvite, setSendInvite] = useState(true);
   const [sendOnboarding, setSendOnboarding] = useState(questionnaire);
@@ -136,7 +137,7 @@ export function EmployeeForm({ initial, managers, departments, isOwner, selfId, 
     const person = { ...personOf({ ...v, phone }), active: v.active };
     const { active: _active, ...added } = person;
     const body = v.id
-      ? { id: v.id, ...changedOnly(person, savedPerson), ...(newContract && { employment, contractSince: currentSince(saved), dates: { birthDate: saved.birthDate || null, startDate: saved.startDate || null, endDate: saved.endDate || null } }) }
+      ? { id: v.id, ...changedOnly(person, savedPerson), ...(newContract && { employment, version }) }
       : { ...added, employment, sendInvite, sendOnboarding };
     const res = await fetch('/api/admin/users', { method: v.id ? 'PATCH' : 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null);
     if (!res) {
@@ -153,6 +154,8 @@ export function EmployeeForm({ initial, managers, departments, isOwner, selfId, 
     contract = { ...contract, openingBalanceMinutes, birthDate };
     setV({ ...v, phone, employment: contract });
     setSaved(contract);
+    // whatever else was sent leaves the contract as it was opened, also if somebody has changed it since
+    if (newContract) setVersion(d.version);
     setSavedPerson(person);
     setValid({ mode: null, date: '' });
     setMsg({ ok: true, text: v.id ? 'Gespeichert.' : 'Angelegt' + (sendInvite && v.email.trim() ? ' und Einladung gesendet.' : '.') + (dropped ? ' Das Geburtsdatum nicht: Es wird nur für Personen gebraucht, die unter 18 im Betrieb sind oder waren.' : '') });

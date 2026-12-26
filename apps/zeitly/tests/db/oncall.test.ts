@@ -226,6 +226,11 @@ describe('afterwards', () => {
     expect((await mine(anna))[0].state).toBe('closed');
     expect((await b.call(own.POST, { body: { dates: [BEFORE] } })).status).toBe(409);
     expect((await b.db.query(`select 1 from zt_time_entries`)).rows).toEqual([]);
+    // nor is it offered to the manager, who hears why
+    await b.db.query(`update zt_periods set status = 'approved'`);
+    await b.as(nina);
+    const [block] = (await dutyPlan(b.db, (await getSession())!, BEFORE, addDays(BEFORE, 6))).blocks;
+    expect([block.closed > 0, block.due.some((d) => d.slice(0, 7) === BEFORE.slice(0, 7))]).toEqual([true, false]);
   });
 });
 

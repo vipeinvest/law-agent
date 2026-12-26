@@ -120,6 +120,11 @@ describe('split shifts and on-call time', () => {
     // between two duties, but no call-out: the shift itself
     expect(rest([['2026-11-02', '16:30-08:00', true], ['2026-11-03', '16:30-08:00', true], ['2026-11-03', '22:00-23:00']])).toEqual(['2026-11-04 warn']);
   });
+  it('the regular day that begins before the on-call time is over is no call-out', () => {
+    const rest = (called: string[]) => month([shift('2026-11-03', '13:00-21:00', 30), shift('2026-11-03', '21:00-08:00', 0, { type: 'oncall' }), ...called.map((x) => shift('2026-11-03', x)), shift('2026-11-04', '07:30-16:00', 30)]).violations.filter((x) => x.code === 'REST_TOO_SHORT').map((x) => `${x.date} ${x.severity}`);
+    expect(rest([])).toEqual(['2026-11-04 error']);
+    expect(rest(['23:00-00:30'])).toEqual(['2026-11-04 error']);
+  });
   it('a planned shift during on-call time is no call-out', () => {
     const list = [shift('2026-11-06', '14:00-22:00', 30), shift('2026-11-07', '08:00-08:00', 0, { type: 'oncall' }), shift('2026-11-07', '08:00-14:00')];
     const of = (planned?: Record<string, number>) => month(list, 11, { plannedMinutes: planned }).violations.filter((x) => x.code === 'REST_TOO_SHORT').map((x) => x.severity);

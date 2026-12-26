@@ -590,7 +590,7 @@ const dict: Dict = {
   'Einsätze in dieser Zeit trägst du zusätzlich als Arbeit ein.': 'If you were called out during this time, record that as work as well.',
   'Deine neue Arbeitszeit': 'Your new working hours',
   'ab {date} gilt für dich eine neue Arbeitszeit:': 'from {date} you have new working hours:',
-  'Urlaub im Jahr: {n} Arbeitstage, das sind gleich viele Wochen wie bisher.': 'Holiday per year: {n} working days, which is the same number of weeks as before.',
+  'Urlaub im Jahr ab {date}: {n} Arbeitstage, das sind gleich viele Wochen wie bisher.': 'Holiday per year from {date}: {n} working days, which is the same number of weeks as before.',
   'Dienst: {firm}': 'Shift: {firm}',
   'Neuen Link erstellen? Der bisherige gilt dann nicht mehr.': 'Create a new link? The old one will stop working.',
   'Link sperren? Dein Kalender bekommt dann keine Schichten mehr.': 'Block the link? Your calendar will then get no more shifts.',

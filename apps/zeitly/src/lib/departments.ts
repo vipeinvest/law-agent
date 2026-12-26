@@ -1,6 +1,7 @@
 import 'server-only';
 import { z } from 'zod';
 import type { Db, DbClient } from '@/db/client';
+import { allowancesIn, allowancesOf } from '@/domain/allowances';
 import { shiftNetMinutes } from '@/domain/budget';
 import { costReport, dayKey, type CostReport, type MinutesByDay } from '@/domain/costs';
 import { countsAsWork, workedByDay } from '@/domain/rules';
@@ -96,6 +97,10 @@ export async function saveDepartment(db: Db, s: Session, actor: AuditActor, b: z
 /** The people stay, without a department. */
 export async function removeDepartment(db: Db, s: Session, actor: AuditActor, id: string): Promise<void> {
   await inTx(db, async (c) => {
+    // an allowance only for it would end without a word
+    const { rows: org } = await c.query<Pick<OrgRow, 'settings'>>(`select settings from zt_orgs where id = $1 for share`, [s.org.id]);
+    const used = allowancesIn(allowancesOf(org[0].settings)).find((r) => r.departmentId === id);
+    if (used) throw new ApiError(409, `Für diese Abteilung gibt es die Zulage „${used.label}“. Bitte zuerst dort „Für wen“ ändern oder sie löschen: unter Export bei „Zulagen und Prämien“, „Aus den Zeiten berechnen“.`);
     // whoever copies or changes open shifts of this department holds them first, too
     await c.query(`select 1 from zt_shifts where org_id = $1 and department_id = $2 order by id for update`, [s.org.id, id]);
     const { rows } = await c.query<Row>(`delete from zt_departments where org_id = $1 and id = $2 returning id, name, cost_center, weekly_budget`, [s.org.id, id]);

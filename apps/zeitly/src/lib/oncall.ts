@@ -17,7 +17,7 @@ import { closedFor, editRanges, inTx, lockedError, lockedMonths, lockUsers } fro
 import { hello, mailPerson } from './mail-person';
 import { orgRules, userEmployment, type UserRow } from './org';
 import { orgPlaces } from './places';
-import { listAbsences, listEntries, listEntriesOf, listOrgAbsences, listPeriodsBetween, visibleUsers, type EntryRow } from './repo';
+import { listAbsences, listEntries, listEntriesOf, listOrgAbsences, listPeriodsBetween, visibleUsers, type EntryRow, type PeriodRow } from './repo';
 import { plannedPeople } from './team';
 
 /** Who is on call when. A plan only: hours come into being when the person takes a day over that is past. */
@@ -55,8 +55,10 @@ export interface PlannedBlock {
   /** How many of the past days are in the records. */
   booked: number;
   past: number;
-  /** Past days that are not, though the person was there. */
+  /** Past days that are not, though the person was there, and can still be entered. */
   due: ISODate[];
+  /** And those that cannot, as the month is closed. */
+  closed: number;
   /** Hears of a change by mail. */
   mailed: boolean;
 }
@@ -73,6 +75,8 @@ export async function dutyPlan(db: DbClient, s: Session, from: ISODate, to: ISOD
   const onDuty = [...new Set(duties.map((d) => d.userId))];
   const absences = (await listOrgAbsences(db, s.org.id, from, addDays(to, 1), 'approved')).filter((a) => !a.half_day);
   const entries = onDuty.length ? (await listEntriesOf(db, s.org.id, onDuty, from, addDays(to, 1))).filter((e) => e.type === 'oncall') : [];
+  const { rows: periods } = await db.query<Pick<PeriodRow, 'user_id' | 'year' | 'month' | 'status'>>(`select user_id, year, month, status from zt_periods where org_id = $1 and user_id = any($2::uuid[])`, [s.org.id, onDuty]);
+  const closed = new Set(periods.filter((p) => closedFor(s, p.status)).map((p) => `${p.user_id} ${p.year}-${String(p.month).padStart(2, '0')}`));
   const blocks = all.filter((u) => onDuty.includes(u.id)).flatMap((u) => {
     const own = entries.filter((e) => e.user_id === u.id);
     const stays = people.some((p) => p.id === u.id);
@@ -80,6 +84,8 @@ export async function dutyPlan(db: DbClient, s: Session, from: ISODate, to: ISOD
       const past = b.days.filter((d) => endOf(d, tz) <= now);
       const booked = past.filter((d) => isBooked(d, own, tz));
       const missing = b.days.filter((d) => !working(u, d.date) || (!stays && d.date >= today) || absences.some((a) => a.user_id === u.id && a.date_from <= d.date && a.date_to >= d.date)).map((d) => d.date);
+      const absent = past.filter((d) => !booked.includes(d) && !missing.includes(d.date)).map((d) => d.date);
+      const due = absent.filter((d) => !closed.has(`${u.id} ${d.slice(0, 7)}`));
       return {
         userId: u.id,
         name: u.name,
@@ -88,7 +94,8 @@ export async function dutyPlan(db: DbClient, s: Session, from: ISODate, to: ISOD
         missing,
         booked: booked.length,
         past: past.length,
-        due: past.filter((d) => !booked.includes(d) && !missing.includes(d.date)).map((d) => d.date),
+        due,
+        closed: absent.length - due.length,
         mailed: u.active && !!u.email && u.id !== s.user.id,
       };
     });

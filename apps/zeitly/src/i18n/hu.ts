@@ -590,7 +590,7 @@ const dict: Dict = {
   'Einsätze in dieser Zeit trägst du zusätzlich als Arbeit ein.': 'Ha ez idő alatt munkába hívtak, azt külön munkaként is rögzítsd.',
   'Deine neue Arbeitszeit': 'Az új munkaidőd',
   'ab {date} gilt für dich eine neue Arbeitszeit:': '{date} naptól új munkaidő vonatkozik rád:',
-  'Urlaub im Jahr: {n} Arbeitstage, das sind gleich viele Wochen wie bisher.': 'Szabadság évente: {n} munkanap, ez ugyanannyi hét, mint eddig.',
+  'Urlaub im Jahr ab {date}: {n} Arbeitstage, das sind gleich viele Wochen wie bisher.': 'Szabadság évente {date} kezdettel: {n} munkanap, ez ugyanannyi hét, mint eddig.',
   'Dienst: {firm}': 'Műszak: {firm}',
   'Neuen Link erstellen? Der bisherige gilt dann nicht mehr.': 'Új linket készítesz? A régi többé nem lesz érvényes.',
   'Link sperren? Dein Kalender bekommt dann keine Schichten mehr.': 'Letiltod a linket? A naptárad utána nem kap több műszakot.',

@@ -5,12 +5,12 @@ import { Plus, X } from 'lucide-react';
 import { HoursInput } from '@/components/HourInputs';
 import { Sheet } from '@/components/Sheet';
 import { Badge, Field, Spinner } from '@/components/ui';
-import { describeAllowance, MAX_ALLOWANCES, type Allowance } from '@/domain/allowances';
+import { allowancesIn, describeAllowance, MAX_ALLOWANCES, withAllowance, type Allowance } from '@/domain/allowances';
 import { formatHoursInput, parseHours } from '@/domain/hours';
 import { fmtAmount, parseAmount } from '@/domain/pay-items';
 import { placeLabel } from '@/domain/places';
 import type { EntryLocation } from '@/domain/types';
-import { fmtMonth } from '@/lib/format';
+import { fmtDate, fmtMonth } from '@/lib/format';
 import { newId } from '@/lib/offline-queue';
 import type { Suggestion } from '@/lib/allowances';
 
@@ -37,7 +37,8 @@ export function TakeAllowances({ year, month, rules, suggestions, onSaved }: All
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  if (!suggestions.length) return null;
+  if (!suggestions.length && !open) return null;
+  const names = allowancesIn(rules, monthOf(year, month));
   const chosen = suggestions.filter((x) => picked.has(keyOf(x)));
 
   function toggle(keys: string[], on: boolean) {
@@ -61,12 +62,13 @@ export function TakeAllowances({ year, month, rules, suggestions, onSaved }: All
   return (
     <div className="bg-brand/5 rounded-lg p-3 mb-3 text-sm" data-testid="allowance-hint">
       <p>
-        Aus den Zeiten: {suggestions.length === 1 ? '1 Zulage ist' : `${suggestions.length} Zulagen sind`} noch nicht eingetragen.{' '}
+        {suggestions.some((x) => x.qty < 0)
+          ? `Bei ${suggestions.length === 1 ? '1 Zulage' : `${suggestions.length} Zulagen`} stimmt das Eingetragene nicht mit den Zeiten überein.`
+          : `Aus den Zeiten: ${suggestions.length === 1 ? '1 Zulage ist' : `${suggestions.length} Zulagen sind`} noch nicht eingetragen.`}{' '}
         <button
           className="underline font-medium"
           onClick={() => {
-            // months that can still change, and what would be taken away again, need a look first
-            setPicked(new Set(suggestions.filter((x) => !x.open && x.qty > 0).map(keyOf)));
+            setPicked(new Set(suggestions.filter((x) => x.sure).map(keyOf)));
             setError(null);
             setOpen(true);
           }}
@@ -77,7 +79,7 @@ export function TakeAllowances({ year, month, rules, suggestions, onSaved }: All
       {open && (
         <Sheet title={`Zulagen aus den Zeiten, ${fmtMonth(year, month)}`} onClose={() => setOpen(false)}>
           <div className="space-y-4" data-testid="allowance-list">
-            {rules
+            {names
               .map((r) => ({ r, list: suggestions.filter((x) => x.rule === r.id) }))
               .filter(({ list }) => list.length)
               .map(({ r, list }) => (
@@ -96,9 +98,10 @@ export function TakeAllowances({ year, month, rules, suggestions, onSaved }: All
                             <span className="[overflow-wrap:anywhere]">{x.name}</span>
                             <span className="block text-muted">
                               {x.days} {x.days === 1 ? 'Tag' : 'Tage'}
-                              {x.there !== 0 && `, eingetragen sind schon ${fmtAmount(x.there, x.unit)}`}
+                              {x.there && `, eingetragen sind schon ${x.there}`}
                             </span>
                             {x.open && <Badge tone="amber">Monat nicht freigegeben</Badge>}
+                            {x.moved && <Badge tone="amber">Abteilung geändert am {fmtDate(x.moved)}</Badge>}
                           </span>
                           <span className="tabular-nums shrink-0">{fmtAmount(x.qty, x.unit)}</span>
                         </label>
@@ -112,9 +115,13 @@ export function TakeAllowances({ year, month, rules, suggestions, onSaved }: All
                 {error}
               </p>
             )}
-            <button className="btn-primary" disabled={busy || !chosen.length} onClick={save}>
-              {busy ? <Spinner /> : chosen.length ? `${chosen.length} übernehmen` : 'Übernehmen'}
-            </button>
+            {suggestions.length ? (
+              <button className="btn-primary" disabled={busy || !chosen.length} onClick={save}>
+                {busy ? <Spinner /> : chosen.length ? `${chosen.length} übernehmen` : 'Übernehmen'}
+              </button>
+            ) : (
+              <p className="text-sm">Inzwischen ist alles eingetragen.</p>
+            )}
           </div>
         </Sheet>
       )}
@@ -122,17 +129,25 @@ export function TakeAllowances({ year, month, rules, suggestions, onSaved }: All
   );
 }
 
-const EMPTY = { id: '', label: '', code: '', what: '', min: '', days: 'all' as Allowance['days'], unit: 'st' as Allowance['unit'], amount: '', departmentId: '' };
-const draftOf = (r: Allowance): typeof EMPTY => ({ id: r.id, label: r.label, code: r.code, what: r.kind === 'place' ? `place:${r.place}` : r.kind, min: r.minMinutes > 1 ? formatHoursInput(r.minMinutes) : '', days: r.days, unit: r.unit, amount: r.amount === null ? '' : String(r.amount).replace('.', ','), departmentId: r.departmentId ?? '' });
+const monthOf = (year: number, month: number) => `${year}-${String(month).padStart(2, '0')}`;
+const monthText = (m: string) => fmtMonth(Number(m.slice(0, 4)), Number(m.slice(5)));
+const EMPTY = { id: '', from: '', label: '', code: '', what: '', min: '', days: 'all' as Allowance['days'], unit: 'st' as Allowance['unit'], amount: '', departmentId: '' };
+const draftOf = (r: Allowance, month: string): typeof EMPTY => ({ id: r.id, from: r.from > month ? r.from : month, label: r.label, code: r.code, what: r.kind === 'place' ? `place:${r.place}` : r.kind, min: r.minMinutes > 1 ? formatHoursInput(r.minMinutes) : '', days: r.days, unit: r.unit, amount: r.amount === null ? '' : String(r.amount).replace('.', ','), departmentId: r.departmentId ?? '' });
 
 /** Which allowances the company pays for which days. */
-export function AllowanceRules({ rules: known, places, departments, onClose }: Pick<AllowanceProps, 'rules' | 'places' | 'departments'> & { onClose: () => void }) {
+export function AllowanceRules({ year, month, rules: known, places, departments, onClose }: Omit<AllowanceProps, 'suggestions'> & { onClose: () => void }) {
   const router = useRouter();
+  const shown = monthOf(year, month);
+  const added = { ...EMPTY, from: shown };
   const [rules, setRules] = useState(known);
-  const [v, setV] = useState<typeof EMPTY | null>(known.length ? null : EMPTY);
+  const [v, setV] = useState<typeof EMPTY | null>(known.length ? null : added);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const used = rules.flatMap((r) => (r.place && !places.includes(r.place) ? [r.place] : []));
+  const latest = allowancesIn(rules);
+  const used = latest.flatMap((r) => (r.place && !places.includes(r.place) ? [r.place] : []));
+
+  // a year back for what was forgotten, and a few months ahead
+  const months = [...new Set([...Array.from({ length: 16 }, (_, i) => new Date(Date.UTC(year, month - 13 + i, 1)).toISOString().slice(0, 7)), ...(v ? [v.from] : [])])].sort();
 
   async function store(next: Allowance[]) {
     setBusy(true);
@@ -152,21 +167,21 @@ export function AllowanceRules({ rules: known, places, departments, onClose }: P
     const amount = v.unit === 'eur' ? parseAmount(v.amount) : null;
     if (v.unit === 'eur' && (amount === null || amount <= 0 || amount > 10_000)) return setError('Bitte den Betrag je Tag angeben, z. B. 12,50.');
     const place = v.what.startsWith('place:') ? (v.what.slice(6) as EntryLocation) : null;
-    const rule: Allowance = { id: v.id || newId(), label: v.label.trim(), code: v.code.trim(), kind: place ? 'place' : (v.what as Allowance['kind']), place, minMinutes: min, days: v.days, unit: v.unit, amount, departmentId: v.departmentId || null };
-    void store(v.id ? rules.map((r) => (r.id === v.id ? rule : r)) : [...rules, rule]);
+    const rule: Allowance = { id: v.id || newId(), from: v.from, label: v.label.trim(), code: v.code.trim(), kind: place ? 'place' : (v.what as Allowance['kind']), place, minMinutes: min, days: v.days, unit: v.unit, amount, departmentId: v.departmentId || null };
+    void store(withAllowance(rules, rule));
   }
 
   return (
     <Sheet title="Zulagen aus den Zeiten" onClose={onClose}>
       <div className="space-y-4">
         <p className="text-sm text-muted">Fairhours zählt jeden Monat mit und schlägt vor, was einzutragen ist. Welche Zulagen zustehen, steht im Kollektivvertrag oder im Dienstvertrag.</p>
-        {rules.length > 0 && (
+        {latest.length > 0 && (
           <ul className="border border-line rounded-lg divide-y divide-line text-sm" data-testid="allowance-rules">
-            {rules.map((r) => (
+            {latest.map((r) => (
               <li key={r.id} className="flex items-start gap-2 px-3 py-2">
-                <button className="flex-1 min-w-0 text-left" aria-label={`${r.label} ändern`} disabled={busy} onClick={() => { setError(null); setV(draftOf(r)); }}>
+                <button className="flex-1 min-w-0 text-left" aria-label={`${r.label} ändern`} disabled={busy} onClick={() => { setError(null); setV(draftOf(r, shown)); }}>
                   <span className="font-medium underline [overflow-wrap:anywhere]">{r.label}</span>
-                  <span className="block text-muted [overflow-wrap:anywhere]">{describeAllowance(r, departments.find((d) => d.id === r.departmentId)?.name)}</span>
+                  <span className="block text-muted [overflow-wrap:anywhere]">{describeAllowance(r, departments.find((d) => d.id === r.departmentId)?.name)}, ab {monthText(r.from)}</span>
                 </button>
                 <button className="btn-ghost btn-sm shrink-0" aria-label={`${r.label} löschen`} disabled={busy} onClick={() => confirm(`${r.label} nicht mehr vorschlagen? Was schon eingetragen ist, bleibt.`) && void store(rules.filter((x) => x.id !== r.id))}>
                   <X className="w-4 h-4" />
@@ -175,8 +190,8 @@ export function AllowanceRules({ rules: known, places, departments, onClose }: P
             ))}
           </ul>
         )}
-        {!v && rules.length < MAX_ALLOWANCES && (
-          <button className="btn-secondary btn-sm" onClick={() => { setError(null); setV(EMPTY); }}>
+        {!v && latest.length < MAX_ALLOWANCES && (
+          <button className="btn-secondary btn-sm" onClick={() => { setError(null); setV(added); }}>
             <Plus className="w-4 h-4" /> Weitere Zulage
           </button>
         )}
@@ -208,7 +223,7 @@ export function AllowanceRules({ rules: known, places, departments, onClose }: P
             <Field label="Ab wie vielen Stunden am Tag (optional)" htmlFor="al-min">
               <HoursInput id="al-min" value={v.min} onChange={(min) => setV({ ...v, min })} />
             </Field>
-            {departments.length > 0 && (
+            {(departments.length > 0 || v.departmentId) && (
               <Field label="Für wen" htmlFor="al-dep">
                 <select id="al-dep" className="input" value={v.departmentId} onChange={(e) => setV({ ...v, departmentId: e.target.value })}>
                   <option value="">Alle</option>
@@ -217,6 +232,7 @@ export function AllowanceRules({ rules: known, places, departments, onClose }: P
                       Nur {d.name}
                     </option>
                   ))}
+                  {v.departmentId && !departments.some((d) => d.id === v.departmentId) && <option value={v.departmentId}>Nur eine gelöschte Abteilung</option>}
                 </select>
               </Field>
             )}
@@ -237,6 +253,15 @@ export function AllowanceRules({ rules: known, places, departments, onClose }: P
                 <span />
               )}
             </div>
+            <Field label="Gilt ab" htmlFor="al-from" hint={rules.some((r) => r.id === v.id && r.from < v.from) ? 'Für die Monate davor bleibt es, wie es war.' : undefined}>
+              <select id="al-from" className="input" value={v.from} onChange={(e) => setV({ ...v, from: e.target.value })}>
+                {months.map((m) => (
+                  <option key={m} value={m}>
+                    {monthText(m)}
+                  </option>
+                ))}
+              </select>
+            </Field>
             <Field label="Lohnart (Nummer)" htmlFor="al-code">
               <input id="al-code" className="input" value={v.code} onChange={(e) => setV({ ...v, code: e.target.value })} maxLength={20} placeholder="optional" autoComplete="off" />
             </Field>
