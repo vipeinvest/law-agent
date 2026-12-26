@@ -658,7 +658,7 @@ test.describe('small screens', () => {
       if (lang) expect((await ctx.request.patch('/api/me', { data: { lang } })).status()).toBe(200);
       const tooWide: string[] = [];
       const own = ['/app', '/app/mitteilungen', '/app/dokumente', '/app/woche', '/app/monat', '/app/abwesenheiten', '/app/verfuegbarkeit', '/app/profil'];
-      for (const path of lang ? own : ['/admin', '/admin/freigaben', '/admin/dienstplan', '/admin/export', '/admin/export/pruefmappe', '/admin/abwesenheiten', '/admin/mitarbeiter', '/admin/mitarbeiter/import', `/admin/mitarbeiter/${p.id}`, `/admin/mitarbeiter/${p.id}?tab=urlaub`, `/admin/mitarbeiter/${p.id}?tab=stammdaten`, `/admin/mitarbeiter/${p.id}?tab=onboarding`, '/admin/mitarbeiter/neu', '/admin/kosten', '/admin/mitteilungen', '/admin/dokumente', '/admin/dokumente/neu', '/admin/projekte', '/admin/import', '/admin/einstellungen', '/admin/protokoll', ...own]) {
+      for (const path of lang ? own : ['/admin', '/admin/freigaben', '/admin/dienstplan', '/admin/export', '/admin/export/pruefmappe', '/admin/auva-zuschuss', '/admin/abwesenheiten', '/admin/mitarbeiter', '/admin/mitarbeiter/import', `/admin/mitarbeiter/${p.id}`, `/admin/mitarbeiter/${p.id}?tab=urlaub`, `/admin/mitarbeiter/${p.id}?tab=stammdaten`, `/admin/mitarbeiter/${p.id}?tab=onboarding`, '/admin/mitarbeiter/neu', '/admin/kosten', '/admin/mitteilungen', '/admin/dokumente', '/admin/dokumente/neu', '/admin/projekte', '/admin/import', '/admin/einstellungen', '/admin/protokoll', ...own]) {
         await page.goto(path);
         // phones use other fonts than this machine: letters that are about a tenth wider still have to fit
         for (const wider of [false, true]) {
@@ -2094,6 +2094,31 @@ test('reopening a month: the next one opens with it when a week belongs to both'
     await page.goto(`/admin/mitarbeiter/${p.id}?m=${m}`);
     await expect(page.getByText('Wieder geöffnet', { exact: true })).toBeVisible();
   }
+  await owner.close();
+});
+
+test('long sick leave: the export page leads to the subsidy, which is marked as claimed', async ({ browser }) => {
+  const owner = await ownerContext(browser, { width: 360, height: 740 });
+  const name = `Karla Krank ${Date.now() % 1e6}`;
+  const p = await createPerson(browser, name, { startDate: '2020-01-01' });
+  const day = (n: number) => localDate(new Date(Date.now() - n * 864e5));
+  // so long ago that the many people of the other tests were not there yet: above 50 there is no subsidy
+  for (const [from, to] of [[1000, 981], [900, 895]]) expect((await owner.request.post('/api/absences', { data: { userId: p.id, type: 'sick', dateFrom: day(from), dateTo: day(to) } })).status()).toBe(201);
+  const page = await owner.newPage();
+  await page.goto('/admin/export');
+  await page.locator('.card').filter({ hasText: 'Zuschuss der AUVA' }).getByRole('link', { name: 'Ansehen' }).click();
+  const open = page.getByTestId('subsidy-open').getByRole('listitem').filter({ hasText: name });
+  await expect(open).toContainText('20 Tage');
+  await expect(open).toContainText('Zuschuss für höchstens 10 Tage bei Krankheit.');
+  await expect(page.getByText(/^Vier bis zehn Tage/)).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/auva.png`, fullPage: true });
+  await open.getByRole('button', { name: 'Beantragt' }).click();
+  await expect(open).toHaveCount(0);
+  await page.getByText(/^Erledigt/).click();
+  const done = page.getByRole('listitem').filter({ hasText: name }).filter({ hasText: 'beantragt' }).first();
+  await done.getByRole('button', { name: 'Zurücksetzen' }).click();
+  await expect(open).toHaveCount(1);
   await owner.close();
 });
 

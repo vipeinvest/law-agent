@@ -15,7 +15,7 @@ let owner: string;
 const YEAR = new Date().getUTCFullYear();
 const OLD = YEAR - 10; // before the cut-off
 const KEPT = YEAR - 5; // inside the 7 years
-const PERSONAL_TABLES = ['zt_files', 'zt_documents', 'zt_employee_profiles', 'zt_onboarding', 'zt_timers', 'zt_sessions', 'zt_availability', 'zt_user_qualifications', 'zt_youth_records'];
+const PERSONAL_TABLES = ['zt_files', 'zt_documents', 'zt_employee_profiles', 'zt_onboarding', 'zt_timers', 'zt_sessions', 'zt_availability', 'zt_user_qualifications', 'zt_youth_records', 'zt_sick_claims'];
 
 beforeAll(async () => {
   db = await openTestDb();
@@ -42,6 +42,7 @@ async function person(email: string, name: string, opts: { active?: boolean; end
   await db.query(`insert into zt_availability (org_id, user_id, kind, weekday) values ($1,$2,'no',1)`, [org, id]);
   await db.query(`with q as (insert into zt_qualifications (org_id, name) values ($1, gen_random_uuid()::text) returning id) insert into zt_user_qualifications (org_id, user_id, qualification_id) select $1, $2, id from q`, [org, id]);
   await db.query(`insert into zt_youth_records (org_id, user_id, residence) values ($1,$2,'Wien')`, [org, id]);
+  await db.query(`insert into zt_sick_claims (org_id, user_id, date_from, date_to, status) values ($1,$2,$3,$3,'claimed')`, [org, id, `${YEAR - 1}-02-01`]);
   for (const y of [OLD, KEPT]) {
     await db.query(`insert into zt_time_entries (org_id, user_id, date, duration_minutes, note) values ($1,$2,$3,480,'Arzttermin')`, [org, id, `${y}-03-02`]);
     await db.query(`insert into zt_absences (org_id, user_id, date_from, date_to, type, note) values ($1,$2,$3,$3,'vacation','Hochzeit')`, [org, id, `${y}-03-03`]);
@@ -115,6 +116,8 @@ describe('retention run', () => {
   it('does not touch active people or people who left recently', async () => {
     const active = await person('anna.aktiv@firma.at', 'Anna Aktiv', { active: true });
     const recent = await person('rosa.neulich@firma.at', 'Rosa Neulich', { endDate: `${YEAR - 1}-06-30` });
+    // notes on old sick leaves go with the sick leaves
+    await db.query(`insert into zt_sick_claims (org_id, user_id, date_from, date_to, status) values ($1,$2,$3,$3,'claimed')`, [org, active.id, `${OLD}-02-01`]);
     expect((await call(run)).body).toMatchObject({ anonymized: 0, deletedFiles: 0 });
     for (const p of [active, recent]) {
       for (const t of PERSONAL_TABLES) expect(await count(db, `${t} where user_id = $1`, [p.id]), t).toBe(1);
@@ -152,7 +155,7 @@ describe('retention run', () => {
     expect((await call(run)).body).toMatchObject({ anonymized: 1, deletedEntries: 1, deletedAbsences: 1, deletedAudit: p1.oldAudit });
     expect(await state(held.id)).toEqual(before);
     for (const t of ['zt_time_entries', 'zt_absences', 'zt_shifts', 'zt_periods']) expect(await count(db, `${t} where user_id = $1`, [other.id]), t).toBe(1);
-    for (const t of ['zt_documents', 'zt_vacation_bookings', 'zt_payroll_reports', 'zt_corrections']) expect(await count(db, `${t} where user_id = $1`, [other.id]), t).toBe(0);
+    for (const t of ['zt_documents', 'zt_vacation_bookings', 'zt_payroll_reports', 'zt_corrections', 'zt_sick_claims']) expect(await count(db, `${t} where user_id = $1`, [other.id]), t).toBe(0);
     expect(await retentionDue(db, org)).toBeNull();
 
     expect((await call(hold, { json: { userId: held.id, reason: null } })).status).toBe(200);

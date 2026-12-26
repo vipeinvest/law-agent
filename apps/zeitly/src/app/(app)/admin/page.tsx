@@ -37,7 +37,9 @@ const comingText = (x: Upcoming, today: string): string =>
     ? `Aufenthaltstitel oder Bewilligung ${x.date < today ? 'abgelaufen am' : 'gültig bis'} ${fmtDate(x.date)}`
     : x.kind === 'last_day'
       ? `letzter Arbeitstag am ${fmtDate(x.date)}`
-      : `25 Dienstjahre am ${fmtDate(x.date)}, ab dann sechs Wochen Urlaub`;
+      : x.kind === 'subsidy'
+        ? `Krankenstand: Zuschuss der AUVA nur noch bis ${fmtDate(x.date)} beantragen`
+        : `25 Dienstjahre am ${fmtDate(x.date)}, ab dann sechs Wochen Urlaub`;
 
 export default async function AdminHome({ searchParams }: { searchParams: { m?: string; abt?: string } }) {
   const s = await requireSession();
@@ -190,15 +192,15 @@ export default async function AdminHome({ searchParams }: { searchParams: { m?: 
         <Card title="Demnächst" className="mb-4">
           <ul className="divide-y divide-line text-sm" data-testid="coming">
             {coming.map((x) => (
-              <li key={`${x.id}-${x.kind}`} className="py-2">
-                <Link href={`/admin/mitarbeiter/${x.id}?tab=${x.kind === 'permit' ? 'onboarding' : x.kind === 'last_day' ? 'urlaub' : 'stammdaten'}`} className="font-medium hover:underline">
+              <li key={`${x.id}-${x.kind}-${x.date}`} className="py-2">
+                <Link href={x.kind === 'subsidy' ? '/admin/auva-zuschuss' : `/admin/mitarbeiter/${x.id}?tab=${x.kind === 'permit' ? 'onboarding' : x.kind === 'last_day' ? 'urlaub' : 'stammdaten'}`} className="font-medium hover:underline">
                   {x.name}
                 </Link>{' '}
                 <span className={x.kind === 'permit' && x.date < today ? 'text-red-700' : 'text-muted'}>· {comingText(x, today)}</span>
               </li>
             ))}
           </ul>
-          {coming.some((x) => x.kind !== 'last_day') && <p className="text-xs text-muted mt-2">{[coming.some((x) => x.kind === 'permit') && 'Ohne gültige Bewilligung darf niemand beschäftigt werden (AuslBG). Eine Verlängerung im Personalfragebogen eintragen.', coming.some((x) => x.kind === 'service') && 'Vordienstzeiten können den höheren Urlaub schon früher auslösen (§§ 2, 3 UrlG).'].filter(Boolean).join(' ')}</p>}
+          {coming.some((x) => x.kind === 'permit' || x.kind === 'service') && <p className="text-xs text-muted mt-2">{[coming.some((x) => x.kind === 'permit') && 'Ohne gültige Bewilligung darf niemand beschäftigt werden (AuslBG). Eine Verlängerung im Personalfragebogen eintragen.', coming.some((x) => x.kind === 'service') && 'Vordienstzeiten können den höheren Urlaub schon früher auslösen (§§ 2, 3 UrlG).'].filter(Boolean).join(' ')}</p>}
         </Card>
       )}
 

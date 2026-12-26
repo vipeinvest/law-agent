@@ -147,6 +147,15 @@ export function personTables(db: DbClient, org: OrgRow, projects: ProjectRow[], 
         ),
     },
     {
+      name: 'AUVA-Zuschuss',
+      head: ['Krankenstand von', 'Bis', 'Zuschuss', 'Vermerkt'],
+      rows: (ids) =>
+        all(
+          db.query<{ user_id: string; date_from: string; date_to: string; status: string; created_at: string }>(`select user_id, date_from, date_to, status, created_at from zt_sick_claims where org_id = $1 and user_id = any($2::uuid[]) order by date_from`, [org.id, ids]),
+          (c) => [fmtDate(c.date_from), fmtDate(c.date_to), c.status === 'claimed' ? 'beantragt' : 'wird nicht beantragt', at(c.created_at)],
+        ),
+    },
+    {
       name: 'Mitteilungen',
       head: ['Gesendet', 'Betreff', 'Text', 'Gelesen'],
       rows: (ids) =>

@@ -13,6 +13,7 @@ import { leavingIn } from '@/lib/leaving';
 import { hasPayItems, knownPayItems, latePayItems, openPayItems, payableUsers, payItems, seesPayItems } from '@/lib/pay-items';
 import { fmtAmount } from '@/domain/pay-items';
 import { listUsers, visibleUsers } from '@/lib/repo';
+import { subsidyList, toClaim } from '@/lib/sick-subsidy';
 import { fmtDate, fmtH, fmtMonth, fmtNumber, PERIOD_LABELS } from '@/lib/format';
 import { Badge, Card, PageHeader } from '@/components/ui';
 import { ExportPanel } from './ExportPanel';
@@ -35,6 +36,10 @@ export default async function ExportPage({ searchParams }: { searchParams: { m?:
   const corrected = await payrollCorrections(db, s);
   const differences = corrected.months.filter((c) => c.rows.length);
   const items = data.items ?? [];
+  const subsidy = seesPayItems(s.user) ? await subsidyList(db, s.org, today) : null;
+  const claimable = toClaim(subsidy?.cases ?? []);
+  const unnoted = claimable.filter((c) => c.state === 'open').length;
+  const toCheck = claimable.length - unnoted + (subsidy?.gone.length ?? 0);
   const late = await latePayItems(db, s, { year, month });
   const people = isAdmin(s.user) ? await payableUsers(db, s, year, month) : [];
   const once = onceOnly(corrected.months, data);
@@ -110,6 +115,20 @@ export default async function ExportPage({ searchParams }: { searchParams: { m?:
               </li>
             ))}
           </ul>
+        </Card>
+      )}
+      {subsidy && subsidy.cases.length + subsidy.gone.length > 0 && (
+        <Card title="Zuschuss der AUVA" className="mt-4">
+          <p className="text-sm text-muted">
+            {[
+              unnoted > 0 && `${unnoted === 1 ? 'Für einen Krankenstand' : `Für ${unnoted} Krankenstände`} über zehn Tage ist noch nicht vermerkt, ob der Zuschuss zur Entgeltfortzahlung beantragt ist.`,
+              toCheck > 0 && (toCheck === 1 ? 'Ein Krankenstand hat sich seit dem Vermerk geändert.' : `${toCheck} Krankenstände haben sich seit dem Vermerk geändert.`),
+              unnoted + toCheck === 0 && 'Betriebe mit höchstens 50 Beschäftigten bekommen bei Krankheit ab dem elften Tag und nach einem Unfall ab dem ersten einen Teil des Entgelts zurück, wenn sie es beantragen.',
+            ].filter(Boolean).join(' ')}{' '}
+            <Link className="underline" href="/admin/auva-zuschuss">
+              Ansehen
+            </Link>
+          </p>
         </Card>
       )}
       {seesPayItems(s.user) ? (
