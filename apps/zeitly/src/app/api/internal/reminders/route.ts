@@ -2,6 +2,7 @@ import { getDb } from '@/db/client';
 import { handler, json } from '@/lib/api';
 import { assertOperator } from '@/lib/cron-auth';
 import { mailExpiring } from '@/lib/qualification-mails';
+import { mailReady } from '@/lib/payroll-ready';
 import { remindAll } from '@/lib/reminders';
 import { remindOldVacation } from '@/lib/vacation-auto';
 
@@ -13,8 +14,9 @@ export const POST = handler(async (req) => {
   const db = await getDb();
   // the last one can take an hour; the one about vacation has much to do on two days of the year only
   const qualifications = await mailExpiring(db);
+  const payroll = await mailReady(db);
   const vacation = await remindOldVacation(db);
-  const result = { ...(await remindAll(db)), qualifications, vacation };
+  const result = { ...(await remindAll(db)), qualifications, payroll, vacation };
   console.info('[reminders]', JSON.stringify(result));
   return json(result);
 });

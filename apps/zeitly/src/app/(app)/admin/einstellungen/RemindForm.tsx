@@ -3,7 +3,7 @@ import { useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 
 /** What the app writes to people by itself. */
-export function RemindForm({ times, vacation }: { times: boolean; vacation: boolean }) {
+export function RemindForm({ times, vacation, payroll }: { times: boolean; vacation: boolean; payroll: boolean }) {
   return (
     <div className="space-y-4">
       <Switch name="autoRemind" on={times} title="Per E-Mail an offene Zeiten erinnern">
@@ -12,11 +12,14 @@ export function RemindForm({ times, vacation }: { times: boolean; vacation: bool
       <Switch name="autoVacation" on={vacation} title="An alten Urlaub erinnern">
         Wer noch Urlaub aus dem vorletzten Jahr oder davor hat, wird Anfang Februar aufgefordert, ihn zu nehmen, und bei offenen Tagen nochmals Anfang Oktober. Der Hinweis auf die Verjährung kommt im Namen des Betriebs in die App und per E-Mail. Wer ein Gespräch braucht (zu wenige Arbeitstage übrig, schon in einem früheren Jahr hingewiesen, nicht erreichbar), bleibt auf der Startseite der Führungskräfte. Prüft vorher die Urlaubskonten: Der erste Hinweis geht am nächsten Arbeitstag weg, im Jänner erst im Februar.
       </Switch>
+      <Switch name="payrollReady" on={payroll} title="Der Lohnverrechnung melden, wenn ein Monat fertig ist">
+        Ist der Vormonat für alle freigegeben, bekommen Personen mit der Rolle „Lohnverrechnung“ am nächsten Werktag in der Früh eine E-Mail mit dem Link zu den Dateien. Wer mehrere Firmen betreut, bekommt eine E-Mail für alle. Habt ihr den Monat selbst schon gesendet oder als übernommen markiert, kommt nichts.
+      </Switch>
     </div>
   );
 }
 
-function Switch({ name, on, title, children }: { name: 'autoRemind' | 'autoVacation'; on: boolean; title: string; children: ReactNode }) {
+function Switch({ name, on, title, children }: { name: 'autoRemind' | 'autoVacation' | 'payrollReady'; on: boolean; title: string; children: ReactNode }) {
   const router = useRouter();
   const [checked, setChecked] = useState(on);
   const [busy, setBusy] = useState(false);

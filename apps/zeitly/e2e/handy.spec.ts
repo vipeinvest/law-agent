@@ -3415,3 +3415,11 @@ test('phone: the own number is entered in the profile and starts a call when som
   for (const p of [away, helper]) await owner.request.patch('/api/admin/users', { data: { id: p.id, active: false } });
   await owner.close();
 });
+
+test('a link from a mail leads to its page after the login', async ({ page, browser }) => {
+  const { email } = await createPerson(browser, 'Lina Link');
+  await page.goto('/app/monat?m=2026-11');
+  await page.waitForURL(/\/login\?next=/);
+  await login(page, email);
+  await page.waitForURL(/\/app\/monat\?m=2026-11$/);
+});

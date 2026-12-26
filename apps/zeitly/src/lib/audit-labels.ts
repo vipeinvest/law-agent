@@ -109,6 +109,7 @@ export const ACTION_LABELS: Record<string, string> = {
   'shift.offer_accept': 'Schicht übernommen (eingesprungen)',
   'period.remind': 'Erinnerung gesendet',
   'period.auto_remind': 'Automatische Erinnerung gesendet',
+  'payroll.ready': 'Lohnverrechnung über den fertigen Monat informiert',
   'plan.adopt': 'Dienstplan übernommen',
   'plan.auto_adopt': 'Dienstplan automatisch übernommen',
   'plan.auto_withdraw': 'Automatische Buchung zurückgenommen (abwesend)',

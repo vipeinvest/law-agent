@@ -66,6 +66,10 @@ export interface FirmMonth {
   waiting: number;
   /** ready: approved as a whole, not handed over yet (or corrections are) */
   state: 'ready' | 'open' | 'done' | 'none';
+  /** Approved in this month and never handed over. */
+  fresh: number;
+  /** When the last approval of this month was. */
+  lastApproval: string | null;
   /** What the files hold and payroll was not told yet. */
   approvals: ReportedPeriod[];
   /** Pay items payroll was not told yet. */
@@ -89,14 +93,17 @@ export async function firmMonth(db: DbClient, a: Account, year: number, month: n
   const corrections = corrected.months.filter((m) => m.rows.length).length;
   const approvals = new Map([...periods.flatMap((p) => (p.status === 'approved' ? [[p.id, p.approved_at!] as const] : [])), ...corrected.months.map((m) => [m.id, m.approvedAt] as const)]);
   const items = openPayItems(await payItems(db, sessionOf(a), year, month), await latePayItems(db, sessionOf(a), { year, month }));
-  const fresh = items.length > 0 || periods.some((p) => p.status === 'approved');
+  const waits = periods.filter((p) => p.status === 'approved');
+  const known = new Set(corrected.months.map((m) => m.id));
   return {
     people: people.length,
     approved,
     submitted: people.filter((u) => status.get(u.id) === 'submitted').length,
     corrections,
     waiting: corrected.waiting.length,
-    state: approved < people.length ? 'open' : fresh || corrections ? 'ready' : people.length ? 'done' : 'none',
+    state: approved < people.length ? 'open' : items.length || waits.length || corrections ? 'ready' : people.length ? 'done' : 'none',
+    fresh: waits.filter((p) => !known.has(p.id)).length,
+    lastApproval: waits.map((p) => new Date(p.approved_at!).toISOString()).sort().pop() ?? null,
     approvals: [...approvals].map(([id, approvedAt]) => ({ id, approvedAt })),
     items,
   };

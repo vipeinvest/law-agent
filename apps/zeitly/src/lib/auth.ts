@@ -323,10 +323,16 @@ export function canSeePayroll(user: Pick<UserRow, 'role'>): boolean {
   return user.role === 'payroll' || hasRole(user, 'manager');
 }
 
+/** Signed out, a link from a mail still leads to its page after the login. */
+function toLogin(): never {
+  const page = `${headers().get('x-pathname') ?? ''}${headers().get('x-search') ?? ''}`;
+  redirect(page && page !== '/app' ? `/login?next=${encodeURIComponent(page)}` : '/login');
+}
+
 /** For pages: redirect to login when unauthenticated. */
 export async function requireSession(min?: Role): Promise<Session> {
   const s = await getSession();
-  if (!s) redirect('/login');
+  if (!s) toLogin();
   if (min && !hasRole(s.user, min)) redirect('/app');
   return s;
 }

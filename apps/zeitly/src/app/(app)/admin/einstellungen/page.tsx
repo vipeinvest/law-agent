@@ -10,6 +10,7 @@ import { env } from '@/lib/env';
 import { PlacesForm } from './PlacesForm';
 import { AccessForm } from './AccessForm';
 import { RemindForm } from './RemindForm';
+import { tellsPayroll } from '@/lib/payroll-ready';
 import { TeamRosterForm } from './TeamRosterForm';
 import { HandoverForm } from './HandoverForm';
 import { HolidayPayForm } from './HolidayPayForm';
@@ -50,7 +51,7 @@ export default async function SettingsPage() {
       </div>
       <div className="mt-6 scroll-mt-20" id="erinnerung">
         <Card title="Automatische Erinnerung">
-          <RemindForm times={remindsByItself(s.org)} vacation={remindsOfVacation(s.org)} />
+          <RemindForm times={remindsByItself(s.org)} vacation={remindsOfVacation(s.org)} payroll={tellsPayroll(s.org)} />
         </Card>
       </div>
       <div className="mt-6 scroll-mt-20" id="dienstplan">
