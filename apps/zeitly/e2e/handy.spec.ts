@@ -436,10 +436,28 @@ test.describe('waiting and refused actions', () => {
     // three hours after the start, whatever the time of day is
     const end = new Date(new Date(start).getTime() + 3 * 3600_000).toLocaleTimeString('de-AT', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Vienna' });
     await card.getByLabel('Arbeitsende').fill(end);
+    await card.getByLabel('Pause (min)').fill('30');
+    if (process.env.SHOT) await card.screenshot({ path: `${process.env.SHOT}/vergessen.png` });
     await card.getByRole('button', { name: 'Buchen' }).click();
     await expect(page.getByTestId('timer-start')).toBeVisible();
     expect(await running(context.request)).toBe(false);
     expect(await entriesOf(context.request)).toHaveLength(1);
+  });
+
+  test('after a very long clock the person is asked whether they left earlier', async ({ page, context, browser }) => {
+    await page.setViewportSize({ width: 360, height: 740 });
+    const p = await createPerson(browser, 'Lotte Lang');
+    await login(page, p.email);
+    expect((await context.request.post('/api/timer', { data: { action: 'start', at: hoursAgo(12) } })).status()).toBe(200);
+    await page.reload();
+    await page.waitForLoadState('networkidle');
+    await page.getByTestId('timer-stop').click();
+    const hint = page.getByTestId('timer-long');
+    await expect(hint).toContainText('Hast du schon früher aufgehört?');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+    if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/langeuhr.png` });
+    await hint.getByRole('link', { name: 'Zeit ausbessern' }).click();
+    await expect(page).toHaveURL(/\/app\/woche\?d=/);
   });
 
   test('a waiting stop does not end a clock that was started later on another device', async ({ page, context, browser }) => {
@@ -658,7 +676,7 @@ test.describe('small screens', () => {
       if (lang) expect((await ctx.request.patch('/api/me', { data: { lang } })).status()).toBe(200);
       const tooWide: string[] = [];
       const own = ['/app', '/app/mitteilungen', '/app/dokumente', '/app/woche', '/app/monat', '/app/abwesenheiten', '/app/verfuegbarkeit', '/app/profil'];
-      for (const path of lang ? own : ['/admin', '/admin/freigaben', '/admin/dienstplan', '/admin/export', '/admin/export/pruefmappe', '/admin/auva-zuschuss', '/admin/abwesenheiten', '/admin/mitarbeiter', '/admin/mitarbeiter/import', `/admin/mitarbeiter/${p.id}`, `/admin/mitarbeiter/${p.id}?tab=urlaub`, `/admin/mitarbeiter/${p.id}?tab=stammdaten`, `/admin/mitarbeiter/${p.id}?tab=onboarding`, '/admin/mitarbeiter/neu', '/admin/kosten', '/admin/mitteilungen', '/admin/dokumente', '/admin/dokumente/neu', '/admin/projekte', '/admin/import', '/admin/einstellungen', '/admin/protokoll', ...own]) {
+      for (const path of lang ? own : ['/admin', '/admin/freigaben', '/admin/dienstplan', '/admin/export', '/admin/export/pruefmappe', '/admin/auva-zuschuss', '/admin/abwesenheiten', '/admin/mitarbeiter', '/admin/mitarbeiter/import', '/admin/mitarbeiter/angaben', `/admin/mitarbeiter/${p.id}`, `/admin/mitarbeiter/${p.id}?tab=urlaub`, `/admin/mitarbeiter/${p.id}?tab=stammdaten`, `/admin/mitarbeiter/${p.id}?tab=onboarding`, '/admin/mitarbeiter/neu', '/admin/kosten', '/admin/mitteilungen', '/admin/dokumente', '/admin/dokumente/neu', '/admin/projekte', '/admin/import', '/admin/einstellungen', '/admin/protokoll', ...own]) {
         await page.goto(path);
         // phones use other fonts than this machine: letters that are about a tenth wider still have to fit
         for (const wider of [false, true]) {
@@ -860,9 +878,12 @@ test('staff list: pasted from Excel, checked, and created in one go', async ({ b
   const page = await ctx.newPage();
   const n = Date.now();
   await page.goto('/admin/mitarbeiter/import');
-  await page.getByLabel('Mitarbeiterliste').fill(`Name\tE-Mail\tWochenstunden\nLisa Liste\tliste.a.${n}@steinerfood.com\t38,5\nLeo Liste\tliste.b.${n}@steinerfood.com\t20\nOlga Ohne ${n}\t\t40\nToni Tippfehler\ttoni@\t40`);
+  await page.getByLabel('Mitarbeiterliste').fill(`Name\tE-Mail\tWochenstunden\nLisa Liste\tliste.a.${n}@steinerfood.com\t38,5\nLeo Liste\tliste.b.${n}@steinerfood.com\t20\nOlga Ohne ${n}\t\t40\nToni Tippfehler\ttoni@\t40\nBert Weg ${n}\t\t10\nSumme\t\t148,5`);
   await page.getByRole('button', { name: 'Vorschau' }).click();
-  await expect(page.getByTestId('staff-summary')).toHaveText('3 Personen neu · 1 mit Problemen');
+  // the total is no person, and somebody who has left is not wanted either
+  await expect(page.getByTestId('staff-summary')).toHaveText('4 Personen neu · 1 mit Problemen · 1 Zeile weggelassen');
+  await page.getByRole('button', { name: `Bert Weg ${n} weglassen` }).click();
+  await expect(page.getByTestId('staff-summary')).toHaveText('3 Personen neu · 1 mit Problemen · 2 Zeilen weggelassen');
   await page.getByLabel('Wochenstunden').selectOption('');
   await expect(page.getByRole('row').filter({ hasText: 'Leo Liste' })).not.toContainText('20:00');
   await page.getByLabel('Wochenstunden').selectOption({ label: 'Wochenstunden' });
@@ -870,7 +891,8 @@ test('staff list: pasted from Excel, checked, and created in one go', async ({ b
   // corrected on the spot, and changing days for everybody
   await page.getByLabel('E-Mail in Zeile 4').fill(`liste.d.${n}@steinerfood.com`);
   await page.getByLabel('E-Mail in Zeile 4').press('Enter');
-  await expect(page.getByTestId('staff-summary')).toHaveText('4 Personen neu');
+  await expect(page.getByTestId('staff-summary')).toHaveText('4 Personen neu · 2 Zeilen weggelassen');
+  await expect(page.getByTestId('staff-summary')).toBeFocused();
   await page.getByLabel(/An wechselnden Tagen/).check();
   await expect(page.getByRole('row').filter({ hasText: 'Leo Liste' })).toContainText('Dienstplan');
   await page.getByRole('button', { name: 'Sa', exact: true }).click();
@@ -880,7 +902,13 @@ test('staff list: pasted from Excel, checked, and created in one go', async ({ b
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/liste.png`, fullPage: true });
   await page.getByRole('button', { name: '4 Personen anlegen' }).click();
-  await expect(page.getByTestId('staff-summary')).toHaveText('4 Personen angelegt');
+  await expect(page.getByTestId('staff-summary')).toHaveText('4 Personen angelegt · 2 Zeilen weggelassen');
+  // the wrong list: back out of the company, and once more
+  page.on('dialog', (d) => d.accept());
+  await page.getByRole('button', { name: 'Rückgängig machen' }).click();
+  await expect(page.getByTestId('staff-summary')).toHaveText('4 Personen neu · 2 Zeilen weggelassen');
+  await page.getByRole('button', { name: '4 Personen anlegen' }).click();
+  await expect(page.getByTestId('staff-summary')).toHaveText('4 Personen angelegt · 2 Zeilen weggelassen');
   await expect(page.getByRole('link', { name: 'PINs fürs Tablet vergeben' })).toBeVisible();
   await page.getByRole('link', { name: 'Zur Mitarbeiterliste' }).click();
   await expect(page.getByRole('link', { name: 'Leo Liste' }).first()).toBeVisible();
@@ -2150,6 +2178,87 @@ test('sick for longer than the pay goes on: the team page says when it ends, the
   await owner.close();
 });
 
+test('personnel numbers and open vacation are entered for everybody at once', async ({ browser }) => {
+  const owner = await ownerContext(browser, { width: 360, height: 740 });
+  const name = `Resi Rest ${Date.now() % 1e6}`;
+  const p = await createPerson(browser, name, { startDate: '2020-01-01' });
+  const page = await owner.newPage();
+  await page.goto('/admin/mitarbeiter');
+  await page.getByTestId('vacation-hint').getByRole('link', { name: 'Eintragen' }).click();
+  await page.waitForLoadState('networkidle');
+  await page.getByLabel(`Personalnummer von ${name}`).fill('4711');
+  await page.getByLabel(`Offene Urlaubstage von ${name}`).fill('viele');
+  await page.getByRole('button', { name: 'Speichern' }).click();
+  await expect(page.getByText('Bitte die Tage als Zahl angeben')).toBeVisible();
+  await page.getByLabel(`Offene Urlaubstage von ${name}`).fill('12,5');
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/angaben.png` });
+  await page.getByRole('button', { name: 'Speichern' }).click();
+  await expect(page.getByText('1 Person gespeichert.')).toBeVisible();
+  await expect(page.getByText(name)).toHaveCount(0);
+  await page.goto(`/admin/mitarbeiter/${p.id}?tab=urlaub`);
+  await expect(page.getByTestId('vacation-bookings')).toContainText('12,5 Tage');
+  await owner.close();
+});
+
+test('an account created by mistake can be removed as long as it has no records', async ({ browser }) => {
+  const owner = await ownerContext(browser, { width: 390, height: 844 });
+  const name = `Ines Irrtum ${Date.now() % 1e6}`;
+  const p = await createPerson(browser, name);
+  const page = await owner.newPage();
+  await page.goto(`/admin/mitarbeiter/${p.id}?tab=stammdaten`);
+  await page.waitForLoadState('networkidle');
+  page.once('dialog', (d) => d.accept());
+  await page.getByRole('button', { name: 'Person entfernen' }).click();
+  await page.waitForURL('**/admin/mitarbeiter');
+  await expect(page.getByText(name)).toHaveCount(0);
+  await owner.close();
+});
+
+test('settings: one button saves every block that was changed', async ({ browser }) => {
+  const owner = await ownerContext(browser, { width: 390, height: 844 });
+  const page = await owner.newPage();
+  await page.goto('/admin/einstellungen');
+  await page.waitForLoadState('networkidle');
+  const bar = page.getByTestId('settings-unsaved');
+  await expect(bar).toHaveCount(0);
+  const before = { address: await page.getByLabel('Adresse').inputValue(), pause: await page.getByLabel('Mindestpause (min)').inputValue() };
+  await page.getByLabel('Adresse').fill('Testgasse 5, 1010 Wien');
+  await page.getByLabel('Mindestpause (min)').fill('35');
+  await expect(bar).toContainText('Betrieb, Arbeitszeitregeln');
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/speichern.png` });
+  await bar.getByRole('button', { name: 'Alles speichern' }).click();
+  await expect(bar).toHaveCount(0);
+  await page.reload();
+  await page.waitForLoadState('networkidle');
+  await expect(page.getByLabel('Adresse')).toHaveValue('Testgasse 5, 1010 Wien');
+  await expect(page.getByLabel('Mindestpause (min)')).toHaveValue('35');
+  await page.getByLabel('Adresse').fill(before.address);
+  await page.getByLabel('Mindestpause (min)').fill(before.pause);
+  await bar.getByRole('button', { name: 'Alles speichern' }).click();
+  await expect(bar).toHaveCount(0);
+  await owner.close();
+});
+
+test('access for the tax adviser: back to the export, and an account without time pages', async ({ browser }) => {
+  const owner = await ownerContext(browser, { width: 390, height: 844 });
+  const page = await owner.newPage();
+  await page.goto('/admin/mitarbeiter/neu?rolle=payroll');
+  await page.waitForLoadState('networkidle');
+  const email = `kanzlei.${Date.now()}@example.at`;
+  await page.getByLabel('Name', { exact: true }).fill('Kanzlei Huber');
+  await page.getByLabel(/E-Mail \(Login\)/).fill(email);
+  await page.locator('form button.btn-primary').last().click();
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/lohn.png` });
+  await expect(page.getByTestId('payroll-added')).toContainText(`Die Einladung ging an ${email}.`);
+  const id = new URL(page.url()).searchParams.get('zugang');
+  await page.goto(`/admin/mitarbeiter/${id}`);
+  await expect(page.getByText('Zugang für die Lohnverrechnung')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Urlaub', exact: true })).toHaveCount(0);
+  await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Kanzlei Huber');
+  expect((await owner.request.patch('/api/admin/users', { data: { id, active: false } })).ok()).toBe(true);
+  await owner.close();
+});
+
 test('roster check: weekend work can be allowed where it is missed', async ({ browser }) => {
   const owner = await ownerContext(browser, { width: 360, height: 740 });
   const name = `Wanda Wochenende ${Date.now() % 1e6}`;
@@ -2553,7 +2662,8 @@ async function readText(bytes: Buffer): Promise<{ pages: string[] }> {
 }
 
 test('company holiday: entered for the people chosen, taken back as a whole', async ({ browser }) => {
-  await createPerson(browser, 'Berta Betriebsurlaub', { startDate: '2026-01-01' });
+  await createPerson(browser, 'Berta Betriebsurlaub', { startDate: localDate(new Date()) });
+  await createPerson(browser, 'Sandro Standoffen', { startDate: '2019-01-01' });
   const owner = await ownerContext(browser, { width: 360, height: 740 });
   const page = await owner.newPage();
   await page.goto('/admin/abwesenheiten');
@@ -2564,6 +2674,7 @@ test('company holiday: entered for the people chosen, taken back as a whole', as
   await form.getByLabel('Letzter Tag').fill('2027-08-13');
   const berta = form.getByRole('listitem').filter({ hasText: 'Berta Betriebsurlaub' });
   await expect(berta).toContainText('5 Tage, danach');
+  await expect(form.getByRole('listitem').filter({ hasText: 'Sandro Standoffen' })).toContainText('5 Tage · Urlaubsstand noch nicht eingetragen');
   await expect(berta.getByRole('checkbox')).toBeChecked();
   // only her: everybody else is unticked
   for (const box of await form.getByTestId('holiday-people').getByRole('checkbox', { checked: true }).all().then((all) => all.reverse())) await box.uncheck();

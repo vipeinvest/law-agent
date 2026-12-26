@@ -25,6 +25,8 @@ import { AbsenceForm } from '@/app/(app)/app/abwesenheiten/AbsenceForm';
 import { AbsenceTable } from '@/app/(app)/app/abwesenheiten/AbsenceTable';
 import { OnboardingPanel } from './OnboardingPanel';
 import { ReviewButton } from './ReviewButton';
+import { RemovePerson } from './RemovePerson';
+import { recordsOf } from '@/lib/remove-person';
 import { RetentionHold } from './RetentionHold';
 import { VacationAccount } from './VacationAccount';
 import { correctionView, listCorrections } from '@/lib/correction-store';
@@ -71,7 +73,9 @@ export default async function EmployeeDetail({ params, searchParams }: { params:
   const [ny, nm] = month === 12 ? [year + 1, 1] : [year, month + 1];
   const canEditMaster = hasRole(s.user, 'admin');
   const questionnaire = canEditMaster && !s.org.trial_ends_at; // not part of the trial
-  const tab = searchParams.tab === 'urlaub' || (searchParams.tab === 'stammdaten' && canEditMaster) || (searchParams.tab === 'onboarding' && questionnaire) ? searchParams.tab : 'zeiten';
+  // an account for payroll has neither times nor vacation, unless the person worked here in another role before
+  const noTimes = canEditMaster && user.role === 'payroll' && !(await db.query(`select 1 from zt_time_entries where user_id = $1 and deleted_at is null union all select 1 from zt_absences where user_id = $1 and deleted_at is null union all select 1 from zt_periods where user_id = $1 limit 1`, [user.id])).rows.length;
+  const tab = noTimes ? 'stammdaten' : searchParams.tab === 'urlaub' || (searchParams.tab === 'stammdaten' && canEditMaster) || (searchParams.tab === 'onboarding' && questionnaire) ? searchParams.tab : 'zeiten';
   const ob = tab === 'onboarding' ? await loadOnboardingForAdmin(db, s.org, user.id) : null;
   const managers = (await listUsers(db, s.org.id)).filter((u) => ['owner', 'admin', 'manager'].includes(u.role)).map((u) => ({ id: u.id, name: u.name }));
   const absences = tab === 'zeiten' ? await listAbsences(db, s.org.id, user.id, summary.from, '9999-12-31') : [];
@@ -91,9 +95,9 @@ export default async function EmployeeDetail({ params, searchParams }: { params:
     <div>
       <PageHeader
         title={user.name}
-        subtitle={`${user.email ?? 'ohne E-Mail'}${user.personnel_no ? ' · ' + user.personnel_no : ''} · ${fmtH(contractOn(emp, today).weeklyMinutes)}/Woche`}
+        subtitle={`${user.email ?? 'ohne E-Mail'}${user.personnel_no ? ' · ' + user.personnel_no : ''}${noTimes ? ' · Zugang für die Lohnverrechnung' : ` · ${fmtH(contractOn(emp, today).weeklyMinutes)}/Woche`}`}
         action={
-          <div className="flex flex-wrap gap-1">
+          !noTimes && <div className="flex flex-wrap gap-1">
             <Link href={`/admin/mitarbeiter/${user.id}?m=${m}`} className={`tab ${tab === 'zeiten' ? 'tab-active' : ''}`}>
               Zeiten
             </Link>
@@ -149,6 +153,7 @@ export default async function EmployeeDetail({ params, searchParams }: { params:
               ZIP herunterladen
             </a>
           </Card>
+          {user.id !== s.user.id && (user.role !== 'owner' || s.user.role === 'owner') && !trialOf(s.org)?.over && !(await recordsOf(db, s.org.id, [user.id])).size && <RemovePerson id={user.id} name={user.name} />}
           <Card title="Löschsperre">
             <RetentionHold userId={user.id} name={user.name} reason={user.retention_hold ?? null} />
           </Card>

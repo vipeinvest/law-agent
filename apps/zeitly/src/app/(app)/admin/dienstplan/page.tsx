@@ -18,6 +18,7 @@ import { fmtDate, fmtDateTime } from '@/lib/format';
 import { PageHeader } from '@/components/ui';
 import { StandsIn } from '../StandsIn';
 import { Planner } from './Planner';
+import { JoinRoster } from './JoinRoster';
 import { PrintPlan } from './PrintPlan';
 import { orgPlaces, startPlace } from '@/lib/places';
 import { PlacesProvider } from '@/components/places';
@@ -53,7 +54,7 @@ export default async function RosterPage({ searchParams }: { searchParams: { w?:
     <div>
       <PageHeader
         title={`Dienstplan ${isoWeekKey(monday).replace('-W', ' · KW ')}`}
-        subtitle={`${fmtDate(monday)} – ${fmtDate(addDays(monday, 6))} · ${plan.shifts.length} ${plan.shifts.length === 1 ? 'Schicht' : 'Schichten'}${drafts ? ` · ${drafts} unveröffentlicht` : ' · veröffentlicht'}${open.length ? ` · ${open.length} offen` : ''}`}
+        subtitle={`${fmtDate(monday)} – ${fmtDate(addDays(monday, 6))} · ${plan.shifts.length || drafts ? `${plan.shifts.length} ${plan.shifts.length === 1 ? 'Schicht' : 'Schichten'}${drafts ? ` · ${drafts} unveröffentlicht` : ' · veröffentlicht'}` : 'noch keine Schichten'}${open.length ? ` · ${open.length} offen` : ''}`}
         action={
           <div className="flex items-center gap-1">
             <Link className="btn-ghost btn-sm" href={week(addDays(monday, -7))} aria-label="Vorige Woche">
@@ -98,6 +99,7 @@ export default async function RosterPage({ searchParams }: { searchParams: { w?:
           departmentsBudget={canSeeCost ? sumOfBudgets(allDepartments, plan.shifts.map((x) => plan.users.find((u) => u.id === x.user_id)?.department_id ?? null)) : null}
         />
       </PlacesProvider>
+      {canSeeCost && s.user.employment?.recordsTime === false && <JoinRoster id={s.user.id} employment={{ ...userEmployment(s.user, orgRules(s.org)), ...(orgRules(s.org).defaultByRoster ? { targetMode: 'plan' as const } : {}), recordsTime: true, trackingStart: today }} />}
       <PrintPlan
         company={s.org.name}
         title={`Dienstplan KW ${Number(isoWeekKey(monday).slice(-2))}, ${fmtDate(monday)} – ${fmtDate(addDays(monday, 6))}`}

@@ -22,13 +22,15 @@ export type StaffField = (typeof STAFF_FIELDS)[number];
 export type StaffColumns = Partial<Record<StaffField, number | null>>;
 
 const cells = z.array(z.string().max(500)).max(100);
-export const tableSchema = z.object({ headers: cells, rows: z.array(cells).min(1).max(MAX_STAFF, `Höchstens ${MAX_STAFF} Personen auf einmal. Bitte die Liste aufteilen.`) });
+export const tableSchema = z.object({ headers: cells, rows: z.array(cells).min(1).max(MAX_STAFF * 2) });
 export const staffSchema = z.object({
   table: tableSchema,
   columns: z.object(Object.fromEntries(STAFF_FIELDS.map((f) => [f, z.number().int().min(0).nullable().optional()])) as Record<StaffField, z.ZodOptional<z.ZodNullable<z.ZodNumber>>>),
   /** Work days of those for whom the list names none: the same every week, or changing ones by the roster. */
   byRoster: z.boolean().optional(),
   workDays: z.array(z.number().int().min(1).max(7)).min(1).max(7).transform((days) => [...new Set(days)].sort()).optional(),
+  /** Indexes of lines that are not wanted. */
+  skip: z.array(z.number().int().min(0)).max(MAX_STAFF * 2).default([]),
   dryRun: z.boolean().default(true),
   /** Mail with the way to sign in; never sent unless asked for. */
   invite: z.boolean().default(false),
@@ -36,7 +38,7 @@ export const staffSchema = z.object({
 
 export interface StaffRow {
   row: number;
-  state: 'new' | 'exists' | 'error';
+  state: 'new' | 'exists' | 'error' | 'skipped';
   error?: string;
   /** What the problems are about, so that it can be corrected on the spot. */
   faults?: StaffField[];
@@ -45,6 +47,8 @@ export interface StaffRow {
   email: string;
   personnelNo: string | null;
   weeklyMinutes: number;
+  /** The list says nothing about the hours. */
+  usualHours: boolean;
   workDays: number[];
   byRoster: boolean;
   startDate: string | null;
@@ -55,63 +59,138 @@ export interface StaffRow {
 }
 
 const EMAIL = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]{2,}$/;
-const NEEDLES: Array<[StaffField, RegExp]> = [
-  ['email', /e-?mail/],
-  ['firstName', /vorname|first ?name/],
-  ['lastName', /nachname|familienname|zuname|last ?name/],
-  ['personnelNo', /pers.*n(r|ummer|o)\b|personalnummer|^pnr|^nr\.?$|^nummer$|(mitarbeiter|dienstnehmer)-?n(r|ummer)/],
-  ['weeklyHours', /^(?!.*(urlaub|über|mehr|gut|plus|minus|saldo|lohn|satz)).*(wochenst|wo?std|stunden|\bstd\b|\bh\b|besch.*ausmaß)/],
-  ['workDays', /^(?!.*urlaub).*(arbeitstage|wochentage|einsatztage|diensttage|^tage$)/],
-  ['startDate', /eintritt|beginn|start|seit/],
-  // what is left of last year only, or money, is neither the balance nor the yearly days
-  ['vacationLeft', /^(?!.*(vorjahr|\bvj\b|alturlaub|anspruch|geld|entgelt)).*(rest.*urlaub|urlaub.*(rest|offen|saldo)|urlaubsstand|offen.*urlaub)/],
-  ['vacationDays', /^(?!.*(vorjahr|\bvj\b|alturlaub|übertrag|rest|offen|saldo|geld|entgelt)).*urlaub/],
-  ['balance', /^(?!.*urlaub).*(saldo|zeitkonto|übertrag|gutstunden|plusstunden)/],
-  ['name', /name|mitarbeiter|person|dienstnehmer|arbeitnehmer|beschäftigte/],
-];
+const WEEKDAY = /^(mo|di|mi|do|fr|sa|so|(mon|diens|donners|frei|sams|sonn)tag|mittwoch)\.?$/;
+/** Hours or money, but not the hours of a week. */
+const OTHER_HOURS = /urlaub|über|mehr|gut|plus|minus|saldo|lohn|gehalt|satz|€|eur|brutto|netto|verdienst|kosten|tag|tägl|monat|jahr|\bza\b|ausgleich|konto|offen|pause|krank|nacht|anmerk|bemerk|notiz|kommentar/;
+const otherHours = (h: string) => WEEKDAY.test(h) || OTHER_HOURS.test(h);
+const BOTH_NAMES = /(nach|familien|zu)name.*vorname|vorname.*(nach|familien|zu)name|\bname\b.*\bvorname|vor-? ?(und|u\.|&|\+|\/) ?(nach|zu|familien)name/;
+/** Which heading means what; the first entry of a field that fits a column wins. */
+const NEEDLES: Array<[StaffField, (h: string) => boolean]> = (
+  [
+    ['email', /e-?mail/],
+    ['name', BOTH_NAMES],
+    ['firstName', /vorname|first ?name/],
+    ['lastName', /nachname|familienname|zuname|last ?name/],
+    ['personnelNo', /pers.*n(r|ummer|o)\b|personalnummer|^pnr|^nr\.?$|^nummer$|(mitarbeiter|dienstnehmer)-?n(r|ummer)/],
+    ['weeklyHours', /^(?!über|mehr|gut|plus|minus|rest|offen).*(wochenst|wochenarbeitszeit|wo\.?-?std|(stunden|std\.?|\bh) ?(\/|pro|je|p\.) ?wo?)/],
+    ['weeklyHours', (h) => /stunden|\bstd\b|\bh\b/.test(h) && !/\bkv\b/.test(h) && !otherHours(h)],
+    ['weeklyHours', /ausmaß/],
+    // full-time by the collective agreement, unless something says what is agreed
+    ['weeklyHours', (h) => /stunden|\bstd\b/.test(h) && !otherHours(h)],
+    ['workDays', /^(?!.*(urlaub|frei)).*(arbeitstage|wochentage|einsatztage|diensttage|^tage$)/],
+    ['startDate', /eintritt/],
+    ['startDate', /^(?!.*(karenz|lehr|saldo|probe|urlaub)).*(beginn|start|seit)/],
+    // what is left of last year only, or money, is neither the balance nor the yearly days
+    ['vacationLeft', /^(?!.*(vorjahr|\bvj\b|alturlaub|anspruch|geld|entgelt)).*(rest.*urlaub|urlaub.*(rest|offen|saldo)|urlaubsstand|offen.*urlaub)/],
+    ['vacationDays', /^(?!.*(vorjahr|\bvj\b|alturlaub|übertrag|rest|offen|saldo|geld|entgelt|verbrauch|genommen|konsum|geplant)).*urlaub/],
+    ['balance', /^(?!.*urlaub).*(saldo|zeitkonto|übertrag|gutstunden|plusstunden)/],
+    ['name', /^(?!.*(firm|benutzer|user|login|vorgesetz|leit|kurz|bank)).*(name|mitarbeiter|person|dienstnehmer|arbeitnehmer|beschäftigte)/],
+  ] as Array<[StaffField, RegExp | ((h: string) => boolean)]>
+).map(([f, m]) => [f, m instanceof RegExp ? (h) => m.test(h) : m]);
 
 const HOURS = /\d ?(h|std|stunden?)\b/i;
-const filledCells = (row: string[]) => row.filter((c) => c.trim());
-/** A list copied without its heading starts with a person: an address gives it away, a line without any known heading, or a number next to a single one ("Eva Startinger", 38,5). */
-function headingsIn(row: string[]): number {
-  const cells = filledCells(row).map((h) => h.trim());
-  const found = cells.filter((h) => !HOURS.test(h) && NEEDLES.some(([, re]) => re.test(h.toLowerCase()))).length;
-  return !cells.some((h) => EMAIL.test(h)) && found > (cells.some((h) => /^[+-]?\d[\d.,:/]*$/.test(h)) ? 1 : 0) ? found : 0;
-}
-const TOTAL = /^(zwischen|gesamt)?summe\b|^(ins)?gesamt\b|^total\b/i;
+const filledCells = (row: string[]) => row.map((c) => c.trim()).filter(Boolean);
+/** Words of headings. A job ("Mitarbeiter Service", "Personalchef") or a name has others as well. */
+const WORDS = /(name|namens?|nummer|stunden|tage|urlaub|adresse|datum|ausmaß|anspruch|saldo|konto|arbeitszeit)$|^(mitarbeiter|dienstnehmer|arbeitnehmer|beschäftigte|person)(in|innen|nen|n|r|en|s)?$|^(personal|pers|nr|no|pnr|e|e?mail|std|wo?std|wochenstd|h|wo|woche|eintritt|eintritts|beginn|dienstbeginn|start|seit|jahr|übertrag|stand|rest|offen|soll|und|u|pro|je|p|lt|laut|vertrag|in|am|ab|inkl|ohne|der|des|vor|nach|first|last|nur|dienstlich|privat|vollständige[rn]?|wöchentliche?|vereinbarte?|ma|kv|tatsächliche?|normal|aktuelle?)$|^(personal|pers|mitarbeiter|dienstnehmer)nr$/;
+const SIDE = /^(abteilung|bereich|filiale|standort|team|gruppe|tätigkeit|funktion|position|beruf|anrede|titel|tel|handy|geb|lfd|status|firma)/;
+const wordsOf = (h: string) => h.toLowerCase().split(/[^\p{L}]+/u).filter(Boolean);
+const isHeading = (h: string) => !HOURS.test(h) && !/^(seit|ab|am) \d|^[^\d]*\b20\d\d$/i.test(h) && NEEDLES.some(([, fits]) => fits(h.toLowerCase())) && wordsOf(h).every((w) => WORDS.test(w));
 
-/** Headings and people of a list as it was pasted or read: without a title above, totals below and columns with nothing in them. */
-export function staffTable(raw: string[][]): { headers: string[]; rows: string[][] } {
-  // the first line, unless the headings come after a title
-  const later = raw.slice(0, 10).findIndex((r, i) => i > 0 && filledCells(r).length > 1 && headingsIn(r) > (raw.slice(0, i).every((x) => filledCells(x).length < 2) ? 0 : 1));
-  const at = later > 0 && !(filledCells(raw[0]).length > 1 && headingsIn(raw[0])) ? later : headingsIn(raw[0] ?? []) ? 0 : -1;
-  const people = raw.slice(at + 1).filter((r) => filledCells(r).length && !TOTAL.test(filledCells(r)[0].trim()));
-  const names = (at < 0 ? [] : raw[at]).map((h) => (/^Spalte \d+$/.test(h.trim()) ? '' : h.trim()));
+/** A heading with words of its own ("Std (Winter)"); says less than a real one, so it only counts in the first line. */
+const mayBeHeading = (h: string) => !/\d/.test(h) && !/^(mitarbeiter|dienstnehmer|arbeitnehmer|beschäftigte|personal)/i.test(h) && NEEDLES.some(([, fits]) => fits(h.toLowerCase())) && wordsOf(h).some((w) => WORDS.test(w));
+
+/** How many headings a line has; 0 when it is a person: an address gives it away, a number next to a single one ("Paul Klein", "Mitarbeiter", 20), or that single one being the job. */
+function headingsIn(row: string[]): number {
+  const cells = filledCells(row);
+  const found = cells.filter(isHeading);
+  if (cells.some((h) => EMAIL.test(h)) || (found.length === 1 && cells.some((h) => /^[+-]?\d[\d.,:/]*$/.test(h)))) return 0;
+  const job = found.length === 1 && /^(mitarbeiter|dienstnehmer|arbeitnehmer|beschäftigte|person)/i.test(found[0]) && !isHeading(cells[0]) && !SIDE.test(cells[0].toLowerCase());
+  return job ? 0 : found.length;
+}
+
+const TOTAL = /^((zwischen|gesamt|end)?summe|(ins)?gesamt|s u m m e)( \p{L}+)?:?$|^(total|gesamtstunden|(wochen)?stunden gesamt|durchschnitt|anzahl|ø|σ|∑):?$/iu;
+/** "Summe", "Gesamt 2 Mitarbeiter", "Total Stunden", but not somebody called "Peter Total". */
+function isTotal(text: string): boolean {
+  if (TOTAL.test(text)) return true;
+  const m = /^((?:zwischen|gesamt|end)?summe|(?:ins)?gesamt|total)(?!\p{L})(.*)$/iu.exec(text);
+  return !!m && (!/^total/i.test(m[1]) || /\d/.test(m[2]) || wordsOf(m[2]).some((w) => WORDS.test(w)));
+}
+/** A line below the headings that is no person: a total, the name of a group, a note. */
+function isAside(row: string[], full: boolean): boolean {
+  const cells = filledCells(row);
+  const words = cells.filter((c) => /[\p{L}σ∑]/iu.test(c));
+  // a name next to it makes it a person: "Summe", "Eva"
+  if (words.length && isTotal(words[0]) && (words.slice(1).every((w) => /\d/.test(w)) || /\d/.test(cells[cells.indexOf(words[0]) + 1] ?? ''))) return true;
+  if (cells.length !== 1) return false;
+  return !words.length || (!HOURS.test(cells[0]) && /^[*•]|:|^stand\b|^seite \d|\d{1,2}\.\d{1,2}\.|\b20\d\d\b/i.test(cells[0])) || (full && (!/[ ,]/.test(cells[0]) || /\b(alle|ohne|bitte|nur|mit|und|für|ist|sind)\b/i.test(cells[0])));
+}
+
+export interface StaffTable {
+  headers: string[];
+  rows: string[][];
+  /** Indexes of lines that do not look like a person. */
+  skip: number[];
+  /** Lines above the headings. */
+  above: string[];
+}
+
+/** Headings and people of a list as it was pasted or read: without a title above and columns with nothing in them. */
+export function staffTable(lines: string[][]): StaffTable {
+  // a sheet names its empty headings itself
+  const raw = lines.map((r) => r.slice(0, 100).map((c) => (/^Spalte \d+$/.test(c.trim()) ? '' : c)));
+  const top = raw.slice(0, 10).map(headingsIn);
+  // the first line, unless the headings come after a title: a line of its own, or one with fewer of them
+  const later = top.findIndex((n, i) => {
+    const cells = filledCells(raw[i]);
+    if (!i || !n || cells.filter((c) => isHeading(c) || SIDE.test(c.toLowerCase())).length * 2 < cells.length) return false;
+    const titles = raw.slice(0, i).every((x) => filledCells(x).length < 2);
+    return (n > top[0] && (n > 1 || titles)) || (titles && cells.length > 1);
+  });
+  const first = filledCells(raw[0] ?? []);
+  const headed = top[0] > 0 || (first.some(mayBeHeading) && !first.some((c) => /\d|@/.test(c)));
+  const at = later > 0 ? later : headed ? 0 : -1;
+  const people = raw.slice(at + 1).filter((r) => filledCells(r).length);
+  const names = (at < 0 ? [] : raw[at]).map((h) => h.trim());
   const width = Math.max(names.length, ...people.map((r) => r.length), 0);
   const used = Array.from({ length: width }, (_, i) => i).filter((i) => names[i] || people.some((r) => r[i]?.trim()));
-  return { headers: used.map((c, i) => names[c] || `Spalte ${i + 1}`), rows: people.map((r) => used.map((c) => r[c] ?? '')) };
+  // "Küche" alone in a line is a group where the others have more to say
+  const more = people.filter((r) => filledCells(r).length > 1).length * 2 >= people.length;
+  return {
+    headers: used.map((c, i) => names[c] || `Spalte ${i + 1}`),
+    rows: people.map((r) => used.map((c) => r[c] ?? '')),
+    skip: people.flatMap((r, i) => (isAside(r, more) ? [i] : [])),
+    above: raw.slice(0, Math.max(at, 0)).map((r) => filledCells(r).join(' ')).filter(Boolean),
+  };
 }
+/** The sheet with the people: the one with the most headings, otherwise the first. */
+export const staffSheet = (sheets: string[][][]): number => ((n) => n.indexOf(Math.max(...n)))(sheets.map((raw) => Math.max(0, ...raw.slice(0, 10).map(headingsIn))));
 
-export function guessColumns(t: { headers: string[]; rows: string[][] }): StaffColumns {
+export function guessColumns(t: { headers: string[]; rows: string[][]; skip?: number[] }): StaffColumns {
   const out: StaffColumns = {};
   const taken = new Set<number>();
+  const heads = t.headers.map((h) => h.trim().toLowerCase().replace(/\s+/g, ' '));
+  const rows = t.rows.filter((_, i) => !t.skip?.includes(i));
   const take = (field: StaffField, i: number) => {
     if (i < 0 || out[field] != null) return;
     out[field] = i;
     taken.add(i);
   };
-  for (const [field, re] of NEEDLES) take(field, t.headers.findIndex((h, i) => !taken.has(i) && re.test(h.trim().toLowerCase())));
-  take('email', t.headers.findIndex((_, i) => t.rows.some((r) => EMAIL.test((r[i] ?? '').trim()))));
-  if (out.name == null && out.lastName == null) take('name', t.headers.findIndex((_, i) => !taken.has(i) && t.rows.every((r) => /\p{L}{2}/u.test(r[i] ?? ''))));
+  const drop = (field: StaffField) => {
+    taken.delete(out[field]!);
+    delete out[field];
+  };
+  for (const [field, fits] of NEEDLES) take(field, heads.findIndex((h, i) => !taken.has(i) && fits(h)));
+  take('email', heads.findIndex((_, i) => rows.some((r) => EMAIL.test((r[i] ?? '').trim()))));
+  if (out.name == null && out.lastName == null) take('name', heads.findIndex((_, i) => !taken.has(i) && rows.every((r) => /\p{L}{2}/u.test(r[i] ?? ''))));
   if (out.firstName != null && out.lastName != null) out.name = null;
-  // whatever the heading says, "20 Std" are hours and "Mo-Fr" are days
-  const mostly = (i: number, fits: (cell: string) => boolean) => ((cells) => cells.length > 0 && cells.filter(fits).length * 2 >= cells.length)(t.rows.map((r) => filled(r[i])).filter(Boolean));
-  if (out.workDays != null && !mostly(out.workDays, (c) => parseWorkDays(c) !== null)) {
-    taken.delete(out.workDays);
-    delete out.workDays;
-  }
-  take('weeklyHours', t.headers.findIndex((_, i) => !taken.has(i) && t.rows.some((r) => HOURS.test(r[i] ?? '')) && mostly(i, (c) => weekHours(c) !== null)));
-  take('workDays', t.headers.findIndex((_, i) => !taken.has(i) && mostly(i, (c) => parseWorkDays(c) !== null)));
+  const mostly = (i: number, fits: (cell: string) => boolean) => ((cells) => cells.length > 0 && cells.filter(fits).length * 2 >= cells.length)(rows.map((r) => filled(r[i])).filter(Boolean));
+  if (out.workDays != null && !mostly(out.workDays, (c) => parseWorkDays(c) !== null)) drop('workDays');
+  // when work starts in the morning, and a phone number below "Nr."
+  if (out.startDate != null && mostly(out.startDate, (c) => /^\d{1,2}:\d{2}/.test(c))) drop('startDate');
+  if (out.personnelNo != null && /tel|handy|mobil|^nr\.?$|^nummer$/.test(heads[out.personnelNo]) && mostly(out.personnelNo, (c) => /^(\+|0[1-9])[\d /()-]{6,}$/.test(c))) drop('personnelNo');
+  // "20 Std" are hours and "Mo-Fr" are days, unless the heading speaks of others
+  take('weeklyHours', heads.findIndex((h, i) => !taken.has(i) && !otherHours(h) && rows.some((r) => HOURS.test(r[i] ?? '')) && mostly(i, (c) => weekHours(c) !== null)));
+  take('workDays', heads.findIndex((h, i) => !taken.has(i) && /^spalte \d+$|tag|dienst|arbeit|wann|einsatz|woche|plan/.test(h) && !/frei|ruhe|putz|kürzel|geschlossen|urlaub|schul|liefer|notdienst|bereitschaft/.test(h) && mostly(i, (c) => parseWorkDays(c) !== null)));
   return out;
 }
 
@@ -119,9 +198,11 @@ const filled = (s: string | undefined) => (s && !/^[-–—\s]*$/.test(s) ? s.no
 /** Excel hands over 38.333333333 for a calculated cell. */
 const short = (s: string) => (/^[+-]?\d+[.,]\d{3,}$/.test(s) ? String(Math.round(Number(s.replace(',', '.')) * 100) / 100) : s);
 
-/** Hours of the week, also as "20 Std/Woche". */
-function weekHours(s: string): number | null {
-  const n = parseHours(s.replace(/ ?(?:\/|pro|je|p\.) ?w(?:o(?:che)?)?\.?$/i, ''));
+/** Hours of the week, also as "20 Std/Woche" or as a share of full-time work. */
+function weekHours(s: string, full = 2400): number | null {
+  const share = /^(\d{1,3}(?:[.,]\d+)?) ?%$/.exec(s);
+  if (share) return ((p) => (p > 0 && p <= 100 ? Math.round((full * p) / 100) : null))(Number(share[1].replace(',', '.')));
+  const n = parseHours(s.replace(/wochen(?=st)/i, '').replace(/ ?(?:\/|pro|je|p\.)? ?w(?:o(?:che)?|ö(?:ch(?:entl(?:ich)?)?)?)?\.?$/i, ''));
   return n !== null && n <= 3600 ? n : null;
 }
 const MONTH_NAMES = ['jän|jan', 'feb', 'mär|mrz|maer', 'apr', 'mai', 'jun', 'jul', 'aug', 'sep', 'okt', 'nov', 'dez'];
@@ -132,53 +213,71 @@ function hireDate(s: string): string | null {
   return parseHireDate(m ? `1.${month}.${m[3]}` : s);
 }
 
+/** "Paul Klein, BA" is no surname followed by a first name. */
+const TITLES = /,(?: ?(?:dr|mag|ing|di|fh|dipl|ba|bsc|bed|msc|ma|mba|med|bakk|phd|ll\.?[bm]|jun|sen|jr|sr)\b[.()]*)+$/i;
 type Known = Pick<UserRow, 'id' | 'name' | 'email' | 'personnel_no' | 'active' | 'invited_at' | 'last_login_at'>;
 
 function readRows(req: z.infer<typeof staffSchema>, known: Known[], defaults: Employment): StaffRow[] {
   const { columns, table } = req;
+  const skip = new Set(req.skip);
+  const heading = (f: StaffField) => (columns[f] == null ? '' : (table.headers[columns[f]!] ?? '').toLowerCase());
+  // 100 and 50 below "Beschäftigungsausmaß" are percentages, also the 50
+  const most = columns.weeklyHours == null ? 0 : Math.max(...table.rows.map((r, i) => (skip.has(i) ? 0 : Number((r[columns.weeklyHours!] ?? '').replace(',', '.')) || 0)));
+  const inPercent = /%/.test(heading('weeklyHours')) && !/\d/.test(heading('weeklyHours')) ? true : /%|ausmaß/.test(heading('weeklyHours')) && most === 100;
+  const lastFirst = /name.*vorname/.test(heading('name'));
   const emails = new Set<string>();
   const unreachable = new Set<string>(); // people of the list without an address, by name and number
   const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
   const numbers = new Map(known.filter((u) => u.personnel_no).map((u) => [u.personnel_no!.toLowerCase(), u.name]));
   return table.rows.map((r, i): StaffRow => {
     const cell = (f: StaffField) => (columns[f] == null ? '' : filled(r[columns[f]!]));
-    const whole = cell('name');
-    const swapped = /^([^,]+), ([^,]+)$/.exec(whole); // "Huber, Anna"
-    const full = [cell('firstName'), cell('lastName')].filter(Boolean).join(' ') || (swapped ? `${swapped[2]} ${swapped[1]}` : whole);
+    const [first, last] = [cell('firstName'), cell('lastName')];
+    const single = cell('name') || last || first;
     // "Petra Meier 20 Std" in a single column
-    const withHours = columns.weeklyHours == null ? /^(.*\p{L}\.?)[ ,(]+(\d{1,2}(?:[.,]\d{1,2})? ?(?:h|std|stunden?)\b[^)]*)\)?$/iu.exec(full) : null;
-    const name = withHours ? withHours[1] : full;
+    const withHours = columns.weeklyHours == null ? /^(.*?\p{L}\.?)[ ,(:–-]+(\d{1,2}(?:[.,:]\d{1,2})? ?(?:h|std|stunden?)\b[^)]*)\)?$/iu.exec(single) : null;
+    const whole = withHours ? withHours[1] : single;
+    // "Huber, Anna", or "Huber Anna" below "Nachname Vorname"
+    const swapped = (TITLES.test(whole) ? null : /^([^,]+), ?([^,]+)$/.exec(whole)) ?? (lastFirst ? /^(\S+) (\S+)$/.exec(whole) : null);
+    const full = first && last ? `${first} ${last}` : swapped ? `${swapped[2]} ${swapped[1]}` : first && !whole.toLowerCase().includes(first.toLowerCase()) ? `${first} ${whole}` : whole;
+    const name = full.trim();
+    if (skip.has(i)) return { row: i + 1, state: 'skipped', name: filledCells(r).join(' '), email: '', personnelNo: null, weeklyMinutes: 0, usualHours: true, workDays: [], byRoster: false, startDate: null, vacationDays: 0, vacationLeft: null, openingBalanceMinutes: 0 };
     const email = cell('email').replace(/^mailto:/i, '').toLowerCase();
     const errors: string[] = [];
     const faults: StaffField[] = [];
     const wrong = (f: StaffField, message: string) => {
       errors.push(message);
-      faults.push(f);
+      // without a column of its own it can only be put right next to the name
+      faults.push(columns[f] != null ? f : columns.name != null ? 'name' : 'lastName');
     };
     const read = <T>(f: StaffField, fallback: T, parse: (s: string) => T | null, message: string, text = cell(f)): T => {
       if (!text) return fallback;
-      const value = parse(short(text));
+      const value = parse(f === 'startDate' ? text : short(text)); // 03.2021 is a month
       if (value === null) wrong(f, `${message} („${text}“)`);
       return value ?? fallback;
     };
-    if (!name) wrong(columns.name == null ? 'lastName' : 'name', 'Name fehlt');
-    else if (name.length > 120) wrong(columns.name == null ? 'lastName' : 'name', 'Name ist zu lang');
+    if (!name) wrong('name', 'Name fehlt');
+    else if (name.length > 120) wrong('name', 'Name ist zu lang');
+    else if (columns.weeklyHours == null && /\d/.test(name)) wrong('name', 'Im Namen steht eine Zahl. Sind es die Wochenstunden, schreib sie als „20 Std“ dahinter');
     if (email && (!EMAIL.test(email) || email.length > 200)) wrong('email', 'E-Mail ist ungültig');
     else if (emails.has(email)) wrong('email', 'E-Mail steht schon weiter oben in der Liste');
     const days = read<number[] | 'plan' | null>('workDays', null, parseWorkDays, 'Arbeitstage unklar, z. B. Mo–Fr oder Dienstplan');
     const byRoster = days === 'plan' || (days === null && defaults.targetMode === 'plan');
     const workDays = Array.isArray(days) ? days : defaults.workDays;
+    const hoursText = withHours?.[2] ?? cell('weeklyHours');
+    // a share of full-time work: "50 %", 50 below "Ausmaß in %", or 0.5
+    const share = inPercent ? hoursText : heading('weeklyHours').includes('ausmaß') && /^(1|[01][.,]\d+)$/.test(hoursText) ? String(Number(hoursText.replace(',', '.')) * 100) : '';
     const row: StaffRow = {
       row: i + 1,
       state: 'new',
       name,
       email,
       personnelNo: cell('personnelNo') || null,
-      weeklyMinutes: read('weeklyHours', defaults.weeklyMinutes, weekHours, 'Wochenstunden unklar, z. B. 38,5', withHours?.[2]),
+      weeklyMinutes: read('weeklyHours', defaults.weeklyMinutes, (t) => weekHours(/^\d+([.,]\d+)?$/.test(share) ? `${share}%` : t, defaults.weeklyMinutes), 'Wochenstunden unklar, z. B. 38,5', hoursText),
+      usualHours: !hoursText,
       workDays,
       byRoster,
       startDate: read<string | null>('startDate', null, hireDate, 'Eintritt unklar, z. B. 01.09.2020'),
-      vacationDays: read('vacationDays', workDays.length * 5, (s) => ((n) => (n !== null && n >= 0 && n <= 60 ? n : null))(parseDays(s)), 'Urlaubstage unklar, 0 bis 60'),
+      vacationDays: read('vacationDays', workDays.length * 5, (s) => ((n) => (n !== null && n >= 0 && n <= 60 ? n : null))(/^\d ?wo(chen?)?\.?$/i.test(s) ? Number(s[0]) * workDays.length : parseDays(s)), 'Urlaubstage unklar, 0 bis 60'),
       vacationLeft: read<number | null>('vacationLeft', null, (s) => ((n) => (n !== null && Math.abs(n) <= 400 ? n : null))(parseDays(s)), 'Resturlaub unklar, z. B. 12,5'),
       openingBalanceMinutes: read('balance', 0, (s) => ((n) => (n !== null && Math.abs(n) <= 60000 ? n : null))(parseHours(s, { signed: true })), 'Startsaldo unklar, z. B. 12,5 oder -3'),
     };
@@ -206,10 +305,15 @@ function readRows(req: z.infer<typeof staffSchema>, known: Known[], defaults: Em
   });
 }
 
+/** Days of the company; somebody without any would have no vacation either. */
+export const usualDays = (rules: { defaultWorkDays: number[] }) => (rules.defaultWorkDays.length ? rules.defaultWorkDays : [1, 2, 3, 4, 5]);
+
 export interface StaffResult {
   dryRun: boolean;
   rows: StaffRow[];
   created: number;
+  /** Accounts of this save, to take it back. */
+  ids: string[];
   /** People of the list who can still get their first invitation: new ones, and earlier ones who have not had any. */
   invitable: number;
   invited: number;
@@ -219,34 +323,35 @@ export interface StaffResult {
 /** Creates the people of a list as employees with the company's usual working time, or shows what would be created. */
 export async function importStaff(db: DbClient, s: Session, actor: AuditActor, req: z.infer<typeof staffSchema>): Promise<StaffResult> {
   if (req.columns.name == null && req.columns.lastName == null) throw new ApiError(400, 'Bitte die Spalte für den Namen auswählen.');
+  if (req.table.rows.length - new Set(req.skip).size > MAX_STAFF) throw new ApiError(400, `Höchstens ${MAX_STAFF} Personen auf einmal. Bitte die Liste aufteilen.`);
   const rules = orgRules(s.org);
-  const defaults: Employment = { ...DEFAULT_EMPLOYMENT, weeklyMinutes: rules.normalWeeklyMinutes, workDays: req.workDays ?? rules.defaultWorkDays, ...((req.byRoster ?? rules.defaultByRoster) ? { targetMode: 'plan' as const } : {}) };
+  const defaults: Employment = { ...DEFAULT_EMPLOYMENT, weeklyMinutes: rules.normalWeeklyMinutes, workDays: req.workDays ?? usualDays(rules), ...((req.byRoster ?? rules.defaultByRoster) ? { targetMode: 'plan' as const } : {}) };
   const today = toISODate(new Date(), s.org.time_zone);
   const people = async (c: DbClient) => (await c.query<Known>(`select id, name, email, personnel_no, active, invited_at, last_login_at from zt_users where org_id = $1`, [s.org.id])).rows;
-  const untold = (known: Known[], rows: StaffRow[]) => known.filter((u) => u.active && u.email && !u.invited_at && !u.last_login_at && rows.some((r) => r.state !== 'error' && r.email === u.email!.toLowerCase()));
+  const untold = (known: Known[], rows: StaffRow[]) => known.filter((u) => u.active && u.email && !u.invited_at && !u.last_login_at && rows.some((r) => r.state !== 'error' && r.state !== 'skipped' && r.email === u.email!.toLowerCase()));
   if (req.dryRun) {
     const known = await people(db);
     const rows = readRows(req, known, defaults);
     await assertRoom(db, s.org, rows.filter((r) => r.state === 'new').length);
-    return { dryRun: true, rows, created: 0, invitable: rows.filter((r) => r.state === 'new' && r.email).length + untold(known, rows).length, invited: 0, notSent: [] };
+    return { dryRun: true, rows, created: 0, ids: [], invitable: rows.filter((r) => r.state === 'new' && r.email).length + untold(known, rows).length, invited: 0, notSent: [] };
   }
-  const { rows, created } = await inTx(db, async (c) => {
+  const { rows, ids } = await inTx(db, async (c) => {
     // two saves of the same list at the same time: the second one finds everybody there
     await c.query(`select id from zt_orgs where id = $1 for update`, [s.org.id]);
     const list = readRows(req, await people(c), defaults);
     await assertRoom(c, s.org, list.filter((r) => r.state === 'new').length);
-    let n = 0;
+    const made: string[] = [];
     for (const r of list.filter((x) => x.state === 'new')) {
       // the hire date may lie years back, and without one it stays open instead of looking like a new hire; the account starts now with the balance of the list
       const employment: Employment = { ...defaults, weeklyMinutes: r.weeklyMinutes, workDays: r.workDays, targetMode: r.byRoster ? 'plan' : undefined, vacationDaysPerYear: r.vacationDays, openingBalanceMinutes: r.openingBalanceMinutes, startDate: r.startDate ?? undefined, trackingStart: today };
       const { rows: user } = await c.query<UserRow>(`insert into zt_users (org_id, email, name, role, personnel_no, employment) values ($1,$2,$3,'employee',$4,$5) returning *`, [s.org.id, r.email || null, r.name, r.personnelNo, JSON.stringify(employment)]);
       await audit(c, actor, s.org.id, 'user.create', 'user', user[0].id, null, { ...user[0], source: 'list' });
       if (r.vacationLeft !== null) await insertVacationBooking(c, actor, s.org.id, { userId: user[0].id, kind: 'start', date: `${(r.startDate && r.startDate > today ? r.startDate : today).slice(0, 7)}-01`, days: r.vacationLeft, note: 'aus der Mitarbeiterliste' });
-      n++;
+      made.push(user[0].id);
     }
-    return { rows: list, created: n };
+    return { rows: list, ids: made };
   });
   const waiting = untold(await people(db), rows);
   const sent = req.invite && waiting.length ? await inviteUntold(db, s.org, s.user.name, waiting.map((u) => u.id)) : { invited: [], notSent: [] };
-  return { dryRun: false, rows, created, invitable: waiting.length - sent.invited.length, invited: sent.invited.length, notSent: sent.notSent };
+  return { dryRun: false, rows, created: ids.length, ids, invitable: waiting.length - sent.invited.length, invited: sent.invited.length, notSent: sent.notSent };
 }

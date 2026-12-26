@@ -3,7 +3,7 @@ import { useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { BellRing } from 'lucide-react';
 import { Field, Spinner } from '@/components/ui';
-import { clockEnd } from '@/lib/clock';
+import { clockEnd, typedBreak } from '@/lib/clock';
 
 async function post(url: string, body: object): Promise<string | null> {
   const res = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null);
@@ -80,10 +80,11 @@ export function EndAccess({ id, name }: { id: string; name: string }) {
 }
 
 /** Ends the forgotten clock of somebody in the team. */
-export function EndClock({ userId, startedAt, timeZone }: { userId: string; startedAt: string; timeZone: string }) {
+export function EndClock({ userId, startedAt, timeZone, clocked }: { userId: string; startedAt: string; timeZone: string; /** the person clocked a break */ clocked: boolean }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [end, setEnd] = useState('');
+  const [pause, setPause] = useState('');
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -97,7 +98,9 @@ export function EndClock({ userId, startedAt, timeZone }: { userId: string; star
   }
   function submit(e: FormEvent) {
     e.preventDefault();
-    send({ action: 'stop', endedAt: clockEnd(startedAt, end, timeZone) });
+    const breakMinutes = typedBreak(pause);
+    if (breakMinutes === null) return setError('Bitte die Pause in Minuten angeben, z. B. 30.');
+    send({ action: 'stop', endedAt: clockEnd(startedAt, end, timeZone), breakMinutes });
   }
   if (!open)
     return (
@@ -110,6 +113,11 @@ export function EndClock({ userId, startedAt, timeZone }: { userId: string; star
       <Field label="Arbeitsende" htmlFor={`end-${userId}`}>
         <input id={`end-${userId}`} type="time" className="input w-32 tabular-nums" value={end} onChange={(e) => setEnd(e.target.value)} required autoFocus />
       </Field>
+      {!clocked && (
+        <Field label="Pause (min)" htmlFor={`pause-${userId}`}>
+          <input id={`pause-${userId}`} inputMode="numeric" className="input w-24 tabular-nums" value={pause} onChange={(e) => setPause(e.target.value)} placeholder="0" />
+        </Field>
+      )}
       <div className="flex-1 min-w-[12rem]">
         <Field label="Grund (sieht auch die Person)" htmlFor={`why-${userId}`}>
           <input id={`why-${userId}`} className="input" value={reason} onChange={(e) => setReason(e.target.value)} minLength={3} maxLength={200} placeholder="z. B. laut Rücksprache" required />

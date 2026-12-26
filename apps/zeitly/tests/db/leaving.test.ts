@@ -23,6 +23,8 @@ let manager: string;
 let u: string;
 const TODAY = '2026-12-15';
 const leave = async (today = TODAY) => (await leavingOf(b.db, await b.org(), [await b.user(u)], today))[0];
+/** In the app for years; for newer accounts nobody knows what was open before. */
+const longStanding = (id: string) => b.db.query(`update zt_users set created_at = '2021-01-01' where id = $1`, [id]);
 const setEnd = (endDate: string | null) => b.db.query(`update zt_users set employment = employment || jsonb_build_object('endDate', $2::text) where id = $1`, [u, endDate]);
 const approve = async (month: number, body: object = {}) => {
   const r = await b.call(periods.POST, { body: { action: 'approve', userId: u, year: 2026, month, force: true, note: 'geprüft', ...body } });
@@ -50,6 +52,7 @@ beforeEach(async () => {
   await b.db.query(`delete from zt_users where id <> all($1::uuid[])`, [[admin, manager]]);
   await b.db.query(`update zt_orgs set settings = '{"normalWeeklyMinutes":2400}'`);
   u = await b.addUser('employee', 'Vera Vorbei', { startDate: '2020-01-01', trackingStart: '2026-11-01', endDate: '2026-11-30', openingBalanceMinutes: 600 }, manager);
+  await longStanding(u);
   await b.as(admin);
 });
 
@@ -182,6 +185,12 @@ describe('the payroll run of the last month', () => {
     expect([await leaving(10), await leaving(12)]).toEqual([[], []]);
     await b.call(vacation.POST, { body: { userId: u, kind: 'correction', date: '2026-07-01', days: -30, note: 'Auszahlung' } });
     expect(await leaving(11)).toMatchObject([{ vacationDays: 0, vacationDaysOver: 7.12 }]);
+    // an account of this year without a balance has no figure anywhere
+    await b.db.query(`update zt_users set created_at = '2026-05-01' where id = $1`, [u]);
+    expect(await leaving(11)).toMatchObject([{ vacationDays: null, vacationDaysOver: null, notes: expect.arrayContaining([expect.stringContaining('Urlaubsstand ist nicht eingetragen')]) }]);
+    expect((await sheet())![1][3]).toBe('nicht bekannt');
+    await b.call(send.POST, { body: { year: 2026, month: 11, includeJournals: false, markExported: false } });
+    expect(mails.at(-1)).toContain('offener Urlaub nicht bekannt, Stand fehlt');
   });
   it('goes by the last day that is entered now, also for an approved month', async () => {
     await setEnd(null);
@@ -193,6 +202,7 @@ describe('the payroll run of the last month', () => {
   it('has people who record no time, with their vacation only', async () => {
     await b.db.query(`update zt_users set employment = employment || '{"recordsTime":false}' where id = $1`, [u]);
     const lohn = await b.addUser('payroll', 'Paula Lohn', { startDate: '2020-01-01', endDate: '2026-11-30' });
+    await longStanding(lohn);
     const found = await leavingOf(b.db, await b.org(), [await b.user(u), await b.user(lohn)], TODAY);
     expect(found.map((l) => [l.name, l.vacation.days, l.balanceMinutes, leavingNotes(l).join(' ').includes('Vorläufig')])).toEqual([['Paula Lohn', 22.88, null, false], ['Vera Vorbei', 22.88, null, false]]);
     expect((await sheet())!.slice(1).map((r) => [r[1], r[3], r[4]])).toEqual([['Paula Lohn', 22.88, ''], ['Vera Vorbei', 22.88, '']]);

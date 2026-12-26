@@ -19,6 +19,8 @@ export interface Leaving {
   pn: string;
   endDate: string;
   vacation: VacationAtEnd;
+  /** Nobody has entered how many days were open when the account was created: `vacation` is no figure to pay out by. */
+  unknown: boolean;
   /** Days of requests nobody has decided; not taken off. */
   requested: number;
   recordsTime: boolean;
@@ -42,12 +44,13 @@ export function leavingNotes(l: Leaving): string[] {
   return [
     l.otherEnd.length > 0 && `${listOf(l.otherEnd.map((m) => fmtMonth(m.year, m.month)))} ${l.otherEnd.length === 1 ? 'rechnet' : 'rechnen'} noch mit einem anderen letzten Arbeitstag. Bitte mit heutigem Vertrag wieder öffnen und neu freigeben, sonst stimmen Urlaub und Zeitkonto nicht.${l.otherEnd.some((m) => m.open) ? ' Was schon offen ist, dafür zuerst freigeben.' : ''}`,
     l.recordsTime && !l.approved && `Vorläufig: ${month} ist noch nicht freigegeben.`,
-    v.carryOver === null && !v.start && 'Der Resturlaub aus Vorjahren ist nicht eingetragen und fehlt hier.',
+    l.unknown && 'Der Urlaubsstand ist nicht eingetragen: Was vor dem Start mit Fairhours offen war oder verbraucht wurde, fehlt hier. Bitte beim Urlaubskonto der Person nachtragen, dann steht der offene Urlaub fest.',
+    !l.unknown && v.carryOver === null && !v.start && 'Der Resturlaub aus Vorjahren ist nicht eingetragen und fehlt hier.',
     l.requested > 0 && `${fmtDays(l.requested)} Urlaub ${l.requested === 1 || l.requested === 0.5 ? 'ist' : 'sind'} beantragt und noch nicht entschieden, also hier nicht abgezogen.`,
     v.check === 'contract' && `Der Vertrag wurde ${l.endDate.slice(0, 4)} geändert. Gerechnet ist mit dem Jahresanspruch, der am Beginn des Jahres galt. Bitte prüfen, ob der Anspruch umzurechnen ist.`,
     v.check === 'start' && v.start && `Der Stand vom ${fmtDate(v.start.date)} liegt im Eintrittsjahr. Gerechnet ist, dass er ${fmtDays(v.entitlement)} Anspruch für dieses Jahr enthält. Bitte prüfen, ob das stimmt.`,
     v.corrections < 0 && `Korrekturen von −${fmtDays(-v.corrections)} sind abgezogen. Den Anspruch für die Zeit nach dem Austritt braucht keine davon zu kürzen, das ist hier schon berücksichtigt.`,
-    v.over > 0 && `${fmtDays(v.over)} Urlaub mehr verbraucht, als bis zum Austritt anteilig ${v.over === 1 || v.over === 0.5 ? 'zusteht' : 'zustehen'}. Zurückzuzahlen ist das nur bei unberechtigtem vorzeitigem Austritt oder verschuldeter Entlassung (§ 10 UrlG).`,
+    !l.unknown && v.over > 0 && `${fmtDays(v.over)} Urlaub mehr verbraucht, als bis zum Austritt anteilig ${v.over === 1 || v.over === 0.5 ? 'zusteht' : 'zustehen'}. Zurückzuzahlen ist das nur bei unberechtigtem vorzeitigem Austritt oder verschuldeter Entlassung (§ 10 UrlG).`,
     (l.balanceMinutes ?? 0) > 0 && (l.allIn ? 'All-in-Vertrag: Bitte prüfen, ob das Zeitguthaben mit dem Gehalt abgegolten ist.' : `${l.settles ? 'Überstunden, die Fairhours monatlich abgerechnet hat, sind schon abgezogen. Wurden davor welche ausbezahlt, diese bitte noch abziehen.' : 'Im Zeitguthaben stecken auch Überstunden, die schon ausbezahlt wurden; diese bitte abziehen.'} Für offene Normalstunden gebührt in der Regel ein Zuschlag von 50 % (§ 19e AZG).`),
   ].filter((x): x is string => !!x);
 }
@@ -104,6 +107,7 @@ export async function leavingOf(db: DbClient, org: OrgRow, users: UserRow[], tod
         pn: user.personnel_no ?? '',
         endDate,
         vacation: vacationAtEnd(emp, account),
+        unknown: account.unknown,
         requested: account.requested,
         recordsTime,
         balanceMinutes: recordsTime && endDate <= today ? await balanceAtStart(d, org, user, ...nextMonth(year, month)) : null,

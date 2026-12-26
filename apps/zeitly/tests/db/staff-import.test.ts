@@ -166,7 +166,7 @@ describe('a list as it is in real life', () => {
     wb.addWorksheet('Personal').addRows(rows);
     return (await wb.xlsx.writeBuffer()) as ArrayBuffer;
   };
-  const preview = async (d: { table: object; columns: object }, more: object = {}) => (await post({ table: d.table, columns: d.columns, ...more })).rows;
+  const preview = async (d: { table: object; columns: object; skip?: number[] }, more: object = {}) => (await post({ table: d.table, columns: d.columns, skip: d.skip, ...more })).rows.filter((r: { state: string }) => r.state !== 'skipped');
 
   it('a title above, a total below and hours under any heading', async () => {
     const rows = [['Personal Café Morgenrot, Stand Dezember 2026'], ['Name', 'Tätigkeit', 'Std', 'Dienste'], ['Petra Meier', 'Service', '20 Std', 'Mo-Mi'], ['Paul Klein', 'Service', '12', 'Sa, So'], ['Ivan Novak', 'Backstube', '30h', 'Dienstplan'], ['Summe', '', '62', '']];
@@ -182,6 +182,109 @@ describe('a list as it is in real life', () => {
     for (const h of ['Überstunden', 'Stundenlohn', 'Mehrstunden']) expect((await read(`Name;${h}\nAnna Huber;12`)).columns.weeklyHours, h).toBeUndefined();
     // the number of days does not say which ones
     expect((await read('Name;Arbeitstage\nAnna Huber;5')).columns.workDays).toBeUndefined();
+  });
+
+  it('takes hours, days and dates only from columns that mean them', async () => {
+    for (const [heading, cells, field] of [
+      ['Wochenstunden inkl. Mehrarbeit', ['38,5', '20'], 'weeklyHours'],
+      ['Einsatzstunden/Woche', ['38,5', '20'], 'weeklyHours'],
+      ['Vertragsstunden', ['38,5', '20'], 'weeklyHours'],
+      ['Überstunden', ['12 Std', '3 Std'], null],
+      ['ZA Std', ['12', '3'], null],
+      ['Brutto/Std.', ['14,50', '15'], null],
+      ['€/Std', ['14,50', '15'], null],
+      ['Std/Tag', ['8', '4'], null],
+      ['Stunden/Monat', ['43', '40'], null],
+      ['Pause', ['1h', '1h'], null],
+      ['Mo', ['8h', '4h'], null],
+      ['Anmerkung', ['', '10h'], null],
+      ['Ruhetag', ['Montag', 'Dienstag'], null],
+      ['Freier Tag', ['Mo', 'Di'], null],
+      ['Kürzel', ['Mi', 'So'], null],
+      ['Bemerkung', ['macht den Dienstplan', ''], null],
+      ['Dienst', ['Dienstplan', 'lt. Plan'], 'workDays'],
+      ['Eintritt', ['03.2021', '11.2020'], 'startDate'],
+      ['Arbeitsbeginn', ['08:00', '09:00'], null],
+      ['Karenz seit', ['1.3.2026', ''], null],
+      ['Startsaldo', ['12', '-3'], 'balance'],
+      ['Urlaub verbraucht', ['13', '4'], null],
+      ['Nummer', ['0664 1234567', '0676 7654321'], null],
+      ['Vorgesetzter (Name)', ['Olga Chef', 'Olga Chef'], null],
+    ] as const) {
+      const d = await read(`Mitarbeiter\t${heading}\nAnna Huber\t${cells[0]}\nPaul Klein\t${cells[1]}`);
+      expect(Object.entries(d.columns).filter(([, c]) => c === 1).map(([f]) => f), heading).toEqual(field ? [field] : []);
+      expect((await preview(d)).map((r: { state: string; name: string }) => [r.state, r.name]), heading).toEqual([['new', 'Anna Huber'], ['new', 'Paul Klein']]);
+    }
+    const both = await read('Name\tStd/Tag\tBeschäftigungsausmaß\tWochenstunden\nAnna Huber\t8\t50%\t20');
+    expect(both.columns.weeklyHours).toBe(3);
+  });
+
+  it('nobody is lost: a job is no heading, and a total only what has no person next to it', async () => {
+    const names = async (text: string) => (await preview(await read(text))).map((r: { name: string }) => r.name);
+    expect(await names('Anna Huber\tKöchin\t2019\nPaul Klein\tMitarbeiter Service\tseit 2021\nMia Lang\tLehrling\t2023')).toEqual(['Anna Huber', 'Paul Klein', 'Mia Lang']);
+    expect(await names('Mitarbeiter\t\nPaul Klein\tPersonalchef\nMia Lang\tService')).toEqual(['Paul Klein', 'Mia Lang']);
+    expect(await names('Unser Team 2026\nEva Startinger\tKüche\nAnna Huber\tKüche')).toEqual(['Eva Startinger', 'Anna Huber']);
+    expect(await names('Nachname\tVorname\tStunden\nTotal\tPeter\t20\nSumme\tEva\t38,5\nSumme\t\t58,5')).toEqual(['Peter Total', 'Eva Summe']);
+    expect(await names('Abteilung\tName\tStunden\nGesamt\tOlga Chef\t40\nKüche\tAnna Huber\t20')).toEqual(['Olga Chef', 'Anna Huber']);
+    // what is left out by itself is said, and can be taken all the same
+    const d = await read('Personalstand per\t1.12.2026\nName\tStunden\nKüche\t\nAnna Huber\t20\nMax Moser\t\nMia Lang\t10\nGesamtstunden\t20\n* geringfügig\t');
+    expect([d.above, d.skip]).toEqual([['Personalstand per 1.12.2026'], [0, 4, 5]]);
+    const r = await post({ table: d.table, columns: d.columns, skip: [4, 5], dryRun: false });
+    expect(r.rows.map((x: { state: string; name: string }) => [x.state, x.name])).toEqual([['new', 'Küche'], ['new', 'Anna Huber'], ['new', 'Max Moser'], ['new', 'Mia Lang'], ['skipped', 'Gesamtstunden 20'], ['skipped', '* geringfügig']]);
+    expect(r.created).toBe(4);
+  });
+
+  it('headings with words of their own, a title of one word, and totals with a text', async () => {
+    const show = async (text: string) => (await preview(await read(text))).map((r: { name: string; weeklyMinutes: number }) => `${r.name} ${r.weeklyMinutes / 60}`);
+    const two = 'Anna Huber\t38,5\nPaul Klein\t20';
+    for (const head of ['Vollständiger Name\tStd (vereinbart)', 'MA-Name\tStunden wöchentlich', 'Kollege\tStunden wöchentlich', 'Name\tStunden lt. KV', 'Name\tStd (Winter)']) expect(await show(`${head}\n${two}`), head).toEqual(['Anna Huber 38.5', 'Paul Klein 20']);
+    expect((await read('Name\tKV-Stunden\tIst-Stunden\nAnna Huber\t38,5\t20')).columns.weeklyHours).toBe(2);
+    for (const title of ['Mitarbeiter', 'Personal']) expect(await show(`${title}\nName\tTelefon\tTätigkeit\nAnna Huber\t0664 123\tKoch`), title).toEqual(['Anna Huber 40']);
+    for (const total of ['Summe: 2 Personen\t58,5', 'Gesamt 2 Mitarbeiter\t58,5', 'Total Stunden\t58,5', 'Summe der Stunden\t58,5', 'Summe\t58,5\tentspricht 1,46 VZÄ']) expect(await show(`Name\tStunden\n${two}\n${total}`), total).toEqual(['Anna Huber 38.5', 'Paul Klein 20']);
+    expect(await show('Name\tStunden\nTotal Peter\t20\nMaria Summerer\t20')).toEqual(['Total Peter 20', 'Maria Summerer 20']);
+    expect(await show('Name\tBeschäftigungsausmaß\nAnna Huber\t100\nPaul Klein\t50')).toEqual(['Anna Huber 40', 'Paul Klein 20']);
+    // hours stay hours: with a total below, an explanation in the heading, or a slip of the pen
+    expect(await show('Name\tBeschäftigungsausmaß\nAnna Huber\t38,5\nPaul Klein\t20\nMia Berg\t30\nSumme\t88,5')).toEqual(['Anna Huber 38.5', 'Paul Klein 20', 'Mia Berg 30']);
+    expect(await show('Name\tStd (100% = 38,5)\nAnna Huber\t38,5\nPaul Klein\t20')).toEqual(['Anna Huber 38.5', 'Paul Klein 20']);
+    expect((await show('Name\tBeschäftigungsausmaß\nAnna Huber\t385\nPaul Klein\t20'))[1]).toBe('Paul Klein 20');
+    expect(await show('Name\tStunden\tNotiz\nAnna Huber\t38,5\t\nPaul Klein\t20\t\nSumme\t58,5\tohne Lehrlinge')).toEqual(['Anna Huber 38.5', 'Paul Klein 20']);
+    expect(await show('Name\tStunden\nPaul Klein, BA\t20\nHuber, Anna\t20')).toEqual(['Paul Klein, BA 20', 'Anna Huber 20']);
+    expect((await read('Name\tPersonalnummer\nAnna Huber\t0012345\nPaul Klein\t0012346')).columns.personnelNo).toBe(1);
+  });
+
+  it('surname and first name in any order, and hours behind a dash or as a share of full-time work', async () => {
+    const show = async (text: string) => (await preview(await read(text))).map((r: { name: string; weeklyMinutes: number }) => `${r.name} ${r.weeklyMinutes / 60}`);
+    expect(await show('Name\tVorname\tStunden\nHuber\tAnna\t38,5')).toEqual(['Anna Huber 38.5']);
+    expect(await show('Name\tVorname\nAnna Huber\tAnna')).toEqual(['Anna Huber 40']);
+    expect(await show('Nachname Vorname\nHuber Anna\nvan der Berg Mia')).toEqual(['Anna Huber 40', 'van der Berg Mia 40']);
+    expect(await show('Name, Vorname\tStunden\nHuber, Anna\t20')).toEqual(['Anna Huber 20']);
+    expect(await show('Anna Huber 38,5 Std\nPaul Klein - 20h\nMia Lang: 10 Std')).toEqual(['Anna Huber 38.5', 'Paul Klein 20', 'Mia Lang 10']);
+    expect(await show('Name\tBeschäftigungsausmaß\nAnna Huber\t100%\nPaul Klein\t50 %')).toEqual(['Anna Huber 40', 'Paul Klein 20']);
+    expect(await show('Name\tAusmaß in %\nAnna Huber\t100\nPaul Klein\t50')).toEqual(['Anna Huber 40', 'Paul Klein 20']);
+    // unclear ones can be put right next to the name
+    const rows = await preview(await read('Paul Klein 10-15 Std\nJo Berg (99h)'));
+    expect(rows.map((r: { state: string; faults: string[] }) => [r.state, r.faults])).toEqual([['error', ['name']], ['error', ['name']]]);
+  });
+
+  it('an Excel file with merged titles, hours above 24, percentages and several sheets', async () => {
+    const wb = new ExcelJS.Workbook();
+    wb.addWorksheet('Info').addRows([['Firma', 'Café Rose'], ['Stand', '1.12.2026']]);
+    const a = wb.addWorksheet('Küche');
+    a.addRows([['Personalliste 2026'], ['Name', 'Wochenstunden'], ['Anna Huber', 38.5 / 24], ['Paul Klein', 20 / 24]]);
+    a.mergeCells('A1:B1');
+    a.getColumn('B').numFmt = '[h]:mm';
+    const c = wb.addWorksheet('Service');
+    c.addRows([['Name', 'Beschäftigungsausmaß'], ['Mia Lang', 0.5]]);
+    c.getColumn('B').numFmt = '0%';
+    const file = (await wb.xlsx.writeBuffer()) as ArrayBuffer;
+    const d = await upload('team.xlsx', file);
+    expect([d.sheets, d.sheet, d.above]).toEqual([['Info', 'Küche', 'Service'], 1, ['Personalliste 2026']]);
+    expect((await preview(d)).map((r: { name: string; weeklyMinutes: number }) => [r.name, r.weeklyMinutes])).toEqual([['Anna Huber', 2310], ['Paul Klein', 1200]]);
+    const form = new FormData();
+    form.append('file', new File([file], 'team.xlsx'));
+    form.append('sheet', '2');
+    const e = await (await route.POST(new Request('http://localhost/', { method: 'POST', body: form }), { params: {} })).json();
+    expect((await preview(e)).map((r: { name: string; weeklyMinutes: number }) => [r.name, r.weeklyMinutes])).toEqual([['Mia Lang', 1200]]);
   });
 
   it('hours behind the name in a single column, and lines without headings stay people', async () => {

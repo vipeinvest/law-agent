@@ -32,7 +32,8 @@ export type LeaveAct = z.infer<typeof leaveActSchema>;
 export interface LeaveView {
   today: string;
   /** This year and the next. */
-  years: Array<{ year: number; left: number }>;
+  /** `left` is null while nobody has entered what the person had when they came into the app. */
+  years: Array<{ year: number; left: number | null }>;
   /** Null for people without a time account. */
   timeOff: TimeOffAccount | null;
   /** Coming ones, open requests and what was decided lately, the next one first. */
@@ -56,7 +57,7 @@ export async function leaveView(db: DbClient, org: OrgRow, user: UserRow): Promi
   const years = [await vacationYear(db, org, user, year, today), await vacationYear(db, org, user, year + 1, today)];
   return {
     today,
-    years: years.map((y) => ({ year: y.year, left: y.left })),
+    years: years.map((y) => ({ year: y.year, left: y.unknown ? null : y.left })),
     timeOff: await timeOffAccount(db, org, user, today),
     items: rows.sort((a, b) => (a.date_from < b.date_from ? -1 : 1)).map((a) => ({ id: a.id, type: a.type as (typeof TYPES)[number], from: a.date_from, to: a.date_to, halfDay: a.half_day, status: a.status, reason: a.status === 'rejected' ? (a.decision_note ?? null) : null })),
   };

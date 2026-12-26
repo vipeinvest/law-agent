@@ -6,7 +6,7 @@ import { env } from '@/lib/env';
 export const metadata: Metadata = { title: 'Datenschutz' };
 
 /** Change it together with the text. */
-const LAST_CHANGE = '25. Dezember 2026';
+const LAST_CHANGE = '26. Dezember 2026';
 
 export default function DatenschutzPage() {
   return (
@@ -83,7 +83,7 @@ export default function DatenschutzPage() {
       <h2>Speicherdauer</h2>
       <ul>
         <li>Arbeitszeitaufzeichnungen und Abrechnungsgrundlagen: 7 Jahre (§ 132 BAO), danach Löschung bzw. Anonymisierung.</li>
-        {signupOpen() && <li>Registrierung einer Firma (Firmenname, Name, E-Mail-Adresse, Internetadresse des Anschlusses): 7 Tage. Mit dem Code aus der E-Mail werden daraus das Firmenkonto und der Zugang der Inhaber:in.</li>}
+        {signupOpen() && <li>Registrierung einer Firma (Firmenname, Name, E-Mail-Adresse, übliche Wochenstunden, ob auch am Wochenende gearbeitet wird, Internetadresse des Anschlusses): 7 Tage. Mit dem Code aus der E-Mail werden daraus das Firmenkonto und der Zugang der Inhaber:in.</li>}
         <li>Verfügbarkeiten: bis Sie sie entfernen, sonst 30 Tage nach dem letzten Tag, für den sie gelten. Anfragen zum Einspringen und Wünsche, eine Schicht abzugeben: 90 Tage. Mitteilungen und Lesebestätigungen: 3 Jahre. Hinweise auf Urlaub, der verjähren kann: 7 Jahre ab Ende des Jahres, um das es geht.</li>
         <li>Lohnzettel: 7 Jahre ab Ende des Jahres, für das sie gelten. Andere bereitgestellte Dokumente: bis Ihr Betrieb sie löscht, spätestens mit der Löschung Ihrer übrigen Unterlagen.</li>
         <li>Anmeldecodes: 24 Stunden. Anmeldeprotokoll: 90 Tage. Sitzungen: 30 Tage ab der Anmeldung.</li>
@@ -94,7 +94,7 @@ export default function DatenschutzPage() {
         Sie haben das Recht auf Auskunft, Berichtigung, Löschung (soweit keine Aufbewahrungspflicht besteht), Einschränkung, Datenübertragbarkeit und Widerspruch. Ihre Aufzeichnungen können Sie jederzeit selbst unter „Profil“ herunterladen (§ 26 Abs 8 AZG, Art. 15/20 DSGVO); haben Sie keinen eigenen Zugang, bekommen Sie sie von Ihrem Arbeitgeber. Beschwerden richten Sie an Ihren Arbeitgeber oder an die österreichische Datenschutzbehörde, Barichgasse 40–42, 1030 Wien, <a href="https://www.dsb.gv.at">dsb.gv.at</a>.
       </p>
       <h2>Cookies und lokale Speicherung</h2>
-      <p>Fairhours verwendet ausschließlich technisch notwendige Cookies (Sitzung nach der Anmeldung; Wiedererkennen eines Geräts, auf dem Sie sich schon angemeldet haben, 1 Jahr, ohne Name oder E-Mail-Adresse, zum Schutz der Anmeldung; gewählte Sprache, 400 Tage; Verbindung eines gemeinsamen Tablets mit dem Betrieb, 400 Tage) sowie lokalen Speicher im Browser für die Offline-Funktion der Stempeluhr (Buchungen werden zwischengespeichert, bis wieder Verbindung besteht). Es gibt kein Tracking, keine Werbung und keine Analyse-Cookies.</p>
+      <p>Fairhours verwendet ausschließlich technisch notwendige Cookies (Sitzung nach der Anmeldung; Wiedererkennen eines Geräts, auf dem Sie sich schon angemeldet haben, 1 Jahr, ohne Name oder E-Mail-Adresse, zum Schutz der Anmeldung; gewählte Sprache, 400 Tage; Verbindung eines gemeinsamen Tablets mit dem Betrieb, 400 Tage) sowie lokalen Speicher im Browser für die Offline-Funktion der Stempeluhr (Buchungen werden zwischengespeichert, bis wieder Verbindung besteht) und für eine begonnene Anmeldung oder Registrierung (Ihre Eingaben bleiben höchstens 30 Minuten im offenen Tab, damit ein Neuladen der Seite sie nicht löscht). Es gibt kein Tracking, keine Werbung und keine Analyse-Cookies.</p>
       <p className="text-muted text-sm">Stand: {LAST_CHANGE}</p>
     </>
   );

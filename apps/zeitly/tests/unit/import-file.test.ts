@@ -1,5 +1,6 @@
+import ExcelJS from 'exceljs';
 import { describe, expect, it } from 'vitest';
-import { decodeText, parseCsv, parseDate, parseHireDate, parseMinutes, parseTime, parseWorkbook } from '@/lib/import-file';
+import { decodeText, parseCsv, parseDate, parseEndTime, parseHireDate, parseMinutes, parseTime, parseWorkbook } from '@/lib/import-file';
 
 const bytes = (s: string, enc: BufferEncoding) => {
   const b = Buffer.from(s, enc);
@@ -18,11 +19,41 @@ describe('import files', () => {
     expect(parseCsv('a,b\n1,2')).toEqual([['a', 'b'], ['1', '2']]);
     expect(parseCsv('a\tb\n1,5\t2')).toEqual([['a', 'b'], ['1,5', '2']]);
     expect(parseCsv('')).toEqual([]);
+    // the separator is what stands between the fields of most lines
+    expect(parseCsv('Datum,Von,Notiz\n1.9.2026,08:00,"Lager; Kassa"\n2.9.2026,08:00,Bar; Service')[2]).toEqual(['2.9.2026', '08:00', 'Bar; Service']);
+    expect(parseCsv('Café Rose; Wien\nName,Std\nAnna,20\nPaul,30')[1]).toEqual(['Name', 'Std']);
+    expect(parseCsv('Café Rose, Hauptstr. 1, 1010 Wien\nTel. 01 234\nName;Std\nAnna;20,5')[3]).toEqual(['Anna', '20,5']);
+    // a ";" in the last notes does not split a table with tabs
+    expect(parseCsv('Name\tStd\tNotiz\nAnna\t20\t\nPaul\t30\t\nMia\t10\tMo; Mi\nJo\t10\tDi; Do')[3]).toEqual(['Mia', '10', 'Mo; Mi']);
+    expect(parseCsv('Anna Huber 38,5 Std\nPaul Klein 20 Std')).toEqual([['Anna Huber 38,5 Std'], ['Paul Klein 20 Std']]);
   });
   it('a file keeps all its rows', async () => {
     const [sheet] = await parseWorkbook(bytes(`Datum;Dauer\n${'01.09.2026;8\n'.repeat(2500)}`, 'utf8'), 'x.CSV');
     expect(sheet.headers).toEqual(['Datum', 'Dauer']);
     expect(sheet.rows).toHaveLength(2500);
+  });
+  it('times of a sheet: the end of a night shift, hours beyond a day, and files that count from 1904', async () => {
+    for (const date1904 of [false, true]) {
+      const wb = new ExcelJS.Workbook();
+      wb.properties.date1904 = date1904;
+      const ws = wb.addWorksheet('Zeiten');
+      ws.addRows([['Beginn', 'Ende', 'Woche'], [22 / 24, { formula: 'A2+8/24', result: 30 / 24 }, 38.5 / 24]]);
+      ws.getCell('A2').numFmt = ws.getCell('B2').numFmt = 'hh:mm';
+      ws.getCell('C2').numFmt = '[h]:mm';
+      const [sheet] = await parseWorkbook((await wb.xlsx.writeBuffer()) as ArrayBuffer, 'x.xlsx');
+      expect(sheet.rows[0].slice(0, 3), String(date1904)).toEqual(['22:00', '06:00', '38:30']);
+    }
+  });
+  it('seconds are cut off, also just before midnight', async () => {
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet('Zeiten');
+    const at = (h: number, m: number, s: number) => (h * 3600 + m * 60 + s) / 86400;
+    ws.addRows([['A', 'B', 'C'], [at(23, 59, 40), at(8, 30, 40), at(8, 30, 0)]]);
+    for (const c of ['A2', 'B2', 'C2']) ws.getCell(c).numFmt = 'hh:mm';
+    expect((await parseWorkbook((await wb.xlsx.writeBuffer()) as ArrayBuffer, 'x.xlsx'))[0].rows[0].slice(0, 3)).toEqual(['23:59', '08:30', '08:30']);
+  });
+  it('an end that counts on over midnight belongs to a start', () => {
+    expect([parseEndTime('26:00', '18:00'), parseEndTime('28:00', '08:00'), parseEndTime('26:00', null), parseEndTime('17:00', '08:00'), parseEndTime('24:30', '16:00')]).toEqual(['02:00', null, null, '17:00', '00:30']);
   });
   it('dates have to be in the calendar', () => {
     expect(['1.9.2026', '01.09.26', '2026-09-01', '01/09/2026', '2026-09-01T00:00:00Z', '01.09.2026 (Di)'].map(parseDate)).toEqual(Array(6).fill('2026-09-01'));

@@ -2,28 +2,31 @@ import Link from 'next/link';
 import { Check } from 'lucide-react';
 import type { DbClient } from '@/db/client';
 import { Card } from '@/components/ui';
-import type { OrgRow } from '@/lib/org';
+import { orgRules, type OrgRow } from '@/lib/org';
 import { trialOf } from '@/lib/trial';
 import { HideSteps } from './HideSteps';
 
 /** First steps of a company that registered itself. What is done comes from the data, nobody ticks anything. */
 export async function StartSteps({ db, org }: { db: DbClient; org: OrgRow }) {
   if (org.plan !== 'trial' || trialOf(org)?.over || org.settings.startHidden) return null;
-  const { rows } = await db.query<{ people: boolean; reachable: boolean; invited: boolean; booked: boolean }>(
+  const { rows } = await db.query<{ people: boolean; reachable: boolean; invited: boolean; pinless: boolean; planned: boolean; booked: boolean }>(
     `select exists (select 1 from zt_users where org_id = $1 and deleted_at is null and role <> 'owner') as people,
             exists (select 1 from zt_users where org_id = $1 and deleted_at is null and role <> 'owner' and email is not null) as reachable,
-            exists (select 1 from zt_users where org_id = $1 and deleted_at is null and role <> 'owner' and coalesce(invited_at, last_login_at) is not null) or exists (select 1 from zt_pins where org_id = $1) as invited,
+            exists (select 1 from zt_users where org_id = $1 and deleted_at is null and role <> 'owner' and coalesce(invited_at, last_login_at) is not null) as invited,
+            exists (select 1 from zt_users u where org_id = $1 and deleted_at is null and active and email is null and not exists (select 1 from zt_pins p where p.user_id = u.id)) as pinless,
+            exists (select 1 from zt_shifts where org_id = $1 and status = 'published') as planned,
             exists (select 1 from zt_time_entries where org_id = $1 and deleted_at is null) or exists (select 1 from zt_timers where org_id = $1) as booked`,
     [org.id],
   );
-  const { people, reachable, invited, booked } = rows[0];
+  const { people, reachable, invited, pinless, planned, booked } = rows[0];
+  const tablet = { done: people && !pinless, title: 'PINs fürs Tablet vergeben', text: 'Wer keine E-Mail-Adresse hat, stempelt an einem gemeinsamen Tablet.', href: '/admin/stempeluhr' };
   const steps = [
     { done: !!org.legal_name && !!org.address, title: 'Firmendaten ergänzen', text: 'Name und Adresse stehen auf den Arbeitszeitnachweisen.', href: '/admin/einstellungen' },
     { done: people, title: 'Mitarbeiter anlegen', text: 'Liste aus Excel einfügen, alle auf einmal.', href: '/admin/mitarbeiter/import' },
     { done: !!org.payroll_email, title: 'Lohnverrechnung eintragen', text: 'Dorthin geht der Export am Monatsende.', href: '/admin/einstellungen' },
-    people && !reachable
-      ? { done: invited, title: 'PINs fürs Tablet vergeben', text: 'Ohne E-Mail-Adresse stempelt dein Team an einem gemeinsamen Tablet.', href: '/admin/stempeluhr' }
-      : { done: invited, title: 'Team einladen', text: 'Ein Klick auf „Alle einladen“, jede Person bekommt den Link zur Anmeldung.', href: '/admin/mitarbeiter' },
+    ...(reachable || !people ? [{ done: invited, title: 'Team einladen', text: 'Ein Klick auf „Alle einladen“, jede Person bekommt den Link zur Anmeldung.', href: '/admin/mitarbeiter' }] : [tablet]),
+    ...(reachable && pinless ? [tablet] : []),
+    ...(orgRules(org).defaultByRoster ? [{ done: planned, title: 'Ersten Dienstplan veröffentlichen', text: 'Daraus kommt die Soll-Zeit deiner Leute.', href: '/admin/dienstplan' }] : []),
     { done: booked, title: 'Erste Zeit erfassen', text: 'Sobald jemand einstempelt, siehst du es hier.', href: '/admin' },
   ];
   const left = steps.filter((s) => !s.done).length;

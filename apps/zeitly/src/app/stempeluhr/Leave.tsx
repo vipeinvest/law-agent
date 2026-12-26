@@ -54,7 +54,7 @@ export function Leave(props: PageProps<LeaveView, LeaveAct>) {
           </div>
         )}
         <p className="col-span-2 text-lg" data-testid="tablet-left">
-          {v.type === 'time_comp' && view.timeOff ? timeOffParts(view.timeOff, t) : year && <>{t('Urlaub offen')} {year.year}: <strong>{fmtDays(year.left, t)}</strong></>}
+          {v.type === 'time_comp' && view.timeOff ? timeOffParts(view.timeOff, t) : year && <>{t('Urlaub offen')} {year.year}: <strong>{year.left === null ? t('Stand noch nicht eingetragen') : fmtDays(year.left, t)}</strong></>}
         </p>
         <div className="col-span-2 min-[480px]:col-span-1">
           <label className="label" htmlFor="l-from">

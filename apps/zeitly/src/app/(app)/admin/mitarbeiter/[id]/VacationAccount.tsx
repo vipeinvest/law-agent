@@ -46,7 +46,7 @@ export function VacationAccount({ firstYear, userId, name, years, bookings, remi
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3">
-        <Stat label="Urlaub offen" value={fmtDays(now.left)} hint={`${ofDays(now.available)} ${now.year}`} tone={now.left < 0 ? 'warn' : 'default'} />
+        <Stat label="Urlaub offen" value={now.unknown ? '–' : fmtDays(now.left)} hint={now.unknown ? 'Stand noch nicht eingetragen' : `${ofDays(now.available)} ${now.year}`} tone={now.left < 0 && !now.unknown ? 'warn' : 'default'} />
         <Stat label="Genommen" value={fmtDays(now.taken)} hint={now.start && !now.start.date.endsWith('-01-01') ? `seit ${fmtDate(now.start.date)}` : now.year === year ? 'bis heute' : String(now.year)} />
         <Stat label="Genehmigt" value={fmtDays(now.ahead)} hint="ab morgen" />
         <Stat label="Beantragt" value={fmtDays(now.requested)} hint="noch offen" />
@@ -74,7 +74,7 @@ export function VacationAccount({ firstYear, userId, name, years, bookings, remi
                   {y.requested > 0 && ` · ${fmtDays(y.requested)} beantragt`}
                 </div>
               </div>
-              <span className={`tabular-nums font-semibold ${y.left < 0 ? 'text-amber-800' : ''}`}>{y.left < 0 ? `${fmtDays(-y.left)} zu viel` : `${fmtDays(y.left)} offen`}</span>
+              <span className={`tabular-nums font-semibold ${y.left < 0 && !y.unknown ? 'text-amber-800' : ''}`}>{y.unknown ? 'Stand fehlt' : y.left < 0 ? `${fmtDays(-y.left)} zu viel` : `${fmtDays(y.left)} offen`}</span>
             </li>
           ))}
         </ul>

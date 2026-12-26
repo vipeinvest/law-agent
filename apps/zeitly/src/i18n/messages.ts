@@ -8,6 +8,7 @@ export const MESSAGES: string[] = [
   'Nicht angemeldet.',
   'Keine Berechtigung.',
   'Interner Fehler.',
+  'Das gibt es inzwischen nicht mehr. Bitte die Seite neu laden.',
   'Ungültige Angabe.',
   'Eingaben unvollständig oder ungültig.',
   'Der Server ist gerade nicht erreichbar. Bitte in ein paar Minuten nochmals versuchen.',

@@ -24,6 +24,8 @@ export const env = {
   signupTermsUrl: process.env.SIGNUP_TERMS_URL || '',
   signupDpaUrl: process.env.SIGNUP_DPA_URL || '',
   signupTermsVersion: process.env.SIGNUP_TERMS_VERSION || '',
+  /** What it costs after the trial, as one sentence; empty: nothing is said about it. */
+  priceText: process.env.PRICE_TEXT?.trim() || '',
   sessionDays: Number(process.env.SESSION_DAYS || 30),
   trustedProxies: trustedProxyCount(process.env.TRUSTED_PROXY_COUNT),
   codeTtlMinutes: Number(process.env.LOGIN_CODE_TTL_MINUTES || 10),

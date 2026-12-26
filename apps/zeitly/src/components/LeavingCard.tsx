@@ -17,7 +17,7 @@ export function LeavingFigures({ l }: { l: Leaving }) {
       <div>
         <div className="flex justify-between gap-3 text-base font-semibold">
           <span>Offener Urlaub</span>
-          <span className="tabular-nums">{fmtDays(v.days)}</span>
+          <span className="tabular-nums">{l.unknown ? 'nicht bekannt' : fmtDays(v.days)}</span>
         </div>
         <dl className="mt-1 text-muted">
           {lines.map(([label, days]) => (

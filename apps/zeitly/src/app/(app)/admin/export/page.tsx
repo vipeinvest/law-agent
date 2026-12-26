@@ -12,6 +12,7 @@ import { LeavingFigures } from '@/components/LeavingCard';
 import { leavingIn } from '@/lib/leaving';
 import { hasPayItems, knownPayItems, latePayItems, openPayItems, payableUsers, payItems, seesPayItems } from '@/lib/pay-items';
 import { fmtAmount } from '@/domain/pay-items';
+import { needsNumber } from '@/lib/staff-details';
 import { listUsers, visibleUsers } from '@/lib/repo';
 import { reducedSickPay, SICK_PAY_NOTE } from '@/lib/sick-pay';
 import { subsidyList, toClaim } from '@/lib/sick-subsidy';
@@ -22,7 +23,7 @@ import { PayItems } from './PayItems';
 
 export const dynamic = 'force-dynamic';
 
-export default async function ExportPage({ searchParams }: { searchParams: { m?: string } }) {
+export default async function ExportPage({ searchParams }: { searchParams: { m?: string; zugang?: string } }) {
   const s = await requireSession();
   const db = await getDb();
   const today = toISODate(new Date(), s.org.time_zone);
@@ -33,7 +34,9 @@ export default async function ExportPage({ searchParams }: { searchParams: { m?:
   const data = await payrollMonth(db, s, year, month);
   const team = await visibleUsers(db, s.user, { includeInactive: true });
   const leaving = await leavingIn(db, s.org, team, year, month, today);
-  const office = !isAdmin(s.user) || (await listUsers(db, s.org.id)).some((u) => u.role === 'payroll');
+  const offices = isAdmin(s.user) ? (await listUsers(db, s.org.id)).filter((u) => u.role === 'payroll') : [];
+  const office = !isAdmin(s.user) || offices.length > 0;
+  const added = offices.find((u) => u.id === searchParams.zugang);
   const corrected = await payrollCorrections(db, s);
   const differences = corrected.months.filter((c) => c.rows.length);
   const items = data.items ?? [];
@@ -51,12 +54,29 @@ export default async function ExportPage({ searchParams }: { searchParams: { m?:
   // reported and kept: an all-in salary holds them, so there is nothing to pay
   const doubled = data.employees.some((e) => e.summary.overtimeMinutes > 0 && countsTwice(e.summary, e.employment));
   const due = data.employees.filter(needsApproval);
+  const noNumber = due.filter((e) => needsNumber(e.user)).map((e) => e.user.name);
+  const unnumbered = noNumber.length;
   const approvals = approvalsIn(data, corrected.months);
   const approved = data.employees.filter((e) => e.period && (e.period.status === 'approved' || e.period.status === 'exported')).length;
   return (
     <div>
       <PageHeader title="Export Lohnverrechnung & Buchhaltung" subtitle={`${fmtMonth(year, month)} · ${approved} von ${due.length} Monaten freigegeben`} />
+      {added && (
+        <p role="status" className="text-sm text-emerald-900 bg-emerald-50 rounded-lg p-3 mb-4 [overflow-wrap:anywhere]" data-testid="payroll-added">
+          {added.name} hat jetzt Zugang zu den Exporten. {added.invited_at ? `Die Einladung ging an ${added.email}.` : `Es ging noch keine Einladung an ${added.email}; senden kannst du sie unter „Mitarbeiter“.`}
+        </p>
+      )}
       <ExportPanel year={year} month={month} payrollEmail={s.org.payroll_email} employees={due.map((e) => ({ id: e.user.id, name: e.user.name, status: e.period?.status ?? 'open' }))} approvals={approvals} items={openPayItems(items, late)} corrections={[...differences.map((c) => `${c.name}, ${fmtMonth(c.year, c.month)}`), ...late.map((i) => `${i.name}, ${fmtMonth(i.year, i.month)}: ${i.label} (Nachtrag)`)]} />
+      {unnumbered > 0 && (
+        <p className="text-sm text-amber-800 bg-amber-50 rounded-lg p-3 mt-3" data-testid="no-number">
+          {unnumbered === 1 ? '1 Person hat' : `${unnumbered} Personen haben`} noch keine Personalnummer{unnumbered <= 5 && `: ${noNumber.join(', ')}`}. Beim CSV-Import kann das Lohnprogramm die Zeilen ohne Nummer keiner Person zuordnen.{' '}
+          {isAdmin(s.user) && (
+            <Link className="underline" href="/admin/mitarbeiter/angaben">
+              Nummern eintragen
+            </Link>
+          )}
+        </p>
+      )}
       {!office && (
         <p className="text-sm text-muted mt-3">
           Deine Steuerberatung kann die Daten auch selbst abholen, ohne etwas ändern zu können. Betreut sie mehrere Firmen mit Fairhours, sieht sie alle in einer Übersicht.{' '}

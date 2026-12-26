@@ -1,5 +1,5 @@
 'use client';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Field, Spinner } from '@/components/ui';
 import { HoursInput } from '@/components/HourInputs';
@@ -35,6 +35,9 @@ const SPAN_FIELDS = {
   core: { id: 'r-core', label: 'Kernzeit', hint: 'Leer = keine. Fairhours weist darauf hin, wenn jemand mindestens 5 Minuten zu spät kommt oder zu früh geht. Pausen dazwischen zählen nicht.' },
 } as const;
 
+const SECTIONS = { org: 'Betrieb', rules: 'Arbeitszeitregeln', theme: 'Erscheinungsbild', codes: 'Lohnarten' } as const;
+type Section = keyof typeof SECTIONS;
+
 type Codes = Record<string, { code: string; label: string; unit: 'h' | 'd' }>;
 
 export function SettingsForm({ org, rules, theme, codes, defaultCodes, loginUrl }: { org: { name: string; legalName: string; address: string; uidNumber: string; contactEmail: string; payrollEmail: string; timeZone: string; slug: string }; rules: OrgRules; theme: OrgTheme; codes: Codes; defaultCodes: Codes; loginUrl: string }) {
@@ -51,6 +54,18 @@ export function SettingsForm({ org, rules, theme, codes, defaultCodes, loginUrl 
   const [span, setSpan] = useState({ frame: spanText(rules.flexFrame), core: spanText(rules.flexCore) });
   const [coreDays, setCoreDays] = useState(rules.flexCore?.days ?? [1, 2, 3, 4, 5]);
 
+  /** What stands in the form, block by block, to compare with what was saved last. */
+  const now = { org: JSON.stringify(o), rules: JSON.stringify([r, hours, flex, span, coreDays]), theme: JSON.stringify(t), codes: JSON.stringify(c) };
+  const [stored, setStored] = useState(now);
+  const open = (Object.keys(now) as Section[]).filter((k) => now[k] !== stored[k]);
+  const unsaved = open.length > 0;
+  useEffect(() => {
+    if (!unsaved) return;
+    const ask = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener('beforeunload', ask);
+    return () => window.removeEventListener('beforeunload', ask);
+  }, [unsaved]);
+
   function hourField(k: HourKey) {
     const f = HOUR_FIELDS[k];
     return (
@@ -60,14 +75,18 @@ export function SettingsForm({ org, rules, theme, codes, defaultCodes, loginUrl 
     );
   }
 
-  async function saveRules() {
+  const refuse = (text: string) => {
+    setMsg({ ok: false, text });
+    return false;
+  };
+  async function saveRules(): Promise<boolean> {
     const next = { ...r };
     for (const k of HOUR_KEYS) {
       const f = HOUR_FIELDS[k];
       const minutes = parseHours(hours[k]);
       if (minutes === null || minutes < f.min || minutes > f.max) {
         document.getElementById(f.id)?.focus();
-        return setMsg({ ok: false, text: `Nicht gespeichert: Bitte bei „${f.label}“ einen Wert von ${formatHoursInput(f.min)} bis ${formatHoursInput(f.max)} angeben.` });
+        return refuse(`Nicht gespeichert: Bitte bei „${f.label}“ einen Wert von ${formatHoursInput(f.min)} bis ${formatHoursInput(f.max)} angeben.`);
       }
       next[k] = minutes;
     }
@@ -75,7 +94,7 @@ export function SettingsForm({ org, rules, theme, codes, defaultCodes, loginUrl 
       const minutes = flex[k].trim() ? parseHours(flex[k]) : null;
       if ((flex[k].trim() && minutes === null) || (minutes !== null && (minutes < 0 || minutes > 60_000))) {
         document.getElementById(FLEX_FIELDS[k].id)?.focus();
-        return setMsg({ ok: false, text: `Nicht gespeichert: Bitte bei „${FLEX_FIELDS[k].label}“ Stunden bis 1000 angeben oder das Feld leer lassen.` });
+        return refuse(`Nicht gespeichert: Bitte bei „${FLEX_FIELDS[k].label}“ Stunden bis 1000 angeben oder das Feld leer lassen.`);
       }
       next[k] = minutes;
     }
@@ -85,26 +104,39 @@ export function SettingsForm({ org, rules, theme, codes, defaultCodes, loginUrl 
       const wrong = !start !== !end ? 'Beginn und Ende angeben oder beides leer lassen' : start && !midnight && start >= end ? 'ein Ende nach dem Beginn angeben' : k === 'core' && start && !coreDays.length ? 'mindestens einen Tag auswählen' : null;
       if (wrong) {
         document.getElementById(`${SPAN_FIELDS[k].id}-${start ? 'end' : 'start'}`)?.focus();
-        return setMsg({ ok: false, text: `Nicht gespeichert: Bitte bei „${SPAN_FIELDS[k].label}“ ${wrong}.` });
+        return refuse(`Nicht gespeichert: Bitte bei „${SPAN_FIELDS[k].label}“ ${wrong}.`);
       }
     }
-    if (span.frame.start && span.core.start && (span.core.start < span.frame.start || (span.frame.end !== '00:00' && span.core.end > span.frame.end))) return setMsg({ ok: false, text: 'Nicht gespeichert: Die Kernzeit muss im Gleitzeitrahmen liegen.' });
+    if (span.frame.start && span.core.start && (span.core.start < span.frame.start || (span.frame.end !== '00:00' && span.core.end > span.frame.end))) return refuse('Nicht gespeichert: Die Kernzeit muss im Gleitzeitrahmen liegen.');
     next.flexFrame = span.frame.start ? span.frame : null;
     next.flexCore = span.core.start ? { ...span.core, days: coreDays } : null;
     setR(next);
-    setHours(hourTexts(next));
-    setFlex({ flexCreditMinutes: limitText(next.flexCreditMinutes), flexDebtMinutes: limitText(next.flexDebtMinutes) });
-    await save('rules', { rules: next });
+    const texts = { hours: hourTexts(next), flex: { flexCreditMinutes: limitText(next.flexCreditMinutes), flexDebtMinutes: limitText(next.flexDebtMinutes) } };
+    setHours(texts.hours);
+    setFlex(texts.flex);
+    return save('rules', { rules: next }, JSON.stringify([next, texts.hours, texts.flex, span, coreDays]));
+  }
+  const saveOrg = () => save('org', { name: o.name, legalName: o.legalName || null, address: o.address || null, uidNumber: o.uidNumber || null, contactEmail: o.contactEmail || null, payrollEmail: o.payrollEmail || null, timeZone: o.timeZone });
+  const saveTheme = () => save('theme', { theme: t });
+  const saveCodes = () => save('codes', { payrollCodes: Object.fromEntries(Object.entries(c).map(([k, v]) => [k, { code: v.code, label: v.label }])) });
+
+  /** One after the other; stops at the first one that is refused, so that its reason stays readable. */
+  async function saveOpen() {
+    const how = { org: saveOrg, rules: saveRules, theme: saveTheme, codes: saveCodes };
+    for (const k of open) if (!(await how[k]())) return;
   }
 
-  async function save(section: string, body: Record<string, unknown>) {
+  async function save(section: Section, body: Record<string, unknown>, state = now[section]): Promise<boolean> {
     setBusy(section);
     setMsg(null);
-    const res = await fetch('/api/admin/org', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    const res = await fetch('/api/admin/org', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null);
     setBusy(null);
-    if (!res.ok) return setMsg({ ok: false, text: (await res.json().catch(() => ({}))).error || 'Fehler' });
+    if (!res) return refuse('Nicht gespeichert: Keine Verbindung. Bitte nochmals versuchen.');
+    if (!res.ok) return refuse(`${SECTIONS[section]}: ${(await res.json().catch(() => ({}))).error || 'Fehler'}`);
+    setStored((all) => ({ ...all, [section]: state }));
     setMsg({ ok: true, text: 'Gespeichert.' });
     router.refresh();
+    return true;
   }
 
   function onLogo(file: File | null) {
@@ -147,7 +179,7 @@ export function SettingsForm({ org, rules, theme, codes, defaultCodes, loginUrl 
             <input id="o-login" className="input text-xs" readOnly value={loginUrl} onFocus={(e) => e.target.select()} />
           </Field>
         </div>
-        <button className="btn-primary btn-sm mt-4" disabled={busy !== null} onClick={() => save('org', { name: o.name, legalName: o.legalName || null, address: o.address || null, uidNumber: o.uidNumber || null, contactEmail: o.contactEmail || null, payrollEmail: o.payrollEmail || null, timeZone: o.timeZone })}>
+        <button className="btn-primary btn-sm mt-4" disabled={busy !== null} onClick={saveOrg}>
           {busy === 'org' ? <Spinner /> : 'Betrieb speichern'}
         </button>
       </section>
@@ -323,7 +355,7 @@ export function SettingsForm({ org, rules, theme, codes, defaultCodes, loginUrl 
             Akzent
           </span>
         </div>
-        <button className="btn-primary btn-sm mt-4" disabled={busy !== null} onClick={() => save('theme', { theme: t })}>
+        <button className="btn-primary btn-sm mt-4" disabled={busy !== null} onClick={saveTheme}>
           {busy === 'theme' ? <Spinner /> : 'Erscheinungsbild speichern'}
         </button>
       </section>
@@ -341,7 +373,7 @@ export function SettingsForm({ org, rules, theme, codes, defaultCodes, loginUrl 
           ))}
         </div>
         <div className="flex gap-2 mt-4">
-          <button className="btn-primary btn-sm" disabled={busy !== null} onClick={() => save('codes', { payrollCodes: Object.fromEntries(Object.entries(c).map(([k, v]) => [k, { code: v.code, label: v.label }])) })}>
+          <button className="btn-primary btn-sm" disabled={busy !== null} onClick={saveCodes}>
             {busy === 'codes' ? <Spinner /> : 'Lohnarten speichern'}
           </button>
           <button className="btn-ghost btn-sm" onClick={() => setC(defaultCodes)}>
@@ -349,6 +381,14 @@ export function SettingsForm({ org, rules, theme, codes, defaultCodes, loginUrl 
           </button>
         </div>
       </section>
+      {unsaved && (
+        <div className="sticky bottom-20 md:bottom-4 z-10 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-amber-50 border border-amber-200 px-4 py-3 text-sm text-amber-900" role="region" aria-label="Nicht gespeichert" data-testid="settings-unsaved">
+          <span>Noch nicht gespeichert: {open.map((k) => SECTIONS[k]).join(', ')}</span>
+          <button type="button" className="btn-primary btn-sm" disabled={busy !== null} onClick={saveOpen}>
+            {busy ? <Spinner /> : 'Alles speichern'}
+          </button>
+        </div>
+      )}
     </div>
   );
 }

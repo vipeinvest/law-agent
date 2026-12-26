@@ -48,7 +48,7 @@ export default async function AbsencesPage({ searchParams }: { searchParams: { v
       />
       <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 sm:gap-3 mb-4">
         <div className="col-span-2 sm:col-span-1 grid">
-          <Stat label={t('Urlaub offen')} value={fmtDays(vacation.left, t)} hint={t('{total} {year}', { total: ofDays(vacation.available, t), year })} tone={vacation.left < 0 ? 'warn' : 'default'} />
+          <Stat label={t('Urlaub offen')} value={vacation.unknown ? '–' : fmtDays(vacation.left, t)} hint={vacation.unknown ? t('Stand noch nicht eingetragen') : t('{total} {year}', { total: ofDays(vacation.available, t), year })} tone={vacation.left < 0 && !vacation.unknown ? 'warn' : 'default'} />
         </div>
         <Stat label={t('Urlaub genommen')} value={fmtDays(vacation.taken, t)} hint={vacation.ahead + vacation.requested > 0 ? t('{approved} genehmigt, {requested} beantragt', { approved: fmtDays(vacation.ahead, t), requested: fmtDays(vacation.requested, t) }) : vacation.start && !vacation.start.date.endsWith('-01-01') ? t('seit {date}', { date: fmtDate(vacation.start.date) }) : t('bis heute, {year}', { year })} />
         <Stat label={t('Krankenstand')} value={fmtDays(vacation.sickDays, t)} hint={t('bis heute, {year}', { year })} />
@@ -62,7 +62,7 @@ export default async function AbsencesPage({ searchParams }: { searchParams: { v
           </p>
         )}
         {care.days > 0 && <p data-testid="care-leave">{careLeaveText(care, t)}</p>}
-        {next.ahead + next.requested > 0 && (
+        {!next.unknown && next.ahead + next.requested > 0 && (
           <p>
             {next.carryOver ? t('Für {year} sind {planned} geplant, offen bleiben {left} {total} (mit {days} Übertrag aus {before}).', { ...coming, days: fmtDays(next.carryOver, t), before: year }) : t('Für {year} sind {planned} geplant, offen bleiben {left} {total}.', coming)}
           </p>

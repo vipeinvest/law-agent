@@ -1,0 +1,23 @@
+import { getDb } from '@/db/client';
+import { Card, EmptyState, PageHeader } from '@/components/ui';
+import { toISODate } from '@/domain/time';
+import { requireSession } from '@/lib/auth';
+import { listUsers } from '@/lib/repo';
+import { missingDetails, needsNumber } from '@/lib/staff-details';
+import { DetailsTable } from './DetailsTable';
+
+export const dynamic = 'force-dynamic';
+
+export default async function DetailsPage() {
+  const s = await requireSession('admin');
+  const db = await getDb();
+  const people = await missingDetails(db, s);
+  const owners = s.user.role === 'owner' ? [] : (await listUsers(db, s.org.id)).filter((u) => u.role === 'owner' && needsNumber(u));
+  return (
+    <div>
+      <PageHeader title="Angaben ergänzen" subtitle="Personalnummern für den Lohn-Export und offener Urlaub, für alle auf einmal" />
+      <Card>{people.length ? <DetailsTable people={people} month={toISODate(new Date(), s.org.time_zone).slice(0, 7)} /> : <EmptyState title="Alles eingetragen" text={owners.length ? 'Bei allen, die du ändern kannst.' : 'Jede Person hat eine Personalnummer und einen Urlaubsstand.'} />}</Card>
+      {owners.length > 0 && <p className="text-sm text-muted mt-3">Ohne Personalnummer: {owners.map((u) => u.name).join(', ')}. Inhaber-Konten können nur Inhaber:innen ändern.</p>}
+    </div>
+  );
+}

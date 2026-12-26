@@ -23,7 +23,8 @@ export async function enterAbsence(db: Db, s: Session, actor: AuditActor, person
   const row = await createAbsence(db, s, actor, person.id, b, status, first);
   const today = toISODate(new Date(), s.org.time_zone);
   const days = await absenceLength(db, s.org, person, row);
-  const left = b.type === 'vacation' ? (await vacationYear(db, s.org, person, Number(b.dateFrom.slice(0, 4)), today)).left : null;
+  const account = b.type === 'vacation' ? await vacationYear(db, s.org, person, Number(b.dateFrom.slice(0, 4)), today) : null;
+  const left = account && !account.unknown ? account.left : null;
   const time = b.type === 'time_comp' ? ((await timeOffAccount(db, s.org, person, today))?.left ?? null) : null;
   const saved = { absence: row, days, left, time };
   if (byManager) return saved;

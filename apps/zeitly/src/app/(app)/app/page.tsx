@@ -160,7 +160,7 @@ export default async function HomePage({ searchParams }: { searchParams: { schic
         <Stat label={t('Heute')} value={fmtH(workedToday)} hint={t('Soll {time}', { time: fmtH(day?.targetMinutes ?? 0) })} />
         <Stat label={t('Diese Woche')} value={fmtH(weekWorked)} hint={t('Soll {time}', { time: fmtH(weekTarget) })} tone={weekWorked > rules.maxWeeklyMinutes ? 'bad' : 'default'} />
         <Stat label={t('Zeitkonto')} value={formatMinutes(balance, { sign: true }) + ' h'} hint={t('Stand gestern')} tone={balance < -600 ? 'warn' : balance > 0 ? 'good' : 'default'} />
-        <Stat label={t('Urlaub offen')} value={fmtDays(vacation.left, t)} hint={vacation.requested > 0 ? t('{days} beantragt, schon abgezogen', { days: fmtDays(vacation.requested, t) }) : t('{total} {year}', { total: ofDays(vacation.available, t), year })} />
+        <Stat label={t('Urlaub offen')} value={vacation.unknown ? '–' : fmtDays(vacation.left, t)} hint={vacation.unknown ? t('Stand noch nicht eingetragen') : vacation.requested > 0 ? t('{days} beantragt, schon abgezogen', { days: fmtDays(vacation.requested, t) }) : t('{total} {year}', { total: ofDays(vacation.available, t), year })} />
       </div>
 
       {(todaysViolations.length > 0 || monthErrors.length > 0 || lastMonthOpen || missing.length > 0 || toConfirm.length > 0) && (

@@ -4,7 +4,7 @@ import clsx from 'clsx';
 import { CalendarDays, Clock, Coffee, Delete, Play, Square } from 'lucide-react';
 import { Badge, Spinner } from '@/components/ui';
 import { formatMinutes, toISODate } from '@/domain/time';
-import { clockEnd, clockSeconds, maxClockMinutes, sameInstant, toClock, type TimerAction } from '@/lib/clock';
+import { clockEnd, clockSeconds, maxClockMinutes, sameInstant, toClock, typedBreak, type TimerAction } from '@/lib/clock';
 import { LanguageOf, useT } from '@/i18n/client';
 import { de, HTML_LANG, LANG_NAMES, LANGS, tk, type Lang, type T } from '@/i18n/core';
 import { loadT } from '@/i18n/load';
@@ -485,6 +485,7 @@ function Own({ step, now, time, ask, askPage, timeZone, onBusy, onStep }: { step
   const forgotten = !!startedAt && now - new Date(startedAt).getTime() > maxClockMinutes(clock.type) * 60_000;
   const [projectId, setProjectId] = useState(clock.projectId ?? '');
   const [end, setEnd] = useState('');
+  const [pause, setPause] = useState('');
   const [sending, setSending] = useState<'first' | 'again' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const left = useRef(false);
@@ -503,9 +504,9 @@ function Own({ step, now, time, ask, askPage, timeZone, onBusy, onStep }: { step
     onStep(sent.current ? { kind: 'unsure', person, ...sent.current } : { kind: 'names' });
   }
 
-  async function press(action: Action, endedAt?: string) {
+  async function press(action: Action, endedAt?: string, breakMinutes?: number) {
     const at = new Date(time()).toISOString();
-    const act = { action, at, endedAt, clientId: newId(), startedAt: action === 'start' ? undefined : (startedAt ?? undefined), projectId: action === 'start' ? projectId || null : undefined };
+    const act = { action, at, endedAt, breakMinutes, clientId: newId(), startedAt: action === 'start' ? undefined : (startedAt ?? undefined), projectId: action === 'start' ? projectId || null : undefined };
     setError(null);
     sent.current = { action, at };
     setSending('first');
@@ -533,6 +534,7 @@ function Own({ step, now, time, ask, askPage, timeZone, onBusy, onStep }: { step
     const booked = action === 'stop' ? a.view.days.flatMap((d) => d.entries).find((e) => sameInstant(e.startAt, startedAt)) : undefined;
     if (endedAt) {
       setEnd('');
+      setPause('');
       return onStep({ ...step, view: a.view, notice: t('Gebucht bis {time}.', { time: fmtTime(endedAt, timeZone) }) });
     }
     const text = booked ? t('um {time}, {hours} h gebucht', { time: fmtTime(at, timeZone), hours: formatMinutes(booked.minutes) }) : t('um {time}', { time: fmtTime(at, timeZone) });
@@ -574,7 +576,9 @@ function Own({ step, now, time, ask, askPage, timeZone, onBusy, onStep }: { step
     if (!startedAt || !/^\d{2}:\d{2}$/.test(end)) return setError(tk('Bitte gib die Uhrzeit an, zu der du aufgehört hast.'));
     const endedAt = clockEnd(startedAt, end, timeZone);
     if (new Date(endedAt).getTime() - new Date(startedAt).getTime() > maxClockMinutes(clock.type) * 60_000) return setError(t('Das wären mehr als {n} Stunden. Bitte prüfe die Uhrzeit.', { n: maxClockMinutes(clock.type) / 60 }));
-    press('stop', endedAt);
+    const breakMinutes = typedBreak(pause);
+    if (breakMinutes === null) return setError(tk('Bitte die Pause in Minuten angeben, z. B. 30.'));
+    press('stop', endedAt, breakMinutes || undefined);
   }
 
   const today = toISODate(new Date(now), timeZone);
@@ -621,6 +625,14 @@ function Own({ step, now, time, ask, askPage, timeZone, onBusy, onStep }: { step
               </label>
               <input id="t-end" type="time" className="input !min-h-[60px] !w-44 text-2xl tabular-nums" value={end} onChange={(e) => setEnd(e.target.value)} required />
             </div>
+            {clock.breakMinutes === 0 && !clock.breakStartedAt && (
+              <div>
+                <label className="label" htmlFor="t-pause">
+                  {t('Pause (min)')}
+                </label>
+                <input id="t-pause" inputMode="numeric" className="input !min-h-[60px] !w-28 text-2xl tabular-nums" value={pause} onChange={(e) => setPause(e.target.value)} placeholder="0" />
+              </div>
+            )}
             <button className="btn-primary !min-h-[60px] text-xl" disabled={!!sending}>
               {label(null, t('Buchen'))}
             </button>

@@ -9,6 +9,15 @@ export const MAX_ACTION_AGE_HOURS = 36;
 /** A clock that ran longer was most likely forgotten: it is not booked, the person names the end. On-call time may take a whole day. */
 export const maxClockMinutes = (type: EntryType) => (type === 'oncall' ? 24 : 16) * 60;
 
+/** From here on the person is asked after the stop whether they left earlier: a day this long is rare, a late tap is not. */
+export const LONG_CLOCK_MINUTES = 11 * 60;
+
+/** Minutes of a break typed for a clock without one; null when it is no usable number. */
+export function typedBreak(text: string): number | null {
+  const s = text.trim();
+  return !s ? 0 : /^\d{1,3}$/.test(s) && Number(s) <= 600 ? Number(s) : null;
+}
+
 /** The moment a clock ended, from the time on the wall: that day, or the next one when it lies before the start. */
 export function clockEnd(startedAt: string, time: string, timeZone: string): string {
   const day = toISODate(startedAt, timeZone);
@@ -26,6 +35,8 @@ export interface TimerAction {
   at?: string;
   /** end that the person gave for a forgotten clock (only for stop); `at` stays the moment of the tap */
   endedAt?: string;
+  /** minutes of a break that was taken but not clocked (only for stop) */
+  breakMinutes?: number;
   /** start of the clock on the screen when the button was tapped (not for start) */
   startedAt?: string;
   type?: EntryType;

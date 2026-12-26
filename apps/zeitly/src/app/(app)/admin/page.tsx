@@ -65,7 +65,7 @@ export default async function AdminHome({ searchParams }: { searchParams: { m?: 
   const data = { ...all, employees: all.employees.filter((e) => !department || e.user.department_id === department) };
   const href = (month: string, abt = department) => `/admin?m=${month}${abt ? `&abt=${abt}` : ''}`;
   const visible = (await visibleUsers(db, s.user, { includeInactive: true })).filter((u) => !department || u.department_id === department);
-  const { rows: timers } = await db.query<ClockNow>(`select t.user_id, u.name, t.started_at, t.location, t.type, t.break_started_at from zt_timers t join zt_users u on u.id = t.user_id where t.org_id = $1 and t.user_id = any($2::uuid[]) order by t.started_at`, [s.org.id, visible.map((u) => u.id)]);
+  const { rows: timers } = await db.query<ClockNow & { break_minutes: number }>(`select t.user_id, u.name, t.started_at, t.location, t.type, t.break_started_at, t.break_minutes from zt_timers t join zt_users u on u.id = t.user_id where t.org_id = $1 and t.user_id = any($2::uuid[]) order by t.started_at`, [s.org.id, visible.map((u) => u.id)]);
   const { rows: todayDone } = await db.query<{ user_id: string; minutes: number }>(
     `select user_id, sum(coalesce(duration_minutes, extract(epoch from (end_at - start_at))/60 - break_minutes))::int as minutes from zt_time_entries where org_id = $1 and date = $2 and deleted_at is null and end_at is not null and type <> 'oncall' group by user_id`,
     [s.org.id, today],
@@ -151,7 +151,7 @@ export default async function AdminHome({ searchParams }: { searchParams: { m?: 
                 <span>
                   <span className="font-medium">{t.name}</span> <span className="text-muted">· Uhr läuft seit {fmtDateTime(t.started_at, tz)}</span>
                 </span>
-                {canAct && <EndClock userId={t.user_id} startedAt={t.started_at} timeZone={tz} />}
+                {canAct && <EndClock userId={t.user_id} startedAt={t.started_at} timeZone={tz} clocked={t.break_minutes > 0 || !!t.break_started_at} />}
               </li>
             ))}
             {gaps.map(({ user, days }) => (

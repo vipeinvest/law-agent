@@ -108,9 +108,9 @@ export async function breakTimer(db: DbClient, s: Session, actor: AuditActor, ac
 /**
  * Stop → one time entry on the day the clock was started, also over midnight. One clock is booked once, however often it
  * is stopped. A clock that ran too long is not booked and keeps running until the person names the end (`endedAt`, which
- * may lie days back).
+ * may lie days back). `notClocked`: minutes of a break taken without the clock.
  */
-export async function stopTimer(db: DbClient, s: Session, actor: AuditActor, at?: string, finalNote?: string | null, endedAt?: string, by?: ByManager): Promise<{ entryIds: string[] }> {
+export async function stopTimer(db: DbClient, s: Session, actor: AuditActor, at?: string, finalNote?: string | null, endedAt?: string, by?: ByManager, notClocked = 0): Promise<{ entryIds: string[] }> {
   const userId = by?.user.id ?? s.user.id;
   return withUserLock(db, userId, async (c) => {
     const t = await getTimer(c, userId);
@@ -124,15 +124,19 @@ export async function stopTimer(db: DbClient, s: Session, actor: AuditActor, at?
     }
     const taken = t.break_started_at ? [...t.breaks, clockedBreak(t.break_started_at, endAt)] : t.breaks;
     // a clock from before the times were kept has minutes only
-    const breaks = breakSum(t.breaks) === t.break_minutes ? breaksUntil(taken, endAt) : null;
-    const breakMinutes = Math.min(breaks ? breakSum(breaks) : t.break_minutes + (t.break_started_at ? Math.max(0, minutesBetween(t.break_started_at, endAt)) : 0), breakSum([clockedBreak(t.started_at, endAt)]));
+    const timed = breakSum(t.breaks) === t.break_minutes ? breaksUntil(taken, endAt) : null;
+    const clocked = timed ? breakSum(timed) : t.break_minutes + (t.break_started_at ? Math.max(0, minutesBetween(t.break_started_at, endAt)) : 0);
+    const gross = breakSum([clockedBreak(t.started_at, endAt)]);
+    if (notClocked && clocked + notClocked >= gross) throw new ApiError(400, 'Die Pause ist so lang wie die ganze Zeit. Bitte prüfen.');
+    const breakMinutes = Math.min(clocked + notClocked, gross);
+    const breaks = notClocked ? null : timed;
     const own = finalNote !== undefined ? finalNote : t.note;
     // the person sees in the booking who entered the end
     const entered = by && `Ende eingetragen von ${s.user.name}: ${by.reason}`;
     const note = entered ? [own?.slice(0, Math.max(0, 497 - entered.length)), entered].filter(Boolean).join(' · ') : own;
     const row = await insertEntry(c, s.org.id, userId, s.user.id, { type: t.type, location: t.location, projectId: t.project_id, note, source: by ? 'correction' : 'timer', durationMinutes: null, date, startAt: t.started_at, endAt, breakMinutes, breaks });
     await c.query(`delete from zt_timers where user_id = $1`, [userId]);
-    await audit(c, actor, s.org.id, 'timer.stop', 'timer', userId, t, { endAt, entryIds: [row.id], reason: by?.reason });
+    await audit(c, actor, s.org.id, 'timer.stop', 'timer', userId, t, { endAt, entryIds: [row.id], reason: by?.reason, ...(notClocked && { breakNotClocked: notClocked }) });
     return { entryIds: [row.id] };
   });
 }

@@ -149,8 +149,8 @@ export default async function ApprovalsPage() {
                     {r.note && ` · ${r.note}`}
                   </div>
                   {years.map((vacation) => (
-                    <div key={vacation.year} className={vacation.left < 0 ? 'text-amber-800' : 'text-muted'}>
-                      Urlaub {vacation.year}: {vacation.left < 0 ? `${fmtDays(-vacation.left)} zu viel` : `es bleiben ${fmtDays(vacation.left)}`}, wenn alle Anträge genehmigt werden
+                    <div key={vacation.year} className={vacation.left < 0 && !vacation.unknown ? 'text-amber-800' : 'text-muted'}>
+                      Urlaub {vacation.year}: {vacation.unknown ? 'Resturlaub noch nicht eingetragen' : `${vacation.left < 0 ? `${fmtDays(-vacation.left)} zu viel` : `es bleiben ${fmtDays(vacation.left)}`}, wenn alle Anträge genehmigt werden`}
                     </div>
                   ))}
                   {time && <div className={time.left < 0 ? 'text-amber-800' : 'text-muted'}>{timeOffParts(time)}</div>}

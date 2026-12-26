@@ -40,6 +40,8 @@ export function EmployeeForm({ initial, managers, departments, isOwner, selfId, 
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const emp = v.employment;
+  // the questionnaire is for employees, not for the tax adviser
+  const asks = questionnaire && v.role !== 'payroll';
   const setEmp = (patch: Partial<Employment>) => setV({ ...v, employment: { ...emp, ...patch } });
   /** From when a changed contract applies: a day, or 'always' for a correction. */
   const [valid, setValid] = useState<{ mode: 'from' | 'always' | null; date: string }>({ mode: null, date: '' });
@@ -122,7 +124,8 @@ export function EmployeeForm({ initial, managers, departments, isOwner, selfId, 
     setSavedLang(v.lang);
     setValid({ mode: null, date: '' });
     setMsg({ ok: true, text: v.id ? 'Gespeichert.' : 'Angelegt' + (sendInvite && v.email.trim() ? ' und Einladung gesendet.' : '.') + (dropped ? ' Das Geburtsdatum nicht: Es wird nur für Personen gebraucht, die unter 18 im Betrieb sind oder waren.' : '') });
-    if (!v.id) router.push(`/admin/mitarbeiter/${d.user.id}`);
+    // whoever gives payroll access comes from the export and goes on there
+    if (!v.id) router.push(v.role === 'payroll' ? `/admin/export?zugang=${d.user.id}` : `/admin/mitarbeiter/${d.user.id}`);
     router.refresh();
   }
 
@@ -349,15 +352,15 @@ export function EmployeeForm({ initial, managers, departments, isOwner, selfId, 
 
       {!v.id && !!v.email.trim() && (
         <div className="space-y-1 text-sm">
-          {questionnaire && <label className="flex items-start gap-2">
+          {asks && <label className="flex items-start gap-2">
             <input type="checkbox" className="mt-1" checked={sendOnboarding} onChange={(e) => setSendOnboarding(e.target.checked)} />
             <span>
               <strong>Onboarding-Fragebogen senden</strong> (empfohlen): Die Person ergänzt Stammdaten für ÖGK-Anmeldung und Lohnverrechnung selbst – per Foto von Ausweis/e-card/Meldezettel, Spracheingabe, Dokumenten-Upload. Nach dem Absenden erhält sie automatisch ihren Zugang zur Zeiterfassung.
             </span>
           </label>}
-          {!sendOnboarding && (
+          {!(asks && sendOnboarding) && (
             <label className="flex items-center gap-2">
-              <input type="checkbox" checked={sendInvite} onChange={(e) => setSendInvite(e.target.checked)} /> {questionnaire ? 'Nur Einladungs-E-Mail' : 'Einladung per E-Mail'} mit Login-Anleitung senden
+              <input type="checkbox" checked={sendInvite} onChange={(e) => setSendInvite(e.target.checked)} /> {asks ? 'Nur Einladungs-E-Mail' : 'Einladung per E-Mail'} mit Login-Anleitung senden
             </label>
           )}
         </div>

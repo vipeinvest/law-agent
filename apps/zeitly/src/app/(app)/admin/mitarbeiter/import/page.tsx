@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { requireSession, sessionContext } from '@/lib/auth';
 import { PageHeader } from '@/components/ui';
 import { fmtH } from '@/lib/format';
+import { usualDays } from '@/lib/staff-import';
 import { StaffImport } from './StaffImport';
 
 export const dynamic = 'force-dynamic';
@@ -19,7 +20,7 @@ export default async function StaffImportPage() {
           </Link>
         }
       />
-      <StaffImport weekly={fmtH(rules.normalWeeklyMinutes)} usual={{ byRoster: rules.defaultByRoster, workDays: rules.defaultWorkDays }} />
+      <StaffImport weekly={fmtH(rules.normalWeeklyMinutes)} usual={{ byRoster: rules.defaultByRoster, workDays: usualDays(rules) }} />
     </div>
   );
 }

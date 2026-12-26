@@ -208,7 +208,7 @@ const ANONYMOUS = `email like 'geloescht-%@anonym.invalid'`;
 const TEXT_KEYS = `'{note,decision_note,employee_note,submitted_ip,countersigned_ip,snapshot,reason}'::text[]`;
 
 /** Names and e-mail addresses of the person, earlier ones included as far as the log still has them. */
-async function knownValues(c: DbClient, p: Person): Promise<{ emails: string[]; names: string[] }> {
+export async function knownValues(c: DbClient, p: Omit<Person, 'personnel_no'>): Promise<{ emails: string[]; names: string[] }> {
   const { rows } = await c.query<{ name: string | null; email: string | null }>(
     `select distinct v->>'name' as name, lower(v->>'email') as email from zt_audit_log a cross join lateral (values (a.before), (a.after)) x(v)
       where a.org_id = $1 and a.entity = 'user' and a.entity_id = $2::text and jsonb_typeof(v) = 'object'
@@ -217,6 +217,33 @@ async function knownValues(c: DbClient, p: Person): Promise<{ emails: string[]; 
   );
   const real = (s: string | null): s is string => !!s && !s.startsWith('Ehemalige:r ') && !s.endsWith('@anonym.invalid');
   return { emails: [...new Set(rows.map((r) => r.email).filter(real))], names: [...new Set(rows.map((r) => r.name).filter(real))] };
+}
+
+/** Audit log: the action and its time stay, the person does not. `since`: nothing older can mention them. */
+export async function scrubLog(c: DbClient, p: Pick<Person, 'id' | 'org_id'>, { emails, names }: { emails: string[]; names: string[] }, since: string | Date = '1970-01-01'): Promise<void> {
+  await c.query(`update zt_audit_log set before = null, after = null where org_id = $1 and entity in ('user','profile') and entity_id = $2::text`, [p.org_id, p.id]);
+  await c.query(`update zt_audit_log set before = null, after = null where org_id = $1 and entity = 'qualification' and $2::text in (before->>'user_id', after->>'user_id')`, [p.org_id, p.id]);
+  const strip = (col: string) => `case when jsonb_typeof(${col}) = 'object' then ${col} - ${TEXT_KEYS} else ${col} end`;
+  await c.query(
+    `update zt_audit_log set before = ${strip('before')}, after = ${strip('after')}
+      where org_id = $1 and (actor_id = $2::uuid or before->>'user_id' = $2::text or after->>'user_id' = $2::text or (entity = 'period' and entity_id in (select id::text from zt_periods where user_id = $2::uuid)))`,
+    [p.org_id, p.id],
+  );
+  // entries about something else that mention the person, e.g. in a reason or a file name
+  const mentions = [...names, ...names.map(fileSafe), ...emails].filter((v) => v.length > 5);
+  const { rows: mentioned } = await c.query<{ id: number; before: unknown; after: unknown }>(
+    `select id, before, after from zt_audit_log where org_id = $1 and entity not in ('user','profile','org','project','api_key')
+        and at >= $3::timestamptz and exists (select 1 from unnest($2::text[]) v where position(lower(v) in lower(coalesce(before::text, '') || coalesce(after::text, ''))) > 0)`,
+    [p.org_id, mentions, since],
+  );
+  const scrubbed = (v: unknown) => (v == null ? null : JSON.stringify(scrubKnown(v, mentions)));
+  for (const r of mentioned) await c.query(`update zt_audit_log set before = $2::jsonb, after = $3::jsonb where id = $1`, [r.id, scrubbed(r.before), scrubbed(r.after)]);
+  // failed logins have no actor, only the address that was entered
+  await c.query(
+    `update zt_audit_log set actor_email = null, ip = null
+      where org_id = $1 and (actor_id = $2::uuid or (actor_id is null and ((entity = 'user' and entity_id = $2::text and action = 'login.failed') or lower(actor_email) = any($3::text[]))))`,
+    [p.org_id, p.id, emails],
+  );
 }
 
 /**
@@ -256,30 +283,7 @@ async function purgePerson(c: DbClient, p: Person): Promise<PurgeCounts> {
   await c.query(`update zt_periods set employee_note = null, submitted_ip = null, countersigned_ip = null where user_id = $1`, [p.id]);
   const { rows } = await c.query<{ id: string; snapshot: unknown }>(`select id, snapshot from zt_periods where user_id = $1 and snapshot is not null`, [p.id]);
   for (const r of rows) await c.query(`update zt_periods set snapshot = $2::jsonb where id = $1`, [r.id, JSON.stringify(anonymizeSnapshot(r.snapshot, [...names, ...emails, p.personnel_no ?? '']))]);
-  // audit log: the action and its time stay, the person does not
-  await c.query(`update zt_audit_log set before = null, after = null where org_id = $1 and entity in ('user','profile') and entity_id = $2::text`, [p.org_id, p.id]);
-  await c.query(`update zt_audit_log set before = null, after = null where org_id = $1 and entity = 'qualification' and $2::text in (before->>'user_id', after->>'user_id')`, [p.org_id, p.id]);
-  const strip = (col: string) => `case when jsonb_typeof(${col}) = 'object' then ${col} - ${TEXT_KEYS} else ${col} end`;
-  await c.query(
-    `update zt_audit_log set before = ${strip('before')}, after = ${strip('after')}
-      where org_id = $1 and (actor_id = $2::uuid or before->>'user_id' = $2::text or after->>'user_id' = $2::text or (entity = 'period' and entity_id in (select id::text from zt_periods where user_id = $2::uuid)))`,
-    [p.org_id, p.id],
-  );
-  // entries about something else that mention the person, e.g. in a reason or a file name
-  const mentions = [...names, ...names.map(fileSafe), ...emails].filter((v) => v.length > 5);
-  const { rows: mentioned } = await c.query<{ id: number; before: unknown; after: unknown }>(
-    `select id, before, after from zt_audit_log where org_id = $1 and entity not in ('user','profile','org','project','api_key')
-        and exists (select 1 from unnest($2::text[]) v where position(lower(v) in lower(coalesce(before::text, '') || coalesce(after::text, ''))) > 0)`,
-    [p.org_id, mentions],
-  );
-  const scrubbed = (v: unknown) => (v == null ? null : JSON.stringify(scrubKnown(v, mentions)));
-  for (const r of mentioned) await c.query(`update zt_audit_log set before = $2::jsonb, after = $3::jsonb where id = $1`, [r.id, scrubbed(r.before), scrubbed(r.after)]);
-  // failed logins have no actor, only the address that was entered
-  await c.query(
-    `update zt_audit_log set actor_email = null, ip = null
-      where org_id = $1 and (actor_id = $2::uuid or (actor_id is null and ((entity = 'user' and entity_id = $2::text and action = 'login.failed') or lower(actor_email) = any($3::text[]))))`,
-    [p.org_id, p.id, emails],
-  );
+  await scrubLog(c, p, { emails, names });
   return counts;
 }
 

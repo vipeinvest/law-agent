@@ -13,6 +13,8 @@ let manager: string;
 let u: string;
 const book = (body: object) => b.call(absences.POST, { body: { type: 'vacation', ...body } });
 const decide = (id: string, status: string) => b.call(absence.PATCH, { method: 'PATCH', params: { id }, body: { status, reason: 'x' } });
+/** For newer accounts nobody knows what was open before. */
+const longStanding = () => b.db.query(`update zt_users set created_at = '2020-01-01' where id = $1`, [u]);
 const account = async (today = '2027-12-31', year = 2027) => vacationYear(b.db, await b.org(), await b.user(u), year, today);
 
 beforeAll(async () => {
@@ -23,7 +25,8 @@ afterAll(async () => {
   await b.close();
 });
 beforeEach(async () => {
-  u = await b.addUser('employee', 'Uwe Urlaub', { startDate: '2026-01-01' }, manager);
+  u = await b.addUser('employee', 'Uwe Urlaub', { startDate: '2019-01-01' }, manager);
+  await longStanding();
   await b.as(u);
 });
 
@@ -104,7 +107,8 @@ describe('requests, illness and corrections', () => {
     expect((await book({ dateFrom: '2027-05-10', dateTo: '2027-05-12', userId: u })).body.days).toBe(3);
   });
   it('people without time recording use vacation days as well', async () => {
-    u = await b.addUser('employee', 'Oda Ohne', { startDate: '2026-01-01', recordsTime: false }, manager);
+    u = await b.addUser('employee', 'Oda Ohne', { startDate: '2019-01-01', recordsTime: false }, manager);
+    await longStanding();
     await b.as(u);
     expect((await book({ dateFrom: '2027-03-01', dateTo: '2027-03-05' })).body).toMatchObject({ days: 5, left: 20 });
   });

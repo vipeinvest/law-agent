@@ -16,6 +16,7 @@ const schema = z
     /** start of the clock on the screen: another clock is never touched */
     startedAt: z.string().datetime(),
     endedAt: z.string().datetime().optional(),
+    breakMinutes: z.number().int().min(0).max(600).optional(),
     reason: z.string().trim().min(3, 'Bitte einen Grund angeben.').max(200),
   })
   .refine((b) => b.action === 'discard' || b.endedAt, 'Bitte das Arbeitsende angeben.');
@@ -32,7 +33,7 @@ export const POST = handler(async (req) => {
     const t = await getTimer(c, user.id);
     if (!t || new Date(t.started_at).getTime() !== new Date(b.startedAt).getTime()) throw new ApiError(409, 'Diese Uhr läuft nicht mehr. Bitte die Seite neu laden.');
     if (b.action === 'discard') return discardTimer(c, s, actor, { user, reason: b.reason });
-    await stopTimer(c, s, actor, undefined, undefined, b.endedAt, { user, reason: b.reason });
+    await stopTimer(c, s, actor, undefined, undefined, b.endedAt, { user, reason: b.reason }, b.breakMinutes);
   });
   return json({ ok: true });
 });

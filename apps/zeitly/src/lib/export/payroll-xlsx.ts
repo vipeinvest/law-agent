@@ -240,7 +240,7 @@ export async function buildPayrollXlsx(org: OrgRow, data: OrgMonth, { corrected 
     ];
     for (const l of leaving) {
       const v = l.vacation;
-      wa.addRow({ pn: l.pn, name: l.name, end: fmtDate(l.endDate), days: v.days, balance: !l.recordsTime ? '' : l.balanceMinutes === null ? 'offen' : hoursDecimal(l.balanceMinutes), before: v.start ? v.start.days : (v.carryOver ?? ''), entitlement: v.start ? '' : v.entitlement, after: -v.after, corrections: v.corrections, used: -v.used, notes: leavingNotes(l).join(' ') });
+      wa.addRow({ pn: l.pn, name: l.name, end: fmtDate(l.endDate), days: l.unknown ? 'nicht bekannt' : v.days, balance: !l.recordsTime ? '' : l.balanceMinutes === null ? 'offen' : hoursDecimal(l.balanceMinutes), before: v.start ? v.start.days : (v.carryOver ?? ''), entitlement: v.start ? '' : v.entitlement, after: -v.after, corrections: v.corrections, used: -v.used, notes: leavingNotes(l).join(' ') });
     }
     style(wa);
   }

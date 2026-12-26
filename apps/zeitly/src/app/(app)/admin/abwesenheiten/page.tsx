@@ -187,13 +187,13 @@ export default async function TeamAbsencesPage({ searchParams }: { searchParams:
                     <span>
                       <span className="font-medium">{u.name}</span>
                       <span className="block text-muted">
-                        {[`${fmtNumber(v.available)} verfügbar`, v.taken && `${fmtNumber(v.taken)} genommen`, v.ahead && `${fmtNumber(v.ahead)} genehmigt`, v.requested && `${fmtNumber(v.requested)} beantragt`].filter(Boolean).join(' · ')}
+                        {[!v.unknown && `${fmtNumber(v.available)} verfügbar`, v.taken && `${fmtNumber(v.taken)} genommen`, v.ahead && `${fmtNumber(v.ahead)} genehmigt`, v.requested && `${fmtNumber(v.requested)} beantragt`].filter(Boolean).join(' · ')}
                       </span>
                     </span>
                     <span className="flex items-center gap-2">
                       {v.old > 0 && <Badge tone="amber">{fmtNumber(v.old)} alt</Badge>}
-                      {!v.start && v.carryOver === null && <Badge>Übertrag fehlt</Badge>}
-                      <span className={clsx('tabular-nums font-semibold', v.left < 0 && 'text-amber-800')}>{v.left < 0 ? `${fmtNumber(-v.left)} zu viel` : `${fmtNumber(v.left)} offen`}</span>
+                      {!v.start && v.carryOver === null && <Badge>{v.unknown ? 'Stand fehlt' : 'Übertrag fehlt'}</Badge>}
+                      {!v.unknown && <span className={clsx('tabular-nums font-semibold', v.left < 0 && 'text-amber-800')}>{v.left < 0 ? `${fmtNumber(-v.left)} zu viel` : `${fmtNumber(v.left)} offen`}</span>}
                     </span>
                   </Link>
                 </li>

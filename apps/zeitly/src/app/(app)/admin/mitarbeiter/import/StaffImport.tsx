@@ -1,5 +1,5 @@
 'use client';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Badge, Card, Field, Spinner } from '@/components/ui';
@@ -29,6 +29,17 @@ const labelOf = (f: StaffField) => FIELDS.find(([x]) => x === f)![1].replace(' *
 const daysOf = (r: StaffRow) => (r.byRoster ? 'Dienstplan' : describeDays(r.workDays));
 const people = (n: number) => `${n} ${n === 1 ? 'Person' : 'Personen'}`;
 
+/** What was read out of a text or a file. */
+interface Reading {
+  table: Table;
+  columns: StaffColumns;
+  /** Lines that are not wanted. */
+  skip: number[];
+  above: string[];
+  sheets?: string[];
+  sheet?: number;
+}
+
 /** When people work for whom the list does not say so. */
 interface Days {
   byRoster: boolean;
@@ -45,32 +56,72 @@ export function StaffImport({ weekly, usual }: { weekly: string; usual: Days }) 
   const [invite, setInvite] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [skip, setSkip] = useState<number[]>([]);
+  const [source, setSource] = useState<{ above: string[]; sheets: string[]; sheet: number }>({ above: [], sheets: [], sheet: 0 });
+  const [saving, setSaving] = useState(false);
+  /** The preview is older than the list: a check did not get through. */
+  const [stale, setStale] = useState(false);
+  const file = useRef<File | null>(null);
+  // corrections follow each other quickly: only the answer to the last question counts
+  const asked = useRef(0);
+  const byEnter = useRef(false);
+  const preview = useRef<HTMLDivElement>(null);
+  const summary = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (!byEnter.current || busy || stale) return;
+    byEnter.current = false;
+    // the field is gone when it was right: on to the next one
+    (preview.current?.querySelector<HTMLElement>('input[aria-invalid]') ?? summary.current)?.focus();
+  }, [result, busy, stale]);
 
   async function send<T>(body: object | FormData): Promise<T | null> {
+    const mine = ++asked.current;
     setBusy(true);
     setError(null);
     const form = body instanceof FormData;
     const res = await fetch('/api/admin/users/import', { method: 'POST', ...(form ? {} : { headers: { 'content-type': 'application/json' } }), body: form ? body : JSON.stringify(body) }).catch(() => null);
     const d = await res?.json().catch(() => null);
+    if (mine !== asked.current) return null;
     setBusy(false);
     if (res?.ok && d) return d;
     setError(d?.error || 'Keine Verbindung. Bitte nochmals versuchen.');
     return null;
   }
   async function read(body: object | FormData) {
-    const d = await send<{ table: Table; columns: StaffColumns }>(body);
-    if (d) await check(d.table, d.columns);
+    setTable(null);
+    setResult(null);
+    const d = await send<Reading>(body);
+    if (!d) return;
+    setSource({ above: d.above, sheets: d.sheets ?? [], sheet: d.sheet ?? 0 });
+    await check(d.table, d.columns, days, d.skip);
   }
-  async function check(t: Table, c: StaffColumns, d = days) {
+  function readFile(sheet?: number) {
+    if (!file.current) return;
+    const fd = new FormData();
+    fd.append('file', file.current);
+    if (sheet !== undefined) fd.append('sheet', String(sheet));
+    read(fd);
+  }
+  async function check(t: Table, c: StaffColumns, d = days, s = skip) {
     setTable(t);
     setColumns(c);
     setDays(d);
-    const missing = !d.workDays.length ? 'Bitte mindestens einen Arbeitstag auswählen.' : c.name == null && c.lastName == null ? 'Bitte die Spalte für den Namen auswählen.' : null;
+    setSkip(s);
+    const missing = !d.byRoster && !d.workDays.length ? 'Bitte mindestens einen Arbeitstag auswählen.' : c.name == null && c.lastName == null ? 'Bitte die Spalte für den Namen auswählen.' : null;
     // the preview stays in its place while a correction is checked
     if (missing || t.headers !== table?.headers) setResult(null);
-    if (missing) return setError(missing);
-    setResult(await send<StaffResult>({ table: t, columns: c, ...d, dryRun: true }));
+    if (missing) {
+      asked.current++;
+      setBusy(false);
+      return setError(missing);
+    }
+    setStale(true);
+    const r = await send<StaffResult>({ table: t, columns: c, ...d, workDays: d.workDays.length ? d.workDays : undefined, skip: s, dryRun: true });
+    if (!r) return;
+    setResult(r);
+    setStale(false);
   }
+  const leaveOut = (row: number, out: boolean) => table && check(table, columns, days, out ? [...skip, row - 1] : skip.filter((i) => i !== row - 1));
   /** Another text for one cell of the list. */
   function correct(row: number, field: StaffField, value: string) {
     const col = columns[field];
@@ -78,15 +129,37 @@ export function StaffImport({ weekly, usual }: { weekly: string; usual: Days }) 
     check({ headers: table.headers, rows: table.rows.map((r, i) => (i === row - 1 ? r.map((c, k) => (k === col ? value : c)) : r)) }, columns);
   }
   async function save() {
-    const d = await send<StaffResult>({ table, columns, ...days, dryRun: false, invite });
+    setSaving(true);
+    const d = await send<StaffResult>({ table, columns, ...days, workDays: days.workDays.length ? days.workDays : undefined, skip, dryRun: false, invite });
+    setSaving(false);
     if (!d) return;
     setResult(d);
     router.refresh();
   }
+  /** The whole list again out of the company, as long as nobody has records. */
+  async function undo() {
+    const d = result;
+    if (!d || !confirm(`${people(d.created)} wieder entfernen?${d.invited ? ' Verschickte Einladungen gelten dann nicht mehr.' : ''}`)) return;
+    setSaving(true);
+    setError(null);
+    const res = await fetch('/api/admin/users', { method: 'DELETE', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ids: d.ids }) }).catch(() => null);
+    const r = await res?.json().catch(() => null);
+    setSaving(false);
+    if (!res?.ok || !r) return setError(r?.error || 'Keine Verbindung. Bitte nochmals versuchen.');
+    router.refresh();
+    if (table) await check(table, columns);
+    if (r.kept.length) setError(`Nicht entfernt: ${r.kept.map((k: { name: string; reason: string }) => `${k.name} (${k.reason})`).join(', ')}`);
+  }
+  function another() {
+    setText('');
+    setTable(null);
+    setResult(null);
+    if (source.sheets.length > 1) readFile((source.sheet + 1) % source.sheets.length);
+  }
 
   const count = (state: string) => result?.rows.filter((r) => r.state === state).length ?? 0;
   const done = result && !result.dryRun;
-  const unused = table?.headers.filter((h, i) => !Object.values(columns).includes(i) && table.rows.some((r) => r[i]?.trim())) ?? [];
+  const unused = table?.headers.filter((h, i) => !Object.values(columns).includes(i) && table.rows.some((r, k) => !skip.includes(k) && r[i]?.trim())) ?? [];
   return (
     <div className="space-y-4">
       {!done && (
@@ -105,11 +178,8 @@ export function StaffImport({ weekly, usual }: { weekly: string; usual: Days }) 
                 className="input pt-2 min-w-0"
                 disabled={busy}
                 onChange={(e) => {
-                  const file = e.target.files?.[0];
-                  if (!file) return;
-                  const fd = new FormData();
-                  fd.append('file', file);
-                  read(fd);
+                  file.current = e.target.files?.[0] ?? null;
+                  readFile();
                 }}
               />
             </label>
@@ -119,11 +189,34 @@ export function StaffImport({ weekly, usual }: { weekly: string; usual: Days }) 
       {error && (
         <p role="alert" className="text-sm rounded-lg px-3 py-2 bg-red-50 text-red-800">
           {error}
+          {stale && table && !busy && (
+            <button className="btn-ghost btn-sm underline ml-2" onClick={() => check(table, columns)}>
+              Nochmals prüfen
+            </button>
+          )}
         </p>
       )}
 
       {table && !done && (
         <Card title="2. Spalten prüfen">
+          {source.sheets.length > 1 && (
+            <div className="mb-3 max-w-sm">
+              <Field label="Blatt der Datei" htmlFor="staff-sheet" hint="Jedes Blatt wird für sich übernommen.">
+                <select id="staff-sheet" className="input" disabled={busy} value={source.sheet} onChange={(e) => readFile(Number(e.target.value))}>
+                  {source.sheets.map((name, i) => (
+                    <option key={i} value={i}>
+                      {name}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            </div>
+          )}
+          {source.above.length > 0 && (
+            <p className="text-sm text-muted mb-3 [overflow-wrap:anywhere]" data-testid="staff-above">
+              Über den Überschriften steht: {source.above.map((l) => `„${l}“`).join(', ')}. Das wird nicht übernommen.
+            </p>
+          )}
           <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">
             {FIELDS.map(([f, label]) => (
               <Field key={f} label={label} htmlFor={`col-${f}`}>
@@ -171,20 +264,21 @@ export function StaffImport({ weekly, usual }: { weekly: string; usual: Days }) 
 
       {result && (
         <Card title={done ? 'Fertig' : '3. Vorschau'}>
-          <p className="text-sm" data-testid="staff-summary">
+          <p className="text-sm" data-testid="staff-summary" role="status" tabIndex={-1} ref={summary}>
             {done ? `${people(result.created)} angelegt` : `${people(count('new'))} neu`}
             {count('exists') > 0 && ` · ${count('exists')} schon vorhanden`}
             {count('error') > 0 && <span className="text-amber-800"> · {count('error')} mit Problemen</span>}
+            {count('skipped') > 0 && ` · ${count('skipped')} ${count('skipped') === 1 ? 'Zeile' : 'Zeilen'} weggelassen`}
             {result.invited > 0 && ` · ${result.invited} eingeladen`}
           </p>
           {result.notSent.length > 0 && <p className="text-sm text-red-700 mt-1">Einladung nicht gesendet an: {result.notSent.join(', ')}. Füge die Liste nochmals ein, um es erneut zu versuchen.</p>}
           {!done && <p className="text-xs text-muted mt-1">Wo nichts steht, gelten {weekly} pro Woche und fünf Wochen Urlaub, der Eintritt bleibt offen. Das Zeitkonto beginnt heute mit dem Startsaldo.{result.rows.some((r) => r.vacationLeft !== null) && ' Der Resturlaub gilt als Stand am Ersten dieses Monats, bei späterem Eintritt am Ersten des Eintrittsmonats.'} Vorhandene Personen und Zeilen mit Problemen bleiben unverändert.</p>}
-          {!done && columns.weeklyHours == null && count('new') > 0 && (
+          {!done && columns.weeklyHours == null && count('new') > 0 && result.rows.every((r) => r.state !== 'new' || r.usualHours) && (
             <p className="text-sm rounded-lg px-3 py-2 mt-2 bg-amber-50 text-amber-800" data-testid="staff-no-hours">
               In der Liste sind keine Wochenstunden erkannt: Alle bekommen {weekly}. Stehen sie in einer Spalte, wähle sie oben bei „Wochenstunden“ aus.
             </p>
           )}
-          <div className="overflow-x-auto mt-3">
+          <div className="overflow-x-auto mt-3" ref={preview}>
             <table className="table text-sm min-w-[720px]">
               <thead>
                 <tr>
@@ -200,14 +294,14 @@ export function StaffImport({ weekly, usual }: { weekly: string; usual: Days }) 
               </thead>
               <tbody>
                 {result.rows.map((r) => (
-                  <tr key={r.row}>
+                  <tr key={r.row} className={r.state === 'skipped' ? 'text-muted' : ''}>
                     <td>
-                      <div className="font-medium">{r.name || '–'}</div>
-                      <div className="text-xs text-muted">{r.email || (r.state === 'error' ? '–' : 'ohne E-Mail, stempelt am Tablet')}</div>
+                      <div className={r.state === 'skipped' ? '[overflow-wrap:anywhere]' : 'font-medium'}>{r.name || '–'}</div>
+                      {r.state !== 'skipped' && <div className="text-xs text-muted">{r.email || (r.state === 'error' ? '–' : 'ohne E-Mail, stempelt am Tablet')}</div>}
                       {/* on a phone the other columns lie outside the picture */}
-                      {r.state === 'new' && <div className="text-xs sm:hidden">{fmtH(r.weeklyMinutes)}, {daysOf(r)}</div>}
+                      {r.state === 'new' && <div className="text-xs sm:hidden">{fmtH(r.weeklyMinutes)}, {daysOf(r)}, {fmtNumber(r.vacationDays)} Tage Urlaub</div>}
                       {r.error && (
-                        <div className="text-xs text-red-700">
+                        <div className="text-xs text-red-700" id={`fault-${r.row}`}>
                           Zeile {r.row}: {r.error}
                         </div>
                       )}
@@ -216,9 +310,18 @@ export function StaffImport({ weekly, usual }: { weekly: string; usual: Days }) 
                           {r.faults?.filter((f) => columns[f] != null).map((f) => (
                             <label key={f} className="text-xs text-muted mt-1">
                               {labelOf(f)} ändern
-                              <input className="input btn-sm w-44 block" aria-label={`${labelOf(f)} in Zeile ${r.row}`} key={table.rows[r.row - 1][columns[f]!]} defaultValue={table.rows[r.row - 1][columns[f]!]} onBlur={(e) => correct(r.row, f, e.target.value)} onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} maxLength={200} />
+                              <input disabled={saving} className="input btn-sm w-44 block" aria-invalid aria-describedby={`fault-${r.row}`} aria-label={`${labelOf(f)} in Zeile ${r.row}`} key={table.rows[r.row - 1][columns[f]!]} defaultValue={table.rows[r.row - 1][columns[f]!]} onBlur={(e) => correct(r.row, f, e.target.value)} onKeyDown={(e) => {
+                                if (e.key !== 'Enter') return;
+                                byEnter.current = e.currentTarget.value !== e.currentTarget.defaultValue;
+                                e.currentTarget.blur();
+                              }} maxLength={200} />
                             </label>
                           ))}
+                          {r.state !== 'exists' && (
+                            <button type="button" disabled={saving} className="text-xs underline self-end min-h-[2.75rem] sm:min-h-0" onClick={() => leaveOut(r.row, r.state !== 'skipped')} aria-label={`${r.name || `Zeile ${r.row}`} ${r.state === 'skipped' ? 'doch anlegen' : 'weglassen'}`}>
+                              {r.state === 'skipped' ? 'doch anlegen' : 'weglassen'}
+                            </button>
+                          )}
                         </div>
                       )}
                     </td>
@@ -230,14 +333,14 @@ export function StaffImport({ weekly, usual }: { weekly: string; usual: Days }) 
                       {r.vacationLeft !== null && r.state === 'new' && <div className="text-xs text-muted">{fmtNumber(r.vacationLeft)} offen</div>}
                     </td>
                     <td className="text-right tabular-nums">{r.state === 'new' ? fmtH(r.openingBalanceMinutes, true) : '–'}</td>
-                    <td>{r.state === 'error' ? <Badge tone="red">Problem</Badge> : r.state === 'exists' ? <Badge tone="gray">vorhanden</Badge> : <Badge tone="green">{done ? 'angelegt' : 'neu'}</Badge>}</td>
+                    <td>{r.state === 'error' ? <Badge tone="red">Problem</Badge> : r.state === 'exists' ? <Badge tone="gray">vorhanden</Badge> : r.state === 'skipped' ? <Badge tone="gray">weggelassen</Badge> : <Badge tone="green">{done ? 'angelegt' : 'neu'}</Badge>}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
           {done ? (
-            <div className="mt-4 flex gap-2">
+            <div className="mt-4 flex flex-wrap gap-2">
               <Link href="/admin/mitarbeiter" className="btn-primary">
                 Zur Mitarbeiterliste
               </Link>
@@ -246,6 +349,14 @@ export function StaffImport({ weekly, usual }: { weekly: string; usual: Days }) 
                   PINs fürs Tablet vergeben
                 </Link>
               )}
+              {result.ids.length > 0 && (
+                <button className="btn-ghost" onClick={undo} disabled={saving}>
+                  Rückgängig machen
+                </button>
+              )}
+              <button className="btn-ghost" onClick={another} disabled={saving}>
+                {source.sheets.length > 1 ? `Weiter mit Blatt „${source.sheets[(source.sheet + 1) % source.sheets.length]}“` : 'Weitere Liste einfügen'}
+              </button>
             </div>
           ) : (
             <div className="mt-4 space-y-3">
@@ -256,7 +367,7 @@ export function StaffImport({ weekly, usual }: { weekly: string; usual: Days }) 
                   <span className="block text-xs text-muted">Ohne Haken bekommt niemand eine Mail. Du kannst später unter „Mitarbeiter“ alle auf einmal einladen.</span>
                 </span>
               </label>}
-              <button className="btn-primary" onClick={save} disabled={busy || (count('new') === 0 && !(invite && result.invitable > 0))}>
+              <button className="btn-primary" onClick={save} disabled={busy || stale || (count('new') === 0 && !(invite && result.invitable > 0))}>
                 {busy ? <Spinner /> : count('new') > 0 ? `${people(count('new'))} anlegen` : 'Einladen'}
               </button>
             </div>

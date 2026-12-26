@@ -24,6 +24,10 @@ test('a company registers itself and sees its first steps', async ({ page }) => 
   await page.getByLabel(/Ich registriere mich für ein Unternehmen/).check();
   await page.getByRole('button', { name: 'Weiter' }).click();
   const code = (await page.getByTestId('demo-code').textContent())!.match(/\d{6}/)![0];
+  // the phone loads the page anew while the mail app is open
+  await page.reload();
+  await expect(page.getByLabel('6-stelliger Code')).toBeVisible();
+  await expect(page.getByText('eva@holzer-tischlerei.at')).toBeVisible();
   // a wrong code is refused and the right one still works
   await page.getByLabel('6-stelliger Code').fill(String((Number(code) + 1) % 1_000_000).padStart(6, '0'));
   await page.getByRole('button', { name: 'Firma anlegen' }).click();
@@ -54,6 +58,22 @@ test('a company registers itself and sees its first steps', async ({ page }) => 
   await expect(page.getByRole('button', { name: 'nochmals senden' })).toBeVisible();
   await page.goto('/admin');
   await expect(steps.locator('[data-done=true]')).toHaveCount(3);
+  // where the target time comes from the roster, the first one belongs to the start
+  expect((await page.request.patch('/api/admin/org', { data: { rules: { defaultByRoster: true } } })).ok()).toBe(true);
+  await page.reload();
+  await expect(steps.getByText('Ersten Dienstplan veröffentlichen')).toBeVisible();
+  await page.request.post('/api/admin/users', { data: { email: null, name: 'Pia Plan', role: 'employee', employment: { weeklyMinutes: 1200, workDays: [1, 2, 3, 4, 5], targetMode: 'plan', recordMode: 'full', gleitzeit: false, vacationDaysPerYear: 25, openingBalanceMinutes: 0, allIn: false }, sendInvite: false, sendOnboarding: false } });
+  await page.goto('/admin/mitarbeiter');
+  await expect(page.getByTestId('roster-hint')).toContainText('Bei 1 Person');
+  // the owner works shifts too
+  await page.goto('/admin/dienstplan');
+  await page.waitForLoadState('networkidle');
+  await expect(page.getByRole('main').getByText('Eva Holzer')).toHaveCount(0);
+  page.once('dialog', (d) => d.accept());
+  await page.getByRole('button', { name: 'Mich selbst einplanen' }).click();
+  await expect(page.getByRole('main').getByText('Eva Holzer').first()).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Mich selbst einplanen' })).toHaveCount(0);
+  await page.goto('/admin');
   await page.waitForLoadState('networkidle');
   await page.getByRole('button', { name: 'Ausblenden' }).click();
   await expect(steps).toHaveCount(0);
@@ -65,7 +85,10 @@ test('after signing in only paths of the app are opened', async ({ page }) => {
   await page.getByLabel('Dienstliche E-Mail-Adresse').fill('lukas.brandstaetter@steinerfood.com');
   await page.getByRole('button', { name: 'Code anfordern' }).click();
   const code = (await page.getByTestId('demo-code').textContent())!.match(/\d{6}/)![0];
+  await page.reload();
+  await expect(page.getByText('lukas.brandstaetter@steinerfood.com')).toBeVisible();
   await page.getByLabel('6-stelliger Code').fill(code);
   await page.getByRole('button', { name: 'Anmelden' }).click();
   await page.waitForURL('**/app');
+  expect(await page.evaluate(() => Object.keys(sessionStorage).filter((k) => k.startsWith('zt:step')))).toEqual([]);
 });

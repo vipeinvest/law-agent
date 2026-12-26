@@ -43,6 +43,8 @@ export interface HolidayPerson {
   shifts: number;
   /** Nobody has entered with how many days the account starts, so it may hold more. */
   noStart: boolean;
+  /** … and the account is so new that its number would say nothing. */
+  unknown: boolean;
 }
 type Span = { from: string; to: string; half?: boolean };
 type Line = HolidayPerson & { user: UserRow; spans: Span[] };
@@ -101,7 +103,7 @@ async function linesFor(db: DbClient, s: Session, users: UserRow[], range: Span)
       const end = last < `${year}-12-31` ? last : `${year}-12-31`;
       missing = takes(begin, end) + (v.carryOver === null ? 0 : missing);
       const days = Math.round((v.left - missing) * 100) / 100;
-      if (days < 0 && missing > 0) short = true;
+      if (days < 0 && missing > 0 && !v.unknown) short = true;
       if (year <= lastYear || (days < 0 && missing > 0)) left.push({ year, days });
     }
     const closed = periods.rows.some((p) => p.user_id === user.id && closedFor(s, p.status) && spans.some((x) => x.from.slice(0, 7) <= monthOf(p) && x.to.slice(0, 7) >= monthOf(p)));
@@ -119,6 +121,7 @@ async function linesFor(db: DbClient, s: Session, users: UserRow[], range: Span)
       requested: inRange.some((a) => a.status === 'requested'),
       shifts: shifts.filter((x) => x.user_id === user.id && !x.adopted_entry_id && spans.some((p) => p.from <= x.date && p.to >= x.date)).length,
       noStart: accounts[0].get(user.id)!.carryOver === null && !accounts[0].get(user.id)!.start,
+      unknown: accounts[0].get(user.id)!.unknown,
     };
   });
 }

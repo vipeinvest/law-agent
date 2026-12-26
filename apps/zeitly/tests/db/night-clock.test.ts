@@ -48,6 +48,15 @@ describe('a clock over midnight', () => {
     expect((await press({ action: 'stop', at: new Date().toISOString(), endedAt: at(day, '16:30'), clientId: crypto.randomUUID() })).status).toBe(200);
     expect(await rows()).toEqual([{ date: day, start_at: at(day, '08:00'), end_at: at(day, '16:30'), break_minutes: 30 }]);
   });
+  it('a break that was not clocked is added to a forgotten clock, on top of the clocked ones', async () => {
+    const day = addDays(today, -4);
+    await running(at(day, '08:00'));
+    expect((await press({ action: 'stop', endedAt: at(day, '16:30'), breakMinutes: 510 })).status).toBe(400);
+    expect((await press({ action: 'stop', endedAt: at(day, '16:30'), breakMinutes: 30 })).status).toBe(200);
+    await running(at(addDays(day, 1), '08:00'), 15);
+    expect((await press({ action: 'stop', endedAt: at(addDays(day, 1), '16:30'), breakMinutes: 20 })).status).toBe(200);
+    expect((await rows()).map((r) => r.break_minutes)).toEqual([30, 35]);
+  });
   it('an end before the start or in the future is refused or cut to now', async () => {
     await running(new Date(Date.now() - 3600_000).toISOString());
     expect((await press({ action: 'stop', endedAt: new Date(Date.now() - 7200_000).toISOString() })).status).toBe(400);

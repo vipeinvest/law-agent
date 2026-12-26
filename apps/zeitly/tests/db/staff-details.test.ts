@@ -1,0 +1,93 @@
+import { afterAll, beforeAll, expect, it, vi } from 'vitest';
+import { createBench, nextHeadersMock, type Bench } from '../helpers/app';
+
+vi.mock('next/headers', () => nextHeadersMock());
+
+import * as account from '@/app/api/admin/vacation/route';
+import * as users from '@/app/api/admin/users/route';
+import { toISODate } from '@/domain/time';
+import { inviteUntold } from '@/lib/invite';
+import { leavingNotes, leavingOf } from '@/lib/leaving';
+import { getLastMails } from '@/lib/mail';
+import { missingDetails } from '@/lib/staff-details';
+import { vacationYear } from '@/lib/vacation';
+
+let b: Bench;
+beforeAll(async () => {
+  b = await createBench();
+});
+afterAll(async () => {
+  await b.close();
+});
+
+const today = toISODate(new Date(), 'Europe/Vienna');
+const year = Number(today.slice(0, 4));
+
+it('names who has no personnel number or no vacation balance, until both are entered', async () => {
+  const admin = await b.addUser('admin', 'Ada Admin', { recordsTime: false, startDate: today });
+  const old = await b.addUser('employee', 'Olga Alt', { startDate: '2019-03-01' });
+  const fresh = await b.addUser('employee', 'Nina Neu', { startDate: today });
+  await b.addUser('payroll', 'Lohnbüro');
+  await b.db.query(`update zt_users set personnel_no = null`);
+  await b.as(admin);
+  const missing = async () => (await missingDetails(b.db, await b.session(admin))).filter((p) => [admin, old, fresh].includes(p.id));
+  // whoever starts today brings nothing along
+  expect(await missing()).toEqual([
+    { id: fresh, name: 'Nina Neu', number: true, vacation: null },
+    { id: old, name: 'Olga Alt', number: true, vacation: { perYear: 25 } },
+  ]);
+  expect((await vacationYear(b.db, await b.org(), await b.user(old), year, today)).unknown).toBe(true);
+  expect((await b.call(users.PATCH, { method: 'PATCH', body: { id: old, personnelNo: '17' } })).status).toBe(200);
+  expect((await b.call(account.POST, { body: { userId: old, kind: 'start', date: `${today.slice(0, 7)}-01`, days: 8.5, note: null } })).status).toBe(201);
+  expect((await missing()).map((p) => p.id)).toEqual([fresh]);
+  expect(await vacationYear(b.db, await b.org(), await b.user(old), year, today)).toMatchObject({ unknown: false, left: 8.5 });
+});
+
+it('the number stays open over the turn of the year, and at the last payslip', async () => {
+  const u = await b.addUser('employee', 'Jana Jahreswechsel', { startDate: '2015-01-01' });
+  expect((await vacationYear(b.db, await b.org(), await b.user(u), year + 1, today)).unknown).toBe(true);
+  const gone = await b.addUser('employee', 'Gero Gegangen', { startDate: '2015-01-01', endDate: today });
+  await b.db.query(`update zt_users set active = false, personnel_no = null where id = $1`, [gone]);
+  const admin = await b.addUser('admin', 'Otto Ordnung', { recordsTime: false, startDate: today });
+  expect((await missingDetails(b.db, await b.session(admin))).find((p) => p.id === gone)).toMatchObject({ number: true, vacation: null });
+});
+
+it('a personnel number belongs to one person', async () => {
+  await b.as(await b.addUser('admin', 'Nora Nummer', { recordsTime: false, startDate: today }));
+  const [one, two] = [await b.addUser('employee', 'Eins'), await b.addUser('employee', 'Zwei')];
+  const give = (id: string) => b.call(users.PATCH, { method: 'PATCH', body: { id, personnelNo: 'L77' } });
+  expect((await give(one)).status).toBe(200);
+  const again = await give(two);
+  expect([again.status, again.body.error]).toEqual([409, 'Die Personalnummer L77 hat schon Eins.']);
+  expect((await give(one)).status).toBe(200);
+  // whoever left may pass the number on, and does not come back with it
+  await b.db.query(`update zt_users set active = false where id = $1`, [one]);
+  expect((await give(two)).status).toBe(200);
+  const back = (body: object) => b.call(users.PATCH, { method: 'PATCH', body: { id: one, active: true, ...body } });
+  expect((await back({})).status).toBe(409);
+  expect((await back({ personnelNo: 'L78' })).status).toBe(200);
+});
+
+it('whoever leaves without a vacation balance gets no figure to be paid out by', async () => {
+  const u = await b.addUser('employee', 'Lars Letzter', { startDate: '2015-01-01', endDate: `${year}-12-31` });
+  const [l] = await leavingOf(b.db, await b.org(), [await b.user(u)], today);
+  expect([l.unknown, leavingNotes(l).filter((n) => n.includes('Urlaubsstand ist nicht eingetragen')).length]).toEqual([true, 1]);
+  await b.db.query(`insert into zt_vacation_bookings (org_id, user_id, kind, date, days) values ($1,$2,'start',$3,4)`, [b.orgId, u, `${year}-01-01`]);
+  expect((await leavingOf(b.db, await b.org(), [await b.user(u)], today))[0]).toMatchObject({ unknown: false, vacation: { days: 4 } });
+});
+
+it('an account that ran through earlier years without a start still says what is open this year', async () => {
+  const u = await b.addUser('employee', 'Lea Lange', { startDate: '2015-01-01' });
+  await b.db.query(`update zt_users set created_at = $2 where id = $1`, [u, `${year - 2}-05-01T08:00:00Z`]);
+  expect((await vacationYear(b.db, await b.org(), await b.user(u), year, today)).unknown).toBe(false);
+});
+
+it('the tax adviser is told what the access is for', async () => {
+  const id = await b.addUser('payroll', 'Kanzlei Huber');
+  await b.db.query(`update zt_users set invited_at = null, last_login_at = null where id = $1`, [id]);
+  await inviteUntold(b.db, await b.org(), 'Ada Admin', [id]);
+  const mail = getLastMails()[0];
+  expect(mail.subject).toContain('Zugang zu den Lohndaten');
+  expect(mail.text).toContain('Ändern kannst du dort keine Zeiten');
+  expect(mail.text).not.toContain('erfasst Arbeitszeiten ab sofort');
+});

@@ -1,10 +1,11 @@
 'use client';
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Field, Spinner } from '@/components/ui';
 import { HoursInput } from '@/components/HourInputs';
 import { parseHours } from '@/domain/hours';
+import { forget, recall, remember } from '@/lib/tab-memory';
 
 const post = async (url: string, body: object) => {
   const res = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null);
@@ -27,6 +28,18 @@ export function SignupForm({ termsUrl, dpaUrl }: { termsUrl: string; dpaUrl: str
   const [done, setDone] = useState(false);
   const field = (key: keyof typeof v) => ({ id: key, className: 'input', required: true, value: v[key], onChange: (e: { target: { value: string } }) => setV({ ...v, [key]: e.target.value }) });
 
+  // back from the mail app, and the phone has loaded the page anew: the code can still be entered
+  useEffect(() => {
+    const waiting = recall<{ v: typeof v; week: string; other: string; weekend: boolean; signup: { id: string; demoCode?: string } }>('signup', 30);
+    if (!waiting) return;
+    setV(waiting.v);
+    setWeek(waiting.week);
+    setOther(waiting.other);
+    setWeekend(waiting.weekend);
+    setAccepted(true);
+    setSignup(waiting.signup);
+  }, []);
+
   async function request(e?: FormEvent) {
     e?.preventDefault();
     const weeklyMinutes = parseHours(week === 'other' ? other : week);
@@ -38,6 +51,7 @@ export function SignupForm({ termsUrl, dpaUrl }: { termsUrl: string; dpaUrl: str
     if (!r.ok) return setError(r.error);
     setAgain(!!signup);
     setSignup(r.data);
+    remember('signup', { v, week, other, weekend, signup: r.data });
     setCode('');
   }
   async function verify(e: FormEvent) {
@@ -46,6 +60,7 @@ export function SignupForm({ termsUrl, dpaUrl }: { termsUrl: string; dpaUrl: str
     setError(null);
     const r = await post('/api/signup/verify', { id: signup!.id, code });
     if (r.ok) {
+      forget('signup');
       router.replace(r.data.redirect);
       return router.refresh();
     }
@@ -83,7 +98,7 @@ export function SignupForm({ termsUrl, dpaUrl }: { termsUrl: string; dpaUrl: str
           {busy ? <Spinner /> : 'Firma anlegen'}
         </button>
         <div className="flex justify-between text-sm">
-          <button type="button" className="text-muted underline" onClick={() => { setError(null); setSignup(null); }}>
+          <button type="button" className="text-muted underline" onClick={() => { forget('signup'); setError(null); setSignup(null); }}>
             Angaben ändern
           </button>
           <button type="button" className="text-muted underline" onClick={() => request()} disabled={busy}>

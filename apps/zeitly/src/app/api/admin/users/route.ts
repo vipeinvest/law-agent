@@ -16,6 +16,7 @@ import { endLogins } from '@/lib/access';
 import { cancelOnboarding } from '@/lib/repo-v2';
 import { assertRoom, trialOf, trialOver } from '@/lib/trial';
 import { inTx } from '@/lib/locks';
+import { removePeople } from '@/lib/remove-person';
 import { settleSwaps } from '@/lib/swap-end';
 import { isPastList, keepYouthRecord, sameDates } from '@/lib/youth-register';
 
@@ -34,6 +35,14 @@ async function assertRecordsClosed(db: DbClient, orgId: string, userId: string):
   if (!rows.length) return;
   const list = rows.slice(0, 3).map((r) => fmtMonth(r.year, r.month)).join(', ') + (rows.length > 3 ? ` und ${rows.length - 3} weitere` : '');
   throw new ApiError(409, `Zeiterfassung nicht ausgeschaltet: Es gibt Buchungen in Monaten, die noch nicht freigegeben sind (${list}). Bitte zuerst freigeben oder die Buchungen löschen.`);
+}
+
+/** Payroll finds people by their number. Somebody who has left may give theirs to the account they come back with. */
+async function assertNumberFree(c: DbClient, orgId: string, no: string | null | undefined, userId: string | null): Promise<void> {
+  if (!no?.trim()) return;
+  await c.query(`select id from zt_orgs where id = $1 for update`, [orgId]); // two at the same time: the second one sees the first
+  const { rows } = await c.query<{ name: string }>(`select name from zt_users where org_id = $1 and deleted_at is null and active and lower(personnel_no) = lower($2) and id is distinct from $3::uuid limit 1`, [orgId, no.trim(), userId]);
+  if (rows.length) throw new ApiError(409, `Die Personalnummer ${no.trim()} hat schon ${rows[0].name}.`);
 }
 
 async function assertManager(db: Db, orgId: string, managerId: string | null | undefined, userId?: string): Promise<void> {
@@ -88,6 +97,7 @@ export const POST = handler(async (req) => {
   b.employment.birthDate = ageOnRecord(b.employment, s.org.time_zone);
   const { rows } = await withDepartment(() => inTx(db, async (c) => {
     await assertRoom(c, s.org, 1);
+    await assertNumberFree(c, s.org.id, b.personnelNo, null);
     return c.query<UserRow>(
       `insert into zt_users (org_id, email, name, role, personnel_no, manager_id, employment, department_id, lang) values ($1,$2,$3,$4,$5,$6,$7,$8,$9) returning *`,
       [s.org.id, email, b.name.trim(), b.role, b.personnelNo?.trim() || null, b.managerId ?? null, JSON.stringify(b.employment), b.departmentId ?? null, b.lang ?? null],
@@ -153,7 +163,10 @@ export const PATCH = handler(async (req) => {
   if (!sets.length) return json({ user: before });
   sets.push('updated_at = now()');
   const { rows } = await withDepartment(() => inTx(db, async (c) => {
-    if (b.active && !before.active) await assertRoom(c, s.org, 1);
+    const back = !!b.active && !before.active;
+    if (back) await assertRoom(c, s.org, 1);
+    const no = b.personnelNo === undefined ? before.personnel_no : b.personnelNo?.trim();
+    if ((b.active ?? before.active) && (back || no !== before.personnel_no)) await assertNumberFree(c, s.org.id, no, b.id);
     const saved = await c.query<UserRow>(`update zt_users set ${sets.join(', ')} where org_id = $1 and id = $2 returning *`, params);
     await keepYouthRecord(c, s.org, before, saved.rows[0]);
     return saved;
@@ -166,4 +179,12 @@ export const PATCH = handler(async (req) => {
   await audit(db, { id: s.user.id, email: s.user.email, ip: clientIp() }, s.org.id, 'user.update', 'user', b.id, before, rows[0]);
   await settleSwaps(db, s.org);
   return json({ user: rows[0] });
+});
+
+/** Takes back accounts that were created by mistake; whoever has records is named and stays. */
+export const DELETE = handler(async (req) => {
+  const s = await apiSession('admin');
+  if (!s) return unauthorized();
+  const { ids } = await parseBody(req, z.object({ ids: z.array(z.string().uuid()).min(1).max(400) }));
+  return json(await removePeople(await getDb(), s, { id: s.user.id, email: s.user.email, ip: clientIp() }, ids));
 });

@@ -29,6 +29,8 @@ export interface VacationYear {
   year: number;
   /** What was left of the year before; null when nobody has entered with how many days the account starts. */
   carryOver: number | null;
+  /** The person came into the app in the middle of their employment this year, and nobody has entered what was open then: `left` says little. */
+  unknown: boolean;
   /** The account starts in this year: its days replace carry-over and entitlement. */
   start: { date: string; days: number } | null;
   entitlement: number;
@@ -172,6 +174,7 @@ async function accounts(db: DbClient, org: OrgRow, users: UserRow[], year: numbe
       years.push({
         year: y,
         carryOver,
+        unknown: !start && Number(user.created_at.slice(0, 4)) >= y - 1,
         start: opening,
         entitlement,
         corrections,

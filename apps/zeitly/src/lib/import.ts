@@ -6,7 +6,7 @@ import { audit, type AuditActor } from './audit';
 import { hasRole, type Session } from './auth';
 import { toInstants } from './entries';
 import { fmtMonth } from './format';
-import { parseDate, parseMinutes, parseTime } from './import-file';
+import { parseDate, parseEndTime, parseMinutes, parseTime } from './import-file';
 import { inTx, lockedError, lockedMonths, lockUsers } from './locks';
 import { listEntries, listUsers, type EntryRow, type PeriodRow } from './repo';
 import { addDays, minutesBetween } from '@/domain/time';
@@ -104,7 +104,7 @@ async function prepare(db: DbClient, s: Session, req: ImportRequest): Promise<{ 
     }
     if (!userId || !names.has(userId)) throw new ApiError(400, 'Mitarbeiter:in nicht gefunden.');
     const start = value(mapping.start, parseTime, 'Beginn');
-    const end = value(mapping.end, parseTime, 'Ende');
+    const end = value(mapping.end, (x) => parseEndTime(x, start), 'Ende');
     const breakMinutes = value(mapping.breakMinutes, parseMinutes, 'Pause') ?? 0;
     const durationMinutes = start ? null : value(mapping.duration, parseMinutes, 'Dauer');
     if (!start && durationMinutes == null) throw new ApiError(400, end ? 'Beginn fehlt' : 'Weder Beginn/Ende noch Dauer vorhanden');

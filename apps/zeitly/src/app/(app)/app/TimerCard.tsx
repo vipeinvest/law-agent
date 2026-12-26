@@ -1,12 +1,13 @@
 'use client';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Briefcase, Building2, Car, Coffee, Home, MapPin, Pause, Play, Square } from 'lucide-react';
 import clsx from 'clsx';
 import { DurationInput, durationToBook } from '@/components/HourInputs';
 import { useQueue } from '@/components/QueuePanel';
 import { addDays, formatMinutes, localDateTimeToInstant, toISODate } from '@/domain/time';
-import { clockEnd, clockSeconds, maxClockMinutes, replay, toClock, type Clock, type ServerClock, type TimerAction } from '@/lib/clock';
+import { clockEnd, clockSeconds, LONG_CLOCK_MINUTES, maxClockMinutes, replay, toClock, typedBreak, type Clock, type ServerClock, type TimerAction } from '@/lib/clock';
 import { useT } from '@/i18n/client';
 import { tk } from '@/i18n/core';
 import { fmtDate, fmtTime } from '@/lib/format';
@@ -74,6 +75,9 @@ export function TimerCard({ userId, timeZone, initial, projects, recordMode, tod
   const [projectId, setProjectId] = useState<string | null>(clock.projectId);
   const [note, setNote] = useState(clock.note ?? '');
   const [end, setEnd] = useState('');
+  const [pause, setPause] = useState('');
+  /** A very long clock that was just stopped: the person may have left earlier. */
+  const [long, setLong] = useState<{ date: string; until: string } | null>(null);
   const [quick, setQuick] = useState({ duration: '', location: place, projectId: '' });
 
   useEffect(() => {
@@ -114,11 +118,14 @@ export function TimerCard({ userId, timeZone, initial, projects, recordMode, tod
   async function act(body: TimerAction) {
     setError(null);
     setNotice(null);
+    setLong(null);
     const startedAt = body.action === 'start' ? undefined : (clock.startedAt ?? undefined);
-    const res = await deviceQueue().act(userId, { ...body, at: new Date().toISOString(), startedAt }, () => onScreen.current && document.visibilityState === 'visible');
+    const at = new Date().toISOString();
+    const res = await deviceQueue().act(userId, { ...body, at, startedAt }, () => onScreen.current && document.visibilityState === 'visible');
     if (res.status === 'refused') setError(t.msg(res.message));
     const booked = deviceQueue().snapshot().clock;
     if (res.status === 'sent' && body.location && booked?.userId === userId && booked.state.running && booked.state.location !== body.location) setNotice(t('„{before}“ gibt es nicht mehr. Gebucht wird „{now}“, du kannst den Ort hier ändern.', { before: placeText(body.location, t), now: placeText(booked.state.location, t) }));
+    if (res.status === 'sent' && body.action === 'stop' && !body.endedAt && startedAt && clock.type !== 'oncall' && new Date(at).getTime() - new Date(startedAt).getTime() > LONG_CLOCK_MINUTES * 60_000) setLong({ date: toISODate(startedAt, timeZone), until: at });
     if (res.status !== 'waiting') router.refresh();
   }
   /** Start, Stopp and Pause wait for the answer; details of the running clock are sent alongside. */
@@ -134,8 +141,11 @@ export function TimerCard({ userId, timeZone, initial, projects, recordMode, tod
     if (!clock.startedAt || !/^\d{2}:\d{2}$/.test(end)) return setError(t('Bitte gib die Uhrzeit an, zu der du aufgehört hast.'));
     const endedAt = clockEnd(clock.startedAt, end, timeZone);
     if (new Date(endedAt).getTime() - new Date(clock.startedAt).getTime() > maxClockMinutes(clock.type) * 60_000) return setError(t('Das wären mehr als {n} Stunden. Bitte prüfe die Uhrzeit.', { n: maxClockMinutes(clock.type) / 60 }));
-    await press({ action: 'stop', endedAt, note: note.trim() || null });
+    const breakMinutes = typedBreak(pause);
+    if (breakMinutes === null) return setError(t('Bitte die Pause in Minuten angeben, z. B. 30.'));
+    await press({ action: 'stop', endedAt, note: note.trim() || null, breakMinutes: breakMinutes || undefined });
     setEnd('');
+    setPause('');
   }
   async function discardForgotten() {
     if (confirm(t('Uhr verwerfen? Die Zeit wird dann nicht gebucht.'))) await press({ action: 'discard' });
@@ -221,6 +231,14 @@ export function TimerCard({ userId, timeZone, initial, projects, recordMode, tod
             </label>
             <input id="t-end" type="time" className="input w-36 tabular-nums" value={end} onChange={(e) => { setError(null); setEnd(e.target.value); }} required />
           </div>
+          {clock.breakMinutes === 0 && !clock.breakStartedAt && (
+            <div>
+              <label className="label" htmlFor="t-pause">
+                {t('Pause (min)')}
+              </label>
+              <input id="t-pause" inputMode="numeric" className="input w-24 tabular-nums" value={pause} onChange={(e) => { setError(null); setPause(e.target.value); }} placeholder="0" />
+            </div>
+          )}
           <button className="btn-primary" disabled={busy}>
             {t('Buchen')}
           </button>
@@ -318,6 +336,14 @@ export function TimerCard({ userId, timeZone, initial, projects, recordMode, tod
       {notice && (
         <p role="status" className="text-sm mt-2 text-amber-800 bg-amber-50 rounded-lg px-3 py-2">
           {notice}
+        </p>
+      )}
+      {long && !clock.running && (
+        <p role="status" className="text-sm mt-2 text-amber-800 bg-amber-50 rounded-lg px-3 py-2" data-testid="timer-long">
+          {t('Gebucht bis {time}.', { time: fmtTime(long.until, timeZone) })} {t('Hast du schon früher aufgehört?')}{' '}
+          <Link className="underline font-medium" href={`/app/woche?d=${long.date}`}>
+            {t('Zeit ausbessern')}
+          </Link>
         </p>
       )}
       {/* the hints belong to the clock as the server knows it */}

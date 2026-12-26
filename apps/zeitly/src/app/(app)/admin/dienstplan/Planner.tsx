@@ -336,7 +336,7 @@ export function Planner({ monday, days, today, departments, department, users: e
     setBusy('weekend');
     const r = await fetch('/api/admin/org', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ rules: { weekendWork: true } }) }).catch(() => null);
     setBusy(null);
-    if (!r?.ok) return setMsg({ ok: false, text: 'Das konnte nicht gespeichert werden. Bitte noch einmal versuchen.' });
+    if (!r?.ok) return setMsg({ ok: false, text: (await r?.json().catch(() => null))?.error || 'Das konnte nicht gespeichert werden. Bitte noch einmal versuchen.' });
     router.refresh();
     await check();
   }

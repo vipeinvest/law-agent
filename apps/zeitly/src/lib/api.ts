@@ -56,6 +56,8 @@ export function handler(fn: (req: Request, ctx: { params: Record<string, string>
         return res;
       }
       if (BAD_VALUE.test(String((e as { code?: unknown } | null)?.code ?? ''))) return fail(400, 'Ungültige Angabe.');
+      // written for somebody or something that was removed at the same moment
+      if ((e as { code?: unknown } | null)?.code === '23503') return fail(409, 'Das gibt es inzwischen nicht mehr. Bitte die Seite neu laden.');
       console.error('[api]', req.method, new URL(req.url).pathname, e);
       if (isDbUnavailable(e)) return fail(503, 'Der Server ist gerade nicht erreichbar. Bitte in ein paar Minuten nochmals versuchen.');
       return fail(500, 'Interner Fehler.');

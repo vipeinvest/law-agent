@@ -14,7 +14,7 @@ const schema = z.object({
   userId: z.string().uuid(),
   pin: z.string().regex(/^\d{4}$/, 'Die PIN hat 4 Ziffern.'),
   /** Without it the answer is only what the person sees. */
-  act: timerActionSchema.pick({ at: true, projectId: true, endedAt: true, startedAt: true, clientId: true }).extend({ action: z.enum(['start', 'stop', 'break_start', 'break_end']) }).optional(),
+  act: timerActionSchema.pick({ at: true, projectId: true, endedAt: true, breakMinutes: true, startedAt: true, clientId: true }).extend({ action: z.enum(['start', 'stop', 'break_start', 'break_end']) }).optional(),
   /** A notice the person has read. */
   read: z.string().uuid().optional(),
 });

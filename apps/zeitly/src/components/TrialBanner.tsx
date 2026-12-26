@@ -27,6 +27,7 @@ export function TrialBanner({ org, user, t }: { org: OrgRow; user: UserRow; t: T
       ) : (
         <>{rich(t, 'Die Testphase endet am {day}. Zum Weiterarbeiten danach schreib an {contact}.', { day, contact })}</>
       )}
+      {admin && env.priceText && ` ${env.priceText}`}
     </div>
   );
 }

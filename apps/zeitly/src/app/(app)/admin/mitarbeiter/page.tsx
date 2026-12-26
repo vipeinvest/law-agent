@@ -5,6 +5,7 @@ import { toISODate } from '@/domain/time';
 import { getDb } from '@/db/client';
 import { requireSession, sessionContext } from '@/lib/auth';
 import { listUsers } from '@/lib/repo';
+import { missingDetails } from '@/lib/staff-details';
 import { onboardingOverview } from '@/lib/repo-v2';
 import { ONBOARDING_LABELS, onboardingState } from '@/domain/onboarding-state';
 import { departmentsOf, listDepartments } from '@/lib/departments';
@@ -33,6 +34,10 @@ export default async function EmployeesPage({ searchParams }: { searchParams: { 
   const young = register.filter((e) => !e.former);
   const incomplete = young.filter((e) => e.missing.length).length;
   const untold = users.filter((u) => u.active && u.email && !u.invited_at && !u.last_login_at).length;
+  const noVacation = (await missingDetails(db, s)).filter((p) => p.vacation).length;
+  // their target time comes from the roster, and without any roster every hour looks like overtime
+  const byRoster = users.filter((u) => u.active && userEmployment(u).targetMode === 'plan').length;
+  const noRoster = byRoster > 0 && !(await db.query(`select 1 from zt_shifts where org_id = $1 and status = 'published' limit 1`, [s.org.id])).rows.length;
   return (
     <div>
       <PageHeader title="Mitarbeiter:innen" subtitle={`${users.filter((u) => u.active).length} aktiv`} action={
@@ -48,6 +53,28 @@ export default async function EmployeesPage({ searchParams }: { searchParams: { 
           <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
             <span>{untold === 1 ? '1 Person hat' : `${untold} Personen haben`} noch keine Einladung bekommen.</span>
             <InviteButton waiting={untold} label="Alle einladen" className="btn-primary btn-sm" />
+          </div>
+        </Card>
+      )}
+      {noVacation > 0 && (
+        <Card className="mb-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 text-sm" data-testid="vacation-hint">
+            <span>Bei {noVacation === 1 ? '1 Person' : `${noVacation} Personen`} ist der Resturlaub noch nicht eingetragen.</span>
+            <Link href="/admin/mitarbeiter/angaben" className="btn-secondary btn-sm">
+              Eintragen
+            </Link>
+          </div>
+        </Card>
+      )}
+      {noRoster && (
+        <Card className="mb-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 text-sm" data-testid="roster-hint">
+            <span>
+              Bei {byRoster === 1 ? '1 Person' : `${byRoster} Personen`} kommt die Soll-Zeit aus dem Dienstplan, aber es ist noch keiner veröffentlicht. Bis dahin zählt jede Stunde als Plus.
+            </span>
+            <Link href="/admin/dienstplan" className="btn-secondary btn-sm">
+              Zum Dienstplan
+            </Link>
           </div>
         </Card>
       )}

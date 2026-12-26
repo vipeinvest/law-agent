@@ -15,21 +15,39 @@ export interface ParsedSheet {
   above?: string[][];
 }
 
-function cellText(v: ExcelJS.CellValue): string {
+/** How the sheet shows a time: `[h]:mm` counts hours beyond a day, and old files from a Mac count days from 1904. */
+interface TimeFormat {
+  total: boolean;
+  from1904: boolean;
+}
+
+function cellText(v: ExcelJS.CellValue, f: TimeFormat): string {
   if (v == null) return '';
   if (v instanceof Date) {
     // ExcelJS gives dates as UTC Date; times-only cells have 1899-12-30 base
     const y = v.getUTCFullYear();
-    if (y < 1905) return `${String(v.getUTCHours()).padStart(2, '0')}:${String(v.getUTCMinutes()).padStart(2, '0')}`;
+    if (y < 1905) {
+      // 38:30 is one day and 14:30 hours; without the brackets it is the time of day, as at the end of a night shift
+      const all = Math.floor((v.getTime() - (f.from1904 ? Date.UTC(1904, 0, 1) : Date.UTC(1899, 11, 30))) / 60_000 + 0.01); // seconds are cut off, 07:59:59.999 is 8:00
+      const min = f.total ? all : all % 1440;
+      return `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
+    }
     return `${y}-${String(v.getUTCMonth() + 1).padStart(2, '0')}-${String(v.getUTCDate()).padStart(2, '0')}`;
   }
   if (typeof v === 'object') {
     if ('richText' in v) return v.richText.map((r) => r.text).join('');
-    if ('result' in v) return cellText(v.result as ExcelJS.CellValue);
+    if ('result' in v) return cellText(v.result as ExcelJS.CellValue, f);
     if ('text' in v) return String((v as { text: string }).text);
     return String(v);
   }
   return String(v);
+}
+
+/** Text of a cell the way the sheet shows it: merged cells only once in a line, 0.5 shown as 50 % with its sign. */
+function shown(cell: ExcelJS.Cell): string {
+  if (cell.isMerged && cell.master.col !== cell.col) return '';
+  const n = typeof cell.value === 'number' ? cell.value : cell.result;
+  return typeof n === 'number' && cell.numFmt?.includes('%') ? `${Math.round(n * 10_000) / 100}%` : cellText(cell.value, { total: /\[h+\]/i.test(cell.numFmt ?? ''), from1904: !!cell.worksheet.workbook.properties.date1904 });
 }
 
 /** Excel writes CSV files as UTF-8, UTF-16 or, on German Windows, as Windows-1252. */
@@ -43,11 +61,24 @@ export function decodeText(buf: ArrayBuffer): string {
   }
 }
 
+/** What stands between the fields. A title above the table has none, or only one of its own. */
+function separator(lines: string[]): string {
+  const first = lines[0] ?? '';
+  const commas = (l: string) => l.split(',').length - 1;
+  // "38,5" is a number and "Huber, Anna" a name
+  const between = (l: string) => /(?<!\d),\S|,(?![\d\s])/.test(l);
+  const most = (has: (l: string) => boolean) => lines.filter(has).length * 2 >= lines.length;
+  // the same number of commas in every line: a ";" is part of a note then
+  if (!/[;\t]/.test(first) && between(first) && lines.filter((l) => commas(l) === commas(first)).length * 2 > lines.length) return ',';
+  // what the first line has comes first: a ";" further down may be part of a note
+  const strong = [';', '\t'].sort((a, b) => Number(first.includes(b)) - Number(first.includes(a)));
+  const late = (x: string) => !strong.some((y) => first.includes(y)) && lines.length > 2 && lines.slice(-2).every((l) => l.includes(x));
+  return strong.find((x) => most((l) => l.includes(x)) || late(x)) ?? (most(between) ? ',' : (strong.find((x) => first.includes(x)) ?? (/(?<!\d),|,(?!\d)/.test(first) ? ',' : ';')));
+}
+
 /** CSV with ; , or tab between the fields; quoted fields may hold separators, line breaks and doubled quotes. */
 export function parseCsv(text: string): string[][] {
-  // a title above the table has no separators, or only a comma of its own
-  const lines = text.split(/\r?\n/, 10).filter((l) => l.trim());
-  const sep = [';', '\t'].find((x) => lines[0]?.includes(x) || lines.filter((l) => l.includes(x)).length * 2 >= lines.length) ?? (lines[0]?.includes(',') ? ',' : ';');
+  const sep = separator(text.replace(/"[^"]*"/g, '').split(/\r?\n/, 10).filter((l) => l.trim()));
   const rows: string[][] = [];
   let row: string[] = [];
   let cell = '';
@@ -95,7 +126,7 @@ export async function parseWorkbook(buf: ArrayBuffer, filename: string, opts: { 
     const rows: string[][] = [];
     ws.eachRow({ includeEmpty: false }, (row) => {
       const vals: string[] = [];
-      for (let c = 1; c <= Math.min(Math.max(row.cellCount, 12), MAX_COLUMNS); c++) vals.push(cellText(row.getCell(c).value));
+      for (let c = 1; c <= Math.min(Math.max(row.cellCount, 12), MAX_COLUMNS); c++) vals.push(shown(row.getCell(c)));
       rows.push(vals);
     });
     if (rows.length === 0) return;
@@ -139,6 +170,14 @@ export function parseTime(s: string): string | null {
     return `${String(Math.floor(mins / 60)).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}`;
   }
   return null;
+}
+
+/** "26:00" as the end of a shift that began at 18:00, the way sheets write it that count on over midnight. */
+export function parseEndTime(s: string, start: string | null): string | null {
+  const m = /^(2[4-9]|3\d):([0-5]\d)(?!\d)/.exec(s.trim());
+  if (!m || !start) return parseTime(s);
+  const length = Number(m[1]) * 60 + Number(m[2]) - Number(start.slice(0, 2)) * 60 - Number(start.slice(3));
+  return length > 0 && length <= 16 * 60 ? `${String(Number(m[1]) % 24).padStart(2, '0')}:${m[2]}` : parseTime(s);
 }
 
 /** 7:30, 7,5 (hours) or 450 (minutes). */

@@ -90,8 +90,8 @@ function about(p: HolidayPerson): string {
   if (p.status === 'closed') return 'Der Monat ist schon abgeschlossen';
   const left = p.left.map((l) => `${p.left.length > 1 ? `${l.year}: ` : ''}${l.days < 0 ? `${fmtNumber(-l.days)} zu wenig` : `${fmtNumber(l.days)} offen`}`).join(', ');
   return [
-    `${fmtDays(p.days)}, danach ${left}`,
-    p.noStart && 'Übertrag fehlt',
+    p.unknown ? fmtDays(p.days) : `${fmtDays(p.days)}, danach ${left}`,
+    p.unknown ? 'Urlaubsstand noch nicht eingetragen' : p.noStart && 'Übertrag fehlt',
     p.partly && (p.requested ? 'sonst schon beantragt oder abwesend' : 'sonst schon abwesend'),
     p.shifts > 0 && `${p.shifts} geplante ${p.shifts === 1 ? 'Schicht' : 'Schichten'}`,
   ]
