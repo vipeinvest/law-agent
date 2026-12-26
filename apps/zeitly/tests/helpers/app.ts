@@ -1,13 +1,14 @@
 /** Test bench: PGlite database behind the real route handlers, with one company and signed-in users. */
 import { decodePDFRawStream, PDFArray, PDFDict, PDFDocument, PDFName, type PDFRawStream } from 'pdf-lib';
 import { vi } from 'vitest';
-import { createDb, type Db } from '@/db/client';
+import type { Db } from '@/db/client';
 import { migrate } from '@/db/migrate';
 import { localDateTimeToInstant } from '@/domain/time';
 import type { Session } from '@/lib/auth';
 import { hmac } from '@/lib/crypto';
 import { env } from '@/lib/env';
 import type { OrgRow, UserRow } from '@/lib/org';
+import { testDb } from './pg';
 
 export const TZ = 'Europe/Vienna';
 const cookieJar: { token: string | null } = { token: null };
@@ -47,8 +48,7 @@ export interface Bench {
 
 export async function createBench(): Promise<Bench> {
   vi.spyOn(console, 'info').mockImplementation(() => undefined);
-  const url = process.env.ZEITLY_TEST_PG_URL; // empty throw-away Postgres, as in tests/support/app.ts
-  const db = await createDb(url ? { kind: 'pg', url } : { kind: 'pglite' });
+  const db = await testDb();
   await migrate(db);
   (globalThis as { __zeitlyDb?: Promise<Db> }).__zeitlyDb = Promise.resolve(db);
   const orgId = (await db.query<{ id: string }>(`insert into zt_orgs (slug, name, legal_name, address, payroll_email, settings) values ('probe', 'Probe GmbH', 'Probe GmbH', 'Testweg 1, 1010 Wien', 'lohn@example.at', '{"normalWeeklyMinutes":2400}') returning id`)).rows[0].id;

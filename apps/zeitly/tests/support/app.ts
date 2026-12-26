@@ -1,10 +1,11 @@
 /**
  * Route-level tests: real handlers against a fresh database, with request headers/cookies and mail replaced.
- * ZEITLY_TEST_PG_URL (an empty throw-away Postgres) runs the same tests against real Postgres instead of PGlite.
+ * On PGlite, or on real Postgres (see tests/helpers/pg.ts).
  */
 import { vi } from 'vitest';
 import type { Db } from '@/db/client';
 import type { MailInput } from '@/lib/mail';
+import { testDb } from '../helpers/pg';
 
 export const request = { headers: new Headers(), cookies: new Map<string, string>() };
 export const mails: MailInput[] = [];
@@ -26,11 +27,8 @@ vi.mock('@/lib/mail', async (original) => ({
 }));
 
 export async function openTestDb(): Promise<Db> {
-  const { createDb } = await import('@/db/client');
   const { migrate } = await import('@/db/migrate');
-  const url = process.env.ZEITLY_TEST_PG_URL;
-  const db = await createDb(url ? { kind: 'pg', url } : { kind: 'pglite' });
-  if (url) await db.exec(`drop schema public cascade; create schema public;`);
+  const db = await testDb();
   await migrate(db);
   (globalThis as { __zeitlyDb?: Promise<Db> }).__zeitlyDb = Promise.resolve(db);
   return db;

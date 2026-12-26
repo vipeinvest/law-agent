@@ -89,6 +89,7 @@ pnpm install
 pnpm dev:demo        # PGlite in-memory + Demo-Daten, Anmeldecodes werden angezeigt
 pnpm test            # Regelwerk (vitest) + Schema (PGlite)
 TEST_POSTGRES_URL=postgres://postgres@127.0.0.1:5432/postgres pnpm test   # zusätzlich: gleichzeitige Starts und Stempelungen auf echtem Postgres
+ZEITLY_TEST_PG_SERVER=postgres://postgres@127.0.0.1:5432/postgres pnpm test:pg   # alle Datenbanktests auf echtem Postgres, je Datei eine eigene Datenbank
 pnpm e2e             # Playwright gegen den Production-Build im Demo-Modus
 pnpm check           # typecheck + lint + test + build
 ```

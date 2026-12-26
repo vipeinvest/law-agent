@@ -93,12 +93,16 @@ it('one company: its name in the subject and the way to its files', async () => 
 it('approved on the last day of the next month, it is still announced', async () => {
   at('2026-12-31T15:00:00Z');
   await approve(a);
+  // the database has its own clock, which a test cannot move on a real server
+  const ago = (days: number) => db.query(`update zt_periods set approved_at = now() - ($2 || ' days')::interval where org_id = $1`, [a.org, String(days)]);
   at('2027-01-04T06:00:00Z');
+  await ago(4);
   expect(await mailReady(db)).toEqual({ sent: 1, failed: 0 });
   expect(news()[0].text).toContain('/firmen?m=2026-11');
   expect(await mailReady(db)).toEqual({ sent: 0, failed: 0 });
   await db.query(`delete from zt_rate_limits`);
   at('2027-01-12T06:00:00Z');
+  await ago(12);
   expect(await mailReady(db)).toEqual({ sent: 0, failed: 0 });
 });
 

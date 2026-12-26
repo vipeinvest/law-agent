@@ -68,6 +68,7 @@ describe('automatic reminders', () => {
     expect(await run()).toBe(1);
     expect(names()).toEqual(['Lea', 'Tom']);
     at('2026-11-23T05:50:00Z');
+    await b.db.query(`update zt_rate_limits set resets_at = resets_at - interval '7 days'`); // the database has its own clock
     lastMails.length = 0;
     expect(await run()).toBe(1);
     expect(textFor('Lea')).toMatch(/An diesen Tagen[^]*Do, 12\.11\.2026\nMo, 16\.11\.2026/);

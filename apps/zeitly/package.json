@@ -12,6 +12,7 @@
     "lint": "next lint",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "test:pg": "vitest run tests/db",
     "test:watch": "vitest",
     "e2e": "playwright test",
     "db:migrate": "tsx scripts/migrate.ts",
