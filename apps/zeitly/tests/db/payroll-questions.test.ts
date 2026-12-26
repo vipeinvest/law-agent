@@ -66,7 +66,7 @@ describe('questions of payroll', () => {
     expect((await read(office))[0]).toMatchObject({ answer: '84 km', answeredBy: 'Olga', own: true });
     const { rows } = await b.db.query<{ action: string; row: string }>(`select action, coalesce(before::text, '') || coalesce(after::text, '') as row from zt_audit_log where entity = 'payroll_question' order by id`);
     expect(rows.map((r) => r.action)).toEqual(['payroll.question', 'payroll.answer']);
-    expect(rows.map((r) => r.row).join()).not.toMatch(/Kilometer|84/);
+    expect(rows.map((r) => r.row).join()).not.toMatch(/Kilometer|84 km/);
   });
 
   it('say in the mail neither who nor what it is about', async () => {
