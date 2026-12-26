@@ -20,6 +20,8 @@ RUN node scripts/gen-migrations.mjs && pnpm build && node scripts/check-standalo
 FROM node:22-alpine AS runner
 WORKDIR /app
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=3000 HOSTNAME=0.0.0.0 TZ=Europe/Vienna
+# Longer than Traefik keeps an idle connection (90 s): otherwise a request can arrive on one that is just being closed.
+ENV KEEP_ALIVE_TIMEOUT=95000
 RUN apk add --no-cache curl tzdata && addgroup -S app && adduser -S app -G app
 COPY --from=build --chown=app:app /app/.next/standalone ./
 COPY --from=build --chown=app:app /app/.next/static ./.next/static
