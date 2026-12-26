@@ -78,7 +78,7 @@ describe('telework days of the year', () => {
     expect((await teleworkDays(b.db, org, [p], 2026, 5)).get(p)).toEqual({ months, total: 4, open: [3, 5] });
 
     await b.as(boss);
-    expect((await b.call(periods.POST, { body: { action: 'approve', userId: p, year: 2026, month: 3 } })).status).toBe(200);
+    expect((await b.call(periods.POST, { body: { action: 'approve', gapsSeen: true, userId: p, year: 2026, month: 3 } })).status).toBe(200);
     // an approved month stays as approved, whatever happens to its records
     await b.db.query(`update zt_time_entries set location = 'office' where user_id = $1 and date = '2026-03-02'`, [p]);
     const [head, ...rows] = await sheet(5);
@@ -103,7 +103,7 @@ describe('telework days of the year', () => {
       return [(await evaluateUserMonth(b.db, org, user, 2026, 2)).summary.remoteOnlyDays, (await teleworkDays(b.db, org, [p], 2026, 2)).get(p)?.total];
     };
     expect(await both()).toEqual([2, 2]);
-    for (const action of ['approve', 'reopen']) expect((await b.call(periods.POST, { body: { action, userId: p, year: 2026, month: 2, reason: 'Nachtrag' } })).status).toBe(200);
+    for (const action of ['approve', 'reopen']) expect((await b.call(periods.POST, { body: { action, gapsSeen: true, userId: p, year: 2026, month: 2, reason: 'Nachtrag' } })).status).toBe(200);
     await rules({ roundingMinutes: 0, travelCountsAsWork: true });
     expect(await both()).toEqual([2, 2]);
   });

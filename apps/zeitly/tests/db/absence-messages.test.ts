@@ -201,7 +201,7 @@ describe('time off in lieu', () => {
       const id = await b.addUser('employee', 'Frida Frei', { trackingStart: '2026-09-01', openingBalanceMinutes: 0, startDate: '2026-01-01' }, nina);
       const admin = await b.addUser('admin', 'Ada Amt');
       await b.as(admin);
-      const act = async (action: string, month: number) => expect((await b.call(periods.POST, { body: { action, year: 2026, month, userId: id, reason: 'Test', note: 'Test' } })).status).toBe(200);
+      const act = async (action: string, month: number) => expect((await b.call(periods.POST, { body: { action, gapsSeen: true, year: 2026, month, userId: id, reason: 'Test', note: 'Test' } })).status).toBe(200);
       for (const m of [9, 10]) for (const a of ['submit', 'approve']) await act(a, m);
       const before = await of(id, '2026-10-15');
       expect(before).toMatchObject({ asOf: '2026-10-31', settled: 0 });

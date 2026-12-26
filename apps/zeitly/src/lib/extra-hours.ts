@@ -13,6 +13,8 @@ export interface PersonHours extends QuarterHours {
   userId: string;
   pn: string | null;
   name: string;
+  /** Months approved before rosters counted extra hours from the contract on: these stand in none of their payslips. */
+  uncounted: number;
 }
 export const quarterOf = (month: number) => Math.ceil(month / 3);
 export function quarterRange(year: number, quarter: number): { from: string; to: string } {
@@ -42,10 +44,10 @@ export async function extraHours(db: DbClient, s: Session, year: number, quarter
   });
   const all = await together(db, users, async (d, u): Promise<PersonHours> => {
     const months = await Promise.all([2, 1, 0].map((back) => extraWeeksOf(d, s.org, u, year, quarter * 3 - back)));
-    const sum = (k: 'paid' | 'paidCredit' | 'paidKept' | 'keptOvertime') => months.reduce((n, m) => n + m[k], 0);
+    const sum = (k: 'uncounted' | 'paid' | 'paidCredit' | 'paidKept' | 'keptOvertime') => months.reduce((n, m) => n + m[k], 0);
     // credit that is paid out takes kept overtime first, only the rest can be extra hours
     const paid = sum('paid') + Math.max(0, sum('paidCredit') - Math.max(0, sum('keptOvertime') - sum('paidKept')));
-    return { userId: u.id, pn: u.personnel_no, name: u.name, ...quarterHours(months.flatMap((m) => m.weeks), today, paid) };
+    return { userId: u.id, pn: u.personnel_no, name: u.name, uncounted: sum('uncounted'), ...quarterHours(months.flatMap((m) => m.weeks), today, paid) };
   });
   return all.filter((p) => p.extra > 0).sort((a, b) => b.open - a.open || a.name.localeCompare(b.name, 'de'));
 }

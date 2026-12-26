@@ -5,8 +5,8 @@ import Link from 'next/link';
 import { getDb } from '@/db/client';
 import { hasRole, requireSession } from '@/lib/auth';
 import { evaluateOrgMonth } from '@/lib/export/common';
-import { isLockedStatus, listOrgAbsences, visibleUsers } from '@/lib/repo';
-import { toISODate, weekStart } from '@/domain/time';
+import { isLockedStatus, listEntriesOf, listOrgAbsences, visibleUsers } from '@/lib/repo';
+import { addDays, toISODate, weekStart } from '@/domain/time';
 import { unfilledShifts } from '@/lib/replacement';
 import { handoverWishes } from '@/lib/handover';
 import { fmtDate, fmtDateTime, fmtH, fmtMonth, fmtTime, placeLabel, PERIOD_LABELS } from '@/lib/format';
@@ -16,6 +16,8 @@ import { DepartmentTabs } from '@/components/DepartmentTabs';
 import { monthDue, prevMonth } from '@/lib/period';
 import { balanceToDate } from '@/domain/workday';
 import { isForgotten, missingOf, openRequests } from '@/lib/open-points';
+import { plannedStop } from '@/lib/clock';
+import { listPublishedShifts } from '@/lib/repo-v2';
 import { openAccess } from '@/lib/access';
 import { teleworkWithoutAgreement } from '@/lib/telework';
 import { upcoming, type Upcoming } from '@/lib/upcoming';
@@ -27,6 +29,7 @@ import { EndAccess, EndClock, RemindAll, RemindButton } from './OpenPoints';
 import { Today } from './Today';
 import { Handovers } from './Handovers';
 import { SwapCard } from './SwapCard';
+import { MonthEnd } from './MonthEnd';
 import { OldVacationHint } from './OldVacationHint';
 
 export const dynamic = 'force-dynamic';
@@ -72,6 +75,11 @@ export default async function AdminHome({ searchParams }: { searchParams: { m?: 
   );
   const canAct = hasRole(s.user, 'manager'); // payroll only reads
   const forgotten = timers.filter(isForgotten);
+  const startDays = forgotten.map((t) => toISODate(t.started_at, tz)).sort();
+  const span = startDays.length ? ([addDays(startDays[0], -1), startDays.at(-1)!] as const) : null;
+  const theirShifts = span ? await listPublishedShifts(db, s.org.id, ...span, forgotten.map((t) => t.user_id)) : [];
+  const theirEntries = span ? await listEntriesOf(db, s.org.id, forgotten.map((t) => t.user_id), ...span) : [];
+  const plannedEnd = (t: ClockNow) => plannedStop(theirShifts.filter((x) => x.user_id === t.user_id).map((x) => ({ date: x.date, start: x.start_time, end: x.end_time, breakMinutes: x.break_minutes })), t.started_at, tz, theirEntries.filter((e) => e.user_id === t.user_id).map((e) => ({ startAt: e.start_at, endAt: e.end_at, breakMinutes: e.break_minutes })));
   const requests = await openRequests(db, s.org.id, year, month);
   const board = isCurrent ? await todayBoard(db, s.org, data.employees, timers, await listOrgAbsences(db, s.org.id, today, today, 'requested')) : [];
   // a submitted month is the manager's turn, on the page "Freigaben"
@@ -129,6 +137,12 @@ export default async function AdminHome({ searchParams }: { searchParams: { m?: 
         </Card>
       )}
 
+      {isCurrent && canAct && (
+        <Suspense key={`end-${department ?? ''}`}>
+          <MonthEnd db={db} s={s} department={department} />
+        </Suspense>
+      )}
+
       <Handovers wishes={wishes} />
       {isCurrent && canAct && (
         <Suspense>
@@ -143,7 +157,7 @@ export default async function AdminHome({ searchParams }: { searchParams: { m?: 
       )}
 
       {forgotten.length + gaps.length > 0 && (
-        <Card title="Zu klären" className="mb-4">
+        <Card title={isCurrent ? 'Zu klären' : `Zu klären im ${fmtMonth(year, month)}`} id="klaeren" className="mb-4">
           {canAct && toRemind.length > 1 && <RemindAll key={`${m} ${department}`} people={toRemind} year={year} month={month} />}
           <ul className="divide-y divide-line text-sm" data-testid="to-clear">
             {forgotten.map((t) => (
@@ -151,7 +165,7 @@ export default async function AdminHome({ searchParams }: { searchParams: { m?: 
                 <span>
                   <span className="font-medium">{t.name}</span> <span className="text-muted">· Uhr läuft seit {fmtDateTime(t.started_at, tz)}</span>
                 </span>
-                {canAct && <EndClock userId={t.user_id} startedAt={t.started_at} timeZone={tz} clocked={t.break_minutes > 0 || !!t.break_started_at} />}
+                {canAct && <EndClock userId={t.user_id} startedAt={t.started_at} timeZone={tz} clocked={t.break_minutes > 0 || !!t.break_started_at} planned={plannedEnd(t)} />}
               </li>
             ))}
             {gaps.map(({ user, days }) => (

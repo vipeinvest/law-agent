@@ -55,6 +55,7 @@ export async function buildPayrollXlsx(org: OrgRow, data: OrgMonth, { corrected 
   const label = fmtMonth(data.year, data.month);
   const settled = data.employees.some((e) => e.summary.settlement);
   const holidays = data.employees.some((e) => e.summary.holidayPaidMinutes);
+  const beyond = data.employees.some((e) => e.summary.rosterOverMinutes);
   const corrections = data.employees.some((e) => e.summary.bookings?.some((b) => b.kind === 'correction'));
 
   // Sheet 1: Übersicht je Mitarbeiter (Dezimalstunden)
@@ -111,6 +112,7 @@ export async function buildPayrollXlsx(org: OrgRow, data: OrgMonth, { corrected 
       : []),
     ...(corrections ? [{ header: 'Korrektur Zeitkonto h', key: 'booked' }] : []),
     ...(holidays ? [{ header: 'ausbezahlt: Feiertagsarbeit h', key: 'holpay' }] : []),
+    ...(beyond ? [{ header: 'Dienstplan über Vertrag h', key: 'beyond' }] : []),
   ];
   for (const e of data.employees) {
     const s = e.summary;
@@ -134,6 +136,7 @@ export async function buildPayrollXlsx(org: OrgRow, data: OrgMonth, { corrected 
       sunday: hoursDecimal(s.sundayMinutes),
       holwork: hoursDecimal(s.holidayMinutes),
       holpay: hoursDecimal(s.holidayPaidMinutes ?? 0),
+      beyond: hoursDecimal(s.rosterOverMinutes ?? 0),
       vac: s.absenceDays.vacation,
       sick: s.absenceDays.sick,
       za: s.absenceDays.time_comp,
@@ -405,7 +408,7 @@ export async function buildPayrollXlsx(org: OrgRow, data: OrgMonth, { corrected 
   if (data.employees.some((e) => e.rules.travelCountsAsWork && e.summary.travelMinutes)) wh.addRow(['Reisezeit ist in Normalstunden, Mehrarbeit und Überstunden bereits enthalten. Nacht-, Sonntags- und Feiertagsstunden sind Zuschlagsbasis und ebenfalls enthalten.']);
   wh.addRow(['Mehrarbeit: Teilzeit – Stunden über Vertragsausmaß bis zur Vollzeitgrenze (§ 19d AZG), Zuschlag 25 % bzw. ZA laut Vereinbarung.']);
   if (quarter.length) wh.addRow(['Mehrarbeit im Quartal: Der Zuschlag entfällt für Stunden, die im selben Kalendervierteljahr 1:1 ausgeglichen wurden (§ 19d Abs 3b AZG). Gezählt werden die Wochen, die im Quartal enden. „Nicht ausgeglichen“ ist eine Indikation mit Stand vom Erstellungstag und kommt nicht zu den Lohnarten dazu; geplanter Zeitausgleich ist davon noch nicht abgezogen. Ohne Gleitzeit und All-in; wer im Quartal ausgetreten ist, steht unter Austritte. Andere Zeiträume laut Kollektivvertrag sind nicht berücksichtigt.']);
-  wh.addRow([`Zeitkonto-Saldo: Vormonatssaldo + Ist + Gutschriften − Soll${settled ? ' − ausbezahlte und abgegoltene Stunden + Zuschlag als Zeit' : ''}${holidays ? ' − ausbezahlte Feiertagsarbeit' : ''}${corrections ? ' + Korrektur Zeitkonto' : ''}. Zeitausgleichstage reduzieren den Saldo um das Tagessoll. „davon Korrektur Vormonate“: im Vormonatssaldo enthaltene spätere Änderung bereits freigegebener Monate.`]);
+  wh.addRow([`Zeitkonto-Saldo: Vormonatssaldo + Ist + Gutschriften − Soll${settled ? ' − ausbezahlte und abgegoltene Stunden + Zuschlag als Zeit' : ''}${holidays ? ' − ausbezahlte Feiertagsarbeit' : ''}${beyond ? ' + Stunden, die der Dienstplan über den Vertrag hinaus vorsieht (sie stecken im Soll, geschuldet ist nur der Vertrag)' : ''}${corrections ? ' + Korrektur Zeitkonto' : ''}. Zeitausgleichstage reduzieren den Saldo um das Tagessoll. „davon Korrektur Vormonate“: im Vormonatssaldo enthaltene spätere Änderung bereits freigegebener Monate.`]);
   if (differences.length) wh.addRow(['Korrekturen: Monate, die schon gemeldet waren und danach geändert wurden. Differenz = neu − bisher gemeldet. Den Saldo betrifft das nicht, er ist im laufenden Monat berücksichtigt.']);
   if (leaving.length) wh.addRow(['Austritte: Offener Urlaub in Arbeitstagen am letzten Arbeitstag (§ 10 UrlG), Rest aus Vorjahren voll, das laufende Jahr nach Kalendertagen. Bei unberechtigtem vorzeitigem Austritt gebühren für das laufende Jahr nur vier Wochen anteilig.']);
   const once = onceOnly(corrected, data);

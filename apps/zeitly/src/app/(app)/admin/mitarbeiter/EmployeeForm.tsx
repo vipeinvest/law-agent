@@ -2,9 +2,11 @@
 import { useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { Field, Spinner } from '@/components/ui';
+import { DayHoursFields, dayHoursProblem } from '@/components/DayHoursFields';
 import { HoursInput } from '@/components/HourInputs';
 import { ROLE_LABELS, WEEKDAYS_SHORT } from '@/lib/format';
 import { changeFrom, currentSince, replacedBy, describeContract, sameContract, withVacationDays } from '@/domain/contract';
+import { dayTexts, fitsWeek, readDays, usualDayHours, type DayHours, type DayTexts } from '@/domain/day-hours';
 import { isYouth } from '@/domain/youth';
 import { formatHoursInput, parseHours } from '@/domain/hours';
 import { formatMinutes, toISODate } from '@/domain/time';
@@ -29,7 +31,7 @@ export interface EmployeeFormValue {
 /** Whether people of a role usually record their time; the default for new ones. */
 const clocks = (role: string) => role !== 'owner' && role !== 'payroll';
 
-export function EmployeeForm({ initial, managers, departments, isOwner, selfId, questionnaire = true, settlesOvertime = false, paysHolidays = false }: { initial: EmployeeFormValue; managers: Array<{ id: string; name: string }>; departments: Array<{ id: string; name: string }>; isOwner: boolean; selfId: string; /** personnel questionnaire available */ questionnaire?: boolean; /** the company settles overtime every month */ settlesOvertime?: boolean; /** and pays work on public holidays */ paysHolidays?: boolean }) {
+export function EmployeeForm({ initial, managers, departments, isOwner, selfId, usual, questionnaire = true, settlesOvertime = false, paysHolidays = false }: { initial: EmployeeFormValue; managers: Array<{ id: string; name: string }>; departments: Array<{ id: string; name: string }>; isOwner: boolean; selfId: string; /** the usual week of the company, for new people */ usual?: { weeklyMinutes: number; workDays: number[]; dayHours?: DayHours | null }; /** personnel questionnaire available */ questionnaire?: boolean; /** the company settles overtime every month */ settlesOvertime?: boolean; /** and pays work on public holidays */ paysHolidays?: boolean }) {
   const router = useRouter();
   const [v, setV] = useState(initial);
   const [saved, setSaved] = useState(initial.employment);
@@ -48,8 +50,22 @@ export function EmployeeForm({ initial, managers, departments, isOwner, selfId, 
   const today = toISODate(new Date(), 'Europe/Vienna');
   const [hours, setHours] = useState({ weekly: formatHoursInput(emp.weeklyMinutes), balance: formatHoursInput(emp.openingBalanceMinutes) });
 
+  /** Hours of each day as typed; null while all are equally long. For somebody new they follow the week until they are touched. */
+  const [days, setDays] = useState<{ texts: DayTexts | null; own: boolean }>({ texts: dayTexts(emp.dailyPattern), own: !!v.id });
+  const follow = (weeklyMinutes: number | null, workDays: number[]) => !days.own && usual && setDays({ texts: dayTexts(usualDayHours({ defaultDayHours: usual.dayHours }, { weeklyMinutes: weeklyMinutes ?? 0, workDays })), own: false });
+  const byRoster = emp.targetMode === 'plan';
+  /** Hours of the days that were stored and that nobody touched, whether they make up the week or not. */
+  const untouched = (weeklyMinutes: number) => !!v.id && !!saved.dailyPattern && weeklyMinutes === saved.weeklyMinutes && emp.targetMode === saved.targetMode && JSON.stringify([emp.workDays, days.texts]) === JSON.stringify([saved.workDays, dayTexts(saved.dailyPattern)]);
+  const patternNow = (weeklyMinutes: number): DayHours | undefined => {
+    if (untouched(weeklyMinutes)) return saved.dailyPattern;
+    const read = days.texts && !byRoster ? readDays(emp.workDays, days.texts).hours : null;
+    return read && fitsWeek(emp.workDays, weeklyMinutes, read) ? read : undefined;
+  };
+  const weekNow = parseHours(hours.weekly) ?? emp.weeklyMinutes;
+  const typed: Employment = { ...emp, weeklyMinutes: weekNow, dailyPattern: patternNow(weekNow) };
+
   const since = currentSince(emp);
-  const asksFrom = !!v.id && emp.recordsTime !== false && !sameContract(saved, { ...emp, weeklyMinutes: parseHours(hours.weekly) ?? emp.weeklyMinutes });
+  const asksFrom = !!v.id && emp.recordsTime !== false && !sameContract(saved, typed);
   // an account that has not begun yet has no past to keep: then the new contract applies from its start, if nothing else is chosen
   const begins = emp.trackingStart || emp.startDate || '';
   const mode = valid.mode ?? (begins >= today ? 'always' : null);
@@ -91,7 +107,9 @@ export function EmployeeForm({ initial, managers, departments, isOwner, selfId, 
     const openingBalanceMinutes = parseHours(hours.balance, { signed: true });
     if (openingBalanceMinutes === null || Math.abs(openingBalanceMinutes) > 60000) return refuse('e-ob', 'Nicht gespeichert: Bitte beim Startsaldo Stunden angeben, z. B. 12,5 oder -3. Ohne Übertrag 0.');
     if (v.active && emp.endDate && emp.startDate && emp.endDate < emp.startDate) return refuse('e-end', `Nicht gespeichert: Der Austritt liegt vor dem Eintritt am ${fmtDate(emp.startDate)}. Bei einem Wiedereintritt das alte Austrittsdatum löschen.`);
-    let contract: Employment = { ...emp, weeklyMinutes, earlier: withVacationDays(emp.earlier, saved.vacationDaysPerYear) };
+    const wrongDays = byRoster || emp.recordsTime === false || untouched(weeklyMinutes) ? null : dayHoursProblem('e-days', emp.workDays, weeklyMinutes, days.texts);
+    if (wrongDays) return refuse(wrongDays.field, `Nicht gespeichert: ${wrongDays.text}`);
+    let contract: Employment = { ...emp, weeklyMinutes, dailyPattern: patternNow(weeklyMinutes), earlier: withVacationDays(emp.earlier, saved.vacationDaysPerYear) };
     if (asksFrom) {
       if (!mode || (mode === 'from' && !valid.date)) return refuse(mode ? 'e-from' : 'e-from-day', 'Nicht gespeichert: Bitte angeben, ab wann der neue Vertrag gilt.');
       if (mode === 'from') {
@@ -246,16 +264,24 @@ export function EmployeeForm({ initial, managers, departments, isOwner, selfId, 
               </div>
             )}
             <Field label="Wochenstunden laut Vertrag" htmlFor="e-wh">
-              <HoursInput id="e-wh" value={hours.weekly} onChange={(weekly) => setHours({ ...hours, weekly })} />
+              <HoursInput id="e-wh" value={hours.weekly} onChange={(weekly) => {
+                setHours({ ...hours, weekly });
+                follow(parseHours(weekly), emp.workDays);
+              }} />
             </Field>
             <Field label="Arbeitstage">
               <div className="flex gap-1 flex-wrap">
                 {[1, 2, 3, 4, 5, 6, 7].map((d) => (
-                  <button type="button" key={d} className={`btn btn-sm ${emp.workDays.includes(d) ? 'btn-secondary' : 'btn-ghost border border-line'}`} onClick={() => setEmp({ workDays: emp.workDays.includes(d) ? emp.workDays.filter((x) => x !== d) : [...emp.workDays, d].sort() })}>
+                  <button type="button" key={d} className={`btn btn-sm ${emp.workDays.includes(d) ? 'btn-secondary' : 'btn-ghost border border-line'}`} aria-pressed={emp.workDays.includes(d)} onClick={() => {
+                    const workDays = emp.workDays.includes(d) ? emp.workDays.filter((x) => x !== d) : [...emp.workDays, d].sort();
+                    setEmp({ workDays });
+                    follow(parseHours(hours.weekly), workDays);
+                  }}>
                     {WEEKDAYS_SHORT[d - 1]}
                   </button>
                 ))}
               </div>
+              {!byRoster && <DayHoursFields id="e-days" workDays={emp.workDays} weeklyMinutes={parseHours(hours.weekly)} value={days.texts} onChange={(texts) => setDays({ texts, own: true })} />}
             </Field>
             <Field label="Erfassungsart" htmlFor="e-rm" hint="„Nur Dauer“ nur bei weitgehend selbstbestimmter Arbeitszeit/Arbeitsort (§ 26 Abs 3 AZG).">
               <select id="e-rm" className="input" value={emp.recordMode} onChange={(e) => setEmp({ recordMode: e.target.value as Employment['recordMode'] })}>
@@ -327,7 +353,7 @@ export function EmployeeForm({ initial, managers, departments, isOwner, selfId, 
         <fieldset className="card p-4 sm:p-5 text-sm" aria-labelledby="contract-from" data-testid="contract-from">
           <h2 id="contract-from" className="font-semibold mb-1">Ab wann gilt der neue Vertrag?</h2>
           <p className="text-muted mb-2">
-            Bisher: {describeContract(saved, emp)}. Neu: {describeContract({ ...emp, weeklyMinutes: parseHours(hours.weekly) ?? emp.weeklyMinutes }, saved)}.
+            Bisher: {describeContract(saved, emp)}. Neu: {describeContract(typed, saved)}.
           </p>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <label className="flex items-center gap-2 min-h-[2.75rem]">

@@ -27,7 +27,7 @@ const leave = async (today = TODAY) => (await leavingOf(b.db, await b.org(), [aw
 const longStanding = (id: string) => b.db.query(`update zt_users set created_at = '2021-01-01' where id = $1`, [id]);
 const setEnd = (endDate: string | null) => b.db.query(`update zt_users set employment = employment || jsonb_build_object('endDate', $2::text) where id = $1`, [u, endDate]);
 const approve = async (month: number, body: object = {}) => {
-  const r = await b.call(periods.POST, { body: { action: 'approve', userId: u, year: 2026, month, force: true, note: 'geprüft', ...body } });
+  const r = await b.call(periods.POST, { body: { action: 'approve', gapsSeen: true, userId: u, year: 2026, month, force: true, note: 'geprüft', ...body } });
   expect([r.status, r.body.error]).toEqual([200, undefined]);
 };
 const reopen = async (month: number, terms: 'keep' | 'today') => {

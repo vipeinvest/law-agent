@@ -40,7 +40,7 @@ async function person(name: string) {
 }
 async function approve(id: string, as = nina) {
   await b.as(as);
-  const r = await send({ action: 'approve', userId: id });
+  const r = await send({ action: 'approve', gapsSeen: true, userId: id });
   expect(r.status, JSON.stringify(r.body)).toBe(200);
   return r.body.period.approved_at as string;
 }
@@ -130,7 +130,7 @@ describe('countersigning an approved month', () => {
     expect((await send({ action: 'submit', month: 10, note: 'x' })).status).toBe(200);
     await b.entry(id, '2026-09-30', '08:00', '16:30', 30);
     await b.as(nina);
-    expect((await send({ action: 'approve', month: 10, userId: id })).status).toBe(200);
+    expect((await send({ action: 'approve', gapsSeen: true, month: 10, userId: id })).status).toBe(200);
     expect(await read(id, 10)).toMatchObject({ changedAfterSubmission: false, recalculatedAfterSubmission: true });
     expect(await waiting(id)).toEqual([{ year: 2026, month: 10 }]);
   });

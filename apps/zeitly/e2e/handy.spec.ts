@@ -106,6 +106,8 @@ async function onlineClient(browser: Browser, ctx: BrowserContext) {
   return browser.newContext({ storageState: await ctx.storageState(), extraHTTPHeaders: HEADERS });
 }
 
+const hoursAgo = (h: number) => new Date(Date.now() - h * 3600_000).toISOString();
+
 test.describe('offline clocking', () => {
   test('after an offline reload the clock still runs, and one shift arrives as one entry', async ({ page, context, browser }) => {
     const p = await createPerson(browser, 'Olga Offline');
@@ -321,7 +323,6 @@ test('after an update of the app one visit online is enough for the next offline
 });
 
 test.describe('waiting and refused actions', () => {
-  const hoursAgo = (h: number) => new Date(Date.now() - h * 3600_000).toISOString();
   const running = async (req: APIRequestContext) => (await (await req.get('/api/timer')).json()).running as boolean;
   const tryAgain = (page: Page) => page.evaluate(() => void document.dispatchEvent(new Event('visibilitychange')));
 
@@ -981,7 +982,7 @@ test('correction: asked for on the phone in a closed month, checked and taken ov
     return r.json();
   };
   for (const w of [2, 3]) await post('/api/entries', { userId: p.id, date: day(w), start: '08:00', end: '16:30', breakMinutes: 30 });
-  const { period } = await post('/api/periods', { action: 'approve', userId: p.id, year, month });
+  const { period } = await post('/api/periods', { action: 'approve', gapsSeen: true, userId: p.id, year, month });
   expect(await post('/api/periods', { action: 'export', year, month, periods: [{ id: period.id, approvedAt: period.approved_at }] })).toEqual({ count: 1, skipped: 0 });
 
   await page.setViewportSize({ width: 360, height: 740 });
@@ -1846,7 +1847,7 @@ test('countersigning: a month approved without its person is confirmed on the ph
   const m = `${year}-${String(month).padStart(2, '0')}`;
   const p = await createPerson(browser, 'Gerda Gegen', { startDate: `${m}-01`, trackingStart: `${m}-01` });
   const owner = await ownerContext(browser);
-  const approved = await owner.request.post('/api/periods', { data: { action: 'approve', userId: p.id, year, month } });
+  const approved = await owner.request.post('/api/periods', { data: { action: 'approve', gapsSeen: true, userId: p.id, year, month } });
   expect(approved.status(), await approved.text()).toBe(200);
   await page.setViewportSize({ width: 360, height: 740 });
   await login(page, p.email);
@@ -2111,7 +2112,7 @@ test('flexitime: limits, frame and core time are set once and shown with the mon
 test('reopening a month: the next one opens with it when a week belongs to both', async ({ browser }) => {
   const owner = await ownerContext(browser, { width: 360, height: 740 });
   const p = await createPerson(browser, `Wanda Woche ${Date.now() % 1e6}`, { startDate: '2026-02-01' });
-  for (const month of [2, 3]) expect((await owner.request.post('/api/periods', { data: { action: 'approve', userId: p.id, year: 2026, month } })).status()).toBe(200);
+  for (const month of [2, 3]) expect((await owner.request.post('/api/periods', { data: { action: 'approve', gapsSeen: true, userId: p.id, year: 2026, month } })).status()).toBe(200);
   expect((await owner.request.patch('/api/admin/users', { data: { id: p.id, employment: { ...EMPLOYMENT, startDate: '2026-02-01', weeklyMinutes: 1800 } } })).status()).toBe(200);
   const page = await owner.newPage();
   await page.goto(`/admin/mitarbeiter/${p.id}?m=2026-02`);
@@ -3105,4 +3106,137 @@ test('several days are entered in one go, by the person and from a paper sheet b
   await expect(form).toHaveCount(0);
   await expect(admin.getByText('07:00 – 11:00')).toBeVisible();
   await boss.close();
+});
+
+test('changing the project while the clock runs books the time before under the old one', async ({ page, context, browser }) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  const p = await createPerson(browser, 'Pia Projektwechsel');
+  await login(page, p.email);
+  expect((await context.request.post('/api/timer', { data: { action: 'start', at: hoursAgo(2) } })).status()).toBe(200);
+  await page.reload();
+  await page.waitForLoadState('networkidle');
+  const project = page.getByLabel('Projekt / Kostenstelle');
+  const first = await project.locator('option').nth(1).getAttribute('value');
+  await project.selectOption(first!);
+  const ask = page.getByTestId('timer-change');
+  await expect(ask).toContainText('Ab wann gilt das?');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/wechsel.png` });
+  // a note typed now is about the new project, and leaving its field changes nothing yet
+  const note = page.getByPlaceholder('Notiz (optional)');
+  await note.fill('Montage');
+  await note.blur();
+  await page.waitForTimeout(500);
+  await expect(project).toHaveValue(first!);
+  await ask.getByRole('button', { name: 'Ab jetzt' }).click();
+  await expect(ask).toHaveCount(0);
+  await expect(note).toHaveValue('Montage');
+  await expect.poll(async () => ((await (await context.request.get('/api/timer')).json()) as { projectId: string | null }).projectId).toBe(first);
+  const booked = await entriesOf(context.request);
+  expect(booked).toHaveLength(1);
+  expect(new Date(booked[0].end_at!).getTime() - new Date(booked[0].start_at!).getTime()).toBeGreaterThan(110 * 60_000);
+  expect(booked[0].note).toBeNull();
+});
+
+test('clocking out right after picking a project is stored at once, however slow the connection is', async ({ page, context, browser }) => {
+  const p = await createPerson(browser, 'Leo Langsam');
+  await login(page, p.email);
+  expect((await context.request.post('/api/timer', { data: { action: 'start', at: hoursAgo(2) } })).status()).toBe(200);
+  await page.reload();
+  await page.waitForLoadState('networkidle');
+  let release = () => {};
+  const held = new Promise<void>((done) => (release = done));
+  await page.route('**/api/timer', async (route) => {
+    if (route.request().method() === 'POST') await held;
+    await route.continue();
+  });
+  const project = page.getByLabel('Projekt / Kostenstelle');
+  await project.selectOption({ index: 1 });
+  await page.getByTestId('timer-stop').click();
+  const waiting = () => page.evaluate(() => (JSON.parse(localStorage.getItem('zt:queue:v2') ?? '{}').pending ?? []).map((i: { body: { action: string } }) => i.body.action));
+  expect(await waiting()).toEqual(['update', 'stop']);
+  release();
+  await expect(page.getByTestId('timer-start')).toBeEnabled();
+  await expect.poll(waiting).toEqual([]);
+  expect(await entriesOf(context.request)).toHaveLength(1);
+});
+
+test('a forgotten clock is booked as planned with one tap', async ({ page, context, browser }) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  const p = await createPerson(browser, 'Gustl Geplant');
+  const start = hoursAgo(20);
+  const wall = (ms: number) => new Date(ms).toLocaleTimeString('de-AT', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Vienna' });
+  const at = new Date(start).getTime();
+  const date = localDate(new Date(at));
+  const owner = await ownerContext(browser);
+  expect((await owner.request.post('/api/admin/shifts', { data: { action: 'upsert', shift: { userId: p.id, date, start: wall(at), end: wall(at + 6 * 3600_000), breakMinutes: 30, location: 'office' } } })).ok()).toBe(true);
+  const day = new Date(`${date}T12:00:00Z`);
+  const monday = localDate(new Date(day.getTime() - ((day.getUTCDay() + 6) % 7) * 86400_000));
+  expect((await owner.request.post('/api/admin/shifts', { data: { action: 'publish', monday, force: true } })).ok()).toBe(true);
+  await login(page, p.email);
+  expect((await context.request.post('/api/timer', { data: { action: 'start', at: start } })).status()).toBe(200);
+  await page.reload();
+  const card = page.getByTestId('timer-forgotten');
+  await expect(card.getByTestId('stop-as-planned')).toHaveText(`Wie geplant: ${wall(at + 6 * 3600_000)}, Pause 30 min`);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  if (process.env.SHOT) await card.screenshot({ path: `${process.env.SHOT}/wiegeplant.png` });
+  // whoever leads the team gets the same suggestion
+  const team = await owner.newPage();
+  await team.goto('/admin');
+  const row = team.getByTestId('to-clear').getByRole('listitem').filter({ hasText: 'Gustl Geplant' });
+  await row.getByRole('button', { name: 'Ende eintragen' }).click();
+  await expect(row.getByLabel('Arbeitsende (laut Plan)')).toHaveValue(wall(at + 6 * 3600_000));
+  await card.getByTestId('stop-as-planned').click();
+  await expect(page.getByTestId('timer-start')).toBeVisible();
+  const booked = (await entriesOf(context.request)) as Array<{ start_at: string | null; end_at: string | null }>;
+  expect(booked).toHaveLength(1);
+  await owner.close();
+});
+
+test('month end: the steps, and days without times are named before the month is approved', async ({ browser }) => {
+  const owner = await ownerContext(browser);
+  const first = new Date(Date.UTC(new Date().getFullYear(), new Date().getMonth() - 1, 1));
+  const key = first.toISOString().slice(0, 7);
+  const { id } = await createPerson(browser, 'Lea Luecke', { startDate: `${key}-01`, trackingStart: `${key}-01` });
+  const page = await owner.newPage();
+  await page.goto('/admin');
+  const steps = page.getByTestId('month-end');
+  await expect(steps).toContainText('Fehlende Zeiten und Anträge klären');
+  await expect(steps).toContainText('An die Lohnverrechnung senden');
+  if (process.env.SHOT) await steps.screenshot({ path: `${process.env.SHOT}/monatsende.png` });
+  await steps.getByRole('link', { name: /klären/ }).click();
+  await expect(page).toHaveURL(new RegExp(`m=${key}#klaeren`));
+  await expect(page.getByTestId('to-clear')).toContainText('Lea Luecke');
+  await page.goto(`/admin/mitarbeiter/${id}?m=${key}`);
+  await page.waitForLoadState('networkidle');
+  await page.getByTestId('approve-period').click();
+  const ask = page.getByTestId('approve-gaps');
+  await expect(ask).toContainText('fehlen Zeiten oder eine Abwesenheit');
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/luecken.png` });
+  await expect(ask.getByRole('link', { name: 'Zeiten nachtragen' })).toHaveAttribute('href', new RegExp(`m=${key}#${key}-`));
+  await ask.getByRole('button', { name: 'Trotzdem freigeben' }).click();
+  await expect(page.getByText('Freigegeben', { exact: true })).toBeVisible();
+  await owner.close();
+});
+
+test('a short Friday is entered for a person and has to make up the week', async ({ browser }) => {
+  const owner = await ownerContext(browser);
+  const page = await owner.newPage();
+  await page.goto('/admin/mitarbeiter/neu');
+  await page.waitForLoadState('networkidle');
+  await page.getByLabel('Name', { exact: true }).fill(`Franz Freitag ${Date.now() % 1e6}`);
+  await page.getByLabel('Wochenstunden laut Vertrag').fill('38,5');
+  await page.getByLabel(/Die Tage sind verschieden lang/).check();
+  const days = page.getByTestId('e-days');
+  await expect(days.getByLabel('Mo')).toHaveValue('8,5');
+  await expect(days.getByLabel('Fr')).toHaveValue('4,5');
+  await days.getByLabel('Fr').fill('5');
+  await expect(page.getByText('Zusammen 39:00 h, in der Woche sind es 38:30 h')).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/tagstunden.png`, fullPage: true });
+  await page.getByRole('button', { name: 'Fr auf 4:30 h setzen' }).click();
+  await expect(days.getByLabel('Fr')).toHaveValue('4,5');
+  await page.locator('form').getByRole('button', { name: /anlegen|einladen|speichern/i }).last().click();
+  await expect(page).not.toHaveURL(/neu$/);
+  await owner.close();
 });

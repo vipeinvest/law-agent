@@ -18,7 +18,7 @@ let b: Bench;
 let owner: string;
 const people: Record<string, string> = {};
 const act = async (action: string, who: string, month: number, more: object = {}) => {
-  const r = await b.call(periods.POST, { body: { action, userId: people[who], year: 2026, month, force: true, note: 'geprüft', ...more } });
+  const r = await b.call(periods.POST, { body: { action, gapsSeen: true, userId: people[who], year: 2026, month, force: true, note: 'geprüft', ...more } });
   expect([r.status, r.body.error], `${action} ${who} ${month}`).toEqual([200, undefined]);
 };
 const shift = (who: string, date: string, start: string, end: string, published: string | null = null) =>

@@ -272,9 +272,11 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary & { extraWee
   const dailyLimit = (date: ISODate) => {
     const c = contractOn(emp, date);
     if (c.gleitzeit) return Math.max(rules.overtimeThresholdDailyMinutes, 600);
-    // long days that the contract agrees on are no overtime; settled as such they would be missing in the account. Days
+    // long days that the contract agrees on are no overtime; settled as such they would be missing in the account. Without
+    // hours for each day that is only known from the working days, and days
     // of a month without the rule stay as that month reports them, or a week across both would count them twice.
     const usual = rules.overtimeThresholdDailyMinutes;
+    if (emp.recordsTime !== false && c.dailyPattern && c.targetMode !== 'plan') return Math.max(usual, agreedDay(dailyTargetMinutes(c, isoWeekday(date)), c.workDays.length));
     if (emp.recordsTime === false || !overtimeRulesFor(rules, Number(date.slice(0, 4)), Number(date.slice(5, 7)))) return usual;
     if (c.targetMode !== 'plan') return Math.max(usual, agreedDay(dailyTargetMinutes(c, isoWeekday(date)), c.workDays.length));
     // a roster may spread the hours of the contract over fewer, longer days, but not add any
@@ -288,7 +290,7 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary & { extraWee
   const windowTo = addDays(to, 7 - isoWeekday(to)); // end of the ISO week containing `to`
   const dayResults = new Map<ISODate, DayResult>();
   /** Hours of the contract, also for days before the time account starts – extra hours of part-time staff need them. */
-  const contractByDay = new Map<ISODate, { target: number; off: number; holiday: number; timeOff: number; school: number }>();
+  const contractByDay = new Map<ISODate, { target: number; off: number; holiday: number; timeOff: number; school: number; unpaid: number }>();
   const specialMinutes = new Map<ISODate, { sunday: number; holiday: number }>();
   const autoBreaks = deductBreaks(shiftsByDay, rules);
 
@@ -373,7 +375,7 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary & { extraWee
     const paid = share((t) => t !== 'unpaid' && t !== 'time_comp');
     const paidMinutes = Math.round(baseTarget * (holidayShare + paid));
     const credit = beforeAccount ? 0 : paidMinutes;
-    contractByDay.set(date, { target: contract, off: paidMinutes + timeOff, holiday: Math.round(baseTarget * holidayShare), timeOff, school: Math.round(baseTarget * share((t) => t === 'training')) });
+    contractByDay.set(date, { target: contract, off: paidMinutes + timeOff, holiday: Math.round(baseTarget * holidayShare), timeOff, school: Math.round(baseTarget * share((t) => t === 'training')), unpaid: baseTarget > 0 ? share((t) => t === 'unpaid') : Math.min(share((t) => t === 'unpaid'), 1 - holidayFactor) });
     if (worked > 0 && baseTarget > 0 && absences.length && holidayShare + share((t) => t !== 'time_comp') >= 1) {
       violations.push(v('ENTRY_ON_ABSENCE_DAY', 'warn', date, 'Arbeitszeit an einem Abwesenheitstag gebucht.', 'Plausibilität'));
     }
@@ -527,8 +529,35 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary & { extraWee
     if (paid > 0) d.holidayPaidMinutes = paid;
   }
 
+  // hours of the target that had to be worked: holidays, sick leave and time off are in the account in their own right
+  const toWork = (d: DayResult) => {
+    const c = contractByDay.get(d.date)!; // also before the account begins
+    const must = Math.max(0, c.target - c.off);
+    // whoever works on the holiday all the same does the hours of the roster
+    const normal = (shiftsByDay.get(d.date) ?? []).reduce((n, s) => n + s.workedMinutes - dailyOvertime(s), 0);
+    return must + Math.min(c.holiday, Math.max(0, normal - must));
+  };
+  const longDay = (d: DayResult) => Math.max(0, toWork(d) - dailyLimit(d.date));
+  const plannedOver = (d: DayResult) => Math.min(d.overtimeMinutes, longDay(d));
+  /** Overtime of the week that the roster had planned, beyond that of its single days. */
+  const plannedWeekly = (w: { days: DayResult[]; overtimeMinutes: number }) => Math.min(w.overtimeMinutes, Math.max(0, w.days.reduce((n, d) => n + toWork(d) - plannedOver(d), 0) - weeklyLimit(w.days[w.days.length - 1].date)));
+
+  // overtime and extra hours of a week belong to the month in which it ends – for leavers to the month of their last day
+  const closingDay = (w: { days: DayResult[] }) => {
+    const [first, last] = [w.days[0].date, w.days[w.days.length - 1].date];
+    if (!emp.endDate || emp.endDate < first || emp.endDate >= last) return last;
+    return w.days.reduce((day, d) => (d.workedMinutes > 0 && d.date > day ? d.date : day), emp.endDate);
+  };
   const mehrarbeitByWeek = new Map<string, number>();
   const extraByWeek = new Map<string, ExtraWeek>();
+  /**
+   * With a roster: what it had planned beyond the contract (without the overtime worked, which is settled on its own), of
+   * that what counts by yesterday evening and what may make up for a shorter week, how far it stays below, and how far the
+   * hours worked stay below as well. `held` is `over` without the extra hours that made up for such a week.
+   */
+  const rosterByWeek = new Map<string, { over: number; toDate: number; level: number; levelToDate: number; short: number; left: number; held: number }>();
+  /** Planned overtime that stays in the account because no rule settles it: only what goes beyond the contract, by day and by week. */
+  const plannedKept = new Map<string, number>();
   for (const w of weeks.values()) {
     const dailyOT = w.days.reduce((s, d) => s + d.overtimeMinutes, 0);
     const lastDay = w.days[w.days.length - 1].date;
@@ -539,11 +568,63 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary & { extraWee
     // in a week with a change of contract, the hours of both contracts together are the week's
     // a contract that begins on a free day or after somebody left has no part in the week yet
     const inUse = w.days.filter((d) => isEmployed(emp, d.date) && (d.workedMinutes > 0 || dailyTargetMinutes(contractOn(emp, d.date), d.weekday) > 0));
+    const perDay = (c: Employment, weekday: number) => (c.workDays.includes(weekday) ? c.weeklyMinutes / c.workDays.length : 0);
+    const byPlan = (d: DayResult) => contractOn(emp, d.date).targetMode === 'plan';
+    // a roster tells which hours are due, but not how many are agreed: beyond the contract they are extra hours
+    const agreed = (d: DayResult) => (!byPlan(d) ? contractByDay.get(d.date)!.target : isEmployed(emp, d.date) ? perDay(contractOn(emp, d.date), d.weekday) * (1 - contractByDay.get(d.date)!.unpaid) : 0);
+    const agreedHours = Math.round(w.days.reduce((s, d) => s + agreed(d), 0));
+    // somebody who starts by a roster on a day the contract has no hours for has only extra hours in this week
+    const weeklyContract = agreedHours || (w.days.some((d) => byPlan(d) && isEmployed(emp, d.date)) ? 0 : contractOn(emp, lastDay).weeklyMinutes);
+    const unplanned = (d: DayResult) => byPlan(d) && !input.plannedMinutes?.[d.date];
+    const totalOT = dailyOT + w.overtimeMinutes;
+    /** Hours done without overtime. Days off count as if they had been worked, so a week with a holiday gives the same extra hours as one without. */
+    const doneIn = (days: DayResult[], overtime: number) => {
+      const off = (which: (d: DayResult) => boolean) => days.reduce((s, d) => s + (which(d) ? contractByDay.get(d.date)!.off : 0), 0);
+      const done = Math.max(0, days.reduce((s, d) => s + d.workedMinutes, 0) - overtime) + off((d) => !unplanned(d)) - days.reduce((s, d) => s + (d.holidayPaidMinutes ?? 0), 0);
+      // days off without a shift stand for what the contract still has open, never for more
+      return done + Math.min(off(unplanned), Math.max(0, weeklyContract - done));
+    };
+    const nonOT = doneIn(w.days, totalOT);
+    if (emp.recordsTime !== false && w.days.some(byPlan)) {
+      const targetOn = (which: (d: DayResult) => boolean) => w.days.reduce((s, d) => s + (which(d) ? contractByDay.get(d.date)!.target : 0), 0);
+      const shiftHours = targetOn((d) => !unplanned(d));
+      // days off without a shift only fill up what the contract still has open
+      const due = shiftHours + Math.min(targetOn(unplanned), Math.max(0, weeklyContract - shiftHours));
+      const plannedOT = (days: DayResult[]) => days.reduce((s, d) => s + plannedOver(d), 0) + plannedWeekly(w);
+      const inAccount = w.days.filter((d) => !d.beforeAccount);
+      const held = Math.max(0, inAccount.reduce((s, d) => s + contractByDay.get(d.date)!.target, 0) - (inAccount.length < w.days.length ? plannedOT(inAccount) : 0));
+      // overtime that was planned but not worked is no debt either, also where the week as a whole stays below the contract
+      const missed = (days: DayResult[]) => (settling ? days.reduce((s, d) => s + longDay(d) - plannedOver(d), 0) : 0);
+      const over = Math.min(held, Math.max(missed(w.days), due - plannedOT(w.days) - weeklyContract));
+      // while the week is running, what its days so far had to bring beyond the contract
+      const past = w.days.filter((d) => d.date < today);
+      const toDate = closingDay(w) < today ? over : Math.min(over, Math.max(missed(past), past.reduce((s, d) => s + contractByDay.get(d.date)!.target - plannedOver(d), 0) - weeklyContract));
+      let level: number;
+      let soFar = closingDay(w) < today ? Infinity : toDate;
+      if (settling) {
+        // overtime is settled for itself, also when it was planned and not worked: it makes up for nothing
+        const [daily, normal] = w.days.reduce(([o, n], d) => {
+          const [target, limit] = [contractByDay.get(d.date)!.target, dailyLimit(d.date)];
+          return [o + Math.max(0, target - limit), n + Math.min(target, limit)];
+        }, [0, 0]);
+        level = Math.min(over, Math.max(0, due - daily - Math.max(0, normal - weeklyLimit(lastDay)) - weeklyContract));
+      } else {
+        let open = Math.max(0, due - weeklyContract);
+        const keep = (key: string, minutes: number) => {
+          plannedKept.set(key, Math.min(minutes, open));
+          open -= Math.min(minutes, open);
+        };
+        for (const d of w.days) keep(d.date, plannedOver(d));
+        keep(w.isoWeek, plannedWeekly(w));
+        const keptOn = (days: DayResult[]) => days.reduce((s, d) => s + (d.date >= from && d.date <= to && !d.beforeAccount ? plannedKept.get(d.date)! : 0), 0);
+        level = over + keptOn(w.days) + plannedKept.get(w.isoWeek)!;
+        if (closingDay(w) >= today) soFar = toDate + keptOn(past) + Math.min(plannedKept.get(w.isoWeek)!, Math.max(0, past.reduce((s, d) => s + d.workedMinutes - d.overtimeMinutes, 0) - weeklyLimit(lastDay)));
+      }
+      // a week that is not planned yet, or in which something else explains the missing hours, is no short week
+      const whole = closingDay(w) <= today && w.days.some((d) => input.plannedMinutes?.[d.date]) && w.days.every((d) => byPlan(d) && isEmployed(emp, d.date) && !d.beforeAccount && !(d.isHoliday && unplanned(d)) && !contractByDay.get(d.date)!.unpaid);
+      rosterByWeek.set(w.isoWeek, { over, toDate, level, levelToDate: Math.min(level, soFar), held: over, short: whole ? Math.max(0, weeklyContract - due) : 0, left: whole ? Math.max(0, weeklyContract - Math.max(due, nonOT)) : 0 });
+    }
     if ((inUse.length ? inUse : w.days).some((d) => contractOn(emp, d.date).weeklyMinutes < rules.fullTimeWeeklyMinutes)) {
-      const totalOT = dailyOT + w.overtimeMinutes;
-      // days off count as if they had been worked, so a week with a holiday gives the same extra hours as one without
-      const nonOT = Math.max(0, w.workedMinutes - totalOT) + w.days.reduce((s, d) => s + contractByDay.get(d.date)!.off - (d.holidayPaidMinutes ?? 0), 0);
-      const weeklyContract = w.days.reduce((s, d) => s + contractByDay.get(d.date)!.target, 0) || contractOn(emp, lastDay).weeklyMinutes;
       const ma = Math.max(0, Math.min(nonOT, rules.fullTimeWeeklyMinutes) - weeklyContract);
       if (!flexible) mehrarbeitByWeek.set(w.isoWeek, ma);
       // flexitime has its own period, an all-in salary covers extra hours
@@ -644,13 +725,48 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary & { extraWee
   const creditMinutes = sum((d) => d.creditMinutes);
   const timeCompMinutes = sum((d) => d.timeCompMinutes);
   const dailyOT = sum((d) => d.overtimeMinutes);
-  // overtime and extra hours of a week belong to the month in which it ends – for leavers to the month of their last day
-  const closingDay = (w: { days: DayResult[] }) => {
-    const [first, last] = [w.days[0].date, w.days[w.days.length - 1].date];
-    if (!emp.endDate || emp.endDate < first || emp.endDate >= last) return last;
-    return w.days.reduce((day, d) => (d.workedMinutes > 0 && d.date > day ? d.date : day), emp.endDate);
-  };
   const closingWeeks = monthWeeks.filter((w) => closingDay(w) >= from && closingDay(w) <= to);
+  // A roster that plans one week longer and another one shorter spreads the hours of the contract (§ 19d Abs 2 AZG): no
+  // extra hours, as long as the short week was not worked longer after all. Which week comes first makes no difference.
+  const rosters = closingWeeks.flatMap((w) => rosterByWeek.get(w.isoWeek) ?? []);
+  const total = (k: 'over' | 'toDate' | 'level' | 'short' | 'left') => rosters.reduce((n, r) => n + r[k], 0);
+  const even = Math.min(total('level'), total('short'));
+  const plannedExtra = (w: { isoWeek: string }) => Math.min(mehrarbeitByWeek.get(w.isoWeek) ?? 0, rosterByWeek.get(w.isoWeek)?.over ?? 0);
+  const spread = { level: even, short: even, extra: Math.min(even, total('left'), closingWeeks.reduce((n, w) => n + plannedExtra(w), 0)) };
+  for (const w of closingWeeks) {
+    const r = rosterByWeek.get(w.isoWeek);
+    if (!r) continue;
+    const fewer = Math.min(spread.extra, plannedExtra(w));
+    spread.extra -= fewer;
+    if (fewer) mehrarbeitByWeek.set(w.isoWeek, mehrarbeitByWeek.get(w.isoWeek)! - fewer);
+    r.held -= fewer;
+    const [less, longer] = [Math.min(spread.level, r.level), Math.min(spread.short, r.short)];
+    spread.level -= less;
+    spread.short -= longer;
+    r.over -= less;
+    r.toDate -= Math.min(less, r.levelToDate);
+    r.short -= longer;
+    const x = extraByWeek.get(w.isoWeek);
+    if (!x) continue;
+    x.extra -= fewer;
+    // the quarter looks at the hours of the contract, the target follows the roster
+    const planned = [...x.days].reverse().filter((d) => input.plannedMinutes?.[d.date]);
+    const day = planned.find((d) => d.date < today) ?? planned[0] ?? x.days[x.days.length - 1];
+    day.balance += r.toDate - r.short + w.days.reduce((n, d) => n + plannedOver(d), 0) + plannedWeekly(w);
+  }
+  // without a rule for overtime it stays in the account, also when the roster had planned it
+  const byRoster = (d: DayResult) => !settling && !d.beforeAccount && contractOn(emp, d.date).targetMode === 'plan';
+  const plannedDaily = (upTo: ISODate) => sum((d) => (byRoster(d) && d.date < upTo ? (plannedKept.get(d.date) ?? 0) : 0));
+  const plannedWeeks = (upTo: ISODate) =>
+    closingWeeks.reduce((n, w) => {
+      const own = w.days.filter((d) => byRoster(d) && d.date < upTo);
+      const normal = (days: DayResult[]) => days.reduce((s, d) => s + d.workedMinutes - d.overtimeMinutes, 0);
+      return n + Math.min(plannedKept.get(w.isoWeek) ?? 0, normal(own), Math.max(0, normal(w.days.filter((d) => d.date < upTo)) - weeklyLimit(w.days[w.days.length - 1].date)));
+    }, 0);
+  // nobody owes more than the contract: what the roster asks for beyond it is no target
+  const far = addDays(windowTo, 1);
+  const rosterOverMinutes = total('over') + plannedDaily(far) + plannedWeeks(far);
+  const rosterOverToDate = total('toDate') + plannedDaily(today) + plannedWeeks(today);
   const weeklyOT = closingWeeks.reduce((s, w) => s + w.overtimeMinutes, 0);
   const mehrarbeit = closingWeeks.reduce((s, w) => s + (mehrarbeitByWeek.get(w.isoWeek) ?? 0), 0);
   const overtimeMinutes = dailyOT + weeklyOT;
@@ -691,27 +807,16 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary & { extraWee
       premiumLeft -= ot100;
       return { ot50: minutes - ot100, ot100, extra, allIn: contractOn(emp, date).allIn, before, planned: Math.min(planned, minutes + extra) };
     };
-    // hours of the target that had to be worked: holidays, sick leave and time off are in the account in their own right
-    const toWork = (d: DayResult) => {
-      const c = contractByDay.get(d.date)!; // also before the account begins
-      const must = Math.max(0, c.target - c.off);
-      // whoever works on the holiday all the same does the hours of the roster
-      const normal = (shiftsByDay.get(d.date) ?? []).reduce((n, s) => n + s.workedMinutes - dailyOvertime(s), 0);
-      return must + Math.min(c.holiday, Math.max(0, normal - must));
-    };
-    const plannedOver = (d: DayResult) => Math.max(0, Math.min(d.overtimeMinutes, toWork(d) - dailyLimit(d.date)));
     const found = days.filter((d) => d.overtimeMinutes > 0).map((d) => part(d.overtimeMinutes, premiumOn(d), 0, d.date, !!d.beforeAccount, plannedOver(d)));
     for (const w of closingWeeks) {
       const extra = mehrarbeitByWeek.get(w.isoWeek) ?? 0;
       if (!(w.overtimeMinutes + extra)) continue;
       const premium = weeklyPremium(w);
-      // extra hours are counted from the roster on, so only overtime can have been planned
-      const over = w.days.reduce((n, d) => n + toWork(d) - plannedOver(d), 0) - weeklyLimit(w.days[w.days.length - 1].date);
-      const planned = Math.min(w.overtimeMinutes, Math.max(0, over));
+      const planned = plannedWeekly(w);
       const inAccount = w.days.filter((d) => !d.beforeAccount);
       if (inAccount.length < w.days.length) {
         // the account began in this week: it holds what its own days brought beyond their target
-        const held = Math.max(0, inAccount.reduce((n, d) => n + balanceOf(d) + d.timeCompMinutes - d.overtimeMinutes, 0));
+        const held = Math.max(0, (rosterByWeek.get(w.isoWeek)?.held ?? 0) + inAccount.reduce((n, d) => n + balanceOf(d) + d.timeCompMinutes - (d.overtimeMinutes - plannedOver(d)), 0));
         // overtime comes at the end of a week: what of it the roster had planned was worked on these days
         const own = Math.min(planned, inAccount.reduce((n, d) => n + d.workedMinutes - d.overtimeMinutes, 0));
         const ot = Math.min(w.overtimeMinutes, held + own);
@@ -736,7 +841,7 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary & { extraWee
   const allInParts = new Set(contractsBetween(emp, from, to).map((c) => c.contract.allIn)).size > 1 ? parts.filter((p) => p.allIn) : null;
   const allInOvertime = allInParts && { ot50: allInParts.reduce((n, p) => n + p.ot50, 0), ot100: allInParts.reduce((n, p) => n + p.ot100, 0), extra: allInParts.reduce((n, p) => n + p.extra, 0) };
   const bookings = input.bookings?.length ? input.bookings : undefined;
-  const balanceEndMinutes = input.balanceStartMinutes + sum(balanceOf) + (settlement?.balance ?? 0) + bookedMinutes({ bookings });
+  const balanceEndMinutes = input.balanceStartMinutes + sum(balanceOf) + rosterOverMinutes + (settlement?.balance ?? 0) + bookedMinutes({ bookings });
 
   // ---- flexitime: what the period may hand on, told once its last day is over
   const flex = to < today ? flexLimits(rules, emp, year, month) : null;
@@ -777,6 +882,8 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary & { extraWee
     remoteOnlyDays,
     workedDays,
     oncallDays,
+    ...(rosterOverMinutes ? { rosterOverMinutes } : {}),
+    ...(rosterOverToDate !== rosterOverMinutes ? { rosterOverToDate } : {}),
     ...(settlement ? { settlement } : {}),
     ...(allInOvertime ? { allInOvertime } : {}),
     ...(bookings ? { bookings } : {}),

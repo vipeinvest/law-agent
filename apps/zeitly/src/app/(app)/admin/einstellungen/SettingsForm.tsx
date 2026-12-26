@@ -2,7 +2,9 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Field, Spinner } from '@/components/ui';
+import { DayHoursFields, dayHoursProblem } from '@/components/DayHoursFields';
 import { HoursInput } from '@/components/HourInputs';
+import { dayTexts, readDays } from '@/domain/day-hours';
 import { formatHoursInput, parseHours } from '@/domain/hours';
 import type { OrgRules } from '@/domain/types';
 import type { OrgTheme } from '@/lib/org';
@@ -54,8 +56,10 @@ export function SettingsForm({ org, rules, theme, codes, defaultCodes, loginUrl 
   const [span, setSpan] = useState({ frame: spanText(rules.flexFrame), core: spanText(rules.flexCore) });
   const [coreDays, setCoreDays] = useState(rules.flexCore?.days ?? [1, 2, 3, 4, 5]);
 
+  const [days, setDays] = useState(() => dayTexts(rules.defaultDayHours));
+
   /** What stands in the form, block by block, to compare with what was saved last. */
-  const now = { org: JSON.stringify(o), rules: JSON.stringify([r, hours, flex, span, coreDays]), theme: JSON.stringify(t), codes: JSON.stringify(c) };
+  const now = { org: JSON.stringify(o), rules: JSON.stringify([r, hours, flex, span, coreDays, days]), theme: JSON.stringify(t), codes: JSON.stringify(c) };
   const [stored, setStored] = useState(now);
   const open = (Object.keys(now) as Section[]).filter((k) => now[k] !== stored[k]);
   const unsaved = open.length > 0;
@@ -108,13 +112,19 @@ export function SettingsForm({ org, rules, theme, codes, defaultCodes, loginUrl 
       }
     }
     if (span.frame.start && span.core.start && (span.core.start < span.frame.start || (span.frame.end !== '00:00' && span.core.end > span.frame.end))) return refuse('Nicht gespeichert: Die Kernzeit muss im Gleitzeitrahmen liegen.');
+    const wrongDays = r.defaultByRoster ? null : dayHoursProblem('r-days', r.defaultWorkDays, next.normalWeeklyMinutes, days);
+    if (wrongDays) {
+      document.getElementById(wrongDays.field)?.focus();
+      return refuse(`Nicht gespeichert: ${wrongDays.text}`);
+    }
+    next.defaultDayHours = days && !r.defaultByRoster ? readDays(r.defaultWorkDays, days).hours : null;
     next.flexFrame = span.frame.start ? span.frame : null;
     next.flexCore = span.core.start ? { ...span.core, days: coreDays } : null;
     setR(next);
     const texts = { hours: hourTexts(next), flex: { flexCreditMinutes: limitText(next.flexCreditMinutes), flexDebtMinutes: limitText(next.flexDebtMinutes) } };
     setHours(texts.hours);
     setFlex(texts.flex);
-    return save('rules', { rules: next }, JSON.stringify([next, texts.hours, texts.flex, span, coreDays]));
+    return save('rules', { rules: next }, JSON.stringify([next, texts.hours, texts.flex, span, coreDays, days]));
   }
   const saveOrg = () => save('org', { name: o.name, legalName: o.legalName || null, address: o.address || null, uidNumber: o.uidNumber || null, contactEmail: o.contactEmail || null, payrollEmail: o.payrollEmail || null, timeZone: o.timeZone });
   const saveTheme = () => save('theme', { theme: t });
@@ -244,7 +254,7 @@ export function SettingsForm({ org, rules, theme, codes, defaultCodes, loginUrl 
           <Field label="Mindestpause (min)" htmlFor="r-bm" hint="AZG § 11: 30 min">
             <input id="r-bm" type="number" className="input" value={r.minBreakMinutes} onChange={(e) => setR({ ...r, minBreakMinutes: Number(e.target.value) })} />
           </Field>
-          <Field label="Standard-Arbeitstage">
+          <Field label="Standard-Arbeitstage" hint="Für neue Personen. Bei schon angelegten stehen die Tage unter „Stammdaten“.">
             <div className="flex gap-1 flex-wrap">
               {[1, 2, 3, 4, 5, 6, 7].map((d) => (
                 <button type="button" key={d} className={`btn btn-sm ${r.defaultWorkDays.includes(d) ? 'btn-secondary' : 'btn-ghost border border-line'}`} onClick={() => setR({ ...r, defaultWorkDays: r.defaultWorkDays.includes(d) ? r.defaultWorkDays.filter((x) => x !== d) : [...r.defaultWorkDays, d].sort() })}>
@@ -252,6 +262,7 @@ export function SettingsForm({ org, rules, theme, codes, defaultCodes, loginUrl 
                 </button>
               ))}
             </div>
+            {!r.defaultByRoster && <DayHoursFields id="r-days" workDays={r.defaultWorkDays} weeklyMinutes={parseHours(hours.normalWeeklyMinutes)} value={days} onChange={setDays} />}
             <label className="flex items-start gap-2 text-sm mt-2">
               <input type="checkbox" className="mt-1" checked={r.defaultByRoster} onChange={(e) => setR({ ...r, defaultByRoster: e.target.checked })} />
               <span>Wechselnde Tage: Bei neuen Personen kommt die Soll-Zeit aus dem Dienstplan.</span>

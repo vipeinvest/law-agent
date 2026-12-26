@@ -57,7 +57,7 @@ const of = async (user: string, month: number) => (await evaluateUserMonth(b.db,
 const post = (body: object) => b.call(api.POST, { body });
 const decide = (mode: string, more: object = {}, userId = max, month = 9) => post({ action: 'decide', userId, year: 2026, month, mode, ...more });
 const book = (kind: string, minutes: number, reason = '', month = 9, more: object = {}) => post({ action: 'book', userId: max, year: 2026, month, kind, minutes, reason, ...more });
-const period = (action: string, month: number, more: object = {}, userId = max) => b.call(periods.POST, { body: { action, userId, year: 2026, month, ...more } });
+const period = (action: string, month: number, more: object = {}, userId = max) => b.call(periods.POST, { body: { action, gapsSeen: true, userId, year: 2026, month, ...more } });
 const csv = async (month: number) =>
   (await (await b.call(payroll.GET, { method: 'GET', url: `/x?year=2026&month=${month}&format=csv` })).res.text())
     .replace('\uFEFF', '')
@@ -218,7 +218,7 @@ describe('changes by hand', () => {
     await work(early, 11, '16:30', 20); // a day is missing
     vi.useFakeTimers({ now: new Date('2026-11-30T20:00:00Z'), toFake: ['Date'] });
     try {
-      for (const x of [9, 10, 11]) expect((await b.call(periods.POST, { body: { action: 'approve', userId: early, year: 2026, month: x } })).status).toBe(200);
+      for (const x of [9, 10, 11]) expect((await b.call(periods.POST, { body: { action: 'approve', gapsSeen: true, userId: early, year: 2026, month: x } })).status).toBe(200);
       expect((await b.call(periods.POST, { body: { action: 'reopen', userId: early, year: 2026, month: 9, reason: 'x' } })).status).toBe(200);
       const pay = (minutes: number) => post({ action: 'book', userId: early, year: 2026, month: 9, kind: 'payout', minutes, reason: 'x' });
       expect((await of(early, 11)).balanceEndMinutes).toBe(25 * 60);

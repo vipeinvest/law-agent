@@ -371,10 +371,10 @@ test('approved month: figures stay after a contract change, late sick note is re
   expect(await target()).toBe(targetBefore);
 
   // the following month is closed too, so the dialog has to say what happens to it
-  const next = await page.request.post('/api/periods', { data: { action: 'approve', userId: id, year: PY, month: PM } });
+  const next = await page.request.post('/api/periods', { data: { action: 'approve', gapsSeen: true, userId: id, year: PY, month: PM } });
   expect([200, 409]).toContain(next.status());
   await target();
-  await page.getByRole('button', { name: 'Öffnen', exact: true }).click();
+  await page.getByRole('button', { name: 'Wieder öffnen', exact: true }).click();
   const dialog = page.getByRole('dialog');
   await expect(dialog).toContainText('Korrektur Vormonate');
   // … and that the contract is another one now

@@ -5,7 +5,8 @@ import { ApiError } from './api';
 import type { AuditActor } from './audit';
 import type { Session } from './auth';
 import { placeSchema } from '@/domain/places';
-import { MAX_ACTION_AGE_HOURS } from './clock';
+import { breaksFrom, breakSum } from '@/domain/breaks';
+import { breaksLater, MAX_ACTION_AGE_HOURS, switchMoment } from './clock';
 import { withUserLock } from './locks';
 import { placeFor, startPlace } from './places';
 import { getTimer } from './repo';
@@ -14,7 +15,7 @@ import { trialOver } from './trial';
 import { breakTimer, clampAt, discardTimer, startTimer, stopTimer, timerState, updateTimer, type TimerState } from './timer';
 
 export const timerActionSchema = z.object({
-  action: z.enum(['start', 'stop', 'break_start', 'break_end', 'update', 'discard']),
+  action: z.enum(['start', 'stop', 'break_start', 'break_end', 'update', 'switch', 'discard']),
   at: z.string().datetime().optional(),
   type: z.enum(['work', 'travel', 'oncall']).optional(),
   location: placeSchema.optional(),
@@ -42,7 +43,7 @@ export interface TimerActionResult extends TimerState {
 
 /** After the trial no new clock starts; one that was started before its end, for example offline, still counts. */
 export function assertStartAllowed(org: OrgRow, b: Pick<TimerActionBody, 'action' | 'at'>): void {
-  if (b.action === 'start' && org.trial_ends_at && clampAt(b.at) >= new Date(org.trial_ends_at).toISOString()) throw trialOver();
+  if ((b.action === 'start' || b.action === 'switch') && org.trial_ends_at && clampAt(b.at) >= new Date(org.trial_ends_at).toISOString()) throw trialOver();
 }
 
 export async function runTimerAction(db: Db, s: Session, actor: AuditActor, b: TimerActionBody): Promise<TimerActionResult> {
@@ -80,6 +81,22 @@ async function apply(db: DbClient, s: Session, actor: AuditActor, b: TimerAction
       return breakTimer(db, s, actor, 'end', b.at);
     case 'update':
       return updateTimer(db, s, actor, { location: b.location && placeFor(s.org, b.location, (await getTimer(db, s.user.id))?.location), projectId: b.projectId, note: b.note, type: b.type });
+    case 'switch': {
+      const t = await getTimer(db, s.user.id);
+      if (!t) throw new ApiError(409, 'Keine laufende Zeiterfassung.');
+      const next = { type: b.type ?? t.type, location: b.location ? placeFor(s.org, b.location, t.location) : t.location, projectId: b.projectId === undefined ? t.project_id : b.projectId };
+      const startedAt = new Date(t.started_at).toISOString();
+      if (new Date(clampAt(b.at)).getTime() < new Date(startedAt).getTime() - 60_000) throw new ApiError(409, 'Die Uhrzeit auf diesem Gerät geht nach. Bitte stell sie richtig und versuch es noch einmal.');
+      const at = switchMoment(startedAt, clampAt(b.at));
+      if (!at) return updateTimer(db, s, actor, { ...next, note: b.note });
+      // a change that arrives late: breaks clocked after it on another device belong to the new clock; one that was going on ends with the change
+      const later = breakSum(t.breaks) === t.break_minutes ? breaksFrom(t.breaks, at) : [];
+      const onBreak = t.break_started_at && breaksLater(t.break_started_at, at) ? t.break_started_at : null;
+      const stopped = await stopTimer(db, s, actor, at);
+      await startTimer(db, s, actor, { ...next, note: b.note ?? null, at });
+      if (later.length || onBreak) await db.query(`update zt_timers set breaks = $2::jsonb, break_minutes = $3, break_started_at = $4 where user_id = $1`, [s.user.id, JSON.stringify(later), breakSum(later), onBreak]);
+      return { ...timerState(await getTimer(db, s.user.id)), stopped };
+    }
     case 'discard':
       await discardTimer(db, s, actor);
       return timerState(null);

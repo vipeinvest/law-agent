@@ -1,3 +1,4 @@
+import { describeDayHours } from './day-hours';
 import { addDays, formatMinutes } from './time';
 import type { ContractTerms, Employment, ISODate } from './types';
 
@@ -29,8 +30,12 @@ export function currentSince(emp: Pick<Employment, 'earlier'>): ISODate | null {
   return last ? addDays(last.until, 1) : null;
 }
 
-const key = (t: ContractTerms) => JSON.stringify([t.weeklyMinutes, [...t.workDays].sort(), t.dailyPattern ?? {}, !!t.gleitzeit, !!t.allIn, t.targetMode ?? 'contract']);
+/** Hours of single days as far as they matter: a roster has its own, and days off need none. */
+const patternOf = (t: ContractTerms) => (t.targetMode === 'plan' ? [] : [...t.workDays].sort().map((d) => t.dailyPattern?.[d] ?? null));
+const key = (t: ContractTerms) => JSON.stringify([t.weeklyMinutes, [...t.workDays].sort(), patternOf(t), !!t.gleitzeit, !!t.allIn, t.targetMode ?? 'contract']);
 const sameVacation = (a: ContractTerms, b: ContractTerms) => a.vacationDaysPerYear === undefined || b.vacationDaysPerYear === undefined || a.vacationDaysPerYear === b.vacationDaysPerYear;
+/** The same hours on the same days. */
+export const sameDays = (a: ContractTerms, b: ContractTerms) => JSON.stringify([a.weeklyMinutes, [...a.workDays].sort(), a.targetMode ?? 'contract', patternOf(a)]) === JSON.stringify([b.weeklyMinutes, [...b.workDays].sort(), b.targetMode ?? 'contract', patternOf(b)]);
 /** The same working time; what else differs does not matter for the hours of a day. */
 export const sameWork = (a: ContractTerms, b: ContractTerms) => key(a) === key(b);
 export const sameContract = (a: ContractTerms, b: ContractTerms) => sameWork(a, b) && sameVacation(a, b);
@@ -67,7 +72,7 @@ export function describeDays(workDays: number[]): string {
   const run = days.length > 2 && days.every((d, i) => d === days[0] + i);
   return run ? `${DAYS[days[0] - 1]}–${DAYS[days[days.length - 1] - 1]}` : days.map((d) => DAYS[d - 1]).join(', ');
 }
-/** "38:30 h, Mo–Fr, Gleitzeit", with the vacation days when they differ from those of `other`. */
+/** "38:30 h, Mo–Fr, Gleitzeit" or "38:30 h, Mo–Do 8:30, Fr 4:30", with the vacation days when they differ from those of `other`. */
 export function describeContract(t: ContractTerms, other?: ContractTerms): string {
-  return [`${formatMinutes(t.weeklyMinutes)} h`, describeDays(t.workDays), t.gleitzeit && 'Gleitzeit', t.allIn && 'All-in', t.targetMode === 'plan' && 'Soll aus Dienstplan', other && !sameVacation(t, other) && `${String(t.vacationDaysPerYear).replace('.', ',')} Urlaubstage`].filter(Boolean).join(', ');
+  return [`${formatMinutes(t.weeklyMinutes)} h`, t.dailyPattern && t.targetMode !== 'plan' ? describeDayHours(t.workDays, t.dailyPattern) : describeDays(t.workDays), t.gleitzeit && 'Gleitzeit', t.allIn && 'All-in', t.targetMode === 'plan' && 'Soll aus Dienstplan', other && !sameVacation(t, other) && `${String(t.vacationDaysPerYear).replace('.', ',')} Urlaubstage`].filter(Boolean).join(', ');
 }

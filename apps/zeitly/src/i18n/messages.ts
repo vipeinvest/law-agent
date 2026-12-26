@@ -43,6 +43,7 @@ export const MESSAGES: string[] = [
   // clock
   'Es läuft bereits eine Zeiterfassung.',
   'Keine laufende Zeiterfassung.',
+  'Die Uhrzeit auf diesem Gerät geht nach. Bitte stell sie richtig und versuch es noch einmal.',
   'Pause läuft bereits.',
   'Keine Pause aktiv.',
   'Ende liegt vor dem Beginn.',

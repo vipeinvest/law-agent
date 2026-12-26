@@ -183,7 +183,7 @@ const CALLS: Call[] = [
   { name: 'take over a correction', route: 'corrections/[id]', method: 'PATCH', params: (u) => ({ id: correctionOf[u] ?? other.correction }), body: () => ({ decision: 'apply' }) },
   { name: 'turn down a correction', route: 'corrections/[id]', method: 'PATCH', params: (u) => ({ id: correctionOf[u] ?? other.correction }), body: () => ({ decision: 'reject', reason: 'nein' }) },
   { name: 'submit a month', route: 'periods', method: 'POST', body: (u) => ({ action: 'submit', year: 2026, month: 11, userId: u, note: 'Test' }) },
-  { name: 'approve a month', route: 'periods', method: 'POST', body: (u) => ({ action: 'approve', year: 2026, month: 11, userId: u }) },
+  { name: 'approve a month', route: 'periods', method: 'POST', body: (u) => ({ action: 'approve', gapsSeen: true, year: 2026, month: 11, userId: u }) },
   { name: 'remind of open days', route: 'periods', method: 'POST', body: (u) => ({ action: 'remind', year: 2026, month: 11, userId: u }) },
   { name: 'end a clock', route: 'admin/timer', method: 'POST', body: (u) => ({ action: 'stop', userId: u, startedAt: '2026-11-10T08:00:00.000Z', endedAt: '2026-11-10T16:00:00.000Z', reason: 'vergessen' }) },
   { name: 'give a PIN', route: 'pins', method: 'POST', body: (u) => ({ userIds: [u] }) },

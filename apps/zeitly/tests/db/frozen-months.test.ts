@@ -46,7 +46,7 @@ const workdays = (from: string, to: string, skip: string[] = []) => {
 const period = (body: Record<string, unknown>) => b.call(periods.POST, { body });
 async function approve(userId: string, year: number, month: number, by = owner) {
   await b.as(by);
-  const r = await period({ action: 'approve', year, month, userId });
+  const r = await period({ action: 'approve', gapsSeen: true, year, month, userId });
   expect(r.status, JSON.stringify(r.body)).toBe(200);
   return r.body.period;
 }
@@ -143,7 +143,7 @@ describe('an approved month keeps its figures', () => {
     await approve(u, 2026, 10);
     await b.db.query(`update zt_users set employment = employment || '{"weeklyMinutes":1800}' where id = $1`, [u]);
     await b.as(manager);
-    const again = await period({ action: 'approve', year: 2026, month: 10, userId: u });
+    const again = await period({ action: 'approve', gapsSeen: true, year: 2026, month: 10, userId: u });
     expect(again.status).toBe(409);
     expect(again.body.error).toContain('bereits freigegeben');
     expect((await evaluateUserMonth(b.db, await b.org(), await b.user(u), 2026, 10)).summary.targetMinutes).toBe(176 * 60);

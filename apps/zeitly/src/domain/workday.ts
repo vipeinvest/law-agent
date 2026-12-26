@@ -159,4 +159,4 @@ export function balanceOf(d: { workedMinutes: number; creditMinutes: number; tar
 }
 
 /** The account as of yesterday evening: overtime of the running month is settled with its end, not day by day. */
-export const balanceToDate = (s: PeriodSummary, today: ISODate): number => s.balanceStartMinutes + bookedMinutes(s) + s.days.reduce((sum, d) => sum + (d.date < today ? balanceOf(d) : 0), 0);
+export const balanceToDate = (s: PeriodSummary, today: ISODate): number => s.balanceStartMinutes + bookedMinutes(s) + (s.rosterOverToDate ?? s.rosterOverMinutes ?? 0) + s.days.reduce((sum, d) => sum + (d.date < today ? balanceOf(d) : 0), 0);

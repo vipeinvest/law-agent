@@ -31,7 +31,7 @@ afterAll(async () => {
 const period = (body: Record<string, unknown>) => b.call(periods.POST, { body });
 async function approve(userId: string, year: number, month: number) {
   await b.as(admin);
-  const r = await period({ action: 'approve', year, month, userId });
+  const r = await period({ action: 'approve', gapsSeen: true, year, month, userId });
   expect(r.status, JSON.stringify(r.body)).toBe(200);
 }
 async function clock(userId: string, startedAt: string) {
@@ -56,7 +56,7 @@ describe('running clock', () => {
     }
     // a clock that started later does not concern the month
     await b.db.query(`update zt_timers set started_at = '2026-11-02T08:00:00Z' where user_id = $1`, [u]);
-    expect((await period({ action: 'approve', year: 2026, month: 10, userId: u })).status).toBe(200);
+    expect((await period({ action: 'approve', gapsSeen: true, year: 2026, month: 10, userId: u })).status).toBe(200);
   });
 
   it('stopping into an approved month books nothing and keeps the clock', async () => {
@@ -100,13 +100,13 @@ describe('open absence requests', () => {
     const u = await b.addUser('employee', 'Paula Antrag', { startDate: '2026-10-01' }, manager);
     const id = await request(u, '2026-11-30', '2026-12-04');
     await b.as(manager);
-    const r = await period({ action: 'approve', year: 2026, month: 11, userId: u });
+    const r = await period({ action: 'approve', gapsSeen: true, year: 2026, month: 11, userId: u });
     expect(r.status).toBe(409);
     expect(r.body.error).toContain('30.11.2026');
     expect(r.body.error).toContain('4.12.2026');
-    expect((await period({ action: 'approve', year: 2026, month: 10, userId: u })).status).toBe(200); // not touched by the request
+    expect((await period({ action: 'approve', gapsSeen: true, year: 2026, month: 10, userId: u })).status).toBe(200); // not touched by the request
     expect((await decide(id, 'approved')).status).toBe(200);
-    expect((await period({ action: 'approve', year: 2026, month: 11, userId: u })).status).toBe(200);
+    expect((await period({ action: 'approve', gapsSeen: true, year: 2026, month: 11, userId: u })).status).toBe(200);
   });
 
   it('can be rejected and withdrawn although the month is closed, but not approved', async () => {

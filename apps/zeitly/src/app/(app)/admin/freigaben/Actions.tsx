@@ -1,9 +1,10 @@
 'use client';
 import { useState } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Field, Spinner } from '@/components/ui';
 import { Sheet } from '@/components/Sheet';
-import { fmtChange, fmtMonth, fmtRange } from '@/lib/format';
+import { fmtChange, fmtDate, fmtMonth, fmtRange } from '@/lib/format';
 import type { CorrectionResult } from '@/lib/corrections';
 import type { ReopenPreview } from '@/lib/periods';
 import type { SnapshotDifference } from '@/lib/snapshot';
@@ -13,13 +14,20 @@ export function PeriodActions({ userId, year, month, canReopen, status }: { user
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [preview, setPreview] = useState<ReopenPreview | null>(null);
+  /** days without times that nobody has explained, to be seen before the month is approved */
+  const [gaps, setGaps] = useState<string[] | null>(null);
   async function post(body: Record<string, unknown>) {
     setBusy(true);
     setErr(null);
-    const res = await fetch('/api/periods', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ userId, year, month, ...body }) });
+    const res = await fetch('/api/periods', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ userId, year, month, ...body }) }).catch(() => null);
     setBusy(false);
-    if (!res.ok) return setErr((await res.json().catch(() => ({}))).error || 'Fehler');
+    if (!res?.ok) {
+      const data = await res?.json().catch(() => null);
+      if (Array.isArray(data?.details?.missing)) return setGaps(data.details.missing);
+      return setErr(data?.error || (res ? 'Fehler' : 'Keine Verbindung. Bitte nochmals versuchen.'));
+    }
     setPreview(null);
+    setGaps(null);
     router.refresh();
   }
   async function askReopen() {
@@ -40,52 +48,86 @@ export function PeriodActions({ userId, year, month, canReopen, status }: { user
       )}
       {canReopen && status !== 'open' && status !== 'reopened' && (
         <button className="btn-ghost btn-sm text-muted" disabled={busy} onClick={askReopen} data-testid="reopen-period">
-          Öffnen
+          Wieder öffnen
         </button>
       )}
-      {err && !preview && <span className="text-xs text-red-700">{err}</span>}
+      {err && !preview && !gaps && <span className="text-xs text-red-700">{err}</span>}
+      {gaps && (
+        <Sheet title={`${fmtMonth(year, month)} trotzdem freigeben?`} onClose={() => setGaps(null)}>
+          <div className="space-y-3 text-sm text-left" data-testid="approve-gaps">
+            <p>
+              An {gaps.length === 1 ? 'diesem Tag' : `diesen ${gaps.length} Tagen`} fehlen Zeiten oder eine Abwesenheit: <strong>{gaps.map((d) => fmtDate(d, { weekday: true, year: false })).join(' · ')}</strong>
+            </p>
+            <p className="text-muted">Nach der Freigabe zählen sie als nicht gearbeitet und fehlen am Zeitkonto. In der E-Mail an die Lohnverrechnung stehen sie dabei.</p>
+            {err && <p className="text-red-700">{err}</p>}
+            <div className="flex flex-wrap gap-2">
+              <button className="btn-primary flex-1" disabled={busy} onClick={() => post({ action: 'approve', gapsSeen: true })}>
+                {busy ? <Spinner /> : 'Trotzdem freigeben'}
+              </button>
+              <Link className="btn-secondary" href={`/admin/mitarbeiter/${userId}?m=${gaps[0].slice(0, 7)}#${gaps[0]}`} onClick={() => setGaps(null)}>
+                Zeiten nachtragen
+              </Link>
+            </div>
+          </div>
+        </Sheet>
+      )}
       {preview && <ReopenDialog title={fmtMonth(year, month)} preview={preview} busy={busy} error={err} onClose={() => setPreview(null)} onConfirm={(choice) => post({ action: 'reopen', ...choice })} />}
     </div>
   );
 }
 
-/** One decision for all submitted months in which nothing stands out. */
-export function ApproveClean({ items }: { items: Array<{ userId: string; year: number; month: number; name: string }> }) {
+/** Months approved with one request. */
+const PORTION = 50;
+
+/** One decision for all months in which nothing stands out. */
+export function ApproveClean({ items, which = 'submitted' }: { /** open: nobody has handed them in */ which?: 'submitted' | 'open'; items: Array<{ userId: string; year: number; month: number; name: string; /** worked */ hours: string }> }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
+  const [done, setDone] = useState(0);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string[]>([]);
   async function run() {
     setBusy(true);
-    const res = await fetch('/api/periods', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'approve_clean', items: items.map(({ userId, year, month }) => ({ userId, year, month })) }) }).catch(() => null);
-    const data = await res?.json().catch(() => null);
+    const problems: string[] = [];
+    // in portions, so that big companies see how far it is; earlier months first, later ones start with their balance
+    const all = [...items].sort((a, b) => a.year * 12 + a.month - (b.year * 12 + b.month));
+    for (let i = 0; i < all.length; i += PORTION) {
+      setDone(i);
+      const res = await fetch('/api/periods', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'approve_clean', which, items: all.slice(i, i + PORTION).map(({ userId, year, month }) => ({ userId, year, month })) }) }).catch(() => null);
+      const data = await res?.json().catch(() => null);
+      if (!res?.ok || !data) {
+        problems.push(`${i ? `${i} Monate sind bearbeitet, der Rest nicht. ` : ''}${data?.error || 'Keine Verbindung. Bitte nochmals versuchen.'}`);
+        break;
+      }
+      problems.push(...data.results.filter((r: { error?: string }) => r.error).map((r: { userId: string; error: string }) => `${items.find((x) => x.userId === r.userId)?.name}: ${r.error}`));
+    }
     setBusy(false);
-    if (!res?.ok || !data) return setFailed([data?.error || 'Keine Verbindung. Bitte nochmals versuchen.']);
-    setFailed(data.results.filter((r: { error?: string }) => r.error).map((r: { userId: string; error: string }) => `${items.find((i) => i.userId === r.userId)?.name}: ${r.error}`));
+    setDone(0);
+    setFailed(problems);
     setOpen(false);
     router.refresh();
   }
   return (
     <div className="text-sm">
       {!open ? (
-        <button className="btn-primary btn-sm" onClick={() => setOpen(true)} data-testid="approve-clean">
+        <button className="btn-primary btn-sm" onClick={() => setOpen(true)} data-testid={which === 'open' ? 'approve-open' : 'approve-clean'}>
           {items.length} ohne Auffälligkeiten freigeben
         </button>
       ) : (
         <div className="fixed inset-0 z-40 flex items-end sm:items-center justify-center bg-black/40 p-0 sm:p-4" role="dialog" aria-modal="true" aria-label="Monate freigeben">
           <div className="card w-full sm:max-w-md p-5 rounded-b-none sm:rounded-b-[var(--radius)] max-h-[92dvh] overflow-auto space-y-3">
             <h2 className="font-semibold text-lg">{items.length} Monate freigeben</h2>
-            <p className="text-muted">Selbst eingereicht, keine Verstöße oder Hinweise, keine fehlenden Tage, keine Anmerkung.</p>
+            <p className="text-muted">{which === 'open' ? 'Keine Verstöße oder Hinweise, keine fehlenden Tage, keine offenen Anträge. Diese Monate hat noch niemand bestätigt. Das steht so im Nachweis, bis die Person nach der Freigabe gegenzeichnet.' : 'Selbst eingereicht, keine Verstöße oder Hinweise, keine fehlenden Tage, keine Anmerkung.'}</p>
             <ul className="space-y-0.5">
               {items.map((i) => (
                 <li key={`${i.userId}-${i.year}-${i.month}`}>
-                  {i.name} · {fmtMonth(i.year, i.month)}
+                  {i.name} · {fmtMonth(i.year, i.month)} <span className="text-muted tabular-nums">· {i.hours}</span>
                 </li>
               ))}
             </ul>
             <div className="flex gap-2 pt-1">
               <button className="btn-primary flex-1" onClick={run} disabled={busy}>
-                {busy ? <Spinner /> : 'Jetzt freigeben'}
+                {busy ? <Spinner /> : 'Jetzt freigeben'} {busy && items.length > PORTION && `${done} von ${items.length}`}
               </button>
               <button className="btn-ghost" onClick={() => setOpen(false)} disabled={busy}>
                 Abbrechen

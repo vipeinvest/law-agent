@@ -22,6 +22,9 @@ export function breaksFit(breaks: Break[], startAt: ISOInstant | null, endAt: IS
 /** What is left of the breaks when the clock ended at `end`; those without a full minute do not count. */
 export const breaksUntil = (breaks: Break[], end: ISOInstant): Break[] => breaks.filter((b) => b.start < end).map((b) => (b.end > end ? { ...b, end } : b)).filter((b) => minutesBetween(b.start, b.end) > 0);
 
+/** What is left of the breaks for a clock that goes on from this full minute. */
+export const breaksFrom = (breaks: Break[], from: ISOInstant): Break[] => breaks.filter((b) => b.end > from).map((b) => (b.start < from ? { ...b, start: from } : b));
+
 export const breakTimes = (breaks: Break[] | null | undefined, timeZone: string): BreakTimes[] | null => (breaks?.length ? breaks.map((b) => ({ start: toLocalTime(b.start, timeZone), end: toLocalTime(b.end, timeZone) })) : null);
 
 /** The breaks of a booking from the times on the wall, or what is wrong with them. After midnight they belong to the next day. */

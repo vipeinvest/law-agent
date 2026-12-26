@@ -43,8 +43,8 @@ async function contract(u: string, patch: Record<string, unknown>) {
 /** October (Soll 176:00, one holiday) and November approved with 40 h; since then the contract has 30 h. */
 async function person(name: string) {
   const u = await b.addUser('employee', name, { startDate: '2026-10-01' });
-  await post({ action: 'approve', userId: u, month: 10 });
-  await post({ action: 'approve', userId: u, month: 11 });
+  await post({ action: 'approve', gapsSeen: true, userId: u, month: 10 });
+  await post({ action: 'approve', gapsSeen: true, userId: u, month: 11 });
   return u;
 }
 
@@ -66,7 +66,7 @@ describe('reopening an approved month after a contract change', () => {
     await b.as(u);
     expect((await b.call(periods.POST, { body: { action: 'submit', year: 2026, month: 10, note: 'Nur ein Teil gebucht' } })).status).toBe(200);
     expect(await figures(u, 10)).toEqual(oct);
-    await post({ action: 'approve', userId: u, month: 10 });
+    await post({ action: 'approve', gapsSeen: true, userId: u, month: 10 });
     expect(await figures(u, 10)).toEqual(oct);
     expect((await read(u, 10)).keptTerms).toBe(false);
     expect(await figures(u, 12)).toMatchObject({ start: dec.start, correction: 0 });
@@ -74,7 +74,7 @@ describe('reopening an approved month after a contract change', () => {
     await post({ action: 'reopen', userId: u, month: 10, reason: 'Nachtrag' });
     await b.as(admin);
     expect((await b.call(entries.POST, { body: { userId: u, date: '2026-10-05', start: '08:00', end: '09:00', breakMinutes: 0 } })).status).toBe(201);
-    await post({ action: 'approve', userId: u, month: 10 });
+    await post({ action: 'approve', gapsSeen: true, userId: u, month: 10 });
     expect(await figures(u, 10)).toEqual({ ...oct, end: oct.end + H });
     expect(await figures(u, 12)).toMatchObject({ start: dec.start + H, correction: H });
   });
@@ -90,7 +90,7 @@ describe('reopening an approved month after a contract change', () => {
     await post({ action: 'reopen', userId: u, month: 10, reason: 'Vertrag war falsch', terms: 'today' });
     expect(await figures(u, 10)).toMatchObject({ target: 132 * H });
     expect((await read(u, 10)).keptTerms).toBe(false);
-    await post({ action: 'approve', userId: u, month: 10 });
+    await post({ action: 'approve', gapsSeen: true, userId: u, month: 10 });
     expect(await figures(u, 10)).toMatchObject({ target: 132 * H });
     const log = await b.db.query<{ after: { terms: string } }>(`select after from zt_audit_log where action = 'period.reopen' and after->>'user_id' = $1`, [u]);
     expect(log.rows.map((r) => r.after.terms)).toEqual(['today']);
@@ -114,7 +114,7 @@ describe('reopening an approved month after a contract change', () => {
     await b.db.query(`update zt_orgs set settings = settings || $2::jsonb where id = $1`, [b.orgId, JSON.stringify({ overtimeAccount: { from: '2026-01', overtime: 'pay', extra: 'pay', surcharge: 'pay', percent50: 50, percent100: 100 } })]);
     const u = await b.addUser('employee', 'Lena Allin', { startDate: '2026-10-01' });
     await b.entry(u, '2026-10-05', '08:00', '18:00');
-    await post({ action: 'approve', userId: u, month: 10 });
+    await post({ action: 'approve', gapsSeen: true, userId: u, month: 10 });
     expect((await read(u, 10)).summary.settlement).toMatchObject({ rule: 'pay', paid50: 2 * H, covered: 0 });
     await contract(u, { allIn: true });
     const { terms } = await ask(u, 10);
@@ -122,7 +122,7 @@ describe('reopening an approved month after a contract change', () => {
     // only which part of it has the higher surcharge
     const v = await b.addUser('employee', 'Lena Spät', { startDate: '2026-10-01' });
     await b.entry(v, '2026-10-05', '11:00', '21:30');
-    await post({ action: 'approve', userId: v, month: 10 });
+    await post({ action: 'approve', gapsSeen: true, userId: v, month: 10 });
     await b.db.query(`update zt_orgs set settings = settings || '{"nightStart":"20:00"}' where id = $1`, [b.orgId]);
     await b.as(admin);
     expect((await ask(v, 10)).terms.today).toMatchObject([{ field: 'paid_ot50', stored: 150, recalculated: 60 }, { field: 'paid_ot100', stored: 0, recalculated: 90 }]);
@@ -160,8 +160,8 @@ describe('a week across two closed months', () => {
     // 8 h each from Tuesday to Sunday: what goes beyond 40 h counts at the end of the week, in November
     await b.as(admin);
     for (const date of ['2026-10-27', '2026-10-28', '2026-10-29', '2026-10-30', '2026-10-31', '2026-11-01']) expect((await b.call(entries.POST, { body: { userId: u, date, start: '08:00', end: '16:30', breakMinutes: 30 } })).status).toBe(201);
-    await post({ action: 'approve', userId: u, month: 10 });
-    await post({ action: 'approve', userId: u, month: 11 });
+    await post({ action: 'approve', gapsSeen: true, userId: u, month: 10 });
+    await post({ action: 'approve', gapsSeen: true, userId: u, month: 11 });
     expect([(await read(u, 10)).summary.overtimeMinutes, (await read(u, 11)).summary.overtimeMinutes]).toEqual([0, 8 * H]);
     expect((await figures(u, 11)).start).toBe((await figures(u, 10)).end);
   });
@@ -175,7 +175,7 @@ describe('a week across two closed months', () => {
 
   it('leaves a next month alone that is open or only submitted, and opens neither when it may not', async () => {
     const u = await b.addUser('employee', 'Wanda Weiter', { startDate: '2026-10-01' });
-    await post({ action: 'approve', userId: u, month: 10 });
+    await post({ action: 'approve', gapsSeen: true, userId: u, month: 10 });
     await b.as(u);
     expect((await b.call(periods.POST, { body: { action: 'submit', year: 2026, month: 11, note: 'x' } })).status).toBe(200);
     await b.as(admin);
@@ -205,7 +205,7 @@ describe('a week across two closed months', () => {
     for (const terms of ['keep', 'today'] as const) {
       const u = await b.addUser('employee', `Wanda Feiertag ${terms}`, { startDate: '2026-10-01', weeklyMinutes: 1800, holidayRule: 'pay' });
       for (const day of [26, 27, 28, 29, 30]) await b.entry(u, `2026-10-${day}`, '08:00', '14:00');
-      for (const month of [10, 11]) await post({ action: 'approve', userId: u, month });
+      for (const month of [10, 11]) await post({ action: 'approve', gapsSeen: true, userId: u, month });
       const before = (await read(u, 11)).summary.mehrarbeitMinutes;
       await b.db.query(`update zt_users set employment = employment || '{"holidayRule":"time"}' where id = $1`, [u]);
       await b.as(admin);
@@ -236,15 +236,15 @@ describe('a week across two closed months', () => {
     await b.db.query(`update zt_orgs set settings = settings || '{"holidayPayFrom":"2026-01"}' where id = $1`, [b.orgId]);
     const u = await b.addUser('employee', 'Wanda Gleich', { startDate: '2026-10-01', weeklyMinutes: 1800, holidayRule: 'pay' });
     for (const day of [26, 27, 28, 29, 30]) await b.entry(u, `2026-10-${day}`, '08:00', '16:00');
-    await post({ action: 'approve', userId: u, month: 10 });
+    await post({ action: 'approve', gapsSeen: true, userId: u, month: 10 });
     await contract(u, { weeklyMinutes: 1200 });
-    await post({ action: 'approve', userId: u, month: 11 });
+    await post({ action: 'approve', gapsSeen: true, userId: u, month: 11 });
     const before = (await read(u, 11)).summary.mehrarbeitMinutes;
     await b.as(admin);
     expect((await ask(u, 10)).sharedWeek.terms.kept).toEqual([]);
     await post({ action: 'reopen', userId: u, month: 10, reason: 'x', withNext: true });
     expect((await read(u, 11)).summary.mehrarbeitMinutes).toBe(before);
-    for (const month of [10, 11]) await post({ action: 'approve', userId: u, month });
+    for (const month of [10, 11]) await post({ action: 'approve', gapsSeen: true, userId: u, month });
     expect((await read(u, 11)).summary.mehrarbeitMinutes).toBe(before);
     await b.db.query(`update zt_orgs set settings = settings - 'holidayPayFrom' where id = $1`, [b.orgId]);
   });
@@ -254,7 +254,7 @@ describe('a week across two closed months', () => {
     for (const terms of ['keep', 'today'] as const) {
       const u = await b.addUser('employee', `Wanda Halb ${terms}`, { startDate: '2026-10-01', weeklyMinutes: 1800, holidayRule: 'pay' });
       for (const day of [26, 27, 28, 29, 30]) await b.entry(u, `2026-10-${day}`, '08:00', '14:00');
-      for (const month of [10, 11]) await post({ action: 'approve', userId: u, month });
+      for (const month of [10, 11]) await post({ action: 'approve', gapsSeen: true, userId: u, month });
       await b.db.query(`update zt_periods set snapshot = null where user_id = $1 and month = 11`, [u]);
       await b.db.query(`update zt_users set employment = employment || '{"weeklyMinutes":1500,"holidayRule":"time"}' where id = $1`, [u]);
       await backfillSnapshots(b.db);
@@ -273,7 +273,7 @@ describe('a week across two closed months', () => {
     const u = await person('Wanda Reihe');
     await post({ action: 'reopen', userId: u, month: 10, reason: 'x', withNext: true });
     await b.as(admin);
-    const early = await b.call(periods.POST, { body: { action: 'approve', userId: u, year: 2026, month: 11 } });
+    const early = await b.call(periods.POST, { body: { action: 'approve', gapsSeen: true, userId: u, year: 2026, month: 11 } });
     expect([early.status, early.body.error]).toEqual([409, 'Bitte zuerst Oktober 2026 freigeben: Der Monat ist wieder geöffnet, und eine Woche reicht in beide Monate.']);
     const row = (month: number) => ({ p: { user_id: u, year: 2026, month } });
     expect(await withoutWaiting(b.db, b.orgId, [row(11)])).toEqual([]);
@@ -281,15 +281,15 @@ describe('a week across two closed months', () => {
     await b.as(u);
     expect((await b.call(periods.POST, { body: { action: 'submit', year: 2026, month: 10, note: 'Nur ein Teil gebucht' } })).status).toBe(200);
     await b.as(admin);
-    const again = await b.call(periods.POST, { body: { action: 'approve', userId: u, year: 2026, month: 11 } });
+    const again = await b.call(periods.POST, { body: { action: 'approve', gapsSeen: true, userId: u, year: 2026, month: 11 } });
     expect([again.status, again.body.error]).toEqual([409, 'Bitte zuerst Oktober 2026 freigeben: Der Monat ist eingereicht, und eine Woche reicht in beide Monate.']);
     expect(await withoutWaiting(b.db, b.orgId, [row(11)])).toEqual([]);
     expect(await withoutWaiting(b.db, b.orgId, [row(10), row(11), row(12)])).toHaveLength(3);
-    for (const month of [10, 11]) await post({ action: 'approve', userId: u, month });
+    for (const month of [10, 11]) await post({ action: 'approve', gapsSeen: true, userId: u, month });
     // February 2027 begins on a Monday: nothing is shared
     const v = await b.addUser('employee', 'Wanda Montag', { startDate: '2027-01-01' });
-    await post({ action: 'approve', userId: v, year: 2027, month: 1 });
+    await post({ action: 'approve', gapsSeen: true, userId: v, year: 2027, month: 1 });
     await post({ action: 'reopen', userId: v, year: 2027, month: 1, reason: 'x' });
-    await post({ action: 'approve', userId: v, year: 2027, month: 2 });
+    await post({ action: 'approve', gapsSeen: true, userId: v, year: 2027, month: 2 });
   });
 });

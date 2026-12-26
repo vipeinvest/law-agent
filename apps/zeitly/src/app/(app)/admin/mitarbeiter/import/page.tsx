@@ -20,7 +20,7 @@ export default async function StaffImportPage() {
           </Link>
         }
       />
-      <StaffImport weekly={fmtH(rules.normalWeeklyMinutes)} usual={{ byRoster: rules.defaultByRoster, workDays: usualDays(rules) }} />
+      <StaffImport weekly={fmtH(rules.normalWeeklyMinutes)} usual={{ byRoster: rules.defaultByRoster, workDays: usualDays(rules), weeklyMinutes: rules.normalWeeklyMinutes, dayHours: rules.defaultDayHours ?? null }} />
     </div>
   );
 }

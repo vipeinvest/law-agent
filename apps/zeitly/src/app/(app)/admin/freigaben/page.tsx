@@ -17,7 +17,7 @@ import { Badge, Card, EmptyState, PageHeader } from '@/components/ui';
 import { listDeputies, listGaps, listLeaders } from '@/lib/deputies';
 import { correctionNote, correctionText, listCorrections, touches } from '@/lib/correction-store';
 import { canApply } from '@/lib/corrections';
-import { missingOf, olderOpenMonths, openRequests, reviewReasons } from '@/lib/open-points';
+import { missingOf, olderOpenMonths, openReasons, openRequests, reviewReasons } from '@/lib/open-points';
 import { StandsIn } from '../StandsIn';
 import { RemindAll, RemindButton } from '../OpenPoints';
 import { Deputies } from './Deputies';
@@ -71,6 +71,8 @@ export default async function ApprovalsPage() {
   const notSubmitted = prev.employees.filter((e) => !isLockedStatus(e.period?.status) && monthDue(e));
   const toRemind = notSubmitted.map((e) => e.user).filter((u) => u.active && u.email && u.id !== s.user.id).map((u) => ({ id: u.id, name: u.name }));
   const clean = await withoutWaiting(db, s.org.id, submitted.filter((x) => !x.reasons.length && x.p.user_id !== s.user.id && !corrections.some(({ c }) => c.user_id === x.p.user_id && touches(c, x.e.summary.from, x.e.summary.to)) && !requests.some((r) => r.user_id === x.p.user_id && r.date_from <= x.e.summary.to && r.date_to >= x.e.summary.from)));
+  // nobody handed these in, e.g. people without a login: approved together, they still can be countersigned later
+  const cleanOpen = await withoutWaiting(db, s.org.id, notSubmitted.filter((e) => e.user.id !== s.user.id && !openReasons(e, missingOf(e, [])).length && !waitingRequests.some((r) => r.user_id === e.user.id) && !corrections.some(({ c }) => c.user_id === e.user.id && touches(c, e.summary.from, e.summary.to))).map((e) => ({ e, p: { user_id: e.user.id, year: py, month: pm } })));
   const olderOpen = await olderOpenMonths(db, s, users, py, pm);
   const recent = await db.query<PeriodRow & { name: string; unconfirmed: boolean }>(`select ${periodCols('p')}, u.name, ${unconfirmed('p')} as unconfirmed from zt_periods p join zt_users u on u.id = p.user_id where p.org_id = $1 and p.status in ('approved','exported') and p.user_id = any($2::uuid[]) order by p.approved_at desc nulls last limit 12`, [s.org.id, userIds]);
   const isAdmin = hasRole(s.user, 'admin');
@@ -81,7 +83,7 @@ export default async function ApprovalsPage() {
     <div>
       <PageHeader title="Freigaben" subtitle="Monatsabschlüsse, Abwesenheiten und Korrekturen" />
       <StandsIn s={s} />
-      <Card title={`Eingereichte Monate (${submitted.length})`} className="mb-4" action={clean.length > 1 ? <ApproveClean items={clean.map(({ p, e }) => ({ userId: p.user_id, year: p.year, month: p.month, name: e.user.name }))} /> : undefined}>
+      <Card title={`Eingereichte Monate (${submitted.length})`} className="mb-4" action={clean.length > 1 ? <ApproveClean items={clean.map(({ p, e }) => ({ userId: p.user_id, year: p.year, month: p.month, name: e.user.name, hours: fmtH(e.summary.workedMinutes) }))} /> : undefined}>
         {submitted.length === 0 ? (
           <p className="text-sm text-muted">Nichts zu prüfen.</p>
         ) : (
@@ -189,7 +191,7 @@ export default async function ApprovalsPage() {
         </Card>
       )}
 
-      <Card title={`Noch nicht eingereicht: ${fmtMonth(py, pm)} (${notSubmitted.length})`} className="mb-4">
+      <Card title={`Noch nicht eingereicht: ${fmtMonth(py, pm)} (${notSubmitted.length})`} className="mb-4" action={cleanOpen.length > 1 ? <ApproveClean which="open" items={cleanOpen.map(({ p, e }) => ({ userId: p.user_id, year: p.year, month: p.month, name: e.user.name, hours: fmtH(e.summary.workedMinutes) }))} /> : undefined}>
         {notSubmitted.length === 0 ? (
           <p className="text-sm text-emerald-700">Alle Monate liegen vor.</p>
         ) : (
@@ -202,15 +204,17 @@ export default async function ApprovalsPage() {
               <li key={e.user.id} className="py-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
                 <div>
                   <span className="font-medium">{e.user.name}</span>
+                  {e.period?.status === 'reopened' && <Badge tone="amber" className="ml-1">wieder geöffnet</Badge>}
                   <span className="text-muted">
                     {' '}
                     · Ist {fmtH(e.summary.workedMinutes)} · {e.summary.errorCount ? `${e.summary.errorCount} ${e.summary.errorCount === 1 ? 'Verstoß' : 'Verstöße'}` : 'keine Verstöße'}
+                    {e.summary.warnCount > 0 && ` · ${e.summary.warnCount} ${e.summary.warnCount === 1 ? 'Hinweis' : 'Hinweise'}`}
                     {missing > 0 && ` · ${missing} ${missing === 1 ? 'Tag' : 'Tage'} ohne Zeiten`}
                   </span>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   <Link className="btn-ghost btn-sm" href={`/admin/mitarbeiter/${e.user.id}?m=${py}-${String(pm).padStart(2, '0')}`}>
-                    Öffnen
+                    Prüfen
                   </Link>
                   {e.user.active && e.user.id !== s.user.id && <RemindButton userId={e.user.id} year={py} month={pm} />}
                   <PeriodActions userId={e.user.id} year={py} month={pm} canReopen={false} status="open" />

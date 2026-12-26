@@ -26,7 +26,7 @@ describe('months approved before snapshots existed', () => {
   const read = async (u: string, m: number) => evaluateUserMonth(b.db, await b.org(), await b.user(u), 2026, m);
   async function approve(u: string, m: number) {
     await b.as(admin);
-    expect((await b.call(periods.POST, { body: { action: 'approve', userId: u, year: 2026, month: m } })).status).toBe(200);
+    expect((await b.call(periods.POST, { body: { action: 'approve', gapsSeen: true, userId: u, year: 2026, month: m } })).status).toBe(200);
   }
   /** Turns the row into what the earlier version stored. */
   const asBefore = (u: string, summary?: string) => b.db.query(`update zt_periods set snapshot = null, summary = coalesce($2::jsonb, summary - 'oncallMinutes' - 'oncallDays') where user_id = $1`, [u, summary ?? null]);

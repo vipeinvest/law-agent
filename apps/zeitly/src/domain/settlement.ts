@@ -141,9 +141,9 @@ export const paysHoliday = (rules: { holidayPayFrom?: string | null }, own: 'pay
 export const agreedDay = (target: number, workDays: number): number => Math.min(target, workDays <= 4 ? 600 : 540);
 
 /** What was settled and booked, to tell whether it changed since somebody confirmed the month. */
-export const accountKey = (s: Pick<PeriodSummary, 'settlement' | 'bookings' | 'holidayPaidMinutes'>): string => {
+export const accountKey = (s: Pick<PeriodSummary, 'settlement' | 'bookings' | 'holidayPaidMinutes' | 'rosterOverMinutes'>): string => {
   const x = s.settlement;
-  return JSON.stringify([x ? [x.paid50, x.paid100, x.paidExtra, x.kept50, x.kept100, x.keptExtra, x.bonus, x.bonusPaid, x.covered] : null, (s.bookings ?? []).map((b) => [b.kind, b.minutes]), ...(s.holidayPaidMinutes ? [s.holidayPaidMinutes] : [])]);
+  return JSON.stringify([x ? [x.paid50, x.paid100, x.paidExtra, x.kept50, x.kept100, x.keptExtra, x.bonus, x.bonusPaid, x.covered] : null, (s.bookings ?? []).map((b) => [b.kind, b.minutes]), ...(s.holidayPaidMinutes ? [s.holidayPaidMinutes] : []), ...(s.rosterOverMinutes ? [{ over: s.rosterOverMinutes }] : [])]);
 };
 
 export const bookedMinutes = (s: Pick<PeriodSummary, 'bookings'>): number => (s.bookings ?? []).reduce((n, b) => n + b.minutes, 0);

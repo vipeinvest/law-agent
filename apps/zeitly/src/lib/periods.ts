@@ -11,7 +11,7 @@ import { payable } from './export/wages';
 import { keepReported } from './payroll-report';
 import { compactSummary, snapshotDifferences, termsOf, type PeriodTerms, type SnapshotDifference } from './snapshot';
 import { appliedCorrections, listCorrections } from './correction-store';
-import { missingOf, openRequests, reviewReasons } from './open-points';
+import { missingOf, openReasons, openRequests, reviewReasons } from './open-points';
 import { listPendingShifts } from './repo-v2';
 import { assertCanManage } from './team';
 import type { Employment, PeriodSummary } from '@/domain/types';
@@ -113,7 +113,7 @@ export async function submitPeriod(db: DbClient, s: Session, actor: AuditActor, 
 }
 
 /** Closes the month: figures, contract, rules and names are stored with the approval and used from then on. */
-export async function approvePeriod(db: DbClient, s: Session, actor: AuditActor, userId: string, year: number, month: number, opts: { onlyClean?: boolean; /** part of taking over a correction: what the employee has to know about the confirmation from before */ correction?: { changed: boolean; recalculated: boolean } } = {}): Promise<PeriodRow> {
+export async function approvePeriod(db: DbClient, s: Session, actor: AuditActor, userId: string, year: number, month: number, opts: { /** only when nothing stands out, among months that were handed in or among those that were not */ onlyClean?: 'submitted' | 'open'; /** stop and name the days without times, for somebody who has not seen them */ askGaps?: boolean; /** part of taking over a correction: what the employee has to know about the confirmation from before */ correction?: { changed: boolean; recalculated: boolean } } = {}): Promise<PeriodRow> {
   if (!hasRole(s.user, 'manager')) throw new ApiError(403, 'Keine Berechtigung.');
   const user = await assertCanManage(db, s, userId);
   if (user.id === s.user.id && !hasRole(s.user, 'admin')) throw new ApiError(403, 'Eigene Monate können nur von Admins freigegeben werden.');
@@ -136,10 +136,15 @@ export async function approvePeriod(db: DbClient, s: Session, actor: AuditActor,
     }
     const { summary } = evaluated;
     assertComplete(summary);
+    const missing = missingOf(evaluated, []);
     if (opts.onlyClean) {
-      if (existing?.status !== 'submitted') throw new ApiError(409, 'Der Monat ist nicht mehr eingereicht.');
-      const reasons = reviewReasons(evaluated, missingOf(evaluated, []));
+      const submitted = existing?.status === 'submitted';
+      if (submitted !== (opts.onlyClean === 'submitted')) throw new ApiError(409, submitted ? 'Der Monat wurde inzwischen eingereicht.' : 'Der Monat ist nicht mehr eingereicht.');
+      if (!submitted && summary.to >= toISODate(new Date(), s.org.time_zone)) throw new ApiError(400, 'Der Monat ist noch nicht vorbei.');
+      const reasons = submitted ? reviewReasons(evaluated, missing) : openReasons(evaluated, missing);
       if (reasons.length) throw new ApiError(409, `Bitte einzeln prüfen: ${reasons.join(', ')}.`);
+    } else if (missing.length && opts.askGaps) {
+      throw new ApiError(422, `An ${missing.length === 1 ? 'einem Tag' : `${missing.length} Tagen`} fehlen Zeiten oder eine Abwesenheit.`, { missing });
     }
     const snapshot = { ...buildSnapshot(evaluated, s.user.name), corrections: await appliedCorrections(c, s.org.id, userId, summary.from, summary.to, evaluated.projects) };
     const { rows } = await c.query<PeriodRow>(
@@ -150,7 +155,7 @@ export async function approvePeriod(db: DbClient, s: Session, actor: AuditActor,
       [s.org.id, userId, year, month, s.user.id, summary.balanceStartMinutes, summary.balanceEndMinutes, JSON.stringify(compactSummary(summary)), JSON.stringify(snapshot)],
     );
     await c.query(`update zt_time_entries set status = 'approved', updated_at = now() where org_id = $1 and user_id = $2 and date between $3 and $4 and deleted_at is null`, [s.org.id, userId, summary.from, summary.to]);
-    await audit(c, actor, s.org.id, 'period.approve', 'period', rows[0].id, existing, { year, month, user_id: userId, balanceEnd: summary.balanceEndMinutes });
+    await audit(c, actor, s.org.id, 'period.approve', 'period', rows[0].id, existing, { year, month, user_id: userId, balanceEnd: summary.balanceEndMinutes, ...(missing.length && { missing }) });
     return rows[0];
   });
 }
@@ -161,15 +166,15 @@ export interface MonthRef {
   month: number;
 }
 
-/** Approves the submitted months in which nothing stands out, each checked again; the others stay as they are, with the reason. Own months are left to a single decision. */
-export async function approveClean(db: DbClient, s: Session, actor: AuditActor, items: MonthRef[]): Promise<Array<MonthRef & { error?: string }>> {
+/** Approves the months in which nothing stands out, each checked again; the others stay as they are, with the reason. Own months are left to a single decision. */
+export async function approveClean(db: DbClient, s: Session, actor: AuditActor, items: MonthRef[], which: 'submitted' | 'open' = 'submitted'): Promise<Array<MonthRef & { error?: string }>> {
   if (!hasRole(s.user, 'manager')) throw new ApiError(403, 'Keine Berechtigung.');
   const out: Array<MonthRef & { error?: string }> = [];
   // earlier months first: later ones start with their balance
   for (const x of [...items].sort((a, b) => a.year * 12 + a.month - (b.year * 12 + b.month))) {
     try {
       if (x.userId === s.user.id) throw new ApiError(403, 'Eigener Monat.');
-      await approvePeriod(db, s, actor, x.userId, x.year, x.month, { onlyClean: true });
+      await approvePeriod(db, s, actor, x.userId, x.year, x.month, { onlyClean: which });
       out.push(x);
     } catch (e) {
       if (!(e instanceof ApiError)) throw e;

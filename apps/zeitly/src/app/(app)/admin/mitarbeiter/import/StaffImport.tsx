@@ -4,7 +4,9 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Badge, Card, Field, Spinner } from '@/components/ui';
 import { fmtDate, fmtH, fmtNumber, WEEKDAYS_SHORT } from '@/lib/format';
+import { DayHoursFields, dayHoursProblem } from '@/components/DayHoursFields';
 import { describeDays } from '@/domain/contract';
+import { dayTexts, describeDayHours, fitsWeek, readDays, usualDayHours, type DayHours, type DayTexts } from '@/domain/day-hours';
 import type { StaffColumns, StaffField, StaffResult, StaffRow } from '@/lib/staff-import';
 
 interface Table {
@@ -24,9 +26,11 @@ const FIELDS: Array<[StaffField, string]> = [
   ['vacationDays', 'Urlaubstage im Jahr'],
   ['vacationLeft', 'Resturlaub (mit heurigem Anspruch)'],
   ['balance', 'Startsaldo (Stunden)'],
+  ['department', 'Abteilung'],
+  ['birthDate', 'Geburtsdatum (nur unter 18 gespeichert)'],
 ];
 const labelOf = (f: StaffField) => FIELDS.find(([x]) => x === f)![1].replace(' *', '');
-const daysOf = (r: StaffRow) => (r.byRoster ? 'Dienstplan' : describeDays(r.workDays));
+const daysOf = (r: StaffRow) => (r.byRoster ? 'Dienstplan' : r.dayHours ? describeDayHours(r.workDays, r.dayHours) : describeDays(r.workDays));
 const people = (n: number) => `${n} ${n === 1 ? 'Person' : 'Personen'}`;
 
 /** What was read out of a text or a file. */
@@ -44,14 +48,17 @@ interface Reading {
 interface Days {
   byRoster: boolean;
   workDays: number[];
+  /** null: all days equally long */
+  dayHours: DayHours | null;
 }
 
-export function StaffImport({ weekly, usual }: { weekly: string; usual: Days }) {
+export function StaffImport({ weekly, usual }: { weekly: string; usual: Days & { weeklyMinutes: number } }) {
   const router = useRouter();
   const [text, setText] = useState('');
   const [table, setTable] = useState<Table | null>(null);
   const [columns, setColumns] = useState<StaffColumns>({});
-  const [days, setDays] = useState(usual);
+  const [days, setDays] = useState<Days>({ byRoster: usual.byRoster, workDays: usual.workDays, dayHours: usual.byRoster ? null : usual.dayHours });
+  const [texts, setTexts] = useState<DayTexts | null>(dayTexts(days.dayHours));
   const [result, setResult] = useState<StaffResult | null>(null);
   const [invite, setInvite] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -121,6 +128,18 @@ export function StaffImport({ weekly, usual }: { weekly: string; usual: Days }) 
     setResult(r);
     setStale(false);
   }
+  function setWorkDays(workDays: number[]) {
+    const dayHours = usualDayHours({ defaultDayHours: usual.dayHours }, { weeklyMinutes: usual.weeklyMinutes, workDays }) ?? null;
+    setTexts(dayTexts(dayHours));
+    if (table) check(table, columns, { byRoster: false, workDays, dayHours });
+  }
+  /** The preview follows as soon as the days make up the week. */
+  function typeDays(next: DayTexts | null) {
+    setTexts(next);
+    const read = next && readDays(days.workDays, next).hours;
+    const dayHours = read && fitsWeek(days.workDays, usual.weeklyMinutes, read) ? read : null;
+    if (table && JSON.stringify(dayHours) !== JSON.stringify(days.dayHours)) check(table, columns, { ...days, dayHours });
+  }
   const leaveOut = (row: number, out: boolean) => table && check(table, columns, days, out ? [...skip, row - 1] : skip.filter((i) => i !== row - 1));
   /** Another text for one cell of the list. */
   function correct(row: number, field: StaffField, value: string) {
@@ -129,6 +148,11 @@ export function StaffImport({ weekly, usual }: { weekly: string; usual: Days }) 
     check({ headers: table.headers, rows: table.rows.map((r, i) => (i === row - 1 ? r.map((c, k) => (k === col ? value : c)) : r)) }, columns);
   }
   async function save() {
+    const wrong = days.byRoster ? null : dayHoursProblem('staff-days', days.workDays, usual.weeklyMinutes, texts);
+    if (wrong) {
+      document.getElementById(wrong.field)?.focus();
+      return setError(wrong.text);
+    }
     setSaving(true);
     const d = await send<StaffResult>({ table, columns, ...days, workDays: days.workDays.length ? days.workDays : undefined, skip, dryRun: false, invite });
     setSaving(false);
@@ -159,12 +183,13 @@ export function StaffImport({ weekly, usual }: { weekly: string; usual: Days }) 
 
   const count = (state: string) => result?.rows.filter((r) => r.state === state).length ?? 0;
   const done = result && !result.dryRun;
+  const apprentices = result?.rows.filter((r) => r.state === 'new' && r.ageUnknown).map((r) => r.name) ?? [];
   const unused = table?.headers.filter((h, i) => !Object.values(columns).includes(i) && table.rows.some((r, k) => !skip.includes(k) && r[i]?.trim())) ?? [];
   return (
     <div className="space-y-4">
       {!done && (
         <Card title="1. Liste einfügen">
-          <p className="text-sm text-muted mb-3">In Excel die Zeilen samt Überschriften markieren, kopieren und hier einfügen. Nötig ist nur der Name. Wer keine E-Mail-Adresse hat, stempelt am gemeinsamen Tablet. Personalnummer, Wochenstunden, Arbeitstage, Eintritt, Urlaubstage und Startsaldo werden erkannt, wenn es sie gibt.</p>
+          <p className="text-sm text-muted mb-3">In Excel die Zeilen samt Überschriften markieren, kopieren und hier einfügen. Nötig ist nur der Name. Wer keine E-Mail-Adresse hat, stempelt am gemeinsamen Tablet. Personalnummer, Wochenstunden, Arbeitstage, Eintritt, Urlaubstage, Startsaldo, Abteilung und Geburtsdatum werden erkannt, wenn es sie gibt.</p>
           <textarea className="input font-mono text-xs min-h-[7rem]" aria-label="Mitarbeiterliste" value={text} onChange={(e) => setText(e.target.value)} placeholder={'Name\tE-Mail\tWochenstunden\tEintritt\nAnna Huber\tanna@firma.at\t38,5\t01.09.2020'} />
           <div className="mt-3 flex flex-col sm:flex-row sm:items-center gap-3">
             <button className="btn-primary" onClick={() => read({ text })} disabled={busy || !text.trim()}>
@@ -233,7 +258,7 @@ export function StaffImport({ weekly, usual }: { weekly: string; usual: Days }) 
           </div>
           {unused.length > 0 && (
             <p className="text-sm text-amber-800 mt-3 [overflow-wrap:anywhere]" data-testid="staff-unused">
-              Nicht übernommen: {unused.map((h) => `„${h}“`).join(', ')}. Brauchst du etwas davon, wähle es oben aus.
+              Nicht übernommen: {unused.map((h) => `„${h}“`).join(', ')}. Passt etwas davon zu einem Feld oben, wähle es dort aus. Für den Rest gibt es hier kein Feld.
             </p>
           )}
           <fieldset className="mt-4 text-sm" disabled={busy}>
@@ -244,14 +269,23 @@ export function StaffImport({ weekly, usual }: { weekly: string; usual: Days }) 
               </label>
               <div className="flex gap-1 flex-wrap" role="group" aria-label="Arbeitstage">
                 {[1, 2, 3, 4, 5, 6, 7].map((d) => (
-                  <button type="button" key={d} aria-pressed={!days.byRoster && days.workDays.includes(d)} className={`btn btn-sm ${!days.byRoster && days.workDays.includes(d) ? 'btn-secondary' : 'btn-ghost border border-line'}`} onClick={() => check(table, columns, { byRoster: false, workDays: days.workDays.includes(d) ? days.workDays.filter((x) => x !== d) : [...days.workDays, d].sort() })}>
+                  <button type="button" key={d} aria-pressed={!days.byRoster && days.workDays.includes(d)} className={`btn btn-sm ${!days.byRoster && days.workDays.includes(d) ? 'btn-secondary' : 'btn-ghost border border-line'}`} onClick={() => setWorkDays(days.workDays.includes(d) ? days.workDays.filter((x) => x !== d) : [...days.workDays, d].sort())}>
                     {WEEKDAYS_SHORT[d - 1]}
                   </button>
                 ))}
               </div>
             </div>
+            {!days.byRoster && (
+              <div className="max-w-md">
+                <DayHoursFields id="staff-days" workDays={days.workDays} weeklyMinutes={usual.weeklyMinutes} value={texts} onChange={typeDays} />
+                {texts && <p className="text-xs text-muted mt-1">Gilt für alle mit {weekly} pro Woche an diesen Tagen.</p>}
+              </div>
+            )}
             <label className="flex items-start gap-2 py-2">
-              <input type="radio" name="days" className="mt-1" checked={days.byRoster} onChange={() => check(table, columns, { byRoster: true, workDays: usual.workDays })} />
+              <input type="radio" name="days" className="mt-1" checked={days.byRoster} onChange={() => {
+                setTexts(null);
+                check(table, columns, { byRoster: true, workDays: usual.workDays, dayHours: null });
+              }} />
               <span>
                 An wechselnden Tagen, nach Dienstplan
                 <span className="block text-xs text-muted">Die Soll-Zeit kommt dann aus dem veröffentlichten Dienstplan. In Wochen ohne Dienstplan zählt jede Stunde als Plus.</span>
@@ -278,6 +312,11 @@ export function StaffImport({ weekly, usual }: { weekly: string; usual: Days }) 
               In der Liste sind keine Wochenstunden erkannt: Alle bekommen {weekly}. Stehen sie in einer Spalte, wähle sie oben bei „Wochenstunden“ aus.
             </p>
           )}
+          {apprentices.length > 0 && (
+            <p className="text-sm rounded-lg px-3 py-2 mt-2 bg-amber-50 text-amber-800 [overflow-wrap:anywhere]" data-testid="staff-age">
+              {apprentices.join(', ')}: Geburtsdatum fehlt oder ist nicht lesbar. Nötig ist es nur bei Personen unter 18: Für sie gelten strengere Arbeitszeiten (KJBG), und Fairhours kann sie sonst nicht prüfen. Bitte in der Liste ergänzen (z. B. 24.03.2010) oder später unter „Stammdaten“ eintragen.
+            </p>
+          )}
           <div className="overflow-x-auto mt-3" ref={preview}>
             <table className="table text-sm min-w-[720px]">
               <thead>
@@ -300,6 +339,7 @@ export function StaffImport({ weekly, usual }: { weekly: string; usual: Days }) 
                       {r.state !== 'skipped' && <div className="text-xs text-muted">{r.email || (r.state === 'error' ? '–' : 'ohne E-Mail, stempelt am Tablet')}</div>}
                       {/* on a phone the other columns lie outside the picture */}
                       {r.state === 'new' && <div className="text-xs sm:hidden">{fmtH(r.weeklyMinutes)}, {daysOf(r)}, {fmtNumber(r.vacationDays)} Tage Urlaub</div>}
+                      {r.state === 'new' && (r.department || r.birthDate) && <div className="text-xs text-muted">{[r.department, r.birthDate && `unter 18, geboren ${fmtDate(r.birthDate)}`].filter(Boolean).join(' · ')}</div>}
                       {r.error && (
                         <div className="text-xs text-red-700" id={`fault-${r.row}`}>
                           Zeile {r.row}: {r.error}

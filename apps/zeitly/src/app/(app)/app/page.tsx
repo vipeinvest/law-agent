@@ -5,13 +5,13 @@ import { NewDocuments } from '@/components/Documents';
 import { documentsFor } from '@/lib/documents';
 import { monthsToConfirm } from '@/lib/countersign';
 import Link from 'next/link';
-import { missingOf, openRequests } from '@/lib/open-points';
+import { missingOf, openRequests, isForgotten } from '@/lib/open-points';
 import { redirect } from 'next/navigation';
 import { getDb } from '@/db/client';
 import { hasRole, requireSession, sessionContext } from '@/lib/auth';
 import { evaluateUserMonth, monthDue, prevMonth } from '@/lib/period';
 import { vacationYear } from '@/lib/vacation';
-import { getTimer, isLockedStatus, listProjects } from '@/lib/repo';
+import { getTimer, isLockedStatus, listEntriesOf, listProjects } from '@/lib/repo';
 import { clockSoFar, timerState } from '@/lib/timer';
 import { liveHints } from '@/domain/rules';
 import { isYouth } from '@/domain/youth';
@@ -35,6 +35,7 @@ import { swapQuestions, swapsOn } from '@/lib/swaps';
 import { listPublishedShifts } from '@/lib/repo-v2';
 import { HandOver } from '@/components/HandOver';
 import { SwapShift } from '@/components/SwapShift';
+import { plannedStop } from '@/lib/clock';
 import { addDays } from '@/domain/time';
 import { orgPlaces, placeToday } from '@/lib/places';
 import { PlacesProvider } from '@/components/places';
@@ -64,12 +65,14 @@ export default async function HomePage({ searchParams }: { searchParams: { schic
   const booked = [...lastNight.map((e) => ({ ...e, night: true })), ...(current.summary.days.find((d) => d.date === today)?.entries ?? []).map((e) => ({ ...e, night: false }))];
   const ts = timerState(timer);
   const day = current.summary.days.find((d) => d.date === today);
-  const workedToday = (day?.workedMinutes ?? 0) + ts.elapsedMinutes;
-  const breaksToday = (day?.breakMinutes ?? 0) + ts.breakMinutes;
+  // a clock that was left running since the day before says nothing about today
+  const onClock = timer && isForgotten(timer) ? { elapsedMinutes: 0, breakMinutes: 0 } : ts;
+  const workedToday = (day?.workedMinutes ?? 0) + onClock.elapsedMinutes;
+  const breaksToday = (day?.breakMinutes ?? 0) + onClock.breakMinutes;
   const hints = liveHints(workedToday, breaksToday, rules, employment.gleitzeit, isYouth(employment, today) ? { longestBreakMinutes: longestPause([...(day?.entries ?? []).filter((e) => e.type !== 'oncall').sort((a, b) => (a.startAt ?? '').localeCompare(b.startAt ?? '')), ...clockSoFar(timer, asOf)]) } : undefined, day?.agreedMinutes);
   const weekKey = isoWeekKey(today);
   const week = current.summary.weeks.find((w) => w.isoWeek === weekKey);
-  const weekWorked = (week?.workedMinutes ?? 0) + ts.elapsedMinutes;
+  const weekWorked = (week?.workedMinutes ?? 0) + onClock.elapsedMinutes;
   const weekTarget = week?.targetMinutes ?? employment.weeklyMinutes;
   // balance up to yesterday (today's target is still open)
   const balance = balanceToDate(current.summary, today);
@@ -79,6 +82,7 @@ export default async function HomePage({ searchParams }: { searchParams: { schic
   const { hour } = zonedParts(new Date(), tz);
   const greeting = hour < 11 ? t('Guten Morgen') : hour < 17 ? t('Hallo') : t('Guten Abend');
   const plan = await planForDays(db, s.org, s.user.id, addDays(today, -7), addDays(today, 7), current.summary.days.flatMap((d) => d.entries));
+  const planned = timer && isForgotten(timer) ? plannedStop(Object.entries(plan).flatMap(([date, list]) => list.filter((p) => !p.absent).map((p) => ({ ...p, date }))), timer.started_at, tz, (await listEntriesOf(db, s.org.id, [s.user.id], addDays(toISODate(timer.started_at, tz), -1), toISODate(timer.started_at, tz))).map((e) => ({ startAt: e.start_at, endAt: e.end_at, breakMinutes: e.break_minutes }))) : null;
   const todayPlan = plan[today] ?? [];
   const place = await placeToday(db, s.org, s.user.id, todayPlan.find((p) => !p.absent)?.location);
   const firstAdoptable = todayPlan.find((p) => p.adoptable); // its button takes over every shift that is over
@@ -89,7 +93,7 @@ export default async function HomePage({ searchParams }: { searchParams: { schic
   const questions = await swapQuestions(db, s, searchParams.tausch);
   const notices = await noticesFor(db, s.org, s.user.id, { unread: true });
   const toConfirm = await monthsToConfirm(db, s);
-  const openPast = Object.entries(plan).filter(([d, day]) => d < today && day.some((p) => p.adoptable)).length;
+  const openPast = Object.keys(plan).filter((d) => d < today && plan[d].some((p) => p.adoptable)).sort();
 
   return (
     <div className="space-y-4">
@@ -104,13 +108,13 @@ export default async function HomePage({ searchParams }: { searchParams: { schic
       <SwapQuestions questions={questions} />
 
       <PlacesProvider places={orgPlaces(s.org)}>
-        <TimerCard userId={s.user.id} timeZone={tz} initial={{ ...ts, asOf }} projects={projects.map((p) => ({ id: p.id, code: p.code, name: p.name, color: p.color }))} recordMode={employment.recordMode} todayDate={today} hints={hints} workedTodayMinutes={day?.workedMinutes ?? 0} place={place} />
+        <TimerCard userId={s.user.id} timeZone={tz} initial={{ ...ts, asOf }} projects={projects.map((p) => ({ id: p.id, code: p.code, name: p.name, color: p.color }))} recordMode={employment.recordMode} todayDate={today} hints={hints} workedTodayMinutes={day?.workedMinutes ?? 0} place={place} planned={planned} />
       </PlacesProvider>
 
       <NewNotices notices={notices} timeZone={tz} />
       <NewDocuments documents={await documentsFor(db, s.org.id, s.user.id, { unopened: true })} />
 
-      {(todayPlan.length > 0 || nextPlanDate || openPast > 0) && (
+      {(todayPlan.length > 0 || nextPlanDate || openPast.length > 0) && (
         <Card title={t('Dienstplan')}>
           <div className="text-sm space-y-2">
             {todayPlan.map((p) => (
@@ -144,10 +148,10 @@ export default async function HomePage({ searchParams }: { searchParams: { schic
                 {t('Schichten in den Handykalender')}
               </Link>
             )}
-            {openPast > 0 && (
+            {openPast.length > 0 && (
               <div className="flex items-center justify-between gap-3">
-                <span>{openPast === 1 ? t('1 geplanter Tag der letzten Woche ohne Buchung.') : t('{n} geplante Tage der letzten Woche ohne Buchung.', { n: openPast })}</span>
-                <Link href={`/app/woche?d=${addDays(today, -7)}`} className="btn-ghost btn-sm">
+                <span>{openPast.length === 1 ? t('1 geplanter Tag der letzten Woche ohne Buchung.') : t('{n} geplante Tage der letzten Woche ohne Buchung.', { n: openPast.length })}</span>
+                <Link href={`/app/woche?d=${openPast[0]}`} className="btn-ghost btn-sm">
                   {t('Ansehen')}
                 </Link>
               </div>

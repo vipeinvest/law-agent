@@ -5,7 +5,7 @@ import { seedDemo } from '@/db/seed-demo';
 import type { Session } from '@/lib/auth';
 import type { OrgRow, UserRow } from '@/lib/org';
 import { runHousekeeping } from '@/lib/maintenance';
-import { runTimerAction } from '@/lib/timer-actions';
+import { assertStartAllowed, runTimerAction } from '@/lib/timer-actions';
 
 let db: Db;
 let nina: Session;
@@ -92,6 +92,58 @@ describe('timer actions with a client id', () => {
     expect(await entries(nina)).toBe(2);
     // nothing runs any more: the reason is named as before
     await expect(run(nina, { action: 'stop', startedAt: second, clientId: id(31) })).rejects.toMatchObject({ status: 409, message: 'Keine laufende Zeiterfassung.' });
+  });
+  it('another project in the middle of the day: the hours before stay with the first one', async () => {
+    const rows = async () => (await db.query(`select start_at, end_at, break_minutes, type, project_id, note from zt_time_entries where user_id = $1 and deleted_at is null and note is distinct from 'WARTESCHLANGE' order by start_at`, [nina.user.id])).rows.slice(-3);
+    const project = async (code: string) => (await db.query<{ id: string }>(`insert into zt_projects (org_id, code, name) values ($1,$2,$2) returning id`, [nina.org.id, code])).rows[0].id;
+    const [a, b2] = [await project('W-1'), await project('W-2')];
+    const minute = (ms: number) => new Date(Math.floor((Date.now() - ms) / 60_000) * 60_000).toISOString();
+    const [start, at] = [minute(5 * H), minute(2 * H)];
+    await run(nina, { action: 'start', at: start, projectId: a });
+    await run(nina, { action: 'break_start', at: ago(2.5 * H), startedAt: start });
+    const go = { action: 'switch' as const, at: new Date(Date.parse(at) + 20_000).toISOString(), startedAt: start, projectId: b2, note: 'Verteiler', clientId: id(50) };
+    const next = await run(nina, go);
+    expect(next).toMatchObject({ running: true, onBreak: false, breakMinutes: 0, projectId: b2, note: 'Verteiler', startedAt: at, stopped: { entryIds: [expect.any(String)] } });
+    expect(await run(nina, go)).toMatchObject({ repeated: true, startedAt: at });
+    await run(nina, { action: 'switch', type: 'travel', startedAt: at });
+    await run(nina, { action: 'stop' });
+    const [first, second, drive] = (await rows()).map((r) => ({ ...r, start_at: new Date(r.start_at as string).toISOString(), end_at: new Date(r.end_at as string).toISOString() }));
+    expect(first).toMatchObject({ start_at: start, end_at: at, break_minutes: 30, project_id: a, note: null, type: 'work' });
+    expect(second).toMatchObject({ start_at: at, project_id: b2, note: 'Verteiler', type: 'work' });
+    expect(drive).toMatchObject({ start_at: second.end_at, project_id: b2, type: 'travel' });
+    await expect(run(nina, { action: 'switch', type: 'work' })).rejects.toMatchObject({ status: 409 });
+    // right after the start nothing is split
+    await run(nina, { action: 'start', projectId: a });
+    expect((await run(nina, { action: 'switch', projectId: b2 })).stopped).toBeUndefined();
+    await run(nina, { action: 'discard' });
+  });
+  it('a change that arrives late keeps the breaks clocked after it', async () => {
+    const minute = (ms: number) => new Date(Math.floor((Date.now() - ms) / 60_000) * 60_000).toISOString();
+    const [start, at] = [minute(8 * H), minute(5 * H)];
+    const last = async () => (await db.query<{ break_minutes: number }>(`select break_minutes from zt_time_entries where user_id = $1 and deleted_at is null and start_at in ($2,$3) order by start_at desc`, [lukas.user.id, start, at])).rows.map((r) => r.break_minutes);
+    await run(lukas, { action: 'start', at: start });
+    // one across the change, one after it, one still going on
+    for (const [from, to] of [[minute(5.25 * H), minute(4.75 * H)], [minute(3 * H), minute(2.5 * H)]]) {
+      await run(lukas, { action: 'break_start', at: from });
+      await run(lukas, { action: 'break_end', at: to });
+    }
+    await run(lukas, { action: 'break_start', at: minute(0.5 * H) });
+    expect(await run(lukas, { action: 'switch', type: 'travel', at, startedAt: start })).toMatchObject({ onBreak: true, breakStartedAt: expect.anything(), startedAt: at });
+    await run(lukas, { action: 'break_end', at: minute(0.25 * H) });
+    await run(lukas, { action: 'stop' });
+    expect(await last()).toEqual([60, 15]);
+    // a phone whose time is behind does not change the whole clock unseen
+    await run(lukas, { action: 'start', at: minute(H) });
+    await expect(run(lukas, { action: 'switch', type: 'travel', at: minute(2 * H) })).rejects.toMatchObject({ status: 409, message: expect.stringContaining('geht nach') });
+    await run(lukas, { action: 'discard' });
+  });
+  it('after the trial no new clock starts, not by a change of project either; what was tapped before still counts', () => {
+    const org = { ...nina.org, trial_ends_at: ago(H) };
+    for (const action of ['start', 'switch'] as const) {
+      expect(() => assertStartAllowed(org, { action, at: ago(0) }), action).toThrow();
+      expect(() => assertStartAllowed(org, { action, at: ago(2 * H) }), action).not.toThrow();
+    }
+    expect(() => assertStartAllowed(org, { action: 'stop', at: ago(0) })).not.toThrow();
   });
   it('a clock whose stop is too old can be discarded; sending it twice is harmless', async () => {
     const start = ago(35.9 * H);

@@ -10,6 +10,7 @@ import { escapeHtml, layout, sendMail } from '@/lib/mail';
 import { fmtDate, fmtDays, fmtMonth, fmtNumber } from '@/lib/format';
 import { isFrozenStatus } from '@/lib/repo';
 import { audit } from '@/lib/audit';
+import { withoutTimes } from '@/lib/open-points';
 import { openPayItems } from '@/lib/pay-items';
 import { markExported, onceOnly } from '@/lib/payroll-report';
 import { formatMinutes, toISODate } from '@/domain/time';
@@ -34,7 +35,7 @@ export const POST = handler(async (req) => {
   if (b.includeJournals) attachments.push({ filename: `Arbeitszeitnachweise_${stem}.pdf`, content: await buildJournalPdf(data.employees) });
   if (b.includeProjects) attachments.push({ filename: `Projekte_${stem}.xlsx`, content: await buildProjectsXlsx(s.org, data) });
   const label = fmtMonth(b.year, b.month);
-  const summaryLines = data.employees.map((e) => `- ${e.user.name}${e.user.personnel_no ? ' (' + e.user.personnel_no + ')' : ''}: Ist ${formatMinutes(e.summary.workedMinutes)} h, Soll ${formatMinutes(e.summary.targetMinutes)} h, ÜSt ${formatMinutes(e.summary.overtimeMinutes)} h, Urlaub ${e.summary.absenceDays.vacation} T, KS ${e.summary.absenceDays.sick} T, Saldo ${formatMinutes(e.summary.balanceEndMinutes, { sign: true })} h${notApproved.includes(e) ? ' [nicht freigegeben]' : ''}`);
+  const summaryLines = data.employees.map((e) => `- ${e.user.name}${e.user.personnel_no ? ' (' + e.user.personnel_no + ')' : ''}: Ist ${formatMinutes(e.summary.workedMinutes)} h, Soll ${formatMinutes(e.summary.targetMinutes)} h, ÜSt ${formatMinutes(e.summary.overtimeMinutes)} h, Urlaub ${e.summary.absenceDays.vacation} T, KS ${e.summary.absenceDays.sick} T, Saldo ${formatMinutes(e.summary.balanceEndMinutes, { sign: true })} h${notApproved.includes(e) ? ' [nicht freigegeben]' : ''}${gapsText(e)}`);
   const once = onceOnly(corrected, b);
   const correctionLines = corrected.filter((m) => m.rows.length).map((m) => `- ${m.name}${m.pn ? ' (' + m.pn + ')' : ''}, ${fmtMonth(m.year, m.month)}: ${m.rows.map((r) => `${r.label} ${signed(r.difference)} ${r.unit === 'Stunden' ? 'h' : 'T'}`).join(', ')}`);
   const told = items.filter((i) => i.reported).length;
@@ -52,5 +53,12 @@ export const POST = handler(async (req) => {
   const done = b.markExported ? await markExported(db, s, { id: s.user.id, email: s.user.email, ip: clientIp() }, b, sent, openPayItems(items, late)) : { count: 0 };
   return json({ ok: true, to, attachments: attachments.map((a) => a.filename), exported: done.count, items: 'items' in done ? done.items : 0, notApproved: notApproved.length, preview: res.previewText ? true : false });
 });
+
+/** Days nobody explained: the figures are final, but payroll should know about them. */
+function gapsText(e: Parameters<typeof withoutTimes>[0]): string {
+  const days = withoutTimes(e);
+  if (!days.length) return '';
+  return ` [${days.length === 1 ? '1 Tag' : `${days.length} Tage`} ohne Zeiten: ${days.slice(0, 5).map((d) => fmtDate(d, { year: false })).join(', ')}${days.length > 5 ? ' …' : ''}]`;
+}
 
 const signed = (n: number) => `${n > 0 ? '+' : ''}${fmtNumber(n)}`;

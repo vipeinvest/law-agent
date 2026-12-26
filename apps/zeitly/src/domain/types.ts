@@ -84,6 +84,8 @@ export interface OrgRules {
   extraHolidays: Record<string, number>;
   /** Standard-Arbeitstage ISO (1 = Mo … 7 = So). */
   defaultWorkDays: number[];
+  /** Usual hours of each of these days, when they are not equally long; for new people with the usual week. */
+  defaultDayHours?: Partial<Record<number, number>> | null;
   /** New people work on changing days: their hours of a day come from the published roster. */
   defaultByRoster: boolean;
   /** Vacation of the year somebody is hired in: the whole of it, or a twelfth per month begun when the waiting time of six months is not over by New Year (§ 2 Abs 4 UrlG). */
@@ -125,6 +127,7 @@ export const DEFAULT_RULES: OrgRules = {
   flexCore: null,
   extraHolidays: { '12-24': 0.5, '12-31': 0.5 },
   defaultWorkDays: [1, 2, 3, 4, 5],
+  defaultDayHours: null,
   defaultByRoster: false,
   firstYearVacation: 'full',
   overtimeAccount: null,
@@ -352,6 +355,10 @@ export interface PeriodSummary {
   remoteOnlyDays: number;
   workedDays: number;
   oncallDays: number;
+  /** Hours the roster had planned beyond the contract; in a running week those already worked. They are in the target of their days, so the balance gets them back here. */
+  rosterOverMinutes?: number;
+  /** Of these what counts by yesterday evening, where that differs. */
+  rosterOverToDate?: number;
   /** What becomes of the overtime, for companies that settle it monthly. Part of balanceEndMinutes, like the bookings. */
   settlement?: Settlement;
   bookings?: AccountBooking[];

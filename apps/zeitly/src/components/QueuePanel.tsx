@@ -16,7 +16,7 @@ export function useQueue(): QueueSnapshot {
   return useSyncExternalStore(subscribe, () => deviceQueue().snapshot(), () => EMPTY_SNAPSHOT);
 }
 
-const ACTION_LABELS: Record<string, string> = { start: tk('Start'), stop: tk('Stopp'), break_start: tk('Pause'), break_end: tk('Weiter'), update: tk('Änderung (Ort, Projekt oder Notiz)'), discard: tk('Uhr verwerfen') };
+const ACTION_LABELS: Record<string, string> = { start: tk('Start'), stop: tk('Stopp'), break_start: tk('Pause'), break_end: tk('Weiter'), update: tk('Änderung (Ort, Projekt oder Notiz)'), switch: tk('Wechsel (Ort, Projekt oder Reise)'), discard: tk('Uhr verwerfen') };
 const count = (n: number, t: T) => (n === 1 ? t('1 Stempelung wartet') : t('{n} Stempelungen warten', { n }));
 
 function reasonText(reason: WaitReason | null, n: number, t: T): string {
@@ -34,7 +34,7 @@ const when = (item: QueueItem, timeZone: string, t: T) => (item.body.at ? moment
 const tooOld = (f: FailedShift) => !!f.items[0].body.at && Date.now() - new Date(f.items[0].body.at).getTime() > MAX_ACTION_AGE_HOURS * 3600_000;
 
 /** Only place, project or note of a running clock: the time itself is not affected. */
-const onlyDetails = (f: FailedShift) => f.items.every((i) => i.body.action === 'update');
+const onlyDetails = (f: FailedShift) => f.items.every((i) => i.body.action === 'update' || i.body.action === 'switch');
 
 /** Actions of this person that still wait or were refused. Shows nothing while all is transferred. */
 export function QueuePanel({ userId, timeZone }: { userId: string; timeZone: string }) {

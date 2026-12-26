@@ -2,9 +2,9 @@ import clsx from 'clsx';
 import { useId, type ReactNode } from 'react';
 import { SeverityText } from '@/i18n/client';
 
-export function Card({ children, className, title, action, padded = true }: { children: ReactNode; className?: string; title?: ReactNode; action?: ReactNode; padded?: boolean }) {
+export function Card({ children, className, title, action, padded = true, id }: { children: ReactNode; className?: string; id?: string; title?: ReactNode; action?: ReactNode; padded?: boolean }) {
   return (
-    <section className={clsx('card', padded && 'p-4 sm:p-5', className)}>
+    <section id={id} className={clsx('card', padded && 'p-4 sm:p-5', className)}>
       {(title || action) && (
         <header className={clsx('flex items-center justify-between gap-3', padded ? 'mb-3' : 'p-4 pb-0')}>
           {title && <h2 className="text-base font-semibold">{title}</h2>}

@@ -308,3 +308,43 @@ describe('a list as it is in real life', () => {
     expect(saved.map((u) => [u.name, u.employment.workDays, u.employment.targetMode])).toEqual([['Anna Huber', [1, 2, 3, 4, 5], undefined], ['Bert Bauer', [1, 2, 3, 4, 5], 'plan'], ['Cora Cerny', [3, 4, 5, 6, 7], undefined]]);
   });
 });
+
+it('takes departments and the birth date of people under 18, and names apprentices without one', async () => {
+  const year = Number(TODAY.slice(0, 4));
+  await b.db.query(`insert into zt_departments (org_id, name) values ($1,'Service')`, [b.orgId]);
+  const list = `Name\tE-Mail\tAbteilung\tGeburtsdatum\tFunktion
+Lena Lehrling-Test\tlena@firma.at\tservice\t01.02.${year - 16}\tLehrling 2. Lehrjahr
+Paul Alt\tpaul@firma.at\tKüche\t01.02.1980\tKoch
+Kim Ohne\tkim@firma.at\tKüche\t\t1. Lehrjahr`;
+  const { table, columns } = await read(list);
+  expect([columns.department, columns.birthDate]).toEqual([2, 3]);
+  const preview = await post({ table, columns });
+  expect(preview.rows.map((r: { name: string; birthDate: string | null; ageUnknown?: boolean }) => [r.name, r.birthDate, !!r.ageUnknown])).toEqual([['Lena Lehrling-Test', `${year - 16}-02-01`, false], ['Paul Alt', null, false], ['Kim Ohne', null, true]]);
+  await run(list);
+  const { rows } = await b.db.query<{ name: string; department: string; employment: { birthDate?: string } }>(`select u.name, d.name as department, u.employment from zt_users u join zt_departments d on d.id = u.department_id order by u.name`);
+  expect(rows.map((r) => [r.name, r.department, r.employment.birthDate])).toEqual([['Kim Ohne', 'Küche', undefined], ['Lena Lehrling-Test', 'Service', `${year - 16}-02-01`], ['Paul Alt', 'Küche', undefined]]);
+  await b.db.query(`update zt_users set department_id = null`);
+  await b.db.query(`delete from zt_departments`);
+});
+
+it('a birth date that is not needed or not readable keeps nobody out', async () => {
+  const { table, columns } = await read(`Name (geboren am)\tGeburtsdatum\tGeburtsdatum Kind
+Hanna Haus\t12.05.1948\t01.02.2015
+Ivo Immer\t03.04.48\t
+Jana Jung\t12.05.
+Karl Kern\t01.01.1970\t`);
+  expect([columns.name, columns.birthDate]).toEqual([0, 1]);
+  const preview = await post({ table, columns });
+  expect(preview.rows.map((r: { state: string; birthDate: string | null; ageUnknown?: boolean }) => [r.state, r.birthDate, !!r.ageUnknown])).toEqual([['new', null, false], ['new', null, false], ['new', null, true], ['new', null, false]]);
+  // social security numbers are no dates
+  expect((await read(`Name\tSVNr./Geburtsdatum\nHanna Haus\t1234 120548\nKarl Kern\t4321 010170`)).columns.birthDate).toBeUndefined();
+});
+
+it('gives the hours of each weekday to people with the usual week only', async () => {
+  await b.db.query(`update zt_orgs set settings = settings || '{"normalWeeklyMinutes":2310}'`);
+  const dayHours = { 1: 510, 2: 510, 3: 510, 4: 510, 5: 270 };
+  await run('Name\tE-Mail\tWochenstunden\nAnna Voll\tanna@firma.at\t38,5\nTom Teil\ttom@firma.at\t20', { dayHours });
+  const { rows } = await b.db.query<{ employment: { dailyPattern?: object } }>(`select employment from zt_users where id <> $1 order by name`, [owner]);
+  expect(rows.map((r) => r.employment.dailyPattern)).toEqual([dayHours, undefined]);
+  await b.db.query(`update zt_orgs set settings = settings - 'normalWeeklyMinutes'`);
+});

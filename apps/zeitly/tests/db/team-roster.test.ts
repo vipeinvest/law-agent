@@ -89,4 +89,19 @@ describe('the check of the plan where weekend work is allowed', () => {
     expect(await found('2027-04-05')).toEqual([]);
     expect(await found('2027-04-12')).toEqual(['2027-04-18 WEEKEND_REST_SHORT']);
   });
+  it('offers the rule for hotels and restaurants only where it takes a finding away', async () => {
+    const helps = async (birthDate: string, date: string, start: string, end: string) => {
+      const id = await b.addUser('employee', `Jugend ${birthDate} ${start}`, { birthDate });
+      await shift(id, date, start);
+      await b.db.query(`update zt_shifts set end_time = $2 where user_id = $1`, [id, end]);
+      const found = (await checkWeek(b.db, await b.session(boss), date === '2027-05-09' ? '2027-05-03' : '2027-05-10')).find((c) => c.userId === id)!;
+      expect(found.violations.some((v) => /^YOUTH_(NIGHT|SUNDAY)$/.test(v.code))).toBe(true);
+      return found.hospitality;
+    };
+    expect(await helps('2010-02-01', '2027-05-11', '18:00', '22:00')).toBe(true);
+    expect(await helps('2010-02-01', '2027-05-09', '10:00', '14:00')).toBe(true);
+    // before six in the morning, or at 15, it changes nothing
+    expect(await helps('2010-02-01', '2027-05-11', '05:00', '09:00')).toBeUndefined();
+    expect(await helps('2011-08-01', '2027-05-11', '18:00', '21:00')).toBeUndefined();
+  });
 });

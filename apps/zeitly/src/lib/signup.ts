@@ -3,6 +3,7 @@ import { DEFAULT_OVERTIME } from '@/domain/settlement';
 import { randomInt, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { Db, DbClient } from '@/db/client';
+import { FIRST_SITE, siteLocation, type Places } from '@/domain/places';
 import { toISODate } from '@/domain/time';
 import { ApiError } from './api';
 import { audit } from './audit';
@@ -129,9 +130,12 @@ export async function confirmSignup(db: Db, id: string, code: string, ip: string
   return created;
 }
 
+/** Not everybody works in an office: a kitchen, a shop or a workshop starts with a name that fits, and can be renamed. */
+const FIRST_PLACES: Places = { list: [siteLocation(FIRST_SITE), 'remote', 'field'], standard: siteLocation(FIRST_SITE), former: [] };
+
 async function createCompany(c: DbClient, row: SignupRow): Promise<OrgRow> {
   // AI helpers stay off for companies that registered themselves
-  const settings = { normalWeeklyMinutes: row.weekly_minutes, ai: false, ...(row.weekend ? { weekendWork: true, defaultByRoster: true } : {}), overtimeAccount: { ...DEFAULT_OVERTIME, from: `${new Date().getUTCFullYear()}-01` }, holidayPayFrom: `${new Date().getUTCFullYear()}-01` };
+  const settings = { normalWeeklyMinutes: row.weekly_minutes, ai: false, ...(row.weekend ? { weekendWork: true, defaultByRoster: true } : {}), places: FIRST_PLACES, overtimeAccount: { ...DEFAULT_OVERTIME, from: `${new Date().getUTCFullYear()}-01` }, holidayPayFrom: `${new Date().getUTCFullYear()}-01` };
   const base = slugOf(row.company);
   for (let n = RESERVED.has(base) ? 2 : 1; n < 50; n++) {
     const slug = n === 1 ? base : n < 10 ? `${base}-${n}` : `${base}-${randomInt(10_000, 100_000)}`;

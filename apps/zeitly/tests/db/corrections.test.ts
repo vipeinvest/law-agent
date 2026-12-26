@@ -50,7 +50,7 @@ const call = async (who: string, handler: unknown, opts: Parameters<Bench['call'
 };
 const close = async (year: number, month: number) => {
   expect((await call(lukas, periods.POST, { body: { action: 'submit', year, month, note: 'passt' } })).status).toBe(200);
-  expect((await call(owner, periods.POST, { body: { action: 'approve', year, month, userId: lukas } })).body.period?.status).toBe('approved');
+  expect((await call(owner, periods.POST, { body: { action: 'approve', gapsSeen: true, year, month, userId: lukas } })).body.period?.status).toBe('approved');
 };
 const month = async (m = 10) => evaluateUserMonth(b.db, await b.org(), await b.user(lukas), 2026, m);
 const entry = (more: object = {}) => ({ date: '2026-10-06', start: '08:00', end: '18:30', breakMinutes: 30, ...more });
@@ -158,11 +158,11 @@ describe('taking a correction over', () => {
     expect([closedFor(await b.session(nina), 'submitted'), closedFor(await b.session(lukas), 'submitted'), closedFor(await b.session(nina), 'approved'), closedFor(await b.session(lukas), 'reopened')]).toEqual([false, true, true, false]);
     await call(lukas, periods.POST, { body: { action: 'submit', year: 2026, month: 10, note: 'passt' } });
     const id = await askLonger();
-    expect((await call(nina, periods.POST, { body: { action: 'approve', year: 2026, month: 10, userId: lukas } })).body.error).toMatch(/offenen Korrekturantrag/);
+    expect((await call(nina, periods.POST, { body: { action: 'approve', gapsSeen: true, year: 2026, month: 10, userId: lukas } })).body.error).toMatch(/offenen Korrekturantrag/);
     expect((await decide(id, nina)).status).toBe(200);
     const m = await month();
     expect([m.period!.status, m.summary.workedMinutes, m.changedAfterSubmission]).toEqual(['submitted', 600, true]);
-    expect((await call(nina, periods.POST, { body: { action: 'approve', year: 2026, month: 10, userId: lukas } })).body.period.status).toBe('approved');
+    expect((await call(nina, periods.POST, { body: { action: 'approve', gapsSeen: true, year: 2026, month: 10, userId: lukas } })).body.period.status).toBe('approved');
     expect((await month()).corrections.map((c) => c.what)).toEqual(['Buchung 6.10.2026: 08:00 – 18:30 statt 08:00 – 16:30']);
   });
   it('two requests for one month are taken over one after the other', async () => {
@@ -259,7 +259,7 @@ describe('months around the change', () => {
     const wish = { action: 'entry_update', targetId: id, entry: entry({ date: '2026-07-14' }) };
     const move = (await ask(wish, sara)).body.id;
     expect((await mails()).at(-1)!.to_email).toBe(await email(nina));
-    expect((await call(nina, periods.POST, { body: { action: 'approve', year: 2026, month: 6, userId: sara } })).status).toBe(200);
+    expect((await call(nina, periods.POST, { body: { action: 'approve', gapsSeen: true, year: 2026, month: 6, userId: sara } })).status).toBe(200);
     expect(await waitingCount(b.db, await b.user(nina))).toBe(2); // May and the request
     expect((await decide(move, nina)).status).toBe(200);
   });
@@ -277,7 +277,7 @@ describe('months around the change', () => {
     await decide((await ask({ action: 'absence_delete', targetId: leave })).body.id, nina);
     await call(lukas, periods.POST, { body: { action: 'submit', year: 2026, month: 10, note: 'passt' } });
     await b.db.query(`update zt_users set employment = employment || '{"weeklyMinutes":1200}' where id = $1`, [lukas]);
-    await call(owner, periods.POST, { body: { action: 'approve', year: 2026, month: 10, userId: lukas } });
+    await call(owner, periods.POST, { body: { action: 'approve', gapsSeen: true, year: 2026, month: 10, userId: lukas } });
     expect(await month()).toMatchObject({ recalculatedAfterSubmission: true, changedAfterSubmission: false, corrections: [] });
     await decide(await askLonger());
     expect(await month()).toMatchObject({ recalculatedAfterSubmission: true, changedAfterSubmission: true });
@@ -360,7 +360,7 @@ describe('what payroll was told', () => {
     await call(owner, periods.POST, { body: { action: 'reopen', year: 2026, month: 10, userId: lukas, reason: 'Test' } });
     expect(await open()).toMatchObject({ months: [], waiting: [{ name: 'Lukas Eigen', year: 2026, month: 10 }] });
     await call(lukas, entries.POST, { body: entry({ date: '2026-10-07', end: '12:00', breakMinutes: 0 }) });
-    await call(owner, periods.POST, { body: { action: 'approve', year: 2026, month: 10, userId: lukas } });
+    await call(owner, periods.POST, { body: { action: 'approve', gapsSeen: true, year: 2026, month: 10, userId: lukas } });
     expect((await open()).months[0].rows).toMatchObject([{ code: '1000', before: 8, after: 12, difference: 4 }]);
     expect((await mark(10, [made])).body).toEqual({ count: 0, skipped: 1 });
     expect((await open()).months).toHaveLength(1);

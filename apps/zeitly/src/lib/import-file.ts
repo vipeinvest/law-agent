@@ -143,7 +143,7 @@ export const parseDate = (s: string): string | null => readDate(s, 2000);
 /** Day of joining: may lie in the last century, also with two digits ("1.9.98"). */
 export const parseHireDate = (s: string): string | null => readDate(s, 1950);
 
-function readDate(s: string, minYear: number): string | null {
+export function readDate(s: string, minYear: number): string | null {
   s = s.trim();
   const iso = /^(\d{4})-(\d{2})-(\d{2})(?!\d)/.exec(s);
   const day = /^(\d{1,2})\.(\d{1,2})\.(\d{4}|\d{2})(?!\d)/.exec(s) ?? /^(\d{1,2})\/(\d{1,2})\/(\d{4})(?!\d)/.exec(s);

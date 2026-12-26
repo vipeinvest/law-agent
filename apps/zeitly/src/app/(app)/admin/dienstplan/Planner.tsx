@@ -79,6 +79,8 @@ interface Props {
   replace: string | null;
   /** may say that the company works at weekends, which the check does not expect yet */
   canAllowWeekend: boolean;
+  /** the same for the rules for under-18s in hotels and restaurants */
+  canAllowYouth: boolean;
   /** amounts are only shown to admin/owner */
   canSeeCost: boolean;
   costs: Record<string, number | null>;
@@ -204,14 +206,14 @@ const PeopleRows = memo(function PeopleRows({ users, days, today, shownDay, shif
   );
 });
 
-export function Planner({ monday, days, today, departments, department, users: everybody, shifts, open: allOpen, outdated, drafts, printable, projects, templates, qualifications, held, prevWeekCount, absences, availability, replace, canAllowWeekend, canSeeCost, costs, budgetWeekly, departmentsBudget }: Props) {
+export function Planner({ monday, days, today, departments, department, users: everybody, shifts, open: allOpen, outdated, drafts, printable, projects, templates, qualifications, held, prevWeekCount, absences, availability, replace, canAllowWeekend, canAllowYouth, canSeeCost, costs, budgetWeekly, departmentsBudget }: Props) {
   const router = useRouter();
   const places = usePlaces();
   const [editing, setEditing] = useState<Editing | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const said = useRef<HTMLDivElement>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string; more?: Array<{ label: string; run: () => void }> } | null>(null);
-  const [checks, setChecks] = useState<Array<{ userId: string; userName: string; violations: Array<{ code: string; severity: 'error' | 'warn' | 'info'; date: string; message: string; legalRef: string }> }> | null>(null);
+  const [checks, setChecks] = useState<Array<{ userId: string; userName: string; hospitality?: boolean; violations: Array<{ code: string; severity: 'error' | 'warn' | 'info'; date: string; message: string; legalRef: string }> }> | null>(null);
   const [replacing, setReplacing] = useState<string | null>(replace);
   useEffect(() => {
     if (replace) setReplacing(replace);
@@ -331,10 +333,10 @@ export function Planner({ monday, days, today, departments, department, users: e
     const d = await post({ action: 'check', monday });
     if (d) setChecks(d.checks);
   }
-  /** Weekly rest then counts on any days instead of the weekend only; the plan is checked again. */
-  async function allowWeekend() {
-    setBusy('weekend');
-    const r = await fetch('/api/admin/org', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ rules: { weekendWork: true } }) }).catch(() => null);
+  /** A rule of the whole company that fits its trade; the plan is checked again. */
+  async function allow(rule: 'weekendWork' | 'youthHospitality') {
+    setBusy(rule);
+    const r = await fetch('/api/admin/org', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ rules: { [rule]: true } }) }).catch(() => null);
     setBusy(null);
     if (!r?.ok) return setMsg({ ok: false, text: (await r?.json().catch(() => null))?.error || 'Das konnte nicht gespeichert werden. Bitte noch einmal versuchen.' });
     router.refresh();
@@ -463,8 +465,17 @@ export function Planner({ monday, days, today, departments, department, users: e
           {canAllowWeekend && checks.some((c) => c.violations.some((v) => v.code === 'WEEKEND_REST_SHORT')) && (
             <div className="mt-3 rounded-lg px-3 py-2 bg-amber-50 text-sm text-amber-900">
               <p>Arbeitet ihr regelmäßig am Wochenende, etwa im Gastgewerbe, im Handel oder in der Pflege? Dann muss die Wochenruhe von 36 Stunden nicht am Wochenende liegen, sondern irgendwann in der Woche (ARG § 4).</p>
-              <button className="btn-secondary btn-sm mt-2" onClick={allowWeekend} disabled={busy !== null}>
-                {busy === 'weekend' ? <Spinner /> : 'Ja, bei uns ist Wochenendarbeit erlaubt'}
+              <button className="btn-secondary btn-sm mt-2" onClick={() => allow('weekendWork')} disabled={busy !== null}>
+                {busy === 'weekendWork' ? <Spinner /> : 'Ja, bei uns ist Wochenendarbeit erlaubt'}
+              </button>
+              <p className="text-xs mt-1">Gilt für den ganzen Betrieb und steht unter Einstellungen bei den Arbeitszeitregeln.</p>
+            </div>
+          )}
+          {canAllowYouth && checks.some((c) => c.hospitality) && (
+            <div className="mt-3 rounded-lg px-3 py-2 bg-amber-50 text-sm text-amber-900" data-testid="allow-youth">
+              <p>Seid ihr ein Betrieb im Gastgewerbe? Dann dürfen Jugendliche ab 16 bis 23 Uhr und an jedem zweiten Sonntag arbeiten (KJBG §§ 17, 18).</p>
+              <button className="btn-secondary btn-sm mt-2" onClick={() => allow('youthHospitality')} disabled={busy !== null}>
+                {busy === 'youthHospitality' ? <Spinner /> : 'Ja, wir sind im Gastgewerbe'}
               </button>
               <p className="text-xs mt-1">Gilt für den ganzen Betrieb und steht unter Einstellungen bei den Arbeitszeitregeln.</p>
             </div>

@@ -16,8 +16,10 @@ export const siteLocation = (name: string): EntryLocation => `site:${name}`;
 /** Name of a place that the company added, null for the three that exist everywhere. */
 export const siteName = (l: string): string | null => (l.startsWith(PREFIX) ? l.slice(PREFIX.length) : null);
 export const placeLabel = (l: string): string => siteName(l) ?? LABELS[l] ?? l;
-/** In the language of the reader. Only the three have a translation, the others are names. */
-export const placeText = (l: string, t: Translate): string => siteName(l) ?? t(placeLabel(l));
+/** The place new companies start with. */
+export const FIRST_SITE = tk('Betrieb');
+/** In the language of the reader. Names that a company gave itself have no translation. */
+export const placeText = (l: string, t: Translate): string => (siteName(l) === FIRST_SITE ? t(FIRST_SITE) : (siteName(l) ?? t(placeLabel(l))));
 /** Places of the company count as on site. */
 export const placeKind = (l: EntryLocation): (typeof BUILT_IN_PLACES)[number] => (l === 'remote' || l === 'field' ? l : 'office');
 

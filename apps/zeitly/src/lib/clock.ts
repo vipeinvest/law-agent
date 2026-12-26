@@ -25,13 +25,57 @@ export function clockEnd(startedAt: string, time: string, timeZone: string): str
   return sameDay > startedAt ? sameDay : localDateTimeToInstant(addDays(day, 1), time, timeZone);
 }
 
+export interface PlannedStop {
+  end: string;
+  breakMinutes: number;
+}
+/**
+ * How the shift would have ended for which a clock was started: a suggestion when nobody stopped it. `booked`: what the
+ * person has booked that day and the day before, so that a break already taken is not suggested once more.
+ */
+export function plannedStop(shifts: Array<{ date: string; start: string; end: string; breakMinutes: number }>, startedAt: string, timeZone: string, booked: Array<{ startAt: string | null; endAt: string | null; breakMinutes: number }> = [], now = Date.now()): PlannedStop | null {
+  const ms = (iso: string) => new Date(iso).getTime();
+  const started = ms(startedAt);
+  const before = booked
+    .flatMap((b) => (b.startAt && b.endAt && ms(b.endAt) < started + 60_000 ? [{ from: ms(b.startAt), to: ms(b.endAt), breakMinutes: b.breakMinutes }] : []))
+    .sort((a, b) => a.from - b.from);
+  // after a change of project the clock is younger than the work
+  const begin = before.reduceRight((at, b) => (Math.abs(at - b.to) < 60_000 ? b.from : at), started);
+  const day = toISODate(new Date(begin).toISOString(), timeZone);
+  const near = shifts
+    .filter((x) => x.date === day)
+    .map((x) => ({ x, start: localDateTimeToInstant(day, x.start, timeZone) }))
+    .map(({ x, start }) => ({ x, from: ms(start), to: ms(clockEnd(start, x.end, timeZone)) }))
+    // the end has to be one that can be booked for this clock
+    .filter(({ x, to }) => to > started && to <= now && to - started <= maxClockMinutes('work') * 60_000 && ms(clockEnd(startedAt, x.end, timeZone)) === to)
+    .sort((a, b) => Math.abs(a.from - begin) - Math.abs(b.from - begin))[0];
+  if (!near) return null;
+  const inShift = before.filter((b) => b.to > near.from);
+  const pauses = inShift.map((b, i) => b.breakMinutes * 60_000 + Math.max(0, (inShift[i + 1]?.from ?? started) - b.to));
+  const taken = Math.round(pauses.reduce((sum, p) => sum + p, 0) / 60_000);
+  return { end: near.x.end, breakMinutes: Math.max(0, near.x.breakMinutes - taken) };
+}
+
+/** Changes this soon after the start are meant for the whole clock: somebody taps Start first and picks the project then. */
+export const SETTLING_MINUTES = 5;
+
+/** The moment a clock is split, on a full minute so that no part of it gets lost; null when nothing was worked before. */
+export function switchMoment(startedAt: string, at: string): string | null {
+  const moment = new Date(Math.floor(new Date(at).getTime() / 60_000) * 60_000).toISOString();
+  return new Date(moment).getTime() - new Date(startedAt).getTime() >= 60_000 ? moment : null;
+}
+
+/** Whether a break began after the minute in which the clock was split; one that was going on ends with the change. */
+export const breaksLater = (breakStartedAt: string, split: string) => new Date(breakStartedAt).getTime() - new Date(split).getTime() >= 60_000;
+
 export interface ServerClock extends TimerState {
   /** server time of this state */
   asOf: string;
 }
 
 export interface TimerAction {
-  action: 'start' | 'stop' | 'break_start' | 'break_end' | 'update' | 'discard';
+  /** switch: books the time so far and goes on with other details at once */
+  action: 'start' | 'stop' | 'break_start' | 'break_end' | 'update' | 'switch' | 'discard';
   at?: string;
   /** end that the person gave for a forgotten clock (only for stop); `at` stays the moment of the tap */
   endedAt?: string;
@@ -42,6 +86,7 @@ export interface TimerAction {
   type?: EntryType;
   location?: EntryLocation;
   projectId?: string | null;
+  /** for a switch the note of what comes now; the hours before keep theirs */
   note?: string | null;
 }
 
@@ -80,6 +125,12 @@ export function applyAction(c: Clock, a: TimerAction): Clock {
       return c.breakStartedAt ? c : { ...c, breakStartedAt: at };
     case 'break_end':
       return c.breakStartedAt ? { ...c, breakStartedAt: null, breakMinutes: c.breakMinutes + minutes(c.breakStartedAt, at) } : c;
+    case 'switch': {
+      const from = switchMoment(c.startedAt!, at);
+      // a break that began on another device after the change goes on
+      const onBreak = from && c.breakStartedAt && breaksLater(c.breakStartedAt, from) ? c.breakStartedAt : null;
+      return { ...c, type: a.type ?? c.type, location: a.location ?? c.location, projectId: a.projectId === undefined ? c.projectId : a.projectId, ...(from ? { startedAt: from, breakStartedAt: onBreak, breakMinutes: 0, note: a.note ?? null } : { note: a.note === undefined ? c.note : a.note }) };
+    }
     case 'update':
       return { ...c, type: a.type ?? c.type, location: a.location ?? c.location, projectId: a.projectId === undefined ? c.projectId : a.projectId, note: a.note === undefined ? c.note : a.note };
   }

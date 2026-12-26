@@ -1,5 +1,6 @@
 import 'server-only';
 import type { DbClient } from '@/db/client';
+import { placesOf } from '@/domain/places';
 import { addDays, toISODate, toLocalTime } from '@/domain/time';
 import { todayState, type TodayState } from '@/domain/today';
 import type { EntryType } from '@/domain/types';
@@ -29,6 +30,7 @@ export interface TodayRow {
 /** Who is there, who is away and who is missing according to the published plan. `employees` are evaluated for the current month. */
 export async function todayBoard(db: DbClient, org: OrgRow, employees: Array<Pick<EvaluatedPeriod, 'user' | 'summary'>>, clocks: ClockNow[], requests: AbsenceRow[], at = new Date()): Promise<TodayRow[]> {
   const tz = org.time_zone;
+  const usual = placesOf(org.settings).standard;
   const today = toISODate(at, tz);
   // a forgotten clock says nothing about today; it is listed under "Zu klären"
   const people = employees.filter((e) => e.user.active && recordsTime(e.user) && !clocks.some((c) => c.user_id === e.user.id && isForgotten(c)));
@@ -55,7 +57,7 @@ export async function todayBoard(db: DbClient, org: OrgRow, employees: Array<Pic
     const main = {
       late: planned,
       planned,
-      working: clock && `seit ${toISODate(clock.started_at, tz) === today ? fmtTime(clock.started_at, tz) : fmtDateTime(clock.started_at, tz)}${clock.location === 'office' ? '' : `, ${placeLabel(clock.location)}`}`,
+      working: clock && `seit ${toISODate(clock.started_at, tz) === today ? fmtTime(clock.started_at, tz) : fmtDateTime(clock.started_at, tz)}${clock.location === usual ? '' : `, ${placeLabel(clock.location)}`}`,
       expected: shift && `ab ${shift.start}`,
       away: null,
       done: last && `bis ${fmtTime(last, tz)}`,

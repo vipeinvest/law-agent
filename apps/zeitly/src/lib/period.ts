@@ -286,14 +286,14 @@ export async function evaluateMonth(db: DbClient, org: OrgRow, user: UserRow, ye
   });
 }
 
-/** The weeks of part-time work that end in a month, by the contract and rules the month was or will be approved with, what of their extra hours is paid, and credit paid out by hand next to the overtime that was kept as time. */
-export async function extraWeeksOf(db: DbClient, org: OrgRow, user: UserRow, year: number, month: number): Promise<{ weeks: ExtraWeek[]; paid: number; paidCredit: number; paidKept: number; keptOvertime: number }> {
+/** The weeks of part-time work that end in a month, by the contract and rules the month was or will be approved with, what of their extra hours is paid, and credit paid out by hand next to the overtime that was kept as time. `uncounted`: extra hours of an approved month that its approval did not show yet. */
+export async function extraWeeksOf(db: DbClient, org: OrgRow, user: UserRow, year: number, month: number): Promise<{ weeks: ExtraWeek[]; paid: number; paidCredit: number; paidKept: number; keptOvertime: number; uncounted: number }> {
   const period = await getPeriod(db, org.id, user.id, year, month);
   const closed = period && isFrozenStatus(period.status) ? await ensureSnapshot(db, org, user, period.id) : null;
   const terms = closed ? { rules: closed.rules, employment: closed.employment } : await getTerms(db, period);
-  const { extraWeeks = [], settlement, bookings } = await evaluateMonth(db, org, user, year, month, 0, terms, { average: false, extraWeeks: true });
+  const { extraWeeks = [], settlement, bookings, mehrarbeitMinutes } = await evaluateMonth(db, org, user, year, month, 0, terms, { average: false, extraWeeks: true });
   // credit paid without a surcharge had it already, so it is kept overtime and no extra hours
-  return { weeks: extraWeeks, paid: settlement?.paidExtra ?? 0, paidCredit: paidOut({ bookings }, 'payout50'), paidKept: paidOut({ bookings }, 'payout'), keptOvertime: settlement ? settlement.kept50 + settlement.kept100 + settlement.bonus : 0 };
+  return { weeks: extraWeeks, paid: settlement?.paidExtra ?? 0, paidCredit: paidOut({ bookings }, 'payout50'), paidKept: paidOut({ bookings }, 'payout'), keptOvertime: settlement ? settlement.kept50 + settlement.kept100 + settlement.bonus : 0, uncounted: closed ? Math.max(0, mehrarbeitMinutes - closed.summary.mehrarbeitMinutes) : 0 };
 }
 
 /** Fingerprint of the month's bookings and absences as they are now (see recordsFingerprint). */

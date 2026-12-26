@@ -25,8 +25,13 @@ export async function openRequests(db: DbClient, orgId: string, year: number, mo
 }
 
 /** Days of an unapproved month that still need a booking or an absence; not the day of a clock that still runs. */
-export function missingOf(e: Pick<EvaluatedPeriod, 'summary' | 'period' | 'user' | 'org' | 'employment'>, requests: OpenRequest[], clock?: Pick<TimerRow, 'started_at'> | null): ISODate[] {
-  if (isFrozenStatus(e.period?.status)) return [];
+export function missingOf(e: OfMonth, requests: OpenRequest[], clock?: Pick<TimerRow, 'started_at'> | null): ISODate[] {
+  return isFrozenStatus(e.period?.status) ? [] : withoutTimes(e, requests, clock);
+}
+
+type OfMonth = Pick<EvaluatedPeriod, 'summary' | 'period' | 'user' | 'org' | 'employment'>;
+/** The same for approved months too: days that were left without times when the month was approved. */
+export function withoutTimes(e: OfMonth, requests: OpenRequest[] = [], clock?: Pick<TimerRow, 'started_at'> | null): ISODate[] {
   const own = requests.filter((r) => r.user_id === e.user.id && !r.half_day).map((r) => ({ from: r.date_from, to: r.date_to }));
   const tz = e.org.time_zone;
   const running = clock ? toISODate(clock.started_at, tz) : null;
@@ -36,14 +41,26 @@ export function missingOf(e: Pick<EvaluatedPeriod, 'summary' | 'period' | 'user'
 
 export const isForgotten = (t: Pick<TimerRow, 'started_at' | 'type'>) => Date.now() - new Date(t.started_at).getTime() > maxClockMinutes(t.type) * 60_000;
 
-/** Why somebody should look at a submitted month before it is approved; empty = nothing stands out. */
-export function reviewReasons(e: EvaluatedPeriod, missing: ISODate[]): string[] {
+const standsOut = (e: Pick<EvaluatedPeriod, 'summary'>, missing: ISODate[]): string[] => {
   const { errorCount, warnCount } = e.summary;
   const n = (count: number, one: string, many: string) => (count ? [`${count} ${count === 1 ? one : many}`] : []);
+  return [...n(errorCount, 'Verstoß', 'Verstöße'), ...n(warnCount, 'Hinweis', 'Hinweise'), ...n(missing.length, 'Tag ohne Zeiten', 'Tage ohne Zeiten')];
+};
+
+/** Why somebody should look at a month that nobody handed in; empty = nothing stands out. */
+export function openReasons(e: Pick<EvaluatedPeriod, 'summary' | 'period'>, missing: ISODate[]): string[] {
   return [
-    ...n(errorCount, 'Verstoß', 'Verstöße'),
-    ...n(warnCount, 'Hinweis', 'Hinweise'),
-    ...n(missing.length, 'Tag ohne Zeiten', 'Tage ohne Zeiten'),
+    ...standsOut(e, missing),
+    ...(e.period?.status === 'reopened' ? ['wieder geöffnet'] : []),
+    // by the roster a month without shifts has no missing days: nobody knows whether something was forgotten
+    ...(e.summary.days.some((d) => d.entries.length || d.absenceType) ? [] : ['keine Buchungen']),
+  ];
+}
+
+/** Why somebody should look at a submitted month before it is approved; empty = nothing stands out. */
+export function reviewReasons(e: EvaluatedPeriod, missing: ISODate[]): string[] {
+  return [
+    ...standsOut(e, missing),
     ...(e.period?.employee_note ? ['Anmerkung'] : []),
     ...(e.submission?.by === 'employee' ? [] : ['nicht selbst eingereicht']),
     ...(e.changedAfterSubmission || e.recalculatedAfterSubmission ? ['seit der Bestätigung geändert'] : []),

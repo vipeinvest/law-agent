@@ -12,7 +12,7 @@ import { orgPlaces, placeFor } from './places';
 import { assertCanManage, assertProject, plannedPeople } from './team';
 import { evaluatePeriod } from '@/domain/rules';
 import { isYouth } from '@/domain/youth';
-import type { EntryLocation, TimeEntry, Violation } from '@/domain/types';
+import type { EntryLocation, OrgRules, TimeEntry, Violation } from '@/domain/types';
 import { holidayMap, yearsInRange } from '@/domain/holidays';
 import { addDays, isoWeekday, isoWeekKey, localDateTimeToInstant, minutesBetween, toISODate, weekStart } from '@/domain/time';
 import { escapeHtml, layout, sendMail } from './mail';
@@ -169,6 +169,8 @@ export interface PublishCheck {
   userId: string;
   userName: string;
   violations: Violation[];
+  /** under 18: fewer findings with the rule for hotels and restaurants */
+  hospitality?: true;
 }
 
 /** AZG pre-check of the planned week for the own people (treats shifts as if worked). */
@@ -198,8 +200,12 @@ export async function checkWeek(db: DbClient, s: Session, monday: string): Promi
     // under 18 the days at vocational school count for the week
     const school = isYouth(employment, monday) ? approvedAbsences.filter((a) => a.user_id === u.id && a.type === 'training').map(toAbsence) : [];
     const violations: Violation[] = [];
+    const evaluate = (ym: string, by: OrgRules) => evaluatePeriod({ userId: u.id, year: Number(ym.slice(0, 4)), month: Number(ym.slice(5, 7)), rules: by, employment, entries: synthetic, absences: school, balanceStartMinutes: 0, now: '2100-01-01T00:00:00Z' });
+    const youth = (list: Violation[]) => list.filter((v) => v.code.startsWith('YOUTH_') && v.date >= monday && v.date <= sunday).length;
+    let hospitality = false;
     for (const ym of months) {
-      const r = evaluatePeriod({ userId: u.id, year: Number(ym.slice(0, 4)), month: Number(ym.slice(5, 7)), rules, employment, entries: synthetic, absences: school, balanceStartMinutes: 0, now: '2100-01-01T00:00:00Z' });
+      const r = evaluate(ym, rules);
+      if (!rules.youthHospitality && youth(r.violations)) hospitality ||= youth(evaluate(ym, { ...rules, youthHospitality: true }).violations) < youth(r.violations);
       for (const v of r.violations) if (v.date >= monday && v.date <= sunday && v.severity !== 'info' && !['ENTRY_OPEN', 'ENTRY_ON_ABSENCE_DAY', 'FLEX_CORE'].includes(v.code)) violations.push(v); // whoever plans a shift decides when it is
     }
     for (const x of mine) {
@@ -215,7 +221,7 @@ export async function checkWeek(db: DbClient, s: Session, monday: string): Promi
     // what is about one shift is said for each of the day
     const key = (v: Violation) => v.code + v.date + (v.code.startsWith('PLAN_') ? v.message : '');
     const seen = new Set<string>();
-    out.push({ userId: u.id, userName: u.name, violations: violations.filter((v) => !seen.has(key(v)) && seen.add(key(v))) });
+    out.push({ userId: u.id, userName: u.name, violations: violations.filter((v) => !seen.has(key(v)) && seen.add(key(v))), ...(hospitality && { hospitality }) });
   }
   return out;
 }
@@ -265,7 +271,10 @@ export async function publishWeek(db: DbClient, s: Session, actor: AuditActor, m
       for (const found of await checkWeek(c, s, week)) {
         if (!found.violations.length || !moved.some((x) => x.user_id === found.userId && weekStart(x.date) === week)) continue;
         const same = checks.find((k) => k.userId === found.userId);
-        if (same) same.violations.push(...found.violations);
+        if (same) {
+          same.violations.push(...found.violations);
+          if (found.hospitality) same.hospitality = true;
+        }
         else checks.push(found);
       }
     }

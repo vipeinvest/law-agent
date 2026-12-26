@@ -9,7 +9,7 @@ import { assertDepartment, withDepartment } from '@/lib/departments';
 import type { UserRow } from '@/lib/org';
 import { toISODate } from '@/domain/time';
 import { adultOn, isYouth } from '@/domain/youth';
-import { employmentSchema } from '@/lib/employment-schema';
+import { assertDayHours, employmentSchema } from '@/lib/employment-schema';
 import { fmtMonth } from '@/lib/format';
 import { getTimer, getUser } from '@/lib/repo';
 import { endLogins } from '@/lib/access';
@@ -86,6 +86,7 @@ export const POST = handler(async (req) => {
   if (!s) return unauthorized();
   const b = await parseBody(req, personSchema);
   if (b.role === 'owner' && s.user.role !== 'owner') throw new ApiError(403, 'Nur Inhaber:innen können weitere Inhaber:innen anlegen.');
+  assertDayHours(b.employment);
   const db = await getDb();
   const email = b.email;
   assertReachable(b.role, email);
@@ -140,6 +141,7 @@ export const PATCH = handler(async (req) => {
   if (b.employment?.recordsTime === false && before.employment?.recordsTime !== false) await assertRecordsClosed(db, s.org.id, b.id);
   // sent by the form: the contract it was opened with; an old tab must not undo a change made since
   if (b.employment && ((b.contractSince !== undefined && b.contractSince !== currentSince(before.employment ?? {})) || (b.dates && !sameDates(before.employment, b.dates)))) throw new ApiError(409, 'Der Vertrag wurde inzwischen an anderer Stelle geändert. Bitte die Seite neu laden und die Änderung noch einmal eintragen.');
+  if (b.employment) assertDayHours(b.employment, before.employment as z.infer<typeof employmentSchema> | null);
   // a form that knows nothing of earlier contracts does not remove them
   if (b.employment && !b.employment.earlier && before.employment?.earlier) b.employment.earlier = before.employment.earlier as z.infer<typeof employmentSchema>['earlier'];
   if (b.employment) b.employment.birthDate = ageOnRecord({ ...b.employment, birthDate: b.employment.birthDate === undefined ? before.employment?.birthDate : b.employment.birthDate }, s.org.time_zone, before.employment?.birthDate);

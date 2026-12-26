@@ -1,5 +1,9 @@
 import { z } from 'zod';
+import { sameDays } from '@/domain/contract';
+import { fitsWeek } from '@/domain/day-hours';
 import { isoDate } from '@/domain/fields';
+import type { ContractTerms } from '@/domain/types';
+import { ApiError } from './api';
 
 const terms = {
   weeklyMinutes: z.number().int().min(0).max(3600),
@@ -32,3 +36,10 @@ export const employmentSchema = z.object({
   autoAdoptPlan: z.boolean().optional(),
   hourlyCost: z.number().min(0).max(1000).nullable().optional(),
 });
+
+/** Hours of single days have to make up the week. What was stored before stays as it is while nothing of it changes. */
+export function assertDayHours(next: ContractTerms, stored?: ContractTerms | null): void {
+  if (!next.dailyPattern || next.targetMode === 'plan' || fitsWeek(next.workDays, next.weeklyMinutes, next.dailyPattern)) return;
+  if (stored?.dailyPattern && sameDays(next, stored)) return;
+  throw new ApiError(400, 'Die Stunden der Tage ergeben zusammen nicht die Wochenstunden.');
+}

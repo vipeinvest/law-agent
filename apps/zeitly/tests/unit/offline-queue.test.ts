@@ -131,6 +131,19 @@ describe('offline queue', () => {
     expect(sent.map((b) => b.clientId)).toEqual(['id-1', 'id-2', 'id-3', 'id-4']);
     expect(q.failed(ANNA)).toEqual([]);
   });
+  it('without the change of project the clock before runs on, and its stop counts for it', async () => {
+    online = false;
+    const q = open();
+    await q.act(ANNA, { action: 'start', at: T(8) });
+    await q.act(ANNA, { action: 'switch', at: T(9), startedAt: T(8), projectId: 'gone' });
+    await q.act(ANNA, { action: 'break_start', at: T(10), startedAt: T(9) });
+    await q.act(ANNA, { action: 'stop', at: T(12), startedAt: T(9) });
+    online = true;
+    answer = (b) => (b.action === 'switch' ? { status: 400, body: { error: 'Projekt nicht gefunden.' } } : { status: 200, body: state(b.action !== 'stop') });
+    expect(await q.flush(ANNA)).toMatchObject({ reason: null });
+    expect(sent.map((b) => [b.action, b.startedAt])).toEqual([['start', undefined], ['switch', T(8)], ['break_start', T(8)], ['stop', T(8)]]);
+    expect(q.failed(ANNA).map((f) => f.items.map((i) => i.body.action))).toEqual([['switch']]);
+  });
   it('refused actions stay listed until they are discarded', async () => {
     online = false;
     const q = open();

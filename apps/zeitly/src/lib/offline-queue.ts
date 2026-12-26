@@ -145,7 +145,9 @@ export function createQueue(env: Env) {
       items.push(i);
     }
     const ids = new Set(items.map((i) => i.id));
-    const keep = all.filter((i) => !ids.has(i.id));
+    // without the change the clock before runs on, and what was tapped afterwards is meant for it
+    const same = item.body.action === 'switch' ? item.body : null;
+    const keep = all.filter((i) => !ids.has(i.id)).map((i) => (same && i.userId === item.userId && sameInstant(i.body.startedAt, same.at) ? { ...i, body: { ...i.body, startedAt: same.startedAt } } : i));
     const shift: FailedShift = { id: item.id, userId: item.userId, message, items: items.map(({ errors: _e, errorsSince: _s, ...i }) => i) };
     const caller = direct.get(item.id);
     if (caller) caller.message = message;
@@ -164,13 +166,13 @@ export function createQueue(env: Env) {
   }
 
   /**
-   * The server books a start at its own time when the phone clock runs ahead; the rest of the shift waiting here follows.
+   * The server books a start or a change of project at its own time when the phone clock runs ahead; the rest of the shift waiting here follows.
    * A repeated start answers with the clock that runs now, which may be a later one from another device.
    */
   function followStart(all: QueueItem[], start: QueueItem, answer: Partial<ServerClock> & { repeated?: boolean }): QueueItem[] {
     const tapped = start.body.at;
     const booked = answer.startedAt;
-    if (start.body.action !== 'start' || !tapped || !booked || sameInstant(tapped, booked)) return all;
+    if ((start.body.action !== 'start' && start.body.action !== 'switch') || !tapped || !booked || sameInstant(tapped, booked)) return all;
     if (answer.repeated && new Date(booked) > new Date(tapped)) return all;
     return all.map((i) => (i.userId === start.userId && sameInstant(i.body.startedAt, tapped) ? { ...i, body: { ...i.body, startedAt: booked } } : i));
   }

@@ -19,6 +19,8 @@ const schema = z.object({
   reason: z.string().max(500).optional(),
   terms: z.enum(['keep', 'today']).optional(),
   withNext: z.boolean().optional(),
+  /** approve although days without times were named */
+  gapsSeen: z.boolean().optional(),
 });
 
 /** Before reopening a month: which later months are closed already, and how its own figures would change. */
@@ -35,7 +37,7 @@ const approvals = z.array(z.object({ id: z.string().uuid(), approvedAt: z.string
 const items = z.array(z.string().uuid()).max(20_000).default([]);
 const anySchema = z.union([
   z.object({ action: z.literal('export'), year: month.year, month: month.month, periods: approvals, items }),
-  z.object({ action: z.literal('approve_clean'), items: z.array(z.object(month)).min(1).max(200) }),
+  z.object({ action: z.literal('approve_clean'), which: z.enum(['submitted', 'open']).default('submitted'), items: z.array(z.object(month)).min(1).max(200) }),
   z.object({ action: z.literal('remind'), ...month }),
   z.object({ action: z.literal('countersign'), year: month.year, month: month.month, approvedAt: z.string().datetime() }),
   schema,
@@ -51,9 +53,9 @@ export const POST = handler(async (req) => {
     case 'submit':
       return json({ period: await submitPeriod(db, s, actor, b.year, b.month, b.note ?? null, b.userId) });
     case 'approve':
-      return json({ period: await approvePeriod(db, s, actor, b.userId ?? s.user.id, b.year, b.month) });
+      return json({ period: await approvePeriod(db, s, actor, b.userId ?? s.user.id, b.year, b.month, { askGaps: !b.gapsSeen }) });
     case 'approve_clean':
-      return json({ results: await approveClean(db, s, actor, b.items) });
+      return json({ results: await approveClean(db, s, actor, b.items, b.which) });
     case 'remind':
       await remindPerson(db, s, actor, b.userId, b.year, b.month);
       return json({ ok: true });

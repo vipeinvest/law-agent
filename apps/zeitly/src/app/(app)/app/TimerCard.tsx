@@ -7,7 +7,7 @@ import clsx from 'clsx';
 import { DurationInput, durationToBook } from '@/components/HourInputs';
 import { useQueue } from '@/components/QueuePanel';
 import { addDays, formatMinutes, localDateTimeToInstant, toISODate } from '@/domain/time';
-import { clockEnd, clockSeconds, LONG_CLOCK_MINUTES, maxClockMinutes, replay, toClock, typedBreak, type Clock, type ServerClock, type TimerAction } from '@/lib/clock';
+import { clockEnd, clockSeconds, LONG_CLOCK_MINUTES, maxClockMinutes, replay, SETTLING_MINUTES, switchMoment, toClock, typedBreak, type Clock, type PlannedStop, type ServerClock, type TimerAction } from '@/lib/clock';
 import { useT } from '@/i18n/client';
 import { tk } from '@/i18n/core';
 import { fmtDate, fmtTime } from '@/lib/format';
@@ -56,7 +56,9 @@ function PlacePicker({ value, onPick }: { value: EntryLocation; onPick: (l: Entr
   );
 }
 
-export function TimerCard({ userId, timeZone, initial, projects, recordMode, todayDate, hints, workedTodayMinutes, place }: { userId: string; timeZone: string; initial: ServerClock; projects: Project[]; recordMode: 'full' | 'duration_only'; todayDate: string; hints: string[]; workedTodayMinutes: number; /** most likely place, chosen beforehand */ place: EntryLocation }) {
+type Details = Pick<Clock, 'location' | 'type' | 'projectId'>;
+
+export function TimerCard({ userId, timeZone, initial, projects, recordMode, todayDate, hints, workedTodayMinutes, place, planned }: { userId: string; timeZone: string; initial: ServerClock; projects: Project[]; recordMode: 'full' | 'duration_only'; todayDate: string; hints: string[]; workedTodayMinutes: number; /** most likely place, chosen beforehand */ place: EntryLocation; /** end of the shift, when the clock was not stopped */ planned?: PlannedStop | null }) {
   const t = useT();
   const router = useRouter();
   const queue = useQueue();
@@ -70,9 +72,10 @@ export function TimerCard({ userId, timeZone, initial, projects, recordMode, tod
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [location, setLocation] = useState<EntryLocation>(clock.startedAt ? clock.location : place);
-  const [type, setType] = useState<Clock['type']>(clock.type);
-  const [projectId, setProjectId] = useState<string | null>(clock.projectId);
+  /** what the next start is for */
+  const [draft, setDraft] = useState<Details>({ location: clock.startedAt ? clock.location : place, type: clock.type, projectId: clock.projectId });
+  /** picked for the running clock, but it is still open from when on it counts */
+  const [change, setChange] = useState<Partial<Details> | null>(null);
   const [note, setNote] = useState(clock.note ?? '');
   const [end, setEnd] = useState('');
   const [pause, setPause] = useState('');
@@ -89,15 +92,14 @@ export function TimerCard({ userId, timeZone, initial, projects, recordMode, tod
   // another clock than before (offline copy replayed, started on another device): show its details
   useEffect(() => {
     if (!clock.startedAt) return;
-    setType(clock.type);
-    setProjectId(clock.projectId);
     setNote(clock.note ?? '');
+    setChange(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [clock.startedAt]);
   // also after a change that the server refused, or when it knows the place under another name
   useEffect(() => {
-    if (clock.startedAt) setLocation(clock.location);
-  }, [clock.startedAt, clock.location]);
+    if (clock.startedAt) setDraft({ location: clock.location, type: clock.type, projectId: clock.projectId });
+  }, [clock.startedAt, clock.location, clock.type, clock.projectId]);
 
   // a refusal that arrives when this card is gone, or disappears with it, is listed by the queue instead
   const onScreen = useRef(true);
@@ -112,32 +114,62 @@ export function TimerCard({ userId, timeZone, initial, projects, recordMode, tod
     };
   }, [userId]);
 
+  const { location, type, projectId }: Details = clock.running ? { ...clock, ...change } : draft;
+  const changed = clock.running && (location !== clock.location || type !== clock.type || projectId !== clock.projectId);
   const live = clockSeconds(clock, now);
+  /** A clock without a project was most likely started without thinking of it. */
+  const sinceStart = changed && !clock.projectId && location === clock.location && type === clock.type;
   const forgotten = !!clock.startedAt && now - new Date(clock.startedAt).getTime() > maxClockMinutes(clock.type) * 60_000;
 
-  async function act(body: TimerAction) {
+  async function act(body: TimerAction): Promise<boolean> {
     setError(null);
     setNotice(null);
     setLong(null);
     const startedAt = body.action === 'start' ? undefined : (clock.startedAt ?? undefined);
-    const at = new Date().toISOString();
+    const tapped = new Date().toISOString();
+    const at = (body.action === 'switch' && startedAt && switchMoment(startedAt, tapped)) || tapped;
     const res = await deviceQueue().act(userId, { ...body, at, startedAt }, () => onScreen.current && document.visibilityState === 'visible');
     if (res.status === 'refused') setError(t.msg(res.message));
     const booked = deviceQueue().snapshot().clock;
     if (res.status === 'sent' && body.location && booked?.userId === userId && booked.state.running && booked.state.location !== body.location) setNotice(t('„{before}“ gibt es nicht mehr. Gebucht wird „{now}“, du kannst den Ort hier ändern.', { before: placeText(body.location, t), now: placeText(booked.state.location, t) }));
     if (res.status === 'sent' && body.action === 'stop' && !body.endedAt && startedAt && clock.type !== 'oncall' && new Date(at).getTime() - new Date(startedAt).getTime() > LONG_CLOCK_MINUTES * 60_000) setLong({ date: toISODate(startedAt, timeZone), until: at });
     if (res.status !== 'waiting') router.refresh();
+    if (res.status !== 'refused' && (body.action === 'switch' || body.location || body.type || body.projectId !== undefined)) setChange(null);
+    return res.status === 'sent';
+  }
+  /** Another project in the middle of the day must not rename the hours before it, so the person says from when on it counts. */
+  function pick(patch: Partial<Details>) {
+    if (!clock.startedAt || !clock.running) return setDraft({ ...draft, ...patch });
+    if (!changed && Date.now() - new Date(clock.startedAt).getTime() < SETTLING_MINUTES * 60_000) return void act({ action: 'update', ...patch });
+    setNotice(null);
+    const next = { ...change, ...patch };
+    setChange(next);
+    if (Object.entries(next).every(([k, v]) => clock[k as keyof Details] === v)) saveNote();
+  }
+  /** A note typed while a change is open belongs to what comes now, so it waits for the answer. */
+  function saveNote() {
+    if (clock.running && note.trim() !== (clock.note ?? '')) void act({ action: 'update', note: note.trim() || null });
+  }
+  async function switchNow() {
+    const at = clock.startedAt && switchMoment(clock.startedAt, new Date().toISOString());
+    const sent = await press({ action: 'switch', location, type, projectId, note: note.trim() === (clock.note ?? '') ? undefined : note.trim() || null });
+    if (at && sent) setNotice((n) => n ?? t('Bis {time} gebucht. Die Uhr läuft jetzt neu.', { time: fmtTime(at, timeZone) }));
+  }
+  /** Whoever picks something and taps Stopp right away means the whole time. */
+  async function stop() {
+    const details = changed && act({ action: 'update', location, type, projectId });
+    // stored on the device right away, before the answer to the details: whoever closes the app now has clocked out
+    await Promise.all([details, press({ action: 'stop', note: note.trim() || null })]);
   }
   /** Start, Stopp and Pause wait for the answer; details of the running clock are sent alongside. */
-  async function press(body: TimerAction) {
+  async function press(body: TimerAction): Promise<boolean> {
     setBusy(true);
     setNow(Date.now());
-    await act(body).finally(() => setBusy(false));
+    return act(body).finally(() => setBusy(false));
   }
 
   /** The clock ran on after work: the person names the time they left, which is always less than a day after the start. */
-  async function bookForgotten(e: FormEvent) {
-    e.preventDefault();
+  async function bookForgotten(end: string, pause: string) {
     if (!clock.startedAt || !/^\d{2}:\d{2}$/.test(end)) return setError(t('Bitte gib die Uhrzeit an, zu der du aufgehört hast.'));
     const endedAt = clockEnd(clock.startedAt, end, timeZone);
     if (new Date(endedAt).getTime() - new Date(clock.startedAt).getTime() > maxClockMinutes(clock.type) * 60_000) return setError(t('Das wären mehr als {n} Stunden. Bitte prüfe die Uhrzeit.', { n: maxClockMinutes(clock.type) / 60 }));
@@ -217,6 +249,7 @@ export function TimerCard({ userId, timeZone, initial, projects, recordMode, tod
   }
 
   if (forgotten && clock.startedAt) {
+    const breakClocked = clock.breakMinutes > 0 || !!clock.breakStartedAt;
     const date = (iso: string) => fmtDate(toISODate(iso, timeZone), { weekday: true, year: false }, t);
     return (
       <section className="card p-5 ring-2 ring-amber-400/60" data-testid="timer-forgotten">
@@ -224,14 +257,19 @@ export function TimerCard({ userId, timeZone, initial, projects, recordMode, tod
         <p className="text-sm text-muted mt-1">
           {t('Die Uhr läuft seit {time}. Wann hast du aufgehört?', { time: `${date(clock.startedAt)}, ${fmtTime(clock.startedAt, timeZone)}` })}
         </p>
-        <form className="mt-3 flex flex-wrap items-end gap-2" onSubmit={bookForgotten}>
+        {planned && (
+          <button type="button" className="btn-secondary mt-3" onClick={() => bookForgotten(planned.end, breakClocked ? '' : String(planned.breakMinutes))} disabled={busy} data-testid="stop-as-planned">
+            {[t('Wie geplant: {time}', { time: planned.end }), !breakClocked && planned.breakMinutes > 0 && t('Pause {time}', { time: t('{n} min', { n: planned.breakMinutes }) })].filter(Boolean).join(', ')}
+          </button>
+        )}
+        <form className="mt-3 flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); bookForgotten(end, pause); }}>
           <div>
             <label className="label" htmlFor="t-end">
               {t('Arbeitsende')}
             </label>
             <input id="t-end" type="time" className="input w-36 tabular-nums" value={end} onChange={(e) => { setError(null); setEnd(e.target.value); }} required />
           </div>
-          {clock.breakMinutes === 0 && !clock.breakStartedAt && (
+          {!breakClocked && (
             <div>
               <label className="label" htmlFor="t-pause">
                 {t('Pause (min)')}
@@ -266,6 +304,7 @@ export function TimerCard({ userId, timeZone, initial, projects, recordMode, tod
               {t('Pausen {n} min', { n: Math.floor(live.breaks / 60) })} {onBreak && <span className="text-amber-700 font-medium">· {t('aktuelle Pause {time}', { time: fmt(live.currentBreak) })}</span>}
             </div>
           )}
+          {clock.running && workedTodayMinutes > 0 && toISODate(clock.startedAt!, timeZone) === todayDate && <div className="text-xs text-muted mt-1">{t('Heute davor gebucht: {time}', { time: `${formatMinutes(workedTodayMinutes)} h` })}</div>}
         </div>
         <div className="grid grid-flow-col auto-cols-fr sm:grid-flow-row gap-2 shrink-0">
           {!clock.running ? (
@@ -274,7 +313,7 @@ export function TimerCard({ userId, timeZone, initial, projects, recordMode, tod
             </button>
           ) : (
             <>
-              <button className="btn-danger h-14 sm:h-12" onClick={() => press({ action: 'stop', note: note.trim() || null })} disabled={busy} data-testid="timer-stop">
+              <button className="btn-danger h-14 sm:h-12" onClick={stop} disabled={busy} data-testid="timer-stop">
                 <Square className="w-4 h-4 shrink-0" /> {t('Stopp')}
               </button>
               {onBreak ? (
@@ -294,18 +333,11 @@ export function TimerCard({ userId, timeZone, initial, projects, recordMode, tod
       <div className="mt-4 flex flex-wrap gap-2">
         <PlacePicker
           value={location}
-          onPick={(l) => {
-            setLocation(l);
-            if (clock.running) act({ action: 'update', location: l });
-          }}
+          onPick={(l) => pick({ location: l })}
         />
         <button
           type="button"
-          onClick={() => {
-            const next = type === 'travel' ? 'work' : 'travel';
-            setType(next);
-            if (clock.running) act({ action: 'update', type: next });
-          }}
+          onClick={() => pick({ type: type === 'travel' ? 'work' : 'travel' })}
           className={clsx('btn btn-sm', type === 'travel' ? 'btn-secondary' : 'btn-ghost border border-line')}
           aria-pressed={type === 'travel'}
         >
@@ -316,11 +348,7 @@ export function TimerCard({ userId, timeZone, initial, projects, recordMode, tod
         <select
           className="input"
           value={projectId ?? ''}
-          onChange={(e) => {
-            const v = e.target.value || null;
-            setProjectId(v);
-            if (clock.running) act({ action: 'update', projectId: v });
-          }}
+          onChange={(e) => pick({ projectId: e.target.value || null })}
           aria-label={t('Projekt / Kostenstelle')}
         >
           <option value="">{t('Kein Projekt')}</option>
@@ -330,8 +358,30 @@ export function TimerCard({ userId, timeZone, initial, projects, recordMode, tod
             </option>
           ))}
         </select>
-        <input className="input" placeholder={t('Notiz (optional)')} value={note} onChange={(e) => setNote(e.target.value)} onBlur={() => clock.running && note.trim() !== (clock.note ?? '') && act({ action: 'update', note: note.trim() || null })} maxLength={500} />
+        <input className="input" placeholder={t('Notiz (optional)')} value={note} onChange={(e) => setNote(e.target.value)} onBlur={() => !changed && saveNote()} maxLength={500} />
       </div>
+      {changed && (
+        <fieldset className="mt-3 rounded-lg bg-amber-50 border border-amber-200 p-3 text-sm" data-testid="timer-change">
+          <legend className="sr-only">{t('Ab wann gilt das?')}</legend>
+          <p className="font-medium" role="status">
+            {t('Ab wann gilt das?')}
+          </p>
+          <div className="mt-2 grid grid-cols-2 gap-2">
+            <button type="button" className={clsx(sinceStart ? 'btn-secondary' : 'btn-primary', 'h-12')} onClick={switchNow} disabled={busy}>
+              {t('Ab jetzt')}
+            </button>
+            <button type="button" className={clsx(sinceStart ? 'btn-primary' : 'btn-secondary', 'h-12')} onClick={() => press({ action: 'update', location, type, projectId, note: note.trim() || null })} disabled={busy}>
+              {t('Schon seit {time}', { time: fmtTime(clock.startedAt, timeZone) })}
+            </button>
+          </div>
+          <p className="text-muted mt-2">
+            {onBreak ? t('„Ab jetzt“ beendet die Pause, bucht die Zeit bisher und startet die Uhr neu.') : t('„Ab jetzt“ bucht die Zeit bisher und startet die Uhr neu.')}{' '}
+            <button type="button" className="underline" onClick={() => { setChange(null); saveNote(); }} disabled={busy}>
+              {t('Abbrechen')}
+            </button>
+          </p>
+        </fieldset>
+      )}
       {error && <p className="text-sm text-red-700 mt-2">{error}</p>}
       {notice && (
         <p role="status" className="text-sm mt-2 text-amber-800 bg-amber-50 rounded-lg px-3 py-2">

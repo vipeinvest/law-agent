@@ -58,7 +58,7 @@ async function confirmed(name: string, change: (c: Case) => Promise<unknown>, em
   const read = async () => evaluateUserMonth(b.db, await b.org(), await b.user(user), 2026, 11);
   const before = await read();
   await b.as(manager);
-  expect((await period({ action: 'approve', userId: user })).status).toBe(200);
+  expect((await period({ action: 'approve', gapsSeen: true, userId: user })).status).toBe(200);
   const after = await read();
   await b.as(admin);
   const pdf = await pdfText(new Uint8Array(await (await b.call(journal.GET, { url: `/api/export/journal?year=2026&month=11&userId=${user}` })).res.arrayBuffer()));

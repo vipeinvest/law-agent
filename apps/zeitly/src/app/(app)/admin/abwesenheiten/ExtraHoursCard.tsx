@@ -22,6 +22,7 @@ export async function ExtraHoursCard({ s, year, month, department, today }: { s:
             <Link href={`/admin/mitarbeiter/${p.userId}?tab=urlaub`} className="py-2 flex flex-wrap items-baseline justify-between gap-x-4 hover:bg-black/5">
               <span>
                 <span className="font-medium">{p.name}</span>
+                {p.uncounted > 0 && <span className="block text-muted">{fmtH(p.uncounted)} davon stehen in einem schon freigegebenen Monat nicht als Mehrarbeit. Zum Nachtragen den Monat wieder öffnen und neu freigeben.</span>}
                 {p.planned > 0 && <span className="block text-muted">{p.planned >= p.open ? 'Zeitausgleich dafür ist schon eingetragen' : `${fmtH(p.planned)} Zeitausgleich sind schon eingetragen`}</span>}
               </span>
               <span className="tabular-nums font-semibold">{fmtH(p.open - p.planned)} offen</span>

@@ -206,7 +206,7 @@ describe('times that do not match the booking', () => {
 describe('closed months', () => {
   const period = async (who: string, action: string, more: object = {}) => {
     await b.as(who);
-    expect((await b.call(periods.POST, { body: { action, year: 2026, month: 11, ...more } })).status).toBe(200);
+    expect((await b.call(periods.POST, { body: { action, gapsSeen: true, year: 2026, month: 11, ...more } })).status).toBe(200);
   };
   const NOVEMBER = { date: '2026-11-03', start: '08:00', end: '16:30' };
   const ask = async (entry: object, targetId: string) => {

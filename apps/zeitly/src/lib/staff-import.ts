@@ -4,11 +4,13 @@ import type { DbClient } from '@/db/client';
 import { parseDays, parseHours } from '@/domain/hours';
 import { parseWorkDays } from '@/domain/work-days';
 import { toISODate } from '@/domain/time';
+import { usualDayHours, type DayHours } from '@/domain/day-hours';
 import { DEFAULT_EMPLOYMENT, type Employment } from '@/domain/types';
+import { isYouth } from '@/domain/youth';
 import { ApiError } from './api';
 import { audit, type AuditActor } from './audit';
 import type { Session } from './auth';
-import { parseHireDate } from './import-file';
+import { parseHireDate, readDate } from './import-file';
 import { inviteUntold } from './invite';
 import { inTx } from './locks';
 import { orgRules, type UserRow } from './org';
@@ -17,7 +19,7 @@ import { insertVacationBooking } from './vacation';
 
 export const MAX_STAFF = 200;
 
-export const STAFF_FIELDS = ['name', 'firstName', 'lastName', 'email', 'personnelNo', 'weeklyHours', 'workDays', 'startDate', 'vacationDays', 'vacationLeft', 'balance'] as const;
+export const STAFF_FIELDS = ['name', 'firstName', 'lastName', 'email', 'personnelNo', 'weeklyHours', 'workDays', 'startDate', 'vacationDays', 'vacationLeft', 'balance', 'department', 'birthDate'] as const;
 export type StaffField = (typeof STAFF_FIELDS)[number];
 export type StaffColumns = Partial<Record<StaffField, number | null>>;
 
@@ -29,6 +31,8 @@ export const staffSchema = z.object({
   /** Work days of those for whom the list names none: the same every week, or changing ones by the roster. */
   byRoster: z.boolean().optional(),
   workDays: z.array(z.number().int().min(1).max(7)).min(1).max(7).transform((days) => [...new Set(days)].sort()).optional(),
+  /** Hours of each day for people with the usual week; null: all days equally long. */
+  dayHours: z.record(z.string().regex(/^[1-7]$/), z.number().int().min(1).max(720)).nullable().optional(),
   /** Indexes of lines that are not wanted. */
   skip: z.array(z.number().int().min(0)).max(MAX_STAFF * 2).default([]),
   dryRun: z.boolean().default(true),
@@ -50,12 +54,18 @@ export interface StaffRow {
   /** The list says nothing about the hours. */
   usualHours: boolean;
   workDays: number[];
+  dayHours?: DayHours;
   byRoster: boolean;
   startDate: string | null;
   vacationDays: number;
   /** Days left today, this year's entitlement included; null when the list says nothing. */
   vacationLeft: number | null;
   openingBalanceMinutes: number;
+  department: string | null;
+  /** Only of people under 18: their hours have rules of their own. Older ones are not kept. */
+  birthDate: string | null;
+  /** The list calls this person an apprentice, but nothing says how old they are. */
+  ageUnknown?: boolean;
 }
 
 const EMAIL = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]{2,}$/;
@@ -68,6 +78,8 @@ const BOTH_NAMES = /(nach|familien|zu)name.*vorname|vorname.*(nach|familien|zu)n
 const NEEDLES: Array<[StaffField, (h: string) => boolean]> = (
   [
     ['email', /e-?mail/],
+    ['birthDate', /^(?!.*(name|kind|partner|gatt|ehe|angehör)).*(geburtsda|geburtstag|^geb\.?( ?(am|datum|dat\.?))?$|geboren|birth)/],
+    ['department', /^(?!.*(leit|nr|nummer)).*(abteilung|^bereich$|^team$)/],
     ['name', BOTH_NAMES],
     ['firstName', /vorname|first ?name/],
     ['lastName', /nachname|familienname|zuname|last ?name/],
@@ -185,6 +197,8 @@ export function guessColumns(t: { headers: string[]; rows: string[][]; skip?: nu
   if (out.firstName != null && out.lastName != null) out.name = null;
   const mostly = (i: number, fits: (cell: string) => boolean) => ((cells) => cells.length > 0 && cells.filter(fits).length * 2 >= cells.length)(rows.map((r) => filled(r[i])).filter(Boolean));
   if (out.workDays != null && !mostly(out.workDays, (c) => parseWorkDays(c) !== null)) drop('workDays');
+  // a social security number next to it, or only the day and month: nothing to go by
+  if (out.birthDate != null && !mostly(out.birthDate, (c) => birthDate(c) !== null)) drop('birthDate');
   // when work starts in the morning, and a phone number below "Nr."
   if (out.startDate != null && mostly(out.startDate, (c) => /^\d{1,2}:\d{2}/.test(c))) drop('startDate');
   if (out.personnelNo != null && /tel|handy|mobil|^nr\.?$|^nummer$/.test(heads[out.personnelNo]) && mostly(out.personnelNo, (c) => /^(\+|0[1-9])[\d /()-]{6,}$/.test(c))) drop('personnelNo');
@@ -205,6 +219,8 @@ function weekHours(s: string, full = 2400): number | null {
   const n = parseHours(s.replace(/wochen(?=st)/i, '').replace(/ ?(?:\/|pro|je|p\.)? ?w(?:o(?:che)?|ö(?:ch(?:entl(?:ich)?)?)?)?\.?$/i, ''));
   return n !== null && n <= 3600 ? n : null;
 }
+/** Two digits stand for a year that is over: "48" is 1948. */
+const birthDate = (s: string): string | null => ((d) => (d && d > new Date().toISOString().slice(0, 10) && !/\d{4}/.test(s) ? `${Number(d.slice(0, 4)) - 100}${d.slice(4)}` : d))(readDate(s, 1900));
 const MONTH_NAMES = ['jän|jan', 'feb', 'mär|mrz|maer', 'apr', 'mai', 'jun', 'jul', 'aug', 'sep', 'okt', 'nov', 'dez'];
 /** Many lists only know the month: "März 2021" or "03/2021" is its first day. */
 function hireDate(s: string): string | null {
@@ -217,7 +233,9 @@ function hireDate(s: string): string | null {
 const TITLES = /,(?: ?(?:dr|mag|ing|di|fh|dipl|ba|bsc|bed|msc|ma|mba|med|bakk|phd|ll\.?[bm]|jun|sen|jr|sr)\b[.()]*)+$/i;
 type Known = Pick<UserRow, 'id' | 'name' | 'email' | 'personnel_no' | 'active' | 'invited_at' | 'last_login_at'>;
 
-function readRows(req: z.infer<typeof staffSchema>, known: Known[], defaults: Employment): StaffRow[] {
+const APPRENTICE = /\blehrling(?!s\p{L})|\blehrjahr|\bauszubildende|\bazubi/iu;
+
+function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: string, defaults: Employment, usual: { defaultDayHours?: DayHours | null }): StaffRow[] {
   const { columns, table } = req;
   const skip = new Set(req.skip);
   const heading = (f: StaffField) => (columns[f] == null ? '' : (table.headers[columns[f]!] ?? '').toLowerCase());
@@ -240,7 +258,7 @@ function readRows(req: z.infer<typeof staffSchema>, known: Known[], defaults: Em
     const swapped = (TITLES.test(whole) ? null : /^([^,]+), ?([^,]+)$/.exec(whole)) ?? (lastFirst ? /^(\S+) (\S+)$/.exec(whole) : null);
     const full = first && last ? `${first} ${last}` : swapped ? `${swapped[2]} ${swapped[1]}` : first && !whole.toLowerCase().includes(first.toLowerCase()) ? `${first} ${whole}` : whole;
     const name = full.trim();
-    if (skip.has(i)) return { row: i + 1, state: 'skipped', name: filledCells(r).join(' '), email: '', personnelNo: null, weeklyMinutes: 0, usualHours: true, workDays: [], byRoster: false, startDate: null, vacationDays: 0, vacationLeft: null, openingBalanceMinutes: 0 };
+    if (skip.has(i)) return { row: i + 1, state: 'skipped', name: filledCells(r).join(' '), email: '', personnelNo: null, weeklyMinutes: 0, usualHours: true, workDays: [], byRoster: false, startDate: null, vacationDays: 0, vacationLeft: null, openingBalanceMinutes: 0, department: null, birthDate: null };
     const email = cell('email').replace(/^mailto:/i, '').toLowerCase();
     const errors: string[] = [];
     const faults: StaffField[] = [];
@@ -280,7 +298,16 @@ function readRows(req: z.infer<typeof staffSchema>, known: Known[], defaults: Em
       vacationDays: read('vacationDays', workDays.length * 5, (s) => ((n) => (n !== null && n >= 0 && n <= 60 ? n : null))(/^\d ?wo(chen?)?\.?$/i.test(s) ? Number(s[0]) * workDays.length : parseDays(s)), 'Urlaubstage unklar, 0 bis 60'),
       vacationLeft: read<number | null>('vacationLeft', null, (s) => ((n) => (n !== null && Math.abs(n) <= 400 ? n : null))(parseDays(s)), 'Resturlaub unklar, z. B. 12,5'),
       openingBalanceMinutes: read('balance', 0, (s) => ((n) => (n !== null && Math.abs(n) <= 60000 ? n : null))(parseHours(s, { signed: true })), 'Startsaldo unklar, z. B. 12,5 oder -3'),
+      department: cell('department') || null,
+      birthDate: null,
     };
+    if (row.department && row.department.length > 60) wrong('department', 'Name der Abteilung ist zu lang');
+    // only needed for those under 18, so an unreadable one keeps nobody out
+    const bornText = cell('birthDate');
+    const born = birthDate(bornText);
+    if (born && born < today && isYouth({ birthDate: born }, today)) row.birthDate = born;
+    if (born ? born >= today : bornText || r.some((c) => APPRENTICE.test(c))) row.ageUnknown = true;
+    row.dayHours = usualDayHours(usual, { weeklyMinutes: row.weeklyMinutes, workDays, targetMode: byRoster ? 'plan' : undefined });
     if (email) emails.add(email);
     if (email && known.some((u) => u.email?.toLowerCase() === email)) return { ...row, state: 'exists' };
     // without an address the name decides, and the number where both have one
@@ -325,26 +352,34 @@ export async function importStaff(db: DbClient, s: Session, actor: AuditActor, r
   if (req.columns.name == null && req.columns.lastName == null) throw new ApiError(400, 'Bitte die Spalte für den Namen auswählen.');
   if (req.table.rows.length - new Set(req.skip).size > MAX_STAFF) throw new ApiError(400, `Höchstens ${MAX_STAFF} Personen auf einmal. Bitte die Liste aufteilen.`);
   const rules = orgRules(s.org);
+  const usual = { defaultDayHours: req.dayHours === undefined ? rules.defaultDayHours : req.dayHours };
   const defaults: Employment = { ...DEFAULT_EMPLOYMENT, weeklyMinutes: rules.normalWeeklyMinutes, workDays: req.workDays ?? usualDays(rules), ...((req.byRoster ?? rules.defaultByRoster) ? { targetMode: 'plan' as const } : {}) };
   const today = toISODate(new Date(), s.org.time_zone);
   const people = async (c: DbClient) => (await c.query<Known>(`select id, name, email, personnel_no, active, invited_at, last_login_at from zt_users where org_id = $1`, [s.org.id])).rows;
   const untold = (known: Known[], rows: StaffRow[]) => known.filter((u) => u.active && u.email && !u.invited_at && !u.last_login_at && rows.some((r) => r.state !== 'error' && r.state !== 'skipped' && r.email === u.email!.toLowerCase()));
   if (req.dryRun) {
     const known = await people(db);
-    const rows = readRows(req, known, defaults);
+    const rows = readRows(req, known, today, defaults, usual);
     await assertRoom(db, s.org, rows.filter((r) => r.state === 'new').length);
     return { dryRun: true, rows, created: 0, ids: [], invitable: rows.filter((r) => r.state === 'new' && r.email).length + untold(known, rows).length, invited: 0, notSent: [] };
   }
   const { rows, ids } = await inTx(db, async (c) => {
     // two saves of the same list at the same time: the second one finds everybody there
     await c.query(`select id from zt_orgs where id = $1 for update`, [s.org.id]);
-    const list = readRows(req, await people(c), defaults);
+    const list = readRows(req, await people(c), today, defaults, usual);
     await assertRoom(c, s.org, list.filter((r) => r.state === 'new').length);
     const made: string[] = [];
+    const departments = new Map((await c.query<{ id: string; name: string }>(`select id, name from zt_departments where org_id = $1`, [s.org.id])).rows.map((d) => [d.name.toLowerCase(), d.id]));
+    for (const name of new Set(list.filter((x) => x.state === 'new' && x.department).map((x) => x.department!))) {
+      if (departments.has(name.toLowerCase())) continue;
+      const { rows: d } = await c.query<{ id: string; name: string }>(`insert into zt_departments (org_id, name) values ($1,$2) on conflict (org_id, lower(name)) do update set name = zt_departments.name returning id, name`, [s.org.id, name]);
+      await audit(c, actor, s.org.id, 'department.create', 'department', d[0].id, null, { ...d[0], source: 'list' });
+      departments.set(name.toLowerCase(), d[0].id);
+    }
     for (const r of list.filter((x) => x.state === 'new')) {
       // the hire date may lie years back, and without one it stays open instead of looking like a new hire; the account starts now with the balance of the list
-      const employment: Employment = { ...defaults, weeklyMinutes: r.weeklyMinutes, workDays: r.workDays, targetMode: r.byRoster ? 'plan' : undefined, vacationDaysPerYear: r.vacationDays, openingBalanceMinutes: r.openingBalanceMinutes, startDate: r.startDate ?? undefined, trackingStart: today };
-      const { rows: user } = await c.query<UserRow>(`insert into zt_users (org_id, email, name, role, personnel_no, employment) values ($1,$2,$3,'employee',$4,$5) returning *`, [s.org.id, r.email || null, r.name, r.personnelNo, JSON.stringify(employment)]);
+      const employment: Employment = { ...defaults, weeklyMinutes: r.weeklyMinutes, workDays: r.workDays, dailyPattern: r.dayHours, targetMode: r.byRoster ? 'plan' : undefined, vacationDaysPerYear: r.vacationDays, openingBalanceMinutes: r.openingBalanceMinutes, startDate: r.startDate ?? undefined, trackingStart: today, ...(r.birthDate && { birthDate: r.birthDate }) };
+      const { rows: user } = await c.query<UserRow>(`insert into zt_users (org_id, email, name, role, personnel_no, employment, department_id) values ($1,$2,$3,'employee',$4,$5,$6) returning *`, [s.org.id, r.email || null, r.name, r.personnelNo, JSON.stringify(employment), r.department && departments.get(r.department.toLowerCase())]);
       await audit(c, actor, s.org.id, 'user.create', 'user', user[0].id, null, { ...user[0], source: 'list' });
       if (r.vacationLeft !== null) await insertVacationBooking(c, actor, s.org.id, { userId: user[0].id, kind: 'start', date: `${(r.startDate && r.startDate > today ? r.startDate : today).slice(0, 7)}-01`, days: r.vacationLeft, note: 'aus der Mitarbeiterliste' });
       made.push(user[0].id);

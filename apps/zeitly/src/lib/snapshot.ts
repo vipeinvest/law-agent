@@ -191,7 +191,7 @@ const WEEKLY_CODES = new Set<string>(['WEEKLY_MAX_EXCEEDED', 'AVG_17W_EXCEEDED',
 export function restoreSummary(stored: Record<string, unknown>, live: PeriodSummary, balanceStart: number, balanceEnd: number): PeriodSummary {
   const out: PeriodSummary = { ...live, balanceStartMinutes: balanceStart, balanceEndMinutes: balanceEnd };
   // nothing was settled then: overtime was reported and stayed in the account
-  for (const k of ['settlement', 'bookings', 'allInOvertime', 'holidayPaidMinutes'] as const) delete out[k];
+  for (const k of ['settlement', 'bookings', 'allInOvertime', 'holidayPaidMinutes', 'rosterOverMinutes', 'rosterOverToDate'] as const) delete out[k];
   for (const k of TOTALS) if (typeof stored[k] === 'number') out[k] = stored[k];
   if (stored.absenceDays) out.absenceDays = { ...live.absenceDays, ...(stored.absenceDays as PeriodSummary['absenceDays']) };
   if (stored.byProject) out.byProject = stored.byProject as PeriodSummary['byProject'];
@@ -215,6 +215,7 @@ const COMPARED: Array<[keyof PeriodSummary & string, string, 'min' | 'days']> = 
   ['workedMinutes', 'Ist', 'min'],
   ['creditMinutes', 'Gutschriften', 'min'],
   ['holidayPaidMinutes', 'Feiertagsarbeit, ausbezahlt', 'min'],
+  ['rosterOverMinutes', 'Im Dienstplan über den Vertrag hinaus', 'min'],
   ['overtimeMinutes', 'Überstunden', 'min'],
   ['mehrarbeitMinutes', 'Mehrarbeit', 'min'],
 ];
