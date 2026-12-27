@@ -31,6 +31,7 @@ export function PublicFrame({ loginHref, children }: { loginHref: string; childr
             <Link href="/stundencheck">Stundenliste prüfen</Link>
             <Link href="/stundenliste-vorlage">Excel-Vorlage</Link>
             <Link href="/nachtzuschlag-gastgewerbe">Nachtzuschlag</Link>
+            <Link href="/all-in-rechner">All-in-Rechner</Link>
             <Link href="/lohnverrechnung">Für Lohnbüros</Link>
           </nav>
           <nav aria-label="Rechtliches">

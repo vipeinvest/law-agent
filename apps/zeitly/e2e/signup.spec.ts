@@ -510,3 +510,40 @@ test('a payroll office tries the import file with its own columns before anybody
   expect(sent).toEqual([]);
   await ctx.close();
 });
+
+test('a visitor sees whether an all-in salary is enough for the year', async ({ browser, baseURL }) => {
+  const ctx = await browser.newContext({ baseURL, viewport: { width: 360, height: 780 }, locale: 'de-AT' });
+  const page = await ctx.newPage();
+  await page.goto('/');
+  await page.getByRole('link', { name: 'All-in-Rechner' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Deckt das All-in-Gehalt die Überstunden?');
+  await page.waitForLoadState('networkidle');
+  const result = page.getByRole('status');
+  // 190 hours at 32 € against 12 x 450 €
+  await expect(result).toContainText('Am Jahresende fehlen 680,00 € brutto.');
+  await expect(result).toContainText('Das Gehalt reicht bis in den November.');
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/allin-rechner-handy.png`, fullPage: true });
+  await page.getByLabel('Gehalt mit All-in, brutto im Monat (€)').fill('3.800');
+  await expect(result).toContainText('Das Gehalt reicht. Es bleiben 1.120,00 €.');
+  await expect(result).toContainText('noch 35 Überstunden');
+  await page.getByLabel('Stunden mit 100 % Zuschlag im ganzen Jahr').fill('30');
+  await expect(result).toContainText('fehlen 160,00 €');
+  await page.getByLabel('Davon Grundgehalt (€)').fill('3.900');
+  await expect(page.getByText('Höher als das ganze Gehalt?')).toBeVisible();
+  await expect(result).toContainText('siehst du hier das Ergebnis');
+  await page.getByLabel('Davon Grundgehalt (€)').fill('3.200');
+  await page.getByLabel('März').fill('x');
+  await expect(result).toContainText('Bitte bei März die Stunden angeben');
+  await page.addStyleTag({ content: '* { letter-spacing: 0.06em !important; }' }); // the fonts of phones are wider
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  await page.getByRole('button', { name: 'Alle Monate leeren' }).click();
+  await page.getByLabel('Stunden mit 100 % Zuschlag im ganzen Jahr').fill('');
+  await expect(result).toContainText('Es bleiben 7.200,00 €');
+  if (process.env.SHOT) {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.reload();
+    await page.waitForLoadState('networkidle');
+    await page.screenshot({ path: `${process.env.SHOT}/allin-rechner-pc.png`, fullPage: true });
+  }
+  await ctx.close();
+});

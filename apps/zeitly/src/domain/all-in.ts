@@ -77,3 +77,22 @@ export function checkAllIn(months: AllInMonth[], terms: PayTerms[]): AllInCheck 
     outlook: over || past < 1 ? 0 : Math.max(0, cents((worth / past) * all - room)),
   };
 }
+
+export interface YearCover {
+  worth: number;
+  room: number;
+  /** For each month, how much of its overtime the salary still holds, 0 to 1; null without overtime. */
+  held: Array<number | null>;
+}
+/** The same sum for a year of full-time work whose overtime is entered by hand, in hours. What comes first is covered first; `double` (100 %) is spread over the year. */
+export function coverYear(t: PayTerms, hours: number[], double: number): YearCover {
+  const room = cents((t.pay - t.base) * 12);
+  let used = 0;
+  const held = hours.map((h) => {
+    const cost = hourOf(t) * (h * 1.5 + (double / 12) * 2);
+    const left = Math.max(0, room - used);
+    used += cost;
+    return cost > 0 ? Math.min(1, left / cost) : null;
+  });
+  return { worth: cents(used), room, held };
+}

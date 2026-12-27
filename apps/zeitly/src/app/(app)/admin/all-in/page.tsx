@@ -125,6 +125,7 @@ export default async function AllInPage({ searchParams }: { searchParams: { jahr
           <li>Eine Stunde ist das Grundgehalt geteilt durch den Überstundenteiler, dazu kommen 50 oder 100 % Zuschlag, bei Mehrarbeit {EXTRA_PERCENT} %. Bei Teilzeit gilt der Teiler anteilig.</li>
           <li>Unbezahlte Tage wie eine Karenz sind abgezogen. Ein gekürztes Gehalt bei langem Krankenstand kennt Fairhours nicht.</li>
           <li>Gerechnet wird mit zwölf Gehältern. Höhere Zuschläge, Zulagen und Prämien sind nicht dabei. Vergleiche die Werte mit eurem Kollektivvertrag oder gib sie der Lohnverrechnung.</li>
+          <li>Stunden über 10 am Tag oder 50 in der Woche rechnet Fairhours mit. Ob euer All-in sie umfasst, hängt vom Wortlaut des Vertrags ab, vor allem wenn er von vor September 2018 ist.</li>
           <li>Gilt bei euch ein anderer Zeitraum, etwa ein Jahr ab dem Eintritt, passt das Ergebnis nicht.</li>
           <li>Die Gehälter sehen nur Admins und die Lohnverrechnung. Die Person selbst findet sie in ihrer Datenauskunft.</li>
         </ul>

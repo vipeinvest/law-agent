@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkAllIn, partOf, termsIn, type AllInMonth, type PayTerms } from '@/domain/all-in';
+import { checkAllIn, coverYear, partOf, termsIn, type AllInMonth, type PayTerms } from '@/domain/all-in';
 
 /** 28,60 € for an hour, 42,90 € with 50 %; 1.000 € a month beyond the base. */
 const terms: PayTerms[] = [{ from: '2026-01', pay: 5290, base: 4290, divider: 150 }];
@@ -44,5 +44,12 @@ describe('whether an all-in salary covers the overtime of a year', () => {
     expect(half.room).toBe(5500);
     const late = checkAllIn(year(() => ({ ot50: 60 })), [{ ...terms[0], from: '2026-03' }]);
     expect(late.missing).toEqual(['2026-01', '2026-02']);
+  });
+  it('the public calculator comes to the same result, and tells from which month on it is not enough', () => {
+    const hours = [20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20];
+    const c = coverYear(terms[0], hours, 24);
+    expect(c).toMatchObject({ worth: checkAllIn(year(() => ({ ot50: 1200, ot100: 120 })), terms).worth, room: 12000 });
+    expect(coverYear(terms[0], hours.map(() => 30), 0).held.map((h) => Math.round(h! * 100))).toEqual([100, 100, 100, 100, 100, 100, 100, 100, 100, 32, 0, 0]);
+    expect(coverYear(terms[0], [0, 1, ...hours.slice(2)], 0).held.slice(0, 2)).toEqual([null, 1]);
   });
 });
