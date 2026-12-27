@@ -80,7 +80,7 @@ export function columnOf(heading: string): Column | null {
 }
 
 /** Where a list has no names: the number or the address of the person. */
-const KEY = /^(?:pers(?:onal|\.)?[-. ]?(?:nr|nummer|no|id)|(?:mitarbeiter|ma|dienstnehmer|dn|employee)[-. ]?(?:nr|nummer|no|id)|e-?mail(?:[-. ]?adresse)?|user|benutzer(?:name)?)\.?$/i;
+export const KEY = /^(?:pers(?:onal|\.)?[-. ]?(?:nr|nummer|no|id)|(?:mitarbeiter|ma|dienstnehmer|dn|employee)[-. ]?(?:nr|nummer|no|id)|e-?mail(?:[-. ]?adresse)?|user|benutzer(?:name)?)\.?$/i;
 /** Columns of a table by its headings: "Startdatum | Startzeit | Enddatum | Endzeit" has one day and two times. */
 function columnsOf(row: string[]): Array<Column | null> {
   const found = row.map(columnOf);

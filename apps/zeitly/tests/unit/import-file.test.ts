@@ -51,9 +51,10 @@ describe('import files', () => {
     for (const c of ['A2', 'B2']) ws.getCell(c).numFmt = 'dd.mm.yyyy hh:mm';
     ws.getCell('C2').numFmt = 'dd.mm.yyyy';
     const [sheet] = await parseWorkbook((await wb.xlsx.writeBuffer()) as ArrayBuffer, 'x.xlsx');
-    expect(sheet.rows[0].slice(0, 3)).toEqual(['2026-11-02 16:00', '2026-11-03 00:00', '2026-11-02']);
+    expect(sheet.headers).toEqual(['Beginn', 'Ende', 'Eintritt']);
+    expect(sheet.rows[0]).toEqual(['2026-11-02 16:00', '2026-11-03 00:00', '2026-11-02']);
     expect(sheet.rows[0].slice(0, 2).map(parseTime)).toEqual(['16:00', '00:00']);
-    expect(sheet.rows[0].slice(0, 3).map((c) => [parseDate(c), parseHireDate(c)])).toEqual([['2026-11-02', '2026-11-02'], ['2026-11-03', '2026-11-03'], ['2026-11-02', '2026-11-02']]);
+    expect(sheet.rows[0].map((c) => [parseDate(c), parseHireDate(c)])).toEqual([['2026-11-02', '2026-11-02'], ['2026-11-03', '2026-11-03'], ['2026-11-02', '2026-11-02']]);
     expect(parseTime('02.11.2026 07:30')).toBe('07:30');
   });
   it('seconds are cut off, also just before midnight', async () => {

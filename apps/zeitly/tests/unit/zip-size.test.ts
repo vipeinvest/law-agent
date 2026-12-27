@@ -44,10 +44,14 @@ describe('size of a file after unpacking', () => {
     const ws = wb.addWorksheet('Zeiten');
     ws.addRow(['Datum', 'Dauer']);
     for (let i = 0; i < 5000; i++) ws.addRow(['01.09.2026', 8]);
+    ws.getCell('CV2').value = 'in Spalte 100';
     ws.getCell('XFD2').value = 'weit draußen';
+    const t = performance.now();
     const [sheet] = await parseWorkbook((await wb.xlsx.writeBuffer()) as ArrayBuffer, 'x.xlsx');
     expect(sheet.rows).toHaveLength(5000);
     expect(sheet.rows[0]).toHaveLength(100);
+    expect(sheet.rows[4999]).toHaveLength(100);
+    expect(performance.now() - t).toBeLessThan(10_000);
     await expect(parseWorkbook(new TextEncoder().encode('kein Excel').buffer as ArrayBuffer, 'x.xlsx')).rejects.toThrow('nicht lesen');
   });
 });

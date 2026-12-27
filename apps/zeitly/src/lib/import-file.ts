@@ -74,10 +74,13 @@ export async function parseWorkbook(buf: ArrayBuffer, filename: string, opts: { 
     const rows: string[][] = [];
     ws.eachRow({ includeEmpty: false }, (row) => {
       const vals: string[] = [];
-      for (let c = 1; c <= Math.min(Math.max(row.cellCount, 12), MAX_COLUMNS); c++) vals.push(shown(row.getCell(c)));
+      for (let c = 1; c <= Math.min(row.cellCount, MAX_COLUMNS); c++) vals.push(shown(row.getCell(c)));
       rows.push(vals);
     });
-    if (rows.length === 0) return;
+    // columns behind the last one with something in it are no choice
+    const width = rows.reduce((n, r) => Math.max(n, r.findLastIndex((x) => x) + 1), 0);
+    if (!width) return;
+    for (const [i, r] of rows.entries()) rows[i] = Array.from({ length: width }, (_, c) => r[c] ?? '');
     // header = first row with >= 2 non-empty cells
     const wide = rows.findIndex(isWide);
     const hi = Math.max(wide, 0);

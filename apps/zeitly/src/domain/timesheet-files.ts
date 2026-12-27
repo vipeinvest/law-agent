@@ -1,6 +1,6 @@
 /** Timesheets that people have as files, one for each person or month, made into one text for readTimesheet. */
 import { isFirstName } from './first-names';
-import { columnOf, monthNo, MONTH_WORD, readTimesheet, titledName } from './read-timesheet';
+import { columnOf, KEY, monthNo, MONTH_WORD, readTimesheet, titledName } from './read-timesheet';
 import { decodeText, parseCsv } from './read-text';
 import { NO_RESULT, readXlsx, type SheetText } from './read-xlsx';
 import type { ISODate } from './types';
@@ -148,7 +148,9 @@ export async function textOfFiles(files: TimesheetFile[], today: ISODate): Promi
       const extra = moreColumns(s.text).filter((h) => sheets.length === 1 || !/^(?:be|an)merkung/i.test(h));
       const hoursOnly = read.unread.some((u) => u.why.startsWith('nur Stunden'));
       if (files.length === 1 && (extra.length || hoursOnly)) more = true;
-      for (const h of extra) lost.add(h);
+      // without names the number says who it is, and so comes along
+      const names = s.text.split('\n').some((l) => l.split('\t').some((c) => columnOf(c) === 'who'));
+      for (const h of extra) if (names || !KEY.test(h)) lost.add(h);
     }
     if (!pieces.length) {
       failed.push({ name: f.name, why: 'keine Zeiten gefunden' });

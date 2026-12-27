@@ -185,6 +185,8 @@ describe('timesheets in files', () => {
   it('says which columns do not come along from several files', async () => {
     const data = await xlsx({ T: [[...H, 'Projekt'], [...day(46328), 'Nord']] });
     expect(await textOfFiles([file('Lena Berger.xlsx', data), file('Paul Klein.xlsx', data)], TODAY)).toMatchObject({ more: false, lost: ['Projekt'] });
+    const numbered = await xlsx({ T: [['Personalnr', ...H], [17, ...day(46328)]] });
+    expect(await textOfFiles([file('a.xlsx', numbered), file('b.xlsx', numbered)], TODAY)).toMatchObject({ lost: [] });
   });
 
   it('keeps files apart whose names differ by a number', async () => {
