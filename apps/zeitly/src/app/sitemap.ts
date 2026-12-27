@@ -5,5 +5,5 @@ import { searchable } from '@/lib/public-page';
 export const dynamic = 'force-dynamic';
 
 export default function sitemap(): MetadataRoute.Sitemap {
-  return searchable() ? ['', '/stundencheck', '/stundenliste-vorlage', '/registrieren'].map((path) => ({ url: `${env.appUrl}${path}` })) : [];
+  return searchable() ? ['', '/stundencheck', '/stundenliste-vorlage', '/lohnverrechnung', '/registrieren'].map((path) => ({ url: `${env.appUrl}${path}` })) : [];
 }

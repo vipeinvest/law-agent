@@ -30,6 +30,7 @@ export function PublicFrame({ loginHref, children }: { loginHref: string; childr
           <nav aria-label="Kostenlos für alle">
             <Link href="/stundencheck">Stundenliste prüfen</Link>
             <Link href="/stundenliste-vorlage">Excel-Vorlage</Link>
+            <Link href="/lohnverrechnung">Für Lohnbüros</Link>
           </nav>
           <nav aria-label="Rechtliches">
             <Link href="/datenschutz">Datenschutz</Link>

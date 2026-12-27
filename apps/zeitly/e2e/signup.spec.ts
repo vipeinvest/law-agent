@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import ExcelJS from 'exceljs';
 import { expect, test, type Page } from '@playwright/test';
 
@@ -418,5 +419,47 @@ test('the timesheet template can be downloaded without signing in', async ({ bro
   const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('link', { name: /^Excel-Datei \d{4} herunterladen$/ }).click()]);
   expect(file.suggestedFilename()).toMatch(/^stundenliste-20\d\d\.xlsx$/);
   expect((await ctx.request.get('/stundenliste-vorlage/stundenliste-1999.xlsx')).status()).toBe(404);
+  await ctx.close();
+});
+
+test('a payroll office tries the import file with its own columns before anybody uses it', async ({ browser, baseURL }) => {
+  const ctx = await browser.newContext({ baseURL, viewport: { width: 360, height: 780 }, locale: 'de-AT' });
+  const page = await ctx.newPage();
+  const sent: string[] = [];
+  page.on('request', (r) => void (r.method() !== 'GET' && sent.push(r.url())));
+  await page.goto('/');
+  await page.getByRole('link', { name: 'Für Lohnbüros' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Nimmt dein Lohnprogramm unsere Datei?');
+  await page.waitForLoadState('networkidle');
+  await page.addStyleTag({ content: '* { letter-spacing: 0.06em !important; }' }); // the fonts of phones are wider
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+
+  const save = page.getByRole('button', { name: 'Importdatei herunterladen' });
+  await page.getByRole('button', { name: 'Mit Klientennummer' }).click();
+  await save.click();
+  await expect(page.getByRole('alert').filter({ hasText: 'Klientennummer' })).toBeFocused();
+  await page.getByLabel('Klientennummer', { exact: true }).fill('4711');
+  await page.getByLabel('Spalte 6', { exact: true }).selectOption('Name');
+  await page.getByLabel('Nummer für Normalstunden').fill('100');
+  await page.getByLabel('Personalnummer von Emir Hadžić').fill('88');
+  await page.getByRole('checkbox', { name: 'Prämie' }).uncheck();
+  const [csv] = await Promise.all([page.waitForEvent('download'), save.click()]);
+  expect(csv.suggestedFilename()).toMatch(/^Lohnarten_Muster_20\d\d-\d\d\.csv$/);
+  const text = readFileSync(await csv.path()).toString('latin1');
+  expect(text).toMatch(/^Klientennummer;Personalnummer;Lohnart;Menge;Monat;Name\r\n/);
+  expect(text).toMatch(/^4711;88;100;\d+,\d\d;\d+;Emir Had\x9ei[^;]*\r$/m); // the letter ž of the old Windows code
+  expect(text).toMatch(/;007;5000;63,00;/);
+  expect(text).not.toContain(';5100;');
+
+  await page.getByRole('button', { name: 'In diesem Browser merken' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Gemerkt' })).toBeVisible();
+  await page.reload();
+  await expect(page.getByLabel('Nummer für Normalstunden')).toHaveValue('100');
+  await page.getByRole('button', { name: 'Gemerktes löschen' }).click();
+  expect(await page.evaluate(() => localStorage.getItem('zt:lohnformat'))).toBeNull();
+  const [xlsx] = await Promise.all([page.waitForEvent('download'), page.getByRole('link', { name: /^Excel-Datei für [JFMASOND]/ }).click()]);
+  expect(readFileSync(await xlsx.path()).subarray(0, 2).toString()).toBe('PK');
+  expect((await ctx.request.get('/lohnverrechnung/Lohnverrechnung_Muster_2020-01.xlsx')).status()).toBe(404);
+  expect(sent).toEqual([]);
   await ctx.close();
 });

@@ -63,6 +63,14 @@
   top: 0.6rem;
 }
 
+/* parts of the app on a public page keep the small headings they have there */
+.page .tool h2 {
+  font-family: inherit;
+  font-size: 1rem;
+  line-height: 1.5;
+  letter-spacing: normal;
+}
+
 /* head */
 .header {
   background: var(--rule);
@@ -618,9 +626,11 @@
 }
 .footer nav {
   display: flex;
-  gap: 1.5rem;
+  flex-wrap: wrap;
+  gap: 0 1.5rem;
 }
 .footer a {
+  white-space: nowrap;
   display: inline-flex;
   align-items: center;
   min-height: 2.75rem;

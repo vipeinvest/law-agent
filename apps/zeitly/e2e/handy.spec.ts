@@ -2143,6 +2143,14 @@ test('the file for the payroll program gets the columns that program wants', asy
   await page.waitForLoadState('networkidle');
   const preview = page.getByTestId('file-preview');
   await expect(preview).toContainText('Personalnummer;Lohnart;Menge;Monat');
+  // what was tried on the public page in this browser is one click away
+  await page.evaluate(() => localStorage.setItem('zt:lohnformat', JSON.stringify({ format: { columns: [{ key: 'pn' }, { key: 'code' }, { key: 'qty' }], separator: '|', decimal: '.', header: false, charset: 'utf-8', without: ['balanceEnd', 'premium'] }, codes: { normal: '0815', premium: '7' } })));
+  await page.reload();
+  await page.getByTestId('tried-format').getByRole('button', { name: 'Übernehmen' }).click();
+  await expect(preview).toContainText(/^\s*[^|]+\|0815\|\d+\.\d\d/);
+  await expect(page.getByTestId('tried-format')).toHaveCount(0);
+  await page.evaluate(() => localStorage.removeItem('zt:lohnformat'));
+  await page.reload();
   await page.getByRole('button', { name: 'Mit Klientennummer' }).click();
   await page.getByLabel('Trennzeichen').selectOption('Beistrich');
   await page.getByLabel('Kommazahlen').selectOption('6.50');
