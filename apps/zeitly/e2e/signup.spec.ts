@@ -254,6 +254,17 @@ test('a visitor checks a timesheet, and nothing of it leaves the browser', async
   await expect(page.getByRole('heading', { name: 'Sind das mehrere Personen?' })).toBeVisible();
   await page.getByRole('button', { name: 'Alles gehört zu einer Person' }).click();
   await expect(page.getByRole('heading', { name: 'An 1 von 1 Arbeitstag passt etwas nicht' })).toBeVisible();
+  // names it does not know: a short rest between two people is none
+  await page.getByLabel('Stundenliste', { exact: true }).fill('Kovács Zsófia\nDatum\tVon\tBis\n2.11.2026\t17:00\t23:00\nXhevdet Krasniqi\nDatum\tVon\tBis\n3.11.2026\t6:00\t12:00');
+  await page.getByRole('button', { name: 'Liste prüfen' }).click();
+  await expect(page.getByRole('heading', { name: 'Sind das Personen?' })).toBeVisible();
+  await expect(page.getByText('In der Liste steht „Kovács Zsófia“, „Xhevdet Krasniqi“.')).toBeVisible();
+  await page.getByRole('button', { name: 'Nein' }).click();
+  await expect(page.getByRole('heading', { name: 'An 1 von 2 Arbeitstagen passt etwas nicht' })).toBeVisible();
+  await page.getByRole('button', { name: 'Liste prüfen' }).click();
+  await page.getByRole('button', { name: 'Ja, das sind Personen' }).click();
+  await expect(page.getByTestId('read')).toContainText('2 Personen');
+  await expect(page.getByRole('heading', { name: 'Kein Verstoß gefunden', exact: true })).toBeVisible();
   await ctx.close();
 });
 
@@ -324,6 +335,18 @@ test('the checked list comes along: people and times in the new company', async 
   await page.getByRole('button', { name: 'Liste lesen' }).click();
   await expect(page.getByText('Dieselben Tage kommen mehrmals vor')).toBeVisible();
   await expect(page.getByTestId('new-people')).toHaveCount(0);
+
+  // titles nobody can tell from places: asked with their names, and one existing person is not taken for two of the list
+  await page.getByLabel('Liste mit Zeiten').fill('Kovács\nDatum\tVon\tBis\n16.11.2026\t14:00\t22:00\nKrasniqi\nDatum\tVon\tBis\n17.11.2026\t6:00\t12:00');
+  await page.getByRole('button', { name: 'Liste lesen' }).click();
+  await expect(page.getByText('In der Liste steht „Kovács“, „Krasniqi“.')).toBeVisible();
+  await page.getByRole('button', { name: 'Ja, das sind Personen' }).click();
+  await expect(news.getByRole('combobox')).toHaveCount(2);
+  await page.getByLabel('Liste mit Zeiten').fill('Name\tDatum\tVon\tBis\nHuber\t16.11.2026\t14:00\t22:00\nAnna\t17.11.2026\t6:00\t12:00');
+  await page.getByRole('button', { name: 'Liste lesen' }).click();
+  await expect(news.getByLabel('Wer ist „Huber“?')).toHaveValue('');
+  await expect(news.getByLabel('Wer ist „Anna“?')).toHaveValue('');
+  await expect(page.getByRole('button', { name: '3. Prüfen (Vorschau)' })).toBeDisabled();
 
   // the list goes with the person who signs out
   await page.evaluate(() => sessionStorage.setItem('zt:step:list', JSON.stringify({ at: Date.now(), value: { text: 'x', month: '' } })));

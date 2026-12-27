@@ -35,7 +35,7 @@ describe('reading a timesheet as people have it', () => {
     const odd = read('Datum;Von;Bis;Pause;Stunden\n2.11.2026;7:00;;;\n3.11.2026;;;;8,5\n31.11.2026;7:00;15:00;;\n4.11.2026;Urlaub;;;8\n5.11.2026;7:00;9:00;2:00;\n6.11.2026;;;;0');
     expect(odd.shifts).toEqual([]);
     expect(odd.unread.map((u) => u.why)).toEqual(['Beginn oder Ende fehlt', 'nur Stunden, keine Uhrzeiten', 'Datum nicht erkannt', 'Pause so lang wie die Arbeitszeit']);
-    expect(read('Liebe Grüße aus Wels')).toEqual({ shifts: [], absent: [], unread: [], needsMonth: false, mixed: false });
+    expect(read('Liebe Grüße aus Wels')).toEqual({ shifts: [], absent: [], unread: [], needsMonth: false, mixed: false, maybe: [] });
   });
 });
 
@@ -100,7 +100,6 @@ describe('lists as they really are', () => {
     ['a place in front of the date', 'Büro\t02.11.2026\t7:00\t13:00\nLager\t03.11.2026\t7:00\t13:00', ['']],
     ['customers in a column', 'Datum\tArbeitszeit\tPause\tKunde\n2.11.2026\t7:00-13:00\t30\tPeter Maier\n3.11.2026\t7:00-13:00\t30\tFranz Gruber', ['']],
     ['side by side with somebody unknown', '\tAnna\t\tPaul\t\tLehrling\t\nDatum\tvon\tbis\tvon\tbis\tvon\tbis\n2.11.2026\t7:00\t12:00\t8:00\t12:00\t6:00\t20:00', ['Anna', 'Paul', 'Lehrling']],
-    ['side by side with family names', '\tHuber\t\tMaier\t\nDatum\tvon\tbis\tvon\tbis\n2.11.2026\t7:00\t12:00\t8:00\t12:00', ['Huber', 'Maier']],
     ['morning and afternoon side by side', '\tVormittag\t\tNachmittag\t\nDatum\tvon\tbis\tvon\tbis\n2.11.2026\t7:00\t12:00\t13:00\t16:00', ['']],
     ['senders of every kind', '02.11.26, 13:05 - Anna Huber: 7:00-13:00\n02.11.26, 20:05 - +43 664 1234567: 14:00-20:00\n02.11.26, 20:06 - Paul 🔨: 14:00-20:00\n02.11.26, 20:07 - Max (Lehrling): 14:00-20:00', ['Anna Huber', '+43 664 1234567', 'Paul 🔨', 'Max (Lehrling)']],
     ['one person in several spellings', 'Name\tDatum\tVon\tBis\nHuber, Anna\t2.11.2026\t7:00\t12:00\nAnna Huber\t3.11.2026\t7:00\t12:00\nHuber Anna\t4.11.2026\t7:00\t12:00\nanna huber\t5.11.2026\t7:00\t12:00', ['Anna Huber']],
@@ -121,8 +120,62 @@ describe('lists as they really are', () => {
     expect(read(text).mixed).toBe(false);
   });
 
-  it('names what might have been a name', () => {
-    expect(read(`Anna Huber\n${H}${W}Xhevdet Krasniqi\n${Y}`)).toMatchObject({ mixed: false, unread: [{ text: 'Xhevdet Krasniqi', why: 'nicht als Name erkannt' }] });
+  const ONE = '2.11.2026\t14:00\t23:00\t30\n';
+  const TWO = '3.11.2026\t6:00\t14:00\t30\n';
+  const block = (a: string, b: string) => `${a}\n${H}${ONE}${b}\n${H}${TWO}`;
+  const known: Array<[string, string, string[]]> = [
+    ['a label that says of whom', block('Name des Dienstnehmers: Anna Huber', 'Name der Mitarbeiterin: Eva Klein'), ['Anna Huber', 'Eva Klein']],
+    ['a day of the week as family name', block('Lena Berger', 'Klaus Freitag'), ['Lena Berger', 'Klaus Freitag']],
+    ['other words as family name', block('Peter Früh', 'Eva Lager'), ['Peter Früh', 'Eva Lager']],
+    ['a name with "von"', block('Maria von Trapp', 'Franz Kundegraber'), ['Maria von Trapp', 'Franz Kundegraber']],
+    ['more behind a label', block('Name: Lena Berger November 2026', 'Name: Paul Klein (Lehrling)'), ['Lena Berger', 'Paul Klein']],
+    ['names like other words behind a label', block('Name: von Trapp Maria', 'Name: Freitag'), ['von Trapp Maria', 'Freitag']],
+    ['a number before the name', block('Mitarbeiter: 17 Lena Berger', 'Mitarbeiter: 18 Paul Klein'), ['Lena Berger', 'Paul Klein']],
+    ['only numbers', block('Mitarbeiter 1', 'Mitarbeiter 2'), ['Mitarbeiter 1', 'Mitarbeiter 2']],
+    ['the family name with its own label', block('Familienname: Berger\nVorname: Lena', 'Familienname: Klein\nVorname: Lena'), ['Lena Berger', 'Lena Klein']],
+    ['more behind a name', block('1. Lena Berger 38,5 Std', '2. Paul Klein / Service'), ['Lena Berger', 'Paul Klein']],
+    ['brackets, without headings', 'Lena Berger\n02.11.2026 7:00-16:00\nAnna Huber (Lehrling)\n02.11.2026 14:00-22:00', ['Lena Berger', 'Anna Huber']],
+    ['halves of a day beside each other', 'Datum\tBeginn VM\tEnde VM\tBeginn NM\tEnde NM\n02.11.2026\t6:00\t12:00\t12:30\t19:30', ['']],
+    ['side by side, one with a day as name', 'Datum\tKlaus Freitag von\tKlaus Freitag bis\tAnna Huber von\tAnna Huber bis\n02.11.2026\t6:00\t12:00\t12:30\t19:30', ['Klaus Freitag', 'Anna Huber']],
+    ['days as headings with a department', 'Name\tAbteilung\t02.11.2026\t03.11.2026\t04.11.2026\nAnna Huber\tKüche\t7-16\t\t\n2 Paul\t\t\t18-23\t\n(offen)\t\t\t\t6-12', ['Anna Huber', 'Paul', '(offen)']],
+    ['one line with a name', 'Mo 2.11. 7:00-16:00\nAnna 3.11. 7-13 Uhr\nMi 4.11. 7:00-16:00', ['', 'Anna', '']],
+    ['the date above the names', '2.11.2026\nAnna 7-15\nPaul 8-16\n3.11.2026\nAnna 7-15', ['Anna', 'Paul', 'Anna']],
+    ['a company above two months', `Holzbau Huber\n${H}2.11.2026\t7:00\t16:00\t30\nDezember 2026\n${H}1.12.2026\t7:00\t16:00\t30`, ['']],
+    ['a name said once for several lines', 'Anna: Mo 2.11. 7:00-16:00\nDi 3.11. 7:00-16:00\nPaul: Mo 2.11. 8:00-17:00', ['Anna', 'Paul']],
+  ];
+  it.each(known)('who it is: %s', (_, text, wanted) => {
+    expect(whose(text)).toEqual(wanted);
+    expect(read(text)).toMatchObject({ mixed: false, maybe: [], unread: [] });
+  });
+
+  const unsure: Array<[string, string, string[], string[]]> = [
+    ['names nobody has in a list', block('Kovács Zsófia', 'Xhevdet Krasniqi'), ['Kovács Zsófia', 'Xhevdet Krasniqi'], ['Kovács Zsófia', 'Xhevdet Krasniqi']],
+    ['a known name and another', block('Lena Berger', 'Krasniqi'), ['Krasniqi'], ['Lena Berger', 'Krasniqi']],
+    ['Frau and Herr', block('Fr. Berger', 'Hr. Klein'), ['Fr. Berger', 'Hr. Klein'], ['Fr. Berger', 'Hr. Klein']],
+    ['written small', block('anna huber', 'paul klein'), ['anna huber', 'paul klein'], ['anna huber', 'paul klein']],
+    ['a label and a title', block('Name: Lena Berger', 'Paul Klein'), ['Paul Klein'], ['Lena Berger', 'Paul Klein']],
+    ['a title and a label', block('Lena Berger', 'Name: Paul Klein'), ['Lena Berger'], ['Lena Berger', 'Paul Klein']],
+    ['without headings', `Anna Huber\n${W}Xhevdet Krasniqi\n${Y}`, ['Xhevdet Krasniqi'], ['Anna Huber', 'Xhevdet Krasniqi']],
+    ['family names side by side', '\tHuber\t\tMaier\t\nDatum\tvon\tbis\tvon\tbis\n2.11.2026\t7:00\t12:00\t8:00\t12:00', ['Huber', 'Maier'], ['Huber', 'Maier']],
+    ['behind the date', '02.11.2026\tKrasniqi\t7:00\t13:00\n02.11.2026\tKovács\t13:00\t19:00', ['Krasniqi', 'Kovács'], ['Krasniqi', 'Kovács']],
+    ['known names behind the date', '02.11.2026\tPeter Maier\t7:00\t13:00\n03.11.2026\tFranz Gruber\t6:00\t12:00', ['Peter Maier', 'Franz Gruber'], ['Peter Maier', 'Franz Gruber']],
+    ['family names in front of the date', 'Huber\t02.11.2026\t14:00\t23:00\nMaier\t03.11.2026\t6:00\t12:00', ['Huber', 'Maier'], ['Huber', 'Maier']],
+  ];
+  it.each(unsure)('asks whether these are people: %s', (_, text, maybe, people) => {
+    expect(read(text).maybe).toEqual(maybe);
+    const yes = readTimesheet(text, TODAY, null, true);
+    expect(yes.shifts.map((s) => s.person).filter((p, i, all) => p !== all[i - 1])).toEqual(people);
+    expect(yes).toMatchObject({ maybe: [], mixed: false, unread: [] });
+    const no = readTimesheet(text, TODAY, null, false);
+    expect(no.maybe).toEqual([]);
+    expect(no.shifts.every((s) => !maybe.includes(s.person))).toBe(true);
+  });
+
+  it('reads both halves of a day, whatever stands between them', () => {
+    for (const between of [' und ', ' dann ', ', Linz ', ' u. ', ' Wels ', ' abends ', ', Pause, ']) expect([between, ...short(`Mo 2.11. 7-12${between}13-22`)]).toEqual([between, '11-02 07:00-12:00 null', '11-02 13:00-22:00 null']);
+    for (const before of ['heute', 'von', 'Arbeitszeit', 'Büro', 'Früh']) expect(short(`Mo 2.11. ${before} 7-16`)).toEqual(['11-02 07:00-16:00 null']);
+    expect(short('Datum\tArbeitszeit\n2.11.2026\t7-12 und 13-22')).toEqual(['11-02 07:00-12:00 null', '11-02 13:00-22:00 null']);
+    expect(why('Mo 2.11. 7:00-16:00 Franz-Josefs-Platzl 12-14')).toEqual(['Pause oder Hausnummer unklar']);
   });
 
   it('asks when the same days come again and nobody is named', () => {
@@ -157,6 +210,8 @@ describe('lists as they really are', () => {
 
   it('knows that a message can be about yesterday', () => {
     expect(short('03.11.26, 08:05 - Anna: gestern 7-20 Uhr')).toEqual(['Anna 11-02 07:00-20:00 null']);
+    expect(short('03.11.26, 17:05 - Anna: morgen 6-14 Uhr')).toEqual(['Anna 11-04 06:00-14:00 null']);
+    expect(short('03.11.26, 17:05 - Anna: Guten Morgen, 6-14 Uhr')).toEqual(['Anna 11-03 06:00-14:00 null']);
   });
 
   it('asks when the lines can only belong to several people', () => {
@@ -168,6 +223,10 @@ describe('lists as they really are', () => {
     expect(why(`${H}2.11.2026\t7::00\t22;00\t30\n3.11.2026\t7:00\t7:00\t30\n4.11.2026\t7:00\t16:00\t12:00-12:60\n99.11.2026\t7:00\t16:00\t30`)).toEqual(['Uhrzeit nicht erkannt', 'Beginn und Ende sind gleich', 'Pause nicht erkannt', 'Datum nicht erkannt']);
     expect(why('irgendwann 7:00-16:00')).toEqual(['Datum nicht erkannt']);
     expect(why(`2.11.2026 7:00-16:00\n${'x'.repeat(3000)}`)).toEqual(['Zeile zu lang']);
+  });
+
+  it('counts days away in a table with the days as headings', () => {
+    expect(read('Name\t02.11.2026\t03.11.2026\t04.11.2026\nAnna Huber\t7-12\t\t\nPaul Klein\tU\tU\tkrank').absent.map((a) => `${a.person} ${a.date}`)).toEqual(['Paul Klein 2026-11-02', 'Paul Klein 2026-11-03', 'Paul Klein 2026-11-04']);
   });
 
   it('leaves days away out, whatever times stand there', () => {

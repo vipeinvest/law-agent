@@ -6,7 +6,7 @@ import { PlaceSelect, usePlaces } from '@/components/places';
 import type { EntryLocation } from '@/domain/types';
 import type { UnreadLine } from '@/domain/read-timesheet';
 import { forget, recall } from '@/lib/tab-memory';
-import { listKey, whoIs } from '@/domain/person-keys';
+import { listKey, quoted, UNANSWERED, whoIs, type ListAnswers } from '@/domain/person-keys';
 import { NewPeople, type Choice } from './NewPeople';
 import { fmtDate } from '@/lib/format';
 import { whileOpen } from '@/components/after-trial';
@@ -50,13 +50,17 @@ function ImportWizardOpen({ users, today, weekly }: { users: Person[]; today: st
   const [text, setText] = useState('');
   const [month, setMonth] = useState('');
   const [needsMonth, setNeedsMonth] = useState(false);
-  const [mixed, setMixed] = useState(false);
+  /** The list does not tell whose it is: names that may be people, or none at all. */
+  const [unclear, setUnclear] = useState<string[] | null>(null);
+  const [answers, setAnswers] = useState(UNANSWERED);
   /** Whose a name in the pasted list is, where the company does not have it like this. */
   const [chosen, setChosen] = useState<Record<string, Choice>>({});
   const sheet = useMemo(() => parsed?.sheets.find((s) => s.sheet === mapping?.sheet) ?? parsed?.sheets[0], [parsed, mapping]);
 
   const names = useMemo(() => (parsed?.list && mapping?.employee != null ? [...new Set(sheet!.rows.map((r) => r[0]))].map((name) => ({ name, who: whoIs(name, users) })) : []), [parsed, mapping?.employee, sheet, users]);
-  const choiceOf = ({ name, who }: (typeof names)[number]): Choice => who.sure ?? chosen[listKey(name)] ?? who.likely ?? (name && !users.some((u) => listKey(u.name) === listKey(name)) ? 'new' : '');
+  /** "Mehl" and "Vera" in one list are hardly both Vera Mehl. */
+  const taken = (id: string) => names.filter((n) => (n.who.sure ?? n.who.likely) === id).length > 1;
+  const choiceOf = ({ name, who }: (typeof names)[number]): Choice => who.sure ?? chosen[listKey(name)] ?? (who.likely && taken(who.likely) ? '' : who.likely) ?? (name && !users.some((u) => listKey(u.name) === listKey(name)) ? 'new' : '');
   const open = names.some((n) => ['new', ''].includes(choiceOf(n)));
   const everybody = names.length > 0 && names.every((n) => choiceOf(n) === 'skip');
   /** The rows as they are sent: in a pasted list with the person instead of the name. */
@@ -77,11 +81,11 @@ function ImportWizardOpen({ users, today, weekly }: { users: Person[]; today: st
 
   // the list somebody has checked on the public page before registering
   useEffect(() => {
-    const kept = recall<{ text: string; month: string }>('list', 720);
+    const kept = recall<{ text: string; month: string; answers?: ListAnswers }>('list', 720);
     if (!kept) return;
     setText(kept.text);
     setMonth(kept.month);
-    void readList(kept.text, kept.month);
+    void readList(kept.text, kept.month, kept.answers);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps -- once, when the page opens
 
   const second = useRef<HTMLElement>(null);
@@ -90,20 +94,21 @@ function ImportWizardOpen({ users, today, weekly }: { users: Person[]; today: st
   }, [parsed]);
 
   /** Pasted text is read in the browser; from there on it is a table like that of a file. */
-  async function readList(pasted: string, inMonth: string, onePerson = false) {
+  async function readList(pasted: string, inMonth: string, said = UNANSWERED) {
     setResult(null);
     setParsed(null);
-    setMixed(false);
+    setUnclear(null);
+    setAnswers(said);
     setChosen({});
     if (pasted.split('\n').length > 20_000) return setError('Höchstens 20.000 Zeilen auf einmal. Teile die Liste bitte auf.');
     setBusy(true);
     setError(null);
-    const read = await import('@/domain/read-timesheet').then((m) => m.readTimesheet(pasted, today, inMonth || null)).catch(() => null);
+    const read = await import('@/domain/read-timesheet').then((m) => m.readTimesheet(pasted, today, inMonth || null, said.people)).catch(() => null);
     setBusy(false);
     if (!read) return setError('Keine Verbindung. Bitte nochmals versuchen.');
     setNeedsMonth(read.needsMonth);
     if (!read.shifts.length) return setError(read.needsMonth ? 'In der Liste steht nur der Tag. Bitte den Monat dazu auswählen.' : 'Keine Zeiten gefunden. Jede Zeile braucht ein Datum, einen Beginn und ein Ende.');
-    if (read.mixed && !onePerson) return setMixed(true);
+    if (read.maybe.length || (read.mixed && !said.one)) return setUnclear(read.maybe);
     const dates = read.shifts.map((s) => s.date).sort();
     setParsed({
       filename: 'Eingefügte Liste',
@@ -163,7 +168,7 @@ function ImportWizardOpen({ users, today, weekly }: { users: Person[]; today: st
       <section className="card p-4 sm:p-5">
         <h2 className="font-semibold mb-2">1. Liste einfügen</h2>
         <p className="text-sm text-muted mb-3">In Excel die Zeilen samt Überschriften markieren, kopieren und hier einfügen. Nötig sind Datum, Beginn und Ende, bei mehreren Personen auch der Name.</p>
-        <textarea className="input font-mono text-xs min-h-[7rem] whitespace-pre overflow-x-auto" aria-label="Liste mit Zeiten" value={text} onChange={(e) => (setText(e.target.value), setNeedsMonth(false), setMixed(false), setMonth(''))} placeholder={'Name\tDatum\tBeginn\tEnde\tPause\nAnna Huber\t02.11.2026\t07:00\t16:00\t30'} />
+        <textarea className="input font-mono text-xs min-h-[7rem] whitespace-pre overflow-x-auto" aria-label="Liste mit Zeiten" value={text} onChange={(e) => (setText(e.target.value), setNeedsMonth(false), setUnclear(null), setMonth(''))} placeholder={'Name\tDatum\tBeginn\tEnde\tPause\nAnna Huber\t02.11.2026\t07:00\t16:00\t30'} />
         {needsMonth && (
           <div className="mt-3 max-w-[14rem]">
             <Field label="Monat der Liste" htmlFor="imp-month">
@@ -174,12 +179,28 @@ function ImportWizardOpen({ users, today, weekly }: { users: Person[]; today: st
         <button className="btn-primary mt-3" onClick={() => readList(text, month)} disabled={busy || !text.trim() || (needsMonth && !month)}>
           Liste lesen
         </button>
-        {mixed && (
+        {unclear && (
           <div role="alert" className="text-sm text-amber-800 bg-amber-50 rounded-lg px-3 py-2 mt-3">
-            <p>Dieselben Tage kommen mehrmals vor, und es steht kein Name dazu. Füge bei mehreren Personen eine Spalte „Name“ ein.</p>
-            <button className="btn-secondary btn-sm mt-2" onClick={() => readList(text, month, true)}>
-              Alles gehört zu einer Person
-            </button>
+            {unclear.length ? (
+              <>
+                <p>In der Liste steht {quoted(unclear)}. Sind das die Leute, deren Zeiten dort stehen?</p>
+                <div className="flex flex-wrap gap-2 mt-2">
+                  <button className="btn-primary btn-sm" onClick={() => readList(text, month, { ...answers, people: true })}>
+                    Ja, das sind Personen
+                  </button>
+                  <button className="btn-secondary btn-sm" onClick={() => readList(text, month, { ...answers, people: false })}>
+                    Nein
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                <p>Dieselben Tage kommen mehrmals vor, und es steht kein Name dazu. Füge bei mehreren Personen eine Spalte „Name“ ein.</p>
+                <button className="btn-secondary btn-sm mt-2" onClick={() => readList(text, month, { ...answers, one: true })}>
+                  Alles gehört zu einer Person
+                </button>
+              </>
+            )}
           </div>
         )}
         <h3 className="font-semibold text-sm mt-5 mb-1">Oder eine Datei wählen</h3>

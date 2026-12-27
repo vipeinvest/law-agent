@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import type { ReadSheet } from '@/domain/read-timesheet';
+import { quoted, UNANSWERED, type ListAnswers } from '@/domain/person-keys';
 import type { CheckedDay, CheckedPerson, CheckFinding } from '@/domain/timesheet-check';
 import { fmtDate, fmtH } from '@/lib/format';
 import { remember } from '@/lib/tab-memory';
@@ -50,8 +51,7 @@ export function Checker({ trialDays }: { trialDays: number }) {
   const [text, setText] = useState('');
   const [weekend, setWeekend] = useState(false);
   const [month, setMonth] = useState('');
-  /** Said by the visitor: a list without names that has the same days more than once is about one person. */
-  const [onePerson, setOnePerson] = useState(false);
+  const [answers, setAnswers] = useState(UNANSWERED);
   const [result, setResult] = useState<Result | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -60,7 +60,7 @@ export function Checker({ trialDays }: { trialDays: number }) {
   /** The list now in the field: a check of an earlier one that ends later says nothing about it. */
   const latest = useRef('');
 
-  async function check(list: string, onWeekends = weekend, inMonth = month, single = onePerson) {
+  async function check(list: string, onWeekends = weekend, inMonth = month, said = answers) {
     setError(null);
     if (!list.trim()) return setError('Füge zuerst eine Liste ein, oder sieh dir das Beispiel an.');
     if (list.split('\n').length > LINES) return setError(`Höchstens ${LINES.toLocaleString('de-AT')} Zeilen auf einmal. Teile die Liste bitte auf.`);
@@ -73,12 +73,18 @@ export function Checker({ trialDays }: { trialDays: number }) {
     if (latest.current !== list) return;
     if (!code) return setError('Das hat nicht geklappt. Prüfe die Internetverbindung und versuche es noch einmal.');
     try {
-      const read = code[0].readTimesheet(list, new Date().toLocaleDateString('sv-SE'), inMonth || null);
-      setResult({ read, people: read.mixed && !single ? [] : code[1].checkTimesheet(read, onWeekends) });
+      const read = code[0].readTimesheet(list, new Date().toLocaleDateString('sv-SE'), inMonth || null, said.people);
+      setResult({ read, people: read.maybe.length || (read.mixed && !said.one) ? [] : code[1].checkTimesheet(read, onWeekends) });
     } catch {
       setResult(null);
       setError('Diese Liste lässt sich nicht lesen. Kopiere nur die Zeilen mit Datum, Beginn, Ende und Pause.');
     }
+  }
+
+  function answer(more: Partial<ListAnswers>) {
+    const said = { ...answers, ...more };
+    setAnswers(said);
+    void check(text, weekend, month, said);
   }
 
   /** Another list: neither the result nor the month of the one before is about it. */
@@ -86,7 +92,7 @@ export function Checker({ trialDays }: { trialDays: number }) {
     latest.current = list;
     setText(list);
     setMonth('');
-    setOnePerson(false);
+    setAnswers(UNANSWERED);
     setResult(null);
     setError(null);
   }
@@ -124,7 +130,8 @@ export function Checker({ trialDays }: { trialDays: number }) {
             className={styles.form}
             onSubmit={(e) => {
               e.preventDefault();
-              void check(text);
+              setAnswers(UNANSWERED); // whoever has tapped the wrong answer is asked again
+              void check(text, weekend, month, UNANSWERED);
             }}
           >
             <label htmlFor="list">Stundenliste</label>
@@ -167,10 +174,22 @@ export function Checker({ trialDays }: { trialDays: number }) {
               Stundenliste, geprüft am {new Date().toLocaleDateString('de-AT')} auf {window.location.host}/stundencheck{weekend && ', regelmäßige Wochenendarbeit angegeben'}
             </p>
             <Outcome result={result} headingRef={heading} />
-            {result.read.mixed && !result.people.length && (
-              <button type="button" className={`${frame.cta} ${styles.one}`} onClick={() => (setOnePerson(true), void check(text, weekend, month, true))}>
-                Alles gehört zu einer Person
-              </button>
+            {result.read.maybe.length > 0 ? (
+              <div className={`${styles.buttons} no-print`}>
+                <button type="button" className={frame.cta} onClick={() => answer({ people: true })}>
+                  Ja, das sind Personen
+                </button>
+                <button type="button" className={styles.other} onClick={() => answer({ people: false })}>
+                  Nein
+                </button>
+              </div>
+            ) : (
+              result.read.mixed &&
+              !result.people.length && (
+                <button type="button" className={`${frame.cta} ${styles.one}`} onClick={() => answer({ one: true })}>
+                  Alles gehört zu einer Person
+                </button>
+              )
             )}
             {(result.read.needsMonth || month) && (
               <form
@@ -216,7 +235,7 @@ export function Checker({ trialDays }: { trialDays: number }) {
         <div className={frame.inner}>
           <h2>Mit Fairhours fällt das am selben Tag auf</h2>
           <p>Dein Team stempelt am Handy. Fehlt eine Pause oder wird die Ruhezeit zu kurz, sieht es die Person gleich und du auch.</p>
-          <Link href="/registrieren" className={frame.cta} onClick={() => mine && remember('list', { text, month })}>
+          <Link href="/registrieren" className={frame.cta} onClick={() => mine && remember('list', { text, month, answers })}>
             {trialDays} Tage kostenlos testen
           </Link>
           {mine && <p className={styles.taken}>Deine Liste kannst du nach der Registrierung gleich übernehmen. Bis dahin bleibt sie in diesem Tab deines Browsers.</p>}
@@ -233,10 +252,13 @@ function Outcome({ result, headingRef }: { result: Result; headingRef: React.Ref
   const wrong = all.filter((d) => breaches(d.findings)).length;
   const noBreaks = read.shifts.length > 0 && read.shifts.every((s) => s.breakMinutes === null) && all.every((d) => d.shifts.length === 1);
   const noted = all.some((d) => d.findings.length);
-  const unclear = read.mixed && !people.length;
-  const title = unclear
-    ? 'Sind das mehrere Personen?'
-    : !all.length
+  const names = read.maybe.length > 0;
+  const unclear = !names && read.mixed && !people.length;
+  const title = names
+    ? 'Sind das Personen?'
+    : unclear
+      ? 'Sind das mehrere Personen?'
+      : !all.length
       ? read.needsMonth
         ? 'Welcher Monat ist das?'
         : 'Hier steht keine Arbeitszeit, die sich lesen lässt'
@@ -252,7 +274,9 @@ function Outcome({ result, headingRef }: { result: Result; headingRef: React.Ref
       <h2 id="result" ref={headingRef} tabIndex={-1}>
         {title}
       </h2>
-      {unclear ? (
+      {names ? (
+        <p className={styles.lead}>In der Liste steht {quoted(read.maybe)}. Sind das die Leute, deren Zeiten dort stehen, oder etwas anderes, zum Beispiel Kunden oder Baustellen?</p>
+      ) : unclear ? (
         <p className={styles.lead}>Dieselben Tage kommen mehrmals vor, und es steht kein Name dazu. Füge bei mehreren Personen eine Spalte „Name“ ein, oder prüfe jede für sich.</p>
       ) : !all.length ? (
         <p className={styles.lead}>{read.needsMonth ? 'In der Liste steht nur der Tag, aber weder Monat noch Jahr.' : 'Jede Zeile braucht ein Datum, einen Beginn und ein Ende, zum Beispiel „02.11.2026 07:00 16:00 30“.'}</p>
@@ -301,6 +325,11 @@ function Person({ person, open, alone }: { person: CheckedPerson; open: boolean;
       </summary>
       <table>
         <thead>
+          <tr className={styles.whose} aria-hidden>
+            <th>
+              {[person.name, `${fmtDate(person.days[0].date)} bis ${fmtDate(person.days[person.days.length - 1].date)}`, `geprüft am ${new Date().toLocaleDateString('de-AT')}`].filter(Boolean).join(', ')}
+            </th>
+          </tr>
           <tr>
             <th scope="col">Tag</th>
             <th scope="col">

@@ -20,5 +20,5 @@ describe('who a name in a list is', () => {
     ['Anna Huber', 'anna'],
     ['Huber', 'anna'],
   ])('takes %s for a likely one', (name, id) => expect(whoIs(name, users)).toEqual({ sure: null, likely: id }));
-  it.each(['Paul', 'Jan Berg', 'Mehlmann', 'Frau', '', 'Vera Klein', 'Xaver'])('does not guess with %s', (name) => expect(whoIs(name, users)).toEqual({ sure: null, likely: null }));
+  it.each(['Paul', 'M.', 'Di Mehl', 'Ma Mehl', 'Jan Berg', 'Mehlmann', 'Frau', '', 'Vera Klein', 'Xaver'])('does not guess with %s', (name) => expect(whoIs(name, users)).toEqual({ sure: null, likely: null }));
 });
