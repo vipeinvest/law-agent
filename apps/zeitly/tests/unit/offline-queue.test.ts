@@ -144,13 +144,27 @@ describe('offline queue', () => {
     expect(sent.map((b) => [b.action, b.startedAt])).toEqual([['start', undefined], ['switch', T(8)], ['break_start', T(8)], ['stop', T(8)]]);
     expect(q.failed(ANNA).map((f) => f.items.map((i) => i.body.action))).toEqual([['switch']]);
   });
-  it.each([403, 404])('waits when a proxy answers %i in place of the app', async (status) => {
+  it.each([200, 403, 404])('waits when a proxy answers %i in place of the app', async (status) => {
     const q = open();
     answer = () => ({ status });
     expect(await q.act(ANNA, { action: 'start', at: T(8) })).toEqual({ status: 'waiting', reason: 'server' });
     answer = (b) => ({ status: 200, body: state(b.action !== 'stop') });
     expect((await q.flush(ANNA)).sent).toBe(1);
     expect(q.pending(ANNA)).toEqual([]);
+  });
+  it('an action that a firewall never lets through does not hold up the others for ever', async () => {
+    const q = open();
+    answer = (b) => (b.note === '<script>' ? { status: 403 } : { status: 200, body: state(true) });
+    await q.act(ANNA, { action: 'start', at: T(8), note: '<script>' });
+    for (let i = 0; i < 6; i++) {
+      clockNow += 10 * 60_000;
+      await q.flush(ANNA);
+    }
+    expect(q.pending(ANNA)).toHaveLength(1); // the app does not answer either
+    reading = () => ({ status: 200, body: { ...state(false), userId: ANNA } });
+    await q.flush(ANNA);
+    expect(q.pending(ANNA)).toEqual([]);
+    expect(q.failed(ANNA)).toHaveLength(1);
   });
   it('refused actions stay listed until they are discarded', async () => {
     online = false;

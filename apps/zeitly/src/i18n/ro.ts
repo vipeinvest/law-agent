@@ -1180,5 +1180,6 @@ const dict: Dict = {
   'Der Link ist vielleicht alt, oder du hast hier keinen Zugriff.': 'Linkul este poate vechi sau nu ai acces aici.',
   'Zur Startseite': 'La pagina de start',
   'Der Server antwortet gerade nicht. Start/Stopp wird gespeichert und später übertragen.': 'Serverul nu răspunde momentan. Start/stop se salvează și se trimite mai târziu.',
+  'Du bist noch angemeldet: Der Server antwortet gerade nicht. Versuch es gleich noch einmal.': 'Ești încă autentificat: serverul nu răspunde momentan. Încearcă din nou în curând.',
 };
 export default dict;

@@ -187,14 +187,16 @@ export function createQueue(env: Env) {
     } catch {
       return 'offline';
     }
-    if (res.ok) {
+    if (res.ok && data.asOf) {
       const { repeated: _r, ...state } = data;
-      save({ pending: followStart(snapshot().pending.filter((i) => i.id !== item.id), item, data), ...(data.asOf ? { clock: newest(item.userId, state as ServerClock) } : {}) });
+      save({ pending: followStart(snapshot().pending.filter((i) => i.id !== item.id), item, data), clock: newest(item.userId, state as ServerClock) });
       return null;
     }
     if (res.status === 401) return 'login';
     if (res.status === 403 && data.details?.code === 'other_user') return 'other_user';
-    if (res.status === 500) {
+    if (res.status > 500 || res.status === 408 || res.status === 425 || res.status === 429) return 'server';
+    // the app failed, or something between it and this device answered in its place: a page of the proxy, a firewall
+    if (res.status === 500 || !data.error) {
       const errors = (item.errors ?? 0) + 1;
       const errorsSince = item.errorsSince ?? env.now();
       const givesUp = errors >= MAX_SERVER_ERRORS && env.now() - errorsSince >= MAX_SERVER_ERROR_MS && (await readClock(item.userId));
@@ -205,8 +207,6 @@ export function createQueue(env: Env) {
       refuse(item, 'Der Server konnte diese Stempelung nicht verarbeiten.');
       return null;
     }
-    if (res.status > 500 || res.status === 408 || res.status === 425 || res.status === 429) return 'server';
-    if (!data.error) return 'server'; // not an answer of the app: a proxy says 404 or 403 while the app is away
     refuse(item, data.error);
     return null;
   }

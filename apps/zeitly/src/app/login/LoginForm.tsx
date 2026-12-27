@@ -25,6 +25,8 @@ export function LoginForm({ orgSlug, next, demoAccounts }: { orgSlug: string | n
   const [demoCode, setDemoCode] = useState<string | null>(null);
 
   // back from the mail app, and the phone has loaded the page anew: the code can still be entered
+  // only shown to somebody who is not signed in: an ended login leaves no page of that person behind
+  useEffect(() => navigator.serviceWorker?.controller?.postMessage('signed-out'), []);
   useEffect(() => {
     const waiting = recall<{ email: string; digits: number }>('login', 10);
     if (!waiting) return;

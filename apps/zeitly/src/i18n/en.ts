@@ -1180,5 +1180,6 @@ const dict: Dict = {
   'Der Link ist vielleicht alt, oder du hast hier keinen Zugriff.': 'The link may be old, or you do not have access here.',
   'Zur Startseite': 'To the start page',
   'Der Server antwortet gerade nicht. Start/Stopp wird gespeichert und später übertragen.': 'The server is not responding at the moment. Start/stop is saved and sent later.',
+  'Du bist noch angemeldet: Der Server antwortet gerade nicht. Versuch es gleich noch einmal.': 'You are still signed in: the server is not responding at the moment. Try again shortly.',
 };
 export default dict;

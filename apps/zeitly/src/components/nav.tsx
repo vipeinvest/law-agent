@@ -4,6 +4,7 @@ import { usePathname } from 'next/navigation';
 import clsx from 'clsx';
 import { Building2, CalendarClock, CalendarDays, CalendarRange, ClipboardCheck, Clock, Download, Euro, FileSpreadsheet, FileText, FolderKanban, LayoutDashboard, LogOut, Megaphone, Menu, Palmtree, Settings, ShieldCheck, UserRound, Users } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
+import { Logout } from './Logout';
 import { useT } from '@/i18n/client';
 import { byGroup, type EdgeLink, type NavItem } from './nav-items';
 const ICONS = { clock: Clock, week: CalendarRange, month: CalendarDays, palm: Palmtree, user: UserRound, dash: LayoutDashboard, users: Users, approvals: ClipboardCheck, projects: FolderKanban, export: Download, import: FileSpreadsheet, settings: Settings, audit: ShieldCheck, plan: CalendarClock, costs: Euro, notices: Megaphone, documents: FileText };
@@ -51,11 +52,9 @@ export function SideNav({ items, brand, user, edge }: { items: NavItem[]; brand:
       <div className="p-3 border-t border-line text-sm">
         <div className="font-medium truncate">{user.name}</div>
         <div className="text-xs text-muted truncate">{user.roleLabel}</div>
-        <form action="/api/auth/logout" method="post" className="mt-2">
-          <button className="btn-ghost btn-sm w-full justify-start text-muted">
-            <LogOut className="w-4 h-4" /> {t('Abmelden')}
-          </button>
-        </form>
+        <Logout className="mt-2" button="btn-ghost btn-sm w-full justify-start text-muted">
+          <LogOut className="w-4 h-4" /> {t('Abmelden')}
+        </Logout>
       </div>
     </aside>
   );
@@ -108,11 +107,9 @@ export function BottomNav({ items, more, edge }: { items: NavItem[]; more?: bool
                 </a>
               );
             })}
-            <form action="/api/auth/logout" method="post" className="border-t border-line mt-2 pt-2">
-              <button className={clsx(row, 'text-muted')}>
-                <LogOut className="w-5 h-5" /> {t('Abmelden')}
-              </button>
-            </form>
+            <Logout className="border-t border-line mt-2 pt-2" button={clsx(row, 'text-muted')}>
+              <LogOut className="w-5 h-5" /> {t('Abmelden')}
+            </Logout>
           </div>
         </div>
       )}

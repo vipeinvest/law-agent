@@ -2,6 +2,7 @@
 import { useState, useSyncExternalStore } from 'react';
 import { useRouter } from 'next/navigation';
 import { CloudOff, RotateCcw, TriangleAlert } from 'lucide-react';
+import { refreshPage } from '@/lib/stored-page';
 import { deviceQueue, EMPTY_SNAPSHOT, type FailedShift, type QueueItem, type QueueSnapshot, type WaitReason } from '@/lib/offline-queue';
 import { toISODate } from '@/domain/time';
 import { MAX_ACTION_AGE_HOURS, replay, sameInstant, toClock } from '@/lib/clock';
@@ -58,14 +59,14 @@ export function QueuePanel({ userId, timeZone }: { userId: string; timeZone: str
     setBusy(true);
     const res = id ? await deviceQueue().retry(userId, id) : await deviceQueue().flush(userId);
     setBusy(false);
-    if (res.sent) router.refresh();
+    if (res.sent) refreshPage(router);
   }
   async function discardClock(startedAt: string) {
     if (!confirm(t('Laufende Uhr verwerfen? Die Zeit seit {time} wird nicht gebucht.', { time: moment(startedAt, timeZone, t) }))) return;
     setBusy(true);
     await deviceQueue().act(userId, { action: 'discard', at: new Date().toISOString(), startedAt }, () => false);
     setBusy(false);
-    router.refresh();
+    refreshPage(router);
   }
 
   return (

@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
-import { isLang, LANG_COOKIE, type T } from '@/i18n/core';
+import { HTML_LANG, isLang, LANG_COOKIE, type T } from '@/i18n/core';
 import { useT } from '@/i18n/client';
 import { loadT } from '@/i18n/load';
 import { EmptyState } from './ui';
@@ -15,6 +15,9 @@ export function useDeviceT(): T {
     const lang = document.cookie.split('; ').find((c) => c.startsWith(`${LANG_COOKIE}=`))?.slice(LANG_COOKIE.length + 1);
     if (given.lang === 'de' && isLang(lang) && !window.location.pathname.startsWith('/admin')) loadT(lang).then((x) => setOwn(() => x), () => undefined);
   }, [given]);
+  useEffect(() => {
+    if (own) document.documentElement.lang = HTML_LANG[own.lang];
+  }, [own]);
   return own ?? given;
 }
 

@@ -1180,5 +1180,6 @@ const dict: Dict = {
   'Der Link ist vielleicht alt, oder du hast hier keinen Zugriff.': 'Bağlantı eski olabilir ya da buraya erişimin yok.',
   'Zur Startseite': 'Ana sayfaya git',
   'Der Server antwortet gerade nicht. Start/Stopp wird gespeichert und später übertragen.': 'Sunucu şu anda yanıt vermiyor. Başlangıç/bitiş kaydedilir, sonra gönderilir.',
+  'Du bist noch angemeldet: Der Server antwortet gerade nicht. Versuch es gleich noch einmal.': 'Hâlâ oturumun açık: Sunucu şu anda yanıt vermiyor. Birazdan tekrar dene.',
 };
 export default dict;

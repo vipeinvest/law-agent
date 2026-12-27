@@ -11,6 +11,7 @@ import { clockEnd, clockSeconds, LONG_CLOCK_MINUTES, maxClockMinutes, replay, SE
 import { useT } from '@/i18n/client';
 import { tk } from '@/i18n/core';
 import { fmtDate, fmtTime } from '@/lib/format';
+import { refreshPage } from '@/lib/stored-page';
 import { deviceQueue } from '@/lib/offline-queue';
 import { usePlaces } from '@/components/places';
 import { placeKind, placeText, siteName } from '@/domain/places';
@@ -133,7 +134,7 @@ export function TimerCard({ over, userId, timeZone, initial, projects, recordMod
     const booked = deviceQueue().snapshot().clock;
     if (res.status === 'sent' && body.location && booked?.userId === userId && booked.state.running && booked.state.location !== body.location) setNotice(t('„{before}“ gibt es nicht mehr. Gebucht wird „{now}“, du kannst den Ort hier ändern.', { before: placeText(body.location, t), now: placeText(booked.state.location, t) }));
     if (res.status === 'sent' && body.action === 'stop' && !body.endedAt && startedAt && clock.type !== 'oncall' && new Date(at).getTime() - new Date(startedAt).getTime() > LONG_CLOCK_MINUTES * 60_000) setLong({ date: toISODate(startedAt, timeZone), until: at });
-    if (res.status !== 'waiting') router.refresh();
+    if (res.status !== 'waiting') refreshPage(router);
     if (res.status !== 'refused' && (body.action === 'switch' || body.location || body.type || body.projectId !== undefined)) setChange(null);
     return res.status === 'sent';
   }
@@ -201,7 +202,7 @@ export function TimerCard({ over, userId, timeZone, initial, projects, recordMod
     if (!res) return setError(t('Nicht gebucht: Keine Verbindung. Bitte nochmals versuchen, sobald du online bist.'));
     if (!res.ok) return setError(t.msg((await res.json().catch(() => ({}))).error || tk('Speichern fehlgeschlagen.')));
     setQuick({ ...quick, duration: '' });
-    router.refresh();
+    refreshPage(router);
   }
 
   if (recordMode === 'duration_only' && !clock.startedAt) {

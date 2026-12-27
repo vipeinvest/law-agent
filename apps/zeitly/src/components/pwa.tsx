@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useT } from '@/i18n/client';
 import { deviceQueue } from '@/lib/offline-queue';
+import { CHECK, markStored, pageIsBack, refreshPage } from '@/lib/stored-page';
 
 const RETRY_MS = 30_000;
 
@@ -23,7 +24,7 @@ export function PwaRegister({ userId }: { userId: string }) {
   }, [userId]);
   useEffect(() => {
     const q = deviceQueue();
-    const send = () => q.flush(userId).then((r) => r.sent > 0 && router.refresh());
+    const send = () => q.flush(userId).then((r) => r.sent > 0 && refreshPage(router));
     const on = () => {
       setOffline(false);
       send();
@@ -48,20 +49,33 @@ export function PwaRegister({ userId }: { userId: string }) {
   }, [userId, router]);
   useEffect(() => {
     const ask = new MessageChannel();
-    ask.port1.onmessage = (e) => e.data === true && setAway(true);
+    ask.port1.onmessage = (e) => {
+      if (e.data !== true) return;
+      markStored(true);
+      setAway(true);
+    };
     navigator.serviceWorker?.controller?.postMessage('stored-page?', [ask.port2]);
     return () => ask.port1.close();
   }, []);
   useEffect(() => {
     if (!away || offline) return;
-    const timer = window.setInterval(async () => {
-      const ok = await fetch('/api/health').then((r) => r.ok, () => false);
-      if (!ok) return;
-      setAway(false);
+    let over = false;
+    const check = async () => {
+      if (!(await pageIsBack()) || over) return;
+      over = true;
       await deviceQueue().flush(userId);
+      markStored(false);
+      setAway(false);
       router.refresh();
-    }, RETRY_MS);
-    return () => window.clearInterval(timer);
+    };
+    void check();
+    const timer = window.setInterval(check, RETRY_MS);
+    window.addEventListener(CHECK, check);
+    return () => {
+      over = true;
+      window.clearInterval(timer);
+      window.removeEventListener(CHECK, check);
+    };
   }, [away, offline, userId, router]);
   if (!offline && !away) return null;
   return (

@@ -42,23 +42,27 @@ self.addEventListener('message', (event) => {
   if (event.data === 'keep-start-page') event.waitUntil(keepPage(START));
   /* Something on it was answered and must not come back without a connection. */
   if (event.data === 'renew-start-page') event.waitUntil(keepPage(START, true));
+  if (event.data === 'signed-out') {
+    logins += 1;
+    event.waitUntil(caches.delete(PAGES));
+  }
   /* A page cannot see that it is a stored one. */
-  if (event.data === 'stored-page?') event.ports[0]?.postMessage(stored.has(event.source?.id));
+  if (event.data === 'stored-page?') event.ports[0]?.postMessage(stored.delete(event.source?.id));
 });
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
   /* Another person may follow on this device: stored pages end with the login they were made for. */
-  if (req.method === 'POST' && ['/api/auth/verify', '/api/auth/logout', '/api/tablet/pair'].includes(url.pathname)) {
+  if (req.method === 'POST' && ['/api/auth/verify', '/api/signup/verify', '/api/tablet/pair'].includes(url.pathname)) {
     logins += 1; // a page that is still being fetched belongs to the login before
     event.waitUntil(caches.delete(PAGES));
     return;
   }
-  /* The same for a change of the company or the language, but only when it worked: without a connection the pages are still needed. */
-  if ((req.method === 'POST' && url.pathname === '/api/auth/switch') || (req.method === 'PATCH' && url.pathname === '/api/me')) {
+  /* The same for signing out and for a change of the company or the language, but only when it worked: without a connection the pages are still needed. */
+  if ((req.method === 'POST' && ['/api/auth/logout', '/api/auth/switch'].includes(url.pathname)) || (req.method === 'PATCH' && url.pathname === '/api/me')) {
     event.respondWith(fetch(req).then(async (res) => {
-      if (res.ok) {
+      if (res.ok || res.type === 'opaqueredirect') {
         logins += 1;
         await caches.delete(PAGES);
         if (url.pathname === '/api/me') event.waitUntil(keepPage(START)); // the connection may be gone before the next page
@@ -74,12 +78,13 @@ self.addEventListener('fetch', (event) => {
     return;
   }
   if (req.mode === 'navigate') {
-    const copy = () => caches.match(req).then((hit) => hit || caches.match(START)).then((hit) => {
+    const copy = async () => {
+      const hit = await caches.match(req);
       if (hit && event.resultingClientId) stored.add(event.resultingClientId);
-      return hit;
-    });
+      return hit || ((await caches.match(START)) ? Response.redirect(START) : undefined);
+    };
     event.respondWith(fetch(req).then(
-      (res) => { if (!serverAway(res, url)) { storePage(req, res); return res; } return copy().then((hit) => hit || res); },
+      (res) => { if (!serverAway(res, url)) { if (url.pathname !== '/login') storePage(req, res); return res; } return copy().then((hit) => hit || res); },
       () => copy().then((hit) => hit || Response.error()),
     ));
   }

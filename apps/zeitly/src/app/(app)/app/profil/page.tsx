@@ -7,6 +7,7 @@ import { CalendarLink } from './CalendarLink';
 import { LanguageChoice } from './LanguageChoice';
 import { OwnPhone } from './OwnPhone';
 import { rich } from '@/i18n/rich';
+import { Logout } from '@/components/Logout';
 import { Card, PageHeader } from '@/components/ui';
 import { getDb } from '@/db/client';
 import { PinControl } from '@/components/TabletPins';
@@ -149,9 +150,7 @@ export default async function ProfilePage() {
               {rich(t, 'Fragen zur App: {contact}', { contact: <a className="underline" href={`mailto:${env.operatorEmail}`}>{env.operatorEmail}</a> })}
             </li>
           </ul>
-          <form action="/api/auth/logout" method="post" className="mt-4">
-            <button className="btn-ghost btn-sm border border-line">{t('Abmelden')}</button>
-          </form>
+          <Logout className="mt-4" button="btn-ghost btn-sm border border-line">{t('Abmelden')}</Logout>
         </Card>
       </div>
     </div>

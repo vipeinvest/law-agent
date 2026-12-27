@@ -1180,5 +1180,6 @@ const dict: Dict = {
   'Der Link ist vielleicht alt, oder du hast hier keinen Zugriff.': 'Link je možda star ili ovdje nemaš pristup.',
   'Zur Startseite': 'Na početnu stranicu',
   'Der Server antwortet gerade nicht. Start/Stopp wird gespeichert und später übertragen.': 'Server trenutno ne odgovara. Start/stop se čuva i šalje kasnije.',
+  'Du bist noch angemeldet: Der Server antwortet gerade nicht. Versuch es gleich noch einmal.': 'Odjava nije uspjela: server trenutno ne odgovara. Pokušaj ponovo uskoro.',
 };
 export default dict;

@@ -1180,5 +1180,6 @@ const dict: Dict = {
   'Der Link ist vielleicht alt, oder du hast hier keinen Zugriff.': 'A link talán régi, vagy ide nincs hozzáférésed.',
   'Zur Startseite': 'A kezdőlapra',
   'Der Server antwortet gerade nicht. Start/Stopp wird gespeichert und später übertragen.': 'A szerver most nem válaszol. A start/stop mentve, később küldjük el.',
+  'Du bist noch angemeldet: Der Server antwortet gerade nicht. Versuch es gleich noch einmal.': 'Még be vagy jelentkezve: a szerver most nem válaszol. Próbáld újra hamarosan.',
 };
 export default dict;

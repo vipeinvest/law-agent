@@ -280,11 +280,11 @@ self.addEventListener('fetch', (e) => {
 /** The app behind an address of its own that can hand out the first service worker. */
 async function appWithFirstWorker(target: string) {
   let first = true;
-  let gone: number | null = null;
+  let gone: { status: number; path?: string } | null = null;
   const { hostname, port } = new URL(target);
   const server = createServer((req, res) => {
     if (req.url === '/sw.js' && first) return void res.writeHead(200, { 'content-type': 'application/javascript', 'cache-control': 'no-cache' }).end(FIRST_WORKER);
-    if (gone) return void res.writeHead(gone, { 'content-type': 'text/plain; charset=utf-8' }).end('no server'); // what a proxy says
+    if (gone && (!gone.path || new URL(req.url!, target).pathname === gone.path)) return void res.writeHead(gone.status, { 'content-type': 'text/plain; charset=utf-8' }).end('no server'); // what a proxy says
     const up = httpRequest({ host: hostname, port, path: req.url, method: req.method, headers: req.headers }, (r) => {
       res.writeHead(r.statusCode!, r.headers);
       r.pipe(res);
@@ -293,7 +293,7 @@ async function appWithFirstWorker(target: string) {
     req.pipe(up);
   });
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
-  return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, update: () => void (first = false), answer: (status: number | null) => void (gone = status), close: () => server.close() };
+  return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, update: () => void (first = false), answer: (status: number | null, path?: string) => void (gone = status ? { status, path } : null), close: () => server.close() };
 }
 
 test('after an update of the app one visit online is enough for the next offline start', async ({ browser, baseURL }) => {
@@ -346,6 +346,43 @@ test('while the server is away the clock page opens all the same, and the start 
   await expect(page.getByTestId('queue-pending')).toHaveCount(0);
   await expect(page.getByText('Der Server antwortet gerade nicht.')).toHaveCount(0);
   expect((await (await ctx.request.get('/api/timer')).json()).running).toBe(true);
+  await ctx.close();
+  app.close();
+});
+
+test('when only the clock page fails, the stored one stays and what is tapped is booked', async ({ browser, baseURL }) => {
+  const p = await createPerson(browser, 'Fatma Fehler');
+  const app = await appWithFirstWorker(baseURL!);
+  app.update();
+  const ctx = await browser.newContext({ baseURL: app.url, extraHTTPHeaders: HEADERS });
+  const page = await ctx.newPage();
+  await login(page, p.email);
+  await openForOffline(page);
+  app.answer(500, '/app');
+  await page.goto('/app');
+  await expect(page.getByText('Der Server antwortet gerade nicht. Start/Stopp')).toBeVisible();
+  await page.getByTestId('timer-start').click();
+  await expect.poll(async () => (await (await ctx.request.get('/api/timer')).json()).running).toBe(true);
+  await page.waitForTimeout(1500); // a refresh would take the clock away
+  await expect(page.getByTestId('timer-stop')).toBeVisible();
+  await expect(page.getByTestId('error-page')).toHaveCount(0);
+
+  // signing out needs the server and says so; the page of a person whose login has ended does not stay on the device
+  app.answer(502);
+  await page.goto('/app/profil');
+  await page.waitForURL('**/app');
+  const stored = () => page.evaluate(async () => (await (await caches.open('fairhours-pages-v2')).keys()).map((r) => new URL(r.url).pathname));
+  app.answer(null);
+  await page.goto('/app/profil');
+  app.answer(502);
+  await page.getByRole('main').getByRole('button', { name: 'Abmelden' }).click();
+  await expect(page.getByText('Du bist noch angemeldet: Der Server antwortet gerade nicht.')).toBeVisible();
+  expect(await stored()).toContain('/app');
+  app.answer(null);
+  await ctx.clearCookies();
+  await page.goto('/app');
+  await page.waitForURL(/\/login/);
+  await expect.poll(stored).toEqual([]);
   await ctx.close();
   app.close();
 });

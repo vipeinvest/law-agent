@@ -9,6 +9,7 @@ import { DEFAULT_THEME } from '@/lib/org';
 import { publicPage } from '@/lib/public-page';
 import { TRIAL } from '@/lib/trial';
 import { LANDING_DESCRIPTION } from '@/components/landing/metadata';
+import { Logout } from '@/components/Logout';
 import { BrandMark, ThemeStyle } from '@/components/theme';
 import { SignupForm } from './SignupForm';
 
@@ -43,9 +44,7 @@ export default async function SignupPage({ searchParams }: { searchParams: { loh
                 <Link href="/" className="btn-primary">
                   Zurück zu {s.org.name}
                 </Link>
-                <form action="/api/auth/logout" method="post">
-                  <button className="btn-secondary">Abmelden</button>
-                </form>
+                <Logout button="btn-secondary">Abmelden</Logout>
               </div>
             </>
           ) : (
