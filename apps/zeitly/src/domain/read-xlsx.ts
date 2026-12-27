@@ -8,6 +8,9 @@ export interface SheetText {
   text: string;
   /** So many rows are hidden, by a filter for example: they stay out, as when copying what one sees. */
   hidden: number;
+  /** The same lines with the hidden columns that hold something, and which cells those are. */
+  whole?: string;
+  unseen?: number[];
 }
 /** Unpacked; a year of times takes less than one. */
 const MAX_BYTES = 60 * 1024 * 1024;
@@ -139,7 +142,8 @@ export async function readXlsx(buf: ArrayBuffer): Promise<SheetText[] | null> {
       if (/hidden/i.test(attr(tag, 'state') ?? '')) continue;
       const target = targets.get(attr(tag, '(?:\\w+:)?id')) ?? '';
       const xml = await read(target.startsWith('/') ? target.slice(1) : `xl/${target}`);
-      const lines: string[] = [];
+      const all: string[][] = [];
+      const filled = new Set<number>();
       let hidden = 0;
       const isHidden = (t: string) => /^(?:1|true)$/.test(attr(t, 'hidden') ?? '');
       const unseen = [...elements([...elements(xml, 'cols')][0]?.inner ?? '', 'col')].filter((c) => isHidden(c.tag)).map((c) => [Number(attr(c.tag, 'min')), Number(attr(c.tag, 'max'))]);
@@ -149,19 +153,19 @@ export async function readXlsx(buf: ArrayBuffer): Promise<SheetText[] | null> {
           continue;
         }
         const cells: string[] = [];
+        const behind: number[] = [];
         let seen = 0;
         for (const c of elements(row.inner, 'c')) {
           const no = columnNo(attr(c.tag, 'r') ?? '') || seen + 1;
           seen = no;
           if (no > MAX_COLUMNS) break;
-          if (unseen.some(([a, b]) => no >= a && no <= b)) continue;
           const type = attr(c.tag, 't');
           const stored = [...elements(c.inner, 'v')][0]?.inner;
           const v = stored ?? '';
           const text =
             type === 's' ? (shared[Number(v)] ?? '')
             : type === 'inlineStr' ? textIn(c.inner)
-            : stored === undefined && /<(?:\w+:)?f[\s/>]/.test(c.inner) ? NO_RESULT
+            : !stored && type !== 'str' && /<(?:\w+:)?f[\s/>]/.test(c.inner) ? NO_RESULT
             : type === 'e' ? v
             : type === 'str' ? unescape(v)
             : type === 'd' ? v.replace('T', ' ')
@@ -169,11 +173,16 @@ export async function readXlsx(buf: ArrayBuffer): Promise<SheetText[] | null> {
             : show(Number(v), formats[Number(attr(c.tag, 's') ?? 0)] ?? 'number', from1904);
           while (cells.length < no - 1) cells.push('');
           cells.push(text.replace(/\s+/g, ' ').replace(/"/g, '”').trim());
+          if (cells[no - 1] && unseen.some(([a, b]) => no >= a && no <= b)) behind.push(no - 1);
         }
-        if (cells.some(Boolean)) lines.push(cells.join('\t'));
-        if (lines.length > MAX_ROWS) break;
+        behind.forEach((i) => filled.add(i));
+        if (cells.some(Boolean)) all.push(cells);
+        if (all.length > MAX_ROWS) break;
       }
-      out.push({ name: attr(tag, 'name') ?? '', text: lines.join('\n'), hidden });
+      const isUnseen = (i: number) => unseen.some(([a, b]) => i + 1 >= a && i + 1 <= b);
+      const seenOnly = unseen.length ? all.map((r) => r.filter((_, i) => !isUnseen(i))).filter((r) => r.some(Boolean)) : all;
+      const lines = (rows: string[][]) => rows.map((r) => r.join('\t')).join('\n');
+      out.push({ name: attr(tag, 'name') ?? '', text: lines(seenOnly), hidden, ...(filled.size && { whole: lines(all), unseen: [...filled].sort((a, b) => a - b) }) });
     }
     return out;
   } catch {

@@ -78,7 +78,7 @@ describe('the text of an Excel file', () => {
       wb.getWorksheet('T')!.getRow(3).hidden = true;
       wb.getWorksheet('T')!.getColumn(3).hidden = true;
     });
-    expect(await readXlsx(data)).toEqual([{ name: 'T', text: 'a\tb\n#LEER\t#REF!', hidden: 1 }]);
+    expect(await readXlsx(data)).toEqual([{ name: 'T', text: 'a\tb\n#LEER\t#REF!', hidden: 1, whole: 'a\tb\tc\n#LEER\t#REF!\tc', unseen: [2] }]);
   });
 
   it('is done with a file made to keep it busy', async () => {
@@ -174,7 +174,7 @@ describe('timesheets in files', () => {
     expect(await more({ T: [['Zeiten der Firma'], [], [...H, 'Projekt'], row] })).toBe(true);
     expect(await more({ T: [[...H, 'Bemerkung'], row] })).toBe(true);
     for (const key of ['Personalnr.', 'Pers.-Nr', 'Personalnummer', 'Mitarbeiter-Nr', 'E-Mail']) expect(await more({ T: [[...H, key], row] }), key).toBe(true);
-    for (const key of ['KST', 'Leistung', 'Ort', 'Task', 'Nr', 'Benutzer']) expect(await more({ T: [...Array.from({ length: 40 }, () => ['Hinweis']), [...H, key], row] }), key).toBe(true);
+    for (const key of ['KST', 'Leistung', 'Ort', 'Task', 'Benutzer']) expect(await more({ T: [...Array.from({ length: 40 }, () => ['Hinweis']), [...H, key], row] }), key).toBe(true);
     expect(await more({ T: [[...H, 'Projekt', 'Tag', 'Überstunden'], [...day(46328), null, 'Mo', 1]] })).toBe(false);
     expect(await more({ T: [['Name', 'Datum', 'Von', 'Bis', 'Stunden'], ['Anna', date(46328), at(7), at(12), 5], ['Paul', date(46328), null, null, 8]] })).toBe(true);
     // the template: a column for remarks in each of its months
@@ -230,6 +230,107 @@ describe('timesheets in files', () => {
     expect(got.shifts).toHaveLength(1);
     expect(got.unread).toHaveLength(3);
     expect(got.unread[2].why).toBe('Formel ohne Ergebnis: Datei in Excel öffnen und speichern');
+    // a name nobody has worked out is not the one above it
+    const who = await textOfFiles([file('Zeiten.xlsx', await xlsx({ T: [['Name', ...H], ['Anna', ...day(46328)], [none('General'), ...day(46329)]] }))], TODAY);
+    expect(readTimesheet(who.text, TODAY)).toMatchObject({ shifts: [{ person: 'Anna', date: '2026-11-02' }], unread: [{ why: 'Formel ohne Ergebnis: Datei in Excel öffnen und speichern' }] });
+    expect(await textOfFiles([file('Zeiten.xlsx', await xlsx({ T: [H, [none('dd.mm.yyyy'), at(7), none('hh:mm'), at(0.5)]] }))], TODAY)).toMatchObject({ more: false });
+  });
+
+  const sheet = async (rows: Cell[][], set?: (wb: ExcelJS.Workbook) => void) => file('Zeiten.xlsx', await xlsx({ T: rows }, set));
+  const got = async (...files: Array<{ name: string; data: ArrayBuffer }>) => {
+    const r = await textOfFiles(files, TODAY);
+    return { ...r, ...readTimesheet(r.text, TODAY) };
+  };
+  const names = (r: { shifts: Array<{ person: string }> }) => [...new Set(r.shifts.map((s) => s.person))];
+
+  it('does not send a list with several titles, or with days alone, to the columns', async () => {
+    const head = [...H, 'Projekt'];
+    const two = await got(await sheet([['Vera Mehl'], head, [...day(46328), 'Nord'], ['Paul Klein'], head, [...day(46330), 'Nord']]));
+    expect(two).toMatchObject({ more: false, lost: ['Projekt'] });
+    expect(names(two)).toEqual(['Vera Mehl', 'Paul Klein']);
+    expect(await got(await sheet([['November 2026'], ['Tag', 'Von', 'Bis', 'Projekt'], [2, at(7), at(12), 'Nord']]))).toMatchObject({ more: false, lost: ['Projekt'], shifts: [{ date: '2026-11-02' }] });
+    const hours = ['Datum', 'Stunden'];
+    expect((await got(await sheet([['Vera Mehl'], hours, [date(46328), 8], ['Paul Klein'], hours, [date(46329), 8]]))).more).toBe(false);
+    expect((await got(await sheet([['Vera Mehl'], hours, [date(46328), 8], ['Paul Klein'], [date(46329), 8]]))).more).toBe(false);
+    for (const h of ['Km', 'Kilometer', 'Diäten', 'Taggeld', 'Zulage', 'Schicht', 'Schichtart', 'Dienst', 'Dienstart', 'Geprüft', 'Kontrolle', 'Bestätigt', 'Freigabe', 'Signatur', 'Paraphe', 'Monat', 'Kalenderwoche', 'ZA', 'Ausgleich', 'Abwesenheit', 'Fahrzeit', 'Regelzeit', 'Dezimal', 'Betrag', 'Lohn', '€', '50%', 'Ü', 'X'])
+      expect((await got(await sheet([[...H, h], [...day(46328), 'x1']]))).more, h).toBe(false);
+  });
+
+  it('keeps a hidden column that says who, when or how long the break was, and names the others', async () => {
+    const hide = (...n: number[]) => (wb: ExcelJS.Workbook) => n.forEach((i) => (wb.worksheets[0].getColumn(i).hidden = true));
+    const who = await got(await sheet([['Name', ...H], ['Anna', ...day(46328)], ['Paul', ...day(46328, 16, 20)]], hide(1)));
+    expect(names(who)).toEqual(['Anna', 'Paul']);
+    expect(who.failed).toEqual([]);
+    expect(await got(await sheet([H, day(46328)], hide(4)))).toMatchObject({ shifts: [{ breakMinutes: 30 }] });
+    expect(await got(await sheet([['Datum', 'Von', 'Bis', 'Pause von', 'Pause bis'], [date(46328), at(7), at(16), at(12), at(12.5)]], hide(4, 5)))).toMatchObject({ shifts: [{ breakMinutes: 30 }] });
+    expect(await got(await sheet([H, day(46328)], hide(1)))).toMatchObject({ shifts: [{ date: '2026-11-02' }] });
+    const other = await got(await sheet([[...H, 'Projekt', 'Netto'], [...day(46328), 'Nord', 8]], hide(5, 6)));
+    expect(other).toMatchObject({ more: false, failed: [{ why: 'ausgeblendete Spalten: Projekt, Netto' }] });
+    // two breaks, one of them hidden: what one sees counts
+    expect(await got(await sheet([[...H, 'Pause alt'], [...day(46328), at(1)]], hide(5)))).toMatchObject({ shifts: [{ breakMinutes: 30 }], failed: [{ why: 'ausgeblendete Spalte: Pause alt' }] });
+  });
+
+  it('does not take the midnight of a date for the beginning', async () => {
+    const f = 'yyyy-mm-dd h:mm:ss';
+    for (const front of [[], ['Anna']]) expect(await got(await sheet([46328, 46329].map((d) => [...front, date(d, f), at(7), at(16), at(0.5)])))).toMatchObject({ shifts: [{ start: '07:00', end: '16:00', breakMinutes: 30 }, { start: '07:00' }] });
+    expect(await got(await sheet([['', date(46328, f), date(46329, f), date(46330, f)], ['Anna', '7:00-16:00', '7:00-15:00', '7:00-12:00']]))).toMatchObject({ shifts: [{ person: 'Anna', date: '2026-11-02', start: '07:00' }, { date: '2026-11-03' }, { date: '2026-11-04' }] });
+    // somebody who does begin at midnight
+    expect(await got(await sheet([[date(46328, f), { v: 46328.25, f }]]))).toMatchObject({ shifts: [{ start: '00:00', end: '06:00' }] });
+    expect(await got(await sheet([[date(46328, f), at(6), at(0.5)]]))).toMatchObject({ shifts: [{ start: '00:00', end: '06:00', breakMinutes: 30 }] });
+  });
+
+  it('sees that a formula has no result also when its value is there and empty', async () => {
+    const data = async (cell: string) => {
+      const files = {
+        'xl/workbook.xml': '<workbook><sheets><sheet name="T" r:id="r1"/></sheets></workbook>',
+        'xl/_rels/workbook.xml.rels': '<Relationships><Relationship Id="r1" Target="worksheets/s.xml"/></Relationships>',
+        'xl/worksheets/s.xml': `<worksheet><sheetData><row><c>${cell}</c><c t="str"><f>A1</f><v></v></c><c><v>5</v></c></row></sheetData></worksheet>`,
+      };
+      return new Uint8Array(buildZip(Object.entries(files).map(([name, xml]) => ({ name, content: new TextEncoder().encode(xml) })))).slice().buffer;
+    };
+    for (const cell of ['<f>A3+1</f><v></v>', '<f>A3+1</f><v/>', '<f>A3+1</f><v />', '<f>A3+1</f>']) expect((await readXlsx(await data(cell)))?.[0].text, cell).toBe('#LEER\t\t5');
+  });
+
+  it('believes the name above the table before the user who typed it', async () => {
+    const title = [['Name: Lena Berger'], ['Datum', 'Von', 'Bis', 'Benutzer']];
+    expect(names(await got(await sheet([...title, [date(46328), at(7), at(12), 'admin'], [date(46329), at(7), at(12), 'lena']])))).toEqual(['Lena Berger']);
+    expect(names(await got(await sheet([['Lena Berger'], ['Datum', 'Von', 'Bis', 'Personalnr'], [date(46328), at(7), at(12), 17], [date(46329), at(7), at(12), 17]])))).toEqual(['Lena Berger']);
+    // the name of the boss above the numbers of several people
+    expect(names(await got(await sheet([['Lena Berger'], ['Datum', 'Von', 'Bis', 'Personalnr'], [date(46328), at(7), at(12), 17], [date(46328), at(7), at(12), 18]])))).toEqual(['17', '18']);
+  });
+
+  it('takes bare numbers of sheets for months only where nothing speaks against it', async () => {
+    const rows = (d: number): Cell[][] => [['Tag', 'Von', 'Bis'], [d, at(7), at(12)]];
+    const weeks = await xlsx({ 1: rows(2), 2: rows(9), 3: rows(16) });
+    expect((await got(file('Stunden November 2026.xlsx', weeks))).shifts.map((s) => s.date)).toEqual(['2026-11-02', '2026-11-09', '2026-11-16']);
+    const open = await textOfFiles([file('Zeiten.xlsx', weeks)], TODAY);
+    expect(open.text + open.failed.map((f) => f.why)).not.toMatch(/Jänner|Februar/);
+    expect((await got(file('Zeiten 2026.xlsx', await xlsx({ 9: rows(2), 10: rows(2) })))).shifts.map((s) => s.date)).toEqual(['2026-09-02', '2026-10-02']);
+    expect((await got(file('Lena Berger 2026.xlsx', await xlsx({ Jan: rows(7), Feb: rows(2), Mär: rows(2) })))).shifts).toMatchObject([{ person: 'Lena Berger', date: '2026-01-07' }, { date: '2026-02-02' }, { date: '2026-03-02' }]);
+    expect(names(await got(file('Zeiten.xlsx', await xlsx({ 'August Huber': [H, day(46328)], 'Paul Klein': [H, day(46328)] }))))).toEqual(['August Huber', 'Paul Klein']);
+  });
+
+  it('counts files of one person for different days as one', async () => {
+    const [a, b] = [await xlsx({ T: [H, day(46328)] }), await xlsx({ T: [H, day(46329)] })];
+    for (const [x, y] of [['Krasniqi_2026-11-30', 'Krasniqi_2026-12-31'], ['Krasniqi 10', 'Krasniqi 11'], ['Krasniqi 10-26', 'Krasniqi 11-26'], ['Krasniqi KW 45-46', 'Krasniqi KW 47-48'], ['Krasniqi 45. Woche', 'Krasniqi 46. Woche'], ['Krasniqi 1-15 Nov', 'Krasniqi 16-30 Nov'], ['Krasniqi Teil 1', 'Krasniqi Teil 2'], ['Krasniqi Q3', 'Krasniqi Q4'], ['01_Krasniqi', '02_Krasniqi'], ['Krasniqi', 'Krasniqi (1)']])
+      expect(names(await got(file(`${x}.xlsx`, a), file(`${y}.xlsx`, b))), x).toEqual(['Krasniqi']);
+    // the same days: two people
+    expect(names(await got(file('Krasniqi 1.xlsx', a), file('Krasniqi 2.xlsx', await xlsx({ T: [H, day(46328, 8, 17)] }))))).toHaveLength(2);
+  });
+
+  it('believes a name in the sheet before its tab, unless all sheets have the same', async () => {
+    const own = (name: string, d: number) => [[name], H, day(d)];
+    expect(names(await got(file('T.xlsx', await xlsx({ Anna: own('Lena Berger', 46328) }))))).toEqual(['Lena Berger']);
+    expect(names(await got(file('T.xlsx', await xlsx({ Anna: own('Lena Berger', 46328), Paul: own('Lena Berger', 46328) }))))).toEqual(['Anna', 'Paul']);
+    expect(names(await got(file('T.xlsx', await xlsx({ Anna: own('Anna Berger', 46328), Paul: own('Paul Klein', 46328) }))))).toEqual(['Anna Berger', 'Paul Klein']);
+  });
+
+  it('knows the comparison of planned and worked times for worked ones', async () => {
+    for (const tab of ['Soll-Ist', 'Soll-Ist-Vergleich', 'Soll_Ist Nov']) expect((await got(file('Lena Berger.xlsx', await xlsx({ [tab]: [H, day(46328)] })))).shifts, tab).toHaveLength(1);
+    // beside a sheet of its own for the worked times it would count them twice
+    const both = await got(file('Lena Berger.xlsx', await xlsx({ Soll: [H, day(46328)], Ist: [H, day(46328, 8, 17)], 'Soll-Ist': [H, day(46328, 8, 17)] })));
+    expect(both).toMatchObject({ shifts: [{ start: '08:00' }], failed: [{ why: 'der Plan, nicht die gearbeiteten Zeiten' }, { why: 'der Vergleich mit dem Plan' }] });
+    expect((await got(file('Lena Berger.xlsx', await xlsx({ Soll: [H, day(46328)], 'Soll-Ist': [H, day(46328, 8, 17)] })))).shifts).toMatchObject([{ start: '08:00' }]);
   });
 
   it('names what it cannot read', async () => {

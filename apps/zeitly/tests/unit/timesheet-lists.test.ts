@@ -180,4 +180,35 @@ describe('which day and how long', () => {
     for (const l of ['7-12, Mittag 12-13, 13-17', '7-12, 1h Mittag, 13-17', '7-12, Pause, 13-17']) expect(short(`2.11.2026 ${l}`), l).toEqual(['11-02 7-12', '11-02 13-17']);
     expect(short('2.11.2026 7-12, Pause 12-12:30, 12:30-17')).toEqual(['11-02 7-12', '11-02 12:30-17']);
   });
+
+  it('names a line without a label below days as headings, unless it holds their hours', () => {
+    const head = '\t2.11.2026\t3.11.2026\t4.11.2026\nAnna\t7:00-16:00\t7:00-16:00\t7:00-15:00\n';
+    for (const l of ['\t9:00\t9:00\t8:00', '\t8,5\t8,5\t7,5', '\t8:30\t8:30\t8:00', 'Stunden\t9\t9\t8']) expect(read(head + l).unread, l).toEqual([]);
+    for (const l of ['\t0:30\t0:30\t0:30', '\t30\t30\t30', '\t16:00\t16:00\t16:00']) expect(read(head + l), l).toMatchObject({ unread: [{ why: 'Zahlen ohne Bezeichnung' }] });
+    const next = read(`${head}\t9\t10\t11\nAnna\t8:00-12:00\t8:00-12:00\t8:00-12:00`);
+    expect(next.unread).toEqual([]);
+    expect(next.shifts.map((s) => s.date)).toEqual(['2026-11-02', '2026-11-03', '2026-11-04', '2026-11-09', '2026-11-10', '2026-11-11']);
+  });
+
+  it('finds the name beside every way to write the time a list is for', () => {
+    for (const when of ['11.2026', '\t11.2026', 'KW45', 'KW 45/2026', '[11/2026]', 'Q4 2026', '01.-30. November 2026', 'erstellt am 1.12.2026'])
+      expect(read(`Lena Berger ${when}\n2.11.2026 7-16\nPaul Klein ${when}\n2.11.2026 8-17`).shifts.map((s) => s.person), when).toEqual(['Lena Berger', 'Paul Klein']);
+    expect(read('2.11.2026 7-16\nerstellt am 1.12.2026 von Paul Klein\n3.11.2026 7-16').shifts.map((s) => s.person)).toEqual(['', '']);
+  });
+
+  it('knows a name behind the times however it is put', () => {
+    for (const [a, b] of [['- Anna', 'Anna'], ['Lena Berger, Service', 'Lena Berger'], ['Anna Maria Huber', 'Anna Maria Huber'], ['Anna/Eva', 'Anna und Eva'], ['Fr. Berger', 'Fr. Berger'], ['anna', 'anna']]) {
+      const got = read(`2.11.2026 7:00-13:00 ${a}\n2.11.2026 13:00-19:00 Paul`);
+      expect([got.maybe.length > 0 || got.shifts.map((s) => s.person).join() === `${b},Paul`, a]).toEqual([true, a]);
+    }
+    expect(read('2.11.2026 7:00-13:00 8,5 Std Anna\n2.11.2026 13:00-19:00 6 Std Paul').maybe).toEqual(['Anna', 'Paul']);
+  });
+
+  it('does not take a remark for the error of a cell', () => {
+    expect(short('2.11.2026\t7:00-16:00\t#Umbau')).toEqual(['11-02 7-16']);
+    expect(short('2.11.2026\t7:00-16:00\t#12')).toEqual(['11-02 7-16']);
+    expect(read('2.11.2026\t7:00-16:00\t#WERT!').shifts).toEqual([]);
+    expect(read('2.11.2026\t7:00 16:00\t12:00 12:30').shifts).toMatchObject([{ start: '07:00', end: '16:00', breakMinutes: 30 }]);
+    expect(read('2.11.2026\t7:00 13:00\t12:00 17:00')).toMatchObject({ shifts: [], unread: [{ why: 'mehrere Uhrzeiten in einer Zelle' }] });
+  });
 });

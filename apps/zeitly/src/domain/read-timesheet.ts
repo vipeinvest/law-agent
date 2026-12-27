@@ -80,16 +80,16 @@ export function columnOf(heading: string): Column | null {
 }
 
 /** Where a list has no names: the number or the address of the person. */
-export const KEY = /^(?:pers(?:onal|\.)?[-. ]?(?:nr|nummer|no|id)|(?:mitarbeiter|ma|dienstnehmer|dn|employee)[-. ]?(?:nr|nummer|no|id)|e-?mail(?:[-. ]?adresse)?|user|benutzer(?:name)?)\.?$/i;
+export const KEY = /^(?:pers(?:onal|\.)?[-. ]?(?:nr|nummer|no|id)|(?:mitarbeiter|ma|dienstnehmer|dn|employee|karten?|ausweis)[-. ]?(?:nr|nummer|no|id)|p\.?-?nr|e-?mail(?:[-. ]?adresse)?|(?:user|login)(?: ?name)?|benutzer(?:name)?)\.?$/i;
 /** Columns of a table by its headings: "Startdatum | Startzeit | Enddatum | Endzeit" has one day and two times. */
-function columnsOf(row: string[]): Array<Column | null> {
+function columnsOf(row: string[], keyed: (i: number) => boolean = () => true): Array<Column | null> {
   const found = row.map(columnOf);
   for (const c of ['from', 'to'] as const) {
     const at = found.flatMap((x, i) => (x === c || (!x && c === 'from' && /^start.?dat/i.test(row[i])) || (!x && c === 'to' && /^end.?dat/i.test(row[i])) ? [i] : []));
     const days = at.filter((i) => /dat(?:um|e)/i.test(row[i]));
     if (days.length && days.length < at.length) for (const i of days) found[i] = c === 'from' && !found.includes('date') ? 'date' : null;
   }
-  if (!found.includes('who')) row.forEach((h, i) => !found[i] && KEY.test(h.trim()) && !found.includes('who') && (found[i] = 'who'));
+  if (!found.includes('who')) row.forEach((h, i) => !found[i] && KEY.test(h.trim()) && !found.includes('who') && keyed(i) && (found[i] = 'who'));
   return found;
 }
 
@@ -174,9 +174,11 @@ function real(spans: Array<[string, string]>, pause: number | null): Spans {
 /** What our own template says beside a day. */
 const HINTS = /pause unter \d+ minuten\.?|pause prüfen\.?|mehr als \d+ stunden\.?|weniger als \d+ stunden ruhe\.?|beginn oder ende fehlt\.?/gi;
 function looseSpans(cells: string[]): Spans {
-  const wrong = cells.find((c) => /^#[\p{L}\d/]+[!?]?$/u.test(c.trim()));
+  const wrong = cells.find((c) => CELL_ERROR.test(c.trim()));
   if (wrong) return { why: cellError(wrong.trim()) };
-  if (cells.filter((c) => TWO_TIMES.test(c.trim())).length > 1) return { why: SEVERAL };
+  // "7:00 16:00 | 12:00 12:30" is a break within the day, "7:00 13:00 | 12:00 17:00" could be read either way
+  const pairs = cells.flatMap((c) => (TWO_TIMES.test(c.trim()) ? [(c.match(/\d{1,2}[:.]\d{2}/g) ?? []).slice(0, 2).map((x) => minutes(clock(x) ?? '00:00'))] : []));
+  if (pairs.some(([a, b], i) => i > 0 && !(a >= pairs[i - 1][1] && b > a) && !(a > pairs[0][0] && b > a && b < pairs[0][1]))) return { why: SEVERAL };
   let pause: number | null = null;
   let unclear = false;
   const add = (length: string) => {
@@ -257,6 +259,8 @@ function looseSpans(cells: string[]): Spans {
   return real(spans, pause);
 }
 
+/** What spreadsheets write instead of a result; "#Umbau" is a remark. */
+const CELL_ERROR = new RegExp(`^(?:${NO_RESULT}|#(?:REF!?|BEZUG!?|VALUE!?|WERT!?|NAME\\?|DIV/0!?|N/A|NV|NUM!?|ZAHL!?|NULL!?|SPILL!?|ÜBERLAUF!?|CALC!?|KALK!?|FIELD!?|FELD!?|#+))$`, 'i');
 const cellError = (text: string) => (text === NO_RESULT ? 'Formel ohne Ergebnis: Datei in Excel öffnen und speichern' : 'Fehler in einer Zelle');
 /** "7:00 13:00" below one heading. */
 const TWO_TIMES = /^\d{1,2}[:.]\d{2}[\s/,;+]+\d{1,2}[:.]\d{2}(?![\d.])/;
@@ -317,7 +321,7 @@ const PARTICLE = /^(?:von|van|vom|zu|zum|der|den|de|del|di|da|dos|el|al|ben|bin|
 const wordsOf = (s: string) => s.trim().split(/\s+/);
 const written = (words: string[]) => words.length <= 5 && CAPITAL.test(words[0]) && words.every((w, i) => CAPITAL.test(w) || (i > 0 && PARTICLE.test(w)));
 /** "Anna", "Anna Huber" or "Huber Anna": at least one word is a first name we know. */
-const isName = (s: string): boolean => ((words) => written(words) && !words.every((w) => MONTH_WORD.test(w)) && words.some(isFirstName))(wordsOf(s));
+export const isName = (s: string): boolean => ((words) => written(words) && !words.every((w) => MONTH_WORD.test(w)) && words.some(isFirstName))(wordsOf(s));
 const isThing = (s: string) => COMPANY.test(s) || THING.test(s) || (ALSO_NAME.test(s) && !wordsOf(s).some((w) => isFirstName(w) && !ALSO_NAME.test(w)));
 const capital = (s: string) => s.replace(/(?<!\p{L})\p{Ll}/gu, (c) => c.toUpperCase());
 /** Somebody who may be named: no company, no place, no boss. */
@@ -335,7 +339,9 @@ const UNTIL = /^\s*(?:-|–|bis)\s*\d{1,2}\.\d{1,2}\./;
 /** "Lena Berger, geb. 1.2.1990", "Zeitraum 1.11. - 30.11.2026 Lena Berger" */
 const withoutDates = (s: string) =>
   s
-    .replace(/[\s,;(–-]*(?:(?<!\p{L})(?:geb|geboren|eintritt|seit|ab|vom?|bis|zeitraum|periode|stand|am|datum)\.?:?\s*)*(?:\d{1,2}\.\s?\d{1,2}\.(?:\s?(?:\d{4}|\d{2})(?!\d))?|\d{4}-\d{2}-\d{2}|(?<![\d.])\d{1,2}\/20\d{2})\)?/giu, ' ')
+    // "KW 45/2026", "Q4 2026", "01.-30. November", "erstellt am 1.12.2026", but not "erstellt am 1.12.2026 von Paul"
+    .replace(/(?<![\p{L}\d])(?:(?:kalender)?woche|kw)\.?\s*\d{1,2}(?:\s*(?:-|–|\/|bis)\s*(?:kw\s*)?\d{1,2}(?!\d))?(?:\s*[/.-]?\s*20\d{2})?(?!\d)|(?<![\p{L}\d])q[1-4](?:\s*\/?\s*20\d{2})?(?!\d)|(?<!\d)\d{1,2}\.\s*(?:-|–|bis)\s*\d{1,2}\.\s*(?=\p{L})|(?:erstellt|gedruckt|ausgedruckt)\s*(?:am|:)?\s*\d{1,2}\.\s?\d{1,2}\.\s?\d{2,4}(?!\s*(?:von|durch|,|\d))/giu, ' ')
+    .replace(/[\s,;(–-]*(?:(?<!\p{L})(?:geb|geboren|eintritt|seit|ab|vom?|bis|zeitraum|periode|stand|am|datum)\.?:?\s*)*(?:\d{1,2}\.\s?\d{1,2}\.(?:\s?(?:\d{4}|\d{2})(?!\d))?|\d{4}-\d{2}-\d{2}|\[?(?<![\d.])(?:0?[1-9]|1[0-2])[./]\s?20\d{2}(?!\d)\]?)\)?/giu, ' ')
     .replace(/\s+/g, ' ')
     .trim();
 /** What could be somebody's name, though no first name in it is known: only somebody who knows the people can tell. */
@@ -437,6 +443,15 @@ function timesOfDays(message: string): Array<[number, string]> {
   const behind = parts.length === 3 && times.test(parts[0]) && (/gestern/i.test(parts[1]) || /\d\s*(?:uhr|h)?\s*$/i.test(parts[0])) ? AHEAD[parts[1].toLowerCase()] : 0;
   return [[behind, message]];
 }
+/** "7:00-13:00 Anna", "7-13 Uhr - Lena Berger, Service", "7-13 8,5 Std Anna/Eva", "7-13 anna": who stands behind the times. */
+function behindTimes(text: string): string {
+  const rest = /\d\s*(?:(?:uhr|h|std|stunden|min(?:uten)?)(?!\p{L})\.?)?[\s,(–-]+([^\d]+)$/iu.exec(text)?.[1].replace(/\)$/, '').trim() ?? '';
+  const both = rest.split(/\s*[/&+]\s*/);
+  if (both.length > 1 && both.every((x) => isName(x))) return both.join(' und ');
+  const name = rest.split(/\s*[,;(]\s*|\s+[-–]\s+/)[0];
+  if (isFirstName(capital(name)) && !/\s/.test(name)) return name;
+  return /^(?:(?:fr|hr)\. ?|(?:frau|herr) )?\p{Lu}[\p{L}.'’-]+(?: \p{Lu}[\p{L}.'’-]+){0,2}$/iu.test(name) && /^\p{Lu}/u.test(name) ? name : '';
+}
 /** Times with AM and PM, and messages copied out of WhatsApp: who has sent it, and on which day. */
 const plain = (text: string): string =>
   (/\d\s*p\.?m\b/i.test(text) ? text.replace(/(?<!\d)(\d{1,2})(?:[:.](\d{2}))?\s*([ap])\.?m\b\.?/gi, (_, h, m, half) => `${(Number(h) % 12) + (/p/i.test(half) ? 12 : 0)}:${m ?? '00'}`) : text).replace(
@@ -464,6 +479,30 @@ function minutesBehindComma(rows: string[][]): string[][] {
   return rows.map((r) => r.map((c) => c.replace(/^(\d{1,2}),([1-4])$/, '$1,$20')));
 }
 
+/** Spreadsheets and databases write a day as "2.11.2026 00:00": no time at which somebody began, where the times stand beside it. */
+function withoutMidnights(rows: string[][]): void {
+  const MOMENT = /^((?:\d{1,2}\.\d{1,2}\.\d{4}|\d{4}-\d{2}-\d{2}))\s+(\d{1,2}:\d{2})$/;
+  const [cut, starts]: [Array<() => void>, string[]] = [[], []];
+  for (const r of rows) {
+    const cols = r.map(columnOf);
+    if ((cols.includes('from') && cols.includes('to')) || cols.includes('span')) break; // headings tell what is what
+    const at = r.flatMap((c, i) => (MOMENT.test(c.trim()) ? [i] : []));
+    if (!at.length) continue;
+    const times = at.map((i) => MOMENT.exec(r[i].trim())![2]);
+    const strip = () => at.forEach((i) => (r[i] = MOMENT.exec(r[i].trim())![1]));
+    const days = new Set(at.map((i) => MOMENT.exec(r[i].trim())![1])).size;
+    if (at.length > 1) {
+      if (times.every((t) => /^0?0:00$/.test(t)) && days === at.length && (at.length > 2 || !r[0].trim() || !!columnOf(r[0])) && r.every((c, i) => at.includes(i) || !/\d/.test(c))) strip();
+      continue;
+    }
+    starts.push(times[0]);
+    const others = r.slice(at[0] + 1).flatMap((c) => c.match(/(?<!\d)\d{1,2}[:.]\d{2}(?!\d)/g) ?? []);
+    // "2.11.2026 00:00 | 6:00 | 0:30" did begin at midnight
+    if (others.length > 1 && minutes(clock(others[1]) ?? '00:00') > 120) cut.push(strip);
+  }
+  if (starts.every((t) => /^0?0:00$/.test(t))) for (const strip of cut) strip();
+}
+
 /**
  * `month` ("2026-11") helps where the lines only have the number of the day; `today` gives dates without a year theirs.
  * `people`: whether the names in `maybe` are people, once somebody has said so.
@@ -480,6 +519,8 @@ export function readTimesheet(text: string, today: ISODate, month: string | null
   // "2026-11-02T07:00:00": the time as people write it
   for (const r of rows) r.forEach((c, i) => /\d:\d{2}:\d{2}|\dT\d/.test(c) && (r[i] = c.replace(/(\d{4}-\d{2}-\d{2})T(?=\d{2}:)/g, '$1 ').replace(/(?<![\d:])(\d{1,2}:\d{2}):\d{2}(?:[.,]\d+)?(?:[+-]\d{2}:?\d{2})?(?![\d:Z])/g, '$1')));
 
+  withoutMidnights(rows);
+
   let cols: Array<Column | null> | null = null;
   let headings: string[] = [];
   let columnPeople: string[] | null = null;
@@ -488,6 +529,8 @@ export function readTimesheet(text: string, today: ISODate, month: string | null
   /** Its days are whole dates: a line with rising numbers below holds hours. */
   let acrossDates = false;
   let acrossWho = '';
+  /** The minutes from the first to the last time of the line above, day by day. */
+  let acrossSpans: number[] = [];
   let acrossHead: string[] = [];
   let context: { year: number | null; month: number | null } = month ? { year: Number(month.slice(0, 4)), month: Number(month.slice(5, 7)) } : { year: null, month: null };
   let last: ISODate | null = null;
@@ -523,6 +566,8 @@ export function readTimesheet(text: string, today: ISODate, month: string | null
   let dayAlone = false;
   /** What was read above the next days. */
   let next = { name: '', given: '', guess: '', title: '', line: '', nobody: false };
+  /** The table before had a name above it, and may go on below its headings once more. */
+  let titledTable = false;
   // where a list says "Name:", every other name in it is somebody else's: the boss, a customer, a signature
   const hasLabel = rows.some((r) => labelled(r).name);
   const inMonths = new Set(Array.from(text.matchAll(/(?<![\d.])\d{1,2}\.\s?(\d{1,2})\.|\d{4}-(\d{2})-\d{2}/g), (m) => Number(m[1] ?? m[2])));
@@ -600,13 +645,16 @@ export function readTimesheet(text: string, today: ISODate, month: string | null
 
   for (const [rowNo, row] of rows.entries()) {
     const line = row.filter(Boolean).join(' ').replace(SENDER, '').replace(/\s+/g, ' ');
-    const found = columnsOf(row);
+    // the user who typed the list, or the number of the one person named above it, tells nothing new; the numbers of several do
+    const titled: boolean = !!(next.name || next.given || next.guess) || titledTable;
+    const found = columnsOf(row, (i) => !titled || (!/user|login|benutzer/i.test(row[i]) && new Set(rows.slice(rowNo + 1).map((r) => (r.some((c) => /\d{1,2}[:.]\d{2}/.test(c)) ? r[i]?.trim() : '')).filter(Boolean)).size > 1));
     const table = (found.includes('from') && found.includes('to')) || ((found.includes('span') || row.some((c) => /^(uhr|arbeits|dienst)?zeit(en)?$/i.test(c.trim()))) && (found.includes('date') || found.includes('who')));
     if (table && !/\d{1,2}[:.]\d{2}/.test(line)) {
       // "Pause von | bis"
       found.forEach((c, i) => c === 'to' && found[i - 1] === 'breakFrom' && /^(bis|ende)$/i.test(row[i].trim()) && (found[i] = 'breakTo'));
       // the sum of the breaks beside them
       if (found.filter((c) => c === 'break').length > 1) found.forEach((c, i) => c === 'break' && /summe|gesamt/i.test(row[i]) && (found[i] = null));
+      titledTable = titled;
       settle(true, null);
       last = null;
       [cols, headings, across] = [found, row, null];
@@ -623,22 +671,33 @@ export function readTimesheet(text: string, today: ISODate, month: string | null
     const heads = !row[0]?.trim() || !!columnOf(row[0]);
     if (pure > 2 || (pure === 2 && heads && !row.some((c, i) => c.trim() && !dates[i] && !columnOf(c)))) {
       settle(true, null);
-      [across, cols, acrossWho, acrossHead, acrossDates] = [dates.map((d) => d?.date ?? null), null, '', row, true];
+      [across, cols, acrossWho, acrossHead, acrossDates, acrossSpans] = [dates.map((d) => d?.date ?? null), null, '', row, true, []];
       continue;
     }
     const numbers = row.map((c) => dayIn(c, true));
-    const sums = !!across && first >= 0 && (SUMS.test(row[first]) || (acrossDates && row.every((c, i) => !c.trim() || (!!across![i] && /^\d{1,2}(?:[.,:]\d{1,2})?$/.test(c.trim())))));
-    const bare = sums ? [] : numbers.flatMap((d, i) => (d?.bare ? [Number(/\d+/.exec(row[i])![0])] : []));
+    // a line of numbers without a label: the hours of the times above it, or something nobody can tell
+    const nameless = acrossDates && first >= 0 && row.every((c, i) => !c.trim() || (!!across?.[i] && /^\d{1,2}(?:[.,:]\d{1,2})?$/.test(c.trim())));
+    const fits = (c: string, i: number) => !hasLength(c) || hours(c.trim()).some((n) => n <= (acrossSpans[i] ?? 0) && n >= (acrossSpans[i] ?? 0) - 180);
+    const sums: boolean = !!across && first >= 0 && (SUMS.test(row[first]) || (nameless && row.every(fits)));
+    const bare: number[] = sums ? [] : numbers.flatMap((d, i) => (d?.bare ? [Number(/\d+/.exec(row[i])![0])] : []));
     if (bare.length > 2 && !numbers[0]?.bare && bare.every((n, i) => !i || n > bare[i - 1]) && bare.filter((n, i) => i && n === bare[i - 1] + 1).length > 1 && row.every((c, i) => numbers[i]?.bare || !/\d/.test(c))) {
       settle(true, null);
-      if (!context.month) out.needsMonth = true;
-      [across, cols, acrossWho, acrossHead, acrossDates] = [numbers.map((d) => d?.date ?? null), null, '', row, false];
+      // "9 | 10 | 11" below whole dates goes on in their month, or in the next
+      const before: ISODate | null = acrossDates ? (across?.filter((d): d is ISODate => !!d).sort().pop() ?? null) : null;
+      const [y, m] = before ? [Number(before.slice(0, 4)), Number(before.slice(5, 7)) + (bare[0] > Number(before.slice(8)) ? 0 : 1)] : [0, 0];
+      if (!before && !context.month) out.needsMonth = true;
+      const ofRow: Array<ISODate | null> = numbers.map((d, i) => (d?.bare && before ? calendar(m > 12 ? y + 1 : y, m > 12 ? 1 : m, Number(/\d+/.exec(row[i])![0])) : (d?.date ?? null)));
+      [across, cols, acrossWho, acrossHead, acrossDates, acrossSpans] = [ofRow, null, '', row, !!before, []];
       continue;
     }
 
     const named = cols ? Math.max(cols.findIndex((c, i) => c === 'date' && /dat/i.test(headings[i])), cols.indexOf('date')) : -1;
     if (across && !dates[first]?.date && row.some((c, i) => across![i] && (hasLength(c) || AWAY.test(c.trim())))) {
       if (sums) continue;
+      if (nameless) {
+        out.unread.push({ text: line, why: 'Zahlen ohne Bezeichnung' });
+        continue;
+      }
       // also "Anna | Huber", and a second line of the same person without the name; a department is not part of the name
       const until = Math.max(across.findIndex((d) => d), 1);
       const all = row.slice(0, until).map((c, i) => ({ text: c.trim(), head: acrossHead[i]?.trim() ?? '' })).filter((c) => c.text);
@@ -647,9 +706,14 @@ export function readTimesheet(text: string, today: ISODate, month: string | null
       const ofName = front.filter((c) => columnOf(c.head) === 'who');
       const parts = (ofName.length ? ofName : front.filter((c) => !c.head && /\p{L}/u.test(c.text))).sort((a, b) => Number(/^vor/i.test(b.head)) - Number(/^vor/i.test(a.head)));
       if (front.length) acrossWho = cleaned(parts.map((c) => c.text).join(' ')) || (parts.length ? parts : front).map((c) => c.text).join(' ');
+      acrossSpans = [];
       across.forEach((date, i) => {
         if (date && AWAY.test(row[i]?.trim() ?? '')) part.absent.push({ person: acrossWho, beside: '', date });
-        else if (date && hasLength(row[i] ?? '')) take(acrossWho, date, `${acrossWho} ${row[i]}`.trim(), looseSpans([row[i]]), false);
+        else if (date && hasLength(row[i] ?? '')) {
+          const got = looseSpans([row[i]]);
+          if ('spans' in got) acrossSpans[i] = got.spans.reduce((n, [a, b]) => n + gross(a, b), 0);
+          take(acrossWho, date, `${acrossWho} ${row[i]}`.trim(), got, false);
+        }
       });
       continue;
     }
@@ -707,7 +771,7 @@ export function readTimesheet(text: string, today: ISODate, month: string | null
         if (label.name) next = { ...next, name: label.name, given: label.given || next.given };
         else if (label.given) next.given = label.given;
         else if (/^[\s_.…-]*$/.test(line.replace(WHO, '')) && /[:_]/.test(line)) next.nobody = true;
-        else if (first >= 0 && !summary && !OTHERS.test(line) && !AWAY_WORD.test(line) && !/\d{1,2}[:.]\d{2}/.test(free)) {
+        else if (first >= 0 && !summary && !OTHERS.test(free) && !AWAY_WORD.test(line) && !/\d{1,2}[:.]\d{2}/.test(free)) {
           const words = (inName ? line : free.replace(MONTH, ' ')).replace(/20\d{2}|stunden(?:liste|aufzeichnung|zettel)|(?:arbeits)?zeit(?:aufzeichnung|nachweis|erfassung)|monat(?!\p{L})/giu, ' ').replace(/\s+/g, ' ').trim();
           const only = cleaned(words);
           const cells = row.map((c) => withoutDates(c)).filter(Boolean);
@@ -757,11 +821,18 @@ signs = OTHERS.test(line) && /\s(?:von|durch):?$/i.test(line);
     last = date;
 
     const whoAt = cols ? cols.flatMap((c, i) => (c === 'who' ? [i] : [])).sort((a, b) => Number(/^vor/i.test(headings[b])) - Number(/^vor/i.test(headings[a]))) : [];
+    const nobody = whoAt.map((i) => row[i]?.trim() ?? '').find((c) => CELL_ERROR.test(c));
+    if (nobody) {
+      lastWho = '';
+      out.unread.push({ text: line, why: cellError(nobody) });
+      continue;
+    }
     // the name often only stands in the first of its lines
     lastWho = sender || whoAt.map((i) => row[i]?.trim()).filter(Boolean).join(' ') || lastWho;
     if (!cols) {
       const end = row.slice(Math.max(at, 0)).reverse().find((c) => c.trim())?.trim() ?? '';
-      tail = /\d\s*(?:[Uu]hr|h)?[\s,]+\(?(?!Uhr(?!\p{L}))(\p{Lu}[\p{L}.'’-]+(?: \p{Lu}[\p{L}.'’-]+)?)\)?$/u.exec(end)?.[1] ?? (/\d/.test(end) ? '' : end);
+      // "7-13 Lena Berger, Service" comes in two cells
+      tail = behindTimes(row.slice(Math.max(at, 0)).reverse().find((c) => /\d/.test(c))?.trim() ?? '') || (/\d/.test(end) ? '' : end);
       const text = (cells: string[]) => cells.filter((c) => /^\p{L}[\p{L} .,'’-]+$/u.test(c) && c.replace(WEEKDAY, '')).join(' ');
       // behind the date only when a time follows: "2.11.2026 | Anna | 7:00 | 13:00"
       const time = row.findIndex((c, i) => i > at && /\d/.test(c));
