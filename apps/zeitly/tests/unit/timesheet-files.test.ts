@@ -147,6 +147,7 @@ describe('timesheets in files', () => {
     const row = [...day(46328), 'x'];
     expect(await more({ T: [['Zeiten der Firma'], [], [...H, 'Projekt'], row] })).toBe(true);
     expect(await more({ T: [[...H, 'Bemerkung'], row] })).toBe(true);
+    for (const key of ['Personalnr.', 'Pers.-Nr', 'Personalnummer', 'Mitarbeiter-Nr', 'E-Mail']) expect(await more({ T: [[...H, key], row] }), key).toBe(true);
     // the template: a column for remarks in each of its months
     expect(await more({ Angaben: [['Name', 'Lena']], T: [[...H, 'Bemerkung'], row] })).toBe(false);
     expect(await more({ T: [H, [...day(46328), 'Projekt Nord']] })).toBe(false);

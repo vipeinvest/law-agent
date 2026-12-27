@@ -45,11 +45,13 @@ function monthIn(file: string): string {
 
 /** What a pasted list has no place for: a table with such a column is better assigned column by column. */
 const MORE = /^(?:projekt|kostenstelle|kunde|auftrag|baustelle|notiz|tätigkeit|kommentar|beschreibung)/i;
+/** People by number or address: the import knows whose they are, a list does not. */
+const KEY = /^(?:pers(?:onal|\.)?[-. ]?(?:nr|nummer|no)|personalnummer|(?:mitarbeiter|ma|dienstnehmer|dn)[-. ]?(?:nr|nummer|id)|e-?mail)/i;
 const NOTE = /^(?:bemerkung|anmerkung)/i;
 const HEADING = /^(?:datum|date|tag|name|mitarbeiter|beginn|von|start)/i;
 const moreColumns = (text: string, note: boolean) => {
   const cells = text.split('\n', 30).map((l) => l.split(/[\t;]/).map((c) => c.replace(/"/g, '').trim()));
-  return !!cells.find((row) => row.filter((c) => HEADING.test(c)).length > 1)?.some((c) => MORE.test(c) || (note && NOTE.test(c)));
+  return !!cells.find((row) => row.filter((c) => HEADING.test(c)).length > 1)?.some((c) => MORE.test(c) || KEY.test(c) || (note && NOTE.test(c)));
 };
 
 interface Piece {

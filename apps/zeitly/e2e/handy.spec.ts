@@ -847,8 +847,10 @@ test('import: a CSV from Excel comes in once, and as a whole out again', async (
   };
   const result = page.getByTestId('import-result');
   await preview();
-  await expect(result).toContainText('1 Zeile importierbar · 1 Zeile mit Problemen');
-  await expect(result).toContainText('31.02.2026');
+  await expect(result).toContainText('1 Zeile importierbar');
+  // the day that does not exist is named above
+  await page.getByText('1 Zeile nicht gelesen').click();
+  await expect(page.getByText(/31\.02\.2026.*Datum nicht erkannt/)).toBeVisible();
   await page.getByRole('button', { name: '4. Importieren' }).click();
   await expect(result).toContainText('1 Buchung importiert');
   await preview();

@@ -8,7 +8,7 @@ import { Checker } from './Checker';
 
 export const generateMetadata = (): Metadata => ({
   title: 'Stundenliste prüfen',
-  ...publicPage('/stundencheck', 'Hält deine Stundenliste dem Arbeitszeitgesetz stand?', 'Stundenliste aus Excel einfügen und sofort sehen, wo Pausen fehlen, Ruhezeiten zu kurz oder Tage zu lang sind. Kostenlos, ohne Anmeldung, und die Liste bleibt in deinem Browser.'),
+  ...publicPage('/stundencheck', 'Hält deine Stundenliste dem Arbeitszeitgesetz stand?', 'Excel-Datei auswählen oder Liste einfügen und sofort sehen, wo Pausen fehlen, Ruhezeiten zu kurz oder Tage zu lang sind. Kostenlos, ohne Anmeldung, und die Liste bleibt in deinem Browser.'),
 });
 export const dynamic = 'force-dynamic';
 
