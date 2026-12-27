@@ -1,3 +1,4 @@
+import { shareOf } from './night-supplement';
 import { z } from 'zod';
 import { workedWithin } from './breaks';
 import { clockTime } from './fields';
@@ -122,11 +123,14 @@ const SPANS = [['00:00', '02:00'], ['02:00', '04:00'], ['04:00', '06:00']] as co
  * nothing from half past five on. Each night with the day it was booked on. Breaks count as work when only their length
  * is known, not when they were.
  */
-function hospitalityNights(days: Day[], { tz, travelIsWork }: Counting): Array<{ day: ISODate; share: number }> {
+function hospitalityNights(days: Day[], { tz, travelIsWork }: Counting): Array<{ day: ISODate; sixths: number }> {
   const nights = new Map<ISODate, { day: ISODate; spans: Set<string>; from: string }>();
   for (const d of days) for (const e of workOf(d, travelIsWork)) {
     for (let night = toISODate(e.startAt, tz); night <= toISODate(e.endAt, tz); night = addDays(night, 1)) {
-      const at = (time: string) => localDateTimeToInstant(night, time, tz);
+      const midnight = localDateTimeToInstant(night, '00:00', tz);
+      // two o'clock comes twice when the clocks go back: the first time counts
+      const second = new Date(Date.parse(midnight) + 7_200_000).toISOString();
+      const at = (time: string) => (time === '02:00' ? second : localDateTimeToInstant(night, time, tz));
       const worked = SPANS.filter(([a, b]) => workedWithin(e, (from, to) => Math.max(0, minutesBetween(from > at(a) ? from : at(a), to < at(b) ? to : at(b)))) > 0);
       if (!worked.length) continue;
       const known = nights.get(night);
@@ -135,8 +139,8 @@ function hospitalityNights(days: Day[], { tz, travelIsWork }: Counting): Array<{
   }
   return [...nights].flatMap(([night, { day, spans, from }]) => {
     const late = (time: string) => from >= localDateTimeToInstant(night, time, tz);
-    const share = late('05:30') ? 0 : late('05:00') ? 1 / 6 : spans.size / 3;
-    return share ? [{ day, share }] : [];
+    const sixths = late('05:30') ? 0 : late('05:00') ? 1 : spans.size * 2;
+    return sixths ? [{ day, sixths }] : [];
   });
 }
 
@@ -190,7 +194,7 @@ export function countAllowance(r: Allowance, month: Day[], places: Places, more:
   const days = [...(c.before ? [c.before] : []), ...month, ...(c.after ? [c.after] : [])];
   if (r.kind === 'hospitality') {
     const nights = hospitalityNights(days, c).filter((n) => mine(n.day));
-    return { days: nights.length, qty: nights.reduce((n, { share }) => n + Math.round(share * r.amount! * 100), 0) / 100 };
+    return { days: nights.length, qty: nights.reduce((n, { sixths }) => n + Math.round(shareOf(sixths, r.amount!) * 100), 0) / 100 };
   }
   const list =
     r.kind === 'hours' ? joinNights(days.map((d) => ({ ...d, nightMinutes: windowMinutes(r, d, c) })), 'night', c.tz)

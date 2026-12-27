@@ -61,8 +61,12 @@ export interface WageRow {
   unit: (typeof PAY_UNITS)[keyof typeof PAY_UNITS];
 }
 
-/** Overtime and extra hours that an all-in salary covers. Months approved before both parts were told apart stay as they were reported. */
+/**
+ * Overtime and extra hours that an all-in salary covers: none where they are paid or kept as time for this person or
+ * this month all the same. Months approved before both parts were told apart stay as they were reported.
+ */
 export const inSalary = (s: PeriodSummary, emp: Employment): NonNullable<PeriodSummary['allInOvertime']> =>
+  s.settlement && !s.settlement.covered ? { ot50: 0, ot100: 0, extra: 0 } :
   s.allInOvertime ?? (contractsBetween(emp, s.from, s.to).every((c) => c.contract.allIn) ? { ot50: s.overtime50Minutes, ot100: s.overtime100Minutes, extra: s.mehrarbeitMinutes, difference: s.differenceMinutes } : { ot50: 0, ot100: 0, extra: 0 });
 
 /** Reported to payroll and still in the time account: nothing settles these hours. */

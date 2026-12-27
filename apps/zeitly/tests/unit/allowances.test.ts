@@ -79,6 +79,9 @@ describe('allowances that follow from the records', () => {
     expect(one('02T16:00', '03T03:30', { breakMinutes: 120 })).toBe(28.5);
     // two parts of one night are one night, two nights are two
     expect(nights([1, [work('02T16:00', '02T23:30')]], [2, [work('02T23:45', '03T00:50'), work('03T16:00', '04T00:30')]])).toEqual({ days: 2, qty: 19 });
+    // the night on which two o'clock comes twice: the first time counts, for one that was clocked
+    const autumn = (endAt: string) => count(bar, [day(6, { date: '2026-10-24', entries: [work('02T16:00', '02T17:00', { startAt: '2026-10-24T15:00:00.000Z', endAt })] as never })]).qty;
+    expect([autumn('2026-10-25T00:00:00.000Z'), autumn('2026-10-25T00:30:00.000Z'), autumn('2026-10-25T03:30:00.000Z')]).toEqual([9.5, 19, 28.5]);
     // seconds of the clock begin no further third: 00:00:40 is shown as 00:00
     const clocked = (endAt: string) => one('02T16:00', '02T23:00', { startAt: '2026-03-02T16:00:05.000Z', endAt }).valueOf();
     expect([clocked('2026-03-02T23:00:40.000Z'), clocked('2026-03-03T01:00:59.000Z'), clocked('2026-03-03T01:01:00.000Z')]).toEqual([0, 9.5, 19]);
@@ -94,11 +97,12 @@ describe('allowances that follow from the records', () => {
   it('the calculator for visitors says the same as the bookings', () => {
     const clock = (q: number) => `${String(Math.floor(q / 12) % 24).padStart(2, '0')}:${String((q % 12) * 5).padStart(2, '0')}`;
     const bar = { kind: 'hospitality', place: null, unit: 'eur', amount: 28.5 } as const;
+    const odd = { ...bar, amount: 28.41 };
     const base = Date.UTC(2026, 2, 1, 23); // Monday 2 March, midnight in Vienna
     for (let from = 0; from < 288; from += 5) for (let length = 1; length <= 192; length += 7) {
       const [startAt, endAt] = [from, from + length].map((q) => new Date(base + q * 300_000).toISOString());
       const share = nightShare(clock(from), clock(from + length))!;
-      expect(shareOf(share.sixths, 28.5), `${clock(from)} to ${clock(from + length)}`).toBe(count(bar, [day(1, { entries: [{ type: 'work', startAt, endAt, breaks: null } as never] })]).qty);
+      expect(shareOf(share.sixths, 28.41), `${clock(from)} to ${clock(from + length)}`).toBe(count(odd, [day(1, { entries: [{ type: 'work', startAt, endAt, breaks: null } as never] })]).qty);
     }
     expect(nightShare('08:00', '07:00')).toBeNull();
     expect(nightShare('04:59', '10:00')!.sixths).toBe(2);

@@ -8,6 +8,7 @@ import { payrollFiles } from '@/lib/export/payroll-files';
 import { PATCH } from '@/app/api/admin/org/route';
 import { evaluateOrgMonth } from '@/lib/export/common';
 import { wageRows } from '@/lib/export/wages';
+import { extraWeeksOf } from '@/lib/period';
 import { extraHours } from '@/lib/extra-hours';
 import { evaluateUserMonth } from '@/lib/period';
 
@@ -93,6 +94,22 @@ describe('at the edges', () => {
     expect((await of(full))?.[1]).toBe(120);
     const flex = await person('Gert Gleitzeit', { ...july, gleitzeit: true, earlier: [{ until: '2026-08-30', ...terms }] }, { '2026-07-07': 6 });
     expect(await of(flex)).toEqual([120, 120]);
+  });
+
+  it('hours that an all-in salary covered are not taken for paid ones', async () => {
+    const terms = { weeklyMinutes: 1200, workDays: [1, 2, 3, 4, 5], gleitzeit: false, allIn: true, targetMode: 'contract' };
+    // an hour more each day in the weeks from 3 August, and in one week of September that is kept as time
+    const more: Record<string, number> = {};
+    for (const [first, days] of [['2026-08-03', 26], ['2026-09-07', 5]] as const) for (let i = 0; i < days; i++) more[new Date(Date.parse(`${first}T12:00:00Z`) + i * 86400000).toISOString().slice(0, 10)] = 5;
+    const id = await person('Alma Wechsel', { ...july, earlier: [{ until: '2026-08-16', ...terms }] }, more);
+    const org = (await b.db.query<{ settings: object }>(`select settings from zt_orgs where id = $1`, [b.orgId])).rows[0].settings;
+    try {
+      await b.db.query(`update zt_orgs set settings = settings || $2::jsonb where id = $1`, [b.orgId, JSON.stringify({ overtimeAccount: { from: '2026-01', overtime: 'pay', extra: 'pay', surcharge: 'time', percent50: 50, percent100: 100 } })]);
+      const august = await extraWeeksOf(b.db, await b.org(), await b.user(id), 2026, 8);
+      expect(august.paid).toBe(600); // two of the four weeks
+    } finally {
+      await b.db.query(`update zt_orgs set settings = $2::jsonb where id = $1`, [b.orgId, JSON.stringify(org)]);
+    }
   });
 
   it('a closed month keeps the contract it was approved with, and leavers are settled with their last month', async () => {

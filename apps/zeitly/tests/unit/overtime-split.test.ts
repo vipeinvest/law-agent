@@ -111,6 +111,11 @@ describe('hours between the week of the collective agreement and 40', () => {
       expect(paid({ overtimeAccount: { from: '2026-01', overtime: 'pay', extra: 'pay', surcharge: 'time', percent50: 50, percent100: 100 } }, first)).toEqual([600, 180, 210, 90]);
     }
   });
+  it('all-in hours that are paid to this person all the same are split as well', () => {
+    const employment: Partial<Employment> = { workDays: [1, 2, 3, 4, 5], gleitzeit: false, weeklyMinutes: 1200, allIn: true, overtimeRule: 'pay' };
+    const s = month(week([2, 3, 4, 5, 6], '08:00-13:30'), 11, employment, { ...retail, overtimeAccount: { from: '2026-01', overtime: 'pay', extra: 'pay', surcharge: 'time', percent50: 50, percent100: 100 } });
+    expect(payable(s, { ...DEFAULT_EMPLOYMENT, ...employment } as Employment)).toMatchObject({ mehrarbeit: 210, difference: 90 });
+  });
   it('only a week that the settings page asks about has them', () => {
     const more = (rules: Partial<OrgRules>) => month(week([2, 3, 4]), 11, half, { ...retail, ...rules }).differenceMinutes;
     expect(more({})).toBe(90);

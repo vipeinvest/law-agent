@@ -44,11 +44,15 @@ it('a shop gets its three allowances, and overtime begins after 40 hours', async
 
 it('what the company has set for its overtime stays', async () => {
   await fresh({ normalWeeklyMinutes: 2310 });
-  expect((await b.call(org.PATCH, { method: 'PATCH', body: { rules: { overtimeThresholdWeeklyMinutes: 2310, fullTimeWeeklyMinutes: 2310 } } })).status).toBe(200);
+  const save = async (rules: object) => expect((await b.call(org.PATCH, { method: 'PATCH', body: { rules } })).status).toBe(200);
+  // the settings page sends every limit, also those that only follow the week: they are not set by that
+  await save({ normalWeeklyMinutes: 2310, overtimeThresholdWeeklyMinutes: 2310, fullTimeWeeklyMinutes: 2310 });
+  expect(opensUpTo40(await b.org())).toBe(true);
+  await save({ overtimeThresholdWeeklyMinutes: 2340, fullTimeWeeklyMinutes: 2310 });
   // the form says so beforehand
   expect(opensUpTo40(await b.org())).toBe(false);
   await choose({ trade: 'Handel' });
-  expect(await state()).toMatchObject({ from: 2310, full: 2310 });
+  expect(await state()).toMatchObject({ from: 2340, full: 2310 });
   expect((await b.org()).settings.differenceSurcharge).toBeUndefined();
   for (const [week, open] of [[2310, true], [2400, false], [1800, false]] as const) {
     await fresh({ normalWeeklyMinutes: week });

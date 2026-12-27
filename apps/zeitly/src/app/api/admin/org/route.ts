@@ -128,7 +128,15 @@ export const PATCH = handler(async (req) => {
     if (frame && core && (core.start < frame.start || (frame.end !== '00:00' && core.end > frame.end))) throw new ApiError(400, 'Die Kernzeit muss im Gleitzeitrahmen liegen.');
   }
   // only what changes is written: other settings can be saved at the same moment
-  const settings = { ...(b.rules || {}), ...(b.rules?.differenceSurcharge ? leftOutToo(org.settings) : {}), ...(b.payrollCodes ? { payrollCodes: withCodes(org, b.payrollCodes) } : {}), ...(b.accessAfterLeaving !== undefined ? { accessAfterLeaving: b.accessAfterLeaving } : {}), ...(b.autoRemind !== undefined ? { autoRemind: b.autoRemind } : {}), ...(b.tellLate !== undefined ? { tellLate: b.tellLate } : {}), ...(b.autoVacation !== undefined ? { autoVacation: b.autoVacation } : {}), ...(b.payrollReady !== undefined ? { payrollReady: b.payrollReady } : {}), ...(b.holidayPayFrom !== undefined ? { holidayPayFrom: b.holidayPayFrom } : {}), ...(b.overtimeAccount !== undefined ? { overtimeAccount: b.overtimeAccount } : {}), ...(b.teamRoster !== undefined ? { teamRoster: b.teamRoster } : {}), ...(b.shiftHandover !== undefined ? { shiftHandover: b.shiftHandover } : {}), ...(b.startHidden !== undefined ? { startHidden: b.startHidden } : {}), ...(b.laborBudgetWeekly !== undefined ? { laborBudgetWeekly: b.laborBudgetWeekly } : {}) };
+  // the form sends all hours: a limit nobody has set goes on following the week
+  if (b.rules) {
+    const sent: Record<string, unknown> = b.rules;
+    const { overtimeThresholdDailyMinutes: _d, overtimeThresholdWeeklyMinutes: _w, fullTimeWeeklyMinutes: _f, ...rest } = b.rules;
+    const following = orgRules({ ...org, settings: { ...org.settings, ...rest } });
+    for (const k of ['overtimeThresholdDailyMinutes', 'overtimeThresholdWeeklyMinutes', 'fullTimeWeeklyMinutes'] as const) if (!org.settings[k] && sent[k] === following[k]) delete sent[k];
+  }
+  const file = b.rules?.differenceSurcharge ? leftOutToo(org.settings) : {};
+  const settings = { ...(b.rules || {}), ...file, ...(b.payrollCodes ? { payrollCodes: withCodes(org, b.payrollCodes) } : {}), ...(b.accessAfterLeaving !== undefined ? { accessAfterLeaving: b.accessAfterLeaving } : {}), ...(b.autoRemind !== undefined ? { autoRemind: b.autoRemind } : {}), ...(b.tellLate !== undefined ? { tellLate: b.tellLate } : {}), ...(b.autoVacation !== undefined ? { autoVacation: b.autoVacation } : {}), ...(b.payrollReady !== undefined ? { payrollReady: b.payrollReady } : {}), ...(b.holidayPayFrom !== undefined ? { holidayPayFrom: b.holidayPayFrom } : {}), ...(b.overtimeAccount !== undefined ? { overtimeAccount: b.overtimeAccount } : {}), ...(b.teamRoster !== undefined ? { teamRoster: b.teamRoster } : {}), ...(b.shiftHandover !== undefined ? { shiftHandover: b.shiftHandover } : {}), ...(b.startHidden !== undefined ? { startHidden: b.startHidden } : {}), ...(b.laborBudgetWeekly !== undefined ? { laborBudgetWeekly: b.laborBudgetWeekly } : {}) };
   const theme = b.theme ?? {};
   const { rows } = await db.query<OrgRow>(
     `update zt_orgs set name = coalesce($2, name), legal_name = case when $3::boolean then $4 else legal_name end, address = case when $5::boolean then $6 else address end, uid_number = case when $7::boolean then $8 else uid_number end,
@@ -137,6 +145,6 @@ export const PATCH = handler(async (req) => {
   );
   if (b.shiftHandover !== undefined) await applyHandoverMode(db, s.org.id, b.shiftHandover);
   if (b.shiftHandover !== undefined || b.teamRoster !== undefined) await settleSwaps(db, rows[0]);
-  await audit(db, { id: s.user.id, email: s.user.email, ip: clientIp() }, s.org.id, 'org.update', 'org', s.org.id, { ...org, theme: { ...org.theme, logoDataUrl: org.theme?.logoDataUrl ? '[logo]' : null } }, { ...b, theme: b.theme ? { ...b.theme, logoDataUrl: b.theme.logoDataUrl ? '[logo]' : b.theme.logoDataUrl } : undefined });
+  await audit(db, { id: s.user.id, email: s.user.email, ip: clientIp() }, s.org.id, 'org.update', 'org', s.org.id, { ...org, theme: { ...org.theme, logoDataUrl: org.theme?.logoDataUrl ? '[logo]' : null } }, { ...b, ...file, theme: b.theme ? { ...b.theme, logoDataUrl: b.theme.logoDataUrl ? '[logo]' : b.theme.logoDataUrl } : undefined });
   return json({ org: rows[0] });
 });
