@@ -130,19 +130,26 @@ test('a client registers through the link of the payroll office and is in its li
     return ctx.newPage();
   };
   const shot = async (page: Page, name: string) => void (process.env.SHOT && (await page.screenshot({ path: `${process.env.SHOT}/${name}.png`, fullPage: true })));
-  const signIn = async (page: Page) => {
-    await page.goto('/login');
-    await page.waitForLoadState('networkidle');
-    await page.getByLabel('Dienstliche E-Mail-Adresse').fill('lohn@steuerberatung-demo.at');
-    await page.getByRole('button', { name: 'Code anfordern' }).click();
-    await page.getByLabel('6-stelliger Code').fill((await page.getByTestId('demo-code').textContent())!.match(/\d{6}/)![0]);
-    await page.getByRole('button', { name: 'Anmelden' }).click();
-    await page.getByRole('button', { name: 'Alle Firmen im Überblick' }).click();
-    await page.waitForURL('**/firmen');
-    await page.waitForLoadState('networkidle');
+  const register = async (page: Page, firm: string, name: string, email: string) => {
+    await page.getByLabel('Firma', { exact: true }).fill(firm);
+    await page.getByLabel('Dein Name').fill(name);
+    await page.getByLabel('Deine E-Mail-Adresse').fill(email);
+    await page.getByLabel(/Ich registriere mich für ein Unternehmen/).check();
+    await page.getByRole('button', { name: 'Weiter' }).click();
   };
+  const confirm = async (page: Page) => {
+    await page.getByLabel('6-stelliger Code').fill((await page.getByTestId('demo-code').textContent())!.match(/\d{6}/)![0]);
+    await page.getByRole('button', { name: 'Firma anlegen' }).click();
+    await page.waitForURL('**/admin');
+  };
+  // an office of its own: the one of the demo data is counted by other tests, which may run at the same time
   const office = await open();
-  await signIn(office);
+  await office.goto('/registrieren');
+  await office.waitForLoadState('networkidle');
+  await register(office, 'Kanzlei Muster', 'Lena Lohn', 'lena@kanzlei-muster.at');
+  await confirm(office);
+  await office.goto('/firmen');
+  await office.waitForLoadState('networkidle');
   const invite = office.getByTestId('invite-clients');
   const link = await invite.getByLabel('Dein Einladungslink').inputValue();
   await expect(invite.getByRole('link', { name: 'E-Mail schreiben' })).toHaveAttribute('href', new RegExp(`^mailto:.*${encodeURIComponent(new URL(link).search)}`));
@@ -150,7 +157,7 @@ test('a client registers through the link of the payroll office and is in its li
   await invite.getByRole('button', { name: 'Namen ändern' }).click();
   await invite.getByLabel('Name, den deine Klienten lesen').fill('Steuerberatung Muster');
   await invite.getByRole('button', { name: 'Speichern' }).click();
-  await expect(invite).toContainText('liest: Steuerberatung Muster (lohn@steuerberatung-demo.at)');
+  await expect(invite).toContainText('liest: Steuerberatung Muster (lena@kanzlei-muster.at)');
   await shot(office, 'klienten');
   await office.goto(new URL(link).pathname + new URL(link).search); // the own link, signed in
   await expect(office.getByText(/Du bist gerade als .* angemeldet/)).toBeVisible();
@@ -162,20 +169,14 @@ test('a client registers through the link of the payroll office and is in its li
   await page.goto(new URL(link).pathname + new URL(link).search);
   await page.waitForLoadState('networkidle');
   const ask = page.getByTestId('adviser');
-  await expect(ask).toContainText('Steuerberatung Muster (lohn@steuerberatung-demo.at)');
-  await page.getByLabel('Firma', { exact: true }).fill('Malerei Pichler');
-  await page.getByLabel('Dein Name').fill('Paul Pichler');
-  await page.getByLabel('Deine E-Mail-Adresse').fill('paul@malerei-pichler.at');
-  await page.getByLabel(/Ich registriere mich für ein Unternehmen/).check();
-  await page.getByRole('button', { name: 'Weiter' }).click();
+  await expect(ask).toContainText('Steuerberatung Muster (lena@kanzlei-muster.at)');
+  await register(page, 'Malerei Pichler', 'Paul Pichler', 'paul@malerei-pichler.at');
   await expect(page.getByRole('alert').filter({ hasText: 'Bitte wählen' })).toBeVisible(); // nobody gets access without being told so
   await ask.getByLabel('Ja').check();
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
   await shot(page, 'registrieren-link');
   await page.getByRole('button', { name: 'Weiter' }).click();
-  await page.getByLabel('6-stelliger Code').fill((await page.getByTestId('demo-code').textContent())!.match(/\d{6}/)![0]);
-  await page.getByRole('button', { name: 'Firma anlegen' }).click();
-  await page.waitForURL('**/admin');
+  await confirm(page);
   await expect(page.locator('[data-testid=start-steps] li').filter({ hasText: 'Mitarbeiter anlegen' })).toHaveAttribute('data-done', 'false'); // whoever does the wages is not staff
 
   await office.reload();
