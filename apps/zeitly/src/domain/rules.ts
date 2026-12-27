@@ -30,6 +30,7 @@ import type {
   WeekResult,
 } from './types';
 import type { ExtraWeek } from './extra-hours';
+import { workedWithin } from './breaks';
 import { flexLimits, missesCore, outsideFrame } from './flex';
 import { isForAdults, isYouth, youthFindings } from './youth';
 import { contractOn, contractsBetween } from './contract';
@@ -262,7 +263,7 @@ function minutesByDay(e: TimeEntry, net: number, timeZone: string): Array<[ISODa
   const out: Array<[ISODate, number]> = [];
   for (const d of eachDay(toISODate(e.startAt, timeZone), toISODate(e.endAt, timeZone))) {
     const [from, to] = [localDateTimeToInstant(d, '00:00', timeZone), localDateTimeToInstant(addDays(d, 1), '00:00', timeZone)];
-    const minutes = minutesBetween(e.startAt > from ? e.startAt : from, e.endAt < to ? e.endAt : to);
+    const minutes = workedWithin({ startAt: e.startAt, endAt: e.endAt, breaks: e.breaks }, (a, b) => Math.max(0, minutesBetween(a > from ? a : from, b < to ? b : to)));
     if (minutes > 0) out.push([d, Math.min(minutes, net)]);
   }
   return out;
@@ -287,12 +288,19 @@ function minutesAtEnd(s: Shift, skip: number, take: number, rules: OrgRules, tz:
       if (counts(e.date)) found += taken;
       continue;
     }
-    const at = (minutesBeforeEnd: number) => new Date(new Date(e.endAt!).getTime() - minutesBeforeEnd * 60000).toISOString();
+    const iso = (time: number) => new Date(time).toISOString();
+    const breaks = (e.breaks ?? []).map((b) => ({ start: iso(Date.parse(b.start)), end: iso(Date.parse(b.end)) })).sort((x, y) => (x.end < y.end ? 1 : -1));
+    /** The time after which so much was worked; breaks of which the time is known are gone over. */
+    const at = (workedAfter: number) => iso(breaks.reduce((t, b) => (Date.parse(b.end) > t ? t - minutesBetween(b.start, b.end) * 60000 : t), Date.parse(e.endAt!) - workedAfter * 60000));
     const [from, to] = [at(skipped + taken), at(skipped)];
     for (const d of eachDay(toISODate(from, tz), toISODate(to, tz))) {
       const [dayStart, dayEnd] = [localDateTimeToInstant(d, '00:00', tz), localDateTimeToInstant(addDays(d, 1), '00:00', tz)];
       const [a, b] = [from > dayStart ? from : dayStart, to < dayEnd ? to : dayEnd];
-      if (b > a) found += counts(d) ? minutesBetween(a, b) : otherwise(a, b);
+      const inside = (x: string, y: string) => {
+        const [p, q] = [x > a ? x : a, y < b ? y : b];
+        return q > p ? (counts(d) ? minutesBetween(p, q) : otherwise(p, q)) : 0;
+      };
+      if (b > a) found += workedWithin({ startAt: a, endAt: b, breaks }, inside);
     }
   }
   return found;
@@ -397,7 +405,7 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary & { extraWee
         if (!rules.travelCountsAsWork) continue;
       }
       worked += net;
-      if (e.startAt && e.endAt) night += Math.min(net, nightOverlapMinutes(e.startAt, e.endAt, rules.nightStart, rules.nightEnd, tz));
+      if (e.startAt && e.endAt) night += Math.min(net, workedWithin({ startAt: e.startAt, endAt: e.endAt, breaks: e.breaks }, (a, b) => nightOverlapMinutes(a, b, rules.nightStart, rules.nightEnd, tz)));
       for (const [d, minutes] of minutesByDay(e, net, tz)) {
         if (isoWeekday(d) === 7) sunday += minutes;
         const h = holidays.get(d);

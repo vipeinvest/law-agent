@@ -7,6 +7,10 @@ export interface BreakTimes {
   end: string;
 }
 
+/** Work of a booking in some hours, without the breaks in them; those of which only the length is known cannot be placed. */
+export const workedWithin = (e: { startAt: string; endAt: string; breaks?: Break[] | null }, inside: (from: string, to: string) => number): number =>
+  Math.max(0, (e.breaks ?? []).reduce((n, b) => n - inside(b.start, b.end), inside(e.startAt, e.endAt)));
+
 export const breakSum = (breaks: Break[]): number => breaks.reduce((sum, b) => sum + Math.max(0, minutesBetween(b.start, b.end)), 0);
 
 const minute = (at: ISOInstant): ISOInstant => new Date(Math.floor(new Date(at).getTime() / 60_000) * 60_000).toISOString();

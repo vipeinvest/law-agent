@@ -33,6 +33,17 @@ describe('overtime at 50 % and 100 %', () => {
     // the same beyond the week: the sixth day until 21:00
     expect(month([...week([2, 3, 4, 5, 6]), shift('2026-11-07', '17:00-21:00')], 11, {}, { overtimeNight: { start: '20:00', end: '06:00' } }).overtime100Minutes).toBe(60);
   });
+  it('a break at night of which the time is known is no night work, on Sunday no Sunday work', () => {
+    const night = { ...shift('2026-11-07', '21:00-05:30', 30), breaks: [{ start: localDateTimeToInstant('2026-11-08', '01:00', TZ), end: localDateTimeToInstant('2026-11-08', '01:30', TZ) }] };
+    const r = month([night]);
+    expect([r.workedMinutes, r.nightMinutes, r.sundayMinutes]).toEqual([480, 420, 300]);
+    // eleven hours until 23:30: the last three began at 20:00, half an hour of them was a break
+    const late = { ...shift('2026-11-03', '12:00-23:30', 30), breaks: [{ start: localDateTimeToInstant('2026-11-03', '22:00', TZ), end: localDateTimeToInstant('2026-11-03', '22:30', TZ) }] };
+    expect(split([late])).toEqual([120, 60]);
+    expect(split([shift('2026-11-03', '12:00-23:30', 30)])).toEqual([90, 90]);
+    const unknown = month([shift('2026-11-07', '21:00-05:30', 30)]);
+    expect([unknown.workedMinutes, unknown.nightMinutes, unknown.sundayMinutes]).toEqual([480, 450, 330]);
+  });
   it('a night on Sunday counts once, and Monday morning is still night', () => {
     expect(split([shift('2026-11-08', '18:00-04:30', 30)])).toEqual([0, 120]);
     expect(split([shift('2026-11-08', '21:30-08:00', 30)])).toEqual([120, 0]); // the last two hours are 06:00–08:00 on Monday
