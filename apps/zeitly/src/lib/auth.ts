@@ -17,6 +17,7 @@ import { clearEvents, countEvent, limitReached, tooMany, uncountEvent, waitText,
 import { escapeHtml, layout, sendMail } from './mail';
 import { getOrgById, orgRules, orgTheme, userEmployment, type OrgRow, type UserRow } from './org';
 import { audit } from './audit';
+import { join, joining, JOIN_GONE } from './join';
 import { trialOf, trialOver } from './trial';
 import type { Role } from '@/domain/types';
 
@@ -147,7 +148,7 @@ export interface CodeRequested {
 }
 
 /** Step 1: request a login code. Answers and limits are the same for unknown addresses (no account enumeration). */
-export async function requestLoginCode(emailRaw: string, ip: string | null, deviceCookie: string | null = null, lang?: Lang): Promise<CodeRequested> {
+export async function requestLoginCode(emailRaw: string, ip: string | null, deviceCookie: string | null = null, lang?: Lang, joinToken?: string): Promise<CodeRequested> {
   // `next dev` prints mails to the console; everywhere else a missing mail service means nobody could receive the code
   if (!env.demo && !env.resendApiKey && process.env.NODE_ENV !== 'development') throw new ApiError(503, 'Die Anmeldung ist gerade nicht möglich, weil der E-Mail-Versand nicht eingerichtet ist. Bitte die Administration informieren.');
   const email = normalizeEmail(emailRaw);
@@ -158,6 +159,9 @@ export async function requestLoginCode(emailRaw: string, ip: string | null, devi
   const here = keys.code.here ? await countEvent(db, keys.code.here, LIMITS.codeHere) : 0;
   if (here) throw tooMany(`Zu viele Codes angefordert.${(await earlierCodeWorks(db, email, keys)) ? ' Ein bereits gesendeter Code gilt weiter.' : ''}`, here);
   const crowded = keys.code.total ? (await countEvent(db, keys.code.total, LIMITS.codeTotal)) > 0 : false;
+
+  const invited = joinToken ? await joining(db, joinToken) : null;
+  if (joinToken && !invited) throw new ApiError(410, JOIN_GONE);
 
   const digits = await codeDigits(db, keys);
   const { code, fresh } = await issueCode(db, email, ip, digits);
@@ -171,10 +175,10 @@ export async function requestLoginCode(emailRaw: string, ip: string | null, devi
     `select u.*, o.name as org_name, o.theme, o.trial_ends_at is not null as trial from zt_users u join zt_orgs o on o.id = u.org_id where u.email = $1 and u.active and u.deleted_at is null and o.deleted_at is null order by u.last_login_at desc nulls last, u.created_at asc`,
     [email],
   );
-  if (users.length === 0) return result;
+  if (users.length === 0 && !invited) return result;
   // The name of a company on trial appears only to people who have signed in there before: anybody can register one.
   const known = users.find((u) => u.last_login_at || !u.trial);
-  const first = known ?? users[0];
+  const orgId = (known ?? users[0] ?? invited)!.org_id;
   const place = known ? known.org_name : 'Fairhours';
   const brand = { name: place, color: known && (known.theme as { primary?: string })?.primary };
   // what was chosen on the login page just now counts, then the setting of the person, then the browser
@@ -183,7 +187,7 @@ export async function requestLoginCode(emailRaw: string, ip: string | null, devi
   const why = digits === SHORT ? '' : t('Der Code ist diesmal zehnstellig, weil vorher mehrere falsche Codes eingegeben wurden. Dein Konto bleibt damit geschützt.');
   const text = `${t('Dein Anmeldecode für {firm}: {code}', { firm: place, code })}\n\n${t('Der Code ist {n} Minuten gültig. Wenn du dich nicht anmelden wolltest, ignoriere diese Nachricht.', minutes)}${why && `\n\n${why}`}`;
   const html = layout(t('Dein Anmeldecode'), `<p>${t('Hallo')}${known ? ` ${escapeHtml(known.name)}` : ''},</p><p>${t('dein Code für die Zeiterfassung:')}</p><p style="font-size:32px;letter-spacing:${digits === SHORT ? 6 : 3}px;font-weight:700;margin:12px 0">${code}</p><p style="color:#6b7280">${t('Gültig für {n} Minuten.', minutes)}${why && ` ${why}`}</p>`, brand, t);
-  const res = await sendMail({ to: email, subject: t('{code} – dein Anmeldecode', { code }), html, text, template: 'login_code', orgId: first.org_id });
+  const res = await sendMail({ to: email, subject: t('{code} – dein Anmeldecode', { code }), html, text, template: 'login_code', orgId });
   if (!res.ok) {
     console.error('[auth] login code mail failed', res.error);
     await clearEvents(db, [sentKey]); // the next request sends it again
@@ -201,7 +205,7 @@ export interface OrgChoice {
 }
 
 /** Step 2: verify code and create a session. Returns session token, an error text or the companies to choose from; throws 429 when a limit is reached. */
-export async function verifyLoginCode(emailRaw: string, codeRaw: string, ip: string | null, userAgent: string | null, orgSlug?: string | null, deviceCookie: string | null = null): Promise<{ token: string; user: UserRow } | { error: string } | { choose: OrgChoice[] }> {
+export async function verifyLoginCode(emailRaw: string, codeRaw: string, ip: string | null, userAgent: string | null, orgSlug?: string | null, deviceCookie: string | null = null, joinToken?: string): Promise<{ token: string; user: UserRow } | { error: string } | { choose: OrgChoice[] }> {
   const email = normalizeEmail(emailRaw);
   const code = codeRaw.trim();
   const long = code.length === LONG;
@@ -233,6 +237,19 @@ export async function verifyLoginCode(emailRaw: string, codeRaw: string, ip: str
     }
     return { error: 'Der Code ist nicht korrekt.' };
   }
+  const settled = async () => {
+    await uncountEvent(db, counted);
+    await clearEvents(db, [keys.verify.here, keys.code.here, keys.tries].filter((k): k is string => !!k));
+  };
+  if (joinToken) {
+    const user = await db.tx(async (c) => {
+      const { rows: mine } = await c.query(`update zt_login_codes set consumed_at = now() where id = $1 and consumed_at is null returning id`, [rec.id]);
+      return mine.length ? join(c, joinToken, email, ip) : null;
+    });
+    if (!user) return { error: 'Dieser Code wurde schon verwendet. Bitte neuen Code anfordern.' };
+    await settled();
+    return { token: await openSession(db, user, ip, userAgent, 'join'), user };
+  }
   const { rows: users } = await db.query<UserRow & { org_name: string; slug: string }>(`select u.*, o.name as org_name, o.slug from zt_users u join zt_orgs o on o.id = u.org_id where u.email = $1 and u.active and u.deleted_at is null and o.deleted_at is null order by u.last_login_at desc nulls last, u.created_at asc`, [email]);
   if (!users.length) return { error: 'Kein aktives Konto für diese E-Mail-Adresse.' };
   const picked = users.length === 1 ? users[0] : users.find((u) => u.slug === orgSlug?.toLowerCase());
@@ -244,8 +261,7 @@ export async function verifyLoginCode(emailRaw: string, codeRaw: string, ip: str
   const { rows: consumed } = await db.query(`update zt_login_codes set consumed_at = now() where id = $1 and consumed_at is null returning id`, [rec.id]);
   if (!consumed.length) return { error: 'Dieser Code wurde schon verwendet. Bitte neuen Code anfordern.' };
   await db.query(`update zt_login_codes set consumed_at = now() where email = $1 and consumed_at is null`, [email]); // older codes end with the login
-  await uncountEvent(db, counted);
-  await clearEvents(db, [keys.verify.here, keys.code.here, keys.tries].filter((k): k is string => !!k));
+  await settled();
   const { org_name: _name, slug: _slug, ...user } = picked;
   return { token: await openSession(db, user, ip, userAgent, 'email_code'), user };
 }

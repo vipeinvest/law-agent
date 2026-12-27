@@ -37,6 +37,7 @@ export async function openAccess(db: DbClient, org: OrgRow, today: string): Prom
 export async function endLogins(db: DbClient, userId: string): Promise<void> {
   await db.query(`delete from zt_sessions where user_id = $1`, [userId]);
   await db.query(`delete from zt_calendar_links where user_id = $1`, [userId]);
+  await db.query(`delete from zt_join_links where user_id = $1`, [userId]);
 }
 
 /** Ends the access of everybody whose time is over, in the companies that want that. Part of the housekeeping. */

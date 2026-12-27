@@ -1187,5 +1187,18 @@ const dict: Dict = {
   'Noch nicht eingestempelt': 'Henüz giriş yapmadın',
   'deine Schicht hat um {time} begonnen, und deine Uhr läuft noch nicht.': 'vardiyan saat {time} itibarıyla başladı ama saatin henüz çalışmıyor.',
   'Arbeitest du schon? Dann stemple jetzt ein und trag die Zeit davor nach. Kommst du später oder gar nicht, gib bitte gleich deiner Führungskraft Bescheid.': 'Çalışmaya başladın mı? O zaman şimdi giriş yap ve önceki süreyi sonradan ekle. Geç geleceksen veya hiç gelmeyeceksen lütfen hemen yöneticine haber ver.',
+  'Dein Zugang': 'Erişimin',
+  'Hier richtest du deinen Zugang ein: {link}': 'Erişimini buradan oluştur: {link}',
+  'Der Link ist nur für dich und gilt {n} Tage.': 'Bağlantı yalnızca sana özeldir ve {n} gün geçerlidir.',
+  'Dieser Link gilt nicht mehr. Bitte deinen Betrieb um einen neuen.': 'Bu bağlantı artık geçerli değil. Lütfen iş yerinden yenisini iste.',
+  'Mit dieser E-Mail-Adresse gibt es in dieser Firma schon einen Zugang. Bitte nimm eine andere, oder melde dich mit dieser an.': 'Bu e-posta adresiyle bu firmada zaten bir hesap var. Lütfen başka bir adres kullan veya bu adresle giriş yap.',
+  'Hast du deinen Zugang schon eingerichtet? Dann melde dich mit deiner E-Mail-Adresse an.': 'Erişimini zaten oluşturdun mu? O zaman e-posta adresinle giriş yap.',
+  'Nochmals versuchen': 'Tekrar dene',
+  'Dein Zugang bei {firm}': '{firm} firmasındaki erişimin',
+  'gib die E-Mail-Adresse ein, mit der du dich künftig anmelden willst. Dorthin bekommst du einen Code, ein Passwort brauchst du nicht. Deine Führungskraft und die Administration sehen die Adresse.': 'bundan sonra giriş yapmak istediğin e-posta adresini gir. Oraya bir kod gönderilir, şifreye ihtiyacın yok. Yöneticin ve idare adresi görür.',
+  'Wir haben einen Code an {email} gesendet.': '{email} adresine bir kod gönderdik.',
+  'Tage ohne Dienstplan: Bitte nur eintragen, was gearbeitet wurde.': 'Vardiya planı olmayan günler: lütfen yalnızca çalışılan süreleri gir.',
+  '{day}: Zeit von oben': '{day}: yukarıdaki süre',
+  'Zeit von oben': 'Yukarıdaki süre',
 };
 export default dict;

@@ -2805,10 +2805,11 @@ test('days worked without a roster are named, can be entered at once, and the ne
   await page.waitForLoadState('networkidle');
   await page.getByRole('button', { name: 'Mehrere Tage eintragen' }).click();
   const sheet = page.getByRole('dialog', { name: 'Mehrere Tage eintragen' });
-  for (const i of [0, 1]) {
-    await sheet.getByTestId('fill-row').nth(i).getByLabel(/^Beginn/).fill('06:00');
-    await sheet.getByTestId('fill-row').nth(i).getByLabel(/^Ende/).fill('12:00');
-  }
+  // nobody knows which of these days were worked: never all at once
+  await expect(sheet.getByRole('button', { name: 'In alle Tage übernehmen' })).toHaveCount(0);
+  await sheet.getByLabel('Beginn, alle Tage').fill('06:00');
+  await sheet.getByLabel('Ende, alle Tage').fill('12:00');
+  for (const day of ['Di, 3.3.', 'Mi, 4.3.']) await sheet.getByRole('button', { name: `${day}: Zeit von oben` }).click();
   await sheet.getByRole('button', { name: '2 Tage eintragen' }).click();
   await expect(sheet).toBeHidden();
   await expect(page.getByTestId('unplanned')).toContainText('2 Tage ohne Dienstplan gearbeitet');
@@ -2835,10 +2836,49 @@ test('days worked without a roster are named, can be entered at once, and the ne
   await owner.close();
 });
 
+test('somebody without an e-mail address gets a link by WhatsApp and enters their own', async ({ browser }) => {
+  const owner = await ownerContext(browser);
+  const stamp = Date.now() % 1e6;
+  const name = `Lukas Link ${stamp}`;
+  const made = await owner.request.post('/api/admin/users', { data: { name, email: null, role: 'employee', phone: '0664 1234567', employment: { weeklyMinutes: 1200, workDays: [1, 2, 3], recordMode: 'full', gleitzeit: false, allIn: false, vacationDaysPerYear: 25, openingBalanceMinutes: 0 } } });
+  expect(made.ok(), await made.text()).toBe(true);
+  const page = await owner.newPage();
+  await page.goto('/admin/mitarbeiter?links=1');
+  await page.waitForLoadState('networkidle');
+  await page.getByRole('button', { name: `Link für ${name} erstellen` }).click();
+  const href = (await page.getByRole('link', { name: `Link für ${name} per WhatsApp senden` }).getAttribute('href'))!;
+  expect(href).toMatch(/^https:\/\/wa\.me\/436641234567\?text=Hallo/);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  const token = decodeURIComponent(href).match(/\/einladung#([\w-]+)/)![1];
+
+  const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'de-AT' });
+  const mine = await phone.newPage();
+  await mine.goto(`/einladung#${token}`);
+  await expect(mine.getByRole('heading', { name: /^Dein Zugang bei / })).toBeVisible();
+  await expect(mine.getByText(`Hallo ${name},`)).toBeVisible();
+  await mine.getByLabel('E-Mail-Adresse').fill(`lukas.${stamp}@example.at`);
+  await mine.getByRole('button', { name: 'Code anfordern' }).click();
+  const code = (await mine.getByTestId('demo-code').textContent())!.match(/\d{6}/)![0];
+  await mine.reload(); // back from the mail app
+  await mine.getByLabel('6-stelliger Code').fill(code);
+  await mine.getByRole('button', { name: 'Anmelden' }).click();
+  await mine.waitForURL(/\/app/);
+  await mine.goto(`/einladung#${token}`);
+  await expect(mine.getByRole('alert').filter({ hasText: 'Dieser Link gilt nicht mehr' })).toBeVisible();
+  await phone.close();
+
+  await page.reload();
+  await expect(page.getByRole('row').filter({ hasText: name })).toContainText(`lukas.${stamp}@example.at`);
+  await owner.close();
+});
+
 test('the button of an invitation brings the address along', async ({ page }) => {
   await page.goto('/login#anna%40beispiel.at');
   await expect(page.getByLabel('E-Mail-Adresse')).toHaveValue('anna@beispiel.at');
   expect(page.url()).not.toContain('#');
+  // damaged on the way
+  await page.goto('/login?x#100%@firma.at');
+  await expect(page.getByLabel('E-Mail-Adresse')).toHaveValue('');
 });
 
 test('qualifications: a shift needs one, and only who has it can be given it', async ({ browser }) => {

@@ -50,6 +50,7 @@ export async function runHousekeeping(db: Db): Promise<HousekeepingResult> {
   const loginCodes = await del(`delete from zt_login_codes where created_at < now() - ($1 || ' hours')::interval`, [String(RETENTION.loginCodesHours)]);
   const signups = await del(`delete from zt_signups where created_at < now() - ($1 || ' days')::interval`, [String(RETENTION.signupsDays)]);
   await db.query(`delete from zt_rate_limits where resets_at < now()`);
+  await db.query(`delete from zt_join_links where expires_at < now()`);
   const sessions = await del(`delete from zt_sessions where expires_at < now() - interval '1 day' or last_seen_at < now() - ($1 || ' days')::interval`, [String(RETENTION.sessionsDays)]);
   const mailLog = await del(`delete from zt_mail_log where created_at < now() - ($1 || ' days')::interval`, [String(RETENTION.mailLogDays)]);
   await db.query(`delete from zt_mail_log where template = 'signup_code' and created_at < now() - ($1 || ' days')::interval`, [String(RETENTION.signupsDays)]);
@@ -286,6 +287,7 @@ async function purgePerson(c: DbClient, p: Person): Promise<PurgeCounts> {
   await c.query(`delete from zt_timers where user_id = $1`, [p.id]);
   await c.query(`delete from zt_pins where user_id = $1`, [p.id]);
   await c.query(`delete from zt_calendar_links where user_id = $1`, [p.id]);
+  await c.query(`delete from zt_join_links where user_id = $1`, [p.id]);
   await c.query(`delete from zt_user_qualifications where user_id = $1`, [p.id]);
   await c.query(`delete from zt_youth_records where user_id = $1`, [p.id]);
   await c.query(`delete from zt_sick_claims where user_id = $1`, [p.id]);

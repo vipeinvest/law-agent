@@ -8,7 +8,17 @@ import { LANG_COOKIE, tk, type Lang } from '@/i18n/core';
 import { rich } from '@/i18n/rich';
 import { forget, recall, remember } from '@/lib/tab-memory';
 
-export function LoginForm({ orgSlug, next, demoAccounts }: { orgSlug: string | null; next: string | null; demoAccounts: Array<{ email: string; name: string; role: string; org: string }> }) {
+/** The address after the # of a link; a mail program may have damaged it. */
+function addressBehind(hash: string): string | null {
+  try {
+    const s = decodeURIComponent(hash.slice(1));
+    return /^[^\s@]+@[^\s@]+$/.test(s) ? s : null;
+  } catch {
+    return null;
+  }
+}
+
+export function LoginForm({ orgSlug, next, demoAccounts, join }: { orgSlug: string | null; next: string | null; demoAccounts: Array<{ email: string; name: string; role: string; org: string }>; /** From the link for people without an address: the one entered here becomes theirs. */ join?: string }) {
   const t = useT();
   const router = useRouter();
   /** Chosen here just now: then it is also kept with the account. */
@@ -31,8 +41,8 @@ export function LoginForm({ orgSlug, next, demoAccounts }: { orgSlug: string | n
     const waiting = recall<{ email: string; digits: number }>('login', 10);
     if (!waiting) {
       // the button of an invitation brings the address along
-      const invited = decodeURIComponent(window.location.hash.slice(1));
-      if (!invited.includes('@')) return;
+      const invited = addressBehind(window.location.hash);
+      if (!invited) return;
       setEmail(invited);
       return window.history.replaceState(null, '', window.location.pathname + window.location.search);
     }
@@ -53,7 +63,7 @@ export function LoginForm({ orgSlug, next, demoAccounts }: { orgSlug: string | n
     setBusy(true);
     setError(null);
     try {
-      const res = await fetch('/api/auth/request', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email, lang }) });
+      const res = await fetch('/api/auth/request', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email, lang, join }) });
       const data = await res.json();
       setLimited(res.status === 429);
       if (!res.ok) throw new Error(data.error || tk('Anmelden nicht möglich. Bitte nochmals versuchen.'));
@@ -74,7 +84,7 @@ export function LoginForm({ orgSlug, next, demoAccounts }: { orgSlug: string | n
     setBusy(true);
     setError(null);
     try {
-      const res = await fetch('/api/auth/verify', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email, code, org, lang }) });
+      const res = await fetch('/api/auth/verify', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email, code, org, lang, join }) });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || tk('Anmelden nicht möglich. Bitte nochmals versuchen.'));
       if (data.choose) return setChoose(data.choose);
@@ -145,7 +155,7 @@ export function LoginForm({ orgSlug, next, demoAccounts }: { orgSlug: string | n
       ) : (
         <form onSubmit={verify} className="space-y-4">
           <p className="text-sm">
-            {rich(t, 'Wir haben einen Code an {email} gesendet, falls ein Konto besteht.', { email: <strong className="[overflow-wrap:anywhere]">{email}</strong> })}
+            {rich(t, join ? 'Wir haben einen Code an {email} gesendet.' : 'Wir haben einen Code an {email} gesendet, falls ein Konto besteht.', { email: <strong className="[overflow-wrap:anywhere]">{email}</strong> })}
             {repeated && ` ${t('Der Code aus der letzten E-Mail gilt weiter, wir haben ihn nicht noch einmal geschickt.')}`}
           </p>
           {demoCode && (

@@ -191,7 +191,7 @@ export const PATCH = handler(async (req) => {
     await keepYouthRecord(c, s.org, before, saved.rows[0]);
     return saved;
   }));
-  if (!rows[0].email) await endLogins(db, b.id);
+  if (before.email && !rows[0].email) await endLogins(db, b.id);
   if (b.active === false) {
     await endLogins(db, b.id);
     await cancelOnboarding(db, s.org.id, b.id);

@@ -396,10 +396,15 @@ export default async function AdminHome({ searchParams }: { searchParams: { m?: 
             <div className="px-4 pb-4 text-sm text-muted">
               {submitted > 0 && (
                 <span>
-                  {submitted} eingereicht –{' '}
-                  <Link href="/admin/freigaben" className="underline">
-                    jetzt freigeben
-                  </Link>
+                  {submitted} eingereicht
+                  {manager && (
+                    <>
+                      {' '}–{' '}
+                      <Link href="/admin/freigaben" className="underline">
+                        jetzt freigeben
+                      </Link>
+                    </>
+                  )}
                   .{' '}
                 </span>
               )}

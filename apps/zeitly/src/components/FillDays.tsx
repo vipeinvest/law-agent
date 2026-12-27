@@ -29,6 +29,8 @@ const netMinutes = (r: Row) => ((minuteOf(r.end) - minuteOf(r.start) + 1440) % 1
 export interface FillDaysProps {
   /** Days that have nothing yet. */
   days: string[];
+  /** Days without a roster: nobody knows which of them were worked, so they are never filled all at once. */
+  unsure?: string[];
   /** Those of them that a holiday or an absence covers in part: they are not like the others. */
   half: string[];
   last: Record<string, LastTime>;
@@ -55,7 +57,7 @@ export function FillDays({ start, ...props }: FillDaysProps) {
     });
     return () => clearTimeout(id);
   }, [start]);
-  if (props.days.length < 2) return null;
+  if (props.days.length + (props.unsure?.length ?? 0) < 2) return null;
   return (
     <>
       <button type="button" className="btn-secondary btn-sm" onClick={() => setOpen(true)}>
@@ -66,7 +68,7 @@ export function FillDays({ start, ...props }: FillDaysProps) {
   );
 }
 
-function FillSheet({ days, half, last, projects, recordMode, place, userId, onClose }: Omit<FillDaysProps, 'start'> & { onClose: () => void }) {
+function FillSheet({ days, unsure = [], half, last, projects, recordMode, place, userId, onClose }: Omit<FillDaysProps, 'start'> & { onClose: () => void }) {
   const t = useT();
   const router = useRouter();
   const duration = recordMode === 'duration_only';
@@ -78,7 +80,7 @@ function FillSheet({ days, half, last, projects, recordMode, place, userId, onCl
   const [error, setError] = useState<string | null>(null);
   const name = (d: string) => fmtDate(d, { weekday: true, year: false }, t);
   const row = (d: string) => rows[d] ?? EMPTY;
-  const filled = days.filter((d) => !isEmpty(row(d)));
+  const filled = [...days, ...unsure].filter((d) => !isEmpty(row(d)));
   const whole = days.filter((d) => !half.includes(d));
   const known = whole.filter((d) => last[d] && (duration ? last[d].durationMinutes : last[d].start));
   const set = (d: string, change: Partial<Row>) => setRows((all) => ({ ...all, [d]: { ...(all[d] ?? EMPTY), ...change } }));
@@ -122,9 +124,11 @@ function FillSheet({ days, half, last, projects, recordMode, place, userId, onCl
           </div>
           <Times id="same" label={t('alle Tage')} value={same} duration={duration} onChange={(change) => setSame({ ...same, ...change })} headed />
           <div className="mt-2 flex flex-wrap gap-2">
-            <button type="button" className="btn-secondary btn-sm" disabled={isEmpty(same)} onClick={() => setRows((all) => ({ ...all, ...Object.fromEntries(whole.map((d) => [d, same])) }))}>
-              {t('In alle Tage übernehmen')}
-            </button>
+            {whole.length > 0 && (
+              <button type="button" className="btn-secondary btn-sm" disabled={isEmpty(same)} onClick={() => setRows((all) => ({ ...all, ...Object.fromEntries(whole.map((d) => [d, same])) }))}>
+                {t('In alle Tage übernehmen')}
+              </button>
+            )}
             {known.length > 0 && (
               <button type="button" className="btn-ghost btn-sm" onClick={() => setRows((all) => ({ ...all, ...Object.fromEntries(known.map((d) => [d, rowOf(last[d])])) }))}>
                 {t('Wie zuletzt am selben Wochentag')}
@@ -132,8 +136,10 @@ function FillSheet({ days, half, last, projects, recordMode, place, userId, onCl
             )}
           </div>
         </fieldset>
-        <ul className="divide-y divide-line">
-          {days.map((d) => (
+        {[days, unsure].map((list, i) => list.length > 0 && (
+        <ul key={i} className="divide-y divide-line">
+          {i === 1 && <li className="py-2 text-muted">{t('Tage ohne Dienstplan: Bitte nur eintragen, was gearbeitet wurde.')}</li>}
+          {list.map((d) => (
             <li key={d} data-day={d} className="py-2" data-testid="fill-row">
               <div className="flex items-center justify-between gap-2 min-h-8">
                 <span className="font-medium flex items-center gap-2">
@@ -141,6 +147,11 @@ function FillSheet({ days, half, last, projects, recordMode, place, userId, onCl
                   {half.includes(d) && <Badge tone="blue">{t('halber Tag')}</Badge>}
                 </span>
                 <span className="flex items-center gap-1 text-muted tabular-nums">
+                  {i === 1 && isEmpty(row(d)) && !isEmpty(same) && (
+                    <button type="button" className="btn-ghost btn-sm" aria-label={t('{day}: Zeit von oben', { day: name(d) })} onClick={() => set(d, same)}>
+                      {t('Zeit von oben')}
+                    </button>
+                  )}
                   {!duration && row(d).start && row(d).end && fmtH(netMinutes(row(d)))}
                   {!isEmpty(row(d)) && (
                     <button type="button" className="btn-ghost btn-sm" aria-label={t('{day} leeren', { day: name(d) })} onClick={() => {
@@ -156,6 +167,7 @@ function FillSheet({ days, half, last, projects, recordMode, place, userId, onCl
             </li>
           ))}
         </ul>
+        ))}
         <div className="grid grid-cols-2 gap-2">
           <Field label={t('Ort')} htmlFor="fill-place">
             <PlaceSelect id="fill-place" value={location} onChange={setLocation} />

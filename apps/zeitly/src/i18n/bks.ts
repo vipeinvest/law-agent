@@ -1187,5 +1187,18 @@ const dict: Dict = {
   'Noch nicht eingestempelt': 'Još nisi prijavljen/a na satu',
   'deine Schicht hat um {time} begonnen, und deine Uhr läuft noch nicht.': 'tvoja smjena je počela u {time}, a tvoj sat još ne radi.',
   'Arbeitest du schon? Dann stemple jetzt ein und trag die Zeit davor nach. Kommst du später oder gar nicht, gib bitte gleich deiner Führungskraft Bescheid.': 'Već radiš? Onda se sada prijavi na satu i naknadno upiši vrijeme prije toga. Ako dolaziš kasnije ili uopće ne dolaziš, odmah javi svom rukovodiocu.',
+  'Dein Zugang': 'Tvoj pristup',
+  'Hier richtest du deinen Zugang ein: {link}': 'Ovdje podešavaš svoj pristup: {link}',
+  'Der Link ist nur für dich und gilt {n} Tage.': 'Link je samo za tebe i vrijedi {n} dana.',
+  'Dieser Link gilt nicht mehr. Bitte deinen Betrieb um einen neuen.': 'Ovaj link više ne vrijedi. Zamoli svoju firmu za novi.',
+  'Mit dieser E-Mail-Adresse gibt es in dieser Firma schon einen Zugang. Bitte nimm eine andere, oder melde dich mit dieser an.': 'S ovom e-mail adresom u ovoj firmi već postoji pristup. Uzmi drugu ili se prijavi s ovom.',
+  'Hast du deinen Zugang schon eingerichtet? Dann melde dich mit deiner E-Mail-Adresse an.': 'Već si podesio/la svoj pristup? Onda se prijavi svojom e-mail adresom.',
+  'Nochmals versuchen': 'Pokušaj ponovo',
+  'Dein Zugang bei {firm}': 'Tvoj pristup u firmi {firm}',
+  'gib die E-Mail-Adresse ein, mit der du dich künftig anmelden willst. Dorthin bekommst du einen Code, ein Passwort brauchst du nicht. Deine Führungskraft und die Administration sehen die Adresse.': 'unesi e-mail adresu s kojom se ubuduće želiš prijavljivati. Na nju dobijaš kod, lozinka ti ne treba. Tvoj rukovodilac i administracija vide adresu.',
+  'Wir haben einen Code an {email} gesendet.': 'Poslali smo kod na {email}.',
+  'Tage ohne Dienstplan: Bitte nur eintragen, was gearbeitet wurde.': 'Dani bez rasporeda: upiši samo ono što je odrađeno.',
+  '{day}: Zeit von oben': '{day}: vrijeme odozgo',
+  'Zeit von oben': 'Vrijeme odozgo',
 };
 export default dict;

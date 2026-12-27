@@ -47,6 +47,14 @@ it('shows who is there, away, expected and missing at half past nine', async () 
   for (const d of ['03', '04', '05']) await db.query(`insert into zt_time_entries (org_id, user_id, date, duration_minutes, break_minutes, type, location, source) values ($1,$2,$3,480,0,'work','office','manual')`, [org, ids.Ines, `2026-11-${d}`]);
   const clock = (who: string, started_at: string, location = 'office', break_started_at: string | null = null): ClockNow => ({ user_id: ids[who], name: who, started_at, location, type: 'work', break_started_at });
 
+  // nobody can expect a clock from who has no way to it, books hours only or has not begun yet
+  await add('Ohne');
+  await add('Paula', { recordMode: 'duration_only' });
+  await add('Quirin', { trackingStart: '2026-12-01' });
+  await add('Rita');
+  for (const n of ['Ohne', 'Paula', 'Quirin', 'Rita']) await shift(n, '07:00', '15:30');
+  await db.query(`update zt_users set invited_at = '2026-11-01' where org_id = $1 and name not in ('Ohne', 'Rita')`, [org]);
+  await db.query(`insert into zt_pins (user_id, org_id, pin_hash) values ($1,$2,'x')`, [ids.Rita, org]);
   await db.query(`update zt_users set phone = '0664 1234567' where org_id = $1`, [org]);
   const orgRow = (await db.query<OrgRow>(`select * from zt_orgs where id = $1`, [org])).rows[0];
   const users = (await db.query<UserRow>(`select * from zt_users where org_id = $1 order by name`, [org])).rows;
@@ -67,9 +75,13 @@ it('shows who is there, away, expected and missing at half past nine', async () 
     ['planned', 'Ines', 'geplant 07:00–15:30', false],
     ['off', 'Jan', '', false],
     ['late', 'Neo', 'geplant 07:00–15:30', false],
+    ['planned', 'Ohne', 'geplant 07:00–15:30', false],
+    ['planned', 'Paula', 'geplant 07:00–15:30', false],
+    ['planned', 'Quirin', 'geplant 07:00–15:30', false],
+    ['late', 'Rita', 'geplant 07:00–15:30', false],
   ]);
   // the number is there when somebody is missing, and only then
-  expect(rows.filter((r) => r.phone).map((r) => [r.name, r.phone])).toEqual([['Bea', '0664 1234567'], ['Neo', '0664 1234567']]);
+  expect(rows.filter((r) => r.phone).map((r) => [r.name, r.phone])).toEqual([['Bea', '0664 1234567'], ['Neo', '0664 1234567'], ['Rita', '0664 1234567']]);
   const old = [clock('Arno', localDateTimeToInstant('2026-11-08', '07:00', 'Europe/Vienna'))];
   expect((await todayBoard(db, orgRow, employees, old, [])).some((r) => r.name === 'Arno')).toBe(false);
 });

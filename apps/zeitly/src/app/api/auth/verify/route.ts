@@ -10,9 +10,9 @@ import { fail, handler, json, parseBody } from '@/lib/api';
 export const dynamic = 'force-dynamic';
 
 export const POST = handler(async (req) => {
-  const { email, code, org, lang } = await parseBody(req, z.object({ email: z.string().email(), code: z.string().regex(/^(\d{6}|\d{10})$/), org: z.string().nullable().optional(), /** only when it was chosen on the login page just now */ lang: z.enum(LANGS).optional() }));
+  const { email, code, org, lang, join } = await parseBody(req, z.object({ email: z.string().email(), code: z.string().regex(/^(\d{6}|\d{10})$/), org: z.string().nullable().optional(), /** only when it was chosen on the login page just now */ lang: z.enum(LANGS).optional(), /** from the link for people without an address */ join: z.string().max(80).optional() }));
   const device = cookies().get(DEVICE_COOKIE)?.value ?? null;
-  const res = await verifyLoginCode(email, code, clientIp(), headers().get('user-agent'), org ?? null, device);
+  const res = await verifyLoginCode(email, code, clientIp(), headers().get('user-agent'), org ?? null, device, join);
   if ('error' in res) return fail(401, res.error);
   if ('choose' in res) return json({ choose: res.choose });
   const { name, options } = sessionCookieOptions();

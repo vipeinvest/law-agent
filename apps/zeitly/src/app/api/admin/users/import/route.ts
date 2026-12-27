@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { getDb } from '@/db/client';
 import { apiSession, clientIp } from '@/lib/auth';
 import { ApiError, fail, handler, json, parseBody, unauthorized } from '@/lib/api';
-import { parseCsv, parseWorkbook } from '@/lib/import-file';
+import { handTyped, parseCsv, parseWorkbook } from '@/lib/import-file';
 import { guessColumns, importStaff, MAX_STAFF, staffSchema, staffSheet, staffTable } from '@/lib/staff-import';
 
 export const dynamic = 'force-dynamic';
@@ -41,6 +41,6 @@ export const POST = handler(async (req) => {
     return fail(400, 'Keine Daten in der Datei gefunden. Bitte als Excel (.xlsx) oder CSV speichern.');
   }
   const b = await parseBody(req, z.union([textSchema, staffSchema]));
-  if ('text' in b) return table(parseCsv(b.text));
+  if ('text' in b) return table(parseCsv(handTyped(b.text)));
   return json(await importStaff(await getDb(), s, { id: s.user.id, email: s.user.email, ip: clientIp() }, b));
 });

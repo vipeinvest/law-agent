@@ -1187,5 +1187,18 @@ const dict: Dict = {
   'Noch nicht eingestempelt': 'Not clocked in yet',
   'deine Schicht hat um {time} begonnen, und deine Uhr läuft noch nicht.': 'your shift started at {time}, and your clock is not running yet.',
   'Arbeitest du schon? Dann stemple jetzt ein und trag die Zeit davor nach. Kommst du später oder gar nicht, gib bitte gleich deiner Führungskraft Bescheid.': 'Already working? Then clock in now and add the time before. If you are coming later or not at all, please tell your manager right away.',
+  'Dein Zugang': 'Your access',
+  'Hier richtest du deinen Zugang ein: {link}': 'Set up your access here: {link}',
+  'Der Link ist nur für dich und gilt {n} Tage.': 'The link is only for you and is valid for {n} days.',
+  'Dieser Link gilt nicht mehr. Bitte deinen Betrieb um einen neuen.': 'This link is no longer valid. Please ask your company for a new one.',
+  'Mit dieser E-Mail-Adresse gibt es in dieser Firma schon einen Zugang. Bitte nimm eine andere, oder melde dich mit dieser an.': 'There is already an account with this e-mail address in this company. Please use another one, or sign in with this one.',
+  'Hast du deinen Zugang schon eingerichtet? Dann melde dich mit deiner E-Mail-Adresse an.': 'Have you already set up your access? Then sign in with your e-mail address.',
+  'Nochmals versuchen': 'Try again',
+  'Dein Zugang bei {firm}': 'Your access at {firm}',
+  'gib die E-Mail-Adresse ein, mit der du dich künftig anmelden willst. Dorthin bekommst du einen Code, ein Passwort brauchst du nicht. Deine Führungskraft und die Administration sehen die Adresse.': 'enter the e-mail address you want to sign in with from now on. We will send a code there, you do not need a password. Your manager and the administration can see the address.',
+  'Wir haben einen Code an {email} gesendet.': 'We have sent a code to {email}.',
+  'Tage ohne Dienstplan: Bitte nur eintragen, was gearbeitet wurde.': 'Days without a roster: please only enter what was worked.',
+  '{day}: Zeit von oben': '{day}: time from above',
+  'Zeit von oben': 'Time from above',
 };
 export default dict;

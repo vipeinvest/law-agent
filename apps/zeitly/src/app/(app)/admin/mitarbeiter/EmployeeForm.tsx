@@ -229,7 +229,7 @@ export function EmployeeForm({ initial, version: opened, managers, departments, 
           <Field label="Name" htmlFor="e-name">
             <input id="e-name" className="input" value={v.name} onChange={(e) => setV({ ...v, name: e.target.value })} required />
           </Field>
-          <Field label="Dienstliche E-Mail (Login)" htmlFor="e-email" hint={v.role === 'employee' ? 'Leer lassen, wenn die Person nur am gemeinsamen Tablet stempelt.' : undefined}>
+          <Field label="E-Mail-Adresse (Login)" htmlFor="e-email" hint={v.role === 'employee' ? 'Leer lassen, wenn du sie nicht kennst: Die Person kann sie über einen Link selbst eintragen oder am gemeinsamen Tablet stempeln.' : undefined}>
             <input id="e-email" type="email" className="input" value={v.email} onChange={(e) => setV({ ...v, email: e.target.value })} required={v.role !== 'employee'} />
           </Field>
           <Field label="Rolle" htmlFor="e-role" hint="Mitarbeiter sehen nur eigene Zeiten. Vorgesetzte ihr Team. Lohnverrechnung nur Exporte.">

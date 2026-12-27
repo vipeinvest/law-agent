@@ -90,7 +90,7 @@ gemäß **§ 96 Abs 1 Z 3 ArbVG** (Kontrollmaßnahmen, die die Menschenwürde be
 ### § 3 Beschreibung des Systems
 
 (1) Fairhours ist eine Web-Anwendung (Browser/PWA), betrieben vom Anbieter als Auftragsverarbeiter (Art. 28 DSGVO) auf Servern in der EU (Anwendung: Frankfurt/DE; Datenbank: Irland). E-Mail-Versand und Netzwerkschutz erfolgen durch Dienstleister mit Sitz in den USA auf Grundlage des EU-US Data Privacy Framework bzw. Standardvertragsklauseln. Der Auftragsverarbeitungsvertrag samt Liste der Subunternehmer ist Anlage 1 dieser Vereinbarung.
-(2) Die Anmeldung erfolgt mit dienstlicher E-Mail-Adresse und Einmalcode. Es bestehen die Rollen Mitarbeiter (nur eigene Daten), Vorgesetzte (Daten des zugeordneten Teams und, als eingetragene Vertretung, für deren Dauer des vertretenen Teams), Lohnverrechnung (Auswertungen, Export, Lohnzettel), Admin und Inhaber. Am gemeinsamen Tablet wird mit Name und persönlicher PIN gestempelt.
+(2) Die Anmeldung erfolgt mit dienstlicher oder selbst eingetragener E-Mail-Adresse und Einmalcode oder am gemeinsamen Tablet mit PIN. Es bestehen die Rollen Mitarbeiter (nur eigene Daten), Vorgesetzte (Daten des zugeordneten Teams und, als eingetragene Vertretung, für deren Dauer des vertretenen Teams), Lohnverrechnung (Auswertungen, Export, Lohnzettel), Admin und Inhaber. Am gemeinsamen Tablet wird mit Name und persönlicher PIN gestempelt.
 (3) Jede Erstellung, Änderung und Löschung von Daten wird mit Benutzer, Zeitpunkt sowie altem und neuem Wert protokolliert (Audit-Log). Wer wann was an ihren Daten geändert hat, sehen Arbeitnehmer in ihrer Datenauskunft.
 
 ### § 4 Umfang der erfassten Daten

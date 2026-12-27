@@ -43,12 +43,12 @@ export function withoutTimes(e: OfMonth, requests: OpenRequest[] = [], clock?: P
 
 type WithContract = Pick<EvaluatedPeriod, 'summary' | 'employment'>;
 const unplanned = ({ summary, employment }: WithContract) =>
-  unplannedDays(summary.days, (date) => ((c) => c.targetMode === 'plan' && c.weeklyMinutes > 0)(contractOn(employment, date)));
+  unplannedDays(summary.days, (date) => ((c) => c.targetMode === 'plan' && c.weeklyMinutes > 0)(contractOn(employment, date)), summary.weeks);
 /** Days worked in weeks without a roster. A single one is a shift taken on short notice and nothing to settle. */
 export const workedUnplanned = (e: WithContract): ISODate[] => ((days) => (days.length > 1 ? days : []))(unplanned(e).filter((d) => d.workedMinutes > 0).map((d) => d.date));
 /** Days of such weeks that are over and have nothing yet: nobody knows which of them were worked, so they are offered, not missed. */
-export const blankUnplanned = (e: OfMonth & WithContract): ISODate[] =>
-  isLockedStatus(e.period?.status) ? [] : unplanned(e).filter((d) => d.date < toISODate(new Date(), e.org.time_zone) && d.date >= accountFrom(e.employment, e.user.created_at) && !d.entries.length && !d.absenceType).map((d) => d.date);
+export const blankUnplanned = (e: OfMonth & WithContract, requests: OpenRequest[] = []): ISODate[] =>
+  isLockedStatus(e.period?.status) ? [] : unplanned(e).filter((d) => d.date < toISODate(new Date(), e.org.time_zone) && d.date >= accountFrom(e.employment, e.user.created_at) && d.date <= (e.employment.endDate ?? '9999') && !d.entries.length && !d.absenceType && !requests.some((r) => r.user_id === e.user.id && r.date_from <= d.date && r.date_to >= d.date)).map((d) => d.date);
 export const unplannedText = (days: ISODate[]) => `${days.length} Tage ohne Dienstplan gearbeitet`;
 
 export const isForgotten = (t: Pick<TimerRow, 'started_at' | 'type'>) => Date.now() - new Date(t.started_at).getTime() > maxClockMinutes(t.type) * 60_000;

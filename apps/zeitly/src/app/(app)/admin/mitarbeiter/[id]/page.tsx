@@ -41,6 +41,7 @@ import { loadOnboardingForAdmin } from '@/lib/onboarding';
 import { usesClock } from '@/lib/repo';
 import { listTablets, pinSince } from '@/lib/tablet';
 import { PinControl } from '@/components/TabletPins';
+import { JoinLink } from '../JoinLink';
 import { CallLink } from '@/components/CallLink';
 import { LeavingFigures } from '@/components/LeavingCard';
 import { lastMonth, leavingOf } from '@/lib/leaving';
@@ -86,10 +87,12 @@ export default async function EmployeeDetail({ params, searchParams }: { params:
   const corrections = tab === 'zeiten' ? (await listCorrections(db, s.org.id, [user.id], { from: summary.from, to: summary.to })).map((c) => correctionView(c, s.user.id, tz, projects)) : [];
   const status = period?.status ?? 'open';
   const atTablet = tab === 'zeiten' && usesClock(user, s.org) && (!user.email || (await listTablets(db, s.org.id)).length > 0);
+  const joinLink = user.email ? null : (await db.query<{ created_at: string }>(`select created_at from zt_join_links where user_id = $1 and expires_at > now()`, [user.id])).rows[0]?.created_at;
   const since = atTablet ? await pinSince(db, user.id) : null;
   const over = !!trialOf(s.org)?.over; // only to be read
-  const missing = !over && tab === 'zeiten' && user.active && user.role !== 'payroll' && recordsTime(user) ? missingOf(evaluated, await openRequests(db, s.org.id, year, month), clock) : [];
-  const blank = !over && tab === 'zeiten' && user.active && user.role !== 'payroll' && recordsTime(user) ? blankUnplanned(evaluated) : [];
+  const asked = tab === 'zeiten' ? await openRequests(db, s.org.id, year, month) : [];
+  const missing = !over && tab === 'zeiten' && user.active && user.role !== 'payroll' && recordsTime(user) ? missingOf(evaluated, asked, clock) : [];
+  const blank = !over && tab === 'zeiten' && user.active && user.role !== 'payroll' && recordsTime(user) ? blankUnplanned(evaluated, asked) : [];
   const fillable = [...missing, ...blank].sort();
   const free = workedUnplanned(evaluated);
   const early = evaluated.employment.recordsTime !== false && summary.days.some((d) => d.beforeAccount && d.workedMinutes > 0);
@@ -273,6 +276,12 @@ export default async function EmployeeDetail({ params, searchParams }: { params:
               )}
             </Card>
           )}
+          {!over && tab === 'zeiten' && user.active && !user.email && user.role === 'employee' && canEditMaster && (
+            <Card title="Zugang am eigenen Handy">
+              <p className="text-sm text-muted mb-3">Über den Link trägt die Person ihre E-Mail-Adresse selbst ein und kann sich danach anmelden.</p>
+              <JoinLink userId={user.id} name={user.name} phone={user.phone ?? null} sent={joinLink ? fmtDateTime(joinLink, tz) : null} />
+            </Card>
+          )}
           {atTablet && (
             <Card title="Stempeln am gemeinsamen Tablet">
               <PinControl userId={user.id} since={since && fmtDateTime(since, tz)} />
@@ -293,7 +302,7 @@ export default async function EmployeeDetail({ params, searchParams }: { params:
             {fillable.length > 1 && (
               <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
                 <span className="text-muted">{missing.length > 1 ? `An ${missing.length} Tagen fehlen Zeiten oder eine Abwesenheit.` : 'Gearbeitete Tage ohne Dienstplan auf einmal eintragen:'}</span>
-                <FillDays start={searchParams.eintragen === '1'} days={fillable} half={partlyCovered(summary.days, missing)} last={await lastTimes(db, s.org, user.id, fillable)} projects={projects.filter((p) => p.active).map((p) => ({ id: p.id, code: p.code, name: p.name }))} recordMode={evaluated.employment.recordMode} place={await placeToday(db, s.org, user.id, undefined)} userId={user.id} />
+                <FillDays start={searchParams.eintragen === '1'} days={missing} unsure={blank} half={partlyCovered(summary.days, missing)} last={await lastTimes(db, s.org, user.id, fillable)} projects={projects.filter((p) => p.active).map((p) => ({ id: p.id, code: p.code, name: p.name }))} recordMode={evaluated.employment.recordMode} place={await placeToday(db, s.org, user.id, undefined)} userId={user.id} />
               </div>
             )}
             <DayList days={summary.days} projects={projects} recordMode={evaluated.employment.recordMode} timeZone={evaluated.org.time_zone} locked={over || (isLockedStatus(status) && status !== 'submitted')} today={today} userId={user.id} compact plan={plan} ask={!over} corrections={corrections.filter((c) => c.status === 'open')} />

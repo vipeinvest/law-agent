@@ -8,7 +8,7 @@ import { handler, json, parseBody } from '@/lib/api';
 export const dynamic = 'force-dynamic';
 
 export const POST = handler(async (req) => {
-  const { email, lang } = await parseBody(req, z.object({ email: z.string().email().max(200), lang: z.enum(LANGS).optional() }));
-  const { accounts: _internal, ...res } = await requestLoginCode(email, clientIp(), cookies().get(DEVICE_COOKIE)?.value ?? null, lang);
+  const { email, lang, join } = await parseBody(req, z.object({ email: z.string().email().max(200), lang: z.enum(LANGS).optional(), join: z.string().max(80).optional() }));
+  const { accounts: _internal, ...res } = await requestLoginCode(email, clientIp(), cookies().get(DEVICE_COOKIE)?.value ?? null, lang, join);
   return json(res);
 });

@@ -7,7 +7,7 @@ import { hasRole, type Session } from '@/lib/auth';
 import { listCorrections } from '@/lib/correction-store';
 import { evaluateOrgMonth } from '@/lib/export/common';
 import { fmtMonth } from '@/lib/format';
-import { missingOf, openRequests } from '@/lib/open-points';
+import { missingOf, workedUnplanned, openRequests } from '@/lib/open-points';
 import { monthDue, prevMonth } from '@/lib/period';
 import { isFrozenStatus, isLockedStatus } from '@/lib/repo';
 
@@ -24,7 +24,7 @@ export async function MonthEnd({ db, s, department }: { db: DbClient; s: Session
   const unapproved = due.filter((e) => !isFrozenStatus(e.period?.status));
   const corrections = await listCorrections(db, s.org.id, unapproved.map((e) => e.user.id), { ...monthRange(year, month), status: 'open' });
   // whoever has handed in a month with days without times has said why: that is looked at with the approval
-  const withGaps = unapproved.filter((e) => !isLockedStatus(e.period?.status) && missingOf(e, requests).length > 0);
+  const withGaps = unapproved.filter((e) => !isLockedStatus(e.period?.status) && (missingOf(e, requests).length > 0 || workedUnplanned(e).length > 0));
   const gaps = withGaps.length > 0;
   const unclear = unapproved.filter((e) => withGaps.includes(e) || [...requests, ...corrections].some((r) => r.user_id === e.user.id)).length;
   const waiting = due.filter((e) => e.period?.status === 'submitted').length;

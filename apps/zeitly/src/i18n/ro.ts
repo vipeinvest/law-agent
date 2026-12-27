@@ -1187,5 +1187,18 @@ const dict: Dict = {
   'Noch nicht eingestempelt': 'Nu ai pontat încă',
   'deine Schicht hat um {time} begonnen, und deine Uhr läuft noch nicht.': 'tura ta a început la {time}, iar ceasul tău nu merge încă.',
   'Arbeitest du schon? Dann stemple jetzt ein und trag die Zeit davor nach. Kommst du später oder gar nicht, gib bitte gleich deiner Führungskraft Bescheid.': 'Lucrezi deja? Atunci pontează acum și adaugă ulterior timpul dinainte. Dacă vii mai târziu sau deloc, anunță-ți imediat superiorul.',
+  'Dein Zugang': 'Accesul tău',
+  'Hier richtest du deinen Zugang ein: {link}': 'Aici îți configurezi accesul: {link}',
+  'Der Link ist nur für dich und gilt {n} Tage.': 'Linkul este doar pentru tine și este valabil {n} zile.',
+  'Dieser Link gilt nicht mehr. Bitte deinen Betrieb um einen neuen.': 'Acest link nu mai este valabil. Cere firmei tale unul nou.',
+  'Mit dieser E-Mail-Adresse gibt es in dieser Firma schon einen Zugang. Bitte nimm eine andere, oder melde dich mit dieser an.': 'Cu această adresă de e-mail există deja un acces în această firmă. Folosește alta sau conectează-te cu aceasta.',
+  'Hast du deinen Zugang schon eingerichtet? Dann melde dich mit deiner E-Mail-Adresse an.': 'Ți-ai configurat deja accesul? Atunci conectează-te cu adresa ta de e-mail.',
+  'Nochmals versuchen': 'Încearcă din nou',
+  'Dein Zugang bei {firm}': 'Accesul tău la {firm}',
+  'gib die E-Mail-Adresse ein, mit der du dich künftig anmelden willst. Dorthin bekommst du einen Code, ein Passwort brauchst du nicht. Deine Führungskraft und die Administration sehen die Adresse.': 'introdu adresa de e-mail cu care vrei să te conectezi de acum înainte. Acolo primești un cod, nu ai nevoie de parolă. Superiorul tău și administrația văd adresa.',
+  'Wir haben einen Code an {email} gesendet.': 'Am trimis un cod la {email}.',
+  'Tage ohne Dienstplan: Bitte nur eintragen, was gearbeitet wurde.': 'Zile fără plan de lucru: introdu doar ce s-a lucrat.',
+  '{day}: Zeit von oben': '{day}: ora de mai sus',
+  'Zeit von oben': 'Ora de mai sus',
 };
 export default dict;

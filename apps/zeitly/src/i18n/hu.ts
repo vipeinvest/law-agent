@@ -1187,5 +1187,18 @@ const dict: Dict = {
   'Noch nicht eingestempelt': 'Még nem jelentkeztél be',
   'deine Schicht hat um {time} begonnen, und deine Uhr läuft noch nicht.': 'a műszakod {time}-kor kezdődött, de az órád még nem fut.',
   'Arbeitest du schon? Dann stemple jetzt ein und trag die Zeit davor nach. Kommst du später oder gar nicht, gib bitte gleich deiner Führungskraft Bescheid.': 'Már dolgozol? Akkor indítsd el most az órát, és pótold az előtte ledolgozott időt. Ha később vagy egyáltalán nem jössz, kérjük, azonnal szólj a vezetődnek.',
+  'Dein Zugang': 'A hozzáférésed',
+  'Hier richtest du deinen Zugang ein: {link}': 'Itt állíthatod be a hozzáférésedet: {link}',
+  'Der Link ist nur für dich und gilt {n} Tage.': 'A link csak neked szól, és {n} napig érvényes.',
+  'Dieser Link gilt nicht mehr. Bitte deinen Betrieb um einen neuen.': 'Ez a link már nem érvényes. Kérj újat a cégedtől.',
+  'Mit dieser E-Mail-Adresse gibt es in dieser Firma schon einen Zugang. Bitte nimm eine andere, oder melde dich mit dieser an.': 'Ezzel az e-mail-címmel ebben a cégben már van hozzáférés. Adj meg másikat, vagy jelentkezz be ezzel.',
+  'Hast du deinen Zugang schon eingerichtet? Dann melde dich mit deiner E-Mail-Adresse an.': 'Már beállítottad a hozzáférésedet? Akkor jelentkezz be az e-mail-címeddel.',
+  'Nochmals versuchen': 'Újra',
+  'Dein Zugang bei {firm}': 'A hozzáférésed itt: {firm}',
+  'gib die E-Mail-Adresse ein, mit der du dich künftig anmelden willst. Dorthin bekommst du einen Code, ein Passwort brauchst du nicht. Deine Führungskraft und die Administration sehen die Adresse.': 'add meg azt az e-mail-címet, amellyel ezentúl be szeretnél jelentkezni. Oda kapsz egy kódot, jelszóra nincs szükség. A vezetőd és az adminisztráció látja a címet.',
+  'Wir haben einen Code an {email} gesendet.': 'Kódot küldtünk erre a címre: {email}.',
+  'Tage ohne Dienstplan: Bitte nur eintragen, was gearbeitet wurde.': 'Beosztás nélküli napok: kérjük, csak a ledolgozott időt írd be.',
+  '{day}: Zeit von oben': '{day}: idő fentről',
+  'Zeit von oben': 'Idő fentről',
 };
 export default dict;

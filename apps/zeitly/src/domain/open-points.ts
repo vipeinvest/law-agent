@@ -1,5 +1,5 @@
-import { weekStart } from './time';
-import type { DayResult, ISODate } from './types';
+import { isoWeekKey, weekStart } from './time';
+import type { DayResult, ISODate, WeekResult } from './types';
 
 /** Working time that no holiday or absence covers; halves of an odd target can be a minute off. */
 export const needsTime = (d: Pick<DayResult, 'targetMinutes' | 'creditMinutes' | 'timeCompMinutes'>) => d.targetMinutes - d.creditMinutes - d.timeCompMinutes > 1;
@@ -13,8 +13,14 @@ export function missingDays(days: DayResult[], today: ISODate, requested: Array<
 }
 
 /** Days of weeks without a single hour of roster, for people whose target comes from it: their work counts as plus from the first minute. */
-export function unplannedDays(days: DayResult[], byRoster: (date: ISODate) => boolean): DayResult[] {
-  const planned = new Set(days.filter((d) => d.targetMinutes > 0).map((d) => weekStart(d.date)));
+export function unplannedDays(days: DayResult[], byRoster: (date: ISODate) => boolean, weeks: Array<Pick<WeekResult, 'isoWeek' | 'targetMinutes'>> = []): DayResult[] {
+  // sick leave has hours without a shift, and so have the days before a contract by the roster
+  const planned = new Set(days.filter((d) => d.targetMinutes > 0 && !d.absenceType && byRoster(d.date)).map((d) => weekStart(d.date)));
+  // the shifts of a week may all be in the other month
+  for (const w of weeks) {
+    const own = days.filter((d) => isoWeekKey(d.date) === w.isoWeek);
+    if (own.length && w.targetMinutes > own.reduce((a, d) => a + d.targetMinutes, 0)) planned.add(weekStart(own[0].date));
+  }
   return days.filter((d) => !planned.has(weekStart(d.date)) && !d.beforeAccount && byRoster(d.date));
 }
 

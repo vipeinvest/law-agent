@@ -199,7 +199,7 @@ function StaffImportOpen({ weekly, usual, midMonth }: { weekly: string; usual: D
     <div className="space-y-4">
       {!done && (
         <Card title="1. Liste einfügen">
-          <p className="text-sm text-muted mb-3">In Excel die Zeilen samt Überschriften markieren, kopieren und hier einfügen, oder von Hand eine Person je Zeile schreiben: „Anna Huber, anna@mail.at, 20 Std“. Nötig ist nur der Name. Wer keine E-Mail-Adresse hat, stempelt am gemeinsamen Tablet. Personalnummer, Wochenstunden, Arbeitstage, Eintritt, Urlaubstage, Startsaldo, Abteilung, Geburtsdatum, Telefon und Sprache (z. B. Türkisch, für Einladung und App) werden erkannt, wenn es sie gibt.</p>
+          <p className="text-sm text-muted mb-3">In Excel die Zeilen samt Überschriften markieren, kopieren und hier einfügen, oder von Hand eine Person je Zeile schreiben: „Anna Huber, anna@mail.at, 20 Std“. Nötig ist nur der Name. Ohne E-Mail-Adresse schickst du nachher einen Link per WhatsApp, oder die Person stempelt am gemeinsamen Tablet. Personalnummer, Wochenstunden, Arbeitstage, Eintritt, Urlaubstage, Startsaldo, Abteilung, Geburtsdatum, Telefon und Sprache (z. B. Türkisch, für Einladung und App) werden erkannt, wenn es sie gibt.</p>
           <textarea className="input font-mono text-xs min-h-[7rem]" aria-label="Mitarbeiterliste" value={text} onChange={(e) => setText(e.target.value)} placeholder={'Name\tE-Mail\tWochenstunden\tEintritt\nAnna Huber\tanna@firma.at\t38,5\t01.09.2020'} />
           <div className="mt-3 flex flex-col sm:flex-row sm:items-center gap-3">
             <button className="btn-primary" onClick={() => read({ text })} disabled={busy || !text.trim()}>
@@ -351,7 +351,7 @@ function StaffImportOpen({ weekly, usual, midMonth }: { weekly: string; usual: D
                   <tr key={r.row} className={r.state === 'skipped' ? 'text-muted' : ''}>
                     <td>
                       <div className={r.state === 'skipped' ? '[overflow-wrap:anywhere]' : 'font-medium'}>{r.name || '–'}</div>
-                      {r.state !== 'skipped' && <div className="text-xs text-muted">{r.email || (r.state === 'error' ? '–' : 'ohne E-Mail, stempelt am Tablet')}</div>}
+                      {r.state !== 'skipped' && <div className="text-xs text-muted">{r.email || (r.state === 'error' ? '–' : 'ohne E-Mail')}</div>}
                       {/* on a phone the other columns lie outside the picture */}
                       {r.state === 'new' && <div className="text-xs sm:hidden">{fmtH(r.weeklyMinutes)}, {daysOf(r)}, {fmtNumber(r.vacationDays)} Tage Urlaub</div>}
                       {r.state === 'new' && (r.department || r.birthDate || r.phone || r.phoneUnread || r.lang || r.langUnknown) && <div className="text-xs text-muted">{[r.department, r.phone, r.phoneUnread && `Telefon „${r.phoneUnread}“ nicht lesbar, wird nicht übernommen`, r.lang && LANG_NAMES[r.lang], r.langUnknown && `Sprache „${r.langUnknown}“ keine der App-Sprachen, die Person wählt selbst`, r.birthDate && `unter 18, geboren ${fmtDate(r.birthDate)}`].filter(Boolean).join(' · ')}</div>}
@@ -400,9 +400,14 @@ function StaffImportOpen({ weekly, usual, midMonth }: { weekly: string; usual: D
                 Zur Mitarbeiterliste
               </Link>
               {result.rows.some((r) => r.state === 'new' && !r.email) && (
-                <Link href="/admin/stempeluhr" className="btn-secondary">
-                  PINs fürs Tablet vergeben
-                </Link>
+                <>
+                  <Link href="/admin/mitarbeiter?links=1" className="btn-secondary">
+                    Zugang per WhatsApp schicken
+                  </Link>
+                  <Link href="/admin/stempeluhr" className="btn-secondary">
+                    PINs fürs Tablet vergeben
+                  </Link>
+                </>
               )}
               {result.ids.length > 0 && (
                 <button className="btn-ghost" onClick={undo} disabled={saving}>

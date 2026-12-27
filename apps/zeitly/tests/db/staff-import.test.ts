@@ -303,6 +303,22 @@ describe('a list as it is in real life', () => {
     expect(await show('Ayşe Yılmaz <ayse@example.at> 30h\nPaul Klein (paul@example.at)')).toEqual(both);
     expect(await show('Ayşe Yılmaz, ayse@example.at, 30 Std\nPaul Klein, paul@example.at')).toEqual(both);
     expect(await show('Ayşe Yılmaz 30 Std ayse@example.at\nPaul Klein - paul@example.at')).toEqual(both);
+    expect(await show('Ayşe Yılmaz [ayse@example.at] 30 Std\nPaul Klein paul@example.at')).toEqual(both);
+    expect(await show('Yılmaz, Ayşe <ayse@example.at>, 30 Std\nKlein, Paul <paul@example.at>')).toEqual(both);
+    expect(await show('Vorname;Nachname\nAyşe;Yılmaz ayse@example.at\nPaul;Klein paul@example.at')).toEqual(['Ayşe Yılmaz|ayse@example.at|40', 'Paul Klein|paul@example.at|40']);
+  });
+
+  it('reads hours with a comma and surnames in front, also in a list with commas', async () => {
+    const show = async (text: string) => (await preview(await read(text))).map((r: { name: string; weeklyMinutes: number }) => `${r.name}|${r.weeklyMinutes / 60}`);
+    const both = ['Anna Huber|38.5', 'Paul Klein|20'];
+    expect(await show('Anna Huber, anna@example.at, 38,5 Std\nPaul Klein, paul@example.at, 20 Std')).toEqual(both);
+    // a bare number could be anything: the column is chosen by hand, but it is one
+    expect((await read('Anna Huber, anna@example.at, 38,5\nPaul Klein, paul@example.at, 20')).table.rows).toEqual([['Anna Huber', 'anna@example.at', '38.5'], ['Paul Klein', 'paul@example.at', '20']]);
+    expect(await show('Anna Huber, 38,5h\nPaul Klein, 20h')).toEqual(both);
+    expect(await show('Huber, Anna, 38,5 Std\nKlein, Paul, 20 Std')).toEqual(both);
+    expect(await show('Huber, Anna\nvan der Berg, Jan\nKlein, Paul')).toEqual(['Anna Huber|40', 'Jan van der Berg|40', 'Paul Klein|40']);
+    expect(await show('Anna Huber, Verkauf\nPaul Klein, Backstube')).toEqual(['Anna Huber|40', 'Paul Klein|40']);
+    expect(await show('Nachname,Vorname,Stunden\nHuber,Anna,20\nKlein,Paul,30')).toEqual(['Anna Huber|20', 'Paul Klein|30']);
   });
 
   it('the time account can begin on the first of the month', async () => {

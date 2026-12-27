@@ -14,13 +14,14 @@ import { userEmployment } from '@/lib/org';
 import { fmtDateTime, fmtH, ROLE_LABELS } from '@/lib/format';
 import { youthRegister } from '@/lib/youth-register';
 import { InviteButton } from './InviteButton';
+import { JoinLink } from './JoinLink';
 import { Badge, Card, PageHeader } from '@/components/ui';
 import { EnterLink } from '@/components/after-trial';
 import { trialOf } from '@/lib/trial';
 
 export const dynamic = 'force-dynamic';
 
-export default async function EmployeesPage({ searchParams }: { searchParams: { q?: string; abt?: string } }) {
+export default async function EmployeesPage({ searchParams }: { searchParams: { q?: string; abt?: string; links?: string } }) {
   const s = await requireSession('admin');
   const { rules } = sessionContext(s);
   const today = toISODate(new Date(), s.org.time_zone);
@@ -38,6 +39,9 @@ export default async function EmployeesPage({ searchParams }: { searchParams: { 
   const incomplete = young.filter((e) => e.missing.length).length;
   const over = !!trialOf(s.org)?.over; // only to be read
   const untold = users.filter((u) => u.active && u.email && !u.invited_at && !u.last_login_at).length;
+  const { rows: links } = await db.query<{ user_id: string; created_at: string }>(`select user_id, created_at from zt_join_links where org_id = $1 and expires_at > now()`, [s.org.id]);
+  const linkOf = (id: string) => links.find((l) => l.user_id === id)?.created_at;
+  const without = users.filter((u) => u.active && !u.email && u.role === 'employee');
   const noVacation = (await missingDetails(db, s)).filter((p) => p.vacation).length;
   // their target time comes from the roster, and without any roster every hour looks like overtime
   const byRoster = users.filter((u) => u.active && userEmployment(u).targetMode === 'plan').length;
@@ -59,6 +63,24 @@ export default async function EmployeesPage({ searchParams }: { searchParams: { 
             <span>{untold === 1 ? '1 Person hat' : `${untold} Personen haben`} noch keine Einladung bekommen.</span>
             <InviteButton waiting={untold} label="Alle einladen" className="btn-primary btn-sm" />
           </div>
+        </Card>
+      )}
+      {!over && without.length > 0 && (
+        <Card className="mb-4">
+          <details data-testid="join-links" className="text-sm" open={searchParams.links === '1'}>
+            <summary className="cursor-pointer">
+              {without.length === 1 ? '1 Person hat' : `${without.length} Personen haben`} keine E-Mail-Adresse. <span className="underline">Zugang per WhatsApp schicken</span>
+            </summary>
+            <p className="text-muted my-3">Jede Person bekommt einen eigenen Link und trägt dort selbst ihre E-Mail-Adresse ein. Danach stempelt sie am Handy. Wer nur am gemeinsamen Tablet stempelt, braucht das nicht.</p>
+            <ul className="divide-y divide-line">
+              {without.map((u) => (
+                <li key={u.id} className="py-3 grid gap-2 sm:grid-cols-[12rem_1fr]">
+                  <span className="font-medium [overflow-wrap:anywhere]">{u.name}</span>
+                  <JoinLink userId={u.id} name={u.name} phone={u.phone ?? null} sent={linkOf(u.id) ? fmtDateTime(linkOf(u.id)!, s.org.time_zone) : null} />
+                </li>
+              ))}
+            </ul>
+          </details>
         </Card>
       )}
       {!over && noVacation > 0 && (

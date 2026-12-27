@@ -301,14 +301,14 @@ function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: strin
     const [first, last] = [cell('firstName'), cell('lastName')];
     const written = cell('name') || last || first;
     // "Anna Huber anna@mail.at 20 Std" typed in one line on the phone
-    const inName = columns.email == null || !cell('email') ? /[<(]?(?:mailto:)?([^\s<>(),;]+@[^\s<>(),;]+\.\p{L}{2,})[>)]?/iu.exec(written) : null;
-    const single = inName ? written.replace(inName[0], ' ').replace(/\s+/g, ' ').replace(/[\s,;:–-]+$/, '').trim() : written;
+    const inName = columns.email == null || !cell('email') ? /[<([]?(?:mailto:)?([^\s<>()[\],;]+@[^\s<>()[\],;]+\.\p{L}{2,})[>)\]]?/iu.exec(written) : null;
+    const single = inName ? written.replace(inName[0], ' ').replace(/\s+/g, ' ').replace(/^[\s,;:–-]+|[\s,;:–-]+$/g, '') : written;
     // "Petra Meier 20 Std" in a single column
     const withHours = columns.weeklyHours == null ? /^(.*?\p{L}\.?)[ ,(:–-]+(\d{1,2}(?:[.,:]\d{1,2})? ?(?:h|std|stunden?)\b[^)]*)\)?$/iu.exec(single) : null;
     const whole = withHours ? withHours[1] : single;
     // "Huber, Anna", or "Huber Anna" below "Nachname Vorname"
     const swapped = (TITLES.test(whole) ? null : /^([^,]+), ?([^,]+)$/.exec(whole)) ?? (lastFirst ? /^(\S+) (\S+)$/.exec(whole) : null);
-    const full = first && last ? `${first} ${last}` : swapped ? `${swapped[2]} ${swapped[1]}` : first && !whole.toLowerCase().includes(first.toLowerCase()) ? `${first} ${whole}` : whole;
+    const full = first && last ? `${first} ${written === last ? single : last}` : swapped ? `${swapped[2]} ${swapped[1]}` : first && !whole.toLowerCase().includes(first.toLowerCase()) ? `${first} ${whole}` : whole;
     const name = full.trim();
     if (skip.has(i)) return { row: i + 1, state: 'skipped', name: filledCells(r).join(' '), email: '', personnelNo: null, weeklyMinutes: 0, usualHours: true, workDays: [], byRoster: false, startDate: null, vacationDays: 0, vacationLeft: null, openingBalanceMinutes: 0, department: null, phone: null, lang: null, birthDate: null };
     const email = (cell('email') || inName?.[1] || '').replace(/^mailto:/i, '').toLowerCase();

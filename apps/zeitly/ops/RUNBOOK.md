@@ -89,6 +89,7 @@ Drei Wege, alle führen zu `ops/deploy.sh` auf dem Server:
 
 ## 6. Sicherheit
 
+- Personen ohne E-Mail-Adresse bekommen vom Betrieb einen persönlichen Link (`/einladung#…`, 14 Tage, einmal benutzbar, nur als Prüfwert gespeichert) und bestätigen dort ihre eigene Adresse mit dem Einmalcode. Protokoll: `user.join_link`, `user.join`.
 - Login nur per E-Mail-Einmalcode (6 Stellen, 10 min, max. 5 Versuche je Anschluss und Code-Anforderung); Sitzungen 30 Tage, httpOnly/SameSite=Lax/Secure. Ohne `RESEND_API_KEY` antwortet die Anmeldung mit 503; angezeigt wird ein Code nur im Demo-Modus (`ZEITLY_DEMO=1`).
 - Grenzen beim Login (`LIMITS` in `src/lib/auth.ts`, Zähler in `zt_rate_limits`). Unbekannte Adressen bekommen dieselben Antworten:
 

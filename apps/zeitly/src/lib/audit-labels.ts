@@ -35,6 +35,8 @@ export const ACTION_LABELS: Record<string, string> = {
   'user.phone': 'Telefonnummer geändert',
   'user.decline': 'Zugang zur Lohnverrechnung abgelehnt',
   'user.invite': 'Einladung gesendet',
+  'user.join_link': 'Link für den eigenen Zugang erstellt',
+  'user.join': 'Zugang mit eigener E-Mail-Adresse eingerichtet',
   'calendar.link': 'Kalender-Link erstellt',
   'calendar.unlink': 'Kalender-Link gesperrt',
   'pin.set': 'PIN fürs Tablet vergeben',

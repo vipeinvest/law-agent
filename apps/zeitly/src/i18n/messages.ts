@@ -30,6 +30,8 @@ export const MESSAGES: string[] = [
   'Der Code ist nicht korrekt.',
   'Kein aktives Konto für diese E-Mail-Adresse.',
   'Dieser Code wurde schon verwendet. Bitte neuen Code anfordern.',
+  'Dieser Link gilt nicht mehr. Bitte deinen Betrieb um einen neuen.',
+  'Mit dieser E-Mail-Adresse gibt es in dieser Firma schon einen Zugang. Bitte nimm eine andere, oder melde dich mit dieser an.',
   'Die Anmeldung ist abgelaufen. Bitte melde dich neu an.',
   'Firma nicht gefunden. Bitte die Seite neu laden oder dich neu anmelden.',
   // shared tablet

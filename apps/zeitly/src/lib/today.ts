@@ -6,9 +6,9 @@ import { todayState, type TodayState } from '@/domain/today';
 import type { EntryType } from '@/domain/types';
 import { ABSENCE_LABELS, absenceLabel, fmtDateTime, fmtTime, placeLabel } from './format';
 import { isForgotten } from './open-points';
-import type { OrgRow } from './org';
+import type { OrgRow, UserRow } from './org';
 import type { EvaluatedPeriod } from './period';
-import { recordsTime, type AbsenceRow } from './repo';
+import { recordsTime, usesClock, type AbsenceRow } from './repo';
 import { listPublishedShifts } from './repo-v2';
 
 export interface ClockNow {
@@ -43,6 +43,8 @@ export async function todayBoard(db: DbClient, org: OrgRow, employees: Array<Pic
   const { rows: stamped } = await db.query<{ user_id: string }>(`select distinct user_id from zt_time_entries where org_id = $1 and source = 'timer' and deleted_at is null and date between $2 and $3`, [org.id, addDays(today, -21), today]);
   // whoever has done neither yet is new and expected at the clock; a day or two put in by somebody else says nothing
   const { rows: byHand } = await db.query<{ user_id: string }>(`select user_id from zt_time_entries where org_id = $1 and source in ('manual','plan') and deleted_at is null and date between $2 and $3 group by user_id having count(distinct date) > 2`, [org.id, addDays(today, -92), today]);
+  const { rows: pins } = await db.query<{ user_id: string }>(`select user_id from zt_pins where org_id = $1`, [org.id]);
+  const accountStart = (u: UserRow) => (u.employment as { trackingStart?: string } | null)?.trackingStart ?? '';
   const rows = people.map(({ user, summary }) => {
     const clock = clocks.find((c) => c.user_id === user.id);
     const own = entries.filter((e) => e.user_id === user.id);
@@ -51,7 +53,7 @@ export async function todayBoard(db: DbClient, org: OrgRow, employees: Array<Pic
     const { state, shift } = todayState({
       now: toLocalTime(at, tz),
       day,
-      usesClock: !(user.employment as { autoAdoptPlan?: boolean } | null)?.autoAdoptPlan && (stamped.some((x) => x.user_id === user.id) || !byHand.some((x) => x.user_id === user.id)),
+      usesClock: usesClock(user, org) && (accountStart(user) <= today) && (stamped.some((x) => x.user_id === user.id) || !!user.invited_at || !!user.last_login_at || pins.some((x) => x.user_id === user.id)) && !(user.employment as { autoAdoptPlan?: boolean } | null)?.autoAdoptPlan && (stamped.some((x) => x.user_id === user.id) || !byHand.some((x) => x.user_id === user.id)),
       shifts: shifts.filter((x) => x.user_id === user.id).map((x) => ({ start: x.start_time, end: x.end_time })),
       clock: clock ? { startedAt: clock.started_at, onBreak: !!clock.break_started_at } : null,
       entries: own.map((e) => ({ end: e.end_at && (toISODate(e.end_at, tz) > today ? '24:00' : toLocalTime(e.end_at, tz)) })),

@@ -24,13 +24,13 @@ export async function StartSteps({ db, org }: { db: DbClient; org: OrgRow }) {
     `select exists (select 1 from zt_users where org_id = $1 and deleted_at is null and role not in ('owner','payroll')) as people,
             exists (select 1 from zt_users where org_id = $1 and deleted_at is null and role not in ('owner','payroll') and email is not null) as reachable,
             exists (select 1 from zt_users where org_id = $1 and deleted_at is null and role not in ('owner','payroll') and coalesce(invited_at, last_login_at) is not null) as invited,
-            exists (select 1 from zt_users u where org_id = $1 and deleted_at is null and active and email is null and not exists (select 1 from zt_pins p where p.user_id = u.id)) as pinless,
+            exists (select 1 from zt_users u where org_id = $1 and deleted_at is null and active and email is null and not exists (select 1 from zt_pins p where p.user_id = u.id) and not exists (select 1 from zt_join_links l where l.user_id = u.id)) as pinless,
             exists (select 1 from zt_shifts where org_id = $1 and status = 'published') as planned,
             exists (select 1 from zt_time_entries where org_id = $1 and deleted_at is null) or exists (select 1 from zt_timers where org_id = $1) as booked`,
     [org.id],
   );
   const { people, reachable, invited, pinless, planned, booked } = rows[0];
-  const tablet: Step = { done: people && !pinless, title: 'PINs fürs Tablet vergeben', text: 'Wer keine E-Mail-Adresse hat, stempelt an einem gemeinsamen Tablet.', href: '/admin/stempeluhr' };
+  const tablet: Step = { done: people && !pinless, title: reachable ? 'Zugang ohne E-Mail-Adresse' : 'Team einladen', text: 'Schick jeder Person einen Link per WhatsApp, oder vergib unter „Stempeluhr“ PINs für ein gemeinsames Tablet.', href: '/admin/mitarbeiter' };
   // what shows the use of it comes first; the entries for the end of the month have time
   const steps: Step[] = [
     { done: people, title: 'Mitarbeiter anlegen', text: 'Namen untereinander schreiben oder die Liste aus Excel einfügen.', href: '/admin/mitarbeiter/import' },
