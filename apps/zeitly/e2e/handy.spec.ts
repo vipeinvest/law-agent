@@ -4055,6 +4055,48 @@ test('payroll asks about a month, and an admin answers on the phone', async ({ p
   await expect(mine.getByRole('button', { name: 'Zurücknehmen' })).toHaveCount(0);
 });
 
+test('payroll looks a day up and asks about it', async ({ page, browser }) => {
+  const name = `Moni Monat ${Date.now() % 1e6}`;
+  const person = await createPerson(browser, name, { trackingStart: '2026-01-01' });
+  const ctx = await ownerContext(browser);
+  expect((await ctx.request.post('/api/entries', { data: { userId: person.id, date: '2026-03-12', start: '07:00', end: '16:00', breakMinutes: 30, type: 'work', location: 'office', note: 'Nur für das Team' } })).ok()).toBe(true);
+  const email = `handy.kanzlei2.${process.pid}.${Date.now()}@steinerfood.com`;
+  expect((await ctx.request.post('/api/admin/users', { data: { email, name: 'Kanzlei Nachschlag', role: 'payroll', personnelNo: null, managerId: null, sendInvite: false, sendOnboarding: false, employment: EMPLOYMENT } })).status()).toBe(201);
+  await login(page, email);
+  await page.goto('/admin/export?m=2026-03');
+  await page.locator('#summen').getByRole('link', { name }).click();
+  await page.waitForURL(`**/admin/export/monat/${person.id}?m=2026-03`);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(name);
+  const day = page.getByTestId('month-days').locator('tr').filter({ hasText: '12.3.' });
+  await expect(day).toContainText('07:00–16:00');
+  await expect(day).toContainText('30 min');
+  await expect(day).toContainText('8:30 h');
+  await expect(page.getByRole('main')).not.toContainText('Nur für das Team');
+  await page.waitForLoadState('networkidle');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(await page.evaluate(() => innerWidth));
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/monat-kanzlei.png`, fullPage: true });
+  await day.getByRole('button', { name: 'Rückfrage zu Do, 12.3.' }).click();
+  const box = page.getByLabel(`Rückfrage zu ${name}`);
+  await expect(box).toBeFocused();
+  await expect(box).toHaveValue('Do, 12.3.: ');
+  await box.press('End');
+  await box.pressSequentially('War das ein Außendienst?');
+  await page.getByRole('button', { name: 'Rückfrage senden' }).click();
+  await expect(page.locator('#rueckfragen').getByRole('status')).toHaveText('Rückfrage gesendet.');
+  await expect(page.getByTestId('payroll-questions')).toContainText('Do, 12.3.: War das ein Außendienst?');
+  await expect(box).toHaveValue('');
+
+  // the admin comes from the question to the month where times are changed
+  const admin = await ctx.newPage();
+  await admin.goto('/admin/export?m=2026-03');
+  await admin.getByTestId('payroll-questions').getByRole('link', { name }).click();
+  await admin.waitForURL(`**/admin/mitarbeiter/${person.id}?m=2026-03`);
+  await admin.goto(`/admin/export/monat/${person.id}?m=2026-03`);
+  await admin.waitForURL(`**/admin/mitarbeiter/${person.id}?m=2026-03`);
+  await ctx.close();
+  expect((await page.goto(`/admin/export/monat/00000000-0000-4000-8000-000000000000?m=2026-03`))!.status()).toBe(404);
+});
+
 test('on-call weeks go round, a day changes hands, and what is over is taken over with one tap', async ({ page, browser }) => {
   const stamp = Date.now() % 1e6;
   const three = await createPerson(browser, `Ohne App ${stamp}`, { trackingStart: '2026-01-01' });

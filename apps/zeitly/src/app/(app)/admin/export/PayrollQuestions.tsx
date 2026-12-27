@@ -1,9 +1,11 @@
 'use client';
 import { useRef, useState, type FormEvent } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Card, Field, Spinner } from '@/components/ui';
 import { fmtDate, fmtMonth } from '@/lib/format';
 import { newId } from '@/lib/offline-queue';
+import { monthHref } from '@/lib/month-days';
 import type { PayrollQuestion } from '@/lib/payroll-questions';
 import { useAfterTrial } from '@/components/after-trial';
 
@@ -14,6 +16,8 @@ interface Props {
   people: Array<{ id: string; name: string }>;
   /** Payroll asks, admins answer. */
   asks: boolean;
+  /** On the page of one person: every question is about them, and one can be begun with a day. */
+  about?: { id: string; name: string; begin: { text: string; n: number } };
 }
 
 async function call(method: 'POST' | 'PATCH' | 'DELETE', body: object): Promise<{ error?: string; stale?: boolean }> {
@@ -23,7 +27,7 @@ async function call(method: 'POST' | 'PATCH' | 'DELETE', body: object): Promise<
 const signed = (name: string | null, at: string) => [name, fmtDate(at)].filter(Boolean).join(', ');
 
 /** What payroll wants to know about the month, next to the figures it is about. */
-export function PayrollQuestions({ year, month, questions, people, asks }: Props) {
+export function PayrollQuestions({ year, month, questions, people, asks, about }: Props) {
   const router = useRouter();
   const over = useAfterTrial();
   const [busy, setBusy] = useState<string | null>(null);
@@ -47,7 +51,16 @@ export function PayrollQuestions({ year, month, questions, people, asks }: Props
         <ul className="divide-y divide-line mt-2" data-testid="payroll-questions">
           {questions.map((q) => (
             <li key={q.id} className="py-3 text-sm [overflow-wrap:anywhere]">
-              <div className="font-medium">{[q.name ?? 'Allgemein', (q.year !== year || q.month !== month) && fmtMonth(q.year, q.month)].filter(Boolean).join(', ')}</div>
+              <div className="font-medium">
+                {q.userId && !about ? (
+                  <Link className="underline" href={monthHref(q.userId, q.year, q.month, asks)}>
+                    {q.name}
+                  </Link>
+                ) : (
+                  (q.name ?? 'Allgemein')
+                )}
+                {(q.year !== year || q.month !== month) && `, ${fmtMonth(q.year, q.month)}`}
+              </div>
               <p className="whitespace-pre-wrap mt-0.5">{q.question}</p>
               <p className="text-xs text-muted">{signed(q.askedBy, q.askedAt)}</p>
               {q.answer !== null ? (
@@ -76,7 +89,7 @@ export function PayrollQuestions({ year, month, questions, people, asks }: Props
           {message.text}
         </p>
       )}
-      {asks && !over && <Ask key={`${year}-${month}`} {...{ year, month, people, busy }} send={(body) => run('ask', 'POST', body, 'Rückfrage gesendet.')} />}
+      {asks && !over && <Ask key={`${year}-${month}-${about?.begin.n ?? 0}`} {...{ year, month, people, busy, about }} send={(body) => run('ask', 'POST', body, 'Rückfrage gesendet.')} />}
     </Card>
   );
 }
@@ -102,8 +115,8 @@ function Answer({ q, busy, send }: { q: PayrollQuestion; busy: string | null; se
   );
 }
 
-function Ask({ year, month, people, busy, send }: Pick<Props, 'year' | 'month' | 'people'> & { busy: string | null; send: (body: object) => Promise<boolean> }) {
-  const [v, set] = useState({ who: '', question: '' });
+function Ask({ year, month, people, busy, about, send }: Pick<Props, 'year' | 'month' | 'people' | 'about'> & { busy: string | null; send: (body: object) => Promise<boolean> }) {
+  const [v, set] = useState({ who: about?.id ?? '', question: about?.begin.text ?? '' });
   const request = useRef(newId());
   const setV = (next: typeof v) => {
     request.current = newId();
@@ -111,22 +124,24 @@ function Ask({ year, month, people, busy, send }: Pick<Props, 'year' | 'month' |
   };
   async function save(e: FormEvent) {
     e.preventDefault();
-    if (await send({ year, month, userId: v.who || null, question: v.question.trim(), request: request.current })) setV({ who: '', question: '' });
+    if (await send({ year, month, userId: v.who || null, question: v.question.trim(), request: request.current })) setV({ who: about?.id ?? '', question: '' });
   }
   return (
     <form onSubmit={save} className="mt-3 space-y-3">
-      <Field label={`Zu wem im ${fmtMonth(year, month)}`} htmlFor="pq-who">
-        <select id="pq-who" className="input" value={v.who} onChange={(e) => setV({ ...v, who: e.target.value })}>
-          <option value="">Allgemein, zu keiner bestimmten Person</option>
-          {people.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.name}
-            </option>
-          ))}
-        </select>
-      </Field>
-      <Field label="Rückfrage" htmlFor="pq-text" hint={PRIVATE}>
-        <textarea id="pq-text" className="input min-h-20" value={v.question} onChange={(e) => setV({ ...v, question: e.target.value })} maxLength={1000} />
+      {!about && (
+        <Field label={`Zu wem im ${fmtMonth(year, month)}`} htmlFor="pq-who">
+          <select id="pq-who" className="input" value={v.who} onChange={(e) => setV({ ...v, who: e.target.value })}>
+            <option value="">Allgemein, zu keiner bestimmten Person</option>
+            {people.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+        </Field>
+      )}
+      <Field label={about ? `Rückfrage zu ${about.name}` : 'Rückfrage'} htmlFor="pq-text" hint={PRIVATE}>
+        <textarea id="pq-text" autoFocus={!!about?.begin.n} className="input min-h-20" value={v.question} onChange={(e) => setV({ ...v, question: e.target.value })} maxLength={1000} />
       </Field>
       <button className="btn-primary" disabled={!!busy || !v.question.trim()}>
         {busy === 'ask' ? <Spinner /> : 'Rückfrage senden'}

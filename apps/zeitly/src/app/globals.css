@@ -85,6 +85,9 @@ body {
   .table th {
     @apply text-left text-xs uppercase tracking-wide text-muted font-semibold py-2 px-2 border-b border-line;
   }
+  .table th.text-right {
+    text-align: right;
+  }
   .table td {
     @apply py-2 px-2 border-b border-line align-top;
   }

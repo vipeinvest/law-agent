@@ -32,6 +32,7 @@ import { reducedSickPay, SICK_PAY_NOTE } from '@/lib/sick-pay';
 import { subsidyList, toClaim } from '@/lib/sick-subsidy';
 import { fmtDate, fmtH, fmtMonth, fmtNumber, fmtRange, PERIOD_LABELS } from '@/lib/format';
 import { Badge, Card, PageHeader } from '@/components/ui';
+import { monthHref } from '@/lib/month-days';
 import { ExportPanel } from './ExportPanel';
 import { OpenTrips } from './OpenTrips';
 import { OpenJourneys } from './OpenJourneys';
@@ -259,7 +260,7 @@ export default async function ExportPage({ searchParams }: { searchParams: { m?:
           )}
         </p>
       )}
-      <Card title="Vorschau Summen" className="mt-4" padded={false}>
+      <Card id="summen" title="Vorschau Summen" className="mt-4 scroll-mt-20" padded={false}>
         <div className="overflow-x-auto p-2">
           <table className="table table-stack sm:min-w-[640px]">
             <thead>
@@ -283,7 +284,11 @@ export default async function ExportPage({ searchParams }: { searchParams: { m?:
                 const st = e.period?.status ?? 'open';
                 return (
                   <tr key={e.user.id}>
-                    <td className="font-medium">{e.user.name}</td>
+                    <td className="font-medium">
+                      <Link className="underline" href={monthHref(e.user.id, year, month, asks)}>
+                        {e.user.name}
+                      </Link>
+                    </td>
                     <td data-label="Soll" className="text-right tabular-nums">{fmtH(x.targetMinutes)}</td>
                     <td data-label="Ist" className="text-right tabular-nums">{fmtH(x.workedMinutes)}</td>
                     <td data-label="Normal" className="text-right tabular-nums">{fmtH(normalMinutes(x))}</td>
