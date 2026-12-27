@@ -468,7 +468,63 @@ Fred Vorher\t${at(30)}\t\t${at(10)}`;
     { name: 'Cora Vier', kind: 'probation', due: day(10), lead: 5 },
   ]);
   // a column that says only yes or no, or when something began, is left out and named as such
-  expect((await read(`Name\tBefristet\nAnna Neu\tja\nBert Lang\tja`)).columns.fixedTerm).toBeUndefined();
-  expect((await read(`Name\tBefristet seit\nAnna Neu\t1.3.2026`)).columns.fixedTerm).toBeUndefined();
+  expect((await read('Name\tBefristet\nAnna Neu\tja\nBert Lang\tnein')).columns.fixedTerm).toBeUndefined();
+  expect((await read('Name\tBefristet seit\nAnna Neu\t1.3.2026')).columns.fixedTerm).toBeUndefined();
+  expect((await read(`Name\tBefristet\tBefristung von\tBefristung bis\nAnna Neu\tja\t${at(5)}\t${at(90)}\nBert Lang\tnein\t\t`)).columns.fixedTerm).toBe(3);
+  expect((await read(`Name\tKündigungsfrist in der Probezeit\tProbezeitgespräch\nAnna Neu\t14 Tage\t${at(9)}`)).columns.probation).toBeUndefined();
   expect((await read(`Liste Küche\n\nMitarbeiter\tProbezeit bis\tVertragsende\nAnna Neu\t1 Monat\t${at(90)}`)).columns).toMatchObject({ name: 0, probation: 1, fixedTerm: 2 });
+});
+
+it('reads the last day of a span, and says what is missing', async () => {
+  const day = (n: number) => toISODate(new Date(Date.now() + n * 86_400_000), 'Europe/Vienna');
+  const at = (n: number) => day(n).split('-').reverse().join('.');
+  const { rows } = await (async () => {
+    const { table, columns } = await read(`Name\tEintritt\tProbezeit\tBefristung
+A Eins\t${at(-3)}\t${at(-3)}-${at(24)}\t${at(-3)} bis ${at(200)}
+B Zwei\t\t1 Monat\t${at(10)}, verlängert bis ${at(300)}
+C Drei\t1.9.2020\t30.8.2020\t31.8.2020
+D Vier\t\t\tab ${at(10)}
+E Fünf\t\t\t31.3.99
+F Sechs\t\t\t${at(10)} + 6 Monate`);
+    return post({ table, columns });
+  })();
+  expect(rows.map((r: { state: string; probation: string | null; fixedTerm: string | null; datesLeftOut?: string[] }) => [r.state, r.probation, r.fixedTerm, r.datesLeftOut?.join()])).toEqual([
+    ['new', day(24), day(200), undefined],
+    ['new', null, day(300), 'Probezeit „1 Monat“ ohne Eintritt nicht berechenbar, wird nicht übernommen'],
+    ['new', null, null, 'Befristung war am 31.8.2020 zu Ende, wird nicht übernommen'],
+    ['new', null, null, `Befristung „ab ${at(10)}“ nicht lesbar, wird nicht übernommen`],
+    ['new', null, null, 'Befristung „31.3.99“ nicht lesbar, wird nicht übernommen'],
+    ['new', null, null, `Befristung „${at(10)} + 6 Monate“ nicht lesbar, wird nicht übernommen`],
+  ]);
+});
+
+it('keeps the first person of a list without headings, whatever is said about their contract', async () => {
+  const next = `31.8.${new Date().getUTCFullYear() + 1}`;
+  for (const [list, names] of [
+    [`Anna Huber, 20 Std, befristet bis ${next}\nPaul Klein, 30 Std`, 'Anna Huber,Paul Klein'],
+    ['Anna Huber\tKüche\tbefristet\nPaul Klein\tService\tunbefristet', 'Anna Huber,Paul Klein'],
+    [`Anna Huber, 20 Std, Probezeit bis ${next}\nPaul Klein, 30 Std`, 'Anna Huber,Paul Klein'],
+    ['Huber, Anna, befristet\nKlein, Paul, unbefristet', 'Anna Huber,Paul Klein'],
+    ['Anna Huber\tbefristeter Vertrag\nPaul Klein\tunbefristet', 'Anna Huber,Paul Klein'],
+    [`Anna Huber\tVertragsende ${next}\nPaul Klein\t`, 'Anna Huber,Paul Klein'],
+    ['Anna Huber\t0664 1234567\tbefristet\nPaul Klein\t0664 7654321\t', 'Anna Huber,Paul Klein'],
+    ['Name\tVertrag\tAnmerkung\nPaul Klein\tunbefristet\t\nAnna Huber\tbefristet\tProbezeit', 'Paul Klein,Anna Huber'],
+    [`Team Küche\nAnna Huber\tbefristet bis Ende August\nPaul Klein\tbefristet bis ${next}`, 'Anna Huber,Paul Klein'],
+  ]) {
+    const { table, columns, skip } = await read(list);
+    const r = await post({ table, columns, skip });
+    expect(r.rows.filter((x: { state: string }) => x.state === 'new').map((x: { name: string }) => x.name).join(), list).toBe(names);
+  }
+  const typed = await read(`Anna Huber, 20 Std, befristet bis ${next}\nPaul Klein, 30 Std`);
+  expect(typed.columns.fixedTerm).toBe(2);
+});
+
+it('takes no column away from another field', async () => {
+  const fields = async (heads: string, cells: string) => (await read(`${heads}\n${cells}`)).columns;
+  expect(await fields('Befristete Mitarbeiter\tStunden', 'Anna Huber\t20')).toMatchObject({ name: 0, weeklyHours: 1 });
+  expect(await fields('Mitarbeiter in Probezeit\tEintritt', 'Anna Huber\t1.12.2026')).toMatchObject({ name: 0, startDate: 1 });
+  expect(await fields('Name\tEintritt (befristet)', 'Anna Huber\t1.12.2026')).toMatchObject({ name: 0, startDate: 1 });
+  expect(await fields('Name\tEintritt / Probezeit bis', 'Anna Huber\t1.12.2026')).toMatchObject({ name: 0, startDate: 1 });
+  expect(await fields('Name\tResturlaub bis Vertragsende', 'Anna Huber\t12')).toMatchObject({ name: 0, vacationLeft: 1 });
+  expect(await fields('Name\tUrlaubsanspruch bis Vertragsende', 'Anna Huber\t12')).toMatchObject({ name: 0, vacationDays: 1 });
 });

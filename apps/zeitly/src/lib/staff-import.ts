@@ -3,7 +3,7 @@ import { z } from 'zod';
 import type { DbClient } from '@/db/client';
 import { parseDays, parseHours } from '@/domain/hours';
 import { parseWorkDays } from '@/domain/work-days';
-import { toISODate } from '@/domain/time';
+import { addDays, toISODate } from '@/domain/time';
 import { usualDayHours, type DayHours } from '@/domain/day-hours';
 import { readPhone } from '@/domain/phone';
 import type { Lang } from '@/i18n/core';
@@ -117,8 +117,6 @@ const NEEDLES: Array<[StaffField, (h: string) => boolean]> = (
     // full-time by the collective agreement, unless something says what is agreed
     ['weeklyHours', (h) => /stunden|\bstd\b/.test(h) && !otherHours(h)],
     ['workDays', /^(?!.*(urlaub|frei)).*(arbeitstage|wochentage|einsatztage|diensttage|^tage$)/],
-    ['probation', /^(?!.*(beginn|start|seit|gehalt|lohn)).*(probezeit|probemonat)/],
-    ['fixedTerm', /^(?!.*(beginn|start|seit|grund|unbefrist)).*(befrist|vertragsende|ende.*(dienst|arbeits)?(vertrag|verhältnis))/],
     ['startDate', /eintritt/],
     ['startDate', /^(?!.*(karenz|lehr|saldo|probe|urlaub)).*(beginn|start|seit)/],
     // what is left of last year only, or money, is neither the balance nor the yearly days
@@ -132,10 +130,10 @@ const NEEDLES: Array<[StaffField, (h: string) => boolean]> = (
 const HOURS = /\d ?(h|std|stunden?)\b/i;
 const filledCells = (row: string[]) => row.map((c) => c.trim()).filter(Boolean);
 /** Words of headings. A job ("Mitarbeiter Service", "Personalchef") or a name has others as well. */
-const WORDS = /(name|namens?|nummer|sprache|telefon|handy|mobil|stunden|tage|urlaub|adresse|datum|ausmaß|anspruch|saldo|konto|arbeitszeit|probezeit|befristung|vertragsende)$|^(mitarbeiter|dienstnehmer|arbeitnehmer|beschäftigte|person)(in|innen|nen|n|r|en|s)?$|^(personal|pers|nr|no|pnr|e|e?mail|std|wo?std|wochenstd|h|wo|woche|eintritt|eintritts|beginn|dienstbeginn|start|seit|jahr|übertrag|stand|rest|offen|soll|und|u|pro|je|p|lt|laut|vertrag|in|am|ab|bis|zum|ende|befristet|inkl|ohne|der|des|vor|nach|first|last|nur|dienstlich|privat|vollständige[rn]?|wöchentliche?|vereinbarte?|ma|kv|tatsächliche?|normal|aktuelle?)$|^(personal|pers|mitarbeiter|dienstnehmer)nr$/;
+const WORDS = /(name|namens?|nummer|sprache|telefon|handy|mobil|stunden|tage|urlaub|adresse|datum|ausmaß|anspruch|saldo|konto|arbeitszeit)$|^(mitarbeiter|dienstnehmer|arbeitnehmer|beschäftigte|person)(in|innen|nen|n|r|en|s)?$|^(personal|pers|nr|no|pnr|e|e?mail|std|wo?std|wochenstd|h|wo|woche|eintritt|eintritts|beginn|dienstbeginn|start|seit|jahr|übertrag|stand|rest|offen|soll|und|u|pro|je|p|lt|laut|vertrag|in|am|ab|inkl|ohne|der|des|vor|nach|first|last|nur|dienstlich|privat|vollständige[rn]?|wöchentliche?|vereinbarte?|ma|kv|tatsächliche?|normal|aktuelle?)$|^(personal|pers|mitarbeiter|dienstnehmer)nr$/;
 const SIDE = /^(abteilung|bereich|filiale|standort|team|gruppe|tätigkeit|funktion|position|beruf|anrede|titel|tel|handy|geb|lfd|status|firma|mobil)/;
 const wordsOf = (h: string) => h.toLowerCase().split(/[^\p{L}]+/u).filter(Boolean);
-const isHeading = (h: string) => !HOURS.test(h) && !/^(seit|ab|am) \d|^[^\d]*\b20\d\d$/i.test(h) && NEEDLES.some(([, fits]) => fits(h.toLowerCase())) && wordsOf(h).every((w) => WORDS.test(w));
+const isHeading = (h: string) => DATE_HEADING.test(h.trim()) || (!HOURS.test(h) && !/^(seit|ab|am) \d|^[^\d]*\b20\d\d$/i.test(h) && NEEDLES.some(([, fits]) => fits(h.toLowerCase())) && wordsOf(h).every((w) => WORDS.test(w)));
 
 /** A heading with words of its own ("Std (Winter)"); says less than a real one, so it only counts in the first line. */
 const mayBeHeading = (h: string) => !/\d/.test(h) && !/^(mitarbeiter|dienstnehmer|arbeitnehmer|beschäftigte|personal)/i.test(h) && NEEDLES.some(([, fits]) => fits(h.toLowerCase())) && wordsOf(h).some((w) => WORDS.test(w));
@@ -188,7 +186,7 @@ function isAside(row: string[], full: boolean): boolean {
   // a name next to it makes it a person: "Summe", "Eva"
   if (words.length && isTotal(words[0]) && (words.slice(1).every((w) => /\d/.test(w)) || /\d/.test(cells[cells.indexOf(words[0]) + 1] ?? ''))) return true;
   if (cells.length !== 1) return false;
-  return !words.length || (!HOURS.test(cells[0]) && /^[*•]|:|^stand\b|^seite \d|\d{1,2}\.\d{1,2}\.|\b20\d\d\b/i.test(cells[0])) || (full && (!/[ ,]/.test(cells[0]) || /\b(alle|ohne|bitte|nur|mit|und|für|ist|sind)\b/i.test(cells[0])));
+  return !words.length || (!HOURS.test(cells[0]) && /^[*•]|:|^stand\b|^seite \d|\d{1,2}\.\d{1,2}\.|\b20\d\d\b/i.test(cells[0])) || (full && (!/[ ,]/.test(cells[0]) || /^(team|abteilung|bereich|filiale|standort|gruppe)\b|\b(alle|ohne|bitte|nur|mit|und|für|ist|sind)\b/i.test(cells[0])));
 }
 
 export interface StaffTable {
@@ -253,8 +251,6 @@ export function guessColumns(t: { headers: string[]; rows: string[][]; skip?: nu
   if (out.workDays != null && !mostly(out.workDays, (c) => parseWorkDays(c) !== null)) drop('workDays');
   // a social security number next to it, or only the day and month: nothing to go by
   if (out.birthDate != null && !mostly(out.birthDate, (c) => birthDate(c) !== null)) drop('birthDate');
-  // only "ja" and "nein" below it: no day to go by
-  for (const f of ['probation', 'fixedTerm'] as const) if (out[f] != null && !mostly(out[f]!, (c) => contractDay(f, c, '2000-01-01') !== undefined)) drop(f);
   // when work starts in the morning, and a phone number below "Nr."
   if (out.startDate != null && mostly(out.startDate, (c) => /^\d{1,2}:\d{2}/.test(c))) drop('startDate');
   if (out.personnelNo != null && /tel|handy|mobil|^nr\.?$|^nummer$/.test(heads[out.personnelNo]) && mostly(out.personnelNo, (c) => /^(\+|0[1-9])[\d /()-]{6,}$/.test(c))) drop('personnelNo');
@@ -263,6 +259,10 @@ export function guessColumns(t: { headers: string[]; rows: string[][]; skip?: nu
   // "20 Std" are hours and "Mo-Fr" are days, unless the heading speaks of others
   take('weeklyHours', heads.findIndex((h, i) => !taken.has(i) && !otherHours(h) && rows.some((r) => HOURS.test(r[i] ?? '')) && mostly(i, (c) => weekHours(c) !== null)));
   take('workDays', heads.findIndex((h, i) => !taken.has(i) && /^spalte \d+$|tag|dienst|arbeit|wann|einsatz|woche|plan/.test(h) && !/frei|ruhe|putz|kürzel|geschlossen|urlaub|schul|liefer|notdienst|bereitschaft/.test(h) && mostly(i, (c) => parseWorkDays(c) !== null)));
+  // last of all, so that no other field loses its column; "ja" and "nein" are no day to go by
+  const today = new Date().toISOString().slice(0, 10);
+  for (const [field, fits, said] of DATE_COLUMNS)
+    take(field, heads.findIndex((h, i) => !taken.has(i) && ((named) => (named || /^spalte \d+$/.test(h)) && rows.some((r) => ((c) => (named || said.test(c)) && !!contractDay(field, c, today, today))(filled(r[i]))))(fits.test(h) && !OTHER_DATE.test(h))));
   return out;
 }
 
@@ -287,14 +287,35 @@ function hireDate(s: string): string | null {
   return parseHireDate(m ? `1.${month}.${m[3]}` : s);
 }
 
-/** The day itself, or how long after the first one; null when there is none, undefined when nobody can tell. */
-function contractDay(field: 'probation' | 'fixedTerm', text: string, start: string | null): string | null | undefined {
-  const s = text.toLowerCase().replace(/^(befristet|probezeit|probe)\b:? */, '').replace(/^bis( zum)? */, '');
-  if (!text || /^(nein|keine?|unbefristet|ohne|n|no|0|x?vorbei|erledigt|beendet|abgelaufen)$/.test(s)) return null;
-  const length = field === 'probation' ? PROBATIONS.find((p) => LENGTHS[p].test(s)) : undefined;
-  return (length ? start && probationEnd(start, length) : parseDate(s)) || undefined;
-}
+type DateField = 'probation' | 'fixedTerm';
+const DATE_COLUMNS: Array<[DateField, RegExp, RegExp]> = [
+  ['probation', /probezeit|probemonat/, /^(in )?(der )?probezeit/i],
+  ['fixedTerm', /befrist|vertrags-?(ende|ablauf)|\bvertrag (bis|ende)\b|\bende (des )?(dienst|arbeits)?vertrag/, /^befrist/i],
+];
+/** When it began, what somebody earns in it, or something else about it. */
+const OTHER_DATE = /beginn|start|seit|\b(von|ab|am)\b|grund|gehalt|lohn|gespräch|kündigung|beurteil|feedback|letzte|vorige|frühere/;
+/** Headings that nobody would write next to a person. "Befristet" and "Probezeit" alone are said about people as well. */
+const DATE_HEADING = /^(probezeit|befristet|befristung|vertrag) bis( zum)?$|^(ende (der |des )?|bis ende )(probezeit|befristung|(dienst|arbeits)?vertrag(e?s)?)$|^(probezeit|vertrags)-?ende$|^vertragsablauf$/i;
+const DAY = /\d{4}-\d{2}-\d{2}(?!\d)|(?<!\d)\d{1,2}([./])\d{1,2}\1(\d{4}|\d{2})(?!\d)/g;
 const LENGTHS: Record<Probation, RegExp> = { '14d': /^(14 ?(tage?|t\.?)|(2|zwei) ?(wochen|wo\.?))$/, '1m': /^(1|ein) ?(monat|mon\.?|m)$/, '3m': /^(3|drei) ?(monate|mon\.?|m)$/ };
+
+/** The day itself, or how long after the first one; null when there is none, undefined when nobody can tell. */
+function contractDay(field: DateField, text: string, start: string | null, today: string): string | null | undefined {
+  const s = text.toLowerCase().replace(/^(befristet|befristung|probezeit|probe|vertragsende)\b:? */, '');
+  if (!text || /^(nein|keine?|unbefristet|ohne|n|no|0|vorbei|erledigt|beendet|abgelaufen)$/.test(s)) return null;
+  const length = lengthOf(field, text);
+  if (length) return start ? probationEnd(start, length) : undefined;
+  // "1.2.2027 - 31.8.2027" ends with the second one; "ab 1.2.2027" or "1.2.2027 + 6 Monate" is no end
+  const last = [...s.matchAll(DAY)].pop();
+  if (!last || !/^$|(\bbis( zum)?|[-–—]|\bende:?) *$/.test(s.slice(0, last.index)) || /^ *([-–—+]|bis|für)/.test(s.slice(last.index + last[0].length))) return undefined;
+  const day = parseDate(last[0]);
+  // "31.3.99" is not in 2099
+  return day && day <= addDays(today, 3660) ? day : undefined;
+}
+const lengthOf = (field: DateField, text: string): Probation | undefined => {
+  const s = text.toLowerCase().replace(/^probezeit\b:? */, '');
+  return field === 'probation' ? PROBATIONS.find((p) => LENGTHS[p].test(s)) : undefined;
+};
 
 /** Excel takes away the zero or the plus in front. An unreadable number keeps nobody out. */
 function listPhone(text: string): Pick<StaffRow, 'phone' | 'phoneUnread'> {
@@ -406,10 +427,12 @@ function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: strin
     };
     for (const [f, label] of [['probation', 'Probezeit'], ['fixedTerm', 'Befristung']] as const) {
       const text = cell(f);
-      const day = contractDay(f, text, row.startDate);
-      if (day === undefined) (row.datesLeftOut ??= []).push(`${label} „${text}“ nicht lesbar, wird nicht übernommen`);
-      else if (day && row.startDate && day < row.startDate) wrong(f, `Ende der ${label} liegt vor dem Eintritt`);
-      else if (day && day >= today) row[f] = day;
+      const day = contractDay(f, text, row.startDate, today);
+      if (day === undefined) (row.datesLeftOut ??= []).push(`${label} „${text}“ ${lengthOf(f, text) ? 'ohne Eintritt nicht berechenbar' : 'nicht lesbar'}, wird nicht übernommen`);
+      else if (day && day >= today) {
+        if (row.startDate && day < row.startDate) wrong(f, `Ende der ${label} liegt vor dem Eintritt`);
+        else row[f] = day;
+      }
       // a trial period that is over is nothing to talk about
       else if (day && f === 'fixedTerm') (row.datesLeftOut ??= []).push(`Befristung war am ${fmtDate(day)} zu Ende, wird nicht übernommen`);
     }
