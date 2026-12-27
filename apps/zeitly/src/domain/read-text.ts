@@ -114,3 +114,14 @@ export function parseMinutes(s: string): number | null {
   if (Number.isNaN(n) || n < 0) return null;
   return n <= 24 ? Math.round(n * 60) : Math.round(n); // hours vs minutes heuristic
 }
+
+/** Excel writes CSV files as UTF-8, UTF-16 or, on German Windows, as Windows-1252. */
+export function decodeText(buf: ArrayBuffer): string {
+  const bytes = new Uint8Array(buf);
+  if (bytes[0] === 0xff && bytes[1] === 0xfe) return new TextDecoder('utf-16le').decode(bytes);
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    return new TextDecoder('windows-1252').decode(bytes);
+  }
+}

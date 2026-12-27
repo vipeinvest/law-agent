@@ -61,6 +61,32 @@
   height: 1.25rem;
   accent-color: var(--deep);
 }
+.files {
+  margin-top: 0.6rem;
+}
+.files label {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  margin-right: 0.5rem;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 0.3em;
+  cursor: pointer;
+}
+.files input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+  font-size: 0;
+  cursor: pointer;
+}
+.files label:focus-within {
+  outline: 3px solid var(--text);
+  outline-offset: 3px;
+}
 .buttons {
   display: flex;
   flex-wrap: wrap;

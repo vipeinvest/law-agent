@@ -38,7 +38,7 @@ const MAX_LINE = 2_000;
 const MONTH = /(?<!\p{L})(j[äa]nner|januar|feb(?:er|ruar)|märz|maerz|april|mai|juni|juli|august|september|oktober|november|dezember|(?:jän|jan|feb|mär|mrz|apr|jun|jul|aug|sept?|okt|nov|dez)(?=\.?\s*\d))(?!\p{L})/iu;
 const MONTH_YEAR = new RegExp(`${MONTH.source}\\.?\\s*(20\\d{2})`, 'iu');
 /** After the number of a day also short: "2. Nov". */
-const MONTH_WORD = /^(?:j[äa]n(?:ner|uar)?|feb(?:er|ruar)?|m[äa]e?rz?|mrz|apr(?:il)?|mai|juni?|juli?|aug(?:ust)?|sept?(?:ember)?|okt(?:ober)?|nov(?:ember)?|dez(?:ember)?)$/i;
+export const MONTH_WORD = /^(?:j[äa]n(?:ner|uar)?|feb(?:er|ruar)?|m[äa]e?rz?|mrz|apr(?:il)?|mai|juni?|juli?|aug(?:ust)?|sept?(?:ember)?|okt(?:ober)?|nov(?:ember)?|dez(?:ember)?)$/i;
 const MONTH_STARTS = ['j', 'f', 'm', 'ap', 'mai', 'jun', 'jul', 'au', 's', 'o', 'n', 'd'];
 const monthNo = (name: string) => ((n) => (/^j[aä]n/.test(n) ? 1 : /^m(ä|ae|a)?rz?$/.test(n) ? 3 : MONTH_STARTS.findIndex((x, i) => i !== 0 && i !== 2 && n.startsWith(x)) + 1))(name.toLowerCase());
 const WEEKDAY = /^(?:(?:mo|di|mi|do|fr|sa|so)(?:\.|(?=[\s,]|$))|(?:mon|diens|donners|frei|sams|sonn)tag|mittwoch|sonnabend)[\s,.]*/i;
@@ -320,6 +320,14 @@ function labelled(row: string[]): { name: string; given: string } {
     return /^(?:\p{L}|\d+$)/u.test(name) && (colon || !columnOf(name)) ? name : '';
   };
   return { name: value(WHO), given: value(/^vorname\s*:?\s*(?!\p{L}*name)/iu) };
+}
+
+/** The person a text names above its times, behind a label or as a title with a known first name. */
+export function titledName(text: string): string {
+  const rows = text.split('\n', 12).map((l) => l.split('\t'));
+  const label = rows.map(labelled).find((x) => x.name || x.given);
+  if (label) return label.given && !label.name.includes(' ') ? `${label.given} ${label.name}`.trim() : label.name;
+  return rows.length === 1 && isName(text) && isWho(text) ? text : '';
 }
 
 /** One table for several people side by side: whose column it is, by its heading or the row above. */

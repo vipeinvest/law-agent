@@ -112,7 +112,7 @@ export default function TemplatePage() {
           <div>
             <h2>Du hast schon eine Liste?</h2>
             <p>
-              Füge sie bei <Link href="/stundencheck">Stundenliste prüfen</Link> ein. Du siehst sofort, wo eine Pause fehlt oder ein Tag zu lang ist. Auch das geht ohne Anmeldung, und die Liste bleibt in deinem Browser.
+              Wähle die Datei bei <Link href="/stundencheck">Stundenliste prüfen</Link> aus. Du siehst sofort, wo eine Pause fehlt oder ein Tag zu lang ist. Auch das geht ohne Anmeldung, und die Liste bleibt in deinem Browser.
             </p>
           </div>
         </div>
@@ -121,7 +121,7 @@ export default function TemplatePage() {
       <section className={frame.closing}>
         <div className={frame.inner}>
           <h2>Bei mehreren Leuten geht es ohne Listen schneller</h2>
-          <p>Mit Fairhours stempelt dein Team am Handy, und die Lohnverrechnung bekommt am Monatsende eine fertige Datei. Ausgefüllte Monate aus dieser Vorlage fügst du einfach ein.</p>
+          <p>Mit Fairhours stempelt dein Team am Handy, und die Lohnverrechnung bekommt am Monatsende eine fertige Datei. Ausgefüllte Dateien aus dieser Vorlage übernimmst du beim Import.</p>
           <Link href="/registrieren" className={frame.cta}>
             {TRIAL.days} Tage kostenlos testen
           </Link>

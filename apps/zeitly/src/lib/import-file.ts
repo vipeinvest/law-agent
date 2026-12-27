@@ -1,7 +1,7 @@
 import ExcelJS from 'exceljs';
 import { ApiError } from './api';
 import { unpackedSize } from './zip-size';
-import { parseCsv } from '@/domain/read-text';
+import { decodeText, parseCsv } from '@/domain/read-text';
 
 export * from '@/domain/read-text';
 
@@ -51,17 +51,6 @@ function shown(cell: ExcelJS.Cell): string {
   if (cell.isMerged && cell.master.col !== cell.col) return '';
   const n = typeof cell.value === 'number' ? cell.value : cell.result;
   return typeof n === 'number' && cell.numFmt?.includes('%') ? `${Math.round(n * 10_000) / 100}%` : cellText(cell.value, { total: /\[h+\]/i.test(cell.numFmt ?? ''), from1904: !!cell.worksheet.workbook.properties.date1904 });
-}
-
-/** Excel writes CSV files as UTF-8, UTF-16 or, on German Windows, as Windows-1252. */
-export function decodeText(buf: ArrayBuffer): string {
-  const bytes = new Uint8Array(buf);
-  if (bytes[0] === 0xff && bytes[1] === 0xfe) return new TextDecoder('utf-16le').decode(bytes);
-  try {
-    return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
-  } catch {
-    return new TextDecoder('windows-1252').decode(bytes);
-  }
 }
 
 const isWide = (row: string[]) => row.filter((x) => x).length >= 2;

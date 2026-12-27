@@ -6,6 +6,7 @@ import type { ReadSheet } from '@/domain/read-timesheet';
 import { quoted, UNANSWERED, type ListAnswers } from '@/domain/person-keys';
 import type { CheckedDay, CheckedPerson, CheckFinding } from '@/domain/timesheet-check';
 import { fmtDate, fmtH } from '@/lib/format';
+import { readFiles } from '@/lib/read-files';
 import { remember } from '@/lib/tab-memory';
 import frame from '@/components/landing/landing.module.css';
 import styles from './check.module.css';
@@ -47,6 +48,8 @@ interface Result {
   people: CheckedPerson[];
 }
 
+const OFFLINE = 'Das hat nicht geklappt. Prüfe die Internetverbindung und versuche es noch einmal.';
+
 export function Checker({ trialDays }: { trialDays: number }) {
   const [text, setText] = useState('');
   const [weekend, setWeekend] = useState(false);
@@ -71,7 +74,7 @@ export function Checker({ trialDays }: { trialDays: number }) {
     await new Promise((done) => setTimeout(done, 20));
     setBusy(false);
     if (latest.current !== list) return;
-    if (!code) return setError('Das hat nicht geklappt. Prüfe die Internetverbindung und versuche es noch einmal.');
+    if (!code) return setError(OFFLINE);
     try {
       const read = code[0].readTimesheet(list, new Date().toLocaleDateString('sv-SE'), inMonth || null, said.people);
       setResult({ read, people: read.maybe.length || (read.mixed && !said.one) ? [] : code[1].checkTimesheet(read, onWeekends) });
@@ -85,6 +88,19 @@ export function Checker({ trialDays }: { trialDays: number }) {
     const said = { ...answers, ...more };
     setAnswers(said);
     void check(text, weekend, month, said);
+  }
+
+  /** The files stay in the browser: their text goes into the field, where one can see it. */
+  async function take(files: File[]) {
+    if (!files.length) return;
+    change('');
+    setBusy(true);
+    const got = await readFiles(files, new Date().toLocaleDateString('sv-SE'));
+    setBusy(false);
+    if (!got) return setError(OFFLINE);
+    change(got.text);
+    if (got.text) await check(got.text, weekend, '', UNANSWERED);
+    if (got.error) setError(got.error);
   }
 
   /** Another list: neither the result nor the month of the one before is about it. */
@@ -125,7 +141,7 @@ export function Checker({ trialDays }: { trialDays: number }) {
       <section className={styles.top}>
         <div className={frame.inner}>
           <h1>Hält deine Stundenliste dem Arbeitszeitgesetz stand?</h1>
-          <p className={styles.intro}>Füge eine Liste aus Excel ein. Du siehst sofort, wo eine Pause fehlt, die Ruhezeit zu kurz oder ein Tag zu lang ist.</p>
+          <p className={styles.intro}>Füge eine Liste aus Excel ein oder wähle die Datei. Du siehst sofort, wo eine Pause fehlt, die Ruhezeit zu kurz oder ein Tag zu lang ist.</p>
           <form
             className={styles.form}
             onSubmit={(e) => {
@@ -137,6 +153,13 @@ export function Checker({ trialDays }: { trialDays: number }) {
             <label htmlFor="list">Stundenliste</label>
             <p id="list-hint">In Excel die Zeilen samt Überschriften markieren, kopieren und hier einfügen. Nötig sind Datum, Beginn und Ende, am besten auch die Pause. Mehrere Personen gehen mit einer Spalte „Name“.</p>
             <textarea id="list" value={text} onChange={(e) => change(e.target.value)} rows={9} spellCheck={false} aria-describedby="list-hint" placeholder={'02.11.2026   07:00   16:00   30\n03.11.2026   07:00   15:30   30'} />
+            <p className={styles.files}>
+              <label>
+                Excel-Dateien auswählen
+                <input type="file" multiple accept=".xlsx,.xlsm,.csv" disabled={busy} onChange={(e) => (void take(Array.from(e.target.files ?? [])), (e.target.value = ''))} />
+              </label>{' '}
+              <span>Auch mehrere auf einmal, mit allen Blättern.</span>
+            </p>
             <label className={styles.tick}>
               <input type="checkbox" checked={weekend} onChange={(e) => (setWeekend(e.target.checked), result && void check(text, e.target.checked))} />
               Bei uns wird regelmäßig am Wochenende gearbeitet
@@ -162,7 +185,7 @@ export function Checker({ trialDays }: { trialDays: number }) {
                 {error}
               </p>
             )}
-            <p className={styles.private}>Geprüft wird in deinem Browser. Die Liste wird weder übertragen noch gespeichert.</p>
+            <p className={styles.private}>Geprüft wird in deinem Browser. Listen und Dateien werden weder übertragen noch gespeichert.</p>
           </form>
         </div>
       </section>

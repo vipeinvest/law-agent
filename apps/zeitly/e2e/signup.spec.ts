@@ -1,3 +1,4 @@
+import ExcelJS from 'exceljs';
 import { expect, test, type Page } from '@playwright/test';
 
 test('a company registers itself and sees its first steps', async ({ page }) => {
@@ -268,6 +269,41 @@ test('a visitor checks a timesheet, and nothing of it leaves the browser', async
   await ctx.close();
 });
 
+/** A timesheet as a file, with the days as Excel stores them. */
+async function timesheet(name: string, headings: string[], ...rows: Array<Array<string | number>>) {
+  const wb = new ExcelJS.Workbook();
+  wb.addWorksheet('Hinweise').addRow(['Bitte täglich ausfüllen']);
+  const ws = wb.addWorksheet('Tabelle1');
+  ws.addRow(headings);
+  for (const [day, from, to, ...more] of rows) {
+    const row = ws.addRow([day, Number(from) / 24, Number(to) / 24, ...more]);
+    row.getCell(1).numFmt = 'dd.mm.yyyy';
+    row.getCell(2).numFmt = row.getCell(3).numFmt = 'hh:mm';
+  }
+  return { name, mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: Buffer.from(await wb.xlsx.writeBuffer()) };
+}
+
+test('timesheets are chosen as files, one for each person', async ({ browser, baseURL }) => {
+  const H = ['Datum', 'Beginn', 'Ende', 'Pause'];
+  const lena = await timesheet('Stunden_Lena_Berger_2026.xlsx', H, [46328, 7, 16, 30], [46329, 7, 21, 60]); // 2 and 3 November
+  const paul = await timesheet('Paul Klein.xlsx', H, [46328, 8, 17, 30]);
+  const old = { name: 'alt.xls', mimeType: 'application/vnd.ms-excel', buffer: Buffer.from([0xd0, 0xcf, 0x11, 0xe0]) };
+  const ctx = await browser.newContext({ baseURL, viewport: { width: 360, height: 780 }, locale: 'de-AT' });
+  const page = await ctx.newPage();
+  await page.goto('/stundencheck');
+  await page.waitForLoadState('networkidle');
+  const sent: string[] = [];
+  page.on('request', (r) => r.method() !== 'GET' && sent.push(r.url()));
+  await page.getByLabel('Excel-Dateien auswählen').setInputFiles([lena, paul, old]);
+  await expect(page.getByTestId('read')).toHaveText('Gelesen: 3 Tage, 2.11.2026 bis 3.11.2026, 2 Personen');
+  await expect(page.getByText(/^Nicht gelesen: „alt.xls“, keine Excel- oder CSV-Datei/)).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'An 1 von 3 Arbeitstagen passt etwas nicht' })).toBeVisible();
+  await expect(page.locator('summary').filter({ hasText: 'Lena Berger' })).toContainText('2 Tage');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  expect(sent).toEqual([]);
+  await ctx.close();
+});
+
 test('the checked list comes along: people and times in the new company', async ({ browser, baseURL }) => {
   const stamp = Date.now();
   const ctx = await browser.newContext({ baseURL, viewport: { width: 390, height: 844 }, locale: 'de-AT' });
@@ -347,6 +383,20 @@ test('the checked list comes along: people and times in the new company', async 
   await expect(news.getByLabel('Wer ist „Huber“?')).toHaveValue('');
   await expect(news.getByLabel('Wer ist „Anna“?')).toHaveValue('');
   await expect(page.getByRole('button', { name: '3. Prüfen (Vorschau)' })).toBeDisabled();
+
+  // files, one for each person; a table with projects keeps them, its columns are assigned
+  const H = ['Datum', 'Beginn', 'Ende', 'Pause'];
+  const chosen = page.getByLabel('Dateien mit Zeiten');
+  await chosen.setInputFiles([await timesheet('Stunden_Anna_Huber_2026.xlsx', H, [46342, 7, 16, 30]), await timesheet('Lena Berger.xlsx', H, [46342, 8, 17, 30])]); // 16 November
+  await expect(page.getByText('2 Zeilen mit Zeiten, 16.11.2026 bis 16.11.2026')).toBeVisible();
+  await expect(news.getByLabel('Wer ist „Lena Berger“?')).toHaveValue('new');
+  await expect(news.getByLabel('Wer ist „Anna Huber“?')).toHaveCount(0);
+  await news.getByRole('button', { name: 'Person anlegen', exact: true }).click();
+  await page.getByRole('button', { name: '3. Prüfen (Vorschau)' }).click();
+  await expect(page.getByTestId('import-result')).toContainText('2 Zeilen importierbar');
+  await chosen.setInputFiles(await timesheet('projekte.xlsx', ['Datum', 'Beginn', 'Ende', 'Projekt'], [46343, 7, 16, 'P1']));
+  await expect(page.getByRole('heading', { name: '2. Spalten zuordnen' })).toBeVisible();
+  await expect(news).toHaveCount(0);
 
   // the list goes with the person who signs out
   await page.evaluate(() => sessionStorage.setItem('zt:step:list', JSON.stringify({ at: Date.now(), value: { text: 'x', month: '' } })));

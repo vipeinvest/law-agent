@@ -5,6 +5,7 @@ import { Field, Spinner } from '@/components/ui';
 import { PlaceSelect, usePlaces } from '@/components/places';
 import type { EntryLocation } from '@/domain/types';
 import type { UnreadLine } from '@/domain/read-timesheet';
+import { readFiles } from '@/lib/read-files';
 import { forget, recall } from '@/lib/tab-memory';
 import { listKey, quoted, UNANSWERED, whoIs, type ListAnswers } from '@/domain/person-keys';
 import { NewPeople, type Choice } from './NewPeople';
@@ -118,6 +119,24 @@ function ImportWizardOpen({ users, today, weekly }: { users: Person[]; today: st
     setMapping({ sheet: 'Liste', date: 1, start: 2, end: 3, breakMinutes: 4, duration: null, employee: read.shifts.some((s) => s.person) ? 0 : null, note: null, project: null, defaultUserId: null, defaultLocation: 'office' });
   }
 
+  /** Files with times are read like a pasted list. What has a column for projects, notes or only hours goes the other way. */
+  async function choose(files: File[]) {
+    if (!files.length) return;
+    setBusy(true);
+    setError(null);
+    setUnclear(null);
+    setText('');
+    setMonth('');
+    const got = await readFiles(files, today);
+    setBusy(false);
+    if (!got) return setError('Keine Verbindung. Bitte nochmals versuchen.');
+    if (files.length === 1 && (got.more || !got.text)) return upload(files[0]);
+    if (!got.text) return setError(got.error);
+    setText(got.text);
+    await readList(got.text, '');
+    if (got.error) setError(got.error);
+  }
+
   async function upload(file: File) {
     setBusy(true);
     setError(null);
@@ -203,9 +222,9 @@ function ImportWizardOpen({ users, today, weekly }: { users: Person[]; today: st
             )}
           </div>
         )}
-        <h3 className="font-semibold text-sm mt-5 mb-1">Oder eine Datei wählen</h3>
-        <p className="text-sm text-muted mb-3">Excel (.xlsx) oder CSV. Eine Zeile pro Tag oder pro Buchung. Datum wird in den Formaten 02.11.2026, 2026-11-02 und Excel-Datum erkannt; Zeiten als 08:30, Dauer als 7:30 oder 7,5.</p>
-        <input type="file" aria-label="Datei mit Zeiten" accept=".xlsx,.csv" className="input pt-2" onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} disabled={busy} />
+        <h3 className="font-semibold text-sm mt-5 mb-1">Oder Dateien wählen</h3>
+        <p className="text-sm text-muted mb-3">Excel (.xlsx) oder CSV, auch mehrere auf einmal, zum Beispiel eine pro Person. Alle Blätter werden gelesen. Steht der Name nicht in der Liste, zählt der Name der Datei.</p>
+        <input type="file" multiple aria-label="Dateien mit Zeiten" accept=".xlsx,.xlsm,.csv" className="input pt-2" onChange={(e) => (void choose(Array.from(e.target.files ?? [])), (e.target.value = ''))} disabled={busy} />
         {busy && !parsed && <Spinner className="mt-2" />}
         {error && (
           <p role="alert" className="text-sm text-red-700 mt-2">

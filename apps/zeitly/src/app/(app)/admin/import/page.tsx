@@ -20,7 +20,7 @@ export default async function ImportPage() {
   const today = toISODate(new Date(), s.org.time_zone);
   return (
     <div>
-      <PageHeader title="Excel-Import" subtitle="Bestehende Zeitaufzeichnungen übernehmen, eingefügt oder als Datei" />
+      <PageHeader title="Excel-Import" subtitle="Bestehende Zeitaufzeichnungen übernehmen, eingefügt oder als Dateien" />
       <PlacesProvider places={orgPlaces(s.org)}>
         <ImportWizard users={people} today={today} weekly={fmtH(sessionContext(s).rules.normalWeeklyMinutes)} />
       </PlacesProvider>
