@@ -31,7 +31,7 @@ export function AllDataPanel({ isOwner }: { isOwner: boolean }) {
     setMsg({ ok: true, text: 'Der Download hat begonnen. Den Fortschritt zeigt der Browser.' });
   }
   return (
-    <section className="card p-4 sm:p-5" id="alle-daten">
+    <section className="card p-4 sm:p-5 scroll-mt-20" id="alle-daten">
       <h2 className="font-semibold mb-1">Alle Daten herunterladen</h2>
       <p className="text-sm text-muted mb-3">
         Eine ZIP-Datei mit allem, was hier gespeichert ist: Tabellen für Excel, je Person ein Ordner mit Lohnzetteln und Unterlagen, und alle Datensätze als JSON. Zum Sichern oder für den Wechsel zu einem anderen Programm. Die Datei enthält Gesundheits-, Bank- und Lohndaten, bitte entsprechend aufbewahren.

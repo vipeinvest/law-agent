@@ -30,6 +30,7 @@ export default async function EmployeesPage({ searchParams }: { searchParams: { 
   const words = q.toLowerCase().split(/\s+/).filter(Boolean);
   const found = users.filter((u) => (!department || u.department_id === department) && words.every((w) => `${u.name} ${u.email ?? ''} ${u.personnel_no ?? ''}`.toLowerCase().includes(w)));
   const ob = await onboardingOverview(db, s.org.id);
+  const questionnaires = ob.some((o) => o.status || o.submitted_at); // a column only where the company uses them
   const register = await youthRegister(db, s.org);
   const young = register.filter((e) => !e.former);
   const incomplete = young.filter((e) => e.missing.length).length;
@@ -46,7 +47,7 @@ export default async function EmployeesPage({ searchParams }: { searchParams: { 
           <Link href="/admin/qualifikationen" className="btn-secondary btn-sm">Qualifikationen</Link>
           <Link href="/admin/mitarbeiter/arbeitszeit" className="btn-secondary btn-sm">Arbeitszeit ändern</Link>
           <Link href="/admin/mitarbeiter/import" className="btn-secondary btn-sm">Liste einfügen</Link>
-          <Link href="/admin/mitarbeiter/neu" className="btn-primary btn-sm">+ Einladen</Link>
+          <Link href="/admin/mitarbeiter/neu" className="btn-primary btn-sm">+ Person anlegen</Link>
         </div>
       } />
       {untold > 0 && (
@@ -114,7 +115,7 @@ export default async function EmployeesPage({ searchParams }: { searchParams: { 
                 <th scope="col">Rolle</th>
                 <th scope="col">Modell</th>
                 <th scope="col" className="text-right">Wo-Std</th>
-                <th scope="col">Onboarding</th>
+                {questionnaires && <th scope="col">Fragebogen</th>}
                 <th scope="col">Letzte Anmeldung</th>
                 <th scope="col">Status</th>
               </tr>
@@ -143,7 +144,7 @@ export default async function EmployeesPage({ searchParams }: { searchParams: { 
                       {isYouth(u.employment ?? {}, today) ? ' · unter 18' : ''}
                     </td>
                     <td data-label="Wochenstunden" className="text-right tabular-nums">{u.role === 'payroll' || e.recordsTime === false ? '–' : fmtH(e.weeklyMinutes)}</td>
-                    <td data-label="Onboarding" className="text-xs">{(() => {
+                    {questionnaires && <td data-label="Fragebogen" className="text-xs">{(() => {
                       const o = ob.find((x) => x.user_id === u.id);
                       if (u.role === 'payroll') return <span className="text-muted">–</span>;
                       const href = `/admin/mitarbeiter/${u.id}?tab=onboarding`;
@@ -152,7 +153,7 @@ export default async function EmployeesPage({ searchParams }: { searchParams: { 
                       if (kind === 'none') return <Link href={href} className="underline text-muted">{text}</Link>;
                       if (kind === 'submitted' || kind === 'changed') return <Link href={href}><Badge tone={tone}>{text} – prüfen</Badge></Link>;
                       return <Badge tone={tone}>{kind === 'opened' ? `offen (${o?.completeness ?? 0} %)` : text}</Badge>;
-                    })()}</td>
+                    })()}</td>}
                     <td data-label="Letzte Anmeldung" className="text-xs text-muted">{u.last_login_at ? fmtDateTime(u.last_login_at, s.org.time_zone) : u.invited_at ? <>eingeladen{u.active && u.email && <InviteButton userId={u.id} label="nochmals senden" className="block underline" />}</> : '–'}</td>
                     <td className="stack-top">{u.active ? <Badge tone="green">aktiv</Badge> : <Badge tone="gray">deaktiviert</Badge>}</td>
                   </tr>

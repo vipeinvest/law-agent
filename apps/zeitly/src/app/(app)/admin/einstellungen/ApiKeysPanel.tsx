@@ -62,7 +62,7 @@ export function ApiKeysPanel({ isOwner, apiBase, timeZone }: { isOwner: boolean;
   const active = keys?.filter((k) => !k.revoked_at) ?? [];
 
   return (
-    <section className="card p-4 sm:p-5" data-testid="apikeys-panel">
+    <section className="card p-4 sm:p-5 scroll-mt-20" id="api" data-testid="apikeys-panel">
       <h2 className="font-semibold mb-1 flex items-center gap-2">
         <KeyRound className="w-4 h-4" /> Schnittstelle Lohnverrechnung / Buchhaltung (API)
       </h2>

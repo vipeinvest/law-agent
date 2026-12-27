@@ -161,7 +161,7 @@ export function SettingsForm({ org, rules, theme, codes, defaultCodes, loginUrl 
     <div className="space-y-6">
       {msg && <p className={`text-sm sticky top-14 md:top-2 z-10 px-3 py-2 rounded-lg ${msg.ok ? 'bg-emerald-50 text-emerald-800' : 'bg-red-50 text-red-800'}`}>{msg.text}</p>}
 
-      <section className="card p-4 sm:p-5">
+      <section className="card p-4 sm:p-5 scroll-mt-20" id="betrieb">
         <h2 className="font-semibold mb-3">Betrieb</h2>
         <div className="grid sm:grid-cols-2 gap-3">
           <Field label="Anzeigename" htmlFor="o-name">
@@ -194,7 +194,7 @@ export function SettingsForm({ org, rules, theme, codes, defaultCodes, loginUrl 
         </button>
       </section>
 
-      <section className="card p-4 sm:p-5">
+      <section className="card p-4 sm:p-5 scroll-mt-20" id="regeln">
         <h2 className="font-semibold mb-1">Arbeitszeitregeln</h2>
         <p className="text-sm text-muted mb-3">Gesetzliche Grenzen (AZG/ARG) sind voreingestellt. Kollektivvertragliche Werte (z. B. 38,5 h) hier eintragen.</p>
         <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -314,7 +314,7 @@ export function SettingsForm({ org, rules, theme, codes, defaultCodes, loginUrl 
         </button>
       </section>
 
-      <section className="card p-4 sm:p-5">
+      <section className="card p-4 sm:p-5 scroll-mt-20" id="aussehen">
         <h2 className="font-semibold mb-1">Erscheinungsbild (CI)</h2>
         <p className="text-sm text-muted mb-3">Logo, Farben und Name erscheinen in der App, in E-Mails und im PDF-Nachweis.</p>
         <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end">
@@ -371,7 +371,7 @@ export function SettingsForm({ org, rules, theme, codes, defaultCodes, loginUrl 
         </button>
       </section>
 
-      <section className="card p-4 sm:p-5">
+      <section className="card p-4 sm:p-5 scroll-mt-20" id="lohnarten">
         <h2 className="font-semibold mb-1">Lohnarten für den Export</h2>
         <p className="text-sm text-muted mb-3">Codes an das System der Lohnverrechnung anpassen (z. B. BMD, RZL, DPW). Sie erscheinen im Blatt „Lohnarten-Import“ und im CSV.</p>
         <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-2">

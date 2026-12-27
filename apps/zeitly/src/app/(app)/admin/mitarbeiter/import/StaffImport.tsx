@@ -68,6 +68,7 @@ export function StaffImport({ weekly, usual }: { weekly: string; usual: Days & {
   const [error, setError] = useState<string | null>(null);
   const [skip, setSkip] = useState<number[]>([]);
   const [source, setSource] = useState<{ above: string[]; sheets: string[]; sheet: number }>({ above: [], sheets: [], sheet: 0 });
+  const [showColumns, setShowColumns] = useState(false);
   const [saving, setSaving] = useState(false);
   /** The preview is older than the list: a check did not get through. */
   const [stale, setStale] = useState(false);
@@ -178,6 +179,7 @@ export function StaffImport({ weekly, usual }: { weekly: string; usual: Days & {
     if (r.kept.length) setError(`Nicht entfernt: ${r.kept.map((k: { name: string; reason: string }) => `${k.name} (${k.reason})`).join(', ')}`);
   }
   function another() {
+    setShowColumns(false);
     setText('');
     setTable(null);
     setResult(null);
@@ -188,6 +190,9 @@ export function StaffImport({ weekly, usual }: { weekly: string; usual: Days & {
   const done = result && !result.dryRun;
   const apprentices = result?.rows.filter((r) => r.state === 'new' && r.ageUnknown).map((r) => r.name) ?? [];
   const unused = table?.headers.filter((h, i) => !Object.values(columns).includes(i) && table.rows.some((r, k) => !skip.includes(k) && r[i]?.trim())) ?? [];
+  const found = FIELDS.filter(([f]) => columns[f] != null);
+  // the fifteen fields only where something is left to decide
+  const unclear = unused.length > 0 || (columns.name == null && (columns.firstName == null || columns.lastName == null));
   return (
     <div className="space-y-4">
       {!done && (
@@ -245,20 +250,25 @@ export function StaffImport({ weekly, usual }: { weekly: string; usual: Days & {
               Über den Überschriften steht: {source.above.map((l) => `„${l}“`).join(', ')}. Das wird nicht übernommen.
             </p>
           )}
-          <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">
-            {FIELDS.map(([f, label]) => (
-              <Field key={f} label={label} htmlFor={`col-${f}`}>
-                <select id={`col-${f}`} className="input" disabled={busy} value={columns[f] ?? ''} onChange={(e) => check(table, { ...columns, [f]: e.target.value === '' ? null : Number(e.target.value) })}>
-                  <option value="">– nicht vorhanden –</option>
-                  {table.headers.map((h, i) => (
-                    <option key={i} value={i}>
-                      {h}
-                    </option>
-                  ))}
-                </select>
-              </Field>
-            ))}
-          </div>
+          <details open={showColumns || unclear} onToggle={(e) => setShowColumns(e.currentTarget.open)} data-testid="staff-columns">
+            <summary className="cursor-pointer text-sm py-1 [overflow-wrap:anywhere]">
+              {found.length > 0 ? <>Erkannt: {found.map(([f, label]) => `${label.replace(' *', '')} aus „${table.headers[columns[f]!]}“`).join(', ')}.</> : 'Noch keine Spalte erkannt.'} <span className="underline">Ändern</span>
+            </summary>
+            <div className="grid grid-cols-2 lg:grid-cols-3 gap-3 mt-3">
+              {FIELDS.map(([f, label]) => (
+                <Field key={f} label={label} htmlFor={`col-${f}`}>
+                  <select id={`col-${f}`} className="input" disabled={busy} value={columns[f] ?? ''} onChange={(e) => check(table, { ...columns, [f]: e.target.value === '' ? null : Number(e.target.value) })}>
+                    <option value="">– nicht vorhanden –</option>
+                    {table.headers.map((h, i) => (
+                      <option key={i} value={i}>
+                        {h}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+              ))}
+            </div>
+          </details>
           {unused.length > 0 && (
             <p className="text-sm text-amber-800 mt-3 [overflow-wrap:anywhere]" data-testid="staff-unused">
               Nicht übernommen: {unused.map((h) => `„${h}“`).join(', ')}. Passt etwas davon zu einem Feld oben, wähle es dort aus. Für den Rest gibt es hier kein Feld.
@@ -312,7 +322,7 @@ export function StaffImport({ weekly, usual }: { weekly: string; usual: Days & {
           {!done && <p className="text-xs text-muted mt-1">Wo nichts steht, gelten {weekly} pro Woche und fünf Wochen Urlaub, der Eintritt bleibt offen. Das Zeitkonto beginnt heute mit dem Startsaldo.{result.rows.some((r) => r.vacationLeft !== null) && ' Der Resturlaub gilt als Stand am Ersten dieses Monats, bei späterem Eintritt am Ersten des Eintrittsmonats.'} Vorhandene Personen und Zeilen mit Problemen bleiben unverändert.</p>}
           {!done && columns.weeklyHours == null && count('new') > 0 && result.rows.every((r) => r.state !== 'new' || r.usualHours) && (
             <p className="text-sm rounded-lg px-3 py-2 mt-2 bg-amber-50 text-amber-800" data-testid="staff-no-hours">
-              In der Liste sind keine Wochenstunden erkannt: Alle bekommen {weekly}. Stehen sie in einer Spalte, wähle sie oben bei „Wochenstunden“ aus.
+              In der Liste sind keine Wochenstunden erkannt: Alle bekommen {weekly}.{unused.length > 0 ? ' Stehen sie in einer Spalte, wähle sie oben bei „Wochenstunden“ aus.' : ' Bei einzelnen Personen kannst du sie danach unter „Stammdaten“ ändern.'}
             </p>
           )}
           {apprentices.length > 0 && (

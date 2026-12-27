@@ -885,6 +885,9 @@ test('staff list: pasted from Excel, checked, and created in one go', async ({ b
   await expect(page.getByTestId('staff-summary')).toHaveText('4 Personen neu · 1 mit Problemen · 1 Zeile weggelassen');
   await page.getByRole('button', { name: `Bert Weg ${n} weglassen` }).click();
   await expect(page.getByTestId('staff-summary')).toHaveText('3 Personen neu · 1 mit Problemen · 2 Zeilen weggelassen');
+  // all three columns were recognised, so the choice of columns is only a line
+  await expect(page.getByLabel('Wochenstunden')).toBeHidden();
+  await page.getByText('Erkannt: Name aus „Name“, E-Mail aus „E-Mail“, Wochenstunden aus „Wochenstunden“.').click();
   await page.getByLabel('Wochenstunden').selectOption('');
   await expect(page.getByRole('row').filter({ hasText: 'Leo Liste' })).not.toContainText('20:00');
   await page.getByLabel('Wochenstunden').selectOption({ label: 'Wochenstunden' });
@@ -3553,6 +3556,14 @@ test('a short Friday is entered for a person and has to make up the week', async
   await page.goto('/admin/mitarbeiter/neu');
   await page.waitForLoadState('networkidle');
   await page.getByLabel('Name', { exact: true }).fill(`Franz Freitag ${Date.now() % 1e6}`);
+  // somebody new: only what every contract has, the rest is one tap away and opens by itself when it is wrong
+  await expect(page.getByLabel('Zeitkonto-Startsaldo (Stunden)')).toBeHidden();
+  await page.getByText(/^Weitere Angaben \(Startsaldo/).click();
+  await page.getByLabel('Zeitkonto-Startsaldo (Stunden)').fill('viel');
+  await page.getByText(/^Weitere Angaben \(Startsaldo/).click();
+  await page.getByRole('button', { name: 'Anlegen' }).click();
+  await expect(page.getByLabel('Zeitkonto-Startsaldo (Stunden)')).toBeFocused();
+  await page.getByLabel('Zeitkonto-Startsaldo (Stunden)').fill('0');
   await page.getByLabel('Wochenstunden laut Vertrag').fill('38,5');
   await page.getByLabel(/Die Tage sind verschieden lang/).check();
   const days = page.getByTestId('e-days');

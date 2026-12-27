@@ -35,13 +35,38 @@ import { orgPlaces } from '@/lib/places';
 
 export const dynamic = 'force-dynamic';
 
+/** What stands on this page, by the reason somebody comes for. */
+const sections = (contract: boolean, trial: boolean): Array<[string, Array<[string, string]>]> => [
+  ['Firma', [['betrieb', 'Name und Adresse'], ['aussehen', 'Farben und Logo'], ...(contract ? [['vertrag', trial ? 'Testphase' : 'Vertrag'] as [string, string]] : [])]],
+  ['Arbeitszeit', [['regeln', 'Regeln und Grenzen'], ['ueberstunden', 'Überstunden'], ['feiertage', 'Feiertage'], ['erinnerung', 'Erinnerungen']]],
+  ['Team', [['dienstplan', 'Dienstplan in der App'], ['abgeben', 'Schicht abgeben'], ['arbeitsorte', 'Arbeitsorte'], ['stempeluhr', 'Stempeluhr'], ['zugang', 'Nach dem Austritt']]],
+  ['Unterwegs', [['fahrten', 'Kilometergeld'], ['dienstreisen', 'Taggeld'], ['auslagen', 'Auslagen']]],
+  ['Lohn und Daten', [['lohnarten', 'Lohnarten'], ['api', 'Schnittstelle'], ['alle-daten', 'Alles herunterladen'], ['loeschlauf', 'Löschlauf']]],
+];
+
 export default async function SettingsPage() {
   const s = await requireSession('admin');
   const { rules, theme } = sessionContext(s);
   const [trial, order] = [trialOf(s.org), await orderOf(await getDb(), s.org.id)];
   return (
     <div>
-      <PageHeader title="Einstellungen" subtitle="Betrieb, Arbeitszeitregeln, Erscheinungsbild, Lohnarten, Arbeitsorte" />
+      <PageHeader title="Einstellungen" />
+      <nav aria-label="Bereiche" className="card p-4 sm:p-5 mb-6 grid sm:grid-cols-2 lg:grid-cols-5 gap-x-4 gap-y-3 text-sm" data-testid="settings-index">
+        {sections(!!(trial || order), !!trial).map(([group, links]) => (
+          <div key={group}>
+            <div className="font-semibold">{group}</div>
+            <ul className="flex flex-wrap gap-x-4 sm:block">
+              {links.map(([id, label]) => (
+                <li key={id}>
+                  <a href={`#${id}`} className="inline-block py-2 sm:py-1 text-muted hover:text-ink underline-offset-2 hover:underline">
+                    {label}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
+      </nav>
       <SettingsForm
         org={{ name: s.org.name, legalName: s.org.legal_name ?? '', address: s.org.address ?? '', uidNumber: s.org.uid_number ?? '', contactEmail: s.org.contact_email ?? '', payrollEmail: s.org.payroll_email ?? '', timeZone: s.org.time_zone, slug: s.org.slug }}
         rules={rules}
@@ -100,7 +125,7 @@ export default async function SettingsPage() {
           <ExpensesForm rules={expenseRules(s.org.settings)} />
         </Card>
       </div>
-      <div className="mt-6">
+      <div className="mt-6 scroll-mt-20" id="stempeluhr">
         <Card title="Stempeluhr am Tablet">
           <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
             <span className="text-muted">Ein gemeinsames Gerät in Küche, Werkstatt oder Lager. Gestempelt wird mit Name und PIN.</span>

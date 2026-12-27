@@ -1,5 +1,5 @@
 'use client';
-import { useState, type FormEvent } from 'react';
+import { useState, type FormEvent, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import { Field, Spinner } from '@/components/ui';
 import { DayHoursFields, dayHoursProblem } from '@/components/DayHoursFields';
@@ -39,6 +39,19 @@ const contractOf = (e: Employment) => ({ ...e, earlier: withVacationDays(e.earli
 const asText = (o: object) => JSON.stringify(Object.entries(o).filter(([, x]) => x !== undefined).sort(([a], [b]) => (a < b ? -1 : 1)));
 /** Only what is different now: a form that was open for long must not take back what somebody else changed meanwhile. */
 const changedOnly = <T extends object>(now: T, was: T): Partial<T> => Object.fromEntries(Object.entries(now).filter(([k, x]) => x !== was[k as keyof T])) as Partial<T>;
+
+/** For somebody new only what every contract has; the rest is one tap away. Of somebody who is there, everything is to be seen. */
+function More({ fresh, what, children }: { fresh: boolean; what: string; children: ReactNode }) {
+  if (!fresh) return <>{children}</>;
+  return (
+    <details className="sm:col-span-2">
+      <summary className="cursor-pointer text-sm font-medium py-2">
+        Weitere Angaben <span className="font-normal text-muted">({what})</span>
+      </summary>
+      <div className="grid sm:grid-cols-2 gap-3 mt-2">{children}</div>
+    </details>
+  );
+}
 
 export function EmployeeForm({ initial, version: opened, managers, departments, isOwner, selfId, usual, questionnaire = true, settlesOvertime = false, paysHolidays = false }: { initial: EmployeeFormValue; /** of the contract, see contractVersion */ version?: string; managers: Array<{ id: string; name: string }>; departments: Array<{ id: string; name: string }>; isOwner: boolean; selfId: string; /** the usual week of the company, for new people */ usual?: { weeklyMinutes: number; workDays: number[]; dayHours?: DayHours | null }; /** personnel questionnaire available */ questionnaire?: boolean; /** the company settles overtime every month */ settlesOvertime?: boolean; /** and pays work on public holidays */ paysHolidays?: boolean }) {
   const router = useRouter();
@@ -83,7 +96,10 @@ export function EmployeeForm({ initial, version: opened, managers, departments, 
 
   function refuse(id: string, text: string) {
     setMsg({ ok: false, text });
-    document.getElementById(id)?.focus();
+    const field = document.getElementById(id);
+    const more = field?.closest('details');
+    if (more) more.open = true;
+    field?.focus();
   }
 
   /** Without a last day the target would go on after somebody left, and the last payslip would show missing hours. */
@@ -175,6 +191,22 @@ export function EmployeeForm({ initial, version: opened, managers, departments, 
       <input id="e-start" type="date" className="input" value={emp.startDate ?? ''} onChange={(e) => setEmp({ startDate: e.target.value || undefined })} />
     </Field>
   );
+  /** Where others lead a team, somebody new without a name here would be seen by none of them. */
+  const choosesBoss = !v.id && managers.length > 1;
+  const boss = (
+    <Field label="Vorgesetzte:r" htmlFor="e-mgr">
+      <select id="e-mgr" className="input" value={v.managerId} onChange={(e) => setV({ ...v, managerId: e.target.value })}>
+        <option value="">– keine Zuordnung –</option>
+        {managers
+          .filter((m) => m.id !== v.id)
+          .map((m) => (
+            <option key={m.id} value={m.id}>
+              {m.name}
+            </option>
+          ))}
+      </select>
+    </Field>
+  );
   const endField = (
     <Field label="Austritt (optional)" htmlFor="e-end" hint="Letzter Arbeitstag. Offener Urlaub und Zeitkonto dazu stehen dann im Reiter „Urlaub“ und im Export.">
       <input id="e-end" type="date" className="input" value={emp.endDate ?? ''} onChange={(e) => setEmp({ endDate: e.target.value || null })} />
@@ -201,24 +233,7 @@ export function EmployeeForm({ initial, version: opened, managers, departments, 
               ))}
             </select>
           </Field>
-          <Field label="Telefon (optional)" htmlFor="e-phone" hint="Zum Anrufen, etwa wenn Ersatz gesucht wird. Kolleg:innen sehen die Nummer nicht. Die Person kann sie im Profil selbst ändern.">
-            <input id="e-phone" type="tel" className="input" maxLength={40} value={v.phone} onChange={(e) => setV({ ...v, phone: e.target.value })} />
-          </Field>
-          <Field label="Personalnummer" htmlFor="e-pn" hint="Für den Lohn-Export">
-            <input id="e-pn" className="input" value={v.personnelNo} onChange={(e) => setV({ ...v, personnelNo: e.target.value })} />
-          </Field>
-          <Field label="Vorgesetzte:r" htmlFor="e-mgr">
-            <select id="e-mgr" className="input" value={v.managerId} onChange={(e) => setV({ ...v, managerId: e.target.value })}>
-              <option value="">– keine Zuordnung –</option>
-              {managers
-                .filter((m) => m.id !== v.id)
-                .map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.name}
-                  </option>
-                ))}
-            </select>
-          </Field>
+          {choosesBoss && boss}
           {departments.length > 0 && (
             <Field label="Abteilung" htmlFor="e-dept">
               <select id="e-dept" className="input" value={v.departmentId} onChange={(e) => setV({ ...v, departmentId: e.target.value })}>
@@ -231,16 +246,6 @@ export function EmployeeForm({ initial, version: opened, managers, departments, 
               </select>
             </Field>
           )}
-          <Field label="Sprache der App" htmlFor="e-lang" hint="Für die App und die E-Mails an die Person, auch schon für die Einladung. Sie kann die Sprache im Profil ändern.">
-            <select id="e-lang" className="input" value={v.lang} onChange={(e) => setV({ ...v, lang: e.target.value })}>
-              <option value="">– noch nicht gewählt –</option>
-              {LANGS.map((l) => (
-                <option key={l} value={l}>
-                  {LANG_NAMES[l]}
-                </option>
-              ))}
-            </select>
-          </Field>
           {v.id && v.id !== selfId && (
             <Field label="Status">
               <label className="flex items-center gap-2 h-11 text-sm">
@@ -248,6 +253,25 @@ export function EmployeeForm({ initial, version: opened, managers, departments, 
               </label>
             </Field>
           )}
+          <More fresh={!v.id} what={`Telefon, Personalnummer, ${choosesBoss ? '' : 'Vorgesetzte:r, '}Sprache`}>
+            <Field label="Telefon (optional)" htmlFor="e-phone" hint="Zum Anrufen, etwa wenn Ersatz gesucht wird. Kolleg:innen sehen die Nummer nicht. Die Person kann sie im Profil selbst ändern.">
+              <input id="e-phone" type="tel" className="input" maxLength={40} value={v.phone} onChange={(e) => setV({ ...v, phone: e.target.value })} />
+            </Field>
+            <Field label="Personalnummer" htmlFor="e-pn" hint="Für den Lohn-Export">
+              <input id="e-pn" className="input" value={v.personnelNo} onChange={(e) => setV({ ...v, personnelNo: e.target.value })} />
+            </Field>
+            {!choosesBoss && boss}
+            <Field label="Sprache der App" htmlFor="e-lang" hint="Für die App und die E-Mails an die Person, auch schon für die Einladung. Sie kann die Sprache im Profil ändern.">
+              <select id="e-lang" className="input" value={v.lang} onChange={(e) => setV({ ...v, lang: e.target.value })}>
+                <option value="">– noch nicht gewählt –</option>
+                {LANGS.map((l) => (
+                  <option key={l} value={l}>
+                    {LANG_NAMES[l]}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          </More>
         </div>
       </section>
 
@@ -303,68 +327,70 @@ export function EmployeeForm({ initial, version: opened, managers, departments, 
               </div>
               {!byRoster && <DayHoursFields id="e-days" workDays={emp.workDays} weeklyMinutes={parseHours(hours.weekly)} value={days.texts} onChange={(texts) => setDays({ texts, own: true })} />}
             </Field>
-            <Field label="Erfassungsart" htmlFor="e-rm" hint="„Nur Dauer“ nur bei weitgehend selbstbestimmter Arbeitszeit/Arbeitsort (§ 26 Abs 3 AZG).">
-              <select id="e-rm" className="input" value={emp.recordMode} onChange={(e) => setEmp({ recordMode: e.target.value as Employment['recordMode'] })}>
-                <option value="full">Beginn, Ende, Pausen</option>
-                <option value="duration_only">Nur Dauer der Tagesarbeitszeit</option>
-              </select>
-            </Field>
-            <Field label="Kostensatz je Stunde (EUR)" htmlFor="e-cost" hint="Inklusive Lohnnebenkosten. Grundlage für die Personalkosten im Dienstplan und unter „Kosten“, nur für Admin und Inhaber sichtbar.">
-              <input id="e-cost" type="number" step="0.01" min="0" className="input" value={emp.hourlyCost ?? ''} onChange={(e) => setEmp({ hourlyCost: e.target.value === '' ? null : Number(e.target.value) })} placeholder="z. B. 28,50" />
-            </Field>
             {emp.recordsTime !== false && vacationField}
             {emp.recordsTime !== false && startField}
-            <Field label="Zeiterfassung ab" htmlFor="e-track" hint={emp.trackingStart ? 'Ab diesem Tag zählt das Zeitkonto. Der Startsaldo ist der Stand am Morgen dieses Tages.' : 'Leer: Das Zeitkonto zählt ab dem Eintritt.'}>
-              <input id="e-track" type="date" className="input" value={emp.trackingStart ?? ''} onChange={(e) => setEmp({ trackingStart: e.target.value || null })} />
-            </Field>
-            {emp.recordsTime !== false && endField}
-            <Field label="Geburtsdatum (nur unter 18)" htmlFor="e-birth" hint={emp.birthDate && !isYouth(emp, new Date().toISOString().slice(0, 10)) ? 'War die Person unter 18 im Betrieb, lass das Datum stehen: Das Verzeichnis der Jugendlichen braucht es noch zwei Jahre. Sonst wird es ab 18 nicht gespeichert.' : 'Bis zum 18. Geburtstag gelten dann die Grenzen des KJBG. Tage in der Berufsschule bitte als Abwesenheit „Fortbildung“ eintragen, sie zählen in der Woche mit.'}>
-              <input id="e-birth" type="date" className="input" value={emp.birthDate ?? ''} onChange={(e) => setEmp({ birthDate: e.target.value || null })} />
-            </Field>
-            <Field label="Zeitkonto-Startsaldo (Stunden)" htmlFor="e-ob" hint="Übertrag aus dem bisherigen System, z. B. 12,5 oder -3">
-              <HoursInput id="e-ob" signed value={hours.balance} onChange={(balance) => setHours({ ...hours, balance })} />
-            </Field>
-            {emp.recordsTime !== false && settlesOvertime && (
-              <Field label="Überstunden dieser Person" htmlFor="e-overtime" hint="Gilt auch für Mehrarbeit und für Monate, die noch nicht freigegeben sind.">
-                <select id="e-overtime" className="input" value={emp.overtimeRule ?? ''} onChange={(e) => setEmp({ overtimeRule: (e.target.value || null) as Employment['overtimeRule'] })}>
-                  <option value="">{emp.allIn ? 'Mit All-in abgegolten' : 'Wie im Betrieb'}</option>
-                  <option value="pay">Auszahlen</option>
-                  <option value="time">Als Zeit gutschreiben</option>
+            <More fresh={!v.id} what="Startsaldo, Gleitzeit, All-in, Dienstplan, Alter unter 18, Austritt">
+              <Field label="Erfassungsart" htmlFor="e-rm" hint="„Nur Dauer“ nur bei weitgehend selbstbestimmter Arbeitszeit/Arbeitsort (§ 26 Abs 3 AZG).">
+                <select id="e-rm" className="input" value={emp.recordMode} onChange={(e) => setEmp({ recordMode: e.target.value as Employment['recordMode'] })}>
+                  <option value="full">Beginn, Ende, Pausen</option>
+                  <option value="duration_only">Nur Dauer der Tagesarbeitszeit</option>
                 </select>
               </Field>
-            )}
-            {emp.recordsTime !== false && paysHolidays && (
-              <Field label="Arbeit an Feiertagen" htmlFor="e-holiday" hint="Zeitausgleich statt Geld braucht eine Vereinbarung mit der Person (§ 7 Abs 6 ARG).">
-                <select id="e-holiday" className="input" value={emp.holidayRule ?? ''} onChange={(e) => setEmp({ holidayRule: (e.target.value || null) as Employment['holidayRule'] })}>
-                  <option value="">{emp.allIn ? 'All-in: am Zeitkonto gutschreiben' : 'Wie im Betrieb: auszahlen'}</option>
-                  <option value="pay">Auszahlen</option>
-                  <option value="time">Am Zeitkonto gutschreiben</option>
-                </select>
+              <Field label="Kostensatz je Stunde (EUR)" htmlFor="e-cost" hint="Inklusive Lohnnebenkosten. Grundlage für die Personalkosten im Dienstplan und unter „Kosten“, nur für Admin und Inhaber sichtbar.">
+                <input id="e-cost" type="number" step="0.01" min="0" className="input" value={emp.hourlyCost ?? ''} onChange={(e) => setEmp({ hourlyCost: e.target.value === '' ? null : Number(e.target.value) })} placeholder="z. B. 28,50" />
               </Field>
-            )}
-            <div className="space-y-2 text-sm pt-6">
-              <label className="flex items-center gap-2">
-                <input type="checkbox" checked={emp.gleitzeit} onChange={(e) => setEmp({ gleitzeit: e.target.checked })} /> Gleitzeitvereinbarung (§ 4b AZG, Normalarbeitszeit bis 10 h)
-              </label>
-              <label className="flex items-center gap-2">
-                <input type="checkbox" checked={emp.allIn} onChange={(e) => setEmp({ allIn: e.target.checked })} /> All-in / Überstundenpauschale (ÜSt werden ausgewiesen, aber nicht zur Auszahlung gemeldet)
-              </label>
-              <label className="flex items-center gap-2">
-                <input type="checkbox" checked={!!emp.teleworkAgreement} onChange={(e) => setEmp({ teleworkAgreement: e.target.checked })} /> Schriftliche Telearbeitsvereinbarung liegt vor (§ 2h AVRAG)
-              </label>
-              <label className="flex items-center gap-2">
-                <input type="checkbox" checked={!!emp.azgExempt} onChange={(e) => setEmp({ azgExempt: e.target.checked })} /> Vom AZG ausgenommen (leitende Angestellte, § 1 Abs 2 Z 8) – keine Grenzwertprüfung
-              </label>
-              <div className="pt-2 border-t border-line mt-2">
-                <div className="font-medium mb-1">Dienstplan</div>
+              <Field label="Zeiterfassung ab" htmlFor="e-track" hint={emp.trackingStart ? 'Ab diesem Tag zählt das Zeitkonto. Der Startsaldo ist der Stand am Morgen dieses Tages.' : 'Leer: Das Zeitkonto zählt ab dem Eintritt.'}>
+                <input id="e-track" type="date" className="input" value={emp.trackingStart ?? ''} onChange={(e) => setEmp({ trackingStart: e.target.value || null })} />
+              </Field>
+              {emp.recordsTime !== false && endField}
+              <Field label="Geburtsdatum (nur unter 18)" htmlFor="e-birth" hint={emp.birthDate && !isYouth(emp, new Date().toISOString().slice(0, 10)) ? 'War die Person unter 18 im Betrieb, lass das Datum stehen: Das Verzeichnis der Jugendlichen braucht es noch zwei Jahre. Sonst wird es ab 18 nicht gespeichert.' : 'Bis zum 18. Geburtstag gelten dann die Grenzen des KJBG. Tage in der Berufsschule bitte als Abwesenheit „Fortbildung“ eintragen, sie zählen in der Woche mit.'}>
+                <input id="e-birth" type="date" className="input" value={emp.birthDate ?? ''} onChange={(e) => setEmp({ birthDate: e.target.value || null })} />
+              </Field>
+              <Field label="Zeitkonto-Startsaldo (Stunden)" htmlFor="e-ob" hint="Übertrag aus dem bisherigen System, z. B. 12,5 oder -3">
+                <HoursInput id="e-ob" signed value={hours.balance} onChange={(balance) => setHours({ ...hours, balance })} />
+              </Field>
+              {emp.recordsTime !== false && settlesOvertime && (
+                <Field label="Überstunden dieser Person" htmlFor="e-overtime" hint="Gilt auch für Mehrarbeit und für Monate, die noch nicht freigegeben sind.">
+                  <select id="e-overtime" className="input" value={emp.overtimeRule ?? ''} onChange={(e) => setEmp({ overtimeRule: (e.target.value || null) as Employment['overtimeRule'] })}>
+                    <option value="">{emp.allIn ? 'Mit All-in abgegolten' : 'Wie im Betrieb'}</option>
+                    <option value="pay">Auszahlen</option>
+                    <option value="time">Als Zeit gutschreiben</option>
+                  </select>
+                </Field>
+              )}
+              {emp.recordsTime !== false && paysHolidays && (
+                <Field label="Arbeit an Feiertagen" htmlFor="e-holiday" hint="Zeitausgleich statt Geld braucht eine Vereinbarung mit der Person (§ 7 Abs 6 ARG).">
+                  <select id="e-holiday" className="input" value={emp.holidayRule ?? ''} onChange={(e) => setEmp({ holidayRule: (e.target.value || null) as Employment['holidayRule'] })}>
+                    <option value="">{emp.allIn ? 'All-in: am Zeitkonto gutschreiben' : 'Wie im Betrieb: auszahlen'}</option>
+                    <option value="pay">Auszahlen</option>
+                    <option value="time">Am Zeitkonto gutschreiben</option>
+                  </select>
+                </Field>
+              )}
+              <div className="space-y-2 text-sm pt-6">
                 <label className="flex items-center gap-2">
-                  <input type="checkbox" checked={emp.targetMode === 'plan'} onChange={(e) => setEmp({ targetMode: e.target.checked ? 'plan' : 'contract' })} /> Soll-Zeit aus veröffentlichtem Dienstplan (statt Vertragsmuster) – für Teilzeit mit wechselnden Tagen
+                  <input type="checkbox" checked={emp.gleitzeit} onChange={(e) => setEmp({ gleitzeit: e.target.checked })} /> Gleitzeitvereinbarung (§ 4b AZG, Normalarbeitszeit bis 10 h)
                 </label>
-                <label className="flex items-center gap-2 mt-1">
-                  <input type="checkbox" checked={!!emp.autoAdoptPlan} onChange={(e) => setEmp({ autoAdoptPlan: e.target.checked })} /> Geplante Schichten nachts automatisch als Ist übernehmen, wenn nichts gebucht wurde (Negativzeiterfassung; Korrektur durch MA bleibt möglich)
+                <label className="flex items-center gap-2">
+                  <input type="checkbox" checked={emp.allIn} onChange={(e) => setEmp({ allIn: e.target.checked })} /> All-in / Überstundenpauschale (ÜSt werden ausgewiesen, aber nicht zur Auszahlung gemeldet)
                 </label>
+                <label className="flex items-center gap-2">
+                  <input type="checkbox" checked={!!emp.teleworkAgreement} onChange={(e) => setEmp({ teleworkAgreement: e.target.checked })} /> Schriftliche Telearbeitsvereinbarung liegt vor (§ 2h AVRAG)
+                </label>
+                <label className="flex items-center gap-2">
+                  <input type="checkbox" checked={!!emp.azgExempt} onChange={(e) => setEmp({ azgExempt: e.target.checked })} /> Vom AZG ausgenommen (leitende Angestellte, § 1 Abs 2 Z 8) – keine Grenzwertprüfung
+                </label>
+                <div className="pt-2 border-t border-line mt-2">
+                  <div className="font-medium mb-1">Dienstplan</div>
+                  <label className="flex items-center gap-2">
+                    <input type="checkbox" checked={emp.targetMode === 'plan'} onChange={(e) => setEmp({ targetMode: e.target.checked ? 'plan' : 'contract' })} /> Soll-Zeit aus veröffentlichtem Dienstplan (statt Vertragsmuster) – für Teilzeit mit wechselnden Tagen
+                  </label>
+                  <label className="flex items-center gap-2 mt-1">
+                    <input type="checkbox" checked={!!emp.autoAdoptPlan} onChange={(e) => setEmp({ autoAdoptPlan: e.target.checked })} /> Geplante Schichten nachts automatisch als Ist übernehmen, wenn nichts gebucht wurde (Negativzeiterfassung; Korrektur durch MA bleibt möglich)
+                  </label>
+                </div>
               </div>
-            </div>
+            </More>
           </div>
         </section>
       )}

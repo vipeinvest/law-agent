@@ -42,11 +42,22 @@ test('a company registers itself and sees its first steps', async ({ page }) => 
   await expect(page.getByTestId('trial-banner')).toHaveCount(0); // the end is far away
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
 
-  // a step is done as soon as the data is there
-  const res = await page.request.patch('/api/admin/org', { data: { legalName: 'Tischlerei Holzer GmbH', address: 'Dorfplatz 1, 5020 Salzburg' } });
-  expect(res.ok()).toBe(true);
-  await page.goto('/admin');
+  // nobody is there yet: no zeros and no empty table
+  await expect(page.getByText('Noch niemand im Team')).toBeVisible();
+  await expect(page.getByText(/Monatsübersicht/)).toHaveCount(0);
+  // the steps can be taken in any order, and the two entries are filled in right here
+  await page.waitForLoadState('networkidle');
+  await expect(steps.getByRole('link', { name: 'Mitarbeiter anlegen: öffnen' })).toBeVisible();
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/schritte.png`, fullPage: true });
+  await steps.getByText('Firmendaten ergänzen').click();
+  await expect(steps.getByLabel('Firma laut Firmenbuch oder Gewerbeschein')).toHaveValue('Tischlerei Holzer GmbH');
+  await steps.getByLabel('Adresse').fill('Dorfplatz 1, 5020 Salzburg');
+  await steps.getByRole('button', { name: 'Speichern' }).click();
   await expect(steps.locator('[data-done=true]')).toHaveText([/Firmendaten ergänzen/]);
+  await steps.getByText('Lohnverrechnung eintragen').click();
+  await steps.getByLabel('E-Mail der Lohnverrechnung oder Steuerberatung').fill('lohn@kanzlei.at');
+  await steps.getByRole('button', { name: 'Speichern' }).click();
+  await expect(steps.locator('[data-done=true]')).toHaveCount(2);
   // people first, invitations later with one click
   await page.request.post('/api/admin/users', { data: { email: 'max@holzer-tischlerei.at', name: 'Max Holzer', role: 'employee', employment: { weeklyMinutes: 2340, workDays: [1, 2, 3, 4, 5], recordMode: 'full', gleitzeit: false, vacationDaysPerYear: 25, openingBalanceMinutes: 0, allIn: false }, sendInvite: false, sendOnboarding: false } });
   await page.goto('/admin/mitarbeiter');
@@ -57,7 +68,8 @@ test('a company registers itself and sees its first steps', async ({ page }) => 
   await expect(page.getByText('noch keine Einladung')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'nochmals senden' })).toBeVisible();
   await page.goto('/admin');
-  await expect(steps.locator('[data-done=true]')).toHaveCount(3);
+  await expect(steps.locator('[data-done=true]')).toHaveCount(4);
+  await expect(page.getByText('Monatsübersicht')).toBeVisible();
   // where the target time comes from the roster, the first one belongs to the start
   expect((await page.request.patch('/api/admin/org', { data: { rules: { defaultByRoster: true } } })).ok()).toBe(true);
   await page.reload();

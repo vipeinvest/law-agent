@@ -5,14 +5,14 @@ import Link from 'next/link';
 import { getDb } from '@/db/client';
 import { hasRole, requireSession } from '@/lib/auth';
 import { evaluateOrgMonth } from '@/lib/export/common';
-import { isLockedStatus, listEntriesOf, listOrgAbsences, visibleUsers } from '@/lib/repo';
+import { isLockedStatus, listEntriesOf, listOrgAbsences, recordsTime, visibleUsers } from '@/lib/repo';
 import { addDays, toISODate, weekStart } from '@/domain/time';
 import { uncoveredDuties } from '@/lib/oncall';
 import { waitingQuestions } from '@/lib/payroll-questions';
 import { unfilledShifts } from '@/lib/replacement';
 import { handoverWishes } from '@/lib/handover';
 import { fmtDate, fmtDateTime, fmtH, fmtMonth, fmtTime, placeLabel, PERIOD_LABELS } from '@/lib/format';
-import { Badge, Card, PageHeader, Stat } from '@/components/ui';
+import { Badge, Card, EmptyState, PageHeader, Stat } from '@/components/ui';
 import { departmentsOf, listDepartments } from '@/lib/departments';
 import { DepartmentTabs } from '@/components/DepartmentTabs';
 import { monthDue, prevMonth } from '@/lib/period';
@@ -101,10 +101,12 @@ export default async function AdminHome({ searchParams }: { searchParams: { m?: 
   const totals = data.employees.reduce((a, e) => ({ worked: a.worked + e.summary.workedMinutes, target: a.target + e.summary.targetMinutes, ot: a.ot + e.summary.overtimeMinutes, errors: a.errors + e.summary.errorCount }), { worked: 0, target: 0, ot: 0, errors: 0 });
   const openPeriods = data.employees.filter((e) => !isLockedStatus(e.period?.status) && monthDue(e)).length;
   const submitted = data.employees.filter((e) => e.period?.status === 'submitted').length;
+  // nobody has ever been there whose times could be shown
+  const empty = isCurrent && !department && !visible.some((u) => u.role !== 'payroll' && recordsTime(u));
 
   return (
     <div>
-      <PageHeader title="Team" subtitle={s.org.name} action={<Link href="/admin/export" className="btn-secondary btn-sm">Export {fmtMonth(py, pm)}</Link>} />
+      <PageHeader title="Team" subtitle={s.org.name} action={!empty && <Link href="/admin/export" className="btn-secondary btn-sm">Export {fmtMonth(py, pm)}</Link>} />
 
       <NewNotices notices={await noticesFor(db, s.org, s.user.id, { unread: true })} timeZone={tz} className="mb-4" />
       {hasRole(s.user, 'admin') && <StartSteps db={db} org={s.org} />}
@@ -150,12 +152,19 @@ export default async function AdminHome({ searchParams }: { searchParams: { m?: 
         </Card>
       )}
 
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
-        <Stat label="Jetzt eingestempelt" value={timers.length} hint={`von ${data.employees.length} Mitarbeiter:innen`} />
-        <Stat label={`Ist ${isCurrent ? 'bisher' : ''}`} value={fmtH(totals.worked)} hint={`Soll ${fmtH(totals.target)}`} />
-        <Stat label="Überstunden" value={fmtH(totals.ot)} hint={fmtMonth(year, month)} />
-        <Stat label="Auffälligkeiten" value={totals.errors} tone={totals.errors ? 'warn' : 'good'} hint="Verstöße gegen AZG-Grenzen" />
-      </div>
+      {empty && (
+        <Card>
+          <EmptyState title="Noch niemand im Team" text="Hier siehst du, wer gerade arbeitet, welche Tage fehlen und wie die Zeitkonten stehen, sobald jemand angelegt ist." action={hasRole(s.user, 'admin') && <Link href="/admin/mitarbeiter/neu" className="btn-secondary btn-sm">Eine Person anlegen</Link>} />
+        </Card>
+      )}
+      {!empty && (
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
+          <Stat label="Jetzt eingestempelt" value={timers.length} hint={`von ${data.employees.length} Mitarbeiter:innen`} />
+          <Stat label={`Ist ${isCurrent ? 'bisher' : ''}`} value={fmtH(totals.worked)} hint={`Soll ${fmtH(totals.target)}`} />
+          <Stat label="Überstunden" value={fmtH(totals.ot)} hint={fmtMonth(year, month)} />
+          <Stat label="Auffälligkeiten" value={totals.errors} tone={totals.errors ? 'warn' : 'good'} hint="Verstöße gegen AZG-Grenzen" />
+        </div>
+      )}
 
       {isCurrent && board.length > 0 && <Today rows={board} timeZone={tz} canCall={canAct} />}
 
@@ -290,82 +299,84 @@ export default async function AdminHome({ searchParams }: { searchParams: { m?: 
         </p>
       )}
 
-      <Card
-        title={`Monatsübersicht ${fmtMonth(year, month)}`}
-        action={
-          <div className="flex items-center gap-1 text-sm">
-            <Link className="btn-ghost btn-sm" aria-label={fmtMonth(py, pm)} href={href(`${py}-${String(pm).padStart(2, '0')}`)}>
-              ‹
-            </Link>
-            <Link className="btn-ghost btn-sm" aria-label={fmtMonth(ny, nm)} href={href(`${ny}-${String(nm).padStart(2, '0')}`)}>
-              ›
-            </Link>
+      {!empty && (
+        <Card
+          title={`Monatsübersicht ${fmtMonth(year, month)}`}
+          action={
+            <div className="flex items-center gap-1 text-sm">
+              <Link className="btn-ghost btn-sm" aria-label={fmtMonth(py, pm)} href={href(`${py}-${String(pm).padStart(2, '0')}`)}>
+                ‹
+              </Link>
+              <Link className="btn-ghost btn-sm" aria-label={fmtMonth(ny, nm)} href={href(`${ny}-${String(nm).padStart(2, '0')}`)}>
+                ›
+              </Link>
+            </div>
+          }
+          padded={false}
+        >
+          <div className="overflow-x-auto p-2">
+            <table className="table table-stack sm:min-w-[720px]">
+              <thead>
+                <tr>
+                  <th scope="col">Mitarbeiter:in</th>
+                  <th scope="col" className="text-right">Heute</th>
+                  <th scope="col" className="text-right">Ist</th>
+                  <th scope="col" className="text-right">Soll</th>
+                  <th scope="col" className="text-right">Saldo</th>
+                  <th scope="col" className="text-right">ÜSt</th>
+                  <th scope="col" className="text-right">Urlaub/KS</th>
+                  <th scope="col" className="text-center">Prüfung</th>
+                  <th scope="col">Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.employees.map((e) => {
+                  const sum = e.summary;
+                  const t = todayDone.find((x) => x.user_id === e.user.id)?.minutes ?? 0;
+                  const bal = isCurrent ? balanceToDate(sum, today) : sum.balanceEndMinutes;
+                  const st = e.period?.status ?? 'open';
+                  return (
+                    <tr key={e.user.id} className="hover:bg-black/[0.02]">
+                      <td>
+                        <Link href={`/admin/mitarbeiter/${e.user.id}?m=${m}`} className="font-medium hover:underline">
+                          {e.user.name}
+                        </Link>
+                        <div className="text-xs text-muted">{e.user.personnel_no || e.user.email}</div>
+                      </td>
+                      <td data-label="Heute" className="text-right tabular-nums">{isCurrent ? fmtH(t) : '–'}</td>
+                      <td data-label="Ist" className="text-right tabular-nums">{fmtH(sum.workedMinutes)}</td>
+                      <td data-label="Soll" className="text-right tabular-nums">{fmtH(sum.targetMinutes)}</td>
+                      <td data-label="Saldo" className={`text-right tabular-nums font-medium ${bal < 0 ? 'text-red-700' : 'text-emerald-700'}`}>{fmtH(bal, true)}</td>
+                      <td data-label="ÜSt" className="text-right tabular-nums">{fmtH(sum.overtimeMinutes)}</td>
+                      <td data-label="Urlaub/KS" className="text-right tabular-nums">
+                        {sum.absenceDays.vacation} / {sum.absenceDays.sick}
+                      </td>
+                      <td data-label="Prüfung" className="text-center">{sum.errorCount ? <Badge tone="red">{sum.errorCount}</Badge> : sum.warnCount ? <Badge tone="amber">{sum.warnCount}</Badge> : <Badge tone="green">ok</Badge>}</td>
+                      <td className="stack-top">
+                        <Badge tone={st === 'approved' || st === 'exported' ? 'green' : st === 'submitted' ? 'blue' : 'gray'}>{PERIOD_LABELS[st]}</Badge>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
           </div>
-        }
-        padded={false}
-      >
-        <div className="overflow-x-auto p-2">
-          <table className="table table-stack sm:min-w-[720px]">
-            <thead>
-              <tr>
-                <th scope="col">Mitarbeiter:in</th>
-                <th scope="col" className="text-right">Heute</th>
-                <th scope="col" className="text-right">Ist</th>
-                <th scope="col" className="text-right">Soll</th>
-                <th scope="col" className="text-right">Saldo</th>
-                <th scope="col" className="text-right">ÜSt</th>
-                <th scope="col" className="text-right">Urlaub/KS</th>
-                <th scope="col" className="text-center">Prüfung</th>
-                <th scope="col">Status</th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.employees.map((e) => {
-                const sum = e.summary;
-                const t = todayDone.find((x) => x.user_id === e.user.id)?.minutes ?? 0;
-                const bal = isCurrent ? balanceToDate(sum, today) : sum.balanceEndMinutes;
-                const st = e.period?.status ?? 'open';
-                return (
-                  <tr key={e.user.id} className="hover:bg-black/[0.02]">
-                    <td>
-                      <Link href={`/admin/mitarbeiter/${e.user.id}?m=${m}`} className="font-medium hover:underline">
-                        {e.user.name}
-                      </Link>
-                      <div className="text-xs text-muted">{e.user.personnel_no || e.user.email}</div>
-                    </td>
-                    <td data-label="Heute" className="text-right tabular-nums">{isCurrent ? fmtH(t) : '–'}</td>
-                    <td data-label="Ist" className="text-right tabular-nums">{fmtH(sum.workedMinutes)}</td>
-                    <td data-label="Soll" className="text-right tabular-nums">{fmtH(sum.targetMinutes)}</td>
-                    <td data-label="Saldo" className={`text-right tabular-nums font-medium ${bal < 0 ? 'text-red-700' : 'text-emerald-700'}`}>{fmtH(bal, true)}</td>
-                    <td data-label="ÜSt" className="text-right tabular-nums">{fmtH(sum.overtimeMinutes)}</td>
-                    <td data-label="Urlaub/KS" className="text-right tabular-nums">
-                      {sum.absenceDays.vacation} / {sum.absenceDays.sick}
-                    </td>
-                    <td data-label="Prüfung" className="text-center">{sum.errorCount ? <Badge tone="red">{sum.errorCount}</Badge> : sum.warnCount ? <Badge tone="amber">{sum.warnCount}</Badge> : <Badge tone="green">ok</Badge>}</td>
-                    <td className="stack-top">
-                      <Badge tone={st === 'approved' || st === 'exported' ? 'green' : st === 'submitted' ? 'blue' : 'gray'}>{PERIOD_LABELS[st]}</Badge>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-        {!isCurrent && (openPeriods > 0 || submitted > 0) && (
-          <div className="px-4 pb-4 text-sm text-muted">
-            {submitted > 0 && (
-              <span>
-                {submitted} eingereicht –{' '}
-                <Link href="/admin/freigaben" className="underline">
-                  jetzt freigeben
-                </Link>
-                .{' '}
-              </span>
-            )}
-            {openPeriods > 0 && <span>{openPeriods} Monat(e) noch offen.</span>}
-          </div>
-        )}
-      </Card>
+          {!isCurrent && (openPeriods > 0 || submitted > 0) && (
+            <div className="px-4 pb-4 text-sm text-muted">
+              {submitted > 0 && (
+                <span>
+                  {submitted} eingereicht –{' '}
+                  <Link href="/admin/freigaben" className="underline">
+                    jetzt freigeben
+                  </Link>
+                  .{' '}
+                </span>
+              )}
+              {openPeriods > 0 && <span>{openPeriods} Monat(e) noch offen.</span>}
+            </div>
+          )}
+        </Card>
+      )}
     </div>
   );
 }

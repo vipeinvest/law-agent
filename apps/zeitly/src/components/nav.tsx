@@ -5,7 +5,7 @@ import clsx from 'clsx';
 import { Building2, CalendarClock, CalendarDays, CalendarRange, ClipboardCheck, Clock, Download, Euro, FileSpreadsheet, FileText, FolderKanban, LayoutDashboard, LogOut, Megaphone, Menu, Palmtree, Settings, ShieldCheck, UserRound, Users } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useT } from '@/i18n/client';
-import type { EdgeLink, NavItem } from './nav-items';
+import { byGroup, type EdgeLink, type NavItem } from './nav-items';
 const ICONS = { clock: Clock, week: CalendarRange, month: CalendarDays, palm: Palmtree, user: UserRound, dash: LayoutDashboard, users: Users, approvals: ClipboardCheck, projects: FolderKanban, export: Download, import: FileSpreadsheet, settings: Settings, audit: ShieldCheck, plan: CalendarClock, costs: Euro, notices: Megaphone, documents: FileText };
 
 const EDGE_ICONS = { clock: Clock, firms: Building2 };
@@ -22,17 +22,22 @@ export function SideNav({ items, brand, user, edge }: { items: NavItem[]; brand:
     <aside className="hidden md:flex md:flex-col w-60 shrink-0 border-r border-line bg-card min-h-dvh sticky top-0 h-dvh">
       <div className="p-4 border-b border-line">{brand}</div>
       <nav className="p-2 flex-1 overflow-auto">
-        {items.map((it) => {
-          const Icon = ICONS[it.icon];
-          const active = isActive(pathname, it.href);
-          return (
-            <Link key={it.href} href={it.href} className={clsx('flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium mb-0.5', active ? 'bg-brand-soft text-brand' : 'text-ink hover:bg-black/5')}>
-              <Icon className="w-5 h-5" />
-              <span className="flex-1">{t(it.label)}</span>
-              {it.badge ? <span className="badge bg-accent text-white">{it.badge}</span> : null}
-            </Link>
-          );
-        })}
+        {byGroup(items).map(({ group, items: list }) => (
+          <div key={group ?? ''} role="group" aria-label={group}>
+            {group && <div aria-hidden className="px-3 pt-3 pb-1 text-xs font-medium text-muted">{group}</div>}
+            {list.map((it) => {
+              const Icon = ICONS[it.icon];
+              const active = isActive(pathname, it.href);
+              return (
+                <Link key={it.href} href={it.href} className={clsx('flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium mb-0.5', active ? 'bg-brand-soft text-brand' : 'text-ink hover:bg-black/5')}>
+                  <Icon className="w-5 h-5" />
+                  <span className="flex-1">{t(it.label)}</span>
+                  {it.badge ? <span className="badge bg-accent text-white">{it.badge}</span> : null}
+                </Link>
+              );
+            })}
+          </div>
+        ))}
         {/* a full load: the menu and its language belong to the layout, which stays on a change within the app */}
         {edge.map((it) => {
           const Icon = EDGE_ICONS[it.icon];
@@ -80,16 +85,21 @@ export function BottomNav({ items, more, edge }: { items: NavItem[]; more?: bool
       {open && (
         <div className="md:hidden fixed inset-0 z-20 bg-black/40 flex flex-col justify-end no-print" onClick={() => setOpen(false)}>
           <div role="dialog" aria-modal="true" aria-label={t('Weitere Bereiche')} className="bg-card rounded-t-2xl p-3 pb-20 max-h-[85dvh] overflow-auto" onClick={(e) => e.stopPropagation()}>
-            {rest.map((it) => {
-              const Icon = ICONS[it.icon];
-              return (
-                <Link key={it.href} href={it.href} onClick={() => setOpen(false)} className={clsx(row, isActive(pathname, it.href) ? 'bg-brand-soft text-brand' : 'text-ink')}>
-                  <Icon className="w-5 h-5" />
-                  <span className="flex-1">{t(it.label)}</span>
-                  {it.badge ? <span className="badge bg-accent text-white">{it.badge}</span> : null}
-                </Link>
-              );
-            })}
+            {byGroup(rest).map(({ group, items: list }) => (
+              <div key={group ?? ''} role="group" aria-label={group}>
+                {group && <div aria-hidden className="px-3 pt-3 pb-1 text-xs font-medium text-muted">{group}</div>}
+                {list.map((it) => {
+                  const Icon = ICONS[it.icon];
+                  return (
+                    <Link key={it.href} href={it.href} onClick={() => setOpen(false)} className={clsx(row, isActive(pathname, it.href) ? 'bg-brand-soft text-brand' : 'text-ink')}>
+                      <Icon className="w-5 h-5" />
+                      <span className="flex-1">{t(it.label)}</span>
+                      {it.badge ? <span className="badge bg-accent text-white">{it.badge}</span> : null}
+                    </Link>
+                  );
+                })}
+              </div>
+            ))}
             {edge.map((it) => {
               const Icon = EDGE_ICONS[it.icon];
               return (

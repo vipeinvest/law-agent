@@ -20,7 +20,7 @@ export default async function NewEmployeePage({ searchParams }: { searchParams: 
   const managers = users.filter((u) => ['owner', 'admin', 'manager'].includes(u.role)).map((u) => ({ id: u.id, name: u.name }));
   return (
     <div>
-      <PageHeader title={office ? 'Zugang für die Lohnverrechnung' : 'Mitarbeiter:in einladen'} subtitle={office ? 'Diese Person sieht Zeiten und Exporte aller Mitarbeiter:innen, ändert aber nichts. Sie stempelt nicht und steht in keiner Auswertung.' : 'Mit E-Mail-Adresse bekommt die Person eine Anleitung zum Anmelden, ohne stempelt sie am gemeinsamen Tablet'} />
+      <PageHeader title={office ? 'Zugang für die Lohnverrechnung' : 'Person anlegen'} subtitle={office ? 'Diese Person sieht Zeiten und Exporte aller Mitarbeiter:innen, ändert aber nichts. Sie stempelt nicht und steht in keiner Auswertung.' : 'Mit E-Mail-Adresse bekommt die Person eine Anleitung zum Anmelden, ohne stempelt sie am gemeinsamen Tablet'} />
       <EmployeeForm
         initial={{ email: office ? (s.org.payroll_email ?? '') : '', name: '', role: office ? 'payroll' : 'employee', personnelNo: '', phone: '', managerId: '', departmentId: '', lang: '', active: true, employment: { ...DEFAULT_EMPLOYMENT, weeklyMinutes: rules.normalWeeklyMinutes, workDays: rules.defaultWorkDays, dailyPattern: usualDayHours(rules, { weeklyMinutes: rules.normalWeeklyMinutes, workDays: rules.defaultWorkDays, targetMode: rules.defaultByRoster ? 'plan' : undefined }), ...(rules.defaultByRoster && !office ? { targetMode: 'plan' as const } : {}), startDate: today, trackingStart: today, ...(office ? { recordsTime: false } : {}) } }}
         managers={managers}
