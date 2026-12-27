@@ -432,6 +432,42 @@ test('the timesheet template can be downloaded without signing in', async ({ bro
   await ctx.close();
 });
 
+test('a visitor calculates the night supplement of hotels and restaurants', async ({ browser, baseURL }) => {
+  const ctx = await browser.newContext({ baseURL, viewport: { width: 360, height: 780 }, locale: 'de-AT' });
+  const page = await ctx.newPage();
+  await page.goto('/');
+  await page.getByRole('link', { name: 'Nachtzuschlag' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('im Gastgewerbe berechnen');
+  await page.waitForLoadState('networkidle');
+  const sum = page.getByRole('status');
+  await expect(sum).toHaveText('28,50 € für 2 Nächte in dieser Woche');
+  const row = (day: string) => page.locator(`li[data-day="${day}"]`);
+  await expect(row('Samstag')).toContainText('19,00 € zwei Drittel');
+  await page.getByLabel('Sonntag, Beginn').fill('05:15');
+  await page.getByLabel('Sonntag, Ende').fill('11:00');
+  await expect(row('Sonntag')).toContainText('4,75 € ein Sechstel');
+  await expect(sum).toHaveText('33,25 € für 3 Nächte in dieser Woche');
+  await page.getByLabel('Sonntag, Beginn').fill('05:30');
+  await expect(row('Sonntag')).toContainText('Kein Zuschlag, Beginn ab 5:30 Uhr');
+  await page.getByLabel('Zuschlag für die ganze Nacht (€)').fill('30');
+  await expect(sum).toHaveText('30,00 € für 2 Nächte in dieser Woche');
+  await page.getByLabel('Zuschlag für die ganze Nacht (€)').fill('viel');
+  await expect(page.getByText('Bitte den Betrag in Euro angeben, z. B. 28,50.')).toBeVisible();
+  await page.getByLabel('Zuschlag für die ganze Nacht (€)').fill('28,5');
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/nacht-handy.png`, fullPage: true });
+  await page.addStyleTag({ content: '* { letter-spacing: 0.06em !important; }' }); // the fonts of phones are wider
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  if (process.env.SHOT) {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.reload();
+    await page.waitForLoadState('networkidle');
+    await page.screenshot({ path: `${process.env.SHOT}/nacht-pc.png`, fullPage: true });
+  }
+  await page.getByRole('button', { name: 'Alle Zeiten leeren' }).click();
+  await expect(sum).toHaveText('0,00 € für 0 Nächte in dieser Woche');
+  await ctx.close();
+});
+
 test('a payroll office tries the import file with its own columns before anybody uses it', async ({ browser, baseURL }) => {
   const ctx = await browser.newContext({ baseURL, viewport: { width: 360, height: 780 }, locale: 'de-AT' });
   const page = await ctx.newPage();

@@ -1,0 +1,129 @@
+/* Each night is a piece of the folding rule from 16 to 8 o'clock; the three spans that pay light up. Colours of components/landing. */
+.tool input {
+  min-height: 2.75rem;
+  padding: 0.4rem 0.6rem;
+  border: 1px solid #8a9a98;
+  border-radius: 6px;
+  background: #fff;
+  color: var(--text);
+  font-size: 1rem;
+  font-variant-numeric: tabular-nums;
+}
+.tool input:focus-visible,
+.clear:focus-visible {
+  outline: 3px solid var(--text);
+  outline-offset: 2px;
+}
+.amount {
+  display: grid;
+  gap: 0.35rem;
+  max-width: 22rem;
+}
+.amount label {
+  font-weight: 600;
+}
+.amount input {
+  width: 8rem;
+}
+.amount p {
+  font-size: 0.95rem;
+  color: var(--soft);
+}
+.amount .wrong {
+  color: var(--red);
+}
+.week {
+  margin-top: 1.5rem;
+  border-top: 2px solid var(--text);
+}
+.week li {
+  display: grid;
+  gap: 0.6rem 1.5rem;
+  align-items: center;
+  padding-block: 0.9rem;
+  border-bottom: 1px solid #c4d0ce;
+}
+.times {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.75rem;
+}
+.times label {
+  display: grid;
+  min-width: 0;
+  font-size: 0.875rem;
+  color: var(--soft);
+}
+.times input {
+  width: 100%;
+  min-width: 0;
+}
+.night {
+  position: relative;
+  height: 3.6rem;
+  overflow: hidden;
+  background: var(--rule);
+}
+.work {
+  position: absolute;
+  top: 0;
+  height: 0.6rem;
+  background: var(--green);
+}
+.span {
+  position: absolute;
+  top: 0.9rem;
+  display: grid;
+  place-items: center;
+  height: 1.45rem;
+  border: 1px solid var(--text);
+  margin-left: -0.5px;
+  font-size: 0.8125rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.counts {
+  background: var(--deep);
+  color: #fff;
+}
+.hour {
+  position: absolute;
+  bottom: 0;
+  transform: translateX(-50%);
+  font-family: var(--din);
+  font-size: 0.8125rem;
+  font-weight: 700;
+  line-height: 1.15rem;
+}
+.result {
+  min-height: 1.6rem;
+  font-variant-numeric: tabular-nums;
+}
+.sum {
+  margin-top: 1.25rem;
+  font-size: 1.15rem;
+}
+.sum strong {
+  font-family: var(--din);
+  font-size: 1.9rem;
+  line-height: 1.1;
+}
+.clear {
+  min-height: 2.75rem;
+  margin-top: 0.5rem;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 0.3em;
+}
+/* on a phone a day without a shift is only its two fields */
+@media (max-width: 899px) {
+  .empty .night,
+  .empty .result:empty {
+    display: none;
+  }
+}
+@media (min-width: 900px) {
+  .week li {
+    grid-template-columns: 7rem 18rem minmax(0, 1fr) 13rem;
+  }
+}

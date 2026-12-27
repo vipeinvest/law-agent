@@ -1,3 +1,4 @@
+import { nightShare, shareOf } from '@/domain/night-supplement';
 import { describe, expect, it } from 'vitest';
 import { TRADES, allowanceSchema, allowancesIn, allowancesOf, countAllowance, describeAllowance, withAllowance, type Allowance } from '@/domain/allowances';
 import { DEFAULT_PLACES, type Places } from '@/domain/places';
@@ -89,6 +90,18 @@ describe('allowances that follow from the records', () => {
     expect(one('02T16:00', '03T02:00', { type: 'oncall' })).toBe(0);
     expect(describeAllowance(rule(bar))).toBe('je Nacht im Gastgewerbe: ein Drittel je begonnenem Zeitfenster (0–2, 2–4, 4–6 Uhr), 28,50 € für die ganze Nacht');
     expect(allowanceSchema.safeParse(rule({ ...bar, unit: 'h', amount: null })).success).toBe(false);
+  });
+  it('the calculator for visitors says the same as the bookings', () => {
+    const clock = (q: number) => `${String(Math.floor(q / 12) % 24).padStart(2, '0')}:${String((q % 12) * 5).padStart(2, '0')}`;
+    const bar = { kind: 'hospitality', place: null, unit: 'eur', amount: 28.5 } as const;
+    const base = Date.UTC(2026, 2, 1, 23); // Monday 2 March, midnight in Vienna
+    for (let from = 0; from < 288; from += 5) for (let length = 1; length <= 192; length += 7) {
+      const [startAt, endAt] = [from, from + length].map((q) => new Date(base + q * 300_000).toISOString());
+      const share = nightShare(clock(from), clock(from + length))!;
+      expect(shareOf(share.sixths, 28.5), `${clock(from)} to ${clock(from + length)}`).toBe(count(bar, [day(1, { entries: [{ type: 'work', startAt, endAt, breaks: null } as never] })]).qty);
+    }
+    expect(nightShare('08:00', '07:00')).toBeNull();
+    expect(nightShare('04:59', '10:00')!.sixths).toBe(2);
   });
   it('work between two times: evenings and Saturdays in shops, nights in a bakery', () => {
     // 2 March 2026 is a Monday; times in UTC, one hour behind
