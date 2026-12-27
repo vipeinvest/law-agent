@@ -969,15 +969,16 @@ test('staff list: pasted from Excel, checked, and created in one go', async ({ b
   const page = await ctx.newPage();
   const n = Date.now();
   await page.goto('/admin/mitarbeiter/import');
-  await page.getByLabel('Mitarbeiterliste').fill(`Name\tE-Mail\tWochenstunden\nLisa Liste\tliste.a.${n}@steinerfood.com\t38,5\nLeo Liste\tliste.b.${n}@steinerfood.com\t20\nOlga Ohne ${n}\t\t40\nToni Tippfehler\ttoni@\t40\nBert Weg ${n}\t\t10\nSumme\t\t148,5`);
+  await page.getByLabel('Mitarbeiterliste').fill(`Name\tE-Mail\tWochenstunden\tBefristet bis\nLisa Liste\tliste.a.${n}@steinerfood.com\t38,5\t31.8.2098\nLeo Liste\tliste.b.${n}@steinerfood.com\t20\nOlga Ohne ${n}\t\t40\nToni Tippfehler\ttoni@\t40\nBert Weg ${n}\t\t10\nSumme\t\t148,5`);
   await page.getByRole('button', { name: 'Vorschau' }).click();
   // the total is no person, and somebody who has left is not wanted either
   await expect(page.getByTestId('staff-summary')).toHaveText('4 Personen neu · 1 mit Problemen · 1 Zeile weggelassen');
   await page.getByRole('button', { name: `Bert Weg ${n} weglassen` }).click();
   await expect(page.getByTestId('staff-summary')).toHaveText('3 Personen neu · 1 mit Problemen · 2 Zeilen weggelassen');
-  // all three columns were recognised, so the choice of columns is only a line
+  await expect(page.getByRole('row').filter({ hasText: 'Lisa Liste' })).toContainText('befristet bis 31.8.2098');
+  // all columns were recognised, so the choice of columns is only a line
   await expect(page.getByLabel('Wochenstunden')).toBeHidden();
-  await page.getByText('Erkannt: Name aus „Name“, E-Mail aus „E-Mail“, Wochenstunden aus „Wochenstunden“.').click();
+  await page.getByText('Erkannt: Name aus „Name“, E-Mail aus „E-Mail“, Wochenstunden aus „Wochenstunden“, Befristet bis aus „Befristet bis“.').click();
   await page.getByLabel('Wochenstunden').selectOption('');
   await expect(page.getByRole('row').filter({ hasText: 'Leo Liste' })).not.toContainText('20:00');
   await page.getByLabel('Wochenstunden').selectOption({ label: 'Wochenstunden' });

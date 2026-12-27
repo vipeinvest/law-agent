@@ -437,3 +437,38 @@ Dora Dach\tnur Mail\t`;
   expect((await read('Anna Arm\t0664 1234567\nBert Bein\t0664 7654321')).columns.phone).toBe(1);
   expect((await read('Name\tTelefon privat\nAnna Arm\t0664 1234567')).columns.phone).toBeUndefined();
 });
+
+it('takes over the end of a trial period and of a fixed term, where it is still ahead', async () => {
+  const day = (n: number) => toISODate(new Date(Date.now() + n * 86_400_000), 'Europe/Vienna');
+  const at = (n: number) => day(n).split('-').reverse().join('.');
+  const list = `Name\tEintritt\tProbezeit bis\tBefristet bis
+Anna Neu\t${at(-3)}\t${at(20)}\tbis ${at(200)}
+Bert Lang\t1.3.2019\t31.3.2019\tunbefristet
+Cora Vier\t${at(-3)}\t14 Tage\tnein
+Dora Alt\t1.3.2019\t-\t31.3.2020
+Emil Ja\t${at(-3)}\t\tja
+Fred Vorher\t${at(30)}\t\t${at(10)}`;
+  const { table, columns } = await read(list);
+  expect(columns).toMatchObject({ name: 0, startDate: 1, probation: 2, fixedTerm: 3 });
+  const preview = await post({ table, columns });
+  expect(preview.rows.map((r: { state: string; probation: string | null; fixedTerm: string | null; datesLeftOut?: string[] }) => [r.state, r.probation, r.fixedTerm, r.datesLeftOut])).toEqual([
+    ['new', day(20), day(200), undefined],
+    ['new', null, null, undefined],
+    ['new', day(10), null, undefined],
+    ['new', null, null, ['Befristung war am 31.3.2020 zu Ende, wird nicht übernommen']],
+    ['new', null, null, ['Befristung „ja“ nicht lesbar, wird nicht übernommen']],
+    ['error', null, null, undefined],
+  ]);
+  expect(preview.rows[5]).toMatchObject({ error: 'Ende der Befristung liegt vor dem Eintritt', faults: ['fixedTerm'] });
+  expect((await run(list)).created).toBe(5);
+  const { rows } = await b.db.query(`select u.name, d.kind, d.due::text, d.due - d.remind_on as lead from zt_contract_dates d join zt_users u on u.id = d.user_id order by u.name, d.due`);
+  expect(rows).toEqual([
+    { name: 'Anna Neu', kind: 'probation', due: day(20), lead: 14 },
+    { name: 'Anna Neu', kind: 'fixed_term', due: day(200), lead: 42 },
+    { name: 'Cora Vier', kind: 'probation', due: day(10), lead: 5 },
+  ]);
+  // a column that says only yes or no, or when something began, is left out and named as such
+  expect((await read(`Name\tBefristet\nAnna Neu\tja\nBert Lang\tja`)).columns.fixedTerm).toBeUndefined();
+  expect((await read(`Name\tBefristet seit\nAnna Neu\t1.3.2026`)).columns.fixedTerm).toBeUndefined();
+  expect((await read(`Liste Küche\n\nMitarbeiter\tProbezeit bis\tVertragsende\nAnna Neu\t1 Monat\t${at(90)}`)).columns).toMatchObject({ name: 0, probation: 1, fixedTerm: 2 });
+});

@@ -25,6 +25,8 @@ const FIELDS: Array<[StaffField, string]> = [
   ['weeklyHours', 'Wochenstunden'],
   ['workDays', 'Arbeitstage'],
   ['startDate', 'Eintritt'],
+  ['probation', 'Probezeit bis'],
+  ['fixedTerm', 'Befristet bis'],
   ['vacationDays', 'Urlaubstage im Jahr'],
   ['vacationLeft', 'Resturlaub (mit heurigem Anspruch)'],
   ['balance', 'Startsaldo (Stunden)'],
@@ -193,13 +195,13 @@ function StaffImportOpen({ weekly, usual, midMonth }: { weekly: string; usual: D
   const apprentices = result?.rows.filter((r) => r.state === 'new' && r.ageUnknown).map((r) => r.name) ?? [];
   const unused = table?.headers.filter((h, i) => !Object.values(columns).includes(i) && table.rows.some((r, k) => !skip.includes(k) && r[i]?.trim())) ?? [];
   const found = FIELDS.filter(([f]) => columns[f] != null);
-  // the fifteen fields only where something is left to decide
+  // all the fields only where something is left to decide
   const unclear = unused.length > 0 || (columns.name == null && (columns.firstName == null || columns.lastName == null));
   return (
     <div className="space-y-4">
       {!done && (
         <Card title="1. Liste einfügen">
-          <p className="text-sm text-muted mb-3">In Excel die Zeilen samt Überschriften markieren, kopieren und hier einfügen, oder von Hand eine Person je Zeile schreiben: „Anna Huber, anna@mail.at, 20 Std“. Nötig ist nur der Name. Ohne E-Mail-Adresse schickst du nachher einen Link per WhatsApp, oder die Person stempelt am gemeinsamen Tablet. Personalnummer, Wochenstunden, Arbeitstage, Eintritt, Urlaubstage, Startsaldo, Abteilung, Geburtsdatum, Telefon und Sprache (z. B. Türkisch, für Einladung und App) werden erkannt, wenn es sie gibt.</p>
+          <p className="text-sm text-muted mb-3">In Excel die Zeilen samt Überschriften markieren, kopieren und hier einfügen, oder von Hand eine Person je Zeile schreiben: „Anna Huber, anna@mail.at, 20 Std“. Nötig ist nur der Name. Ohne E-Mail-Adresse schickst du nachher einen Link per WhatsApp, oder die Person stempelt am gemeinsamen Tablet. Personalnummer, Wochenstunden, Arbeitstage, Eintritt, Ende von Probezeit und Befristung, Urlaubstage, Startsaldo, Abteilung, Geburtsdatum, Telefon und Sprache (z. B. Türkisch, für Einladung und App) werden erkannt, wenn es sie gibt.</p>
           <textarea className="input font-mono text-xs min-h-[7rem]" aria-label="Mitarbeiterliste" value={text} onChange={(e) => setText(e.target.value)} placeholder={'Name\tE-Mail\tWochenstunden\tEintritt\nAnna Huber\tanna@firma.at\t38,5\t01.09.2020'} />
           <div className="mt-3 flex flex-col sm:flex-row sm:items-center gap-3">
             <button className="btn-primary" onClick={() => read({ text })} disabled={busy || !text.trim()}>
@@ -354,7 +356,7 @@ function StaffImportOpen({ weekly, usual, midMonth }: { weekly: string; usual: D
                       {r.state !== 'skipped' && <div className="text-xs text-muted">{r.email || (r.state === 'error' ? '–' : 'ohne E-Mail')}</div>}
                       {/* on a phone the other columns lie outside the picture */}
                       {r.state === 'new' && <div className="text-xs sm:hidden">{fmtH(r.weeklyMinutes)}, {daysOf(r)}, {fmtNumber(r.vacationDays)} Tage Urlaub</div>}
-                      {r.state === 'new' && (r.department || r.birthDate || r.phone || r.phoneUnread || r.lang || r.langUnknown) && <div className="text-xs text-muted">{[r.department, r.phone, r.phoneUnread && `Telefon „${r.phoneUnread}“ nicht lesbar, wird nicht übernommen`, r.lang && LANG_NAMES[r.lang], r.langUnknown && `Sprache „${r.langUnknown}“ keine der App-Sprachen, die Person wählt selbst`, r.birthDate && `unter 18, geboren ${fmtDate(r.birthDate)}`].filter(Boolean).join(' · ')}</div>}
+                      {r.state === 'new' && (r.department || r.birthDate || r.phone || r.phoneUnread || r.lang || r.langUnknown || r.probation || r.fixedTerm || r.datesLeftOut) && <div className="text-xs text-muted">{[r.department, r.probation && `Probezeit bis ${fmtDate(r.probation)}`, r.fixedTerm && `befristet bis ${fmtDate(r.fixedTerm)}`, ...(r.datesLeftOut ?? []), r.phone, r.phoneUnread && `Telefon „${r.phoneUnread}“ nicht lesbar, wird nicht übernommen`, r.lang && LANG_NAMES[r.lang], r.langUnknown && `Sprache „${r.langUnknown}“ keine der App-Sprachen, die Person wählt selbst`, r.birthDate && `unter 18, geboren ${fmtDate(r.birthDate)}`].filter(Boolean).join(' · ')}</div>}
                       {r.error && (
                         <div className="text-xs text-red-700" id={`fault-${r.row}`}>
                           Zeile {r.row}: {r.error}
