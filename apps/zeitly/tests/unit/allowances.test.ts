@@ -55,7 +55,7 @@ describe('allowances that follow from the records', () => {
     const night = [day(1, { nightMinutes: 120, entries: [part('work', '02T21:00', '02T23:00')] }), day(2, { nightMinutes: 300, entries: [part('work', '02T23:00', '03T04:00')] })];
     expect(count({ kind: 'night', place: null, unit: 'h' }, night)).toEqual({ days: 1, qty: 7 });
   });
-  it('the night supplement of hotels and restaurants: a third for every two hours begun after midnight', () => {
+  it('the night supplement of hotels and restaurants: a third for each span of two hours after midnight with work in it', () => {
     const bar = { kind: 'hospitality', place: null, unit: 'eur', amount: 28.5 } as const;
     // Monday 2 March 2026 on; times in UTC, one hour behind
     const work = (from: string, to: string, more: object = {}) => ({ type: 'work', startAt: `2026-03-${from}:00.000Z`, endAt: `2026-03-${to}:00.000Z`, breaks: null, ...more }) as never;
@@ -69,9 +69,13 @@ describe('allowances that follow from the records', () => {
     expect(one('02T21:00', '03T07:00')).toBe(28.5);
     // beginning just before four, just before five, from five on, from half past five on
     expect([one('03T02:59', '03T10:00'), one('03T03:59', '03T10:00'), one('03T04:00', '03T10:00'), one('03T04:29', '03T10:00'), one('03T04:30', '03T10:00')]).toEqual([19, 9.5, 4.75, 4.75, 0]);
-    // a break between half past midnight and one, when it is known
-    expect(one('02T16:00', '03T01:20', { breaks: [{ start: '2026-03-02T23:30:00.000Z', end: '2026-03-03T00:00:00.000Z' }] })).toBe(9.5);
-    expect(one('02T16:00', '03T01:20')).toBe(19);
+    // the clock counts and not the length: from one to three are two spans, from two to four is one, from three on two
+    expect([one('03T00:00', '03T02:00'), one('03T01:00', '03T03:00'), one('03T02:00', '03T10:00')]).toEqual([19, 9.5, 19]);
+    // the examples of the chamber of commerce: until 03:15, from 05:15 on
+    expect([one('02T16:00', '03T02:15'), one('03T04:15', '03T10:00')]).toEqual([19, 4.75]);
+    // a break from two to four, when it is known
+    expect(one('02T16:00', '03T03:30', { breaks: [{ start: '2026-03-03T01:00:00.000Z', end: '2026-03-03T03:00:00.000Z' }] })).toBe(19);
+    expect(one('02T16:00', '03T03:30', { breakMinutes: 120 })).toBe(28.5);
     // two parts of one night are one night, two nights are two
     expect(nights([1, [work('02T16:00', '02T23:30')]], [2, [work('02T23:45', '03T00:50'), work('03T16:00', '04T00:30')]])).toEqual({ days: 2, qty: 19 });
     // seconds of the clock begin no further third: 00:00:40 is shown as 00:00
@@ -83,7 +87,7 @@ describe('allowances that follow from the records', () => {
     expect(countAllowance(rule(bar), [evening], DEFAULT_PLACES, { after: morning })).toEqual({ days: 1, qty: 28.5 });
     expect(countAllowance(rule(bar), [morning], DEFAULT_PLACES, { before: evening })).toEqual({ days: 0, qty: 0 });
     expect(one('02T16:00', '03T02:00', { type: 'oncall' })).toBe(0);
-    expect(describeAllowance(rule(bar))).toBe('je Nacht im Gastgewerbe: ein Drittel je begonnene 2 Stunden zwischen 0 und 6 Uhr, 28,50 € für die ganze Nacht');
+    expect(describeAllowance(rule(bar))).toBe('je Nacht im Gastgewerbe: ein Drittel je begonnenem Zeitfenster (0–2, 2–4, 4–6 Uhr), 28,50 € für die ganze Nacht');
     expect(allowanceSchema.safeParse(rule({ ...bar, unit: 'h', amount: null })).success).toBe(false);
   });
   it('work between two times: evenings and Saturdays in shops, nights in a bakery', () => {

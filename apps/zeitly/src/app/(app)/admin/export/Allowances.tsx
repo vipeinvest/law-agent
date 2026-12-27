@@ -285,7 +285,7 @@ export function AllowanceRules({ year, month, rules: known, places, departments,
               </Field>
             )}
             {hotel ? (
-              <Field label="Euro für die ganze Nacht" htmlFor="al-amount" hint="Der volle Zuschlag aus der Lohn- oder Gehaltsordnung. Fairhours rechnet ein Drittel je begonnene 2 Stunden, ein Sechstel bei Beginn ab 5 Uhr und nichts bei Beginn ab 5:30 Uhr.">
+              <Field label="Euro für die ganze Nacht" htmlFor="al-amount" hint="Der volle Zuschlag aus der Lohn- oder Gehaltsordnung. Fairhours rechnet ein Drittel für jedes Zeitfenster, in dem gearbeitet wurde (0 bis 2, 2 bis 4, 4 bis 6 Uhr), ein Sechstel bei Beginn ab 5 Uhr und nichts bei Beginn ab 5:30 Uhr.">
                 <input id="al-amount" className="input" inputMode="decimal" value={v.amount} onChange={(e) => setV({ ...v, amount: e.target.value })} required placeholder="28,50" autoComplete="off" />
               </Field>
             ) : (

@@ -115,25 +115,27 @@ const workOf = (d: Day, travelIsWork: boolean) =>
       : [],
   );
 
+const SPANS = [['00:00', '02:00'], ['02:00', '04:00'], ['04:00', '06:00']] as const;
 /**
- * Share of the night supplement in the collective agreement of hotels and restaurants (part XV): a third for every two
- * hours begun between midnight and six; a sixth when work begins at five or later, nothing from half past five on. Each
- * night with the day it was booked on. Breaks count as work when only their length is known, not when they were.
+ * Share of the night supplement in the collective agreement of hotels and restaurants (part XV): a third for each of
+ * the spans 0 to 2, 2 to 4 and 4 to 6 in which there is work, however short; a sixth when work begins at five or later,
+ * nothing from half past five on. Each night with the day it was booked on. Breaks count as work when only their length
+ * is known, not when they were.
  */
 function hospitalityNights(days: Day[], { tz, travelIsWork }: Counting): Array<{ day: ISODate; share: number }> {
-  const nights = new Map<ISODate, { day: ISODate; minutes: number; from: string }>();
+  const nights = new Map<ISODate, { day: ISODate; spans: Set<string>; from: string }>();
   for (const d of days) for (const e of workOf(d, travelIsWork)) {
     for (let night = toISODate(e.startAt, tz); night <= toISODate(e.endAt, tz); night = addDays(night, 1)) {
-      const [midnight, six] = [localDateTimeToInstant(night, '00:00', tz), localDateTimeToInstant(night, '06:00', tz)];
-      const minutes = workedWithin(e, (from, to) => Math.max(0, minutesBetween(from > midnight ? from : midnight, to < six ? to : six)));
-      if (minutes <= 0) continue;
+      const at = (time: string) => localDateTimeToInstant(night, time, tz);
+      const worked = SPANS.filter(([a, b]) => workedWithin(e, (from, to) => Math.max(0, minutesBetween(from > at(a) ? from : at(a), to < at(b) ? to : at(b)))) > 0);
+      if (!worked.length) continue;
       const known = nights.get(night);
-      nights.set(night, known ? { ...known, minutes: known.minutes + minutes, from: e.startAt < known.from ? e.startAt : known.from } : { day: d.date, minutes, from: e.startAt });
+      nights.set(night, { day: known?.day ?? d.date, spans: new Set([...(known?.spans ?? []), ...worked.map(([a]) => a)]), from: known && known.from < e.startAt ? known.from : e.startAt });
     }
   }
-  return [...nights].flatMap(([night, { day, minutes, from }]) => {
+  return [...nights].flatMap(([night, { day, spans, from }]) => {
     const late = (time: string) => from >= localDateTimeToInstant(night, time, tz);
-    const share = late('05:30') ? 0 : late('05:00') ? 1 / 6 : Math.min(3, Math.ceil(minutes / 120)) / 3;
+    const share = late('05:30') ? 0 : late('05:00') ? 1 / 6 : spans.size / 3;
     return share ? [{ day, share }] : [];
   });
 }
@@ -202,7 +204,7 @@ export function countAllowance(r: Allowance, month: Day[], places: Places, more:
 
 /** "je Tag im Außendienst ab 3 h, nur Sa, So und Feiertag" */
 export function describeAllowance(r: Allowance, department?: string | null): string {
-  if (r.kind === 'hospitality') return [`je Nacht im Gastgewerbe: ein Drittel je begonnene 2 Stunden zwischen 0 und 6 Uhr, ${fmtAmount(r.amount!, 'eur')} für die ganze Nacht`, r.departmentId && `nur ${department ?? 'eine gelöschte Abteilung'}`].filter(Boolean).join(', ');
+  if (r.kind === 'hospitality') return [`je Nacht im Gastgewerbe: ein Drittel je begonnenem Zeitfenster (0–2, 2–4, 4–6 Uhr), ${fmtAmount(r.amount!, 'eur')} für die ganze Nacht`, r.departmentId && `nur ${department ?? 'eine gelöschte Abteilung'}`].filter(Boolean).join(', ');
   const what = { place: `je Tag am Ort „${r.place ? placeLabel(r.place) : ''}“`, oncall: 'je Tag Rufbereitschaft', night: 'je Tag mit Nachtarbeit', work: 'je Arbeitstag', hours: `je Tag mit Arbeit zwischen ${r.window?.start} und ${r.window?.end} Uhr` }[r.kind];
   return [
     what + (r.minMinutes > 1 ? ` ab ${formatHoursInput(r.minMinutes)} h${r.kind === 'hours' ? ' in dieser Zeit' : ''}` : ''),
