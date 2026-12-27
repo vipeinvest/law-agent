@@ -305,7 +305,9 @@ test('roster budget: admin sets cost rate and weekly budget, planner shows cost,
   const summary = page.getByTestId('labor-summary');
   await expect(summary).toBeVisible();
   // Tobias 42.5 h at 30, Lukas 40 h at 34, Nina 40 h at 41, Sarah 20 h at 26 EUR, above the 500 EUR budget
-  await expect(page.getByTestId('labor-cost')).toContainText('4.795');
+  // on a Sunday the 4 hours Lukas has on „last Saturday“ (test above) lie in this week too
+  const sunday = today.getUTCDay() === 0;
+  await expect(page.getByTestId('labor-cost')).toContainText(sunday ? '4.931' : '4.795');
   await expect(page.getByTestId('budget-status')).toContainText('über Budget');
   await page.getByRole('button', { name: /^Fr \d/ }).click(); // a phone shows one day, at first today
   await expect(page.getByTestId('plan-absence').filter({ hasText: 'Urlaub' }).first()).toBeVisible();
@@ -317,7 +319,7 @@ test('roster budget: admin sets cost rate and weekly budget, planner shows cost,
   await expect(page.getByTestId('budget-status')).toContainText('frei');
   // one department alone, held against its own budget
   await page.getByRole('navigation', { name: 'Abteilung' }).getByRole('link', { name: /^Verkauf/ }).click();
-  await expect(page.getByTestId('labor-cost')).toContainText('2.635');
+  await expect(page.getByTestId('labor-cost')).toContainText(sunday ? '2.771' : '2.635');
   await expect(page.getByTestId('budget-status')).toContainText('von € 2.700');
   await expect(page.locator('main')).not.toContainText('Nina Hofer');
   // the week check warns about the shift on the approved absence
