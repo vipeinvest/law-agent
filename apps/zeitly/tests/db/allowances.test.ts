@@ -8,7 +8,7 @@ import * as api from '@/app/api/admin/pay-items/route';
 import * as departments from '@/app/api/admin/departments/route';
 import * as users from '@/app/api/admin/users/route';
 import type { Allowance } from '@/domain/allowances';
-import { departmentOn, suggestions } from '@/lib/allowances';
+import { departmentOn, suggestionsOf } from '@/lib/allowances';
 import { payrollMonth } from '@/lib/export/common';
 import { payItems } from '@/lib/pay-items';
 import { savePlaces } from '@/lib/places';
@@ -42,7 +42,7 @@ beforeEach(async () => {
 const save = (rules: Allowance[], known: Allowance[] = []) => b.call(api.PATCH, { method: 'PATCH', body: { known, rules } });
 const open = async (month = 3, who = boss) => {
   const s = await b.session(who);
-  return suggestions(s.org, await payrollMonth(b.db, s, 2026, month), await payItems(b.db, s, 2026, month));
+  return suggestionsOf(b.db, s.org, await payrollMonth(b.db, s, 2026, month), await payItems(b.db, s, 2026, month));
 };
 const brief = async (month = 3) => (await open(month)).map((x) => `${x.name} ${x.label} ${x.qty} ${x.unit}, ${x.days} da ${x.there}`);
 const take = async (list?: Array<{ rule: string; userId: string; qty: number }>) => b.call(api.POST, { body: { action: 'take', year: 2026, month: 3, picks: (list ?? (await open())).map(({ rule, userId, qty }) => ({ rule, userId, qty })) } });
@@ -211,4 +211,14 @@ it('hours between two times, on Saturdays only, are stored and offered in hours'
   const known = (await b.session(boss)).org.settings.allowances as Allowance[];
   expect((await save([{ ...saturday, window: { start: '14:00', end: '18:00' } }], known)).status).toBe(200);
   expect(await brief()).toEqual(['Bert Bein Samstag ab 13 Uhr 2.5 h, 1 da null']);
+});
+
+it('a night across the edge of the month is counted once, in the month in which it began', async () => {
+  await b.db.query(`update zt_time_entries set end_at = '2026-04-01T00:00:00+02:00' where id = $1`, [await b.entry(anna, '2026-03-31', '18:00', '23:00')]);
+  await b.entry(anna, '2026-04-01', '00:00', '05:00');
+  const night: Allowance = { ...WORK, label: 'Nachtzulage', kind: 'night', unit: 'eur', amount: 10 };
+  const shop: Allowance = { ...FIELD, label: 'Ab 22 Uhr', kind: 'hours', place: null, window: { start: '22:00', end: '06:00' }, unit: 'h', amount: null };
+  expect((await save([night, shop])).status).toBe(200);
+  expect((await brief(3)).filter((x) => x.startsWith('Anna'))).toEqual(['Anna Arm Nachtzulage 10 eur, 1 da null', 'Anna Arm Ab 22 Uhr 7 h, 1 da null']);
+  expect((await brief(4)).filter((x) => x.startsWith('Anna'))).toEqual([]);
 });

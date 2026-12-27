@@ -134,6 +134,17 @@ const monthText = (m: string) => fmtMonth(Number(m.slice(0, 4)), Number(m.slice(
 const EMPTY = { id: '', from: '', label: '', code: '', what: '', min: '', start: '', end: '', days: 'all' as Allowance['days'], unit: 'st' as Allowance['unit'], amount: '', departmentId: '' };
 const draftOf = (r: Allowance, month: string): typeof EMPTY => ({ id: r.id, from: r.from > month ? r.from : month, label: r.label, code: r.code, what: r.kind === 'place' ? `place:${r.place}` : r.kind, min: r.minMinutes > 1 ? formatHoursInput(r.minMinutes) : '', start: r.window?.start ?? '', end: r.window?.end ?? '', days: r.days, unit: r.unit, amount: r.amount === null ? '' : String(r.amount).replace('.', ','), departmentId: r.departmentId ?? '' });
 
+const NIGHT_SUPPLEMENT = 'Nachtarbeitszuschlag';
+/** What was filled in for one kind does not stay for another. */
+function withKind(v: typeof EMPTY, what: string): typeof EMPTY {
+  const next = { ...v, what };
+  if (v.what === 'hospitality') Object.assign(next, { unit: 'st', amount: '', label: v.label === NIGHT_SUPPLEMENT ? '' : v.label });
+  if (v.what === 'hours') Object.assign(next, { start: '', end: '', unit: v.unit === 'h' ? 'st' : v.unit });
+  if (what === 'hospitality') Object.assign(next, { min: '', days: 'all', unit: 'eur', amount: '', label: next.label || NIGHT_SUPPLEMENT });
+  if (what === 'hours') next.unit = 'h';
+  return next;
+}
+
 /** Which allowances the company pays for which days. */
 export function AllowanceRules({ year, month, rules: known, places, departments, onClose }: Omit<AllowanceProps, 'suggestions'> & { onClose: () => void }) {
   const router = useRouter();
@@ -164,7 +175,7 @@ export function AllowanceRules({ year, month, rules: known, places, departments,
     e.preventDefault();
     if (!v) return;
     const min = v.min.trim() ? parseHours(v.min) : 0;
-    if (min === null || min > 1440) return setError('Bitte bei „Ab wie vielen Stunden am Tag“ höchstens 24 Stunden angeben, z. B. 3 oder 4:30.');
+    if (min === null || min > 1440) return setError('Bitte bei „Ab wie vielen Stunden“ höchstens 24 Stunden angeben, z. B. 3 oder 4:30.');
     const amount = v.unit === 'eur' ? parseAmount(v.amount) : null;
     if (v.unit === 'eur' && (amount === null || amount <= 0 || amount > 10_000)) return setError('Bitte den Betrag angeben, z. B. 12,50.');
     if (v.what === 'hours' && v.start === v.end) return setError('Bitte zwei verschiedene Uhrzeiten angeben.');
@@ -206,7 +217,7 @@ export function AllowanceRules({ year, month, rules: known, places, departments,
                   {trade}
                 </button>
               ))}
-              <button type="button" className="btn-ghost btn-sm border border-line" onClick={() => setV({ ...v, what: 'hospitality', label: 'Nachtarbeitszuschlag', unit: 'eur' })}>
+              <button type="button" className="btn-ghost btn-sm border border-line" onClick={() => setV(withKind(v, 'hospitality'))}>
                 Gastgewerbe
               </button>
             </div>
@@ -219,7 +230,7 @@ export function AllowanceRules({ year, month, rules: known, places, departments,
               <input id="al-label" className="input" value={v.label} onChange={(e) => setV({ ...v, label: e.target.value })} maxLength={80} required placeholder="z. B. Außendienst" autoComplete="off" />
             </Field>
             <Field label="Für jeden Tag mit" htmlFor="al-what">
-              <select id="al-what" className="input" value={v.what} onChange={(e) => setV(e.target.value === 'hospitality' ? { ...v, what: 'hospitality', min: '', days: 'all', unit: 'eur', label: v.label || 'Nachtarbeitszuschlag' } : { ...v, what: e.target.value, unit: e.target.value === 'hours' ? 'h' : v.unit })} required>
+              <select id="al-what" className="input" value={v.what} onChange={(e) => setV(withKind(v, e.target.value))} required>
                 <option value="">Bitte wählen</option>
                 {[...new Set([...places, ...used])].map((l) => (
                   <option key={l} value={`place:${l}`}>
@@ -243,7 +254,7 @@ export function AllowanceRules({ year, month, rules: known, places, departments,
                     <input id="al-end" type="time" className="input" value={v.end} onChange={(e) => setV({ ...v, end: e.target.value })} required />
                   </Field>
                 </div>
-                <p className="text-xs text-muted">Zum Beispiel 18:30 bis 20:00 im Handel. Mitternacht ist 00:00. Stunden nach Mitternacht zählen zum nächsten Tag.</p>
+                <p className="text-xs text-muted">Zum Beispiel 18:30 bis 20:00 im Handel. Mitternacht ist 00:00. Eine Nachtschicht zählt als ein Tag.</p>
               </>
             )}
             {!hotel && (
@@ -256,7 +267,7 @@ export function AllowanceRules({ year, month, rules: known, places, departments,
                     <option value="off">Samstag, Sonntag und Feiertag</option>
                   </select>
                 </Field>
-                <Field label="Ab wie vielen Stunden am Tag (optional)" htmlFor="al-min">
+                <Field label={v.what === 'hours' ? 'Ab wie vielen Stunden in dieser Zeit (optional)' : 'Ab wie vielen Stunden am Tag (optional)'} htmlFor="al-min">
                   <HoursInput id="al-min" value={v.min} onChange={(min) => setV({ ...v, min })} />
                 </Field>
               </>

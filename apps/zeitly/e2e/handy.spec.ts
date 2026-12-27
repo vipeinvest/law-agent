@@ -1251,6 +1251,12 @@ test('the night supplement of hotels and restaurants is counted in thirds', asyn
   await page.getByRole('button', { name: 'Aus den Zeiten berechnen' }).click();
   const form = page.getByRole('dialog');
   await form.getByLabel('Für jeden Tag mit').selectOption({ label: 'Nachtarbeit im Gastgewerbe (0 bis 6 Uhr)' });
+  await form.getByLabel('Euro für die ganze Nacht').fill('9');
+  // nothing of it stays when it is something else after all
+  await form.getByLabel('Für jeden Tag mit').selectOption({ label: 'Rufbereitschaft' });
+  await expect(form.getByLabel('Name der Zulage')).toHaveValue('');
+  await expect(form.getByLabel('Was gemeldet wird')).toHaveValue('st');
+  await form.getByLabel('Für jeden Tag mit').selectOption({ label: 'Nachtarbeit im Gastgewerbe (0 bis 6 Uhr)' });
   await expect(form.getByLabel('Name der Zulage')).toHaveValue('Nachtarbeitszuschlag');
   await expect(form.getByLabel('An welchen Tagen')).toHaveCount(0);
   await form.getByLabel('Name der Zulage').fill(name);

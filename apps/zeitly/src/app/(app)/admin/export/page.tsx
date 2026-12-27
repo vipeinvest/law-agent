@@ -14,7 +14,7 @@ import Link from 'next/link';
 import { LeavingFigures } from '@/components/LeavingCard';
 import { leavingIn } from '@/lib/leaving';
 import { allowancesOf } from '@/domain/allowances';
-import { suggestions } from '@/lib/allowances';
+import { suggestionsOf } from '@/lib/allowances';
 import { listDepartments } from '@/lib/departments';
 import { orgPlaces } from '@/lib/places';
 import { hasPayItems, knownPayItems, latePayItems, openPayItems, payableUsers, payItems, seesPayItems } from '@/lib/pay-items';
@@ -217,7 +217,7 @@ export default async function ExportPage({ searchParams }: { searchParams: { m?:
           canEdit={edits}
           allowances={{
             rules: allowancesOf(s.org.settings),
-            suggestions: isAdmin(s.user) ? suggestions(s.org, data, items) : [],
+            suggestions: isAdmin(s.user) ? await suggestionsOf(db, s.org, data, items) : [],
             places: orgPlaces(s.org).list,
             departments: isAdmin(s.user) ? (await listDepartments(db, s.org.id)).map(({ id, name }) => ({ id, name })) : [],
           }}

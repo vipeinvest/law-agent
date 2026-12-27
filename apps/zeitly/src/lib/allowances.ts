@@ -1,11 +1,14 @@
 import 'server-only';
 import { z } from 'zod';
-import type { Db } from '@/db/client';
-import { allowancesIn, allowancesOf, allowancesSchema, countAllowance, type Allowance } from '@/domain/allowances';
+import type { Db, DbClient } from '@/db/client';
+import { allowancesIn, allowancesOf, allowancesSchema, countAllowance, type Allowance, type Day } from '@/domain/allowances';
 import { holidayMap } from '@/domain/holidays';
 import { placesOf } from '@/domain/places';
 import { fmtAmount, type PayUnit } from '@/domain/pay-items';
-import type { ISODate } from '@/domain/types';
+import { workedWithin } from '@/domain/breaks';
+import { entryNetMinutes } from '@/domain/rules';
+import { addDays, isoWeekday, monthRange, nightOverlapMinutes } from '@/domain/time';
+import type { ISODate, TimeEntry } from '@/domain/types';
 import { ApiError } from './api';
 import { audit, type AuditActor } from './audit';
 import type { Session } from './auth';
@@ -14,7 +17,7 @@ import { payrollMonth, type OrgMonth } from './export/common';
 import { inTx } from './locks';
 import { orgRules, type OrgRow, type UserRow } from './org';
 import { insertPayItem, lockPayItems, payItems, type PayItem } from './pay-items';
-import { isLockedStatus } from './repo';
+import { isLockedStatus, listEntriesOf, toEntry } from './repo';
 
 /** What the records say and the list for payroll does not have yet; less than nothing when it holds too much. */
 export interface Suggestion {
@@ -45,13 +48,48 @@ export const departmentOn = (u: Pick<UserRow, 'department_id' | 'department_hist
 const sum = (items: PayItem[]) => items.reduce((n, i) => n + i.qty, 0);
 const cents = (n: number) => Math.round(n * 100) / 100;
 
-export function suggestions(org: OrgRow, month: OrgMonth, items: PayItem[]): Suggestion[] {
+type Edges = Map<string, { before?: Day; after?: Day }>;
+
+/** The last day before the month and the first one after it: a night across the edge is counted once, in the month in which it began. */
+async function edgesOf(db: DbClient, org: OrgRow, { year, month, employees }: OrgMonth): Promise<Edges> {
+  const edges: Edges = new Map();
+  const first = `${year}-${String(month).padStart(2, '0')}`;
+  if (!allowancesIn(allowancesOf(org.settings), first).some((r) => ['oncall', 'night', 'hours', 'hospitality'].includes(r.kind))) return edges;
+  const { from, to } = monthRange(year, month);
+  const ids = employees.map((e) => e.user.id);
+  const rules = orgRules(org);
+  const tz = org.time_zone;
+  for (const [side, date] of [['before', addDays(from, -1)], ['after', addDays(to, 1)]] as const) {
+    const byUser = new Map<string, TimeEntry[]>();
+    for (const row of await listEntriesOf(db, org.id, ids, date, date)) byUser.set(row.user_id, [...(byUser.get(row.user_id) ?? []), toEntry(row)]);
+    for (const [id, entries] of byUser) {
+      const own = entries.filter((e) => e.type === 'work' || (e.type === 'travel' && rules.travelCountsAsWork));
+      const total = (list: TimeEntry[]) => list.reduce((n, e) => n + entryNetMinutes(e, rules), 0);
+      const nightMinutes = own.reduce((n, e) => n + (e.startAt && e.endAt ? workedWithin({ startAt: e.startAt, endAt: e.endAt, breaks: e.breaks }, (a, b) => nightOverlapMinutes(a, b, rules.nightStart, rules.nightEnd, tz)) : 0), 0);
+      edges.set(id, { ...edges.get(id), [side]: { date, weekday: isoWeekday(date), holidayFactor: 0, workedMinutes: total(own), oncallMinutes: total(entries.filter((e) => e.type === 'oncall')), nightMinutes, locations: {}, entries } satisfies Day });
+    }
+  }
+  return edges;
+}
+
+export async function suggestionsOf(db: DbClient, org: OrgRow, month: OrgMonth, items: PayItem[]): Promise<Suggestion[]> {
+  return suggestions(org, month, items, await edgesOf(db, org, month));
+}
+
+function suggestions(org: OrgRow, month: OrgMonth, items: PayItem[], edges: Edges): Suggestion[] {
   const places = placesOf(org.settings);
   const first = `${month.year}-${String(month.month).padStart(2, '0')}`;
-  const holidays = holidayMap([month.year - 1, month.year, month.year + 1], orgRules(org).extraHolidays);
+  const rules = orgRules(org);
+  const holidays = holidayMap([month.year - 1, month.year, month.year + 1], rules.extraHolidays);
   return allowancesIn(allowancesOf(org.settings), first).flatMap((r) =>
     month.employees.flatMap((e) => {
-      const { days, qty } = countAllowance(r, e.summary.days, places, org.time_zone, (d) => !r.departmentId || departmentOn(e.user, d) === r.departmentId, (d) => holidays.get(d)?.factor ?? 0);
+      const { days, qty } = countAllowance(r, e.summary.days, places, {
+        tz: org.time_zone,
+        travelIsWork: rules.travelCountsAsWork,
+        counts: (d) => !r.departmentId || departmentOn(e.user, d) === r.departmentId,
+        holidayFactor: (d) => holidays.get(d)?.factor ?? 0,
+        ...edges.get(e.user.id),
+      });
       const own = items.filter((i) => i.userId === e.user.id && (i.allowance ? i.allowance === r.id : sameItem(i, r)));
       const counted = sum(own.filter((i) => i.allowance && i.unit === r.unit));
       const typed = sum(own.filter((i) => !i.allowance));
@@ -79,7 +117,7 @@ export async function takeSuggestions(db: Db, s: Session, actor: AuditActor, b: 
   const month = await payrollMonth(db, s, b.year, b.month);
   return inTx(db, async (c) => {
     await lockPayItems(c, s.org.id); // two clicks at once must not enter it twice
-    const now = suggestions(s.org, month, await payItems(c, s, b.year, b.month));
+    const now = await suggestionsOf(c, s.org, month, await payItems(c, s, b.year, b.month));
     const key = (x: { rule: string; userId: string; qty: number }) => `${x.rule} ${x.userId} ${x.qty}`;
     const known = new Map(now.map((x) => [key(x), x]));
     const picked = [...new Set(b.picks.map(key))].map((k) => known.get(k));

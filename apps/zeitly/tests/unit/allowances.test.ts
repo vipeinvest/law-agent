@@ -74,6 +74,14 @@ describe('allowances that follow from the records', () => {
     expect(one('02T16:00', '03T01:20')).toBe(19);
     // two parts of one night are one night, two nights are two
     expect(nights([1, [work('02T16:00', '02T23:30')]], [2, [work('02T23:45', '03T00:50'), work('03T16:00', '04T00:30')]])).toEqual({ days: 2, qty: 19 });
+    // seconds of the clock begin no further third: 00:00:40 is shown as 00:00
+    const clocked = (endAt: string) => one('02T16:00', '02T23:00', { startAt: '2026-03-02T16:00:05.000Z', endAt }).valueOf();
+    expect([clocked('2026-03-02T23:00:40.000Z'), clocked('2026-03-03T01:00:59.000Z'), clocked('2026-03-03T01:01:00.000Z')]).toEqual([0, 9.5, 19]);
+    // a night across the edge of the month belongs to the one in which it began
+    const evening = day(1, { entries: [work('02T16:00', '02T23:30')] });
+    const morning = day(2, { entries: [work('02T23:45', '03T05:00')] });
+    expect(countAllowance(rule(bar), [evening], DEFAULT_PLACES, { after: morning })).toEqual({ days: 1, qty: 28.5 });
+    expect(countAllowance(rule(bar), [morning], DEFAULT_PLACES, { before: evening })).toEqual({ days: 0, qty: 0 });
     expect(one('02T16:00', '03T02:00', { type: 'oncall' })).toBe(0);
     expect(describeAllowance(rule(bar))).toBe('je Nacht im Gastgewerbe: ein Drittel je begonnene 2 Stunden zwischen 0 und 6 Uhr, 28,50 € für die ganze Nacht');
     expect(allowanceSchema.safeParse(rule({ ...bar, unit: 'h', amount: null })).success).toBe(false);
@@ -89,16 +97,21 @@ describe('allowances that follow from the records', () => {
     const saturday: [number, number, unknown[]] = [6, 480, [work('07T09:00', '07T17:30', { breakMinutes: 30, breaks: [{ start: '2026-03-07T12:30:00.000Z', end: '2026-03-07T13:00:00.000Z' }] })]]; // 10:00 to 18:30, lunch at 13:30
     expect(hours(['13:00', '18:00'], { days: 'saturday' }, evening, saturday)).toEqual({ days: 1, qty: 4.5 });
     expect(hours(['18:00', '20:00'], { days: 'workdays' }, evening, saturday)).toEqual({ days: 1, qty: 2 });
-    // from Friday 22:00 to Saturday 05:00, booked on Friday: each hour belongs to its day in the calendar
+    // from Friday 22:00 to Saturday 05:00, booked on Friday: the calendar says which day of the week an hour belongs to
     const night: [number, number, unknown[]] = [5, 420, [work('06T21:00', '07T04:00')]];
-    expect(hours(['20:00', '04:00'], {}, night)).toEqual({ days: 2, qty: 6 });
+    expect(hours(['20:00', '04:00'], {}, night)).toEqual({ days: 1, qty: 6 });
+    // paid by the shift, not by the calendar
+    expect(hours(['22:00', '06:00'], { unit: 'eur', amount: 10 }, night)).toEqual({ days: 1, qty: 10 });
+    expect(hours(['22:00', '06:00'], { unit: 'st' }, [5, 119, [work('06T21:00', '06T22:59')]], [6, 301, [work('06T22:59', '07T04:00')]])).toEqual({ days: 1, qty: 1 });
+    expect([hours(['18:30', '20:00'], { minMinutes: 90 }, evening).days, hours(['18:30', '20:00'], { minMinutes: 91 }, evening).days]).toEqual([1, 0]);
     expect(hours(['20:00', '04:00'], { days: 'workdays' }, night)).toEqual({ days: 1, qty: 2 });
     expect(hours(['04:00', '06:00'], {}, night)).toEqual({ days: 1, qty: 1 });
     // a break of which only the length is known cannot be placed; never more than was worked
     expect(hours(['20:00', '05:00'], {}, [5, 390, [work('06T21:00', '07T04:00', { breakMinutes: 30 })]]).qty).toBe(6.5);
-    expect(hours(['18:30', '20:00'], {}, [1, 120, [work('02T11:00', '02T20:00', { type: 'travel' })]]).qty).toBe(0);
+    expect(hours(['18:30', '20:00'], {}, [1, 120, [work('02T11:00', '02T20:00', { type: 'travel' })]]).qty).toBe(1.5);
+    expect(countAllowance(rule({ kind: 'hours', place: null, unit: 'h', window: { start: '18:30', end: '20:00' } }), [day(1, { workedMinutes: 120, entries: [work('02T11:00', '02T20:00', { type: 'travel' })] })], DEFAULT_PLACES, { travelIsWork: false }).qty).toBe(0);
     // a holiday that is not among the days of the month
-    expect(countAllowance(rule({ kind: 'hours', place: null, unit: 'h', window: { start: '00:00', end: '06:00' }, days: 'off' }), [day(2, { workedMinutes: 420, entries: [work('03T21:00', '04T04:00')] })], DEFAULT_PLACES, 'Europe/Vienna', () => true, (d) => (d === '2026-03-04' ? 1 : 0))).toEqual({ days: 1, qty: 5 });
+    expect(countAllowance(rule({ kind: 'hours', place: null, unit: 'h', window: { start: '00:00', end: '06:00' }, days: 'off' }), [day(2, { workedMinutes: 420, entries: [work('03T21:00', '04T04:00')] })], DEFAULT_PLACES, { holidayFactor: (d) => (d === '2026-03-04' ? 1 : 0) })).toEqual({ days: 1, qty: 5 });
     const ok = (r: Partial<Allowance>) => allowanceSchema.safeParse(rule({ kind: 'hours', place: null, ...r })).success;
     expect([ok({}), ok({ window: { start: '18:30', end: '20:00' } }), ok({ window: { start: '18:30', end: '18:30' } }), ok({ kind: 'work', window: { start: '18:30', end: '20:00' } })]).toEqual([false, true, false, false]);
     expect(describeAllowance(rule({ kind: 'hours', place: null, unit: 'h', days: 'saturday', window: { start: '13:00', end: '18:00' } }))).toBe('je Tag mit Arbeit zwischen 13:00 und 18:00 Uhr, nur Samstag ohne Feiertage, gemeldet werden die Stunden');
