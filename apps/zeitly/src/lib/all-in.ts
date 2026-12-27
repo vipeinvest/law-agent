@@ -1,11 +1,11 @@
 import 'server-only';
 import { z } from 'zod';
 import type { Db, DbClient } from '@/db/client';
-import { checkAllIn, partOf, type AllInCheck, type AllInMonth, type PayTerms } from '@/domain/all-in';
+import { checkAllIn, partOf, termsIn, type AllInCheck, type PayTerms } from '@/domain/all-in';
 import { contractOn, contractsBetween } from '@/domain/contract';
 import { paidOut } from '@/domain/settlement';
-import { diffDays, eachDay, monthRange, toISODate } from '@/domain/time';
-import type { Employment } from '@/domain/types';
+import { addDays, diffDays, eachDay, isoWeekday, monthRange, toISODate } from '@/domain/time';
+import type { DayResult, Employment, ISODate } from '@/domain/types';
 import { ApiError } from './api';
 import { audit, type AuditActor } from './audit';
 import type { Session } from './auth';
@@ -13,7 +13,7 @@ import { together } from './batch';
 import { inSalary } from './export/wages';
 import { orgRules, userEmployment, type OrgRow } from './org';
 import { evaluateUserMonth } from './period';
-import { recordsTime, visibleUsers, visibleUsersBetween } from './repo';
+import { isFrozenStatus, recordsTime, visibleUsers, visibleUsersBetween } from './repo';
 
 const month = z.string().regex(/^20\d\d-(0[1-9]|1[0-2])$/);
 const euros = z.number().min(1).max(100_000);
@@ -51,40 +51,59 @@ export async function dropPayTerms(db: Db, org: OrgRow, actor: AuditActor, b: z.
   if (rows.length) await audit(db, actor, org.id, 'pay_terms.delete', 'user', b.userId, { from: b.from }, null);
 }
 
-const NONE = { ot50: 0, ot100: 0, extra: 0 };
-interface Month extends AllInMonth {
-  /** Something was recorded: work, or an absence that is paid. */
-  recorded: boolean;
-  /** Over, under an all-in contract and paid, but with nothing on record. */
-  empty: boolean;
-  /** Time off and credit paid out in a month in which overtime stands in the time account as well. */
-  settled: number;
-}
-
 export interface AllInPerson extends AllInCheck {
   userId: string;
   name: string;
   terms: PayTerms[];
   /** Month that a first salary counts from. */
   since: string;
-  /** Nothing is on record in this year. */
+  /** Nothing is on record in the time with an all-in contract. */
   nothing: boolean;
   /** Months that are over and have no records. Their overtime is not known, so their salary is no room for it either. */
   empty: string[];
+  /** First month whose contract has other hours than the salary on record was entered for. */
+  changed: string | null;
   /** Has a contract with flexitime, where credit left at the end of the period may be overtime as well. */
   flex: boolean;
   /** Time off and credit paid out, in minutes, that may have settled some of the overtime already. */
   settled: number;
-  /** Hours of the latest contract as part of full time. */
+  parts: ContractPart[];
+}
+/** Hours of a contract as part of the normal week, and the month from which on a salary is taken to be for it. */
+export interface ContractPart {
+  from: string;
   part: number;
 }
 export interface AllInYear {
   people: AllInPerson[];
   /** All-in, but no times are recorded for them. */
   untimed: string[];
-  /** A salary is on record, but nobody has an all-in contract for it any more. */
+  /** A salary is on record that no contract and no month that is kept needs. */
   former: Array<{ userId: string; name: string; terms: PayTerms[] }>;
 }
+
+interface Away {
+  user_id: string;
+  date_from: ISODate;
+  date_to: ISODate;
+  half_day: boolean;
+}
+/** Part of a day that is paid. A weekend between two unpaid days is unpaid as well, however the leave was entered. */
+function paidPart(date: ISODate, workDays: number[], away: Away[]): number {
+  const at = (d: ISODate) => Math.max(0, away.reduce((n, a) => n - (a.date_from <= d && d <= a.date_to ? (a.half_day ? 0.5 : 1) : 0), 1));
+  if (!away.length || at(date) < 1 || !workDays.length || workDays.includes(isoWeekday(date))) return at(date);
+  const next = (step: number) => {
+    let d = addDays(date, step);
+    while (!workDays.includes(isoWeekday(d))) d = addDays(d, step);
+    return at(d);
+  };
+  return Math.max(next(-1), next(1));
+}
+const least = (...days: Array<ISODate | null | undefined>): ISODate | null => days.reduce<ISODate | null>((a, b) => (b && (!a || b < a) ? b : a), null);
+const lastOf = (month: string): ISODate => monthRange(Number(month.slice(0, 4)), Number(month.slice(5))).to;
+const ever = (emp: Employment) => emp.allIn || !!emp.earlier?.some((e) => e.allIn);
+/** SQL: this month of zt_periods was approved with an all-in contract, also when it was opened again. */
+export const KEPT_ALL_IN = `(coalesce(p.snapshot, p.terms)->'employment'->>'allIn' = 'true' or exists (select 1 from jsonb_array_elements(coalesce(nullif(coalesce(p.snapshot, p.terms)->'employment'->'earlier', 'null'), '[]')) e where e->>'allIn' = 'true' and (e->>'until')::date >= make_date(p.year, p.month, 1)))`;
 
 /** Everybody with an all-in contract in this year. Approved months count as they were approved. */
 export async function allInYear(db: DbClient, s: Session, year: number): Promise<AllInYear> {
@@ -92,81 +111,95 @@ export async function allInYear(db: DbClient, s: Session, year: number): Promise
   const [first, last] = [`${year}-01-01`, `${year}-12-31`];
   const rules = orgRules(s.org);
   const allIn = (emp: Employment) => contractsBetween(emp, first, last).some((c) => c.contract.allIn);
-  const [everybody, present, terms, frozen, unpaid] = await Promise.all([
+  const [everybody, present, terms, kept, unpaid] = await Promise.all([
     visibleUsers(db, s.user, { includeInactive: true }),
     visibleUsersBetween(db, s.user, first, last),
     listPayTerms(db, s.org.id),
     // the contract may have been changed since
-    db.query<{ user_id: string }>(`select distinct user_id from zt_periods where org_id = $1 and year = $2 and (snapshot->'employment'->>'allIn' = 'true' or snapshot->'employment'->'earlier' @> '[{"allIn":true}]')`, [s.org.id, year]),
-    db.query<{ user_id: string; date_from: string; date_to: string; half_day: boolean }>(`select user_id, date_from::text, date_to::text, half_day from zt_absences where org_id = $1 and type = 'unpaid' and status = 'approved' and deleted_at is null and date_from <= $3 and date_to >= $2`, [s.org.id, first, last]),
+    db.query<{ user_id: string }>(`select distinct user_id from zt_periods p where org_id = $1 and year = $2 and ${KEPT_ALL_IN}`, [s.org.id, year]),
+    db.query<Away>(`select user_id, date_from::text, date_to::text, half_day from zt_absences where org_id = $1 and type = 'unpaid' and status = 'approved' and deleted_at is null and date_from <= $3::date + 14 and date_to >= $2::date - 14`, [s.org.id, first, last]),
   ]);
-  const before = new Set(frozen.rows.map((r) => r.user_id));
+  const before = new Set(kept.rows.map((r) => r.user_id));
   const users = present.filter((u) => before.has(u.id) || (recordsTime(u) && allIn(userEmployment(u, rules))));
   const termsOf = (id: string) => terms.filter((t) => t.userId === id).map(({ userId: _, ...t }) => t);
 
   const all = await together(db, users, async (d, u): Promise<AllInPerson | null> => {
     const now = userEmployment(u, rules);
-    let flex = false;
     const away = unpaid.rows.filter((a) => a.user_id === u.id);
-    const months = await Promise.all(
-      Array.from({ length: 12 }, async (_, i): Promise<Month> => {
-        const { from, to } = monthRange(year, i + 1);
-        const { summary, employment, rules: own } = await evaluateUserMonth(d, s.org, u, year, i + 1, { balances: false });
-        const early = summary.days.some((x) => now.trackingStart && x.date < now.trackingStart && x.workedMinutes > 0);
-        let [paid, gone, hours, count] = [0, 0, 0, 0];
-        for (const date of eachDay(from, to)) {
-          const c = contractOn(employment, date);
-          if (!c.allIn || (now.startDate && date < now.startDate) || (now.endDate && date > now.endDate)) continue;
-          if (now.trackingStart && date < now.trackingStart && !early) continue;
-          if (c.gleitzeit) flex = true;
-          const day = Math.max(0, away.reduce((n, a) => n - (a.date_from <= date && date <= a.date_to ? (a.half_day ? 0.5 : 1) : 0), 1));
-          paid += day;
-          if (date <= today) gone += day;
-          hours += c.weeklyMinutes;
-          count++;
-        }
-        const recorded = summary.days.some((x) => x.workedMinutes > 0 || (!x.beforeAccount && x.date <= today && !!x.absenceType && x.absenceType !== 'unpaid'));
-        const covered = count && from <= today ? inSalary(summary, employment) : NONE;
-        return {
-          month: from.slice(0, 7),
-          share: paid / (diffDays(from, to) + 1),
-          past: to < today ? 1 : paid ? Math.min(gone / paid, now.endDate && now.endDate < today ? 1 : 0.999) : 0,
-          part: count ? partOf(hours / count, own.normalWeeklyMinutes) : 1,
-          hours: { ot50: covered.ot50, ot100: covered.ot100, extra: covered.extra },
-          recorded,
-          empty: to < today && !recorded && paid > 0,
-          settled: count && !summary.settlement ? summary.timeCompMinutes + paidOut(summary, 'payout') + paidOut(summary, 'payout50') : 0,
-        };
-      }),
-    );
-    const own = months.filter((m) => m.share > 0);
-    if (!own.length) return null;
-    const lastRecorded = months.findLastIndex((m) => m.recorded);
-    const nothing = !own.some((m) => m.recorded);
-    // somebody who is locked without a last day earns nothing after the last record
-    const counted = months.map((m, i) => (nothing || m.empty || (!u.active && !now.endDate && i > lastRecorded) ? { ...m, share: 0 } : m));
-    const mine = termsOf(u.id);
+    const months = await Promise.all(Array.from({ length: 12 }, (_, i) => evaluateUserMonth(d, s.org, u, year, i + 1, { balances: false })));
+    const isRecord = (x: DayResult) => x.workedMinutes > 0 || (!x.beforeAccount && x.date <= today && !!x.absenceType && x.absenceType !== 'unpaid');
+    // somebody who is locked without a last day, or records no times any more, is known up to the last record
+    const known = (u.active || now.endDate) && recordsTime(u) ? null : (months.flatMap((m) => m.summary.days).filter(isRecord).at(-1)?.date ?? first);
+
+    const weekly = (c: Employment) => c.weeklyMinutes || 0;
+    const partFrom = (month: string) => partOf(weekly(contractOn(now, lastOf(month))), rules.normalWeeklyMinutes);
+    const mine = termsOf(u.id).map((t) => ({ ...t, part: partFrom(t.from) }));
+    let [flex, changed, any] = [false, null as string | null, false];
+    const own = months.map((m, i) => {
+      const { from, to } = monthRange(year, i + 1);
+      const key = from.slice(0, 7);
+      const isKept = m.keptTerms || (!!m.period && isFrozenStatus(m.period.status));
+      const start = isKept ? m.employment.startDate : now.startDate;
+      const end = least(now.endDate, isKept ? m.employment.endDate : null, known);
+      const worked = m.summary.days.filter(isRecord).map((x) => x.date);
+      const early = !!now.trackingStart && worked.some((x) => x < now.trackingStart!);
+      const days = [...eachDay(from, to)].filter((x) => contractOn(m.employment, x).allIn && !(start && x < start) && !(end && x > end) && !(now.trackingStart && x < now.trackingStart && !early));
+      const paid = days.map((x) => ({ date: x, contract: contractOn(m.employment, x), part: paidPart(x, contractOn(m.employment, x).workDays, away) }));
+      const sum = (list: typeof paid) => list.reduce((n, x) => n + x.part, 0);
+      if (days.length) any = true;
+      if (paid.some((x) => x.contract.gleitzeit)) flex = true;
+      const recorded = days.some((x) => worked.includes(x));
+      const empty = to < today && !recorded && paid.some((x) => x.part > 0 && x.contract.workDays.includes(isoWeekday(x.date)));
+      const covered = from <= today ? inSalary(m.summary, m.employment) : { ot50: 0, ot100: 0, extra: 0 };
+      const plain = m.rules.differenceSurcharge === 'low' ? Math.min(covered.extra, covered.difference ?? 0) : 0;
+      const t = termsIn(mine, key);
+      // hours that were changed since the salary was entered: it is not known what is paid for the new ones
+      const outdated = !!t && days.length > 0 && !days.some((x) => weekly(contractOn(now, x)) === weekly(contractOn(now, lastOf(t.from))));
+      const share = sum(paid) / (diffDays(from, to) + 1);
+      return {
+        month: key,
+        share: empty ? 0 : share,
+        // today is not over yet
+        past: !paid.some((x) => x.part > 0 && x.date >= today) ? 1 : Math.min(0.999, sum(paid.filter((x) => x.date <= today)) / sum(paid)),
+        hours: { ot50: covered.ot50, ot100: covered.ot100, extra: covered.extra - plain, plain },
+        outdated,
+        recorded,
+        empty,
+        open: !m.summary.settlement && covered.ot50 + covered.ot100 + covered.extra > 0,
+        off: from <= today ? m.summary.timeCompMinutes + paidOut(m.summary, 'payout') + paidOut(m.summary, 'payout50') : 0,
+      };
+    });
+    const some = own.some((m) => m.recorded || m.hours.ot50 + m.hours.ot100 + m.hours.extra + m.hours.plain > 0);
+    if (!any && !some) return null;
+    const counted = some ? own : own.map((m) => ({ ...m, share: 0 }));
+    const check = checkAllIn(counted, mine);
+    changed = counted.find((m) => m.outdated && check.missing.includes(m.month))?.month ?? null;
+    // overtime that nothing settled stands in the account, where it can be taken as time off in any later month
+    const since = own.findIndex((m) => m.open);
+    const contracts = contractsBetween(now, '1900-01-01', '9999-12-31');
     return {
       userId: u.id,
       name: u.name,
       terms: mine,
-      since: (counted.find((m) => m.share > 0) ?? own[0]).month,
-      nothing,
-      empty: months.filter((m) => m.empty).map((m) => m.month),
+      since: check.missing[0] ?? (counted.find((m) => m.share > 0) ?? own.find((m) => m.empty) ?? own[0]).month,
+      nothing: !some,
+      empty: some ? own.filter((m) => m.empty).map((m) => m.month) : [],
+      changed,
       flex,
-      settled: months.reduce((n, m) => n + m.settled, 0),
-      part: own[own.length - 1].part,
-      ...checkAllIn(counted, mine),
+      settled: since < 0 ? 0 : own.slice(since).reduce((n, m) => n + m.off, 0),
+      parts: contracts.map((c) => ({ from: c.from.slice(0, 7), part: partOf(weekly(c.contract), rules.normalWeeklyMinutes) })),
+      ...check,
     };
   });
   // what needs a look comes first
   const rank = (p: AllInPerson) => (p.nothing ? 4 : p.missing.length ? 1 : p.worth > p.room ? 0 : p.outlook ? 2 : 3);
   const people = all.filter((p): p is AllInPerson => !!p).sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name, 'de'));
   const listed = new Set(people.map((p) => p.userId));
-  const ever = (emp: Employment) => emp.allIn || !!emp.earlier?.some((e) => e.allIn);
+  const unneeded = everybody.filter((u) => !listed.has(u.id) && !ever(userEmployment(u, rules)) && terms.some((t) => t.userId === u.id));
+  const needed = new Set(unneeded.length ? (await db.query<{ user_id: string }>(`select distinct user_id from zt_periods p where org_id = $1 and user_id = any($2::uuid[]) and ${KEPT_ALL_IN}`, [s.org.id, unneeded.map((u) => u.id)])).rows.map((r) => r.user_id) : []);
   return {
     people,
-    untimed: everybody.filter((u) => !listed.has(u.id) && u.active && !recordsTime(u) && allIn(userEmployment(u, rules))).map((u) => u.name),
-    former: everybody.filter((u) => !listed.has(u.id) && !ever(userEmployment(u, rules)) && terms.some((t) => t.userId === u.id)).map((u) => ({ userId: u.id, name: u.name, terms: termsOf(u.id) })),
+    untimed: everybody.filter((u) => u.active && (!recordsTime(u) || (u.role === 'payroll' && !listed.has(u.id))) && allIn(userEmployment(u, rules))).map((u) => u.name),
+    former: unneeded.filter((u) => !needed.has(u.id)).map((u) => ({ userId: u.id, name: u.name, terms: termsOf(u.id) })),
   };
 }

@@ -15,8 +15,9 @@ interface Props {
   since: string;
   /** Divider that others in the company have. */
   divider: number | null;
-  /** Hours of the contract as part of full time. */
-  part: number;
+  /** A salary is still needed from `since` on. */
+  missing: boolean;
+  parts: Array<{ from: string; part: number }>;
 }
 const euro = (n: number) => n.toFixed(2).replace('.', ',');
 const monthText = (m: string) => fmtMonth(Number(m.slice(0, 4)), Number(m.slice(5, 7)));
@@ -39,9 +40,10 @@ function PayTermsButtonOpen(props: Props) {
   );
 }
 
-function PayTermsSheet({ person, terms, since, divider, part, onClose, onSaved }: Props & { onClose: () => void; onSaved: () => void }) {
+function PayTermsSheet({ person, terms, since, missing, divider, parts, onClose, onSaved }: Props & { onClose: () => void; onSaved: () => void }) {
   const last = terms.at(-1);
-  const [v, setForm] = useState({ from: last?.from ?? since, pay: last ? euro(last.pay) : '', base: last ? euro(last.base) : '', divider: String(last?.divider ?? divider ?? '').replace('.', ',') });
+  const shown = missing ? undefined : last;
+  const [v, setForm] = useState({ from: shown?.from ?? since, pay: shown ? euro(shown.pay) : '', base: shown ? euro(shown.base) : '', divider: String(last?.divider ?? divider ?? '').replace('.', ',') });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const setV = (next: typeof v) => {
@@ -80,7 +82,7 @@ function PayTermsSheet({ person, terms, since, divider, part, onClose, onSaved }
         <Field label="Davon Grundgehalt (€)" htmlFor="pt-base" hint="Steht im Dienstvertrag. Fehlt es dort, das Mindestgehalt laut Kollektivvertrag. Bei Teilzeit das für die vereinbarten Stunden.">
           <input id="pt-base" className="input" inputMode="decimal" autoComplete="off" value={v.base} onChange={(e) => setV({ ...v, base: e.target.value })} placeholder="3.100" />
         </Field>
-        <Field label="Überstundenteiler" htmlFor="pt-div" hint={pay && base && by && base <= pay && by >= 50 ? `Eine Überstunde mit 50 % kostet damit ${fmtAmount(hourOf({ from: '', pay, base, divider: by }, part) * 1.5, 'eur')}.` : 'Steht im Kollektivvertrag, z. B. 143 oder 150. Bei Teilzeit den für Vollzeit eintragen.'}>
+        <Field label="Überstundenteiler" htmlFor="pt-div" hint={pay && base && by && base <= pay && by >= 50 ? `Eine Überstunde mit 50 % kostet damit ${fmtAmount(hourOf({ from: '', pay, base, divider: by, part: (parts.findLast((p) => p.from <= v.from) ?? parts[0])?.part }) * 1.5, 'eur')}.` : 'Steht im Kollektivvertrag, z. B. 143 oder 150. Bei Teilzeit den für Vollzeit eintragen.'}>
           <input id="pt-div" className="input" inputMode="decimal" autoComplete="off" value={v.divider} onChange={(e) => setV({ ...v, divider: e.target.value })} placeholder="143" />
         </Field>
         {error && (

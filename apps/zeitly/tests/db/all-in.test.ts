@@ -64,9 +64,9 @@ it('months without any records are no room, and are named', async () => {
   await b.entry(id, '2026-09-07', '08:00', '16:30', 30);
   expect(await one(id)).toMatchObject({ nothing: false, since: '2026-07', empty: ['2026-01', '2026-02', '2026-03', '2026-04', '2026-05', '2026-06', '2026-08', '2026-10'], room: 4000, missing: [], flex: true });
   expect(await one(id, 2025)).toMatchObject({ nothing: true, room: 0, worth: 0 });
-  // locked without a last day
+  // locked without a last day: paid up to 7 September
   await b.db.query(`update zt_users set active = false where id = $1`, [id]);
-  expect(await one(id)).toMatchObject({ room: 2000, over: true });
+  expect(await one(id)).toMatchObject({ room: 1233.33, over: true });
 });
 
 it('unpaid leave brings no salary', async () => {
@@ -106,6 +106,122 @@ it('time off and credit paid out are pointed out where overtime stands in the ac
   await b.db.query(`insert into zt_absences (org_id, user_id, date_from, date_to, type, status) values ($1,$2,'2026-10-05','2026-10-06','time_comp','approved')`, [b.orgId, alma]);
   expect(await one(alma)).toMatchObject({ settled: 960, worth: 858 });
   await b.db.query(`delete from zt_absences where user_id = $1`, [alma]);
+});
+
+/** A person with an all-in contract, days worked from 8 o'clock and a salary. */
+const someone = async (name: string, employment: Record<string, unknown>, days: Record<string, number>, salary: object = {}) => {
+  const id = await b.addUser('employee', name, { startDate: '2026-01-01', allIn: true, ...employment });
+  for (const [date, hours] of Object.entries(days)) await b.entry(id, date, '08:00', `${8 + Math.floor(hours)}:30`, 30);
+  await b.as(boss);
+  expect((await b.call(POST, { body: { userId: id, ...TERMS, from: '2026-01', ...salary } })).status).toBe(200);
+  return id;
+};
+const change = (id: string, employment: object) => b.db.query(`update zt_users set employment = employment || $2::jsonb where id = $1`, [id, JSON.stringify(employment)]);
+const unpaid = (id: string, from: string, to: string) => b.db.query(`insert into zt_absences (org_id, user_id, date_from, date_to, type, status) values ($1,$2,$3,$4,'unpaid','approved')`, [b.orgId, id, from, to]);
+const approve = (id: string, month: number) => b.db.query(`insert into zt_periods (org_id, user_id, year, month, status, approved_at) values ($1,$2,2026,$3,'approved',now())`, [b.orgId, id, month]);
+
+it('overtime of a week that ends in an unpaid month is not lost', async () => {
+  // 10 hours a week, 16 worked on Monday 29 and Tuesday 30 June; the week ends in July
+  const id = await someone('Wanda Woche', { startDate: '2026-06-01', weeklyMinutes: 600, workDays: [1, 2] }, { '2026-06-29': 8, '2026-06-30': 8 }, { from: '2026-06', pay: 1100, base: 1072.5 });
+  const worth = 214.5;
+  await unpaid(id, '2026-07-01', '2026-12-31');
+  expect(await one(id)).toMatchObject({ worth, room: 27.5, empty: [] });
+  await change(id, { endDate: '2026-06-30' });
+  expect(await one(id)).toMatchObject({ worth, room: 27.5, over: true });
+});
+
+it('somebody who is locked without a last day is paid up to the last record', async () => {
+  const id = await someone('Lutz Locke', { startDate: '2026-06-01' }, { '2026-06-01': 12, '2026-06-02': 12 });
+  await b.db.query(`update zt_users set active = false where id = $1`, [id]);
+  expect(await one(id)).toMatchObject({ room: 66.67, over: true });
+  expect((await one(id))!.worth).toBeGreaterThan(300);
+});
+
+it('a salary that an approved month needs stays, also after the month was opened again', async () => {
+  const id = await someone('Greta Genehmigt', {}, { '2026-01-07': 10 });
+  await approve(id, 1);
+  await evaluateUserMonth(b.db, await b.org(), await b.user(id), 2026, 1);
+  await change(id, { allIn: false });
+  const former = async (y: number) => (await whole(y)).former.some((p) => p.userId === id);
+  expect(await one(id)).toMatchObject({ room: 1000, worth: 85.8 });
+  expect([await former(2025), await former(2026)]).toEqual([false, false]);
+  await b.db.query(`update zt_periods set status = 'open', terms = jsonb_build_object('employment', snapshot->'employment', 'rules', snapshot->'rules'), snapshot = null where user_id = $1`, [id]);
+  expect(await one(id)).toMatchObject({ room: 1000, worth: 85.8 });
+  expect(await former(2026)).toBe(false);
+  await b.db.query(`delete from zt_periods where user_id = $1`, [id]);
+  expect(await former(2026)).toBe(true);
+});
+
+it('other hours in the contract need another salary', async () => {
+  const id = await someone('Theo Teilzeit', { weeklyMinutes: 1200, earlier: [{ until: '2026-09-15', weeklyMinutes: 2400, workDays: [1, 2, 3, 4, 5], gleitzeit: false, allIn: true }] }, { '2026-09-01': 12, '2026-09-02': 12, '2026-09-03': 10, '2026-10-05': 4, '2026-11-02': 4 });
+  expect(await one(id)).toMatchObject({ changed: '2026-10', since: '2026-10', missing: ['2026-10', '2026-11', '2026-12'], parts: [{ part: 1 }, { from: '2026-09', part: 0.5 }] });
+  expect(await post({ userId: id, from: '2026-10', pay: 2645, base: 2145 })).toBe(200);
+  const p = (await one(id))!;
+  expect(p).toMatchObject({ changed: null, missing: [], room: 1000 + 3 * 500 });
+  expect(p.worth).toBeCloseTo((28.6 * (p.hours.ot50 * 1.5 + p.hours.ot100 * 2 + p.hours.extra * 1.25)) / 60, 2);
+  expect(p.hours.ot50 + p.hours.ot100).toBe(600);
+});
+
+it('without time recording nothing is foreseen', async () => {
+  const id = await someone('Nora Nimmer', {}, { '2026-01-07': 12, '2026-01-08': 12 });
+  await approve(id, 1);
+  await evaluateUserMonth(b.db, await b.org(), await b.user(id), 2026, 1);
+  await change(id, { recordsTime: false });
+  const p = await one(id);
+  expect(p).toMatchObject({ over: true, outlook: 0, empty: [] });
+  expect(p!.room).toBeLessThan(1000);
+  expect((await whole()).untimed).toContain('Nora Nimmer');
+});
+
+it('time off after the change to a monthly settlement is pointed out, too', async () => {
+  const id = await someone('Uli Umstellung', {}, { '2026-06-01': 12, '2026-06-02': 12 });
+  await b.db.query(`insert into zt_absences (org_id, user_id, date_from, date_to, type, status) values ($1,$2,'2026-07-01','2026-07-01','time_comp','approved')`, [b.orgId, id]);
+  await b.db.query(`update zt_orgs set settings = settings || $2::jsonb where id = $1`, [b.orgId, JSON.stringify({ overtimeAccount: { from: '2026-07', overtime: 'pay', extra: 'time', surcharge: 'time', percent50: 50, percent100: 100 } })]);
+  try {
+    expect((await one(id))!.settled).toBe(480);
+  } finally {
+    await b.db.query(`update zt_orgs set settings = settings - 'overtimeAccount' where id = $1`, [b.orgId]);
+  }
+});
+
+it('unpaid leave counts the same, entered at once or week by week', async () => {
+  const days = { '2026-02-02': 8 };
+  const at = await someone('Eins Stück', { startDate: '2026-02-01', endDate: '2026-02-28' }, days);
+  await unpaid(at, '2026-02-03', '2026-02-28');
+  const weekly = await someone('Wochen Weise', { startDate: '2026-02-01', endDate: '2026-02-28' }, days);
+  for (const [f, t] of [['03', '06'], ['09', '13'], ['16', '20'], ['23', '27']]) await unpaid(weekly, `2026-02-${f}`, `2026-02-${t}`);
+  // the last weekend is followed by a paid Monday, or would be
+  expect([(await one(at))!.room, (await one(weekly))!.room]).toEqual([71.43, 107.14]);
+  const all = await someone('Februar Frei', { startDate: '2026-02-01', endDate: '2026-02-28' }, {});
+  await unpaid(all, '2026-02-01', '2026-02-27');
+  expect(await one(all)).toMatchObject({ empty: [], nothing: true });
+});
+
+it('extra hours for which the collective agreement has no surcharge count without one', async () => {
+  const before = (await b.db.query<{ settings: object }>(`select settings from zt_orgs where id = $1`, [b.orgId])).rows[0].settings;
+  await b.db.query(`update zt_orgs set settings = settings || $2::jsonb where id = $1`, [b.orgId, JSON.stringify({ normalWeeklyMinutes: 2310, fullTimeWeeklyMinutes: 2400, overtimeThresholdWeeklyMinutes: 2400, differenceSurcharge: 'low' })]);
+  try {
+    const id = await someone('Dora Differenz', { weeklyMinutes: 2310 }, { '2026-03-02': 8, '2026-03-03': 8, '2026-03-04': 8, '2026-03-05': 8, '2026-03-06': 8 });
+    expect(await one(id)).toMatchObject({ hours: { ot50: 0, extra: 0, plain: 90 }, worth: 42.9, last: { part: 1 } });
+  } finally {
+    await b.db.query(`update zt_orgs set settings = $2::jsonb where id = $1`, [b.orgId, JSON.stringify(before)]);
+  }
+});
+
+it('a contract that ended, somebody who came back, and the time before all-in', async () => {
+  const id = await someone('Edi Ende', { allIn: false, earlier: [{ until: '2026-11-10', weeklyMinutes: 2400, workDays: [1, 2, 3, 4, 5], gleitzeit: false, allIn: true }] }, { '2026-11-02': 9 });
+  expect(await one(id)).toMatchObject({ over: true });
+  const back = await someone('Rita Retour', { startDate: '2026-03-01' }, { '2026-03-02': 12 });
+  await approve(back, 3);
+  await evaluateUserMonth(b.db, await b.org(), await b.user(back), 2026, 3);
+  const march = (await one(back))!.hours;
+  await change(back, { startDate: '2026-09-01' });
+  expect(await one(back)).toMatchObject({ hours: march, empty: ['2026-09', '2026-10'] });
+  const soon = await someone('Bela Bald', { earlier: [{ until: '2026-11-30', weeklyMinutes: 2400, workDays: [1, 2, 3, 4, 5], gleitzeit: false, allIn: false }] }, { '2026-10-05': 10 });
+  expect(await one(soon)).toMatchObject({ nothing: true });
+  const office = await b.addUser('payroll', 'Paula Lohn', { allIn: true });
+  expect((await whole()).untimed).toContain('Paula Lohn');
+  await b.db.query(`update zt_users set deleted_at = now() where id = $1`, [office]);
 });
 
 it('hours that are paid to this person all the same are not in the salary', async () => {

@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { getDb } from '@/db/client';
-import { EXTRA_PERCENT, hourOf, termsIn } from '@/domain/all-in';
+import { EXTRA_PERCENT, hourOf } from '@/domain/all-in';
 import { fmtAmount } from '@/domain/pay-items';
 import { toISODate } from '@/domain/time';
 import { allInYear, type AllInPerson } from '@/lib/all-in';
@@ -24,14 +24,13 @@ function spans(months: string[]): string {
 }
 
 function Notes({ p }: { p: AllInPerson }) {
-  const now = p.terms.length ? termsIn(p.terms, '9999-12') : null;
   return (
     <>
       <p className="text-muted">
-        {p.hours.ot50 + p.hours.ot100 + p.hours.extra
-          ? [p.hours.ot50 && `${fmtH(p.hours.ot50)} Überstunden mit 50 %`, p.hours.ot100 && `${fmtH(p.hours.ot100)} mit 100 %`, p.hours.extra && `${fmtH(p.hours.extra)} Mehrarbeit`].filter(Boolean).join(', ')
+        {p.hours.ot50 + p.hours.ot100 + p.hours.extra + p.hours.plain
+          ? [p.hours.ot50 && `${fmtH(p.hours.ot50)} Überstunden mit 50 %`, p.hours.ot100 && `${fmtH(p.hours.ot100)} mit 100 %`, p.hours.extra && `${fmtH(p.hours.extra)} Mehrarbeit`, p.hours.plain && `${fmtH(p.hours.plain)} Mehrarbeit ohne Zuschlag`].filter(Boolean).join(', ')
           : 'Keine Überstunden erfasst'}
-        {now && `. Eine Stunde ohne Zuschlag kostet ${euro(hourOf(now, p.part))}${p.part < 1 ? ` (Teilzeit, ${fmtNumber(Math.round(p.part * 1000) / 10)} % der Vollzeit)` : ''}.`}
+        {p.last && !p.missing.length && `. Eine Stunde ohne Zuschlag kostet ${euro(hourOf(p.last))}${(p.last.part ?? 1) < 1 ? ` (Teilzeit, ${fmtNumber(Math.round(p.last.part! * 1000) / 10)} % der Vollzeit)` : ''}.`}
       </p>
       {p.empty.length > 0 && <p>Ohne Aufzeichnungen und deshalb nicht gerechnet: {spans(p.empty)}. Prüfe diese Zeit selbst.</p>}
       {p.settled > 0 && <p>{fmtH(p.settled)} Zeitausgleich oder ausbezahltes Guthaben sind nicht abgezogen. Überstunden, die damit schon abgegolten sind, zählen nicht mehr.</p>}
@@ -41,7 +40,8 @@ function Notes({ p }: { p: AllInPerson }) {
 }
 
 function Result({ p }: { p: AllInPerson }) {
-  if (p.nothing) return <p className="text-muted">In diesem Jahr gibt es keine Aufzeichnungen.</p>;
+  if (p.nothing) return <p className="text-muted">In der Zeit mit All-in gibt es in diesem Jahr keine Aufzeichnungen.</p>;
+  if (p.changed) return <p className="text-muted">Ab {monthOf(p.changed)} gelten andere Wochenstunden. Trag das Gehalt dafür ein, dann rechnet Fairhours weiter.</p>;
   if (p.missing.length) return <p className="text-muted">{p.terms.length ? `Für ${p.missing.length === 1 ? 'einen Monat' : `${p.missing.length} Monate`} fehlt noch das Gehalt, zuerst ${monthOf(p.missing[0])}.` : 'Trag das Gehalt ein, dann rechnet Fairhours, ob es reicht.'}</p>;
   const short = Math.round((p.worth - p.room) * 100) / 100;
   return (
@@ -97,7 +97,7 @@ export default async function AllInPage({ searchParams }: { searchParams: { jahr
                   <Result p={p} />
                   {!p.nothing && <Notes p={p} />}
                 </div>
-                <PayTermsButton key={JSON.stringify(p.terms)} person={{ id: p.userId, name: p.name }} terms={p.terms} since={p.since} divider={divider} part={p.part} />
+                <PayTermsButton key={JSON.stringify(p.terms)} person={{ id: p.userId, name: p.name }} terms={p.terms} since={p.since} missing={p.missing.length > 0} divider={divider} parts={p.parts} />
               </li>
             ))}
           </ul>
@@ -113,7 +113,7 @@ export default async function AllInPage({ searchParams }: { searchParams: { jahr
             {former.map((p) => (
               <li key={p.userId} className="flex flex-wrap items-center justify-between gap-3 py-2">
                 <span className="min-w-0 [overflow-wrap:anywhere]">{p.name}</span>
-                <PayTermsButton key={JSON.stringify(p.terms)} person={{ id: p.userId, name: p.name }} terms={p.terms} since={p.terms[0].from} divider={divider} part={1} />
+                <PayTermsButton key={JSON.stringify(p.terms)} person={{ id: p.userId, name: p.name }} terms={p.terms} since={p.terms[0].from} missing={false} divider={divider} parts={[]} />
               </li>
             ))}
           </ul>
@@ -122,7 +122,7 @@ export default async function AllInPage({ searchParams }: { searchParams: { jahr
       <Card title="So rechnet Fairhours">
         <ul className="list-disc pl-5 space-y-1 text-sm text-muted">
           <li>Was über dem Grundgehalt liegt, steht den Überstunden des Jahres gegenüber. Reicht es nicht, ist die Differenz nachzuzahlen. Geprüft wird das Kalenderjahr, wenn im Vertrag nichts anderes steht.</li>
-          <li>Eine Stunde ist das Grundgehalt geteilt durch den Überstundenteiler, dazu kommen 50 oder 100 % Zuschlag, bei Mehrarbeit {EXTRA_PERCENT} %. Bei Teilzeit gilt der Teiler anteilig.</li>
+          <li>Eine Stunde ist das Grundgehalt geteilt durch den Überstundenteiler, dazu kommen 50 oder 100 % Zuschlag, bei Mehrarbeit {EXTRA_PERCENT} %. Mehrarbeit, für die laut Einstellungen kein oder ein kleinerer Zuschlag gilt, zählt ohne Zuschlag. Bei Teilzeit gilt der Teiler anteilig.</li>
           <li>Unbezahlte Tage wie eine Karenz sind abgezogen. Ein gekürztes Gehalt bei langem Krankenstand kennt Fairhours nicht.</li>
           <li>Gerechnet wird mit zwölf Gehältern. Höhere Zuschläge, Zulagen und Prämien sind nicht dabei. Vergleiche die Werte mit eurem Kollektivvertrag oder gib sie der Lohnverrechnung.</li>
           <li>Stunden über 10 am Tag oder 50 in der Woche rechnet Fairhours mit. Ob euer All-in sie umfasst, hängt vom Wortlaut des Vertrags ab, vor allem wenn er von vor September 2018 ist.</li>

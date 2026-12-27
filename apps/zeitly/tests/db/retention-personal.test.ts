@@ -159,9 +159,12 @@ describe('retention run', () => {
     const [ended, later] = [await person('eva.ende@firma.at', 'Eva Ende', { active: true }), await person('lia.laenger@firma.at', 'Lia Länger', { active: true })];
     const until = (day: string) => JSON.stringify({ allIn: false, earlier: [{ until: day, allIn: true, weeklyMinutes: 2400 }] });
     await db.query(`update zt_users set employment = employment || $2::jsonb where id = $1`, [ended.id, until(`${OLD}-06-30`)]);
+    // corrected afterwards, but approved with it
+    const kept = await person('kim.kept@firma.at', 'Kim Kept', { active: true });
+    await db.query(`update zt_periods set snapshot = '{"version":1,"employment":{"allIn":true}}' where user_id = $1`, [kept.id]);
     await db.query(`update zt_users set employment = employment || $2::jsonb where id = $1`, [later.id, until(`${KEPT}-06-30`)]);
     expect((await call(run)).status).toBe(200);
-    expect([await count(db, `zt_pay_terms where user_id = $1`, [ended.id]), await count(db, `zt_pay_terms where user_id = $1`, [later.id])]).toEqual([0, 1]);
+    expect([await count(db, `zt_pay_terms where user_id = $1`, [ended.id]), await count(db, `zt_pay_terms where user_id = $1`, [later.id]), await count(db, `zt_pay_terms where user_id = $1`, [kept.id])]).toEqual([0, 1, 1]);
   });
 
   it('leaves everything of a person with a hold alone until it is lifted', async () => {

@@ -11,6 +11,15 @@ export interface PayTerms {
   base: number;
   /** Of the collective agreement, so for full time: base / divider = an hour of overtime without its surcharge. */
   divider: number;
+  /** Hours of the contract it was agreed for as part of the normal week, up to 1. The base salary of 20 hours pays 20 hours, so an hour of it is no cheaper. */
+  part?: number;
+}
+export interface Hours {
+  ot50: number;
+  ot100: number;
+  extra: number;
+  /** Extra hours that the collective agreement leaves without a surcharge. */
+  plain: number;
 }
 export interface AllInMonth {
   month: string;
@@ -18,15 +27,17 @@ export interface AllInMonth {
   share: number;
   /** How much of it is over, 0 to 1. */
   past: number;
-  /** Hours of the contract as part of the normal week of the collective agreement, up to 1. The base salary of 20 hours pays 20 hours, so an hour of it is no cheaper. */
-  part: number;
-  /** Hours the salary has to cover, in minutes. */
-  hours: { ot50: number; ot100: number; extra: number };
+  /** Hours the salary has to cover, in minutes. A week counts in the month it ends in, so there may be some in a month without a salary. */
+  hours: Hours;
+  /** The hours of the contract are others than when the salary was entered, so it says nothing about this month. */
+  outdated?: boolean;
 }
 export interface AllInCheck {
-  hours: { ot50: number; ot100: number; extra: number };
+  hours: Hours;
   /** Months without a salary on record; then there are no amounts. */
   missing: string[];
+  /** Salary of the last month that counts. */
+  last: PayTerms | null;
   /** Euros: the overtime so far, and what the salary holds for it in the whole year. */
   worth: number;
   room: number;
@@ -39,40 +50,42 @@ export interface AllInCheck {
 }
 
 export const EXTRA_PERCENT = 25;
+const KINDS = ['ot50', 'ot100', 'extra', 'plain'] as const;
 const cents = (n: number) => Math.round(n * 100) / 100;
 export const termsIn = (terms: PayTerms[], month: string): PayTerms | null => terms.reduce<PayTerms | null>((best, t) => (t.from <= month && (!best || t.from > best.from) ? t : best), null);
-export const hourOf = (t: PayTerms, part = 1): number => t.base / (t.divider * part);
+export const hourOf = (t: PayTerms): number => t.base / (t.divider * (t.part ?? 1));
 /** The hours of a contract as part of the normal week. */
 export const partOf = (weekly: number, fullTime: number): number => (weekly > 0 && weekly < fullTime ? weekly / fullTime : 1);
 
 export function checkAllIn(months: AllInMonth[], terms: PayTerms[]): AllInCheck {
-  const own = months.filter((m) => m.share > 0);
-  const hours = { ot50: 0, ot100: 0, extra: 0 };
+  const own = months.filter((m) => m.share > 0 || KINDS.some((k) => m.hours[k] > 0));
+  const hours = { ot50: 0, ot100: 0, extra: 0, plain: 0 };
   const missing: string[] = [];
   let [worth, room, past, all] = [0, 0, 0, 0];
   for (const m of own) {
-    for (const k of ['ot50', 'ot100', 'extra'] as const) hours[k] += m.hours[k];
+    for (const k of KINDS) hours[k] += m.hours[k];
     all += m.share;
     past += m.share * m.past;
     const t = termsIn(terms, m.month);
-    if (!t) {
+    if (!t || m.outdated) {
       missing.push(m.month);
       continue;
     }
     room += (t.pay - t.base) * m.share;
-    worth += (hourOf(t, m.part) * (m.hours.ot50 * 1.5 + m.hours.ot100 * 2 + m.hours.extra * (1 + EXTRA_PERCENT / 100))) / 60;
+    worth += (hourOf(t) * (m.hours.ot50 * 1.5 + m.hours.ot100 * 2 + m.hours.extra * (1 + EXTRA_PERCENT / 100) + m.hours.plain)) / 60;
   }
-  const over = own.every((m) => m.past >= 1);
+  const over = own.every((m) => !m.share || m.past >= 1);
   const end = own[own.length - 1];
   const last = end ? termsIn(terms, end.month) : null;
   const left = cents(room) - cents(worth);
   return {
     hours,
     missing,
+    last,
     worth: cents(worth),
     room: cents(room),
     over,
-    free: last && left > 0 ? Math.floor((left / (hourOf(last, end.part) * 1.5)) * 60) : 0,
+    free: last && left > 0 ? Math.floor((left / (hourOf(last) * 1.5)) * 60) : 0,
     // a few days say nothing about a year
     outlook: over || past < 1 ? 0 : Math.max(0, cents((worth / past) * all - room)),
   };
