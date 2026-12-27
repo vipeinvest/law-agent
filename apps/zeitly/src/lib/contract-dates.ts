@@ -83,11 +83,11 @@ export async function saveContractDate(db: Db, s: Session, actor: AuditActor, b:
   if (b.kind !== 'other') beforeStart(b.due, u.employment?.startDate);
   const values = [s.org.id, b.userId, b.kind, b.kind === 'other' ? b.label! : null, b.due, addDays(b.due, -b.lead), b.kind === 'probation' ? reckonedFrom(u.employment?.startDate, b.due) : null];
   if (b.id) {
-    // a reminder for another day, or one that is put off, comes once more
+    // a reminder for another day, or one that is put off, comes once more; without a first day the length stays known
     const { rows } = await db.query<{ id: string }>(
-      `update zt_contract_dates set label = $4, due = $5::date, remind_on = $6::date, reckoned = $7, told_to = case when due <> $5::date or remind_on < $6::date then '{}' else told_to end
+      `update zt_contract_dates set label = $4, due = $5::date, remind_on = $6::date, reckoned = case when due = $5::date then coalesce($7, reckoned) else $7 end, told_to = case when due <> $5::date or (remind_on < $6::date and $6::date > $9::date) then '{}' else told_to end
         where org_id = $1 and user_id = $2 and kind = $3 and id = $8 and done_at is null returning id`,
-      [...values, b.id],
+      [...values, b.id, toISODate(new Date(), s.org.time_zone)],
     );
     if (!rows.length) throw new ApiError(404, 'Dieser Termin ist nicht mehr offen. Bitte die Seite neu laden.');
   } else
@@ -126,6 +126,12 @@ export async function moveProbation(c: DbClient, org: OrgRow, actor: AuditActor,
   else await c.query(`update zt_contract_dates set due = $2::date, remind_on = $3::date, told_to = '{}' where id = $1`, [old.id, due, addDays(due, -old.lead)]);
   const gone = due < toISODate(new Date(), org.time_zone);
   await audit(c, actor, org.id, gone ? 'contract_date.delete' : 'contract_date.set', 'user', userId, logged('probation', old.due), gone ? null : logged('probation', due));
+}
+
+/** Somebody who only does payroll has none; the log says what there was. */
+export async function dropDatesOf(c: DbClient, org: OrgRow, actor: AuditActor, userId: string): Promise<void> {
+  const { rows } = await c.query<{ kind: string; due: string }>(`delete from zt_contract_dates where org_id = $1 and user_id = $2 returning kind, due::text`, [org.id, userId]);
+  for (const r of rows) await audit(c, actor, org.id, 'contract_date.delete', 'user', userId, logged(r.kind, r.due), null);
 }
 
 export interface DateAhead extends ContractDate {
@@ -179,9 +185,13 @@ async function mailOrg(db: DbClient, org: OrgRow, result: { sent: number; failed
     for (const to of new Set([...(others.length ? others : admins), ...readers.filter((x) => leads.some((l) => l.email === x.email))])) post.set(to, [...(post.get(to) ?? []), r]);
   }
   for (const [to, dates] of post) {
-    // taken before the mail goes out: two runs send one
-    const { rows: taken } = await db.query<{ id: string }>(`update zt_contract_dates set told_to = told_to || $2::uuid where id = any($1::uuid[]) and not ($2::uuid = any(told_to)) returning id`, [dates.map((d) => d.id), to.id]);
-    const news = dates.filter((d) => taken.some((t) => t.id === d.id));
+    // taken before the mail goes out: two runs send one, and what was changed or done in the meantime is left alone
+    const { rows: taken } = await db.query<Row>(
+      `update zt_contract_dates set told_to = told_to || $2::uuid from unnest($1::uuid[], $3::date[]) as x(which, day)
+        where id = which and due = day and done_at is null and remind_on <= $4::date and not ($2::uuid = any(told_to)) returning ${COLS}`,
+      [dates.map((d) => d.id), to.id, dates.map((d) => d.due), today],
+    );
+    const news = dates.flatMap((d) => taken.filter((t) => t.id === d.id));
     if (!news.length) continue;
     const ok = await mailTo(org, to.email!, ...text(news, people, to, today), 'contract_dates').catch(() => false);
     result[ok ? 'sent' : 'failed']++;

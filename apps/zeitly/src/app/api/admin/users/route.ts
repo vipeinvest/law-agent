@@ -4,7 +4,7 @@ import { apiSession, clientIp, hasRole } from '@/lib/auth';
 import { LANGS } from '@/i18n/core';
 import { ApiError, fail, handler, json, parseBody, unauthorized } from '@/lib/api';
 import { audit } from '@/lib/audit';
-import { addDates, moveProbation, newDateSchema } from '@/lib/contract-dates';
+import { addDates, dropDatesOf, keepsDatesOf, moveProbation, newDateSchema } from '@/lib/contract-dates';
 import { assertDepartment, withDepartment } from '@/lib/departments';
 import { contractVersion, type UserRow } from '@/lib/org';
 import { toISODate } from '@/domain/time';
@@ -194,7 +194,10 @@ export const PATCH = handler(async (req) => {
     if ((b.active ?? before.active) && (back || no !== before.personnel_no)) await assertNumberFree(c, s.org.id, no, b.id);
     const saved = await c.query<UserRow>(`update zt_users set ${sets.join(', ')} where org_id = $1 and id = $2 returning *`, params);
     await keepYouthRecord(c, s.org, before, saved.rows[0]);
-    if (before.employment?.startDate !== saved.rows[0].employment?.startDate) await moveProbation(c, s.org, { id: s.user.id, email: s.user.email, ip: clientIp() }, b.id, saved.rows[0].employment?.startDate);
+    const actor = { id: s.user.id, email: s.user.email, ip: clientIp() };
+    if (saved.rows[0].role === 'payroll' && before.role !== 'payroll') await dropDatesOf(c, s.org, actor, b.id);
+    // nobody takes their own trial period out of sight by changing their first day
+    else if (keepsDatesOf(s.user, b.id) && before.employment?.startDate !== saved.rows[0].employment?.startDate) await moveProbation(c, s.org, actor, b.id, saved.rows[0].employment?.startDate);
     return saved;
   }));
   if (before.email && !rows[0].email) await endLogins(db, b.id);

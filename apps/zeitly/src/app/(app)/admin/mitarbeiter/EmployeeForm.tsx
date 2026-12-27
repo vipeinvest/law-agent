@@ -264,7 +264,7 @@ export function EmployeeForm({ initial, version: opened, managers, departments, 
           <Field label="E-Mail-Adresse (Login)" htmlFor="e-email" hint={v.role === 'employee' ? 'Leer lassen, wenn du sie nicht kennst: Die Person kann sie über einen Link selbst eintragen oder am gemeinsamen Tablet stempeln.' : undefined}>
             <input id="e-email" type="email" className="input" value={v.email} onChange={(e) => setV({ ...v, email: e.target.value })} required={v.role !== 'employee'} />
           </Field>
-          <Field label="Rolle" htmlFor="e-role" hint="Mitarbeiter sehen nur eigene Zeiten. Vorgesetzte ihr Team. Lohnverrechnung nur Exporte.">
+          <Field label="Rolle" htmlFor="e-role" hint={`Mitarbeiter sehen nur eigene Zeiten. Vorgesetzte ihr Team. Lohnverrechnung nur Exporte.${v.id && v.role === 'payroll' && initial.role !== 'payroll' ? ' Eingetragene Termine im Vertrag werden mit dem Wechsel gelöscht.' : ''}`}>
             <select id="e-role" className="input" value={v.role} onChange={(e) => setV({ ...v, role: e.target.value as Role, employment: v.id || clocks(v.role) === clocks(e.target.value) ? emp : { ...emp, recordsTime: clocks(e.target.value) } })} disabled={v.id === selfId}>
               {(Object.keys(ROLE_LABELS) as Role[]).filter((r) => r !== 'owner' || isOwner || v.role === 'owner').map((r) => (
                 <option key={r} value={r}>

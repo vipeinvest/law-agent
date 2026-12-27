@@ -4,6 +4,7 @@ import { isDeepStrictEqual } from 'node:util';
 import type { Db, DbClient } from '@/db/client';
 import { ApiError } from './api';
 import { audit, type AuditActor } from './audit';
+import { moveProbation } from './contract-dates';
 import { env } from './env';
 import { hmac, randomToken } from './crypto';
 import { loginSteps } from './invite';
@@ -217,6 +218,7 @@ export async function submitQuestionnaire(db: Db, ctx: OnboardingContext, consen
     const newEmp = { ...emp, ...(!emp.birthDate && isYouth({ birthDate }, toISODate(new Date(), ctx.org.time_zone)) ? { birthDate } : {}), startDate: emp.startDate || parsed.data.employment.startDate, weeklyMinutes: emp.weeklyMinutes || Math.round(parsed.data.employment.weeklyHours * 60) };
     const { rows: [saved] } = await c.query<UserRow>(`update zt_users set name = $2, employment = $3, consent_at = coalesce(consent_at, now()), updated_at = now() where id = $1 returning *`, [ctx.user.id, `${parsed.data.person.firstName} ${parsed.data.person.lastName}`.trim(), JSON.stringify(newEmp)]);
     await keepYouthRecord(c, ctx.org, user, saved);
+    if (saved.employment?.startDate !== user.employment?.startDate) await moveProbation(c, ctx.org, { id: ctx.user.id, email: ctx.user.email, ip }, ctx.user.id, saved.employment?.startDate);
     await audit(c, { id: ctx.user.id, email: ctx.user.email, ip }, ctx.org.id, 'onboarding.submit', 'profile', ctx.user.id, null, { completeness: 100, issues: issues.length });
     return { profile, issues };
   });

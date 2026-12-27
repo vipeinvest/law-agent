@@ -71,6 +71,15 @@ function expectNoPersonalData(body: unknown) {
 }
 
 describe('questionnaire link', () => {
+  it('a first day that comes in with it takes the end of the trial period along', async () => {
+    const later = new Date(Date.now() + 40 * 86_400_000).toISOString().slice(0, 8);
+    await db.query(`insert into zt_contract_dates (org_id, user_id, kind, due, remind_on, reckoned) values ($1,$2,'probation',current_date + 300,current_date + 286,'14d')`, [org, eva]);
+    const token = await invite();
+    await upload(token);
+    expect((await save(token, { ...DATA, employment: { ...DATA.employment, startDate: `${later}10` } })).status).toBe(200);
+    expect((await submit(token)).status).toBe(200);
+    expect((await db.query(`select due::text, due - remind_on as lead from zt_contract_dates where user_id = $1`, [eva])).rows).toEqual([{ due: `${later}23`, lead: 14 }]);
+  });
   it('a first day that comes in with it does not end the time on the list of young people', async () => {
     const birthDate = `${new Date().getUTCFullYear() - 18}-01-01`; // 18 since the first of January
     await db.query(`update zt_users set employment = $2, created_at = now() - interval '2 years' where id = $1`, [eva, JSON.stringify({ birthDate })]);

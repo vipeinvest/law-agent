@@ -94,6 +94,73 @@ it('comes once by mail, on a working day, and again when the day changes', async
   expect(await save({ id: probation.id, kind: 'probation', due: '2027-02-22', lead: 7 })).toBe(200);
   expect((await run('2027-02-11')).sent).toBe(0);
   expect((await run('2027-02-15')).sent).toBe(3);
+  // sooner than it came anyway: nothing new
+  expect(await save({ id: probation.id, kind: 'probation', due: '2027-02-22', lead: 14 })).toBe(200);
+  expect(await save({ id: probation.id, kind: 'probation', due: '2027-02-22', lead: 7 })).toBe(200);
+  expect((await run('2027-02-16')).sent).toBe(0);
+});
+
+it('leaves alone what is changed while the mails go out, and two runs send one each', async () => {
+  await save({ kind: 'probation', due: '2027-02-10' });
+  const [d] = await list();
+  const real = mail.mailTo;
+  let n = 0;
+  const spy = vi.spyOn(mail, 'mailTo').mockImplementation(async (...a) => {
+    if (!n++) await save({ id: d.id, kind: 'probation', due: '2027-03-31' });
+    return real(...a);
+  });
+  expect((await run(TODAY)).sent).toBe(1);
+  expect((await run('2027-03-17')).sent).toBe(3);
+  await b.db.query(`update zt_contract_dates set told_to = '{}'`);
+  n = 0;
+  spy.mockImplementation(async (...a) => {
+    if (!n++) await b.call(PATCH, { method: 'PATCH', body: { id: d.id, done: true } });
+    return real(...a);
+  });
+  expect((await run('2027-03-18')).sent).toBe(1);
+  spy.mockRestore();
+  await b.db.query(`update zt_contract_dates set told_to = '{}', done_at = null`);
+  mails.length = 0;
+  await Promise.all([mailContractDates(b.db), mailContractDates(b.db)]);
+  expect(mails.map((m) => m.to).sort()).toEqual([await email(boss), await email(anna), await email(nina)].sort());
+});
+
+it('waits for the day after a public holiday, and comes to oneself when there is no other admin', async () => {
+  await save({ kind: 'other', label: 'Dienstwagen', due: '2027-02-10' });
+  await b.db.query(`update zt_orgs set settings = settings || '{"extraHolidays":{"02-01":1}}' where id = $1`, [b.orgId]);
+  expect((await run(TODAY)).sent).toBe(0);
+  await b.db.query(`update zt_orgs set settings = settings - 'extraHolidays' where id = $1`, [b.orgId]);
+  expect((await run(TODAY)).sent).toBe(2);
+  await b.db.query(`delete from zt_contract_dates`);
+  await save({ kind: 'fixed_term', due: '2027-02-10', userId: boss });
+  expect(await ahead(boss)).toHaveLength(1);
+  expect((await run(TODAY)).to).toEqual([await email(anna)]);
+  await b.db.query(`update zt_contract_dates set told_to = '{}'`);
+  await b.db.query(`update zt_users set role = 'manager' where id = $1`, [anna]);
+  expect((await run(TODAY)).to).toEqual([await email(boss)]);
+  await b.db.query(`update zt_users set role = 'admin' where id = $1`, [anna]);
+});
+
+it('belongs to one company, keeps its label out of the log, and goes when somebody only does payroll', async () => {
+  const other = (await b.db.query<{ id: string }>(`insert into zt_orgs (name, slug) values ('Andere', 'andere') returning id`)).rows[0].id;
+  const theirs = (await b.db.query<{ id: string }>(`insert into zt_users (org_id, email, name, role, employment) values ($1,'x@andere.test','Xaver','employee','{}') returning id`, [other])).rows[0].id;
+  const id = (await b.db.query<{ id: string }>(`insert into zt_contract_dates (org_id, user_id, kind, label, due, remind_on) values ($1,$2,'other','Fremd','2027-02-10','2027-01-10') returning id`, [other, theirs])).rows[0].id;
+  expect(await save({ kind: 'probation', due: '2027-02-10', userId: theirs })).toBe(404);
+  expect((await b.call(PATCH, { method: 'PATCH', body: { id, done: true } })).status).toBe(404);
+  await b.call(DELETE, { method: 'DELETE', body: { id } });
+  expect((await b.db.query(`select done_at from zt_contract_dates where id = $1`, [id])).rows).toEqual([{ done_at: null }]);
+  await b.db.query(`delete from zt_orgs where id = $1`, [other]);
+
+  const paul = await b.addUser('employee', 'Paul Wechsel');
+  await save({ kind: 'other', label: 'Geheimsache', due: '2027-02-10', userId: paul });
+  const [d] = await list(paul);
+  for (const done of [true, false]) await b.call(PATCH, { method: 'PATCH', body: { id: d.id, done } });
+  const r = await b.call(users.PATCH, { method: 'PATCH', body: { id: paul, role: 'payroll' } });
+  expect(r.status, JSON.stringify(r.body)).toBe(200);
+  expect(await list(paul)).toEqual([]);
+  const log = (await b.db.query(`select action, before, after from zt_audit_log where entity_id = $1 and action like 'contract_date.%' order by id`, [paul])).rows;
+  expect(log).toHaveLength(4);
+  expect(JSON.stringify(log)).not.toContain('Geheimsache');
 });
 
 it('is tried again when no mail went out', async () => {
@@ -172,13 +239,23 @@ it('comes with somebody new, and moves along with the first day', async () => {
     expect(r2.status, JSON.stringify(r2.body)).toBe(200);
   };
   await first(null);
+  const [kept] = await list(id);
+  expect(await save({ id: kept.id, userId: id, kind: 'probation', due: kept.due, lead: 7 })).toBe(200);
   await first('2027-03-01');
   expect((await list(id)).map((d) => d.due)).toEqual(['2027-03-31', '2027-07-31']);
   await first('2026-03-01');
   expect((await list(id)).map((d) => d.due)).toEqual(['2027-07-31']);
-  expect((await b.db.query(`select 1 from zt_audit_log where entity_id = $1 and action like 'contract_date.%'`, [id])).rows).toHaveLength(5);
+  expect((await b.db.query(`select 1 from zt_audit_log where entity_id = $1 and action like 'contract_date.%'`, [id])).rows).toHaveLength(6);
   expect((await add('frueh@firma.test', [{ kind: 'fixed_term', due: '2027-02-01' }])).status).toBe(201);
   expect((await b.call(users.POST, { body: { email: 'spaet@firma.test', name: 'Spät Start', role: 'employee', employment: { ...DEFAULT_EMPLOYMENT, startDate: '2027-12-01' }, sendInvite: false, sendOnboarding: false, dates: [{ kind: 'fixed_term', due: '2027-02-28' }] } })).status).toBe(400);
+  // an admin does not move their own along
+  await save({ kind: 'probation', due: '2027-02-28', userId: anna });
+  await b.db.query(`update zt_contract_dates set reckoned = '1m' where user_id = $1`, [anna]);
+  await b.as(anna);
+  const own = await b.user(anna);
+  expect((await b.call(users.PATCH, { method: 'PATCH', body: { id: anna, employment: { ...own.employment, startDate: '2026-01-01' } } })).status).toBe(200);
+  expect((await list(anna)).map((d) => d.due)).toEqual(['2027-02-28']);
+  await b.as(boss);
   const lohn = await add('lohn@firma.test', [{ kind: 'probation', due: '2027-02-28' }], 'payroll');
   expect(await list(lohn.body.user.id)).toEqual([]);
 });

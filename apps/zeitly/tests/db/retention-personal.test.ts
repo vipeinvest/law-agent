@@ -48,7 +48,7 @@ async function person(email: string, name: string, opts: { active?: boolean; end
   await db.query(`insert into zt_youth_records (org_id, user_id, residence) values ($1,$2,'Wien')`, [org, id]);
   await db.query(`insert into zt_sick_claims (org_id, user_id, date_from, date_to, status) values ($1,$2,$3,$3,'claimed')`, [org, id, `${YEAR - 1}-02-01`]);
   await db.query(`insert into zt_pay_terms (org_id, user_id, valid_from, pay, base, divider) values ($1,$2,$3,3800,3100,143)`, [org, id, `${OLD}-02-01`]);
-  await db.query(`insert into zt_contract_dates (org_id, user_id, kind, label, due, remind_on) values ($1,$2,'other','Dienstwagen',$3,$3)`, [org, id, `${OLD}-02-01`]);
+  await db.query(`insert into zt_contract_dates (org_id, user_id, kind, label, due, remind_on) values ($1,$2,'other','Dienstwagen',$3,$3)`, [org, id, `${YEAR}-02-01`]); // goes with the person, not with its year
   for (const y of [OLD, KEPT]) {
     await db.query(`insert into zt_time_entries (org_id, user_id, date, duration_minutes, note) values ($1,$2,$3,480,'Arzttermin')`, [org, id, `${y}-03-02`]);
     await db.query(`insert into zt_absences (org_id, user_id, date_from, date_to, type, note) values ($1,$2,$3,$3,'vacation','Hochzeit')`, [org, id, `${y}-03-03`]);
@@ -147,7 +147,7 @@ describe('retention run', () => {
     await db.query(`update zt_users set employment = employment || '{"allIn":true}' where id = any($1::uuid[])`, [[active.id, recent.id]]);
     await db.query(`insert into zt_pay_terms (org_id, user_id, valid_from, pay, base, divider) values ($1,$2,$3,3700,3000,143)`, [org, active.id, `${OLD}-01-01`]);
     // so does a day in the contract that was seven years ago, whoever it is about
-    await db.query(`update zt_contract_dates set due = $2, remind_on = $2 where user_id = any($1::uuid[])`, [[active.id, recent.id], `${YEAR - 1}-12-31`]);
+    await db.query(`insert into zt_contract_dates (org_id, user_id, kind, due, remind_on) values ($1,$2,'fixed_term',$3,$3)`, [org, active.id, `${OLD}-02-01`]);
     expect((await call(run)).body).toMatchObject({ anonymized: 0, deletedFiles: 0 });
     expect((await db.query(`select pay from zt_pay_terms where user_id = $1`, [active.id])).rows).toEqual([{ pay: '3800.00' }]);
     for (const p of [active, recent]) {
