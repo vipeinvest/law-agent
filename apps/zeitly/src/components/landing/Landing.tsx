@@ -204,6 +204,10 @@ export function Landing({ signupHref, loginHref }: { signupHref: string; loginHr
                 </div>
               )}
               <div>
+                <dt>Wie lange kann ich testen?</dt>
+                <dd>{TRIAL.days} Tage, mindestens aber bis zum {TRIAL.untilDay}. des nächsten Monats. So probierst du auch deinen ersten Monatsabschluss samt Unterlagen für die Lohnverrechnung aus.</dd>
+              </div>
+              <div>
                 <dt>Was ist nach dem Test?</dt>
                 <dd>Der Test endet von selbst, es wird nichts verrechnet. Deine Daten kannst du weiter ansehen und exportieren, neue Einträge gehen erst wieder mit einem Vertrag{orderOpen() ? ', den du direkt in der App bestellst' : ''}. In der Testphase sind bis zu {TRIAL.people} Personen möglich.</dd>
               </div>

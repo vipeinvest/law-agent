@@ -861,6 +861,7 @@ const dict: Dict = {
   'Stefanitag': 'Aziz Stefan Günü',
   'Heiliger Abend': 'Noel arifesi',
   'Silvester': 'Yılbaşı gecesi',
+  '{day} (halber Tag frei)': '{day} (yarım gün izinli)',
   'Betrieblicher Feiertag': 'Firma tatili',
   '{n} min': '{n} dk',
   '{total} {year}': '{total} ({year})',

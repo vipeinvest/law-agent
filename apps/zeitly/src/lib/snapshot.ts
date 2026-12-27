@@ -3,6 +3,7 @@ import { breakKey } from '@/domain/breaks';
 import { accountKey } from '@/domain/settlement';
 import { createHash } from 'node:crypto';
 import type { DbClient } from '@/db/client';
+import { bareHoliday } from '@/domain/holidays';
 import { eachDay } from '@/domain/time';
 import type { Absence, DayResult, Employment, OrgRules, PeriodSummary, TimeEntry, Violation } from '@/domain/types';
 import { scrubPersonal } from './anonymise';
@@ -153,7 +154,7 @@ export function changesSince(stored: Record<string, unknown>, current: PeriodSum
   const days = Array.isArray(stored.days) ? (stored.days as CompactDay[]) : [];
   const now = new Map(current.days.map((d) => [d.date, compactDay(d)]));
   const pairs = days.map((d) => [d, now.get(d.date)] as const);
-  const differs = (keys: Array<keyof CompactDay>) => ([d, n]: (typeof pairs)[number]) => !n || keys.some((k) => (d[k] ?? null) !== (n[k] ?? null));
+  const differs = (keys: Array<keyof CompactDay>) => ([d, n]: (typeof pairs)[number]) => !n || keys.some((k) => (k === 'holiday' ? bareHoliday(d[k]) !== bareHoliday(n[k]) : (d[k] ?? null) !== (n[k] ?? null))); // months handed in before the name said "half"
   // target hours never depend on bookings, and on absences only for unpaid leave
   const target = pairs.some((p) => p[0].absence !== 'unpaid' && p[1]?.absence !== 'unpaid' && differs(['target', 'holiday'])(p));
   if (typeof stored.records === 'string') {

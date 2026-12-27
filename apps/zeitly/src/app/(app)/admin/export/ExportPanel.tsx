@@ -13,11 +13,13 @@ const what = (months: number, items: number) => [months || !items ? `${months} $
 export const itemNote = (d: { gone?: number; again?: number }) =>
   `${d.gone ? ` Achtung: ${d.gone === 1 ? 'Eine Zulage oder Prämie aus deinen Dateien wurde' : `${d.gone} Zulagen oder Prämien aus deinen Dateien wurden`} inzwischen entfernt. Bitte die Dateien neu laden.` : ''}${d.again ? ` ${d.again} ${d.again === 1 ? 'Zulage oder Prämie war' : 'Zulagen und Prämien waren'} schon als gemeldet markiert.` : ''}`;
 
-export function ExportPanel({ year, month, payrollEmail, employees, approvals, items, corrections }: { year: number; month: number; payrollEmail: string | null; /** Pay items that payroll was not told yet. */ items: string[]; employees: Array<{ id: string; name: string; status: string }>; /** What the files of this page hold and payroll was not told yet */ approvals: Array<{ id: string; approvedAt: string }>; /** Corrected months with a difference */ corrections: string[] }) {
+export function ExportPanel({ year, month, payrollEmail, canRemember, employees, approvals, items, corrections }: { year: number; month: number; payrollEmail: string | null; canRemember: boolean; /** Pay items that payroll was not told yet. */ items: string[]; employees: Array<{ id: string; name: string; status: string }>; /** What the files of this page hold and payroll was not told yet */ approvals: Array<{ id: string; approvedAt: string }>; /** Corrected months with a difference */ corrections: string[] }) {
   const router = useRouter();
   const [to, setTo] = useState(payrollEmail ?? '');
   const [opts, setOpts] = useState({ includeJournals: true, includeProjects: false, markExported: true });
   const [message, setMessage] = useState('');
+  const [remember, setRemember] = useState(!payrollEmail);
+  const other = canRemember && to.trim() !== '' && to.trim() !== (payrollEmail ?? '');
   const [busy, setBusy] = useState(false);
   const [res, setRes] = useState<{ ok: boolean; text: string } | null>(null);
   const [marked, setMarked] = useState<{ ok: boolean; text: string } | null>(null);
@@ -42,11 +44,13 @@ export function ExportPanel({ year, month, payrollEmail, employees, approvals, i
     if (!confirm(`Export für ${MONTHS[month - 1]} ${year} an ${to} senden?`)) return;
     setBusy(true);
     setRes(null);
-    const r = await fetch('/api/export/send', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ year, month, to, ...opts, message: message || undefined }) });
-    const d = await r.json().catch(() => ({}));
+    const r = await fetch('/api/export/send', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ year, month, to: to.trim(), ...opts, remember: other && remember, message: message || undefined }) }).catch(() => null);
+    const d = await r?.json().catch(() => ({}));
     setBusy(false);
+    if (!r) return setRes({ ok: false, text: 'Keine Verbindung. Der Export kann trotzdem gesendet worden sein.' });
     if (!r.ok) return setRes({ ok: false, text: d.error || 'Fehler' });
     setRes({ ok: true, text: `Gesendet an ${d.to} (${d.attachments.join(', ')}).${d.exported || d.items ? ` ${what(d.exported, d.items)} als exportiert markiert.` : ''}${d.preview ? ' (Demo: Mail nur protokolliert)' : ''}` });
+    setRemember(false); // the next one typed may be for a copy
     router.refresh();
   }
 
@@ -135,13 +139,18 @@ export function ExportPanel({ year, month, payrollEmail, employees, approvals, i
       <section className="card p-4 sm:p-5 min-w-0">
         <h2 className="font-semibold mb-1">An die Lohnverrechnung senden</h2>
         <p className="text-sm text-muted mb-3">Versendet Excel + PDF per E-Mail und markiert freigegebene Monate als exportiert, samt den Korrekturen zu früheren Monaten.</p>
-        {notApproved > 0 && <p className="text-sm text-amber-800 bg-amber-50 rounded-lg p-2 mb-3">{notApproved} Monat(e) noch nicht freigegeben – Werte können sich noch ändern. Empfehlung: zuerst unter „Freigaben“ prüfen.</p>}
+        {notApproved > 0 && <p className="text-sm text-amber-800 bg-amber-50 rounded-lg p-2 mb-3">{notApproved} {notApproved === 1 ? 'Monat' : 'Monate'} noch nicht freigegeben – Werte können sich noch ändern. Empfehlung: zuerst unter „Freigaben“ prüfen.</p>}
         <div className="space-y-3">
           <div>
             <label className="label" htmlFor="x-to">
               Empfänger
             </label>
             <input id="x-to" type="email" className="input" value={to} onChange={(e) => setTo(e.target.value)} placeholder="lohn@steuerberatung.at" />
+            {other && (
+              <label className="mt-2 flex items-center gap-2 text-sm">
+                <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} /> Adresse für die nächsten Monate merken
+              </label>
+            )}
           </div>
           <textarea className="input" placeholder="Nachricht (optional)" value={message} onChange={(e) => setMessage(e.target.value)} />
           <div className="space-y-1 text-sm">

@@ -861,6 +861,7 @@ const dict: Dict = {
   'Stefanitag': 'A doua zi de Crăciun',
   'Heiliger Abend': 'Ajunul Crăciunului',
   'Silvester': 'Ajunul Anului Nou',
+  '{day} (halber Tag frei)': '{day} (jumătate de zi liberă)',
   'Betrieblicher Feiertag': 'Zi liberă a firmei',
   '{n} min': '{n} min',
   '{total} {year}': '{total} ({year})',

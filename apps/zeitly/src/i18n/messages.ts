@@ -219,5 +219,6 @@ export const MESSAGES: string[] = [
   'Stefanitag',
   'Heiliger Abend',
   'Silvester',
+  '{day} (halber Tag frei)',
   'Betrieblicher Feiertag',
 ];

@@ -17,7 +17,8 @@ import { escapeHtml, layout, sendMail } from './mail';
 import { inviteUntold } from './invite';
 import type { OrgRow, UserRow } from './org';
 import { countEvent, tooMany, uncountEvent, type Limit } from './rate-limit';
-import { TRIAL } from './trial';
+import { fmtDate } from './format';
+import { trialEnd } from './trial';
 
 const LIMITS = {
   ip: { max: 10, windowMinutes: 60 },
@@ -163,8 +164,8 @@ async function createCompany(c: DbClient, row: SignupRow): Promise<OrgRow> {
     const slug = n === 1 ? base : n < 10 ? `${base}-${n}` : `${base}-${randomInt(10_000, 100_000)}`;
     const { rows } = await c.query<OrgRow>(
       `insert into zt_orgs (slug, name, contact_email, settings, plan, trial_ends_at, terms_version, terms_accepted_at, terms_accepted_by)
-       values ($1,$2,$3,$4,'trial', now() + ($5 || ' days')::interval, $6, now(), $3) on conflict (slug) do nothing returning *`,
-      [slug, row.company, row.email, JSON.stringify(settings), String(TRIAL.days), row.terms_version],
+       values ($1,$2,$3,$4,'trial', ${trialEnd()}, $5, now(), $3) on conflict (slug) do nothing returning *`,
+      [slug, row.company, row.email, JSON.stringify(settings), row.terms_version],
     );
     if (rows[0]) return rows[0];
   }
@@ -193,7 +194,7 @@ export function slugOf(company: string): string {
 async function tellAfterSignup(db: DbClient, org: OrgRow, user: UserRow, adviser: (Adviser & { account: string | null }) | null, wanted: boolean): Promise<void> {
   const access = adviser?.account ? `\n\n${adviser.name} (${adviser.email}) hat Zugang für die Lohnverrechnung. Entziehen kannst du ihn unter „Mitarbeiter:innen“.` : wanted && !adviser ? '\n\nDer Zugang für die Lohnverrechnung ließ sich nicht anlegen, der Einladungslink gilt nicht mehr. Du kannst ihn selbst anlegen: unter „Export“ auf „Zugang anlegen“.' : '';
   const link = `${env.appUrl}/login?org=${encodeURIComponent(org.slug)}`;
-  const text = `Hallo ${user.name},\n\n${org.name} ist angelegt. Du kannst Fairhours ${TRIAL.days} Tage kostenlos testen, danach endet der Test von selbst.\n\nSo kommst du wieder hinein:\n${link}\n\nDie ersten Schritte stehen auf deiner Startseite unter „Team“.${access}\n\nFragen? Antworte einfach auf diese E-Mail.`;
+  const text = `Hallo ${user.name},\n\n${org.name} ist angelegt. Du kannst Fairhours bis ${fmtDate(toISODate(org.trial_ends_at!, org.time_zone))} kostenlos testen, dein erster Monatsabschluss ist also dabei. Danach endet der Test von selbst.\n\nSo kommst du wieder hinein:\n${link}\n\nDie ersten Schritte stehen auf deiner Startseite unter „Team“.${access}\n\nFragen? Antworte einfach auf diese E-Mail.`;
   await sendMail({ to: user.email, subject: 'Fairhours: deine Firma ist angelegt', text, html: layout('Deine Firma ist angelegt', `<p>${escapeHtml(text).replace(/\n/g, '<br>')}</p>`), template: 'signup_welcome', orgId: org.id });
   const note = `Neue Testfirma: ${org.name}\nKontakt: ${user.name}, ${user.email}\nTest bis: ${toISODate(org.trial_ends_at!, org.time_zone)}${adviser ? `\nEingeladen von: ${adviser.name}, ${adviser.email}` : ''}`;
   await sendMail({ to: env.operatorEmail, subject: `Neue Testfirma: ${org.name}`, text: note, html: layout('Neue Testfirma', `<p>${escapeHtml(note).replace(/\n/g, '<br>')}</p>`), template: 'signup_notice', orgId: null, replyTo: user.email ?? undefined });

@@ -44,7 +44,7 @@ export default async function SignupPage({ searchParams }: { searchParams: { loh
             </>
           ) : (
             <>
-          <p className="text-sm text-muted mb-5">{TRIAL.days} Tage kostenlos testen. Der Test endet von selbst, Zahlungsdaten brauchen wir keine.</p>
+          <p className="text-sm text-muted mb-5">{TRIAL.days} Tage kostenlos testen, mindestens bis zum {TRIAL.untilDay}. des nächsten Monats, damit dein erster Monatsabschluss dabei ist. Der Test endet von selbst, Zahlungsdaten brauchen wir keine.</p>
           {token && !adviser && <p className="text-sm bg-amber-50 border border-amber-200 rounded-lg p-3 mb-4">Der Einladungslink gilt nicht mehr. Registrieren kannst du dich trotzdem, den Zugang für deine Lohnverrechnung legst du später selbst an.</p>}
           <SignupForm termsUrl={env.signupTermsUrl} dpaUrl={env.signupDpaUrl} adviser={token && adviser ? { token, name: adviser.name, email: adviser.email } : null} />
             </>

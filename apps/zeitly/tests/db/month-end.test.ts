@@ -55,6 +55,21 @@ it('names the days without times before a month is approved, and payroll reads t
   expect(text.split('\n').find((l) => l.includes('Tobias Ganz'))).not.toContain('ohne Zeiten');
 });
 
+it('keeps the address of payroll for the next months if the office asks for it, and only then', async () => {
+  const to = (address: string, remember?: boolean) => b.call(send.POST, { body: { year: 2026, month: 10, to: address, includeJournals: false, markExported: false, remember } });
+  const kept = async () => (await b.db.query<{ payroll_email: string | null }>(`select payroll_email from zt_orgs where id = $1`, [b.orgId])).rows[0].payroll_email;
+  const before = await kept();
+  expect((await to('lohn@kanzlei.test', true)).status).toBe(200); // a manager may send, the setting is not theirs
+  expect(await kept()).toBe(before);
+  await b.as(owner);
+  await to('einmal@kanzlei.test');
+  expect(await kept()).toBe(before);
+  await to('lohn@kanzlei.test', true);
+  expect(await kept()).toBe('lohn@kanzlei.test');
+  expect((await b.db.query<{ after: object }>(`select after from zt_audit_log where action = 'org.update' order by id desc limit 1`)).rows[0].after).toEqual({ payrollEmail: 'lohn@kanzlei.test' });
+  await b.db.query(`update zt_orgs set payroll_email = $2 where id = $1`, [b.orgId, before]);
+});
+
 it('approves clean months nobody handed in together, and leaves the others alone', async () => {
   const asked = await b.addUser('employee', 'Ada Antrag', {}, manager);
   await work(asked, workdays);

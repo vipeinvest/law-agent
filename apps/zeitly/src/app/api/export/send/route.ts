@@ -21,7 +21,7 @@ export const POST = handler(async (req) => {
   const s = await apiSession(undefined, { afterTrial: 'open' });
   if (!s) return unauthorized();
   if (!hasRole(s.user, 'manager') && s.user.role !== 'payroll') return fail(403, 'Keine Berechtigung.');
-  const b = await parseBody(req, z.object({ year: z.number().int(), month: z.number().int().min(1).max(12), to: z.string().email().optional(), includeJournals: z.boolean().default(true), includeProjects: z.boolean().default(false), markExported: z.boolean().default(true), message: z.string().max(2000).optional() }));
+  const b = await parseBody(req, z.object({ year: z.number().int(), month: z.number().int().min(1).max(12), to: z.string().email().optional(), includeJournals: z.boolean().default(true), includeProjects: z.boolean().default(false), markExported: z.boolean().default(true), remember: z.boolean().default(false), message: z.string().max(2000).optional() }));
   const to = b.to || s.org.payroll_email;
   if (!to) return fail(400, 'Keine Empfängeradresse (Lohnverrechnung) hinterlegt.');
   const db = await getDb();
@@ -44,10 +44,14 @@ export const POST = handler(async (req) => {
     late.length ? `Nachträge für frühere Monate: ${late.length}, nur im Blatt „Zulagen und Prämien“.` : '',
   ].filter(Boolean).join('\n');
   const leavingLines = leaving.map((l) => `- ${l.name}${l.pn ? ' (' + l.pn + ')' : ''}, letzter Arbeitstag ${fmtDate(l.endDate)}: offener Urlaub ${l.unknown ? 'nicht bekannt, Stand fehlt' : fmtDays(l.vacation.days)}${l.recordsTime ? `, Zeitkonto ${l.balanceMinutes === null ? 'noch offen' : `${formatMinutes(l.balanceMinutes, { sign: true })} h`}` : ''}${l.recordsTime && !l.approved ? ' [vorläufig]' : ''}${l.otherEnd.length ? ' [bitte Hinweise beachten]' : ''}`);
-  const text = `Sehr geehrte Damen und Herren,\n\nanbei die Arbeitszeitdaten von ${s.org.legal_name || s.org.name} für ${label}.\n\n${b.message ? b.message + '\n\n' : ''}Übersicht:\n${summaryLines.join('\n')}\n${leavingLines.length ? `\nAustritte (Rechenweg und Hinweise im Blatt „Austritte“):\n${leavingLines.join('\n')}\n` : ''}${itemLines ? `\n${itemLines}\n` : ''}${correctionLines.length ? `\nKorrekturen zu schon gemeldeten Monaten (Differenz zur letzten Meldung, Blatt „Korrekturen“):\n${correctionLines.join('\n')}\n${once ? `\n${once}\n` : ''}` : ''}${notApproved.length ? `\nHinweis: ${notApproved.length} Monat(e) sind noch nicht freigegeben und können sich noch ändern.\n` : ''}\nAnhänge: ${attachments.map((a) => a.filename).join(', ')}\n\nMit freundlichen Grüßen\n${s.user.name}\n${s.org.name}`;
+  const text = `Sehr geehrte Damen und Herren,\n\nanbei die Arbeitszeitdaten von ${s.org.legal_name || s.org.name} für ${label}.\n\n${b.message ? b.message + '\n\n' : ''}Übersicht:\n${summaryLines.join('\n')}\n${leavingLines.length ? `\nAustritte (Rechenweg und Hinweise im Blatt „Austritte“):\n${leavingLines.join('\n')}\n` : ''}${itemLines ? `\n${itemLines}\n` : ''}${correctionLines.length ? `\nKorrekturen zu schon gemeldeten Monaten (Differenz zur letzten Meldung, Blatt „Korrekturen“):\n${correctionLines.join('\n')}\n${once ? `\n${once}\n` : ''}` : ''}${notApproved.length ? `\nHinweis: ${notApproved.length === 1 ? '1 Monat ist' : `${notApproved.length} Monate sind`} noch nicht freigegeben und ${notApproved.length === 1 ? 'kann' : 'können'} sich noch ändern.\n` : ''}\nAnhänge: ${attachments.map((a) => a.filename).join(', ')}\n\nMit freundlichen Grüßen\n${s.user.name}\n${s.org.name}`;
   const res = await sendMail({ to, subject: `Arbeitszeitdaten ${label} – ${s.org.name}`, text, html: layout(`Arbeitszeitdaten ${label}`, `<pre style="white-space:pre-wrap;font:inherit">${escapeHtml(text)}</pre>`, { name: s.org.name, color: (s.org.theme as { primary?: string })?.primary }), template: 'payroll_export', orgId: s.org.id, attachments, replyTo: s.user.email ?? undefined });
   if (!res.ok) return fail(502, `Versand fehlgeschlagen: ${res.error}`);
   await audit(db, { id: s.user.id, email: s.user.email, ip: clientIp() }, s.org.id, 'export.send', 'period', null, null, { year: b.year, month: b.month, to, attachments: attachments.map((a) => a.filename) });
+  if (b.remember && b.to && b.to !== s.org.payroll_email && hasRole(s.user, 'admin')) {
+    await db.query(`update zt_orgs set payroll_email = $2, updated_at = now() where id = $1`, [s.org.id, b.to]);
+    await audit(db, { id: s.user.id, email: s.user.email, ip: clientIp() }, s.org.id, 'org.update', 'org', s.org.id, { payroll_email: s.org.payroll_email }, { payrollEmail: b.to });
+  }
   // what the mail holds counts as handed over, corrections of earlier months included
   const sent = approvalsIn(data, corrected);
   const done = b.markExported ? await markExported(db, s, { id: s.user.id, email: s.user.email, ip: clientIp() }, b, sent, openPayItems(items, late)) : { count: 0 };

@@ -216,7 +216,7 @@ export default async function ApprovalsPage() {
                   <Link className="btn-ghost btn-sm" href={`/admin/mitarbeiter/${e.user.id}?m=${py}-${String(pm).padStart(2, '0')}`}>
                     Prüfen
                   </Link>
-                  {e.user.active && e.user.id !== s.user.id && <RemindButton userId={e.user.id} year={py} month={pm} />}
+                  {e.user.active && e.user.email && e.user.id !== s.user.id && <RemindButton userId={e.user.id} year={py} month={pm} />}
                   <PeriodActions userId={e.user.id} year={py} month={pm} canReopen={false} status="open" />
                 </div>
               </li>

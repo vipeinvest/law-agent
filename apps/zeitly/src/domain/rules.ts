@@ -420,7 +420,7 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary & { extraWee
     night = Math.min(worked, night);
     sunday = Math.min(worked, sunday);
     const holidayWork = Array.from(onHoliday, ([h, minutes]) => ({ ...h, minutes: Math.min(worked, minutes) })).filter((h) => h.minutes > 0);
-    specialMinutes.set(date, { sunday, holiday: holidayWork.filter((h) => h.factor >= 1).reduce((s, h) => s + h.minutes, 0) });
+    specialMinutes.set(date, { sunday, holiday: holidayWork.filter((h) => h.statutory).reduce((s, h) => s + h.minutes, 0) });
 
     // a holiday comes first, absences only take what is left of the day: vacation never costs a holiday
     const holidayFactor = hol?.factor ?? 0;
@@ -531,7 +531,7 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary & { extraWee
     weeks.set(key, w);
   }
   const weeklyThreshold = rules.overtimeThresholdWeeklyMinutes;
-  const isRestDay = (d: ISODate) => isoWeekday(d) === 7 || (holidays.get(d)?.factor ?? 0) >= 1;
+  const isRestDay = (d: ISODate) => isoWeekday(d) === 7 || !!holidays.get(d)?.statutory;
   const dailyOvertime = (s: Shift) => Math.max(0, s.workedMinutes - dailyLimit(s.date));
   const premiumMinutes = (s: Shift, skip: number, take: number) => minutesAtEnd(s, skip, take, rules, tz, isRestDay, (a, b) => nightOverlapMinutes(a, b, rules.nightStart, rules.nightEnd, tz));
   /** Part of the overtime beyond the weekly limit – the last hours of the week – at night, on Sundays and holidays. */

@@ -861,6 +861,7 @@ const dict: Dict = {
   'Stefanitag': 'Sveti Stjepan',
   'Heiliger Abend': 'Badnje veče',
   'Silvester': 'Stara godina',
+  '{day} (halber Tag frei)': '{day} (pola dana slobodno)',
   'Betrieblicher Feiertag': 'Neradni dan firme',
   '{n} min': '{n} min',
   '{total} {year}': '{total} ({year}.)',

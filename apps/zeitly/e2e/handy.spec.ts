@@ -2019,6 +2019,29 @@ test.describe('places of work', () => {
   });
 });
 
+test('somebody without an e-mail address: the office enters the open days instead of sending a reminder', async ({ browser }) => {
+  const name = `Tina Tablet ${Date.now() % 100_000}`;
+  const owner = await ownerContext(browser);
+  const today = new Date();
+  const last = localDate(new Date(today.getFullYear(), today.getMonth(), 0, 12)); // last day of the month before
+  const res = await owner.request.post('/api/admin/users', { data: { email: null, name, role: 'employee', personnelNo: null, managerId: null, sendInvite: false, sendOnboarding: false, employment: { ...EMPLOYMENT, workDays: [1, 2, 3, 4, 5, 6, 7], startDate: `${last.slice(0, 8)}11`, trackingStart: `${last.slice(0, 8)}11` } } });
+  expect(res.status(), await res.text()).toBe(201);
+  const page = await owner.newPage();
+  await page.goto(`/admin?m=${last.slice(0, 7)}`);
+  const row = page.getByTestId('to-clear').locator('li').filter({ hasText: name });
+  await expect(row.getByRole('button', { name: 'Erinnern' })).toHaveCount(0);
+  await row.getByRole('link', { name: `Zeiten von ${name} eintragen` }).click();
+  const sheet = page.getByRole('dialog');
+  await sheet.getByLabel('Beginn').first().fill('08:00');
+  await sheet.getByLabel('Ende').first().fill('12:00');
+  await sheet.getByRole('button', { name: 'In alle Tage übernehmen' }).click();
+  await sheet.getByRole('button', { name: /^\d+ Tage eintragen$/ }).click();
+  await expect(sheet).toHaveCount(0);
+  await expect(page).not.toHaveURL(/eintragen=1/); // it opens once, not again after a reload
+  await owner.request.patch('/api/admin/users', { data: { id: (await res.json()).user.id, active: false } });
+  await owner.close();
+});
+
 test('several companies: the tax adviser fetches what is ready, marks it and changes the company', async ({ browser, baseURL }) => {
   const ctx = await browser.newContext({ baseURL, extraHTTPHeaders: { 'x-forwarded-for': `10.79.${process.pid % 250}.7` }, viewport: { width: 390, height: 844 } });
   const page = await ctx.newPage();
@@ -3558,12 +3581,20 @@ test('a short Friday is entered for a person and has to make up the week', async
   await page.getByLabel('Name', { exact: true }).fill(`Franz Freitag ${Date.now() % 1e6}`);
   // somebody new: only what every contract has, the rest is one tap away and opens by itself when it is wrong
   await expect(page.getByLabel('Zeitkonto-Startsaldo (Stunden)')).toBeHidden();
-  await page.getByText(/^Weitere Angaben \(Startsaldo/).click();
+  await page.getByText(/^Weitere Angaben \(Zeiterfassung/).click();
   await page.getByLabel('Zeitkonto-Startsaldo (Stunden)').fill('viel');
-  await page.getByText(/^Weitere Angaben \(Startsaldo/).click();
+  await page.getByText(/^Weitere Angaben \(Zeiterfassung/).click();
   await page.getByRole('button', { name: 'Anlegen' }).click();
   await expect(page.getByLabel('Zeitkonto-Startsaldo (Stunden)')).toBeFocused();
   await page.getByLabel('Zeitkonto-Startsaldo (Stunden)').fill('0');
+  // the browser itself refuses this one, and can only say so where the field is to be seen
+  const cost = page.getByLabel('Kostensatz je Stunde (EUR)');
+  await cost.fill('-1');
+  await page.getByText(/^Weitere Angaben \(Zeiterfassung/).click();
+  await expect(cost).toBeHidden();
+  await page.getByRole('button', { name: 'Anlegen' }).click();
+  await expect(cost).toBeVisible();
+  await cost.fill('');
   await page.getByLabel('Wochenstunden laut Vertrag').fill('38,5');
   await page.getByLabel(/Die Tage sind verschieden lang/).check();
   const days = page.getByTestId('e-days');

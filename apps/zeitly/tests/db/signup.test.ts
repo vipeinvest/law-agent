@@ -20,6 +20,9 @@ import { PATCH as renameLink } from '@/app/api/firms/link/route';
 import { POST as decline } from '@/app/api/firms/decline/route';
 import { slugOf } from '@/lib/signup';
 import { orgRules } from '@/lib/org';
+import { trialEnd } from '@/lib/trial';
+import { toISODate } from '@/domain/time';
+import { fmtDate } from '@/lib/format';
 
 let db: Db;
 const VISITOR = '81.10.2.2';
@@ -66,6 +69,14 @@ describe('registration', () => {
     expect(await count(db, 'zt_signups')).toBe(0);
   });
 
+  it('lets a trial reach over the first closing of a month, whatever the day of the signup', async () => {
+    const end = async (day: string) => (await db.query<{ d: string }>(`select to_char(${trialEnd(`'${day} 09:00+01'::timestamptz`)} at time zone 'Europe/Vienna', 'YYYY-MM-DD HH24:MI') as d`)).rows[0].d;
+    expect(await end('2026-12-01')).toBe('2027-01-10 23:59');
+    expect(await end('2027-01-31')).toBe('2027-03-10 23:59');
+    expect(await end('2027-02-11')).toBe('2027-03-13 09:00');
+    expect(await end('2027-03-10')).toBe('2027-04-10 23:59');
+  });
+
   it('creates company, owner and session with the code from the mail', async () => {
     const { body } = await ask();
     expect(body).toEqual({ id: expect.any(String) });
@@ -75,7 +86,8 @@ describe('registration', () => {
     expect(request.cookies.get('zt_session')).toBeTruthy();
     const { rows: [org] } = await db.query<any>(`select * from zt_orgs`);
     expect(org).toMatchObject({ slug: 'baeckerei-oehlinger-soehne', name: form.company, plan: 'trial', terms_version: '2027-01', terms_accepted_by: form.email, settings: { normalWeeklyMinutes: 2310, ai: false } });
-    expect(Math.round((new Date(org.trial_ends_at).getTime() - Date.now()) / 86_400_000)).toBe(30);
+    expect(new Date(org.trial_ends_at).getTime() - Date.now()).toBeGreaterThan(30 * 86_400_000 - 60_000);
+    expect(mails.find((m) => m.template === 'signup_welcome')!.text).toContain(`bis ${fmtDate(toISODate(new Date(org.trial_ends_at), 'Europe/Vienna'))} kostenlos`);
     const { rows: users } = await db.query<any>(`select * from zt_users`);
     expect(users).toHaveLength(1);
     expect(users[0]).toMatchObject({ org_id: org.id, role: 'owner', email: form.email, name: form.name, employment: { recordsTime: false } });

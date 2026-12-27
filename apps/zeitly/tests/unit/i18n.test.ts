@@ -61,6 +61,7 @@ describe('messages of the server', () => {
     const en = await t('en');
     expect(en.msg(tooMany('Zu viele falsche PINs.', 300).message)).toBe('Too many wrong PINs. Please try again in 5 minutes.');
     expect(en.msg(tooMany('Zu viele falsche PINs.', 60).message)).toBe('Too many wrong PINs. Please try again in 1 minute.');
+    expect(en.msg('Heiliger Abend (halber Tag frei)')).toBe('Christmas Eve (half day off)');
     expect(en.msg('Am 24.12.2026 ist bereits Urlaub eingetragen. Bitte wähle andere Tage oder entferne zuerst den vorhandenen Eintrag.')).toBe('On 24.12.2026 there is already an absence: Holiday (Urlaub). Please choose other days or remove the existing entry first.');
     expect(en.msg('Am 24.12.2026 ist bereits Krankenstand beantragt. Bei einer Verlängerung trage nur die zusätzlichen Tage ein, oder bitte deine Führungskraft, den vorhandenen Eintrag zu entfernen.')).toBe('On 24.12.2026 an absence is already requested: Sick leave (Krankenstand). For an extension enter only the additional days, or ask your manager to remove the existing entry.');
     expect(en.msg('Jänner 2026, März 2026 sind freigegeben und gesperrt. Änderungen kannst du unter „Monat“ beim Tag als Korrektur beantragen.')).toBe('January 2026, March 2026 are approved and locked. You can request changes as a correction under “Month” on the day.');

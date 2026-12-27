@@ -644,7 +644,7 @@ export function Planner({ monday, days, today, departments, department, users: e
               <div>
                 <div className="text-xs uppercase tracking-wide text-muted">Personalkosten laut Plan</div>
                 <div className="text-xl font-bold tabular-nums" data-testid="labor-cost">{fmtEuro(labor.cost)}</div>
-                <div className="text-xs text-muted">{labor.uncosted.length ? `${labor.uncosted.length} Person(en) ohne Kostensatz nicht enthalten` : 'Stunden mal Kostensatz je Person'}</div>
+                <div className="text-xs text-muted">{labor.uncosted.length ? `${labor.uncosted.length} ${labor.uncosted.length === 1 ? 'Person' : 'Personen'} ohne Kostensatz nicht enthalten` : 'Stunden mal Kostensatz je Person'}</div>
                 {toFill.minutes > 0 && toFill.cost !== null && <div className="text-xs text-muted" data-testid="open-cost">offene Schichten: etwa {fmtEuro(toFill.cost)} zum Durchschnittssatz, nicht enthalten</div>}
               </div>
               <div className="min-w-[240px] flex-1">

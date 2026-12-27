@@ -1,5 +1,5 @@
 'use client';
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { CalendarPlus, X } from 'lucide-react';
 import { DurationInput, durationToBook } from '@/components/HourInputs';
@@ -36,12 +36,25 @@ export interface FillDaysProps {
   recordMode: 'full' | 'duration_only';
   place: EntryLocation;
   userId?: string;
+  /** Open right away: somebody came here to enter them. */
+  start?: boolean;
 }
 
 /** Books the open days in one go: one line per day, a line left empty stays open. */
-export function FillDays(props: FillDaysProps) {
+export function FillDays({ start, ...props }: FillDaysProps) {
   const t = useT();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(!!start);
+  useEffect(() => {
+    if (!start) return;
+    // once is enough: not again after a reload or when a booking is deleted. Next takes over the new address only
+    // after its own effects have run, and only without a state of its own; navigating instead would close the sheet.
+    const id = setTimeout(() => {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('eintragen');
+      window.history.replaceState(null, '', url);
+    });
+    return () => clearTimeout(id);
+  }, [start]);
   if (props.days.length < 2) return null;
   return (
     <>
@@ -53,7 +66,7 @@ export function FillDays(props: FillDaysProps) {
   );
 }
 
-function FillSheet({ days, half, last, projects, recordMode, place, userId, onClose }: FillDaysProps & { onClose: () => void }) {
+function FillSheet({ days, half, last, projects, recordMode, place, userId, onClose }: Omit<FillDaysProps, 'start'> & { onClose: () => void }) {
   const t = useT();
   const router = useRouter();
   const duration = recordMode === 'duration_only';

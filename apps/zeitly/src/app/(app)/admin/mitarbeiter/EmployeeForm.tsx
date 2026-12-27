@@ -1,5 +1,5 @@
 'use client';
-import { useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import { Field, Spinner } from '@/components/ui';
 import { DayHoursFields, dayHoursProblem } from '@/components/DayHoursFields';
@@ -42,9 +42,17 @@ const changedOnly = <T extends object>(now: T, was: T): Partial<T> => Object.fro
 
 /** For somebody new only what every contract has; the rest is one tap away. Of somebody who is there, everything is to be seen. */
 function More({ fresh, what, children }: { fresh: boolean; what: string; children: ReactNode }) {
+  const box = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    // the browser refuses a value in here without a word while it cannot show the field
+    const el = box.current;
+    const show = () => void (el!.open = true);
+    el?.addEventListener('invalid', show, true);
+    return () => el?.removeEventListener('invalid', show, true);
+  }, []);
   if (!fresh) return <>{children}</>;
   return (
-    <details className="sm:col-span-2">
+    <details ref={box} className="sm:col-span-2">
       <summary className="cursor-pointer text-sm font-medium py-2">
         Weitere Angaben <span className="font-normal text-muted">({what})</span>
       </summary>
@@ -187,7 +195,7 @@ export function EmployeeForm({ initial, version: opened, managers, departments, 
     </Field>
   );
   const startField = (
-    <Field label="Eintritt" htmlFor="e-start" hint={v.id ? undefined : 'Der erste Tag im Betrieb, auch wenn er Jahre zurückliegt. Dann fragt das Urlaubskonto nach dem offenen Urlaub.'}>
+    <Field label="Eintritt" htmlFor="e-start" hint={v.id ? undefined : `Der erste Tag im Betrieb, auch wenn er Jahre zurückliegt. Dann fragt das Urlaubskonto nach dem offenen Urlaub.${emp.startDate && emp.trackingStart && emp.startDate < emp.trackingStart ? ` Zeiten zählen ab ${fmtDate(emp.trackingStart)}, ändern kannst du das unter „Weitere Angaben“.` : ''}`}>
       <input id="e-start" type="date" className="input" value={emp.startDate ?? ''} onChange={(e) => setEmp({ startDate: e.target.value || undefined })} />
     </Field>
   );
@@ -329,7 +337,7 @@ export function EmployeeForm({ initial, version: opened, managers, departments, 
             </Field>
             {emp.recordsTime !== false && vacationField}
             {emp.recordsTime !== false && startField}
-            <More fresh={!v.id} what="Startsaldo, Gleitzeit, All-in, Dienstplan, Alter unter 18, Austritt">
+            <More fresh={!v.id} what="Zeiterfassung ab, Startsaldo, Gleitzeit, All-in, Kostensatz, Alter unter 18, Austritt">
               <Field label="Erfassungsart" htmlFor="e-rm" hint="„Nur Dauer“ nur bei weitgehend selbstbestimmter Arbeitszeit/Arbeitsort (§ 26 Abs 3 AZG).">
                 <select id="e-rm" className="input" value={emp.recordMode} onChange={(e) => setEmp({ recordMode: e.target.value as Employment['recordMode'] })}>
                   <option value="full">Beginn, Ende, Pausen</option>

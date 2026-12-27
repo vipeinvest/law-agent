@@ -60,6 +60,10 @@ function holidaysOf(year: number): Holiday[] {
   return list.sort((a, b) => (a.date < b.date ? -1 : 1));
 }
 
+const HALF = ' (halber Tag frei)';
+/** The name without what the company made of the day. */
+export const bareHoliday = (name: string | null | undefined) => (name?.endsWith(HALF) ? name.slice(0, -HALF.length) : (name ?? null));
+
 export function holidayMap(years: number[], extra: Record<string, number> = {}, custom: Holiday[] = []): Map<ISODate, Holiday> {
   const map = new Map<ISODate, Holiday>();
   for (const y of years) {
@@ -68,13 +72,16 @@ export function holidayMap(years: number[], extra: Record<string, number> = {}, 
       const date = `${y}-${md}`;
       if (!map.has(date) && factor > 0) {
         const name = md === '12-24' ? 'Heiliger Abend' : md === '12-31' ? 'Silvester' : 'Betrieblicher Feiertag';
-        map.set(date, { date, name, factor: Math.min(1, factor), statutory: false });
+        map.set(date, { date, name: factor < 1 ? name + HALF : name, factor: Math.min(1, factor), statutory: false });
       }
     }
   }
   for (const c of custom) map.set(c.date, c);
   return map;
 }
+
+/** Nobody has said yet what 24 and 31 December are in the company, and December is ahead or being closed. */
+export const asksChristmas = (today: ISODate, extra: Record<string, number> | undefined) => !extra && (today.slice(5) >= '11-15' || today.slice(5) <= '01-20');
 
 export function yearsInRange(from: ISODate, to: ISODate): number[] {
   const a = parseISODate(from).year;

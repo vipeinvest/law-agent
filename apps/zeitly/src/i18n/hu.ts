@@ -861,6 +861,7 @@ const dict: Dict = {
   'Stefanitag': 'Karácsony másnapja',
   'Heiliger Abend': 'Szenteste',
   'Silvester': 'Szilveszter',
+  '{day} (halber Tag frei)': '{day} (fél nap szabad)',
   'Betrieblicher Feiertag': 'Céges szabadnap',
   '{n} min': '{n} perc',
   '{total} {year}': '{total} ({year})',

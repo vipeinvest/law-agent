@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { FreeDays } from '@/components/FreeDays';
 import { Field, Spinner } from '@/components/ui';
 import { DayHoursFields, dayHoursProblem } from '@/components/DayHoursFields';
 import { HoursInput } from '@/components/HourInputs';
@@ -57,6 +58,7 @@ export function SettingsForm({ org, rules, theme, codes, defaultCodes, loginUrl 
   const [coreDays, setCoreDays] = useState(rules.flexCore?.days ?? [1, 2, 3, 4, 5]);
 
   const [days, setDays] = useState(() => dayTexts(rules.defaultDayHours));
+  const [freeDays, setFreeDays] = useState(rules.extraHolidays);
 
   /** What stands in the form, block by block, to compare with what was saved last. */
   const now = { org: JSON.stringify(o), rules: JSON.stringify([r, hours, flex, span, coreDays, days]), theme: JSON.stringify(t), codes: JSON.stringify(c) };
@@ -124,7 +126,11 @@ export function SettingsForm({ org, rules, theme, codes, defaultCodes, loginUrl 
     const texts = { hours: hourTexts(next), flex: { flexCreditMinutes: limitText(next.flexCreditMinutes), flexDebtMinutes: limitText(next.flexDebtMinutes) } };
     setHours(texts.hours);
     setFlex(texts.flex);
-    return save('rules', { rules: next }, JSON.stringify([next, texts.hours, texts.flex, span, coreDays, days]));
+    // saving something else is no answer to whether 24 and 31 December are free
+    const free = JSON.stringify(next.extraHolidays) === JSON.stringify(freeDays);
+    const ok = await save('rules', { rules: free ? { ...next, extraHolidays: undefined } : next }, JSON.stringify([next, texts.hours, texts.flex, span, coreDays, days]));
+    if (ok) setFreeDays(next.extraHolidays);
+    return ok;
   }
   const saveOrg = () => save('org', { name: o.name, legalName: o.legalName || null, address: o.address || null, uidNumber: o.uidNumber || null, contactEmail: o.contactEmail || null, payrollEmail: o.payrollEmail || null, timeZone: o.timeZone });
   const saveTheme = () => save('theme', { theme: t });
@@ -299,13 +305,9 @@ export function SettingsForm({ org, rules, theme, codes, defaultCodes, loginUrl 
               <input type="checkbox" className="mt-1" checked={r.youthHospitality} onChange={(e) => setR({ ...r, youthHospitality: e.target.checked })} />
               <span>Gastgewerbe: Unter 18 ist ab 16 Jahren Arbeit bis 23 Uhr und an jedem zweiten Sonntag erlaubt (KJBG §§ 17, 18). Sonst warnt Fairhours ab 20 Uhr und an jedem Sonn- und Feiertag.</span>
             </label>
-            <div className="flex flex-wrap gap-4 pt-1">
-              <label className="flex items-center gap-2">
-                24.12. <input type="checkbox" checked={(r.extraHolidays['12-24'] ?? 0) > 0} onChange={(e) => setR({ ...r, extraHolidays: { ...r.extraHolidays, '12-24': e.target.checked ? 0.5 : 0 } })} /> halber Tag frei
-              </label>
-              <label className="flex items-center gap-2">
-                31.12. <input type="checkbox" checked={(r.extraHolidays['12-31'] ?? 0) > 0} onChange={(e) => setR({ ...r, extraHolidays: { ...r.extraHolidays, '12-31': e.target.checked ? 0.5 : 0 } })} /> halber Tag frei
-              </label>
+            <div className="pt-1">
+              <FreeDays value={r.extraHolidays} onChange={(extraHolidays) => setR({ ...r, extraHolidays })} />
+              <p className="mt-1 text-xs text-muted">Keine gesetzlichen Feiertage. Was frei ist, steht im Kollektivvertrag oder ist im Betrieb vereinbart.</p>
             </div>
           </div>
         </div>

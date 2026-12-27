@@ -15,7 +15,10 @@ import { fmtDate, fmtDateTime, fmtH, fmtMonth, fmtTime, placeLabel, PERIOD_LABEL
 import { Badge, Card, EmptyState, PageHeader, Stat } from '@/components/ui';
 import { departmentsOf, listDepartments } from '@/lib/departments';
 import { DepartmentTabs } from '@/components/DepartmentTabs';
-import { monthDue, prevMonth } from '@/lib/period';
+import { trialOf } from '@/lib/trial';
+import { asksChristmas } from '@/domain/holidays';
+import { orgRules, userEmployment } from '@/lib/org';
+import { accountFrom, monthDue, prevMonth } from '@/lib/period';
 import { balanceToDate } from '@/domain/workday';
 import { isForgotten, missingOf, openRequests } from '@/lib/open-points';
 import { plannedStop } from '@/lib/clock';
@@ -31,6 +34,7 @@ import { EndAccess, EndClock, RemindAll, RemindButton } from './OpenPoints';
 import { Today } from './Today';
 import { Handovers } from './Handovers';
 import { SwapCard } from './SwapCard';
+import { ChristmasDays } from './ChristmasDays';
 import { MonthEnd } from './MonthEnd';
 import { OldVacationHint } from './OldVacationHint';
 
@@ -96,20 +100,23 @@ export default async function AdminHome({ searchParams }: { searchParams: { m?: 
   const unagreed = isCurrent && hasRole(s.user, 'admin') ? await teleworkWithoutAgreement(db, s.org.id, today) : [];
   const expired = isCurrent && hasRole(s.user, 'owner') ? await retentionDue(db, s.org.id) : null;
   const expiring = isCurrent && canAct ? (await expiringSoon(db, s, today)).filter((x) => visible.some((u) => u.id === x.userId)) : [];
+  const askChristmas = isCurrent && hasRole(s.user, 'admin') && !trialOf(s.org)?.over && asksChristmas(today, s.org.settings.extraHolidays);
   const [py, pm] = prevMonth(year, month);
+  const hadMonth = visible.some((u) => u.role !== 'payroll' && recordsTime(u) && accountFrom(userEmployment(u), u.created_at) < `${m}-01`); // nothing to export in the first month
   const [ny, nm] = month === 12 ? [year + 1, 1] : [year, month + 1];
   const totals = data.employees.reduce((a, e) => ({ worked: a.worked + e.summary.workedMinutes, target: a.target + e.summary.targetMinutes, ot: a.ot + e.summary.overtimeMinutes, errors: a.errors + e.summary.errorCount }), { worked: 0, target: 0, ot: 0, errors: 0 });
   const openPeriods = data.employees.filter((e) => !isLockedStatus(e.period?.status) && monthDue(e)).length;
   const submitted = data.employees.filter((e) => e.period?.status === 'submitted').length;
   // nobody has ever been there whose times could be shown
   const empty = isCurrent && !department && !visible.some((u) => u.role !== 'payroll' && recordsTime(u));
+  const others = visible.some((u) => u.role !== 'payroll' && u.id !== s.user.id);
 
   return (
     <div>
-      <PageHeader title="Team" subtitle={s.org.name} action={!empty && <Link href="/admin/export" className="btn-secondary btn-sm">Export {fmtMonth(py, pm)}</Link>} />
+      <PageHeader title="Team" subtitle={s.org.name} action={hadMonth && <Link href="/admin/export" className="btn-secondary btn-sm">Export {fmtMonth(py, pm)}</Link>} />
 
       <NewNotices notices={await noticesFor(db, s.org, s.user.id, { unread: true })} timeZone={tz} className="mb-4" />
-      {hasRole(s.user, 'admin') && <StartSteps db={db} org={s.org} />}
+      {isCurrent && hasRole(s.user, 'admin') && <StartSteps db={db} org={s.org} />}
 
       {uncovered.length > 0 && (
         <p className="text-sm bg-amber-50 text-amber-900 rounded-lg p-3 mb-4" data-testid="oncall-missing">
@@ -154,7 +161,7 @@ export default async function AdminHome({ searchParams }: { searchParams: { m?: 
 
       {empty && (
         <Card>
-          <EmptyState title="Noch niemand im Team" text="Hier siehst du, wer gerade arbeitet, welche Tage fehlen und wie die Zeitkonten stehen, sobald jemand angelegt ist." action={hasRole(s.user, 'admin') && <Link href="/admin/mitarbeiter/neu" className="btn-secondary btn-sm">Eine Person anlegen</Link>} />
+          <EmptyState title={others ? 'Im Team erfasst niemand Arbeitszeit' : 'Noch niemand im Team'} text={`Hier siehst du, wer gerade arbeitet, welche Tage fehlen und wie die Zeitkonten stehen, sobald ${others ? 'das jemand tut' : 'jemand angelegt ist'}.`} action={hasRole(s.user, 'admin') && <Link href="/admin/mitarbeiter/neu" className="btn-secondary btn-sm">Eine Person anlegen</Link>} />
         </Card>
       )}
       {!empty && (
@@ -170,6 +177,7 @@ export default async function AdminHome({ searchParams }: { searchParams: { m?: 
 
       {isCurrent && canAct && (
         <Suspense key={`end-${department ?? ''}`}>
+          {askChristmas && <ChristmasDays initial={orgRules(s.org).extraHolidays} />}
           <MonthEnd db={db} s={s} department={department} />
         </Suspense>
       )}
@@ -202,7 +210,7 @@ export default async function AdminHome({ searchParams }: { searchParams: { m?: 
             {gaps.map(({ user, days }) => (
               <li key={user.id} className="py-2 flex flex-wrap items-center justify-between gap-2">
                 <span className="min-w-0">
-                  <Link href={`/admin/mitarbeiter/${user.id}?m=${m}#${days[0]}`} className="font-medium hover:underline">
+                  <Link href={`/admin/mitarbeiter/${user.id}?m=${m}#${days[0]}`} className="font-medium underline">
                     {user.name}
                   </Link>{' '}
                   <span className="text-muted">
@@ -210,7 +218,12 @@ export default async function AdminHome({ searchParams }: { searchParams: { m?: 
                     {days.length > 5 && ` und ${days.length - 5} weitere`}
                   </span>
                 </span>
-                {canAct && user.active && user.id !== s.user.id && <RemindButton userId={user.id} year={year} month={month} />}
+                {canAct && user.active && user.id !== s.user.id && user.email && <RemindButton userId={user.id} year={year} month={month} />}
+                {canAct && user.active && !user.email && (
+                  <Link href={`/admin/mitarbeiter/${user.id}?m=${m}&eintragen=1#${days[0]}`} className="btn-ghost btn-sm" aria-label={`Zeiten von ${user.name} eintragen`}>
+                    Eintragen
+                  </Link>
+                )}
               </li>
             ))}
           </ul>
@@ -372,7 +385,7 @@ export default async function AdminHome({ searchParams }: { searchParams: { m?: 
                   .{' '}
                 </span>
               )}
-              {openPeriods > 0 && <span>{openPeriods} Monat(e) noch offen.</span>}
+              {openPeriods > 0 && <span>{openPeriods} {openPeriods === 1 ? 'Monat' : 'Monate'} noch offen.</span>}
             </div>
           )}
         </Card>

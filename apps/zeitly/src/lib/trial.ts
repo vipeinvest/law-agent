@@ -3,8 +3,18 @@ import type { DbClient } from '@/db/client';
 import { ApiError } from './api';
 import type { OrgRow } from './org';
 
-/** Trial of a company that registered itself. Companies without an end date have no limit. */
-export const TRIAL = { days: 30, people: 50, mailsPerDay: 100, outsideMailsPerDay: 10, warnDays: 10 };
+/**
+ * Trial of a company that registered itself. Companies without an end date have no limit. It lasts to the 10th of the
+ * next month at least: closing the first month and sending it to payroll is what somebody wants to have tried.
+ */
+export const TRIAL = { days: 30, untilDay: 10, people: 50, mailsPerDay: 100, outsideMailsPerDay: 10, warnDays: 10 };
+
+const tenthOf = (month: string) => `((date_trunc('month', ${month}) + interval '${TRIAL.untilDay} days' - interval '1 minute') at time zone 'Europe/Vienna')`;
+/** SQL for the end of a trial that begins at `at`; one that would end while the last month is being closed goes on to the 10th as well. */
+export const trialEnd = (at = 'now()') => {
+  const local = `(${at} at time zone 'Europe/Vienna')`;
+  return `greatest(${at} + interval '${TRIAL.days} days', ${tenthOf(`${local} + interval '1 month'`)}, ${tenthOf(`${local} + interval '${TRIAL.days} days'`)})`;
+};
 
 export interface Trial {
   endsAt: string;

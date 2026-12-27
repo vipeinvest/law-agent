@@ -861,6 +861,7 @@ const dict: Dict = {
   'Stefanitag': "St Stephen's Day",
   'Heiliger Abend': 'Christmas Eve',
   'Silvester': "New Year's Eve",
+  '{day} (halber Tag frei)': '{day} (half day off)',
   'Betrieblicher Feiertag': 'Company holiday',
   '{n} min': '{n} min',
   '{total} {year}': '{total}, {year}',

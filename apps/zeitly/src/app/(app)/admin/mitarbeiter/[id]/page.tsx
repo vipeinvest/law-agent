@@ -52,7 +52,7 @@ import { orgPlaces, placeToday } from '@/lib/places';
 
 export const dynamic = 'force-dynamic';
 
-export default async function EmployeeDetail({ params, searchParams }: { params: { id: string }; searchParams: { m?: string; tab?: string } }) {
+export default async function EmployeeDetail({ params, searchParams }: { params: { id: string }; searchParams: { m?: string; tab?: string; eintragen?: string } }) {
   const s = await requireSession('manager');
   const { rules } = sessionContext(s);
   const db = await getDb();
@@ -261,7 +261,7 @@ export default async function EmployeeDetail({ params, searchParams }: { params:
             {missing.length > 1 && (
               <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
                 <span className="text-muted">An {missing.length} Tagen fehlen Zeiten oder eine Abwesenheit.</span>
-                <FillDays days={missing} half={partlyCovered(summary.days, missing)} last={await lastTimes(db, s.org, user.id, missing)} projects={projects.filter((p) => p.active).map((p) => ({ id: p.id, code: p.code, name: p.name }))} recordMode={evaluated.employment.recordMode} place={await placeToday(db, s.org, user.id, undefined)} userId={user.id} />
+                <FillDays start={searchParams.eintragen === '1'} days={missing} half={partlyCovered(summary.days, missing)} last={await lastTimes(db, s.org, user.id, missing)} projects={projects.filter((p) => p.active).map((p) => ({ id: p.id, code: p.code, name: p.name }))} recordMode={evaluated.employment.recordMode} place={await placeToday(db, s.org, user.id, undefined)} userId={user.id} />
               </div>
             )}
             <DayList days={summary.days} projects={projects} recordMode={evaluated.employment.recordMode} timeZone={evaluated.org.time_zone} locked={isLockedStatus(status) && status !== 'submitted'} today={today} userId={user.id} compact plan={plan} ask corrections={corrections.filter((c) => c.status === 'open')} />
