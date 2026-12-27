@@ -697,7 +697,6 @@ const dict: Dict = {
   'Älter als {n} Stunden. Bitte trag die Zeit von Hand nach.': 'Starije od {n} h. Upiši vrijeme ručno.',
   'Gehört zu einer Uhr, die nicht mehr läuft. Inzwischen läuft eine andere.': 'Pripada mjerenju koje je već završeno. U međuvremenu je pokrenuto drugo.',
   'Der Server konnte diese Stempelung nicht verarbeiten.': 'Server nije mogao obraditi ovaj zapis.',
-  'Vom Server abgelehnt.': 'Server nije prihvatio zapis.',
   'Auf diesem Gerät war noch eine ältere Stempelung gespeichert. Bitte nur senden, wenn sie von dir ist.': 'Na ovom uređaju je bio sačuvan još jedan stariji zapis. Pošalji ga samo ako je tvoj.',
   'Eine Buchung darf nicht länger als 24 Stunden sein.': 'Unos ne smije biti duži od 24 sata.',
   'Bitte Beginn/Ende oder eine Dauer angeben.': 'Upiši početak/kraj ili trajanje.',
@@ -1173,5 +1172,13 @@ const dict: Dict = {
   'Unterkunft': 'Smještaj',
   'Essen und Bewirtung': 'Hrana i ugošćavanje',
   'Rechnungen für Hotel oder Bahn trägst du unter „Auslagen“ ein.': 'Račune za hotel ili voz upiši pod „Troškovi“.',
+  'Das hat gerade nicht geklappt.': 'To trenutno nije uspjelo.',
+  'Was du schon gespeichert hast, ist noch da. Versuch es in einer Minute noch einmal.': 'Sve što je već sačuvano, još je tu. Pokušaj ponovo za jednu minutu.',
+  'Nochmal versuchen': 'Pokušaj ponovo',
+  'Fehlernummer {id}': 'Broj greške {id}',
+  'Diese Seite gibt es nicht.': 'Ova stranica ne postoji.',
+  'Der Link ist vielleicht alt, oder du hast hier keinen Zugriff.': 'Link je možda star ili ovdje nemaš pristup.',
+  'Zur Startseite': 'Na početnu stranicu',
+  'Der Server antwortet gerade nicht. Start/Stopp wird gespeichert und später übertragen.': 'Server trenutno ne odgovara. Start/stop se čuva i šalje kasnije.',
 };
 export default dict;

@@ -54,7 +54,6 @@ export const MESSAGES: string[] = [
   'Älter als {n} Stunden. Bitte trag die Zeit von Hand nach.',
   'Gehört zu einer Uhr, die nicht mehr läuft. Inzwischen läuft eine andere.',
   'Der Server konnte diese Stempelung nicht verarbeiten.',
-  'Vom Server abgelehnt.',
   'Auf diesem Gerät war noch eine ältere Stempelung gespeichert. Bitte nur senden, wenn sie von dir ist.',
   // bookings
   'Eine Buchung darf nicht länger als 24 Stunden sein.',

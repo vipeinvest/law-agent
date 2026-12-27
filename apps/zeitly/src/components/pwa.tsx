@@ -10,6 +10,7 @@ export function PwaRegister({ userId }: { userId: string }) {
   const t = useT();
   const router = useRouter();
   const [offline, setOffline] = useState(false);
+  const [away, setAway] = useState(false); // the device is online, but the server did not answer: this is a stored page
   useEffect(() => {
     if (!('serviceWorker' in navigator) || process.env.NODE_ENV !== 'production') return;
     const sw = navigator.serviceWorker;
@@ -45,6 +46,27 @@ export function PwaRegister({ userId }: { userId: string }) {
       window.clearInterval(timer);
     };
   }, [userId, router]);
-  if (!offline) return null;
-  return <div className="fixed top-0 inset-x-0 z-50 bg-amber-500 text-white text-center text-xs font-semibold py-1">{t('Offline – Start/Stopp wird gespeichert und später übertragen.')}</div>;
+  useEffect(() => {
+    const ask = new MessageChannel();
+    ask.port1.onmessage = (e) => e.data === true && setAway(true);
+    navigator.serviceWorker?.controller?.postMessage('stored-page?', [ask.port2]);
+    return () => ask.port1.close();
+  }, []);
+  useEffect(() => {
+    if (!away || offline) return;
+    const timer = window.setInterval(async () => {
+      const ok = await fetch('/api/health').then((r) => r.ok, () => false);
+      if (!ok) return;
+      setAway(false);
+      await deviceQueue().flush(userId);
+      router.refresh();
+    }, RETRY_MS);
+    return () => window.clearInterval(timer);
+  }, [away, offline, userId, router]);
+  if (!offline && !away) return null;
+  return (
+    <div className="fixed top-0 inset-x-0 z-50 bg-amber-500 text-white text-center text-xs font-semibold py-1" role="status">
+      {offline ? t('Offline – Start/Stopp wird gespeichert und später übertragen.') : t('Der Server antwortet gerade nicht. Start/Stopp wird gespeichert und später übertragen.')}
+    </div>
+  );
 }

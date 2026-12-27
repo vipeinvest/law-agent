@@ -206,7 +206,8 @@ export function createQueue(env: Env) {
       return null;
     }
     if (res.status > 500 || res.status === 408 || res.status === 425 || res.status === 429) return 'server';
-    refuse(item, data.error || 'Vom Server abgelehnt.');
+    if (!data.error) return 'server'; // not an answer of the app: a proxy says 404 or 403 while the app is away
+    refuse(item, data.error);
     return null;
   }
 

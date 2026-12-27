@@ -280,9 +280,11 @@ self.addEventListener('fetch', (e) => {
 /** The app behind an address of its own that can hand out the first service worker. */
 async function appWithFirstWorker(target: string) {
   let first = true;
+  let gone: number | null = null;
   const { hostname, port } = new URL(target);
   const server = createServer((req, res) => {
     if (req.url === '/sw.js' && first) return void res.writeHead(200, { 'content-type': 'application/javascript', 'cache-control': 'no-cache' }).end(FIRST_WORKER);
+    if (gone) return void res.writeHead(gone, { 'content-type': 'text/plain; charset=utf-8' }).end('no server'); // what a proxy says
     const up = httpRequest({ host: hostname, port, path: req.url, method: req.method, headers: req.headers }, (r) => {
       res.writeHead(r.statusCode!, r.headers);
       r.pipe(res);
@@ -291,7 +293,7 @@ async function appWithFirstWorker(target: string) {
     req.pipe(up);
   });
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
-  return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, update: () => void (first = false), close: () => server.close() };
+  return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, update: () => void (first = false), answer: (status: number | null) => void (gone = status), close: () => server.close() };
 }
 
 test('after an update of the app one visit online is enough for the next offline start', async ({ browser, baseURL }) => {
@@ -320,6 +322,48 @@ test('after an update of the app one visit online is enough for the next offline
   await expect(offline.getByTestId('queue-pending')).toContainText('1 Stempelung');
   await ctx.close();
   app.close();
+});
+
+test('while the server is away the clock page opens all the same, and the start arrives later', async ({ browser, baseURL }) => {
+  const p = await createPerson(browser, 'Selma Server');
+  const app = await appWithFirstWorker(baseURL!);
+  app.update();
+  const ctx = await browser.newContext({ baseURL: app.url, extraHTTPHeaders: HEADERS });
+  const page = await ctx.newPage();
+  await login(page, p.email);
+  await openForOffline(page);
+  await expect(page.getByText('Der Server antwortet gerade nicht.')).toHaveCount(0);
+  for (const [status, path] of [[502, '/app'], [404, '/app/monat']] as const) {
+    app.answer(status);
+    await page.goto(path);
+    await expect(page.getByTestId('timer-start')).toBeVisible();
+    await expect(page.getByText('Der Server antwortet gerade nicht. Start/Stopp wird gespeichert')).toBeVisible();
+  }
+  await page.getByTestId('timer-start').click();
+  await expect(page.getByTestId('queue-pending')).toContainText('1 Stempelung');
+  app.answer(null);
+  await page.reload();
+  await expect(page.getByTestId('queue-pending')).toHaveCount(0);
+  await expect(page.getByText('Der Server antwortet gerade nicht.')).toHaveCount(0);
+  expect((await (await ctx.request.get('/api/timer')).json()).running).toBe(true);
+  await ctx.close();
+  app.close();
+});
+
+test('a page that does not exist says so in the language of the person and leads back', async ({ page, browser }) => {
+  expect((await page.goto('/gibt-es-nicht'))!.status()).toBe(404);
+  await expect(page.getByRole('heading', { name: 'Diese Seite gibt es nicht.' })).toBeVisible();
+  await page.context().addCookies([{ name: 'zt_lang', value: 'tr', url: page.url() }]);
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Böyle bir sayfa yok.' })).toBeVisible();
+  const ctx = await ownerContext(browser);
+  const office = await ctx.newPage();
+  await office.goto('/admin/mitarbeiter/00000000-0000-4000-8000-000000000000');
+  await expect(office.getByRole('heading', { name: 'Diese Seite gibt es nicht.' })).toBeVisible();
+  await expect(office.getByRole('link', { name: 'Freigaben' }).locator('visible=true')).toHaveCount(1); // the menu stays
+  await office.getByRole('link', { name: 'Zur Startseite' }).click();
+  await office.waitForURL('**/admin');
+  await ctx.close();
 });
 
 test.describe('waiting and refused actions', () => {

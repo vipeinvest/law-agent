@@ -697,7 +697,6 @@ const dict: Dict = {
   'Älter als {n} Stunden. Bitte trag die Zeit von Hand nach.': 'Több mint {n} órája történt. Írd be kézzel az időt.',
   'Gehört zu einer Uhr, die nicht mehr läuft. Inzwischen läuft eine andere.': 'Egy már leállított időméréshez tartozik. Közben egy másik fut.',
   'Der Server konnte diese Stempelung nicht verarbeiten.': 'A szerver nem tudta feldolgozni ezt az időbejegyzést.',
-  'Vom Server abgelehnt.': 'A szerver elutasította.',
   'Auf diesem Gerät war noch eine ältere Stempelung gespeichert. Bitte nur senden, wenn sie von dir ist.': 'Ezen az eszközön még volt egy régebbi időbejegyzés. Csak akkor küldd el, ha a tiéd.',
   'Eine Buchung darf nicht länger als 24 Stunden sein.': 'Egy bejegyzés nem lehet hosszabb 24 óránál.',
   'Bitte Beginn/Ende oder eine Dauer angeben.': 'Add meg a kezdést és a végét, vagy az időtartamot.',
@@ -1173,5 +1172,13 @@ const dict: Dict = {
   'Unterkunft': 'Szállás',
   'Essen und Bewirtung': 'Étkezés és vendéglátás',
   'Rechnungen für Hotel oder Bahn trägst du unter „Auslagen“ ein.': 'A szállodai és vonatszámlákat a „Kiadások” alatt írd be.',
+  'Das hat gerade nicht geklappt.': 'Ez most nem sikerült.',
+  'Was du schon gespeichert hast, ist noch da. Versuch es in einer Minute noch einmal.': 'Amit már elmentettél, az megvan. Próbáld újra egy perc múlva.',
+  'Nochmal versuchen': 'Újra',
+  'Fehlernummer {id}': 'Hibaszám: {id}',
+  'Diese Seite gibt es nicht.': 'Ez az oldal nem létezik.',
+  'Der Link ist vielleicht alt, oder du hast hier keinen Zugriff.': 'A link talán régi, vagy ide nincs hozzáférésed.',
+  'Zur Startseite': 'A kezdőlapra',
+  'Der Server antwortet gerade nicht. Start/Stopp wird gespeichert und später übertragen.': 'A szerver most nem válaszol. A start/stop mentve, később küldjük el.',
 };
 export default dict;

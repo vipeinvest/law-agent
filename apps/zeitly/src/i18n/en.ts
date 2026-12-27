@@ -697,7 +697,6 @@ const dict: Dict = {
   'Älter als {n} Stunden. Bitte trag die Zeit von Hand nach.': 'Older than {n} hours. Please enter the time by hand.',
   'Gehört zu einer Uhr, die nicht mehr läuft. Inzwischen läuft eine andere.': 'Belongs to a clock that is no longer running. Another one is running now.',
   'Der Server konnte diese Stempelung nicht verarbeiten.': 'The server could not process this clock entry.',
-  'Vom Server abgelehnt.': 'Refused by the server.',
   'Auf diesem Gerät war noch eine ältere Stempelung gespeichert. Bitte nur senden, wenn sie von dir ist.': 'An older clock entry was still saved on this device. Please only send it if it is yours.',
   'Eine Buchung darf nicht länger als 24 Stunden sein.': 'An entry must not be longer than 24 hours.',
   'Bitte Beginn/Ende oder eine Dauer angeben.': 'Please enter start/end or a duration.',
@@ -1173,5 +1172,13 @@ const dict: Dict = {
   'Unterkunft': 'Accommodation',
   'Essen und Bewirtung': 'Meals and hospitality',
   'Rechnungen für Hotel oder Bahn trägst du unter „Auslagen“ ein.': 'Enter bills for hotels or trains under “Expenses”.',
+  'Das hat gerade nicht geklappt.': 'That did not work just now.',
+  'Was du schon gespeichert hast, ist noch da. Versuch es in einer Minute noch einmal.': 'Everything you have saved is still there. Try again in a minute.',
+  'Nochmal versuchen': 'Try again',
+  'Fehlernummer {id}': 'Error number {id}',
+  'Diese Seite gibt es nicht.': 'This page does not exist.',
+  'Der Link ist vielleicht alt, oder du hast hier keinen Zugriff.': 'The link may be old, or you do not have access here.',
+  'Zur Startseite': 'To the start page',
+  'Der Server antwortet gerade nicht. Start/Stopp wird gespeichert und später übertragen.': 'The server is not responding at the moment. Start/stop is saved and sent later.',
 };
 export default dict;

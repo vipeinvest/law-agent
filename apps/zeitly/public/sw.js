@@ -3,6 +3,7 @@ const STATIC = 'fairhours-static-v2';
 const PAGES = 'fairhours-pages-v2';
 const START = '/app';
 let logins = 0;
+const stored = new Set(); // windows that show a stored page
 self.addEventListener('install', (event) => {
   event.waitUntil(Promise.all([caches.open(STATIC).then((c) => c.addAll(['/manifest.webmanifest', '/icons/icon.svg']).catch(() => undefined)), keepPage(START)]).then(() => self.skipWaiting()));
 });
@@ -33,10 +34,16 @@ async function keepPage(path, renew) {
     /* no connection: the next page view tries again */
   }
 }
+/* The proxy answers in place of the app (its 404 is plain text), or the clock page fails: people still have to be able to clock. */
+function serverAway(res, url) {
+  return res.status > 500 || (res.status === 500 && [START, '/'].includes(url.pathname)) || (res.status === 404 && (res.headers.get('content-type') || '').startsWith('text/plain'));
+}
 self.addEventListener('message', (event) => {
   if (event.data === 'keep-start-page') event.waitUntil(keepPage(START));
   /* Something on it was answered and must not come back without a connection. */
   if (event.data === 'renew-start-page') event.waitUntil(keepPage(START, true));
+  /* A page cannot see that it is a stored one. */
+  if (event.data === 'stored-page?') event.ports[0]?.postMessage(stored.has(event.source?.id));
 });
 self.addEventListener('fetch', (event) => {
   const req = event.request;
@@ -67,6 +74,13 @@ self.addEventListener('fetch', (event) => {
     return;
   }
   if (req.mode === 'navigate') {
-    event.respondWith(fetch(req).then((res) => { storePage(req, res); return res; }).catch(() => caches.match(req).then((hit) => hit || caches.match(START)).then((hit) => hit || Response.error())));
+    const copy = () => caches.match(req).then((hit) => hit || caches.match(START)).then((hit) => {
+      if (hit && event.resultingClientId) stored.add(event.resultingClientId);
+      return hit;
+    });
+    event.respondWith(fetch(req).then(
+      (res) => { if (!serverAway(res, url)) { storePage(req, res); return res; } return copy().then((hit) => hit || res); },
+      () => copy().then((hit) => hit || Response.error()),
+    ));
   }
 });

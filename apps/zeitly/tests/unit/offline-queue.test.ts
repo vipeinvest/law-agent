@@ -144,6 +144,14 @@ describe('offline queue', () => {
     expect(sent.map((b) => [b.action, b.startedAt])).toEqual([['start', undefined], ['switch', T(8)], ['break_start', T(8)], ['stop', T(8)]]);
     expect(q.failed(ANNA).map((f) => f.items.map((i) => i.body.action))).toEqual([['switch']]);
   });
+  it.each([403, 404])('waits when a proxy answers %i in place of the app', async (status) => {
+    const q = open();
+    answer = () => ({ status });
+    expect(await q.act(ANNA, { action: 'start', at: T(8) })).toEqual({ status: 'waiting', reason: 'server' });
+    answer = (b) => ({ status: 200, body: state(b.action !== 'stop') });
+    expect((await q.flush(ANNA)).sent).toBe(1);
+    expect(q.pending(ANNA)).toEqual([]);
+  });
   it('refused actions stay listed until they are discarded', async () => {
     online = false;
     const q = open();

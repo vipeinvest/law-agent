@@ -697,7 +697,6 @@ const dict: Dict = {
   'Älter als {n} Stunden. Bitte trag die Zeit von Hand nach.': '{n} saatten eski. Lütfen saati elle gir.',
   'Gehört zu einer Uhr, die nicht mehr läuft. Inzwischen läuft eine andere.': 'Artık çalışmayan bir sayaca ait. Şu an başka bir sayaç çalışıyor.',
   'Der Server konnte diese Stempelung nicht verarbeiten.': 'Sunucu bu kaydı işleyemedi.',
-  'Vom Server abgelehnt.': 'Sunucu reddetti.',
   'Auf diesem Gerät war noch eine ältere Stempelung gespeichert. Bitte nur senden, wenn sie von dir ist.': 'Bu cihazda daha eski bir kayıt duruyordu. Lütfen sadece sana aitse gönder.',
   'Eine Buchung darf nicht länger als 24 Stunden sein.': 'Bir kayıt 24 saatten uzun olamaz.',
   'Bitte Beginn/Ende oder eine Dauer angeben.': 'Lütfen başlangıç ve bitiş saatini veya süreyi gir.',
@@ -1173,5 +1172,13 @@ const dict: Dict = {
   'Unterkunft': 'Konaklama',
   'Essen und Bewirtung': 'Yemek ve ağırlama',
   'Rechnungen für Hotel oder Bahn trägst du unter „Auslagen“ ein.': 'Otel veya tren faturalarını “Masraflar” altında gir.',
+  'Das hat gerade nicht geklappt.': 'Bu şu anda olmadı.',
+  'Was du schon gespeichert hast, ist noch da. Versuch es in einer Minute noch einmal.': 'Daha önce kaydettiklerin duruyor. Bir dakika sonra tekrar dene.',
+  'Nochmal versuchen': 'Tekrar dene',
+  'Fehlernummer {id}': 'Hata numarası {id}',
+  'Diese Seite gibt es nicht.': 'Böyle bir sayfa yok.',
+  'Der Link ist vielleicht alt, oder du hast hier keinen Zugriff.': 'Bağlantı eski olabilir ya da buraya erişimin yok.',
+  'Zur Startseite': 'Ana sayfaya git',
+  'Der Server antwortet gerade nicht. Start/Stopp wird gespeichert und später übertragen.': 'Sunucu şu anda yanıt vermiyor. Başlangıç/bitiş kaydedilir, sonra gönderilir.',
 };
 export default dict;

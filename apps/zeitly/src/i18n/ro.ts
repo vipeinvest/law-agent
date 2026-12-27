@@ -697,7 +697,6 @@ const dict: Dict = {
   'Älter als {n} Stunden. Bitte trag die Zeit von Hand nach.': 'Mai vechi de {n} h. Introdu timpul manual.',
   'Gehört zu einer Uhr, die nicht mehr läuft. Inzwischen läuft eine andere.': 'Aparține unui cronometru care nu mai merge. Între timp a fost pornit altul.',
   'Der Server konnte diese Stempelung nicht verarbeiten.': 'Serverul nu a putut prelucra acest pontaj.',
-  'Vom Server abgelehnt.': 'Respins de server.',
   'Auf diesem Gerät war noch eine ältere Stempelung gespeichert. Bitte nur senden, wenn sie von dir ist.': 'Pe acest dispozitiv mai era salvat un pontaj mai vechi. Trimite-l doar dacă este al tău.',
   'Eine Buchung darf nicht länger als 24 Stunden sein.': 'O înregistrare nu poate fi mai lungă de 24 de ore.',
   'Bitte Beginn/Ende oder eine Dauer angeben.': 'Introdu începutul/sfârșitul sau durata.',
@@ -1173,5 +1172,13 @@ const dict: Dict = {
   'Unterkunft': 'Cazare',
   'Essen und Bewirtung': 'Mese și protocol',
   'Rechnungen für Hotel oder Bahn trägst du unter „Auslagen“ ein.': 'Facturile de hotel sau tren le introduci la „Cheltuieli”.',
+  'Das hat gerade nicht geklappt.': 'Acum nu a funcționat.',
+  'Was du schon gespeichert hast, ist noch da. Versuch es in einer Minute noch einmal.': 'Ce ai salvat deja s-a păstrat. Încearcă din nou peste un minut.',
+  'Nochmal versuchen': 'Încearcă din nou',
+  'Fehlernummer {id}': 'Numărul erorii: {id}',
+  'Diese Seite gibt es nicht.': 'Această pagină nu există.',
+  'Der Link ist vielleicht alt, oder du hast hier keinen Zugriff.': 'Linkul este poate vechi sau nu ai acces aici.',
+  'Zur Startseite': 'La pagina de start',
+  'Der Server antwortet gerade nicht. Start/Stopp wird gespeichert und später übertragen.': 'Serverul nu răspunde momentan. Start/stop se salvează și se trimite mai târziu.',
 };
 export default dict;
