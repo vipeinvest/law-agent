@@ -44,7 +44,7 @@ const QUESTIONS: Array<{ q: string; a: ReactNode }> = [
   { q: 'Bei uns gibt es Zuschläge am Abend, am Samstag oder in der Nacht. Wer zählt die Stunden?', a: 'Fairhours. Du gibst einmal die Uhrzeiten aus eurem Kollektivvertrag ein und bekommst jeden Monat die fertigen Stunden je Person für die Lohnverrechnung. Für Handel, Bäckereien und Gastgewerbe sind übliche Zeiten schon als Vorlage da.' },
   { q: 'Und Kilometergeld, Taggeld und Auslagen?', a: 'Fahrten mit dem eigenen Auto, Dienstreisen und Auslagen trägt jede Person am Handy ein, den Beleg fotografiert sie gleich dazu. Du siehst alles durch und gibst es mit einem Klick an die Lohnverrechnung weiter. Du schaltest nur ein, was ihr braucht.' },
   { q: 'Hilft es auch bei langen Krankenständen?', a: 'Ja. Betriebe mit höchstens 50 Beschäftigten bekommen bei Krankheit ab dem elften Tag einen Teil des weiterbezahlten Entgelts von der AUVA zurück, wenn sie das beantragen. Fairhours zeigt, für welche Krankenstände das infrage kommt und bis wann der Antrag möglich ist.' },
-  { q: 'Passt das für Teilzeit, Gleitzeit und All‑in?', a: 'Ja. Wochenstunden, Arbeitstage, Gleitzeit und All‑in stellst du je Person ein.' },
+  { q: 'Passt das für Teilzeit, Gleitzeit und All‑in?', a: 'Ja. Wochenstunden, Arbeitstage, Gleitzeit und All‑in stellst du je Person ein. Bei All‑in siehst du außerdem das ganze Jahr, ob das Gehalt die Überstunden noch deckt.' },
   { q: 'Kommen wir wieder an unsere Daten, wenn wir wechseln?', a: 'Ja, jederzeit und ohne uns zu fragen. Inhaber:innen laden alles als eine ZIP‑Datei herunter: Tabellen für Excel, die Dokumente je Person und alle Datensätze in maschinenlesbarer Form.' },
   { q: 'Was macht Fairhours nicht?', a: 'Es rechnet keine Löhne ab und liest keine Chipkarten.' },
 ];
