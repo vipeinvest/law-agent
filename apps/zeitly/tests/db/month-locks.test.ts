@@ -189,8 +189,14 @@ describe('two calls at the same time', () => {
     await Promise.all([patch({ note: 'erste' }), patch({ location: 'remote' })]);
     expect((await b.db.query(`select note, location from zt_time_entries where id = $1`, [id])).rows[0]).toEqual({ note: 'erste', location: 'remote' });
     const [gone, late] = await Promise.all([b.call(entryById.DELETE, { method: 'DELETE', params: { id } }), patch({ note: 'zu spät' })]);
-    expect([gone.status, late.status]).toEqual([200, 404]);
-    expect((await b.db.query<{ n: number }>(`select count(*)::int as n from zt_audit_log where entity_id = $1 and action = 'entry.update'`, [id])).rows[0].n).toBe(2);
+    // whichever comes first: a change is either made before the deletion or refused, never made to what is gone
+    const made = late.status === 200;
+    expect([gone.status, late.status]).toEqual([200, made ? 200 : 404]);
+    const { rows: log } = await b.db.query<{ action: string }>(`select action from zt_audit_log where entity_id = $1 and action like 'entry.%' order by id`, [id]);
+    expect(log.filter((x) => x.action === 'entry.update')).toHaveLength(made ? 3 : 2);
+    expect(log.at(-1)!.action).toBe('entry.delete');
+    expect((await b.db.query(`select note, deleted_at is not null as gone from zt_time_entries where id = $1`, [id])).rows[0]).toEqual({ note: made ? 'zu spät' : 'erste', gone: true });
+    expect((await patch({ note: 'viel zu spät' })).status).toBe(404);
   });
 
   it('copying a week creates every shift once', async () => {
