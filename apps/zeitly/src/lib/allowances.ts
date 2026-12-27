@@ -2,6 +2,7 @@ import 'server-only';
 import { z } from 'zod';
 import type { Db } from '@/db/client';
 import { allowancesIn, allowancesOf, allowancesSchema, countAllowance, type Allowance } from '@/domain/allowances';
+import { holidayMap } from '@/domain/holidays';
 import { placesOf } from '@/domain/places';
 import { fmtAmount, type PayUnit } from '@/domain/pay-items';
 import type { ISODate } from '@/domain/types';
@@ -11,7 +12,7 @@ import type { Session } from './auth';
 import { listDepartments } from './departments';
 import { payrollMonth, type OrgMonth } from './export/common';
 import { inTx } from './locks';
-import type { OrgRow, UserRow } from './org';
+import { orgRules, type OrgRow, type UserRow } from './org';
 import { insertPayItem, lockPayItems, payItems, type PayItem } from './pay-items';
 import { isLockedStatus } from './repo';
 
@@ -47,9 +48,10 @@ const cents = (n: number) => Math.round(n * 100) / 100;
 export function suggestions(org: OrgRow, month: OrgMonth, items: PayItem[]): Suggestion[] {
   const places = placesOf(org.settings);
   const first = `${month.year}-${String(month.month).padStart(2, '0')}`;
+  const holidays = holidayMap([month.year - 1, month.year, month.year + 1], orgRules(org).extraHolidays);
   return allowancesIn(allowancesOf(org.settings), first).flatMap((r) =>
     month.employees.flatMap((e) => {
-      const { days, qty } = countAllowance(r, e.summary.days, places, org.time_zone, (d) => !r.departmentId || departmentOn(e.user, d) === r.departmentId);
+      const { days, qty } = countAllowance(r, e.summary.days, places, org.time_zone, (d) => !r.departmentId || departmentOn(e.user, d) === r.departmentId, (d) => holidays.get(d)?.factor ?? 0);
       const own = items.filter((i) => i.userId === e.user.id && (i.allowance ? i.allowance === r.id : sameItem(i, r)));
       const counted = sum(own.filter((i) => i.allowance && i.unit === r.unit));
       const typed = sum(own.filter((i) => !i.allowance));

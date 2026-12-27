@@ -131,8 +131,8 @@ export function TakeAllowances({ year, month, rules, suggestions, onSaved }: All
 
 const monthOf = (year: number, month: number) => `${year}-${String(month).padStart(2, '0')}`;
 const monthText = (m: string) => fmtMonth(Number(m.slice(0, 4)), Number(m.slice(5)));
-const EMPTY = { id: '', from: '', label: '', code: '', what: '', min: '', days: 'all' as Allowance['days'], unit: 'st' as Allowance['unit'], amount: '', departmentId: '' };
-const draftOf = (r: Allowance, month: string): typeof EMPTY => ({ id: r.id, from: r.from > month ? r.from : month, label: r.label, code: r.code, what: r.kind === 'place' ? `place:${r.place}` : r.kind, min: r.minMinutes > 1 ? formatHoursInput(r.minMinutes) : '', days: r.days, unit: r.unit, amount: r.amount === null ? '' : String(r.amount).replace('.', ','), departmentId: r.departmentId ?? '' });
+const EMPTY = { id: '', from: '', label: '', code: '', what: '', min: '', start: '', end: '', days: 'all' as Allowance['days'], unit: 'st' as Allowance['unit'], amount: '', departmentId: '' };
+const draftOf = (r: Allowance, month: string): typeof EMPTY => ({ id: r.id, from: r.from > month ? r.from : month, label: r.label, code: r.code, what: r.kind === 'place' ? `place:${r.place}` : r.kind, min: r.minMinutes > 1 ? formatHoursInput(r.minMinutes) : '', start: r.window?.start ?? '', end: r.window?.end ?? '', days: r.days, unit: r.unit, amount: r.amount === null ? '' : String(r.amount).replace('.', ','), departmentId: r.departmentId ?? '' });
 
 /** Which allowances the company pays for which days. */
 export function AllowanceRules({ year, month, rules: known, places, departments, onClose }: Omit<AllowanceProps, 'suggestions'> & { onClose: () => void }) {
@@ -167,8 +167,9 @@ export function AllowanceRules({ year, month, rules: known, places, departments,
     if (min === null || min > 1440) return setError('Bitte bei „Ab wie vielen Stunden am Tag“ höchstens 24 Stunden angeben, z. B. 3 oder 4:30.');
     const amount = v.unit === 'eur' ? parseAmount(v.amount) : null;
     if (v.unit === 'eur' && (amount === null || amount <= 0 || amount > 10_000)) return setError('Bitte den Betrag angeben, z. B. 12,50.');
+    if (v.what === 'hours' && v.start === v.end) return setError('Bitte zwei verschiedene Uhrzeiten angeben.');
     const place = v.what.startsWith('place:') ? (v.what.slice(6) as EntryLocation) : null;
-    const rule: Allowance = { id: v.id || newId(), from: v.from, label: v.label.trim(), code: v.code.trim(), kind: place ? 'place' : (v.what as Allowance['kind']), place, minMinutes: min, days: v.days, unit: v.unit, amount, departmentId: v.departmentId || null };
+    const rule: Allowance = { id: v.id || newId(), from: v.from, label: v.label.trim(), code: v.code.trim(), window: v.what === 'hours' ? { start: v.start, end: v.end } : null, kind: place ? 'place' : (v.what as Allowance['kind']), place, minMinutes: min, days: v.days, unit: v.unit, amount, departmentId: v.departmentId || null };
     void store(withAllowance(rules, rule));
   }
 
@@ -202,7 +203,7 @@ export function AllowanceRules({ year, month, rules: known, places, departments,
               <input id="al-label" className="input" value={v.label} onChange={(e) => setV({ ...v, label: e.target.value })} maxLength={80} required placeholder="z. B. Außendienst" autoComplete="off" />
             </Field>
             <Field label="Für jeden Tag mit" htmlFor="al-what">
-              <select id="al-what" className="input" value={v.what} onChange={(e) => setV(e.target.value === 'hospitality' ? { ...v, what: 'hospitality', min: '', days: 'all', unit: 'eur', label: v.label || 'Nachtarbeitszuschlag' } : { ...v, what: e.target.value })} required>
+              <select id="al-what" className="input" value={v.what} onChange={(e) => setV(e.target.value === 'hospitality' ? { ...v, what: 'hospitality', min: '', days: 'all', unit: 'eur', label: v.label || 'Nachtarbeitszuschlag' } : { ...v, what: e.target.value, unit: e.target.value === 'hours' ? 'h' : v.unit })} required>
                 <option value="">Bitte wählen</option>
                 {[...new Set([...places, ...used])].map((l) => (
                   <option key={l} value={`place:${l}`}>
@@ -212,15 +213,30 @@ export function AllowanceRules({ year, month, rules: known, places, departments,
                 <option value="oncall">Rufbereitschaft</option>
                 <option value="night">Nachtarbeit</option>
                 <option value="work">Arbeit</option>
+                <option value="hours">Arbeit zu bestimmten Uhrzeiten</option>
                 <option value="hospitality">Nachtarbeit im Gastgewerbe (0 bis 6 Uhr)</option>
               </select>
             </Field>
+            {v.what === 'hours' && (
+              <>
+                <div className="grid grid-cols-2 gap-3">
+                  <Field label="Von" htmlFor="al-start">
+                    <input id="al-start" type="time" className="input" value={v.start} onChange={(e) => setV({ ...v, start: e.target.value })} required />
+                  </Field>
+                  <Field label="Bis" htmlFor="al-end">
+                    <input id="al-end" type="time" className="input" value={v.end} onChange={(e) => setV({ ...v, end: e.target.value })} required />
+                  </Field>
+                </div>
+                <p className="text-xs text-muted">Zum Beispiel 18:30 bis 20:00 im Handel. Mitternacht ist 00:00. Stunden nach Mitternacht zählen zum nächsten Tag.</p>
+              </>
+            )}
             {!hotel && (
               <>
                 <Field label="An welchen Tagen" htmlFor="al-days">
                   <select id="al-days" className="input" value={v.days} onChange={(e) => setV({ ...v, days: e.target.value as Allowance['days'] })}>
                     <option value="all">An allen</option>
                     <option value="workdays">Montag bis Freitag, ohne Feiertage</option>
+                    <option value="saturday">Samstag, ohne Feiertage</option>
                     <option value="off">Samstag, Sonntag und Feiertag</option>
                   </select>
                 </Field>

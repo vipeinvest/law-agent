@@ -198,3 +198,17 @@ it('goes along when its place gets another name', async () => {
   await places(['office', 'site:Halle 1'], ['office', 'site:Werk Nord'], [{ from: 'site:Werk Nord', to: 'site:Halle 1' }]);
   expect((await b.org()).settings).toMatchObject({ allowances: [{ place: 'site:Halle 1' }] });
 });
+
+it('hours between two times, on Saturdays only, are stored and offered in hours', async () => {
+  await b.entry(bert, '2026-03-07', '09:00', '16:30');
+  await b.entry(bert, '2026-03-09', '09:00', '16:30');
+  const saturday: Allowance = { ...WORK, label: 'Samstag ab 13 Uhr', kind: 'hours', window: { start: '13:00', end: '18:00' }, days: 'saturday', unit: 'h' };
+  expect((await save([{ ...saturday, window: null }])).status).toBe(400);
+  expect((await save([{ ...saturday, window: { start: '13:00', end: '13:00' } }])).status).toBe(400);
+  expect((await save([saturday])).status).toBe(200);
+  expect(await brief()).toEqual(['Bert Bein Samstag ab 13 Uhr 3.5 h, 1 da null']);
+  // changed from what was read back, as the page does it
+  const known = (await b.session(boss)).org.settings.allowances as Allowance[];
+  expect((await save([{ ...saturday, window: { start: '14:00', end: '18:00' } }], known)).status).toBe(200);
+  expect(await brief()).toEqual(['Bert Bein Samstag ab 13 Uhr 2.5 h, 1 da null']);
+});

@@ -1268,6 +1268,25 @@ test('the night supplement of hotels and restaurants is counted in thirds', asyn
   await page.getByRole('button', { name: 'Aus den Zeiten berechnen' }).click();
   await form.getByRole('button', { name: `${name} löschen` }).click();
   await expect(form.getByTestId('allowance-rules').filter({ hasText: name })).toHaveCount(0);
+  // hours between two times, as shops need them
+  const more = form.getByRole('button', { name: 'Weitere Zulage' });
+  if (await more.isVisible()) await more.click();
+  await form.getByLabel('Name der Zulage').fill(`Abend ${stamp}`);
+  await form.getByLabel('Für jeden Tag mit').selectOption({ label: 'Arbeit zu bestimmten Uhrzeiten' });
+  await expect(form.getByLabel('Was gemeldet wird')).toHaveValue('h');
+  await form.getByLabel('Von', { exact: true }).fill('18:30');
+  await form.getByLabel('Bis', { exact: true }).fill('20:00');
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/abend-regel.png` });
+  await form.getByRole('button', { name: 'Speichern' }).click();
+  await expect(form.getByTestId('allowance-rules')).toContainText('je Tag mit Arbeit zwischen 18:30 und 20:00 Uhr, gemeldet werden die Stunden');
+  await form.getByRole('button', { name: 'Schließen' }).click();
+  await page.getByRole('button', { name: 'Ansehen und übernehmen' }).click();
+  await expect(row).toContainText('3 Tage');
+  await expect(row).toContainText('4,5 h');
+  await form.getByRole('button', { name: 'Schließen' }).click();
+  await page.getByRole('button', { name: 'Aus den Zeiten berechnen' }).click();
+  await form.getByRole('button', { name: `Abend ${stamp} löschen` }).click();
+  await expect(form.getByTestId('allowance-rules').filter({ hasText: `Abend ${stamp}` })).toHaveCount(0);
   await owner.close();
 });
 
