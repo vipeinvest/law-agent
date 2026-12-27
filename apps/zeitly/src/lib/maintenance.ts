@@ -23,6 +23,7 @@ export const RETENTION = {
   mailLogDays: 365,
   importJobsDays: 365,
   deputiesDays: 90, // Vertretungen nach dem letzten Tag; wer wen vertreten hat, steht im Protokoll
+  contractDatesDays: 90, // erledigte Termine im Vertrag, und offene von Ausgetretenen nach ihrem Tag
   availabilityDays: 30, // Verfügbarkeiten nach dem letzten Tag, für den sie gelten
   shiftOffersDays: 90, // Anfragen, ob jemand einspringt, und Wünsche, eine Schicht abzugeben
   noticesDays: 3 * 365, // Mitteilungen und wer sie gelesen hat; Hinweise auf alten Urlaub so lange wie die Aufzeichnungen des Jahres
@@ -68,6 +69,11 @@ export async function runHousekeeping(db: Db): Promise<HousekeepingResult> {
   await db.query(`delete from zt_shift_offers where created_at < now() - ($1 || ' days')::interval and offered->>'date' < current_date::text`, [String(RETENTION.shiftOffersDays)]);
   await db.query(`delete from zt_shift_handovers where created_at < now() - ($1 || ' days')::interval and offered->>'date' < current_date::text`, [String(RETENTION.shiftOffersDays)]);
   await db.query(`delete from zt_shift_swaps where created_at < now() - ($1 || ' days')::interval and greatest(give->>'date', take->>'date') < current_date::text`, [String(RETENTION.shiftOffersDays)]);
+  await db.query(
+    `delete from zt_contract_dates d using zt_users u where u.id = d.user_id and (d.done_at < now() - ($1 || ' days')::interval
+       or (d.due < current_date - $1::int and (not u.active or coalesce(u.employment->>'endDate', '9999') <= d.due::text)))`,
+    [RETENTION.contractDatesDays],
+  );
   await db.query(`delete from zt_deputies where date_to < current_date - $1::int`, [RETENTION.deputiesDays]);
   await db.query(`delete from zt_notices where vacation_year is null and created_at < now() - ($1 || ' days')::interval`, [String(RETENTION.noticesDays)]);
   await db.query(`delete from zt_orders o using zt_orgs g where g.id = o.org_id and o.confirmed_at is null and g.trial_ends_at < now() - ($1 || ' days')::interval`, [String(RETENTION.openOrdersDays)]);
@@ -301,6 +307,7 @@ async function purgePerson(c: DbClient, p: Person): Promise<PurgeCounts> {
   await c.query(`delete from zt_youth_records where user_id = $1`, [p.id]);
   await c.query(`delete from zt_sick_claims where user_id = $1`, [p.id]);
   await c.query(`delete from zt_pay_terms where user_id = $1`, [p.id]);
+  await c.query(`delete from zt_contract_dates where user_id = $1`, [p.id]);
   await c.query(`delete from zt_vacation_bookings where user_id = $1`, [p.id]);
   await c.query(`delete from zt_corrections where user_id = $1`, [p.id]);
   await c.query(`delete from zt_oncall where user_id = $1`, [p.id]);
@@ -396,6 +403,7 @@ export async function runRetention(db: Db, orgId: string, actor: AuditActor): Pr
     await c.query(`delete from zt_corrections where org_id = $1 and date_to <= $2::date and ${FREE}`, [orgId, cutoffDate]);
     await c.query(`delete from zt_sick_claims where org_id = $1 and date_to <= $2::date and ${FREE}`, [orgId, cutoffDate]);
     await c.query(`delete from zt_pay_terms t where ${OLD_SALARY}`, [orgId, cutoffDate]);
+    await c.query(`delete from zt_contract_dates where org_id = $1 and due <= $2::date and ${FREE}`, [orgId, cutoffDate]);
     await c.query(`delete from zt_oncall where org_id = $1 and date <= $2::date and ${FREE}`, [orgId, cutoffDate]);
     await c.query(`delete from zt_trips where org_id = $1 and date <= $2::date and ${FREE}`, [orgId, cutoffDate]);
     await c.query(`delete from zt_journeys where org_id = $1 and ${LAST_DAY} <= $2::date and ${FREE}`, [orgId, cutoffDate]);

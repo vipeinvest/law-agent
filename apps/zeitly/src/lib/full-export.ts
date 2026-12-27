@@ -56,6 +56,7 @@ const PERSON_TABLES: Array<{ table: string; key?: string; whole?: boolean; only?
   { table: 'zt_youth_records' },
   { table: 'zt_sick_claims' },
   { table: 'zt_pay_terms' },
+  { table: 'zt_contract_dates' },
 ];
 const COMPANY_TABLES = ['zt_orgs', 'zt_departments', 'zt_qualifications', 'zt_projects', 'zt_holidays', 'zt_shift_templates', 'zt_tablets', 'zt_notices', 'zt_deputies', 'zt_import_jobs', 'zt_mail_log', 'zt_orders', 'zt_api_keys'];
 /** Short-lived or worthless without the running app. */

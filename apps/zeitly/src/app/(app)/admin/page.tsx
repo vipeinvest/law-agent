@@ -37,6 +37,9 @@ import { SwapCard } from './SwapCard';
 import { ChristmasDays } from './ChristmasDays';
 import { MonthEnd } from './MonthEnd';
 import { OldVacationHint } from './OldVacationHint';
+import { DateDone } from './DateDone';
+import { dateText } from '@/domain/contract-dates';
+import { datesAhead } from '@/lib/contract-dates';
 
 export const dynamic = 'force-dynamic';
 
@@ -100,6 +103,7 @@ export default async function AdminHome({ searchParams }: { searchParams: { m?: 
   const wishes = isCurrent && canAct ? await handoverWishes(db, s) : [];
   const stillIn = isCurrent && hasRole(s.user, 'admin') ? (await openAccess(db, s.org, today)).filter((u) => u.id !== s.user.id && (u.role !== 'owner' || s.user.role === 'owner')) : [];
   const coming = isCurrent && hasRole(s.user, 'admin') ? (await upcoming(db, s.org, today)).filter((x) => visible.some((u) => u.id === x.id)) : [];
+  const ahead = isCurrent && manager ? (await datesAhead(db, s, today)).filter((x) => visible.some((u) => u.id === x.userId)) : [];
   const unagreed = isCurrent && hasRole(s.user, 'admin') ? await teleworkWithoutAgreement(db, s.org.id, today) : [];
   const expired = isCurrent && hasRole(s.user, 'owner') ? await retentionDue(db, s.org.id) : null;
   const expiring = isCurrent && manager ? (await expiringSoon(db, s, today)).filter((x) => visible.some((u) => u.id === x.userId)) : [];
@@ -267,6 +271,29 @@ export default async function AdminHome({ searchParams }: { searchParams: { m?: 
           {stillIn.some((u) => !u.until) && (
             <p className="text-xs text-muted mt-2">
               Fairhours kann das von selbst erledigen: <Link href="/admin/einstellungen#zugang" className="underline">Einstellungen</Link>.
+            </p>
+          )}
+        </Card>
+      )}
+
+      {ahead.length > 0 && (
+        <Card title="Termine im Vertrag" className="mb-4">
+          <ul className="divide-y divide-line text-sm" data-testid="contract-dates">
+            {ahead.map((x) => (
+              <li key={x.id} className="py-2 flex flex-wrap items-center justify-between gap-2">
+                <span className="min-w-0 break-words">
+                  <Link href={`/admin/mitarbeiter/${x.userId}${hasRole(s.user, 'admin') ? '?tab=stammdaten' : ''}`} className="font-medium hover:underline">
+                    {x.name}
+                  </Link>{' '}
+                  <span className={x.due < today ? 'text-red-700' : 'text-muted'}>· {dateText(x, today, fmtDate(x.due))}</span>
+                </span>
+                {hasRole(s.user, 'admin') && <DateDone id={x.id} label={`${x.name}, ${dateText(x, today, fmtDate(x.due))}`} />}
+              </li>
+            ))}
+          </ul>
+          {ahead.some((x) => x.kind !== 'other') && (
+            <p className="text-xs text-muted mt-2">
+              {[ahead.some((x) => x.kind === 'probation') && 'In der Probezeit können beide Seiten ohne Frist beenden.', ahead.some((x) => x.kind === 'fixed_term') && 'Wird nach dem Ende einer Befristung einfach weitergearbeitet, gilt der Vertrag meist als unbefristet.', hasRole(s.user, 'admin') && 'Geht die Person, trag bei ihr den Austritt ein, bleibt sie, tippe auf „Erledigt“.'].filter(Boolean).join(' ')}
             </p>
           )}
         </Card>

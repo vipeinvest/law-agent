@@ -57,6 +57,7 @@ Der Auftragsverarbeiter verarbeitet die Daten nicht für eigene Zwecke, insbeson
 | Zeitkonto | Abrechnung der Überstunden je Monat, Korrekturen und ausbezahltes Guthaben mit Stunden und Grund |
 | Zulagen und Prämien (falls verwendet) | Bezeichnung, Betrag oder Menge, Lohnart und Monat |
 | Gehalt bei All-in (falls verwendet) | Gehalt, Grundgehalt und Überstundenteiler je Zeitraum |
+| Termine im Vertrag (falls verwendet) | Ende von Probezeit oder Befristung, andere Termine mit Bezeichnung, Tag der Erinnerung, erledigt oder offen |
 | Fahrten mit dem eigenen Fahrzeug (falls verwendet) | Datum, Strecke, Zweck, Fahrzeugart, Kilometer, Zahl der Mitfahrenden, Kilometerstand; von der Person eingetragen, keine Ortung |
 | Dienstreisen (falls verwendet) | Abreise und Rückkehr mit Uhrzeit, Ziel, Land, Zweck, Zahl der Nächte und der bezahlten Essen; von der Person eingetragen |
 | Auslagen (falls verwendet) | Datum, Art, Zweck, Betrag, Foto oder PDF des Belegs, Stand der Auszahlung; von der Person eingetragen |

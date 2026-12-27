@@ -1,6 +1,8 @@
 import 'server-only';
 import type { DbClient } from '@/db/client';
+import { DATE_LABELS } from '@/domain/contract-dates';
 import { listPayTerms } from '../all-in';
+import { listContractDates } from '../contract-dates';
 import { breakKey, breakTimes } from '@/domain/breaks';
 import { listDuties } from '../oncall';
 import { EXPENSE_KINDS } from '@/domain/expenses';
@@ -187,6 +189,11 @@ export function personTables(db: DbClient, org: OrgRow, projects: ProjectRow[], 
       name: 'All-in',
       head: ['Gilt ab', 'Gehalt im Monat', 'Davon Grundgehalt', 'Überstundenteiler'],
       rows: async (ids) => (await listPayTerms(db, org.id, ids)).map((t) => ({ userId: t.userId, cells: [`${t.from.slice(5)}/${t.from.slice(0, 4)}`, t.pay, t.base, t.divider] })),
+    },
+    {
+      name: 'Termine im Vertrag',
+      head: ['Termin', 'Tag', 'Erinnern ab', 'Erledigt'],
+      rows: async (ids) => (await listContractDates(db, org.id, ids)).map((d) => ({ userId: d.userId, cells: [d.label ?? DATE_LABELS[d.kind], fmtDate(d.due), fmtDate(d.remindOn), d.done ? 'ja' : 'nein'] })),
     },
     {
       name: 'Mitteilungen',

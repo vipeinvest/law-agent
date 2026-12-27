@@ -179,6 +179,7 @@ export async function seedDemo(db: Db): Promise<void> {
       for (const [mail, until] of Object.entries(people)) await c.query(`insert into zt_user_qualifications (org_id, user_id, qualification_id, valid_until) values ($1,$2,$3,$4)`, [org, users[`${mail}@steinerfood.com`], rows[0].id, until]);
       if (needed) await c.query(`update zt_shifts set needs = array[$2::uuid] where org_id = $1 and note = 'Wochenmarkt'`, [org, rows[0].id]);
     }
+    await c.query(`insert into zt_contract_dates (org_id, user_id, kind, due, remind_on) values ($1,$2,'fixed_term',$3::date,$3::date - 42)`, [org, users['sarah.mayer@steinerfood.com'], addDays(today, 33)]);
     await c.query(`insert into zt_availability (org_id, user_id, kind, weekday, time_from) values ($1,$2,'no',5,'13:00'), ($1,$3,'yes',6,null)`, [org, users['lukas.brandstaetter@steinerfood.com'], users['sarah.mayer@steinerfood.com']]);
     await c.query(`insert into zt_absences (org_id, user_id, date_from, date_to, type, status, decided_by, decided_at) values ($1,$2,$3,$3,'training','approved',$4,now())`, [org, users['tobias.kern@steinerfood.com'], addDays(monday, 12), users['nina.hofer@steinerfood.com']]);
     // running timer for Manuela

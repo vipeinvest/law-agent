@@ -4376,3 +4376,47 @@ test('an all-in salary is held against the overtime of the year', async ({ brows
   await expect(row).toContainText(`September ${year}, November ${year} bis Dezember ${year}`);
   await ctx.close();
 });
+
+test('the end of a trial period and of a fixed term is entered with somebody new and stands on the start page in time', async ({ browser }) => {
+  const day = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
+  const name = `Paul Probe ${Date.now() % 1e6}`;
+  const ctx = await ownerContext(browser);
+  const page = await ctx.newPage();
+  await page.goto('/admin/mitarbeiter/neu');
+  await page.waitForLoadState('networkidle');
+  await page.getByLabel('Name', { exact: true }).fill(name);
+  await page.getByLabel('Eintritt', { exact: true }).fill(day(-200));
+  await expect(page.getByLabel('Probezeit', { exact: true })).toHaveCount(0); // long over
+  await page.getByLabel('Eintritt', { exact: true }).fill(day(-1));
+  await expect(page.getByLabel('Probezeit', { exact: true })).toHaveValue('1m');
+  await expect(page.getByText('Fairhours erinnert dich am')).toBeVisible();
+  await page.getByLabel('Probezeit', { exact: true }).selectOption('14d');
+  await expect(page.getByText('Steht dann gleich auf der Startseite.')).toBeVisible();
+  await page.getByLabel('Befristet bis (optional)').fill(day(170));
+  if (process.env.SHOT) await page.getByLabel('Befristet bis (optional)').locator('xpath=ancestor::section').screenshot({ path: `${process.env.SHOT}/termine-neu.png` });
+  await page.getByRole('button', { name: 'Anlegen' }).click();
+  await page.waitForURL(/\/admin\/mitarbeiter\/[0-9a-f-]{36}/);
+  await page.goto('/admin');
+  const row = page.getByTestId('contract-dates').getByRole('listitem').filter({ hasText: name });
+  await expect(row).toContainText('Probezeit endet am');
+  await expect(row).toHaveCount(1); // the fixed term has time
+  if (process.env.SHOT) await page.getByTestId('contract-dates').locator('xpath=ancestor::*[contains(@class,"card")][1]').screenshot({ path: `${process.env.SHOT}/termine-start.png` });
+  await row.getByRole('link', { name }).click();
+  await page.waitForURL(/tab=stammdaten/);
+  const list = page.getByTestId('contract-dates');
+  await expect(list.getByRole('listitem')).toHaveCount(2);
+  await page.getByRole('button', { name: 'Termin eintragen' }).click();
+  await expect(page.getByLabel('Was', { exact: true }).getByRole('option')).toHaveText(['Anderer Termin']);
+  await page.getByLabel('Woran erinnern?').fill('Schlüssel zurückgeben');
+  await page.getByLabel('Tag', { exact: true }).fill(day(5));
+  await page.getByRole('form', { name: `Termin im Vertrag von ${name}` }).getByRole('button', { name: 'Speichern' }).click();
+  await expect(list.getByRole('listitem')).toHaveCount(3);
+  await expect(list).toContainText('Schlüssel zurückgeben');
+  if (process.env.SHOT) await list.locator('xpath=ancestor::*[contains(@class,"card")][1]').screenshot({ path: `${process.env.SHOT}/termine-person.png` });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+  await page.goto('/admin');
+  await expect(row).toHaveCount(2);
+  await row.first().getByRole('button', { name: /Erledigt/ }).click();
+  await expect(row).toHaveCount(1);
+  await ctx.close();
+});

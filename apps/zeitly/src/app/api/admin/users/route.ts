@@ -4,6 +4,7 @@ import { apiSession, clientIp, hasRole } from '@/lib/auth';
 import { LANGS } from '@/i18n/core';
 import { ApiError, fail, handler, json, parseBody, unauthorized } from '@/lib/api';
 import { audit } from '@/lib/audit';
+import { addDates, moveProbation, newDateSchema } from '@/lib/contract-dates';
 import { assertDepartment, withDepartment } from '@/lib/departments';
 import { contractVersion, type UserRow } from '@/lib/org';
 import { toISODate } from '@/domain/time';
@@ -80,6 +81,8 @@ const personSchema = z.object({
   departmentId: z.string().uuid().nullable().optional(),
   lang: z.enum(LANGS).nullable().optional(),
   employment: employmentSchema,
+  /** Only for somebody new: until when the trial period or the contract lasts. */
+  dates: z.array(newDateSchema).max(2).optional(),
   sendInvite: z.boolean().default(true),
   sendOnboarding: z.boolean().default(true),
 });
@@ -109,10 +112,12 @@ export const POST = handler(async (req) => {
   const { rows } = await withDepartment(() => inTx(db, async (c) => {
     await assertRoom(c, s.org, b.role === 'payroll' ? 0 : 1);
     await assertNumberFree(c, s.org.id, b.personnelNo, null);
-    return c.query<UserRow>(
+    const added = await c.query<UserRow>(
       `insert into zt_users (org_id, email, name, role, personnel_no, manager_id, employment, department_id, lang, phone) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) returning *`,
       [s.org.id, email, b.name.trim(), b.role, b.personnelNo?.trim() || null, b.managerId ?? null, JSON.stringify(b.employment), b.departmentId ?? null, b.lang ?? null, phoneOf(b.phone)],
     );
+    if (b.dates && b.role !== 'payroll') await addDates(c, s.org, added.rows[0].id, b.dates);
+    return added;
   }));
   await audit(db, { id: s.user.id, email: s.user.email, ip: clientIp() }, s.org.id, 'user.create', 'user', rows[0].id, null, forLog({ ...rows[0], employment: b.employment }));
   if (email && b.sendOnboarding && b.role !== 'payroll' && !s.org.trial_ends_at) {
@@ -189,6 +194,7 @@ export const PATCH = handler(async (req) => {
     if ((b.active ?? before.active) && (back || no !== before.personnel_no)) await assertNumberFree(c, s.org.id, no, b.id);
     const saved = await c.query<UserRow>(`update zt_users set ${sets.join(', ')} where org_id = $1 and id = $2 returning *`, params);
     await keepYouthRecord(c, s.org, before, saved.rows[0]);
+    await moveProbation(c, b.id, before.employment?.startDate, saved.rows[0].employment?.startDate);
     return saved;
   }));
   if (before.email && !rows[0].email) await endLogins(db, b.id);

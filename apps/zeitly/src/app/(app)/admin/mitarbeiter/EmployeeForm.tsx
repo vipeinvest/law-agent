@@ -8,9 +8,10 @@ import { ROLE_LABELS, WEEKDAYS_SHORT } from '@/lib/format';
 import { changeFrom, currentSince, replacedBy, describeContract, sameContract, withVacationDays } from '@/domain/contract';
 import { dayTexts, fitsWeek, readDays, usualDayHours, type DayHours, type DayTexts } from '@/domain/day-hours';
 import { isYouth } from '@/domain/youth';
+import { LEAD_DAYS, PROBATIONS, probationEnd, type Probation } from '@/domain/contract-dates';
 import { formatHoursInput, parseHours } from '@/domain/hours';
 import { PHONE_HINT, readPhone } from '@/domain/phone';
-import { formatMinutes, toISODate } from '@/domain/time';
+import { addDays, formatMinutes, toISODate } from '@/domain/time';
 import { fmtDate } from '@/lib/format';
 import { LANG_NAMES, LANGS } from '@/i18n/core';
 import type { Employment, Role } from '@/domain/types';
@@ -61,6 +62,8 @@ function More({ fresh, what, children }: { fresh: boolean; what: string; childre
   );
 }
 
+const PROBATION_TEXT: Record<Probation, string> = { '14d': '14 Tage', '1m': 'ein Monat', '3m': 'Lehre: drei Monate' };
+
 export function EmployeeForm({ initial, version: opened, managers, departments, isOwner, selfId, usual, questionnaire = true, settlesOvertime = false, paysHolidays = false }: { initial: EmployeeFormValue; /** of the contract, see contractVersion */ version?: string; managers: Array<{ id: string; name: string }>; departments: Array<{ id: string; name: string }>; isOwner: boolean; selfId: string; /** the usual week of the company, for new people */ usual?: { weeklyMinutes: number; workDays: number[]; dayHours?: DayHours | null }; /** personnel questionnaire available */ questionnaire?: boolean; /** the company settles overtime every month */ settlesOvertime?: boolean; /** and pays work on public holidays */ paysHolidays?: boolean }) {
   const router = useRouter();
   const [v, setV] = useState(initial);
@@ -78,6 +81,8 @@ export function EmployeeForm({ initial, version: opened, managers, departments, 
   /** From when a changed contract applies: a day, or 'always' for a correction. */
   const [valid, setValid] = useState<{ mode: 'from' | 'always' | null; date: string }>({ mode: null, date: '' });
   const today = toISODate(new Date(), 'Europe/Vienna');
+  const [probation, setProbation] = useState<Probation | ''>('1m');
+  const [fixedTerm, setFixedTerm] = useState('');
   const [hours, setHours] = useState({ weekly: formatHoursInput(emp.weeklyMinutes), balance: formatHoursInput(emp.openingBalanceMinutes) });
 
   /** Hours of each day as typed; null while all are equally long. For somebody new they follow the week until they are touched. */
@@ -160,9 +165,10 @@ export function EmployeeForm({ initial, version: opened, managers, departments, 
     if (v.id && newContract && !(await balanceChangeWanted(v.id, employment))) return setBusy(false);
     const person = { ...personOf({ ...v, phone }), active: v.active };
     const { active: _active, ...added } = person;
+    const dates = [...(probationDue ? [{ kind: 'probation', due: probationDue }] : []), ...(freshHire && fixedTerm ? [{ kind: 'fixed_term', due: fixedTerm }] : [])];
     const body = v.id
       ? { id: v.id, ...changedOnly(person, savedPerson), ...(newContract && { employment, version }) }
-      : { ...added, employment, sendInvite, sendOnboarding };
+      : { ...added, employment, sendInvite, sendOnboarding, ...(dates.length && { dates }) };
     const res = await fetch('/api/admin/users', { method: v.id ? 'PATCH' : 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null);
     if (!res) {
       setBusy(false);
@@ -198,6 +204,30 @@ export function EmployeeForm({ initial, version: opened, managers, departments, 
     <Field label="Eintritt" htmlFor="e-start" hint={v.id ? undefined : `Der erste Tag im Betrieb, auch wenn er Jahre zurückliegt. Dann fragt das Urlaubskonto nach dem offenen Urlaub.${emp.startDate && emp.trackingStart && emp.startDate < emp.trackingStart ? ` Zeiten zählen ab ${fmtDate(emp.trackingStart)}, ändern kannst du das unter „Weitere Angaben“.` : ''}`}>
       <input id="e-start" type="date" className="input" value={emp.startDate ?? ''} onChange={(e) => setEmp({ startDate: e.target.value || undefined })} />
     </Field>
+  );
+  /** Somebody who has just begun or is about to: when does the trial period end, and is there a fixed term? */
+  const freshHire = !v.id && v.role !== 'payroll' && !!emp.startDate && emp.startDate >= addDays(today, -92);
+  const ends = PROBATIONS.map((p) => ({ p, due: freshHire ? probationEnd(emp.startDate!, p) : '' })).filter((x) => x.due >= today);
+  const probationDue = ends.find((x) => x.p === probation)?.due;
+  const remindsFrom = (due: string | undefined, kind: 'probation' | 'fixed_term') => due && (addDays(due, -LEAD_DAYS[kind]) > today ? `Fairhours erinnert dich am ${fmtDate(addDays(due, -LEAD_DAYS[kind]))}.` : 'Steht dann gleich auf der Startseite.');
+  const termFields = freshHire && (
+    <>
+      {ends.length > 0 && (
+        <Field label="Probezeit" htmlFor="e-probation" hint={remindsFrom(probationDue, 'probation')}>
+          <select id="e-probation" className="input" value={probationDue ? probation : ''} onChange={(e) => setProbation(e.target.value as Probation | '')}>
+            <option value="">keine, oder nicht erinnern</option>
+            {ends.map(({ p, due }) => (
+              <option key={p} value={p}>
+                {PROBATION_TEXT[p]}, bis {fmtDate(due)}
+              </option>
+            ))}
+          </select>
+        </Field>
+      )}
+      <Field label="Befristet bis (optional)" htmlFor="e-term" hint={remindsFrom(fixedTerm, 'fixed_term')}>
+        <input id="e-term" type="date" className="input" min={today} value={fixedTerm} onChange={(e) => setFixedTerm(e.target.value)} />
+      </Field>
+    </>
   );
   /** Where others lead a team, somebody new without a name here would be seen by none of them. */
   const choosesBoss = !v.id && managers.length > 1;
@@ -293,6 +323,7 @@ export function EmployeeForm({ initial, version: opened, managers, departments, 
             <div className="grid sm:grid-cols-2 gap-3">
               {vacationField}
               {startField}
+              {termFields}
               {endField}
             </div>
           )}
@@ -337,6 +368,7 @@ export function EmployeeForm({ initial, version: opened, managers, departments, 
             </Field>
             {emp.recordsTime !== false && vacationField}
             {emp.recordsTime !== false && startField}
+            {emp.recordsTime !== false && termFields}
             <More fresh={!v.id} what="Zeiterfassung ab, Startsaldo, Gleitzeit, All-in, Kostensatz, Alter unter 18, Austritt">
               <Field label="Erfassungsart" htmlFor="e-rm" hint="„Nur Dauer“ nur bei weitgehend selbstbestimmter Arbeitszeit/Arbeitsort (§ 26 Abs 3 AZG).">
                 <select id="e-rm" className="input" value={emp.recordMode} onChange={(e) => setEmp({ recordMode: e.target.value as Employment['recordMode'] })}>
