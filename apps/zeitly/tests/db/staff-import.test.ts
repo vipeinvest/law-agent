@@ -537,6 +537,9 @@ it('takes what an hour costs, but no wage by itself', async () => {
   expect((await read('Name\tStundenlohn\nAnna Huber\t14,20')).columns.hourlyCost).toBeUndefined();
   expect((await read('Name\tKosten je Stunde\tKostenstelle\nAnna Huber\t14,20\t100')).columns.hourlyCost).toBe(1);
   expect((await read('Name\tKostenstelle\nAnna Huber\t100')).columns.hourlyCost).toBeUndefined();
+  for (const head of ['Kostensatz', 'Kostensatz (€/h)', 'Kostensatz €', 'Interner Kostensatz', 'Kosten pro Stunde', 'Personalkosten / h', 'Stundenkosten', 'Kostensatz je Std.']) expect((await read(`Name\t${head}\nAnna Huber\t28`)).columns.hourlyCost, head).toBe(1);
+  for (const head of ['Kostensatz/Monat', 'Kostensatz pro Tag', 'Kostensatzgruppe', 'Kosten Überstunden pro Monat', 'Reisekosten pro Stunde', 'Kostenträger Stunden', 'Kosten']) expect((await read(`Name\t${head}\nAnna Huber\t28`)).columns.hourlyCost, head).toBeUndefined();
+  for (const head of ['Kostenstelle Wochenstunden', 'Kostenstelle (Wochenstunden)']) expect((await read(`Name\t${head}\nAnna Huber\t20`)).columns, head).toMatchObject({ weeklyHours: 1 });
   const wrong = await read('Name\tKostensatz\nBerta Neu\tviel');
   expect((await post({ table: wrong.table, columns: wrong.columns })).rows[0].error).toContain('Kostensatz unklar');
 });

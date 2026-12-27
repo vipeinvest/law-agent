@@ -1,6 +1,7 @@
 import { paidOut } from '@/domain/settlement';
-import type { PeriodSummary } from '@/domain/types';
+import type { Employment, PeriodSummary } from '@/domain/types';
 import { de, type Translate } from '@/i18n/core';
+import { payable } from './export/wages';
 import { fmtH } from './format';
 
 /** What became of the overtime of a month and what was booked by hand, line by line. German is the default (files, admin pages). */
@@ -27,14 +28,20 @@ export function settlementShort(s: PeriodSummary): string | null {
 }
 
 /** What payroll gets to pay out of a month on top of the usual wage. */
-export const paidMinutes = (s: PeriodSummary): number => (s.settlement ? s.settlement.paid50 + s.settlement.paid100 + s.settlement.paidExtra : 0) + (s.holidayPaidMinutes ?? 0);
+export function paidMinutes(s: PeriodSummary, emp: Employment): number {
+  const p = payable(s, emp);
+  return (s.settlement ? p.mehrarbeit + p.difference + p.ot50 + p.ot100 : 0) + p.payout + (s.holidayPaidMinutes ?? 0);
+}
 
 /** What approving a month decides beyond the usual hours, for lists in which nobody has looked into the month yet. */
-export function beyondUsual(s: PeriodSummary): string | null {
-  const more = s.overtimeMinutes + s.mehrarbeitMinutes;
-  // without a rule nothing is paid by itself: it is reported and stays in the account
-  const over = settlementShort(s) ?? (more ? `${fmtH(more)}, bleiben am Zeitkonto` : null);
-  return [over && `Überstunden: ${over}`, s.holidayPaidMinutes && `Arbeit am Feiertag: ${fmtH(s.holidayPaidMinutes)} ausbezahlt`].filter(Boolean).join(' · ') || null;
+export function beyondUsual(s: PeriodSummary, emp: Employment): string | null {
+  const p = payable(s, emp);
+  const reported = p.mehrarbeit + p.difference + p.ot50 + p.ot100;
+  const covered = s.overtimeMinutes + s.mehrarbeitMinutes - reported;
+  // without a rule the hours are reported to payroll and stay in the account as well
+  const over = settlementShort(s) ?? [reported > 0 && `${fmtH(reported)}, werden der Lohnverrechnung gemeldet und bleiben am Zeitkonto`, covered > 0 && `${fmtH(covered)} mit All-in abgegolten`].filter(Boolean).join(', ');
+  const payout = paidOut(s, 'payout') + paidOut(s, 'payout50');
+  return [over && `Überstunden: ${over}`, payout > 0 && `Guthaben: ${fmtH(payout)} ausbezahlt`, s.holidayPaidMinutes && `Arbeit am Feiertag: ${fmtH(s.holidayPaidMinutes)} ausbezahlt`].filter(Boolean).join(' · ') || null;
 }
 
 /** Beyond 10 hours a day or 50 a week people choose themselves between money and time (§ 10 Abs 4 AZG). */

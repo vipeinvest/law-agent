@@ -102,7 +102,8 @@ export async function upsertShift(db: DbClient, s: Session, actor: AuditActor, i
   const people = Array.from(new Set([input.userId, ...(input.people ?? [])]));
   for (const id of people.slice(1)) await assertCanManage(db, s, id);
   // all of the days and people, or none
-  return editRanges(db, s, people.flatMap((userId) => days.map((d) => ({ userId, from: d, to: d }))), async (c) => {
+  const ranges = people.flatMap((userId) => days.map((d) => ({ userId, from: d, to: d })));
+  return editRanges(db, s, ranges, async (c) => {
     const created: ShiftRow[] = [];
     const needs = needsOf(input.needs ?? [], await lockQualifications(c, s.org.id, input.needs ?? []));
     for (const [userId, date, part] of people.flatMap((u) => days.flatMap((d) => parts.map((p) => [u, d, p] as const)))) {
@@ -111,7 +112,17 @@ export async function upsertShift(db: DbClient, s: Session, actor: AuditActor, i
       created.push(rows[0]);
     }
     return created[0];
-  }, 'other');
+  }, 'other').catch(async (e) => {
+    if (people.length > 1 && e instanceof ApiError && e.status === 409) {
+      // with several people it has to say whose month is closed
+      for (const r of ranges) {
+        if (!(await lockedMonths(db, s, r.userId, r.from, r.to)).length) continue;
+        const { rows } = await db.query<{ name: string }>(`select name from zt_users where org_id = $1 and id = $2`, [s.org.id, r.userId]);
+        throw new ApiError(409, `${rows[0].name}: ${e.message}`, e.details);
+      }
+    }
+    throw e;
+  });
 }
 
 /** What the employee knows about the shift; null when it was never published. */
@@ -322,12 +333,12 @@ export async function publishWeek(db: DbClient, s: Session, actor: AuditActor, m
       const outcome = await mailPlan(db, s, u, monday, ofPeople(before, [u]), ofPeople(after, [u]));
       if (outcome !== 'ok') (outcome === 'no_address' ? noAddress : notSent).push(u.name);
     }
-  return { ...counts, notSent, noAddress, later: await laterDrafts(db, s.org.id, [...mine], sunday) };
+  return { ...counts, notSent, noAddress, later: await laterDrafts(db, s.org.id, [...mine], [...givers], sunday) };
 }
 
-/** Mondays of the next weeks that have something to publish, at most a quarter ahead. */
-async function laterDrafts(db: DbClient, orgId: string, people: string[], sunday: string): Promise<string[]> {
-  const { rows } = await db.query<{ date: string }>(`select distinct to_char(date, 'YYYY-MM-DD') as date from zt_shifts where org_id = $1 and user_id = any($2::uuid[]) and date > $3 and date <= $4 and deleted_at is null and status = 'draft'`, [orgId, people, sunday, addDays(sunday, 91)]);
+/** Mondays of the next weeks that have something this person can publish, at most a quarter ahead. */
+async function laterDrafts(db: DbClient, orgId: string, people: string[], givers: string[], sunday: string): Promise<string[]> {
+  const { rows } = await db.query<{ date: string }>(`select distinct to_char(date, 'YYYY-MM-DD') as date from zt_shifts where org_id = $1 and user_id = any($2::uuid[]) and date > $3 and date <= $4 and deleted_at is null and status = 'draft' and (published is null or published->>'userId' = any($5::text[]))`, [orgId, people, sunday, addDays(sunday, 91), givers]);
   return Array.from(new Set(rows.map((r) => weekStart(r.date)))).sort();
 }
 

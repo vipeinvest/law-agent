@@ -39,8 +39,9 @@ it('plans several people on several days at once, nobody twice', async () => {
 
 it('is all or nothing: not with somebody of another team, not over a closed month', async () => {
   expect((await create({ people: [bert, foreign] })).status).toBe(404);
-  await b.db.query(`insert into zt_periods (org_id, user_id, month, status) values ($1,$2,'2027-02-01','approved')`, [b.orgId, bert]).catch(() => b.db.query(`insert into zt_periods (org_id, user_id, year, month, status) values ($1,$2,2027,2,'approved')`, [b.orgId, bert]));
-  expect((await create({ people: [bert] })).status).toBe(409);
+  await b.db.query(`insert into zt_periods (org_id, user_id, year, month, status) values ($1,$2,2027,2,'approved')`, [b.orgId, bert]);
+  const closed = await create({ people: [bert] });
+  expect([closed.status, closed.body.error]).toEqual([409, expect.stringMatching(/^Bert: Februar 2027/)]);
   expect(await plan()).toEqual([]);
   await b.db.query(`delete from zt_periods`);
 });
@@ -54,6 +55,8 @@ it('a shift that exists stays with one person', async () => {
 it('names the weeks after this one that are still to be published', async () => {
   await create({ also: ['2027-02-09', '2027-02-11', '2027-02-22'] });
   await b.db.query(`insert into zt_shifts (org_id, user_id, date, start_time, end_time, break_minutes, location, status, created_by) values ($1,$2,'2027-03-01','08:00','12:00',0,'office','draft',$2)`, [b.orgId, foreign]);
+  // taken over from another team: only an admin can publish that
+  await b.db.query(`insert into zt_shifts (org_id, user_id, date, start_time, end_time, break_minutes, location, status, published, created_by) values ($1,$2,'2027-03-08','08:00','12:00',0,'office','draft',$3,$2)`, [b.orgId, anna, JSON.stringify({ userId: foreign, date: '2027-03-08', start: '08:00', end: '12:00', breakMinutes: 0, location: 'office' })]);
   const publish = async (monday: string) => (await post({ action: 'publish', monday, force: true, notify: false })).body;
   expect(await publish(MON)).toMatchObject({ published: 1, later: ['2027-02-08', '2027-02-22'] });
   expect(await publish('2027-02-08')).toMatchObject({ published: 2, later: ['2027-02-22'] });

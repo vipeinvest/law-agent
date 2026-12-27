@@ -52,6 +52,10 @@ it('does not ask where work and absence go together', async () => {
   expect((await enter({ userId: anna, dateFrom: '2027-02-03', dateTo: '2027-02-03', halfDay: true })).status).toBe(201);
   await b.db.query(`delete from zt_absences`);
   expect((await enter({ userId: anna, dateFrom: '2027-02-04' })).status).toBe(201);
+  await b.db.query(`delete from zt_absences`);
+  // being on call is no work
+  await b.db.query(`update zt_time_entries set type = 'oncall'`);
+  expect((await enter({ userId: anna })).status).toBe(201);
 });
 
 it('does not ask about what the night run booked from the plan, which goes by itself', async () => {

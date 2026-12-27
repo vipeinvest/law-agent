@@ -2,7 +2,7 @@ import 'server-only';
 import type { DbClient } from '@/db/client';
 import { addDays, toISODate } from '@/domain/time';
 import type { Session } from './auth';
-import { hourlyRate } from './departments';
+import { hourlyRate, laborCosts } from './departments';
 import type { UserRow } from './org';
 import { listUsers, recordsTime } from './repo';
 import { vacationYears } from './vacation';
@@ -16,9 +16,13 @@ export interface MissingDetails {
   vacation: { perYear: number } | null;
 }
 
-/** Whose hours cost nothing on the page of costs, because nobody has said what they cost. An admin cannot change owners. */
-export const withoutRate = async (db: DbClient, s: Session): Promise<Array<{ id: string; name: string }>> =>
-  (await listUsers(db, s.org.id)).filter((u) => isStaff(u) && recordsTime(u) && hourlyRate(u) === null && (u.role !== 'owner' || s.user.role === 'owner')).map((u) => ({ id: u.id, name: u.name }));
+/** Whose hours cost nothing on the page of costs, because nobody has said what they cost: the team of today, and whoever had hours in `span`. An admin cannot change `owners`. */
+export async function withoutRate(db: DbClient, s: Session, span?: { from: string; to: string }): Promise<{ people: Array<{ id: string; name: string }>; owners: string[] }> {
+  const there = new Set(span ? (await laborCosts(db, s.org, span.from, span.to, toISODate(new Date(), s.org.time_zone))).unrated.map((p) => p.id) : []);
+  const open = (await listUsers(db, s.org.id, { includeInactive: true })).filter((u) => hourlyRate(u) === null && (there.has(u.id) || (u.active && isStaff(u) && recordsTime(u))));
+  const mine = (u: UserRow) => u.role !== 'owner' || s.user.role === 'owner';
+  return { people: open.filter(mine).map((u) => ({ id: u.id, name: u.name })), owners: open.filter((u) => !mine(u)).map((u) => u.name) };
+}
 
 const isStaff = (u: UserRow) => u.role !== 'payroll';
 /** Access may end before the last payslip is written. */

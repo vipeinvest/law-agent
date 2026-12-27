@@ -4,14 +4,13 @@ import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { getDb } from '@/db/client';
 import { budgetPercent, openShiftCost } from '@/domain/budget';
 import type { CostFigures, CostRow } from '@/domain/costs';
-import { overtimeCost } from '@/domain/overtime-cost';
 import { DEFAULT_OVERTIME } from '@/domain/settlement';
 import { addDays, eachDay, isoWeekKey, monthRange, toISODate, weekStart } from '@/domain/time';
 import { requireSession } from '@/lib/auth';
 import { hourlyRate, laborCosts, listDepartments } from '@/lib/departments';
-import { evaluateOrgMonth } from '@/lib/export/common';
 import { listOpenShifts } from '@/lib/open-shifts';
 import { orgRules } from '@/lib/org';
+import { monthOvertime } from '@/lib/month-overtime';
 import { fmtDate, fmtEuro, fmtH, fmtMonth, fmtNumber, fmtRange } from '@/lib/format';
 import { nextMonth, prevMonth } from '@/lib/period';
 import { listUsers, recordsTime } from '@/lib/repo';
@@ -43,7 +42,7 @@ export default async function CostsPage({ searchParams }: { searchParams: { w?: 
   const days = Array.from(eachDay(from, to)).length;
   /** Overtime is counted by the month: what a week alone brings is only known at its end. */
   const percent = orgRules(s.org).overtimeAccount ?? DEFAULT_OVERTIME;
-  const overtime = month && when !== 'future' ? overtimeCost((await evaluateOrgMonth(db, s, y, m)).employees.map((e) => ({ summary: e.summary, allIn: e.employment.allIn, rate: hourlyRate(e.user) })), percent) : null;
+  const overtime = month && when !== 'future' ? await monthOvertime(db, s, y, m, percent) : null;
   /** Whether more than a weekend is still without a plan: then the span costs more than it says here. */
   const unplanned = (f: CostFigures) => to >= today && Array.from(eachDay(f.plannedUntil ? addDays(f.plannedUntil, 1) : from > today ? from : today, to)).length > 2;
 
@@ -86,7 +85,7 @@ export default async function CostsPage({ searchParams }: { searchParams: { w?: 
             </span>
           ))}
           {report.unrated.length > 12 && ` und ${report.unrated.length - 12} weitere`}.{' '}
-          <Link className="underline font-semibold" href="/admin/mitarbeiter/angaben?satz=1">
+          <Link className="underline font-semibold" href={`/admin/mitarbeiter/angaben?satz=${from}_${to}`}>
             Kostensätze eintragen
           </Link>
         </div>

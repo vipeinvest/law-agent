@@ -739,7 +739,8 @@ test.describe('small screens', () => {
       const nav = page.getByRole('navigation', { name: 'Hauptmenü' });
       const direct = nav.getByRole('link', { name: label });
       if (!(await direct.isVisible())) await nav.getByRole('button', { name: 'Mehr' }).click();
-      await page.getByRole('link', { name: label }).locator('visible=true').first().click();
+      // the page itself may have links of the same name
+      await nav.or(page.getByRole('dialog')).getByRole('link', { name: label }).locator('visible=true').first().click();
       await expect(page, label).toHaveURL(new RegExp(`${path}$`));
     }
     await page.getByRole('navigation', { name: 'Hauptmenü' }).getByRole('button', { name: 'Mehr' }).click();
@@ -3484,7 +3485,7 @@ test('cost rates for everybody at once, and what overtime comes to', async ({ br
   const page = await owner.newPage();
   await page.goto('/admin/kosten?m=2026-02');
   await page.getByTestId('unrated').getByRole('link', { name: 'Kostensätze eintragen' }).click();
-  await page.waitForURL('**/angaben?satz=1');
+  await page.waitForURL(/angaben\?satz=2026-02-01_2026-02-28$/);
   await page.waitForLoadState('networkidle');
   const rate = page.getByLabel(`Kostensatz von ${name} in Euro je Stunde`);
   await rate.fill('viel');

@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { getDb } from '@/db/client';
 import { requireSession, hasRole } from '@/lib/auth';
 import { together } from '@/lib/batch';
-import { isLockedStatus, listOrgAbsences, listProjects, periodCols, visibleUsers, type AbsenceRow, type PeriodRow } from '@/lib/repo';
+import { isLockedStatus, listOrgAbsences, listProjects, listUsers, periodCols, visibleUsers, type AbsenceRow, type PeriodRow } from '@/lib/repo';
 import { timeOffAccount } from '@/lib/time-off';
 import { absenceLength, careLeave, vacationYears } from '@/lib/vacation';
 import { canCountersign, countersignedAt, unconfirmed } from '@/lib/countersign';
@@ -59,6 +59,8 @@ export default async function ApprovalsPage() {
   })));
   const around = requests.length ? await listOrgAbsences(db, s.org.id, requests[0].date_from, requests.map((r) => r.date_to).sort().at(-1)!) : [];
   const departments = new Map((await listDepartments(db, s.org.id)).map((d) => [d.id, d.name]));
+  // of a department that several people lead, everybody sees only their own
+  const elsewhere = new Set(requests.length ? (await listUsers(db, s.org.id)).filter((u) => u.role !== 'payroll' && !userIds.includes(u.id)).map((u) => u.department_id) : []);
   /** The day of a request on which the fewest people of the department are left. */
   const thinnestDay = (r: AbsenceRow) => {
     const department = users.find((u) => u.id === r.user_id)?.department_id;
@@ -70,7 +72,7 @@ export default async function ApprovalsPage() {
       return { date, all: all.length, left: all.filter((u) => u.id !== r.user_id && !off.has(`${u.id} ${date}`)).length };
     });
     const day = byDay.reduce((a, b) => (b.left < a.left ? b : a));
-    return { ...day, name: departments.get(department!) ?? '' };
+    return { ...day, name: `${departments.get(department!) ?? ''}${elsewhere.has(department!) ? ', nur dein Team' : ''}` };
   };
   const waitingFor = await together(db, requests, async (d, r) => {
     const user = users.find((u) => u.id === r.user_id)!;
@@ -245,10 +247,10 @@ export default async function ApprovalsPage() {
                     {missing > 0 && ` · ${missing} ${missing === 1 ? 'Tag' : 'Tage'} ohne Zeiten`}
                     {free.length > 0 && ` · ${unplannedText(free)}`}
                   </span>
-                  {beyondUsual(e.summary) && (
+                  {beyondUsual(e.summary, e.employment) && (
                     <div className="flex flex-wrap items-center gap-x-2" data-testid="open-overtime">
                       <span>
-                        {beyondUsual(e.summary)}
+                        {beyondUsual(e.summary, e.employment)}
                         {e.summary.settlement?.decided && <span className="text-muted"> (für diesen Monat entschieden)</span>}
                       </span>
                       {settlementShort(e.summary) && (isAdmin || e.user.id !== s.user.id) && <OvertimeDecision userId={e.user.id} year={py} month={pm} name={e.user.name} settlement={e.summary.settlement!} hours={{ ot50: e.summary.overtime50Minutes, ot100: e.summary.overtime100Minutes, extra: e.summary.mehrarbeitMinutes }} ownChoice={ownChoice(e.summary)} />}
@@ -334,9 +336,9 @@ export default async function ApprovalsPage() {
 
 /** Months approved together, with what that pays out. */
 function bulk(list: Array<{ p: { user_id: string; year: number; month: number }; e: EvaluatedPeriod }>) {
-  const paid = list.reduce((sum, { e }) => sum + paidMinutes(e.summary), 0);
+  const paid = list.reduce((sum, { e }) => sum + paidMinutes(e.summary, e.employment), 0);
   return {
-    items: list.map(({ p, e }) => ({ userId: p.user_id, year: p.year, month: p.month, name: e.user.name, hours: fmtH(e.summary.workedMinutes), more: beyondUsual(e.summary) })),
+    items: list.map(({ p, e }) => ({ userId: p.user_id, year: p.year, month: p.month, name: e.user.name, hours: fmtH(e.summary.workedMinutes), more: beyondUsual(e.summary, e.employment) })),
     paid: paid ? fmtH(paid) : null,
   };
 }

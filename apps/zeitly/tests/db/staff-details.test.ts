@@ -96,11 +96,18 @@ it('a cost rate alone changes nothing else in the contract', async () => {
   const owner = await b.addUser('owner', 'Olga Inhaber', { startDate: today });
   const admin = await b.addUser('admin', 'Kai Kosten', { recordsTime: false, startDate: today });
   const u = await b.addUser('employee', 'Rita Rate', { weeklyMinutes: 1200, startDate: '2020-01-01' });
-  const names = async (who: string) => (await withoutRate(b.db, await b.session(who))).map((p) => p.name);
+  const names = async (who: string) => (await withoutRate(b.db, await b.session(who))).people.map((p) => p.name);
   // an admin cannot change owners, and whoever records nothing costs nothing here
   expect(await names(owner)).toEqual(expect.arrayContaining(['Olga Inhaber', 'Rita Rate']));
   expect(await names(admin)).not.toContain('Olga Inhaber');
   expect(await names(admin)).not.toContain('Kai Kosten');
+  expect((await withoutRate(b.db, await b.session(admin))).owners).toContain('Olga Inhaber');
+  // somebody who left is asked about where their hours are looked at
+  const gone = await b.addUser('employee', 'Gustav Gegangen', { startDate: '2020-01-01' });
+  await b.entry(gone, '2026-02-03', '08:00', '16:00');
+  await b.db.query(`update zt_users set active = false where id = $1`, [gone]);
+  expect(await names(admin)).not.toContain('Gustav Gegangen');
+  expect((await withoutRate(b.db, await b.session(admin), { from: '2026-02-01', to: '2026-02-28' })).people.map((p) => p.name)).toContain('Gustav Gegangen');
   const before = (await b.user(u)).employment;
   await b.as(admin);
   expect((await b.call(users.PATCH, { method: 'PATCH', body: { id: u, hourlyCost: 28.5 } })).status).toBe(200);

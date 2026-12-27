@@ -195,11 +195,13 @@ function StaffImportOpen({ weekly, usual, midMonth, rules }: { weekly: string; r
   /** 40 hours are full time here, not what was chosen when the company was set up. The preview follows. */
   async function fortyHours() {
     setBusy(true);
-    const r = await fetch('/api/admin/org', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ rules: { normalWeeklyMinutes: 2400, fullTimeWeeklyMinutes: 2400, overtimeThresholdWeeklyMinutes: 2400 } }) }).catch(() => null);
+    const r = await fetch('/api/admin/org', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ rules: { normalWeeklyMinutes: 2400, fullTimeWeeklyMinutes: 2400, overtimeThresholdWeeklyMinutes: 2400, defaultDayHours: null } }) }).catch(() => null);
     setBusy(false);
     if (!r?.ok) return setError((await r?.json().catch(() => null))?.error || 'Keine Verbindung. Bitte nochmals versuchen.');
     router.refresh();
-    if (table && !done) await check(table, columns);
+    // days of different length added up to the shorter week
+    setTexts(null);
+    if (table && !done) await check(table, columns, { ...days, dayHours: null });
   }
 
   const longer = result?.rows.filter((r) => r.state === 'new' && beyondWeek({ ...DEFAULT_EMPLOYMENT, weeklyMinutes: r.weeklyMinutes }, rules) > 0) ?? [];
@@ -352,7 +354,7 @@ function StaffImportOpen({ weekly, usual, midMonth, rules }: { weekly: string; r
                   <button className="btn-secondary btn-sm mt-2" onClick={fortyHours} disabled={busy}>
                     {busy ? <Spinner /> : 'Bei uns sind 40 Stunden Vollzeit'}
                   </button>
-                  <p className="text-xs mt-1">Gilt für den ganzen Betrieb und steht unter Einstellungen bei den Arbeitszeitregeln. Bleibt es bei {fmtH(rules.overtimeThresholdWeeklyMinutes)}, musst du nichts tun.</p>
+                  <p className="text-xs mt-1">Gilt für den ganzen Betrieb und steht unter Einstellungen bei den Arbeitszeitregeln. Bleibt es bei {fmtH(rules.overtimeThresholdWeeklyMinutes)}, musst du nichts tun.{rules.defaultDayHours && ' Verschieden lange Tage, etwa einen kurzen Freitag, trägst du danach neu ein.'}</p>
                 </>
               )}
             </div>

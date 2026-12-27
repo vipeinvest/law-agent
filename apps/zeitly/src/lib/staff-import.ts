@@ -114,7 +114,7 @@ const NEEDLES: Array<[StaffField, (h: string) => boolean]> = (
     ['firstName', /vorname|first ?name/],
     ['lastName', /nachname|familienname|zuname|last ?name/],
     // a wage is without what the employer pays on top, so it is only taken when somebody chooses the column
-    ['hourlyCost', /^kostensatz|stundenkosten|kosten.*(stunde|\bstd\b|\/ ?h\b)/],
+    ['hourlyCost', /^((interner? )?kostensatz|(lohn|personal)?kosten(?= ?(pro|je|\/)))( ?(pro|je|\/) ?(stunde|std\.?|h))?( ?[([]?(€|eur|euro)( ?(pro|je|\/) ?(stunde|std\.?|h))?[)\]]?)?$|^stundenkosten(satz)?\b/],
     ['personnelNo', /pers.*n(r|ummer|o)\b|personalnummer|^pnr|^nr\.?$|^nummer$|(mitarbeiter|dienstnehmer)-?n(r|ummer)/],
     ['weeklyHours', /^(?!über|mehr|gut|plus|minus|rest|offen).*(wochenst|wochenarbeitszeit|wo\.?-?std|(stunden|std\.?|\bh) ?(\/|pro|je|p\.) ?wo?)/],
     ['weeklyHours', (h) => /stunden|\bstd\b|\bh\b/.test(h) && !/\bkv\b/.test(h) && !otherHours(h)],

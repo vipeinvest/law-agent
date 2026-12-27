@@ -103,6 +103,7 @@ interface Props {
 const EVERY: Record<number, string> = { 1: 'jede Woche', 2: 'jede zweite Woche', 3: 'jede dritte Woche', 4: 'jede vierte Woche' };
 
 /** Shifts left out because the person's month is closed already. */
+const foreignHint = (n?: number) => (n ? ` ${n} ausgelassen, weil ein anderes Team beteiligt ist. Das kann ein Admin veröffentlichen.` : '');
 const lockedHint = (n?: number) => (n ? ` ${n} ausgelassen, weil der Monat schon freigegeben ist.` : '');
 
 function net(s: { start: string; end: string; breakMinutes: number }): number {
@@ -471,24 +472,25 @@ export function Planner({ monday, days, holidays, today, departments, department
   const laterWeeks = (weeks: string[]) => (weeks.length ? [{ label: weeks.length === 1 ? `Auch KW ${weekNo(weeks[0])} veröffentlichen` : `Auch die ${weeks.length} weiteren Wochen veröffentlichen (KW ${weeks.map(weekNo).join(', ')})`, run: () => publishLater(weeks) }] : []);
   /** Week by week, each with its own check; the first one with something to look at is where it ends. */
   async function publishLater(weeks: string[]) {
-    let shifts = 0;
+    const sum = { published: 0, removed: 0, locked: 0, foreign: 0 };
     const tell: string[] = [];
-    const done = (n: number) => `${n ? `KW ${weeks.slice(0, n).map(weekNo).join(', ')}: ${shifts === 1 ? 'eine Schicht' : `${shifts} Schichten`} veröffentlicht. ` : ''}`;
+    const done = (n: number) => `${n ? `KW ${weeks.slice(0, n).map(weekNo).join(', ')}: ${sum.published === 1 ? 'eine Schicht' : `${sum.published} Schichten`} veröffentlicht${sum.removed ? `, ${sum.removed} entfernt` : ''}. ` : ''}`;
+    const left = () => `${lockedHint(sum.locked)}${foreignHint(sum.foreign)}`;
     const rest = () => (tell.length ? `Bitte selbst Bescheid geben: ${Array.from(new Set(tell)).join(', ')}. ` : '');
     for (const [n, week] of weeks.entries()) {
       const d = await post({ action: 'publish', monday: week, force: false });
       if (!d) {
-        if (n) setMsg((m) => m && { ...m, text: `${done(n)}${m.text}` });
+        if (n) setMsg((m) => m && { ...m, text: `${done(n)}${rest()}${m.text}${left()}` });
         return router.refresh();
       }
       if (d.stopped) {
         router.refresh();
-        return setMsg({ ok: false, text: `${done(n)}${rest()}KW ${weekNo(week)} hat Hinweise und ist noch nicht veröffentlicht.`, more: [{ label: `KW ${weekNo(week)} ansehen`, run: () => router.push(`/admin/dienstplan?w=${week}${department ? `&abt=${department}` : ''}`) }] });
+        return setMsg({ ok: false, text: `${done(n)}${rest()}KW ${weekNo(week)} hat Hinweise und ist noch nicht veröffentlicht.${left()}`, more: [{ label: `KW ${weekNo(week)} ansehen`, run: () => router.push(`/admin/dienstplan?w=${week}${department ? `&abt=${department}` : ''}`) }] });
       }
-      shifts += d.published;
+      for (const k of Object.keys(sum) as Array<keyof typeof sum>) sum[k] += d[k] ?? 0;
       tell.push(...d.notSent, ...(d.noAddress ?? []));
     }
-    setMsg({ ok: true, text: `${done(weeks.length)}${rest() || 'Wer betroffen ist, wurde per Mail informiert.'}` });
+    setMsg({ ok: true, text: `${done(weeks.length)}${rest() || (sum.published + sum.removed ? 'Wer betroffen ist, wurde per Mail informiert.' : '')}${left()}` });
     router.refresh();
   }
   async function publish(force = false) {
@@ -500,7 +502,7 @@ export function Planner({ monday, days, holidays, today, departments, department
       setMsg({ ok: false, text: `Noch nicht veröffentlicht: ${illegal ? 'Der Plan verletzt gesetzliche Grenzen' : 'Es gibt offene Hinweise'} (siehe Prüfung). Korrigieren oder bewusst „trotzdem veröffentlichen“.` });
       return;
     }
-    setMsg({ ok: true, text: `${d.published === 1 ? 'Eine Schicht' : `${d.published} Schichten`} veröffentlicht${d.removed ? `, ${d.removed} entfernt` : ''}. ${d.notSent.length ? `Die E-Mail an ${d.notSent.join(', ')} konnte nicht gesendet werden, bitte selbst Bescheid geben.` : d.published + d.removed ? 'Wer betroffen ist, wurde per Mail informiert.' : ''}${allOpen.length ? ` Noch offen: ${allOpen.length === 1 ? 'eine Schicht' : `${allOpen.length} Schichten`} ohne Person.` : ''}${lockedHint(d.locked)}${d.noAddress?.length ? ` Ohne E-Mail-Adresse, bitte Bescheid geben oder auf die Stempeluhr am Tablet verweisen: ${d.noAddress.join(', ')}.` : ''}${d.foreign ? ` ${d.foreign} ausgelassen, weil ein anderes Team beteiligt ist. Das kann ein Admin veröffentlichen.` : ''}` , more: laterWeeks(d.later ?? []) });
+    setMsg({ ok: true, text: `${d.published === 1 ? 'Eine Schicht' : `${d.published} Schichten`} veröffentlicht${d.removed ? `, ${d.removed} entfernt` : ''}. ${d.notSent.length ? `Die E-Mail an ${d.notSent.join(', ')} konnte nicht gesendet werden, bitte selbst Bescheid geben.` : d.published + d.removed ? 'Wer betroffen ist, wurde per Mail informiert.' : ''}${allOpen.length ? ` Noch offen: ${allOpen.length === 1 ? 'eine Schicht' : `${allOpen.length} Schichten`} ohne Person.` : ''}${lockedHint(d.locked)}${d.noAddress?.length ? ` Ohne E-Mail-Adresse, bitte Bescheid geben oder auf die Stempeluhr am Tablet verweisen: ${d.noAddress.join(', ')}.` : ''}${foreignHint(d.foreign)}` , more: laterWeeks(d.later ?? []) });
     setChecks(null);
     router.refresh();
   }
@@ -618,7 +620,8 @@ export function Planner({ monday, days, holidays, today, departments, department
             </button>
           </div>
           {days
-            .filter((d) => holidays[d]?.statutory)
+            // on a Sunday the holiday brings nothing on top
+            .filter((d) => holidays[d]?.statutory && isoWeekday(d) !== 7)
             .map((d) => ({ d, on: new Set(shifts.filter((x) => x.date === d && users.some((u) => u.id === x.userId)).map((x) => x.userId)).size }))
             .filter((x) => x.on > 0)
             .map(({ d, on }) => (

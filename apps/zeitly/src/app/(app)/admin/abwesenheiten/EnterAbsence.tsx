@@ -11,6 +11,8 @@ function EnterAbsenceNow({ people, today }: { people: Array<{ id: string; name: 
   const [open, setOpen] = useState(false);
   const [userId, setUserId] = useState('');
   if (!people.length) return null;
+  // whoever left the list in the meantime is not entered for any more
+  const person = people.find((p) => p.id === userId);
   if (!open)
     return (
       <button className="btn-primary mb-4" onClick={() => setOpen(true)}>
@@ -29,7 +31,7 @@ function EnterAbsenceNow({ people, today }: { people: Array<{ id: string; name: 
     >
       <div className="mb-3 sm:max-w-sm">
         <Field label="Für wen?" htmlFor="absence-person">
-          <select id="absence-person" className="input" value={userId} onChange={(e) => setUserId(e.target.value)} autoFocus>
+          <select id="absence-person" className="input" value={person?.id ?? ''} onChange={(e) => setUserId(e.target.value)} autoFocus>
             <option value="">bitte auswählen</option>
             {people.map((p) => (
               <option key={p.id} value={p.id}>
@@ -39,7 +41,7 @@ function EnterAbsenceNow({ people, today }: { people: Array<{ id: string; name: 
           </select>
         </Field>
       </div>
-      {userId && <AbsenceForm key={userId} today={today} userId={userId} />}
+      {person && <AbsenceForm key={person.id} today={today} userId={person.id} />}
     </Card>
   );
 }

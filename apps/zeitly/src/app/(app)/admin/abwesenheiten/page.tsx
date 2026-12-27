@@ -5,6 +5,7 @@ import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { redirect } from 'next/navigation';
 import { getDb } from '@/db/client';
 import { requireSession } from '@/lib/auth';
+import { visibleUsers } from '@/lib/repo';
 import { DepartmentTabs } from '@/components/DepartmentTabs';
 import { departmentsOf, listDepartments } from '@/lib/departments';
 import { companyHolidays } from '@/lib/company-holiday';
@@ -53,6 +54,8 @@ export default async function TeamAbsencesPage({ searchParams }: { searchParams:
   const { departments, department } = departmentsOf(await listDepartments(db, s.org.id), calendar.everyone, searchParams.abt);
   const people = calendar.rows.map((r) => r.user).filter((u) => u.active);
   const holidays = await companyHolidays(db, s);
+  // everybody, also people without time recording and of other departments
+  const team = await visibleUsers(db, s.user);
   const thisYear = Number(today.slice(0, 4));
   const accountYear = year === thisYear + 1 ? year : thisYear;
   // the calendar leaves out people without time recording, who have vacation all the same
@@ -81,7 +84,7 @@ export default async function TeamAbsencesPage({ searchParams }: { searchParams:
         }
       />
       <StandsIn s={s} />
-      <EnterAbsence today={today} people={people.filter((u) => u.id !== s.user.id).map((u) => ({ id: u.id, name: u.name }))} />
+      <EnterAbsence today={today} people={team.filter((u) => u.role !== 'payroll' && u.id !== s.user.id).map((u) => ({ id: u.id, name: u.name }))} />
       <DepartmentTabs className="mb-3" departments={departments} current={department} href={(id) => href([year, month], id)} />
       <Card className="mb-4">
         {calendar.rows.length === 0 ? (

@@ -37,7 +37,7 @@ export async function assertNoTimes(c: DbClient, orgId: string, userId: string, 
   // what the night run booked from the plan goes by itself, see withdrawAutoBookings
   const { rows } = await c.query<{ date: string }>(
     `select distinct to_char(date, 'YYYY-MM-DD') as date from zt_time_entries
-     where org_id = $1 and user_id = $2 and date between $3 and $4 and deleted_at is null and not (source = 'plan' and created_by is null and updated_at = created_at) order by date`,
+     where org_id = $1 and user_id = $2 and date between $3 and $4 and deleted_at is null and type <> 'oncall' and not (source = 'plan' and created_by is null and updated_at = created_at) order by date`,
     [orgId, userId, b.dateFrom, b.dateTo],
   );
   if (rows.length) throw new ApiError(409, 'An diesen Tagen stehen schon Arbeitszeiten.', { times: rows.map((r) => r.date) });
