@@ -1,9 +1,11 @@
 /** Payroll asks about a month, admins answer; mails say that there is something, not what. */
+import React from 'react';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createBench, nextHeadersMock, type Bench } from '../helpers/app';
 
 vi.mock('next/headers', () => nextHeadersMock());
 
+import MonthPage from '@/app/(app)/admin/export/monat/[id]/page';
 import * as api from '@/app/api/admin/payroll-questions/route';
 import { getSession } from '@/lib/auth';
 import { firmMonth } from '@/lib/firms';
@@ -53,6 +55,24 @@ beforeEach(async () => {
 });
 
 describe('questions of payroll', () => {
+  it('go with the month of a person, which only payroll reads here', async () => {
+    vi.stubGlobal('React', React);
+    const open = async (who: string | null, id: string, m = '2026-11') => {
+      await b.as(who);
+      return MonthPage({ params: { id }, searchParams: { m } }).then(
+        () => 'open',
+        (e: { digest?: string }) => e.digest ?? String(e),
+      );
+    };
+    const other = (await b.db.query<{ id: string }>(`with o as (insert into zt_orgs (slug, name) values ('andere-monat', 'Andere') returning id) insert into zt_users (org_id, name) select id, 'Fremd' from o returning id`)).rows[0].id;
+    expect(await open(office, eva)).toBe('open');
+    for (const [id, m] of [[other, '2026-11'], [crypto.randomUUID(), '2026-11'], ['x', '2026-11'], [eva, '2026-13'], [eva, '']]) expect(await open(office, id, m), `${id} ${m}`).toBe('NEXT_NOT_FOUND');
+    // before the first day there is nothing to read
+    expect(await open(office, eva, '2026-05')).toBe('NEXT_NOT_FOUND');
+    for (const who of [owner, admin, manager, eva]) expect(await open(who, eva)).toContain(`NEXT_REDIRECT;replace;/admin/mitarbeiter/${eva}?m=2026-11`);
+    expect(await open(null, eva)).toContain('NEXT_REDIRECT');
+  });
+
   it('are asked by payroll, answered by admins, and hidden from everybody else', async () => {
     for (const who of [manager, eva]) expect((await ask(who)).status).toBe(401);
     expect((await ask(owner)).status).toBe(403);
