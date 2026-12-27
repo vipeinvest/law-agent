@@ -39,7 +39,7 @@ test('a company registers itself and sees its first steps', async ({ page }) => 
   await page.waitForURL('**/admin');
 
   const steps = page.getByTestId('start-steps');
-  await expect(steps.getByRole('listitem')).toHaveCount(5);
+  await expect(steps.getByRole('listitem')).toHaveCount(6);
   await expect(steps.locator('[data-done=true]')).toHaveCount(0);
   await expect(page.getByTestId('trial-banner')).toHaveCount(0); // the end is far away
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
@@ -60,6 +60,16 @@ test('a company registers itself and sees its first steps', async ({ page }) => 
   await steps.getByLabel('E-Mail der Lohnverrechnung oder Steuerberatung').fill('lohn@kanzlei.at');
   await steps.getByRole('button', { name: 'Speichern' }).click();
   await expect(steps.locator('[data-done=true]')).toHaveCount(2);
+  // the trade brings its allowances along
+  await steps.getByText('Branche wählen').click();
+  await steps.getByRole('button', { name: 'Gastronomie oder Hotel' }).click();
+  await expect(steps.getByLabel('Nachtarbeitszuschlag für eine ganze Nacht (€)')).toBeVisible();
+  await steps.getByRole('button', { name: 'Handel' }).click();
+  await expect(steps.getByText(/Gezählt wird: Mo–Fr 18:30 bis 20 Uhr/)).toBeVisible();
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/branche.png`, fullPage: true });
+  await steps.getByRole('button', { name: 'Speichern' }).click();
+  await expect(steps.getByText('Handel. 3 Zulagen werden mitgezählt.')).toBeVisible();
+  await expect(steps.locator('[data-done=true]')).toHaveCount(3);
   // people first, invitations later with one click
   await page.request.post('/api/admin/users', { data: { email: 'max@holzer-tischlerei.at', name: 'Max Holzer', role: 'employee', employment: { weeklyMinutes: 2340, workDays: [1, 2, 3, 4, 5], recordMode: 'full', gleitzeit: false, vacationDaysPerYear: 25, openingBalanceMinutes: 0, allIn: false }, sendInvite: false, sendOnboarding: false } });
   await page.goto('/admin/mitarbeiter');
@@ -70,7 +80,7 @@ test('a company registers itself and sees its first steps', async ({ page }) => 
   await expect(page.getByText('noch keine Einladung')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'nochmals senden' })).toBeVisible();
   await page.goto('/admin');
-  await expect(steps.locator('[data-done=true]')).toHaveCount(4);
+  await expect(steps.locator('[data-done=true]')).toHaveCount(5);
   await expect(page.getByText('Monatsübersicht')).toBeVisible();
   // where the target time comes from the roster, the first one belongs to the start
   expect((await page.request.patch('/api/admin/org', { data: { rules: { defaultByRoster: true } } })).ok()).toBe(true);

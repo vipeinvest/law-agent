@@ -62,6 +62,7 @@ export const ACTION_LABELS: Record<string, string> = {
   'org.journeys': 'Dienstreisen eingestellt',
   'org.expenses': 'Auslagen eingestellt',
   'org.allowances': 'Zulagen aus den Zeiten geändert',
+  'org.trade': 'Branche gewählt',
   'tablet.place': 'Ort eines Tablets geändert',
   'export.journal': 'PDF-Export',
   'export.inspection': 'Prüfmappe erstellt',

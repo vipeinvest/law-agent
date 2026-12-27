@@ -44,6 +44,7 @@ const ROUTES: Record<string, 'person' | 'week' | 'export' | 'admin' | 'payroll' 
   'admin/journeys': 'admin', // tests/db/journeys.test.ts
   'admin/expenses': 'admin', // tests/db/expenses.test.ts
   'admin/org': 'admin',
+  'admin/trade': 'admin',
   'admin/places': 'admin',
   'admin/projects': 'admin',
   'admin/projects/assign': 'admin', // tests/db/project-report.test.ts

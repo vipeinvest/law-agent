@@ -1,0 +1,60 @@
+'use client';
+import { useState, type FormEvent } from 'react';
+import { useRouter } from 'next/navigation';
+import { Field, Spinner } from '@/components/ui';
+import { TRADES } from '@/domain/allowances';
+import { parseAmount } from '@/domain/pay-items';
+import type { Trade } from '@/lib/trade';
+
+const CHOICES: Array<[Trade, string]> = [['Handel', 'Handel'], ['Gastgewerbe', 'Gastronomie oder Hotel'], ['Bäckerei', 'Bäckerei'], ['andere', 'andere Branche']];
+
+/** The trade sets up the allowances that its collective agreement usually has. */
+export function TradeForm() {
+  const router = useRouter();
+  const [trade, setTrade] = useState<Trade | null>(null);
+  const [night, setNight] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  async function save(e: FormEvent) {
+    e.preventDefault();
+    if (!trade) return setError('Bitte eine Branche wählen.');
+    const amount = trade === 'Gastgewerbe' && night.trim() ? parseAmount(night) : null;
+    if (trade === 'Gastgewerbe' && night.trim() && !(amount && amount <= 1000)) return setError('Bitte den Betrag in Euro angeben, z. B. 28,50, oder das Feld leer lassen.');
+    setBusy(true);
+    setError(null);
+    const res = await fetch('/api/admin/trade', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ trade, night: amount }) }).catch(() => null);
+    setBusy(false);
+    if (!res) return setError('Nicht gespeichert: Keine Verbindung. Bitte nochmals versuchen.');
+    if (!res.ok) return setError((await res.json().catch(() => null))?.error || 'Nicht gespeichert.');
+    router.refresh();
+  }
+  return (
+    <form onSubmit={save} className="mt-3 max-w-md space-y-3">
+      <div className="flex flex-wrap gap-2" role="group" aria-label="Branche">
+        {CHOICES.map(([value, label]) => (
+          <button key={value} type="button" aria-pressed={trade === value} className={`btn btn-sm border ${trade === value ? 'border-brand bg-brand-soft text-brand' : 'btn-ghost border-line'}`} onClick={() => { setTrade(value); setError(null); }}>
+            {label}
+          </button>
+        ))}
+      </div>
+      {trade && TRADES[trade] && (
+        <p className="text-sm">
+          Gezählt wird: {TRADES[trade].map((r) => r.label).join(', ')}. {trade === 'Handel' && 'Bei 38,5 Wochenstunden sind die Stunden bis 40 Mehrarbeit ohne Zuschlag, Überstunden beginnen danach. '}<span className="text-muted">Vergleiche das bitte mit eurem Kollektivvertrag.</span>
+        </p>
+      )}
+      {trade === 'Gastgewerbe' && (
+        <Field label="Nachtarbeitszuschlag für eine ganze Nacht (€)" htmlFor="trade-night" hint="Steht im Kollektivvertrag. Für kürzere Nächte rechnet Fairhours den Anteil aus. Leer lassen, wenn bei euch niemand nach Mitternacht arbeitet.">
+          <input id="trade-night" className="input" inputMode="decimal" value={night} onChange={(e) => setNight(e.target.value)} placeholder="28,50" autoComplete="off" />
+        </Field>
+      )}
+      {error && (
+        <p role="alert" className="text-sm text-red-700">
+          {error}
+        </p>
+      )}
+      <button className="btn-primary btn-sm" disabled={busy}>
+        {busy ? <Spinner /> : 'Speichern'}
+      </button>
+    </form>
+  );
+}

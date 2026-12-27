@@ -53,6 +53,7 @@ export function allowancesIn(all: Allowance[], month = '9999-12'): Allowance[] {
 /** With a new or changed one: the months before its first keep what applied to them. */
 export const withAllowance = (all: Allowance[], rule: Allowance): Allowance[] => [...all.filter((r) => r.id !== rule.id || r.from < rule.from), rule];
 
+export const NIGHT_SUPPLEMENT = 'Nachtarbeitszuschlag';
 const between = (label: string, start: string, end: string, days: Allowance['days'] = 'all'): Omit<Allowance, 'id' | 'from'> => ({ label, code: '', kind: 'hours', place: null, window: { start, end }, minMinutes: 0, days, unit: 'h', amount: null, departmentId: null });
 /** What the collective agreements of some trades pay by the clock, to be entered at once. How much it is the payroll program knows. */
 export const TRADES: Record<string, Array<Omit<Allowance, 'id' | 'from'>>> = {

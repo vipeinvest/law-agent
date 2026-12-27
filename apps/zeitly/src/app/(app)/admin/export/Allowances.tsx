@@ -5,7 +5,7 @@ import { Plus, X } from 'lucide-react';
 import { HoursInput } from '@/components/HourInputs';
 import { Sheet } from '@/components/Sheet';
 import { Badge, Field, Spinner } from '@/components/ui';
-import { allowancesIn, describeAllowance, MAX_ALLOWANCES, TRADES, withAllowance, type Allowance } from '@/domain/allowances';
+import { allowancesIn, describeAllowance, MAX_ALLOWANCES, NIGHT_SUPPLEMENT, TRADES, withAllowance, type Allowance } from '@/domain/allowances';
 import { formatHoursInput, parseHours } from '@/domain/hours';
 import { fmtAmount, parseAmount } from '@/domain/pay-items';
 import { placeLabel } from '@/domain/places';
@@ -134,7 +134,6 @@ const monthText = (m: string) => fmtMonth(Number(m.slice(0, 4)), Number(m.slice(
 const EMPTY = { id: '', from: '', label: '', code: '', what: '', min: '', start: '', end: '', days: 'all' as Allowance['days'], unit: 'st' as Allowance['unit'], amount: '', departmentId: '' };
 const draftOf = (r: Allowance, month: string): typeof EMPTY => ({ id: r.id, from: r.from > month ? r.from : month, label: r.label, code: r.code, what: r.kind === 'place' ? `place:${r.place}` : r.kind, min: r.minMinutes > 1 ? formatHoursInput(r.minMinutes) : '', start: r.window?.start ?? '', end: r.window?.end ?? '', days: r.days, unit: r.unit, amount: r.amount === null ? '' : String(r.amount).replace('.', ','), departmentId: r.departmentId ?? '' });
 
-const NIGHT_SUPPLEMENT = 'Nachtarbeitszuschlag';
 /** What was filled in for one kind does not stay for another. */
 function withKind(v: typeof EMPTY, what: string): typeof EMPTY {
   const next = { ...v, what };

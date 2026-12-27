@@ -1,0 +1,35 @@
+import { randomUUID } from 'node:crypto';
+import { z } from 'zod';
+import type { Db } from '@/db/client';
+import { allowancesOf, NIGHT_SUPPLEMENT, TRADES, type Allowance } from '@/domain/allowances';
+import { audit, type AuditActor } from './audit';
+import type { Session } from './auth';
+import { inTx } from './locks';
+import { orgRules, type OrgRow } from './org';
+
+export const tradeSchema = z.object({
+  trade: z.enum(['Handel', 'Gastgewerbe', 'Bäckerei', 'andere']),
+  /** Hotels and restaurants: what a whole night brings by the collective agreement; without it the supplement is entered later. */
+  night: z.number().min(0.01).max(1000).nullable().optional(),
+});
+export type Trade = z.infer<typeof tradeSchema>['trade'];
+
+/**
+ * Enters what the collective agreement of a trade usually has, so that nobody has to know where. What the company has
+ * entered itself stays: allowances only come into an empty list, the hours up to 40 only where nothing was set.
+ */
+export async function chooseTrade(db: Db, s: Session, actor: AuditActor, { trade, night }: z.infer<typeof tradeSchema>): Promise<{ added: string[] }> {
+  return inTx(db, async (c) => {
+    const { rows } = await c.query<OrgRow>(`select * from zt_orgs where id = $1 for update`, [s.org.id]);
+    const { settings } = rows[0];
+    const from = `${new Date().getUTCFullYear()}-01`;
+    const template = trade === 'Gastgewerbe' ? (night ? [{ label: NIGHT_SUPPLEMENT, code: '', kind: 'hospitality' as const, place: null, minMinutes: 0, days: 'all' as const, unit: 'eur' as const, amount: night, departmentId: null }] : []) : (TRADES[trade] ?? []);
+    const allowances: Allowance[] = allowancesOf(settings).length ? [] : template.map((r) => ({ ...r, id: randomUUID(), from }));
+    // shops: extra hours up to 40 without a surcharge
+    const upTo40 = trade === 'Handel' && orgRules(rows[0]).normalWeeklyMinutes < 2400 && !settings.overtimeThresholdWeeklyMinutes && !settings.fullTimeWeeklyMinutes;
+    const next = { trade, ...(allowances.length ? { allowances } : {}), ...(upTo40 ? { overtimeThresholdWeeklyMinutes: 2400, fullTimeWeeklyMinutes: 2400, differenceSurcharge: 'low' } : {}) };
+    await c.query(`update zt_orgs set settings = coalesce(settings, '{}'::jsonb) || $2::jsonb, updated_at = now() where id = $1`, [s.org.id, JSON.stringify(next)]);
+    await audit(c, actor, s.org.id, 'org.trade', 'org', s.org.id, { trade: settings.trade ?? null }, next);
+    return { added: allowances.map((r) => r.label) };
+  });
+}
