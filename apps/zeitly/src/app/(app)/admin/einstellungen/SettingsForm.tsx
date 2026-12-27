@@ -38,6 +38,8 @@ const spanText = (x: { start: string; end: string } | null | undefined) => ({ st
 const SPAN_FIELDS = {
   frame: { id: 'r-ff', label: 'Gleitzeitrahmen', hint: 'Leer = nicht prüfen. Arbeit davor oder danach meldet Fairhours, denn das sind in der Regel Überstunden. 00:00 als Ende ist Mitternacht, unter 5 Minuten gibt es keinen Hinweis.' },
   core: { id: 'r-core', label: 'Kernzeit', hint: 'Leer = keine. Fairhours weist darauf hin, wenn jemand mindestens 5 Minuten zu spät kommt oder zu früh geht. Pausen dazwischen zählen nicht.' },
+  night: { id: 'r-night', label: 'Nachtstunden', hint: 'Für die Lohnart „Nachtstunden“. Die Uhrzeiten stehen im Kollektivvertrag.' },
+  late: { id: 'r-late', label: 'Überstunden mit 100 %', hint: 'Leer = zu denselben Zeiten wie die Nachtstunden. In vielen Kollektivverträgen beginnen sie schon um 20 Uhr. Sonntage und Feiertage zählen immer dazu.' },
 } as const;
 
 const SECTIONS = { org: 'Betrieb', rules: 'Arbeitszeitregeln', theme: 'Erscheinungsbild', codes: 'Lohnarten' } as const;
@@ -58,7 +60,7 @@ export function SettingsForm({ org, rules, theme, codes, defaultCodes, loginUrl 
   const [hours, setHours] = useState(() => hourTexts(rules));
   const [flex, setFlex] = useState({ flexCreditMinutes: limitText(rules.flexCreditMinutes), flexDebtMinutes: limitText(rules.flexDebtMinutes) });
 
-  const [span, setSpan] = useState({ frame: spanText(rules.flexFrame), core: spanText(rules.flexCore) });
+  const [span, setSpan] = useState({ frame: spanText(rules.flexFrame), core: spanText(rules.flexCore), night: { start: rules.nightStart, end: rules.nightEnd }, late: spanText(rules.overtimeNight) });
   const [coreDays, setCoreDays] = useState(rules.flexCore?.days ?? [1, 2, 3, 4, 5]);
 
   const [days, setDays] = useState(() => dayTexts(rules.defaultDayHours));
@@ -117,6 +119,14 @@ export function SettingsForm({ org, rules, theme, codes, defaultCodes, loginUrl 
         return refuse(`Nicht gespeichert: Bitte bei „${SPAN_FIELDS[k].label}“ ${wrong}.`);
       }
     }
+    for (const k of ['night', 'late'] as const) {
+      const { start, end } = span[k];
+      const empty = k === 'late' && !start && !end;
+      if (!empty && (!start || !end || start === end)) {
+        document.getElementById(`${SPAN_FIELDS[k].id}-${start ? 'end' : 'start'}`)?.focus();
+        return refuse(`Nicht gespeichert: Bitte bei „${SPAN_FIELDS[k].label}“ ${k === 'late' ? 'zwei verschiedene Uhrzeiten angeben oder beide leer lassen' : 'zwei verschiedene Uhrzeiten angeben'}.`);
+      }
+    }
     if (span.frame.start && span.core.start && (span.core.start < span.frame.start || (span.frame.end !== '00:00' && span.core.end > span.frame.end))) return refuse('Nicht gespeichert: Die Kernzeit muss im Gleitzeitrahmen liegen.');
     const wrongDays = r.defaultByRoster ? null : dayHoursProblem('r-days', r.defaultWorkDays, next.normalWeeklyMinutes, days);
     if (wrongDays) {
@@ -125,6 +135,9 @@ export function SettingsForm({ org, rules, theme, codes, defaultCodes, loginUrl 
     }
     next.defaultDayHours = days && !r.defaultByRoster ? readDays(r.defaultWorkDays, days).hours : null;
     next.flexFrame = span.frame.start ? span.frame : null;
+    next.nightStart = span.night.start;
+    next.nightEnd = span.night.end;
+    next.overtimeNight = span.late.start ? span.late : null;
     next.flexCore = span.core.start ? { ...span.core, days: coreDays } : null;
     setR(next);
     const texts = { hours: hourTexts(next), flex: { flexCreditMinutes: limitText(next.flexCreditMinutes), flexDebtMinutes: limitText(next.flexDebtMinutes) } };
@@ -244,7 +257,7 @@ export function SettingsForm({ org, rules, theme, codes, defaultCodes, loginUrl 
               <HoursInput id={FLEX_FIELDS[k].id} value={flex[k]} onChange={(text) => setFlex({ ...flex, [k]: text })} />
             </Field>
           ))}
-          {(['frame', 'core'] as const).map((k) => (
+          {(['night', 'late', 'frame', 'core'] as const).map((k) => (
             <fieldset key={k} className="min-w-0">
               <legend className="label">{SPAN_FIELDS[k].label}</legend>
               <div className="flex items-center gap-2">

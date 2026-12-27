@@ -51,6 +51,8 @@ export interface OrgRules {
   /** Nachtarbeitsfenster für Auswertung (Standard 22:00–06:00). */
   nightStart: string; // HH:MM
   nightEnd: string; // HH:MM
+  /** Hours in which overtime counts with 100 %, where the collective agreement names other ones than for night work; empty: the same. */
+  overtimeNight?: { start: string; end: string } | null;
   /** Tagesgrenze, ab der Stunden als Überstunden gelten (Standard = normalDailyMinutes, Gleitzeit oft 600). */
   overtimeThresholdDailyMinutes: number;
   /** Wochengrenze für Überstunden (Standard = normalWeeklyMinutes). */
@@ -110,6 +112,7 @@ export const DEFAULT_RULES: OrgRules = {
   weeklyRestMinutes: 2160,
   nightStart: '22:00',
   nightEnd: '06:00',
+  overtimeNight: null,
   overtimeThresholdDailyMinutes: 480,
   overtimeThresholdWeeklyMinutes: 2400,
   fullTimeWeeklyMinutes: 2400,

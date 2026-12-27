@@ -46,6 +46,7 @@ const rulesSchema = z
     defaultByRoster: z.boolean(),
     nightStart: clockTime,
     nightEnd: clockTime,
+    overtimeNight: z.object({ start: clockTime, end: clockTime }).refine((x) => x.start !== x.end, 'Die Nacht braucht zwei verschiedene Uhrzeiten.').nullable(),
     firstYearVacation: z.enum(['full', 'months']),
   })
   .partial();
@@ -115,6 +116,10 @@ export const PATCH = handler(async (req) => {
     } catch {
       throw new ApiError(400, 'Ungültige Zeitzone.');
     }
+  }
+  if (b.rules?.nightStart || b.rules?.nightEnd) {
+    const { nightStart, nightEnd } = orgRules({ ...org, settings: { ...org.settings, ...b.rules } });
+    if (nightStart === nightEnd) throw new ApiError(400, 'Die Nacht braucht zwei verschiedene Uhrzeiten.');
   }
   if (b.rules?.flexFrame || b.rules?.flexCore) {
     const { flexFrame: frame, flexCore: core } = orgRules({ ...org, settings: { ...org.settings, ...b.rules } });

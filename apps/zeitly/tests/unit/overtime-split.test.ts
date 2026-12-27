@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { evaluatePeriod } from '@/domain/rules';
-import { DEFAULT_EMPLOYMENT, DEFAULT_RULES, type Employment, type TimeEntry } from '@/domain/types';
+import { DEFAULT_EMPLOYMENT, DEFAULT_RULES, type Employment, type OrgRules, type TimeEntry } from '@/domain/types';
 import { addDays, localDateTimeToInstant } from '@/domain/time';
 
 const TZ = 'Europe/Vienna';
@@ -9,7 +9,7 @@ function shift(date: string, times: string, breakMinutes = 0): TimeEntry {
   const [start, end] = times.split('-');
   return { id: `s${++seq}`, userId: 'u1', date, startAt: localDateTimeToInstant(date, start, TZ), endAt: localDateTimeToInstant(end <= start ? addDays(date, 1) : date, end, TZ), breakMinutes, durationMinutes: null, type: 'work', location: 'office', projectId: null, note: null, source: 'manual', status: 'open' };
 }
-const month = (entries: TimeEntry[], m = 11, employment: Partial<Employment> = {}) => evaluatePeriod({ userId: 'u1', year: 2026, month: m, rules: DEFAULT_RULES, employment: { ...DEFAULT_EMPLOYMENT, ...employment }, entries, absences: [], balanceStartMinutes: 0, now: '2027-02-01T06:00:00Z' });
+const month = (entries: TimeEntry[], m = 11, employment: Partial<Employment> = {}, rules: Partial<OrgRules> = {}) => evaluatePeriod({ userId: 'u1', year: 2026, month: m, rules: { ...DEFAULT_RULES, ...rules }, employment: { ...DEFAULT_EMPLOYMENT, ...employment }, entries, absences: [], balanceStartMinutes: 0, now: '2027-02-01T06:00:00Z' });
 const split = (...a: Parameters<typeof month>) => {
   const r = month(...a);
   return [r.overtime50Minutes, r.overtime100Minutes];
@@ -22,6 +22,16 @@ describe('overtime at 50 % and 100 %', () => {
   });
   it('only the part of the overtime after 22:00 counts', () => {
     expect(split([shift('2026-11-03', '13:00-23:30', 30)])).toEqual([30, 90]);
+  });
+  it('a collective agreement may begin the 100 % earlier than the night work', () => {
+    const late = [shift('2026-11-03', '11:00-22:30', 30)]; // three hours of overtime, from 19:30 on
+    expect(split(late)).toEqual([150, 30]);
+    const from20 = month(late, 11, {}, { overtimeNight: { start: '20:00', end: '06:00' } });
+    expect([from20.overtime50Minutes, from20.overtime100Minutes, from20.nightMinutes]).toEqual([30, 150, 30]);
+    const night = month(late, 11, {}, { nightStart: '21:00', nightEnd: '05:00' });
+    expect([night.overtime50Minutes, night.overtime100Minutes, night.nightMinutes]).toEqual([90, 90, 90]);
+    // the same beyond the week: the sixth day until 21:00
+    expect(month([...week([2, 3, 4, 5, 6]), shift('2026-11-07', '17:00-21:00')], 11, {}, { overtimeNight: { start: '20:00', end: '06:00' } }).overtime100Minutes).toBe(60);
   });
   it('a night on Sunday counts once, and Monday morning is still night', () => {
     expect(split([shift('2026-11-08', '18:00-04:30', 30)])).toEqual([0, 120]);

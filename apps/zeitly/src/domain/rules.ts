@@ -534,7 +534,8 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary & { extraWee
   const weeklyThreshold = rules.overtimeThresholdWeeklyMinutes;
   const isRestDay = (d: ISODate) => isoWeekday(d) === 7 || !!holidays.get(d)?.statutory;
   const dailyOvertime = (s: Shift) => Math.max(0, s.workedMinutes - dailyLimit(s.date));
-  const premiumMinutes = (s: Shift, skip: number, take: number) => minutesAtEnd(s, skip, take, rules, tz, isRestDay, (a, b) => nightOverlapMinutes(a, b, rules.nightStart, rules.nightEnd, tz));
+  const { start: lateFrom, end: lateTo } = rules.overtimeNight ?? { start: rules.nightStart, end: rules.nightEnd };
+  const premiumMinutes = (s: Shift, skip: number, take: number) => minutesAtEnd(s, skip, take, rules, tz, isRestDay, (a, b) => nightOverlapMinutes(a, b, lateFrom, lateTo, tz));
   /** Part of the overtime beyond the weekly limit – the last hours of the week – at night, on Sundays and holidays. */
   const weeklyPremium = (w: { days: DayResult[]; overtimeMinutes: number }) => {
     let left = w.overtimeMinutes;

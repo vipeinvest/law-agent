@@ -56,3 +56,17 @@ it('is about hours people choose themselves: a planned shift only shows what is 
   expect(folder.people[0].months[0].summary.violations.filter((v) => v.code === 'FLEX_CORE')).toHaveLength(2);
   expect(findingsOf(folder.people[0]).limits).toEqual([]);
 });
+
+it('the hours of the night and of overtime with 100 % are stored, and never empty', async () => {
+  const save = async (rules: object) => (await b.call(PATCH, { method: 'PATCH', body: { rules } })).status;
+  const now = async () => {
+    const { nightStart, nightEnd, overtimeNight } = orgRules(await b.org());
+    return [nightStart, nightEnd, overtimeNight];
+  };
+  expect(await now()).toEqual(['22:00', '06:00', null]);
+  expect(await save({ nightStart: '21:00', overtimeNight: { start: '20:00', end: '06:00' } })).toBe(200);
+  expect(await now()).toEqual(['21:00', '06:00', { start: '20:00', end: '06:00' }]);
+  for (const wrong of [{ nightEnd: '21:00' }, { nightStart: '06:00' }, { overtimeNight: { start: '20:00', end: '20:00' } }, { overtimeNight: { start: '20:00' } }]) expect(await save(wrong), JSON.stringify(wrong)).toBe(400);
+  expect(await save({ nightStart: '22:00', overtimeNight: null })).toBe(200);
+  expect(await now()).toEqual(['22:00', '06:00', null]);
+});
