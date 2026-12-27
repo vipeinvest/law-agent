@@ -84,13 +84,14 @@ export default async function EmployeeDetail({ params, searchParams }: { params:
   const status = period?.status ?? 'open';
   const atTablet = tab === 'zeiten' && usesClock(user, s.org) && (!user.email || (await listTablets(db, s.org.id)).length > 0);
   const since = atTablet ? await pinSince(db, user.id) : null;
-  const missing = tab === 'zeiten' && user.active && user.role !== 'payroll' && recordsTime(user) ? missingOf(evaluated, await openRequests(db, s.org.id, year, month), clock) : [];
+  const over = !!trialOf(s.org)?.over; // only to be read
+  const missing = !over && tab === 'zeiten' && user.active && user.role !== 'payroll' && recordsTime(user) ? missingOf(evaluated, await openRequests(db, s.org.id, year, month), clock) : [];
   const last = lastMonth(user);
   const [leaving] = last && (tab === 'urlaub' || (tab === 'zeiten' && last.year === year && last.month === month)) ? await leavingOf(db, s.org, [user], today) : [];
   const care = tab === 'urlaub' ? await careLeave(db, s.org, user, today) : null;
   const nonInfo = summary.violations.filter((v) => v.severity !== 'info');
   const plan = tab === 'zeiten' ? await planForDays(db, s.org, user.id, summary.from, summary.to, summary.days.flatMap((d) => d.entries)) : {};
-  const adoptable = isLockedStatus(status) ? 0 : Object.values(plan).filter((day) => day.some((x) => x.adoptable)).length;
+  const adoptable = over || isLockedStatus(status) ? 0 : Object.values(plan).filter((day) => day.some((x) => x.adoptable)).length;
 
   return (
     <div>
@@ -159,7 +160,7 @@ export default async function EmployeeDetail({ params, searchParams }: { params:
               ZIP herunterladen
             </a>
           </Card>
-          {user.id !== s.user.id && (user.role !== 'owner' || s.user.role === 'owner') && !trialOf(s.org)?.over && !(await recordsOf(db, s.org.id, [user.id])).size && <RemovePerson id={user.id} name={user.name} />}
+          {user.id !== s.user.id && (user.role !== 'owner' || s.user.role === 'owner') && !over && !(await recordsOf(db, s.org.id, [user.id])).size && <RemovePerson id={user.id} name={user.name} />}
           <Card title="Löschsperre">
             <RetentionHold userId={user.id} name={user.name} reason={user.retention_hold ?? null} />
           </Card>
@@ -264,7 +265,7 @@ export default async function EmployeeDetail({ params, searchParams }: { params:
                 <FillDays start={searchParams.eintragen === '1'} days={missing} half={partlyCovered(summary.days, missing)} last={await lastTimes(db, s.org, user.id, missing)} projects={projects.filter((p) => p.active).map((p) => ({ id: p.id, code: p.code, name: p.name }))} recordMode={evaluated.employment.recordMode} place={await placeToday(db, s.org, user.id, undefined)} userId={user.id} />
               </div>
             )}
-            <DayList days={summary.days} projects={projects} recordMode={evaluated.employment.recordMode} timeZone={evaluated.org.time_zone} locked={isLockedStatus(status) && status !== 'submitted'} today={today} userId={user.id} compact plan={plan} ask corrections={corrections.filter((c) => c.status === 'open')} />
+            <DayList days={summary.days} projects={projects} recordMode={evaluated.employment.recordMode} timeZone={evaluated.org.time_zone} locked={over || (isLockedStatus(status) && status !== 'submitted')} today={today} userId={user.id} compact plan={plan} ask={!over} corrections={corrections.filter((c) => c.status === 'open')} />
           </PlacesProvider>
         </div>
       )}

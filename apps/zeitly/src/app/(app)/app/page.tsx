@@ -45,6 +45,7 @@ import { SwapShift } from '@/components/SwapShift';
 import { plannedStop } from '@/lib/clock';
 import { addDays } from '@/domain/time';
 import { orgPlaces, placeToday } from '@/lib/places';
+import { trialOf } from '@/lib/trial';
 import { PlacesProvider } from '@/components/places';
 
 export const dynamic = 'force-dynamic';
@@ -75,6 +76,7 @@ export default async function HomePage({ searchParams }: { searchParams: { schic
       )}
     </div>
   );
+  const closed = !!trialOf(s.org)?.over; // the banner says why; nothing is offered that would be refused
   const running = await getTimer(await getDb(), s.user.id);
   if (employment.recordsTime === false && !running) return <NoTimeRecording notices={<>{expenses}<NewNotices notices={await noticesFor(await getDb(), s.org, s.user.id, { unread: true })} timeZone={s.org.time_zone} /><NewDocuments documents={await documentsFor(await getDb(), s.org.id, s.user.id, { unopened: true })} /></>} t={t} name={s.user.name.split(' ')[0]} admin={hasRole(s.user, 'admin')} userId={s.user.id} />;
   const db = await getDb();
@@ -86,7 +88,7 @@ export default async function HomePage({ searchParams }: { searchParams: { schic
   const [vacation, timer, projects, current] = await Promise.all([vacationYear(db, s.org, s.user, year, today), getTimer(db, s.user.id), listProjects(db, s.org.id), evaluateUserMonth(db, s.org, s.user, year, month)]);
   const [py, pm] = prevMonth(year, month);
   const last = await evaluateUserMonth(db, s.org, s.user, py, pm);
-  const lastMonthOpen = !isLockedStatus(last.period?.status) && monthDue(last);
+  const lastMonthOpen = !closed && !isLockedStatus(last.period?.status) && monthDue(last);
   // a night shift belongs to the day it began, and would seem lost after clocking out this morning
   const yesterday = addDays(today, -1);
   const lastNight = [...last.summary.days, ...current.summary.days].find((d) => d.date === yesterday)?.entries.filter((e) => e.endAt && toISODate(e.endAt, tz) === today) ?? [];
@@ -106,7 +108,7 @@ export default async function HomePage({ searchParams }: { searchParams: { schic
   const balance = balanceToDate(current.summary, today);
   const todaysViolations = day?.violations.filter((v) => v.severity !== 'info') ?? [];
   const monthErrors = current.summary.violations.filter((v) => v.severity === 'error');
-  const missing = missingOf(current, await openRequests(db, s.org.id, year, month), timer);
+  const missing = closed ? [] : missingOf(current, await openRequests(db, s.org.id, year, month), timer);
   const { hour } = zonedParts(new Date(), tz);
   const greeting = hour < 11 ? t('Guten Morgen') : hour < 17 ? t('Hallo') : t('Guten Abend');
   const plan = await planForDays(db, s.org, s.user.id, addDays(today, -7), addDays(today, 7), current.summary.days.flatMap((d) => d.entries));
@@ -115,10 +117,10 @@ export default async function HomePage({ searchParams }: { searchParams: { schic
   const place = await placeToday(db, s.org, s.user.id, todayPlan.find((p) => !p.absent)?.location);
   const firstAdoptable = todayPlan.find((p) => p.adoptable); // its button takes over every shift that is over
   const nextPlanDate = Object.keys(plan).filter((d) => d > today).sort()[0];
-  const nextShifts = nextPlanDate ? await listPublishedShifts(db, s.org.id, nextPlanDate, nextPlanDate, s.user.id) : [];
+  const nextShifts = nextPlanDate && !closed ? await listPublishedShifts(db, s.org.id, nextPlanDate, nextPlanDate, s.user.id) : [];
   const [giveAway, swaps] = [await handovers(db, s.org, s.user, nextShifts), await swapsOn(db, s.org, s.user, nextShifts)];
-  const offers = await offersFor(db, s, searchParams.schicht);
-  const questions = await swapQuestions(db, s, searchParams.tausch);
+  const offers = closed ? [] : await offersFor(db, s, searchParams.schicht);
+  const questions = closed ? [] : await swapQuestions(db, s, searchParams.tausch);
   const notices = await noticesFor(db, s.org, s.user.id, { unread: true });
   const toConfirm = await monthsToConfirm(db, s);
   // what is over and not taken over yet, and the next stretch when it begins within two weeks
@@ -139,9 +141,11 @@ export default async function HomePage({ searchParams }: { searchParams: { schic
       <ShiftOffers offers={offers} />
       <SwapQuestions questions={questions} />
 
-      <PlacesProvider places={orgPlaces(s.org)}>
-        <TimerCard userId={s.user.id} timeZone={tz} initial={{ ...ts, asOf }} projects={projects.map((p) => ({ id: p.id, code: p.code, name: p.name, color: p.color }))} recordMode={employment.recordMode} todayDate={today} hints={hints} workedTodayMinutes={day?.workedMinutes ?? 0} place={place} planned={planned} />
-      </PlacesProvider>
+      {(!closed || timer) && (
+        <PlacesProvider places={orgPlaces(s.org)}>
+          <TimerCard userId={s.user.id} timeZone={tz} initial={{ ...ts, asOf }} projects={projects.map((p) => ({ id: p.id, code: p.code, name: p.name, color: p.color }))} recordMode={employment.recordMode} todayDate={today} hints={hints} workedTodayMinutes={day?.workedMinutes ?? 0} place={place} planned={planned} />
+        </PlacesProvider>
+      )}
 
       {expenses}
       <DutyCard duties={duties} t={t} />
@@ -158,7 +162,7 @@ export default async function HomePage({ searchParams }: { searchParams: { schic
                   {p.breakMinutes > 0 && ` · ${t('Pause {time}', { time: t('{n} min', { n: p.breakMinutes }) })}`}
                   {p.note && <span className="text-muted"> · {p.note}</span>}
                 </span>
-                {p.adopted ? <Badge tone="green">{t('gebucht')}</Badge> : p === firstAdoptable ? <PlanAdopt from={today} small /> : <Badge tone="gray">{p.absent ? t('abwesend') : p.adoptable ? t('vorbei') : t('offen')}</Badge>}
+                {p.adopted ? <Badge tone="green">{t('gebucht')}</Badge> : p === firstAdoptable && !closed ? <PlanAdopt from={today} small /> : <Badge tone="gray">{p.absent ? t('abwesend') : p.adoptable ? t('vorbei') : t('offen')}</Badge>}
               </div>
             ))}
             {!todayPlan.length && <p className="text-muted">{t('Heute keine Schicht geplant.')}</p>}
@@ -250,9 +254,11 @@ export default async function HomePage({ searchParams }: { searchParams: { schic
       <Card
         title={t('Heute gebucht')}
         action={
-          <Link href={`/app/woche?d=${today}#neu`} className="btn-ghost btn-sm">
-            + {t('Nachtragen')}
-          </Link>
+          !closed && (
+            <Link href={`/app/woche?d=${today}#neu`} className="btn-ghost btn-sm">
+              + {t('Nachtragen')}
+            </Link>
+          )
         }
       >
         {booked.length === 0 ? (

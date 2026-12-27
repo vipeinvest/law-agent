@@ -14,6 +14,7 @@ import { DayList } from '@/components/DayList';
 import { DutyCard } from '@/components/DutyCard';
 import { ownDuties } from '@/lib/oncall';
 import { FillDays } from '@/components/FillDays';
+import { trialOf } from '@/lib/trial';
 import { PlanAdopt } from '@/components/PlanAdopt';
 import { correctionView, listCorrections } from '@/lib/correction-store';
 import { usesRoster } from '@/lib/availability';
@@ -46,14 +47,15 @@ export default async function WeekPage({ searchParams }: { searchParams: { d?: s
   const projects = evals[0].projects;
   const lockedMonths = Array.from(months).filter((_, i) => closedFor(s, evals[i].period?.status));
   // a week can span two months: only the days of a closed month are locked
-  const openDays = days.map((d) => d.date).filter((d) => !lockedMonths.includes(d.slice(0, 7)));
+  const over = !!trialOf(s.org)?.over; // only to be read
+  const openDays = over ? [] : days.map((d) => d.date).filter((d) => !lockedMonths.includes(d.slice(0, 7)));
   const worked = days.reduce((a, d) => a + d.workedMinutes, 0);
   const target = days.reduce((a, d) => a + d.targetMinutes, 0);
   const credit = days.reduce((a, d) => a + d.creditMinutes, 0);
   const difference = days.reduce((a, d) => a + balanceOf(d), 0);
   const weekViolations = evals.flatMap((e) => e.summary.weeks).find((w) => w.isoWeek === isoWeekKey(monday))?.violations ?? [];
   const plan = await planForDays(db, s.org, s.user.id, monday, sunday, days.flatMap((d) => d.entries));
-  const ahead = sunday >= today ? await listPublishedShifts(db, s.org.id, monday, sunday, s.user.id) : [];
+  const ahead = sunday >= today && !over ? await listPublishedShifts(db, s.org.id, monday, sunday, s.user.id) : [];
   const [giveAway, swaps] = [await handovers(db, s.org, s.user, ahead), await swapsOn(db, s.org, s.user, ahead)];
   const corrections = (await listCorrections(db, s.org.id, [s.user.id], { from: monday, to: sunday, status: 'open' })).map((c) => correctionView(c, s.user.id, tz, projects, t));
   const requests = (await Promise.all(Array.from(months).map((ym) => openRequests(db, s.org.id, Number(ym.slice(0, 4)), Number(ym.slice(5, 7)))))).flat();
@@ -93,7 +95,7 @@ export default async function WeekPage({ searchParams }: { searchParams: { d?: s
           {t.msg(v.message)} <span className="text-muted">({t.msg(v.legalRef)})</span>
         </p>
       ))}
-      {lockedMonths.map((ym) => (
+      {(over ? [] : lockedMonths).map((ym) => (
         <p key={ym} className="mb-3 text-sm text-muted bg-gray-50 border border-line rounded-lg p-3">
           {openDays.length ? t('{month} ist eingereicht oder freigegeben. Änderungen an diesen Tagen kannst du beim Tag als Korrektur beantragen.', { month: monthName(ym) }) : t('{month} ist eingereicht oder freigegeben. Änderungen kannst du beim Tag als Korrektur beantragen.', { month: monthName(ym) })}
         </p>
@@ -119,7 +121,7 @@ export default async function WeekPage({ searchParams }: { searchParams: { d?: s
             <FillDays days={missing} half={partlyCovered(days, missing)} last={await lastTimes(db, s.org, s.user.id, missing)} projects={projects.filter((p) => p.active).map((p) => ({ id: p.id, code: p.code, name: p.name }))} recordMode={employment.recordMode} place={await placeToday(db, s.org, s.user.id, undefined)} />
           </div>
         )}
-        <DayList days={days} projects={projects} recordMode={employment.recordMode} timeZone={tz} lockedMonths={lockedMonths} today={today} plan={plan} handovers={giveAway} swaps={swaps} ask corrections={corrections} />
+        <DayList days={days} projects={projects} recordMode={employment.recordMode} timeZone={tz} locked={over} lockedMonths={lockedMonths} today={today} plan={plan} handovers={giveAway} swaps={swaps} ask={!over} corrections={corrections} />
       </PlacesProvider>
       {monday >= weekStart(today) && (await usesRoster(db, s.org.id)) && (
         <p className="text-sm text-muted mt-4">

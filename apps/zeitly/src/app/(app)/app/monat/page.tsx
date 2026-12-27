@@ -61,6 +61,7 @@ export default async function MonthPage({ searchParams }: { searchParams: { m?: 
   const [ny, nm] = month === 12 ? [year + 1, 1] : [year, month + 1];
   const locked = isLockedStatus(period?.status);
   const closed = closedFor(s, period?.status);
+  const over = !!trialOf(s.org)?.over; // only to be read
   const monthOver = today > summary.to;
   const signed = countersignedAt(period);
   const status = period?.status ?? 'open';
@@ -80,7 +81,7 @@ export default async function MonthPage({ searchParams }: { searchParams: { m?: 
   const adoptable = Object.values(plan).filter((day) => day.some((p) => p.adoptable)).length;
 
   const remoteThisYear = (await teleworkDays(db, s.org, [s.user.id], year, month)).get(s.user.id)?.total ?? 0;
-  const missing = locked ? [] : missingOf(evaluated, await openRequests(db, s.org.id, year, month), await getTimer(db, s.user.id));
+  const missing = locked || over ? [] : missingOf(evaluated, await openRequests(db, s.org.id, year, month), await getTimer(db, s.user.id));
   const corrections = (await listCorrections(db, s.org.id, [s.user.id], { from: summary.from, to: summary.to })).map((c) => correctionView(c, s.user.id, tz, projects, t));
   const range = { from: summary.from, to: summary.to < today ? summary.to : today };
 
@@ -193,7 +194,7 @@ export default async function MonthPage({ searchParams }: { searchParams: { m?: 
           {t('Du hast die Zeiten dieses Monats am {date} bestätigt.', { date: fmtDateTime(signed, tz) })}
         </p>
       )}
-      {needsCountersign(evaluated) && !trialOf(s.org)?.over && !corrections.some((c) => c.status === 'open') && (
+      {needsCountersign(evaluated) && !over && !corrections.some((c) => c.status === 'open') && (
         <ConfirmMonth
           year={year}
           month={month}
@@ -202,7 +203,7 @@ export default async function MonthPage({ searchParams }: { searchParams: { m?: 
         />
       )}
 
-      {(status === 'open' || status === 'reopened') && monthDue(evaluated) && (
+      {(status === 'open' || status === 'reopened') && !over && monthDue(evaluated) && (
         <SubmitMonth year={year} month={month} monthOver={monthOver} hasBlocking={summary.violations.some((v) => v.code === 'ENTRY_OPEN' || v.code === 'ENTRY_OVERLAP')} errorCount={summary.errorCount} missing={missing.length} oncall={duties.filter((d) => d.state === 'due').length} />
       )}
 
@@ -238,11 +239,11 @@ export default async function MonthPage({ searchParams }: { searchParams: { m?: 
 
       <div className="flex items-center justify-between gap-3 mt-6 mb-2">
         <h2 className="font-semibold">{t('Tage')}</h2>
-        {adoptable > 0 && !locked && !missing.length && <PlanAdopt from={range.from} to={range.to} label={t('{n} geplante Tage übernehmen', { n: adoptable })} small />}
+        {adoptable > 0 && !locked && !over && !missing.length && <PlanAdopt from={range.from} to={range.to} label={t('{n} geplante Tage übernehmen', { n: adoptable })} small />}
       </div>
-      {closed && <p className="text-sm text-muted mb-2">{t('Der Monat ist abgeschlossen. Stimmt etwas nicht, tippe beim Tag auf den Stift oder das Plus und beantrage eine Korrektur.')}</p>}
+      {closed && !over && <p className="text-sm text-muted mb-2">{t('Der Monat ist abgeschlossen. Stimmt etwas nicht, tippe beim Tag auf den Stift oder das Plus und beantrage eine Korrektur.')}</p>}
       <PlacesProvider places={orgPlaces(s.org)}>
-        <DayList days={summary.days} projects={projects} recordMode={employment.recordMode} timeZone={tz} locked={closed} today={today} compact plan={plan} ask corrections={corrections.filter((c) => c.status === 'open')} />
+        <DayList days={summary.days} projects={projects} recordMode={employment.recordMode} timeZone={tz} locked={closed || over} today={today} compact plan={plan} ask={!over} corrections={corrections.filter((c) => c.status === 'open')} />
       </PlacesProvider>
     </div>
   );
