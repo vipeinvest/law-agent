@@ -81,7 +81,7 @@ function show(value: number, as: Shown, from1904: boolean): string {
   if (as === 'length') return `${Math.floor(all / 60)}:${two(all % 60)}`;
   const time = `${two(Math.floor((all % 1440) / 60))}:${two(all % 60)}`;
   if (as === 'time') return time;
-  if (value < 1) return as === 'moment' ? time : '';
+  if (value < 1) return value ? time : ''; // a time with the format of a date
   const day = new Date(Date.UTC(1899, 11, 30) + (Math.floor(value) + (from1904 ? 1462 : 0)) * 86_400_000);
   if (!(day.getUTCFullYear() < 2200)) return String(value);
   if (as === 'weekday') return ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'][day.getUTCDay()];

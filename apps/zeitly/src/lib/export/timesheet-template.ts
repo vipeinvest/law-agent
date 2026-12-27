@@ -34,7 +34,7 @@ export async function buildTimesheetTemplate(year: number): Promise<Uint8Array> 
     [],
     [`Zeitkonto am 1. Jänner ${year}`, 0, 'Plusstunden aus dem Vorjahr, Minusstunden mit Minus davor.'],
     [`Urlaubstage ${year}`, 25, 'Samt Resturlaub aus dem Vorjahr. 25 Tage sind fünf Wochen bei fünf Arbeitstagen.'],
-    ['Davon genommen', { formula: MONTHS.map((m) => `COUNTIF('${m}'!F${FIRST}:F${FIRST + 30},"Urlaub")`).join('+') }],
+    ['Davon genommen', { formula: MONTHS.map((m) => `COUNTIFS('${m}'!F${FIRST}:F${FIRST + 30},"Urlaub",'${m}'!H${FIRST}:H${FIRST + 30},">0")`).join('+') }],
     ['Noch offen', { formula: 'B17-B18' }],
     [],
     ['So geht es'],
@@ -89,13 +89,14 @@ export async function buildTimesheetTemplate(year: number): Promise<Uint8Array> 
         { formula: `IF(${times},ROUND(24*(D${r}-C${r}+IF(D${r}<=C${r},1,0)-N(E${r})),2),"")` },
         { formula: `${INFO}!$B$${6 + wd}` },
         { formula: `IF(OR(F${r}="Urlaub",F${r}="Krank",F${r}="Feiertag"),N(G${r}),IF(OR(G${r}<>"",F${r}="Zeitausgleich"),N(G${r})-H${r},""))` },
-        { formula: `IF(COUNT(C${r}:D${r})=1,"Beginn oder Ende fehlt. ","")&IF(N(G${r})>12,"Mehr als 12 Stunden. ","")&IF(AND(N(G${r})>6,ROUND(1440*N(E${r}),0)<30),"Pause unter 30 Minuten. ","")&${rest}` },
+        { formula: `IF(COUNT(C${r}:D${r})=1,"Beginn oder Ende fehlt. ","")&IF(AND(${times},OR(24*N(E${r})>4,N(G${r})<=0)),"Pause prüfen. ","")&IF(N(G${r})>12,"Mehr als 12 Stunden. ","")&IF(AND(N(G${r})>6,ROUND(1440*N(E${r}),0)<30),"Pause unter 30 Minuten. ","")&${rest}` },
         holiday ?? null,
       ];
       row.getCell(1).numFmt = 'dd.mm.yyyy';
       for (const c of [3, 4, 5]) {
         row.getCell(c).numFmt = 'h:mm';
-        row.getCell(c).dataValidation = { type: 'decimal', operator: 'between', formulae: [0, 1], allowBlank: true, showErrorMessage: true, errorTitle: 'Uhrzeit', error: 'Bitte als Uhrzeit eintragen, zum Beispiel 7:00.' };
+        // "0,5" typed for half an hour would be twelve hours
+        row.getCell(c).dataValidation = c < 5 ? { type: 'decimal', operator: 'between', formulae: [0, 1], allowBlank: true, showErrorMessage: true, errorTitle: 'Uhrzeit', error: 'Bitte als Uhrzeit eintragen, zum Beispiel 7:00.' } : { type: 'decimal', operator: 'between', formulae: [0, 1 / 6], allowBlank: true, showErrorMessage: true, errorTitle: 'Pause', error: 'Bitte als Dauer bis 4:00 eintragen, zum Beispiel 0:30 für eine halbe Stunde.' };
       }
       row.getCell(6).dataValidation = { type: 'list', formulae: ['"Urlaub,Krank,Feiertag,Zeitausgleich"'], allowBlank: true, showErrorMessage: true, errorTitle: 'Art', error: 'Bitte aus der Liste wählen oder leer lassen.' };
       for (const c of [7, 8]) row.getCell(c).numFmt = '0.00';

@@ -1,7 +1,8 @@
 /** Reading of text from spreadsheets: lines and fields, dates, clock times and durations. Pure, also for the browser. */
 
 /** What stands between the fields. A title above the table has none, or only one of its own. */
-function separator(lines: string[]): string {
+function separator(text: string): string {
+  const lines = text.split(/\r?\n/, 10).filter((l) => l.trim());
   const first = lines[0] ?? '';
   const commas = (l: string) => l.split(',').length - 1;
   // "38,5" is a number and "Huber, Anna" a name
@@ -12,7 +13,9 @@ function separator(lines: string[]): string {
   // what the first line has comes first: a ";" further down may be part of a note
   const strong = [';', '\t'].sort((a, b) => Number(first.includes(b)) - Number(first.includes(a)));
   const late = (x: string) => !strong.some((y) => first.includes(y)) && lines.length > 2 && lines.slice(-2).every((l) => l.includes(x));
-  return strong.find((x) => most((l) => l.includes(x)) || late(x)) ?? (most(between) ? ',' : (strong.find((x) => first.includes(x)) ?? (/(?<!\d),|,(?!\d)/.test(first) ? ',' : ';')));
+  // short tables, each below its titles: a tab only comes from a spreadsheet
+  const tabs = text.includes('\t') && !lines.some((l) => l.includes(';'));
+  return strong.find((x) => most((l) => l.includes(x)) || late(x)) ?? (most(between) ? ',' : (strong.find((x) => first.includes(x)) ?? (tabs ? '\t' : /(?<!\d),|,(?!\d)/.test(first) ? ',' : ';')));
 }
 
 /** A quote opens a field when another one closes it right before the next field: not a ditto mark, not `"Wels`. Copied cells hold line breaks, but no tabs with them. */
@@ -32,7 +35,7 @@ function isQuote(text: string, at: number, sep: string): boolean {
 
 /** CSV with ; , or tab between the fields; quoted fields may hold separators, line breaks and doubled quotes. */
 export function parseCsv(text: string): string[][] {
-  const sep = separator(text.replace(/"[^"]*"/g, '').split(/\r?\n/, 10).filter((l) => l.trim()));
+  const sep = separator(text.replace(/"[^"]*"/g, ''));
   const rows: string[][] = [];
   let row: string[] = [];
   let cell = '';

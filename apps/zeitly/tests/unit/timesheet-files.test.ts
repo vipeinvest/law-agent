@@ -119,6 +119,29 @@ describe('timesheets in files', () => {
     expect(await shifts(file('Lena Berger 2026.xlsx', await xlsx({ Oktober: month, November: month })))).toEqual(['Lena Berger 2026-10-02 07:00-12:00 null', 'Lena Berger 2026-11-02 07:00-12:00 null']);
   });
 
+  it('does not count days to the month of the file before', async () => {
+    const month = async (n: number) => await xlsx({ Tabelle1: [['Tag', 'Von', 'Bis'], [n, at(7), at(12)]] });
+    const got = ['Berger Oktober 2026.xlsx', 'Berger_2026-11.xlsx', 'Berger 12.2026.xlsx', 'KleinSept2026.xlsx'];
+    expect(await shifts(...(await Promise.all(got.map(async (n, i) => file(n, await month(i + 2))))))).toEqual(['Berger 2026-10-02 07:00-12:00 null', 'Berger 2026-11-03 07:00-12:00 null', 'Berger 2026-12-04 07:00-12:00 null', 'Klein 2026-09-05 07:00-12:00 null']);
+    const { text, failed } = await textOfFiles([file(got[0], await month(2)), file('Klein.xlsx', await month(3))], TODAY);
+    expect(failed).toMatchObject([{ name: 'Klein.xlsx', why: expect.stringContaining('nur der Tag') }]);
+    expect(readTimesheet(text, TODAY).shifts).toHaveLength(1);
+    // the only one: the page asks for the month
+    expect(readTimesheet((await textOfFiles([file('Klein.xlsx', await month(3))], TODAY)).text, TODAY).needsMonth).toBe(true);
+  });
+
+  it('finds the columns below many lines without any', async () => {
+    const head = Array.from({ length: 12 }, (_, i) => [`Hinweis ${'abcdefghijkl'[i]}`]);
+    expect(await shifts(file('Lena Berger.xlsx', await xlsx({ T: [...head, H, day(46328)] })))).toEqual([expect.stringMatching(/2026-11-02 07:00-16:00 30$/)]);
+  });
+
+  it('reads Excel and CSV files together, and times that have the format of a date', async () => {
+    const csv = new TextEncoder().encode('Datum;Von;Bis\n2.11.2026;7:00;12:00').buffer as ArrayBuffer;
+    const mixed = await xlsx({ T: [H, [date(46328), { v: 8 / 24, f: 'dd.mm.yyyy' }, { v: 16 / 24, f: 'dd.mm.yyyy' }, 30]] });
+    for (const order of [['Paul Klein.csv', 'Lena Berger.xlsx'], ['Lena Berger.xlsx', 'Paul Klein.csv']])
+      expect((await shifts(...order.map((n) => file(n, n.endsWith('csv') ? csv : mixed)))).sort()).toEqual(['Lena Berger 2026-11-02 08:00-16:00 30', 'Paul Klein 2026-11-02 07:00-12:00 null']);
+  });
+
   it('says when one table holds more than times', async () => {
     const more = async (sheets: Record<string, Cell[][]>) => (await textOfFiles([file('x.xlsx', await xlsx(sheets))], TODAY)).more;
     const row = [...day(46328), 'x'];

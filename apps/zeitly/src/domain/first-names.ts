@@ -1,7 +1,7 @@
 /** Frequent first names of people working in Austria, only to tell "Huber, Anna" from "Anna, Küche" in a list. */
 const NAMES = `
 adam adem adnan adrian agnes ahmed ahmet aida albert aleksandar aleksandra alen alex alexander alexandra ali alina almir alois ali amela amina ana andrea andreas andrej andrei andrija angelika anita anna annemarie anton
-antonia armin arno astrid attila ayse ayşe barbara beate beatrix belma ben benjamin bernadette bernd bernhard bianca birgit bogdan bojan boris branka brigitte bruno burak carina carmen caroline cem chiara christa
+antonia armin arno astrid attila august ayse ayşe barbara beate beatrix belma ben benjamin bernadette bernd bernhard bianca birgit bogdan bojan boris branka brigitte bruno burak carina carmen caroline cem chiara christa
 christian christiane christina christine christoph christopher clara claudia clemens cornelia cristian cristina dagmar damir dalibor daniel daniela danijel danijela dario darko david davor dejan denis denise dennis diana
 dieter dietmar dino dominik dominic doris dragan dragana dragica dusan edin edith eduard elena elfriede elias elif elisabeth elke ella ema emil emilia emina emine emir emma emre enes ercan erich erika ernst erwin esra eva
 evelyn fabian fatih fatma felix ferdinand ferenc florian francesca franz franziska friedrich fritz gabor gábor gabriel gabriela gabriele georg gerald gerda gerhard gerlinde gernot gertrude gheorghe goran gordana gottfried

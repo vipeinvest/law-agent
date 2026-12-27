@@ -107,7 +107,7 @@ export default function TemplatePage() {
               </a>
               .
             </p>
-            <p>Unten auf jedem Blatt ist Platz für zwei Unterschriften.</p>
+            <p>Unten auf jedem Monatsblatt ist Platz für zwei Unterschriften.</p>
           </div>
           <div>
             <h2>Du hast schon eine Liste?</h2>

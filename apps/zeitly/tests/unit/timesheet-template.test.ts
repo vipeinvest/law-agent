@@ -47,7 +47,8 @@ class Sheets {
       ROUND: (v: number, n: number) => Math.round(v * 10 ** n) / 10 ** n,
       COUNT: (...a: unknown[]) => all(a).filter((v) => typeof v === 'number').length,
       SUM: (...a: unknown[]) => all(a).reduce<number>((n, v) => n + (typeof v === 'number' ? v : 0), 0),
-      COUNTIF: (a: Value[], v: Value) => a.filter((x) => x === v).length,
+      // the second condition is always ">0"
+      COUNTIFS: (a: Value[], v: Value, b: Value[]) => a.filter((x, i) => x === v && Number(b[i]) > 0).length,
     };
     return new Function(...Object.keys(env), `return (${js})`)(...Object.values(env)) as Value;
   }
@@ -96,6 +97,9 @@ it('calculates hours, time account and vacation, and says what does not fit', ()
   sheets.set('Jänner', 'F15', 'Urlaub');
   sheets.set('Jänner', 'F16', 'Zeitausgleich');
   day('Jänner', 31, '22:00', '6:00', '0:30');
+  // vacation filled down over a weekend, and half an hour typed as 0,5
+  for (const r of [13, 14]) sheets.set('Jänner', `F${r}`, 'Urlaub');
+  day('Jänner', 20, '7:00', '16:00', '12:00');
   day('Februar', 1, '14:00', '20:00');
   day('Februar', 2, '7:00', '');
   day('Februar', 3, '7:00', '13:00');
@@ -107,6 +111,10 @@ it('calculates hours, time account and vacation, and says what does not fit', ()
   expect(result('Jänner', 11)).toEqual(['', 0, '']);
   expect(result('Jänner', 12)).toEqual(['', -8, '']);
   expect(result('Jänner', 13)).toEqual(['', '', '']);
+  expect(result('Jänner', 20)).toEqual([-3, -11, 'Pause prüfen.']);
+  sheets.set('Jänner', 'E24', 0.5 / 24);
+  expect(result('Jänner', 20)).toEqual([8.5, 0.5, '']);
+  for (const c of ['C24', 'D24', 'E24']) sheets.set('Jänner', c, '');
   expect(result('Jänner', 31)).toEqual([7.5, 7.5, '']);
   // eight hours after the night shift of the month before
   expect(result('Februar', 1)).toEqual([6, -2, 'Weniger als 11 Stunden Ruhe.']);
