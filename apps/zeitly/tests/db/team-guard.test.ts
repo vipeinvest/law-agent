@@ -51,6 +51,7 @@ const ROUTES: Record<string, 'person' | 'week' | 'export' | 'admin' | 'payroll' 
   'admin/sick-claims': 'payroll', // tests/db/sick-subsidy.test.ts
   'admin/youth': 'admin', // tests/db/youth-register.test.ts
   'admin/retention': 'admin',
+  'admin/close': 'admin', // tests/db/closing.test.ts
   'admin/retention/hold': 'admin',
   'admin/review': 'person',
   'admin/shifts': 'week',

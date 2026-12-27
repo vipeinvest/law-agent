@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { Card, PageHeader } from '@/components/ui';
 import { SettingsForm } from './SettingsForm';
 import { AllDataPanel } from './AllDataPanel';
+import { ClosePanel } from './ClosePanel';
 import { RetentionPanel } from './RetentionPanel';
 import { ApiKeysPanel } from './ApiKeysPanel';
 import { DEFAULT_PAYROLL_CODES, payrollCodes } from '@/lib/export/wages';
@@ -28,7 +29,8 @@ import { remindsByItself } from '@/lib/reminders';
 import { remindsOfVacation } from '@/lib/vacation-auto';
 import { getDb } from '@/db/client';
 import { fmtDate } from '@/lib/format';
-import { orderOf } from '@/lib/orders';
+import { CLOSE_DAYS } from '@/lib/closing';
+import { dayOf, orderOf } from '@/lib/orders';
 import { trialOf } from '@/lib/trial';
 import { accessDays } from '@/lib/access';
 import { orgPlaces } from '@/lib/places';
@@ -37,23 +39,25 @@ import { ReadAfterTrial } from '@/components/after-trial';
 export const dynamic = 'force-dynamic';
 
 /** What stands on this page, by the reason somebody comes for. */
-const sections = (contract: boolean, trial: boolean): Array<[string, Array<[string, string]>]> => [
+const sections = (contract: boolean, trial: boolean, owner: boolean): Array<[string, Array<[string, string]>]> => [
   ['Firma', [['betrieb', 'Name und Adresse'], ['aussehen', 'Farben und Logo'], ...(contract ? [['vertrag', trial ? 'Testphase' : 'Vertrag'] as [string, string]] : [])]],
   ['Arbeitszeit', [['regeln', 'Regeln und Grenzen'], ['ueberstunden', 'Überstunden'], ['feiertage', 'Feiertage'], ['erinnerung', 'Erinnerungen']]],
   ['Team', [['dienstplan', 'Dienstplan in der App'], ['abgeben', 'Schicht abgeben'], ['arbeitsorte', 'Arbeitsorte'], ['stempeluhr', 'Stempeluhr'], ['zugang', 'Nach dem Austritt']]],
   ['Unterwegs', [['fahrten', 'Kilometergeld'], ['dienstreisen', 'Taggeld'], ['auslagen', 'Auslagen']]],
-  ['Lohn und Daten', [['lohnarten', 'Lohnarten'], ['api', 'Schnittstelle'], ['alle-daten', 'Alles herunterladen'], ['loeschlauf', 'Löschlauf']]],
+  ['Lohn und Daten', [['lohnarten', 'Lohnarten'], ['api', 'Schnittstelle'], ['alle-daten', 'Alles herunterladen'], ['loeschlauf', 'Löschlauf'], ...(owner ? [['firma-loeschen', 'Firma löschen'] as [string, string]] : [])]],
 ];
 
 export default async function SettingsPage() {
   const s = await requireSession('admin');
   const { rules, theme } = sessionContext(s);
-  const [trial, order] = [trialOf(s.org), await orderOf(await getDb(), s.org.id)];
+  const db = await getDb();
+  const [trial, order, owner] = [trialOf(s.org), await orderOf(db, s.org.id), s.user.role === 'owner'];
+  const held = owner ? (await db.query<{ name: string }>(`select name from zt_users where org_id = $1 and retention_hold is not null order by name`, [s.org.id])).rows.map((x) => x.name) : [];
   return (
     <div>
       <PageHeader title="Einstellungen" />
       <nav aria-label="Bereiche" className="card p-4 sm:p-5 mb-6 grid sm:grid-cols-2 lg:grid-cols-5 gap-x-4 gap-y-3 text-sm" data-testid="settings-index">
-        {sections(!!(trial || order), !!trial).map(([group, links]) => (
+        {sections(!!(trial || order), !!trial, owner).map(([group, links]) => (
           <div key={group}>
             <div className="font-semibold">{group}</div>
             <ul className="flex flex-wrap gap-x-4 sm:block">
@@ -174,11 +178,16 @@ export default async function SettingsPage() {
         </div>
       )}
       <div className="mt-6">
-        <AllDataPanel isOwner={s.user.role === 'owner'} />
+        <AllDataPanel isOwner={owner} />
       </div>
       <div className="mt-6">
-        <RetentionPanel isOwner={s.user.role === 'owner'} />
+        <RetentionPanel isOwner={owner} />
       </div>
+      {owner && (
+        <div className="mt-6">
+          <ClosePanel name={s.org.name} day={s.org.closes_at && dayOf(s.org.closes_at, s.org)} byOperator={s.org.closing_by === 'operator'} contact={!trial || s.org.closing_by === 'operator' ? env.operatorEmail : null} days={CLOSE_DAYS} held={held} />
+        </div>
+      )}
     </div>
   );
 }

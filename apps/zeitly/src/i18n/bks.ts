@@ -615,6 +615,8 @@ const dict: Dict = {
   'Neue PIN': 'Novi PIN',
   'PIN vergeben': 'Napravi PIN',
   'Die Testphase ist seit {day} zu Ende. Ansehen und Exportieren geht weiter, neue Einträge sind gesperrt.': 'Probni period je završen {day}. Pregled i izvoz rade dalje, novi unosi su blokirani.',
+  '{firm} wird am {day} mit allen Daten aus Fairhours gelöscht.': '{firm} će {day} sa svim podacima biti izbrisan iz Fairhoursa.',
+  'Lade vorher herunter, was du brauchst.': 'Prije toga preuzmi ono što ti treba.',
   'Zum Weiterarbeiten schreib an {contact}.': 'Za nastavak rada piši na {contact}.',
   'Bitte wende dich an deine Firmenleitung.': 'Obrati se upravi svoje firme.',
   'Die Testphase endet am {day}.': 'Probni period završava {day}.',

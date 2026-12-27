@@ -55,8 +55,9 @@ export async function ownersOf(db: DbClient, orgId: string): Promise<UserRow[]> 
   return (await db.query<UserRow>(`select * from zt_users where org_id = $1 and role = 'owner' and active and deleted_at is null order by created_at, id`, [orgId])).rows;
 }
 
-const dayOf = (at: string, org: Pick<OrgRow, 'time_zone'>) => fmtDate(toISODate(at, org.time_zone));
-const mail = (title: string, text: string, replyTo: string = env.operatorEmail) => ({ text, html: layout(title, `<p>${escapeHtml(text).replace(/\n/g, '<br>')}</p>`, undefined, undefined, replyTo), replyTo });
+export const dayOf = (at: string, org: Pick<OrgRow, 'time_zone'>) => fmtDate(toISODate(at, org.time_zone));
+/** The two forms of a plain mail from the operator, answered to the operator. */
+export const operatorMail = (title: string, text: string, replyTo: string = env.operatorEmail) => ({ text, html: layout(title, `<p>${escapeHtml(text).replace(/\n/g, '<br>')}</p>`, undefined, undefined, replyTo), replyTo });
 /** For the log. */
 const details = ({ company, address, uid, billingEmail, price, terms }: Order) => ({ company, address, uid, billingEmail, price, termsVersion: terms });
 /** Everything the operator needs to confirm it. */
@@ -70,6 +71,7 @@ export async function placeOrder(db: Db, s: Session, actor: AuditActor, b: Order
   if (wait) throw tooMany('Zu viele Änderungen an der Bestellung.', wait);
   const { org, order, first, version } = await db.tx(async (c) => {
     const { rows: orgs } = await c.query<OrgRow>(`select * from zt_orgs where id = $1 for update`, [s.org.id]);
+    if (orgs[0].closes_at) throw new ApiError(409, 'Für deine Firma ist die Löschung vorgemerkt. Nimm sie zuerst in den Einstellungen zurück.');
     if (!trialOf(orgs[0])) throw new ApiError(409, 'Deine Firma ist schon umgestellt. Eine Bestellung ist nicht mehr nötig.');
     const earlier = await orderOf(c, s.org.id);
     const first = !earlier;
@@ -100,7 +102,7 @@ export async function placeOrder(db: Db, s: Session, actor: AuditActor, b: Order
     : `Bis dahin arbeitet ihr einfach weiter, auf jeden Fall bis ${dayOf(org.trial_ends_at!, org)}.`;
   const text = `Hallo ${s.user.name},\n\n${first ? 'danke für deine Bestellung' : 'deine geänderten Angaben sind da'}. Wir prüfen sie und bestätigen sie dir per E-Mail. ${until}\n\nFirma: ${order.company}\nAnschrift: ${order.address}\nUID-Nummer: ${order.uid ?? 'keine angegeben'}\nRechnung an: ${order.billingEmail}\nPreis: ${order.price}\n\nStimmt etwas nicht? Ändern kannst du es hier:\n${env.appUrl}/admin/bestellen`;
   // to the mailbox that was confirmed at the login, not to one entered since
-  await sendMail({ to: s.confirmedEmail ?? s.user.email, subject: 'Fairhours: deine Bestellung', ...mail('Deine Bestellung', text), template: 'order_received', orgId: org.id });
+  await sendMail({ to: s.confirmedEmail ?? s.user.email, subject: 'Fairhours: deine Bestellung', ...operatorMail('Deine Bestellung', text), template: 'order_received', orgId: org.id });
   return { order, trialEndsAt: org.trial_ends_at!, told: ok };
 }
 
@@ -115,7 +117,7 @@ export async function tellConfirmed(db: DbClient, org: OrgRow): Promise<boolean>
   let told = false;
   for (const owner of await ownersOf(db, org.id)) {
     const text = `Hallo ${owner.name},\n\ndeine Bestellung ist bestätigt. Für ${org.name} gibt es ab jetzt kein Enddatum mehr, alle Zeiten und Einstellungen aus der Testphase bleiben.\n\nPreis: ${order.price}\nRechnung an: ${order.billingEmail}\n\nFragen? Antworte einfach auf diese E-Mail.`;
-    if ((await sendMail({ to: owner.email, subject: 'Fairhours: Bestellung bestätigt', ...mail('Bestellung bestätigt', text), template: 'order_confirmed', orgId: org.id })).ok) told = true;
+    if ((await sendMail({ to: owner.email, subject: 'Fairhours: Bestellung bestätigt', ...operatorMail('Bestellung bestätigt', text), template: 'order_confirmed', orgId: org.id })).ok) told = true;
   }
   return told;
 }
@@ -129,7 +131,7 @@ const SOON = 7;
 export async function tellOfTrialEnd(db: DbClient): Promise<{ sent: number; failed: number }> {
   const result = { sent: 0, failed: 0 };
   await tellUntold(db, result);
-  const { rows: orgs } = await db.query<OrgRow>(`select * from zt_orgs where deleted_at is null and trial_ends_at between now() - ($1 || ' days')::interval and now() + ($1 || ' days')::interval order by trial_ends_at, id`, [String(SOON)]);
+  const { rows: orgs } = await db.query<OrgRow>(`select * from zt_orgs where deleted_at is null and closes_at is null and trial_ends_at between now() - ($1 || ' days')::interval and now() + ($1 || ' days')::interval order by trial_ends_at, id`, [String(SOON)]);
   for (const org of orgs) {
     const over = trialOf(org)!.over;
     const told = over ? 'trial_over_told' : 'trial_soon_told';
@@ -154,7 +156,7 @@ export async function tellOfTrialEnd(db: DbClient): Promise<{ sent: number; fail
 
 async function tellOperator(org: OrgRow, order: Order, what: string, replyTo?: string | null): Promise<boolean> {
   const title = oneLine(`${what}: ${org.name}`);
-  return (await sendMail({ to: env.operatorEmail, subject: title, ...mail(title, forOperator(org, order), replyTo ?? undefined), template: 'order_notice', orgId: null })).ok;
+  return (await sendMail({ to: env.operatorEmail, subject: title, ...operatorMail(title, forOperator(org, order), replyTo ?? undefined), template: 'order_notice', orgId: null })).ok;
 }
 
 /** Orders whose mail did not go out; not those being placed right now. */
@@ -173,7 +175,7 @@ async function remindAboutOrder(db: DbClient, org: OrgRow, order: Order, over: b
   if (!ok || !over) return ok;
   for (const owner of await ownersOf(db, org.id)) {
     const text = `Hallo ${owner.name},\n\ndeine Bestellung für ${org.name} vom ${dayOf(order.orderedAt, org)} ist noch nicht bestätigt, und die Testphase ist am ${dayOf(org.trial_ends_at!, org)} zu Ende gegangen. Neue Einträge sind deshalb gerade gesperrt, Ansehen und Exportieren geht weiter.\n\nWir haben eine Erinnerung bekommen. Soll es schneller gehen, antworte einfach auf diese E-Mail.`;
-    await sendMail({ to: owner.email, subject: 'Fairhours: deine Bestellung wartet noch auf uns', ...mail('Deine Bestellung wartet noch auf uns', text), template: 'trial_end', orgId: org.id });
+    await sendMail({ to: owner.email, subject: 'Fairhours: deine Bestellung wartet noch auf uns', ...operatorMail('Deine Bestellung wartet noch auf uns', text), template: 'trial_end', orgId: org.id });
   }
   return true;
 }
@@ -187,10 +189,10 @@ async function tellOwners(db: DbClient, org: OrgRow, over: boolean): Promise<boo
   let sent = false;
   for (const owner of await ownersOf(db, org.id)) {
     const text = over
-      ? `Hallo ${owner.name},\n\ndie Testphase von ${org.name} ist am ${day} zu Ende gegangen.${so}\n\nAnsehen und Exportieren geht weiter, neue Einträge sind gesperrt. Verrechnet wird nichts.\n\n${how}\n\nDas ist die letzte Nachricht zu diesem Test.`
+      ? `Hallo ${owner.name},\n\ndie Testphase von ${org.name} ist am ${day} zu Ende gegangen.${so}\n\nAnsehen und Exportieren geht weiter, neue Einträge sind gesperrt. Verrechnet wird nichts.\n\n${how}\n\n${env.trialCloseDays ? 'Bevor wir etwas löschen, bekommst du mindestens 30 Tage vorher eine E-Mail.' : 'Das ist die letzte Nachricht zu diesem Test.'}`
       : `Hallo ${owner.name},\n\ndie Testphase von ${org.name} endet am ${day}.${so}\n\nDanach könnt ihr weiter ansehen und exportieren, aber nichts Neues eintragen. Ohne Bestellung wird nichts verrechnet.\n\n${how}`;
     const title = over ? 'Dein Test ist zu Ende' : `Dein Test endet am ${day}`;
-    if ((await sendMail({ to: owner.email, subject: `Fairhours: ${title}`, ...mail(title, text), template: 'trial_end', orgId: org.id })).ok) sent = true;
+    if ((await sendMail({ to: owner.email, subject: `Fairhours: ${title}`, ...operatorMail(title, text), template: 'trial_end', orgId: org.id })).ok) sent = true;
   }
   return sent;
 }

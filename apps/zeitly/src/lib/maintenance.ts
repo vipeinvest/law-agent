@@ -1,6 +1,7 @@
 import 'server-only';
 import type { Db, DbClient } from '@/db/client';
 import { dropAdviserLinks } from './adviser';
+import { deleteClosed } from './closing';
 import { endAccess } from './access';
 import { scrubKnown } from './anonymise';
 import { fileSafe } from './export/common';
@@ -25,6 +26,7 @@ export const RETENTION = {
   shiftOffersDays: 90, // Anfragen, ob jemand einspringt, und Wünsche, eine Schicht abzugeben
   noticesDays: 3 * 365, // Mitteilungen und wer sie gelesen hat; Hinweise auf alten Urlaub so lange wie die Aufzeichnungen des Jahres
   clientActionsDays: 90, // Kennungen übertragener Offline-Stempelungen
+  closedOrgsYears: 3, // Nachweis über gelöschte Firmen: Name und Tag
   openOrdersDays: 180, // nicht bestätigte Bestellungen nach dem Ende der Testphase
   recordsYears: 7, // § 132 BAO
 };
@@ -39,6 +41,7 @@ export interface HousekeepingResult {
   anonymisedCleaned: number;
   autoAdopted: number;
   accessEnded: number;
+  companiesDeleted: number;
   at: string;
 }
 
@@ -66,6 +69,13 @@ export async function runHousekeeping(db: Db): Promise<HousekeepingResult> {
   await db.query(`delete from zt_deputies where date_to < current_date - $1::int`, [RETENTION.deputiesDays]);
   await db.query(`delete from zt_notices where vacation_year is null and created_at < now() - ($1 || ' days')::interval`, [String(RETENTION.noticesDays)]);
   await db.query(`delete from zt_orders o using zt_orgs g where g.id = o.org_id and o.confirmed_at is null and g.trial_ends_at < now() - ($1 || ' days')::interval`, [String(RETENTION.openOrdersDays)]);
+  await db.query(`delete from zt_closed_orgs where deleted_at < now() - ($1 || ' years')::interval`, [String(RETENTION.closedOrgsYears)]);
+  let companiesDeleted = 0;
+  try {
+    companiesDeleted = await deleteClosed(db);
+  } catch (e) {
+    console.error('[housekeeping] deleting closed companies failed', e instanceof Error ? e.message : e);
+  }
   await dropAdviserLinks(db);
   await dropOldYouthRecords(db);
   let autoAdopted = 0;
@@ -86,7 +96,7 @@ export async function runHousekeeping(db: Db): Promise<HousekeepingResult> {
   } catch (e) {
     console.warn('[housekeeping] ending shift swaps failed', e instanceof Error ? e.message : e);
   }
-  return { loginCodes, signups, sessions, mailLog, importJobs, files, anonymisedCleaned, autoAdopted, accessEnded, at: new Date().toISOString() };
+  return { loginCodes, signups, sessions, mailLog, importJobs, files, anonymisedCleaned, autoAdopted, accessEnded, companiesDeleted, at: new Date().toISOString() };
 }
 
 export interface RetentionPreview {

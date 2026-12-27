@@ -9,7 +9,7 @@ const PAGE_DECIDES = [
   ...['Access', 'Expenses', 'Handover', 'HolidayPay', 'Journeys', 'Overtime', 'Places', 'Remind', 'TeamRoster', 'Trips'].map((x) => `einstellungen/${x}Form`),
 ].map((x) => `app/(app)/admin/${x}.tsx`).concat(['monat/ConfirmMonth', 'monat/SubmitMonth', 'TimerCard'].map((x) => `app/(app)/app/${x}.tsx`), ['BookDuties', 'CorrectionList', 'EntryForm', 'FillDays', 'PlanAdopt'].map((x) => `components/${x}.tsx`));
 /** Its route goes on after the trial. */
-const STAYS = ['bestellen/OrderForm', 'einstellungen/RetentionPanel', 'export/ExportPanel', 'export/importdatei/FormatEditor', 'mitarbeiter/[id]/RetentionHold'].map((x) => `app/(app)/admin/${x}.tsx`).concat(['profil/CalendarLink', 'profil/LanguageChoice', 'profil/OwnPhone'].map((x) => `app/(app)/app/${x}.tsx`), ['FirmList', 'InviteClients'].map((x) => `app/(app)/firmen/${x}.tsx`), ['components/Notices.tsx']);
+const STAYS = ['bestellen/OrderForm', 'einstellungen/ClosePanel', 'einstellungen/RetentionPanel', 'export/ExportPanel', 'export/importdatei/FormatEditor', 'mitarbeiter/[id]/RetentionHold'].map((x) => `app/(app)/admin/${x}.tsx`).concat(['profil/CalendarLink', 'profil/LanguageChoice', 'profil/OwnPhone'].map((x) => `app/(app)/app/${x}.tsx`), ['FirmList', 'InviteClients'].map((x) => `app/(app)/firmen/${x}.tsx`), ['components/Notices.tsx']);
 
 it('everything that sends a change knows what is refused after the trial', () => {
   const files = ['app/(app)', 'components'].flatMap((dir) => readdirSync(`src/${dir}`, { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.tsx')).map((f) => `${dir}/${f}`));

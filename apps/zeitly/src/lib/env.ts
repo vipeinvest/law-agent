@@ -26,6 +26,8 @@ export const env = {
   signupTermsVersion: process.env.SIGNUP_TERMS_VERSION || '',
   /** What it costs after the trial, as one sentence; empty: nothing is said about it. */
   priceText: process.env.PRICE_TEXT?.trim() || '',
+  /** So many days after its end a trial without an order is announced for deletion; 0: never by itself. */
+  trialCloseDays: Math.max(0, Math.floor(Number(process.env.TRIAL_CLOSE_DAYS)) || 0),
   sessionDays: Number(process.env.SESSION_DAYS || 30),
   trustedProxies: trustedProxyCount(process.env.TRUSTED_PROXY_COUNT),
   codeTtlMinutes: Number(process.env.LOGIN_CODE_TTL_MINUTES || 10),

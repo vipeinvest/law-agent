@@ -41,10 +41,12 @@ async function trialRules(db: DbClient, input: Mail): Promise<{ input: Mail; ref
   if (!input.orgId || input.template === 'login_code') return { input };
   const { rows } = await db.query<{ member: boolean }>(`select exists (select 1 from zt_users u where u.org_id = o.id and u.email = lower($2) and u.deleted_at is null) as member from zt_orgs o where o.id = $1 and o.trial_ends_at is not null`, [input.orgId, input.to]);
   if (!rows[0]) return { input };
+  const cleaned = { ...input, subject: withoutLinks(input.subject), text: withoutLinks(input.text), html: withoutLinks(input.html) };
+  if (input.template === 'closing') return { input: cleaned }; // only to owners who have been there, a few times a day: lib/closing.ts
   const day = 24 * 60;
   if (!rows[0].member && (await countEvent(db, `mails:outside:${input.orgId}`, { max: TRIAL.outsideMailsPerDay, windowMinutes: day }))) return { input, refused: `In der Testphase gehen höchstens ${TRIAL.outsideMailsPerDay} E-Mails pro Tag an Adressen außerhalb der Firma.` };
   if (await countEvent(db, `mails:org:${input.orgId}`, { max: TRIAL.mailsPerDay, windowMinutes: day })) return { input, refused: `In der Testphase gehen höchstens ${TRIAL.mailsPerDay} E-Mails pro Tag hinaus.` };
-  return { input: { ...input, subject: withoutLinks(input.subject), text: withoutLinks(input.text), html: withoutLinks(input.html) } };
+  return { input: cleaned };
 }
 
 /** With http or www, with a path, or with a common ending: mail programs turn all of these into links. */

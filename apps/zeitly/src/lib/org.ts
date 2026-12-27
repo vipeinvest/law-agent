@@ -30,6 +30,9 @@ export interface OrgRow {
   address: string | null;
   uid_number: string | null;
   contact_email: string | null;
+  /** Announced to be deleted from this moment on, see lib/closing.ts. */
+  closes_at: string | null;
+  closing_by: string | null;
   payroll_email: string | null;
   settings: Partial<OrgRules> & Record<string, unknown>;
   theme: Partial<OrgTheme>;

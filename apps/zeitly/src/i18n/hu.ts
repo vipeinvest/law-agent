@@ -615,6 +615,8 @@ const dict: Dict = {
   'Neue PIN': 'Új PIN',
   'PIN vergeben': 'PIN kérése',
   'Die Testphase ist seit {day} zu Ende. Ansehen und Exportieren geht weiter, neue Einträge sind gesperrt.': 'A próbaidő véget ért ({day}). A megtekintés és az export tovább működik, új bejegyzés nem lehetséges.',
+  '{firm} wird am {day} mit allen Daten aus Fairhours gelöscht.': '{firm} minden adatával együtt törlődik a Fairhoursból ekkor: {day}.',
+  'Lade vorher herunter, was du brauchst.': 'Addig töltsd le, amire szükséged van.',
   'Zum Weiterarbeiten schreib an {contact}.': 'A folytatáshoz írj ide: {contact}.',
   'Bitte wende dich an deine Firmenleitung.': 'Fordulj a cég vezetéséhez.',
   'Die Testphase endet am {day}.': 'A próbaidő utolsó napja: {day}.',

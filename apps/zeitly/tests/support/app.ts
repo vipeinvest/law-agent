@@ -9,6 +9,8 @@ import { testDb } from '../helpers/pg';
 
 export const request = { headers: new Headers(), cookies: new Map<string, string>() };
 export const mails: MailInput[] = [];
+/** What the mail provider answers. */
+export const provider = { ok: true };
 
 vi.mock('next/headers', () => ({
   headers: () => request.headers,
@@ -21,6 +23,7 @@ vi.mock('next/headers', () => ({
 vi.mock('@/lib/mail', async (original) => ({
   ...(await original<typeof import('@/lib/mail')>()),
   sendMail: async (m: MailInput) => {
+    if (!provider.ok) return { ok: false, error: 'test' };
     mails.unshift(m);
     return { ok: true, id: 'test' };
   },

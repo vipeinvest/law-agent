@@ -615,6 +615,8 @@ const dict: Dict = {
   'Neue PIN': 'New PIN',
   'PIN vergeben': 'Set PIN',
   'Die Testphase ist seit {day} zu Ende. Ansehen und Exportieren geht weiter, neue Einträge sind gesperrt.': 'The trial ended on {day}. Viewing and exporting still work, new entries are blocked.',
+  '{firm} wird am {day} mit allen Daten aus Fairhours gelöscht.': '{firm} and all its data will be deleted from Fairhours on {day}.',
+  'Lade vorher herunter, was du brauchst.': 'Download what you need before then.',
   'Zum Weiterarbeiten schreib an {contact}.': 'To continue, write to {contact}.',
   'Bitte wende dich an deine Firmenleitung.': "Please contact your company's management.",
   'Die Testphase endet am {day}.': 'The trial ends on {day}.',

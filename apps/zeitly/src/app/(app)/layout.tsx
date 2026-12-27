@@ -16,6 +16,7 @@ import { BottomNav, SideNav, TopBar } from '@/components/nav';
 import { AccountGuard } from '@/components/AccountGuard';
 import { adminNav, employeeNav, type EdgeLink } from '@/components/nav-items';
 import { PwaRegister } from '@/components/pwa';
+import { ClosingBanner } from '@/components/ClosingBanner';
 import { TrialBanner } from '@/components/TrialBanner';
 import { QueuePanel } from '@/components/QueuePanel';
 
@@ -48,6 +49,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
           <main className="flex-1 w-full max-w-5xl mx-auto p-4 sm:p-6 pb-24 lg:pb-8">
             <AccountGuard account={s.user.id} firm={s.org.name} />
             <QueuePanel userId={s.user.id} timeZone={s.org.time_zone} />
+            <ClosingBanner org={s.org} user={s.user} t={t} />
             <TrialBanner org={s.org} user={s.user} t={t} />
             <AfterTrial over={!!trialOf(s.org)?.over}>{children}</AfterTrial>
           </main>

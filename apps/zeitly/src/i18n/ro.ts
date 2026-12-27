@@ -615,6 +615,8 @@ const dict: Dict = {
   'Neue PIN': 'PIN nou',
   'PIN vergeben': 'Obține PIN',
   'Die Testphase ist seit {day} zu Ende. Ansehen und Exportieren geht weiter, neue Einträge sind gesperrt.': 'Perioada de probă s-a încheiat pe {day}. Vizualizarea și exportul merg în continuare, înregistrările noi sunt blocate.',
+  '{firm} wird am {day} mit allen Daten aus Fairhours gelöscht.': '{firm} va fi ștearsă din Fairhours cu toate datele pe {day}.',
+  'Lade vorher herunter, was du brauchst.': 'Descarcă înainte ce îți trebuie.',
   'Zum Weiterarbeiten schreib an {contact}.': 'Pentru a continua, scrie la {contact}.',
   'Bitte wende dich an deine Firmenleitung.': 'Adresează-te conducerii firmei tale.',
   'Die Testphase endet am {day}.': 'Perioada de probă se încheie pe {day}.',

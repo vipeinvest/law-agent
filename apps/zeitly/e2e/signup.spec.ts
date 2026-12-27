@@ -186,4 +186,21 @@ test('a client registers through the link of the payroll office and is in its li
   await firm.getByRole('button', { name: 'Malerei Pichler öffnen' }).click();
   await office.waitForURL(/admin/);
   await expect(office.getByRole('banner').getByText('Malerei Pichler')).toBeVisible();
+
+  // the owner stops trying it out, and thinks better of it
+  await page.goto('/admin/einstellungen#firma-loeschen');
+  await page.waitForLoadState('networkidle');
+  const closing = page.locator('#firma-loeschen');
+  await closing.getByRole('button', { name: 'Firma löschen …' }).click();
+  await expect(closing.getByRole('button', { name: 'In 30 Tagen löschen' })).toBeDisabled();
+  await closing.getByLabel('Zur Bestätigung den Namen eingeben: Malerei Pichler').fill('malerei pichler');
+  await shot(page, 'firma-loeschen');
+  await closing.getByRole('button', { name: 'In 30 Tagen löschen' }).click();
+  await expect(page.getByTestId('closing-banner')).toContainText(/Malerei Pichler wird am \d+\.\d+\.\d+ mit allen Daten aus Fairhours gelöscht/);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+  await shot(page, 'firma-vorgemerkt');
+  await office.reload();
+  await expect(office.getByTestId('closing-banner')).toContainText('Lade vorher herunter, was du brauchst.'); // everybody sees it
+  await closing.getByRole('button', { name: 'Löschung zurücknehmen' }).click();
+  await expect(page.getByTestId('closing-banner')).toHaveCount(0);
 });

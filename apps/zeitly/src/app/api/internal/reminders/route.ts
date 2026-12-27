@@ -1,6 +1,7 @@
 import { getDb } from '@/db/client';
 import { handler, json } from '@/lib/api';
 import { assertOperator } from '@/lib/cron-auth';
+import { tellOfClosing } from '@/lib/closing';
 import { tellOfBackup } from '@/lib/backup-check';
 import { mailExpiring } from '@/lib/qualification-mails';
 import { tellQuestions } from '@/lib/payroll-questions';
@@ -21,8 +22,9 @@ export const POST = handler(async (req) => {
   const questions = await tellQuestions(db);
   const backup = await tellOfBackup(db);
   const trials = await tellOfTrialEnd(db);
+  const closing = await tellOfClosing(db);
   const vacation = await remindOldVacation(db);
-  const result = { ...(await remindAll(db)), qualifications, payroll, questions, backup, trials, vacation };
+  const result = { ...(await remindAll(db)), qualifications, payroll, questions, backup, trials, closing, vacation };
   console.info('[reminders]', JSON.stringify(result));
   return json(result);
 });

@@ -30,7 +30,7 @@ EOF
 secret --decrypt "$PART" | gunzip | awk '/^-- PostgreSQL database dump complete/ { end = 1 } /^COPY public\.zt_(orgs|users|time_entries|periods) / { n++ } END { exit !(end && n == 4) }'
 mv "$PART" "$OUT"
 echo "$(date -Iseconds) backup ok $OUT ($(stat -c %s "$OUT") bytes)"
-find "$DIR" -name 'zeitly-*.sql.gz.gpg*' -mtime +30 -delete
+find "$DIR" -name 'zeitly-*.sql.gz.gpg*' -mtime +28 -delete # gone 30 days after a deletion at the latest
 if [ -n "${BACKUP_RCLONE_REMOTE:-}" ]; then
   rclone copy "$OUT" "$BACKUP_RCLONE_REMOTE" # a copy that was asked for and fails is a failed run
   echo "$(date -Iseconds) offsite copy ok"

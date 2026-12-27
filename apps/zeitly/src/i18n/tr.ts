@@ -615,6 +615,8 @@ const dict: Dict = {
   'Neue PIN': 'Yeni PIN',
   'PIN vergeben': 'PIN al',
   'Die Testphase ist seit {day} zu Ende. Ansehen und Exportieren geht weiter, neue Einträge sind gesperrt.': 'Deneme süresi bitti ({day}). Görüntüleme ve dışa aktarma devam eder, yeni kayıt girilemez.',
+  '{firm} wird am {day} mit allen Daten aus Fairhours gelöscht.': '{firm}, {day} tarihinde tüm verileriyle birlikte Fairhours’tan silinecek.',
+  'Lade vorher herunter, was du brauchst.': 'İhtiyacın olanları o zamana kadar indir.',
   'Zum Weiterarbeiten schreib an {contact}.': 'Devam etmek için şu adrese yaz: {contact}.',
   'Bitte wende dich an deine Firmenleitung.': 'Lütfen firma yönetimine başvur.',
   'Die Testphase endet am {day}.': 'Deneme süresinin son günü: {day}.',

@@ -93,6 +93,7 @@ export default function DatenschutzPage() {
         <li>Verfügbarkeiten: bis Sie sie entfernen, sonst 30 Tage nach dem letzten Tag, für den sie gelten. Anfragen zum Einspringen und Wünsche, eine Schicht abzugeben: 90 Tage. Mitteilungen und Lesebestätigungen: 3 Jahre. Hinweise auf Urlaub, der verjähren kann: 7 Jahre ab Ende des Jahres, um das es geht.</li>
         <li>Lohnzettel: 7 Jahre ab Ende des Jahres, für das sie gelten. Andere bereitgestellte Dokumente: bis Ihr Betrieb sie löscht, spätestens mit der Löschung Ihrer übrigen Unterlagen.</li>
         <li>Anmeldecodes: 24 Stunden. Anmeldeprotokoll: 90 Tage. Sitzungen: 30 Tage ab der Anmeldung.</li>
+        <li>Endet der Vertrag Ihres Betriebs oder lässt er seine Firma löschen: Den Tag sehen Sie vorher in der App, wenn Sie einen Zugang haben (am Tablet der Stempeluhr nicht). Danach werden alle Daten gelöscht, auch wenn die Fristen oben noch laufen; für die Aufbewahrung ist dann Ihr Betrieb selbst verantwortlich. Als Nachweis bleiben Name der Firma, Zahl der Personen und Buchungen und der Tag der Löschung 3 Jahre, dazu ein Jahr, dass die Bestätigung an die Inhaber:in ging.</li>
         <li>Änderungsprotokoll: solange die zugehörigen Daten gespeichert sind. Backups: 30 Tage (verschlüsselt, EU).</li>
       </ul>
       <h2>Ihre Rechte</h2>

@@ -45,6 +45,8 @@ export const ACTION_LABELS: Record<string, string> = {
   'org.signup': 'Firma registriert',
   'org.order': 'Fairhours bestellt',
   'org.trial_extend': 'Testphase verlängert',
+  'org.closing': 'Löschung der Firma vorgemerkt',
+  'org.closing_undone': 'Löschung der Firma zurückgenommen',
   'org.trial_activate': 'Testphase in Vertrag umgestellt',
   'onboarding.reopen': 'Fragebogen wieder geöffnet',
   'onboarding.revoke': 'Fragebogen-Link gesperrt',
