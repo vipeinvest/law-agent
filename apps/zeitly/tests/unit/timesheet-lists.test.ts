@@ -61,6 +61,35 @@ describe('whose times they are', () => {
     expect(read('02.11.2026\t7:00\t13:00\tWels\n03.11.2026\t7:00\t13:00\tBaustelle Linz').maybe).toEqual([]);
   });
 
+  it('asks where names stand right behind the times', () => {
+    for (const [a, b] of [['2.11. 7-13 Anna', '2.11. 13-19 Paul'], ['2.11. 7-13 Uhr Anna', '2.11. 13-19 Uhr Paul'], ['2.11. 7:00-13:00 (Anna)', '2.11. 13:00-19:00 (Paul)']]) expect(read(`${a}\n${b}`).maybe, a).toEqual(['Anna', 'Paul']);
+    expect(read('2.11. 7-13 Wels\n3.11. 13-19 Linz').maybe).toEqual([]);
+  });
+
+  it('finds the name in a title with dates or the company beside it', () => {
+    for (const t of ['# 1.11.-30.11.2026', '#, geb. 01.03.1990', '# 11/2026', '#\t01.11.2026 - 30.11.2026', 'Zeitraum 1.11.2026 - 30.11.2026 #', 'Tischlerei Holzer\t#', 'Holzer\t#', '#\t27.12.2026'])
+      expect(names(['Lena Berger', 'Paul Klein'].map((n, i) => `${t.replace('#', n)}\n${H}${row(`${i + 2}.11`)}`).join('')), t).toEqual(['Lena Berger', 'Paul Klein']);
+  });
+
+  it('keeps both names where they stand apart, and a name that ends like a day', () => {
+    expect(names(`Berger\tLena\tPersonalnr 17\n${H}${row('2.11')}Klein\tPaul\tPersonalnr 18\n${H}${row('3.11')}`)).toEqual(['Berger Lena', 'Klein Paul']);
+    expect(short('Klaus Freitag 2.11. 7-13\nAnna Huber 2.11. 13-19')).toEqual(['Klaus Freitag 11-02 7-13', 'Anna Huber 11-02 13-19']);
+    expect(short('Datum\tArbeitsanfang\tArbeitsende\n2.11.2026\t7:00\t12:00')).toEqual(['11-02 7-12']);
+  });
+
+  it('reads a year with a column for every day', () => {
+    const days = Array.from({ length: 365 }, (_, i) => new Date(Date.UTC(2026, 0, 1 + i)).toISOString().slice(0, 10).split('-').reverse().join('.'));
+    expect(read(`Name\t${days.join('\t')}\nAnna\t${days.map(() => '7:00-12:00').join('\t')}`).shifts).toHaveLength(365);
+  });
+
+  it('tells columns apart that name people in small letters', () => {
+    expect(names('Datum\tanna von\tanna bis\tpaul von\tpaul bis\n2.11.2026\t7:00\t13:00\t13:00\t19:00')).toEqual(['anna', 'paul']);
+  });
+
+  it('takes a number for the person where the list has no name', () => {
+    for (const key of ['Personalnr', 'Personalnummer', 'Pers.-Nr.', 'Mitarbeiternummer', 'E-Mail', 'Employee']) expect(names(`${key}\t${H}17\t${row('2.11')}18\t${row('2.11', '13:00', '19:00')}`), key).toEqual(['17', '18']);
+  });
+
   it('does not add a second person to the one above', () => {
     for (const title of ['Xhevdet Freitag', 'Xhevdet Krasniqi, Küche', 'Küche: Xhevdet Krasniqi', 'Xhevdet Krasniqi - Küche']) {
       const list = `Lena Berger\n${H}${row('2.11')}${title}\n${H}${row('3.11')}`;
@@ -72,7 +101,7 @@ describe('whose times they are', () => {
   });
 
   it('asks nothing where the list names its person and goes on below another line', () => {
-    const lines = ['Personalnummer 17', 'Personalnr. 4711', 'Vollzeit', 'Teilzeit 20 Stunden', 'Zeitraum', 'Fortsetzung', 'Kollektivvertrag Handel', 'Abrechnung', 'Monatsabschluss', 'Kostenstelle Wels', 'Zeitkonto', 'Dienste', 'Schichtplan', 'Holzer Bau', 'Wien', 'Danke', 'Tel 0664', 'Quelle Zeiterfassung', 'Stand Dezember', 'Rohbau', 'Umbau Schule'];
+    const lines = ['Personalnummer 17', 'Personalnr. 4711', 'Vollzeit', 'Teilzeit 20 Stunden', 'Zeitraum', 'Fortsetzung', 'Kollektivvertrag Handel', 'Abrechnung', 'Monatsabschluss', 'Kostenstelle Wels', 'Zeitkonto', 'Dienste', 'Schichtplan', 'Holzer Bau', 'Wien', 'Danke', 'Tel 0664', 'Quelle Zeiterfassung', 'Stand Dezember', 'www.holzer.at', 'office@holzer.at', 'Rohbau', 'Umbau Schule'];
     for (const l of lines) {
       const got = read(`Lena Berger\n${H}${row('2.11')}${l}\n${H}${row('3.11')}`);
       expect([l, got.maybe, got.shifts.map((s) => s.person)]).toEqual([l, [], ['Lena Berger', 'Lena Berger']]);
@@ -104,6 +133,26 @@ describe('which day and how long', () => {
   it('does not take the hours below the times of a day for days', () => {
     const list = 'Name\t02.11.2026\t03.11.2026\t04.11.2026\nAnna Huber\t7-16\t7-17\t7-18\nStunden\t8\t9\t10\nPaul Klein\t9-18\t9-18\t9-18';
     expect(short(list)).toEqual(['Anna Huber 11-02 7-16', 'Anna Huber 11-03 7-17', 'Anna Huber 11-04 7-18', 'Paul Klein 11-02 9-18', 'Paul Klein 11-03 9-18', 'Paul Klein 11-04 9-18']);
+  });
+
+  it('reads dates with a time, as programs write them', () => {
+    const want = ['Lena Berger 11-02 7-16'];
+    expect(short('employee,start,end\nLena Berger,2026-11-02T07:00:00,2026-11-02T16:00:00')).toEqual(want);
+    expect(short('Lena Berger\n2026-11-02 07:00\t2026-11-02 16:00')).toEqual(want);
+    expect(short('Name\tStart Date\tStart Time\tEnd Date\tEnd Time\nLena Berger\t02.11.2026\t07:00\t02.11.2026\t16:00')).toEqual(want);
+    expect(short('Name\tStartdatum\tStartzeit\tEnddatum\tEndzeit\nLena Berger\t02.11.2026\t07:00\t02.11.2026\t16:00')).toEqual(want);
+    expect(short('Name\tBeginn\tEnde\nLena Berger\t02.11.2026 16:00\t03.11.2026 00:00')).toEqual(['Lena Berger 11-02 16-0']);
+    // a date is no time: not eleven minutes past three
+    expect(read('Datum\tBeginn\tEnde\n2.11.2026\t7:00\t03.11.2026')).toMatchObject({ shifts: [], unread: [{ why: 'Uhrzeit nicht erkannt' }] });
+  });
+
+  it('lists what it cannot tell instead of taking half of it', () => {
+    expect(read(`${H}2.11.2026\t7:00 13:00\t12:00 17:00\t`)).toMatchObject({ shifts: [], unread: [{ why: 'mehrere Uhrzeiten in einer Zelle' }] });
+    expect(read('2.11.2026\t7:00 13:00\t12:00 17:00')).toMatchObject({ shifts: [], unread: [{ why: 'mehrere Uhrzeiten in einer Zelle' }] });
+    expect(short('Anna Mo 2.11. 7-13 Uhr\nPaul, Di 3.11. 7-13 Uhr')).toEqual(['Anna 11-02 7-13', 'Paul 11-03 7-13']);
+    const across = '\t02.11.2026\t03.11.2026\t04.11.2026\nAnna\t7-16\t7-17\t7-18\n\t8\t9\t10\nPaul\t9-18\t9-18\t9-18';
+    expect(names(across)).toEqual(['Anna', 'Paul']);
+    expect(read(across).unread).toEqual([]);
   });
 
   it('gives the afternoon to the person of the morning', () => {

@@ -116,7 +116,7 @@ function ImportWizardOpen({ users, today, weekly }: { users: Person[]; today: st
       sheets: [{ sheet: 'Liste', headers: ['Name', 'Datum', 'Beginn', 'Ende', 'Pause'], rows: read.shifts.map((s) => [s.person, fmtDate(s.date), s.start, s.end, s.breakMinutes ? hhmm(s.breakMinutes) : '']) }],
       list: { from: dates[0], to: dates[dates.length - 1], unread: read.unread, absent: read.absent.length },
     });
-    setMapping({ sheet: 'Liste', date: 1, start: 2, end: 3, breakMinutes: 4, duration: null, employee: read.shifts.some((s) => s.person) ? 0 : null, note: null, project: null, defaultUserId: null, defaultLocation: 'office' });
+    setMapping({ sheet: 'Liste', date: 1, start: 2, end: 3, breakMinutes: 4, duration: null, employee: read.shifts.some((s) => s.person) ? 0 : null, note: null, project: null, defaultUserId: null, defaultLocation: places.standard });
   }
 
   /** Files with times are read like a pasted list. What has a column for projects, notes or only hours goes the other way. */
@@ -134,7 +134,8 @@ function ImportWizardOpen({ users, today, weekly }: { users: Person[]; today: st
     if (!got.text) return setError(got.error);
     setText(got.text);
     await readList(got.text, '');
-    if (got.error) setError(got.error);
+    const lost = got.lost.length ? `Nicht übernommen: ${quoted(got.lost)}.${files.length > 1 ? ' Mit diesen Spalten bitte eine Datei nach der anderen wählen.' : ''}` : null;
+    if (got.error || lost) setError([got.error, lost].filter(Boolean).join(' '));
   }
 
   async function upload(file: File) {

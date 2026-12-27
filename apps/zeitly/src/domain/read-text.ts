@@ -84,7 +84,7 @@ export function readDate(s: string, minYear: number): string | null {
 
 /** 8:30, 08.30, 08:30:00 or the day fraction of an Excel time; 24:00 is midnight. */
 export function parseTime(s: string): string | null {
-  s = s.trim();
+  s = s.trim().replace(/^(?:\d{4}-\d{2}-\d{2}[T ]|\d{1,2}\.\d{1,2}\.\d{4}\s+)(?=\d)/, '');
   const m = /^(\d{1,2})[:.](\d{2})(?!\d)/.exec(s);
   if (m) {
     const [h, min] = [Number(m[1]), Number(m[2])];
@@ -121,10 +121,12 @@ export function parseMinutes(s: string): number | null {
 /** Excel writes CSV files as UTF-8, UTF-16 or, on German Windows, as Windows-1252. */
 export function decodeText(buf: ArrayBuffer): string {
   const bytes = new Uint8Array(buf);
-  if (bytes[0] === 0xff && bytes[1] === 0xfe) return new TextDecoder('utf-16le').decode(bytes);
+  // lines may end with nothing but a return, as Excel for the Mac writes them
+  const lines = (text: string) => (text.includes('\n') ? text : text.replace(/\r/g, '\n'));
+  if (bytes[0] === 0xff && bytes[1] === 0xfe) return lines(new TextDecoder('utf-16le').decode(bytes));
   try {
-    return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    return lines(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
   } catch {
-    return new TextDecoder('windows-1252').decode(bytes);
+    return lines(new TextDecoder('windows-1252').decode(bytes));
   }
 }

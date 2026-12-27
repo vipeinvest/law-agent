@@ -22,6 +22,8 @@ export interface ParsedSheet {
 interface TimeFormat {
   total: boolean;
   from1904: boolean;
+  /** A date shown with its time, also at midnight. */
+  timed: boolean;
 }
 
 function cellText(v: ExcelJS.CellValue, f: TimeFormat): string {
@@ -35,7 +37,8 @@ function cellText(v: ExcelJS.CellValue, f: TimeFormat): string {
       const min = f.total ? all : all % 1440;
       return `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
     }
-    return `${y}-${String(v.getUTCMonth() + 1).padStart(2, '0')}-${String(v.getUTCDate()).padStart(2, '0')}`;
+    const min = Math.floor((v.getTime() - Date.UTC(y, v.getUTCMonth(), v.getUTCDate())) / 60_000 + 0.01);
+    return `${y}-${String(v.getUTCMonth() + 1).padStart(2, '0')}-${String(v.getUTCDate()).padStart(2, '0')}${min || f.timed ? ` ${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}` : ''}`;
   }
   if (typeof v === 'object') {
     if ('richText' in v) return v.richText.map((r) => r.text).join('');
@@ -50,7 +53,7 @@ function cellText(v: ExcelJS.CellValue, f: TimeFormat): string {
 function shown(cell: ExcelJS.Cell): string {
   if (cell.isMerged && cell.master.col !== cell.col) return '';
   const n = typeof cell.value === 'number' ? cell.value : cell.result;
-  return typeof n === 'number' && cell.numFmt?.includes('%') ? `${Math.round(n * 10_000) / 100}%` : cellText(cell.value, { total: /\[h+\]/i.test(cell.numFmt ?? ''), from1904: !!cell.worksheet.workbook.properties.date1904 });
+  return typeof n === 'number' && cell.numFmt?.includes('%') ? `${Math.round(n * 10_000) / 100}%` : cellText(cell.value, { total: /\[h+\]/i.test(cell.numFmt ?? ''), from1904: !!cell.worksheet.workbook.properties.date1904, timed: /h/i.test(cell.numFmt ?? '') });
 }
 
 const isWide = (row: string[]) => row.filter((x) => x).length >= 2;

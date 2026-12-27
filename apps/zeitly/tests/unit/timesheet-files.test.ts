@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { readTimesheet } from '@/domain/read-timesheet';
 import { readXlsx } from '@/domain/read-xlsx';
 import { textOfFiles } from '@/domain/timesheet-files';
+import { buildZip } from '@/lib/export/zip';
 import { buildTimesheetTemplate } from '@/lib/export/timesheet-template';
 
 const TODAY = '2027-02-10';
@@ -53,6 +54,8 @@ describe('the text of an Excel file', () => {
       [{ v: 0.5, f: '0%' }, '50%'],
       [{ v: { formula: 'A1+1', result: 12.25 }, f: '0.00' }, '12,25'],
       [{ v: { richText: [{ text: 'Lena ' }, { text: 'Berger' }] }, f: 'General' }, 'Lena Berger'],
+      [{ v: 46329, f: 'dd.mm.yyyy hh:mm' }, '03.11.2026 00:00'],
+      [{ v: 130, f: '00":"00' }, '1:30'],
       ['Zeile\numgebrochen & <mehr>', 'Zeile umgebrochen & <mehr>'],
       ['"Wels"', '”Wels”'],
     ];
@@ -62,12 +65,35 @@ describe('the text of an Excel file', () => {
 
   it('keeps the columns, and leaves hidden sheets out', async () => {
     const data = await xlsx({ Eins: [['a', null, 'c'], [], [null, 'b']], Zwei: [['x']] }, (wb) => (wb.getWorksheet('Zwei')!.state = 'hidden'));
-    expect(await readXlsx(data)).toEqual([{ name: 'Eins', text: 'a\t\tc\n\tb' }]);
+    expect(await readXlsx(data)).toEqual([{ name: 'Eins', text: 'a\t\tc\n\tb', hidden: 0 }]);
   });
 
   it('knows files whose days count from 1904', async () => {
     const data = await xlsx({ T: [[date(46328 - 1462)]] }, (wb) => (wb.properties.date1904 = true));
     expect((await readXlsx(data))![0].text).toBe('02.11.2026');
+  });
+
+  it('marks formulas without a result and errors, and leaves out what is hidden', async () => {
+    const data = await xlsx({ T: [['a', 'b', 'c'], [{ v: { formula: 'A1' }, f: 'General' }, { v: { error: '#REF!' }, f: 'General' }, 'c'], ['x', 'y', 'z']] }, (wb) => {
+      wb.getWorksheet('T')!.getRow(3).hidden = true;
+      wb.getWorksheet('T')!.getColumn(3).hidden = true;
+    });
+    expect(await readXlsx(data)).toEqual([{ name: 'T', text: 'a\tb\n#LEER\t#REF!', hidden: 1 }]);
+  });
+
+  it('is done with a file made to keep it busy', async () => {
+    for (const filler of ['<c ', '<rPh ', '<rPh>', '<c>']) {
+      const part = (name: string, xml: string) => ({ name, content: new TextEncoder().encode(xml) });
+      const made = buildZip([
+        part('xl/workbook.xml', '<workbook><sheets><sheet name="T" r:id="r1"/></sheets></workbook>'),
+        part('xl/_rels/workbook.xml.rels', '<Relationships><Relationship Id="r1" Target="worksheets/sheet1.xml"/></Relationships>'),
+        part('xl/worksheets/sheet1.xml', `<worksheet><sheetData><row r="1">${filler.repeat(2_000_000)}</row></sheetData></worksheet>`),
+        part('xl/sharedStrings.xml', `<sst><si>${filler.repeat(2_000_000)}<t>a</t></si></sst>`),
+      ]);
+      const t = performance.now();
+      expect(await readXlsx(made.slice().buffer)).toHaveLength(1);
+      expect(performance.now() - t, filler).toBeLessThan(5000);
+    }
   });
 
   it('says no to everything else', async () => {
@@ -148,9 +174,60 @@ describe('timesheets in files', () => {
     expect(await more({ T: [['Zeiten der Firma'], [], [...H, 'Projekt'], row] })).toBe(true);
     expect(await more({ T: [[...H, 'Bemerkung'], row] })).toBe(true);
     for (const key of ['Personalnr.', 'Pers.-Nr', 'Personalnummer', 'Mitarbeiter-Nr', 'E-Mail']) expect(await more({ T: [[...H, key], row] }), key).toBe(true);
+    for (const key of ['KST', 'Leistung', 'Ort', 'Task', 'Nr', 'Benutzer']) expect(await more({ T: [...Array.from({ length: 40 }, () => ['Hinweis']), [...H, key], row] }), key).toBe(true);
+    expect(await more({ T: [[...H, 'Projekt', 'Tag', 'Überstunden'], [...day(46328), null, 'Mo', 1]] })).toBe(false);
+    expect(await more({ T: [['Name', 'Datum', 'Von', 'Bis', 'Stunden'], ['Anna', date(46328), at(7), at(12), 5], ['Paul', date(46328), null, null, 8]] })).toBe(true);
     // the template: a column for remarks in each of its months
     expect(await more({ Angaben: [['Name', 'Lena']], T: [[...H, 'Bemerkung'], row] })).toBe(false);
     expect(await more({ T: [H, [...day(46328), 'Projekt Nord']] })).toBe(false);
+  });
+
+  it('says which columns do not come along from several files', async () => {
+    const data = await xlsx({ T: [[...H, 'Projekt'], [...day(46328), 'Nord']] });
+    expect(await textOfFiles([file('Lena Berger.xlsx', data), file('Paul Klein.xlsx', data)], TODAY)).toMatchObject({ more: false, lost: ['Projekt'] });
+  });
+
+  it('keeps files apart whose names differ by a number', async () => {
+    const [a, b] = [await xlsx({ T: [H, day(46328)] }), await xlsx({ T: [H, day(46329)] })];
+    const people = async (...n: string[]) => [...new Set((await shifts(file(n[0], a), file(n[1], b))).map((s) => s.split(' 2026')[0]))];
+    for (const n of [['Mitarbeiter 1.xlsx', 'Mitarbeiter 2.xlsx'], ['MA01.xlsx', 'MA02.xlsx'], ['Personal-Nr 17.xlsx', 'Personal-Nr 18.xlsx'], ['4711.xlsx', '4712.xlsx'], ['Scan 001.xlsx', 'Scan 002.xlsx'], ['Mappe1.xlsx', 'Mappe1 (1).xlsx'], ['Stundenliste.xlsx', 'Stundenliste (1).xlsx']]) expect(await people(...n), n[0]).toHaveLength(2);
+    for (const n of [['Berger 10-2026.xlsx', 'Berger 11-2026.xlsx'], ['Berger KW45.xlsx', 'Berger KW 46.xlsx'], ['Lena Berger 1.xlsx', 'Lena Berger 2.xlsx'], ['Berger_2026_10.xlsx', 'Berger_2026_11.xlsx']]) expect(await people(...n), n[0]).toHaveLength(1);
+  });
+
+  it('counts a file once, the worked times without the planned ones, and the name in the sheet before its tab', async () => {
+    const lena = await xlsx({ T: [H, day(46328)] });
+    const twice = await textOfFiles([file('Lena Berger.xlsx', lena), file('Lena Berger (1).xlsx', lena)], TODAY);
+    expect(readTimesheet(twice.text, TODAY).shifts).toHaveLength(1);
+    expect(twice.failed).toMatchObject([{ name: 'Lena Berger (1).xlsx', why: 'dieselbe Datei noch einmal' }]);
+    // the same times of two people are no copy
+    expect(await shifts(file('Lena Berger.xlsx', lena), file('Paul Klein.xlsx', lena))).toHaveLength(2);
+    const plan = await textOfFiles([file('Lena Berger.xlsx', await xlsx({ Soll: [H, day(46328)], Ist: [H, day(46328, 8, 17)] }))], TODAY);
+    expect(readTimesheet(plan.text, TODAY).shifts).toMatchObject([{ start: '08:00' }]);
+    expect(plan.failed).toMatchObject([{ name: 'Lena Berger.xlsx, Soll' }]);
+    expect(await shifts(file('Team.xlsx', await xlsx({ Anna: [['Name:', 'Paul Klein'], H, day(46328)], 'Lena 11': [H, day(46329)] })))).toEqual(['Paul Klein 2026-11-02 07:00-16:00 30', 'Lena 2026-11-03 07:00-16:00 30']);
+  });
+
+  it('takes the month from the name of the sheet in every way people write it', async () => {
+    const rows = [['Tag', 'Von', 'Bis'], [2, at(7), at(12)]];
+    for (const [a, b] of [['Okt', 'Nov'], ['10', '11'], ['2026-10', '2026-11'], ['10_2026', '11_2026'], ['10 Oktober', '11 November'], ['Lena Berger Okt', 'Lena Berger Nov']])
+      expect((await shifts(file('Lena Berger 2026.xlsx', await xlsx({ [a]: rows, [b]: rows })))), a).toEqual(['Lena Berger 2026-10-02 07:00-12:00 null', 'Lena Berger 2026-11-02 07:00-12:00 null']);
+  });
+
+  it('knows a sheet by the short name of its month, and sends nothing but hours to the columns', async () => {
+    const rows = [['Tag', 'Von', 'Bis'], [2, at(7), at(12)]];
+    expect(await shifts(file('Zeiten.xlsx', await xlsx({ 'Jan 26': rows, 'Feb 26': rows })))).toEqual([' 2026-01-02 07:00-12:00 null', ' 2026-02-02 07:00-12:00 null']);
+    expect(await shifts(file('Zeiten.xlsx', await xlsx({ Okt: rows, Nov: rows })))).toEqual([' 2026-10-02 07:00-12:00 null', ' 2026-11-02 07:00-12:00 null']);
+    const hours = await xlsx({ T: [['Name', 'Datum', 'Stunden'], ['Anna', date(46328), 8.5]] });
+    expect((await textOfFiles([file('a.xlsx', hours)], TODAY)).more).toBe(true);
+  });
+
+  it('does not read past cells without a result', async () => {
+    const none = (f: string) => ({ v: { formula: 'x' }, f });
+    const { text } = await textOfFiles([file('Lena Berger.xlsx', await xlsx({ T: [H, day(46328), [none('dd.mm.yyyy'), at(7), at(16), at(0.5)], [date(46330), at(7), none('hh:mm'), at(0.5)], [date(46331), at(7), at(16), none('hh:mm')]] }))], TODAY);
+    const got = readTimesheet(text, TODAY);
+    expect(got.shifts).toHaveLength(1);
+    expect(got.unread).toHaveLength(3);
+    expect(got.unread[2].why).toBe('Formel ohne Ergebnis: Datei in Excel öffnen und speichern');
   });
 
   it('names what it cannot read', async () => {

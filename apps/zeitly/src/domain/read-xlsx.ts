@@ -6,10 +6,13 @@ export interface SheetText {
   name: string;
   /** Lines with tabs between the cells. */
   text: string;
+  /** So many rows are hidden, by a filter for example: they stay out, as when copying what one sees. */
+  hidden: number;
 }
 /** Unpacked; a year of times takes less than one. */
 const MAX_BYTES = 60 * 1024 * 1024;
-const MAX_COLUMNS = 200;
+/** Two for every day of a year. */
+const MAX_COLUMNS = 800;
 const MAX_ROWS = 20_000;
 
 interface Entry {
@@ -39,28 +42,34 @@ const unescape = (s: string) =>
   s.replace(/&(?:#x([0-9a-f]{1,6})|#(\d{1,7})|(lt|gt|amp|quot|apos));/gi, (_, hex, dec, name) => (name ? { lt: '<', gt: '>', amp: '&', quot: '"', apos: "'" }[name.toLowerCase() as 'lt']! : ((n) => (n <= 0x10ffff ? String.fromCodePoint(n) : ''))(hex ? parseInt(hex, 16) : Number(dec))));
 const attr = (tag: string, name: string) => ((m) => (m ? unescape(m[1] ?? m[2]) : null))(new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`).exec(tag));
 /** Every element of a name with its content; none of the ones read here holds another of its kind. */
-function* elements(xml: string, name: string): Generator<{ tag: string; inner: string }> {
-  const open = new RegExp(`<(?:\\w+:)?${name}(?=[\\s/>])[^>]*>`, 'g');
+function* elements(xml: string, name: string): Generator<{ tag: string; inner: string; at: number; end: number }> {
+  const open = new RegExp(`<(?:\\w+:)?${name}(?=[\\s/>])[^<>]*>`, 'g');
   const close = new RegExp(`</(?:\\w+:)?${name}\\s*>`, 'g');
   for (let m = open.exec(xml); m; m = open.exec(xml)) {
-    if (m[0].endsWith('/>')) yield { tag: m[0], inner: '' };
+    if (m[0].endsWith('/>')) yield { tag: m[0], inner: '', at: m.index, end: open.lastIndex };
     else {
       close.lastIndex = open.lastIndex;
       const end = close.exec(xml);
       if (!end) return;
-      yield { tag: m[0], inner: xml.slice(open.lastIndex, end.index) };
+      yield { tag: m[0], inner: xml.slice(open.lastIndex, end.index), at: m.index, end: close.lastIndex };
       open.lastIndex = close.lastIndex;
     }
   }
 }
 /** Texts with several fonts come in pieces; the reading aid of Japanese is none of them. */
-const textIn = (xml: string) => [...elements(xml.replace(/<(?:\w+:)?rPh[\s>][^]*?<\/(?:\w+:)?rPh>/g, ''), 't')].map((t) => unescape(t.inner)).join('');
+function textIn(xml: string): string {
+  let plain = '';
+  let from = 0;
+  for (const aid of elements(xml, 'rPh')) [plain, from] = [plain + xml.slice(from, aid.at), aid.end];
+  return [...elements(plain + xml.slice(from), 't')].map((t) => unescape(t.inner)).join('');
+}
 
 /** A number: with so many digits behind the comma, "7,30" and not "7,3". */
-type Shown = 'date' | 'weekday' | 'month' | 'moment' | 'time' | 'length' | 'percent' | 'number' | { digits: number };
+type Shown = 'date' | 'weekday' | 'month' | 'moment' | 'time' | 'length' | 'clock' | 'percent' | 'number' | { digits: number };
 /** What a number format makes of a number. */
 function shownAs(id: number, code: string | undefined): Shown {
   if (code === undefined) return id >= 14 && id <= 17 ? 'date' : id === 22 ? 'moment' : id === 46 ? 'length' : (id >= 18 && id <= 21) || id === 45 || id === 47 ? 'time' : id === 9 || id === 10 ? 'percent' : [2, 4, 39, 40].includes(id) ? { digits: 2 } : 'number';
+  if (/[0#](?:":"|\\:)00/.test(code)) return 'clock'; // 130 typed for half past one
   const plain = code.split(';')[0].replace(/"[^"]*"|\\.|_.|\*./g, '').toLowerCase();
   if (/\[(?:h+|m+|s+)\]/.test(plain)) return 'length';
   const s = plain.replace(/\[[^\]]*\]/g, '').replace(/general|standard/g, '');
@@ -75,6 +84,7 @@ const two = (n: number) => String(n).padStart(2, '0');
 function show(value: number, as: Shown, from1904: boolean): string {
   if (as === 'percent') return `${String(Math.round(value * 10_000) / 100).replace('.', ',')}%`;
   if (typeof as === 'object') return value.toFixed(as.digits).replace('.', ',');
+  if (as === 'clock') return `${Math.floor(value / 100)}:${two(Math.round(value) % 100)}`;
   if (as === 'number') return String(Math.round(value * 1e6) / 1e6).replace('.', ',');
   if (value < 0) return '';
   const all = Math.floor(value * 1440 + 0.01); // seconds are cut off, 07:59:59.999 is 8:00
@@ -87,8 +97,10 @@ function show(value: number, as: Shown, from1904: boolean): string {
   if (as === 'weekday') return ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'][day.getUTCDay()];
   if (as === 'month') return `${['Jänner', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'][day.getUTCMonth()]} ${day.getUTCFullYear()}`;
   const date = `${two(day.getUTCDate())}.${two(day.getUTCMonth() + 1)}.${day.getUTCFullYear()}`;
-  return as === 'moment' && all % 1440 ? `${date} ${time}` : date;
+  return as === 'moment' ? `${date} ${time}` : date;
 }
+/** Instead of a formula whose result the program that wrote the file has not stored. */
+export const NO_RESULT = '#LEER';
 const columnNo = (ref: string) => Array.from(/^[A-Z]{1,3}/.exec(ref)?.[0] ?? '').reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0);
 
 /** The sheets one can see, or null: no Excel file, one of the old kind, with a password, or far too large. */
@@ -128,19 +140,32 @@ export async function readXlsx(buf: ArrayBuffer): Promise<SheetText[] | null> {
       const target = targets.get(attr(tag, '(?:\\w+:)?id')) ?? '';
       const xml = await read(target.startsWith('/') ? target.slice(1) : `xl/${target}`);
       const lines: string[] = [];
+      let hidden = 0;
+      const isHidden = (t: string) => /^(?:1|true)$/.test(attr(t, 'hidden') ?? '');
+      const unseen = [...elements([...elements(xml, 'cols')][0]?.inner ?? '', 'col')].filter((c) => isHidden(c.tag)).map((c) => [Number(attr(c.tag, 'min')), Number(attr(c.tag, 'max'))]);
       for (const row of elements(xml, 'row')) {
+        if (isHidden(row.tag)) {
+          if (row.inner.includes('<v>')) hidden++;
+          continue;
+        }
         const cells: string[] = [];
+        let seen = 0;
         for (const c of elements(row.inner, 'c')) {
-          const no = columnNo(attr(c.tag, 'r') ?? '') || cells.length + 1;
+          const no = columnNo(attr(c.tag, 'r') ?? '') || seen + 1;
+          seen = no;
           if (no > MAX_COLUMNS) break;
+          if (unseen.some(([a, b]) => no >= a && no <= b)) continue;
           const type = attr(c.tag, 't');
-          const v = [...elements(c.inner, 'v')][0]?.inner ?? '';
+          const stored = [...elements(c.inner, 'v')][0]?.inner;
+          const v = stored ?? '';
           const text =
             type === 's' ? (shared[Number(v)] ?? '')
             : type === 'inlineStr' ? textIn(c.inner)
+            : stored === undefined && /<(?:\w+:)?f[\s/>]/.test(c.inner) ? NO_RESULT
+            : type === 'e' ? v
             : type === 'str' ? unescape(v)
             : type === 'd' ? v.replace('T', ' ')
-            : type === 'b' || type === 'e' || v === '' || !Number.isFinite(Number(v)) ? ''
+            : type === 'b' || v === '' || !Number.isFinite(Number(v)) ? ''
             : show(Number(v), formats[Number(attr(c.tag, 's') ?? 0)] ?? 'number', from1904);
           while (cells.length < no - 1) cells.push('');
           cells.push(text.replace(/\s+/g, ' ').replace(/"/g, '”').trim());
@@ -148,7 +173,7 @@ export async function readXlsx(buf: ArrayBuffer): Promise<SheetText[] | null> {
         if (cells.some(Boolean)) lines.push(cells.join('\t'));
         if (lines.length > MAX_ROWS) break;
       }
-      out.push({ name: attr(tag, 'name') ?? '', text: lines.join('\n') });
+      out.push({ name: attr(tag, 'name') ?? '', text: lines.join('\n'), hidden });
     }
     return out;
   } catch {
