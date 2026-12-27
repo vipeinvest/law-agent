@@ -101,6 +101,8 @@ export const ACTION_LABELS: Record<string, string> = {
   'department.update': 'Abteilung geändert',
   'department.delete': 'Abteilung gelöscht',
   'sick_claim.set': 'AUVA-Zuschuss vermerkt',
+  'pay_terms.set': 'Gehalt für die All-in-Prüfung eingetragen',
+  'pay_terms.delete': 'Gehalt für die All-in-Prüfung gelöscht',
   'youth.update': 'Verzeichnis der Jugendlichen geändert',
   'export.youth': 'Verzeichnis der Jugendlichen erstellt',
   'qualification.create': 'Qualifikation angelegt',

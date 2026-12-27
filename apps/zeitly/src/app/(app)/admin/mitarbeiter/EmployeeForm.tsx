@@ -382,6 +382,13 @@ export function EmployeeForm({ initial, version: opened, managers, departments, 
                 <label className="flex items-center gap-2">
                   <input type="checkbox" checked={emp.allIn} onChange={(e) => setEmp({ allIn: e.target.checked })} /> All-in / Überstundenpauschale (ÜSt werden ausgewiesen, aber nicht zur Auszahlung gemeldet)
                 </label>
+                {v.id && emp.allIn && (
+                  <p className="text-sm">
+                    <a className="underline" href="/admin/all-in">
+                      Prüfen, ob das Gehalt die Überstunden deckt
+                    </a>
+                  </p>
+                )}
                 <label className="flex items-center gap-2">
                   <input type="checkbox" checked={!!emp.teleworkAgreement} onChange={(e) => setEmp({ teleworkAgreement: e.target.checked })} /> Schriftliche Telearbeitsvereinbarung liegt vor (§ 2h AVRAG)
                 </label>

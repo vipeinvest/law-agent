@@ -1,5 +1,6 @@
 import 'server-only';
 import type { DbClient } from '@/db/client';
+import { listPayTerms } from '../all-in';
 import { breakKey, breakTimes } from '@/domain/breaks';
 import { listDuties } from '../oncall';
 import { EXPENSE_KINDS } from '@/domain/expenses';
@@ -181,6 +182,11 @@ export function personTables(db: DbClient, org: OrgRow, projects: ProjectRow[], 
           db.query<{ user_id: string; date_from: string; date_to: string; status: string; created_at: string }>(`select user_id, date_from, date_to, status, created_at from zt_sick_claims where org_id = $1 and user_id = any($2::uuid[]) order by date_from`, [org.id, ids]),
           (c) => [fmtDate(c.date_from), fmtDate(c.date_to), c.status === 'claimed' ? 'beantragt' : 'wird nicht beantragt', at(c.created_at)],
         ),
+    },
+    {
+      name: 'All-in',
+      head: ['Gilt ab', 'Gehalt im Monat', 'Davon Grundgehalt', 'Überstundenteiler'],
+      rows: async (ids) => (await listPayTerms(db, org.id, ids)).map((t) => ({ userId: t.userId, cells: [`${t.from.slice(5)}/${t.from.slice(0, 4)}`, t.pay, t.base, t.divider] })),
     },
     {
       name: 'Mitteilungen',

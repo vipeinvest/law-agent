@@ -16,6 +16,7 @@ const HARMLESS: Record<string, string> = {
   'zt_join_links.user_id': 'true',
   'zt_user_qualifications.user_id': 'true',
   'zt_availability.user_id': 'true',
+  'zt_pay_terms.user_id': 'true',
   // what was read, or handed over because old vacation may lapse, is proof
   'zt_notice_recipients.user_id': 'read_at is null and notice_id not in (select id from zt_notices where vacation_year is not null)',
 };

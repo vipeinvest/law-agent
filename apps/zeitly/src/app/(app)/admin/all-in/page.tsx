@@ -1,0 +1,101 @@
+import Link from 'next/link';
+import { redirect } from 'next/navigation';
+import { getDb } from '@/db/client';
+import { EXTRA_PERCENT } from '@/domain/all-in';
+import { fmtAmount } from '@/domain/pay-items';
+import { toISODate } from '@/domain/time';
+import { allInYear, type AllInPerson } from '@/lib/all-in';
+import { requireSession } from '@/lib/auth';
+import { fmtH, fmtMonth } from '@/lib/format';
+import { seesPayItems } from '@/lib/pay-items';
+import { Badge, Card, EmptyState, PageHeader } from '@/components/ui';
+import { PayTermsButton } from './PayTermsButton';
+
+export const dynamic = 'force-dynamic';
+
+const euro = (n: number) => fmtAmount(n, 'eur');
+const monthOf = (m: string) => fmtMonth(Number(m.slice(0, 4)), Number(m.slice(5)));
+
+function Result({ p }: { p: AllInPerson }) {
+  if (!p.recordedFrom) return <p className="text-muted">In diesem Jahr gibt es keine Aufzeichnungen.</p>;
+  if (p.missing.length) return <p className="text-muted">{p.terms.length ? `Für ${p.missing.length === 1 ? 'einen Monat' : `${p.missing.length} Monate`} fehlt noch das Gehalt, zuerst ${monthOf(p.missing[0])}.` : 'Trag das Gehalt ein, dann rechnet Fairhours, ob es reicht.'}</p>;
+  const short = Math.round((p.worth - p.room) * 100) / 100;
+  return (
+    <>
+      <p>
+        {short > 0 ? <Badge tone="red">nicht gedeckt</Badge> : p.outlook ? <Badge tone="amber">wird knapp</Badge> : <Badge tone="green">gedeckt</Badge>}{' '}
+        {short > 0 ? (
+          <>
+            Es fehlen <strong>{euro(short)}</strong> brutto.
+          </>
+        ) : p.over ? (
+          `Es bleiben ${euro(p.room - p.worth)}.`
+        ) : (
+          <>
+            Bis Jahresende haben noch <strong>{fmtH(p.free)} Überstunden</strong> Platz.
+          </>
+        )}
+      </p>
+      {!p.over && p.outlook > 0 && <p>{short > 0 ? 'Geht es so weiter' : 'Bleibt es bei diesem Tempo'}, fehlen am Jahresende etwa {euro(p.outlook)}.</p>}
+      <p className="text-muted">
+        Überstunden im Wert von {euro(p.worth)}, dafür sind {p.over ? 'im Jahr' : 'im ganzen Jahr'} {euro(p.room)} im Gehalt.
+      </p>
+    </>
+  );
+}
+
+export default async function AllInPage({ searchParams }: { searchParams: { jahr?: string } }) {
+  const s = await requireSession();
+  if (!seesPayItems(s.user)) redirect('/admin');
+  const now = Number(toISODate(new Date(), s.org.time_zone).slice(0, 4));
+  const years = [now, now - 1, now - 2];
+  const year = years.includes(Number(searchParams.jahr)) ? Number(searchParams.jahr) : now;
+  const people = await allInYear(await getDb(), s, year);
+  // most people of a company fall under the same collective agreement
+  const divider = people.flatMap((p) => p.terms.map((t) => t.divider)).at(-1) ?? null;
+  return (
+    <div className="space-y-4">
+      <PageHeader title="All-in prüfen" subtitle="Deckt das Gehalt die geleisteten Überstunden?" />
+      <nav aria-label="Jahr" className="flex gap-2 no-print">
+        {years.map((y) => (
+          <Link key={y} href={`/admin/all-in?jahr=${y}`} aria-current={y === year ? 'page' : undefined} className={`btn-sm ${y === year ? 'btn-primary' : 'btn-secondary'}`}>
+            {y}
+          </Link>
+        ))}
+      </nav>
+      <Card title={`Jahr ${year}`} padded={false}>
+        {people.length ? (
+          <ul className="divide-y divide-line" data-testid="all-in">
+            {people.map((p) => (
+              <li key={p.userId} className="flex flex-wrap items-start justify-between gap-3 p-4 text-sm">
+                <div className="min-w-0 space-y-1 [overflow-wrap:anywhere]">
+                  <p className="font-semibold">{p.name}</p>
+                  <Result p={p} />
+                  <p className="text-muted">
+                    {p.hours.ot50 + p.hours.ot100 + p.hours.extra
+                      ? [p.hours.ot50 && `${fmtH(p.hours.ot50)} Überstunden mit 50 %`, p.hours.ot100 && `${fmtH(p.hours.ot100)} mit 100 %`, p.hours.extra && `${fmtH(p.hours.extra)} Mehrarbeit`].filter(Boolean).join(', ')
+                      : 'Keine Überstunden erfasst'}
+                  </p>
+                  {p.recordedFrom && p.recordedFrom > p.since && <p>Gerechnet ab {monthOf(p.recordedFrom)}: Davor gibt es keine Aufzeichnungen. Prüfe diese Monate selbst.</p>}
+                  {p.flex && <p className="text-muted">Gleitzeit: Guthaben, das am Ende der Gleitzeitperiode nicht übertragbar ist, zählt hier nicht mit. Es kann ebenfalls Überstunden sein.</p>}
+                </div>
+                <PayTermsButton key={JSON.stringify(p.terms)} person={{ id: p.userId, name: p.name }} terms={p.terms} since={p.recordedFrom ?? p.since} divider={divider} />
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <EmptyState title="Niemand mit All-in" text={`${year} hat niemand einen Vertrag mit All-in oder Überstundenpauschale. Das Häkchen dafür steht bei der Person unter „Stammdaten“.`} />
+        )}
+      </Card>
+      <Card title="So rechnet Fairhours">
+        <ul className="list-disc pl-5 space-y-1 text-sm text-muted">
+          <li>Was über dem Grundgehalt liegt, steht den Überstunden des Jahres gegenüber. Reicht es nicht, ist die Differenz nachzuzahlen. Geprüft wird das Kalenderjahr, wenn im Vertrag nichts anderes steht.</li>
+          <li>Eine Stunde ist das Grundgehalt geteilt durch den Überstundenteiler, dazu kommen 50 oder 100 % Zuschlag, bei Mehrarbeit {EXTRA_PERCENT} %.</li>
+          <li>Gerechnet wird mit zwölf Gehältern. Höhere Zuschläge, Zulagen und Prämien sind nicht dabei. Vergleiche die Werte mit eurem Kollektivvertrag oder gib sie der Lohnverrechnung.</li>
+          <li>Gilt bei euch ein anderer Zeitraum, etwa ein Jahr ab dem Eintritt, passt das Ergebnis nicht.</li>
+          <li>Die Gehälter sehen nur Admins und die Lohnverrechnung. Die Person selbst findet sie in ihrer Datenauskunft.</li>
+        </ul>
+      </Card>
+    </div>
+  );
+}

@@ -50,6 +50,7 @@ const ROUTES: Record<string, 'person' | 'week' | 'export' | 'admin' | 'payroll' 
   'admin/projects/assign': 'admin', // tests/db/project-report.test.ts
   'admin/qualifications': 'week', // tests/db/qualifications.test.ts
   'admin/sick-claims': 'payroll', // tests/db/sick-subsidy.test.ts
+  'admin/pay-terms': 'payroll', // salaries, not for managers: tests/db/all-in.test.ts
   'admin/youth': 'admin', // tests/db/youth-register.test.ts
   'admin/retention': 'admin',
   'admin/close': 'admin', // tests/db/closing.test.ts

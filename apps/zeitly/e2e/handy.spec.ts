@@ -758,7 +758,7 @@ test.describe('small screens', () => {
       if (lang) expect((await ctx.request.patch('/api/me', { data: { lang } })).status()).toBe(200);
       const tooWide: string[] = [];
       const own = ['/app', '/app/mitteilungen', '/app/dokumente', '/app/woche', '/app/monat', '/app/abwesenheiten', '/app/verfuegbarkeit', '/app/fahrten', '/app/dienstreisen', '/app/auslagen', '/app/profil'];
-      for (const path of lang ? own : ['/admin', '/admin/freigaben', '/admin/dienstplan', '/admin/rufbereitschaft', '/admin/mitarbeiter/arbeitszeit', '/admin/export', '/admin/export/pruefmappe', '/admin/export/importdatei', '/admin/auva-zuschuss', '/admin/abwesenheiten', '/admin/mitarbeiter', '/admin/mitarbeiter/import', '/admin/mitarbeiter/angaben', `/admin/mitarbeiter/${p.id}`, `/admin/mitarbeiter/${p.id}?tab=urlaub`, `/admin/mitarbeiter/${p.id}?tab=stammdaten`, `/admin/mitarbeiter/${p.id}?tab=onboarding`, '/admin/mitarbeiter/neu', '/admin/kosten', '/admin/mitteilungen', '/admin/dokumente', '/admin/dokumente/neu', '/admin/projekte', '/admin/projekte/ohne', '/admin/import', '/admin/einstellungen', '/admin/protokoll', ...own]) {
+      for (const path of lang ? own : ['/admin', '/admin/freigaben', '/admin/dienstplan', '/admin/rufbereitschaft', '/admin/mitarbeiter/arbeitszeit', '/admin/export', '/admin/export/pruefmappe', '/admin/export/importdatei', '/admin/auva-zuschuss', '/admin/all-in', '/admin/abwesenheiten', '/admin/mitarbeiter', '/admin/mitarbeiter/import', '/admin/mitarbeiter/angaben', `/admin/mitarbeiter/${p.id}`, `/admin/mitarbeiter/${p.id}?tab=urlaub`, `/admin/mitarbeiter/${p.id}?tab=stammdaten`, `/admin/mitarbeiter/${p.id}?tab=onboarding`, '/admin/mitarbeiter/neu', '/admin/kosten', '/admin/mitteilungen', '/admin/dokumente', '/admin/dokumente/neu', '/admin/projekte', '/admin/projekte/ohne', '/admin/import', '/admin/einstellungen', '/admin/protokoll', ...own]) {
         await page.goto(path);
         // phones use other fonts than this machine: letters that are about a tenth wider still have to fit
         for (const wider of [false, true]) {
@@ -4330,5 +4330,48 @@ test('a staff form that was open for long changes only what was changed in it', 
   await expect(page.getByLabel('Personalnummer')).toHaveValue(no);
   await expect(page.getByLabel('Telefon (optional)')).toHaveValue(/664/);
   await expect(page.getByRole('checkbox', { name: /^aktiv/ })).not.toBeChecked();
+  await ctx.close();
+});
+
+test('an all-in salary is held against the overtime of the year', async ({ browser }) => {
+  const year = new Date().getFullYear() - 1;
+  const name = `Alma Allin ${Date.now() % 1e6}`;
+  const { id } = await createPerson(browser, name, { startDate: `${year}-09-01`, trackingStart: `${year}-09-01`, allIn: true, gleitzeit: false });
+  const ctx = await ownerContext(browser);
+  // two hours beyond eight on two working days
+  let day = new Date(Date.UTC(year, 9, 5));
+  while (day.getUTCDay() !== 2) day = new Date(day.getTime() + 86_400_000);
+  for (const d of [0, 1]) {
+    const date = new Date(day.getTime() + d * 86_400_000).toISOString().slice(0, 10);
+    const r = await ctx.request.post('/api/entries', { data: { userId: id, date, start: '08:00', end: '18:30', breakMinutes: 30, type: 'work', location: 'office', reason: 'Nachtrag' } });
+    expect(r.status(), await r.text()).toBe(201);
+  }
+  const page = await ctx.newPage();
+  await page.goto(`/admin/all-in?jahr=${year}`);
+  const row = page.getByTestId('all-in').getByRole('listitem').filter({ hasText: name });
+  await expect(row).toContainText('4:00 h Überstunden mit 50 %');
+  await row.getByRole('button', { name: /Gehalt eintragen/ }).click();
+  const sheet = page.getByRole('dialog');
+  await expect(sheet.getByLabel('Gilt ab')).toHaveValue(`${year}-10`);
+  await sheet.getByLabel('Gehalt mit All-in (€)').fill('3.100');
+  await sheet.getByLabel('Davon Grundgehalt (€)').fill('3.200');
+  await sheet.getByLabel('Überstundenteiler').fill('150');
+  await sheet.getByRole('button', { name: 'Speichern' }).click();
+  await expect(sheet.getByRole('alert')).toContainText('höher als das ganze Gehalt');
+  await sheet.getByLabel('Davon Grundgehalt (€)').fill('3.075');
+  await expect(sheet).toContainText(/30,75/);
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/all-in-form.png` });
+  await sheet.getByRole('button', { name: 'Speichern' }).click();
+  // 4 x 30,75 against 3 x 25: September has no records
+  await expect(row).toContainText('nicht gedeckt');
+  await expect(row).toContainText(/Es fehlen\s+48,00\s*€/);
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/all-in-phone.png`, fullPage: true });
+  await page.setViewportSize({ width: 1280, height: 900 });
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/all-in-pc.png`, fullPage: true });
+  await row.getByRole('button', { name: /Gehalt ändern/ }).click();
+  await sheet.getByLabel('Gehalt mit All-in (€)').fill('3.500');
+  await sheet.getByRole('button', { name: 'Speichern' }).click();
+  await expect(row.getByText('gedeckt', { exact: true })).toBeVisible();
+  await expect(row).toContainText('Es bleiben');
   await ctx.close();
 });

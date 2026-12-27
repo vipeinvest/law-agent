@@ -14,6 +14,7 @@ import Link from 'next/link';
 import { LeavingFigures } from '@/components/LeavingCard';
 import { leavingIn } from '@/lib/leaving';
 import { allowancesOf } from '@/domain/allowances';
+import { contractsBetween } from '@/domain/contract';
 import { suggestionsOf } from '@/lib/allowances';
 import { listDepartments } from '@/lib/departments';
 import { orgPlaces } from '@/lib/places';
@@ -63,6 +64,7 @@ export default async function ExportPage({ searchParams }: { searchParams: { m?:
   const items = data.items ?? [];
   const subsidy = seesPayItems(s.user) ? await subsidyList(db, s.org, today) : null;
   const reduced = await reducedSickPay(db, s.org, year, month, data.employees.map((e) => e.user.id));
+  const allIn = seesPayItems(s.user) && data.employees.some((e) => contractsBetween(e.employment, e.summary.from, e.summary.to).some((c) => c.contract.allIn));
   const claimable = toClaim(subsidy?.cases ?? []);
   const unnoted = claimable.filter((c) => c.state === 'open').length;
   const toCheck = claimable.length - unnoted + (subsidy?.gone.length ?? 0);
@@ -198,6 +200,16 @@ export default async function ExportPage({ searchParams }: { searchParams: { m?:
             ].filter(Boolean).join(' ')}{' '}
             <Link className="underline" href="/admin/auva-zuschuss">
               Ansehen
+            </Link>
+          </p>
+        </Card>
+      )}
+      {allIn && (
+        <Card title="All-in" className="mt-4">
+          <p className="text-sm text-muted">
+            Einmal im Jahr ist zu prüfen, ob das Gehalt die Überstunden deckt.{' '}
+            <Link className="underline" href="/admin/all-in">
+              All-in prüfen
             </Link>
           </p>
         </Card>

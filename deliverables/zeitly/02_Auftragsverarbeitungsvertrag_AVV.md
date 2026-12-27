@@ -56,6 +56,7 @@ Der Auftragsverarbeiter verarbeitet die Daten nicht für eigene Zwecke, insbeson
 | Lohnzettel und Dokumente | vom Verantwortlichen oder seiner Lohnverrechnung hochgeladene PDF-Dateien, Zeitpunkt des ersten Öffnens |
 | Zeitkonto | Abrechnung der Überstunden je Monat, Korrekturen und ausbezahltes Guthaben mit Stunden und Grund |
 | Zulagen und Prämien (falls verwendet) | Bezeichnung, Betrag oder Menge, Lohnart und Monat |
+| Gehalt bei All-in (falls verwendet) | Gehalt, Grundgehalt und Überstundenteiler je Zeitraum |
 | Fahrten mit dem eigenen Fahrzeug (falls verwendet) | Datum, Strecke, Zweck, Fahrzeugart, Kilometer, Zahl der Mitfahrenden, Kilometerstand; von der Person eingetragen, keine Ortung |
 | Dienstreisen (falls verwendet) | Abreise und Rückkehr mit Uhrzeit, Ziel, Land, Zweck, Zahl der Nächte und der bezahlten Essen; von der Person eingetragen |
 | Auslagen (falls verwendet) | Datum, Art, Zweck, Betrag, Foto oder PDF des Belegs, Stand der Auszahlung; von der Person eingetragen |
@@ -67,7 +68,7 @@ Der Auftragsverarbeiter verarbeitet die Daten nicht für eigene Zwecke, insbeson
 
 (3) **Besondere Kategorien (Art. 9 DSGVO):** Die Abwesenheitsarten „Krankenstand" und „Pflegefreistellung" stellen Gesundheitsdaten dar. Es werden ausschließlich Tatsache und Dauer verarbeitet, keine Diagnosen. Lohnzettel und hochgeladene Unterlagen können weitere Angaben dieser Art enthalten (z. B. Kirchenbeitrag, Gewerkschaftsbeitrag). Der Verantwortliche stellt sicher, dass Nutzer keine Diagnosen in Notizfelder eintragen; der Auftragsverarbeiter weist in der Anwendung darauf hin.
 
-(4) **Ausdrücklich nicht verarbeitet:** Standort-/GPS-Daten, Screenshots, Aktivitäts- oder Produktivitätsmessungen, biometrische Daten. Private Kontakt-, Bank- und Entgeltdaten nur, soweit der Verantwortliche den Personalfragebogen, die Dokumentenablage oder die Eingabe von Zulagen und Prämien verwendet.
+(4) **Ausdrücklich nicht verarbeitet:** Standort-/GPS-Daten, Screenshots, Aktivitäts- oder Produktivitätsmessungen, biometrische Daten. Private Kontakt-, Bank- und Entgeltdaten nur, soweit der Verantwortliche den Personalfragebogen, die Dokumentenablage, die Eingabe von Zulagen und Prämien oder die Prüfung von All-in-Gehältern verwendet.
 
 ## § 4 Pflichten des Auftragsverarbeiters
 

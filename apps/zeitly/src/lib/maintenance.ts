@@ -291,6 +291,7 @@ async function purgePerson(c: DbClient, p: Person): Promise<PurgeCounts> {
   await c.query(`delete from zt_user_qualifications where user_id = $1`, [p.id]);
   await c.query(`delete from zt_youth_records where user_id = $1`, [p.id]);
   await c.query(`delete from zt_sick_claims where user_id = $1`, [p.id]);
+  await c.query(`delete from zt_pay_terms where user_id = $1`, [p.id]);
   await c.query(`delete from zt_vacation_bookings where user_id = $1`, [p.id]);
   await c.query(`delete from zt_corrections where user_id = $1`, [p.id]);
   await c.query(`delete from zt_oncall where user_id = $1`, [p.id]);
@@ -385,6 +386,8 @@ export async function runRetention(db: Db, orgId: string, actor: AuditActor): Pr
     await c.query(`delete from zt_payroll_questions where org_id = $1 and make_date(year, month, 1) <= $2::date and (user_id is null or ${FREE})`, [orgId, cutoffDate]);
     await c.query(`delete from zt_corrections where org_id = $1 and date_to <= $2::date and ${FREE}`, [orgId, cutoffDate]);
     await c.query(`delete from zt_sick_claims where org_id = $1 and date_to <= $2::date and ${FREE}`, [orgId, cutoffDate]);
+    // an old salary still counts until the next one follows it
+    await c.query(`delete from zt_pay_terms t where org_id = $1 and ${FREE} and exists (select 1 from zt_pay_terms n where n.user_id = t.user_id and n.valid_from > t.valid_from and n.valid_from <= $2::date + 1)`, [orgId, cutoffDate]);
     await c.query(`delete from zt_oncall where org_id = $1 and date <= $2::date and ${FREE}`, [orgId, cutoffDate]);
     await c.query(`delete from zt_trips where org_id = $1 and date <= $2::date and ${FREE}`, [orgId, cutoffDate]);
     await c.query(`delete from zt_journeys where org_id = $1 and ${LAST_DAY} <= $2::date and ${FREE}`, [orgId, cutoffDate]);
