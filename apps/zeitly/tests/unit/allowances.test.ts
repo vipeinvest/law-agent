@@ -55,6 +55,29 @@ describe('allowances that follow from the records', () => {
     const night = [day(1, { nightMinutes: 120, entries: [part('work', '02T21:00', '02T23:00')] }), day(2, { nightMinutes: 300, entries: [part('work', '02T23:00', '03T04:00')] })];
     expect(count({ kind: 'night', place: null, unit: 'h' }, night)).toEqual({ days: 1, qty: 7 });
   });
+  it('the night supplement of hotels and restaurants: a third for every two hours begun after midnight', () => {
+    const bar = { kind: 'hospitality', place: null, unit: 'eur', amount: 28.5 } as const;
+    // Monday 2 March 2026 on; times in UTC, one hour behind
+    const work = (from: string, to: string, more: object = {}) => ({ type: 'work', startAt: `2026-03-${from}:00.000Z`, endAt: `2026-03-${to}:00.000Z`, breaks: null, ...more }) as never;
+    const nights = (...days: Array<[number, unknown[]]>) => count(bar, days.map(([w, entries]) => day(w, { entries: entries as never })));
+    const one = (from: string, to: string, more?: object) => nights([1, [work(from, to, more)]]).qty;
+    expect(one('02T16:00', '02T23:00')).toBe(0); // until midnight
+    expect(one('02T16:00', '02T23:01')).toBe(9.5);
+    expect(one('02T16:00', '03T01:00')).toBe(9.5); // two hours
+    expect(one('02T16:00', '03T01:01')).toBe(19);
+    expect(one('02T21:00', '03T05:00')).toBe(28.5);
+    expect(one('02T21:00', '03T07:00')).toBe(28.5);
+    // beginning just before four, just before five, from five on, from half past five on
+    expect([one('03T02:59', '03T10:00'), one('03T03:59', '03T10:00'), one('03T04:00', '03T10:00'), one('03T04:29', '03T10:00'), one('03T04:30', '03T10:00')]).toEqual([19, 9.5, 4.75, 4.75, 0]);
+    // a break between half past midnight and one, when it is known
+    expect(one('02T16:00', '03T01:20', { breaks: [{ start: '2026-03-02T23:30:00.000Z', end: '2026-03-03T00:00:00.000Z' }] })).toBe(9.5);
+    expect(one('02T16:00', '03T01:20')).toBe(19);
+    // two parts of one night are one night, two nights are two
+    expect(nights([1, [work('02T16:00', '02T23:30')]], [2, [work('02T23:45', '03T00:50'), work('03T16:00', '04T00:30')]])).toEqual({ days: 2, qty: 19 });
+    expect(one('02T16:00', '03T02:00', { type: 'oncall' })).toBe(0);
+    expect(describeAllowance(rule(bar))).toBe('je Nacht im Gastgewerbe: ein Drittel je begonnene 2 Stunden zwischen 0 und 6 Uhr, 28,50 € für die ganze Nacht');
+    expect(allowanceSchema.safeParse(rule({ ...bar, unit: 'h', amount: null })).success).toBe(false);
+  });
   it('a change applies from its month on', () => {
     const other = rule({ id: '22222222-2222-4222-8222-222222222222', from: '2026-03' });
     const all = withAllowance([rule(), other], rule({ from: '2026-04', label: 'Montage' }));

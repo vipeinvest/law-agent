@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { currentPlace, placeLabel, placeSchema, type Places } from './places';
 import { fmtAmount, PAY_UNITS } from './pay-items';
 import { formatHoursInput } from './hours';
-import { addDays, minutesBetween, toISODate } from './time';
+import { addDays, localDateTimeToInstant, minutesBetween, toISODate } from './time';
 import type { DayResult, ISODate, TimeEntry } from './types';
 
 /** An allowance that follows from the records: so much for each day of a kind. One that was changed is there twice, each with its first month. */
@@ -13,7 +13,8 @@ export const allowanceSchema = z
     from: z.string().regex(/^20\d\d-(0[1-9]|1[0-2])$/),
     label: z.string().trim().min(1).max(80),
     code: z.string().trim().max(20),
-    kind: z.enum(['place', 'oncall', 'night', 'work']),
+    /** `hospitality`: the night supplement of hotels and restaurants, in parts for the hours from midnight to six. */
+    kind: z.enum(['place', 'oncall', 'night', 'work', 'hospitality']),
     /** Only for `place`. */
     place: placeSchema.nullable(),
     /** The day needs at least so many minutes of this kind. */
@@ -26,7 +27,8 @@ export const allowanceSchema = z
     departmentId: z.string().uuid().nullable(),
   })
   .refine((r) => (r.kind === 'place') === (r.place !== null))
-  .refine((r) => (r.unit === 'eur') === (r.amount !== null));
+  .refine((r) => (r.unit === 'eur') === (r.amount !== null))
+  .refine((r) => r.kind !== 'hospitality' || (r.unit === 'eur' && !r.minMinutes && r.days === 'all'));
 export type Allowance = z.infer<typeof allowanceSchema>;
 export const MAX_ALLOWANCES = 30;
 export const allowancesSchema = z.array(allowanceSchema).max(600).refine((all) => new Set(all.map((r) => r.id)).size <= MAX_ALLOWANCES && new Set(all.map((r) => `${r.id} ${r.from}`)).size === all.length);
@@ -80,6 +82,35 @@ function joinNights(days: Day[], kind: 'oncall' | 'night', tz: string): Day[] {
   return out;
 }
 
+/**
+ * Share of the night supplement in the collective agreement of hotels and restaurants (part XV): a third for every two
+ * hours begun between midnight and six; a sixth when work begins at five or later, nothing from half past five on. By
+ * the day a night was booked on. Breaks count as work when only their length is known, not when they were.
+ */
+function hospitalityNights(days: Day[], tz: string): Map<ISODate, number> {
+  const nights = new Map<ISODate, { day: ISODate; minutes: number; from: string }>();
+  for (const d of days) for (const e of d.entries) {
+    if (e.type !== 'work' || !e.startAt || !e.endAt) continue;
+    // ends in the night after its day, or after the next one: a shift from the evening before counts for that night
+    for (let night = toISODate(e.startAt, tz); night <= toISODate(e.endAt, tz); night = addDays(night, 1)) {
+      const [midnight, six] = [localDateTimeToInstant(night, '00:00', tz), localDateTimeToInstant(night, '06:00', tz)];
+      const inside = (from: string, to: string) => Math.max(0, minutesBetween(from > midnight ? from : midnight, to < six ? to : six));
+      const start = new Date(e.startAt).toISOString();
+      const minutes = inside(start, new Date(e.endAt).toISOString()) - (e.breaks ?? []).reduce((n, b) => n + inside(new Date(b.start).toISOString(), new Date(b.end).toISOString()), 0);
+      if (minutes <= 0) continue;
+      const known = nights.get(night);
+      nights.set(night, known ? { ...known, minutes: known.minutes + minutes, from: start < known.from ? start : known.from } : { day: d.date, minutes, from: start });
+    }
+  }
+  const out = new Map<ISODate, number>();
+  for (const [night, { day, minutes, from }] of nights) {
+    const late = (time: string) => from >= localDateTimeToInstant(night, time, tz);
+    const share = late('05:30') ? 0 : late('05:00') ? 1 / 6 : Math.min(3, Math.ceil(minutes / 120)) / 3;
+    if (share) out.set(day, (out.get(day) ?? 0) + share);
+  }
+  return out;
+}
+
 /** Minutes of the day that count for this allowance; 0 when it does not count. */
 function minutesOf(r: Allowance, d: Day, places: Places): number {
   // half days off that the company gives, like 24 December, are no holidays
@@ -98,6 +129,10 @@ function minutesOf(r: Allowance, d: Day, places: Places): number {
 
 /** Days and quantity of a month. `counts`: the days on which the person was in the department. */
 export function countAllowance(r: Allowance, days: Day[], places: Places, tz = 'Europe/Vienna', counts: (date: ISODate) => boolean = () => true): { days: number; qty: number } {
+  if (r.kind === 'hospitality') {
+    const nights = [...hospitalityNights(days, tz)].filter(([date]) => counts(date));
+    return { days: nights.length, qty: Math.round(nights.reduce((n, [, share]) => n + Math.round(share * r.amount! * 100), 0)) / 100 };
+  }
   const list = r.kind === 'oncall' || r.kind === 'night' ? joinNights(days, r.kind, tz) : days;
   const counted = list.filter((d) => counts(d.date)).map((d) => minutesOf(r, d, places)).filter((m) => m > 0);
   const n = counted.length;
@@ -107,6 +142,7 @@ export function countAllowance(r: Allowance, days: Day[], places: Places, tz = '
 
 /** "je Tag im Außendienst ab 3 h, nur Sa, So und Feiertag" */
 export function describeAllowance(r: Allowance, department?: string | null): string {
+  if (r.kind === 'hospitality') return [`je Nacht im Gastgewerbe: ein Drittel je begonnene 2 Stunden zwischen 0 und 6 Uhr, ${fmtAmount(r.amount!, 'eur')} für die ganze Nacht`, r.departmentId && `nur ${department ?? 'eine gelöschte Abteilung'}`].filter(Boolean).join(', ');
   const what = { place: `je Tag am Ort „${r.place ? placeLabel(r.place) : ''}“`, oncall: 'je Tag Rufbereitschaft', night: 'je Tag mit Nachtarbeit', work: 'je Arbeitstag' }[r.kind];
   return [
     what + (r.minMinutes > 1 ? ` ab ${formatHoursInput(r.minMinutes)} h` : ''),

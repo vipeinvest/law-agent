@@ -97,7 +97,7 @@ export function TakeAllowances({ year, month, rules, suggestions, onSaved }: All
                           <span className="flex-1 min-w-0">
                             <span className="[overflow-wrap:anywhere]">{x.name}</span>
                             <span className="block text-muted">
-                              {x.days} {x.days === 1 ? 'Tag' : 'Tage'}
+                              {x.days} {r.kind === 'hospitality' ? (x.days === 1 ? 'Nacht' : 'Nächte') : x.days === 1 ? 'Tag' : 'Tage'}
                               {x.there && `, eingetragen sind schon ${x.there}`}
                             </span>
                             {x.open && <Badge tone="amber">Monat nicht freigegeben</Badge>}
@@ -143,6 +143,7 @@ export function AllowanceRules({ year, month, rules: known, places, departments,
   const [v, setV] = useState<typeof EMPTY | null>(known.length ? null : added);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const hotel = v?.what === 'hospitality';
   const latest = allowancesIn(rules);
   const used = latest.flatMap((r) => (r.place && !places.includes(r.place) ? [r.place] : []));
 
@@ -165,7 +166,7 @@ export function AllowanceRules({ year, month, rules: known, places, departments,
     const min = v.min.trim() ? parseHours(v.min) : 0;
     if (min === null || min > 1440) return setError('Bitte bei „Ab wie vielen Stunden am Tag“ höchstens 24 Stunden angeben, z. B. 3 oder 4:30.');
     const amount = v.unit === 'eur' ? parseAmount(v.amount) : null;
-    if (v.unit === 'eur' && (amount === null || amount <= 0 || amount > 10_000)) return setError('Bitte den Betrag je Tag angeben, z. B. 12,50.');
+    if (v.unit === 'eur' && (amount === null || amount <= 0 || amount > 10_000)) return setError('Bitte den Betrag angeben, z. B. 12,50.');
     const place = v.what.startsWith('place:') ? (v.what.slice(6) as EntryLocation) : null;
     const rule: Allowance = { id: v.id || newId(), from: v.from, label: v.label.trim(), code: v.code.trim(), kind: place ? 'place' : (v.what as Allowance['kind']), place, minMinutes: min, days: v.days, unit: v.unit, amount, departmentId: v.departmentId || null };
     void store(withAllowance(rules, rule));
@@ -201,7 +202,7 @@ export function AllowanceRules({ year, month, rules: known, places, departments,
               <input id="al-label" className="input" value={v.label} onChange={(e) => setV({ ...v, label: e.target.value })} maxLength={80} required placeholder="z. B. Außendienst" autoComplete="off" />
             </Field>
             <Field label="Für jeden Tag mit" htmlFor="al-what">
-              <select id="al-what" className="input" value={v.what} onChange={(e) => setV({ ...v, what: e.target.value })} required>
+              <select id="al-what" className="input" value={v.what} onChange={(e) => setV(e.target.value === 'hospitality' ? { ...v, what: 'hospitality', min: '', days: 'all', unit: 'eur', label: v.label || 'Nachtarbeitszuschlag' } : { ...v, what: e.target.value })} required>
                 <option value="">Bitte wählen</option>
                 {[...new Set([...places, ...used])].map((l) => (
                   <option key={l} value={`place:${l}`}>
@@ -211,18 +212,23 @@ export function AllowanceRules({ year, month, rules: known, places, departments,
                 <option value="oncall">Rufbereitschaft</option>
                 <option value="night">Nachtarbeit</option>
                 <option value="work">Arbeit</option>
+                <option value="hospitality">Nachtarbeit im Gastgewerbe (0 bis 6 Uhr)</option>
               </select>
             </Field>
-            <Field label="An welchen Tagen" htmlFor="al-days">
-              <select id="al-days" className="input" value={v.days} onChange={(e) => setV({ ...v, days: e.target.value as Allowance['days'] })}>
-                <option value="all">An allen</option>
-                <option value="workdays">Montag bis Freitag, ohne Feiertage</option>
-                <option value="off">Samstag, Sonntag und Feiertag</option>
-              </select>
-            </Field>
-            <Field label="Ab wie vielen Stunden am Tag (optional)" htmlFor="al-min">
-              <HoursInput id="al-min" value={v.min} onChange={(min) => setV({ ...v, min })} />
-            </Field>
+            {!hotel && (
+              <>
+                <Field label="An welchen Tagen" htmlFor="al-days">
+                  <select id="al-days" className="input" value={v.days} onChange={(e) => setV({ ...v, days: e.target.value as Allowance['days'] })}>
+                    <option value="all">An allen</option>
+                    <option value="workdays">Montag bis Freitag, ohne Feiertage</option>
+                    <option value="off">Samstag, Sonntag und Feiertag</option>
+                  </select>
+                </Field>
+                <Field label="Ab wie vielen Stunden am Tag (optional)" htmlFor="al-min">
+                  <HoursInput id="al-min" value={v.min} onChange={(min) => setV({ ...v, min })} />
+                </Field>
+              </>
+            )}
             {(departments.length > 0 || v.departmentId) && (
               <Field label="Für wen" htmlFor="al-dep">
                 <select id="al-dep" className="input" value={v.departmentId} onChange={(e) => setV({ ...v, departmentId: e.target.value })}>
@@ -236,23 +242,29 @@ export function AllowanceRules({ year, month, rules: known, places, departments,
                 </select>
               </Field>
             )}
-            <div className="grid grid-cols-2 gap-3">
-              <Field label="Was gemeldet wird" htmlFor="al-unit">
-                <select id="al-unit" className="input" value={v.unit} onChange={(e) => setV({ ...v, unit: e.target.value as Allowance['unit'] })}>
-                  <option value="st">Anzahl (Stück)</option>
-                  <option value="d">Anzahl (Tage)</option>
-                  <option value="h">Stunden</option>
-                  <option value="eur">Betrag je Tag</option>
-                </select>
+            {hotel ? (
+              <Field label="Euro für die ganze Nacht" htmlFor="al-amount" hint="Der volle Zuschlag aus der Lohn- oder Gehaltsordnung. Fairhours rechnet ein Drittel je begonnene 2 Stunden, ein Sechstel bei Beginn ab 5 Uhr und nichts bei Beginn ab 5:30 Uhr.">
+                <input id="al-amount" className="input" inputMode="decimal" value={v.amount} onChange={(e) => setV({ ...v, amount: e.target.value })} required placeholder="28,50" autoComplete="off" />
               </Field>
-              {v.unit === 'eur' ? (
-                <Field label="Euro je Tag" htmlFor="al-amount">
-                  <input id="al-amount" className="input" inputMode="decimal" value={v.amount} onChange={(e) => setV({ ...v, amount: e.target.value })} required placeholder="12,50" autoComplete="off" />
+            ) : (
+              <div className="grid grid-cols-2 gap-3">
+                <Field label="Was gemeldet wird" htmlFor="al-unit">
+                  <select id="al-unit" className="input" value={v.unit} onChange={(e) => setV({ ...v, unit: e.target.value as Allowance['unit'] })}>
+                    <option value="st">Anzahl (Stück)</option>
+                    <option value="d">Anzahl (Tage)</option>
+                    <option value="h">Stunden</option>
+                    <option value="eur">Betrag je Tag</option>
+                  </select>
                 </Field>
-              ) : (
-                <span />
-              )}
-            </div>
+                {v.unit === 'eur' ? (
+                  <Field label="Euro je Tag" htmlFor="al-amount">
+                    <input id="al-amount" className="input" inputMode="decimal" value={v.amount} onChange={(e) => setV({ ...v, amount: e.target.value })} required placeholder="12,50" autoComplete="off" />
+                  </Field>
+                ) : (
+                  <span />
+                )}
+              </div>
+            )}
             <Field label="Gilt ab" htmlFor="al-from" hint={rules.some((r) => r.id === v.id && r.from < v.from) ? 'Für die Monate davor bleibt es, wie es war.' : undefined}>
               <select id="al-from" className="input" value={v.from} onChange={(e) => setV({ ...v, from: e.target.value })}>
                 {months.map((m) => (
