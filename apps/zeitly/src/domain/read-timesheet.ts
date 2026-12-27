@@ -26,7 +26,7 @@ export interface ReadSheet {
   unread: UnreadLine[];
   /** The lines only have the number of the day, and no heading says which month it is. */
   needsMonth: boolean;
-  /** No names, and the lines of a day overlap: probably the list of several people. */
+  /** The same days come more than once without a name beside them: nobody can say whether that is one person. */
   mixed: boolean;
 }
 
@@ -43,9 +43,13 @@ const WEEKDAY = /^(?:(?:mo|di|mi|do|fr|sa|so)(?:\.|(?=[\s,]|$))|(?:mon|diens|don
 const TOTAL = /^(?:summe|gesamt|total|übertrag|saldo)(?!\p{L})/iu;
 const WEEK = /^(?:soll|ist|woche|kw)(?!\p{L})/iu;
 const WHO = /^(?:mitarbeiter(?:[:*/]?in)?|(?:dienst|arbeit)nehmer(?:[:*/]?in)?|(?:vor- und )?(?:nach|zu)?name|person)(?!\p{L})\s*:?\s*/iu;
-const AWAY = /^(?:urlaub|krank(?:enstand|meldung)?|zeitausgleich|za|pflege(?:urlaub|freistellung)|sonderurlaub|betriebsurlaub)$/i;
+const AWAY = /^(?:urlaub(?:s?tage?)?|krank(?:enstand|meldung)?|zeitausgleich|za|pflege(?:urlaub|freistellung)|sonderurlaub|betriebsurlaub)(?!\p{L})|^[uk]$/iu;
 const AWAY_WORD = /(?<!\p{L})(?:urlaub|krank(?:enstand)?|zeitausgleich|pflegeurlaub|pflegefreistellung|sonderurlaub|betriebsurlaub)(?!\p{L})/iu;
 const NOTHING = /^[-–—\s]*$/;
+/** Who signs, checks or pays is not the person whose times these are. */
+const OTHERS = /(?:dienst|arbeit|auftrag)geber|vorgesetzt|unterschrift|unterzeichn|(?:ge|über)prüf|genehmigt|freigegeben|freigabe|kontroll|erstellt|gedruckt|verantwortlich|bearbeite|bauleit|(?<!\p{L})(?:leitung|chef|kunde|inhaber|firma)/iu;
+/** Companies, places and parts of a table. */
+const NOBODY = /(?<!\p{L})(?:\p{L}+erei|gmbh|kg|og|e\. ?u\.?|café|cafe|gast(?:haus|hof|stätte)|wirtshaus|autohaus|kaufhaus|hotel|restaurant|pizzeria|imbiss|praxis|ordination|apotheke|friseur|salon|verein|werk|büro|home.?office|telearbeit|außendienst|innendienst|lager|küche|werkstatt|montage|baustelle|filiale|standort|projekt|objekt|abteilung|service|kasse|theke|verkauf|zentrale|(?:erste|zweite|dritte|vierte|fünfte|letzte)r?|\p{L}*woche|vormittags?|mittags?|nachmittags?|abends?|morgens?|nachts?|früh|spät|\p{L}*dienst|\p{L}*schicht|tour|teil|seite|blatt|liste|\p{L}*tag|\p{L}*tage|\p{L}*stunden|summe|gesamt|soll|ist|plan|arbeitszeit|zeiten|bemerkung|notiz)(?!\p{L})/iu;
 
 type Column = 'date' | 'who' | 'from' | 'to' | 'span' | 'break' | 'breakFrom' | 'breakTo' | 'total';
 function columnOf(heading: string): Column | null {
@@ -59,7 +63,7 @@ function columnOf(heading: string): Column | null {
   if (to) return 'to';
   if (/^(datum|date|tag|arbeitstag|tag\/datum|datum\/tag)$/.test(h)) return 'date';
   if (/^(ma|mitarbeiter|dienstnehmer|arbeitnehmer|kolleg|(vor|nach|zu|familien)?name|vor- und|person)(?!al)/.test(h) && !/nr|nummer|^ma./.test(h)) return 'who';
-  if (/stunden|std|dauer|summe|gesamt|netto|arbeitszeit|^ist/.test(h) && !/über|mehr|saldo|plus|minus|konto|nacht|sonn|feier/.test(h)) return 'total';
+  if (/stunden|std|dauer|summe|gesamt|netto|arbeitszeit|^(uhr|dienst)?zeit(en)?$|^ist/.test(h) && !/über|mehr|saldo|plus|minus|konto|nacht|sonn|feier/.test(h)) return 'total';
   return null;
 }
 
@@ -148,12 +152,14 @@ function looseSpans(cells: string[]): Spans {
   const LENGTH = String.raw`${PIECE}\s*(?:-|–|bis)\s*${PIECE}|\d\s*[x×]\s*\d+|(?:½|1\/2|halbe|eine)\s*(?:h|std|stunde)?|\d+(?:[.,:]\d+)?\s*(?:min(?:uten)?|h|std|stunden?)?`;
   const WITH_UNIT = String.raw`(?:½|1\/2|halbe|eine)\s*(?:h|std|stunde)?|(?<![\d.,:])\d+(?:[.,:]\d+)?\s*(?:min(?:uten)?|h|std|stunden?)`;
   let rest = cells
-    .join(' ')
+    .join('\t')
     .replace(new RegExp(`(?:pause|mittag|jause|p\\.)\\s*:?\\s*(${LENGTH})|(${WITH_UNIT})\\.?\\s*(?:pause|mittag|jause)(?!\\p{L})|(\\d+\\s*min)(?:uten)?\\.?(?!\\p{L})`, 'giu'), (_, a, b, c) => add(a ?? b ?? c))
     .replace(/keine pause|ohne pause/gi, () => add('0'));
   const spans: Array<[string, string]> = [];
   const TIME = String.raw`\d{1,2}(?:[:.]\d{2})?|(?!20[2-9]\d)[0-2]\d[0-5]\d`;
-  rest = rest.replace(new RegExp(`(?<![\\d.,:])(${TIME})\\s*(?:h|uhr)?\\s*(?:-|–|—|bis)\\s*(${TIME})(?![\\d:]|[.,]\\d)`, 'gi'), (all, a, b) => {
+  rest = rest.replace(new RegExp(`(?<![\\d.,:])(${TIME})\\s*(?:h|uhr)?\\s*(?:-|–|—|bis)\\s*(${TIME})(?![\\d:]|[.,]\\d)`, 'gi'), (all, a, b, at, whole) => {
+    // "Hauptstraße 12-14", "Top 8-9"
+    if (!/[:.]|\d{4}|uhr/i.test(all) && !/^ ?(?:uhr|h)(?!\p{L})/iu.test(whole.slice(at + all.length)) && /(?<!(?<!\p{L})(?:von|ab|zeit|arbeitszeit|arbeit|uhr|und|dann))[\p{L}.)] *$/iu.test(whole.slice(0, at))) return all;
     const start = clock(a);
     const end = start && clock(b, start);
     if (!start || !end) return all;
@@ -183,9 +189,10 @@ function looseSpans(cells: string[]): Spans {
   if (unclear) return { why: 'Pause nicht erkannt' };
   if (pause === null) {
     const whole = spans.reduce((n, [a, b]) => n + gross(a, b), 0);
-    // a number behind a word belongs to it: "Hauptstraße 45"
+    // a number beside a word may belong to it: "Hauptstraße 45", "30 km", "2 Türen"
     const tokens = rest.split(/\s+/).filter(Boolean);
-    const numbers = tokens.filter((x, i) => /^\d{1,3}(?:,\d+)?$/.test(x) && (!/\p{L}/u.test(tokens[i - 1] ?? '') || cells.some((c) => c.trim() === x)));
+    const alone = (i: number) => !/[\p{L}–-]/u.test(tokens[i - 1] ?? '') && !(/^(?:k?m|m²|m2|qm|lfm|kg|t|l|stk|stück|%|€|euro)(?!\p{L})/iu.test(tokens[i + 1] ?? '') || (/^\p{L}/u.test(tokens[i + 1] ?? '') && Number(tokens[i].replace(',', '.')) % 5 !== 0));
+    const numbers = tokens.filter((x, i) => /^\d{1,3}(?:,\d+)?$/.test(x) && (cells.some((c) => c.trim() === x) || alone(i)));
     const first = left.length ? [minutes(left[0])] : numbers.length ? [numbers[0]].flatMap((x) => ((n) => (n <= 4 || (n * 60 <= whole && n <= 16) ? hours(x) : [n]))(Number(x.replace(',', '.')))) : [];
     pause = first.length ? (first[0] <= 120 && first[0] < whole ? first[0] : breakFromTotal(whole, first)) : null;
   }
@@ -242,20 +249,43 @@ function columnSpans(row: string[], cols: Array<Column | null>): Spans {
 const CAPITAL = /^\p{Lu}[\p{L}.'’-]*$/u;
 /** "Anna", "Anna Huber" or "Huber Anna": at least one word is a first name we know. */
 const isName = (s: string): boolean => ((words) => words.length <= 4 && words.every((w) => CAPITAL.test(w)) && !words.every((w) => MONTH_WORD.test(w)) && words.some(isFirstName))(s.trim().split(/\s+/));
+/** Somebody who may be named: no company, no place, no boss. */
+const isWho = (s: string) => /^\p{Lu}/u.test(s) && s.split(/\s+/).every((w) => CAPITAL.test(w)) && s.split(/\s+/).length <= 4 && !NOBODY.test(s) && !OTHERS.test(s) && !s.split(/\s+/).some((w) => MONTH_WORD.test(w) && !isFirstName(w));
 /** Whose list it is, from a title such as "Tischlerei Holzer, Lena Berger". */
 function nameIn(cell: string): string {
   const turned = /^(\p{Lu}[\p{L}'’-]+), ?(\p{Lu}[\p{L}'’-]+)$/u.exec(cell.trim());
   if (turned && isFirstName(turned[2]) && !isFirstName(turned[1])) return `${turned[2]} ${turned[1]}`;
-  return cell.split(/[,;:–|]\s*|\s-\s/).find(isName)?.trim() ?? '';
+  return cell.split(/[,;:–|]\s*|\s-\s/).find((x) => isName(x) && isWho(x.trim()))?.trim() ?? '';
+}
+
+/** "Name: Lena Berger   Personalnr: 17", "Name: | Berger | Vorname: | Lena". */
+function labelled(row: string[]): { name: string; given: string } {
+  const value = (label: RegExp) => {
+    const at = row.findIndex((c) => label.test(c.trim()));
+    if (at < 0) return '';
+    const own = row[at].trim().replace(label, '');
+    const text = (own || row.slice(at + 1).find((c) => c.trim()) || '').split(/\s{2,}|\s+\p{L}[\p{L}.-]*\s*:/u)[0].trim();
+    const name = nameIn(text) || (/^\p{L}+, ?\p{L}+$/u.test(text) ? text : text.split(/[,;]/)[0].trim());
+    return /^\p{L}[^\d:]*\p{L}\.?$/u.test(name) && !columnOf(name) && !WEEKDAY.test(name) ? name : '';
+  };
+  return { name: value(WHO), given: value(/^vorname\s*:?\s*(?!\p{L}*name)/iu) };
 }
 
 /** One table for several people side by side: whose column it is, by its heading or the row above. */
 function peopleOfColumns(headings: string[], cols: Array<Column | null>, above: string[]): string[] | null {
-  const mine = (c: Column | null | undefined) => !!c && c !== 'date' && c !== 'who';
-  const own = headings.map((h, i) => (mine(cols[i]) ? h.replace(/(?<!\p{L})(?:von|bis|start|ende|beginn|kommen|gehen|pause|stunden|std)(?!\p{L})|[():.-]/giu, ' ').trim().replace(/\s+/g, ' ') : ''));
+  const times = (i: number) => cols[i] === 'from' || cols[i] === 'to' || cols[i] === 'span';
+  if (cols.filter((c) => c === 'from' || c === 'span').length < 2) return null;
+  const own = headings.map((h) => h.replace(/(?<!\p{L})(?:von|bis|start|ende|beginn|kommen|gehen|pause|stunden|std|uhrzeit|zeit)(?!\p{L})|[():.-]/giu, ' ').trim().replace(/\s+/g, ' '));
   let last = '';
-  const over = headings.map((_, i) => ((last = above[i]?.trim() || last), mine(cols[i]) ? last : ''));
-  return [own, over].find((names) => new Set(names.filter(isName)).size > 1)?.map((n) => (isName(n) ? n : '')) ?? null;
+  const over = headings.map((_, i) => (last = above[i]?.trim() || last));
+  for (const names of [own, over]) {
+    const all = [...new Set(names.filter((n, i) => times(i) && n))];
+    if (all.length < 2 || all.some((n) => NOBODY.test(n) || WEEKDAY.test(n)) || !(all.some(isName) || all.every(isWho))) continue;
+    // breaks and sums belong to the person in front of them
+    let who = '';
+    return names.map((n, i) => (cols[i] && cols[i] !== 'date' && cols[i] !== 'who' ? (who = all.includes(n) ? n : times(i) ? '' : who) : ''));
+  }
+  return null;
 }
 
 /** A date with month and day the other way round, "11/28/2026", tells how all others in the list are meant. */
@@ -264,25 +294,38 @@ function usualDates(text: string): string {
   if (!slashed.some((m) => Number(m[2]) > 12) || slashed.some((m) => Number(m[1]) > 12)) return text;
   return text.replace(/(?<!\d)(\d{1,2})\/(\d{1,2})\/(\d{4})(?!\d)/g, '$2/$1/$3');
 }
+const SENDER = '\u0001';
 /** Times with AM and PM, and messages copied out of WhatsApp: who has sent it, and on which day. */
 const plain = (text: string): string =>
   (/\d\s*p\.?m\b/i.test(text) ? text.replace(/(?<!\d)(\d{1,2})(?:[:.](\d{2}))?\s*([ap])\.?m\b\.?/gi, (_, h, m, half) => `${(Number(h) % 12) + (/p/i.test(half) ? 12 : 0)}:${m ?? '00'}`) : text).replace(
-    /^\u200e?\[?(\d{1,2}\.\d{1,2}\.\d{2,4}),? \d{1,2}:\d{2}(?::\d{2})?\]?(?: [-–])? ([^:\n\t]{1,40}): ?(.*)$/gm,
-    (_, date, who, message) => `${who}\t${/^\D{0,15}\d{1,2}\.\s?(?:\d{1,2}\.|\p{L}{3})/u.test(message) ? message : `${date} ${message}`}`,
+    /^\u200e?(?:\[(\d{1,2}\.\d{1,2}\.\d{2,4}),? \d{1,2}:\d{2}(?::\d{2})?\]|(\d{1,2}\.\d{1,2}\.\d{2,4}),? \d{1,2}:\d{2}(?::\d{2})? [-–]) ([^:\n\t]{0,40}[^:\n\t\d ][^:\n\t]{0,40}|\+[\d ]{8,20}): (.*)$/gm,
+    (_, inBrackets, before, who, message) => {
+      const sent = inBrackets ?? before;
+      const day = parseDate(sent);
+      const back = /(?<!\p{L})vorgestern(?!\p{L})/iu.test(message) ? 2 : /(?<!\p{L})gestern(?!\p{L})/iu.test(message) ? 1 : 0;
+      return `${SENDER}${who.replace(/^~\s*/, '')}\t${/^\D{0,15}\d{1,2}\.\s?(?:\d{1,2}\.|\p{L}{3})/u.test(message) ? message : `${day ? addDays(day, -back) : sent} ${message}`}`;
+    },
   );
+/** Spreadsheets drop the last zero of a typed "7,30"; other times of the list tell that minutes are meant. */
+function minutesBehindComma(rows: string[][]): string[][] {
+  const cells = rows.flat();
+  if (!cells.some((c) => /^\d{1,2},(?:15|45)$/.test(c)) || cells.some((c) => /^\d{1,2},(?:25|5|75)$/.test(c))) return rows;
+  return rows.map((r) => r.map((c) => c.replace(/^(\d{1,2}),([1-4])$/, '$1,$20')));
+}
 
 /** `month` ("2026-11") helps where the lines only have the number of the day; `today` gives dates without a year theirs. */
 export function readTimesheet(text: string, today: ISODate, month: string | null = null): ReadSheet {
   const out: ReadSheet = { shifts: [], absent: [], unread: [], needsMonth: false, mixed: false };
   const lines = text.split(/\r?\n/, MAX_LINES);
   for (const l of lines) if (l.length > MAX_LINE) out.unread.push({ text: `${l.slice(0, 80)} …`, why: 'Zeile zu lang' });
-  const rows = parseCsv(plain(usualDates(lines.filter((l) => l.length <= MAX_LINE).join('\n'))));
+  const rows = minutesBehindComma(parseCsv(plain(usualDates(lines.filter((l) => l.length <= MAX_LINE).join('\n')))));
 
   let cols: Array<Column | null> | null = null;
   let headings: string[] = [];
   let columnPeople: string[] | null = null;
   /** Dates as headings, one line per person. */
   let across: Array<ISODate | null> | null = null;
+  let acrossWho = '';
   let context: { year: number | null; month: number | null } = month ? { year: Number(month.slice(0, 4)), month: Number(month.slice(5, 7)) } : { year: null, month: null };
   let last: ISODate | null = null;
   let above: string[] = [];
@@ -292,18 +335,37 @@ export function readTimesheet(text: string, today: ISODate, month: string | null
     name: string;
     /** What stands above it, and may be a name. */
     title: string;
-    shifts: ListedShift[];
-    absent: ReadSheet['absent'];
+    /** Its person stood right above the first day, as in lists without headings. */
+    bare: boolean;
+    shifts: Array<ListedShift & { beside: string }>;
+    absent: Array<ReadSheet['absent'][number] & { beside: string }>;
   }
-  const parts: Part[] = [{ name: '', title: '', shifts: [], absent: [] }];
+  const parts: Part[] = [{ name: '', title: '', bare: false, shifts: [], absent: [] }];
   let part = parts[0];
-  let title = '';
+  const empty = () => !part.shifts.length && !part.absent.length;
+  /** The person in a column of names, and what stands in front of the date where there are no headings. */
   let lastWho = '';
-  const begin = (name: string) => {
-    if (part.shifts.length || part.absent.length) parts.push((part = { name, title: '', shifts: [], absent: [] }));
-    else part.name = name;
-    lastWho = '';
-    last = null;
+  let beside = '';
+  /** What was read above the next days. */
+  let next = { name: '', given: '', guess: '', title: '', line: '' };
+  // where a list says "Name:", every other name in it is somebody else's: the boss, a customer, a signature
+  const hasLabel = rows.some((r) => labelled(r).name);
+  const begin = (name: string, title: string, bare: boolean) => {
+    if (empty()) [part.name, part.title, part.bare] = [name || part.name, title || part.title, bare];
+    else parts.push((part = { name, title, bare, shifts: [], absent: [] }));
+    lastWho = beside = '';
+  };
+  /** Days follow: whose are they? A name that only may be one counts when the list bears it out. */
+  const settle = (header: boolean, date: ISODate | null) => {
+    const { name, given, guess, title, line } = next;
+    next = { name: '', given: '', guess: '', title: '', line: '' };
+    const said = given && !name.includes(' ') ? `${given} ${name}`.trim() : name;
+    if (said) return begin(said, '', false);
+    if (guess && !hasLabel) {
+      if (header || empty() || part.bare || (date && last && date <= last)) return begin(guess, '', !header);
+      out.unread.push({ text: line, why: 'nicht als Name erkannt' });
+    }
+    if (header || title) begin('', title, false);
   };
 
   const calendar = (y: number, m: number, d: number) => parseDate(`${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`);
@@ -339,38 +401,55 @@ export function readTimesheet(text: string, today: ISODate, month: string | null
     if (got.pause !== null && got.pause >= whole) return void out.unread.push({ text: line, why: 'Pause so lang wie die Arbeitszeit' });
     // a break belongs to the longest part of the day
     const longest = got.spans.reduce((best, s, i) => (gross(...s) > gross(...got.spans[best]) ? i : best), 0);
-    got.spans.forEach(([start, end], i) => part.shifts.push({ person, date, start, end, breakMinutes: i === longest ? got.pause && Math.min(got.pause, gross(start, end) - 1) : got.pause === null ? null : 0 }));
+    got.spans.forEach(([start, end], i) => part.shifts.push({ person, beside, date, start, end, breakMinutes: i === longest ? got.pause && Math.min(got.pause, gross(start, end) - 1) : got.pause === null ? null : 0 }));
   };
 
   for (const row of rows) {
-    const line = row.filter(Boolean).join(' ').replace(/\s+/g, ' ');
+    const line = row.filter(Boolean).join(' ').replace(SENDER, '').replace(/\s+/g, ' ');
     const found = row.map(columnOf);
-    const table = (found.includes('from') && found.includes('to')) || (found.includes('span') && (found.includes('date') || found.includes('who')));
+    const table = (found.includes('from') && found.includes('to')) || ((found.includes('span') || row.some((c) => /^(uhr|arbeits|dienst)?zeit(en)?$/i.test(c.trim()))) && (found.includes('date') || found.includes('who')));
     if (table && !/\d{1,2}[:.]\d{2}/.test(line)) {
       // "Pause von | bis"
       found.forEach((c, i) => c === 'to' && found[i - 1] === 'breakFrom' && /^(bis|ende)$/i.test(row[i].trim()) && (found[i] = 'breakTo'));
       // the sum of the breaks beside them
       if (found.filter((c) => c === 'break').length > 1) found.forEach((c, i) => c === 'break' && /summe|gesamt/i.test(row[i]) && (found[i] = null));
-      if (cols && part.shifts.length) begin('');
-      part.title ||= title;
-      title = '';
+      settle(true, null);
+      last = null;
       [cols, headings, across] = [found, row, null];
       columnPeople = peopleOfColumns(row, found, above);
       continue;
     }
+    const first = row.findIndex((c) => c.replace(WEEKDAY, ''));
+    const sender = row[0]?.startsWith(SENDER) ? row[0].slice(1).trim() : '';
+    if (sender) row[0] = '';
+
+    // the days as headings: dates, or "2 | 3 | 4" below the name of the month
     const dates = row.map((c) => dayIn(c, false));
-    if (dates.filter((d) => d?.date && !d.rest.trim()).length > 2) {
-      [across, cols] = [dates.map((d) => d?.date ?? null), null];
+    const pure = dates.filter((d) => d?.date && !d.rest.trim()).length;
+    const heads = !row[0]?.trim() || !!columnOf(row[0]);
+    if (pure > 2 || (pure === 2 && heads && !row.some((c, i) => c.trim() && !dates[i] && !columnOf(c)))) {
+      settle(true, null);
+      [across, cols, acrossWho] = [dates.map((d) => d?.date ?? null), null, ''];
+      continue;
+    }
+    const numbers = row.map((c) => dayIn(c, true));
+    const bare = numbers.flatMap((d, i) => (d?.bare ? [Number(/\d+/.exec(row[i])![0])] : []));
+    if (bare.length > 2 && !numbers[0]?.bare && bare.every((n, i) => !i || n > bare[i - 1]) && bare.filter((n, i) => i && n === bare[i - 1] + 1).length > 1 && row.every((c, i) => numbers[i]?.bare || !/\d/.test(c))) {
+      settle(true, null);
+      if (!context.month) out.needsMonth = true;
+      [across, cols, acrossWho] = [numbers.map((d) => d?.date ?? null), null, ''];
       continue;
     }
 
-    const first = row.findIndex((c) => c.replace(WEEKDAY, ''));
     const named = cols ? Math.max(cols.findIndex((c, i) => c === 'date' && /dat/i.test(headings[i])), cols.indexOf('date')) : -1;
-    if (across && !dates[first]?.date) {
-      const who = row.find((c) => /^\p{L}/u.test(c)) ?? '';
-      across.forEach((date, i) => date && hasLength(row[i] ?? '') && take(who, date, `${who} ${row[i]}`.trim(), looseSpans([row[i]]), false));
+    if (across && !dates[first]?.date && row.some((c, i) => across![i] !== undefined && hasLength(c))) {
+      // also "Anna | Huber", and a second line of the same person without the name
+      const until = across.findIndex((d) => d);
+      acrossWho = row.slice(0, until < 0 ? 1 : Math.max(until, 1)).filter((c) => /^\p{L}/u.test(c)).join(' ') || acrossWho;
+      across.forEach((date, i) => date && hasLength(row[i] ?? '') && take(acrossWho, date, `${acrossWho} ${row[i]}`.trim(), looseSpans([row[i]]), false));
       continue;
     }
+    if (across && !dates[first]?.date && row.some((c) => AWAY.test(c.trim()))) continue;
     // "Anna: Mo 2.11. 7:00-16:00"
     const spoken = first >= 0 && !WHO.test(row[first]) ? /^(\p{L}[\p{L} .'’-]{1,40}):\s+(.*\d.*)$/u.exec(row[first]) : null;
     if (spoken && dayIn(spoken[2], false)) row.splice(first, 1, /^(datum|zeitraum|monat|von|stand|woche|abrechnung|periode|tag)/i.test(spoken[1]) ? '' : spoken[1], spoken[2]);
@@ -388,13 +467,15 @@ export function readTimesheet(text: string, today: ISODate, month: string | null
       const summary = TOTAL.test(line) || WEEK.test(line);
       // a title: whose list it is, and of which month
       if (times < 2) {
+        const label = labelled(row);
         const who = row.findIndex((c) => WHO.test(c));
-        const said = who >= 0 ? row[who].replace(WHO, '') || row.slice(who + 1).find((c) => c && /\p{L}{2}/u.test(c)) || '' : '';
-        const own = (said && (nameIn(said) || (/^\p{L}+, ?\p{L}+$/u.test(said) ? said : said.split(/[,;]/)[0].trim()))) || (first >= 0 && !summary && !/\d{1,2}[:.]\d{2}/.test(line) ? nameIn(row[first]) : '');
-        if (own) begin(own);
-        else if (!summary && !AWAY_WORD.test(line)) {
+        if (label.name) next = { ...next, name: label.name, given: label.given || next.given };
+        else if (label.given) next.given = label.given;
+        else if (first >= 0 && !summary && !OTHERS.test(line) && !AWAY_WORD.test(line) && !/\d{1,2}[:.]\d{2}/.test(line)) {
           const words = line.replace(MONTH, ' ').replace(/20\d{2}|stunden(?:liste|aufzeichnung|zettel)|(?:arbeits)?zeit(?:aufzeichnung|nachweis|erfassung)|monat/gi, ' ').replace(/\s+/g, ' ').trim();
-          if (/^\p{L}[\p{L} .,'’&-]{2,60}$/u.test(words)) title = words;
+          const guess = nameIn(row[first]) || (isName(words) && isWho(words) ? words : '');
+          if (guess) next = { ...next, guess, title: '', line };
+          else if (/^\p{L}[\p{L} .,'’&-]{2,60}$/u.test(words)) next = { ...next, title: words };
         }
         above = row;
         const together = MONTH_YEAR.exec(line);
@@ -426,44 +507,98 @@ export function readTimesheet(text: string, today: ISODate, month: string | null
       if (!month) context = { year: Number(date.slice(0, 4)), month: Number(date.slice(5, 7)) };
       continue;
     }
+    if (Object.values(next).some(Boolean)) settle(false, date);
     last = date;
 
     const whoAt = cols ? cols.flatMap((c, i) => (c === 'who' ? [i] : [])).sort((a, b) => Number(/^vor/i.test(headings[b])) - Number(/^vor/i.test(headings[a]))) : [];
-    const before = !cols && at > 0 ? row.slice(0, at).filter((c) => /^\p{L}[\p{L} .,'’-]+$/u.test(c) && c.replace(WEEKDAY, '')).join(' ') : '';
-    const behind = !cols && !before && row.length > 1 ? row.slice(at + 1).find((c) => isName(c)) ?? '' : '';
     // the name often only stands in the first of its lines
-    lastWho = whoAt.map((i) => row[i]?.trim()).filter(Boolean).join(' ') || before || behind || lastWho;
+    lastWho = sender || whoAt.map((i) => row[i]?.trim()).filter(Boolean).join(' ') || lastWho;
+    if (!cols && at > 0) beside = row.slice(0, at).filter((c) => /^\p{L}[\p{L} .,'’-]+$/u.test(c) && c.replace(WEEKDAY, '')).join(' ') || beside;
 
-    const cells = row.filter((_, i) => i !== at && !whoAt.includes(i));
-    if (cells.some((c) => AWAY.test(c.trim())) || (!cols && AWAY_WORD.test(others.join(' ')))) {
-      part.absent.push({ person: lastWho, date });
-      if (times > 1) out.unread.push({ text: line, why: 'zählt nicht als Arbeit' });
+    if (cols && columnPeople) {
+      for (const who of new Set(columnPeople.filter(Boolean))) {
+        const own = cols.map((c, i) => (columnPeople![i] === who ? c : null));
+        if (row.some((c, i) => own[i] && AWAY.test(c.trim()))) part.absent.push({ person: who, beside: '', date });
+        else take(who, date, line, columnSpans(row, own), true);
+      }
       continue;
     }
-    if (!cols) take(lastWho, date, line, looseSpans(row.flatMap((c, i) => (i === at ? [day?.rest ?? c] : i < at || c === behind ? [] : [c]))), false);
-    else if (columnPeople) for (const who of new Set(columnPeople.filter(Boolean))) take(who, date, line, columnSpans(row, cols.map((c, i) => (columnPeople![i] === who ? c : null))), true);
-    else take(lastWho, date, line, columnSpans(row, cols), true);
+    const got = cols ? columnSpans(row, cols) : looseSpans(row.flatMap((c, i) => (i === at ? [day?.rest ?? c] : i < at ? [] : [c])));
+    const away = row.some((c, i) => i !== at && !whoAt.includes(i) && AWAY.test(c.trim()));
+    if (away || (!cols && AWAY_WORD.test(others.join(' ')))) {
+      const works = 'spans' in got;
+      if (works) out.unread.push({ text: line, why: away ? 'zählt nicht als Arbeit' : 'Arbeit oder Abwesenheit unklar' });
+      if (away || !works) part.absent.push({ person: lastWho, beside, date });
+      continue;
+    }
+    take(lastWho, date, line, got, !!cols);
   }
 
-  // titles only tell people apart when they differ; the same days once more without any title are somebody else's
-  const filled = parts.filter((p) => p.shifts.length || p.absent.length);
-  const titles = new Set(filled.map((p) => p.name || p.title));
-  const nameless = filled.filter((p) => !p.name && !p.title);
-  const twice = nameless.length > 1 && new Set(nameless.flatMap((p) => [...new Set(p.shifts.map((s) => s.date))])).size < nameless.reduce((n, p) => n + new Set(p.shifts.map((s) => s.date)).size, 0);
+  // in front of the date can also stand a place or a customer: names are known ones, or belong to shifts at the same time
+  const filled = parts.filter((p) => !(!p.shifts.length && !p.absent.length));
+  const loose = filled.flatMap((p) => p.shifts.filter((s) => s.beside && !NOBODY.test(s.beside)));
+  const namesBeside = loose.some((s) => isName(s.beside)) || apart(loose);
+  const owner = (x: { person: string; beside: string }) => x.person || (namesBeside && !NOBODY.test(x.beside) ? x.beside : '');
+
+  // the person of a part goes on in the next one, until the same days come again
+  const seen = new Map<string, Set<ISODate>>();
+  let who = '';
+  filled.forEach((p, i) => {
+    const days = new Set(p.shifts.filter((s) => !owner(s)).map((s) => s.date));
+    if (p.name) who = p.name;
+    else if (days.size) {
+      const again = [...days].some((d) => seen.get(who)?.has(d));
+      if (again && !hasLabel && isWho(p.title)) {
+        // then the titles are the names, also those before
+        let before = '';
+        if (!who) for (const q of filled.slice(0, i)) before = q.name ||= (isWho(q.title) && q.title) || before;
+        who = p.name = p.title;
+      } else {
+        if (again) out.mixed = true;
+        else if (i && !hasLabel && who && isWho(p.title) && p.title.includes(' ')) out.unread.push({ text: p.title, why: 'nicht als Name erkannt' });
+        p.name = who;
+      }
+    }
+    seen.set(who, new Set([...(seen.get(who) ?? []), ...days]));
+  });
   for (const p of filled) {
-    const own = p.name || (titles.size > 1 ? p.title : '') || (twice ? `Liste ${nameless.indexOf(p) + 1}` : '');
-    for (const s of p.shifts) out.shifts.push({ ...s, person: s.person || own });
-    for (const a of p.absent) out.absent.push({ ...a, person: a.person || own });
+    for (const { beside: _, ...s } of p.shifts.map((s) => ({ ...s, person: owner(s) || p.name }))) out.shifts.push(s);
+    for (const a of p.absent) out.absent.push({ person: owner(a) || p.name, date: a.date });
   }
-  out.mixed = overlapping(out.shifts.filter((s) => !s.person));
+  oneSpelling(out);
+  out.mixed ||= overlapping(out.shifts.filter((s) => !s.person));
   return out;
 }
 
+/** "Anna Huber", "Huber Anna" and "Huber, Anna" are one person, unless they have worked on the same days. */
+function oneSpelling(sheet: ReadSheet): void {
+  const days = new Map<string, Set<ISODate>>();
+  for (const s of sheet.shifts) days.set(s.person, (days.get(s.person) ?? new Set()).add(s.date));
+  const known = new Map<string, string>();
+  const spelling = new Map<string, string>();
+  const names = [...new Set([...sheet.shifts, ...sheet.absent].map((x) => x.person))];
+  // "Anna Huber" before "Huber, Anna" and "anna huber"
+  for (const n of [...names].sort((a, b) => Number(a.includes(',') || !CAPITAL.test(a.split(' ')[0])) - Number(b.includes(',') || !CAPITAL.test(b.split(' ')[0])))) {
+    const key = n.normalize('NFC').toLowerCase().split(/[\s,]+/).filter(Boolean).sort().join(' ');
+    const first = known.get(key);
+    if (first === undefined) known.set(key, n);
+    else if (n.toLowerCase() === first.toLowerCase() || ![...(days.get(n) ?? [])].some((d) => days.get(first)?.has(d))) spelling.set(n, first);
+  }
+  for (const x of [...sheet.shifts, ...sheet.absent]) x.person = spelling.get(x.person) ?? x.person;
+}
+
+const atOnce = (a: ListedShift, b: ListedShift) => minutes(a.start) < minutes(b.start) + gross(b.start, b.end) && minutes(b.start) < minutes(a.start) + gross(a.start, a.end);
+/** Different names beside shifts at the same time. */
+function apart(shifts: Array<ListedShift & { beside: string }>): boolean {
+  const byDay = new Map<ISODate, typeof shifts>();
+  for (const s of shifts) byDay.set(s.date, [...(byDay.get(s.date) ?? []), s]);
+  return [...byDay.values()].some((day) => day.some((a, i) => day.slice(i + 1).some((b) => a.beside !== b.beside && atOnce(a, b))));
+}
 /** Several long shifts at the same time, on more than one day or on most of them. */
 function overlapping(shifts: ListedShift[]): boolean {
   const byDay = new Map<ISODate, ListedShift[]>();
   for (const s of shifts) if (gross(s.start, s.end) >= 120) byDay.set(s.date, [...(byDay.get(s.date) ?? []), s]);
-  const days = [...byDay.values()].filter((day) => day.some((a, i) => day.slice(i + 1).some((b) => minutes(a.start) < minutes(b.start) + gross(b.start, b.end) && minutes(b.start) < minutes(a.start) + gross(a.start, a.end))));
+  const days = [...byDay.values()].filter((day) => day.some((a, i) => day.slice(i + 1).some((b) => atOnce(a, b))));
   return days.length > 1 || (days.length > 0 && days.length * 2 >= byDay.size);
 }
 

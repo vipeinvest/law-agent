@@ -66,7 +66,6 @@ describe('lists as they really are', () => {
   const people: Array<[string, string, string[]]> = [
     ['a name above each part', `Anna Huber\n${H}2.11.2026\t7:00\t16:00\t30\nPaul Klein\n${H}2.11.2026\t8:00\t17:00\t30`, ['Anna Huber', 'Paul Klein']],
     ['names nobody has in a list, above each part', `Xhevat Q.\n${H}2.11.2026\t7:00\t16:00\t30\nZdravka P.\n${H}2.11.2026\t8:00\t17:00\t30`, ['Xhevat Q.', 'Zdravka P.']],
-    ['the same days twice and no names', `${H}2.11.2026\t7:00\t16:00\t30\n${H}2.11.2026\t8:00\t17:00\t30`, ['Liste 1', 'Liste 2']],
     ['first name and family name', `Vorname\tNachname\t${H}Anna\tHuber\t2.11.2026\t7:00\t16:00\t30\nPaul\tHuber\t2.11.2026\t8:00\t17:00\t30`, ['Anna Huber', 'Paul Huber']],
     ['the name only in its first line', `MA\t${H}Anna\t2.11.2026\t7:00\t16:00\t30\n\t3.11.2026\t7:00\t16:00\t30\nPaul\t2.11.2026\t8:00\t17:00\t30\n\t3.11.2026\t8:00\t17:00\t30`, ['Anna', 'Anna', 'Paul', 'Paul']],
     ['both times in one column', 'Mitarbeiter\tDatum\tArbeitszeit von-bis\tPause\nAnna\t2.11.2026\t7:00-16:00\t30\nPaul\t2.11.2026\t8:00 - 17:00\t30', ['Anna', 'Paul']],
@@ -82,6 +81,82 @@ describe('lists as they really are', () => {
     const r = read(text);
     expect(r.shifts.map((s) => s.person)).toEqual(wanted);
     expect(r).toMatchObject({ unread: [], mixed: false });
+  });
+
+  const W = '2.11.2026\t7:00\t13:00\t30\n3.11.2026\t7:00\t13:00\t30\n';
+  const X = '2.11.2026\t14:00\t20:00\t30\n3.11.2026\t14:00\t20:00\t30\n';
+  const Y = '9.11.2026\t7:00\t13:00\t30\n10.11.2026\t7:00\t13:00\t30\n';
+  /** Whose the lines are, each name once in a row. */
+  const whose = (text: string) => read(text).shifts.map((s) => s.person).filter((p, i, all) => p !== all[i - 1]);
+  const owners: Array<[string, string, string[]]> = [
+    ['the headings again for the next week', `Name: Anna Huber\n${H}${W}${H}${Y}`, ['Anna Huber']],
+    ['a company with a first name in it', `Tischlerei Karl Holzer\n${H}${W}`, ['']],
+    ['the company below the person', `Lena Berger\nTischlerei Karl Holzer\n${H}${W}`, ['Lena Berger']],
+    ['the boss below the person', `Name: Lena Berger\nVorgesetzter: Karl Holzer\n${H}${W}`, ['Lena Berger']],
+    ['the employer', `Dienstnehmer: Lena Berger\nDienstgeber: Karl Holzer\n${H}${W}`, ['Lena Berger']],
+    ['a signature between two months', `Name: Lena Berger\n${H}${W}Unterschrift Dienstgeber: Maria Holzer\nMaria Holzer\nDezember 2026\n${H}1.12.2026\t7:00\t13:00\t30`, ['Lena Berger']],
+    ['a remark between the days', `Name: Lena Berger\n${H}2.11.2026\t7:00\t13:00\t30\nAnna Geburtstag\n3.11.2026\t7:00\t13:00\t30`, ['Lena Berger']],
+    ['customers behind the times', '02.11.2026\t7:00\t20:00\t30\tPeter Maier\n03.11.2026\t6:00\t15:00\t30\tFranz Gruber', ['']],
+    ['a place in front of the date', 'Büro\t02.11.2026\t7:00\t13:00\nLager\t03.11.2026\t7:00\t13:00', ['']],
+    ['customers in a column', 'Datum\tArbeitszeit\tPause\tKunde\n2.11.2026\t7:00-13:00\t30\tPeter Maier\n3.11.2026\t7:00-13:00\t30\tFranz Gruber', ['']],
+    ['side by side with somebody unknown', '\tAnna\t\tPaul\t\tLehrling\t\nDatum\tvon\tbis\tvon\tbis\tvon\tbis\n2.11.2026\t7:00\t12:00\t8:00\t12:00\t6:00\t20:00', ['Anna', 'Paul', 'Lehrling']],
+    ['side by side with family names', '\tHuber\t\tMaier\t\nDatum\tvon\tbis\tvon\tbis\n2.11.2026\t7:00\t12:00\t8:00\t12:00', ['Huber', 'Maier']],
+    ['morning and afternoon side by side', '\tVormittag\t\tNachmittag\t\nDatum\tvon\tbis\tvon\tbis\n2.11.2026\t7:00\t12:00\t13:00\t16:00', ['']],
+    ['senders of every kind', '02.11.26, 13:05 - Anna Huber: 7:00-13:00\n02.11.26, 20:05 - +43 664 1234567: 14:00-20:00\n02.11.26, 20:06 - Paul 🔨: 14:00-20:00\n02.11.26, 20:07 - Max (Lehrling): 14:00-20:00', ['Anna Huber', '+43 664 1234567', 'Paul 🔨', 'Max (Lehrling)']],
+    ['one person in several spellings', 'Name\tDatum\tVon\tBis\nHuber, Anna\t2.11.2026\t7:00\t12:00\nAnna Huber\t3.11.2026\t7:00\t12:00\nHuber Anna\t4.11.2026\t7:00\t12:00\nanna huber\t5.11.2026\t7:00\t12:00', ['Anna Huber']],
+    ['building sites as titles', `Baustelle Wels\n${H}${W}Baustelle Linz\n${H}${Y}`, ['']],
+    ['weeks as titles', `Erste Woche\n${H}${W}Zweite Woche\n${H}${Y}`, ['']],
+    ['blocks without headings', `Anna Huber\n${W}Xhevdet Krasniqi\n${X}`, ['Anna Huber', 'Xhevdet Krasniqi']],
+    ['blocks with family names', `Huber\n${W}Maier\n${X}`, ['Huber', 'Maier']],
+    ['blocks with Frau and Herr', `Fr. Huber\n${H}${W}Hr. Maier\n${H}${X}`, ['Fr. Huber', 'Hr. Maier']],
+    ['two people, two weeks each', `Xhevdet Krasniqi\n${H}${W}${H}${Y}Zdravka Petrova\n${H}${X}`, ['Xhevdet Krasniqi', 'Zdravka Petrova']],
+    ['more behind the name', `Name: Lena Berger    Personalnr: 17\n${H}${W}`, ['Lena Berger']],
+    ['the name in two cells', `Name:\tBerger\tVorname:\tLena\n${H}${W}`, ['Lena Berger']],
+    ['the name in two lines', `Nachname: Berger\nVorname: Lena\n${H}${W}`, ['Lena Berger']],
+    ['days as headings, first and family name', 'Vorname\tNachname\t2.11.2026\t3.11.2026\nAnna\tHuber\t7:00-12:00\t7:00-12:00\n\t\t13:00-16:00\t', ['Anna Huber']],
+    ['numbers of the days as headings', 'November 2026\n\t2\t3\t4\nAnna\t7:00-12:00\t\t7:00-12:00', ['Anna']],
+  ];
+  it.each(owners)('who it is: %s', (_, text, wanted) => {
+    expect(whose(text)).toEqual(wanted);
+    expect(read(text).mixed).toBe(false);
+  });
+
+  it('names what might have been a name', () => {
+    expect(read(`Anna Huber\n${H}${W}Xhevdet Krasniqi\n${Y}`)).toMatchObject({ mixed: false, unread: [{ text: 'Xhevdet Krasniqi', why: 'nicht als Name erkannt' }] });
+  });
+
+  it('asks when the same days come again and nobody is named', () => {
+    for (const list of [`${H}${W}${H}${X}`, `Baustelle Wels\n${H}${W}Baustelle Linz\n${H}${X}`, `Name: Anna Huber\n${H}${W}${H}${X}`]) expect(read(list).mixed).toBe(true);
+  });
+
+  it('finds the short rest across the headings of a new week', () => {
+    expect(checkTimesheet(read(`Name: Anna Huber\n${H}06.11.2026\t14:00\t23:00\t30\n${H}07.11.2026\t7:00\t12:00`), false).flatMap((p) => p.days.flatMap((d) => d.findings.map((f) => f.code)))).toContain('REST_TOO_SHORT');
+  });
+
+  it('takes numbers in the text for what they are', () => {
+    const lines: Array<[string, string]> = [
+      ['7:00-16:00 Ringstraße 12-14', '07:00-16:00 null'],
+      ['7:00-16:00 Top 8-9', '07:00-16:00 null'],
+      ['7:00-16:00 30 km', '07:00-16:00 null'],
+      ['7:00-16:00 2 Türen', '07:00-16:00 null'],
+      ['7:00-16:00 - 45 m² Parkett', '07:00-16:00 null'],
+      ['7:00-12:00 Stiege 17-19', '07:00-12:00 null'],
+      ['7:00 16:00 30 Baustelle Wels', '07:00-16:00 30'],
+      ['7-16 Uhr', '07:00-16:00 null'],
+      ['7:00 16:00 30', '07:00-16:00 30'],
+    ];
+    for (const [line, wanted] of lines) expect(short(`2.11.2026 ${line}`)).toEqual([`11-02 ${wanted}`]);
+    expect(short(`${H}2.11.2026\t7,3\t16,3\t0,3\n3.11.2026\t7,15\t16,45\t0,3`)).toEqual(['11-02 07:30-16:30 30', '11-03 07:15-16:45 30']);
+  });
+
+  it('keeps work and absence apart', () => {
+    expect(why('Mo 2.11. 6-20 Uhr, Paul krank\nDi 3.11. 7-12 dann Urlaub')).toEqual(['Arbeit oder Abwesenheit unklar', 'Arbeit oder Abwesenheit unklar']);
+    const r = read('Datum\tBeginn\tEnde\tPause\tIst\tSoll\tSaldo\tBemerkung\n2.11.2026\t\t\t\t8:00\t8:00\t0:00\tUrlaub genehmigt\n3.11.2026\t\t\t\t8:00\t8:00\t0:00\tK\n4.11.2026\t7:00\t15:30\t30\t8:00\t8:00\t0:00\tKrankenhaus Wels');
+    expect(r).toMatchObject({ shifts: [{ date: '2026-11-04' }], absent: [{ date: '2026-11-02' }, { date: '2026-11-03' }], unread: [] });
+  });
+
+  it('knows that a message can be about yesterday', () => {
+    expect(short('03.11.26, 08:05 - Anna: gestern 7-20 Uhr')).toEqual(['Anna 11-02 07:00-20:00 null']);
   });
 
   it('asks when the lines can only belong to several people', () => {

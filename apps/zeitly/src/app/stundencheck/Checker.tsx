@@ -50,6 +50,8 @@ export function Checker({ trialDays }: { trialDays: number }) {
   const [text, setText] = useState('');
   const [weekend, setWeekend] = useState(false);
   const [month, setMonth] = useState('');
+  /** Said by the visitor: a list without names that has the same days more than once is about one person. */
+  const [onePerson, setOnePerson] = useState(false);
   const [result, setResult] = useState<Result | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -58,7 +60,7 @@ export function Checker({ trialDays }: { trialDays: number }) {
   /** The list now in the field: a check of an earlier one that ends later says nothing about it. */
   const latest = useRef('');
 
-  async function check(list: string, onWeekends = weekend, inMonth = month) {
+  async function check(list: string, onWeekends = weekend, inMonth = month, single = onePerson) {
     setError(null);
     if (!list.trim()) return setError('Füge zuerst eine Liste ein, oder sieh dir das Beispiel an.');
     if (list.split('\n').length > LINES) return setError(`Höchstens ${LINES.toLocaleString('de-AT')} Zeilen auf einmal. Teile die Liste bitte auf.`);
@@ -72,7 +74,7 @@ export function Checker({ trialDays }: { trialDays: number }) {
     if (!code) return setError('Das hat nicht geklappt. Prüfe die Internetverbindung und versuche es noch einmal.');
     try {
       const read = code[0].readTimesheet(list, new Date().toLocaleDateString('sv-SE'), inMonth || null);
-      setResult({ read, people: read.mixed ? [] : code[1].checkTimesheet(read, onWeekends) });
+      setResult({ read, people: read.mixed && !single ? [] : code[1].checkTimesheet(read, onWeekends) });
     } catch {
       setResult(null);
       setError('Diese Liste lässt sich nicht lesen. Kopiere nur die Zeilen mit Datum, Beginn, Ende und Pause.');
@@ -84,12 +86,13 @@ export function Checker({ trialDays }: { trialDays: number }) {
     latest.current = list;
     setText(list);
     setMonth('');
+    setOnePerson(false);
     setResult(null);
     setError(null);
   }
 
   /** A list of the visitor, not the example, with something to take along. */
-  const mine = text !== EXAMPLE && !!result?.people.length;
+  const mine = text !== EXAMPLE && text.length < 2_000_000 && !!result?.people.length; // more does not fit into the memory of a tab
 
   useEffect(() => {
     if (result) heading.current?.focus();
@@ -164,6 +167,11 @@ export function Checker({ trialDays }: { trialDays: number }) {
               Stundenliste, geprüft am {new Date().toLocaleDateString('de-AT')} auf {window.location.host}/stundencheck{weekend && ', regelmäßige Wochenendarbeit angegeben'}
             </p>
             <Outcome result={result} headingRef={heading} />
+            {result.read.mixed && !result.people.length && (
+              <button type="button" className={`${frame.cta} ${styles.one}`} onClick={() => (setOnePerson(true), void check(text, weekend, month, true))}>
+                Alles gehört zu einer Person
+              </button>
+            )}
             {(result.read.needsMonth || month) && (
               <form
                 className={`${styles.month} no-print`}
@@ -180,7 +188,7 @@ export function Checker({ trialDays }: { trialDays: number }) {
               </form>
             )}
             {result.people.map((p, i) => (
-              <Person key={`${p.name} ${i}`} person={p} open={result.people.length === 1 || i === result.people.findIndex((x) => x.days.some((d) => breaches(d.findings)))} />
+              <Person key={`${p.name} ${i}`} person={p} alone={result.people.length === 1} open={result.people.length === 1 || i === result.people.findIndex((x) => x.days.some((d) => breaches(d.findings)))} />
             ))}
             {result.read.unread.length > 0 && (
               <details className={styles.unread} open={result.read.unread.length <= 5 || !result.people.length}>
@@ -225,7 +233,8 @@ function Outcome({ result, headingRef }: { result: Result; headingRef: React.Ref
   const wrong = all.filter((d) => breaches(d.findings)).length;
   const noBreaks = read.shifts.length > 0 && read.shifts.every((s) => s.breakMinutes === null) && all.every((d) => d.shifts.length === 1);
   const noted = all.some((d) => d.findings.length);
-  const title = read.mixed
+  const unclear = read.mixed && !people.length;
+  const title = unclear
     ? 'Sind das mehrere Personen?'
     : !all.length
       ? read.needsMonth
@@ -243,8 +252,8 @@ function Outcome({ result, headingRef }: { result: Result; headingRef: React.Ref
       <h2 id="result" ref={headingRef} tabIndex={-1}>
         {title}
       </h2>
-      {read.mixed ? (
-        <p className={styles.lead}>Am selben Tag stehen Zeiten, die sich überschneiden, und kein Name dazu. Füge eine Spalte „Name“ ein, oder prüfe jede Person für sich.</p>
+      {unclear ? (
+        <p className={styles.lead}>Dieselben Tage kommen mehrmals vor, und es steht kein Name dazu. Füge bei mehreren Personen eine Spalte „Name“ ein, oder prüfe jede für sich.</p>
       ) : !all.length ? (
         <p className={styles.lead}>{read.needsMonth ? 'In der Liste steht nur der Tag, aber weder Monat noch Jahr.' : 'Jede Zeile braucht ein Datum, einen Beginn und ein Ende, zum Beispiel „02.11.2026 07:00 16:00 30“.'}</p>
       ) : (
@@ -276,7 +285,7 @@ function Outcome({ result, headingRef }: { result: Result; headingRef: React.Ref
   );
 }
 
-function Person({ person, open }: { person: CheckedPerson; open: boolean }) {
+function Person({ person, open, alone }: { person: CheckedPerson; open: boolean; alone: boolean }) {
   const shifts = person.days.flatMap((d) => d.shifts);
   const ends = shifts.map((s) => at(s.end) + (at(s.end) <= at(s.start) ? 24 : 0));
   const from = Math.max(0, Math.floor(Math.min(...shifts.map((s) => at(s.start)))) - 1);
@@ -288,7 +297,7 @@ function Person({ person, open }: { person: CheckedPerson; open: boolean }) {
   return (
     <details className={styles.person} open={open}>
       <summary>
-        <strong>{person.name || 'Tag für Tag'}</strong> <span>{`${days(person.days.length)}, ${fmtH(person.workedMinutes)}${wrong ? `, an ${wrong} passt etwas nicht` : ''}`}</span>
+        <strong>{person.name || (alone ? 'Tag für Tag' : 'Ohne Namen')}</strong> <span>{`${days(person.days.length)}, ${fmtH(person.workedMinutes)}${wrong ? `, an ${wrong} passt etwas nicht` : ''}`}</span>
       </summary>
       <table>
         <thead>

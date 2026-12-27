@@ -6,7 +6,8 @@ import { PlaceSelect, usePlaces } from '@/components/places';
 import type { EntryLocation } from '@/domain/types';
 import type { UnreadLine } from '@/domain/read-timesheet';
 import { forget, recall } from '@/lib/tab-memory';
-import { NewPeople } from './NewPeople';
+import { listKey, whoIs } from '@/domain/person-keys';
+import { NewPeople, type Choice } from './NewPeople';
 import { fmtDate } from '@/lib/format';
 import { whileOpen } from '@/components/after-trial';
 
@@ -19,7 +20,7 @@ interface Parsed {
   filename: string;
   sheets: Sheet[];
   /** Read from pasted text: the columns are known then. */
-  list?: { from: string; to: string; unread: UnreadLine[] };
+  list?: { from: string; to: string; unread: UnreadLine[]; absent: number };
 }
 export interface Person {
   id: string;
@@ -49,7 +50,24 @@ function ImportWizardOpen({ users, today, weekly }: { users: Person[]; today: st
   const [text, setText] = useState('');
   const [month, setMonth] = useState('');
   const [needsMonth, setNeedsMonth] = useState(false);
+  const [mixed, setMixed] = useState(false);
+  /** Whose a name in the pasted list is, where the company does not have it like this. */
+  const [chosen, setChosen] = useState<Record<string, Choice>>({});
   const sheet = useMemo(() => parsed?.sheets.find((s) => s.sheet === mapping?.sheet) ?? parsed?.sheets[0], [parsed, mapping]);
+
+  const names = useMemo(() => (parsed?.list && mapping?.employee != null ? [...new Set(sheet!.rows.map((r) => r[0]))].map((name) => ({ name, who: whoIs(name, users) })) : []), [parsed, mapping?.employee, sheet, users]);
+  const choiceOf = ({ name, who }: (typeof names)[number]): Choice => who.sure ?? chosen[listKey(name)] ?? who.likely ?? (name && !users.some((u) => listKey(u.name) === listKey(name)) ? 'new' : '');
+  const open = names.some((n) => ['new', ''].includes(choiceOf(n)));
+  const everybody = names.length > 0 && names.every((n) => choiceOf(n) === 'skip');
+  /** The rows as they are sent: in a pasted list with the person instead of the name. */
+  const sent = () => {
+    if (!names.length) return sheet!.rows;
+    const ids = new Map(names.map((n) => [n.name, choiceOf(n)]));
+    return sheet!.rows.filter((r) => ids.get(r[0]) !== 'skip').map((r) => [ids.get(r[0])!, ...r.slice(1)]);
+  };
+  const [rowsSent, setRowsSent] = useState<string[][]>([]);
+  /** Lines of a pasted list have no number anybody could look up. */
+  const place = (row: number) => ((r) => (parsed?.list && r ? [users.find((u) => u.id === r[0])?.name, r[1]].filter(Boolean).join(', ') : `Zeile ${row}`))(rowsSent[row - 2]);
 
   /** Another assignment needs a new preview. */
   function change(m: Mapping) {
@@ -72,9 +90,11 @@ function ImportWizardOpen({ users, today, weekly }: { users: Person[]; today: st
   }, [parsed]);
 
   /** Pasted text is read in the browser; from there on it is a table like that of a file. */
-  async function readList(pasted: string, inMonth: string) {
+  async function readList(pasted: string, inMonth: string, onePerson = false) {
     setResult(null);
     setParsed(null);
+    setMixed(false);
+    setChosen({});
     if (pasted.split('\n').length > 20_000) return setError('Höchstens 20.000 Zeilen auf einmal. Teile die Liste bitte auf.');
     setBusy(true);
     setError(null);
@@ -83,11 +103,12 @@ function ImportWizardOpen({ users, today, weekly }: { users: Person[]; today: st
     if (!read) return setError('Keine Verbindung. Bitte nochmals versuchen.');
     setNeedsMonth(read.needsMonth);
     if (!read.shifts.length) return setError(read.needsMonth ? 'In der Liste steht nur der Tag. Bitte den Monat dazu auswählen.' : 'Keine Zeiten gefunden. Jede Zeile braucht ein Datum, einen Beginn und ein Ende.');
+    if (read.mixed && !onePerson) return setMixed(true);
     const dates = read.shifts.map((s) => s.date).sort();
     setParsed({
       filename: 'Eingefügte Liste',
       sheets: [{ sheet: 'Liste', headers: ['Name', 'Datum', 'Beginn', 'Ende', 'Pause'], rows: read.shifts.map((s) => [s.person, fmtDate(s.date), s.start, s.end, s.breakMinutes ? hhmm(s.breakMinutes) : '']) }],
-      list: { from: dates[0], to: dates[dates.length - 1], unread: read.unread },
+      list: { from: dates[0], to: dates[dates.length - 1], unread: read.unread, absent: read.absent.length },
     });
     setMapping({ sheet: 'Liste', date: 1, start: 2, end: 3, breakMinutes: 4, duration: null, employee: read.shifts.some((s) => s.person) ? 0 : null, note: null, project: null, defaultUserId: null, defaultLocation: 'office' });
   }
@@ -109,9 +130,11 @@ function ImportWizardOpen({ users, today, weekly }: { users: Person[]; today: st
 
   async function run(dryRun: boolean) {
     if (!parsed || !mapping || !sheet) return;
+    const rows = sent();
+    setRowsSent(rows);
     setBusy(true);
     setError(null);
-    const res = await fetch('/api/admin/import', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ filename: parsed.filename, mapping: { ...mapping, dryRun }, rows: sheet.rows }) });
+    const res = await fetch('/api/admin/import', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ filename: parsed.filename, mapping: { ...mapping, dryRun }, rows }) });
     const d = await res.json().catch(() => ({}));
     setBusy(false);
     if (!res.ok) return setError(d.error || 'Fehler');
@@ -140,7 +163,7 @@ function ImportWizardOpen({ users, today, weekly }: { users: Person[]; today: st
       <section className="card p-4 sm:p-5">
         <h2 className="font-semibold mb-2">1. Liste einfügen</h2>
         <p className="text-sm text-muted mb-3">In Excel die Zeilen samt Überschriften markieren, kopieren und hier einfügen. Nötig sind Datum, Beginn und Ende, bei mehreren Personen auch der Name.</p>
-        <textarea className="input font-mono text-xs min-h-[7rem] whitespace-pre overflow-x-auto" aria-label="Liste mit Zeiten" value={text} onChange={(e) => (setText(e.target.value), setNeedsMonth(false), setMonth(''))} placeholder={'Name\tDatum\tBeginn\tEnde\tPause\nAnna Huber\t02.11.2026\t07:00\t16:00\t30'} />
+        <textarea className="input font-mono text-xs min-h-[7rem] whitespace-pre overflow-x-auto" aria-label="Liste mit Zeiten" value={text} onChange={(e) => (setText(e.target.value), setNeedsMonth(false), setMixed(false), setMonth(''))} placeholder={'Name\tDatum\tBeginn\tEnde\tPause\nAnna Huber\t02.11.2026\t07:00\t16:00\t30'} />
         {needsMonth && (
           <div className="mt-3 max-w-[14rem]">
             <Field label="Monat der Liste" htmlFor="imp-month">
@@ -151,6 +174,14 @@ function ImportWizardOpen({ users, today, weekly }: { users: Person[]; today: st
         <button className="btn-primary mt-3" onClick={() => readList(text, month)} disabled={busy || !text.trim() || (needsMonth && !month)}>
           Liste lesen
         </button>
+        {mixed && (
+          <div role="alert" className="text-sm text-amber-800 bg-amber-50 rounded-lg px-3 py-2 mt-3">
+            <p>Dieselben Tage kommen mehrmals vor, und es steht kein Name dazu. Füge bei mehreren Personen eine Spalte „Name“ ein.</p>
+            <button className="btn-secondary btn-sm mt-2" onClick={() => readList(text, month, true)}>
+              Alles gehört zu einer Person
+            </button>
+          </div>
+        )}
         <h3 className="font-semibold text-sm mt-5 mb-1">Oder eine Datei wählen</h3>
         <p className="text-sm text-muted mb-3">Excel (.xlsx) oder CSV. Eine Zeile pro Tag oder pro Buchung. Datum wird in den Formaten 02.11.2026, 2026-11-02 und Excel-Datum erkannt; Zeiten als 08:30, Dauer als 7:30 oder 7,5.</p>
         <input type="file" aria-label="Datei mit Zeiten" accept=".xlsx,.csv" className="input pt-2" onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} disabled={busy} />
@@ -182,8 +213,10 @@ function ImportWizardOpen({ users, today, weekly }: { users: Person[]; today: st
                   </ul>
                 </details>
               )}
+              {parsed.list.absent > 0 && <p className="text-sm text-amber-800 mb-3">{parsed.list.absent === 1 ? 'Ein Tag Urlaub oder Krankenstand steht' : `${parsed.list.absent} Tage Urlaub oder Krankenstand stehen`} in der Liste. Übernommen werden nur Arbeitszeiten, trage Abwesenheiten bitte unter „Abwesenheiten“ ein.</p>}
               <NewPeople
-                names={mapping.employee === null ? null : sheet.rows.map((r) => r[0])}
+                names={mapping.employee === null ? null : names.filter((n) => !n.who.sure).map((n) => ({ name: n.name, choice: choiceOf(n) }))}
+                onChoose={(name, choice) => (setChosen((c) => ({ ...c, [listKey(name)]: choice })), setResult(null))}
                 users={users}
                 weekly={weekly}
                 fromMonthStart={parsed.list.to >= `${today.slice(0, 7)}-01`}
@@ -256,7 +289,7 @@ function ImportWizardOpen({ users, today, weekly }: { users: Person[]; today: st
             </table>
           </div>
           <div className="flex gap-2 mt-4">
-            <button className="btn-secondary btn-sm" onClick={() => run(true)} disabled={busy || (mapping.employee == null && !mapping.defaultUserId)}>
+            <button className="btn-secondary btn-sm" onClick={() => run(true)} disabled={busy || open || everybody || (mapping.employee == null && !mapping.defaultUserId)}>
               {busy ? <Spinner /> : '3. Prüfen (Vorschau)'}
             </button>
             <button className="btn-primary btn-sm" onClick={() => run(false)} disabled={busy || !result?.dryRun || result.ok === 0}>
@@ -286,7 +319,7 @@ function ImportWizardOpen({ users, today, weekly }: { users: Person[]; today: st
             <ul className="text-xs text-muted mt-2 max-h-40 overflow-auto list-disc pl-4">
               {result.errors.map((e, i) => (
                 <li key={i}>
-                  Zeile {e.row}: {e.error}
+                  {place(e.row)}: {e.error}
                 </li>
               ))}
             </ul>

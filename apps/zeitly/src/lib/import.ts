@@ -79,6 +79,8 @@ async function prepare(db: DbClient, s: Session, req: ImportRequest): Promise<{ 
   const { rows: projects } = await db.query<{ id: string; code: string; name: string }>(`select id, code, name from zt_projects where org_id = $1`, [s.org.id]);
   const byKey = new Map<string, Set<string>>();
   for (const u of users) for (const k of personKeys({ name: u.name, email: u.email, personnelNo: u.personnel_no })) byKey.set(k, (byKey.get(k) ?? new Set()).add(u.id));
+  // a pasted list comes with everybody already assigned
+  for (const u of users) byKey.set(u.id, new Set([u.id]));
   const names = new Map(users.map((u) => [u.id, u.name]));
   const projectIds = new Map(projects.flatMap((p) => [[norm(p.name), p.id] as const, [norm(p.code), p.id] as const]));
 

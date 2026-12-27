@@ -252,6 +252,8 @@ test('a visitor checks a timesheet, and nothing of it leaves the browser', async
   await list.fill('02.11.2026 7:00-15:00\n02.11.2026 8:00-16:00');
   await page.getByRole('button', { name: 'Liste prüfen' }).click();
   await expect(page.getByRole('heading', { name: 'Sind das mehrere Personen?' })).toBeVisible();
+  await page.getByRole('button', { name: 'Alles gehört zu einer Person' }).click();
+  await expect(page.getByRole('heading', { name: 'An 1 von 1 Arbeitstag passt etwas nicht' })).toBeVisible();
   await ctx.close();
 });
 
@@ -276,7 +278,8 @@ test('the checked list comes along: people and times in the new company', async 
   await page.getByTestId('kept-list').getByRole('link', { name: 'Übernehmen' }).click();
 
   const news = page.getByTestId('new-people');
-  await expect(news).toContainText('Noch nicht angelegt: Anna Huber, Paul Klein');
+  for (const n of ['Anna Huber', 'Paul Klein']) await expect(news.getByLabel(`Wer ist „${n}“?`)).toHaveValue('new');
+  await expect(page.getByRole('button', { name: '3. Prüfen (Vorschau)' })).toBeDisabled();
   await expect(page.getByText('3 Zeilen mit Zeiten, 2.11.2026 bis 3.11.2026')).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await news.getByRole('button', { name: '2 Personen anlegen' }).click();
@@ -302,5 +305,31 @@ test('the checked list comes along: people and times in the new company', async 
   await expect(page.getByLabel('Alle Zeilen gehören zu').locator('option:checked')).toHaveText('Rosa Krapfen');
   await page.getByRole('button', { name: '3. Prüfen (Vorschau)' }).click();
   await expect(page.getByTestId('import-result')).toContainText('2 Zeilen importierbar');
+
+  // other spellings of people the company has, somebody to leave out, and a day of vacation
+  await page.getByLabel('Liste mit Zeiten').fill('Name\tDatum\tVon\tBis\nFr. Huber\t9.11.2026\t8:00\t12:00\nPaul\t9.11.2026\t8:00\t12:00\nPaul\t10.11.2026\tUrlaub\nLehrling 1\t9.11.2026\t8:00\t12:00\nLehrling 2\t9.11.2026\t8:00\t12:00');
+  await page.getByRole('button', { name: 'Liste lesen' }).click();
+  await expect(page.getByText('Ein Tag Urlaub oder Krankenstand steht in der Liste.')).toBeVisible();
+  await expect(news.getByLabel('Wer ist „Fr. Huber“?').locator('option:checked')).toHaveText('Anna Huber');
+  await expect(news.getByLabel('Wer ist „Paul“?').locator('option:checked')).toHaveText('Paul Klein');
+  await news.getByLabel('Wer ist „Lehrling 2“?').selectOption('skip');
+  await news.getByRole('button', { name: 'Person anlegen', exact: true }).click();
+  await expect(news.getByLabel('Wer ist „Lehrling 1“?')).toHaveCount(0);
+  await page.getByRole('button', { name: '3. Prüfen (Vorschau)' }).click();
+  await expect(page.getByTestId('import-result')).toContainText('3 Zeilen importierbar');
+  await expect(page.getByTestId('import-result').getByRole('cell', { name: 'Anna Huber' })).toBeVisible();
+
+  // the same days twice and no name
+  await page.getByLabel('Liste mit Zeiten').fill('16.11.2026 7:00-15:00\n16.11.2026 8:00-16:00');
+  await page.getByRole('button', { name: 'Liste lesen' }).click();
+  await expect(page.getByText('Dieselben Tage kommen mehrmals vor')).toBeVisible();
+  await expect(page.getByTestId('new-people')).toHaveCount(0);
+
+  // the list goes with the person who signs out
+  await page.evaluate(() => sessionStorage.setItem('zt:step:list', JSON.stringify({ at: Date.now(), value: { text: 'x', month: '' } })));
+  await page.goto('/app/profil');
+  await page.getByRole('button', { name: 'Abmelden' }).first().click();
+  await page.waitForURL('**/login');
+  expect(await page.evaluate(() => sessionStorage.getItem('zt:step:list'))).toBeNull();
   await ctx.close();
 });

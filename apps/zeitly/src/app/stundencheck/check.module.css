@@ -124,6 +124,9 @@
   font-size: 0.95rem;
   color: var(--soft);
 }
+.one {
+  margin-top: 1.25rem;
+}
 .month {
   display: flex;
   flex-wrap: wrap;
