@@ -592,6 +592,7 @@
   margin-top: 0.3rem;
   color: var(--soft);
 }
+.copy a,
 .faq a {
   color: var(--green);
   text-decoration: underline;

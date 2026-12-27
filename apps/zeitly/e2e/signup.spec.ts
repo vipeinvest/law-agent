@@ -204,3 +204,29 @@ test('a client registers through the link of the payroll office and is in its li
   await closing.getByRole('button', { name: 'Löschung zurücknehmen' }).click();
   await expect(page.getByTestId('closing-banner')).toHaveCount(0);
 });
+
+test('a visitor checks a timesheet, and nothing of it leaves the browser', async ({ browser, baseURL }) => {
+  const ctx = await browser.newContext({ baseURL, viewport: { width: 360, height: 780 }, locale: 'de-AT' });
+  const page = await ctx.newPage();
+  await page.goto('/stundencheck');
+  await page.waitForLoadState('networkidle');
+  const sent: string[] = [];
+  page.on('request', (r) => sent.push(`${r.method()} ${r.url()} ${r.postData() ?? ''}`));
+  const list = page.getByLabel('Stundenliste', { exact: true });
+  await list.fill('Name\tTag\tVon\tBis\tPause\nAnna Geheim\t2\t7:00\t16:00\t30\nAnna Geheim\t3\t7:00\t21:00\t60\nPaul Klein\t2\t8:00\t12:00\t');
+  await page.getByRole('button', { name: 'Liste prüfen' }).click();
+  await expect(page.getByRole('heading', { name: 'Welcher Monat ist das?' })).toBeFocused();
+  await page.getByLabel('Monat der Liste').fill('2026-11');
+  await page.getByRole('button', { name: 'Mit diesem Monat prüfen' }).click();
+  await expect(page.getByRole('heading', { name: 'An 1 von 3 Arbeitstagen passt etwas nicht' })).toBeVisible();
+  await expect(page.getByRole('row').filter({ hasText: 'Di, 3.11.' })).toContainText('13:00 Stunden gearbeitet, erlaubt sind höchstens 12');
+  await expect(page.locator('summary').filter({ hasText: 'Paul Klein' })).toContainText('1 Tag, 4:00');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  expect(sent.filter((r) => !/^GET \S+\/_next\/static\/\S+ $/.test(r))).toEqual([]);
+  // another list starts anew
+  await list.fill('02.11.2026 7:00-16:00 30 min');
+  await expect(page.locator('#result')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Liste prüfen' }).click();
+  await expect(page.getByRole('heading', { name: 'Der Arbeitstag passt' })).toBeVisible();
+  await ctx.close();
+});

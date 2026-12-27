@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { env, orderOpen } from '@/lib/env';
 import { TRIAL } from '@/lib/trial';
 import { HourRuler } from './HourRuler';
+import { PublicFrame } from './PublicFrame';
 import { Approvals, PhoneClock, TimeSheet, WageSheet, WeekPlan } from './Screens';
 import styles from './landing.module.css';
 
@@ -55,22 +56,7 @@ export function Landing({ signupHref, loginHref }: { signupHref: string; loginHr
     </Link>
   );
   return (
-    <div className={styles.page}>
-      <a href="#inhalt" className={styles.skip}>
-        Zum Inhalt springen
-      </a>
-      <header className={styles.header}>
-        <div className={styles.bar}>
-          <span className={styles.brand}>
-            <span aria-hidden>F</span>Fairhours
-          </span>
-          <Link href={loginHref} className={styles.login}>
-            Anmelden
-          </Link>
-        </div>
-      </header>
-
-      <main id="inhalt" tabIndex={-1}>
+    <PublicFrame loginHref={loginHref}>
         <section className={styles.hero}>
           <div className={styles.heroGrid}>
             <div className={styles.heroText}>
@@ -138,6 +124,9 @@ export function Landing({ signupHref, loginHref }: { signupHref: string; loginHr
               <h2>Diese Grenzen prüft Fairhours</h2>
               <p>Liegt eine Zeit darüber oder darunter, erscheint ein Hinweis bei der Person und bei dir.</p>
               <p>Fragt das Arbeitsinspektorat nach den Aufzeichnungen, lädst du mehrere Monate für das ganze Team als ein PDF herunter.</p>
+              <p>
+                Wie steht eure bisherige Liste da? <Link href="/stundencheck">Stundenliste gleich hier prüfen</Link>, ohne Anmeldung.
+              </p>
               <p>Einhalten muss sie der Betrieb. Was dein Kollektivvertrag zusätzlich verlangt, klärst du mit der Lohnverrechnung.</p>
             </div>
             <table className={styles.rules}>
@@ -228,17 +217,6 @@ export function Landing({ signupHref, loginHref }: { signupHref: string; loginHr
             {signup}
           </div>
         </section>
-      </main>
-
-      <footer className={styles.footer}>
-        <div className={styles.bar}>
-          <span>Fairhours, Arbeitszeiterfassung für Österreich</span>
-          <nav aria-label="Rechtliches">
-            <Link href="/datenschutz">Datenschutz</Link>
-            <Link href="/impressum">Impressum</Link>
-          </nav>
-        </div>
-      </footer>
-    </div>
+    </PublicFrame>
   );
 }
