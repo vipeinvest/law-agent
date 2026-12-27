@@ -845,6 +845,13 @@ test('import: a CSV from Excel comes in once, and as a whole out again', async (
     await page.locator('input[type=file]').setInputFiles(file);
     await page.getByRole('button', { name: '3. Prüfen (Vorschau)' }).click();
   };
+  // without a name somebody is chosen, and the tax adviser has no times
+  await page.goto('/admin/import');
+  await page.waitForLoadState('networkidle');
+  await page.locator('input[type=file]').setInputFiles({ ...file, buffer: Buffer.from(`Datum;Von;Bis;Pause\r\n${day};08:00;16:30;30\r\n`) });
+  const whose = page.getByLabel('Alle Zeilen gehören zu').locator('option');
+  await expect(whose.filter({ hasText: name })).toHaveCount(1);
+  await expect(whose.filter({ hasText: 'Lohnverrechnung (Steuerberatung)' })).toHaveCount(0);
   const result = page.getByTestId('import-result');
   await preview();
   await expect(result).toContainText('1 Zeile importierbar');

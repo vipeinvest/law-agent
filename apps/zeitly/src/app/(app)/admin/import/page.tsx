@@ -16,7 +16,8 @@ export default async function ImportPage() {
   const s = await requireSession('admin');
   const db = await getDb();
   const imports = await listImports(db, s.org.id);
-  const people = (await listUsers(db, s.org.id)).map((u) => ({ id: u.id, name: u.name, email: u.email, personnelNo: u.personnel_no }));
+  // the tax adviser has an account, but no times
+  const people = (await listUsers(db, s.org.id)).filter((u) => u.role !== 'payroll').map((u) => ({ id: u.id, name: u.name, email: u.email, personnelNo: u.personnel_no }));
   const today = toISODate(new Date(), s.org.time_zone);
   return (
     <div>
