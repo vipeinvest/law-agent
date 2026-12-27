@@ -1,4 +1,4 @@
-import { isoWeekKey, weekStart } from './time';
+import { isoWeekKey } from './time';
 import type { DayResult, ISODate, WeekResult } from './types';
 
 /** Working time that no holiday or absence covers; halves of an odd target can be a minute off. */
@@ -12,16 +12,12 @@ export function missingDays(days: DayResult[], today: ISODate, requested: Array<
     .filter((date) => !requested.some((r) => r.from <= date && r.to >= date)); // waits for the manager, not for the person
 }
 
-/** Days of weeks without a single hour of roster, for people whose target comes from it: their work counts as plus from the first minute. */
-export function unplannedDays(days: DayResult[], byRoster: (date: ISODate) => boolean, weeks: Array<Pick<WeekResult, 'isoWeek' | 'targetMinutes'>> = []): DayResult[] {
-  // sick leave has hours without a shift, and so have the days before a contract by the roster
-  const planned = new Set(days.filter((d) => d.targetMinutes > 0 && !d.absenceType && byRoster(d.date)).map((d) => weekStart(d.date)));
-  // the shifts of a week may all be in the other month
-  for (const w of weeks) {
-    const own = days.filter((d) => isoWeekKey(d.date) === w.isoWeek);
-    if (own.length && w.targetMinutes > own.reduce((a, d) => a + d.targetMinutes, 0)) planned.add(weekStart(own[0].date));
-  }
-  return days.filter((d) => !planned.has(weekStart(d.date)) && !d.beforeAccount && byRoster(d.date));
+/** Days of weeks without a single shift, for people whose target comes from the roster: their work counts as plus from the first minute. */
+export function unplannedDays(days: DayResult[], byRoster: (date: ISODate) => boolean, weeks: Array<Pick<WeekResult, 'isoWeek' | 'roster'>>): DayResult[] {
+  const planned = new Set(weeks.filter((w) => w.roster).map((w) => w.isoWeek));
+  // months approved before the weeks said so: hours to work that are no absence came from a shift
+  for (const d of days) if (d.targetMinutes > 0 && !d.absenceType && byRoster(d.date)) planned.add(isoWeekKey(d.date));
+  return days.filter((d) => !planned.has(isoWeekKey(d.date)) && !d.beforeAccount && byRoster(d.date));
 }
 
 /** Missing days with less than their whole working time to fill: half a holiday or half a day off. */

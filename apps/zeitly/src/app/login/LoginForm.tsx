@@ -34,11 +34,14 @@ export function LoginForm({ orgSlug, next, demoAccounts, join }: { orgSlug: stri
   const [choose, setChoose] = useState<Array<{ slug: string; name: string; isNew: boolean; payroll: boolean }> | null>(null);
   const [demoCode, setDemoCode] = useState<string | null>(null);
 
-  // only shown to somebody who is not signed in: an ended login leaves no page of that person behind
-  useEffect(() => navigator.serviceWorker?.controller?.postMessage('signed-out'), []);
+  /** One step per link: the address one person has entered never goes with the link of another. */
+  const kept = join ? `join:${join.slice(0, 16)}` : 'login';
+
+  // without a link only shown to somebody who is not signed in: an ended login leaves no page of that person behind
+  useEffect(() => (join ? undefined : navigator.serviceWorker?.controller?.postMessage('signed-out')), [join]);
   // back from the mail app, and the phone has loaded the page anew: the code can still be entered
   useEffect(() => {
-    const waiting = recall<{ email: string; digits: number }>('login', 10);
+    const waiting = recall<{ email: string; digits: number }>(kept, 10);
     if (!waiting) {
       // the button of an invitation brings the address along
       const invited = addressBehind(window.location.hash);
@@ -49,7 +52,7 @@ export function LoginForm({ orgSlug, next, demoAccounts, join }: { orgSlug: stri
     setEmail(waiting.email);
     setDigits(waiting.digits);
     setStep('code');
-  }, []);
+  }, [kept]);
 
   function speak(next: Lang) {
     document.cookie = `${LANG_COOKIE}=${next}; path=/; max-age=${400 * 86400}; samesite=lax${window.location.protocol === 'https:' ? '; secure' : ''}`;
@@ -71,7 +74,7 @@ export function LoginForm({ orgSlug, next, demoAccounts, join }: { orgSlug: stri
       setDigits(data.digits ?? 6);
       setRepeated(!!data.repeated);
       setStep('code');
-      remember('login', { email, digits: data.digits ?? 6 });
+      remember(kept, { email, digits: data.digits ?? 6 });
     } catch (err) {
       setError(t.msg(err instanceof Error && !(err instanceof TypeError) ? err.message : tk('Keine Verbindung. Bitte nochmals versuchen.')));
     } finally {
@@ -88,7 +91,7 @@ export function LoginForm({ orgSlug, next, demoAccounts, join }: { orgSlug: stri
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || tk('Anmelden nicht möglich. Bitte nochmals versuchen.'));
       if (data.choose) return setChoose(data.choose);
-      forget('login');
+      forget(kept);
       router.replace(page || data.redirect || '/');
       router.refresh();
     } catch (err) {
@@ -174,7 +177,7 @@ export function LoginForm({ orgSlug, next, demoAccounts, join }: { orgSlug: stri
             {busy ? <Spinner /> : t('Anmelden')}
           </button>
           <div className="flex justify-between text-sm">
-            <button type="button" className="text-muted underline" onClick={() => { forget('login'); setError(null); setLimited(false); setStep('email'); }}>
+            <button type="button" className="text-muted underline" onClick={() => { forget(kept); setError(null); setLimited(false); setStep('email'); }}>
               {t('Andere E-Mail')}
             </button>
             <button type="button" className="text-muted underline" onClick={() => requestCode()} disabled={busy}>

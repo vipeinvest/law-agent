@@ -372,9 +372,11 @@ export function Planner({ monday, days, today, departments, department, users: e
   const lacks = editing?.userId ? [editing.date, ...(editing.also ?? [])].filter((d): d is string => !!d).sort().map((d) => lacking(qualifications, held, editing.userId!, editing.needs ?? [], d)).sort((a, b) => b.length - a.length)[0] ?? [] : [];
 
   /** What a new shift starts with: the times just entered, because the next person mostly works the same. */
-  const [latest, setLatest] = useState<Pick<Editing, 'start' | 'end' | 'breakMinutes' | 'second' | 'location' | 'needs'> | null>(null);
-  const fromTemplate = useCallback((date: string) => ({ date, start: templates[0]?.start ?? '08:00', end: templates[0]?.end ?? '16:30', breakMinutes: templates[0]?.breakMinutes ?? 30, location: templates[0]?.location ?? places.standard, needs: templates[0]?.needs ?? [], second: templates[0]?.second ?? null, ...latest }), [latest, templates, places.standard]);
-  const add = useCallback((date: string, userId: string) => edit({ ...fromTemplate(date), userId }), [edit, fromTemplate]);
+  const [latest, setLatest] = useState<Pick<Editing, 'start' | 'end' | 'breakMinutes' | 'second' | 'location' | 'needs' | 'userId'> | null>(null);
+  /** The times of the shift entered last; its place and qualifications only for the same person. */
+  const lastFor = useCallback((userId?: string) => latest && (({ userId: of, location, needs, ...times }) => ({ ...times, ...(of === userId ? { location, needs } : {}) }))(latest), [latest]);
+  const fromTemplate = useCallback((date: string, userId?: string) => ({ date, start: templates[0]?.start ?? '08:00', end: templates[0]?.end ?? '16:30', breakMinutes: templates[0]?.breakMinutes ?? 30, location: templates[0]?.location ?? places.standard, needs: templates[0]?.needs ?? [], second: templates[0]?.second ?? null, ...lastFor(userId) }), [lastFor, templates, places.standard]);
+  const add = useCallback((date: string, userId: string) => edit({ ...fromTemplate(date, userId), userId }), [edit, fromTemplate]);
 
   async function post(body: Record<string, unknown>) {
     setBusy(String(body.action));
@@ -410,7 +412,7 @@ export function Planner({ monday, days, today, departments, department, users: e
     const shift = { id: editing.id, date: editing.date, start: editing.start, end: editing.end, breakMinutes: Number(editing.breakMinutes ?? 30), location: editing.location ?? places.standard, projectId: editing.projectId ?? null, note: editing.note ?? null, needs: editing.id && !editing.needsChosen ? undefined : editing.needs, also: editing.id ? undefined : editing.also, second: editing.id ? undefined : (editing.second ?? undefined) };
     const d = await post(editing.userId ? { action: 'upsert', shift: { ...shift, userId: editing.userId } } : { action: 'open', shift: { ...shift, departmentId: editing.departmentId ?? null, count: editing.count || 1 } });
     if (d) {
-      if (!shift.id) setLatest({ start: shift.start, end: shift.end, breakMinutes: shift.breakMinutes, second: editing.second ?? null, location: shift.location, needs: editing.needs ?? [] });
+      if (!shift.id) setLatest({ start: shift.start, end: shift.end, breakMinutes: shift.breakMinutes, second: editing.second ?? null, location: shift.location, needs: editing.needs ?? [], userId: editing.userId });
       setEditing(null);
       await changed();
     }

@@ -51,7 +51,7 @@ it('tells both once, a quarter of an hour after the start and in the language of
   expect(mails.find((m) => m.to === 'chefin@firma.at')!.text).toContain('Lukas  geplant 03:00–11:00, Tel. 0664 1');
   at('03:20');
   expect(await tellOfLate(db)).toEqual({ told: 0, failed: 0 });
-  expect((await db.query(`select 1 from zt_audit_log where action = 'timer.late_told'`)).rows).toHaveLength(2);
+  expect((await db.query(`select 1 from zt_audit_log where action = 'timer.late_told'`)).rows).toHaveLength(4); // each mail about each person
 });
 
 it('leaves everybody alone who is there, away, not planned, by hand or without a way to clock in', async () => {
@@ -98,4 +98,67 @@ it('the second part of the day counts on its own, somebody without an address is
   at('08:20');
   expect((await tellOfLate(db)).told).toBe(1);
   expect(news()[0].text).toContain('geplant 08:00–11:00');
+});
+
+it('the shift people know counts, not a change that is still to be published', async () => {
+  const lukas = await person('Lukas');
+  await shift(lukas, '05:00', '11:00', 'draft');
+  await db.query(`update zt_shifts set published = $1`, [JSON.stringify({ userId: lukas, date: '2026-11-10', start: '03:00', end: '11:00', breakMinutes: 0, location: 'office', projectId: null, note: null })]);
+  at('03:20');
+  expect((await tellOfLate(db)).told).toBe(2);
+  at('05:20');
+  expect((await tellOfLate(db)).told).toBe(0);
+});
+
+it('leaves out who has left, and a clock forgotten yesterday hides nobody', async () => {
+  await shift(await person('Weg', { employment: { ...EMP, endDate: '2026-11-09' } }), '03:00', '11:00');
+  const lukas = await person('Lukas');
+  await shift(lukas, '03:00', '11:00');
+  await db.query(`insert into zt_timers (org_id, user_id, started_at) values ($1,$2,'2026-11-09T04:00:00Z')`, [org, lukas]);
+  at('03:20');
+  await tellOfLate(db);
+  expect(to(news())).toEqual(['chefin@firma.at Nicht eingestempelt: Lukas', 'lukas@firma.at Noch nicht eingestempelt']);
+});
+
+it('counts real minutes in the night the clocks change', async () => {
+  const lukas = await person('Lukas');
+  await db.query(`insert into zt_shifts (org_id, user_id, date, start_time, end_time, break_minutes, status) values ($1,$2,'2027-03-28','02:00','10:00',0,'published')`, [org, lukas]);
+  vi.setSystemTime(new Date('2027-03-28T01:05:00Z')); // 03:05, five minutes after 02:00 would have been
+  expect((await tellOfLate(db)).told).toBe(0);
+  vi.setSystemTime(new Date('2027-03-28T01:20:00Z'));
+  expect((await tellOfLate(db)).told).toBe(2);
+  vi.setSystemTime(new Date('2026-11-10T02:00:00Z'));
+});
+
+it('an error half-way loses no mail to the manager', async () => {
+  for (const n of ['Anna', 'Bert', 'Cora']) await shift(await person(n), '03:00', '11:00');
+  at('03:20');
+  let looks = 0;
+  const broken = new Proxy(db, { get: (d, k) => (k === 'query' ? (q: string, v: unknown[]) => (q.includes('from zt_timers') && ++looks === 4 ? Promise.reject(new Error('gone')) : d.query(q, v)) : Reflect.get(d, k)) });
+  vi.spyOn(console, 'warn').mockImplementationOnce(() => {});
+  expect(await tellOfLate(broken)).toEqual({ told: 2, failed: 1 });
+  news();
+  expect(await tellOfLate(db)).toEqual({ told: 2, failed: 0 });
+  expect(to(news())).toEqual(['chefin@firma.at Nicht eingestempelt: 3 Personen', 'cora@firma.at Noch nicht eingestempelt']);
+});
+
+it('leaves out who clocks in while the mails go out, and gives up on an address that is refused', async () => {
+  const anna = await person('Anna');
+  await shift(anna, '03:00', '11:00');
+  const bert = await person('Bert');
+  await shift(bert, '03:00', '11:00');
+  at('03:20');
+  let looks = 0;
+  const later = new Proxy(db, { get: (d, k) => (k === 'query' ? async (q: string, v: unknown[]) => {
+    if (q.includes('from zt_timers') && ++looks === 3) await d.query(`insert into zt_timers (org_id, user_id, started_at) values ($1,$2,'2026-11-10T02:19:00Z')`, [org, bert]);
+    return d.query(q, v);
+  } : Reflect.get(d, k)) });
+  await tellOfLate(later);
+  expect(to(news())).toEqual(['anna@firma.at Noch nicht eingestempelt', 'chefin@firma.at Nicht eingestempelt: Anna']);
+
+  await db.exec(`delete from zt_timers; delete from zt_rate_limits`);
+  provider.ok = false;
+  const failed = [];
+  for (let i = 0; i < 5; i++) failed.push((await tellOfLate(db)).failed);
+  expect(failed).toEqual([3, 3, 3, 0, 0]);
 });

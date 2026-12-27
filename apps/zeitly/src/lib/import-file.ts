@@ -76,24 +76,6 @@ function separator(lines: string[]): string {
   return strong.find((x) => most((l) => l.includes(x)) || late(x)) ?? (most(between) ? ',' : (strong.find((x) => first.includes(x)) ?? (/(?<!\d),|,(?!\d)/.test(first) ? ',' : ';')));
 }
 
-const LAST_FIRST = /^(\s*)([\p{L}'’-]+(?: [\p{L}'’-]+)*), ?([\p{L}'’-]+(?: [\p{L}'’.-]+)?)(?=\s*(?:<|,|$))/u;
-/**
- * A list typed by hand has commas that do not separate: "38,5 Std", "Huber, Anna <a@b.at>", and "Huber, Anna" in every
- * line. Nothing is changed where the fields are separated by something else, or below headings.
- */
-export function handTyped(text: string): string {
-  const lines = text.split(/\r?\n/);
-  const used = lines.filter((l) => l.trim());
-  if (used.some((l) => /[;\t"]/.test(l)) || /name/i.test(used[0] ?? '')) return text;
-  const turned = (l: string) => l.replace(LAST_FIRST, '$1$3 $2');
-  // one word before the comma in most lines is a surname; "Anna Huber, Verkauf" is somebody and their department
-  const names = used.every((l) => LAST_FIRST.test(l)) && used.filter((l) => /^\s*[^\s,]+,/.test(l)).length * 2 > used.length;
-  return lines
-    .map((l) => (names || /^[^,<@]+, ?[^,<@]+<[^<>\s]+@[^<>\s]+>/.test(l) ? turned(l) : l))
-    .map((l) => l.replace(/(?<![\d.,])(\d{1,2}),(\d{1,2})(?= ?(?:h|std|stunden?)\b)/gi, '$1.$2').replace(/(, +)(\d{2}),(\d{1,2})(?=\s*(?:, |$))/g, '$1$2.$3'))
-    .join('\n');
-}
-
 /** CSV with ; , or tab between the fields; quoted fields may hold separators, line breaks and doubled quotes. */
 export function parseCsv(text: string): string[][] {
   const sep = separator(text.replace(/"[^"]*"/g, '').split(/\r?\n/, 10).filter((l) => l.trim()));

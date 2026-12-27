@@ -318,6 +318,8 @@ export interface WeekResult {
   targetMinutes: number;
   overtimeMinutes: number; // wöchentlich zusätzlich (über Tages-ÜSt hinaus)
   violations: Violation[];
+  /** There are shifts in this week, also on days off and in the other month. */
+  roster?: true;
 }
 
 export interface PeriodSummary {

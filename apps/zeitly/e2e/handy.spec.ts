@@ -2714,7 +2714,7 @@ test('access for the tax adviser: back to the export, and an account without tim
   await page.waitForLoadState('networkidle');
   const email = `kanzlei.${Date.now()}@example.at`;
   await page.getByLabel('Name', { exact: true }).fill('Kanzlei Huber');
-  await page.getByLabel(/E-Mail \(Login\)/).fill(email);
+  await page.getByLabel(/E-Mail-Adresse \(Login\)/).fill(email);
   await page.locator('form button.btn-primary').last().click();
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/lohn.png` });
   await expect(page.getByTestId('payroll-added')).toContainText(`Die Einladung ging an ${email}.`);
@@ -2866,6 +2866,24 @@ test('somebody without an e-mail address gets a link by WhatsApp and enters thei
   await mine.goto(`/einladung#${token}`);
   await expect(mine.getByRole('alert').filter({ hasText: 'Dieser Link gilt nicht mehr' })).toBeVisible();
   await phone.close();
+
+  // two people on the same phone: the second link starts from the beginning, not with the address of the first
+  const links: string[] = [];
+  for (const who of [`Mira ${stamp}`, `Nadja ${stamp}`]) {
+    const r = await owner.request.post('/api/admin/users', { data: { name: who, email: null, role: 'employee', employment: { weeklyMinutes: 1200, workDays: [1, 2, 3], recordMode: 'full', gleitzeit: false, allIn: false, vacationDaysPerYear: 25, openingBalanceMinutes: 0 } } });
+    const { id } = (await r.json()).user;
+    links.push(new URL((await (await owner.request.post('/api/admin/users/link', { data: { userId: id } })).json()).link).hash);
+  }
+  const shared = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'de-AT' });
+  const both = await shared.newPage();
+  await both.goto(`/einladung${links[0]}`);
+  await both.getByLabel('E-Mail-Adresse').fill(`mira.${stamp}@example.at`);
+  await both.getByRole('button', { name: 'Code anfordern' }).click();
+  await expect(both.getByLabel('6-stelliger Code')).toBeVisible();
+  await both.goto(`/einladung${links[1]}`);
+  await expect(both.getByText(`Hallo Nadja ${stamp},`)).toBeVisible();
+  await expect(both.getByLabel('E-Mail-Adresse')).toHaveValue('');
+  await shared.close();
 
   await page.reload();
   await expect(page.getByRole('row').filter({ hasText: name })).toContainText(`lukas.${stamp}@example.at`);

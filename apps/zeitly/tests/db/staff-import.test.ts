@@ -318,6 +318,11 @@ describe('a list as it is in real life', () => {
     expect(await show('Huber, Anna, 38,5 Std\nKlein, Paul, 20 Std')).toEqual(both);
     expect(await show('Huber, Anna\nvan der Berg, Jan\nKlein, Paul')).toEqual(['Anna Huber|40', 'Jan van der Berg|40', 'Paul Klein|40']);
     expect(await show('Anna Huber, Verkauf\nPaul Klein, Backstube')).toEqual(['Anna Huber|40', 'Paul Klein|40']);
+    // somebody and their department or their title
+    expect(await show('Anna, Küche, 20 Std\nPaul, Service, 30 Std')).toEqual(['Anna|20', 'Paul|30']);
+    expect(await show('Personal, Funktion\nAnna, Koch\nPaul, Kellner')).toEqual(['Anna|40', 'Paul|40']);
+    expect((await preview(await read('Paul Klein, BA <paul@example.at>\nAnna Huber, Verkauf <anna@example.at>'))).map((r: { name: string; email: string }) => `${r.name}|${r.email}`)).toEqual(['Paul Klein|paul@example.at', 'Anna Huber|anna@example.at']);
+    expect((await read('Mitarbeiter,Abteilung\nAnna,Küche\nPaul,Service')).table).toMatchObject({ headers: ['Mitarbeiter', 'Abteilung'], rows: [['Anna', 'Küche'], ['Paul', 'Service']] });
     expect(await show('Nachname,Vorname,Stunden\nHuber,Anna,20\nKlein,Paul,30')).toEqual(['Anna Huber|20', 'Paul Klein|30']);
   });
 

@@ -1200,5 +1200,6 @@ const dict: Dict = {
   'Tage ohne Dienstplan: Bitte nur eintragen, was gearbeitet wurde.': 'Zile fără plan de lucru: introdu doar ce s-a lucrat.',
   '{day}: Zeit von oben': '{day}: ora de mai sus',
   'Zeit von oben': 'Ora de mai sus',
+  'Zu dieser E-Mail-Adresse gibt es in dieser Firma ein abgeschaltetes Konto. Bitte nimm eine andere, oder lass es von deinem Betrieb wieder einschalten.': 'Cu această adresă de e-mail există în această firmă un cont dezactivat. Folosește alta sau cere firmei tale să îl activeze din nou.',
 };
 export default dict;

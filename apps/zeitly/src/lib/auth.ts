@@ -17,7 +17,7 @@ import { clearEvents, countEvent, limitReached, tooMany, uncountEvent, waitText,
 import { escapeHtml, layout, sendMail } from './mail';
 import { getOrgById, orgRules, orgTheme, userEmployment, type OrgRow, type UserRow } from './org';
 import { audit } from './audit';
-import { join, joining, JOIN_GONE } from './join';
+import { join, JOIN_GONE, joining, limitJoinCodes } from './join';
 import { trialOf, trialOver } from './trial';
 import type { Role } from '@/domain/types';
 
@@ -162,6 +162,7 @@ export async function requestLoginCode(emailRaw: string, ip: string | null, devi
 
   const invited = joinToken ? await joining(db, joinToken) : null;
   if (joinToken && !invited) throw new ApiError(410, JOIN_GONE);
+  if (invited) await limitJoinCodes(db, invited);
 
   const digits = await codeDigits(db, keys);
   const { code, fresh } = await issueCode(db, email, ip, digits);
@@ -177,12 +178,12 @@ export async function requestLoginCode(emailRaw: string, ip: string | null, devi
   );
   if (users.length === 0 && !invited) return result;
   // The name of a company on trial appears only to people who have signed in there before: anybody can register one.
-  const known = users.find((u) => u.last_login_at || !u.trial);
-  const orgId = (known ?? users[0] ?? invited)!.org_id;
+  const known = invited ? undefined : users.find((u) => u.last_login_at || !u.trial);
+  const orgId = (invited ?? known ?? users[0])!.org_id;
   const place = known ? known.org_name : 'Fairhours';
   const brand = { name: place, color: known && (known.theme as { primary?: string })?.primary };
   // what was chosen on the login page just now counts, then the setting of the person, then the browser
-  const t = await loadT(lang ?? langOf(users.find((u) => u.lang)));
+  const t = await loadT(lang ?? langOf(invited?.lang ? invited : users.find((u) => u.lang)));
   const minutes = { n: env.codeTtlMinutes };
   const why = digits === SHORT ? '' : t('Der Code ist diesmal zehnstellig, weil vorher mehrere falsche Codes eingegeben wurden. Dein Konto bleibt damit geschützt.');
   const text = `${t('Dein Anmeldecode für {firm}: {code}', { firm: place, code })}\n\n${t('Der Code ist {n} Minuten gültig. Wenn du dich nicht anmelden wolltest, ignoriere diese Nachricht.', minutes)}${why && `\n\n${why}`}`;
@@ -244,7 +245,14 @@ export async function verifyLoginCode(emailRaw: string, codeRaw: string, ip: str
   if (joinToken) {
     const user = await db.tx(async (c) => {
       const { rows: mine } = await c.query(`update zt_login_codes set consumed_at = now() where id = $1 and consumed_at is null returning id`, [rec.id]);
-      return mine.length ? join(c, joinToken, email, ip) : null;
+      if (!mine.length) return null;
+      const joined = await join(c, joinToken, email, ip);
+      await c.query(`update zt_login_codes set consumed_at = now() where email = $1 and consumed_at is null`, [email]); // older codes end with the login
+      return joined;
+    }).catch(async (e) => {
+      // the code was right, it is the address or the link that does not fit
+      if (e instanceof ApiError) await uncountEvent(db, [...counted, ...(!long && keys.tries ? [keys.tries] : [])]);
+      throw e;
     });
     if (!user) return { error: 'Dieser Code wurde schon verwendet. Bitte neuen Code anfordern.' };
     await settled();

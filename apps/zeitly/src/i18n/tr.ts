@@ -1200,5 +1200,6 @@ const dict: Dict = {
   'Tage ohne Dienstplan: Bitte nur eintragen, was gearbeitet wurde.': 'Vardiya planı olmayan günler: lütfen yalnızca çalışılan süreleri gir.',
   '{day}: Zeit von oben': '{day}: yukarıdaki süre',
   'Zeit von oben': 'Yukarıdaki süre',
+  'Zu dieser E-Mail-Adresse gibt es in dieser Firma ein abgeschaltetes Konto. Bitte nimm eine andere, oder lass es von deinem Betrieb wieder einschalten.': 'Bu firmada bu e-posta adresine ait kapatılmış bir hesap var. Lütfen başka bir adres kullan veya iş yerinden hesabı yeniden açmasını iste.',
 };
 export default dict;

@@ -1200,5 +1200,6 @@ const dict: Dict = {
   'Tage ohne Dienstplan: Bitte nur eintragen, was gearbeitet wurde.': 'Days without a roster: please only enter what was worked.',
   '{day}: Zeit von oben': '{day}: time from above',
   'Zeit von oben': 'Time from above',
+  'Zu dieser E-Mail-Adresse gibt es in dieser Firma ein abgeschaltetes Konto. Bitte nimm eine andere, oder lass es von deinem Betrieb wieder einschalten.': 'There is a switched-off account with this e-mail address in this company. Please use another one, or ask your company to switch it on again.',
 };
 export default dict;

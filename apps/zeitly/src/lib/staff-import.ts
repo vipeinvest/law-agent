@@ -7,6 +7,7 @@ import { toISODate } from '@/domain/time';
 import { usualDayHours, type DayHours } from '@/domain/day-hours';
 import { readPhone } from '@/domain/phone';
 import type { Lang } from '@/i18n/core';
+import { isFirstName } from '@/domain/first-names';
 import { DEFAULT_EMPLOYMENT, type Employment } from '@/domain/types';
 import { isYouth } from '@/domain/youth';
 import { ApiError } from './api';
@@ -136,6 +137,31 @@ function headingsIn(row: string[]): number {
   if (cells.some((h) => EMAIL.test(h)) || (found.length === 1 && cells.some((h) => /^[+-]?\d[\d.,:/]*$/.test(h)))) return 0;
   const job = found.length === 1 && /^(mitarbeiter|dienstnehmer|arbeitnehmer|beschäftigte|person)/i.test(found[0]) && !isHeading(cells[0]) && !SIDE.test(cells[0].toLowerCase());
   return job ? 0 : found.length;
+}
+
+const LAST_FIRST = /^(\s*)([\p{L}'’-]+(?: [\p{L}'’-]+)*), ?([\p{L}'’-]+(?: [\p{L}'’.-]+)?)(?=\s*(?:<|,|$))/u;
+const BEHIND = /\s*<([^<>\s]+@[^<>\s]+)>\s*$/;
+/**
+ * A list typed by hand has commas that do not separate: "38,5 Std" and "Huber, Anna". Nothing is changed where the
+ * fields are separated by something else, or below headings. "Anna, Küche" is somebody and their department: only a
+ * known first name behind the comma turns the two round.
+ */
+export function handTyped(text: string): string {
+  const lines = text.split(/\r?\n/);
+  const used = lines.filter((l) => l.trim());
+  if (used.some((l) => /[;\t"]/.test(l)) || headingsIn((used[0] ?? '').split(',')) > 0) return text;
+  const pairs = used.map((l) => LAST_FIRST.exec(l)).filter((m) => m && !TITLES.test(m[0].trim()));
+  const known = (i: number) => pairs.filter((m) => isFirstName(m![i])).length;
+  // every line has a surname in front, most of them of a single word
+  const names = pairs.length === used.length && known(3) > known(2) && pairs.filter((m) => !m![2].includes(' ')).length * 2 > pairs.length;
+  const turned = (l: string) => {
+    const m = LAST_FIRST.exec(l);
+    if (!m || TITLES.test(m[0].trim())) return l;
+    return names || (BEHIND.test(l) && !m[2].includes(' ') && (isFirstName(m[3]) || !isFirstName(m[2]))) ? l.replace(LAST_FIRST, '$1$3 $2') : l;
+  };
+  const out = lines.map((l) => turned(l).replace(/(?<![\d.,])(\d{1,2}),(\d{1,2})(?= ?(?:h|std|stunden?)\b)/gi, '$1.$2').replace(/(, +)(\d{2}),(\d{1,2})(?=\s*(?:, |$))/g, '$1$2.$3'));
+  // "Anna Huber, Verkauf <anna@firma.at>": the address is a field like the others
+  return (out.every((l) => !l.trim() || (l.includes(',') && BEHIND.test(l))) ? out.map((l) => l.replace(BEHIND, ', $1')) : out).join('\n');
 }
 
 const TOTAL = /^((zwischen|gesamt|end)?summe|(ins)?gesamt|s u m m e)( \p{L}+)?:?$|^(total|gesamtstunden|(wochen)?stunden gesamt|durchschnitt|anzahl|ø|σ|∑):?$/iu;

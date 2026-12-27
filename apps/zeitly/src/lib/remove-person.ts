@@ -13,6 +13,7 @@ const HARMLESS: Record<string, string> = {
   'zt_onboarding.user_id': 'true',
   'zt_shifts.user_id': 'published is null and deleted_at is not null',
   'zt_pins.user_id': 'true',
+  'zt_join_links.user_id': 'true',
   'zt_user_qualifications.user_id': 'true',
   'zt_availability.user_id': 'true',
   // what was read, or handed over because old vacation may lapse, is proof

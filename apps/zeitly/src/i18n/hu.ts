@@ -1200,5 +1200,6 @@ const dict: Dict = {
   'Tage ohne Dienstplan: Bitte nur eintragen, was gearbeitet wurde.': 'Beosztás nélküli napok: kérjük, csak a ledolgozott időt írd be.',
   '{day}: Zeit von oben': '{day}: idő fentről',
   'Zeit von oben': 'Idő fentről',
+  'Zu dieser E-Mail-Adresse gibt es in dieser Firma ein abgeschaltetes Konto. Bitte nimm eine andere, oder lass es von deinem Betrieb wieder einschalten.': 'Ezzel az e-mail-címmel ebben a cégben van egy kikapcsolt fiók. Adj meg másikat, vagy kérd meg a cégedet, hogy kapcsolja vissza.',
 };
 export default dict;

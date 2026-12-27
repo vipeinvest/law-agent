@@ -1200,5 +1200,6 @@ const dict: Dict = {
   'Tage ohne Dienstplan: Bitte nur eintragen, was gearbeitet wurde.': 'Dani bez rasporeda: upiši samo ono što je odrađeno.',
   '{day}: Zeit von oben': '{day}: vrijeme odozgo',
   'Zeit von oben': 'Vrijeme odozgo',
+  'Zu dieser E-Mail-Adresse gibt es in dieser Firma ein abgeschaltetes Konto. Bitte nimm eine andere, oder lass es von deinem Betrieb wieder einschalten.': 'S ovom e-mail adresom u ovoj firmi postoji isključen pristup. Uzmi drugu ili zamoli firmu da ga ponovo uključi.',
 };
 export default dict;

@@ -3,7 +3,7 @@ import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { addOrg, addUser, call, count, mails, openTestDb, request, signIn } from '../support/app';
 import type { Db } from '@/db/client';
 import { POST as linkApi } from '@/app/api/admin/users/link/route';
-import { PATCH as patchUser } from '@/app/api/admin/users/route';
+import { DELETE as deleteUser, PATCH as patchUser } from '@/app/api/admin/users/route';
 import { POST as look } from '@/app/api/auth/join/route';
 import { POST as requestCode } from '@/app/api/auth/request/route';
 import { POST as verifyCode } from '@/app/api/auth/verify/route';
@@ -109,8 +109,8 @@ it('ends when the person leaves or the company enters an address itself', async 
 it('an address belongs to one person in a company; the link stays for another one', async () => {
   const token = await fresh();
   await ask(token, 'chefin@brot.at');
-  const r = await enter(token, code('chefin@brot.at'), 'chefin@brot.at');
-  expect(r.status).toBe(409);
+  // a right code is no wrong try, however often
+  for (let i = 0; i < 6; i++) expect((await enter(token, code('chefin@brot.at'), 'chefin@brot.at')).status).toBe(409);
   expect(await emailOf(lukas)).toBeNull();
   await ask(token);
   expect((await enter(token, code())).status).toBe(200);
@@ -120,9 +120,17 @@ it('the same address works in two companies', async () => {
   const other = await addOrg(db, 'cafe');
   await addUser(db, other, MINE, { name: 'Lukas', employment: EMP });
   const token = await fresh();
+  request.cookies.clear();
+  await call(requestCode, { json: { email: MINE }, xff: '81.10.1.1' });
+  const before = mails.shift()!.text.match(/\b\d{6}\b/)![0];
+  await db.query(`update zt_login_codes set created_at = now() - interval '5 minutes'`);
   await ask(token);
+  // the mail names neither the other company nor the name there
+  expect(mails[0].text).toContain('Dein Anmeldecode für Fairhours');
+  expect(mails[0].html).not.toContain('Lukas');
   expect((await enter(token, code())).status).toBe(200);
   expect(await count(db, `zt_users where email = $1`, [MINE])).toBe(2);
+  expect((await enter(undefined, before)).status).toBe(401); // older codes have ended
 });
 
 it('two entries at the same time use it once', async () => {
@@ -140,4 +148,29 @@ it('only admins make links, only for their own people', async () => {
   const stranger = await addUser(db, await addOrg(db, 'fremd'), 'chef@fremd.at', { role: 'owner', employment: EMP });
   expect((await link(lukas, stranger)).status).toBe(404);
   expect(await count(db, 'zt_join_links')).toBe(0);
+});
+
+it('a link brings about a few codes a day, whatever address is entered', async () => {
+  const token = await fresh();
+  const got = [];
+  for (let i = 0; i < 12; i++) got.push((await ask(token, `wer${i}@x.example`)).status);
+  expect(got).toEqual([...Array(10).fill(200), 429, 429]);
+  expect((await ask(await fresh(), 'wer@x.example')).status).toBe(429); // a new link for the same person changes nothing
+  expect(mails).toHaveLength(10);
+});
+
+it('says when the address belongs to an account that was switched off', async () => {
+  const old = await addUser(db, org, MINE, { name: 'Lukas', employment: EMP });
+  await db.query(`update zt_users set active = false where id = $1`, [old]);
+  const token = await fresh();
+  await ask(token);
+  expect((await enter(token, code())).body.error).toContain('ein abgeschaltetes Konto');
+});
+
+it('somebody who only got a link can still be removed', async () => {
+  await fresh();
+  await signIn(db, boss);
+  const r = await call(deleteUser, { method: 'DELETE', json: { ids: [lukas] } });
+  expect(r).toMatchObject({ status: 200, body: { kept: [] } });
+  expect(await count(db, 'zt_users where id = $1', [lukas])).toBe(0);
 });

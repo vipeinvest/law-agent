@@ -527,6 +527,7 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary & { extraWee
     const w = weeks.get(key) ?? { isoWeek: key, workedMinutes: 0, targetMinutes: 0, overtimeMinutes: 0, violations: [], days: [] };
     w.workedMinutes += d.workedMinutes;
     w.targetMinutes += d.targetMinutes;
+    if (input.plannedMinutes?.[d.date] !== undefined) w.roster = true;
     w.days.push(d);
     weeks.set(key, w);
   }
