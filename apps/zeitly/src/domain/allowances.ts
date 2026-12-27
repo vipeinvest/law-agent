@@ -53,6 +53,13 @@ export function allowancesIn(all: Allowance[], month = '9999-12'): Allowance[] {
 /** With a new or changed one: the months before its first keep what applied to them. */
 export const withAllowance = (all: Allowance[], rule: Allowance): Allowance[] => [...all.filter((r) => r.id !== rule.id || r.from < rule.from), rule];
 
+const between = (label: string, start: string, end: string, days: Allowance['days'] = 'all'): Omit<Allowance, 'id' | 'from'> => ({ label, code: '', kind: 'hours', place: null, window: { start, end }, minMinutes: 0, days, unit: 'h', amount: null, departmentId: null });
+/** What the collective agreements of some trades pay by the clock, to be entered at once. How much it is the payroll program knows. */
+export const TRADES: Record<string, Array<Omit<Allowance, 'id' | 'from'>>> = {
+  Handel: [between('Mo–Fr 18:30 bis 20 Uhr', '18:30', '20:00', 'workdays'), between('Mo–Fr ab 20 Uhr', '20:00', '00:00', 'workdays'), between('Samstag 13 bis 18 Uhr', '13:00', '18:00', 'saturday')],
+  Bäckerei: [between('Nacht 20 bis 4 Uhr', '20:00', '04:00'), between('Früh 4 bis 6 Uhr', '04:00', '06:00')],
+};
+
 type Day = Pick<DayResult, 'date' | 'weekday' | 'holidayFactor' | 'workedMinutes' | 'oncallMinutes' | 'nightMinutes' | 'locations' | 'entries'>;
 type Timed = TimeEntry & { startAt: string; endAt: string };
 

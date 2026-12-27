@@ -1271,6 +1271,15 @@ test('the night supplement of hotels and restaurants is counted in thirds', asyn
   // hours between two times, as shops need them
   const more = form.getByRole('button', { name: 'Weitere Zulage' });
   if (await more.isVisible()) await more.click();
+  // all of a trade at once, and out again
+  await form.getByRole('button', { name: 'Handel', exact: true }).click();
+  await expect(form.getByTestId('allowance-rules')).toContainText('je Tag mit Arbeit zwischen 13:00 und 18:00 Uhr, nur Samstag ohne Feiertage');
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/handel.png` });
+  for (const rule of ['Mo–Fr 18:30 bis 20 Uhr', 'Mo–Fr ab 20 Uhr', 'Samstag 13 bis 18 Uhr']) {
+    await form.getByRole('button', { name: `${rule} löschen` }).click();
+    await expect(form.getByRole('button', { name: `${rule} löschen` })).toHaveCount(0);
+  }
+  if (await more.isVisible()) await more.click();
   await form.getByLabel('Name der Zulage').fill(`Abend ${stamp}`);
   await form.getByLabel('Für jeden Tag mit').selectOption({ label: 'Arbeit zu bestimmten Uhrzeiten' });
   await expect(form.getByLabel('Was gemeldet wird')).toHaveValue('h');

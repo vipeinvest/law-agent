@@ -5,7 +5,7 @@ import { Plus, X } from 'lucide-react';
 import { HoursInput } from '@/components/HourInputs';
 import { Sheet } from '@/components/Sheet';
 import { Badge, Field, Spinner } from '@/components/ui';
-import { allowancesIn, describeAllowance, MAX_ALLOWANCES, withAllowance, type Allowance } from '@/domain/allowances';
+import { allowancesIn, describeAllowance, MAX_ALLOWANCES, TRADES, withAllowance, type Allowance } from '@/domain/allowances';
 import { formatHoursInput, parseHours } from '@/domain/hours';
 import { fmtAmount, parseAmount } from '@/domain/pay-items';
 import { placeLabel } from '@/domain/places';
@@ -196,6 +196,22 @@ export function AllowanceRules({ year, month, rules: known, places, departments,
           <button className="btn-secondary btn-sm" onClick={() => { setError(null); setV(added); }}>
             <Plus className="w-4 h-4" /> Weitere Zulage
           </button>
+        )}
+        {v && !v.id && !v.label && (
+          <div className="text-sm" data-testid="allowance-trades">
+            <p className="mb-2">Vorlage für deine Branche:</p>
+            <div className="flex flex-wrap gap-2">
+              {Object.entries(TRADES).map(([trade, list]) => (
+                <button key={trade} type="button" className="btn-ghost btn-sm border border-line" disabled={busy || latest.length + list.length > MAX_ALLOWANCES} onClick={() => void store([...rules, ...list.map((r) => ({ ...r, id: newId(), from: v.from }))])}>
+                  {trade}
+                </button>
+              ))}
+              <button type="button" className="btn-ghost btn-sm border border-line" onClick={() => setV({ ...v, what: 'hospitality', label: 'Nachtarbeitszuschlag', unit: 'eur' })}>
+                Gastgewerbe
+              </button>
+            </div>
+            <p className="text-xs text-muted mt-2">Vergleiche die Uhrzeiten mit deinem Kollektivvertrag und trag danach die Nummern der Lohnarten ein.</p>
+          </div>
         )}
         {v && (
           <form onSubmit={submit} className="space-y-3" key={v.id}>

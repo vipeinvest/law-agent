@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { allowanceSchema, allowancesIn, allowancesOf, countAllowance, describeAllowance, withAllowance, type Allowance } from '@/domain/allowances';
+import { TRADES, allowanceSchema, allowancesIn, allowancesOf, countAllowance, describeAllowance, withAllowance, type Allowance } from '@/domain/allowances';
 import { DEFAULT_PLACES, type Places } from '@/domain/places';
 
 const rule = (more: Partial<Allowance> = {}): Allowance => ({ id: '11111111-1111-4111-8111-111111111111', from: '2026-01', label: 'Außendienst', code: '', kind: 'place', place: 'field', minMinutes: 0, days: 'all', unit: 'st', amount: null, departmentId: null, ...more });
@@ -102,6 +102,11 @@ describe('allowances that follow from the records', () => {
     const ok = (r: Partial<Allowance>) => allowanceSchema.safeParse(rule({ kind: 'hours', place: null, ...r })).success;
     expect([ok({}), ok({ window: { start: '18:30', end: '20:00' } }), ok({ window: { start: '18:30', end: '18:30' } }), ok({ kind: 'work', window: { start: '18:30', end: '20:00' } })]).toEqual([false, true, false, false]);
     expect(describeAllowance(rule({ kind: 'hours', place: null, unit: 'h', days: 'saturday', window: { start: '13:00', end: '18:00' } }))).toBe('je Tag mit Arbeit zwischen 13:00 und 18:00 Uhr, nur Samstag ohne Feiertage, gemeldet werden die Stunden');
+  });
+  it('the lists for some trades are valid and have names of their own', () => {
+    const all = Object.values(TRADES).flat();
+    for (const r of all) expect(allowanceSchema.safeParse({ ...r, id: rule().id, from: '2026-01' }).success, r.label).toBe(true);
+    expect(new Set(all.map((r) => r.label)).size).toBe(all.length);
   });
   it('a change applies from its month on', () => {
     const other = rule({ id: '22222222-2222-4222-8222-222222222222', from: '2026-03' });
