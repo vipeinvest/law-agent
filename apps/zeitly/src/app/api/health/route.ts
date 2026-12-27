@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { NextResponse } from 'next/server';
 import { getDb } from '@/db/client';
 import { clientIp } from '@/lib/auth';
@@ -7,7 +8,11 @@ import { env, assertProdConfig, signupWarning } from '@/lib/env';
 
 export const dynamic = 'force-dynamic';
 
+/** Set by ops/deploy.sh in a container that is about to go: Traefik sends it nothing more, what is under way is finished. */
+const DRAIN = '/tmp/drain';
+
 export async function GET() {
+  if (existsSync(DRAIN)) return NextResponse.json({ ok: false, service: 'zeitly', draining: true }, { status: 503, headers: { 'cache-control': 'no-store' } });
   const started = Date.now();
   let db: 'ok' | 'error' = 'ok';
   let dbMs = 0;

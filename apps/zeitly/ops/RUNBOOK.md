@@ -16,30 +16,22 @@ Alle Grenzwerte und Rechtsgrundlagen des Regelwerks: `src/domain/rules.ts`. Date
 
 ## 2. Erstinstallation auf dem Traefik-VPS
 
+**Vorher:** DNS: Cloudflare → A-Record `fairhours.malelu.io` → `<VPS-IP>`, wie `hoststatement.malelu.io`. Dazu bereithalten: die Datenbank-Adresse (Supabase → Connect → Transaction pooler, Port 6543, mit Passwort) und den Schlüssel von Resend.
+
+**Dann vom eigenen Rechner, ein Befehl:**
+
 ```bash
-# 1) DNS: Cloudflare → A-Record fairhours.malelu.io → <VPS-IP> (Proxy orange), wie hoststatement.malelu.io
-# 2) VPS
-ssh root@<traefik-vps>
-#    Traefik (statische Konfiguration, gilt für alle Dienste): nur den Cloudflare-Netzen vertrauen, dann Traefik neu starten.
-#    Aktuelle Liste: https://www.cloudflare.com/ips/ (IPv4 und IPv6, mit Komma getrennt)
-#      --entrypoints.websecure.forwardedHeaders.trustedIPs=173.245.48.0/20,103.21.244.0/22,…
-git clone https://github.com/vipeinvest/law-agent.git /opt/law-agent   # Branch mit apps/zeitly
-ln -s /opt/law-agent/apps/zeitly /opt/zeitly && cd /opt/zeitly
-cp .env.example .env && nano .env
-#   TRUSTED_PROXY_COUNT=2   (Cloudflare mit Proxy orange + Traefik mit trustedIPs, siehe Abschnitt 6; 1 nur ohne Cloudflare-Proxy)
-#   DATABASE_URL   = Supabase → Project Settings → Database → Connection string (Transaction pooler, Port 6543)
-#   SESSION_SECRET = openssl rand -base64 48
-#   CRON_SECRET    = openssl rand -hex 24
-#   BACKUP_PASSPHRASE = openssl rand -base64 32   (SICHER ABLEGEN – ohne sie sind Backups wertlos)
-#   RESEND_API_KEY = aus Resend (gleicher Key wie HostStatement/Fibuly)
-#   APP_URL=https://fairhours.malelu.io, MAIL_FROM="Fairhours <notify@malelu.io>"
-#   ZEITLY_SEED=production  (legt MALELU AI + STEINERfood GmbH an; KEINE Mails – ZEITLY_SEED_SEND bleibt 0)
-#   ANTHROPIC_API_KEY = optional (Dokument-Extraktion im Onboarding, KI-Einordnung im Prüfbericht)
-docker network inspect traefik >/dev/null || docker network create traefik
-export GIT_SHA=$(git rev-parse --short HEAD)
-docker compose up -d --build --scale web=2
-curl -fsS https://fairhours.malelu.io/api/health    # "ok":true und "warnings":[]
+VPS_HOST=<VPS-IP> VPS_KEY=~/.ssh/<schluessel> bash ops/online.sh <Branch>   # ohne Angabe: main
 ```
+
+Das Skript fragt nach Datenbank-Adresse und Resend-Schlüssel (nichts davon steht danach am eigenen Rechner), erzeugt alle anderen Geheimnisse auf dem Server und startet zwei Web-Container und `cron`. Fairhours liegt dort in einem eigenen Ordner (`/opt/fairhours`, erreichbar über `/opt/zeitly`), denn `/opt/law-agent` gehört einem anderen Dienst. Traefik muss im Docker-Netz `traefik` laufen, mit dem Eingang `websecure` und dem Zertifikatsdienst `letsencrypt`; fehlt das Netz, sagt es das Skript und ändert nichts. Liegt noch eine `.env` einer älteren Installation unter `/opt/zeitly`, wird sie übernommen.
+
+**Danach:**
+
+- Den Schlüssel der Sicherungen (`BACKUP_PASSPHRASE`) sicher ablegen; das Skript nennt den Befehl. Ohne ihn ist keine Sicherung lesbar.
+- Bei Cloudflare mit Proxy (orange): `TRUSTED_PROXY_COUNT=2` in `.env`, und Traefik vertraut nur den Cloudflare-Netzen (gilt für alle Dienste, danach Traefik neu starten). Aktuelle Liste: https://www.cloudflare.com/ips/, IPv4 und IPv6, mit Komma getrennt: `--entrypoints.websecure.forwardedHeaders.trustedIPs=173.245.48.0/20,103.21.244.0/22,…`. Ohne Proxy bleibt es bei `1`. Siehe Abschnitt 6.
+- Alles Weitere in `/opt/zeitly/.env` ist beschrieben (Registrierung, Preis, Impressum, KI). `ZEITLY_SEED=production` legt beim ersten Start MALELU AI und STEINERfood GmbH an, ohne E-Mails. Änderungen wirken nach `bash /opt/zeitly/ops/deploy.sh`, ohne Unterbrechung.
+- `curl -fsS https://fairhours.malelu.io/api/health` zeigt `"ok":true` und `"warnings":[]`.
 
 Das Schema wurde bereits per Migration im Supabase-Projekt angelegt (`zeitly_0001_init`, `zeitly_0002_onboarding_roster_api`); die App prüft beim Start `zt_migrations` und spielt neue Migrationen automatisch ein (starten zwei Replikas gleichzeitig, wartet eine auf die andere).
 
@@ -58,19 +50,20 @@ Der Seed ist idempotent: vorhandene Mandanten/Personen werden nie überschrieben
 
 ## 3. Deploy eines Updates
 
-**Per GitHub Actions (empfohlen):** Actions → „Fairhours Deploy" → Run workflow (Branch wählen, Replikas 2). Nutzt dieselben Secrets wie der bestehende Deploy-Workflow (`VPS_HOST`, `VPS_USER`, `VPS_PORT`, `VPS_SSH_KEY`); beim allerersten Lauf kann der komplette Inhalt der `.env` als Secret `ZEITLY_ENV` hinterlegt werden, er wird nur geschrieben, wenn auf dem VPS noch keine `.env` liegt. Der Workflow klont/aktualisiert `/opt/law-agent`, legt `/opt/zeitly` an, baut das Image, startet `web` (2×) und `cron` und prüft `/api/health`.
+Drei Wege, alle führen zu `ops/deploy.sh` auf dem Server:
 
-**Per SSH (manuell):**
+- **Vom eigenen Rechner:** derselbe Befehl wie bei der Erstinstallation (`ops/online.sh`).
+- **GitHub Actions:** Actions → „Fairhours Deploy" → Run workflow (Branch, Replikas). Braucht die Secrets `VPS_HOST`, `VPS_USER`, `VPS_PORT`, `VPS_SSH_KEY`; beim ersten Lauf kann der Inhalt der `.env` als Secret `ZEITLY_ENV` hinterlegt sein, er wird nur geschrieben, wenn auf dem Server noch keine liegt.
+- **Auf dem Server:** `bash /opt/zeitly/ops/deploy.sh` baut und startet den Stand, der dort liegt, auch nach jeder Änderung in `.env`.
 
-```bash
-ssh root@<traefik-vps> 'cd /opt/zeitly && ./ops/deploy.sh'
-```
-`deploy.sh` zieht den Branch, baut das Image, startet die zwei Web-Replikas rollierend und prüft `/api/health`.
+**Was `deploy.sh` macht:** Sicherung der Datenbank, Image bauen, neue Container neben den alten starten. Erst wenn alle neuen gesund sind, gehen die alten: `/api/health` meldet dort zuerst „nicht verfügbar“, Traefik schickt ihnen nichts mehr, dann werden sie beendet. Nur wenn sich die Adresse (`ZEITLY_HOST`) oder eine andere Einstellung für Traefik ändert, ist die Seite dabei einige Sekunden weg; das Skript sagt es. Schlägt die Sicherung fehl, ändert sich nichts. Wird der neue Stand nicht gesund, zeigt es dessen letzte Meldungen, entfernt ihn, und der alte läuft weiter, ohne je gestoppt worden zu sein. Hatte der neue Stand die Datenbank schon umgestellt, bleibt das so. Die letzten fünf Images bleiben liegen. Geprüft wird das alles bei jeder Änderung mit `ops/test-deploy.sh`.
+
+**Zurück auf einen früheren Stand:** `ops/online.sh` mit dem früheren Branch oder Tag (ab dem Stand, der `ops/online.sh` enthält). Schneller mit einem Image, das noch am Server liegt: `docker image ls zeitly` zeigt sie, dann `ZEITLY_RUNNING=<Kennung>` in `/opt/zeitly/.env` eintragen und dort `docker compose up -d --no-build web` ausführen (kurze Unterbrechung). Die Datenbank geht dabei nicht zurück; dafür gibt es die Sicherung von vor dem Update (Abschnitt 5).
 
 **Checkliste nach dem Deploy:**
 
 - [ ] Einmal sichern und das Ergebnis lesen: `docker compose exec cron sh /ops/backup.sh` endet mit `backup ok …`.
-- [ ] `/api/health` von außen: `ok: true` und `warnings: []`. Steht dort etwas über die Cloudflare-Adresse, fehlen `trustedIPs` in Traefik oder `TRUSTED_PROXY_COUNT=2` in `.env` (Abschnitt 6). Bei bestehenden Installationen beides einmalig nachtragen, danach `docker compose up -d web`.
+- [ ] `/api/health` von außen: `ok: true` und `warnings: []`. Steht dort etwas über die Cloudflare-Adresse, fehlen `trustedIPs` in Traefik oder `TRUSTED_PROXY_COUNT=2` in `.env` (Abschnitt 6). Bei bestehenden Installationen beides einmalig nachtragen, danach `bash ops/deploy.sh`.
 - [ ] Einmal anmelden: Admin → Protokoll zeigt in der Spalte IP die eigene öffentliche Adresse.
 
 ## 4. Monitoring & Checks
@@ -90,7 +83,7 @@ ssh root@<traefik-vps> 'cd /opt/zeitly && ./ops/deploy.sh'
 - **Wiederherstellen:** `docker compose exec cron sh /ops/restore.sh /backups/<datei> '<ziel-url>'`. Ziel ist eine leere Datenbank oder eine, in der die App schon gestartet ist, aber noch keine Firma steht. Es wird alles eingespielt oder nichts. Stehen dort Firmen, bricht das Skript ab; `docker compose exec -e RESTORE_REPLACE=1 cron …` ersetzt sie.
 - **Wiederherstellungstest vierteljährlich** (Löschkonzept): in eine leere Test-Datenbank einspielen und in `docs/STATUS.md` protokollieren. Den Weg selbst prüft die CI bei jeder Änderung mit `ops/test-backup.sh` (Container wie am Server, Postgres 17, Vergleich aller Zeilen, Trigger und Rechte).
 - Disaster Recovery: neues Supabase-Projekt oder Postgres 17, `restore.sh`, `DATABASE_URL` tauschen, `deploy.sh`. Fehlende Migrationen spielt die App beim Start ein.
-- **Zurück auf die vorige Version:** Die Fassung mit den Migrationen 0001 und 0002 läuft auch auf der aktualisierten Datenbank (geprüft: stempeln, ändern, Abwesenheit, Monat abschließen, Housekeeping). Zurück geht es also mit dem alten Stand im Git und `docker compose up -d --build`, ohne etwas einzuspielen. Was es erst in der neuen Fassung gibt, ist so lange nicht zu sehen und bleibt gespeichert.
+- **Zurück auf die vorige Version:** Die Fassung mit den Migrationen 0001 und 0002 läuft auch auf der aktualisierten Datenbank (geprüft: stempeln, ändern, Abwesenheit, Monat abschließen, Housekeeping). Zurück geht es also mit dem Image der alten Fassung (Abschnitt 3), ohne etwas einzuspielen. Was es erst in der neuen Fassung gibt, ist so lange nicht zu sehen und bleibt gespeichert.
 
 ## 6. Sicherheit
 
@@ -119,7 +112,7 @@ ssh root@<traefik-vps> 'cd /opt/zeitly && ./ops/deploy.sh'
 - **Datenbank-TLS (`DATABASE_SSL`, `DATABASE_SSL_CA`):** Ohne Angabe ist die Verbindung zu Supabase verschlüsselt, das Zertifikat wird aber nicht geprüft. Empfohlen ist die Prüfung:
   1. Supabase → Project Settings → Database → SSL Configuration → Zertifikat herunterladen.
   2. In `.env`: `DATABASE_SSL=verify` und `DATABASE_SSL_CA="-----BEGIN CERTIFICATE-----\nMIID…\n-----END CERTIFICATE-----"` (eine Zeile, Umbrüche als `\n`; erzeugen mit `awk 'NF {printf "%s\\n", $0}' prod-ca.crt`). Alternativ ein Dateipfad im Container (Datei als Volume einbinden).
-  3. `docker compose up -d web`, dann `/api/health` prüfen: `db` muss `ok` sein. Bei `self-signed certificate in certificate chain` passt die CA nicht. Zurück: beide Werte leeren.
+  3. `bash ops/deploy.sh`, dann `/api/health` prüfen: `db` muss `ok` sein. Bei `self-signed certificate in certificate chain` passt die CA nicht. Zurück: beide Werte leeren.
 
   Werte: `verify` (Zertifikat und Hostname geprüft), `require` (nur verschlüsselt), `disable` (nur für lokale Datenbanken). Ein falscher Wert verhindert die Verbindung, statt ungeprüft zu verbinden. Gilt für die App; Backup und Restore laufen über `pg_dump`/`psql` und brauchen dafür `PGSSLMODE=verify-full` und `PGSSLROOTCERT=<Datei im cron-Container>`.
 - CSP, HSTS, X-Frame-Options DENY, keine Third-Party-Skripte, keine Tracker.

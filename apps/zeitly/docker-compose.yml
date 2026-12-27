@@ -1,7 +1,7 @@
 # Fairhours on the MALELU Traefik VPS.
 # Prerequisites: external docker network "traefik" with a Traefik v2/v3 instance that has the
 # entrypoint "websecure" and a Let's Encrypt resolver named "letsencrypt" (same as hoststatement/fibuly).
-# Usage: cp .env.example .env && edit; docker compose up -d --build --scale web=2
+# Usage: ops/deploy.sh, also after a change in .env. It names the image and notes in .env (ZEITLY_RUNNING) which one runs.
 name: zeitly
 services:
   web:
@@ -9,12 +9,13 @@ services:
       context: .
       args:
         GIT_SHA: ${GIT_SHA:-dev}
-    image: zeitly:${GIT_SHA:-latest}
+    image: zeitly:${GIT_SHA:-${ZEITLY_RUNNING:-latest}}
     restart: unless-stopped
     env_file: .env # TRUSTED_PROXY_COUNT: 1 = Traefik only (default), 2 = Cloudflare in front, see ops/RUNBOOK.md section 6
     environment:
       - NODE_ENV=production
       - ZEITLY_DB=postgres
+      - GIT_SHA=${GIT_SHA:-${ZEITLY_RUNNING:-dev}}
     deploy:
       replicas: 2
       resources:
