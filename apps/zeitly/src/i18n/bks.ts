@@ -398,8 +398,6 @@ const dict: Dict = {
   'Du bist in mehreren Firmen angelegt. Wo möchtest du dich anmelden?': 'Tvoja e-mail adresa je upisana u više firmi. U koju se želiš prijaviti?',
   'Alle Firmen im Überblick': 'Pregled svih firmi',
   'noch nie angemeldet': 'još bez prijave',
-  'Dienstliche E-Mail-Adresse': 'Službena e-mail adresa',
-  'vorname.nachname@firma.at': 'ime.prezime@firma.at',
   'Code anfordern': 'Zatraži kod',
   'Ich habe schon einen Code': 'Već imam kod',
   'Demo-Konten anzeigen': 'Prikaži demo račune',
@@ -1181,5 +1179,10 @@ const dict: Dict = {
   'Zur Startseite': 'Na početnu stranicu',
   'Der Server antwortet gerade nicht. Start/Stopp wird gespeichert und später übertragen.': 'Server trenutno ne odgovara. Start/stop se čuva i šalje kasnije.',
   'Du bist noch angemeldet: Der Server antwortet gerade nicht. Versuch es gleich noch einmal.': 'Odjava nije uspjela: server trenutno ne odgovara. Pokušaj ponovo uskoro.',
+  'E-Mail-Adresse': 'E-mail adresa',
+  'zählt nicht fürs Zeitkonto': 'ne računa se na račun radnog vremena',
+  'Gearbeitete Tage ohne Dienstplan auf einmal eintragen:': 'Unesi odjednom dane kad si radio/la bez rasporeda:',
+  'An {n} Tagen hast du ohne Dienstplan gearbeitet. Bis er nachgetragen ist, zählt dort jede Stunde als Plus.': 'Broj dana kad si radio/la bez rasporeda: {n}. Dok se raspored ne doda, svaki sat tih dana računa se kao plus.',
+  'Dein Zeitkonto beginnt am {date}. Zeiten davor stehen im Nachweis, ändern den Saldo aber nicht.': 'Tvoj račun radnog vremena počinje {date}. Vremena prije toga su u evidenciji, ali ne mijenjaju saldo.',
 };
 export default dict;

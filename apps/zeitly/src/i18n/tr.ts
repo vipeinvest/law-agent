@@ -398,8 +398,6 @@ const dict: Dict = {
   'Du bist in mehreren Firmen angelegt. Wo möchtest du dich anmelden?': 'Birden fazla firmada kayıtlısın. Hangisine giriş yapmak istiyorsun?',
   'Alle Firmen im Überblick': 'Tüm firmalar',
   'noch nie angemeldet': 'hiç giriş yapılmadı',
-  'Dienstliche E-Mail-Adresse': 'İş e-posta adresi',
-  'vorname.nachname@firma.at': 'ad.soyad@firma.at',
   'Code anfordern': 'Kod iste',
   'Ich habe schon einen Code': 'Kodum var',
   'Demo-Konten anzeigen': 'Demo hesaplarını göster',
@@ -1181,5 +1179,10 @@ const dict: Dict = {
   'Zur Startseite': 'Ana sayfaya git',
   'Der Server antwortet gerade nicht. Start/Stopp wird gespeichert und später übertragen.': 'Sunucu şu anda yanıt vermiyor. Başlangıç/bitiş kaydedilir, sonra gönderilir.',
   'Du bist noch angemeldet: Der Server antwortet gerade nicht. Versuch es gleich noch einmal.': 'Hâlâ oturumun açık: Sunucu şu anda yanıt vermiyor. Birazdan tekrar dene.',
+  'E-Mail-Adresse': 'E-posta adresi',
+  'zählt nicht fürs Zeitkonto': 'çalışma süresi hesabına sayılmaz',
+  'Gearbeitete Tage ohne Dienstplan auf einmal eintragen:': 'Vardiya planı olmadan çalışılan günleri tek seferde gir:',
+  'An {n} Tagen hast du ohne Dienstplan gearbeitet. Bis er nachgetragen ist, zählt dort jede Stunde als Plus.': 'Vardiya planı olmadan {n} gün çalıştın. Plan eklenene kadar o günlerdeki her saat artı sayılır.',
+  'Dein Zeitkonto beginnt am {date}. Zeiten davor stehen im Nachweis, ändern den Saldo aber nicht.': 'Çalışma süresi hesabın {date} tarihinde başlıyor. Daha önceki süreler kayıtta yer alır ama bakiyeyi değiştirmez.',
 };
 export default dict;

@@ -20,7 +20,7 @@ import { asksChristmas } from '@/domain/holidays';
 import { orgRules, userEmployment } from '@/lib/org';
 import { accountFrom, monthDue, prevMonth } from '@/lib/period';
 import { balanceToDate } from '@/domain/workday';
-import { isForgotten, missingOf, openRequests } from '@/lib/open-points';
+import { isForgotten, missingOf, openRequests, unplannedText, workedUnplanned } from '@/lib/open-points';
 import { plannedStop } from '@/lib/clock';
 import { listPublishedShifts } from '@/lib/repo-v2';
 import { openAccess } from '@/lib/access';
@@ -31,7 +31,7 @@ import { expiringSoon } from '@/lib/qualifications';
 import { todayBoard, type ClockNow } from '@/lib/today';
 import { StartSteps } from './StartSteps';
 import { EndAccess, EndClock, RemindAll, RemindButton } from './OpenPoints';
-import { Today } from './Today';
+import { PersonLink, Today } from './Today';
 import { Handovers } from './Handovers';
 import { SwapCard } from './SwapCard';
 import { ChristmasDays } from './ChristmasDays';
@@ -92,6 +92,7 @@ export default async function AdminHome({ searchParams }: { searchParams: { m?: 
   const board = isCurrent ? await todayBoard(db, s.org, data.employees, timers, await listOrgAbsences(db, s.org.id, today, today, 'requested')) : [];
   // a submitted month is the manager's turn, on the page "Freigaben"
   const gaps = data.employees.filter((e) => !isLockedStatus(e.period?.status)).map((e) => ({ user: e.user, days: missingOf(e, requests, timers.find((t) => t.user_id === e.user.id)) })).filter((g) => g.days.length);
+  const unplanned = data.employees.filter((e) => !isLockedStatus(e.period?.status)).map((e) => ({ user: e.user, days: workedUnplanned(e) })).filter((x) => x.days.length);
   const toRemind = gaps.map((g) => g.user).filter((u) => u.active && u.email && u.id !== s.user.id).map((u) => ({ id: u.id, name: u.name }));
   const uncovered = isCurrent ? await uncoveredDuties(db, s) : [];
   const asked = isCurrent && hasRole(s.user, 'admin') ? await waitingQuestions(db, s.org.id) : null;
@@ -140,6 +141,56 @@ export default async function AdminHome({ searchParams }: { searchParams: { m?: 
       )}
       <DepartmentTabs className="mb-3" departments={departments} current={department} href={(id) => href(m, id)} />
       {isCurrent && board.length > 0 && <Today rows={board} timeZone={tz} canCall={hasRole(s.user, 'manager')} />}
+      {forgotten.length + gaps.length + unplanned.length > 0 && (
+        <Card title={isCurrent ? 'Zu klären' : `Zu klären im ${fmtMonth(year, month)}`} id="klaeren" className="mb-4">
+          {canAct && toRemind.length > 1 && <RemindAll key={`${m} ${department}`} people={toRemind} year={year} month={month} />}
+          <ul className="divide-y divide-line text-sm" data-testid="to-clear">
+            {forgotten.map((t) => (
+              <li key={`clock-${t.user_id}`} className="py-2 flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  <span className="font-medium">{t.name}</span> <span className="text-muted">· Uhr läuft seit {fmtDateTime(t.started_at, tz)}</span>
+                </span>
+                {manager && <EndClock userId={t.user_id} startedAt={t.started_at} timeZone={tz} clocked={t.break_minutes > 0 || !!t.break_started_at} planned={plannedEnd(t)} />}
+              </li>
+            ))}
+            {gaps.map(({ user, days }) => (
+              <li key={user.id} className="py-2 flex flex-wrap items-center justify-between gap-2">
+                <span className="min-w-0">
+                  <PersonLink id={manager && user.id} query={`?m=${m}#${days[0]}`} className="font-medium underline">
+                    {user.name}
+                  </PersonLink>{' '}
+                  <span className="text-muted">
+                    · {days.length} {days.length === 1 ? 'Tag' : 'Tage'} ohne Zeiten: {days.slice(0, 5).map((d) => fmtDate(d, { weekday: true, year: false })).join(' · ')}
+                    {days.length > 5 && ` und ${days.length - 5} weitere`}
+                  </span>
+                </span>
+                {canAct && user.active && user.id !== s.user.id && user.email && <RemindButton userId={user.id} year={year} month={month} />}
+                {canAct && user.active && !user.email && (
+                  <Link href={`/admin/mitarbeiter/${user.id}?m=${m}&eintragen=1#${days[0]}`} className="btn-ghost btn-sm" aria-label={`Zeiten von ${user.name} eintragen`}>
+                    Eintragen
+                  </Link>
+                )}
+              </li>
+            ))}
+            {unplanned.map(({ user, days }) => (
+              <li key={`free-${user.id}`} className="py-2 flex flex-wrap items-center justify-between gap-2">
+                <span className="min-w-0">
+                  <PersonLink id={manager && user.id} query={`?m=${m}#${days[0]}`} className="font-medium underline">
+                    {user.name}
+                  </PersonLink>{' '}
+                  <span className="text-muted">· {unplannedText(days)}, jede Stunde zählt als Plus</span>
+                </span>
+                {canAct && (
+                  <Link href={`/admin/dienstplan?w=${weekStart(days[0])}`} className="btn-ghost btn-sm" aria-label={`Dienstplan für ${user.name} nachtragen`}>
+                    Dienstplan
+                  </Link>
+                )}
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
+
       {unfilled.length > 0 && (
         <Card title="Schichten ohne Besetzung" className="mb-4">
           <ul className="divide-y divide-line text-sm" data-testid="unfilled">
@@ -178,7 +229,6 @@ export default async function AdminHome({ searchParams }: { searchParams: { m?: 
 
       {isCurrent && canAct && (
         <Suspense key={`end-${department ?? ''}`}>
-          {askChristmas && <ChristmasDays initial={orgRules(s.org).extraHolidays} />}
           <MonthEnd db={db} s={s} department={department} />
         </Suspense>
       )}
@@ -194,41 +244,6 @@ export default async function AdminHome({ searchParams }: { searchParams: { m?: 
         <Suspense key={department ?? ''}>
           <OldVacationHint db={db} s={s} department={department} />
         </Suspense>
-      )}
-
-      {forgotten.length + gaps.length > 0 && (
-        <Card title={isCurrent ? 'Zu klären' : `Zu klären im ${fmtMonth(year, month)}`} id="klaeren" className="mb-4">
-          {canAct && toRemind.length > 1 && <RemindAll key={`${m} ${department}`} people={toRemind} year={year} month={month} />}
-          <ul className="divide-y divide-line text-sm" data-testid="to-clear">
-            {forgotten.map((t) => (
-              <li key={`clock-${t.user_id}`} className="py-2 flex flex-wrap items-center justify-between gap-2">
-                <span>
-                  <span className="font-medium">{t.name}</span> <span className="text-muted">· Uhr läuft seit {fmtDateTime(t.started_at, tz)}</span>
-                </span>
-                {manager && <EndClock userId={t.user_id} startedAt={t.started_at} timeZone={tz} clocked={t.break_minutes > 0 || !!t.break_started_at} planned={plannedEnd(t)} />}
-              </li>
-            ))}
-            {gaps.map(({ user, days }) => (
-              <li key={user.id} className="py-2 flex flex-wrap items-center justify-between gap-2">
-                <span className="min-w-0">
-                  <Link href={`/admin/mitarbeiter/${user.id}?m=${m}#${days[0]}`} className="font-medium underline">
-                    {user.name}
-                  </Link>{' '}
-                  <span className="text-muted">
-                    · {days.length} {days.length === 1 ? 'Tag' : 'Tage'} ohne Zeiten: {days.slice(0, 5).map((d) => fmtDate(d, { weekday: true, year: false })).join(' · ')}
-                    {days.length > 5 && ` und ${days.length - 5} weitere`}
-                  </span>
-                </span>
-                {canAct && user.active && user.id !== s.user.id && user.email && <RemindButton userId={user.id} year={year} month={month} />}
-                {canAct && user.active && !user.email && (
-                  <Link href={`/admin/mitarbeiter/${user.id}?m=${m}&eintragen=1#${days[0]}`} className="btn-ghost btn-sm" aria-label={`Zeiten von ${user.name} eintragen`}>
-                    Eintragen
-                  </Link>
-                )}
-              </li>
-            ))}
-          </ul>
-        </Card>
       )}
 
       {stillIn.length > 0 && (
@@ -313,6 +328,8 @@ export default async function AdminHome({ searchParams }: { searchParams: { m?: 
         </p>
       )}
 
+      {askChristmas && <ChristmasDays initial={orgRules(s.org).extraHolidays} />}
+
       {!empty && (
         <Card
           title={`Monatsübersicht ${fmtMonth(year, month)}`}
@@ -352,9 +369,9 @@ export default async function AdminHome({ searchParams }: { searchParams: { m?: 
                   return (
                     <tr key={e.user.id} className="hover:bg-black/[0.02]">
                       <td>
-                        <Link href={`/admin/mitarbeiter/${e.user.id}?m=${m}`} className="font-medium hover:underline">
+                        <PersonLink id={manager && e.user.id} query={`?m=${m}`} className="font-medium hover:underline">
                           {e.user.name}
-                        </Link>
+                        </PersonLink>
                         <div className="text-xs text-muted">{e.user.personnel_no || e.user.email}</div>
                       </td>
                       <td data-label="Heute" className="text-right tabular-nums">{isCurrent ? fmtH(t) : '–'}</td>

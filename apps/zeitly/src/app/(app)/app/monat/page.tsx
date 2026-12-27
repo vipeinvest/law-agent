@@ -11,7 +11,7 @@ import { toISODate } from '@/domain/time';
 import { getT } from '@/i18n/server';
 import { flexLimits } from '@/domain/flex';
 import { orgRules } from '@/lib/org';
-import { ABSENCE_LABELS, flexText, fmtDateTime, fmtDays, fmtH, fmtMonth, fmtNumber, PERIOD_LABELS } from '@/lib/format';
+import { ABSENCE_LABELS, flexText, fmtDateTime, fmtDays, fmtH, fmtMonth, fmtNumber, PERIOD_LABELS, fmtDate } from '@/lib/format';
 import { Badge, Card, PageHeader, SeverityBadge, Stat } from '@/components/ui';
 import { CorrectionList } from '@/components/CorrectionList';
 import { SettlementList } from '@/components/SettlementList';
@@ -32,7 +32,7 @@ import { planForDays } from '@/lib/roster';
 import { teleworkDays } from '@/lib/telework';
 import { missingRuns, partlyCovered } from '@/domain/open-points';
 import { lastTimes } from '@/lib/fill-days';
-import { missingOf, openRequests } from '@/lib/open-points';
+import { missingOf, openRequests, workedUnplanned } from '@/lib/open-points';
 import { closedFor } from '@/lib/locks';
 import { trialOf } from '@/lib/trial';
 import { OpenDays } from './OpenDays';
@@ -83,6 +83,7 @@ export default async function MonthPage({ searchParams }: { searchParams: { m?: 
   const remoteThisYear = (await teleworkDays(db, s.org, [s.user.id], year, month)).get(s.user.id)?.total ?? 0;
   const missing = locked || over ? [] : missingOf(evaluated, await openRequests(db, s.org.id, year, month), await getTimer(db, s.user.id));
   const corrections = (await listCorrections(db, s.org.id, [s.user.id], { from: summary.from, to: summary.to })).map((c) => correctionView(c, s.user.id, tz, projects, t));
+  const free = workedUnplanned(evaluated);
   const range = { from: summary.from, to: summary.to < today ? summary.to : today };
 
   const duties = await ownDuties(db, s, range.from, range.to);
@@ -123,6 +124,8 @@ export default async function MonthPage({ searchParams }: { searchParams: { m?: 
       </div>
 
       {flex && <p className="text-sm text-muted mb-4" data-testid="flex">{flexText(flex, t)}</p>}
+      {free.length > 0 && !locked && <p className="text-sm text-muted mb-4" data-testid="unplanned">{t('An {n} Tagen hast du ohne Dienstplan gearbeitet. Bis er nachgetragen ist, zählt dort jede Stunde als Plus.', { n: free.length })}</p>}
+      {employment.recordsTime !== false && summary.days.some((d) => d.beforeAccount && d.workedMinutes > 0) && <p className="text-sm text-muted mb-4" data-testid="before-account">{t('Dein Zeitkonto beginnt am {date}. Zeiten davor stehen im Nachweis, ändern den Saldo aber nicht.', { date: fmtDate(employment.trackingStart!) })}</p>}
 
       {settlementLines(summary, t).length > 0 && (
         <Card title={t('Überstunden und Zeitkonto')} className="mb-4">

@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import Link from 'next/link';
 import { fmtTime } from '@/lib/format';
 import type { TodayRow } from '@/lib/today';
@@ -14,6 +15,11 @@ const GROUPS: Array<[TodayState, string]> = [
   ['done', 'Schon erfasst'],
   ['open', 'Noch keine Zeiten'],
 ];
+
+/** Payroll sees the names, but has no page of a person. */
+export function PersonLink({ id, query = '', className, children }: { id: string | false; query?: string; className: string; children: ReactNode }) {
+  return id ? <Link href={`/admin/mitarbeiter/${id}${query}`} className={className}>{children}</Link> : <span className="font-medium">{children}</span>;
+}
 
 /** The team at a glance: who is there, who is away and who is missing according to the published plan. */
 export function Today({ rows, timeZone, canCall }: { rows: TodayRow[]; timeZone: string; canCall: boolean }) {
@@ -32,9 +38,9 @@ export function Today({ rows, timeZone, canCall }: { rows: TodayRow[]; timeZone:
                 <ul className="flex flex-wrap gap-x-5 gap-y-1.5">
                   {people.map((p) => (
                     <li key={p.userId} className="min-w-0 [overflow-wrap:anywhere]">
-                      <Link href={`/admin/mitarbeiter/${p.userId}`} className="font-medium hover:underline">
+                      <PersonLink id={canCall && p.userId} className="font-medium hover:underline">
                         {p.name}
-                      </Link>
+                      </PersonLink>
                       {p.detail && <span className="text-muted"> {p.detail}</span>} {p.onBreak && <Badge tone="amber">Pause</Badge>} {canCall && p.phone && <CallLink phone={p.phone} name={p.name} />}
                     </li>
                   ))}

@@ -56,7 +56,7 @@ interface Days {
   dayHours: DayHours | null;
 }
 
-function StaffImportOpen({ weekly, usual }: { weekly: string; usual: Days & { weeklyMinutes: number } }) {
+function StaffImportOpen({ weekly, usual, midMonth }: { weekly: string; usual: Days & { weeklyMinutes: number }; /** today is not the first of a month */ midMonth: boolean }) {
   const router = useRouter();
   const [text, setText] = useState('');
   const [table, setTable] = useState<Table | null>(null);
@@ -67,6 +67,7 @@ function StaffImportOpen({ weekly, usual }: { weekly: string; usual: Days & { we
   const [invite, setInvite] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [fromMonthStart, setFromMonthStart] = useState(false);
   const [skip, setSkip] = useState<number[]>([]);
   const [source, setSource] = useState<{ above: string[]; sheets: string[]; sheet: number }>({ above: [], sheets: [], sheet: 0 });
   const [showColumns, setShowColumns] = useState(false);
@@ -159,7 +160,7 @@ function StaffImportOpen({ weekly, usual }: { weekly: string; usual: Days & { we
       return setError(wrong.text);
     }
     setSaving(true);
-    const d = await send<StaffResult>({ table, columns, ...days, workDays: days.workDays.length ? days.workDays : undefined, skip, dryRun: false, invite });
+    const d = await send<StaffResult>({ table, columns, ...days, workDays: days.workDays.length ? days.workDays : undefined, skip, fromMonthStart, dryRun: false, invite });
     setSaving(false);
     if (!d) return;
     setResult(d);
@@ -198,7 +199,7 @@ function StaffImportOpen({ weekly, usual }: { weekly: string; usual: Days & { we
     <div className="space-y-4">
       {!done && (
         <Card title="1. Liste einfügen">
-          <p className="text-sm text-muted mb-3">In Excel die Zeilen samt Überschriften markieren, kopieren und hier einfügen. Nötig ist nur der Name. Wer keine E-Mail-Adresse hat, stempelt am gemeinsamen Tablet. Personalnummer, Wochenstunden, Arbeitstage, Eintritt, Urlaubstage, Startsaldo, Abteilung, Geburtsdatum und Telefon werden erkannt, wenn es sie gibt.</p>
+          <p className="text-sm text-muted mb-3">In Excel die Zeilen samt Überschriften markieren, kopieren und hier einfügen, oder von Hand eine Person je Zeile schreiben: „Anna Huber, anna@mail.at, 20 Std“. Nötig ist nur der Name. Wer keine E-Mail-Adresse hat, stempelt am gemeinsamen Tablet. Personalnummer, Wochenstunden, Arbeitstage, Eintritt, Urlaubstage, Startsaldo, Abteilung, Geburtsdatum, Telefon und Sprache (z. B. Türkisch, für Einladung und App) werden erkannt, wenn es sie gibt.</p>
           <textarea className="input font-mono text-xs min-h-[7rem]" aria-label="Mitarbeiterliste" value={text} onChange={(e) => setText(e.target.value)} placeholder={'Name\tE-Mail\tWochenstunden\tEintritt\nAnna Huber\tanna@firma.at\t38,5\t01.09.2020'} />
           <div className="mt-3 flex flex-col sm:flex-row sm:items-center gap-3">
             <button className="btn-primary" onClick={() => read({ text })} disabled={busy || !text.trim()}>
@@ -320,7 +321,7 @@ function StaffImportOpen({ weekly, usual }: { weekly: string; usual: Days & { we
             {result.invited > 0 && ` · ${result.invited} eingeladen`}
           </p>
           {result.notSent.length > 0 && <p className="text-sm text-red-700 mt-1">Einladung nicht gesendet an: {result.notSent.join(', ')}. Füge die Liste nochmals ein, um es erneut zu versuchen.</p>}
-          {!done && <p className="text-xs text-muted mt-1">Wo nichts steht, gelten {weekly} pro Woche und fünf Wochen Urlaub, der Eintritt bleibt offen. Das Zeitkonto beginnt heute mit dem Startsaldo.{result.rows.some((r) => r.vacationLeft !== null) && ' Der Resturlaub gilt als Stand am Ersten dieses Monats, bei späterem Eintritt am Ersten des Eintrittsmonats.'} Vorhandene Personen und Zeilen mit Problemen bleiben unverändert.</p>}
+          {!done && <p className="text-xs text-muted mt-1">Wo nichts steht, gelten {weekly} pro Woche und fünf Wochen Urlaub, der Eintritt bleibt offen. Das Zeitkonto beginnt {fromMonthStart ? 'am Ersten dieses Monats' : 'heute'} mit dem Startsaldo.{result.rows.some((r) => r.vacationLeft !== null) && ' Der Resturlaub gilt als Stand am Ersten dieses Monats, bei späterem Eintritt am Ersten des Eintrittsmonats.'} Vorhandene Personen und Zeilen mit Problemen bleiben unverändert.</p>}
           {!done && columns.weeklyHours == null && count('new') > 0 && result.rows.every((r) => r.state !== 'new' || r.usualHours) && (
             <p className="text-sm rounded-lg px-3 py-2 mt-2 bg-amber-50 text-amber-800" data-testid="staff-no-hours">
               In der Liste sind keine Wochenstunden erkannt: Alle bekommen {weekly}.{unused.length > 0 ? ' Stehen sie in einer Spalte, wähle sie oben bei „Wochenstunden“ aus.' : ' Bei einzelnen Personen kannst du sie danach unter „Stammdaten“ ändern.'}
@@ -414,6 +415,13 @@ function StaffImportOpen({ weekly, usual }: { weekly: string; usual: Days & { we
             </div>
           ) : (
             <div className="mt-4 space-y-3">
+              {count('new') > 0 && midMonth && <label className="flex items-start gap-2 text-sm">
+                <input type="checkbox" className="mt-1" checked={fromMonthStart} onChange={(e) => setFromMonthStart(e.target.checked)} />
+                <span>
+                  Das Zeitkonto schon am Ersten dieses Monats beginnen
+                  <span className="block text-xs text-muted">Für einen vollständigen ersten Monat. Die Tage bis heute fehlen dann, bis sie eingetragen sind.</span>
+                </span>
+              </label>}
               {result.invitable > 0 && <label className="flex items-start gap-2 text-sm">
                 <input type="checkbox" className="mt-1" checked={invite} onChange={(e) => setInvite(e.target.checked)} />
                 <span>

@@ -20,7 +20,7 @@ import { correctionView, listCorrections } from '@/lib/correction-store';
 import { usesRoster } from '@/lib/availability';
 import { showsTeamRoster } from '@/lib/team-roster';
 import { lastTimes } from '@/lib/fill-days';
-import { missingOf, openRequests } from '@/lib/open-points';
+import { blankUnplanned, missingOf, openRequests } from '@/lib/open-points';
 import { getTimer } from '@/lib/repo';
 import { planForDays } from '@/lib/roster';
 import { handovers } from '@/lib/handover';
@@ -61,6 +61,8 @@ export default async function WeekPage({ searchParams }: { searchParams: { d?: s
   const requests = (await Promise.all(Array.from(months).map((ym) => openRequests(db, s.org.id, Number(ym.slice(0, 4)), Number(ym.slice(5, 7)))))).flat();
   const timer = await getTimer(db, s.user.id);
   const missing = evals.flatMap((e) => missingOf(e, requests, timer)).filter((d) => openDays.includes(d)).sort();
+  const blank = evals.flatMap(blankUnplanned).filter((d) => openDays.includes(d));
+  const fillable = [...missing, ...blank].sort();
   const adoptable = openDays.filter((d) => plan[d]?.some((p) => p.adoptable)).length;
   const planned = Object.values(plan).flat().filter((p) => !p.absent).reduce((a, p) => a + Math.max(0, (Number(p.end.slice(0, 2)) * 60 + Number(p.end.slice(3)) - Number(p.start.slice(0, 2)) * 60 - Number(p.start.slice(3)) + 1440) % 1440 - p.breakMinutes), 0);
   const monthName = (ym: string) => fmtMonth(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)), t);
@@ -115,10 +117,10 @@ export default async function WeekPage({ searchParams }: { searchParams: { d?: s
       )}
       <DutyCard duties={await ownDuties(db, s, monday, sunday)} daily over={over} t={t} />
       <PlacesProvider places={orgPlaces(s.org)}>
-        {missing.length > 1 && (
+        {fillable.length > 1 && (
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-sm">
-            <span className="text-muted">{t('An {n} Tagen fehlen Zeiten oder eine Abwesenheit.', { n: missing.length })}</span>
-            <FillDays days={missing} half={partlyCovered(days, missing)} last={await lastTimes(db, s.org, s.user.id, missing)} projects={projects.filter((p) => p.active).map((p) => ({ id: p.id, code: p.code, name: p.name }))} recordMode={employment.recordMode} place={await placeToday(db, s.org, s.user.id, undefined)} />
+            <span className="text-muted">{missing.length > 1 ? t('An {n} Tagen fehlen Zeiten oder eine Abwesenheit.', { n: missing.length }) : t('Gearbeitete Tage ohne Dienstplan auf einmal eintragen:')}</span>
+            <FillDays days={fillable} half={partlyCovered(days, missing)} last={await lastTimes(db, s.org, s.user.id, fillable)} projects={projects.filter((p) => p.active).map((p) => ({ id: p.id, code: p.code, name: p.name }))} recordMode={employment.recordMode} place={await placeToday(db, s.org, s.user.id, undefined)} />
           </div>
         )}
         <DayList days={days} projects={projects} recordMode={employment.recordMode} timeZone={tz} locked={over} lockedMonths={lockedMonths} today={today} plan={plan} handovers={giveAway} swaps={swaps} ask={!over} corrections={corrections} />

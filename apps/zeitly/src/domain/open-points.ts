@@ -1,3 +1,4 @@
+import { weekStart } from './time';
 import type { DayResult, ISODate } from './types';
 
 /** Working time that no holiday or absence covers; halves of an odd target can be a minute off. */
@@ -9,6 +10,12 @@ export function missingDays(days: DayResult[], today: ISODate, requested: Array<
     .filter((d) => d.date < today && !d.entries.length && needsTime(d))
     .map((d) => d.date)
     .filter((date) => !requested.some((r) => r.from <= date && r.to >= date)); // waits for the manager, not for the person
+}
+
+/** Days of weeks without a single hour of roster, for people whose target comes from it: their work counts as plus from the first minute. */
+export function unplannedDays(days: DayResult[], byRoster: (date: ISODate) => boolean): DayResult[] {
+  const planned = new Set(days.filter((d) => d.targetMinutes > 0).map((d) => weekStart(d.date)));
+  return days.filter((d) => !planned.has(weekStart(d.date)) && !d.beforeAccount && byRoster(d.date));
 }
 
 /** Missing days with less than their whole working time to fill: half a holiday or half a day off. */

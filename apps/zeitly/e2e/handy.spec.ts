@@ -2160,7 +2160,7 @@ test('several companies: the tax adviser fetches what is ready, marks it and cha
   const page = await ctx.newPage();
   await page.goto('/login');
   await page.waitForLoadState('networkidle');
-  await page.getByLabel('Dienstliche E-Mail-Adresse').fill('lohn@steuerberatung-demo.at');
+  await page.getByLabel('E-Mail-Adresse').fill('lohn@steuerberatung-demo.at');
   await page.getByRole('button', { name: 'Code anfordern' }).click();
   await page.getByLabel('6-stelliger Code').fill((await page.getByTestId('demo-code').textContent())!.match(/\d{6}/)![0]);
   await page.getByRole('button', { name: 'Anmelden' }).click();
@@ -2794,6 +2794,51 @@ test('roster on a phone: one day of the week at a time', async ({ browser }) => 
   await expect(shift).toBeVisible();
   await expect(day).toBeHidden();
   await owner.close();
+});
+
+test('days worked without a roster are named, can be entered at once, and the next shift starts with the times of the last', async ({ browser }) => {
+  const owner = await ownerContext(browser);
+  const name = `Wilma ${Date.now() % 1e6}`;
+  const p = await createPerson(browser, name, { startDate: '2026-03-01', trackingStart: '2026-03-03', targetMode: 'plan', openingBalanceMinutes: 0 });
+  const page = await owner.newPage();
+  await page.goto(`/admin/mitarbeiter/${p.id}?m=2026-03`);
+  await page.waitForLoadState('networkidle');
+  await page.getByRole('button', { name: 'Mehrere Tage eintragen' }).click();
+  const sheet = page.getByRole('dialog', { name: 'Mehrere Tage eintragen' });
+  for (const i of [0, 1]) {
+    await sheet.getByTestId('fill-row').nth(i).getByLabel(/^Beginn/).fill('06:00');
+    await sheet.getByTestId('fill-row').nth(i).getByLabel(/^Ende/).fill('12:00');
+  }
+  await sheet.getByRole('button', { name: '2 Tage eintragen' }).click();
+  await expect(sheet).toBeHidden();
+  await expect(page.getByTestId('unplanned')).toContainText('2 Tage ohne Dienstplan gearbeitet');
+  await expect(page.getByTestId('before-account')).toHaveCount(0);
+  expect((await owner.request.post('/api/entries', { data: { userId: p.id, date: '2026-03-02', start: '08:00', end: '12:00', breakMinutes: 0, location: 'office', type: 'work' } })).ok()).toBe(true);
+  await page.reload();
+  await expect(page.getByTestId('before-account')).toContainText('beginnt am 3.3.2026');
+  await expect(page.locator('[id="2026-03-02"]')).toContainText('zählt nicht fürs Zeitkonto');
+
+  await page.getByTestId('unplanned').getByRole('link', { name: 'Schichten nachtragen' }).click();
+  await page.waitForURL(/w=2026-03-02/);
+  await page.waitForLoadState('networkidle');
+  const plan = page.getByRole('dialog');
+  await page.getByRole('button', { name: /^Di 3\.3\.,/ }).click();
+  await page.getByRole('button', { name: `Schicht hinzufügen: ${name}, 3.3.` }).click();
+  await plan.getByLabel('Beginn').fill('06:00');
+  await plan.getByLabel('Ende').fill('12:00');
+  await plan.getByRole('button', { name: 'Speichern' }).click();
+  await expect(plan).toBeHidden();
+  await page.getByRole('button', { name: /^Mi 4\.3\.,/ }).click();
+  await page.getByRole('button', { name: `Schicht hinzufügen: ${name}, 4.3.` }).click();
+  await expect(plan.getByLabel('Beginn')).toHaveValue('06:00');
+  await expect(plan.getByLabel('Ende')).toHaveValue('12:00');
+  await owner.close();
+});
+
+test('the button of an invitation brings the address along', async ({ page }) => {
+  await page.goto('/login#anna%40beispiel.at');
+  await expect(page.getByLabel('E-Mail-Adresse')).toHaveValue('anna@beispiel.at');
+  expect(page.url()).not.toContain('#');
 });
 
 test('qualifications: a shift needs one, and only who has it can be given it', async ({ browser }) => {

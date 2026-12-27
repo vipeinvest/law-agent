@@ -39,6 +39,8 @@ export async function todayBoard(db: DbClient, org: OrgRow, employees: Array<Pic
   const shifts = await listPublishedShifts(db, org.id, today, today);
   const { rows: entries } = await db.query<{ user_id: string; end_at: string | null }>(`select user_id, end_at from zt_time_entries where org_id = $1 and date = $2 and deleted_at is null and user_id = any($3::uuid[]) order by end_at`, [org.id, today, people.map((e) => e.user.id)]);
   const { rows: stamped } = await db.query<{ user_id: string }>(`select distinct user_id from zt_time_entries where org_id = $1 and source = 'timer' and deleted_at is null and date between $2 and $3`, [org.id, addDays(today, -21), today]);
+  // whoever has done neither yet is new and expected at the clock; a day or two put in by somebody else says nothing
+  const { rows: byHand } = await db.query<{ user_id: string }>(`select user_id from zt_time_entries where org_id = $1 and source in ('manual','plan') and deleted_at is null and date between $2 and $3 group by user_id having count(distinct date) > 2`, [org.id, addDays(today, -92), today]);
   const rows = people.map(({ user, summary }) => {
     const clock = clocks.find((c) => c.user_id === user.id);
     const own = entries.filter((e) => e.user_id === user.id);
@@ -47,7 +49,7 @@ export async function todayBoard(db: DbClient, org: OrgRow, employees: Array<Pic
     const { state, shift } = todayState({
       now: toLocalTime(at, tz),
       day,
-      usesClock: !(user.employment as { autoAdoptPlan?: boolean } | null)?.autoAdoptPlan && stamped.some((x) => x.user_id === user.id),
+      usesClock: !(user.employment as { autoAdoptPlan?: boolean } | null)?.autoAdoptPlan && (stamped.some((x) => x.user_id === user.id) || !byHand.some((x) => x.user_id === user.id)),
       shifts: shifts.filter((x) => x.user_id === user.id).map((x) => ({ start: x.start_time, end: x.end_time })),
       clock: clock ? { startedAt: clock.started_at, onBreak: !!clock.break_started_at } : null,
       entries: own.map((e) => ({ end: e.end_at && (toISODate(e.end_at, tz) > today ? '24:00' : toLocalTime(e.end_at, tz)) })),

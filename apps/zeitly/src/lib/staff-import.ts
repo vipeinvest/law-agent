@@ -36,6 +36,8 @@ export const staffSchema = z.object({
   workDays: z.array(z.number().int().min(1).max(7)).min(1).max(7).transform((days) => [...new Set(days)].sort()).optional(),
   /** Hours of each day for people with the usual week; null: all days equally long. */
   dayHours: z.record(z.string().regex(/^[1-7]$/), z.number().int().min(1).max(720)).nullable().optional(),
+  /** The time account begins on the first of this month: its days so far are still to be entered. */
+  fromMonthStart: z.boolean().default(false),
   /** Indexes of lines that are not wanted. */
   skip: z.array(z.number().int().min(0)).max(MAX_STAFF * 2).default([]),
   dryRun: z.boolean().default(true),
@@ -297,7 +299,10 @@ function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: strin
   return table.rows.map((r, i): StaffRow => {
     const cell = (f: StaffField) => (columns[f] == null ? '' : filled(r[columns[f]!]));
     const [first, last] = [cell('firstName'), cell('lastName')];
-    const single = cell('name') || last || first;
+    const written = cell('name') || last || first;
+    // "Anna Huber anna@mail.at 20 Std" typed in one line on the phone
+    const inName = columns.email == null || !cell('email') ? /[<(]?(?:mailto:)?([^\s<>(),;]+@[^\s<>(),;]+\.\p{L}{2,})[>)]?/iu.exec(written) : null;
+    const single = inName ? written.replace(inName[0], ' ').replace(/\s+/g, ' ').replace(/[\s,;:–-]+$/, '').trim() : written;
     // "Petra Meier 20 Std" in a single column
     const withHours = columns.weeklyHours == null ? /^(.*?\p{L}\.?)[ ,(:–-]+(\d{1,2}(?:[.,:]\d{1,2})? ?(?:h|std|stunden?)\b[^)]*)\)?$/iu.exec(single) : null;
     const whole = withHours ? withHours[1] : single;
@@ -306,7 +311,7 @@ function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: strin
     const full = first && last ? `${first} ${last}` : swapped ? `${swapped[2]} ${swapped[1]}` : first && !whole.toLowerCase().includes(first.toLowerCase()) ? `${first} ${whole}` : whole;
     const name = full.trim();
     if (skip.has(i)) return { row: i + 1, state: 'skipped', name: filledCells(r).join(' '), email: '', personnelNo: null, weeklyMinutes: 0, usualHours: true, workDays: [], byRoster: false, startDate: null, vacationDays: 0, vacationLeft: null, openingBalanceMinutes: 0, department: null, phone: null, lang: null, birthDate: null };
-    const email = cell('email').replace(/^mailto:/i, '').toLowerCase();
+    const email = (cell('email') || inName?.[1] || '').replace(/^mailto:/i, '').toLowerCase();
     const errors: string[] = [];
     const faults: StaffField[] = [];
     const wrong = (f: StaffField, message: string) => {
@@ -427,7 +432,7 @@ export async function importStaff(db: DbClient, s: Session, actor: AuditActor, r
     }
     for (const r of list.filter((x) => x.state === 'new')) {
       // the hire date may lie years back, and without one it stays open instead of looking like a new hire; the account starts now with the balance of the list
-      const employment: Employment = { ...defaults, weeklyMinutes: r.weeklyMinutes, workDays: r.workDays, dailyPattern: r.dayHours, targetMode: r.byRoster ? 'plan' : undefined, vacationDaysPerYear: r.vacationDays, openingBalanceMinutes: r.openingBalanceMinutes, startDate: r.startDate ?? undefined, trackingStart: today, ...(r.birthDate && { birthDate: r.birthDate }) };
+      const employment: Employment = { ...defaults, weeklyMinutes: r.weeklyMinutes, workDays: r.workDays, dailyPattern: r.dayHours, targetMode: r.byRoster ? 'plan' : undefined, vacationDaysPerYear: r.vacationDays, openingBalanceMinutes: r.openingBalanceMinutes, startDate: r.startDate ?? undefined, trackingStart: req.fromMonthStart ? `${today.slice(0, 7)}-01` : today, ...(r.birthDate && { birthDate: r.birthDate }) };
       const { rows: user } = await c.query<UserRow>(`insert into zt_users (org_id, email, name, role, personnel_no, employment, department_id, phone, lang) values ($1,$2,$3,'employee',$4,$5,$6,$7,$8) returning *`, [s.org.id, r.email || null, r.name, r.personnelNo, JSON.stringify(employment), r.department && departments.get(r.department.toLowerCase()), r.phone, r.lang]);
       await audit(c, actor, s.org.id, 'user.create', 'user', user[0].id, null, { ...forLog(user[0]), source: 'list' });
       if (r.vacationLeft !== null) await insertVacationBooking(c, actor, s.org.id, { userId: user[0].id, kind: 'start', date: `${(r.startDate && r.startDate > today ? r.startDate : today).slice(0, 7)}-01`, days: r.vacationLeft, note: 'aus der Mitarbeiterliste' });

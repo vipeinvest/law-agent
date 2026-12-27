@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { balanceToDate } from '@/domain/workday';
 import { notFound } from 'next/navigation';
 import { contractOn } from '@/domain/contract';
 import { getDb } from '@/db/client';
@@ -9,7 +10,7 @@ import { evaluateUserMonth, prevMonth } from '@/lib/period';
 import { canCountersign, countersignedAt, needsCountersign } from '@/lib/countersign';
 import { submittedLabel } from '@/lib/export/common';
 import { contractVersion, orgRules, userEmployment } from '@/lib/org';
-import { toISODate } from '@/domain/time';
+import { toISODate, weekStart } from '@/domain/time';
 import { partlyCovered } from '@/domain/open-points';
 import { flexLimits } from '@/domain/flex';
 import { ABSENCE_LABELS, careLeaveText, flexText, fmtDate, fmtDateTime, fmtH, fmtMonth, fmtRange, PERIOD_LABELS } from '@/lib/format';
@@ -47,7 +48,7 @@ import { PlacesProvider } from '@/components/places';
 import { FillDays } from '@/components/FillDays';
 import { PlanAdopt } from '@/components/PlanAdopt';
 import { lastTimes } from '@/lib/fill-days';
-import { missingOf, openRequests } from '@/lib/open-points';
+import { blankUnplanned, missingOf, openRequests, unplannedText, workedUnplanned } from '@/lib/open-points';
 import { planForDays } from '@/lib/roster';
 import { orgPlaces, placeToday } from '@/lib/places';
 import { ReadAfterTrial } from '@/components/after-trial';
@@ -88,6 +89,12 @@ export default async function EmployeeDetail({ params, searchParams }: { params:
   const since = atTablet ? await pinSince(db, user.id) : null;
   const over = !!trialOf(s.org)?.over; // only to be read
   const missing = !over && tab === 'zeiten' && user.active && user.role !== 'payroll' && recordsTime(user) ? missingOf(evaluated, await openRequests(db, s.org.id, year, month), clock) : [];
+  const blank = !over && tab === 'zeiten' && user.active && user.role !== 'payroll' && recordsTime(user) ? blankUnplanned(evaluated) : [];
+  const fillable = [...missing, ...blank].sort();
+  const free = workedUnplanned(evaluated);
+  const early = evaluated.employment.recordsTime !== false && summary.days.some((d) => d.beforeAccount && d.workedMinutes > 0);
+  const isCurrent = m === today.slice(0, 7);
+  const balance = isCurrent ? balanceToDate(summary, today) : summary.balanceEndMinutes; // as the person sees it
   const last = lastMonth(user);
   const [leaving] = last && (tab === 'urlaub' || (tab === 'zeiten' && last.year === year && last.month === month)) ? await leavingOf(db, s.org, [user], today) : [];
   const care = tab === 'urlaub' ? await careLeave(db, s.org, user, today) : null;
@@ -204,10 +211,23 @@ export default async function EmployeeDetail({ params, searchParams }: { params:
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
             <Stat label="Soll" value={fmtH(summary.targetMinutes)} />
             <Stat label="Ist" value={fmtH(summary.workedMinutes)} hint={summary.creditMinutes ? `+ ${fmtH(summary.creditMinutes)} Gutschrift` : undefined} />
-            <Stat label="Saldo Monatsende" value={fmtH(summary.balanceEndMinutes, true)} hint={`Start ${fmtH(summary.balanceStartMinutes, true)}${summary.balanceCorrectionMinutes ? ` · davon Korrektur Vormonate ${fmtH(summary.balanceCorrectionMinutes, true)}` : ''}`} tone={summary.balanceEndMinutes < 0 ? 'bad' : 'good'} />
+            <Stat label={isCurrent ? 'Saldo bis gestern' : 'Saldo Monatsende'} value={fmtH(balance, true)} hint={`Start ${fmtH(summary.balanceStartMinutes, true)}${summary.balanceCorrectionMinutes ? ` · davon Korrektur Vormonate ${fmtH(summary.balanceCorrectionMinutes, true)}` : ''}`} tone={balance < 0 ? 'bad' : 'good'} />
             <Stat label="Überstunden" value={fmtH(summary.overtimeMinutes)} hint={summary.mehrarbeitMinutes ? `Mehrarbeit ${fmtH(summary.mehrarbeitMinutes)}` : undefined} />
           </div>
           {flex && <p className="text-sm text-muted">{flexText(flex)}</p>}
+          {free.length > 0 && !isLockedStatus(status) && (
+            <p className="text-sm text-amber-900 bg-amber-50 border border-amber-200 rounded-lg p-3" data-testid="unplanned">
+              {unplannedText(free)}: Die Soll-Zeit kommt aus dem Dienstplan, ohne ihn zählt jede Stunde als Plus.{' '}
+              <Link href={`/admin/dienstplan?w=${weekStart(free[0])}`} className="underline">Schichten nachtragen</Link>
+              {canEditMaster && <> oder unter <Link href={`/admin/mitarbeiter/${user.id}?m=${m}&tab=stammdaten`} className="underline">Stammdaten</Link> auf die Wochenstunden des Vertrags umstellen</>}.
+            </p>
+          )}
+          {early && (
+            <p className="text-sm text-amber-900 bg-amber-50 border border-amber-200 rounded-lg p-3" data-testid="before-account">
+              Das Zeitkonto beginnt am {fmtDate(evaluated.employment.trackingStart!)}. Zeiten davor stehen im Nachweis, ändern den Saldo aber nicht.
+              {canEditMaster && !isFrozenStatus(status) && <> Soll es früher beginnen, ändere „Zeiterfassung ab“ unter <Link href={`/admin/mitarbeiter/${user.id}?m=${m}&tab=stammdaten`} className="underline">Stammdaten</Link>.</>}
+            </p>
+          )}
           {evaluated.employment.recordsTime !== false && user.role !== 'payroll' && (canEditMaster || settlementLines(summary).length > 0) && (
             <Card
               title="Zeitkonto"
@@ -270,10 +290,10 @@ export default async function EmployeeDetail({ params, searchParams }: { params:
           )}
           {adoptable > 1 && <PlanAdopt from={summary.from} to={summary.to < today ? summary.to : today} userId={user.id} label={`${adoptable} geplante Tage übernehmen`} small />}
           <PlacesProvider places={orgPlaces(s.org)}>
-            {missing.length > 1 && (
+            {fillable.length > 1 && (
               <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
-                <span className="text-muted">An {missing.length} Tagen fehlen Zeiten oder eine Abwesenheit.</span>
-                <FillDays start={searchParams.eintragen === '1'} days={missing} half={partlyCovered(summary.days, missing)} last={await lastTimes(db, s.org, user.id, missing)} projects={projects.filter((p) => p.active).map((p) => ({ id: p.id, code: p.code, name: p.name }))} recordMode={evaluated.employment.recordMode} place={await placeToday(db, s.org, user.id, undefined)} userId={user.id} />
+                <span className="text-muted">{missing.length > 1 ? `An ${missing.length} Tagen fehlen Zeiten oder eine Abwesenheit.` : 'Gearbeitete Tage ohne Dienstplan auf einmal eintragen:'}</span>
+                <FillDays start={searchParams.eintragen === '1'} days={fillable} half={partlyCovered(summary.days, missing)} last={await lastTimes(db, s.org, user.id, fillable)} projects={projects.filter((p) => p.active).map((p) => ({ id: p.id, code: p.code, name: p.name }))} recordMode={evaluated.employment.recordMode} place={await placeToday(db, s.org, user.id, undefined)} userId={user.id} />
               </div>
             )}
             <DayList days={summary.days} projects={projects} recordMode={evaluated.employment.recordMode} timeZone={evaluated.org.time_zone} locked={over || (isLockedStatus(status) && status !== 'submitted')} today={today} userId={user.id} compact plan={plan} ask={!over} corrections={corrections.filter((c) => c.status === 'open')} />

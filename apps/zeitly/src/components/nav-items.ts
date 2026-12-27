@@ -28,8 +28,8 @@ export function employeeNav(): NavItem[] {
 export function adminNav(role: string, pending = 0): NavItem[] {
   const items: NavItem[] = [
     { href: '/admin', label: 'Team', icon: 'dash' },
-    { href: '/admin/freigaben', label: 'Freigaben', icon: 'approvals', badge: pending },
-    { href: '/admin/dienstplan', label: 'Dienstplan', icon: 'plan' },
+    // payroll decides nothing and has no page of these
+    ...(role === 'payroll' ? [] : ([{ href: '/admin/freigaben', label: 'Freigaben', icon: 'approvals', badge: pending }, { href: '/admin/dienstplan', label: 'Dienstplan', icon: 'plan' }] satisfies NavItem[])),
     { href: '/admin/export', label: 'Export', icon: 'export', group: 'Auswerten' },
   ];
   if (role !== 'payroll') items.push({ href: '/admin/abwesenheiten', label: 'Abwesenheiten', icon: 'palm' }, { href: '/admin/mitteilungen', label: 'Mitteilungen', icon: 'notices' });

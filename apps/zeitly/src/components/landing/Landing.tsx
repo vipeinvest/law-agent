@@ -78,7 +78,7 @@ export function Landing({ signupHref, loginHref }: { signupHref: string; loginHr
               <p>Dein Team stempelt am Handy. Fairhours rechnet Sollstunden, Überstunden und Feiertage und prüft die Zeiten gegen das Arbeitszeitgesetz. Gemacht für österreichische Betriebe mit 5 bis 50 Leuten.</p>
               <div className={styles.action}>
                 {signup}
-                <span>Keine Zahlungsdaten nötig</span>
+                <span>Keine Zahlungsdaten nötig{env.priceText && `. ${env.priceText}`}</span>
               </div>
             </div>
             <PhoneClock />

@@ -92,6 +92,14 @@ it('approves clean months nobody handed in together, and leaves the others alone
   expect((await period({ action: 'reopen', userId: clean, reason: 'Zeiten am 5. sind falsch' })).status).toBe(200);
   const nobody = await b.addUser('employee', 'Nora Niemand', { targetMode: 'plan' }, manager);
   await b.as(manager);
+  // a contract of 38,5 hours by the roster, and nobody made one: all of it would be plus
+  const free = await b.addUser('employee', 'Fred Freiplan', { targetMode: 'plan' }, manager);
+  await work(free, ['2026-10-06', '2026-10-07']);
+  const short = await b.addUser('employee', 'Kurt Kurzfristig', { targetMode: 'plan' }, manager);
+  await work(short, ['2026-10-06']);
+  await b.as(manager);
+  const byRoster = (await period({ action: 'approve_clean', which: 'open', items: [free, short].map(ref) })).body.results.map((r: { error?: string }) => r.error);
+  expect(byRoster).toEqual(['Bitte einzeln prüfen: 2 Tage ohne Dienstplan gearbeitet.', undefined]);
   const again = (await period({ action: 'approve_clean', which: 'open', items: [clean, nobody].map(ref) })).body.results.map((r: { error?: string }) => r.error);
   expect(again).toEqual(['Bitte einzeln prüfen: wieder geöffnet.', 'Bitte einzeln prüfen: keine Buchungen.']);
   expect((await period({ action: 'approve', userId: clean })).status).toBe(200);

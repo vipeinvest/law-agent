@@ -113,7 +113,7 @@ test('a company registers itself and sees its first steps', async ({ page }) => 
 test('after signing in only paths of the app are opened', async ({ page }) => {
   await page.goto('/login?next=//example.org');
   await page.waitForLoadState('networkidle');
-  await page.getByLabel('Dienstliche E-Mail-Adresse').fill('lukas.brandstaetter@steinerfood.com');
+  await page.getByLabel('E-Mail-Adresse').fill('lukas.brandstaetter@steinerfood.com');
   await page.getByRole('button', { name: 'Code anfordern' }).click();
   const code = (await page.getByTestId('demo-code').textContent())!.match(/\d{6}/)![0];
   await page.reload();

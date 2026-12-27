@@ -24,12 +24,18 @@ export function LoginForm({ orgSlug, next, demoAccounts }: { orgSlug: string | n
   const [choose, setChoose] = useState<Array<{ slug: string; name: string; isNew: boolean; payroll: boolean }> | null>(null);
   const [demoCode, setDemoCode] = useState<string | null>(null);
 
-  // back from the mail app, and the phone has loaded the page anew: the code can still be entered
   // only shown to somebody who is not signed in: an ended login leaves no page of that person behind
   useEffect(() => navigator.serviceWorker?.controller?.postMessage('signed-out'), []);
+  // back from the mail app, and the phone has loaded the page anew: the code can still be entered
   useEffect(() => {
     const waiting = recall<{ email: string; digits: number }>('login', 10);
-    if (!waiting) return;
+    if (!waiting) {
+      // the button of an invitation brings the address along
+      const invited = decodeURIComponent(window.location.hash.slice(1));
+      if (!invited.includes('@')) return;
+      setEmail(invited);
+      return window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    }
     setEmail(waiting.email);
     setDigits(waiting.digits);
     setStep('code');
@@ -107,9 +113,9 @@ export function LoginForm({ orgSlug, next, demoAccounts }: { orgSlug: string | n
         <form onSubmit={requestCode} className="space-y-4">
           <div>
             <label className="label" htmlFor="email">
-              {t('Dienstliche E-Mail-Adresse')}
+              {t('E-Mail-Adresse')}
             </label>
-            <input id="email" className="input" type="email" autoComplete="email" inputMode="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder={t('vorname.nachname@firma.at')} autoFocus />
+            <input id="email" className="input" type="email" autoComplete="email" inputMode="email" required value={email} onChange={(e) => setEmail(e.target.value)} autoFocus />
           </div>
           {error && <p className="text-sm text-red-700">{error}</p>}
           <button className="btn-primary w-full" disabled={busy || !email}>

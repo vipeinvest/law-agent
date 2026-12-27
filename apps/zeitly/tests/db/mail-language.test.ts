@@ -98,6 +98,12 @@ describe('in the own language', () => {
     expect(m.text).toContain('Deutsch:\n\nHallo Tom,');
     expect(m.html).toContain('>Şimdi giriş yap</a>');
     expect(m.html).not.toContain('>Jetzt anmelden</a>');
+    // the button brings the address along, where no server logs it
+    expect(m.html).toMatch(/href="[^"?]*\/login\?org=[^"#]+#[^"]+%40[^"]+"/);
+    expect(m.text).not.toContain('Die App gibt es auch in');
+    await b.db.query(`update zt_users set invited_at = null, lang = null where id = $1`, [tom]);
+    await inviteUntold(b.db, await b.org(), 'Inge', [tom]);
+    expect((await to(tom))[0].text).toContain('Die App gibt es auch in: English, ');
   });
 
   it('what people typed stays text', async () => {

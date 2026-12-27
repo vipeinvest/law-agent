@@ -1,7 +1,7 @@
 import 'server-only';
 import type { DbClient } from '@/db/client';
 import { env } from './env';
-import type { T } from '@/i18n/core';
+import { LANG_NAMES, LANGS, type T } from '@/i18n/core';
 import { mailPerson } from './mail-person';
 import type { OrgRow, UserRow } from './org';
 
@@ -35,6 +35,8 @@ export async function sendLoginInvite(db: DbClient, org: OrgRow, user: UserRow, 
   void db;
   const appName = (org.theme as { appName?: string })?.appName || 'Fairhours';
   const link = `${env.appUrl}/login?org=${encodeURIComponent(org.slug)}`;
+  // whose language nobody has set gets the mail in German: say that the app speaks others too
+  const others = user.role !== 'payroll' && !user.lang ? LANGS.filter((l) => l !== 'de').map((l) => LANG_NAMES[l]).join(', ') : '';
   const sent = await mailPerson(
     org,
     // the office reads German, and its text exists in German only
@@ -46,10 +48,11 @@ export async function sendLoginInvite(db: DbClient, org: OrgRow, user: UserRow, 
       text:
         user.role === 'payroll'
           ? `Hallo ${user.name},\n\n${org.name} gibt dir Zugang zur Zeiterfassung ${appName}. Dort holst du die Monatsdaten für die Lohnverrechnung selbst ab: Stunden, Überstunden, Abwesenheiten und Zulagen als Excel oder CSV, dazu die Arbeitszeitnachweise als PDF. Ändern kannst du dort keine Zeiten.\n\nSo meldest du dich an:\n1. ${link} öffnen\n2. Deine E-Mail-Adresse ${user.email} eingeben\n3. Den 6-stelligen Code aus der E-Mail eintippen, ein Passwort brauchst du nicht.\n\nBetreust du mehrere Firmen, die ${appName} verwenden, genügt eine Anmeldung für alle.\n\nViele Grüße\n${senderName}`
-          : [t('Hallo {name},', { name: user.name }), t('{org} erfasst Arbeitszeiten ab sofort mit {app}.', { org: org.name, app: appName }), loginSteps(t, link, user.email), t('Wer deine Daten sehen darf, steht in der Datenschutzinformation in der App unter „Profil“.'), `${t('Viele Grüße')}\n${senderName}`].join('\n\n'),
+          : [t('Hallo {name},', { name: user.name }), t('{org} erfasst Arbeitszeiten ab sofort mit {app}.', { org: org.name, app: appName }), loginSteps(t, link, user.email), others && `Die App gibt es auch in: ${others}`, t('Wer deine Daten sehen darf, steht in der Datenschutzinformation in der App unter „Profil“.'), `${t('Viele Grüße')}\n${senderName}`].join('\n\n'),
       button: t('Jetzt anmelden'),
     }),
-    { link },
+    // behind the # the address reaches neither the server's log nor another page
+    { link: `${link}#${encodeURIComponent(user.email ?? '')}` },
   );
   return sent.ok;
 }

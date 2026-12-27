@@ -398,8 +398,6 @@ const dict: Dict = {
   'Du bist in mehreren Firmen angelegt. Wo möchtest du dich anmelden?': 'Adresa ta de e-mail este înregistrată la mai multe firme. La care vrei să te autentifici?',
   'Alle Firmen im Überblick': 'Toate firmele',
   'noch nie angemeldet': 'încă nicio autentificare',
-  'Dienstliche E-Mail-Adresse': 'Adresa de e-mail de serviciu',
-  'vorname.nachname@firma.at': 'prenume.nume@firma.at',
   'Code anfordern': 'Cere cod',
   'Ich habe schon einen Code': 'Am deja un cod',
   'Demo-Konten anzeigen': 'Arată conturile demo',
@@ -1181,5 +1179,10 @@ const dict: Dict = {
   'Zur Startseite': 'La pagina de start',
   'Der Server antwortet gerade nicht. Start/Stopp wird gespeichert und später übertragen.': 'Serverul nu răspunde momentan. Start/stop se salvează și se trimite mai târziu.',
   'Du bist noch angemeldet: Der Server antwortet gerade nicht. Versuch es gleich noch einmal.': 'Ești încă autentificat: serverul nu răspunde momentan. Încearcă din nou în curând.',
+  'E-Mail-Adresse': 'Adresa de e-mail',
+  'zählt nicht fürs Zeitkonto': 'nu se ia în calcul în contul de timp',
+  'Gearbeitete Tage ohne Dienstplan auf einmal eintragen:': 'Introdu dintr-o dată zilele lucrate fără program de lucru:',
+  'An {n} Tagen hast du ohne Dienstplan gearbeitet. Bis er nachgetragen ist, zählt dort jede Stunde als Plus.': 'Ai lucrat {n} zile fără program de lucru. Până când este completat, fiecare oră din acele zile se socotește ca plus.',
+  'Dein Zeitkonto beginnt am {date}. Zeiten davor stehen im Nachweis, ändern den Saldo aber nicht.': 'Contul tău de timp începe la {date}. Orele dinainte apar în evidență, dar nu modifică soldul.',
 };
 export default dict;

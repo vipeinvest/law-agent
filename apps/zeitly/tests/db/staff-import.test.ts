@@ -296,6 +296,22 @@ describe('a list as it is in real life', () => {
     expect((await read('Name\nHuber, Anna\nKlein, Paul')).table.rows).toEqual([['Huber, Anna'], ['Klein, Paul']]);
   });
 
+  it('takes a person typed in one line with address and hours', async () => {
+    const show = async (text: string) => (await preview(await read(text))).map((r: { name: string; email: string; weeklyMinutes: number }) => `${r.name}|${r.email}|${r.weeklyMinutes / 60}`);
+    const both = ['Ayşe Yılmaz|ayse@example.at|30', 'Paul Klein|paul@example.at|40'];
+    expect(await show('Ayşe Yılmaz ayse@example.at 30 Std\nPaul Klein paul@example.at')).toEqual(both);
+    expect(await show('Ayşe Yılmaz <ayse@example.at> 30h\nPaul Klein (paul@example.at)')).toEqual(both);
+    expect(await show('Ayşe Yılmaz, ayse@example.at, 30 Std\nPaul Klein, paul@example.at')).toEqual(both);
+    expect(await show('Ayşe Yılmaz 30 Std ayse@example.at\nPaul Klein - paul@example.at')).toEqual(both);
+  });
+
+  it('the time account can begin on the first of the month', async () => {
+    const start = async (name: string) => (await b.db.query<{ d: string }>(`select employment->>'trackingStart' as d from zt_users where name = $1`, [name])).rows[0].d;
+    await run('Name\nAnna Huber');
+    await run('Name\nPaul Klein', { fromMonthStart: true });
+    expect([await start('Anna Huber'), await start('Paul Klein')]).toEqual([TODAY, `${TODAY.slice(0, 7)}-01`]);
+  });
+
   it('says which field is wrong, reads a month as its first day, and takes the days chosen for everybody else', async () => {
     const d = await read('Name;Wochenstunden;Eintritt;Arbeitstage;E-Mail\nAnna Huber;12-15;März 2021;Mo-Fr;anna@\nBert Bauer;20;03/2019;;\nCora Cerny;20;1.5.2020;Mi–So;');
     const rows = await preview(d, { byRoster: false, workDays: [7, 6, 6] });

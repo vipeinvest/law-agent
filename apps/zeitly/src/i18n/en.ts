@@ -398,8 +398,6 @@ const dict: Dict = {
   'Du bist in mehreren Firmen angelegt. Wo möchtest du dich anmelden?': 'You are registered in several companies. Which one do you want to sign in to?',
   'Alle Firmen im Überblick': 'Overview of all companies',
   'noch nie angemeldet': 'never signed in',
-  'Dienstliche E-Mail-Adresse': 'Work email address',
-  'vorname.nachname@firma.at': 'firstname.lastname@company.at',
   'Code anfordern': 'Request code',
   'Ich habe schon einen Code': 'I already have a code',
   'Demo-Konten anzeigen': 'Show demo accounts',
@@ -1181,5 +1179,10 @@ const dict: Dict = {
   'Zur Startseite': 'To the start page',
   'Der Server antwortet gerade nicht. Start/Stopp wird gespeichert und später übertragen.': 'The server is not responding at the moment. Start/stop is saved and sent later.',
   'Du bist noch angemeldet: Der Server antwortet gerade nicht. Versuch es gleich noch einmal.': 'You are still signed in: the server is not responding at the moment. Try again shortly.',
+  'E-Mail-Adresse': 'Email address',
+  'zählt nicht fürs Zeitkonto': 'does not count towards the time account',
+  'Gearbeitete Tage ohne Dienstplan auf einmal eintragen:': 'Enter days worked without a roster in one go:',
+  'An {n} Tagen hast du ohne Dienstplan gearbeitet. Bis er nachgetragen ist, zählt dort jede Stunde als Plus.': 'You worked on {n} days without a roster. Until it is added, every hour on them counts as plus.',
+  'Dein Zeitkonto beginnt am {date}. Zeiten davor stehen im Nachweis, ändern den Saldo aber nicht.': 'Your time account starts on {date}. Times before that are in the record but do not change the balance.',
 };
 export default dict;

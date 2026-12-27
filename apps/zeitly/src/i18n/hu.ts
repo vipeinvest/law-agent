@@ -398,8 +398,6 @@ const dict: Dict = {
   'Du bist in mehreren Firmen angelegt. Wo möchtest du dich anmelden?': 'Több cégnél is szerepelsz. Hová szeretnél belépni?',
   'Alle Firmen im Überblick': 'Minden cég áttekintése',
   'noch nie angemeldet': 'még nem léptél be',
-  'Dienstliche E-Mail-Adresse': 'Céges e-mail-cím',
-  'vorname.nachname@firma.at': 'keresztnev.vezeteknev@ceg.at',
   'Code anfordern': 'Kód kérése',
   'Ich habe schon einen Code': 'Már van kódom',
   'Demo-Konten anzeigen': 'Demófiókok megjelenítése',
@@ -1181,5 +1179,10 @@ const dict: Dict = {
   'Zur Startseite': 'A kezdőlapra',
   'Der Server antwortet gerade nicht. Start/Stopp wird gespeichert und später übertragen.': 'A szerver most nem válaszol. A start/stop mentve, később küldjük el.',
   'Du bist noch angemeldet: Der Server antwortet gerade nicht. Versuch es gleich noch einmal.': 'Még be vagy jelentkezve: a szerver most nem válaszol. Próbáld újra hamarosan.',
+  'E-Mail-Adresse': 'E-mail-cím',
+  'zählt nicht fürs Zeitkonto': 'nem számít bele a munkaidőszámlába',
+  'Gearbeitete Tage ohne Dienstplan auf einmal eintragen:': 'Beosztás nélkül ledolgozott napok beírása egyszerre:',
+  'An {n} Tagen hast du ohne Dienstplan gearbeitet. Bis er nachgetragen ist, zählt dort jede Stunde als Plus.': '{n} napon beosztás nélkül dolgoztál. Amíg a beosztást nem pótolják, ott minden óra pluszként számít.',
+  'Dein Zeitkonto beginnt am {date}. Zeiten davor stehen im Nachweis, ändern den Saldo aber nicht.': 'A munkaidőszámlád ekkor kezdődik: {date}. A korábbi idők szerepelnek a nyilvántartásban, de az egyenleget nem változtatják.',
 };
 export default dict;

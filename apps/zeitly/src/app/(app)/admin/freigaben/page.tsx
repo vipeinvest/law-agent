@@ -17,7 +17,7 @@ import { Badge, Card, EmptyState, PageHeader } from '@/components/ui';
 import { listDeputies, listGaps, listLeaders } from '@/lib/deputies';
 import { correctionNote, correctionText, listCorrections, touches } from '@/lib/correction-store';
 import { canApply } from '@/lib/corrections';
-import { missingOf, olderOpenMonths, openReasons, openRequests, reviewReasons } from '@/lib/open-points';
+import { missingOf, olderOpenMonths, openReasons, openRequests, reviewReasons, unplannedText, workedUnplanned } from '@/lib/open-points';
 import { StandsIn } from '../StandsIn';
 import { RemindAll, RemindButton } from '../OpenPoints';
 import { Deputies } from './Deputies';
@@ -200,6 +200,7 @@ export default async function ApprovalsPage() {
           <ul className="divide-y divide-line text-sm">
             {notSubmitted.map((e) => {
               const missing = missingOf(e, waitingRequests).length;
+              const free = workedUnplanned(e);
               return (
               <li key={e.user.id} className="py-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
                 <div>
@@ -210,6 +211,7 @@ export default async function ApprovalsPage() {
                     · Ist {fmtH(e.summary.workedMinutes)} · {e.summary.errorCount ? `${e.summary.errorCount} ${e.summary.errorCount === 1 ? 'Verstoß' : 'Verstöße'}` : 'keine Verstöße'}
                     {e.summary.warnCount > 0 && ` · ${e.summary.warnCount} ${e.summary.warnCount === 1 ? 'Hinweis' : 'Hinweise'}`}
                     {missing > 0 && ` · ${missing} ${missing === 1 ? 'Tag' : 'Tage'} ohne Zeiten`}
+                    {free.length > 0 && ` · ${unplannedText(free)}`}
                   </span>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
