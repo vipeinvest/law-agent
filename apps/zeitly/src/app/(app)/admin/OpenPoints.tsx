@@ -2,6 +2,7 @@
 import { useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { BellRing } from 'lucide-react';
+import { whileOpen } from '@/components/after-trial';
 import { Field, Spinner } from '@/components/ui';
 import { clockEnd, typedBreak, type PlannedStop } from '@/lib/clock';
 
@@ -12,7 +13,8 @@ async function post(url: string, body: object): Promise<string | null> {
 }
 
 /** Sends one person a mail with what is open in the month. */
-export function RemindButton({ userId, year, month }: { userId: string; year: number; month: number }) {
+export const RemindButton = whileOpen(RemindButtonNow);
+function RemindButtonNow({ userId, year, month }: { userId: string; year: number; month: number }) {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   async function run() {
@@ -30,7 +32,8 @@ export function RemindButton({ userId, year, month }: { userId: string; year: nu
 }
 
 /** The same for several people, one after the other; says who could not be reached. */
-export function RemindAll({ people, year, month }: { people: Array<{ id: string; name: string }>; year: number; month: number }) {
+export const RemindAll = whileOpen(RemindAllNow);
+function RemindAllNow({ people, year, month }: { people: Array<{ id: string; name: string }>; year: number; month: number }) {
   const [at, setAt] = useState<number | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   async function run() {

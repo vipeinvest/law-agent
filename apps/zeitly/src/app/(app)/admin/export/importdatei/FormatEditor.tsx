@@ -1,6 +1,5 @@
 'use client';
 import { useRef, useState } from 'react';
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { ArrowDown, ArrowUp, Plus, X } from 'lucide-react';
 import { Card, Field, Spinner } from '@/components/ui';
@@ -9,7 +8,7 @@ import { FILE_COLUMNS, fileFormatSchema, fileLines, SEPARATORS, TEMPLATES, type 
 type Firm = { account: string; name: string; client: string; set: boolean };
 const SHOWN = 12;
 
-export function FormatEditor({ initial, isSet, codes, rows, example, firms, month }: { initial: FileFormat; isSet: boolean; codes: Array<{ key: string; code: string; label: string }>; rows: FileRow[]; example: string; firms: Firm[]; month: string }) {
+export function FormatEditor({ initial, isSet, codes, rows, example, firms, month, travelIncluded }: { initial: FileFormat; isSet: boolean; codes: Array<{ key: string; code: string; label: string }>; rows: FileRow[]; example: string; firms: Firm[]; month: string; travelIncluded: boolean }) {
   const router = useRouter();
   const [f, setF] = useState<FileFormat>({ columns: initial.columns, separator: initial.separator, decimal: initial.decimal, header: initial.header, charset: initial.charset, without: initial.without });
   const [numbers, setNumbers] = useState<Record<string, string>>(Object.fromEntries(codes.map((c) => [c.key, c.code])));
@@ -18,6 +17,7 @@ export function FormatEditor({ initial, isSet, codes, rows, example, firms, mont
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const said = useRef<HTMLParagraphElement>(null);
+  const saved = useRef<Record<string, string>>(Object.fromEntries(codes.map((c) => [c.key, c.code])));
 
   const change = (patch: Partial<FileFormat>) => (setF({ ...f, ...patch }), setMsg(null));
   const column = (i: number, patch: Partial<FileFormat['columns'][number]>) => change({ columns: f.columns.map((c, j) => (j === i ? { ...c, ...patch } : c)) });
@@ -27,19 +27,27 @@ export function FormatEditor({ initial, isSet, codes, rows, example, firms, mont
     change({ columns: next });
   };
   const usesClient = f.columns.some((c) => c.key === 'client');
-  const lines = fileLines({ ...f, client: client[firms[0].account] }, rows.map((r) => (r.key ? { ...r, code: numbers[r.key] ?? r.code } : r)));
+  const lines = fileLines({ ...f, client: client[firms[0].account] }, rows.map((r) => (r.key ? { ...r, code: numbers[r.key === 'travelIncluded' ? 'travel' : r.key] ?? r.code } : r)));
+  /** Travel that is part of the hours has a mark of its own, so a company that pays it separately keeps it in its file. */
+  const mark = (key: string) => (key === 'travel' && travelIncluded ? 'travelIncluded' : key);
 
   async function save(format: FileFormat | null, accounts: string[]) {
     const checked = format && fileFormatSchema.safeParse(format);
     if (checked && !checked.success) return tell(false, checked.error.issues[0].code === 'custom' ? checked.error.issues[0].message : 'Bitte die Spalten prüfen.');
     const without = usesClient ? accounts.filter((a) => !client[a]?.trim()) : [];
     if (format && without.length) return tell(false, `Bitte die Klientennummer angeben: ${without.map((a) => firms.find((x) => x.account === a)!.name).join(', ')}.`);
+    const blank = codes.filter((c) => format && !format.without.includes(mark(c.key)) && !numbers[c.key].trim());
+    if (blank.length) return tell(false, `Bitte die Nummer eintragen oder das Häkchen entfernen: ${blank.map((c) => c.label).join(', ')}.`);
     setBusy(true);
-    const r = await fetch('/api/export/format', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ format, codes: format ? numbers : {}, firms: accounts.map((account) => ({ account, client: (client[account] ?? '').trim() })) }) }).catch(() => null);
+    const r = await fetch('/api/export/format', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ format, codes: Object.fromEntries(codes.filter((c) => format && numbers[c.key].trim() !== saved.current[c.key]).map((c) => [c.key, numbers[c.key].trim()])), firms: accounts.map((account) => ({ account, client: (client[account] ?? '').trim() })) }) }).catch(() => null);
     const d = await r?.json().catch(() => null);
     setBusy(false);
     if (!r?.ok) return tell(false, d?.error || 'Keine Verbindung. Bitte nochmals versuchen.');
-    if (!format) return router.push(`/admin/export?m=${month}`);
+    if (!format) {
+      router.push(`/admin/export?m=${month}`);
+      return router.refresh();
+    }
+    saved.current = Object.fromEntries(codes.map((c) => [c.key, numbers[c.key].trim()]));
     tell(true, accounts.length === 1 ? 'Gespeichert. Die Datei liegt jetzt beim Export.' : `Gespeichert für ${accounts.length} Firmen. Die Datei liegt jetzt bei jedem Export.`);
     router.refresh();
   }
@@ -126,8 +134,11 @@ export function FormatEditor({ initial, isSet, codes, rows, example, firms, mont
             {codes.map((c) => (
               <li key={c.key} className="py-1.5 flex items-center gap-3 text-sm">
                 <label className="flex items-center gap-2 flex-1 min-w-0">
-                  <input type="checkbox" checked={!f.without.includes(c.key)} onChange={(e) => change({ without: e.target.checked ? f.without.filter((k) => k !== c.key) : [...f.without, c.key] })} />
-                  <span className="[overflow-wrap:anywhere]">{c.label}</span>
+                  <input type="checkbox" checked={!f.without.includes(mark(c.key))} onChange={(e) => change({ without: e.target.checked ? f.without.filter((k) => k !== mark(c.key)) : [...f.without, mark(c.key)] })} />
+                  <span className="[overflow-wrap:anywhere]">
+                    {c.label}
+                    {mark(c.key) === 'travelIncluded' && <span className="text-muted"> · steckt schon in den Stunden</span>}
+                  </span>
                 </label>
                 <input className="input w-24 shrink-0 font-mono" maxLength={20} aria-label={`Nummer für ${c.label}`} value={numbers[c.key]} onChange={(e) => (setNumbers({ ...numbers, [c.key]: e.target.value }), setMsg(null))} />
               </li>
@@ -177,9 +188,10 @@ export function FormatEditor({ initial, isSet, codes, rows, example, firms, mont
           <p ref={said} tabIndex={-1} role={msg.ok ? 'status' : 'alert'} className={`text-sm ${msg.ok ? 'text-emerald-700' : 'text-red-700'}`}>
             {msg.text}{' '}
             {msg.ok && (
-              <Link className="underline" href={`/admin/export?m=${month}`}>
+              // loaded anew, so that the page knows the file for sure
+              <a className="underline" href={`/admin/export?m=${month}`}>
                 Zum Export
-              </Link>
+              </a>
             )}
           </p>
         )}

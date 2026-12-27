@@ -113,7 +113,7 @@ export default async function WeekPage({ searchParams }: { searchParams: { d?: s
           </Link>
         </p>
       )}
-      <DutyCard duties={await ownDuties(db, s, monday, sunday)} daily t={t} />
+      <DutyCard duties={await ownDuties(db, s, monday, sunday)} daily over={over} t={t} />
       <PlacesProvider places={orgPlaces(s.org)}>
         {missing.length > 1 && (
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-sm">

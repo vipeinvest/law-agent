@@ -50,6 +50,7 @@ export function SettingsForm({ org, rules, theme, codes, defaultCodes, loginUrl 
   const [r, setR] = useState(rules);
   const [t, setT] = useState(theme);
   const [c, setC] = useState(codes);
+  const [storedCodes, setStoredCodes] = useState(codes);
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [hours, setHours] = useState(() => hourTexts(rules));
@@ -135,7 +136,12 @@ export function SettingsForm({ org, rules, theme, codes, defaultCodes, loginUrl 
   }
   const saveOrg = () => save('org', { name: o.name, legalName: o.legalName || null, address: o.address || null, uidNumber: o.uidNumber || null, contactEmail: o.contactEmail || null, payrollEmail: o.payrollEmail || null, timeZone: o.timeZone });
   const saveTheme = () => save('theme', { theme: t });
-  const saveCodes = () => save('codes', { payrollCodes: Object.fromEntries(Object.entries(c).map(([k, v]) => [k, { code: v.code, label: v.label }])) });
+  async function saveCodes() {
+    const sent = c; // only what was changed here: payroll can set the numbers at the same time
+    const ok = await save('codes', { payrollCodes: Object.fromEntries(Object.entries(sent).filter(([k, v]) => v.code !== storedCodes[k]?.code || v.label !== storedCodes[k]?.label).map(([k, v]) => [k, { code: v.code, label: v.label }])) });
+    if (ok) setStoredCodes(sent);
+    return ok;
+  }
 
   /** One after the other; stops at the first one that is refused, so that its reason stays readable. */
   async function saveOpen() {
@@ -166,7 +172,7 @@ export function SettingsForm({ org, rules, theme, codes, defaultCodes, loginUrl 
 
   return (
     <div className="space-y-6">
-      {msg && <p className={`text-sm sticky top-14 md:top-2 z-10 px-3 py-2 rounded-lg ${msg.ok ? 'bg-emerald-50 text-emerald-800' : 'bg-red-50 text-red-800'}`}>{msg.text}</p>}
+      {msg && <p className={`text-sm sticky top-14 lg:top-2 z-10 px-3 py-2 rounded-lg ${msg.ok ? 'bg-emerald-50 text-emerald-800' : 'bg-red-50 text-red-800'}`}>{msg.text}</p>}
 
       <section className="card p-4 sm:p-5 scroll-mt-20" id="betrieb">
         <h2 className="font-semibold mb-3">Betrieb</h2>
@@ -396,7 +402,7 @@ export function SettingsForm({ org, rules, theme, codes, defaultCodes, loginUrl 
         </div>
       </section>
       {unsaved && (
-        <div className="sticky bottom-20 md:bottom-4 z-10 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-amber-50 border border-amber-200 px-4 py-3 text-sm text-amber-900" role="region" aria-label="Nicht gespeichert" data-testid="settings-unsaved">
+        <div className="sticky bottom-20 lg:bottom-4 z-10 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-amber-50 border border-amber-200 px-4 py-3 text-sm text-amber-900" role="region" aria-label="Nicht gespeichert" data-testid="settings-unsaved">
           <span>Noch nicht gespeichert: {open.map((k) => SECTIONS[k]).join(', ')}</span>
           <button type="button" className="btn-primary btn-sm" disabled={busy !== null} onClick={saveOpen}>
             {busy ? <Spinner /> : 'Alles speichern'}

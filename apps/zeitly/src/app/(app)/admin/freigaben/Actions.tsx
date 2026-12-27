@@ -2,6 +2,7 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { whileOpen } from '@/components/after-trial';
 import { Field, Spinner } from '@/components/ui';
 import { Sheet } from '@/components/Sheet';
 import { fmtChange, fmtDate, fmtMonth, fmtRange } from '@/lib/format';
@@ -9,7 +10,8 @@ import type { CorrectionResult } from '@/lib/corrections';
 import type { ReopenPreview } from '@/lib/periods';
 import type { SnapshotDifference } from '@/lib/snapshot';
 
-export function PeriodActions({ userId, year, month, canReopen, status }: { userId: string; year: number; month: number; canReopen: boolean; status: string }) {
+export const PeriodActions = whileOpen(PeriodActionsNow);
+function PeriodActionsNow({ userId, year, month, canReopen, status }: { userId: string; year: number; month: number; canReopen: boolean; status: string }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -80,7 +82,8 @@ export function PeriodActions({ userId, year, month, canReopen, status }: { user
 const PORTION = 50;
 
 /** One decision for all months in which nothing stands out. */
-export function ApproveClean({ items, which = 'submitted' }: { /** open: nobody has handed them in */ which?: 'submitted' | 'open'; items: Array<{ userId: string; year: number; month: number; name: string; /** worked */ hours: string }> }) {
+export const ApproveClean = whileOpen(ApproveCleanNow);
+function ApproveCleanNow({ items, which = 'submitted' }: { /** open: nobody has handed them in */ which?: 'submitted' | 'open'; items: Array<{ userId: string; year: number; month: number; name: string; /** worked */ hours: string }> }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [done, setDone] = useState(0);
@@ -230,7 +233,8 @@ function ReopenDialog({ title, preview, busy, error, onClose, onConfirm }: { tit
 }
 
 /** Approve a request, or turn it down with a reason that the person sees. */
-export function AbsenceDecision({ id, text }: { id: string; text: string }) {
+export const AbsenceDecision = whileOpen(AbsenceDecisionNow);
+function AbsenceDecisionNow({ id, text }: { id: string; text: string }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -284,7 +288,8 @@ export function AbsenceDecision({ id, text }: { id: string; text: string }) {
 }
 
 /** Take over a request after seeing what it changes, or turn it down with a reason. */
-export function CorrectionDecision({ id, text, canApply }: { id: string; text: string; canApply: boolean }) {
+export const CorrectionDecision = whileOpen(CorrectionDecisionNow);
+function CorrectionDecisionNow({ id, text, canApply }: { id: string; text: string; canApply: boolean }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);

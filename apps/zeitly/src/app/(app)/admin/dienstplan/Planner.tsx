@@ -256,7 +256,7 @@ const PeopleRows = memo(function PeopleRows({ users, days, today, shownDay, shif
           })}
           <td className={clsx('text-right tabular-nums font-medium', totals[u.id] > u.weeklyMinutes ? 'text-amber-700' : '')}>
             {fmtH(totals[u.id] ?? 0)}
-            {u.weeklyMinutes > 0 && totals[u.id] > u.weeklyMinutes && <div className="text-xs font-normal">{fmtH(totals[u.id] - u.weeklyMinutes, true)} zum Vertrag</div>}
+            {u.weeklyMinutes > 0 && totals[u.id] > u.weeklyMinutes && <div className="text-xs font-normal whitespace-normal">{fmtH(totals[u.id] - u.weeklyMinutes, true)} zum Vertrag</div>}
             {costs && (totals[u.id] ?? 0) > 0 && <div className="text-xs font-normal text-muted">{costs[u.id]?.cost != null ? fmtEuro(costs[u.id].cost as number) : 'kein Satz'}</div>}
           </td>
         </tr>
@@ -270,6 +270,9 @@ export function Planner({ monday, days, today, departments, department, users: e
   const places = usePlaces();
   const [editing, setEditing] = useState<Editing | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  // on a phone the plan itself comes first: what is needed less often waits behind "Weitere"
+  const [more, setMore] = useState(false);
+  const less = more ? '' : 'max-sm:hidden';
   const said = useRef<HTMLDivElement>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string; more?: Array<{ label: string; run: () => void }> } | null>(null);
   const [checks, setChecks] = useState<Array<{ userId: string; userName: string; hospitality?: boolean; violations: Array<{ code: string; severity: 'error' | 'warn' | 'info'; date: string; message: string; legalRef: string }> }> | null>(null);
@@ -480,7 +483,7 @@ export function Planner({ monday, days, today, departments, department, users: e
           <Copy className="w-4 h-4" /> Vorwoche kopieren
         </button>
         <button
-          className="btn-ghost btn-sm border border-line"
+          className={clsx('btn-ghost btn-sm border border-line', less)}
           onClick={() => {
             setMsg(null);
             setAhead({ times: 4, every: 1 });
@@ -491,7 +494,7 @@ export function Planner({ monday, days, today, departments, department, users: e
         </button>
         <button
           ref={several}
-          className="btn-ghost btn-sm border border-line"
+          className={clsx('btn-ghost btn-sm border border-line', !picked && less)}
           aria-pressed={!!picked}
           onClick={() => {
             setMsg(null);
@@ -504,19 +507,22 @@ export function Planner({ monday, days, today, departments, department, users: e
         <button className="btn-secondary btn-sm" onClick={check} disabled={busy !== null || shifts.length === 0}>
           {busy === 'check' ? <Spinner /> : 'AZG-Prüfung'}
         </button>
-        <button className="btn-primary btn-sm" onClick={() => publish(false)} disabled={busy !== null || drafts === 0} data-testid="publish-week">
+        <button className="btn-primary btn-sm max-sm:order-first" onClick={() => publish(false)} disabled={busy !== null || drafts === 0} data-testid="publish-week">
           {busy === 'publish' ? <Spinner /> : <Send className="w-4 h-4" />} Veröffentlichen & informieren
         </button>
-        <button className="btn-ghost btn-sm border border-line" onClick={() => window.print()} disabled={!printable}>
+        <button className="btn-ghost btn-sm border border-line sm:hidden" aria-expanded={more} onClick={() => setMore(!more)}>
+          {more ? 'Weniger' : 'Weitere'}
+        </button>
+        <button className={clsx('btn-ghost btn-sm border border-line', less)} onClick={() => window.print()} disabled={!printable}>
           <Printer className="w-4 h-4" /> Drucken
         </button>
-        <Link className="btn-ghost btn-sm border border-line" href="/admin/qualifikationen">
+        <Link className={clsx('btn-ghost btn-sm border border-line', less)} href="/admin/qualifikationen">
           <BadgeCheck className="w-4 h-4" /> Qualifikationen
         </Link>
-        <Link className="btn-ghost btn-sm border border-line" href="/admin/rufbereitschaft">
+        <Link className={clsx('btn-ghost btn-sm border border-line', less)} href="/admin/rufbereitschaft">
           <PhoneCall className="w-4 h-4" /> Rufbereitschaft
         </Link>
-        <div className="ml-auto flex flex-wrap gap-1 items-center text-xs">
+        <div className={clsx('ml-auto flex flex-wrap gap-1 items-center text-xs', less)}>
           <span className="text-muted mr-1">Vorlagen:</span>
           {templates.map((t) => (
             <span key={t.id} className="badge bg-white border border-line gap-1" style={{ borderColor: t.color || undefined }}>
@@ -715,10 +721,10 @@ export function Planner({ monday, days, today, departments, department, users: e
         })}
       </div>
       <div className="card overflow-x-auto">
-        <table className="table max-sm:table-fixed sm:min-w-[900px]">
+        <table className="table max-lg:table-fixed sm:min-w-[700px] lg:min-w-[900px]">
           <thead>
             <tr>
-              <th scope="col" className="w-[38%] sm:w-44">Mitarbeiter:in</th>
+              <th scope="col" className="w-[38%] sm:w-32 lg:w-44">Mitarbeiter:in</th>
               {days.map((d, i) => (
                 <th key={d} scope="col" className={clsx('text-center', d === today && 'text-brand', i !== shownDay && 'max-sm:hidden')}>
                   {picked ? (
@@ -730,7 +736,7 @@ export function Planner({ monday, days, today, departments, department, users: e
                   )}
                 </th>
               ))}
-              <th scope="col" className="text-right max-sm:w-[5.25rem]">Σ</th>
+              <th scope="col" className="text-right max-lg:w-[5.25rem]">Σ</th>
             </tr>
           </thead>
           <tbody>
@@ -769,7 +775,7 @@ export function Planner({ monday, days, today, departments, department, users: e
         </table>
       </div>
       {picked && (
-        <div className="sticky bottom-20 md:bottom-4 z-10 flex flex-wrap items-center gap-2 rounded-xl bg-brand-soft border border-brand/30 px-4 py-3" data-testid="picked">
+        <div className="sticky bottom-20 lg:bottom-4 z-10 flex flex-wrap items-center gap-2 rounded-xl bg-brand-soft border border-brand/30 px-4 py-3" data-testid="picked">
           <p className="text-sm font-medium mr-auto" role="status">
             {chosen.length ? `${chosen.length === 1 ? 'Eine Schicht' : `${chosen.length} Schichten`} gewählt` : 'Schichten antippen. Ein Name oder Tag wählt alle auf einmal.'}
           </p>

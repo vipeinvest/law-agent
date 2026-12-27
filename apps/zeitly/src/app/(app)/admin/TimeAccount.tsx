@@ -2,6 +2,7 @@
 import { useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { Field, Spinner } from '@/components/ui';
+import { useAfterTrial, whileOpen } from '@/components/after-trial';
 import { HoursInput } from '@/components/HourInputs';
 import { Sheet } from '@/components/Sheet';
 import { formatHoursInput, parseHours } from '@/domain/hours';
@@ -35,7 +36,8 @@ function useSend() {
 const RULES: Record<Settlement['rule'], string> = { pay: 'auszahlen', time: 'als Zeit gutschreiben', covered: 'mit All-in abgegolten' };
 
 /** Paid or kept as time: the rule decides, and here somebody decides otherwise for one month. */
-export function OvertimeDecision({ userId, year, month, name, settlement: x, hours, ownChoice }: Month & { name: string; settlement: Settlement; hours: { ot50: number; ot100: number; extra: number }; ownChoice: boolean }) {
+export const OvertimeDecision = whileOpen(OvertimeDecisionNow);
+function OvertimeDecisionNow({ userId, year, month, name, settlement: x, hours, ownChoice }: Month & { name: string; settlement: Settlement; hours: { ot50: number; ot100: number; extra: number }; ownChoice: boolean }) {
   const { busy, error, setError, send } = useSend();
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<string>(x.decided ?? 'rule');
@@ -111,6 +113,7 @@ const KINDS: Record<AccountBooking['kind'], string> = { correction: 'Korrektur',
 
 /** Changes of the time account by hand, for admins. */
 export function AccountBookings({ userId, year, month, bookings, settling, closed }: Month & { bookings: AccountBooking[]; settling: boolean; closed: boolean }) {
+  const over = useAfterTrial();
   const { busy, error, setError, send } = useSend();
   const [kind, setKind] = useState<AccountBooking['kind']>('correction');
   const [v, setV] = useState({ hours: '', reason: '' });
@@ -137,7 +140,7 @@ export function AccountBookings({ userId, year, month, bookings, settling, close
                 <span className="font-medium tabular-nums">{fmtH(b.minutes, true)}</span> {KINDS[b.kind]}
                 {b.reason && <span className="text-muted">: {b.reason}</span>}
               </span>
-              {!closed && (
+              {!closed && !over && (
                 <button type="button" className="btn-ghost btn-sm" disabled={busy} aria-label={`${KINDS[b.kind]} ${fmtH(b.minutes, true)} entfernen`} onClick={() => confirm('Diesen Eintrag entfernen? Das Zeitkonto wird neu berechnet.') && send({ id: b.id }, 'DELETE')}>
                   Entfernen
                 </button>
@@ -146,7 +149,7 @@ export function AccountBookings({ userId, year, month, bookings, settling, close
           ))}
         </ul>
       )}
-      {closed ? (
+      {over ? null : closed ? (
         <p className="text-muted">Der Monat ist freigegeben. Korrekturen trägst du im nächsten offenen Monat ein.</p>
       ) : (
         <details>

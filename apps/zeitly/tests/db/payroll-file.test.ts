@@ -1,11 +1,12 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { addOrg, addUser, call, mails, openTestDb, signIn } from '../support/app';
 import { DEFAULT_FORMAT, TEMPLATES } from '@/domain/payroll-file';
+import { PATCH as settings } from '@/app/api/admin/org/route';
 import { PUT } from '@/app/api/export/format/route';
 import { GET as payroll } from '@/app/api/export/payroll/route';
 import { POST as send } from '@/app/api/export/send/route';
 import { payrollCodes } from '@/lib/export/wages';
-import { payrollFiles } from '@/lib/export/payroll-files';
+import { payrollFiles, programFile } from '@/lib/export/payroll-files';
 import type { Session } from '@/lib/auth';
 import type { Db } from '@/db/client';
 
@@ -50,14 +51,35 @@ describe('the import file', () => {
     expect(f.name).toContain('Importdatei_');
     expect(f.text.split('\r\n')).toEqual(expect.arrayContaining(['Klientennummer;Personalnummer;Lohnart;Menge;Monat;Jahr', '4711;17;100;8,00;11;2026']));
     expect(f.text).not.toContain('9000'); // the balance is nothing to be paid
-    // wage types whose number stayed the same are not turned into an own setting
-    expect((await org(b)).settings.payrollCodes).toEqual({ normal: { code: '100', label: 'Normalstunden' } });
     expect(payrollCodes(await org(b)).normal.code).toBe('100');
     const zip = await payrollFiles(db, { user: (await db.query<any>(`select * from zt_users where id = $1`, [id.office_b])).rows[0], org: await org(b), sessionId: 't' } as Session, 2026, 11);
     const own = zip.files.find((x) => x.name.startsWith('Importdatei_'))!;
     expect(new TextDecoder('windows-1252').decode(own.content)).toContain('4712;17;100;8,00;11;2026');
     const { rows } = await db.query<any>(`select org_id, actor_id, after from zt_audit_log where action = 'org.payroll_file' order by id`);
     expect(rows.map((x) => [x.org_id, x.actor_id, x.after.payrollFile.client]).sort()).toEqual([[a, id.office_a, '4711'], [b, id.office_b, '4712']].sort());
+  });
+
+  it('keeps every number when two wage types share one, and only takes over what was changed', async () => {
+    await signIn(db, id.office_a);
+    const firms = [{ account: id.office_a, client: '4711' }, { account: id.office_b, client: '4712' }];
+    const format = { ...DEFAULT_FORMAT, columns: TEMPLATES['Mit Klientennummer'] };
+    expect((await put({ format, codes: { travel: '100' }, firms: firms.slice(0, 1) })).status).toBe(200);
+    expect([payrollCodes(await org(a)).normal.code, payrollCodes(await org(a)).travel.code]).toEqual(['100', '100']);
+    // the owner changes a number while the office has the page open: it stays
+    await signIn(db, id.owner_a);
+    expect((await call(settings, { method: 'PATCH', json: { payrollCodes: { sick: { code: '2101', label: 'Krank' } } } })).status).toBe(200);
+    expect(payrollCodes(await org(a)).travel.code).toBe('100');
+    await signIn(db, id.office_a);
+    expect((await put({ format, codes: { night: '77' }, firms })).status).toBe(200);
+    for (const o of [await org(a), await org(b)]) expect(Object.fromEntries(['normal', 'travel', 'sick', 'night', 'vacation'].map((k) => [k, payrollCodes(o)[k].code]))).toEqual({ normal: '100', travel: '100', sick: '2101', night: '77', vacation: '2000' });
+  });
+
+  it('leaves out travel that is part of the hours, and keeps it where it is paid on its own', async () => {
+    const travel = (o: any, included: boolean) => new TextDecoder().decode(programFile(o, { year: 2026, month: 11, items: [], employees: [{ user: { id: 'x', name: 'Eva', personnel_no: '5' }, employment: {}, rules: { travelCountsAsWork: included }, summary: { from: '2026-11-01', to: '2026-11-30', workedMinutes: 480, travelMinutes: 120, overtimeMinutes: 0, mehrarbeitMinutes: 0, overtime50Minutes: 0, overtime100Minutes: 0, allInOvertime: { ot50: 0, ot100: 0, extra: 0 }, absenceDays: {} } }] } as any)!.content);
+    const o = await org(b);
+    expect(travel(o, true)).not.toContain(';2,00;');
+    expect(travel(o, true)).toContain('4712;5;100;8,00;11;2026');
+    expect(travel(o, false)).toContain('4712;5;100;2,00;11;2026');
   });
 
   it('goes with the mail to payroll', async () => {

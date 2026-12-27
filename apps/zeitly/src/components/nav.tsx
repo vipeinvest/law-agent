@@ -19,7 +19,7 @@ export function SideNav({ items, brand, user, edge }: { items: NavItem[]; brand:
   const t = useT();
   const pathname = usePathname();
   return (
-    <aside className="hidden md:flex md:flex-col w-60 shrink-0 border-r border-line bg-card min-h-dvh sticky top-0 h-dvh">
+    <aside className="hidden lg:flex lg:flex-col w-60 shrink-0 border-r border-line bg-card min-h-dvh sticky top-0 h-dvh">
       <div className="p-4 border-b border-line">{brand}</div>
       <nav className="p-2 flex-1 overflow-auto">
         {byGroup(items).map(({ group, items: list }) => (
@@ -83,7 +83,7 @@ export function BottomNav({ items, more, edge }: { items: NavItem[]; more?: bool
   return (
     <>
       {open && (
-        <div className="md:hidden fixed inset-0 z-20 bg-black/40 flex flex-col justify-end no-print" onClick={() => setOpen(false)}>
+        <div className="lg:hidden fixed inset-0 z-20 bg-black/40 flex flex-col justify-end no-print" onClick={() => setOpen(false)}>
           <div role="dialog" aria-modal="true" aria-label={t('Weitere Bereiche')} className="bg-card rounded-t-2xl p-3 pb-20 max-h-[85dvh] overflow-auto" onClick={(e) => e.stopPropagation()}>
             {byGroup(rest).map(({ group, items: list }) => (
               <div key={group ?? ''} role="group" aria-label={group}>
@@ -116,7 +116,7 @@ export function BottomNav({ items, more, edge }: { items: NavItem[]; more?: bool
           </div>
         </div>
       )}
-      <nav aria-label={t('Hauptmenü')} className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-card border-t border-line safe-bottom no-print">
+      <nav aria-label={t('Hauptmenü')} className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-card border-t border-line safe-bottom no-print">
         <ul className="grid" style={{ gridTemplateColumns: `repeat(${shown.length + (more ? 1 : 0)}, minmax(0, 1fr))` }}>
           {shown.map((it) => {
             const Icon = ICONS[it.icon];
@@ -148,7 +148,7 @@ export function BottomNav({ items, more, edge }: { items: NavItem[]; more?: bool
 
 export function TopBar({ brand, title, right }: { brand: ReactNode; title?: string; right?: ReactNode }) {
   return (
-    <header className="md:hidden sticky top-0 z-20 bg-card/95 backdrop-blur border-b border-line px-4 h-14 flex items-center justify-between no-print">
+    <header className="lg:hidden sticky top-0 z-20 bg-card/95 backdrop-blur border-b border-line px-4 h-14 flex items-center justify-between no-print">
       <div className="flex items-center gap-3 min-w-0">
         {brand}
         {title && <span className="text-sm font-semibold truncate">{title}</span>}

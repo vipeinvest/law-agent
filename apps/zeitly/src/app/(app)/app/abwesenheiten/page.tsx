@@ -9,6 +9,7 @@ import { timeOffAccount } from '@/lib/time-off';
 import { careLeave, vacationYear } from '@/lib/vacation';
 import { addDays, toISODate } from '@/domain/time';
 import { getT } from '@/i18n/server';
+import { trialOf } from '@/lib/trial';
 import { fmtDate, fmtDays, fmtNumber, careLeaveText, ofDays, vacationParts } from '@/lib/format';
 import { Card, PageHeader, Stat } from '@/components/ui';
 import { CorrectionList } from '@/components/CorrectionList';
@@ -68,9 +69,11 @@ export default async function AbsencesPage({ searchParams }: { searchParams: { v
           </p>
         )}
       </div>
-      <Card title={t('Neue Abwesenheit')} className="mb-4">
-        <AbsenceForm key={searchParams.von} today={today} from={day(searchParams.von)} to={day(searchParams.bis)} timeOff={timeOff} />
-      </Card>
+      {!trialOf(s.org)?.over && (
+        <Card title={t('Neue Abwesenheit')} className="mb-4">
+          <AbsenceForm key={searchParams.von} today={today} from={day(searchParams.von)} to={day(searchParams.bis)} timeOff={timeOff} />
+        </Card>
+      )}
       {asked.length > 0 && (
         <Card title={t('Korrekturanträge')} className="mb-4">
           <CorrectionList items={asked} />

@@ -177,7 +177,7 @@ export default async function MonthPage({ searchParams }: { searchParams: { m?: 
                 <li key={i} className="flex items-start gap-2">
                   <SeverityBadge severity={v.severity} />
                   <span>
-                    <a href={`#${v.date}`} className="font-medium tabular-nums">
+                    <a href={`#${v.date}`} className="font-medium tabular-nums underline">
                       {v.date.slice(8, 10)}.{v.date.slice(5, 7)}.
                     </a>{' '}
                     {t.msg(v.message)} <span className="text-muted">({t.msg(v.legalRef)})</span>
@@ -213,7 +213,7 @@ export default async function MonthPage({ searchParams }: { searchParams: { m?: 
         </Card>
       )}
 
-      <DutyCard duties={duties} t={t} />
+      <DutyCard duties={duties} over={over} t={t} />
       {(trips.length > 0 || tripRules(s.org.settings).on) && (
         <Card title={t('Fahrten')} className="mb-4" action={<Link href={`/app/fahrten?m=${m}`} className="btn-ghost btn-sm">{trips.length ? t('Ansehen') : t('Fahrt eintragen')}</Link>}>
           {rides.length > 0 && <p className="text-sm tabular-nums">{`${fmtNumber(kmOf(rides))} km · ${fmtAmount(sumOf(rides, tripRules(s.org.settings)), 'eur')}`}</p>}

@@ -10,6 +10,7 @@ import { payrollMonth } from '@/lib/export/common';
 import { payrollCodes, wageRows } from '@/lib/export/wages';
 import { fmtMonth } from '@/lib/format';
 import { formatAccounts, setsFormat } from '@/lib/payroll-format';
+import { orgRules } from '@/lib/org';
 import { prevMonth } from '@/lib/period';
 import { FormatEditor } from './FormatEditor';
 
@@ -55,6 +56,7 @@ export default async function ImportFilePage({ searchParams }: { searchParams: {
         example={real.length ? `Zahlen aus ${fmtMonth(year, month)}` : 'Beispielzeilen, weil es für diesen Monat noch keine Zahlen gibt'}
         firms={firms}
         month={m}
+        travelIncluded={orgRules(s.org).travelCountsAsWork}
       />
     </div>
   );

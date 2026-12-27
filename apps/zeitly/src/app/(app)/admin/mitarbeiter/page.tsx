@@ -131,7 +131,7 @@ export default async function EmployeesPage({ searchParams }: { searchParams: { 
                       </Link>
                       <div className="text-xs text-muted">
                         {u.email ?? 'ohne E-Mail'}
-                        {u.personnel_no ? ` · ${u.personnel_no}` : ''}
+                        {u.personnel_no && <> · <span className="whitespace-nowrap">{u.personnel_no}</span></>}
                         {u.department_id ? ` · ${all.find((d) => d.id === u.department_id)?.name}` : ''}
                       </div>
                     </td>
@@ -154,7 +154,7 @@ export default async function EmployeesPage({ searchParams }: { searchParams: { 
                       if (kind === 'submitted' || kind === 'changed') return <Link href={href}><Badge tone={tone}>{text} – prüfen</Badge></Link>;
                       return <Badge tone={tone}>{kind === 'opened' ? `offen (${o?.completeness ?? 0} %)` : text}</Badge>;
                     })()}</td>}
-                    <td data-label="Letzte Anmeldung" className="text-xs text-muted">{u.last_login_at ? fmtDateTime(u.last_login_at, s.org.time_zone) : u.invited_at ? <>eingeladen{u.active && u.email && <InviteButton userId={u.id} label="nochmals senden" className="block underline" />}</> : '–'}</td>
+                    <td data-label="Letzte Anmeldung" className={`text-xs text-muted${u.last_login_at ? ' max-sm:!hidden' : ''}`}>{u.last_login_at ? fmtDateTime(u.last_login_at, s.org.time_zone) : u.invited_at ? <>eingeladen{u.active && u.email && <InviteButton userId={u.id} label="nochmals senden" className="block underline" />}</> : '–'}</td>
                     <td className="stack-top">{u.active ? <Badge tone="green">aktiv</Badge> : <Badge tone="gray">deaktiviert</Badge>}</td>
                   </tr>
                 );

@@ -1,6 +1,7 @@
 'use client';
 import { useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
+import { whileOpen } from '@/components/after-trial';
 import { sendCorrection } from '@/components/CorrectionList';
 import { Field, Spinner } from '@/components/ui';
 import { useT } from '@/i18n/client';
@@ -102,7 +103,8 @@ export function AbsenceForm({ today, from, to, userId, timeOff, onDone }: { toda
 }
 
 /** Taking out an approved absence that the person may not remove alone. */
-export function AskRemoval({ id, title }: { id: string; title: string }) {
+export const AskRemoval = whileOpen(AskRemovalNow);
+function AskRemovalNow({ id, title }: { id: string; title: string }) {
   const t = useT();
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -149,7 +151,8 @@ export function AskRemoval({ id, title }: { id: string; title: string }) {
   );
 }
 
-export function AbsenceRowActions({ id, requested }: { id: string; requested: boolean }) {
+export const AbsenceRowActions = whileOpen(AbsenceRowActionsNow);
+function AbsenceRowActionsNow({ id, requested }: { id: string; requested: boolean }) {
   const t = useT();
   const router = useRouter();
   const [busy, setBusy] = useState(false);

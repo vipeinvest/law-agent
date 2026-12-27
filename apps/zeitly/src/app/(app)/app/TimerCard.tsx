@@ -58,7 +58,7 @@ function PlacePicker({ value, onPick }: { value: EntryLocation; onPick: (l: Entr
 
 type Details = Pick<Clock, 'location' | 'type' | 'projectId'>;
 
-export function TimerCard({ userId, timeZone, initial, projects, recordMode, todayDate, hints, workedTodayMinutes, place, planned }: { userId: string; timeZone: string; initial: ServerClock; projects: Project[]; recordMode: 'full' | 'duration_only'; todayDate: string; hints: string[]; workedTodayMinutes: number; /** most likely place, chosen beforehand */ place: EntryLocation; /** end of the shift, when the clock was not stopped */ planned?: PlannedStop | null }) {
+export function TimerCard({ over, userId, timeZone, initial, projects, recordMode, todayDate, hints, workedTodayMinutes, place, planned }: { /** After the trial: the clock can be ended, no new one begun. */ over: boolean; userId: string; timeZone: string; initial: ServerClock; projects: Project[]; recordMode: 'full' | 'duration_only'; todayDate: string; hints: string[]; workedTodayMinutes: number; /** most likely place, chosen beforehand */ place: EntryLocation; /** end of the shift, when the clock was not stopped */ planned?: PlannedStop | null }) {
   const t = useT();
   const router = useRouter();
   const queue = useQueue();
@@ -367,15 +367,17 @@ export function TimerCard({ userId, timeZone, initial, projects, recordMode, tod
             {t('Ab wann gilt das?')}
           </p>
           <div className="mt-2 grid grid-cols-2 gap-2">
-            <button type="button" className={clsx(sinceStart ? 'btn-secondary' : 'btn-primary', 'h-12')} onClick={switchNow} disabled={busy}>
-              {t('Ab jetzt')}
-            </button>
+            {!over && (
+              <button type="button" className={clsx(sinceStart ? 'btn-secondary' : 'btn-primary', 'h-12')} onClick={switchNow} disabled={busy}>
+                {t('Ab jetzt')}
+              </button>
+            )}
             <button type="button" className={clsx(sinceStart ? 'btn-primary' : 'btn-secondary', 'h-12')} onClick={() => press({ action: 'update', location, type, projectId, note: note.trim() || null })} disabled={busy}>
               {t('Schon seit {time}', { time: fmtTime(clock.startedAt, timeZone) })}
             </button>
           </div>
           <p className="text-muted mt-2">
-            {onBreak ? t('„Ab jetzt“ beendet die Pause, bucht die Zeit bisher und startet die Uhr neu.') : t('„Ab jetzt“ bucht die Zeit bisher und startet die Uhr neu.')}{' '}
+            {!over && (onBreak ? t('„Ab jetzt“ beendet die Pause, bucht die Zeit bisher und startet die Uhr neu.') : t('„Ab jetzt“ bucht die Zeit bisher und startet die Uhr neu.'))}{' '}
             <button type="button" className="underline" onClick={() => { setChange(null); saveNote(); }} disabled={busy}>
               {t('Abbrechen')}
             </button>

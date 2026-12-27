@@ -44,8 +44,12 @@ export function payrollCodes(org: OrgRow): typeof DEFAULT_PAYROLL_CODES {
   return out;
 }
 
+/** All wage types with some of them changed, to be stored as a whole: a single stored one would take its number away from the others. */
+export const withCodes = (org: OrgRow, changed: Record<string, { code: string; label?: string }>): Record<string, { code: string; label: string }> =>
+  Object.fromEntries(Object.entries(payrollCodes(org)).map(([k, c]) => [k, { code: changed[k]?.code ?? c.code, label: changed[k]?.label ?? c.label }]));
+
 export interface WageRow {
-  /** Of the wage type; pay items have none. */
+  /** Of the wage type; pay items have none. Travel that is part of the hours is told apart: `travelIncluded`. */
   key?: string;
   pn: string;
   name: string;
@@ -103,7 +107,7 @@ export function wageRows(org: OrgRow, data: OrgMonth): WageRow[] {
     const rows: WageRow[] = Object.entries(codes)
       .filter(([k]) => values[k] || k === 'balanceEnd')
       .map(([k, c]) => ({
-        key: k,
+        key: k === 'travel' && e.rules.travelCountsAsWork ? 'travelIncluded' : k,
         pn: e.user.personnel_no || '',
         name: e.user.name,
         month: `${data.year}-${String(data.month).padStart(2, '0')}`,

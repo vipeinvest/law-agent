@@ -80,7 +80,8 @@ export default async function AdminHome({ searchParams }: { searchParams: { m?: 
     [s.org.id, today],
   );
   const closed = !!trialOf(s.org)?.over;
-  const canAct = hasRole(s.user, 'manager') && !closed; // payroll only reads, and so does everybody after the trial
+  const manager = hasRole(s.user, 'manager'); // payroll only reads
+  const canAct = manager && !closed; // and after the trial everybody does
   const forgotten = timers.filter(isForgotten);
   const startDays = forgotten.map((t) => toISODate(t.started_at, tz)).sort();
   const span = startDays.length ? ([addDays(startDays[0], -1), startDays.at(-1)!] as const) : null;
@@ -100,7 +101,7 @@ export default async function AdminHome({ searchParams }: { searchParams: { m?: 
   const coming = isCurrent && hasRole(s.user, 'admin') ? (await upcoming(db, s.org, today)).filter((x) => visible.some((u) => u.id === x.id)) : [];
   const unagreed = isCurrent && hasRole(s.user, 'admin') ? await teleworkWithoutAgreement(db, s.org.id, today) : [];
   const expired = isCurrent && hasRole(s.user, 'owner') ? await retentionDue(db, s.org.id) : null;
-  const expiring = isCurrent && canAct ? (await expiringSoon(db, s, today)).filter((x) => visible.some((u) => u.id === x.userId)) : [];
+  const expiring = isCurrent && manager ? (await expiringSoon(db, s, today)).filter((x) => visible.some((u) => u.id === x.userId)) : [];
   const askChristmas = isCurrent && hasRole(s.user, 'admin') && !closed && asksChristmas(today, s.org.settings.extraHolidays);
   const [py, pm] = prevMonth(year, month);
   const hadMonth = visible.some((u) => u.role !== 'payroll' && recordsTime(u) && accountFrom(userEmployment(u), u.created_at) < `${m}-01`); // nothing to export in the first month
@@ -138,6 +139,7 @@ export default async function AdminHome({ searchParams }: { searchParams: { m?: 
         </p>
       )}
       <DepartmentTabs className="mb-3" departments={departments} current={department} href={(id) => href(m, id)} />
+      {isCurrent && board.length > 0 && <Today rows={board} timeZone={tz} canCall={hasRole(s.user, 'manager')} />}
       {unfilled.length > 0 && (
         <Card title="Schichten ohne Besetzung" className="mb-4">
           <ul className="divide-y divide-line text-sm" data-testid="unfilled">
@@ -174,8 +176,6 @@ export default async function AdminHome({ searchParams }: { searchParams: { m?: 
         </div>
       )}
 
-      {isCurrent && board.length > 0 && <Today rows={board} timeZone={tz} canCall={hasRole(s.user, 'manager')} />}
-
       {isCurrent && canAct && (
         <Suspense key={`end-${department ?? ''}`}>
           {askChristmas && <ChristmasDays initial={orgRules(s.org).extraHolidays} />}
@@ -205,7 +205,7 @@ export default async function AdminHome({ searchParams }: { searchParams: { m?: 
                 <span>
                   <span className="font-medium">{t.name}</span> <span className="text-muted">· Uhr läuft seit {fmtDateTime(t.started_at, tz)}</span>
                 </span>
-                {canAct && <EndClock userId={t.user_id} startedAt={t.started_at} timeZone={tz} clocked={t.break_minutes > 0 || !!t.break_started_at} planned={plannedEnd(t)} />}
+                {manager && <EndClock userId={t.user_id} startedAt={t.started_at} timeZone={tz} clocked={t.break_minutes > 0 || !!t.break_started_at} planned={plannedEnd(t)} />}
               </li>
             ))}
             {gaps.map(({ user, days }) => (

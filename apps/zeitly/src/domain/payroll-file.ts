@@ -52,8 +52,8 @@ export type FileFormat = z.infer<typeof fileFormatSchema>;
 export type StoredFormat = FileFormat & { client: string };
 
 const cols = (...keys: FileColumn[]) => keys.map((key) => ({ key }));
-/** The balance of the time account is for reading, nothing to be paid. */
-export const DEFAULT_FORMAT: FileFormat = { columns: cols('pn', 'code', 'qty', 'my'), separator: ';', decimal: ',', header: true, charset: 'windows-1252', without: ['balanceEnd'] };
+/** The balance of the time account and the travel that is part of the hours are for reading: a program would pay them once more. */
+export const DEFAULT_FORMAT: FileFormat = { columns: cols('pn', 'code', 'qty', 'my'), separator: ';', decimal: ',', header: true, charset: 'windows-1252', without: ['balanceEnd', 'travelIncluded'] };
 export const TEMPLATES: Record<string, FileFormat['columns']> = {
   'Kurz': DEFAULT_FORMAT.columns,
   'Mit Klientennummer': cols('client', 'pn', 'code', 'qty', 'month', 'year'),

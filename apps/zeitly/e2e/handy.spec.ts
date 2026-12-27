@@ -2045,6 +2045,8 @@ test('somebody without an e-mail address: the office enters the open days instea
 test('the file for the payroll program gets the columns that program wants', async ({ browser }) => {
   const owner = await ownerContext(browser);
   const page = await owner.newPage();
+  const me = (await (await owner.request.get('/api/auth/switch')).json()).account;
+  await owner.request.put('/api/export/format', { data: { format: null, firms: [{ account: me, client: '' }] } });
   await page.goto('/admin/export');
   await page.getByRole('link', { name: 'Importdatei einrichten' }).click();
   await expect(page).toHaveURL(/importdatei/);
@@ -2063,7 +2065,8 @@ test('the file for the payroll program gets the columns that program wants', asy
   await page.getByRole('status').filter({ hasText: 'Gespeichert' }).getByRole('link', { name: 'Zum Export' }).click();
   const [file] = await Promise.all([page.waitForEvent('download'), page.getByTestId('program-file').getByRole('link', { name: 'CSV' }).click()]);
   const text = readFileSync(await file.path()).toString('latin1');
-  expect(text).toMatch(/^Personalnummer,Klientennummer,Lohnart,Menge,Monat,Jahr\r\n(SF-\d+,4711,\d+,\d+\.\d\d,\d+,\d{4}\r\n)+/);
+  expect(text).toMatch(/^Personalnummer,Klientennummer,Lohnart,Menge,Monat,Jahr\r\n/);
+  expect(text).toMatch(/^SF-\d+,4711,\d+,\d+\.\d\d,\d+,\d{4}\r$/m);
   await page.getByTestId('program-file').getByRole('link', { name: 'ändern' }).click();
   page.once('dialog', (d) => d.accept());
   await page.getByRole('button', { name: 'Nicht mehr verwenden' }).click();
@@ -2675,6 +2678,13 @@ test('roster on a phone: one day of the week at a time', async ({ browser }) => 
   await page.waitForLoadState('networkidle');
   const day = page.getByRole('group', { name: 'Tag' });
   await expect(day.getByRole('button')).toHaveCount(7);
+  // the days are near the top; what is needed less often waits behind a button
+  expect((await day.boundingBox())!.y).toBeLessThan(740);
+  await expect(page.getByRole('button', { name: 'Drucken' })).toBeHidden();
+  await page.getByRole('button', { name: 'Weitere' }).click();
+  await expect(page.getByRole('link', { name: 'Qualifikationen' })).toBeVisible();
+  await page.getByRole('button', { name: 'Weniger' }).click();
+  await expect(page.getByRole('button', { name: 'Mehrere ändern' })).toBeHidden();
   await day.getByRole('button', { name: /^Mi 3\.2\.,/ }).click();
   await expect(page.getByRole('columnheader', { name: /^(Mo|Di|Mi|Do|Fr|Sa|So) / })).toHaveText([/^Mi 03\.02\.$/]);
   await page.getByRole('button', { name: `Schicht hinzufügen: ${name}, 3.2.` }).click();
@@ -2693,6 +2703,10 @@ test('roster on a phone: one day of the week at a time', async ({ browser }) => 
   // only that day is shown, and nothing slides sideways
   await day.getByRole('button', { name: /^Do 4\.2\.,/ }).click();
   await expect(shift).toBeHidden();
+  expect(await page.locator('.card.overflow-x-auto').evaluate((e) => e.scrollWidth - e.clientWidth)).toBe(0);
+  // an upright tablet has the whole week without sliding
+  await page.setViewportSize({ width: 820, height: 1180 });
+  await expect(shift).toBeVisible();
   expect(await page.locator('.card.overflow-x-auto').evaluate((e) => e.scrollWidth - e.clientWidth)).toBe(0);
   // a wide screen has the whole week
   await page.setViewportSize({ width: 1200, height: 800 });
@@ -3715,6 +3729,7 @@ test('roster: several shifts are changed at once, a day has two parts and weeks 
   await expect(row).toContainText('17:00 h');
 
   // the name takes all shifts of the week, one of them is left out again
+  await page.getByRole('button', { name: 'Weitere' }).click(); // on a phone
   await page.getByRole('button', { name: 'Mehrere ändern' }).click();
   const bar = page.getByTestId('picked');
   await expect(bar.getByRole('button', { name: 'Ändern' })).toBeDisabled();
@@ -3861,6 +3876,7 @@ test('on-call weeks go round, a day changes hands, and what is over is taken ove
   const ctx = await ownerContext(browser);
   const admin = await ctx.newPage();
   await admin.goto('/admin/dienstplan');
+  await admin.getByRole('button', { name: 'Weitere' }).click(); // on a phone
   await admin.getByRole('link', { name: 'Rufbereitschaft' }).click();
   await admin.waitForURL('**/admin/rufbereitschaft');
   await admin.waitForLoadState('networkidle');

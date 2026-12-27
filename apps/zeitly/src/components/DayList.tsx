@@ -72,7 +72,7 @@ export function DayList({ days, projects, recordMode, timeZone, locked, lockedMo
         const editable = !dayLocked || ask;
         const asked = corrections?.filter((c) => c.days.some((r) => r.from <= d.date && r.to >= d.date)) ?? [];
         return (
-          <section key={d.date} className={clsx('card', compact ? 'p-3' : 'p-4', isToday && 'ring-2 ring-brand/30', !d.isWorkDay && !d.entries.length && 'opacity-75')} id={d.date}>
+          <section key={d.date} className={clsx('card scroll-mt-20 target:ring-2 target:ring-amber-400', compact ? 'p-3' : 'p-4', isToday && 'ring-2 ring-brand/30', !d.isWorkDay && !d.entries.length && 'opacity-75')} id={d.date}>
             <header className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
                 <span className={clsx('w-10 h-10 rounded-xl flex flex-col items-center justify-center text-xs font-bold shrink-0', isToday ? 'bg-brand text-brand-fg' : 'bg-brand-soft text-brand')}>

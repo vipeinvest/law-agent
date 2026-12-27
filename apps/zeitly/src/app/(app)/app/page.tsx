@@ -143,12 +143,12 @@ export default async function HomePage({ searchParams }: { searchParams: { schic
 
       {(!closed || timer) && (
         <PlacesProvider places={orgPlaces(s.org)}>
-          <TimerCard userId={s.user.id} timeZone={tz} initial={{ ...ts, asOf }} projects={projects.map((p) => ({ id: p.id, code: p.code, name: p.name, color: p.color }))} recordMode={employment.recordMode} todayDate={today} hints={hints} workedTodayMinutes={day?.workedMinutes ?? 0} place={place} planned={planned} />
+          <TimerCard over={closed} userId={s.user.id} timeZone={tz} initial={{ ...ts, asOf }} projects={projects.map((p) => ({ id: p.id, code: p.code, name: p.name, color: p.color }))} recordMode={employment.recordMode} todayDate={today} hints={hints} workedTodayMinutes={day?.workedMinutes ?? 0} place={place} planned={planned} />
         </PlacesProvider>
       )}
 
       {expenses}
-      <DutyCard duties={duties} t={t} />
+      <DutyCard duties={duties} over={closed} t={t} />
       <NewNotices notices={notices} timeZone={tz} />
       <NewDocuments documents={await documentsFor(db, s.org.id, s.user.id, { unopened: true })} />
 

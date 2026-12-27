@@ -224,7 +224,7 @@ export default async function EmployeeDetail({ params, searchParams }: { params:
                   <li key={i} className="flex items-start gap-2">
                     <SeverityBadge severity={v.severity} />
                     <span>
-                      <a href={`#${v.date}`} className="font-medium">
+                      <a href={`#${v.date}`} className="font-medium tabular-nums underline">
                         {v.date.slice(8, 10)}.{v.date.slice(5, 7)}.
                       </a>{' '}
                       {v.message} <span className="text-muted">({v.legalRef})</span>
@@ -249,9 +249,11 @@ export default async function EmployeeDetail({ params, searchParams }: { params:
               <PinControl userId={user.id} since={since && fmtDateTime(since, tz)} />
             </Card>
           )}
-          <Card title="Abwesenheit eintragen (für diese Person)">
-            <AbsenceForm today={today} userId={user.id} />
-          </Card>
+          {!over && (
+            <Card title="Abwesenheit eintragen (für diese Person)">
+              <AbsenceForm today={today} userId={user.id} />
+            </Card>
+          )}
           {absences.length > 0 && (
             <Card title={`Abwesenheiten ab ${fmtMonth(year, month)}`}>
               <AbsenceTable rows={absences} removal={await removalOf(db, s, user.id, absences)} decisions={user.id === s.user.id ? undefined : Object.fromEntries(absences.filter((a) => a.status === 'requested').map((a) => [a.id, <AbsenceDecision key={a.id} id={a.id} text={`${user.name} · ${ABSENCE_LABELS[a.type]} · ${fmtRange(a.date_from, a.date_to)}`} />]))} />
