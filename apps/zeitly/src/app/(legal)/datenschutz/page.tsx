@@ -6,7 +6,7 @@ import { env } from '@/lib/env';
 export const metadata: Metadata = { title: 'Datenschutz' };
 
 /** Change it together with the text. */
-const LAST_CHANGE = '26. Dezember 2026';
+const LAST_CHANGE = '27. Dezember 2026';
 
 export default function DatenschutzPage() {
   return (

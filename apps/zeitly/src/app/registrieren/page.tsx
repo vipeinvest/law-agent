@@ -6,11 +6,17 @@ import { adviserOf } from '@/lib/adviser';
 import { getSession } from '@/lib/auth';
 import { env, signupOpen } from '@/lib/env';
 import { DEFAULT_THEME } from '@/lib/org';
+import { publicPage } from '@/lib/public-page';
 import { TRIAL } from '@/lib/trial';
+import { LANDING_DESCRIPTION } from '@/components/landing/metadata';
 import { BrandMark, ThemeStyle } from '@/components/theme';
 import { SignupForm } from './SignupForm';
 
-export const metadata: Metadata = { title: 'Firma registrieren' };
+/** The link of a payroll office is personal and stays out of the search. */
+export const generateMetadata = ({ searchParams }: { searchParams: { lohn?: string | string[] } }): Metadata => ({
+  title: 'Firma registrieren',
+  ...publicPage('/registrieren', 'Fairhours für deinen Betrieb ausprobieren', LANDING_DESCRIPTION, !searchParams.lohn),
+});
 export const dynamic = 'force-dynamic';
 
 export default async function SignupPage({ searchParams }: { searchParams: { lohn?: string | string[] } }) {

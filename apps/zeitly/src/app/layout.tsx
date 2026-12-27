@@ -4,6 +4,7 @@ import './globals.css';
 export const metadata: Metadata = {
   title: { default: 'Fairhours', template: '%s · Fairhours' },
   description: 'Arbeitszeiterfassung für Österreich – einfach, gesetzeskonform, bereit für die Lohnverrechnung.',
+  robots: { index: false, follow: false }, // the public pages say otherwise: lib/public-page.ts
   manifest: '/manifest.webmanifest',
   appleWebApp: { capable: true, statusBarStyle: 'default', title: 'Fairhours' },
   icons: { icon: '/icons/icon.svg', apple: '/icons/apple-touch-icon.png' },

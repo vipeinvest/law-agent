@@ -70,6 +70,8 @@ Drei Wege, alle führen zu `ops/deploy.sh` auf dem Server:
 
 - `GET /api/health` → `{ ok, db, dbMs, mail, problems[], warnings[] }`; `ok=false` bei fehlender Konfiguration oder DB-Fehler (HTTP 503). `warnings` (z. B. falsche Proxy-Einstellung) ändern den Status nicht, sollten aber geprüft werden. In Uptime-Monitor (z. B. Cloudflare Health Check / Betterstack) eintragen, Intervall 1 min.
 - `docker compose ps`, `docker compose logs -f web`
+- **Jemand meldet eine Fehlernummer:** Sie steht neben der Ursache im Log: `docker compose logs web | grep -B 15 <Nummer>`.
+- **App oder Datenbank kurz weg:** Wer die App schon einmal am Gerät offen hatte, sieht die gespeicherte Startseite und kann stempeln; die Stempelungen gehen hinaus, sobald der Server wieder antwortet. Andere Seiten zeigen eine Meldung mit „Nochmal versuchen“. Das gemeinsame Tablet braucht den Server.
 - Backup-Log: `docker compose exec cron cat /backups/backup.log`. Gelingt zwei Tage lang keine Sicherung, steht das in `warnings`, und `OPERATOR_EMAIL` bekommt eine Mail (höchstens eine je Woche).
 - Mail-Fehler: `select * from zt_mail_log where status='failed' order by created_at desc`
 
@@ -145,6 +147,7 @@ Dokumentation in `ops/API.md`. Schlüssel je Mandant unter Einstellungen → Sch
 ## 9. Registrierung und Testphase
 
 - **Öffnen:** erst wenn Nutzungsbedingungen und Vertrag zur Auftragsverarbeitung geprüft und öffentlich abrufbar sind. Dann in `.env`: `ZEITLY_SIGNUP=1`, `SIGNUP_TERMS_URL`, `SIGNUP_DPA_URL`, `SIGNUP_TERMS_VERSION` (z. B. `2027-01`). Fehlt eine Angabe, bleiben `/registrieren` und `/api/signup` geschlossen (404) und `/api/health` nennt den Grund unter `warnings`; die App selbst läuft normal weiter. Schließen: `ZEITLY_SIGNUP=0`; bestehende Testfirmen laufen weiter.
+- **Suchmaschinen:** Mit offener Registrierung stehen Startseite und Registrierung in `/sitemap.xml` und dürfen in die Suche; alles andere sagt `noindex`. `APP_URL` muss die öffentliche Adresse sein, sie steht in Sitemap und Linkvorschau. Die Adresse kann man in der Google Search Console anmelden.
 - **Preis:** `PRICE_TEXT` in `.env`, ein Satz, so wie ihn Interessenten lesen sollen. Er steht auf der Startseite unter den Fragen und bei Admins im Hinweis auf das Ende der Testphase. Leer = die App sagt nichts zum Preis, und bestellt wird per E-Mail statt in der App.
 - **Ablauf:** Formular → Code per E-Mail (30 min, 5 Versuche) → Firma, Inhaber:in und Sitzung. Zustimmung mit Version, Zeitpunkt und E-Mail steht in `zt_orgs.terms_*`. Eine Nachricht geht an `OPERATOR_EMAIL`.
 - **Grenzen:** 10 Registrierungen je Anschluss und Stunde, 5 je E-Mail-Adresse und Stunde, 300 am Tag insgesamt (`LIMITS` in `src/lib/signup.ts`). In der Testphase 50 Personen und 100 E-Mails am Tag, davon 10 an Adressen außerhalb der Firma (`TRIAL` in `src/lib/trial.ts`); Webadressen werden aus diesen Mails entfernt. Anmeldecodes zählen nicht. Den Personalfragebogen mit Ausweisdokumenten gibt es erst nach der Umstellung. KI-Funktionen sind für registrierte Firmen aus (`settings.ai = false`).
