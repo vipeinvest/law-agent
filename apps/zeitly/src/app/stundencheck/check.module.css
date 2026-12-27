@@ -244,6 +244,12 @@
   color: var(--red);
   font-weight: 600;
 }
+.print {
+  margin-top: 2rem;
+}
+.paper {
+  display: none;
+}
 .unread {
   max-width: 52rem;
   margin-top: 1.5rem;
@@ -263,7 +269,7 @@
   font-size: 0.95rem;
 }
 
-@media (min-width: 860px) {
+@media (min-width: 860px), print {
   .person tr {
     grid-template-columns: 6rem minmax(0, 1.1fr) 4.5rem minmax(0, 1fr);
     gap: 0 1.25rem;
@@ -281,5 +287,50 @@
   }
   .rules small {
     grid-column: auto;
+  }
+}
+
+/* On paper only the result remains, with the date and what it covers. */
+@media print {
+  .paper {
+    display: block;
+    margin-bottom: 0.75rem;
+  }
+  .result,
+  .result + section {
+    padding-block: 0;
+    background: none;
+    color: inherit;
+    font-size: 0.85rem;
+    line-height: 1.4;
+  }
+  /* a page for everybody: it can be handed on without the others */
+  .person + .person {
+    break-before: page;
+  }
+  .person tr {
+    grid-template-columns: 5rem minmax(0, 1.3fr) 4rem minmax(0, 1.5fr);
+    padding-block: 0.3rem;
+  }
+  .times > span:last-child {
+    font-size: 0.75rem;
+  }
+  .result h2 {
+    font-size: 1.6rem;
+  }
+  .result summary {
+    list-style: none;
+    break-after: avoid;
+  }
+  .person tr,
+  .rules li,
+  .unread li {
+    break-inside: avoid;
+  }
+  .bar,
+  .bar i,
+  .person tbody .breach {
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
   }
 }

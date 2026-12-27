@@ -54,6 +54,7 @@ export function Checker({ trialDays }: { trialDays: number }) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
+  const outcome = useRef<HTMLElement>(null);
   /** The list now in the field: a check of an earlier one that ends later says nothing about it. */
   const latest = useRef('');
 
@@ -93,6 +94,22 @@ export function Checker({ trialDays }: { trialDays: number }) {
   useEffect(() => {
     if (result) heading.current?.focus();
   }, [result]);
+
+  // on paper nobody can open what is folded, however printing was started
+  useEffect(() => {
+    let folded: HTMLDetailsElement[] = [];
+    const unfold = () => {
+      folded = Array.from(outcome.current?.querySelectorAll<HTMLDetailsElement>('details:not([open])') ?? []);
+      folded.forEach((d) => (d.open = true));
+    };
+    const fold = () => folded.forEach((d) => (d.open = false));
+    window.addEventListener('beforeprint', unfold);
+    window.addEventListener('afterprint', fold);
+    return () => {
+      window.removeEventListener('beforeprint', unfold);
+      window.removeEventListener('afterprint', fold);
+    };
+  }, []);
 
   return (
     <>
@@ -141,12 +158,15 @@ export function Checker({ trialDays }: { trialDays: number }) {
       </section>
 
       {result && (
-        <section className={styles.result} aria-labelledby="result">
+        <section ref={outcome} data-print className={styles.result} aria-labelledby="result">
           <div className={frame.inner}>
+            <p className={styles.paper}>
+              Stundenliste, geprüft am {new Date().toLocaleDateString('de-AT')} auf {window.location.host}/stundencheck{weekend && ', regelmäßige Wochenendarbeit angegeben'}
+            </p>
             <Outcome result={result} headingRef={heading} />
             {(result.read.needsMonth || month) && (
               <form
-                className={styles.month}
+                className={`${styles.month} no-print`}
                 onSubmit={(e) => {
                   e.preventDefault();
                   if (month) void check(text);
@@ -175,6 +195,11 @@ export function Checker({ trialDays }: { trialDays: number }) {
                 {result.read.unread.length > 50 && <p>und {result.read.unread.length - 50} weitere</p>}
               </details>
             )}
+            {result.people.length > 0 && (
+              <button type="button" className={`${styles.plain} ${styles.print} no-print`} onClick={() => window.print()}>
+                Ergebnis drucken oder als PDF speichern
+              </button>
+            )}
           </div>
         </section>
       )}
@@ -187,7 +212,7 @@ export function Checker({ trialDays }: { trialDays: number }) {
             {trialDays} Tage kostenlos testen
           </Link>
           {mine && <p className={styles.taken}>Deine Liste kannst du nach der Registrierung gleich übernehmen. Bis dahin bleibt sie in diesem Tab deines Browsers.</p>}
-          <p className={styles.small}>Geprüft werden die allgemeinen Grenzen für Erwachsene aus Arbeitszeitgesetz und Arbeitsruhegesetz. Kollektivverträge, Betriebsvereinbarungen und einzelne Branchen haben teils eigene Regeln. Das Ergebnis ersetzt keine Rechtsberatung.</p>
+          <p data-print={result ? '' : undefined} className={styles.small}>Geprüft werden die allgemeinen Grenzen für Erwachsene aus Arbeitszeitgesetz und Arbeitsruhegesetz. Kollektivverträge, Betriebsvereinbarungen und einzelne Branchen haben teils eigene Regeln. Das Ergebnis ersetzt keine Rechtsberatung.</p>
         </div>
       </section>
     </>

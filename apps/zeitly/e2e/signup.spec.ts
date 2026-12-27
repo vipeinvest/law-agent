@@ -223,6 +223,19 @@ test('a visitor checks a timesheet, and nothing of it leaves the browser', async
   await expect(page.locator('summary').filter({ hasText: 'Paul Klein' })).toContainText('1 Tag, 4:00');
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
   expect(sent.filter((r) => !/^GET \S+\/(_next\/static\/\S+|registrieren\?_rsc=\w+) $/.test(r))).toEqual([]);
+  // on paper: the result with every person, nothing else, and afterwards the page is as before
+  const paul = page.locator('details').filter({ hasText: 'Paul Klein' });
+  await expect(paul).not.toHaveAttribute('open');
+  await page.emulateMedia({ media: 'print' });
+  await page.evaluate(() => window.dispatchEvent(new Event('beforeprint')));
+  await expect(paul.getByRole('row').filter({ hasText: 'Mo, 2.11.' })).toBeVisible();
+  await expect(page.getByText(/^Stundenliste, geprüft am .+\/stundencheck$/)).toBeVisible();
+  await expect(page.getByText('Das Ergebnis ersetzt keine Rechtsberatung')).toBeVisible();
+  await expect(list).toBeHidden();
+  await expect(page.getByRole('link')).toHaveCount(0);
+  await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
+  await page.emulateMedia({ media: null });
+  await expect(paul).not.toHaveAttribute('open');
   // another list starts anew
   await list.fill('02.11.2026 7:00-16:00 30 min');
   await expect(page.locator('#result')).toHaveCount(0);
