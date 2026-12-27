@@ -38,7 +38,7 @@ export function ContractDates({ userId, name, startDate, endDate, today, dates }
             <li key={d.id} className="py-2 flex flex-wrap items-center justify-between gap-2">
               <span className="min-w-0 break-words">
                 <span className={d.done ? 'text-muted line-through' : 'font-medium'}>{d.label ?? DATE_LABELS[d.kind]}</span>: {fmtDate(d.due)}{' '}
-                {d.done ? <Badge tone="gray">erledigt</Badge> : settledBy(d.due, endDate) ? <span className="text-muted">· erledigt sich mit dem Austritt am {fmtDate(endDate!)}</span> : d.due < today ? <Badge tone="red">vorbei</Badge> : <span className="text-muted">· {d.remindOn > today ? `Erinnerung am ${fmtDate(d.remindOn)}` : 'steht auf der Startseite'}</span>}
+                {d.done ? <Badge tone="gray">erledigt</Badge> : settledBy(d, endDate, today) ? <span className="text-muted">· erledigt sich mit dem Austritt am {fmtDate(endDate!)}</span> : d.due < today ? <Badge tone="red">vorbei</Badge> : <span className="text-muted">· {d.remindOn > today ? `Erinnerung am ${fmtDate(d.remindOn)}` : 'steht auf der Startseite'}</span>}
               </span>
               {!over && (
                 <span className="flex flex-wrap gap-1">
@@ -101,7 +101,7 @@ function DateForm({ initial, taken, startDate, today, name, busy, onSave, onCanc
           <input id="cd-label" className="input" maxLength={80} value={v.label} onChange={(e) => setV({ ...v, label: e.target.value })} placeholder="z. B. Dienstwagen: Vereinbarung läuft aus" />
         </Field>
       )}
-      <Field label={v.kind === 'other' ? 'Tag' : 'Letzter Tag'} htmlFor="cd-due" hint={v.kind === 'probation' ? 'Bei den meisten Verträgen höchstens ein Monat, in der Lehre drei. Es gilt, was im Vertrag oder Kollektivvertrag steht.' : v.kind === 'fixed_term' ? 'Eine zweite Befristung gleich danach braucht einen sachlichen Grund.' : undefined}>
+      <Field label={v.kind === 'other' ? 'Tag' : 'Letzter Tag'} htmlFor="cd-due" hint={v.kind === 'probation' ? 'Bei den meisten Verträgen höchstens ein Monat, in der Lehre drei; mit geblockter Berufsschule in dieser Zeit die ersten sechs Wochen im Betrieb. Es gilt, was im Vertrag oder Kollektivvertrag steht.' : v.kind === 'fixed_term' ? 'Eine zweite Befristung gleich danach braucht einen sachlichen Grund.' : undefined}>
         <input id="cd-due" type="date" className="input" min={today} value={v.due} onChange={(e) => setV({ ...v, due: e.target.value })} />
       </Field>
       <Field label="Erinnern" htmlFor="cd-lead">

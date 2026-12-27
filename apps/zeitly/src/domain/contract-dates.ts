@@ -6,7 +6,7 @@ export const DATE_KINDS = ['probation', 'fixed_term', 'other'] as const;
 export type DateKind = (typeof DATE_KINDS)[number];
 export const DATE_LABELS: Record<DateKind, string> = { probation: 'Ende der Probezeit', fixed_term: 'Ende der Befristung', other: 'Anderer Termin' };
 /** How long before the day the reminder comes, in days. */
-export const LEADS = [7, 14, 28, 42, 84] as const;
+export const LEADS = [5, 7, 14, 28, 42, 84] as const;
 export const LEAD_DAYS: Record<DateKind, number> = { probation: 14, fixed_term: 42, other: 14 };
 
 export interface ContractDate {
@@ -17,7 +17,6 @@ export interface ContractDate {
   /** The last day of it. */
   due: ISODate;
   remindOn: ISODate;
-  told: boolean;
   done: boolean;
 }
 
@@ -33,14 +32,13 @@ export function probationEnd(start: ISODate, length: Probation): ISODate {
   return addDays(new Date(Date.UTC(y, month, Math.min(d, last))).toISOString().slice(0, 10), -1);
 }
 
-/** Another first day moves the end of the trial period along, if it was reckoned from the old one. */
-export function movedProbation(due: ISODate, before: ISODate | null | undefined, after: ISODate | null | undefined): ISODate | null {
-  const length = before && after && before !== after ? PROBATIONS.find((p) => probationEnd(before, p) === due) : undefined;
-  return length ? probationEnd(after!, length) : null;
-}
+/** How long a trial period is, if its end was counted from the first day of work. */
+export const reckonedFrom = (start: ISODate | null | undefined, due: ISODate): Probation | null => (start ? PROBATIONS.find((p) => probationEnd(start, p) === due) : null) ?? null;
+/** Two weeks before the end of 14 days would be before the first of them. */
+export const leadOf = (kind: DateKind, length?: Probation | null): number => (length === '14d' ? 5 : LEAD_DAYS[kind]);
 
-/** Nothing is left to decide once somebody's last day is entered and not after it. */
-export const settledBy = (due: ISODate, endDate: ISODate | null | undefined): boolean => !!endDate && endDate <= due;
+/** Nothing is left to decide about a trial period or a term once somebody's last day is entered and not after it, or over. */
+export const settledBy = (x: Pick<ContractDate, 'kind' | 'due'>, endDate: ISODate | null | undefined, today: ISODate): boolean => x.kind !== 'other' && !!endDate && (endDate <= x.due || endDate < today);
 
 const inDays = (n: number) => (n === 0 ? 'heute' : n === 1 ? 'morgen' : `in ${n} Tagen`);
 /** "Probezeit endet am 31.1.2027 (in 12 Tagen)" */
@@ -49,4 +47,12 @@ export function dateText(x: Pick<ContractDate, 'kind' | 'label' | 'due'>, today:
   if (x.kind === 'other') return `${x.label}: ${day}${left < 0 ? ', schon vorbei' : ` (${inDays(left)})`}`;
   const what = x.kind === 'probation' ? 'Probezeit' : 'Befristung';
   return left < 0 ? `${what} war am ${day} zu Ende` : `${what} endet am ${day} (${inDays(left)})`;
+}
+
+/** Why it matters, for as long as something can be done about it. */
+export function dateHints(dates: Array<Pick<ContractDate, 'kind' | 'due'>>, today: ISODate): string[] {
+  return [
+    ...(dates.some((d) => d.kind === 'probation' && d.due >= today) ? ['In der Probezeit können beide Seiten ohne Frist beenden, danach gelten andere Regeln.'] : []),
+    ...(dates.some((d) => d.kind === 'fixed_term') ? ['Wird nach dem Ende einer Befristung einfach weitergearbeitet, gilt der Vertrag meist als unbefristet.'] : []),
+  ];
 }

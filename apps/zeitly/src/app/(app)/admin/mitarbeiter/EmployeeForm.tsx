@@ -8,7 +8,7 @@ import { ROLE_LABELS, WEEKDAYS_SHORT } from '@/lib/format';
 import { changeFrom, currentSince, replacedBy, describeContract, sameContract, withVacationDays } from '@/domain/contract';
 import { dayTexts, fitsWeek, readDays, usualDayHours, type DayHours, type DayTexts } from '@/domain/day-hours';
 import { isYouth } from '@/domain/youth';
-import { LEAD_DAYS, PROBATIONS, probationEnd, type Probation } from '@/domain/contract-dates';
+import { leadOf, PROBATIONS, probationEnd, type Probation } from '@/domain/contract-dates';
 import { formatHoursInput, parseHours } from '@/domain/hours';
 import { PHONE_HINT, readPhone } from '@/domain/phone';
 import { addDays, formatMinutes, toISODate } from '@/domain/time';
@@ -158,6 +158,7 @@ export function EmployeeForm({ initial, version: opened, managers, departments, 
         contract = changeFrom(saved, contract, valid.date);
       }
     }
+    if (freshHire && fixedTerm && fixedTerm < emp.startDate!) return refuse('e-term', `Nicht gespeichert: Das Ende der Befristung liegt vor dem Eintritt am ${fmtDate(emp.startDate!)}.`);
     setBusy(true);
     setMsg(null);
     const employment = { ...contractOf(contract), openingBalanceMinutes };
@@ -209,11 +210,12 @@ export function EmployeeForm({ initial, version: opened, managers, departments, 
   const freshHire = !v.id && v.role !== 'payroll' && !!emp.startDate && emp.startDate >= addDays(today, -92);
   const ends = PROBATIONS.map((p) => ({ p, due: freshHire ? probationEnd(emp.startDate!, p) : '' })).filter((x) => x.due >= today);
   const probationDue = ends.find((x) => x.p === probation)?.due;
-  const remindsFrom = (due: string | undefined, kind: 'probation' | 'fixed_term') => due && (addDays(due, -LEAD_DAYS[kind]) > today ? `Fairhours erinnert dich am ${fmtDate(addDays(due, -LEAD_DAYS[kind]))}.` : 'Steht dann gleich auf der Startseite.');
+  const remindsFrom = (due: string | undefined, lead: number) =>
+    due && (emp.endDate && emp.endDate <= due ? `Mit dem Austritt am ${fmtDate(emp.endDate)} ist das schon entschieden, es kommt keine Erinnerung.` : addDays(due, -lead) > today ? `Fairhours erinnert dich am ${fmtDate(addDays(due, -lead))}.` : 'Steht dann gleich auf der Startseite.');
   const termFields = freshHire && (
     <>
       {ends.length > 0 && (
-        <Field label="Probezeit" htmlFor="e-probation" hint={remindsFrom(probationDue, 'probation')}>
+        <Field label="Probezeit" htmlFor="e-probation" hint={probationDue && `${remindsFrom(probationDue, leadOf('probation', probation || null))}${probation === '3m' ? ' Mit geblockter Berufsschule in dieser Zeit zählen die ersten sechs Wochen im Betrieb: Trag das Ende dann später bei der Person ein.' : ''}`}>
           <select id="e-probation" className="input" value={probationDue ? probation : ''} onChange={(e) => setProbation(e.target.value as Probation | '')}>
             <option value="">keine, oder nicht erinnern</option>
             {ends.map(({ p, due }) => (
@@ -224,7 +226,7 @@ export function EmployeeForm({ initial, version: opened, managers, departments, 
           </select>
         </Field>
       )}
-      <Field label="Befristet bis (optional)" htmlFor="e-term" hint={remindsFrom(fixedTerm, 'fixed_term')}>
+      <Field label="Befristet bis (optional)" htmlFor="e-term" hint={remindsFrom(fixedTerm, leadOf('fixed_term'))}>
         <input id="e-term" type="date" className="input" min={today} value={fixedTerm} onChange={(e) => setFixedTerm(e.target.value)} />
       </Field>
     </>

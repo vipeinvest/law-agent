@@ -38,7 +38,7 @@ import { ChristmasDays } from './ChristmasDays';
 import { MonthEnd } from './MonthEnd';
 import { OldVacationHint } from './OldVacationHint';
 import { DateDone } from './DateDone';
-import { dateText } from '@/domain/contract-dates';
+import { dateHints, dateText } from '@/domain/contract-dates';
 import { datesAhead } from '@/lib/contract-dates';
 
 export const dynamic = 'force-dynamic';
@@ -292,9 +292,7 @@ export default async function AdminHome({ searchParams }: { searchParams: { m?: 
             ))}
           </ul>
           {ahead.some((x) => x.kind !== 'other') && (
-            <p className="text-xs text-muted mt-2">
-              {[ahead.some((x) => x.kind === 'probation') && 'In der Probezeit können beide Seiten ohne Frist beenden.', ahead.some((x) => x.kind === 'fixed_term') && 'Wird nach dem Ende einer Befristung einfach weitergearbeitet, gilt der Vertrag meist als unbefristet.', hasRole(s.user, 'admin') && 'Geht die Person, trag bei ihr den Austritt ein, bleibt sie, tippe auf „Erledigt“.'].filter(Boolean).join(' ')}
-            </p>
+            <p className="text-xs text-muted mt-2">{[...dateHints(ahead, today), ...(hasRole(s.user, 'admin') ? ['Geht die Person, trag bei ihr den Austritt ein. Bleibt sie, tippe auf „Erledigt“.'] : [])].join(' ')}</p>
           )}
         </Card>
       )}

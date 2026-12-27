@@ -146,6 +146,8 @@ describe('retention run', () => {
     // a salary goes when the next one had begun by then, the last one with the all-in contract
     await db.query(`update zt_users set employment = employment || '{"allIn":true}' where id = any($1::uuid[])`, [[active.id, recent.id]]);
     await db.query(`insert into zt_pay_terms (org_id, user_id, valid_from, pay, base, divider) values ($1,$2,$3,3700,3000,143)`, [org, active.id, `${OLD}-01-01`]);
+    // so does a day in the contract that was seven years ago, whoever it is about
+    await db.query(`update zt_contract_dates set due = $2, remind_on = $2 where user_id = any($1::uuid[])`, [[active.id, recent.id], `${YEAR - 1}-12-31`]);
     expect((await call(run)).body).toMatchObject({ anonymized: 0, deletedFiles: 0 });
     expect((await db.query(`select pay from zt_pay_terms where user_id = $1`, [active.id])).rows).toEqual([{ pay: '3800.00' }]);
     for (const p of [active, recent]) {

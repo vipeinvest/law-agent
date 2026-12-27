@@ -59,7 +59,9 @@ it('is entered by admins only, once for each kind, and not for a day that is ove
   expect(await save({ kind: 'other', due: '2027-02-10' })).toBe(400);
   expect(await save({ kind: 'probation', due: '2027-02-10', userId: '00000000-0000-4000-8000-000000000000' })).toBe(404);
   expect(await save({ kind: 'probation', due: '2027-02-10' })).toBe(200);
-  expect(await save({ kind: 'probation', due: '2027-02-28' })).toBe(200);
+  expect(await save({ kind: 'probation', due: '2027-02-28' })).toBe(409); // an old tab does not write over it
+  expect(await save({ id: (await list())[0].id, kind: 'probation', due: '2027-02-28' })).toBe(200);
+  expect(await save({ kind: 'probation', due: '2027-02-28', userId: office })).toBe(404);
   expect(await list()).toMatchObject([{ kind: 'probation', due: '2027-02-28', remindOn: '2027-02-14', done: false }]);
   const log = (await b.db.query<{ after: object }>(`select after from zt_audit_log where action = 'contract_date.set' order by id desc limit 1`)).rows[0].after;
   expect(log).toEqual({ kind: 'probation', due: '2027-02-28' });
@@ -85,7 +87,7 @@ it('comes once by mail, on a working day, and again when the day changes', async
   expect(mails.find((m) => m.text.startsWith('Hallo Inge,'))!.text).toContain('• Eva Frei: Probezeit endet am 21.2.2027 (in 13 Tagen)\n• Eva Frei: Dienstwagen: 21.2.2027 (in 13 Tagen)');
   expect(mails.find((m) => m.text.startsWith('Hallo Nina,'))!.text).not.toContain('Dienstwagen');
   expect((await run('2027-02-09')).sent).toBe(0);
-  const [probation] = await list();
+  const probation = (await list()).find((d) => d.kind === 'probation')!;
   expect(await save({ id: probation.id, kind: 'probation', due: '2027-02-22' })).toBe(200);
   expect((await run('2027-02-10')).sent).toBe(3);
   // put off without another day: it comes once more
@@ -102,14 +104,44 @@ it('is tried again when no mail went out', async () => {
   expect(await run('2027-02-02')).toMatchObject({ sent: 3, failed: 0 });
 });
 
+it('is tried again for whoever was not reached', async () => {
+  await save({ kind: 'probation', due: '2027-02-10' });
+  const real = mail.mailTo;
+  const partly = vi.spyOn(mail, 'mailTo').mockImplementation(async (...a) => (a[1] === (await email(nina)) ? real(...a) : false));
+  expect(await run(TODAY)).toMatchObject({ sent: 1, failed: 2 });
+  partly.mockRestore();
+  expect((await run('2027-02-02')).to).toEqual([await email(boss), await email(anna)].sort());
+  expect((await run('2027-02-03')).sent).toBe(0);
+});
+
+it('is told after a weekend, but not weeks later', async () => {
+  at('2027-02-05'); // Friday
+  await save({ kind: 'fixed_term', due: '2027-02-07' });
+  expect((await run('2027-02-08')).sent).toBe(3);
+  expect(mails[0].text).toContain('Befristung war am 7.2.2027 zu Ende');
+  await b.db.query(`update zt_contract_dates set told_to = '{}'`);
+  expect((await run('2027-02-15')).sent).toBe(0);
+  expect(await ahead(boss, '2027-02-15')).toHaveLength(1); // stays on the start page
+});
+
 it('is over once it is done or the last day is entered, and nobody hears of their own contract', async () => {
   await save({ kind: 'probation', due: '2027-02-10' });
   await save({ kind: 'probation', due: '2027-02-10', userId: anna });
+  await save({ kind: 'other', label: 'Schlüssel', due: '2027-02-12' });
   await b.db.query(`update zt_users set employment = employment || '{"endDate":"2027-02-10"}' where id = $1`, [eva]);
-  expect(await ahead(anna)).toEqual([]);
-  expect((await run(TODAY)).to).toEqual([await email(boss)]);
+  expect(await ahead(anna)).toEqual(['Eva Frei Schlüssel 2027-02-12']);
+  expect(await run(TODAY)).toMatchObject({ to: [await email(boss), await email(anna)].sort() });
+  expect(mails.find((m) => m.text.startsWith('Hallo Anna,'))!.text).not.toContain('Probezeit');
+  const own = (await list(anna))[0].id;
+  await b.as(anna);
+  expect((await b.call(PATCH, { method: 'PATCH', body: { id: own, done: true } })).status).toBe(403);
+  expect((await b.call(DELETE, { method: 'DELETE', body: { id: own } })).status).toBe(403);
+  expect(await save({ kind: 'fixed_term', due: '2027-05-10', userId: anna })).toBe(403);
+  await b.as(boss);
+  await b.db.query(`delete from zt_contract_dates where kind = 'other'`);
   await b.db.query(`update zt_users set employment = employment || '{"endDate":"2027-02-11"}' where id = $1`, [eva]);
   expect(await ahead(anna)).toHaveLength(1);
+  expect(await ahead(anna, '2027-02-12')).toEqual([]); // left in the meantime
   const [d] = await list();
   const done = (v: boolean) => b.call(PATCH, { method: 'PATCH', body: { id: d.id, done: v } });
   expect((await done(true)).status).toBe(200);
@@ -133,6 +165,20 @@ it('comes with somebody new, and moves along with the first day', async () => {
   const moved = await b.call(users.PATCH, { method: 'PATCH', body: { id, employment: { ...r.body.user.employment, startDate: '2027-02-15' } } });
   expect(moved.status, JSON.stringify(moved.body)).toBe(200);
   expect((await list(id)).map((d) => d.due)).toEqual(['2027-03-14', '2027-07-31']);
+  // also when it is taken out in between; a day that is long over leaves nothing behind
+  const first = async (startDate: string | null) => {
+    const { employment } = await b.user(id);
+    const r2 = await b.call(users.PATCH, { method: 'PATCH', body: { id, employment: { ...employment, startDate } } });
+    expect(r2.status, JSON.stringify(r2.body)).toBe(200);
+  };
+  await first(null);
+  await first('2027-03-01');
+  expect((await list(id)).map((d) => d.due)).toEqual(['2027-03-31', '2027-07-31']);
+  await first('2026-03-01');
+  expect((await list(id)).map((d) => d.due)).toEqual(['2027-07-31']);
+  expect((await b.db.query(`select 1 from zt_audit_log where entity_id = $1 and action like 'contract_date.%'`, [id])).rows).toHaveLength(5);
+  expect((await add('frueh@firma.test', [{ kind: 'fixed_term', due: '2027-02-01' }])).status).toBe(201);
+  expect((await b.call(users.POST, { body: { email: 'spaet@firma.test', name: 'Spät Start', role: 'employee', employment: { ...DEFAULT_EMPLOYMENT, startDate: '2027-12-01' }, sendInvite: false, sendOnboarding: false, dates: [{ kind: 'fixed_term', due: '2027-02-28' }] } })).status).toBe(400);
   const lohn = await add('lohn@firma.test', [{ kind: 'probation', due: '2027-02-28' }], 'payroll');
   expect(await list(lohn.body.user.id)).toEqual([]);
 });
@@ -143,11 +189,14 @@ it('goes 90 days after it was done, or after somebody has left', async () => {
   await put('old done', '200', '91 days');
   await put('new done', '200', '80 days');
   await put('open', '200', null);
+  const held = await b.addUser('employee', 'Hanna Hold');
+  await b.db.query(`update zt_users set retention_hold = 'Verfahren' where id = $1`, [held]);
+  await put('held', '200', '91 days', held);
   const gone = await b.addUser('employee', 'Gerd Gegangen');
   await b.db.query(`update zt_users set active = false where id = $1`, [gone]);
   await put('left', '200', null, gone);
   await put('left lately', '20', null, gone);
   await runHousekeeping(b.db);
-  expect((await b.db.query<{ label: string }>(`select label from zt_contract_dates order by label`)).rows.map((r) => r.label)).toEqual(['left lately', 'new done', 'open']);
+  expect((await b.db.query<{ label: string }>(`select label from zt_contract_dates order by label`)).rows.map((r) => r.label)).toEqual(['held', 'left lately', 'new done', 'open']);
   vi.useFakeTimers({ toFake: ['Date'], now: new Date(`${TODAY}T05:00:00Z`) });
 });

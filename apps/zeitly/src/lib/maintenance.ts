@@ -70,8 +70,8 @@ export async function runHousekeeping(db: Db): Promise<HousekeepingResult> {
   await db.query(`delete from zt_shift_handovers where created_at < now() - ($1 || ' days')::interval and offered->>'date' < current_date::text`, [String(RETENTION.shiftOffersDays)]);
   await db.query(`delete from zt_shift_swaps where created_at < now() - ($1 || ' days')::interval and greatest(give->>'date', take->>'date') < current_date::text`, [String(RETENTION.shiftOffersDays)]);
   await db.query(
-    `delete from zt_contract_dates d using zt_users u where u.id = d.user_id and (d.done_at < now() - ($1 || ' days')::interval
-       or (d.due < current_date - $1::int and (not u.active or coalesce(u.employment->>'endDate', '9999') <= d.due::text)))`,
+    `delete from zt_contract_dates d using zt_users u where u.id = d.user_id and u.retention_hold is null and (d.done_at < now() - ($1 || ' days')::interval
+       or (d.due < current_date - $1::int and (not u.active or coalesce(u.employment->>'endDate', '9999') < current_date::text)))`,
     [RETENTION.contractDatesDays],
   );
   await db.query(`delete from zt_deputies where date_to < current_date - $1::int`, [RETENTION.deputiesDays]);

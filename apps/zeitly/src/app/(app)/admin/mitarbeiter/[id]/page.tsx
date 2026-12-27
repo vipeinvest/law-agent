@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { listContractDates } from '@/lib/contract-dates';
+import { keepsDatesOf, listContractDates } from '@/lib/contract-dates';
 import { ContractDates } from './ContractDates';
 import { balanceToDate } from '@/domain/workday';
 import { notFound } from 'next/navigation';
@@ -173,7 +173,7 @@ export default async function EmployeeDetail({ params, searchParams }: { params:
               <EndAccess id={user.id} name={user.name} />
             </Card>
           )}
-          {user.role !== 'payroll' && <ContractDates userId={user.id} name={user.name} startDate={emp.startDate} endDate={emp.endDate} today={today} dates={await listContractDates(db, s.org.id, [user.id])} />}
+          {user.role !== 'payroll' && keepsDatesOf(s.user, user.id) && <ContractDates userId={user.id} name={user.name} startDate={emp.startDate} endDate={emp.endDate} today={today} dates={await listContractDates(db, s.org.id, [user.id])} />}
           <Card title="Datenauskunft">
             <p className="text-sm text-muted mb-3">
               Alles, was über {user.name} gespeichert ist, als ZIP-Datei (Art. 15 DSGVO). Für Personen ohne eigenen Zugang oder nach dem Austritt; wer sich anmelden kann, lädt sie selbst unter „Profil“ herunter.

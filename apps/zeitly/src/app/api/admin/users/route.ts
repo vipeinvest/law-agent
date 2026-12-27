@@ -116,7 +116,7 @@ export const POST = handler(async (req) => {
       `insert into zt_users (org_id, email, name, role, personnel_no, manager_id, employment, department_id, lang, phone) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) returning *`,
       [s.org.id, email, b.name.trim(), b.role, b.personnelNo?.trim() || null, b.managerId ?? null, JSON.stringify(b.employment), b.departmentId ?? null, b.lang ?? null, phoneOf(b.phone)],
     );
-    if (b.dates && b.role !== 'payroll') await addDates(c, s.org, added.rows[0].id, b.dates);
+    if (b.dates && b.role !== 'payroll') await addDates(c, s.org, { id: s.user.id, email: s.user.email, ip: clientIp() }, added.rows[0], b.dates);
     return added;
   }));
   await audit(db, { id: s.user.id, email: s.user.email, ip: clientIp() }, s.org.id, 'user.create', 'user', rows[0].id, null, forLog({ ...rows[0], employment: b.employment }));
@@ -194,7 +194,7 @@ export const PATCH = handler(async (req) => {
     if ((b.active ?? before.active) && (back || no !== before.personnel_no)) await assertNumberFree(c, s.org.id, no, b.id);
     const saved = await c.query<UserRow>(`update zt_users set ${sets.join(', ')} where org_id = $1 and id = $2 returning *`, params);
     await keepYouthRecord(c, s.org, before, saved.rows[0]);
-    await moveProbation(c, b.id, before.employment?.startDate, saved.rows[0].employment?.startDate);
+    if (before.employment?.startDate !== saved.rows[0].employment?.startDate) await moveProbation(c, s.org, { id: s.user.id, email: s.user.email, ip: clientIp() }, b.id, saved.rows[0].employment?.startDate);
     return saved;
   }));
   if (before.email && !rows[0].email) await endLogins(db, b.id);

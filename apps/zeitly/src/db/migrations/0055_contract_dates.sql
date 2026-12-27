@@ -8,8 +8,10 @@ create table if not exists zt_contract_dates (
   -- the last day of it, and from when on it is pointed out
   due date not null,
   remind_on date not null check (remind_on <= due),
-  -- the day that a mail was sent about
-  told_for date,
+  -- a trial period counted from the first day of work moves with it
+  reckoned text check (reckoned in ('14d','1m','3m')),
+  -- who has had a mail about it
+  told_to uuid[] not null default '{}',
   done_at timestamptz,
   created_at timestamptz not null default now()
 );

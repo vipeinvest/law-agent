@@ -4390,7 +4390,7 @@ test('the end of a trial period and of a fixed term is entered with somebody new
   await page.getByLabel('Eintritt', { exact: true }).fill(day(-1));
   await expect(page.getByLabel('Probezeit', { exact: true })).toHaveValue('1m');
   await expect(page.getByText('Fairhours erinnert dich am')).toBeVisible();
-  await page.getByLabel('Probezeit', { exact: true }).selectOption('14d');
+  await page.getByLabel('Eintritt', { exact: true }).fill(day(-20));
   await expect(page.getByText('Steht dann gleich auf der Startseite.')).toBeVisible();
   await page.getByLabel('Befristet bis (optional)').fill(day(170));
   if (process.env.SHOT) await page.getByLabel('Befristet bis (optional)').locator('xpath=ancestor::section').screenshot({ path: `${process.env.SHOT}/termine-neu.png` });
