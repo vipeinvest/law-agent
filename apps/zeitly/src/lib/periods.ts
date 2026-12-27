@@ -241,6 +241,7 @@ export interface ReopenPreview {
 
 const PAID: Array<[keyof ReturnType<typeof payable>, string]> = [
   ['mehrarbeit', 'Mehrarbeit, ausbezahlt'],
+  ['difference', 'Mehrarbeit laut KV, ausbezahlt'],
   ['ot50', 'Überstunden 50 %, ausbezahlt'],
   ['ot100', 'Überstunden 100 %, ausbezahlt'],
   ['bonus50', 'Nur Zuschlag 50 %, ausbezahlt'],

@@ -2771,6 +2771,31 @@ test('an account created by mistake can be removed as long as it has no records'
   await owner.close();
 });
 
+test('settings: hours from 38,5 to 40 are extra hours or overtime, with one tick', async ({ browser }) => {
+  const owner = await ownerContext(browser, { width: 360, height: 740 });
+  const page = await owner.newPage();
+  await page.goto('/admin/einstellungen');
+  await page.waitForLoadState('networkidle');
+  const box = page.getByTestId('difference-hours');
+  await expect(box).toHaveCount(0);
+  // nothing is saved here: the other tests work with 40 hours
+  await page.getByLabel('Normalarbeitszeit / Woche (h)').fill('38,5');
+  const tick = box.getByRole('checkbox');
+  await expect(tick).toBeChecked();
+  await expect(box).toContainText('auch für die ersten 1,5 Stunden je Woche');
+  await box.getByLabel('Zuschlag für diese Stunden laut Kollektivvertrag').selectOption('high');
+  await expect(box).toContainText('erst über der vollen Wochenarbeitszeit');
+  if (process.env.SHOT) await box.screenshot({ path: `${process.env.SHOT}/bis40.png` });
+  await tick.uncheck();
+  await expect(page.getByLabel('Überstunden ab (h/Woche)')).toHaveValue('38,5');
+  await expect(box.getByRole('combobox')).toHaveCount(0);
+  await tick.check();
+  await expect(page.getByLabel('Überstunden ab (h/Woche)')).toHaveValue('40');
+  await expect(page.getByLabel('Vollzeitgrenze für Mehrarbeit (h/Woche)')).toHaveValue('40');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  await owner.close();
+});
+
 test('settings: one button saves every block that was changed', async ({ browser }) => {
   const owner = await ownerContext(browser, { width: 390, height: 844 });
   const page = await owner.newPage();

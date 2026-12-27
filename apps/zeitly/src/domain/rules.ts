@@ -619,6 +619,17 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary & { extraWee
     return w.days.reduce((day, d) => (d.workedMinutes > 0 && d.date > day ? d.date : day), emp.endDate);
   };
   const mehrarbeitByWeek = new Map<string, number>();
+  const contractByWeek = new Map<string, number>();
+  /**
+   * Extra hours that fall under the collective agreement and not under the 25 % of § 19d: those between its week and the
+   * later begin of overtime. With no or a smaller surcharge for them, part-time work has as many in a week, the first
+   * ones beyond the contract (§ 19d Abs 3c AZG).
+   */
+  const differenceIn = (w: { isoWeek: string }) => {
+    const [extra, contract] = [mehrarbeitByWeek.get(w.isoWeek) ?? 0, contractByWeek.get(w.isoWeek) ?? 0];
+    const most = rules.differenceSurcharge ? Math.max(0, Math.min(rules.fullTimeWeeklyMinutes, rules.overtimeThresholdWeeklyMinutes) - rules.normalWeeklyMinutes) : 0;
+    return Math.min(extra, most, rules.differenceSurcharge === 'low' ? Infinity : Math.max(0, contract + extra - rules.normalWeeklyMinutes));
+  };
   const extraByWeek = new Map<string, ExtraWeek>();
   /**
    * With a roster: what it had planned beyond the contract (without the overtime worked, which is settled on its own), of
@@ -697,11 +708,14 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary & { extraWee
     if ((inUse.length ? inUse : w.days).some((d) => contractOn(emp, d.date).weeklyMinutes < rules.fullTimeWeeklyMinutes)) {
       const ma = Math.max(0, Math.min(nonOT, rules.fullTimeWeeklyMinutes) - weeklyContract);
       if (!flexible) mehrarbeitByWeek.set(w.isoWeek, ma);
+      contractByWeek.set(w.isoWeek, weeklyContract);
+      const difference = differenceIn(w);
       // flexitime has its own period, an all-in salary covers extra hours
       if (input.extraWeeks && !emp.azgExempt && !w.days.some((d) => isEmployed(emp, d.date) && (contractOn(emp, d.date).gleitzeit || contractOn(emp, d.date).allIn)))
         extraByWeek.set(w.isoWeek, {
-          extra: ma,
-          overtime: totalOT,
+          // the quarter of § 19d is about the other extra hours only
+          extra: ma - difference,
+          overtime: totalOT + difference,
           days: w.days.map((d) => {
             const c = contractByDay.get(d.date)!;
             return { date: d.date, balance: d.workedMinutes + c.off - c.timeOff - c.target - (d.holidayPaidMinutes ?? 0), timeOff: c.timeOff };
@@ -808,7 +822,9 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary & { extraWee
     if (!r) continue;
     const fewer = Math.min(spread.extra, plannedExtra(w));
     spread.extra -= fewer;
+    const before = differenceIn(w);
     if (fewer) mehrarbeitByWeek.set(w.isoWeek, mehrarbeitByWeek.get(w.isoWeek)! - fewer);
+    const fewerDifference = before - differenceIn(w);
     r.held -= fewer;
     const [less, longer] = [Math.min(spread.level, r.level), Math.min(spread.short, r.short)];
     spread.level -= less;
@@ -818,7 +834,8 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary & { extraWee
     r.short -= longer;
     const x = extraByWeek.get(w.isoWeek);
     if (!x) continue;
-    x.extra -= fewer;
+    x.extra -= fewer - fewerDifference;
+    x.overtime -= fewerDifference;
     // the quarter looks at the hours of the contract, the target follows the roster
     const planned = [...x.days].reverse().filter((d) => input.plannedMinutes?.[d.date]);
     const day = planned.find((d) => d.date < today) ?? planned[0] ?? x.days[x.days.length - 1];
@@ -839,6 +856,7 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary & { extraWee
   const rosterOverToDate = total('toDate') + plannedDaily(today) + plannedWeeks(today);
   const weeklyOT = closingWeeks.reduce((s, w) => s + w.overtimeMinutes, 0);
   const mehrarbeit = closingWeeks.reduce((s, w) => s + (mehrarbeitByWeek.get(w.isoWeek) ?? 0), 0);
+  const differenceHours = closingWeeks.reduce((s, w) => s + differenceIn(w), 0);
   const overtimeMinutes = dailyOT + weeklyOT;
   const nightMinutes = sum((d) => d.nightMinutes);
   const sundayMinutes = sum((d) => specialMinutes.get(d.date)?.sunday ?? 0);
@@ -941,6 +959,7 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary & { extraWee
     balanceEndMinutes,
     overtimeMinutes,
     mehrarbeitMinutes: mehrarbeit,
+    ...(differenceHours && { differenceMinutes: differenceHours }),
     overtime100Minutes: overtime100,
     overtime50Minutes: overtime50,
     nightMinutes,

@@ -53,7 +53,7 @@ export function OvertimeForm({ rules, thisMonth }: { rules: OvertimeRules | null
                   <option value="time">Als Zeit gutschreiben</option>
                 </select>
               </Field>
-              <Field label="Mehrarbeit bei Teilzeit" htmlFor="ot-extra">
+              <Field label="Mehrarbeit (Teilzeit, oder bis 40 Stunden)" htmlFor="ot-extra">
                 <select id="ot-extra" className="input" value={v.extra} onChange={(e) => setV({ ...v, extra: e.target.value as 'pay' })}>
                   <option value="time">Als Zeit gutschreiben (1:1)</option>
                   <option value="pay">Auszahlen</option>

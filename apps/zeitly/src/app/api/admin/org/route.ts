@@ -28,6 +28,7 @@ const rulesSchema = z
     overtimeThresholdDailyMinutes: z.number().int().min(60).max(720),
     overtimeThresholdWeeklyMinutes: z.number().int().min(60).max(3600),
     fullTimeWeeklyMinutes: z.number().int().min(60).max(3600),
+    differenceSurcharge: z.enum(['low', 'high']),
     roundingMinutes: z.union([z.literal(0), z.literal(1), z.literal(5), z.literal(10), z.literal(15)]),
     fixedBreakAgreement: z.boolean(),
     autoBreakDeduction: z.boolean(),

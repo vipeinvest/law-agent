@@ -17,7 +17,7 @@ import { WEEKDAYS_SHORT } from '@/lib/format';
 const HOUR_FIELDS = {
   normalDailyMinutes: { id: 'r-nd', label: 'Normalarbeitszeit / Tag (h)', hint: 'AZG § 3: 8 h', min: 60, max: 720 },
   normalWeeklyMinutes: { id: 'r-nw', label: 'Normalarbeitszeit / Woche (h)', hint: 'AZG § 3: 40 h, KV oft 38,5 h', min: 60, max: 3600 },
-  fullTimeWeeklyMinutes: { id: 'r-ft', label: 'Vollzeitgrenze für Mehrarbeit (h/Woche)', hint: 'AZG § 19d: Teilzeit über Vertrag bis hierher = Mehrarbeit', min: 60, max: 3600 },
+  fullTimeWeeklyMinutes: { id: 'r-ft', label: 'Vollzeitgrenze für Mehrarbeit (h/Woche)', hint: 'Stunden über dem Vertrag bis hierher sind Mehrarbeit (AZG § 19d)', min: 60, max: 3600 },
   overtimeThresholdDailyMinutes: { id: 'r-otd', label: 'Überstunden ab (h/Tag)', hint: 'Standard = Normalarbeitszeit; bei Gleitzeit automatisch 10 h', min: 60, max: 720 },
   overtimeThresholdWeeklyMinutes: { id: 'r-otw', label: 'Überstunden ab (h/Woche)', hint: undefined, min: 60, max: 3600 },
   maxDailyMinutes: { id: 'r-md', label: 'Höchstgrenze / Tag (h)', hint: 'AZG § 9: 12 h', min: 480, max: 720 },
@@ -84,6 +84,35 @@ export function SettingsForm({ org, rules, theme, codes, defaultCodes, loginUrl 
       <Field label={f.label} htmlFor={f.id} hint={f.hint}>
         <HoursInput id={f.id} value={hours[k]} onChange={(text) => setHours({ ...hours, [k]: text })} />
       </Field>
+    );
+  }
+
+  /** Many collective agreements have a shorter week than the law: what lies between is no overtime yet. */
+  function differenceHours() {
+    const [normal, full, from] = [parseHours(hours.normalWeeklyMinutes), parseHours(hours.fullTimeWeeklyMinutes), parseHours(hours.overtimeThresholdWeeklyMinutes)];
+    if (normal === null || normal < 2100 || normal >= 2400) return null;
+    const text = formatHoursInput(normal);
+    const on = full === 2400 && from === 2400;
+    return (
+      <div className="sm:col-span-2 lg:col-span-3 rounded-lg bg-brand/5 p-3 text-sm" data-testid="difference-hours">
+        <label className="flex items-start gap-2">
+          <input type="checkbox" className="mt-1" checked={on} onChange={(e) => setHours({ ...hours, fullTimeWeeklyMinutes: e.target.checked ? '40' : text, overtimeThresholdWeeklyMinutes: e.target.checked ? '40' : text })} />
+          <span>
+            Von {text} bis 40 Stunden ist es Mehrarbeit, noch keine Überstunde
+            <span className="block text-muted">So steht es zum Beispiel im Kollektivvertrag für den Handel. Diese Stunden bekommen eine eigene Lohnart. Ohne Häkchen gelten sie als Überstunden mit 50 %.</span>
+          </span>
+        </label>
+        {on && (
+          <div className="mt-3 pl-6">
+            <Field label="Zuschlag für diese Stunden laut Kollektivvertrag" htmlFor="r-diff" hint={r.differenceSurcharge === 'high' ? 'Bei Teilzeit zählen sie erst über der vollen Wochenarbeitszeit.' : `Bei Teilzeit gilt das dann auch für die ersten ${formatHoursInput(2400 - normal)} Stunden je Woche über dem Vertrag (AZG § 19d Abs 3c).`}>
+              <select id="r-diff" className="input" value={r.differenceSurcharge ?? 'low'} onChange={(e) => setR({ ...r, differenceSurcharge: e.target.value as 'low' })}>
+                <option value="low">keiner oder weniger als 25 %</option>
+                <option value="high">25 % oder mehr</option>
+              </select>
+            </Field>
+          </div>
+        )}
+      </div>
     );
   }
 
@@ -231,6 +260,7 @@ export function SettingsForm({ org, rules, theme, codes, defaultCodes, loginUrl 
           {hourField('fullTimeWeeklyMinutes')}
           {hourField('overtimeThresholdDailyMinutes')}
           {hourField('overtimeThresholdWeeklyMinutes')}
+          {differenceHours()}
           <Field label="Rundung (Minuten)" htmlFor="r-round" hint="0 = minutengenau">
             <select id="r-round" className="input" value={r.roundingMinutes} onChange={(e) => setR({ ...r, roundingMinutes: Number(e.target.value) as OrgRules['roundingMinutes'] })}>
               {[0, 1, 5, 10, 15].map((x) => (

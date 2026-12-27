@@ -59,6 +59,8 @@ export interface OrgRules {
   overtimeThresholdWeeklyMinutes: number;
   /** Vollzeit-Wochenstunden des Betriebs (Grenze Mehrarbeit → Überstunden bei Teilzeit, AZG § 19d). */
   fullTimeWeeklyMinutes: number;
+  /** Where the collective agreement has a shorter week than the law: its surcharge for the hours up to 40 is smaller than the 25 % of § 19d (or none), or not. Missing in months approved before there was a wage type for them. */
+  differenceSurcharge?: 'low' | 'high';
   /** Rundung von Buchungen (0 = keine). */
   roundingMinutes: 0 | 1 | 5 | 10 | 15;
   /** Pausen sind durch Betriebsvereinbarung/schriftliche Vereinbarung fix geregelt (AZG § 26 Abs 5) → keine Pausenaufzeichnung nötig. */
@@ -116,6 +118,7 @@ export const DEFAULT_RULES: OrgRules = {
   overtimeThresholdDailyMinutes: 480,
   overtimeThresholdWeeklyMinutes: 2400,
   fullTimeWeeklyMinutes: 2400,
+  differenceSurcharge: 'low',
   roundingMinutes: 0,
   fixedBreakAgreement: false,
   autoBreakDeduction: false,
@@ -347,6 +350,8 @@ export interface PeriodSummary {
   overtimeMinutes: number;
   /** Mehrarbeit bei Teilzeit bis Vollzeitgrenze (AZG § 19d). */
   mehrarbeitMinutes: number;
+  /** Part of it for which the collective agreement has a rule of its own: the difference between its week and the 40 hours of the law, see `differenceSurcharge`. */
+  differenceMinutes?: number;
   /** Überstunden mit 100 %-Indikation (Nacht/Sonn-/Feiertag) – endgültige Zuschläge laut KV. */
   overtime100Minutes: number;
   overtime50Minutes: number;

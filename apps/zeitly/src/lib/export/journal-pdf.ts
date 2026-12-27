@@ -184,7 +184,8 @@ function renderEmployee(doc: PDFDocument, font: PDFFont, bold: PDFFont, input: E
     ['Zeitausgleich verbraucht', formatMinutes(summary.timeCompMinutes)],
     ['Überstunden gesamt', formatMinutes(summary.overtimeMinutes)],
     ['  davon mit 100 %-Indikation (Nacht/So/Feiertag)', formatMinutes(summary.overtime100Minutes)],
-    ['Mehrarbeit (Teilzeit, § 19d AZG)', formatMinutes(summary.mehrarbeitMinutes)],
+    ['Mehrarbeit (Teilzeit, § 19d AZG)', formatMinutes(summary.mehrarbeitMinutes - (summary.differenceMinutes ?? 0))],
+    ...(summary.differenceMinutes ? [['Mehrarbeit laut KV (Differenz auf 40 h)', formatMinutes(summary.differenceMinutes)] as [string, string]] : []),
     ['Nacht- / Sonntags- / Feiertagsstunden', `${formatMinutes(summary.nightMinutes)} / ${formatMinutes(summary.sundayMinutes)} / ${formatMinutes(summary.holidayMinutes)}`],
     ['Saldo Vormonat → Monatsende', `${formatMinutes(summary.balanceStartMinutes, { sign: true })} → ${formatMinutes(summary.balanceEndMinutes, { sign: true })}`],
   ];

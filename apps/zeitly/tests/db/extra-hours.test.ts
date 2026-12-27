@@ -5,6 +5,9 @@ import { nextHeadersMock, createBench, type Bench } from '../helpers/app';
 vi.mock('next/headers', () => nextHeadersMock());
 
 import { payrollFiles } from '@/lib/export/payroll-files';
+import { PATCH } from '@/app/api/admin/org/route';
+import { evaluateOrgMonth } from '@/lib/export/common';
+import { wageRows } from '@/lib/export/wages';
 import { extraHours } from '@/lib/extra-hours';
 import { evaluateUserMonth } from '@/lib/period';
 
@@ -101,4 +104,30 @@ describe('at the edges', () => {
     const gone = await person('Ausgetreten', { ...july, endDate: '2026-07-31' }, { '2026-07-07': 6 }, '2026-07-31');
     expect(await of(gone)).toBeUndefined();
   });
+});
+
+it('hours up to 40 have a wage type of their own where the collective agreement has 38,5, and are no part-time work', async () => {
+  const org = await createBench();
+  const lena = await org.addUser('admin', 'Lena Leitung', { recordsTime: false });
+  const [paul, vera] = [await org.addUser('employee', 'Paul Teilzeit', HALF), await org.addUser('employee', 'Vera Vollzeit', { weeklyMinutes: 2310, startDate: '2026-09-01' })];
+  for (const d of ['07', '08', '09', '10', '11']) {
+    await org.entry(vera, `2026-09-${d}`, '08:00', '16:00');
+    await org.entry(paul, `2026-09-${d}`, '08:00', '13:00');
+  }
+  await org.as(lena);
+  const save = async (rules: object) => expect((await org.call(PATCH, { method: 'PATCH', body: { rules } })).status).toBe(200);
+  const rows = async () => {
+    const [company, data] = [await org.org(), await evaluateOrgMonth(org.db, await org.session(lena), 2026, 9)];
+    return Object.fromEntries([paul, vera].map((id) => [id === paul ? 'paul' : 'vera', Object.fromEntries(wageRows(company, { ...data, employees: data.employees.filter((e) => e.user.id === id) }).filter((r) => ['1050', '1060', '1100'].includes(r.code)).map((r) => [r.code, r.qty]))]));
+  };
+  const quarter = async () => (await extraHours(org.db, await org.session(lena), 2026, 3)).map((p) => [p.name, p.extra]);
+  await save({ normalWeeklyMinutes: 2310, fullTimeWeeklyMinutes: 2310, overtimeThresholdWeeklyMinutes: 2310 });
+  expect(await rows()).toEqual({ paul: { 1050: 5 }, vera: { 1100: 1.5 } });
+  await save({ fullTimeWeeklyMinutes: 2400, overtimeThresholdWeeklyMinutes: 2400 });
+  expect(await rows()).toEqual({ paul: { 1050: 3.5, 1060: 1.5 }, vera: { 1060: 1.5 } });
+  expect(await quarter()).toEqual([['Paul Teilzeit', 210]]);
+  await save({ differenceSurcharge: 'high' });
+  expect(await rows()).toEqual({ paul: { 1050: 5 }, vera: { 1060: 1.5 } });
+  expect(await quarter()).toEqual([['Paul Teilzeit', 300]]);
+  await org.close();
 });

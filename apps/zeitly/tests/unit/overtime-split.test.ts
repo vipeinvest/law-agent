@@ -68,3 +68,33 @@ describe('the last week of somebody who leaves', () => {
     expect([month(days, 10).overtimeMinutes, month(days, 11).overtimeMinutes]).toEqual([0, 360]);
   });
 });
+
+describe('hours between the week of the collective agreement and 40', () => {
+  const retail = { normalWeeklyMinutes: 2310 };
+  const extra = (r: ReturnType<typeof month>) => [r.mehrarbeitMinutes, r.differenceMinutes ?? 0, r.overtimeMinutes];
+  const full = { weeklyMinutes: 2310 };
+  const half = { weeklyMinutes: 1200, workDays: [1, 2, 3, 4, 5] };
+  it('are told apart from overtime when it begins at 40', () => {
+    const forty = week([2, 3, 4, 5, 6]);
+    expect(extra(month(forty, 11, full, retail))).toEqual([90, 90, 0]);
+    expect(extra(month([...forty, shift('2026-11-07', '08:00-10:00')], 11, full, retail))).toEqual([90, 90, 120]);
+    // overtime from 38,5 hours on: there is nothing between
+    expect(extra(month(forty, 11, full, { ...retail, overtimeThresholdWeeklyMinutes: 2310 }))).toEqual([0, 0, 90]);
+    expect(extra(month(forty, 11))).toEqual([0, 0, 0]);
+  });
+  it('part-time work has as many in a week when their surcharge is small, first of all (§ 19d Abs 3c)', () => {
+    const longer = week([2, 3, 4], '08:00-16:30'); // 24 hours
+    expect(extra(month(longer, 11, half, retail))).toEqual([240, 90, 0]);
+    expect(extra(month(week([2, 3], '08:00-16:30').concat(shift('2026-11-04', '08:00-13:00')), 11, half, retail))).toEqual([60, 60, 0]);
+    expect(extra(month(week([2, 3, 4, 5, 6]), 11, half, retail))).toEqual([1200, 90, 0]);
+  });
+  it('with a higher surcharge they begin only beyond the full week', () => {
+    const metal = { ...retail, differenceSurcharge: 'high' as const };
+    expect(extra(month(week([2, 3, 4]), 11, half, metal))).toEqual([240, 0, 0]);
+    expect(extra(month(week([2, 3, 4, 5, 6]), 11, half, metal))).toEqual([1200, 90, 0]);
+    expect(extra(month(week([2, 3, 4, 5, 6]), 11, full, metal))).toEqual([90, 90, 0]);
+  });
+  it('a month approved before the setting stays as it was', () => {
+    expect(extra(month(week([2, 3, 4]), 11, half, { ...retail, differenceSurcharge: undefined }))).toEqual([240, 0, 0]);
+  });
+});

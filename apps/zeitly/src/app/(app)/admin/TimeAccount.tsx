@@ -44,7 +44,7 @@ function OvertimeDecisionNow({ userId, year, month, name, settlement: x, hours, 
   const parts = [
     { key: 'pay50', label: 'Überstunden 50 %', most: hours.ot50, now: x.paid50 },
     { key: 'pay100', label: 'Überstunden 100 %', most: hours.ot100, now: x.paid100 },
-    { key: 'payExtra', label: 'Mehrarbeit (Teilzeit)', most: hours.extra, now: x.paidExtra },
+    { key: 'payExtra', label: 'Mehrarbeit', most: hours.extra, now: x.paidExtra },
   ].filter((p) => p.most > 0);
   const [split, setSplit] = useState<Record<string, string>>(Object.fromEntries(parts.map((p) => [p.key, formatHoursInput(p.now)])));
 
