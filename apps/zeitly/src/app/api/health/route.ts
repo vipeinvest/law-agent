@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getDb } from '@/db/client';
 import { clientIp } from '@/lib/auth';
+import { backupWarning } from '@/lib/backup-check';
 import { proxyWarning } from '@/lib/client-ip';
 import { env, assertProdConfig, signupWarning } from '@/lib/env';
 
@@ -10,17 +11,19 @@ export async function GET() {
   const started = Date.now();
   let db: 'ok' | 'error' = 'ok';
   let dbMs = 0;
+  let backup: string | null = null;
   try {
     const d = await getDb();
     await d.query('select 1');
     dbMs = Date.now() - started;
+    backup = await backupWarning(d).catch(() => null);
   } catch (e) {
     db = 'error';
     console.error('[health] db', e);
   }
   const problems = assertProdConfig();
   clientIp(); // checks the address this request came from
-  const warnings = [proxyWarning(), signupWarning()].filter(Boolean); // to be looked at, but no reason to take the container out of service
+  const warnings = [proxyWarning(), signupWarning(), backup].filter(Boolean); // to be looked at, but no reason to take the container out of service
   const ok = db === 'ok' && problems.length === 0;
   return NextResponse.json(
     { ok, service: 'zeitly', version: env.version, sha: env.buildSha || undefined, db, dbMs, mail: env.resendApiKey ? 'resend' : 'console', demo: env.demo, problems, warnings, time: new Date().toISOString() },

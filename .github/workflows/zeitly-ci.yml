@@ -36,6 +36,8 @@ jobs:
       # the database tests once more on the database of the server: other clock, other types, real parallel requests
       - run: pnpm test:pg
         env: { ZEITLY_TEST_PG_SERVER: 'postgres://postgres@127.0.0.1:5432/postgres' }
+      # backup and restore in the container of the server
+      - run: bash ops/test-backup.sh
       - run: pnpm build
         env: { ZEITLY_DB: pglite, ZEITLY_DEMO: '1', SESSION_SECRET: ci-secret-ci-secret-ci-secret-1234 }
       - name: Install Playwright Chromium

@@ -10,7 +10,7 @@ Stand: November 2026 · Betreiber: MALELU AI · Produkt-Slug `zeitly` · Domain 
 | App | 2 × Docker-Container `zeitly-web` hinter Traefik (Let's Encrypt), Health-Check `/api/health`, automatischer Neustart | Rolling-Restart ohne Ausfall, Container-Limits 512 MB |
 | Daten | Supabase Postgres (Projekt `zoantrfzmzhvrasuhvrd`, eu-west-1 Irland), Tabellen `zt_*`, RLS ohne Policies (nur Service-Zugang) | Supabase-Infrastruktur + eigenes tägliches verschlüsseltes Backup (30 Tage) im Volume `zeitly-backups`, optional Off-site via rclone |
 | Mail | Resend (Absender `notify@malelu.io`) | Fehler werden in `zt_mail_log` protokolliert |
-| Jobs | Sidecar `zeitly-cron` (Backup 02:15, Housekeeping 03:45) | läuft unabhängig von den Web-Containern |
+| Jobs | Sidecar `cron` (Backup 02:15, Housekeeping 03:45, Erinnerungen 06:50; Start und Zeiten: `ops/cron.sh`) | läuft unabhängig von den Web-Containern |
 
 Alle Grenzwerte und Rechtsgrundlagen des Regelwerks: `src/domain/rules.ts`. Datenmodell: `src/db/migrations/0001_init.sql`.
 
@@ -69,6 +69,7 @@ ssh root@<traefik-vps> 'cd /opt/zeitly && ./ops/deploy.sh'
 
 **Checkliste nach dem Deploy:**
 
+- [ ] Einmal sichern und das Ergebnis lesen: `docker compose exec cron sh /ops/backup.sh` endet mit `backup ok …`.
 - [ ] `/api/health` von außen: `ok: true` und `warnings: []`. Steht dort etwas über die Cloudflare-Adresse, fehlen `trustedIPs` in Traefik oder `TRUSTED_PROXY_COUNT=2` in `.env` (Abschnitt 6). Bei bestehenden Installationen beides einmalig nachtragen, danach `docker compose up -d web`.
 - [ ] Einmal anmelden: Admin → Protokoll zeigt in der Spalte IP die eigene öffentliche Adresse.
 
@@ -76,15 +77,20 @@ ssh root@<traefik-vps> 'cd /opt/zeitly && ./ops/deploy.sh'
 
 - `GET /api/health` → `{ ok, db, dbMs, mail, problems[], warnings[] }`; `ok=false` bei fehlender Konfiguration oder DB-Fehler (HTTP 503). `warnings` (z. B. falsche Proxy-Einstellung) ändern den Status nicht, sollten aber geprüft werden. In Uptime-Monitor (z. B. Cloudflare Health Check / Betterstack) eintragen, Intervall 1 min.
 - `docker compose ps`, `docker compose logs -f web`
-- Backup-Log: `docker compose exec cron cat /backups/backup.log`
+- Backup-Log: `docker compose exec cron cat /backups/backup.log`. Gelingt zwei Tage lang keine Sicherung, steht das in `warnings`, und `OPERATOR_EMAIL` bekommt eine Mail (höchstens eine je Woche).
 - Mail-Fehler: `select * from zt_mail_log where status='failed' order by created_at desc`
 
 ## 5. Backup & Restore
 
-- Täglich 02:15 Uhr: `ops/backup.sh` → `pg_dump` der `zt_*`-Tabellen, gzip, AES-256 (gpg symmetric), 30 Tage Aufbewahrung, Integritätstest nach jedem Lauf.
-- Off-site: `BACKUP_RCLONE_REMOTE` setzen (z. B. Hetzner Storage Box oder Cloudflare R2) – dann wird jede Sicherung zusätzlich kopiert.
-- **Wiederherstellungstest vierteljährlich** (Löschkonzept): `ops/restore.sh <datei> <leere Test-DB-URL>` ausführen und in `docs/STATUS.md` protokollieren.
-- Disaster Recovery: neues Supabase-Projekt oder beliebiges Postgres 15+, Migration läuft beim App-Start, danach `restore.sh` einspielen, `DATABASE_URL` tauschen, `deploy.sh`.
+- Täglich 02:15 Uhr: `ops/backup.sh` → `pg_dump` der `zt_*`-Tabellen samt den Funktionen ihrer Trigger, gzip, AES-256 (gpg symmetric), 30 Tage Aufbewahrung. Jede Datei wird nach dem Schreiben entschlüsselt und ganz gelesen; erst dann bekommt sie ihren Namen. Schlägt etwas fehl, endet der Lauf mit `backup FAILED`, und ältere Sicherungen bleiben stehen.
+- **Sofort sichern** (auch vor jedem Update): `docker compose exec cron sh /ops/backup.sh`.
+- **Dateien aus der Zeit vor `0051_jobs` prüfen:** Das frühere Skript rief `pg_dump` mit einer ungültigen Option auf und schrieb Dateien ohne Inhalt (rund 100 Byte). Sie sind keine Sicherung. Vor dem Update auf diesen Stand deshalb im Supabase-Dashboard oder mit `pg_dump` von Hand sichern, sobald Daten in der Datenbank stehen.
+- Verbindung: `pg_dump` braucht eine durchgehende Sitzung. Beim gemeinsamen Pooler von Supabase nimmt das Skript von selbst Port 5432 statt 6543. Eine andere Adresse geht mit `BACKUP_DATABASE_URL`. `pg_dump` darf nicht älter sein als die Datenbank: das Image in `docker-compose.yml` (`postgres:17-alpine`) bei einem neuen Postgres mitziehen.
+- Off-site: `BACKUP_RCLONE_REMOTE` setzen (z. B. `drive:Fairhours-Backups` für Google Drive, Hetzner Storage Box oder Cloudflare R2), das Ziel selbst in `.env` als `RCLONE_CONFIG_<NAME>_…` beschreiben (https://rclone.org/docs/#environment-variables), dann `docker compose up -d --force-recreate cron`. Jede Sicherung wird zusätzlich dorthin kopiert, verschlüsselt wie sie ist. Eine Kopie, die nicht gelingt, gilt als gescheiterter Lauf. Alte Dateien am Ziel löscht das Skript nicht: dort eine Aufbewahrung von 30 Tagen einstellen (Löschkonzept).
+- **Wiederherstellen:** `docker compose exec cron sh /ops/restore.sh /backups/<datei> '<ziel-url>'`. Ziel ist eine leere Datenbank oder eine, in der die App schon gestartet ist, aber noch keine Firma steht. Es wird alles eingespielt oder nichts. Stehen dort Firmen, bricht das Skript ab; `docker compose exec -e RESTORE_REPLACE=1 cron …` ersetzt sie.
+- **Wiederherstellungstest vierteljährlich** (Löschkonzept): in eine leere Test-Datenbank einspielen und in `docs/STATUS.md` protokollieren. Den Weg selbst prüft die CI bei jeder Änderung mit `ops/test-backup.sh` (Container wie am Server, Postgres 17, Vergleich aller Zeilen, Trigger und Rechte).
+- Disaster Recovery: neues Supabase-Projekt oder Postgres 17, `restore.sh`, `DATABASE_URL` tauschen, `deploy.sh`. Fehlende Migrationen spielt die App beim Start ein.
+- **Zurück auf die vorige Version:** Die Fassung mit den Migrationen 0001 und 0002 läuft auch auf der aktualisierten Datenbank (geprüft: stempeln, ändern, Abwesenheit, Monat abschließen, Housekeeping). Zurück geht es also mit dem alten Stand im Git und `docker compose up -d --build`, ohne etwas einzuspielen. Was es erst in der neuen Fassung gibt, ist so lange nicht zu sehen und bleibt gespeichert.
 
 ## 6. Sicherheit
 

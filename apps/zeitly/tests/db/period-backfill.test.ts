@@ -31,6 +31,20 @@ describe('months approved before snapshots existed', () => {
   /** Turns the row into what the earlier version stored. */
   const asBefore = (u: string, summary?: string) => b.db.query(`update zt_periods set snapshot = null, summary = coalesce($2::jsonb, summary - 'oncallMinutes' - 'oncallDays') where user_id = $1`, [u, summary ?? null]);
 
+  it('a month the version before opened and approved again is stored anew', async () => {
+    const u = await b.addUser('employee', 'Rück Schritt', { startDate: '2026-09-01' });
+    await approve(u, 9);
+    // that version writes the status and its own figures and leaves what it does not know
+    await b.db.query(`update zt_periods set status = 'reopened' where user_id = $1`, [u]);
+    await b.entry(u, '2026-09-07', '08:00', '16:30', 30);
+    await b.db.query(`update zt_periods set status = 'approved', approved_at = now(), balance_end = balance_start + 480, summary = summary || '{"workedMinutes":480}' where user_id = $1`, [u]);
+    expect((await backfillSnapshots(b.db)).frozen).toBe(1);
+    expect((await read(u, 9)).summary).toMatchObject({ workedMinutes: 480 });
+    await b.db.query(`update zt_periods set status = 'exported' where user_id = $1`, [u]); // still closed
+    expect((await b.db.query<{ kept: boolean }>(`select snapshot is not null as kept from zt_periods where user_id = $1`, [u])).rows).toEqual([{ kept: true }]);
+    for (const t of [`zt_periods where user_id = '${u}'`, `zt_audit_log where action = 'period.backfill'`]) await b.db.query(`delete from ${t}`);
+  });
+
   it('keeps the approved figures, lists what would differ today and runs once', async () => {
     const u = await b.addUser('employee', 'Alt Bestand', { startDate: '2026-09-01' });
     await b.entry(u, '2026-09-07', '08:00', '16:30', 30);
