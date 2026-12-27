@@ -13,7 +13,7 @@ const live = { appUrl: 'https://fairhours.example', signup: true, demo: false, s
 
 it('search engines get the public pages only where a company can register', () => {
   Object.assign(env, live);
-  expect(sitemap().map((p) => p.url)).toEqual(['https://fairhours.example', 'https://fairhours.example/stundencheck', 'https://fairhours.example/registrieren']);
+  expect(sitemap().map((p) => p.url)).toEqual(['https://fairhours.example', 'https://fairhours.example/stundencheck', 'https://fairhours.example/stundenliste-vorlage', 'https://fairhours.example/registrieren']);
   expect(robots()).toEqual({ rules: { userAgent: '*', disallow: '/api/' }, sitemap: 'https://fairhours.example/sitemap.xml' });
   expect(publicPage('/', 'T', 'D').robots).toEqual({ index: true, follow: true });
   for (const off of [{ signup: false }, { demo: true }]) {

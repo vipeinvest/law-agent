@@ -333,3 +333,17 @@ test('the checked list comes along: people and times in the new company', async 
   expect(await page.evaluate(() => sessionStorage.getItem('zt:step:list'))).toBeNull();
   await ctx.close();
 });
+
+test('the timesheet template can be downloaded without signing in', async ({ browser, baseURL }) => {
+  const ctx = await browser.newContext({ baseURL, viewport: { width: 360, height: 780 }, locale: 'de-AT' });
+  const page = await ctx.newPage();
+  await page.goto('/');
+  await page.getByRole('link', { name: 'Excel-Vorlage' }).first().click();
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('für Österreich, als Excel-Datei');
+  await page.addStyleTag({ content: '* { letter-spacing: 0.06em !important; }' }); // the fonts of phones are wider
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('link', { name: /^Excel-Datei \d{4} herunterladen$/ }).click()]);
+  expect(file.suggestedFilename()).toMatch(/^stundenliste-20\d\d\.xlsx$/);
+  expect((await ctx.request.get('/stundenliste-vorlage/stundenliste-1999.xlsx')).status()).toBe(404);
+  await ctx.close();
+});

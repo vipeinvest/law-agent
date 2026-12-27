@@ -27,6 +27,10 @@ export function PublicFrame({ loginHref, children }: { loginHref: string; childr
       <footer className={styles.footer}>
         <div className={styles.bar}>
           <span>Fairhours, Arbeitszeiterfassung für Österreich</span>
+          <nav aria-label="Kostenlos für alle">
+            <Link href="/stundencheck">Stundenliste prüfen</Link>
+            <Link href="/stundenliste-vorlage">Excel-Vorlage</Link>
+          </nav>
           <nav aria-label="Rechtliches">
             <Link href="/datenschutz">Datenschutz</Link>
             <Link href="/impressum">Impressum</Link>

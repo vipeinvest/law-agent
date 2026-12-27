@@ -125,7 +125,7 @@ export function Landing({ signupHref, loginHref }: { signupHref: string; loginHr
               <p>Liegt eine Zeit darüber oder darunter, erscheint ein Hinweis bei der Person und bei dir.</p>
               <p>Fragt das Arbeitsinspektorat nach den Aufzeichnungen, lädst du mehrere Monate für das ganze Team als ein PDF herunter.</p>
               <p>
-                Wie steht eure bisherige Liste da? <Link href="/stundencheck">Stundenliste gleich hier prüfen</Link>, ohne Anmeldung.
+                Wie steht eure bisherige Liste da? <Link href="/stundencheck">Stundenliste gleich hier prüfen</Link>, ohne Anmeldung. Ihr habt noch keine? Dann nehmt unsere <Link href="/stundenliste-vorlage">Excel-Vorlage</Link>.
               </p>
               <p>Einhalten muss sie der Betrieb. Was dein Kollektivvertrag zusätzlich verlangt, klärst du mit der Lohnverrechnung.</p>
             </div>
