@@ -57,7 +57,7 @@ export function PayItems({ year, month, people, items, known, before, canEdit, a
   }
 
   return (
-    <Card title="Zulagen und Prämien" className="mt-4">
+    <Card id="zulagen" title="Zulagen und Prämien" className="mt-4 scroll-mt-20">
       <p className="text-sm text-muted mb-3">Was die Lohnverrechnung außer Stunden und Tagen braucht: Prämien, Zulagen, Kilometer, Abzüge. Es steht in den Lohnarten (Excel und CSV). Vorgesetzte und Mitarbeiter:innen sehen es hier nicht.</p>
       {persons.length > 0 && (
         <ul className="divide-y divide-line text-sm mb-3" data-testid="pay-items">

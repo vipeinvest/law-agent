@@ -180,6 +180,8 @@ const dict: Dict = {
   'Stornieren': 'Cancel absence',
   'Stornierung beantragen': 'Request cancellation',
   'Grund': 'Reason',
+  'Schon Arbeitszeiten eingetragen: {days}. Stimmt das Datum?': 'Working times are already entered: {days}. Is the date right?',
+  'Trotzdem eintragen': 'Enter anyway',
   'Bis zur Entscheidung bleibt die Abwesenheit eingetragen.': 'The absence stays in place until this is decided.',
   'Abbrechen': 'Cancel',
   'Antrag zurückziehen?': 'Withdraw the request?',

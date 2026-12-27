@@ -9,19 +9,22 @@ import { canCountersign, countersignedAt, unconfirmed } from '@/lib/countersign'
 import { evaluateOrgMonth, submittedLabel } from '@/lib/export/common';
 import { listBackfillDifferences } from '@/lib/period-backfill';
 import type { SnapshotDifference } from '@/lib/snapshot';
-import { toISODate } from '@/domain/time';
-import { evaluateUserMonth, monthDue, prevMonth } from '@/lib/period';
+import { eachDay, toISODate, weekStart } from '@/domain/time';
+import { listDepartments } from '@/lib/departments';
+import { isEmployed } from '@/lib/replacement';
+import { listShifts } from '@/lib/repo-v2';
+import { evaluateUserMonth, monthDue, prevMonth, type EvaluatedPeriod } from '@/lib/period';
 import { withoutWaiting } from '@/lib/periods';
 import { ABSENCE_LABELS, fmtDate, careLeaveText, fmtDays, fmtH, fmtMonth, fmtRange, timeOffParts } from '@/lib/format';
 import { Badge, Card, EmptyState, PageHeader } from '@/components/ui';
 import { listDeputies, listGaps, listLeaders } from '@/lib/deputies';
 import { correctionNote, correctionText, listCorrections, touches } from '@/lib/correction-store';
 import { canApply } from '@/lib/corrections';
-import { missingOf, olderOpenMonths, openReasons, openRequests, reviewReasons, unplannedText, workedUnplanned } from '@/lib/open-points';
+import { missingOf, olderOpenMonths, openReasons, openRequests, problemsOf, reviewReasons, unplannedText, workedUnplanned } from '@/lib/open-points';
 import { StandsIn } from '../StandsIn';
 import { RemindAll, RemindButton } from '../OpenPoints';
 import { Deputies } from './Deputies';
-import { ownChoice, settlementShort } from '@/lib/settlement-text';
+import { beyondUsual, ownChoice, paidMinutes, settlementShort } from '@/lib/settlement-text';
 import { OvertimeDecision } from '../TimeAccount';
 import { AbsenceDecision, ApproveClean, CorrectionDecision, PeriodActions } from './Actions';
 
@@ -55,12 +58,28 @@ export default async function ApprovalsPage() {
     return [y, await vacationYears(db, s.org, users.filter((u) => askers.has(u.id)), y, today)] as const;
   })));
   const around = requests.length ? await listOrgAbsences(db, s.org.id, requests[0].date_from, requests.map((r) => r.date_to).sort().at(-1)!) : [];
+  const departments = new Map((await listDepartments(db, s.org.id)).map((d) => [d.id, d.name]));
+  /** The day of a request on which the fewest people of the department are left. */
+  const thinnestDay = (r: AbsenceRow) => {
+    const department = users.find((u) => u.id === r.user_id)?.department_id;
+    const team = users.filter((u) => department && u.department_id === department && u.role !== 'payroll' && u.active);
+    if (team.length < 2) return null;
+    const off = new Set(around.filter((a) => a.status !== 'rejected' && !a.half_day).flatMap((a) => Array.from(eachDay(a.date_from < r.date_from ? r.date_from : a.date_from, a.date_to > r.date_to ? r.date_to : a.date_to)).map((d) => `${a.user_id} ${d}`)));
+    const byDay = Array.from(eachDay(r.date_from, r.date_to)).map((date) => {
+      const all = team.filter((u) => isEmployed(s.org, u, date));
+      return { date, all: all.length, left: all.filter((u) => u.id !== r.user_id && !off.has(`${u.id} ${date}`)).length };
+    });
+    const day = byDay.reduce((a, b) => (b.left < a.left ? b : a));
+    return { ...day, name: departments.get(department!) ?? '' };
+  };
   const waitingFor = await together(db, requests, async (d, r) => {
     const user = users.find((u) => u.id === r.user_id)!;
     const [days, care, time] = await Promise.all([absenceLength(d, s.org, user, r), r.type === 'care_leave' ? careLeave(d, s.org, user, r.date_from) : null, r.type === 'time_comp' ? timeOffAccount(d, s.org, user, today) : null]);
     const years = yearsOf(r).map((y) => accounts.get(y)!.get(r.user_id)!);
     const away = around.filter((a) => a.date_from <= r.date_to && a.date_to >= r.date_from && a.status !== 'rejected' && a.user_id !== r.user_id && userIds.includes(a.user_id));
-    return { r, days, care, time, years, away: away.map((a) => ({ id: a.id, text: `${users.find((u) => u.id === a.user_id)!.name} (${fmtRange(a.date_from, a.date_to)}${a.status === 'requested' ? ', beantragt' : ''})` })) };
+    // drafts too: whoever is away needs no shift, published or not
+    const shifts = r.half_day ? [] : await listShifts(d, s.org.id, r.date_from, r.date_to, r.user_id);
+    return { r, days, care, time, years, shifts, there: r.half_day ? null : thinnestDay(r), away: away.map((a) => ({ id: a.id, text: `${users.find((u) => u.id === a.user_id)!.name} (${fmtRange(a.date_from, a.date_to)}${a.status === 'requested' ? ', beantragt' : ''})` })) };
   });
   const projects = await listProjects(db, s.org.id, false);
   const corrections = await Promise.all((await listCorrections(db, s.org.id, userIds, { status: 'open' })).reverse().map(async (c) => ({ c, text: [correctionText(c, projects), correctionNote(c)].filter(Boolean).join(' · '), mayApply: await canApply(db, s, c) })));
@@ -83,7 +102,7 @@ export default async function ApprovalsPage() {
     <div>
       <PageHeader title="Freigaben" subtitle="Monatsabschlüsse, Abwesenheiten und Korrekturen" />
       <StandsIn s={s} />
-      <Card title={`Eingereichte Monate (${submitted.length})`} className="mb-4" action={clean.length > 1 ? <ApproveClean items={clean.map(({ p, e }) => ({ userId: p.user_id, year: p.year, month: p.month, name: e.user.name, hours: fmtH(e.summary.workedMinutes) }))} /> : undefined}>
+      <Card title={`Eingereichte Monate (${submitted.length})`} className="mb-4" action={clean.length > 1 ? <ApproveClean {...bulk(clean)} /> : undefined}>
         {submitted.length === 0 ? (
           <p className="text-sm text-muted">Nichts zu prüfen.</p>
         ) : (
@@ -124,7 +143,7 @@ export default async function ApprovalsPage() {
                     <a className="btn-ghost btn-sm" href={`/api/export/journal?year=${p.year}&month=${p.month}&userId=${p.user_id}&inline=1`} target="_blank" rel="noreferrer">
                       PDF
                     </a>
-                    <PeriodActions userId={p.user_id} year={p.year} month={p.month} canReopen={hasRole(s.user, 'admin')} status={p.status} />
+                    <PeriodActions userId={p.user_id} year={p.year} month={p.month} canReopen={hasRole(s.user, 'admin')} status={p.status} problems={problemsOf(sum)} />
                   </div>
                 </li>
               );
@@ -138,7 +157,7 @@ export default async function ApprovalsPage() {
           <p className="text-sm text-muted">Keine offenen Anträge.</p>
         ) : (
           <ul className="divide-y divide-line">
-            {waitingFor.map(({ r, days, care, time, years, away }) => (
+            {waitingFor.map(({ r, days, care, time, years, shifts, there, away }) => (
               <li key={r.id} className="py-3 flex flex-wrap items-center justify-between gap-3 text-sm">
                 <div className="min-w-0 flex-1 basis-60">
                   <div className="font-semibold">
@@ -157,6 +176,19 @@ export default async function ApprovalsPage() {
                   ))}
                   {time && <div className={time.left < 0 ? 'text-amber-800' : 'text-muted'}>{timeOffParts(time)}</div>}
                   {care && <div className={care.days > care.week ? 'text-amber-800' : 'text-muted'}>{careLeaveText(care)}</div>}
+                  {there && (
+                    <div className={there.left < there.all / 2 ? 'text-amber-800' : 'text-muted'} data-testid="request-team">
+                      {there.name}: {r.date_from === r.date_to ? '' : `am ${fmtDate(there.date, { weekday: true, year: false })} `}{there.left === 1 ? 'bleibt' : 'bleiben'} {there.left || 'niemand'} von {there.all}
+                    </div>
+                  )}
+                  {shifts.length > 0 && (
+                    <div className="text-amber-800" data-testid="request-shifts">
+                      {shifts.length === 1 ? 'Eine Schicht ist' : `${shifts.length} Schichten sind`} schon geplant.{' '}
+                      <Link className="underline" href={`/admin/dienstplan?w=${weekStart(shifts[0].date)}`}>
+                        Im Dienstplan ansehen
+                      </Link>
+                    </div>
+                  )}
                   <div className={away.length ? 'text-amber-800' : 'text-muted'}>{away.length ? `Gleichzeitig weg: ${away.map((a) => a.text).join(', ')}` : isAdmin ? 'Sonst ist in dieser Zeit niemand weg.' : 'Aus deinem Team ist sonst niemand weg.'}</div>
                 </div>
                 <AbsenceDecision id={r.id} text={`${r.name} · ${ABSENCE_LABELS[r.type]} · ${fmtRange(r.date_from, r.date_to)}`} />
@@ -191,7 +223,7 @@ export default async function ApprovalsPage() {
         </Card>
       )}
 
-      <Card title={`Noch nicht eingereicht: ${fmtMonth(py, pm)} (${notSubmitted.length})`} className="mb-4" action={cleanOpen.length > 1 ? <ApproveClean which="open" items={cleanOpen.map(({ p, e }) => ({ userId: p.user_id, year: p.year, month: p.month, name: e.user.name, hours: fmtH(e.summary.workedMinutes) }))} /> : undefined}>
+      <Card title={`Noch nicht eingereicht: ${fmtMonth(py, pm)} (${notSubmitted.length})`} className="mb-4" action={cleanOpen.length > 1 ? <ApproveClean which="open" {...bulk(cleanOpen)} /> : undefined}>
         {notSubmitted.length === 0 ? (
           <p className="text-sm text-emerald-700">Alle Monate liegen vor.</p>
         ) : (
@@ -203,7 +235,7 @@ export default async function ApprovalsPage() {
               const free = workedUnplanned(e);
               return (
               <li key={e.user.id} className="py-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-                <div>
+                <div className="min-w-0 flex-1 basis-60">
                   <span className="font-medium">{e.user.name}</span>
                   {e.period?.status === 'reopened' && <Badge tone="amber" className="ml-1">wieder geöffnet</Badge>}
                   <span className="text-muted">
@@ -213,13 +245,22 @@ export default async function ApprovalsPage() {
                     {missing > 0 && ` · ${missing} ${missing === 1 ? 'Tag' : 'Tage'} ohne Zeiten`}
                     {free.length > 0 && ` · ${unplannedText(free)}`}
                   </span>
+                  {beyondUsual(e.summary) && (
+                    <div className="flex flex-wrap items-center gap-x-2" data-testid="open-overtime">
+                      <span>
+                        {beyondUsual(e.summary)}
+                        {e.summary.settlement?.decided && <span className="text-muted"> (für diesen Monat entschieden)</span>}
+                      </span>
+                      {settlementShort(e.summary) && (isAdmin || e.user.id !== s.user.id) && <OvertimeDecision userId={e.user.id} year={py} month={pm} name={e.user.name} settlement={e.summary.settlement!} hours={{ ot50: e.summary.overtime50Minutes, ot100: e.summary.overtime100Minutes, extra: e.summary.mehrarbeitMinutes }} ownChoice={ownChoice(e.summary)} />}
+                    </div>
+                  )}
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   <Link className="btn-ghost btn-sm" href={`/admin/mitarbeiter/${e.user.id}?m=${py}-${String(pm).padStart(2, '0')}`}>
                     Prüfen
                   </Link>
                   {e.user.active && e.user.email && e.user.id !== s.user.id && <RemindButton userId={e.user.id} year={py} month={pm} />}
-                  <PeriodActions userId={e.user.id} year={py} month={pm} canReopen={false} status="open" />
+                  <PeriodActions userId={e.user.id} year={py} month={pm} canReopen={false} status="open" problems={problemsOf(e.summary)} />
                 </div>
               </li>
               );
@@ -289,6 +330,15 @@ export default async function ApprovalsPage() {
       )}
     </div>
   );
+}
+
+/** Months approved together, with what that pays out. */
+function bulk(list: Array<{ p: { user_id: string; year: number; month: number }; e: EvaluatedPeriod }>) {
+  const paid = list.reduce((sum, { e }) => sum + paidMinutes(e.summary), 0);
+  return {
+    items: list.map(({ p, e }) => ({ userId: p.user_id, year: p.year, month: p.month, name: e.user.name, hours: fmtH(e.summary.workedMinutes), more: beyondUsual(e.summary) })),
+    paid: paid ? fmtH(paid) : null,
+  };
 }
 
 function fmtDifference(d: SnapshotDifference): string {

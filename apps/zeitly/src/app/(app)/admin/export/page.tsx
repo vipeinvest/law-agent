@@ -27,6 +27,7 @@ import { journeyRules } from '@/domain/journeys';
 import { openJourneys } from '@/lib/journeys';
 import { expenseRules } from '@/domain/expenses';
 import { openExpenses } from '@/lib/expenses';
+import { openPayOf } from '@/lib/open-pay';
 import { needsNumber } from '@/lib/staff-details';
 import { listUsers, visibleUsers } from '@/lib/repo';
 import { reducedSickPay, SICK_PAY_NOTE } from '@/lib/sick-pay';
@@ -77,6 +78,9 @@ export default async function ExportPage({ searchParams }: { searchParams: { m?:
   const trips = seesPayItems(s.user) ? await openTrips(db, s, year, month) : null;
   const journeys = seesPayItems(s.user) ? await openJourneys(db, s, year, month) : null;
   const expenses = seesPayItems(s.user) ? await openExpenses(db, s, year, month) : null;
+  const suggestions = isAdmin(s.user) ? await suggestionsOf(db, s.org, data, items) : [];
+  // what is not in the files yet; after the trial nothing more can be entered
+  const undecided = trialOf(s.org)?.over ? [] : openPayOf({ suggestions, trips, journeys, expenses });
   const once = onceOnly(corrected.months, data);
   // without a rule for overtime, only work on holidays is known to be paid
   const paying = data.employees.some((e) => e.summary.settlement) ? 'Auszahlen' : data.employees.some((e) => e.summary.holidayPaidMinutes) ? 'Feiertagsarbeit' : null;
@@ -96,7 +100,7 @@ export default async function ExportPage({ searchParams }: { searchParams: { m?:
           {added.name} hat jetzt Zugang zu den Exporten. {added.invited_at ? `Die Einladung ging an ${added.email}.` : `Es ging noch keine Einladung an ${added.email}; senden kannst du sie unter „Mitarbeiter“.`}
         </p>
       )}
-      <ExportPanel year={year} month={month} payrollEmail={s.org.payroll_email} canRemember={isAdmin(s.user)} approves={s.user.role !== 'payroll'} program={{ set: !!storedFormat(s.org.settings), may: setsFormat(s.user) }} employees={due.map((e) => ({ id: e.user.id, name: e.user.name, status: e.period?.status ?? 'open' }))} approvals={approvals} items={openPayItems(items, late)} corrections={[...differences.map((c) => `${c.name}, ${fmtMonth(c.year, c.month)}`), ...late.map((i) => `${i.name}, ${fmtMonth(i.year, i.month)}: ${i.label} (Nachtrag)`)]} />
+      <ExportPanel year={year} month={month} undecided={undecided} payrollEmail={s.org.payroll_email} canRemember={isAdmin(s.user)} approves={s.user.role !== 'payroll'} program={{ set: !!storedFormat(s.org.settings), may: setsFormat(s.user) }} employees={due.map((e) => ({ id: e.user.id, name: e.user.name, status: e.period?.status ?? 'open' }))} approvals={approvals} items={openPayItems(items, late)} corrections={[...differences.map((c) => `${c.name}, ${fmtMonth(c.year, c.month)}`), ...late.map((i) => `${i.name}, ${fmtMonth(i.year, i.month)}: ${i.label} (Nachtrag)`)]} />
       {unnumbered > 0 && (
         <p className="text-sm text-amber-800 bg-amber-50 rounded-lg p-3 mt-3" data-testid="no-number">
           {unnumbered === 1 ? '1 Person hat' : `${unnumbered} Personen haben`} noch keine Personalnummer{unnumbered <= 5 && `: ${noNumber.join(', ')}`}. Beim CSV-Import kann das Lohnprogramm die Zeilen ohne Nummer keiner Person zuordnen.{' '}
@@ -229,7 +233,7 @@ export default async function ExportPage({ searchParams }: { searchParams: { m?:
           canEdit={edits}
           allowances={{
             rules: allowancesOf(s.org.settings),
-            suggestions: isAdmin(s.user) ? await suggestionsOf(db, s.org, data, items) : [],
+            suggestions,
             places: orgPlaces(s.org).list,
             departments: isAdmin(s.user) ? (await listDepartments(db, s.org.id)).map(({ id, name }) => ({ id, name })) : [],
           }}

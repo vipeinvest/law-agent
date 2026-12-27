@@ -42,6 +42,8 @@ export const shiftSchema = z.object({
   needs: needsSchema.optional(),
   /** More days on which a new shift is needed just the same. */
   also: z.array(isoDate).max(31).optional(),
+  /** More people who get a new shift just the same, on each of the days. */
+  people: z.array(z.string().uuid()).max(100).optional(),
   /** Second part of a new shift on the same day, after a longer pause. */
   second: z.object({ start: clockTime, end: clockTime, breakMinutes: z.number().int().min(0).max(600).default(0) }).optional(),
 });
@@ -97,12 +99,14 @@ export async function upsertShift(db: DbClient, s: Session, actor: AuditActor, i
   }
   const location = placeFor(s.org, input.location);
   const days = daysOf(input);
-  // all of the days or none
-  return editRanges(db, s, days.map((d) => ({ ...target, from: d, to: d })), async (c) => {
+  const people = Array.from(new Set([input.userId, ...(input.people ?? [])]));
+  for (const id of people.slice(1)) await assertCanManage(db, s, id);
+  // all of the days and people, or none
+  return editRanges(db, s, people.flatMap((userId) => days.map((d) => ({ userId, from: d, to: d }))), async (c) => {
     const created: ShiftRow[] = [];
     const needs = needsOf(input.needs ?? [], await lockQualifications(c, s.org.id, input.needs ?? []));
-    for (const [date, part] of days.flatMap((d) => parts.map((p) => [d, p] as const))) {
-      const { rows } = await c.query<ShiftRow>(`insert into zt_shifts (org_id, user_id, date, start_time, end_time, break_minutes, location, project_id, note, created_by, needs) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) returning *`, [s.org.id, input.userId, date, part.start, part.end, part.breakMinutes, location, input.projectId ?? null, input.note || null, s.user.id, needs]);
+    for (const [userId, date, part] of people.flatMap((u) => days.flatMap((d) => parts.map((p) => [u, d, p] as const)))) {
+      const { rows } = await c.query<ShiftRow>(`insert into zt_shifts (org_id, user_id, date, start_time, end_time, break_minutes, location, project_id, note, created_by, needs) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) returning *`, [s.org.id, userId, date, part.start, part.end, part.breakMinutes, location, input.projectId ?? null, input.note || null, s.user.id, needs]);
       await audit(c, actor, s.org.id, 'shift.create', 'shift', rows[0].id, null, rows[0]);
       created.push(rows[0]);
     }
@@ -258,6 +262,8 @@ export interface PublishResult {
   /** Nothing was published because of the findings in `checks`; `force` publishes all the same. */
   stopped: boolean;
   checks: PublishCheck[];
+  /** Weeks after this one with shifts that nobody knows of yet. */
+  later?: string[];
 }
 
 /** Makes the week known to the employees. Everybody whose plan changed gets a mail that says what is new and what is gone. */
@@ -316,7 +322,13 @@ export async function publishWeek(db: DbClient, s: Session, actor: AuditActor, m
       const outcome = await mailPlan(db, s, u, monday, ofPeople(before, [u]), ofPeople(after, [u]));
       if (outcome !== 'ok') (outcome === 'no_address' ? noAddress : notSent).push(u.name);
     }
-  return { ...counts, notSent, noAddress };
+  return { ...counts, notSent, noAddress, later: await laterDrafts(db, s.org.id, [...mine], sunday) };
+}
+
+/** Mondays of the next weeks that have something to publish, at most a quarter ahead. */
+async function laterDrafts(db: DbClient, orgId: string, people: string[], sunday: string): Promise<string[]> {
+  const { rows } = await db.query<{ date: string }>(`select distinct to_char(date, 'YYYY-MM-DD') as date from zt_shifts where org_id = $1 and user_id = any($2::uuid[]) and date > $3 and date <= $4 and deleted_at is null and status = 'draft'`, [orgId, people, sunday, addDays(sunday, 91)]);
+  return Array.from(new Set(rows.map((r) => weekStart(r.date)))).sort();
 }
 
 export function shiftLine(x: ShiftRow, t: Translate = de): string {

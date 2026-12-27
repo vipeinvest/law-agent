@@ -97,6 +97,7 @@ export function Replacement({ shiftId, onClose }: { shiftId: string; onClose: (d
             Woche dann <span className="whitespace-nowrap">{fmtH(c.weekMinutes)}</span>, Vertrag <span className="whitespace-nowrap">{fmtH(c.contractMinutes)}</span>
             {c.otherDepartment && ` · Abteilung ${c.otherDepartment}`}
             {c.knowsPlace && ' · kennt den Ort'}
+            {c.worksAnyway && ' · arbeitet laut Vertrag an diesem Tag'}
             {canAsk && !c.hasEmail && ' · ohne E-Mail, bitte anrufen'}
           </div>
         )}

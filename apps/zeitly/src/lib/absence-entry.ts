@@ -1,6 +1,6 @@
 import 'server-only';
 import type { Db, DbClient } from '@/db/client';
-import { toISODate } from '@/domain/time';
+import { toISODate, weekStart } from '@/domain/time';
 import type { Saved } from './absence-text';
 import { createAbsence, type AbsencePayload } from './absences';
 import type { AuditActor } from './audit';
@@ -9,7 +9,7 @@ import { env } from './env';
 import { fmtDate, fmtDays, fmtH, isHealth, mailAbsence } from './format';
 import { mailTo } from './mail';
 import type { UserRow } from './org';
-import { reportAway, reportUnfilled } from './replacement';
+import { reportAway, reportUnfilled, unfilledOf } from './replacement';
 import type { AbsenceRow } from './repo';
 import { managersOf } from './team';
 import { timeOffAccount } from './time-off';
@@ -27,7 +27,10 @@ export async function enterAbsence(db: Db, s: Session, actor: AuditActor, person
   const left = account && !account.unknown ? account.left : null;
   const time = b.type === 'time_comp' ? ((await timeOffAccount(db, s.org, person, today))?.left ?? null) : null;
   const saved = { absence: row, days, left, time };
-  if (byManager) return saved;
+  if (byManager) {
+    const open = b.halfDay ? [] : await unfilledOf(db, s.org, person.id, b.dateFrom, b.dateTo);
+    return open.length ? { ...saved, replace: { count: open.length, monday: weekStart(open[0].date), shift: open[0].id } } : saved;
+  }
   const managers = await managersOf(db, person);
   // whoever runs the company alone has nobody to call
   const nobody = !managers.length && hasRole(s.user, 'admin');

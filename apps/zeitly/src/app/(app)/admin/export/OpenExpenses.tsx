@@ -64,7 +64,7 @@ export function OpenExpenses({ year, month, people, settled, returned, earlier, 
   }
 
   return (
-    <Card title="Auslagen" className="mt-4">
+    <Card id="auslagen" title="Auslagen" className="mt-4 scroll-mt-20">
       <p className="text-sm text-muted mb-3">Was Mitarbeiter:innen für die Firma bezahlt haben und noch nicht zurückbekommen haben.{canEdit && ' „Mit dem Lohn“ gibt den Betrag zu den Zulagen und Prämien und damit in die Dateien. „Schon ausbezahlt“ ist für bar oder überwiesen, dann bekommt die Lohnverrechnung nichts dazu.'}</p>
       {people.length === 0 && <p className="text-sm">Im {fmtMonth(year, month)} ist nichts offen.</p>}
       <ul className="divide-y divide-line text-sm" data-testid="open-expenses">

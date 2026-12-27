@@ -1,34 +1,44 @@
 'use client';
-import { useState, type FormEvent } from 'react';
+import { useState, type FormEvent, type SyntheticEvent } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { whileOpen } from '@/components/after-trial';
 import { sendCorrection } from '@/components/CorrectionList';
 import { Field, Spinner } from '@/components/ui';
 import { useT } from '@/i18n/client';
 import { tk } from '@/i18n/core';
-import { savedText } from '@/lib/absence-text';
-import { ABSENCE_LABELS, fmtMonth, timeOffParts } from '@/lib/format';
+import { savedText, type Saved } from '@/lib/absence-text';
+import { ABSENCE_LABELS, fmtDate, fmtMonth, fmtRange, timeOffParts } from '@/lib/format';
 import type { TimeOffAccount } from '@/lib/time-off';
 
-export function AbsenceForm({ today, from, to, userId, timeOff, onDone }: { today: string; from?: string; to?: string; userId?: string; timeOff?: TimeOffAccount | null; onDone?: () => void }) {
+/** On a phone a question below the button would lie under the edge. */
+const intoView = (el: HTMLElement | null) => el?.scrollIntoView({ block: 'center' });
+
+export function AbsenceForm({ today, from, to, userId, timeOff, gaps = [], onDone }: { today: string; /** Days in a row without times, in the month on the page; for managers. */ gaps?: Array<{ from: string; to: string }>; from?: string; to?: string; userId?: string; timeOff?: TimeOffAccount | null; onDone?: () => void }) {
   const t = useT();
   const router = useRouter();
   const [v, setV] = useState({ dateFrom: from ?? today, dateTo: to ?? from ?? today, type: 'vacation', halfDay: false, note: '' });
   const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string; replace?: Saved['replace'] } | null>(null);
   const [closed, setClosed] = useState(false);
   const [reason, setReason] = useState('');
+  /** The last day follows the first until somebody chooses it. */
+  const [own, setOwn] = useState(!!to && to !== from);
+  /** Days of the absence that have times already. */
+  const [times, setTimes] = useState<string[]>([]);
   const halfDay = v.halfDay && v.dateFrom === v.dateTo;
   const change = (x: Partial<typeof v>) => {
     setV({ ...v, ...x });
     setClosed(false);
+    setTimes([]);
   };
   const list = (months: Array<{ year: number; month: number }>) => months.map((m) => fmtMonth(m.year, m.month, t)).join(', ');
   const values = () => ({ ...v, halfDay, note: v.note || null });
-  async function submit(e: FormEvent) {
+  async function submit(e: SyntheticEvent, timesSeen = false) {
     e.preventDefault();
     setBusy(true);
     setMsg(null);
+    setTimes([]);
     if (closed) {
       const failed = await sendCorrection({ action: 'absence_create', absence: values(), reason, ...(userId ? { userId } : {}) });
       setBusy(false);
@@ -38,21 +48,41 @@ export function AbsenceForm({ today, from, to, userId, timeOff, onDone }: { toda
       setReason('');
       return router.refresh();
     }
-    const res = await fetch('/api/absences', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...values(), ...(userId ? { userId } : {}) }) }).catch(() => null);
+    const res = await fetch('/api/absences', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...values(), ...(timesSeen ? { timesSeen } : {}), ...(userId ? { userId } : {}) }) }).catch(() => null);
     const d = await res?.json().catch(() => ({}));
     setBusy(false);
+    if (!res?.ok && Array.isArray(d?.details?.times)) return setTimes(d.details.times);
     if (!res?.ok) {
       const months: Array<{ year: number; month: number }> | undefined = res?.status === 409 ? d.details?.months : undefined;
       setClosed(!!months);
       return setMsg({ ok: false, text: months ? (months.length > 1 ? t('{months} sind schon abgeschlossen. Die Abwesenheit braucht deshalb einen Korrekturantrag.', { months: list(months) }) : t('{month} ist schon abgeschlossen. Die Abwesenheit braucht deshalb einen Korrekturantrag.', { month: list(months) })) : t.msg(d?.error || tk('Keine Verbindung. Bitte nochmals versuchen.')) });
     }
-    setMsg({ ok: true, text: savedText(d, t) });
+    setMsg({ ok: true, text: savedText(d, t), replace: d.replace });
     setV({ ...v, halfDay: false, note: '' });
     router.refresh();
     onDone?.();
   }
   return (
     <form onSubmit={submit} className="grid sm:grid-cols-2 lg:grid-cols-[repeat(4,minmax(0,1fr))_auto] gap-3 items-end">
+      {gaps.length > 0 && (
+        <div className="sm:col-span-2 lg:col-span-5 flex flex-wrap items-center gap-2 text-sm" data-testid="absence-gaps">
+          <span className="text-muted">Tage ohne Zeiten:</span>
+          {gaps.slice(0, 5).map((g) => (
+            <button
+              key={g.from}
+              type="button"
+              className={`btn-sm ${v.dateFrom === g.from && v.dateTo === g.to ? 'btn-secondary' : 'btn-ghost border border-line'}`}
+              aria-pressed={v.dateFrom === g.from && v.dateTo === g.to}
+              onClick={() => {
+                setOwn(g.from !== g.to);
+                change({ dateFrom: g.from, dateTo: g.to });
+              }}
+            >
+              {fmtRange(g.from, g.to)}
+            </button>
+          ))}
+        </div>
+      )}
       <Field label={t('Art')} htmlFor="a-type">
         <select id="a-type" className="input" value={v.type} onChange={(e) => change({ type: e.target.value })}>
           {Object.entries(ABSENCE_LABELS).map(([k, l]) => (
@@ -63,10 +93,13 @@ export function AbsenceForm({ today, from, to, userId, timeOff, onDone }: { toda
         </select>
       </Field>
       <Field label={t('Von')} htmlFor="a-from">
-        <input id="a-from" type="date" className="input" value={v.dateFrom} onChange={(e) => change({ dateFrom: e.target.value, dateTo: e.target.value > v.dateTo ? e.target.value : v.dateTo })} required />
+        <input id="a-from" type="date" className="input" value={v.dateFrom} onChange={(e) => change({ dateFrom: e.target.value, dateTo: !own || e.target.value > v.dateTo ? e.target.value : v.dateTo })} required />
       </Field>
       <Field label={t('Bis')} htmlFor="a-to">
-        <input id="a-to" type="date" className="input" value={v.dateTo} min={v.dateFrom} onChange={(e) => change({ dateTo: e.target.value })} required />
+        <input id="a-to" type="date" className="input" value={v.dateTo} min={v.dateFrom} onChange={(e) => {
+          setOwn(true);
+          change({ dateTo: e.target.value });
+        }} required />
       </Field>
       <Field label={t('Notiz')} htmlFor="a-note">
         <input id="a-note" className="input" value={v.note} onChange={(e) => setV({ ...v, note: e.target.value })} placeholder={t('optional')} maxLength={500} />
@@ -86,6 +119,24 @@ export function AbsenceForm({ today, from, to, userId, timeOff, onDone }: { toda
         </p>
       )}
       {msg && <p role="status" className={`sm:col-span-2 lg:col-span-5 text-sm ${msg.ok ? 'text-emerald-700' : 'text-red-700'}`}>{msg.text}</p>}
+      {msg?.replace && (
+        <p className="sm:col-span-2 lg:col-span-5 text-sm">
+          {msg.replace.count === 1 ? 'Eine Schicht ist' : `${msg.replace.count} Schichten sind`} damit unbesetzt.{' '}
+          <Link className="underline font-medium" href={`/admin/dienstplan?w=${msg.replace.monday}&ersatz=${msg.replace.shift}`}>
+            Ersatz finden
+          </Link>
+        </p>
+      )}
+      {times.length > 0 && (
+        <div ref={intoView} role="alert" className="sm:col-span-2 lg:col-span-5 flex flex-wrap items-center gap-3 rounded-lg bg-amber-50 text-amber-900 p-3 text-sm" data-testid="absence-times">
+          <p className="flex-1 min-w-[12rem]">
+            {t('Schon Arbeitszeiten eingetragen: {days}. Stimmt das Datum?', { days: `${times.slice(0, 5).map((d) => fmtDate(d, { weekday: true, year: false }, t)).join(' · ')}${times.length > 5 ? ' …' : ''}`.replace(/\.$/, '') })}
+          </p>
+          <button type="button" className="btn-secondary btn-sm" disabled={busy} onClick={(e) => submit(e, true)}>
+            {busy ? <Spinner /> : t('Trotzdem eintragen')}
+          </button>
+        </div>
+      )}
       {closed && (
         <div className="sm:col-span-2 lg:col-span-5 flex flex-wrap items-end gap-3 rounded-lg bg-gray-50 border border-line p-3">
           <div className="flex-1 min-w-[12rem]">

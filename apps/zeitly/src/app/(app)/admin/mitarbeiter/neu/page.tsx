@@ -33,6 +33,7 @@ export default async function NewEmployeePage({ searchParams }: { searchParams: 
           usual={{ weeklyMinutes: rules.normalWeeklyMinutes, workDays: rules.defaultWorkDays, dayHours: rules.defaultDayHours }}
           settlesOvertime={!!rules.overtimeAccount}
           paysHolidays={!!rules.holidayPayFrom}
+          rules={rules}
         />
       </ReadAfterTrial>
     </div>

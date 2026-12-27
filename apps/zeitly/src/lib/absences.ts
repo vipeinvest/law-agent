@@ -30,6 +30,19 @@ export function checkAbsence(b: AbsencePayload): void {
   if (b.halfDay && b.dateFrom !== b.dateTo) throw new ApiError(400, 'Halbe Tage nur bei eintägigen Abwesenheiten.');
 }
 
+/** Whole days off over times that somebody recorded are asked about: often it is only the wrong date. */
+export async function assertNoTimes(c: DbClient, orgId: string, userId: string, b: AbsencePayload): Promise<void> {
+  // whoever falls ill during the day has worked on it
+  if (b.halfDay || (b.type === 'sick' && b.dateFrom === b.dateTo)) return;
+  // what the night run booked from the plan goes by itself, see withdrawAutoBookings
+  const { rows } = await c.query<{ date: string }>(
+    `select distinct to_char(date, 'YYYY-MM-DD') as date from zt_time_entries
+     where org_id = $1 and user_id = $2 and date between $3 and $4 and deleted_at is null and not (source = 'plan' and created_by is null and updated_at = created_at) order by date`,
+    [orgId, userId, b.dateFrom, b.dateTo],
+  );
+  if (rows.length) throw new ApiError(409, 'An diesen Tagen stehen schon Arbeitszeiten.', { times: rows.map((r) => r.date) });
+}
+
 export async function loadAbsence(db: DbClient, orgId: string, id: string): Promise<AbsenceRow> {
   const { rows } = await db.query<AbsenceRow>(`select * from zt_absences where org_id = $1 and id = $2 and deleted_at is null`, [orgId, id]);
   if (!rows[0]) throw new ApiError(404, 'Abwesenheit nicht gefunden.');

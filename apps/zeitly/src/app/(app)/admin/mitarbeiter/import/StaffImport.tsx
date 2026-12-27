@@ -3,9 +3,10 @@ import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Badge, Card, Field, Spinner } from '@/components/ui';
-import { fmtDate, fmtH, fmtNumber, WEEKDAYS_SHORT } from '@/lib/format';
+import { fmtDate, fmtEuro, fmtH, fmtNumber, WEEKDAYS_SHORT } from '@/lib/format';
 import { DayHoursFields, dayHoursProblem } from '@/components/DayHoursFields';
-import { describeDays } from '@/domain/contract';
+import { beyondWeek, describeDays } from '@/domain/contract';
+import { DEFAULT_EMPLOYMENT, type OrgRules } from '@/domain/types';
 import { LANG_NAMES } from '@/i18n/core';
 import { dayTexts, describeDayHours, fitsWeek, readDays, usualDayHours, type DayHours, type DayTexts } from '@/domain/day-hours';
 import type { StaffColumns, StaffField, StaffResult, StaffRow } from '@/lib/staff-import';
@@ -34,6 +35,7 @@ const FIELDS: Array<[StaffField, string]> = [
   ['birthDate', 'Geburtsdatum (nur unter 18 gespeichert)'],
   ['phone', 'Telefon'],
   ['lang', 'Sprache'],
+  ['hourlyCost', 'Kostensatz je Stunde (mit Lohnnebenkosten)'],
 ];
 const labelOf = (f: StaffField) => FIELDS.find(([x]) => x === f)![1].replace(' *', '');
 const daysOf = (r: StaffRow) => (r.byRoster ? 'Dienstplan' : r.dayHours ? describeDayHours(r.workDays, r.dayHours) : describeDays(r.workDays));
@@ -58,7 +60,7 @@ interface Days {
   dayHours: DayHours | null;
 }
 
-function StaffImportOpen({ weekly, usual, midMonth }: { weekly: string; usual: Days & { weeklyMinutes: number }; /** today is not the first of a month */ midMonth: boolean }) {
+function StaffImportOpen({ weekly, usual, midMonth, rules }: { weekly: string; rules: OrgRules; usual: Days & { weeklyMinutes: number }; /** today is not the first of a month */ midMonth: boolean }) {
   const router = useRouter();
   const [text, setText] = useState('');
   const [table, setTable] = useState<Table | null>(null);
@@ -190,6 +192,17 @@ function StaffImportOpen({ weekly, usual, midMonth }: { weekly: string; usual: D
     if (source.sheets.length > 1) readFile((source.sheet + 1) % source.sheets.length);
   }
 
+  /** 40 hours are full time here, not what was chosen when the company was set up. The preview follows. */
+  async function fortyHours() {
+    setBusy(true);
+    const r = await fetch('/api/admin/org', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ rules: { normalWeeklyMinutes: 2400, fullTimeWeeklyMinutes: 2400, overtimeThresholdWeeklyMinutes: 2400 } }) }).catch(() => null);
+    setBusy(false);
+    if (!r?.ok) return setError((await r?.json().catch(() => null))?.error || 'Keine Verbindung. Bitte nochmals versuchen.');
+    router.refresh();
+    if (table && !done) await check(table, columns);
+  }
+
+  const longer = result?.rows.filter((r) => r.state === 'new' && beyondWeek({ ...DEFAULT_EMPLOYMENT, weeklyMinutes: r.weeklyMinutes }, rules) > 0) ?? [];
   const count = (state: string) => result?.rows.filter((r) => r.state === state).length ?? 0;
   const done = result && !result.dryRun;
   const apprentices = result?.rows.filter((r) => r.state === 'new' && r.ageUnknown).map((r) => r.name) ?? [];
@@ -201,7 +214,7 @@ function StaffImportOpen({ weekly, usual, midMonth }: { weekly: string; usual: D
     <div className="space-y-4">
       {!done && (
         <Card title="1. Liste einfügen">
-          <p className="text-sm text-muted mb-3">In Excel die Zeilen samt Überschriften markieren, kopieren und hier einfügen, oder von Hand eine Person je Zeile schreiben: „Anna Huber, anna@mail.at, 20 Std“. Nötig ist nur der Name. Ohne E-Mail-Adresse schickst du nachher einen Link per WhatsApp, oder die Person stempelt am gemeinsamen Tablet. Personalnummer, Wochenstunden, Arbeitstage, Eintritt, Ende von Probezeit und Befristung, Urlaubstage, Startsaldo, Abteilung, Geburtsdatum, Telefon und Sprache (z. B. Türkisch, für Einladung und App) werden erkannt, wenn es sie gibt.</p>
+          <p className="text-sm text-muted mb-3">In Excel die Zeilen samt Überschriften markieren, kopieren und hier einfügen, oder von Hand eine Person je Zeile schreiben: „Anna Huber, anna@mail.at, 20 Std“. Nötig ist nur der Name. Ohne E-Mail-Adresse schickst du nachher einen Link per WhatsApp, oder die Person stempelt am gemeinsamen Tablet. Personalnummer, Wochenstunden, Arbeitstage, Eintritt, Ende von Probezeit und Befristung, Urlaubstage, Startsaldo, Abteilung, Geburtsdatum, Kostensatz, Telefon und Sprache (z. B. Türkisch, für Einladung und App) werden erkannt, wenn es sie gibt.</p>
           <textarea className="input font-mono text-xs min-h-[7rem]" aria-label="Mitarbeiterliste" value={text} onChange={(e) => setText(e.target.value)} placeholder={'Name\tE-Mail\tWochenstunden\tEintritt\nAnna Huber\tanna@firma.at\t38,5\t01.09.2020'} />
           <div className="mt-3 flex flex-col sm:flex-row sm:items-center gap-3">
             <button className="btn-primary" onClick={() => read({ text })} disabled={busy || !text.trim()}>
@@ -329,6 +342,21 @@ function StaffImportOpen({ weekly, usual, midMonth }: { weekly: string; usual: D
               In der Liste sind keine Wochenstunden erkannt: Alle bekommen {weekly}.{unused.length > 0 ? ' Stehen sie in einer Spalte, wähle sie oben bei „Wochenstunden“ aus.' : ' Bei einzelnen Personen kannst du sie danach unter „Stammdaten“ ändern.'}
             </p>
           )}
+          {longer.length > 0 && (
+            <div className="text-sm rounded-lg px-3 py-2 mt-2 bg-amber-50 text-amber-900" data-testid="staff-longer">
+              <p>
+                {longer.length === 1 ? `${longer[0].name} hat` : `${longer.length} Personen haben`} mehr als {fmtH(rules.overtimeThresholdWeeklyMinutes)} pro Woche im Vertrag. So lange dauert bei euch die normale Woche, alles darüber zählt jede Woche als Überstunde.
+              </p>
+              {longer.some((r) => r.weeklyMinutes === 2400) && (
+                <>
+                  <button className="btn-secondary btn-sm mt-2" onClick={fortyHours} disabled={busy}>
+                    {busy ? <Spinner /> : 'Bei uns sind 40 Stunden Vollzeit'}
+                  </button>
+                  <p className="text-xs mt-1">Gilt für den ganzen Betrieb und steht unter Einstellungen bei den Arbeitszeitregeln. Bleibt es bei {fmtH(rules.overtimeThresholdWeeklyMinutes)}, musst du nichts tun.</p>
+                </>
+              )}
+            </div>
+          )}
           {apprentices.length > 0 && (
             <p className="text-sm rounded-lg px-3 py-2 mt-2 bg-amber-50 text-amber-800 [overflow-wrap:anywhere]" data-testid="staff-age">
               {apprentices.join(', ')}: Geburtsdatum fehlt oder ist nicht lesbar. Nötig ist es nur bei Personen unter 18: Für sie gelten strengere Arbeitszeiten (KJBG), und Fairhours kann sie sonst nicht prüfen. Bitte in der Liste ergänzen (z. B. 24.03.2010) oder später unter „Stammdaten“ eintragen.
@@ -356,7 +384,7 @@ function StaffImportOpen({ weekly, usual, midMonth }: { weekly: string; usual: D
                       {r.state !== 'skipped' && <div className="text-xs text-muted">{r.email || (r.state === 'error' ? '–' : 'ohne E-Mail')}</div>}
                       {/* on a phone the other columns lie outside the picture */}
                       {r.state === 'new' && <div className="text-xs sm:hidden">{fmtH(r.weeklyMinutes)}, {daysOf(r)}, {fmtNumber(r.vacationDays)} Tage Urlaub</div>}
-                      {r.state === 'new' && (r.department || r.birthDate || r.phone || r.phoneUnread || r.lang || r.langUnknown || r.probation || r.fixedTerm || r.datesLeftOut) && <div className="text-xs text-muted">{[r.department, r.probation && `Probezeit bis ${fmtDate(r.probation)}`, r.fixedTerm && `befristet bis ${fmtDate(r.fixedTerm)}`, ...(r.datesLeftOut ?? []), r.phone, r.phoneUnread && `Telefon „${r.phoneUnread}“ nicht lesbar, wird nicht übernommen`, r.lang && LANG_NAMES[r.lang], r.langUnknown && `Sprache „${r.langUnknown}“ keine der App-Sprachen, die Person wählt selbst`, r.birthDate && `unter 18, geboren ${fmtDate(r.birthDate)}`].filter(Boolean).join(' · ')}</div>}
+                      {r.state === 'new' && (r.department || r.birthDate || r.hourlyCost !== null || r.phone || r.phoneUnread || r.lang || r.langUnknown || r.probation || r.fixedTerm || r.datesLeftOut) && <div className="text-xs text-muted">{[r.department, r.probation && `Probezeit bis ${fmtDate(r.probation)}`, r.fixedTerm && `befristet bis ${fmtDate(r.fixedTerm)}`, ...(r.datesLeftOut ?? []), r.hourlyCost !== null && `${fmtEuro(r.hourlyCost)} je Stunde`, r.phone, r.phoneUnread && `Telefon „${r.phoneUnread}“ nicht lesbar, wird nicht übernommen`, r.lang && LANG_NAMES[r.lang], r.langUnknown && `Sprache „${r.langUnknown}“ keine der App-Sprachen, die Person wählt selbst`, r.birthDate && `unter 18, geboren ${fmtDate(r.birthDate)}`].filter(Boolean).join(' · ')}</div>}
                       {r.error && (
                         <div className="text-xs text-red-700" id={`fault-${r.row}`}>
                           Zeile {r.row}: {r.error}

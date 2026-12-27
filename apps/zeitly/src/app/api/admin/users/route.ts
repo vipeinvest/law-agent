@@ -133,7 +133,7 @@ export const POST = handler(async (req) => {
 });
 
 const contractChanged = () => new ApiError(409, 'Der Vertrag wurde inzwischen an anderer Stelle geändert. Bitte die Seite neu laden und die Änderung noch einmal eintragen.');
-const patchSchema = personSchema.partial().extend({ id: z.string().uuid(), active: z.boolean().optional(), /** The contract that the form was opened with. */ version: z.string().max(100).optional() });
+const patchSchema = personSchema.partial().extend({ id: z.string().uuid(), active: z.boolean().optional(), /** Only this one figure; the contract stays as it is. */ hourlyCost: employmentSchema.shape.hourlyCost, /** The contract that the form was opened with. */ version: z.string().max(100).optional() });
 
 export const PATCH = handler(async (req) => {
   const s = await apiSession('admin', { afterTrial: 'open' });
@@ -178,6 +178,10 @@ export const PATCH = handler(async (req) => {
   if (b.departmentId !== undefined) add('department_id', b.departmentId);
   if (b.lang !== undefined) add('lang', b.lang);
   if (b.employment) add('employment', JSON.stringify(b.employment));
+  else if (b.hourlyCost !== undefined) {
+    params.push(b.hourlyCost);
+    sets.push(`employment = coalesce(employment, '{}'::jsonb) || jsonb_build_object('hourlyCost', $${params.length}::numeric)`);
+  }
   if (b.active !== undefined) add('active', b.active);
   if (!sets.length) return json({ user: before });
   sets.push('updated_at = now()');

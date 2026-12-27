@@ -2,8 +2,9 @@ import 'server-only';
 import type { DbClient } from '@/db/client';
 import { addDays, toISODate } from '@/domain/time';
 import type { Session } from './auth';
+import { hourlyRate } from './departments';
 import type { UserRow } from './org';
-import { listUsers } from './repo';
+import { listUsers, recordsTime } from './repo';
 import { vacationYears } from './vacation';
 
 export interface MissingDetails {
@@ -14,6 +15,10 @@ export interface MissingDetails {
   /** Vacation of this year without what was open before; `perYear` as in the contract. Not asked of owners who just look after the app. */
   vacation: { perYear: number } | null;
 }
+
+/** Whose hours cost nothing on the page of costs, because nobody has said what they cost. An admin cannot change owners. */
+export const withoutRate = async (db: DbClient, s: Session): Promise<Array<{ id: string; name: string }>> =>
+  (await listUsers(db, s.org.id)).filter((u) => isStaff(u) && recordsTime(u) && hourlyRate(u) === null && (u.role !== 'owner' || s.user.role === 'owner')).map((u) => ({ id: u.id, name: u.name }));
 
 const isStaff = (u: UserRow) => u.role !== 'payroll';
 /** Access may end before the last payslip is written. */

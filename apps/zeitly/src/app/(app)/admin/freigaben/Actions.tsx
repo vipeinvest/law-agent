@@ -11,13 +11,14 @@ import type { ReopenPreview } from '@/lib/periods';
 import type { SnapshotDifference } from '@/lib/snapshot';
 
 export const PeriodActions = whileOpen(PeriodActionsNow);
-function PeriodActionsNow({ userId, year, month, canReopen, status }: { userId: string; year: number; month: number; canReopen: boolean; status: string }) {
+function PeriodActionsNow({ userId, year, month, canReopen, status, problems = [] }: { userId: string; year: number; month: number; canReopen: boolean; status: string; /** Violations of the law in the month, to be seen before it is approved. */ problems?: string[] }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [preview, setPreview] = useState<ReopenPreview | null>(null);
   /** days without times that nobody has explained, to be seen before the month is approved */
   const [gaps, setGaps] = useState<string[] | null>(null);
+  const [asking, setAsking] = useState(false);
   async function post(body: Record<string, unknown>) {
     setBusy(true);
     setErr(null);
@@ -25,11 +26,15 @@ function PeriodActionsNow({ userId, year, month, canReopen, status }: { userId: 
     setBusy(false);
     if (!res?.ok) {
       const data = await res?.json().catch(() => null);
-      if (Array.isArray(data?.details?.missing)) return setGaps(data.details.missing);
+      if (Array.isArray(data?.details?.missing)) {
+        setAsking(false);
+        return setGaps(data.details.missing);
+      }
       return setErr(data?.error || (res ? 'Fehler' : 'Keine Verbindung. Bitte nochmals versuchen.'));
     }
     setPreview(null);
     setGaps(null);
+    setAsking(false);
     router.refresh();
   }
   async function askReopen() {
@@ -44,7 +49,7 @@ function PeriodActionsNow({ userId, year, month, canReopen, status }: { userId: 
   return (
     <div className="flex items-center gap-2">
       {(status === 'submitted' || status === 'open' || status === 'reopened') && (
-        <button className="btn-primary btn-sm" disabled={busy} onClick={() => post({ action: 'approve' })} data-testid="approve-period">
+        <button className="btn-primary btn-sm" disabled={busy} onClick={() => (problems.length ? setAsking(true) : post({ action: 'approve' }))} data-testid="approve-period">
           {busy ? <Spinner /> : 'Freigeben'}
         </button>
       )}
@@ -53,7 +58,30 @@ function PeriodActionsNow({ userId, year, month, canReopen, status }: { userId: 
           Wieder öffnen
         </button>
       )}
-      {err && !preview && !gaps && <span className="text-xs text-red-700">{err}</span>}
+      {err && !preview && !gaps && !asking && <span className="text-xs text-red-700">{err}</span>}
+      {asking && (
+        <Sheet title={`${fmtMonth(year, month)} trotzdem freigeben?`} onClose={() => setAsking(false)}>
+          <div className="space-y-3 text-sm text-left" data-testid="approve-problems">
+            <p>{problems.length === 1 ? 'In diesem Monat steht ein Verstoß gegen die Arbeitszeitregeln:' : `In diesem Monat stehen ${problems.length} Verstöße gegen die Arbeitszeitregeln:`}</p>
+            <ul className="space-y-1">
+              {problems.slice(0, 8).map((p) => (
+                <li key={p}>{p}</li>
+              ))}
+              {problems.length > 8 && <li className="text-muted">und {problems.length - 8} weitere</li>}
+            </ul>
+            <p className="text-muted">Stimmen die Zeiten, bleiben die Verstöße im Nachweis stehen. Ist etwas falsch eingetragen, korrigiere es vor der Freigabe.</p>
+            {err && <p className="text-red-700">{err}</p>}
+            <div className="flex flex-wrap gap-2">
+              <button className="btn-primary flex-1" disabled={busy} onClick={() => post({ action: 'approve' })}>
+                {busy ? <Spinner /> : 'Trotzdem freigeben'}
+              </button>
+              <Link className="btn-secondary" href={`/admin/mitarbeiter/${userId}?m=${year}-${String(month).padStart(2, '0')}`} onClick={() => setAsking(false)}>
+                Zeiten ansehen
+              </Link>
+            </div>
+          </div>
+        </Sheet>
+      )}
       {gaps && (
         <Sheet title={`${fmtMonth(year, month)} trotzdem freigeben?`} onClose={() => setGaps(null)}>
           <div className="space-y-3 text-sm text-left" data-testid="approve-gaps">
@@ -83,7 +111,7 @@ const PORTION = 50;
 
 /** One decision for all months in which nothing stands out. */
 export const ApproveClean = whileOpen(ApproveCleanNow);
-function ApproveCleanNow({ items, which = 'submitted' }: { /** open: nobody has handed them in */ which?: 'submitted' | 'open'; items: Array<{ userId: string; year: number; month: number; name: string; /** worked */ hours: string }> }) {
+function ApproveCleanNow({ items, which = 'submitted', paid }: { /** open: nobody has handed them in */ which?: 'submitted' | 'open'; items: Array<{ userId: string; year: number; month: number; name: string; /** worked */ hours: string; /** What becomes of overtime and work on holidays. */ more: string | null }>; /** What all of them together bring to be paid out ("33:45 h"). */ paid: string | null }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [done, setDone] = useState(0);
@@ -121,10 +149,16 @@ function ApproveCleanNow({ items, which = 'submitted' }: { /** open: nobody has 
           <div className="card w-full sm:max-w-md p-5 rounded-b-none sm:rounded-b-[var(--radius)] max-h-[92dvh] overflow-auto space-y-3">
             <h2 className="font-semibold text-lg">{items.length} Monate freigeben</h2>
             <p className="text-muted">{which === 'open' ? 'Keine Verstöße oder Hinweise, keine fehlenden Tage, keine offenen Anträge. Diese Monate hat noch niemand bestätigt. Das steht so im Nachweis, bis die Person nach der Freigabe gegenzeichnet.' : 'Selbst eingereicht, keine Verstöße oder Hinweise, keine fehlenden Tage, keine Anmerkung.'}</p>
+            {paid && (
+              <p data-testid="approve-paid">
+                Zusammen werden <strong className="tabular-nums">{paid}</strong> zusätzlich ausbezahlt.
+              </p>
+            )}
             <ul className="space-y-0.5">
               {items.map((i) => (
                 <li key={`${i.userId}-${i.year}-${i.month}`}>
                   {i.name} · {fmtMonth(i.year, i.month)} <span className="text-muted tabular-nums">· {i.hours}</span>
+                  {i.more && <span className="block pl-3 tabular-nums">{i.more}</span>}
                 </li>
               ))}
             </ul>

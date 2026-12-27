@@ -180,6 +180,8 @@ const dict: Dict = {
   'Stornieren': 'İptal et',
   'Stornierung beantragen': 'İptal talep et',
   'Grund': 'Neden',
+  'Schon Arbeitszeiten eingetragen: {days}. Stimmt das Datum?': 'Çalışma saatleri zaten girilmiş: {days}. Tarih doğru mu?',
+  'Trotzdem eintragen': 'Yine de gir',
   'Bis zur Entscheidung bleibt die Abwesenheit eingetragen.': 'Karar verilene kadar izin kayıtlı kalır.',
   'Abbrechen': 'Vazgeç',
   'Antrag zurückziehen?': 'Talep geri çekilsin mi?',

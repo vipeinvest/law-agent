@@ -5,7 +5,7 @@ import { Field, Spinner } from '@/components/ui';
 import { DayHoursFields, dayHoursProblem } from '@/components/DayHoursFields';
 import { HoursInput } from '@/components/HourInputs';
 import { ROLE_LABELS, WEEKDAYS_SHORT } from '@/lib/format';
-import { changeFrom, currentSince, replacedBy, describeContract, sameContract, withVacationDays } from '@/domain/contract';
+import { beyondText, beyondWeek, changeFrom, currentSince, replacedBy, describeContract, sameContract, withVacationDays } from '@/domain/contract';
 import { dayTexts, fitsWeek, readDays, usualDayHours, type DayHours, type DayTexts } from '@/domain/day-hours';
 import { isYouth } from '@/domain/youth';
 import { leadOf, PROBATIONS, probationEnd, type Probation } from '@/domain/contract-dates';
@@ -14,7 +14,7 @@ import { PHONE_HINT, readPhone } from '@/domain/phone';
 import { addDays, formatMinutes, toISODate } from '@/domain/time';
 import { fmtDate } from '@/lib/format';
 import { LANG_NAMES, LANGS } from '@/i18n/core';
-import type { Employment, Role } from '@/domain/types';
+import type { Employment, OrgRules, Role } from '@/domain/types';
 
 export interface EmployeeFormValue {
   id?: string;
@@ -64,7 +64,7 @@ function More({ fresh, what, children }: { fresh: boolean; what: string; childre
 
 const PROBATION_TEXT: Record<Probation, string> = { '14d': '14 Tage', '1m': 'ein Monat', '3m': 'Lehre: drei Monate' };
 
-export function EmployeeForm({ initial, version: opened, managers, departments, isOwner, selfId, usual, questionnaire = true, settlesOvertime = false, paysHolidays = false }: { initial: EmployeeFormValue; /** of the contract, see contractVersion */ version?: string; managers: Array<{ id: string; name: string }>; departments: Array<{ id: string; name: string }>; isOwner: boolean; selfId: string; /** the usual week of the company, for new people */ usual?: { weeklyMinutes: number; workDays: number[]; dayHours?: DayHours | null }; /** personnel questionnaire available */ questionnaire?: boolean; /** the company settles overtime every month */ settlesOvertime?: boolean; /** and pays work on public holidays */ paysHolidays?: boolean }) {
+export function EmployeeForm({ initial, version: opened, managers, departments, isOwner, selfId, usual, questionnaire = true, settlesOvertime = false, paysHolidays = false, rules }: { initial: EmployeeFormValue; /** of the contract, see contractVersion */ version?: string; managers: Array<{ id: string; name: string }>; departments: Array<{ id: string; name: string }>; isOwner: boolean; selfId: string; /** the usual week of the company, for new people */ usual?: { weeklyMinutes: number; workDays: number[]; dayHours?: DayHours | null }; /** personnel questionnaire available */ questionnaire?: boolean; /** the company settles overtime every month */ settlesOvertime?: boolean; /** and pays work on public holidays */ paysHolidays?: boolean; rules: OrgRules }) {
   const router = useRouter();
   const [v, setV] = useState(initial);
   const [saved, setSaved] = useState(initial.employment);
@@ -353,6 +353,11 @@ export function EmployeeForm({ initial, version: opened, managers, departments, 
                 setHours({ ...hours, weekly });
                 follow(parseHours(weekly), emp.workDays);
               }} />
+              {beyondWeek(typed, rules) > 0 && (
+                <p className="text-xs text-amber-800 mt-1" data-testid="beyond-week">
+                  {beyondText(typed, rules)} Ist bei euch Vollzeit 40 Stunden, ändere es unter Einstellungen bei den Arbeitszeitregeln.
+                </p>
+              )}
             </Field>
             <Field label="Arbeitstage">
               <div className="flex gap-1 flex-wrap">

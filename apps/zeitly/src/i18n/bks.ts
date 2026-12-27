@@ -180,6 +180,8 @@ const dict: Dict = {
   'Stornieren': 'Storniraj',
   'Stornierung beantragen': 'Zatraži storniranje',
   'Grund': 'Razlog',
+  'Schon Arbeitszeiten eingetragen: {days}. Stimmt das Datum?': 'Radno vrijeme je već upisano: {days}. Je li datum tačan?',
+  'Trotzdem eintragen': 'Ipak upiši',
   'Bis zur Entscheidung bleibt die Abwesenheit eingetragen.': 'Do odluke odsustvo ostaje upisano.',
   'Abbrechen': 'Odustani',
   'Antrag zurückziehen?': 'Povući zahtjev?',

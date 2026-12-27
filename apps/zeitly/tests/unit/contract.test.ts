@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { changeFrom, contractOn, contractsBetween, describeContract, replacedBy, sameContract } from '@/domain/contract';
+import { beyondText, beyondWeek, changeFrom, contractOn, contractsBetween, describeContract, replacedBy, sameContract } from '@/domain/contract';
 import { evaluatePeriod } from '@/domain/rules';
 import { DEFAULT_EMPLOYMENT, DEFAULT_RULES, type Absence, type Employment, type TimeEntry } from '@/domain/types';
 import { countAbsenceDays } from '@/domain/workday';
@@ -126,5 +126,22 @@ describe('month calculation', () => {
     const late = changeFrom(left, { ...left, weeklyMinutes: 1200 }, '2026-10-01');
     const september = ['2026-09-28', '2026-09-29'].map((d) => work(d, 600));
     expect(evaluate(late, 9, september).mehrarbeitMinutes).toBe(evaluate(left, 9, september).mehrarbeitMinutes);
+  });
+});
+
+describe('a contract longer than the week of the company', () => {
+  const rules = { ...DEFAULT_RULES, normalWeeklyMinutes: 2310, overtimeThresholdWeeklyMinutes: 2310 };
+  it('says how much overtime every whole week brings', () => {
+    expect(beyondWeek(full, rules)).toBe(90);
+    expect(beyondText(full, rules)).toBe('Der Vertrag hat 40:00 h pro Woche, Überstunden beginnen bei euch nach 38:30 h. In jeder vollen Woche entstehen deshalb 1:30 h Überstunden.');
+    // and that is what the month is calculated with
+    const week = ['05', '06', '07', '08', '09'].map((d) => work(`2026-10-${d}`, 480));
+    const month = evaluatePeriod({ userId: 'u', year: 2026, month: 10, rules, employment: full, entries: week, absences: [], balanceStartMinutes: 0 });
+    expect(month.overtimeMinutes).toBe(90);
+  });
+  it('says nothing where no overtime comes from it', () => {
+    for (const c of [part, { ...full, weeklyMinutes: 2310 }, { ...full, allIn: true }, { ...full, azgExempt: true }, { ...full, recordsTime: false }]) expect(beyondWeek(c, rules)).toBe(0);
+    expect(beyondWeek({ ...full, weeklyMinutes: 2700 }, DEFAULT_RULES)).toBe(0); // from 40 hours on it is the law
+    expect(beyondWeek({ ...full, gleitzeit: true }, { ...rules, overtimeAccount: { from: '2026-01', overtime: 'pay', extra: 'pay', surcharge: 'pay', percent50: 50, percent100: 100 } })).toBe(0);
   });
 });

@@ -9,7 +9,7 @@ import { toISODate } from '@/domain/time';
 import { inviteUntold } from '@/lib/invite';
 import { leavingNotes, leavingOf } from '@/lib/leaving';
 import { getLastMails } from '@/lib/mail';
-import { missingDetails } from '@/lib/staff-details';
+import { missingDetails, withoutRate } from '@/lib/staff-details';
 import { vacationYear } from '@/lib/vacation';
 
 let b: Bench;
@@ -90,4 +90,21 @@ it('the tax adviser is told what the access is for', async () => {
   expect(mail.subject).toContain('Zugang zu den Lohndaten');
   expect(mail.text).toContain('Ändern kannst du dort keine Zeiten');
   expect(mail.text).not.toContain('erfasst Arbeitszeiten ab sofort');
+});
+
+it('a cost rate alone changes nothing else in the contract', async () => {
+  const owner = await b.addUser('owner', 'Olga Inhaber', { startDate: today });
+  const admin = await b.addUser('admin', 'Kai Kosten', { recordsTime: false, startDate: today });
+  const u = await b.addUser('employee', 'Rita Rate', { weeklyMinutes: 1200, startDate: '2020-01-01' });
+  const names = async (who: string) => (await withoutRate(b.db, await b.session(who))).map((p) => p.name);
+  // an admin cannot change owners, and whoever records nothing costs nothing here
+  expect(await names(owner)).toEqual(expect.arrayContaining(['Olga Inhaber', 'Rita Rate']));
+  expect(await names(admin)).not.toContain('Olga Inhaber');
+  expect(await names(admin)).not.toContain('Kai Kosten');
+  const before = (await b.user(u)).employment;
+  await b.as(admin);
+  expect((await b.call(users.PATCH, { method: 'PATCH', body: { id: u, hourlyCost: 28.5 } })).status).toBe(200);
+  expect((await b.user(u)).employment).toEqual({ ...before, hourlyCost: 28.5 });
+  expect(await names(admin)).not.toContain('Rita Rate');
+  expect((await b.call(users.PATCH, { method: 'PATCH', body: { id: u, hourlyCost: 2000 } })).status).toBe(400);
 });

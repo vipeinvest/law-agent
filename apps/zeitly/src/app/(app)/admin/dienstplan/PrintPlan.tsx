@@ -15,7 +15,7 @@ interface PrintShift {
  * The week for the notice board, shown on paper only. Everybody reads it there: it has names, times and
  * places, but no hours, notes, open shifts or reasons why somebody is off.
  */
-export function PrintPlan({ company, title, department, days, users, shifts, unpublished, printedAt, places }: { company: string; title: string; department: string | null; days: ISODate[]; users: Array<{ id: string; name: string }>; shifts: PrintShift[]; unpublished: boolean; printedAt: string; places: Places }) {
+export function PrintPlan({ company, title, department, days, holidays, users, shifts, unpublished, printedAt, places }: { company: string; title: string; department: string | null; days: ISODate[]; holidays: Record<ISODate, { name: string }>; users: Array<{ id: string; name: string }>; shifts: PrintShift[]; unpublished: boolean; printedAt: string; places: Places }) {
   const rows = users.map((u) => ({ key: u.id, name: u.name, shifts: shifts.filter((x) => x.userId === u.id) })).filter((r) => r.shifts.length);
   return (
     <div data-print data-testid="print-plan" className="print-landscape hidden print:block text-black">
@@ -32,6 +32,7 @@ export function PrintPlan({ company, title, department, days, users, shifts, unp
             {days.map((d, i) => (
               <th key={d} scope="col">
                 {WEEKDAYS_SHORT[i]} {fmtDate(d, { year: false })}
+                {holidays[d] && <span className="block font-normal">{holidays[d].name}</span>}
               </th>
             ))}
           </tr>

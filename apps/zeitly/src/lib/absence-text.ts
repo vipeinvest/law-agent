@@ -9,6 +9,8 @@ export interface Saved {
   /** Minutes left in the time account after all time off, only for time off in lieu. */
   time?: number | null;
   unfilled?: number;
+  /** For whoever entered it for somebody else: the first shift that needs a stand-in, and how many there are. */
+  replace?: { count: number; monday: string; shift: string };
   told?: boolean;
 }
 /** What has happened, and what the person may still have to do. */

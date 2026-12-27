@@ -3,9 +3,11 @@ import type { DbClient } from '@/db/client';
 import { availabilityFor } from '@/domain/availability';
 import { isYouth } from '@/domain/youth';
 import { contractOn } from '@/domain/contract';
+import { holidayMap } from '@/domain/holidays';
 import { evaluatePeriod } from '@/domain/rules';
-import { addDays, localDateTimeToInstant, minutesBetween, toISODate, toLocalTime, weekStart } from '@/domain/time';
-import type { EntryLocation, TimeEntry, Violation } from '@/domain/types';
+import { dailyTargetMinutes } from '@/domain/workday';
+import { addDays, isoWeekday, localDateTimeToInstant, minutesBetween, toISODate, toLocalTime, weekStart } from '@/domain/time';
+import type { Employment, EntryLocation, TimeEntry, Violation } from '@/domain/types';
 import { ApiError } from './api';
 import { audit, type AuditActor } from './audit';
 import { hasRole, type Session } from './auth';
@@ -50,6 +52,8 @@ export interface Candidate {
   wants: boolean;
   /** Was planned or worked at this place in the last months. */
   knowsPlace: boolean;
+  /** By contract the day is a working day anyway, without a shift in the plan. */
+  worksAnyway: boolean;
   /** Hours of the week with this shift, next to those of the contract. */
   weekMinutes: number;
   contractMinutes: number;
@@ -188,7 +192,13 @@ export function judge(org: OrgRow, u: UserRow, sh: ShiftRow, at: Surroundings): 
   if (second?.startAt && second.endAt) ask.push(`arbeitet an dem Tag schon ${hours(second)}`);
   const monday = weekStart(sh.date);
   const week = work.filter((e) => e.type === 'work' && e.date >= monday && e.date <= addDays(monday, 6)).reduce((sum, e) => sum + netOf(e), 0);
-  return { userId: u.id, name: u.name, fit: no.length ? 'no' : ask.length ? 'ask' : 'ok', reasons: no.length ? no : ask, wants: wishes.yes.length > 0, knowsPlace: at.there.has(u.id), weekMinutes: week + netOf(extra), contractMinutes: contractOn(emp, sh.date).weeklyMinutes };
+  return { userId: u.id, name: u.name, fit: no.length ? 'no' : ask.length ? 'ask' : 'ok', reasons: no.length ? no : ask, wants: wishes.yes.length > 0, knowsPlace: at.there.has(u.id), worksAnyway: worksAnyway(org, emp, sh.date) && !work.some((e) => e.date === sh.date), weekMinutes: week + netOf(extra), contractMinutes: contractOn(emp, sh.date).weeklyMinutes };
+}
+
+/** Whoever has fixed hours works on this day without being in the plan. */
+function worksAnyway(org: OrgRow, emp: Employment, date: string): boolean {
+  const contract = contractOn(emp, date);
+  return contract.targetMode !== 'plan' && dailyTargetMinutes(contract, isoWeekday(date)) > 0 && (holidayMap([Number(date.slice(0, 4))], orgRules(org).extraHolidays).get(date)?.factor ?? 0) < 1;
 }
 
 export const isEmployed = (org: OrgRow, u: UserRow, date: string) => {
@@ -271,7 +281,7 @@ export async function findReplacement(db: DbClient, s: Session, id: string): Pro
   const rank = { ok: 0, ask: 1, no: 2 };
   const elsewhere = new Set(people.filter((u) => department && u.department_id !== department).map((u) => u.id));
   const free = (c: Candidate) => c.contractMinutes - c.weekMinutes;
-  candidates.sort((a, b) => rank[a.fit] - rank[b.fit] || Number(elsewhere.has(a.userId)) - Number(elsewhere.has(b.userId)) || Number(b.wants) - Number(a.wants) || Number(b.knowsPlace) - Number(a.knowsPlace) || free(b) - free(a) || a.name.localeCompare(b.name, 'de'));
+  candidates.sort((a, b) => rank[a.fit] - rank[b.fit] || Number(elsewhere.has(a.userId)) - Number(elsewhere.has(b.userId)) || Number(b.wants) - Number(a.wants) || Number(a.worksAnyway) - Number(b.worksAnyway) || Number(b.knowsPlace) - Number(a.knowsPlace) || free(b) - free(a) || a.name.localeCompare(b.name, 'de'));
   const anybody = owner ? { ...owner, employment: { ...owner.employment, birthDate: null } } : { ...s.user, employment: {} };
   const problems = findings(s.org, anybody, [planEntry(sh, anybody.id, s.org.time_zone)], sh, []).map((v) => `${v.message} (${v.legalRef})`);
   const wish = await isOffered(db, sh);
@@ -639,10 +649,13 @@ export async function unfilledShifts(db: DbClient, s: Session): Promise<Unfilled
   });
 }
 
+/** Shifts that nobody covers while this person is away. Those taken out or given away in the meantime need nobody any more. */
+export const unfilledOf = async (db: DbClient, org: OrgRow, userId: string, from: string, to: string): Promise<ShiftRow[]> =>
+  (await listShifts(db, org.id, from, to, userId)).filter((x) => knownVersion(x) && !x.adopted_entry_id && !isOver(x, org));
+
 /** Somebody reports sick: whoever plans hears which shifts are left without anybody. `told` is false when no mail went out. */
 export async function reportUnfilled(db: DbClient, s: Session, from: string, to: string): Promise<{ count: number; told: boolean }> {
-  // shifts taken out or given away in the meantime need nobody any more
-  const open = (await listShifts(db, s.org.id, from, to, s.user.id)).filter((x) => knownVersion(x) && !x.adopted_entry_id && !isOver(x, s.org));
+  const open = await unfilledOf(db, s.org, s.user.id, from, to);
   if (!open.length) return { count: 0, told: true };
   const [first] = open;
   const list = open.slice(0, 10).map((x) => shiftLine(x)).join('\n') + (open.length > 10 ? `\nund ${open.length - 10} weitere` : '');

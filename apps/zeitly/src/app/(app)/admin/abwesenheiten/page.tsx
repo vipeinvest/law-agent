@@ -21,6 +21,7 @@ import { StandsIn } from '../StandsIn';
 import { CompanyHoliday } from './CompanyHoliday';
 import { ExtraHoursCard } from './ExtraHoursCard';
 import { OldVacation } from './OldVacation';
+import { EnterAbsence } from './EnterAbsence';
 
 export const dynamic = 'force-dynamic';
 
@@ -80,6 +81,7 @@ export default async function TeamAbsencesPage({ searchParams }: { searchParams:
         }
       />
       <StandsIn s={s} />
+      <EnterAbsence today={today} people={people.filter((u) => u.id !== s.user.id).map((u) => ({ id: u.id, name: u.name }))} />
       <DepartmentTabs className="mb-3" departments={departments} current={department} href={(id) => href([year, month], id)} />
       <Card className="mb-4">
         {calendar.rows.length === 0 ? (

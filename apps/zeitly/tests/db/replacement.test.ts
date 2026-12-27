@@ -73,6 +73,16 @@ describe('who can take a shift', () => {
     expect(r.candidates.map((c) => c.userId).sort()).toEqual([nina, eva, tom].sort());
     expect(r.shift).toMatchObject({ person: 'Sarah Krank', away: null, known: true, started: false, over: false });
     expect(r.candidates.every((c) => c.fit === 'ok')).toBe(true);
+  });
+
+  it('whoever works that day by contract is named after those who are free, people with a roster are not', async () => {
+    await b.db.query(`update zt_users set employment = employment || '{"targetMode":"plan"}' where id = $1`, [tom]);
+    const r = await find(await shift(sick, TUE, '08:00', '16:00'));
+    expect([r.of(tom)!.worksAnyway, r.of(eva)!.worksAnyway]).toEqual([false, true]);
+    expect(r.candidates[0].userId).toBe(tom);
+    // Saturday is free for everybody
+    expect((await find(await shift(sick, '2027-02-06', '08:00', '12:00'))).candidates.some((c) => c.worksAnyway)).toBe(false);
+    await b.db.query(`update zt_users set employment = employment - 'targetMode' where id = $1`, [tom]);
     await b.as(boss);
     expect((await find(r.shift.id)).of(far)).toMatchObject({ fit: 'ok' });
   });

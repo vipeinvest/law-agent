@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { Download, Mail } from 'lucide-react';
 import { Spinner } from '@/components/ui';
 import { MONTHS } from '@/lib/format';
+import type { OpenPay } from '@/lib/open-pay';
 
 /** "3 Monate und 2 Zulagen"; months alone are named also when there are none. */
 const what = (months: number, items: number) => [months || !items ? `${months} ${months === 1 ? 'Monat' : 'Monate'}` : '', items ? `${items} ${items === 1 ? 'Zulage oder Prämie' : 'Zulagen und Prämien'}` : ''].filter(Boolean).join(' und ');
@@ -13,7 +14,7 @@ const what = (months: number, items: number) => [months || !items ? `${months} $
 export const itemNote = (d: { gone?: number; again?: number }) =>
   `${d.gone ? ` Achtung: ${d.gone === 1 ? 'Eine Zulage oder Prämie aus deinen Dateien wurde' : `${d.gone} Zulagen oder Prämien aus deinen Dateien wurden`} inzwischen entfernt. Bitte die Dateien neu laden.` : ''}${d.again ? ` ${d.again} ${d.again === 1 ? 'Zulage oder Prämie war' : 'Zulagen und Prämien waren'} schon als gemeldet markiert.` : ''}`;
 
-export function ExportPanel({ year, month, payrollEmail, canRemember, approves, program, employees, approvals, items, corrections }: { year: number; month: number; payrollEmail: string | null; canRemember: boolean; approves: boolean; /** The file for the payroll program: there already, and may it be set up by this person? */ program: { set: boolean; may: boolean }; /** Pay items that payroll was not told yet. */ items: string[]; employees: Array<{ id: string; name: string; status: string }>; /** What the files of this page hold and payroll was not told yet */ approvals: Array<{ id: string; approvedAt: string }>; /** Corrected months with a difference */ corrections: string[] }) {
+export function ExportPanel({ year, month, payrollEmail, canRemember, approves, program, employees, approvals, items, corrections, undecided }: { /** Allowances, trips and receipts that are in no file yet. */ undecided: OpenPay[]; year: number; month: number; payrollEmail: string | null; canRemember: boolean; approves: boolean; /** The file for the payroll program: there already, and may it be set up by this person? */ program: { set: boolean; may: boolean }; /** Pay items that payroll was not told yet. */ items: string[]; employees: Array<{ id: string; name: string; status: string }>; /** What the files of this page hold and payroll was not told yet */ approvals: Array<{ id: string; approvedAt: string }>; /** Corrected months with a difference */ corrections: string[] }) {
   const router = useRouter();
   const [to, setTo] = useState(payrollEmail ?? '');
   const [opts, setOpts] = useState({ includeJournals: true, includeProjects: false, markExported: true });
@@ -28,9 +29,12 @@ export function ExportPanel({ year, month, payrollEmail, canRemember, approves, 
   const open = approvals.length + items.length;
   const notApproved = employees.filter((e) => e.status !== 'approved' && e.status !== 'exported').length;
 
+  /** The last chance to notice what is not in the files. */
+  const without = undecided.length ? `\n\nNoch nicht eingetragen und deshalb nicht dabei:\n${undecided.map((x) => x.text).join('\n')}` : '';
+
   async function mark() {
     const extra = corrections.length ? `\n\nDarin sind Korrekturen und Nachträge zu früheren Monaten:\n${corrections.join('\n')}\n\nSie stehen im Excel und in „Korrekturen (CSV)“, nicht in „Lohnarten (CSV)“.` : '';
-    if (!confirm(`${what(approvals.length, items.length)} als exportiert markieren?${extra}`)) return;
+    if (!confirm(`${what(approvals.length, items.length)} als exportiert markieren?${without}${extra}`)) return;
     setBusy(true);
     setMarked(null);
     const r = await fetch('/api/periods', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'export', year, month, periods: approvals, items }) }).catch(() => null);
@@ -42,7 +46,7 @@ export function ExportPanel({ year, month, payrollEmail, canRemember, approves, 
   }
 
   async function send() {
-    if (!confirm(`Export für ${MONTHS[month - 1]} ${year} an ${to} senden?`)) return;
+    if (!confirm(`Export für ${MONTHS[month - 1]} ${year} an ${to} senden?${without}`)) return;
     setBusy(true);
     setRes(null);
     const r = await fetch('/api/export/send', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ year, month, to: to.trim(), ...opts, remember: other && remember, message: message || undefined }) }).catch(() => null);
@@ -169,6 +173,20 @@ export function ExportPanel({ year, month, payrollEmail, canRemember, approves, 
         <h2 className="font-semibold mb-1">An die Lohnverrechnung senden</h2>
         <p className="text-sm text-muted mb-3">Versendet Excel + PDF per E-Mail und markiert freigegebene Monate als exportiert, samt den Korrekturen zu früheren Monaten.</p>
         {notApproved > 0 && <p className="text-sm text-amber-800 bg-amber-50 rounded-lg p-2 mb-3">{notApproved} {notApproved === 1 ? 'Monat' : 'Monate'} noch nicht freigegeben – Werte können sich noch ändern. {approves ? 'Empfehlung: zuerst unter „Freigaben“ prüfen.' : 'Freigeben kann sie der Betrieb.'}</p>}
+        {undecided.length > 0 && (
+          <p className="text-sm text-amber-800 bg-amber-50 rounded-lg p-2 mb-3" data-testid="undecided">
+            Noch nicht eingetragen und deshalb nicht dabei:{' '}
+            {undecided.map((x, i) => (
+              <span key={x.at}>
+                {i > 0 && ', '}
+                <a className="underline" href={`#${x.at}`}>
+                  {x.text}
+                </a>
+              </span>
+            ))}
+            .
+          </p>
+        )}
         <div className="space-y-3">
           <div>
             <label className="label" htmlFor="x-to">

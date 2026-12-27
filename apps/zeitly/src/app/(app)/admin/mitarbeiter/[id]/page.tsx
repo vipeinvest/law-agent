@@ -3,7 +3,7 @@ import { keepsDatesOf, listContractDates } from '@/lib/contract-dates';
 import { ContractDates } from './ContractDates';
 import { balanceToDate } from '@/domain/workday';
 import { notFound } from 'next/navigation';
-import { contractOn } from '@/domain/contract';
+import { beyondText, beyondWeek, contractOn } from '@/domain/contract';
 import { getDb } from '@/db/client';
 import { requireSession, sessionContext, hasRole } from '@/lib/auth';
 import { getTimer, getUser, isFrozenStatus, isLockedStatus, listAbsences, listUsers, recordsTime, visibleUsers } from '@/lib/repo';
@@ -13,7 +13,7 @@ import { canCountersign, countersignedAt, needsCountersign } from '@/lib/counter
 import { submittedLabel } from '@/lib/export/common';
 import { contractVersion, orgRules, userEmployment } from '@/lib/org';
 import { toISODate, weekStart } from '@/domain/time';
-import { partlyCovered } from '@/domain/open-points';
+import { missingRuns, partlyCovered } from '@/domain/open-points';
 import { flexLimits } from '@/domain/flex';
 import { ABSENCE_LABELS, careLeaveText, flexText, fmtDate, fmtDateTime, fmtH, fmtMonth, fmtRange, PERIOD_LABELS } from '@/lib/format';
 import { Badge, Card, PageHeader, SeverityBadge, Stat } from '@/components/ui';
@@ -51,7 +51,7 @@ import { PlacesProvider } from '@/components/places';
 import { FillDays } from '@/components/FillDays';
 import { PlanAdopt } from '@/components/PlanAdopt';
 import { lastTimes } from '@/lib/fill-days';
-import { blankUnplanned, missingOf, openRequests, unplannedText, workedUnplanned } from '@/lib/open-points';
+import { blankUnplanned, missingOf, openRequests, problemsOf, unplannedText, workedUnplanned } from '@/lib/open-points';
 import { planForDays } from '@/lib/roster';
 import { orgPlaces, placeToday } from '@/lib/places';
 import { ReadAfterTrial } from '@/components/after-trial';
@@ -103,6 +103,8 @@ export default async function EmployeeDetail({ params, searchParams }: { params:
   const last = lastMonth(user);
   const [leaving] = last && (tab === 'urlaub' || (tab === 'zeiten' && last.year === year && last.month === month)) ? await leavingOf(db, s.org, [user], today) : [];
   const care = tab === 'urlaub' ? await careLeave(db, s.org, user, today) : null;
+  const contract = contractOn(evaluated.employment, summary.to);
+  const beyond = summary.overtimeMinutes > 0 ? beyondWeek(contract, rules) : 0;
   const nonInfo = summary.violations.filter((v) => v.severity !== 'info');
   const plan = tab === 'zeiten' ? await planForDays(db, s.org, user.id, summary.from, summary.to, summary.days.flatMap((d) => d.entries)) : {};
   const adoptable = over || isLockedStatus(status) ? 0 : Object.values(plan).filter((day) => day.some((x) => x.adoptable)).length;
@@ -166,7 +168,7 @@ export default async function EmployeeDetail({ params, searchParams }: { params:
       ) : tab === 'stammdaten' ? (
         <div className="space-y-4">
           <ReadAfterTrial>
-            <EmployeeForm version={contractVersion(user)} initial={{ id: user.id, email: user.email ?? '', name: user.name, role: user.role, personnelNo: user.personnel_no ?? '', phone: user.phone ?? '', managerId: user.manager_id ?? '', departmentId: user.department_id ?? '', lang: user.lang ?? '', active: user.active, employment: emp }} managers={managers} departments={await listDepartments(db, s.org.id)} isOwner={s.user.role === 'owner'} selfId={s.user.id} settlesOvertime={!!rules.overtimeAccount} paysHolidays={!!rules.holidayPayFrom} />
+            <EmployeeForm version={contractVersion(user)} initial={{ id: user.id, email: user.email ?? '', name: user.name, role: user.role, personnelNo: user.personnel_no ?? '', phone: user.phone ?? '', managerId: user.manager_id ?? '', departmentId: user.department_id ?? '', lang: user.lang ?? '', active: user.active, employment: emp }} managers={managers} departments={await listDepartments(db, s.org.id)} isOwner={s.user.role === 'owner'} selfId={s.user.id} settlesOvertime={!!rules.overtimeAccount} paysHolidays={!!rules.holidayPayFrom} rules={rules} />
           </ReadAfterTrial>
           {over && user.active && user.id !== s.user.id && (user.role !== 'owner' || s.user.role === 'owner') && (
             <Card title="Zugang">
@@ -209,7 +211,7 @@ export default async function EmployeeDetail({ params, searchParams }: { params:
                 PDF
               </a>
               <ReviewButton userId={user.id} year={year} month={month} />
-              {user.id !== s.user.id || hasRole(s.user, 'admin') ? <PeriodActions userId={user.id} year={year} month={month} canReopen={hasRole(s.user, 'admin')} status={status} /> : null}
+              {user.id !== s.user.id || hasRole(s.user, 'admin') ? <PeriodActions userId={user.id} year={year} month={month} canReopen={hasRole(s.user, 'admin')} status={status} problems={problemsOf(summary)} /> : null}
             </div>
           </div>
           {evaluated.keptTerms && <p className="text-sm text-muted bg-white border border-line rounded-lg p-3">Wieder geöffnet: Es gelten weiter Vertrag und Einstellungen von der Freigabe.</p>}
@@ -221,6 +223,16 @@ export default async function EmployeeDetail({ params, searchParams }: { params:
             <Stat label="Überstunden" value={fmtH(summary.overtimeMinutes)} hint={summary.mehrarbeitMinutes ? `Mehrarbeit ${fmtH(summary.mehrarbeitMinutes)}` : undefined} />
           </div>
           {flex && <p className="text-sm text-muted">{flexText(flex)}</p>}
+          {beyond > 0 && (
+            <p className="text-sm text-muted" data-testid="beyond-week">
+              {beyondText(contract, rules)}{' '}
+              {canEditMaster && (
+                <Link href="/admin/einstellungen#regeln" className="underline">
+                  Arbeitszeitregeln ansehen
+                </Link>
+              )}
+            </p>
+          )}
           {free.length > 0 && !isLockedStatus(status) && (
             <p className="text-sm text-amber-900 bg-amber-50 border border-amber-200 rounded-lg p-3" data-testid="unplanned">
               {unplannedText(free)}: Die Soll-Zeit kommt aus dem Dienstplan, ohne ihn zählt jede Stunde als Plus.{' '}
@@ -292,7 +304,7 @@ export default async function EmployeeDetail({ params, searchParams }: { params:
           )}
           {!over && (
             <Card title="Abwesenheit eintragen (für diese Person)">
-              <AbsenceForm today={today} userId={user.id} />
+              <AbsenceForm key={m} today={today} userId={user.id} gaps={missingRuns(summary.days, missing).map((r) => ({ from: r[0], to: r[r.length - 1] }))} />
             </Card>
           )}
           {absences.length > 0 && (

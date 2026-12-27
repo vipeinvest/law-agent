@@ -60,6 +60,20 @@ test('a company registers itself and sees its first steps', async ({ page }) => 
   await steps.getByLabel('E-Mail der Lohnverrechnung oder Steuerberatung').fill('lohn@kanzlei.at');
   await steps.getByRole('button', { name: 'Speichern' }).click();
   await expect(steps.locator('[data-done=true]')).toHaveCount(2);
+  // people with 40 hours in a company with 39: the list says what comes of it, and one tap puts it right
+  await page.goto('/admin/mitarbeiter/import');
+  await page.waitForLoadState('networkidle');
+  await page.getByLabel('Mitarbeiterliste').fill('Name\tWochenstunden\nAnna Lang\t40\nBert Kurz\t20');
+  await page.getByRole('button', { name: 'Vorschau' }).click();
+  await expect(page.getByTestId('staff-longer')).toContainText('Anna Lang hat mehr als 39:00 h pro Woche im Vertrag.');
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/liste-40.png`, fullPage: true });
+  await page.getByRole('button', { name: 'Bei uns sind 40 Stunden Vollzeit' }).click();
+  await expect(page.getByTestId('staff-longer')).toHaveCount(0);
+  await expect(page.getByText('Wo nichts steht, gelten 40:00 h pro Woche')).toBeVisible();
+  // this company goes on with 39
+  expect((await page.request.patch('/api/admin/org', { data: { rules: { normalWeeklyMinutes: 2340, fullTimeWeeklyMinutes: 2340, overtimeThresholdWeeklyMinutes: 2340 } } })).ok()).toBe(true);
+  await page.goto('/admin');
+  await page.waitForLoadState('networkidle');
   // the trade brings its allowances along
   await steps.getByText('Branche wählen').click();
   await steps.getByRole('button', { name: 'Gastronomie oder Hotel' }).click();

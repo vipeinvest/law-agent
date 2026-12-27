@@ -26,5 +26,16 @@ export function settlementShort(s: PeriodSummary): string | null {
   return [paid && `${fmtH(paid)} ausbezahlt`, kept && `${fmtH(kept)} als Zeit`, x.bonus && `${fmtH(x.bonus, true)} Zuschlag`, x.bonusPaid && 'Zuschlag ausbezahlt', x.covered && `${fmtH(x.covered)} mit All-in abgegolten`].filter(Boolean).join(', ');
 }
 
+/** What payroll gets to pay out of a month on top of the usual wage. */
+export const paidMinutes = (s: PeriodSummary): number => (s.settlement ? s.settlement.paid50 + s.settlement.paid100 + s.settlement.paidExtra : 0) + (s.holidayPaidMinutes ?? 0);
+
+/** What approving a month decides beyond the usual hours, for lists in which nobody has looked into the month yet. */
+export function beyondUsual(s: PeriodSummary): string | null {
+  const more = s.overtimeMinutes + s.mehrarbeitMinutes;
+  // without a rule nothing is paid by itself: it is reported and stays in the account
+  const over = settlementShort(s) ?? (more ? `${fmtH(more)}, bleiben am Zeitkonto` : null);
+  return [over && `Überstunden: ${over}`, s.holidayPaidMinutes && `Arbeit am Feiertag: ${fmtH(s.holidayPaidMinutes)} ausbezahlt`].filter(Boolean).join(' · ') || null;
+}
+
 /** Beyond 10 hours a day or 50 a week people choose themselves between money and time (§ 10 Abs 4 AZG). */
 export const ownChoice = (s: PeriodSummary): boolean => s.overtimeMinutes > 0 && (s.days.some((d) => d.workedMinutes > 600) || s.weeks.some((w) => w.workedMinutes > 3000));

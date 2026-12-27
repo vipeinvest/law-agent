@@ -180,6 +180,8 @@ const dict: Dict = {
   'Stornieren': 'Anulează',
   'Stornierung beantragen': 'Cere anularea',
   'Grund': 'Motiv',
+  'Schon Arbeitszeiten eingetragen: {days}. Stimmt das Datum?': 'Există deja ore de lucru înregistrate: {days}. Data este corectă?',
+  'Trotzdem eintragen': 'Înregistrează totuși',
   'Bis zur Entscheidung bleibt die Abwesenheit eingetragen.': 'Până la decizie, absența rămâne înregistrată.',
   'Abbrechen': 'Renunță',
   'Antrag zurückziehen?': 'Retragi cererea?',

@@ -1,16 +1,27 @@
+import Link from 'next/link';
 import { getDb } from '@/db/client';
 import { Card, EmptyState, PageHeader } from '@/components/ui';
 import { toISODate } from '@/domain/time';
 import { requireSession } from '@/lib/auth';
 import { listUsers } from '@/lib/repo';
-import { missingDetails, needsNumber } from '@/lib/staff-details';
+import { missingDetails, needsNumber, withoutRate } from '@/lib/staff-details';
 import { DetailsTable } from './DetailsTable';
+import { RateTable } from './RateTable';
 
 export const dynamic = 'force-dynamic';
 
-export default async function DetailsPage() {
+export default async function DetailsPage({ searchParams }: { searchParams: { satz?: string } }) {
   const s = await requireSession('admin');
   const db = await getDb();
+  if (searchParams.satz) {
+    const open = await withoutRate(db, s);
+    return (
+      <div>
+        <PageHeader title="Kostensätze eintragen" subtitle="Was eine Stunde kostet, samt Lohnnebenkosten. Nur Admin und Inhaber sehen das." />
+        <Card>{open.length ? <RateTable people={open} /> : <EmptyState title="Alles eingetragen" text="Ändern kannst du einen Satz in den Stammdaten der Person." action={<Link className="btn-primary btn-sm" href="/admin/kosten">Zu den Kosten</Link>} />}</Card>
+      </div>
+    );
+  }
   const people = await missingDetails(db, s);
   const owners = s.user.role === 'owner' ? [] : (await listUsers(db, s.org.id)).filter((u) => u.role === 'owner' && needsNumber(u));
   return (

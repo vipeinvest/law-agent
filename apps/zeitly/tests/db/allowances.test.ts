@@ -10,6 +10,7 @@ import * as users from '@/app/api/admin/users/route';
 import type { Allowance } from '@/domain/allowances';
 import { departmentOn, suggestionsOf } from '@/lib/allowances';
 import { payrollMonth } from '@/lib/export/common';
+import { openPay } from '@/lib/open-pay';
 import { payItems } from '@/lib/pay-items';
 import { savePlaces } from '@/lib/places';
 
@@ -221,4 +222,18 @@ it('a night across the edge of the month is counted once, in the month in which 
   expect((await save([night, shop])).status).toBe(200);
   expect((await brief(3)).filter((x) => x.startsWith('Anna'))).toEqual(['Anna Arm Nachtzulage 10 eur, 1 da null', 'Anna Arm Ab 22 Uhr 7 h, 1 da null']);
   expect((await brief(4)).filter((x) => x.startsWith('Anna'))).toEqual([]);
+});
+
+it('says what is not entered yet, to whoever may see it', async () => {
+  const left = async (who: string) => {
+    const s = await b.session(who);
+    return (await openPay(b.db, s, await payrollMonth(b.db, s, 2026, 3))).map((x) => `${x.at}: ${x.text}`);
+  };
+  expect(await left(boss)).toEqual([]);
+  expect((await save([FIELD])).status).toBe(200);
+  expect(await left(boss)).toEqual(['zulagen: 1 Zulage aus den Zeiten']);
+  expect(await left(nina)).toEqual([]);
+  await b.db.query(`insert into zt_expenses (org_id, user_id, date, kind, purpose, amount) values ($1,$2,'2026-03-05','other','Parken',12), ($1,$3,'2026-03-06','other','Parken',5)`, [b.orgId, anna, bert]);
+  expect(await left(boss)).toEqual(['zulagen: 1 Zulage aus den Zeiten', 'auslagen: Auslagen von 2 Personen']);
+  await b.db.query(`delete from zt_expenses`);
 });

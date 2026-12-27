@@ -5,15 +5,10 @@ import { Field, Spinner } from '@/components/ui';
 import { parseDays } from '@/domain/hours';
 import type { MissingDetails } from '@/lib/staff-details';
 import { whileOpen } from '@/components/after-trial';
+import { send } from './send';
 
 type Row = { number: string; days: string };
 const EMPTY: Row = { number: '', days: '' };
-
-async function send(method: string, url: string, body: object): Promise<string | null> {
-  const res = await fetch(url, { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null);
-  if (!res) return 'Keine Verbindung. Bitte nochmals versuchen.';
-  return res.ok ? null : ((await res.json().catch(() => null))?.error ?? 'Nicht gespeichert.');
-}
 
 /** Only what is filled in is saved, person by person: what worked disappears from the list, the rest stays with its reason. */
 function DetailsTableOpen({ people, month: thisMonth }: { people: MissingDetails[]; month: string }) {

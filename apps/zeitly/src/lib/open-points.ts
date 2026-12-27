@@ -3,7 +3,7 @@ import type { DbClient } from '@/db/client';
 import { contractOn } from '@/domain/contract';
 import { missingDays, unplannedDays } from '@/domain/open-points';
 import { monthRange, toISODate } from '@/domain/time';
-import type { ISODate } from '@/domain/types';
+import type { ISODate, PeriodSummary } from '@/domain/types';
 import { ApiError } from './api';
 import { audit, type AuditActor } from './audit';
 import type { Session } from './auth';
@@ -59,6 +59,9 @@ const standsOut = (e: WithContract, missing: ISODate[]): string[] => {
   const free = workedUnplanned(e);
   return [...n(errorCount, 'Verstoß', 'Verstöße'), ...n(warnCount, 'Hinweis', 'Hinweise'), ...n(missing.length, 'Tag ohne Zeiten', 'Tage ohne Zeiten'), ...(free.length ? [unplannedText(free)] : [])];
 };
+
+/** Violations of a month one by one, as asked about before it is approved. */
+export const problemsOf = (s: Pick<PeriodSummary, 'violations'>): string[] => s.violations.filter((v) => v.severity === 'error').map((v) => `${fmtDate(v.date, { weekday: true, year: false })}: ${v.message}`);
 
 /** Why somebody should look at a month that nobody handed in; empty = nothing stands out. */
 export function openReasons(e: Pick<EvaluatedPeriod, 'summary' | 'period' | 'employment'>, missing: ISODate[]): string[] {

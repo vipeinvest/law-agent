@@ -11,6 +11,7 @@ import { listTemplates } from '@/lib/repo-v2';
 import { sumOfBudgets } from '@/domain/budget';
 import { dailyTargetMinutes } from '@/domain/workday';
 import { isYouth } from '@/domain/youth';
+import { bareHoliday, holidayMap, yearsInRange } from '@/domain/holidays';
 import { contractOn, contractsBetween } from '@/domain/contract';
 import { contractVersion, orgRules, userEmployment, type UserRow } from '@/lib/org';
 import { addDays, eachDay, isoWeekday, isoWeekKey, toISODate, weekStart } from '@/domain/time';
@@ -46,6 +47,8 @@ export default async function RosterPage({ searchParams }: { searchParams: { w?:
     return { weeklyMinutes: Math.round(weeklyMinutes), targetMode: contracts.some((c) => c.targetMode === 'plan') ? 'plan' : 'contract' };
   };
 
+  const free = holidayMap(yearsInRange(monday, addDays(monday, 6)), orgRules(s.org).extraHolidays);
+  const holidays = Object.fromEntries(plan.days.flatMap((d) => (free.has(d) ? [[d, { name: bareHoliday(free.get(d)!.name)!, statutory: free.get(d)!.statutory }]] : [])));
   const inView = (userId: string) => !department || plan.users.find((u) => u.id === userId)?.department_id === department;
   // a shift during an approved day off or after the last day of work does not take place
   const paper = plan.shifts.filter((x) => inView(x.user_id) && !((plan.users.find((u) => u.id === x.user_id)?.employment?.endDate ?? '9999') < x.date) && !plan.absences.some((a) => a.user_id === x.user_id && a.status === 'approved' && !a.half_day && a.date_from <= x.date && a.date_to >= x.date));
@@ -75,6 +78,7 @@ export default async function RosterPage({ searchParams }: { searchParams: { w?:
           key={monday}
           monday={monday}
           days={plan.days}
+          holidays={holidays}
           today={today}
           departments={departments}
           department={department}
@@ -106,6 +110,7 @@ export default async function RosterPage({ searchParams }: { searchParams: { w?:
         title={`Dienstplan KW ${Number(isoWeekKey(monday).slice(-2))}, ${fmtDate(monday)} – ${fmtDate(addDays(monday, 6))}`}
         department={departments.find((d) => d.id === department)?.name ?? null}
         days={plan.days}
+        holidays={holidays}
         users={plan.users}
         shifts={paper.map((x) => ({ id: x.id, userId: x.user_id, date: x.date, start: x.start_time, end: x.end_time, location: x.location }))}
         unpublished={paper.some((x) => x.status === 'draft') || plan.outdated.some((x) => inView(x.userId))}

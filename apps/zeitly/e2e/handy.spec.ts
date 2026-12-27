@@ -1218,6 +1218,9 @@ test('allowances are counted from the records and entered with one tap', async (
   await form.getByRole('button', { name: 'Schließen' }).click();
   await expect(page.getByTestId('allowance-hint')).toContainText('noch nicht eingetragen');
   if (process.env.SHOT) await page.getByTestId('allowance-hint').scrollIntoViewIfNeeded();
+  // whoever is about to send sees what is not in the files
+  await expect(page.getByTestId('undecided').getByRole('link', { name: /Zulagen? aus den Zeiten/ })).toHaveAttribute('href', '#zulagen');
+  if (process.env.SHOT) await page.getByTestId('undecided').screenshot({ path: `${process.env.SHOT}/nicht-dabei.png` });
   await page.getByRole('button', { name: 'Ansehen und übernehmen' }).click();
   const row = form.getByTestId('allowance-list').locator('li').filter({ hasText: `Zita Zulage ${stamp}` });
   await expect(row).toContainText('2 Tage');
@@ -3360,6 +3363,144 @@ async function readText(bytes: Buffer): Promise<{ pages: string[] }> {
   const { extractText } = await import('unpdf');
   return { pages: (await extractText(new Uint8Array(bytes), { mergePages: false })).text };
 }
+
+test('absence for somebody else: the end follows the beginning, recorded times are asked about', async ({ browser }) => {
+  const name = `Nora Nachtrag ${Date.now() % 1e6}`;
+  const p = await createPerson(browser, name, { startDate: '2025-12-01', trackingStart: '2026-01-01' });
+  const owner = await ownerContext(browser, { width: 360, height: 740 });
+  expect((await owner.request.post('/api/entries', { data: { userId: p.id, date: '2026-06-10', start: '08:00', end: '16:30', breakMinutes: 30, type: 'work', location: 'office' } })).ok()).toBe(true);
+  const page = await owner.newPage();
+  await page.goto('/admin/abwesenheiten');
+  await page.waitForLoadState('networkidle');
+  await page.getByRole('button', { name: 'Abwesenheit eintragen' }).click();
+  await page.getByLabel('Für wen?').selectOption({ label: name });
+  await page.getByLabel('Von').fill('2026-06-08');
+  await expect(page.getByLabel('Bis')).toHaveValue('2026-06-08');
+  await page.getByLabel('Bis').fill('2026-06-12');
+  await page.getByRole('button', { name: 'Eintragen', exact: true }).click();
+  await expect(page.getByTestId('absence-times')).toBeInViewport();
+  await expect(page.getByTestId('absence-times')).toContainText('Schon Arbeitszeiten eingetragen: Mi, 10.6. Stimmt das Datum?');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/abwesend-zeiten.png` });
+  await page.getByRole('button', { name: 'Trotzdem eintragen' }).click();
+  await expect(page.getByText('Eingetragen: 5 Tage')).toBeVisible();
+  // the days without times of a month are offered
+  await page.goto(`/admin/mitarbeiter/${p.id}?m=2026-05`);
+  await page.waitForLoadState('networkidle');
+  await page.getByTestId('absence-gaps').getByRole('button').first().click();
+  await expect(page.getByLabel('Von')).toHaveValue(/^2026-05-0/);
+  if (process.env.SHOT) await page.getByTestId('absence-gaps').screenshot({ path: `${process.env.SHOT}/abwesend-tage.png` });
+  await owner.close();
+});
+
+test('approving a month that nobody handed in: overtime is shown, violations are asked about', async ({ browser }) => {
+  const name = `Olaf Ohneblick ${Date.now() % 1e6}`;
+  const now = new Date();
+  const first = new Date(Date.UTC(now.getFullYear(), now.getMonth() - 1, 1));
+  const key = first.toISOString().slice(0, 7);
+  const monday = new Date(first.getTime() + ((8 - first.getUTCDay()) % 7) * 86400_000).toISOString().slice(0, 10);
+  const p = await createPerson(browser, name, { startDate: `${key}-01`, trackingStart: `${key}-01`, gleitzeit: false });
+  const owner = await ownerContext(browser, { width: 360, height: 740 });
+  expect((await owner.request.post('/api/entries', { data: { userId: p.id, date: monday, start: '06:00', end: '20:00', breakMinutes: 30, type: 'work', location: 'office' } })).ok()).toBe(true);
+  const page = await owner.newPage();
+  await page.goto('/admin/freigaben');
+  await page.waitForLoadState('networkidle');
+  const row = page.getByRole('listitem').filter({ hasText: name }).filter({ has: page.getByTestId('approve-period') });
+  await expect(row.getByTestId('open-overtime')).toContainText(/Überstunden: \d+:\d\d h/);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  if (process.env.SHOT) await row.screenshot({ path: `${process.env.SHOT}/freigabe-zeile.png` });
+  await row.getByTestId('approve-period').click();
+  const ask = page.getByTestId('approve-problems');
+  await expect(ask).toContainText('12:00 h');
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/freigabe-verstoss.png` });
+  await ask.getByRole('button', { name: 'Trotzdem freigeben' }).click();
+  // the days without times are the next question
+  await expect(page.getByTestId('approve-gaps')).toBeVisible();
+  await expect(ask).toHaveCount(0);
+  await page.getByTestId('approve-gaps').getByRole('button', { name: 'Trotzdem freigeben' }).click();
+  await expect(row).toHaveCount(0);
+  await owner.close();
+});
+
+test('the plan names public holidays and who works on them', async ({ browser }) => {
+  const owner = await ownerContext(browser, { width: 360, height: 740 });
+  const p = await createPerson(browser, `Fini Feiertag ${Date.now() % 1e6}`, { startDate: '2025-12-01' });
+  expect((await owner.request.post('/api/admin/shifts', { data: { action: 'upsert', shift: { userId: p.id, date: '2027-05-06', start: '08:00', end: '14:00', breakMinutes: 0, location: 'office' } } })).ok()).toBe(true);
+  const page = await owner.newPage();
+  await page.goto('/admin/dienstplan?w=2027-05-03');
+  await page.waitForLoadState('networkidle');
+  await page.getByRole('button', { name: /Do .*Christi Himmelfahrt/ }).click();
+  await expect(page.getByRole('columnheader', { name: /Christi Himmelfahrt/ })).toBeVisible();
+  await page.getByRole('button', { name: 'Weitere' }).click();
+  await page.getByRole('button', { name: /AZG/ }).click();
+  await expect(page.getByTestId('holiday-work')).toContainText('Do, 6.5. ist Christi Himmelfahrt: 1 Person ist eingeteilt.');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/feiertag-plan.png`, fullPage: true });
+  await page.setViewportSize({ width: 1200, height: 900 });
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/feiertag-plan-breit.png` });
+  await owner.close();
+});
+
+test('one shift for several people, and the weeks after it published with one tap', async ({ browser }) => {
+  const stamp = Date.now() % 1e6;
+  const [a, b] = [`Paula Paar ${stamp}`, `Peter Paar ${stamp}`];
+  await createPerson(browser, a, { startDate: '2025-12-01' });
+  await createPerson(browser, b, { startDate: '2025-12-01' });
+  const owner = await ownerContext(browser, { width: 360, height: 740 });
+  const page = await owner.newPage();
+  page.on('dialog', (d) => d.accept());
+  await page.goto('/admin/dienstplan?w=2027-08-02');
+  await page.waitForLoadState('networkidle');
+  await page.getByRole('row', { name: new RegExp(a) }).getByRole('button', { name: /^Schicht hinzufügen/ }).first().click();
+  const sheet = page.getByRole('dialog');
+  await sheet.getByLabel('Beginn').fill('09:00');
+  await sheet.getByLabel('Ende').fill('13:00');
+  await sheet.getByText('Auch für andere Personen').click();
+  await sheet.getByRole('button', { name: b }).click();
+  await expect(sheet.getByText('Auch für andere Personen (1)')).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/schicht-mehrere.png` });
+  await sheet.getByRole('button', { name: 'Speichern' }).click();
+  for (const n of [a, b]) await expect(page.getByRole('row', { name: new RegExp(n) }).getByRole('button', { name: /09:00–13:00/ })).toHaveCount(1);
+  await page.getByRole('button', { name: 'Weitere' }).click();
+  await page.getByRole('button', { name: 'Weiter kopieren' }).click();
+  await page.getByRole('dialog').getByLabel('In wie viele Wochen danach?').selectOption('2');
+  await page.getByRole('dialog').getByRole('button', { name: /kopieren/i }).last().click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await page.getByTestId('publish-week').click();
+  await page.getByRole('button', { name: /^Auch die 2 weiteren Wochen veröffentlichen \(KW 32, 33\)$/ }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'KW 32, 33' })).toContainText('KW 32, 33: 4 Schichten veröffentlicht.');
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/wochen-veroeffentlicht.png` });
+  await page.goto('/admin/dienstplan?w=2027-08-16');
+  await expect(page.getByTestId('publish-week')).toBeDisabled();
+  await owner.close();
+});
+
+test('cost rates for everybody at once, and what overtime comes to', async ({ browser }) => {
+  const name = `Kira Kosten ${Date.now() % 1e6}`;
+  const p = await createPerson(browser, name, { startDate: '2026-01-01', trackingStart: '2026-01-01', gleitzeit: false });
+  const owner = await ownerContext(browser, { width: 360, height: 740 });
+  expect((await owner.request.post('/api/entries', { data: { userId: p.id, date: '2026-02-03', start: '08:00', end: '19:00', breakMinutes: 60, type: 'work', location: 'office' } })).ok()).toBe(true);
+  const page = await owner.newPage();
+  await page.goto('/admin/kosten?m=2026-02');
+  await page.getByTestId('unrated').getByRole('link', { name: 'Kostensätze eintragen' }).click();
+  await page.waitForURL('**/angaben?satz=1');
+  await page.waitForLoadState('networkidle');
+  const rate = page.getByLabel(`Kostensatz von ${name} in Euro je Stunde`);
+  await rate.fill('viel');
+  await page.getByRole('button', { name: 'Speichern' }).click();
+  await expect(page.getByText('Bitte einen Betrag angeben, z. B. 28,50.')).toBeVisible();
+  await rate.fill('30');
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/kostensaetze.png` });
+  await page.getByRole('button', { name: 'Speichern' }).click();
+  await expect(page.getByRole('status')).toHaveText('1 Kostensatz gespeichert.');
+  await expect(rate).toHaveCount(0);
+  await page.goto('/admin/kosten?m=2026-02');
+  await expect(page.getByTestId('overtime-cost')).toContainText(/Darin \d+:\d\d h Überstunden, mit Zuschlag etwa €\s?[\d.,]+/);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/kosten-ueberstunden.png` });
+  await owner.close();
+});
 
 test('company holiday: entered for the people chosen, taken back as a whole', async ({ browser }) => {
   await createPerson(browser, 'Berta Betriebsurlaub', { startDate: localDate(new Date()) });

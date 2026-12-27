@@ -4,11 +4,15 @@ import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { getDb } from '@/db/client';
 import { budgetPercent, openShiftCost } from '@/domain/budget';
 import type { CostFigures, CostRow } from '@/domain/costs';
+import { overtimeCost } from '@/domain/overtime-cost';
+import { DEFAULT_OVERTIME } from '@/domain/settlement';
 import { addDays, eachDay, isoWeekKey, monthRange, toISODate, weekStart } from '@/domain/time';
 import { requireSession } from '@/lib/auth';
 import { hourlyRate, laborCosts, listDepartments } from '@/lib/departments';
+import { evaluateOrgMonth } from '@/lib/export/common';
 import { listOpenShifts } from '@/lib/open-shifts';
-import { fmtDate, fmtEuro, fmtH, fmtMonth, fmtRange } from '@/lib/format';
+import { orgRules } from '@/lib/org';
+import { fmtDate, fmtEuro, fmtH, fmtMonth, fmtNumber, fmtRange } from '@/lib/format';
 import { nextMonth, prevMonth } from '@/lib/period';
 import { listUsers, recordsTime } from '@/lib/repo';
 import { Card, PageHeader } from '@/components/ui';
@@ -37,6 +41,9 @@ export default async function CostsPage({ searchParams }: { searchParams: { w?: 
   );
   const when: When = to < today ? 'past' : from >= today ? 'future' : 'now';
   const days = Array.from(eachDay(from, to)).length;
+  /** Overtime is counted by the month: what a week alone brings is only known at its end. */
+  const percent = orgRules(s.org).overtimeAccount ?? DEFAULT_OVERTIME;
+  const overtime = month && when !== 'future' ? overtimeCost((await evaluateOrgMonth(db, s, y, m)).employees.map((e) => ({ summary: e.summary, allIn: e.employment.allIn, rate: hourlyRate(e.user) })), percent) : null;
   /** Whether more than a weekend is still without a plan: then the span costs more than it says here. */
   const unplanned = (f: CostFigures) => to >= today && Array.from(eachDay(f.plannedUntil ? addDays(f.plannedUntil, 1) : from > today ? from : today, to)).length > 2;
 
@@ -78,7 +85,10 @@ export default async function CostsPage({ searchParams }: { searchParams: { w?: 
               )}
             </span>
           ))}
-          {report.unrated.length > 12 && ` und ${report.unrated.length - 12} weitere`}. Der Satz steht in den Stammdaten der Person.
+          {report.unrated.length > 12 && ` und ${report.unrated.length - 12} weitere`}.{' '}
+          <Link className="underline font-semibold" href="/admin/mitarbeiter/angaben?satz=1">
+            Kostensätze eintragen
+          </Link>
         </div>
       )}
 
@@ -92,6 +102,12 @@ export default async function CostsPage({ searchParams }: { searchParams: { w?: 
         {toFill.minutes > 0 && (
           <div className="mt-1 text-sm" data-testid="open-cost">
             Nicht enthalten: {fmtH(toFill.minutes)} in offenen Schichten{toFill.cost !== null && `, etwa ${fmtEuro(toFill.cost)} zum Durchschnittssatz`}.
+          </div>
+        )}
+        {overtime && overtime.minutes > 0 && (
+          <div className="mt-1 text-sm" data-testid="overtime-cost">
+            Darin {fmtH(overtime.minutes)} Überstunden{overtime.base > 0 && <>, mit Zuschlag etwa {fmtEuro(overtime.base + overtime.surcharge)}. Der Zuschlag von etwa {fmtEuro(overtime.surcharge)} ({fmtNumber(percent.percent50)} und {fmtNumber(percent.percent100)} %) ist oben nicht enthalten</>}.
+            {overtime.unrated > 0 && ` Ohne Kostensatz: ${fmtH(overtime.unrated)}.`}
           </div>
         )}
       </Card>

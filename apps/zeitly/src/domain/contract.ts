@@ -1,6 +1,6 @@
 import { describeDayHours } from './day-hours';
 import { addDays, formatMinutes } from './time';
-import type { ContractTerms, Employment, ISODate } from './types';
+import type { ContractTerms, Employment, ISODate, OrgRules } from './types';
 
 const FIELDS = ['weeklyMinutes', 'workDays', 'dailyPattern', 'gleitzeit', 'allIn', 'targetMode', 'vacationDaysPerYear'] as const satisfies ReadonlyArray<keyof ContractTerms>;
 
@@ -80,3 +80,16 @@ export function describeDays(workDays: number[]): string {
 export function describeContract(t: ContractTerms, other?: ContractTerms): string {
   return [`${formatMinutes(t.weeklyMinutes)} h`, t.dailyPattern && t.targetMode !== 'plan' ? describeDayHours(t.workDays, t.dailyPattern) : describeDays(t.workDays), t.gleitzeit && 'Gleitzeit', t.allIn && 'All-in', t.targetMode === 'plan' && 'Soll aus Dienstplan', other && !sameVacation(t, other) && `${String(t.vacationDaysPerYear).replace('.', ',')} Urlaubstage`].filter(Boolean).join(', ');
 }
+
+/**
+ * Minutes a week that are agreed in the contract and still count as overtime, because the company's week is shorter than
+ * 40 hours. With 40 hours it is the law and nothing to wonder about.
+ */
+export function beyondWeek(c: Pick<Employment, 'weeklyMinutes' | 'allIn' | 'azgExempt' | 'gleitzeit' | 'recordsTime'>, rules: Pick<OrgRules, 'overtimeThresholdWeeklyMinutes' | 'overtimeAccount'>): number {
+  if (c.allIn || c.azgExempt || c.recordsTime === false || rules.overtimeThresholdWeeklyMinutes >= 2400) return 0;
+  // flexitime: normal hours reach further once overtime is settled
+  if (c.gleitzeit && rules.overtimeAccount) return 0;
+  return Math.max(0, c.weeklyMinutes - rules.overtimeThresholdWeeklyMinutes);
+}
+export const beyondText = (c: Parameters<typeof beyondWeek>[0], rules: Parameters<typeof beyondWeek>[1]) =>
+  `Der Vertrag hat ${formatMinutes(c.weeklyMinutes)} h pro Woche, Überstunden beginnen bei euch nach ${formatMinutes(rules.overtimeThresholdWeeklyMinutes)} h. In jeder vollen Woche entstehen deshalb ${formatMinutes(beyondWeek(c, rules))} h Überstunden.`;

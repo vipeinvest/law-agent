@@ -528,3 +528,15 @@ it('takes no column away from another field', async () => {
   expect(await fields('Name\tResturlaub bis Vertragsende', 'Anna Huber\t12')).toMatchObject({ name: 0, vacationLeft: 1 });
   expect(await fields('Name\tUrlaubsanspruch bis Vertragsende', 'Anna Huber\t12')).toMatchObject({ name: 0, vacationDays: 1 });
 });
+
+it('takes what an hour costs, but no wage by itself', async () => {
+  const { table, columns } = await read('Name\tKostensatz\nAnna Huber\t28,50 €\nPaul Klein\t31 €/h\nEva Lang\t');
+  expect(columns.hourlyCost).toBe(1);
+  await post({ table, columns, dryRun: false });
+  expect((await b.db.query<{ x: string }>(`select name || ' ' || coalesce(employment->>'hourlyCost', '–') as x from zt_users where id <> $1 order by name`, [owner])).rows.map((r) => r.x)).toEqual(['Anna Huber 28.5', 'Eva Lang –', 'Paul Klein 31']);
+  expect((await read('Name\tStundenlohn\nAnna Huber\t14,20')).columns.hourlyCost).toBeUndefined();
+  expect((await read('Name\tKosten je Stunde\tKostenstelle\nAnna Huber\t14,20\t100')).columns.hourlyCost).toBe(1);
+  expect((await read('Name\tKostenstelle\nAnna Huber\t100')).columns.hourlyCost).toBeUndefined();
+  const wrong = await read('Name\tKostensatz\nBerta Neu\tviel');
+  expect((await post({ table: wrong.table, columns: wrong.columns })).rows[0].error).toContain('Kostensatz unklar');
+});

@@ -13,7 +13,7 @@ import { ABSENCE_LABELS, availabilityText, fmtDate, fmtH, lacksText, placeLabel,
 import Link from 'next/link';
 import { absenceOn, budgetPercent, openShiftCost, summarizeLaborPlan, type AbsenceLike } from '@/domain/budget';
 import { parseEuro } from '@/domain/costs';
-import { addDays, isoWeekday } from '@/domain/time';
+import { addDays, isoWeekday, isoWeekKey } from '@/domain/time';
 import { PlaceSelect, usePlaces } from '@/components/places';
 import type { EntryLocation } from '@/domain/types';
 import { lacking, type Held, type Qualification } from '@/domain/qualifications';
@@ -60,6 +60,8 @@ interface Part {
 }
 interface Props {
   monday: string;
+  /** Public holidays and free days of the company in this week. */
+  holidays: Record<string, { name: string; statutory: boolean }>;
   days: string[];
   today: string;
   /** departments with people in this plan; budgets only for admin/owner */
@@ -172,7 +174,7 @@ function SecondPart({ id, value, onChange }: { id: string; value: Part | null | 
 }
 const partTimes = (p: Part | null | undefined) => (p ? ` und ${p.start}–${p.end}` : '');
 
-type Editing = Partial<Shift> & { removed?: boolean; /** only for a new shift */ second?: Part | null; /** of a shift without a person */ departmentId?: string | null; /** '' while a new number is typed */ count?: number | ''; /** more days of the week for a new shift */ also?: string[]; /** somebody has chosen what it needs; otherwise it stays as it is, also when it was changed elsewhere */ needsChosen?: boolean };
+type Editing = Partial<Shift> & { removed?: boolean; /** only for a new shift */ second?: Part | null; /** of a shift without a person */ departmentId?: string | null; /** '' while a new number is typed */ count?: number | ''; /** more days of the week for a new shift */ also?: string[]; /** more people for a new shift */ people?: string[]; /** somebody has chosen what it needs; otherwise it stays as it is, also when it was changed elsewhere */ needsChosen?: boolean };
 
 const PICKED = 'ring-2 ring-brand';
 
@@ -266,7 +268,7 @@ const PeopleRows = memo(function PeopleRows({ users, days, today, shownDay, shif
   );
 });
 
-export function Planner({ monday, days, today, departments, department, users: everybody, shifts, open: allOpen, outdated, drafts, printable, projects, templates, qualifications, held, prevWeekCount, absences, availability, replace, canAllowWeekend, canAllowYouth, canSeeCost, costs, budgetWeekly, departmentsBudget }: Props) {
+export function Planner({ monday, days, holidays, today, departments, department, users: everybody, shifts, open: allOpen, outdated, drafts, printable, projects, templates, qualifications, held, prevWeekCount, absences, availability, replace, canAllowWeekend, canAllowYouth, canSeeCost, costs, budgetWeekly, departmentsBudget }: Props) {
   const router = useRouter();
   const places = usePlaces();
   const [editing, setEditing] = useState<Editing | null>(null);
@@ -369,7 +371,12 @@ export function Planner({ monday, days, today, departments, department, users: e
     return then.length ? then : own;
   };
   const namesOf = (needs: string[]) => qualifications.filter((q) => needs.includes(q.id)).map((q) => q.name).join(', ');
-  const lacks = editing?.userId ? [editing.date, ...(editing.also ?? [])].filter((d): d is string => !!d).sort().map((d) => lacking(qualifications, held, editing.userId!, editing.needs ?? [], d)).sort((a, b) => b.length - a.length)[0] ?? [] : [];
+  /** Who of the people chosen lacks something for the shift, on the day that is worst. */
+  const lacks = [editing?.userId, ...(editing?.people ?? [])].flatMap((id) => {
+    if (!id) return [];
+    const [most] = [editing!.date, ...(editing!.also ?? [])].filter((d): d is string => !!d).sort().map((d) => lacking(qualifications, held, id, editing!.needs ?? [], d)).sort((a, b) => b.length - a.length);
+    return most?.length ? [`${everybody.find((u) => u.id === id)?.name}: ${lacksText(most)}.`] : [];
+  });
 
   /** What a new shift starts with: the times just entered, because the next person mostly works the same. */
   const [latest, setLatest] = useState<Pick<Editing, 'start' | 'end' | 'breakMinutes' | 'second' | 'location' | 'needs' | 'userId'> | null>(null);
@@ -409,7 +416,7 @@ export function Planner({ monday, days, today, departments, department, users: e
     if (!editing) return;
     if (!editing.id && editing.second && (!editing.second.start || !editing.second.end)) return setMsg({ ok: false, text: 'Bitte Beginn und Ende des zweiten Teils angeben.' });
     if (!editing.date || !editing.start || !editing.end) return setMsg({ ok: false, text: 'Bitte Datum, Beginn und Ende angeben.' });
-    const shift = { id: editing.id, date: editing.date, start: editing.start, end: editing.end, breakMinutes: Number(editing.breakMinutes ?? 30), location: editing.location ?? places.standard, projectId: editing.projectId ?? null, note: editing.note ?? null, needs: editing.id && !editing.needsChosen ? undefined : editing.needs, also: editing.id ? undefined : editing.also, second: editing.id ? undefined : (editing.second ?? undefined) };
+    const shift = { id: editing.id, date: editing.date, start: editing.start, end: editing.end, breakMinutes: Number(editing.breakMinutes ?? 30), location: editing.location ?? places.standard, projectId: editing.projectId ?? null, note: editing.note ?? null, needs: editing.id && !editing.needsChosen ? undefined : editing.needs, also: editing.id ? undefined : editing.also, people: editing.id ? undefined : editing.people, second: editing.id ? undefined : (editing.second ?? undefined) };
     const d = await post(editing.userId ? { action: 'upsert', shift: { ...shift, userId: editing.userId } } : { action: 'open', shift: { ...shift, departmentId: editing.departmentId ?? null, count: editing.count || 1 } });
     if (d) {
       if (!shift.id) setLatest({ start: shift.start, end: shift.end, breakMinutes: shift.breakMinutes, second: editing.second ?? null, location: shift.location, needs: editing.needs ?? [], userId: editing.userId });
@@ -459,6 +466,31 @@ export function Planner({ monday, days, today, departments, department, users: e
     router.refresh();
     await check();
   }
+  const weekNo = (w: string) => Number(isoWeekKey(w).slice(-2));
+  /** What was planned for several weeks can be made known at once. */
+  const laterWeeks = (weeks: string[]) => (weeks.length ? [{ label: weeks.length === 1 ? `Auch KW ${weekNo(weeks[0])} veröffentlichen` : `Auch die ${weeks.length} weiteren Wochen veröffentlichen (KW ${weeks.map(weekNo).join(', ')})`, run: () => publishLater(weeks) }] : []);
+  /** Week by week, each with its own check; the first one with something to look at is where it ends. */
+  async function publishLater(weeks: string[]) {
+    let shifts = 0;
+    const tell: string[] = [];
+    const done = (n: number) => `${n ? `KW ${weeks.slice(0, n).map(weekNo).join(', ')}: ${shifts === 1 ? 'eine Schicht' : `${shifts} Schichten`} veröffentlicht. ` : ''}`;
+    const rest = () => (tell.length ? `Bitte selbst Bescheid geben: ${Array.from(new Set(tell)).join(', ')}. ` : '');
+    for (const [n, week] of weeks.entries()) {
+      const d = await post({ action: 'publish', monday: week, force: false });
+      if (!d) {
+        if (n) setMsg((m) => m && { ...m, text: `${done(n)}${m.text}` });
+        return router.refresh();
+      }
+      if (d.stopped) {
+        router.refresh();
+        return setMsg({ ok: false, text: `${done(n)}${rest()}KW ${weekNo(week)} hat Hinweise und ist noch nicht veröffentlicht.`, more: [{ label: `KW ${weekNo(week)} ansehen`, run: () => router.push(`/admin/dienstplan?w=${week}${department ? `&abt=${department}` : ''}`) }] });
+      }
+      shifts += d.published;
+      tell.push(...d.notSent, ...(d.noAddress ?? []));
+    }
+    setMsg({ ok: true, text: `${done(weeks.length)}${rest() || 'Wer betroffen ist, wurde per Mail informiert.'}` });
+    router.refresh();
+  }
   async function publish(force = false) {
     const d = await post({ action: 'publish', monday, force });
     if (!d) return;
@@ -468,7 +500,7 @@ export function Planner({ monday, days, today, departments, department, users: e
       setMsg({ ok: false, text: `Noch nicht veröffentlicht: ${illegal ? 'Der Plan verletzt gesetzliche Grenzen' : 'Es gibt offene Hinweise'} (siehe Prüfung). Korrigieren oder bewusst „trotzdem veröffentlichen“.` });
       return;
     }
-    setMsg({ ok: true, text: `${d.published === 1 ? 'Eine Schicht' : `${d.published} Schichten`} veröffentlicht${d.removed ? `, ${d.removed} entfernt` : ''}. ${d.notSent.length ? `Die E-Mail an ${d.notSent.join(', ')} konnte nicht gesendet werden, bitte selbst Bescheid geben.` : d.published + d.removed ? 'Wer betroffen ist, wurde per Mail informiert.' : ''}${allOpen.length ? ` Noch offen: ${allOpen.length === 1 ? 'eine Schicht' : `${allOpen.length} Schichten`} ohne Person.` : ''}${lockedHint(d.locked)}${d.noAddress?.length ? ` Ohne E-Mail-Adresse, bitte Bescheid geben oder auf die Stempeluhr am Tablet verweisen: ${d.noAddress.join(', ')}.` : ''}${d.foreign ? ` ${d.foreign} ausgelassen, weil ein anderes Team beteiligt ist. Das kann ein Admin veröffentlichen.` : ''}` });
+    setMsg({ ok: true, text: `${d.published === 1 ? 'Eine Schicht' : `${d.published} Schichten`} veröffentlicht${d.removed ? `, ${d.removed} entfernt` : ''}. ${d.notSent.length ? `Die E-Mail an ${d.notSent.join(', ')} konnte nicht gesendet werden, bitte selbst Bescheid geben.` : d.published + d.removed ? 'Wer betroffen ist, wurde per Mail informiert.' : ''}${allOpen.length ? ` Noch offen: ${allOpen.length === 1 ? 'eine Schicht' : `${allOpen.length} Schichten`} ohne Person.` : ''}${lockedHint(d.locked)}${d.noAddress?.length ? ` Ohne E-Mail-Adresse, bitte Bescheid geben oder auf die Stempeluhr am Tablet verweisen: ${d.noAddress.join(', ')}.` : ''}${d.foreign ? ` ${d.foreign} ausgelassen, weil ein anderes Team beteiligt ist. Das kann ein Admin veröffentlichen.` : ''}` , more: laterWeeks(d.later ?? []) });
     setChecks(null);
     router.refresh();
   }
@@ -494,7 +526,7 @@ export function Planner({ monday, days, today, departments, department, users: e
               className={clsx('btn-ghost btn-sm border border-line', less)}
               onClick={() => {
                 setMsg(null);
-                setAhead({ times: 4, every: 1 });
+                setAhead({ times: 1, every: 1 });
               }}
               disabled={busy !== null || shifts.length + allOpen.length === 0}
             >
@@ -585,6 +617,15 @@ export function Planner({ monday, days, today, departments, department, users: e
               Schließen
             </button>
           </div>
+          {days
+            .filter((d) => holidays[d]?.statutory)
+            .map((d) => ({ d, on: new Set(shifts.filter((x) => x.date === d && users.some((u) => u.id === x.userId)).map((x) => x.userId)).size }))
+            .filter((x) => x.on > 0)
+            .map(({ d, on }) => (
+              <p key={d} className="text-sm mt-1" data-testid="holiday-work">
+                {fmtDate(d, { weekday: true, year: false })} ist {holidays[d].name}: {on === 1 ? '1 Person ist' : `${on} Personen sind`} eingeteilt. Die Stunden an diesem Tag kommen zum Feiertagsentgelt dazu <span className="text-muted">(ARG § 9 Abs 5)</span>.
+              </p>
+            ))}
           {checks.every((c) => c.violations.length === 0) ? (
             <p className="text-sm text-emerald-700 mt-1">Keine Auffälligkeiten – Höchstgrenzen, Pausen und Ruhezeiten eingehalten.</p>
           ) : (
@@ -721,7 +762,7 @@ export function Planner({ monday, days, today, departments, department, users: e
           const planned = onDuty[i];
           const missing = open.filter((x) => x.date === d).length;
           return (
-            <button key={d} aria-pressed={i === shownDay} aria-label={`${WEEKDAYS_SHORT[i]} ${fmtDate(d, { year: false })}, ${planned} im Dienst${missing ? `, ${missing} offen` : ''}`} onClick={() => setShownDay(i)} className={clsx('rounded-lg border py-1.5 text-center leading-tight tabular-nums', i === shownDay ? 'bg-brand text-brand-fg border-brand' : 'bg-white border-line', d === today && i !== shownDay && 'text-brand font-semibold')}>
+            <button key={d} aria-pressed={i === shownDay} aria-label={`${WEEKDAYS_SHORT[i]} ${fmtDate(d, { year: false })}, ${planned} im Dienst${missing ? `, ${missing} offen` : ''}${holidays[d] ? `, ${holidays[d].name}` : ''}`} onClick={() => setShownDay(i)} className={clsx('rounded-lg border py-1.5 text-center leading-tight tabular-nums', i === shownDay ? 'bg-brand text-brand-fg border-brand' : 'bg-white border-line', d === today && i !== shownDay && 'text-brand font-semibold')}>
               <span className="block text-xs">{WEEKDAYS_SHORT[i]}</span>
               <span className="block font-semibold">{Number(d.slice(8))}</span>
               <span className="block text-xs">
@@ -746,6 +787,7 @@ export function Planner({ monday, days, today, departments, department, users: e
                   ) : (
                     `${WEEKDAYS_SHORT[i]} ${d.slice(8)}.${d.slice(5, 7)}.`
                   )}
+                  {holidays[d] && <span className="block text-xs font-normal text-amber-800 whitespace-normal [overflow-wrap:anywhere]">{holidays[d].name}</span>}
                 </th>
               ))}
               <th scope="col" className="text-right max-lg:w-[5.25rem]">Σ</th>
@@ -878,6 +920,27 @@ export function Planner({ monday, days, today, departments, department, users: e
                 </div>
               </Field>
             )}
+            {!editing.id && editing.userId && users.length > 1 && (
+              <details className="text-sm">
+                <summary className="cursor-pointer font-medium py-1">Auch für andere Personen{editing.people?.length ? ` (${editing.people.length})` : ''}</summary>
+                <div className="flex flex-wrap gap-1 mt-1" role="group" aria-label="Auch für andere Personen">
+                  {users
+                    .filter((u) => u.id !== editing.userId)
+                    .map((u) => {
+                      const on = !!editing.people?.includes(u.id);
+                      const abs = editing.date ? absenceOn(absences, u.id, editing.date) : undefined;
+                      const away = abs?.status === 'approved' && !abs.halfDay;
+                      const busyThen = !away && shifts.some((x) => x.userId === u.id && x.date === editing.date);
+                      return (
+                        <button key={u.id} type="button" aria-pressed={on} onClick={() => setEditing({ ...editing, people: on ? editing.people!.filter((x) => x !== u.id) : [...(editing.people ?? []), u.id] })} className={clsx('btn-sm rounded-lg border', on ? 'bg-brand text-brand-fg border-brand' : 'border-line bg-white', !on && (away || busyThen) && 'text-muted')}>
+                          {u.name}
+                          {away ? ' (abwesend)' : busyThen ? ' (schon eingeteilt)' : ''}
+                        </button>
+                      );
+                    })}
+                </div>
+              </details>
+            )}
             {!editing.userId && (
               <div className="grid grid-cols-2 gap-2">
                 {!editing.id && (
@@ -900,7 +963,7 @@ export function Planner({ monday, days, today, departments, department, users: e
               </div>
             )}
             <Needs all={qualifications} value={editing.needs ?? []} onChange={(needs) => setEditing({ ...editing, needs, needsChosen: true })} />
-            {lacks.length > 0 && <p className="text-sm text-red-700" data-testid="lacks">{everybody.find((u) => u.id === editing.userId)?.name}: {lacksText(lacks)}.</p>}
+            {lacks.length > 0 && <p className="text-sm text-red-700" data-testid="lacks">{lacks.join(' ')}</p>}
             <Field label="Notiz" htmlFor="ps-note">
               <input id="ps-note" className="input" value={editing.note ?? ''} onChange={(e) => setEditing({ ...editing, note: e.target.value })} placeholder="optional, z. B. Messe Wien" />
             </Field>

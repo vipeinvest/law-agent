@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { getDb } from '@/db/client';
-import { absenceSchema } from '@/lib/absences';
+import { absenceSchema, assertNoTimes } from '@/lib/absences';
 import { enterAbsence } from '@/lib/absence-entry';
 import { apiSession, clientIp } from '@/lib/auth';
 import { fail, handler, json, parseBody, unauthorized } from '@/lib/api';
@@ -19,7 +19,7 @@ export const GET = handler(async (req) => {
   return json({ absences: await listAbsences(db, s.org.id, (await assertCanManage(db, s, q.data.userId)).id, q.data.from, q.data.to) });
 });
 
-const schema = absenceSchema.extend({ userId: z.string().uuid().optional() });
+const schema = absenceSchema.extend({ userId: z.string().uuid().optional(), /** The person has seen that times are recorded on these days. */ timesSeen: z.boolean().optional() });
 
 export const POST = handler(async (req) => {
   const s = await apiSession();
@@ -27,5 +27,5 @@ export const POST = handler(async (req) => {
   const b = await parseBody(req, schema);
   const db = await getDb();
   const person = await assertCanManage(db, s, b.userId);
-  return json(await enterAbsence(db, s, { id: s.user.id, email: s.user.email, ip: clientIp() }, person, b), { status: 201 });
+  return json(await enterAbsence(db, s, { id: s.user.id, email: s.user.email, ip: clientIp() }, person, b, b.timesSeen ? undefined : (c) => assertNoTimes(c, s.org.id, person.id, b)), { status: 201 });
 });

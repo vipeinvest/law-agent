@@ -180,6 +180,8 @@ const dict: Dict = {
   'Stornieren': 'Törlés kérése',
   'Stornierung beantragen': 'Törlés kérése',
   'Grund': 'Ok',
+  'Schon Arbeitszeiten eingetragen: {days}. Stimmt das Datum?': 'Már van beírt munkaidő: {days}. Helyes a dátum?',
+  'Trotzdem eintragen': 'Beírás mégis',
   'Bis zur Entscheidung bleibt die Abwesenheit eingetragen.': 'A döntésig a távollét rögzítve marad.',
   'Abbrechen': 'Mégse',
   'Antrag zurückziehen?': 'Visszavonod a kérelmet?',

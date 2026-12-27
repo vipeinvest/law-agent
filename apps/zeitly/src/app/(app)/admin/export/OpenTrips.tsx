@@ -58,7 +58,7 @@ export function OpenTrips({ year, month, people, returned, earlier, log, rules, 
   }
 
   return (
-    <Card title="Kilometergeld" className="mt-4">
+    <Card id="kilometergeld" title="Kilometergeld" className="mt-4 scroll-mt-20">
       <p className="text-sm text-muted mb-3">Fahrten mit dem eigenen Fahrzeug, die noch nicht übernommen sind.{canEdit && ' Mit „Übernehmen“ kommt der Betrag zu den Zulagen und Prämien und damit in die Dateien.'}</p>
       {people.length === 0 && <p className="text-sm">Im {fmtMonth(year, month)} ist nichts offen.</p>}
       <ul className="divide-y divide-line text-sm" data-testid="open-trips">
