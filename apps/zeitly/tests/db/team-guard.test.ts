@@ -76,6 +76,7 @@ const ROUTES: Record<string, 'person' | 'week' | 'export' | 'admin' | 'payroll' 
   'export/inspection': 'export',
   'export/payroll': 'export',
   'export/send': 'export',
+  'export/format': 'payroll', // tests/db/payroll-file.test.ts
   'files/[id]': 'admin',
   firms: 'self',
   'firms/link': 'self',

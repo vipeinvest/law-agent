@@ -13,7 +13,7 @@ const what = (months: number, items: number) => [months || !items ? `${months} $
 export const itemNote = (d: { gone?: number; again?: number }) =>
   `${d.gone ? ` Achtung: ${d.gone === 1 ? 'Eine Zulage oder Prämie aus deinen Dateien wurde' : `${d.gone} Zulagen oder Prämien aus deinen Dateien wurden`} inzwischen entfernt. Bitte die Dateien neu laden.` : ''}${d.again ? ` ${d.again} ${d.again === 1 ? 'Zulage oder Prämie war' : 'Zulagen und Prämien waren'} schon als gemeldet markiert.` : ''}`;
 
-export function ExportPanel({ year, month, payrollEmail, canRemember, employees, approvals, items, corrections }: { year: number; month: number; payrollEmail: string | null; canRemember: boolean; /** Pay items that payroll was not told yet. */ items: string[]; employees: Array<{ id: string; name: string; status: string }>; /** What the files of this page hold and payroll was not told yet */ approvals: Array<{ id: string; approvedAt: string }>; /** Corrected months with a difference */ corrections: string[] }) {
+export function ExportPanel({ year, month, payrollEmail, canRemember, program, employees, approvals, items, corrections }: { year: number; month: number; payrollEmail: string | null; canRemember: boolean; /** The file for the payroll program: there already, and may it be set up by this person? */ program: { set: boolean; may: boolean }; /** Pay items that payroll was not told yet. */ items: string[]; employees: Array<{ id: string; name: string; status: string }>; /** What the files of this page hold and payroll was not told yet */ approvals: Array<{ id: string; approvedAt: string }>; /** Corrected months with a difference */ corrections: string[] }) {
   const router = useRouter();
   const [to, setTo] = useState(payrollEmail ?? '');
   const [opts, setOpts] = useState({ includeJournals: true, includeProjects: false, markExported: true });
@@ -24,6 +24,7 @@ export function ExportPanel({ year, month, payrollEmail, canRemember, employees,
   const [res, setRes] = useState<{ ok: boolean; text: string } | null>(null);
   const [marked, setMarked] = useState<{ ok: boolean; text: string } | null>(null);
   const q = `year=${year}&month=${month}`;
+  const month0 = `${year}-${String(month).padStart(2, '0')}`;
   const open = approvals.length + items.length;
   const notApproved = employees.filter((e) => e.status !== 'approved' && e.status !== 'exported').length;
 
@@ -83,6 +84,34 @@ export function ExportPanel({ year, month, payrollEmail, canRemember, employees,
               <Download className="w-4 h-4" /> CSV
             </a>
           </li>
+          {(program.set || program.may) && (
+            <li className="flex items-center justify-between gap-3" data-testid="program-file">
+              <div>
+                <div className="font-medium">Importdatei fürs Lohnprogramm</div>
+                <div className="text-xs text-muted">
+                  {program.set ? 'Mit den Spalten, die das Lohnprogramm erwartet' : 'Spalten, Trennzeichen und Lohnart-Nummern so, wie das Lohnprogramm sie erwartet'}
+                  {program.set && corrections.length > 0 && ', ohne die Korrekturen zu früheren Monaten'}
+                  {program.set && program.may && (
+                    <>
+                      {' · '}
+                      <Link className="underline" href={`/admin/export/importdatei?m=${month0}`}>
+                        ändern
+                      </Link>
+                    </>
+                  )}
+                </div>
+              </div>
+              {program.set ? (
+                <a className="btn-secondary btn-sm shrink-0" href={`/api/export/payroll?${q}&format=program`}>
+                  <Download className="w-4 h-4" /> CSV
+                </a>
+              ) : (
+                <Link className="btn-secondary btn-sm shrink-0" href={`/admin/export/importdatei?m=${month0}`} aria-label="Importdatei einrichten">
+                  Einrichten
+                </Link>
+              )}
+            </li>
+          )}
           {corrections.length > 0 && (
             <li className="flex items-center justify-between gap-3">
               <div>

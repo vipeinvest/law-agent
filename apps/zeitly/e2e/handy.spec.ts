@@ -677,7 +677,7 @@ test.describe('small screens', () => {
       if (lang) expect((await ctx.request.patch('/api/me', { data: { lang } })).status()).toBe(200);
       const tooWide: string[] = [];
       const own = ['/app', '/app/mitteilungen', '/app/dokumente', '/app/woche', '/app/monat', '/app/abwesenheiten', '/app/verfuegbarkeit', '/app/fahrten', '/app/dienstreisen', '/app/auslagen', '/app/profil'];
-      for (const path of lang ? own : ['/admin', '/admin/freigaben', '/admin/dienstplan', '/admin/rufbereitschaft', '/admin/mitarbeiter/arbeitszeit', '/admin/export', '/admin/export/pruefmappe', '/admin/auva-zuschuss', '/admin/abwesenheiten', '/admin/mitarbeiter', '/admin/mitarbeiter/import', '/admin/mitarbeiter/angaben', `/admin/mitarbeiter/${p.id}`, `/admin/mitarbeiter/${p.id}?tab=urlaub`, `/admin/mitarbeiter/${p.id}?tab=stammdaten`, `/admin/mitarbeiter/${p.id}?tab=onboarding`, '/admin/mitarbeiter/neu', '/admin/kosten', '/admin/mitteilungen', '/admin/dokumente', '/admin/dokumente/neu', '/admin/projekte', '/admin/projekte/ohne', '/admin/import', '/admin/einstellungen', '/admin/protokoll', ...own]) {
+      for (const path of lang ? own : ['/admin', '/admin/freigaben', '/admin/dienstplan', '/admin/rufbereitschaft', '/admin/mitarbeiter/arbeitszeit', '/admin/export', '/admin/export/pruefmappe', '/admin/export/importdatei', '/admin/auva-zuschuss', '/admin/abwesenheiten', '/admin/mitarbeiter', '/admin/mitarbeiter/import', '/admin/mitarbeiter/angaben', `/admin/mitarbeiter/${p.id}`, `/admin/mitarbeiter/${p.id}?tab=urlaub`, `/admin/mitarbeiter/${p.id}?tab=stammdaten`, `/admin/mitarbeiter/${p.id}?tab=onboarding`, '/admin/mitarbeiter/neu', '/admin/kosten', '/admin/mitteilungen', '/admin/dokumente', '/admin/dokumente/neu', '/admin/projekte', '/admin/projekte/ohne', '/admin/import', '/admin/einstellungen', '/admin/protokoll', ...own]) {
         await page.goto(path);
         // phones use other fonts than this machine: letters that are about a tenth wider still have to fit
         for (const wider of [false, true]) {
@@ -2039,6 +2039,35 @@ test('somebody without an e-mail address: the office enters the open days instea
   await expect(sheet).toHaveCount(0);
   await expect(page).not.toHaveURL(/eintragen=1/); // it opens once, not again after a reload
   await owner.request.patch('/api/admin/users', { data: { id: (await res.json()).user.id, active: false } });
+  await owner.close();
+});
+
+test('the file for the payroll program gets the columns that program wants', async ({ browser }) => {
+  const owner = await ownerContext(browser);
+  const page = await owner.newPage();
+  await page.goto('/admin/export');
+  await page.getByRole('link', { name: 'Importdatei einrichten' }).click();
+  await expect(page).toHaveURL(/importdatei/);
+  await page.waitForLoadState('networkidle');
+  const preview = page.getByTestId('file-preview');
+  await expect(preview).toContainText('Personalnummer;Lohnart;Menge;Monat');
+  await page.getByRole('button', { name: 'Mit Klientennummer' }).click();
+  await page.getByLabel('Trennzeichen').selectOption('Beistrich');
+  await page.getByLabel('Kommazahlen').selectOption('6.50');
+  await page.getByRole('button', { name: 'Spalte 1 nach unten' }).click();
+  await expect(preview).toContainText('Personalnummer,Klientennummer,Lohnart,Menge,Monat,Jahr');
+  await page.getByRole('button', { name: 'Speichern' }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'Bitte die Klientennummer angeben' })).toBeVisible();
+  await page.getByLabel('Nummer der Firma im Lohnprogramm').fill('4711');
+  await page.getByRole('button', { name: 'Speichern' }).click();
+  await page.getByRole('status').filter({ hasText: 'Gespeichert' }).getByRole('link', { name: 'Zum Export' }).click();
+  const [file] = await Promise.all([page.waitForEvent('download'), page.getByTestId('program-file').getByRole('link', { name: 'CSV' }).click()]);
+  const text = readFileSync(await file.path()).toString('latin1');
+  expect(text).toMatch(/^Personalnummer,Klientennummer,Lohnart,Menge,Monat,Jahr\r\n(SF-\d+,4711,\d+,\d+\.\d\d,\d+,\d{4}\r\n)+/);
+  await page.getByTestId('program-file').getByRole('link', { name: 'ändern' }).click();
+  page.once('dialog', (d) => d.accept());
+  await page.getByRole('button', { name: 'Nicht mehr verwenden' }).click();
+  await expect(page.getByRole('link', { name: 'Importdatei einrichten' })).toBeVisible();
   await owner.close();
 });
 

@@ -4,7 +4,7 @@ import { apiSession, clientIp, hasRole } from '@/lib/auth';
 import { fail, handler, json, parseBody, unauthorized } from '@/lib/api';
 import { needsApproval, payrollMonth } from '@/lib/export/common';
 import { buildPayrollXlsx, buildProjectsXlsx } from '@/lib/export/payroll-xlsx';
-import { approvalsIn, fileStem, payrollExtras } from '@/lib/export/payroll-files';
+import { approvalsIn, fileStem, payrollExtras, programFile } from '@/lib/export/payroll-files';
 import { buildJournalPdf } from '@/lib/export/journal-pdf';
 import { escapeHtml, layout, sendMail } from '@/lib/mail';
 import { fmtDate, fmtDays, fmtMonth, fmtNumber } from '@/lib/format';
@@ -32,6 +32,8 @@ export const POST = handler(async (req) => {
   const notApproved = data.employees.filter((e) => needsApproval(e) && !isFrozenStatus(e.period?.status));
   const stem = fileStem(s.org, b.year, b.month);
   const attachments: Array<{ filename: string; content: Uint8Array }> = [{ filename: `Lohnverrechnung_${stem}.xlsx`, content: await buildPayrollXlsx(s.org, data, extras) }];
+  const program = programFile(s.org, data);
+  if (program) attachments.push({ filename: program.name, content: program.content });
   if (b.includeJournals) attachments.push({ filename: `Arbeitszeitnachweise_${stem}.pdf`, content: await buildJournalPdf(data.employees) });
   if (b.includeProjects) attachments.push({ filename: `Projekte_${stem}.xlsx`, content: await buildProjectsXlsx(s.org, data) });
   const label = fmtMonth(b.year, b.month);

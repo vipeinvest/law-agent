@@ -1,5 +1,6 @@
 import 'server-only';
 import type { DbClient } from '@/db/client';
+import { importFile, storedFormat } from '@/domain/payroll-file';
 import { toISODate } from '@/domain/time';
 import type { Session } from '../auth';
 import { extraHours, quarterOf } from '../extra-hours';
@@ -13,6 +14,7 @@ import { isFrozenStatus, visibleUsers } from '../repo';
 import { fileSafe, needsApproval, payrollMonth, type OrgMonth } from './common';
 import { buildCorrectionsCsv, buildPayrollCsv, buildPayrollXlsx, type PayrollExtras } from './payroll-xlsx';
 import { absenceSpans } from './staff-changes';
+import { wageRows } from './wages';
 
 /** Name of a company for files and folders: never empty, and none that Windows keeps for itself. */
 export function orgFileName(org: Pick<OrgRow, 'name' | 'slug'>): string {
@@ -52,12 +54,19 @@ export interface PayrollFiles {
   files: Array<{ name: string; content: Uint8Array }>;
 }
 
+/** The file for the payroll program, if one is set up. */
+export function programFile(org: OrgRow, data: OrgMonth): { name: string; content: Uint8Array } | null {
+  const format = storedFormat(org.settings);
+  return format && { name: `Importdatei_${fileStem(org, data.year, data.month)}.csv`, content: importFile(format, wageRows(org, data)) };
+}
+
 /** Everything payroll gets for one company and month: the workbook, the wage types and, if there are any, the corrections. */
 export async function payrollFiles(db: DbClient, s: Session, year: number, month: number): Promise<PayrollFiles> {
   const data = await payrollMonth(db, s, year, month);
   const extras = await payrollExtras(db, s, data);
   const { corrected, late } = extras;
   const stem = fileStem(s.org, year, month);
+  const program = programFile(s.org, data);
   const csv = (name: string, text: string) => ({ name: `${name}_${stem}.csv`, content: new TextEncoder().encode(text) });
   return {
     people: data.employees.length,
@@ -67,6 +76,7 @@ export async function payrollFiles(db: DbClient, s: Session, year: number, month
     files: [
       { name: `Lohnverrechnung_${stem}.xlsx`, content: new Uint8Array(await buildPayrollXlsx(s.org, data, extras)) },
       csv('Lohnarten', buildPayrollCsv(s.org, data)),
+      ...(program ? [program] : []),
       ...(late.length || corrected.some((m) => m.rows.length) ? [csv('Korrekturen', buildCorrectionsCsv(corrected, late))] : []),
     ],
   };

@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { FreeDays } from '@/components/FreeDays';
 import { Field, Spinner } from '@/components/ui';
@@ -375,7 +376,7 @@ export function SettingsForm({ org, rules, theme, codes, defaultCodes, loginUrl 
 
       <section className="card p-4 sm:p-5 scroll-mt-20" id="lohnarten">
         <h2 className="font-semibold mb-1">Lohnarten für den Export</h2>
-        <p className="text-sm text-muted mb-3">Codes an das System der Lohnverrechnung anpassen (z. B. BMD, RZL, DPW). Sie erscheinen im Blatt „Lohnarten-Import“ und im CSV.</p>
+        <p className="text-sm text-muted mb-3">Codes an das System der Lohnverrechnung anpassen (z. B. BMD, RZL, DPW). Sie erscheinen im Blatt „Lohnarten-Import“ und im CSV. Braucht das Lohnprogramm auch andere Spalten, hilft die <Link className="underline" href="/admin/export/importdatei">Importdatei</Link>.</p>
         <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-2">
           {Object.entries(c).map(([k, v]) => (
             <div key={k} className="flex gap-2 items-center text-sm">

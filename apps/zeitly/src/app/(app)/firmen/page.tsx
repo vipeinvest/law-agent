@@ -1,6 +1,9 @@
 import type { Metadata } from 'next';
+import Link from 'next/link';
 import { getDb } from '@/db/client';
+import { storedFormat } from '@/domain/payroll-file';
 import { toISODate } from '@/domain/time';
+import { formatAccounts, setsFormat } from '@/lib/payroll-format';
 import { adviserLink } from '@/lib/adviser';
 import { isManagerOrAbove, requireSession } from '@/lib/auth';
 import { de } from '@/i18n/core';
@@ -43,11 +46,21 @@ export default async function FirmsPage({ searchParams }: { searchParams: { m?: 
   }));
   const payroll = firms.some((f) => f.month);
   const invite = await adviserLink(db, s);
+  const files = setsFormat(s.user) ? (await formatAccounts(db, s)).map((a) => !!storedFormat(a.org.settings)) : [];
+  const lacking = files.filter((set) => !set).length;
   const text = !s.confirmedEmail && firms.length < 2 ? t('Melde dich einmal neu an, dann stehen hier alle Firmen, in denen du mit dieser E-Mail-Adresse angelegt bist.') : t('Alle Firmen, in denen du mit dieser E-Mail-Adresse angelegt bist');
   return (
     <div>
       <PageHeader title={t('Meine Firmen')} subtitle={payroll ? `Lohnverrechnung ${fmtMonth(year, month)}` : text} />
       <FirmList firms={firms} year={year} month={month} payroll={payroll} userId={s.user.id} max={MAX_FIRMS} />
+      {files.length > 1 && (
+        <p className="text-sm text-muted mt-4" data-testid="program-files">
+          {lacking === files.length ? 'Dein Lohnprogramm erwartet bestimmte Spalten? Stell die Importdatei einmal ein, sie gilt dann für alle Firmen, die du auswählst.' : lacking ? `Die Importdatei fürs Lohnprogramm fehlt noch bei ${lacking === 1 ? '1 Firma' : `${lacking} Firmen`}.` : 'Alle Firmen haben eine Importdatei fürs Lohnprogramm.'}{' '}
+          <Link className="underline" href="/admin/export/importdatei">
+            {lacking === files.length ? 'Einstellen' : lacking ? 'Übernehmen' : 'Ändern'}
+          </Link>
+        </p>
+      )}
       {invite && <InviteClients {...invite} />}
     </div>
   );

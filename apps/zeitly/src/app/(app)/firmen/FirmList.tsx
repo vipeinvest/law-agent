@@ -160,7 +160,7 @@ export function FirmList({ firms, year, month, payroll, userId, max }: { firms: 
                 </button>
               )}
             </div>
-            {pick && <p className="text-sm text-muted mt-1">Je Firma ein Ordner mit Excel, Lohnarten (CSV) und allfälligen Korrekturen.{wanted.length > max && ` Auf einmal gehen höchstens ${max} Firmen, die übrigen danach.`}</p>}
+            {pick && <p className="text-sm text-muted mt-1">Je Firma ein Ordner mit Excel, Lohnarten (CSV), allfälligen Korrekturen und der Importdatei fürs Lohnprogramm, wenn eine eingerichtet ist.{wanted.length > max && ` Auf einmal gehen höchstens ${max} Firmen, die übrigen danach.`}</p>}
             {g.hint && <p className="text-sm text-muted mt-1">{t(g.hint)}</p>}
             <ul className="divide-y divide-line mt-2">
               {list.map((f) => (

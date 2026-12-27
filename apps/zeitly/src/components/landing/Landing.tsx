@@ -124,7 +124,7 @@ export function Landing({ signupHref, loginHref }: { signupHref: string; loginHr
               <h2>Was deine Lohnverrechnung bekommt</h2>
               <div>
                 <p>Eine Excel-Datei mit fertigen Lohnarten und alle Nachweise als PDF. Beides verschickst du direkt aus Fairhours an die Steuerberatung.</p>
-                <p>Die Nummern der Lohnarten stellst du so ein, wie euer Lohnprogramm sie braucht. Dieselben Zeilen gibt es auch als CSV, dazu die Stunden je Projekt.</p>
+                <p>Die Nummern der Lohnarten stellst du so ein, wie euer Lohnprogramm sie braucht. Dieselben Zeilen gibt es auch als CSV, mit den Spalten und Trennzeichen, die euer Lohnprogramm beim Import erwartet, dazu die Stunden je Projekt.</p>
                 <p>Kommt das PDF mit den Lohnzetteln zurück, teilt Fairhours es nach Personen auf. Du prüfst die Zuordnung, danach findet jede Person ihren Zettel in der App.</p>
               </div>
             </div>

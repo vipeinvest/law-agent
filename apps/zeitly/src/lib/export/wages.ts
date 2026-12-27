@@ -45,6 +45,8 @@ export function payrollCodes(org: OrgRow): typeof DEFAULT_PAYROLL_CODES {
 }
 
 export interface WageRow {
+  /** Of the wage type; pay items have none. */
+  key?: string;
   pn: string;
   name: string;
   month: string;
@@ -101,6 +103,7 @@ export function wageRows(org: OrgRow, data: OrgMonth): WageRow[] {
     const rows: WageRow[] = Object.entries(codes)
       .filter(([k]) => values[k] || k === 'balanceEnd')
       .map(([k, c]) => ({
+        key: k,
         pn: e.user.personnel_no || '',
         name: e.user.name,
         month: `${data.year}-${String(data.month).padStart(2, '0')}`,

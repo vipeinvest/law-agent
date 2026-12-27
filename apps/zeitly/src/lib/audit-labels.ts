@@ -63,6 +63,8 @@ export const ACTION_LABELS: Record<string, string> = {
   'export.inspection': 'Prüfmappe erstellt',
   'export.xlsx': 'Excel-Export',
   'export.csv': 'CSV-Export',
+  'export.program': 'Importdatei fürs Lohnprogramm',
+  'org.payroll_file': 'Importdatei fürs Lohnprogramm eingestellt',
   'export.all': 'Alle Daten heruntergeladen',
   'export.person': 'Datenauskunft für eine Person',
   'export.corrections': 'Export der Korrekturen',
