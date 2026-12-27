@@ -1184,5 +1184,8 @@ const dict: Dict = {
   'Gearbeitete Tage ohne Dienstplan auf einmal eintragen:': 'Enter days worked without a roster in one go:',
   'An {n} Tagen hast du ohne Dienstplan gearbeitet. Bis er nachgetragen ist, zählt dort jede Stunde als Plus.': 'You worked on {n} days without a roster. Until it is added, every hour on them counts as plus.',
   'Dein Zeitkonto beginnt am {date}. Zeiten davor stehen im Nachweis, ändern den Saldo aber nicht.': 'Your time account starts on {date}. Times before that are in the record but do not change the balance.',
+  'Noch nicht eingestempelt': 'Not clocked in yet',
+  'deine Schicht hat um {time} begonnen, und deine Uhr läuft noch nicht.': 'your shift started at {time}, and your clock is not running yet.',
+  'Arbeitest du schon? Dann stemple jetzt ein und trag die Zeit davor nach. Kommst du später oder gar nicht, gib bitte gleich deiner Führungskraft Bescheid.': 'Already working? Then clock in now and add the time before. If you are coming later or not at all, please tell your manager right away.',
 };
 export default dict;

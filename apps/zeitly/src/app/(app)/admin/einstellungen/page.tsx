@@ -25,6 +25,7 @@ import { OvertimeForm } from './OvertimeForm';
 import { toISODate } from '@/domain/time';
 import { teamRosterOf } from '@/lib/team-roster';
 import { handoverOf } from '@/lib/handover-mode';
+import { tellsOfLate } from '@/lib/late';
 import { remindsByItself } from '@/lib/reminders';
 import { remindsOfVacation } from '@/lib/vacation-auto';
 import { getDb } from '@/db/client';
@@ -99,7 +100,7 @@ export default async function SettingsPage() {
       <div className="mt-6 scroll-mt-20" id="erinnerung">
         <Card title="Automatische Erinnerung">
           <ReadAfterTrial>
-            <RemindForm times={remindsByItself(s.org)} vacation={remindsOfVacation(s.org)} payroll={tellsPayroll(s.org)} />
+            <RemindForm times={remindsByItself(s.org)} late={tellsOfLate(s.org)} vacation={remindsOfVacation(s.org)} payroll={tellsPayroll(s.org)} />
           </ReadAfterTrial>
         </Card>
       </div>

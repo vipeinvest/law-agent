@@ -1184,5 +1184,8 @@ const dict: Dict = {
   'Gearbeitete Tage ohne Dienstplan auf einmal eintragen:': 'Vardiya planı olmadan çalışılan günleri tek seferde gir:',
   'An {n} Tagen hast du ohne Dienstplan gearbeitet. Bis er nachgetragen ist, zählt dort jede Stunde als Plus.': 'Vardiya planı olmadan {n} gün çalıştın. Plan eklenene kadar o günlerdeki her saat artı sayılır.',
   'Dein Zeitkonto beginnt am {date}. Zeiten davor stehen im Nachweis, ändern den Saldo aber nicht.': 'Çalışma süresi hesabın {date} tarihinde başlıyor. Daha önceki süreler kayıtta yer alır ama bakiyeyi değiştirmez.',
+  'Noch nicht eingestempelt': 'Henüz giriş yapmadın',
+  'deine Schicht hat um {time} begonnen, und deine Uhr läuft noch nicht.': 'vardiyan saat {time} itibarıyla başladı ama saatin henüz çalışmıyor.',
+  'Arbeitest du schon? Dann stemple jetzt ein und trag die Zeit davor nach. Kommst du später oder gar nicht, gib bitte gleich deiner Führungskraft Bescheid.': 'Çalışmaya başladın mı? O zaman şimdi giriş yap ve önceki süreyi sonradan ekle. Geç geleceksen veya hiç gelmeyeceksen lütfen hemen yöneticine haber ver.',
 };
 export default dict;

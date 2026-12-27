@@ -1184,5 +1184,8 @@ const dict: Dict = {
   'Gearbeitete Tage ohne Dienstplan auf einmal eintragen:': 'Introdu dintr-o dată zilele lucrate fără program de lucru:',
   'An {n} Tagen hast du ohne Dienstplan gearbeitet. Bis er nachgetragen ist, zählt dort jede Stunde als Plus.': 'Ai lucrat {n} zile fără program de lucru. Până când este completat, fiecare oră din acele zile se socotește ca plus.',
   'Dein Zeitkonto beginnt am {date}. Zeiten davor stehen im Nachweis, ändern den Saldo aber nicht.': 'Contul tău de timp începe la {date}. Orele dinainte apar în evidență, dar nu modifică soldul.',
+  'Noch nicht eingestempelt': 'Nu ai pontat încă',
+  'deine Schicht hat um {time} begonnen, und deine Uhr läuft noch nicht.': 'tura ta a început la {time}, iar ceasul tău nu merge încă.',
+  'Arbeitest du schon? Dann stemple jetzt ein und trag die Zeit davor nach. Kommst du später oder gar nicht, gib bitte gleich deiner Führungskraft Bescheid.': 'Lucrezi deja? Atunci pontează acum și adaugă ulterior timpul dinainte. Dacă vii mai târziu sau deloc, anunță-ți imediat superiorul.',
 };
 export default dict;

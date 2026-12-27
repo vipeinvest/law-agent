@@ -1184,5 +1184,8 @@ const dict: Dict = {
   'Gearbeitete Tage ohne Dienstplan auf einmal eintragen:': 'Unesi odjednom dane kad si radio/la bez rasporeda:',
   'An {n} Tagen hast du ohne Dienstplan gearbeitet. Bis er nachgetragen ist, zählt dort jede Stunde als Plus.': 'Broj dana kad si radio/la bez rasporeda: {n}. Dok se raspored ne doda, svaki sat tih dana računa se kao plus.',
   'Dein Zeitkonto beginnt am {date}. Zeiten davor stehen im Nachweis, ändern den Saldo aber nicht.': 'Tvoj račun radnog vremena počinje {date}. Vremena prije toga su u evidenciji, ali ne mijenjaju saldo.',
+  'Noch nicht eingestempelt': 'Još nisi prijavljen/a na satu',
+  'deine Schicht hat um {time} begonnen, und deine Uhr läuft noch nicht.': 'tvoja smjena je počela u {time}, a tvoj sat još ne radi.',
+  'Arbeitest du schon? Dann stemple jetzt ein und trag die Zeit davor nach. Kommst du später oder gar nicht, gib bitte gleich deiner Führungskraft Bescheid.': 'Već radiš? Onda se sada prijavi na satu i naknadno upiši vrijeme prije toga. Ako dolaziš kasnije ili uopće ne dolaziš, odmah javi svom rukovodiocu.',
 };
 export default dict;

@@ -93,7 +93,7 @@ export default async function ExportPage({ searchParams }: { searchParams: { m?:
           {added.name} hat jetzt Zugang zu den Exporten. {added.invited_at ? `Die Einladung ging an ${added.email}.` : `Es ging noch keine Einladung an ${added.email}; senden kannst du sie unter „Mitarbeiter“.`}
         </p>
       )}
-      <ExportPanel year={year} month={month} payrollEmail={s.org.payroll_email} canRemember={isAdmin(s.user)} program={{ set: !!storedFormat(s.org.settings), may: setsFormat(s.user) }} employees={due.map((e) => ({ id: e.user.id, name: e.user.name, status: e.period?.status ?? 'open' }))} approvals={approvals} items={openPayItems(items, late)} corrections={[...differences.map((c) => `${c.name}, ${fmtMonth(c.year, c.month)}`), ...late.map((i) => `${i.name}, ${fmtMonth(i.year, i.month)}: ${i.label} (Nachtrag)`)]} />
+      <ExportPanel year={year} month={month} payrollEmail={s.org.payroll_email} canRemember={isAdmin(s.user)} approves={s.user.role !== 'payroll'} program={{ set: !!storedFormat(s.org.settings), may: setsFormat(s.user) }} employees={due.map((e) => ({ id: e.user.id, name: e.user.name, status: e.period?.status ?? 'open' }))} approvals={approvals} items={openPayItems(items, late)} corrections={[...differences.map((c) => `${c.name}, ${fmtMonth(c.year, c.month)}`), ...late.map((i) => `${i.name}, ${fmtMonth(i.year, i.month)}: ${i.label} (Nachtrag)`)]} />
       {unnumbered > 0 && (
         <p className="text-sm text-amber-800 bg-amber-50 rounded-lg p-3 mt-3" data-testid="no-number">
           {unnumbered === 1 ? '1 Person hat' : `${unnumbered} Personen haben`} noch keine Personalnummer{unnumbered <= 5 && `: ${noNumber.join(', ')}`}. Beim CSV-Import kann das Lohnprogramm die Zeilen ohne Nummer keiner Person zuordnen.{' '}

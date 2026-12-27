@@ -1184,5 +1184,8 @@ const dict: Dict = {
   'Gearbeitete Tage ohne Dienstplan auf einmal eintragen:': 'Beosztás nélkül ledolgozott napok beírása egyszerre:',
   'An {n} Tagen hast du ohne Dienstplan gearbeitet. Bis er nachgetragen ist, zählt dort jede Stunde als Plus.': '{n} napon beosztás nélkül dolgoztál. Amíg a beosztást nem pótolják, ott minden óra pluszként számít.',
   'Dein Zeitkonto beginnt am {date}. Zeiten davor stehen im Nachweis, ändern den Saldo aber nicht.': 'A munkaidőszámlád ekkor kezdődik: {date}. A korábbi idők szerepelnek a nyilvántartásban, de az egyenleget nem változtatják.',
+  'Noch nicht eingestempelt': 'Még nem jelentkeztél be',
+  'deine Schicht hat um {time} begonnen, und deine Uhr läuft noch nicht.': 'a műszakod {time}-kor kezdődött, de az órád még nem fut.',
+  'Arbeitest du schon? Dann stemple jetzt ein und trag die Zeit davor nach. Kommst du später oder gar nicht, gib bitte gleich deiner Führungskraft Bescheid.': 'Már dolgozol? Akkor indítsd el most az órát, és pótold az előtte ledolgozott időt. Ha később vagy egyáltalán nem jössz, kérjük, azonnal szólj a vezetődnek.',
 };
 export default dict;

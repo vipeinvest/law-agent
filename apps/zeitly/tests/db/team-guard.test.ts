@@ -86,6 +86,7 @@ const ROUTES: Record<string, 'person' | 'week' | 'export' | 'admin' | 'payroll' 
   health: 'public',
   'internal/housekeeping': 'key',
   'internal/reminders': 'key',
+  'internal/late': 'key',
   'internal/orgs': 'key',
   me: 'self', // tests/db/language.test.ts
   'me/export': 'self',

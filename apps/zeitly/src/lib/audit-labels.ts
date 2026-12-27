@@ -139,6 +139,7 @@ export const ACTION_LABELS: Record<string, string> = {
   'shift.offer_accept': 'Schicht übernommen (eingesprungen)',
   'period.remind': 'Erinnerung gesendet',
   'period.auto_remind': 'Automatische Erinnerung gesendet',
+  'timer.late_told': 'Nicht eingestempelt gemeldet',
   'payroll.ready': 'Lohnverrechnung über den fertigen Monat informiert',
   'payroll.question': 'Rückfrage der Lohnverrechnung',
   'payroll.answer': 'Rückfrage der Lohnverrechnung beantwortet',

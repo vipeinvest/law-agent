@@ -78,6 +78,8 @@ const schema = z.object({
   accessAfterLeaving: z.number().int().min(0).max(366).nullable().optional(),
   /** People with open days or months get a mail by itself. */
   autoRemind: z.boolean().optional(),
+  /** People and their managers hear when nobody has clocked in for a shift that has begun. */
+  tellLate: z.boolean().optional(),
   /** Whoever has old vacation is asked to take it, by the app itself. */
   autoVacation: z.boolean().optional(),
   /** Whoever does payroll gets a mail when a month is approved for everybody. */
@@ -119,7 +121,7 @@ export const PATCH = handler(async (req) => {
     if (frame && core && (core.start < frame.start || (frame.end !== '00:00' && core.end > frame.end))) throw new ApiError(400, 'Die Kernzeit muss im Gleitzeitrahmen liegen.');
   }
   // only what changes is written: other settings can be saved at the same moment
-  const settings = { ...(b.rules || {}), ...(b.payrollCodes ? { payrollCodes: withCodes(org, b.payrollCodes) } : {}), ...(b.accessAfterLeaving !== undefined ? { accessAfterLeaving: b.accessAfterLeaving } : {}), ...(b.autoRemind !== undefined ? { autoRemind: b.autoRemind } : {}), ...(b.autoVacation !== undefined ? { autoVacation: b.autoVacation } : {}), ...(b.payrollReady !== undefined ? { payrollReady: b.payrollReady } : {}), ...(b.holidayPayFrom !== undefined ? { holidayPayFrom: b.holidayPayFrom } : {}), ...(b.overtimeAccount !== undefined ? { overtimeAccount: b.overtimeAccount } : {}), ...(b.teamRoster !== undefined ? { teamRoster: b.teamRoster } : {}), ...(b.shiftHandover !== undefined ? { shiftHandover: b.shiftHandover } : {}), ...(b.startHidden !== undefined ? { startHidden: b.startHidden } : {}), ...(b.laborBudgetWeekly !== undefined ? { laborBudgetWeekly: b.laborBudgetWeekly } : {}) };
+  const settings = { ...(b.rules || {}), ...(b.payrollCodes ? { payrollCodes: withCodes(org, b.payrollCodes) } : {}), ...(b.accessAfterLeaving !== undefined ? { accessAfterLeaving: b.accessAfterLeaving } : {}), ...(b.autoRemind !== undefined ? { autoRemind: b.autoRemind } : {}), ...(b.tellLate !== undefined ? { tellLate: b.tellLate } : {}), ...(b.autoVacation !== undefined ? { autoVacation: b.autoVacation } : {}), ...(b.payrollReady !== undefined ? { payrollReady: b.payrollReady } : {}), ...(b.holidayPayFrom !== undefined ? { holidayPayFrom: b.holidayPayFrom } : {}), ...(b.overtimeAccount !== undefined ? { overtimeAccount: b.overtimeAccount } : {}), ...(b.teamRoster !== undefined ? { teamRoster: b.teamRoster } : {}), ...(b.shiftHandover !== undefined ? { shiftHandover: b.shiftHandover } : {}), ...(b.startHidden !== undefined ? { startHidden: b.startHidden } : {}), ...(b.laborBudgetWeekly !== undefined ? { laborBudgetWeekly: b.laborBudgetWeekly } : {}) };
   const theme = b.theme ?? {};
   const { rows } = await db.query<OrgRow>(
     `update zt_orgs set name = coalesce($2, name), legal_name = case when $3::boolean then $4 else legal_name end, address = case when $5::boolean then $6 else address end, uid_number = case when $7::boolean then $8 else uid_number end,

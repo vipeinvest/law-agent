@@ -13,7 +13,7 @@ const what = (months: number, items: number) => [months || !items ? `${months} $
 export const itemNote = (d: { gone?: number; again?: number }) =>
   `${d.gone ? ` Achtung: ${d.gone === 1 ? 'Eine Zulage oder Prämie aus deinen Dateien wurde' : `${d.gone} Zulagen oder Prämien aus deinen Dateien wurden`} inzwischen entfernt. Bitte die Dateien neu laden.` : ''}${d.again ? ` ${d.again} ${d.again === 1 ? 'Zulage oder Prämie war' : 'Zulagen und Prämien waren'} schon als gemeldet markiert.` : ''}`;
 
-export function ExportPanel({ year, month, payrollEmail, canRemember, program, employees, approvals, items, corrections }: { year: number; month: number; payrollEmail: string | null; canRemember: boolean; /** The file for the payroll program: there already, and may it be set up by this person? */ program: { set: boolean; may: boolean }; /** Pay items that payroll was not told yet. */ items: string[]; employees: Array<{ id: string; name: string; status: string }>; /** What the files of this page hold and payroll was not told yet */ approvals: Array<{ id: string; approvedAt: string }>; /** Corrected months with a difference */ corrections: string[] }) {
+export function ExportPanel({ year, month, payrollEmail, canRemember, approves, program, employees, approvals, items, corrections }: { year: number; month: number; payrollEmail: string | null; canRemember: boolean; approves: boolean; /** The file for the payroll program: there already, and may it be set up by this person? */ program: { set: boolean; may: boolean }; /** Pay items that payroll was not told yet. */ items: string[]; employees: Array<{ id: string; name: string; status: string }>; /** What the files of this page hold and payroll was not told yet */ approvals: Array<{ id: string; approvedAt: string }>; /** Corrected months with a difference */ corrections: string[] }) {
   const router = useRouter();
   const [to, setTo] = useState(payrollEmail ?? '');
   const [opts, setOpts] = useState({ includeJournals: true, includeProjects: false, markExported: true });
@@ -168,7 +168,7 @@ export function ExportPanel({ year, month, payrollEmail, canRemember, program, e
       <section className="card p-4 sm:p-5 min-w-0">
         <h2 className="font-semibold mb-1">An die Lohnverrechnung senden</h2>
         <p className="text-sm text-muted mb-3">Versendet Excel + PDF per E-Mail und markiert freigegebene Monate als exportiert, samt den Korrekturen zu früheren Monaten.</p>
-        {notApproved > 0 && <p className="text-sm text-amber-800 bg-amber-50 rounded-lg p-2 mb-3">{notApproved} {notApproved === 1 ? 'Monat' : 'Monate'} noch nicht freigegeben – Werte können sich noch ändern. Empfehlung: zuerst unter „Freigaben“ prüfen.</p>}
+        {notApproved > 0 && <p className="text-sm text-amber-800 bg-amber-50 rounded-lg p-2 mb-3">{notApproved} {notApproved === 1 ? 'Monat' : 'Monate'} noch nicht freigegeben – Werte können sich noch ändern. {approves ? 'Empfehlung: zuerst unter „Freigaben“ prüfen.' : 'Freigeben kann sie der Betrieb.'}</p>}
         <div className="space-y-3">
           <div>
             <label className="label" htmlFor="x-to">
