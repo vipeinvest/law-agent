@@ -1237,6 +1237,40 @@ test('allowances are counted from the records and entered with one tap', async (
   await owner.close();
 });
 
+test('the night supplement of hotels and restaurants is counted in thirds', async ({ browser }) => {
+  const stamp = Date.now() % 1e6;
+  const name = `Nachtarbeitszuschlag ${stamp}`;
+  const person = await createPerson(browser, `Benno Bar ${stamp}`, { startDate: '2026-01-01', trackingStart: '2026-01-01' });
+  const owner = await ownerContext(browser, { width: 360, height: 740 });
+  // until midnight nothing, until 01:30 a third, until 03:00 two
+  for (const [date, end] of [['2026-05-05', '00:00'], ['2026-05-06', '01:30'], ['2026-05-07', '03:00']]) expect((await owner.request.post('/api/entries', { data: { userId: person.id, date, start: '18:00', end, type: 'work', location: 'office' } })).status()).toBe(201);
+  const page = await owner.newPage();
+  page.on('dialog', (d) => d.accept());
+  await page.goto('/admin/export?m=2026-05');
+  await page.waitForLoadState('networkidle');
+  await page.getByRole('button', { name: 'Aus den Zeiten berechnen' }).click();
+  const form = page.getByRole('dialog');
+  await form.getByLabel('Für jeden Tag mit').selectOption({ label: 'Nachtarbeit im Gastgewerbe (0 bis 6 Uhr)' });
+  await expect(form.getByLabel('Name der Zulage')).toHaveValue('Nachtarbeitszuschlag');
+  await expect(form.getByLabel('An welchen Tagen')).toHaveCount(0);
+  await form.getByLabel('Name der Zulage').fill(name);
+  await form.getByLabel('Euro für die ganze Nacht').fill('28,50');
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/gast-regel.png` });
+  await form.getByRole('button', { name: 'Speichern' }).click();
+  await expect(form.getByTestId('allowance-rules')).toContainText('28,50 € für die ganze Nacht');
+  await form.getByRole('button', { name: 'Schließen' }).click();
+  await page.getByRole('button', { name: 'Ansehen und übernehmen' }).click();
+  const row = form.getByTestId('allowance-list').locator('li').filter({ hasText: `Benno Bar ${stamp}` });
+  await expect(row).toContainText('2 Nächte');
+  await expect(row).toContainText('28,50 €');
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/gast-liste.png` });
+  await form.getByRole('button', { name: 'Schließen' }).click();
+  await page.getByRole('button', { name: 'Aus den Zeiten berechnen' }).click();
+  await form.getByRole('button', { name: `${name} löschen` }).click();
+  await expect(form.getByTestId('allowance-rules').filter({ hasText: name })).toHaveCount(0);
+  await owner.close();
+});
+
 test('a trip in the own car is entered on the phone and paid with the month', async ({ page, browser }) => {
   const shot = async (p: Page, name: string, full = false) => void (process.env.SHOT && (await p.screenshot({ path: `${process.env.SHOT}/${name}.png`, fullPage: full })));
   const stamp = Date.now() % 1e6;
@@ -2144,11 +2178,15 @@ test('the file for the payroll program gets the columns that program wants', asy
   const preview = page.getByTestId('file-preview');
   await expect(preview).toContainText('Personalnummer;Lohnart;Menge;Monat');
   // what was tried on the public page in this browser is one click away
-  await page.evaluate(() => localStorage.setItem('zt:lohnformat', JSON.stringify({ format: { columns: [{ key: 'pn' }, { key: 'code' }, { key: 'qty' }], separator: '|', decimal: '.', header: false, charset: 'utf-8', without: ['balanceEnd', 'premium'] }, codes: { normal: '0815', premium: '7' } })));
+  await page.evaluate(() => localStorage.setItem('zt:lohnformat', JSON.stringify({ format: { columns: [{ key: 'pn' }, { key: 'code' }, { key: 'qty' }], separator: '|', decimal: '.', header: false, charset: 'utf-8', without: ['balanceEnd', 'premium', 'sick'] }, codes: { normal: '0815', premium: '7', sick: '0815' } })));
   await page.reload();
   await page.getByTestId('tried-format').getByRole('button', { name: 'Übernehmen' }).click();
   await expect(preview).toContainText(/^\s*[^|]+\|0815\|\d+\.\d\d/);
   await expect(page.getByTestId('tried-format')).toHaveCount(0);
+  await expect(page.getByTestId('adopted-format')).toContainText('noch nicht gespeichert');
+  await expect(page.getByLabel('Nummer für Krankenstand')).toHaveValue('2100'); // left out there
+  await page.getByLabel('Nummer für Urlaub').fill('0815');
+  await expect(page.getByTestId('same-number')).toContainText('Nummer 0815 steht mehrfach: Normalstunden, Urlaub.');
   await page.evaluate(() => localStorage.removeItem('zt:lohnformat'));
   await page.reload();
   await page.getByRole('button', { name: 'Mit Klientennummer' }).click();

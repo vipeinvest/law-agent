@@ -18,6 +18,7 @@ export function FormatEditor({ initial, isSet, codes, rows, example, firms, mont
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const said = useRef<HTMLParagraphElement>(null);
   const [tried, setTried] = useState<TriedFormat | null>(null);
+  const [adopted, setAdopted] = useState(false);
   useEffect(() => setTried(isSet ? null : triedFormat()), [isSet]);
   const saved = useRef<Record<string, string>>(Object.fromEntries(codes.map((c) => [c.key, c.code])));
 
@@ -27,11 +28,12 @@ export function FormatEditor({ initial, isSet, codes, rows, example, firms, mont
   /** Travel that is part of the hours has a mark of its own, so a company that pays it separately keeps it in its file. */
   const mark = (key: string) => (key === 'travel' && travelIncluded ? 'travelIncluded' : key);
 
-  /** What this browser kept from the public page; wage types that page does not show stay as they are. */
+  /** What this browser kept from the public page; wage types that page does not show or that were left out there keep their number. */
   function adopt({ format, codes: tried }: TriedFormat) {
     change({ ...format, without: [...new Set([...f.without, ...format.without])].filter((k) => k === 'travelIncluded' || (codes.some((c) => c.key === k) && (!(k in tried) || format.without.includes(k)))) });
-    setNumbers({ ...numbers, ...Object.fromEntries(Object.entries(tried).filter(([k]) => k in numbers)) });
+    setNumbers({ ...numbers, ...Object.fromEntries(Object.entries(tried).filter(([k, code]) => k in numbers && code.trim() && !format.without.includes(k))) });
     setTried(null);
+    setAdopted(true);
   }
 
   async function save(format: FileFormat | null, accounts: string[]) {
@@ -46,6 +48,7 @@ export function FormatEditor({ initial, isSet, codes, rows, example, firms, mont
     const d = await r?.json().catch(() => null);
     setBusy(false);
     if (!r?.ok) return tell(false, d?.error || 'Keine Verbindung. Bitte nochmals versuchen.');
+    setAdopted(false);
     if (!format) {
       router.push(`/admin/export?m=${month}`);
       return router.refresh();
@@ -68,6 +71,11 @@ export function FormatEditor({ initial, isSet, codes, rows, example, firms, mont
             Übernehmen
           </button>
         </div>
+      )}
+      {adopted && (
+        <p className="card p-3 mb-4 text-sm" role="status" data-testid="adopted-format">
+          Übernommen, aber noch nicht gespeichert. Alle anderen Lohnarten haben ihre bisherige Nummer, bitte schau sie noch durch. Die Nummer für Kilometergeld steht in den Einstellungen bei den Fahrten, die für Prämien gibst du beim Eintragen an.
+        </p>
       )}
       <div className="grid lg:grid-cols-2 gap-4 items-start">
         <FormatFields

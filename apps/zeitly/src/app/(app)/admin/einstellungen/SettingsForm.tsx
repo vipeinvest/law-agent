@@ -38,7 +38,7 @@ const spanText = (x: { start: string; end: string } | null | undefined) => ({ st
 const SPAN_FIELDS = {
   frame: { id: 'r-ff', label: 'Gleitzeitrahmen', hint: 'Leer = nicht prüfen. Arbeit davor oder danach meldet Fairhours, denn das sind in der Regel Überstunden. 00:00 als Ende ist Mitternacht, unter 5 Minuten gibt es keinen Hinweis.' },
   core: { id: 'r-core', label: 'Kernzeit', hint: 'Leer = keine. Fairhours weist darauf hin, wenn jemand mindestens 5 Minuten zu spät kommt oder zu früh geht. Pausen dazwischen zählen nicht.' },
-  night: { id: 'r-night', label: 'Nachtstunden', hint: 'Für die Lohnart „Nachtstunden“. Die Uhrzeiten stehen im Kollektivvertrag.' },
+  night: { id: 'r-night', label: 'Nachtstunden', hint: 'Für die Lohnart „Nachtstunden“ und für Zulagen bei Nachtarbeit. Die Uhrzeiten stehen im Kollektivvertrag.' },
   late: { id: 'r-late', label: 'Überstunden mit 100 %', hint: 'Leer = zu denselben Zeiten wie die Nachtstunden. In vielen Kollektivverträgen beginnen sie schon um 20 Uhr. Sonntage und Feiertage zählen immer dazu.' },
 } as const;
 

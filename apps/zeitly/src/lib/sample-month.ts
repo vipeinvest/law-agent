@@ -13,13 +13,14 @@ import { prevMonth } from './period';
 const R = DEFAULT_RULES;
 type Shift = { start: string; end: string; pause: number; at?: EntryLocation };
 type Person = { pn: string; name: string; emp?: Partial<Employment>; balance: number; away?: { type: Absence['type']; week: number; days: number[] }; shift: (weekday: number, week: number) => Shift };
+const clock = (minutes: number) => `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
 const day = (start: string, end: string, pause = 30, at?: EntryLocation): Shift => ({ start, end, pause, at });
 
 /** The joinery of the start page. `week` counts from 0, the one with the first Monday of the month; what a week before that has is negative. */
 const PEOPLE: Person[] = [
   { pn: '004', name: 'Lena Moser', balance: 150, away: { type: 'vacation', week: 2, days: [1, 2] }, shift: (d, w) => (d === 3 && w % 2 === 0 ? day('07:00', '17:30') : day('07:00', '15:30')) },
   { pn: '007', name: 'Jakob Wimmer', balance: 0, away: { type: 'sick', week: 1, days: [1, 2, 3] }, shift: (d, w) => (d === 4 && w === 2 ? day('07:00', '17:45', 45) : day('07:00', '15:30')) },
-  { pn: '011', name: 'Emir Hadžić', balance: -90, emp: { weeklyMinutes: 1500 }, shift: (d, w) => (d === 3 && w === 1 ? day('08:00', '16:30') : day('08:00', '13:00', 0)) },
+  { pn: '011', name: 'Emir Hadžić', balance: -90, emp: { weeklyMinutes: 1500 }, shift: (d, w) => (d === 3 && w === 2 ? day('08:00', '16:30') : day('08:00', '13:00', 0)) },
   { pn: '012', name: 'Sofia Grünwald', balance: 420, emp: { weeklyMinutes: 2310 }, shift: (d) => day('08:00', '16:12', 30, d === 5 ? 'remote' : 'office') },
 ];
 /** Pay items show how a program takes amounts beside hours and days. */
@@ -36,14 +37,15 @@ export function sampleMonth(year: number, month: number): { org: OrgRow; data: O
   const holidays = holidayMap([year - 1, year, year + 1], R.extraHolidays);
   const firstMonday = addDays(from, (8 - isoWeekday(from)) % 7);
   // weeks at the edge of the month count as a whole for overtime
-  const days = Array.from(eachDay(addDays(from, -7), addDays(to, 7))).filter((d) => isoWeekday(d) < 6 && !holidays.has(d));
+  const days = Array.from(eachDay(addDays(from, -7), addDays(to, 7))).filter((d) => isoWeekday(d) < 6 && (holidays.get(d)?.factor ?? 0) < 1);
   const weekOf = (d: string) => Math.floor((Date.parse(d) - Date.parse(firstMonday)) / 604_800_000);
   const absences: AbsenceSpan[] = [];
   const employees = PEOPLE.map((p): OrgMonth['employees'][number] => {
     const employment: Employment = { ...DEFAULT_EMPLOYMENT, startDate: `${year - 2}-03-01`, openingBalanceMinutes: 0, ...p.emp };
     const away = p.away ? days.filter((d) => d >= from && d <= to && weekOf(d) === p.away!.week && p.away!.days.includes(isoWeekday(d))) : [];
     const entries: TimeEntry[] = days.filter((d) => !away.includes(d)).map((d) => {
-      const s = p.shift(isoWeekday(d), weekOf(d));
+      // on 24 and 31 December the other half of the day is worked
+      const s = holidays.has(d) ? day('08:00', clock(480 + employment.weeklyMinutes / 10), 0) : p.shift(isoWeekday(d), weekOf(d));
       return { id: `${p.pn}-${d}`, userId: p.pn, date: d, startAt: localDateTimeToInstant(d, s.start, R.timeZone), endAt: localDateTimeToInstant(d, s.end, R.timeZone), breakMinutes: s.pause, durationMinutes: null, type: 'work', location: s.at ?? 'office', projectId: null, note: null, source: 'timer', status: 'approved' };
     });
     if (away.length) absences.push({ pn: p.pn, name: p.name, type: p.away!.type, from: away[0], to: away.at(-1)!, halfDay: false, calendarDays: Array.from(eachDay(away[0], away.at(-1)!)).length });

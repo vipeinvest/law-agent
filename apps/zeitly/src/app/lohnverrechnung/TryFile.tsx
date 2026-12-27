@@ -65,7 +65,7 @@ export function TryFile({ months, codes, people }: { months: Array<{ key: string
   return (
     <div className="grid lg:grid-cols-2 gap-4 items-start">
       <FormatFields f={f} change={change} codes={codes} numbers={numbers} setNumber={(key, value) => (setNumbers({ ...numbers, [key]: value }), setMsg(null))} note="Trag die Nummern aus deinem Lohnprogramm ein. Ohne Häkchen kommt eine Lohnart nicht in die Datei." />
-      <div className="space-y-4 min-w-0 lg:sticky lg:top-4">
+      <div className="space-y-4 min-w-0 lg:self-stretch">
         <Card title="Dein Testklient">
           <p className="text-sm text-muted mb-3">Nimm einen Klienten, den du nur zum Testen angelegt hast, und Personalnummern, die es dort gibt.</p>
           <div className="grid sm:grid-cols-2 gap-3">
@@ -93,24 +93,26 @@ export function TryFile({ months, codes, people }: { months: Array<{ key: string
             ))}
           </ul>
         </Card>
-        <FilePreview lines={fileLines(file, rows)} example="Vier erfundene Personen einer Tischlerei, gerechnet wie ein echter Monat" />
-        {msg && (
-          <p ref={said} tabIndex={-1} role={msg.ok ? 'status' : 'alert'} className={`text-sm ${msg.ok ? 'text-emerald-700' : 'text-red-700'}`}>
-            {msg.text}
-          </p>
-        )}
-        <div className="flex flex-wrap gap-2">
-          <button type="button" className="btn-primary" onClick={download}>
-            Importdatei herunterladen
-          </button>
-          <button type="button" className="btn-ghost border border-line bg-white" onClick={keep}>
-            In diesem Browser merken
-          </button>
-          {kept && (
-            <button type="button" className="btn-ghost" onClick={() => (dropTried(), setKept(false), tell(true, 'Gelöscht. In diesem Browser ist nichts mehr gespeichert.'))}>
-              Gemerktes löschen
-            </button>
+        <div className="space-y-4 lg:sticky lg:top-4">
+          <FilePreview lines={fileLines(file, rows)} example="Vier erfundene Personen einer Tischlerei, gerechnet wie ein echter Monat" />
+          {msg && (
+            <p ref={said} tabIndex={-1} role={msg.ok ? 'status' : 'alert'} className={`text-sm ${msg.ok ? 'text-emerald-700' : 'text-red-700'}`}>
+              {msg.text}
+            </p>
           )}
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className="btn-primary" onClick={download}>
+              Importdatei herunterladen
+            </button>
+            <button type="button" className="btn-ghost border border-line bg-white" onClick={keep}>
+              In diesem Browser merken
+            </button>
+            {kept && (
+              <button type="button" className="btn-ghost" onClick={() => (dropTried(), setKept(false), tell(true, 'Gelöscht. In diesem Browser ist nichts mehr gespeichert.'))}>
+                Gemerktes löschen
+              </button>
+            )}
+          </div>
         </div>
       </div>
     </div>

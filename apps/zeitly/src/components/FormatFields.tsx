@@ -13,6 +13,8 @@ export function FormatFields({ f, change, codes, numbers, setNumber, mark = (key
     [next[i], next[i + by]] = [next[i + by], next[i]];
     change({ columns: next });
   };
+  const used = codes.filter((c) => !f.without.includes(mark(c.key)) && numbers[c.key].trim());
+  const twice = [...new Set(used.map((c) => numbers[c.key].trim()))].map((n) => ({ n, labels: used.filter((c) => numbers[c.key].trim() === n).map((c) => c.label) })).filter((x) => x.labels.length > 1);
   return (
     <div className="space-y-4 min-w-0">
       <Card title="Spalten">
@@ -100,6 +102,11 @@ export function FormatFields({ f, change, codes, numbers, setNumber, mark = (key
             </li>
           ))}
         </ul>
+        {twice.map(({ n, labels }) => (
+          <p key={n} className="text-sm text-amber-800 mt-3" data-testid="same-number">
+            Nummer {n} steht mehrfach: {labels.join(', ')}. Das Lohnprogramm rechnet sie dann gleich ab.
+          </p>
+        ))}
       </Card>
     </div>
   );
