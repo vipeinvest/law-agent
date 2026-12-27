@@ -6,7 +6,7 @@ import { fmtAmount } from '@/domain/pay-items';
 import { toISODate } from '@/domain/time';
 import { allInYear, type AllInPerson } from '@/lib/all-in';
 import { requireSession } from '@/lib/auth';
-import { fmtH, fmtMonth, fmtNumber } from '@/lib/format';
+import { fmtDate, fmtH, fmtMonth, fmtNumber } from '@/lib/format';
 import { seesPayItems } from '@/lib/pay-items';
 import { Badge, Card, EmptyState, PageHeader } from '@/components/ui';
 import { PayTermsButton } from './PayTermsButton';
@@ -30,9 +30,10 @@ function Notes({ p }: { p: AllInPerson }) {
         {p.hours.ot50 + p.hours.ot100 + p.hours.extra + p.hours.plain
           ? [p.hours.ot50 && `${fmtH(p.hours.ot50)} Überstunden mit 50 %`, p.hours.ot100 && `${fmtH(p.hours.ot100)} mit 100 %`, p.hours.extra && `${fmtH(p.hours.extra)} Mehrarbeit`, p.hours.plain && `${fmtH(p.hours.plain)} Mehrarbeit ohne Zuschlag`].filter(Boolean).join(', ')
           : 'Keine Überstunden erfasst'}
-        {p.last && !p.missing.length && `. Eine Stunde ohne Zuschlag kostet ${euro(hourOf(p.last))}${(p.last.part ?? 1) < 1 ? ` (Teilzeit, ${fmtNumber(Math.round(p.last.part! * 1000) / 10)} % der Vollzeit)` : ''}.`}
+        {p.last && !p.missing.length && `. Eine Stunde ohne Zuschlag kostet ${p.terms.length > 1 ? 'zuletzt ' : ''}${euro(hourOf(p.last))}${(p.last.part ?? 1) < 1 ? ` (Teilzeit, ${fmtNumber(Math.round(p.last.part! * 1000) / 10)} % der Vollzeit)` : ''}.`}
       </p>
       {p.empty.length > 0 && <p>Ohne Aufzeichnungen und deshalb nicht gerechnet: {spans(p.empty)}. Prüfe diese Zeit selbst.</p>}
+      {p.until && <p>Gerechnet bis {fmtDate(p.until)}: Danach gibt es keine Aufzeichnungen. Hat das Dienstverhältnis länger gedauert, trag bei der Person den letzten Tag ein.</p>}
       {p.settled > 0 && <p>{fmtH(p.settled)} Zeitausgleich oder ausbezahltes Guthaben sind nicht abgezogen. Überstunden, die damit schon abgegolten sind, zählen nicht mehr.</p>}
       {p.flex && <p className="text-muted">Gleitzeit: Guthaben, das am Ende der Gleitzeitperiode nicht übertragbar ist, zählt hier nicht mit. Es kann ebenfalls Überstunden sein.</p>}
     </>
@@ -41,7 +42,7 @@ function Notes({ p }: { p: AllInPerson }) {
 
 function Result({ p }: { p: AllInPerson }) {
   if (p.nothing) return <p className="text-muted">In der Zeit mit All-in gibt es in diesem Jahr keine Aufzeichnungen.</p>;
-  if (p.changed) return <p className="text-muted">Ab {monthOf(p.changed)} gelten andere Wochenstunden. Trag das Gehalt dafür ein, dann rechnet Fairhours weiter.</p>;
+  if (p.changed && p.changed === p.missing[0]) return <p className="text-muted">Ab {monthOf(p.changed)} gelten andere Wochenstunden. Trag das Gehalt dafür ein, dann rechnet Fairhours weiter.</p>;
   if (p.missing.length) return <p className="text-muted">{p.terms.length ? `Für ${p.missing.length === 1 ? 'einen Monat' : `${p.missing.length} Monate`} fehlt noch das Gehalt, zuerst ${monthOf(p.missing[0])}.` : 'Trag das Gehalt ein, dann rechnet Fairhours, ob es reicht.'}</p>;
   const short = Math.round((p.worth - p.room) * 100) / 100;
   return (
@@ -102,7 +103,7 @@ export default async function AllInPage({ searchParams }: { searchParams: { jahr
             ))}
           </ul>
         ) : (
-          <EmptyState title="Niemand mit All-in" text={`${year} hat niemand einen Vertrag mit All-in oder Überstundenpauschale. Das Häkchen dafür steht bei der Person unter „Stammdaten“.`} />
+          <EmptyState title="Niemand mit All-in" text={`${year} hat niemand${untimed.length ? ', der Zeiten aufzeichnet,' : ''} einen Vertrag mit All-in oder Überstundenpauschale. Das Häkchen dafür steht bei der Person unter „Stammdaten“.`} />
         )}
       </Card>
       {untimed.length > 0 && <p className="text-sm text-muted">All-in, aber ohne Zeiterfassung und deshalb nicht prüfbar: {untimed.join(', ')}</p>}
@@ -113,7 +114,7 @@ export default async function AllInPage({ searchParams }: { searchParams: { jahr
             {former.map((p) => (
               <li key={p.userId} className="flex flex-wrap items-center justify-between gap-3 py-2">
                 <span className="min-w-0 [overflow-wrap:anywhere]">{p.name}</span>
-                <PayTermsButton key={JSON.stringify(p.terms)} person={{ id: p.userId, name: p.name }} terms={p.terms} since={p.terms[0].from} missing={false} divider={divider} parts={[]} />
+                <PayTermsButton key={JSON.stringify(p.terms)} person={{ id: p.userId, name: p.name }} terms={p.terms} since={p.terms[0].from} missing={false} divider={divider} parts={p.parts} />
               </li>
             ))}
           </ul>

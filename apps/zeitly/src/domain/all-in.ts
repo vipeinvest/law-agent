@@ -36,7 +36,7 @@ export interface AllInCheck {
   hours: Hours;
   /** Months without a salary on record; then there are no amounts. */
   missing: string[];
-  /** Salary of the last month that counts. */
+  /** Salary of the last month that has begun. */
   last: PayTerms | null;
   /** Euros: the overtime so far, and what the salary holds for it in the whole year. */
   worth: number;
@@ -75,7 +75,7 @@ export function checkAllIn(months: AllInMonth[], terms: PayTerms[]): AllInCheck 
     worth += (hourOf(t) * (m.hours.ot50 * 1.5 + m.hours.ot100 * 2 + m.hours.extra * (1 + EXTRA_PERCENT / 100) + m.hours.plain)) / 60;
   }
   const over = own.every((m) => !m.share || m.past >= 1);
-  const end = own[own.length - 1];
+  const end = own.findLast((m) => !m.share || m.past > 0) ?? own[own.length - 1];
   const last = end ? termsIn(terms, end.month) : null;
   const left = cents(room) - cents(worth);
   return {
@@ -85,7 +85,7 @@ export function checkAllIn(months: AllInMonth[], terms: PayTerms[]): AllInCheck 
     worth: cents(worth),
     room: cents(room),
     over,
-    free: last && left > 0 ? Math.floor((left / (hourOf(last) * 1.5)) * 60) : 0,
+    free: last && left > 0 ? Math.floor((left / (hourOf(last) * 1.5)) * 60 + 1e-6) : 0,
     // a few days say nothing about a year
     outlook: over || past < 1 ? 0 : Math.max(0, cents((worth / past) * all - room)),
   };

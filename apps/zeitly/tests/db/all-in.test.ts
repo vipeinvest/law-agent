@@ -168,9 +168,40 @@ it('without time recording nothing is foreseen', async () => {
   await evaluateUserMonth(b.db, await b.org(), await b.user(id), 2026, 1);
   await change(id, { recordsTime: false });
   const p = await one(id);
-  expect(p).toMatchObject({ over: true, outlook: 0, empty: [] });
+  expect(p).toMatchObject({ over: true, outlook: 0, empty: [], until: '2026-01-08' });
   expect(p!.room).toBeLessThan(1000);
-  expect((await whole()).untimed).toContain('Nora Nimmer');
+  expect((await whole()).untimed).not.toContain('Nora Nimmer');
+  // the same without an approved month
+  await b.db.query(`delete from zt_periods where user_id = $1`, [id]);
+  expect(await one(id)).toMatchObject({ room: p!.room, worth: p!.worth, until: '2026-01-08' });
+});
+
+it('a salary counts for the last all-in contract of its month', async () => {
+  const id = await someone('Mia Mitte', { startDate: '2026-06-01', weeklyMinutes: 1200, allIn: false, earlier: [{ until: '2026-06-14', weeklyMinutes: 2400, workDays: [1, 2, 3, 4, 5], gleitzeit: false, allIn: true }] }, { '2026-06-02': 12 }, { from: '2026-06' });
+  expect(await one(id)).toMatchObject({ missing: [], changed: null, last: { part: 1 }, parts: [{ part: 1 }, { from: '2026-07', part: 0.5 }] });
+  const soon = await someone('Dana Dezember', { earlier: [{ until: '2026-11-30', weeklyMinutes: 1200, workDays: [1, 2, 3, 4, 5], gleitzeit: false, allIn: false }] }, {});
+  expect(await one(soon)).toMatchObject({ nothing: true, since: '2026-12' });
+});
+
+it('somebody locked later is paid for the whole year before, and time off in the next year is pointed out', async () => {
+  const id = await someone('Jan Jahr', { startDate: '2025-12-01' }, { '2025-12-02': 12, '2025-12-03': 12, '2026-03-02': 8 }, { from: '2025-12' });
+  await b.db.query(`insert into zt_absences (org_id, user_id, date_from, date_to, type, status) values ($1,$2,'2026-01-12','2026-01-12','time_comp','approved')`, [b.orgId, id]);
+  await b.db.query(`update zt_users set active = false where id = $1`, [id]);
+  expect((await whole(2025)).people.find((p) => p.userId === id)).toMatchObject({ room: 1000, settled: 480, until: null });
+  expect(await one(id)).toMatchObject({ until: '2026-03-02' });
+});
+
+it('a salary that starts later does not price the overtime so far', async () => {
+  const id = await someone('Sara Später', {}, { '2026-10-05': 10 }, { base: 3000, pay: 4000 });
+  expect(await post({ userId: id, from: '2026-12', pay: 7000, base: 6000 })).toBe(200);
+  expect(await one(id)).toMatchObject({ last: { from: '2026-01', base: 3000 } });
+});
+
+it('without time recording only those are named who were there in the year', async () => {
+  const id = await b.addUser('employee', 'Otto Ohne', { allIn: true, recordsTime: false, startDate: '2026-09-01' });
+  await b.as(boss);
+  expect([(await whole(2025)).untimed.includes('Otto Ohne'), (await whole()).untimed.includes('Otto Ohne')]).toEqual([false, true]);
+  await b.db.query(`update zt_users set deleted_at = now() where id = $1`, [id]);
 });
 
 it('time off after the change to a monthly settlement is pointed out, too', async () => {

@@ -1,6 +1,7 @@
 'use client';
 import { useState } from 'react';
 import { coverYear, hourOf } from '@/domain/all-in';
+import { parseEuro } from '@/domain/costs';
 import { fmtAmount, parseAmount } from '@/domain/pay-items';
 import styles from './all-in.module.css';
 
@@ -8,7 +9,7 @@ const MONTHS = ['Jänner', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', '
 /** Something to see before anything is entered. */
 const EXAMPLE = [12, 14, 22, 18, 10, 16, 8, 6, 20, 24, 28, 12];
 const euro = (n: number) => fmtAmount(n, 'eur');
-const hoursOf = (text: string) => (text.trim() ? parseAmount(text) : 0);
+const hoursOf = (text: string) => (text.trim() ? parseEuro(text.trim()) : 0);
 
 export function AllInCalculator() {
   const [v, setV] = useState({ pay: '3.650', base: '3.200', divider: '150', double: '' });
@@ -28,6 +29,8 @@ export function AllInCalculator() {
   const most = Math.max(1, ...hours.map((h) => h ?? 0));
   const left = year ? Math.round((year.room - year.worth) * 100) / 100 : 0;
   const ends = year ? year.held.findIndex((h) => h !== null && h < 0.9999) : -1;
+  // used up exactly at the end of a month
+  const full = year && ends >= 0 && year.held[ends]! < 0.0001 ? year.held.findLastIndex((h, i) => i < ends && h !== null) : -1;
 
   const field = (key: keyof typeof v, label: string, hint: string) => (
     <div className={styles.field}>
@@ -78,7 +81,7 @@ export function AllInCalculator() {
               Am Jahresende fehlen <strong>{euro(-left)}</strong> brutto.
             </p>
             <p>
-              {year.room <= 0 ? 'Über dem Grundgehalt ist nichts für Überstunden da.' : ends >= 0 ? `Das Gehalt reicht bis in den ${MONTHS[ends]}. ` : ''}
+              {year.room <= 0 ? 'Über dem Grundgehalt ist nichts für Überstunden da.' : ends >= 0 ? `Das Gehalt reicht bis ${full >= 0 ? `Ende ${MONTHS[full]}` : `in den ${MONTHS[ends]}`}. ` : ''}
               {year.room > 0 && `Überstunden im Wert von ${euro(year.worth)}, dafür sind im Jahr ${euro(year.room)} im Gehalt.`}
             </p>
           </>
@@ -88,7 +91,7 @@ export function AllInCalculator() {
               Das Gehalt reicht. Es bleiben <strong>{euro(left)}</strong>.
             </p>
             <p>
-              {terms && left > 0 ? `Dafür haben im Jahr noch ${Math.floor(left / (hourOf(terms) * 1.5))} Überstunden mit 50 % Zuschlag Platz. ` : ''}Überstunden im Wert von {euro(year.worth)}, dafür sind {euro(year.room)} im Gehalt.
+              {terms && left > 0 ? `Dafür haben im Jahr noch ${Math.floor(left / (hourOf(terms) * 1.5) + 1e-6)} Überstunden mit 50 % Zuschlag Platz. ` : ''}Überstunden im Wert von {euro(year.worth)}, dafür sind {euro(year.room)} im Gehalt.
             </p>
           </>
         )}

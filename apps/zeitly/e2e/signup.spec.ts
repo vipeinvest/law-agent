@@ -534,6 +534,9 @@ test('a visitor sees whether an all-in salary is enough for the year', async ({ 
   await page.getByLabel('Davon Grundgehalt (€)').fill('3.200');
   await page.getByLabel('März').fill('x');
   await expect(result).toContainText('Bitte bei März die Stunden angeben');
+  // nothing is a number as well
+  await page.getByLabel('März').fill('0');
+  await expect(result).toContainText('Das Gehalt reicht');
   await page.addStyleTag({ content: '* { letter-spacing: 0.06em !important; }' }); // the fonts of phones are wider
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
   await page.getByRole('button', { name: 'Alle Monate leeren' }).click();

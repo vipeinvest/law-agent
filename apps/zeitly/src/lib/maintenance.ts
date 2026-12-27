@@ -131,6 +131,13 @@ export const lockRetention = (c: DbClient, orgId: string) => c.query(`select 1 f
 /** The last day of the years whose retention period is over: it runs from the end of the year. */
 const cutoff = () => `${new Date().getUTCFullYear() - RETENTION.recordsYears - 1}-12-31`;
 
+/** A salary counts until the next one follows it, or until no contract and no month that is kept needs it. */
+const OLD_SALARY = `t.org_id = $1 and t.${FREE} and t.valid_from <= $2::date and (
+  exists (select 1 from zt_pay_terms n where n.user_id = t.user_id and n.valid_from > t.valid_from and n.valid_from <= $2::date + 1)
+  or (not exists (select 1 from zt_users u, jsonb_array_elements(coalesce(nullif(u.employment->'earlier', 'null'), '[]') || jsonb_build_array(u.employment)) e
+        where u.id = t.user_id and e->>'allIn' = 'true' and coalesce((e->>'until')::date, 'infinity') > $2::date)
+      and not exists (select 1 from zt_periods p where p.user_id = t.user_id and make_date(p.year, p.month, 1) > $2::date and ${KEPT_ALL_IN})))`;
+
 /** The cut-off date if there is anything that the yearly run would delete, else null. */
 export async function retentionDue(db: DbClient, orgId: string): Promise<string | null> {
   const date = cutoff();
@@ -144,6 +151,7 @@ export async function retentionDue(db: DbClient, orgId: string): Promise<string 
          or exists (select 1 from zt_expenses where org_id = $1 and date <= $2::date and ${FREE})
          or exists (select 1 from zt_payroll_questions where org_id = $1 and make_date(year, month, 1) <= $2::date and (user_id is null or ${FREE}))
          or exists (select 1 from zt_account_bookings where org_id = $1 and make_date(year, month, 1) <= $2::date and ${FREE})
+         or exists (select 1 from zt_pay_terms t where ${OLD_SALARY})
          or exists (select 1 from zt_users u where ${FORMER}) as due`,
     [orgId, date],
   );
@@ -387,14 +395,7 @@ export async function runRetention(db: Db, orgId: string, actor: AuditActor): Pr
     await c.query(`delete from zt_payroll_questions where org_id = $1 and make_date(year, month, 1) <= $2::date and (user_id is null or ${FREE})`, [orgId, cutoffDate]);
     await c.query(`delete from zt_corrections where org_id = $1 and date_to <= $2::date and ${FREE}`, [orgId, cutoffDate]);
     await c.query(`delete from zt_sick_claims where org_id = $1 and date_to <= $2::date and ${FREE}`, [orgId, cutoffDate]);
-    // an old salary still counts until the next one follows it, or the all-in contract is over
-    await c.query(`delete from zt_pay_terms t where org_id = $1 and ${FREE} and exists (select 1 from zt_pay_terms n where n.user_id = t.user_id and n.valid_from > t.valid_from and n.valid_from <= $2::date + 1)`, [orgId, cutoffDate]);
-    await c.query(
-      `delete from zt_pay_terms t using zt_users u where t.org_id = $1 and u.id = t.user_id and t.${FREE} and t.valid_from <= $2::date and coalesce(u.employment->>'allIn', 'false') <> 'true'
-       and not exists (select 1 from jsonb_array_elements(coalesce(nullif(u.employment->'earlier', 'null'), '[]')) e where e->>'allIn' = 'true' and (e->>'until')::date > $2::date)
-       and not exists (select 1 from zt_periods p where p.user_id = t.user_id and make_date(p.year, p.month, 1) > $2::date and ${KEPT_ALL_IN})`,
-      [orgId, cutoffDate],
-    );
+    await c.query(`delete from zt_pay_terms t where ${OLD_SALARY}`, [orgId, cutoffDate]);
     await c.query(`delete from zt_oncall where org_id = $1 and date <= $2::date and ${FREE}`, [orgId, cutoffDate]);
     await c.query(`delete from zt_trips where org_id = $1 and date <= $2::date and ${FREE}`, [orgId, cutoffDate]);
     await c.query(`delete from zt_journeys where org_id = $1 and ${LAST_DAY} <= $2::date and ${FREE}`, [orgId, cutoffDate]);
