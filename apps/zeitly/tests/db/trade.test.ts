@@ -8,6 +8,7 @@ import * as org from '@/app/api/admin/org/route';
 import { POST } from '@/app/api/admin/trade/route';
 import { allowancesOf } from '@/domain/allowances';
 import { orgRules } from '@/lib/org';
+import { chooseTrade, opensUpTo40 } from '@/lib/trade';
 
 let b: Bench;
 let boss: string;
@@ -35,7 +36,7 @@ it('a shop gets its three allowances, and overtime begins after 40 hours', async
   await fresh({ normalWeeklyMinutes: 2310 });
   expect(await choose({ trade: 'Handel' })).toEqual([200, ['Mo–Fr 18:30 bis 20 Uhr', 'Mo–Fr ab 20 Uhr', 'Samstag 13 bis 18 Uhr']]);
   expect(await state()).toEqual({ trade: 'Handel', allowances: [['hours', null], ['hours', null], ['hours', null]], from: 2400, full: 2400 });
-  expect((await b.org()).settings.normalWeeklyMinutes).toBe(2310);
+  expect((await b.org()).settings).toMatchObject({ normalWeeklyMinutes: 2310, differenceSurcharge: 'low' });
   // a second time nothing is there twice
   expect(await choose({ trade: 'Bäckerei' })).toEqual([200, []]);
   expect((await state()).allowances).toHaveLength(3);
@@ -44,8 +45,34 @@ it('a shop gets its three allowances, and overtime begins after 40 hours', async
 it('what the company has set for its overtime stays', async () => {
   await fresh({ normalWeeklyMinutes: 2310 });
   expect((await b.call(org.PATCH, { method: 'PATCH', body: { rules: { overtimeThresholdWeeklyMinutes: 2310, fullTimeWeeklyMinutes: 2310 } } })).status).toBe(200);
+  // the form says so beforehand
+  expect(opensUpTo40(await b.org())).toBe(false);
   await choose({ trade: 'Handel' });
   expect(await state()).toMatchObject({ from: 2310, full: 2310 });
+  expect((await b.org()).settings.differenceSurcharge).toBeUndefined();
+  for (const [week, open] of [[2310, true], [2400, false], [1800, false]] as const) {
+    await fresh({ normalWeeklyMinutes: week });
+    expect(opensUpTo40(await b.org())).toBe(open);
+  }
+});
+
+it('chosen in January the allowances count for December, too', async () => {
+  vi.useFakeTimers({ toFake: ['Date'], now: Date.now() });
+  try {
+    await fresh({});
+    const from = async (now: string) => {
+      await b.db.query(`update zt_orgs set settings = '{}' where id = $1`, [b.orgId]);
+      const s = await b.session(boss);
+      vi.setSystemTime(new Date(now));
+      await chooseTrade(b.db as never, s, { id: boss, email: null, ip: null } as never, { trade: 'Bäckerei' });
+      return allowancesOf((await b.org()).settings).map((r) => r.from);
+    };
+    const year = new Date().getUTCFullYear() + 1;
+    expect(new Set(await from(`${year}-01-20T10:00:00Z`))).toEqual(new Set([`${year - 1}-01`]));
+    expect(new Set(await from(`${year}-03-20T10:00:00Z`))).toEqual(new Set([`${year}-01`]));
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it('hotels and restaurants say what a night brings, or enter it later', async () => {

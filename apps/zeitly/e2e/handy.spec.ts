@@ -2782,7 +2782,10 @@ test('settings: hours from 38,5 to 40 are extra hours or overtime, with one tick
   await page.getByLabel('Normalarbeitszeit / Woche (h)').fill('38,5');
   const tick = box.getByRole('checkbox');
   await expect(tick).toBeChecked();
+  await expect(box).toContainText('Bis du das angibst, stehen sie unter der Lohnart Mehrarbeit');
+  await box.getByLabel('Zuschlag für diese Stunden laut Kollektivvertrag').selectOption('low');
   await expect(box).toContainText('auch für die ersten 1,5 Stunden je Woche');
+  await expect(box).toContainText('Sie bekommen die Lohnart 1060.');
   await box.getByLabel('Zuschlag für diese Stunden laut Kollektivvertrag').selectOption('high');
   await expect(box).toContainText('erst über der vollen Wochenarbeitszeit');
   if (process.env.SHOT) await box.screenshot({ path: `${process.env.SHOT}/bis40.png` });

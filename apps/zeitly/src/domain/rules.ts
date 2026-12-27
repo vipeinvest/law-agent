@@ -15,6 +15,7 @@
  *  - KJBG §§ 11–19 strengere Grenzen unter 18 (youth.ts)
  */
 import { agreedDay, bookedMinutes, overtimeRulesFor, paysHoliday, settle, sizeOf, type AccountBooking, type OvertimeDecision, type OvertimePart } from './settlement';
+import { hasDifference } from './types';
 import type {
   Absence,
   AbsenceType,
@@ -627,7 +628,7 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary & { extraWee
    */
   const differenceIn = (w: { isoWeek: string }) => {
     const [extra, contract] = [mehrarbeitByWeek.get(w.isoWeek) ?? 0, contractByWeek.get(w.isoWeek) ?? 0];
-    const most = rules.differenceSurcharge ? Math.max(0, Math.min(rules.fullTimeWeeklyMinutes, rules.overtimeThresholdWeeklyMinutes) - rules.normalWeeklyMinutes) : 0;
+    const most = hasDifference(rules) ? 2400 - rules.normalWeeklyMinutes : 0;
     return Math.min(extra, most, rules.differenceSurcharge === 'low' ? Infinity : Math.max(0, contract + extra - rules.normalWeeklyMinutes));
   };
   const extraByWeek = new Map<string, ExtraWeek>();
@@ -927,7 +928,7 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary & { extraWee
   const settlement = settling && settle({ rules: settling, allIn: contractOn(emp, to).allIn, own: emp.overtimeRule, parts, decision: input.decision });
   // the contract changed from or to all-in in this month: only its own days are covered by the salary
   const allInParts = new Set(contractsBetween(emp, from, to).map((c) => c.contract.allIn)).size > 1 ? parts.filter((p) => p.allIn) : null;
-  const allInOvertime = allInParts && { ot50: allInParts.reduce((n, p) => n + p.ot50, 0), ot100: allInParts.reduce((n, p) => n + p.ot100, 0), extra: allInParts.reduce((n, p) => n + p.extra, 0) };
+  const allInOvertime = allInParts && { ot50: allInParts.reduce((n, p) => n + p.ot50, 0), ot100: allInParts.reduce((n, p) => n + p.ot100, 0), extra: allInParts.reduce((n, p) => n + p.extra, 0), ...(differenceHours && { difference: closingWeeks.reduce((n, w) => n + (contractOn(emp, closingDay(w)).allIn ? differenceIn(w) : 0), 0) }) };
   const bookings = input.bookings?.length ? input.bookings : undefined;
   const balanceEndMinutes = input.balanceStartMinutes + sum(balanceOf) + rosterOverMinutes + (settlement?.balance ?? 0) + bookedMinutes({ bookings });
 

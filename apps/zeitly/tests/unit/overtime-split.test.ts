@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { evaluatePeriod } from '@/domain/rules';
 import { DEFAULT_EMPLOYMENT, DEFAULT_RULES, type Employment, type OrgRules, type TimeEntry } from '@/domain/types';
+import { restoreSummary } from '@/lib/snapshot';
+import { payable } from '@/lib/export/wages';
 import { addDays, localDateTimeToInstant } from '@/domain/time';
 
 const TZ = 'Europe/Vienna';
@@ -70,7 +72,7 @@ describe('the last week of somebody who leaves', () => {
 });
 
 describe('hours between the week of the collective agreement and 40', () => {
-  const retail = { normalWeeklyMinutes: 2310 };
+  const retail = { normalWeeklyMinutes: 2310, differenceSurcharge: 'low' as const };
   const extra = (r: ReturnType<typeof month>) => [r.mehrarbeitMinutes, r.differenceMinutes ?? 0, r.overtimeMinutes];
   const full = { weeklyMinutes: 2310 };
   const half = { weeklyMinutes: 1200, workDays: [1, 2, 3, 4, 5] };
@@ -94,7 +96,31 @@ describe('hours between the week of the collective agreement and 40', () => {
     expect(extra(month(week([2, 3, 4, 5, 6]), 11, half, metal))).toEqual([1200, 90, 0]);
     expect(extra(month(week([2, 3, 4, 5, 6]), 11, full, metal))).toEqual([90, 90, 0]);
   });
+  it('hours that an all-in salary covers take nothing away from those of the other weeks', () => {
+    // 20 hours a week; 25 are worked in two weeks, one of them after the change to all-in
+    const five = (first: number) => week([first, first + 1, first + 2, first + 3, first + 4], '08:00-13:30');
+    const contract = { workDays: [1, 2, 3, 4, 5], gleitzeit: false, weeklyMinutes: 1200 };
+    const paid = (rules: object, allInFirst: boolean) => {
+      const employment: Partial<Employment> = { ...contract, allIn: !allInFirst, earlier: [{ until: '2026-11-15', ...contract, allIn: allInFirst }] };
+      const s = month([...five(2), ...five(16)], 11, employment, { ...retail, ...rules });
+      const { mehrarbeit, difference } = payable(s, { ...DEFAULT_EMPLOYMENT, ...employment } as Employment);
+      return [s.mehrarbeitMinutes, s.differenceMinutes, mehrarbeit, difference];
+    };
+    for (const first of [true, false]) {
+      expect(paid({}, first)).toEqual([600, 180, 210, 90]);
+      expect(paid({ overtimeAccount: { from: '2026-01', overtime: 'pay', extra: 'pay', surcharge: 'time', percent50: 50, percent100: 100 } }, first)).toEqual([600, 180, 210, 90]);
+    }
+  });
+  it('only a week that the settings page asks about has them', () => {
+    const more = (rules: Partial<OrgRules>) => month(week([2, 3, 4]), 11, half, { ...retail, ...rules }).differenceMinutes;
+    expect(more({})).toBe(90);
+    for (const rules of [{ normalWeeklyMinutes: 1800 }, { overtimeThresholdWeeklyMinutes: 2700 }, { fullTimeWeeklyMinutes: 2310, overtimeThresholdWeeklyMinutes: 2310, normalWeeklyMinutes: 2280 }, { differenceSurcharge: null }]) expect(more(rules)).toBeUndefined();
+  });
   it('a month approved before the setting stays as it was', () => {
     expect(extra(month(week([2, 3, 4]), 11, half, { ...retail, differenceSurcharge: undefined }))).toEqual([240, 0, 0]);
+    // only its figures are on record: today's split has nothing to do with them
+    const live = month(week([2, 3, 4]), 11, half, retail);
+    expect(live.differenceMinutes).toBe(90);
+    expect(restoreSummary({ mehrarbeitMinutes: 0 }, live, 0, 0).differenceMinutes).toBeUndefined();
   });
 });

@@ -5,6 +5,7 @@ import { ApiError, handler, json, parseBody, unauthorized } from '@/lib/api';
 import { audit } from '@/lib/audit';
 import { clockTime } from '@/domain/fields';
 import { plainName } from '@/lib/signup';
+import { leftOutToo } from '@/domain/payroll-file';
 import { withCodes } from '@/lib/export/wages';
 import { orgRules, type OrgRow } from '@/lib/org';
 import { TEAM_ROSTER } from '@/lib/team-roster';
@@ -28,7 +29,7 @@ const rulesSchema = z
     overtimeThresholdDailyMinutes: z.number().int().min(60).max(720),
     overtimeThresholdWeeklyMinutes: z.number().int().min(60).max(3600),
     fullTimeWeeklyMinutes: z.number().int().min(60).max(3600),
-    differenceSurcharge: z.enum(['low', 'high']),
+    differenceSurcharge: z.enum(['low', 'high']).nullable(),
     roundingMinutes: z.union([z.literal(0), z.literal(1), z.literal(5), z.literal(10), z.literal(15)]),
     fixedBreakAgreement: z.boolean(),
     autoBreakDeduction: z.boolean(),
@@ -127,7 +128,7 @@ export const PATCH = handler(async (req) => {
     if (frame && core && (core.start < frame.start || (frame.end !== '00:00' && core.end > frame.end))) throw new ApiError(400, 'Die Kernzeit muss im Gleitzeitrahmen liegen.');
   }
   // only what changes is written: other settings can be saved at the same moment
-  const settings = { ...(b.rules || {}), ...(b.payrollCodes ? { payrollCodes: withCodes(org, b.payrollCodes) } : {}), ...(b.accessAfterLeaving !== undefined ? { accessAfterLeaving: b.accessAfterLeaving } : {}), ...(b.autoRemind !== undefined ? { autoRemind: b.autoRemind } : {}), ...(b.tellLate !== undefined ? { tellLate: b.tellLate } : {}), ...(b.autoVacation !== undefined ? { autoVacation: b.autoVacation } : {}), ...(b.payrollReady !== undefined ? { payrollReady: b.payrollReady } : {}), ...(b.holidayPayFrom !== undefined ? { holidayPayFrom: b.holidayPayFrom } : {}), ...(b.overtimeAccount !== undefined ? { overtimeAccount: b.overtimeAccount } : {}), ...(b.teamRoster !== undefined ? { teamRoster: b.teamRoster } : {}), ...(b.shiftHandover !== undefined ? { shiftHandover: b.shiftHandover } : {}), ...(b.startHidden !== undefined ? { startHidden: b.startHidden } : {}), ...(b.laborBudgetWeekly !== undefined ? { laborBudgetWeekly: b.laborBudgetWeekly } : {}) };
+  const settings = { ...(b.rules || {}), ...(b.rules?.differenceSurcharge ? leftOutToo(org.settings) : {}), ...(b.payrollCodes ? { payrollCodes: withCodes(org, b.payrollCodes) } : {}), ...(b.accessAfterLeaving !== undefined ? { accessAfterLeaving: b.accessAfterLeaving } : {}), ...(b.autoRemind !== undefined ? { autoRemind: b.autoRemind } : {}), ...(b.tellLate !== undefined ? { tellLate: b.tellLate } : {}), ...(b.autoVacation !== undefined ? { autoVacation: b.autoVacation } : {}), ...(b.payrollReady !== undefined ? { payrollReady: b.payrollReady } : {}), ...(b.holidayPayFrom !== undefined ? { holidayPayFrom: b.holidayPayFrom } : {}), ...(b.overtimeAccount !== undefined ? { overtimeAccount: b.overtimeAccount } : {}), ...(b.teamRoster !== undefined ? { teamRoster: b.teamRoster } : {}), ...(b.shiftHandover !== undefined ? { shiftHandover: b.shiftHandover } : {}), ...(b.startHidden !== undefined ? { startHidden: b.startHidden } : {}), ...(b.laborBudgetWeekly !== undefined ? { laborBudgetWeekly: b.laborBudgetWeekly } : {}) };
   const theme = b.theme ?? {};
   const { rows } = await db.query<OrgRow>(
     `update zt_orgs set name = coalesce($2, name), legal_name = case when $3::boolean then $4 else legal_name end, address = case when $5::boolean then $6 else address end, uid_number = case when $7::boolean then $8 else uid_number end,

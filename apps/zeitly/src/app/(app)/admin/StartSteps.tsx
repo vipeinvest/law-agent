@@ -4,7 +4,9 @@ import { Check } from 'lucide-react';
 import type { DbClient } from '@/db/client';
 import { Card } from '@/components/ui';
 import { allowancesIn, allowancesOf } from '@/domain/allowances';
+import { hasDifference } from '@/domain/types';
 import { orgRules, type OrgRow } from '@/lib/org';
+import { opensUpTo40 } from '@/lib/trade';
 import { trialOf } from '@/lib/trial';
 import { HideSteps } from './HideSteps';
 import { KeptList } from './KeptList';
@@ -40,7 +42,7 @@ export async function StartSteps({ db, org }: { db: DbClient; org: OrgRow }) {
   const tablet: Step = { done: people && !pinless, title: reachable ? 'Zugang ohne E-Mail-Adresse' : 'Team einladen', text: 'Schick jeder Person einen Link per WhatsApp, oder vergib unter „Stempeluhr“ PINs für ein gemeinsames Tablet.', href: '/admin/mitarbeiter' };
   const trade = org.settings.trade as string | undefined;
   const count = allowancesIn(allowancesOf(org.settings)).length;
-  const tradeText = `${trade}. ${count ? `${count === 1 ? 'Eine Zulage wird' : `${count} Zulagen werden`} mitgezählt.` : 'Zulagen sind noch keine angelegt.'} Ändern kannst du das unter „Export“.`;
+  const tradeText = `${trade}. ${count ? `${count === 1 ? 'Eine Zulage wird' : `${count} Zulagen werden`} mitgezählt.` : 'Zulagen sind noch keine angelegt.'} Ändern kannst du sie unter „Export“${trade === 'Handel' && hasDifference(orgRules(org)) ? ', den Beginn der Überstunden (nach 40 Stunden) unter „Einstellungen“' : ''}.`;
   // what shows the use of it comes first; the entries for the end of the month have time
   const steps: Step[] = [
     { done: people, title: 'Mitarbeiter anlegen', text: 'Namen untereinander schreiben oder die Liste aus Excel einfügen.', href: '/admin/mitarbeiter/import' },
@@ -48,7 +50,7 @@ export async function StartSteps({ db, org }: { db: DbClient; org: OrgRow }) {
     ...(reachable && pinless ? [tablet] : []),
     ...(orgRules(org).defaultByRoster ? [{ done: planned, title: 'Ersten Dienstplan veröffentlichen', text: 'Daraus kommt die Soll-Zeit deiner Leute.', href: people ? '/admin/dienstplan' : undefined }] : []),
     { done: booked, title: 'Erste Zeit erfassen', text: 'Deine Leute tippen auf „Start“, und du siehst es sofort hier.' },
-    { done: !!trade, title: 'Branche wählen', text: 'Fairhours zählt dann die Abend-, Samstag- und Nachtstunden mit, für die es bei euch Zuschläge gibt.', form: <TradeForm />, result: trade && trade !== 'andere' ? tradeText : undefined },
+    { done: !!trade, title: 'Branche wählen', text: 'Fairhours zählt dann die Abend-, Samstag- und Nachtstunden mit, für die es bei euch Zuschläge gibt.', form: <TradeForm own={count} upTo40={opensUpTo40(org)} />, result: trade && trade !== 'andere' ? tradeText : undefined },
     { done: !!org.address, title: 'Firmendaten ergänzen', text: 'Name und Adresse stehen auf den Arbeitszeitnachweisen.', fields: [{ name: 'legalName', label: 'Firma laut Firmenbuch oder Gewerbeschein', value: org.legal_name || org.name }, { name: 'address', label: 'Adresse', value: '' }] },
     { done: !!org.payroll_email, title: 'Lohnverrechnung eintragen', text: 'Dorthin geht der Export am Monatsende.', fields: [{ name: 'payrollEmail', label: 'E-Mail der Lohnverrechnung oder Steuerberatung', value: '', type: 'email' }] },
   ];

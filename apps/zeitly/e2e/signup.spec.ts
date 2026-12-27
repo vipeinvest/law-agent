@@ -66,9 +66,10 @@ test('a company registers itself and sees its first steps', async ({ page }) => 
   await expect(steps.getByLabel('Nachtarbeitszuschlag für eine ganze Nacht (€)')).toBeVisible();
   await steps.getByRole('button', { name: 'Handel' }).click();
   await expect(steps.getByText(/Gezählt wird: Mo–Fr 18:30 bis 20 Uhr/)).toBeVisible();
+  await expect(steps.getByText(/Bei 38,5 Wochenstunden sind die Stunden bis 40 Mehrarbeit/)).toBeVisible();
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/branche.png`, fullPage: true });
   await steps.getByRole('button', { name: 'Speichern' }).click();
-  await expect(steps.getByText('Handel. 3 Zulagen werden mitgezählt.')).toBeVisible();
+  await expect(steps.getByText('Handel. 3 Zulagen werden mitgezählt. Ändern kannst du sie unter „Export“, den Beginn der Überstunden (nach 40 Stunden) unter „Einstellungen“.')).toBeVisible();
   await expect(steps.locator('[data-done=true]')).toHaveCount(3);
   // people first, invitations later with one click
   await page.request.post('/api/admin/users', { data: { email: 'max@holzer-tischlerei.at', name: 'Max Holzer', role: 'employee', employment: { weeklyMinutes: 2340, workDays: [1, 2, 3, 4, 5], recordMode: 'full', gleitzeit: false, vacationDaysPerYear: 25, openingBalanceMinutes: 0, allIn: false }, sendInvite: false, sendOnboarding: false } });

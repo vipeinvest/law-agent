@@ -66,6 +66,13 @@ export function storedFormat(settings: Record<string, unknown> | null | undefine
   return parsed.success ? { ...parsed.data, client: typeof raw?.client === 'string' ? raw.client : '' } : null;
 }
 
+/** For a file that leaves the extra hours out: the hours up to 40 were among them, and stay out when they get a wage type of their own. */
+export function leftOutToo(settings: Record<string, unknown> | null | undefined): { payrollFile?: StoredFormat } {
+  const file = storedFormat(settings);
+  if (settings?.differenceSurcharge || !file?.without.includes('mehrarbeit') || file.without.includes('difference')) return {};
+  return { payrollFile: { ...file, without: [...file.without, 'difference'] } };
+}
+
 export interface FileRow {
   /** Of the wage type; pay items have none. */
   key?: string;

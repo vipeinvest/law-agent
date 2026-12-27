@@ -9,7 +9,7 @@ import { DayHoursFields, dayHoursProblem } from '@/components/DayHoursFields';
 import { HoursInput } from '@/components/HourInputs';
 import { dayTexts, readDays } from '@/domain/day-hours';
 import { formatHoursInput, parseHours } from '@/domain/hours';
-import type { OrgRules } from '@/domain/types';
+import { hasDifference, type OrgRules } from '@/domain/types';
 import type { OrgTheme } from '@/lib/org';
 import { WEEKDAYS_SHORT } from '@/lib/format';
 
@@ -99,17 +99,19 @@ export function SettingsForm({ org, rules, theme, codes, defaultCodes, loginUrl 
           <input type="checkbox" className="mt-1" checked={on} onChange={(e) => setHours({ ...hours, fullTimeWeeklyMinutes: e.target.checked ? '40' : text, overtimeThresholdWeeklyMinutes: e.target.checked ? '40' : text })} />
           <span>
             Von {text} bis 40 Stunden ist es Mehrarbeit, noch keine Überstunde
-            <span className="block text-muted">So steht es zum Beispiel im Kollektivvertrag für den Handel. Diese Stunden bekommen eine eigene Lohnart. Ohne Häkchen gelten sie als Überstunden mit 50 %.</span>
+            <span className="block text-muted">So steht es zum Beispiel im Kollektivvertrag für den Handel. Ohne Häkchen gelten sie als Überstunden mit 50 %.</span>
           </span>
         </label>
         {on && (
           <div className="mt-3 pl-6">
-            <Field label="Zuschlag für diese Stunden laut Kollektivvertrag" htmlFor="r-diff" hint={r.differenceSurcharge === 'high' ? 'Bei Teilzeit zählen sie erst über der vollen Wochenarbeitszeit.' : `Bei Teilzeit gilt das dann auch für die ersten ${formatHoursInput(2400 - normal)} Stunden je Woche über dem Vertrag (AZG § 19d Abs 3c).`}>
-              <select id="r-diff" className="input" value={r.differenceSurcharge ?? 'low'} onChange={(e) => setR({ ...r, differenceSurcharge: e.target.value as 'low' })}>
+            <Field label="Zuschlag für diese Stunden laut Kollektivvertrag" htmlFor="r-diff" hint={{ none: 'Bis du das angibst, stehen sie unter der Lohnart Mehrarbeit, zusammen mit der Mehrarbeit bei Teilzeit.', high: 'Bei Teilzeit zählen sie erst über der vollen Wochenarbeitszeit.', low: `Bei Teilzeit gilt das dann auch für die ersten ${formatHoursInput(2400 - normal)} Stunden je Woche über dem Vertrag, erst danach kommen 25 % dazu (AZG § 19d).` }[r.differenceSurcharge ?? 'none']}>
+              <select id="r-diff" className="input" value={r.differenceSurcharge ?? ''} onChange={(e) => setR({ ...r, differenceSurcharge: (e.target.value || null) as 'low' | null })}>
+                <option value="">noch nicht angegeben</option>
                 <option value="low">keiner oder weniger als 25 %</option>
                 <option value="high">25 % oder mehr</option>
               </select>
             </Field>
+            {r.differenceSurcharge && <p className="mt-2">{c.difference.code.trim() ? `Sie bekommen die Lohnart ${c.difference.code}.` : 'Für sie fehlt noch die Nummer der Lohnart.'} Die Nummer steht weiter unten bei „Lohnarten“.</p>}
           </div>
         )}
       </div>
@@ -131,6 +133,7 @@ export function SettingsForm({ org, rules, theme, codes, defaultCodes, loginUrl 
       }
       next[k] = minutes;
     }
+    if (!hasDifference(next)) next.differenceSurcharge = null;
     for (const k of ['flexCreditMinutes', 'flexDebtMinutes'] as const) {
       const minutes = flex[k].trim() ? parseHours(flex[k]) : null;
       if ((flex[k].trim() && minutes === null) || (minutes !== null && (minutes < 0 || minutes > 60_000))) {

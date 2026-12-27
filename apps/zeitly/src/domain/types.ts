@@ -59,8 +59,8 @@ export interface OrgRules {
   overtimeThresholdWeeklyMinutes: number;
   /** Vollzeit-Wochenstunden des Betriebs (Grenze Mehrarbeit → Überstunden bei Teilzeit, AZG § 19d). */
   fullTimeWeeklyMinutes: number;
-  /** Where the collective agreement has a shorter week than the law: its surcharge for the hours up to 40 is smaller than the 25 % of § 19d (or none), or not. Missing in months approved before there was a wage type for them. */
-  differenceSurcharge?: 'low' | 'high';
+  /** Where the collective agreement has a shorter week than the law: its surcharge for the hours up to 40 is smaller than the 25 % of § 19d (or none), or not. Until the company has said so they have no wage type of their own. */
+  differenceSurcharge?: 'low' | 'high' | null;
   /** Rundung von Buchungen (0 = keine). */
   roundingMinutes: 0 | 1 | 5 | 10 | 15;
   /** Pausen sind durch Betriebsvereinbarung/schriftliche Vereinbarung fix geregelt (AZG § 26 Abs 5) → keine Pausenaufzeichnung nötig. */
@@ -118,7 +118,7 @@ export const DEFAULT_RULES: OrgRules = {
   overtimeThresholdDailyMinutes: 480,
   overtimeThresholdWeeklyMinutes: 2400,
   fullTimeWeeklyMinutes: 2400,
-  differenceSurcharge: 'low',
+  differenceSurcharge: null,
   roundingMinutes: 0,
   fixedBreakAgreement: false,
   autoBreakDeduction: false,
@@ -373,10 +373,14 @@ export interface PeriodSummary {
   settlement?: Settlement;
   bookings?: AccountBooking[];
   /** Only when the contract changed from or to all-in within the month: overtime and extra hours that the salary covers. */
-  allInOvertime?: { ot50: number; ot100: number; extra: number };
+  allInOvertime?: { ot50: number; ot100: number; extra: number; /** part of `extra`, see `differenceMinutes` */ difference?: number };
   byProject: Record<string, number>;
   byLocation: Partial<Record<EntryLocation, number>>;
   violations: Violation[];
   errorCount: number;
   warnCount: number;
 }
+
+/** The hours up to 40 have a wage type of their own: a week between 35 and 40 hours, overtime from 40 on, and the company has said what they bring. */
+export const hasDifference = (r: OrgRules): boolean =>
+  !!r.differenceSurcharge && r.normalWeeklyMinutes >= 2100 && r.normalWeeklyMinutes < 2400 && r.fullTimeWeeklyMinutes === 2400 && r.overtimeThresholdWeeklyMinutes === 2400;

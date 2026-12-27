@@ -8,8 +8,8 @@ import type { Trade } from '@/lib/trade';
 
 const CHOICES: Array<[Trade, string]> = [['Handel', 'Handel'], ['Gastgewerbe', 'Gastronomie oder Hotel'], ['Bäckerei', 'Bäckerei'], ['andere', 'andere Branche']];
 
-/** The trade sets up the allowances that its collective agreement usually has. */
-export function TradeForm() {
+/** The trade sets up the allowances that its collective agreement usually has. `own`: those that are there already, nothing is added to them; `upTo40`: nobody has said yet when overtime begins. */
+export function TradeForm({ own, upTo40 }: { own: number; upTo40: boolean }) {
   const router = useRouter();
   const [trade, setTrade] = useState<Trade | null>(null);
   const [night, setNight] = useState('');
@@ -18,8 +18,9 @@ export function TradeForm() {
   async function save(e: FormEvent) {
     e.preventDefault();
     if (!trade) return setError('Bitte eine Branche wählen.');
-    const amount = trade === 'Gastgewerbe' && night.trim() ? parseAmount(night) : null;
-    if (trade === 'Gastgewerbe' && night.trim() && !(amount && amount <= 1000)) return setError('Bitte den Betrag in Euro angeben, z. B. 28,50, oder das Feld leer lassen.');
+    const asked = trade === 'Gastgewerbe' && own === 0 && !!night.trim();
+    const amount = asked ? parseAmount(night) : null;
+    if (asked && !(amount && amount <= 1000)) return setError('Bitte den Betrag in Euro angeben, z. B. 28,50, oder das Feld leer lassen.');
     setBusy(true);
     setError(null);
     const res = await fetch('/api/admin/trade', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ trade, night: amount }) }).catch(() => null);
@@ -39,10 +40,10 @@ export function TradeForm() {
       </div>
       {trade && TRADES[trade] && (
         <p className="text-sm">
-          Gezählt wird: {TRADES[trade].map((r) => r.label).join(', ')}. {trade === 'Handel' && 'Bei 38,5 Wochenstunden sind die Stunden bis 40 Mehrarbeit ohne Zuschlag, Überstunden beginnen danach. '}<span className="text-muted">Vergleiche das bitte mit eurem Kollektivvertrag.</span>
+          {own ? 'Ihr habt schon eigene Zulagen, es kommt keine dazu.' : `Gezählt wird: ${TRADES[trade].map((r) => r.label).join(', ')}.`} {trade === 'Handel' && upTo40 && 'Bei 38,5 Wochenstunden sind die Stunden bis 40 Mehrarbeit ohne Zuschlag, Überstunden beginnen danach. '}<span className="text-muted">Vergleiche das bitte mit eurem Kollektivvertrag.</span>
         </p>
       )}
-      {trade === 'Gastgewerbe' && (
+      {trade === 'Gastgewerbe' && own === 0 && (
         <Field label="Nachtarbeitszuschlag für eine ganze Nacht (€)" htmlFor="trade-night" hint="Steht im Kollektivvertrag. Für kürzere Nächte rechnet Fairhours den Anteil aus. Leer lassen, wenn bei euch niemand nach Mitternacht arbeitet.">
           <input id="trade-night" className="input" inputMode="decimal" value={night} onChange={(e) => setNight(e.target.value)} placeholder="28,50" autoComplete="off" />
         </Field>

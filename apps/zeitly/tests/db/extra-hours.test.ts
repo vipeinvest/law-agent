@@ -124,6 +124,17 @@ it('hours up to 40 have a wage type of their own where the collective agreement 
   await save({ normalWeeklyMinutes: 2310, fullTimeWeeklyMinutes: 2310, overtimeThresholdWeeklyMinutes: 2310 });
   expect(await rows()).toEqual({ paul: { 1050: 5 }, vera: { 1100: 1.5 } });
   await save({ fullTimeWeeklyMinutes: 2400, overtimeThresholdWeeklyMinutes: 2400 });
+  // until the company says what they bring they stay with the other extra hours
+  expect(await rows()).toEqual({ paul: { 1050: 5 }, vera: { 1050: 1.5 } });
+  // and a file that leaves those out goes on without them
+  const file = { columns: [{ key: 'pn' }, { key: 'code' }, { key: 'qty' }], separator: ';', decimal: ',', header: true, charset: 'utf-8', without: ['mehrarbeit'], client: '7' };
+  await org.db.query(`update zt_orgs set settings = settings || $2::jsonb where id = $1`, [org.orgId, JSON.stringify({ payrollFile: file })]);
+  await save({ differenceSurcharge: 'low' });
+  const stored = async () => (await org.org()).settings.payrollFile;
+  expect(await stored()).toEqual({ ...file, without: ['mehrarbeit', 'difference'] });
+  await org.db.query(`update zt_orgs set settings = settings || $2::jsonb where id = $1`, [org.orgId, JSON.stringify({ payrollFile: file })]);
+  await save({ differenceSurcharge: 'low' });
+  expect(await stored()).toEqual(file); // chosen by the office since
   expect(await rows()).toEqual({ paul: { 1050: 3.5, 1060: 1.5 }, vera: { 1060: 1.5 } });
   expect(await quarter()).toEqual([['Paul Teilzeit', 210]]);
   await save({ differenceSurcharge: 'high' });

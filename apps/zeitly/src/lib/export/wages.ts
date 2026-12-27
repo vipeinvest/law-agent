@@ -63,7 +63,7 @@ export interface WageRow {
 
 /** Overtime and extra hours that an all-in salary covers. Months approved before both parts were told apart stay as they were reported. */
 export const inSalary = (s: PeriodSummary, emp: Employment): NonNullable<PeriodSummary['allInOvertime']> =>
-  s.allInOvertime ?? (contractsBetween(emp, s.from, s.to).every((c) => c.contract.allIn) ? { ot50: s.overtime50Minutes, ot100: s.overtime100Minutes, extra: s.mehrarbeitMinutes } : { ot50: 0, ot100: 0, extra: 0 });
+  s.allInOvertime ?? (contractsBetween(emp, s.from, s.to).every((c) => c.contract.allIn) ? { ot50: s.overtime50Minutes, ot100: s.overtime100Minutes, extra: s.mehrarbeitMinutes, difference: s.differenceMinutes } : { ot50: 0, ot100: 0, extra: 0 });
 
 /** Reported to payroll and still in the time account: nothing settles these hours. */
 export function countsTwice(s: PeriodSummary, emp: Employment): boolean {
@@ -75,13 +75,14 @@ export function countsTwice(s: PeriodSummary, emp: Employment): boolean {
 export function payable(s: PeriodSummary, emp: Employment): Record<'mehrarbeit' | 'difference' | 'ot50' | 'ot100' | 'payout' | 'bonus50' | 'bonus100', number> {
   const x = s.settlement;
   const extra = { payout: paidOut(s, 'payout'), bonus50: x?.bonusPaid ? x.kept50 : 0, bonus100: x?.bonusPaid ? x.kept100 : 0 };
+  const covered = inSalary(s, emp);
   /** Where only some are paid, those with the surcharge of the law come first. */
   const split = (paid: number) => {
-    const difference = Math.max(0, paid - (s.mehrarbeitMinutes - (s.differenceMinutes ?? 0)));
+    const most = Math.max(0, (s.differenceMinutes ?? 0) - (covered.difference ?? 0));
+    const difference = Math.min(most, Math.max(0, paid - (s.mehrarbeitMinutes - covered.extra - most)));
     return { mehrarbeit: paid - difference, difference };
   };
   if (x) return { ...split(x.paidExtra), ot50: x.paid50 + paidOut(s, 'payout50'), ot100: x.paid100, ...extra };
-  const covered = inSalary(s, emp);
   return { ...split(s.mehrarbeitMinutes - covered.extra), ot50: s.overtime50Minutes - covered.ot50, ot100: s.overtime100Minutes - covered.ot100, ...extra };
 }
 
