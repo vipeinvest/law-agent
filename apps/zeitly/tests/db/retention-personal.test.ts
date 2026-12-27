@@ -142,7 +142,8 @@ describe('retention run', () => {
     const recent = await person('rosa.neulich@firma.at', 'Rosa Neulich', { endDate: `${YEAR - 1}-06-30` });
     // notes on old sick leaves go with the sick leaves
     await db.query(`insert into zt_sick_claims (org_id, user_id, date_from, date_to, status) values ($1,$2,$3,$3,'claimed')`, [org, active.id, `${OLD}-02-01`]);
-    // a salary goes when the next one had begun by then
+    // a salary goes when the next one had begun by then, the last one with the all-in contract
+    await db.query(`update zt_users set employment = employment || '{"allIn":true}' where id = any($1::uuid[])`, [[active.id, recent.id]]);
     await db.query(`insert into zt_pay_terms (org_id, user_id, valid_from, pay, base, divider) values ($1,$2,$3,3700,3000,143)`, [org, active.id, `${OLD}-01-01`]);
     expect((await call(run)).body).toMatchObject({ anonymized: 0, deletedFiles: 0 });
     expect((await db.query(`select pay from zt_pay_terms where user_id = $1`, [active.id])).rows).toEqual([{ pay: '3800.00' }]);
@@ -152,6 +153,15 @@ describe('retention run', () => {
       expect(await count(db, `zt_time_entries where user_id = $1 and note = 'Arzttermin'`, [p.id])).toBe(1);
     }
     expect(await count(db, `zt_audit_log where org_id = $1 and entity = 'user' and after->>'name' = 'Anna Aktiv'`, [org])).toBe(1);
+  });
+
+  it('a salary from an all-in contract that has ended goes after seven years', async () => {
+    const [ended, later] = [await person('eva.ende@firma.at', 'Eva Ende', { active: true }), await person('lia.laenger@firma.at', 'Lia Länger', { active: true })];
+    const until = (day: string) => JSON.stringify({ allIn: false, earlier: [{ until: day, allIn: true, weeklyMinutes: 2400 }] });
+    await db.query(`update zt_users set employment = employment || $2::jsonb where id = $1`, [ended.id, until(`${OLD}-06-30`)]);
+    await db.query(`update zt_users set employment = employment || $2::jsonb where id = $1`, [later.id, until(`${KEPT}-06-30`)]);
+    expect((await call(run)).status).toBe(200);
+    expect([await count(db, `zt_pay_terms where user_id = $1`, [ended.id]), await count(db, `zt_pay_terms where user_id = $1`, [later.id])]).toEqual([0, 1]);
   });
 
   it('leaves everything of a person with a hold alone until it is lifted', async () => {

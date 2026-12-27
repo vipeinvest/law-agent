@@ -386,8 +386,13 @@ export async function runRetention(db: Db, orgId: string, actor: AuditActor): Pr
     await c.query(`delete from zt_payroll_questions where org_id = $1 and make_date(year, month, 1) <= $2::date and (user_id is null or ${FREE})`, [orgId, cutoffDate]);
     await c.query(`delete from zt_corrections where org_id = $1 and date_to <= $2::date and ${FREE}`, [orgId, cutoffDate]);
     await c.query(`delete from zt_sick_claims where org_id = $1 and date_to <= $2::date and ${FREE}`, [orgId, cutoffDate]);
-    // an old salary still counts until the next one follows it
+    // an old salary still counts until the next one follows it, or the all-in contract is over
     await c.query(`delete from zt_pay_terms t where org_id = $1 and ${FREE} and exists (select 1 from zt_pay_terms n where n.user_id = t.user_id and n.valid_from > t.valid_from and n.valid_from <= $2::date + 1)`, [orgId, cutoffDate]);
+    await c.query(
+      `delete from zt_pay_terms t using zt_users u where t.org_id = $1 and u.id = t.user_id and t.${FREE} and t.valid_from <= $2::date and coalesce(u.employment->>'allIn', 'false') <> 'true'
+       and not exists (select 1 from jsonb_array_elements(coalesce(u.employment->'earlier', '[]')) e where e->>'allIn' = 'true' and (e->>'until')::date > $2::date)`,
+      [orgId, cutoffDate],
+    );
     await c.query(`delete from zt_oncall where org_id = $1 and date <= $2::date and ${FREE}`, [orgId, cutoffDate]);
     await c.query(`delete from zt_trips where org_id = $1 and date <= $2::date and ${FREE}`, [orgId, cutoffDate]);
     await c.query(`delete from zt_journeys where org_id = $1 and ${LAST_DAY} <= $2::date and ${FREE}`, [orgId, cutoffDate]);

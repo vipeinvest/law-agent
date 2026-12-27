@@ -4336,7 +4336,7 @@ test('a staff form that was open for long changes only what was changed in it', 
 test('an all-in salary is held against the overtime of the year', async ({ browser }) => {
   const year = new Date().getFullYear() - 1;
   const name = `Alma Allin ${Date.now() % 1e6}`;
-  const { id } = await createPerson(browser, name, { startDate: `${year}-09-01`, trackingStart: `${year}-09-01`, allIn: true, gleitzeit: false });
+  const { id } = await createPerson(browser, name, { weeklyMinutes: 2400, startDate: `${year}-09-01`, trackingStart: `${year}-09-01`, allIn: true, gleitzeit: false });
   const ctx = await ownerContext(browser);
   // two hours beyond eight on two working days
   let day = new Date(Date.UTC(year, 9, 5));
@@ -4362,9 +4362,9 @@ test('an all-in salary is held against the overtime of the year', async ({ brows
   await expect(sheet).toContainText(/30,75/);
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/all-in-form.png` });
   await sheet.getByRole('button', { name: 'Speichern' }).click();
-  // 4 x 30,75 against 3 x 25: September has no records
+  // 4 x 30,75 against 25: only October has records
   await expect(row).toContainText('nicht gedeckt');
-  await expect(row).toContainText(/Es fehlen\s+48,00\s*€/);
+  await expect(row).toContainText(/Es fehlen\s+98,00\s*€/);
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/all-in-phone.png`, fullPage: true });
   await page.setViewportSize({ width: 1280, height: 900 });
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/all-in-pc.png`, fullPage: true });
@@ -4373,5 +4373,6 @@ test('an all-in salary is held against the overtime of the year', async ({ brows
   await sheet.getByRole('button', { name: 'Speichern' }).click();
   await expect(row.getByText('gedeckt', { exact: true })).toBeVisible();
   await expect(row).toContainText('Es bleiben');
+  await expect(row).toContainText(`September ${year}, November ${year} bis Dezember ${year}`);
   await ctx.close();
 });

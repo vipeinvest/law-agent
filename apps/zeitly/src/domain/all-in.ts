@@ -9,15 +9,17 @@ export interface PayTerms {
   /** Euros a month before tax: all of it, and the part for the normal hours. */
   pay: number;
   base: number;
-  /** base / divider = an hour of overtime without its surcharge */
+  /** Of the collective agreement, so for full time: base / divider = an hour of overtime without its surcharge. */
   divider: number;
 }
 export interface AllInMonth {
   month: string;
-  /** Part of the month with an all-in contract, 0 to 1. */
+  /** Part of the month that is paid under an all-in contract, 0 to 1. */
   share: number;
   /** How much of it is over, 0 to 1. */
   past: number;
+  /** Hours of the contract as part of the normal week of the collective agreement, up to 1. The base salary of 20 hours pays 20 hours, so an hour of it is no cheaper. */
+  part: number;
   /** Hours the salary has to cover, in minutes. */
   hours: { ot50: number; ot100: number; extra: number };
 }
@@ -39,7 +41,9 @@ export interface AllInCheck {
 export const EXTRA_PERCENT = 25;
 const cents = (n: number) => Math.round(n * 100) / 100;
 export const termsIn = (terms: PayTerms[], month: string): PayTerms | null => terms.reduce<PayTerms | null>((best, t) => (t.from <= month && (!best || t.from > best.from) ? t : best), null);
-export const hourOf = (t: PayTerms): number => t.base / t.divider;
+export const hourOf = (t: PayTerms, part = 1): number => t.base / (t.divider * part);
+/** The hours of a contract as part of the normal week. */
+export const partOf = (weekly: number, fullTime: number): number => (weekly > 0 && weekly < fullTime ? weekly / fullTime : 1);
 
 export function checkAllIn(months: AllInMonth[], terms: PayTerms[]): AllInCheck {
   const own = months.filter((m) => m.share > 0);
@@ -56,10 +60,11 @@ export function checkAllIn(months: AllInMonth[], terms: PayTerms[]): AllInCheck 
       continue;
     }
     room += (t.pay - t.base) * m.share;
-    worth += (hourOf(t) * (m.hours.ot50 * 1.5 + m.hours.ot100 * 2 + m.hours.extra * (1 + EXTRA_PERCENT / 100))) / 60;
+    worth += (hourOf(t, m.part) * (m.hours.ot50 * 1.5 + m.hours.ot100 * 2 + m.hours.extra * (1 + EXTRA_PERCENT / 100))) / 60;
   }
   const over = own.every((m) => m.past >= 1);
-  const last = own.length ? termsIn(terms, own[own.length - 1].month) : null;
+  const end = own[own.length - 1];
+  const last = end ? termsIn(terms, end.month) : null;
   const left = cents(room) - cents(worth);
   return {
     hours,
@@ -67,7 +72,8 @@ export function checkAllIn(months: AllInMonth[], terms: PayTerms[]): AllInCheck 
     worth: cents(worth),
     room: cents(room),
     over,
-    free: last && left > 0 ? Math.floor((left / (hourOf(last) * 1.5)) * 60) : 0,
-    outlook: over || past <= 0 ? 0 : Math.max(0, cents((worth / past) * all - room)),
+    free: last && left > 0 ? Math.floor((left / (hourOf(last, end.part) * 1.5)) * 60) : 0,
+    // a few days say nothing about a year
+    outlook: over || past < 1 ? 0 : Math.max(0, cents((worth / past) * all - room)),
   };
 }

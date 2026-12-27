@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { checkAllIn, termsIn, type AllInMonth, type PayTerms } from '@/domain/all-in';
+import { checkAllIn, partOf, termsIn, type AllInMonth, type PayTerms } from '@/domain/all-in';
 
 /** 28,60 € for an hour, 42,90 € with 50 %; 1.000 € a month beyond the base. */
 const terms: PayTerms[] = [{ from: '2026-01', pay: 5290, base: 4290, divider: 150 }];
 const year = (hours: (month: number) => Partial<AllInMonth['hours']>, passed = 12, share: (month: number) => number = () => 1): AllInMonth[] =>
-  Array.from({ length: 12 }, (_, i) => ({ month: `2026-${String(i + 1).padStart(2, '0')}`, share: share(i + 1), past: i < passed ? 1 : 0, hours: { ot50: 0, ot100: 0, extra: 0, ...(i < passed ? hours(i + 1) : {}) } }));
+  Array.from({ length: 12 }, (_, i) => ({ month: `2026-${String(i + 1).padStart(2, '0')}`, share: share(i + 1), part: 1, past: i < passed ? 1 : 0, hours: { ot50: 0, ot100: 0, extra: 0, ...(i < passed ? hours(i + 1) : {}) } }));
 
 describe('whether an all-in salary covers the overtime of a year', () => {
   it('holds the overtime with its surcharges against what is paid beyond the base', () => {
@@ -27,6 +27,17 @@ describe('whether an all-in salary covers the overtime of a year', () => {
     expect(checkAllIn(year(() => ({ ot50: 60 })), raised)).toMatchObject({ room: 6 * 1000 + 6 * 900, worth: Math.round((6 * 42.9 + 6 * 45) * 100) / 100 });
     // the order in which they were entered does not matter
     expect(checkAllIn(year(() => ({ ot50: 60 })), [...raised].reverse()).room).toBe(11400);
+  });
+  it('an hour of part-time work costs as much as one of full time', () => {
+    const half: PayTerms[] = [{ from: '2026-01', pay: 2345, base: 2145, divider: 150 }];
+    const months = year((m) => (m === 9 ? { extra: 38 * 60 } : {}), 10).map((m) => ({ ...m, part: 0.5 }));
+    expect(checkAllIn(months, half).worth).toBe(1358.5);
+    expect([partOf(1200, 2400), partOf(2310, 2310), partOf(2400, 2310), partOf(0, 2310)]).toEqual([0.5, 1, 1, 1]);
+  });
+  it('does not foresee a year from a few days', () => {
+    const months = year((m) => (m === 1 ? { ot50: 600 } : {}), 1);
+    expect(checkAllIn(months, terms).outlook).toBeGreaterThan(-1);
+    expect(checkAllIn([{ ...months[0], past: 0.3 }, ...months.slice(1)], terms).outlook).toBe(0);
   });
   it('only months with such a contract count, and each needs a salary', () => {
     const half = checkAllIn(year((m) => (m > 6 ? { ot50: 600 } : {}), 12, (m) => (m < 7 ? 0 : m === 7 ? 0.5 : 1)), terms);
