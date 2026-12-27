@@ -7,6 +7,7 @@ import Link from 'next/link';
 import { usePlaces } from '@/components/places';
 import { placeLabel } from '@/domain/places';
 import type { EntryLocation } from '@/domain/types';
+import { useAfterTrial } from '@/components/after-trial';
 
 interface Row {
   id: string;
@@ -33,6 +34,7 @@ function TabletPlace({ id, label, value, disabled, onChange }: { id: string; lab
 
 export function Tablets({ tablets, url }: { tablets: Row[]; url: string }) {
   const router = useRouter();
+  const over = useAfterTrial();
   const [name, setName] = useState('');
   const [location, setLocation] = useState<EntryLocation | null>(null);
   const [busy, setBusy] = useState(false);
@@ -91,11 +93,13 @@ export function Tablets({ tablets, url }: { tablets: Row[]; url: string }) {
               </span>
               <span className="flex flex-wrap items-center gap-2">
                 <span className="w-60 max-w-full">
-                  <TabletPlace id={`tab-place-${t.id}`} label={`Arbeitsort für ${t.name}`} value={t.location} disabled={busy} onChange={(l) => place(t.id, l)} />
+                  <TabletPlace id={`tab-place-${t.id}`} label={`Arbeitsort für ${t.name}`} value={t.location} disabled={busy || over} onChange={(l) => place(t.id, l)} />
                 </span>
-                <button className="btn-ghost btn-sm border border-line" onClick={() => code({ id: t.id, name: t.name })} disabled={busy}>
-                  Neuer Code
-                </button>
+                {!over && (
+                  <button className="btn-ghost btn-sm border border-line" onClick={() => code({ id: t.id, name: t.name })} disabled={busy}>
+                    Neuer Code
+                  </button>
+                )}
                 <button className="btn-ghost btn-sm border border-line" onClick={() => remove(t)} disabled={busy} aria-label={`${t.name} entfernen`}>
                   Entfernen
                 </button>
@@ -120,23 +124,25 @@ export function Tablets({ tablets, url }: { tablets: Row[]; url: string }) {
           <p className="text-muted mt-2">Der Code gilt {fresh.minutes} Minuten und nur einmal.</p>
         </div>
       )}
-      <form onSubmit={add} className="flex flex-wrap items-end gap-2">
-        <div className="flex-1 min-w-[12rem]">
-          <label className="label" htmlFor="tab-name">
-            Neues Tablet: Name
-          </label>
-          <input id="tab-name" className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="z. B. Tablet Küche" maxLength={60} required />
-        </div>
-        <div className="flex-1 min-w-[12rem]">
-          <label className="label" htmlFor="tab-place">
-            Arbeitsort
-          </label>
-          <TabletPlace id="tab-place" label="Arbeitsort" value={location} onChange={setLocation} />
-        </div>
-        <button className="btn-primary" disabled={busy || !name.trim()}>
-          {busy ? <Spinner /> : 'Code erstellen'}
-        </button>
-      </form>
+      {!over && (
+        <form onSubmit={add} className="flex flex-wrap items-end gap-2">
+          <div className="flex-1 min-w-[12rem]">
+            <label className="label" htmlFor="tab-name">
+              Neues Tablet: Name
+            </label>
+            <input id="tab-name" className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="z. B. Tablet Küche" maxLength={60} required />
+          </div>
+          <div className="flex-1 min-w-[12rem]">
+            <label className="label" htmlFor="tab-place">
+              Arbeitsort
+            </label>
+            <TabletPlace id="tab-place" label="Arbeitsort" value={location} onChange={setLocation} />
+          </div>
+          <button className="btn-primary" disabled={busy || !name.trim()}>
+            {busy ? <Spinner /> : 'Code erstellen'}
+          </button>
+        </form>
+      )}
       {error && (
         <p role="alert" className="text-red-700">
           {error}

@@ -6,6 +6,7 @@ import { canDistribute, givenDocuments } from '@/lib/documents';
 import { fmtDateTime } from '@/lib/format';
 import { Card, PageHeader } from '@/components/ui';
 import { GivenList } from './GivenList';
+import { EnterLink } from '@/components/after-trial';
 
 export const dynamic = 'force-dynamic';
 
@@ -20,9 +21,9 @@ export default async function DocumentsPage({ searchParams }: { searchParams: { 
         title="Dokumente"
         subtitle="Lohnzettel verteilen und sehen, wer sie geöffnet hat"
         action={
-          <Link className="btn-primary btn-sm" href="/admin/dokumente/neu">
+          <EnterLink className="btn-primary btn-sm" href="/admin/dokumente/neu">
             Dokumente verteilen
-          </Link>
+          </EnterLink>
         }
       />
       {searchParams.verteilt && Number.isFinite(given) && (

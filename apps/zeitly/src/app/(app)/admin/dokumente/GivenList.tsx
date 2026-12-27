@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import type { GivenDocument } from '@/lib/documents';
 import { Badge, Spinner } from '@/components/ui';
+import { whileOpen } from '@/components/after-trial';
 
 /** Who got a document, listed only when opened: with many people and months the page would get very long. */
 export function GivenList({ title, documents }: { title: string; documents: Array<Omit<GivenDocument, 'noMail' | 'openedAt'> & { opened: string | null }> }) {
@@ -36,7 +37,7 @@ export function GivenList({ title, documents }: { title: string; documents: Arra
   );
 }
 
-function Delete({ ids, label, name, question }: { ids: string[]; label: string; name: string; question: string }) {
+function DeleteOpen({ ids, label, name, question }: { ids: string[]; label: string; name: string; question: string }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   async function remove() {
@@ -53,3 +54,4 @@ function Delete({ ids, label, name, question }: { ids: string[]; label: string; 
     </button>
   );
 }
+const Delete = whileOpen(DeleteOpen);

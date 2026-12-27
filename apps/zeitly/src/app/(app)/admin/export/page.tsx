@@ -38,6 +38,8 @@ import { OpenJourneys } from './OpenJourneys';
 import { OpenExpenses } from './OpenExpenses';
 import { PayItems } from './PayItems';
 import { PayrollQuestions } from './PayrollQuestions';
+import { trialOf } from '@/lib/trial';
+import { EnterLink } from '@/components/after-trial';
 
 export const dynamic = 'force-dynamic';
 
@@ -67,6 +69,7 @@ export default async function ExportPage({ searchParams }: { searchParams: { m?:
   const people = isAdmin(s.user) ? await payableUsers(db, s, year, month) : [];
   const questions = await payrollQuestions(db, s, year, month);
   const asks = s.user.role === 'payroll';
+  const edits = isAdmin(s.user) && !trialOf(s.org)?.over; // after the trial it is only read and downloaded
   const travel = tripRules(s.org.settings);
   const trips = seesPayItems(s.user) ? await openTrips(db, s, year, month) : null;
   const journeys = seesPayItems(s.user) ? await openJourneys(db, s, year, month) : null;
@@ -94,7 +97,7 @@ export default async function ExportPage({ searchParams }: { searchParams: { m?:
       {unnumbered > 0 && (
         <p className="text-sm text-amber-800 bg-amber-50 rounded-lg p-3 mt-3" data-testid="no-number">
           {unnumbered === 1 ? '1 Person hat' : `${unnumbered} Personen haben`} noch keine Personalnummer{unnumbered <= 5 && `: ${noNumber.join(', ')}`}. Beim CSV-Import kann das Lohnprogramm die Zeilen ohne Nummer keiner Person zuordnen.{' '}
-          {isAdmin(s.user) && (
+          {edits && (
             <Link className="underline" href="/admin/mitarbeiter/angaben">
               Nummern eintragen
             </Link>
@@ -104,9 +107,9 @@ export default async function ExportPage({ searchParams }: { searchParams: { m?:
       {!office && (
         <p className="text-sm text-muted mt-3">
           Deine Steuerberatung kann die Daten auch selbst abholen, ohne etwas ändern zu können. Betreut sie mehrere Firmen mit Fairhours, sieht sie alle in einer Übersicht.{' '}
-          <Link className="underline" href="/admin/mitarbeiter/neu?rolle=payroll">
+          <EnterLink className="underline" href="/admin/mitarbeiter/neu?rolle=payroll">
             Zugang anlegen
-          </Link>
+          </EnterLink>
         </p>
       )}
       {mayInvite(s) && s.user.role !== 'payroll' && (
@@ -198,9 +201,9 @@ export default async function ExportPage({ searchParams }: { searchParams: { m?:
           </p>
         </Card>
       )}
-      {trips && (travel.on || trips.people.length + trips.returned.length + trips.earlier.length > 0) && <OpenTrips key={`trips-${m}`} year={year} month={month} people={trips.people} returned={trips.returned} earlier={trips.earlier} log={trips.log} rules={travel} canEdit={isAdmin(s.user)} />}
-      {journeys && (journeyRules(s.org.settings).on || journeys.people.length + journeys.returned.length + journeys.earlier.length > 0) && <OpenJourneys key={`journeys-${m}`} year={year} month={month} people={journeys.people} returned={journeys.returned} earlier={journeys.earlier} log={journeys.log} canEdit={isAdmin(s.user)} />}
-      {expenses && (expenseRules(s.org.settings).on || expenses.people.length + expenses.earlier.length > 0 || expenses.log.month) && <OpenExpenses key={`expenses-${m}`} year={year} month={month} people={expenses.people} settled={expenses.settled} returned={expenses.returned} earlier={expenses.earlier} log={expenses.log} canEdit={isAdmin(s.user)} />}
+      {trips && (travel.on || trips.people.length + trips.returned.length + trips.earlier.length > 0) && <OpenTrips key={`trips-${m}`} year={year} month={month} people={trips.people} returned={trips.returned} earlier={trips.earlier} log={trips.log} rules={travel} canEdit={edits} />}
+      {journeys && (journeyRules(s.org.settings).on || journeys.people.length + journeys.returned.length + journeys.earlier.length > 0) && <OpenJourneys key={`journeys-${m}`} year={year} month={month} people={journeys.people} returned={journeys.returned} earlier={journeys.earlier} log={journeys.log} canEdit={edits} />}
+      {expenses && (expenseRules(s.org.settings).on || expenses.people.length + expenses.earlier.length > 0 || expenses.log.month) && <OpenExpenses key={`expenses-${m}`} year={year} month={month} people={expenses.people} settled={expenses.settled} returned={expenses.returned} earlier={expenses.earlier} log={expenses.log} canEdit={edits} />}
       {seesPayItems(s.user) ? (
         <PayItems
           key={m}
@@ -210,7 +213,7 @@ export default async function ExportPage({ searchParams }: { searchParams: { m?:
           items={items}
           known={isAdmin(s.user) ? await knownPayItems(db, s.org.id) : []}
           before={isAdmin(s.user) ? (await payItems(db, s, ...prevMonth(year, month))).filter((i) => !i.allowance).length : 0}
-          canEdit={isAdmin(s.user)}
+          canEdit={edits}
           allowances={{
             rules: allowancesOf(s.org.settings),
             suggestions: isAdmin(s.user) ? suggestions(s.org, data, items) : [],

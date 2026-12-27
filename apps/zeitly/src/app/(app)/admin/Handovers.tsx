@@ -6,9 +6,10 @@ import { Card, Spinner } from '@/components/ui';
 import { weekStart } from '@/domain/time';
 import { fmtDate, placeLabel } from '@/lib/format';
 import type { HandoverWish } from '@/lib/handover';
+import { whileOpen } from '@/components/after-trial';
 
 /** Shifts people would like to give away: find somebody, or say no. */
-export function Handovers({ wishes }: { wishes: HandoverWish[] }) {
+function HandoversOpen({ wishes }: { wishes: HandoverWish[] }) {
   const router = useRouter();
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -58,3 +59,5 @@ export function Handovers({ wishes }: { wishes: HandoverWish[] }) {
     </Card>
   );
 }
+
+export const Handovers = whileOpen(HandoversOpen);

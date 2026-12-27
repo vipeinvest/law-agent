@@ -2,8 +2,9 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Spinner } from '@/components/ui';
+import { whileOpen } from '@/components/after-trial';
 
-export function UndoImport({ id, count, filename }: { id: string; count: number; filename: string }) {
+function UndoImportOpen({ id, count, filename }: { id: string; count: number; filename: string }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -26,3 +27,5 @@ export function UndoImport({ id, count, filename }: { id: string; count: number;
     </span>
   );
 }
+
+export const UndoImport = whileOpen(UndoImportOpen);

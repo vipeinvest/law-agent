@@ -10,11 +10,12 @@ import { fmtDate, WEEKDAYS_SHORT } from '@/lib/format';
 import { DayHoursFields, dayHoursProblem } from '@/components/DayHoursFields';
 import { HoursInput } from '@/components/HourInputs';
 import { Card, Field, Spinner } from '@/components/ui';
+import { whileOpen } from '@/components/after-trial';
 
 const persons = (n: number) => (n === 1 ? '1 Person' : `${n} Personen`);
 const can = (g: WeekGroup) => g.people.filter((p) => !p.why).map((p) => p.id);
 
-export function ChangeHours({ groups, from, min, max, today }: { groups: WeekGroup[]; from: string; min: string; max: string; today: string }) {
+function ChangeHoursOpen({ groups, from, min, max, today }: { groups: WeekGroup[]; from: string; min: string; max: string; today: string }) {
   const router = useRouter();
   const [week, setWeek] = useState(groups[0].week);
   const [day, setDay] = useState(from);
@@ -223,3 +224,5 @@ function NewHours({ group, from, waiting, error, setError, onDone }: { group: We
     </form>
   );
 }
+
+export const ChangeHours = whileOpen(ChangeHoursOpen);

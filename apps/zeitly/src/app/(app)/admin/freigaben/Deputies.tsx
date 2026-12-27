@@ -7,6 +7,7 @@ import { Badge, Card, Field, Spinner } from '@/components/ui';
 import { fmtRange } from '@/lib/format';
 import { newId } from '@/lib/offline-queue';
 import type { Deputy, Gap, Leader, Told } from '@/lib/deputies';
+import { useAfterTrial } from '@/components/after-trial';
 
 type Answer = { told?: Told; error?: string };
 async function call(method: 'POST' | 'DELETE', body: Record<string, unknown>): Promise<Answer> {
@@ -24,6 +25,7 @@ interface Start {
 /** Who decides for a team while the person who leads it is away. */
 export function Deputies({ me, admin, today, deputies, gaps, leaders }: { me: string; admin: boolean; today: string; deputies: Deputy[]; gaps: Gap[]; leaders: Leader[] }) {
   const router = useRouter();
+  const over = useAfterTrial();
   const [open, setOpen] = useState<Start | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
@@ -51,9 +53,11 @@ export function Deputies({ me, admin, today, deputies, gaps, leaders }: { me: st
           <span>
             {g.userId === me ? 'Du bist' : `${g.name} ist`} weg: {fmtRange(g.from, g.to)}. Es ist niemand als Vertretung eingetragen.
           </span>
-          <button className="btn-secondary btn-sm" aria-label={`Vertretung für ${g.name}, ${fmtRange(g.from, g.to)} eintragen`} onClick={() => start(g)}>
-            Eintragen
-          </button>
+          {!over && (
+            <button className="btn-secondary btn-sm" aria-label={`Vertretung für ${g.name}, ${fmtRange(g.from, g.to)} eintragen`} onClick={() => start(g)}>
+              Eintragen
+            </button>
+          )}
         </div>
       ))}
       {deputies.length > 0 && (
@@ -82,9 +86,11 @@ export function Deputies({ me, admin, today, deputies, gaps, leaders }: { me: st
       <p role="status" className={message ? `text-sm mb-3 ${message.ok ? 'text-emerald-700' : 'text-red-700'}` : 'sr-only'}>
         {message?.text}
       </p>
-      <button className="btn-secondary btn-sm" onClick={() => start({ userId: admin ? '' : me, from: '', to: '' })}>
-        <UserRoundCheck className="w-4 h-4" /> Vertretung eintragen
-      </button>
+      {!over && (
+        <button className="btn-secondary btn-sm" onClick={() => start({ userId: admin ? '' : me, from: '', to: '' })}>
+          <UserRoundCheck className="w-4 h-4" /> Vertretung eintragen
+        </button>
+      )}
       {open && (
         <EnterSheet
           start={open}

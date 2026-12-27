@@ -1125,6 +1125,7 @@ const dict: Dict = {
   'Auslage über {amount} löschen': 'Șterge cheltuiala de {amount}',
   'Auslage über {amount} gelöscht.': 'Cheltuiala de {amount} a fost ștearsă.',
   'Auslagen werden in deinem Betrieb hier nicht eingetragen.': 'În firma ta cheltuielile nu se introduc aici.',
+  'Nichts eingetragen.': 'Nu este introdus nimic.',
   'In diesem Monat ist noch keine Auslage eingetragen.': 'În această lună nu este introdusă încă nicio cheltuială.',
   'Was du für die Firma bezahlt hast': 'Ce ai plătit pentru firmă',
   'Für die Firma bezahlt: {amount}': 'Plătit pentru firmă: {amount}',

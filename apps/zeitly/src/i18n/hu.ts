@@ -1125,6 +1125,7 @@ const dict: Dict = {
   'Auslage über {amount} löschen': 'A(z) {amount} összegű kiadás törlése',
   'Auslage über {amount} gelöscht.': 'A(z) {amount} összegű kiadás törölve.',
   'Auslagen werden in deinem Betrieb hier nicht eingetragen.': 'A cégedben a kiadásokat nem itt kell beírni.',
+  'Nichts eingetragen.': 'Nincs semmi beírva.',
   'In diesem Monat ist noch keine Auslage eingetragen.': 'Ebben a hónapban még nincs beírt kiadás.',
   'Was du für die Firma bezahlt hast': 'Amit a cégnek kifizettél',
   'Für die Firma bezahlt: {amount}': 'A cégnek kifizetve: {amount}',

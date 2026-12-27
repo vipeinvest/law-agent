@@ -7,10 +7,12 @@ import { Card, Spinner } from '@/components/ui';
 import { fmtDate, fmtDateTime, fmtDays, fmtNumber } from '@/lib/format';
 import { reminderState } from '@/lib/reminder-state';
 import type { OldVacation as Person } from '@/lib/vacation-reminders';
+import { useAfterTrial } from '@/components/after-trial';
 
 /** Vacation that can lapse with the end of the year: who has some, and who was told. */
 export function OldVacation({ people, year, byApp, left, sample, timeZone }: { people: Person[]; year: number; byApp: string[]; left: string[]; sample: { title: string; text: string }; timeZone: string }) {
   const router = useRouter();
+  const over = useAfterTrial();
   /** Ticked or unticked by hand; otherwise everybody left to the managers who still can take all days, and has none that may have lapsed. */
   const [chosen, setChosen] = useState<Record<string, boolean>>({});
   const [busy, setBusy] = useState(false);
@@ -46,7 +48,7 @@ export function OldVacation({ people, year, byApp, left, sample, timeZone }: { p
             {people.map((p) => (
               <li key={p.id}>
                 <label className="flex items-start gap-3 py-2 min-h-[2.75rem]">
-                  <input type="checkbox" className="mt-0.5 w-5 h-5 shrink-0" checked={isIn(p)} disabled={!p.reachable || busy} onChange={(e) => setChosen({ ...chosen, [p.id]: e.target.checked })} />
+                  {!over && <input type="checkbox" className="mt-0.5 w-5 h-5 shrink-0" checked={isIn(p)} disabled={!p.reachable || busy} onChange={(e) => setChosen({ ...chosen, [p.id]: e.target.checked })} />}
                   <span className="min-w-0 [overflow-wrap:anywhere]">
                     <span className="font-medium">{p.name}</span> <span className="tabular-nums">{fmtDays(p.old)}</span>
                     <span className="block text-muted">
@@ -54,8 +56,8 @@ export function OldVacation({ people, year, byApp, left, sample, timeZone }: { p
                       {p.readBefore && `, ein früherer gelesen am ${fmtDateTime(p.readBefore, timeZone)}`}
                       {p.last && !p.told && `. Er galt für ${fmtDays(p.last.days)}`}
                     </span>
-                    {!p.told && byApp.includes(p.id) && <span className="block text-muted">Bekommt den Hinweis automatisch am nächsten Arbeitstag, frühestens im Februar.</span>}
-                    {!p.reachable && left.includes(p.id) && <span className="block text-amber-800">Sieht in der App keine Mitteilungen. Bitte schriftlich auffordern, eine Kopie aufheben und hier vermerken.</span>}
+                    {!over && !p.told && byApp.includes(p.id) && <span className="block text-muted">Bekommt den Hinweis automatisch am nächsten Arbeitstag, frühestens im Februar.</span>}
+                    {!over && !p.reachable && left.includes(p.id) && <span className="block text-amber-800">Sieht in der App keine Mitteilungen. Bitte schriftlich auffordern, eine Kopie aufheben und hier vermerken.</span>}
                     {p.workdays !== null && p.workdays < p.old && (
                       <span className="block text-amber-800">
                         Bis {fmtDate(`${year}-12-31`)} {p.workdays === 1 ? 'bleibt nur 1 freier Arbeitstag' : p.workdays ? `bleiben nur ${fmtNumber(p.workdays)} freie Arbeitstage` : 'bleibt kein freier Arbeitstag'}. Vereinbare die Tage direkt, und lass stehen, was sich nicht mehr ausgeht.
@@ -72,7 +74,7 @@ export function OldVacation({ people, year, byApp, left, sample, timeZone }: { p
                     .
                   </p>
                 )}
-                {!p.reachable && left.includes(p.id) && (
+                {!over && !p.reachable && left.includes(p.id) && (
                   <button type="button" className="btn-ghost btn-sm border border-line ml-8 mb-2" disabled={busy} aria-label={`Vermerken: ${p.name} schriftlich aufgefordert`} onClick={() => confirm(`Vermerken, dass ${p.name} schriftlich aufgefordert wurde, ${fmtDays(p.old)} alten Urlaub zu nehmen, und dass auf die Verjährung hingewiesen wurde?`) && void send([p.id], true)}>
                     Schriftlich erledigt
                   </button>
@@ -80,22 +82,22 @@ export function OldVacation({ people, year, byApp, left, sample, timeZone }: { p
               </li>
             ))}
           </ul>
-          <details className="text-sm my-3">
+          {!over && <details className="text-sm my-3">
             <summary className="cursor-pointer text-muted">Diesen Text bekommt jede Person</summary>
             <div className="mt-2 rounded-lg border border-line p-3">
               <p className="font-medium">{sample.title}</p>
               <p className="whitespace-pre-line text-muted mt-1">{sample.text}</p>
             </div>
             <p className="text-xs text-muted mt-2">Mit den eigenen Tagen. Wer eine andere Sprache eingestellt hat, bekommt ihn in dieser Sprache und auf Deutsch.</p>
-          </details>
+          </details>}
           {msg && (
             <p role="status" className={`text-sm rounded-lg px-3 py-2 mb-3 ${msg.ok ? 'bg-emerald-50 text-emerald-800' : 'bg-red-50 text-red-800'}`}>
               {msg.text}
             </p>
           )}
-          <button className="btn-secondary btn-sm" disabled={busy || !picked.length}>
+          {!over && <button className="btn-secondary btn-sm" disabled={busy || !picked.length}>
             {busy ? <Spinner /> : <BellRing className="w-4 h-4" />} {picked.length > 1 ? `${picked.length} Personen hinweisen` : picked.length ? `${picked[0].name} hinweisen` : 'Hinweisen'}
-          </button>
+          </button>}
         </form>
       </Card>
     </div>

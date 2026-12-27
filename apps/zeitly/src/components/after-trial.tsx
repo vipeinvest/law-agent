@@ -1,4 +1,5 @@
 'use client';
+import Link from 'next/link';
 import { createContext, useContext, type ComponentType, type ReactNode } from 'react';
 
 const Over = createContext(false);
@@ -16,3 +17,15 @@ export function whileOpen<P extends object>(Inner: ComponentType<P>) {
   }
   return WhileOpen;
 }
+
+/** Settings and master data stay to be read after the trial, but nothing in them can be changed. */
+export function ReadAfterTrial({ children }: { children: ReactNode }) {
+  return (
+    <fieldset disabled={useAfterTrial()} className="contents">
+      {children}
+    </fieldset>
+  );
+}
+
+/** A link to a page that is only there to enter something. */
+export const EnterLink = whileOpen(Link);

@@ -315,6 +315,17 @@ describe('marking as handed over', () => {
     expect((await call(mark, { json: { year: 2026, month: 11, firms } })).status).toBe(404);
     expect(await count(db, `zt_periods where status = 'exported'`)).toBe(0);
   });
+  it('after the trial an approved month can still be marked as exported, but nothing approved or opened again', async () => {
+    await approve(a, [a.people[0]]);
+    const known = (await state(a)).approvals;
+    await db.query(`update zt_orgs set trial_ends_at = $2 where id = $1`, [a.org, new Date(Date.now() - 86_400_000).toISOString()]); // the clock of the test, not of the database
+    await signIn(db, a.owner);
+    for (const action of ['approve', 'reopen', 'submit']) expect((await call(periods, { json: { action, userId: a.people[action === 'approve' ? 1 : 0], year: 2026, month: 11, reason: 'Nachtrag' } })).status).toBe(402);
+    await signIn(db, a.people[0]);
+    expect((await call(periods, { json: { action: 'export', year: 2026, month: 11, periods: known } })).status).toBeGreaterThanOrEqual(401);
+    await signIn(db, a.office);
+    expect((await call(periods, { json: { action: 'export', year: 2026, month: 11, periods: known } })).body).toMatchObject({ count: 1, skipped: 0 });
+  });
   it('tells on the export page what was approved since it was loaded', async () => {
     await approve(a, [a.people[0]]);
     const known = (await state(a)).approvals;

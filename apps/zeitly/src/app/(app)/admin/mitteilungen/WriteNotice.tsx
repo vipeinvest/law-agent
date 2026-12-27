@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation';
 import { Sheet } from '@/components/Sheet';
 import { Field, Spinner } from '@/components/ui';
 import { newId } from '@/lib/offline-queue';
+import { whileOpen } from '@/components/after-trial';
 
 interface Props {
   /** Somebody for payroll exists, who gets no notices. */
@@ -14,7 +15,7 @@ interface Props {
   today: string;
 }
 
-export function WriteNotice(props: Props) {
+function WriteNoticeOpen(props: Props) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -135,3 +136,5 @@ export function WithdrawButton({ id, title }: { id: string; title: string }) {
     </button>
   );
 }
+
+export const WriteNotice = whileOpen(WriteNoticeOpen);

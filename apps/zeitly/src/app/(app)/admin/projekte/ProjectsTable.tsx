@@ -6,6 +6,7 @@ import { parseEuro } from '@/domain/costs';
 import { fmtAmount } from '@/domain/pay-items';
 import { fmtH } from '@/lib/format';
 import { Field, Spinner } from '@/components/ui';
+import { useAfterTrial } from '@/components/after-trial';
 
 interface P {
   id?: string;
@@ -25,6 +26,7 @@ const EMPTY: P = { code: '', name: '', customer: '', costCenter: '', color: '#1f
 
 export function ProjectsTable({ projects }: { projects: Row[] }) {
   const router = useRouter();
+  const over = useAfterTrial();
   const [edit, setEdit] = useState<P | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -48,52 +50,54 @@ export function ProjectsTable({ projects }: { projects: Row[] }) {
   }
   return (
     <div className="space-y-4">
-      <div className="card p-4 sm:p-5">
-        <h2 className="font-semibold mb-3">{edit?.id ? 'Projekt bearbeiten' : 'Neues Projekt'}</h2>
-        {!edit ? (
-          <button className="btn-primary btn-sm" onClick={() => open(EMPTY)}>
-            + Projekt anlegen
-          </button>
-        ) : (
-          <div className="grid sm:grid-cols-3 lg:grid-cols-4 gap-3 items-end">
-            <Field label="Kürzel" htmlFor="p-code">
-              <input id="p-code" className="input uppercase" value={edit.code} onChange={(e) => setEdit({ ...edit, code: e.target.value })} maxLength={30} />
-            </Field>
-            <Field label="Name" htmlFor="p-name">
-              <input id="p-name" className="input" value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} />
-            </Field>
-            <Field label="Kunde" htmlFor="p-cust">
-              <input id="p-cust" className="input" value={edit.customer ?? ''} onChange={(e) => setEdit({ ...edit, customer: e.target.value })} />
-            </Field>
-            <Field label="Kostenstelle" htmlFor="p-cc">
-              <input id="p-cc" className="input" value={edit.costCenter ?? ''} onChange={(e) => setEdit({ ...edit, costCenter: e.target.value })} />
-            </Field>
-            <Field label="Stundensatz netto (€)" htmlFor="p-rate">
-              <input id="p-rate" className="input" inputMode="decimal" placeholder="z. B. 85" value={rate} onChange={(e) => setRate(e.target.value)} />
-            </Field>
-            <Field label="Farbe" htmlFor="p-col">
-              <input id="p-col" type="color" className="input h-11 p-1" value={edit.color ?? '#1f5f5b'} onChange={(e) => setEdit({ ...edit, color: e.target.value })} />
-            </Field>
-            <div className="space-y-1 text-sm">
-              <label className="flex items-center gap-2">
-                <input type="checkbox" checked={edit.billable} onChange={(e) => setEdit({ ...edit, billable: e.target.checked })} /> verrechenbar
-              </label>
-              <label className="flex items-center gap-2">
-                <input type="checkbox" checked={edit.active} onChange={(e) => setEdit({ ...edit, active: e.target.checked })} /> aktiv
-              </label>
+      {!over && (
+        <div className="card p-4 sm:p-5">
+          <h2 className="font-semibold mb-3">{edit?.id ? 'Projekt bearbeiten' : 'Neues Projekt'}</h2>
+          {!edit ? (
+            <button className="btn-primary btn-sm" onClick={() => open(EMPTY)}>
+              + Projekt anlegen
+            </button>
+          ) : (
+            <div className="grid sm:grid-cols-3 lg:grid-cols-4 gap-3 items-end">
+              <Field label="Kürzel" htmlFor="p-code">
+                <input id="p-code" className="input uppercase" value={edit.code} onChange={(e) => setEdit({ ...edit, code: e.target.value })} maxLength={30} />
+              </Field>
+              <Field label="Name" htmlFor="p-name">
+                <input id="p-name" className="input" value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} />
+              </Field>
+              <Field label="Kunde" htmlFor="p-cust">
+                <input id="p-cust" className="input" value={edit.customer ?? ''} onChange={(e) => setEdit({ ...edit, customer: e.target.value })} />
+              </Field>
+              <Field label="Kostenstelle" htmlFor="p-cc">
+                <input id="p-cc" className="input" value={edit.costCenter ?? ''} onChange={(e) => setEdit({ ...edit, costCenter: e.target.value })} />
+              </Field>
+              <Field label="Stundensatz netto (€)" htmlFor="p-rate">
+                <input id="p-rate" className="input" inputMode="decimal" placeholder="z. B. 85" value={rate} onChange={(e) => setRate(e.target.value)} />
+              </Field>
+              <Field label="Farbe" htmlFor="p-col">
+                <input id="p-col" type="color" className="input h-11 p-1" value={edit.color ?? '#1f5f5b'} onChange={(e) => setEdit({ ...edit, color: e.target.value })} />
+              </Field>
+              <div className="space-y-1 text-sm">
+                <label className="flex items-center gap-2">
+                  <input type="checkbox" checked={edit.billable} onChange={(e) => setEdit({ ...edit, billable: e.target.checked })} /> verrechenbar
+                </label>
+                <label className="flex items-center gap-2">
+                  <input type="checkbox" checked={edit.active} onChange={(e) => setEdit({ ...edit, active: e.target.checked })} /> aktiv
+                </label>
+              </div>
+              <div className="sm:col-span-3 lg:col-span-4 flex flex-wrap gap-2">
+                <button className="btn-primary btn-sm" onClick={save} disabled={busy || !edit.code || !edit.name}>
+                  {busy ? <Spinner /> : 'Speichern'}
+                </button>
+                <button className="btn-ghost btn-sm" onClick={() => setEdit(null)}>
+                  Abbrechen
+                </button>
+                {err && <span role="alert" className="text-sm text-red-700 self-center">{err}</span>}
+              </div>
             </div>
-            <div className="sm:col-span-3 lg:col-span-4 flex flex-wrap gap-2">
-              <button className="btn-primary btn-sm" onClick={save} disabled={busy || !edit.code || !edit.name}>
-                {busy ? <Spinner /> : 'Speichern'}
-              </button>
-              <button className="btn-ghost btn-sm" onClick={() => setEdit(null)}>
-                Abbrechen
-              </button>
-              {err && <span role="alert" className="text-sm text-red-700 self-center">{err}</span>}
-            </div>
-          </div>
-        )}
-      </div>
+          )}
+        </div>
+      )}
       <div className="card overflow-x-auto p-2">
         <table className="table table-stack stack-3 sm:min-w-[560px]">
           <thead>
@@ -138,9 +142,11 @@ export function ProjectsTable({ projects }: { projects: Row[] }) {
                     <Link className="btn-ghost btn-sm" href={`/admin/projekte/${p.id}`} aria-label={`Stunden von ${p.name}`}>
                       Stunden
                     </Link>
-                    <button className="btn-ghost btn-sm" onClick={() => open(p)} aria-label={`${p.name} bearbeiten`}>
-                      Bearbeiten
-                    </button>
+                    {!over && (
+                      <button className="btn-ghost btn-sm" onClick={() => open(p)} aria-label={`${p.name} bearbeiten`}>
+                        Bearbeiten
+                      </button>
+                    )}
                   </div>
                 </td>
               </tr>

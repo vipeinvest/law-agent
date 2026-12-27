@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation';
 import { Field, Spinner } from '@/components/ui';
 import { PlaceSelect, usePlaces } from '@/components/places';
 import type { EntryLocation } from '@/domain/types';
+import { whileOpen } from '@/components/after-trial';
 
 interface Sheet {
   sheet: string;
@@ -24,7 +25,7 @@ function guess(headers: string[], ...needles: string[]): number | null {
 
 const rows = (n: number) => `${n} ${n === 1 ? 'Zeile' : 'Zeilen'}`;
 
-export function ImportWizard() {
+function ImportWizardOpen() {
   const router = useRouter();
   const [parsed, setParsed] = useState<Parsed | null>(null);
   const places = usePlaces();
@@ -226,3 +227,5 @@ export function ImportWizard() {
     </div>
   );
 }
+
+export const ImportWizard = whileOpen(ImportWizardOpen);

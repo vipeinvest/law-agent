@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Copy, KeyRound, Trash2 } from 'lucide-react';
 import { Badge, Spinner } from '@/components/ui';
 import { fmtDateTime } from '@/lib/format';
+import { useAfterTrial } from '@/components/after-trial';
 
 interface KeyRow {
   id: string;
@@ -24,6 +25,7 @@ const SCOPE_LABELS: Record<string, string> = {
 
 /** Owner-only management of read-only API keys for payroll/accounting integrations (key shown exactly once). */
 export function ApiKeysPanel({ isOwner, apiBase, timeZone }: { isOwner: boolean; apiBase: string; timeZone: string }) {
+  const over = useAfterTrial();
   const [keys, setKeys] = useState<KeyRow[] | null>(null);
   const [scopes, setScopes] = useState<string[]>([]);
   const [name, setName] = useState('Lohnverrechnung');
@@ -113,7 +115,7 @@ export function ApiKeysPanel({ isOwner, apiBase, timeZone }: { isOwner: boolean;
               </div>
             </div>
           )}
-          {isOwner ? (
+          {over ? null : isOwner ? (
             <div className="grid sm:grid-cols-[1fr_auto] gap-3 items-end">
               <div className="space-y-2">
                 <label className="block text-sm">

@@ -10,6 +10,7 @@ import { useT } from '@/i18n/client';
 import { tk } from '@/i18n/core';
 import { fmtDate, fmtNumber } from '@/lib/format';
 import { newId } from '@/lib/offline-queue';
+import { useAfterTrial } from '@/components/after-trial';
 
 interface Form {
   id?: string;
@@ -35,6 +36,7 @@ async function call(method: 'POST' | 'DELETE', body: object): Promise<{ error?: 
 export function Trips({ trips, usual, rules, day, first, last }: { trips: Trip[]; usual: Trip[]; rules: TripRules; /** What a new trip is dated. */ day: string; first: string; last: string }) {
   const t = useT();
   const router = useRouter();
+  const over = useAfterTrial();
   const [form, setForm] = useState<Form | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -113,7 +115,7 @@ export function Trips({ trips, usual, rules, day, first, last }: { trips: Trip[]
                   {t('Nicht übernommen:')} {x.refused}
                 </p>
               )}
-              {!x.paid && (
+              {!x.paid && !over && (
                 <div className="flex gap-1 -ml-2">
                   <button className="btn-ghost btn-sm" onClick={() => open(toForm(x))} disabled={busy}>
                     <Pencil className="w-4 h-4" /> {t('Bearbeiten')}
@@ -132,12 +134,12 @@ export function Trips({ trips, usual, rules, day, first, last }: { trips: Trip[]
           {message.text}
         </p>
       )}
-      {rules.on && (
+      {rules.on && !over && (
         <button className="btn-primary w-full sm:w-auto" onClick={() => open(blank())} disabled={busy}>
           <Plus className="w-4 h-4" /> {t('Fahrt eintragen')}
         </button>
       )}
-      {usual.length > 0 && (
+      {usual.length > 0 && !over && (
         <div>
           <p className="text-sm font-medium mb-1">{t('Noch einmal gefahren?')}</p>
           <ul className="space-y-1" data-testid="usual-trips">

@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Spinner } from '@/components/ui';
 import { PinSlips, tabletCall, type Pin } from '@/components/TabletPins';
+import { useAfterTrial } from '@/components/after-trial';
 
 interface Row {
   id: string;
@@ -17,6 +18,7 @@ const AT_ONCE = 200;
 
 export function PinTable({ people }: { people: Row[] }) {
   const router = useRouter();
+  const over = useAfterTrial();
   // who has no address can only clock here
   const [picked, setPicked] = useState(() => new Set(people.filter((p) => !p.since && !p.hasEmail).map((p) => p.id)));
   const [pins, setPins] = useState<Pin[] | null>(null);
@@ -77,7 +79,7 @@ export function PinTable({ people }: { people: Row[] }) {
               </span>
             ) : (
               <label className="flex items-center gap-3 min-h-[2.75rem] flex-1">
-                <input type="checkbox" checked={picked.has(p.id)} onChange={() => toggle(p.id)} />
+                <input type="checkbox" checked={picked.has(p.id)} onChange={() => toggle(p.id)} disabled={over} />
                 <span>
                   <span className="font-medium">{p.name}</span>
                   <span className="block text-xs text-muted">{p.hasEmail ? 'noch keine PIN' : 'ohne E-Mail, noch keine PIN'}</span>
@@ -86,9 +88,11 @@ export function PinTable({ people }: { people: Row[] }) {
             )}
             {p.since && (
               <span className="flex gap-2">
-                <button className="btn-ghost btn-sm border border-line" disabled={busy} onClick={() => confirm(`Neue PIN für ${p.name}? Die bisherige gilt dann nicht mehr.`) && give([p.id])}>
-                  Neue PIN
-                </button>
+                {!over && (
+                  <button className="btn-ghost btn-sm border border-line" disabled={busy} onClick={() => confirm(`Neue PIN für ${p.name}? Die bisherige gilt dann nicht mehr.`) && give([p.id])}>
+                    Neue PIN
+                  </button>
+                )}
                 <button className="btn-ghost btn-sm border border-line" disabled={busy} aria-label={`PIN von ${p.name} entfernen`} onClick={() => confirm(`PIN von ${p.name} entfernen? Die Person steht dann nicht mehr auf dem Tablet.`) && remove(p.id)}>
                   Entfernen
                 </button>
@@ -97,7 +101,7 @@ export function PinTable({ people }: { people: Row[] }) {
           </li>
         ))}
       </ul>
-      {people.some((p) => !p.since) && (
+      {!over && people.some((p) => !p.since) && (
         <button className="btn-primary mt-4" disabled={busy || !chosen.length} onClick={() => give(chosen.map((p) => p.id))}>
           {busy ? <Spinner /> : chosen.length === 1 ? '1 PIN vergeben' : `${chosen.length} PINs vergeben`}
         </button>

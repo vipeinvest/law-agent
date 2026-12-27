@@ -4,9 +4,10 @@ import { useRouter } from 'next/navigation';
 import { Card, Spinner } from '@/components/ui';
 import { fmtDate, placeLabel } from '@/lib/format';
 import type { SwapWish } from '@/lib/swaps';
+import { whileOpen } from '@/components/after-trial';
 
 /** Shifts two people have agreed to exchange: yes or no. */
-export function Swaps({ wishes }: { wishes: SwapWish[] }) {
+function SwapsOpen({ wishes }: { wishes: SwapWish[] }) {
   const router = useRouter();
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -68,3 +69,5 @@ export function Swaps({ wishes }: { wishes: SwapWish[] }) {
     </Card>
   );
 }
+
+export const Swaps = whileOpen(SwapsOpen);

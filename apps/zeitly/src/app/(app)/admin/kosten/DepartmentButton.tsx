@@ -5,6 +5,7 @@ import { parseEuro, type CostDepartment } from '@/domain/costs';
 import { fmtNumber } from '@/lib/format';
 import { Sheet } from '@/components/Sheet';
 import { Field, Spinner } from '@/components/ui';
+import { whileOpen } from '@/components/after-trial';
 
 interface Person {
   id: string;
@@ -19,7 +20,7 @@ interface Props {
   primary?: boolean;
 }
 
-export function DepartmentButton(props: Props) {
+function DepartmentButtonOpen(props: Props) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   // until the page shows what was saved, the sheet would open with the old values
@@ -123,3 +124,5 @@ function DepartmentSheet({ people, departments, edit, onClose, onSaved }: Props 
     </Sheet>
   );
 }
+
+export const DepartmentButton = whileOpen(DepartmentButtonOpen);

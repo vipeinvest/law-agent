@@ -7,11 +7,13 @@ import { useT } from '@/i18n/client';
 import { tk } from '@/i18n/core';
 import { availabilityText, fmtDate, WEEKDAYS_LONG } from '@/lib/format';
 import { Badge, Field, Spinner } from './ui';
+import { useAfterTrial } from '@/components/after-trial';
 
 /** Entries about when somebody can work, and the form for a new one; `userId` when a manager enters it for a person. */
 export function AvailabilityEditor({ items, today, userId }: { items: Availability[]; today: string; userId?: string }) {
   const t = useT();
   const router = useRouter();
+  const over = useAfterTrial();
   const empty = { kind: 'no' as 'no' | 'yes', weekly: true, weekday: 1, from: today, to: today, allDay: true, start: '', end: '' };
   const [v, setV] = useState(empty);
   const [busy, setBusy] = useState<string | null>(null);
@@ -52,14 +54,16 @@ export function AvailabilityEditor({ items, today, userId }: { items: Availabili
               <span className="min-w-0">
                 <Badge tone={a.kind === 'no' ? 'gray' : 'green'}>{a.kind === 'no' ? t('kann nicht') : t('gern')}</Badge> <span className="ml-1">{availabilityText(a, t)}</span>
               </span>
-              <button className="btn-ghost btn-sm" onClick={() => send('DELETE', { id: a.id }, a.id)} disabled={busy !== null} aria-label={t('{what} entfernen', { what: availabilityText(a, t) })}>
-                {busy === a.id ? <Spinner /> : <X className="w-4 h-4" />}
-              </button>
+              {!over && (
+                <button className="btn-ghost btn-sm" onClick={() => send('DELETE', { id: a.id }, a.id)} disabled={busy !== null} aria-label={t('{what} entfernen', { what: availabilityText(a, t) })}>
+                  {busy === a.id ? <Spinner /> : <X className="w-4 h-4" />}
+                </button>
+              )}
             </li>
           ))}
         </ul>
       )}
-      <form onSubmit={add} className="space-y-3">
+      {!over && <form onSubmit={add} className="space-y-3">
         <div className="grid grid-cols-2 gap-3">
           <Field label={t('Was')} htmlFor={id('kind')}>
             <select id={id('kind')} className="input" value={v.kind} onChange={(e) => setV({ ...v, kind: e.target.value as 'no' | 'yes' })}>
@@ -117,7 +121,8 @@ export function AvailabilityEditor({ items, today, userId }: { items: Availabili
         <button className="btn-primary w-full sm:w-auto" disabled={busy !== null}>
           {busy === 'add' ? <Spinner /> : t('Eintragen')}
         </button>
-      </form>
+      </form>}
+      {over && items.length === 0 && <p className="text-sm text-muted">{t('Nichts eingetragen.')}</p>}
     </div>
   );
 }

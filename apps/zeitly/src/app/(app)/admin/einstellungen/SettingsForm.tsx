@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { useAfterTrial } from '@/components/after-trial';
 import { FreeDays } from '@/components/FreeDays';
 import { Field, Spinner } from '@/components/ui';
 import { DayHoursFields, dayHoursProblem } from '@/components/DayHoursFields';
@@ -45,6 +46,7 @@ type Section = keyof typeof SECTIONS;
 type Codes = Record<string, { code: string; label: string; unit: 'h' | 'd' }>;
 
 export function SettingsForm({ org, rules, theme, codes, defaultCodes, loginUrl }: { org: { name: string; legalName: string; address: string; uidNumber: string; contactEmail: string; payrollEmail: string; timeZone: string; slug: string }; rules: OrgRules; theme: OrgTheme; codes: Codes; defaultCodes: Codes; loginUrl: string }) {
+  const over = useAfterTrial();
   const router = useRouter();
   const [o, setO] = useState(org);
   const [r, setR] = useState(rules);
@@ -199,7 +201,7 @@ export function SettingsForm({ org, rules, theme, codes, defaultCodes, loginUrl 
             <input id="o-tz" className="input" value={o.timeZone} onChange={(e) => setO({ ...o, timeZone: e.target.value })} />
           </Field>
           <Field label="Login-Link für Mitarbeiter:innen" htmlFor="o-login">
-            <input id="o-login" className="input text-xs" readOnly value={loginUrl} onFocus={(e) => e.target.select()} />
+            {over ? <p className="input text-xs select-all break-all">{loginUrl}</p> : <input id="o-login" className="input text-xs" readOnly value={loginUrl} onFocus={(e) => e.target.select()} />}
           </Field>
         </div>
         <button className="btn-primary btn-sm mt-4" disabled={busy !== null} onClick={saveOrg}>
@@ -267,7 +269,7 @@ export function SettingsForm({ org, rules, theme, codes, defaultCodes, loginUrl 
           <Field label="Mindestpause (min)" htmlFor="r-bm" hint="AZG § 11: 30 min">
             <input id="r-bm" type="number" className="input" value={r.minBreakMinutes} onChange={(e) => setR({ ...r, minBreakMinutes: Number(e.target.value) })} />
           </Field>
-          <Field label="Standard-Arbeitstage" hint={<>Für neue Personen. Bei schon angelegten kannst du die <a href="/admin/mitarbeiter/arbeitszeit" className="underline">Arbeitszeit für mehrere ändern</a>.</>}>
+          <Field label="Standard-Arbeitstage" hint={over ? 'Für neue Personen.' : <>Für neue Personen. Bei schon angelegten kannst du die <a href="/admin/mitarbeiter/arbeitszeit" className="underline">Arbeitszeit für mehrere ändern</a>.</>}>
             <div className="flex gap-1 flex-wrap">
               {[1, 2, 3, 4, 5, 6, 7].map((d) => (
                 <button type="button" key={d} className={`btn btn-sm ${r.defaultWorkDays.includes(d) ? 'btn-secondary' : 'btn-ghost border border-line'}`} onClick={() => setR({ ...r, defaultWorkDays: r.defaultWorkDays.includes(d) ? r.defaultWorkDays.filter((x) => x !== d) : [...r.defaultWorkDays, d].sort() })}>

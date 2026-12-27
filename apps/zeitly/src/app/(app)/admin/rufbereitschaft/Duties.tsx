@@ -6,6 +6,7 @@ import type { PlannedBlock, RotaPreview } from '@/lib/oncall';
 import { fmtDate } from '@/lib/format';
 import { Sheet } from '@/components/Sheet';
 import { Field, Spinner } from '@/components/ui';
+import { whileOpen } from '@/components/after-trial';
 
 type Person = { id: string; name: string; /** hears of a change by mail */ mailed: boolean };
 
@@ -16,7 +17,7 @@ async function post<T>(body: object, signal?: AbortSignal): Promise<{ data?: T; 
 }
 const untold = (names: string[]) => (names.length ? `Gespeichert. Keine E-Mail ging an: ${names.join(', ')}. Bitte selbst Bescheid geben.` : null);
 
-export function PlanDuty({ people, from, hours, primary }: { people: Person[]; from: string; hours: { start: string; end: string }; primary: boolean }) {
+function PlanDutyOpen({ people, from, hours, primary }: { people: Person[]; from: string; hours: { start: string; end: string }; primary: boolean }) {
   const [open, setOpen] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   return (
@@ -159,7 +160,7 @@ function PlanSheet({ people, from, hours, onClose, onSaved }: { people: Person[]
   );
 }
 
-export function ChangeDuty({ block, people }: { block: PlannedBlock; people: Person[] }) {
+function ChangeDutyOpen({ block, people }: { block: PlannedBlock; people: Person[] }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [dates, setDates] = useState<string[]>([]);
@@ -262,7 +263,7 @@ export function ChangeDuty({ block, people }: { block: PlannedBlock; people: Per
 }
 
 /** Enters the days that are over for somebody who does not use the app. */
-export function BookFor({ userId, name, dates }: { userId: string; name: string; dates: string[] }) {
+function BookForOpen({ userId, name, dates }: { userId: string; name: string; dates: string[] }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -287,3 +288,7 @@ export function BookFor({ userId, name, dates }: { userId: string; name: string;
     </div>
   );
 }
+
+export const PlanDuty = whileOpen(PlanDutyOpen);
+export const ChangeDuty = whileOpen(ChangeDutyOpen);
+export const BookFor = whileOpen(BookForOpen);

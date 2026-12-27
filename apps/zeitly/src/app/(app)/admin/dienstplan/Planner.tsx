@@ -18,6 +18,7 @@ import { PlaceSelect, usePlaces } from '@/components/places';
 import type { EntryLocation } from '@/domain/types';
 import { lacking, type Held, type Qualification } from '@/domain/qualifications';
 import type { OpenShift } from '@/lib/replacement';
+import { useAfterTrial } from '@/components/after-trial';
 
 interface Shift {
   id: string;
@@ -176,7 +177,7 @@ type Editing = Partial<Shift> & { removed?: boolean; /** only for a new shift */
 const PICKED = 'ring-2 ring-brand';
 
 /** On its own, so that a plan for hundreds of people is not drawn again with every key pressed in a window above it. */
-const PeopleRows = memo(function PeopleRows({ users, days, today, shownDay, shifts, outdated, absences, availability, qualifications, held, totals, costs, picked, edit, add, showWishes, pick }: Pick<Props, 'users' | 'days' | 'today' | 'shifts' | 'outdated' | 'absences' | 'availability' | 'qualifications' | 'held'> & {
+const PeopleRows = memo(function PeopleRows({ users, days, today, shownDay, shifts, outdated, absences, availability, qualifications, held, totals, costs, picked, edit, add, showWishes, pick, closed }: Pick<Props, 'users' | 'days' | 'today' | 'shifts' | 'outdated' | 'absences' | 'availability' | 'qualifications' | 'held'> & {
   shownDay: number;
   totals: Record<string, number>;
   /** null: not for this person to see */
@@ -186,7 +187,7 @@ const PeopleRows = memo(function PeopleRows({ users, days, today, shownDay, shif
   edit: (shift: Editing) => void;
   add: (date: string, userId: string) => void;
   showWishes: (userId: string) => void;
-  pick: (ids: string[]) => void;
+  closed: boolean; pick: (ids: string[]) => void;
 }) {
   const byPerson = new Map<string, Shift[]>();
   for (const x of shifts) byPerson.set(x.userId, [...(byPerson.get(x.userId) ?? []), x]);
@@ -245,7 +246,7 @@ const PeopleRows = memo(function PeopleRows({ users, days, today, shownDay, shif
                       <div>{s.removed ? 'entfällt' : 'verschoben'}</div>
                     </button>
                   ))}
-                  {!picked && (
+                  {!picked && !closed && (
                     <button className="w-full rounded-lg border border-dashed border-line text-muted text-xs py-1 max-sm:py-2.5 hover:bg-black/5" onClick={() => add(d, u.id)} aria-label={`Schicht hinzufügen: ${u.name}, ${fmtDate(d, { year: false })}`}>
                       <Plus className="w-3 h-3 inline" />
                     </button>
@@ -272,14 +273,15 @@ export function Planner({ monday, days, today, departments, department, users: e
   const [busy, setBusy] = useState<string | null>(null);
   // on a phone the plan itself comes first: what is needed less often waits behind "Weitere"
   const [more, setMore] = useState(false);
-  const less = more ? '' : 'max-sm:hidden';
+  const closed = useAfterTrial();
+  const less = more || closed ? '' : 'max-sm:hidden';
   const said = useRef<HTMLDivElement>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string; more?: Array<{ label: string; run: () => void }> } | null>(null);
   const [checks, setChecks] = useState<Array<{ userId: string; userName: string; hospitality?: boolean; violations: Array<{ code: string; severity: 'error' | 'warn' | 'info'; date: string; message: string; legalRef: string }> }> | null>(null);
-  const [replacing, setReplacing] = useState<string | null>(replace);
+  const [replacing, setReplacing] = useState<string | null>(null);
   useEffect(() => {
-    if (replace) setReplacing(replace);
-  }, [replace]);
+    if (replace && !closed) setReplacing(replace);
+  }, [replace, closed]);
   const [wishesOf, setWishesOf] = useState<string | null>(null);
   // a phone shows one day of the week at a time, the same weekday when the week changes
   const [shownDay, setShownDay] = useState(Math.max(0, days.indexOf(today)));
@@ -479,40 +481,44 @@ export function Planner({ monday, days, today, departments, department, users: e
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
-        <button className="btn-ghost btn-sm border border-line" onClick={() => copy(addDays(monday, -7), [monday], 'aus der Vorwoche')} disabled={busy !== null || prevWeekCount === 0} title={prevWeekCount ? `${prevWeekCount} ${prevWeekCount === 1 ? 'Schicht' : 'Schichten'} in der Vorwoche` : 'Vorwoche leer'}>
-          <Copy className="w-4 h-4" /> Vorwoche kopieren
-        </button>
-        <button
-          className={clsx('btn-ghost btn-sm border border-line', less)}
-          onClick={() => {
-            setMsg(null);
-            setAhead({ times: 4, every: 1 });
-          }}
-          disabled={busy !== null || shifts.length + allOpen.length === 0}
-        >
-          <CopyPlus className="w-4 h-4" /> Weiter kopieren
-        </button>
-        <button
-          ref={several}
-          className={clsx('btn-ghost btn-sm border border-line', !picked && less)}
-          aria-pressed={!!picked}
-          onClick={() => {
-            setMsg(null);
-            setPicked(picked ? null : new Set());
-          }}
-          disabled={busy !== null || (!picked && shifts.length + open.length === 0)}
-        >
-          <ListChecks className="w-4 h-4" /> Mehrere ändern
-        </button>
-        <button className="btn-secondary btn-sm" onClick={check} disabled={busy !== null || shifts.length === 0}>
-          {busy === 'check' ? <Spinner /> : 'AZG-Prüfung'}
-        </button>
-        <button className="btn-primary btn-sm max-sm:order-first" onClick={() => publish(false)} disabled={busy !== null || drafts === 0} data-testid="publish-week">
-          {busy === 'publish' ? <Spinner /> : <Send className="w-4 h-4" />} Veröffentlichen & informieren
-        </button>
-        <button className="btn-ghost btn-sm border border-line sm:hidden" aria-expanded={more} onClick={() => setMore(!more)}>
-          {more ? 'Weniger' : 'Weitere'}
-        </button>
+        {!closed && (
+          <>
+            <button className="btn-ghost btn-sm border border-line" onClick={() => copy(addDays(monday, -7), [monday], 'aus der Vorwoche')} disabled={busy !== null || prevWeekCount === 0} title={prevWeekCount ? `${prevWeekCount} ${prevWeekCount === 1 ? 'Schicht' : 'Schichten'} in der Vorwoche` : 'Vorwoche leer'}>
+              <Copy className="w-4 h-4" /> Vorwoche kopieren
+            </button>
+            <button
+              className={clsx('btn-ghost btn-sm border border-line', less)}
+              onClick={() => {
+                setMsg(null);
+                setAhead({ times: 4, every: 1 });
+              }}
+              disabled={busy !== null || shifts.length + allOpen.length === 0}
+            >
+              <CopyPlus className="w-4 h-4" /> Weiter kopieren
+            </button>
+            <button
+              ref={several}
+              className={clsx('btn-ghost btn-sm border border-line', !picked && less)}
+              aria-pressed={!!picked}
+              onClick={() => {
+                setMsg(null);
+                setPicked(picked ? null : new Set());
+              }}
+              disabled={busy !== null || (!picked && shifts.length + open.length === 0)}
+            >
+              <ListChecks className="w-4 h-4" /> Mehrere ändern
+            </button>
+            <button className="btn-secondary btn-sm" onClick={check} disabled={busy !== null || shifts.length === 0}>
+              {busy === 'check' ? <Spinner /> : 'AZG-Prüfung'}
+            </button>
+            <button className="btn-primary btn-sm max-sm:order-first" onClick={() => publish(false)} disabled={busy !== null || drafts === 0} data-testid="publish-week">
+              {busy === 'publish' ? <Spinner /> : <Send className="w-4 h-4" />} Veröffentlichen & informieren
+            </button>
+            <button className="btn-ghost btn-sm border border-line sm:hidden" aria-expanded={more} onClick={() => setMore(!more)}>
+              {more ? 'Weniger' : 'Weitere'}
+            </button>
+          </>
+        )}
         <button className={clsx('btn-ghost btn-sm border border-line', less)} onClick={() => window.print()} disabled={!printable}>
           <Printer className="w-4 h-4" /> Drucken
         </button>
@@ -522,20 +528,22 @@ export function Planner({ monday, days, today, departments, department, users: e
         <Link className={clsx('btn-ghost btn-sm border border-line', less)} href="/admin/rufbereitschaft">
           <PhoneCall className="w-4 h-4" /> Rufbereitschaft
         </Link>
-        <div className={clsx('ml-auto flex flex-wrap gap-1 items-center text-xs', less)}>
-          <span className="text-muted mr-1">Vorlagen:</span>
-          {templates.map((t) => (
-            <span key={t.id} className="badge bg-white border border-line gap-1" style={{ borderColor: t.color || undefined }}>
-              {t.name} {t.start}–{t.end}{partTimes(t.second)}
-              <button className="text-muted hover:text-red-700" onClick={() => post({ action: 'template_delete', id: t.id }).then(() => router.refresh())} aria-label="Vorlage löschen">
-                <X className="w-3 h-3" />
-              </button>
-            </span>
-          ))}
-          <button className="btn-ghost btn-sm" onClick={() => editTemplate({ name: '', start: '08:00', end: '16:30', breakMinutes: 30, location: places.standard })}>
-            + Vorlage
-          </button>
-        </div>
+        {!closed && (
+          <div className={clsx('ml-auto flex flex-wrap gap-1 items-center text-xs', less)}>
+            <span className="text-muted mr-1">Vorlagen:</span>
+            {templates.map((t) => (
+              <span key={t.id} className="badge bg-white border border-line gap-1" style={{ borderColor: t.color || undefined }}>
+                {t.name} {t.start}–{t.end}{partTimes(t.second)}
+                <button className="text-muted hover:text-red-700" onClick={() => post({ action: 'template_delete', id: t.id }).then(() => router.refresh())} aria-label="Vorlage löschen">
+                  <X className="w-3 h-3" />
+                </button>
+              </span>
+            ))}
+            <button className="btn-ghost btn-sm" onClick={() => editTemplate({ name: '', start: '08:00', end: '16:30', breakMinutes: 30, location: places.standard })}>
+              + Vorlage
+            </button>
+          </div>
+        )}
       </div>
       {/* always there, so that screen readers tell what is new in it */}
       <div role="status" tabIndex={-1} ref={said} className={msg ? '' : 'sr-only'}>
@@ -660,7 +668,7 @@ export function Planner({ monday, days, today, departments, department, users: e
                     <Link className="normal-case underline" href={`/admin/kosten?w=${monday}`}>
                       unter „Kosten“ ändern
                     </Link>
-                  ) : budgetInput === null ? (
+                  ) : closed ? null : budgetInput === null ? (
                     <button className="normal-case underline" onClick={() => setBudgetInput(budgetWeekly ? fmtNumber(budgetWeekly) : '')} data-testid="budget-edit">
                       {budgetWeekly ? 'ändern' : 'festlegen'}
                     </button>
@@ -760,7 +768,7 @@ export function Planner({ monday, days, today, departments, department, users: e
                           </div>
                         </button>
                       ))}
-                    {!picked && (
+                    {!picked && !closed && (
                       <button className="w-full rounded-lg border border-dashed border-line text-muted text-xs py-1 max-sm:py-2.5 hover:bg-black/5" onClick={() => edit({ ...fromTemplate(d), departmentId: department, count: 1 })} aria-label={`Offene Schicht hinzufügen: ${fmtDate(d, { year: false })}`}>
                         <Plus className="w-3 h-3 inline" />
                       </button>
@@ -770,7 +778,7 @@ export function Planner({ monday, days, today, departments, department, users: e
               ))}
               <td className="text-right tabular-nums font-medium">{fmtH(open.reduce((sum, x) => sum + net(x), 0))}</td>
             </tr>
-            <PeopleRows users={users} days={days} today={today} shownDay={shownDay} shifts={shifts} outdated={outdated} absences={absences} availability={availability} qualifications={qualifications} held={held} totals={totals} costs={canSeeCost ? labor.perUser : null} picked={picked} edit={edit} add={add} showWishes={setWishesOf} pick={pick} />
+            <PeopleRows closed={closed} users={users} days={days} today={today} shownDay={shownDay} shifts={shifts} outdated={outdated} absences={absences} availability={availability} qualifications={qualifications} held={held} totals={totals} costs={canSeeCost ? labor.perUser : null} picked={picked} edit={edit} add={add} showWishes={setWishesOf} pick={pick} />
           </tbody>
         </table>
       </div>
@@ -806,9 +814,9 @@ export function Planner({ monday, days, today, departments, department, users: e
       </p>
 
       {editing && (
-        <Sheet title={`${editing.userId ? `${editing.removed ? 'Entfernte Schicht' : editing.id ? 'Schicht bearbeiten' : 'Schicht planen'} · ${everybody.find((u) => u.id === editing.userId)?.name}` : editing.id ? 'Offene Schicht' : 'Offene Schicht planen'}`} onClose={() => edit(null)}>
-          <div className="space-y-3">
-            {fitting.length > 0 && (
+        <Sheet title={closed ? `${editing.removed ? 'Entfernte Schicht' : editing.userId ? 'Schicht' : 'Offene Schicht'}${editing.userId ? ` · ${everybody.find((u) => u.id === editing.userId)?.name}` : ''}` : `${editing.userId ? `${editing.removed ? 'Entfernte Schicht' : editing.id ? 'Schicht bearbeiten' : 'Schicht planen'} · ${everybody.find((u) => u.id === editing.userId)?.name}` : editing.id ? 'Offene Schicht' : 'Offene Schicht planen'}`} onClose={() => edit(null)}>
+          <fieldset disabled={closed} className="space-y-3 min-w-0">
+            {!closed && fitting.length > 0 && (
               <div className="flex flex-wrap gap-1">
                 {fitting.map((t) => (
                   <button key={t.id} className="btn-ghost btn-sm border border-line" onClick={() => setEditing({ ...editing, start: t.start, end: t.end, breakMinutes: t.breakMinutes, location: t.location, second: t.second, ...(!(editing.id && !t.needs.length) && { needs: t.needs, needsChosen: true }) })}>
@@ -892,8 +900,8 @@ export function Planner({ monday, days, today, departments, department, users: e
             <Field label="Notiz" htmlFor="ps-note">
               <input id="ps-note" className="input" value={editing.note ?? ''} onChange={(e) => setEditing({ ...editing, note: e.target.value })} placeholder="optional, z. B. Messe Wien" />
             </Field>
-            <p className="text-xs text-muted">Netto {fmtH(net({ start: editing.start ?? '00:00', end: editing.end ?? '00:00', breakMinutes: Number(editing.breakMinutes ?? 0) }) + (editing.second?.start && editing.second.end && !editing.id ? net(editing.second) : 0))} · {!editing.userId ? 'Offene Schichten sehen nur Vorgesetzte und die Personen, die du fragst.' : editing.removed || editing.changed || editing.status === 'published' ? 'Änderungen sieht die Person erst, wenn die Woche wieder veröffentlicht wird.' : 'Nach dem Speichern ist die Schicht ein Entwurf, bis die Woche veröffentlicht wird.'}</p>
-            {editing.id && !editing.removed && !editing.adopted && (editing.date ?? '') >= addDays(today, -1) && (
+            <p className="text-xs text-muted">Netto {fmtH(net({ start: editing.start ?? '00:00', end: editing.end ?? '00:00', breakMinutes: Number(editing.breakMinutes ?? 0) }) + (editing.second?.start && editing.second.end && !editing.id ? net(editing.second) : 0))}{!closed && ' · '}{closed ? null : !editing.userId ? 'Offene Schichten sehen nur Vorgesetzte und die Personen, die du fragst.' : editing.removed || editing.changed || editing.status === 'published' ? 'Änderungen sieht die Person erst, wenn die Woche wieder veröffentlicht wird.' : 'Nach dem Speichern ist die Schicht ein Entwurf, bis die Woche veröffentlicht wird.'}</p>
+            {!closed && editing.id && !editing.removed && !editing.adopted && (editing.date ?? '') >= addDays(today, -1) && (
               <button
                 className="btn-secondary w-full"
                 onClick={() => {
@@ -906,17 +914,19 @@ export function Planner({ monday, days, today, departments, department, users: e
               </button>
             )}
             {msg && !msg.ok && <p role="alert" className="text-sm text-red-700">{msg.text}</p>}
-            <div className="flex gap-2">
-              <button className="btn-primary flex-1" onClick={save} disabled={busy !== null}>
-                {busy === 'upsert' ? <Spinner /> : editing.removed ? 'Wieder aufnehmen' : 'Speichern'}
-              </button>
-              {editing.id && !editing.removed && (
-                <button aria-label="Schicht entfernen" className="btn-ghost text-red-700" onClick={() => remove(editing.id!)} disabled={busy !== null}>
-                  <Trash2 className="w-4 h-4" />
+            {!closed && (
+              <div className="flex gap-2">
+                <button className="btn-primary flex-1" onClick={save} disabled={busy !== null}>
+                  {busy === 'upsert' ? <Spinner /> : editing.removed ? 'Wieder aufnehmen' : 'Speichern'}
                 </button>
-              )}
-            </div>
-          </div>
+                {editing.id && !editing.removed && (
+                  <button aria-label="Schicht entfernen" className="btn-ghost text-red-700" onClick={() => remove(editing.id!)} disabled={busy !== null}>
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
+            )}
+          </fieldset>
         </Sheet>
       )}
 

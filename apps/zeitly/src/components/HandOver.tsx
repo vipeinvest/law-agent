@@ -6,9 +6,10 @@ import { Spinner } from '@/components/ui';
 import { useT } from '@/i18n/client';
 import { tk } from '@/i18n/core';
 import type { HandoverResult, HandoverView } from '@/lib/handover';
+import { whileOpen } from '@/components/after-trial';
 
 /** Giving away an own shift: ask for it, see how it stands, keep it after all. */
-export function HandOver({ shiftId, label, view, times }: { /** shown where several shifts stand together */ times?: string; shiftId: string; /** which shift, for screen readers */ label: string; view: HandoverView }) {
+function HandOverOpen({ shiftId, label, view, times }: { /** shown where several shifts stand together */ times?: string; shiftId: string; /** which shift, for screen readers */ label: string; view: HandoverView }) {
   const t = useT();
   const router = useRouter();
   const [busy, setBusy] = useState(false);
@@ -44,3 +45,5 @@ export function HandOver({ shiftId, label, view, times }: { /** shown where seve
     </div>
   );
 }
+
+export const HandOver = whileOpen(HandOverOpen);

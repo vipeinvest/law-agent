@@ -3,8 +3,9 @@ import { useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { Spinner } from '@/components/ui';
 import type { SubsidyCase } from '@/lib/sick-subsidy';
+import { whileOpen } from '@/components/after-trial';
 
-export function ClaimButtons({ item }: { item: Pick<SubsidyCase, 'userId' | 'name' | 'from' | 'to' | 'state'> }) {
+function ClaimButtonsOpen({ item }: { item: Pick<SubsidyCase, 'userId' | 'name' | 'from' | 'to' | 'state'> }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [loading, startLoading] = useTransition();
@@ -40,3 +41,5 @@ export function ClaimButtons({ item }: { item: Pick<SubsidyCase, 'userId' | 'nam
     </div>
   );
 }
+
+export const ClaimButtons = whileOpen(ClaimButtonsOpen);

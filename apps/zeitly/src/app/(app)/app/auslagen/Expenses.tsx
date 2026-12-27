@@ -12,6 +12,7 @@ import { tk } from '@/i18n/core';
 import { fmtDate } from '@/lib/format';
 import { newId } from '@/lib/offline-queue';
 import { receiptPhoto } from '@/lib/photo';
+import { useAfterTrial } from '@/components/after-trial';
 
 interface Form {
   id?: string;
@@ -41,6 +42,7 @@ async function call(init: RequestInit): Promise<{ error?: string }> {
 export function Expenses({ expenses, on, day, first, last }: { expenses: Expense[]; on: boolean; /** What a new expense is dated. */ day: string; first: string; last: string }) {
   const t = useT();
   const router = useRouter();
+  const over = useAfterTrial();
   const [form, setForm] = useState<Form | null>(null);
   const [picked, setPicked] = useState<Picked | null>(null);
   const [large, setLarge] = useState(false);
@@ -158,14 +160,14 @@ export function Expenses({ expenses, on, day, first, last }: { expenses: Expense
                     {t('Nicht übernommen:')} {x.refused}
                   </p>
                 )}
-                {(x.receipt || changeable) && (
+                {(x.receipt || (changeable && !over)) && (
                   <div className="flex flex-wrap gap-1 -ml-2">
                     {x.receipt && (
                       <a className="btn-ghost btn-sm" href={`/api/expenses/${x.id}`} target="_blank" rel="noopener">
                         <Paperclip className="w-4 h-4" /> {t('Beleg')}
                       </a>
                     )}
-                    {changeable && (
+                    {changeable && !over && (
                       <>
                         <button className="btn-ghost btn-sm" onClick={() => open({ id: x.id, date: x.date, kind: x.kind, purpose: x.purpose, amount: x.amount.toFixed(2).replace('.', ','), keep: true })} disabled={busy}>
                           <Pencil className="w-4 h-4" /> {t('Bearbeiten')}
@@ -187,7 +189,7 @@ export function Expenses({ expenses, on, day, first, last }: { expenses: Expense
           {message.text}
         </p>
       )}
-      {on && (
+      {on && !over && (
         <button className="btn-primary w-full sm:w-auto" onClick={() => open({ date: day, kind: '', purpose: '', amount: '', keep: true })} disabled={busy}>
           <Plus className="w-4 h-4" /> {t('Auslage eintragen')}
         </button>

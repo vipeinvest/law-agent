@@ -7,6 +7,7 @@ import { approvedSince } from '@/lib/firms';
 import { remindPerson } from '@/lib/open-points';
 import { markExported } from '@/lib/payroll-report';
 import { approveClean, approvePeriod, reopenPeriod, reopenPreview, reopenWithNext, submitPeriod } from '@/lib/periods';
+import { trialOf, trialOver } from '@/lib/trial';
 
 export const dynamic = 'force-dynamic';
 
@@ -44,9 +45,10 @@ const anySchema = z.union([
 ]);
 
 export const POST = handler(async (req) => {
-  const s = await apiSession();
+  const s = await apiSession(undefined, { afterTrial: 'open' });
   if (!s) return unauthorized();
   const b = await parseBody(req, anySchema);
+  if (b.action !== 'export' && trialOf(s.org)?.over) throw trialOver(); // what is approved can still be handed over
   const db = await getDb();
   const actor = { id: s.user.id, email: s.user.email, ip: clientIp() };
   switch (b.action) {

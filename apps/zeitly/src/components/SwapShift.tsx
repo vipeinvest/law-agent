@@ -7,11 +7,12 @@ import { useT } from '@/i18n/client';
 import { tk } from '@/i18n/core';
 import { fmtDate, fmtDateLong, placeText } from '@/lib/format';
 import type { SwapLine, SwapOption } from '@/lib/swaps';
+import { whileOpen } from '@/components/after-trial';
 
 const OFFLINE = tk('Keine Verbindung. Bitte nochmals versuchen.');
 
 /** Exchanging an own shift for one of a colleague: choose it, see how it stands, take the question back. */
-export function SwapShift({ shiftId, label, times, lines }: { shiftId: string; /** which shift, for screen readers and as the title */ label: string; /** shown where several shifts stand together */ times?: string; lines: SwapLine[] }) {
+function SwapShiftOpen({ shiftId, label, times, lines }: { shiftId: string; /** which shift, for screen readers and as the title */ label: string; /** shown where several shifts stand together */ times?: string; lines: SwapLine[] }) {
   const t = useT();
   const router = useRouter();
   const [options, setOptions] = useState<SwapOption[] | null>(null);
@@ -120,3 +121,5 @@ export function SwapShift({ shiftId, label, times, lines }: { shiftId: string; /
     </div>
   );
 }
+
+export const SwapShift = whileOpen(SwapShiftOpen);

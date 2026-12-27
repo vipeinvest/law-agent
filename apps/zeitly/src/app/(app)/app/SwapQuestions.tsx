@@ -6,6 +6,7 @@ import { useT } from '@/i18n/client';
 import { tk } from '@/i18n/core';
 import { fmtDateLong, placeText } from '@/lib/format';
 import type { SwapQuestion, SwapShift, SwapState } from '@/lib/swaps';
+import { whileOpen } from '@/components/after-trial';
 
 const DONE = {
   agreed: tk('Danke! Jetzt entscheidet noch eure Führungskraft. Bis dahin bleibt jede Schicht, wo sie ist.'),
@@ -18,7 +19,7 @@ const DONE = {
 const takeFocus = (el: HTMLElement | null) => el?.focus();
 
 /** Colleagues who would like to exchange a shift with this person. */
-export function SwapQuestions({ questions }: { questions: SwapQuestion[] }) {
+function SwapQuestionsOpen({ questions }: { questions: SwapQuestion[] }) {
   const t = useT();
   const router = useRouter();
   const [busy, setBusy] = useState<string | null>(null);
@@ -82,3 +83,5 @@ export function SwapQuestions({ questions }: { questions: SwapQuestion[] }) {
     </Card>
   );
 }
+
+export const SwapQuestions = whileOpen(SwapQuestionsOpen);

@@ -5,6 +5,7 @@ import clsx from 'clsx';
 import type { Qualification } from '@/domain/qualifications';
 import { Sheet } from '@/components/Sheet';
 import { Field, Spinner } from '@/components/ui';
+import { whileOpen } from '@/components/after-trial';
 
 interface Props {
   people: Array<{ id: string; name: string }>;
@@ -16,7 +17,7 @@ interface Props {
   primary?: boolean;
 }
 
-export function QualificationButton(props: Props) {
+function QualificationButtonOpen(props: Props) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   // until the page shows what was saved, the sheet would open with the old values
@@ -130,3 +131,5 @@ function QualificationSheet({ people, held, edit, isAdmin, onClose, onSaved }: P
     </Sheet>
   );
 }
+
+export const QualificationButton = whileOpen(QualificationButtonOpen);

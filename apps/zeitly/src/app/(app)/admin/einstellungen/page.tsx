@@ -32,6 +32,7 @@ import { orderOf } from '@/lib/orders';
 import { trialOf } from '@/lib/trial';
 import { accessDays } from '@/lib/access';
 import { orgPlaces } from '@/lib/places';
+import { ReadAfterTrial } from '@/components/after-trial';
 
 export const dynamic = 'force-dynamic';
 
@@ -67,62 +68,84 @@ export default async function SettingsPage() {
           </div>
         ))}
       </nav>
-      <SettingsForm
-        org={{ name: s.org.name, legalName: s.org.legal_name ?? '', address: s.org.address ?? '', uidNumber: s.org.uid_number ?? '', contactEmail: s.org.contact_email ?? '', payrollEmail: s.org.payroll_email ?? '', timeZone: s.org.time_zone, slug: s.org.slug }}
-        rules={rules}
-        theme={theme}
-        codes={payrollCodes(s.org)}
-        defaultCodes={DEFAULT_PAYROLL_CODES}
-        loginUrl={`${env.appUrl}/login?org=${encodeURIComponent(s.org.slug)}`}
-      />
+      <ReadAfterTrial>
+        <SettingsForm
+          org={{ name: s.org.name, legalName: s.org.legal_name ?? '', address: s.org.address ?? '', uidNumber: s.org.uid_number ?? '', contactEmail: s.org.contact_email ?? '', payrollEmail: s.org.payroll_email ?? '', timeZone: s.org.time_zone, slug: s.org.slug }}
+          rules={rules}
+          theme={theme}
+          codes={payrollCodes(s.org)}
+          defaultCodes={DEFAULT_PAYROLL_CODES}
+          loginUrl={`${env.appUrl}/login?org=${encodeURIComponent(s.org.slug)}`}
+        />
+      </ReadAfterTrial>
       <div className="mt-6 scroll-mt-20" id="ueberstunden">
         <Card title="Überstunden abrechnen">
-          <OvertimeForm rules={rules.overtimeAccount ?? null} thisMonth={toISODate(new Date(), s.org.time_zone).slice(0, 7)} />
+          <ReadAfterTrial>
+            <OvertimeForm rules={rules.overtimeAccount ?? null} thisMonth={toISODate(new Date(), s.org.time_zone).slice(0, 7)} />
+          </ReadAfterTrial>
         </Card>
       </div>
       <div className="mt-6 scroll-mt-20" id="feiertage">
         <Card title="Arbeit an Feiertagen">
-          <HolidayPayForm since={rules.holidayPayFrom ?? null} thisMonth={toISODate(new Date(), s.org.time_zone).slice(0, 7)} />
+          <ReadAfterTrial>
+            <HolidayPayForm since={rules.holidayPayFrom ?? null} thisMonth={toISODate(new Date(), s.org.time_zone).slice(0, 7)} />
+          </ReadAfterTrial>
         </Card>
       </div>
       <div className="mt-6 scroll-mt-20" id="erinnerung">
         <Card title="Automatische Erinnerung">
-          <RemindForm times={remindsByItself(s.org)} vacation={remindsOfVacation(s.org)} payroll={tellsPayroll(s.org)} />
+          <ReadAfterTrial>
+            <RemindForm times={remindsByItself(s.org)} vacation={remindsOfVacation(s.org)} payroll={tellsPayroll(s.org)} />
+          </ReadAfterTrial>
         </Card>
       </div>
       <div className="mt-6 scroll-mt-20" id="dienstplan">
         <Card title="Dienstplan in der App">
-          <TeamRosterForm scope={teamRosterOf(s.org)} />
+          <ReadAfterTrial>
+            <TeamRosterForm scope={teamRosterOf(s.org)} />
+          </ReadAfterTrial>
         </Card>
       </div>
       <div className="mt-6 scroll-mt-20" id="abgeben">
         <Card title="Schicht abgeben">
-          <HandoverForm mode={handoverOf(s.org)} />
+          <ReadAfterTrial>
+            <HandoverForm mode={handoverOf(s.org)} />
+          </ReadAfterTrial>
         </Card>
       </div>
       <div className="mt-6 scroll-mt-20" id="zugang">
         <Card title="Zugang nach dem Austritt">
-          <AccessForm days={accessDays(s.org)} />
+          <ReadAfterTrial>
+            <AccessForm days={accessDays(s.org)} />
+          </ReadAfterTrial>
         </Card>
       </div>
       <div className="mt-6 scroll-mt-20" id="arbeitsorte">
         <Card title="Arbeitsorte">
-          <PlacesForm places={orgPlaces(s.org)} />
+          <ReadAfterTrial>
+            <PlacesForm places={orgPlaces(s.org)} />
+          </ReadAfterTrial>
         </Card>
       </div>
       <div className="mt-6 scroll-mt-20" id="fahrten">
         <Card title="Fahrten und Kilometergeld">
-          <TripsForm rules={tripRules(s.org.settings)} />
+          <ReadAfterTrial>
+            <TripsForm rules={tripRules(s.org.settings)} />
+          </ReadAfterTrial>
         </Card>
       </div>
       <div className="mt-6 scroll-mt-20" id="dienstreisen">
         <Card title="Dienstreisen und Taggeld">
-          <JourneysForm rules={journeyRules(s.org.settings)} />
+          <ReadAfterTrial>
+            <JourneysForm rules={journeyRules(s.org.settings)} />
+          </ReadAfterTrial>
         </Card>
       </div>
       <div className="mt-6 scroll-mt-20" id="auslagen">
         <Card title="Auslagen mit Beleg">
-          <ExpensesForm rules={expenseRules(s.org.settings)} />
+          <ReadAfterTrial>
+            <ExpensesForm rules={expenseRules(s.org.settings)} />
+          </ReadAfterTrial>
         </Card>
       </div>
       <div className="mt-6 scroll-mt-20" id="stempeluhr">

@@ -11,6 +11,7 @@ import { useT } from '@/i18n/client';
 import { tk, type T } from '@/i18n/core';
 import { fmtDate } from '@/lib/format';
 import { newId } from '@/lib/offline-queue';
+import { useAfterTrial } from '@/components/after-trial';
 
 interface Form {
   id?: string;
@@ -42,6 +43,7 @@ const spanOf = (j: Journey, t: T) => {
 export function Journeys({ journeys, rules, tz, day, first, last }: { journeys: Journey[]; rules: JourneyRules; tz: string; /** What a new journey is dated. */ day: string; first: string; last: string }) {
   const t = useT();
   const router = useRouter();
+  const over = useAfterTrial();
   const [form, setForm] = useState<Form | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -137,7 +139,7 @@ export function Journeys({ journeys, rules, tz, day, first, last }: { journeys: 
                     {t('Nicht übernommen:')} {j.refused}
                   </p>
                 )}
-                {!j.paid && (
+                {!j.paid && !over && (
                   <div className="flex gap-1 -ml-2">
                     <button className="btn-ghost btn-sm" onClick={() => open(toForm(j))} disabled={busy}>
                       <Pencil className="w-4 h-4" /> {t('Bearbeiten')}
@@ -157,7 +159,7 @@ export function Journeys({ journeys, rules, tz, day, first, last }: { journeys: 
           {message.text}
         </p>
       )}
-      {rules.on && (
+      {rules.on && !over && (
         <button className="btn-primary w-full sm:w-auto" onClick={() => open(blank())} disabled={busy}>
           <Plus className="w-4 h-4" /> {t('Dienstreise eintragen')}
         </button>

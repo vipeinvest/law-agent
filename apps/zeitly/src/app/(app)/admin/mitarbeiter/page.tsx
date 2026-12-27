@@ -15,6 +15,8 @@ import { fmtDateTime, fmtH, ROLE_LABELS } from '@/lib/format';
 import { youthRegister } from '@/lib/youth-register';
 import { InviteButton } from './InviteButton';
 import { Badge, Card, PageHeader } from '@/components/ui';
+import { EnterLink } from '@/components/after-trial';
+import { trialOf } from '@/lib/trial';
 
 export const dynamic = 'force-dynamic';
 
@@ -34,6 +36,7 @@ export default async function EmployeesPage({ searchParams }: { searchParams: { 
   const register = await youthRegister(db, s.org);
   const young = register.filter((e) => !e.former);
   const incomplete = young.filter((e) => e.missing.length).length;
+  const over = !!trialOf(s.org)?.over; // only to be read
   const untold = users.filter((u) => u.active && u.email && !u.invited_at && !u.last_login_at).length;
   const noVacation = (await missingDetails(db, s)).filter((p) => p.vacation).length;
   // their target time comes from the roster, and without any roster every hour looks like overtime
@@ -45,12 +48,12 @@ export default async function EmployeesPage({ searchParams }: { searchParams: { 
         <div className="flex flex-wrap gap-2">
           <Link href="/admin/stempeluhr" className="btn-secondary btn-sm">Stempeluhr</Link>
           <Link href="/admin/qualifikationen" className="btn-secondary btn-sm">Qualifikationen</Link>
-          <Link href="/admin/mitarbeiter/arbeitszeit" className="btn-secondary btn-sm">Arbeitszeit ändern</Link>
-          <Link href="/admin/mitarbeiter/import" className="btn-secondary btn-sm">Liste einfügen</Link>
-          <Link href="/admin/mitarbeiter/neu" className="btn-primary btn-sm">+ Person anlegen</Link>
+          <EnterLink href="/admin/mitarbeiter/arbeitszeit" className="btn-secondary btn-sm">Arbeitszeit ändern</EnterLink>
+          <EnterLink href="/admin/mitarbeiter/import" className="btn-secondary btn-sm">Liste einfügen</EnterLink>
+          <EnterLink href="/admin/mitarbeiter/neu" className="btn-primary btn-sm">+ Person anlegen</EnterLink>
         </div>
       } />
-      {untold > 0 && (
+      {!over && untold > 0 && (
         <Card className="mb-4">
           <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
             <span>{untold === 1 ? '1 Person hat' : `${untold} Personen haben`} noch keine Einladung bekommen.</span>
@@ -58,7 +61,7 @@ export default async function EmployeesPage({ searchParams }: { searchParams: { 
           </div>
         </Card>
       )}
-      {noVacation > 0 && (
+      {!over && noVacation > 0 && (
         <Card className="mb-4">
           <div className="flex flex-wrap items-center justify-between gap-3 text-sm" data-testid="vacation-hint">
             <span>Bei {noVacation === 1 ? '1 Person' : `${noVacation} Personen`} ist der Resturlaub noch nicht eingetragen.</span>
@@ -68,7 +71,7 @@ export default async function EmployeesPage({ searchParams }: { searchParams: { 
           </div>
         </Card>
       )}
-      {noRoster && (
+      {!over && noRoster && (
         <Card className="mb-4">
           <div className="flex flex-wrap items-center justify-between gap-3 text-sm" data-testid="roster-hint">
             <span>
@@ -88,7 +91,7 @@ export default async function EmployeesPage({ searchParams }: { searchParams: { 
               {!young.length ? 'Im Verzeichnis der Jugendlichen stehen noch frühere Eintragungen.' : incomplete > 0 ? `Im Verzeichnis der Jugendlichen fehlen Angaben bei ${incomplete === 1 ? '1 Person' : `${incomplete} Personen`}.` : 'Das Verzeichnis der Jugendlichen ist vollständig.'}
             </span>
             <Link href="/admin/jugendliche" className="btn-secondary btn-sm">
-              {incomplete > 0 ? 'Ergänzen' : 'Ansehen'}
+              {incomplete > 0 && !over ? 'Ergänzen' : 'Ansehen'}
             </Link>
           </div>
         </Card>

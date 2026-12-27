@@ -7,6 +7,7 @@ import { Card, Field, Spinner } from '@/components/ui';
 import { fmtDays, fmtNumber, fmtRange } from '@/lib/format';
 import { newId } from '@/lib/offline-queue';
 import type { CompanyHoliday as Entered, HolidayPerson } from '@/lib/company-holiday';
+import { useAfterTrial } from '@/components/after-trial';
 
 type Answer = { people?: HolidayPerson[]; count?: number; skipped?: string[]; left?: string[]; error?: string };
 async function call(method: 'GET' | 'POST' | 'DELETE', body: Record<string, unknown>, signal?: AbortSignal): Promise<Answer> {
@@ -20,6 +21,7 @@ const people = (n: number) => (n === 1 ? '1 Person' : `${n} Personen`);
 /** One period entered as vacation for the whole company or a department, and taken back as a whole. */
 export function CompanyHoliday({ entered, departments, department }: { entered: Entered[]; departments: Array<{ id: string; name: string }>; department?: string }) {
   const router = useRouter();
+  const over = useAfterTrial();
   const [open, setOpen] = useState<'new' | Entered | null>(null);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const done = (text: string, close: boolean, month?: string) => {
@@ -30,6 +32,7 @@ export function CompanyHoliday({ entered, departments, department }: { entered: 
   };
   const failed = (text: string) => setMessage({ ok: false, text });
 
+  if (over && !entered.length) return null;
   return (
     <Card title="Betriebsurlaub" className="mb-4">
       <p className="text-sm text-muted mb-3">Einen Zeitraum für alle oder eine Abteilung auf einmal als Urlaub eintragen. Du siehst vorher, wie viele Tage es jede Person kostet.</p>
@@ -40,9 +43,11 @@ export function CompanyHoliday({ entered, departments, department }: { entered: 
               <span>
                 <span className="font-medium">{fmtRange(h.from, h.to)}</span> <span className="text-muted">{people(h.people)}</span>
               </span>
-              <button className="btn-ghost btn-sm" aria-label={`Betriebsurlaub ${fmtRange(h.from, h.to)} zurücknehmen`} onClick={() => setOpen(h)}>
-                <Undo2 className="w-4 h-4" /> Zurücknehmen
-              </button>
+              {!over && (
+                <button className="btn-ghost btn-sm" aria-label={`Betriebsurlaub ${fmtRange(h.from, h.to)} zurücknehmen`} onClick={() => setOpen(h)}>
+                  <Undo2 className="w-4 h-4" /> Zurücknehmen
+                </button>
+              )}
             </li>
           ))}
         </ul>
@@ -50,15 +55,17 @@ export function CompanyHoliday({ entered, departments, department }: { entered: 
       <p role="status" className={message ? `text-sm mb-3 ${message.ok ? 'text-emerald-700' : 'text-red-700'}` : 'sr-only'}>
         {message?.text}
       </p>
-      <button
-        className="btn-secondary btn-sm"
-        onClick={() => {
-          setMessage(null);
-          setOpen('new');
-        }}
-      >
-        <CalendarOff className="w-4 h-4" /> Betriebsurlaub eintragen
-      </button>
+      {!over && (
+        <button
+          className="btn-secondary btn-sm"
+          onClick={() => {
+            setMessage(null);
+            setOpen('new');
+          }}
+        >
+          <CalendarOff className="w-4 h-4" /> Betriebsurlaub eintragen
+        </button>
+      )}
       {open === 'new' && <EnterSheet departments={departments} onClose={() => setOpen(null)} onDone={done} onFailed={failed} />}
       {open && open !== 'new' && <RemoveSheet holiday={open} onClose={() => setOpen(null)} onDone={done} onFailed={failed} />}
     </Card>

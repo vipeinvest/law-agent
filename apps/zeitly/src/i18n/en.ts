@@ -1125,6 +1125,7 @@ const dict: Dict = {
   'Auslage über {amount} löschen': 'Delete expense of {amount}',
   'Auslage über {amount} gelöscht.': 'Expense of {amount} deleted.',
   'Auslagen werden in deinem Betrieb hier nicht eingetragen.': 'Your company does not record expenses here.',
+  'Nichts eingetragen.': 'Nothing entered.',
   'In diesem Monat ist noch keine Auslage eingetragen.': 'No expenses entered for this month yet.',
   'Was du für die Firma bezahlt hast': 'What you paid for the company',
   'Für die Firma bezahlt: {amount}': 'Paid for the company: {amount}',

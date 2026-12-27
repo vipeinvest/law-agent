@@ -4,8 +4,9 @@ import { useRouter } from 'next/navigation';
 import { Sheet } from '@/components/Sheet';
 import { Field, Spinner } from '@/components/ui';
 import type { YouthEntry } from '@/lib/youth-register';
+import { whileOpen } from '@/components/after-trial';
 
-export function YouthButton({ entry }: { entry: YouthEntry }) {
+function YouthButtonOpen({ entry }: { entry: YouthEntry }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   // until the page shows what was saved, the sheet would open with the old values
@@ -81,3 +82,5 @@ function YouthSheet({ entry, onClose, onSaved }: { entry: YouthEntry; onClose: (
     </Sheet>
   );
 }
+
+export const YouthButton = whileOpen(YouthButtonOpen);

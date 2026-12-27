@@ -1125,6 +1125,7 @@ const dict: Dict = {
   'Auslage über {amount} löschen': 'Obriši trošak od {amount}',
   'Auslage über {amount} gelöscht.': 'Trošak od {amount} je obrisan.',
   'Auslagen werden in deinem Betrieb hier nicht eingetragen.': 'U tvojoj firmi se troškovi ne upisuju ovdje.',
+  'Nichts eingetragen.': 'Ništa nije upisano.',
   'In diesem Monat ist noch keine Auslage eingetragen.': 'Za ovaj mjesec još nije upisan nijedan trošak.',
   'Was du für die Firma bezahlt hast': 'Što si platio/la za firmu',
   'Für die Firma bezahlt: {amount}': 'Plaćeno za firmu: {amount}',

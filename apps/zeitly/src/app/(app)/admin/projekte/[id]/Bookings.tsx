@@ -2,6 +2,7 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Spinner } from '@/components/ui';
+import { useAfterTrial } from '@/components/after-trial';
 
 export interface Booking {
   id: string;
@@ -24,6 +25,7 @@ const PAGE = 200;
 /** The bookings with the choice to put some of them on another project; those of closed months are only shown. */
 export function Bookings({ bookings, projects, loose }: { bookings: Booking[]; projects: Array<{ id: string; label: string }>; loose: boolean }) {
   const router = useRouter();
+  const over = useAfterTrial();
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
   const [shown, setShown] = useState(PAGE);
   const [target, setTarget] = useState('');
@@ -59,7 +61,7 @@ export function Bookings({ bookings, projects, loose }: { bookings: Booking[]; p
 
   return (
     <>
-      {free.length > 0 && projects.length > 0 && (
+      {!over && free.length > 0 && projects.length > 0 && (
         <div className="p-4 flex flex-wrap items-end gap-3 border-b border-line">
           <label className="flex items-center gap-2 text-sm min-h-11">
             <input type="checkbox" className="w-5 h-5" checked={all} onChange={() => setPicked(new Set(all ? [] : free.map((b) => b.id)))} />
@@ -91,7 +93,7 @@ export function Bookings({ bookings, projects, loose }: { bookings: Booking[]; p
         {bookings.slice(0, shown).map((b) => (
           <li key={b.id}>
             <label className="flex items-start gap-3 px-4 py-3 text-sm">
-              <input type="checkbox" className="w-5 h-5 mt-0.5 shrink-0 disabled:opacity-40" disabled={!!b.fixed || !projects.length} checked={!b.fixed && picked.has(b.id)} onChange={() => toggle(b.id)} aria-label={`${b.day}, ${b.name}, ${b.hours}`} />
+              <input type="checkbox" className="w-5 h-5 mt-0.5 shrink-0 disabled:opacity-40" disabled={over || !!b.fixed || !projects.length} checked={!b.fixed && picked.has(b.id)} onChange={() => toggle(b.id)} aria-label={`${b.day}, ${b.name}, ${b.hours}`} />
               <span className="grow min-w-0 [overflow-wrap:anywhere]">
                 <span className="font-medium">
                   {b.day}, {b.name}

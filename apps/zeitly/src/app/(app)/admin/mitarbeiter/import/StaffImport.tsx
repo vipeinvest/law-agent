@@ -9,6 +9,7 @@ import { describeDays } from '@/domain/contract';
 import { LANG_NAMES } from '@/i18n/core';
 import { dayTexts, describeDayHours, fitsWeek, readDays, usualDayHours, type DayHours, type DayTexts } from '@/domain/day-hours';
 import type { StaffColumns, StaffField, StaffResult, StaffRow } from '@/lib/staff-import';
+import { whileOpen } from '@/components/after-trial';
 
 interface Table {
   headers: string[];
@@ -55,7 +56,7 @@ interface Days {
   dayHours: DayHours | null;
 }
 
-export function StaffImport({ weekly, usual }: { weekly: string; usual: Days & { weeklyMinutes: number } }) {
+function StaffImportOpen({ weekly, usual }: { weekly: string; usual: Days & { weeklyMinutes: number } }) {
   const router = useRouter();
   const [text, setText] = useState('');
   const [table, setTable] = useState<Table | null>(null);
@@ -430,3 +431,5 @@ export function StaffImport({ weekly, usual }: { weekly: string; usual: Days & {
     </div>
   );
 }
+
+export const StaffImport = whileOpen(StaffImportOpen);

@@ -2,11 +2,12 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Spinner } from '@/components/ui';
+import { whileOpen } from '@/components/after-trial';
 
 const people = (n: number) => (n === 1 ? '1 Person' : `${n} Personen`);
 
 /** With a person: invites them again. Without: everybody who has had no invitation yet. */
-export function InviteButton({ userId, waiting = 1, label, className }: { userId?: string; waiting?: number; label: string; className: string }) {
+function InviteButtonOpen({ userId, waiting = 1, label, className }: { userId?: string; waiting?: number; label: string; className: string }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -36,3 +37,5 @@ export function InviteButton({ userId, waiting = 1, label, className }: { userId
     </span>
   );
 }
+
+export const InviteButton = whileOpen(InviteButtonOpen);

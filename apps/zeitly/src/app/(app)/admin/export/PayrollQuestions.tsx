@@ -5,6 +5,7 @@ import { Card, Field, Spinner } from '@/components/ui';
 import { fmtDate, fmtMonth } from '@/lib/format';
 import { newId } from '@/lib/offline-queue';
 import type { PayrollQuestion } from '@/lib/payroll-questions';
+import { useAfterTrial } from '@/components/after-trial';
 
 interface Props {
   year: number;
@@ -24,6 +25,7 @@ const signed = (name: string | null, at: string) => [name, fmtDate(at)].filter(B
 /** What payroll wants to know about the month, next to the figures it is about. */
 export function PayrollQuestions({ year, month, questions, people, asks }: Props) {
   const router = useRouter();
+  const over = useAfterTrial();
   const [busy, setBusy] = useState<string | null>(null);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
 
@@ -56,13 +58,13 @@ export function PayrollQuestions({ year, month, questions, people, asks }: Props
               ) : asks ? (
                 <div className="mt-1 flex flex-wrap items-center gap-2">
                   <span className="text-muted">Noch keine Antwort</span>
-                  {q.own && (
+                  {q.own && !over && (
                     <button className="btn-ghost btn-sm" disabled={!!busy} onClick={() => confirm('Diese Rückfrage zurücknehmen?') && void run(q.id, 'DELETE', { id: q.id }, 'Rückfrage zurückgenommen.')}>
                       {busy === q.id ? <Spinner /> : 'Zurücknehmen'}
                     </button>
                   )}
                 </div>
-              ) : (
+              ) : over ? null : (
                 <Answer q={q} busy={busy} send={(answer) => run(q.id, 'PATCH', { id: q.id, answer }, 'Antwort gesendet.')} />
               )}
             </li>
@@ -74,7 +76,7 @@ export function PayrollQuestions({ year, month, questions, people, asks }: Props
           {message.text}
         </p>
       )}
-      {asks && <Ask key={`${year}-${month}`} {...{ year, month, people, busy }} send={(body) => run('ask', 'POST', body, 'Rückfrage gesendet.')} />}
+      {asks && !over && <Ask key={`${year}-${month}`} {...{ year, month, people, busy }} send={(body) => run('ask', 'POST', body, 'Rückfrage gesendet.')} />}
     </Card>
   );
 }

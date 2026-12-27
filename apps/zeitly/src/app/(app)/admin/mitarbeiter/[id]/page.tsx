@@ -28,6 +28,7 @@ import { ReviewButton } from './ReviewButton';
 import { RemovePerson } from './RemovePerson';
 import { recordsOf } from '@/lib/remove-person';
 import { RetentionHold } from './RetentionHold';
+import { EndAccess } from '../../OpenPoints';
 import { VacationAccount } from './VacationAccount';
 import { correctionView, listCorrections } from '@/lib/correction-store';
 import { removalOf } from '@/lib/corrections';
@@ -49,6 +50,7 @@ import { lastTimes } from '@/lib/fill-days';
 import { missingOf, openRequests } from '@/lib/open-points';
 import { planForDays } from '@/lib/roster';
 import { orgPlaces, placeToday } from '@/lib/places';
+import { ReadAfterTrial } from '@/components/after-trial';
 
 export const dynamic = 'force-dynamic';
 
@@ -151,7 +153,14 @@ export default async function EmployeeDetail({ params, searchParams }: { params:
         </div>
       ) : tab === 'stammdaten' ? (
         <div className="space-y-4">
-          <EmployeeForm version={contractVersion(user)} initial={{ id: user.id, email: user.email ?? '', name: user.name, role: user.role, personnelNo: user.personnel_no ?? '', phone: user.phone ?? '', managerId: user.manager_id ?? '', departmentId: user.department_id ?? '', lang: user.lang ?? '', active: user.active, employment: emp }} managers={managers} departments={await listDepartments(db, s.org.id)} isOwner={s.user.role === 'owner'} selfId={s.user.id} settlesOvertime={!!rules.overtimeAccount} paysHolidays={!!rules.holidayPayFrom} />
+          <ReadAfterTrial>
+            <EmployeeForm version={contractVersion(user)} initial={{ id: user.id, email: user.email ?? '', name: user.name, role: user.role, personnelNo: user.personnel_no ?? '', phone: user.phone ?? '', managerId: user.manager_id ?? '', departmentId: user.department_id ?? '', lang: user.lang ?? '', active: user.active, employment: emp }} managers={managers} departments={await listDepartments(db, s.org.id)} isOwner={s.user.role === 'owner'} selfId={s.user.id} settlesOvertime={!!rules.overtimeAccount} paysHolidays={!!rules.holidayPayFrom} />
+          </ReadAfterTrial>
+          {over && user.active && user.id !== s.user.id && (user.role !== 'owner' || s.user.role === 'owner') && (
+            <Card title="Zugang">
+              <EndAccess id={user.id} name={user.name} />
+            </Card>
+          )}
           <Card title="Datenauskunft">
             <p className="text-sm text-muted mb-3">
               Alles, was über {user.name} gespeichert ist, als ZIP-Datei (Art. 15 DSGVO). Für Personen ohne eigenen Zugang oder nach dem Austritt; wer sich anmelden kann, lädt sie selbst unter „Profil“ herunter.

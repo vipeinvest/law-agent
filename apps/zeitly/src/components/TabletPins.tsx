@@ -5,6 +5,7 @@ import { Printer } from 'lucide-react';
 import { Spinner } from '@/components/ui';
 import { useT } from '@/i18n/client';
 import { tk } from '@/i18n/core';
+import { useAfterTrial } from '@/components/after-trial';
 
 export interface Pin {
   userId: string;
@@ -53,6 +54,7 @@ export function PinSlips({ pins, onClose }: { pins: Pin[]; onClose: () => void }
 export function PinControl({ userId, since, own }: { userId: string; since: string | null; own?: boolean }) {
   const t = useT();
   const router = useRouter();
+  const over = useAfterTrial();
   const [busy, setBusy] = useState(false);
   const [pins, setPins] = useState<Pin[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -72,9 +74,11 @@ export function PinControl({ userId, since, own }: { userId: string; since: stri
     <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
       <span>{since ? t('PIN vergeben am {date}.', { date: since }) : own ? t('Du hast noch keine PIN für das Tablet.') : 'Noch keine PIN. Ohne PIN steht die Person nicht auf dem Tablet.'}</span>
       <span className="flex gap-2">
-        <button className="btn-secondary btn-sm" onClick={() => run('POST')} disabled={busy}>
-          {busy ? <Spinner /> : since ? t('Neue PIN') : t('PIN vergeben')}
-        </button>
+        {!over && (
+          <button className="btn-secondary btn-sm" onClick={() => run('POST')} disabled={busy}>
+            {busy ? <Spinner /> : since ? t('Neue PIN') : t('PIN vergeben')}
+          </button>
+        )}
         {since && (
           <button className="btn-ghost btn-sm border border-line" onClick={() => run('DELETE')} disabled={busy}>
             {t('Entfernen')}

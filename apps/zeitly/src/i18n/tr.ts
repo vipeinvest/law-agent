@@ -1125,6 +1125,7 @@ const dict: Dict = {
   'Auslage über {amount} löschen': '{amount} tutarındaki masrafı sil',
   'Auslage über {amount} gelöscht.': '{amount} tutarındaki masraf silindi.',
   'Auslagen werden in deinem Betrieb hier nicht eingetragen.': 'Şirketinde masraflar buraya girilmiyor.',
+  'Nichts eingetragen.': 'Girilmiş bir şey yok.',
   'In diesem Monat ist noch keine Auslage eingetragen.': 'Bu ay için henüz masraf girilmedi.',
   'Was du für die Firma bezahlt hast': 'Şirket için ödediklerin',
   'Für die Firma bezahlt: {amount}': 'Şirket için ödenen: {amount}',

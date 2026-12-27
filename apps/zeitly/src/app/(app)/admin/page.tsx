@@ -134,7 +134,7 @@ export default async function AdminHome({ searchParams }: { searchParams: { m?: 
         <p className="text-sm bg-amber-50 text-amber-900 rounded-lg p-3 mb-4" data-testid="payroll-asks">
           Die Lohnverrechnung hat {asked.count === 1 ? 'eine Rückfrage' : `${asked.count} Rückfragen`}.{' '}
           <Link className="underline" href={`/admin/export?m=${asked.month}#rueckfragen`}>
-            Lesen und antworten
+            {closed ? 'Lesen' : 'Lesen und antworten'}
           </Link>
         </p>
       )}
@@ -164,7 +164,7 @@ export default async function AdminHome({ searchParams }: { searchParams: { m?: 
 
       {empty && (
         <Card>
-          <EmptyState title={others ? 'Im Team erfasst niemand Arbeitszeit' : 'Noch niemand im Team'} text={`Hier siehst du, wer gerade arbeitet, welche Tage fehlen und wie die Zeitkonten stehen, sobald ${others ? 'das jemand tut' : 'jemand angelegt ist'}.`} action={hasRole(s.user, 'admin') && <Link href="/admin/mitarbeiter/neu" className="btn-secondary btn-sm">Eine Person anlegen</Link>} />
+          <EmptyState title={others ? 'Im Team erfasst niemand Arbeitszeit' : 'Noch niemand im Team'} text={`Hier siehst du, wer gerade arbeitet, welche Tage fehlen und wie die Zeitkonten stehen, sobald ${others ? 'das jemand tut' : 'jemand angelegt ist'}.`} action={!closed && hasRole(s.user, 'admin') && <Link href="/admin/mitarbeiter/neu" className="btn-secondary btn-sm">Eine Person anlegen</Link>} />
         </Card>
       )}
       {!empty && (

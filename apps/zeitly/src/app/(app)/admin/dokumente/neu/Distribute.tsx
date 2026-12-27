@@ -5,6 +5,7 @@ import type { DocumentKind, PageGuess } from '@/domain/documents';
 import type { Proposal, Recipient } from '@/lib/documents';
 import { fmtMonth, MONTHS } from '@/lib/format';
 import { Card, Field, Spinner } from '@/components/ui';
+import { whileOpen } from '@/components/after-trial';
 
 const KIND_LABELS: Record<DocumentKind, string> = { payslip: 'Lohnzettel', annual: 'Jahreslohnzettel', other: 'Anderes Dokument' };
 const BY: Record<NonNullable<PageGuess['by']>, string> = { sv: 'SV-Nummer', number: 'Name und Personalnummer', name: 'Name', file: 'Dateiname' };
@@ -24,7 +25,7 @@ interface Props {
   maxBytes: number;
 }
 
-export function Distribute({ kinds, year, month, maxBytes }: Props) {
+function DistributeOpen({ kinds, year, month, maxBytes }: Props) {
   const router = useRouter();
   const [v, setV] = useState({ kind: kinds[0], year, month, label: '' });
   const [files, setFiles] = useState<File[]>([]);
@@ -311,3 +312,5 @@ function useObjectUrl(file: File): string | null {
   }, [file]);
   return url;
 }
+
+export const Distribute = whileOpen(DistributeOpen);

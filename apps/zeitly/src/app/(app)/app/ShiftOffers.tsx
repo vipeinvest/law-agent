@@ -6,11 +6,12 @@ import { useT } from '@/i18n/client';
 import { tk } from '@/i18n/core';
 import { fmtDateLong, placeText } from '@/lib/format';
 import type { OfferView } from '@/lib/replacement';
+import { whileOpen } from '@/components/after-trial';
 
 const DONE = { accepted: tk('Du übernimmst diese Schicht. Sie steht in deinem Dienstplan.'), declined: tk('Du hast abgesagt. Danke für die Antwort.'), gone: tk('Diese Schicht ist schon vergeben oder wurde geändert. Danke, dass du geschaut hast.') };
 
 /** Shifts the person is asked to take over. */
-export function ShiftOffers({ offers }: { offers: OfferView[] }) {
+function ShiftOffersOpen({ offers }: { offers: OfferView[] }) {
   const t = useT();
   const router = useRouter();
   const [busy, setBusy] = useState<string | null>(null);
@@ -74,3 +75,5 @@ export function ShiftOffers({ offers }: { offers: OfferView[] }) {
     </Card>
   );
 }
+
+export const ShiftOffers = whileOpen(ShiftOffersOpen);

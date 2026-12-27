@@ -4,9 +4,10 @@ import { useRouter } from 'next/navigation';
 import { Plus } from 'lucide-react';
 import { Spinner } from '@/components/ui';
 import type { Employment } from '@/domain/types';
+import { whileOpen } from '@/components/after-trial';
 
 /** For whoever runs the company and works shifts too: until now they record no time, so they are not in the roster. */
-export function JoinRoster({ id, employment, version }: { id: string; employment: Employment; version: string }) {
+function JoinRosterOpen({ id, employment, version }: { id: string; employment: Employment; version: string }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -32,3 +33,5 @@ export function JoinRoster({ id, employment, version }: { id: string; employment
     </div>
   );
 }
+
+export const JoinRoster = whileOpen(JoinRosterOpen);

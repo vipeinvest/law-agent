@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation';
 import { Field, Spinner } from '@/components/ui';
 import { parseDays } from '@/domain/hours';
 import type { MissingDetails } from '@/lib/staff-details';
+import { whileOpen } from '@/components/after-trial';
 
 type Row = { number: string; days: string };
 const EMPTY: Row = { number: '', days: '' };
@@ -15,7 +16,7 @@ async function send(method: string, url: string, body: object): Promise<string |
 }
 
 /** Only what is filled in is saved, person by person: what worked disappears from the list, the rest stays with its reason. */
-export function DetailsTable({ people, month: thisMonth }: { people: MissingDetails[]; month: string }) {
+function DetailsTableOpen({ people, month: thisMonth }: { people: MissingDetails[]; month: string }) {
   const router = useRouter();
   const [rows, setRows] = useState<Record<string, Row>>({});
   const [month, setMonth] = useState(thisMonth);
@@ -102,3 +103,5 @@ export function DetailsTable({ people, month: thisMonth }: { people: MissingDeta
     </form>
   );
 }
+
+export const DetailsTable = whileOpen(DetailsTableOpen);
