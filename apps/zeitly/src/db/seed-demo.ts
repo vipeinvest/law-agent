@@ -8,6 +8,7 @@ import type { Db, DbClient } from './client';
 import { fmtMonth } from '@/lib/format';
 import type { OrgRow, UserRow } from '@/lib/org';
 import { approvePeriod, submitPeriod } from '@/lib/periods';
+import { statutoryHolidaysAT } from '@/domain/holidays';
 import { addDays, isoWeekday, localDateTimeToInstant, monthRange, toISODate } from '@/domain/time';
 
 const TZ = 'Europe/Vienna';
@@ -26,11 +27,11 @@ interface SeedUser {
   role: 'owner' | 'admin' | 'manager' | 'payroll' | 'employee';
   personnelNo: string;
   employment: Record<string, unknown>;
-  profile: 'office' | 'remote' | 'field' | 'parttime' | 'none';
+  profile: 'office' | 'remote' | 'field' | 'parttime' | 'duration' | 'none';
 }
 
 const STEINERFOOD_USERS: SeedUser[] = [
-  { email: 'inge.steiner@steinerfood.com', name: 'Inge Steiner', role: 'owner', personnelNo: 'SF-001', employment: { weeklyMinutes: 2400, workDays: [1, 2, 3, 4, 5], recordMode: 'duration_only', gleitzeit: true, vacationDaysPerYear: 25 }, profile: 'none' },
+  { email: 'inge.steiner@steinerfood.com', name: 'Inge Steiner', role: 'owner', personnelNo: 'SF-001', employment: { weeklyMinutes: 2400, workDays: [1, 2, 3, 4, 5], recordMode: 'duration_only', gleitzeit: true, vacationDaysPerYear: 25 }, profile: 'duration' },
   { email: 'm.behr@steinerfood.com', name: 'Manuela Behr', role: 'admin', personnelNo: 'SF-002', employment: { weeklyMinutes: 2400, workDays: [1, 2, 3, 4, 5], recordMode: 'full', gleitzeit: true, vacationDaysPerYear: 25 }, profile: 'remote' },
   { email: 'lukas.brandstaetter@steinerfood.com', name: 'Lukas Brandstätter', role: 'employee', personnelNo: 'SF-003', employment: { weeklyMinutes: 2400, workDays: [1, 2, 3, 4, 5], recordMode: 'full', gleitzeit: false, vacationDaysPerYear: 25 }, profile: 'remote' },
   { email: 'sarah.mayer@steinerfood.com', name: 'Sarah Mayer', role: 'employee', personnelNo: 'SF-004', employment: { weeklyMinutes: 1200, workDays: [1, 2, 3, 4, 5], recordMode: 'full', gleitzeit: false, vacationDaysPerYear: 25 }, profile: 'parttime' },
@@ -86,6 +87,7 @@ export async function seedDemo(db: Db): Promise<void> {
       [y, m],
     ];
     const projectIds = Object.values(projects);
+    const holidays = new Set([ppy, y].flatMap((x) => statutoryHolidaysAT(x).map((h) => h.date)));
     let seed = 42;
     for (const u of STEINERFOOD_USERS) {
       if (u.profile === 'none') continue;
@@ -95,8 +97,11 @@ export async function seedDemo(db: Db): Promise<void> {
         let d = from;
         while (d <= to && d < today) {
           const wd = isoWeekday(d);
-          if (wd <= 5) {
-            const skip = rand() < 0.04;
+          if (holidays.has(d)) {
+            // nobody works
+          } else if (wd <= 5) {
+            // a day here and there is missing, but not in the closed month
+            const skip = rand() < 0.04 && mm !== ppm && u.profile !== 'parttime';
             if (!skip) await seedDay(c, org, users[u.email], d, u.profile, rand, projectIds, projects);
           } else if (u.profile === 'field' && wd === 6 && rand() < 0.1) {
             await insertEntry(c, org, users[u.email], d, '09:00', '13:00', 0, 'work', 'field', projects['MESSE'], 'Messe Wochenende');
@@ -130,6 +135,12 @@ export async function seedDemo(db: Db): Promise<void> {
     for (const [id, days] of [[sarah, 28.5], [tobias, 41]] as const) await c.query(`insert into zt_vacation_bookings (org_id, user_id, kind, date, days, note, created_by) values ($1,$2,'start',$3,$4,'Stand aus der bisherigen Liste',$5)`, [org, id, yearStart, days, users['nina.hofer@steinerfood.com']]);
     // remove seeded entries on absence days
     await c.query(`delete from zt_time_entries e using zt_absences a where e.org_id = $1 and a.org_id = $1 and a.user_id = e.user_id and a.status = 'approved' and e.date between a.date_from and a.date_to`, [org]);
+    // Sarah works by the roster: without one every hour would count as extra
+    const monday = addDays(today, -(isoWeekday(today) - 1));
+    for (let d = monthRange(ppy, ppm).from; d < monday; d = addDays(d, 1))
+      if (isoWeekday(d) <= 5 && !holidays.has(d))
+        await c.query(`insert into zt_shifts (org_id, user_id, date, start_time, end_time, break_minutes, location, status, created_by) values ($1,$2,$3,'08:00','12:00',0,'office','published',$4)`, [org, sarah, d, users['nina.hofer@steinerfood.com']]);
+    await c.query(`update zt_users set employment = employment || '{"targetMode":"plan","autoAdoptPlan":true}'::jsonb where id = $1`, [sarah]);
     // the month before last is closed: submitted by the employee, approved by the manager (balance chain)
     const orgRow = await one<OrgRow>(c, `select * from zt_orgs where id = $1`, org);
     const nina = await one<UserRow>(c, `select * from zt_users where id = $1`, users['nina.hofer@steinerfood.com']);
@@ -141,7 +152,6 @@ export async function seedDemo(db: Db): Promise<void> {
     }
     // roster: templates + published plan for this week, draft for next week (Sarah: plan-based target)
     await c.query(`insert into zt_shift_templates (org_id, name, start_time, end_time, break_minutes, location, color) values ($1,'Büro früh','07:30','16:00',30,'office','#2f6b4f'), ($1,'Büro spät','09:30','18:00',30,'office','#5b6abf'), ($1,'Remote','08:00','16:30',30,'remote','#1f5f5b'), ($1,'Außendienst','06:30','15:30',30,'field','#e07a2f'), ($1,'Teilzeit vormittag','08:00','12:00',0,'office','#e8a33d')`, [org]);
-    const monday = addDays(today, -(isoWeekday(today) - 1));
     const rosterUsers: Array<[string, string, string, number, string, number[]]> = [
       ['sarah.mayer@steinerfood.com', '08:00', '12:00', 0, 'office', [1, 2, 3, 4, 5]],
       ['tobias.kern@steinerfood.com', '06:30', '15:30', 30, 'field', [1, 2, 3, 4, 5]],
@@ -156,7 +166,6 @@ export async function seedDemo(db: Db): Promise<void> {
         }
       }
     }
-    await c.query(`update zt_users set employment = employment || '{"targetMode":"plan","autoAdoptPlan":true}'::jsonb where id = $1`, [users['sarah.mayer@steinerfood.com']]);
     // wishes, and a shift next Saturday whose person is at a course: somebody has to stand in
     await c.query(`insert into zt_shifts (org_id, user_id, date, start_time, end_time, break_minutes, location, note, status, created_by) values ($1,$2,$3,'08:00','12:00',0,'field','Wochenmarkt','published',$4)`, [org, users['tobias.kern@steinerfood.com'], addDays(monday, 12), users['nina.hofer@steinerfood.com']]);
     await c.query(`with n as (insert into zt_notices (id, org_id, title, body, audience, created_by) values (gen_random_uuid(),$1,'Inventur im Jänner','Die Inventur ist am zweiten Samstag im Jänner. Bitte gib deiner Führungskraft bis Freitag Bescheid, ob du dabei bist.','Alle',$2) returning id) insert into zt_notice_recipients (notice_id, user_id) select n.id, x from n, unnest($3::uuid[]) x`, [org, users['inge.steiner@steinerfood.com'], Object.entries(users).filter(([mail]) => mail !== 'inge.steiner@steinerfood.com' && STEINERFOOD_USERS.find((u) => u.email === mail)?.role !== 'payroll').map(([, id]) => id)]);
@@ -276,6 +285,10 @@ function hm(min: number): string {
 }
 
 async function seedDay(c: DbClient, org: string, user: string, date: string, profile: SeedUser['profile'], rand: () => number, projectIds: string[], projects: Record<string, string>): Promise<void> {
+  if (profile === 'duration') {
+    await c.query(`insert into zt_time_entries (org_id, user_id, date, duration_minutes, type, location, project_id, source, created_by) values ($1,$2,$3,$4,'work','office',$5,'manual',$2)`, [org, user, date, 420 + Math.floor(rand() * 9) * 15, projects['VERWALTUNG']]);
+    return;
+  }
   const pick = () => projectIds[Math.floor(rand() * projectIds.length)];
   if (profile === 'parttime') {
     const start = 8 * 60 + Math.floor(rand() * 4) * 15;
@@ -287,7 +300,7 @@ async function seedDay(c: DbClient, org: string, user: string, date: string, pro
   const start = 7 * 60 + 30 + Math.floor(rand() * 6) * 15;
   const morning = 4 * 60 + Math.floor(rand() * 4) * 15;
   const breakMin = 30 + (rand() < 0.3 ? 15 : 0);
-  const afternoon = 3 * 60 + 30 + Math.floor(rand() * 7) * 15; // 3:30–5:00
+  const afternoon = 3 * 60 + Math.floor(rand() * 7) * 15; // 3:00–4:30, about eight hours a day
   const split = rand() < 0.5;
   if (split) {
     await insertEntry(c, org, user, date, hm(start), hm(start + morning), 0, 'work', location, pick(), null);
