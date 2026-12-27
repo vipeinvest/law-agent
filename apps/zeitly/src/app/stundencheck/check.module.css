@@ -82,6 +82,9 @@
   color: var(--red);
   font-weight: 600;
 }
+.taken {
+  margin-top: 0.75rem;
+}
 .private {
   margin-top: 1.25rem;
 }

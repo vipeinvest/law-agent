@@ -1,9 +1,13 @@
 'use client';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Field, Spinner } from '@/components/ui';
 import { PlaceSelect, usePlaces } from '@/components/places';
 import type { EntryLocation } from '@/domain/types';
+import type { UnreadLine } from '@/domain/read-timesheet';
+import { forget, recall } from '@/lib/tab-memory';
+import { NewPeople } from './NewPeople';
+import { fmtDate } from '@/lib/format';
 import { whileOpen } from '@/components/after-trial';
 
 interface Sheet {
@@ -14,7 +18,14 @@ interface Sheet {
 interface Parsed {
   filename: string;
   sheets: Sheet[];
-  users: Array<{ id: string; name: string; email: string; personnelNo: string | null }>;
+  /** Read from pasted text: the columns are known then. */
+  list?: { from: string; to: string; unread: UnreadLine[] };
+}
+export interface Person {
+  id: string;
+  name: string;
+  email: string | null;
+  personnelNo: string | null;
 }
 type Mapping = { sheet: string; date: number; start: number | null; end: number | null; breakMinutes: number | null; duration: number | null; employee: number | null; note: number | null; project: number | null; defaultUserId: string | null; defaultLocation: EntryLocation };
 
@@ -23,9 +34,11 @@ function guess(headers: string[], ...needles: string[]): number | null {
   return i >= 0 ? i : null;
 }
 
+const hhmm = (minutes: number) => `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, '0')}`;
 const rows = (n: number) => `${n} ${n === 1 ? 'Zeile' : 'Zeilen'}`;
 
-function ImportWizardOpen() {
+/** `weekly`: hours a new person gets. */
+function ImportWizardOpen({ users, today, weekly }: { users: Person[]; today: string; weekly: string }) {
   const router = useRouter();
   const [parsed, setParsed] = useState<Parsed | null>(null);
   const places = usePlaces();
@@ -33,12 +46,50 @@ function ImportWizardOpen() {
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<{ dryRun: boolean; ok: number; duplicates: number; beforeAccount: string[]; errorCount: number; errors: Array<{ row: number; error: string }>; sample: Array<Record<string, unknown>> } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [text, setText] = useState('');
+  const [month, setMonth] = useState('');
+  const [needsMonth, setNeedsMonth] = useState(false);
   const sheet = useMemo(() => parsed?.sheets.find((s) => s.sheet === mapping?.sheet) ?? parsed?.sheets[0], [parsed, mapping]);
 
   /** Another assignment needs a new preview. */
   function change(m: Mapping) {
     setMapping(m);
     setResult(null);
+  }
+
+  // the list somebody has checked on the public page before registering
+  useEffect(() => {
+    const kept = recall<{ text: string; month: string }>('list', 720);
+    if (!kept) return;
+    setText(kept.text);
+    setMonth(kept.month);
+    void readList(kept.text, kept.month);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps -- once, when the page opens
+
+  const second = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (parsed?.list) second.current?.scrollIntoView({ block: 'start' });
+  }, [parsed]);
+
+  /** Pasted text is read in the browser; from there on it is a table like that of a file. */
+  async function readList(pasted: string, inMonth: string) {
+    setResult(null);
+    setParsed(null);
+    if (pasted.split('\n').length > 20_000) return setError('Höchstens 20.000 Zeilen auf einmal. Teile die Liste bitte auf.');
+    setBusy(true);
+    setError(null);
+    const read = await import('@/domain/read-timesheet').then((m) => m.readTimesheet(pasted, today, inMonth || null)).catch(() => null);
+    setBusy(false);
+    if (!read) return setError('Keine Verbindung. Bitte nochmals versuchen.');
+    setNeedsMonth(read.needsMonth);
+    if (!read.shifts.length) return setError(read.needsMonth ? 'In der Liste steht nur der Tag. Bitte den Monat dazu auswählen.' : 'Keine Zeiten gefunden. Jede Zeile braucht ein Datum, einen Beginn und ein Ende.');
+    const dates = read.shifts.map((s) => s.date).sort();
+    setParsed({
+      filename: 'Eingefügte Liste',
+      sheets: [{ sheet: 'Liste', headers: ['Name', 'Datum', 'Beginn', 'Ende', 'Pause'], rows: read.shifts.map((s) => [s.person, fmtDate(s.date), s.start, s.end, s.breakMinutes ? hhmm(s.breakMinutes) : '']) }],
+      list: { from: dates[0], to: dates[dates.length - 1], unread: read.unread },
+    });
+    setMapping({ sheet: 'Liste', date: 1, start: 2, end: 3, breakMinutes: 4, duration: null, employee: read.shifts.some((s) => s.person) ? 0 : null, note: null, project: null, defaultUserId: null, defaultLocation: 'office' });
   }
 
   async function upload(file: File) {
@@ -65,7 +116,9 @@ function ImportWizardOpen() {
     setBusy(false);
     if (!res.ok) return setError(d.error || 'Fehler');
     setResult(d);
-    if (!dryRun) router.refresh();
+    if (dryRun) return;
+    if (parsed.list) forget('list');
+    router.refresh();
   }
 
   const colSelect = (key: keyof Mapping, label: string, hint?: string) =>
@@ -85,19 +138,63 @@ function ImportWizardOpen() {
   return (
     <div className="space-y-4">
       <section className="card p-4 sm:p-5">
-        <h2 className="font-semibold mb-2">1. Datei wählen</h2>
+        <h2 className="font-semibold mb-2">1. Liste einfügen</h2>
+        <p className="text-sm text-muted mb-3">In Excel die Zeilen samt Überschriften markieren, kopieren und hier einfügen. Nötig sind Datum, Beginn und Ende, bei mehreren Personen auch der Name.</p>
+        <textarea className="input font-mono text-xs min-h-[7rem] whitespace-pre overflow-x-auto" aria-label="Liste mit Zeiten" value={text} onChange={(e) => (setText(e.target.value), setNeedsMonth(false), setMonth(''))} placeholder={'Name\tDatum\tBeginn\tEnde\tPause\nAnna Huber\t02.11.2026\t07:00\t16:00\t30'} />
+        {needsMonth && (
+          <div className="mt-3 max-w-[14rem]">
+            <Field label="Monat der Liste" htmlFor="imp-month">
+              <input id="imp-month" type="month" className="input" value={month} onChange={(e) => setMonth(e.target.value)} placeholder="2026-11" pattern="20\d\d-(0[1-9]|1[0-2])" />
+            </Field>
+          </div>
+        )}
+        <button className="btn-primary mt-3" onClick={() => readList(text, month)} disabled={busy || !text.trim() || (needsMonth && !month)}>
+          Liste lesen
+        </button>
+        <h3 className="font-semibold text-sm mt-5 mb-1">Oder eine Datei wählen</h3>
         <p className="text-sm text-muted mb-3">Excel (.xlsx) oder CSV. Eine Zeile pro Tag oder pro Buchung. Datum wird in den Formaten 02.11.2026, 2026-11-02 und Excel-Datum erkannt; Zeiten als 08:30, Dauer als 7:30 oder 7,5.</p>
         <input type="file" aria-label="Datei mit Zeiten" accept=".xlsx,.csv" className="input pt-2" onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} disabled={busy} />
         {busy && !parsed && <Spinner className="mt-2" />}
-        {error && <p className="text-sm text-red-700 mt-2">{error}</p>}
+        {error && (
+          <p role="alert" className="text-sm text-red-700 mt-2">
+            {error}
+          </p>
+        )}
       </section>
 
       {parsed && mapping && sheet && (
-        <section className="card p-4 sm:p-5">
-          <h2 className="font-semibold mb-2">2. Spalten zuordnen</h2>
-          <p className="text-sm text-muted mb-3">
-            {parsed.filename} · {sheet.rows.length} Datenzeilen
-          </p>
+        <section ref={second} className="card p-4 sm:p-5 scroll-mt-20">
+          <h2 className="font-semibold mb-2">{parsed.list ? '2. Personen' : '2. Spalten zuordnen'}</h2>
+          {parsed.list ? (
+            <>
+              <p className="text-sm text-muted mb-3">
+                {rows(sheet.rows.length)} mit Zeiten, {fmtDate(parsed.list.from)} bis {fmtDate(parsed.list.to)}
+              </p>
+              {parsed.list.unread.length > 0 && (
+                <details className="text-sm text-amber-800 mb-3">
+                  <summary className="cursor-pointer">{rows(parsed.list.unread.length)} nicht gelesen</summary>
+                  <ul className="text-xs list-disc pl-4 mt-1 max-h-40 overflow-auto">
+                    {parsed.list.unread.slice(0, 50).map((u, i) => (
+                      <li key={i} className="[overflow-wrap:anywhere]">
+                        {u.text}: {u.why}
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              )}
+              <NewPeople
+                names={mapping.employee === null ? null : sheet.rows.map((r) => r[0])}
+                users={users}
+                weekly={weekly}
+                fromMonthStart={parsed.list.to >= `${today.slice(0, 7)}-01`}
+                onCreated={(ids) => mapping.employee === null && change({ ...mapping, defaultUserId: ids[0] })}
+              />
+            </>
+          ) : (
+            <p className="text-sm text-muted mb-3">
+              {parsed.filename} · {sheet.rows.length} Datenzeilen
+            </p>
+          )}
           <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
             {parsed.sheets.length > 1 && (
               <Field label="Tabellenblatt" htmlFor="imp-sheet">
@@ -110,17 +207,21 @@ function ImportWizardOpen() {
                 </select>
               </Field>
             )}
-            {colSelect('date', 'Datum *')}
-            {colSelect('start', 'Beginn')}
-            {colSelect('end', 'Ende')}
-            {colSelect('breakMinutes', 'Pause (min oder h:mm)')}
-            {colSelect('duration', 'Dauer (wenn kein Beginn/Ende)')}
-            {colSelect('employee', 'Mitarbeiter:in (Name, E-Mail oder Personalnr)')}
+            {!parsed.list && (
+              <>
+                {colSelect('date', 'Datum *')}
+                {colSelect('start', 'Beginn')}
+                {colSelect('end', 'Ende')}
+                {colSelect('breakMinutes', 'Pause (min oder h:mm)')}
+                {colSelect('duration', 'Dauer (wenn kein Beginn/Ende)')}
+                {colSelect('employee', 'Mitarbeiter:in (Name, E-Mail oder Personalnr)')}
+              </>
+            )}
             {mapping.employee == null && (
               <Field label="Alle Zeilen gehören zu" htmlFor="imp-user">
                 <select id="imp-user" className="input" value={mapping.defaultUserId ?? ''} onChange={(e) => change({ ...mapping, defaultUserId: e.target.value || null })}>
                   <option value="">– bitte wählen –</option>
-                  {parsed.users.map((u) => (
+                  {users.map((u) => (
                     <option key={u.id} value={u.id}>
                       {u.name}
                     </option>
@@ -128,8 +229,8 @@ function ImportWizardOpen() {
                 </select>
               </Field>
             )}
-            {colSelect('project', 'Projekt (Kürzel oder Name)')}
-            {colSelect('note', 'Notiz / Tätigkeit')}
+            {!parsed.list && colSelect('project', 'Projekt (Kürzel oder Name)')}
+            {!parsed.list && colSelect('note', 'Notiz / Tätigkeit')}
             <Field label="Arbeitsort für alle Zeilen" htmlFor="imp-loc">
               <PlaceSelect id="imp-loc" value={mapping.defaultLocation} onChange={(defaultLocation) => change({ ...mapping, defaultLocation })} />
             </Field>

@@ -15,6 +15,21 @@ function separator(lines: string[]): string {
   return strong.find((x) => most((l) => l.includes(x)) || late(x)) ?? (most(between) ? ',' : (strong.find((x) => first.includes(x)) ?? (/(?<!\d),|,(?!\d)/.test(first) ? ',' : ';')));
 }
 
+/** A quote opens a field when another one closes it right before the next field: not a ditto mark, not `"Wels`. Copied cells hold line breaks, but no tabs with them. */
+function isQuote(text: string, at: number, sep: string): boolean {
+  const ends = (i: number) => {
+    while (text[i] === ' ' || text[i] === '\r') i++;
+    return i >= text.length || text[i] === '\n' || text[i] === sep;
+  };
+  if (ends(at + 1)) return false;
+  let i = at + 1;
+  while ((i = text.indexOf('"', i)) >= 0) {
+    if (text[i + 1] !== '"') return ends(i + 1) && !(sep === '\t' && /\t[^]*\n|\n[^]*\t/.test(text.slice(at, i)));
+    i += 2;
+  }
+  return false;
+}
+
 /** CSV with ; , or tab between the fields; quoted fields may hold separators, line breaks and doubled quotes. */
 export function parseCsv(text: string): string[][] {
   const sep = separator(text.replace(/"[^"]*"/g, '').split(/\r?\n/, 10).filter((l) => l.trim()));
@@ -32,7 +47,7 @@ export function parseCsv(text: string): string[][] {
       if (ch !== '"') cell += ch;
       else if (text[i + 1] === '"') cell += text[++i];
       else quoted = false;
-    } else if (ch === '"' && !cell.trim()) {
+    } else if (ch === '"' && !cell.trim() && isQuote(text, i, sep)) {
       quoted = true;
       cell = '';
     } else if (ch === sep) endCell();

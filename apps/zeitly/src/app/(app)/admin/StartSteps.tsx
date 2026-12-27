@@ -5,6 +5,7 @@ import { Card } from '@/components/ui';
 import { orgRules, type OrgRow } from '@/lib/org';
 import { trialOf } from '@/lib/trial';
 import { HideSteps } from './HideSteps';
+import { KeptList } from './KeptList';
 import { StepForm, type StepField } from './StepForm';
 
 interface Step {
@@ -41,9 +42,11 @@ export async function StartSteps({ db, org }: { db: DbClient; org: OrgRow }) {
     { done: !!org.address, title: 'Firmendaten ergänzen', text: 'Name und Adresse stehen auf den Arbeitszeitnachweisen.', fields: [{ name: 'legalName', label: 'Firma laut Firmenbuch oder Gewerbeschein', value: org.legal_name || org.name }, { name: 'address', label: 'Adresse', value: '' }] },
     { done: !!org.payroll_email, title: 'Lohnverrechnung eintragen', text: 'Dorthin geht der Export am Monatsende.', fields: [{ name: 'payrollEmail', label: 'E-Mail der Lohnverrechnung oder Steuerberatung', value: '', type: 'email' }] },
   ];
-  if (steps.every((s) => s.done)) return null;
+  if (steps.every((s) => s.done)) return <KeptList />;
   const next = steps.find((s) => !s.done && s.href);
   return (
+    <>
+    <KeptList />
     <Card title="Erste Schritte" action={<HideSteps />} className="mb-4">
       <ol className="divide-y divide-line" data-testid="start-steps">
         {steps.map((s, i) => (
@@ -71,6 +74,7 @@ export async function StartSteps({ db, org }: { db: DbClient; org: OrgRow }) {
         ))}
       </ol>
     </Card>
+    </>
   );
 }
 

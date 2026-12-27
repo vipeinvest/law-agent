@@ -2,8 +2,10 @@
 
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
-import type { CheckedDay, CheckedPerson, CheckFinding, ReadSheet } from '@/domain/timesheet-check';
+import type { ReadSheet } from '@/domain/read-timesheet';
+import type { CheckedDay, CheckedPerson, CheckFinding } from '@/domain/timesheet-check';
 import { fmtDate, fmtH } from '@/lib/format';
+import { remember } from '@/lib/tab-memory';
 import frame from '@/components/landing/landing.module.css';
 import styles from './check.module.css';
 
@@ -31,6 +33,7 @@ const RULES: Array<{ codes: string[]; title: string; law: string }> = [
   { codes: ['WEEKEND_REST_SHORT'], title: 'Keine 36 Stunden Ruhe am Stück', law: 'ARG §§ 3, 4' },
   { codes: ['ENTRY_OVERLAP'], title: 'Zeilen, die sich überschneiden', law: 'AZG § 26' },
   { codes: ['SUNDAY_WORK'], title: 'Arbeit am Sonntag', law: 'ARG §§ 3, 10' },
+  { codes: ['SATURDAY_LATE'], title: 'Arbeit am Samstag nach 13 Uhr', law: 'ARG § 3' },
   { codes: ['HOLIDAY_WORK'], title: 'Arbeit am Feiertag', law: 'ARG §§ 7, 9' },
 ];
 
@@ -51,30 +54,41 @@ export function Checker({ trialDays }: { trialDays: number }) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
+  /** The list now in the field: a check of an earlier one that ends later says nothing about it. */
+  const latest = useRef('');
 
   async function check(list: string, onWeekends = weekend, inMonth = month) {
     setError(null);
     if (!list.trim()) return setError('Füge zuerst eine Liste ein, oder sieh dir das Beispiel an.');
     if (list.split('\n').length > LINES) return setError(`Höchstens ${LINES.toLocaleString('de-AT')} Zeilen auf einmal. Teile die Liste bitte auf.`);
+    latest.current = list;
     setBusy(true);
+    const code = await Promise.all([import('@/domain/read-timesheet'), import('@/domain/timesheet-check')]).catch(() => null);
+    // a long list takes a moment: first the page shows that something happens
+    await new Promise((done) => setTimeout(done, 20));
+    setBusy(false);
+    if (latest.current !== list) return;
+    if (!code) return setError('Das hat nicht geklappt. Prüfe die Internetverbindung und versuche es noch einmal.');
     try {
-      const { readTimesheet, checkTimesheet } = await import('@/domain/timesheet-check');
-      const read = readTimesheet(list, new Date().toLocaleDateString('sv-SE'), inMonth || null);
-      setResult({ read, people: checkTimesheet(read.shifts, onWeekends) });
+      const read = code[0].readTimesheet(list, new Date().toLocaleDateString('sv-SE'), inMonth || null);
+      setResult({ read, people: read.mixed ? [] : code[1].checkTimesheet(read, onWeekends) });
     } catch {
-      setError('Das hat nicht geklappt. Prüfe die Internetverbindung und versuche es noch einmal.');
-    } finally {
-      setBusy(false);
+      setResult(null);
+      setError('Diese Liste lässt sich nicht lesen. Kopiere nur die Zeilen mit Datum, Beginn, Ende und Pause.');
     }
   }
 
   /** Another list: neither the result nor the month of the one before is about it. */
   function change(list: string) {
+    latest.current = list;
     setText(list);
     setMonth('');
     setResult(null);
     setError(null);
   }
+
+  /** A list of the visitor, not the example, with something to take along. */
+  const mine = text !== EXAMPLE && !!result?.people.length;
 
   useEffect(() => {
     if (result) heading.current?.focus();
@@ -97,12 +111,12 @@ export function Checker({ trialDays }: { trialDays: number }) {
             <p id="list-hint">In Excel die Zeilen samt Überschriften markieren, kopieren und hier einfügen. Nötig sind Datum, Beginn und Ende, am besten auch die Pause. Mehrere Personen gehen mit einer Spalte „Name“.</p>
             <textarea id="list" value={text} onChange={(e) => change(e.target.value)} rows={9} spellCheck={false} aria-describedby="list-hint" placeholder={'02.11.2026   07:00   16:00   30\n03.11.2026   07:00   15:30   30'} />
             <label className={styles.tick}>
-              <input type="checkbox" checked={weekend} onChange={(e) => setWeekend(e.target.checked)} />
+              <input type="checkbox" checked={weekend} onChange={(e) => (setWeekend(e.target.checked), result && void check(text, e.target.checked))} />
               Bei uns wird regelmäßig am Wochenende gearbeitet
             </label>
             <div className={styles.buttons}>
               <button type="submit" className={frame.cta} disabled={busy}>
-                Liste prüfen
+                {busy ? 'Wird geprüft …' : 'Liste prüfen'}
               </button>
               <button
                 type="button"
@@ -130,7 +144,7 @@ export function Checker({ trialDays }: { trialDays: number }) {
         <section className={styles.result} aria-labelledby="result">
           <div className={frame.inner}>
             <Outcome result={result} headingRef={heading} />
-            {result.read.needsMonth && (
+            {(result.read.needsMonth || month) && (
               <form
                 className={styles.month}
                 onSubmit={(e) => {
@@ -146,10 +160,10 @@ export function Checker({ trialDays }: { trialDays: number }) {
               </form>
             )}
             {result.people.map((p, i) => (
-              <Person key={p.name} person={p} open={result.people.length === 1 || i === result.people.findIndex((x) => x.days.some((d) => breaches(d.findings)))} />
+              <Person key={`${p.name} ${i}`} person={p} open={result.people.length === 1 || i === result.people.findIndex((x) => x.days.some((d) => breaches(d.findings)))} />
             ))}
             {result.read.unread.length > 0 && (
-              <details className={styles.unread}>
+              <details className={styles.unread} open={result.read.unread.length <= 5 || !result.people.length}>
                 <summary>{result.read.unread.length === 1 ? '1 Zeile wurde' : `${result.read.unread.length} Zeilen wurden`} nicht gelesen</summary>
                 <ul>
                   {result.read.unread.slice(0, 50).map((u, i) => (
@@ -169,9 +183,10 @@ export function Checker({ trialDays }: { trialDays: number }) {
         <div className={frame.inner}>
           <h2>Mit Fairhours fällt das am selben Tag auf</h2>
           <p>Dein Team stempelt am Handy. Fehlt eine Pause oder wird die Ruhezeit zu kurz, sieht es die Person gleich und du auch.</p>
-          <Link href="/registrieren" className={frame.cta}>
+          <Link href="/registrieren" className={frame.cta} onClick={() => mine && remember('list', { text, month })}>
             {trialDays} Tage kostenlos testen
           </Link>
+          {mine && <p className={styles.taken}>Deine Liste kannst du nach der Registrierung gleich übernehmen. Bis dahin bleibt sie in diesem Tab deines Browsers.</p>}
           <p className={styles.small}>Geprüft werden die allgemeinen Grenzen für Erwachsene aus Arbeitszeitgesetz und Arbeitsruhegesetz. Kollektivverträge, Betriebsvereinbarungen und einzelne Branchen haben teils eigene Regeln. Das Ergebnis ersetzt keine Rechtsberatung.</p>
         </div>
       </section>
@@ -184,17 +199,37 @@ function Outcome({ result, headingRef }: { result: Result; headingRef: React.Ref
   const all = people.flatMap((p) => p.days);
   const wrong = all.filter((d) => breaches(d.findings)).length;
   const noBreaks = read.shifts.length > 0 && read.shifts.every((s) => s.breakMinutes === null) && all.every((d) => d.shifts.length === 1);
-  const title = !all.length ? (read.needsMonth ? 'Welcher Monat ist das?' : 'Hier steht keine Arbeitszeit, die sich lesen lässt') : wrong ? `An ${wrong} von ${all.length} ${all.length === 1 ? 'Arbeitstag' : 'Arbeitstagen'} passt etwas nicht` : `${all.length === 1 ? 'Der Arbeitstag passt' : `Alle ${all.length} Arbeitstage passen`}`;
+  const noted = all.some((d) => d.findings.length);
+  const title = read.mixed
+    ? 'Sind das mehrere Personen?'
+    : !all.length
+      ? read.needsMonth
+        ? 'Welcher Monat ist das?'
+        : 'Hier steht keine Arbeitszeit, die sich lesen lässt'
+      : wrong
+        ? `An ${wrong} von ${all.length} ${all.length === 1 ? 'Arbeitstag' : 'Arbeitstagen'} passt etwas nicht`
+        : noted
+          ? 'Kein Verstoß gefunden, aber etwas zum Nachsehen'
+          : 'Kein Verstoß gefunden';
+  const dates = read.shifts.map((s) => s.date).sort();
+  const lost = read.unread.length;
   return (
     <>
       <h2 id="result" ref={headingRef} tabIndex={-1}>
         {title}
       </h2>
-      {!all.length ? (
+      {read.mixed ? (
+        <p className={styles.lead}>Am selben Tag stehen Zeiten, die sich überschneiden, und kein Name dazu. Füge eine Spalte „Name“ ein, oder prüfe jede Person für sich.</p>
+      ) : !all.length ? (
         <p className={styles.lead}>{read.needsMonth ? 'In der Liste steht nur der Tag, aber weder Monat noch Jahr.' : 'Jede Zeile braucht ein Datum, einen Beginn und ein Ende, zum Beispiel „02.11.2026 07:00 16:00 30“.'}</p>
       ) : (
         <>
-          {!wrong && <p className={styles.lead}>Pausen, Ruhezeiten, Tage, Wochen und Wochenenden liegen innerhalb der allgemeinen Grenzen.</p>}
+          <p className={styles.lead} data-testid="read">
+            Gelesen: {days(all.length)}, {fmtDate(dates[0])} bis {fmtDate(dates[dates.length - 1])}
+            {people.length > 1 && `, ${people.length} Personen`}
+            {lost > 0 && <strong>{`, ${lost === 1 ? '1 Zeile' : `${lost} Zeilen`} nicht gelesen`}</strong>}
+          </p>
+          {!wrong && <p className={styles.lead}>Geprüft sind Pausen, Ruhezeiten, Tage, Wochen und Wochenenden nach den allgemeinen Regeln.</p>}
           {noBreaks && <p className={styles.lead}>In deiner Liste stehen keine Pausen. In der Regel gehören sie in die Aufzeichnung (AZG § 26).</p>}
           <ul className={styles.rules}>
             {RULES.map((r) => {

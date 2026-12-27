@@ -1,23 +1,28 @@
 import { getDb } from '@/db/client';
-import { requireSession } from '@/lib/auth';
-import { fmtDateTime } from '@/lib/format';
+import { requireSession, sessionContext } from '@/lib/auth';
+import { fmtDateTime, fmtH } from '@/lib/format';
 import { listImports } from '@/lib/import';
+import { listUsers } from '@/lib/repo';
 import { Card, PageHeader } from '@/components/ui';
 import { ImportWizard } from './ImportWizard';
 import { UndoImport } from './UndoImport';
 import { PlacesProvider } from '@/components/places';
 import { orgPlaces } from '@/lib/places';
+import { toISODate } from '@/domain/time';
 
 export const dynamic = 'force-dynamic';
 
 export default async function ImportPage() {
   const s = await requireSession('admin');
-  const imports = await listImports(await getDb(), s.org.id);
+  const db = await getDb();
+  const imports = await listImports(db, s.org.id);
+  const people = (await listUsers(db, s.org.id)).map((u) => ({ id: u.id, name: u.name, email: u.email, personnelNo: u.personnel_no }));
+  const today = toISODate(new Date(), s.org.time_zone);
   return (
     <div>
-      <PageHeader title="Excel-Import" subtitle="Bestehende Zeitaufzeichnungen (Excel/CSV) übernehmen – Spalten frei zuordnen, Vorschau, dann importieren" />
+      <PageHeader title="Excel-Import" subtitle="Bestehende Zeitaufzeichnungen übernehmen, eingefügt oder als Datei" />
       <PlacesProvider places={orgPlaces(s.org)}>
-        <ImportWizard />
+        <ImportWizard users={people} today={today} weekly={fmtH(sessionContext(s).rules.normalWeeklyMinutes)} />
       </PlacesProvider>
       {imports.length > 0 && (
         <Card title="Letzte Importe" className="mt-4">

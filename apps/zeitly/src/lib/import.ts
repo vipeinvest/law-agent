@@ -10,6 +10,7 @@ import { parseDate, parseEndTime, parseMinutes, parseTime } from './import-file'
 import { inTx, lockedError, lockedMonths, lockUsers } from './locks';
 import { listEntries, listUsers, type EntryRow, type PeriodRow } from './repo';
 import { addDays, minutesBetween } from '@/domain/time';
+import { listKey as norm, personKeys } from '@/domain/person-keys';
 import { placeSchema } from '@/domain/places';
 import { placeFor } from './places';
 
@@ -68,7 +69,6 @@ export interface ImportResult {
   jobId: string | null;
 }
 
-const norm = (s: string) => s.normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase();
 /** Cells that people use for "nothing". */
 const filled = (s: string | undefined) => (s && !/^[-–—\s]*$/.test(s) ? s.trim() : '');
 
@@ -78,8 +78,7 @@ async function prepare(db: DbClient, s: Session, req: ImportRequest): Promise<{ 
   const users = await listUsers(db, s.org.id);
   const { rows: projects } = await db.query<{ id: string; code: string; name: string }>(`select id, code, name from zt_projects where org_id = $1`, [s.org.id]);
   const byKey = new Map<string, Set<string>>();
-  const add = (key: string | null, id: string) => key && byKey.set(norm(key), (byKey.get(norm(key)) ?? new Set()).add(id));
-  for (const u of users) for (const k of [u.email, u.personnel_no, u.name, u.name.split(' ').reverse().join(' '), u.name.replace(/^(.*) (\S+)$/, '$2, $1')]) add(k, u.id);
+  for (const u of users) for (const k of personKeys({ name: u.name, email: u.email, personnelNo: u.personnel_no })) byKey.set(k, (byKey.get(k) ?? new Set()).add(u.id));
   const names = new Map(users.map((u) => [u.id, u.name]));
   const projectIds = new Map(projects.flatMap((p) => [[norm(p.name), p.id] as const, [norm(p.code), p.id] as const]));
 

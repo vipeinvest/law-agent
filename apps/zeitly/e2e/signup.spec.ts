@@ -222,11 +222,72 @@ test('a visitor checks a timesheet, and nothing of it leaves the browser', async
   await expect(page.getByRole('row').filter({ hasText: 'Di, 3.11.' })).toContainText('13:00 Stunden gearbeitet, erlaubt sind höchstens 12');
   await expect(page.locator('summary').filter({ hasText: 'Paul Klein' })).toContainText('1 Tag, 4:00');
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
-  expect(sent.filter((r) => !/^GET \S+\/_next\/static\/\S+ $/.test(r))).toEqual([]);
+  expect(sent.filter((r) => !/^GET \S+\/(_next\/static\/\S+|registrieren\?_rsc=\w+) $/.test(r))).toEqual([]);
   // another list starts anew
   await list.fill('02.11.2026 7:00-16:00 30 min');
   await expect(page.locator('#result')).toHaveCount(0);
   await page.getByRole('button', { name: 'Liste prüfen' }).click();
-  await expect(page.getByRole('heading', { name: 'Der Arbeitstag passt' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Kein Verstoß gefunden', exact: true })).toBeVisible();
+  // what was read stands above, with the year, and what was not
+  await list.fill('07.11.2026 8:00-14:00\n08.11.2026 8:00-14:00 30 min\n09.11.2026 7::00-15:00');
+  await page.getByRole('button', { name: 'Liste prüfen' }).click();
+  await expect(page.getByTestId('read')).toHaveText('Gelesen: 2 Tage, 7.11.2026 bis 8.11.2026, 1 Zeile nicht gelesen');
+  await expect(page.getByText('An 1 von 2 Arbeitstagen passt etwas nicht')).toBeVisible();
+  // the result follows the way the company works
+  await page.getByLabel(/regelmäßig am Wochenende/).check();
+  await expect(page.getByText('Kein Verstoß gefunden, aber etwas zum Nachsehen')).toBeVisible();
+  await list.fill('02.11.2026 7:00-15:00\n02.11.2026 8:00-16:00');
+  await page.getByRole('button', { name: 'Liste prüfen' }).click();
+  await expect(page.getByRole('heading', { name: 'Sind das mehrere Personen?' })).toBeVisible();
+  await ctx.close();
+});
+
+test('the checked list comes along: people and times in the new company', async ({ browser, baseURL }) => {
+  const stamp = Date.now();
+  const ctx = await browser.newContext({ baseURL, viewport: { width: 390, height: 844 }, locale: 'de-AT' });
+  const page = await ctx.newPage();
+  await page.goto('/stundencheck');
+  await page.waitForLoadState('networkidle');
+  await page.getByLabel('Stundenliste', { exact: true }).fill('Name\tDatum\tVon\tBis\tPause\nAnna Huber\t02.11.2026\t7:00\t16:00\t30\nAnna Huber\t03.11.2026\t7:00\t15:30\t30\nPaul Klein\t02.11.2026\t22:00\t6:00\t45');
+  await page.getByRole('button', { name: 'Liste prüfen' }).click();
+  await expect(page.getByText(/Deine Liste kannst du nach der Registrierung/)).toBeVisible();
+  await page.getByRole('link', { name: '30 Tage kostenlos testen' }).click();
+  await page.getByLabel('Firma', { exact: true }).fill(`Bäckerei ${stamp}`);
+  await page.getByLabel('Dein Name').fill('Vera Mehl');
+  await page.getByLabel('Deine E-Mail-Adresse').fill(`vera.${stamp}@example.at`);
+  await page.getByLabel(/Ich registriere mich für ein Unternehmen/).check();
+  await page.getByRole('button', { name: 'Weiter' }).click();
+  await page.getByLabel('6-stelliger Code').fill((await page.getByTestId('demo-code').textContent())!.match(/\d{6}/)![0]);
+  await page.getByRole('button', { name: 'Firma anlegen' }).click();
+  await page.waitForURL('**/admin');
+  await page.getByTestId('kept-list').getByRole('link', { name: 'Übernehmen' }).click();
+
+  const news = page.getByTestId('new-people');
+  await expect(news).toContainText('Noch nicht angelegt: Anna Huber, Paul Klein');
+  await expect(page.getByText('3 Zeilen mit Zeiten, 2.11.2026 bis 3.11.2026')).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await news.getByRole('button', { name: '2 Personen anlegen' }).click();
+  await expect(news).toHaveCount(0);
+  await page.getByRole('button', { name: '3. Prüfen (Vorschau)' }).click();
+  await expect(page.getByTestId('import-result')).toContainText('3 Zeilen importierbar');
+  await page.getByRole('button', { name: '4. Importieren' }).click();
+  await expect(page.getByTestId('import-result')).toContainText('3 Buchungen importiert');
+  await page.goto('/admin');
+  await expect(page.getByTestId('start-steps')).toBeVisible();
+  await expect(page.getByTestId('kept-list')).toHaveCount(0);
+
+  // a list of one person, without a name and month
+  await page.goto('/admin/import');
+  await page.waitForLoadState('networkidle');
+  await page.getByLabel('Liste mit Zeiten').fill('Tag\tVon\tBis\n4\t8:00\t12:00\n5\t8:00\t12:00');
+  await page.getByRole('button', { name: 'Liste lesen' }).click();
+  await expect(page.getByText('In der Liste steht nur der Tag.')).toBeVisible();
+  await page.getByLabel('Monat der Liste').fill('2026-11');
+  await page.getByRole('button', { name: 'Liste lesen' }).click();
+  await page.getByLabel('Neue Person anlegen').fill('Rosa Krapfen');
+  await page.getByRole('button', { name: 'Person anlegen', exact: true }).click();
+  await expect(page.getByLabel('Alle Zeilen gehören zu').locator('option:checked')).toHaveText('Rosa Krapfen');
+  await page.getByRole('button', { name: '3. Prüfen (Vorschau)' }).click();
+  await expect(page.getByTestId('import-result')).toContainText('2 Zeilen importierbar');
   await ctx.close();
 });
