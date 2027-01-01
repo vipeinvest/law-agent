@@ -1,4 +1,5 @@
 import 'server-only';
+import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { DbClient } from '@/db/client';
 import { parseEuro } from '@/domain/costs';
@@ -27,7 +28,7 @@ import { insertVacationBooking } from './vacation';
 
 export const MAX_STAFF = 200;
 
-export const STAFF_FIELDS = ['name', 'firstName', 'lastName', 'email', 'personnelNo', 'weeklyHours', 'workDays', 'startDate', 'probation', 'fixedTerm', 'vacationDays', 'vacationLeft', 'balance', 'department', 'birthDate', 'phone', 'lang', 'hourlyCost'] as const;
+export const STAFF_FIELDS = ['name', 'firstName', 'lastName', 'email', 'personnelNo', 'weeklyHours', 'workDays', 'startDate', 'probation', 'fixedTerm', 'vacationDays', 'vacationLeft', 'balance', 'department', 'manager', 'birthDate', 'phone', 'lang', 'hourlyCost'] as const;
 export type StaffField = (typeof STAFF_FIELDS)[number];
 export type StaffColumns = Partial<Record<StaffField, number | null>>;
 
@@ -84,6 +85,12 @@ export interface StaffRow {
   phoneUnread?: string;
   /** EUR per hour with what the employer pays on top; null = not known. */
   hourlyCost: number | null;
+  /** Who leads them, by name; somebody we have or of this list. */
+  lead?: string;
+  /** How many new people of the list this one leads. */
+  leads?: number;
+  /** What is still to be done about it. */
+  leadNote?: string;
   /** What the person reads the app and its mails in; null = as chosen at the login. */
   lang: Lang | null;
   /** What stands there and is none of the languages of the app, or several. */
@@ -104,6 +111,8 @@ const isPhone = (h: string) => ((words) => words.some((w) => PHONE.test(w)) && w
 /** Which heading means what; the first entry of a field that fits a column wins. */
 const NEEDLES: Array<[StaffField, (h: string) => boolean]> = (
   [
+    // before all others: "E-Mail Vorgesetzte" is not the person's own
+    ['manager', /vorgesetzt|führungskraft|vorarbeiter|(team|objekt|abteilungs|bereichs|filial|betriebs|gruppen|schicht)-?leit(er|ung)/],
     ['email', /e-?mail/],
     ['phone', isPhone],
     // a mother tongue says something about the origin and is only taken when somebody chooses the column
@@ -135,7 +144,7 @@ const NEEDLES: Array<[StaffField, (h: string) => boolean]> = (
 const HOURS = /\d ?(h|std|stunden?)\b/i;
 const filledCells = (row: string[]) => row.map((c) => c.trim()).filter(Boolean);
 /** Words of headings. A job ("Mitarbeiter Service", "Personalchef") or a name has others as well. */
-const WORDS = /(name|namens?|nummer|sprache|telefon|handy|mobil|stunden|tage|urlaub|adresse|datum|ausmaß|anspruch|saldo|konto|arbeitszeit)$|^(mitarbeiter|dienstnehmer|arbeitnehmer|beschäftigte|person)(in|innen|nen|n|r|en|s)?$|^(personal|pers|nr|no|pnr|e|e?mail|std|wo?std|wochenstd|h|wo|woche|eintritt|eintritts|beginn|dienstbeginn|start|seit|jahr|übertrag|stand|rest|offen|soll|und|u|pro|je|p|lt|laut|vertrag|in|am|ab|inkl|ohne|der|des|vor|nach|first|last|nur|dienstlich|privat|vollständige[rn]?|wöchentliche?|vereinbarte?|ma|kv|tatsächliche?|normal|aktuelle?)$|^(personal|pers|mitarbeiter|dienstnehmer)nr$/;
+const WORDS = /(name|namens?|nummer|sprache|telefon|handy|mobil|stunden|tage|urlaub|adresse|datum|ausmaß|anspruch|saldo|konto|arbeitszeit)$|^(mitarbeiter|dienstnehmer|arbeitnehmer|beschäftigte|person)(in|innen|nen|n|r|en|s)?$|^(personal|pers|nr|no|pnr|e|e?mail|std|wo?std|wochenstd|h|wo|woche|eintritt|eintritts|beginn|dienstbeginn|start|seit|jahr|übertrag|stand|rest|offen|soll|und|u|pro|je|p|lt|laut|vertrag|in|am|ab|inkl|ohne|der|des|vor|nach|first|last|nur|dienstlich|privat|vollständige[rn]?|wöchentliche?|vereinbarte?|ma|kv|tatsächliche?|normal|aktuelle?)$|^(personal|pers|mitarbeiter|dienstnehmer)nr$|^(vorgesetzte[rn]?|führungskraft|(team|objekt|abteilungs|bereichs|filial|betriebs|gruppen|schicht)leit(er|ung))$/;
 const SIDE = /^(abteilung|bereich|filiale|standort|team|gruppe|tätigkeit|funktion|position|beruf|anrede|titel|tel|handy|geb|lfd|status|firma|mobil)/;
 const wordsOf = (h: string) => h.toLowerCase().split(/[^\p{L}]+/u).filter(Boolean);
 const isHeading = (h: string) => DATE_HEADING.test(h.trim()) || (!HOURS.test(h) && !/^(seit|ab|am) \d|^[^\d]*\b20\d\d$/i.test(h) && NEEDLES.some(([, fits]) => fits(h.toLowerCase())) && wordsOf(h).every((w) => WORDS.test(w)));
@@ -249,10 +258,12 @@ export function guessColumns(t: { headers: string[]; rows: string[][]; skip?: nu
     delete out[field];
   };
   for (const [field, fits] of NEEDLES) take(field, heads.findIndex((h, i) => !taken.has(i) && fits(h)));
-  take('email', heads.findIndex((_, i) => rows.some((r) => EMAIL.test((r[i] ?? '').trim()))));
+  const mostly = (i: number, fits: (cell: string) => boolean) => ((cells) => cells.length > 0 && cells.filter(fits).length * 2 >= cells.length)(rows.map((r) => filled(r[i])).filter(Boolean));
+  // "Führungskraft: ja" says what somebody is, not who leads them
+  if (out.manager != null && mostly(out.manager, (c) => /^(ja|nein|j|n|x)$/i.test(c))) drop('manager');
+  take('email', heads.findIndex((_, i) => i !== out.manager && rows.some((r) => EMAIL.test((r[i] ?? '').trim()))));
   if (out.name == null && out.lastName == null) take('name', heads.findIndex((_, i) => !taken.has(i) && rows.every((r) => /\p{L}{2}/u.test(r[i] ?? ''))));
   if (out.firstName != null && out.lastName != null) out.name = null;
-  const mostly = (i: number, fits: (cell: string) => boolean) => ((cells) => cells.length > 0 && cells.filter(fits).length * 2 >= cells.length)(rows.map((r) => filled(r[i])).filter(Boolean));
   if (out.workDays != null && !mostly(out.workDays, (c) => parseWorkDays(c) !== null)) drop('workDays');
   // a social security number next to it, or only the day and month: nothing to go by
   if (out.birthDate != null && !mostly(out.birthDate, (c) => birthDate(c) !== null)) drop('birthDate');
@@ -353,7 +364,7 @@ function spoken(text: string): Pick<StaffRow, 'lang' | 'langUnknown'> {
 
 /** "Paul Klein, BA" is no surname followed by a first name. */
 const TITLES = /,(?: ?(?:dr|mag|ing|di|fh|dipl|ba|bsc|bed|msc|ma|mba|med|bakk|phd|ll\.?[bm]|jun|sen|jr|sr)\b[.()]*)+$/i;
-type Known = Pick<UserRow, 'id' | 'name' | 'email' | 'personnel_no' | 'active' | 'invited_at' | 'last_login_at'>;
+type Known = Pick<UserRow, 'id' | 'name' | 'email' | 'role' | 'personnel_no' | 'active' | 'invited_at' | 'last_login_at'>;
 
 const APPRENTICE = /\blehrling(?!s\p{L})|\blehrjahr|\bauszubildende|\bazubi/iu;
 
@@ -473,6 +484,54 @@ function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: strin
   });
 }
 
+/** Somebody in the list or whom we have already; `row` is set for those who are still to be created. */
+interface Lead {
+  name: string;
+  email: string | null;
+  no: string | null;
+  role: UserRow['role'];
+  id?: string;
+  row?: number;
+}
+const plainWords = (x: string) => x.toLowerCase().replace(/^(fr|hr|frau|herrn?)\b\.? */, '').split(/[\s,]+/).filter(Boolean);
+/** Who is meant in the column for the superior: an address, a number, a name in any order, or only the last name when there is just one. */
+function findLead(text: string, all: Lead[]): Lead[] {
+  const wanted = text.toLowerCase().replace(/^mailto:/, '');
+  const [words, sorted] = [plainWords(text), plainWords(text).sort().join(' ')];
+  for (const fits of [(x: Lead) => x.email?.toLowerCase() === wanted, (x: Lead) => x.no?.toLowerCase() === wanted, (x: Lead) => plainWords(x.name).sort().join(' ') === sorted, (x: Lead) => words.length === 1 && plainWords(x.name).at(-1) === words[0]]) {
+    const found = all.filter(fits);
+    if (found.length) return found;
+  }
+  return [];
+}
+/** Puts next to each new person who leads them. Nobody stays out because of it: what does not fit is said, and can be set later. */
+function withLeads(rows: StaffRow[], req: z.infer<typeof staffSchema>, known: Known[]): Map<number, Lead> {
+  const out = new Map<number, Lead>();
+  const col = req.columns.manager;
+  if (col == null) return out;
+  const fresh = rows.filter((r) => r.state === 'new');
+  const all: Lead[] = [...known.filter((u) => u.active && u.role !== 'payroll').map((u) => ({ name: u.name, email: u.email, no: u.personnel_no, role: u.role, id: u.id })), ...fresh.map((r) => ({ name: r.name, email: r.email || null, no: r.personnelNo, role: 'employee' as const, row: r.row }))];
+  for (const r of fresh) {
+    const text = filled(req.table.rows[r.row - 1][col]);
+    if (!text) continue;
+    const found = findLead(text, all);
+    if (found.length !== 1) r.leadNote = `Vorgesetzte:r „${text}“ ${found.length ? 'passt zu mehreren' : 'nicht gefunden'}, bitte später eintragen`;
+    else if (found[0].row === r.row) r.leadNote = 'als Vorgesetzte:r steht sie selbst, bleibt offen';
+    else {
+      r.lead = found[0].name;
+      out.set(r.row, found[0]);
+      if (found[0].role === 'employee' && found[0].id) r.leadNote = `${found[0].name} braucht noch die Rolle Führungskraft`;
+    }
+  }
+  for (const r of fresh) {
+    const leads = [...out.values()].filter((x) => x.row === r.row).length;
+    if (!leads) continue;
+    r.leads = leads;
+    if (!r.email) r.leadNote = 'kann ohne E-Mail nichts freigeben, das macht vorerst ein Admin';
+  }
+  return out;
+}
+
 /** Days of the company; somebody without any would have no vacation either. */
 export const usualDays = (rules: { defaultWorkDays: number[] }) => (rules.defaultWorkDays.length ? rules.defaultWorkDays : [1, 2, 3, 4, 5]);
 
@@ -496,18 +555,22 @@ export async function importStaff(db: DbClient, s: Session, actor: AuditActor, r
   const usual = { defaultDayHours: req.dayHours === undefined ? rules.defaultDayHours : req.dayHours };
   const defaults: Employment = { ...DEFAULT_EMPLOYMENT, weeklyMinutes: rules.normalWeeklyMinutes, workDays: req.workDays ?? usualDays(rules), ...((req.byRoster ?? rules.defaultByRoster) ? { targetMode: 'plan' as const } : {}) };
   const today = toISODate(new Date(), s.org.time_zone);
-  const people = async (c: DbClient) => (await c.query<Known>(`select id, name, email, personnel_no, active, invited_at, last_login_at from zt_users where org_id = $1`, [s.org.id])).rows;
+  const people = async (c: DbClient) => (await c.query<Known>(`select id, name, email, role, personnel_no, active, invited_at, last_login_at from zt_users where org_id = $1`, [s.org.id])).rows;
   const untold = (known: Known[], rows: StaffRow[]) => known.filter((u) => u.active && u.email && !u.invited_at && !u.last_login_at && rows.some((r) => r.state !== 'error' && r.state !== 'skipped' && r.email === u.email!.toLowerCase()));
   if (req.dryRun) {
     const known = await people(db);
     const rows = readRows(req, known, today, defaults, usual);
+    withLeads(rows, req, known);
     await assertRoom(db, s.org, rows.filter((r) => r.state === 'new').length);
     return { dryRun: true, rows, created: 0, ids: [], invitable: rows.filter((r) => r.state === 'new' && r.email).length + untold(known, rows).length, invited: 0, notSent: [] };
   }
   const { rows, ids } = await inTx(db, async (c) => {
     // two saves of the same list at the same time: the second one finds everybody there
     await c.query(`select id from zt_orgs where id = $1 for update`, [s.org.id]);
-    const list = readRows(req, await people(c), today, defaults, usual);
+    const known = await people(c);
+    const list = readRows(req, known, today, defaults, usual);
+    const leads = withLeads(list, req, known);
+    const ids = new Map(list.map((r) => [r.row, randomUUID()]));
     await assertRoom(c, s.org, list.filter((r) => r.state === 'new').length);
     const made: string[] = [];
     const departments = new Map((await c.query<{ id: string; name: string }>(`select id, name from zt_departments where org_id = $1`, [s.org.id])).rows.map((d) => [d.name.toLowerCase(), d.id]));
@@ -520,13 +583,17 @@ export async function importStaff(db: DbClient, s: Session, actor: AuditActor, r
     for (const r of list.filter((x) => x.state === 'new')) {
       // the hire date may lie years back, and without one it stays open instead of looking like a new hire; the account starts now with the balance of the list
       const employment: Employment = { ...defaults, weeklyMinutes: r.weeklyMinutes, workDays: r.workDays, dailyPattern: r.dayHours, targetMode: r.byRoster ? 'plan' : undefined, vacationDaysPerYear: r.vacationDays, openingBalanceMinutes: r.openingBalanceMinutes, startDate: r.startDate ?? undefined, trackingStart: req.fromMonthStart ? `${today.slice(0, 7)}-01` : today, ...(r.birthDate && { birthDate: r.birthDate }), ...(r.hourlyCost !== null && { hourlyCost: r.hourlyCost }) };
-      const { rows: user } = await c.query<UserRow>(`insert into zt_users (org_id, email, name, role, personnel_no, employment, department_id, phone, lang) values ($1,$2,$3,'employee',$4,$5,$6,$7,$8) returning *`, [s.org.id, r.email || null, r.name, r.personnelNo, JSON.stringify(employment), r.department && departments.get(r.department.toLowerCase()), r.phone, r.lang]);
+      const { rows: user } = await c.query<UserRow>(`insert into zt_users (id, org_id, email, name, role, personnel_no, employment, department_id, phone, lang) values ($9,$1,$2,$3,$10,$4,$5,$6,$7,$8) returning *`, [s.org.id, r.email || null, r.name, r.personnelNo, JSON.stringify(employment), r.department && departments.get(r.department.toLowerCase()), r.phone, r.lang, ids.get(r.row), r.leads && r.email ? 'manager' : 'employee']);
+      const lead = leads.get(r.row);
+      if (lead) user[0].manager_id = lead.id ?? ids.get(lead.row!)!;
       await audit(c, actor, s.org.id, 'user.create', 'user', user[0].id, null, { ...forLog(user[0]), source: 'list' });
       if (r.vacationLeft !== null) await insertVacationBooking(c, actor, s.org.id, { userId: user[0].id, kind: 'start', date: `${(r.startDate && r.startDate > today ? r.startDate : today).slice(0, 7)}-01`, days: r.vacationLeft, note: 'aus der Mitarbeiterliste' });
       const dates = [r.probation && { kind: 'probation' as const, due: r.probation }, r.fixedTerm && { kind: 'fixed_term' as const, due: r.fixedTerm }].filter((d) => !!d);
       await addDates(c, s.org, actor, user[0], dates);
       made.push(user[0].id);
     }
+    // now that everybody is there, also those further down
+    for (const [row, lead] of leads) await c.query(`update zt_users set manager_id = $2 where id = $1`, [ids.get(row), lead.id ?? ids.get(lead.row!)]);
     return { rows: list, ids: made };
   });
   const waiting = untold(await people(db), rows);

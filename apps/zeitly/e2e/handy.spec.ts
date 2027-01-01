@@ -7,6 +7,7 @@ import path from 'node:path';
 import { expect, test, type APIRequestContext, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { signIn } from './sign-in';
 import { statutoryHolidaysAT } from '../src/domain/holidays';
+import { weekStart } from '../src/domain/time';
 import { payslipPdf } from '../tests/helpers/payslips';
 
 /**
@@ -4140,7 +4141,60 @@ test('hours without a project are put on one and downloaded for the customer', a
   const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('link', { name: 'PDF herunterladen' }).click()]);
   expect(download.suggestedFilename()).toBe(`Stundennachweis_${code}_2026-02-01_2026-02-28.pdf`);
   if (process.env.SHOT) await download.saveAs(`${process.env.SHOT}/nachweis.pdf`);
+
+  // what is left of it, once it is known what an hour of Paul costs
+  await expect(page.getByTestId('project-cost')).toContainText(`weil der Kostensatz fehlt: Paul Projekt ${code}`);
+  expect((await owner.request.patch('/api/admin/users', { data: { id, hourlyCost: 20 } })).ok()).toBe(true);
+  await page.reload();
+  await expect(page.getByTestId('project-cost')).toContainText('Personalkosten 160,00 €, vom Betrag bleiben 420,00 €.');
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/projekt-kosten.png`, fullPage: true });
   await owner.close();
+});
+
+test('split duty at two customers: planned in one go, named in the plan, and the clock starts with the right one', async ({ browser }) => {
+  const owner = await ownerContext(browser);
+  const mark = `${Date.now() % 1e6}`;
+  const p = await createPerson(browser, `Rosa Runde ${mark}`);
+  const project = async (name: string) => (await (await owner.request.post('/api/admin/projects', { data: { code: `${name.slice(0, 3)}${mark}`, name: `${name} ${mark}` } })).json()).project.id as string;
+  const [praxis, schule] = [await project('Praxis'), await project('Schule')];
+  const page = await owner.newPage();
+  await page.goto('/admin/dienstplan?w=2027-06-14');
+  await page.waitForLoadState('networkidle');
+  await page.getByRole('group', { name: 'Tag' }).getByRole('button', { name: /^Mo 14\.6\.,/ }).click();
+  const row = page.getByRole('row', { name: new RegExp(`Rosa Runde ${mark}`) });
+  await row.getByRole('button', { name: /^Schicht hinzufügen/ }).click();
+  const sheet = page.getByRole('dialog');
+  await sheet.getByLabel('Beginn').fill('06:00');
+  await sheet.getByLabel('Ende').fill('09:00');
+  await sheet.getByLabel('Pause (min)').fill('0');
+  await sheet.getByLabel('Ort').selectOption('office');
+  await sheet.getByLabel('Projekt').selectOption(praxis);
+  await sheet.getByRole('button', { name: 'Geteilter Dienst' }).click();
+  const second = sheet.getByRole('group', { name: /Zweiter Teil/ });
+  await expect(second.getByLabel('Projekt')).toHaveValue(praxis);
+  await second.getByLabel('Projekt').selectOption(schule);
+  await second.getByLabel('Ort').selectOption('field');
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/zwei-kunden.png`, fullPage: true });
+  await sheet.getByRole('button', { name: 'Speichern' }).click();
+  await expect(row.getByRole('button', { name: /06:00–09:00/ })).toContainText(`Praxis ${mark} · 3:00 h`);
+  await expect(row.getByRole('button', { name: /17:00–21:00/ })).toContainText(`Schule ${mark} · Außendienst · 4:00 h`);
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/plan-projekte.png`, fullPage: true });
+
+  // the only shift of today counts at any time of the day, also when it is over
+  const planned = await owner.request.post('/api/admin/shifts', { data: { action: 'upsert', shift: { userId: p.id, date: today, start: '08:00', end: '16:00', breakMinutes: 30, projectId: schule } } });
+  expect(planned.status(), await planned.text()).toBe(200);
+  expect((await owner.request.post('/api/admin/shifts', { data: { action: 'publish', monday: weekStart(today), force: true, notify: false } })).ok()).toBe(true);
+  await owner.close();
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, extraHTTPHeaders: HEADERS });
+  const own = await ctx.newPage();
+  await login(own, p.email);
+  await own.goto('/app');
+  await expect(own.getByText(`Heute geplant:`).locator('..')).toContainText(`Schule ${mark}`);
+  await own.waitForLoadState('networkidle');
+  await own.getByTestId('timer-start').click();
+  await expect.poll(async () => (await (await ctx.request.get('/api/timer')).json()).projectId).toBe(schule);
+  if (process.env.SHOT) await own.screenshot({ path: `${process.env.SHOT}/uhr-projekt.png`, fullPage: true });
+  await ctx.close();
 });
 
 test('roster: several shifts are changed at once, a day has two parts and weeks take turns', async ({ browser }) => {

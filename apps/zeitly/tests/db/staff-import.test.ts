@@ -210,7 +210,6 @@ describe('a list as it is in real life', () => {
       ['Startsaldo', ['12', '-3'], 'balance'],
       ['Urlaub verbraucht', ['13', '4'], null],
       ['Nummer', ['0664 1234567', '0676 7654321'], null],
-      ['Vorgesetzter (Name)', ['Olga Chef', 'Olga Chef'], null],
     ] as const) {
       const d = await read(`Mitarbeiter\t${heading}\nAnna Huber\t${cells[0]}\nPaul Klein\t${cells[1]}`);
       expect(Object.entries(d.columns).filter(([, c]) => c === 1).map(([f]) => f), heading).toEqual(field ? [field] : []);
@@ -542,4 +541,33 @@ it('takes what an hour costs, but no wage by itself', async () => {
   for (const head of ['Kostenstelle Wochenstunden', 'Kostenstelle (Wochenstunden)']) expect((await read(`Name\t${head}\nAnna Huber\t20`)).columns, head).toMatchObject({ weeklyHours: 1 });
   const wrong = await read('Name\tKostensatz\nBerta Neu\tviel');
   expect((await post({ table: wrong.table, columns: wrong.columns })).rows[0].error).toContain('Kostensatz unklar');
+});
+
+describe('who leads whom', () => {
+  const people = async () => Object.fromEntries((await b.db.query<{ name: string; role: string; lead: string | null }>(`select u.name, u.role, m.name as lead from zt_users u left join zt_users m on m.id = u.manager_id`)).rows.map((r) => [r.name, [r.role, r.lead]]));
+  it('finds the column by its usual names, and never takes it for the person', async () => {
+    for (const h of ['Vorgesetzte:r', 'Vorgesetzter', 'Vorgesetzter (Name)', 'Führungskraft', 'Teamleitung', 'Objektleiter', 'Name Vorgesetzte', 'E-Mail Vorgesetzte:r']) expect((await read(`${h};Name;E-Mail\nOlga Inhaber;Anna Huber;anna@firma.at`)).columns, h).toMatchObject({ manager: 0, name: 1, email: 2 });
+  });
+  it('by name, address or number, also further down in the list; whoever leads somebody gets the role for it', async () => {
+    const list = 'Nr.;Name;E-Mail;Vorgesetzte:r\n1;Anna Huber;anna@firma.at;Bauer\n2;Cem Kaya;cem@firma.at;4\n3;Dora Dorn;;bert@firma.at\n4;Bert Bauer;bert@firma.at;Inhaber Olga';
+    const { table, columns } = await read(list);
+    const preview = await post({ table, columns });
+    expect(preview.rows.map((r: { lead?: string; leads?: number }) => [r.lead, r.leads])).toEqual([['Bert Bauer', undefined], ['Bert Bauer', undefined], ['Bert Bauer', undefined], ['Olga Inhaber', 3]]);
+    await run(list);
+    expect(await people()).toEqual({ 'Olga Inhaber': ['owner', null], 'Anna Huber': ['employee', 'Bert Bauer'], 'Cem Kaya': ['employee', 'Bert Bauer'], 'Dora Dorn': ['employee', 'Bert Bauer'], 'Bert Bauer': ['manager', 'Olga Inhaber'] });
+    expect((await b.db.query(`select 1 from zt_audit_log where action = 'user.create' and after->>'name' = 'Anna Huber' and after->>'manager_id' = (select id::text from zt_users where name = 'Bert Bauer')`)).rows).toHaveLength(1);
+  });
+  it('a name that fits nobody, several or the person keeps nobody out and is said', async () => {
+    const r = await run('Nr.;Name;E-Mail;Vorgesetzte:r\n1;Anna Huber;anna@firma.at;Huber\n2;Karl Huber;karl@firma.at;Niemand Da\n3;Eva Ernst;eva@firma.at;Eva Ernst\n4;Ina Iks;ina@firma.at;-');
+    expect(states(r)).toEqual([4, 0, 0]);
+    expect(r.rows.map((x: { leadNote?: string }) => x.leadNote)).toEqual([expect.stringContaining('„Huber“ passt zu mehreren'), expect.stringContaining('„Niemand Da“ nicht gefunden'), expect.stringContaining('sie selbst'), undefined]);
+    expect(Object.values(await people()).filter(([, lead]) => lead)).toEqual([]);
+  });
+  it('without an address nobody can sign in to decide, and a role somebody has already stays', async () => {
+    const eva = await b.addUser('employee', 'Eva Ernst');
+    const r = await run('Name;E-Mail;Vorgesetzte:r\nAnna Huber;anna@firma.at;Bert Bauer\nBert Bauer;;\nCem Kaya;cem@firma.at;Eva Ernst');
+    expect(r.rows.map((x: { leadNote?: string }) => x.leadNote)).toEqual([undefined, expect.stringContaining('ohne E-Mail'), expect.stringContaining('Rolle')]);
+    expect(await people()).toMatchObject({ 'Anna Huber': ['employee', 'Bert Bauer'], 'Bert Bauer': ['employee', null], 'Cem Kaya': ['employee', 'Eva Ernst'], 'Eva Ernst': ['employee', null] });
+    expect(eva).toBeTruthy();
+  });
 });

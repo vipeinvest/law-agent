@@ -32,6 +32,7 @@ const FIELDS: Array<[StaffField, string]> = [
   ['vacationLeft', 'Resturlaub (mit heurigem Anspruch)'],
   ['balance', 'Startsaldo (Stunden)'],
   ['department', 'Abteilung'],
+  ['manager', 'Vorgesetzte:r'],
   ['birthDate', 'Geburtsdatum (nur unter 18 gespeichert)'],
   ['phone', 'Telefon'],
   ['lang', 'Sprache'],
@@ -386,7 +387,7 @@ function StaffImportOpen({ weekly, usual, midMonth, rules }: { weekly: string; r
                       {r.state !== 'skipped' && <div className="text-xs text-muted">{r.email || (r.state === 'error' ? '–' : 'ohne E-Mail')}</div>}
                       {/* on a phone the other columns lie outside the picture */}
                       {r.state === 'new' && <div className="text-xs sm:hidden">{fmtH(r.weeklyMinutes)}, {daysOf(r)}, {fmtNumber(r.vacationDays)} Tage Urlaub</div>}
-                      {r.state === 'new' && (r.department || r.birthDate || r.hourlyCost !== null || r.phone || r.phoneUnread || r.lang || r.langUnknown || r.probation || r.fixedTerm || r.datesLeftOut) && <div className="text-xs text-muted">{[r.department, r.probation && `Probezeit bis ${fmtDate(r.probation)}`, r.fixedTerm && `befristet bis ${fmtDate(r.fixedTerm)}`, ...(r.datesLeftOut ?? []), r.hourlyCost !== null && `${fmtEuro(r.hourlyCost)} je Stunde`, r.phone, r.phoneUnread && `Telefon „${r.phoneUnread}“ nicht lesbar, wird nicht übernommen`, r.lang && LANG_NAMES[r.lang], r.langUnknown && `Sprache „${r.langUnknown}“ keine der App-Sprachen, die Person wählt selbst`, r.birthDate && `unter 18, geboren ${fmtDate(r.birthDate)}`].filter(Boolean).join(' · ')}</div>}
+                      {r.state === 'new' && (r.department || r.lead || r.leads || r.leadNote || r.birthDate || r.hourlyCost !== null || r.phone || r.phoneUnread || r.lang || r.langUnknown || r.probation || r.fixedTerm || r.datesLeftOut) && <div className="text-xs text-muted">{[r.department, r.lead && `Vorgesetzte:r ${r.lead}`, r.leads && r.email && `wird Führungskraft für ${people(r.leads)}`, r.leadNote, r.probation && `Probezeit bis ${fmtDate(r.probation)}`, r.fixedTerm && `befristet bis ${fmtDate(r.fixedTerm)}`, ...(r.datesLeftOut ?? []), r.hourlyCost !== null && `${fmtEuro(r.hourlyCost)} je Stunde`, r.phone, r.phoneUnread && `Telefon „${r.phoneUnread}“ nicht lesbar, wird nicht übernommen`, r.lang && LANG_NAMES[r.lang], r.langUnknown && `Sprache „${r.langUnknown}“ keine der App-Sprachen, die Person wählt selbst`, r.birthDate && `unter 18, geboren ${fmtDate(r.birthDate)}`].filter(Boolean).join(' · ')}</div>}
                       {r.error && (
                         <div className="text-xs text-red-700" id={`fault-${r.row}`}>
                           Zeile {r.row}: {r.error}
