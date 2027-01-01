@@ -12,7 +12,7 @@ import { assertNoOverlap } from '@/lib/vacation';
 import { env } from '@/lib/env';
 import type { T } from '@/i18n/core';
 import { mailPerson, type MailText } from '@/lib/mail-person';
-import { fmtDate, mailAbsence } from '@/lib/format';
+import { fmtDate, mailAbsence, fmtH } from '@/lib/format';
 import { toISODate } from '@/domain/time';
 
 export const dynamic = 'force-dynamic';
@@ -61,7 +61,7 @@ export const DELETE = handler(async (_req, { params }) => {
   return json({ ok: true });
 });
 
-const described = (a: AbsenceRow, t: T) => `${mailAbsence(a.type, t)} (${a.date_from === a.date_to ? fmtDate(a.date_from) : `${fmtDate(a.date_from)} – ${fmtDate(a.date_to)}`}${a.half_day ? `, ${t('halber Tag')}` : ''})`;
+const described = (a: AbsenceRow, t: T) => `${mailAbsence(a.type, t)} (${a.date_from === a.date_to ? fmtDate(a.date_from) : `${fmtDate(a.date_from)} – ${fmtDate(a.date_to)}`}${a.minutes ? `, ${fmtH(a.minutes)}` : a.half_day ? `, ${t('halber Tag')}` : ''})`;
 
 async function tell(db: DbClient, s: Session, a: AbsenceRow, say: (t: T) => MailText): Promise<void> {
   if (a.user_id === s.user.id) return;

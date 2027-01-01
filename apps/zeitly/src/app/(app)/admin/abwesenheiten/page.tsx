@@ -16,7 +16,7 @@ import { oldVacation, reminderPeople, reminderText, reminderTitle } from '@/lib/
 import { de } from '@/i18n/core';
 import { nextMonth, prevMonth } from '@/lib/period';
 import { toISODate } from '@/domain/time';
-import { ABSENCE_LABELS, fmtDate, fmtMonth, fmtNumber, fmtRange, WEEKDAYS_SHORT } from '@/lib/format';
+import { ABSENCE_LABELS, fmtDate, fmtMonth, fmtNumber, fmtRange, WEEKDAYS_SHORT, partOfDay } from '@/lib/format';
 import { Badge, Card, EmptyState, PageHeader } from '@/components/ui';
 import { StandsIn } from '../StandsIn';
 import { CompanyHoliday } from './CompanyHoliday';
@@ -146,7 +146,7 @@ export default async function TeamAbsencesPage({ searchParams }: { searchParams:
                     <div className="font-medium">{nameOf.get(a.user_id)}</div>
                     <div className="text-muted">
                       {ABSENCE_LABELS[a.type]}
-                      {a.half_day ? ' (½ Tag)' : ''} · {fmtRange(a.date_from, a.date_to)}
+                      {partOfDay(a, undefined, '½ Tag')} · {fmtRange(a.date_from, a.date_to)}
                     </div>
                   </div>
                   <Badge tone={a.status === 'approved' ? 'green' : 'amber'}>{a.status === 'approved' ? 'Genehmigt' : 'Beantragt'}</Badge>

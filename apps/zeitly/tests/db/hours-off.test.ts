@@ -1,0 +1,65 @@
+import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest';
+import { nextHeadersMock, createBench, type Bench } from '../helpers/app';
+
+vi.mock('next/headers', () => nextHeadersMock());
+
+import * as absences from '@/app/api/absences/route';
+import * as corrections from '@/app/api/corrections/route';
+import * as correction from '@/app/api/corrections/[id]/route';
+import { de } from '@/i18n/core';
+import { savedText } from '@/lib/absence-text';
+import { getLastMails } from '@/lib/mail';
+import { evaluateUserMonth } from '@/lib/period';
+
+/** Absences that take some hours of a day. */
+let b: Bench;
+let nina: string;
+let max: string;
+beforeAll(async () => {
+  b = await createBench();
+  nina = await b.addUser('manager', 'Nina Lead');
+  max = await b.addUser('employee', 'Max Muster', {}, nina);
+});
+afterAll(async () => b.close());
+beforeEach(async () => {
+  for (const t of ['zt_time_entries', 'zt_corrections', 'zt_periods', 'zt_absences']) await b.db.query(`delete from ${t} where org_id = $1`, [b.orgId]);
+});
+const ask = (more: object) => b.call(absences.POST, { body: { dateFrom: '2026-11-10', dateTo: '2026-11-10', type: 'special_leave', ...more } });
+const credit = async () => (await evaluateUserMonth(b.db, await b.org(), await b.user(max), 2026, 11)).summary.days[9].creditMinutes;
+
+it('is asked for with the hours, which the manager reads', async () => {
+  await b.as(max);
+  const r = await ask({ minutes: 95 });
+  expect([r.status, r.body.absence.minutes, r.body.absence.half_day]).toEqual([201, 95, true]);
+  expect(JSON.stringify(getLastMails().at(-1))).toContain('1:35 h');
+  await b.as(nina);
+  await b.db.query(`delete from zt_absences where org_id = $1`, [b.orgId]);
+  expect((await ask({ userId: max, minutes: 95 })).status).toBe(201);
+  expect(await credit()).toBe(95);
+  // the rest of the day is still to be worked, so something else can stand beside it
+  expect((await ask({ userId: max, type: 'other', halfDay: true })).status).toBe(201);
+  expect((await ask({ userId: max, type: 'other', minutes: 30 })).status).toBe(409);
+});
+
+it('says hours and not parts of a day', () => {
+  expect(savedText({ absence: { status: 'approved', type: 'other', minutes: 95 }, days: 0.21, left: null }, de)).toBe('Eingetragen: 1:35 h.');
+});
+
+it('takes hours on one day only, and none for vacation', async () => {
+  await b.as(nina);
+  expect((await ask({ userId: max, minutes: 95, dateTo: '2026-11-11' })).body.error).toBe('Stunden nur bei eintägigen Abwesenheiten.');
+  expect((await ask({ userId: max, minutes: 95, type: 'vacation' })).body.error).toBe('Urlaub und Krankenstand gibt es nur in ganzen oder halben Tagen.');
+  for (const minutes of [0, -5, 1.5, 1441]) expect((await ask({ userId: max, minutes })).status, String(minutes)).toBe(400);
+});
+
+it('comes into a closed month by a correction with the same hours', async () => {
+  await b.db.query(`insert into zt_periods (org_id, user_id, year, month, status, submitted_at) values ($1,$2,2026,11,'submitted',now())`, [b.orgId, max]);
+  await b.as(max);
+  const r = await b.call(corrections.POST, { body: { action: 'absence_create', absence: { dateFrom: '2026-11-10', dateTo: '2026-11-10', type: 'special_leave', minutes: 95 }, reason: 'Arzt' } });
+  expect(r.status, JSON.stringify(r.body)).toBe(201);
+  const { rows } = await b.db.query<{ id: string }>(`select id from zt_corrections where org_id = $1`, [b.orgId]);
+  await b.as(nina);
+  const done = await b.call(correction.PATCH, { params: { id: rows[0].id }, body: { decision: 'apply' } });
+  expect(done.status, JSON.stringify(done.body)).toBe(200);
+  expect((await b.db.query(`select minutes, half_day from zt_absences where org_id = $1`, [b.orgId])).rows).toEqual([{ minutes: 95, half_day: true }]);
+});

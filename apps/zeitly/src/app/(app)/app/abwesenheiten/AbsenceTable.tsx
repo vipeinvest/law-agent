@@ -2,11 +2,11 @@
 import type { ReactNode } from 'react';
 import { Badge } from '@/components/ui';
 import { useT } from '@/i18n/client';
-import { ABSENCE_LABELS, fmtDate, fmtRange } from '@/lib/format';
+import { ABSENCE_LABELS, fmtDate, fmtRange, partOfDay } from '@/lib/format';
 import { AbsenceRowActions, AskRemoval } from './AbsenceForm';
 
 /** Requests can be withdrawn, or `decisions` has what somebody else can do about them; `removal` says for each approved absence whether it can be taken out, has to be asked for, or was asked for already. */
-export function AbsenceTable({ rows, removal, decisions }: { rows: Array<{ id: string; date_from: string; date_to: string; type: string; half_day: boolean; status: string; note: string | null; decision_note?: string | null }>; removal: Record<string, 'direct' | 'ask' | 'asked'>; decisions?: Record<string, ReactNode> }) {
+export function AbsenceTable({ rows, removal, decisions }: { rows: Array<{ id: string; date_from: string; date_to: string; type: string; half_day: boolean; minutes?: number | null; status: string; note: string | null; decision_note?: string | null }>; removal: Record<string, 'direct' | 'ask' | 'asked'>; decisions?: Record<string, ReactNode> }) {
   const t = useT();
   if (rows.length === 0) return <p className="text-sm text-muted">{t('Keine Einträge.')}</p>;
   return (
@@ -16,7 +16,7 @@ export function AbsenceTable({ rows, removal, decisions }: { rows: Array<{ id: s
           <div>
             <div className="font-medium">
               {t(ABSENCE_LABELS[r.type])}
-              {r.half_day ? ` (${t('halber Tag')})` : ''}
+              {partOfDay(r, t)}
             </div>
             <div className="text-xs text-muted">
               {r.date_from === r.date_to ? fmtDate(r.date_from, { weekday: true }, t) : `${fmtDate(r.date_from, { weekday: true }, t)} – ${fmtDate(r.date_to, { weekday: true }, t)}`}

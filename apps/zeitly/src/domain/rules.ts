@@ -508,7 +508,7 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary & { extraWee
       timeCompMinutes: timeComp,
       absenceType: absences[0]?.type,
       absencePortion: absences[0]?.portion,
-      ...(absences.length > 1 ? { absences } : {}),
+      ...(absences.length > 1 || absences[0]?.minutes ? { absences } : {}),
       ...(beforeAccount ? { beforeAccount } : {}),
       overtimeMinutes: overtime,
       ...(!contractOn(emp, date).gleitzeit && dailyOvertimeThreshold > rules.overtimeThresholdDailyMinutes ? { agreedMinutes: dailyOvertimeThreshold } : {}),
@@ -916,6 +916,8 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary & { extraWee
     for (const [k, m] of Object.entries(d.projects)) byProject[k] = (byProject[k] ?? 0) + m;
     for (const [k, m] of Object.entries(d.locations)) byLocation[k as EntryLocation] = (byLocation[k as EntryLocation] ?? 0) + (m ?? 0);
   }
+  // hours off are parts of a day with many decimals
+  for (const t of ABSENCE_TYPES) absenceDays[t] = Math.round(absenceDays[t] * 100) / 100;
 
   const overtime50 = Math.max(0, overtimeMinutes - overtime100);
   /** The overtime day by day and week by week, with what decides about it. The hours of 100 % add up to those of the month. */

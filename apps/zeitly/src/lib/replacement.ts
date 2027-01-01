@@ -15,7 +15,7 @@ import { listAvailability } from './availability';
 import { env } from './env';
 import { handoverOf } from './handover-mode';
 import { de, type Translate } from '@/i18n/core';
-import { ABSENCE_LABELS, availabilityText, fmtDate, fmtDateLong, fmtH, lacksText, placeLabel, placeText } from './format';
+import { ABSENCE_LABELS, availabilityText, fmtDate, fmtDateLong, fmtH, lacksText, placeLabel, placeText, partOfDay } from './format';
 import { heldBy, listQualifications } from './qualifications';
 import { lacking } from '@/domain/qualifications';
 import { inTx, lockedMonths, lockUsers } from './locks';
@@ -152,7 +152,7 @@ export function judge(org: OrgRow, u: UserRow, sh: ShiftRow, at: Surroundings): 
   }
   const wishes = availabilityFor(at.availability[u.id] ?? [], { date: sh.date, start: sh.start_time, end: sh.end_time });
   for (const a of wishes.no) ask.push(`kann nicht: ${availabilityText(a)}`);
-  for (const a of at.absences.filter((x) => x.user_id === u.id && x.date_from <= sh.date && x.date_to >= sh.date && (x.half_day || x.status === 'requested'))) ask.push(`${ABSENCE_LABELS[a.type] ?? a.type}${a.half_day ? ' (halber Tag)' : ''}${a.status === 'requested' ? ' beantragt' : ''}`);
+  for (const a of at.absences.filter((x) => x.user_id === u.id && x.date_from <= sh.date && x.date_to >= sh.date && (x.half_day || x.status === 'requested'))) ask.push(`${ABSENCE_LABELS[a.type] ?? a.type}${partOfDay(a)}${a.status === 'requested' ? ' beantragt' : ''}`);
   if (extra.endAt! > localDateTimeToInstant(addDays(sh.date, 1), '00:00', tz) && offOn(at.absences, u.id, addDays(sh.date, 1))) ask.push('am Tag danach abwesend');
   const second = work.find((e) => e.date === sh.date && e.type === 'work' && e !== clash);
   if (second?.startAt && second.endAt) ask.push(`arbeitet an dem Tag schon ${hours(second)}`);
@@ -647,7 +647,7 @@ export async function reportUnfilled(db: DbClient, s: Session, from: string, to:
 /** Tells the managers that somebody is away without a shift being open. The kind of absence stands in the app only. False when no mail went out. */
 export async function reportAway(db: DbClient, s: Session, a: AbsenceRow): Promise<boolean> {
   const duties = a.half_day ? null : await dutiesLeft(db, s, s.user, a.date_from, a.date_to);
-  const when = a.date_from === a.date_to ? `am ${fmtDate(a.date_from)}${a.half_day ? ' (halber Tag)' : ''}` : `von ${fmtDate(a.date_from)} bis ${fmtDate(a.date_to)}`;
+  const when = a.date_from === a.date_to ? `am ${fmtDate(a.date_from)}${partOfDay(a)}` : `von ${fmtDate(a.date_from)} bis ${fmtDate(a.date_to)}`;
   let told = false;
   for (const m of await managersOf(db, s.user)) told = (await mailTo(s.org, m.email, `Abwesend: ${s.user.name}, ${fmtDate(a.date_from, { weekday: true, year: false })}`, 'Abwesenheit gemeldet', `${s.user.name} ist ${when} abwesend gemeldet.\n\n${duties ? `${duties}\n\n` : ''}Details: ${env.appUrl}/admin/abwesenheiten?m=${a.date_from.slice(0, 7)}`, 'absence_reported')) || told;
   return told;

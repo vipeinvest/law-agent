@@ -15,7 +15,7 @@ import { isEmployed } from '@/lib/replacement';
 import { listShifts } from '@/lib/repo-v2';
 import { evaluateUserMonth, monthDue, prevMonth, type EvaluatedPeriod } from '@/lib/period';
 import { withoutWaiting } from '@/lib/periods';
-import { ABSENCE_LABELS, fmtDate, careLeaveText, fmtDays, fmtH, fmtMonth, fmtRange, timeOffParts } from '@/lib/format';
+import { ABSENCE_LABELS, fmtDate, careLeaveText, fmtDays, fmtH, fmtMonth, fmtRange, timeOffParts, partOfDay } from '@/lib/format';
 import { Badge, Card, EmptyState, PageHeader } from '@/components/ui';
 import { listDeputies, listGaps, listLeaders } from '@/lib/deputies';
 import { correctionNote, correctionText, listCorrections, touches } from '@/lib/correction-store';
@@ -164,11 +164,11 @@ export default async function ApprovalsPage() {
                 <div className="min-w-0 flex-1 basis-60">
                   <div className="font-semibold">
                     {r.name} · {ABSENCE_LABELS[r.type]}
-                    {r.half_day ? ' (½ Tag)' : ''}
+                    {partOfDay(r, undefined, '½ Tag')}
                   </div>
                   <div className="text-muted">
                     {r.date_from === r.date_to ? fmtDate(r.date_from, { weekday: true }) : `${fmtDate(r.date_from, { weekday: true })} – ${fmtDate(r.date_to, { weekday: true })}`}
-                    {` · ${fmtDays(days)}`}
+                    {!r.minutes && ` · ${fmtDays(days)}`}
                     {r.note && ` · ${r.note}`}
                   </div>
                   {years.map((vacation) => (

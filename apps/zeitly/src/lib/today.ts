@@ -4,7 +4,7 @@ import { placesOf } from '@/domain/places';
 import { addDays, toISODate, toLocalTime } from '@/domain/time';
 import { todayState, type TodayState } from '@/domain/today';
 import type { EntryType } from '@/domain/types';
-import { ABSENCE_LABELS, absenceLabel, fmtDateTime, fmtTime, placeLabel } from './format';
+import { ABSENCE_LABELS, absenceLabel, fmtDateTime, fmtTime, placeLabel, partOfDay } from './format';
 import { isForgotten } from './open-points';
 import type { OrgRow, UserRow } from './org';
 import type { EvaluatedPeriod } from './period';
@@ -61,7 +61,7 @@ export async function todayBoard(db: DbClient, org: OrgRow, employees: Array<Pic
       requested: request && { type: request.type, halfDay: request.half_day },
     });
     const last = own.at(-1)?.end_at;
-    const away = (day && absenceLabel(day)) || (request ? `${ABSENCE_LABELS[request.type]}${request.half_day ? ' (½)' : ''} beantragt` : '');
+    const away = (day && absenceLabel(day)) || (request ? `${ABSENCE_LABELS[request.type]}${partOfDay(request, undefined, '½')} beantragt` : '');
     const planned = shift && `geplant ${shift.start}–${shift.end}`;
     const main = {
       late: planned,

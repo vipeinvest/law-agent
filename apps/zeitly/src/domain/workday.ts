@@ -22,8 +22,10 @@ export function isEmployed(emp: Employment, date: ISODate): boolean {
 
 export interface AbsenceShare {
   type: AbsenceType;
-  /** Part of the day, 0.5 or 1; less where a holiday covers the rest. */
+  /** Part of the day, 0.5 or 1; less where a holiday covers the rest, and what the hours come to. */
   portion: number;
+  /** The hours that were taken, when they were entered as such. */
+  minutes?: number;
 }
 
 /**
@@ -64,8 +66,9 @@ export function expandAbsences(absences: Absence[], includeRequested: boolean, f
   const counting = absences.filter((a) => a.status === 'approved' || (a.status === 'requested' && includeRequested));
   const longSick = longSickLeave(counting);
   for (const a of counting.sort((x, y) => rank(x, longSick) - rank(y, longSick))) {
-    const portion = a.dateFrom === a.dateTo ? a.portion : 1;
-    for (const d of eachDay(a.dateFrom > from ? a.dateFrom : from, a.dateTo < to ? a.dateTo : to)) map.set(d, [...(map.get(d) ?? []), { type: a.type, portion }]);
+    const one = a.dateFrom === a.dateTo;
+    const share = { type: a.type, portion: one ? a.portion : 1, ...(one && a.minutes ? { minutes: a.minutes } : {}) };
+    for (const d of eachDay(a.dateFrom > from ? a.dateFrom : from, a.dateTo < to ? a.dateTo : to)) map.set(d, [...(map.get(d) ?? []), share]);
   }
   return map;
 }
@@ -117,9 +120,9 @@ export function workdayOf(date: ISODate, emp: Employment, holidays: Map<ISODate,
   let left = 1 - holidayShare;
   const shares: AbsenceShare[] = [];
   for (const a of absencesByDay.get(date) ?? []) {
-    const portion = Math.min(a.portion, left);
+    const portion = Math.min(a.minutes && baseMinutes > 0 ? a.minutes / baseMinutes : a.portion, left);
     if (portion <= 0) continue;
-    shares.push({ type: a.type, portion });
+    shares.push({ type: a.type, portion, ...(a.minutes && baseMinutes > 0 ? { minutes: Math.round(portion * baseMinutes) } : {}) });
     left -= portion;
   }
   return { baseMinutes, holidayShare, absences: shares };

@@ -6,7 +6,7 @@ import { createAbsence, type AbsencePayload } from './absences';
 import type { AuditActor } from './audit';
 import { hasRole, type Session } from './auth';
 import { env } from './env';
-import { fmtDate, fmtDays, fmtH, isHealth, mailAbsence } from './format';
+import { fmtDate, fmtDays, fmtH, isHealth, mailAbsence, partOfDay } from './format';
 import { mailTo } from './mail';
 import type { UserRow } from './org';
 import { reportAway, reportUnfilled, unfilledOf } from './replacement';
@@ -28,7 +28,7 @@ export async function enterAbsence(db: Db, s: Session, actor: AuditActor, person
   const time = b.type === 'time_comp' ? ((await timeOffAccount(db, s.org, person, today))?.left ?? null) : null;
   const saved = { absence: row, days, left, time };
   if (byManager) {
-    const open = b.halfDay ? [] : await unfilledOf(db, s.org, person.id, b.dateFrom, b.dateTo);
+    const open = row.half_day ? [] : await unfilledOf(db, s.org, person.id, b.dateFrom, b.dateTo);
     return open.length ? { ...saved, replace: { count: open.length, monday: weekStart(open[0].date), shift: open[0].id } } : saved;
   }
   const managers = await managersOf(db, person);
@@ -36,10 +36,10 @@ export async function enterAbsence(db: Db, s: Session, actor: AuditActor, person
   const nobody = !managers.length && hasRole(s.user, 'admin');
   if (status === 'approved') {
     // sick leave: the manager hears of it, with the shifts that nobody covers now
-    const { count, told } = b.halfDay ? { count: 0, told: false } : await reportUnfilled(db, s, b.dateFrom, b.dateTo);
+    const { count, told } = row.half_day ? { count: 0, told: false } : await reportUnfilled(db, s, b.dateFrom, b.dateTo);
     return { ...saved, ...(count ? { unfilled: count } : {}), ...(nobody ? {} : { told: count ? told : await reportAway(db, s, row) }) };
   }
-  const text = `${s.user.name} beantragt ${mailAbsence(b.type)} von ${fmtDate(b.dateFrom)} bis ${fmtDate(b.dateTo)}${b.halfDay ? ' (halber Tag)' : ` (${fmtDays(days)})`}.${time === null ? '' : `\nAm Zeitkonto ${time < 0 ? `fehlen danach ${fmtH(-time)}` : `bleiben danach ${fmtH(time)}`}.`}${days ? '' : '\nDiese Tage sind laut Vertrag, Dienstplan oder Feiertag ohnehin frei.'}${b.note && !isHealth(b.type) ? `\nNotiz: ${b.note}` : ''}\n\nFreigeben: ${env.appUrl}/admin/freigaben`;
+  const text = `${s.user.name} beantragt ${mailAbsence(b.type)} von ${fmtDate(b.dateFrom)} bis ${fmtDate(b.dateTo)}${partOfDay(row) || ` (${fmtDays(days)})`}.${time === null ? '' : `\nAm Zeitkonto ${time < 0 ? `fehlen danach ${fmtH(-time)}` : `bleiben danach ${fmtH(time)}`}.`}${days ? '' : '\nDiese Tage sind laut Vertrag, Dienstplan oder Feiertag ohnehin frei.'}${b.note && !isHealth(b.type) ? `\nNotiz: ${b.note}` : ''}\n\nFreigeben: ${env.appUrl}/admin/freigaben`;
   let told = false;
   for (const m of managers) told = (await mailTo(s.org, m.email, `Antrag: ${mailAbsence(b.type)} ${s.user.name}`, 'Neuer Abwesenheitsantrag', text, 'absence_request')) || told;
   return { ...saved, ...(nobody ? {} : { told }) };

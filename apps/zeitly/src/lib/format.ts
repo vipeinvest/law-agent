@@ -127,10 +127,12 @@ export const ABSENCE_LABELS: Record<string, string> = {
   unpaid: tk('Unbezahlt'),
   other: tk('Sonstiges'),
 };
+/** " (halber Tag)" or " (1:30 h)" behind an absence that takes a part of one day, otherwise empty. */
+export const partOfDay = (a: { half_day?: boolean; halfDay?: boolean; minutes?: number | null }, t: Translate = de, half = 'halber Tag'): string => (a.minutes ? ` (${fmtH(a.minutes)})` : a.half_day || a.halfDay ? ` (${t(half)})` : '');
 /** "Urlaub (½) + Zeitausgleich (½)" – empty when the person was not away. */
-export function absenceLabel(d: { absenceType?: string; absencePortion?: number; absences?: Array<{ type: string; portion: number }> }, half = '½', t: Translate = de): string {
-  const list = d.absences ?? (d.absenceType ? [{ type: d.absenceType, portion: d.absencePortion ?? 1 }] : []);
-  return list.map((a) => t(ABSENCE_LABELS[a.type]) + (a.portion === 0.5 ? ` (${half})` : '')).join(' + ');
+export function absenceLabel(d: { absenceType?: string; absencePortion?: number; absences?: Array<{ type: string; portion: number; minutes?: number }> }, half = '½', t: Translate = de): string {
+  const list: Array<{ type: string; portion: number; minutes?: number }> = d.absences ?? (d.absenceType ? [{ type: d.absenceType, portion: d.absencePortion ?? 1 }] : []);
+  return list.map((a) => t(ABSENCE_LABELS[a.type]) + (a.minutes ? ` (${fmtH(a.minutes)})` : a.portion === 0.5 ? ` (${half})` : '')).join(' + ');
 }
 /** Notes that the app wrote itself are stored in German; what people wrote is shown as it is. */
 export function noteText(e: { note: string | null; source: string }, t: Translate): string {

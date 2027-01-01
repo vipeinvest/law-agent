@@ -20,20 +20,25 @@ export const absenceSchema = z.object({
   dateTo: isoDate,
   type: z.enum(['vacation', 'sick', 'time_comp', 'special_leave', 'care_leave', 'training', 'unpaid', 'other']),
   halfDay: z.boolean().default(false),
+  /** Only so many hours of the one day. */
+  minutes: z.number().int().min(1).max(1440).nullable().optional(),
   note: z.string().max(500).nullable().optional(),
 });
 export type AbsencePayload = z.infer<typeof absenceSchema>;
+const inPart = (b: AbsencePayload) => b.halfDay || !!b.minutes;
 
 export function checkAbsence(b: AbsencePayload): void {
   if (b.dateTo < b.dateFrom) throw new ApiError(400, 'Das Ende liegt vor dem Beginn.');
   if (b.dateTo > addDays(b.dateFrom, MAX_DAYS)) throw new ApiError(400, 'Eine Abwesenheit kann höchstens drei Jahre dauern. Bitte das Ende prüfen.');
+  if (b.minutes && b.dateFrom !== b.dateTo) throw new ApiError(400, 'Stunden nur bei eintägigen Abwesenheiten.');
+  if (b.minutes && (b.type === 'vacation' || b.type === 'sick')) throw new ApiError(400, 'Urlaub und Krankenstand gibt es nur in ganzen oder halben Tagen.');
   if (b.halfDay && b.dateFrom !== b.dateTo) throw new ApiError(400, 'Halbe Tage nur bei eintägigen Abwesenheiten.');
 }
 
 /** Whole days off over times that somebody recorded are asked about: often it is only the wrong date. */
 export async function assertNoTimes(c: DbClient, orgId: string, userId: string, b: AbsencePayload): Promise<void> {
   // whoever falls ill during the day has worked on it
-  if (b.halfDay || (b.type === 'sick' && b.dateFrom === b.dateTo)) return;
+  if (inPart(b) || (b.type === 'sick' && b.dateFrom === b.dateTo)) return;
   // what the night run booked from the plan goes by itself, see withdrawAutoBookings
   const { rows } = await c.query<{ date: string }>(
     `select distinct to_char(date, 'YYYY-MM-DD') as date from zt_time_entries
@@ -54,8 +59,8 @@ export async function createAbsence(db: DbClient, s: Session, actor: AuditActor,
   checkAbsence(b);
   return editRanges(db, s, [{ userId, from: b.dateFrom, to: b.dateTo }], async (c) => {
     await first?.(c);
-    await assertNoOverlap(c, s.org.id, { ...b, userId }, hasRole(s.user, 'manager'));
-    const created = await insertAbsence(c, s.org.id, userId, s.user.id, { dateFrom: b.dateFrom, dateTo: b.dateTo, type: b.type, halfDay: b.halfDay, note: b.note?.trim() || null, status });
+    await assertNoOverlap(c, s.org.id, { ...b, halfDay: inPart(b), userId }, hasRole(s.user, 'manager'));
+    const created = await insertAbsence(c, s.org.id, userId, s.user.id, { dateFrom: b.dateFrom, dateTo: b.dateTo, type: b.type, halfDay: inPart(b), minutes: b.minutes, note: b.note?.trim() || null, status });
     await audit(c, actor, s.org.id, 'absence.create', 'absence', created.id, null, created);
     await withdrawAutoBookings(c, s, actor, created);
     return created;

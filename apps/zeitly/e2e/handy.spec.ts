@@ -4782,3 +4782,29 @@ test('staff list: the vacation left of last year gets what this year gives', asy
   await expect(row('Rita Rest')).toContainText('12,5 offen');
   await ctx.close();
 });
+
+test('some hours off: a doctor is asked for with the time it takes', async ({ browser }) => {
+  const { email } = await createPerson(browser, `Arzt ${Date.now() % 1e6}`.replace(/\d/g, (d) => 'abcdefghij'[Number(d)]));
+  const ctx = await browser.newContext({ extraHTTPHeaders: HEADERS, viewport: { width: 390, height: 844 } });
+  const page = await ctx.newPage();
+  await login(page, email);
+  await page.goto('/app/abwesenheiten');
+  await page.waitForLoadState('networkidle');
+  await expect(page.getByLabel('Nur Stunden')).toHaveCount(0); // vacation is taken in days
+  await page.getByLabel('Art', { exact: true }).selectOption({ label: 'Sonderurlaub' });
+  await page.getByLabel('Nur Stunden').fill('halb');
+  await page.getByRole('button', { name: 'Beantragen' }).click();
+  await expect(page.getByText('Bitte die Stunden so angeben: 2 oder 1:30.')).toBeVisible();
+  await page.getByLabel('Nur Stunden').fill('1:30');
+  await expect(page.getByLabel('½ Tag')).toBeDisabled();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/stunden-frei.png`, fullPage: true });
+  await page.getByRole('button', { name: 'Beantragen' }).click();
+  await expect(page.getByText('Sonderurlaub (1:30 h)')).toBeVisible();
+  if (process.env.SHOT) {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.getByLabel('Nur Stunden').waitFor();
+    await page.screenshot({ path: `${process.env.SHOT}/stunden-frei-breit.png` });
+  }
+  await ctx.close();
+});

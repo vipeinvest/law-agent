@@ -13,6 +13,7 @@ export interface AbsenceSpan {
   from: string;
   to: string;
   halfDay: boolean;
+  minutes?: number | null;
   calendarDays: number;
 }
 
@@ -26,7 +27,7 @@ export async function absenceSpans(db: DbClient, orgId: string, data: OrgMonth):
       const before = spans.find((x) => x.type === a.type && !x.halfDay && !a.half_day && a.date_from <= addDays(x.to, 1) && a.date_to >= addDays(x.from, -1));
       if (before) {
         if (a.date_to > before.to) before.to = a.date_to;
-      } else spans.push({ pn: e.user.personnel_no || '', name: e.user.name, type: a.type, from: a.date_from, to: a.date_to, halfDay: a.half_day, calendarDays: 0 });
+      } else spans.push({ pn: e.user.personnel_no || '', name: e.user.name, type: a.type, from: a.date_from, to: a.date_to, halfDay: a.half_day, minutes: a.minutes, calendarDays: 0 });
     }
     return spans.filter((x) => x.from <= to && x.to >= from).map((x) => ({ ...x, calendarDays: Array.from(eachDay(x.from, x.to)).length }));
   });

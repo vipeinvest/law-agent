@@ -7,6 +7,7 @@ import { sendCorrection } from '@/components/CorrectionList';
 import { Field, Spinner } from '@/components/ui';
 import { useT } from '@/i18n/client';
 import { tk } from '@/i18n/core';
+import { parseHours } from '@/domain/hours';
 import { savedText, type Saved } from '@/lib/absence-text';
 import { ABSENCE_LABELS, fmtDate, fmtMonth, fmtRange, timeOffParts } from '@/lib/format';
 import type { TimeOffAccount } from '@/lib/time-off';
@@ -17,7 +18,7 @@ const intoView = (el: HTMLElement | null) => el?.scrollIntoView({ block: 'center
 export function AbsenceForm({ today, from, to, userId, timeOff, gaps = [], onDone }: { today: string; /** Days in a row without times, in the month on the page; for managers. */ gaps?: Array<{ from: string; to: string }>; from?: string; to?: string; userId?: string; timeOff?: TimeOffAccount | null; onDone?: () => void }) {
   const t = useT();
   const router = useRouter();
-  const [v, setV] = useState({ dateFrom: from ?? today, dateTo: to ?? from ?? today, type: 'vacation', halfDay: false, note: '' });
+  const [v, setV] = useState({ dateFrom: from ?? today, dateTo: to ?? from ?? today, type: 'vacation', halfDay: false, hours: '', note: '' });
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string; replace?: Saved['replace'] } | null>(null);
   const [closed, setClosed] = useState(false);
@@ -26,16 +27,20 @@ export function AbsenceForm({ today, from, to, userId, timeOff, gaps = [], onDon
   const [own, setOwn] = useState(!!to && to !== from);
   /** Days of the absence that have times already. */
   const [times, setTimes] = useState<string[]>([]);
-  const halfDay = v.halfDay && v.dateFrom === v.dateTo;
+  /** Some hours of one day: a doctor, rain. Vacation and sick leave are days. */
+  const inHours = v.dateFrom === v.dateTo && v.type !== 'vacation' && v.type !== 'sick';
+  const hours = inHours ? v.hours.trim() : '';
+  const halfDay = v.halfDay && v.dateFrom === v.dateTo && !hours;
   const change = (x: Partial<typeof v>) => {
     setV({ ...v, ...x });
     setClosed(false);
     setTimes([]);
   };
   const list = (months: Array<{ year: number; month: number }>) => months.map((m) => fmtMonth(m.year, m.month, t)).join(', ');
-  const values = () => ({ ...v, halfDay, note: v.note || null });
+  const values = () => ({ dateFrom: v.dateFrom, dateTo: v.dateTo, type: v.type, halfDay, minutes: hours ? parseHours(hours) : null, note: v.note || null });
   async function submit(e: SyntheticEvent, timesSeen = false) {
     e.preventDefault();
+    if (hours && !((parseHours(hours) ?? 0) > 0 && parseHours(hours)! <= 1440)) return setMsg({ ok: false, text: t('Bitte die Stunden so angeben: 2 oder 1:30.') });
     setBusy(true);
     setMsg(null);
     setTimes([]);
@@ -58,7 +63,7 @@ export function AbsenceForm({ today, from, to, userId, timeOff, gaps = [], onDon
       return setMsg({ ok: false, text: months ? (months.length > 1 ? t('{months} sind schon abgeschlossen. Die Abwesenheit braucht deshalb einen Korrekturantrag.', { months: list(months) }) : t('{month} ist schon abgeschlossen. Die Abwesenheit braucht deshalb einen Korrekturantrag.', { month: list(months) })) : t.msg(d?.error || tk('Keine Verbindung. Bitte nochmals versuchen.')) });
     }
     setMsg({ ok: true, text: savedText(d, t), replace: d.replace });
-    setV({ ...v, halfDay: false, note: '' });
+    setV({ ...v, halfDay: false, hours: '', note: '' });
     router.refresh();
     onDone?.();
   }
@@ -104,9 +109,16 @@ export function AbsenceForm({ today, from, to, userId, timeOff, gaps = [], onDon
       <Field label={t('Notiz')} htmlFor="a-note">
         <input id="a-note" className="input" value={v.note} onChange={(e) => setV({ ...v, note: e.target.value })} placeholder={t('optional')} maxLength={500} />
       </Field>
+      {inHours && (
+        <div className="lg:order-1">
+          <Field label={t('Nur Stunden')} htmlFor="a-hours" hint={t('z. B. 1:30 für einen Arzttermin')}>
+            <input id="a-hours" className="input" value={v.hours} onChange={(e) => change({ hours: e.target.value })} placeholder={t('optional')} maxLength={10} />
+          </Field>
+        </div>
+      )}
       <div className="flex items-center gap-3">
         <label className="flex items-center gap-2 text-sm whitespace-nowrap">
-          <input type="checkbox" checked={halfDay} disabled={v.dateFrom !== v.dateTo} onChange={(e) => setV({ ...v, halfDay: e.target.checked })} /> {t('½ Tag')}
+          <input type="checkbox" checked={halfDay} disabled={v.dateFrom !== v.dateTo || !!hours} onChange={(e) => setV({ ...v, halfDay: e.target.checked })} /> {t('½ Tag')}
         </label>
         <button className={closed ? 'hidden' : 'btn-primary flex-1'} disabled={busy || closed}>
           {busy ? <Spinner /> : userId ? t('Eintragen') : v.type === 'sick' ? t('Melden') : t('Beantragen')}

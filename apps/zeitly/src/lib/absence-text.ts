@@ -2,7 +2,7 @@ import type { T } from '@/i18n/core';
 import { fmtDays, fmtH } from './format';
 
 export interface Saved {
-  absence?: { status: string; type?: string };
+  absence?: { status: string; type?: string; minutes?: number | null };
   days: number;
   /** Vacation left afterwards; null for other absences. */
   left: number | null;
@@ -16,7 +16,7 @@ export interface Saved {
 /** What has happened, and what the person may still have to do. */
 export function savedText(d: Saved, t: T): string {
   const approved = d.absence?.status === 'approved';
-  const what = `${approved ? t('Eingetragen') : t('Antrag gesendet')}: ${fmtDays(d.days, t)}`;
+  const what = `${approved ? t('Eingetragen') : t('Antrag gesendet')}: ${d.absence?.minutes && d.days ? fmtH(d.absence.minutes) : fmtDays(d.days, t)}`;
   const parts = [d.time != null ? (d.time < 0 ? t('{what}, danach fehlen {time} am Zeitkonto.', { what, time: fmtH(-d.time) }) : t('{what}, danach bleiben {time} am Zeitkonto.', { what, time: fmtH(d.time) })) : d.left === null ? `${what}.` : d.left < 0 ? t('{what}, danach fehlen {days} Urlaub.', { what, days: fmtDays(-d.left, t) }) : t('{what}, danach bleiben {days} Urlaub.', { what, days: fmtDays(d.left, t) })];
   if (!d.days && d.absence?.type !== 'sick') parts.push(t('Diese Tage sind laut Vertrag, Dienstplan oder Feiertag ohnehin frei.'));
   if (d.told === undefined) return parts.join(' ');

@@ -262,8 +262,9 @@ export async function buildPayrollXlsx(org: OrgRow, data: OrgMonth, { corrected 
       { header: 'Letzter Tag', key: 'to' },
       { header: 'Kalendertage gesamt', key: 'days' },
       { header: 'Halber Tag', key: 'half' },
+      ...(absences.some((a) => a.minutes) ? [{ header: 'Nur Stunden', key: 'hours' }] : []),
     ];
-    for (const a of absences) wa.addRow({ pn: a.pn, name: a.name, type: ABSENCE_LABELS[a.type], from: fmtDate(a.from), to: fmtDate(a.to), days: a.calendarDays, half: a.halfDay ? 'ja' : '' });
+    for (const a of absences) wa.addRow({ pn: a.pn, name: a.name, type: ABSENCE_LABELS[a.type], from: fmtDate(a.from), to: fmtDate(a.to), days: a.calendarDays, half: a.halfDay && !a.minutes ? 'ja' : '', hours: a.minutes ? hoursDecimal(a.minutes) : undefined });
     style(wa);
   }
   if (sickPay.length) {

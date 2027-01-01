@@ -241,6 +241,8 @@ export interface Absence {
   type: AbsenceType;
   /** 1 = ganzer Tag, 0.5 = halber Tag (nur bei eintägigen Abwesenheiten). */
   portion: 1 | 0.5;
+  /** So many hours of the one day, in minutes; then the portion only says that it is a part. */
+  minutes?: number | null;
   note: string | null;
   status: 'requested' | 'approved' | 'rejected';
 }
@@ -312,8 +314,8 @@ export interface DayResult {
   absencePortion?: number;
   /** Before the first day of the time account, or no account at all: the day does not change the balance. */
   beforeAccount?: true;
-  /** Only when there is more than one on the day; the first one is absenceType. */
-  absences?: Array<{ type: AbsenceType; portion: number }>;
+  /** Only when there is more than one on the day, or one that takes some hours; the first one is absenceType. */
+  absences?: Array<{ type: AbsenceType; portion: number; minutes?: number }>;
   /** Longer day that the contract or roster agrees on; overtime begins only after it. */
   agreedMinutes?: number;
   overtimeMinutes: number; // täglich ermittelte Überstunden (über Tagesgrenze)

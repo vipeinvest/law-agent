@@ -9,7 +9,7 @@ import { AvailabilityEditor } from '@/components/AvailabilityEditor';
 import { Sheet } from '@/components/Sheet';
 import { ChangeShifts, type ShiftChange } from './ChangeShifts';
 import { Replacement } from './Replacement';
-import { ABSENCE_LABELS, availabilityText, fmtDate, fmtH, lacksText, placeLabel, WEEKDAYS_SHORT, fmtEuro, fmtNumber } from '@/lib/format';
+import { ABSENCE_LABELS, availabilityText, fmtDate, fmtH, lacksText, placeLabel, WEEKDAYS_SHORT, fmtEuro, fmtNumber, partOfDay } from '@/lib/format';
 import Link from 'next/link';
 import { absenceOn, budgetPercent, openShiftCost, summarizeLaborPlan, type AbsenceLike } from '@/domain/budget';
 import { parseEuro } from '@/domain/costs';
@@ -251,7 +251,7 @@ const PeopleRows = memo(function PeopleRows({ users, days, today, shownDay, shif
                   {abs && (
                     <div className={clsx('rounded-lg px-2 py-1 text-xs border', abs.status === 'approved' ? 'bg-sky-100 border-sky-200 text-sky-900' : 'bg-white border-dashed border-sky-300 text-sky-800', cell.length > 0 && abs.status === 'approved' && 'ring-2 ring-red-400')} data-testid="plan-absence" title={cell.length > 0 && abs.status === 'approved' ? 'Schicht trotz genehmigter Abwesenheit geplant' : undefined}>
                       <span className="font-semibold">{ABSENCE_LABELS[abs.type] ?? abs.type}</span>
-                      {abs.halfDay ? ' (½)' : ''}
+                      {partOfDay(abs, undefined, '½')}
                       {abs.status === 'requested' ? ' · beantragt' : ''}
                     </div>
                   )}

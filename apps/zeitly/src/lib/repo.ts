@@ -36,6 +36,8 @@ export interface AbsenceRow {
   date_to: string;
   type: AbsenceType;
   half_day: boolean;
+  /** So many minutes of the one day; half_day is set as well. */
+  minutes?: number | null;
   note: string | null;
   /** Shifts of these days that somebody else took over: the hours the person would have worked. */
   covered?: Array<{ shift: string; date: string; minutes: number }> | null;
@@ -118,7 +120,7 @@ export function toEntry(r: EntryRow): TimeEntry {
   };
 }
 export function toAbsence(r: AbsenceRow): Absence {
-  return { id: r.id, userId: r.user_id, dateFrom: r.date_from, dateTo: r.date_to, type: r.type, portion: r.half_day ? 0.5 : 1, note: r.note, status: r.status };
+  return { id: r.id, userId: r.user_id, dateFrom: r.date_from, dateTo: r.date_to, type: r.type, portion: r.half_day ? 0.5 : 1, minutes: r.minutes ?? null, note: r.note, status: r.status };
 }
 
 // ---------- users ----------
@@ -272,11 +274,11 @@ export async function listOrgAbsences(db: DbClient, orgId: string, from: ISODate
   const { rows } = await db.query<AbsenceRow>(sql + ` order by date_from`, params);
   return rows;
 }
-export async function insertAbsence(db: DbClient, orgId: string, userId: string, actorId: string, a: { dateFrom: ISODate; dateTo: ISODate; type: AbsenceType; halfDay: boolean; note: string | null; status: AbsenceRow['status']; batch?: string }): Promise<AbsenceRow> {
+export async function insertAbsence(db: DbClient, orgId: string, userId: string, actorId: string, a: { dateFrom: ISODate; dateTo: ISODate; type: AbsenceType; halfDay: boolean; minutes?: number | null; note: string | null; status: AbsenceRow['status']; batch?: string }): Promise<AbsenceRow> {
   const { rows } = await db.query<AbsenceRow>(
-    `insert into zt_absences (org_id, user_id, date_from, date_to, type, half_day, note, status, created_by, batch, decided_by, decided_at)
-     values ($1,$2,$3,$4,$5,$6,$7,$8,$9::uuid,$10, case when $8::text = 'approved' then $9::uuid else null end, case when $8::text = 'approved' then now() else null end) returning *`,
-    [orgId, userId, a.dateFrom, a.dateTo, a.type, a.halfDay, a.note, a.status, actorId, a.batch ?? null],
+    `insert into zt_absences (org_id, user_id, date_from, date_to, type, half_day, note, status, created_by, batch, minutes, decided_by, decided_at)
+     values ($1,$2,$3,$4,$5,$6,$7,$8,$9::uuid,$10,$11, case when $8::text = 'approved' then $9::uuid else null end, case when $8::text = 'approved' then now() else null end) returning *`,
+    [orgId, userId, a.dateFrom, a.dateTo, a.type, a.halfDay || !!a.minutes, a.note, a.status, actorId, a.batch ?? null, a.minutes ?? null],
   );
   return rows[0];
 }
