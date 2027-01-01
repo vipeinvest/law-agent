@@ -132,6 +132,8 @@ export const ACTION_LABELS: Record<string, string> = {
   'shift.swap_withdraw': 'Tausch zurückgezogen',
   'shift.swap_refuse': 'Tausch nicht freigegeben',
   'shift.swap': 'Schicht getauscht',
+  'casual.registered': 'Tag als bei der ÖGK angemeldet vermerkt',
+  'casual.undone': 'Anmeldung eines Tages zurückgenommen',
   'oncall.plan': 'Rufbereitschaft eingeteilt oder geändert',
   'trip.create': 'Fahrt eingetragen',
   'trip.update': 'Fahrt geändert',

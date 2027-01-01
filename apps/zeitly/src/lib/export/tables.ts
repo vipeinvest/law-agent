@@ -109,6 +109,11 @@ export function personTables(db: DbClient, org: OrgRow, projects: ProjectRow[], 
       rows: async (ids) => (await listDuties(db, org.id, ids, FIRST, LAST)).map((d) => ({ userId: d.userId, cells: [fmtDate(d.date), d.start, d.end] })),
     },
     {
+      name: 'Anmeldungen ÖGK (fallweise)',
+      head: ['Tag', 'Vermerkt'],
+      rows: (ids) => all(db.query<{ user_id: string; date: string; created_at: string }>(`select user_id, to_char(date, 'YYYY-MM-DD') as date, created_at from zt_casual_days where org_id = $1 and user_id = any($2::uuid[]) order by date`, [org.id, ids]), (r) => [fmtDate(r.date), at(r.created_at)]),
+    },
+    {
       name: 'Fahrten',
       head: ['Datum', 'Von – nach', 'Zweck', 'Fahrzeug', 'Kilometer', 'Mitfahrende', 'Kilometerstand', 'Stand', 'Bezahlt €'],
       rows: async (ids) => (await listTrips(db, org.id, FIRST, LAST, ids)).map((x) => ({ userId: x.userId, cells: [fmtDate(x.date), routeOf(x), x.purpose, VEHICLES[x.vehicle], x.km, x.passengers || null, x.odometer, x.refused ? `nicht übernommen: ${x.refused}` : x.paid ? 'abgerechnet' : 'offen', x.amount] })),

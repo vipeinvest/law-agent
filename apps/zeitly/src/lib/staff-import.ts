@@ -90,6 +90,8 @@ export interface StaffRow {
   /** A long and a short week in turn. */
   weeks?: TwoWeeks;
   byRoster: boolean;
+  /** Hired by the day: each day is registered on its own. */
+  casual?: true;
   startDate: string | null;
   /** Days ahead in the contract that somebody has to think of. */
   probation: string | null;
@@ -422,6 +424,7 @@ function withBreak(text: string, weeklyMinutes: number): { hours: DayHours; paus
 const minutesOf = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3));
 
 /** The part of a full week that a text speaks of: "50 %", "7/10 Dienst" in a pharmacy, "1/2 Stelle", "Vollzeit". Null where it is none, NaN where it makes no sense. */
+const CASUAL = /^fallweise(?:[- ]?beschäftigt(?:er?|e[:*]r)?| beschäftigung)?$/i;
 function shareOfFull(s: string): number | null {
   if (/^(vollzeit|vz|vollbeschäftigt|voll)$/i.test(s)) return 1;
   const [, percent] = /^(\d{1,3}(?:[.,]\d+)?) ?%$/.exec(s) ?? [];
@@ -579,8 +582,9 @@ function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: strin
     const three = /(?:(?:lange?|kurze?) ?[/,-] ?){2,}(?:lange?|kurze?)\b/i.test(cell('workDays'));
     if (three) wrong('workDays', 'Drei Wochen im Wechsel gehen nur nach Dienstplan. Schreib „Dienstplan“ in die Spalte');
     const days = read<number[] | 'plan' | null>('workDays', null, (t) => (three ? 'plan' : (parseWorkDays(t) ?? daysByNumber(t, defaults.targetMode === 'plan'))), 'Arbeitstage unklar, z. B. Mo–Fr oder Dienstplan');
+    const casual = r.some((c) => CASUAL.test(c.trim()));
     // a number of days says nothing against the roster
-    const byRoster = days === 'plan' || (days === null && onlyWhenCalled(cell('weeklyHours'))) || (defaults.targetMode === 'plan' && (days === null || !!daysByNumber(cell('workDays'), true)));
+    const byRoster = days === 'plan' || (casual && days === null) || (days === null && onlyWhenCalled(cell('weeklyHours'))) || (defaults.targetMode === 'plan' && (days === null || !!daysByNumber(cell('workDays'), true)));
     const workDays = [...new Set([...(Array.isArray(days) ? days : defaults.workDays), ...(byRoster ? [] : (school?.days ?? []))])].sort();
     const hoursText = withHours?.[2] ?? cell('weeklyHours');
     // a share of full-time work: "50 %", 50 below "Ausmaß in %", or 0.5
@@ -599,7 +603,7 @@ function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: strin
     }
     const inTurn = weeksInTurn(cell('workDays'));
     const perWeek = inTurn ? 4.5 : workDays.length;
-    const weeklyMinutes = read('weeklyHours', timed || defaults.weeklyMinutes, (t) => weekHours(/^\d+([.,]\d+)?$/.test(share) ? `${share}%` : t, defaults.weeklyMinutes), 'Wochenstunden unklar, z. B. 38,5', hoursText);
+    const weeklyMinutes = read('weeklyHours', timed || (casual ? 0 : defaults.weeklyMinutes), (t) => weekHours(/^\d+([.,]\d+)?$/.test(share) ? `${share}%` : t, defaults.weeklyMinutes), 'Wochenstunden unklar, z. B. 38,5', hoursText);
     const inHours = (f: StaffField) => /(?<!\p{L})(h|std|stunden)(?!\p{L})/u.test(heading(f)) || /\d ?(h|std\.?|stunden)$/i.test(cell(f));
     const vacation = (f: 'vacationDays' | 'vacationLeft') => (s: string) => {
       if (!inHours(f)) return ((n) => (n === null ? null : onOwnDays(n, perWeek, req.vacationBasis)))(parseDays(s));
@@ -616,10 +620,11 @@ function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: strin
       email,
       personnelNo: cell('personnelNo') || null,
       weeklyMinutes,
-      usualHours: !hoursText && !timed,
+      usualHours: !hoursText && !timed && !casual,
       ...((share || shareOfFull(hoursText)) && { ofFull: true as const }),
       workDays,
       byRoster,
+      ...(casual && { casual }),
       startDate,
       probation: null,
       fixedTerm: null,
@@ -821,7 +826,7 @@ export async function importStaff(db: DbClient, s: Session, actor: AuditActor, r
     }
     for (const r of list.filter((x) => x.state === 'new')) {
       // the hire date may lie years back, and without one it stays open instead of looking like a new hire; the account starts now with the balance of the list
-      const employment: Employment = { ...defaults, weeklyMinutes: r.weeklyMinutes, workDays: r.workDays, dailyPattern: r.dayHours, weeks: r.weeks, targetMode: r.byRoster ? 'plan' : undefined, ...(req.readiness && r.weeklyMinutes > 2400 && { readinessWeekMinutes: Math.max(READINESS_WEEK, r.weeklyMinutes) }), allIn: r.allIn || defaults.allIn, vacationDaysPerYear: r.vacationDays, openingBalanceMinutes: r.openingBalanceMinutes, startDate: r.startDate ?? undefined, ...(req.leaveAtTerm && r.fixedTerm && { endDate: r.fixedTerm }), trackingStart: req.fromMonthStart ? `${today.slice(0, 7)}-01` : today, ...(r.birthDate && { birthDate: r.birthDate }), ...(r.hourlyCost !== null && { hourlyCost: r.hourlyCost }) };
+      const employment: Employment = { ...defaults, weeklyMinutes: r.weeklyMinutes, workDays: r.workDays, dailyPattern: r.dayHours, weeks: r.weeks, targetMode: r.byRoster ? 'plan' : undefined, ...(r.casual && { casual: true }), ...(req.readiness && r.weeklyMinutes > 2400 && { readinessWeekMinutes: Math.max(READINESS_WEEK, r.weeklyMinutes) }), allIn: r.allIn || defaults.allIn, vacationDaysPerYear: r.vacationDays, openingBalanceMinutes: r.openingBalanceMinutes, startDate: r.startDate ?? undefined, ...(req.leaveAtTerm && r.fixedTerm && { endDate: r.fixedTerm }), trackingStart: req.fromMonthStart ? `${today.slice(0, 7)}-01` : today, ...(r.birthDate && { birthDate: r.birthDate }), ...(r.hourlyCost !== null && { hourlyCost: r.hourlyCost }) };
       const { rows: user } = await c.query<UserRow>(`insert into zt_users (id, org_id, email, name, role, personnel_no, employment, department_id, phone, lang) values ($9,$1,$2,$3,$10,$4,$5,$6,$7,$8) returning *`, [s.org.id, r.email || null, r.name, r.personnelNo, JSON.stringify(employment), r.department && departments.get(r.department.toLowerCase()), r.phone, r.lang, ids.get(r.row), r.leads && r.email ? 'manager' : 'employee']);
       const lead = leads.get(r.row);
       if (lead) user[0].manager_id = lead.id ?? ids.get(lead.row!)!;

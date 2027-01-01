@@ -15,7 +15,7 @@ let owner: string;
 const YEAR = new Date().getUTCFullYear();
 const OLD = YEAR - 10; // before the cut-off
 const KEPT = YEAR - 5; // inside the 7 years
-const PERSONAL_TABLES = ['zt_files', 'zt_documents', 'zt_employee_profiles', 'zt_onboarding', 'zt_timers', 'zt_sessions', 'zt_availability', 'zt_oncall', 'zt_trips', 'zt_journeys', 'zt_expenses', 'zt_user_qualifications', 'zt_youth_records', 'zt_sick_claims', 'zt_pay_terms', 'zt_contract_dates'];
+const PERSONAL_TABLES = ['zt_files', 'zt_documents', 'zt_employee_profiles', 'zt_onboarding', 'zt_timers', 'zt_sessions', 'zt_availability', 'zt_oncall', 'zt_casual_days', 'zt_trips', 'zt_journeys', 'zt_expenses', 'zt_user_qualifications', 'zt_youth_records', 'zt_sick_claims', 'zt_pay_terms', 'zt_contract_dates'];
 
 beforeAll(async () => {
   db = await openTestDb();
@@ -41,6 +41,7 @@ async function person(email: string, name: string, opts: { active?: boolean; end
   await db.query(`insert into zt_mail_log (org_id, to_email, template, subject, status) values ($1,$2,'invite','Einladung','sent')`, [org, email]);
   await db.query(`insert into zt_availability (org_id, user_id, kind, weekday) values ($1,$2,'no',1)`, [org, id]);
   await db.query(`insert into zt_oncall (org_id, user_id, date, start_time, end_time) values ($1,$2,$3,'17:00','08:00')`, [org, id, `${KEPT}-03-02`]);
+  await db.query(`insert into zt_casual_days (org_id, user_id, date) values ($1,$2,$3)`, [org, id, `${KEPT}-03-02`]);
   await db.query(`insert into zt_trips (org_id, user_id, date, origin, destination, purpose, vehicle, km) values ($1,$2,$3,'Wien','Linz','Kunde','car',184)`, [org, id, `${KEPT}-03-02`]);
   await db.query(`insert into zt_journeys (org_id, user_id, from_date, from_time, to_date, to_time, destination, purpose) values ($1,$2,$3,'08:00',$3,'18:00','Linz','Kunde')`, [org, id, `${KEPT}-03-02`]);
   await db.query(`insert into zt_expenses (org_id, user_id, date, kind, purpose, amount) values ($1,$2,$3,'other','Schrauben',5)`, [org, id, `${KEPT}-03-02`]);

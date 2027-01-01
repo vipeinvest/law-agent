@@ -30,6 +30,7 @@ const WHY: Record<string, string> = {
   zt_periods: 'eingereichte Monate',
   zt_shifts: 'Schichten im Dienstplan',
   zt_oncall: 'Tage im Plan der Rufbereitschaft',
+  zt_casual_days: 'Tage, die bei der ÖGK angemeldet sind',
   zt_trips: 'eingetragene Fahrten',
   zt_journeys: 'eingetragene Dienstreisen',
   zt_expenses: 'eingetragene Auslagen',

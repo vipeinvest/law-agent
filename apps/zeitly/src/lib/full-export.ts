@@ -40,6 +40,7 @@ const PERSON_TABLES: Array<{ table: string; key?: string; whole?: boolean; only?
   { table: 'zt_timers' },
   { table: 'zt_shifts', only: `status = 'published'` },
   { table: 'zt_oncall' },
+  { table: 'zt_casual_days' },
   { table: 'zt_trips' },
   { table: 'zt_journeys' },
   { table: 'zt_expenses' },

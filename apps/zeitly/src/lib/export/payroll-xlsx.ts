@@ -18,6 +18,7 @@ import { formatMinutes, toLocalTime } from '@/domain/time';
 import { balanceOf } from '@/domain/workday';
 import { siteName } from '@/domain/places';
 import type { EntryLocation } from '@/domain/types';
+import type { CasualWork } from '../casual';
 import type { PersonHours } from '../extra-hours';
 import { SICK_PAY_NOTE, type SickPayPart } from '../sick-pay';
 
@@ -43,13 +44,15 @@ export interface PayrollExtras {
   absences: AbsenceSpan[];
   /** Sick leave beyond full pay. */
   sickPay: SickPayPart[];
+  /** Days of people hired by the day. */
+  casual: CasualWork[];
   /** Items of earlier months that payroll was not told yet. */
   late: PayItem[];
   /** Extra hours of part-time people in the quarter that ends with the month. */
   quarter: PersonHours[];
 }
 
-export async function buildPayrollXlsx(org: OrgRow, data: OrgMonth, { corrected = [], leaving = [], telework = [], absences = [], sickPay = [], late = [], quarter = [] }: Partial<PayrollExtras> = {}): Promise<Uint8Array> {
+export async function buildPayrollXlsx(org: OrgRow, data: OrgMonth, { corrected = [], leaving = [], telework = [], absences = [], sickPay = [], casual = [], late = [], quarter = [] }: Partial<PayrollExtras> = {}): Promise<Uint8Array> {
   const wb = new ExcelJS.Workbook();
   wb.creator = 'Fairhours';
   wb.created = new Date();
@@ -284,6 +287,18 @@ export async function buildPayrollXlsx(org: OrgRow, data: OrgMonth, { corrected 
     style(wk);
     wk.addRow([]);
     wk.addRow([SICK_PAY_NOTE]);
+  }
+  if (casual.length) {
+    const wf = wb.addWorksheet('Fallweise Beschäftigte');
+    wf.columns = [
+      { header: 'Personalnr', key: 'pn' },
+      { header: 'Name', key: 'name' },
+      { header: 'Tag', key: 'date' },
+      { header: 'Stunden', key: 'hours' },
+      { header: 'Angemeldet', key: 'registered' },
+    ];
+    for (const x of casual) wf.addRow({ pn: x.pn, name: x.name, date: fmtDate(x.date), hours: hoursDecimal(x.minutes), registered: x.registered ? fmtDate(x.registered) : 'nein' });
+    style(wf);
   }
   const changes = staffChanges(data);
   if (changes.length) {

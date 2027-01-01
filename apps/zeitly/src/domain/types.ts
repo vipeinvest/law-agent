@@ -231,6 +231,8 @@ export interface Employment {
   hourlyCost?: number | null;
   /** Customers pay the project's rate for apprentices and helpers, where it has one. */
   helper?: boolean;
+  /** Hired by the day, "fallweise beschäftigt": each day is registered with the health insurance on its own. */
+  casual?: boolean;
   /** Veröffentlichte Schichten am Folgetag automatisch als Ist übernehmen, wenn nichts gestempelt wurde (Bestätigung beim Monatsabschluss). */
   autoAdoptPlan?: boolean;
   /** Not more than these minutes in a month, for somebody paid by the hour below the earnings limit (§ 5 Abs 2 ASVG). */

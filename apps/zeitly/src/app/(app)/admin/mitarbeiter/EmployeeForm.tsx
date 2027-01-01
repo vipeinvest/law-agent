@@ -428,7 +428,7 @@ export function EmployeeForm({ initial, version: opened, managers, departments, 
             {emp.recordsTime !== false && vacationField}
             {emp.recordsTime !== false && startField}
             {emp.recordsTime !== false && termFields}
-            <More fresh={!v.id} what="Zeiterfassung ab, geringfügig, Startsaldo, Gleitzeit, All-in, Kostensatz, Alter unter 18, Austritt">
+            <More fresh={!v.id} what="Zeiterfassung ab, geringfügig, fallweise, Startsaldo, Gleitzeit, All-in, Kostensatz, Alter unter 18, Austritt">
               <Field label="Erfassungsart" htmlFor="e-rm" hint="„Nur Dauer“ nur bei weitgehend selbstbestimmter Arbeitszeit/Arbeitsort (§ 26 Abs 3 AZG).">
                 <select id="e-rm" className="input" value={emp.recordMode} onChange={(e) => setEmp({ recordMode: e.target.value as Employment['recordMode'] })}>
                   <option value="full">Beginn, Ende, Pausen</option>
@@ -443,6 +443,13 @@ export function EmployeeForm({ initial, version: opened, managers, departments, 
                 <span>
                   Kunden zahlen den Satz für Lehrlinge und Hilfskräfte
                   <span className="block text-xs text-muted">Gilt bei Projekten, die dafür einen eigenen Stundensatz haben.</span>
+                </span>
+              </label>
+              <label className="flex items-start gap-2 text-sm">
+                <input type="checkbox" className="mt-1" checked={!!emp.casual} onChange={(e) => setEmp({ casual: e.target.checked })} />
+                <span>
+                  Fallweise beschäftigt
+                  <span className="block text-xs text-muted">Tageweise und jedes Mal kürzer als eine Woche. Die Teamseite zeigt dann, welche Tage bei der ÖGK noch anzumelden sind.</span>
                 </span>
               </label>
               <Field label="Höchstens Stunden im Monat" htmlFor="e-month" hint="Für geringfügig Beschäftigte, die nach Stunden bezahlt werden: 551,10 € im Monat (2027) geteilt durch den Bruttolohn je Stunde. Dienstplan und Ersatzsuche warnen, bevor es mehr wird. Leer: keine Grenze.">

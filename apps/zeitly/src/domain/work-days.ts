@@ -10,7 +10,7 @@ const PART = '(?:tag|nacht|früh|spät|nachmittag)';
 /** Duties that say nothing about the days: "12-Std-Dienste", "Tag/Nacht", "3-Schicht-Betrieb", "nach Bedarf". */
 const DUTY = new RegExp(`^(?:nur |im )?(?:\\d{1,2}[ -]?(?:h|std\\.?|stunden)[ -]?(?:dienste?n?|schicht(?:en)?)|${PART}(?:dienste?|schicht)?-?(?:(?: ?[/,+&] ?| und | u\\.? )${PART}(?:dienste?|schicht)?-?)+|nacht(?:dienste?|schicht(?:en)?)|(?:[2-5][ -]?|zwei|drei|vier|fünf)?schicht(?:[ -]?betrieb)?|radl(?:dienst)?|rollierend)$`);
 /** Somebody who only comes when called has no hours of the week either. */
-const CALLED = /^(?:(?:nach|bei|n\.?|je nach) ?bedarf|auf abruf|fallweise|gelegentlich)$/;
+const CALLED = /^(?:(?:nach|bei|n\.?|je nach) ?bedarf|auf abruf|fallweise(?: beschäftigt)?|gelegentlich)$/;
 export const onlyWhenCalled = (text: string): boolean => CALLED.test(text.trim().toLowerCase().replace(/\s+/g, ' '));
 const FILLER = /(?<!\p{L})(?:je|nach|laut|lt|gemäß|dem|tage)(?!\p{L})\.?/gu;
 const dayOf = (word: string) => 1 + Math.max(SHORT.indexOf(word), NAMES.findIndex((re) => new RegExp(`^(?:${re})$`).test(word)));

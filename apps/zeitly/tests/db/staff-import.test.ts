@@ -993,3 +993,28 @@ it('the end of a season is the end of the contract and no qualification', async 
   }
   expect((await read('Name\tSaison\tSaisonstart\nIvan Petrovic\tSommer\t01.03.2031')).columns.fixedTerm).toBeUndefined();
 });
+
+describe('people hired by the day', () => {
+  const preview = async (text: string) => {
+    const { table, columns } = await read(text);
+    return post({ table, columns });
+  };
+  it.each([
+    ['in a column of its own', 'Name;Wochenstunden;Beschäftigung\nAnna Lang;38,5;Vollzeit\nBora Kaya;;fallweise beschäftigt'],
+    ['instead of hours', 'Name;Wochenstunden\nAnna Lang;38,5\nBora Kaya;fallweise'],
+    ['instead of days', 'Name;Arbeitstage\nAnna Lang;Mo-Fr\nBora Kaya;Fallweise'],
+  ])('%s', async (_, text) => {
+    const { rows } = await preview(text);
+    expect(rows[0].casual).toBeUndefined();
+    expect(rows[1]).toMatchObject({ state: 'new', casual: true, weeklyMinutes: 0, byRoster: true, usualHours: false });
+  });
+  it('are not those who come when they are needed', async () => {
+    expect((await preview('Name;Wochenstunden\nBora Kaya;nach Bedarf')).rows[0]).toMatchObject({ weeklyMinutes: 0, byRoster: true });
+    expect((await preview('Name;Wochenstunden\nBora Kaya;nach Bedarf')).rows[0].casual).toBeUndefined();
+  });
+  it('keep that in the contract', async () => {
+    await run('Name;Wochenstunden\nFanny Fallweise;fallweise');
+    const { rows } = await b.db.query<{ employment: { casual?: boolean } }>(`select employment from zt_users where org_id = $1 and name = 'Fanny Fallweise'`, [b.orgId]);
+    expect(rows[0].employment.casual).toBe(true);
+  });
+});

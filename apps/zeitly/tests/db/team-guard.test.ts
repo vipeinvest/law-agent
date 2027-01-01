@@ -58,6 +58,7 @@ const ROUTES: Record<string, 'person' | 'week' | 'export' | 'admin' | 'payroll' 
   'admin/qualifications': 'week', // tests/db/qualifications.test.ts
   'admin/sick-claims': 'payroll', // tests/db/sick-subsidy.test.ts
   'admin/contract-dates': 'admin',
+  'admin/casual': 'payroll', // whoever registers the days of casual workers: tests/db/casual.test.ts
   'admin/pay-terms': 'payroll', // salaries, not for managers: tests/db/all-in.test.ts
   'admin/youth': 'admin', // tests/db/youth-register.test.ts
   'admin/retention': 'admin',

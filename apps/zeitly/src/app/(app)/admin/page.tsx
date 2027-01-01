@@ -10,6 +10,7 @@ import { hasRole, requireSession } from '@/lib/auth';
 import { evaluateOrgMonth } from '@/lib/export/common';
 import { isLockedStatus, listEntriesOf, listOrgAbsences, recordsTime, visibleUsers } from '@/lib/repo';
 import { addDays, toISODate, weekStart } from '@/domain/time';
+import { openCasual } from '@/lib/casual';
 import { uncoveredDuties } from '@/lib/oncall';
 import { waitingQuestions } from '@/lib/payroll-questions';
 import { unfilledShifts } from '@/lib/replacement';
@@ -40,6 +41,7 @@ import { todayBoard, type ClockNow } from '@/lib/today';
 import { StartSteps } from './StartSteps';
 import { EndAccess, EndClock, RemindAll, RemindButton } from './OpenPoints';
 import { PersonLink, Today } from './Today';
+import { CasualDays } from './CasualDays';
 import { Handovers } from './Handovers';
 import { SwapCard } from './SwapCard';
 import { ChristmasDays } from './ChristmasDays';
@@ -109,6 +111,7 @@ export default async function AdminHome({ searchParams }: { searchParams: { m?: 
   const gaps = data.employees.filter((e) => !isLockedStatus(e.period?.status)).map((e) => ({ user: e.user, days: missingOf(e, requests, timers.find((t) => t.user_id === e.user.id)) })).filter((g) => g.days.length);
   const unplanned = data.employees.filter((e) => !isLockedStatus(e.period?.status)).map((e) => ({ user: e.user, days: workedUnplanned(e) })).filter((x) => x.days.length);
   const toRemind = gaps.map((g) => g.user).filter((u) => u.active && u.email && u.id !== s.user.id).map((u) => ({ id: u.id, name: u.name }));
+  const casual = isCurrent && !closed ? (await openCasual(db, s)).filter((d) => visible.some((u) => u.id === d.userId)) : [];
   const uncovered = isCurrent ? await uncoveredDuties(db, s) : [];
   const asked = isCurrent && hasRole(s.user, 'admin') ? await waitingQuestions(db, s.org.id) : null;
   const unfilled = isCurrent && canAct ? await unfilledShifts(db, s) : [];
@@ -277,6 +280,7 @@ export default async function AdminHome({ searchParams }: { searchParams: { m?: 
         </Suspense>
       )}
 
+      <CasualDays days={casual} />
       <Handovers wishes={wishes} />
       {isCurrent && canAct && (
         <Suspense>

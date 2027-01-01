@@ -320,6 +320,7 @@ async function purgePerson(c: DbClient, p: Person): Promise<PurgeCounts> {
   await c.query(`delete from zt_vacation_bookings where user_id = $1`, [p.id]);
   await c.query(`delete from zt_corrections where user_id = $1`, [p.id]);
   await c.query(`delete from zt_oncall where user_id = $1`, [p.id]);
+  await c.query(`delete from zt_casual_days where user_id = $1`, [p.id]);
   await c.query(`delete from zt_trips where user_id = $1`, [p.id]);
   await c.query(`delete from zt_journeys where user_id = $1`, [p.id]);
   await c.query(`delete from zt_expenses where user_id = $1`, [p.id]);
@@ -414,6 +415,7 @@ export async function runRetention(db: Db, orgId: string, actor: AuditActor): Pr
     await c.query(`delete from zt_pay_terms t where ${OLD_SALARY}`, [orgId, cutoffDate]);
     await c.query(`delete from zt_contract_dates where org_id = $1 and due <= $2::date and ${FREE}`, [orgId, cutoffDate]);
     await c.query(`delete from zt_oncall where org_id = $1 and date <= $2::date and ${FREE}`, [orgId, cutoffDate]);
+    await c.query(`delete from zt_casual_days where org_id = $1 and date <= $2::date and ${FREE}`, [orgId, cutoffDate]);
     await c.query(`delete from zt_trips where org_id = $1 and date <= $2::date and ${FREE}`, [orgId, cutoffDate]);
     await c.query(`delete from zt_journeys where org_id = $1 and ${LAST_DAY} <= $2::date and ${FREE}`, [orgId, cutoffDate]);
     await c.query(`delete from zt_expenses where org_id = $1 and date <= $2::date and ${FREE}`, [orgId, cutoffDate]);

@@ -5441,3 +5441,33 @@ test('a guard has normal days of twelve hours, entered with the contract', async
   expect(await overtime()).toMatch(/\n0:00 h/);
   await owner.close();
 });
+
+test('somebody hired by the day: the office sees which days to register, and ticks them', async ({ browser }) => {
+  const name = `Fanny Fallweise ${Date.now() % 1e6}`;
+  const { id } = await createPerson(browser, name, { weeklyMinutes: 0, targetMode: 'plan' });
+  const owner = await ownerContext(browser);
+  const page = await owner.newPage();
+  await page.goto(`/admin/mitarbeiter/${id}?tab=stammdaten`);
+  const more = page.getByText('Zeiterfassung ab, geringfügig, fallweise');
+  if (!(await page.getByRole('checkbox', { name: /Fallweise beschäftigt/ }).isVisible())) await more.click();
+  await page.getByRole('checkbox', { name: /Fallweise beschäftigt/ }).check();
+  await page.getByRole('button', { name: 'Speichern', exact: true }).click();
+  await expect(page.getByText('Gespeichert').first()).toBeVisible();
+
+  const week = localDate(new Date(Date.now() + 7 * 86400_000));
+  expect((await owner.request.post('/api/admin/shifts', { data: { action: 'upsert', shift: { userId: id, date: week, start: '16:00', end: '22:00', breakMinutes: 0, location: 'office' } } })).ok()).toBe(true);
+  const monday = localDate(new Date(new Date(`${week}T12:00:00`).getTime() - ((new Date(`${week}T12:00:00`).getDay() + 6) % 7) * 86400_000));
+  expect((await owner.request.post('/api/admin/shifts', { data: { action: 'publish', monday, force: true, notify: false } })).ok()).toBe(true);
+
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.goto('/admin');
+  const day = page.getByTestId('casual').getByRole('listitem').filter({ hasText: name });
+  await expect(day).toContainText('ab 16:00');
+  if (process.env.SHOT) await day.screenshot({ path: `${process.env.SHOT}/fallweise-tag.png` });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
+  await day.getByRole('button', { name: /angemeldet$/ }).click();
+  await expect(page.getByText('1 Person für')).toBeVisible();
+  await expect(day).toHaveCount(0);
+  await page.getByRole('button', { name: 'Rückgängig' }).click();
+  await expect(day).toBeVisible();
+});
