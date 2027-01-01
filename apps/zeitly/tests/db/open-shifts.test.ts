@@ -166,6 +166,76 @@ describe('open shifts', () => {
     expect((await offers()).map((o) => o.status).sort()).toEqual(['accepted', 'withdrawn']);
   });
 
+  describe('several of the same shift', () => {
+    const three = async () => {
+      await plan(nina, { departmentId: bar, count: 3 });
+      return list(nina);
+    };
+    const ask = async (id: string, userIds: string[]) => post(nina, { action: 'ask', id, userIds, seen: await seen(nina, id) });
+    const text = async (like: string) => (await import('@/lib/mail')).getLastMails().find((m) => m.subject.startsWith(like))!.text;
+
+    it('one question is good for all of them: whoever agrees has the next one', async () => {
+      const [x, y, z] = await three();
+      expect((await post(nina, { action: 'candidates', id: y.id })).body.shift.same).toBe(3);
+      await ask(x.id, [eva, tom]);
+      expect(await text('Kannst du')).toContain('3 Personen werden gebraucht.');
+      expect((await list(nina)).map((o) => [o.asked, o.declined])).toEqual([[2, 0], [2, 0], [2, 0]]);
+      expect((await answer(eva, true)).body).toEqual({ accepted: true });
+      expect(await text('Eva Frei springt ein')).toContain('Davon sind noch 2 frei. Eine gefragte Person hat noch nicht geantwortet und kann zusagen.');
+      expect((await list(nina)).map((o) => [o.id, o.asked])).toEqual([[y.id, 1], [z.id, 1]]);
+      expect((await offersFor(b.db, await b.session(tom))).map((o) => o.state)).toEqual(['open']);
+      expect((await answer(tom, true)).body).toEqual({ accepted: true });
+      expect(await text('Tom Voll springt ein')).toContain('Davon ist noch eine frei, und alle Gefragten haben geantwortet.');
+      expect([(await row(x.id)).user_id, (await row(y.id)).user_id]).toEqual([eva, tom]);
+      expect((await list(nina)).map((o) => [o.id, o.asked])).toEqual([[z.id, 0]]);
+    });
+
+    it('nobody is asked twice, and whoever said no is known at each of them', async () => {
+      const [x, y] = await three();
+      await ask(x.id, [eva, tom]);
+      await ask(y.id, [eva]);
+      expect((await offers()).filter((o) => o.user_id === eva)).toHaveLength(1);
+      await answer(tom, false);
+      const who = (await post(nina, { action: 'candidates', id: y.id })).body.candidates as Array<{ name: string; offer: string | null }>;
+      expect(Object.fromEntries(who.filter((c) => c.offer).map((c) => [c.name, c.offer]))).toEqual({ 'Eva Frei': 'open', 'Tom Voll': 'declined' });
+      // ended at one of them, ended for all
+      expect((await post(nina, { action: 'unask', id: y.id })).body).toEqual({ count: 1 });
+      expect((await offers()).map((o) => o.status).sort()).toEqual(['declined', 'withdrawn']);
+    });
+
+    it('the question goes on when the shift is given away, changed or deleted', async () => {
+      const [x, y, z] = await three();
+      await ask(x.id, [eva, tom]);
+      await post(nina, { action: 'assign', id: x.id, userId: eva, seen: await seen(nina, x.id) });
+      expect((await list(nina)).map((o) => o.asked)).toEqual([1, 1]);
+      await post(nina, { action: 'open', shift: { id: y.id, date: TUE, start: '11:00', end: '16:00', breakMinutes: 30, location: 'office', departmentId: bar } });
+      expect((await list(nina)).map((o) => [o.start, o.asked])).toEqual([['10:00', 1], ['11:00', 0]]);
+      // the last one of its kind
+      await post(nina, { action: 'open_delete', id: z.id });
+      expect((await offers()).map((o) => o.status)).toEqual(['withdrawn', 'withdrawn']);
+    });
+
+    it('shifts for other people are not the same', async () => {
+      await plan(nina, { departmentId: bar });
+      await plan(nina, { departmentId: kitchen });
+      const [x] = await list(nina);
+      await ask(x.id, [eva, tom]);
+      await answer(eva, true);
+      expect((await offers()).map((o) => o.status).sort()).toEqual(['accepted', 'withdrawn']);
+    });
+
+    it('two who agree at the same moment both have one', async () => {
+      const [x] = await three();
+      await ask(x.id, [eva, tom]);
+      const { answerOffer } = await import('@/lib/replacement');
+      const open = await offers();
+      const [se, st] = [await b.session(eva), await b.session(tom)];
+      const both = await Promise.all([[se, eva], [st, tom]].map(([s, u]) => answerOffer(b.db, s as typeof se, { id: null, email: 'x', ip: null }, open.find((o) => o.user_id === u)!.id, true)));
+      expect(both).toEqual([{ accepted: true }, { accepted: true }]);
+      expect(await list(nina)).toHaveLength(1);
+    });
+  });
+
   it('a change ends the questions, a new department does not', async () => {
     await plan(nina, { departmentId: bar });
     const [x] = await list(nina);

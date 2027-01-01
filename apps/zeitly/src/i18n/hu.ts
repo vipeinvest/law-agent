@@ -1017,6 +1017,7 @@ const dict: Dict = {
   'In {app} kannst du geplante Tage mit einem Tipp als gearbeitet übernehmen, wenn alles wie geplant war – Abweichungen bitte stempeln oder nachtragen.': 'Ha minden a terv szerint történt, az alkalmazásban ({app}) egy koppintással ledolgozottként átveheted a beosztott napokat. Ha eltérés volt, kérjük, a tényleges időt rögzítsd.',
   'Kannst du diese Schicht übernehmen?': 'Át tudod venni ezt a műszakot?',
   'Wer zuerst zusagt, bekommt die Schicht. Du entscheidest frei, ein Nein ist in Ordnung.': 'Aki először igent mond, azé a műszak. Szabadon döntesz, a nem is rendben van.',
+  '{n} Personen werden gebraucht. Wer zuerst zusagt, ist dabei. Du entscheidest frei, ein Nein ist in Ordnung.': '{n} emberre van szükség. Aki először igent mond, az dolgozik. Szabadon döntesz, a nem is rendben van.',
   'Zusagen oder absagen: {link}': 'Igen vagy nem: {link}',
   '{name} möchte tauschen: {give} gegen {get}': '{name} cserélne: {give} helyett {get}',
   '{name} möchte mit dir eine Schicht tauschen.': '{name} műszakot szeretne cserélni veled.',

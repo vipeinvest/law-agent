@@ -163,6 +163,15 @@ it('leaves alone what somebody was asked for, and whoever was not chosen', async
   expect((await post({ action: 'fill', id: first.id, userIds: [eva, tom] })).body).toEqual({ userId: null, why: 'asked' });
   expect((await post({ action: 'fill', id: second.id, userIds: [tom] })).body).toMatchObject({ userId: tom });
 });
+it('of several that are the same it leaves as many as people were asked for', async () => {
+  const [eva, tom, uli] = [await person('Eva', 2400), await person('Tom', 2400), await person('Uli', 2400)];
+  await post({ action: 'open', shift: { date: day(1), start: '10:00', end: '16:00', breakMinutes: 30, location: 'office', count: 2 } });
+  const [first, second] = await waiting();
+  await post({ action: 'ask', id: second.id, userIds: [eva], seen: (await post({ action: 'candidates', id: second.id })).body.seen });
+  expect((await post({ action: 'fill', id: second.id, userIds: [tom, uli] })).body).toMatchObject({ userId: expect.any(String) });
+  // the question is about the other one now
+  expect((await post({ action: 'fill', id: first.id, userIds: [tom, uli] })).body).toEqual({ userId: null, why: 'asked' });
+});
 it('says who has how many hours left; whoever works without a roster is not chosen', async () => {
   const rostered = await person('Rita', 2400);
   const office = await b.addUser('employee', 'Otto', { weeklyMinutes: 2400, workDays: [1, 2, 3, 4, 5] });

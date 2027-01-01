@@ -33,7 +33,7 @@ import { departmentKept, listPublishedShifts, listShifts, shiftVersion, type Shi
 import { getShift, isBooked, knownVersion, mailPlan, ofPeople, sameVersion, shiftLine, shiftTimes } from './roster';
 import { settleSwaps } from './swap-end';
 import { listDepartments, worksFor } from './departments';
-import { getOpenShift, listOpenShifts, lockShift, openShiftOf } from './open-shifts';
+import { getOpenShift, listOpenShifts, lockShift, openLike, openShiftOf, passOn, sameKind } from './open-shifts';
 import { shiftMinutes } from './period';
 import { assertCanManage, leadsOf, managersOf, plannedPeople } from './team';
 
@@ -228,6 +228,8 @@ interface OfferRow {
   handover_id: string | null;
 }
 export const offersOf = async (db: DbClient, orgId: string, shiftIds: string[]) => (await db.query<OfferRow>(`select * from zt_shift_offers where org_id = $1 and shift_id = any($2::uuid[]) and status in ('open','declined') order by created_at`, [orgId, shiftIds])).rows;
+/** One question is good for all open shifts of the same kind. */
+const alike = async (db: DbClient, orgId: string, sh: ShiftRow): Promise<string[]> => (sh.user_id ? [sh.id] : [...new Set([sh.id, ...(await openLike(db, orgId, sh)).map((x) => x.id)])]);
 /** An offer is only good for the shift as it was offered, and until it begins. */
 export const stillOffered = (o: Pick<OfferRow, 'offered'>, sh: ShiftRow) => !sh.removed && sameVersion(o.offered, shiftVersion(sh));
 /** `wish`: shown as a shift the person would like to give away. */
@@ -242,7 +244,7 @@ export const isOver = (sh: ShiftRow, org: OrgRow) => new Date(shiftTimes(sh, org
 export interface Replacement {
   /** The shift as it is shown; giving it away or asking for it is refused once it has changed. */
   seen: string;
-  shift: { id: string; date: string; start: string; end: string; breakMinutes: number; location: EntryLocation; project: string | null; note: string | null; /** qualifications it takes, by name */ needs: string[]; /** null: nobody has it yet */ person: string | null; /** why the person cannot come, if that is known */ away: string | null; /** the person would like to give it away */ wish: boolean; /** employees know this shift, so a change is told at once */ known: boolean; started: boolean; over: boolean; /** what the law says about the shift itself, whoever works it */ problems: string[] };
+  shift: { id: string; /** so many open shifts of this kind, one question is good for all of them */ same: number; date: string; start: string; end: string; breakMinutes: number; location: EntryLocation; project: string | null; note: string | null; /** qualifications it takes, by name */ needs: string[]; /** null: nobody has it yet */ person: string | null; /** why the person cannot come, if that is known */ away: string | null; /** the person would like to give it away */ wish: boolean; /** employees know this shift, so a change is told at once */ known: boolean; started: boolean; over: boolean; /** what the law says about the shift itself, whoever works it */ problems: string[] };
   candidates: Candidate[];
   /** There are people in the plans of other teams. */
   teams: boolean;
@@ -267,7 +269,8 @@ export async function findReplacement(db: DbClient, s: Session, id: string, othe
   const teams = await otherTeams(db, s, people, sh);
   const foreign = others ? teams : [];
   const at = await surroundings(db, s.org, [...people, ...foreign], sh, !!knownVersion(sh));
-  const offers = (await offersOf(db, s.org.id, [sh.id])).filter((o) => stillOffered(o, sh));
+  const same = await alike(db, s.org.id, sh);
+  const offers = (await offersOf(db, s.org.id, same)).filter((o) => stillOffered(o, sh));
   const departments = department || others ? await listDepartments(db, s.org.id) : [];
   const candidates = people.map((u): Candidate => {
     const last = offers.filter((o) => o.user_id === u.id).at(-1);
@@ -290,7 +293,7 @@ export async function findReplacement(db: DbClient, s: Session, id: string, othe
   const anybody = owner ? { ...owner, employment: { ...owner.employment, birthDate: null } } : { ...s.user, employment: {} };
   const problems = findings(s.org, anybody, [planEntry(sh, anybody.id, s.org.time_zone)], sh, []).map((v) => `${v.message} (${v.legalRef})`);
   const wish = await isOffered(db, sh);
-  return { seen: seenAs(sh, wish), shift: { id: sh.id, date: sh.date, start: sh.start_time, end: sh.end_time, breakMinutes: sh.break_minutes, location: sh.location, project: (await projectNames(db, s.org.id, [sh.project_id])).get(sh.project_id ?? '') ?? null, note: sh.note, needs: at.qualifications.filter((q) => sh.needs.includes(q.id)).map((q) => q.name), person: owner?.name ?? null, away: owner && (await awayText(db, s.org, owner, sh.date)), wish, known: !!knownVersion(sh), started: begins(sh, s.org) <= Date.now(), over: isOver(sh, s.org), problems }, candidates, teams: teams.length > 0, ...(others && { others: fromOthers }) };
+  return { seen: seenAs(sh, wish), shift: { id: sh.id, same: same.length, date: sh.date, start: sh.start_time, end: sh.end_time, breakMinutes: sh.break_minutes, location: sh.location, project: (await projectNames(db, s.org.id, [sh.project_id])).get(sh.project_id ?? '') ?? null, note: sh.note, needs: at.qualifications.filter((q) => sh.needs.includes(q.id)).map((q) => q.name), person: owner?.name ?? null, away: owner && (await awayText(db, s.org, owner, sh.date)), wish, known: !!knownVersion(sh), started: begins(sh, s.org) <= Date.now(), over: isOver(sh, s.org), problems }, candidates, teams: teams.length > 0, ...(others && { others: fromOthers }) };
 }
 
 /** The person who has the shift would like to give it away, and it is still the shift they meant. */
@@ -334,7 +337,8 @@ export async function giveShift(c: DbClient, s: Session, actor: AuditActor, sh: 
   await keepHours(c, s.org, sh);
   const { rows } = await c.query<ShiftRow>(`update zt_shifts set user_id = $3, status = $4, published = null, adopted_entry_id = null, department_id = $5, updated_at = now() where org_id = $1 and id = $2 returning *`, [s.org.id, sh.id, to.id, tell ? 'published' : 'draft', await departmentKept(c, s.org.id, sh, to.id)]);
   await audit(c, actor, s.org.id, action, 'shift', sh.id, sh, rows[0]);
-  await c.query(`update zt_shift_offers set status = 'withdrawn', answered_at = now() where shift_id = $1 and status = 'open'`, [sh.id]);
+  if (sh.user_id) await c.query(`update zt_shift_offers set status = 'withdrawn', answered_at = now() where shift_id = $1 and status = 'open'`, [sh.id]);
+  else await passOn(c, s.org.id, sh, to.id);
   await c.query(`update zt_shift_handovers set status = 'done', answered_at = now() where shift_id = $1 and status = 'open'`, [sh.id]);
   return { before, after: tell ? await knownPlan(c, s.org, sh, people) : [] };
 }
@@ -428,7 +432,7 @@ export interface AskResult {
   left: string[];
 }
 
-/** Asks several people at once by mail and in the app; the first who agrees has the shift. */
+/** Asks several people at once by mail and in the app; the first who agrees has the shift, the next one another of the same kind. */
 export async function askForShift(db: DbClient, s: Session, actor: AuditActor, id: string, userIds: string[], seen: string): Promise<AskResult> {
   const { sh: found } = await plannedShift(db, s, id);
   if (!(await isAsSeen(db, found, seen))) throw new ApiError(409, CHANGED);
@@ -465,7 +469,7 @@ type Asked = Array<{ u: UserRow; offer: string; /** they have the question alrea
  * null: whoever plans asks, and stands behind it from then on. Call it while the shift's person is locked.
  */
 export async function offerTo(c: DbClient, s: Session, sh: ShiftRow, people: UserRow[], handover: string | null): Promise<Asked> {
-  const open = (await offersOf(c, s.org.id, [sh.id])).filter((o) => o.status === 'open');
+  const open = (await offersOf(c, s.org.id, await alike(c, s.org.id, sh))).filter((o) => o.status === 'open');
   const stale = open.filter((o) => !stillOffered(o, sh)).map((o) => o.id);
   if (stale.length) await c.query(`update zt_shift_offers set status = 'withdrawn', answered_at = now() where id = any($1::uuid[])`, [stale]);
   const asked: Asked = [];
@@ -483,6 +487,7 @@ export async function offerTo(c: DbClient, s: Session, sh: ShiftRow, people: Use
 /** Returns those the mail could not be sent to. */
 export async function mailOffers(db: DbClient, org: OrgRow, sh: ShiftRow, asked: Asked): Promise<Asked> {
   const project = (await projectNames(db, org.id, [sh.project_id])).get(sh.project_id ?? '');
+  const needed = (await alike(db, org.id, sh)).length;
   const failed: Asked = [];
   for (const a of asked.filter((x) => !x.again)) {
     const sent = await mailPerson(org, a.u, 'shift_offer', (t) => {
@@ -490,7 +495,7 @@ export async function mailOffers(db: DbClient, org: OrgRow, sh: ShiftRow, asked:
       return {
         subject: `${title} ${fmtDate(sh.date, { weekday: true, year: false }, t)} ${sh.start_time}–${sh.end_time}`,
         title,
-        text: [hello(a.u.name, t), title.replace(/^K/, 'k'), shiftText(sh, t, project), t('Wer zuerst zusagt, bekommt die Schicht. Du entscheidest frei, ein Nein ist in Ordnung.'), t('Zusagen oder absagen: {link}', { link: `${env.appUrl}/app?schicht=${a.offer}` })].join('\n\n'),
+        text: [hello(a.u.name, t), title.replace(/^K/, 'k'), shiftText(sh, t, project), needed > 1 ? t('{n} Personen werden gebraucht. Wer zuerst zusagt, ist dabei. Du entscheidest frei, ein Nein ist in Ordnung.', { n: needed }) : t('Wer zuerst zusagt, bekommt die Schicht. Du entscheidest frei, ein Nein ist in Ordnung.'), t('Zusagen oder absagen: {link}', { link: `${env.appUrl}/app?schicht=${a.offer}` })].join('\n\n'),
       };
     });
     if (!sent.ok) failed.push(a);
@@ -534,7 +539,7 @@ export async function withdrawOffers(db: DbClient, s: Session, actor: AuditActor
   const { sh } = await plannedShift(db, s, id);
   return inTx(db, async (c) => {
     await lockAround(c, s.org.id, sh);
-    const { rows } = await c.query(`update zt_shift_offers set status = 'withdrawn', answered_at = now() where org_id = $1 and shift_id = $2 and status = 'open' returning id`, [s.org.id, sh.id]);
+    const { rows } = await c.query(`update zt_shift_offers set status = 'withdrawn', answered_at = now() where org_id = $1 and shift_id = any($2::uuid[]) and status = 'open' returning id`, [s.org.id, await alike(c, s.org.id, sh)]);
     if (rows.length) await audit(c, actor, s.org.id, 'shift.unask', 'shift', sh.id, null, { count: rows.length });
     return { count: rows.length };
   });
@@ -544,22 +549,33 @@ const taken = () => new ApiError(409, 'Diese Schicht ist schon vergeben oder wur
 
 /** The person asked answers. Agreeing gives them the shift at once, unless somebody was quicker or it does not fit any more. */
 export async function answerOffer(db: DbClient, s: Session, actor: AuditActor, id: string, yes: boolean): Promise<{ accepted: boolean }> {
+  for (;;) {
+    const answer = await tryAnswer(db, s, actor, id, yes);
+    if (answer) return answer;
+  }
+}
+/** Null when somebody else got this shift in the meantime and the question is now about another one of the same kind. */
+async function tryAnswer(db: DbClient, s: Session, actor: AuditActor, id: string, yes: boolean): Promise<{ accepted: boolean } | null> {
   const load = async (c: DbClient) => (await c.query<OfferRow>(`select * from zt_shift_offers where org_id = $1 and id = $2 and user_id = $3`, [s.org.id, id, s.user.id])).rows[0];
   const offer = await load(db);
   if (!offer) throw new ApiError(404, 'Anfrage nicht gefunden.');
   const found = await anyShift(db, s.org.id, offer.shift_id);
   if (offer.status === 'accepted') return { accepted: true };
-  if (!found || offer.status === 'withdrawn' || !stillOffered(offer, found)) throw taken();
+  if (!found || offer.status === 'withdrawn' || !stillOffered(offer, found)) {
+    if ((await load(db))?.shift_id !== offer.shift_id) return null;
+    throw taken();
+  }
   const result = await inTx(db, async (c) => {
     await lockAround(c, s.org.id, found, [s.user.id]);
     const sh = await anyShift(c, s.org.id, found.id);
     const now = await load(c);
+    if (now.shift_id !== found.id) return null;
     if (!sh || now.status === 'withdrawn' || !stillOffered(now, sh)) throw taken();
     if (begins(sh, s.org) <= Date.now()) throw new ApiError(409, 'Die Schicht hat schon begonnen.', { gone: true });
     if (!yes) {
       await c.query(`update zt_shift_offers set status = 'declined', answered_at = now() where id = $1 and status = 'open'`, [id]);
-      const left = (await offersOf(c, s.org.id, [sh.id])).filter((o) => o.status === 'open' && stillOffered(o, sh));
-      return { sh, asker: askerOf(now), change: null, last: now.status === 'open' && !left.length };
+      const left = await waitingFor(c, s.org.id, sh);
+      return { sh, asker: askerOf(now), change: null, rest: 0, waiting: 0, last: now.status === 'open' && !left.length };
     }
     if (now.status === 'declined') throw new ApiError(409, 'Du hast schon abgesagt. Wenn du doch kannst, melde dich bitte bei deiner Führungskraft.');
     await assertOpen(c, s, sh, s.user.id);
@@ -569,8 +585,11 @@ export async function answerOffer(db: DbClient, s: Session, actor: AuditActor, i
     const j = judge(s.org, s.user, sh, at);
     if (!isEmployed(s.org, s.user, sh.date) || j.fit === 'no' || (now.handover_id && !fitsByItself(s.org, s.user, sh, at, j))) throw new ApiError(409, 'Du kannst diese Schicht nicht mehr übernehmen. Bitte melde dich bei deiner Führungskraft.');
     if (!(await c.query(`update zt_shift_offers set status = 'accepted', answered_at = now() where id = $1 and status = 'open' returning id`, [id])).rows.length) throw taken();
-    return { sh, asker: askerOf(now), change: await giveShift(c, s, actor, sh, s.user, true, 'shift.offer_accept'), last: false };
+    const change = await giveShift(c, s, actor, sh, s.user, true, 'shift.offer_accept');
+    const rest = sh.user_id ? 0 : (await openLike(c, s.org.id, sh)).length;
+    return { sh, asker: askerOf(now), change, rest, waiting: rest ? (await waitingFor(c, s.org.id, sh)).length : 0, last: false };
   });
+  if (!result) return null;
   if (result.change) await tellPlan(db, s, result.sh, result.change);
   if (result.change || result.last) {
     const askers = await askersOf(db, s, result.asker, result.sh);
@@ -578,11 +597,16 @@ export async function answerOffer(db: DbClient, s: Session, actor: AuditActor, i
     const to = [...new Set([...askers, ...(yes && result.asker && !(await plansPerson(db, s.org.id, result.asker, s.user.id)) ? (await managersOf(db, s.user)).map((l) => l.email) : [])])];
     const shown = await shiftTexts(db, s.org.id, result.sh);
     const link = `${env.appUrl}/admin/dienstplan?w=${weekStart(result.sh.date)}`;
-    const text = yes ? `${s.user.name} übernimmt die Schicht:\n\n${shown(result.sh)}\n\nDer Dienstplan ist angepasst, die anderen Anfragen sind beendet.\n${link}` : `Für diese Schicht haben alle Gefragten abgesagt:\n\n${shown(result.sh)}\n\nWeitere Personen fragen: ${link}&ersatz=${result.sh.id}`;
+    const text = yes ? `${s.user.name} übernimmt die Schicht:\n\n${shown(result.sh)}\n\nDer Dienstplan ist angepasst${result.rest ? `. ${restText(result.rest, result.waiting)}` : ', die anderen Anfragen sind beendet.'}\n${link}` : `Für diese Schicht haben alle Gefragten abgesagt:\n\n${shown(result.sh)}\n\nWeitere Personen fragen: ${link}&ersatz=${result.sh.id}`;
     for (const email of to) await mailTo(s.org, email, yes ? `${s.user.name} springt ein: ${fmtDate(result.sh.date, { weekday: true, year: false })}` : `Noch kein Ersatz: ${fmtDate(result.sh.date, { weekday: true, year: false })}`, yes ? 'Die Schicht ist besetzt' : 'Alle haben abgesagt', text, 'shift_offer_answer');
   }
   return { accepted: yes };
 }
+
+/** Who has not answered yet. */
+const waitingFor = async (c: DbClient, orgId: string, sh: ShiftRow) => (await offersOf(c, orgId, await alike(c, orgId, sh))).filter((o) => o.status === 'open' && stillOffered(o, sh));
+const restText = (rest: number, waiting: number) =>
+  `Davon ${rest === 1 ? 'ist noch eine' : `sind noch ${rest}`} frei${!waiting ? ', und alle Gefragten haben geantwortet.' : waiting === 1 ? '. Eine gefragte Person hat noch nicht geantwortet und kann zusagen.' : `. ${waiting} gefragte Personen haben noch nicht geantwortet und können zusagen.`}`;
 
 /** Whether this manager plans that person. */
 async function plansPerson(db: DbClient, orgId: string, managerId: string, userId: string): Promise<boolean> {
@@ -625,8 +649,9 @@ export async function offersFor(db: DbClient, s: Session, opened?: string): Prom
 }
 
 /** How many people were asked for the shift as it is now, and how many of them said no. */
-function askedAbout(x: ShiftRow, offers: OfferRow[]): { asked: number; declined: number } {
-  const valid = offers.filter((o) => o.shift_id === x.id && stillOffered(o, x));
+function askedAbout(x: ShiftRow, offers: OfferRow[], open: ShiftRow[]): { asked: number; declined: number } {
+  const ids = x.user_id ? [x.id] : open.filter((y) => sameKind(y) === sameKind(x)).map((y) => y.id);
+  const valid = offers.filter((o) => ids.includes(o.shift_id) && stillOffered(o, x));
   return { asked: new Set(valid.map((o) => o.user_id)).size, declined: valid.filter((o) => o.status === 'declined' && !valid.some((v) => v.user_id === o.user_id && v.status === 'open')).length };
 }
 
@@ -652,7 +677,7 @@ export async function openShifts(db: DbClient, s: Session, from: string, to: str
   const rows = await listOpenShifts(db, s, from, to);
   const offers = await offersOf(db, s.org.id, rows.map((x) => x.id));
   const counts = worksFor(s.org, rows.length ? await listDepartments(db, s.org.id) : []);
-  return rows.map((x) => ({ id: x.id, date: x.date, start: x.start_time, end: x.end_time, breakMinutes: x.break_minutes, location: x.location, projectId: x.project_id, note: x.note, departmentId: x.department_id, countsFor: counts(x), needs: x.needs, ...askedAbout(x, offers) }));
+  return rows.map((x) => ({ id: x.id, date: x.date, start: x.start_time, end: x.end_time, breakMinutes: x.break_minutes, location: x.location, projectId: x.project_id, note: x.note, departmentId: x.department_id, countsFor: counts(x), needs: x.needs, ...askedAbout(x, offers, rows) }));
 }
 
 export interface UnfilledShift {
@@ -684,7 +709,7 @@ export async function unfilledShifts(db: DbClient, s: Session): Promise<Unfilled
     const u = people.find((p) => p.id === x.user_id);
     const off = u && offOn(absences, u.id, x.date);
     if (u && !off && isEmployed(s.org, u, x.date)) return [];
-    return [{ id: x.id, date: x.date, start: x.start_time, end: x.end_time, location: x.location, project: projects.get(x.project_id ?? '') ?? null, person: u?.name ?? null, away: off ? (ABSENCE_LABELS[off.type] ?? off.type) : u ? 'nicht mehr im Betrieb' : null, ...askedAbout(x, offers) }];
+    return [{ id: x.id, date: x.date, start: x.start_time, end: x.end_time, location: x.location, project: projects.get(x.project_id ?? '') ?? null, person: u?.name ?? null, away: off ? (ABSENCE_LABELS[off.type] ?? off.type) : u ? 'nicht mehr im Betrieb' : null, ...askedAbout(x, offers, open) }];
   });
 }
 

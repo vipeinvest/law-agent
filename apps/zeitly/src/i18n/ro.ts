@@ -1017,6 +1017,7 @@ const dict: Dict = {
   'In {app} kannst du geplante Tage mit einem Tipp als gearbeitet übernehmen, wenn alles wie geplant war – Abweichungen bitte stempeln oder nachtragen.': 'În {app} poți prelua zilele planificate ca lucrate cu o singură atingere, dacă totul a fost conform planului. Dacă a fost altfel, te rugăm să pontezi sau să completezi orele reale.',
   'Kannst du diese Schicht übernehmen?': 'Poți prelua această tură?',
   'Wer zuerst zusagt, bekommt die Schicht. Du entscheidest frei, ein Nein ist in Ordnung.': 'Cine acceptă primul primește tura. Decizi liber, poți să spui și nu.',
+  '{n} Personen werden gebraucht. Wer zuerst zusagt, ist dabei. Du entscheidest frei, ein Nein ist in Ordnung.': 'Este nevoie de {n} persoane. Cine acceptă primul participă. Decizi liber, poți să spui și nu.',
   'Zusagen oder absagen: {link}': 'Acceptă sau refuză: {link}',
   '{name} möchte tauschen: {give} gegen {get}': '{name} dorește un schimb: {give} cu {get}',
   '{name} möchte mit dir eine Schicht tauschen.': '{name} dorește să schimbe o tură cu tine.',

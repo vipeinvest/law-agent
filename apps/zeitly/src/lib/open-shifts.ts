@@ -31,6 +31,31 @@ export async function getOpenShift(db: DbClient, orgId: string, id: string): Pro
 /** Keeps everybody else from giving away or changing an open shift until the transaction ends. */
 export const lockShift = (c: DbClient, orgId: string, id: string) => c.query(`select 1 from zt_shifts where org_id = $1 and id = $2 for update`, [orgId, id]);
 
+/** Open shifts with the same key are needed several times over: it makes no difference who gets which. */
+export const sameKind = (x: ShiftRow): string => {
+  const v = shiftVersion(x);
+  return JSON.stringify([...(Object.keys(v) as Array<keyof typeof v>).sort().map((k) => v[k] || null), x.department_id ?? null, [...x.needs].sort()]);
+};
+/** All open shifts of the same kind, this one included as long as it is open. `lock`: those nobody else is giving away right now. */
+export async function openLike(db: DbClient, orgId: string, x: ShiftRow, lock = false): Promise<OpenShiftRow[]> {
+  const { rows } = await db.query<OpenShiftRow>(`${OPEN} and not removed and date = $2 and start_time = $3 order by created_at, id${lock ? ' for update skip locked' : ''}`, [orgId, x.date, x.start_time]);
+  return rows.filter((r) => sameKind(r) === sameKind(x));
+}
+/**
+ * An open shift is given away, changed or gone: whoever was asked for it is now asked for the next one of the same kind,
+ * and only when there is none the question ends. `x` is the shift as it was, `except` somebody who needs no question any more.
+ */
+export async function passOn(c: DbClient, orgId: string, x: ShiftRow, except: string | null = null): Promise<void> {
+  const next = (await openLike(c, orgId, x, true)).find((r) => r.id !== x.id);
+  if (next)
+    await c.query(
+      `update zt_shift_offers o set shift_id = $2 where shift_id = $1 and status in ('open','declined') and user_id is distinct from $3::uuid
+       and not exists (select 1 from zt_shift_offers n where n.shift_id = $2 and n.user_id = o.user_id and n.status = 'open')`,
+      [x.id, next.id, except],
+    );
+  await c.query(`update zt_shift_offers set status = 'withdrawn', answered_at = now() where shift_id = $1 and status = 'open'`, [x.id]);
+}
+
 /** Managers plan the open shifts of the departments their people work in, those for everybody and their own; admins all. */
 async function plansFor(db: DbClient, s: Session): Promise<(x: OpenShiftRow) => boolean> {
   if (!hasRole(s.user, 'manager')) return () => false;
@@ -74,7 +99,7 @@ export async function saveOpenShift(db: DbClient, s: Session, actor: AuditActor,
       await c.query(`update zt_shifts set date = $2, start_time = $3, end_time = $4, break_minutes = $5, location = $6, project_id = $7, note = $8, department_id = $9, needs = coalesce($11::uuid[], needs), updated_at = now() where org_id = $1 and id = $10`, [...values(placeFor(s.org, input.location, before.location)), before.id, needsOf(input.needs, known, before.needs)]);
       const after = (await getOpenShift(c, s.org.id, before.id))!;
       // whoever was asked was asked for another shift
-      if (!sameVersion(shiftVersion(before), shiftVersion(after))) await endOffers(c, before.id);
+      if (!sameVersion(shiftVersion(before), shiftVersion(after))) await passOn(c, s.org.id, before);
       else if (input.needs) await endUnqualifiedOffers(c, before.id);
       await audit(c, actor, s.org.id, 'shift.open_update', 'shift', before.id, before, after);
       return { count: 1 };
@@ -94,9 +119,7 @@ export async function deleteOpenShift(db: DbClient, s: Session, actor: AuditActo
     await lockShift(c, s.org.id, id);
     const before = await openShiftOf(c, s, id);
     await c.query(`update zt_shifts set deleted_at = now(), updated_at = now() where id = $1`, [id]);
-    await endOffers(c, id);
+    await passOn(c, s.org.id, before);
     await audit(c, actor, s.org.id, 'shift.open_delete', 'shift', id, before, null);
   });
 }
-
-const endOffers = (c: DbClient, shiftId: string) => c.query(`update zt_shift_offers set status = 'withdrawn', answered_at = now() where shift_id = $1 and status = 'open'`, [shiftId]);

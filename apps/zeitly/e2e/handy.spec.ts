@@ -3241,7 +3241,10 @@ test('open shift: planned without a person, somebody is found and the plan knows
   await expect(page.getByTestId('open-cost')).toContainText('zum Durchschnittssatz');
   await row.getByRole('button', { name: /10:00–14:00/ }).first().click();
   await page.getByRole('dialog', { name: 'Offene Schicht' }).getByRole('button', { name: 'Jemanden finden' }).click();
-  await page.getByRole('dialog', { name: 'Wer übernimmt die Schicht?' }).getByRole('button', { name: `${name} einteilen` }).click();
+  const find = page.getByRole('dialog', { name: 'Wer übernimmt die Schicht?' });
+  await expect(find.getByTestId('same-shifts')).toContainText('noch 2-mal frei');
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/gleiche.png` });
+  await find.getByRole('button', { name: `${name} einteilen` }).click();
   await expect(page.getByText(`${name} übernimmt die Schicht.`)).toBeVisible();
   await expect(page.getByRole('row', { name: new RegExp(name) }).getByRole('button', { name: /10:00–14:00/ })).toBeVisible();
   await expect(row.getByRole('button', { name: /10:00–14:00/ })).toHaveCount(1);

@@ -1017,6 +1017,7 @@ const dict: Dict = {
   'In {app} kannst du geplante Tage mit einem Tipp als gearbeitet übernehmen, wenn alles wie geplant war – Abweichungen bitte stempeln oder nachtragen.': 'U aplikaciji {app} planirane dane možeš jednim dodirom preuzeti kao odrađene, ako je sve bilo po planu. Ako je bilo drugačije, upiši stvarno vrijeme.',
   'Kannst du diese Schicht übernehmen?': 'Možeš li preuzeti ovu smjenu?',
   'Wer zuerst zusagt, bekommt die Schicht. Du entscheidest frei, ein Nein ist in Ordnung.': 'Ko prvi potvrdi, dobija smjenu. Slobodno odlučuješ, i „ne“ je u redu.',
+  '{n} Personen werden gebraucht. Wer zuerst zusagt, ist dabei. Du entscheidest frei, ein Nein ist in Ordnung.': 'Potrebno je {n} ljudi. Ko prvi potvrdi, učestvuje. Slobodno odlučuješ, i „ne“ je u redu.',
   'Zusagen oder absagen: {link}': 'Prihvati ili odbij: {link}',
   '{name} möchte tauschen: {give} gegen {get}': '{name} želi zamjenu: {give} za {get}',
   '{name} möchte mit dir eine Schicht tauschen.': '{name} želi zamijeniti smjenu s tobom.',

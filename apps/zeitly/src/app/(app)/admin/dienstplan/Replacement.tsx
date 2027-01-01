@@ -55,13 +55,15 @@ export function Replacement({ shiftId, onClose }: { shiftId: string; onClose: (d
     router.refresh();
     onClose(`${c.name} übernimmt die Schicht.${told ? ` Der Plan ist für alle Beteiligten aktuell${reach ? '.' : ', sie haben eine E-Mail bekommen.'}` : ' Sie bleibt ein Entwurf, bis du die Woche veröffentlichst.'}${reach && ` ${reach}`}`);
   }
+  // not sent by the version before, which can still answer while an update runs
+  const same = data?.shift.same ?? 1;
   async function ask() {
     setBusy('ask');
     setMsg(null);
     const r = await post<AskResult>({ action: 'ask', seen: data?.seen, id: shiftId, userIds: chosen });
     if (r.data) {
       const { asked, left } = r.data;
-      setMsg({ ok: !left.length, text: [asked.length ? `Gefragt: ${asked.join(', ')}. Wer zuerst zusagt, bekommt die Schicht, und du bekommst eine E-Mail.` : '', ...left.map((l) => `${l}.`)].filter(Boolean).join(' ') || 'Diese Personen sind schon gefragt.' });
+      setMsg({ ok: !left.length, text: [asked.length ? `Gefragt: ${asked.join(', ')}. ${same > 1 ? 'Wer zusagt, bekommt die nächste freie Schicht, und du bekommst jedes Mal eine E-Mail.' : 'Wer zuerst zusagt, bekommt die Schicht, und du bekommst eine E-Mail.'}` : '', ...left.map((l) => `${l}.`)].filter(Boolean).join(' ') || 'Diese Personen sind schon gefragt.' });
       setChosen([]);
       await load();
       router.refresh();
@@ -86,6 +88,8 @@ export function Replacement({ shiftId, onClose }: { shiftId: string; onClose: (d
   const not = data?.candidates.filter((c) => c.fit === 'no') ?? [];
   // when nobody can, the reasons are what matters
   const showNo = openNo ?? !possible.length;
+  const askable = possible.filter((c) => !c.self && c.hasEmail && (c.offer !== 'open' || c.fromWish)).map((c) => c.userId);
+  const all = askable.every((id) => chosen.includes(id));
   const others = data?.others;
   const open = [...possible, ...(others ?? [])].filter((c) => c.offer === 'open').length;
   const canAsk = !!sh && !sh.started;
@@ -128,8 +132,8 @@ export function Replacement({ shiftId, onClose }: { shiftId: string; onClose: (d
           {c.offer === 'declined' && <Badge tone="gray">hat abgesagt</Badge>}
         </div>
         {c.fit !== 'no' && (
-          <div className={c.weekMinutes > c.contractMinutes ? 'text-xs text-amber-700' : 'text-xs text-muted'}>
-            Woche dann <span className="whitespace-nowrap">{fmtH(c.weekMinutes)}</span>, Vertrag <span className="whitespace-nowrap">{fmtH(c.contractMinutes)}</span>
+          <div className={c.contractMinutes > 0 && c.weekMinutes > c.contractMinutes ? 'text-xs text-amber-700' : 'text-xs text-muted'}>
+            Woche dann <span className="whitespace-nowrap">{fmtH(c.weekMinutes)}</span>, {c.contractMinutes > 0 ? <>Vertrag <span className="whitespace-nowrap">{fmtH(c.contractMinutes)}</span></> : 'kommt nach Bedarf'}
             {c.otherDepartment && ` · Abteilung ${c.otherDepartment}`}
             {c.knowsPlace && ' · kennt den Ort'}
             {c.worksAnyway && ' · arbeitet laut Vertrag an diesem Tag'}
@@ -187,6 +191,16 @@ export function Replacement({ shiftId, onClose }: { shiftId: string; onClose: (d
                 <div className="text-sm rounded-lg bg-amber-50 text-amber-900 px-3 py-2 mb-2">
                   Zu dieser Schicht selbst, egal wer sie übernimmt: {sh!.problems.join('; ')}
                 </div>
+              )}
+              {canAsk && same > 1 && (
+                <p className="text-sm rounded-lg bg-blue-50 text-blue-900 px-3 py-2 mb-2" data-testid="same-shifts">
+                  Diese Schicht ist noch {same}-mal frei. Frag alle auf einmal: Wer zusagt, bekommt die nächste.
+                </p>
+              )}
+              {canAsk && askable.length > 2 && (
+                <button className="btn-ghost btn-sm" onClick={() => setChosen(all ? chosen.filter((id) => !askable.includes(id)) : [...new Set([...chosen, ...askable])])} disabled={busy !== null}>
+                  {all ? 'Niemanden auswählen' : `Alle ${askable.length} auswählen`}
+                </button>
               )}
               {possible.length ? <ul className="divide-y divide-line">{possible.map(row)}</ul> : <p className="text-sm py-2">Von den Personen in deinem Plan kann niemand diese Schicht übernehmen.</p>}
               {canAsk && data.teams && !others && (

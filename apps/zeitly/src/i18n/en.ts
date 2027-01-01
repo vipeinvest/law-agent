@@ -1017,6 +1017,7 @@ const dict: Dict = {
   'In {app} kannst du geplante Tage mit einem Tipp als gearbeitet übernehmen, wenn alles wie geplant war – Abweichungen bitte stempeln oder nachtragen.': 'In {app} you can take over planned days as worked with one tap if everything went as planned. If something was different, please clock it or enter it afterwards.',
   'Kannst du diese Schicht übernehmen?': 'Can you take this shift?',
   'Wer zuerst zusagt, bekommt die Schicht. Du entscheidest frei, ein Nein ist in Ordnung.': 'The first one to say yes gets the shift. You are free to decide, saying no is fine.',
+  '{n} Personen werden gebraucht. Wer zuerst zusagt, ist dabei. Du entscheidest frei, ein Nein ist in Ordnung.': '{n} people are needed. The first ones to say yes are in. You are free to decide, saying no is fine.',
   'Zusagen oder absagen: {link}': 'Say yes or no: {link}',
   '{name} möchte tauschen: {give} gegen {get}': '{name} would like to swap: {give} for {get}',
   '{name} möchte mit dir eine Schicht tauschen.': '{name} would like to swap a shift with you.',

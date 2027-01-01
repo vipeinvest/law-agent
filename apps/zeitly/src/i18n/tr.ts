@@ -1017,6 +1017,7 @@ const dict: Dict = {
   'In {app} kannst du geplante Tage mit einem Tipp als gearbeitet übernehmen, wenn alles wie geplant war – Abweichungen bitte stempeln oder nachtragen.': 'Her şey planlandığı gibi olduysa, {app} uygulamasında planlanan günleri tek dokunuşla çalışılmış olarak kaydedebilirsin. Farklı olduysa lütfen gerçek saatleri kaydet.',
   'Kannst du diese Schicht übernehmen?': 'Bu vardiyayı üstlenebilir misin?',
   'Wer zuerst zusagt, bekommt die Schicht. Du entscheidest frei, ein Nein ist in Ordnung.': 'İlk kabul eden vardiyayı alır. Karar tamamen senin, hayır da diyebilirsin.',
+  '{n} Personen werden gebraucht. Wer zuerst zusagt, ist dabei. Du entscheidest frei, ein Nein ist in Ordnung.': '{n} kişiye ihtiyaç var. İlk kabul edenler alınır. Karar tamamen senin, hayır da diyebilirsin.',
   'Zusagen oder absagen: {link}': 'Kabul et veya reddet: {link}',
   '{name} möchte tauschen: {give} gegen {get}': '{name} değişim istiyor: {give} yerine {get}',
   '{name} möchte mit dir eine Schicht tauschen.': '{name} seninle vardiya değiştirmek istiyor.',

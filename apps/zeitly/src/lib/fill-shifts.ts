@@ -11,7 +11,7 @@ import { audit, type AuditActor } from './audit';
 import { hasRole, type Session } from './auth';
 import { assertDepartment, listDepartments, worksFor } from './departments';
 import { inTx, lockUsers } from './locks';
-import { lockShift, openShiftOf } from './open-shifts';
+import { lockShift, openShiftOf, openLike } from './open-shifts';
 import { orgRules, userEmployment, type OrgRow, type UserRow } from './org';
 import { shiftMinutes } from './period';
 import { giveShift, isEmployed, isOver, judge, offersOf, stillOffered, surroundings } from './replacement';
@@ -93,8 +93,11 @@ export async function fillShift(db: DbClient, s: Session, actor: AuditActor, { i
     await lockShift(c, s.org.id, id);
     const sh = await openShiftOf(c, s, id);
     if (isOver(sh, s.org)) return { userId: null, why: 'over' };
-    if ((await offersOf(c, s.org.id, [id])).some((o) => o.status === 'open' && stillOffered(o, sh))) return { userId: null, why: 'asked' };
-    const refused = new Set((await offersOf(c, s.org.id, [id])).filter((o) => stillOffered(o, sh)).map((o) => o.user_id));
+    // one question is good for every shift of the same kind: as many stay free as people can still agree
+    const same = (await openLike(c, s.org.id, sh)).map((x) => x.id);
+    const offers = (await offersOf(c, s.org.id, same)).filter((o) => stillOffered(o, sh));
+    if (offers.filter((o) => o.status === 'open').length >= same.length) return { userId: null, why: 'asked' };
+    const refused = new Set(offers.map((o) => o.user_id));
     const at = await surroundings(c, s.org, people, sh, false);
     const monday = weekStart(sh.date);
     const approved = at.absences.filter((a) => a.status === 'approved');
