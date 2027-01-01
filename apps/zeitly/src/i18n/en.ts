@@ -428,6 +428,8 @@ const dict: Dict = {
   'Verstanden': 'Got it',
   'Später lesen': 'Read later',
   'Wer bist du?': 'Who are you?',
+  'Arbeiten hier': 'Work here',
+  'Alle anderen': 'Everyone else',
   'Nach Anfangsbuchstaben': 'By first letter',
   'Alle': 'All',
   'Andere Person': 'Someone else',

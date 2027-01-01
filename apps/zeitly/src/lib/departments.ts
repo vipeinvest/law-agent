@@ -6,7 +6,8 @@ import { shiftNetMinutes } from '@/domain/budget';
 import { costReport, dayKey, type CostReport, type MinutesByDay } from '@/domain/costs';
 import { countsAsWork, workedByDay } from '@/domain/rules';
 import { addDays, eachDay, toISODate } from '@/domain/time';
-import type { TimeEntry } from '@/domain/types';
+import { departmentAt, placesOf } from '@/domain/places';
+import type { EntryLocation, TimeEntry } from '@/domain/types';
 import { ApiError } from './api';
 import { audit, type AuditActor } from './audit';
 import type { Session } from './auth';
@@ -16,6 +17,7 @@ import { isForgotten } from './open-points';
 import { listOrgAbsences, listOrgEntries, recordsTime, toEntry, type TimerRow } from './repo';
 import { listPublishedShifts, listShifts } from './repo-v2';
 import { isBooked, shiftTimes } from './roster';
+import { netOf } from './work-ahead';
 
 export interface Department {
   id: string;
@@ -113,10 +115,17 @@ export const companyBudget = (org: OrgRow): number | null => Number((org.setting
 /** EUR per hour, 0 for somebody who costs nothing; null = not known */
 export const hourlyRate = (u: Pick<UserRow, 'employment'>): number | null => u.employment?.hourlyCost ?? null;
 
+/** Which department a shift counts for: that of its place, else the one it was given from, else that of the person. */
+export function worksFor(org: Pick<OrgRow, 'settings'>, departments: Array<Pick<Department, 'id'>>): (x: { location: EntryLocation; department_id?: string | null }, home?: string | null) => string | null {
+  const places = placesOf(org.settings);
+  const known = (id: string | null | undefined) => (departments.some((d) => d.id === id) ? id! : null);
+  return (x, home) => known(departmentAt(places, x.location)) ?? known(x.department_id) ?? known(home);
+}
+
 type CostUser = Pick<UserRow, 'id' | 'name' | 'role' | 'active' | 'department_id' | 'employment'> & { deleted_at: string | null };
 
 /**
- * Labour costs of these days by department, by the rates and departments of today. Only for admins and owners.
+ * Labour costs of these days by the department worked for, by the rates and departments of today. Only for admins and owners.
  * Past days count with the plan people knew, days to come with the plan of the managers, drafts included.
  */
 export async function laborCosts(db: DbClient, org: OrgRow, from: string, to: string, today: string): Promise<CostReport> {
@@ -148,6 +157,9 @@ export async function laborCosts(db: DbClient, org: OrgRow, from: string, to: st
     }
     return out;
   };
+  const department = worksFor(org, departments);
+  // the minutes of a person stand under a key for each department they worked for
+  const keyOf = (u: CostUser, id: string | null) => `${u.id}|${id ?? ''}`;
   const running = new Set(clocks.map((t) => dayKey(t.user_id, toISODate(t.started_at, tz))));
   const ahead = current.filter((x) => x.date >= today);
   const moved = new Set(ahead.map((x) => x.id));
@@ -156,22 +168,46 @@ export async function laborCosts(db: DbClient, org: OrgRow, from: string, to: st
   const absencesOf = byPerson(absences, (a) => a.user_id);
   for (const u of users) {
     const own = entriesOf.get(u.id) ?? [];
-    if (own.length) worked.set(u.id, workedByDay(own, rules));
-    if (u.deleted_at) continue; // anonymised: what was planned says nothing any more
     const booked = own.filter((e) => countsAsWork(e, rules)).map((e) => ({ ...e, type: 'work' as const }));
     const inPlanner = u.active && u.role !== 'payroll' && recordsTime(u);
     const shifts = (shiftsOf.get(u.id) ?? []).filter((x) => x.date < today || inPlanner);
-    for (const x of shifts) {
+    if (!u.deleted_at) for (const x of shifts) { // anonymised: what was planned says nothing any more
+      const key = keyOf(u, department(x, u.department_id));
       const minutes = shiftNetMinutes({ start: x.start_time, end: x.end_time, breakMinutes: x.break_minutes });
       if ((absencesOf.get(u.id) ?? []).some((a) => a.date_from <= x.date && a.date_to >= x.date)) {
-        add(away, u.id, x.date, minutes);
+        add(away, key, x.date, minutes);
         continue;
       }
-      add(plan, u.id, x.date, minutes);
+      add(plan, key, x.date, minutes);
       if (x.date >= today) continue;
       if (shiftTimes(x, tz).endAt > now) running.add(dayKey(u.id, x.date));
-      else if (!isBooked(x, shifts, booked, tz)) add(unbooked, u.id, x.date, minutes);
+      else if (!isBooked(x, shifts, booked, tz)) add(unbooked, key, x.date, minutes);
+    }
+    for (const [date, minutes] of workedByDay(own, rules)) {
+      const planned = shifts.filter((x) => x.date === date);
+      // where the plan counts, what is booked already stays with it, so that nothing counts twice
+      const byPlan = (date >= today || running.has(dayKey(u.id, date))) && planned.length > 0 && !u.deleted_at;
+      const shares = new Map<string, number>();
+      const share = (id: string | null, n: number) => shares.set(keyOf(u, id), (shares.get(keyOf(u, id)) ?? 0) + n);
+      if (byPlan) for (const x of planned) share(department(x, u.department_id), shiftNetMinutes({ start: x.start_time, end: x.end_time, breakMinutes: x.break_minutes }));
+      else
+        for (const e of booked.filter((x) => x.date === date)) {
+          const shift = planned.find((x) => e.startAt && e.endAt && ((t) => t.startAt < e.endAt! && t.endAt > e.startAt!)(shiftTimes(x, tz))) ?? planned[0];
+          share(department({ location: e.location }, shift ? department(shift, u.department_id) : u.department_id), netOf(e));
+        }
+      const all = [...shares.values()].reduce((a, n) => a + n, 0);
+      if (!all) add(worked, keyOf(u, department({ location: 'office' }, u.department_id)), date, minutes);
+      let left = minutes;
+      for (const [i, [key, n]] of [...shares].entries()) {
+        const part = i === shares.size - 1 ? left : Math.round((minutes * n) / all);
+        left -= part;
+        if (all) add(worked, key, date, part);
+      }
     }
   }
-  return costReport({ people: users.map((u) => ({ id: u.id, name: u.name, departmentId: u.department_id, rate: hourlyRate(u), gone: !!u.deleted_at })), departments, plan, worked, unbooked, away, running, days: Array.from(eachDay(from, to)), today, weeklyBudget: companyBudget(org) });
+  const keys = new Map(users.map((u) => [u.id, new Set<string>()]));
+  for (const map of [plan, worked, unbooked, away]) for (const key of map.keys()) keys.get(key.split('|')[0])!.add(key);
+  const open = new Set(Array.from(running).flatMap((k) => ((id, date) => Array.from(keys.get(id) ?? [], (key) => dayKey(key, date)))(k.split(' ')[0], k.split(' ')[1])));
+  const people = users.flatMap((u) => Array.from(keys.get(u.id)!, (key) => ({ id: u.id, key, name: u.name, departmentId: key.split('|')[1] || null, rate: hourlyRate(u), gone: !!u.deleted_at })));
+  return costReport({ people, departments, plan, worked, unbooked, away, running: open, days: Array.from(eachDay(from, to)), today, weeklyBudget: companyBudget(org) });
 }

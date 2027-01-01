@@ -8,7 +8,7 @@ import { clockEnd, clockSeconds, maxClockMinutes, sameInstant, toClock, typedBre
 import { LanguageOf, useT } from '@/i18n/client';
 import { de, HTML_LANG, LANG_NAMES, LANGS, tk, type Lang, type T } from '@/i18n/core';
 import { loadT } from '@/i18n/load';
-import { fmtDate, fmtDateLong, fmtTime } from '@/lib/format';
+import { fmtDate, fmtDateLong, fmtTime, placeText } from '@/lib/format';
 import { newId } from '@/lib/offline-queue';
 import type { TabletView } from '@/lib/tablet';
 import type { LeaveAct, LeaveView } from '@/lib/tablet-leave';
@@ -346,6 +346,9 @@ function Names({ people, onPick }: { people: Person[]; onPick: (p: Person) => vo
   const first = (p: Person) => p.name.trim().slice(0, 1).toUpperCase();
   const letters = people.length > LETTERS_FROM ? [...new Set(people.map(first))].sort((a, b) => a.localeCompare(b, 'de')) : [];
   const shown = letter && letters.includes(letter) ? people.filter((p) => first(p) === letter) : people;
+  // those who work here come first, where the tablet has a place of its own
+  const [here, others] = [shown.filter((p) => p.here), shown.filter((p) => !p.here)];
+  const groups = here.length && others.length ? [{ title: t('Arbeiten hier'), list: here }, { title: t('Alle anderen'), list: others }] : [{ title: null, list: shown }];
   if (!people.length)
     return (
       <div className="text-lg max-w-md">
@@ -365,15 +368,20 @@ function Names({ people, onPick }: { people: Person[]; onPick: (p: Person) => vo
           ))}
         </div>
       )}
-      <ul className="grid gap-3 grid-cols-[repeat(auto-fill,minmax(min(100%,13rem),1fr))]">
-        {shown.map((p) => (
-          <li key={p.id}>
-            <button className="btn w-full h-full !min-h-[72px] !justify-start text-left text-lg bg-card border border-line active:bg-brand-soft [overflow-wrap:anywhere]" onClick={() => onPick(p)}>
-              {p.name}
-            </button>
-          </li>
-        ))}
-      </ul>
+      {groups.map(({ title, list }) => (
+        <section key={title ?? 'all'} className="mb-6 last:mb-0">
+          {title && <h2 className="text-lg font-semibold mb-2">{title}</h2>}
+          <ul className="grid gap-3 grid-cols-[repeat(auto-fill,minmax(min(100%,13rem),1fr))]">
+            {list.map((p) => (
+              <li key={p.id}>
+                <button className="btn w-full h-full !min-h-[72px] !justify-start text-left text-lg bg-card border border-line active:bg-brand-soft [overflow-wrap:anywhere]" onClick={() => onPick(p)}>
+                  {p.name}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
     </>
   );
 }
@@ -696,8 +704,9 @@ function Own({ step, now, time, ask, askPage, timeZone, onBusy, onStep }: { step
                 {view.shifts.map((s, i) => (
                   <li key={i} className="py-2 flex justify-between gap-3 tabular-nums">
                     <span className="text-muted">{fmtDate(s.date, { weekday: true, year: false }, t)}</span>
-                    <span>
+                    <span className="text-right">
                       {s.start} – {s.end}
+                      {s.place && <span className="block text-sm text-muted [overflow-wrap:anywhere]">{placeText(s.place, t)}</span>}
                     </span>
                   </li>
                 ))}

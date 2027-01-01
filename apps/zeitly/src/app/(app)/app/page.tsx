@@ -37,7 +37,7 @@ import { expenseRules } from '@/domain/expenses';
 import { journeyRules } from '@/domain/journeys';
 import { tripRules } from '@/domain/trips';
 import { Briefcase, Car, ReceiptText } from 'lucide-react';
-import { planForDays } from '@/lib/roster';
+import { planAround } from '@/lib/roster';
 import { handovers } from '@/lib/handover';
 import { swapQuestions, swapsOn } from '@/lib/swaps';
 import { listPublishedShifts } from '@/lib/repo-v2';
@@ -115,7 +115,7 @@ export default async function HomePage({ searchParams }: { searchParams: { schic
   const missing = closed ? [] : missingOf(current, await openRequests(db, s.org.id, year, month), timer);
   const { hour } = zonedParts(new Date(), tz);
   const greeting = hour < 11 ? t('Guten Morgen') : hour < 17 ? t('Hallo') : t('Guten Abend');
-  const plan = await planForDays(db, s.org, s.user.id, addDays(today, -7), addDays(today, 7), current.summary.days.flatMap((d) => d.entries));
+  const plan = await planAround(db, s.org, s.user.id, today);
   const planned = timer && isForgotten(timer) ? plannedStop(Object.entries(plan).flatMap(([date, list]) => list.filter((p) => !p.absent).map((p) => ({ ...p, date }))), timer.started_at, tz, (await listEntriesOf(db, s.org.id, [s.user.id], addDays(toISODate(timer.started_at, tz), -1), toISODate(timer.started_at, tz))).map((e) => ({ startAt: e.start_at, endAt: e.end_at, breakMinutes: e.break_minutes }))) : null;
   const todayPlan = plan[today] ?? [];
   const shift = shiftAtHand(plan[yesterday] ?? [], todayPlan, asOf);

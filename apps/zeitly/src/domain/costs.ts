@@ -9,6 +9,8 @@ export interface CostPerson {
   id: string;
   name: string;
   departmentId: string | null;
+  /** Under which the minutes of this person stand, when they worked for several departments; the id otherwise. */
+  key?: string;
   /** EUR per hour including employer on-costs; 0 is a rate, too (unpaid owner) */
   rate: number | null;
   /** no longer in the list of people */
@@ -111,17 +113,18 @@ export function costReport(input: CostInput): CostReport {
   const people: Array<PersonCosts & { departmentId: string | null; gone: boolean }> = [];
   for (const p of input.people) {
     const f = figures();
+    const key = p.key ?? p.id;
     for (const d of days) {
-      const planned = input.plan.get(p.id)?.get(d) ?? 0;
-      const worked = input.worked.get(p.id)?.get(d) ?? 0;
+      const planned = input.plan.get(key)?.get(d) ?? 0;
+      const worked = input.worked.get(key)?.get(d) ?? 0;
       f.plan.minutes += planned;
-      f.away += input.away.get(p.id)?.get(d) ?? 0;
+      f.away += input.away.get(key)?.get(d) ?? 0;
       if (planned && d >= today) f.plannedUntil = d;
-      if (d < today && !input.running.has(dayKey(p.id, d))) {
+      if (d < today && !input.running.has(dayKey(key, d))) {
         f.planned.minutes += planned;
         f.actual.minutes += worked;
         f.forecast.minutes += worked;
-        f.unbooked += input.unbooked.get(p.id)?.get(d) ?? 0;
+        f.unbooked += input.unbooked.get(key)?.get(d) ?? 0;
         if (!planned) f.unplanned.minutes += worked;
       } else f.forecast.minutes += Math.max(planned, worked);
     }
@@ -141,7 +144,7 @@ export function costReport(input: CostInput): CostReport {
   if (rest.people.length) rows.push(rest);
   const all = sum(people);
   const budget = budgetFor(input.weeklyBudget ?? sumOfBudgets(departments, people.map((p) => p.departmentId)), days.length);
-  return { rows, total: { ...all, budget, status: budgetStatus(all.forecast.cost, budget) }, unrated: people.filter((p) => !p.rated && (p.plan.minutes || p.forecast.minutes)).map(({ id, name, gone }) => ({ id, name, gone })) };
+  return { rows, total: { ...all, budget, status: budgetStatus(all.forecast.cost, budget) }, unrated: people.filter((p, i) => !p.rated && (p.plan.minutes || p.forecast.minutes) && people.findIndex((x) => x.id === p.id && (x.plan.minutes || x.forecast.minutes)) === i).map(({ id, name, gone }) => ({ id, name, gone })) };
 }
 
 /** An amount as people type it here: "1500", "1.500", "1.500,50" or "1500.5"; null when it is none. */

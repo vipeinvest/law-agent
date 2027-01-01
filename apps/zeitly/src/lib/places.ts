@@ -18,6 +18,8 @@ export const placesSchema = z.object({
   known: z.array(placeSchema),
   /** Places that only got another name. */
   renamed: z.array(z.object({ from: placeSchema, to: placeSchema })).max(MAX_SITES).default([]),
+  /** The departments of places, all of them; left out by a page from before: they stay. */
+  departments: z.record(z.string().uuid()).optional(),
 });
 
 export const orgPlaces = (org: Pick<OrgRow, 'settings'>): Places => placesOf(org.settings);
@@ -45,6 +47,21 @@ export async function placeToday(db: DbClient, org: OrgRow, userId: string, plan
   return suggestedPlace(places, undefined, rows.map((r) => r.location));
 }
 
+/** Where each of these people was planned last, up to that day; left out: whoever had no shift at a place that is still offered. */
+export async function lastPlaces(db: DbClient, org: OrgRow, userIds: string[], until: string): Promise<Record<string, EntryLocation>> {
+  const places = orgPlaces(org);
+  const { rows } = await db.query<{ user_id: string; location: EntryLocation }>(
+    `select user_id, location from zt_shifts where org_id = $1 and user_id = any($2::uuid[]) and deleted_at is null and not removed and date between $3::date - 120 and $3::date group by user_id, location order by max(date) desc, max(start_time) desc`,
+    [org.id, userIds, until],
+  );
+  const out: Record<string, EntryLocation> = {};
+  for (const r of rows) {
+    const l = currentPlace(places, r.location);
+    if (!out[r.user_id] && l && places.list.includes(l)) out[r.user_id] = l;
+  }
+  return out;
+}
+
 export async function savePlaces(db: DbClient, s: Session, actor: AuditActor, input: z.infer<typeof placesSchema>): Promise<Places> {
   const clean = (l: EntryLocation): EntryLocation => {
     const name = siteName(l);
@@ -69,7 +86,13 @@ export async function savePlaces(db: DbClient, s: Session, actor: AuditActor, in
     const before = orgPlaces(rows[0]);
     if (JSON.stringify(before.list) !== JSON.stringify(input.known)) throw new ApiError(409, 'Die Arbeitsorte wurden inzwischen an anderer Stelle geändert. Bitte die Seite neu laden.');
     const renamed = input.renamed.map((r) => ({ from: r.from, to: clean(r.to) })).filter((r) => before.list.includes(r.from));
-    const places: Places = { list, standard, former: formerNames(before, renamed, list) };
+    const now = (l: string) => renamed.find((r) => r.from === l)?.to ?? l;
+    const of = input.departments ?? Object.fromEntries(Object.entries(before.departments ?? {}).map(([l, id]) => [now(l), id]));
+    const departments = Object.fromEntries(Object.entries(of).filter(([l]) => siteName(l) !== null && list.includes(l as EntryLocation)));
+    const ids = new Set(Object.values(departments));
+    const found = (await c.query<{ id: string }>(`select id from zt_departments where org_id = $1 and id = any($2::uuid[])`, [s.org.id, [...ids]])).rows.map((r) => r.id);
+    if (input.departments && found.length < ids.size) throw new ApiError(400, 'Abteilung nicht gefunden.');
+    const places: Places = { list, standard, former: formerNames(before, renamed, list), ...(found.length && { departments: Object.fromEntries(Object.entries(departments).filter(([, id]) => found.includes(id))) }) };
     // allowances for a place go along with it; else they would pass to a new one that takes the old name
     const allowances = allowancesOf(rows[0].settings).map((r) => ({ ...r, place: renamed.find((x) => x.from === r.place)?.to ?? r.place }));
     await c.query(`update zt_orgs set settings = settings || jsonb_build_object('places', $2::jsonb) || $3::jsonb, updated_at = now() where id = $1`, [s.org.id, JSON.stringify(places), JSON.stringify(allowances.length ? { allowances } : {})]);

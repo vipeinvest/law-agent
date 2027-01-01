@@ -11,10 +11,12 @@ interface Own {
   /** The place as it is saved, null for a new one. */
   saved: EntryLocation | null;
   name: string;
+  /** whose work it is done for, by id; '' for none */
+  department: string;
 }
 const HINTS: Record<string, string> = { office: 'im Betrieb, ohne eigenen Namen', remote: 'zählt für die Telearbeitstage im Export', field: 'bei Kunden, auf Montage' };
 const fromSaved = (p: Places) => ({
-  own: p.list.filter((l) => siteName(l) !== null).map((l): Own => ({ key: l, saved: l, name: siteName(l)! })),
+  own: p.list.filter((l) => siteName(l) !== null).map((l): Own => ({ key: l, saved: l, name: siteName(l)!, department: p.departments?.[l] ?? '' })),
   common: BUILT_IN_PLACES.filter((l) => p.list.includes(l)) as string[],
   standard: p.standard as string,
   known: p.list,
@@ -22,7 +24,7 @@ const fromSaved = (p: Places) => ({
 let added = 0;
 
 /** Where people work: the own places of the company and the three that everybody knows. */
-export function PlacesForm({ places }: { places: Places }) {
+export function PlacesForm({ places, departments }: { places: Places; departments: Array<{ id: string; name: string }> }) {
   const router = useRouter();
   const [v, setV] = useState(() => fromSaved(places));
   const addButton = useRef<HTMLButtonElement>(null);
@@ -44,7 +46,7 @@ export function PlacesForm({ places }: { places: Places }) {
     const placeOf = (key: string) => own.find((o) => o.key === key)?.place ?? (key as EntryLocation);
     setBusy(true);
     setMsg(null);
-    const body = { known: v.known, list: offered.map((o) => placeOf(o.key)), standard: placeOf(standard), renamed: own.filter((o) => o.saved && o.saved !== o.place).map((o) => ({ from: o.saved, to: o.place })) };
+    const body = { known: v.known, list: offered.map((o) => placeOf(o.key)), standard: placeOf(standard), renamed: own.filter((o) => o.saved && o.saved !== o.place).map((o) => ({ from: o.saved, to: o.place })), departments: Object.fromEntries(own.filter((o) => o.department).map((o) => [o.place, o.department])) };
     const res = await fetch('/api/admin/places', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null);
     const d = await res?.json().catch(() => ({}));
     setBusy(false);
@@ -59,10 +61,21 @@ export function PlacesForm({ places }: { places: Places }) {
       <p className="text-muted">Diese Orte stehen beim Stempeln und im Dienstplan zur Auswahl und erscheinen in den Nachweisen. Bestehende Buchungen behalten ihren Ort, auch wenn du ihn hier umbenennst oder entfernst.</p>
       <fieldset>
         <legend className="label">Eigene Orte</legend>
-        <div className="space-y-2 max-w-md">
+        {departments.length > 0 && <p id="pl-department" className="text-muted mb-2">Gehört ein Ort zu einer Abteilung, zählen Plan, Stunden und Kosten von dort für sie, egal wer dort arbeitet. Ihre Führungskraft sieht im Dienstplan auch, wer aus anderen Teams kommt.</p>}
+        <div className={departments.length ? 'space-y-3 sm:space-y-2 max-w-2xl' : 'space-y-2 max-w-md'}>
           {v.own.map((o, i) => (
-            <div key={o.key} className="flex gap-2">
+            <div key={o.key} className={departments.length ? 'flex flex-wrap sm:flex-nowrap gap-2' : 'flex gap-2'}>
               <input className="input flex-1 min-w-0" value={o.name} onChange={(e) => change({ own: v.own.map((x) => (x.key === o.key ? { ...x, name: e.target.value } : x)) })} maxLength={MAX_SITE_NAME} placeholder="z. B. Werkstatt" aria-label={`Eigener Ort ${i + 1}`} autoFocus={!o.saved} />
+              {departments.length > 0 && (
+                <select className="input max-sm:order-last sm:w-56" value={o.department} onChange={(e) => change({ own: v.own.map((x) => (x.key === o.key ? { ...x, department: e.target.value } : x)) })} aria-label={`Abteilung von ${o.name || `Ort ${i + 1}`}`} aria-describedby="pl-department">
+                  <option value="">keine Abteilung</option>
+                  {departments.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.name}
+                    </option>
+                  ))}
+                </select>
+              )}
               <button type="button" className="btn-ghost btn-sm border border-line" aria-label={`${o.name || 'Ort'} entfernen`} onClick={() => {
                 change({ own: v.own.filter((x) => x.key !== o.key) });
                 addButton.current?.focus();
@@ -72,7 +85,7 @@ export function PlacesForm({ places }: { places: Places }) {
             </div>
           ))}
           {v.own.length < MAX_SITES && (
-            <button ref={addButton} type="button" className="btn-ghost btn-sm border border-line" onClick={() => change({ own: [...v.own, { key: `new-${++added}`, saved: null, name: '' }] })}>
+            <button ref={addButton} type="button" className="btn-ghost btn-sm border border-line" onClick={() => change({ own: [...v.own, { key: `new-${++added}`, saved: null, name: '', department: '' }] })}>
               <Plus className="w-4 h-4" /> Ort hinzufügen
             </button>
           )}

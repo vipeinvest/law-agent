@@ -381,6 +381,13 @@ Kim Ohne\tkim@firma.at\tKüche\t\t1. Lehrjahr`;
   await b.db.query(`delete from zt_departments`);
 });
 
+it('a shop or site in the list is the department, unless the list names departments as well', async () => {
+  const read2 = async (head: string) => (await read(`${head}\nAnna Huber\tGraz\t20\nPaul Klein\tLinz\t30`)).columns;
+  for (const heading of ['Filiale', 'Standort', 'Betriebsstätte', 'Stammfiliale']) expect((await read2(`Name\t${heading}\tStunden`)).department, heading).toBe(1);
+  for (const heading of ['Filialleitung', 'Filial-Nr.', 'Filialnummer', 'Standortleiter']) expect((await read2(`Name\t${heading}\tStunden`)).department, heading).toBeUndefined();
+  expect((await read('Name\tFiliale\tAbteilung\nAnna Huber\tGraz\tVerkauf\nPaul Klein\tLinz\tBackstube')).columns.department).toBe(2);
+});
+
 it('a birth date that is not needed or not readable keeps nobody out', async () => {
   const { table, columns } = await read(`Name (geboren am)\tGeburtsdatum\tGeburtsdatum Kind
 Hanna Haus\t12.05.1948\t01.02.2015

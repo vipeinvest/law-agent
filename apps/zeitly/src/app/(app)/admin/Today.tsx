@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import Link from 'next/link';
 import { fmtTime } from '@/lib/format';
+import type { Guest } from '@/lib/guests';
 import type { TodayRow } from '@/lib/today';
 import type { TodayState } from '@/domain/today';
 import { CallLink } from '@/components/CallLink';
@@ -22,7 +23,7 @@ export function PersonLink({ id, query = '', className, children }: { id: string
 }
 
 /** The team at a glance: who is there, who is away and who is missing according to the published plan. */
-export function Today({ rows, timeZone, canCall }: { rows: TodayRow[]; timeZone: string; canCall: boolean }) {
+export function Today({ rows, guests, timeZone, canCall }: { rows: TodayRow[]; guests: Guest[]; timeZone: string; canCall: boolean }) {
   const groups = GROUPS.map(([state, label]) => ({ state, label, people: rows.filter((r) => r.state === state) })).filter((g) => g.people.length);
   const off = rows.filter((r) => r.state === 'off').length;
   return (
@@ -49,6 +50,11 @@ export function Today({ rows, timeZone, canCall }: { rows: TodayRow[]; timeZone:
             </div>
           ))}
         </dl>
+      )}
+      {guests.length > 0 && (
+        <p className="mt-2 text-sm [overflow-wrap:anywhere]" data-testid="today-guests">
+          <span className="font-semibold">Aus anderen Teams:</span> {guests.map((g) => `${g.name} ${g.start}–${g.end}${g.away ? ' (fällt aus)' : ''}`).join(', ')}
+        </p>
       )}
       {groups.some((g) => g.state === 'planned') && <p className="mt-2 text-xs text-muted">„Laut Plan im Dienst“: Diese Personen verwenden die Uhr nicht, ihre Zeiten kommen später.</p>}
       {off > 0 && <p className="mt-2 text-xs text-muted">{groups.length ? `${off} ${off === 1 ? 'Person hat' : 'Personen haben'} heute frei.` : 'Heute hat niemand im Team Dienst.'}</p>}

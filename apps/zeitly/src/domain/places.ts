@@ -32,9 +32,11 @@ export interface Places {
   standard: EntryLocation;
   /** Earlier names of places that still exist: [earlier, today]. */
   former: Array<[EntryLocation, EntryLocation]>;
+  /** Places that belong to a department, by its id: work there counts for it. */
+  departments?: Record<string, string>;
 }
 export const DEFAULT_PLACES: Places = { list: [...BUILT_IN_PLACES], standard: 'office', former: [] };
-const stored = z.object({ list: z.array(placeSchema).min(1), standard: placeSchema, former: z.array(z.tuple([placeSchema, placeSchema])).default([]) });
+const stored = z.object({ list: z.array(placeSchema).min(1), standard: placeSchema, former: z.array(z.tuple([placeSchema, placeSchema])).default([]), departments: z.record(z.string()).optional() });
 
 export function placesOf(settings: Record<string, unknown> | null | undefined): Places {
   const p = stored.safeParse(settings?.places);
@@ -46,6 +48,9 @@ export function currentPlace(places: Places, l: EntryLocation): EntryLocation | 
   if (siteName(l) === null || places.list.includes(l)) return l;
   return places.former.find(([name]) => name === l)?.[1] ?? null;
 }
+
+/** The department a place belongs to, also under an earlier name of the place. */
+export const departmentAt = (places: Places, l: EntryLocation): string | null => places.departments?.[currentPlace(places, l) ?? l] ?? null;
 
 /** The first of these that is still offered, otherwise the standard. */
 export function usualPlace(places: Places, ...candidates: Array<EntryLocation | null | undefined>): EntryLocation {

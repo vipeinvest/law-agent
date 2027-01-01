@@ -1,0 +1,48 @@
+import 'server-only';
+import type { DbClient } from '@/db/client';
+import type { EntryLocation } from '@/domain/types';
+import { hasRole, type Session } from './auth';
+import { listDepartments, worksFor } from './departments';
+import { listOrgAbsences } from './repo';
+import { listPublishedShifts } from './repo-v2';
+import { plannedPeople } from './team';
+import { offOn } from './work-ahead';
+
+/** A shift that somebody of another team works for a department of this manager. */
+export interface Guest {
+  /** of the shift */
+  id: string;
+  userId: string;
+  name: string;
+  date: string;
+  start: string;
+  end: string;
+  breakMinutes: number;
+  location: EntryLocation;
+  departmentId: string;
+  /** The person is away that day; why is for their own manager. */
+  away: boolean;
+}
+
+/**
+ * Who comes from other teams on these days: to a place that belongs to a department of the manager's people, or given to
+ * them from there. As published, and only when and where; their own manager plans them. Admins have everybody in the plan.
+ */
+export async function guestsOf(db: DbClient, s: Session, from: string, to: string): Promise<Guest[]> {
+  if (!hasRole(s.user, 'manager') || hasRole(s.user, 'admin')) return [];
+  const people = await plannedPeople(db, s);
+  const mine = new Set(people.map((u) => u.department_id));
+  const own = new Set(people.map((u) => u.id));
+  const department = worksFor(s.org, await listDepartments(db, s.org.id));
+  const shifts = (await listPublishedShifts(db, s.org.id, from, to)).flatMap((x) => {
+    const id = own.has(x.user_id) ? null : department(x);
+    return id && mine.has(id) ? [{ ...x, department: id }] : [];
+  });
+  if (!shifts.length) return [];
+  const { rows } = await db.query<{ id: string; name: string }>(`select id, name from zt_users where org_id = $1 and id = any($2::uuid[]) and active and deleted_at is null`, [s.org.id, shifts.map((x) => x.user_id)]);
+  const absences = await listOrgAbsences(db, s.org.id, from, to, 'approved');
+  return shifts.flatMap((x) => {
+    const u = rows.find((r) => r.id === x.user_id);
+    return u ? [{ id: x.id, userId: u.id, name: u.name, date: x.date, start: x.start_time, end: x.end_time, breakMinutes: x.break_minutes, location: x.location, departmentId: x.department, away: !!offOn(absences, u.id, x.date) }] : [];
+  });
+}

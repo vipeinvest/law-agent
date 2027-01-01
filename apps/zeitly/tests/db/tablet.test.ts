@@ -67,6 +67,29 @@ const names = async () => (await b.call(tabletRoute.GET)).body.people?.map((p: {
 const wrong = (pin: string) => (pin === '0258' ? '0259' : '0258');
 const actions = async () => (await b.db.query<{ action: string; after: Record<string, unknown> | null; actor_id: string }>(`select action, after, actor_id from zt_audit_log order by id`)).rows;
 
+describe('several places', () => {
+  const setPlace = (id: string, location: string | null) => b.db.query(`update zt_tablets set location = $2 where id = $1`, [id, location]);
+  const plan = (user: string, date: string, location: string) => b.db.query(`insert into zt_shifts (org_id, user_id, date, start_time, end_time, break_minutes, location, status) values ($1,$2,$3,'08:00','16:00',30,$4,'published')`, [b.orgId, user, date, location]);
+  const today = () => toISODate(new Date(), TZ);
+  it('marks who works at the place of the tablet: planned there this week, or booked there lately', async () => {
+    const pin = await pinOf(max);
+    await pinOf(anna);
+    await pinOf(nina);
+    const id = await connect();
+    const here = async () => (await b.call(tabletRoute.GET)).body.people.filter((p: { here?: boolean }) => p.here).map((p: { name: string }) => p.name);
+    await plan(max, today(), 'site:Filiale Nord');
+    await plan(nina, today(), 'site:Filiale Süd');
+    expect(await here()).toEqual([]); // a tablet without a place
+    await setPlace(id, 'site:Filiale Nord');
+    expect(await here()).toEqual(['Max Muster']);
+    await b.db.query(`insert into zt_time_entries (org_id, user_id, date, start_at, end_at, break_minutes, type, location, source) values ($1,$2,$3,$4,$5,0,'work','site:Filiale Nord','manual')`, [b.orgId, anna, addDays(today(), -5), `${addDays(today(), -5)}T08:00:00Z`, `${addDays(today(), -5)}T09:00:00Z`]);
+    expect(await here()).toEqual(['Anna Huber', 'Max Muster']);
+    expect((await names()).length).toBe(3);
+    await plan(max, addDays(today(), 1), 'site:Filiale Süd');
+    expect((await clock(max, pin)).body.shifts.map((x: { place: string | null }) => x.place)).toEqual([null, 'site:Filiale Süd']); // named where it is another one
+  });
+});
+
 describe('connecting', () => {
   it('needs a code, which works once, and ends the login on the device', async () => {
     expect((await b.call(tabletRoute.GET)).status).toBe(401);
@@ -253,7 +276,7 @@ describe('clocking', () => {
     await b.entry(max, addDays(today, -3), '08:00', '12:00');
     await b.entry(max, addDays(today, -9), '08:00', '12:00');
     const { body } = await clock(max, pin);
-    expect(body.shifts).toEqual([{ date: addDays(today, 1), start: '07:00', end: '15:00' }]);
+    expect(body.shifts).toEqual([{ date: addDays(today, 1), start: '07:00', end: '15:00', place: null }]);
     expect(body.days.map((d: { date: string }) => d.date)).toEqual([addDays(today, -3)]);
     expect(JSON.stringify(body)).not.toMatch(/geheim|employment|email/);
   });

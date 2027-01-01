@@ -5,7 +5,7 @@ import { ApiError } from './api';
 import { audit, type AuditActor } from './audit';
 import { hasRole, type Session } from './auth';
 import { orgRules, userEmployment, type OrgRow, type UserRow } from './org';
-import { getTimer, insertEntry, isLockedStatus, listAbsences, listEntries, listOrgAbsences, listPeriodsBetween, listUsers, projectNames, recordsTime, toAbsence, visibleUsers, type AbsenceRow, type EntryRow } from './repo';
+import { getTimer, insertEntry, isLockedStatus, listAbsences, listEntries, listOrgAbsences, listPeriodsBetween, listUsers, projectNames, recordsTime, toAbsence, toEntry, visibleUsers, type AbsenceRow, type EntryRow } from './repo';
 import { listPendingShifts, listPublishedShifts, listShifts, shiftVersion, type ShiftRow, type ShiftVersion } from './repo-v2';
 import { assertRangeEditable, editRanges, inTx, lockedError, lockedMonths, lockUsers, withUserLock } from './locks';
 import { orgPlaces, placeFor } from './places';
@@ -96,7 +96,7 @@ export async function upsertShift(db: DbClient, s: Session, actor: AuditActor, i
       const next: ShiftVersion = { userId: input.userId, date: input.date, start: input.start, end: input.end, breakMinutes: input.breakMinutes, location, projectId: input.projectId ?? null, note: input.note || null };
       // back to what employees know: nothing is left to publish
       const unchanged = !!known && sameVersion(known, next);
-      const { rows } = await c.query<ShiftRow>(`update zt_shifts set user_id = $3, date = $4, start_time = $5, end_time = $6, break_minutes = $7, location = $8, project_id = $9, note = $10, status = $11, published = $12, needs = coalesce($13::uuid[], needs), removed = false, updated_at = now() where org_id = $1 and id = $2 returning *`, [s.org.id, input.id, next.userId, next.date, next.start, next.end, next.breakMinutes, next.location, next.projectId, next.note, unchanged ? 'published' : 'draft', unchanged || !known ? null : JSON.stringify(known), needsOf(input.needs, existing, before.needs)]);
+      const { rows } = await c.query<ShiftRow>(`update zt_shifts set user_id = $3, date = $4, start_time = $5, end_time = $6, break_minutes = $7, location = $8, project_id = $9, note = $10, status = $11, published = $12, needs = coalesce($13::uuid[], needs), removed = false, department_id = case when user_id = $3 then department_id end, updated_at = now() where org_id = $1 and id = $2 returning *`, [s.org.id, input.id, next.userId, next.date, next.start, next.end, next.breakMinutes, next.location, next.projectId, next.note, unchanged ? 'published' : 'draft', unchanged || !known ? null : JSON.stringify(known), needsOf(input.needs, existing, before.needs)]);
       if (input.needs) await endUnqualifiedOffers(c, before.id);
       await audit(c, actor, s.org.id, 'shift.update', 'shift', before.id, before, rows[0]);
       return rows[0];
@@ -514,6 +514,12 @@ export async function planForDays(db: DbClient, org: OrgRow, userId: string, fro
     (out[sh.date] ??= []).push({ shiftId: sh.id, start: sh.start_time, end: sh.end_time, endAt, breakMinutes: sh.break_minutes, location: sh.location, projectId: sh.project_id, project: projects.get(sh.project_id ?? '') ?? null, note: sh.note, adopted, adoptable: !adopted && !without.off(sh.date) && !without.clock(sh.date) && sh.date <= today && new Date(endAt).getTime() <= now, absent: !adopted && without.off(sh.date) });
   }
   return out;
+}
+
+/** The plan of the week before and after today; the days before may lie in last month, with their bookings. */
+export async function planAround(db: DbClient, org: OrgRow, userId: string, today: string): Promise<Record<string, PlanDay[]>> {
+  const [from, to] = [addDays(today, -7), addDays(today, 7)];
+  return planForDays(db, org, userId, from, to, (await listEntries(db, org.id, userId, from, to)).map(toEntry));
 }
 
 /** The shift that a clock started now would be for, without the days around it. */

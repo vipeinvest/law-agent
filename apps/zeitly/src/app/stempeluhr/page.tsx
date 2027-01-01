@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import { getDb } from '@/db/client';
 import { getSession } from '@/lib/auth';
 import { DEFAULT_THEME, orgTheme } from '@/lib/org';
-import { currentTablet, tabletPeople } from '@/lib/tablet';
+import { currentTablet, tabletNames } from '@/lib/tablet';
 import { ThemeStyle } from '@/components/theme';
 import { PairForm } from './PairForm';
 import { TabletClock } from './TabletClock';
@@ -22,7 +22,7 @@ export default async function TabletPage() {
       </>
     );
   }
-  const people = (await tabletPeople(await getDb(), t.org)).map((p) => ({ id: p.user.id, name: p.label }));
+  const people = await tabletNames(await getDb(), t);
   return (
     <>
       <ThemeStyle theme={orgTheme(t.org)} />

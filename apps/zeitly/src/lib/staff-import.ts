@@ -126,6 +126,8 @@ const NEEDLES: Array<[StaffField, (h: string) => boolean]> = (
     ['lang', /^((app|korrespondenz|kontakt)-?)?sprache( \((?!.*mutter).*\))?$|^language$/],
     ['birthDate', /^(?!.*(name|kind|partner|gatt|ehe|angehör)).*(geburtsda|geburtstag|^geb\.?( ?(am|datum|dat\.?))?$|geboren|birth)/],
     ['department', /^(?!.*(leit|nr|nummer)).*(abteilung|^bereich$|^team$)/],
+    // shops are planned and counted like departments, unless the list has both
+    ['department', /^(?!.*(leit|nr\b|nummer)).*(filiale|standort|betriebsstätte)/],
     ['name', BOTH_NAMES],
     ['firstName', /vorname|first ?name/],
     ['lastName', /nachname|familienname|zuname|last ?name/],

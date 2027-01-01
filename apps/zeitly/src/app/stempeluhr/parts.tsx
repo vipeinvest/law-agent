@@ -9,6 +9,8 @@ import { tk } from '@/i18n/core';
 export interface Person {
   id: string;
   name: string;
+  /** works at the place of this tablet */
+  here?: boolean;
 }
 export type PageAnswer<V> = V | { error: string; status: number } | 'offline';
 /** What a page behind the clock gets: its content, a way to ask the server, and what to do with the screen around it. */

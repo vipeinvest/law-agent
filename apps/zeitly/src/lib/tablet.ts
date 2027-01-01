@@ -3,6 +3,7 @@ import type { Lang } from '@/i18n/core';
 import { randomInt } from 'node:crypto';
 import { cookies } from 'next/headers';
 import { addDays, minutesBetween, toISODate } from '@/domain/time';
+import { siteName } from '@/domain/places';
 import type { EntryLocation } from '@/domain/types';
 import { getDb, type DbClient } from '@/db/client';
 import { ApiError } from './api';
@@ -14,7 +15,7 @@ import { hmac, randomToken, safeEqual } from './crypto';
 import { env } from './env';
 import { inTx } from './locks';
 import { noticesFor, type Notice } from './notices';
-import { placeFor } from './places';
+import { orgPlaces, placeFor } from './places';
 import { getOrgById, type OrgRow, type UserRow } from './org';
 import { clearEvents, countEvent, tooMany, uncountEvent } from './rate-limit';
 import { getTimer, listEntries, listProjects, usesClock } from './repo';
@@ -153,6 +154,21 @@ export async function tabletPeople(db: DbClient, org: OrgRow): Promise<ClockPers
   return (await clockPeople(db, org)).filter((p) => p.pinSince);
 }
 
+/** The names for the screen of this tablet; `here`: planned at its place around today, or booked there lately. */
+export async function tabletNames(db: DbClient, t: Pick<Tablet, 'org' | 'location'>): Promise<Array<{ id: string; name: string; here: boolean }>> {
+  const people = await tabletPeople(db, t.org);
+  const today = toISODate(new Date(), t.org.time_zone);
+  const { rows } = t.location
+    ? await db.query<{ user_id: string }>(
+        `select user_id from zt_shifts where org_id = $1 and location = $2 and date between $3::date - 1 and $3::date + 6 and user_id is not null and deleted_at is null and not removed
+         union select user_id from zt_time_entries where org_id = $1 and location = $2 and date between $3::date - 14 and $3::date and deleted_at is null`,
+        [t.org.id, t.location, today],
+      )
+    : { rows: [] };
+  const here = new Set(rows.map((r) => r.user_id));
+  return people.map((p) => ({ id: p.user.id, name: p.label, here: here.has(p.user.id) }));
+}
+
 export async function pinSince(db: DbClient, userId: string): Promise<string | null> {
   return (await db.query<{ set_at: string }>(`select set_at from zt_pins where user_id = $1`, [userId])).rows[0]?.set_at ?? null;
 }
@@ -225,7 +241,8 @@ export interface TabletView {
   project: string | null;
   /** Own bookings of the last seven days, newest day first. */
   days: Array<{ date: string; entries: Array<{ startAt: string | null; endAt: string | null; breakMinutes: number; minutes: number }> }>;
-  shifts: Array<{ date: string; start: string; end: string }>;
+  /** `place`: where it is another one than that of the tablet. */
+  shifts: Array<{ date: string; start: string; end: string; place: EntryLocation | null }>;
   /** Somebody has decided about a request for days off lately; which one is on the page for it. */
   leaveDecided: boolean;
   /** The same for a time that was reported as wrong. */
@@ -234,7 +251,9 @@ export interface TabletView {
   notices: Array<Pick<Notice, 'id' | 'title' | 'body' | 'from' | 'createdAt'>>;
 }
 /** What a person sees after the PIN: the own clock, bookings and shifts. No balance and no absences, others stand nearby; days off are a page of their own, see tablet-leave.ts. */
-export async function tabletView(db: DbClient, org: OrgRow, { user, label }: Pick<ClockPerson, 'user' | 'label'>): Promise<TabletView> {
+export async function tabletView(db: DbClient, { org, location }: Pick<Tablet, 'org' | 'location'>, { user, label }: Pick<ClockPerson, 'user' | 'label'>): Promise<TabletView> {
+  const places = orgPlaces(org);
+  const hereAt = location ?? (places.list.some((l) => siteName(l) !== null) ? null : places.standard);
   const asOf = new Date().toISOString();
   const today = toISODate(asOf, org.time_zone);
   const [timer, entries, projects] = [await getTimer(db, user.id), await listEntries(db, org.id, user.id, addDays(today, -6), today), await listProjects(db, org.id)];
@@ -252,7 +271,7 @@ export async function tabletView(db: DbClient, org: OrgRow, { user, label }: Pic
     projects: projects.map((p) => ({ id: p.id, code: p.code, name: p.name })),
     project: projects.find((p) => p.id === planned)?.id ?? null,
     days: [...days].reverse().map(([date, list]) => ({ date, entries: list })),
-    shifts: Object.entries(plan).sort().flatMap(([date, list]) => list.filter((p) => !p.absent).map((p) => ({ date, start: p.start, end: p.end }))),
+    shifts: Object.entries(plan).sort().flatMap(([date, list]) => list.filter((p) => !p.absent).map((p) => ({ date, start: p.start, end: p.end, place: p.location === hereAt ? null : p.location }))),
     leaveDecided: await leaveDecided(db, org, user.id, today),
     timesDecided: await timesDecided(db, org, user.id),
     notices: (await noticesFor(db, org, user.id, { unread: true })).map(({ readAt: _read, ...n }) => n),

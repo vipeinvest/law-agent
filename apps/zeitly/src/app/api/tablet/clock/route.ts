@@ -37,5 +37,5 @@ export const POST = handler(async (req) => {
     await runTimerAction(db, { user, org: t.org, sessionId: `tablet:${t.id}` }, { id: user.id, email: user.email, ip: clientIp(), via: t.name }, b.act.action === 'start' ? { ...b.act, location: startPlace(t.org, t.location ?? atWork((await shiftNow(db, t.org, user.id))?.location)) } : b.act);
   }
   if (b.read) await markRead(db, t.org, person.user.id, b.read);
-  return json(await tabletView(db, t.org, person));
+  return json(await tabletView(db, t, person));
 });

@@ -5,9 +5,10 @@ import { hasRole, requireSession } from '@/lib/auth';
 import { weekPlan } from '@/lib/roster';
 import { openShifts } from '@/lib/replacement';
 import { listOpenShifts } from '@/lib/open-shifts';
-import { companyBudget, hourlyRate, departmentsOf, listDepartments } from '@/lib/departments';
+import { companyBudget, hourlyRate, departmentsOf, listDepartments, worksFor } from '@/lib/departments';
 import { listProjects } from '@/lib/repo';
-import { listTemplates } from '@/lib/repo-v2';
+import { listTemplates, type ShiftRow } from '@/lib/repo-v2';
+import { guestsOf } from '@/lib/guests';
 import { sumOfBudgets } from '@/domain/budget';
 import { dailyTargetMinutes } from '@/domain/workday';
 import { isYouth } from '@/domain/youth';
@@ -21,7 +22,7 @@ import { StandsIn } from '../StandsIn';
 import { Planner } from './Planner';
 import { JoinRoster } from './JoinRoster';
 import { PrintPlan } from './PrintPlan';
-import { orgPlaces, startPlace } from '@/lib/places';
+import { lastPlaces, orgPlaces, startPlace } from '@/lib/places';
 import { PlacesProvider } from '@/components/places';
 
 export const dynamic = 'force-dynamic';
@@ -32,6 +33,11 @@ export default async function RosterPage({ searchParams }: { searchParams: { w?:
   const today = toISODate(new Date(), s.org.time_zone);
   const monday = weekStart(/^\d{4}-\d{2}-\d{2}$/.test(searchParams.w ?? '') ? searchParams.w! : addDays(today, 7));
   const [plan, open, openBefore, allProjects, templates, allDepartments] = await Promise.all([weekPlan(db, s, monday), openShifts(db, s, monday, addDays(monday, 6)), listOpenShifts(db, s, addDays(monday, -7), addDays(monday, -1)), listProjects(db, s.org.id, false), listTemplates(db, s.org.id), listDepartments(db, s.org.id)]);
+  const usual = await lastPlaces(db, s.org, plan.users.map((u) => u.id), addDays(monday, 6));
+  const guests = await guestsOf(db, s, monday, addDays(monday, 6));
+  const counts = worksFor(s.org, allDepartments);
+  /** The department a shift counts for. */
+  const worksAt = (x: ShiftRow) => counts(x, plan.users.find((u) => u.id === x.user_id)?.department_id);
   const projects = allProjects.filter((p) => p.active);
   const offered = (id: string | null) => projects.find((p) => p.id === id)?.id ?? null;
   const projectNames = Object.fromEntries(allProjects.map((p) => [p.id, p.name]));
@@ -52,9 +58,11 @@ export default async function RosterPage({ searchParams }: { searchParams: { w?:
 
   const free = holidayMap(yearsInRange(monday, addDays(monday, 6)), orgRules(s.org).extraHolidays);
   const holidays = Object.fromEntries(plan.days.flatMap((d) => (free.has(d) ? [[d, { name: bareHoliday(free.get(d)!.name)!, statutory: free.get(d)!.statutory }]] : [])));
-  const inView = (userId: string) => !department || plan.users.find((u) => u.id === userId)?.department_id === department;
+  const inView = (userId: string) => !department || plan.users.find((u) => u.id === userId)?.department_id === department || plan.shifts.some((x) => x.user_id === userId && worksAt(x) === department);
   // a shift during an approved day off or after the last day of work does not take place
   const paper = plan.shifts.filter((x) => inView(x.user_id) && !((plan.users.find((u) => u.id === x.user_id)?.employment?.endDate ?? '9999') < x.date) && !plan.absences.some((a) => a.user_id === x.user_id && a.status === 'approved' && !a.half_day && a.date_from <= x.date && a.date_to >= x.date));
+
+  const paperGuests = guests.filter((g) => !g.away && (!department || g.departmentId === department));
 
   return (
     <div>
@@ -86,11 +94,11 @@ export default async function RosterPage({ searchParams }: { searchParams: { w?:
           departments={departments}
           department={department}
           users={plan.users.map((u) => ({ id: u.id, name: u.name, departmentId: u.department_id, youth: isYouth(u.employment ?? {}, monday), ...contractOf(u) }))}
-          shifts={plan.shifts.map((x) => ({ id: x.id, userId: x.user_id, date: x.date, start: x.start_time, end: x.end_time, breakMinutes: x.break_minutes, location: x.location, projectId: x.project_id, note: x.note, needs: x.needs, status: x.status, changed: !!x.published, adopted: !!x.adopted_entry_id }))}
+          shifts={plan.shifts.map((x) => ({ id: x.id, userId: x.user_id, departmentId: worksAt(x), date: x.date, start: x.start_time, end: x.end_time, breakMinutes: x.break_minutes, location: x.location, projectId: x.project_id, note: x.note, needs: x.needs, status: x.status, changed: !!x.published, adopted: !!x.adopted_entry_id }))}
           open={open}
           outdated={plan.outdated}
           drafts={drafts}
-          printable={paper.length > 0}
+          printable={paper.length + paperGuests.length > 0}
           projects={projects.map((p) => ({ id: p.id, code: p.code, name: p.name, color: p.color }))}
           projectNames={projectNames}
           templates={templates.map((t) => ({ id: t.id, name: t.name, start: t.start_time, end: t.end_time, breakMinutes: t.break_minutes, location: startPlace(s.org, t.location), projectId: offered(t.project_id), color: t.color, needs: t.needs, second: t.second_start && t.second_end ? { start: t.second_start, end: t.second_end, breakMinutes: t.second_break_minutes, ...(t.second_location && { location: startPlace(s.org, t.second_location), projectId: offered(t.second_project_id) }) } : null }))}
@@ -99,13 +107,15 @@ export default async function RosterPage({ searchParams }: { searchParams: { w?:
           prevWeekCount={plan.prevWeekCount + openBefore.length}
           absences={plan.absences.map((a) => ({ userId: a.user_id, from: a.date_from, to: a.date_to, type: a.type, status: a.status, halfDay: a.half_day, minutes: a.minutes }))}
           availability={plan.availability}
+          usual={usual}
+          guests={guests}
           replace={/^[0-9a-f-]{36}$/.test(searchParams.ersatz ?? '') ? searchParams.ersatz! : null}
           canAllowWeekend={canSeeCost && !orgRules(s.org).weekendWork}
           canAllowYouth={canSeeCost && !orgRules(s.org).youthHospitality}
           canSeeCost={canSeeCost}
           costs={canSeeCost ? Object.fromEntries(plan.users.map((u) => [u.id, hourlyRate(u)])) : {}}
           budgetWeekly={canSeeCost ? budgetWeekly : null}
-          departmentsBudget={canSeeCost ? sumOfBudgets(allDepartments, plan.shifts.map((x) => plan.users.find((u) => u.id === x.user_id)?.department_id ?? null)) : null}
+          departmentsBudget={canSeeCost ? sumOfBudgets(allDepartments, plan.shifts.map(worksAt)) : null}
         />
       </PlacesProvider>
       {canSeeCost && s.user.employment?.recordsTime === false && <JoinRoster version={contractVersion(s.user)} id={s.user.id} employment={{ ...userEmployment(s.user, orgRules(s.org)), ...(orgRules(s.org).defaultByRoster ? { targetMode: 'plan' as const } : {}), recordsTime: true, trackingStart: today }} />}
@@ -115,8 +125,8 @@ export default async function RosterPage({ searchParams }: { searchParams: { w?:
         department={departments.find((d) => d.id === department)?.name ?? null}
         days={plan.days}
         holidays={holidays}
-        users={plan.users}
-        shifts={paper.map((x) => ({ id: x.id, userId: x.user_id, date: x.date, start: x.start_time, end: x.end_time, location: x.location, project: projectNames[x.project_id ?? ''] }))}
+        users={[...plan.users, ...paperGuests.filter((g, i) => paperGuests.findIndex((x) => x.userId === g.userId) === i).map((g) => ({ id: g.userId, name: g.name }))]}
+        shifts={[...paper.map((x) => ({ id: x.id, userId: x.user_id, date: x.date, start: x.start_time, end: x.end_time, location: x.location, project: projectNames[x.project_id ?? ''] })), ...paperGuests]}
         unpublished={paper.some((x) => x.status === 'draft') || plan.outdated.some((x) => inView(x.userId))}
         printedAt={fmtDateTime(new Date().toISOString(), s.org.time_zone)}
         places={orgPlaces(s.org)}

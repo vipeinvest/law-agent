@@ -428,6 +428,8 @@ const dict: Dict = {
   'Verstanden': 'U redu',
   'Später lesen': 'Pročitaj kasnije',
   'Wer bist du?': 'Izaberi svoje ime',
+  'Arbeiten hier': 'Rade ovdje',
+  'Alle anderen': 'Svi ostali',
   'Nach Anfangsbuchstaben': 'Po početnom slovu',
   'Alle': 'Svi',
   'Andere Person': 'Druga osoba',

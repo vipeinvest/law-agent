@@ -69,6 +69,8 @@ export interface ShiftRow {
   removed: boolean;
   /** Ids of the qualifications whoever works it must have; for those who plan, not part of what employees see. */
   needs: string[];
+  /** Of an open shift: who is needed. Of one with a person: the department they work for, when it is not their own. */
+  department_id?: string | null;
   /** Only from listPublishedShifts: the manager has changed or taken out this shift since. */
   pending?: boolean;
 }
@@ -199,7 +201,7 @@ export async function onboardingOverview(db: DbClient, orgId: string): Promise<A
 }
 
 // ---- shifts
-const SHIFT_COLS = 'id, org_id, user_id, date, start_time, end_time, break_minutes, location, project_id, note, status, adopted_entry_id, published, removed, needs';
+const SHIFT_COLS = 'id, org_id, user_id, date, start_time, end_time, break_minutes, location, project_id, note, status, adopted_entry_id, published, removed, needs, department_id';
 /** The plan as the managers have it now, drafts included; shifts without a person are in open-shifts.ts. For everything that counts for employees use listPublishedShifts. */
 export async function listShifts(db: DbClient, orgId: string, from: string, to: string, users?: string | string[]): Promise<ShiftRow[]> {
   const params: unknown[] = [orgId, from, to];
@@ -225,7 +227,7 @@ async function publishedShifts(db: DbClient, orgId: string, from: string, to: st
   return rows
     .map((r): ShiftRow => {
       const p = r.status === 'draft' ? r.published : null;
-      return p ? { ...r, user_id: p.userId, date: p.date, start_time: p.start, end_time: p.end, break_minutes: p.breakMinutes, location: p.location, project_id: p.projectId, note: p.note, status: 'published', pending: true } : r;
+      return p ? { ...r, user_id: p.userId, date: p.date, start_time: p.start, end_time: p.end, break_minutes: p.breakMinutes, location: p.location, project_id: p.projectId, note: p.note, department_id: p.userId === r.user_id ? r.department_id : null, status: 'published', pending: true } : r;
     })
     .filter((r) => !users || users.includes(r.user_id))
     .sort((a, b) => (a.date + a.start_time < b.date + b.start_time ? -1 : 1));

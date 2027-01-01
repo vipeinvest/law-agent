@@ -17,12 +17,15 @@ import { addDays, isoWeekday, isoWeekKey } from '@/domain/time';
 import { PlaceSelect, usePlaces } from '@/components/places';
 import type { EntryLocation } from '@/domain/types';
 import { lacking, type Held, type Qualification } from '@/domain/qualifications';
+import type { Guest } from '@/lib/guests';
 import type { OpenShift } from '@/lib/replacement';
 import { useAfterTrial } from '@/components/after-trial';
 
 interface Shift {
   id: string;
   userId: string;
+  /** the department it counts for */
+  departmentId: string | null;
   date: string;
   start: string;
   end: string;
@@ -38,7 +41,7 @@ interface Shift {
   adopted: boolean;
 }
 /** A shift employees still see here although it was taken out or moved since. */
-interface Outdated extends Omit<Shift, 'status' | 'changed' | 'adopted'> {
+interface Outdated extends Omit<Shift, 'departmentId' | 'status' | 'changed' | 'adopted'> {
   removed: boolean;
 }
 interface Template {
@@ -93,6 +96,10 @@ interface Props {
   absences: AbsenceLike[];
   /** when people can or cannot work, by person */
   availability: Record<string, Availability[]>;
+  /** where somebody was planned last, by person */
+  usual: Record<string, EntryLocation>;
+  /** shifts that people of other teams work for a department of this manager */
+  guests: Guest[];
   /** opens the search for a replacement of this shift, e.g. from a mail */
   replace: string | null;
   /** may say that the company works at weekends, which the check does not expect yet */
@@ -294,7 +301,7 @@ const PeopleRows = memo(function PeopleRows({ users, days, today, shownDay, shif
           <td className={clsx('text-right tabular-nums font-medium', totals[u.id] > u.weeklyMinutes ? 'text-amber-700' : '')}>
             {fmtH(totals[u.id] ?? 0)}
             {u.weeklyMinutes > 0 && totals[u.id] > u.weeklyMinutes && <div className="text-xs font-normal whitespace-normal">{fmtH(totals[u.id] - u.weeklyMinutes, true)} zum Vertrag</div>}
-            {costs && (totals[u.id] ?? 0) > 0 && <div className="text-xs font-normal text-muted">{costs[u.id]?.cost != null ? fmtEuro(costs[u.id].cost as number) : 'kein Satz'}</div>}
+            {costs?.[u.id] && (totals[u.id] ?? 0) > 0 && <div className="text-xs font-normal text-muted">{costs[u.id]?.cost != null ? fmtEuro(costs[u.id].cost as number) : 'kein Satz'}</div>}
           </td>
         </tr>
       ))}
@@ -302,7 +309,7 @@ const PeopleRows = memo(function PeopleRows({ users, days, today, shownDay, shif
   );
 });
 
-export function Planner({ monday, days, holidays, today, departments, department, users: everybody, shifts, open: allOpen, outdated, drafts, printable, projects, projectNames, templates, qualifications, held, prevWeekCount, absences, availability, replace, canAllowWeekend, canAllowYouth, canSeeCost, costs, budgetWeekly, departmentsBudget }: Props) {
+export function Planner({ monday, days, holidays, today, departments, department, users: everybody, shifts, open: allOpen, outdated, drafts, printable, projects, projectNames, templates, qualifications, held, prevWeekCount, absences, availability, usual, guests: allGuests, replace, canAllowWeekend, canAllowYouth, canSeeCost, costs, budgetWeekly, departmentsBudget }: Props) {
   const router = useRouter();
   const places = usePlaces();
   const where = useCallback((x: Pick<Shift, 'location' | 'projectId'>) => [projectNames[x.projectId ?? ''], (!projectNames[x.projectId ?? ''] || x.location !== places.standard) && placeLabel(x.location)].filter(Boolean).join(' · '), [projectNames, places.standard]);
@@ -335,7 +342,9 @@ export function Planner({ monday, days, holidays, today, departments, department
     several.current?.focus();
   }, [busy, changing, picked]);
   const [newTpl, setNewTpl] = useState<Partial<Template> | null>(null);
-  const users = useMemo(() => everybody.filter((u) => !department || u.departmentId === department), [everybody, department]);
+  // with the people of other departments who work for this one in the week
+  const users = useMemo(() => everybody.filter((u) => !department || u.departmentId === department || shifts.some((x) => x.userId === u.id && x.departmentId === department)), [everybody, department, shifts]);
+  const guests = useMemo(() => allGuests.filter((g) => !department || g.departmentId === department), [allGuests, department]);
   const open = useMemo(() => allOpen.filter((x) => !department || x.departmentId === department), [allOpen, department]);
   /** Of what was chosen, what is on the page: another department or a change elsewhere takes shifts away. */
   const chosen = useMemo(() => {
@@ -358,18 +367,17 @@ export function Planner({ monday, days, holidays, today, departments, department
     return out;
   }, [users, shifts]);
   const { labor, over } = useMemo(() => {
-    const departmentOf = new Map(everybody.map((u) => [u.id, u.departmentId]));
-    const plan = (id: string | null, budget: number | null | undefined) => summarizeLaborPlan(shifts.filter((x) => !id || departmentOf.get(x.userId) === id), costs, budget);
+    const plan = (id: string | null, budget: number | null | undefined) => summarizeLaborPlan(shifts.filter((x) => !id || x.departmentId === id), costs, budget);
     return {
       labor: plan(department, department ? departments.find((d) => d.id === department)?.weeklyBudget : (budgetWeekly ?? departmentsBudget)),
       over: departments.filter((d) => plan(d.id, d.weeklyBudget).status === 'over').map((d) => d.id),
     };
-  }, [everybody, shifts, costs, departments, department, budgetWeekly, departmentsBudget]);
+  }, [shifts, costs, departments, department, budgetWeekly, departmentsBudget]);
   /** How many work on each day. */
   const onDuty = useMemo(() => {
     const shown = new Set(users.map((u) => u.id));
-    return days.map((d) => new Set(shifts.filter((x) => x.date === d && shown.has(x.userId)).map((x) => x.userId)).size);
-  }, [users, shifts, days]);
+    return days.map((d) => new Set([...shifts.filter((x) => x.date === d && shown.has(x.userId) && (!department || x.departmentId === department)), ...guests.filter((g) => g.date === d && !g.away)].map((x) => x.userId)).size);
+  }, [users, shifts, days, department, guests]);
   const toFill = useMemo(() => openShiftCost(open, everybody, costs), [open, everybody, costs]);
   const withOpen = labor.budget && toFill.cost ? labor.cost + toFill.cost - labor.budget : 0;
   const contractMinutes = useMemo(() => users.reduce((a, u) => a + u.weeklyMinutes, 0), [users]);
@@ -417,7 +425,7 @@ export function Planner({ monday, days, holidays, today, departments, department
   const [latest, setLatest] = useState<Pick<Editing, 'start' | 'end' | 'breakMinutes' | 'second' | 'location' | 'projectId' | 'needs' | 'userId'> | null>(null);
   /** The times of the shift entered last; where it is and its qualifications only for the same person. */
   const lastFor = useCallback((userId?: string) => latest && (({ userId: of, location, projectId, needs, second, ...times }) => ({ ...times, ...(of === userId ? { location, projectId, needs, second } : { second: second && { start: second.start, end: second.end, breakMinutes: second.breakMinutes } }) }))(latest), [latest]);
-  const fromTemplate = useCallback((date: string, userId?: string) => ({ date, start: templates[0]?.start ?? '08:00', end: templates[0]?.end ?? '16:30', breakMinutes: templates[0]?.breakMinutes ?? 30, location: templates[0]?.location ?? places.standard, projectId: templates[0]?.projectId ?? null, needs: templates[0]?.needs ?? [], second: templates[0]?.second ?? null, ...lastFor(userId) }), [lastFor, templates, places.standard]);
+  const fromTemplate = useCallback((date: string, userId?: string) => ({ date, start: templates[0]?.start ?? '08:00', end: templates[0]?.end ?? '16:30', breakMinutes: templates[0]?.breakMinutes ?? 30, location: usual[userId ?? ''] ?? templates[0]?.location ?? places.standard, projectId: templates[0]?.projectId ?? null, needs: templates[0]?.needs ?? [], second: templates[0]?.second ?? null, ...lastFor(userId) }), [lastFor, templates, places.standard, usual]);
   const add = useCallback((date: string, userId: string) => edit({ ...fromTemplate(date, userId), userId }), [edit, fromTemplate]);
 
   async function post(body: Record<string, unknown>) {
@@ -862,6 +870,32 @@ export function Planner({ monday, days, holidays, today, departments, department
               <td className="text-right tabular-nums font-medium">{fmtH(open.reduce((sum, x) => sum + net(x), 0))}</td>
             </tr>
             <PeopleRows closed={closed} users={users} days={days} today={today} shownDay={shownDay} shifts={shifts} outdated={outdated} absences={absences} availability={availability} qualifications={qualifications} held={held} totals={totals} costs={canSeeCost ? labor.perUser : null} picked={picked} where={where} edit={edit} add={add} showWishes={setWishesOf} pick={pick} />
+            {guests.length > 0 && (
+              <tr data-testid="guests">
+                <td>
+                  <div className="font-medium">Aus anderen Teams</div>
+                  <div className="text-xs text-muted">plant ihre eigene Führungskraft</div>
+                </td>
+                {days.map((d, i) => (
+                  <td key={d} className={clsx('align-top p-1', d < today && 'bg-gray-50/60', i !== shownDay && 'max-sm:hidden')}>
+                    <div className="space-y-1 min-h-[44px]">
+                      {guests
+                        .filter((g) => g.date === d)
+                        .map((g) => (
+                          <div key={g.id} className={clsx('rounded-lg px-2 py-1 text-xs border border-line [overflow-wrap:anywhere]', g.away && 'text-muted')}>
+                            <div className="font-semibold">{g.name}</div>
+                            <div className={clsx('tabular-nums', g.away && 'line-through')}>
+                              {g.start}–{g.end}
+                            </div>
+                            <div>{g.away ? 'fällt aus' : where({ location: g.location, projectId: null })}</div>
+                          </div>
+                        ))}
+                    </div>
+                  </td>
+                ))}
+                <td className="text-right tabular-nums font-medium">{fmtH(guests.reduce((sum, g) => sum + (g.away ? 0 : net(g)), 0))}</td>
+              </tr>
+            )}
           </tbody>
         </table>
       </div>
@@ -902,7 +936,7 @@ export function Planner({ monday, days, holidays, today, departments, department
             {!closed && fitting.length > 0 && (
               <div className="flex flex-wrap gap-1">
                 {fitting.map((t) => (
-                  <button key={t.id} className="btn-ghost btn-sm border border-line" onClick={() => setEditing({ ...editing, start: t.start, end: t.end, breakMinutes: t.breakMinutes, location: t.location, second: t.second, ...(!(editing.id && !t.projectId) && { projectId: t.projectId }), ...(!(editing.id && !t.needs.length) && { needs: t.needs, needsChosen: true }) })}>
+                  <button key={t.id} className="btn-ghost btn-sm border border-line" onClick={() => setEditing({ ...editing, start: t.start, end: t.end, breakMinutes: t.breakMinutes, location: (t.location === places.standard && usual[editing.userId ?? '']) || t.location, second: t.second, ...(!(editing.id && !t.projectId) && { projectId: t.projectId }), ...(!(editing.id && !t.needs.length) && { needs: t.needs, needsChosen: true }) })}>
                     {t.name}
                   </button>
                 ))}

@@ -29,6 +29,7 @@ import { tellsOfLate } from '@/lib/late';
 import { remindsByItself } from '@/lib/reminders';
 import { remindsOfVacation } from '@/lib/vacation-auto';
 import { getDb } from '@/db/client';
+import { listDepartments } from '@/lib/departments';
 import { fmtDate } from '@/lib/format';
 import { CLOSE_DAYS } from '@/lib/closing';
 import { dayOf, orderOf } from '@/lib/orders';
@@ -128,7 +129,7 @@ export default async function SettingsPage() {
       <div className="mt-6 scroll-mt-20" id="arbeitsorte">
         <Card title="Arbeitsorte">
           <ReadAfterTrial>
-            <PlacesForm places={orgPlaces(s.org)} />
+            <PlacesForm places={orgPlaces(s.org)} departments={(await listDepartments(db, s.org.id)).map((d) => ({ id: d.id, name: d.name }))} />
           </ReadAfterTrial>
         </Card>
       </div>

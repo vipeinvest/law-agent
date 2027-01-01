@@ -142,6 +142,7 @@ export default async function CostsPage({ searchParams }: { searchParams: { w?: 
       <div className="text-xs text-muted space-y-1 max-w-prose">
         <p>
           Kosten sind Stunden mal Kostensatz, mit den heutigen Sätzen und Abteilungen. Zuschläge für Überstunden, Nacht- oder Feiertagsarbeit und die Zeit im Urlaub oder Krankenstand sind nicht dabei, außer der Kostensatz enthält sie anteilig.
+          {' Gehört der Arbeitsort zu einer Abteilung, zählt die Zeit dort, sonst bei der Abteilung der Person.'}
           {when !== 'future' && ' Für vergangene Tage zählt der veröffentlichte Plan.'}
           {when !== 'past' && ' Ab heute zählen auch Entwürfe.'} {month ? `Das Monatsbudget ist das Wochenbudget geteilt durch 7 mal ${days} Tage.` : ''}
         </p>

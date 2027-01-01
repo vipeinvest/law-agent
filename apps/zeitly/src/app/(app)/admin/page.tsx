@@ -15,6 +15,7 @@ import { fmtDate, fmtDateTime, fmtH, fmtMonth, fmtTime, placeLabel, PERIOD_LABEL
 import { EnterLink } from '@/components/after-trial';
 import { Badge, Card, EmptyState, PageHeader, Stat } from '@/components/ui';
 import { departmentsOf, listDepartments } from '@/lib/departments';
+import { guestsOf } from '@/lib/guests';
 import { DepartmentTabs } from '@/components/DepartmentTabs';
 import { trialOf } from '@/lib/trial';
 import { asksChristmas } from '@/domain/holidays';
@@ -95,6 +96,7 @@ export default async function AdminHome({ searchParams }: { searchParams: { m?: 
   const plannedEnd = (t: ClockNow) => plannedStop(theirShifts.filter((x) => x.user_id === t.user_id).map((x) => ({ date: x.date, start: x.start_time, end: x.end_time, breakMinutes: x.break_minutes })), t.started_at, tz, theirEntries.filter((e) => e.user_id === t.user_id).map((e) => ({ startAt: e.start_at, endAt: e.end_at, breakMinutes: e.break_minutes })));
   const requests = await openRequests(db, s.org.id, year, month);
   const board = isCurrent ? await todayBoard(db, s.org, data.employees, timers, await listOrgAbsences(db, s.org.id, today, today, 'requested')) : [];
+  const guests = isCurrent ? await guestsOf(db, s, today, today) : [];
   // a submitted month is the manager's turn, on the page "Freigaben"
   const gaps = data.employees.filter((e) => !isLockedStatus(e.period?.status)).map((e) => ({ user: e.user, days: missingOf(e, requests, timers.find((t) => t.user_id === e.user.id)) })).filter((g) => g.days.length);
   const unplanned = data.employees.filter((e) => !isLockedStatus(e.period?.status)).map((e) => ({ user: e.user, days: workedUnplanned(e) })).filter((x) => x.days.length);
@@ -153,7 +155,7 @@ export default async function AdminHome({ searchParams }: { searchParams: { m?: 
         </p>
       )}
       <DepartmentTabs className="mb-3" departments={departments} current={department} href={(id) => href(m, id)} />
-      {isCurrent && board.length > 0 && <Today rows={board} timeZone={tz} canCall={hasRole(s.user, 'manager')} />}
+      {isCurrent && board.length > 0 && <Today rows={board} guests={guests} timeZone={tz} canCall={hasRole(s.user, 'manager')} />}
       {forgotten.length + gaps.length + unplanned.length > 0 && (
         <Card title={isCurrent ? 'Zu klären' : `Zu klären im ${fmtMonth(year, month)}`} id="klaeren" className="mb-4">
           {canAct && toRemind.length > 1 && <RemindAll key={`${m} ${department}`} people={toRemind} year={year} month={month} />}

@@ -428,6 +428,8 @@ const dict: Dict = {
   'Verstanden': 'Anladım',
   'Später lesen': 'Sonra oku',
   'Wer bist du?': 'Adını seç',
+  'Arbeiten hier': 'Burada çalışanlar',
+  'Alle anderen': 'Diğer herkes',
   'Nach Anfangsbuchstaben': 'Baş harfe göre',
   'Alle': 'Tümü',
   'Andere Person': 'Başka kişi',

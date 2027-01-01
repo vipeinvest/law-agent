@@ -428,6 +428,8 @@ const dict: Dict = {
   'Verstanden': 'Am înțeles',
   'Später lesen': 'Citesc mai târziu',
   'Wer bist du?': 'Cine ești?',
+  'Arbeiten hier': 'Lucrează aici',
+  'Alle anderen': 'Toți ceilalți',
   'Nach Anfangsbuchstaben': 'După prima literă',
   'Alle': 'Toți',
   'Andere Person': 'Altă persoană',

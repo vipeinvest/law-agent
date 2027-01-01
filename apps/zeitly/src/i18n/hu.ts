@@ -428,6 +428,8 @@ const dict: Dict = {
   'Verstanden': 'Értem',
   'Später lesen': 'Később olvasom',
   'Wer bist du?': 'Ki vagy?',
+  'Arbeiten hier': 'Itt dolgoznak',
+  'Alle anderen': 'Mindenki más',
   'Nach Anfangsbuchstaben': 'Kezdőbetű szerint',
   'Alle': 'Mind',
   'Andere Person': 'Másik személy',
