@@ -2,9 +2,10 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import clsx from 'clsx';
 import { parseEuro } from '@/domain/costs';
 import { fmtAmount } from '@/domain/pay-items';
-import { fmtH } from '@/lib/format';
+import { fmtEuro, fmtH } from '@/lib/format';
 import { Field, Spinner } from '@/components/ui';
 import { useAfterTrial } from '@/components/after-trial';
 
@@ -20,8 +21,24 @@ interface P {
   /** Euros an hour, without tax. */
   rate: number | null;
 }
-/** With the minutes of this month and the last one. */
-type Row = P & { id: string; minutes: number; before: number };
+/** `cost` is without the `unrated` minutes of people who have no rate yet; `left` is what the customer's rate leaves after it, when both are known. */
+type Month = { minutes: number; cost: number; unrated: number; left: number | null };
+type Row = P & { id: string; now: Month; before: Month };
+
+function Hours({ m }: { m: Month }) {
+  return (
+    <>
+      {fmtH(m.minutes)}
+      {m.cost > 0 && (
+        <span className="block text-xs text-muted">
+          {m.unrated > 0 && 'mindestens '}
+          {fmtEuro(m.cost)} Personal
+        </span>
+      )}
+      {m.left !== null && <span className={clsx('block text-xs', m.left < 0 ? 'text-red-700 font-medium' : 'text-muted')}>{m.left < 0 ? `${fmtEuro(-m.left)} Verlust` : `${fmtEuro(m.left)} bleiben`}</span>}
+    </>
+  );
+}
 const EMPTY: P = { code: '', name: '', customer: '', costCenter: '', color: '#1f5f5b', billable: false, active: true, rate: null };
 
 export function ProjectsTable({ projects }: { projects: Row[] }) {
@@ -132,10 +149,10 @@ export function ProjectsTable({ projects }: { projects: Row[] }) {
                   {p.rate !== null && <span className="block text-xs text-muted">{fmtAmount(p.rate, 'eur')} je Stunde</span>}
                 </td>
                 <td data-label="Voriger Monat" className="tabular-nums">
-                  {fmtH(p.before)}
+                  <Hours m={p.before} />
                 </td>
                 <td data-label="Dieser Monat" className="tabular-nums">
-                  {fmtH(p.minutes)}
+                  <Hours m={p.now} />
                 </td>
                 <td className="sm:text-right stack-full">
                   <div className="flex flex-wrap sm:justify-end gap-1">

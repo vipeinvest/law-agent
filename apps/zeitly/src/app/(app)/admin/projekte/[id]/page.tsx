@@ -6,7 +6,7 @@ import { isoWeekday, monthRange, toISODate } from '@/domain/time';
 import { requireSession } from '@/lib/auth';
 import { fmtDate, fmtH, fmtMonth, fmtRange, fmtTime, placeLabel, TYPE_LABELS, WEEKDAYS_SHORT } from '@/lib/format';
 import { nextMonth, prevMonth } from '@/lib/period';
-import { amountOf, NO_PROJECT, projectReport, ratedProjects, readReport, reportQuery, type ReportView } from '@/lib/project-report';
+import { amountOf, NO_PROJECT, projectLabor, projectReport, ratedProjects, readReport, reportQuery, type ReportView } from '@/lib/project-report';
 import { Card, EmptyState, Field, PageHeader, Stat } from '@/components/ui';
 import { Bookings } from './Bookings';
 
@@ -31,6 +31,8 @@ export default async function ProjectPage({ params, searchParams }: { params: { 
   const today = toISODate(new Date(), s.org.time_zone);
   const { from, to, view } = readReport(searchParams, today);
   const report = await projectReport(db, s.org, project?.id ?? null, from, to, loose || view.travel);
+  const labor = await projectLabor(db, s.org.id, report.lines);
+  const left = project?.rate != null && !labor.unrated ? amountOf(report.work + report.travel, project.rate) - labor.cost : null;
   const total = report.work + report.travel;
   const tz = s.org.time_zone;
   const month: [number, number] = [Number(from.slice(0, 4)), Number(from.slice(5, 7))];
@@ -112,6 +114,27 @@ export default async function ProjectPage({ params, searchParams }: { params: { 
               <a className="btn-secondary btn-sm" href={`${file}&format=xlsx`}>
                 Excel herunterladen
               </a>
+            </div>
+          </Card>
+          <Card title="Was es dich kostet">
+            <div className="space-y-2 text-sm" data-testid="project-cost">
+              {labor.cost > 0 && (
+                <p>
+                  Personalkosten {labor.unrated > 0 && 'mindestens '}
+                  <strong className="tabular-nums">{fmtAmount(labor.cost, 'eur')}</strong>
+                  {left !== null && (left < 0 ? <>, das sind <strong className="tabular-nums text-red-700">{fmtAmount(-left, 'eur')} mehr</strong>, als der Kunde bezahlt.</> : <>, vom Betrag bleiben <strong className="tabular-nums">{fmtAmount(left, 'eur')}</strong>.</>)}
+                </p>
+              )}
+              {labor.unrated > 0 && (
+                <p className="[overflow-wrap:anywhere]">
+                  {fmtH(labor.unrated)} sind nicht eingerechnet, weil der Kostensatz fehlt: {labor.without.slice(0, 5).map((p) => p.name).join(', ')}
+                  {labor.without.length > 5 && ` und ${labor.without.length - 5} weitere`}.{' '}
+                  <Link className="underline font-medium" href={`/admin/mitarbeiter/angaben?satz=${from}_${to}`}>
+                    Kostensätze eintragen
+                  </Link>
+                </p>
+              )}
+              <p className="text-xs text-muted">Nur für dich: Im Nachweis für den Kunden steht davon nichts. Gerechnet mit den heutigen Kostensätzen, ohne Zuschläge.</p>
             </div>
           </Card>
           {report.people.length > 1 && (

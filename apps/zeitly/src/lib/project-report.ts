@@ -8,9 +8,10 @@ import type { EntryLocation, EntryType, ISODate } from '@/domain/types';
 import type { AuditActor } from './audit';
 import { ApiError } from './api';
 import type { Session } from './auth';
+import { hourlyRate } from './departments';
 import { moveToProject } from './entries';
 import { hoursDecimal } from './export/common';
-import { orgRules, type OrgRow } from './org';
+import { orgRules, type OrgRow, type UserRow } from './org';
 import { prevMonth } from './period';
 import { isFrozenStatus, isLockedStatus, listOrgEntries, toEntry, type EntryRow, type PeriodRow, type ProjectRow } from './repo';
 import { assertProject } from './team';
@@ -107,12 +108,51 @@ async function monthsOf(db: DbClient, org: OrgRow, from: ISODate, to: ISODate) {
   };
 }
 
-/** Hours of each project in a span, by its id or NO_PROJECT; standby is no work on a project. */
-export async function projectMinutes(db: DbClient, org: OrgRow, from: ISODate, to: ISODate): Promise<Record<string, number>> {
-  const { minutes } = await monthsOf(db, org, from, to);
-  const out: Record<string, number> = {};
-  for (const e of await listOrgEntries(db, org.id, from, to)) if (e.type !== 'oncall') out[e.project_id ?? NO_PROJECT] = (out[e.project_id ?? NO_PROJECT] ?? 0) + minutes(e);
+export interface Labor {
+  /** euros, without those nobody has entered a rate for */
+  cost: number;
+  /** minutes of people without a rate: the cost is higher than it looks */
+  unrated: number;
+  without: Array<{ id: string; name: string }>;
+}
+/** What the people of these hours cost the company, by the rates as they are now. Pay-like data, only for admins: it is never part of a report. */
+function laborOf(minutes: Map<string, number>, people: Map<string, { name: string; rate: number | null }>): Labor {
+  const out: Labor = { cost: 0, unrated: 0, without: [] };
+  for (const [id, n] of minutes) {
+    const { name, rate } = people.get(id) ?? { name: 'Unbekannt', rate: null };
+    if (rate !== null) out.cost = Math.round((out.cost + amountOf(n, rate)) * 100) / 100;
+    else if (n > 0) {
+      out.unrated += n;
+      out.without.push({ id, name });
+    }
+  }
   return out;
+}
+const ratesOf = async (db: DbClient, orgId: string) => new Map((await db.query<Pick<UserRow, 'id' | 'name' | 'employment'>>(`select id, name, employment from zt_users where org_id = $1`, [orgId])).rows.map((u) => [u.id, { name: u.name, rate: hourlyRate(u) }]));
+
+export async function projectLabor(db: DbClient, orgId: string, lines: Array<Pick<ReportLine, 'userId' | 'minutes'>>): Promise<Labor> {
+  const minutes = new Map<string, number>();
+  for (const l of lines) minutes.set(l.userId, (minutes.get(l.userId) ?? 0) + l.minutes);
+  const { without, ...sums } = laborOf(minutes, await ratesOf(db, orgId));
+  return { ...sums, without: without.sort((a, b) => a.name.localeCompare(b.name, 'de')) };
+}
+
+export type ProjectTotal = Pick<Labor, 'cost' | 'unrated'> & { minutes: number };
+/** Hours and labour cost of each project in a span, by its id or NO_PROJECT; standby is no work on a project. */
+export async function projectTotals(db: DbClient, org: OrgRow, from: ISODate, to: ISODate): Promise<Record<string, ProjectTotal>> {
+  const { minutes } = await monthsOf(db, org, from, to);
+  const perProject = new Map<string, Map<string, number>>();
+  for (const e of await listOrgEntries(db, org.id, from, to)) {
+    if (e.type === 'oncall') continue;
+    const key = e.project_id ?? NO_PROJECT;
+    const people = perProject.get(key) ?? perProject.set(key, new Map()).get(key)!;
+    people.set(e.user_id, (people.get(e.user_id) ?? 0) + minutes(e));
+  }
+  const rates = await ratesOf(db, org.id);
+  return Object.fromEntries([...perProject].map(([key, people]) => {
+    const { cost, unrated } = laborOf(people, rates);
+    return [key, { minutes: [...people.values()].reduce((a, n) => a + n, 0), cost, unrated }];
+  }));
 }
 
 /** Bookings of one project, or of none, as they are now. */

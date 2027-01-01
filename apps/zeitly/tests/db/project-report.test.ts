@@ -9,7 +9,7 @@ import * as entries from '@/app/api/entries/route';
 import * as entry from '@/app/api/entries/[id]/route';
 import * as file from '@/app/api/export/project/route';
 import * as periods from '@/app/api/periods/route';
-import { amountOf, NO_PROJECT, ownNote, projectMinutes, projectReport, readReport, reportQuery } from '@/lib/project-report';
+import { amountOf, NO_PROJECT, ownNote, projectLabor, projectReport, projectTotals, readReport, reportQuery } from '@/lib/project-report';
 import { listProjects } from '@/lib/repo';
 
 let b: Bench;
@@ -66,7 +66,21 @@ describe('hours of a project', () => {
     expect(r).toMatchObject({ work: 350, travel: 30, running: 0, people: [{ name: 'Anna Dach', minutes: 290 }, { name: 'Bert Hof', minutes: 90 }] });
     expect(r.open.map((o) => `${o.name} ${o.month}`)).toEqual(['Anna Dach 9', 'Bert Hof 9']);
     expect(await report(roof, '2026-09-01', '2026-09-30', false)).toMatchObject({ work: 350, travel: 0, people: [{ minutes: 260 }, { minutes: 90 }] });
-    expect(await projectMinutes(b.db, await b.org(), '2026-09-01', '2026-09-30')).toEqual({ [roof]: 380 });
+    expect(await projectTotals(b.db, await b.org(), '2026-09-01', '2026-09-30')).toEqual({ [roof]: { minutes: 380, cost: 0, unrated: 380 } });
+  });
+
+  it('costs what its people cost an hour, as far as that is known, and customers never read it', async () => {
+    const cost = (id: string, rate: number | null) => b.db.query(`update zt_users set employment = employment || jsonb_build_object('hourlyCost', $2::numeric) where id = $1`, [id, rate]);
+    const labor = async () => projectLabor(b.db, b.orgId, (await report(roof)).lines);
+    expect(await labor()).toEqual({ cost: 0, unrated: 380, without: [{ id: anna, name: 'Anna Dach' }, { id: bert, name: 'Bert Hof' }] });
+    await cost(anna, 24);
+    expect(await labor()).toEqual({ cost: 115.92, unrated: 90, without: [{ id: bert, name: 'Bert Hof' }] }); // 4,83 h
+    await cost(bert, 30);
+    expect(await labor()).toEqual({ cost: 160.92, unrated: 0, without: [] });
+    expect((await projectTotals(b.db, await b.org(), '2026-09-01', '2026-09-30'))[roof]).toEqual({ minutes: 380, cost: 160.92, unrated: 0 });
+    expect(JSON.stringify(await report(roof))).not.toContain('160');
+    await cost(anna, null);
+    await cost(bert, null);
   });
 
   it('counts a clock that is still running only in a span with its day', async () => {
@@ -188,7 +202,7 @@ it('an approved month counts as it was approved, whatever the rounding is today'
   expect((await b.call(periods.POST, { body: { action: 'approve', gapsSeen: true, userId: carl, year: 2026, month: 9 } })).status).toBe(200);
   await b.db.query(`update zt_orgs set settings = settings - 'roundingMinutes' where id = $1`, [b.orgId]);
   expect((await report(yard)).work).toBe(3 * 255);
-  expect((await projectMinutes(b.db, await b.org(), '2026-09-01', '2026-09-30'))[yard]).toBe(3 * 255);
+  expect((await projectTotals(b.db, await b.org(), '2026-09-01', '2026-09-30'))[yard].minutes).toBe(3 * 255);
   // and with the rules it is reopened with
   expect((await b.call(periods.POST, { body: { action: 'reopen', userId: carl, year: 2026, month: 9, reason: 'Nachtrag' } })).status).toBe(200);
   expect((await report(yard)).work).toBe(3 * 255);
