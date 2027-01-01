@@ -534,10 +534,10 @@ export async function planAround(db: DbClient, org: OrgRow, userId: string, toda
 }
 
 /** The next day with a shift that takes place. Rosters are published weeks ahead, and people want to know then. */
-export async function nextPlanned(db: DbClient, org: OrgRow, userId: string, today: string): Promise<{ date: string; shifts: PlanDay[] } | null> {
+export async function nextPlanned(db: DbClient, org: OrgRow, userId: string, today: string): Promise<{ date: string; shifts: PlanDay[]; /** the days after it */ later: Array<{ date: string; shifts: PlanDay[] }> } | null> {
   const plan = await planForDays(db, org, userId, addDays(today, 1), addDays(today, 28), []);
-  const date = Object.keys(plan).sort().find((d) => plan[d].some((p) => !p.absent));
-  return date ? { date, shifts: plan[date].filter((p) => !p.absent) } : null;
+  const [next, ...later] = Object.keys(plan).sort().map((date) => ({ date, shifts: plan[date].filter((p) => !p.absent) })).filter((d) => d.shifts.length);
+  return next ? { ...next, later } : null;
 }
 
 /** The shift that a clock started now would be for, without the days around it. */

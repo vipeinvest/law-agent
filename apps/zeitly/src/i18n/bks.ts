@@ -327,6 +327,8 @@ const dict: Dict = {
   'offen': 'nije završeno',
   'Heute keine Schicht geplant.': 'Danas nema planirane smjene.',
   'Nächste Schicht:': 'Sljedeća smjena:',
+  'Weitere Schichten ({n})': 'Ostale smjene ({n})',
+  'Dieser Monat': 'Ovaj mjesec',
   '1 geplanter Tag der letzten Woche ohne Buchung.': 'Prošle sedmice za 1 planirani dan nema unosa.',
   '{n} geplante Tage der letzten Woche ohne Buchung.': 'Planirani dani prošle sedmice bez unosa: {n}.',
   'Ansehen': 'Pogledaj',

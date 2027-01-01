@@ -42,10 +42,12 @@ describe('the next shift', () => {
     await shift(ida, '2027-02-02');
     await shift(ida, '2027-02-15');
     await shift(ida, '2027-02-22', 'office', '07:00');
-    expect((await nextPlanned(b.db, await org(), ida, '2027-02-02'))?.date).toBe('2027-02-15');
+    const all = await nextPlanned(b.db, await org(), ida, '2027-02-02');
+    expect([all?.date, all?.later.map((d) => [d.date, d.shifts[0].start])]).toEqual(['2027-02-15', [['2027-02-22', '07:00']]]);
     await b.db.query(`insert into zt_absences (org_id, user_id, date_from, date_to, type, status) values ($1,$2,'2027-02-15','2027-02-16','sick','approved')`, [b.orgId, ida]);
     const next = await nextPlanned(b.db, await org(), ida, '2027-02-02');
     expect([next?.date, next?.shifts.map((x) => x.start)]).toEqual(['2027-02-22', ['07:00']]);
+    expect(next?.later).toEqual([]);
   });
 });
 

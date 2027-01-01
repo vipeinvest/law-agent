@@ -327,6 +327,8 @@ const dict: Dict = {
   'offen': 'nu s-a încheiat',
   'Heute keine Schicht geplant.': 'Azi nu este planificată nicio tură.',
   'Nächste Schicht:': 'Tura următoare:',
+  'Weitere Schichten ({n})': 'Alte ture ({n})',
+  'Dieser Monat': 'Luna aceasta',
   '1 geplanter Tag der letzten Woche ohne Buchung.': '1 zi planificată de săptămâna trecută nu are înregistrare.',
   '{n} geplante Tage der letzten Woche ohne Buchung.': 'Zile planificate de săptămâna trecută fără înregistrare: {n}.',
   'Ansehen': 'Vezi',

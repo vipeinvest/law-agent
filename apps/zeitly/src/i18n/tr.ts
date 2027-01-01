@@ -327,6 +327,8 @@ const dict: Dict = {
   'offen': 'bitmedi',
   'Heute keine Schicht geplant.': 'Bugün planlanmış vardiya yok.',
   'Nächste Schicht:': 'Sonraki vardiya:',
+  'Weitere Schichten ({n})': 'Diğer vardiyalar ({n})',
+  'Dieser Monat': 'Bu ay',
   '1 geplanter Tag der letzten Woche ohne Buchung.': 'Geçen hafta planlanan 1 günde kayıt yok.',
   '{n} geplante Tage der letzten Woche ohne Buchung.': 'Geçen hafta planlanan {n} günde kayıt yok.',
   'Ansehen': 'Göster',

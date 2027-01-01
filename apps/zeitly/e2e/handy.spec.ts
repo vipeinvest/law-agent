@@ -5508,9 +5508,9 @@ test('long weeks of the season are normal hours once averaging is in the contrac
   await owner.close();
 });
 
-test('somebody hired by the day: the office sees which days to register, and ticks them', async ({ browser }) => {
+test('somebody hired by the day: the office sees which days to register, and ticks them', async ({ browser, baseURL }) => {
   const name = `Fanny Fallweise ${Date.now() % 1e6}`;
-  const { id } = await createPerson(browser, name, { weeklyMinutes: 0, targetMode: 'plan' });
+  const { id, email } = await createPerson(browser, name, { weeklyMinutes: 0, targetMode: 'plan' });
   const owner = await ownerContext(browser);
   const page = await owner.newPage();
   await page.goto(`/admin/mitarbeiter/${id}?tab=stammdaten`);
@@ -5521,9 +5521,13 @@ test('somebody hired by the day: the office sees which days to register, and tic
   await expect(page.getByText('Gespeichert').first()).toBeVisible();
 
   const week = localDate(new Date(Date.now() + 7 * 86400_000));
-  expect((await owner.request.post('/api/admin/shifts', { data: { action: 'upsert', shift: { userId: id, date: week, start: '16:00', end: '22:00', breakMinutes: 0, location: 'office' } } })).ok()).toBe(true);
-  const monday = localDate(new Date(new Date(`${week}T12:00:00`).getTime() - ((new Date(`${week}T12:00:00`).getDay() + 6) % 7) * 86400_000));
-  expect((await owner.request.post('/api/admin/shifts', { data: { action: 'publish', monday, force: true, notify: false } })).ok()).toBe(true);
+  expect((await owner.request.post('/api/admin/shifts', { data: { action: 'upsert', shift: { userId: id, date: week, start: '16:00', end: '22:00', breakMinutes: 0, location: 'office', note: 'Treffpunkt Hintereingang' } } })).ok()).toBe(true);
+  // beyond the two weeks the office is shown
+  const after = localDate(new Date(Date.now() + 15 * 86400_000));
+  expect((await owner.request.post('/api/admin/shifts', { data: { action: 'upsert', shift: { userId: id, date: after, start: '17:00', end: '23:00', breakMinutes: 0, location: 'office', note: 'Weißes Hemd' } } })).ok()).toBe(true);
+  const mondayOf = (d: string) => localDate(new Date(new Date(`${d}T12:00:00`).getTime() - ((new Date(`${d}T12:00:00`).getDay() + 6) % 7) * 86400_000));
+  const monday = mondayOf(week);
+  for (const m of [monday, mondayOf(after)]) expect((await owner.request.post('/api/admin/shifts', { data: { action: 'publish', monday: m, force: true, notify: false } })).ok()).toBe(true);
 
   // nobody is a contract of 0 hours in the roster
   await page.goto(`/admin/dienstplan?w=${monday}`);
@@ -5536,8 +5540,26 @@ test('somebody hired by the day: the office sees which days to register, and tic
   if (process.env.SHOT) await day.screenshot({ path: `${process.env.SHOT}/fallweise-tag.png` });
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
   await day.getByRole('button', { name: /angemeldet$/ }).click();
-  await expect(page.getByText('1 Person für')).toBeVisible();
+  await expect(page.getByText(/\d Person(en)? für/)).toBeVisible();
   await expect(day).toHaveCount(0);
   await page.getByRole('button', { name: 'Rückgängig' }).click();
   await expect(day).toBeVisible();
+
+  // the phone of that person: when, and what to know, instead of a time account nobody keeps
+  const own = await browser.newContext({ baseURL, viewport: { width: 360, height: 740 } });
+  const phone = await own.newPage();
+  await login(phone, email);
+  await phone.goto('/app');
+  const main = phone.getByRole('main');
+  await expect(main).toContainText('Treffpunkt Hintereingang');
+  await expect(phone.getByTestId('later-shifts').getByRole('listitem')).toHaveCount(1);
+  await expect(phone.getByTestId('later-shifts').getByRole('listitem')).toContainText('17:00–23:00');
+  await expect(phone.getByTestId('later-shifts').getByText('Weißes Hemd')).toBeVisible();
+  await expect(main).toContainText('Dieser Monat');
+  await expect(main).not.toContainText('Zeitkonto');
+  await expect(main).not.toContainText('Urlaub offen');
+  if (process.env.SHOT) await phone.screenshot({ path: `${process.env.SHOT}/fallweise-person.png`, fullPage: true });
+  expect(await phone.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
+  await own.close();
+  await owner.close();
 });

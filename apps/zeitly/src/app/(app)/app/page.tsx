@@ -119,6 +119,8 @@ export default async function HomePage({ searchParams }: { searchParams: { schic
   const weekWorked = week.workedMinutes + onClock.elapsedMinutes;
   // balance up to yesterday (today's target is still open)
   const balance = balanceToDate(current.summary, today);
+  // hired for single days: no time account and no days of vacation that anybody keeps
+  const casual = !!employment.casual;
   const todaysViolations = day?.violations.filter((v) => v.severity !== 'info') ?? [];
   const monthErrors = current.summary.violations.filter((v) => v.severity === 'error');
   const missing = closed ? [] : missingOf(current, await openRequests(db, s.org.id, year, month), timer);
@@ -187,7 +189,7 @@ export default async function HomePage({ searchParams }: { searchParams: { schic
             {!todayPlan.length && <p className="text-muted">{t('Heute keine Schicht geplant.')}</p>}
             {ahead && (
               <p className="text-muted">
-                {t('Nächste Schicht:')} {fmtDateLong(ahead.date, t)}, {ahead.shifts.map((p) => `${p.start} – ${p.end} · ${placeText(p.location, t)}${p.project ? ` · ${p.project}` : ''}`).join(' + ')}
+                {t('Nächste Schicht:')} {fmtDateLong(ahead.date, t)}, {ahead.shifts.map((p) => `${p.start} – ${p.end} · ${placeText(p.location, t)}${p.project ? ` · ${p.project}` : ''}${p.note ? ` · ${p.note}` : ''}`).join(' + ')}
               </p>
             )}
             {ahead &&
@@ -200,6 +202,18 @@ export default async function HomePage({ searchParams }: { searchParams: { schic
                   </div>
                 );
               })}
+            {!!ahead?.later.length && (
+              <details open={!employment.weeklyMinutes} data-testid="later-shifts">
+                <summary className="cursor-pointer text-muted">{t('Weitere Schichten ({n})', { n: ahead.later.length })}</summary>
+                <ul className="mt-1 space-y-1">
+                  {ahead.later.map((d) => (
+                    <li key={d.date} className="[overflow-wrap:anywhere]">
+                      <span className="whitespace-nowrap">{fmtDate(d.date, { weekday: true, year: false }, t)}</span> {d.shifts.map((p) => `${p.start}–${p.end} · ${p.project ?? placeText(p.location, t)}${p.note ? ` · ${p.note}` : ''}`).join(' + ')}
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
             {nextPlanDate && !(await calendarLink(db, s.user.id)) && (
               <Link href="/app/profil" className="inline-block underline text-muted">
                 {t('Schichten in den Handykalender')}
@@ -218,10 +232,16 @@ export default async function HomePage({ searchParams }: { searchParams: { schic
       )}
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <Stat label={t('Heute')} value={fmtH(workedToday)} hint={targetHint(day ?? { targetMinutes: 0, creditMinutes: 0 }, t)} />
-        <Stat label={t('Diese Woche')} value={fmtH(weekWorked)} hint={targetHint(week, t)} tone={weekWorked - ridesOn((d) => isoWeekKey(d.date) === weekKey) > rules.maxWeeklyMinutes ? 'bad' : 'default'} />
-        <Stat label={t('Zeitkonto')} value={formatMinutes(balance, { sign: true }) + ' h'} hint={t('Stand gestern')} tone={balance < -600 ? 'warn' : balance > 0 ? 'good' : 'default'} />
-        <Stat label={t('Urlaub offen')} value={vacation.unknown ? '–' : fmtDays(vacation.left, t)} hint={vacation.unknown ? t('Stand noch nicht eingetragen') : vacation.requested > 0 ? t('{days} beantragt, schon abgezogen', { days: fmtDays(vacation.requested, t) }) : t('{total} {year}', { total: ofDays(vacation.available - vacation.after, t), year })} />
+        <Stat label={t('Heute')} value={fmtH(workedToday)} hint={casual ? undefined : targetHint(day ?? { targetMinutes: 0, creditMinutes: 0 }, t)} />
+        <Stat label={t('Diese Woche')} value={fmtH(weekWorked)} hint={casual ? undefined : targetHint(week, t)} tone={weekWorked - ridesOn((d) => isoWeekKey(d.date) === weekKey) > rules.maxWeeklyMinutes ? 'bad' : 'default'} />
+        {casual ? (
+          <Stat label={t('Dieser Monat')} value={fmtH(current.summary.workedMinutes)} hint={fmtDays(current.summary.days.filter((d) => d.workedMinutes > 0).length, t)} />
+        ) : (
+          <>
+            <Stat label={t('Zeitkonto')} value={formatMinutes(balance, { sign: true }) + ' h'} hint={t('Stand gestern')} tone={balance < -600 ? 'warn' : balance > 0 ? 'good' : 'default'} />
+            <Stat label={t('Urlaub offen')} value={vacation.unknown ? '–' : fmtDays(vacation.left, t)} hint={vacation.unknown ? t('Stand noch nicht eingetragen') : vacation.requested > 0 ? t('{days} beantragt, schon abgezogen', { days: fmtDays(vacation.requested, t) }) : t('{total} {year}', { total: ofDays(vacation.available - vacation.after, t), year })} />
+          </>
+        )}
       </div>
 
       {(todaysViolations.length > 0 || monthErrors.length > 0 || lastMonthOpen || missing.length > 0 || toConfirm.length > 0) && (

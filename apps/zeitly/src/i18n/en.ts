@@ -327,6 +327,8 @@ const dict: Dict = {
   'offen': 'open',
   'Heute keine Schicht geplant.': 'No shift planned today.',
   'Nächste Schicht:': 'Next shift:',
+  'Weitere Schichten ({n})': 'More shifts ({n})',
+  'Dieser Monat': 'This month',
   '1 geplanter Tag der letzten Woche ohne Buchung.': '1 planned day of last week has no entry.',
   '{n} geplante Tage der letzten Woche ohne Buchung.': '{n} planned days of last week have no entry.',
   'Ansehen': 'View',

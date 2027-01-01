@@ -327,6 +327,8 @@ const dict: Dict = {
   'offen': 'még hátravan',
   'Heute keine Schicht geplant.': 'Mára nincs műszak tervezve.',
   'Nächste Schicht:': 'Következő műszak:',
+  'Weitere Schichten ({n})': 'További műszakok ({n})',
+  'Dieser Monat': 'Ez a hónap',
   '1 geplanter Tag der letzten Woche ohne Buchung.': 'A múlt hét 1 tervezett napján nincs bejegyzés.',
   '{n} geplante Tage der letzten Woche ohne Buchung.': 'A múlt hét {n} tervezett napján nincs bejegyzés.',
   'Ansehen': 'Megnézem',
