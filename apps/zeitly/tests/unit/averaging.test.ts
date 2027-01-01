@@ -51,6 +51,12 @@ describe('hours averaged over a longer time (§ 4 Abs 6 AZG)', () => {
     expect(month(week([9, 9, 9, 9, 9]), { earlier }).overtimeMinutes).toBe(360);
     expect(month(week([9, 9, 9, 9, 9], '2026-09-14'), { earlier }).overtimeMinutes).toBe(0);
   });
+  it('nobody who comes when needed has a week in the contract', () => {
+    const called = { ...DEFAULT_EMPLOYMENT, weeklyMinutes: 0, targetMode: 'plan' as const };
+    expect(describeContract(called)).toBe('nach Bedarf');
+    expect(describeContract({ ...called, vacationDaysPerYear: 20 }, called)).toBe('nach Bedarf, 20 Urlaubstage');
+    expect(describeContract({ ...called, targetMode: undefined })).toBe('0:00 h, Mo–Fr');
+  });
   it('are named in the contract', () => {
     const plain = { ...GARDENER, averagingWeekMinutes: undefined };
     expect(describeContract(GARDENER)).toBe('39:00 h, Mo–Fr, Durchrechnung bis 45:00 h');

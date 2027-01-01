@@ -101,7 +101,8 @@ export const describeWeeks = (w: Pick<TwoWeeks, 'first' | 'second'>): string => 
 
 /** "38:30 h, Mo–Fr, Gleitzeit" or "38:30 h, Mo–Do 8:30, Fr 4:30", with the vacation days when they differ from those of `other`. */
 export function describeContract(t: ContractTerms, other?: ContractTerms): string {
-  return [`${formatMinutes(t.weeklyMinutes)} h${t.weeks ? ' im Schnitt' : ''}`, t.weeks ? describeWeeks(t.weeks) : t.dailyPattern && t.targetMode !== 'plan' ? describeDayHours(t.workDays, t.dailyPattern) : describeDays(t.workDays), t.gleitzeit && 'Gleitzeit', t.readinessWeekMinutes && `Arbeitsbereitschaft bis ${formatMinutes(t.readinessWeekMinutes)} h`, t.averagingWeekMinutes && `Durchrechnung bis ${formatMinutes(t.averagingWeekMinutes)} h`, t.allIn && 'All-in', t.targetMode === 'plan' && 'Soll aus Dienstplan', other && !sameVacation(t, other) && `${String(t.vacationDaysPerYear).replace('.', ',')} Urlaubstage`].filter(Boolean).join(', ');
+  const called = !t.weeklyMinutes && t.targetMode === 'plan'; // comes when needed: no week, no days
+  return [called ? 'nach Bedarf' : `${formatMinutes(t.weeklyMinutes)} h${t.weeks ? ' im Schnitt' : ''}`, called ? null : t.weeks ? describeWeeks(t.weeks) : t.dailyPattern && t.targetMode !== 'plan' ? describeDayHours(t.workDays, t.dailyPattern) : describeDays(t.workDays), t.gleitzeit && 'Gleitzeit', t.readinessWeekMinutes && `Arbeitsbereitschaft bis ${formatMinutes(t.readinessWeekMinutes)} h`, t.averagingWeekMinutes && `Durchrechnung bis ${formatMinutes(t.averagingWeekMinutes)} h`, t.allIn && 'All-in', !called && t.targetMode === 'plan' && 'Soll aus Dienstplan', other && !sameVacation(t, other) && `${String(t.vacationDaysPerYear).replace('.', ',')} Urlaubstage`].filter(Boolean).join(', ');
 }
 
 /** The week that is normal with readiness in most collective agreements. */
