@@ -52,6 +52,6 @@ it('whoever looks for a stand-in reads it, for the Saturday before and after', a
   await shift(eva, '2027-02-13', '12:00', '18:00');
   expect(await about(await shift(tom, '2027-02-20', '09:00', '13:00'))).toContain('Dieser Samstag ist laut Kollektivvertrag frei');
   // the work itself may be done, but then the Saturday that is planned already would have to be free
-  expect(await about(await shift(tom, '2027-02-06', '12:00', '18:00'))).toContain('Dieser Samstag ist laut Kollektivvertrag frei');
+  expect(await about(await shift(tom, '2027-02-06', '12:00', '18:00'))).toContain('Der Samstag danach wäre dann laut Kollektivvertrag frei, ist aber schon geplant.');
   expect(await about(await shift(tom, '2027-02-06', '08:00', '12:00'))).not.toContain('Kollektivvertrag');
 });

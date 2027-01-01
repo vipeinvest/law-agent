@@ -40,7 +40,7 @@ export function TradeForm({ own, upTo40 }: { own: number; upTo40: boolean }) {
       </div>
       {trade && TRADES[trade] && (
         <p className="text-sm">
-          {own ? 'Ihr habt schon eigene Zulagen, es kommt keine dazu.' : `Gezählt wird: ${TRADES[trade].map((r) => r.label).join(', ')}.`} {trade === 'Handel' && upTo40 && 'Bei 38,5 Wochenstunden sind die Stunden bis 40 Mehrarbeit ohne Zuschlag, Überstunden beginnen danach. '}<span className="text-muted">Vergleiche das bitte mit eurem Kollektivvertrag.</span>
+          {own ? 'Ihr habt schon eigene Zulagen, es kommt keine dazu.' : `Gezählt wird: ${TRADES[trade].map((r) => r.label).join(', ')}.`} {trade === 'Handel' && upTo40 && 'Bei 38,5 Wochenstunden sind die Stunden bis 40 Mehrarbeit ohne Zuschlag, Überstunden beginnen danach. '}{trade === 'Handel' && 'Der Dienstplan achtet darauf, dass nach einem Samstag mit Arbeit nach 13 Uhr der nächste Samstag frei ist. '}<span className="text-muted">Vergleiche das bitte mit eurem Kollektivvertrag.</span>
         </p>
       )}
       {trade === 'Gastgewerbe' && own === 0 && (

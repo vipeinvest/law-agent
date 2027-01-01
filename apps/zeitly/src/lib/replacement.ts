@@ -155,7 +155,7 @@ export function judge(org: OrgRow, u: UserRow, sh: ShiftRow, at: Surroundings): 
       const before = new Set(findings(org, u, work, sh, at.absences).map((v) => `${v.code}|${v.date}|${v.message}`));
       // what is wrong with the shift itself is the same for everybody and no reason against a person, other than somebody's age
       const alone = new Set(findings(org, u, [extra], sh, at.absences).filter((v) => !v.code.startsWith('YOUTH_')).map((v) => `${v.code}|${v.date}`));
-      for (const v of added) if (!before.has(`${v.code}|${v.date}|${v.message}`) && !alone.has(`${v.code}|${v.date}`)) (v.severity === 'error' ? no : ask).push(`${v.message} (${v.legalRef})`);
+      for (const v of added) if (!before.has(`${v.code}|${v.date}|${v.message}`) && !alone.has(`${v.code}|${v.date}`)) (v.severity === 'error' ? no : ask).push(v.code === 'FREE_SATURDAY' && v.date > sh.date ? 'Der Samstag danach wäre dann laut Kollektivvertrag frei, ist aber schon geplant.' : `${v.message} (${v.legalRef})`);
     }
   }
   const wishes = availabilityFor(at.availability[u.id] ?? [], { date: sh.date, start: sh.start_time, end: sh.end_time });
