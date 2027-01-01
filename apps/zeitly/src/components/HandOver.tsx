@@ -29,7 +29,7 @@ function HandOverOpen({ shiftId, label, view, times }: { /** shown where several
   // a quiet link while there is nothing to say: most shifts stay where they are
   return (
     <div className={clsx('flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs', (!can || msg) && 'w-full')} data-testid="handover">
-      <span className={clsx('min-w-0 text-ink', (!can || msg) && 'flex-1')} role="status">
+      <span className={clsx('min-w-0 text-ink empty:hidden', (!can || msg) && 'flex-1')} role="status">
         {times && !can && `${times}: `}
         {view.state === 'open' && t('Du möchtest diese Schicht abgeben. Bis jemand anderer eingeteilt ist, bleibt sie bei dir.')}
         {view.state === 'open' && view.asked > 0 && ` ${t('Gefragt: {asked}, abgesagt: {declined}.', { asked: view.asked, declined: view.declined })}`}

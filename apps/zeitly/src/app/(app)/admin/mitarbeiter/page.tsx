@@ -44,7 +44,7 @@ export default async function EmployeesPage({ searchParams }: { searchParams: { 
   const without = users.filter((u) => u.active && !u.email && u.role === 'employee');
   const noVacation = (await missingDetails(db, s)).filter((p) => p.vacation).length;
   // their target time comes from the roster, and without any roster every hour looks like overtime
-  const byRoster = users.filter((u) => u.active && userEmployment(u).targetMode === 'plan').length;
+  const byRoster = users.filter((u) => u.active && userEmployment(u).targetMode === 'plan' && !userEmployment(u).casual).length;
   const noRoster = byRoster > 0 && !(await db.query(`select 1 from zt_shifts where org_id = $1 and status = 'published' limit 1`, [s.org.id])).rows.length;
   return (
     <div>
@@ -166,9 +166,10 @@ export default async function EmployeesPage({ searchParams }: { searchParams: { 
                       {e.gleitzeit ? ' · Gleitzeit' : ''}
                       {e.allIn ? ' · All-in' : ''}
                       {e.azgExempt ? ' · AZG-ausgenommen' : ''}
+                      {e.casual ? ' · fallweise' : ''}
                       {isYouth(u.employment ?? {}, today) ? ' · unter 18' : ''}
                     </td>
-                    <td data-label="Wochenstunden" className="text-right tabular-nums">{u.role === 'payroll' || e.recordsTime === false ? '–' : fmtH(e.weeklyMinutes)}</td>
+                    <td data-label="Wochenstunden" className="text-right tabular-nums">{u.role === 'payroll' || e.recordsTime === false ? '–' : e.casual || (!e.weeklyMinutes && e.targetMode === 'plan') ? 'nach Bedarf' : fmtH(e.weeklyMinutes)}</td>
                     {questionnaires && <td data-label="Fragebogen" className="text-xs">{(() => {
                       const o = ob.find((x) => x.user_id === u.id);
                       if (u.role === 'payroll') return <span className="text-muted">–</span>;

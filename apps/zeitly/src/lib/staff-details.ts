@@ -12,7 +12,7 @@ export interface MissingDetails {
   name: string;
   /** Needs a number for payroll. */
   number: boolean;
-  /** Vacation of this year without what was open before; `perYear` as in the contract. Not asked of owners who just look after the app. */
+  /** Vacation of this year without what was open before; `perYear` as in the contract. Not asked of owners who just look after the app, nor of whoever is hired for single days. */
   vacation: { perYear: number } | null;
 }
 
@@ -38,7 +38,7 @@ export async function missingDetails(db: DbClient, s: Session): Promise<MissingD
   return users
     .map((u) => {
       const v = accounts.get(u.id)!;
-      return { id: u.id, name: u.name, number: needsNumber(u), vacation: u.active && !v.start && v.carryOver === null && (u.role !== 'owner' || u.employment?.recordsTime !== false) ? { perYear: v.entitlement } : null };
+      return { id: u.id, name: u.name, number: needsNumber(u), vacation: u.active && !u.employment?.casual && !v.start && v.carryOver === null && (u.role !== 'owner' || u.employment?.recordsTime !== false) ? { perYear: v.entitlement } : null };
     })
     .filter((p) => p.number || p.vacation);
 }
