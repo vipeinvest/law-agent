@@ -19,6 +19,9 @@ export function entitlementOf(emp: Employment, year: number, rules: Pick<OrgRule
   return Math.ceil(round((days * (13 - Number(emp.startDate.slice(5, 7)))) / 12));
 }
 
+/** What a full year of the contract brings for some of its days, by calendar days. */
+export const shareOfYear = (emp: Employment, year: number, from: ISODate, to: ISODate): number => round((contractOn(emp, contractDay(emp, year)).vacationDaysPerYear * (diffDays(from, to) + 1)) / (diffDays(`${year}-01-01`, `${year}-12-31`) + 1));
+
 /** The working year that a day belongs to: it begins on the day somebody was hired. Without that day, the calendar year. */
 export function workingYear(emp: Pick<Employment, 'startDate'>, day: ISODate): { from: ISODate; to: ISODate } {
   const begin = emp.startDate?.slice(5) ?? '01-01';

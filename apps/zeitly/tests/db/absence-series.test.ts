@@ -43,6 +43,21 @@ describe('a day off every week', () => {
     expect((await rows()).filter((x) => x.type === 'training').map((x) => x.date_from)).toEqual(['2026-09-14', '2026-09-16', '2026-09-28', '2026-10-05', '2026-10-07', '2026-10-12', '2026-10-14', '2026-10-19', '2026-10-21', '2026-10-28']);
     expect([r.body.days, r.body.skipped]).toEqual([10, 4]);
   });
+  it('for school also on days without work, as these count for the week of young people, but not on public holidays', async () => {
+    const u = await b.addUser('employee', 'Alex Azubi', { startDate: '2026-01-01', trackingStart: '2026-01-01', workDays: [2, 3, 4, 5, 6] }, mia);
+    const r = await b.call(absences.POST, { body: { userId: u, ...school, dateFrom: '2026-10-12', dateTo: '2026-11-08', weekdays: [1] } });
+    expect([r.status, r.body.skipped]).toEqual([201, 1]);
+    expect((await rows(u)).map((x) => x.date_from)).toEqual(['2026-10-12', '2026-10-19', '2026-11-02']);
+    // anything else makes no sense on a day that is free
+    expect((await b.call(absences.POST, { body: { userId: u, ...school, type: 'unpaid', weekdays: [7] } })).status).toBe(409);
+  });
+  it('asks only for the months that it touches', async () => {
+    await b.db.query(`insert into zt_periods (org_id, user_id, year, month, status) values ($1,$2,2026,9,'approved')`, [b.orgId, lea]);
+    const r = await b.call(absences.POST, { body: { userId: lea, ...school, dateFrom: '2026-09-28', weekdays: [5] } });
+    expect([r.status, (await rows())[0]?.date_from]).toEqual([201, '2026-10-02']);
+    expect((await b.call(absences.POST, { body: { userId: lea, ...school } })).status).toBe(409);
+    await b.db.query(`delete from zt_periods`);
+  });
   it('can be ended from one day on', async () => {
     await b.call(absences.POST, { body: { userId: lea, ...school } });
     const third = (await rows())[2];
@@ -69,8 +84,21 @@ describe('before a request is sent', () => {
     expect(await ask('type=vacation&from=2026-10-19&to=2026-10-30')).toEqual({ days: 9, left: 11 });
     expect(await ask('type=vacation&from=2026-10-20&to=2026-10-20&half=1')).toEqual({ days: 0.5, left: 19.5 });
     expect(await ask('type=vacation&from=2026-10-24&to=2026-10-26')).toEqual({ days: 0, left: 20 });
+    // what is taken already is said before, not after
+    await b.as(mia);
+    await b.call(absences.POST, { body: { userId: lea, type: 'vacation', dateFrom: '2026-11-09', dateTo: '2026-11-10' } });
+    await b.as(lea);
+    expect((await ask('type=vacation&from=2026-11-10&to=2026-11-11')).problem).toContain('Am 10.11.2026 ist bereits Urlaub eingetragen.');
+    await b.db.query(`delete from zt_absences`);
     expect(await ask('type=special_leave&from=2026-10-19&to=2026-10-20')).toEqual({ days: 2, left: null });
     expect(await rows()).toEqual([]);
+  });
+  it('takes nothing off for days that the start of the account has in it already', async () => {
+    const u = await b.addUser('employee', 'Mitte Jahr', { startDate: '2020-01-01' }, mia);
+    await b.as(boss);
+    await b.call(vacation.POST, { body: { userId: u, kind: 'start', date: '2026-07-01', days: 12 } });
+    expect(await ask(`type=vacation&from=2026-06-08&to=2026-06-12&userId=${u}`)).toEqual({ days: 5, left: 12 });
+    expect(await ask(`type=vacation&from=2026-06-29&to=2026-07-03&userId=${u}`)).toEqual({ days: 5, left: 9 });
   });
   it('only for people one may see', async () => {
     const other = await b.addUser('employee', 'Otto Other');

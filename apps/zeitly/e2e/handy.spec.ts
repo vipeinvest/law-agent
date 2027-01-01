@@ -4943,7 +4943,7 @@ test('absences: the form says what days off cost, and a day of school every week
   await expect(page.getByTestId('absence-weekly')).toHaveCount(0);
   await page.getByLabel('Von').fill(monday);
   await page.getByLabel('Bis').fill(plus(6));
-  await expect(page.getByTestId('absence-cost')).toHaveText('Das sind 5 Tage, danach bleiben 15 Tage Urlaub.');
+  await expect(page.getByTestId('absence-cost')).toHaveText('Das macht 5 Tage, danach bleiben 15 Tage Urlaub.');
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/urlaub-vorschau.png`, fullPage: true });
   await page.getByLabel('Von').fill(plus(5));
   await expect(page.getByTestId('absence-cost')).toHaveText('Diese Tage sind laut Vertrag, Dienstplan oder Feiertag ohnehin frei.');
@@ -4951,6 +4951,11 @@ test('absences: the form says what days off cost, and a day of school every week
   await page.getByRole('button', { name: 'Beantragen' }).click();
   await expect(page.getByText('Antrag gesendet: 5 Tage, danach bleiben 15 Tage Urlaub.')).toBeVisible();
   await expect(page.getByTestId('absence-cost')).toHaveCount(0);
+  // the next one is looked at like the first
+  await page.getByLabel('Von').fill(plus(3));
+  await expect(page.getByTestId('absence-cost')).toContainText('ist bereits Urlaub beantragt');
+  await page.getByLabel('Von').fill(plus(14));
+  await expect(page.getByTestId('absence-cost')).toHaveText('Das macht 1 Tag, danach bleiben 14 Tage Urlaub.');
   await ctx.close();
 
   const admin = await boss.newPage();
@@ -4966,7 +4971,7 @@ test('absences: the form says what days off cost, and a day of school every week
   if (process.env.SHOT) await admin.screenshot({ path: `${process.env.SHOT}/berufsschule.png`, fullPage: true });
   await form.getByRole('button', { name: 'Eintragen' }).click();
   // the requested vacation has one of the Wednesdays already
-  await expect(form.getByRole('status')).toContainText('Ein Tag ist ausgelassen: frei oder schon belegt.');
+  await expect(form.getByRole('status')).toContainText('Ein Tag ist ausgelassen: Feiertag, frei oder schon belegt.');
   const school = admin.locator('li').filter({ hasText: 'Fortbildung' });
   await expect(school).toHaveCount(2);
   admin.once('dialog', (d) => d.accept());

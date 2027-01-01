@@ -70,9 +70,14 @@ export function VacationAccount({ firstYear, userId, name, years, change, unpaid
           </p>
           {change.days < 0 && <p>Kläre das vorher mit der Lohnverrechnung: Urlaub, der vor dem Wechsel nicht genommen werden konnte, darf nicht einfach weniger werden.</p>}
           {canEdit ? (
-            <button type="button" className="btn-secondary btn-sm" disabled={busy} onClick={() => send('POST', '/api/admin/vacation', { userId, kind: 'correction', date: change.from, days: change.days, note: `Umgerechnet von ${change.before} auf ${change.after} Arbeitstage pro Woche` })}>
-              {change.days > 0 ? '+' : '−'}{fmtNumber(Math.abs(change.days))} Tage als Korrektur eintragen
-            </button>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" className="btn-secondary btn-sm" disabled={busy} onClick={() => send('POST', '/api/admin/vacation', { userId, kind: 'correction', reason: 'workdays', date: change.from, days: change.days, note: `Umgerechnet von ${change.before} auf ${change.after} Arbeitstage pro Woche` })}>
+                {change.days > 0 ? '+' : '−'}{fmtNumber(Math.abs(change.days))} Tage als Korrektur eintragen
+              </button>
+              <button type="button" className="btn-ghost btn-sm" disabled={busy} onClick={() => send('POST', '/api/admin/vacation', { userId, kind: 'correction', reason: 'workdays', date: change.from, days: 0, note: `Nicht umgerechnet: ${change.before} auf ${change.after} Arbeitstage pro Woche` })}>
+                Nicht umrechnen
+              </button>
+            </div>
           ) : (
             <p>Eintragen kann das ein Admin.</p>
           )}
@@ -84,9 +89,14 @@ export function VacationAccount({ firstYear, userId, name, years, change, unpaid
             Unbezahlt abwesend von {fmtDate(unpaid.from)} bis {fmtDate(unpaid.to)}. Bei Elternkarenz steht für diese Zeit kein Urlaub zu (§ 15f MSchG), das wären {fmtDays(-unpaid.days)} weniger. Bei anderem unbezahltem Urlaub gilt das nur, wenn es vereinbart ist. Bitte mit der Lohnverrechnung klären.
           </p>
           {canEdit && (
-            <button type="button" className="btn-secondary btn-sm" disabled={busy} onClick={() => send('POST', '/api/admin/vacation', { userId, kind: 'correction', date: unpaid.from, days: unpaid.days, note: `Anteil für die Zeit ohne Entgelt bis ${fmtDate(unpaid.to)}` })}>
-              −{fmtNumber(-unpaid.days)} Tage als Korrektur eintragen
-            </button>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" className="btn-secondary btn-sm" disabled={busy} onClick={() => send('POST', '/api/admin/vacation', { userId, kind: 'correction', reason: 'unpaid', date: unpaid.from, days: unpaid.days, note: `Anteil für die Zeit ohne Entgelt bis ${fmtDate(unpaid.to)}` })}>
+                −{fmtNumber(-unpaid.days)} Tage als Korrektur eintragen
+              </button>
+              <button type="button" className="btn-ghost btn-sm" disabled={busy} onClick={() => send('POST', '/api/admin/vacation', { userId, kind: 'correction', reason: 'unpaid', date: unpaid.from, days: 0, note: `Keine Kürzung für die Zeit ohne Entgelt bis ${fmtDate(unpaid.to)}` })}>
+                Nicht kürzen
+              </button>
+            </div>
           )}
         </div>
       )}

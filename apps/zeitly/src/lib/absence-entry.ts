@@ -14,7 +14,7 @@ import { reportAway, reportUnfilled, unfilledOf } from './replacement';
 import type { AbsenceRow } from './repo';
 import { managersOf } from './team';
 import { timeOffAccount } from './time-off';
-import { absenceLength, vacationYear } from './vacation';
+import { absenceLength, assertNoOverlap, vacationYear } from './vacation';
 
 /** Enters or asks for an absence and tells whoever has to know. The caller has checked that `s` may do it for `person`. */
 export async function enterAbsence(db: Db, s: Session, actor: AuditActor, person: UserRow, b: AbsencePayload, first?: (c: DbClient) => Promise<void>): Promise<Saved & { absence: AbsenceRow }> {
@@ -62,12 +62,21 @@ async function vacationLeft(db: DbClient, org: OrgRow, person: UserRow, date: st
   return account.unknown ? null : account.left;
 }
 
-/** The days an absence would take, and the vacation left after it in the year it begins. */
-export async function previewAbsence(db: DbClient, org: OrgRow, person: UserRow, b: AbsencePayload): Promise<{ days: number; left: number | null }> {
+/** The days an absence would take, and the vacation left after it in the year it begins; or why it would be refused. */
+export async function previewAbsence(db: DbClient, org: OrgRow, person: UserRow, b: AbsencePayload, mayRemove: boolean): Promise<{ days: number; left: number | null; problem?: string }> {
   const row = { user_id: person.id, date_from: b.dateFrom, date_to: b.dateTo, type: b.type, half_day: b.halfDay, minutes: null, note: null, status: 'approved' } as AbsenceRow;
   const days = await absenceLength(db, org, person, row);
+  try {
+    await assertNoOverlap(db, org, { ...b, userId: person.id }, mayRemove);
+  } catch (e) {
+    if (e instanceof ApiError) return { days, left: null, problem: e.message };
+    throw e;
+  }
   if (b.type !== 'vacation') return { days, left: null };
-  const end = `${b.dateFrom.slice(0, 4)}-12-31`;
-  const [left, inYear] = await Promise.all([vacationLeft(db, org, person, b.dateFrom), b.dateTo > end ? absenceLength(db, org, person, { ...row, date_to: end }) : days]);
-  return { days, left: left === null ? null : Math.round((left - inYear) * 100) / 100 };
+  const account = await vacationYear(db, org, person, Number(b.dateFrom.slice(0, 4)), toISODate(new Date(), org.time_zone));
+  if (account.unknown) return { days, left: null };
+  // what the account starts with has the days before it in it already
+  const [from, to] = [[b.dateFrom, account.start?.date ?? ''].sort()[1], [b.dateTo, `${b.dateFrom.slice(0, 4)}-12-31`].sort()[0]];
+  const counted = from > to ? 0 : from === b.dateFrom && to === b.dateTo ? days : await absenceLength(db, org, person, { ...row, date_from: from, date_to: to });
+  return { days, left: Math.round((account.left - counted) * 100) / 100 };
 }

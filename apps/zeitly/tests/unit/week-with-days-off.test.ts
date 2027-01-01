@@ -85,6 +85,16 @@ describe('a day of work that was moved within a part-time week', () => {
     expect(r([...days('8-13', 15, 16, 17), work(14, '8-15')], [off(18, 'time_comp')])).toEqual([120, 120]);
     expect(r([...days('8-13', 14, 15, 16, 17), work(18, '8-10')], [off(18, 'time_comp', 0.5)])).toEqual([120, 120]);
   });
+  it('by a roster as well', () => {
+    const plan = (planned: number[], absences: Absence[]) => {
+      const s = evaluatePeriod({ userId: 'u1', year: 2026, month: 12, rules: { ...settle, overtimeAccount: { ...settle.overtimeAccount!, extra: 'pay' } }, employment: { ...DEFAULT_EMPLOYMENT, weeklyMinutes: 1200, targetMode: 'plan', startDate: '2026-12-14', endDate: '2026-12-20' }, entries: days('8-14', 15, 16, 17, 18), absences, plannedMinutes: Object.fromEntries(planned.map((d) => [`2026-12-${d}`, 360])), balanceStartMinutes: 0, now: '2027-01-02T06:00:00.000Z' });
+      return [s.mehrarbeitMinutes, s.balanceEndMinutes];
+    };
+    // what is paid out is never taken from the account a second time
+    expect(plan([15, 16, 17, 18], [])).toEqual([240, 0]);
+    expect(plan([14, 15, 16, 17, 18], [off(14, 'time_comp')])).toEqual([240, 0]);
+    expect(plan([15, 16, 17, 18], [off(14, 'time_comp')])).toEqual([0, 0]);
+  });
   it('vacation on the day still counts as worked', () => {
     expect(r(days('8-13', 14, 15, 16, 17), [off(18, 'vacation')])).toEqual([300, 300]);
   });

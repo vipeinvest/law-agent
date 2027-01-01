@@ -135,7 +135,7 @@ const dict: Dict = {
   'Eingetragen': 'Rögzítve',
   'Antrag gesendet': 'Kérelem elküldve',
   '{what}, danach fehlen {days} Urlaub.': '{what}. Ezzel ennyivel lépted túl a szabadságkeretedet: {days}.',
-  'Das sind {days}': 'Ez {days}',
+  'Das macht {days}': 'Ez {days}',
   '{what}, danach bleiben {days} Urlaub.': '{what}. Ezután ennyi szabadságod marad: {days}.',
   '{what}, danach fehlen {time} am Zeitkonto.': '{what}. Ezután ennyi hiányzik az óraszámládról: {time}.',
   '{what}, danach bleiben {time} am Zeitkonto.': '{what}. Ezután ennyi marad az óraszámládon: {time}.',

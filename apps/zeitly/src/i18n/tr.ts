@@ -135,7 +135,7 @@ const dict: Dict = {
   'Eingetragen': 'Kaydedildi',
   'Antrag gesendet': 'Talep gönderildi',
   '{what}, danach fehlen {days} Urlaub.': '{what}. Bu, yıllık izin hakkından {days} fazla.',
-  'Das sind {days}': 'Toplam {days}',
+  'Das macht {days}': 'Toplam {days}',
   '{what}, danach bleiben {days} Urlaub.': '{what}. Bundan sonra kalan izin: {days}.',
   '{what}, danach fehlen {time} am Zeitkonto.': '{what}. Bundan sonra saat hesabında {time} eksik kalır.',
   '{what}, danach bleiben {time} am Zeitkonto.': '{what}. Bundan sonra saat hesabında {time} kalır.',

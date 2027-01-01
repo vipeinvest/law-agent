@@ -135,7 +135,7 @@ const dict: Dict = {
   'Eingetragen': 'Saved',
   'Antrag gesendet': 'Request sent',
   '{what}, danach fehlen {days} Urlaub.': '{what}. After that you are short of {days} of holiday.',
-  'Das sind {days}': 'That is {days}',
+  'Das macht {days}': 'That is {days}',
   '{what}, danach bleiben {days} Urlaub.': '{what}. After that you have {days} of holiday left.',
   '{what}, danach fehlen {time} am Zeitkonto.': '{what}. After that your time account is short of {time}.',
   '{what}, danach bleiben {time} am Zeitkonto.': '{what}. After that {time} are left in your time account.',

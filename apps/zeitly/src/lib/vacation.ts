@@ -4,7 +4,7 @@ import { addDays, diffDays, isoWeekday, monthRange } from '@/domain/time';
 import type { AbsenceType, Employment } from '@/domain/types';
 import { countAbsenceDays, dailyTargetMinutes, expandAbsences } from '@/domain/workday';
 import { contractOn, contractsBetween } from '@/domain/contract';
-import { afterEnd, entitlementOf, workingYear } from '@/domain/vacation';
+import { afterEnd, entitlementOf, shareOfYear, workingYear } from '@/domain/vacation';
 import { ApiError } from './api';
 import { audit, type AuditActor } from './audit';
 import { ABSENCE_LABELS, fmtDate, fmtH } from './format';
@@ -22,6 +22,8 @@ export interface VacationBooking {
   date: string;
   days: number;
   note: string | null;
+  /** What the correction was proposed for, see vacationSwitch and unpaidShare. Without days: looked at, nothing to change. */
+  reason: 'workdays' | 'unpaid' | null;
   created_at: string;
 }
 
@@ -58,19 +60,19 @@ const round = (n: number) => Math.round(n * 100) / 100;
 
 export async function listVacationBookings(db: DbClient, orgId: string, userIds: string[]): Promise<VacationBooking[]> {
   const { rows } = await db.query<VacationBooking>(
-    `select id, user_id, kind, date, days::float8 as days, note, created_at from zt_vacation_bookings where org_id = $1 and user_id = any($2::uuid[]) and deleted_at is null order by date, created_at`,
+    `select id, user_id, kind, date, days::float8 as days, note, reason, created_at from zt_vacation_bookings where org_id = $1 and user_id = any($2::uuid[]) and deleted_at is null order by date, created_at`,
     [orgId, userIds],
   );
   return rows;
 }
 
 /** One start per day; a second one is refused so that nobody replaces a number without seeing it. */
-export async function insertVacationBooking(db: DbClient, actor: AuditActor, orgId: string, b: { userId: string; kind: VacationBooking['kind']; date: string; days: number; note: string | null }): Promise<VacationBooking> {
+export async function insertVacationBooking(db: DbClient, actor: AuditActor, orgId: string, b: { userId: string; kind: VacationBooking['kind']; date: string; days: number; note: string | null; reason?: VacationBooking['reason'] }): Promise<VacationBooking> {
   const { rows } = await db.query<VacationBooking>(
-    `insert into zt_vacation_bookings (org_id, user_id, kind, date, days, note, created_by) values ($1,$2,$3,$4,$5,$6,$7)
+    `insert into zt_vacation_bookings (org_id, user_id, kind, date, days, note, created_by, reason) values ($1,$2,$3,$4,$5,$6,$7,$8)
      on conflict (user_id, date) where kind = 'start' and deleted_at is null do nothing
-     returning id, user_id, kind, date, days::float8 as days, note, created_at`,
-    [orgId, b.userId, b.kind, b.date, b.days, b.note, actor.id],
+     returning id, user_id, kind, date, days::float8 as days, note, reason, created_at`,
+    [orgId, b.userId, b.kind, b.date, b.days, b.note, actor.id, b.reason ?? null],
   );
   if (!rows[0]) throw new ApiError(409, `Für ${fmtDate(b.date)} ist schon ein Stand eingetragen. Entferne ihn zuerst.`);
   await audit(db, actor, orgId, 'vacation.create', 'vacation', rows[0].id, null, rows[0]);
@@ -230,28 +232,38 @@ export interface VacationSwitch {
   days: number;
 }
 
-/** The latest days by which the number of working days a week changed this year. */
+/** How long after New Year something of the year before is still proposed. */
+const LOOK_BACK_DAYS = 60;
+const proposedFrom = (today: string) => [`${today.slice(0, 4)}-01-01`, addDays(today, -LOOK_BACK_DAYS)].sort()[0];
+
+/** A proposal is settled by its own booking, or by a correction somebody entered by hand for the same day. */
+const settled = (booked: VacationBooking[], reason: NonNullable<VacationBooking['reason']>, date: string) => booked.some((b) => b.kind === 'correction' && b.date === date && (b.reason === reason || !b.reason));
+/** An account that starts on a later day has everything before it in its number. */
+const startsLater = (booked: VacationBooking[], date: string, today: string) => booked.some((b) => b.kind === 'start' && b.date >= date && b.date <= today);
+
+/** The days by which the number of working days a week changed this year, or shortly before New Year. */
 export function workdaySwitches(emp: Employment, today: string): Array<{ from: string; before: number; after: number }> {
-  const year = today.slice(0, 4);
-  return contractsBetween(emp, addDays(`${year}-01-01`, -1), today)
+  return contractsBetween(emp, addDays(proposedFrom(today), -1), today)
     .slice(1)
     .map(({ from, contract }) => ({ from, before: contractOn(emp, addDays(from, -1)).workDays.length, after: contract.workDays.length }))
-    .filter((x) => x.before && x.after && x.before !== x.after && !(emp.startDate && x.from <= emp.startDate));
+    .filter((x) => x.before && x.after && x.before !== x.after && !(emp.startDate && x.from <= emp.startDate) && !(emp.endDate && x.from > emp.endDate));
 }
 
 /**
  * Vacation is counted in working days, so open days are worth something else once somebody works on more or fewer days a
- * week. The first such change of the year that no correction was entered for since; null where nobody knows what was open.
+ * week. The first such change that nobody has settled; null where nobody knows what was open.
  */
 export async function vacationSwitch(db: DbClient, org: OrgRow, user: UserRow, today: string): Promise<VacationSwitch | null> {
   const rules = orgRules(org);
   const emp = userEmployment(user, rules);
   const found = workdaySwitches(emp, today);
   if (!found.length) return null;
-  const year = Number(today.slice(0, 4));
-  const [account, booked] = await Promise.all([vacationYear(db, org, user, year, today), listVacationBookings(db, org.id, [user.id])]);
-  const change = found.find((x) => !booked.some((b) => b.date >= x.from && b.date <= today));
-  if (!change || account.unknown || (!account.start && account.carryOver === null)) return null;
+  const booked = await listVacationBookings(db, org.id, [user.id]);
+  const change = found.find((x) => !settled(booked, 'workdays', x.from) && !startsLater(booked, x.from, today));
+  if (!change) return null;
+  const year = Number(change.from.slice(0, 4));
+  const account = await vacationYear(db, org, user, year, today);
+  if (account.unknown || (!account.start && account.carryOver === null)) return null;
   const begin = account.start?.date ?? `${year}-01-01`;
   let open = account.carryOver ?? 0;
   if (change.from > `${year}-01-01`) {
@@ -260,7 +272,7 @@ export async function vacationSwitch(db: DbClient, org: OrgRow, user: UserRow, t
     const [absences, shifts] = await Promise.all([listAbsences(db, org.id, user.id, ...week), byRoster(emp) ? listPublishedShifts(db, org.id, ...week, user.id) : []]);
     const used = countAbsenceDays({ rules, employment: emp, absences: absences.map(toAbsence), plannedMinutes: plannedByDay(shifts, absences), from: begin, to: last, includeRequested: true }).vacation;
     const later = booked.filter((b) => b.kind === 'correction' && b.date >= change.from && b.date.startsWith(`${year}-`)).reduce((n, b) => n + b.days, 0);
-    open = round(account.available - later - used);
+    open = round(account.available - account.after - later - used);
   }
   const days = round(open * (change.after / change.before - 1));
   return open > 0 && days ? { ...change, open, days } : null;
@@ -270,21 +282,27 @@ export async function vacationSwitch(db: DbClient, org: OrgRow, user: UserRow, t
 const LONG_UNPAID = 30;
 
 /**
- * The first long time off without pay this year that no correction was entered for, and what the year's entitlement would
- * be shorter by: parental and educational leave take their share by calendar days (§ 15f Abs 2 MSchG), other unpaid leave
- * only where that was agreed. So it is a proposal and nothing more.
+ * The first long time off without pay that nobody has settled, and what the entitlement of its year would be shorter by:
+ * parental and educational leave take their share by calendar days (§ 15f Abs 2 MSchG), other unpaid leave only where
+ * that was agreed. So it is a proposal and nothing more.
  */
 export async function unpaidShare(db: DbClient, org: OrgRow, user: UserRow, today: string): Promise<{ from: string; to: string; days: number } | null> {
-  const year = Number(today.slice(0, 4));
-  const [first, last] = [`${year}-01-01`, `${year}-12-31`];
-  const all = (await listAbsences(db, org.id, user.id, first, last)).filter((a) => a.type === 'unpaid' && a.status === 'approved' && !a.half_day && diffDays(a.date_from, a.date_to) + 1 >= LONG_UNPAID);
+  const emp = userEmployment(user, orgRules(org));
+  const years = [...new Set([proposedFrom(today), today].map((d) => Number(d.slice(0, 4))))];
+  const all = (await listAbsences(db, org.id, user.id, `${years[0]}-01-01`, `${years.at(-1)}-12-31`)).filter((a) => a.type === 'unpaid' && a.status === 'approved' && !a.half_day && diffDays(a.date_from, a.date_to) + 1 >= LONG_UNPAID);
   if (!all.length) return null;
-  const [account, booked] = await Promise.all([vacationYear(db, org, user, year, today), listVacationBookings(db, org.id, [user.id])]);
-  if (account.unknown || (!account.start && account.carryOver === null)) return null;
-  for (const a of all) {
-    const [from, to] = [a.date_from > first ? a.date_from : first, a.date_to < last ? a.date_to : last];
-    const days = -round((account.entitlement * (diffDays(from, to) + 1)) / (diffDays(first, last) + 1));
-    if (days && from >= (account.start?.date ?? first) && !booked.some((b) => b.kind === 'correction' && b.date === from)) return { from, to, days };
+  const booked = await listVacationBookings(db, org.id, [user.id]);
+  for (const year of years) {
+    const pieces = all
+      .map((a) => ({ from: [a.date_from, `${year}-01-01`, emp.startDate ?? ''].sort().at(-1)!, to: [a.date_to, `${year}-12-31`, emp.endDate ?? a.date_to].sort()[0] }))
+      .filter((p) => p.from <= p.to && !settled(booked, 'unpaid', p.from) && !booked.some((b) => b.kind === 'start' && b.date > p.from && b.date <= today));
+    if (!pieces.length) continue;
+    const account = await vacationYear(db, org, user, year, today);
+    if (account.unknown || (!account.start && account.carryOver === null)) continue;
+    for (const p of pieces) {
+      const days = -Math.min(account.entitlement, shareOfYear(emp, year, p.from, p.to));
+      if (days) return { ...p, days };
+    }
   }
   return null;
 }

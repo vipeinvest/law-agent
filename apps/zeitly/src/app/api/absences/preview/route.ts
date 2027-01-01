@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { getDb } from '@/db/client';
 import { absenceSchema, checkAbsence } from '@/lib/absences';
 import { previewAbsence } from '@/lib/absence-entry';
-import { apiSession } from '@/lib/auth';
+import { apiSession, hasRole } from '@/lib/auth';
 import { fail, handler, json, unauthorized } from '@/lib/api';
 import { assertCanManage } from '@/lib/team';
 
@@ -19,5 +19,5 @@ export const GET = handler(async (req) => {
   const b = { type: q.data.type, dateFrom: q.data.from, dateTo: q.data.to, halfDay: !!q.data.half };
   checkAbsence(b);
   const db = await getDb();
-  return json(await previewAbsence(db, s.org, await assertCanManage(db, s, q.data.userId), b));
+  return json(await previewAbsence(db, s.org, await assertCanManage(db, s, q.data.userId), b, hasRole(s.user, 'manager')));
 });

@@ -296,16 +296,10 @@ const filled = (s: string | undefined) => (s && !/^[-–—\s]*$/.test(s) ? s.no
 /** Excel hands over 38.333333333 for a calculated cell. */
 const short = (s: string) => (/^[+-]?\d+[.,]\d{3,}$/.test(s) ? String(Math.round(Number(s.replace(',', '.')) * 100) / 100) : s);
 
-/** How long each day is by its times; with half an hour of break on days of more than six hours where the week needs it. Null when neither makes up the week. */
-function lengthsOf(times: NonNullable<ReturnType<typeof parseDayTimes>>, weeklyMinutes: number): DayHours | null {
-  const minutes = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3));
-  const whole = Object.entries(times).map(([d, x]) => [Number(d), minutes(x.to) - minutes(x.from)] as const);
-  for (const pause of [0, 30]) {
-    const hours: DayHours = Object.fromEntries(whole.map(([d, m]) => [d, m > 360 ? m - pause : m]));
-    if (fitsWeek(whole.map(([d]) => d), weeklyMinutes, hours)) return hours;
-  }
-  return null;
-}
+/** How long the days are by the times in the list, with half an hour of break on days over six hours or without it. */
+const lengthsOf = (times: NonNullable<ReturnType<typeof parseDayTimes>>, pause: number): DayHours =>
+  Object.fromEntries(Object.entries(times).map(([d, x]) => [d, minutesOf(x.to) - minutesOf(x.from)] as const).map(([d, m]) => [d, m > 360 ? m - pause : m]));
+const minutesOf = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3));
 
 /** Hours of the week, also as "20 Std/Woche" or as a share of full-time work. */
 function weekHours(s: string, full = 2400): number | null {
@@ -443,14 +437,17 @@ function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: strin
     const share = inPercent ? hoursText : heading('weeklyHours').includes('ausmaß') && /^(1|[01][.,]\d+)$/.test(hoursText) ? String(Number(hoursText.replace(',', '.')) * 100) : '';
     const startDate = read<string | null>('startDate', null, hireDate, 'Eintritt unklar, z. B. 01.09.2020');
     const weeks = startDate && addYears(startDate, SERVICE_YEARS) <= today ? 6 : 5;
+    const times = byRoster ? null : parseDayTimes(cell('workDays'));
+    // without a number for the week the times say it
+    const timed = times && !hoursText ? Object.values(lengthsOf(times, 30)).reduce((n: number, m) => n + (m ?? 0), 0) : 0;
     const row: StaffRow = {
       row: i + 1,
       state: 'new',
       name,
       email,
       personnelNo: cell('personnelNo') || null,
-      weeklyMinutes: read('weeklyHours', defaults.weeklyMinutes, (t) => weekHours(/^\d+([.,]\d+)?$/.test(share) ? `${share}%` : t, defaults.weeklyMinutes), 'Wochenstunden unklar, z. B. 38,5', hoursText),
-      usualHours: !hoursText,
+      weeklyMinutes: read('weeklyHours', timed || defaults.weeklyMinutes, (t) => weekHours(/^\d+([.,]\d+)?$/.test(share) ? `${share}%` : t, defaults.weeklyMinutes), 'Wochenstunden unklar, z. B. 38,5', hoursText),
+      usualHours: !hoursText && !timed,
       workDays,
       byRoster,
       startDate,
@@ -484,11 +481,10 @@ function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: strin
     if (born && born < today && isYouth({ birthDate: born }, today)) row.birthDate = born;
     if (born ? born >= today : bornText || r.some((c) => APPRENTICE.test(c))) row.ageUnknown = true;
     row.dayHours = usualDayHours(usual, { weeklyMinutes: row.weeklyMinutes, workDays, targetMode: byRoster ? 'plan' : undefined });
-    const times = byRoster ? null : parseDayTimes(cell('workDays'));
     if (times) {
-      const hours = lengthsOf(times, row.weeklyMinutes);
+      const hours = [0, 30].map((pause) => lengthsOf(times, pause)).find((h) => fitsWeek(Object.keys(h).map(Number), row.weeklyMinutes, h));
       if (hours) row.dayHours = new Set(Object.values(hours)).size > 1 ? hours : undefined;
-      else (row.datesLeftOut ??= []).push(`Zeiten „${cell('workDays')}“ ergeben nicht ${formatMinutes(row.weeklyMinutes)} h pro Woche, die Tage sind gleich lang verteilt`);
+      else (row.datesLeftOut ??= []).push(`Zeiten „${cell('workDays')}“ ergeben nicht ${formatMinutes(row.weeklyMinutes)} h pro Woche, ${row.dayHours ? 'es gelten die üblichen Tageslängen' : 'die Tage sind gleich lang verteilt'}`);
     }
     if (email) emails.add(email);
     if (email && known.some((u) => u.email?.toLowerCase() === email)) return { ...row, state: 'exists' };

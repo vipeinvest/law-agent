@@ -738,7 +738,7 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary & { extraWee
     }
     if ((inUse.length ? inUse : w.days).some((d) => contractOn(emp, d.date).weeklyMinutes < rules.fullTimeWeeklyMinutes)) {
       // time off in lieu is time that was moved: hours of another day of the same week stand for it
-      const moved = w.days.some(byPlan) ? 0 : w.days.reduce((s, d) => s + contractByDay.get(d.date)!.timeOff, 0);
+      const moved = w.days.reduce((s, d) => s + contractByDay.get(d.date)!.timeOff, 0);
       const ma = Math.max(0, Math.min(nonOT - moved, rules.fullTimeWeeklyMinutes) - weeklyContract);
       if (!flexible) mehrarbeitByWeek.set(w.isoWeek, ma);
       contractByWeek.set(w.isoWeek, weeklyContract);

@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { DbClient } from '@/db/client';
 import { isoDate } from '@/domain/fields';
+import { holidayMap } from '@/domain/holidays';
 import { addDays, eachDay, isoWeekday } from '@/domain/time';
 import { ApiError } from './api';
 import { audit, type AuditActor } from './audit';
@@ -79,7 +80,8 @@ export async function createSeries(db: DbClient, s: Session, actor: AuditActor, 
   if (b.dateTo > addDays(b.dateFrom, 366)) throw new ApiError(400, 'Jede Woche wiederholen geht höchstens ein Jahr im Voraus.');
   const dates = Array.from(eachDay(b.dateFrom, b.dateTo)).filter((d) => weekdays.includes(isoWeekday(d)));
   if (!dates.length) throw new ApiError(400, 'In dieser Zeit liegt keiner der gewählten Wochentage.');
-  return editRanges(db, s, [{ userId: person.id, from: b.dateFrom, to: b.dateTo }], async (c) => {
+  return editRanges(db, s, [{ userId: person.id, from: dates[0], to: dates.at(-1)! }], async (c) => {
+    const holidays = holidayMap([...new Set(dates.map((d) => Number(d.slice(0, 4))))]);
     const series = randomUUID();
     const rows: AbsenceRow[] = [];
     let days = 0;
@@ -92,8 +94,8 @@ export async function createSeries(db: DbClient, s: Session, actor: AuditActor, 
       if (taken) continue;
       const row = { user_id: person.id, date_from: date, date_to: date, type: b.type, half_day: false, minutes: null, note: null, status: 'approved' } as AbsenceRow;
       const length = await absenceLength(c, s.org, person, row);
-      // by a roster a day without a shift is only not planned yet
-      if (!length && person.employment?.targetMode !== 'plan') continue;
+      // school counts for the week of young people on days without work too; by a roster a day without a shift is only not planned yet
+      if (b.type === 'training' ? holidays.has(date) : !length && person.employment?.targetMode !== 'plan') continue;
       const created = await insertAbsence(c, s.org.id, person.id, s.user.id, { ...day, note: b.note?.trim() || null, status: 'approved', series });
       await audit(c, actor, s.org.id, 'absence.create', 'absence', created.id, null, created);
       await withdrawAutoBookings(c, s, actor, created);

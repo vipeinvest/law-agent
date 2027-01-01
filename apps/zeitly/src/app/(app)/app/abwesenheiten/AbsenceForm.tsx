@@ -18,8 +18,8 @@ const intoView = (el: HTMLElement | null) => el?.scrollIntoView({ block: 'center
 const WEEK = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
 
 /** What the days in the form cost, asked for once somebody has chosen them. */
-function useCost(q: { type: string; from: string; to: string; half: boolean; userId?: string } | null): { days: number; left: number | null } | null {
-  const [cost, setCost] = useState<{ of: string; days: number; left: number | null } | null>(null);
+function useCost(q: { type: string; from: string; to: string; half: boolean; userId?: string } | null): { days: number; left: number | null; problem?: string } | null {
+  const [cost, setCost] = useState<{ of: string; days: number; left: number | null; problem?: string } | null>(null);
   const of = q && q.from && q.to >= q.from ? new URLSearchParams({ type: q.type, from: q.from, to: q.to, ...(q.half ? { half: '1' } : {}), ...(q.userId ? { userId: q.userId } : {}) }).toString() : '';
   useEffect(() => {
     if (!of) return;
@@ -65,7 +65,7 @@ export function AbsenceForm({ today, from, to, userId, timeOff, gaps = [], onDon
     setTouched(true);
     setClosed(false);
     setTimes([]);
-    setMsg((m) => (m?.ok ? m : null));
+    setMsg(null);
   };
   const list = (months: Array<{ year: number; month: number }>) => months.map((m) => fmtMonth(m.year, m.month, t)).join(', ');
   const values = () => ({ dateFrom: v.dateFrom, dateTo: v.dateTo, type: v.type, halfDay, minutes: hours ? parseHours(hours) : null, note: v.note || null });
@@ -90,10 +90,12 @@ export function AbsenceForm({ today, from, to, userId, timeOff, gaps = [], onDon
     if (!res?.ok && Array.isArray(d?.details?.times)) return setTimes(d.details.times);
     if (!res?.ok) {
       const months: Array<{ year: number; month: number }> | undefined = res?.status === 409 ? d.details?.months : undefined;
+      // a correction is one span of days, so days of every week start after the closed month instead
+      if (months && weekly) return setMsg({ ok: false, text: `${list(months)} ${months.length > 1 ? 'sind' : 'ist'} schon abgeschlossen. Bitte „Von“ auf einen späteren Tag setzen.` });
       setClosed(!!months);
       return setMsg({ ok: false, text: months ? (months.length > 1 ? t('{months} sind schon abgeschlossen. Die Abwesenheit braucht deshalb einen Korrekturantrag.', { months: list(months) }) : t('{month} ist schon abgeschlossen. Die Abwesenheit braucht deshalb einen Korrekturantrag.', { month: list(months) })) : t.msg(d?.error || tk('Keine Verbindung. Bitte nochmals versuchen.')) });
     }
-    setMsg({ ok: true, text: `${savedText(d, t)}${d.skipped ? ` ${d.skipped === 1 ? 'Ein Tag ist' : `${d.skipped} Tage sind`} ausgelassen: frei oder schon belegt.` : ''}`, replace: d.replace });
+    setMsg({ ok: true, text: `${savedText(d, t)}${d.skipped ? ` ${d.skipped === 1 ? 'Ein Tag ist' : `${d.skipped} Tage sind`} ausgelassen: Feiertag, frei oder schon belegt.` : ''}`, replace: d.replace });
     setTouched(false);
     setWeekdays([]);
     setV({ ...v, halfDay: false, hours: '', note: '' });
@@ -153,7 +155,10 @@ export function AbsenceForm({ today, from, to, userId, timeOff, gaps = [], onDon
         <fieldset className="sm:col-span-2 lg:col-span-5 lg:order-2 flex flex-wrap items-center gap-2 text-sm" data-testid="absence-weekly">
           <legend className="float-left mr-2 text-muted">Jede Woche nur am (optional, z. B. Berufsschule):</legend>
           {WEEK.map((name, i) => (
-            <button key={name} type="button" className={`btn btn-sm ${weekdays.includes(i + 1) ? 'btn-secondary' : 'btn-ghost border border-line'}`} aria-pressed={weekdays.includes(i + 1)} onClick={() => setWeekdays(weekdays.includes(i + 1) ? weekdays.filter((d) => d !== i + 1) : [...weekdays, i + 1].sort())}>
+            <button key={name} type="button" className={`btn btn-sm ${weekdays.includes(i + 1) ? 'btn-secondary' : 'btn-ghost border border-line'}`} aria-pressed={weekdays.includes(i + 1)} onClick={() => {
+              change({});
+              setWeekdays(weekdays.includes(i + 1) ? weekdays.filter((d) => d !== i + 1) : [...weekdays, i + 1].sort());
+            }}>
               {name}
             </button>
           ))}
@@ -168,10 +173,12 @@ export function AbsenceForm({ today, from, to, userId, timeOff, gaps = [], onDon
         </button>
       </div>
       {cost && !msg && (
-        <p role="status" className={`sm:col-span-2 lg:col-span-5 lg:order-2 text-sm ${cost.left !== null && cost.left < 0 ? 'text-amber-800' : 'text-muted'}`} data-testid="absence-cost">
-          {cost.days === 0
+        <p role="status" className={`sm:col-span-2 lg:col-span-5 lg:order-2 text-sm ${cost.problem || (cost.left !== null && cost.left < 0) ? 'text-amber-800' : 'text-muted'}`} data-testid="absence-cost">
+          {cost.problem
+            ? t.msg(cost.problem)
+            : cost.days === 0
             ? t('Diese Tage sind laut Vertrag, Dienstplan oder Feiertag ohnehin frei.')
-            : ((what) => (cost.left === null ? `${what}.` : cost.left < 0 ? t('{what}, danach fehlen {days} Urlaub.', { what, days: fmtDays(-cost.left, t) }) : t('{what}, danach bleiben {days} Urlaub.', { what, days: fmtDays(cost.left, t) })))(t('Das sind {days}', { days: fmtDays(cost.days, t) }))}
+            : ((what) => (cost.left === null ? `${what}.` : cost.left < 0 ? t('{what}, danach fehlen {days} Urlaub.', { what, days: fmtDays(-cost.left, t) }) : t('{what}, danach bleiben {days} Urlaub.', { what, days: fmtDays(cost.left, t) })))(t('Das macht {days}', { days: fmtDays(cost.days, t) }))}
         </p>
       )}
       {v.type === 'sick' && <p className="sm:col-span-2 lg:col-span-5 lg:order-2 text-xs text-muted">{t('Krankenstand wird nur als Tatsache und Dauer erfasst – bitte keine Diagnose in die Notiz schreiben. Die Krankmeldung an den Arbeitgeber und die ärztliche Bestätigung laufen wie bisher.')}</p>}

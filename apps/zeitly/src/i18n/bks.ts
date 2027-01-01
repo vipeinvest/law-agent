@@ -135,7 +135,7 @@ const dict: Dict = {
   'Eingetragen': 'Upisano',
   'Antrag gesendet': 'Zahtjev poslan',
   '{what}, danach fehlen {days} Urlaub.': '{what}. Godišnji je nakon toga u minusu – {days}.',
-  'Das sind {days}': 'To je {days}',
+  'Das macht {days}': 'To je {days}',
   '{what}, danach bleiben {days} Urlaub.': '{what}. Preostali godišnji nakon toga – {days}.',
   '{what}, danach fehlen {time} am Zeitkonto.': '{what}. Nakon toga na stanju sati nedostaje {time}.',
   '{what}, danach bleiben {time} am Zeitkonto.': '{what}. Nakon toga na stanju sati ostaje {time}.',

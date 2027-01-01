@@ -423,6 +423,9 @@ Carla Anders;30;Mo-Fr 8-12`;
     [[1, 2, 3, 4], null, []],
     [[1, 2, 3, 4, 5], null, ['Zeiten „Mo-Fr 8-12“ ergeben nicht 30:00 h pro Woche, die Tage sind gleich lang verteilt']],
   ]);
+  // without a number for the week the times say it
+  const only = await read('Name;Arbeitszeit\nAnna Kurz;Mo-Do 8-13\nBert Lang;Mo-Fr 8-16:30');
+  expect((await post(only)).rows.map((r: { weeklyMinutes: number; usualHours: boolean; datesLeftOut?: string[] }) => [r.weeklyMinutes, r.usualHours, r.datesLeftOut ?? []])).toEqual([[1200, false, []], [2400, false, []]]);
 });
 it('a phone number is taken only from a column about nothing else', async () => {
   const of = async (heads: string, ...cells: string[]) => (await read(`${heads}\n${cells.join('\t')}`)).columns;

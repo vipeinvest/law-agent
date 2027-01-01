@@ -135,7 +135,7 @@ const dict: Dict = {
   'Eingetragen': 'Înregistrat',
   'Antrag gesendet': 'Cerere trimisă',
   '{what}, danach fehlen {days} Urlaub.': '{what}. După aceea concediul tău este pe minus – {days}.',
-  'Das sind {days}': 'Înseamnă {days}',
+  'Das macht {days}': 'Înseamnă {days}',
   '{what}, danach bleiben {days} Urlaub.': '{what}. Concediu rămas după aceea – {days}.',
   '{what}, danach fehlen {time} am Zeitkonto.': '{what}. După aceea în contul de ore lipsesc {time}.',
   '{what}, danach bleiben {time} am Zeitkonto.': '{what}. După aceea în contul de ore rămân {time}.',
