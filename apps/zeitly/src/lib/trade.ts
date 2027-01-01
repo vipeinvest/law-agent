@@ -34,7 +34,7 @@ export const weekIsSuggested = (org: Pick<OrgRow, 'settings' | 'time_zone'>): bo
 const untouched = (p: Places): boolean => p.list.join() === FIRST_PLACES.list.join() && p.standard === FIRST_PLACES.standard && !p.former.length && !p.departments;
 
 /** Where people are when they are away: "field", unless the company has places of its own instead. */
-const roadOf = (p: Places): EntryLocation | undefined => (p.list.includes('field') ? 'field' : p.list.find((l) => /unterwegs|tour|fahrt|auswärts|außen|montage|baustelle|kund|lkw/i.test(siteName(l) ?? '')));
+const roadOf = (p: Places): EntryLocation | undefined => (p.list.includes('field') ? 'field' : p.list.find((l) => /(?<!\p{L})(?:unterwegs|auf tour|touren|auswärts|außendienst|montagen?|baustellen?|kunden?|lkw)(?!\p{L})/iu.test(siteName(l) ?? '')));
 
 /**
  * Enters what the collective agreement of a trade usually has, so that nobody has to know where. What the company has

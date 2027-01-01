@@ -104,14 +104,18 @@ const BEGINS = '(?:ab|beginn|start)[: ]\\s*(?:ca\\.?\\s*)?(?:[01]?\\d|2[0-3])(?:
 const ONLY_TIME = new RegExp(`(?<=\\p{L}[.,]?) \\(?(?:${PART_OF_DAY}|${BEGINS})\\)?$`, 'u');
 /** Only part of a day, so that a full week would be wrong: "halbtags", "Mo-Fr vormittags". */
 const HALF = '(?<!\\p{L})(?:halbtags|vormittags?|nachmittags?)(?!\\p{L})';
-/** "Mo-Fr, Sa vormittag": only the last day is a short one. */
-const LAST_HALF = new RegExp(`[-–—]\\s*\\p{L}+\\.?\\s*(?:[,;+&/]|und|u\\.)\\s*\\p{L}+\\.?\\s+${HALF}`, 'iu');
-export const halfDays = (text: string): boolean => new RegExp(HALF, 'iu').test(text) && !LAST_HALF.test(text);
+/** "Mo-Fr, Sa vormittag": only the last day is a short one, after a week that is full without it. */
+const LAST_HALF = new RegExp(`^(.*[-–—].*?)\\s*(?:[,;+&/]|(?<!\\p{L})(?:und|u\\.))\\s*\\p{L}+\\.?\\s+${HALF}[\\s.,;]*$`, 'iu');
+const FEW = 4;
+const countOf = (text: string) => ((days) => (Array.isArray(days) ? days.length : 0))(parseWorkDays(text));
+/** Evenings fill a week in a bar, two of them do not. */
+export const halfDays = (text: string): boolean =>
+  new RegExp(HALF, 'iu').test(text) ? countOf(LAST_HALF.exec(text)?.[1] ?? '') < FEW : /(?<!\p{L})abends?(?!\p{L})/iu.test(text) && ((n) => n > 0 && n < FEW)(countOf(text));
 /** The same hours for everybody and no turns, which says nothing about the days: "Normalschicht Mo-Do 7-16". */
 const NORMAL = '(?:normal|tag)(?:schicht|dienst)|normalarbeitszeit|gleitzeit';
 const withoutNormal = (text: string): string => text.replace(new RegExp(`^\\s*(?:${NORMAL})[,:]?\\s+(?=\\S)`, 'i'), '');
 /** Only when on a day, not on which. */
-export const saysNoDays = (text: string): boolean => new RegExp(`^(?:nur |immer )?(?:vormittags?|nachmittags?|ganztags|halbtags|abends?|${NORMAL}|${BEGINS})[.,;]?$`).test(text.trim().toLowerCase());
+export const saysNoDays = (text: string): boolean => new RegExp(`^(?:nur |immer )?(?:(?:früh|spät|nachmittags?)(?:schicht|dienst)|vormittags?|nachmittags?|ganztags|halbtags|abends?|${NORMAL}|${BEGINS})[.,;]?$`).test(text.trim().toLowerCase());
 
 const SOME_DAYS = /(?<!\d)([1-6])[ -]?tage?(?:[ -]?woche|\s*(?:\/|pro|je|in der)\s*woche)(?!\p{L})/iu;
 /** ISO weekdays, 'plan' for changing days by the roster, or null when the text names no days. */

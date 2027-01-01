@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { groupsInWeek, inTurn, type WeekShift } from '@/domain/shift-turn';
+import { groupsInWeek, inTurn, ownDays, type WeekShift } from '@/domain/shift-turn';
 
 /** Early, late and night in turn: one week is planned, and every group moves on by one shift from week to week. */
 const day = (n: number) => `2027-02-0${n}`;
@@ -45,6 +45,25 @@ describe('who takes whose shifts', () => {
   it('groups of different sizes share the places there are', () => {
     const g = groupsInWeek([...week('a', '06:00', '14:00'), ...week('b', '06:00', '14:00'), ...week('c', '06:00', '14:00'), ...week('d', '14:00', '22:00')]);
     expect(inTurn(g, 1)).toEqual({ a: 'd', b: 'd', c: 'd', d: 'a' });
+  });
+  it('part-time people keep their days, in every week', () => {
+    const g = groupsInWeek([...week('full', '06:00', '14:00'), ...week('part', '06:00', '14:00', [1, 2, 3]), ...week('c', '14:00', '22:00'), ...week('d', '14:00', '22:00')], { weekly: { full: 2310, part: 1440, c: 2310, d: 2310 } });
+    expect(inTurn(g, 1)).toEqual({ full: 'c', part: 'd', c: 'full', d: 'full' });
+    expect(inTurn(g, 2)).toEqual({ full: 'full', part: 'part', c: 'c', d: 'd' });
+    expect(ownDays(g)).toEqual({ part: [day(1), day(2), day(3)] });
+  });
+  it('a Saturday of one person goes to one person', () => {
+    const g = groupsInWeek([...week('b', '06:00', '14:00'), ...week('a', '06:00', '14:00', [1, 2, 3, 4, 5, 6]), ...week('c', '14:00', '22:00'), ...week('d', '14:00', '22:00'), ...week('e', '14:00', '22:00')]);
+    expect(inTurn(g, 1)).toEqual({ a: 'c', b: 'd', c: 'a', d: 'b', e: 'b' });
+    expect(ownDays(g)).toEqual({});
+  });
+  it('whoever was away for a day gets whole weeks again, also of their own shift', () => {
+    const g = groupsInWeek([...week('a', '06:00', '14:00'), ...week('b', '06:00', '14:00', [1, 2, 4, 5]), ...week('c', '14:00', '22:00')], { away: (id, d) => id === 'b' && d === day(3) });
+    expect(inTurn(g, 1)).toEqual({ a: 'c', b: 'c', c: 'a' });
+    expect(inTurn(g, 2)).toEqual({ a: 'a', b: 'a', c: 'c' });
+    // part-time and away on one of their own days
+    const p = groupsInWeek([...week('a', '06:00', '14:00'), ...week('b', '06:00', '14:00', [1]), ...week('c', '14:00', '22:00')], { weekly: { a: 2310, b: 960, c: 2310 }, away: (id, d) => id === 'b' && d === day(2) });
+    expect(ownDays(p)).toEqual({ b: [day(1), day(2)] });
   });
   it('is nobody with a single group', () => expect(inTurn(groups.slice(0, 1), 1)).toEqual({}));
 });

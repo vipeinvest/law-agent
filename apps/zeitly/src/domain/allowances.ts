@@ -232,15 +232,18 @@ const TOUR_GAP = 90;
 function daysAway(r: Allowance, days: Day[], places: Places, c: Counting, left?: ISODate): Array<{ date: ISODate; cents: number }> {
   const tours: Array<{ from: string; to: string }> = [];
   let open = false;
+  /** The end of a way between two places of work, which was booked on another one. */
+  let onTheWay = '';
   const entries = days.flatMap((d) => d.entries).filter((e): e is Timed => (e.type === 'work' || isTravel(e.type)) && !!e.startAt && !!e.endAt);
   for (const e of entries.sort((a, b) => a.startAt.localeCompare(b.startAt))) {
     const [from, to] = [wholeMinute(e.startAt), wholeMinute(e.endAt)];
     const last = tours[tours.length - 1];
     if (r.kind === 'place' && !isAt(r, e.location, places)) {
       // not while the tour still runs in another booking, and the way between two customers belongs to it
-      if (!isTravel(e.type) && !(last && from < last.to)) open = false;
+      if (isTravel(e.type)) onTheWay = open && minutesBetween(last.to > onTheWay ? last.to : onTheWay, from) <= TOUR_GAP ? to : onTheWay;
+      else if (!(last && from < last.to)) open = false;
     }
-    else if (open && minutesBetween(last.to, from) <= TOUR_GAP) last.to = to > last.to ? to : last.to;
+    else if (open && minutesBetween(last.to > onTheWay ? last.to : onTheWay, from) <= TOUR_GAP) last.to = to > last.to ? to : last.to;
     else open = tours.push({ from, to }) > 0;
   }
   const sum = new Map<ISODate, number>();
@@ -319,7 +322,7 @@ export function countAllowance(r: Allowance, month: Day[], places: Places, more:
 }
 
 /** Work of one shift or booking, to say what it costs. */
-export type Piece = Pick<TimeEntry, 'date' | 'location'> & { startAt?: string | null; endAt?: string | null; breakMinutes: number; breaks?: TimeEntry['breaks'] };
+export type Piece = Pick<TimeEntry, 'date' | 'location'> & { startAt?: string | null; endAt?: string | null; breakMinutes: number; breaks?: TimeEntry['breaks']; /** The other bookings of the person around it: together they may be one shift. */ others?: Array<Omit<Piece, 'others'>> };
 export interface PieceContext extends Pick<Counting, 'tz' | 'travelIsWork' | 'holidayFactor'> {
   /** What counts as night in this company. */
   night: { start: string; end: string };
@@ -345,7 +348,9 @@ export function extraMinutes(all: Allowance[], e: Piece, c: PieceContext): numbe
     entries: [{ ...e, type: 'work' } as TimeEntry],
   };
   const counting = { ...c, counts: () => true };
-  return rules.reduce((n, r) => n + (minutesOf(r, r.kind === 'hours' ? { ...day, nightMinutes: windowMinutes(r, r.mostly ? mostlyWithin(r, [day], c.tz)[0] : day, counting) } : day, c.places) * r.percent!) / 100, 0);
+  const around = (e.others ?? []).map((x) => ({ ...x, type: 'work' }) as TimeEntry);
+  const lies = (r: Allowance) => mostlyWithin(r, [{ ...day, entries: [...day.entries, ...around] }], c.tz)[0].entries.includes(day.entries[0]);
+  return rules.reduce((n, r) => n + (minutesOf(r, r.kind === 'hours' ? { ...day, nightMinutes: windowMinutes(r, r.mostly && !lies(r) ? { ...day, entries: [] } : day, counting) } : day, c.places) * r.percent!) / 100, 0);
 }
 
 /** "je Tag im Außendienst ab 3 h, nur Sa, So und Feiertag" */

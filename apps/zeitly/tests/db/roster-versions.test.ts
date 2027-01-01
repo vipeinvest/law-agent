@@ -222,6 +222,11 @@ it('copying a week in turn gives everybody the shifts of the group before', asyn
   await give(u, '2027-02-08', '06:00', '14:00');
   expect(await post(turn)).toMatchObject({ copied: 2, absent: 1 });
 });
+it('in turn, part-time people only get the shifts of their own days', async () => {
+  for (const d of ['2027-02-01', '2027-02-02', '2027-02-03']) await post({ action: 'upsert', shift: { userId: other, date: d, start: '14:00', end: '22:00', breakMinutes: 30 } });
+  expect(await post({ action: 'copy', fromMonday: MON, toMonday: '2027-02-08', as: { [u]: other }, only: { [u]: ['2027-02-01', '2027-02-03'] } })).toMatchObject({ copied: 5 });
+  expect((await b.db.query<{ date: string }>(`select date::text as date from zt_shifts where user_id = $1 and date >= '2027-02-08' order by 1`, [u])).rows.map((x) => x.date)).toEqual(['2027-02-08', '2027-02-10']);
+});
 it('nobody gets the shifts of somebody whom the manager does not plan', async () => {
   const boss = await b.addUser('manager', 'Franz Fremd');
   const far = await b.addUser('employee', 'Frieda Fern', { startDate: '2026-01-01' }, boss);

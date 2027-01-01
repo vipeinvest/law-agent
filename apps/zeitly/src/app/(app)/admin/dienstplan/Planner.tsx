@@ -587,7 +587,7 @@ export function Planner({ monday, days, holidays, today, departments, department
     const { turn, ...rest } = more;
     const d = { copied: 0, open: 0, locked: 0, absent: 0, holiday: 0 };
     for (const [done, week] of to.entries()) {
-      const one = await post({ action: 'copy', fromMonday: from, toMonday: week, oneOfMany: to.length > 1, ...rest, as: turn?.[week] });
+      const one = await post({ action: 'copy', fromMonday: from, toMonday: week, oneOfMany: to.length > 1, ...rest, ...(turn && { as: turn.as[week], only: turn.only }) });
       if (!one) {
         if (done) setMsg((m) => m && { ...m, text: `${m.text} ${done === 1 ? 'Die erste Woche ist' : `Die ersten ${done} Wochen sind`} schon übernommen, ein neuer Versuch ergänzt nur den Rest.` });
         return router.refresh();
@@ -1241,7 +1241,7 @@ export function Planner({ monday, days, holidays, today, departments, department
       )}
 
       {ahead && (
-        <CopyAhead monday={monday} shifts={shifts.filter((x) => users.some((u) => u.id === x.userId))} users={users} busy={busy === 'copy'} error={msg && !msg.ok ? msg.text : null} onClose={() => setAhead(false)} onCopy={(weeks, where, turn) => copy(monday, weeks, where, { turn })} />
+        <CopyAhead absences={absences} monday={monday} shifts={shifts.filter((x) => users.some((u) => u.id === x.userId))} users={users} busy={busy === 'copy'} error={msg && !msg.ok ? msg.text : null} onClose={() => setAhead(false)} onCopy={(weeks, where, turn) => copy(monday, weeks, where, { turn })} />
       )}
 
       {replacing && (

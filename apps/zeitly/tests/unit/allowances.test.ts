@@ -204,6 +204,9 @@ describe('allowances that follow from the records', () => {
     expect(qty(32.3, e('05:00', '14:00'))).toBe(24.23);
     // the way between two customers, entered with another place
     expect(qty(12, e('05:00', '07:00'), e('07:00', '07:30', { type: 'travel', location: 'office' }), e('07:30', '10:00'))).toBe(5);
+    expect(qty(12, e('05:00', '07:00'), e('07:00', '09:00', { type: 'travel', location: 'office' }), e('09:00', '11:00'))).toBe(6);
+    // the way home is not away
+    expect(qty(12, e('05:00', '09:00'), e('09:00', '11:00', { type: 'travel', location: 'office' }))).toBe(4);
   });
   it('the allowance of the second shift: only where at least half of the shift lies in its hours', () => {
     const e = (from: string, to: string, more: object = {}) => ({ type: 'work', location: 'office', startAt: `2026-03-${from}:00.000Z`, endAt: `2026-03-${to}:00.000Z`, breakMinutes: 0, breaks: null, ...more }) as unknown as Day['entries'][number];
@@ -227,6 +230,11 @@ describe('allowances that follow from the records', () => {
     // what it costs follows the same rule
     const costs = (startAt: string, endAt: string) => extraMinutes([{ ...second, percent: 10 }], { date: '2026-03-02', location: 'office', startAt: `2026-03-02T${startAt}:00.000Z`, endAt: `2026-03-02T${endAt}:00.000Z`, breakMinutes: 0 }, { tz: 'Europe/Vienna', travelIsWork: true, holidayFactor: () => 0, night: { start: '22:00', end: '06:00' }, places: DEFAULT_PLACES, department: null });
     expect([costs('13:00', '21:00'), costs('06:00', '15:00')]).toEqual([48, 0]);
+    // a booking is judged with the others of its shift
+    const piece = (from: string, to: string) => ({ date: '2026-03-02', location: 'office' as const, startAt: `2026-03-02T${from}:00.000Z`, endAt: `2026-03-02T${to}:00.000Z`, breakMinutes: 0 });
+    const more = (...pieces: Array<ReturnType<typeof piece>>) => pieces.map((p) => extraMinutes([{ ...second, percent: 10 }], { ...p, others: pieces.filter((x) => x !== p) }, { tz: 'Europe/Vienna', travelIsWork: true, holidayFactor: () => 0, night: { start: '22:00', end: '06:00' }, places: DEFAULT_PLACES, department: null }));
+    expect(more(piece('06:00', '13:00'), piece('13:00', '15:00'))).toEqual([0, 0]);
+    expect(more(piece('11:30', '13:40'), piece('13:40', '20:00'))).toEqual([4, 38]);
   });
   it('a day with a long interruption is a split one, however it was recorded', () => {
     const work = (from: string, to: string, more: object = {}) => ({ type: 'work', location: 'field', startAt: `2026-03-02T${from}:00Z`, endAt: `2026-03-02T${to}:00Z`, breakMinutes: 0, ...more }) as unknown as Day['entries'][number];

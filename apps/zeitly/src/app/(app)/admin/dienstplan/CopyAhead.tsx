@@ -2,17 +2,19 @@
 import { useState } from 'react';
 import { Field, Spinner } from '@/components/ui';
 import { Sheet } from '@/components/Sheet';
-import { groupsInWeek, inTurn, type WeekShift } from '@/domain/shift-turn';
+import { absenceOn, type AbsenceLike } from '@/domain/budget';
+import { groupsInWeek, inTurn, ownDays, type WeekShift } from '@/domain/shift-turn';
 import { addDays, isoWeekKey } from '@/domain/time';
 import { fmtDate } from '@/lib/format';
 
 const EVERY: Record<number, string> = { 1: 'jede Woche', 2: 'jede zweite Woche', 3: 'jede dritte Woche', 4: 'jede vierte Woche' };
-/** By the Monday of a week: whose shifts of this one somebody gets there. */
-export type Turn = Record<string, Record<string, string>>;
+/** By the Monday of a week: whose shifts of this one somebody gets there; part-time people only those of their days. */
+export type Turn = { as: Record<string, Record<string, string>>; only: Record<string, string[]> };
 interface Props {
   monday: string;
   shifts: WeekShift[];
-  users: Array<{ id: string; name: string; youth: boolean }>;
+  users: Array<{ id: string; name: string; youth: boolean; weeklyMinutes: number }>;
+  absences: AbsenceLike[];
   busy: boolean;
   error: string | null;
   onCopy: (weeks: string[], where: string, turn?: Turn) => void;
@@ -20,11 +22,11 @@ interface Props {
 }
 
 /** This week, copied to those after it: as it is, or with early, late and night in turn. */
-export function CopyAhead({ monday, shifts, users, busy, error, onCopy, onClose }: Props) {
+export function CopyAhead({ monday, shifts, users, absences, busy, error, onCopy, onClose }: Props) {
   const [times, setTimes] = useState(1);
   const [every, setEvery] = useState(1);
   const [turning, setTurning] = useState(false);
-  const [all] = useState(() => groupsInWeek(shifts));
+  const [all] = useState(() => groupsInWeek(shifts, { weekly: Object.fromEntries(users.map((u) => [u.id, u.weeklyMinutes])), away: (id, date) => ((a) => a?.status === 'approved' && !a.halfDay)(absenceOn(absences, id, date)) }));
   const keyOf = (g: (typeof all)[number]) => `${g.start} ${g.people[0]}`;
   const [chosen, setChosen] = useState(() => new Set(all.filter((g) => g.follows).map(keyOf)));
   const [back, setBack] = useState(false);
@@ -33,6 +35,7 @@ export function CopyAhead({ monday, shifts, users, busy, error, onCopy, onClose 
   const groups = all.filter((g) => chosen.has(keyOf(g)));
   const nameOf = (id: string) => users.find((u) => u.id === id)?.name ?? '';
   const people = groups.flatMap((g) => g.people);
+  const partTime = Object.keys(ownDays(groups)).map(nameOf);
   const atNight = groups.some((g) => g.night);
   const turnOf = (week: number) => inTurn(groups, week, { back, noNight: atNight ? noNight : undefined });
   const step = turning ? 1 : every;
@@ -51,7 +54,7 @@ export function CopyAhead({ monday, shifts, users, busy, error, onCopy, onClose 
   }
 
   function submit() {
-    if (turning) return onCopy(weeks, times === 1 ? 'mit Schichtwechsel in die nächste Woche' : `mit Schichtwechsel in die nächsten ${times} Wochen`, Object.fromEntries(weeks.map((w, i) => [w, turnOf(i + 1)])));
+    if (turning) return onCopy(weeks, times === 1 ? 'mit Schichtwechsel in die nächste Woche' : `mit Schichtwechsel in die nächsten ${times} Wochen`, { as: Object.fromEntries(weeks.map((w, i) => [w, turnOf(i + 1)])), only: ownDays(groups) });
     onCopy(weeks, every === 1 ? (times === 1 ? 'in die nächste Woche' : `in die nächsten ${times} Wochen`) : times === 1 ? `in die Woche ab ${fmtDate(weeks[0])}` : `in ${times} Wochen (${EVERY[every]})`);
   }
 
@@ -140,6 +143,7 @@ export function CopyAhead({ monday, shifts, users, busy, error, onCopy, onClose 
               </li>
             ))}
             {times > groups.length && <li>Danach geht es so weiter.</li>}
+            {partTime.length > 0 && <li>{partTime.join(', ')}: nur an den Wochentagen dieser Woche, wegen der Teilzeit.</li>}
           </ul>
         )}
         <p className="text-sm text-muted">

@@ -199,6 +199,8 @@ it('a haulier gets 40 hours a week and the day allowance, if the amount is known
   expect(allowancesOf((await b.org()).settings)[0].place).toBe('site:Unterwegs');
   await fresh({ places: { list: ['site:Zentrale', 'site:Halle 2'], standard: 'site:Zentrale', former: [] } });
   expect(await choose({ trade: 'Transport', daily: 27.6 })).toEqual([200, []]);
+  await fresh({ places: { list: ['site:Montagehalle', 'site:Kundencenter Wien', 'site:Außenlager'], standard: 'site:Montagehalle', former: [] } });
+  expect(await choose({ trade: 'Bau' })).toEqual([200, []]);
   await fresh({ places: { list: ['site:Werkstatt', 'site:Baustelle'], standard: 'site:Werkstatt', former: [] } });
   await choose({ trade: 'Bau' });
   expect(allowancesOf((await b.org()).settings).map((r) => r.place).filter((p) => p && p !== 'site:Baustelle')).toEqual([]);

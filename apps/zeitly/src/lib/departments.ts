@@ -199,6 +199,7 @@ export async function laborCosts(db: DbClient, org: OrgRow, from: string, to: st
     const booked = own.filter((e) => countsAsWork(e, rules)).map((e) => ({ ...e, type: 'work' as const }));
     const inPlanner = u.active && u.role !== 'payroll' && recordsTime(u);
     const shifts = (shiftsOf.get(u.id) ?? []).filter((x) => x.date < today || inPlanner);
+    const withOthers = (x: ShiftRow): Piece => ({ ...pieceOf(x, tz), others: shifts.filter((o) => o !== x).map((o) => pieceOf(o, tz)) });
     if (!u.deleted_at) for (const x of shifts) { // anonymised: what was planned says nothing any more
       const key = keyOf(u, department(x, u.department_id));
       const minutes = shiftNetMinutes({ start: x.start_time, end: x.end_time, breakMinutes: x.break_minutes });
@@ -207,7 +208,7 @@ export async function laborCosts(db: DbClient, org: OrgRow, from: string, to: st
         continue;
       }
       add(plan, key, x.date, minutes);
-      add(extra.plan, key, x.date, surcharge(u, pieceOf(x, tz)));
+      add(extra.plan, key, x.date, surcharge(u, withOthers(x)));
       if (x.date >= today) continue;
       if (shiftTimes(x, tz).endAt > now) running.add(dayKey(u.id, x.date));
       else if (!isBooked(x, shifts, booked, tz)) add(unbooked, key, x.date, minutes);
@@ -223,7 +224,7 @@ export async function laborCosts(db: DbClient, org: OrgRow, from: string, to: st
         for (const x of planned) {
           const id = department(x, u.department_id);
           share(id, shiftNetMinutes({ start: x.start_time, end: x.end_time, breakMinutes: x.break_minutes }));
-          more(id, surcharge(u, pieceOf(x, tz)));
+          more(id, surcharge(u, withOthers(x)));
         }
       else
         for (const e of booked.filter((x) => x.date === date)) {
@@ -232,7 +233,7 @@ export async function laborCosts(db: DbClient, org: OrgRow, from: string, to: st
           const shift = around.find((x) => e.startAt && e.endAt && ((t) => t.startAt < e.endAt! && t.endAt > e.startAt!)(shiftTimes(x, tz))) ?? planned[0];
           const id = department({ location: e.location }, shift ? department(shift, u.department_id) : u.department_id);
           share(id, netOf(e));
-          more(id, surcharge(u, e));
+          more(id, surcharge(u, { ...e, others: booked.filter((x) => x !== e) }));
         }
       const all = [...shares.values()].reduce((a, n) => a + n, 0);
       if (!all) add(worked, keyOf(u, department({ location: 'office' }, u.department_id)), date, minutes);

@@ -1091,3 +1091,22 @@ it('truck drivers stay drivers when their job also names cars', async () => {
   const { table, columns } = await read(`Name;Std;Funktion\n${['Berufskraftfahrer (PKW und LKW)', 'Kraftfahrer LKW/PKW', 'Kraftfahrer Klasse B, C, E', 'Kraftfahrer Kat. B/C/E', 'Kraftfahrer C95, Klasse B', 'Kraftfahrer Klasse B', 'PKW-Kraftfahrer'].map((j, i) => `Person ${String.fromCharCode(65 + i)}mann;40;${j}`).join('\n')}`);
   expect((await post({ table, columns })).rows.map((r: StaffRow) => !!r.driver)).toEqual([true, true, true, true, true, false, false]);
 });
+
+describe('a column with the shifts', () => {
+  const rows = async (text: string) => { const { table, columns } = await read(text); return (await post({ table, columns })).rows.map((r: StaffRow) => r.error ?? [r.weeklyMinutes, r.workDays.join(''), r.byRoster]); };
+  it('does not stand in for the one with the days', async () => {
+    expect(await rows('Name;Schicht;Arbeitszeit\nAda Eins;Nachtschicht;Mo-Fr 22-6')).toEqual([[2250, '12345', false]]);
+    expect(await rows('Name;Schicht;Wochenstunden\nAda Eins;Nachtschicht;38,5\nBea Zwei;Frühschicht;38,5\nCleo Drei;Spätschicht;38,5\nDora Vier;Wechselschicht;38,5')).toEqual(Array(4).fill([2310, '12345', false]));
+    expect(await rows('Name;Schicht;Wochenstunden\nAda Eins;3-Schicht;38,5\nBea Zwei;Wechselschicht;38,5\nCleo Drei;Frühschicht;38,5')).toEqual([[2310, '12345', true], [2310, '12345', true], [2310, '12345', false]]);
+    // one after the other where the first says when on a day, and half days are still asked about
+    expect((await rows('Name;Arbeitszeit;Dienstplan\nAda Eins;vormittags;Mo-Fr'))[0]).toMatch(/^Wochenstunden fehlen: „vormittags“/);
+  });
+  it('a number of days a week is no number of hours', async () => {
+    expect(await rows('Name;Soll pro Woche;Arbeitstage\nAda Eins;5 Tage;Mo-Fr')).toEqual([[2400, '12345', false]]);
+  });
+  it('drivers of trucks and of cars, as jobs are advertised', async () => {
+    const jobs = { 'Kraftfahrer Klasse B (m/w/d)': false, 'Kraftfahrer PKW (m/w/d)': false, 'Lkwfahrer (auch PKW)': true, 'LKWfahrer/PKW': true, 'Buslenker / PKW': true, 'Reisebuslenker, auch PKW': true, 'Fernfahrer + PKW': true, 'Kraftfahrer Klasse B, C (m/w/d)': true };
+    const { table, columns } = await read(`Name;Std;Funktion\n${Object.keys(jobs).map((j, i) => `Person ${String.fromCharCode(65 + i)}mann;40;${j}`).join('\n')}`);
+    expect((await post({ table, columns })).rows.map((r: StaffRow) => !!r.driver)).toEqual(Object.values(jobs));
+  });
+});

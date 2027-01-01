@@ -18,7 +18,8 @@ import { departmentOn, listDepartments } from './departments';
 import { payrollMonth, type OrgMonth } from './export/common';
 import { journeysDuring } from './journeys';
 import { inTx } from './locks';
-import { orgRules, type OrgRow, type UserRow } from './org';
+import { orgRules, userEmployment, type OrgRow, type UserRow } from './org';
+import { employedWithin } from '@/domain/stays';
 import { insertPayItem, lockPayItems, payItems, type PayItem } from './pay-items';
 import { isLockedStatus, listEntriesOf, toEntry } from './repo';
 
@@ -83,7 +84,7 @@ async function journeysOf(db: DbClient, org: OrgRow, { year, month }: OrgMonth):
   for (const j of await journeysDuring(db, org.id, from, addDays(to, 1))) {
     if (j.refused) continue;
     // meals that were paid for are still paid
-    const days = j.country ? null : journeyDays({ ...j, meals: {} }, rules, tz);
+    const days = j.nothingDue && !j.paid ? [] : j.country ? null : journeyDays({ ...j, meals: {} }, rules, tz);
     const paid = days && Object.fromEntries(days.map((d) => [d.date, d.amount]));
     byUser.set(j.userId, [...(byUser.get(j.userId) ?? []), { from: localDateTimeToInstant(j.fromDate, j.fromTime, tz), to: localDateTimeToInstant(j.toDate, j.toTime, tz), paid }]);
   }
@@ -108,6 +109,8 @@ function suggestions(org: OrgRow, month: OrgMonth, items: PayItem[], edges: Edge
   const places = placesOf(org.settings);
   const first = `${month.year}-${String(month.month).padStart(2, '0')}`;
   const rules = orgRules(org);
+  const last = monthRange(month.year, month.month).to;
+  const next = new Date(Date.UTC(month.year, month.month, 1));
   const holidays = holidayMap([month.year - 1, month.year, month.year + 1], rules.extraHolidays);
   return allowancesIn(allowancesOf(org.settings), first).flatMap((r) =>
     month.employees.flatMap((e) => {
@@ -117,7 +120,8 @@ function suggestions(org: OrgRow, month: OrgMonth, items: PayItem[], edges: Edge
         counts: (d) => !r.departmentId || departmentOn(e.user, d) === r.departmentId,
         holidayFactor: (d) => holidays.get(d)?.factor ?? 0,
         journeys: journeys.get(e.user.id),
-        leaves: e.employment.endDate === monthRange(month.year, month.month).to,
+        // whoever comes back in the next month gets it there
+        leaves: e.employment.endDate === last && !employedWithin(userEmployment(e.user), addDays(last, 1), monthRange(next.getUTCFullYear(), next.getUTCMonth() + 1).to),
         ...edges.get(e.user.id),
       });
       const own = items.filter((i) => i.userId === e.user.id && (i.allowance ? i.allowance === r.id : sameItem(i, r)));

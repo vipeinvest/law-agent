@@ -255,6 +255,12 @@ it('the day allowance of a driver: also for the night before the first, and not 
   await b.db.query(`update zt_journeys set from_time = '05:00', to_date = '2026-03-03', to_time = '07:30'`);
   expect((await brief())[0]).toBe('Anna Arm Taggeld 15 eur, 3 da null');
   await b.db.query(`update zt_journeys set from_time = '07:00', to_date = '2026-03-04', to_time = '15:00', refused = 'kein Anspruch'`);
+  // the office has decided that nothing is due for one abroad
+  await b.db.query(`update zt_journeys set refused = null, country = 'DE', from_date = '2026-03-03', from_time = '19:00', to_date = '2026-03-03', to_time = '20:00'`);
+  const open = (await brief())[0];
+  await b.db.query(`update zt_journeys set nothing_due = true`);
+  expect([open, (await brief())[0]]).toEqual(['Anna Arm Taggeld 10 eur, 2 da null', 'Anna Arm Taggeld 15 eur, 3 da null']);
+  await b.db.query(`update zt_journeys set nothing_due = false, country = null, from_time = '07:00', to_date = '2026-03-04', to_time = '15:00', refused = 'kein Anspruch'`);
   expect((await brief())[0]).toBe('Anna Arm Taggeld 15 eur, 3 da null');
   await b.db.query(`delete from zt_journeys`);
   // a day of which only the length is known cannot be counted, and that is said
@@ -269,5 +275,8 @@ it('the day allowance of a driver: also for the night before the first, and not 
   expect(await march()).toBe('Bert Bein Taggeld 5 eur, 2 da null');
   await b.db.query(`update zt_users set employment = employment || '{"endDate":"2026-03-31"}' where id = $1`, [bert]);
   expect(await march()).toBe('Bert Bein Taggeld 8 eur, 3 da null');
-  await b.db.query(`update zt_users set employment = employment - 'endDate' where id = $1`, [bert]);
+  // unless they come back in the next month, which pays its own hours
+  await b.db.query(`update zt_users set employment = (employment - 'endDate') || jsonb_build_object('startDate', '2026-04-02', 'stays', jsonb_build_array(employment || '{"startDate":"2026-01-01","workDays":[1,2,3,4,5]}')) where id = $1`, [bert]);
+  expect(await march()).toBe('Bert Bein Taggeld 5 eur, 2 da null');
+  await b.db.query(`update zt_users set employment = employment - 'endDate' - 'stays' - 'startDate' where id = $1`, [bert]);
 });

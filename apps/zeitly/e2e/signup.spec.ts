@@ -1255,10 +1255,11 @@ test('a factory: one week is planned, and the groups move on by a shift every we
   let monday = addDays(today, 15 - isoWeekday(today));
   while (![0, 1, 7, 8, 14, 15, 21, 22].every((n) => free(addDays(monday, n)))) monday = addDays(monday, 7);
   const on = (n: number) => addDays(monday, n);
-  const people: Array<[string, string, string]> = [['Josef Brandl', '06:00', '14:00'], ['Leo Huber', '06:00', '14:00'], ['Emre Celik', '14:00', '22:00'], ['Karin Wolf', '22:00', '06:00'], ['Peter Fuchs', '07:00', '16:00']];
+  const people: Array<[string, string, string]> = [['Josef Brandl', '06:00', '14:00'], ['Leo Huber', '06:00', '14:00'], ['Emre Celik', '14:00', '22:00'], ['Karin Wolf', '22:00', '06:00'], ['Peter Fuchs', '07:00', '16:00'], ['Paula Teil', '06:00', '14:00']];
   for (const [name, start, end] of people) {
-    const userId = await add(name);
-    for (const n of [0, 1]) expect((await ctx.request.post('/api/admin/shifts', { data: { action: 'upsert', shift: { userId, date: on(n), start, end, breakMinutes: 30, location: 'office' } } })).ok()).toBe(true);
+    const part = name === 'Paula Teil';
+    const userId = await add(name, part ? { weeklyMinutes: 480 } : {});
+    for (const n of part ? [0] : [0, 1]) expect((await ctx.request.post('/api/admin/shifts', { data: { action: 'upsert', shift: { userId, date: on(n), start, end, breakMinutes: 30, location: 'office' } } })).ok()).toBe(true);
   }
   await page.goto(`/admin/dienstplan?w=${monday}`);
   await page.waitForLoadState('networkidle');
@@ -1273,12 +1274,14 @@ test('a factory: one week is planned, and the groups move on by a shift every we
   const ways = sheet.getByTestId('ways').getByRole('listitem');
   await expect(ways.filter({ hasText: 'Josef Brandl' })).toHaveText(/Josef Brandl: KW \d+ ab 14:00, KW \d+ ab 22:00, KW \d+ ab 06:00$/);
   await expect(ways.filter({ hasText: 'Leo Huber' })).toHaveText(/Leo Huber: KW \d+ ab 14:00, KW \d+ ab 06:00, KW \d+ ab 14:00$/);
+  await expect(ways.filter({ hasText: 'Teilzeit' })).toHaveText('Paula Teil: nur an den Wochentagen dieser Woche, wegen der Teilzeit.');
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/wechsel.png` });
   await sheet.getByRole('button', { name: 'Kopieren' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'mit Schichtwechsel in die nächsten 3 Wochen übernommen' })).toBeVisible();
   const starts: Record<string, string[]> = { 'Josef Brandl': ['14:00–22:00', '22:00–06:00', '06:00–14:00'], 'Leo Huber': ['14:00–22:00', '06:00–14:00', '14:00–22:00'], 'Peter Fuchs': ['07:00–16:00', '07:00–16:00', '07:00–16:00'] };
   for (const week of [0, 1, 2]) {
     await page.goto(`/admin/dienstplan?w=${on(7 * (week + 1))}`);
+    await expect(page.getByRole('row', { name: /Paula Teil/ }).getByRole('button', { name: /\d\d:\d\d–\d\d:\d\d/ })).toHaveCount(1);
     for (const [name, times] of Object.entries(starts)) await expect(page.getByRole('row', { name: new RegExp(name) }).getByRole('button', { name: new RegExp(times[week]) })).not.toHaveCount(0);
   }
   await ctx.close();
