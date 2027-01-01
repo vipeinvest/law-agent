@@ -914,7 +914,7 @@ test('a security company: the list brings duties, readiness and the papers of th
   await registerCompany(page, `Wache ${tag} GmbH`, 'Robert Adler', `robert@${tag}.at`);
   await page.goto('/admin/mitarbeiter/import');
   await page.waitForLoadState('networkidle');
-  await page.getByLabel('Mitarbeiterliste').fill('Name\tWochenstunden\tDienste\tAusweis gültig bis\tHundeführerschein\nDragan Kovac\t48\t12-Std-Dienste\t31.12.2031\tja\nEva Ordner\tfallweise\tnach Bedarf\t30.06.2031\tnein');
+  await page.getByLabel('Mitarbeiterliste').fill('Name\tWochenstunden\tDienste\tAusweis gültig bis\tHundeführerschein\tFunktion\nDragan Kovac\t48\t12-Std-Dienste\t31.12.2031\tja\tWachorgan\nEva Ordner\tfallweise\tnach Bedarf\t30.06.2031\tnein\tKassa');
   await page.getByRole('button', { name: 'Vorschau' }).click();
   await expect(page.getByTestId('staff-papers')).toContainText('Ausweis');
   await expect(page.getByTestId('staff-unused')).toHaveCount(0);
@@ -922,6 +922,9 @@ test('a security company: the list brings duties, readiness and the papers of th
   // one of them is not wanted
   await page.getByTestId('staff-papers').getByLabel('Hundeführerschein').uncheck();
   await expect(page.getByRole('cell', { name: 'Ausweis bis 31.12.2031 · Hundeführerschein' })).toHaveCount(0);
+  // what people work as is offered, for a roster that asks for somebody of them
+  await page.getByTestId('staff-papers').getByLabel('Funktion: Wachorgan, Kassa').check();
+  await expect(page.getByRole('cell', { name: 'Ausweis bis 31.12.2031 · Wachorgan' })).toBeVisible();
   await expect(page.getByTestId('staff-longer')).toContainText('Dragan Kovac hat mehr als');
   await page.getByTestId('staff-readiness').getByRole('checkbox').check();
   await expect(page.getByTestId('staff-longer')).toHaveCount(0);

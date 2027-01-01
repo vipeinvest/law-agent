@@ -7,7 +7,7 @@ import { parseEuro } from '@/domain/costs';
 import { parseDays, parseHours } from '@/domain/hours';
 import { daysByNumber, onlyWhenCalled, parseDayLengths, parseDayTimes, parseWorkDays, twoLengths, weekInDays, weeksInTurn } from '@/domain/work-days';
 import { addDays, addYears, formatMinutes, toISODate } from '@/domain/time';
-import { paperColumns, paperIn, paperName } from '@/domain/staff-papers';
+import { isJob, jobColumns, paperColumns, paperIn, paperName } from '@/domain/staff-papers';
 import { READINESS_WEEK, describeDays } from '@/domain/contract';
 import { fitsWeek, usualDayHours, type DayHours } from '@/domain/day-hours';
 import { readPhone } from '@/domain/phone';
@@ -61,7 +61,7 @@ export const staffSchema = z.object({
   readiness: z.boolean().default(false),
   /** With a short and a long week in turn: whether this week is a long one. */
   longWeek: z.boolean().optional(),
-  /** Columns with papers that become qualifications. */
+  /** Columns with papers, or with the job, that become qualifications. */
   qualifications: z.array(z.number().int().min(0)).max(20).default([]),
   /** Indexes of lines that are not wanted. */
   skip: z.array(z.number().int().min(0)).max(MAX_STAFF * 2).default([]),
@@ -332,6 +332,9 @@ const paperEnd = (s: string): string | null => {
 };
 export const papersIn = (t: { headers: string[]; rows: string[][] }, columns: StaffColumns, skip: number[] = []): number[] =>
   paperColumns(t.headers, t.rows.filter((_, i) => !skip.includes(i)), new Set(Object.values(columns).filter((i): i is number => i != null)), paperEnd);
+/** The columns with the job of each person. */
+export const jobsIn = (t: { headers: string[]; rows: string[][] }, columns: StaffColumns, skip: number[] = []): number[] =>
+  jobColumns(t.headers, t.rows.filter((_, i) => !skip.includes(i)), new Set(Object.values(columns).filter((i): i is number => i != null)));
 
 export function guessColumns(t: { headers: string[]; rows: string[][]; skip?: number[] }): StaffColumns {
   const out: StaffColumns = {};
@@ -663,8 +666,10 @@ function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: strin
     if (born && born < today && isYouth({ birthDate: born }, today)) row.birthDate = born;
     if (born ? born >= today : bornText || r.some((c) => APPRENTICE.test(c))) row.ageUnknown = true;
     for (const col of papers) {
-      const until = paperIn(r[col] ?? '', paperEnd);
-      const name = paperName(table.headers[col]);
+      const job = isJob(table.headers[col]) ? filled(r[col]).slice(0, 60) : null;
+      if (job === '') continue;
+      const until = job ? null : paperIn(r[col] ?? '', paperEnd);
+      const name = job ?? paperName(table.headers[col]);
       if (until === undefined) (row.datesLeftOut ??= []).push(`${name} „${r[col].trim()}“ ist kein Datum, wird nicht übernommen`);
       else if (until !== false && !row.qualifications?.some((q) => q.name.toLowerCase() === name.toLowerCase())) (row.qualifications ??= []).push({ name, until });
     }

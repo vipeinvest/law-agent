@@ -3,7 +3,7 @@ import { getDb } from '@/db/client';
 import { apiSession, clientIp } from '@/lib/auth';
 import { ApiError, fail, handler, json, parseBody, unauthorized } from '@/lib/api';
 import { parseCsv, parseWorkbook } from '@/lib/import-file';
-import { guessColumns, handTyped, importStaff, MAX_STAFF, papersIn, staffSchema, staffSheet, staffTable } from '@/lib/staff-import';
+import { guessColumns, handTyped, importStaff, jobsIn, MAX_STAFF, papersIn, staffSchema, staffSheet, staffTable } from '@/lib/staff-import';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -20,7 +20,7 @@ function table(raw: string[][], more: { sheets?: string[]; sheet?: number } = {}
   if (!t.rows.length) return fail(400, 'Keine Personen gefunden. Bitte die Überschriften und die Zeilen darunter kopieren.');
   if (t.rows.length - skip.length > MAX_STAFF) return fail(400, `Höchstens ${MAX_STAFF} Personen auf einmal. Bitte die Liste aufteilen.`);
   const columns = guessColumns({ ...t, skip });
-  return json({ table: t, columns, qualifications: papersIn(t, columns, skip), skip, above, ...more });
+  return json({ table: t, columns, qualifications: papersIn(t, columns, skip), jobs: jobsIn(t, columns, skip), skip, above, ...more });
 }
 
 /** A file or pasted text gives the table back; the table with its columns checks (dryRun) or creates the people. */

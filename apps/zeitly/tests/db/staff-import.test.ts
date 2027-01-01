@@ -970,3 +970,17 @@ describe('vacation counted on other days than those of the person', () => {
     expect(await asks('Name\tArbeitstage\nGerda Vier\tMo-Do')).toBe(false);
   });
 });
+
+it('the job of each person can become a qualification, so that the roster can ask for one', async () => {
+  const { table, columns, qualifications, jobs } = await read('Name;Funktion;Staplerschein\nAnna Berger;aHPh;ja\nBernd Cerny;ahph;nein\nClara Dorn;PKA;\nDora Leer;;');
+  expect([jobs, qualifications]).toEqual([[1], [2]]);
+  // offered, but only taken over when somebody wants it
+  const held = (r: { rows: Array<{ qualifications?: Array<{ name: string }> }> }) => r.rows.map((x) => x.qualifications?.map((q) => q.name) ?? []);
+  expect(held(await post({ table, columns, qualifications }))).toEqual([['Staplerschein'], [], [], []]);
+  expect(held(await post({ table, columns, qualifications: [1, 2] }))).toEqual([['aHPh', 'Staplerschein'], ['ahph'], ['PKA'], []]);
+  await post({ table, columns, qualifications: [1], dryRun: false });
+  expect((await b.db.query<{ name: string; n: number }>(`select q.name, count(*)::int as n from zt_user_qualifications h join zt_qualifications q on q.id = h.qualification_id join zt_users u on u.id = h.user_id where h.org_id = $1 and u.name in ('Anna Berger', 'Bernd Cerny', 'Clara Dorn') group by 1 order by lower(q.name)`, [b.orgId])).rows).toEqual([{ name: 'aHPh', n: 2 }, { name: 'PKA', n: 1 }]);
+  // numbers, or a different text for everybody, are no jobs to plan by
+  expect((await read('Name;Position\nAnna Berger;1\nBernd Cerny;2')).jobs).toEqual([]);
+  expect((await read(`Name;Tätigkeit\n${Array.from({ length: 14 }, (_, i) => `Person ${'abcdefghijklmn'[i]}x;macht ${'abcdefghijklmn'[i]}`).join('\n')}`)).jobs).toEqual([]);
+});

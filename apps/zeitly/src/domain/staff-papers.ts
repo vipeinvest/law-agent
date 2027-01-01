@@ -29,3 +29,16 @@ export function paperColumns(headers: string[], rows: string[][], taken: Set<num
     return held && clear * 2 >= cells.length ? [i] : [];
   });
 }
+
+const JOB = /^(funktion|position|tätigkeit|beruf|berufsgruppe|berufsbezeichnung|verwendung|rolle)$/i;
+/** More kinds than that are descriptions and nothing a roster could ask for. */
+const KINDS = 12;
+export const isJob = (heading: string): boolean => JOB.test(heading.trim());
+
+/** Columns that say what somebody works as, in a few words that come again: "Koch", "aHPh". */
+export function jobColumns(headers: string[], rows: string[][], taken: Set<number>): number[] {
+  return headers.flatMap((h, i) => {
+    const kinds = new Set(rows.map((r) => r[i]?.trim().toLowerCase() ?? '').filter(Boolean));
+    return !taken.has(i) && isJob(h) && kinds.size > 0 && kinds.size <= KINDS && [...kinds].every((k) => /\p{L}/u.test(k) && k.length <= 60) ? [i] : [];
+  });
+}

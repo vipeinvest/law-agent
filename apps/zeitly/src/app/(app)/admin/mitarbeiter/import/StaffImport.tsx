@@ -9,7 +9,7 @@ import { fmtAmount } from '@/domain/pay-items';
 import { leftOfLastYear } from '@/domain/read-text';
 import { onOwnDays, type VacationBasis } from '@/domain/vacation-basis';
 import { toISODate } from '@/domain/time';
-import { paperName } from '@/domain/staff-papers';
+import { isJob, paperName } from '@/domain/staff-papers';
 import { beyondWeek, READINESS_WEEK, describeDays, describeWeeks } from '@/domain/contract';
 import { DEFAULT_EMPLOYMENT, type OrgRules } from '@/domain/types';
 import { LANG_NAMES } from '@/i18n/core';
@@ -55,6 +55,8 @@ interface Reading {
   columns: StaffColumns;
   /** Columns with papers such as "Ausweis gültig bis". */
   qualifications: number[];
+  /** Columns with the job of each person. */
+  jobs: number[];
   /** Lines that are not wanted. */
   skip: number[];
   above: string[];
@@ -127,7 +129,7 @@ function StaffImportOpen({ building, weekly, usual, year, midMonth, rules }: { /
     const d = await send<Reading>(body);
     if (!d) return;
     setSource({ above: d.above, sheets: d.sheets ?? [], sheet: d.sheet ?? 0 });
-    setPapers({ found: d.qualifications, wanted: d.qualifications });
+    setPapers({ found: [...d.jobs, ...d.qualifications], wanted: d.qualifications });
     const left = d.columns.vacationLeft;
     await check(d.table, d.columns, days, d.skip, left == null ? leftFromLastYear : leftOfLastYear(d.table.headers[left], toISODate(new Date(), 'Europe/Vienna')), d.qualifications, null);
   }
@@ -248,6 +250,11 @@ function StaffImportOpen({ building, weekly, usual, year, midMonth, rules }: { /
   const away = (done && result.rows.filter((r) => r.state === 'new').flatMap((r, i) => (r.away ? [{ id: result.ids[i], name: r.name, away: r.away }] : []))) || [];
   const apprentices = result?.rows.filter((r) => r.state === 'new' && r.ageUnknown).map((r) => r.name) ?? [];
   const offered = papers.found.filter((i) => !Object.values(columns).includes(i));
+  /** The first few jobs, as they stand in the list. */
+  const kindsOf = (i: number) => {
+    const all = [...new Map((table?.rows ?? []).flatMap((r) => (r[i]?.trim() ? [[r[i].trim().toLowerCase(), r[i].trim()] as const] : []))).values()];
+    return `${all.slice(0, 3).join(', ')}${all.length > 3 ? ' …' : ''}`;
+  };
   const unused = table?.headers.filter((h, i) => !Object.values(columns).includes(i) && !offered.includes(i) && table.rows.some((r, k) => !skip.includes(k) && r[i]?.trim())) ?? [];
   const found = FIELDS.filter(([f]) => columns[f] != null);
   // all the fields only where something is left to decide
@@ -333,10 +340,10 @@ function StaffImportOpen({ building, weekly, usual, year, midMonth, rules }: { /
               <legend className="label">Als Qualifikation übernehmen</legend>
               {offered.map((i) => (
                 <label key={i} className="flex items-center gap-2 min-h-[2.75rem]">
-                  <input type="checkbox" checked={papers.wanted.includes(i)} onChange={(e) => check(table, columns, days, skip, leftFromLastYear, e.target.checked ? [...papers.wanted, i] : papers.wanted.filter((x) => x !== i))} /> {paperName(table.headers[i])}
+                  <input type="checkbox" checked={papers.wanted.includes(i)} onChange={(e) => check(table, columns, days, skip, leftFromLastYear, e.target.checked ? [...papers.wanted, i] : papers.wanted.filter((x) => x !== i))} /> {isJob(table.headers[i]) ? `${table.headers[i]}: ${kindsOf(i)}` : paperName(table.headers[i])}
                 </label>
               ))}
-              <p className="text-xs text-muted">Der Dienstplan weiß dann, wer was darf. Vor dem Ablauf erinnert Fairhours rechtzeitig.</p>
+              <p className="text-xs text-muted">Der Dienstplan weiß dann, wer was darf, und eine Mindestbesetzung kann es verlangen. Vor dem Ablauf erinnert Fairhours rechtzeitig.</p>
             </fieldset>
           )}
           {unused.length > 0 && (
