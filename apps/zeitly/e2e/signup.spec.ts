@@ -959,6 +959,17 @@ test('the roster says where fewer people are planned than a place needs, and a t
   await expect(gaps).toHaveCount(7);
   await expect(gaps.first()).toContainText('Werk Süd · 2 Personen');
   await shot('besetzung-plan');
+  // it does not have to be found in the plan
+  const plan = page.url();
+  await page.getByRole('link', { name: 'Nach Projekt' }).click();
+  await expect(page.getByTestId('project-gaps')).toContainText('An 7 Stellen ist die Mindestbesetzung noch nicht geplant.');
+  await expect(page.getByTestId('project-short').first()).toContainText('2 Personen fehlen');
+  await shot('besetzung-projekt');
+  await page.goto('/admin');
+  await expect(page.getByTestId('understaffed')).toContainText('Werk Süd');
+  await shot('besetzung-start');
+  await page.goto(plan);
+  await page.waitForLoadState('networkidle');
   // one tap writes it out as an open shift with everything filled in
   await gaps.first().click();
   await expect(page.getByLabel('Ende', { exact: true })).toHaveValue('06:00');

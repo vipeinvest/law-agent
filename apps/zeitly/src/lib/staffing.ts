@@ -5,7 +5,7 @@ import type { Db, DbClient } from '@/db/client';
 import { clockTime } from '@/domain/fields';
 import { holidayMap, yearsInRange } from '@/domain/holidays';
 import { staffingGaps, type StaffingGap, type StaffingRule } from '@/domain/staffing';
-import { addDays } from '@/domain/time';
+import { addDays, toISODate, weekStart } from '@/domain/time';
 import type { ISODate } from '@/domain/types';
 import { ApiError } from './api';
 import { audit, type AuditActor } from './audit';
@@ -67,6 +67,24 @@ export async function staffingWeek(db: DbClient, s: Session, monday: ISODate): P
   const holidays = new Set([...free].filter(([, h]) => h.factor >= 1).map(([d]) => d));
   const gaps = rules.flatMap((r) => staffingGaps(r, monday, shifts.filter((x) => (r.projectId ? x.project_id === r.projectId : !r.departmentId || counts(x, x.home) === r.departmentId)).map((x) => ({ date: x.date, start: x.start_time, end: x.end_time })), holidays));
   return { rules: rules.map(({ createdBy: _, ...r }) => r), gaps };
+}
+
+/** The days to come on which somebody is missing, by place, those with the next one first. */
+export async function staffingAhead(db: DbClient, s: Session, days = 14): Promise<Array<{ place: string; dates: ISODate[] }>> {
+  if (!storedIn(s.org.settings).length) return [];
+  const from = toISODate(new Date(), s.org.time_zone);
+  const to = addDays(from, days - 1);
+  const out = new Map<string, Set<ISODate>>();
+  const names = new Map((await db.query<{ id: string; name: string }>(`select id, name from zt_projects where org_id = $1 union all select id, name from zt_departments where org_id = $1`, [s.org.id])).rows.map((x) => [x.id, x.name]));
+  for (let monday = weekStart(from); monday <= to; monday = addDays(monday, 7)) {
+    const { rules, gaps } = await staffingWeek(db, s, monday);
+    for (const g of gaps.filter((x) => x.date >= from && x.date <= to)) {
+      const rule = rules.find((r) => r.id === g.ruleId)!;
+      const place = names.get(rule.projectId ?? rule.departmentId ?? '') ?? 'Ganze Firma';
+      out.set(place, (out.get(place) ?? new Set()).add(g.date));
+    }
+  }
+  return [...out].map(([place, dates]) => ({ place, dates: [...dates].sort() })).sort((a, b) => a.dates[0].localeCompare(b.dates[0]) || a.place.localeCompare(b.place, 'de'));
 }
 
 /** Changes the list under a lock, so that two at the same time lose nothing. */

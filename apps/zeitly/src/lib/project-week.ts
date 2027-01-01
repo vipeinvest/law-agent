@@ -1,7 +1,8 @@
 import 'server-only';
 import type { DbClient } from '@/db/client';
 import { employedWithin } from '@/domain/stays';
-import { addDays } from '@/domain/time';
+import type { StaffingGap } from '@/domain/staffing';
+import { addDays, toISODate } from '@/domain/time';
 import type { ISODate } from '@/domain/types';
 import { hasRole, type Session } from './auth';
 import { listOpenShifts } from './open-shifts';
@@ -12,6 +13,7 @@ import { isEmployed, isOver } from './replacement';
 import { listOrgAbsences, visibleUsers } from './repo';
 import { listShifts, type ShiftRow } from './repo-v2';
 import { shiftNetMinutes } from './roster';
+import { staffingWeek } from './staffing';
 import { offOn } from './work-ahead';
 
 export interface ProjectShift {
@@ -38,6 +40,8 @@ export interface ProjectWeekRow {
   perWeek: number | null;
   /** Shifts to come that nobody comes to. */
   gaps: number;
+  /** From today on: where fewer are planned than it needs (see staffing.ts). */
+  short: Record<ISODate, StaffingGap[]>;
   /** Hours were planned for it, and there is no shift at all. */
   empty: boolean;
 }
@@ -46,17 +50,19 @@ export interface ProjectWeekRow {
 const weekOf = (month: number) => Math.round((month * 12) / (365.25 / 7) / 15) * 15;
 
 /** The roster of a week by project: who is where, and where nobody is. */
-export async function projectWeek(db: DbClient, s: Session, monday: ISODate): Promise<{ days: ISODate[]; rows: ProjectWeekRow[]; gaps: number; /** All shifts without a person, also those that are over or that another team plans. */ unfilled: number }> {
+export async function projectWeek(db: DbClient, s: Session, monday: ISODate): Promise<{ days: ISODate[]; rows: ProjectWeekRow[]; gaps: number; /** Hours in which somebody is missing that nobody has written out yet. */ short: number; /** All shifts without a person, also those that are over or that another team plans. */ unfilled: number }> {
   const sunday = addDays(monday, 6);
   const days = Array.from({ length: 7 }, (_, i) => addDays(monday, i));
   const all = hasRole(s.user, 'admin');
-  const [{ projects }, people, shifts, open, absences, guests] = await Promise.all([
+  const today = toISODate(new Date(), s.org.time_zone);
+  const [{ projects }, people, shifts, open, absences, guests, staffing] = await Promise.all([
     projectsFor(db, s),
     visibleUsers(db, s.user, { includeInactive: true }),
     listShifts(db, s.org.id, monday, sunday),
     listOpenShifts(db, s, monday, sunday),
     listOrgAbsences(db, s.org.id, monday, sunday, 'approved'),
     guestsOf(db, s, monday, sunday),
+    staffingWeek(db, s, monday),
   ]);
   const byId = new Map(people.map((u) => [u.id, u]));
   const shown = (x: ShiftRow): ProjectShift[] => {
@@ -78,7 +84,9 @@ export async function projectWeek(db: DbClient, s: Session, monday: ISODate): Pr
     ];
     const here = [...own.map((x) => x.at), ...open.filter((x) => x.project_id === p.id).map((x): ProjectShift => ({ id: x.id, date: x.date, start: x.start_time, end: x.end_time, name: null, state: 'open', replace: !isOver(x, s.org) }))];
     const calculated = all && p.active ? p.plannedMinutes : null;
-    if (!here.length && !calculated) return [];
+    const rules = staffing.rules.filter((r) => r.projectId === p.id).map((r) => r.id);
+    const missing = staffing.gaps.filter((g) => rules.includes(g.ruleId) && g.date >= today);
+    if (!here.length && !calculated && !missing.length) return [];
     here.sort((a, b) => a.start.localeCompare(b.start) || (a.name ?? '').localeCompare(b.name ?? '', 'de'));
     return [
       {
@@ -90,10 +98,11 @@ export async function projectWeek(db: DbClient, s: Session, monday: ISODate): Pr
         minutes: own.reduce((n, x) => n + (x.at.state === 'away' ? 0 : x.minutes), 0),
         perWeek: calculated ? weekOf(calculated) : null,
         gaps: here.filter((x) => x.replace).length,
-        empty: !here.length,
+        short: Object.fromEntries(days.map((d) => [d, missing.filter((g) => g.date === d)])),
+        empty: !here.length && !missing.length,
       },
     ];
   });
   const unfilled = rows.flatMap((r) => Object.values(r.days).flat()).filter((x) => x.state === 'away' || x.state === 'open').length;
-  return { days, rows, gaps: rows.reduce((n, r) => n + r.gaps, 0), unfilled };
+  return { days, rows, gaps: rows.reduce((n, r) => n + r.gaps, 0), short: rows.reduce((n, r) => n + Object.values(r.short).flat().length, 0), unfilled };
 }

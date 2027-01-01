@@ -1,8 +1,10 @@
+import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { createBench, nextHeadersMock, type Bench } from '../helpers/app';
 vi.mock('next/headers', () => nextHeadersMock());
 import * as projects from '@/app/api/admin/projects/route';
 import { projectWeek } from '@/lib/project-week';
+import { staffingAhead } from '@/lib/staffing';
 
 /** The week by object: is somebody there on each day it is sold for? */
 let b: Bench;
@@ -110,4 +112,21 @@ it('somebody of another team at the own customer is there as well, without being
   expect(await ofSchool()).toMatchObject([{ name: 'Ionela Spaet', state: 'set' }]);
   vi.setSystemTime('2027-01-08T09:00:00Z');
   await b.db.query(`update zt_users set active = true where id = $1`, [ionela]);
+});
+
+it('says where fewer are planned than the object needs, also where nobody is planned yet', async () => {
+  const rule = (code: string, days: number[], start: string, end: string, people = 1) => ({ id: randomUUID(), departmentId: null, projectId: ids[code], days, holidays: false, start, end, people });
+  await b.db.query(`update zt_orgs set settings = coalesce(settings, '{}'::jsonb) || jsonb_build_object('staffing', $2::jsonb) where id = $1`, [b.orgId, JSON.stringify([rule('RUHIG', [3], '08:00', '12:00'), rule('SCHULE', [1, 4], '17:00', '22:00', 2)])]);
+  const { rows, short } = await week();
+  const of = (code: string) => Object.values(rows.find((r) => r.code === code)!.short).flat().map((g) => `${g.date.slice(8)} ${g.start}-${g.end} ${g.missing}`);
+  expect(of('RUHIG')).toEqual(['13 08:00-12:00 1']);
+  expect(rows.find((r) => r.code === 'RUHIG')!.empty).toBe(false);
+  expect(of('SCHULE')).toEqual(['11 17:00-22:00 1', '14 17:00-22:00 1']);
+  expect(short).toBe(3);
+  // what is over needs nobody any more
+  vi.setSystemTime(new Date('2027-01-14T09:00:00Z'));
+  expect((await week()).short).toBe(1);
+  const ahead = await staffingAhead(b.db, await b.session(owner), 7);
+  expect(ahead.map((x) => [x.place, x.dates])).toEqual([['Objekt SCHULE', ['2027-01-14', '2027-01-18']], ['Objekt RUHIG', ['2027-01-20']]]);
+  vi.setSystemTime(new Date('2027-01-08T09:00:00Z'));
 });

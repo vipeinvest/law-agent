@@ -15,7 +15,7 @@ export default async function ProjectWeekPage({ searchParams }: { searchParams: 
   const s = await requireSession('manager');
   const today = toISODate(new Date(), s.org.time_zone);
   const monday = weekStart(/^\d{4}-\d{2}-\d{2}$/.test(searchParams.w ?? '') ? searchParams.w! : today);
-  const { days, rows, gaps, unfilled } = await projectWeek(await getDb(), s, monday);
+  const { days, rows, gaps, short, unfilled } = await projectWeek(await getDb(), s, monday);
   const empty = rows.filter((r) => r.empty).length;
   const week = (w: string) => `/admin/dienstplan/projekte?w=${w}`;
   const shift = (x: ProjectShift) => {
@@ -56,9 +56,10 @@ export default async function ProjectWeekPage({ searchParams }: { searchParams: 
           Nach Personen
         </Link>
         {rows.length > 0 && (
-          <p className={gaps ? 'font-medium text-red-700' : empty || unfilled ? 'font-medium text-amber-800' : 'text-muted'} data-testid="project-gaps">
+          <p className={gaps ? 'font-medium text-red-700' : empty || unfilled || short ? 'font-medium text-amber-800' : 'text-muted'} data-testid="project-gaps">
             {[
-              gaps === 0 ? (unfilled ? (unfilled === 1 ? 'Eine Schicht ist nicht besetzt.' : `${unfilled} Schichten sind nicht besetzt.`) : rows.length > empty && 'Alle geplanten Schichten sind besetzt.') : gaps === 1 ? 'Zu einer Schicht kommt niemand.' : `Zu ${gaps} Schichten kommt niemand.`,
+              gaps === 0 && !unfilled && short ? null : gaps === 0 ? (unfilled ? (unfilled === 1 ? 'Eine Schicht ist nicht besetzt.' : `${unfilled} Schichten sind nicht besetzt.`) : rows.length > empty && 'Alle geplanten Schichten sind besetzt.') : gaps === 1 ? 'Zu einer Schicht kommt niemand.' : `Zu ${gaps} Schichten kommt niemand.`,
+              short > 0 && `${short === 1 ? 'An einer Stelle' : `An ${short} Stellen`} ist die Mindestbesetzung noch nicht geplant.`,
               empty > 0 && `Auf ${empty === 1 ? 'einem Projekt' : `${empty} Projekten`} ist noch niemand eingeteilt.`,
             ]
               .filter(Boolean)
@@ -88,11 +89,21 @@ export default async function ProjectWeekPage({ searchParams }: { searchParams: 
               ) : (
                 <div className="mt-3 grid gap-2 md:grid-cols-7">
                   {days.map((d, i) => (
-                    <div key={d} className={clsx('min-w-0 max-md:flex max-md:gap-3', !r.days[d].length && 'max-md:hidden')}>
+                    <div key={d} className={clsx('min-w-0 max-md:flex max-md:gap-3', !r.days[d].length && !r.short[d].length && 'max-md:hidden')}>
                       <p className={clsx('text-xs max-md:w-14 max-md:shrink-0 max-md:pt-1.5 md:mb-1', d === today ? 'font-semibold text-brand' : 'text-muted')}>
                         {WEEKDAYS_SHORT[i]} {fmtDate(d, { year: false })}
                       </p>
-                      <div className="space-y-1 min-w-0 max-md:flex-1">{r.days[d].map(shift)}</div>
+                      <div className="space-y-1 min-w-0 max-md:flex-1">
+                        {r.days[d].map(shift)}
+                        {r.short[d].map((g) => (
+                          <Link key={`${g.start} ${g.end} ${g.ruleId}`} href={`/admin/dienstplan?w=${monday}`} className="block rounded-lg border border-amber-300 bg-amber-50 text-amber-900 px-2 py-1.5 text-xs leading-snug" data-testid="project-short">
+                            <span className="block font-semibold tabular-nums">
+                              {g.start}–{g.end}
+                            </span>
+                            {g.missing === 1 ? '1 Person fehlt' : `${g.missing} Personen fehlen`}
+                          </Link>
+                        ))}
+                      </div>
                     </div>
                   ))}
                 </div>

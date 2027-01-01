@@ -13,6 +13,7 @@ import { addDays, toISODate, weekStart } from '@/domain/time';
 import { uncoveredDuties } from '@/lib/oncall';
 import { waitingQuestions } from '@/lib/payroll-questions';
 import { unfilledShifts } from '@/lib/replacement';
+import { staffingAhead } from '@/lib/staffing';
 import { handoverWishes } from '@/lib/handover';
 import { whereOf } from '@/domain/places';
 import { fmtDate, fmtDateTime, fmtH, fmtMonth, fmtTime, PERIOD_LABELS } from '@/lib/format';
@@ -111,6 +112,7 @@ export default async function AdminHome({ searchParams }: { searchParams: { m?: 
   const uncovered = isCurrent ? await uncoveredDuties(db, s) : [];
   const asked = isCurrent && hasRole(s.user, 'admin') ? await waitingQuestions(db, s.org.id) : null;
   const unfilled = isCurrent && canAct ? await unfilledShifts(db, s) : [];
+  const understaffed = isCurrent && canAct ? await staffingAhead(db, s) : [];
   const wishes = isCurrent && canAct ? await handoverWishes(db, s) : [];
   const stillIn = isCurrent && hasRole(s.user, 'admin') ? (await openAccess(db, s.org, today)).filter((u) => u.id !== s.user.id && (u.role !== 'owner' || s.user.role === 'owner')) : [];
   const coming = isCurrent && hasRole(s.user, 'admin') ? (await upcoming(db, s.org, today)).filter((x) => visible.some((u) => u.id === x.id)) : [];
@@ -210,6 +212,23 @@ export default async function AdminHome({ searchParams }: { searchParams: { m?: 
                     Dienstplan
                   </Link>
                 )}
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
+
+      {understaffed.length > 0 && (
+        <Card title="Zu wenige Leute eingeteilt" className="mb-4">
+          <ul className="divide-y divide-line text-sm" data-testid="understaffed">
+            {understaffed.map((x) => (
+              <li key={x.place} className="py-2 flex flex-wrap items-center justify-between gap-2">
+                <span className="min-w-0 [overflow-wrap:anywhere]">
+                  <span className="font-medium">{x.place}</span> <span className="text-muted">· {x.dates.slice(0, 4).map((d) => fmtDate(d, { weekday: true, year: false }).replace(', ', ' ')).join(', ')}{x.dates.length > 4 && ` und ${x.dates.length - 4 === 1 ? 'ein weiterer Tag' : `${x.dates.length - 4} weitere Tage`}`}</span>
+                </span>
+                <Link href={`/admin/dienstplan?w=${weekStart(x.dates[0])}`} className="btn-secondary btn-sm" aria-label={`Dienstplan für ${x.place}`}>
+                  Dienstplan
+                </Link>
               </li>
             ))}
           </ul>
