@@ -97,6 +97,23 @@ it('part-time people do not get extra hours that cost a surcharge', async () => 
   const done = await fill();
   expect(done.map((x) => x.userId ?? x.why)).toEqual([pia, pia, 'hours', 'hours']);
 });
+it('fixed days of the contract stay: nobody gets a shift on a day off, unless they wish for it or had one lately', async () => {
+  const doris = await person('Doris', 1500, { targetMode: 'contract', workDays: [1, 2, 3, 4] });
+  await open([day(0), day(4)], '08:00', '14:30', { breakMinutes: 30 });
+  expect((await fill()).map((x) => x.userId ?? x.why)).toEqual([doris, 'days']);
+  // who works without a roster is not chosen by itself once there is one
+  const only = async (d: string) => {
+    for (const x of (await waiting()).filter((k) => k.date === d)) return (await post({ action: 'fill', id: x.id, userIds: [doris] })).body;
+  };
+  expect(await only(day(4))).toMatchObject({ userId: null, why: 'days' });
+  await b.db.query(`insert into zt_availability (org_id, user_id, kind, date_from, date_to) values ($1,$2,'yes',$3,$3)`, [b.orgId, doris, day(4)]);
+  expect(await only(day(4))).toMatchObject({ userId: doris });
+  // a Saturday that comes up every few weeks is no day off
+  await open([day(5)], '08:00', '12:00');
+  expect(await only(day(5))).toMatchObject({ userId: null, why: 'days' });
+  await post({ action: 'upsert', shift: { userId: doris, date: day(-9), start: '08:00', end: '12:00', breakMinutes: 0, location: 'office' } });
+  expect(await only(day(5))).toMatchObject({ userId: doris });
+});
 it('goes by wishes, and says when it only works against one', async () => {
   const eva = await person('Eva', 1200);
   const tom = await person('Tom', 1200);
