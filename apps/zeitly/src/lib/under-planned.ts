@@ -10,6 +10,7 @@ import { listOrgAbsences } from './repo';
 import { listShifts } from './repo-v2';
 import { shiftNetMinutes } from './roster';
 import { plannedPeople } from './team';
+import { offOn } from './work-ahead';
 
 export interface UnderPlanned {
   userId: string;
@@ -43,7 +44,8 @@ export async function underPlanned(db: DbClient, s: Session, monday: string): Pr
       for (const a of absences.filter((x) => x.user_id === u.id && x.date_from <= d && x.date_to >= d)) left -= a.minutes ?? (a.half_day ? left / 2 : left);
       target += Math.max(0, left);
     }
-    const planned = mine.filter((x) => x.date >= monday).reduce((sum, x) => sum + shiftNetMinutes(x), 0);
+    // a shift on a day off does not take place
+    const planned = mine.filter((x) => x.date >= monday && !offOn(absences, u.id, x.date)).reduce((sum, x) => sum + shiftNetMinutes(x), 0);
     return target - planned >= SHORT ? [{ userId: u.id, name: u.name, planned, target: Math.round(target) }] : [];
   });
 }

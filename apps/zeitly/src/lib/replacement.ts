@@ -248,11 +248,13 @@ export interface Replacement {
   others?: OtherCandidate[];
 }
 
-/** Everybody who works here but is planned by somebody else; nobody for admins, who plan them all. */
+/** Everybody who works by a roster here but is planned by somebody else; nobody for admins, who plan them all. */
 async function otherTeams(db: DbClient, s: Session, own: UserRow[], sh: ShiftRow): Promise<UserRow[]> {
   if (hasRole(s.user, 'admin')) return [];
   const mine = new Set([s.user.id, sh.user_id, ...own.map((u) => u.id)]);
-  return (await listUsers(db, s.org.id)).filter((u) => !mine.has(u.id) && u.role !== 'payroll' && recordsTime(u) && isEmployed(s.org, u, sh.date));
+  const { rows } = await db.query<{ user_id: string }>(`select distinct user_id from zt_shifts where org_id = $1 and user_id is not null and deleted_at is null and date between $2 and $3`, [s.org.id, addDays(sh.date, -60), addDays(sh.date, 60)]);
+  const planned = new Set(rows.map((r) => r.user_id));
+  return (await listUsers(db, s.org.id)).filter((u) => planned.has(u.id) && !mine.has(u.id) && u.role !== 'payroll' && recordsTime(u) && isEmployed(s.org, u, sh.date));
 }
 const leadName = (all: Array<Pick<UserRow, 'id' | 'name'>>, u: UserRow) => all.find((x) => x.id === u.manager_id)?.name ?? null;
 

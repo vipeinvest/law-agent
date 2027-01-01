@@ -105,7 +105,7 @@ export default async function ApprovalsPage() {
     <div>
       <PageHeader title="Freigaben" subtitle="Monatsabschlüsse, Abwesenheiten und Korrekturen" />
       <StandsIn s={s} />
-      <ChristmasOpen s={s} months={submitted.map(({ p }) => p.month)} />
+      <ChristmasOpen s={s} months={[...submitted.map(({ p }) => p.month), ...(notSubmitted.length ? [pm] : [])]} />
       <Card title={`Eingereichte Monate (${submitted.length})`} className="mb-4" action={clean.length > 1 ? <ApproveClean {...bulk(clean)} /> : undefined}>
         {submitted.length === 0 ? (
           <p className="text-sm text-muted">Nichts zu prüfen.</p>

@@ -55,6 +55,11 @@ describe('fewer hours in the plan than agreed', () => {
     await shift(eva, day(0));
     await b.db.query(`insert into zt_absences (org_id, user_id, type, date_from, date_to, status) values ($1,$2,'vacation',$3,$4,'approved')`, [b.orgId, eva, day(2), day(4)]);
     expect(await under()).toEqual([]); // Monday and Tuesday are left with 4 hours each
+    await shift(eva, day(3));
+    await b.db.query(`update zt_shifts set start_time = '14:00' where date = $1`, [day(0)]);
+    expect(await under()).toEqual([['Eva Frei', 2, 8]]); // the shift on a day off does not take place
+    await b.db.query(`delete from zt_shifts where date = $1`, [day(3)]);
+    await b.db.query(`update zt_shifts set start_time = '08:00'`);
     await b.db.query(`update zt_absences set status = 'requested'`);
     expect(await under()).toEqual([['Eva Frei', 8, 20]]);
     await b.db.query(`update zt_absences set status = 'approved', half_day = true, date_to = date_from`);

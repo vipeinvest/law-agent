@@ -71,11 +71,18 @@ beforeEach(async () => {
 
 describe('people of other teams', () => {
   const others = async (id: string) => (await post({ action: 'candidates', id, others: true })).body as Replacement;
+  /** Somebody who is in the plan of another team. */
+  const planned = async (name: string, lead: string, role: 'employee' | 'manager' = 'employee') => {
+    const id = await b.addUser(role, name, {}, lead);
+    await shift(id, '2027-01-20', '08:00', '12:00');
+    return id;
+  };
   it('are looked for when asked to, with the name and team, and nothing about why somebody cannot', async () => {
     const id = await shift(sick, TUE, '08:00', '16:00');
     expect((await find(id)).others).toBeUndefined();
     const lead = await b.addUser('manager', 'Lena Leitung');
-    const [free, away, unsure] = [await b.addUser('employee', 'Franz Frei', {}, lead), await b.addUser('employee', 'Willi Weg', {}, lead), await b.addUser('employee', 'Vera Vielleicht', {}, lead)];
+    const [free, away, unsure] = [await planned('Franz Frei', lead), await planned('Willi Weg', lead), await planned('Vera Vielleicht', lead)];
+    const office = await b.addUser('employee', 'Olga Ohne Plan', {}, lead);
     await b.db.query(`update zt_users set phone = '+43 664 1234567' where id = $1`, [free]);
     await off(away, TUE, { type: 'sick' });
     await wish(unsure, { kind: 'no', weekday: 2 });
@@ -85,15 +92,16 @@ describe('people of other teams', () => {
     expect(of(unsure)).toMatchObject({ fit: 'ask' });
     expect(of(away)).toBeUndefined();
     expect(of(eva)).toBeUndefined(); // already in the own list
+    for (const u of [office, lead, boss]) expect(of(u)).toBeUndefined(); // not in any plan
     expect(JSON.stringify(r.others)).not.toMatch(/Kranken|kann nicht|664|Woche/);
     // an admin plans for everybody
     await b.as(boss);
     expect((await others(id)).others).toEqual([]);
-    await b.db.query(`update zt_users set active = false where id = any($1::uuid[])`, [[lead, free, away, unsure]]);
+    await b.db.query(`update zt_users set active = false where id = any($1::uuid[])`, [[lead, free, away, unsure, office]]);
   });
   it('are asked, not put into the plan; who agrees has the shift, and both managers hear it', async () => {
     const lead = await b.addUser('manager', 'Lena Leitung');
-    const free = await b.addUser('employee', 'Franz Frei', {}, lead);
+    const free = await planned('Franz Frei', lead);
     const [dep] = (await b.db.query<{ id: string }>(`insert into zt_departments (org_id, name) values ($1,'Nord') returning id`, [b.orgId])).rows;
     await b.db.query(`update zt_users set department_id = $2 where id = $1`, [sick, dep.id]);
     await b.as(nina);
@@ -115,7 +123,7 @@ describe('people of other teams', () => {
   });
   it('who cannot any more is left out without a reason', async () => {
     const lead = await b.addUser('manager', 'Lena Leitung');
-    const free = await b.addUser('employee', 'Franz Frei', {}, lead);
+    const free = await planned('Franz Frei', lead);
     await b.as(nina);
     const id = await shift(sick, TUE, '08:00', '16:00');
     await off(free, TUE, { type: 'sick' });
