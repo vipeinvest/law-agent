@@ -1,6 +1,7 @@
 import 'server-only';
 import { z } from 'zod';
 import type { DbClient } from '@/db/client';
+import { byName } from '@/domain/by-name';
 import { isoDate } from '@/domain/fields';
 import { addDays, eachDay, isoWeekday, toISODate } from '@/domain/time';
 import type { ISODate } from '@/domain/types';
@@ -49,7 +50,7 @@ const MAX_DAYS = 366;
 const [GAP_DAYS, GAP_AHEAD] = [3, 60];
 
 export async function listLeaders(db: DbClient, orgId: string): Promise<Leader[]> {
-  return (await db.query<Leader>(`select id, name from zt_users where org_id = $1 and ${LEADS} order by name`, [orgId])).rows;
+  return (await db.query<Leader>(`select id, name from zt_users where org_id = $1 and ${LEADS} order by name`, [orgId])).rows.sort(byName);
 }
 
 /** Current and coming ones: admins see all, others those they are part of. */
@@ -69,7 +70,7 @@ export async function listDeputies(db: DbClient, s: Session): Promise<Deputy[]> 
 /** Whom this person stands in for today; admins decide for everybody anyway. */
 export async function standsInFor(db: DbClient, viewer: UserRow): Promise<Array<{ name: string; to: ISODate }>> {
   if (viewer.role !== 'manager') return [];
-  return (await db.query<{ name: string; to: ISODate }>(`select away.name, d.date_to as "to" from ${DEPUTIES_TODAY} where d.deputy_id = $2 order by away.name`, [viewer.org_id, viewer.id, new Date().toISOString()])).rows;
+  return (await db.query<{ name: string; to: ISODate }>(`select away.name, d.date_to as "to" from ${DEPUTIES_TODAY} where d.deputy_id = $2 order by away.name`, [viewer.org_id, viewer.id, new Date().toISOString()])).rows.sort(byName);
 }
 
 export async function listGaps(db: DbClient, s: Session): Promise<Gap[]> {
@@ -81,6 +82,7 @@ export async function listGaps(db: DbClient, s: Session): Promise<Gap[]> {
     [s.org.id, hasRole(s.user, 'admin'), s.user.id],
   );
   if (!people.length) return [];
+  people.sort(byName);
   type Range = { user_id: string; date_from: ISODate; date_to: ISODate };
   const ids = people.map((p) => p.id);
   const { rows: off } = await db.query<Range>(`select user_id, date_from, date_to from zt_absences where org_id = $1 and user_id = any($2::uuid[]) and deleted_at is null and status = 'approved' and not half_day and date_from <= $4 and date_to >= $3`, [s.org.id, ids, today, until]);

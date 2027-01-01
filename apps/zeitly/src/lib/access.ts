@@ -1,5 +1,6 @@
 import 'server-only';
 import type { Db, DbClient } from '@/db/client';
+import { byName } from '@/domain/by-name';
 import { addDays, toISODate } from '@/domain/time';
 import { audit } from './audit';
 import { inTx } from './locks';
@@ -30,7 +31,7 @@ const ENDED = `exists (select 1 from zt_audit_log l where l.entity = 'user' and 
 export async function openAccess(db: DbClient, org: OrgRow, today: string): Promise<OpenAccess[]> {
   const days = accessDays(org);
   const { rows } = await db.query<{ id: string; name: string; role: UserRow['role']; end_date: string; ended: boolean }>(`select u.id, u.name, u.role, u.employment->>'endDate' as end_date, ${ENDED} as ended from zt_users u where ${LEFT} order by end_date, u.name`, [org.id, today]);
-  return rows.map((r) => ({ id: r.id, name: r.name, role: r.role, endDate: r.end_date, until: days === null || r.ended || r.role === 'owner' ? null : addDays(r.end_date, days + 1) }));
+  return rows.sort((a, b) => a.end_date.localeCompare(b.end_date) || byName(a, b)).map((r) => ({ id: r.id, name: r.name, role: r.role, endDate: r.end_date, until: days === null || r.ended || r.role === 'owner' ? null : addDays(r.end_date, days + 1) }));
 }
 
 /** Signs a person out everywhere, for good: an address for the own calendar would otherwise go on without a login. */

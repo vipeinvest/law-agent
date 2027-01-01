@@ -1,6 +1,7 @@
 import 'server-only';
 import { z } from 'zod';
 import type { Db, DbClient } from '@/db/client';
+import { byName } from '@/domain/by-name';
 import { allowancesIn, allowancesOf, extraMinutes, type Piece } from '@/domain/allowances';
 import { shiftNetMinutes } from '@/domain/budget';
 import { contractOn } from '@/domain/contract';
@@ -39,7 +40,7 @@ const toDepartment = (r: Row): Department => ({ id: r.id, name: r.name, costCent
 
 export async function listDepartments(db: DbClient, orgId: string): Promise<Department[]> {
   const { rows } = await db.query<Row>(`select id, name, cost_center, weekly_budget from zt_departments where org_id = $1 order by lower(name)`, [orgId]);
-  return rows.map(toDepartment);
+  return rows.sort(byName).map(toDepartment);
 }
 
 /** The departments these people belong to, and the one that is asked for if it is among them. */
@@ -166,7 +167,7 @@ export async function laborCosts(db: DbClient, org: OrgRow, from: string, to: st
     (await listOrgAbsences(db, org.id, from, to, 'approved')).filter((a) => !a.half_day),
     (await db.query<TimerRow>(`select * from zt_timers where org_id = $1`, [org.id])).rows.filter((t) => t.type !== 'oncall' && !isForgotten(t)),
     // also people who have left: their hours were paid for
-    (await db.query<CostUser>(`select id, name, role, active, department_id, department_history, employment, deleted_at from zt_users where org_id = $1 order by name`, [org.id])).rows,
+    (await db.query<CostUser>(`select id, name, role, active, department_id, department_history, employment, deleted_at from zt_users where org_id = $1 order by name`, [org.id])).rows.sort(byName),
   ];
   const [plan, worked, unbooked, away]: MinutesByDay[] = [new Map(), new Map(), new Map(), new Map()];
   const add = (to: MinutesByDay, id: string, date: string, minutes: number) => {

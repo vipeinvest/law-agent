@@ -1,4 +1,5 @@
 import 'server-only';
+import { byName } from '@/domain/by-name';
 import type { DbClient } from '@/db/client';
 import type { OrgRow, UserRow } from './org';
 import { ensureSnapshot } from './period';
@@ -53,5 +54,5 @@ export async function listBackfillDifferences(db: DbClient, orgId: string): Prom
       order by p.year desc, p.month desc, u.name`,
     [orgId],
   );
-  return rows;
+  return rows.sort((a, b) => b.year - a.year || b.month - a.month || byName(a, b));
 }

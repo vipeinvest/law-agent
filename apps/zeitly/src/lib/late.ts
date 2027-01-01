@@ -1,5 +1,6 @@
 import 'server-only';
 import type { DbClient } from '@/db/client';
+import { byName } from '@/domain/by-name';
 import { localDateTimeToInstant, toISODate, toLocalTime } from '@/domain/time';
 import type { EntryType } from '@/domain/types';
 import { audit } from './audit';
@@ -59,7 +60,7 @@ async function tellCompany(db: DbClient, org: OrgRow, result: { told: number; fa
   /** Whose clock runs; one that somebody forgot yesterday says nothing about today. */
   const running = async (ids: string[]) => new Set((await db.query<{ user_id: string; started_at: string; type: EntryType }>(`select user_id, started_at, type from zt_timers where user_id = any($1::uuid[])`, [ids])).rows.filter((t) => !isForgotten(t)).map((t) => t.user_id));
   const there = await running(users.map((u) => u.id));
-  const missing = users.filter((u) => !there.has(u.id));
+  const missing = users.filter((u) => !there.has(u.id)).sort(byName);
   if (!missing.length) return;
   const [year, month] = today.split('-').map(Number);
   const people = [];

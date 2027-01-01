@@ -1,5 +1,6 @@
 import 'server-only';
 import type { DbClient } from '@/db/client';
+import { byName } from '@/domain/by-name';
 import { breaksFit } from '@/domain/breaks';
 import type { Absence, AbsenceType, Break, EntryLocation, EntrySource, EntryType, ISODate, TimeEntry } from '@/domain/types';
 import { contractOn } from '@/domain/contract';
@@ -131,7 +132,7 @@ export function toAbsence(r: AbsenceRow): Absence {
 // ---------- users ----------
 export async function listUsers(db: DbClient, orgId: string, opts: { includeInactive?: boolean } = {}): Promise<UserRow[]> {
   const { rows } = await db.query<UserRow>(`select * from zt_users where org_id = $1 and deleted_at is null ${opts.includeInactive ? '' : 'and active'} order by name`, [orgId]);
-  return rows;
+  return rows.sort(byName);
 }
 export async function getUser(db: DbClient, orgId: string, id: string): Promise<UserRow | null> {
   const { rows } = await db.query<UserRow>(`select * from zt_users where org_id = $1 and id = $2 and deleted_at is null`, [orgId, id]);
@@ -149,7 +150,7 @@ export async function visibleUsers(db: DbClient, viewer: UserRow, opts: { includ
          or exists (select 1 from ${DEPUTIES_TODAY} where d.deputy_id = $2 and d.user_id = zt_users.manager_id and d.user_id <> zt_users.id)) order by name`,
       [viewer.org_id, viewer.id, new Date().toISOString()],
     );
-    return rows;
+    return rows.sort(byName);
   }
   return [viewer];
 }

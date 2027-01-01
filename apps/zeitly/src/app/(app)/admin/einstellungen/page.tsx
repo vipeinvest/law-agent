@@ -18,6 +18,7 @@ import { TripsForm } from './TripsForm';
 import { WeatherForm } from './WeatherForm';
 import { JourneysForm } from './JourneysForm';
 import { ExpensesForm } from './ExpensesForm';
+import { byName } from '@/domain/by-name';
 import { expenseRules } from '@/domain/expenses';
 import { tripRules } from '@/domain/trips';
 import { journeyRules } from '@/domain/journeys';
@@ -56,7 +57,7 @@ export default async function SettingsPage() {
   const { rules, theme } = sessionContext(s);
   const db = await getDb();
   const [trial, order, owner] = [trialOf(s.org), await orderOf(db, s.org.id), s.user.role === 'owner'];
-  const held = owner ? (await db.query<{ name: string }>(`select name from zt_users where org_id = $1 and retention_hold is not null order by name`, [s.org.id])).rows.map((x) => x.name) : [];
+  const held = owner ? (await db.query<{ name: string }>(`select name from zt_users where org_id = $1 and retention_hold is not null order by name`, [s.org.id])).rows.sort(byName).map((x) => x.name) : [];
   return (
     <div>
       <PageHeader title="Einstellungen" />

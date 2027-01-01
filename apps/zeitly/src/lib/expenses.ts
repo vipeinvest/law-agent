@@ -2,6 +2,7 @@ import 'server-only';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import type { Db, DbClient } from '@/db/client';
+import { byName } from '@/domain/by-name';
 import { EXPENSE_KINDS, expenseRules, expenseRulesSchema, expenseSchema, MAX_RECEIPT, RECEIPT_TYPES, receiptType, repeated, totalOfExpenses, type Expense, type ExpenseKind, type ExpenseRules, type ReceiptType } from '@/domain/expenses';
 import { EXPENSE_ITEMS, fmtAmount, isCounted } from '@/domain/pay-items';
 import { contractAt } from '@/domain/stays';
@@ -182,6 +183,7 @@ export async function openExpenses(db: DbClient, s: Session, year: number, month
   const twice = repeated([...list, ...alike.map(toExpense)]);
   const [payable, items] = [new Set((await payableUsers(db, s, year, month)).map((u) => u.id)), await payItems(db, s, year, month)];
   const { rows: users } = await db.query<Pick<UserRow, 'id' | 'name'>>(`select id, name from zt_users where org_id = $1 and id = any($2::uuid[]) order by lower(name), id`, [s.org.id, [...new Set(list.map((x) => x.userId))]]);
+  users.sort(byName);
   const { rows: more } = await db.query<{ m: string }>(`select distinct to_char(date, 'YYYY-MM') as m from zt_expenses where org_id = $1 and date < $2 and ${OPEN} order by m`, [s.org.id, from]);
   const { rows: any } = await db.query(`select 1 from zt_expenses where org_id = $1 and date between $2 and $3 limit 1`, [s.org.id, `${year}-01-01`, `${year}-12-31`]);
   const names = new Map(users.map((u) => [u.id, u.name]));

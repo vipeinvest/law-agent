@@ -40,9 +40,10 @@ export default async function ApprovalsPage() {
   const users = await visibleUsers(db, s.user, { includeInactive: true });
   const userIds = users.map((u) => u.id);
   const { rows: waiting } = await db.query<PeriodRow>(
-    `select ${periodCols('p')} from zt_periods p join zt_users u on u.id = p.user_id where p.org_id = $1 and p.status = 'submitted' and p.user_id = any($2::uuid[]) order by p.year, p.month, u.name`,
+    `select ${periodCols('p')} from zt_periods p where p.org_id = $1 and p.status = 'submitted' and p.user_id = any($2::uuid[])`,
     [s.org.id, userIds],
   );
+  waiting.sort((a, b) => a.year - b.year || a.month - b.month || userIds.indexOf(a.user_id) - userIds.indexOf(b.user_id));
   // submitted months can still be corrected: show today's figures, i.e. what would be approved
   const submitted = await together(db, waiting, async (d, p) => {
     const e = await evaluateUserMonth(d, s.org, users.find((u) => u.id === p.user_id)!, p.year, p.month);

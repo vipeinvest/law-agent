@@ -1,5 +1,6 @@
 import 'server-only';
 import type { DbClient } from '@/db/client';
+import { byName } from '@/domain/by-name';
 import { RECEIPT_TYPES } from '@/domain/expenses';
 import { DOC_LABELS } from '@/domain/onboarding';
 import { ACTION_LABELS } from './audit-labels';
@@ -77,7 +78,7 @@ export interface ExportScope {
 }
 
 async function people(db: DbClient, { org, person }: ExportScope): Promise<UserRow[]> {
-  return person ? [person] : (await db.query<UserRow>(`select * from zt_users where org_id = $1 order by name, id`, [org.id])).rows;
+  return person ? [person] : (await db.query<UserRow>(`select * from zt_users where org_id = $1 order by name, id`, [org.id])).rows.sort(byName);
 }
 
 function* groups<T>(list: T[], size: number): Generator<T[]> {

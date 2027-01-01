@@ -1,5 +1,6 @@
 import 'server-only';
 import type { DbClient } from '@/db/client';
+import { byName } from '@/domain/by-name';
 import { addDays, monthRange } from '@/domain/time';
 import type { ISODate } from '@/domain/types';
 import type { Session } from './auth';
@@ -25,7 +26,7 @@ export async function teleworkWithoutAgreement(db: DbClient, orgId: string, toda
      group by u.id, u.name having count(distinct e.date) >= ${REGULAR_DAYS} order by u.name`,
     [orgId, addDays(today, -90), today],
   );
-  return rows;
+  return rows.sort(byName);
 }
 
 export interface TeleworkYear {

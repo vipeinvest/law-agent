@@ -1,6 +1,7 @@
 import 'server-only';
 import { z } from 'zod';
 import type { Db, DbClient } from '@/db/client';
+import { byName } from '@/domain/by-name';
 import { endOf, journeyRules, journeyRulesSchema, journeySchema, journeyWorth, lastDay, MAX_JOURNEY_DAYS, nightsOf, sharedDays, startOf, totalOf, type Journey, type JourneyInput, type JourneyRules, type Worth } from '@/domain/journeys';
 import { fmtAmount, isCounted, JOURNEY_ITEMS } from '@/domain/pay-items';
 import { contractAt } from '@/domain/stays';
@@ -141,6 +142,7 @@ export async function openJourneys(db: DbClient, s: Session, year: number, month
   const ids = [...new Set([...open, ...closed].map((j) => j.userId))];
   const [payable, items] = [new Set((await payableUsers(db, s, year, month)).map((u) => u.id)), await payItems(db, s, year, month)];
   const { rows: users } = await db.query<Pick<UserRow, 'id' | 'name'>>(`select id, name from zt_users where org_id = $1 and id = any($2::uuid[]) order by lower(name), id`, [org.id, ids]);
+  users.sort(byName);
   const { rows: off } = await db.query<{ user_id: string; type: string; a: string; b: string }>(`select user_id, type, to_char(date_from, 'YYYY-MM-DD') as a, to_char(date_to, 'YYYY-MM-DD') as b from zt_absences where org_id = $1 and user_id = any($2::uuid[]) and status = 'approved' and deleted_at is null and not half_day and type <> 'training' and date_to >= $3 and date_from <= $4 order by date_from`, [org.id, ids, open.reduce((d, j) => (j.fromDate < d ? j.fromDate : d), from), to]);
   const { rows: before } = await db.query<Row>(`select ${COLS} from zt_journeys where org_id = $1 and ${LAST_DAY} < $2 and ${OPEN} and refused is null`, [org.id, from]);
   return {

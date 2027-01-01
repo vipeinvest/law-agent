@@ -1,6 +1,7 @@
 import 'server-only';
 import { z } from 'zod';
 import type { Db, DbClient } from '@/db/client';
+import { byName } from '@/domain/by-name';
 import { fmtAmount, isCounted, TRIP_ITEMS } from '@/domain/pay-items';
 import { contractAt } from '@/domain/stays';
 import { monthRange, toISODate } from '@/domain/time';
@@ -123,6 +124,7 @@ export async function openTrips(db: DbClient, s: Session, year: number, month: n
   const refused = all.filter((t) => t.date >= from && t.refused && worth.includes(t.vehicle));
   const [payable, items] = [new Set((await payableUsers(db, s, year, month)).map((u) => u.id)), await payItems(db, s, year, month)];
   const { rows: users } = await db.query<Pick<UserRow, 'id' | 'name'>>(`select id, name from zt_users where org_id = $1 and id = any($2::uuid[]) order by lower(name), id`, [org.id, [...new Set([...open, ...refused].map((t) => t.userId))]]);
+  users.sort(byName);
   const { rows: earlier } = await db.query<{ m: string }>(`select distinct to_char(date, 'YYYY-MM') as m from zt_trips where org_id = $1 and date < $2 and pay_item is null and refused is null and vehicle = any($3::text[]) order by m`, [org.id, from, worth]);
   return {
     people: users.filter((u) => open.some((t) => t.userId === u.id)).map((u) => {

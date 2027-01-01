@@ -1,4 +1,5 @@
 import 'server-only';
+import { byName } from '@/domain/by-name';
 import { contractAt, contractIn } from '@/domain/stays';
 import { overNewYear } from '@/domain/vacation';
 import type { Db, DbClient } from '@/db/client';
@@ -194,7 +195,7 @@ export async function retentionPreview(db: DbClient, orgId: string): Promise<Ret
     oldPayItems: await count(`select count(*)::int as n from zt_pay_items where org_id = $1 and make_date(year, month, 1) <= $2::date and ${FREE}`),
     oldTrips: (await count(`select count(*)::int as n from zt_trips where org_id = $1 and date <= $2::date and ${FREE}`)) + (await count(`select count(*)::int as n from zt_journeys where org_id = $1 and ${LAST_DAY} <= $2::date and ${FREE}`)) + (await count(`select count(*)::int as n from zt_expenses where org_id = $1 and date <= $2::date and ${FREE}`)),
     oldQuestions: await count(`select count(*)::int as n from zt_payroll_questions where org_id = $1 and make_date(year, month, 1) <= $2::date and (user_id is null or ${FREE})`),
-    held: (await db.query<{ id: string; name: string; reason: string }>(`select id, name, retention_hold as reason from zt_users where org_id = $1 and deleted_at is null and retention_hold is not null order by name, id`, [orgId])).rows,
+    held: (await db.query<{ id: string; name: string; reason: string }>(`select id, name, retention_hold as reason from zt_users where org_id = $1 and deleted_at is null and retention_hold is not null order by name, id`, [orgId])).rows.sort(byName),
   };
 }
 

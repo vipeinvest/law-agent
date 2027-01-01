@@ -2,6 +2,7 @@ import 'server-only';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import type { Db, DbClient } from '@/db/client';
+import { byName } from '@/domain/by-name';
 import { assignPages, DOCUMENT_KINDS, monthsIn, type Candidate, type DocumentKind, type PageGuess } from '@/domain/documents';
 import { employedWithin } from '@/domain/stays';
 import { addDays, monthRange, toISODate } from '@/domain/time';
@@ -336,6 +337,7 @@ export async function givenDocuments(db: DbClient, s: Session, limit = 24): Prom
   }
   const users = await visibleUsers(db, s.user);
   const list = [...groups.values()].slice(0, limit).map(({ ids, ...g }) => {
+    g.documents.sort(byName);
     const main = g.kind === 'payslip' && !g.title.includes(',');
     const { from, to } = monthRange(...((g.month ?? '2000-01').split('-').map(Number) as [number, number]));
     return { ...g, without: main ? users.filter((u) => u.role !== 'payroll' && !ids.has(u.id) && employedWithin(u.employment ?? {}, from, to)).map((u) => u.name) : [] };

@@ -1,6 +1,7 @@
 import 'server-only';
 import { z } from 'zod';
 import type { Db, DbClient } from '@/db/client';
+import { byName } from '@/domain/by-name';
 import { isoDate } from '@/domain/fields';
 import { toISODate } from '@/domain/time';
 import { ApiError } from './api';
@@ -183,7 +184,7 @@ export async function sentNotices(db: DbClient, s: Session): Promise<SentNotice[
   );
   const shown = (p: (typeof people)[number]) => seesNotices(p, p.pin, s.org);
   return rows.map((r) => {
-    const mine = people.filter((p) => p.notice_id === r.id);
+    const mine = people.filter((p) => p.notice_id === r.id).sort(byName);
     const unread = mine.filter((p) => !p.read_at);
     // still "open" after a while: the server was restarted in between
     const noMail = mine.filter((p) => p.mail === 'failed' || p.mail === 'limit' || (p.mail === 'open' && !p.sending));

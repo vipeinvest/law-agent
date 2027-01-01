@@ -1,6 +1,7 @@
 import 'server-only';
 import { z } from 'zod';
 import type { Db, DbClient } from '@/db/client';
+import { byName } from '@/domain/by-name';
 import { PAY_UNITS, type PayUnit } from '@/domain/pay-items';
 import { employedWithin } from '@/domain/stays';
 import { monthRange, toISODate } from '@/domain/time';
@@ -54,7 +55,7 @@ const toItem = (r: Row): PayItem => ({ id: r.id, userId: r.user_id, pn: r.pn ?? 
 export async function payItems(db: DbClient, s: Session, year: number, month: number, userIds?: string[]): Promise<PayItem[]> {
   if (!seesPayItems(s.user)) return [];
   const { rows } = await db.query<Row>(`select ${COLS} from ${FROM} where i.org_id = $1 and i.year = $2 and i.month = $3 and ($4::uuid[] is null or i.user_id = any($4::uuid[])) order by lower(u.name), u.id, i.created_at, i.code, i.label, i.id`, [s.org.id, year, month, userIds ?? null]);
-  return rows.map(toItem);
+  return rows.sort(byName).map(toItem);
 }
 
 /**
@@ -75,7 +76,7 @@ export async function latePayItems(db: DbClient, s: Session, run: { year: number
       order by i.year, i.month, lower(u.name), u.id, i.created_at, i.code, i.label, i.id`,
     [s.org.id, run.year * 100 + run.month, userIds ?? null],
   );
-  return rows.map(toItem);
+  return rows.sort((a, b) => a.year - b.year || a.month - b.month || byName(a, b)).map(toItem);
 }
 
 /** The files of the month are likely out already: `next` the items go along with the next ones, `again` they have to be loaded again. */

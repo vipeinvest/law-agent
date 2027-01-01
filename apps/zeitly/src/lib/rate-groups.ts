@@ -1,4 +1,5 @@
 import 'server-only';
+import { byName } from '@/domain/by-name';
 import { z } from 'zod';
 import type { DbClient } from '@/db/client';
 import { ApiError } from './api';
@@ -16,7 +17,7 @@ const MOST = 30;
 
 export async function listRateGroups(db: DbClient, orgId: string): Promise<RateGroup[]> {
   const { rows } = await db.query<{ id: string; name: string; rate: string }>(`select id, name, rate from zt_rate_groups where org_id = $1 order by rate desc, lower(name)`, [orgId]);
-  return rows.map((g) => ({ id: g.id, name: g.name, rate: Number(g.rate) }));
+  return rows.map((g) => ({ id: g.id, name: g.name, rate: Number(g.rate) })).sort((a, b) => b.rate - a.rate || byName(a, b));
 }
 /** The group of each person who has one. */
 export async function groupsOf(db: DbClient, orgId: string): Promise<Map<string, RateGroup>> {
@@ -33,7 +34,7 @@ export async function peopleForRates(db: DbClient, orgId: string): Promise<Array
        or exists (select 1 from zt_time_entries e join zt_projects p on p.id = e.project_id where e.user_id = u.id and e.deleted_at is null and p.by_group and p.active)) order by active desc, lower(name)`,
     [orgId],
   );
-  return rows.map((u) => ({ id: u.id, name: u.name, active: u.active, groupId: u.rate_group_id }));
+  return rows.sort((a, b) => Number(b.active) - Number(a.active) || byName(a, b)).map((u) => ({ id: u.id, name: u.name, active: u.active, groupId: u.rate_group_id }));
 }
 
 /** Only what was changed on the page; a new group comes with an id from there, so that people can be put into it at once. */

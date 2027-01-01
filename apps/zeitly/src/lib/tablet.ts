@@ -2,6 +2,7 @@ import 'server-only';
 import type { Lang } from '@/i18n/core';
 import { randomInt } from 'node:crypto';
 import { cookies } from 'next/headers';
+import { byName } from '@/domain/by-name';
 import { addDays, minutesBetween, toISODate } from '@/domain/time';
 import { siteName } from '@/domain/places';
 import type { EntryLocation } from '@/domain/types';
@@ -52,7 +53,7 @@ export interface TabletRow {
 const TABLET_COLS = 'id, org_id, name, code_expires_at, paired_at, last_seen_at, location';
 
 export async function listTablets(db: DbClient, orgId: string): Promise<TabletRow[]> {
-  return (await db.query<TabletRow>(`select ${TABLET_COLS} from zt_tablets where org_id = $1 order by name, created_at`, [orgId])).rows;
+  return (await db.query<TabletRow>(`select ${TABLET_COLS} from zt_tablets where org_id = $1 order by name, created_at`, [orgId])).rows.sort(byName);
 }
 
 /** Code to type in on the tablet: for a new one, or for a known one that lost its connection (that one goes on until the code is used). */
@@ -146,7 +147,7 @@ const nameKey = (s: string) => s.trim().toLowerCase();
 /** Everybody who can clock at a tablet, with or without a PIN. */
 export async function clockPeople(db: DbClient, org: OrgRow): Promise<ClockPerson[]> {
   const { rows } = await db.query<UserRow & { pin_since: string | null }>(`select u.*, p.set_at as pin_since from zt_users u left join zt_pins p on p.user_id = u.id where u.org_id = $1 and u.active and u.deleted_at is null order by u.name, u.personnel_no`, [org.id]);
-  const people = rows.filter((u) => usesClock(u, org));
+  const people = rows.filter((u) => usesClock(u, org)).sort(byName);
   const names = new Map<string, number>();
   for (const u of people) names.set(nameKey(u.name), (names.get(nameKey(u.name)) ?? 0) + 1);
   return people.map(({ pin_since, ...user }) => ({ user, label: names.get(nameKey(user.name))! > 1 ? `${user.name} (${user.personnel_no ? `Nr. ${user.personnel_no}` : 'ohne Nummer'})` : user.name, pinSince: pin_since }));

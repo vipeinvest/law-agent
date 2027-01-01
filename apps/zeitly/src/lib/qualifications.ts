@@ -1,6 +1,7 @@
 import 'server-only';
 import { z } from 'zod';
 import type { Db, DbClient } from '@/db/client';
+import { byName } from '@/domain/by-name';
 import { isoDate } from '@/domain/fields';
 import type { Held, Qualification } from '@/domain/qualifications';
 import { addDays, toISODate } from '@/domain/time';
@@ -13,7 +14,7 @@ import { visibleUsers } from './repo';
 /** What people may do and until when. Shifts say what they need of it (`needs`); see also domain/qualifications.ts. */
 
 export async function listQualifications(db: DbClient, orgId: string): Promise<Qualification[]> {
-  return (await db.query<Qualification>(`select id, name from zt_qualifications where org_id = $1 order by lower(name)`, [orgId])).rows;
+  return (await db.query<Qualification>(`select id, name from zt_qualifications where org_id = $1 order by lower(name)`, [orgId])).rows.sort(byName);
 }
 
 export async function heldBy(db: DbClient, orgId: string, userIds: string[]): Promise<Held> {
