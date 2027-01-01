@@ -78,6 +78,7 @@ const ROUTES: Record<string, 'person' | 'week' | 'export' | 'admin' | 'payroll' 
   'auth/switch': 'self',
   'auth/verify': 'public',
   'entries/[id]': 'person',
+  'entries/[id]/split': 'person',
   'entries/days': 'person',
   'entries/crew': 'person',
   entries: 'person',
@@ -206,6 +207,7 @@ const CALLS: Call[] = [
   { name: 'book a day for the crew', route: 'entries/crew', method: 'POST', body: (u) => ({ userIds: [u], date: '2026-11-11', parts: [{ type: 'work', start: '08:00', end: '16:00', location: 'office' }] }) },
   { name: 'book several days', route: 'entries/days', method: 'POST', body: (u) => ({ userId: u, location: 'office', days: [{ date: '2026-11-11', start: '08:00', end: '16:00', breakMinutes: 30 }] }) },
   { name: 'change a booking', route: 'entries/[id]', method: 'PATCH', params: (u) => ({ id: entryOf[u] ?? other.entry }), body: () => ({ note: 'neu' }) },
+  { name: 'divide a booking', route: 'entries/[id]/split', method: 'POST', params: (u) => ({ id: entryOf[u] ?? other.entry }), body: () => ({ parts: [{ projectId: null, minutes: 30 }] }) },
   { name: 'delete a booking', route: 'entries/[id]', method: 'DELETE', params: (u) => ({ id: entryOf[u] ?? other.entry }) },
   { name: 'read absences', route: 'absences', method: 'GET', url: (u) => `/?from=2026-11-01&to=2026-12-31&userId=${u}` },
   { name: 'see what an absence costs', route: 'absences/preview', method: 'GET', url: (u) => `/?type=vacation&from=2026-11-12&to=2026-11-13&userId=${u}` },
@@ -330,6 +332,7 @@ describe('references to another company', () => {
     const calls: Array<[string, Method, unknown, Record<string, string>?]> = [
       ['entries', 'POST', { date: '2026-11-13', durationMinutes: 60, projectId: other.project }],
       ['entries/[id]', 'PATCH', { projectId: other.project }, { id: entryOf[owner] }],
+      ['entries/[id]/split', 'POST', { parts: [{ projectId: other.project, minutes: 30 }] }, { id: entryOf[owner] }],
       ['timer', 'POST', { action: 'start', projectId: other.project }],
       ['admin/shifts', 'POST', shift(lukas, { projectId: other.project })],
     ];

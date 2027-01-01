@@ -62,6 +62,7 @@ export const MESSAGES: string[] = [
   'Eine Buchung darf nicht länger als 24 Stunden sein.',
   'Bitte Beginn/Ende oder eine Dauer angeben.',
   'Bitte ein Ende angeben.',
+  'Das ist mehr, als in der Buchung steht.',
   'Der {date} kommt erst.',
   'Schon eingetragen: {dates}. Bitte die Seite neu laden.',
   'Buchung nicht gefunden.',

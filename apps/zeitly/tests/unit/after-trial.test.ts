@@ -7,7 +7,7 @@ const PAGE_DECIDES = [
   ...['StepForm', 'TradeForm', 'OvertimeStep', 'HideSteps', 'import/NewPeople', 'ChristmasDays', 'dienstplan/Replacement', 'tag/CrewDayForm', 'mitarbeiter/EmployeeForm', 'mitarbeiter/[id]/OnboardingPanel', 'mitarbeiter/[id]/RemovePerson', 'mitarbeiter/[id]/VacationAccount'],
   ...['Allowances', 'OpenExpenses', 'OpenJourneys', 'OpenTrips', 'PayItems'].map((x) => `export/${x}`),
   ...['Access', 'Expenses', 'Handover', 'HolidayPay', 'Journeys', 'Overtime', 'Places', 'Remind', 'TeamRoster', 'Trips'].map((x) => `einstellungen/${x}Form`),
-].map((x) => `app/(app)/admin/${x}.tsx`).concat(['monat/ConfirmMonth', 'monat/SubmitMonth', 'TimerCard'].map((x) => `app/(app)/app/${x}.tsx`), ['BookDuties', 'CorrectionList', 'EntryForm', 'FillDays', 'PlanAdopt'].map((x) => `components/${x}.tsx`));
+].map((x) => `app/(app)/admin/${x}.tsx`).concat(['monat/ConfirmMonth', 'monat/SubmitMonth', 'TimerCard'].map((x) => `app/(app)/app/${x}.tsx`), ['BookDuties', 'CorrectionList', 'EntryForm', 'FillDays', 'PlanAdopt', 'SplitForm'].map((x) => `components/${x}.tsx`));
 /** Its route goes on after the trial. */
 const STAYS = ['bestellen/OrderForm', 'einstellungen/ClosePanel', 'einstellungen/RetentionPanel', 'export/ExportPanel', 'export/importdatei/FormatEditor', 'mitarbeiter/[id]/RetentionHold'].map((x) => `app/(app)/admin/${x}.tsx`).concat(['profil/CalendarLink', 'profil/LanguageChoice', 'profil/OwnPhone'].map((x) => `app/(app)/app/${x}.tsx`), ['FirmList', 'InviteClients'].map((x) => `app/(app)/firmen/${x}.tsx`), ['components/Logout.tsx', 'components/Notices.tsx']);
 

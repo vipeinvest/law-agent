@@ -5,6 +5,7 @@ import { Plus, X } from 'lucide-react';
 import { sendCorrection } from '@/components/CorrectionList';
 import { DurationInput, durationToBook } from '@/components/HourInputs';
 import { PlaceSelect } from '@/components/places';
+import { SplitForm } from '@/components/SplitForm';
 import { Field, Spinner } from '@/components/ui';
 import type { EntryLocation, EntryType } from '@/domain/types';
 import type { BreakTimes } from '@/domain/breaks';
@@ -24,6 +25,13 @@ export interface EntryFormValue {
   location: EntryLocation;
   projectId: string | null;
   note: string;
+}
+
+/** Work in a booking as it stands in the form. */
+function bookedMinutes(v: EntryFormValue): number {
+  if (!v.start || !v.end) return v.durationMinutes ?? 0;
+  const at = (x: string) => Number(x.slice(0, 2)) * 60 + Number(x.slice(3, 5));
+  return Math.max(0, ((at(v.end) - at(v.start) + 1440) % 1440) - v.breakMinutes);
 }
 
 export function EntryForm({
@@ -51,6 +59,8 @@ export function EntryForm({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [reason, setReason] = useState('');
+  const [splitting, setSplitting] = useState(false);
+  const minutes = bookedMinutes(initial);
   const [durationText, setDurationText] = useState(initial.durationMinutes != null ? `${Math.floor(initial.durationMinutes / 60)}:${String(initial.durationMinutes % 60).padStart(2, '0')}` : '');
 
   async function submit(e: FormEvent) {
@@ -115,6 +125,24 @@ export function EntryForm({
     router.refresh();
     onClose();
   }
+
+  // what was changed here and not saved would be lost
+  const unchanged = JSON.stringify(v) === JSON.stringify(initial);
+
+  if (splitting && v.id)
+    return (
+      <div className="fixed inset-0 z-40 flex items-end sm:items-center justify-center bg-black/40 p-0 sm:p-4" role="dialog" aria-modal="true" aria-labelledby="split-title">
+        <div className="card w-full sm:max-w-md p-5 rounded-b-none sm:rounded-b-[var(--radius)] max-h-[92dvh] overflow-auto">
+          <div className="flex items-center justify-between mb-3">
+            <h2 id="split-title" className="font-semibold text-lg">{t('Auf Projekte aufteilen')}</h2>
+            <button type="button" className="btn-ghost btn-sm" onClick={onClose} aria-label={t('Schließen')}>
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+          <SplitForm id={v.id} minutes={minutes} projectId={initial.projectId} projects={projects} onDone={onClose} onBack={() => setSplitting(false)} />
+        </div>
+      </div>
+    );
 
   return (
     <div className="fixed inset-0 z-40 flex items-end sm:items-center justify-center bg-black/40 p-0 sm:p-4" role="dialog" aria-modal="true">
@@ -206,6 +234,11 @@ export function EntryForm({
               ))}
             </select>
           </Field>
+          {v.id && !request && unchanged && minutes > 1 && projects.some((p) => p.id !== initial.projectId) && (
+            <button type="button" className="btn-secondary btn-sm" onClick={() => setSplitting(true)}>
+              {t('Auf Projekte aufteilen')}
+            </button>
+          )}
           <Field label={t('Notiz')} htmlFor="f-note">
             <input id="f-note" className="input" value={v.note} onChange={(e) => setV({ ...v, note: e.target.value })} maxLength={500} placeholder={t('optional')} />
           </Field>
