@@ -7,6 +7,7 @@ import { parseEuro } from '@/domain/costs';
 import { parseDays, parseHours } from '@/domain/hours';
 import { daysByNumber, parseDayLengths, parseDayTimes, parseWorkDays, twoLengths, weekInDays } from '@/domain/work-days';
 import { addDays, addYears, formatMinutes, toISODate } from '@/domain/time';
+import { describeDays } from '@/domain/contract';
 import { fitsWeek, usualDayHours, type DayHours } from '@/domain/day-hours';
 import { readPhone } from '@/domain/phone';
 import type { Lang } from '@/i18n/core';
@@ -79,6 +80,8 @@ export interface StaffRow {
   fixedTerm: string | null;
   /** The salary covers what is worked beyond the contract. */
   allIn: boolean;
+  /** Longer than half an hour: taken from the opening hours to come to the hours of the contract. */
+  pause?: number;
   /** What stands there about them and is not taken over. */
   datesLeftOut?: string[];
   vacationDays: number;
@@ -281,7 +284,7 @@ export function guessColumns(t: { headers: string[]; rows: string[][]; skip?: nu
   take('email', heads.findIndex((_, i) => i !== out.manager && rows.some((r) => EMAIL.test((r[i] ?? '').trim()))));
   if (out.name == null && out.lastName == null) take('name', heads.findIndex((_, i) => !taken.has(i) && rows.every((r) => /\p{L}{2}/u.test(r[i] ?? ''))));
   if (out.firstName != null && out.lastName != null) out.name = null;
-  if (out.workDays != null && !mostly(out.workDays, (c) => (parseWorkDays(c) ?? daysByNumber(c, true)) !== null)) drop('workDays');
+  if (out.workDays != null && !mostly(out.workDays, (c) => (parseWorkDays(schoolDays(c)?.rest ?? c) ?? daysByNumber(c, true)) !== null)) drop('workDays');
   // a social security number next to it, or only the day and month: nothing to go by
   if (out.birthDate != null && !mostly(out.birthDate, (c) => birthDate(c) !== null)) drop('birthDate');
   // when work starts in the morning, and a phone number below "Nr."
@@ -291,7 +294,7 @@ export function guessColumns(t: { headers: string[]; rows: string[][]; skip?: nu
   take('phone', heads.findIndex((h, i) => !taken.has(i) && /^spalte \d+$/.test(h) && mostly(i, (c) => /^(\+|0[1-9])[\d /()-]{6,}$/.test(c) && c.replace(/\D/g, '').length >= 9)));
   // "20 Std" are hours and "Mo-Fr" are days, unless the heading speaks of others
   take('weeklyHours', heads.findIndex((h, i) => !taken.has(i) && !otherHours(h) && rows.some((r) => HOURS.test(r[i] ?? '')) && mostly(i, (c) => weekHours(c) !== null)));
-  take('workDays', heads.findIndex((h, i) => !taken.has(i) && /^spalte \d+$|tag|dienst|arbeit|wann|einsatz|woche|plan|zeit/.test(h) && !/frei|ruhe|putz|kürzel|geschlossen|urlaub|schul|liefer|notdienst|bereitschaft/.test(h) && mostly(i, (c) => parseWorkDays(c) !== null)));
+  take('workDays', heads.findIndex((h, i) => !taken.has(i) && /^spalte \d+$|tag|dienst|arbeit|wann|einsatz|woche|plan|zeit/.test(h) && !/frei|ruhe|putz|kürzel|geschlossen|urlaub|schul|liefer|notdienst|bereitschaft/.test(h) && mostly(i, (c) => parseWorkDays(schoolDays(c)?.rest ?? c) !== null)));
   // last of all, so that no other field loses its column; "ja" and "nein" are no day to go by
   const today = new Date().toISOString().slice(0, 10);
   const reads = (field: DateField, i: number, fits: (c: string) => boolean) => rows.some((r) => ((c) => fits(c) && !!contractDay(field, c, today, today))(filled(r[i])));
@@ -313,6 +316,28 @@ const lengthsOf = (text: string, pause: number, loose = false): DayHours | null 
   const times = parseDayTimes(text, loose);
   return times ? Object.fromEntries(Object.entries(times).map(([d, x]) => [d, x.reduce((n, w) => n + minutesOf(w.to) - minutesOf(w.from), 0) - (x.length === 1 && minutesOf(x[0].to) - minutesOf(x[0].from) > 360 ? pause : 0)])) : parseDayLengths(text, loose);
 };
+/** "Di-Sa, Berufsschule Mi", "Mo-Fr (Mi Berufsschule)": the days of school, and the text without them. Without days it is in weeks of its own. */
+function schoolDays(text: string): { rest: string; days: number[] | null } | null {
+  const after = /^(.+?)[\s,;(+]+(?:berufsschule|bs)\b[\s:]*(?:jeden |am |immer )?([^()]*?)\)?$/i.exec(text);
+  const before = /^(.+?)[\s,;(+]+(\p{L}+\.?) (?:berufsschule|bs)\)?$/iu.exec(text);
+  for (const m of [before, after]) {
+    const days = m && parseWorkDays(m[2]);
+    if (m && Array.isArray(days)) return { rest: m[1], days };
+  }
+  return after && /^(geblockt|block\p{L}*|im block|)$/iu.test(after[2]) ? { rest: after[1], days: null } : null;
+}
+/** Opening hours and the hours of the contract: what lies between them is the break of the days over six hours, if it can be one. In whole minutes, so that the week is as in the contract. */
+function withBreak(text: string, weeklyMinutes: number): { hours: DayHours; pause: number } | null {
+  const times = parseDayTimes(text);
+  const hours = times && lengthsOf(text, 0);
+  const long = hours ? Object.keys(hours).map(Number).filter((d) => times[d].length === 1 && hours[d]! > 360) : [];
+  if (!hours || !long.length) return null;
+  const over = Object.values(hours).reduce((n: number, m) => n + (m ?? 0), 0) - weeklyMinutes;
+  const pause = over / long.length;
+  if (pause < 30 || pause > 120) return null;
+  long.forEach((d, i) => (hours[d]! -= Math.floor(pause) + (i >= long.length - (over % long.length) ? 1 : 0)));
+  return { hours, pause: Math.round(pause) };
+}
 const minutesOf = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3));
 
 /** Hours of the week, also as "20 Std/Woche" or as a share of full-time work. */
@@ -428,6 +453,8 @@ function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: strin
     const full = first && last ? `${first} ${written === last ? single : last}` : swapped ? `${swapped[2]} ${swapped[1]}` : first && !whole.toLowerCase().includes(first.toLowerCase()) ? `${first} ${whole}` : whole;
     const name = full.trim();
     if (skip.has(i)) return { row: i + 1, state: 'skipped', name: filledCells(r).join(' '), email: '', personnelNo: null, weeklyMinutes: 0, usualHours: true, workDays: [], byRoster: false, startDate: null, probation: null, fixedTerm: null, allIn: false, vacationDays: 0, vacationLeft: null, openingBalanceMinutes: 0, department: null, hourlyCost: null, phone: null, lang: null, birthDate: null };
+    const school = schoolDays(cell('workDays'));
+    if (school) r = r.map((c, j) => (j === columns.workDays ? school.rest : c));
     const email = (cell('email') || inName?.[1] || '').replace(/^mailto:/i, '').toLowerCase();
     const errors: string[] = [];
     const faults: StaffField[] = [];
@@ -450,7 +477,7 @@ function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: strin
     const days = read<number[] | 'plan' | null>('workDays', null, (t) => parseWorkDays(t) ?? daysByNumber(t, defaults.targetMode === 'plan'), 'Arbeitstage unklar, z. B. Mo–Fr oder Dienstplan');
     // a number of days says nothing against the roster
     const byRoster = days === 'plan' || (defaults.targetMode === 'plan' && (days === null || !!daysByNumber(cell('workDays'), true)));
-    const workDays = Array.isArray(days) ? days : defaults.workDays;
+    const workDays = [...new Set([...(Array.isArray(days) ? days : defaults.workDays), ...(byRoster ? [] : (school?.days ?? []))])].sort();
     const hoursText = withHours?.[2] ?? cell('weeklyHours');
     // a share of full-time work: "50 %", 50 below "Ausmaß in %", or 0.5
     const share = inPercent ? hoursText : heading('weeklyHours').includes('ausmaß') && /^(1|[01][.,]\d+)$/.test(hoursText) ? String(Number(hoursText.replace(',', '.')) * 100) : '';
@@ -489,6 +516,7 @@ function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: strin
       ...listPhone(cell('phone')),
       ...spoken(cell('lang')),
     };
+    if (school) row.datesLeftOut = [school.days ? `Berufsschule am ${describeDays(school.days)}: bitte als Abwesenheit „jede Woche nur am ${describeDays(school.days)}“ eintragen` : 'Berufsschule in Blöcken: bitte als Abwesenheit eintragen, sobald die Wochen feststehen'];
     if (req.leftFromLastYear && row.vacationLeft !== null && !(startDate && startDate.slice(0, 4) >= today.slice(0, 4))) row.vacationLeft += row.vacationDays;
     for (const [f, label] of [['probation', 'Probezeit'], ['fixedTerm', 'Befristung']] as const) {
       const text = cell(f);
@@ -517,7 +545,9 @@ function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: strin
       // "7.30 h" may be half past seven
       const clock = cell('workDays').replace(/(\d)[.,]([0-5]\d)(?=\s*(?:h|std|stunden?)\b)/gi, '$1:$2');
       const hours = [cell('workDays'), clock].flatMap((text) => [0, 30].map((pause) => lengthsOf(text, pause, true)!)).find((h) => fitsWeek(Object.keys(h).map(Number), row.weeklyMinutes, h));
-      if (hours) row.dayHours = new Set(Object.values(hours)).size > 1 ? hours : undefined;
+      const open = hours ? null : withBreak(cell('workDays'), row.weeklyMinutes);
+      if (open) row.pause = open.pause;
+      if (hours || open) row.dayHours = new Set(Object.values(hours ?? open!.hours)).size > 1 ? (hours ?? open!.hours) : undefined;
       // the hours of the week may stand there once more
       else if (!(vague && Object.values(vague).every((m) => m === row.weeklyMinutes)) && (times || hoursText)) (row.datesLeftOut ??= []).push(`Zeiten „${cell('workDays')}“ ergeben nicht ${formatMinutes(row.weeklyMinutes)} h pro Woche, ${row.dayHours ? 'es gelten die üblichen Tageslängen' : 'die Tage sind gleich lang verteilt'}`);
     }

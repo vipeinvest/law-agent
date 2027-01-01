@@ -712,3 +712,37 @@ it('a column of its own says who has an all-in contract', async () => {
   // what somebody earns or a remark is no contract
   expect((await read('Name\tAnmerkung\nAnna Ja\tkein All-in\nBea Nein\tneu')).columns.allIn ?? null).toBeNull();
 });
+
+it('opening hours with a longer break: what is missing to the hours of the week is the break of the long days', async () => {
+  const t = await list(`Name\tArbeitszeit\tStunden/Woche
+Anna Wolf\tFr 9-18\t8
+Mirjana Petrovic\tMi 12-20, Do 12-20, Sa 8-14\t20
+Yvonne Berger\tDi-Fr 9-18, Sa 8-13\t38,5
+Selma Kaya\tDi-Fr 9-18, Sa 8-13\t39
+Bea Zuviel\tMo-Fr 8-18\t25
+Cora Kurz\tMo-Fr 8-13\t24`);
+  type R = { dayHours?: Record<number, number>; pause?: number; datesLeftOut?: string[] };
+  expect(t.rows.map((r: R) => [r.dayHours ?? null, r.pause ?? null, r.datesLeftOut?.length ?? 0])).toEqual([
+    [null, 60, 0],
+    [{ 3: 420, 4: 420, 6: 360 }, 60, 0],
+    // 37 and a half minutes: whole ones, and the week is as in the contract
+    [{ 2: 503, 3: 503, 4: 502, 5: 502, 6: 300 }, 38, 0],
+    [{ 2: 510, 3: 510, 4: 510, 5: 510, 6: 300 }, null, 0], // half an hour, as the law has it
+    [null, null, 1],
+    [null, null, 1],
+  ]);
+});
+
+it('a day of vocational school is a day of work, and the list says where it belongs', async () => {
+  const t = await list(`Name\tArbeitszeit\tStunden/Woche
+Lea Hofbauer\tDi-Sa, Berufsschule Mi\t40
+Max Lehrling\tDi, Do-Sa (Mi Berufsschule)\t40
+Ina Woche\tMo-Fr, Berufsschule geblockt\t40`);
+  type R = { state: string; workDays: number[]; datesLeftOut?: string[] };
+  const note = 'Berufsschule am Mi: bitte als Abwesenheit „jede Woche nur am Mi“ eintragen';
+  expect(t.rows.map((r: R) => [r.state, r.workDays, r.datesLeftOut])).toEqual([
+    ['new', [2, 3, 4, 5, 6], [note]],
+    ['new', [2, 3, 4, 5, 6], [note]],
+    ['new', [1, 2, 3, 4, 5], ['Berufsschule in Blöcken: bitte als Abwesenheit eintragen, sobald die Wochen feststehen']],
+  ]);
+});
