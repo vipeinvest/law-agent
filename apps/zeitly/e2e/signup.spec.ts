@@ -788,6 +788,11 @@ test('an installer: the customer signs on the phone, also in the cellar, and the
   const pdf = await office.request.get('/api/export/slips?offen=1');
   expect([pdf.status(), pdf.headers()['content-type']]).toEqual([200, 'application/pdf']);
   if (process.env.SHOT) writeFileSync(`${process.env.SHOT}/scheine.pdf`, await pdf.body());
+  // the list fits a phone as well
+  const size = page.viewportSize()!;
+  await page.setViewportSize({ width: 360, height: 740 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  await page.setViewportSize(size);
   await page.getByLabel('Alle 2 auswählen').check();
   await page.getByRole('button', { name: '2 als verrechnet markieren' }).click();
   await expect(page.getByText('Alle Arbeitsscheine sind verrechnet.')).toBeVisible();

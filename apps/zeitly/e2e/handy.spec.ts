@@ -2673,7 +2673,7 @@ test('a hold keeps a person out of the yearly deletion', async ({ browser }) => 
 test('the tables of the office fit a phone without sliding them', async ({ browser }) => {
   const owner = await ownerContext(browser, { width: 360, height: 740 });
   const page = await owner.newPage();
-  for (const path of ['/admin', '/admin/mitarbeiter', '/admin/export', '/admin/projekte', '/admin/arbeitsscheine', '/admin/protokoll']) {
+  for (const path of ['/admin', '/admin/mitarbeiter', '/admin/export', '/admin/projekte', '/admin/protokoll']) {
     await page.goto(path);
     const table = page.locator('table').first();
     await expect(table, path).toBeVisible();
