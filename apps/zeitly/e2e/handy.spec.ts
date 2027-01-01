@@ -4232,15 +4232,15 @@ test('objects come from a list, with a price for the month and the hours planned
   await expect(page.getByLabel('Kürzel')).toBeInViewport();
   await expect(page.getByLabel('Abrechnung')).toHaveValue('month');
   await expect(page.getByLabel('Pauschale im Monat netto (€)')).toHaveValue('640');
-  await page.getByLabel('Geplante Stunden im Monat').fill('2,5');
+  await page.getByLabel('Kalkulierte Stunden im Monat').fill('2,5');
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/objekt.png` });
   await page.getByRole('button', { name: 'Speichern' }).click();
-  await expect(row).toContainText('von 2:30 h geplant');
+  await expect(row).toContainText('von 2:30 h kalkuliert');
   const href = (await row.getByRole('link').getAttribute('href'))!;
   expect((await owner.request.post('/api/entries', { data: { userId: id, date: day, start: '08:00', end: '12:00', breakMinutes: 0, projectId: href.split('/').pop() } })).status()).toBe(201);
   await page.reload();
-  await expect(row).toContainText('1:30 h mehr als geplant');
-  const [told, other] = await Promise.all([row.getByText('1:30 h mehr als geplant'), row.getByText('von 2:30 h geplant')].map(async (x) => (await x.boundingBox())!));
+  await expect(row).toContainText('1:30 h mehr als kalkuliert');
+  const [told, other] = await Promise.all([row.getByText('1:30 h mehr als kalkuliert'), row.getByText('von 2:30 h kalkuliert')].map(async (x) => (await x.boundingBox())!));
   expect(told.x + told.width).toBeLessThanOrEqual(other.x);
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/objekte.png`, fullPage: true });
   const last = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 0)).toISOString().slice(0, 10);
@@ -4250,6 +4250,40 @@ test('objects come from a list, with a price for the month and the hours planned
   await page.goto(`${href}?von=${last.slice(0, 7)}-02&bis=${last}`);
   await expect(page.getByText('Die Pauschale gilt für ganze Monate.')).toBeVisible();
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/objekt-seite.png`, fullPage: true });
+  await owner.close();
+});
+
+test('the roster by project names where nobody comes, and a tap looks for somebody', async ({ browser }) => {
+  const owner = await ownerContext(browser);
+  const page = await owner.newPage();
+  const tag = `W${Date.now() % 1e6}`;
+  const { id } = await createPerson(browser, `Ines Insel ${tag}`, { startDate: '2024-01-01' });
+  const project = (await (await owner.request.post('/api/admin/projects', { data: { code: tag, name: `Schule ${tag}`, customer: 'Gemeinde', plannedMinutes: 1300 } })).json()).project.id;
+  const at = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
+  const ahead = 35 + ((8 - new Date().getUTCDay()) % 7); // a Monday in five weeks
+  const monday = at(ahead);
+  await page.goto(`/admin/dienstplan/projekte?w=${monday}`);
+  const row = page.getByTestId('project-week').filter({ hasText: `Schule ${tag}` });
+  await expect(row).toContainText('In dieser Woche ist niemand eingeteilt.');
+  const shift = { userId: id, date: monday, also: [at(ahead + 1)], start: '06:00', end: '09:00', breakMinutes: 0, location: 'field', projectId: project };
+  expect((await owner.request.post('/api/admin/shifts', { data: { action: 'upsert', shift } })).ok()).toBe(true);
+  expect((await owner.request.post('/api/absences', { data: { userId: id, type: 'sick', dateFrom: monday, dateTo: monday } })).ok()).toBe(true);
+  await page.goto(`/admin/dienstplan?w=${monday}`);
+  await page.waitForLoadState('networkidle');
+  await page.getByRole('button', { name: 'Weitere' }).click();
+  await page.getByRole('link', { name: 'Nach Projekt' }).click();
+  await expect(row).toContainText(`Ines Insel ${tag} fällt aus`);
+  await expect(row).toContainText('3:00 h');
+  await expect(row).toContainText('rund 5:00 h pro Woche kalkuliert');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  if (process.env.SHOT) await row.screenshot({ path: `${process.env.SHOT}/woche-projekt.png` });
+  if (process.env.SHOT) {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.screenshot({ path: `${process.env.SHOT}/woche-projekt-breit.png` });
+    await page.setViewportSize({ width: 390, height: 844 });
+  }
+  await row.getByRole('link', { name: /fällt aus/ }).click();
+  await expect(page.getByRole('dialog')).toContainText(`Ines Insel ${tag}`);
   await owner.close();
 });
 

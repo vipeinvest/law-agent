@@ -1,0 +1,68 @@
+import { afterAll, beforeAll, expect, it, vi } from 'vitest';
+import { createBench, nextHeadersMock, type Bench } from '../helpers/app';
+vi.mock('next/headers', () => nextHeadersMock());
+import * as projects from '@/app/api/admin/projects/route';
+import { projectWeek } from '@/lib/project-week';
+
+/** The week by object: is somebody there on each day it is sold for? */
+let b: Bench;
+let owner: string, lead: string, ayse: string, ionela: string;
+const ids: Record<string, string> = {};
+const MONDAY = '2027-01-11';
+const shift = (user: string | null, date: string, start: string, end: string, project: string, status = 'published') =>
+  b.db.query(`insert into zt_shifts (org_id, user_id, date, start_time, end_time, break_minutes, location, project_id, status, created_by) values ($1,$2,$3,$4,$5,0,'field',$6,$7,$8)`, [b.orgId, user, date, start, end, ids[project], status, owner]);
+const away = (user: string, from: string, to: string, more = '') => b.db.query(`insert into zt_absences (org_id, user_id, type, date_from, date_to, status${more ? ', ' + more.split('=')[0] : ''}) values ($1,$2,'sick',$3,$4,'approved'${more ? ', ' + more.split('=')[1] : ''})`, [b.orgId, user, from, to]);
+const week = async (who = owner) => projectWeek(b.db, await b.session(who), MONDAY);
+const brief = (r: Awaited<ReturnType<typeof week>>['rows'][number]) => Object.values(r.days).flat().map((x) => `${x.date.slice(8)} ${x.start} ${x.name ?? '–'} ${x.state}`);
+
+beforeAll(async () => {
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date('2027-01-08T09:00:00Z') });
+  b = await createBench();
+  owner = await b.addUser('owner', 'Dragana Chefin');
+  lead = await b.addUser('manager', 'Marija Leitung');
+  ayse = await b.addUser('employee', 'Ayse Frueh', { startDate: '2026-01-01' }, lead);
+  ionela = await b.addUser('employee', 'Ionela Spaet', { startDate: '2026-01-01' });
+  await b.as(owner);
+  for (const [code, more] of [['SCHULE', { plannedMinutes: 6000 }], ['ARZT', {}], ['LEER', { plannedMinutes: 780 }], ['ALT', { active: false, plannedMinutes: 600 }], ['RUHIG', {}]] as const)
+    ids[code] = (await b.call(projects.POST, { body: { code, name: `Objekt ${code}`, customer: 'Gemeinde', ...more } })).body.project.id;
+  await shift(ionela, '2027-01-11', '17:00', '22:00', 'SCHULE');
+  await shift(ionela, '2027-01-12', '17:00', '22:00', 'SCHULE', 'draft');
+  await shift(ionela, '2027-01-13', '17:00', '22:00', 'SCHULE');
+  await shift(ayse, '2027-01-11', '05:00', '08:00', 'SCHULE');
+  await shift(null, '2027-01-14', '17:00', '22:00', 'SCHULE', 'draft');
+  await shift(ayse, '2027-01-12', '05:00', '07:00', 'ARZT');
+  await shift(ayse, '2027-01-18', '05:00', '07:00', 'ARZT');
+  await away(ionela, '2027-01-11', '2027-01-11');
+  await away(ionela, '2027-01-13', '2027-01-13', 'half_day=true');
+});
+afterAll(async () => {
+  vi.useRealTimers();
+  await b.close();
+});
+
+it('shows for each object who is there, and where nobody is', async () => {
+  const { rows, gaps } = await week();
+  expect(rows.map((r) => r.code)).toEqual(['ARZT', 'LEER', 'SCHULE']); // closed ones and those with neither plan nor hours are left out
+  const school = rows[2];
+  expect(brief(school)).toEqual(['11 05:00 Ayse Frueh set', '11 17:00 Ionela Spaet away', '12 17:00 Ionela Spaet draft', '13 17:00 Ionela Spaet set', '14 17:00 – open']);
+  expect(school).toMatchObject({ minutes: 13 * 60, gaps: 2, perWeek: 1380, empty: false }); // 100 hours a month are 23 a week
+  expect(rows[1]).toMatchObject({ minutes: 0, gaps: 0, perWeek: 180, empty: true });
+  expect(rows[0]).toMatchObject({ minutes: 120, perWeek: null, empty: false });
+  expect(gaps).toBe(2);
+  // why somebody is away is nothing for this page
+  expect(JSON.stringify(rows)).not.toMatch(/sick|krank/i);
+});
+
+it('who leads a team sees the objects of the own people and no empty ones, as others may be there', async () => {
+  const { rows } = await week(lead);
+  expect(rows.map((r) => [r.code, brief(r)])).toEqual([
+    ['ARZT', ['12 05:00 Ayse Frueh set']],
+    ['SCHULE', ['11 05:00 Ayse Frueh set', '14 17:00 – open']], // without departments everybody who leads may fill it
+  ]);
+});
+
+it('after the last day of work nobody comes any more', async () => {
+  await b.db.query(`update zt_users set employment = employment || '{"endDate":"2027-01-11"}' where id = $1`, [ayse]);
+  expect((await week()).rows[0]).toMatchObject({ code: 'ARZT', gaps: 1, minutes: 0 });
+  await b.db.query(`update zt_users set employment = employment - 'endDate' where id = $1`, [ayse]);
+});

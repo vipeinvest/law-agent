@@ -63,7 +63,7 @@ function TeamProjects({ projects }: { projects: Array<{ id: string; code: string
                 </span>
                 <span className="shrink-0 text-right tabular-nums">
                   {fmtH(p.now)}
-                  {p.planned !== null && <span className="block text-xs text-muted">geplant {fmtH(p.planned)} im Monat</span>}
+                  {p.planned !== null && <span className="block text-xs text-muted">kalkuliert {fmtH(p.planned)} im Monat</span>}
                   <span className="block text-xs text-muted">Vormonat {fmtH(p.before)}</span>
                 </span>
               </Link>

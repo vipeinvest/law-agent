@@ -2,7 +2,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import clsx from 'clsx';
-import { BadgeCheck, PhoneCall, Copy, CopyPlus, Euro, ListChecks, Plus, Printer, Send, Trash2, X } from 'lucide-react';
+import { BadgeCheck, PhoneCall, Copy, CopyPlus, Euro, FolderKanban, ListChecks, Plus, Printer, Send, Trash2, X } from 'lucide-react';
 import { Badge, Field, SeverityBadge, Spinner } from '@/components/ui';
 import { availabilityFor, availabilityOn, type Availability } from '@/domain/availability';
 import { AvailabilityEditor } from '@/components/AvailabilityEditor';
@@ -622,6 +622,11 @@ export function Planner({ monday, days, holidays, today, departments, department
         <button className={clsx('btn-ghost btn-sm border border-line', less)} onClick={() => window.print()} disabled={!printable}>
           <Printer className="w-4 h-4" /> Drucken
         </button>
+        {projects.length > 0 && (
+          <Link className={clsx('btn-ghost btn-sm border border-line', less)} href={`/admin/dienstplan/projekte?w=${monday}`}>
+            <FolderKanban className="w-4 h-4" /> Nach Projekt
+          </Link>
+        )}
         <Link className={clsx('btn-ghost btn-sm border border-line', less)} href="/admin/qualifikationen">
           <BadgeCheck className="w-4 h-4" /> Qualifikationen
         </Link>

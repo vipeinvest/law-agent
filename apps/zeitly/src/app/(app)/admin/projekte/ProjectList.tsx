@@ -64,7 +64,7 @@ function ProjectListOpen({ done }: { done: () => void }) {
               <li key={r.row} className="py-2 flex items-start justify-between gap-3">
                 <span className="min-w-0 [overflow-wrap:anywhere]">
                   <span className="font-medium">{r.name || `Zeile ${r.row}`}</span>
-                  <span className="block text-xs text-muted">{[r.code, r.customer, r.plannedMinutes !== null && `${fmtH(r.plannedMinutes)} im Monat geplant`].filter(Boolean).join(', ')}</span>
+                  <span className="block text-xs text-muted">{[r.code, r.customer, r.plannedMinutes !== null && `${fmtH(r.plannedMinutes)} im Monat kalkuliert`].filter(Boolean).join(', ')}</span>
                   {r.message && <span className="block text-xs text-red-700">{r.message}</span>}
                 </span>
                 <span className="shrink-0 text-right">

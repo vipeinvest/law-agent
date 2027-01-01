@@ -116,7 +116,7 @@ export default async function ProjectPage({ params, searchParams }: { params: { 
         <>
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
             <Stat label="Stunden gesamt" value={fmtH(total)} hint={report.travel ? `davon ${fmtH(report.travel)} Reisezeit` : undefined} />
-            {planned > 0 && <Stat label="Geplant" value={fmtH(planned)} hint={beyond > 0 ? (to < today ? `${fmtH(beyond)} mehr gebraucht` : `schon ${fmtH(beyond)} mehr gebraucht`) : to < today ? `${fmtH(-beyond)} weniger gebraucht` : `${fmtH(-beyond)} noch übrig`} />}
+            {planned > 0 && <Stat label="Kalkuliert" value={fmtH(planned)} hint={beyond > 0 ? (to < today ? `${fmtH(beyond)} mehr gebraucht` : `schon ${fmtH(beyond)} mehr gebraucht`) : to < today ? `${fmtH(-beyond)} weniger gebraucht` : `${fmtH(-beyond)} noch übrig`} />}
             {bill && <Stat label="Betrag netto" value={fmtAmount(bill.amount, 'eur')} hint={bill.parts.length === 1 ? `${fmtAmount(bill.parts[0].rate, 'eur')} ${bill.parts[0].months ? 'im Monat' : 'je Stunde'}` : bill.parts.map((x) => `${x.label} ${fmtAmount(x.amount, 'eur')}`).join(', ')} />}
           </div>
           <Card title="Stundennachweis für den Kunden">

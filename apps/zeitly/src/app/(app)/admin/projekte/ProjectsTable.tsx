@@ -40,7 +40,7 @@ function Hours({ m, planned }: { m: Month; planned: number | null }) {
     <>
       {fmtH(m.minutes)}
       {planned !== null && planned > 0 && (
-        <span className={clsx('block text-xs whitespace-normal', beyond > 0 ? 'text-red-700 font-medium' : 'text-muted')}>{beyond > 0 ? `${fmtH(beyond)} mehr als geplant` : `von ${fmtH(planned)} geplant`}</span>
+        <span className={clsx('block text-xs whitespace-normal', beyond > 0 ? 'text-red-700 font-medium' : 'text-muted')}>{beyond > 0 ? `${fmtH(beyond)} mehr als kalkuliert` : `von ${fmtH(planned)} kalkuliert`}</span>
       )}
       {m.cost > 0 && (
         <span className="block text-xs text-muted">
@@ -97,7 +97,7 @@ export function ProjectsTable({ projects }: { projects: Row[] }) {
     const monthlyPrice = flat && monthly.trim() ? parseEuro(monthly) : null;
     const plannedMinutes = planned.trim() ? parseHours(planned) : null;
     if (flat && (monthlyPrice === null || monthlyPrice > 999_999)) return setErr('Bitte die Pauschale als Betrag angeben, z. B. 980 oder 1.240,50.');
-    if (planned.trim() && plannedMinutes === null) return setErr('Bitte die geplanten Stunden als Zahl angeben, z. B. 40 oder 22,5.');
+    if (planned.trim() && plannedMinutes === null) return setErr('Bitte die kalkulierten Stunden als Zahl angeben, z. B. 40 oder 22,5.');
     if (!flat && RATES.some(({ key }) => rates[key].trim() && (amounts[key] === null || amounts[key]! > 9999))) return setErr('Bitte den Stundensatz als Betrag angeben, z. B. 85 oder 85,50.');
     if (amounts.rate === null && (amounts.helperRate !== null || amounts.travelRate !== null)) return setErr('Bitte auch den Stundensatz angeben. Die anderen Sätze gelten nur an seiner Stelle.');
     setBusy(true);
@@ -152,7 +152,7 @@ export function ProjectsTable({ projects }: { projects: Row[] }) {
                   <input id={`p-${key}`} className="input" inputMode="decimal" placeholder={example} value={rates[key]} onChange={(e) => setRates({ ...rates, [key]: e.target.value })} />
                 </Field>
               ))}
-              <Field label="Geplante Stunden im Monat" htmlFor="p-plan">
+              <Field label="Kalkulierte Stunden im Monat" htmlFor="p-plan">
                 <input id="p-plan" className="input" inputMode="decimal" placeholder="z. B. 40" value={planned} onChange={(e) => setPlanned(e.target.value)} />
               </Field>
               <Field label="Farbe" htmlFor="p-col">
