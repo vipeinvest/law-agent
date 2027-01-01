@@ -5,7 +5,7 @@ import { z } from 'zod';
 import type { DbClient } from '@/db/client';
 import { parseEuro } from '@/domain/costs';
 import { parseDays, parseHours } from '@/domain/hours';
-import { daysByNumber, parseDayLengths, parseDayTimes, parseWorkDays, twoLengths, weekInDays, weeksInTurn } from '@/domain/work-days';
+import { daysByNumber, onlyWhenCalled, parseDayLengths, parseDayTimes, parseWorkDays, twoLengths, weekInDays, weeksInTurn } from '@/domain/work-days';
 import { addDays, addYears, formatMinutes, toISODate } from '@/domain/time';
 import { describeDays } from '@/domain/contract';
 import { fitsWeek, usualDayHours, type DayHours } from '@/domain/day-hours';
@@ -393,6 +393,7 @@ const minutesOf = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3))
 
 /** Hours of the week, also as "20 Std/Woche" or as a share of full-time work. */
 function weekHours(s: string, full = 2400): number | null {
+  if (onlyWhenCalled(s)) return 0;
   const share = /^(\d{1,3}(?:[.,]\d+)?) ?%$/.exec(s);
   if (share) return ((p) => (p > 0 && p <= 100 ? Math.round((full * p) / 100) : null))(Number(share[1].replace(',', '.')));
   const n = parseHours(s.replace(/wochen(?=st)/i, '').replace(/ ?(?:\/|pro|je|p\.)? ?w(?:o(?:che)?|ö(?:ch(?:entl(?:ich)?)?)?)?\.?$/i, ''));
@@ -539,7 +540,7 @@ function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: strin
     if (three) wrong('workDays', 'Drei Wochen im Wechsel gehen nur nach Dienstplan. Schreib „Dienstplan“ in die Spalte');
     const days = read<number[] | 'plan' | null>('workDays', null, (t) => (three ? 'plan' : (parseWorkDays(t) ?? daysByNumber(t, defaults.targetMode === 'plan'))), 'Arbeitstage unklar, z. B. Mo–Fr oder Dienstplan');
     // a number of days says nothing against the roster
-    const byRoster = days === 'plan' || (defaults.targetMode === 'plan' && (days === null || !!daysByNumber(cell('workDays'), true)));
+    const byRoster = days === 'plan' || (days === null && onlyWhenCalled(cell('weeklyHours'))) || (defaults.targetMode === 'plan' && (days === null || !!daysByNumber(cell('workDays'), true)));
     const workDays = [...new Set([...(Array.isArray(days) ? days : defaults.workDays), ...(byRoster ? [] : (school?.days ?? []))])].sort();
     const hoursText = withHours?.[2] ?? cell('weeklyHours');
     // a share of full-time work: "50 %", 50 below "Ausmaß in %", or 0.5

@@ -899,3 +899,11 @@ it('a care service: vacation stands in hours, and a day of it is as long as a da
   const many = await read('Name;Wochenstunden;Resturlaub\nAnna Ast;40;185');
   expect((await post({ table: many.table, columns: many.columns })).rows[0].error).toBe('185 Tage Resturlaub sind sehr viel. Sind es Stunden, schreib „185 h“');
 });
+
+it('a security company: duties without days, and people who only come when they are called', async () => {
+  const LIST = ['Pers.Nr.;Name;Funktion;Wochenstunden;Dienste;Abteilung', '11;Kovac Dragan;Wachorgan;48;12-Std-Dienste;Bewachung', '12;Huber Franz;Revierfahrer;40;Nachtdienst;Revier', '13;Steiner Lisa;Disponentin;38,5;Mo-Do 8-17, Fr 8-14:30;Büro', '14;Pichler Max;Ordner;fallweise;nach Bedarf;Event', '15;Maier Eva;Ordnerin;n. Bedarf;;Event'].join('\n');
+  const { table, columns } = await read(LIST);
+  const r = (await post({ table, columns })).rows;
+  expect(r.map((x: { error?: string }) => x.error)).toEqual([undefined, undefined, undefined, undefined, undefined]);
+  expect(r.map((x: { weeklyMinutes: number; byRoster: boolean }) => [x.weeklyMinutes, x.byRoster])).toEqual([[2880, true], [2400, true], [2310, false], [0, true], [0, true]]);
+});

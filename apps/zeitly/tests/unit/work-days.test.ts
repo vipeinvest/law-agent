@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { daysByNumber, parseWorkDays, weeksInTurn } from '@/domain/work-days';
 
 it('reads work days the way people write them', () => {
@@ -66,4 +66,14 @@ it('a short and a long week in turn, as on building sites', () => {
   }
   // three weeks in turn, always short, or something else altogether
   for (const text of ['lange/lange/kurze Woche', 'kurze Woche', 'kurz/kurz', 'Mo-Fr', 'Freitag frei', 'Mo-Mi/Do-Fr', 'jeden 2. Montag frei', 'wechselnd', '']) expect(weeksInTurn(text), text).toBe(false);
+});
+
+describe('duties that only a roster can hold', () => {
+  it.each(['12-Std-Dienste', '12 Stunden Dienst', '12h-Schichten', '24-h-Dienste', 'Tag/Nacht', 'Tag- und Nachtdienst', 'Tag- u. Nachtdienste', 'Nachtdienst', 'nur Nachtdienste', 'Früh/Spät', 'Früh, Spät, Nacht', 'Früh- und Spätdienst', '3-Schicht', '3-Schicht-Betrieb', '2-Schichtbetrieb', 'Dreischicht', 'Schichtbetrieb', 'im Radl', 'Radldienst', 'nach Bedarf', 'bei Bedarf', 'auf Abruf', 'rollierend'])('%s', (t) => {
+    expect(parseWorkDays(t)).toBe('plan');
+  });
+  it.each(['Tag', 'Nacht', 'früh', 'Bedarf', '12 Std', 'macht Nachtdienst und Revier', 'Bereitschaft'])('not %s', (t) => {
+    expect(parseWorkDays(t)).not.toBe('plan');
+  });
+  it('days that are named win', () => expect(parseWorkDays('Mo-Fr Nachtdienst')).toEqual([1, 2, 3, 4, 5]));
 });

@@ -6,6 +6,12 @@ const NAMES = ['montags?', 'dienstags?', 'mittwochs?', 'donnerstags?', 'freitags
 const SHORT = ['mo', 'di', 'mi', 'do', 'fr', 'sa', 'so'];
 const ROSTER = /^(dienstplan|schichtplan|plan|dp|schichtdienst|wechseldienst|turnus|turnusdienst)$/;
 const CHANGING = new RegExp(`${ROSTER.source}|^(wechselnde?|variabel|unterschiedlich|flexibel)$`);
+const PART = '(?:tag|nacht|früh|spät|nachmittag)';
+/** Duties that say nothing about the days: "12-Std-Dienste", "Tag/Nacht", "3-Schicht-Betrieb", "nach Bedarf". */
+const DUTY = new RegExp(`^(?:nur |im )?(?:\\d{1,2}[ -]?(?:h|std\\.?|stunden)[ -]?(?:dienste?n?|schicht(?:en)?)|${PART}(?:dienste?|schicht)?-?(?:(?: ?[/,+&] ?| und | u\\.? )${PART}(?:dienste?|schicht)?-?)+|nacht(?:dienste?|schicht(?:en)?)|(?:[2-5][ -]?|zwei|drei|vier|fünf)?schicht(?:[ -]?betrieb)?|radl(?:dienst)?|rollierend)$`);
+/** Somebody who only comes when called has no hours of the week either. */
+const CALLED = /^(?:(?:nach|bei|n\.?|je nach) ?bedarf|auf abruf|fallweise|gelegentlich)$/;
+export const onlyWhenCalled = (text: string): boolean => CALLED.test(text.trim().toLowerCase().replace(/\s+/g, ' '));
 const FILLER = /(?<!\p{L})(?:je|nach|laut|lt|gemäß|dem|tage)(?!\p{L})\.?/gu;
 const dayOf = (word: string) => 1 + Math.max(SHORT.indexOf(word), NAMES.findIndex((re) => new RegExp(`^(?:${re})$`).test(word)));
 
@@ -91,10 +97,11 @@ export function weeksInTurn(text: string): boolean {
 export function parseWorkDays(text: string): number[] | 'plan' | null {
   if (weeksInTurn(text)) return [1, 2, 3, 4, 5];
   // the part of the day says nothing about which days
-  const t = text.trim().toLowerCase().replace(/(?<=\p{L}[.,]?) \(?(?:vormittags?|nachmittags?|ganztags|halbtags|abends?|nachts?|früh)\)?$/u, '');
+  const t = text.trim().toLowerCase().replace(/(?<=\p{L}[.,]?) \(?(?:vormittags?|nachmittags?|ganztags|halbtags|abends?|nachts?|früh|(?:tag|nacht|früh|spät)(?:dienste?|schicht))\)?$/u, '');
   // only these words: "macht den Dienstplan" says something else
   const words = t.split(/[^\p{L}]+/u).filter(Boolean);
   if (words.some((w) => CHANGING.test(w)) && words.every((w) => CHANGING.test(w) || /^(je|nach|laut|lt|gemäß|dem|tage)$/.test(w))) return 'plan';
+  if (onlyWhenCalled(text) || DUTY.test(text.trim().toLowerCase().replace(/\s+/g, ' ').replace(/[.,;]$/, ''))) return 'plan';
   const times = /\d/.test(t) && (parseDayTimes(t, true) ?? parseDayLengths(t, true));
   if (times) return Object.keys(times).map(Number);
   const changing = words.filter((w) => CHANGING.test(w));
