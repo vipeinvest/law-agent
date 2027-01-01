@@ -31,6 +31,10 @@ it('no time at all is no day', () => {
 it('tidying up long after the last guest and the way home after a night belong to the evening', () => {
   expect(laid('12:00-20:30', '00:10-02:00')).toEqual([[12, 20.5], [24 + 1 / 6, 26]]);
   expect(laid('18:00-05:00', '06:30-07:30')).toEqual([[18, 29], [30.5, 31.5]]);
+  // where it can be either, the order says which: the morning that is written down first was first
+  expect(laid('04:00-07:00', '18:00-00:00')).toEqual([[4, 7], [18, 24]]);
+  expect(laid('18:00-00:00', '04:00-07:00')).toEqual([[18, 24], [28, 31]]);
+  expect(laid('06:30-10:00', '22:00-05:00')).toEqual([[6.5, 10], [22, 29]]);
   // breakfast and a late evening on the same day
   expect(laid('05:00-08:00', '18:00-02:00')).toEqual([[5, 8], [18, 26]]);
 });

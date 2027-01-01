@@ -41,7 +41,7 @@ export function parseDayTimes(text: string, loose = false): DayTimes | null {
     // another part of the days before
     if (!days || !(loose ? /^\s*(?:[,;+&/]|und|u\.?)\s*$/ : /^\s*(?:[,;+&]|und|u\.?)\s*$/).test(m[1])) days = daysIn(m[1].replace(/^[\s,;:]+|[\s,;:]+$/g, ''));
     const [from, to] = [[m[2], m[3]], [m[4], m[5]]].map(([h, min]) => `${h.padStart(2, '0')}:${min ?? '00'}`);
-    if (!days || from === to || (from > to && !isNight(from, to)) || to > '24:00' || [from, to].some((x) => x.slice(3) > '59') || days.some((d) => out[d]?.some((x) => overlap(x, { from, to })))) return null;
+    if (!days || from === to || from >= '24:00' || (from > to && !isNight(from, to)) || to > '24:00' || [from, to].some((x) => x.slice(3) > '59') || days.some((d) => out[d]?.some((x) => overlap(x, { from, to })))) return null;
     for (const d of days) out[d] = [...(out[d] ?? []), { from, to }].sort((x, y) => x.from.localeCompare(y.from));
   }
   const parts = Object.values(out);
@@ -99,8 +99,10 @@ export function weeksInTurn(text: string): boolean {
 
 const PART_OF_DAY = '(?:vormittags?|nachmittags?|ganztags|halbtags|abends?|nachts?|früh|(?:tag|nacht|früh|spät)(?:dienste?|schicht))';
 /** "ab 4:00", "Beginn 6 Uhr": with the end open it says nothing about hours. */
-const BEGINS = '(?:ab|beginn|start)[: ]\\s*(?:ca\\.?\\s*)?\\d{1,2}(?:[:.]\\d{2})?(?:\\s*(?:uhr|h))?';
+const BEGINS = '(?:ab|beginn|start)[: ]\\s*(?:ca\\.?\\s*)?(?:[01]?\\d|2[0-3])(?::[0-5]\\d|\\.(?:00|15|30|45))?(?:\\s*(?:uhr|h))?';
 const ONLY_TIME = new RegExp(`(?<=\\p{L}[.,]?) \\(?(?:${PART_OF_DAY}|${BEGINS})\\)?$`, 'u');
+/** Only part of a day, so that a full week would be wrong: "halbtags", "Mo-Fr vormittags". */
+export const halfDays = (text: string): boolean => /(?<!\p{L})(?:halbtags|vormittags?|nachmittags?|abends?)(?!\p{L})/iu.test(text);
 /** Only when on a day, not on which. */
 export const saysNoDays = (text: string): boolean => new RegExp(`^(?:nur |immer )?(?:vormittags?|nachmittags?|ganztags|halbtags|abends?|${BEGINS})[.,;]?$`).test(text.trim().toLowerCase());
 

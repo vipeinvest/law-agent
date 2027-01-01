@@ -40,7 +40,7 @@ import { inOtherJob } from './stays';
 import { holidayMap, yearsInRange, type Holiday } from './holidays';
 import { ABSENCE_TYPES, absencesOf, balanceOf, dailyTargetMinutes, expandAbsences, isEmployed, workdayOf } from './workday';
 import { longestPause } from './pauses';
-import { breakNeeded, DRIVER_REST_MINUTES, isDriver, REST_PART_MINUTES, SHORT_RESTS, SHORT_WEEKLY_REST_MINUTES } from './driver';
+import { breakNeeded, DRIVER_REST_MINUTES, fullRest, isDriver, REST_PART_MINUTES, SHORT_RESTS, SHORT_WEEKLY_REST_MINUTES } from './driver';
 import { openRests, SPLIT_BREAK_MINUTES, SPLIT_REST_MINUTES, type Rest } from './split-rest';
 import { workedFreeSaturdays } from './free-saturday';
 import { freeTimes, hasWeeklyRest, longestFree, workBefore } from './weekly-rest';
@@ -125,6 +125,23 @@ interface Shift {
   bookings: TimeEntry[];
   /** All of its bookings, also travel that does not count as work. */
   all: TimeEntry[];
+}
+
+/** A shift, or a part of it, with the rest before and after it. */
+type Leg = Pick<Shift, 'date' | 'all'> & { start: ISOInstant; end: ISOInstant };
+/** For drivers nine hours without work are a rest, also within one day; for the hours of the day it stays one shift. */
+function legsOf(shift: Leg): Leg[] {
+  const legs: Leg[] = [];
+  for (const e of shift.all) {
+    const last = legs[legs.length - 1];
+    if (!e.startAt || !e.endAt) continue;
+    if (!last || minutesBetween(last.end, e.startAt) >= DRIVER_REST_MINUTES) legs.push({ date: e.date, start: e.startAt, end: e.endAt, all: [e] });
+    else {
+      last.all.push(e);
+      if (e.endAt > last.end) last.end = e.endAt;
+    }
+  }
+  return legs;
 }
 
 /**
@@ -548,31 +565,32 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary & { extraWee
         dayResults.get(date)?.violations.push(v('FREE_SATURDAY', 'warn', date, 'Am Samstag davor nach 13 Uhr gearbeitet: Dieser Samstag ist laut Kollektivvertrag frei.', 'KV Handel'));
 
   let prevEnd: ISOInstant | null = null;
-  let prev: (typeof shifts)[number] | null = null;
+  let prev: Leg | null = null;
   const rests: Rest[] = [];
   /** A shift with a break of three hours and more in it. */
-  const isSplit = (s: Shift) => longestPause(s.all) >= SPLIT_BREAK_MINUTES;
-  const inSplitShifts = emp.splitRest && !emp.azgExempt;
+  const isSplit = (s: Leg) => longestPause(s.all) >= SPLIT_BREAK_MINUTES;
+  const inSplitShifts = emp.splitRest && !emp.azgExempt && !isDriver(emp);
   let shortRests = 0; // of a driver, since the last weekly rest
-  for (const shift of shifts) {
+  for (const shift of isDriver(emp) ? shifts.flatMap(legsOf) : shifts) {
     const d = dayResults.get(shift.date);
     const short = !!(inSplitShifts && prev && isSplit(prev) && !isYouth(emp, shift.date)) && minutesBetween(prevEnd!, shift.start) >= SPLIT_REST_MINUTES && minutesBetween(prevEnd!, shift.start) < rules.minDailyRestMinutes;
     // on a day without times nobody knows how long the rest was
     if (inSplitShifts && prev && ![...eachDay(prev.date, shift.date)].some((x) => untimed.has(x))) rests.push({ date: shift.date, minutes: minutesBetween(prevEnd!, shift.start), short });
     const driving = isDriver(emp) && !isYouth(emp, shift.date);
+    const daily = driving ? fullRest(rules) : rules.minDailyRestMinutes;
     const [before, gap] = [prev, prevEnd ? minutesBetween(prevEnd, shift.start) : 0];
     if (gap >= SHORT_WEEKLY_REST_MINUTES && ![...eachDay(before!.date, shift.date)].some((x) => untimed.has(x))) shortRests = 0;
-    const counted = driving && gap >= DRIVER_REST_MINUTES && gap < rules.minDailyRestMinutes && longestPause(before!.all) < REST_PART_MINUTES;
+    const counted = driving && gap >= DRIVER_REST_MINUTES && gap < daily && longestPause(before!.all) < REST_PART_MINUTES;
     if (counted) shortRests++;
     const allowed = driving && gap >= DRIVER_REST_MINUTES && (!counted || shortRests <= SHORT_RESTS);
     prev = shift;
     if (prevEnd && d) {
       const rest = minutesBetween(prevEnd, shift.start);
-      if (rest >= 0 && rest < rules.minDailyRestMinutes && !short && !allowed && !emp.azgExempt) {
-        if (restAroundCallOut(ownEntries, calledOut, prevEnd, shift.start, rules.minDailyRestMinutes) >= CALL_OUT_REST_MINUTES) d.violations.push(v('REST_TOO_SHORT', 'warn', d.date, 'Ruhezeit durch einen Einsatz in der Rufbereitschaft unterbrochen. Innerhalb von zwei Wochen muss dafür eine andere Ruhezeit um 4 h länger sein.', 'AZG § 20a Abs 2'));
-        else if (counted) d.violations.push(v('REST_TOO_SHORT', 'error', d.date, `Nur ${formatMinutes(rest)} h Ruhezeit seit dem Vortag, zum ${shortRests}. Mal seit der letzten Wochenruhe. Weniger als ${formatMinutes(rules.minDailyRestMinutes)} h sind beim Lenken höchstens dreimal erlaubt.`, 'VO (EG) 561/2006 Art 8', { minutes: rules.minDailyRestMinutes - rest }));
-        else if (driving) d.violations.push(v('REST_TOO_SHORT', 'error', d.date, `Nur ${formatMinutes(rest)} h Ruhezeit seit dem Vortag. Beim Lenken sind es ${formatMinutes(rules.minDailyRestMinutes)} h, höchstens dreimal zwischen zwei Wochenruhen ${formatMinutes(DRIVER_REST_MINUTES)} h.`, 'VO (EG) 561/2006 Art 8', { minutes: rules.minDailyRestMinutes - rest }));
-        else d.violations.push(v('REST_TOO_SHORT', 'error', d.date, `Nur ${formatMinutes(rest)} h Ruhezeit seit dem Vortag (mindestens ${formatMinutes(rules.minDailyRestMinutes)} h).`, 'AZG § 12 Abs 1', { minutes: rules.minDailyRestMinutes - rest }));
+      if (rest >= 0 && rest < daily && !short && !allowed && !emp.azgExempt) {
+        if (restAroundCallOut(ownEntries, calledOut, prevEnd, shift.start, daily) >= CALL_OUT_REST_MINUTES) d.violations.push(v('REST_TOO_SHORT', 'warn', d.date, 'Ruhezeit durch einen Einsatz in der Rufbereitschaft unterbrochen. Innerhalb von zwei Wochen muss dafür eine andere Ruhezeit um 4 h länger sein.', 'AZG § 20a Abs 2'));
+        else if (counted) d.violations.push(v('REST_TOO_SHORT', 'error', d.date, `Nur ${formatMinutes(rest)} h Ruhezeit seit dem Vortag, zum ${shortRests}. Mal seit der letzten Wochenruhe. Weniger als ${formatMinutes(daily)} h sind beim Lenken höchstens dreimal erlaubt.`, 'VO (EG) 561/2006 Art 8', { minutes: daily - rest }));
+        else if (driving) d.violations.push(v('REST_TOO_SHORT', 'error', d.date, `Nur ${formatMinutes(rest)} h Ruhezeit seit dem Vortag. Beim Lenken sind es ${formatMinutes(daily)} h, höchstens dreimal zwischen zwei Wochenruhen ${formatMinutes(DRIVER_REST_MINUTES)} h.`, 'VO (EG) 561/2006 Art 8', { minutes: daily - rest }));
+        else d.violations.push(v('REST_TOO_SHORT', 'error', d.date, `Nur ${formatMinutes(rest)} h Ruhezeit seit dem Vortag (mindestens ${formatMinutes(daily)} h).`, 'AZG § 12 Abs 1', { minutes: daily - rest }));
       }
     }
     if (!prevEnd || shift.end > prevEnd) prevEnd = shift.end;
@@ -1096,18 +1114,16 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary & { extraWee
   };
 }
 
-/** Whether a driver may rest for nine hours only after this day: in two parts, or because there is one of the three left. */
-function shortRestLeft(work: TimeEntry[], day: TimeEntry[], daily: number): boolean {
-  if (longestPause(day) >= REST_PART_MINUTES) return true;
+/** Whether a driver may rest for nine hours only after the last of these tours: in two parts, or because there is one of the three left. */
+function shortRestLeft(tours: Leg[], daily: number): boolean {
+  const parted = (t: Leg) => longestPause(t.all) >= REST_PART_MINUTES;
+  if (!tours.length || parted(tours[tours.length - 1])) return true;
   let used = 0;
-  // from the latest day back to the last weekly rest
-  const days = [...new Set(work.map((e) => e.date))].sort().map((d) => work.filter((e) => e.date === d));
-  for (let i = days.length - 1; i > 0; i--) {
-    const end = days[i - 1].reduce((m, e) => (e.endAt! > m ? e.endAt! : m), '');
-    const start = days[i].reduce((m, e) => (e.startAt! < m ? e.startAt! : m), days[i][0].startAt!);
-    const rest = minutesBetween(end, start);
+  // from the latest tour back to the last weekly rest
+  for (let i = tours.length - 1; i > 0; i--) {
+    const rest = minutesBetween(tours[i - 1].end, tours[i].start);
     if (rest >= SHORT_WEEKLY_REST_MINUTES) break;
-    if (rest < daily && longestPause(days[i - 1].slice().sort((a, b) => a.startAt!.localeCompare(b.startAt!))) < REST_PART_MINUTES) used++;
+    if (rest >= DRIVER_REST_MINUTES && rest < daily && !parted(tours[i - 1])) used++;
   }
   return used < SHORT_RESTS;
 }
@@ -1126,7 +1142,7 @@ export function restingUntil(entries: TimeEntry[], emp: Employment, rules: OrgRu
   const last = work.find((e) => e.endAt === end)!;
   const day = regular.filter((e) => e.date === last.date).sort((a, b) => a.startAt!.localeCompare(b.startAt!));
   const youth = isYouth(emp, last.date);
-  const daily = youth ? youthRestMinutes(emp, last.date) : isDriver(emp) && shortRestLeft(regular, day, rules.minDailyRestMinutes) ? DRIVER_REST_MINUTES : emp.splitRest && longestPause(day) >= SPLIT_BREAK_MINUTES ? SPLIT_REST_MINUTES : rules.minDailyRestMinutes;
+  const daily = youth ? youthRestMinutes(emp, last.date) : isDriver(emp) ? (shortRestLeft(groupShifts(regular, rules, () => true).shifts.flatMap(legsOf), fullRest(rules)) ? DRIVER_REST_MINUTES : fullRest(rules)) : emp.splitRest && longestPause(day) >= SPLIT_BREAK_MINUTES ? SPLIT_REST_MINUTES : rules.minDailyRestMinutes;
   let until = later(end, daily);
   if (calledOut(last) && !youth) {
     // the rest may be interrupted once eight hours of it are at a stretch (§ 20a AZG), and goes on from the end of the regular day
@@ -1137,7 +1153,7 @@ export function restingUntil(entries: TimeEntry[], emp: Employment, rules: OrgRu
       if (e.endAt! > at) at = e.endAt!;
     }
     const stretch = whole ? end : later(end, CALL_OUT_REST_MINUTES);
-    const all = before ? later(before, rules.minDailyRestMinutes) : end;
+    const all = before ? later(before, isDriver(emp) ? fullRest(rules) : rules.minDailyRestMinutes) : end;
     until = all > stretch ? all : stretch;
   }
   const usual = regular.map((e) => zonedParts(e.startAt!, rules.timeZone)).reduce((m, p) => Math.min(m, p.hour * 60 + p.minute), 1440);

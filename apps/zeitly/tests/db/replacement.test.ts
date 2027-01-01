@@ -505,3 +505,16 @@ describe('availability', () => {
     expect((await b.db.query(`select weekday from zt_availability`)).rows).toEqual([{ weekday: 3 }]);
   });
 });
+
+it('a driver needs a longer break than the others: the shift does not suit them, and is not given to them', async () => {
+  const dora = await b.addUser('employee', 'Dora Diesel', { euDriver: true }, nina);
+  const long = await shift(sick, TUE, '06:00', '15:45');
+  const r = await find(long);
+  expect(r.of(dora)).toMatchObject({ fit: 'no', reasons: [expect.stringContaining('mindestens 45 Minuten')] });
+  expect(r.of(tom)).toMatchObject({ fit: 'ok' });
+  expect((await post({ action: 'assign', id: long, userId: dora })).status).toBe(409);
+  expect((await find(await shift(sick, '2027-02-03', '06:00', '16:00', 'published', 45))).of(dora)).toMatchObject({ fit: 'ok' });
+  // without any break it is wrong for everybody, and that is said with the shift
+  expect((await find(await shift(sick, '2027-02-04', '06:00', '15:45', 'published', 0))).of(dora)).toMatchObject({ fit: 'ok' });
+  await b.db.query(`update zt_users set active = false where id = $1`, [dora]);
+});

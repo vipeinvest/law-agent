@@ -101,3 +101,11 @@ it('times of a night go on after midnight, but not for longer than somebody work
   expect(parseDayTimes('Mo-Fr 18:00-17:00')).toBeNull();
   expect(parseDayTimes('Mo-Fr 9:00-8:00')).toBeNull();
 });
+
+it('a typing error is no time, and a date or a number of hours is no beginning', () => {
+  for (const text of ['Mo-Fr 33:00-6:00', 'Mo-Fr 25:00-6:00', 'Mo-Fr 38-5']) expect([parseDayTimes(text), parseDayTimes(text, true)], text).toEqual([null, null]);
+  expect(parseWorkDays('Mo-Fr 33:00-6:00')).toBe(null);
+  for (const text of ['Mo-Fr ab 01.10', 'Mo-Mi ab 30 h', 'Mo-Fr ab 15.03.']) expect(parseWorkDays(text), text).toBe(null);
+  for (const text of ['ab 01.10', 'ab 30 h']) expect(saysNoDays(text), text).toBe(false);
+  for (const text of ['Mo-Fr ab 6.30', 'Mo-Fr ab 6', 'Mo-Fr ab 14 Uhr']) expect(parseWorkDays(text), text).toEqual([1, 2, 3, 4, 5]);
+});

@@ -13,24 +13,26 @@ export const minuteOf = (time: string): number => Number(time.slice(0, 2)) * 60 
 
 /**
  * Whether something that begins `from` minutes after midnight goes on from a day that ended at `end`: at night with a
- * longer time in between, e.g. until everything is packed, in the morning only soon after a night of work.
+ * longer time in between, e.g. until everything is packed, in the morning only soon after a night of work. `sure`: only
+ * where it can hardly be anything else.
  */
-const goesOn = (end: number, from: number): boolean => ((gap) => (from < NIGHT ? gap <= 240 : gap >= 0 && gap <= 90))(from + DAY - end);
+const goesOn = (end: number, from: number, sure = false): boolean => ((gap) => (from < NIGHT ? gap <= (sure ? 180 : 240) : gap >= 0 && gap <= (sure ? 60 : 90)))(from + DAY - end);
 
 /**
  * When the parts of a day were, with the times as somebody writes them down and in whatever order: an evening goes on
- * after midnight, and so does the way home. Work in the morning stays in the morning.
+ * after midnight, and so does the way home. Work in the morning stays in the morning; where a part can be either, the one
+ * that is written down before the evening came before it.
  */
 export function layDay(parts: Array<{ start: string; end: string }>): Laid[] {
   const laid = parts.map((p) => ({ from: minuteOf(p.start), to: minuteOf(p.start) + ((minuteOf(p.end) - minuteOf(p.start) + DAY) % DAY) }));
   const sorted = [...laid].sort((a, b) => a.from - b.from);
-  let end = Math.max(...laid.map((p) => p.to));
+  let last = laid.reduce((a, b) => (b.to > a.to ? b : a), laid[0]);
   // at least the last one is the evening itself
   for (const p of sorted.slice(0, -1)) {
-    if (!goesOn(end, p.from)) break;
+    if (!goesOn(last.to, p.from, laid.indexOf(p) < laid.indexOf(last))) break;
     p.from += DAY;
     p.to += DAY;
-    end = Math.max(end, p.to);
+    if (p.to > last.to) last = p;
   }
   return laid;
 }

@@ -240,7 +240,7 @@ export default async function HomePage({ searchParams }: { searchParams: { schic
         <Stat label={t('Heute')} value={fmtH(workedToday)} hint={casual ? undefined : targetHint(day ?? { targetMinutes: 0, creditMinutes: 0 }, t)} />
         <Stat label={t('Diese Woche')} value={fmtH(weekWorked)} hint={casual ? undefined : targetHint(week, t)} tone={weekWorked - ridesOn((d) => isoWeekKey(d.date) === weekKey) > rules.maxWeeklyMinutes ? 'bad' : 'default'} />
         {casual ? (
-          <Stat label={t('Dieser Monat')} value={fmtH(current.summary.workedMinutes + onClock.elapsedMinutes)} hint={fmtDays(daysOfMonth, t)} />
+          <Stat label={t('Dieser Monat')} value={fmtH(current.summary.workedMinutes + (timer && toISODate(timer.started_at, tz).slice(0, 7) === today.slice(0, 7) ? onClock.elapsedMinutes : 0))} hint={fmtDays(daysOfMonth, t)} />
         ) : (
           <>
             <Stat label={t('Zeitkonto')} value={formatMinutes(balance, { sign: true }) + ' h'} hint={t('Stand gestern')} tone={balance < -600 ? 'warn' : balance > 0 ? 'good' : 'default'} />

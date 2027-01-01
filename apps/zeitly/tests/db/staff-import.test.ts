@@ -1061,3 +1061,15 @@ it('asks whether the rest of truck drivers holds for those with a driver card, a
   await post({ table, columns, drivers: true, dryRun: false });
   expect(await drivers()).toEqual(['Cem Yilmaz', 'Dejan Maric', 'Ion Popescu']);
 });
+
+it('asks for the hours of whoever works half days, instead of taking a full week', async () => {
+  const { table, columns } = await read('Name;Std;Dienstzeit\nIda Halb;;halbtags\nOtto Frueh;;Mo-Fr vormittags\nUwe Kurz;20;halbtags\nEva Voll;;ab 6:00\nPia Tipp;;Mo-Fr 33:00-6:00');
+  const { rows } = await post({ table, columns });
+  expect(rows.map((r: StaffRow) => [r.name, r.error ? r.error.slice(0, 22) : r.weeklyMinutes])).toEqual([['Ida Halb', 'Wochenstunden fehlen: '], ['Otto Frueh', 'Wochenstunden fehlen: '], ['Uwe Kurz', 1200], ['Eva Voll', 2400], ['Pia Tipp', 'Arbeitstage unklar, z.']]);
+});
+it('knows the usual names of truck and bus drivers, and a card that somebody does not have', async () => {
+  const jobs = ['Autobuslenker', 'Linienbuslenkerin', 'Omnibusfahrer', 'Fernfahrer', 'Sattelzugfahrer', 'Lastwagenfahrer', 'LKW-Fahrer', 'Kraftfahrer', 'Kraftfahrer PKW', 'Staplerfahrer', 'Busbegleitung'];
+  const drivers = async (text: string) => { const { table, columns } = await read(text); return (await post({ table, columns })).rows.map((r: StaffRow) => !!r.driver); };
+  expect(await drivers(`Name;Std;Funktion\n${jobs.map((j, i) => `Person ${String.fromCharCode(65 + i)}mann;40;${j}`).join('\n')}`)).toEqual([...Array(8).fill(true), false, false, false]);
+  expect(await drivers('Name;Std;Fahrerkarte\nAda Eins;40;14.3.2028\nBea Zwei;40;nicht vorhanden\nCleo Drei;40;beantragt\nDina Vier;40;✗\nEla Fuenf;40;ja')).toEqual([true, false, false, false, true]);
+});

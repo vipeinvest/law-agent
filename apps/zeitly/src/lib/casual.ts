@@ -54,13 +54,14 @@ export async function openCasual(db: DbClient, s: Session): Promise<CasualDay[]>
     const mine = <T extends { user_id: string | null }>(rows: T[]) => rows.filter((x) => x.user_id === u.id);
     const known = mine(registered).map((d) => d.date);
     // an evening that goes on after midnight is one day of work, as planned and as done
-    const plan = [...dayOfWork(mine(shifts).map((x) => ({ on: x.date, date: x.date, start_time: x.start_time, start_at: localDateTimeToInstant(x.date, x.start_time, tz), end_at: localDateTimeToInstant(x.end_time <= x.start_time ? addDays(x.date, 1) : x.date, x.end_time, tz) })), tz)].map(([x, date]) => ({ ...x, date }));
     const done = [...dayOfWork([...mine(entries), ...mine(clocks).map((c) => ({ date: toISODate(c.started_at, tz), start_at: c.started_at, end_at: null }))], tz)].map(([e, date]) => ({ on: e.date, date, start_at: e.start_at }));
     const away = (date: string) => mine(absences).some((a) => a.date_from <= date && a.date_to >= date);
+    // whoever was off or did not come on the evening before begins with the night itself
+    const plan = [...dayOfWork(mine(shifts).filter((x) => !away(x.date) && (x.date >= today || known.includes(x.date) || done.some((e) => e.on === x.date))).map((x) => ({ on: x.date, date: x.date, start_time: x.start_time, start_at: localDateTimeToInstant(x.date, x.start_time, tz), end_at: localDateTimeToInstant(x.end_time <= x.start_time ? addDays(x.date, 1) : x.date, x.end_time, tz) })), tz)].map(([x, date]) => ({ ...x, date }));
     for (const date of [...new Set([...plan, ...done].map((x) => x.date).concat(known))].filter((d) => d >= from)) {
       const began = done.flatMap((e) => (e.date === date && e.start_at ? [+new Date(e.start_at)] : [])).sort((a, b) => a - b)[0];
       const worked = done.some((e) => e.date === date);
-      const ahead = plan.filter((x) => x.on >= today && !away(x.on));
+      const ahead = plan.filter((x) => x.on >= today);
       const planned = ahead.filter((x) => x.date === date).sort((a, b) => a.start_at.localeCompare(b.start_at))[0]?.start_time ?? null;
       const day = { userId: u.id, name: u.name, date };
       if (known.includes(date)) {

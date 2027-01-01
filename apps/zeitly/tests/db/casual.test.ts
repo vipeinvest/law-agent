@@ -36,7 +36,7 @@ afterAll(async () => {
   await b.close();
 });
 beforeEach(async () => {
-  for (const t of ['zt_shifts', 'zt_absences', 'zt_time_entries', 'zt_periods', 'zt_timers', 'zt_casual_days']) await b.db.query(`delete from ${t} where org_id = $1`, [b.orgId]);
+  for (const t of ['zt_shifts', 'zt_absences', 'zt_time_entries', 'zt_periods', 'zt_timers', 'zt_casual_days', 'zt_audit_log']) await b.db.query(`delete from ${t} where org_id = $1`, [b.orgId]);
   await b.as(boss);
 });
 
@@ -65,6 +65,23 @@ describe('days to register', () => {
   it('know who is at the clock without a shift', async () => {
     await b.db.query(`insert into zt_timers (org_id, user_id, started_at, type, location) values ($1,$2,'2027-02-10T06:30:00Z','work','office')`, [b.orgId, mia]);
     expect(await open()).toEqual([['Mia Knapp', '2027-02-10', 'late', '07:30']]);
+  });
+  it('do not name the evening of a day that is off when the work only begins after midnight', async () => {
+    await shift(mia, '2027-02-12', '17:00', '22:00');
+    await shift(mia, '2027-02-13', '00:00', '06:00');
+    expect(await open()).toEqual([['Mia Knapp', '2027-02-12', 'open', '17:00']]);
+    await b.db.query(`insert into zt_absences (org_id, user_id, date_from, date_to, type, status, half_day) values ($1,$2,'2027-02-12','2027-02-12','sick','approved',false)`, [b.orgId, mia]);
+    expect(await open()).toEqual([['Mia Knapp', '2027-02-13', 'open', '00:00']]);
+  });
+  it('a night that is still to come belongs to yesterday only if there was work or a registration then', async () => {
+    await shift(mia, '2027-02-09', '17:00', '22:00');
+    await shift(mia, '2027-02-10', '00:00', '06:00');
+    expect(await open()).toEqual([['Mia Knapp', '2027-02-10', 'open', '00:00']]);
+    await tell('done', [mia, '2027-02-09']);
+    expect(await open()).toEqual([]);
+    await tell('undo', [mia, '2027-02-09']);
+    await worked(mia, '2027-02-09', '16:00', '21:00');
+    expect(await open()).toEqual([['Mia Knapp', '2027-02-09', 'late', '17:00']]);
   });
   it('leave out whoever is ill or away on that day', async () => {
     await shift(mia, '2027-02-12');

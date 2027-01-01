@@ -8,6 +8,8 @@ type Driver = Pick<Employment, 'euDriver' | 'azgExempt'>;
 export const isDriver = (emp: Driver): boolean => !!emp.euDriver && !emp.azgExempt;
 /** The least rest, which is enough so many times between two weekly rests, and as often as wanted after a part of three hours. */
 export const DRIVER_REST_MINUTES = 540;
+/** A shorter rest in the collective agreement of the company is none for drivers. */
+export const fullRest = (rules: Pick<OrgRules, 'minDailyRestMinutes'>): number => Math.max(660, rules.minDailyRestMinutes);
 export const SHORT_RESTS = 3;
 export const REST_PART_MINUTES = 180;
 /** A weekly rest may be as short as that, too. */

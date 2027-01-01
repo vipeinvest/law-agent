@@ -1158,7 +1158,8 @@ test('a caterer: many who come when needed stay out of the way, and one question
   await find.getByRole('button', { name: '59 Personen fragen' }).click();
   await expect(find.getByRole('status')).toContainText('Gefragt: ');
   expect(steps).toEqual([50, 9]);
-  await page.unroute('**/api/admin/shifts');
+  // the list may still be loading
+  await page.unrouteAll({ behavior: 'wait' });
   await find.getByRole('button', { name: 'Schließen' }).click();
   await page.getByTestId('open-shifts').getByRole('button', { name: /15:00–22:00/ }).first().click();
   await page.getByRole('button', { name: 'Jemanden finden' }).click();

@@ -4,6 +4,7 @@ import { availabilityFor } from '@/domain/availability';
 import { byName } from '@/domain/by-name';
 import { isYouth } from '@/domain/youth';
 import { contractOn } from '@/domain/contract';
+import { isDriver } from '@/domain/driver';
 import { holidayMap } from '@/domain/holidays';
 import { evaluatePeriod } from '@/domain/rules';
 import { dailyTargetMinutes } from '@/domain/workday';
@@ -151,12 +152,15 @@ export function judge(org: OrgRow, u: UserRow, sh: ShiftRow, at: Surroundings): 
     if (overlaps && at.atOnce) no.push(line);
     else ask.push(line);
   }
-  if (!no.length && (work.length || isYouth(emp, sh.date))) {
+  const driver = isDriver(emp);
+  if (!no.length && (work.length || isYouth(emp, sh.date) || driver)) {
     const added = findings(org, u, [...work, extra], sh, at.absences);
     if (added.length) {
       const before = new Set(findings(org, u, work, sh, at.absences).map((v) => `${v.code}|${v.date}|${v.message}`));
-      // what is wrong with the shift itself is the same for everybody and no reason against a person, other than somebody's age
-      const alone = new Set(findings(org, u, [extra], sh, at.absences).filter((v) => !v.code.startsWith('YOUTH_')).map((v) => `${v.code}|${v.date}`));
+      // what is wrong with the shift itself is the same for everybody and no reason against a person, other than somebody's
+      // age, and a break that only drivers need to be longer
+      const own = (code: string) => code.startsWith('YOUTH_') || (code === 'BREAK_MISSING' && driver && sh.break_minutes >= orgRules(org).minBreakMinutes);
+      const alone = new Set(findings(org, u, [extra], sh, at.absences).filter((v) => !own(v.code)).map((v) => `${v.code}|${v.date}`));
       for (const v of added) if (!before.has(`${v.code}|${v.date}|${v.message}`) && !alone.has(`${v.code}|${v.date}`)) (v.severity === 'error' ? no : ask).push(v.code === 'FREE_SATURDAY' && v.date > sh.date ? 'Der Samstag danach wäre dann laut Kollektivvertrag frei, ist aber schon geplant.' : `${v.message} (${v.legalRef})`);
     }
   }

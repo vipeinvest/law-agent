@@ -6,7 +6,7 @@ import type { DbClient } from '@/db/client';
 import { parseEuro } from '@/domain/costs';
 import { parseDays, parseHours } from '@/domain/hours';
 import { CASUAL, isMarginal } from '@/domain/employment-kind';
-import { daysByNumber, onlyWhenCalled, parseDayLengths, parseDayTimes, parseWorkDays, saysNoDays, spanLength, twoLengths, weekInDays, weeksInTurn } from '@/domain/work-days';
+import { daysByNumber, halfDays, onlyWhenCalled, parseDayLengths, parseDayTimes, parseWorkDays, saysNoDays, spanLength, twoLengths, weekInDays, weeksInTurn } from '@/domain/work-days';
 import { addDays, addYears, formatMinutes, toISODate } from '@/domain/time';
 import { isJob, jobColumns, paperColumns, paperIn, paperName } from '@/domain/staff-papers';
 import { READINESS_WEEK, describeDays } from '@/domain/contract';
@@ -366,7 +366,7 @@ export function guessColumns(t: { headers: string[]; rows: string[][]; skip?: nu
   take('email', heads.findIndex((_, i) => i !== out.manager && rows.some((r) => EMAIL.test((r[i] ?? '').trim()))));
   if (out.name == null && out.lastName == null) take('name', heads.findIndex((_, i) => !taken.has(i) && rows.every((r) => /\p{L}{2}/u.test(r[i] ?? ''))));
   if (out.firstName != null && out.lastName != null) out.name = null;
-  if (out.workDays != null && !mostly(out.workDays, (c) => (parseWorkDays(schoolDays(c)?.rest ?? c) ?? daysByNumber(c, true)) !== null)) drop('workDays');
+  if (out.workDays != null && !mostly(out.workDays, (c) => (parseWorkDays(schoolDays(c)?.rest ?? c) ?? daysByNumber(c, true)) !== null || saysNoDays(c))) drop('workDays');
   // a social security number next to it, or only the day and month: nothing to go by
   if (out.birthDate != null && !mostly(out.birthDate, (c) => birthDate(c) !== null)) drop('birthDate');
   // when work starts in the morning, and a phone number below "Nr."
@@ -376,7 +376,7 @@ export function guessColumns(t: { headers: string[]; rows: string[][]; skip?: nu
   take('phone', heads.findIndex((h, i) => !taken.has(i) && /^spalte \d+$/.test(h) && mostly(i, (c) => /^(\+|0[1-9])[\d /()-]{6,}$/.test(c) && c.replace(/\D/g, '').length >= 9)));
   // "20 Std" are hours and "Mo-Fr" are days, unless the heading speaks of others
   take('weeklyHours', heads.findIndex((h, i) => !taken.has(i) && !otherHours(h) && rows.some((r) => HOURS.test(r[i] ?? '')) && mostly(i, (c) => weekHours(c) !== null)));
-  take('workDays', heads.findIndex((h, i) => !taken.has(i) && /^spalte \d+$|^az$|tag|dienst|arbeit|wann|einsatz|woche|plan|zeit/.test(h) && !/frei|ruhe|putz|kürzel|geschlossen|urlaub|schul|liefer|notdienst|bereitschaft/.test(h) && mostly(i, (c) => parseWorkDays(schoolDays(c)?.rest ?? c) !== null)));
+  take('workDays', heads.findIndex((h, i) => !taken.has(i) && /^spalte \d+$|^az$|tag|dienst|arbeit|wann|einsatz|woche|plan|zeit/.test(h) && !/frei|ruhe|putz|kürzel|geschlossen|urlaub|schul|liefer|notdienst|bereitschaft/.test(h) && mostly(i, (c) => parseWorkDays(schoolDays(c)?.rest ?? c) !== null || saysNoDays(c))));
   // days off taken or a yes stand below "ZA" as well; hours show by a sign or as a time of the clock
   take('balance', heads.findIndex((h, i) => !taken.has(i) && /^(za|zeitausgleich)$/.test(h) && rows.some((r) => /^[+-]\d|^\d+:\d\d$/.test(filled(r[i]))) && mostly(i, (c) => parseHours(c, { signed: true }) !== null)));
   // last of all, so that no other field loses its column; "ja" and "nein" are no day to go by
@@ -393,7 +393,9 @@ export function guessColumns(t: { headers: string[]; rows: string[][]; skip?: nu
 
 /** What only drivers of trucks and buses have; "Fahrer" alone may be one of a small van. */
 const TRUCK_PAPER = /fahrerkarte|kontrollgerätekarte|(?<!\p{L})(?:c|d|code) ?95(?!\d)/iu;
-const TRUCK_JOB = /(?<!\p{L})(?:lkw|sattel|fernverkehrs?|reisebus|bus)[- ]?(?:fahrer|lenker|kraftfahrer)(?:in|:in|\*in|\/in)?(?!\p{L})|(?<!\p{L})(?:berufs)?kraftfahrer(?:in|:in)?(?!\p{L})/iu;
+const TRUCK_JOB = /(?<!\p{L})(?:lkw|last(?:kraft)?wagen|sattel(?:zug|schlepper)?|fern(?:verkehrs?)?|(?:auto|omni|linien|reise|schul|stadt)?bus)[- ]?(?:fahrer|lenker|kraftfahrer)(?:in|:in|\*in|\/in)?(?!\p{L})|(?<!\p{L})(?:berufs)?kraftfahrer(?:in|:in)?(?!\p{L})(?!.*\b(?:pkw|kat\.? ?b|klasse b)\b)/iu;
+/** The paper is not there, or not yet. */
+const NO_PAPER = /^(?:nein|n|no|0|✗|✘|❌|(?:noch )?(?:keine?r?|nicht)(?: .*)?|fehlt|beantragt|offen|ausständig)$/i;
 const filled = (s: string | undefined) => (s && !/^[-–—\s]*$/.test(s) ? s.normalize('NFC').trim().replace(/\s+/g, ' ') : '');
 /** Excel hands over 38.333333333 for a calculated cell. */
 export const short = (s: string) => (/^[+-]?\d+[.,]\d{3,}$/.test(s) ? String(Math.round(Number(s.replace(',', '.')) * 100) / 100) : s);
@@ -612,6 +614,7 @@ function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: strin
       const why = either ? `kann ${either.join(' oder ')} Stunden heißen` : `sagt nicht, ${parseDayTimes(cell('workDays'), true) ? 'wie lang die Tage sind' : 'ob ein Tag oder die Woche gemeint ist'}`;
       wrong('workDays', `Wochenstunden fehlen: „${cell('workDays')}“ ${why}`);
     }
+    else if (!hoursText && !timed && !byRoster && !called && halfDays(cell('workDays'))) wrong('workDays', `Wochenstunden fehlen: „${cell('workDays')}“ sagt nicht, wie viele es sind`);
     const inTurn = weeksInTurn(cell('workDays'));
     const perWeek = inTurn ? 4.5 : workDays.length;
     const weeklyMinutes = read('weeklyHours', timed || (called ? 0 : defaults.weeklyMinutes), (t) => weekHours(/^\d+([.,]\d+)?$/.test(share) ? `${share}%` : t, defaults.weeklyMinutes), 'Wochenstunden unklar, z. B. 38,5', hoursText);
@@ -638,7 +641,7 @@ function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: strin
       byRoster,
       ...(casual && { casual }),
       ...(r.some(isMarginal) && { marginal: true as const }),
-      ...(r.some((c, j) => TRUCK_JOB.test(c.trim()) || (TRUCK_PAPER.test(table.headers[j] ?? '') && filled(c) && !/^(nein|keine?r?|n|no|0)$/i.test(c.trim()))) && { driver: true as const }),
+      ...(r.some((c, j) => TRUCK_JOB.test(c.trim()) || (TRUCK_PAPER.test(table.headers[j] ?? '') && filled(c) && !NO_PAPER.test(c.trim()))) && { driver: true as const }),
       startDate,
       probation: null,
       fixedTerm: null,
