@@ -38,6 +38,7 @@ import { contractOn, contractsBetween } from './contract';
 import { holidayMap, yearsInRange, type Holiday } from './holidays';
 import { ABSENCE_TYPES, absencesOf, balanceOf, dailyTargetMinutes, expandAbsences, isEmployed, workdayOf } from './workday';
 import { openRests, SPLIT_BREAK_MINUTES, SPLIT_REST_MINUTES, type Rest } from './split-rest';
+import { workedFreeSaturdays } from './free-saturday';
 import { freeTimes, hasWeeklyRest, longestFree, workBefore } from './weekly-rest';
 import {
   addDays,
@@ -528,6 +529,11 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary & { extraWee
   // ---- rest period between the shifts of consecutive working days (11 h)
   const ordered = Array.from(dayResults.values()).sort((a, b) => compareISODate(a.date, b.date));
   const calledOut = callOuts(ownEntries, input.plannedMinutes);
+  if (rules.freeSaturday && !emp.everySaturday && !emp.azgExempt)
+    for (const date of workedFreeSaturdays(ownEntries.filter((e) => countsAsWork(e, rules)), tz))
+      if (contractOn(emp, date).workDays.some((x) => x !== 6))
+        dayResults.get(date)?.violations.push(v('FREE_SATURDAY', 'warn', date, 'Am Samstag davor nach 13 Uhr gearbeitet: Dieser Samstag ist laut Kollektivvertrag frei.', 'KV Handel'));
+
   let prevEnd: ISOInstant | null = null;
   let prev: (typeof shifts)[number] | null = null;
   const rests: Rest[] = [];

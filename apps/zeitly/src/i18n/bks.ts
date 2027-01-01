@@ -827,6 +827,7 @@ const dict: Dict = {
   'In dieser Woche fehlt eine Ruhezeit von {time} h am Stück mit einem ganzen freien Tag.': 'Ove sedmice nedostaje odmor od {time} h u komadu s cijelim slobodnim danom.',
   'Nach geteilten Diensten war die Ruhezeit {n}-mal kürzer als {min} h. {time} h davon sind noch durch längere Ruhezeiten auszugleichen, die ersten bis {date}.': 'Poslije dvokratnih smjena odmor je {n} puta bio kraći od {min} h. Od toga {time} h još treba nadoknaditi dužim odmorima, prve do {date}.',
   'Gearbeitet statt Wochenruhe: In der Woche danach stehen {time} h bezahlte Ersatzruhe zu.': 'Rad tokom sedmičnog odmora: u narednoj sedmici pripada {time} h plaćenog zamjenskog odmora.',
+  'Am Samstag davor nach 13 Uhr gearbeitet: Dieser Samstag ist laut Kollektivvertrag frei.': 'Prethodne subote se radilo poslije 13 sati: prema kolektivnom ugovoru ova subota je slobodna.',
   'Durchschnittliche Wochenarbeitszeit {time} h über 17 Wochen überschreitet {max} h.': 'Prosječno sedmično radno vrijeme {time} h tokom 17 sedmica prelazi {max} h.',
   'Ruhezeit durch einen Einsatz in der Rufbereitschaft unterbrochen. Innerhalb von zwei Wochen muss dafür eine andere Ruhezeit um 4 h länger sein.': 'Odmor je prekinut intervencijom tokom pripravnosti. Zato u roku od dvije sedmice drugi odmor mora biti duži za 4 h.',
   'Rufbereitschaft an {n} Tagen im Monat, erlaubt sind {max}.': 'Pripravnost {n} dana u mjesecu, dozvoljeno je {max}.',

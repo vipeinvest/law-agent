@@ -827,6 +827,7 @@ const dict: Dict = {
   'In dieser Woche fehlt eine Ruhezeit von {time} h am Stück mit einem ganzen freien Tag.': 'Bu hafta, tam bir boş günü içeren {time} saatlik kesintisiz dinlenme yok.',
   'Nach geteilten Diensten war die Ruhezeit {n}-mal kürzer als {min} h. {time} h davon sind noch durch längere Ruhezeiten auszugleichen, die ersten bis {date}.': 'Bölünmüş vardiyalardan sonra dinlenme süresi {n} kez {min} saatten kısaydı. Bunun {time} saati daha uzun dinlenmelerle henüz telafi edilmeli, ilki {date} tarihine kadar.',
   'Gearbeitet statt Wochenruhe: In der Woche danach stehen {time} h bezahlte Ersatzruhe zu.': 'Haftalık dinlenme yerine çalışıldı: Sonraki hafta {time} saat ücretli telafi dinlenmesi hakkı var.',
+  'Am Samstag davor nach 13 Uhr gearbeitet: Dieser Samstag ist laut Kollektivvertrag frei.': 'Önceki cumartesi saat 13’ten sonra çalışıldı: Toplu sözleşmeye göre bu cumartesi izinlidir.',
   'Durchschnittliche Wochenarbeitszeit {time} h über 17 Wochen überschreitet {max} h.': '17 haftalık ortalama çalışma {time} saat, sınır olan {max} saati aşıyor.',
   'Ruhezeit durch einen Einsatz in der Rufbereitschaft unterbrochen. Innerhalb von zwei Wochen muss dafür eine andere Ruhezeit um 4 h länger sein.': 'Dinlenme süresi çağrı nöbetindeki bir görev nedeniyle bölündü. Bunun için iki hafta içinde başka bir dinlenme süresi 4 saat daha uzun olmalı.',
   'Rufbereitschaft an {n} Tagen im Monat, erlaubt sind {max}.': 'Bu ay {n} gün çağrı nöbeti var, en fazla {max} gün olabilir.',

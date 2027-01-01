@@ -473,6 +473,11 @@ export function EmployeeForm({ initial, version: opened, managers, departments, 
                 <label className="flex items-center gap-2">
                   <input type="checkbox" checked={!!emp.teleworkAgreement} onChange={(e) => setEmp({ teleworkAgreement: e.target.checked })} /> Schriftliche Telearbeitsvereinbarung liegt vor (§ 2h AVRAG)
                 </label>
+                {(rules.freeSaturday || emp.everySaturday) && (
+                  <label className="flex items-center gap-2">
+                    <input type="checkbox" checked={!!emp.everySaturday} onChange={(e) => setEmp({ everySaturday: e.target.checked })} /> Hat schriftlich auf den freien Samstag nach einem Samstag mit Arbeit nach 13 Uhr verzichtet (Kollektivvertrag Handel)
+                  </label>
+                )}
                 <label className="flex items-center gap-2">
                   <input type="checkbox" checked={!!emp.azgExempt} onChange={(e) => setEmp({ azgExempt: e.target.checked })} /> Vom AZG ausgenommen (leitende Angestellte, § 1 Abs 2 Z 8) – keine Grenzwertprüfung
                 </label>

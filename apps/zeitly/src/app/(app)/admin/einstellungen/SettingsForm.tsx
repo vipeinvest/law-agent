@@ -371,6 +371,10 @@ export function SettingsForm({ org, rules, theme, codes, defaultCodes, loginUrl,
               <input type="checkbox" className="mt-1" checked={r.youthHospitality} onChange={(e) => setR({ ...r, youthHospitality: e.target.checked })} />
               <span>Gastgewerbe: Unter 18 ist ab 16 Jahren Arbeit bis 23 Uhr und an jedem zweiten Sonntag erlaubt (KJBG §§ 17, 18). Sonst warnt Fairhours ab 20 Uhr und an jedem Sonn- und Feiertag.</span>
             </label>
+            <label className="flex items-start gap-2">
+              <input type="checkbox" className="mt-1" checked={r.freeSaturday} onChange={(e) => setR({ ...r, freeSaturday: e.target.checked })} />
+              <span>Handel: Wer am Samstag nach 13 Uhr arbeitet, hat den nächsten Samstag frei (Kollektivvertrag). Die vier Samstage vor Weihnachten zählen nicht. Wer schriftlich etwas anderes vereinbart hat, bekommt in den Stammdaten ein Häkchen.</span>
+            </label>
             <fieldset id="geteilte-dienste" className="scroll-mt-20">
               <legend>Gastgewerbe: In Küche und Service reichen nach einem geteilten Dienst (mindestens 3 Stunden Pause) 8 statt 11 Stunden Ruhe. Was fehlt, muss innerhalb von vier Wochen durch längere Ruhezeiten ausgeglichen werden, in Saisonbetrieben spätestens nach der Saison (AZG § 12 Abs 2a). Fairhours rechnet mit, was noch offen ist. Das gilt für:</legend>
               <div className="flex flex-wrap gap-x-4 gap-y-1 mt-1">

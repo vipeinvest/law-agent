@@ -81,6 +81,8 @@ export interface OrgRules {
   youthHospitality: boolean;
   /** Departments of kitchen and service in hotels and restaurants, or 'all': after a split shift eight hours of rest are enough (AZG § 12 Abs 2a). */
   splitRestFor: string[];
+  /** Shops: after work on a Saturday after 13:00 the next Saturday is free, by the collective agreement. */
+  freeSaturday: boolean;
   /** Arbeit am Wochenende ist für den Betrieb zulässig: geprüft wird die Wochenruhe an beliebigen Tagen (ARG § 4). */
   weekendWork: boolean;
   /** Gleitzeitperiode in Monaten ab Jänner (AZG § 4b Abs 3). */
@@ -136,6 +138,7 @@ export const DEFAULT_RULES: OrgRules = {
   oncallByQuarter: false,
   youthHospitality: false,
   splitRestFor: [],
+  freeSaturday: false,
   weekendWork: false,
   flexPeriodMonths: 12,
   flexCreditMinutes: null,
@@ -202,6 +205,8 @@ export interface Employment {
   birthDate?: ISODate | null;
   /** Learns the trade of a baker: under 18 work may begin at 4:00 (KJBG § 17 Abs 5). */
   bakerApprentice?: boolean;
+  /** Shops: has agreed in writing to work on every Saturday, see `freeSaturday`. */
+  everySaturday?: boolean;
   /** Schriftliche Telearbeitsvereinbarung liegt vor (§ 2h AVRAG). */
   teleworkAgreement?: boolean;
   /** Soll-Ermittlung: aus Vertrag (gleichmäßig auf Arbeitstage) oder aus dem veröffentlichten Dienstplan. */
@@ -278,6 +283,7 @@ export type ViolationCode =
   | 'AVG_17W_EXCEEDED'
   | 'WEEKEND_REST_SHORT'
   | 'REPLACEMENT_REST'
+  | 'FREE_SATURDAY'
   | 'ONCALL_DAYS'
   | 'ONCALL_REST'
   | 'FLEX_CARRY'

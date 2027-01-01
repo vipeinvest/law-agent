@@ -102,3 +102,11 @@ it('a hotel or restaurant gets the rules for young people in its trade, unless i
     expect(orgRules(await b.org()).youthHospitality, trade).toBe(after);
   }
 });
+
+it('a shop gets the rule of the free Saturday, unless it has said otherwise', async () => {
+  for (const [before, trade, after] of [[{}, 'Handel', true], [{ freeSaturday: false }, 'Handel', false], [{}, 'Bäckerei', false]] as const) {
+    await b.db.query(`update zt_orgs set settings = $2 where id = $1`, [b.orgId, JSON.stringify(before)]);
+    await choose({ trade });
+    expect(orgRules(await b.org()).freeSaturday, trade).toBe(after);
+  }
+});
