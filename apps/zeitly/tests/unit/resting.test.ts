@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { restingUntil } from '@/domain/rules';
+import { evaluatePeriod, restingUntil } from '@/domain/rules';
 import { addDays, localDateTimeToInstant, toISODate } from '@/domain/time';
 import { DEFAULT_EMPLOYMENT, DEFAULT_RULES, type Employment, type TimeEntry } from '@/domain/types';
 import { fmtTime } from '@/lib/format';
@@ -56,4 +56,27 @@ describe('how long the rest lasts', () => {
     expect(until([...work('2026-12-14', '09:00-14:00'), ...work('2026-12-15', '09:00-14:00', '18:00-23:30')], '2026-12-15 23:35', { splitRest: true })).toBeNull();
     expect(until(late, '2026-12-15 21:05', { azgExempt: true })).toBeNull();
   });
+});
+
+describe('the word on the phone and the check of the month', () => {
+  const day = '2026-12-16';
+  const errors = (entries: TimeEntry[], emp: Partial<Employment>) =>
+    evaluatePeriod({ userId: 'u1', year: 2026, month: 12, rules: DEFAULT_RULES, employment: { ...DEFAULT_EMPLOYMENT, ...emp }, entries, absences: [], balanceStartMinutes: 0, now: '2027-01-05T08:00:00Z' })
+      .violations.filter((x) => x.date === day && x.severity === 'error' && ['REST_TOO_SHORT', 'YOUTH_REST'].includes(x.code)).length;
+  const startingAt = (instant: string): TimeEntry => ({ ...work(day, '12:00-13:00')[0], startAt: instant, endAt: new Date(new Date(instant).getTime() + 9 * 3600_000).toISOString() }); // long enough not to be a call-out itself
+  const nights: Array<[string, string, Partial<Employment>, TimeEntry[]]> = [
+    ['a late evening', '2026-12-15 23:00', {}, work('2026-12-15', '07:00-15:45', '18:00-22:30')],
+    ['a call-out before midnight', '2026-12-15 23:59', {}, [...work('2026-12-15', '07:00-15:45', '20:00-23:10'), ...duty('2026-12-15', '16:00-07:00')]],
+    ['a call-out after midnight', '2026-12-16 01:16', {}, [...work('2026-12-15', '07:00-15:45'), ...duty('2026-12-15', '16:00-07:00'), ...work('2026-12-15', '22:30-01:15')]],
+    ['two call-outs', '2026-12-16 03:31', {}, [...work('2026-12-15', '07:00-15:45', '18:00-19:00'), ...duty('2026-12-15', '16:00-07:00'), ...work('2026-12-16', '02:30-03:30')]],
+    ['a call-out after eight hours of rest', '2026-12-16 02:00', {}, [...work('2026-12-15', '09:00-17:00'), ...duty('2026-12-15', '17:00-07:00'), ...work('2026-12-16', '01:10-02:00')]],
+    ['somebody of sixteen', '2026-12-15 21:05', { birthDate: '2010-05-30' }, work('2026-12-15', '12:00-20:00')],
+  ];
+  for (const [name, now, emp, entries] of nights)
+    it(`agree after ${name}`, () => {
+      const r = until(entries, now, emp, '2026-12-16 03:55')!;
+      const over = localDateTimeToInstant(day, r.split(' ')[1], TZ);
+      const early = new Date(new Date(over).getTime() - 60_000).toISOString();
+      expect([r.split(' ')[0], errors([...entries, startingAt(over)], emp), errors([...entries, startingAt(early)], emp)]).toEqual([day, 0, 1]);
+    });
 });
