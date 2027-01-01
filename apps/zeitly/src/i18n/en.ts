@@ -332,6 +332,8 @@ const dict: Dict = {
   'Ansehen': 'View',
   'Heute': 'Today',
   'Soll {time}': 'Target {time}',
+  '{what}: {time} gutgeschrieben': '{what}: {time} credited',
+  'Soll {time}, davon {credit} gutgeschrieben': 'Target {time}, {credit} of it credited',
   'Diese Woche': 'This week',
   'Zeitkonto': 'Time account',
   'Stand gestern': 'As of yesterday',

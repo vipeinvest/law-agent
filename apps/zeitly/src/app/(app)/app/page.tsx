@@ -19,8 +19,8 @@ import { isYouth } from '@/domain/youth';
 import { longestPause } from '@/domain/pauses';
 import { balanceToDate } from '@/domain/workday';
 import { formatMinutes, isoWeekKey, toISODate, zonedParts } from '@/domain/time';
-import { shiftAtHand } from '@/domain/today';
-import { fmtBreaks, fmtDate, fmtDateLong, fmtDays, ofDays, fmtH, fmtMonth, fmtTime, noteText, placeText, TYPE_LABELS } from '@/lib/format';
+import { shiftAtHand, weekOfDays } from '@/domain/today';
+import { fmtBreaks, fmtDate, fmtDateLong, fmtDays, ofDays, fmtH, fmtMonth, fmtTime, noteText, placeText, targetHint, TYPE_LABELS } from '@/lib/format';
 import type { T } from '@/i18n/core';
 import { rich } from '@/i18n/rich';
 import { getT } from '@/i18n/server';
@@ -40,7 +40,7 @@ import { tripRules } from '@/domain/trips';
 import { Briefcase, Car, FileSignature, ReceiptText } from 'lucide-react';
 import { SlipsWaiting } from '@/components/SlipsWaiting';
 import { workSlips } from '@/lib/work-slips';
-import { planAround } from '@/lib/roster';
+import { nextPlanned, planAround } from '@/lib/roster';
 import { handovers } from '@/lib/handover';
 import { restOver } from '@/lib/resting';
 import { swapQuestions, swapsOn } from '@/lib/swaps';
@@ -115,9 +115,8 @@ export default async function HomePage({ searchParams }: { searchParams: { schic
   const ridesOn = (of: (d: { date: string }) => boolean) => (rules.travelCountsAsWork ? rideNow + [...last.summary.days, ...current.summary.days].reduce((n, d) => n + (of(d) ? (d.rideMinutes ?? 0) : 0), 0) : 0);
   const hints = liveHints(workedToday, breaksToday, rules, employment.gleitzeit, isYouth(employment, today) ? { longestBreakMinutes: longestPause([...(day?.entries ?? []).filter((e) => e.type !== 'oncall').sort((a, b) => (a.startAt ?? '').localeCompare(b.startAt ?? '')), ...clockSoFar(timer, asOf)]) } : undefined, day?.agreedMinutes, ridesOn((d) => d.date === today));
   const weekKey = isoWeekKey(today);
-  const week = current.summary.weeks.find((w) => w.isoWeek === weekKey);
-  const weekWorked = (week?.workedMinutes ?? 0) + onClock.elapsedMinutes;
-  const weekTarget = week?.targetMinutes ?? employment.weeklyMinutes;
+  const week = weekOfDays([...last.summary.days, ...current.summary.days], today);
+  const weekWorked = week.workedMinutes + onClock.elapsedMinutes;
   // balance up to yesterday (today's target is still open)
   const balance = balanceToDate(current.summary, today);
   const todaysViolations = day?.violations.filter((v) => v.severity !== 'info') ?? [];
@@ -133,7 +132,8 @@ export default async function HomePage({ searchParams }: { searchParams: { schic
   const firstAdoptable = todayPlan.find((p) => p.adoptable); // its button takes over every shift that is over
   const rest = timer || closed ? null : await restOver(db, s.org, s.user, plan, asOf);
   if (rest) hints.push(t('Ruhezeit: Bitte fang erst ab {time} wieder an.', { time: `${toISODate(rest, tz) === today ? '' : `${fmtDate(toISODate(rest, tz), { weekday: true, year: false }, t)}, `}${fmtTime(rest, tz)}` }));
-  const nextPlanDate = Object.keys(plan).filter((d) => d > today).sort()[0];
+  const ahead = await nextPlanned(db, s.org, s.user.id, today);
+  const nextPlanDate = ahead?.date;
   const nextShifts = nextPlanDate && !closed ? await listPublishedShifts(db, s.org.id, nextPlanDate, nextPlanDate, s.user.id) : [];
   const [giveAway, swaps] = [await handovers(db, s.org, s.user, nextShifts), await swapsOn(db, s.org, s.user, nextShifts)];
   const offers = closed ? [] : await offersFor(db, s, searchParams.schicht);
@@ -185,14 +185,14 @@ export default async function HomePage({ searchParams }: { searchParams: { schic
               </div>
             ))}
             {!todayPlan.length && <p className="text-muted">{t('Heute keine Schicht geplant.')}</p>}
-            {nextPlanDate && (
+            {ahead && (
               <p className="text-muted">
-                {t('Nächste Schicht:')} {fmtDateLong(nextPlanDate, t)}, {plan[nextPlanDate].map((p) => `${p.start} – ${p.end} · ${placeText(p.location, t)}${p.project ? ` · ${p.project}` : ''}`).join(' + ')}
+                {t('Nächste Schicht:')} {fmtDateLong(ahead.date, t)}, {ahead.shifts.map((p) => `${p.start} – ${p.end} · ${placeText(p.location, t)}${p.project ? ` · ${p.project}` : ''}`).join(' + ')}
               </p>
             )}
-            {nextPlanDate &&
-              plan[nextPlanDate].filter((p) => giveAway[p.shiftId] || swaps[p.shiftId]).map((p) => {
-                const own = { shiftId: p.shiftId, label: `${fmtDate(nextPlanDate, { weekday: true, year: false }, t)} ${p.start}–${p.end}`, times: plan[nextPlanDate].length > 1 ? `${p.start}–${p.end}` : undefined };
+            {ahead &&
+              ahead.shifts.filter((p) => giveAway[p.shiftId] || swaps[p.shiftId]).map((p) => {
+                const own = { shiftId: p.shiftId, label: `${fmtDate(ahead.date, { weekday: true, year: false }, t)} ${p.start}–${p.end}`, times: ahead.shifts.length > 1 ? `${p.start}–${p.end}` : undefined };
                 return (
                   <div key={p.shiftId} className="flex flex-wrap items-center gap-x-5 gap-y-2">
                     {giveAway[p.shiftId] && <HandOver {...own} view={giveAway[p.shiftId]} />}
@@ -218,8 +218,8 @@ export default async function HomePage({ searchParams }: { searchParams: { schic
       )}
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <Stat label={t('Heute')} value={fmtH(workedToday)} hint={t('Soll {time}', { time: fmtH(day?.targetMinutes ?? 0) })} />
-        <Stat label={t('Diese Woche')} value={fmtH(weekWorked)} hint={t('Soll {time}', { time: fmtH(weekTarget) })} tone={weekWorked - ridesOn((d) => isoWeekKey(d.date) === weekKey) > rules.maxWeeklyMinutes ? 'bad' : 'default'} />
+        <Stat label={t('Heute')} value={fmtH(workedToday)} hint={targetHint(day ?? { targetMinutes: 0, creditMinutes: 0 }, t)} />
+        <Stat label={t('Diese Woche')} value={fmtH(weekWorked)} hint={targetHint(week, t)} tone={weekWorked - ridesOn((d) => isoWeekKey(d.date) === weekKey) > rules.maxWeeklyMinutes ? 'bad' : 'default'} />
         <Stat label={t('Zeitkonto')} value={formatMinutes(balance, { sign: true }) + ' h'} hint={t('Stand gestern')} tone={balance < -600 ? 'warn' : balance > 0 ? 'good' : 'default'} />
         <Stat label={t('Urlaub offen')} value={vacation.unknown ? '–' : fmtDays(vacation.left, t)} hint={vacation.unknown ? t('Stand noch nicht eingetragen') : vacation.requested > 0 ? t('{days} beantragt, schon abgezogen', { days: fmtDays(vacation.requested, t) }) : t('{total} {year}', { total: ofDays(vacation.available - vacation.after, t), year })} />
       </div>

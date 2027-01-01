@@ -3,7 +3,7 @@ import { nextHeadersMock, createBench, type Bench } from '../helpers/app';
 
 vi.mock('next/headers', () => nextHeadersMock());
 
-import { planAround } from '@/lib/roster';
+import { nextPlanned, planAround } from '@/lib/roster';
 import { lastPlaces } from '@/lib/places';
 
 /** What the start page says about the days around today, and where somebody is usually planned. */
@@ -32,6 +32,20 @@ describe('the days around today', () => {
     await b.entry(eva, '2027-01-28', '08:00', '16:00', 30);
     const plan = await planAround(b.db, await org(), eva, '2027-02-02');
     expect([plan['2027-01-28'][0].adoptable, plan['2027-01-29'][0].adoptable]).toEqual([false, true]);
+  });
+});
+
+describe('the next shift', () => {
+  it('is named as soon as it is published, also when it is weeks away; one that falls into a sick leave is not', async () => {
+    const ida = await b.addUser('employee', 'Ida Nacht');
+    expect(await nextPlanned(b.db, await org(), ida, '2027-02-02')).toBeNull();
+    await shift(ida, '2027-02-02');
+    await shift(ida, '2027-02-15');
+    await shift(ida, '2027-02-22', 'office', '07:00');
+    expect((await nextPlanned(b.db, await org(), ida, '2027-02-02'))?.date).toBe('2027-02-15');
+    await b.db.query(`insert into zt_absences (org_id, user_id, date_from, date_to, type, status) values ($1,$2,'2027-02-15','2027-02-16','sick','approved')`, [b.orgId, ida]);
+    const next = await nextPlanned(b.db, await org(), ida, '2027-02-02');
+    expect([next?.date, next?.shifts.map((x) => x.start)]).toEqual(['2027-02-22', ['07:00']]);
   });
 });
 

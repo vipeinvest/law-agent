@@ -7,7 +7,7 @@ import type { DutyDay } from '@/domain/oncall';
 import type { FlexLimits } from '@/domain/flex';
 import type { Availability } from '@/domain/availability';
 import { formatMinutes, isoWeekday, pad2, toLocalTime, zonedParts } from '@/domain/time';
-import { de, tk, type Translate } from '@/i18n/core';
+import { de, tk, type T, type Translate } from '@/i18n/core';
 
 export const WEEKDAYS_SHORT = [tk('Mo'), tk('Di'), tk('Mi'), tk('Do'), tk('Fr'), tk('Sa'), tk('So')];
 export const WEEKDAYS_LONG = [tk('Montag'), tk('Dienstag'), tk('Mittwoch'), tk('Donnerstag'), tk('Freitag'), tk('Samstag'), tk('Sonntag')];
@@ -134,6 +134,12 @@ export const partOfDay = (a: { half_day?: boolean; halfDay?: boolean; minutes?: 
 export function absenceLabel(d: { absenceType?: string; absencePortion?: number; absences?: Array<{ type: string; portion: number; minutes?: number }> }, half = '½', t: Translate = de): string {
   const list: Array<{ type: string; portion: number; minutes?: number }> = d.absences ?? (d.absenceType ? [{ type: d.absenceType, portion: d.absencePortion ?? 1 }] : []);
   return list.map((a) => t(ABSENCE_LABELS[a.type]) + (a.minutes ? ` (${fmtH(a.minutes)})` : a.portion === 0.5 ? ` (${half})` : '')).join(' + ');
+}
+/** "Soll 8:00 h"; a day off says what it is instead, as its hours are not to be worked. */
+export function targetHint(d: { targetMinutes: number; creditMinutes: number; holidayName?: string } & Parameters<typeof absenceLabel>[0], t: T = de): string {
+  const why = [d.holidayName ? t.msg(d.holidayName) : '', absenceLabel(d, '½', t)].filter(Boolean).join(' + ');
+  if (d.creditMinutes > 0 && d.creditMinutes >= d.targetMinutes && why) return t('{what}: {time} gutgeschrieben', { what: why, time: fmtH(d.creditMinutes) });
+  return d.creditMinutes > 0 ? t('Soll {time}, davon {credit} gutgeschrieben', { time: fmtH(d.targetMinutes), credit: fmtH(d.creditMinutes) }) : t('Soll {time}', { time: fmtH(d.targetMinutes) });
 }
 /** Notes that the app wrote itself are stored in German; what people wrote is shown as it is. */
 export function noteText(e: { note: string | null; source: string }, t: Translate): string {

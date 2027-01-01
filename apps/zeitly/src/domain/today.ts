@@ -1,5 +1,6 @@
 import { needsTime } from './open-points';
-import type { AbsenceType, DayResult, ISOInstant } from './types';
+import { isoWeekKey } from './time';
+import type { AbsenceType, DayResult, ISODate, ISOInstant } from './types';
 
 /**
  * late = somebody who uses the clock has not started a published shift;
@@ -51,4 +52,11 @@ export function todayState({ now, day, usesClock, shifts, clock, entries, reques
 export function shiftAtHand<T extends { endAt: ISOInstant; absent: boolean }>(yesterday: T[], today: T[], now: ISOInstant): T | undefined {
   const ofToday = today.filter((s) => !s.absent);
   return [...yesterday.filter((s) => !s.absent), ...ofToday].find((s) => s.endAt > now) ?? ofToday.at(-1);
+}
+
+/** Hours of the calendar week around a day. The days may come from two months: the evaluation of one month ends with it. */
+export function weekOfDays(days: Array<Pick<DayResult, 'date' | 'workedMinutes' | 'targetMinutes' | 'creditMinutes'>>, date: ISODate): { workedMinutes: number; targetMinutes: number; creditMinutes: number } {
+  const week = days.filter((d) => isoWeekKey(d.date) === isoWeekKey(date));
+  const total = (k: 'workedMinutes' | 'targetMinutes' | 'creditMinutes') => week.reduce((n, d) => n + d[k], 0);
+  return { workedMinutes: total('workedMinutes'), targetMinutes: total('targetMinutes'), creditMinutes: total('creditMinutes') };
 }

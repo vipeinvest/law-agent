@@ -332,6 +332,8 @@ const dict: Dict = {
   'Ansehen': 'Vezi',
   'Heute': 'Azi',
   'Soll {time}': 'Normă {time}',
+  '{what}: {time} gutgeschrieben': '{what}: {time} creditate',
+  'Soll {time}, davon {credit} gutgeschrieben': 'Normă {time}, din care {credit} creditate',
   'Diese Woche': 'Săptămâna aceasta',
   'Zeitkonto': 'Cont de ore',
   'Stand gestern': 'până ieri',

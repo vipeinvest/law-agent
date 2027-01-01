@@ -332,6 +332,8 @@ const dict: Dict = {
   'Ansehen': 'Göster',
   'Heute': 'Bugün',
   'Soll {time}': 'Hedef {time}',
+  '{what}: {time} gutgeschrieben': '{what}: {time} sayıldı',
+  'Soll {time}, davon {credit} gutgeschrieben': 'Hedef {time}, bunun {credit} kadarı sayıldı',
   'Diese Woche': 'Bu hafta',
   'Zeitkonto': 'Saat hesabı',
   'Stand gestern': 'Dünkü durum',

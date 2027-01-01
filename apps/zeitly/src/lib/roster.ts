@@ -529,6 +529,13 @@ export async function planAround(db: DbClient, org: OrgRow, userId: string, toda
   return planForDays(db, org, userId, from, to, (await listEntries(db, org.id, userId, from, to)).map(toEntry));
 }
 
+/** The next day with a shift that takes place. Rosters are published weeks ahead, and people want to know then. */
+export async function nextPlanned(db: DbClient, org: OrgRow, userId: string, today: string): Promise<{ date: string; shifts: PlanDay[] } | null> {
+  const plan = await planForDays(db, org, userId, addDays(today, 1), addDays(today, 28), []);
+  const date = Object.keys(plan).sort().find((d) => plan[d].some((p) => !p.absent));
+  return date ? { date, shifts: plan[date].filter((p) => !p.absent) } : null;
+}
+
 /** The shift that a clock started now would be for, without the days around it. */
 export async function shiftNow(db: DbClient, org: OrgRow, userId: string): Promise<PlanDay | undefined> {
   const now = new Date();

@@ -332,6 +332,8 @@ const dict: Dict = {
   'Ansehen': 'Megnézem',
   'Heute': 'Ma',
   'Soll {time}': 'Előírt {time}',
+  '{what}: {time} gutgeschrieben': '{what}: {time} jóváírva',
+  'Soll {time}, davon {credit} gutgeschrieben': 'Előírt {time}, ebből {credit} jóváírva',
   'Diese Woche': 'Ez a hét',
   'Zeitkonto': 'Óraszámla',
   'Stand gestern': 'Tegnapi állás',

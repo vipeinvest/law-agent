@@ -332,6 +332,8 @@ const dict: Dict = {
   'Ansehen': 'Pogledaj',
   'Heute': 'Danas',
   'Soll {time}': 'Predviđeno {time}',
+  '{what}: {time} gutgeschrieben': '{what}: priznato {time}',
+  'Soll {time}, davon {credit} gutgeschrieben': 'Predviđeno {time}, od toga priznato {credit}',
   'Diese Woche': 'Ova sedmica',
   'Zeitkonto': 'Stanje sati',
   'Stand gestern': 'do jučer',
