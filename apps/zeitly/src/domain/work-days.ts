@@ -1,7 +1,9 @@
 /** Work days the way people write them into a list: "Mo-Fr", "Sa, So", "Mittwoch bis Sonntag", "nach Dienstplan". */
 const NAMES = ['montags?', 'dienstags?', 'mittwochs?', 'donnerstags?', 'freitags?', 'samstags?|sonnabends?', 'sonntags?'];
 const SHORT = ['mo', 'di', 'mi', 'do', 'fr', 'sa', 'so'];
-const CHANGING = /^(dienstplan|schichtplan|plan|schichtdienst|wechseldienst|turnus|turnusdienst|wechselnde?|variabel|unterschiedlich|flexibel)$/;
+const ROSTER = /^(dienstplan|schichtplan|plan|schichtdienst|wechseldienst|turnus|turnusdienst)$/;
+const CHANGING = new RegExp(`${ROSTER.source}|^(wechselnde?|variabel|unterschiedlich|flexibel)$`);
+const FILLER = /\b(?:je|nach|laut|lt|gemäß|dem|tage)\b\.?/g;
 const dayOf = (word: string) => 1 + Math.max(SHORT.indexOf(word), NAMES.findIndex((re) => new RegExp(`^(?:${re})$`).test(word)));
 
 const TIME = '(\\d{1,2})(?:[:.](\\d{2}))?';
@@ -30,7 +32,12 @@ export function parseWorkDays(text: string): number[] | 'plan' | null {
   const words = t.split(/[^\p{L}]+/u).filter(Boolean);
   if (words.some((w) => CHANGING.test(w)) && words.every((w) => CHANGING.test(w) || /^(je|nach|laut|lt|gemäß|dem|tage)$/.test(w))) return 'plan';
   const times = /\d/.test(t) && parseDayTimes(t);
-  return times ? Object.keys(times).map(Number) : daysIn(t);
+  if (times) return Object.keys(times).map(Number);
+  const changing = words.filter((w) => CHANGING.test(w));
+  if (!changing.length) return daysIn(t.replace(/^(?:nur|immer|jeden)\s+/, ''));
+  // "Mo-Sa wechselnd" is five days out of six; on five days or fewer only the times may change
+  const days = daysIn(changing.reduce((rest, w) => rest.replace(w, ' '), t).replace(FILLER, ' ').replace(/[()]/g, ' ').trim());
+  return days && (days.length > 5 || changing.some((w) => ROSTER.test(w))) ? 'plan' : null;
 }
 
 /** "6 Tage" a week: five are Monday to Friday and six to Saturday. Fewer do not say which, which only matters without a roster. */

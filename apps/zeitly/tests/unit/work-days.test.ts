@@ -36,3 +36,19 @@ it('takes the number of days a week where the days follow from it, or change any
     ['5 Wochen', null, null],
   ] as const) expect([daysByNumber(text, false), daysByNumber(text, true)], text).toEqual([fixed, roster]);
 });
+
+it('reads days on which the hours change as a roster, and a single day with a word before it', () => {
+  for (const [text, days] of [
+    ['Mo-Sa wechselnd', 'plan'],
+    ['Mo–Sa, wechselnde Tage', 'plan'],
+    ['Mo-Fr nach Dienstplan', 'plan'],
+    ['Mo-So Turnus', 'plan'],
+    ['nur Samstag', [6]],
+    ['jeden Samstag', [6]],
+    ['immer Di und Do', [2, 4]],
+    // on five days the times may change and the days not
+    ['Mo-Fr wechselnd', null],
+    ['nur', null],
+    ['Sabine macht den Dienstplan Mo-Fr', null],
+  ] as const) expect(parseWorkDays(text), text).toEqual(days);
+});
