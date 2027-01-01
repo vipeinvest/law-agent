@@ -228,6 +228,17 @@ it('unpaid leave counts the same, entered at once or week by week', async () => 
   expect(await one(all)).toMatchObject({ empty: [], nothing: true });
 });
 
+it('unpaid hours take their part of the day from the salary', async () => {
+  const room = async (name: string, minutes?: number | null) => {
+    const id = await someone(name, { startDate: '2026-02-01', endDate: '2026-02-28' }, { '2026-02-02': 8 });
+    if (minutes !== undefined) await b.db.query(`insert into zt_absences (org_id, user_id, date_from, date_to, type, half_day, minutes, status) values ($1,$2,'2026-02-04','2026-02-04','unpaid',true,$3,'approved')`, [b.orgId, id, minutes]);
+    return (await one(id))!.room;
+  };
+  const [none, half, hours] = [await room('Alle Tage'), await room('Halber Tag', null), await room('Zwei Stunden', 120)];
+  expect(none - half).toBeGreaterThan(1);
+  expect(none - hours).toBeCloseTo((none - half) / 2, 1);
+});
+
 it('extra hours for which the collective agreement has no surcharge count without one', async () => {
   const before = (await b.db.query<{ settings: object }>(`select settings from zt_orgs where id = $1`, [b.orgId])).rows[0].settings;
   await b.db.query(`update zt_orgs set settings = settings || $2::jsonb where id = $1`, [b.orgId, JSON.stringify({ normalWeeklyMinutes: 2310, fullTimeWeeklyMinutes: 2400, overtimeThresholdWeeklyMinutes: 2400, differenceSurcharge: 'low' })]);

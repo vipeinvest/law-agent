@@ -37,7 +37,7 @@ export interface LeaveView {
   /** Null for people without a time account. */
   timeOff: TimeOffAccount | null;
   /** Coming ones, open requests and what was decided lately, the next one first. */
-  items: Array<{ id: string; type: (typeof TYPES)[number]; from: string; to: string; halfDay: boolean; status: AbsenceRow['status']; reason: string | null }>;
+  items: Array<{ id: string; type: (typeof TYPES)[number]; from: string; to: string; halfDay: boolean; minutes: number | null; status: AbsenceRow['status']; reason: string | null }>;
   saved?: Saved;
 }
 
@@ -59,7 +59,7 @@ export async function leaveView(db: DbClient, org: OrgRow, user: UserRow): Promi
     today,
     years: years.map((y) => ({ year: y.year, left: y.unknown ? null : y.left })),
     timeOff: await timeOffAccount(db, org, user, today),
-    items: rows.sort((a, b) => (a.date_from < b.date_from ? -1 : 1)).map((a) => ({ id: a.id, type: a.type as (typeof TYPES)[number], from: a.date_from, to: a.date_to, halfDay: a.half_day, status: a.status, reason: a.status === 'rejected' ? (a.decision_note ?? null) : null })),
+    items: rows.sort((a, b) => (a.date_from < b.date_from ? -1 : 1)).map((a) => ({ id: a.id, type: a.type as (typeof TYPES)[number], from: a.date_from, to: a.date_to, halfDay: a.half_day, minutes: a.minutes ?? null, status: a.status, reason: a.status === 'rejected' ? (a.decision_note ?? null) : null })),
   };
 }
 

@@ -13,7 +13,7 @@ export interface CalendarCell {
   date: string;
   /** Day on which the person would not work anyway. */
   free: boolean;
-  absence?: { type: AbsenceType; half: boolean; requested: boolean };
+  absence?: { type: AbsenceType; half: boolean; minutes?: number; requested: boolean };
 }
 
 export interface CalendarRow {
@@ -56,7 +56,7 @@ export async function absenceCalendar(db: DbClient, s: Session, year: number, mo
         const roster = contract.targetMode === 'plan';
         const free = (holidays.get(date)?.factor ?? 0) >= 1 || !isEmployed(emp, date) || (!roster && dailyTargetMinutes(contract, isoWeekday(date)) === 0);
         const a = approved.get(date)?.[0] ?? all.get(date)?.[0];
-        return { date, free, ...(a ? { absence: { type: a.type, half: a.portion < 1, requested: !approved.has(date) } } : {}) };
+        return { date, free, ...(a ? { absence: { type: a.type, half: a.portion < 1, ...(a.minutes ? { minutes: a.minutes } : {}), requested: !approved.has(date) } } : {}) };
       }),
     };
   });

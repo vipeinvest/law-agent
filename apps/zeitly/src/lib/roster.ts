@@ -14,7 +14,7 @@ import { evaluatePeriod } from '@/domain/rules';
 import { isYouth } from '@/domain/youth';
 import type { EntryLocation, OrgRules, TimeEntry, Violation } from '@/domain/types';
 import { holidayMap, yearsInRange } from '@/domain/holidays';
-import { addDays, isoWeekday, isoWeekKey, localDateTimeToInstant, minutesBetween, toISODate, weekStart } from '@/domain/time';
+import { addDays, formatMinutes, isoWeekday, isoWeekKey, localDateTimeToInstant, minutesBetween, toISODate, weekStart } from '@/domain/time';
 import { shiftAtHand } from '@/domain/today';
 import { hello, mailPerson } from './mail-person';
 import { limitText, monthLoads, overLimit, type MonthLoad } from './month-limit';
@@ -244,7 +244,7 @@ export async function checkWeek(db: DbClient, s: Session, monday: string): Promi
     for (const x of mine) {
       if (x.date < monday || x.date > sunday) continue;
       const a = approvedAbsences.find((ab) => ab.user_id === u.id && ab.date_from <= x.date && ab.date_to >= x.date);
-      if (a) violations.push({ code: 'PLAN_ON_ABSENCE', severity: 'warn', date: x.date, message: `Schicht ${x.start_time}–${x.end_time} geplant trotz genehmigter Abwesenheit (${ABSENCE_LABELS[a.type] ?? a.type}${a.half_day ? ', halber Tag' : ''}).`, legalRef: 'Dienstplan' });
+      if (a) violations.push({ code: 'PLAN_ON_ABSENCE', severity: 'warn', date: x.date, message: `Schicht ${x.start_time}–${x.end_time} geplant trotz genehmigter Abwesenheit (${ABSENCE_LABELS[a.type] ?? a.type}${a.minutes ? `, ${formatMinutes(a.minutes)} h` : a.half_day ? ', halber Tag' : ''}).`, legalRef: 'Dienstplan' });
       // only while the shift can still be planned differently without a change for the person
       const [cannot] = x.status === 'draft' ? availabilityFor(wishes[u.id] ?? [], { date: x.date, start: x.start_time, end: x.end_time }).no : [];
       if (cannot) violations.push({ code: 'PLAN_ON_WISH', severity: 'warn', date: x.date, message: `Schicht ${x.start_time}–${x.end_time} geplant, obwohl die Person nicht kann (${availabilityText(cannot)}).`, legalRef: 'Verfügbarkeit' });

@@ -7,6 +7,9 @@ import * as absences from '@/app/api/absences/route';
 import * as corrections from '@/app/api/corrections/route';
 import * as correction from '@/app/api/corrections/[id]/route';
 import { de } from '@/i18n/core';
+import { toISODate } from '@/domain/time';
+import { leaveView } from '@/lib/tablet-leave';
+import { absenceCalendar } from '@/lib/team-absences';
 import { savedText } from '@/lib/absence-text';
 import { getLastMails } from '@/lib/mail';
 import { evaluateUserMonth } from '@/lib/period';
@@ -50,6 +53,14 @@ it('takes hours on one day only, and none for vacation', async () => {
   expect((await ask({ userId: max, minutes: 95, dateTo: '2026-11-11' })).body.error).toBe('Stunden nur bei eintägigen Abwesenheiten.');
   expect((await ask({ userId: max, minutes: 95, type: 'vacation' })).body.error).toBe('Urlaub und Krankenstand gibt es nur in ganzen oder halben Tagen.');
   for (const minutes of [0, -5, 1.5, 1441]) expect((await ask({ userId: max, minutes })).status, String(minutes)).toBe(400);
+});
+
+it('is named with its hours in the calendar and on the tablet', async () => {
+  const day = toISODate(new Date(), 'Europe/Vienna');
+  await b.db.query(`insert into zt_absences (org_id, user_id, date_from, date_to, type, half_day, minutes, status) values ($1,$2,$3,$3,'time_comp',true,90,'approved')`, [b.orgId, max, day]);
+  const calendar = await absenceCalendar(b.db, await b.session(nina), Number(day.slice(0, 4)), Number(day.slice(5, 7)));
+  expect(calendar.rows.find((r) => r.user.id === max)!.cells.find((c) => c.date === day)!.absence).toMatchObject({ half: true, minutes: 90 });
+  expect((await leaveView(b.db, await b.org(), await b.user(max))).items).toMatchObject([{ halfDay: true, minutes: 90 }]);
 });
 
 it('comes into a closed month by a correction with the same hours', async () => {

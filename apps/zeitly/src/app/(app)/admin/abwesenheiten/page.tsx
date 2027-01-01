@@ -40,7 +40,7 @@ const KINDS: Record<string, [string, string]> = {
 
 function describe(name: string, c: CalendarCell): string | undefined {
   if (!c.absence) return undefined;
-  return `${name}, ${fmtDate(c.date)}: ${ABSENCE_LABELS[c.absence.type]}${c.absence.half ? ' (½ Tag)' : ''}${c.absence.requested ? ', beantragt' : ''}`;
+  return `${name}, ${fmtDate(c.date)}: ${ABSENCE_LABELS[c.absence.type]}${partOfDay({ half_day: c.absence.half, minutes: c.absence.minutes }, undefined, '½ Tag')}${c.absence.requested ? ', beantragt' : ''}`;
 }
 
 export default async function TeamAbsencesPage({ searchParams }: { searchParams: { m?: string; abt?: string } }) {

@@ -4,7 +4,7 @@ import clsx from 'clsx';
 import { Badge, Spinner } from '@/components/ui';
 import { useT } from '@/i18n/client';
 import { savedText } from '@/lib/absence-text';
-import { ABSENCE_LABELS, fmtDate, fmtDays, timeOffParts } from '@/lib/format';
+import { ABSENCE_LABELS, fmtDate, fmtDays, partOfDay, timeOffParts } from '@/lib/format';
 import { newId } from '@/lib/offline-queue';
 import type { LeaveAct, LeaveView } from '@/lib/tablet-leave';
 import { Back, MessageBox, useSend, Withdraw, type PageProps } from './parts';
@@ -89,7 +89,7 @@ export function Leave(props: PageProps<LeaveView, LeaveAct>) {
                   <div className="text-lg">{range(i)}</div>
                   <div className="text-muted">
                     {t(ABSENCE_LABELS[i.type])}
-                    {i.halfDay && ` (${t('halber Tag')})`}
+                    {partOfDay(i, t)}
                   </div>
                   {i.reason && <div className="text-red-700 [overflow-wrap:anywhere]">{t('Grund: {reason}', { reason: i.reason })}</div>}
                 </div>

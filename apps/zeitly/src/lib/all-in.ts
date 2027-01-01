@@ -5,6 +5,7 @@ import { checkAllIn, partOf, termsIn, type AllInCheck, type PayTerms } from '@/d
 import { contractOn, contractsBetween } from '@/domain/contract';
 import { paidOut } from '@/domain/settlement';
 import { addDays, diffDays, eachDay, isoWeekday, monthRange, toISODate } from '@/domain/time';
+import { dailyTargetMinutes } from '@/domain/workday';
 import type { DayResult, Employment, ISODate, PeriodSummary } from '@/domain/types';
 import { ApiError } from './api';
 import { audit, type AuditActor } from './audit';
@@ -89,10 +90,13 @@ interface Away {
   date_from: ISODate;
   date_to: ISODate;
   half_day: boolean;
+  minutes: number | null;
 }
 /** Part of a day that is paid. A weekend between two unpaid days is unpaid as well, however the leave was entered. */
-function paidPart(date: ISODate, workDays: number[], away: Away[]): number {
-  const at = (d: ISODate) => Math.max(0, away.reduce((n, a) => n - (a.date_from <= d && d <= a.date_to ? (a.half_day ? 0.5 : 1) : 0), 1));
+function paidPart(date: ISODate, contract: Employment, away: Away[]): number {
+  const { workDays } = contract;
+  const part = (a: Away, d: ISODate) => (a.minutes ? a.minutes / (dailyTargetMinutes(contract, isoWeekday(d)) || a.minutes) : a.half_day ? 0.5 : 1);
+  const at = (d: ISODate) => Math.max(0, away.reduce((n, a) => n - (a.date_from <= d && d <= a.date_to ? part(a, d) : 0), 1));
   if (!away.length || at(date) < 1 || !workDays.length || workDays.includes(isoWeekday(date))) return at(date);
   const next = (step: number) => {
     let d = addDays(date, step);
@@ -129,7 +133,7 @@ export async function allInYear(db: DbClient, s: Session, year: number): Promise
     listPayTerms(db, s.org.id),
     // the contract may have been changed since
     db.query<{ user_id: string }>(`select distinct user_id from zt_periods p where org_id = $1 and year = $2 and ${KEPT_ALL_IN}`, [s.org.id, year]),
-    db.query<Away>(`select user_id, date_from::text, date_to::text, half_day from zt_absences where org_id = $1 and type = 'unpaid' and status = 'approved' and deleted_at is null and date_from <= $3::date + 14 and date_to >= $2::date - 14`, [s.org.id, first, last]),
+    db.query<Away>(`select user_id, date_from::text, date_to::text, half_day, minutes from zt_absences where org_id = $1 and type = 'unpaid' and status = 'approved' and deleted_at is null and date_from <= $3::date + 14 and date_to >= $2::date - 14`, [s.org.id, first, last]),
   ]);
   const before = new Set(kept.rows.map((r) => r.user_id));
   const users = present.filter((u) => before.has(u.id) || allIn(userEmployment(u, rules)));
@@ -163,7 +167,7 @@ export async function allInYear(db: DbClient, s: Session, year: number): Promise
       const worked = m.summary.days.filter(isRecord).map((x) => x.date);
       const early = !!now.trackingStart && worked.some((x) => x < now.trackingStart!);
       const days = [...eachDay(from, to)].filter((x) => contractOn(m.employment, x).allIn && !(start && x < start) && !(end && x > end) && !(now.trackingStart && x < now.trackingStart && !early));
-      const paid = days.map((x) => ({ date: x, contract: contractOn(m.employment, x), part: paidPart(x, contractOn(m.employment, x).workDays, away) }));
+      const paid = days.map((x) => ({ date: x, contract: contractOn(m.employment, x), part: paidPart(x, contractOn(m.employment, x), away) }));
       const sum = (list: typeof paid) => list.reduce((n, x) => n + x.part, 0);
       if (days.length) any = true;
       if (paid.some((x) => x.contract.gleitzeit)) flex = true;
