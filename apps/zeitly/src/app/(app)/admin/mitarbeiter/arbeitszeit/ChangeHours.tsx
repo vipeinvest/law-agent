@@ -2,7 +2,7 @@
 import { useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { describeContract, vacationFor, weekDaysOf } from '@/domain/contract';
+import { AVERAGING, AVERAGING_HINT, averagingMinutes, describeContract, vacationFor, weekDaysOf } from '@/domain/contract';
 import { dayTexts, readDays, type DayTexts } from '@/domain/day-hours';
 import { readTurn, turnTexts, type TurnTexts } from '@/domain/two-weeks';
 import { formatHoursInput, parseHours } from '@/domain/hours';
@@ -15,7 +15,7 @@ import { Card, Field, Spinner } from '@/components/ui';
 import { whileOpen } from '@/components/after-trial';
 
 const persons = (n: number) => (n === 1 ? '1 Person' : `${n} Personen`);
-const can = (g: WeekGroup) => g.people.filter((p) => !p.why).map((p) => p.id);
+const NO_AVERAGE = 'hat Gleitzeit oder Arbeitsbereitschaft, dazu passt keine Durchrechnung';
 
 function ChangeHoursOpen({ groups, from, min, max, today }: { groups: WeekGroup[]; from: string; min: string; max: string; today: string }) {
   const router = useRouter();
@@ -97,17 +97,20 @@ function NewHours({ group, from, waiting, error, setError, onDone }: { group: We
   const [days, setDays] = useState<DayTexts | null>(dayTexts(group.usual ?? group.dayHours));
   const [turn, setTurn] = useState<TurnTexts | null>(group.weeks ? turnTexts(group.weeks) : null);
   const weeks = (turn && readTurn(turn).weeks) ?? undefined;
+  /** Longest normal week as typed; null: nothing is averaged. */
+  const [averaging, setAveraging] = useState(group.averaging ? formatHoursInput(group.averaging) : null);
   /** Everybody who can be changed on that day but these. */
   const [without, setWithout] = useState<Set<string>>(new Set());
   const [tell, setTell] = useState(true);
   const [busy, setBusy] = useState(false);
 
   const weeklyMinutes = parseHours(weekly);
-  const next = weeklyMinutes === null ? null : { weeklyMinutes, workDays, dailyPattern: !group.byRoster && !turn && days ? readDays(workDays, days).hours : undefined, weeks, gleitzeit: false, allIn: false, ...(group.byRoster && { targetMode: 'plan' as const }) };
+  const next = weeklyMinutes === null ? null : { weeklyMinutes, workDays, dailyPattern: !group.byRoster && !turn && days ? readDays(workDays, days).hours : undefined, weeks, averagingWeekMinutes: (averaging && averagingMinutes(averaging)) || undefined, gleitzeit: false, allIn: false, ...(group.byRoster && { targetMode: 'plan' as const }) };
   const text = next && describeContract(next);
   const vacation = (n: number) => vacationFor(n, group.days, weekDaysOf({ workDays, weeks }));
   const show = (n: number) => String(n).replace('.', ',');
-  const all = can(group);
+  const people = group.people.map((p) => (!p.why && p.ownLimits && averaging !== null ? { ...p, why: NO_AVERAGE } : p));
+  const all = people.filter((p) => !p.why).map((p) => p.id);
   const chosen = all.filter((id) => !without.has(id));
 
   function changeTurn(texts: TurnTexts | null) {
@@ -130,11 +133,12 @@ function NewHours({ group, from, waiting, error, setError, onDone }: { group: We
     if (!workDays.length) return refuse('h-day-1', 'Bitte mindestens einen Arbeitstag wählen.');
     const wrong = group.byRoster ? null : turn ? turnProblem('h-turn', turn) : dayHoursProblem('h-days', workDays, weeklyMinutes, days);
     if (wrong) return refuse(wrong.field, wrong.text);
+    if (averaging !== null && !averagingMinutes(averaging)) return refuse('h-averaging', 'Bitte bei „Normale Woche bis“ eine Zahl von 38 bis 50 angeben, z. B. 45.');
     if (text === group.text && !(weeks && group.weeks && weeks.since !== group.weeks.since)) return refuse('h-week', 'Die Arbeitszeit ist gleich wie bisher. Bitte Stunden oder Tage ändern.');
     if (!chosen.length) return setError('Bitte mindestens eine Person auswählen.');
     setBusy(true);
     setError(null);
-    const r = await fetch('/api/admin/hours', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ from, week: group.week, ids: chosen, weeklyMinutes, workDays, dayHours: next?.dailyPattern ?? null, weeks, tell }) }).catch(() => null);
+    const r = await fetch('/api/admin/hours', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ from, week: group.week, ids: chosen, weeklyMinutes, workDays, dayHours: next?.dailyPattern ?? null, weeks, averaging: averaging && averagingMinutes(averaging), tell }) }).catch(() => null);
     const d = await r?.json().catch(() => null);
     setBusy(false);
     if (!r?.ok) {
@@ -170,6 +174,17 @@ function NewHours({ group, from, waiting, error, setError, onDone }: { group: We
             {!group.byRoster && !turn && <DayHoursFields id="h-days" workDays={workDays} weeklyMinutes={weeklyMinutes} value={days} onChange={setDays} />}
             {!group.byRoster && <TwoWeeksFields id="h-turn" workDays={workDays} weeklyMinutes={weeklyMinutes} day={from} value={turn} onChange={changeTurn} />}
           </Field>
+          <div className="space-y-2">
+            <label className="flex items-start gap-2 text-sm">
+              <input type="checkbox" className="mt-1" checked={averaging !== null} onChange={(e) => setAveraging(e.target.checked ? formatHoursInput(AVERAGING.usual) : null)} />
+              <span>Durchrechnung: lange und kurze Wochen gleichen sich aus, z. B. in der Saison (§ 4 AZG)</span>
+            </label>
+            {averaging !== null && (
+              <Field label="Normale Woche bis (Stunden)" htmlFor="h-averaging" hint={AVERAGING_HINT}>
+                <HoursInput id="h-averaging" value={averaging} onChange={setAveraging} />
+              </Field>
+            )}
+          </div>
           {group.usual && <p className="text-xs text-muted">Vorgeschlagen sind die Stunden aus den Einstellungen, wie bei neuen Personen.</p>}
           <fieldset>
             <legend className="label">Für wen?</legend>
@@ -179,7 +194,7 @@ function NewHours({ group, from, waiting, error, setError, onDone }: { group: We
                   <input type="checkbox" checked={chosen.length === all.length} onChange={(e) => setWithout(new Set(e.target.checked ? [] : all))} /> Alle
                 </label>
               )}
-              {group.people.map((p) => (
+              {people.map((p) => (
                 <label key={p.id} className="flex items-start gap-3 px-3 py-2.5 text-sm">
                   <input
                     type="checkbox"

@@ -32,6 +32,7 @@ import type {
 } from './types';
 import type { ExtraWeek } from './extra-hours';
 import { workedWithin } from './breaks';
+import { averagingEnd, averagingWeek } from './averaging';
 import { flexLimits, missesCore, outsideFrame } from './flex';
 import { isForAdults, isYouth, youthFindings, youthRestMinutes } from './youth';
 import { agreedOn, contractOn, contractsBetween } from './contract';
@@ -358,7 +359,7 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary & { extraWee
     // long days that the contract agrees on are no overtime; settled as such they would be missing in the account. Without
     // hours for each day that is only known from the working days, and days
     // of a month without the rule stay as that month reports them, or a week across both would count them twice.
-    const usual = rules.overtimeThresholdDailyMinutes;
+    const usual = Math.max(rules.overtimeThresholdDailyMinutes, averagingWeek(c) ? agreedDay(600, c.workDays.length) : 0);
     if (emp.recordsTime !== false && c.dailyPattern && c.targetMode !== 'plan') return Math.max(usual, agreedDay(dailyTargetMinutes(c, isoWeekday(date)), c.workDays.length));
     if (emp.recordsTime === false || !overtimeRulesFor(rules, Number(date.slice(0, 4)), Number(date.slice(5, 7)))) return usual;
     if (c.targetMode !== 'plan') return Math.max(usual, agreedDay(dailyTargetMinutes(c, isoWeekday(date)), c.workDays.length));
@@ -611,7 +612,7 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary & { extraWee
   const inFlexitime = (lastDay: ISODate) => !!settling && contractOn(emp, lastDay).gleitzeit && !readiness(lastDay);
   /** With two weeks in turn the limits of a week move with its hours: on average they are those of every other contract. */
   const turn = (day: ISODate) => contractOn(emp, day).weeklyMinutes - agreedOn(emp, day).weeklyMinutes;
-  const weeklyLimit = (lastDay: ISODate) => (inFlexitime(lastDay) ? Math.max(weeklyThreshold, 3000) : Math.max(weeklyThreshold, readiness(lastDay)) + turn(lastDay));
+  const weeklyLimit = (lastDay: ISODate) => (inFlexitime(lastDay) ? Math.max(weeklyThreshold, 3000) : Math.max(weeklyThreshold, readiness(lastDay), averagingWeek(contractOn(emp, lastDay))) + turn(lastDay));
   /**
    * Hours of paid days off, which count towards the week as if they had been worked: whoever works on Saturday after a
    * public holiday, vacation or sick leave does overtime like in any other week. Not time off in lieu, which is time that
@@ -784,7 +785,9 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary & { extraWee
     if ((inUse.length ? inUse : w.days).some((d) => agreedOn(emp, d.date).weeklyMinutes < rules.fullTimeWeeklyMinutes)) {
       // time off in lieu is time that was moved: hours of another day of the same week stand for it
       const moved = w.days.reduce((s, d) => s + contractByDay.get(d.date)!.timeOff, 0);
-      const ma = Math.max(0, Math.min(nonOT - moved, Math.max(rules.fullTimeWeeklyMinutes, readiness(lastDay)) + turn(lastDay)) - weeklyContract);
+      // averaged hours of full-time work are normal ones up to the longer week
+      const averaged = averagingWeek(contractOn(emp, lastDay)) > 0 && agreedOn(emp, lastDay).weeklyMinutes >= rules.normalWeeklyMinutes;
+      const ma = averaged ? 0 : Math.max(0, Math.min(nonOT - moved, Math.max(rules.fullTimeWeeklyMinutes, readiness(lastDay), averagingWeek(contractOn(emp, lastDay))) + turn(lastDay)) - weeklyContract);
       if (!flexible) mehrarbeitByWeek.set(w.isoWeek, ma);
       contractByWeek.set(w.isoWeek, weeklyContract);
       const difference = differenceIn(w);
@@ -1026,6 +1029,10 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary & { extraWee
     const carry = (message: string) => days[days.length - 1].violations.push(v('FLEX_CARRY', 'warn', to, message, 'AZG § 4b Abs 3'));
     if (flex.credit !== null && balanceEndMinutes > flex.credit) carry(`Ende der Gleitzeitperiode: Guthaben ${formatMinutes(balanceEndMinutes)} h, übertragbar sind ${formatMinutes(flex.credit)} h.`);
     if (flex.debt !== null && -balanceEndMinutes > flex.debt) carry(`Ende der Gleitzeitperiode: Zeitschuld ${formatMinutes(-balanceEndMinutes)} h, übertragbar sind ${formatMinutes(flex.debt)} h.`);
+  }
+  if (to < today && averagingEnd(rules, emp, year, month) === to && balanceEndMinutes) {
+    const rest = formatMinutes(Math.abs(balanceEndMinutes));
+    days[days.length - 1].violations.push(v('FLEX_AVERAGE', 'warn', to, balanceEndMinutes > 0 ? `Ende der Durchrechnung: Guthaben ${rest} h. Was der Kollektivvertrag nicht weiter übertragen lässt, sind Überstunden.` : `Ende der Durchrechnung: ${rest} h zu wenig gearbeitet. Ob sie übertragen werden, sagt der Kollektivvertrag.`, 'AZG § 4 Abs 6, 7'));
   }
 
   const violations = [...days.flatMap((d) => d.violations), ...monthWeeks.flatMap((w) => w.violations.filter((x) => compareISODate(x.date, from) >= 0 && compareISODate(x.date, to) <= 0))].sort((a, b) => compareISODate(a.date, b.date));

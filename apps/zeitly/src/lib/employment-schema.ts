@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { sameDays, termsOfWeeks } from '@/domain/contract';
+import { AVERAGING, sameDays, termsOfWeeks } from '@/domain/contract';
 import { fitsWeek } from '@/domain/day-hours';
 import { isoDate } from '@/domain/fields';
 import { weekStart } from '@/domain/time';
@@ -18,6 +18,7 @@ const terms = {
   allIn: z.boolean(),
   targetMode: z.enum(['contract', 'plan']).optional(),
   readinessWeekMinutes: z.number().int().min(2400).max(3600).optional(),
+  averagingWeekMinutes: z.number().int().min(AVERAGING.min).max(AVERAGING.max).optional(),
 };
 
 export const employmentSchema = z.object({

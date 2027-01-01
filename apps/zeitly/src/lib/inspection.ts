@@ -2,6 +2,7 @@ import 'server-only';
 import type { DbClient } from '@/db/client';
 import { breakSum, breakWithoutTimes } from '@/domain/breaks';
 import { byName } from '@/domain/by-name';
+import { averagingWeek } from '@/domain/averaging';
 import { contractsBetween } from '@/domain/contract';
 import { statutoryHolidaysAT, yearsInRange } from '@/domain/holidays';
 import { addDays, isoWeekday, localDateTimeToInstant, monthRange, toISODate, formatMinutes } from '@/domain/time';
@@ -163,7 +164,7 @@ export const isOpen = (m: EvaluatedPeriod): boolean => !isFrozenStatus(m.period?
 
 /** How the working time is set, by the contracts of these months: more than one when it changed. */
 export function modelsOf(months: EvaluatedPeriod[]): string[] {
-  const models = months.flatMap((m) => contractsBetween(m.employment, m.summary.from, m.summary.to).map(({ contract: c }) => `${c.gleitzeit ? 'Gleitzeit' : c.targetMode === 'plan' ? 'Dienstplan' : 'feste Arbeitszeit'}${c.readinessWeekMinutes ? ` mit Arbeitsbereitschaft (12 h am Tag, ${formatMinutes(c.readinessWeekMinutes)} h in der Woche)` : ''}`));
+  const models = months.flatMap((m) => contractsBetween(m.employment, m.summary.from, m.summary.to).map(({ contract: c }) => `${c.gleitzeit ? 'Gleitzeit' : c.targetMode === 'plan' ? 'Dienstplan' : 'feste Arbeitszeit'}${c.readinessWeekMinutes ? ` mit Arbeitsbereitschaft (12 h am Tag, ${formatMinutes(c.readinessWeekMinutes)} h in der Woche)` : ''}${averagingWeek(c) ? ` mit Durchrechnung (bis ${formatMinutes(averagingWeek(c))} h in der Woche)` : ''}`));
   return [...new Set(models)];
 }
 

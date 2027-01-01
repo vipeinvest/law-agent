@@ -14,8 +14,9 @@ import { submittedLabel } from '@/lib/export/common';
 import { contractVersion, orgRules, userEmployment } from '@/lib/org';
 import { toISODate, weekStart } from '@/domain/time';
 import { missingRuns, partlyCovered } from '@/domain/open-points';
+import { averagingEnd } from '@/domain/averaging';
 import { flexLimits } from '@/domain/flex';
-import { ABSENCE_LABELS, careLeaveText, flexText, fmtDate, fmtDateTime, fmtH, fmtMonth, fmtRange, PERIOD_LABELS } from '@/lib/format';
+import { ABSENCE_LABELS, averagingText, careLeaveText, flexText, fmtDate, fmtDateTime, fmtH, fmtMonth, fmtRange, PERIOD_LABELS } from '@/lib/format';
 import { Badge, Card, PageHeader, SeverityBadge, Stat } from '@/components/ui';
 import { CorrectionList } from '@/components/CorrectionList';
 import { DayList } from '@/components/DayList';
@@ -77,6 +78,7 @@ export default async function EmployeeDetail({ params, searchParams }: { params:
   const evaluated = await evaluateUserMonth(db, s.org, user, year, month);
   const { summary, period, projects } = evaluated;
   const flex = flexLimits(orgRules(evaluated.org), evaluated.employment, year, month);
+  const evenBy = averagingEnd(orgRules(evaluated.org), evaluated.employment, year, month);
   const clock = await getTimer(db, user.id);
   const emp = userEmployment(user, rules);
   const [py, pm] = prevMonth(year, month);
@@ -237,6 +239,7 @@ export default async function EmployeeDetail({ params, searchParams }: { params:
             <Stat label="Überstunden" value={fmtH(summary.overtimeMinutes)} hint={summary.mehrarbeitMinutes ? `Mehrarbeit ${fmtH(summary.mehrarbeitMinutes)}` : undefined} />
           </div>
           {flex && <p className="text-sm text-muted">{flexText(flex)}</p>}
+          {evenBy && <p className="text-sm text-muted">{averagingText(evenBy)}</p>}
           {beyond > 0 && (
             <p className="text-sm text-muted" data-testid="beyond-week">
               {beyondText(contract, rules)}{' '}

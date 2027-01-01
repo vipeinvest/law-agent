@@ -44,6 +44,7 @@ const rulesSchema = z
     flexDebtMinutes: z.number().int().min(0).max(60_000).nullable(),
     flexFrame: z.object({ start: clockTime, end: clockTime }).refine(inOrder, 'Der Rahmen endet vor dem Beginn.').nullable(),
     flexCore: z.object({ start: clockTime, end: clockTime, days: z.array(z.number().int().min(1).max(7)).min(1).max(7).transform((days) => [...new Set(days)].sort()) }).refine((x) => x.start < x.end, 'Die Kernzeit endet vor dem Beginn.').nullable(),
+    averagingEndMonth: z.number().int().min(1).max(12).nullable(),
     extraHolidays: z.record(z.string().regex(/^\d{2}-\d{2}$/), z.number().min(0).max(1)),
     defaultWorkDays: z.array(z.number().int().min(1).max(7)),
     defaultDayHours: z.record(z.string().regex(/^[1-7]$/), z.number().int().min(1).max(720)).nullable(),

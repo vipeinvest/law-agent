@@ -105,6 +105,8 @@ export function timeOffParts(a: { now: number; asOf: string; ahead: number; sett
   return parts.join(' ');
 }
 
+/** Until when hours that are averaged have to come out even. */
+export const averagingText = (end: string, t: Translate = de): string => t('Durchrechnung bis {date}: Plus und Minus sollen sich bis dahin ausgleichen.', { date: fmtDate(end) });
 /** "Gleitzeitperiode bis 31.12.2026: übertragbar sind höchstens 40:00 h Guthaben." */
 export function flexText(f: FlexLimits, t: Translate = de): string {
   const date = fmtDate(f.end);

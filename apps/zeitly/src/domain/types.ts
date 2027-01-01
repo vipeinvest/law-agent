@@ -95,6 +95,8 @@ export interface OrgRules {
   flexFrame?: { start: string; end: string } | null;
   /** The hours in which they have to be at work, on these days of the week; null: none agreed. */
   flexCore?: { start: string; end: string; days: number[] } | null;
+  /** Month with whose end the time is over that hours are averaged over (§ 4 Abs 6 AZG), once a year; null: not watched. */
+  averagingEndMonth?: number | null;
   /** Zusätzliche betriebliche Feiertage/Halbtage, MM-DD → Faktor (1 = frei, 0.5 = halber Tag). */
   extraHolidays: Record<string, number>;
   /** Standard-Arbeitstage ISO (1 = Mo … 7 = So). */
@@ -146,6 +148,7 @@ export const DEFAULT_RULES: OrgRules = {
   flexDebtMinutes: null,
   flexFrame: null,
   flexCore: null,
+  averagingEndMonth: null,
   extraHolidays: { '12-24': 0.5, '12-31': 0.5 },
   defaultWorkDays: [1, 2, 3, 4, 5],
   defaultDayHours: null,
@@ -163,7 +166,7 @@ export interface TwoWeeks {
 }
 
 /** What a change of contract can alter from one day to the next. */
-export type ContractTerms = Pick<Employment, 'weeklyMinutes' | 'workDays' | 'dailyPattern' | 'weeks' | 'gleitzeit' | 'allIn' | 'targetMode' | 'readinessWeekMinutes'> & Partial<Pick<Employment, 'vacationDaysPerYear'>>;
+export type ContractTerms = Pick<Employment, 'weeklyMinutes' | 'workDays' | 'dailyPattern' | 'weeks' | 'gleitzeit' | 'allIn' | 'targetMode' | 'readinessWeekMinutes' | 'averagingWeekMinutes'> & Partial<Pick<Employment, 'vacationDaysPerYear'>>;
 
 /**
  * The contract of a person. Hours, work days and the other ContractTerms are those entered last; `earlier` holds the
@@ -190,6 +193,8 @@ export interface Employment {
   gleitzeit: boolean;
   /** Work that is largely readiness, as for guards: by the collective agreement days of 12 hours and weeks up to this long are normal (§ 5 AZG). */
   readinessWeekMinutes?: number;
+  /** Hours are averaged over up to a year (§ 4 Abs 6 AZG): by the collective agreement weeks up to this long are normal, what is more or less than the contract stays in the time account. */
+  averagingWeekMinutes?: number;
   /** Urlaubsanspruch in Arbeitstagen pro Jahr (UrlG: 30 Werktage = 25 Arbeitstage bei 5-Tage-Woche). */
   vacationDaysPerYear: number;
   startDate?: ISODate;
@@ -307,6 +312,7 @@ export type ViolationCode =
   | 'FLEX_CARRY'
   | 'FLEX_FRAME'
   | 'FLEX_CORE'
+  | 'FLEX_AVERAGE'
   | 'YOUTH_DAILY'
   | 'YOUTH_WEEKLY'
   | 'YOUTH_BREAK'

@@ -17,6 +17,7 @@ import { env } from '@/lib/env';
 import { orgRules } from '@/lib/org';
 import { usesClock } from '@/lib/repo';
 import { heldBy, listQualifications } from '@/lib/qualifications';
+import { averagingWeek } from '@/domain/averaging';
 import { contractOn } from '@/domain/contract';
 import { addDays, formatMinutes, toISODate } from '@/domain/time';
 import { listTablets, pinSince } from '@/lib/tablet';
@@ -102,6 +103,12 @@ export default async function ProfilePage() {
               <>
                 <dt className="text-muted">{t('Arbeitsbereitschaft')}</dt>
                 <dd>{t('Überstunden erst nach 12 h am Tag und {hours} in der Woche', { hours: fmtH(employment.readinessWeekMinutes) })}</dd>
+              </>
+            )}
+            {averagingWeek(employment) > 0 && employment.recordsTime !== false && (
+              <>
+                <dt className="text-muted">{t('Durchrechnung')}</dt>
+                <dd>{t('Wochen bis {hours} sind normal, Plus und Minus gleichen sich am Zeitkonto aus', { hours: fmtH(averagingWeek(employment)) })}</dd>
               </>
             )}
             <dt className="text-muted">{t('Urlaubsanspruch')}</dt>

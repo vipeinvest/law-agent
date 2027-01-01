@@ -6,7 +6,8 @@ import { DayHoursFields, dayHoursProblem } from '@/components/DayHoursFields';
 import { TwoWeeksFields, turnProblem } from '@/components/TwoWeeksFields';
 import { HoursInput } from '@/components/HourInputs';
 import { ROLE_LABELS, WEEKDAYS_SHORT } from '@/lib/format';
-import { beyondText, beyondWeek, READINESS_WEEK, changeFrom, currentSince, replacedBy, describeContract, sameContract, vacationFor, weekDaysOf, withVacationDays } from '@/domain/contract';
+import { averagingWeek } from '@/domain/averaging';
+import { AVERAGING, AVERAGING_HINT, averagingMinutes, beyondText, beyondWeek, READINESS_WEEK, changeFrom, currentSince, replacedBy, describeContract, sameContract, vacationFor, weekDaysOf, withVacationDays } from '@/domain/contract';
 import { dayTexts, fitsWeek, readDays, usualDayHours, type DayHours, type DayTexts } from '@/domain/day-hours';
 import { readTurn, turnTexts, type TurnTexts } from '@/domain/two-weeks';
 import { isYouth } from '@/domain/youth';
@@ -66,7 +67,7 @@ function More({ fresh, what, children }: { fresh: boolean; what: string; childre
 
 const PROBATION_TEXT: Record<Probation, string> = { '14d': '14 Tage', '1m': 'ein Monat', '3m': 'Lehre: drei Monate' };
 
-const hoursOf = (e: Employment) => ({ weekly: formatHoursInput(e.weeklyMinutes), balance: formatHoursInput(e.openingBalanceMinutes), month: e.maxMonthMinutes ? formatHoursInput(e.maxMonthMinutes) : '', ready: formatHoursInput(e.readinessWeekMinutes ?? READINESS_WEEK) });
+const hoursOf = (e: Employment) => ({ weekly: formatHoursInput(e.weeklyMinutes), balance: formatHoursInput(e.openingBalanceMinutes), month: e.maxMonthMinutes ? formatHoursInput(e.maxMonthMinutes) : '', ready: formatHoursInput(e.readinessWeekMinutes ?? READINESS_WEEK), averaging: formatHoursInput(e.averagingWeekMinutes ?? AVERAGING.usual) });
 
 export function EmployeeForm({ initial, version: opened, managers, departments, isOwner, selfId, usual, questionnaire = true, settlesOvertime = false, paysHolidays = false, rules }: { initial: EmployeeFormValue; /** of the contract, see contractVersion */ version?: string; managers: Array<{ id: string; name: string }>; departments: Array<{ id: string; name: string }>; isOwner: boolean; selfId: string; /** the usual week of the company, for new people */ usual?: { weeklyMinutes: number; workDays: number[]; dayHours?: DayHours | null }; /** personnel questionnaire available */ questionnaire?: boolean; /** the company settles overtime every month */ settlesOvertime?: boolean; /** and pays work on public holidays */ paysHolidays?: boolean; rules: OrgRules }) {
   const router = useRouter();
@@ -110,6 +111,7 @@ export function EmployeeForm({ initial, version: opened, managers, departments, 
   const [days, setDays] = useState<{ texts: DayTexts | null; own: boolean }>({ texts: dayTexts(emp.dailyPattern), own: !!v.id });
   const follow = (weeklyMinutes: number | null, workDays: number[]) => !days.own && usual && setDays({ texts: dayTexts(usualDayHours({ defaultDayHours: usual.dayHours }, { weeklyMinutes: weeklyMinutes ?? 0, workDays })), own: false });
   const byRoster = emp.targetMode === 'plan';
+  const averages = !!averagingWeek(emp);
   /** Two weeks in turn as typed; hours, days and vacation follow them. */
   const [turn, setTurn] = useState<TurnTexts | null>(emp.weeks ? turnTexts(emp.weeks) : null);
   const vacationOf = (t: Pick<Employment, 'workDays' | 'weeks'>) => (ownVacation || !t.workDays.length ? {} : { vacationDaysPerYear: vacationFor(saved.vacationDaysPerYear, weekDaysOf(saved), weekDaysOf(t)) });
@@ -184,9 +186,10 @@ export function EmployeeForm({ initial, version: opened, managers, departments, 
     if (v.active && emp.endDate && emp.startDate && emp.endDate < emp.startDate) return refuse('e-end', `Nicht gespeichert: Der Austritt liegt vor dem Eintritt am ${fmtDate(emp.startDate)}. Bei einem Wiedereintritt das Eintrittsdatum lassen, wie es war, und unten „Kommt wieder ab“ verwenden.`);
     const readyMinutes = emp.readinessWeekMinutes ? parseHours(hours.ready) : null;
     if (emp.readinessWeekMinutes && (readyMinutes === null || readyMinutes < 2400 || readyMinutes > 3600)) return refuse('e-ready', 'Nicht gespeichert: Bitte bei „Überstunden in der Woche erst nach“ eine Zahl von 40 bis 60 angeben, z. B. 48.');
+    if (averages && !averagingMinutes(hours.averaging)) return refuse('e-averaging', 'Nicht gespeichert: Bitte bei „Normale Woche bis“ eine Zahl von 38 bis 50 angeben, z. B. 45.');
     const wrongDays = byRoster || emp.recordsTime === false || untouched(weeklyMinutes) ? null : turn ? turnProblem('e-turn', turn) : dayHoursProblem('e-days', emp.workDays, weeklyMinutes, days.texts);
     if (wrongDays) return refuse(wrongDays.field, `Nicht gespeichert: ${wrongDays.text}`);
-    let contract: Employment = { ...emp, weeklyMinutes, dailyPattern: patternNow(weeklyMinutes), earlier: withVacationDays(emp.earlier, saved.vacationDaysPerYear) };
+    let contract: Employment = { ...emp, averagingWeekMinutes: averages ? emp.averagingWeekMinutes : undefined, weeklyMinutes, dailyPattern: patternNow(weeklyMinutes), earlier: withVacationDays(emp.earlier, saved.vacationDaysPerYear) };
     if (asksFrom) {
       if (!mode || (mode === 'from' && !valid.date)) return refuse(mode ? 'e-from' : 'e-from-day', 'Nicht gespeichert: Bitte angeben, ab wann der neue Vertrag gilt.');
       if (mode === 'from') {
@@ -507,6 +510,20 @@ export function EmployeeForm({ initial, version: opened, managers, departments, 
                       setHours({ ...hours, ready });
                       const minutes = parseHours(ready);
                       if (minutes && minutes >= 2400 && minutes <= 3600) setEmp({ readinessWeekMinutes: minutes });
+                    }} />
+                  </Field>
+                )}
+                {!emp.gleitzeit && !emp.readinessWeekMinutes && (
+                  <label className="flex items-center gap-2">
+                    <input type="checkbox" checked={averages} onChange={(e) => { setHours({ ...hours, averaging: formatHoursInput(AVERAGING.usual) }); setEmp({ averagingWeekMinutes: e.target.checked ? AVERAGING.usual : undefined }); }} /> Durchrechnung: lange und kurze Wochen gleichen sich aus, z. B. in der Saison (§ 4 AZG)
+                  </label>
+                )}
+                {averages && (
+                  <Field label="Normale Woche bis (Stunden)" htmlFor="e-averaging" hint={AVERAGING_HINT}>
+                    <HoursInput id="e-averaging" value={hours.averaging} onChange={(averaging) => {
+                      setHours({ ...hours, averaging });
+                      const minutes = averagingMinutes(averaging);
+                      if (minutes) setEmp({ averagingWeekMinutes: minutes });
                     }} />
                   </Field>
                 )}

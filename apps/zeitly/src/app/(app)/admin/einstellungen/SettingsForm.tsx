@@ -11,7 +11,7 @@ import { dayTexts, readDays } from '@/domain/day-hours';
 import { formatHoursInput, parseHours } from '@/domain/hours';
 import { hasDifference, type OrgRules } from '@/domain/types';
 import type { OrgTheme } from '@/lib/org';
-import { WEEKDAYS_SHORT } from '@/lib/format';
+import { MONTHS, WEEKDAYS_SHORT } from '@/lib/format';
 
 /** Hour fields of the working-time rules with the limits the server accepts (minutes). */
 const HOUR_FIELDS = {
@@ -291,6 +291,16 @@ export function SettingsForm({ org, rules, theme, codes, defaultCodes, loginUrl,
               <HoursInput id={FLEX_FIELDS[k].id} value={flex[k]} onChange={(text) => setFlex({ ...flex, [k]: text })} />
             </Field>
           ))}
+          <Field label="Durchrechnung endet jedes Jahr" htmlFor="r-average" hint="Für Verträge mit Durchrechnung (§ 4 Abs 6 AZG). Fairhours zeigt das Datum im Monat an und sagt am Ende, wer noch Plus oder Minus hat.">
+            <select id="r-average" className="input" value={r.averagingEndMonth ?? ''} onChange={(e) => setR({ ...r, averagingEndMonth: e.target.value ? Number(e.target.value) : null })}>
+              <option value="">nicht festgelegt</option>
+              {MONTHS.map((name, i) => (
+                <option key={name} value={i + 1}>
+                  Ende {name}
+                </option>
+              ))}
+            </select>
+          </Field>
           {(['night', 'late', 'frame', 'core'] as const).map((k) => (
             <fieldset key={k} className="min-w-0">
               <legend className="label">{SPAN_FIELDS[k].label}</legend>

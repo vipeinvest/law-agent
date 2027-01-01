@@ -188,6 +188,8 @@ export const MESSAGES: string[] = [
   'Rufbereitschaft an {n} Tagen im Monat, erlaubt sind {max}.',
   'Rufbereitschaft an {n} Tagen in drei Monaten, erlaubt sind {max}.',
   'Rufbereitschaft in {n} Wochenruhen des Monats, erlaubt sind 2.',
+  'Ende der Durchrechnung: Guthaben {time} h. Was der Kollektivvertrag nicht weiter übertragen lässt, sind Überstunden.',
+  'Ende der Durchrechnung: {time} h zu wenig gearbeitet. Ob sie übertragen werden, sagt der Kollektivvertrag.',
   'Ende der Gleitzeitperiode: Guthaben {time} h, übertragbar sind {max} h.',
   'Ende der Gleitzeitperiode: Zeitschuld {time} h, übertragbar sind {max} h.',
   '{time} h außerhalb des Gleitzeitrahmens ({start}–{end}): Das sind in der Regel Überstunden.',

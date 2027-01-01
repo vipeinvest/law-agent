@@ -108,6 +108,34 @@ describe('hours of several people', () => {
     expect([(await emp(anna)).weeks, (await emp(anna)).vacationDaysPerYear]).toEqual([undefined, 25]);
   });
 
+  it('hours averaged over the season for several people, in their contract and in the mail', async () => {
+    const same = { weeklyMinutes: 2400, dayHours: null };
+    await b.db.query(`update zt_users set lang = 'ro' where id = $1`, [bert]);
+    expect((await change(admin, { ...same, averaging: 2700, tell: true })).body).toEqual({ changed: 2, notTold: [] });
+    expect(contractOn(await emp(anna), NEXT).averagingWeekMinutes).toBe(2700);
+    expect(contractOn(await emp(anna), addDays(NEXT, -1)).averagingWeekMinutes).toBeUndefined();
+    const texts = mail.getLastMails().slice(0, 2).map((m) => m.text).join();
+    expect(texts).toContain('Wochen bis 45:00 h sind normal');
+    expect(texts).toContain('Săptămânile până la 45:00 h sunt normale');
+    const group = (await groups()).find((g) => g.people.some((p) => p.id === anna))!;
+    expect([group.averaging, group.text]).toEqual([2700, '40:00 h, Mo–Fr, Durchrechnung bis 45:00 h']);
+    // other hours leave it as it is, and it can end again
+    expect((await change(admin, { week: group.week })).status).toBe(200);
+    expect(contractOn(await emp(anna), NEXT)).toMatchObject({ weeklyMinutes: 2310, averagingWeekMinutes: 2700 });
+    expect((await change(admin, { week: weekKey(await emp(anna)), averaging: null })).status).toBe(200);
+    expect(contractOn(await emp(anna), NEXT).averagingWeekMinutes).toBeUndefined();
+    expect((await change(admin, { ...same, averaging: 3060 })).status).toBe(400);
+  });
+
+  it('flexitime has its own period and is not averaged', async () => {
+    await set(bert, { gleitzeit: true });
+    const r = await change(admin, { weeklyMinutes: 2400, dayHours: null, averaging: 2700 });
+    expect([r.status, (r.body as { error: string }).error]).toEqual([409, 'Bert Bein: hat Gleitzeit oder Arbeitsbereitschaft, dazu passt keine Durchrechnung. Bitte ohne diese Person ändern.']);
+    expect((await emp(anna)).averagingWeekMinutes).toBeUndefined();
+    const people = (await groups()).find((g) => g.week === WEEK)!.people;
+    expect(people.map((p) => [p.name, p.ownLimits])).toEqual([['Anna Arm', false], ['Bert Bein', true], ['Cem Can', false]]);
+  });
+
   it('all of them or nobody, and nothing that somebody else changed meanwhile', async () => {
     await set(bert, { earlier: [{ ...FULL, until: addDays(NEXT, 40) }], weeklyMinutes: 1200 });
     const r = await change(admin);

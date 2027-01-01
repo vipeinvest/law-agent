@@ -9,9 +9,10 @@ import { submittedLabel } from '@/lib/export/common';
 import { getTimer, isLockedStatus } from '@/lib/repo';
 import { toISODate } from '@/domain/time';
 import { getT } from '@/i18n/server';
+import { averagingEnd } from '@/domain/averaging';
 import { flexLimits } from '@/domain/flex';
 import { orgRules } from '@/lib/org';
-import { ABSENCE_LABELS, flexText, fmtDateTime, fmtDays, fmtH, fmtMonth, fmtNumber, PERIOD_LABELS, fmtDate } from '@/lib/format';
+import { ABSENCE_LABELS, averagingText, flexText, fmtDateTime, fmtDays, fmtH, fmtMonth, fmtNumber, PERIOD_LABELS, fmtDate } from '@/lib/format';
 import { Badge, Card, PageHeader, SeverityBadge, Stat } from '@/components/ui';
 import { CorrectionList } from '@/components/CorrectionList';
 import { SettlementList } from '@/components/SettlementList';
@@ -55,6 +56,7 @@ export default async function MonthPage({ searchParams }: { searchParams: { m?: 
   const evaluated = await evaluateUserMonth(db, s.org, s.user, year, month);
   const { summary, period, projects, employment } = evaluated;
   const flex = flexLimits(orgRules(evaluated.org), employment, year, month);
+  const evenBy = averagingEnd(orgRules(evaluated.org), employment, year, month);
   const tz = evaluated.org.time_zone;
   const startHint = `${t('Start {time}', { time: fmtH(summary.balanceStartMinutes, true) })}${summary.balanceCorrectionMinutes ? ` · ${t('davon Korrektur Vormonate {time}', { time: fmtH(summary.balanceCorrectionMinutes, true) })}` : ''}`;
   const [py, pm] = prevMonth(year, month);
@@ -124,6 +126,7 @@ export default async function MonthPage({ searchParams }: { searchParams: { m?: 
       </div>
 
       {flex && <p className="text-sm text-muted mb-4" data-testid="flex">{flexText(flex, t)}</p>}
+      {evenBy && <p className="text-sm text-muted mb-4" data-testid="averaging">{averagingText(evenBy, t)}</p>}
       {free.length > 0 && !locked && <p className="text-sm text-muted mb-4" data-testid="unplanned">{t('An {n} Tagen hast du ohne Dienstplan gearbeitet. Bis er nachgetragen ist, zählt dort jede Stunde als Plus.', { n: free.length })}</p>}
       {employment.recordsTime !== false && summary.days.some((d) => d.beforeAccount && d.workedMinutes > 0) && <p className="text-sm text-muted mb-4" data-testid="before-account">{t('Dein Zeitkonto beginnt am {date}. Zeiten davor stehen im Nachweis, ändern den Saldo aber nicht.', { date: fmtDate(employment.trackingStart!) })}</p>}
 

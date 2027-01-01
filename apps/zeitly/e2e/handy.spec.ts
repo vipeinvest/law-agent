@@ -4878,7 +4878,7 @@ test('new hours for several people at once: a short Friday from next month on', 
   const text = `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, '0')}`;
   const names = [`Frieda Freitag ${stamp}`, `Fritz Freitag ${stamp}`, `Otto Ohne ${stamp}`];
   const people = [];
-  for (const name of names) people.push(await createPerson(browser, name, { weeklyMinutes: minutes, trackingStart: '2026-01-01' }));
+  for (const name of names) people.push(await createPerson(browser, name, { weeklyMinutes: minutes, trackingStart: '2026-01-01', gleitzeit: name === names[2] }));
   const ctx = await ownerContext(browser);
   const page = await ctx.newPage();
   await page.goto('/admin/mitarbeiter');
@@ -4896,9 +4896,11 @@ test('new hours for several people at once: a short Friday from next month on', 
   await page.getByRole('button', { name: 'Für 2 Personen ändern' }).click();
   await expect(page.getByRole('alert').filter({ hasText: 'Die Tage ergeben zusammen' })).toBeVisible();
   await page.locator('#h-days-5').fill('4:30');
+  await page.getByLabel(/Durchrechnung: lange und kurze/).check();
+  await expect(list.getByRole('checkbox', { name: names[2] })).toBeDisabled();
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/stunden-mehrere.png`, fullPage: true });
   await page.getByRole('button', { name: 'Für 2 Personen ändern' }).click();
-  await expect(page.getByRole('status').filter({ hasText: 'gilt für 2 Personen' })).toContainText('34:30 h, Mo–Do 7:30, Fr 4:30');
+  await expect(page.getByRole('status').filter({ hasText: 'gilt für 2 Personen' })).toContainText('34:30 h, Mo–Do 7:30, Fr 4:30, Durchrechnung bis 45:00 h');
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/stunden-fertig.png` });
   await page.goto(`/admin/mitarbeiter/${people[0].id}?tab=stammdaten`);
   await expect(page.getByTestId('earlier-contracts')).toContainText(`${text} h`);
@@ -5435,6 +5437,39 @@ test('a guard has normal days of twelve hours, entered with the contract', async
   await page.getByLabel('Überstunden in der Woche erst nach').fill('48');
   if (process.env.SHOT) await page.getByLabel(/Viel Arbeitsbereitschaft/).scrollIntoViewIfNeeded();
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/arbeitsbereitschaft.png` });
+  await page.getByRole('button', { name: 'Speichern' }).click();
+  await expect(page.getByText('Gespeichert.')).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  expect(await overtime()).toMatch(/\n0:00 h/);
+  await owner.close();
+});
+
+test('long weeks of the season are normal hours once averaging is in the contract', async ({ browser }) => {
+  const person = await createPerson(browser, `Gerda Garten ${Date.now() % 1e6}`, { weeklyMinutes: 2340, gleitzeit: false, startDate: '2026-01-01', trackingStart: '2026-01-01' });
+  const owner = await ownerContext(browser, { width: 360, height: 740 });
+  for (const day of [13, 14, 15, 16, 17]) expect((await owner.request.post('/api/entries', { data: { userId: person.id, date: `2026-04-${day}`, start: '07:00', end: '16:30', breakMinutes: 30, type: 'work', location: 'field' }, headers: HEADERS })).ok()).toBe(true);
+  const page = await owner.newPage();
+  page.on('dialog', (d) => d.accept());
+  const overtime = async () => {
+    await page.goto(`/admin/mitarbeiter/${person.id}?m=2026-04`);
+    await page.waitForLoadState('networkidle');
+    return page.getByText('Überstunden', { exact: true }).first().locator('..').innerText();
+  };
+  expect(await overtime()).not.toMatch(/\n0:00 h/);
+  await page.goto(`/admin/mitarbeiter/${person.id}?tab=stammdaten`);
+  await page.waitForLoadState('networkidle');
+  await page.getByLabel(/Durchrechnung: lange und kurze/).check();
+  await page.getByLabel('Normale Woche bis').fill('55');
+  await page.getByLabel('Korrektur: Die bisherige Angabe war falsch').check();
+  await page.getByRole('button', { name: 'Speichern' }).click();
+  await expect(page.getByText('eine Zahl von 38 bis 50')).toBeVisible();
+  await page.getByLabel('Normale Woche bis').fill('45');
+  if (process.env.SHOT) await page.getByLabel(/Durchrechnung: lange und kurze/).scrollIntoViewIfNeeded();
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/durchrechnung.png` });
+  // flexitime has limits of its own, both together make no sense
+  await page.getByLabel(/Gleitzeitvereinbarung/).check();
+  await expect(page.getByLabel(/Durchrechnung: lange und kurze/)).toHaveCount(0);
+  await page.getByLabel(/Gleitzeitvereinbarung/).uncheck();
   await page.getByRole('button', { name: 'Speichern' }).click();
   await expect(page.getByText('Gespeichert.')).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
