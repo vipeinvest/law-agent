@@ -4831,6 +4831,15 @@ test('on-call weeks go round, a day changes hands, and what is over is taken ove
   if (process.env.SHOT) await admin.screenshot({ path: `${process.env.SHOT}/ruf-aendern.png` });
   await sheet.getByRole('button', { name: 'Übergeben und verständigen' }).click();
   await expect(sheet).toBeHidden();
+  // whoever plans the shifts sees who has the night before
+  const next = new Date(day);
+  next.setUTCDate(next.getUTCDate() + 14);
+  await admin.goto(`/admin/dienstplan?w=${next.toISOString().slice(0, 10)}`);
+  const night = admin.getByRole('row').filter({ hasText: `Rudi Ruf ${stamp}` }).getByTestId('plan-duty');
+  await expect(night).toHaveCount(7);
+  await expect(night.first()).toContainText('17:00–08:00');
+  if (process.env.SHOT) await admin.screenshot({ path: `${process.env.SHOT}/ruf-dienstplan.png`, fullPage: true });
+  await admin.goto('/admin/rufbereitschaft');
   // for somebody who never opens the app
   expect((await ctx.request.post('/api/admin/oncall', { data: { action: 'save', from: day.toISOString().slice(0, 10), weeks: 1, people: [three.id], start: '17:00', end: '08:00', daysOff: 'none' } })).status()).toBe(200);
   await admin.reload();

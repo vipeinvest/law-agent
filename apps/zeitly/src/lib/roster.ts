@@ -288,6 +288,8 @@ export interface PublishResult {
   foreign: number;
   /** People whose plan changed but whose mail could not be sent. */
   notSent: string[];
+  /** How many people got a mail about it. */
+  mailed?: number;
   /** Affected people without an e-mail address. */
   noAddress?: string[];
   /** Nothing was published because of the findings in `checks`; `force` publishes all the same. */
@@ -348,12 +350,14 @@ export async function publishWeek(db: DbClient, s: Session, actor: AuditActor, m
   const { before, after, ...counts } = result;
   const notSent: string[] = [];
   const noAddress: string[] = [];
+  let mailed = 0;
   if (opts.notify !== false)
     for (const u of team) {
       const outcome = await mailPlan(db, s, u, monday, ofPeople(before, [u]), ofPeople(after, [u]));
-      if (outcome !== 'ok') (outcome === 'no_address' ? noAddress : notSent).push(u.name);
+      if (outcome === 'ok') mailed++;
+      else if (outcome !== 'same') (outcome === 'no_address' ? noAddress : notSent).push(u.name);
     }
-  return { ...counts, notSent, noAddress, later: await laterDrafts(db, s.org.id, [...mine], [...givers], sunday) };
+  return { ...counts, mailed, notSent, noAddress, later: await laterDrafts(db, s.org.id, [...mine], [...givers], sunday) };
 }
 
 /** Mondays of the next weeks that have something this person can publish, at most a quarter ahead. */
@@ -367,7 +371,7 @@ export function shiftLine(x: ShiftRow, t: Translate = de, project = ''): string 
 }
 
 /** `before`: the plan the person knew. No mail when nothing changed for them. */
-export async function mailPlan(db: DbClient, s: Session, u: UserRow, monday: string, before: ShiftRow[], shifts: ShiftRow[]): Promise<'ok' | 'failed' | 'no_address'> {
+export async function mailPlan(db: DbClient, s: Session, u: UserRow, monday: string, before: ShiftRow[], shifts: ShiftRow[]): Promise<'ok' | /** nothing has changed for them */ 'same' | 'failed' | 'no_address'> {
   const projects = await projectNames(db, s.org.id, [...before, ...shifts].map((x) => x.project_id));
   const lacking = (from: ShiftRow[], list: ShiftRow[]) => {
     const same = (x: ShiftRow) => shiftLine(x, undefined, projects.get(x.project_id ?? ''));
@@ -375,7 +379,7 @@ export async function mailPlan(db: DbClient, s: Session, u: UserRow, monday: str
     return from.filter((x) => !lines.has(same(x)));
   };
   const [added, gone] = [lacking(shifts, before), lacking(before, shifts)];
-  if (!added.length && !gone.length) return 'ok';
+  if (!added.length && !gone.length) return 'same';
   if (!u.email) return 'no_address';
   const sunday = addDays(monday, 6);
   const week = shifts.filter((x) => x.date >= monday && x.date <= sunday);

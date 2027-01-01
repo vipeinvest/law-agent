@@ -331,7 +331,9 @@ describe('people without an e-mail address', () => {
     const monday = addDays(weekStart(toISODate(new Date(), TZ)), 14);
     for (const u of [id, max]) await b.db.query(`insert into zt_shifts (org_id, user_id, date, start_time, end_time) values ($1,$2,$3,'07:00','15:00')`, [b.orgId, u, monday]);
     const r = await publishWeek(b.db, await b.session(owner), { id: owner, email: null }, monday, { force: true });
-    expect([r.noAddress, r.notSent]).toEqual([['Karim Küche'], []]);
+    expect([r.noAddress, r.notSent, r.mailed]).toEqual([['Karim Küche'], [], 1]);
+    await b.db.query(`update zt_shifts set status = 'draft', start_time = '08:00', published = null where user_id = $1`, [id]);
+    expect((await publishWeek(b.db, await b.session(owner), { id: owner, email: null }, monday, { force: true })).mailed).toBe(0);
   });
   it('the yearly deletion run covers them, PIN included', async () => {
     const id = (await create()).body.user.id;

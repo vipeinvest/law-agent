@@ -18,7 +18,8 @@ import { contractOn, contractsBetween } from '@/domain/contract';
 import { contractAt } from '@/domain/stays';
 import { contractVersion, orgRules, userEmployment, type UserRow } from '@/lib/org';
 import { addDays, eachDay, isoWeekday, isoWeekKey, toISODate, weekStart } from '@/domain/time';
-import { fmtDate, fmtDateTime } from '@/lib/format';
+import { dutyHours, fmtDate, fmtDateTime } from '@/lib/format';
+import { listDuties } from '@/lib/oncall';
 import { PageHeader } from '@/components/ui';
 import { StandsIn } from '../StandsIn';
 import { Planner } from './Planner';
@@ -36,6 +37,7 @@ export default async function RosterPage({ searchParams }: { searchParams: { w?:
   const monday = weekStart(/^\d{4}-\d{2}-\d{2}$/.test(searchParams.w ?? '') ? searchParams.w! : addDays(today, 7));
   const [plan, open, openBefore, allProjects, templates, allDepartments] = await Promise.all([weekPlan(db, s, monday), openShifts(db, s, monday, addDays(monday, 6)), listOpenShifts(db, s, addDays(monday, -7), addDays(monday, -1)), listProjects(db, s.org.id, false), listTemplates(db, s.org.id), listDepartments(db, s.org.id)]);
   const usual = await lastPlaces(db, s.org, plan.users.map((u) => u.id), addDays(monday, 6));
+  const duties = Object.fromEntries((await listDuties(db, s.org.id, plan.users.map((u) => u.id), monday, addDays(monday, 6))).map((d) => [`${d.userId} ${d.date}`, dutyHours(d)]));
   const guests = await guestsOf(db, s, monday, addDays(monday, 6));
   const staffing = await staffingWeek(db, s, monday);
   const counts = worksFor(s.org, allDepartments);
@@ -111,6 +113,7 @@ export default async function RosterPage({ searchParams }: { searchParams: { w?:
           prevWeekCount={plan.prevWeekCount + openBefore.length}
           absences={plan.absences.map((a) => ({ userId: a.user_id, from: a.date_from, to: a.date_to, type: a.type, status: a.status, halfDay: a.half_day, minutes: a.minutes }))}
           availability={plan.availability}
+          duties={duties}
           usual={usual}
           guests={guests}
           staffing={staffing.rules}

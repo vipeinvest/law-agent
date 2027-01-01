@@ -103,6 +103,8 @@ interface Props {
   absences: AbsenceLike[];
   /** when people can or cannot work, by person */
   availability: Record<string, Availability[]>;
+  /** who is on call in this week: the hours, by person and day */
+  duties: Record<string, string>;
   /** where somebody was planned last, by person */
   usual: Record<string, EntryLocation>;
   /** shifts that people of other teams work for a department of this manager */
@@ -226,6 +228,7 @@ function SecondPart({ id, value, first, projects, onChange }: { id: string; valu
     </fieldset>
   );
 }
+const gotMail = (n: number | undefined) => (n ? `${n === 1 ? 'Eine E-Mail ist' : `${n} E-Mails sind`} unterwegs.` : '');
 const partTimes = (p: Part | null | undefined) => (p ? ` und ${p.start}–${p.end}` : '');
 
 type Editing = Partial<Shift> & { removed?: boolean; /** only for a new shift */ second?: Part | null; /** of a shift without a person */ departmentId?: string | null; /** '' while a new number is typed */ count?: number | ''; /** more days of the week for a new shift */ also?: string[]; /** more people for a new shift */ people?: string[]; /** somebody has chosen what it needs; otherwise it stays as it is, also when it was changed elsewhere */ needsChosen?: boolean };
@@ -233,7 +236,7 @@ type Editing = Partial<Shift> & { removed?: boolean; /** only for a new shift */
 const PICKED = 'ring-2 ring-brand';
 
 /** On its own, so that a plan for hundreds of people is not drawn again with every key pressed in a window above it. */
-const PeopleRows = memo(function PeopleRows({ users, days, today, shownDay, shifts, outdated, absences, availability, qualifications, held, totals, whole, here, costs, picked, where, edit, add, showWishes, pick, closed }: Pick<Props, 'users' | 'days' | 'today' | 'shifts' | 'outdated' | 'absences' | 'availability' | 'qualifications' | 'held'> & {
+const PeopleRows = memo(function PeopleRows({ users, days, today, shownDay, shifts, outdated, absences, availability, duties, qualifications, held, totals, whole, here, costs, picked, where, edit, add, showWishes, pick, closed }: Pick<Props, 'users' | 'days' | 'today' | 'shifts' | 'outdated' | 'absences' | 'availability' | 'duties' | 'qualifications' | 'held'> & {
   shownDay: number;
   /** the project, and the place unless it is the usual one of a project */
   where: (x: Pick<Shift, 'location' | 'projectId'>) => string;
@@ -280,6 +283,12 @@ const PeopleRows = memo(function PeopleRows({ users, days, today, shownDay, shif
                       <span className="font-semibold">{ABSENCE_LABELS[abs.type] ?? abs.type}</span>
                       {partOfDay(abs, undefined, '½')}
                       {abs.status === 'requested' ? ' · beantragt' : ''}
+                    </div>
+                  )}
+                  {duties[`${u.id} ${d}`] && (
+                    <div className="rounded-lg px-2 py-0.5 text-xs bg-violet-50 text-violet-900 border border-violet-200 tabular-nums" data-testid="plan-duty" title="Rufbereitschaft">
+                      <PhoneCall className="w-3 h-3 inline mr-1" aria-label="Rufbereitschaft" />
+                      {duties[`${u.id} ${d}`]}
                     </div>
                   )}
                   {wishes.map((a) => (
@@ -332,7 +341,7 @@ const PeopleRows = memo(function PeopleRows({ users, days, today, shownDay, shif
 
 const needsFor = (r: StaffingRule) => (r.qualificationId ? [r.qualificationId] : []);
 
-export function Planner({ monday, days, holidays, today, departments, department, users: everybody, shifts, open: allOpen, outdated, drafts, printable, projects, projectNames, templates, qualifications, held, prevWeekCount, absences, availability, usual, guests: allGuests, staffing, gaps: allGaps, staffed, replace, canAllowWeekend, canAllowYouth, askSplit, canSeeCost, costs, budgetWeekly, departmentsBudget }: Props) {
+export function Planner({ monday, days, holidays, today, departments, department, users: everybody, shifts, open: allOpen, outdated, drafts, printable, projects, projectNames, templates, qualifications, held, prevWeekCount, absences, availability, duties, usual, guests: allGuests, staffing, gaps: allGaps, staffed, replace, canAllowWeekend, canAllowYouth, askSplit, canSeeCost, costs, budgetWeekly, departmentsBudget }: Props) {
   const router = useRouter();
   const places = usePlaces();
   const where = useCallback((x: Pick<Shift, 'location' | 'projectId'>) => [projectNames[x.projectId ?? ''], (!projectNames[x.projectId ?? ''] || saysPlace(x.location, true, places.standard)) && placeLabel(x.location)].filter(Boolean).join(' · '), [projectNames, places.standard]);
@@ -596,6 +605,7 @@ export function Planner({ monday, days, holidays, today, departments, department
   async function publishLater(weeks: string[]) {
     const sum = { published: 0, removed: 0, locked: 0, foreign: 0 };
     const tell: string[] = [];
+    let mailed = 0;
     const done = (n: number) => `${n ? `KW ${weeks.slice(0, n).map(weekNo).join(', ')}: ${sum.published === 1 ? 'eine Schicht' : `${sum.published} Schichten`} veröffentlicht${sum.removed ? `, ${sum.removed} entfernt` : ''}. ` : ''}`;
     const left = () => `${lockedHint(sum.locked)}${foreignHint(sum.foreign)}`;
     const rest = () => (tell.length ? `Bitte selbst Bescheid geben: ${Array.from(new Set(tell)).join(', ')}. ` : '');
@@ -611,8 +621,9 @@ export function Planner({ monday, days, holidays, today, departments, department
       }
       for (const k of Object.keys(sum) as Array<keyof typeof sum>) sum[k] += d[k] ?? 0;
       tell.push(...d.notSent, ...(d.noAddress ?? []));
+      mailed += d.mailed ?? 0;
     }
-    setMsg({ ok: true, text: `${done(weeks.length)}${rest() || (sum.published + sum.removed ? 'Wer betroffen ist, wurde per Mail informiert.' : '')}${left()}` });
+    setMsg({ ok: true, text: `${done(weeks.length)}${gotMail(mailed)}${mailed ? ' ' : ''}${rest()}${left()}` });
     router.refresh();
   }
   async function publish(force = false) {
@@ -625,7 +636,7 @@ export function Planner({ monday, days, holidays, today, departments, department
       setMsg({ ok: false, text: `Noch nicht veröffentlicht: ${illegal ? 'Der Plan verletzt gesetzliche Grenzen' : 'Es gibt offene Hinweise'} (siehe Prüfung). Korrigieren oder bewusst „trotzdem veröffentlichen“.` });
       return;
     }
-    setMsg({ ok: true, text: `${d.published === 1 ? 'Eine Schicht' : `${d.published} Schichten`} veröffentlicht${d.removed ? `, ${d.removed} entfernt` : ''}. ${d.notSent.length ? `Die E-Mail an ${d.notSent.join(', ')} konnte nicht gesendet werden, bitte selbst Bescheid geben.` : d.published + d.removed ? 'Wer betroffen ist, wurde per Mail informiert.' : ''}${allOpen.length ? ` Noch offen: ${allOpen.length === 1 ? 'eine Schicht' : `${allOpen.length} Schichten`} ohne Person.` : ''}${d.under.length ? ` Weniger Stunden als vereinbart: ${shortOf(d.under, 3)}${d.under.length > 3 ? ' (siehe AZG-Prüfung)' : ''}.` : ''}${lockedHint(d.locked)}${d.noAddress?.length ? ` Ohne E-Mail-Adresse, bitte Bescheid geben oder auf die Stempeluhr am Tablet verweisen: ${d.noAddress.join(', ')}.` : ''}${foreignHint(d.foreign)}` , more: laterWeeks(d.later ?? []) });
+    setMsg({ ok: true, text: `${d.published === 1 ? 'Eine Schicht' : `${d.published} Schichten`} veröffentlicht${d.removed ? `, ${d.removed} entfernt` : ''}. ${d.notSent.length ? `Die E-Mail an ${d.notSent.join(', ')} konnte nicht gesendet werden, bitte selbst Bescheid geben.` : gotMail(d.mailed)}${allOpen.length ? ` Noch offen: ${allOpen.length === 1 ? 'eine Schicht' : `${allOpen.length} Schichten`} ohne Person.` : ''}${d.under.length ? ` Weniger Stunden als vereinbart: ${shortOf(d.under, 3)}${d.under.length > 3 ? ' (siehe AZG-Prüfung)' : ''}.` : ''}${lockedHint(d.locked)}${d.noAddress?.length ? ` Ohne E-Mail-Adresse, bitte Bescheid geben oder auf die Stempeluhr am Tablet verweisen: ${d.noAddress.join(', ')}.` : ''}${foreignHint(d.foreign)}` , more: laterWeeks(d.later ?? []) });
     setChecks(null);
     router.refresh();
   }
@@ -1007,7 +1018,7 @@ export function Planner({ monday, days, holidays, today, departments, department
                 <td />
               </tr>
             )}
-            <PeopleRows closed={closed} users={users} days={days} today={today} shownDay={shownDay} shifts={shifts} outdated={outdated} absences={absences} availability={availability} qualifications={qualifications} held={held} totals={totals} whole={whole} here={here} costs={canSeeCost ? labor.perUser : null} picked={picked} where={where} edit={edit} add={add} showWishes={setWishesOf} pick={pick} />
+            <PeopleRows closed={closed} users={users} days={days} today={today} shownDay={shownDay} shifts={shifts} outdated={outdated} absences={absences} availability={availability} duties={duties} qualifications={qualifications} held={held} totals={totals} whole={whole} here={here} costs={canSeeCost ? labor.perUser : null} picked={picked} where={where} edit={edit} add={add} showWishes={setWishesOf} pick={pick} />
             {guests.length > 0 && (
               <tr data-testid="guests">
                 <td>
@@ -1065,7 +1076,7 @@ export function Planner({ monday, days, holidays, today, departments, department
         setMsg((m) => (m?.ok ? m : null));
       }} />}
       <p className="text-xs text-muted">
-        <Euro className="w-3 h-3 inline" /> Kosten und Budget sehen nur Admin und Inhaber, der Kostensatz steht in den Stammdaten der Person. Abwesenheiten erscheinen blau im Plan, Verfügbarkeiten strichliert. Ein Klick auf den Namen zeigt sie und trägt neue ein. <Badge tone="amber">Entwurf</Badge> nur für Vorgesetzte sichtbar · <Badge tone="brand">veröffentlicht</Badge> Mitarbeiter:innen sehen den Plan in der App und per Mail · ✓ als Ist übernommen. Vor dem Veröffentlichen prüft Fairhours 12 h/60 h, Pausen, 11 h Ruhezeit und die wöchentliche Ruhe (AZG §§ 9, 11, 12; ARG §§ 3, 4) und ob jemandem eine Qualifikation fehlt.
+        <Euro className="w-3 h-3 inline" /> Kosten und Budget sehen nur Admin und Inhaber, der Kostensatz steht in den Stammdaten der Person. Abwesenheiten erscheinen blau im Plan, Rufbereitschaft violett, Verfügbarkeiten strichliert. Ein Klick auf den Namen zeigt sie und trägt neue ein. <Badge tone="amber">Entwurf</Badge> nur für Vorgesetzte sichtbar · <Badge tone="brand">veröffentlicht</Badge> Mitarbeiter:innen sehen den Plan in der App und per Mail · ✓ als Ist übernommen. Vor dem Veröffentlichen prüft Fairhours 12 h/60 h, Pausen, 11 h Ruhezeit und die wöchentliche Ruhe (AZG §§ 9, 11, 12; ARG §§ 3, 4) und ob jemandem eine Qualifikation fehlt.
       </p>
 
       {editing && (

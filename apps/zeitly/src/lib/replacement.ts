@@ -383,7 +383,7 @@ export async function tellPlan(db: DbClient, s: Session, sh: ShiftRow, change: {
   const { rows } = await db.query<UserRow>(`select * from zt_users where org_id = $1 and id = any($2::uuid[]) and active and deleted_at is null`, [s.org.id, ids]);
   for (const u of rows) {
     const outcome = await mailPlan(db, s, u, weekStart(sh.date), ofPeople(change.before, [u]), ofPeople(change.after, [u]));
-    if (outcome !== 'ok') (outcome === 'no_address' ? out.noAddress : out.notSent).push(u.name);
+    if (outcome !== 'ok' && outcome !== 'same') (outcome === 'no_address' ? out.noAddress : out.notSent).push(u.name);
   }
   return out;
 }
