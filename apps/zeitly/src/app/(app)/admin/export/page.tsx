@@ -244,6 +244,11 @@ export default async function ExportPage({ searchParams }: { searchParams: { m?:
       ) : (
         (await hasPayItems(db, s.org.id, year, month, team.map((u) => u.id))) && <p className="text-sm text-muted mt-4">Für diesen Monat sind auch Zulagen oder Prämien eingetragen. Sie stehen nur in den Dateien, die Admins oder die Lohnverrechnung selbst laden.</p>
       )}
+      {data.employees.some((e) => e.summary.badWeatherMinutes) && (
+        <p className="text-sm mt-4">
+          In diesem Monat sind {fmtH(data.employees.reduce((n, e) => n + (e.summary.badWeatherMinutes ?? 0), 0))} wegen Schlechtwetter ausgefallen. <Link className="text-brand font-medium hover:underline" href={`/admin/schlechtwetter?m=${m}`}>Liste für die BUAK</Link>
+        </p>
+      )}
       {leaving.length > 0 && (
         <Card title={`Austritte im ${fmtMonth(year, month)}`} className="mt-4">
           <p className="text-sm text-muted mb-2">Für die letzte Abrechnung. Dieselben Werte stehen im Excel im Blatt „Austritte“ und in der E-Mail.</p>

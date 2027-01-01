@@ -150,6 +150,7 @@ export const ACTION_LABELS: Record<string, string> = {
   'slip.billed': 'Arbeitsscheine verrechnet',
   'slip.delete': 'Arbeitsschein gelöscht',
   'export.slips': 'Arbeitsscheine geladen',
+  'export.weather': 'Schlechtwetterliste geladen',
   'export.trips': 'Fahrtenbuch geladen',
   'shift.offer_accept': 'Schicht übernommen (eingesprungen)',
   'period.remind': 'Erinnerung gesendet',

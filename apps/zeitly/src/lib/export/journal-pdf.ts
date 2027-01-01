@@ -201,6 +201,7 @@ function renderEmployee(doc: PDFDocument, font: PDFFont, bold: PDFFont, input: E
     ['Zeitausgleich (Tage)', String(summary.absenceDays.time_comp)],
     ['Pflegefreistellung / Sonderurlaub', `${summary.absenceDays.care_leave} / ${summary.absenceDays.special_leave}`],
     ['Fortbildung / Unbezahlt', `${summary.absenceDays.training} / ${summary.absenceDays.unpaid}`],
+    ...(summary.badWeatherMinutes ? [['Schlechtwetter (Stunden)', formatMinutes(summary.badWeatherMinutes)] as [string, string]] : []),
     ['Sonstige Abwesenheit (Tage)', String(summary.absenceDays.other)],
     ['Rufbereitschaft (Stunden / Tage)', `${formatMinutes(summary.oncallMinutes)} / ${summary.oncallDays}`],
     ['Reine Telearbeitstage', String(summary.remoteOnlyDays)],

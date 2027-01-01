@@ -65,6 +65,7 @@ const dict: Dict = {
   'Fortbildung': 'Training',
   'Unbezahlt': 'Unpaid',
   'Sonstiges': 'Other',
+  'Schlechtwetter': 'Bad weather',
   'ab {time}': 'from {time}',
   'bis {time}': 'until {time}',
   '{from} bis {to}': '{from} to {to}',

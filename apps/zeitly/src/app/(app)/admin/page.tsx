@@ -1,4 +1,5 @@
 import { NewNotices } from '@/components/Notices';
+import { badWeather } from '@/lib/bad-weather';
 import { projectProgress, projectsFor, tightBudgets } from '@/lib/project-report';
 import { TightBudgets } from './projekte/TightBudgets';
 import { noticesFor } from '@/lib/notices';
@@ -137,6 +138,7 @@ export default async function AdminHome({ searchParams }: { searchParams: { m?: 
       <PageHeader title="Team" subtitle={s.org.name} action={
         <>
           {others && s.user.role !== 'payroll' && <EnterLink href="/admin/tag" className="btn-secondary btn-sm">Tag für mehrere eintragen</EnterLink>}
+          {others && s.user.role !== 'payroll' && badWeather(s.org) && <EnterLink href="/admin/schlechtwetter" className="btn-secondary btn-sm">Schlechtwetter</EnterLink>}
           {hadMonth && <Link href="/admin/export" className="btn-secondary btn-sm">Export {fmtMonth(py, pm)}</Link>}
         </>
       } />

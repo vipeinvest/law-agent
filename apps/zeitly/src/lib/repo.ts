@@ -46,6 +46,8 @@ export interface AbsenceRow {
   batch?: string | null;
   /** One of the same day off every week, see createSeries. */
   series?: string | null;
+  /** Hours lost to the weather: the site. */
+  project_id?: string | null;
   status: Absence['status'];
   decided_by: string | null;
   decided_at: string | null;
@@ -282,11 +284,11 @@ export async function listOrgAbsences(db: DbClient, orgId: string, from: ISODate
   const { rows } = await db.query<AbsenceRow>(sql + ` order by date_from`, params);
   return rows;
 }
-export async function insertAbsence(db: DbClient, orgId: string, userId: string, actorId: string, a: { dateFrom: ISODate; dateTo: ISODate; type: AbsenceType; halfDay: boolean; minutes?: number | null; note: string | null; status: AbsenceRow['status']; batch?: string; series?: string }): Promise<AbsenceRow> {
+export async function insertAbsence(db: DbClient, orgId: string, userId: string, actorId: string, a: { dateFrom: ISODate; dateTo: ISODate; type: AbsenceType; halfDay: boolean; minutes?: number | null; note: string | null; projectId?: string | null; status: AbsenceRow['status']; batch?: string; series?: string }): Promise<AbsenceRow> {
   const { rows } = await db.query<AbsenceRow>(
-    `insert into zt_absences (org_id, user_id, date_from, date_to, type, half_day, note, status, created_by, batch, minutes, series, decided_by, decided_at)
-     values ($1,$2,$3,$4,$5,$6,$7,$8,$9::uuid,$10,$11,$12, case when $8::text = 'approved' then $9::uuid else null end, case when $8::text = 'approved' then now() else null end) returning *`,
-    [orgId, userId, a.dateFrom, a.dateTo, a.type, a.halfDay || !!a.minutes, a.note, a.status, actorId, a.batch ?? null, a.minutes ?? null, a.series ?? null],
+    `insert into zt_absences (org_id, user_id, date_from, date_to, type, half_day, note, status, created_by, batch, minutes, series, project_id, decided_by, decided_at)
+     values ($1,$2,$3,$4,$5,$6,$7,$8,$9::uuid,$10,$11,$12,$13, case when $8::text = 'approved' then $9::uuid else null end, case when $8::text = 'approved' then now() else null end) returning *`,
+    [orgId, userId, a.dateFrom, a.dateTo, a.type, a.halfDay || !!a.minutes, a.note, a.status, actorId, a.batch ?? null, a.minutes ?? null, a.series ?? null, a.projectId ?? null],
   );
   return rows[0];
 }

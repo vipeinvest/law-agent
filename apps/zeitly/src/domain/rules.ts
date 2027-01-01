@@ -950,10 +950,12 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary & { extraWee
   let remoteOnlyDays = 0;
   let workedDays = 0;
   let oncallDays = 0;
+  let badWeatherMinutes = 0;
   const byProject: Record<string, number> = {};
   const byLocation: Partial<Record<EntryLocation, number>> = {};
   for (const d of days) {
     if (d.isWorkDay) for (const a of absencesOf(d)) absenceDays[a.type] += a.portion;
+    if (d.isWorkDay) for (const a of absencesOf(d)) if (a.type === 'bad_weather') badWeatherMinutes += a.minutes ?? 0;
     if (d.isHoliday && d.isWorkDay) holidayDays += d.holidayFactor;
     if (d.oncallMinutes > 0) oncallDays++;
     if (d.workedMinutes > 0) {
@@ -1049,6 +1051,7 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary & { extraWee
     holidayMinutes,
     ...(holidayPaidMinutes ? { holidayPaidMinutes } : {}),
     absenceDays,
+    ...(badWeatherMinutes ? { badWeatherMinutes } : {}),
     holidayDays,
     remoteOnlyDays,
     workedDays,

@@ -15,6 +15,7 @@ import { tellsPayroll } from '@/lib/payroll-ready';
 import { TeamRosterForm } from './TeamRosterForm';
 import { HandoverForm } from './HandoverForm';
 import { TripsForm } from './TripsForm';
+import { WeatherForm } from './WeatherForm';
 import { JourneysForm } from './JourneysForm';
 import { ExpensesForm } from './ExpensesForm';
 import { expenseRules } from '@/domain/expenses';
@@ -27,6 +28,7 @@ import { teamRosterOf } from '@/lib/team-roster';
 import { handoverOf } from '@/lib/handover-mode';
 import { tellsOfLate } from '@/lib/late';
 import { remindsByItself } from '@/lib/reminders';
+import { badWeather } from '@/lib/bad-weather';
 import { remindsOfVacation } from '@/lib/vacation-auto';
 import { getDb } from '@/db/client';
 import { listDepartments } from '@/lib/departments';
@@ -43,7 +45,7 @@ export const dynamic = 'force-dynamic';
 /** What stands on this page, by the reason somebody comes for. */
 const sections = (contract: boolean, trial: boolean, owner: boolean): Array<[string, Array<[string, string]>]> => [
   ['Firma', [['betrieb', 'Name und Adresse'], ['aussehen', 'Farben und Logo'], ...(contract ? [['vertrag', trial ? 'Testphase' : 'Vertrag'] as [string, string]] : [])]],
-  ['Arbeitszeit', [['regeln', 'Regeln und Grenzen'], ['ueberstunden', 'Überstunden'], ['feiertage', 'Feiertage'], ['erinnerung', 'Erinnerungen']]],
+  ['Arbeitszeit', [['regeln', 'Regeln und Grenzen'], ['ueberstunden', 'Überstunden'], ['feiertage', 'Feiertage'], ['schlechtwetter', 'Schlechtwetter'], ['erinnerung', 'Erinnerungen']]],
   ['Team', [['dienstplan', 'Dienstplan in der App'], ['abgeben', 'Schicht abgeben'], ['arbeitsorte', 'Arbeitsorte'], ['stempeluhr', 'Stempeluhr'], ['zugang', 'Nach dem Austritt']]],
   ['Unterwegs', [['fahrten', 'Kilometergeld'], ['dienstreisen', 'Taggeld'], ['auslagen', 'Auslagen']]],
   ['Lohn und Daten', [['lohnarten', 'Lohnarten'], ['api', 'Schnittstelle'], ['alle-daten', 'Alles herunterladen'], ['loeschlauf', 'Löschlauf'], ...(owner ? [['firma-loeschen', 'Firma löschen'] as [string, string]] : [])]],
@@ -96,6 +98,13 @@ export default async function SettingsPage() {
         <Card title="Arbeit an Feiertagen">
           <ReadAfterTrial>
             <HolidayPayForm since={rules.holidayPayFrom ?? null} thisMonth={toISODate(new Date(), s.org.time_zone).slice(0, 7)} />
+          </ReadAfterTrial>
+        </Card>
+      </div>
+      <div className="mt-6 scroll-mt-20" id="schlechtwetter">
+        <Card title="Schlechtwetter am Bau">
+          <ReadAfterTrial>
+            <WeatherForm on={badWeather(s.org)} />
           </ReadAfterTrial>
         </Card>
       </div>

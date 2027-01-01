@@ -4,6 +4,7 @@ import clsx from 'clsx';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { redirect } from 'next/navigation';
 import { getDb } from '@/db/client';
+import { badWeather } from '@/lib/bad-weather';
 import { requireSession } from '@/lib/auth';
 import { visibleUsers } from '@/lib/repo';
 import { DepartmentTabs } from '@/components/DepartmentTabs';
@@ -35,6 +36,7 @@ const KINDS: Record<string, [string, string]> = {
   care_leave: ['P', 'bg-orange-200 text-orange-900'],
   training: ['F', 'bg-indigo-200 text-indigo-900'],
   unpaid: ['O', 'bg-gray-300 text-gray-900'],
+  bad_weather: ['W', 'bg-cyan-200 text-cyan-900'],
   other: ['A', 'bg-stone-300 text-stone-900'],
 };
 
@@ -85,6 +87,11 @@ export default async function TeamAbsencesPage({ searchParams }: { searchParams:
       />
       <StandsIn s={s} />
       <EnterAbsence today={today} people={team.filter((u) => u.role !== 'payroll' && u.id !== s.user.id).map((u) => ({ id: u.id, name: u.name }))} />
+      {badWeather(s.org) && (
+        <p className="text-sm mb-4">
+          <Link className="text-brand font-medium hover:underline" href={`/admin/schlechtwetter?m=${m}`}>Schlechtwetter eintragen und ansehen</Link>
+        </p>
+      )}
       <DepartmentTabs className="mb-3" departments={departments} current={department} href={(id) => href([year, month], id)} />
       <Card className="mb-4">
         {calendar.rows.length === 0 ? (

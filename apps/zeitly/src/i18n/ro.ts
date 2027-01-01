@@ -65,6 +65,7 @@ const dict: Dict = {
   'Fortbildung': 'Formare profesională',
   'Unbezahlt': 'Fără plată',
   'Sonstiges': 'Altele',
+  'Schlechtwetter': 'Vreme rea',
   'ab {time}': 'de la {time}',
   'bis {time}': 'până la {time}',
   '{from} bis {to}': '{from} – {to}',

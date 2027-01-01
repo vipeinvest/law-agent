@@ -148,7 +148,7 @@ export default async function MonthPage({ searchParams }: { searchParams: { m?: 
               .map(([k, n]) => (
                 <div key={k} className="contents">
                   <dt className="text-muted">{t(ABSENCE_LABELS[k])}</dt>
-                  <dd className="text-right font-medium">{fmtDays(n, t)}</dd>
+                  <dd className="text-right font-medium">{k === 'bad_weather' ? fmtH(summary.badWeatherMinutes ?? 0) : fmtDays(n, t)}</dd>
                 </div>
               ))}
             <dt className="text-muted">{t('Feiertage')}</dt>

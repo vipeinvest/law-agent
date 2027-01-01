@@ -125,7 +125,8 @@ export function AbsenceForm({ today, from, to, userId, timeOff, gaps = [], onDon
       )}
       <Field label={t('Art')} htmlFor="a-type">
         <select id="a-type" className="input" value={v.type} onChange={(e) => change({ type: e.target.value })}>
-          {Object.entries(ABSENCE_LABELS).map(([k, l]) => (
+          {/* bad weather is for whoever leads the site to decide */}
+          {Object.entries(ABSENCE_LABELS).filter(([k]) => k !== 'bad_weather').map(([k, l]) => (
             <option key={k} value={k}>
               {t(l)}
             </option>

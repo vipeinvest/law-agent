@@ -116,6 +116,8 @@ const ROUTES: Record<string, 'person' | 'week' | 'export' | 'admin' | 'payroll' 
   trips: 'self', // tests/db/trips.test.ts
   'export/journeys': 'self', // those of everybody for admins and payroll: tests/db/journeys.test.ts
   journeys: 'self', // tests/db/journeys.test.ts
+  'export/bad-weather': 'payroll', // tests/db/bad-weather.test.ts
+  'admin/bad-weather': 'person', // tests/db/bad-weather.test.ts
   'export/slips': 'admin', // tests/db/work-slips.test.ts
   slips: 'self', // tests/db/work-slips.test.ts
   'slips/[id]': 'self', // also for admins: tests/db/work-slips.test.ts
@@ -149,6 +151,7 @@ const addWish = async (org: string, user: string) => (await b.db.query<{ id: str
 
 beforeAll(async () => {
   b = await createBench();
+  await b.db.query(`update zt_orgs set settings = settings || '{"badWeather": true}'::jsonb where id = $1`, [b.orgId]);
   owner = await b.addUser('owner', 'Inge Chefin');
   nina = await b.addUser('manager', 'Nina Leitung');
   max = await b.addUser('manager', 'Max Leitung');
@@ -210,6 +213,7 @@ interface Call {
 const CALLS: Call[] = [
   { name: 'read bookings', route: 'entries', method: 'GET', url: (u) => `/?from=2026-11-01&to=2026-11-30&userId=${u}` },
   { name: 'create a booking', route: 'entries', method: 'POST', body: (u) => ({ date: '2026-11-11', durationMinutes: 60, userId: u }) },
+  { name: 'hours lost to the weather', route: 'admin/bad-weather', method: 'POST', body: (u) => ({ userIds: [u], date: '2026-11-11', minutes: null, reason: 'rain', projectId: null }) },
   { name: 'book a day for the crew', route: 'entries/crew', method: 'POST', body: (u) => ({ userIds: [u], date: '2026-11-11', parts: [{ type: 'work', start: '08:00', end: '16:00', location: 'office' }] }) },
   { name: 'book several days', route: 'entries/days', method: 'POST', body: (u) => ({ userId: u, location: 'office', days: [{ date: '2026-11-11', start: '08:00', end: '16:00', breakMinutes: 30 }] }) },
   { name: 'change a booking', route: 'entries/[id]', method: 'PATCH', params: (u) => ({ id: entryOf[u] ?? other.entry }), body: () => ({ note: 'neu' }) },

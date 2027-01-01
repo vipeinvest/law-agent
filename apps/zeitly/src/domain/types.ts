@@ -28,6 +28,7 @@ export type AbsenceType =
   | 'care_leave' // Pflegefreistellung (§ 16 UrlG)
   | 'training' // Fortbildung (bezahlt)
   | 'unpaid' // unbezahlter Urlaub / Karenz
+  | 'bad_weather' // Schlechtwetter am Bau, in Stunden
   | 'other';
 
 export type RecordMode = 'full' | 'duration_only'; // § 26 Abs 3 AZG
@@ -415,6 +416,8 @@ export interface PeriodSummary {
   /** Of these, paid on top of the holiday instead of standing in the account. */
   holidayPaidMinutes?: number;
   absenceDays: Record<AbsenceType, number>;
+  /** Hours lost to the weather on building sites, paid at 60 %. */
+  badWeatherMinutes?: number;
   holidayDays: number;
   remoteOnlyDays: number;
   workedDays: number;

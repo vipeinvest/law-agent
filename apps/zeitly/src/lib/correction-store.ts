@@ -1,5 +1,6 @@
 import 'server-only';
 import type { DbClient } from '@/db/client';
+import type { AbsenceType } from '@/domain/types';
 import type { AbsencePayload } from './absences';
 import type { EntryPayload } from './entries';
 import { ABSENCE_LABELS, isHealth, mailAbsence, fmtDate, fmtRange, partOfDay, placeText, TYPE_LABELS } from './format';
@@ -11,7 +12,9 @@ import type { ProjectRow } from './repo';
 
 /** A booking as somebody enters it: what a request holds, and what the booking was when it was asked for. */
 export type EntryShape = Required<Pick<EntryPayload, 'date' | 'breakMinutes' | 'type' | 'location'>> & { breaks?: BreakTimes[] | null; start: string | null; end: string | null; durationMinutes: number | null; projectId: string | null; note: string | null };
-export type AbsenceShape = Omit<AbsencePayload, 'note'> & { note: string | null };
+/** What somebody may ask for; an entry that is to go can be of any kind. */
+export type AbsenceChange = Omit<AbsencePayload, 'note'> & { note: string | null };
+export type AbsenceShape = Omit<AbsenceChange, 'type'> & { type: AbsenceType };
 type Projects = Array<Pick<ProjectRow, 'id' | 'code'>>;
 
 interface Common {
@@ -36,7 +39,7 @@ export type CorrectionRow = Common &
     | { action: 'entry_create'; before: null; change: EntryShape }
     | { action: 'entry_update'; before: EntryShape; change: EntryShape }
     | { action: 'entry_delete'; before: EntryShape; change: null }
-    | { action: 'absence_create'; before: null; change: AbsenceShape }
+    | { action: 'absence_create'; before: null; change: AbsenceChange }
     | { action: 'absence_delete'; before: AbsenceShape; change: null }
   );
 

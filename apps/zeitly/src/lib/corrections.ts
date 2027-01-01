@@ -5,7 +5,7 @@ import { ApiError } from './api';
 import { absenceSchema, checkAbsence, createAbsence, loadAbsence, removeAbsence, type AbsencePayload } from './absences';
 import { audit, type AuditActor } from './audit';
 import { hasRole, type Session } from './auth';
-import { correctionText, getCorrection, listCorrections, rangesOf, type AbsenceShape, type CorrectionRow, type EntryShape } from './correction-store';
+import { correctionText, getCorrection, listCorrections, rangesOf, type AbsenceChange, type AbsenceShape, type CorrectionRow, type EntryShape } from './correction-store';
 import { breaksAfter, createEntry, entrySchema, patchEntry, removeEntry, toBreaks, toInstants } from './entries';
 import { fmtMonth } from './format';
 import { inTx, lockedMonths, lockUsers } from './locks';
@@ -38,7 +38,7 @@ export type CorrectionPayload = z.infer<typeof correctionSchema>;
 const entryShape = (e: EntryRow, tz: string): EntryShape => ({ date: e.date, start: e.start_at && toLocalTime(e.start_at, tz), end: e.end_at && toLocalTime(e.end_at, tz), breakMinutes: e.break_minutes, breaks: breakTimes(e.breaks, tz), durationMinutes: e.start_at ? null : e.duration_minutes, type: e.type, location: e.location, projectId: e.project_id, note: e.note || null });
 const entryChange = (e: z.infer<typeof entry>): EntryShape => ({ date: e.date, start: e.start || null, end: e.start ? e.end || null : null, breakMinutes: e.breakMinutes, breaks: e.breaks?.length ? e.breaks : null, durationMinutes: e.start ? null : (e.durationMinutes ?? null), type: e.type, location: e.location, projectId: e.projectId ?? null, note: e.note?.trim() || null });
 const absenceShape = (a: AbsenceRow): AbsenceShape => ({ dateFrom: a.date_from, dateTo: a.date_to, type: a.type, halfDay: a.half_day, minutes: a.minutes ?? null, note: a.note || null });
-const absenceChange = (a: AbsencePayload): AbsenceShape => ({ dateFrom: a.dateFrom, dateTo: a.dateTo, type: a.type, halfDay: a.halfDay || !!a.minutes, minutes: a.minutes ?? null, note: a.note?.trim() || null });
+const absenceChange = (a: AbsencePayload): AbsenceChange => ({ dateFrom: a.dateFrom, dateTo: a.dateTo, type: a.type, halfDay: a.halfDay || !!a.minutes, minutes: a.minutes ?? null, note: a.note?.trim() || null });
 /** A field that an older request does not have counts as empty. */
 const same = (a: object, b: object) => {
   const field = (x: object, k: string) => (k === 'breaks' ? breakKey((x as EntryShape).breaks) : ((x as Record<string, unknown>)[k] ?? null));

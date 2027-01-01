@@ -125,6 +125,7 @@ export const ABSENCE_LABELS: Record<string, string> = {
   care_leave: tk('Pflegefreistellung'),
   training: tk('Fortbildung'),
   unpaid: tk('Unbezahlt'),
+  bad_weather: tk('Schlechtwetter'),
   other: tk('Sonstiges'),
 };
 /** " (halber Tag)" or " (1:30 h)" behind an absence that takes a part of one day, otherwise empty. */

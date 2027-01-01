@@ -45,7 +45,7 @@ export async function StartSteps({ db, org }: { db: DbClient; org: OrgRow }) {
   const tablet: Step = { done: people && !pinless, title: reachable ? 'Zugang ohne E-Mail-Adresse' : 'Team einladen', text: 'Schick jeder Person einen Link per WhatsApp, oder vergib unter „Stempeluhr“ PINs für ein gemeinsames Tablet.', href: '/admin/mitarbeiter' };
   const trade = org.settings.trade as string | undefined;
   const count = allowancesIn(allowancesOf(org.settings)).length;
-  const tradeText = `${trade}. ${count ? `${count === 1 ? 'Eine Zulage wird' : `${count} Zulagen werden`} mitgezählt.` : 'Zulagen sind noch keine angelegt.'} Ändern kannst du sie unter „Export“${trade === 'Handel' && hasDifference(orgRules(org)) ? ', den Beginn der Überstunden (nach 40 Stunden) unter „Einstellungen“' : ''}.`;
+  const tradeText = `${trade}. ${count ? `${count === 1 ? 'Eine Zulage wird' : `${count} Zulagen werden`} mitgezählt.` : 'Zulagen sind noch keine angelegt.'} ${trade === 'Bau' ? 'Ausgefallene Stunden trägst du unter „Schlechtwetter“ ein. ' : ''}Ändern kannst du sie unter „Export“${trade === 'Handel' && hasDifference(orgRules(org)) ? ', den Beginn der Überstunden (nach 40 Stunden) unter „Einstellungen“' : ''}.`;
   const overtime = orgRules(org).overtimeAccount ?? null;
   const overtimeText = `${!overtime ? 'Überstunden werden gemeldet und bleiben am Zeitkonto.' : overtime.overtime === 'pay' ? 'Überstunden werden ausbezahlt.' : `Überstunden werden als Zeit gutgeschrieben, ${overtime.surcharge === 'time' ? 'mit Zuschlag' : 'der Zuschlag wird ausbezahlt'}.`} Ändern kannst du das unter „Einstellungen“.`;
   // what shows the use of it comes first; the entries for the end of the month have time

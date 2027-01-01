@@ -22,7 +22,7 @@ export function RemindForm({ times, late, vacation, payroll }: { times: boolean;
   );
 }
 
-function Switch({ name, on, title, children }: { name: 'autoRemind' | 'tellLate' | 'autoVacation' | 'payrollReady'; on: boolean; title: string; children: ReactNode }) {
+export function Switch({ name, on, title, children }: { name: 'autoRemind' | 'tellLate' | 'autoVacation' | 'payrollReady' | 'badWeather'; on: boolean; title: string; children: ReactNode }) {
   const router = useRouter();
   const [checked, setChecked] = useState(on);
   const [busy, setBusy] = useState(false);

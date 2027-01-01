@@ -65,6 +65,7 @@ const dict: Dict = {
   'Fortbildung': 'Továbbképzés',
   'Unbezahlt': 'Fizetés nélküli szabadság',
   'Sonstiges': 'Egyéb',
+  'Schlechtwetter': 'Rossz időjárás',
   'ab {time}': 'ettől: {time}',
   'bis {time}': 'eddig: {time}',
   '{from} bis {to}': '{from} – {to}',

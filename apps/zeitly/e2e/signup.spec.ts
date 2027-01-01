@@ -3,6 +3,8 @@ import ExcelJS from 'exceljs';
 import { expect, test, type Page } from '@playwright/test';
 import { setOffline } from './offline';
 import { signIn } from './sign-in';
+import { holidayMap } from '../src/domain/holidays';
+import { addDays, isoWeekday, toISODate } from '../src/domain/time';
 
 test('a company registers itself and sees its first steps', async ({ page }) => {
   await page.goto('/');
@@ -813,5 +815,66 @@ test('an installer: the customer signs on the phone, also in the cellar, and the
   await expect(page.getByText('Alle Arbeitsscheine sind verrechnet.')).toBeVisible();
   await page.getByRole('link', { name: 'Alle', exact: true }).click();
   await expect(list.getByText('verrechnet am')).toHaveCount(2);
+  await office.close();
+});
+
+test('a building company: a shower for the whole crew, paid on its own and listed for the BUAK', async ({ browser, baseURL }) => {
+  test.setTimeout(120_000);
+  const tag = Array.from({ length: 6 }, () => String.fromCharCode(97 + Math.floor(Math.random() * 26))).join('');
+  const office = await browser.newContext({ baseURL, extraHTTPHeaders: { 'x-forwarded-for': `10.93.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}` }, viewport: { width: 1280, height: 900 } });
+  const page = await office.newPage();
+  const shot = async (name: string) => {
+    if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/${name}.png`, fullPage: true });
+  };
+  await registerCompany(page, `Bau ${tag} GmbH`, 'Petra Polier', `petra@${tag}.at`);
+  const employment = { weeklyMinutes: 2400, workDays: [1, 2, 3, 4, 5], recordMode: 'full', gleitzeit: false, vacationDaysPerYear: 25, openingBalanceMinutes: 0, allIn: false, startDate: '2026-01-01' };
+  for (const name of ['Anton Maurer', 'Bence Maurer']) expect((await office.request.post('/api/admin/users', { data: { email: null, name, role: 'employee', personnelNo: null, managerId: null, employment } })).status()).toBe(201);
+  expect((await office.request.post('/api/admin/projects', { data: { code: 'B-7', name: 'Wohnbau Nord' } })).ok()).toBe(true);
+
+  // the trade brings it along
+  await page.goto('/admin');
+  await page.waitForLoadState('networkidle');
+  await page.getByText('Branche wählen').click();
+  await page.getByRole('button', { name: 'Bau', exact: true }).click();
+  await expect(page.getByText('einmal für die ganze Partie')).toBeVisible();
+  await page.getByText('einmal für die ganze Partie').locator('xpath=ancestor::form').getByRole('button', { name: 'Speichern' }).click();
+  await page.getByRole('link', { name: 'Schlechtwetter', exact: true }).click();
+
+  // the last ordinary working day
+  let day = addDays(toISODate(new Date(), 'Europe/Vienna'), -1);
+  while (isoWeekday(day) > 5 || holidayMap([Number(day.slice(0, 4))]).has(day)) day = addDays(day, -1);
+  await page.getByLabel('Datum').fill(day);
+  await page.waitForURL(`**/admin/schlechtwetter?d=${day}`);
+  await page.waitForLoadState('networkidle');
+  const crew = page.getByTestId('weather-people');
+  await expect(crew.getByLabel(/Anton Maurer/)).toBeEnabled();
+  await page.getByLabel('Wetter', { exact: true }).selectOption('frost');
+  await page.getByLabel('Baustelle').selectOption({ label: 'B-7 – Wohnbau Nord' });
+  await page.getByLabel('Stunden', { exact: true }).fill('3,5');
+  await expect(crew).toContainText('es fallen 3:30 h aus');
+  await crew.getByLabel(/Anton Maurer/).check();
+  await crew.getByLabel(/Bence Maurer/).check();
+  await shot('wetter-eintragen');
+  await page.getByRole('button', { name: 'Für 2 Personen eintragen' }).click();
+  await expect(page.getByRole('status')).toContainText('Anton Maurer (3:30 h), Bence Maurer (3:30 h)');
+  await expect(crew.getByText('3:30 h schon eingetragen')).toHaveCount(2);
+  const list = page.getByTestId('weather-list');
+  await expect(list.getByText('noch 316:30 h von 320 h')).toHaveCount(2);
+  await list.getByText('Anton Maurer').click();
+  await expect(list).toContainText('3:30 h, Frost oder Eis, B-7 – Wohnbau Nord');
+  await shot('wetter-liste');
+  const file = await office.request.get(`/api/export/bad-weather?m=${day.slice(0, 7)}`);
+  expect([file.status(), file.headers()['content-disposition']]).toEqual([200, expect.stringContaining('Schlechtwetter_')]);
+
+  // entered for somebody who was not there
+  page.on('dialog', (d) => d.accept());
+  await list.getByRole('button', { name: 'Entfernen' }).first().click();
+  await expect(list.getByText('Anton Maurer')).toHaveCount(0);
+  await page.goto(`/admin/export?m=${day.slice(0, 7)}`);
+  await expect(page.getByText('In diesem Monat sind 3:30 h wegen Schlechtwetter ausgefallen.')).toBeVisible();
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.goto(`/admin/schlechtwetter?d=${day}`);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  await shot('wetter-handy');
   await office.close();
 });

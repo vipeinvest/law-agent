@@ -5,7 +5,7 @@ import { contractNo, contractOn, sameWork } from './contract';
 import { holidayMap, yearsInRange, type Holiday } from './holidays';
 import { addDays, compareISODate, eachDay, isoWeekday, weekStart } from './time';
 
-export const ABSENCE_TYPES: AbsenceType[] = ['vacation', 'sick', 'time_comp', 'special_leave', 'care_leave', 'training', 'unpaid', 'other'];
+export const ABSENCE_TYPES: AbsenceType[] = ['vacation', 'sick', 'time_comp', 'special_leave', 'care_leave', 'training', 'unpaid', 'bad_weather', 'other'];
 
 export function dailyTargetMinutes(emp: Employment, weekday: number): number {
   if (!emp.workDays.includes(weekday)) return 0;

@@ -135,3 +135,15 @@ it('a shop gets the rule of the free Saturday, unless it has said otherwise', as
     expect(orgRules(await b.org()).freeSaturday, trade).toBe(after);
   }
 });
+
+it('a building company enters hours lost to the weather, unless it has said otherwise', async () => {
+  const weather = async () => (await b.org()).settings.badWeather ?? null;
+  await fresh({});
+  expect(await choose({ trade: 'Bau' })).toEqual([200, []]);
+  expect(await weather()).toBe(true);
+  await choose({ trade: 'andere' });
+  expect(await weather()).toBe(null);
+  await fresh({ badWeather: false });
+  await choose({ trade: 'Bau' });
+  expect(await weather()).toBe(false);
+});

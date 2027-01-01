@@ -99,7 +99,7 @@ gemäß **§ 96 Abs 1 Z 3 ArbVG** (Kontrollmaßnahmen, die die Menschenwürde be
    a) Stammdaten: Name, dienstliche E-Mail, Telefonnummer (freiwillig), Personalnummer, Rolle, Teamzuordnung;
    b) Vertragsdaten: Wochenstunden, Arbeitstage, Gleitzeitvereinbarung ja/nein, Urlaubsanspruch, Eintrittsdatum, Zeit- und Urlaubssaldo;
    c) Arbeitszeitbuchungen: Datum, Beginn, Ende, Pausen, Dauer, Art (Arbeit, Reisezeit, Rufbereitschaft), Arbeitsort-Kategorie (Büro, Telearbeit, Außendienst), Projekt/Kostenstelle, freiwillige Notiz;
-   d) Abwesenheiten: Urlaub, Zeitausgleich, Krankenstand (nur Tatsache und Dauer, keine Diagnose), Pflegefreistellung, Sonderurlaub, Fortbildung, unbezahlte Freistellung;
+   d) Abwesenheiten: Urlaub, Zeitausgleich, Krankenstand (nur Tatsache und Dauer, keine Diagnose), Pflegefreistellung, Sonderurlaub, Fortbildung, unbezahlte Freistellung, Schlechtwetter am Bau;
    e) Monatsabschluss-Bestätigung (Zeitpunkt, IP-Adresse);
    f) Anmeldeprotokolle (Zeitpunkt, IP-Adresse, Browser) und technische Protokolle;
    g) [falls verwendet] Dienstplan, Verfügbarkeiten ohne Angabe von Gründen, Anfragen zum Einspringen und Wünsche, eine Schicht abzugeben oder zu tauschen, Qualifikationen mit Ablaufdatum;

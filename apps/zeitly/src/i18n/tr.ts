@@ -65,6 +65,7 @@ const dict: Dict = {
   'Fortbildung': 'Eğitim',
   'Unbezahlt': 'Ücretsiz izin',
   'Sonstiges': 'Diğer',
+  'Schlechtwetter': 'Kötü hava',
   'ab {time}': 'başlangıç: {time}',
   'bis {time}': 'bitiş: {time}',
   '{from} bis {to}': '{from} – {to}',
