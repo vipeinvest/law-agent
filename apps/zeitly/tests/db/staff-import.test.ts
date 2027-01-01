@@ -6,7 +6,9 @@ vi.mock('next/headers', () => nextHeadersMock());
 
 import { getLastMails } from '@/lib/mail';
 import * as route from '@/app/api/admin/users/import/route';
-import { toISODate } from '@/domain/time';
+import { contractOn } from '@/domain/contract';
+import { addDays, toISODate } from '@/domain/time';
+import type { Employment } from '@/domain/types';
 
 /** A staff list from Excel becomes people with their contract, once, and nobody gets a mail unasked. */
 let b: Bench;
@@ -840,4 +842,27 @@ it('knows somebody again whose name has a title here and none in the list', asyn
   const r = await list('Nr\tName\tStunden\n101\tThomas Wagner\t38,5');
   await b.db.query(`update zt_users set name = 'Olga Inhaber' where id = $1`, [owner]);
   expect(r.rows[0]).toMatchObject({ state: 'error', error: expect.stringContaining('Ing. Thomas Wagner gibt es schon') });
+});
+
+it('a building company: the short and the long week in turn, once it is said which one this is', async () => {
+  const LIST = 'Name\tWochenstunden\tArbeitstage\nAnton Maurer\t39\tkurze/lange Woche\nBence Maurer\t39\tjeden 2. Freitag frei\nClara Kanzlei\t20\tMo-Do';
+  const { table, columns } = await read(LIST);
+  const preview = await post({ table, columns });
+  expect(preview.rows.map((r: { state: string; weeks?: { first: object; second: object }; vacationDays: number }) => [r.state, r.weeks && [r.weeks.first, r.weeks.second], r.vacationDays])).toEqual([
+    ['new', [{ 1: 540, 2: 540, 3: 540, 4: 540, 5: 360 }, { 1: 540, 2: 540, 3: 540, 4: 540 }], 22.5],
+    ['new', [{ 1: 540, 2: 540, 3: 540, 4: 540, 5: 360 }, { 1: 540, 2: 540, 3: 540, 4: 540 }], 22.5],
+    ['new', undefined, 20],
+  ]);
+  const unsaid = await b.call(route.POST, { body: { table, columns, dryRun: false } });
+  expect([unsaid.status, unsaid.body.error]).toEqual([400, 'Bitte angeben, ob diese Woche die lange oder die kurze ist.']);
+  const of = async (longWeek: boolean) => {
+    await b.db.query(`delete from zt_users where id <> $1`, [owner]);
+    await run(LIST, { longWeek });
+    const { rows } = await b.db.query<{ name: string; employment: Employment }>(`select name, employment from zt_users where id <> $1 order by name`, [owner]);
+    expect(rows[0].employment).toMatchObject({ weeklyMinutes: 2340, workDays: [1, 2, 3, 4, 5] });
+    expect(rows[2].employment.weeks).toBeUndefined();
+    return rows.slice(0, 2).map((r) => [contractOn(r.employment, TODAY).weeklyMinutes, contractOn(r.employment, addDays(TODAY, 7)).weeklyMinutes]);
+  };
+  expect(await of(true)).toEqual([[2520, 2160], [2520, 2160]]);
+  expect(await of(false)).toEqual([[2160, 2520], [2160, 2520]]);
 });

@@ -827,10 +827,6 @@ test('a building company: a shower for the whole crew, paid on its own and liste
     if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/${name}.png`, fullPage: true });
   };
   await registerCompany(page, `Bau ${tag} GmbH`, 'Petra Polier', `petra@${tag}.at`);
-  const employment = { weeklyMinutes: 2400, workDays: [1, 2, 3, 4, 5], recordMode: 'full', gleitzeit: false, vacationDaysPerYear: 25, openingBalanceMinutes: 0, allIn: false, startDate: '2026-01-01' };
-  for (const name of ['Anton Maurer', 'Bence Maurer']) expect((await office.request.post('/api/admin/users', { data: { email: null, name, role: 'employee', personnelNo: null, managerId: null, employment } })).status()).toBe(201);
-  expect((await office.request.post('/api/admin/projects', { data: { code: 'B-7', name: 'Wohnbau Nord' } })).ok()).toBe(true);
-
   // the trade brings it along
   await page.goto('/admin');
   await page.waitForLoadState('networkidle');
@@ -838,6 +834,27 @@ test('a building company: a shower for the whole crew, paid on its own and liste
   await page.getByRole('button', { name: 'Bau', exact: true }).click();
   await expect(page.getByText('einmal für die ganze Partie')).toBeVisible();
   await page.getByText('einmal für die ganze Partie').locator('xpath=ancestor::form').getByRole('button', { name: 'Speichern' }).click();
+  await expect(page.getByText('Bau. Zulagen sind noch keine angelegt.')).toBeVisible();
+
+  // the crew as it stands in the office's list
+  await page.goto('/admin/mitarbeiter/import');
+  await page.waitForLoadState('networkidle');
+  await page.getByLabel('Mitarbeiterliste').fill('Name\tWochenstunden\tArbeitstage\nKurt Kurz\t39\tkurze/lange Woche\nLena Lang\t39\tjeden 2. Freitag frei');
+  await page.getByRole('button', { name: 'Vorschau' }).click();
+  await expect(page.getByRole('cell', { name: 'abwechselnd Mo–Do 9:00, Fr 6:00 und Mo–Do 9:00', exact: true }).first()).toBeVisible();
+  await expect(page.getByTestId('staff-longer')).toHaveCount(0); // 39 hours are the normal week
+  await shot('bau-liste');
+  await page.getByRole('button', { name: /anlegen$/ }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'die lange oder die kurze' })).toBeVisible();
+  await page.getByLabel('Die kurze, der Freitag ist frei').check();
+  await page.getByRole('button', { name: /anlegen$/ }).click();
+  await expect(page.getByTestId('staff-summary')).toContainText('2 Personen angelegt');
+  // two who have been there for longer
+  const employment = { weeklyMinutes: 2400, workDays: [1, 2, 3, 4, 5], recordMode: 'full', gleitzeit: false, vacationDaysPerYear: 25, openingBalanceMinutes: 0, allIn: false, startDate: '2026-01-01' };
+  for (const name of ['Anton Maurer', 'Bence Maurer']) expect((await office.request.post('/api/admin/users', { data: { email: null, name, role: 'employee', personnelNo: null, managerId: null, employment } })).status()).toBe(201);
+  expect((await office.request.post('/api/admin/projects', { data: { code: 'B-7', name: 'Wohnbau Nord' } })).ok()).toBe(true);
+
+  await page.goto('/admin');
   await page.getByRole('link', { name: 'Schlechtwetter', exact: true }).click();
 
   // the last ordinary working day

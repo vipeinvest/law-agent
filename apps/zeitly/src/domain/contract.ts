@@ -96,9 +96,11 @@ export function describeDays(workDays: number[]): string {
   const run = days.length > 2 && days.every((d, i) => d === days[0] + i);
   return run ? `${DAYS[days[0] - 1]}–${DAYS[days[days.length - 1] - 1]}` : days.map((d) => DAYS[d - 1]).join(', ');
 }
+export const describeWeeks = (w: Pick<TwoWeeks, 'first' | 'second'>): string => `abwechselnd ${[w.first, w.second].map((h) => describeDayHours(daysOfWeek(h), h)).join(' und ')}`;
+
 /** "38:30 h, Mo–Fr, Gleitzeit" or "38:30 h, Mo–Do 8:30, Fr 4:30", with the vacation days when they differ from those of `other`. */
 export function describeContract(t: ContractTerms, other?: ContractTerms): string {
-  return [`${formatMinutes(t.weeklyMinutes)} h${t.weeks ? ' im Schnitt' : ''}`, t.weeks ? `abwechselnd ${[t.weeks.first, t.weeks.second].map((h) => describeDayHours(daysOfWeek(h), h)).join(' und ')}` : t.dailyPattern && t.targetMode !== 'plan' ? describeDayHours(t.workDays, t.dailyPattern) : describeDays(t.workDays), t.gleitzeit && 'Gleitzeit', t.allIn && 'All-in', t.targetMode === 'plan' && 'Soll aus Dienstplan', other && !sameVacation(t, other) && `${String(t.vacationDaysPerYear).replace('.', ',')} Urlaubstage`].filter(Boolean).join(', ');
+  return [`${formatMinutes(t.weeklyMinutes)} h${t.weeks ? ' im Schnitt' : ''}`, t.weeks ? describeWeeks(t.weeks) : t.dailyPattern && t.targetMode !== 'plan' ? describeDayHours(t.workDays, t.dailyPattern) : describeDays(t.workDays), t.gleitzeit && 'Gleitzeit', t.allIn && 'All-in', t.targetMode === 'plan' && 'Soll aus Dienstplan', other && !sameVacation(t, other) && `${String(t.vacationDaysPerYear).replace('.', ',')} Urlaubstage`].filter(Boolean).join(', ');
 }
 
 /**

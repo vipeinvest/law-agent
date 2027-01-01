@@ -76,8 +76,20 @@ export function weekInDays(text: string): number | null {
   return lengths.length === 1 && lengths[0] > DAY && !twoLengths(text) ? lengths[0] : null;
 }
 
+const IN_TURN = '(?:im wechsel|abwechselnd|wechselnd)';
+const SHORT_LONG = new RegExp(`^(?:${IN_TURN} )?(kurz|lang)e?(?: woche)? ?(?:[/,+&-]| und | ) ?(kurz|lang)e?(?: wochen?)?(?: ${IN_TURN})?$`);
+const EVERY_OTHER = /^(?:mo-fr[, ]+)?(?:(?:jede[rn]? (?:2\.|zweite[rn]?)|alle (?:2|zwei) wochen|14-?tägig) fr(?:eitag)?|fr(?:eitag)?(?: alle (?:2|zwei) wochen| 14-?tägig)) frei$/;
+const TO_FRIDAY = new RegExp(`^(?:mo-do ?/ ?mo-fr|mo-fr ?/ ?mo-do)(?: ${IN_TURN})?$`);
+/** "kurze/lange Woche", "jeden 2. Freitag frei": Monday to Friday, and every other Friday off. */
+export function weeksInTurn(text: string): boolean {
+  const t = text.trim().toLowerCase().replace(/\s*[–—]\s*|\s*-\s*/g, '-').replace(/\s+/g, ' ').replace(/[.,;]$/, '');
+  const [, a, b] = SHORT_LONG.exec(t) ?? [];
+  return (!!a && a !== b) || EVERY_OTHER.test(t) || TO_FRIDAY.test(t);
+}
+
 /** ISO weekdays, 'plan' for changing days by the roster, or null when the text names no days. */
 export function parseWorkDays(text: string): number[] | 'plan' | null {
+  if (weeksInTurn(text)) return [1, 2, 3, 4, 5];
   const t = text.trim().toLowerCase();
   // only these words: "macht den Dienstplan" says something else
   const words = t.split(/[^\p{L}]+/u).filter(Boolean);

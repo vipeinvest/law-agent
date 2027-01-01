@@ -8,7 +8,7 @@ import { DayHoursFields, dayHoursProblem } from '@/components/DayHoursFields';
 import { fmtAmount } from '@/domain/pay-items';
 import { leftOfLastYear } from '@/domain/read-text';
 import { toISODate } from '@/domain/time';
-import { beyondWeek, describeDays } from '@/domain/contract';
+import { beyondWeek, describeDays, describeWeeks } from '@/domain/contract';
 import { DEFAULT_EMPLOYMENT, type OrgRules } from '@/domain/types';
 import { LANG_NAMES } from '@/i18n/core';
 import { dayTexts, describeDayHours, fitsWeek, readDays, usualDayHours, type DayHours, type DayTexts } from '@/domain/day-hours';
@@ -44,7 +44,7 @@ const FIELDS: Array<[StaffField, string]> = [
   ['hourlyCost', 'Kostensatz je Stunde (mit Lohnnebenkosten)'],
 ];
 const labelOf = (f: StaffField) => FIELDS.find(([x]) => x === f)![1].replace(' *', '');
-const daysOf = (r: StaffRow) => (r.byRoster ? 'Dienstplan' : r.dayHours ? describeDayHours(r.workDays, r.dayHours) : describeDays(r.workDays));
+const daysOf = (r: StaffRow) => (r.weeks ? describeWeeks(r.weeks) : r.byRoster ? 'Dienstplan' : r.dayHours ? describeDayHours(r.workDays, r.dayHours) : describeDays(r.workDays));
 const people = (n: number) => `${n} ${n === 1 ? 'Person' : 'Personen'}`;
 
 /** What was read out of a text or a file. */
@@ -79,6 +79,7 @@ function StaffImportOpen({ weekly, usual, year, midMonth, rules }: { weekly: str
   const [error, setError] = useState<string | null>(null);
   const [fromMonthStart, setFromMonthStart] = useState(false);
   const [leaveAtTerm, setLeaveAtTerm] = useState(false);
+  const [longWeek, setLongWeek] = useState<boolean>();
   const [leftFromLastYear, setLeftFromLastYear] = useState(false);
   const [skip, setSkip] = useState<number[]>([]);
   const [source, setSource] = useState<{ above: string[]; sheets: string[]; sheet: number }>({ above: [], sheets: [], sheet: 0 });
@@ -173,8 +174,12 @@ function StaffImportOpen({ weekly, usual, year, midMonth, rules }: { weekly: str
       document.getElementById(wrong.field)?.focus();
       return setError(wrong.text);
     }
+    if (inTurn && longWeek === undefined) {
+      document.getElementById('staff-long-week')?.focus();
+      return setError('Bitte angeben, ob diese Woche die lange oder die kurze ist.');
+    }
     setSaving(true);
-    const d = await send<StaffResult>({ table, columns, ...days, workDays: days.workDays.length ? days.workDays : undefined, skip, fromMonthStart, leftFromLastYear, leaveAtTerm, dryRun: false, invite });
+    const d = await send<StaffResult>({ table, columns, ...days, longWeek, workDays: days.workDays.length ? days.workDays : undefined, skip, fromMonthStart, leftFromLastYear, leaveAtTerm, dryRun: false, invite });
     setSaving(false);
     if (!d) return;
     setResult(d);
@@ -214,6 +219,7 @@ function StaffImportOpen({ weekly, usual, year, midMonth, rules }: { weekly: str
     if (table && !done) await check(table, columns, { ...days, dayHours: null });
   }
 
+  const inTurn = !!result?.rows.some((r) => r.state === 'new' && r.weeks);
   const longer = result?.rows.filter((r) => r.state === 'new' && beyondWeek({ ...DEFAULT_EMPLOYMENT, weeklyMinutes: r.weeklyMinutes }, rules) > 0) ?? [];
   const count = (state: string) => result?.rows.filter((r) => r.state === state).length ?? 0;
   const terms = result?.rows.filter((r) => r.state === 'new' && r.fixedTerm).length ?? 0;
@@ -382,6 +388,19 @@ function StaffImportOpen({ weekly, usual, year, midMonth, rules }: { weekly: str
                 </>
               )}
             </div>
+          )}
+          {!done && inTurn && (
+            <fieldset className="text-sm mt-3" data-testid="staff-turn">
+              <legend className="label">Manche arbeiten abwechselnd eine lange und eine kurze Woche. Welche ist diese?</legend>
+              <div className="flex flex-wrap gap-x-4">
+                <label className="flex items-center gap-2 min-h-[2.75rem]">
+                  <input id="staff-long-week" type="radio" name="long-week" checked={longWeek === true} onChange={() => setLongWeek(true)} /> Die lange, der Freitag ist Arbeitstag
+                </label>
+                <label className="flex items-center gap-2 min-h-[2.75rem]">
+                  <input type="radio" name="long-week" checked={longWeek === false} onChange={() => setLongWeek(false)} /> Die kurze, der Freitag ist frei
+                </label>
+              </div>
+            </fieldset>
           )}
           {apprentices.length > 0 && (
             <p className="text-sm rounded-lg px-3 py-2 mt-2 bg-amber-50 text-amber-800 [overflow-wrap:anywhere]" data-testid="staff-age">

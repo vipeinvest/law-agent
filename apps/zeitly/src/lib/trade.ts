@@ -21,6 +21,9 @@ export const opensUpTo40 = (org: Pick<OrgRow, 'settings' | 'time_zone'>): boolea
   return week >= 2100 && week < 2400 && !org.settings.overtimeThresholdWeeklyMinutes && !org.settings.fullTimeWeeklyMinutes;
 };
 
+/** The collective agreement of building companies has 39 hours; 38.5 is what the registration suggests to everybody. */
+export const weekOf39 = (org: Pick<OrgRow, 'settings' | 'time_zone'>): boolean => orgRules(org).normalWeeklyMinutes === 2310 && !org.settings.overtimeThresholdWeeklyMinutes && !org.settings.fullTimeWeeklyMinutes && !org.settings.defaultDayHours;
+
 /**
  * Enters what the collective agreement of a trade usually has, so that nobody has to know where. What the company has
  * entered itself stays: allowances only come into an empty list, the hours up to 40 only where nothing was set.
@@ -38,7 +41,7 @@ export async function chooseTrade(db: Db, s: Session, actor: AuditActor, { trade
     const youth = trade === 'Gastgewerbe' && settings.youthHospitality === undefined;
     const saturday = trade === 'Handel' && settings.freeSaturday === undefined;
     const weather = trade === 'Bau' && settings.badWeather === undefined;
-    const next = { trade, ...(weather && { badWeather: true }), ...(youth && { youthHospitality: true }), ...(saturday && { freeSaturday: true }), ...(allowances.length ? { allowances } : {}), ...(upTo40 ? { overtimeThresholdWeeklyMinutes: 2400, fullTimeWeeklyMinutes: 2400, differenceSurcharge: 'low', ...leftOutToo(settings) } : {}) };
+    const next = { trade, ...(weather && { badWeather: true }), ...(trade === 'Bau' && weekOf39(rows[0]) && { normalWeeklyMinutes: 2340 }), ...(youth && { youthHospitality: true }), ...(saturday && { freeSaturday: true }), ...(allowances.length ? { allowances } : {}), ...(upTo40 ? { overtimeThresholdWeeklyMinutes: 2400, fullTimeWeeklyMinutes: 2400, differenceSurcharge: 'low', ...leftOutToo(settings) } : {}) };
     // what was entered for the trade before goes with it
     const gone = [...(trade !== 'Gastgewerbe' && settings.trade === 'Gastgewerbe' && settings.youthHospitality ? ['youthHospitality'] : []), ...(trade !== 'Handel' && settings.trade === 'Handel' && settings.freeSaturday ? ['freeSaturday'] : []), ...(trade !== 'Bau' && settings.trade === 'Bau' && settings.badWeather ? ['badWeather'] : [])];
     await c.query(`update zt_orgs set settings = (coalesce(settings, '{}'::jsonb) - $3::text[]) || $2::jsonb, updated_at = now() where id = $1`, [s.org.id, JSON.stringify(next), gone]);

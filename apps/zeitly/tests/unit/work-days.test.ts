@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { daysByNumber, parseWorkDays } from '@/domain/work-days';
+import { daysByNumber, parseWorkDays, weeksInTurn } from '@/domain/work-days';
 
 it('reads work days the way people write them', () => {
   for (const [text, days] of [
@@ -53,4 +53,13 @@ it('reads days on which the hours change as a roster, and a single day with a wo
     ['nur', null],
     ['Sabine macht den Dienstplan Mo-Fr', null],
   ] as const) expect(parseWorkDays(text), text).toEqual(days);
+});
+
+it('a short and a long week in turn, as on building sites', () => {
+  for (const text of ['kurze/lange Woche', 'Lange / kurze Woche', 'kurz/lang', 'lange und kurze Woche im Wechsel', 'abwechselnd kurze und lange Woche', 'jeden 2. Freitag frei', 'jeder zweite Freitag frei', 'Mo-Fr, jeden zweiten Fr frei', 'Freitag 14-tägig frei', 'Mo-Do/Mo-Fr', 'Mo–Fr / Mo–Do abwechselnd']) {
+    expect(weeksInTurn(text), text).toBe(true);
+    expect(parseWorkDays(text), text).toEqual([1, 2, 3, 4, 5]);
+  }
+  // three weeks in turn, always short, or something else altogether
+  for (const text of ['lange/lange/kurze Woche', 'kurze Woche', 'kurz/kurz', 'Mo-Fr', 'Freitag frei', 'Mo-Mi/Do-Fr', 'jeden 2. Montag frei', 'wechselnd', '']) expect(weeksInTurn(text), text).toBe(false);
 });

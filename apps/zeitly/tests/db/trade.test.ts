@@ -147,3 +147,15 @@ it('a building company enters hours lost to the weather, unless it has said othe
   await choose({ trade: 'Bau' });
   expect(await weather()).toBe(false);
 });
+
+it('a building company has a week of 39 hours, unless it has said otherwise', async () => {
+  const week = async () => (({ normalWeeklyMinutes: n, overtimeThresholdWeeklyMinutes: o }) => [n, o])(orgRules(await b.org()));
+  await fresh({ normalWeeklyMinutes: 2310 });
+  await choose({ trade: 'Bau' });
+  expect(await week()).toEqual([2340, 2340]);
+  for (const own of [{ normalWeeklyMinutes: 2400 }, { normalWeeklyMinutes: 2310, overtimeThresholdWeeklyMinutes: 2400 }, { normalWeeklyMinutes: 2310, defaultDayHours: { 1: 480, 2: 480, 3: 480, 4: 480, 5: 390 } }]) {
+    await fresh(own);
+    await choose({ trade: 'Bau' });
+    expect((await week())[0]).toBe(own.normalWeeklyMinutes);
+  }
+});
