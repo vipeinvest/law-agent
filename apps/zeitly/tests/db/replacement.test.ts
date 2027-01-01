@@ -8,6 +8,8 @@ import * as shiftsApi from '@/app/api/admin/shifts/route';
 import * as availabilityApi from '@/app/api/availability/route';
 import * as offersApi from '@/app/api/shift-offers/[id]/route';
 import * as exportApi from '@/app/api/me/export/route';
+import { apiSession } from '@/lib/auth';
+import { guestsOf } from '@/lib/guests';
 import { runHousekeeping } from '@/lib/maintenance';
 import { offersFor, unfilledShifts, type Candidate, type Replacement } from '@/lib/replacement';
 import { evaluateMonth } from '@/lib/period';
@@ -65,6 +67,64 @@ beforeEach(async () => {
   vi.setSystemTime('2027-02-01T05:00:00Z');
   for (const t of ['zt_shift_offers', 'zt_availability', 'zt_shifts', 'zt_absences', 'zt_time_entries', 'zt_timers', 'zt_periods', 'zt_mail_log', 'zt_audit_log']) await b.db.query(`delete from ${t} where org_id = $1`, [b.orgId]);
   await b.as(nina);
+});
+
+describe('people of other teams', () => {
+  const others = async (id: string) => (await post({ action: 'candidates', id, others: true })).body as Replacement;
+  it('are looked for when asked to, with the name and team, and nothing about why somebody cannot', async () => {
+    const id = await shift(sick, TUE, '08:00', '16:00');
+    expect((await find(id)).others).toBeUndefined();
+    const lead = await b.addUser('manager', 'Lena Leitung');
+    const [free, away, unsure] = [await b.addUser('employee', 'Franz Frei', {}, lead), await b.addUser('employee', 'Willi Weg', {}, lead), await b.addUser('employee', 'Vera Vielleicht', {}, lead)];
+    await b.db.query(`update zt_users set phone = '+43 664 1234567' where id = $1`, [free]);
+    await off(away, TUE, { type: 'sick' });
+    await wish(unsure, { kind: 'no', weekday: 2 });
+    const r = await others(id);
+    const of = (u: string) => r.others!.find((c) => c.userId === u);
+    expect(of(free)).toEqual({ userId: free, name: 'Franz Frei', fit: 'ok', lead: 'Lena Leitung', department: null, hasEmail: true, offer: null });
+    expect(of(unsure)).toMatchObject({ fit: 'ask' });
+    expect(of(away)).toBeUndefined();
+    expect(of(eva)).toBeUndefined(); // already in the own list
+    expect(JSON.stringify(r.others)).not.toMatch(/Kranken|kann nicht|664|Woche/);
+    // an admin plans for everybody
+    await b.as(boss);
+    expect((await others(id)).others).toEqual([]);
+    await b.db.query(`update zt_users set active = false where id = any($1::uuid[])`, [[lead, free, away, unsure]]);
+  });
+  it('are asked, not put into the plan; who agrees has the shift, and both managers hear it', async () => {
+    const lead = await b.addUser('manager', 'Lena Leitung');
+    const free = await b.addUser('employee', 'Franz Frei', {}, lead);
+    const [dep] = (await b.db.query<{ id: string }>(`insert into zt_departments (org_id, name) values ($1,'Nord') returning id`, [b.orgId])).rows;
+    await b.db.query(`update zt_users set department_id = $2 where id = $1`, [sick, dep.id]);
+    await b.as(nina);
+    const id = await shift(sick, TUE, '08:00', '16:00');
+    expect((await post({ action: 'assign', id, userId: free })).status).toBe(404);
+    expect((await post({ action: 'ask', id, userIds: [free, eva] })).body).toMatchObject({ asked: expect.arrayContaining(['Franz Frei', 'Eva Frei']), left: [] });
+    expect((await others(id)).others!.find((c) => c.userId === free)).toMatchObject({ offer: 'open' });
+    await b.db.query(`delete from zt_mail_log`);
+    expect((await answer(free, true)).body).toMatchObject({ accepted: true });
+    const { rows } = await b.db.query<{ user_id: string; department_id: string }>(`select user_id, department_id from zt_shifts where id = $1`, [id]);
+    expect(rows).toEqual([{ user_id: free, department_id: dep.id }]); // still work for the team it was given from
+    expect((await mails()).filter((m) => m.template === 'shift_offer_answer').map((m) => m.to_email).sort()).toEqual([await email(lead), await email(nina)].sort());
+    await b.as(nina);
+    expect((await guestsOf(b.db, (await apiSession())!, TUE, TUE)).map((g) => [g.name, g.start])).toEqual([['Franz Frei', '08:00']]);
+    await b.db.query(`update zt_users set department_id = null`);
+    expect((await guestsOf(b.db, (await apiSession())!, TUE, TUE)).map((g) => g.name)).toEqual(['Franz Frei']); // also without departments: nina had asked
+    await b.db.query(`update zt_users set active = false where id = any($1::uuid[])`, [[lead, free]]);
+    await b.db.query(`delete from zt_departments where id = $1`, [dep.id]);
+  });
+  it('who cannot any more is left out without a reason', async () => {
+    const lead = await b.addUser('manager', 'Lena Leitung');
+    const free = await b.addUser('employee', 'Franz Frei', {}, lead);
+    await b.as(nina);
+    const id = await shift(sick, TUE, '08:00', '16:00');
+    await off(free, TUE, { type: 'sick' });
+    expect((await post({ action: 'ask', id, userIds: [free] })).body).toEqual({ asked: [], left: ['Franz Frei: kann diese Schicht nicht übernehmen'] });
+    await b.db.query(`update zt_users set email = null where id = $1`, [free]);
+    await b.db.query(`delete from zt_absences`);
+    expect((await post({ action: 'ask', id, userIds: [free] })).body).toEqual({ asked: [], left: ['Franz Frei: keine E-Mail-Adresse, bitte über Lena Leitung fragen'] });
+    await b.db.query(`update zt_users set active = false where id = any($1::uuid[])`, [[lead, free]]);
+  });
 });
 
 describe('who can take a shift', () => {

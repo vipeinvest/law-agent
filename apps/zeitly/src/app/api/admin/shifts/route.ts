@@ -27,7 +27,7 @@ const actionSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('copy'), fromMonday: z.string(), toMonday: z.string(), userIds: z.array(z.string().uuid()).optional(), onHolidays: z.boolean().default(false), absentAsOpen: z.boolean().default(false), oneOfMany: z.boolean().default(false) }),
   z.object({ action: z.literal('check'), monday: z.string() }),
   z.object({ action: z.literal('publish'), monday: z.string(), force: z.boolean().default(false), notify: z.boolean().default(true) }),
-  z.object({ action: z.literal('candidates'), id: z.string().uuid() }),
+  z.object({ action: z.literal('candidates'), id: z.string().uuid(), /** also of other teams */ others: z.boolean().default(false) }),
   z.object({ action: z.literal('assign'), seen: z.string().max(3000), id: z.string().uuid(), userId: z.string().uuid() }),
   z.object({ action: z.literal('ask'), seen: z.string().max(3000), id: z.string().uuid(), userIds: z.array(z.string().uuid()).min(1).max(50) }),
   z.object({ action: z.literal('unask'), id: z.string().uuid() }),
@@ -65,7 +65,7 @@ export const POST = handler(async (req) => {
       return json(result);
     }
     case 'candidates':
-      return json(await findReplacement(db, s, b.id));
+      return json(await findReplacement(db, s, b.id, b.others));
     case 'assign':
       return json(await assignShift(db, s, actor, b.id, b.userId, b.seen));
     case 'ask':

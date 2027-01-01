@@ -1,11 +1,11 @@
 'use client';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { CallLink } from '@/components/CallLink';
 import { Sheet } from '@/components/Sheet';
 import { Badge, Spinner } from '@/components/ui';
 import { fmtDateLong, fmtH, placeLabel } from '@/lib/format';
-import type { AskResult, AssignResult, Candidate, Replacement as Data } from '@/lib/replacement';
+import type { AskResult, AssignResult, Candidate, OtherCandidate, Replacement as Data } from '@/lib/replacement';
 
 async function post<T>(body: unknown): Promise<{ data?: T; error?: string }> {
   const r = await fetch('/api/admin/shifts', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null);
@@ -21,8 +21,10 @@ export function Replacement({ shiftId, onClose }: { shiftId: string; onClose: (d
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [openNo, setShowNo] = useState<boolean | null>(null);
+  /** Also looking in other teams. */
+  const wide = useRef(false);
   const load = useCallback(async () => {
-    const r = await post<Data>({ action: 'candidates', id: shiftId });
+    const r = await post<Data>({ action: 'candidates', id: shiftId, others: wide.current });
     if (r.data) setData(r.data);
     else setMsg({ ok: false, text: r.error! });
   }, [shiftId]);
@@ -78,8 +80,30 @@ export function Replacement({ shiftId, onClose }: { shiftId: string; onClose: (d
   const not = data?.candidates.filter((c) => c.fit === 'no') ?? [];
   // when nobody can, the reasons are what matters
   const showNo = openNo ?? !possible.length;
-  const open = possible.filter((c) => c.offer === 'open').length;
+  const others = data?.others;
+  const open = [...possible, ...(others ?? [])].filter((c) => c.offer === 'open').length;
   const canAsk = !!sh && !sh.started;
+  async function search() {
+    setBusy('others');
+    wide.current = true;
+    await load();
+    setBusy(null);
+  }
+  const other = (c: OtherCandidate) => (
+    <li key={c.userId} className="py-2.5 flex items-start gap-3" data-testid="other-candidate">
+      <input type="checkbox" className="mt-1" aria-label={`${c.name} fragen`} disabled={busy !== null || !c.hasEmail || c.offer === 'open'} checked={chosen.includes(c.userId)} onChange={(e) => setChosen(e.target.checked ? [...chosen, c.userId] : chosen.filter((x) => x !== c.userId))} />
+      <div className="min-w-0 flex-1 text-sm">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <span className="font-medium">{c.name}</span>
+          {c.offer === 'open' && <Badge tone="blue">gefragt</Badge>}
+          {c.offer === 'declined' && <Badge tone="gray">hat abgesagt</Badge>}
+        </div>
+        <div className="text-xs text-muted [overflow-wrap:anywhere]">
+          {[c.department, c.lead && `Team von ${c.lead}`, c.fit === 'ask' && 'nur mit Rücksprache', !c.hasEmail && `ohne E-Mail, bitte über ${c.lead ?? 'einen Admin'} fragen`].filter(Boolean).join(' · ')}
+        </div>
+      </div>
+    </li>
+  );
   const row = (c: Candidate) => (
     <li key={c.userId} className="py-2.5 flex items-start gap-3" data-testid="candidate">
       {canAsk && c.fit !== 'no' && !c.self && (
@@ -154,7 +178,25 @@ export function Replacement({ shiftId, onClose }: { shiftId: string; onClose: (d
                 </div>
               )}
               {possible.length ? <ul className="divide-y divide-line">{possible.map(row)}</ul> : <p className="text-sm py-2">Von den Personen in deinem Plan kann niemand diese Schicht übernehmen.</p>}
-              {canAsk && possible.length > 0 && (
+              {canAsk && data.teams && !others && (
+                <button className="btn-ghost btn-sm border border-line mt-2" onClick={search} disabled={busy !== null}>
+                  {busy === 'others' ? <Spinner /> : 'Auch in anderen Teams suchen'}
+                </button>
+              )}
+              {canAsk && others && (
+                <section className="mt-4" aria-labelledby="others-title">
+                  <h3 id="others-title" className="font-semibold text-sm">Aus anderen Teams</h3>
+                  {others.length ? (
+                    <>
+                      <p className="text-xs text-muted">Hier kannst du nur fragen. Wer zusagt, hat die Schicht, und die eigene Führungskraft bekommt eine E-Mail.</p>
+                      <ul className="divide-y divide-line">{others.map(other)}</ul>
+                    </>
+                  ) : (
+                    <p className="text-sm py-2">Auch dort ist zu dieser Zeit niemand frei.</p>
+                  )}
+                </section>
+              )}
+              {canAsk && (possible.length > 0 || !!others?.length) && (
                 <div className="flex flex-wrap items-center gap-2 mt-3">
                   <button className="btn-primary" onClick={ask} disabled={busy !== null || !chosen.length}>
                     {busy === 'ask' ? <Spinner /> : chosen.length === 1 ? '1 Person fragen' : chosen.length ? `${chosen.length} Personen fragen` : 'Ausgewählte fragen'}

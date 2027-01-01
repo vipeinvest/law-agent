@@ -19,7 +19,8 @@ export interface Guest {
   end: string;
   breakMinutes: number;
   location: EntryLocation;
-  departmentId: string;
+  /** null: they agreed when this manager asked them, without departments to go by */
+  departmentId: string | null;
   /** The person is away that day; why is for their own manager. */
   away: boolean;
 }
@@ -34,9 +35,12 @@ export async function guestsOf(db: DbClient, s: Session, from: string, to: strin
   const mine = new Set(people.map((u) => u.department_id));
   const own = new Set(people.map((u) => u.id));
   const department = worksFor(s.org, await listDepartments(db, s.org.id));
+  const { rows: agreed } = await db.query<{ shift_id: string; user_id: string }>(`select o.shift_id, o.user_id from zt_shift_offers o join zt_shifts x on x.id = o.shift_id where o.org_id = $1 and o.created_by = $2 and o.status = 'accepted' and x.date between $3::date - 14 and $4::date + 14`, [s.org.id, s.user.id, from, to]);
   const shifts = (await listPublishedShifts(db, s.org.id, from, to)).flatMap((x) => {
-    const id = own.has(x.user_id) ? null : department(x);
-    return id && mine.has(id) ? [{ ...x, department: id }] : [];
+    if (own.has(x.user_id)) return [];
+    const id = department(x);
+    const here = id && mine.has(id) ? id : null;
+    return here || agreed.some((o) => o.shift_id === x.id && o.user_id === x.user_id) ? [{ ...x, department: here }] : [];
   });
   if (!shifts.length) return [];
   const { rows } = await db.query<{ id: string; name: string }>(`select id, name from zt_users where org_id = $1 and id = any($2::uuid[]) and active and deleted_at is null`, [s.org.id, shifts.map((x) => x.user_id)]);
