@@ -7,7 +7,7 @@ import path from 'node:path';
 import { expect, test, type APIRequestContext, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { signIn } from './sign-in';
 import { statutoryHolidaysAT } from '../src/domain/holidays';
-import { weekStart } from '../src/domain/time';
+import { addDays, weekStart } from '../src/domain/time';
 import { payslipPdf } from '../tests/helpers/payslips';
 
 /**
@@ -5272,4 +5272,32 @@ test('somebody new who is entered a few days late has an account from the first 
   await start.fill(back(5));
   await expect(track).toHaveValue(back(10));
   await boss.close();
+});
+
+test('staff list of a salon: school days and parental leave are entered right after it', async ({ browser }) => {
+  const ctx = await ownerContext(browser, { width: 360, height: 800 });
+  const page = await ctx.newPage();
+  const tag = (Date.now() % 1e6).toString().replace(/\d/g, (d) => 'abcdefghij'[Number(d)]);
+  const year = Number(today.slice(0, 4)) + 1;
+  await page.goto('/admin/mitarbeiter/import');
+  await page.waitForLoadState('networkidle');
+  await page.getByLabel('Mitarbeiterliste').fill(`Name\tArbeitszeit\tStunden/Woche\tTelefon\nLea ${tag}\tDi-Sa, Berufsschule Mi\t40\t\nAnna ${tag}\tFr 9-18\t8\tKarenz bis 15.3.${year}\nYvonne ${tag}\tDi-Fr 9-18, Sa 8-13\t38,5\t`);
+  await page.getByRole('button', { name: 'Vorschau' }).click();
+  await expect(page.getByText('Berufsschule jeden Mi (nach dem Anlegen mit einem Klick einzutragen)')).toBeVisible();
+  await expect(page.getByText('mit rund 38 Min Pause an Tagen über 6 h')).toBeVisible();
+  await page.getByRole('button', { name: '3 Personen anlegen' }).click();
+  const away = page.getByTestId('staff-away');
+  await expect(away.getByRole('listitem')).toHaveCount(2);
+  await expect(away.getByLabel(`Anna ${tag}: bis`)).toHaveValue(`${year}-03-15`);
+  // the year of school ends sooner than a year from now, whatever the day is
+  await away.getByLabel(`Lea ${tag}: bis`).fill(addDays(today, 60));
+  await away.getByRole('button', { name: `Berufsschule jeden Mi für Lea ${tag} eintragen` }).click();
+  await away.getByRole('button', { name: `Karenz für Anna ${tag} eintragen` }).click();
+  await expect(away.getByText('Eingetragen', { exact: true })).toHaveCount(2);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/salon-import.png`, fullPage: true });
+  await page.goto('/admin/mitarbeiter');
+  await page.getByRole('link', { name: `Anna ${tag}` }).first().click();
+  await expect(page.getByText(`15.3.${year}`).first()).toBeVisible();
+  await ctx.close();
 });

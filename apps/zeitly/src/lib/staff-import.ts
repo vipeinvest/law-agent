@@ -82,6 +82,8 @@ export interface StaffRow {
   allIn: boolean;
   /** Longer than half an hour: taken from the opening hours to come to the hours of the contract. */
   pause?: number;
+  /** Days off that the list speaks of, to be entered once the person is there; without an end that has to be asked. */
+  away?: { type: 'training' | 'unpaid'; from: string; to: string | null; weekdays?: number[] };
   /** What stands there about them and is not taken over. */
   datesLeftOut?: string[];
   vacationDays: number;
@@ -424,6 +426,14 @@ function spoken(text: string): Pick<StaffRow, 'lang' | 'langUnknown'> {
 const TITLES = /,(?: ?(?:dr|mag|ing|di|fh|dipl|ba|bsc|bed|msc|ma|mba|med|bakk|phd|ll\.?[bm]|jun|sen|jr|sr)\b[.()]*)+$/i;
 type Known = Pick<UserRow, 'id' | 'name' | 'email' | 'role' | 'personnel_no' | 'active' | 'invited_at' | 'last_login_at'>;
 
+/** "dzt. Karenz bis 15.3.2027", but nobody who stands in for somebody. */
+const PARENTAL_LEAVE = /(?<!\p{L})(?:eltern)?karenz(?:iert)?(?!\p{L})/iu;
+function parentalLeave(text: string): { from: string | null; to: string | null } | null {
+  if (!PARENTAL_LEAVE.test(text)) return null;
+  const dates = [...text.matchAll(/(ab|seit|vom?)?\s*(\d{1,2}\.\s?\d{1,2}\.\s?\d{2,4}|\d{4}-\d\d-\d\d)/gi)].map((m) => ({ starts: !!m[1], date: readDate(m[2], 2000) }));
+  const first = dates[0]?.starts || dates.length > 1 ? dates.shift()!.date : null;
+  return { from: first, to: dates[0]?.date ?? null };
+}
 const APPRENTICE = /\blehrling(?!s\p{L})|\blehrjahr|\bauszubildende|\bazubi/iu;
 
 function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: string, defaults: Employment, usual: { defaultDayHours?: DayHours | null }): StaffRow[] {
@@ -516,7 +526,13 @@ function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: strin
       ...listPhone(cell('phone')),
       ...spoken(cell('lang')),
     };
-    if (school) row.datesLeftOut = [school.days ? `Berufsschule am ${describeDays(school.days)}: bitte als Abwesenheit „jede Woche nur am ${describeDays(school.days)}“ eintragen` : 'Berufsschule in Blöcken: bitte als Abwesenheit eintragen, sobald die Wochen feststehen'];
+    const from = [req.fromMonthStart ? `${today.slice(0, 7)}-01` : today, startDate ?? ''].sort()[1];
+    const said = r.find((c) => PARENTAL_LEAVE.test(c));
+    const leave = said ? parentalLeave(said) : null;
+    if (leave && !(leave.to && leave.to < from)) row.away = { type: 'unpaid', from: leave.from && leave.from > from ? leave.from : from, to: leave.to };
+    else if (school?.days) row.away = { type: 'training', from, to: null, weekdays: school.days };
+    else if (school) row.datesLeftOut = ['Berufsschule in Blöcken: bitte als Abwesenheit eintragen, sobald die Wochen feststehen'];
+    if (said && said === cell('phone')) row.phoneUnread = undefined;
     if (req.leftFromLastYear && row.vacationLeft !== null && !(startDate && startDate.slice(0, 4) >= today.slice(0, 4))) row.vacationLeft += row.vacationDays;
     for (const [f, label] of [['probation', 'Probezeit'], ['fixedTerm', 'Befristung']] as const) {
       const text = cell(f);

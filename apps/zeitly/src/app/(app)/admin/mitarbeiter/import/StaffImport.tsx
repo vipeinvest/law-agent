@@ -14,6 +14,7 @@ import { LANG_NAMES } from '@/i18n/core';
 import { dayTexts, describeDayHours, fitsWeek, readDays, usualDayHours, type DayHours, type DayTexts } from '@/domain/day-hours';
 import type { StaffColumns, StaffField, StaffResult, StaffRow } from '@/lib/staff-import';
 import { whileOpen } from '@/components/after-trial';
+import { describeAway, ListedAbsences } from './ListedAbsences';
 
 interface Table {
   headers: string[];
@@ -217,6 +218,8 @@ function StaffImportOpen({ weekly, usual, year, midMonth, rules }: { weekly: str
   const count = (state: string) => result?.rows.filter((r) => r.state === state).length ?? 0;
   const terms = result?.rows.filter((r) => r.state === 'new' && r.fixedTerm).length ?? 0;
   const done = result && !result.dryRun;
+  // the ids come in the order of the new rows
+  const away = (done && result.rows.filter((r) => r.state === 'new').flatMap((r, i) => (r.away ? [{ id: result.ids[i], name: r.name, away: r.away }] : []))) || [];
   const apprentices = result?.rows.filter((r) => r.state === 'new' && r.ageUnknown).map((r) => r.name) ?? [];
   const unused = table?.headers.filter((h, i) => !Object.values(columns).includes(i) && table.rows.some((r, k) => !skip.includes(k) && r[i]?.trim())) ?? [];
   const found = FIELDS.filter(([f]) => columns[f] != null);
@@ -407,7 +410,7 @@ function StaffImportOpen({ weekly, usual, year, midMonth, rules }: { weekly: str
                       {r.state !== 'skipped' && <div className="text-xs text-muted">{r.email || (r.state === 'error' ? '–' : 'ohne E-Mail')}</div>}
                       {/* on a phone the other columns lie outside the picture */}
                       {r.state === 'new' && <div className="text-xs sm:hidden">{fmtH(r.weeklyMinutes)}, {daysOf(r)}, {fmtNumber(r.vacationDays)} Tage Urlaub{r.vacationLeft !== null && `, ${fmtNumber(r.vacationLeft)} offen`}</div>}
-                      {r.state === 'new' && (r.department || r.lead || r.leads || r.leadNote || r.birthDate || r.hourlyCost !== null || r.phone || r.phoneUnread || r.lang || r.langUnknown || r.probation || r.fixedTerm || r.allIn || r.pause || r.datesLeftOut) && <div className="text-xs text-muted">{[r.department, r.lead && `Vorgesetzte:r ${r.lead}`, r.leads && r.email && `wird Führungskraft für ${people(r.leads)}`, r.leadNote, r.probation && `Probezeit bis ${fmtDate(r.probation)}`, r.fixedTerm && `befristet bis ${fmtDate(r.fixedTerm)}`, r.allIn && 'All-in', r.pause && `mit rund ${r.pause} Min Pause an Tagen über 6 h`, ...(r.datesLeftOut ?? []), r.hourlyCost !== null && `${fmtAmount(r.hourlyCost, 'eur')} je Stunde`, r.phone, r.phoneUnread && `Telefon „${r.phoneUnread}“ nicht lesbar, wird nicht übernommen`, r.lang && LANG_NAMES[r.lang], r.langUnknown && `Sprache „${r.langUnknown}“ keine der App-Sprachen, die Person wählt selbst`, r.birthDate && `unter 18, geboren ${fmtDate(r.birthDate)}`].filter(Boolean).join(' · ')}</div>}
+                      {r.state === 'new' && (r.department || r.lead || r.leads || r.leadNote || r.birthDate || r.hourlyCost !== null || r.phone || r.phoneUnread || r.lang || r.langUnknown || r.probation || r.fixedTerm || r.allIn || r.pause || r.away || r.datesLeftOut) && <div className="text-xs text-muted">{[r.department, r.lead && `Vorgesetzte:r ${r.lead}`, r.leads && r.email && `wird Führungskraft für ${people(r.leads)}`, r.leadNote, r.probation && `Probezeit bis ${fmtDate(r.probation)}`, r.fixedTerm && `befristet bis ${fmtDate(r.fixedTerm)}`, r.allIn && 'All-in', r.pause && `mit rund ${r.pause} Min Pause an Tagen über 6 h`, r.away && `${describeAway(r.away)}${r.away.to ? ` bis ${fmtDate(r.away.to)}` : ''}${done ? '' : ' (nach dem Anlegen mit einem Klick einzutragen)'}`, ...(r.datesLeftOut ?? []), r.hourlyCost !== null && `${fmtAmount(r.hourlyCost, 'eur')} je Stunde`, r.phone, r.phoneUnread && `Telefon „${r.phoneUnread}“ nicht lesbar, wird nicht übernommen`, r.lang && LANG_NAMES[r.lang], r.langUnknown && `Sprache „${r.langUnknown}“ keine der App-Sprachen, die Person wählt selbst`, r.birthDate && `unter 18, geboren ${fmtDate(r.birthDate)}`].filter(Boolean).join(' · ')}</div>}
                       {r.error && (
                         <div className="text-xs text-red-700" id={`fault-${r.row}`}>
                           Zeile {r.row}: {r.error}
@@ -447,6 +450,7 @@ function StaffImportOpen({ weekly, usual, year, midMonth, rules }: { weekly: str
               </tbody>
             </table>
           </div>
+          {done && away.length > 0 && <ListedAbsences people={away} />}
           {done ? (
             <div className="mt-4 flex flex-wrap gap-2">
               <Link href="/admin/mitarbeiter" className="btn-primary">

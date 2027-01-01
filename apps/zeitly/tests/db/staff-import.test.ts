@@ -738,11 +738,35 @@ it('a day of vocational school is a day of work, and the list says where it belo
 Lea Hofbauer\tDi-Sa, Berufsschule Mi\t40
 Max Lehrling\tDi, Do-Sa (Mi Berufsschule)\t40
 Ina Woche\tMo-Fr, Berufsschule geblockt\t40`);
-  type R = { state: string; workDays: number[]; datesLeftOut?: string[] };
-  const note = 'Berufsschule am Mi: bitte als Abwesenheit „jede Woche nur am Mi“ eintragen';
-  expect(t.rows.map((r: R) => [r.state, r.workDays, r.datesLeftOut])).toEqual([
-    ['new', [2, 3, 4, 5, 6], [note]],
-    ['new', [2, 3, 4, 5, 6], [note]],
-    ['new', [1, 2, 3, 4, 5], ['Berufsschule in Blöcken: bitte als Abwesenheit eintragen, sobald die Wochen feststehen']],
+  type R = { state: string; workDays: number[]; away?: unknown; datesLeftOut?: string[] };
+  const school = { type: 'training', from: TODAY, to: null, weekdays: [3] };
+  expect(t.rows.map((r: R) => [r.state, r.workDays, r.away ?? null, r.datesLeftOut ?? []])).toEqual([
+    ['new', [2, 3, 4, 5, 6], school, []],
+    ['new', [2, 3, 4, 5, 6], school, []],
+    ['new', [1, 2, 3, 4, 5], null, ['Berufsschule in Blöcken: bitte als Abwesenheit eintragen, sobald die Wochen feststehen']],
+  ]);
+  const roster = await list('Name\tArbeitszeit\tStunden/Woche\nLea Hofbauer\tDienstplan, Berufsschule Mi\t40');
+  expect(roster.rows[0]).toMatchObject({ byRoster: true, away: school });
+});
+
+it('who is on parental leave until a day is read wherever it stands', async () => {
+  const next = Number(TODAY.slice(0, 4)) + 1;
+  const t = await list(`Name\tStunden/Woche\tEintritt\tTelefon\tAnmerkung
+Anna Wolf\t8\t1.10.2020\tdzt. Karenz bis 15.3.${next}\t
+Bea Zurück\t20\t1.10.2020\t0664 1112229\tKarenz bis 15.3.2022
+Cora Offen\t20\t1.10.2020\t0664 1112228\tin Karenz
+Dana Klar\t20\t1.10.2020\t0664 1112227\tKarenzvertretung bis 30.6.${next}
+Eva Bald\t20\t1.10.2020\t\tKarenz ab 1.5.${next}
+Fea Ganz\t20\t1.10.2020\t\tKarenz 1.5.${next - 2} – 30.4.${next}
+Gerda Lang\t20\t1.10.2020\t\tseit 1.5.${next - 2} in Karenz`);
+  type R = { away?: unknown; phoneUnread?: string; datesLeftOut?: string[] };
+  expect(t.rows.map((r: R) => [r.away ?? null, r.phoneUnread ?? null, r.datesLeftOut ?? []])).toEqual([
+    [{ type: 'unpaid', from: TODAY, to: `${next}-03-15` }, null, []],
+    [null, null, []],
+    [{ type: 'unpaid', from: TODAY, to: null }, null, []],
+    [null, null, []],
+    [{ type: 'unpaid', from: `${next}-05-01`, to: null }, null, []],
+    [{ type: 'unpaid', from: TODAY, to: `${next}-04-30` }, null, []],
+    [{ type: 'unpaid', from: TODAY, to: null }, null, []],
   ]);
 });
