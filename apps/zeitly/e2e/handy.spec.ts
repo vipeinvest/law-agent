@@ -4380,7 +4380,7 @@ test('hours without a project are put on one and downloaded for the customer', a
   await page.getByRole('button', { name: '+ Projekt anlegen' }).click();
   await page.getByLabel('Kürzel').fill(code);
   await page.getByLabel('Name', { exact: true }).fill(`Umbau ${code}`);
-  await page.getByLabel('Kunde').fill('Familie Muster');
+  await page.getByLabel('Kunde', { exact: true }).fill('Familie Muster');
   await page.getByLabel('Stundensatz netto (€)').fill('acht');
   await page.getByRole('button', { name: 'Speichern' }).click();
   await expect(page.getByText('Bitte den Stundensatz als Betrag angeben')).toBeVisible();
