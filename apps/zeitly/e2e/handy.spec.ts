@@ -5088,7 +5088,7 @@ test('somebody new who is entered a few days late has an account from the first 
   const page = await boss.newPage();
   await page.goto('/admin/mitarbeiter/neu');
   await page.waitForLoadState('networkidle');
-  await page.getByText('Weitere Angaben').first().click();
+  await page.getByText(/^Weitere Angaben \(Zeiterfassung/).click();
   const [start, track] = [page.getByLabel('Eintritt', { exact: true }), page.getByLabel('Zeiterfassung ab')];
   await expect(track).toHaveValue(today);
   await start.fill(back(3));
