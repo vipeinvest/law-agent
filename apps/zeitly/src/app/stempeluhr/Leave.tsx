@@ -2,6 +2,7 @@
 import { useRef, useState, type FormEvent } from 'react';
 import clsx from 'clsx';
 import { Badge, Spinner } from '@/components/ui';
+import { parseHours } from '@/domain/hours';
 import { useT } from '@/i18n/client';
 import { savedText } from '@/lib/absence-text';
 import { ABSENCE_LABELS, fmtDate, fmtDays, partOfDay, timeOffParts } from '@/lib/format';
@@ -14,10 +15,13 @@ export function Leave(props: PageProps<LeaveView, LeaveAct>) {
   const { person, view, onBack } = props;
   const t = useT();
   const { sending, msg, sure, setSure, send } = useSend(props);
-  const [v, setV] = useState<{ type: 'vacation' | 'time_comp'; dateFrom: string; dateTo: string; halfDay: boolean }>({ type: 'vacation', dateFrom: '', dateTo: '', halfDay: false });
+  const [v, setV] = useState<{ type: 'vacation' | 'time_comp'; dateFrom: string; dateTo: string; halfDay: boolean; hours: string }>({ type: 'vacation', dateFrom: '', dateTo: '', halfDay: false, hours: '' });
+  const [wrong, setWrong] = useState(false);
   /** A request without an answer: sent again it has the same id, so it counts once. */
   const unsure = useRef<{ what: string; clientId: string } | null>(null);
   const oneDay = !!v.dateFrom && v.dateFrom === v.dateTo;
+  /** Vacation is days, time off can be an hour. */
+  const hours = oneDay && v.type === 'time_comp' ? v.hours.trim() : '';
   const year = view.years.find((y) => y.year === Number((v.dateFrom || view.today).slice(0, 4)));
 
   async function withdraw(id: string) {
@@ -26,12 +30,16 @@ export function Leave(props: PageProps<LeaveView, LeaveAct>) {
   }
   async function submit(e: FormEvent) {
     e.preventDefault();
-    const days = { ...v, halfDay: oneDay && v.halfDay };
+    const minutes = hours ? parseHours(hours) : null;
+    const unreadable = !!hours && !(minutes! > 0 && minutes! <= 1440);
+    setWrong(unreadable);
+    if (unreadable) return;
+    const days = { type: v.type, dateFrom: v.dateFrom, dateTo: v.dateTo, halfDay: oneDay && v.halfDay && !hours, minutes };
     const what = JSON.stringify(days);
     if (unsure.current?.what !== what) unsure.current = { what, clientId: newId() };
     const result = await send('ask', { ask: { ...days, clientId: unsure.current.clientId } }, (a) => (a.saved ? savedText(a.saved, t) : `${t('Antrag gesendet')}.`));
     if (result !== 'unsure') unsure.current = null;
-    if (result === 'done') setV({ ...v, dateFrom: '', dateTo: '', halfDay: false });
+    if (result === 'done') setV({ ...v, dateFrom: '', dateTo: '', halfDay: false, hours: '' });
   }
   const range = (i: { from: string; to: string }) => (i.from === i.to ? fmtDate(i.from, { weekday: true }, t) : `${fmtDate(i.from, { weekday: true }, t)} – ${fmtDate(i.to, { weekday: true }, t)}`);
 
@@ -70,8 +78,21 @@ export function Leave(props: PageProps<LeaveView, LeaveAct>) {
         </div>
         {oneDay && (
           <label className="col-span-2 flex items-center gap-3 min-h-[48px] text-lg">
-            <input type="checkbox" className="w-6 h-6" checked={v.halfDay} onChange={(e) => setV({ ...v, halfDay: e.target.checked })} disabled={!!sending} /> {t('Nur ein halber Tag')}
+            <input type="checkbox" className="w-6 h-6" checked={v.halfDay && !hours} onChange={(e) => setV({ ...v, halfDay: e.target.checked })} disabled={!!sending || !!hours} /> {t('Nur ein halber Tag')}
           </label>
+        )}
+        {oneDay && v.type === 'time_comp' && (
+          <div className="col-span-2">
+            <label className="label" htmlFor="l-hours">
+              {t('Nur Stunden')}
+            </label>
+            <input id="l-hours" className="input !min-h-[60px] text-xl" value={v.hours} onChange={(e) => setV({ ...v, hours: e.target.value })} placeholder="1:30" maxLength={10} autoComplete="off" disabled={!!sending} aria-invalid={wrong} aria-describedby={wrong ? 'l-hours-wrong' : undefined} />
+            {wrong && (
+              <p id="l-hours-wrong" role="alert" className="mt-1 text-red-700">
+                {t('Bitte die Stunden so angeben: 2 oder 1:30.')}
+              </p>
+            )}
+          </div>
         )}
         <button className="btn-primary col-span-2 !min-h-[72px] text-2xl" disabled={!!sending}>
           {sending === 'ask' ? <Spinner /> : t('Beantragen')}

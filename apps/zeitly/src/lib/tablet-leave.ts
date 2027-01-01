@@ -24,7 +24,7 @@ const DECIDED_DAYS = 14;
 const AHEAD_DAYS = 400;
 
 export const leaveActSchema = z.union([
-  z.object({ ask: z.object({ /** Stays the same when the request is sent again. */ clientId: z.string().uuid(), type: z.enum(TYPES), dateFrom: isoDate, dateTo: isoDate, halfDay: z.boolean().default(false) }) }),
+  z.object({ ask: z.object({ /** Stays the same when the request is sent again. */ clientId: z.string().uuid(), type: z.enum(TYPES), dateFrom: isoDate, dateTo: isoDate, halfDay: z.boolean().default(false), /** Some hours of one day. */ minutes: z.number().int().min(1).max(1440).nullable().optional() }) }),
   z.object({ withdraw: z.string().uuid() }),
 ]);
 export type LeaveAct = z.infer<typeof leaveActSchema>;

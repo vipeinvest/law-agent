@@ -1999,6 +1999,15 @@ test.describe('shared tablet', () => {
     await items.getByRole('button', { name: 'Antrag zurückziehen?' }).click();
     await expect(leave.getByRole('status')).toContainText('Antrag zurückgezogen');
     await expect(items).toHaveCount(1);
+    // some hours of a day, in words that can be read as hours
+    await leave.getByLabel('Von').fill(day(33));
+    await leave.getByLabel('Nur Stunden').fill('bald');
+    await leave.getByRole('button', { name: 'Beantragen' }).click();
+    await expect(leave.getByRole('alert')).toContainText('2 oder 1:30');
+    await leave.getByLabel('Nur Stunden').fill('1:30');
+    if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/leave-hours.png`, fullPage: true });
+    await leave.getByRole('button', { name: 'Beantragen' }).click();
+    await expect(items.filter({ hasText: '1:30 h' })).toHaveCount(1);
     await leave.getByRole('button', { name: 'Zur Stempeluhr' }).click();
     await page.getByRole('button', { name: 'Fertig' }).click();
     await enter(page, name, pin);

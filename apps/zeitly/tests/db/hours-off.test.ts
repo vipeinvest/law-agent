@@ -9,8 +9,8 @@ import * as corrections from '@/app/api/corrections/route';
 import * as holiday from '@/app/api/admin/company-holiday/route';
 import * as correction from '@/app/api/corrections/[id]/route';
 import { de } from '@/i18n/core';
-import { toISODate } from '@/domain/time';
-import { leaveView } from '@/lib/tablet-leave';
+import { addDays, toISODate } from '@/domain/time';
+import { leaveAct, leaveActSchema, leaveView } from '@/lib/tablet-leave';
 import { absenceCalendar } from '@/lib/team-absences';
 import { savedText } from '@/lib/absence-text';
 import { getLastMails } from '@/lib/mail';
@@ -108,4 +108,15 @@ it('comes into a closed month by a correction with the same hours', async () => 
   const done = await b.call(correction.PATCH, { params: { id: rows[0].id }, body: { decision: 'apply' } });
   expect(done.status, JSON.stringify(done.body)).toBe(200);
   expect((await b.db.query(`select minutes, half_day from zt_absences where org_id = $1`, [b.orgId])).rows).toEqual([{ minutes: 95, half_day: true }]);
+});
+
+it('is asked for at the shared tablet as time off in lieu, of one day', async () => {
+  const day = addDays(toISODate(new Date(), 'Europe/Vienna'), 20);
+  const person = { user: await b.user(max), org: await b.org(), sessionId: 'tablet:1' };
+  const at = (more: object) => leaveAct(b.db, person as never, { id: max, email: null, ip: null }, leaveActSchema.parse({ ask: { clientId: crypto.randomUUID(), type: 'time_comp', dateFrom: day, dateTo: day, ...more } }));
+  await at({ minutes: 150 });
+  expect((await leaveView(b.db, await b.org(), await b.user(max))).items).toMatchObject([{ type: 'time_comp', halfDay: true, minutes: 150, status: 'requested' }]);
+  expect(leaveActSchema.safeParse({ ask: { clientId: crypto.randomUUID(), type: 'time_comp', dateFrom: day, dateTo: day, minutes: 0 } }).success).toBe(false);
+  await expect(at({ type: 'vacation', dateFrom: addDays(day, 1), dateTo: addDays(day, 1), minutes: 60 })).rejects.toThrow();
+  await expect(at({ dateFrom: addDays(day, 1), dateTo: addDays(day, 2), minutes: 60 })).rejects.toThrow();
 });
