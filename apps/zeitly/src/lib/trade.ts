@@ -11,7 +11,7 @@ import { inTx } from './locks';
 import { orgRules, type OrgRow } from './org';
 
 export const tradeSchema = z.object({
-  trade: z.enum(['Handel', 'Gastgewerbe', 'Bäckerei', 'Bau', 'Pflege', 'Transport', 'andere']),
+  trade: z.enum(['Handel', 'Gastgewerbe', 'Bäckerei', 'Bau', 'Pflege', 'Transport', 'Metall', 'andere']),
   /** Hotels and restaurants: what a whole night brings by the collective agreement; without it the supplement is entered later. */
   night: z.number().min(0.01).max(1000).nullable().optional(),
   /** Transport: the day allowance for a whole day, which is in the wage table of the year; without it it is entered later. */

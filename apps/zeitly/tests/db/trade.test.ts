@@ -202,6 +202,8 @@ it('a haulier gets 40 hours a week and the day allowance, if the amount is known
   await fresh({ places: { list: ['site:Werkstatt', 'site:Baustelle'], standard: 'site:Werkstatt', former: [] } });
   await choose({ trade: 'Bau' });
   expect(allowancesOf((await b.org()).settings).map((r) => r.place).filter((p) => p && p !== 'site:Baustelle')).toEqual([]);
+  await fresh({});
+  expect(await choose({ trade: 'Metall' })).toEqual([200, ['Zweite Schicht 14 bis 22 Uhr', 'Dritte Schicht und Nacht 22 bis 6 Uhr']]);
   // an amount that belongs to another trade does nothing, and a week of their own stays
   await fresh({ normalWeeklyMinutes: 2340 });
   expect(await choose({ trade: 'Transport', night: 28.5 })).toEqual([200, []]);

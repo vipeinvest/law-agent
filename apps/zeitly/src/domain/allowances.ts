@@ -25,6 +25,8 @@ export const allowanceSchema = z
     kind: z.enum(['place', 'oncall', 'night', 'work', 'split', 'hospitality', 'hours']),
     /** Only for `hours`: work between these times, also over midnight; a night shift is one day. */
     window: z.object({ start: clockTime, end: clockTime }).refine((w) => w.start !== w.end).nullish(),
+    /** Only for `hours`: the shift lies there for at least half of its time, like a second or third shift; a day shift that reaches into it does not count. */
+    mostly: z.literal(true).optional(),
     /** Only for `split`: the day is interrupted for at least so many minutes. Agreements differ: an hour and a half in care, three hours in hotels. */
     gapMinutes: z.number().int().min(30).max(720).optional(),
     /** Only for `place`. */
@@ -48,6 +50,7 @@ export const allowanceSchema = z
   .refine((r) => (r.unit === 'eur') === (r.amount !== null))
   .refine((r) => r.percent === undefined || costsMore(r))
   .refine((r) => (r.kind === 'hours') === !!r.window)
+  .refine((r) => !r.mostly || r.kind === 'hours')
   .refine((r) => (r.kind === 'split') === (r.gapMinutes !== undefined) && (r.kind !== 'split' || r.unit !== 'h'))
   .refine((r) => !r.twelfths || (r.unit === 'eur' && (r.kind === 'place' || r.kind === 'work') && r.maxMinutes === undefined))
   .refine((r) => r.maxMinutes === undefined || (r.kind !== 'hospitality' && r.maxMinutes >= r.minMinutes))
@@ -83,6 +86,8 @@ export const TRADES: Record<string, Array<Omit<Allowance, 'id' | 'from'>>> = {
   Bau: [away('Taggeld, mehr als 3 bis 9 Stunden', 181, 540), away('Taggeld, mehr als 9 Stunden', 541)],
   // where both meet only the higher one is due, which is the night
   Pflege: [between('Nacht 22 bis 6 Uhr', '22:00', '06:00'), between('Sonntag und Feiertag 6 bis 22 Uhr', '06:00', '22:00', 'sunday')],
+  // whoever works by day until four has no second shift; the night counts for everybody
+  Metall: [{ ...between('Zweite Schicht 14 bis 22 Uhr', '14:00', '22:00'), mostly: true }, between('Dritte Schicht und Nacht 22 bis 6 Uhr', '22:00', '06:00')],
   Bäckerei: [between('Nacht 20 bis 4 Uhr', '20:00', '04:00'), between('Früh 4 bis 6 Uhr', '04:00', '06:00')],
 };
 
@@ -180,6 +185,25 @@ function onDay(r: Allowance, weekday: number, holidayFactor: number): boolean {
   if (r.days === 'saturday') return weekday === 6 && !holiday;
   if (r.days === 'sunday') return weekday === 7 || holiday;
   return r.days === 'all' || (weekday > 5 || holiday) === (r.days === 'off');
+}
+
+/** Whoever is away for longer than this begins another shift. */
+const SHIFT_GAP = 180;
+/** Only the bookings of shifts that lie in the hours of the allowance for at least half of their time. */
+function mostlyWithin(r: Allowance, days: Day[], tz: string): Day[] {
+  const { start, end } = r.window!;
+  const shifts: Array<{ to: string; all: number; within: number; of: Set<TimeEntry> }> = [];
+  const timed = days.flatMap((d) => d.entries).filter((e): e is Timed => (e.type === 'work' || isTravel(e.type)) && !!e.startAt && !!e.endAt);
+  for (const e of timed.sort((a, b) => a.startAt.localeCompare(b.startAt))) {
+    let shift = shifts[shifts.length - 1];
+    if (!shift || minutesBetween(shift.to, e.startAt) >= SHIFT_GAP) shifts.push((shift = { to: e.endAt, all: 0, within: 0, of: new Set() }));
+    shift.to = e.endAt > shift.to ? e.endAt : shift.to;
+    shift.all += workedWithin(e, minutesBetween);
+    shift.within += workedWithin(e, (a, b) => nightOverlapMinutes(a, b, start, end, tz));
+    shift.of.add(e);
+  }
+  const counts = new Set(shifts.filter((s) => s.within * 2 >= s.all).flatMap((s) => [...s.of]));
+  return days.map((d) => ({ ...d, entries: d.entries.filter((e) => counts.has(e)) }));
 }
 
 /** Work of the shifts of a day between two times. Which day of the week an hour belongs to says the calendar, also after midnight. */
@@ -285,7 +309,7 @@ export function countAllowance(r: Allowance, month: Day[], places: Places, more:
     return { days: away.length, qty: away.reduce((n, d) => n + d.cents, 0) / 100 };
   }
   const list =
-    r.kind === 'hours' ? joinNights(days.map((d) => ({ ...d, nightMinutes: windowMinutes(r, d, c) })), 'night', c.tz)
+    r.kind === 'hours' ? joinNights((r.mostly ? mostlyWithin(r, days, c.tz) : days).map((d) => ({ ...d, nightMinutes: windowMinutes(r, d, c) })), 'night', c.tz)
     : r.kind === 'oncall' || r.kind === 'night' ? joinNights(days, r.kind, c.tz)
     : month;
   const counted = list.filter((d) => mine(d.date)).map((d) => minutesOf(r, d, places)).filter((m) => m > 0);
@@ -321,13 +345,13 @@ export function extraMinutes(all: Allowance[], e: Piece, c: PieceContext): numbe
     entries: [{ ...e, type: 'work' } as TimeEntry],
   };
   const counting = { ...c, counts: () => true };
-  return rules.reduce((n, r) => n + (minutesOf(r, r.kind === 'hours' ? { ...day, nightMinutes: windowMinutes(r, day, counting) } : day, c.places) * r.percent!) / 100, 0);
+  return rules.reduce((n, r) => n + (minutesOf(r, r.kind === 'hours' ? { ...day, nightMinutes: windowMinutes(r, r.mostly ? mostlyWithin(r, [day], c.tz)[0] : day, counting) } : day, c.places) * r.percent!) / 100, 0);
 }
 
 /** "je Tag im Außendienst ab 3 h, nur Sa, So und Feiertag" */
 export function describeAllowance(r: Allowance, department?: string | null): string {
   if (r.kind === 'hospitality') return [`je Nacht im Gastgewerbe: ein Drittel je begonnenem Zeitfenster (0–2, 2–4, 4–6 Uhr), ${fmtAmount(r.amount!, 'eur')} für die ganze Nacht`, r.departmentId && `nur ${department ?? 'eine gelöschte Abteilung'}`].filter(Boolean).join(', ');
-  const what = { place: `je Tag am Ort „${r.place ? placeLabel(r.place) : ''}“`, oncall: 'je Tag Rufbereitschaft', night: 'je Tag mit Nachtarbeit', work: 'je Arbeitstag', split: `je Tag mit geteiltem Dienst (Pause ab ${formatHoursInput(r.gapMinutes ?? 0)} h)`, hours: `je Tag mit Arbeit zwischen ${r.window?.start} und ${r.window?.end} Uhr` }[r.kind];
+  const what = { place: `je Tag am Ort „${r.place ? placeLabel(r.place) : ''}“`, oncall: 'je Tag Rufbereitschaft', night: 'je Tag mit Nachtarbeit', work: 'je Arbeitstag', split: `je Tag mit geteiltem Dienst (Pause ab ${formatHoursInput(r.gapMinutes ?? 0)} h)`, hours: r.mostly ? `je Schicht, die mindestens zur Hälfte zwischen ${r.window?.start} und ${r.window?.end} Uhr liegt` : `je Tag mit Arbeit zwischen ${r.window?.start} und ${r.window?.end} Uhr` }[r.kind];
   // "from 3:01" is how "more than three hours" is stored
   const least = r.minMinutes <= 1 ? '' : r.minMinutes % 60 === 1 ? ` mit mehr als ${formatHoursInput(r.minMinutes - 1)} h` : ` ab ${formatHoursInput(r.minMinutes)} h`;
   const limits = least + (r.maxMinutes ? ` bis ${formatHoursInput(r.maxMinutes)} h` : '');
@@ -338,7 +362,7 @@ export function describeAllowance(r: Allowance, department?: string | null): str
     r.days === 'off' && 'nur Sa, So und Feiertage',
     r.days === 'sunday' && 'nur Sonntag und Feiertage',
     r.departmentId && `nur ${department ?? 'eine gelöschte Abteilung'}`,
-    r.twelfths ? `je angefangene Stunde ein Zwölftel von ${fmtAmount(r.amount!, 'eur')}` : r.unit === 'eur' ? `${fmtAmount(r.amount!, 'eur')} je Tag` : r.unit === 'h' ? 'gemeldet werden die Stunden' : `gemeldet wird die Zahl der Tage${r.unit === 'd' ? '' : ` (${PAY_UNITS[r.unit]})`}`,
+    r.twelfths ? `je angefangene Stunde ein Zwölftel von ${fmtAmount(r.amount!, 'eur')}` : r.unit === 'eur' ? `${fmtAmount(r.amount!, 'eur')} je Tag` : r.unit === 'h' ? `gemeldet werden die Stunden${r.mostly ? ' in dieser Zeit' : ''}` : `gemeldet wird die Zahl der Tage${r.unit === 'd' ? '' : ` (${PAY_UNITS[r.unit]})`}`,
     r.percent && `${fmtPercent(r.percent)} in den Kosten`,
   ].filter(Boolean).join(', ');
 }

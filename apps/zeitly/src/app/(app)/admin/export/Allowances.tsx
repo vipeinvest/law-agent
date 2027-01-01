@@ -140,10 +140,10 @@ export function TakeAllowances({ year, month, rules, suggestions, untimed, loadi
 
 const monthOf = (year: number, month: number) => `${year}-${String(month).padStart(2, '0')}`;
 const monthText = (m: string) => fmtMonth(Number(m.slice(0, 4)), Number(m.slice(5)));
-const EMPTY = { id: '', from: '', label: '', code: '', what: '', min: '', max: '', gap: '1,5', start: '', end: '', days: 'all' as Allowance['days'], unit: 'st' as Allowance['unit'] | typeof TWELFTHS, amount: '', percent: '', departmentId: '' };
+const EMPTY = { id: '', from: '', label: '', code: '', what: '', min: '', max: '', gap: '1,5', start: '', end: '', mostly: false, days: 'all' as Allowance['days'], unit: 'st' as Allowance['unit'] | typeof TWELFTHS, amount: '', percent: '', departmentId: '' };
 /** Chosen as what is reported: euros, a twelfth of them for every hour begun. */
 const TWELFTHS = 'twelfths';
-const draftOf = (r: Allowance, month: string): typeof EMPTY => ({ id: r.id, from: r.from > month ? r.from : month, label: r.label, code: r.code, what: r.kind === 'place' ? `place:${r.place}` : r.kind, min: r.minMinutes > 1 ? formatHoursInput(r.minMinutes) : '', max: r.maxMinutes ? formatHoursInput(r.maxMinutes) : '', gap: formatHoursInput(r.gapMinutes ?? 90), start: r.window?.start ?? '', end: r.window?.end ?? '', days: r.days, unit: r.twelfths ? TWELFTHS : r.unit, amount: r.amount === null ? '' : String(r.amount).replace('.', ','), percent: r.percent ? String(r.percent).replace('.', ',') : '', departmentId: r.departmentId ?? '' });
+const draftOf = (r: Allowance, month: string): typeof EMPTY => ({ id: r.id, from: r.from > month ? r.from : month, label: r.label, code: r.code, what: r.kind === 'place' ? `place:${r.place}` : r.kind, min: r.minMinutes > 1 ? formatHoursInput(r.minMinutes) : '', max: r.maxMinutes ? formatHoursInput(r.maxMinutes) : '', gap: formatHoursInput(r.gapMinutes ?? 90), start: r.window?.start ?? '', end: r.window?.end ?? '', mostly: !!r.mostly, days: r.days, unit: r.twelfths ? TWELFTHS : r.unit, amount: r.amount === null ? '' : String(r.amount).replace('.', ','), percent: r.percent ? String(r.percent).replace('.', ',') : '', departmentId: r.departmentId ?? '' });
 
 /** Being away is counted by place, or for all work. */
 const maybeAway = (what: string) => what === 'work' || what.startsWith('place:');
@@ -151,7 +151,7 @@ const maybeAway = (what: string) => what === 'work' || what.startsWith('place:')
 function withKind(v: typeof EMPTY, what: string): typeof EMPTY {
   const next = { ...v, what };
   if (v.what === 'hospitality') Object.assign(next, { unit: 'st', amount: '', label: v.label === NIGHT_SUPPLEMENT ? '' : v.label });
-  if (v.what === 'hours') Object.assign(next, { start: '', end: '', unit: v.unit === 'h' ? 'st' : v.unit });
+  if (v.what === 'hours') Object.assign(next, { start: '', end: '', mostly: false, unit: v.unit === 'h' ? 'st' : v.unit });
   if (what === 'hospitality') Object.assign(next, { min: '', days: 'all', unit: 'eur', amount: '', label: next.label || NIGHT_SUPPLEMENT });
   if (what === 'hours') next.unit = 'h';
   if (what === 'split' && next.unit === 'h') next.unit = 'st';
@@ -201,7 +201,7 @@ export function AllowanceRules({ year, month, rules: known, places, departments,
     const percent = costsMore({ kind: v.what, unit }) && v.percent.trim() ? parseAmount(v.percent) : undefined;
     if (percent !== undefined && (percent === null || percent <= 0 || percent > 500)) return setError('Bitte den Zuschlag in Prozent angeben, z. B. 50.');
     const place = v.what.startsWith('place:') ? (v.what.slice(6) as EntryLocation) : null;
-    const rule: Allowance = { id: v.id || newId(), from: v.from, label: v.label.trim(), code: v.code.trim(), window: v.what === 'hours' ? { start: v.start, end: v.end } : null, kind: place ? 'place' : (v.what as Allowance['kind']), place, minMinutes: min, ...(max && { maxMinutes: max }), ...(gap && { gapMinutes: gap }), days: v.days, unit, amount, ...(twelfths && { twelfths }), departmentId: v.departmentId || null, ...(percent && { percent }) };
+    const rule: Allowance = { id: v.id || newId(), from: v.from, label: v.label.trim(), code: v.code.trim(), window: v.what === 'hours' ? { start: v.start, end: v.end } : null, ...(v.what === 'hours' && v.mostly && { mostly: true as const }), kind: place ? 'place' : (v.what as Allowance['kind']), place, minMinutes: min, ...(max && { maxMinutes: max }), ...(gap && { gapMinutes: gap }), days: v.days, unit, amount, ...(twelfths && { twelfths }), departmentId: v.departmentId || null, ...(percent && { percent }) };
     void store(withAllowance(rules, rule));
   }
 
@@ -285,6 +285,10 @@ export function AllowanceRules({ year, month, rules: known, places, departments,
                   </Field>
                 </div>
                 <p className="text-xs text-muted">Zum Beispiel 18:30 bis 20:00 im Handel. Mitternacht ist 00:00. Eine Nachtschicht zählt als ein Tag.</p>
+                <label className="flex items-start gap-2 text-sm">
+                  <input type="checkbox" className="mt-1" checked={v.mostly} onChange={(e) => setV({ ...v, mostly: e.target.checked })} />
+                  <span>Nur für Schichten, die mindestens zur Hälfte in dieser Zeit liegen, zum Beispiel bei einer Zulage für die zweite Schicht</span>
+                </label>
               </>
             )}
             {!hotel && (
@@ -349,7 +353,7 @@ export function AllowanceRules({ year, month, rules: known, places, departments,
                 )}
               </div>
             )}
-            {v.unit === TWELFTHS && <p className="text-xs text-muted">Je angefangene Stunde ein Zwölftel, höchstens ein ganzer Tag je Kalendertag. Es zählt die Zeit vom Losfahren bis zum Zurückkommen, auch die Pausen. Tage mit eingetragener Dienstreise zählen hier nicht.</p>}
+            {v.unit === TWELFTHS && <p className="text-xs text-muted">Je angefangene Stunde ein Zwölftel, höchstens ein ganzer Tag je Kalendertag. Es zählt die Zeit vom Losfahren bis zum Zurückkommen, auch die Pausen. Was eine eingetragene Dienstreise an dem Tag bringt, wird abgezogen.</p>}
             <Field label="Gilt ab" htmlFor="al-from" hint={rules.some((r) => r.id === v.id && r.from < v.from) ? 'Für die Monate davor bleibt es, wie es war.' : undefined}>
               <select id="al-from" className="input" value={v.from} onChange={(e) => setV({ ...v, from: e.target.value })}>
                 {months.map((m) => (

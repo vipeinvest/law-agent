@@ -7,7 +7,7 @@ import { TRADES } from '@/domain/allowances';
 import { parseAmount } from '@/domain/pay-items';
 import type { Trade } from '@/lib/trade';
 
-const CHOICES: Array<[Trade, string]> = [['Handel', 'Handel'], ['Gastgewerbe', 'Gastronomie oder Hotel'], ['Bäckerei', 'Bäckerei'], ['Bau', 'Bau'], ['Pflege', 'Pflege und Betreuung'], ['Transport', 'Transport'], ['andere', 'andere Branche']];
+const CHOICES: Array<[Trade, string]> = [['Handel', 'Handel'], ['Gastgewerbe', 'Gastronomie oder Hotel'], ['Bäckerei', 'Bäckerei'], ['Bau', 'Bau'], ['Pflege', 'Pflege und Betreuung'], ['Transport', 'Transport'], ['Metall', 'Metall und Produktion'], ['andere', 'andere Branche']];
 
 /** The trade sets up the allowances that its collective agreement usually has. `own`: those that are there already, nothing is added to them; `upTo40`: nobody has said yet when overtime begins. */
 export function TradeForm({ own, upTo40, weekOpen }: { own: number; upTo40: boolean; /** The week is still the suggested one. */ weekOpen: boolean }) {

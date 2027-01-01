@@ -205,6 +205,29 @@ describe('allowances that follow from the records', () => {
     // the way between two customers, entered with another place
     expect(qty(12, e('05:00', '07:00'), e('07:00', '07:30', { type: 'travel', location: 'office' }), e('07:30', '10:00'))).toBe(5);
   });
+  it('the allowance of the second shift: only where at least half of the shift lies in its hours', () => {
+    const e = (from: string, to: string, more: object = {}) => ({ type: 'work', location: 'office', startAt: `2026-03-${from}:00.000Z`, endAt: `2026-03-${to}:00.000Z`, breakMinutes: 0, breaks: null, ...more }) as unknown as Day['entries'][number];
+    const second = rule({ kind: 'hours', place: null, unit: 'h', amount: null, window: { start: '14:00', end: '22:00' }, mostly: true });
+    const at = (r: Allowance, ...entries: Day['entries']) => countAllowance(r, [day(1, { entries, workedMinutes: 480 })], DEFAULT_PLACES).qty;
+    // in Vienna 14 to 22, clocked a little early, a day shift from 7 to 16, one from 10 to 18, and 18 to 2 which is half of two shifts
+    expect(at(second, e('02T13:00', '02T21:00'))).toBe(8);
+    expect(at(second, e('02T12:45', '02T21:05', { breakMinutes: 30 }))).toBe(7.83);
+    expect(at(second, e('02T06:00', '02T15:00'))).toBe(0);
+    expect(at(second, e('02T09:00', '02T17:00'))).toBe(4);
+    expect(at(second, e('02T17:00', '03T01:00'))).toBe(4);
+    // bookings on several jobs are one shift, and a second duty after hours off is another
+    expect(at(second, e('02T06:00', '02T13:30'), e('02T13:30', '02T15:00'))).toBe(0);
+    expect(at(second, e('02T13:00', '02T14:00'), e('02T14:30', '02T21:00'))).toBe(7.5);
+    expect(at(second, e('02T05:00', '02T08:00'), e('02T14:00', '02T18:00'))).toBe(4);
+    // a night that was booked in two parts
+    const night = { ...second, window: { start: '22:00', end: '06:00' } };
+    expect(countAllowance(night, [day(1, { entries: [e('02T21:00', '02T23:00')], workedMinutes: 120 }), day(2, { entries: [e('02T23:00', '03T05:00')], workedMinutes: 360 })], DEFAULT_PLACES)).toEqual({ days: 1, qty: 8 });
+    expect(describeAllowance(second)).toBe('je Schicht, die mindestens zur Hälfte zwischen 14:00 und 22:00 Uhr liegt, gemeldet werden die Stunden in dieser Zeit');
+    expect(allowanceSchema.safeParse({ ...second, kind: 'work', window: null }).success).toBe(false);
+    // what it costs follows the same rule
+    const costs = (startAt: string, endAt: string) => extraMinutes([{ ...second, percent: 10 }], { date: '2026-03-02', location: 'office', startAt: `2026-03-02T${startAt}:00.000Z`, endAt: `2026-03-02T${endAt}:00.000Z`, breakMinutes: 0 }, { tz: 'Europe/Vienna', travelIsWork: true, holidayFactor: () => 0, night: { start: '22:00', end: '06:00' }, places: DEFAULT_PLACES, department: null });
+    expect([costs('13:00', '21:00'), costs('06:00', '15:00')]).toEqual([48, 0]);
+  });
   it('a day with a long interruption is a split one, however it was recorded', () => {
     const work = (from: string, to: string, more: object = {}) => ({ type: 'work', location: 'field', startAt: `2026-03-02T${from}:00Z`, endAt: `2026-03-02T${to}:00Z`, breakMinutes: 0, ...more }) as unknown as Day['entries'][number];
     const one = (entries: Day['entries'], more: Partial<Allowance> = {}) => countAllowance(rule({ kind: 'split', place: null, gapMinutes: 90, ...more }), [day(1, { workedMinutes: 480, entries })], DEFAULT_PLACES).days;
