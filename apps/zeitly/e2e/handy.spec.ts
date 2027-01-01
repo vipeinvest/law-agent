@@ -2355,6 +2355,59 @@ test('somebody drops out: the manager asks the team, and who agrees has the shif
   await owner.close();
 });
 
+test('nobody of the own team is free: the manager asks in another one and sees who comes', async ({ browser, page, context }) => {
+  const mark = `${process.pid}-${++seq}`;
+  const day = localDate(new Date(Date.now() + 3 * 86_400_000));
+  const [lead, away, other, free] = [await createPerson(browser, `Moni ${mark}`), await createPerson(browser, `Karla ${mark}`), await createPerson(browser, `Otto ${mark}`), await createPerson(browser, `Eli ${mark}`)];
+  const owner = await ownerContext(browser);
+  for (const data of [{ id: lead.id, role: 'manager' }, { id: other.id, role: 'manager' }, { id: away.id, managerId: lead.id }, { id: free.id, managerId: other.id }]) expect((await owner.request.patch('/api/admin/users', { data })).status()).toBe(200);
+  const made = await owner.request.post('/api/admin/departments', { data: { name: `Filiale ${mark}`, costCenter: null, weeklyBudget: null, add: [away.id] } });
+  expect(made.ok(), await made.text()).toBe(true);
+  // the shop is a place of its own and belongs to the department
+  const settings = await owner.newPage();
+  await settings.goto('/admin/einstellungen');
+  await settings.waitForLoadState('networkidle');
+  await settings.getByRole('button', { name: 'Ort hinzufügen' }).click();
+  await settings.getByLabel(/^Eigener Ort/).last().fill(`Laden ${mark}`);
+  await settings.getByLabel(`Abteilung von Laden ${mark}`).selectOption({ label: `Filiale ${mark}` });
+  await settings.getByRole('button', { name: 'Arbeitsorte speichern' }).click();
+  await expect(settings.getByText('Arbeitsorte gespeichert.')).toBeVisible();
+  await settings.reload();
+  await expect(settings.getByLabel(`Abteilung von Laden ${mark}`).locator('option:checked')).toHaveText(`Filiale ${mark}`);
+  expect(await settings.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+
+  const plan = await owner.request.post('/api/admin/shifts', { data: { action: 'upsert', shift: { userId: away.id, date: day, start: '10:00', end: '14:00', breakMinutes: 0, location: `site:Laden ${mark}` } } });
+  expect(plan.status(), await plan.text()).toBe(200);
+  const shift = (await plan.json()).shift.id as string;
+  expect((await owner.request.post('/api/absences', { data: { userId: away.id, dateFrom: day, dateTo: day, type: 'sick' } })).status()).toBe(201);
+
+  const boss = await browser.newContext({ extraHTTPHeaders: HEADERS, viewport: { width: 390, height: 844 } });
+  const moni = await boss.newPage();
+  await login(moni, lead.email);
+  await moni.goto(`/admin/dienstplan?w=${weekStart(day)}&ersatz=${shift}`);
+  await moni.getByRole('button', { name: 'Auch in anderen Teams suchen' }).click();
+  const row = moni.getByTestId('other-candidate').filter({ hasText: `Eli ${mark}` });
+  await expect(row).toContainText(`Team von Otto ${mark}`);
+  await expect(row.getByRole('button')).toHaveCount(0);
+  await row.getByRole('checkbox').check();
+  await moni.getByRole('button', { name: '1 Person fragen' }).click();
+  await expect(moni.getByRole('dialog').getByRole('status')).toContainText(`Gefragt: Eli ${mark}`);
+  expect(await moni.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+
+  await login(page, free.email);
+  await page.goto('/app');
+  await page.getByTestId('shift-offer').getByRole('button', { name: 'Ja, ich übernehme' }).click();
+  await expect(page.getByTestId('shift-offer')).toContainText('Du übernimmst diese Schicht');
+
+  await moni.setViewportSize({ width: 1280, height: 900 });
+  await moni.goto(`/admin/dienstplan?w=${weekStart(day)}`);
+  await expect(moni.getByTestId('guests')).toContainText(`Eli ${mark}`);
+  await expect(moni.getByTestId('guests')).toContainText('10:00–14:00');
+  await context.close();
+  await boss.close();
+  await owner.close();
+});
+
 test('departments: a budget for one, and the costs of the week against it', async ({ browser }) => {
   const p = await createPerson(browser, 'Kosta Küche', { hourlyCost: 25 });
   const ctx = await ownerContext(browser);
