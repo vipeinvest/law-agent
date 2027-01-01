@@ -1,3 +1,4 @@
+import { callName } from '@/domain/names';
 import 'server-only';
 import { de, isLang, type T } from '@/i18n/core';
 import { loadT } from '@/i18n/load';
@@ -34,4 +35,4 @@ export async function mailPerson(org: OrgRow, to: Reader, template: string, say:
   });
 }
 /** How a mail to a person begins. */
-export const hello = (name: string, t: T) => t('Hallo {name},', { name: name.split(' ')[0] });
+export const hello = (name: string, t: T) => t('Hallo {name},', { name: callName(name) });

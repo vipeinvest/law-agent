@@ -1,4 +1,5 @@
 'use client';
+import { callName, splitTitle } from '@/domain/names';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Camera, Check, ChevronLeft, ChevronRight, FileText, Mic, MicOff, Sparkles, Trash2, Upload } from 'lucide-react';
 import clsx from 'clsx';
@@ -87,7 +88,9 @@ export function OnboardingWizard({ token }: { token: string }) {
         if (c.status === 'submitted' || c.status === 'reviewed') return setDone(true); // the closed link carries no personal data
         const d: Data = { person: {}, contact: { country: 'Österreich' }, bank: {}, tax: { children: [], avabRequested: false, pendlerrechnerDone: false, otherEmployment: false }, employment: { firstJobInAustria: false }, ...c.data };
         // prefill from the user record
-        const [first, ...rest] = (c.user.name || '').split(' ');
+        const { title, name } = splitTitle(c.user.name || '');
+        const [first, ...rest] = name.split(' ');
+        if (title && d.person.firstName === undefined) d.person.title ??= title;
         d.person.firstName ??= first;
         d.person.lastName ??= rest.join(' ');
         const emp = c.user.employment || {};
@@ -203,7 +206,7 @@ export function OnboardingWizard({ token }: { token: string }) {
         <div className="mx-auto w-14 h-14 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center mb-3">
           <Check className="w-7 h-7" />
         </div>
-        <h1 className="text-xl font-bold">Danke{ctx.user ? `, ${ctx.user.name.split(' ')[0]}` : ''}!</h1>
+        <h1 className="text-xl font-bold">Danke{ctx.user ? `, ${callName(ctx.user.name)}` : ''}!</h1>
         <p className="text-sm text-muted mt-2">Deine Angaben sind bei {ctx.org.name} eingegangen. Du bekommst in Kürze eine E-Mail mit deinem Zugang zur Zeiterfassung {ctx.org.appName}. Falls noch etwas fehlt, meldet sich die Personalverwaltung bei dir. Dieser Link ist jetzt geschlossen.</p>
         <a href={`/login`} className="btn-primary mt-5">
           Zur Zeiterfassung anmelden
@@ -231,7 +234,7 @@ export function OnboardingWizard({ token }: { token: string }) {
   return (
     <div className="space-y-4">
       <div>
-        <h1 className="text-2xl font-bold">Willkommen, {ctx.user.name.split(' ')[0]}</h1>
+        <h1 className="text-2xl font-bold">Willkommen, {callName(ctx.user.name)}</h1>
         <p className="text-sm text-muted">Ein paar Angaben für deine Anmeldung bei der Sozialversicherung und die Lohnverrechnung. Du kannst Dokumente fotografieren{ctx.ai ? ', wir lesen die Daten vor' : ''}, Felder diktieren und jederzeit pausieren – der Fortschritt wird gespeichert.</p>
       </div>
       <ol className="flex gap-1 overflow-x-auto no-scrollbar text-xs">

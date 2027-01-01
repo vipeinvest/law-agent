@@ -1,4 +1,5 @@
 import 'server-only';
+import { plainWords } from '@/domain/names';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { DbClient } from '@/db/client';
@@ -552,13 +553,6 @@ interface Lead {
   role: UserRow['role'];
   id?: string;
   row?: number;
-}
-const BEFORE_NAMES = new Set(['di', 'dipl', 'ing', 'dr', 'mag', 'prof', 'univ', 'bmstr', 'arch', 'fh', 'tu', 'msc', 'bsc', 'ma', 'ba', 'mba', 'bed', 'med', 'phd', 'llm', 'mmag', 'ddr', 'dkfm']);
-/** Words of a name, without "Frau" and without titles: "Dipl.-Ing. Steiner Jakob" and "DI Jakob Steiner" are the same. */
-function plainWords(x: string): string[] {
-  const words = x.toLowerCase().replace(/^(fr|hr|frau|herrn?)\b\.? */, '').split(/[\s,]+/).filter(Boolean);
-  const names = words.filter((w) => !w.split(/[.()-]+/).filter(Boolean).every((part) => BEFORE_NAMES.has(part)));
-  return names.length ? names : words;
 }
 /** Who is meant in the column for the superior: an address, a number, a name in any order, or only the last name when there is just one. */
 function findLead(text: string, all: Lead[]): Lead[] {

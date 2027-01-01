@@ -1,3 +1,4 @@
+import { callName } from '@/domain/names';
 import type { ReactNode } from 'react';
 import { NewNotices } from '@/components/Notices';
 import { noticesFor } from '@/lib/notices';
@@ -79,7 +80,7 @@ export default async function HomePage({ searchParams }: { searchParams: { schic
   );
   const closed = !!trialOf(s.org)?.over; // the banner says why; nothing is offered that would be refused
   const running = await getTimer(await getDb(), s.user.id);
-  if (employment.recordsTime === false && !running) return <NoTimeRecording notices={<>{expenses}<NewNotices notices={await noticesFor(await getDb(), s.org, s.user.id, { unread: true })} timeZone={s.org.time_zone} /><NewDocuments documents={await documentsFor(await getDb(), s.org.id, s.user.id, { unopened: true })} /></>} t={t} name={s.user.name.split(' ')[0]} admin={hasRole(s.user, 'admin')} userId={s.user.id} />;
+  if (employment.recordsTime === false && !running) return <NoTimeRecording notices={<>{expenses}<NewNotices notices={await noticesFor(await getDb(), s.org, s.user.id, { unread: true })} timeZone={s.org.time_zone} /><NewDocuments documents={await documentsFor(await getDb(), s.org.id, s.user.id, { unopened: true })} /></>} t={t} name={callName(s.user.name)} admin={hasRole(s.user, 'admin')} userId={s.user.id} />;
   const db = await getDb();
   const tz = s.org.time_zone;
   const asOf = new Date().toISOString(); // before reading, so that a later action on the device counts as newer
@@ -139,7 +140,7 @@ export default async function HomePage({ searchParams }: { searchParams: { schic
       <div>
         <p className="text-sm text-muted first-letter:uppercase">{fmtDateLong(today, t)}</p>
         <h1 className="text-2xl font-bold tracking-tight">
-          {greeting}, {s.user.name.split(' ')[0]}
+          {greeting}, {callName(s.user.name)}
         </h1>
       </div>
 

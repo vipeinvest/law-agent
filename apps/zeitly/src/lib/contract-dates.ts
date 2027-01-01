@@ -1,3 +1,4 @@
+import { callName } from '@/domain/names';
 import 'server-only';
 import { z } from 'zod';
 import type { Db, DbClient } from '@/db/client';
@@ -242,5 +243,5 @@ function text(dates: Row[], people: Map<string, UserRow>, to: UserRow, today: IS
   const title = dates.length === 1 ? 'Ein Termin steht an' : `${dates.length} Termine stehen an`;
   const list = dates.map((r) => `• ${people.get(r.user_id)!.name}: ${dateText(r, today, fmtDate(r.due))}`).join('\n');
   const why = dateHints(dates, today).join(' ');
-  return [title, title, `Hallo ${to.name.split(' ')[0]},\n\nbitte denk daran:\n${list}\n${why ? `\n${why}\n` : ''}\nAlle offenen Termine stehen auf der Startseite:\n${env.appUrl}/admin`];
+  return [title, title, `Hallo ${callName(to.name)},\n\nbitte denk daran:\n${list}\n${why ? `\n${why}\n` : ''}\nAlle offenen Termine stehen auf der Startseite:\n${env.appUrl}/admin`];
 }

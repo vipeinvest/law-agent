@@ -1,3 +1,4 @@
+import { callName } from '@/domain/names';
 import 'server-only';
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
@@ -88,7 +89,7 @@ export async function sendOnboardingInvite(db: Db, org: OrgRow, user: UserRow, a
   });
   const link = `${env.appUrl}/onboarding/${token}`;
   const appName = (org.theme as { appName?: string })?.appName || org.name;
-  const first = user.name.split(' ')[0];
+  const first = callName(user.name);
   const text = again
     ? `Hallo ${first},\n\n${org.name} hat deinen Fragebogen noch einmal geöffnet. Bitte prüfe deine Angaben, ergänze oder korrigiere sie und sende den Fragebogen wieder ab:\n\n${link}\n\nDeine bisherigen Angaben sind schon eingetragen. Der Link ist 14 Tage gültig, der alte Link gilt nicht mehr.\n${opts.message ? `\n${opts.message}\n` : ''}\nViele Grüße\n${org.name}`
     : `Hallo ${first},\n\nwillkommen bei ${org.name}! Damit deine Anmeldung bei der Sozialversicherung und die Lohnverrechnung rechtzeitig klappen, brauchen wir ein paar Angaben von dir. Das dauert etwa 10 Minuten – am besten gleich am Handy:\n\n${link}\n\nDu kannst Ausweis, e-card und Meldezettel einfach fotografieren, Felder per Spracheingabe diktieren und jederzeit unterbrechen (der Link bleibt 14 Tage gültig). Deine Daten sind verschlüsselt und nur für die Personalverwaltung und die Lohnverrechnung sichtbar.\n\nNach dem Absenden bekommst du automatisch deinen Zugang zur Zeiterfassung ${appName}.\n${opts.message ? `\n${opts.message}\n` : ''}\nViele Grüße\n${org.name}`;

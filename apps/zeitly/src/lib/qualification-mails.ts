@@ -1,3 +1,4 @@
+import { callName } from '@/domain/names';
 import 'server-only';
 import type { DbClient } from '@/db/client';
 import { holidayMap } from '@/domain/holidays';
@@ -76,7 +77,7 @@ async function mailTeam(db: DbClient, org: OrgRow, rows: Ending[], told: Set<str
   }
   for (const { lead, team } of leads.values()) {
     const list = rows.filter((r) => team.some((u) => u.id === r.user_id)).map((r) => `• ${team.find((u) => u.id === r.user_id)!.name}: ${r.name}, gültig bis ${fmtDate(r.valid_until)}`);
-    if (await send(() => mailTo(org, lead.email, 'Qualifikationen laufen bald ab', 'Qualifikationen laufen bald ab', `Hallo ${lead.name.split(' ')[0]},\n\nin deinem Team läuft bald ab:\n${list.join('\n')}\n\nNach dem letzten Tag kommen diese Personen für Schichten, die das brauchen, nicht mehr infrage. Neues Datum eintragen: ${env.appUrl}/admin/qualifikationen`, 'qualification_ending'))) for (const u of team) told.add(u.id);
+    if (await send(() => mailTo(org, lead.email, 'Qualifikationen laufen bald ab', 'Qualifikationen laufen bald ab', `Hallo ${callName(lead.name)},\n\nin deinem Team läuft bald ab:\n${list.join('\n')}\n\nNach dem letzten Tag kommen diese Personen für Schichten, die das brauchen, nicht mehr infrage. Neues Datum eintragen: ${env.appUrl}/admin/qualifikationen`, 'qualification_ending'))) for (const u of team) told.add(u.id);
   }
   for (const u of people) {
     const mine = rows.filter((r) => r.user_id === u.id);
