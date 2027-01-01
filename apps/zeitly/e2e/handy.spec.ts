@@ -4197,6 +4197,53 @@ test('split duty at two customers: planned in one go, named in the plan, and the
   await ctx.close();
 });
 
+test('most hours in a month: set in the contract, the plan warns, and the team page names who is over it', async ({ browser }) => {
+  const owner = await ownerContext(browser);
+  const mark = `${Date.now() % 1e6}`;
+  const p = await createPerson(browser, `Mia Knapp ${mark}`);
+  const page = await owner.newPage();
+  await page.goto(`/admin/mitarbeiter/${p.id}?tab=stammdaten`);
+  await page.waitForLoadState('networkidle');
+  const most = page.getByLabel('Höchstens Stunden im Monat');
+  await most.fill('400');
+  await page.getByRole('button', { name: 'Speichern', exact: true }).click();
+  await expect(page.getByText('eine Zahl von 1 bis 300 angeben')).toBeVisible();
+  await most.fill('5');
+  if (process.env.SHOT) await most.locator('..').screenshot({ path: `${process.env.SHOT}/grenze-feld.png` });
+  await page.getByRole('button', { name: 'Speichern', exact: true }).click();
+  await expect(page.getByText(/^Gespeichert/)).toBeVisible();
+  await page.reload();
+  await expect(most).toHaveValue('5');
+
+  const put = await owner.request.post('/api/admin/shifts', { data: { action: 'upsert', shift: { userId: p.id, date: today, start: '08:00', end: '16:00', breakMinutes: 30 } } });
+  expect(put.status(), await put.text()).toBe(200);
+  await page.goto(`/admin/dienstplan?w=${weekStart(today)}`);
+  await page.waitForLoadState('networkidle');
+  await page.getByRole('button', { name: 'AZG-Prüfung' }).click();
+  await expect(page.getByText(/höchstens 5:00 h sind vereinbart/).first()).toBeVisible();
+  await page.goto('/admin');
+  await expect(page.getByTestId('over-limit').getByRole('listitem').filter({ hasText: mark })).toContainText('höchstens 5:00 h sind vereinbart');
+  if (process.env.SHOT) await page.getByTestId('over-limit').locator('..').screenshot({ path: `${process.env.SHOT}/grenze-team.png` });
+  await owner.close();
+});
+
+test('staff list: who leads whom is read, and shown before anybody is created', async ({ browser }) => {
+  const owner = await ownerContext(browser);
+  // a name has no digits
+  const n = (Date.now() % 1e8).toString().replace(/\d/g, (d) => 'abcdefghij'[Number(d)]);
+  const page = await owner.newPage();
+  await page.goto('/admin/mitarbeiter/import');
+  await page.waitForLoadState('networkidle');
+  await page.getByLabel('Mitarbeiterliste').fill(`Name\tE-Mail\tVorgesetzte:r\nAnna Ast${n}\tast.${n}@steinerfood.com\tBaum${n}\nBert Baum${n}\tbaum.${n}@steinerfood.com\t\nCem Chaos${n}\tchaos.${n}@steinerfood.com\tNiemand${n}`);
+  await page.getByRole('button', { name: 'Vorschau' }).click();
+  const of = (name: string) => page.getByRole('row').filter({ hasText: name });
+  await expect(of(`ast.${n}`)).toContainText(`Vorgesetzte:r Bert Baum${n}`);
+  await expect(of(`baum.${n}`)).toContainText('wird Führungskraft für 1 Person');
+  await expect(of(`chaos.${n}`)).toContainText(`Vorgesetzte:r „Niemand${n}“ nicht gefunden, bitte später eintragen`);
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/liste-vorgesetzte.png`, fullPage: true });
+  await owner.close();
+});
+
 test('roster: several shifts are changed at once, a day has two parts and weeks take turns', async ({ browser }) => {
   const owner = await ownerContext(browser, { width: 360, height: 740 });
   const name = `Gerda Geteilt ${Date.now() % 1e6}`;
