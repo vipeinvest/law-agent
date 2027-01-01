@@ -34,6 +34,7 @@ export const employmentSchema = z.object({
   teleworkAgreement: z.boolean().optional(),
   birthDate: isoDate.nullable().optional(),
   autoAdoptPlan: z.boolean().optional(),
+  maxMonthMinutes: z.number().int().min(60).max(18000).nullable().optional(),
   hourlyCost: z.number().min(0).max(1000).nullable().optional(),
 });
 

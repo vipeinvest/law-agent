@@ -17,6 +17,7 @@ import { holidayMap, yearsInRange } from '@/domain/holidays';
 import { addDays, isoWeekday, isoWeekKey, localDateTimeToInstant, minutesBetween, toISODate, weekStart } from '@/domain/time';
 import { shiftAtHand } from '@/domain/today';
 import { hello, mailPerson } from './mail-person';
+import { limitText, monthLoads, overLimit, type MonthLoad } from './month-limit';
 import { trialOf } from './trial';
 import { listAvailability } from './availability';
 import { availabilityFor } from '@/domain/availability';
@@ -215,6 +216,8 @@ export async function checkWeek(db: DbClient, s: Session, monday: string): Promi
   const wishes = await listAvailability(db, org.id, users.map((u) => u.id), monday, addDays(sunday, 1));
   const qualifications = await listQualifications(db, org.id);
   const held = qualifications.length ? await heldBy(db, org.id, users.map((u) => u.id)) : {};
+  const loads = new Map<string, Map<string, MonthLoad>>();
+  for (const ym of new Set([monday.slice(0, 7), sunday.slice(0, 7)])) loads.set(ym, await monthLoads(db, org, users, ym));
   const out: PublishCheck[] = [];
   for (const u of users) {
     const mine = shifts.filter((x) => x.user_id === u.id);
@@ -247,6 +250,12 @@ export async function checkWeek(db: DbClient, s: Session, monday: string): Promi
       if (cannot) violations.push({ code: 'PLAN_ON_WISH', severity: 'warn', date: x.date, message: `Schicht ${x.start_time}–${x.end_time} geplant, obwohl die Person nicht kann (${availabilityText(cannot)}).`, legalRef: 'Verfügbarkeit' });
       const lacks = lacking(qualifications, held, u.id, x.needs, x.date);
       if (lacks.length) violations.push({ code: 'PLAN_UNQUALIFIED', severity: 'warn', date: x.date, message: `Schicht ${x.start_time}–${x.end_time} geplant, aber ${lacksText(lacks)}.`, legalRef: 'Qualifikation' });
+    }
+    for (const [ym, of] of loads) {
+      const load = of.get(u.id);
+      // on the last shift of this week in that month, and not for a month the week only touches
+      const last = mine.filter((x) => x.date.startsWith(ym) && x.date >= monday && x.date <= sunday).map((x) => x.date).sort().at(-1);
+      if (load && last && overLimit(load)) violations.push({ code: 'PLAN_MONTH_LIMIT', severity: 'warn', date: last, message: `${limitText(load, ym).replace(/^k/, 'K')}.`, legalRef: 'Geringfügigkeit, § 5 Abs 2 ASVG' });
     }
     // what is about one shift is said for each of the day
     const key = (v: Violation) => v.code + v.date + (v.code.startsWith('PLAN_') ? v.message : '');

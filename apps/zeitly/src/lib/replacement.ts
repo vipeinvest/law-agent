@@ -20,6 +20,7 @@ import { heldBy, listQualifications } from './qualifications';
 import { lacking } from '@/domain/qualifications';
 import { inTx, lockedMonths, lockUsers } from './locks';
 import { mailTo } from './mail';
+import { limitText, monthLoads, overLimit } from './month-limit';
 import { hello, mailPerson } from './mail-person';
 import { dutiesLeft } from './oncall';
 import { orgRules, userEmployment, type OrgRow, type UserRow } from './org';
@@ -97,7 +98,8 @@ export async function surroundings(db: DbClient, org: OrgRow, people: UserRow[],
   ];
   const qualifications = sh.needs.length ? await listQualifications(db, org.id) : [];
   const held = qualifications.length ? await heldBy(db, org.id, ids) : {};
-  return { atOnce, qualifications, held, shifts, known, entries, absences, availability, timers, closed: new Set(closed.map((r) => r.user_id)), there: new Set(there.map((r) => r.user_id)) };
+  const loads = await monthLoads(db, org, people, sh.date.slice(0, 7));
+  return { atOnce, loads, qualifications, held, shifts, known, entries, absences, availability, timers, closed: new Set(closed.map((r) => r.user_id)), there: new Set(there.map((r) => r.user_id)) };
 }
 type Surroundings = Awaited<ReturnType<typeof surroundings>>;
 
@@ -190,6 +192,9 @@ export function judge(org: OrgRow, u: UserRow, sh: ShiftRow, at: Surroundings): 
   if (extra.endAt! > localDateTimeToInstant(addDays(sh.date, 1), '00:00', tz) && offOn(at.absences, u.id, addDays(sh.date, 1))) ask.push('am Tag danach abwesend');
   const second = work.find((e) => e.date === sh.date && e.type === 'work' && e !== clash);
   if (second?.startAt && second.endAt) ask.push(`arbeitet an dem Tag schon ${hours(second)}`);
+  const load = at.loads.get(u.id);
+  const net = shiftMinutes(sh.start_time, sh.end_time, sh.break_minutes);
+  if (load && overLimit(load, net)) ask.push(limitText(load, sh.date, net));
   const monday = weekStart(sh.date);
   const week = work.filter((e) => e.type === 'work' && e.date >= monday && e.date <= addDays(monday, 6)).reduce((sum, e) => sum + netOf(e), 0);
   return { userId: u.id, name: u.name, fit: no.length ? 'no' : ask.length ? 'ask' : 'ok', reasons: no.length ? no : ask, wants: wishes.yes.length > 0, knowsPlace: at.there.has(u.id), worksAnyway: worksAnyway(org, emp, sh.date) && !work.some((e) => e.date === sh.date), weekMinutes: week + netOf(extra), contractMinutes: contractOn(emp, sh.date).weeklyMinutes };
@@ -355,7 +360,10 @@ export async function exchange(c: DbClient, s: Session, actor: AuditActor, give:
 /** Whether somebody can have `gets` when `gives` goes away; `byItself`: without anybody who plans having a look. */
 export async function judgeSwap(c: DbClient, org: OrgRow, u: UserRow, gets: ShiftRow, gives: ShiftRow): Promise<{ fit: Candidate['fit']; reasons: string[]; byItself: boolean }> {
   const all = await surroundings(c, org, [u], gets, true);
-  const at = { ...all, shifts: all.shifts.filter((x) => x.id !== gives.id), known: all.known.filter((x) => x.id !== gives.id) };
+  // what is given away no longer counts for the month
+  const gone = gives.date.slice(0, 7) === gets.date.slice(0, 7) ? shiftMinutes(gives.start_time, gives.end_time, gives.break_minutes) : 0;
+  const loads = new Map([...all.loads].map(([id, x]) => [id, { ...x, ahead: Math.max(0, x.ahead - gone) }]));
+  const at = { ...all, loads, shifts: all.shifts.filter((x) => x.id !== gives.id), known: all.known.filter((x) => x.id !== gives.id) };
   const j = judge(org, u, gets, at);
   const net = (x: ShiftRow) => shiftMinutes(x.start_time, x.end_time, x.break_minutes);
   // no more hours in that week than before need no look at the contract

@@ -191,6 +191,8 @@ export interface Employment {
   hourlyCost?: number | null;
   /** Veröffentlichte Schichten am Folgetag automatisch als Ist übernehmen, wenn nichts gestempelt wurde (Bestätigung beim Monatsabschluss). */
   autoAdoptPlan?: boolean;
+  /** Not more than these minutes in a month, for somebody paid by the hour below the earnings limit (§ 5 Abs 2 ASVG). */
+  maxMonthMinutes?: number | null;
 }
 
 export const DEFAULT_EMPLOYMENT: Employment = {
@@ -269,6 +271,7 @@ export type ViolationCode =
   | 'PLAN_ON_ABSENCE'
   | 'PLAN_ON_WISH'
   | 'PLAN_UNQUALIFIED'
+  | 'PLAN_MONTH_LIMIT'
   | 'DURATION_ONLY_WITHOUT_DURATION';
 
 export type Severity = 'error' | 'warn' | 'info';

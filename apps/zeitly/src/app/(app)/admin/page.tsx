@@ -20,6 +20,7 @@ import { asksChristmas } from '@/domain/holidays';
 import { orgRules, userEmployment } from '@/lib/org';
 import { accountFrom, monthDue, prevMonth } from '@/lib/period';
 import { balanceToDate } from '@/domain/workday';
+import { limitText, monthLoads, overLimit } from '@/lib/month-limit';
 import { isForgotten, missingOf, openRequests, unplannedText, workedUnplanned } from '@/lib/open-points';
 import { plannedStop } from '@/lib/clock';
 import { listPublishedShifts } from '@/lib/repo-v2';
@@ -107,6 +108,8 @@ export default async function AdminHome({ searchParams }: { searchParams: { m?: 
   const unagreed = isCurrent && hasRole(s.user, 'admin') ? await teleworkWithoutAgreement(db, s.org.id, today) : [];
   const expired = isCurrent && hasRole(s.user, 'owner') ? await retentionDue(db, s.org.id) : null;
   const expiring = isCurrent && manager ? (await expiringSoon(db, s, today)).filter((x) => visible.some((u) => u.id === x.userId)) : [];
+  const loads = isCurrent && manager ? await monthLoads(db, s.org, visible.filter((u) => u.active), m) : null;
+  const over = visible.flatMap((u) => ((x) => (x && overLimit(x) ? [{ user: u, load: x }] : []))(loads?.get(u.id)));
   const askChristmas = isCurrent && hasRole(s.user, 'admin') && !closed && asksChristmas(today, s.org.settings.extraHolidays);
   const [py, pm] = prevMonth(year, month);
   const hadMonth = visible.some((u) => u.role !== 'payroll' && recordsTime(u) && accountFrom(userEmployment(u), u.created_at) < `${m}-01`); // nothing to export in the first month
@@ -273,6 +276,32 @@ export default async function AdminHome({ searchParams }: { searchParams: { m?: 
               Fairhours kann das von selbst erledigen: <Link href="/admin/einstellungen#zugang" className="underline">Einstellungen</Link>.
             </p>
           )}
+        </Card>
+      )}
+
+      {over.length > 0 && (
+        <Card title="Mehr Stunden als vereinbart" className="mb-4">
+          <ul className="divide-y divide-line text-sm" data-testid="over-limit">
+            {over.map(({ user, load }) => (
+              <li key={user.id} className="py-2 flex flex-wrap items-center justify-between gap-2">
+                <span className="min-w-0 break-words">
+                  <PersonLink id={user.id} query={`?m=${m}`} className="font-medium underline">
+                    {user.name}
+                  </PersonLink>{' '}
+                  <span className="text-muted">
+                    · {limitText(load, m)}
+                    {load.ahead > 0 && `, davon ${fmtH(load.ahead)} noch geplant`}
+                  </span>
+                </span>
+                {canAct && load.ahead > 0 && (
+                  <Link href="/admin/dienstplan" className="btn-ghost btn-sm" aria-label={`Dienstplan von ${user.name} ändern`}>
+                    Dienstplan
+                  </Link>
+                )}
+              </li>
+            ))}
+          </ul>
+          <p className="text-xs text-muted mt-2">Über der Geringfügigkeitsgrenze ist die Person voll versichert, mit Beiträgen für beide Seiten. Bitte mit der Lohnverrechnung klären.</p>
         </Card>
       )}
 

@@ -36,7 +36,7 @@ const clocks = (role: string) => role !== 'owner' && role !== 'payroll';
 
 /** What is sent of a person. */
 const personOf = (v: EmployeeFormValue) => ({ email: v.email.trim() || null, name: v.name, role: v.role, personnelNo: v.personnelNo.trim() || null, managerId: v.managerId || null, departmentId: v.departmentId || null, lang: v.lang || null, phone: v.phone || null });
-const contractOf = (e: Employment) => ({ ...e, earlier: withVacationDays(e.earlier, e.vacationDaysPerYear), startDate: e.startDate || null, endDate: e.endDate || null, trackingStart: e.trackingStart || null });
+const contractOf = (e: Employment) => ({ ...e, earlier: withVacationDays(e.earlier, e.vacationDaysPerYear), startDate: e.startDate || null, endDate: e.endDate || null, trackingStart: e.trackingStart || null, maxMonthMinutes: e.maxMonthMinutes || null });
 const asText = (o: object) => JSON.stringify(Object.entries(o).filter(([, x]) => x !== undefined).sort(([a], [b]) => (a < b ? -1 : 1)));
 /** Only what is different now: a form that was open for long must not take back what somebody else changed meanwhile. */
 const changedOnly = <T extends object>(now: T, was: T): Partial<T> => Object.fromEntries(Object.entries(now).filter(([k, x]) => x !== was[k as keyof T])) as Partial<T>;
@@ -83,7 +83,7 @@ export function EmployeeForm({ initial, version: opened, managers, departments, 
   const today = toISODate(new Date(), 'Europe/Vienna');
   const [probation, setProbation] = useState<Probation | ''>('1m');
   const [fixedTerm, setFixedTerm] = useState('');
-  const [hours, setHours] = useState({ weekly: formatHoursInput(emp.weeklyMinutes), balance: formatHoursInput(emp.openingBalanceMinutes) });
+  const [hours, setHours] = useState({ weekly: formatHoursInput(emp.weeklyMinutes), balance: formatHoursInput(emp.openingBalanceMinutes), month: emp.maxMonthMinutes ? formatHoursInput(emp.maxMonthMinutes) : '' });
 
   /** Hours of each day as typed; null while all are equally long. For somebody new they follow the week until they are touched. */
   const [days, setDays] = useState<{ texts: DayTexts | null; own: boolean }>({ texts: dayTexts(emp.dailyPattern), own: !!v.id });
@@ -146,6 +146,8 @@ export function EmployeeForm({ initial, version: opened, managers, departments, 
     if (weeklyMinutes === null || weeklyMinutes > 3600) return refuse('e-wh', 'Nicht gespeichert: Bitte bei „Wochenstunden laut Vertrag“ eine Zahl von 0 bis 60 angeben, z. B. 38,5.');
     const openingBalanceMinutes = parseHours(hours.balance, { signed: true });
     if (openingBalanceMinutes === null || Math.abs(openingBalanceMinutes) > 60000) return refuse('e-ob', 'Nicht gespeichert: Bitte beim Startsaldo Stunden angeben, z. B. 12,5 oder -3. Ohne Übertrag 0.');
+    const maxMonthMinutes = hours.month.trim() ? parseHours(hours.month) : null;
+    if (hours.month.trim() && (maxMonthMinutes === null || maxMonthMinutes < 60 || maxMonthMinutes > 18000)) return refuse('e-month', 'Nicht gespeichert: Bitte bei „Höchstens Stunden im Monat“ eine Zahl von 1 bis 300 angeben oder das Feld leeren.');
     if (v.active && emp.endDate && emp.startDate && emp.endDate < emp.startDate) return refuse('e-end', `Nicht gespeichert: Der Austritt liegt vor dem Eintritt am ${fmtDate(emp.startDate)}. Bei einem Wiedereintritt das alte Austrittsdatum löschen.`);
     const wrongDays = byRoster || emp.recordsTime === false || untouched(weeklyMinutes) ? null : dayHoursProblem('e-days', emp.workDays, weeklyMinutes, days.texts);
     if (wrongDays) return refuse(wrongDays.field, `Nicht gespeichert: ${wrongDays.text}`);
@@ -161,7 +163,7 @@ export function EmployeeForm({ initial, version: opened, managers, departments, 
     if (freshHire && fixedTerm && fixedTerm < emp.startDate!) return refuse('e-term', `Nicht gespeichert: Das Ende der Befristung liegt vor dem Eintritt am ${fmtDate(emp.startDate!)}.`);
     setBusy(true);
     setMsg(null);
-    const employment = { ...contractOf(contract), openingBalanceMinutes };
+    const employment = { ...contractOf(contract), openingBalanceMinutes, maxMonthMinutes };
     const newContract = !v.id || asText(employment) !== asText(contractOf(saved));
     if (v.id && newContract && !(await balanceChangeWanted(v.id, employment))) return setBusy(false);
     const person = { ...personOf({ ...v, phone }), active: v.active };
@@ -178,11 +180,11 @@ export function EmployeeForm({ initial, version: opened, managers, departments, 
     const d = await res.json().catch(() => ({}));
     setBusy(false);
     if (!res.ok) return setMsg({ ok: false, text: d.error || 'Fehler' });
-    setHours({ weekly: formatHoursInput(weeklyMinutes), balance: formatHoursInput(openingBalanceMinutes) });
+    setHours({ weekly: formatHoursInput(weeklyMinutes), balance: formatHoursInput(openingBalanceMinutes), month: maxMonthMinutes ? formatHoursInput(maxMonthMinutes) : '' });
     // that of an adult is not stored, so the field must not look as if it were
     const birthDate: string | null = d.user?.employment?.birthDate ?? null;
     const dropped = !!contract.birthDate && !birthDate;
-    contract = { ...contract, openingBalanceMinutes, birthDate };
+    contract = { ...contract, openingBalanceMinutes, maxMonthMinutes, birthDate };
     setV({ ...v, phone, employment: contract });
     setSaved(contract);
     // whatever else was sent leaves the contract as it was opened, also if somebody has changed it since
@@ -376,7 +378,7 @@ export function EmployeeForm({ initial, version: opened, managers, departments, 
             {emp.recordsTime !== false && vacationField}
             {emp.recordsTime !== false && startField}
             {emp.recordsTime !== false && termFields}
-            <More fresh={!v.id} what="Zeiterfassung ab, Startsaldo, Gleitzeit, All-in, Kostensatz, Alter unter 18, Austritt">
+            <More fresh={!v.id} what="Geringfügig, Zeiterfassung ab, Startsaldo, Gleitzeit, All-in, Kostensatz, Alter unter 18, Austritt">
               <Field label="Erfassungsart" htmlFor="e-rm" hint="„Nur Dauer“ nur bei weitgehend selbstbestimmter Arbeitszeit/Arbeitsort (§ 26 Abs 3 AZG).">
                 <select id="e-rm" className="input" value={emp.recordMode} onChange={(e) => setEmp({ recordMode: e.target.value as Employment['recordMode'] })}>
                   <option value="full">Beginn, Ende, Pausen</option>
@@ -385,6 +387,9 @@ export function EmployeeForm({ initial, version: opened, managers, departments, 
               </Field>
               <Field label="Kostensatz je Stunde (EUR)" htmlFor="e-cost" hint="Inklusive Lohnnebenkosten. Grundlage für die Personalkosten im Dienstplan und unter „Kosten“, nur für Admin und Inhaber sichtbar.">
                 <input id="e-cost" type="number" step="0.01" min="0" className="input" value={emp.hourlyCost ?? ''} onChange={(e) => setEmp({ hourlyCost: e.target.value === '' ? null : Number(e.target.value) })} placeholder="z. B. 28,50" />
+              </Field>
+              <Field label="Höchstens Stunden im Monat" htmlFor="e-month" hint="Für geringfügig Beschäftigte, die nach Stunden bezahlt werden: 551,10 € im Monat (2027) geteilt durch den Bruttolohn je Stunde. Dienstplan und Ersatzsuche warnen, bevor es mehr wird. Leer: keine Grenze.">
+                <HoursInput id="e-month" value={hours.month} onChange={(month) => setHours({ ...hours, month })} />
               </Field>
               <Field label="Zeiterfassung ab" htmlFor="e-track" hint={emp.trackingStart ? 'Ab diesem Tag zählt das Zeitkonto. Der Startsaldo ist der Stand am Morgen dieses Tages.' : 'Leer: Das Zeitkonto zählt ab dem Eintritt.'}>
                 <input id="e-track" type="date" className="input" value={emp.trackingStart ?? ''} onChange={(e) => setEmp({ trackingStart: e.target.value || null })} />
