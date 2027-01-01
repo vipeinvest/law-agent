@@ -46,7 +46,7 @@ export interface ProjectWeekRow {
 const weekOf = (month: number) => Math.round((month * 12) / (365.25 / 7) / 15) * 15;
 
 /** The roster of a week by project: who is where, and where nobody is. */
-export async function projectWeek(db: DbClient, s: Session, monday: ISODate): Promise<{ days: ISODate[]; rows: ProjectWeekRow[]; gaps: number }> {
+export async function projectWeek(db: DbClient, s: Session, monday: ISODate): Promise<{ days: ISODate[]; rows: ProjectWeekRow[]; gaps: number; /** All shifts without a person, also those that are over or that another team plans. */ unfilled: number }> {
   const sunday = addDays(monday, 6);
   const days = Array.from({ length: 7 }, (_, i) => addDays(monday, i));
   const all = hasRole(s.user, 'admin');
@@ -68,15 +68,17 @@ export async function projectWeek(db: DbClient, s: Session, monday: ISODate): Pr
     const gone = !x.adopted_entry_id && (!!offOn(absences, u.id, x.date) || !employed);
     return [{ id: x.id, date: x.date, start: x.start_time, end: x.end_time, name: u.name, state: gone ? 'away' : x.status === 'draft' ? 'draft' : 'set', replace: gone && !over }];
   };
+  // given to somebody of the own team since: it stands there already, as it is planned now
+  const planned = new Set(shifts.flatMap((x) => (byId.has(x.user_id) ? [x.id] : [])));
   const visiting = (g: Guest): ProjectShift => ({ id: g.id, date: g.date, start: g.start, end: g.end, name: g.name, state: g.away ? 'away' : 'set', replace: false });
   const rows = projects.flatMap((p): ProjectWeekRow[] => {
     const own = [
       ...shifts.filter((x) => x.project_id === p.id).flatMap((x) => shown(x).map((at) => ({ minutes: shiftNetMinutes(x), at }))),
-      ...guests.filter((g) => g.projectId === p.id).map((g) => ({ minutes: shiftNetMinutes({ start_time: g.start, end_time: g.end, break_minutes: g.breakMinutes }), at: visiting(g) })),
+      ...guests.filter((g) => g.projectId === p.id && !planned.has(g.id)).map((g) => ({ minutes: shiftNetMinutes({ start_time: g.start, end_time: g.end, break_minutes: g.breakMinutes }), at: visiting(g) })),
     ];
     const here = [...own.map((x) => x.at), ...open.filter((x) => x.project_id === p.id).map((x): ProjectShift => ({ id: x.id, date: x.date, start: x.start_time, end: x.end_time, name: null, state: 'open', replace: !isOver(x, s.org) }))];
-    const planned = all && p.active ? p.plannedMinutes : null;
-    if (!here.length && !planned) return [];
+    const calculated = all && p.active ? p.plannedMinutes : null;
+    if (!here.length && !calculated) return [];
     here.sort((a, b) => a.start.localeCompare(b.start) || (a.name ?? '').localeCompare(b.name ?? '', 'de'));
     return [
       {
@@ -86,11 +88,12 @@ export async function projectWeek(db: DbClient, s: Session, monday: ISODate): Pr
         customer: p.customer,
         days: Object.fromEntries(days.map((d) => [d, here.filter((x) => x.date === d)])),
         minutes: own.reduce((n, x) => n + (x.at.state === 'away' ? 0 : x.minutes), 0),
-        perWeek: planned ? weekOf(planned) : null,
+        perWeek: calculated ? weekOf(calculated) : null,
         gaps: here.filter((x) => x.replace).length,
         empty: !here.length,
       },
     ];
   });
-  return { days, rows, gaps: rows.reduce((n, r) => n + r.gaps, 0) };
+  const unfilled = rows.flatMap((r) => Object.values(r.days).flat()).filter((x) => x.state === 'away' || x.state === 'open').length;
+  return { days, rows, gaps: rows.reduce((n, r) => n + r.gaps, 0), unfilled };
 }

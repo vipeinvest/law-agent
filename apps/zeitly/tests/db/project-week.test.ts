@@ -81,6 +81,9 @@ it('a week that is over names who was there and looks for nobody', async () => {
   expect(brief(quiet)).toEqual(['12 08:00 Bea Wieder set', '12 08:00 Goran Weg set']);
   const school = Object.values(rows.find((r) => r.code === 'SCHULE')!.days).flat();
   expect(school.filter((x) => x.state === 'away' || x.state === 'open').map((x) => x.replace)).toEqual([false, false]);
+  // nobody is looked for, but they were not filled either
+  expect((await week()).unfilled).toBe(2);
+  expect((await week(lead)).unfilled).toBe(1);
   vi.setSystemTime('2027-01-08T09:00:00Z');
 });
 
@@ -93,4 +96,18 @@ it('somebody of another team at the own customer is there as well, without being
   expect(await at()).toMatchObject({ name: 'Ionela Spaet', state: 'set' });
   await away(ionela, '2027-01-15', '2027-01-15');
   expect(await at()).toMatchObject({ state: 'away', replace: false });
+  await b.db.query(`delete from zt_absences where user_id = $1 and date_from = '2027-01-15'`, [ionela]);
+  // given to somebody of the own team, not yet published: once, as it is planned now
+  const ofSchool = async () => Object.values((await week(lead)).rows.find((r) => r.code === 'SCHULE')!.days).flat().filter((x) => x.id === id);
+  const published = { userId: ionela, date: '2027-01-15', start: '17:00', end: '22:00', breakMinutes: 0, location: 'site:Schule', projectId: ids.SCHULE, note: null };
+  await b.db.query(`update zt_shifts set user_id = $2, status = 'draft', published = $3 where id = $1`, [id, ayse, JSON.stringify(published)]);
+  expect(await ofSchool()).toMatchObject([{ name: 'Ayse Frueh', state: 'draft' }]);
+  await b.db.query(`update zt_shifts set user_id = $2, status = 'published', published = null where id = $1`, [id, ionela]);
+  // who has left since was there
+  await b.db.query(`update zt_users set active = false where id = $1`, [ionela]);
+  expect(await ofSchool()).toHaveLength(0);
+  vi.setSystemTime('2027-01-20T09:00:00Z');
+  expect(await ofSchool()).toMatchObject([{ name: 'Ionela Spaet', state: 'set' }]);
+  vi.setSystemTime('2027-01-08T09:00:00Z');
+  await b.db.query(`update zt_users set active = true where id = $1`, [ionela]);
 });

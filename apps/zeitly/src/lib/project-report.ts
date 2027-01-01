@@ -180,7 +180,8 @@ export const costlyProjects = (projects: RatedProject[], totals: Record<string, 
     .flatMap((p) => {
       const t = totals[p.id];
       if (!t) return [];
-      const beyond = p.plannedMinutes ? Math.max(0, t.minutes - p.plannedMinutes) : 0;
+      const over = p.plannedMinutes ? t.minutes - p.plannedMinutes : 0;
+      const beyond = over >= 15 ? over : 0;
       const gap = t.billed != null ? Math.round((t.cost - t.billed) * 100) / 100 : 0;
       const loss = gap >= 1 ? gap : 0;
       return beyond || loss ? [{ id: p.id, name: p.name, beyond, loss }] : [];

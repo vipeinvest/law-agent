@@ -644,3 +644,38 @@ it('takes "6 Tage" a week, and the end of a season as the last day of work when 
     ['Cora Hilfe', 'plan', 3, 15, undefined],
   ]);
 });
+
+const list = async (text: string) => {
+  const { table, columns } = await read(text);
+  return post({ table, columns });
+};
+it('days with their length keep their days when the length could mean the week', async () => {
+  const t = await list(`Name\tWochenstunden\tArbeitstage
+Anna Neun\t18\tDi, Do 9 h
+Bea Zehn\t20\tMo, Di 10 h
+Cora Mittag\t40\tMo-Fr 7-12/13-16
+Dana Zwei\t20\tDi, Do 7-12/13-18
+Eva Uhr\t22,5\tMo, Mi, Fr 7.30 h
+Fee Woche\t15\tMo, Mi, Fr 15 Std`);
+  expect(t.rows.map((r: { state: string; workDays: number[]; vacationDays: number; weeklyMinutes: number; datesLeftOut?: string[] }) => [r.state, r.workDays.join(''), r.vacationDays, r.weeklyMinutes, r.datesLeftOut ?? []])).toEqual([
+    ['new', '24', 10, 1080, []],
+    ['new', '12', 10, 1200, []],
+    ['new', '12345', 25, 2400, []],
+    ['new', '24', 10, 1200, []],
+    ['new', '135', 15, 1350, []],
+    ['new', '135', 15, 900, []],
+  ]);
+});
+it('without hours for the week it asks where a length could be of the day or of the week', async () => {
+  const t = await list(`Name\tArbeitstage
+Anna Klar\tMo, Mi, Fr 5 Std
+Bea Woche\tMo, Mi, Fr 15 Std
+Cora Unklar\tDi, Do 10 Std
+Dana Wechsel\tMo-Fr 6-14 / 14-22`);
+  expect(t.rows.map((r: { state: string; weeklyMinutes: number; error?: string }) => [r.state, r.error ?? r.weeklyMinutes])).toEqual([
+    ['new', 900],
+    ['new', 900],
+    ['error', 'Wochenstunden fehlen: „Di, Do 10 Std“ sagt nicht, ob ein Tag oder die Woche gemeint ist'],
+    ['error', 'Wochenstunden fehlen: „Mo-Fr 6-14 / 14-22“ sagt nicht, wie lang die Tage sind'],
+  ]);
+});

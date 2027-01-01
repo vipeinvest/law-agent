@@ -8,7 +8,7 @@ import { audit, type AuditActor } from './audit';
 import type { Session } from './auth';
 import { inTx } from './locks';
 import type { ProjectRow } from './repo';
-import { isTotal, short } from './staff-import';
+import { short } from './staff-import';
 
 export const MAX_PROJECTS = 300;
 
@@ -27,53 +27,90 @@ export interface ListedProject {
 }
 type Column = 'code' | 'name' | 'customer' | 'costCenter' | 'rate' | 'monthlyPrice' | 'plannedMinutes';
 
-const PER_MONTH = /(?:\/|pro|je|im|p\.)? ?(?:monat(?:lich|s)?|mon\.?|mo\.?|mtl\.?)$|^monats(?=\p{L})/u;
+const PER_MONTH = /(?:(?:\/|pro|je|im|p\.)? ?(?:monat(?:lich|s)?|mon\.?|mo\.?|mtl\.?)|p\. ?m\.?)$|^monats(?=\p{L})|^(?:monatliche[rs]?|mtl\.?) /u;
 const PER_HOUR = /(?:\/|pro|je|p\.) ?(?:stunde|std\.?|h)$/;
+/** Without the tax, which is how the prices are kept here. */
+const NET = /(?:exkl|excl|zzgl|ohne|plus)\.? ?(?:\d+ ?% ?)?(?:ges(?:etzl)?\p{L}*\.? )?(?:ust|mwst|umsatzsteuer|mehrwertsteuer|steuern?)(?!\p{L})\.?|netto-?/gu;
 /** Of another time, for something else or with the tax in it: no price of the month and no rate either. */
 const OTHER = /jahr|jährl|quartal|woche|wöch|täglich|(\/|pro|je) ?tag|einsatz|material|fahrt|brutto|inkl|mwst|\bust\b|steuer|alt(?!\p{L})|bisher/u;
+const EXTRA_WORK = /^regie/;
+const clean = (heading: string) => heading.replace(/\s+/g, ' ').trim();
 /** What a heading stands for, null when that is not certain: such a column is named and left out. */
 function columnOf(heading: string): Column | null {
-  const h = heading.toLowerCase().replace(/\s+/g, ' ').trim();
+  const h = clean(heading).toLowerCase();
   if (/^(kostenstelle|kst)/.test(h)) return 'costCenter';
   if (/^(kürzel|code|id|nr\.?|nummer|(obj(ekt|\.)?|proj(ekt|\.)?|auftrags?)[- ]*(nr\.?|nummer|kürzel|code|id))$/.test(h)) return 'code';
   if (/^(kunde|kundin|kundenname|auftraggeber(in)?|firma|hausverwaltung)$/.test(h)) return 'customer';
   if (/^(name|objekte?|projekte?|bezeichnung|(objekt|projekt)(name|bezeichnung)|baustelle|einsatzort|standort|auftrag)$/.test(h)) return 'name';
-  if (OTHER.test(h)) return null;
-  const plain = h.replace(/[()[\]]|\b(netto|in|eur|euro)\b|€/g, ' ').replace(/\s+/g, ' ').trim();
+  const plain = clean(h.replace(NET, ' ').replace(/[()[\]]|\b(in|eur|euro)\b|€/g, ' '));
+  if (OTHER.test(plain)) return null;
   const money = plain !== h;
-  if (/^(stunden(verrechnungs)?(satz|preis)|verrechnungssatz)( ?\/ ?(h|std\.?))?$/.test(plain)) return 'rate';
+  if (/^(regie-?)?(stunden(verrechnungs)?(satz|preis)|verrechnungssatz)( ?\/ ?(h|std\.?))?$/.test(plain)) return 'rate';
   if (PER_HOUR.test(plain) && /^(preis|satz|betrag)?$/.test(plain.replace(PER_HOUR, '').trim())) return 'rate';
   const monthly = PER_MONTH.test(plain);
-  const what = plain.replace(PER_MONTH, '').trim();
+  // "/M" could also be a metre, but not of hours and not of a fixed price
+  const what = plain.replace(PER_MONTH, '').replace(/ ?\/ ?m$/, '').trim();
   if (!money && /^(soll|plan|kalk\.?|kalkulierte|vereinbarte|geplante)?[- ]?(stunden|std\.?|h)(soll|ausmaß)?$/.test(what)) return 'plannedMinutes';
   return what === 'pauschale' || (monthly && (/^(preis|betrag|entgelt)$/.test(what) || (money && !what))) ? 'monthlyPrice' : null;
 }
+
+const SUM_WORDS = 'netto|brutto|€|eur|euro|stunden|std\\.?|h|betrag|preis|pauschalen?|pro|je|im|\\/|monat|monatlich|mtl\\.?|jahr|alle|aller|objekte?n?|projekte?n?|kunden?|[\\d.,:]+';
+/** "Summe …", "Gesamt 12 Objekte", "Total:", but not the customer "Total Tankstelle" or "Gesamt Immobilien". */
+const SUM = new RegExp(`^(?:(?:zwischen|gesamt|end)?summen?(?!\\p{L})|(?:(?:ins)?gesamt(?:betrag|stunden|preis)?|total)(?:[\\s:]+(?:${SUM_WORDS}))*[\\s:]*$|[σ∑])`, 'iu');
+/** A line that adds up the others: nothing but numbers beside it. */
+const sumOf = (r: string[]): string | null => {
+  const cells = r.map(clean).filter((c) => c && !/^[-–—\s€]+$/.test(c));
+  return cells.length && SUM.test(cells[0]) && cells.slice(1).every((c) => /^[\d\s.,:'€+–—-]+(h|std\.?|stunden|eur|euro)?$/i.test(c)) ? cells[0] : null;
+};
 
 interface List {
   at: Partial<Record<Column, number>>;
   lines: string[][];
   /** Headings of columns with something in them that nobody reads. */
   unused: string[];
+  /** Totals, which are no projects. */
+  skipped: string[];
 }
-/** Lines and columns of the list; totals below it are no projects. */
-function table(text: string): List {
-  const all = parseCsv(text).filter((r) => r.some((c) => c.trim()));
+function columnsOf(heads: string[]): List['at'] {
   const at: List['at'] = {};
-  const heads = (all[0] ?? []).map((h) => h.replace(/\s+/g, ' ').trim());
   heads.forEach((h, i) => {
     const c = columnOf(h);
     if (c && at[c] === undefined) at[c] = i;
   });
-  const headed = Object.keys(at).length > 0;
+  // what extra work costs beside the price of the month
+  if (at.rate !== undefined && at.monthlyPrice !== undefined && EXTRA_WORK.test(heads[at.rate].trim().toLowerCase())) delete at.rate;
+  return at;
+}
+/** Lines and columns of the list, without a title above it and the totals below. */
+function table(text: string): List {
+  const rowsOf = (sep?: string) => parseCsv(text, sep).filter((r) => r.some((c) => c.trim()));
+  let all = rowsOf();
+  const found = all.slice(0, 6).map(columnsOf);
+  const size = found.map((at) => Object.keys(at).length);
+  const most = Math.max(0, ...size);
+  let top = most > 1 ? size.indexOf(most) : 0;
+  let at = found[top] ?? {};
   // names one below the other, which may have a comma in them
-  if (!headed && !/[;\t]/.test(text)) return { at: { name: 0 }, lines: text.split(/\r?\n/).flatMap((l) => (l.trim() ? [[l.trim()]] : [])), unused: [] };
-  const filled = (i: number) => all.slice(1).flatMap((r) => ((r[i] ?? '').trim() ? [(r[i] ?? '').trim()] : []));
+  if (most < 2 && !/[;\t]/.test(text.replace(/"[^"]*"/g, '')) && !(most && all[0].length > 1)) {
+    all = rowsOf('\t');
+    at = { name: 0 };
+    if (!all.length || columnOf(all[0][0]) !== 'name') top = -1;
+  } else if (!most) top = -1;
+  const heads = top < 0 ? [] : all[top].map(clean);
+  const skipped: string[] = [];
+  const lines = all.slice(top + 1).filter((r) => {
+    const sum = sumOf(r);
+    if (sum) skipped.push(sum);
+    return !sum;
+  });
+  const filled = (i: number) => lines.flatMap((r) => ((r[i] ?? '').trim() ? [(r[i] ?? '').trim()] : []));
+  const numbered = at.name !== undefined && at.code === undefined && filled(at.name).length > 0 && filled(at.name).every((c) => /^\p{L}{0,4}[-/. ]?\d[\d\p{L}./-]*$/u.test(c));
   // a number under "Projekt" beside a column with the name
   const named = heads.findIndex((h, i) => i !== at.name && /^(name|bezeichnung|(objekt|projekt)(name|bezeichnung))$/i.test(h));
-  if (at.code === undefined && at.name !== undefined && named >= 0 && filled(at.name).length && filled(at.name).every((c) => /^\p{L}{0,4}[-/. ]?\d[\d\p{L}./-]*$/u.test(c))) Object.assign(at, { code: at.name, name: named });
-  if (heads.length === 1 && at.name === 0) return { at, lines: text.split(/\r?\n/).flatMap((l) => (l.trim() ? [[l.trim()]] : [])).slice(1), unused: [] };
-  const total = (r: string[]) => ((cells) => isTotal(cells[0]) && cells.slice(1).every((c) => /\d/.test(c)))(r.map((c) => c.trim()).filter(Boolean));
-  return { at, lines: all.slice(headed ? 1 : 0).filter((r) => !total(r)), unused: heads.filter((h, i) => h && !Object.values(at).includes(i) && filled(i).length > 0) };
+  if (numbered && named >= 0) at = { ...at, code: at.name, name: named };
+  // only a title, and numbers below it: the headings were not copied
+  else if (numbered && most < 2 && lines.some((r) => r.filter((c) => c.trim()).length > 1)) at = {};
+  return { at, lines, skipped, unused: heads.filter((h, i) => h && !Object.values(at).includes(i) && filled(i).length > 0) };
 }
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
@@ -102,16 +139,23 @@ function read({ at, lines }: List, known: Known[]): ListedProject[] {
       const t = cell(c);
       // Excel writes nothing at all as "-   €"
       if (!t || /^[-–—\s€]+$/.test(t)) return null;
-      const n = parse(short(t));
+      const n = parse(t);
       if (n === null || n > most) message ??= `${label} unklar („${t}“)`;
       return n || null;
     };
-    const name = cell('name');
+    const name = clean(cell('name'));
     const customer = cell('customer') || null;
     if (!name) message = 'Name fehlt';
     else if (name.length > 120 || (customer ?? '').length > 120) message = 'Name ist zu lang';
     else if (given[i].length > 30 || cell('costCenter').length > 40) message = 'Kürzel oder Kostenstelle ist zu lang';
-    const euro = (t: string) => parseEuro(t.replace(/ ?(\/|pro|je) ?(h|std\.?|stunde|monat)$/i, '').replace(/,[-–—]+(?=\s*(€|eur|euro)?$)/i, ''));
+    const euro = (x: string) => {
+      const t = x.replace(/ ?(\/|pro|je) ?(h|std\.?|stunde|monat)$/i, '').replace(/,[-–—]+(?=\s*(€|eur|euro)?$)/i, '');
+      // "1.500" first, as a formula in Excel may leave any number of digits
+      return parseEuro(t) ?? parseEuro(short(t));
+    };
+    // 1.25 € a month is none, and 1.200 hours could be either
+    const price = (t: string) => (/^\d{1,3}(,\d{3})+( ?€)?$/.test(t) ? null : euro(t));
+    const hours = (t: string) => (/^\d{1,3}\.\d{3}$/.test(t) ? null : parseHours(short(t)));
     const row: ListedProject = {
       row: i + 1,
       state: 'new',
@@ -119,8 +163,8 @@ function read({ at, lines }: List, known: Known[]): ListedProject[] {
       name,
       customer,
       costCenter: cell('costCenter') || null,
-      plannedMinutes: number('plannedMinutes', parseHours, 'Stunden pro Monat', 600_000),
-      monthlyPrice: number('monthlyPrice', euro, 'Pauschale', 999_999),
+      plannedMinutes: number('plannedMinutes', hours, 'Stunden pro Monat', 600_000),
+      monthlyPrice: number('monthlyPrice', price, 'Pauschale', 999_999),
       rate: number('rate', euro, 'Stundensatz', 9999),
     };
     if (row.rate !== null && row.monthlyPrice !== null) message ??= 'Entweder Stundensatz oder Pauschale, nicht beides';
@@ -139,7 +183,7 @@ function read({ at, lines }: List, known: Known[]): ListedProject[] {
 }
 
 /** What is there already and what is unclear stays as it is; the rest is created together. */
-export async function importProjects(db: DbClient, s: Session, actor: AuditActor, text: string, dryRun: boolean): Promise<{ rows: ListedProject[]; created: number; unused: string[] }> {
+export async function importProjects(db: DbClient, s: Session, actor: AuditActor, text: string, dryRun: boolean): Promise<{ rows: ListedProject[]; created: number; unused: string[]; skipped: string[] }> {
   return inTx(db, async (c) => {
     // two clicks on the same list wait for each other
     if (!dryRun) await c.query(`select 1 from zt_orgs where id = $1 for update`, [s.org.id]);
@@ -151,6 +195,6 @@ export async function importProjects(db: DbClient, s: Session, actor: AuditActor
       const { rows: made } = await c.query<ProjectRow>(`insert into zt_projects (org_id, code, name, customer, cost_center, billable, hourly_rate, monthly_price, planned_minutes) values ($1,$2,$3,$4,$5,$6,$7,$8,$9) returning *`, [s.org.id, p.code, p.name, p.customer, p.costCenter, p.rate !== null || p.monthlyPrice !== null, p.rate, p.monthlyPrice, p.plannedMinutes]);
       await audit(c, actor, s.org.id, 'project.create', 'project', made[0].id, null, made[0]);
     }
-    return { rows, created: fresh.length, unused: list.unused };
+    return { rows, created: fresh.length, unused: list.unused, skipped: list.skipped };
   });
 }

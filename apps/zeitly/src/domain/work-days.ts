@@ -18,8 +18,8 @@ const length = (x: { from: string; to: string }) => minuteOf(x.to) - minuteOf(x.
 
 export type DayTimes = Record<number, Array<{ from: string; to: string }>>;
 
-/** Days with their times: "Mo/Mi/Fr 7:30-13:00, Di+Do 12:00-18:30", also in parts: "Mo-Fr 5-8 und 17-20". Null unless the whole text says just that, without times that overlap or are too long together. */
-export function parseDayTimes(text: string): DayTimes | null {
+/** Days with their times: "Mo/Mi/Fr 7:30-13:00, Di+Do 12:00-18:30", also in parts: "Mo-Fr 5-8 und 17-20". Null unless the whole text says just that, without times that overlap or are too long together. `loose`: also where it may be the time of two people who take turns; then only the days are certain. */
+export function parseDayTimes(text: string, loose = false): DayTimes | null {
   const t = text.trim().toLowerCase().replace(/[\s.,;]+$/, '');
   const out: DayTimes = {};
   let days: number[] | null = null;
@@ -28,21 +28,22 @@ export function parseDayTimes(text: string): DayTimes | null {
     const m = TIMES.exec(t);
     if (!m) return null;
     // another part of the days before
-    if (!days || !/^\s*(?:[,;+&]|und)\s*$/.test(m[1])) days = daysIn(m[1].replace(/^[\s,;:]+|[\s,;:]+$/g, ''));
+    if (!days || !(loose ? /^\s*(?:[,;+&/]|und)\s*$/ : /^\s*(?:[,;+&]|und)\s*$/).test(m[1])) days = daysIn(m[1].replace(/^[\s,;:]+|[\s,;:]+$/g, ''));
     const [from, to] = [[m[2], m[3]], [m[4], m[5]]].map(([h, min]) => `${h.padStart(2, '0')}:${min ?? '00'}`);
     if (!days || from >= to || to > '24:00' || [from, to].some((x) => x.slice(3) > '59') || days.some((d) => out[d]?.some((x) => from < x.to && x.from < to))) return null;
     for (const d of days) out[d] = [...(out[d] ?? []), { from, to }].sort((x, y) => x.from.localeCompare(y.from));
   }
   const parts = Object.values(out);
-  return parts.length && !parts.some((x) => x.length > 1 && x.reduce((n, w) => n + length(w), 0) > DAY) ? out : null;
+  // an hour of break may be in a day that is not split
+  return parts.length && (loose || !parts.some((x) => x.reduce((n, w) => n + length(w), 0) > DAY + (x.length > 1 ? 0 : 60))) ? out : null;
 }
 
 const LENGTH = /([^\d]*?)(?:\bje\s*)?(\d{1,2}(?:[.,]\d{1,2}|:[0-5]\d)?)\s*(?:h|std|stunden?)(?![\p{L}])\.?(?:\s*(?:pro|je|\/|am)\s*tag(?!\p{L})|\s*täglich)?/uy;
 /** More in a week than that is none: "Mo-Fr 38,5 h" and "Mo-Fr 10 h" mean the week. */
 const WEEK = 48 * 60;
 
-/** Days with their length in minutes: "Mo, Mi, Fr 5 Std", "Mo-Do 8,5 h, Fr 4,5 h". */
-export function parseDayLengths(text: string): Record<number, number> | null {
+/** Days with their length in minutes: "Mo, Mi, Fr 5 Std", "Mo-Do 8,5 h, Fr 4,5 h". `loose`: also where the length may be meant for the whole week; then only the days are certain. */
+export function parseDayLengths(text: string, loose = false): Record<number, number> | null {
   const t = text.trim().toLowerCase().replace(/[\s.,;]+$/, '');
   const out: Record<number, number> = {};
   LENGTH.lastIndex = 0;
@@ -50,15 +51,21 @@ export function parseDayLengths(text: string): Record<number, number> | null {
     const m = LENGTH.exec(t);
     const days = m && daysIn(m[1].replace(/^[\s,;:]+|[\s,;:]+$/g, ''));
     const minutes = m && parseHours(m[2]);
-    if (!days || !minutes || minutes > DAY || days.some((d) => out[d])) return null;
+    if (!days || !minutes || minutes > (loose ? WEEK : DAY) || minutes / days.length > DAY || days.some((d) => out[d])) return null;
     // "7.30 h" is half past seven for one and 7.3 hours for another
-    if (/[.,](?!00|25|50|75)[0-5]\d$/.test(m[2])) return null;
+    if (!loose && /[.,](?!00|25|50|75)[0-5]\d$/.test(m[2])) return null;
     // "Di, Do 10 Std" may well be the week
-    if (days.length > 1 && !/(?<!\p{L})(je|pro|am|täglich)(?!\p{L})|\/\s*tag/u.test(m[0]) && (minutes > 600 || (minutes > 480 && minutes / days.length >= 240))) return null;
+    if (!loose && days.length > 1 && !/(?<!\p{L})(je|pro|am|täglich)(?!\p{L})|\/\s*tag/u.test(m[0]) && (minutes > 600 || (minutes > 480 && minutes / days.length >= 240))) return null;
     for (const d of days) out[d] = minutes;
   }
   const all = Object.values(out).reduce((n, m) => n + m, 0);
-  return all > 0 && all <= WEEK ? out : null;
+  return all > 0 && (loose || all <= WEEK) ? out : null;
+}
+
+/** "Mo, Mi, Fr 15 Std": nobody works that long on a day, so it is the week. */
+export function weekInDays(text: string): number | null {
+  const lengths = [...new Set(Object.values(parseDayLengths(text, true) ?? {}))];
+  return lengths.length === 1 && lengths[0] > DAY ? lengths[0] : null;
 }
 
 /** ISO weekdays, 'plan' for changing days by the roster, or null when the text names no days. */
@@ -67,7 +74,7 @@ export function parseWorkDays(text: string): number[] | 'plan' | null {
   // only these words: "macht den Dienstplan" says something else
   const words = t.split(/[^\p{L}]+/u).filter(Boolean);
   if (words.some((w) => CHANGING.test(w)) && words.every((w) => CHANGING.test(w) || /^(je|nach|laut|lt|gemäß|dem|tage)$/.test(w))) return 'plan';
-  const times = /\d/.test(t) && (parseDayTimes(t) ?? parseDayLengths(t));
+  const times = /\d/.test(t) && (parseDayTimes(t, true) ?? parseDayLengths(t, true));
   if (times) return Object.keys(times).map(Number);
   const changing = words.filter((w) => CHANGING.test(w));
   if (!changing.length) return daysIn(t.replace(/^(?:nur|immer|jeden)\s+/, ''));

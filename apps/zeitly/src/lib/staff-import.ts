@@ -4,7 +4,7 @@ import { z } from 'zod';
 import type { DbClient } from '@/db/client';
 import { parseEuro } from '@/domain/costs';
 import { parseDays, parseHours } from '@/domain/hours';
-import { daysByNumber, parseDayLengths, parseDayTimes, parseWorkDays } from '@/domain/work-days';
+import { daysByNumber, parseDayLengths, parseDayTimes, parseWorkDays, weekInDays } from '@/domain/work-days';
 import { addDays, addYears, formatMinutes, toISODate } from '@/domain/time';
 import { fitsWeek, usualDayHours, type DayHours } from '@/domain/day-hours';
 import { readPhone } from '@/domain/phone';
@@ -200,7 +200,7 @@ export function handTyped(text: string): string {
 
 const TOTAL = /^((zwischen|gesamt|end)?summe|(ins)?gesamt|s u m m e)( \p{L}+)?:?$|^(total|gesamtstunden|(wochen)?stunden gesamt|durchschnitt|anzahl|ø|σ|∑):?$/iu;
 /** "Summe", "Gesamt 2 Mitarbeiter", "Total Stunden", but not somebody called "Peter Total". */
-export function isTotal(text: string): boolean {
+function isTotal(text: string): boolean {
   if (TOTAL.test(text)) return true;
   const m = /^((?:zwischen|gesamt|end)?summe|(?:ins)?gesamt|total)(?!\p{L})(.*)$/iu.exec(text);
   return !!m && (!/^total/i.test(m[1]) || /\d/.test(m[2]) || wordsOf(m[2]).some((w) => WORDS.test(w)));
@@ -299,9 +299,9 @@ const filled = (s: string | undefined) => (s && !/^[-–—\s]*$/.test(s) ? s.no
 export const short = (s: string) => (/^[+-]?\d+[.,]\d{3,}$/.test(s) ? String(Math.round(Number(s.replace(',', '.')) * 100) / 100) : s);
 
 /** How long the days are by the list: as it says, or from the times, with half an hour of break on days over six hours or without it. Between two parts of a day is the break. */
-const lengthsOf = (text: string, pause: number): DayHours | null => {
-  const times = parseDayTimes(text);
-  return times ? Object.fromEntries(Object.entries(times).map(([d, x]) => [d, x.reduce((n, w) => n + minutesOf(w.to) - minutesOf(w.from), 0) - (x.length === 1 && minutesOf(x[0].to) - minutesOf(x[0].from) > 360 ? pause : 0)])) : parseDayLengths(text);
+const lengthsOf = (text: string, pause: number, loose = false): DayHours | null => {
+  const times = parseDayTimes(text, loose);
+  return times ? Object.fromEntries(Object.entries(times).map(([d, x]) => [d, x.reduce((n, w) => n + minutesOf(w.to) - minutesOf(w.from), 0) - (x.length === 1 && minutesOf(x[0].to) - minutesOf(x[0].from) > 360 ? pause : 0)])) : parseDayLengths(text, loose);
 };
 const minutesOf = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3));
 
@@ -444,7 +444,10 @@ function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: strin
     const weeks = startDate && addYears(startDate, SERVICE_YEARS) <= today ? 6 : 5;
     const times = byRoster ? null : lengthsOf(cell('workDays'), 30);
     // without a number for the week the times say it
-    const timed = times && !hoursText ? Object.values(times).reduce((n: number, m) => n + (m ?? 0), 0) : 0;
+    const timed = hoursText || byRoster ? 0 : times ? Object.values(times).reduce((n: number, m) => n + (m ?? 0), 0) : (weekInDays(cell('workDays')) ?? 0);
+    // the days are certain, but not how long they are
+    const vague = byRoster || times ? null : lengthsOf(cell('workDays'), 30, true);
+    if (vague && !hoursText && !timed) wrong('workDays', `Wochenstunden fehlen: „${cell('workDays')}“ sagt nicht, ${parseDayTimes(cell('workDays'), true) ? 'wie lang die Tage sind' : 'ob ein Tag oder die Woche gemeint ist'}`);
     const row: StaffRow = {
       row: i + 1,
       state: 'new',
@@ -486,10 +489,13 @@ function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: strin
     if (born && born < today && isYouth({ birthDate: born }, today)) row.birthDate = born;
     if (born ? born >= today : bornText || r.some((c) => APPRENTICE.test(c))) row.ageUnknown = true;
     row.dayHours = usualDayHours(usual, { weeklyMinutes: row.weeklyMinutes, workDays, targetMode: byRoster ? 'plan' : undefined });
-    if (times) {
-      const hours = [0, 30].map((pause) => lengthsOf(cell('workDays'), pause)!).find((h) => fitsWeek(Object.keys(h).map(Number), row.weeklyMinutes, h));
+    if (times || vague) {
+      // "7.30 h" may be half past seven
+      const clock = cell('workDays').replace(/(\d)[.,]([0-5]\d)(?=\s*(?:h|std|stunden?)\b)/gi, '$1:$2');
+      const hours = [cell('workDays'), clock].flatMap((text) => [0, 30].map((pause) => lengthsOf(text, pause, true)!)).find((h) => fitsWeek(Object.keys(h).map(Number), row.weeklyMinutes, h));
       if (hours) row.dayHours = new Set(Object.values(hours)).size > 1 ? hours : undefined;
-      else (row.datesLeftOut ??= []).push(`Zeiten „${cell('workDays')}“ ergeben nicht ${formatMinutes(row.weeklyMinutes)} h pro Woche, ${row.dayHours ? 'es gelten die üblichen Tageslängen' : 'die Tage sind gleich lang verteilt'}`);
+      // the hours of the week may stand there once more
+      else if (!(vague && Object.values(vague).every((m) => m === row.weeklyMinutes)) && (times || hoursText)) (row.datesLeftOut ??= []).push(`Zeiten „${cell('workDays')}“ ergeben nicht ${formatMinutes(row.weeklyMinutes)} h pro Woche, ${row.dayHours ? 'es gelten die üblichen Tageslängen' : 'die Tage sind gleich lang verteilt'}`);
     }
     if (email) emails.add(email);
     if (email && known.some((u) => u.email?.toLowerCase() === email)) return { ...row, state: 'exists' };

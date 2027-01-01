@@ -40,6 +40,11 @@ describe('working days with their times', () => {
     expect(parseWorkDays('Mo, Mi, Fr 5 Std')).toEqual([1, 3, 5]);
   });
   it('the days alone come out of such a text as well', () => {
+    // which days is clear also where the length is not
+    for (const text of ['Di, Do 9 h', 'Di, Do 10 Std', 'Di, Do 20 Std', 'Di, Do 7.30 h', 'Di, Do 7-12/13-18', 'Di, Do 6-14 / 14-22', 'Di, Do 6-22']) expect(parseWorkDays(text), text).toEqual([2, 4]);
+    expect(parseWorkDays('Mo 38,5 h')).toBeNull();
+    expect(parseDayTimes('Di, Do 6-22')).toBeNull();
+    expect(parseDayTimes('Di, Do 6-19')).not.toBeNull();
     expect(parseWorkDays('Mo/Mi/Fr 7:30-13:00, Di+Do 12:00-18:30')).toEqual([1, 2, 3, 4, 5]);
     expect(parseWorkDays('Di, Do 8-13')).toEqual([2, 4]);
     expect(parseWorkDays('Mo 25-30')).toBeNull();

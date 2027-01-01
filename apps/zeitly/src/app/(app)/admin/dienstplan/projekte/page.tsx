@@ -15,7 +15,7 @@ export default async function ProjectWeekPage({ searchParams }: { searchParams: 
   const s = await requireSession('manager');
   const today = toISODate(new Date(), s.org.time_zone);
   const monday = weekStart(/^\d{4}-\d{2}-\d{2}$/.test(searchParams.w ?? '') ? searchParams.w! : today);
-  const { days, rows, gaps } = await projectWeek(await getDb(), s, monday);
+  const { days, rows, gaps, unfilled } = await projectWeek(await getDb(), s, monday);
   const empty = rows.filter((r) => r.empty).length;
   const week = (w: string) => `/admin/dienstplan/projekte?w=${w}`;
   const shift = (x: ProjectShift) => {
@@ -56,9 +56,9 @@ export default async function ProjectWeekPage({ searchParams }: { searchParams: 
           Nach Personen
         </Link>
         {rows.length > 0 && (
-          <p className={gaps ? 'font-medium text-red-700' : empty ? 'font-medium text-amber-800' : 'text-muted'} data-testid="project-gaps">
+          <p className={gaps ? 'font-medium text-red-700' : empty || unfilled ? 'font-medium text-amber-800' : 'text-muted'} data-testid="project-gaps">
             {[
-              gaps === 0 ? (rows.length > empty && 'Alle geplanten Schichten sind besetzt.') : gaps === 1 ? 'Zu einer Schicht kommt niemand.' : `Zu ${gaps} Schichten kommt niemand.`,
+              gaps === 0 ? (unfilled ? (unfilled === 1 ? 'Eine Schicht ist nicht besetzt.' : `${unfilled} Schichten sind nicht besetzt.`) : rows.length > empty && 'Alle geplanten Schichten sind besetzt.') : gaps === 1 ? 'Zu einer Schicht kommt niemand.' : `Zu ${gaps} Schichten kommt niemand.`,
               empty > 0 && `Auf ${empty === 1 ? 'einem Projekt' : `${empty} Projekten`} ist noch niemand eingeteilt.`,
             ]
               .filter(Boolean)
@@ -101,7 +101,7 @@ export default async function ProjectWeekPage({ searchParams }: { searchParams: 
           ))}
         </ul>
       )}
-      {!hasRole(s.user, 'admin') && rows.length > 0 && <p className="mt-3 text-xs text-muted">Hier stehen nur deine Leute. Auf einem Projekt können auch andere Teams eingeteilt sein.</p>}
+      {!hasRole(s.user, 'admin') && rows.length > 0 && <p className="mt-3 text-xs text-muted">Hier stehen deine Leute und wer aus anderen Teams zu dir kommt. Auf einem Projekt können noch weitere eingeteilt sein.</p>}
     </div>
   );
 }

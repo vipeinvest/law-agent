@@ -33,7 +33,12 @@ export const POST = handler(async (req) => {
   const db = await getDb();
   const code = b.code.trim().toUpperCase();
   const dup = await db.query(`select 1 from zt_projects where org_id = $1 and code = $2 and id is distinct from $3`, [s.org.id, code, b.id ?? null]);
-  if (dup.rows.length) throw new ApiError(409, 'Kürzel bereits vergeben.');
+  const taken = () => new ApiError(409, 'Kürzel bereits vergeben.');
+  if (dup.rows.length) throw taken();
+  // two at the same time
+  const unlessTaken = (e: { code?: string }) => {
+    throw e?.code === '23505' ? taken() : e;
+  };
   const oneOf = (monthly: unknown) => {
     if (b.rate !== null && monthly != null) throw new ApiError(400, 'Bitte entweder einen Stundensatz oder eine Pauschale pro Monat eintragen.');
   };
@@ -42,12 +47,12 @@ export const POST = handler(async (req) => {
     if (!before[0]) throw new ApiError(404, 'Projekt nicht gefunden.');
     const monthly = b.monthlyPrice === undefined ? before[0].monthly_price : b.monthlyPrice;
     oneOf(monthly);
-    const { rows } = await db.query<ProjectRow>(`update zt_projects set code = $3, name = $4, customer = $5, cost_center = $6, color = $7, billable = $8, active = $9, hourly_rate = $10, helper_rate = $11, travel_rate = $12, monthly_price = $13, planned_minutes = $14, updated_at = now() where org_id = $1 and id = $2 returning *`, [s.org.id, b.id, code, b.name.trim(), b.customer || null, b.costCenter || null, b.color || null, b.billable, b.active, b.rate, b.helperRate === undefined ? before[0].helper_rate : b.helperRate, b.travelRate === undefined ? before[0].travel_rate : b.travelRate, monthly, b.plannedMinutes === undefined ? before[0].planned_minutes : b.plannedMinutes]);
+    const { rows } = await db.query<ProjectRow>(`update zt_projects set code = $3, name = $4, customer = $5, cost_center = $6, color = $7, billable = $8, active = $9, hourly_rate = $10, helper_rate = $11, travel_rate = $12, monthly_price = $13, planned_minutes = $14, updated_at = now() where org_id = $1 and id = $2 returning *`, [s.org.id, b.id, code, b.name.trim(), b.customer || null, b.costCenter || null, b.color || null, b.billable, b.active, b.rate, b.helperRate === undefined ? before[0].helper_rate : b.helperRate, b.travelRate === undefined ? before[0].travel_rate : b.travelRate, monthly, b.plannedMinutes === undefined ? before[0].planned_minutes : b.plannedMinutes]).catch(unlessTaken);
     await audit(db, { id: s.user.id, email: s.user.email, ip: clientIp() }, s.org.id, 'project.update', 'project', b.id, before[0], rows[0]);
     return json({ project: rows[0] });
   }
   oneOf(b.monthlyPrice);
-  const { rows } = await db.query<ProjectRow>(`insert into zt_projects (org_id, code, name, customer, cost_center, color, billable, active, hourly_rate, helper_rate, travel_rate, monthly_price, planned_minutes) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) returning *`, [s.org.id, code, b.name.trim(), b.customer || null, b.costCenter || null, b.color || null, b.billable, b.active, b.rate, b.helperRate ?? null, b.travelRate ?? null, b.monthlyPrice ?? null, b.plannedMinutes ?? null]);
+  const { rows } = await db.query<ProjectRow>(`insert into zt_projects (org_id, code, name, customer, cost_center, color, billable, active, hourly_rate, helper_rate, travel_rate, monthly_price, planned_minutes) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) returning *`, [s.org.id, code, b.name.trim(), b.customer || null, b.costCenter || null, b.color || null, b.billable, b.active, b.rate, b.helperRate ?? null, b.travelRate ?? null, b.monthlyPrice ?? null, b.plannedMinutes ?? null]).catch(unlessTaken);
   await audit(db, { id: s.user.id, email: s.user.email, ip: clientIp() }, s.org.id, 'project.create', 'project', rows[0].id, null, rows[0]);
   return json({ project: rows[0] }, { status: 201 });
 });

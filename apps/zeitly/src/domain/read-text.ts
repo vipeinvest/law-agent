@@ -33,9 +33,8 @@ function isQuote(text: string, at: number, sep: string): boolean {
   return false;
 }
 
-/** CSV with ; , or tab between the fields; quoted fields may hold separators, line breaks and doubled quotes. */
-export function parseCsv(text: string): string[][] {
-  const sep = separator(text.replace(/"[^"]*"/g, ''));
+/** CSV with ; , or tab between the fields, or with the given one; quoted fields may hold separators, line breaks and doubled quotes. */
+export function parseCsv(text: string, sep = separator(text.replace(/"[^"]*"/g, ''))): string[][] {
   const rows: string[][] = [];
   let row: string[] = [];
   let cell = '';

@@ -16,6 +16,7 @@ function ProjectListOpen({ done }: { done: () => void }) {
   const [text, setText] = useState('');
   const [rows, setRows] = useState<ListedProject[] | null>(null);
   const [unused, setUnused] = useState<string[]>([]);
+  const [skipped, setSkipped] = useState<string[]>([]);
   const [made, setMade] = useState(0);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -32,6 +33,7 @@ function ProjectListOpen({ done }: { done: () => void }) {
     if (!res?.ok || !d) return setErr(d?.error || 'Keine Verbindung. Bitte nochmals versuchen.');
     const got: ListedProject[] = d.rows;
     setUnused(d.unused ?? []);
+    setSkipped(d.skipped ?? []);
     setMade(dryRun ? 0 : d.created);
     if (dryRun) return setRows(got);
     router.refresh();
@@ -68,6 +70,7 @@ function ProjectListOpen({ done }: { done: () => void }) {
             {[made > 0 ? `${count(made)} angelegt` : `${count(fresh)} neu`, there - made > 0 && `${there - made} schon da`, unclear > 0 && `${unclear} unklar, bitte oben in der Liste ausbessern`].filter(Boolean).join(', ')}
           </p>
           {unused.length > 0 && <p className="text-sm text-amber-800">Nicht übernommen: {unused.map((h) => `„${h}“`).join(', ')}. Gelesen werden Nummer, Name, Kunde, Kostenstelle, Stunden pro Monat, Pauschale pro Monat und Stundensatz, alles netto.</p>}
+          {skipped.length > 0 && <p className="text-sm text-muted">Als Summe ausgelassen: {skipped.map((h) => `„${h}“`).join(', ')}</p>}
           <ul className="divide-y divide-line text-sm border-y border-line max-h-96 overflow-y-auto">
             {rows.map((r) => (
               <li key={r.row} className="py-2 flex items-start justify-between gap-3">

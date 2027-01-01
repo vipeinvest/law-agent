@@ -5,6 +5,7 @@ import { hasRole, type Session } from './auth';
 import { listDepartments, worksFor } from './departments';
 import { listOrgAbsences, listUsers } from './repo';
 import { listPublishedShifts } from './repo-v2';
+import { isOver } from './replacement';
 import { plannedPeople } from './team';
 import { offOn } from './work-ahead';
 
@@ -49,10 +50,11 @@ export async function guestsOf(db: DbClient, s: Session, from: string, to: strin
     return (here && homes.get(x.user_id) !== here) || given.some((o) => o.shift_id === x.id) ? [{ ...x, department: here }] : [];
   });
   if (!shifts.length) return [];
-  const { rows } = await db.query<{ id: string; name: string }>(`select id, name from zt_users where org_id = $1 and id = any($2::uuid[]) and active and deleted_at is null`, [s.org.id, shifts.map((x) => x.user_id)]);
+  const { rows } = await db.query<{ id: string; name: string; active: boolean }>(`select id, name, active from zt_users where org_id = $1 and id = any($2::uuid[]) and deleted_at is null`, [s.org.id, shifts.map((x) => x.user_id)]);
   const absences = await listOrgAbsences(db, s.org.id, from, to, 'approved');
   return shifts.flatMap((x) => {
     const u = rows.find((r) => r.id === x.user_id);
-    return u ? [{ id: x.id, userId: u.id, name: u.name, date: x.date, start: x.start_time, end: x.end_time, breakMinutes: x.break_minutes, location: x.location, projectId: x.project_id, departmentId: x.department, away: !!offOn(absences, u.id, x.date) }] : [];
+    // who has left since was there
+    return u && (u.active || isOver(x, s.org)) ? [{ id: x.id, userId: u.id, name: u.name, date: x.date, start: x.start_time, end: x.end_time, breakMinutes: x.break_minutes, location: x.location, projectId: x.project_id, departmentId: x.department, away: !!offOn(absences, u.id, x.date) }] : [];
   });
 }
