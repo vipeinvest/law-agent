@@ -69,3 +69,23 @@ describe('overtime in a week with paid days off', () => {
     expect([off14.overtimeMinutes, off14.balanceEndMinutes]).toEqual([480, 480]);
   });
 });
+
+describe('a day of work that was moved within a part-time week', () => {
+  /** Tuesday to Friday, 5 h a day. */
+  const part = { weeklyMinutes: 1200, workDays: [2, 3, 4, 5] };
+  const r = (entries: TimeEntry[], absences: Absence[]) => {
+    const { mehrarbeitMinutes, balanceEndMinutes } = evaluatePeriod({ userId: 'u1', year: 2026, month: 12, rules: DEFAULT_RULES, employment: { ...DEFAULT_EMPLOYMENT, ...part, startDate: '2026-12-14', endDate: '2026-12-20' }, entries, absences, balanceStartMinutes: 0, now: '2027-01-02T06:00:00.000Z' });
+    return [mehrarbeitMinutes, balanceEndMinutes];
+  };
+  const days = (hours: string, ...of: number[]) => of.map((d) => work(d, hours));
+  it('gives no extra hours with time off in lieu on the free day', () => {
+    expect(r(days('8-13', 14, 15, 16, 17), [off(18, 'time_comp')])).toEqual([0, 0]);
+  });
+  it('only what goes beyond the free day is extra', () => {
+    expect(r([...days('8-13', 15, 16, 17), work(14, '8-15')], [off(18, 'time_comp')])).toEqual([120, 120]);
+    expect(r([...days('8-13', 14, 15, 16, 17), work(18, '8-10')], [off(18, 'time_comp', 0.5)])).toEqual([120, 120]);
+  });
+  it('vacation on the day still counts as worked', () => {
+    expect(r(days('8-13', 14, 15, 16, 17), [off(18, 'vacation')])).toEqual([300, 300]);
+  });
+});

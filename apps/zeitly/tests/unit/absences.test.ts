@@ -61,7 +61,9 @@ describe('extra hours of part-time staff', () => {
   const employment = { ...DEFAULT_EMPLOYMENT, weeklyMinutes: 1200 }; // 4 h a day
   const four = ['2026-11-03', '2026-11-04', '2026-11-05', '2026-11-06'].map((d) => work(d, 6));
   it('are the same with a day off as with a day worked, and match the account', () => {
-    for (const r of [month(11, [], [work('2026-11-02', 4), ...four], { employment }), month(11, [away('vacation', '2026-11-02')], four, { employment }), month(11, [away('sick', '2026-11-02')], four, { employment }), month(11, [away('time_comp', '2026-11-02')], four, { employment })]) expect(r.mehrarbeitMinutes).toBe(480);
+    for (const r of [month(11, [], [work('2026-11-02', 4), ...four], { employment }), month(11, [away('vacation', '2026-11-02')], four, { employment }), month(11, [away('sick', '2026-11-02')], four, { employment })]) expect(r.mehrarbeitMinutes).toBe(480);
+    // time off in lieu is time that was moved: four of the hours stand for the free day
+    expect(month(11, [away('time_comp', '2026-11-02')], four, { employment }).mehrarbeitMinutes).toBe(240);
   });
   it('count in a week with a holiday, in the month in which the week ends', () => {
     const r = month(11, [], ['2026-10-27', '2026-10-28', '2026-10-29', '2026-10-30'].map((d) => work(d, 7)), { employment });

@@ -87,6 +87,16 @@ describe('at the edges', () => {
     expect(await of(id)).toEqual([120, 120]);
   });
 
+  it('days nobody recorded before the time account starts make up for nothing', async () => {
+    const late = { weeklyMinutes: 1200, startDate: '2021-03-01', trackingStart: '2026-07-20' };
+    const id = await b.addUser('employee', 'Lena Spaet', late);
+    for (let d = new Date('2026-07-20T12:00:00Z'); d.toISOString().slice(0, 10) <= '2026-09-30'; d = new Date(d.getTime() + 86400000)) {
+      const date = d.toISOString().slice(0, 10);
+      if (![0, 6].includes(d.getUTCDay())) await b.entry(id, date, '08:00', date === '2026-08-11' ? '14:00' : '12:00');
+    }
+    expect(await of(id)).toEqual([120, 120]);
+  });
+
   it('only looks at the weeks of the part-time contract without flexitime', async () => {
     const terms = { weeklyMinutes: 1200, workDays: [1, 2, 3, 4, 5], gleitzeit: false, allIn: false, targetMode: 'contract' };
     const full = await person('Uwe Umstieg', { startDate: '2026-06-08', trackingStart: '2026-06-08', earlier: [{ until: '2026-08-02', ...terms }] }, { '2026-07-07': 6, '2026-08-11': 6 });

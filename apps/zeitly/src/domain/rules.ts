@@ -737,7 +737,9 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary & { extraWee
       rosterByWeek.set(w.isoWeek, { over, toDate, level, levelToDate: Math.min(level, soFar), held: over, short: whole ? Math.max(0, weeklyContract - due) : 0, left: whole ? Math.max(0, weeklyContract - Math.max(due, nonOT)) : 0 });
     }
     if ((inUse.length ? inUse : w.days).some((d) => contractOn(emp, d.date).weeklyMinutes < rules.fullTimeWeeklyMinutes)) {
-      const ma = Math.max(0, Math.min(nonOT, rules.fullTimeWeeklyMinutes) - weeklyContract);
+      // time off in lieu is time that was moved: hours of another day of the same week stand for it
+      const moved = w.days.some(byPlan) ? 0 : w.days.reduce((s, d) => s + contractByDay.get(d.date)!.timeOff, 0);
+      const ma = Math.max(0, Math.min(nonOT - moved, rules.fullTimeWeeklyMinutes) - weeklyContract);
       if (!flexible) mehrarbeitByWeek.set(w.isoWeek, ma);
       contractByWeek.set(w.isoWeek, weeklyContract);
       const difference = differenceIn(w);
@@ -749,6 +751,8 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary & { extraWee
           overtime: totalOT + difference,
           days: w.days.map((d) => {
             const c = contractByDay.get(d.date)!;
+            // before the time account starts, a day without a booking may just not have been recorded here
+            if (d.beforeAccount && !d.workedMinutes) return { date: d.date, balance: 0, timeOff: c.timeOff };
             return { date: d.date, balance: d.workedMinutes + c.off - c.timeOff - c.target - (d.holidayPaidMinutes ?? 0), timeOff: c.timeOff };
           }),
         });
