@@ -130,6 +130,9 @@ function StaffImportOpen({ building, weekly, usual, year, midMonth, rules }: { /
     if (!d) return;
     setSource({ above: d.above, sheets: d.sheets ?? [], sheet: d.sheet ?? 0 });
     setPapers({ found: [...d.jobs, ...d.qualifications], wanted: d.qualifications });
+    const term = d.columns.fixedTerm;
+    // nobody stays when the season is over
+    setLeaveAtTerm(term != null && /saison/i.test(d.table.headers[term]));
     const left = d.columns.vacationLeft;
     await check(d.table, d.columns, days, d.skip, left == null ? leftFromLastYear : leftOfLastYear(d.table.headers[left], toISODate(new Date(), 'Europe/Vienna')), d.qualifications, null);
   }
@@ -224,10 +227,10 @@ function StaffImportOpen({ building, weekly, usual, year, midMonth, rules }: { /
     if (source.sheets.length > 1) readFile((source.sheet + 1) % source.sheets.length);
   }
 
-  /** 40 hours are full time here, not what was chosen when the company was set up. The preview follows. */
-  async function fortyHours() {
+  /** So many hours are full time here, not what was chosen when the company was set up. The preview follows. */
+  async function fullTime(minutes: number) {
     setBusy(true);
-    const r = await fetch('/api/admin/org', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ rules: { normalWeeklyMinutes: 2400, fullTimeWeeklyMinutes: 2400, overtimeThresholdWeeklyMinutes: 2400, defaultDayHours: null } }) }).catch(() => null);
+    const r = await fetch('/api/admin/org', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ rules: { normalWeeklyMinutes: minutes, fullTimeWeeklyMinutes: minutes, overtimeThresholdWeeklyMinutes: minutes, defaultDayHours: null } }) }).catch(() => null);
     setBusy(false);
     if (!r?.ok) return setError((await r?.json().catch(() => null))?.error || 'Keine Verbindung. Bitte nochmals versuchen.');
     router.refresh();
@@ -246,6 +249,8 @@ function StaffImportOpen({ building, weekly, usual, year, midMonth, rules }: { /
   const done = result && !result.dryRun;
   // what 7/10 or 50 % come to depends on how long a full week is
   const ofFull = !done && rules.normalWeeklyMinutes !== 2400 && !!result?.rows.some((r) => r.state === 'new' && r.ofFull);
+  /** What may be full time here instead: a week of the list, and 40 hours where shares of it are meant. */
+  const fullWeeks = [...new Set([...longer.map((r) => r.weeklyMinutes), ...(ofFull ? [2400] : [])])].filter((m) => m <= 2400 && m > rules.normalWeeklyMinutes).sort((a, b) => a - b).slice(0, 3);
   // the ids come in the order of the new rows
   const away = (done && result.rows.filter((r) => r.state === 'new').flatMap((r, i) => (r.away ? [{ id: result.ids[i], name: r.name, away: r.away }] : []))) || [];
   const apprentices = result?.rows.filter((r) => r.state === 'new' && r.ageUnknown).map((r) => r.name) ?? [];
@@ -258,7 +263,7 @@ function StaffImportOpen({ building, weekly, usual, year, midMonth, rules }: { /
   const unused = table?.headers.filter((h, i) => !Object.values(columns).includes(i) && !offered.includes(i) && table.rows.some((r, k) => !skip.includes(k) && r[i]?.trim())) ?? [];
   const found = FIELDS.filter(([f]) => columns[f] != null);
   // all the fields only where something is left to decide
-  const unclear = unused.length > 0 || (columns.name == null && (columns.firstName == null || columns.lastName == null));
+  const unclear = !!table && (columns.name == null && (columns.firstName == null || columns.lastName == null));
   return (
     <div className="space-y-4">
       {!done && (
@@ -348,7 +353,7 @@ function StaffImportOpen({ building, weekly, usual, year, midMonth, rules }: { /
           )}
           {unused.length > 0 && (
             <p className="text-sm text-amber-800 mt-3 [overflow-wrap:anywhere]" data-testid="staff-unused">
-              Nicht übernommen: {unused.map((h) => `„${h}“`).join(', ')}. Passt etwas davon zu einem Feld oben, wähle es dort aus. Für den Rest gibt es hier kein Feld.
+              Nicht übernommen: {unused.map((h) => `„${h}“`).join(', ')}. Passt etwas davon zu einem Feld, {showColumns || unclear ? 'wähle es oben dort aus' : <button type="button" className="underline" onClick={() => setShowColumns(true)}>ordne es zu</button>}. Für den Rest gibt es hier kein Feld.
             </p>
           )}
           <fieldset className="mt-4 text-sm" disabled={busy}>
@@ -419,11 +424,15 @@ function StaffImportOpen({ building, weekly, usual, year, midMonth, rules }: { /
               {longer.length > 0 && <p>
                 {longer.length === 1 ? `${longer[0].name} hat` : `${longer.length} Personen haben`} mehr als {fmtH(rules.overtimeThresholdWeeklyMinutes)} pro Woche im Vertrag. So lange dauert bei euch die normale Woche, alles darüber zählt jede Woche als Überstunde.
               </p>}
-              {(ofFull || longer.some((r) => r.weeklyMinutes === 2400)) && (
+              {fullWeeks.length > 0 && (
                 <>
-                  <button className="btn-secondary btn-sm mt-2" onClick={fortyHours} disabled={busy}>
-                    {busy ? <Spinner /> : 'Bei uns sind 40 Stunden Vollzeit'}
-                  </button>
+                  <div className="flex flex-wrap gap-2 mt-2">
+                    {fullWeeks.map((m) => (
+                      <button key={m} className="btn-secondary btn-sm" onClick={() => fullTime(m)} disabled={busy}>
+                        {busy ? <Spinner /> : `Bei uns sind ${fmtNumber(m / 60)} Stunden Vollzeit`}
+                      </button>
+                    ))}
+                  </div>
                   <p className="text-xs mt-1">Gilt für den ganzen Betrieb und steht unter Einstellungen bei den Arbeitszeitregeln. Bleibt es bei {fmtH(rules.overtimeThresholdWeeklyMinutes)}, musst du nichts tun.{rules.defaultDayHours && ' Verschieden lange Tage, etwa einen kurzen Freitag, trägst du danach neu ein.'}</p>
                 </>
               )}

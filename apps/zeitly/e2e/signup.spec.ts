@@ -67,6 +67,17 @@ test('a company registers itself and sees its first steps', async ({ page }) => 
   // people with 40 hours in a company with 39: the list says what comes of it, and one tap puts it right
   await page.goto('/admin/mitarbeiter/import');
   await page.waitForLoadState('networkidle');
+  // the full week of the list is offered, and the season ends with the work
+  await page.getByLabel('Mitarbeiterliste').fill('Name\tWochenstunden\tSaison bis\tStundenlohn\nAnna Lang\t39,5\t30.11.2031\t17,20');
+  await page.getByRole('button', { name: 'Vorschau' }).click();
+  await expect(page.getByRole('button', { name: 'Bei uns sind 39,5 Stunden Vollzeit' })).toBeVisible();
+  await expect(page.getByTestId('staff-papers')).toHaveCount(0);
+  // a column more does not open the list of all fields, only a tap does
+  await expect(page.getByTestId('staff-unused')).toContainText('Nicht übernommen: „Stundenlohn“.');
+  await expect(page.getByLabel('Befristet bis')).toBeHidden();
+  await page.getByRole('button', { name: 'ordne es zu' }).click();
+  await expect(page.getByLabel('Befristet bis')).toBeVisible();
+  await expect(page.getByLabel(/Bei Befristeten gleich den Austritt eintragen/)).toBeChecked();
   await page.getByLabel('Mitarbeiterliste').fill('Name\tWochenstunden\tArbeitstage\tUrlaubsanspruch\nAnna Lang\t40\tMo-Fr\t25\nBert Kurz\t20\tMo-Mi\t25\nCora Zehn\t7/10 Dienst\tMo-Fr\t25');
   await page.getByRole('button', { name: 'Vorschau' }).click();
   await expect(page.getByTestId('staff-longer')).toContainText('Anna Lang hat mehr als 39:00 h pro Woche im Vertrag.');

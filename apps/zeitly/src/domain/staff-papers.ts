@@ -3,7 +3,7 @@
 const END = /[\s,:(-]*(?<!\p{L})(?:gültig(?:keit)?(?: bis)?|gilt bis|bis|ablauf(?:datum)?|läuft ab(?: am)?)\)?\s*$/iu;
 const PAPER = /schein$|ausweis|erste[ -]?hilfe|ersthelfer|zertifikat|befähigung|führerschein|^fs$|berechtigung|registrierung|brandschutz|^hacc?p/i;
 /** Papers about residence, health or the contract are no qualification, whatever their end is. */
-const OTHER = /aufenthalt|bewilligung|visum|personalausweis|reisepass|^pass|arbeitserlaubnis|impf|gesundheit|attest|krank|behindert|schwanger|vertrag|befrist|probe|urlaub|karenz|kündig|schutz ?frist|miete|lehrzeit|studien|steuer/i;
+const OTHER = /aufenthalt|bewilligung|visum|personalausweis|reisepass|^pass|arbeitserlaubnis|impf|gesundheit|attest|krank|behindert|schwanger|vertrag|befrist|saison|probe|urlaub|karenz|kündig|schutz ?frist|miete|lehrzeit|studien|steuer/i;
 const YES = /^(ja|j|x|✓|✔|vorhanden|unbefristet|unbegrenzt|ok)$/i;
 const NO = /^(nein|n|-|–|—|keine?[nr]?|fehlt|nicht vorhanden|0)$/i;
 

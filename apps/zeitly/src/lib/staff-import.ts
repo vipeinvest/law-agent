@@ -451,14 +451,14 @@ function hireDate(s: string): string | null {
 type DateField = 'probation' | 'fixedTerm';
 const DATE_COLUMNS: Array<[DateField, RegExp, RegExp]> = [
   ['probation', /probezeit|probemonat/, /^(in )?(der )?probezeit/i],
-  ['fixedTerm', /befrist|vertrags-?(ende|ablauf)|\bvertrag (bis|ende)\b|\bende (des )?(dienst|arbeits)?vertrag/, /^befrist/i],
+  ['fixedTerm', /befrist|saison-?ende|saison (bis|endet)|\bende (der )?saison|vertrags-?(ende|ablauf)|\bvertrag (bis|ende)\b|\bende (des )?(dienst|arbeits)?vertrag/, /^befrist/i],
 ];
 /** Columns in which one cell speaks of the end and the next of the salary. */
 const MIXED = /^spalte \d+$|vertrag|anmerk|bemerk|notiz|hinweis|entlohnung/;
 /** "All-in", "unbefristet, All-in-Vertrag", but not "kein All-in". */
 const ALL_IN = /(?:^|[,;/+]\s*)all[- ]?in(?:-?vertrag)?(?=$|\s*[,;/+(])/i;
 /** When it began, what somebody earns in it, or something else about it. */
-const OTHER_DATE = /beginn|start|seit|\b(von|ab|am)\b|grund|gehalt|lohn|gespräch|kündigung|beurteil|feedback|letzte|vorige|frühere/;
+const OTHER_DATE = /beginn|start|seit|\b(von|ab|(?<!endet )am)\b|grund|gehalt|lohn|gespräch|kündigung|beurteil|feedback|letzte|vorige|frühere/;
 /** Headings that nobody would write next to a person. "Befristet" and "Probezeit" alone are said about people as well. */
 const DATE_HEADING = /^(probezeit|befristet|befristung|vertrag) bis( zum)?$|^(ende (der |des )?|bis ende )(probezeit|befristung|(dienst|arbeits)?vertrag(e?s)?)$|^(probezeit|vertrags)-?ende$|^vertragsablauf$/i;
 const DAY = /\d{4}-\d{2}-\d{2}(?!\d)|(?<!\d)\d{1,2}([./])\d{1,2}\1(\d{4}|\d{2})(?!\d)/g;

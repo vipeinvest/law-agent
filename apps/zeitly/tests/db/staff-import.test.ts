@@ -984,3 +984,12 @@ it('the job of each person can become a qualification, so that the roster can as
   expect((await read('Name;Position\nAnna Berger;1\nBernd Cerny;2')).jobs).toEqual([]);
   expect((await read(`Name;Tätigkeit\n${Array.from({ length: 14 }, (_, i) => `Person ${'abcdefghijklmn'[i]}x;macht ${'abcdefghijklmn'[i]}`).join('\n')}`)).jobs).toEqual([]);
 });
+
+it('the end of a season is the end of the contract and no qualification', async () => {
+  for (const heading of ['Saison bis', 'Saisonende', 'Ende der Saison', 'Saison endet am']) {
+    const { table, columns, qualifications } = await read(`Name\t${heading}\nIvan Petrovic\t30.11.2031\nJosef Huber\t`);
+    expect([heading, columns.fixedTerm, qualifications]).toEqual([heading, 1, []]);
+    expect((await post({ table, columns })).rows.map((r: { fixedTerm: string | null }) => r.fixedTerm)).toEqual(['2031-11-30', null]);
+  }
+  expect((await read('Name\tSaison\tSaisonstart\nIvan Petrovic\tSommer\t01.03.2031')).columns.fixedTerm).toBeUndefined();
+});
