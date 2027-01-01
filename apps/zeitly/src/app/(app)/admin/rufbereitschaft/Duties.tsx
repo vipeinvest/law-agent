@@ -106,7 +106,7 @@ function PlanSheet({ people, from, hours, onClose, onSaved }: { people: Person[]
             <select id="d-turn" className="input" value={rhythm} onChange={(e) => setR({ ...r, every: e.target.value === 'week' ? undefined : e.target.value === 'day' ? 1 : everyDays(every) })}>
               <option value="week">jede Woche</option>
               <option value="day">jeden Tag</option>
-              <option value="some">Dienst nur alle paar Tage</option>
+              <option value="some">alle paar Tage</option>
             </select>
           </Field>
           {rhythm === 'some' && (
