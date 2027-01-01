@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { daysByNumber, parseWorkDays, weeksInTurn } from '@/domain/work-days';
+import { daysByNumber, parseDayTimes, parseWorkDays, saysNoDays, weeksInTurn } from '@/domain/work-days';
 
 it('reads work days the way people write them', () => {
   for (const [text, days] of [
@@ -18,6 +18,12 @@ it('reads work days the way people write them', () => {
     ['Mo-Fr vormittags', [1, 2, 3, 4, 5]],
     ['Mo, Mi (nachmittags)', [1, 3]],
     ['vormittags', null],
+    // drivers and bakers: only when the day begins
+    ['Mo-Fr ab 4:00', [1, 2, 3, 4, 5]],
+    ['Di-Sa ab ca. 5 Uhr', [2, 3, 4, 5, 6]],
+    ['Mo, Mi (Beginn 6.30)', [1, 3]],
+    ['Mo-Fr 22:00-03:00', [1, 2, 3, 4, 5]],
+    ['ab 4:00', null],
     ['wechselnd', 'plan'],
     ['wechselnd, je nach Dienstplan', 'plan'],
     ['macht den Dienstplan', null],
@@ -83,4 +89,15 @@ describe('duties that only a roster can hold', () => {
     expect(parseWorkDays(t)).not.toBe('plan');
   });
   it('days that are named win', () => expect(parseWorkDays('Mo-Fr Nachtdienst')).toEqual([1, 2, 3, 4, 5]));
+});
+
+it('knows when a text speaks of the time of day only', () => {
+  for (const text of ['vormittags', 'nur nachmittags', 'halbtags', 'ab 4:00', 'Abends', 'ab ca. 6 Uhr']) expect(saysNoDays(text), text).toBe(true);
+  for (const text of ['Mo-Fr vormittags', 'nach Bedarf', 'Nachtdienst', '4-Tage-Woche', '', 'vormittags und samstags']) expect(saysNoDays(text), text).toBe(false);
+});
+
+it('times of a night go on after midnight, but not for longer than somebody works', () => {
+  expect(parseDayTimes('Mo-Do 22:00-06:00, Fr 20-24')).toMatchObject({ 1: [{ from: '22:00', to: '06:00' }], 5: [{ from: '20:00', to: '24:00' }] });
+  expect(parseDayTimes('Mo-Fr 18:00-17:00')).toBeNull();
+  expect(parseDayTimes('Mo-Fr 9:00-8:00')).toBeNull();
 });

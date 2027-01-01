@@ -21,7 +21,11 @@ const TIMES = new RegExp(`([^\\d]*)${TIME}\\s*(?:uhr|h)?\\s*(?:[-–—]|bis)\\s
 /** Nobody works longer than that on a day: more is the time of two people who take turns, or the hours of a week. */
 const DAY = 12 * 60;
 const minuteOf = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3));
-const length = (x: { from: string; to: string }) => minuteOf(x.to) - minuteOf(x.from);
+/** A night ends on the next day. */
+export const spanLength = ({ from, to }: { from: string; to: string }): number => minuteOf(to) - minuteOf(from) + (from > to ? 1440 : 0);
+const overlap = (a: { from: string; to: string }, b: { from: string; to: string }) => minuteOf(a.from) < minuteOf(b.from) + spanLength(b) && minuteOf(b.from) < minuteOf(a.from) + spanLength(a);
+/** From the afternoon or evening until the morning, not two times in the wrong order. */
+const isNight = (from: string, to: string) => from >= '14:00' && to <= '12:00';
 
 export type DayTimes = Record<number, Array<{ from: string; to: string }>>;
 
@@ -37,12 +41,12 @@ export function parseDayTimes(text: string, loose = false): DayTimes | null {
     // another part of the days before
     if (!days || !(loose ? /^\s*(?:[,;+&/]|und|u\.?)\s*$/ : /^\s*(?:[,;+&]|und|u\.?)\s*$/).test(m[1])) days = daysIn(m[1].replace(/^[\s,;:]+|[\s,;:]+$/g, ''));
     const [from, to] = [[m[2], m[3]], [m[4], m[5]]].map(([h, min]) => `${h.padStart(2, '0')}:${min ?? '00'}`);
-    if (!days || from >= to || to > '24:00' || [from, to].some((x) => x.slice(3) > '59') || days.some((d) => out[d]?.some((x) => from < x.to && x.from < to))) return null;
+    if (!days || from === to || (from > to && !isNight(from, to)) || to > '24:00' || [from, to].some((x) => x.slice(3) > '59') || days.some((d) => out[d]?.some((x) => overlap(x, { from, to })))) return null;
     for (const d of days) out[d] = [...(out[d] ?? []), { from, to }].sort((x, y) => x.from.localeCompare(y.from));
   }
   const parts = Object.values(out);
   // an hour of break may be in a day that is not split
-  return parts.length && (loose || !parts.some((x) => x.reduce((n, w) => n + length(w), 0) > DAY + (x.length > 1 ? 0 : 60))) ? out : null;
+  return parts.length && (loose || !parts.some((x) => x.reduce((n, w) => n + spanLength(w), 0) > DAY + (x.length > 1 ? 0 : 60))) ? out : null;
 }
 
 const LENGTH = /([^\d]*?)(?:\bje\s*)?(\d{1,2}(?:[.,]\d{1,2}|:[0-5]\d)?)\s*(?:h|std|stunden?)(?![\p{L}])\.?(?:\s*(?:pro|je|\/|am)\s*tag(?!\p{L})|\s*täglich)?/uy;
@@ -93,6 +97,13 @@ export function weeksInTurn(text: string): boolean {
   return (!!a && a !== b) || EVERY_OTHER.test(t) || TO_FRIDAY.test(t);
 }
 
+const PART_OF_DAY = '(?:vormittags?|nachmittags?|ganztags|halbtags|abends?|nachts?|früh|(?:tag|nacht|früh|spät)(?:dienste?|schicht))';
+/** "ab 4:00", "Beginn 6 Uhr": with the end open it says nothing about hours. */
+const BEGINS = '(?:ab|beginn|start)[: ]\\s*(?:ca\\.?\\s*)?\\d{1,2}(?:[:.]\\d{2})?(?:\\s*(?:uhr|h))?';
+const ONLY_TIME = new RegExp(`(?<=\\p{L}[.,]?) \\(?(?:${PART_OF_DAY}|${BEGINS})\\)?$`, 'u');
+/** Only when on a day, not on which. */
+export const saysNoDays = (text: string): boolean => new RegExp(`^(?:nur |immer )?(?:vormittags?|nachmittags?|ganztags|halbtags|abends?|${BEGINS})[.,;]?$`).test(text.trim().toLowerCase());
+
 const SOME_DAYS = /(?<!\d)([1-6])[ -]?tage?(?:[ -]?woche|\s*(?:\/|pro|je|in der)\s*woche)(?!\p{L})/iu;
 /** ISO weekdays, 'plan' for changing days by the roster, or null when the text names no days. */
 export function parseWorkDays(text: string): number[] | 'plan' | null {
@@ -105,7 +116,7 @@ export function parseWorkDays(text: string): number[] | 'plan' | null {
     return !Array.isArray(days) || days.length === Number(some[1]) ? days : days.length > Number(some[1]) ? 'plan' : null;
   }
   // the part of the day says nothing about which days
-  const t = text.trim().toLowerCase().replace(/(?<=\p{L}[.,]?) \(?(?:vormittags?|nachmittags?|ganztags|halbtags|abends?|nachts?|früh|(?:tag|nacht|früh|spät)(?:dienste?|schicht))\)?$/u, '');
+  const t = text.trim().toLowerCase().replace(ONLY_TIME, '');
   // only these words: "macht den Dienstplan" says something else
   const words = t.split(/[^\p{L}]+/u).filter(Boolean);
   if (words.some((w) => CHANGING.test(w)) && words.every((w) => CHANGING.test(w) || /^(je|nach|laut|lt|gemäß|dem|tage)$/.test(w))) return 'plan';

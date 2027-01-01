@@ -6,7 +6,7 @@ import type { DbClient } from '@/db/client';
 import { parseEuro } from '@/domain/costs';
 import { parseDays, parseHours } from '@/domain/hours';
 import { CASUAL, isMarginal } from '@/domain/employment-kind';
-import { daysByNumber, onlyWhenCalled, parseDayLengths, parseDayTimes, parseWorkDays, twoLengths, weekInDays, weeksInTurn } from '@/domain/work-days';
+import { daysByNumber, onlyWhenCalled, parseDayLengths, parseDayTimes, parseWorkDays, saysNoDays, spanLength, twoLengths, weekInDays, weeksInTurn } from '@/domain/work-days';
 import { addDays, addYears, formatMinutes, toISODate } from '@/domain/time';
 import { isJob, jobColumns, paperColumns, paperIn, paperName } from '@/domain/staff-papers';
 import { READINESS_WEEK, describeDays } from '@/domain/contract';
@@ -394,7 +394,7 @@ export const short = (s: string) => (/^[+-]?\d+[.,]\d{3,}$/.test(s) ? String(Mat
 /** How long the days are by the list: as it says, or from the times, with half an hour of break on days over six hours or without it. Between two parts of a day is the break. */
 const lengthsOf = (text: string, pause: number, loose = false): DayHours | null => {
   const times = parseDayTimes(text, loose);
-  return times ? Object.fromEntries(Object.entries(times).map(([d, x]) => [d, x.reduce((n, w) => n + minutesOf(w.to) - minutesOf(w.from), 0) - (x.length === 1 && minutesOf(x[0].to) - minutesOf(x[0].from) > 360 ? pause : 0)])) : parseDayLengths(text, loose);
+  return times ? Object.fromEntries(Object.entries(times).map(([d, x]) => [d, x.reduce((n, w) => n + spanLength(w), 0) - (x.length === 1 && spanLength(x[0]) > 360 ? pause : 0)])) : parseDayLengths(text, loose);
 };
 /** "Huber Franz" above "Kovács Gábor": known first names behind, and nobody the other way round. "Otto Franz" alone says nothing. */
 function surnamesInFront(names: string[]): boolean {
@@ -424,7 +424,6 @@ function withBreak(text: string, weeklyMinutes: number): { hours: DayHours; paus
   long.forEach((d, i) => (hours[d]! -= Math.floor(pause) + (i >= long.length - (over % long.length) ? 1 : 0)));
   return { hours, pause: Math.round(pause) };
 }
-const minutesOf = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3));
 
 /** The part of a full week that a text speaks of: "50 %", "7/10 Dienst" in a pharmacy, "1/2 Stelle", "Vollzeit". Null where it is none, NaN where it makes no sense. */
 function shareOfFull(s: string): number | null {
@@ -583,7 +582,8 @@ function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: strin
     else if (emails.has(email)) wrong('email', 'E-Mail steht schon weiter oben in der Liste');
     const three = /(?:(?:lange?|kurze?) ?[/,-] ?){2,}(?:lange?|kurze?)\b/i.test(cell('workDays'));
     if (three) wrong('workDays', 'Drei Wochen im Wechsel gehen nur nach Dienstplan. Schreib „Dienstplan“ in die Spalte');
-    const days = read<number[] | 'plan' | null>('workDays', null, (t) => (three ? 'plan' : (parseWorkDays(t) ?? daysByNumber(t, defaults.targetMode === 'plan'))), 'Arbeitstage unklar, z. B. Mo–Fr oder Dienstplan');
+    const few = daysByNumber(cell('workDays'), true) ? 'Welche Tage? Schreib z. B. Mo–Do oder Dienstplan' : 'Arbeitstage unklar, z. B. Mo–Fr oder Dienstplan';
+    const days = read<number[] | 'plan' | null>('workDays', null, (t) => (three ? 'plan' : (parseWorkDays(t) ?? daysByNumber(t, defaults.targetMode === 'plan'))), few, saysNoDays(cell('workDays')) ? '' : cell('workDays'));
     const casual = r.some((c) => CASUAL.test(c.trim()));
     // without hours, whoever comes when needed has no week to fill
     const called = casual || onlyWhenCalled(cell('workDays'));

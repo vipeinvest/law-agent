@@ -1035,3 +1035,16 @@ describe('people hired by the day', () => {
     expect(rows[0].employment.casual).toBe(true);
   });
 });
+
+it('a haulier: when the tour begins, a night across midnight, and only part of the day', async () => {
+  const { table, columns } = await read('Name;Std;Dienstzeit\nCem Yilmaz;40;Mo-Fr ab 4:00\nPaul Steger;25;Mo-Fr 22:00-03:00\nOtto Bauer;20;vormittags\nDejan Maric;30;4-Tage-Woche\nIda Nacht;;Mo-Do 21:30-6:00');
+  const { rows } = await post({ table, columns });
+  expect(rows.map((r: Record<string, unknown>) => [r.name, r.weeklyMinutes, r.workDays, r.error])).toEqual([
+    ['Cem Yilmaz', 2400, [1, 2, 3, 4, 5], undefined],
+    ['Paul Steger', 1500, [1, 2, 3, 4, 5], undefined],
+    ['Otto Bauer', 1200, [1, 2, 3, 4, 5], undefined],
+    ['Dejan Maric', 1800, [1, 2, 3, 4, 5], 'Welche Tage? Schreib z. B. Mo–Do oder Dienstplan („4-Tage-Woche“)'],
+    ['Ida Nacht', 1920, [1, 2, 3, 4], undefined],
+  ]);
+  expect(rows[1].datesLeftOut).toBeUndefined();
+});
