@@ -8,6 +8,7 @@ import { DayHoursFields, dayHoursProblem } from '@/components/DayHoursFields';
 import { fmtAmount } from '@/domain/pay-items';
 import { leftOfLastYear } from '@/domain/read-text';
 import { toISODate } from '@/domain/time';
+import { paperName } from '@/domain/staff-papers';
 import { beyondWeek, READINESS_WEEK, describeDays, describeWeeks } from '@/domain/contract';
 import { DEFAULT_EMPLOYMENT, type OrgRules } from '@/domain/types';
 import { LANG_NAMES } from '@/i18n/core';
@@ -51,6 +52,8 @@ const people = (n: number) => `${n} ${n === 1 ? 'Person' : 'Personen'}`;
 interface Reading {
   table: Table;
   columns: StaffColumns;
+  /** Columns with papers such as "Ausweis gültig bis". */
+  qualifications: number[];
   /** Lines that are not wanted. */
   skip: number[];
   above: string[];
@@ -83,6 +86,8 @@ function StaffImportOpen({ building, weekly, usual, year, midMonth, rules }: { /
   const [longWeek, setLongWeek] = useState<boolean>();
   const [leftFromLastYear, setLeftFromLastYear] = useState(false);
   const [skip, setSkip] = useState<number[]>([]);
+  /** Columns with papers, and those of them that are wanted. */
+  const [papers, setPapers] = useState<{ found: number[]; wanted: number[] }>({ found: [], wanted: [] });
   const [source, setSource] = useState<{ above: string[]; sheets: string[]; sheet: number }>({ above: [], sheets: [], sheet: 0 });
   const [showColumns, setShowColumns] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -120,8 +125,9 @@ function StaffImportOpen({ building, weekly, usual, year, midMonth, rules }: { /
     const d = await send<Reading>(body);
     if (!d) return;
     setSource({ above: d.above, sheets: d.sheets ?? [], sheet: d.sheet ?? 0 });
+    setPapers({ found: d.qualifications, wanted: d.qualifications });
     const left = d.columns.vacationLeft;
-    await check(d.table, d.columns, days, d.skip, left == null ? leftFromLastYear : leftOfLastYear(d.table.headers[left], toISODate(new Date(), 'Europe/Vienna')));
+    await check(d.table, d.columns, days, d.skip, left == null ? leftFromLastYear : leftOfLastYear(d.table.headers[left], toISODate(new Date(), 'Europe/Vienna')), d.qualifications);
   }
   function readFile(sheet?: number) {
     if (!file.current) return;
@@ -130,12 +136,13 @@ function StaffImportOpen({ building, weekly, usual, year, midMonth, rules }: { /
     if (sheet !== undefined) fd.append('sheet', String(sheet));
     read(fd);
   }
-  async function check(t: Table, c: StaffColumns, d = days, s = skip, old = leftFromLastYear) {
+  async function check(t: Table, c: StaffColumns, d = days, s = skip, old = leftFromLastYear, wanted = papers.wanted) {
     setTable(t);
     setColumns(c);
     setDays(d);
     setSkip(s);
     setLeftFromLastYear(old);
+    setPapers((p) => ({ ...p, wanted }));
     const missing = !d.byRoster && !d.workDays.length ? 'Bitte mindestens einen Arbeitstag auswählen.' : c.name == null && c.lastName == null ? 'Bitte die Spalte für den Namen auswählen.' : null;
     // the preview stays in its place while a correction is checked
     if (missing || t.headers !== table?.headers) setResult(null);
@@ -145,7 +152,7 @@ function StaffImportOpen({ building, weekly, usual, year, midMonth, rules }: { /
       return setError(missing);
     }
     setStale(true);
-    const r = await send<StaffResult>({ table: t, columns: c, ...d, workDays: d.workDays.length ? d.workDays : undefined, skip: s, leftFromLastYear: old, dryRun: true });
+    const r = await send<StaffResult>({ table: t, columns: c, ...d, workDays: d.workDays.length ? d.workDays : undefined, skip: s, leftFromLastYear: old, qualifications: wanted, dryRun: true });
     if (!r) return;
     setResult(r);
     setStale(false);
@@ -180,7 +187,7 @@ function StaffImportOpen({ building, weekly, usual, year, midMonth, rules }: { /
       return setError('Bitte angeben, ob diese Woche die lange oder die kurze ist.');
     }
     setSaving(true);
-    const d = await send<StaffResult>({ table, columns, ...days, longWeek, workDays: days.workDays.length ? days.workDays : undefined, skip, fromMonthStart, leftFromLastYear, leaveAtTerm, readiness, dryRun: false, invite });
+    const d = await send<StaffResult>({ table, columns, ...days, longWeek, workDays: days.workDays.length ? days.workDays : undefined, skip, fromMonthStart, leftFromLastYear, leaveAtTerm, readiness, qualifications: papers.wanted, dryRun: false, invite });
     setSaving(false);
     if (!d) return;
     setResult(d);
@@ -229,7 +236,8 @@ function StaffImportOpen({ building, weekly, usual, year, midMonth, rules }: { /
   // the ids come in the order of the new rows
   const away = (done && result.rows.filter((r) => r.state === 'new').flatMap((r, i) => (r.away ? [{ id: result.ids[i], name: r.name, away: r.away }] : []))) || [];
   const apprentices = result?.rows.filter((r) => r.state === 'new' && r.ageUnknown).map((r) => r.name) ?? [];
-  const unused = table?.headers.filter((h, i) => !Object.values(columns).includes(i) && table.rows.some((r, k) => !skip.includes(k) && r[i]?.trim())) ?? [];
+  const offered = papers.found.filter((i) => !Object.values(columns).includes(i));
+  const unused = table?.headers.filter((h, i) => !Object.values(columns).includes(i) && !offered.includes(i) && table.rows.some((r, k) => !skip.includes(k) && r[i]?.trim())) ?? [];
   const found = FIELDS.filter(([f]) => columns[f] != null);
   // all the fields only where something is left to decide
   const unclear = unused.length > 0 || (columns.name == null && (columns.firstName == null || columns.lastName == null));
@@ -237,7 +245,7 @@ function StaffImportOpen({ building, weekly, usual, year, midMonth, rules }: { /
     <div className="space-y-4">
       {!done && (
         <Card title="1. Liste einfügen">
-          <p className="text-sm text-muted mb-3">In Excel die Zeilen samt Überschriften markieren, kopieren und hier einfügen, oder von Hand eine Person je Zeile schreiben: „Anna Huber, anna@mail.at, 20 Std“. Nötig ist nur der Name. Ohne E-Mail-Adresse schickst du nachher einen Link per WhatsApp, oder die Person stempelt am gemeinsamen Tablet. Personalnummer, Wochenstunden, Arbeitstage, Eintritt, Ende von Probezeit und Befristung, All-in, Urlaubstage, Startsaldo, Abteilung, Geburtsdatum, Kostensatz, Telefon und Sprache (z. B. Türkisch, für Einladung und App) werden erkannt, wenn es sie gibt.</p>
+          <p className="text-sm text-muted mb-3">In Excel die Zeilen samt Überschriften markieren, kopieren und hier einfügen, oder von Hand eine Person je Zeile schreiben: „Anna Huber, anna@mail.at, 20 Std“. Nötig ist nur der Name. Ohne E-Mail-Adresse schickst du nachher einen Link per WhatsApp, oder die Person stempelt am gemeinsamen Tablet. Personalnummer, Wochenstunden, Arbeitstage, Eintritt, Ende von Probezeit und Befristung, All-in, Urlaubstage, Startsaldo, Abteilung, Geburtsdatum, Kostensatz, Telefon, Sprache (z. B. Türkisch, für Einladung und App) und Ausweise oder Scheine mit Ablaufdatum werden erkannt, wenn es sie gibt.</p>
           <textarea className="input font-mono text-xs min-h-[7rem]" aria-label="Mitarbeiterliste" value={text} onChange={(e) => setText(e.target.value)} placeholder={'Name\tE-Mail\tWochenstunden\tEintritt\nAnna Huber\tanna@firma.at\t38,5\t01.09.2020'} />
           <div className="mt-3 flex flex-col sm:flex-row sm:items-center gap-3">
             <button className="btn-primary" onClick={() => read({ text })} disabled={busy || !text.trim()}>
@@ -309,6 +317,17 @@ function StaffImportOpen({ building, weekly, usual, year, midMonth, rules }: { /
               ))}
             </div>
           </details>
+          {offered.length > 0 && table && (
+            <fieldset className="mt-4 text-sm" disabled={busy} data-testid="staff-papers">
+              <legend className="label">Als Qualifikation übernehmen</legend>
+              {offered.map((i) => (
+                <label key={i} className="flex items-center gap-2 min-h-[2.75rem]">
+                  <input type="checkbox" checked={papers.wanted.includes(i)} onChange={(e) => check(table, columns, days, skip, leftFromLastYear, e.target.checked ? [...papers.wanted, i] : papers.wanted.filter((x) => x !== i))} /> {paperName(table.headers[i])}
+                </label>
+              ))}
+              <p className="text-xs text-muted">Der Dienstplan weiß dann, wer was darf. Vor dem Ablauf erinnert Fairhours rechtzeitig.</p>
+            </fieldset>
+          )}
           {unused.length > 0 && (
             <p className="text-sm text-amber-800 mt-3 [overflow-wrap:anywhere]" data-testid="staff-unused">
               Nicht übernommen: {unused.map((h) => `„${h}“`).join(', ')}. Passt etwas davon zu einem Feld oben, wähle es dort aus. Für den Rest gibt es hier kein Feld.
@@ -440,7 +459,7 @@ function StaffImportOpen({ building, weekly, usual, year, midMonth, rules }: { /
                       {r.state !== 'skipped' && <div className="text-xs text-muted">{r.email || (r.state === 'error' ? '–' : 'ohne E-Mail')}</div>}
                       {/* on a phone the other columns lie outside the picture */}
                       {r.state === 'new' && <div className="text-xs sm:hidden">{fmtH(r.weeklyMinutes)}, {daysOf(r)}, {fmtNumber(r.vacationDays)} Tage Urlaub{r.vacationLeft !== null && `, ${fmtNumber(r.vacationLeft)} offen`}</div>}
-                      {r.state === 'new' && (r.department || r.lead || r.leads || r.leadNote || r.birthDate || r.hourlyCost !== null || r.phone || r.phoneUnread || r.lang || r.langUnknown || r.probation || r.fixedTerm || r.allIn || r.pause || r.away || r.datesLeftOut) && <div className="text-xs text-muted">{[r.department, r.lead && `Vorgesetzte:r ${r.lead}`, r.leads && r.email && `wird Führungskraft für ${people(r.leads)}`, r.leadNote, r.probation && `Probezeit bis ${fmtDate(r.probation)}`, r.fixedTerm && `befristet bis ${fmtDate(r.fixedTerm)}`, r.allIn && 'All-in', r.pause && `mit rund ${r.pause} Min Pause an Tagen über 6 h`, r.away && `${describeAway(r.away)}${r.away.to ? ` bis ${fmtDate(r.away.to)}` : ''}${done ? '' : ' (nach dem Anlegen mit einem Klick einzutragen)'}`, ...(r.datesLeftOut ?? []), r.hourlyCost !== null && `${fmtAmount(r.hourlyCost, 'eur')} je Stunde`, r.phone, r.phoneUnread && `Telefon „${r.phoneUnread}“ nicht lesbar, wird nicht übernommen`, r.lang && LANG_NAMES[r.lang], r.langUnknown && `Sprache „${r.langUnknown}“ keine der App-Sprachen, die Person wählt selbst`, r.birthDate && `unter 18, geboren ${fmtDate(r.birthDate)}`].filter(Boolean).join(' · ')}</div>}
+                      {r.state === 'new' && (r.department || r.lead || r.leads || r.leadNote || r.birthDate || r.hourlyCost !== null || r.phone || r.phoneUnread || r.lang || r.langUnknown || r.probation || r.fixedTerm || r.allIn || r.pause || r.away || r.qualifications || r.datesLeftOut) && <div className="text-xs text-muted">{[r.department, r.lead && `Vorgesetzte:r ${r.lead}`, r.leads && r.email && `wird Führungskraft für ${people(r.leads)}`, r.leadNote, r.probation && `Probezeit bis ${fmtDate(r.probation)}`, r.fixedTerm && `befristet bis ${fmtDate(r.fixedTerm)}`, r.allIn && 'All-in', r.pause && `mit rund ${r.pause} Min Pause an Tagen über 6 h`, r.away && `${describeAway(r.away)}${r.away.to ? ` bis ${fmtDate(r.away.to)}` : ''}${done ? '' : ' (nach dem Anlegen mit einem Klick einzutragen)'}`, ...(r.qualifications ?? []).map((q) => (q.until ? `${q.name} bis ${fmtDate(q.until)}` : q.name)), ...(r.datesLeftOut ?? []), r.hourlyCost !== null && `${fmtAmount(r.hourlyCost, 'eur')} je Stunde`, r.phone, r.phoneUnread && `Telefon „${r.phoneUnread}“ nicht lesbar, wird nicht übernommen`, r.lang && LANG_NAMES[r.lang], r.langUnknown && `Sprache „${r.langUnknown}“ keine der App-Sprachen, die Person wählt selbst`, r.birthDate && `unter 18, geboren ${fmtDate(r.birthDate)}`].filter(Boolean).join(' · ')}</div>}
                       {r.error && (
                         <div className="text-xs text-red-700" id={`fault-${r.row}`}>
                           Zeile {r.row}: {r.error}

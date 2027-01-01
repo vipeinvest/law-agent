@@ -7,6 +7,7 @@ import { parseEuro } from '@/domain/costs';
 import { parseDays, parseHours } from '@/domain/hours';
 import { daysByNumber, onlyWhenCalled, parseDayLengths, parseDayTimes, parseWorkDays, twoLengths, weekInDays, weeksInTurn } from '@/domain/work-days';
 import { addDays, addYears, formatMinutes, toISODate } from '@/domain/time';
+import { paperColumns, paperIn, paperName } from '@/domain/staff-papers';
 import { READINESS_WEEK, describeDays } from '@/domain/contract';
 import { fitsWeek, usualDayHours, type DayHours } from '@/domain/day-hours';
 import { readPhone } from '@/domain/phone';
@@ -26,6 +27,7 @@ import { inviteUntold } from './invite';
 import { inTx } from './locks';
 import { orgRules, type UserRow } from './org';
 import { forLog } from './own-details';
+import { listQualifications } from './qualifications';
 import { assertRoom } from './trial';
 import { SERVICE_YEARS } from './upcoming';
 import { insertVacationBooking } from './vacation';
@@ -56,6 +58,8 @@ export const staffSchema = z.object({
   readiness: z.boolean().default(false),
   /** With a short and a long week in turn: whether this week is a long one. */
   longWeek: z.boolean().optional(),
+  /** Columns with papers that become qualifications. */
+  qualifications: z.array(z.number().int().min(0)).max(20).default([]),
   /** Indexes of lines that are not wanted. */
   skip: z.array(z.number().int().min(0)).max(MAX_STAFF * 2).default([]),
   dryRun: z.boolean().default(true),
@@ -91,6 +95,8 @@ export interface StaffRow {
   pause?: number;
   /** Days off that the list speaks of, to be entered once the person is there; without an end that has to be asked. */
   away?: { type: 'training' | 'unpaid'; from: string; to: string | null; weekdays?: number[] };
+  /** Papers with the last day they are good for; null: without end. */
+  qualifications?: Array<{ name: string; until: string | null }>;
   /** What stands there about them and is not taken over. */
   datesLeftOut?: string[];
   vacationDays: number;
@@ -308,6 +314,18 @@ export function staffTable(lines: string[][]): StaffTable {
 /** The sheet with the people: the one with the most headings, otherwise the first. Numbers do not count: a list of contacts has several. */
 export const staffSheet = (sheets: string[][][]): number => ((n) => n.indexOf(Math.max(...n)))(sheets.map((raw) => Math.max(0, ...raw.slice(0, 10).map((r) => headingsIn(r) && headingsIn(r.filter((h) => !isPhone(h.trim().toLowerCase())))))));
 
+/** "März 2028" on a paper means all of that month. */
+const paperEnd = (s: string): string | null => {
+  const day = readDate(s, 2000);
+  if (day) return day;
+  const first = hireDate(s);
+  if (!first) return null;
+  const [y, m] = first.split('-').map(Number);
+  return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
+};
+export const papersIn = (t: { headers: string[]; rows: string[][] }, columns: StaffColumns, skip: number[] = []): number[] =>
+  paperColumns(t.headers, t.rows.filter((_, i) => !skip.includes(i)), new Set(Object.values(columns).filter((i): i is number => i != null)), paperEnd);
+
 export function guessColumns(t: { headers: string[]; rows: string[][]; skip?: number[] }): StaffColumns {
   const out: StaffColumns = {};
   const taken = new Set<number>();
@@ -491,6 +509,7 @@ const APPRENTICE = /\blehrling(?!s\p{L})|\blehrjahr|\bauszubildende|\bazubi/iu;
 function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: string, defaults: Employment, usual: { defaultDayHours?: DayHours | null }): StaffRow[] {
   const { columns, table } = req;
   const skip = new Set(req.skip);
+  const papers = [...new Set(req.qualifications)].filter((i) => !Object.values(columns).includes(i) && paperName(table.headers[i] ?? ''));
   const heading = (f: StaffField) => (columns[f] == null ? '' : (table.headers[columns[f]!] ?? '').toLowerCase());
   // 100 and 50 below "Beschäftigungsausmaß" are percentages, also the 50
   const most = columns.weeklyHours == null ? 0 : Math.max(...table.rows.map((r, i) => (skip.has(i) ? 0 : Number((r[columns.weeklyHours!] ?? '').replace(',', '.')) || 0)));
@@ -624,6 +643,12 @@ function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: strin
     const born = birthDate(bornText);
     if (born && born < today && isYouth({ birthDate: born }, today)) row.birthDate = born;
     if (born ? born >= today : bornText || r.some((c) => APPRENTICE.test(c))) row.ageUnknown = true;
+    for (const col of papers) {
+      const until = paperIn(r[col] ?? '', paperEnd);
+      const name = paperName(table.headers[col]);
+      if (until === undefined) (row.datesLeftOut ??= []).push(`${name} „${r[col].trim()}“ ist kein Datum, wird nicht übernommen`);
+      else if (until !== false && !row.qualifications?.some((q) => q.name.toLowerCase() === name.toLowerCase())) (row.qualifications ??= []).push({ name, until });
+    }
     row.dayHours = usualDayHours(usual, { weeklyMinutes: row.weeklyMinutes, workDays, targetMode: byRoster ? 'plan' : undefined });
     const turn = inTurn && readTurn(startWith(beginTurn(workDays, row.weeklyMinutes, today), today, req.longWeek ?? true));
     if (turn && turn.weeks) Object.assign(row, { weeks: turn.weeks, dayHours: undefined });
@@ -758,6 +783,13 @@ export async function importStaff(db: DbClient, s: Session, actor: AuditActor, r
       await audit(c, actor, s.org.id, 'department.create', 'department', d[0].id, null, { ...d[0], source: 'list' });
       departments.set(name.toLowerCase(), d[0].id);
     }
+    const qualifications = new Map((await listQualifications(c, s.org.id)).map((q) => [q.name.toLowerCase(), q]));
+    for (const name of new Set(list.filter((x) => x.state === 'new').flatMap((x) => x.qualifications?.map((q) => q.name) ?? []))) {
+      if (qualifications.has(name.toLowerCase())) continue;
+      const { rows: q } = await c.query<{ id: string; name: string }>(`insert into zt_qualifications (org_id, name) values ($1,$2) on conflict (org_id, lower(name)) do update set name = zt_qualifications.name returning id, name`, [s.org.id, name]);
+      await audit(c, actor, s.org.id, 'qualification.create', 'qualification', q[0].id, null, { ...q[0], source: 'list' });
+      qualifications.set(name.toLowerCase(), q[0]);
+    }
     for (const r of list.filter((x) => x.state === 'new')) {
       // the hire date may lie years back, and without one it stays open instead of looking like a new hire; the account starts now with the balance of the list
       const employment: Employment = { ...defaults, weeklyMinutes: r.weeklyMinutes, workDays: r.workDays, dailyPattern: r.dayHours, weeks: r.weeks, targetMode: r.byRoster ? 'plan' : undefined, ...(req.readiness && r.weeklyMinutes > 2400 && { readinessWeekMinutes: Math.max(READINESS_WEEK, r.weeklyMinutes) }), allIn: r.allIn || defaults.allIn, vacationDaysPerYear: r.vacationDays, openingBalanceMinutes: r.openingBalanceMinutes, startDate: r.startDate ?? undefined, ...(req.leaveAtTerm && r.fixedTerm && { endDate: r.fixedTerm }), trackingStart: req.fromMonthStart ? `${today.slice(0, 7)}-01` : today, ...(r.birthDate && { birthDate: r.birthDate }), ...(r.hourlyCost !== null && { hourlyCost: r.hourlyCost }) };
@@ -768,6 +800,11 @@ export async function importStaff(db: DbClient, s: Session, actor: AuditActor, r
       if (r.vacationLeft !== null) await insertVacationBooking(c, actor, s.org.id, { userId: user[0].id, kind: 'start', date: `${(r.startDate && r.startDate > today ? r.startDate : today).slice(0, 7)}-01`, days: r.vacationLeft, note: 'aus der Mitarbeiterliste' });
       const dates = [r.probation && { kind: 'probation' as const, due: r.probation }, r.fixedTerm && { kind: 'fixed_term' as const, due: r.fixedTerm }].filter((d) => !!d);
       await addDates(c, s.org, actor, user[0], dates);
+      for (const q of r.qualifications ?? []) {
+        const known = qualifications.get(q.name.toLowerCase())!;
+        await c.query(`insert into zt_user_qualifications (org_id, user_id, qualification_id, valid_until) values ($1,$2,$3,$4)`, [s.org.id, user[0].id, known.id, q.until]);
+        await audit(c, actor, s.org.id, 'qualification.set', 'qualification', known.id, null, { user_id: user[0].id, qualification: known.name, valid_until: q.until });
+      }
       made.push(user[0].id);
     }
     // now that everybody is there, also those further down

@@ -895,3 +895,32 @@ test('a building company: a shower for the whole crew, paid on its own and liste
   await shot('wetter-handy');
   await office.close();
 });
+
+test('a security company: the list brings duties, readiness and the papers of the guards', async ({ browser, baseURL }) => {
+  const tag = Array.from({ length: 6 }, () => String.fromCharCode(97 + Math.floor(Math.random() * 26))).join('');
+  const office = await browser.newContext({ baseURL, extraHTTPHeaders: { 'x-forwarded-for': `10.94.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}` }, viewport: { width: 1280, height: 900 } });
+  const page = await office.newPage();
+  await registerCompany(page, `Wache ${tag} GmbH`, 'Robert Adler', `robert@${tag}.at`);
+  await page.goto('/admin/mitarbeiter/import');
+  await page.waitForLoadState('networkidle');
+  await page.getByLabel('Mitarbeiterliste').fill('Name\tWochenstunden\tDienste\tAusweis gültig bis\tHundeführerschein\nDragan Kovac\t48\t12-Std-Dienste\t31.12.2031\tja\nEva Ordner\tfallweise\tnach Bedarf\t30.06.2031\tnein');
+  await page.getByRole('button', { name: 'Vorschau' }).click();
+  await expect(page.getByTestId('staff-papers')).toContainText('Ausweis');
+  await expect(page.getByTestId('staff-unused')).toHaveCount(0);
+  await expect(page.getByRole('cell', { name: 'Ausweis bis 31.12.2031 · Hundeführerschein' })).toBeVisible();
+  // one of them is not wanted
+  await page.getByTestId('staff-papers').getByLabel('Hundeführerschein').uncheck();
+  await expect(page.getByRole('cell', { name: 'Ausweis bis 31.12.2031 · Hundeführerschein' })).toHaveCount(0);
+  await expect(page.getByTestId('staff-longer')).toContainText('Dragan Kovac hat mehr als');
+  await page.getByTestId('staff-readiness').getByRole('checkbox').check();
+  await expect(page.getByTestId('staff-longer')).toHaveCount(0);
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/wache-liste.png`, fullPage: true });
+  await page.getByRole('button', { name: /anlegen$/ }).click();
+  await expect(page.getByTestId('staff-summary')).toContainText('2 Personen angelegt');
+  await page.goto('/admin/qualifikationen');
+  const list = page.getByTestId('qualifications');
+  await expect(list).toContainText('Ausweis');
+  await expect(list).toContainText('Dragan Kovac');
+  await expect(list).not.toContainText('Hundeführerschein');
+  await office.close();
+});

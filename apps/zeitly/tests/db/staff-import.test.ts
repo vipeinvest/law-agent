@@ -911,3 +911,31 @@ it('a security company: duties without days, and people who only come when they 
   await post({ table, columns, readiness: true, dryRun: false });
   expect([await stored('Dragan Kovac'), await stored('Franz Huber')]).toEqual([2880, undefined]);
 });
+
+it('papers with an end become qualifications, so that somebody is reminded before they run out', async () => {
+  const LIST = ['Name;Wochenstunden;Ausweis gültig bis;Staplerschein;Erste Hilfe bis;Visum bis;Befristet bis;Spind', 'Anna Ast;40;31.12.2027;ja;;31.1.2028;;4', 'Bert Baum;40;30.6.2027;nein;März 2028;;;7', 'Cora Cut;40;;x;abgelaufen;;31.12.2027;9'].join('\n');
+  const { table, columns, qualifications } = await read(LIST);
+  // nothing is made of a residence permit, and a fixed term has its own field
+  expect(qualifications.map((i: number) => table.headers[i])).toEqual(['Ausweis gültig bis', 'Staplerschein', 'Erste Hilfe bis']);
+  const r = await post({ table, columns, qualifications });
+  expect(r.rows.map((x: { qualifications?: unknown }) => x.qualifications)).toEqual([
+    [{ name: 'Ausweis', until: '2027-12-31' }, { name: 'Staplerschein', until: null }],
+    [{ name: 'Ausweis', until: '2027-06-30' }, { name: 'Erste Hilfe', until: '2028-03-31' }],
+    [{ name: 'Staplerschein', until: null }],
+  ]);
+  expect(r.rows[2].datesLeftOut).toContain('Erste Hilfe „abgelaufen“ ist kein Datum, wird nicht übernommen');
+  await b.db.query(`insert into zt_qualifications (org_id, name) values ($1, 'staplerschein')`, [b.orgId]);
+  await post({ table, columns, qualifications, dryRun: false });
+  const held = await b.db.query(`select u.name, q.name as what, h.valid_until as until from zt_user_qualifications h join zt_users u on u.id = h.user_id join zt_qualifications q on q.id = h.qualification_id where h.org_id = $1 order by 1, lower(q.name)`, [b.orgId]);
+  expect(held.rows).toEqual([
+    { name: 'Anna Ast', what: 'Ausweis', until: '2027-12-31' },
+    { name: 'Anna Ast', what: 'staplerschein', until: null },
+    { name: 'Bert Baum', what: 'Ausweis', until: '2027-06-30' },
+    { name: 'Bert Baum', what: 'Erste Hilfe', until: '2028-03-31' },
+    { name: 'Cora Cut', what: 'staplerschein', until: null },
+  ]);
+  expect((await b.db.query(`select 1 from zt_audit_log where org_id = $1 and action = 'qualification.set'`, [b.orgId])).rows.length).toBe(5);
+  // left out when nobody wants them
+  const other = await read(LIST.replaceAll(/Anna Ast|Bert Baum|Cora Cut/g, (n) => `${n} Zwei`));
+  expect((await post({ table: other.table, columns: other.columns })).rows.every((x: { qualifications?: unknown }) => x.qualifications === undefined)).toBe(true);
+});
