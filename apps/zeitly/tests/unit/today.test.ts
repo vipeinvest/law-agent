@@ -1,5 +1,5 @@
-import { expect, it } from 'vitest';
-import { todayState, type TodayInput } from '@/domain/today';
+import { describe, expect, it } from 'vitest';
+import { todayState, type TodayInput, shiftAtHand } from '@/domain/today';
 
 const workday = { targetMinutes: 480, creditMinutes: 0, timeCompMinutes: 0 };
 const free = { targetMinutes: 0, creditMinutes: 0, timeCompMinutes: 0 };
@@ -49,4 +49,20 @@ it('without a plan a work day is open and a day off is off', () => {
   expect(state({ day: free }).state).toBe('off');
   expect(state({ day: { ...workday, creditMinutes: 480 } }).state).toBe('off'); // public holiday
   expect(state({ day: undefined }).state).toBe('off');
+});
+
+describe('the shift that a clock started now is for', () => {
+  const shift = (name: string, endAt: string, absent = false) => ({ name, endAt: `2026-11-${endAt}:00.000Z`, absent });
+  const night = shift('night', '10T05:00');
+  const [morning, evening] = [shift('morning', '10T11:00'), shift('evening', '10T20:00')];
+  const at = (time: string, before = [night], today = [morning, evening]) => shiftAtHand(before, today, `2026-11-10T${time}:00.000Z`)?.name;
+  it('is the running one or the next, with two a day the second once the first is over', () => {
+    expect([at('04:00'), at('05:00'), at('10:59'), at('11:00'), at('19:00')]).toEqual(['night', 'morning', 'morning', 'evening', 'evening']);
+  });
+  it('is the last one of the day when all are over, and none without a plan for today', () => {
+    expect([at('21:00'), at('21:00', [night], []), at('04:00', [], [])]).toEqual(['evening', undefined, undefined]);
+  });
+  it('is never one that does not take place', () => {
+    expect([at('08:00', [], [shift('away', '10T11:00', true), evening]), at('08:00', [], [shift('away', '10T11:00', true)])]).toEqual(['evening', undefined]);
+  });
 });

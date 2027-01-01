@@ -43,3 +43,12 @@ export function todayState({ now, day, usesClock, shifts, clock, entries, reques
   if (entries.length) return { state: 'done' };
   return { state: day && needsTime(day) ? 'open' : 'off' };
 }
+
+/**
+ * The shift that a clock started now is most likely for: the one going on, also a night shift of the day before, or the
+ * next one of today; when all are over, the last of them. Both lists are in the order of the day.
+ */
+export function shiftAtHand<T extends { endAt: ISOInstant; absent: boolean }>(yesterday: T[], today: T[], now: ISOInstant): T | undefined {
+  const ofToday = today.filter((s) => !s.absent);
+  return [...yesterday.filter((s) => !s.absent), ...ofToday].find((s) => s.endAt > now) ?? ofToday.at(-1);
+}

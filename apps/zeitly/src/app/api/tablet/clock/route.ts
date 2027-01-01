@@ -5,6 +5,7 @@ import { clientIp } from '@/lib/auth';
 import { currentTablet, personByPin, tabletView } from '@/lib/tablet';
 import { markRead } from '@/lib/notices';
 import { startPlace } from '@/lib/places';
+import { shiftNow } from '@/lib/roster';
 import { notConnected } from '@/lib/tablet-errors';
 import { assertStartAllowed, runTimerAction, timerActionSchema } from '@/lib/timer-actions';
 
@@ -29,7 +30,7 @@ export const POST = handler(async (req) => {
   if (b.act) {
     const { user } = person;
     assertStartAllowed(t.org, b.act);
-    await runTimerAction(db, { user, org: t.org, sessionId: `tablet:${t.id}` }, { id: user.id, email: user.email, ip: clientIp(), via: t.name }, b.act.action === 'start' ? { ...b.act, location: startPlace(t.org, t.location) } : b.act);
+    await runTimerAction(db, { user, org: t.org, sessionId: `tablet:${t.id}` }, { id: user.id, email: user.email, ip: clientIp(), via: t.name }, b.act.action === 'start' ? { ...b.act, location: startPlace(t.org, t.location ?? (await shiftNow(db, t.org, user.id))?.location) } : b.act);
   }
   if (b.read) await markRead(db, t.org, person.user.id, b.read);
   return json(await tabletView(db, t.org, person));

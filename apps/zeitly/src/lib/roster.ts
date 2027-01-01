@@ -15,6 +15,7 @@ import { isYouth } from '@/domain/youth';
 import type { EntryLocation, OrgRules, TimeEntry, Violation } from '@/domain/types';
 import { holidayMap, yearsInRange } from '@/domain/holidays';
 import { addDays, isoWeekday, isoWeekKey, localDateTimeToInstant, minutesBetween, toISODate, weekStart } from '@/domain/time';
+import { shiftAtHand } from '@/domain/today';
 import { hello, mailPerson } from './mail-person';
 import { trialOf } from './trial';
 import { listAvailability } from './availability';
@@ -471,8 +472,10 @@ export interface PlanDay {
   shiftId: string;
   start: string;
   end: string;
+  endAt: string;
   breakMinutes: number;
   location: EntryLocation;
+  projectId: string | null;
   note: string | null;
   adopted: boolean;
   /** shift is published, over, not yet adopted – the user may take it over with one tap */
@@ -491,9 +494,17 @@ export async function planForDays(db: DbClient, org: OrgRow, userId: string, fro
   for (const sh of shifts) {
     const { endAt } = shiftTimes(sh, org.time_zone);
     const adopted = !!sh.adopted_entry_id || isBooked(sh, shifts, entries, org.time_zone);
-    (out[sh.date] ??= []).push({ shiftId: sh.id, start: sh.start_time, end: sh.end_time, breakMinutes: sh.break_minutes, location: sh.location, note: sh.note, adopted, adoptable: !adopted && !without.off(sh.date) && !without.clock(sh.date) && sh.date <= today && new Date(endAt).getTime() <= now, absent: !adopted && without.off(sh.date) });
+    (out[sh.date] ??= []).push({ shiftId: sh.id, start: sh.start_time, end: sh.end_time, endAt, breakMinutes: sh.break_minutes, location: sh.location, projectId: sh.project_id, note: sh.note, adopted, adoptable: !adopted && !without.off(sh.date) && !without.clock(sh.date) && sh.date <= today && new Date(endAt).getTime() <= now, absent: !adopted && without.off(sh.date) });
   }
   return out;
+}
+
+/** The shift that a clock started now would be for, without the days around it. */
+export async function shiftNow(db: DbClient, org: OrgRow, userId: string): Promise<PlanDay | undefined> {
+  const now = new Date();
+  const today = toISODate(now, org.time_zone);
+  const plan = await planForDays(db, org, userId, addDays(today, -1), today, []);
+  return shiftAtHand(plan[addDays(today, -1)] ?? [], plan[today] ?? [], now.toISOString());
 }
 
 /**

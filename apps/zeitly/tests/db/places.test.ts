@@ -196,6 +196,23 @@ describe('the clock', () => {
 
 describe('the shared tablet', () => {
   const clock = (pin: string, action: string) => b.call(clockRoute.POST, { body: { userId: u, pin, act: { action } } });
+  it('offers the project of the shift, and without a place of its own books that of the shift', async () => {
+    await set([W, HALLE, 'office'], 'office');
+    const made = await b.call(tabletsRoute.POST, { body: { name: 'Ohne Ort' } });
+    const { pins } = (await b.call(pinsRoute.POST, { body: { userIds: [u] } })).body;
+    expect((await b.call(pairRoute.POST, { body: { code: made.body.code } })).status).toBe(200);
+    const project = async (code: string, active: boolean) => (await b.db.query<{ id: string }>(`insert into zt_projects (org_id, code, name, active) values ($1,$2,$2,$3) returning id`, [b.orgId, code, active])).rows[0].id;
+    const [known, closed] = [await project('OBJ-1', true), await project('OBJ-2', false)];
+    const open = async () => (await b.call(clockRoute.POST, { body: { userId: u, pin: pins[0].pin } })).body.project;
+    expect(await open()).toBeNull();
+    // the whole day, so that the time of the test does not matter
+    await b.db.query(`insert into zt_shifts (org_id, user_id, date, start_time, end_time, status, location, project_id) values ($1,$2,$3,'00:00','23:59','published',$4,$5)`, [b.orgId, u, today(), HALLE, known]);
+    expect(await open()).toBe(known);
+    await b.db.query(`update zt_shifts set project_id = $1`, [closed]);
+    expect(await open()).toBeNull(); // nobody could choose it in the list
+    expect((await clock(pins[0].pin, 'start')).status).toBe(200);
+    expect((await b.db.query<{ location: string }>(`select location from zt_timers where user_id = $1`, [u])).rows[0].location).toBe(HALLE);
+  });
   it('books the place it stands at', async () => {
     await set([W, 'office'], 'office');
     const made = await b.call(tabletsRoute.POST, { body: { name: 'Tablet', location: W } });

@@ -18,6 +18,7 @@ import { isYouth } from '@/domain/youth';
 import { longestPause } from '@/domain/pauses';
 import { balanceToDate } from '@/domain/workday';
 import { formatMinutes, isoWeekKey, toISODate, zonedParts } from '@/domain/time';
+import { shiftAtHand } from '@/domain/today';
 import { fmtBreaks, fmtDate, fmtDateLong, fmtDays, ofDays, fmtH, fmtMonth, fmtTime, noteText, placeText, TYPE_LABELS } from '@/lib/format';
 import type { T } from '@/i18n/core';
 import { rich } from '@/i18n/rich';
@@ -114,7 +115,8 @@ export default async function HomePage({ searchParams }: { searchParams: { schic
   const plan = await planForDays(db, s.org, s.user.id, addDays(today, -7), addDays(today, 7), current.summary.days.flatMap((d) => d.entries));
   const planned = timer && isForgotten(timer) ? plannedStop(Object.entries(plan).flatMap(([date, list]) => list.filter((p) => !p.absent).map((p) => ({ ...p, date }))), timer.started_at, tz, (await listEntriesOf(db, s.org.id, [s.user.id], addDays(toISODate(timer.started_at, tz), -1), toISODate(timer.started_at, tz))).map((e) => ({ startAt: e.start_at, endAt: e.end_at, breakMinutes: e.break_minutes }))) : null;
   const todayPlan = plan[today] ?? [];
-  const place = await placeToday(db, s.org, s.user.id, todayPlan.find((p) => !p.absent)?.location);
+  const shift = shiftAtHand(plan[yesterday] ?? [], todayPlan, asOf);
+  const place = await placeToday(db, s.org, s.user.id, shift?.location);
   const firstAdoptable = todayPlan.find((p) => p.adoptable); // its button takes over every shift that is over
   const nextPlanDate = Object.keys(plan).filter((d) => d > today).sort()[0];
   const nextShifts = nextPlanDate && !closed ? await listPublishedShifts(db, s.org.id, nextPlanDate, nextPlanDate, s.user.id) : [];
@@ -143,7 +145,7 @@ export default async function HomePage({ searchParams }: { searchParams: { schic
 
       {(!closed || timer) && (
         <PlacesProvider places={orgPlaces(s.org)}>
-          <TimerCard over={closed} userId={s.user.id} timeZone={tz} initial={{ ...ts, asOf }} projects={projects.map((p) => ({ id: p.id, code: p.code, name: p.name, color: p.color }))} recordMode={employment.recordMode} todayDate={today} hints={hints} workedTodayMinutes={day?.workedMinutes ?? 0} place={place} planned={planned} />
+          <TimerCard over={closed} userId={s.user.id} timeZone={tz} initial={{ ...ts, asOf }} projects={projects.map((p) => ({ id: p.id, code: p.code, name: p.name, color: p.color }))} recordMode={employment.recordMode} todayDate={today} hints={hints} workedTodayMinutes={day?.workedMinutes ?? 0} place={place} shift={shift && { id: shift.shiftId, projectId: projects.find((p) => p.id === shift.projectId)?.id ?? null }} planned={planned} />
         </PlacesProvider>
       )}
 

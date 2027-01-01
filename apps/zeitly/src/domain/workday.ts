@@ -80,16 +80,16 @@ export interface Workday {
 }
 
 /**
- * Hours of a day by contract or roster. With a roster, nobody plans a shift for somebody who is away: then the days of
- * the contract count, but only as many as the roster leaves open in that week.
+ * Hours of a day by contract or roster. With a roster, nobody plans a shift for somebody who is away or on a public
+ * holiday: then the days of the contract count, but only as many as the roster leaves open in that week.
  */
-function baseMinutesOf(date: ISODate, person: Employment, absences: Map<ISODate, AbsenceShare[]>, planned: Record<ISODate, number> | undefined): number {
+function baseMinutesOf(date: ISODate, person: Employment, absences: Map<ISODate, AbsenceShare[]>, planned: Record<ISODate, number> | undefined, holidays: Map<ISODate, Holiday>): number {
   const emp = contractOn(person, date);
   if (emp.recordsTime === false || !isEmployed(emp, date)) return 0;
   const contract = dailyTargetMinutes(emp, isoWeekday(date));
   if (emp.targetMode !== 'plan') return contract;
   if (planned?.[date]) return planned[date];
-  const awayUnplanned = (d: ISODate) => !planned?.[d] && absences.has(d) && isEmployed(emp, d) && dailyTargetMinutes(contractOn(person, d), isoWeekday(d)) > 0;
+  const awayUnplanned = (d: ISODate) => !planned?.[d] && (absences.has(d) || holidays.get(d)?.factor === 1) && isEmployed(emp, d) && dailyTargetMinutes(contractOn(person, d), isoWeekday(d)) > 0;
   if (!awayUnplanned(date)) return 0;
   const monday = weekStart(date);
   // a new contract starts with its own days: shifts and days off under another one before do not use them up. The other
@@ -101,10 +101,10 @@ function baseMinutesOf(date: ISODate, person: Employment, absences: Map<ISODate,
   return week.filter((d) => d < date && awayUnplanned(d)).length < open ? contract : 0;
 }
 
-/** `absences` and `planned` have to cover the whole calendar week of the day. */
-export function workdayOf(date: ISODate, emp: Employment, holiday: Holiday | undefined, absencesByDay: Map<ISODate, AbsenceShare[]>, planned: Record<ISODate, number> | undefined): Workday {
-  const baseMinutes = baseMinutesOf(date, emp, absencesByDay, planned);
-  const holidayShare = baseMinutes > 0 ? (holiday?.factor ?? 0) : 0;
+/** `holidays`, `absences` and `planned` have to cover the whole calendar week of the day. */
+export function workdayOf(date: ISODate, emp: Employment, holidays: Map<ISODate, Holiday>, absencesByDay: Map<ISODate, AbsenceShare[]>, planned: Record<ISODate, number> | undefined): Workday {
+  const baseMinutes = baseMinutesOf(date, emp, absencesByDay, planned, holidays);
+  const holidayShare = baseMinutes > 0 ? (holidays.get(date)?.factor ?? 0) : 0;
   let left = 1 - holidayShare;
   const shares: AbsenceShare[] = [];
   for (const a of absencesByDay.get(date) ?? []) {
@@ -134,13 +134,13 @@ export const absenceMinutes = (input: AbsenceCountInput): Record<AbsenceType, nu
 
 function countAbsences(input: AbsenceCountInput, size: (portion: number, baseMinutes: number) => number): Record<AbsenceType, number> {
   const out = Object.fromEntries(ABSENCE_TYPES.map((t) => [t, 0])) as Record<AbsenceType, number>;
-  const holidays = holidayMap(yearsInRange(input.from, input.to), input.rules.extraHolidays);
+  const holidays = holidayMap(yearsInRange(addDays(input.from, -7), addDays(input.to, 7)), input.rules.extraHolidays);
   const employment = { ...input.employment, recordsTime: true }; // days off are days off, with or without a time account
   // whole weeks: with a roster, the open days of a week depend on its other days
   const byDay = expandAbsences(input.absences, !!input.includeRequested, addDays(input.from, -7), addDays(input.to, 7));
   for (const date of byDay.keys()) {
     if (compareISODate(date, input.from) < 0 || compareISODate(date, input.to) > 0) continue;
-    const day = workdayOf(date, employment, holidays.get(date), byDay, input.plannedMinutes);
+    const day = workdayOf(date, employment, holidays, byDay, input.plannedMinutes);
     if (day.baseMinutes <= 0) continue;
     // two half days of the same kind are one day, also when half of it is not a whole minute
     for (const type of new Set(day.absences.map((a) => a.type))) out[type] += size(day.absences.reduce((n, a) => n + (a.type === type ? a.portion : 0), 0), day.baseMinutes);

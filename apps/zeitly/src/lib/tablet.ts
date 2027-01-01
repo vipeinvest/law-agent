@@ -18,7 +18,7 @@ import { placeFor } from './places';
 import { getOrgById, type OrgRow, type UserRow } from './org';
 import { clearEvents, countEvent, tooMany, uncountEvent } from './rate-limit';
 import { getTimer, listEntries, listProjects, usesClock } from './repo';
-import { planForDays } from './roster';
+import { planForDays, shiftNow } from './roster';
 import { assertCanManage } from './team';
 import { timerState } from './timer';
 import { leaveDecided } from './tablet-leave';
@@ -221,6 +221,8 @@ export interface TabletView {
   lang: Lang | null;
   clock: ServerClock;
   projects: Array<{ id: string; code: string; name: string }>;
+  /** That of the shift at hand, chosen beforehand. */
+  project: string | null;
   /** Own bookings of the last seven days, newest day first. */
   days: Array<{ date: string; entries: Array<{ startAt: string | null; endAt: string | null; breakMinutes: number; minutes: number }> }>;
   shifts: Array<{ date: string; start: string; end: string }>;
@@ -237,6 +239,7 @@ export async function tabletView(db: DbClient, org: OrgRow, { user, label }: Pic
   const today = toISODate(asOf, org.time_zone);
   const [timer, entries, projects] = [await getTimer(db, user.id), await listEntries(db, org.id, user.id, addDays(today, -6), today), await listProjects(db, org.id)];
   const plan = await planForDays(db, org, user.id, today, addDays(today, 7), []);
+  const planned = (await shiftNow(db, org, user.id))?.projectId;
   const days = new Map<string, TabletView['days'][number]['entries']>();
   for (const e of entries) {
     const minutes = e.duration_minutes ?? (e.start_at && e.end_at ? minutesBetween(e.start_at, e.end_at) - e.break_minutes : 0);
@@ -247,6 +250,7 @@ export async function tabletView(db: DbClient, org: OrgRow, { user, label }: Pic
     lang: user.lang ?? null,
     clock: { ...timerState(timer), note: null, asOf },
     projects: projects.map((p) => ({ id: p.id, code: p.code, name: p.name })),
+    project: projects.find((p) => p.id === planned)?.id ?? null,
     days: [...days].reverse().map(([date, list]) => ({ date, entries: list })),
     shifts: Object.entries(plan).sort().flatMap(([date, list]) => list.filter((p) => !p.absent).map((p) => ({ date, start: p.start, end: p.end }))),
     leaveDecided: await leaveDecided(db, org, user.id, today),

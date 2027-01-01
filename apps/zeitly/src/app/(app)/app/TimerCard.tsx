@@ -59,7 +59,7 @@ function PlacePicker({ value, onPick }: { value: EntryLocation; onPick: (l: Entr
 
 type Details = Pick<Clock, 'location' | 'type' | 'projectId'>;
 
-export function TimerCard({ over, userId, timeZone, initial, projects, recordMode, todayDate, hints, workedTodayMinutes, place, planned }: { /** After the trial: the clock can be ended, no new one begun. */ over: boolean; userId: string; timeZone: string; initial: ServerClock; projects: Project[]; recordMode: 'full' | 'duration_only'; todayDate: string; hints: string[]; workedTodayMinutes: number; /** most likely place, chosen beforehand */ place: EntryLocation; /** end of the shift, when the clock was not stopped */ planned?: PlannedStop | null }) {
+export function TimerCard({ over, userId, timeZone, initial, projects, recordMode, todayDate, hints, workedTodayMinutes, place, shift, planned }: { /** After the trial: the clock can be ended, no new one begun. */ over: boolean; userId: string; timeZone: string; initial: ServerClock; projects: Project[]; recordMode: 'full' | 'duration_only'; todayDate: string; hints: string[]; workedTodayMinutes: number; /** most likely place, chosen beforehand */ place: EntryLocation; /** the shift that a clock started now would be for */ shift?: { id: string; projectId: string | null }; /** end of the shift, when the clock was not stopped */ planned?: PlannedStop | null }) {
   const t = useT();
   const router = useRouter();
   const queue = useQueue();
@@ -74,7 +74,7 @@ export function TimerCard({ over, userId, timeZone, initial, projects, recordMod
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   /** what the next start is for */
-  const [draft, setDraft] = useState<Details>({ location: clock.startedAt ? clock.location : place, type: clock.type, projectId: clock.projectId });
+  const [draft, setDraft] = useState<Details>({ location: clock.startedAt ? clock.location : place, type: clock.type, projectId: clock.startedAt ? clock.projectId : (shift?.projectId ?? null) });
   /** picked for the running clock, but it is still open from when on it counts */
   const [change, setChange] = useState<Partial<Details> | null>(null);
   const [note, setNote] = useState(clock.note ?? '');
@@ -101,6 +101,11 @@ export function TimerCard({ over, userId, timeZone, initial, projects, recordMod
   useEffect(() => {
     if (clock.startedAt) setDraft({ location: clock.location, type: clock.type, projectId: clock.projectId });
   }, [clock.startedAt, clock.location, clock.type, clock.projectId]);
+  // the page stays open between two shifts: the next one may be somewhere else
+  useEffect(() => {
+    if (!clock.startedAt && shift) setDraft({ location: place, type: 'work', projectId: shift.projectId });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [clock.startedAt, shift?.id, shift?.projectId, place]);
 
   // a refusal that arrives when this card is gone, or disappears with it, is listed by the queue instead
   const onScreen = useRef(true);

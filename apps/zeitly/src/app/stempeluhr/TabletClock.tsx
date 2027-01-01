@@ -483,7 +483,7 @@ function Own({ step, now, time, ask, askPage, timeZone, onBusy, onStep }: { step
   const seconds = clockSeconds(clock, now);
   const startedAt = clock.startedAt;
   const forgotten = !!startedAt && now - new Date(startedAt).getTime() > maxClockMinutes(clock.type) * 60_000;
-  const [projectId, setProjectId] = useState(clock.projectId ?? '');
+  const [projectId, setProjectId] = useState((clock.startedAt ? clock.projectId : view.project) ?? '');
   const [end, setEnd] = useState('');
   const [pause, setPause] = useState('');
   const [sending, setSending] = useState<'first' | 'again' | null>(null);

@@ -83,7 +83,9 @@ describe('month calculation', () => {
     const plan = changeFrom(full, { ...full, targetMode: 'plan' }, '2026-10-15');
     const s = evaluate(plan, 10, [], [], { '2026-10-13': 300, '2026-10-20': 300 });
     expect(target(s, '2026-10-12', '2026-10-14')).toBe(3 * 480);
-    expect(target(s, '2026-10-15', '2026-10-31')).toBe(300);
+    // one shift, and the public holiday on Monday, 26 October, which nobody plans: it is credited in full
+    expect(target(s, '2026-10-15', '2026-10-31')).toBe(300 + 480);
+    expect(s.days.find((d) => d.date === '2026-10-26')!.creditMinutes).toBe(480);
   });
 
   it('a week never counts as more than one week of absence', () => {

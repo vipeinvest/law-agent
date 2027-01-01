@@ -364,7 +364,7 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary & { extraWee
   for (const date of eachDay(windowFrom, windowTo)) {
     const weekday = isoWeekday(date);
     const hol = holidays.get(date);
-    const { baseMinutes: baseTarget, holidayShare, absences } = workdayOf(date, emp, hol, absenceByDay, input.plannedMinutes);
+    const { baseMinutes: baseTarget, holidayShare, absences } = workdayOf(date, emp, holidays, absenceByDay, input.plannedMinutes);
     const entries = byDate.get(date) ?? [];
     const violations: Violation[] = [];
 
@@ -658,18 +658,18 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary & { extraWee
     // somebody who starts by a roster on a day the contract has no hours for has only extra hours in this week
     const weeklyContract = agreedHours || (w.days.some((d) => byPlan(d) && isEmployed(emp, d.date)) ? 0 : contractOn(emp, lastDay).weeklyMinutes);
     const unplanned = (d: DayResult) => byPlan(d) && !input.plannedMinutes?.[d.date];
+    const targetOn = (which: (d: DayResult) => boolean) => w.days.reduce((s, d) => s + (which(d) ? contractByDay.get(d.date)!.target : 0), 0);
+    const shiftHours = targetOn((d) => !unplanned(d));
     const totalOT = dailyOT + w.overtimeMinutes;
     /** Hours done without overtime. Days off count as if they had been worked, so a week with a holiday gives the same extra hours as one without. */
     const doneIn = (days: DayResult[], overtime: number) => {
       const off = (which: (d: DayResult) => boolean) => days.reduce((s, d) => s + (which(d) ? contractByDay.get(d.date)!.off : 0), 0);
       const done = Math.max(0, days.reduce((s, d) => s + d.workedMinutes, 0) - overtime) + off((d) => !unplanned(d)) - days.reduce((s, d) => s + (d.holidayPaidMinutes ?? 0), 0);
-      // days off without a shift stand for what the contract still has open, never for more
-      return done + Math.min(off(unplanned), Math.max(0, weeklyContract - done));
+      // days off without a shift stand for what the roster left open of the contract, never for more; extra hours done on other days do not use it up
+      return done + Math.min(off(unplanned), Math.max(0, weeklyContract - shiftHours));
     };
     const nonOT = doneIn(w.days, totalOT);
     if (emp.recordsTime !== false && w.days.some(byPlan)) {
-      const targetOn = (which: (d: DayResult) => boolean) => w.days.reduce((s, d) => s + (which(d) ? contractByDay.get(d.date)!.target : 0), 0);
-      const shiftHours = targetOn((d) => !unplanned(d));
       // days off without a shift only fill up what the contract still has open
       const due = shiftHours + Math.min(targetOn(unplanned), Math.max(0, weeklyContract - shiftHours));
       const plannedOT = (days: DayResult[]) => days.reduce((s, d) => s + plannedOver(d), 0) + plannedWeekly(w);
@@ -750,7 +750,7 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary & { extraWee
     for (let i = 1; i <= 16; i++) total += workedByWeek.get(addDays(monday, -7 * i)) ?? 0;
     const absentByWeek = new Map<ISODate, number>(); // share of each week, never more than the whole
     for (const d of eachDay(first, addDays(monday, 6))) {
-      const day = absenceByDay.has(d) ? workdayOf(d, emp, holidays.get(d), absenceByDay, input.plannedMinutes) : null;
+      const day = absenceByDay.has(d) ? workdayOf(d, emp, holidays, absenceByDay, input.plannedMinutes) : null;
       for (const a of day?.baseMinutes ? day.absences : []) if (a.type === 'vacation' || a.type === 'sick') absentByWeek.set(weekStart(d), Math.min(1, (absentByWeek.get(weekStart(d)) ?? 0) + a.portion / contractOn(emp, d).workDays.length));
     }
     const absent = Array.from(absentByWeek.values()).reduce((s, x) => s + x, 0);
