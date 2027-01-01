@@ -119,6 +119,9 @@ function PlanSheet({ people, from, hours, onClose, onSaved }: { people: Person[]
             <input id="d-end" type="time" className="input" value={r.end} onChange={(e) => setR({ ...r, end: e.target.value })} />
           </Field>
         </div>
+        <Field label="Freitags schon ab (optional)" htmlFor="d-friday" hint="Wenn freitags früher Schluss ist">
+          <input id="d-friday" type="time" className="input max-w-[50%]" value={r.friday ?? ''} onChange={(e) => setR({ ...r, friday: e.target.value || undefined })} />
+        </Field>
         <Field label="Samstag, Sonntag und Feiertag" htmlFor="d-off">
           <select id="d-off" className="input" value={r.daysOff} onChange={(e) => setR({ ...r, daysOff: e.target.value as Rota['daysOff'] })}>
             <option value="whole">rund um die Uhr</option>

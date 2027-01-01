@@ -15,6 +15,8 @@ export interface Rota {
   people: string[];
   start: string;
   end: string;
+  /** Where Friday is short: when it begins on that day. */
+  friday?: string;
   /** Saturdays, Sundays and holidays: around the clock, the same hours, or nobody. */
   daysOff: (typeof DAYS_OFF)[number];
 }
@@ -29,7 +31,7 @@ export function rotaDays(r: Rota, isHoliday: (d: ISODate) => boolean): Array<Dut
     const off = isoWeekday(date) > 5 || isHoliday(date);
     if (off && r.daysOff === 'none') return [];
     const userId = r.people[Math.floor(i / 7) % r.people.length];
-    return [{ userId, date, ...(off && r.daysOff === 'whole' ? { start: whole, end: whole } : { start: r.start, end: r.end }) }];
+    return [{ userId, date, ...(off && r.daysOff === 'whole' ? { start: whole, end: whole } : { start: (isoWeekday(date) === 5 && !off && r.friday) || r.start, end: r.end }) }];
   });
 }
 

@@ -12,6 +12,10 @@ describe('who is on call when', () => {
     expect(brief(rota({}, '2027-01-13'))[2]).toBe('13 08:00-08:00');
     expect(brief(rota({ daysOff: 'same' })).slice(5)).toEqual(['16 17:00-08:00', '17 17:00-08:00']);
     expect(rota({ daysOff: 'none' }, '2027-01-13').map((d) => d.date.slice(8))).toEqual(['11', '12', '14', '15']);
+    // a short Friday begins earlier, a holiday on it stays a day off
+    expect(brief(rota({ friday: '12:00' })).slice(3, 6)).toEqual(['14 17:00-08:00', '15 12:00-08:00', '16 08:00-08:00']);
+    expect(brief(rota({ friday: '12:00' }, '2027-01-15'))[4]).toBe('15 08:00-08:00');
+    expect(dutyText(rota({ friday: '12:00' }))).toContain('Mo–Do 17:00–08:00, Fr 12:00–08:00');
     expect(brief(rota({ start: '08:00', end: '16:00' })).slice(4)).toEqual(['15 08:00-16:00', '16 00:00-00:00', '17 00:00-00:00']);
   });
   it('a week each, in turn, from the weekday of the first day', () => {

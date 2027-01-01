@@ -23,12 +23,15 @@ import { plannedPeople } from './team';
 /** Who is on call when. A plan only: hours come into being when the person takes a day over that is past. */
 type DutyRow = DutyDay & { userId: string };
 
+/** An earlier Friday must not turn the night into a few hours of the same day. */
+const fridayFits = (r: { start: string; end: string; friday?: string }) => !r.friday || overnight({ start: r.friday, end: r.end }) === overnight(r);
 export const rotaSchema = z.object({
   from: isoDate,
   weeks: z.number().int().min(1).max(52),
   people: z.array(z.string().uuid()).min(1).max(30),
   start: clockTime,
   end: clockTime,
+  friday: clockTime.optional(),
   daysOff: z.enum(DAYS_OFF),
 });
 export const changeDutySchema = z.object({ userId: z.string().uuid(), dates: z.array(isoDate).min(1).max(400), to: z.string().uuid().nullable() });
@@ -156,6 +159,7 @@ export interface RotaPreview {
 }
 
 async function rotaOf(db: DbClient, s: Session, r: z.infer<typeof rotaSchema>) {
+  if (!fridayFits(r)) throw new ApiError(400, overnight(r) ? 'Freitags muss der Beginn nach dem Ende der Nacht davor liegen.' : 'Freitags muss der Beginn vor dem Ende liegen.');
   const team = await plannedPeople(db, s);
   if (r.people.some((id) => !team.some((u) => u.id === id))) throw new ApiError(404, 'Mitarbeiter nicht gefunden.');
   if (new Set(r.people).size < r.people.length) throw new ApiError(400, 'Eine Person steht zweimal in der Reihe.');

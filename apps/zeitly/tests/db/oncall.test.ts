@@ -80,6 +80,8 @@ describe('planning', () => {
     expect(r.body.blocks).toHaveLength(6);
     expect(r.body.hints[0]).toMatch(/^Anna Arm ist abwesend oder hat frei beantragt: /);
     expect(r.body.hints.join('\n')).toMatch(/Anna Arm: mehr als 10 Tage Rufbereitschaft im .+ \(\d\d Tage\).*\. Erlaubt sind 10 \(AZG § 20a\)\.\nAnna Arm: Rufbereitschaft in mehr als 2 Wochenruhen im .+ \([345] Wochenruhen\).*\. Erlaubt sind 2 \(ARG § 6a\)\./);
+    const early = await b.call(admin.POST, { body: { action: 'preview', from: MONDAY, weeks: 1, people: [anna], start: '17:00', end: '08:00', friday: '07:30', daysOff: 'whole' } });
+    expect([early.status, early.body.error]).toEqual([400, 'Freitags muss der Beginn nach dem Ende der Nacht davor liegen.']);
     const two = await b.call(admin.POST, { body: { action: 'preview', from: MONDAY, weeks: 2, people: [anna, bert], start: '17:00', end: '08:00', daysOff: 'whole' } });
     expect(two.body.hints.filter((h: string) => h.startsWith('Bert'))).toEqual([expect.stringMatching(/^Bert Bein ist da nicht im Betrieb beschäftigt: /)]);
     expect(await days(anna)).toEqual([]);
