@@ -114,6 +114,12 @@ it('fixed days of the contract stay: nobody gets a shift on a day off, unless th
   await post({ action: 'upsert', shift: { userId: doris, date: day(-9), start: '08:00', end: '12:00', breakMinutes: 0, location: 'office' } });
   expect(await only(day(5))).toMatchObject({ userId: doris });
 });
+it('whoever has fewer days in the week gets their share on those', async () => {
+  const clara = await person('Clara', 2400);
+  const doris = await person('Doris', 1500, { targetMode: 'contract', workDays: [1, 2, 3, 4] });
+  await open(all.slice(0, 5), '08:00', '18:00', { breakMinutes: 30 });
+  expect((await fill()).map((x) => x.userId)).toEqual([clara, doris, clara, doris, clara]);
+});
 it('goes by wishes, and says when it only works against one', async () => {
   const eva = await person('Eva', 1200);
   const tom = await person('Tom', 1200);

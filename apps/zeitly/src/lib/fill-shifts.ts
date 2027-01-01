@@ -108,8 +108,14 @@ export async function fillShift(db: DbClient, s: Session, actor: AuditActor, { i
     // five days of eight hours are a little more than 38.5; anything beyond would be extra hours nobody has decided on
     const free = possible.filter((x) => x.agreed > 0 && x.j.weekMinutes <= x.agreed * 1.1);
     const week = (u: UserRow) => at.shifts.filter((x: ShiftRow) => x.user_id === u.id && !x.removed && weekStart(x.date) === monday);
+    // how much of their week is over: on Thursday it is the last chance for somebody with Friday off
+    const gone = (x: (typeof free)[number]) => {
+      const contract = contractOn(userEmployment(x.u, orgRules(s.org)), sh.date);
+      const days = [1, 2, 3, 4, 5, 6, 7].filter((d) => contract.targetMode === 'plan' || d === weekday || dailyTargetMinutes(contract, d) > 0);
+      return days.filter((d) => d < weekday).length / days.length;
+    };
     // whoever knows the place may be some shifts ahead of the others, but not take everything
-    const full = (x: (typeof free)[number]) => x.j.weekMinutes / x.agreed + (x.j.knowsPlace ? 0 : 0.4);
+    const full = (x: (typeof free)[number]) => x.j.weekMinutes / x.agreed - gone(x) + (x.j.knowsPlace ? 0 : 0.4);
     const fit = free.filter((x) => x.j.fit === 'ok');
     const ranked = fit
       .filter(theirDay)
