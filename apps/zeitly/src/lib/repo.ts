@@ -201,6 +201,11 @@ export async function listOrgEntries(db: DbClient, orgId: string, from: ISODate,
   const { rows } = await db.query<EntryRow>(`select * from zt_time_entries where org_id = $1 and deleted_at is null and date between $2 and $3 order by user_id, date, start_at nulls last`, [orgId, from, to]);
   return rows.map(withKnownBreaks);
 }
+/** Everything that was ever worked on some projects; standby is no work on one. */
+export async function listProjectEntries(db: DbClient, orgId: string, projectIds: string[]): Promise<EntryRow[]> {
+  const { rows } = await db.query<EntryRow>(`select * from zt_time_entries where org_id = $1 and project_id = any($2::uuid[]) and deleted_at is null and type <> 'oncall' order by date`, [orgId, projectIds]);
+  return rows.map(withKnownBreaks);
+}
 export async function listEntriesOf(db: DbClient, orgId: string, userIds: string[], from: ISODate, to: ISODate): Promise<EntryRow[]> {
   const { rows } = await db.query<EntryRow>(`select * from zt_time_entries where org_id = $1 and user_id = any($2::uuid[]) and deleted_at is null and date between $3 and $4 order by date, start_at nulls last, created_at`, [orgId, userIds, from, to]);
   return rows.map(withKnownBreaks);

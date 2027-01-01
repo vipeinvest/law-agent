@@ -7,7 +7,7 @@ import { fmtAmount } from '@/domain/pay-items';
 import { fmtH } from '@/lib/format';
 import type { ListedProject } from '@/lib/project-import';
 
-const price = (p: ListedProject) => (p.monthlyPrice !== null ? `${fmtAmount(p.monthlyPrice, 'eur')} im Monat` : p.rate !== null ? `${fmtAmount(p.rate, 'eur')} je Stunde` : '–');
+const price = (p: ListedProject) => (p.fixedPrice !== null ? `${fmtAmount(p.fixedPrice, 'eur')} Festpreis` : p.monthlyPrice !== null ? `${fmtAmount(p.monthlyPrice, 'eur')} im Monat` : p.rate !== null ? `${fmtAmount(p.rate, 'eur')} je Stunde` : '–');
 const count = (n: number) => (n === 1 ? '1 Projekt' : `${n} Projekte`);
 
 /** Objects or projects from Excel: pasted, shown, then created together. */
@@ -46,7 +46,7 @@ function ProjectListOpen({ done }: { done: () => void }) {
   const there = (rows?.length ?? 0) - fresh - unclear;
   return (
     <div className="mt-4 space-y-3">
-      <Field label="Liste aus Excel" htmlFor="p-list" hint="Die Zeilen samt Überschriften kopieren, z. B. Nummer, Objekt, Kunde, Stunden pro Monat, Pauschale oder Stundensatz. Oder nur Namen untereinander.">
+      <Field label="Liste aus Excel" htmlFor="p-list" hint="Die Zeilen samt Überschriften kopieren, z. B. Nummer, Objekt, Kunde, Honorar oder Stundensatz, Stundenbudget. Oder nur Namen untereinander.">
         <textarea
           id="p-list"
           className="input min-h-32 font-mono text-sm"
@@ -69,14 +69,14 @@ function ProjectListOpen({ done }: { done: () => void }) {
           <p ref={shown} tabIndex={-1} className="text-sm font-medium outline-none" data-testid="project-list-summary">
             {[made > 0 ? `${count(made)} angelegt` : `${count(fresh)} neu`, there - made > 0 && `${there - made} schon da`, unclear > 0 && `${unclear} unklar, bitte oben in der Liste ausbessern`].filter(Boolean).join(', ')}
           </p>
-          {unused.length > 0 && <p className="text-sm text-amber-800">Nicht übernommen: {unused.map((h) => `„${h}“`).join(', ')}. Gelesen werden Nummer, Name, Kunde, Kostenstelle, Stunden pro Monat, Pauschale pro Monat und Stundensatz, alles netto.</p>}
+          {unused.length > 0 && <p className="text-sm text-amber-800">Nicht übernommen: {unused.map((h) => `„${h}“`).join(', ')}. Gelesen werden Nummer, Name, Kunde, Kostenstelle, Stundensatz, Honorar für das ganze Projekt, Stundenbudget und bisherige Stunden oder Pauschale und Stunden pro Monat, alles netto.</p>}
           {skipped.length > 0 && <p className="text-sm text-muted">Als Summe ausgelassen: {skipped.map((h) => `„${h}“`).join(', ')}</p>}
           <ul className="divide-y divide-line text-sm border-y border-line max-h-96 overflow-y-auto">
             {rows.map((r) => (
               <li key={r.row} className="py-2 flex items-start justify-between gap-3">
                 <span className="min-w-0 [overflow-wrap:anywhere]">
                   <span className="font-medium">{r.name || `Zeile ${r.row}`}</span>
-                  <span className="block text-xs text-muted">{[r.code, r.customer, r.plannedMinutes !== null && `${fmtH(r.plannedMinutes)} im Monat kalkuliert`].filter(Boolean).join(', ')}</span>
+                  <span className="block text-xs text-muted">{[r.code, r.customer, r.plannedMinutes !== null && `${fmtH(r.plannedMinutes)} im Monat kalkuliert`, r.budgetMinutes !== null && `${fmtH(r.budgetMinutes)} Budget`, r.priorMinutes !== null && `${fmtH(r.priorMinutes)} bisher`].filter(Boolean).join(', ')}</span>
                   {r.message && <span className={`block text-xs ${r.state === 'problem' ? 'text-red-700' : 'text-muted'}`}>{r.message}</span>}
                 </span>
                 <span className="shrink-0 text-right">

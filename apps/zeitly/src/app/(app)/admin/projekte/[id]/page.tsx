@@ -7,8 +7,9 @@ import { hasRole, requireSession } from '@/lib/auth';
 import { fmtDate, fmtH, fmtMonth, fmtRange, fmtTime, placeLabel, TYPE_LABELS, WEEKDAYS_SHORT } from '@/lib/format';
 import { nextMonth, prevMonth } from '@/lib/period';
 import { isTravel } from '@/domain/types';
-import { billOf, leftOf, NO_PROJECT, projectLabor, projectReport, projectsFor, readReport, reportQuery, wholeMonths, type ReportView } from '@/lib/project-report';
+import { billOf, leftOf, NO_PROJECT, projectLabor, projectProgress, projectReport, projectsFor, readReport, reportQuery, usedOf, wholeMonths, type ReportView } from '@/lib/project-report';
 import { Card, EmptyState, Field, PageHeader, Stat } from '@/components/ui';
+import { Budget } from '../ProjectsTable';
 import { Bookings } from './Bookings';
 
 export const dynamic = 'force-dynamic';
@@ -36,6 +37,8 @@ export default async function ProjectPage({ params, searchParams }: { params: { 
   const report = await projectReport(db, s.org, project?.id ?? null, from, to, loose || view.travel, only);
   const labor = await projectLabor(db, s.org.id, admin ? report.lines : []);
   const bill = project ? billOf(project, report.lines, from, to) : null;
+  const whole = project ? (await projectProgress(db, s.org, [project]))[project.id] : undefined;
+  const used = usedOf(whole);
   const left = leftOf(bill, labor, to, today);
   const total = report.work + report.travel;
   // what was planned is for months, and for everybody who works there
@@ -87,12 +90,23 @@ export default async function ProjectPage({ params, searchParams }: { params: { 
               ))}
             </div>
             {view.notes && <p className="text-xs text-muted mt-2">Was Fairhours selbst dazuschreibt, etwa wer eine Uhr beendet hat, bleibt weg.</p>}
-            {view.amounts && !bill && <p className="text-xs text-muted mt-2">{project?.monthlyPrice != null ? 'Die Pauschale gilt für ganze Monate. Für den Betrag den Zeitraum vom Monatsersten bis zum Monatsletzten wählen.' : 'Für den Betrag beim Projekt den Stundensatz oder die Pauschale eintragen.'}</p>}
+            {view.amounts && !bill && <p className="text-xs text-muted mt-2">{project?.monthlyPrice != null ? 'Die Pauschale gilt für ganze Monate. Für den Betrag den Zeitraum vom Monatsersten bis zum Monatsletzten wählen.' : project?.fixedPrice != null ? 'Beim Festpreis stehen im Nachweis nur die Stunden.' : 'Für den Betrag beim Projekt den Stundensatz oder die Pauschale eintragen.'}</p>}
           </fieldset>
         )}
         <button className="btn-secondary btn-sm">Anzeigen</button>
         <input type="hidden" name="f" value="1" />
       </form>
+
+      {whole && used && (
+        <Card title="Stundenbudget seit Beginn">
+          <div className="text-sm tabular-nums" data-testid="project-budget">
+            <Budget u={used} total={whole.budget!} />
+            <p className="mt-1 text-muted">
+              {fmtH(used.done)} gebraucht{whole.prior > 0 && `, davon ${fmtH(whole.prior)} vor Fairhours`}{!admin && ', alle Teams zusammen'}
+            </p>
+          </div>
+        </Card>
+      )}
 
       {report.others && (
         <p className="rounded-xl bg-amber-50 border border-amber-200 p-4 text-sm text-amber-900" data-testid="project-others">
@@ -138,6 +152,14 @@ export default async function ProjectPage({ params, searchParams }: { params: { 
                     Personalkosten {labor.unrated > 0 && 'mindestens '}
                     <strong className="tabular-nums">{fmtAmount(labor.cost, 'eur')}</strong>
                     {left !== null && (left < 0 ? <>, das sind <strong className="tabular-nums text-red-700">{fmtAmount(-left, 'eur')} mehr</strong>, als der Kunde bezahlt.</> : <>, vom Betrag bleiben <strong className="tabular-nums">{fmtAmount(left, 'eur')}</strong>.</>)}
+                  </p>
+                )}
+                {whole?.fixedPrice != null && whole.cost > 0 && (
+                  <p data-testid="project-fee">
+                    Seit Beginn {whole.unrated > 0 && 'mindestens '}
+                    <strong className="tabular-nums">{fmtAmount(whole.cost, 'eur')}</strong> Personalkosten von {fmtAmount(whole.fixedPrice, 'eur')} Festpreis
+                    {whole.cost > whole.fixedPrice ? <>, das sind <strong className="tabular-nums text-red-700">{fmtAmount(whole.cost - whole.fixedPrice, 'eur')} zu viel</strong>.</> : whole.unrated > 0 ? '.' : <>, es bleiben <strong className="tabular-nums">{fmtAmount(whole.fixedPrice - whole.cost, 'eur')}</strong>.</>}
+                    {whole.prior > 0 && ` Die ${fmtH(whole.prior)} vor Fairhours sind darin nicht enthalten.`}
                   </p>
                 )}
                 {labor.unrated > 0 && (

@@ -1,6 +1,7 @@
 import 'server-only';
 import { z } from 'zod';
 import type { DbClient } from '@/db/client';
+import { budgetPercent } from '@/domain/budget';
 import { isoDate } from '@/domain/fields';
 import { entryNetMinutes } from '@/domain/rules';
 import { addDays, monthRange } from '@/domain/time';
@@ -14,7 +15,7 @@ import { moveToProject } from './entries';
 import { hoursDecimal } from './export/common';
 import { orgRules, type OrgRow, type UserRow } from './org';
 import { prevMonth } from './period';
-import { isFrozenStatus, isLockedStatus, listOrgEntries, visibleUsers, toEntry, type EntryRow, type PeriodRow, type ProjectRow } from './repo';
+import { isFrozenStatus, isLockedStatus, listOrgEntries, listProjectEntries, visibleUsers, toEntry, type EntryRow, type PeriodRow, type ProjectRow } from './repo';
 import { assertProject } from './team';
 
 /** What stands for bookings without a project in the address and in the calls. */
@@ -90,17 +91,20 @@ export const reportQuery = (from: ISODate, to: ISODate, v: ReportView): string =
 export async function projectsFor(db: DbClient, s: Session): Promise<{ projects: RatedProject[]; only?: Set<string> }> {
   const projects = await ratedProjects(db, s.org.id);
   if (hasRole(s.user, 'admin')) return { projects };
-  return { projects: projects.map((p) => ({ ...p, rate: null, helperRate: null, travelRate: null, monthlyPrice: null })), only: new Set((await visibleUsers(db, s.user, { includeInactive: true })).map((u) => u.id)) };
+  return { projects: projects.map((p) => ({ ...p, ...WITHOUT_PRICES })), only: new Set((await visibleUsers(db, s.user, { includeInactive: true })).map((u) => u.id)) };
 }
 
-/** `helperRate` and `travelRate` only where they differ from the rate; a project with a `monthlyPrice` has none of them. `plannedMinutes`: the hours a month it was worked out with. */
-export type RatedProject = ProjectRow & { rate: number | null; helperRate: number | null; travelRate: number | null; monthlyPrice: number | null; plannedMinutes: number | null };
+/** `helperRate` and `travelRate` only where they differ from the rate; a project with a `monthlyPrice` or a `fixedPrice` for all of it has none of them. `plannedMinutes`: the hours a month it was worked out with, `budgetMinutes`: those for the whole project, `priorMinutes`: spent before they were kept here. */
+export type RatedProject = ProjectRow & Record<Price, number | null> & Record<Hours, number | null>;
+type Price = 'rate' | 'helperRate' | 'travelRate' | 'monthlyPrice' | 'fixedPrice';
+type Hours = 'plannedMinutes' | 'budgetMinutes' | 'priorMinutes';
+const WITHOUT_PRICES: Record<Price, null> = { rate: null, helperRate: null, travelRate: null, monthlyPrice: null, fixedPrice: null };
 
 /** Projects with what an hour costs the customer. Only for admins: listProjects() leaves the rate out, it reaches everybody's screens. */
 export async function ratedProjects(db: DbClient, orgId: string): Promise<RatedProject[]> {
-  const { rows } = await db.query<ProjectRow & Record<'hourly_rate' | 'helper_rate' | 'travel_rate' | 'monthly_price', string | null> & { planned_minutes: number | null }>(`select * from zt_projects where org_id = $1 order by code`, [orgId]);
+  const { rows } = await db.query<ProjectRow & Record<'hourly_rate' | 'helper_rate' | 'travel_rate' | 'monthly_price' | 'fixed_price', string | null> & Record<'planned_minutes' | 'budget_minutes' | 'prior_minutes', number | null>>(`select * from zt_projects where org_id = $1 order by code`, [orgId]);
   const euros = (x: string | null) => (x === null ? null : Number(x));
-  return rows.map(({ hourly_rate, helper_rate, travel_rate, monthly_price, planned_minutes, ...p }) => ({ ...p, rate: euros(hourly_rate), helperRate: euros(helper_rate), travelRate: euros(travel_rate), monthlyPrice: euros(monthly_price), plannedMinutes: planned_minutes }));
+  return rows.map(({ hourly_rate, helper_rate, travel_rate, monthly_price, fixed_price, planned_minutes, budget_minutes, prior_minutes, ...p }) => ({ ...p, rate: euros(hourly_rate), helperRate: euros(helper_rate), travelRate: euros(travel_rate), monthlyPrice: euros(monthly_price), fixedPrice: euros(fixed_price), plannedMinutes: planned_minutes, budgetMinutes: budget_minutes, priorMinutes: prior_minutes }));
 }
 
 /** What the app adds to notes, taken off again. */
@@ -174,6 +178,36 @@ export async function projectTotals(db: DbClient, org: OrgRow, from: ISODate, to
   }));
 }
 
+export type Progress = Pick<Labor, 'cost' | 'unrated'> & { minutes: number; prior: number; budget: number | null; fixedPrice: number | null };
+/** From the first booking on: how far the projects are that have hours or a fee for the whole of them, by everybody who works there. */
+export async function projectProgress(db: DbClient, org: OrgRow, projects: RatedProject[]): Promise<Record<string, Progress>> {
+  const whole = projects.filter((p) => p.budgetMinutes || p.fixedPrice !== null);
+  if (!whole.length) return {};
+  const entries = await listProjectEntries(db, org.id, whole.map((p) => p.id));
+  const { minutes } = entries.length ? await monthsOf(db, org, entries[0].date, entries.at(-1)!.date) : { minutes: () => 0 };
+  const rates = await ratesOf(db, org.id);
+  return Object.fromEntries(whole.map((p) => {
+    const people = new Map<string, number>();
+    for (const e of entries) if (e.project_id === p.id) people.set(e.user_id, (people.get(e.user_id) ?? 0) + minutes(e));
+    const { cost, unrated } = laborOf(people, rates);
+    return [p.id, { minutes: [...people.values()].reduce((a, n) => a + n, 0), prior: p.priorMinutes ?? 0, budget: p.budgetMinutes || null, cost, unrated, fixedPrice: p.fixedPrice }];
+  }));
+}
+/** How much of the hours for the whole project is used and what is left, null without any. */
+export const usedOf = (g: Progress | undefined): { done: number; left: number; share: number; used: string } | null => {
+  if (!g?.budget) return null;
+  const done = g.minutes + g.prior;
+  return { done, left: g.budget - done, share: done / g.budget, used: budgetPercent(done, g.budget) };
+};
+/** From here on somebody should talk to the customer. */
+export const TIGHT = 0.8;
+/** Running projects whose hours are nearly used up or gone, the worst first. */
+export const tightBudgets = (projects: Array<Pick<RatedProject, 'id' | 'name' | 'active'>>, progress: Record<string, Progress>): Array<{ id: string; name: string; used: string; left: number }> =>
+  projects
+    .flatMap(({ id, name, active }) => ((u) => (active && u && u.share >= TIGHT ? [{ id, name, ...u }] : []))(usedOf(progress[id])))
+    .sort((a, b) => b.share - a.share)
+    .map(({ id, name, used, left }) => ({ id, name, used, left }));
+
 /** Projects of a finished month to look at: where more was lost comes first, then where more hours were needed than worked out. */
 export const costlyProjects = (projects: RatedProject[], totals: Record<string, ProjectTotal>): Array<{ id: string; name: string; beyond: number; loss: number }> =>
   projects
@@ -232,6 +266,7 @@ export function billOf(p: Pick<RatedProject, 'rate' | 'helperRate' | 'travelRate
     const amount = Math.round(months * p.monthlyPrice * 100) / 100;
     return months ? { parts: [{ label: months === 1 ? 'Pauschale' : `Pauschale für ${months} Monate`, minutes: lines.reduce((n, l) => n + l.minutes, 0), rate: p.monthlyPrice, amount, months }], amount } : null;
   }
+  // a fee for the whole project is billed as agreed and not from the hours
   if (p.rate === null) return null;
   const sums = { work: 0, helper: 0, travel: 0 };
   for (const l of lines) sums[isTravel(l.type) && p.travelRate !== null ? 'travel' : l.helper && p.helperRate !== null ? 'helper' : 'work'] += l.minutes;

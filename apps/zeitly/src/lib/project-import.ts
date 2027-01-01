@@ -24,8 +24,11 @@ export interface ListedProject {
   rate: number | null;
   monthlyPrice: number | null;
   plannedMinutes: number | null;
+  fixedPrice: number | null;
+  budgetMinutes: number | null;
+  priorMinutes: number | null;
 }
-type Column = 'code' | 'name' | 'customer' | 'costCenter' | 'rate' | 'monthlyPrice' | 'plannedMinutes';
+type Column = 'code' | 'name' | 'customer' | 'costCenter' | 'rate' | 'monthlyPrice' | 'plannedMinutes' | 'fixedPrice' | 'budgetMinutes' | 'priorMinutes';
 
 const PER_MONTH = /(?:(?:\/|pro|je|im|p\.)? ?(?:monat(?:lich|s)?|mon\.?|mo\.?|mtl\.?)|p\. ?m\.?)$|^monats(?=\p{L})|^(?:monatliche[rs]?|mtl\.?) /u;
 const PER_HOUR = /(?:\/|pro|je|p\.) ?(?:stunde|std\.?|h)$/;
@@ -33,6 +36,10 @@ const PER_HOUR = /(?:\/|pro|je|p\.) ?(?:stunde|std\.?|h)$/;
 const NET = /(?:exkl|excl|zzgl|ohne|plus)\.? ?(?:\d+ ?% ?)?(?:ges(?:etzl)?\p{L}*\.? )?(?:ust|mwst|umsatzsteuer|mehrwertsteuer|steuern?)(?!\p{L})\.?|netto-?/gu;
 /** Of another time, for something else or with the tax in it: no price of the month and no rate either. */
 const OTHER = /jahr|jährl|quartal|woche|wöch|täglich|(\/|pro|je) ?tag|einsatz|material|fahrt|brutto|inkl|mwst|\bust\b|steuer|alt(?!\p{L})|bisher/u;
+/** What the customer pays for the whole project. */
+const FEE = /^((gesamt|pauschal|fix)?honorar(summe)?|(auftrags|honorar)(summe|wert)|fest-?preis|fix-?preis|pauschal(preis|summe))$/;
+/** Hours that were spent before the list was made. */
+const PRIOR = /^(ist|bisherige|verbrauchte|geleistete|gebuchte)[- ]?(stunden|std\.?|h)$|^(stunden|std\.?|h) (bisher|verbraucht|geleistet|ist)$|^(bisher|bereits) ?(geleistet|verbraucht|gebucht)?( (stunden|std\.?|h))$/;
 const EXTRA_WORK = /^regie/i;
 const clean = (heading: string) => heading.replace(/\s+/g, ' ').trim();
 /** What a heading stands for, null when that is not certain: such a column is named and left out. */
@@ -43,7 +50,10 @@ function columnOf(heading: string): Column | null {
   if (/^(kunde|kundin|kundenname|auftraggeber(in)?|firma|hausverwaltung)$/.test(h)) return 'customer';
   if (/^(name|objekte?|projekte?|bezeichnung|(objekt|projekt)(name|bezeichnung)|baustelle|einsatzort|standort|auftrag)$/.test(h)) return 'name';
   const plain = clean(h.replace(NET, ' ').replace(/[()[\]]|\b(in|eur|euro)\b|€/g, ' '));
+  if (PRIOR.test(plain)) return 'priorMinutes';
   if (OTHER.test(plain)) return null;
+  if (FEE.test(plain)) return 'fixedPrice';
+  if (/^((stunden|std\.?|h)[- ]?budget|budget[- ]?(stunden|std\.?|h)|budget in (stunden|std\.?|h))$/.test(plain)) return 'budgetMinutes';
   const money = plain !== h;
   if (/^(regie-?)?(stunden(verrechnungs)?(satz|preis)|verrechnungssatz)( ?\/ ?(h|std\.?))?$/.test(plain)) return 'rate';
   if (PER_HOUR.test(plain) && /^(preis|satz|betrag)?$/.test(plain.replace(PER_HOUR, '').trim())) return 'rate';
@@ -86,6 +96,13 @@ function columnsOf(heads: string[]): List['at'] {
     if (c === 'rate' && EXTRA_WORK.test(h.trim())) extra.push(i);
     else if (c && at[c] === undefined) at[c] = i;
   });
+  // next to a fee for all of it the hours are for all of it as well, unless they say otherwise
+  if (at.fixedPrice !== undefined && at.monthlyPrice === undefined && at.plannedMinutes !== undefined && at.budgetMinutes === undefined && !PER_MONTH.test(clean(heads[at.plannedMinutes]).toLowerCase().replace(/[()]/g, ''))) {
+    at.budgetMinutes = at.plannedMinutes;
+    delete at.plannedMinutes;
+  }
+  // where the month is paid, the hours worked are those of a month
+  if (at.monthlyPrice !== undefined) delete at.priorMinutes;
   // what extra work costs is the rate only where there is no other price
   if (extra.length && at.rate === undefined && at.monthlyPrice === undefined) at.rate = extra[0];
   return at;
@@ -135,9 +152,9 @@ function codeFor(name: string, taken: Set<string>): string {
 
 /** Something in the list is not what the project has. */
 const differs = (row: ListedProject, p: Known): boolean =>
-  ([[row.rate, p.hourly_rate], [row.monthlyPrice, p.monthly_price], [row.plannedMinutes, p.planned_minutes]] as const).some(([now, was]) => now !== null && now !== (was === null ? null : Number(was)));
+  ([[row.rate, p.hourly_rate], [row.monthlyPrice, p.monthly_price], [row.plannedMinutes, p.planned_minutes], [row.fixedPrice, p.fixed_price], [row.budgetMinutes, p.budget_minutes]] as const).some(([now, was]) => now !== null && now !== (was === null ? null : Number(was)));
 
-type Known = Pick<ProjectRow, 'code' | 'name' | 'customer'> & { hourly_rate: string | null; monthly_price: string | null; planned_minutes: number | null };
+type Known = Pick<ProjectRow, 'code' | 'name' | 'customer'> & { hourly_rate: string | null; monthly_price: string | null; planned_minutes: number | null; fixed_price: string | null; budget_minutes: number | null };
 function read({ at, lines }: List, known: Known[]): ListedProject[] {
   if (at.name === undefined) throw new ApiError(400, 'Keine Spalte mit dem Namen gefunden. Bitte die Überschriften mitkopieren, z. B. Name, Kunde, Stunden pro Monat, Pauschale.');
   if (!lines.length) throw new ApiError(400, 'Unter den Überschriften steht nichts.');
@@ -169,6 +186,10 @@ function read({ at, lines }: List, known: Known[]): ListedProject[] {
     // 1.25 € a month is none, and 1.200 hours could be either
     const price = (t: string) => (/^\d{1,3}(,\d{3})+( ?€)?$|^\d{3}\.\d{3}$/.test(t) ? null : euro(t));
     const rate = (t: string) => (/^\d{1,3}\.\d{3}$/.test(t) ? null : euro(t));
+    // for a whole project 148.000 € and 1.200 hours are nothing unusual
+    const whole = (t: string) => t.replace(/^\d{1,3}(\.\d{3})+(?![\d.])/, (x) => x.replace(/\./g, ''));
+    const fee = (t: string) => (/^\d{1,3}(,\d{3})+( ?€)?$/.test(t) ? null : euro(whole(t)));
+    const all = (t: string) => parseHours(short(whole(t.replace(/ ?(h|std\.?|stunden)$/i, ''))));
     const hours = (t: string) => (/^\d{1,3}\.\d{3}$/.test(t) ? null : parseHours(short(t)));
     const row: ListedProject = {
       row: i + 1,
@@ -180,8 +201,11 @@ function read({ at, lines }: List, known: Known[]): ListedProject[] {
       plannedMinutes: number('plannedMinutes', hours, 'Stunden pro Monat', 600_000),
       monthlyPrice: number('monthlyPrice', price, 'Pauschale', 999_999),
       rate: number('rate', rate, 'Stundensatz', 9999),
+      fixedPrice: number('fixedPrice', fee, 'Honorar', 99_999_999),
+      budgetMinutes: number('budgetMinutes', all, 'Stundenbudget', 60_000_000),
+      priorMinutes: number('priorMinutes', all, 'Bisherige Stunden', 60_000_000),
     };
-    if (row.rate !== null && row.monthlyPrice !== null) message ??= 'Entweder Stundensatz oder Pauschale, nicht beides';
+    if ([row.rate, row.monthlyPrice, row.fixedPrice].filter((x) => x !== null).length > 1) message ??= row.fixedPrice === null ? 'Entweder Stundensatz oder Pauschale, nicht beides' : 'Entweder Honorar für das ganze Projekt oder ein anderer Preis, nicht beides';
     const alike = (p: Pick<ProjectRow, 'name' | 'customer'>) => same(clean(p.name), name) && same(clean(p.customer ?? ''), clean(customer ?? ''));
     const twin = known.find(alike);
     const owner = given[i] ? known.find((p) => p.code === given[i]) : twin;
@@ -201,12 +225,12 @@ export async function importProjects(db: DbClient, s: Session, actor: AuditActor
   return inTx(db, async (c) => {
     // two clicks on the same list wait for each other
     if (!dryRun) await c.query(`select 1 from zt_orgs where id = $1 for update`, [s.org.id]);
-    const { rows: known } = await c.query<Known>(`select code, name, customer, hourly_rate, monthly_price, planned_minutes from zt_projects where org_id = $1`, [s.org.id]);
+    const { rows: known } = await c.query<Known>(`select code, name, customer, hourly_rate, monthly_price, planned_minutes, fixed_price, budget_minutes from zt_projects where org_id = $1`, [s.org.id]);
     const list = table(text);
     const rows = read(list, known);
     const fresh = dryRun ? [] : rows.filter((r) => r.state === 'new');
     for (const p of fresh) {
-      const { rows: made } = await c.query<ProjectRow>(`insert into zt_projects (org_id, code, name, customer, cost_center, billable, hourly_rate, monthly_price, planned_minutes) values ($1,$2,$3,$4,$5,$6,$7,$8,$9) returning *`, [s.org.id, p.code, p.name, p.customer, p.costCenter, p.rate !== null || p.monthlyPrice !== null, p.rate, p.monthlyPrice, p.plannedMinutes]);
+      const { rows: made } = await c.query<ProjectRow>(`insert into zt_projects (org_id, code, name, customer, cost_center, billable, hourly_rate, monthly_price, planned_minutes, fixed_price, budget_minutes, prior_minutes) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) returning *`, [s.org.id, p.code, p.name, p.customer, p.costCenter, p.rate !== null || p.monthlyPrice !== null || p.fixedPrice !== null, p.rate, p.monthlyPrice, p.plannedMinutes, p.fixedPrice, p.budgetMinutes, p.priorMinutes]);
       await audit(c, actor, s.org.id, 'project.create', 'project', made[0].id, null, made[0]);
     }
     return { rows, created: fresh.length, unused: list.unused, skipped: list.skipped };

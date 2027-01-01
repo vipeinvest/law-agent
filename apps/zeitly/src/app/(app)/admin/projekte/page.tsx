@@ -4,9 +4,9 @@ import { monthRange, toISODate } from '@/domain/time';
 import { hasRole, requireSession } from '@/lib/auth';
 import { fmtEuro, fmtH, fmtMonth } from '@/lib/format';
 import { prevMonth } from '@/lib/period';
-import { costlyProjects, NO_PROJECT, projectsFor, projectTotals, type ProjectTotal, type RatedProject } from '@/lib/project-report';
+import { costlyProjects, NO_PROJECT, projectsFor, projectProgress, projectTotals, tightBudgets, usedOf, type ProjectTotal, type RatedProject } from '@/lib/project-report';
 import { EmptyState, PageHeader } from '@/components/ui';
-import { ProjectsTable } from './ProjectsTable';
+import { Budget, ProjectsTable, type Used } from './ProjectsTable';
 
 export const dynamic = 'force-dynamic';
 const NOTHING: ProjectTotal = { minutes: 0, cost: 0, unrated: 0 };
@@ -19,7 +19,9 @@ export default async function ProjectsPage() {
   const [now, before] = [monthRange(y, m), monthRange(...prevMonth(y, m))];
   const { projects, only } = await projectsFor(db, s);
   const [hours, last] = [await projectTotals(db, s.org, now.from, now.to, only, projects), await projectTotals(db, s.org, before.from, before.to, only, projects)];
-  if (!hasRole(s.user, 'admin')) return <TeamProjects projects={projects.filter((p) => p.active || hours[p.id] || last[p.id]).map((p) => ({ id: p.id, code: p.code, name: p.name, customer: p.customer, planned: p.plannedMinutes, now: hours[p.id]?.minutes ?? 0, before: last[p.id]?.minutes ?? 0 }))} />;
+  const progress = await projectProgress(db, s.org, projects);
+  const tight = <TightBudgets projects={tightBudgets(projects, progress)} />;
+  if (!hasRole(s.user, 'admin')) return <TeamProjects tight={tight} projects={projects.filter((p) => p.active || hours[p.id] || last[p.id]).map((p) => ({ id: p.id, code: p.code, name: p.name, customer: p.customer, planned: p.plannedMinutes, budget: p.budgetMinutes, progress: usedOf(progress[p.id]), now: hours[p.id]?.minutes ?? 0, before: last[p.id]?.minutes ?? 0 }))} />;
   // a company that books no projects at all has nothing to sort out
   const booked = Object.keys({ ...hours, ...last }).some((k) => k !== NO_PROJECT);
   const loose = booked ? [{ range: before, minutes: last[NO_PROJECT]?.minutes ?? 0 }, { range: now, minutes: hours[NO_PROJECT]?.minutes ?? 0 }].filter((x) => x.minutes > 0) : [];
@@ -44,6 +46,7 @@ export default async function ProjectsPage() {
           </ul>
         </div>
       )}
+      {tight}
       {costly.length > 0 && (
         <div className="card p-4 mb-4 text-sm" data-testid="costly-projects">
           <p className="font-semibold">{lastMonth}: {costly.length === 1 ? 'Ein Projekt hat' : `${costly.length} Projekte haben`} mehr gekostet als gedacht</p>
@@ -60,16 +63,40 @@ export default async function ProjectsPage() {
           {costly.length > 5 && <p className="mt-1 text-muted">und {costly.length - 5} weitere in der Liste</p>}
         </div>
       )}
-      <ProjectsTable projects={projects.map((p) => ({ id: p.id, code: p.code, name: p.name, customer: p.customer, costCenter: p.cost_center, color: p.color, billable: p.billable, active: p.active, rate: p.rate, helperRate: p.helperRate, travelRate: p.travelRate, monthlyPrice: p.monthlyPrice, plannedMinutes: p.plannedMinutes, now: month(p, hours[p.id], false), before: month(p, last[p.id]) }))} />
+      <ProjectsTable projects={projects.map((p) => ({ id: p.id, code: p.code, name: p.name, customer: p.customer, costCenter: p.cost_center, color: p.color, billable: p.billable, active: p.active, rate: p.rate, helperRate: p.helperRate, travelRate: p.travelRate, monthlyPrice: p.monthlyPrice, plannedMinutes: p.plannedMinutes, fixedPrice: p.fixedPrice, budgetMinutes: p.budgetMinutes, priorMinutes: p.priorMinutes, progress: usedOf(progress[p.id]), now: month(p, hours[p.id], false), before: month(p, last[p.id]) }))} />
+    </div>
+  );
+}
+
+/** Before the hours are gone is the time to talk to the customer. */
+function TightBudgets({ projects }: { projects: ReturnType<typeof tightBudgets> }) {
+  if (!projects.length) return null;
+  return (
+    <div className="card p-4 mb-4 text-sm" data-testid="tight-budgets">
+      <p className="font-semibold">{projects.length === 1 ? 'Bei einem Projekt' : `Bei ${projects.length} Projekten`} ist das Stundenbudget fast verbraucht oder überschritten</p>
+      <ul className="mt-1 divide-y divide-line">
+        {projects.slice(0, 5).map((p) => (
+          <li key={p.id} className="flex flex-wrap justify-between gap-x-3 py-1.5">
+            <Link className="min-w-0 text-brand font-medium hover:underline [overflow-wrap:anywhere]" href={`/admin/projekte/${p.id}`}>
+              {p.name}
+            </Link>
+            <span className="tabular-nums">
+              {p.used}, {p.left < 0 ? `${fmtH(-p.left)} darüber` : `${fmtH(p.left)} übrig`}
+            </span>
+          </li>
+        ))}
+      </ul>
+      {projects.length > 5 && <p className="mt-1 text-muted">und {projects.length - 5} weitere in der Liste</p>}
     </div>
   );
 }
 
 /** For whoever leads a team: the hours of the own people, without rates and without changing projects. */
-function TeamProjects({ projects }: { projects: Array<{ id: string; code: string; name: string; customer: string | null; planned: number | null; now: number; before: number }> }) {
+function TeamProjects({ projects, tight }: { tight: React.ReactNode; projects: Array<{ budget: number | null; progress: Used | null; id: string; code: string; name: string; customer: string | null; planned: number | null; now: number; before: number }> }) {
   return (
     <div>
       <PageHeader title="Projekte & Kostenstellen" subtitle="Stunden deiner Leute je Projekt, als Nachweis für den Kunden zum Unterschreiben" />
+      {tight}
       {projects.length ? (
         <ul className="card divide-y divide-line text-sm">
           {projects.map((p) => (
@@ -78,6 +105,7 @@ function TeamProjects({ projects }: { projects: Array<{ id: string; code: string
                 <span className="min-w-0 [overflow-wrap:anywhere]">
                   <span className="font-medium">{p.name}</span>
                   <span className="block text-muted">{[p.code, p.customer].filter(Boolean).join(', ')}</span>
+                  {p.progress && <span className="block mt-1"><Budget u={p.progress} total={p.budget!} /><span className="block text-xs text-muted">alle Teams zusammen, seit Beginn</span></span>}
                 </span>
                 <span className="shrink-0 text-right tabular-nums">
                   {fmtH(p.now)}
