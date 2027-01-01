@@ -114,12 +114,14 @@ export async function crewDay(db: DbClient, s: Session, date: string): Promise<{
     db.query<{ user_id: string; status: PeriodRow['status'] }>(`select user_id, status from zt_periods where org_id = $1 and user_id = any($2::uuid[]) and year = $3 and month = $4`, [s.org.id, ids, Number(date.slice(0, 4)), Number(date.slice(5, 7))]),
   ]);
   const people = team.map((u) => {
+    const own = entries.filter((e) => e.user_id === u.id && e.date === date);
+    const booked = own.map((e) => (e.start_at && e.end_at ? `${toLocalTime(e.start_at, tz)}–${toLocalTime(e.end_at, tz)}` : fmtH(e.duration_minutes ?? 0)));
     const clock = clocks.find((t) => t.user_id === u.id && toISODate(t.started_at, tz) <= date);
     return {
       id: u.id,
       name: u.name,
-      state: absences.has(u.id) ? 'abwesend' : closedFor(s, periods.rows.find((p) => p.user_id === u.id)?.status) ? 'Monat abgeschlossen' : clock ? `Uhr läuft seit ${toLocalTime(clock.started_at, tz)}` : null,
-      booked: entries.filter((e) => e.user_id === u.id && e.date === date).map((e) => (e.start_at && e.end_at ? `${toLocalTime(e.start_at, tz)}–${toLocalTime(e.end_at, tz)}` : fmtH(e.duration_minutes ?? 0))),
+      state: absences.has(u.id) ? 'abwesend' : closedFor(s, periods.rows.find((p) => p.user_id === u.id)?.status) ? 'Monat abgeschlossen' : clock ? `Uhr läuft seit ${toLocalTime(clock.started_at, tz)}` : durationOnly(u, s.org, date) && own.some((e) => e.type !== 'oncall') ? `schon gebucht: ${booked.join(', ')}` : null,
+      booked,
     };
   });
   return { people, before: lastCrew(entries.filter((e) => e.created_by === s.user.id && e.date < date && e.type !== 'oncall'), tz) };
@@ -132,14 +134,17 @@ function lastCrew(entries: EntryRow[], tz: string): CrewBefore | null {
   const key = (e: EntryRow) => [isTravel(e.type), e.start_at, e.end_at, e.break_minutes, e.location, e.project_id].join();
   const byPart = new Map<string, EntryRow[]>();
   for (const e of on(date).filter((x) => x.start_at && x.end_at)) byPart.set(key(e), [...(byPart.get(key(e)) ?? []), e]);
-  const hoursOnly = on(date).filter((e) => !e.start_at && e.duration_minutes !== null).map((e) => e.user_id);
+  // whoever records hours only belongs to those who got their times in the same moment
+  const moment = (e: EntryRow) => +new Date(e.created_at);
+  const moments = new Set([...byPart.values()].flat().map(moment));
+  const hoursOnly = on(date).filter((e) => !e.start_at && e.duration_minutes !== null && moments.has(moment(e)));
   // what several did together; a booking of one alone is none of the crew's, unless the others have no times
   const [lists, together] = [[...byPart.values()], [...byPart.values()].filter((list) => list.length > 1)];
-  const shared = (together.length || !hoursOnly.length ? together : lists).sort(([x], [y]) => x.start_at!.localeCompare(y.start_at!)).slice(0, MAX_PARTS);
+  const shared = (together.length ? together : lists.filter((list) => hoursOnly.some((e) => moment(e) === moment(list[0])))).sort(([x], [y]) => x.start_at!.localeCompare(y.start_at!)).slice(0, MAX_PARTS);
   if (!shared.length) return null;
   return {
     date,
-    userIds: [...new Set([...shared.flat().map((e) => e.user_id), ...hoursOnly])],
+    userIds: [...new Set([...shared.flat().map((e) => e.user_id), ...hoursOnly.map((e) => e.user_id)])],
     parts: shared.map((list) => ({
       type: isTravel(list[0].type) ? 'travel' : 'work',
       start: toLocalTime(list[0].start_at!, tz),

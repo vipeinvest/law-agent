@@ -136,6 +136,14 @@ describe('a day for the whole crew', () => {
     const { before } = await crewDay(b.db, await b.session(gerhard), '2026-11-13');
     expect(before).toMatchObject({ date: DAY, parts: [{ start: '07:30', end: '16:00', breakMinutes: 30 }] });
     expect([...before!.userIds].sort()).toEqual([crew[0], hours].sort());
+    // hours that were entered for somebody else on their own do not belong to the crew
+    const other = await b.addUser('employee', 'Hanna Dauer', { recordMode: 'duration_only' }, gerhard);
+    await send([work('08:00', '12:00')], [other]);
+    const after = await crewDay(b.db, await b.session(gerhard), '2026-11-13');
+    expect(after.before!.userIds).not.toContain(other);
+    // and who has hours on the day already cannot get them a second time
+    expect((await crewDay(b.db, await b.session(gerhard), DAY)).people.find((p) => p.id === other)).toMatchObject({ state: 'schon gebucht: 4:00 h', booked: ['4:00 h'] });
+    await b.db.query(`update zt_users set active = false where id = $1`, [other]);
     await b.db.query(`update zt_users set active = false where id = $1`, [hours]);
   });
 
