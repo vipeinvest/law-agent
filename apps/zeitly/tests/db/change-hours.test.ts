@@ -6,7 +6,7 @@ vi.mock('next/headers', () => nextHeadersMock());
 
 import * as api from '@/app/api/admin/hours/route';
 import { contractOn, vacationFor, weekKey } from '@/domain/contract';
-import { addDays, toISODate } from '@/domain/time';
+import { addDays, toISODate, weekStart } from '@/domain/time';
 import type { Employment } from '@/domain/types';
 import { getSession } from '@/lib/auth';
 import { weekGroups } from '@/lib/change-hours';
@@ -83,6 +83,29 @@ describe('hours of several people', () => {
     expect(toBert.subject).toMatch(/^Your new working hours – /);
     expect(toBert.text).toContain('Deutsch:');
     expect([vacationFor(25, 5, 3), vacationFor(25, 5, 5), vacationFor(26, 5, 4), vacationFor(20, 4, 5)]).toEqual([15, 25, 21, 25]);
+  });
+
+  it('every other Friday off: two weeks in turn, with the vacation that belongs to four and a half days', async () => {
+    const weeks = { since: '2024-01-01', first: { 1: 540, 2: 540, 3: 540, 4: 540, 5: 360 }, second: { 1: 540, 2: 540, 3: 540, 4: 540 } };
+    const turn = { weeklyMinutes: 2340, workDays: [1, 2, 3, 4, 5], dayHours: null, weeks };
+    // the numbers have to be those of the two weeks
+    for (const wrong of [{ weeklyMinutes: 2400 }, { workDays: [1, 2, 3, 4] }, { weeks: { ...weeks, second: {} } }, { weeks: { ...weeks, since: '2024-01-02' } }, { dayHours: FRIDAY }]) expect((await change(admin, { ...turn, ...wrong })).status).toBe(400);
+    expect((await change(admin, { ...turn, tell: true })).body.changed).toBe(2);
+    const e = await emp(anna);
+    expect([e.weeks, e.vacationDaysPerYear, e.dailyPattern]).toEqual([weeks, 22.5, undefined]);
+    const monday = addDays(weekStart(NEXT), 7);
+    expect([0, 7, 14].map((n) => contractOn(e, addDays(monday, n)).weeklyMinutes).sort()).toEqual(contractOn(e, monday).weeklyMinutes === 2520 ? [2160, 2520, 2520] : [2160, 2160, 2520]);
+    const text = mail.getLastMails()[0].text;
+    expect(text).toMatch(/Woche ab \d+\.\d+\.20\d\d: Mo 9:00 h, Di 9:00 h, Mi 9:00 h, Do 9:00 h, Fr 6:00 h\n/);
+    expect(text).toMatch(/Woche ab \d+\.\d+\.20\d\d: Mo 9:00 h, Di 9:00 h, Mi 9:00 h, Do 9:00 h\n/);
+    expect(text).toContain('Danach geht es immer abwechselnd so weiter.\nWochenstunden: 39:00 h im Schnitt\nUrlaub im Jahr ab');
+    const group = (await groups()).find((g) => g.weeks)!;
+    expect([group.text, group.people.length]).toEqual(['39:00 h im Schnitt, abwechselnd Mo–Do 9:00, Fr 6:00 und Mo–Do 9:00', 2]);
+    // the turn can be moved by a week, and it ends with the next change
+    expect((await change(admin, { ...turn, week: group.week })).body.error).toBe('Die neue Arbeitszeit ist gleich wie die bisherige.');
+    expect((await change(admin, { ...turn, week: group.week, weeks: { ...weeks, since: '2024-01-08' } })).status).toBe(200);
+    expect((await change(admin, { week: weekKey(await emp(anna)) })).status).toBe(200);
+    expect([(await emp(anna)).weeks, (await emp(anna)).vacationDaysPerYear]).toEqual([undefined, 25]);
   });
 
   it('all of them or nobody, and nothing that somebody else changed meanwhile', async () => {

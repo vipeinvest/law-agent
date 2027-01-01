@@ -114,4 +114,21 @@ describe('a contract that changes on a day', () => {
     const pdf = await pdfText(await buildJournalPdf([mine] as never));
     expect(pdf).toContain('40:00 h, ab 15.10.');
   });
+
+  it('two weeks in turn: saved for one person, and the month, the leave and the papers go by them', async () => {
+    const weeks = { since: '2024-01-01', first: { 1: 540, 2: 540, 3: 540, 4: 540, 5: 360 }, second: { 1: 540, 2: 540, 3: 540, 4: 540 } };
+    const u = await b.addUser('employee', 'Bert Baustelle', full as never);
+    const turn = { ...full, weeklyMinutes: 2340, vacationDaysPerYear: 22.5, weeks };
+    expect((await save(u, { ...turn, targetMode: 'plan' })).status).toBe(400);
+    expect((await save(u, { ...turn, weeklyMinutes: 2400 })).status).toBe(400);
+    expect((await save(u, changeFrom(full, turn, '2026-11-02'))).status).toBe(200);
+    const fridays = (await month(u, 11)).days.filter((d) => d.weekday === 5).map((d) => d.targetMinutes);
+    expect([fridays, (await month(u, 10)).targetMinutes]).toEqual([fridays[0] ? [360, 0, 360, 0] : [0, 360, 0, 360], 22 * 480]);
+    await b.db.query(`insert into zt_absences (org_id, user_id, date_from, date_to, type, status) values ($1,$2,'2026-11-09','2026-11-22','vacation','approved')`, [b.orgId, u]);
+    expect((await vacationYear(b.db, await b.org(), await b.user(u), 2026, '2026-12-01')).taken).toBe(9);
+    const data = await evaluateOrgMonth(b.db, await b.session(owner), 2026, 11);
+    const mine = data.employees.find((e) => e.user.id === u)!;
+    expect([mine.summary.overtimeMinutes, mine.summary.mehrarbeitMinutes]).toEqual([0, 0]);
+    expect(await pdfText(await buildJournalPdf([mine] as never))).toContain('39:00 h im Schnitt');
+  });
 });

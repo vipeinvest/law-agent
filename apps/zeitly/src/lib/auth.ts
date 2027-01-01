@@ -5,7 +5,7 @@ import { langOf } from '@/i18n/server';
 import { cookies, headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { randomUUID } from 'node:crypto';
-import { contractOn } from '@/domain/contract';
+import { agreedOn } from '@/domain/contract';
 import { toISODate } from '@/domain/time';
 import { getDb, type Db, type DbClient } from '@/db/client';
 import { env } from './env';
@@ -372,7 +372,7 @@ export async function apiSession(min?: Role, opts: { afterTrial?: 'open' } = {})
 
 export function sessionContext(s: Session) {
   const rules = orgRules(s.org);
-  return { rules, theme: orgTheme(s.org), employment: contractOn(userEmployment(s.user, rules), toISODate(new Date(), rules.timeZone)) };
+  return { rules, theme: orgTheme(s.org), employment: agreedOn(userEmployment(s.user, rules), toISODate(new Date(), rules.timeZone)) };
 }
 
 export type { Db };

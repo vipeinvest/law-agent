@@ -3,10 +3,12 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'rea
 import { useRouter } from 'next/navigation';
 import { Field, Spinner } from '@/components/ui';
 import { DayHoursFields, dayHoursProblem } from '@/components/DayHoursFields';
+import { TwoWeeksFields, turnProblem } from '@/components/TwoWeeksFields';
 import { HoursInput } from '@/components/HourInputs';
 import { ROLE_LABELS, WEEKDAYS_SHORT } from '@/lib/format';
-import { beyondText, beyondWeek, changeFrom, currentSince, replacedBy, describeContract, sameContract, vacationFor, withVacationDays } from '@/domain/contract';
+import { beyondText, beyondWeek, changeFrom, currentSince, replacedBy, describeContract, sameContract, vacationFor, weekDaysOf, withVacationDays } from '@/domain/contract';
 import { dayTexts, fitsWeek, readDays, usualDayHours, type DayHours, type DayTexts } from '@/domain/day-hours';
+import { readTurn, turnTexts, type TurnTexts } from '@/domain/two-weeks';
 import { isYouth } from '@/domain/youth';
 import { leadOf, PROBATIONS, probationEnd, type Probation } from '@/domain/contract-dates';
 import { formatHoursInput, parseHours } from '@/domain/hours';
@@ -84,6 +86,7 @@ export function EmployeeForm({ initial, version: opened, managers, departments, 
     setOwnVacation(false);
     setHours(hoursOf(initial.employment));
     setDays({ texts: dayTexts(initial.employment.dailyPattern), own: !!initial.id });
+    setTurn(initial.employment.weeks ? turnTexts(initial.employment.weeks) : null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [opened]);
   const [sendInvite, setSendInvite] = useState(true);
@@ -107,6 +110,18 @@ export function EmployeeForm({ initial, version: opened, managers, departments, 
   const [days, setDays] = useState<{ texts: DayTexts | null; own: boolean }>({ texts: dayTexts(emp.dailyPattern), own: !!v.id });
   const follow = (weeklyMinutes: number | null, workDays: number[]) => !days.own && usual && setDays({ texts: dayTexts(usualDayHours({ defaultDayHours: usual.dayHours }, { weeklyMinutes: weeklyMinutes ?? 0, workDays })), own: false });
   const byRoster = emp.targetMode === 'plan';
+  /** Two weeks in turn as typed; hours, days and vacation follow them. */
+  const [turn, setTurn] = useState<TurnTexts | null>(emp.weeks ? turnTexts(emp.weeks) : null);
+  const vacationOf = (t: Pick<Employment, 'workDays' | 'weeks'>) => (ownVacation || !t.workDays.length ? {} : { vacationDaysPerYear: vacationFor(saved.vacationDaysPerYear, weekDaysOf(saved), weekDaysOf(t)) });
+  function changeTurn(texts: TurnTexts | null) {
+    setTurn(texts);
+    setDays({ texts: null, own: true });
+    const read = texts && readTurn(texts);
+    if (read && !read.weeks) return;
+    const t = read ? { workDays: read.workDays, weeks: read.weeks! } : { workDays: emp.workDays, weeks: undefined };
+    setEmp({ ...t, ...vacationOf(t) });
+    if (read) setHours({ ...hours, weekly: formatHoursInput(read.weeklyMinutes) });
+  }
   /** Hours of the days that were stored and that nobody touched, whether they make up the week or not. */
   const untouched = (weeklyMinutes: number) => !!v.id && !!saved.dailyPattern && weeklyMinutes === saved.weeklyMinutes && emp.targetMode === saved.targetMode && JSON.stringify([emp.workDays, days.texts]) === JSON.stringify([saved.workDays, dayTexts(saved.dailyPattern)]);
   const patternNow = (weeklyMinutes: number): DayHours | undefined => {
@@ -167,7 +182,7 @@ export function EmployeeForm({ initial, version: opened, managers, departments, 
     const maxMonthMinutes = hours.month.trim() ? parseHours(hours.month) : null;
     if (hours.month.trim() && (maxMonthMinutes === null || maxMonthMinutes < 60 || maxMonthMinutes > 18000)) return refuse('e-month', 'Nicht gespeichert: Bitte bei „Höchstens Stunden im Monat“ eine Zahl von 1 bis 300 angeben oder das Feld leeren.');
     if (v.active && emp.endDate && emp.startDate && emp.endDate < emp.startDate) return refuse('e-end', `Nicht gespeichert: Der Austritt liegt vor dem Eintritt am ${fmtDate(emp.startDate)}. Bei einem Wiedereintritt das Eintrittsdatum lassen, wie es war, und unten „Kommt wieder ab“ verwenden.`);
-    const wrongDays = byRoster || emp.recordsTime === false || untouched(weeklyMinutes) ? null : dayHoursProblem('e-days', emp.workDays, weeklyMinutes, days.texts);
+    const wrongDays = byRoster || emp.recordsTime === false || untouched(weeklyMinutes) ? null : turn ? turnProblem('e-turn', turn) : dayHoursProblem('e-days', emp.workDays, weeklyMinutes, days.texts);
     if (wrongDays) return refuse(wrongDays.field, `Nicht gespeichert: ${wrongDays.text}`);
     let contract: Employment = { ...emp, weeklyMinutes, dailyPattern: patternNow(weeklyMinutes), earlier: withVacationDays(emp.earlier, saved.vacationDaysPerYear) };
     if (asksFrom) {
@@ -217,7 +232,7 @@ export function EmployeeForm({ initial, version: opened, managers, departments, 
 
   // also for people who record no time: they have vacation, too
   const vacationField = (
-    <Field label="Urlaubsanspruch (Arbeitstage/Jahr)" htmlFor="e-vac" hint={!ownVacation && emp.vacationDaysPerYear !== saved.vacationDaysPerYear ? `An ${emp.workDays.length} Arbeitstage pro Woche angepasst.` : undefined}>
+    <Field label="Urlaubsanspruch (Arbeitstage/Jahr)" htmlFor="e-vac" hint={!ownVacation && emp.vacationDaysPerYear !== saved.vacationDaysPerYear ? `An ${String(weekDaysOf(emp)).replace('.', ',')} Arbeitstage pro Woche angepasst.` : undefined}>
       <input id="e-vac" type="number" step="0.5" className="input" value={emp.vacationDaysPerYear} onChange={(e) => {
         setOwnVacation(true);
         setEmp({ vacationDaysPerYear: Number(e.target.value) });
@@ -377,30 +392,37 @@ export function EmployeeForm({ initial, version: opened, managers, departments, 
               </div>
             )}
             <Field label="Wochenstunden laut Vertrag" htmlFor="e-wh">
-              <HoursInput id="e-wh" value={hours.weekly} onChange={(weekly) => {
-                setHours({ ...hours, weekly });
-                follow(parseHours(weekly), emp.workDays);
-              }} />
+              {turn ? (
+                <p id="e-wh" className="py-2">{formatMinutes(weekNow)} h im Schnitt</p>
+              ) : (
+                <HoursInput id="e-wh" value={hours.weekly} onChange={(weekly) => {
+                  setHours({ ...hours, weekly });
+                  follow(parseHours(weekly), emp.workDays);
+                }} />
+              )}
               {beyondWeek(typed, rules) > 0 && (
                 <p className="text-xs text-amber-800 mt-1" data-testid="beyond-week">
                   {beyondText(typed, rules)} Ist bei euch Vollzeit 40 Stunden, ändere es unter Einstellungen bei den Arbeitszeitregeln.
                 </p>
               )}
             </Field>
+            <div className={turn ? 'sm:col-span-2' : undefined}>
             <Field label="Arbeitstage">
-              <div className="flex gap-1 flex-wrap">
+              {!turn && <div className="flex gap-1 flex-wrap">
                 {[1, 2, 3, 4, 5, 6, 7].map((d) => (
                   <button type="button" key={d} className={`btn btn-sm ${emp.workDays.includes(d) ? 'btn-secondary' : 'btn-ghost border border-line'}`} aria-pressed={emp.workDays.includes(d)} onClick={() => {
                     const workDays = emp.workDays.includes(d) ? emp.workDays.filter((x) => x !== d) : [...emp.workDays, d].sort();
-                    setEmp({ workDays, ...(ownVacation || !workDays.length ? {} : { vacationDaysPerYear: vacationFor(saved.vacationDaysPerYear, saved.workDays.length, workDays.length) }) });
+                    setEmp({ workDays, ...vacationOf({ workDays }) });
                     follow(parseHours(hours.weekly), workDays);
                   }}>
                     {WEEKDAYS_SHORT[d - 1]}
                   </button>
                 ))}
-              </div>
-              {!byRoster && <DayHoursFields id="e-days" workDays={emp.workDays} weeklyMinutes={parseHours(hours.weekly)} value={days.texts} onChange={(texts) => setDays({ texts, own: true })} />}
+              </div>}
+              {!byRoster && !turn && <DayHoursFields id="e-days" workDays={emp.workDays} weeklyMinutes={parseHours(hours.weekly)} value={days.texts} onChange={(texts) => setDays({ texts, own: true })} />}
+              {!byRoster && <TwoWeeksFields id="e-turn" workDays={emp.workDays} weeklyMinutes={parseHours(hours.weekly)} day={(mode === 'from' && valid.date) || today} value={turn} onChange={changeTurn} />}
             </Field>
+            </div>
             {emp.recordsTime !== false && vacationField}
             {emp.recordsTime !== false && startField}
             {emp.recordsTime !== false && termFields}
@@ -491,7 +513,11 @@ export function EmployeeForm({ initial, version: opened, managers, departments, 
                 <div className="pt-2 border-t border-line mt-2">
                   <div className="font-medium mb-1">Dienstplan</div>
                   <label className="flex items-center gap-2">
-                    <input type="checkbox" checked={emp.targetMode === 'plan'} onChange={(e) => setEmp({ targetMode: e.target.checked ? 'plan' : 'contract' })} /> Soll-Zeit aus veröffentlichtem Dienstplan (statt Vertragsmuster) – für Teilzeit mit wechselnden Tagen
+                    <input type="checkbox" checked={emp.targetMode === 'plan'} onChange={(e) => {
+                      // a roster has its own weeks
+                      if (e.target.checked) setTurn(null);
+                      setEmp({ targetMode: e.target.checked ? 'plan' : 'contract', ...(e.target.checked && { weeks: undefined, ...vacationOf({ workDays: emp.workDays }) }) });
+                    }} /> Soll-Zeit aus veröffentlichtem Dienstplan (statt Vertragsmuster) – für Teilzeit mit wechselnden Tagen
                   </label>
                   <label className="flex items-center gap-2 mt-1">
                     <input type="checkbox" checked={!!emp.autoAdoptPlan} onChange={(e) => setEmp({ autoAdoptPlan: e.target.checked })} /> Geplante Schichten nachts automatisch als Ist übernehmen, wenn nichts gebucht wurde (Negativzeiterfassung; Korrektur durch MA bleibt möglich)
@@ -520,9 +546,9 @@ export function EmployeeForm({ initial, version: opened, managers, departments, 
             <input type="radio" name="valid" checked={mode === 'always'} onChange={() => setValid({ mode: 'always', date: '' })} />{' '}
             {begins >= today ? `Von Beginn an: Das Zeitkonto startet erst am ${fmtDate(begins)}` : `Korrektur: Die bisherige Angabe war falsch${since ? `, auch für die Zeit seit ${fmtDate(since)}` : ' (gilt auch rückwirkend)'}`}
           </label>
-          {(emp.workDays.length !== saved.workDays.length || emp.vacationDaysPerYear !== saved.vacationDaysPerYear) && (
+          {(weekDaysOf(emp) !== weekDaysOf(saved) || emp.vacationDaysPerYear !== saved.vacationDaysPerYear) && (
             <p className="mt-1 text-amber-800">
-              {emp.workDays.length !== saved.workDays.length
+              {weekDaysOf(emp) !== weekDaysOf(saved)
                 ? 'Die Zahl der Arbeitstage ändert sich, bitte prüfe auch den Urlaubsanspruch. Den neuen Anspruch zählt das Urlaubskonto ab dem nächsten 1. Jänner. Was am Tag des Wechsels offen ist, rechnet Fairhours dann im Reiter „Urlaub“ um, du musst es nur bestätigen.'
                 : 'Für das Urlaubskonto zählt der Vertrag am 1. Jänner. Bei einem Wechsel während des Jahres trage den Unterschied im Urlaubskonto der Person als Korrektur ein.'}
             </p>

@@ -34,7 +34,7 @@ import type { ExtraWeek } from './extra-hours';
 import { workedWithin } from './breaks';
 import { flexLimits, missesCore, outsideFrame } from './flex';
 import { isForAdults, isYouth, youthFindings, youthRestMinutes } from './youth';
-import { contractOn, contractsBetween } from './contract';
+import { agreedOn, contractOn, contractsBetween } from './contract';
 import { inOtherJob } from './stays';
 import { holidayMap, yearsInRange, type Holiday } from './holidays';
 import { ABSENCE_TYPES, absencesOf, balanceOf, dailyTargetMinutes, expandAbsences, isEmployed, workdayOf } from './workday';
@@ -604,7 +604,9 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary & { extraWee
   };
   /** With flexitime a week up to 50 hours is credit until the period ends; settled as overtime it would be gone from there. */
   const inFlexitime = (lastDay: ISODate) => !!settling && contractOn(emp, lastDay).gleitzeit;
-  const weeklyLimit = (lastDay: ISODate) => (inFlexitime(lastDay) ? Math.max(weeklyThreshold, 3000) : weeklyThreshold);
+  /** With two weeks in turn the limits of a week move with its hours: on average they are those of every other contract. */
+  const turn = (day: ISODate) => contractOn(emp, day).weeklyMinutes - agreedOn(emp, day).weeklyMinutes;
+  const weeklyLimit = (lastDay: ISODate) => (inFlexitime(lastDay) ? Math.max(weeklyThreshold, 3000) : weeklyThreshold + turn(lastDay));
   /**
    * Hours of paid days off, which count towards the week as if they had been worked: whoever works on Saturday after a
    * public holiday, vacation or sick leave does overtime like in any other week. Not time off in lieu, which is time that
@@ -773,10 +775,10 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary & { extraWee
       const whole = closingDay(w) <= today && w.days.some((d) => input.plannedMinutes?.[d.date]) && w.days.every((d) => byPlan(d) && isEmployed(emp, d.date) && !d.beforeAccount && !(d.isHoliday && unplanned(d)) && !contractByDay.get(d.date)!.unpaid);
       rosterByWeek.set(w.isoWeek, { over, toDate, level, levelToDate: Math.min(level, soFar), held: over, short: whole ? Math.max(0, weeklyContract - due) : 0, left: whole ? Math.max(0, weeklyContract - Math.max(due, nonOT)) : 0 });
     }
-    if ((inUse.length ? inUse : w.days).some((d) => contractOn(emp, d.date).weeklyMinutes < rules.fullTimeWeeklyMinutes)) {
+    if ((inUse.length ? inUse : w.days).some((d) => agreedOn(emp, d.date).weeklyMinutes < rules.fullTimeWeeklyMinutes)) {
       // time off in lieu is time that was moved: hours of another day of the same week stand for it
       const moved = w.days.reduce((s, d) => s + contractByDay.get(d.date)!.timeOff, 0);
-      const ma = Math.max(0, Math.min(nonOT - moved, rules.fullTimeWeeklyMinutes) - weeklyContract);
+      const ma = Math.max(0, Math.min(nonOT - moved, rules.fullTimeWeeklyMinutes + turn(lastDay)) - weeklyContract);
       if (!flexible) mehrarbeitByWeek.set(w.isoWeek, ma);
       contractByWeek.set(w.isoWeek, weeklyContract);
       const difference = differenceIn(w);

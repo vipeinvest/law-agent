@@ -1,4 +1,4 @@
-import { contractOn, contractsBetween } from './contract';
+import { contractOn, contractsBetween, weekDaysOf } from './contract';
 import { addDays, diffDays } from './time';
 import type { Employment, ISODate, OrgRules } from './types';
 
@@ -77,7 +77,7 @@ export function afterEnd(emp: Employment, year: number, entitlement: number, rul
  */
 export function vacationAtEnd(emp: Employment, v: { year: number; available: number; entitlement: number; carryOver: number | null; start: { date: string; days: number } | null; corrections: number; after: number; taken: number; ahead: number }): VacationAtEnd {
   const from = contractDay(emp, v.year);
-  const other = contractsBetween(emp, from, emp.endDate!).some(({ contract: c }, _, [{ contract: first }]) => c.vacationDaysPerYear !== first.vacationDaysPerYear || c.workDays.length !== first.workDays.length);
+  const other = contractsBetween(emp, from, emp.endDate!).some(({ contract: c }, _, [{ contract: first }]) => c.vacationDaysPerYear !== first.vacationDaysPerYear || weekDaysOf(c) !== weekDaysOf(first));
   const check = other ? 'contract' : v.start && (v.start.date.slice(0, 4) === emp.startDate?.slice(0, 4) || overNewYear(emp)) ? 'start' : null;
   const used = round(v.taken + v.ahead);
   const rest = round(v.available - v.after - used);

@@ -3,7 +3,7 @@ import type { DbClient } from '@/db/client';
 import { addDays, diffDays, isoWeekday, monthRange } from '@/domain/time';
 import type { AbsenceType, Employment } from '@/domain/types';
 import { countAbsenceDays, dailyTargetMinutes, expandAbsences } from '@/domain/workday';
-import { contractOn, contractsBetween } from '@/domain/contract';
+import { agreedOn, contractOn, contractsBetween, weekDaysOf } from '@/domain/contract';
 import { contractAt, spells } from '@/domain/stays';
 import { afterEnd, entitlementOf, shareOfYear, workingYear } from '@/domain/vacation';
 import { ApiError } from './api';
@@ -249,7 +249,7 @@ const startsLater = (booked: VacationBooking[], date: string, today: string) => 
 export function workdaySwitches(emp: Employment, today: string): Array<{ from: string; before: number; after: number }> {
   return contractsBetween(emp, addDays(proposedFrom(today), -1), today)
     .slice(1)
-    .map(({ from, contract }) => ({ from, before: contractOn(emp, addDays(from, -1)).workDays.length, after: contract.workDays.length }))
+    .map(({ from, contract }) => ({ from, before: weekDaysOf(agreedOn(emp, addDays(from, -1))), after: weekDaysOf(contract) }))
     .filter((x) => x.before && x.after && x.before !== x.after && !(emp.startDate && x.from <= emp.startDate) && !(emp.endDate && x.from > emp.endDate));
 }
 
@@ -331,7 +331,7 @@ export async function careLeave(db: DbClient, org: OrgRow, user: UserRow, day: s
   const mine = absences.some((a) => a.type === 'care_leave' && a.status !== 'rejected');
   const shifts = mine && byRoster(employment) ? await listPublishedShifts(db, org.id, ...week, user.id) : [];
   const days = mine ? countAbsenceDays({ rules, employment, absences: absences.map(toAbsence), plannedMinutes: plannedByDay(shifts, absences), from, to, includeRequested: true }).care_leave : 0;
-  return { from, to, days: round(days), week: contractOn(employment, day).workDays.length };
+  return { from, to, days: round(days), week: weekDaysOf(agreedOn(employment, day)) };
 }
 
 /** Working days that one absence takes, as if it were approved. */

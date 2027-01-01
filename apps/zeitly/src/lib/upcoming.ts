@@ -1,6 +1,6 @@
 import 'server-only';
 import type { DbClient } from '@/db/client';
-import { contractOn } from '@/domain/contract';
+import { agreedOn, weekDaysOf } from '@/domain/contract';
 import { needsWorkPermit } from '@/domain/onboarding';
 import { SUBSIDY_STAFF } from '@/domain/sick-leave';
 import { addDays, addYears } from '@/domain/time';
@@ -44,8 +44,8 @@ export async function upcoming(db: DbClient, org: OrgRow, today: string): Promis
     const who = { id: u.id, name: u.name };
     const [permit, last] = [permits.get(u.id), emp.endDate];
     const jubilee = emp.startDate ? addYears(emp.startDate, SERVICE_YEARS) : null;
-    const contract = contractOn(emp, today);
-    const sixWeeks = contract.vacationDaysPerYear >= 6 * contract.workDays.length;
+    const contract = agreedOn(emp, today);
+    const sixWeeks = contract.vacationDaysPerYear >= 6 * weekDaysOf(contract);
     return [
       ...(permit && !(last && last < permit) ? [{ ...who, date: permit, kind: 'permit' as const }] : []),
       ...(last && last <= addDays(today, LAST_DAY_DAYS) ? [{ ...who, date: last, kind: 'last_day' as const }] : []),

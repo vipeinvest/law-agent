@@ -54,7 +54,7 @@ export default async function RosterPage({ searchParams }: { searchParams: { w?:
   const contractOf = (u: UserRow) => {
     const emp = contractAt(userEmployment(u, orgRules(s.org)), monday);
     const contracts = contractsBetween(emp, monday, addDays(monday, 6)).map((c) => c.contract);
-    const weeklyMinutes = contracts.length === 1 ? contracts[0].weeklyMinutes : Array.from(eachDay(monday, addDays(monday, 6))).reduce((sum, d) => sum + dailyTargetMinutes(contractOn(emp, d), isoWeekday(d)), 0);
+    const weeklyMinutes = contracts.length === 1 ? contractOn(emp, monday).weeklyMinutes : Array.from(eachDay(monday, addDays(monday, 6))).reduce((sum, d) => sum + dailyTargetMinutes(contractOn(emp, d), isoWeekday(d)), 0);
     return { weeklyMinutes: Math.round(weeklyMinutes), targetMode: contracts.some((c) => c.targetMode === 'plan') ? 'plan' : 'contract' };
   };
 

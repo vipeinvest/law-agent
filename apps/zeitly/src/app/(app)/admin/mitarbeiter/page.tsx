@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { contractOn } from '@/domain/contract';
+import { agreedOn } from '@/domain/contract';
 import { isYouth } from '@/domain/youth';
 import { toISODate } from '@/domain/time';
 import { getDb } from '@/db/client';
@@ -147,7 +147,7 @@ export default async function EmployeesPage({ searchParams }: { searchParams: { 
             </thead>
             <tbody>
               {found.map((u) => {
-                const e = contractOn(userEmployment(u, rules), today);
+                const e = agreedOn(userEmployment(u, rules), today);
                 return (
                   <tr key={u.id} className={u.active ? '' : 'opacity-60'}>
                     <td>

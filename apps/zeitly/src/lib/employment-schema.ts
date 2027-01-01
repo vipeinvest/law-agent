@@ -1,14 +1,19 @@
 import { z } from 'zod';
-import { sameDays } from '@/domain/contract';
+import { sameDays, termsOfWeeks } from '@/domain/contract';
 import { fitsWeek } from '@/domain/day-hours';
 import { isoDate } from '@/domain/fields';
+import { weekStart } from '@/domain/time';
 import type { ContractTerms } from '@/domain/types';
 import { ApiError } from './api';
+
+const week = z.record(z.string().regex(/^[1-7]$/), z.number().int().min(1).max(720)).refine((h) => Object.keys(h).length > 0, 'In jeder der beiden Wochen muss es einen Arbeitstag geben.');
+export const twoWeeksSchema = z.object({ since: isoDate.refine((d) => weekStart(d) === d, 'Die erste Woche beginnt an einem Montag.'), first: week, second: week });
 
 const terms = {
   weeklyMinutes: z.number().int().min(0).max(3600),
   workDays: z.array(z.number().int().min(1).max(7)).min(0).max(7),
   dailyPattern: z.record(z.string(), z.number().int().min(0).max(720)).optional(),
+  weeks: twoWeeksSchema.optional(),
   gleitzeit: z.boolean(),
   allIn: z.boolean(),
   targetMode: z.enum(['contract', 'plan']).optional(),
@@ -41,8 +46,13 @@ export const employmentSchema = z.object({
   helper: z.boolean().optional(),
 });
 
-/** Hours of single days have to make up the week. What was stored before stays as it is while nothing of it changes. */
+/** Hours of single days have to make up the week, two weeks in turn its average. What was stored before stays as it is while nothing of it changes. */
 export function assertDayHours(next: ContractTerms, stored?: ContractTerms | null): void {
+  if (next.weeks) {
+    const both = termsOfWeeks(next.weeks);
+    if (next.targetMode !== 'plan' && !next.dailyPattern && both.weeklyMinutes === next.weeklyMinutes && String(both.workDays) === String([...next.workDays].sort())) return;
+    throw new ApiError(400, 'Die beiden Wochen passen nicht zu den Wochenstunden und Arbeitstagen.');
+  }
   if (!next.dailyPattern || next.targetMode === 'plan' || fitsWeek(next.workDays, next.weeklyMinutes, next.dailyPattern)) return;
   if (stored?.dailyPattern && sameDays(next, stored)) return;
   throw new ApiError(400, 'Die Stunden der Tage ergeben zusammen nicht die Wochenstunden.');

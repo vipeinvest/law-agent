@@ -1,27 +1,45 @@
 import { describeDayHours } from './day-hours';
-import { addDays, formatMinutes } from './time';
-import type { ContractTerms, Employment, ISODate, OrgRules } from './types';
+import { addDays, diffDays, formatMinutes, weekStart } from './time';
+import type { ContractTerms, Employment, ISODate, OrgRules, TwoWeeks } from './types';
 
-const FIELDS = ['weeklyMinutes', 'workDays', 'dailyPattern', 'gleitzeit', 'allIn', 'targetMode', 'vacationDaysPerYear'] as const satisfies ReadonlyArray<keyof ContractTerms>;
+const FIELDS = ['weeklyMinutes', 'workDays', 'dailyPattern', 'weeks', 'gleitzeit', 'allIn', 'targetMode', 'vacationDaysPerYear'] as const satisfies ReadonlyArray<keyof ContractTerms>;
 
 function termsOf(emp: Employment): ContractTerms {
   return Object.fromEntries(FIELDS.filter((f) => emp[f] !== undefined).map((f) => [f, emp[f]])) as unknown as ContractTerms;
 }
 
-/** The contract as it is on a day. What does not change over time (hire date, opening balance …) stays as it is. */
+/** Whether a day is in a first of two weeks in turn. */
+export const inFirstWeek = (weeks: TwoWeeks, date: ISODate): boolean => diffDays(weekStart(weeks.since), weekStart(date)) % 14 === 0;
+
+/** The contract as it is on a day: with two weeks in turn, hours and days are those of its week. */
 export function contractOn(emp: Employment, date: ISODate): Employment {
+  const agreed = agreedOn(emp, date);
+  const { weeks, ...c } = agreed;
+  if (!weeks || c.targetMode === 'plan') return agreed;
+  const dailyPattern = inFirstWeek(weeks, date) ? weeks.first : weeks.second;
+  return { ...c, dailyPattern, workDays: daysOfWeek(dailyPattern), weeklyMinutes: sumOfWeek(dailyPattern) };
+}
+const daysOfWeek = (hours: NonNullable<Employment['dailyPattern']>) => [1, 2, 3, 4, 5, 6, 7].filter((d) => (hours[d] ?? 0) > 0);
+const sumOfWeek = (hours: NonNullable<Employment['dailyPattern']>) => Object.values(hours).reduce<number>((n, m) => n + (m ?? 0), 0);
+/** What two weeks in turn come to: the average of their hours, and the days of both. */
+export const termsOfWeeks = ({ first, second }: Pick<TwoWeeks, 'first' | 'second'>) => ({ weeklyMinutes: Math.round((sumOfWeek(first) + sumOfWeek(second)) / 2), workDays: daysOfWeek({ ...first, ...second }) });
+/** Working days a week, 4.5 with every other Friday off. */
+export const weekDaysOf = (t: Pick<ContractTerms, 'workDays' | 'weeks'>): number => (t.weeks ? (daysOfWeek(t.weeks.first).length + daysOfWeek(t.weeks.second).length) / 2 : t.workDays.length);
+
+/** What is agreed on a day. What does not change over time (hire date, opening balance …) stays as it is. */
+export function agreedOn(emp: Employment, date: ISODate): Employment {
   if (!emp.earlier?.length) return emp;
   const { earlier, ...now } = emp;
   const then = earlier.find((e) => date <= e.until);
   if (!then) return now;
   const { until: _until, ...terms } = then;
-  return { ...now, dailyPattern: undefined, targetMode: undefined, ...terms };
+  return { ...now, dailyPattern: undefined, weeks: undefined, targetMode: undefined, ...terms };
 }
 
-/** The contracts that apply between two days, each with its first day in that time. */
+/** The contracts that apply between two days, each with its first day in that time; two weeks in turn are one. */
 export function contractsBetween(emp: Employment, from: ISODate, to: ISODate): Array<{ from: ISODate; contract: Employment }> {
   const starts = [from, ...(emp.earlier ?? []).map((e) => addDays(e.until, 1)).filter((d) => d > from && d <= to)];
-  return starts.map((d) => ({ from: d, contract: contractOn(emp, d) }));
+  return starts.map((d) => ({ from: d, contract: agreedOn(emp, d) }));
 }
 
 /** First day of the contract that is entered last; null when there was never another one. */
@@ -30,8 +48,10 @@ export function currentSince(emp: Pick<Employment, 'earlier'>): ISODate | null {
   return last ? addDays(last.until, 1) : null;
 }
 
+/** The same turn has the same key, whichever of its Mondays was entered. */
+const weeksKey = (w: TwoWeeks) => (inFirstWeek(w, '2024-01-01') ? [w.first, w.second] : [w.second, w.first]).map((h) => [1, 2, 3, 4, 5, 6, 7].map((d) => h[d] || 0));
 /** Hours of single days as far as they matter: a roster has its own, and days off need none. */
-const patternOf = (t: ContractTerms) => (t.targetMode === 'plan' ? [] : [...t.workDays].sort().map((d) => t.dailyPattern?.[d] ?? null));
+const patternOf = (t: ContractTerms) => (t.targetMode === 'plan' ? [] : t.weeks ? weeksKey(t.weeks) : [...t.workDays].sort().map((d) => t.dailyPattern?.[d] ?? null));
 const key = (t: ContractTerms) => JSON.stringify([t.weeklyMinutes, [...t.workDays].sort(), patternOf(t), !!t.gleitzeit, !!t.allIn, t.targetMode ?? 'contract']);
 const sameVacation = (a: ContractTerms, b: ContractTerms) => a.vacationDaysPerYear === undefined || b.vacationDaysPerYear === undefined || a.vacationDaysPerYear === b.vacationDaysPerYear;
 /** Hours and days of a contract as one text: whoever has the same one works the same week. */
@@ -60,7 +80,7 @@ export const withVacationDays = (earlier: Employment['earlier'], days: number): 
 export function changeFrom(before: Employment, next: Employment, from: ISODate): Employment {
   const earlier = withVacationDays(before.earlier, before.vacationDaysPerYear).filter((e) => e.until < from);
   const lastDay = addDays(from, -1);
-  if (!(next.startDate && from <= next.startDate) && earlier.at(-1)?.until !== lastDay) earlier.push({ ...termsOf(contractOn(before, lastDay)), until: lastDay });
+  if (!(next.startDate && from <= next.startDate) && earlier.at(-1)?.until !== lastDay) earlier.push({ ...termsOf(agreedOn(before, lastDay)), until: lastDay });
   return { ...next, earlier: earlier.length ? earlier : undefined };
 }
 
@@ -78,7 +98,7 @@ export function describeDays(workDays: number[]): string {
 }
 /** "38:30 h, Mo–Fr, Gleitzeit" or "38:30 h, Mo–Do 8:30, Fr 4:30", with the vacation days when they differ from those of `other`. */
 export function describeContract(t: ContractTerms, other?: ContractTerms): string {
-  return [`${formatMinutes(t.weeklyMinutes)} h`, t.dailyPattern && t.targetMode !== 'plan' ? describeDayHours(t.workDays, t.dailyPattern) : describeDays(t.workDays), t.gleitzeit && 'Gleitzeit', t.allIn && 'All-in', t.targetMode === 'plan' && 'Soll aus Dienstplan', other && !sameVacation(t, other) && `${String(t.vacationDaysPerYear).replace('.', ',')} Urlaubstage`].filter(Boolean).join(', ');
+  return [`${formatMinutes(t.weeklyMinutes)} h${t.weeks ? ' im Schnitt' : ''}`, t.weeks ? `abwechselnd ${[t.weeks.first, t.weeks.second].map((h) => describeDayHours(daysOfWeek(h), h)).join(' und ')}` : t.dailyPattern && t.targetMode !== 'plan' ? describeDayHours(t.workDays, t.dailyPattern) : describeDays(t.workDays), t.gleitzeit && 'Gleitzeit', t.allIn && 'All-in', t.targetMode === 'plan' && 'Soll aus Dienstplan', other && !sameVacation(t, other) && `${String(t.vacationDaysPerYear).replace('.', ',')} Urlaubstage`].filter(Boolean).join(', ');
 }
 
 /**

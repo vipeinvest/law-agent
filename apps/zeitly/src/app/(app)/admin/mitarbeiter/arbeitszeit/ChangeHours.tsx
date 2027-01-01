@@ -2,12 +2,14 @@
 import { useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { describeContract, vacationFor } from '@/domain/contract';
+import { describeContract, vacationFor, weekDaysOf } from '@/domain/contract';
 import { dayTexts, readDays, type DayTexts } from '@/domain/day-hours';
+import { readTurn, turnTexts, type TurnTexts } from '@/domain/two-weeks';
 import { formatHoursInput, parseHours } from '@/domain/hours';
 import type { WeekGroup } from '@/lib/change-hours';
-import { fmtDate, WEEKDAYS_SHORT } from '@/lib/format';
+import { fmtDate, fmtH, WEEKDAYS_SHORT } from '@/lib/format';
 import { DayHoursFields, dayHoursProblem } from '@/components/DayHoursFields';
+import { TwoWeeksFields, turnProblem } from '@/components/TwoWeeksFields';
 import { HoursInput } from '@/components/HourInputs';
 import { Card, Field, Spinner } from '@/components/ui';
 import { whileOpen } from '@/components/after-trial';
@@ -58,7 +60,10 @@ function ChangeHoursOpen({ groups, from, min, max, today }: { groups: WeekGroup[
               {groups.map((g) => (
                 <label key={g.week} className="flex items-start gap-3 px-3 py-2.5 text-sm">
                   <input type="radio" name="week" className="mt-1" checked={g.week === group.week} onChange={() => { setWeek(g.week); setError(null); }} />
-                  <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{g.text}</span>
+                  <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+                    {g.text}
+                    {g.now && <span className="block text-xs text-muted">{g.now}</span>}
+                  </span>
                   <span className="text-muted shrink-0">{persons(g.people.length)}</span>
                 </label>
               ))}
@@ -90,18 +95,29 @@ function NewHours({ group, from, waiting, error, setError, onDone }: { group: We
   const [weekly, setWeekly] = useState(formatHoursInput(group.weeklyMinutes));
   const [workDays, setWorkDays] = useState(group.workDays);
   const [days, setDays] = useState<DayTexts | null>(dayTexts(group.usual ?? group.dayHours));
+  const [turn, setTurn] = useState<TurnTexts | null>(group.weeks ? turnTexts(group.weeks) : null);
+  const weeks = (turn && readTurn(turn).weeks) ?? undefined;
   /** Everybody who can be changed on that day but these. */
   const [without, setWithout] = useState<Set<string>>(new Set());
   const [tell, setTell] = useState(true);
   const [busy, setBusy] = useState(false);
 
   const weeklyMinutes = parseHours(weekly);
-  const next = weeklyMinutes === null ? null : { weeklyMinutes, workDays, dailyPattern: !group.byRoster && days ? readDays(workDays, days).hours : undefined, gleitzeit: false, allIn: false, ...(group.byRoster && { targetMode: 'plan' as const }) };
+  const next = weeklyMinutes === null ? null : { weeklyMinutes, workDays, dailyPattern: !group.byRoster && !turn && days ? readDays(workDays, days).hours : undefined, weeks, gleitzeit: false, allIn: false, ...(group.byRoster && { targetMode: 'plan' as const }) };
   const text = next && describeContract(next);
-  const vacation = (n: number) => vacationFor(n, group.workDays.length, workDays.length);
+  const vacation = (n: number) => vacationFor(n, group.days, weekDaysOf({ workDays, weeks }));
   const show = (n: number) => String(n).replace('.', ',');
   const all = can(group);
   const chosen = all.filter((id) => !without.has(id));
+
+  function changeTurn(texts: TurnTexts | null) {
+    setTurn(texts);
+    setDays(null);
+    const read = texts && readTurn(texts);
+    if (!read?.weeks) return;
+    setWeekly(formatHoursInput(read.weeklyMinutes));
+    setWorkDays(read.workDays);
+  }
 
   function refuse(id: string, message: string) {
     setError(message);
@@ -112,13 +128,13 @@ function NewHours({ group, from, waiting, error, setError, onDone }: { group: We
     e.preventDefault();
     if (!weeklyMinutes || weeklyMinutes > 3600) return refuse('h-week', 'Bitte bei „Wochenstunden“ eine Zahl bis 60 angeben, z. B. 38,5.');
     if (!workDays.length) return refuse('h-day-1', 'Bitte mindestens einen Arbeitstag wählen.');
-    const wrong = group.byRoster ? null : dayHoursProblem('h-days', workDays, weeklyMinutes, days);
+    const wrong = group.byRoster ? null : turn ? turnProblem('h-turn', turn) : dayHoursProblem('h-days', workDays, weeklyMinutes, days);
     if (wrong) return refuse(wrong.field, wrong.text);
-    if (text === group.text) return refuse('h-week', 'Die Arbeitszeit ist gleich wie bisher. Bitte Stunden oder Tage ändern.');
+    if (text === group.text && !(weeks && group.weeks && weeks.since !== group.weeks.since)) return refuse('h-week', 'Die Arbeitszeit ist gleich wie bisher. Bitte Stunden oder Tage ändern.');
     if (!chosen.length) return setError('Bitte mindestens eine Person auswählen.');
     setBusy(true);
     setError(null);
-    const r = await fetch('/api/admin/hours', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ from, week: group.week, ids: chosen, weeklyMinutes, workDays, dayHours: next?.dailyPattern ?? null, tell }) }).catch(() => null);
+    const r = await fetch('/api/admin/hours', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ from, week: group.week, ids: chosen, weeklyMinutes, workDays, dayHours: next?.dailyPattern ?? null, weeks, tell }) }).catch(() => null);
     const d = await r?.json().catch(() => null);
     setBusy(false);
     if (!r?.ok) {
@@ -134,10 +150,10 @@ function NewHours({ group, from, waiting, error, setError, onDone }: { group: We
       <Card title="Neue Arbeitszeit">
         <div className="space-y-4">
           <Field label="Wochenstunden" htmlFor="h-week" hint="Mehr oder weniger Stunden müssen mit jeder Person vereinbart sein, außer Gesetz oder Kollektivvertrag ändern sie.">
-            <HoursInput id="h-week" value={weekly} onChange={setWeekly} />
+            {turn ? <p id="h-week" tabIndex={-1}>{weeklyMinutes !== null && fmtH(weeklyMinutes)} im Schnitt</p> : <HoursInput id="h-week" value={weekly} onChange={setWeekly} />}
           </Field>
           <Field label="Arbeitstage">
-            <div className="flex gap-1 flex-wrap">
+            {!turn && <div className="flex gap-1 flex-wrap">
               {[1, 2, 3, 4, 5, 6, 7].map((d) => (
                 <button
                   type="button"
@@ -150,8 +166,9 @@ function NewHours({ group, from, waiting, error, setError, onDone }: { group: We
                   {WEEKDAYS_SHORT[d - 1]}
                 </button>
               ))}
-            </div>
-            {!group.byRoster && <DayHoursFields id="h-days" workDays={workDays} weeklyMinutes={weeklyMinutes} value={days} onChange={setDays} />}
+            </div>}
+            {!group.byRoster && !turn && <DayHoursFields id="h-days" workDays={workDays} weeklyMinutes={weeklyMinutes} value={days} onChange={setDays} />}
+            {!group.byRoster && <TwoWeeksFields id="h-turn" workDays={workDays} weeklyMinutes={weeklyMinutes} day={from} value={turn} onChange={changeTurn} />}
           </Field>
           {group.usual && <p className="text-xs text-muted">Vorgeschlagen sind die Stunden aus den Einstellungen, wie bei neuen Personen.</p>}
           <fieldset>
@@ -201,7 +218,7 @@ function NewHours({ group, from, waiting, error, setError, onDone }: { group: We
               ))}
             </div>
           </fieldset>
-          {workDays.length > 0 && workDays.length !== group.workDays.length && (
+          {workDays.length > 0 && weekDaysOf({ workDays, weeks }) !== group.days && (
             <p className="text-xs text-muted">Mit anderen Arbeitstagen bleibt der Urlaub gleich viele Wochen lang. Das Urlaubskonto rechnet mit dem neuen Anspruch ab 1. Jänner {from.endsWith('-01-01') ? from.slice(0, 4) : Number(from.slice(0, 4)) + 1}. Tage, die davor noch offen sind, bitte bei jeder Person im Reiter „Urlaub“ anpassen.</p>
           )}
           <label className="flex items-start gap-2 text-sm">

@@ -1,3 +1,4 @@
+import { Fragment } from 'react';
 import Link from 'next/link';
 import { requireSession, sessionContext } from '@/lib/auth';
 import { fmtDate, fmtDateTime, fmtH, ROLE_LABELS, WEEKDAYS_SHORT } from '@/lib/format';
@@ -16,7 +17,8 @@ import { env } from '@/lib/env';
 import { orgRules } from '@/lib/org';
 import { usesClock } from '@/lib/repo';
 import { heldBy, listQualifications } from '@/lib/qualifications';
-import { toISODate } from '@/domain/time';
+import { contractOn } from '@/domain/contract';
+import { addDays, formatMinutes, toISODate } from '@/domain/time';
 import { listTablets, pinSince } from '@/lib/tablet';
 
 export const dynamic = 'force-dynamic';
@@ -25,6 +27,7 @@ export default async function ProfilePage() {
   const s = await requireSession();
   const t = await getT(s.user);
   const { employment } = sessionContext(s);
+  const turn = !!employment.weeks && employment.targetMode !== 'plan';
   const db = await getDb();
   const several = await hasSeveralAccounts(db, s);
   const atTablet = usesClock(s.user, s.org) && (await listTablets(db, s.org.id)).length > 0;
@@ -70,9 +73,23 @@ export default async function ProfilePage() {
         <Card title={t('Arbeitszeitmodell')}>
           <dl className="text-sm grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
             <dt className="text-muted">{t('Wochenstunden')}</dt>
-            <dd>{fmtH(employment.weeklyMinutes)}</dd>
-            <dt className="text-muted">{t('Arbeitstage')}</dt>
-            <dd>{employment.workDays.map((d) => t(WEEKDAYS_SHORT[d - 1])).join(', ')}</dd>
+            <dd>{turn ? t('{time} im Schnitt', { time: fmtH(employment.weeklyMinutes) }) : fmtH(employment.weeklyMinutes)}</dd>
+            {turn ? (
+              [t('Diese Woche'), t('Nächste Woche')].map((label, i) => {
+                const week = contractOn(employment, addDays(today, i * 7));
+                return (
+                  <Fragment key={label}>
+                    <dt className="text-muted">{label}</dt>
+                    <dd data-testid="turn-week">{week.workDays.map((d) => `${t(WEEKDAYS_SHORT[d - 1])} ${formatMinutes(week.dailyPattern![d]!)}`).join(', ')}</dd>
+                  </Fragment>
+                );
+              })
+            ) : (
+              <>
+                <dt className="text-muted">{t('Arbeitstage')}</dt>
+                <dd>{employment.workDays.map((d) => t(WEEKDAYS_SHORT[d - 1])).join(', ')}</dd>
+              </>
+            )}
             <dt className="text-muted">{t('Erfassung')}</dt>
             <dd>{employment.recordMode === 'full' ? t('Beginn, Ende, Pausen') : `${t('Nur Dauer')} (§ 26 Abs 3 AZG)`}</dd>
             <dt className="text-muted">{t('Gleitzeit')}</dt>

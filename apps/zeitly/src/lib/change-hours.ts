@@ -1,15 +1,16 @@
 import 'server-only';
 import { z } from 'zod';
 import type { Db, DbClient } from '@/db/client';
-import { changeFrom, contractOn, describeContract, replacedBy, vacationFor, weekKey } from '@/domain/contract';
+import { agreedOn, changeFrom, contractOn, describeContract, replacedBy, vacationFor, weekDaysOf, weekKey } from '@/domain/contract';
 import { usualDayHours, type DayHours } from '@/domain/day-hours';
 import { isoDate } from '@/domain/fields';
-import { addDays, toISODate } from '@/domain/time';
-import type { Employment, ISODate } from '@/domain/types';
+import { addDays, isoWeekday, toISODate, weekStart } from '@/domain/time';
+import type { Employment, ISODate, TwoWeeks } from '@/domain/types';
+import type { Translate } from '@/i18n/core';
 import { ApiError } from './api';
 import { audit, type AuditActor } from './audit';
 import type { Session } from './auth';
-import { assertDayHours } from './employment-schema';
+import { assertDayHours, twoWeeksSchema } from './employment-schema';
 import { env } from './env';
 import { fmtDate, fmtH, WEEKDAYS_SHORT } from './format';
 import { inTx, lockUsers } from './locks';
@@ -27,6 +28,8 @@ export const changeHoursSchema = z.object({
   weeklyMinutes: z.number().int().min(1).max(3600),
   workDays: z.array(z.number().int().min(1).max(7)).min(1).max(7).refine((d) => new Set(d).size === d.length),
   dayHours: z.record(z.string(), z.number().int().min(1).max(720)).nullable(),
+  /** Two weeks in turn instead. */
+  weeks: twoWeeksSchema.optional(),
   tell: z.boolean(),
 });
 
@@ -36,6 +39,11 @@ export interface WeekGroup {
   weeklyMinutes: number;
   workDays: number[];
   dayHours: DayHours | null;
+  weeks: TwoWeeks | null;
+  /** With two weeks in turn, what the week of that day is: others may have the same ones the other way round. */
+  now: string | null;
+  /** Working days a week on average. */
+  days: number;
   byRoster: boolean;
   /** The company has other hours for the days of this week: what new people get. */
   usual: DayHours | null;
@@ -69,17 +77,20 @@ export async function weekGroups(db: DbClient, s: Session, from: ISODate): Promi
   for (const u of await listUsers(db, s.org.id)) {
     const emp = userEmployment(u, rules);
     if (u.role === 'payroll' || emp.recordsTime === false || (emp.endDate && emp.endDate < from)) continue;
-    const now = contractOn(emp, from);
+    const now = agreedOn(emp, from);
     const week = weekKey(now);
     const byRoster = now.targetMode === 'plan';
     if (!groups.has(week)) {
-      const usual = usualDayHours(rules, now);
+      const usual = now.weeks ? undefined : usualDayHours(rules, now);
       groups.set(week, {
         week,
         text: describeContract({ ...now, gleitzeit: false, allIn: false }),
         weeklyMinutes: now.weeklyMinutes,
         workDays: [...now.workDays].sort(),
         dayHours: byRoster ? null : (now.dailyPattern ?? null),
+        weeks: byRoster ? null : (now.weeks ?? null),
+        now: !byRoster && now.weeks ? `Woche ab ${fmtDate(weekStart(from))}: ${fmtH(contractOn(emp, from).weeklyMinutes)}` : null,
+        days: weekDaysOf(now),
         byRoster,
         usual: usual && weekKey({ ...now, dailyPattern: usual }) !== week ? usual : null,
         people: [],
@@ -88,6 +99,13 @@ export async function weekGroups(db: DbClient, s: Session, from: ISODate): Promi
     groups.get(week)!.people.push({ id: u.id, name: u.name, vacation: now.vacationDaysPerYear, why: whyNot(s, u, emp, from, closed), alone: !forOwners(s, u) });
   }
   return [...groups.values()].sort((a, b) => b.people.length - a.people.length || b.weeklyMinutes - a.weeklyMinutes);
+}
+
+/** What somebody with two weeks in turn works in the week of a day, from that day on. */
+function weekOf(emp: Employment, day: ISODate, t: Translate): { date: string; days: string } {
+  const c = contractOn({ ...emp, earlier: undefined }, day);
+  const rest = c.workDays.filter((d) => d >= isoWeekday(day));
+  return { date: fmtDate(day, {}, t), days: rest.map((d) => `${t(WEEKDAYS_SHORT[d - 1])} ${fmtH(c.dailyPattern![d]!)}`).join(', ') || '–' };
 }
 
 /** New hours for several people from a day on. All of them or nobody; what was agreed with each besides the hours stays. */
@@ -105,11 +123,11 @@ export async function changeHours(db: Db, s: Session, actor: AuditActor, b: z.in
     const out: Array<{ user: UserRow; was: Employment; now: Employment }> = [];
     for (const u of rows) {
       const emp = userEmployment(u, rules);
-      const was = contractOn(emp, b.from);
+      const was = agreedOn(emp, b.from);
       if (weekKey(was) !== b.week || u.role === 'payroll' || emp.recordsTime === false) throw new ApiError(409, `Der Vertrag von ${u.name} wurde inzwischen geändert. Bitte die Seite neu laden.`);
       const why = whyNot(s, u, emp, b.from, closed);
       if (why) throw new ApiError(409, `${u.name}: ${why}.${forOwners(s, u) ? '' : ' Bitte auf der Seite der Person ändern.'}`);
-      const now: Employment = { ...emp, weeklyMinutes: b.weeklyMinutes, workDays, dailyPattern: was.targetMode === 'plan' ? undefined : (b.dayHours ?? undefined), vacationDaysPerYear: vacationFor(was.vacationDaysPerYear, was.workDays.length, workDays.length) };
+      const now: Employment = { ...emp, weeklyMinutes: b.weeklyMinutes, workDays, dailyPattern: was.targetMode === 'plan' ? undefined : (b.dayHours ?? undefined), weeks: b.weeks, vacationDaysPerYear: vacationFor(was.vacationDaysPerYear, weekDaysOf(was), weekDaysOf({ workDays, weeks: b.weeks })) };
       assertDayHours(now);
       if (weekKey(now) === b.week) throw new ApiError(400, 'Die neue Arbeitszeit ist gleich wie die bisherige.');
       const { splitRest: _, ...employment } = changeFrom(emp, now, b.from); // that comes from the department
@@ -135,8 +153,9 @@ export async function changeHours(db: Db, s: Session, actor: AuditActor, b: z.in
           hello(user.name, t),
           [
             t('ab {date} gilt für dich eine neue Arbeitszeit:', { date: fmtDate(b.from, { weekday: true }, t) }),
-            ...(now.targetMode === 'plan' ? [] : workDays.map((d) => `${t(WEEKDAYS_SHORT[d - 1])}  ${fmtH(now.dailyPattern?.[d] ?? now.weeklyMinutes / workDays.length)}`)),
-            `${t('Wochenstunden')}: ${fmtH(now.weeklyMinutes)}`,
+            ...(now.targetMode === 'plan' ? [] : now.weeks ? [0, 7].map((n) => t('Woche ab {date}: {days}', weekOf(now, n ? addDays(weekStart(b.from), n) : b.from, t))) : workDays.map((d) => `${t(WEEKDAYS_SHORT[d - 1])}  ${fmtH(now.dailyPattern?.[d] ?? now.weeklyMinutes / workDays.length)}`)),
+            ...(now.weeks ? [t('Danach geht es immer abwechselnd so weiter.')] : []),
+            `${t('Wochenstunden')}: ${now.weeks ? t('{time} im Schnitt', { time: fmtH(now.weeklyMinutes) }) : fmtH(now.weeklyMinutes)}`,
             ...(now.vacationDaysPerYear !== was.vacationDaysPerYear ? [t('Urlaub im Jahr ab {date}: {n} Arbeitstage, das sind gleich viele Wochen wie bisher.', { date: fmtDate(nextYear, {}, t), n: String(now.vacationDaysPerYear).replace('.', ',') })] : []),
           ].join('\n'),
           t('Wenn du Fragen dazu hast, melde dich bitte direkt bei {name}.', { name: s.user.name }),

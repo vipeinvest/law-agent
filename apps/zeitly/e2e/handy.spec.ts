@@ -4873,6 +4873,49 @@ test('new hours for several people at once: a short Friday from next month on', 
   await ctx.close();
 });
 
+test('every other Friday off: two weeks in turn for somebody on a building site', async ({ browser }) => {
+  const name = `Bruno Baustelle ${Date.now() % 1e6}`;
+  const { id, email } = await createPerson(browser, name, { weeklyMinutes: 2340, trackingStart: '2026-01-01' });
+  const ctx = await ownerContext(browser);
+  const page = await ctx.newPage();
+  await page.setViewportSize({ width: 1100, height: 900 });
+  await page.goto(`/admin/mitarbeiter/${id}?tab=stammdaten`);
+  await page.waitForLoadState('networkidle');
+  await page.getByRole('checkbox', { name: /^Jede zweite Woche ist anders/ }).check();
+  const box = page.getByTestId('e-turn');
+  await expect(box).toContainText('Erste Woche: 42:00 h');
+  await expect(box).toContainText('Zweite Woche: 36:00 h');
+  await expect(page.locator('#e-vac')).toHaveValue('22.5');
+  // a day that cannot be read is named
+  await page.locator('#e-turn-second-5').fill('x');
+  await page.getByRole('button', { name: 'Speichern', exact: true }).click();
+  await expect(page.getByText(/^Nicht gespeichert: Zweite Woche: Bitte für Fr/)).toBeVisible();
+  await page.locator('#e-turn-second-5').fill('');
+  await page.getByText('Ab diesem Tag, vorher bleibt alles wie bisher').click();
+  await page.getByLabel('Neuer Vertrag gilt ab').fill(today);
+  await page.locator('#e-turn-now').selectOption('second');
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/zwei-wochen.png`, fullPage: true });
+  page.on('dialog', (d) => d.accept());
+  await page.getByRole('button', { name: 'Speichern', exact: true }).click();
+  await expect(page.getByText('Gespeichert.', { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(page.locator('#e-turn-first-5')).toHaveValue('6');
+  await expect(page.locator('#e-turn-second-5')).toHaveValue('');
+  await expect(page.getByTestId('earlier-contracts')).toContainText('39:00 h, Mo–Fr');
+  // the phone keeps to 360 pixels
+  await page.setViewportSize({ width: 360, height: 800 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  if (process.env.SHOT) await box.screenshot({ path: `${process.env.SHOT}/zwei-wochen-handy.png` });
+  await ctx.close();
+  const own = await browser.newContext();
+  const phone = await own.newPage();
+  await login(phone, email);
+  await phone.goto('/app/profil');
+  await expect(phone.getByTestId('turn-week')).toHaveText(['Mo 9:00, Di 9:00, Mi 9:00, Do 9:00', 'Mo 9:00, Di 9:00, Mi 9:00, Do 9:00, Fr 6:00']);
+  await expect(phone.getByText('39:00 h im Schnitt')).toBeVisible();
+  await own.close();
+});
+
 test('a staff form that was open for long changes only what was changed in it', async ({ browser }) => {
   const { id } = await createPerson(browser, 'Alma Altbau', { trackingStart: '2026-01-01' });
   const ctx = await ownerContext(browser);

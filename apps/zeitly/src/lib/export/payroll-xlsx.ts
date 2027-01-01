@@ -12,7 +12,7 @@ import type { PayItem } from '../pay-items';
 import type { TeleworkYear } from '../telework';
 import { monthKey } from '../snapshot';
 import { staffChanges, type AbsenceSpan } from './staff-changes';
-import { contractOn, contractsBetween } from '@/domain/contract';
+import { agreedOn, contractOn, contractsBetween } from '@/domain/contract';
 import { paidOut } from '@/domain/settlement';
 import { formatMinutes, toLocalTime } from '@/domain/time';
 import { balanceOf } from '@/domain/workday';
@@ -125,7 +125,7 @@ export async function buildPayrollXlsx(org: OrgRow, data: OrgMonth, { corrected 
       name: e.user.name,
       email: e.user.email,
       month: `${data.year}-${String(data.month).padStart(2, '0')}`,
-      contract: hoursDecimal(contractOn(e.employment, e.summary.to).weeklyMinutes),
+      contract: hoursDecimal(agreedOn(e.employment, e.summary.to).weeklyMinutes),
       target: hoursDecimal(s.targetMinutes),
       worked: hoursDecimal(s.workedMinutes),
       travel: hoursDecimal(s.travelMinutes),

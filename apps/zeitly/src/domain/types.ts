@@ -155,8 +155,14 @@ export const DEFAULT_RULES: OrgRules = {
   timeZone: 'Europe/Vienna',
 };
 
+export interface TwoWeeks {
+  since: ISODate;
+  first: Partial<Record<number, number>>;
+  second: Partial<Record<number, number>>;
+}
+
 /** What a change of contract can alter from one day to the next. */
-export type ContractTerms = Pick<Employment, 'weeklyMinutes' | 'workDays' | 'dailyPattern' | 'gleitzeit' | 'allIn' | 'targetMode'> & Partial<Pick<Employment, 'vacationDaysPerYear'>>;
+export type ContractTerms = Pick<Employment, 'weeklyMinutes' | 'workDays' | 'dailyPattern' | 'weeks' | 'gleitzeit' | 'allIn' | 'targetMode'> & Partial<Pick<Employment, 'vacationDaysPerYear'>>;
 
 /**
  * The contract of a person. Hours, work days and the other ContractTerms are those entered last; `earlier` holds the
@@ -171,6 +177,11 @@ export interface Employment {
   workDays: number[];
   /** Optionales Tagesmuster (Minuten je ISO-Wochentag), überschreibt gleichmäßige Verteilung. */
   dailyPattern?: Partial<Record<number, number>>;
+  /**
+   * Two weeks in turn, such as every other Friday off: the hours of each day, free days are missing. `since` is the
+   * Monday of a first one. `weeklyMinutes` is then the average and `workDays` are the days of both.
+   */
+  weeks?: TwoWeeks;
   recordMode: RecordMode;
   /** Works in kitchen or service with split shifts; comes from the department, see `splitRestFor`. */
   splitRest?: boolean;

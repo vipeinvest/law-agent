@@ -1,7 +1,7 @@
 import { paidOut } from '@/domain/settlement';
 import { normalMinutes, payable } from '@/lib/export/wages';
 import { countersignedAt } from '@/lib/countersign';
-import { contractOn } from '@/domain/contract';
+import { agreedOn } from '@/domain/contract';
 import { toISODate } from '@/domain/time';
 import { getDb } from '@/db/client';
 import { fail, handler, json } from '@/lib/api';
@@ -42,7 +42,7 @@ export const GET = handler(async (req, { params }) => {
     const users = (await listUsers(db, p.orgId, { includeInactive: q('includeInactive') === '1' })).filter((u) => u.role !== 'payroll');
     return json({
       data: users.map((u) => {
-        const e = contractOn(userEmployment(u, rules), toISODate(new Date(), rules.timeZone));
+        const e = agreedOn(userEmployment(u, rules), toISODate(new Date(), rules.timeZone));
         return { id: u.id, personnelNo: u.personnel_no, name: u.name, email: u.email, role: u.role, active: u.active, weeklyHours: hoursDecimal(e.weeklyMinutes), workDays: e.workDays, recordsTime: e.recordsTime !== false, trackingStart: e.trackingStart ?? null, recordMode: e.recordMode, gleitzeit: e.gleitzeit, allIn: e.allIn, startDate: e.startDate ?? null, endDate: e.endDate ?? null, vacationDaysPerYear: e.vacationDaysPerYear };
       }),
     });

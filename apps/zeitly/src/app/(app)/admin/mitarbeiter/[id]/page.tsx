@@ -3,7 +3,7 @@ import { keepsDatesOf, listContractDates } from '@/lib/contract-dates';
 import { ContractDates } from './ContractDates';
 import { balanceToDate } from '@/domain/workday';
 import { notFound } from 'next/navigation';
-import { beyondText, beyondWeek, contractOn } from '@/domain/contract';
+import { agreedOn, beyondText, beyondWeek } from '@/domain/contract';
 import { getDb } from '@/db/client';
 import { requireSession, sessionContext, hasRole } from '@/lib/auth';
 import { getTimer, getUser, isFrozenStatus, isLockedStatus, listAbsences, listUsers, recordsTime, visibleUsers } from '@/lib/repo';
@@ -106,7 +106,7 @@ export default async function EmployeeDetail({ params, searchParams }: { params:
   const former = tab === 'urlaub' ? (await leavingOf(db, s.org, formerStays(user), today)).reverse() : [];
   const [leaving] = last && (tab === 'urlaub' || (tab === 'zeiten' && last.year === year && last.month === month)) ? await leavingOf(db, s.org, [user], today) : [];
   const care = tab === 'urlaub' ? await careLeave(db, s.org, user, today) : null;
-  const contract = contractOn(evaluated.employment, summary.to);
+  const contract = agreedOn(evaluated.employment, summary.to);
   const beyond = summary.overtimeMinutes > 0 ? beyondWeek(contract, rules) : 0;
   const nonInfo = summary.violations.filter((v) => v.severity !== 'info');
   const plan = tab === 'zeiten' ? await planForDays(db, s.org, user.id, summary.from, summary.to, summary.days.flatMap((d) => d.entries)) : {};
@@ -118,7 +118,7 @@ export default async function EmployeeDetail({ params, searchParams }: { params:
         title={user.name}
         subtitle={
           <>
-            {`${user.email ?? 'ohne E-Mail'}${user.personnel_no ? ' · ' + user.personnel_no : ''}${noTimes ? ' · Zugang für die Lohnverrechnung' : ` · ${fmtH(contractOn(emp, today).weeklyMinutes)}/Woche`}`}
+            {`${user.email ?? 'ohne E-Mail'}${user.personnel_no ? ' · ' + user.personnel_no : ''}${noTimes ? ' · Zugang für die Lohnverrechnung' : ` · ${fmtH(agreedOn(emp, today).weeklyMinutes)}/Woche`}`}
             {user.phone && <> · <CallLink phone={user.phone} name={user.name} /></>}
           </>
         }

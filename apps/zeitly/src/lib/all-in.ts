@@ -2,7 +2,7 @@ import 'server-only';
 import { z } from 'zod';
 import type { Db, DbClient } from '@/db/client';
 import { checkAllIn, partOf, termsIn, type AllInCheck, type PayTerms } from '@/domain/all-in';
-import { contractOn, contractsBetween } from '@/domain/contract';
+import { agreedOn, contractOn, contractsBetween } from '@/domain/contract';
 import { paidOut } from '@/domain/settlement';
 import { contractAt, contractIn, employedWithin, spells } from '@/domain/stays';
 import { addDays, diffDays, eachDay, isoWeekday, monthRange, toISODate } from '@/domain/time';
@@ -113,7 +113,7 @@ function salaryDay(emp: Employment, month: string): ISODate {
   const { from, to } = monthRange(Number(month.slice(0, 4)), Number(month.slice(5)));
   return [...eachDay(from, to)].findLast((d) => contractOn(emp, d).allIn && !(emp.startDate && d < emp.startDate) && !(emp.endDate && d > emp.endDate)) ?? to;
 }
-const partIn = (emp: Employment, month: string, week: number) => partOf(contractOn(emp, salaryDay(emp, month)).weeklyMinutes || 0, week);
+const partIn = (emp: Employment, month: string, week: number) => partOf(agreedOn(emp, salaryDay(emp, month)).weeklyMinutes || 0, week);
 /** A contract that begins within a month may have to share it with the one before. */
 const partsOf = (emp: Employment, week: number): ContractPart[] =>
   spells(emp).flatMap((x) => contractsBetween(x, x.former || emp.stays?.length ? (x.startDate ?? '1900-01-01') : '1900-01-01', x.former ? x.endDate! : '9999-11-30')).flatMap((c) => [c.from.slice(0, 7), addDays(`${c.from.slice(0, 7)}-28`, 4).slice(0, 7)]).map((from) => ({ from, part: partIn(contractIn(emp, from), from, week) })).filter((p, i, all) => p.part !== all[i - 1]?.part);
@@ -182,7 +182,7 @@ export async function allInYear(db: DbClient, s: Session, year: number): Promise
       const plain = m.rules.differenceSurcharge === 'low' ? Math.min(covered.extra, covered.difference ?? 0) : 0;
       const t = termsIn(mine, key);
       // hours that were changed since the salary was entered: it is not known what is paid for the new ones
-      const outdated = !!t && t.from !== key && days.length > 0 && !days.some((x) => weekly(contractOn(then, x)) === weekly(((was) => contractOn(was, salaryDay(was, t.from)))(contractIn(now, t.from))));
+      const outdated = !!t && t.from !== key && days.length > 0 && !days.some((x) => weekly(agreedOn(then, x)) === weekly(((was) => agreedOn(was, salaryDay(was, t.from)))(contractIn(now, t.from))));
       const share = sum(paid) / (diffDays(from, to) + 1);
       return {
         month: key,
