@@ -34,7 +34,8 @@ export function ProjectSelect({ projects, value, onChange, id, label, className 
     </option>
   );
   return (
-    <div className="min-w-0 flex-1">
+    // beside other buttons it takes the next line rather than being squeezed
+    <div className="min-w-0 flex-[1_1_10rem]">
       <select id={id} className={className} value={value ?? ''} aria-label={label} autoFocus={autoFocus} onChange={(e) => (e.target.value === NEW ? setAdding(true) : (setAdding(false), onChange(e.target.value || null)))}>
         <option value="">{t('Kein Projekt')}</option>
         {mayAdd && !closed && <option value={NEW}>{t('+ Neuer Auftrag')}</option>}
