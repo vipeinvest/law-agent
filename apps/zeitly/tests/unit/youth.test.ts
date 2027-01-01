@@ -63,6 +63,19 @@ describe('people under 18', () => {
     expect(findings([work('2027-03-02', '05:00', '09:00')])).toEqual(['02 YOUTH_NIGHT warn']);
   });
 
+  it('in a company with shifts until 22:00 from 16 on, every other week', () => {
+    const rules = { youthShifts: true };
+    const late = (date: string, to = '22:00') => work(date, '14:00', to, [['17:00', '17:30']]);
+    expect(findings([late('2027-03-02'), late('2027-03-03')], { rules })).toEqual([]);
+    expect(findings([late('2027-03-02')], { rules, emp: { birthDate: '2011-06-01' } })).toEqual(['02 YOUTH_NIGHT warn']);
+    expect(findings([late('2027-03-02', '22:30')], { rules })).toEqual(['02 YOUTH_NIGHT warn']);
+    // the second week in a row is said once, and the one after an early week is in order
+    expect(findings([late('2027-03-02'), late('2027-03-09'), late('2027-03-10')], { rules })).toEqual(['09 YOUTH_NIGHT warn']);
+    expect(findings([late('2027-03-02'), work('2027-03-09', '06:00', '14:00', [['10:00', '10:30']]), late('2027-03-16')], { rules })).toEqual([]);
+    // nothing changes on Sundays
+    expect(findings([work('2027-03-07', '10:00', '14:00')], { rules }).filter((f) => f.includes('SUNDAY'))).toEqual(['07 YOUTH_SUNDAY warn']);
+  });
+
   it('who learns the trade of a baker may start at 4:00 from 15 on, and nothing else', () => {
     const baker = { bakerApprentice: true };
     expect(findings([work('2027-03-02', '04:00', '08:00')], { emp: baker })).toEqual([]);

@@ -121,6 +121,7 @@ interface Props {
   canAllowWeekend: boolean;
   /** the same for the rules for under-18s in hotels and restaurants */
   canAllowYouth: boolean;
+  canAllowShifts: boolean;
   /** A hotel or restaurant that has not said yet who works split shifts in kitchen and service. */
   askSplit: boolean;
   /** amounts are only shown to admin/owner */
@@ -360,7 +361,7 @@ const PeopleRows = memo(function PeopleRows({ users, days, today, shownDay, shif
 
 const needsFor = (r: StaffingRule) => (r.qualificationId ? [r.qualificationId] : []);
 
-export function Planner({ monday, days, holidays, today, departments, department, users: everybody, shifts, open: allOpen, outdated, drafts, printable, projects, projectNames, templates, qualifications, held, prevWeekCount, absences, availability, duties, usual, guests: allGuests, staffing, gaps: allGaps, staffed, replace, canAllowWeekend, canAllowYouth, askSplit, canSeeCost, costs, budgetWeekly, departmentsBudget }: Props) {
+export function Planner({ monday, days, holidays, today, departments, department, users: everybody, shifts, open: allOpen, outdated, drafts, printable, projects, projectNames, templates, qualifications, held, prevWeekCount, absences, availability, duties, usual, guests: allGuests, staffing, gaps: allGaps, staffed, replace, canAllowWeekend, canAllowYouth, canAllowShifts, askSplit, canSeeCost, costs, budgetWeekly, departmentsBudget }: Props) {
   const router = useRouter();
   const places = usePlaces();
   const where = useCallback((x: Pick<Shift, 'location' | 'projectId'>) => [projectNames[x.projectId ?? ''], (!projectNames[x.projectId ?? ''] || saysPlace(x.location, true, places.standard)) && placeLabel(x.location)].filter(Boolean).join(' · '), [projectNames, places.standard]);
@@ -373,7 +374,7 @@ export function Planner({ monday, days, holidays, today, departments, department
   const said = useRef<HTMLDivElement>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string; more?: Array<{ label: string; run: () => void }> } | null>(null);
   const [under, setUnder] = useState<UnderPlanned[]>([]);
-  const [checks, setChecks] = useState<Array<{ userId: string; userName: string; hospitality?: boolean; violations: Array<{ code: string; severity: 'error' | 'warn' | 'info'; date: string; message: string; legalRef: string }> }> | null>(null);
+  const [checks, setChecks] = useState<Array<{ userId: string; userName: string; hospitality?: boolean; youthShifts?: boolean; violations: Array<{ code: string; severity: 'error' | 'warn' | 'info'; date: string; message: string; legalRef: string }> }> | null>(null);
   const [replacing, setReplacing] = useState<string | null>(null);
   useEffect(() => {
     if (replace && !closed) setReplacing(replace);
@@ -610,7 +611,7 @@ export function Planner({ monday, days, holidays, today, departments, department
     setUnder(d.under);
   }
   /** A rule of the whole company that fits its trade; the plan is checked again. */
-  async function allow(rule: 'weekendWork' | 'youthHospitality') {
+  async function allow(rule: 'weekendWork' | 'youthHospitality' | 'youthShifts') {
     setBusy(rule);
     const r = await fetch('/api/admin/org', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ rules: { [rule]: true } }) }).catch(() => null);
     setBusy(null);
@@ -842,6 +843,15 @@ export function Planner({ monday, days, holidays, today, departments, department
               <p>Seid ihr ein Betrieb im Gastgewerbe? Dann dürfen Jugendliche ab 16 bis 23 Uhr und an jedem zweiten Sonntag arbeiten (KJBG §§ 17, 18).</p>
               <button className="btn-secondary btn-sm mt-2" onClick={() => allow('youthHospitality')} disabled={busy !== null}>
                 {busy === 'youthHospitality' ? <Spinner /> : 'Ja, wir sind im Gastgewerbe'}
+              </button>
+              <p className="text-xs mt-1">Gilt für den ganzen Betrieb und steht unter Einstellungen bei den Arbeitszeitregeln.</p>
+            </div>
+          )}
+          {canAllowShifts && checks.some((c) => c.youthShifts) && (
+            <div className="mt-3 rounded-lg px-3 py-2 bg-amber-50 text-sm text-amber-900" data-testid="allow-youth-shifts">
+              <p>Arbeitet ihr in mehreren Schichten? Dann dürfen Jugendliche ab 16 jede zweite Woche bis 22 Uhr arbeiten (KJBG § 17 Abs 3).</p>
+              <button className="btn-secondary btn-sm mt-2" onClick={() => allow('youthShifts')} disabled={busy !== null}>
+                {busy === 'youthShifts' ? <Spinner /> : 'Ja, wir sind ein Schichtbetrieb'}
               </button>
               <p className="text-xs mt-1">Gilt für den ganzen Betrieb und steht unter Einstellungen bei den Arbeitszeitregeln.</p>
             </div>

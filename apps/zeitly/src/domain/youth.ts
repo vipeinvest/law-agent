@@ -5,7 +5,7 @@
  */
 import type { Employment, ISODate, ISOInstant, OrgRules, TimeEntry, Violation, ViolationCode } from './types';
 import { entryPauses, longestPause } from './pauses';
-import { addDays, addYears, compareISODate, formatMinutes, isoWeekday, localDateTimeToInstant, minutesBetween, nightOverlapMinutes, toISODate } from './time';
+import { addDays, addYears, compareISODate, formatMinutes, isoWeekday, localDateTimeToInstant, minutesBetween, nightOverlapMinutes, toISODate, weekStart } from './time';
 
 const birthday = (birth: ISODate, age: number): string => `${Number(birth.slice(0, 4)) + age}${birth.slice(4)}`;
 export const isUnder = (emp: Pick<Employment, 'birthDate'>, date: ISODate, age: number): boolean => !!emp.birthDate && date < birthday(emp.birthDate, age);
@@ -49,6 +49,10 @@ export function youthFindings(emp: Employment, rules: OrgRules, tz: string, shif
   const add = (list: Violation[], code: ViolationCode, severity: Violation['severity'], date: ISODate, message: string, legalRef: string) => list.push({ code, severity, date, message, legalRef });
   /** Hotels and restaurants may employ people from 16 on until 23:00 and on Sundays. */
   const inHospitality = (d: ISODate) => !!rules.youthHospitality && !isUnder(emp, d, 16);
+  /** Companies with several shifts may employ people from 16 on until 22:00, in turn week by week. */
+  const inShifts = (d: ISODate) => !!rules.youthShifts && !inHospitality(d) && !isUnder(emp, d, 16);
+  const lateWeeks = new Set(rules.youthShifts ? timed.filter((e) => nightOverlapMinutes(e.startAt!, e.endAt!, '20:00', '04:00', tz) > 0).map((e) => weekStart(e.date)) : []);
+  let saidLate = '';
   /** Who learns the trade of a baker may do work that serves the training from 4:00 on, from 15 on. */
   const inBakery = (d: ISODate) => !!emp.bakerApprentice && !isUnder(emp, d, 15);
   const contract = new Map(weeks.flatMap((w) => w.days.map((d) => [d.date, d.contractMinutes] as const)));
@@ -79,14 +83,19 @@ export function youthFindings(emp: Employment, rules: OrgRules, tz: string, shif
       let evening = 0;
       let early = 0;
       let deep = 0;
+      let late = 0;
       for (const e of s.bookings.filter((x) => x.startAt && x.endAt)) {
-        evening += nightOverlapMinutes(e.startAt!, e.endAt!, inHospitality(s.date) ? '23:00' : '20:00', '04:00', tz);
+        evening += nightOverlapMinutes(e.startAt!, e.endAt!, inHospitality(s.date) ? '23:00' : inShifts(s.date) ? '22:00' : '20:00', '04:00', tz);
+        if (inShifts(s.date)) late += nightOverlapMinutes(e.startAt!, e.endAt!, '20:00', '22:00', tz);
         if (!inBakery(s.date)) early += nightOverlapMinutes(e.startAt!, e.endAt!, '04:00', '06:00', tz);
         deep += nightOverlapMinutes(e.startAt!, e.endAt!, '23:00', '04:00', tz);
       }
       if (deep > 0) add(days, 'YOUTH_NIGHT', 'error', s.date, 'Unter 18: Arbeit zwischen 23:00 und 4:00 Uhr ist grundsätzlich nicht erlaubt.', 'KJBG § 17');
-      else if (evening > 0) add(days, 'YOUTH_NIGHT', 'warn', s.date, 'Unter 18: Arbeit zwischen 20:00 und 6:00 Uhr ist nur in Ausnahmen erlaubt, zum Beispiel im Gastgewerbe ab 16 Jahren bis 23:00 Uhr.', 'KJBG § 17');
-      else if (early > 0) add(days, 'YOUTH_NIGHT', 'warn', s.date, 'Unter 18: Arbeit vor 6:00 Uhr ist nur in Ausnahmen erlaubt, zum Beispiel in der Lehre als Bäcker:in ab 4:00 Uhr.', 'KJBG § 17');
+      else if (evening > 0) add(days, 'YOUTH_NIGHT', 'warn', s.date, 'Unter 18: Arbeit zwischen 20:00 und 6:00 Uhr ist nur in Ausnahmen erlaubt, zum Beispiel ab 16 Jahren im Gastgewerbe bis 23:00 Uhr oder in Schichtbetrieben bis 22:00 Uhr.', 'KJBG § 17');
+      else if (late > 0 && saidLate !== weekStart(s.date) && lateWeeks.has(addDays(weekStart(s.date), -7))) {
+        saidLate = weekStart(s.date);
+        add(days, 'YOUTH_NIGHT', 'warn', s.date, 'Unter 18: Auch in der Woche davor nach 20:00 Uhr gearbeitet. In Schichtbetrieben ist das ab 16 Jahren nur jede zweite Woche erlaubt.', 'KJBG § 17');
+      } else if (early > 0) add(days, 'YOUTH_NIGHT', 'warn', s.date, 'Unter 18: Arbeit vor 6:00 Uhr ist nur in Ausnahmen erlaubt, zum Beispiel in der Lehre als Bäcker:in ab 4:00 Uhr.', 'KJBG § 17');
 
       if (s.start && prevEnd) {
         const rest = minutesBetween(prevEnd, s.start);

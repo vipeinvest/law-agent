@@ -80,6 +80,8 @@ export interface OrgRules {
   oncallByQuarter: boolean;
   /** Gastgewerbe: ab 16 Jahren Arbeit bis 23 Uhr und an jedem zweiten Sonntag (KJBG §§ 17, 18). */
   youthHospitality: boolean;
+  /** Mehrschichtiger Betrieb: ab 16 Jahren im wöchentlichen Wechsel Arbeit bis 22 Uhr (KJBG § 17 Abs 3). */
+  youthShifts: boolean;
   /** Departments of kitchen and service in hotels and restaurants, or 'all': after a split shift eight hours of rest are enough (AZG § 12 Abs 2a). */
   splitRestFor: string[];
   /** Shops: after work on a Saturday after 13:00 the next Saturday is free, by the collective agreement. */
@@ -140,6 +142,7 @@ export const DEFAULT_RULES: OrgRules = {
   travelCountsAsWork: true,
   oncallByQuarter: false,
   youthHospitality: false,
+  youthShifts: false,
   splitRestFor: [],
   freeSaturday: false,
   weekendWork: false,

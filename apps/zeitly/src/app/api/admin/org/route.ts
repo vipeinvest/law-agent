@@ -36,6 +36,7 @@ const rulesSchema = z
     travelCountsAsWork: z.boolean(),
     oncallByQuarter: z.boolean(),
     youthHospitality: z.boolean(),
+    youthShifts: z.boolean(),
     splitRestFor: z.array(z.union([z.literal('all'), z.string().uuid()])).max(200),
     freeSaturday: z.boolean(),
     weekendWork: z.boolean(),

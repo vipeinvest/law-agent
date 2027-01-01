@@ -382,6 +382,10 @@ export function SettingsForm({ org, rules, theme, codes, defaultCodes, loginUrl,
               <span>Gastgewerbe: Unter 18 ist ab 16 Jahren Arbeit bis 23 Uhr und an jedem zweiten Sonntag erlaubt (KJBG §§ 17, 18). Sonst warnt Fairhours ab 20 Uhr und an jedem Sonn- und Feiertag.</span>
             </label>
             <label className="flex items-start gap-2">
+              <input type="checkbox" className="mt-1" checked={r.youthShifts} onChange={(e) => setR({ ...r, youthShifts: e.target.checked })} />
+              <span>Schichtbetrieb: Unter 18 ist ab 16 Jahren Arbeit bis 22 Uhr erlaubt, aber nur jede zweite Woche (KJBG § 17 Abs 3). Sonst warnt Fairhours ab 20 Uhr.</span>
+            </label>
+            <label className="flex items-start gap-2">
               <input type="checkbox" className="mt-1" checked={r.freeSaturday} onChange={(e) => setR({ ...r, freeSaturday: e.target.checked })} />
               <span>Handel: Wer am Samstag nach 13 Uhr arbeitet, hat den nächsten Samstag frei (Kollektivvertrag). Die vier Samstage vor Weihnachten zählen nicht. Wer schriftlich etwas anderes vereinbart hat, bekommt in den Stammdaten ein Häkchen.</span>
             </label>

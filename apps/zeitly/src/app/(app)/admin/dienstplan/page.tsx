@@ -121,7 +121,8 @@ export default async function RosterPage({ searchParams }: { searchParams: { w?:
           staffed={allDepartments.filter((d) => canSeeCost || departments.some((x) => x.id === d.id)).map((d) => ({ id: d.id, name: d.name }))}
           replace={/^[0-9a-f-]{36}$/.test(searchParams.ersatz ?? '') ? searchParams.ersatz! : null}
           canAllowWeekend={canSeeCost && !orgRules(s.org).weekendWork}
-          canAllowYouth={canSeeCost && !orgRules(s.org).youthHospitality}
+          canAllowYouth={canSeeCost && !orgRules(s.org).youthHospitality && (s.org.settings.trade ?? 'Gastgewerbe') === 'Gastgewerbe'}
+          canAllowShifts={canSeeCost && !orgRules(s.org).youthShifts && s.org.settings.trade !== 'Gastgewerbe'}
           askSplit={canSeeCost && s.org.settings.trade === 'Gastgewerbe' && !orgRules(s.org).splitRestFor.length}
           canSeeCost={canSeeCost}
           costs={canSeeCost ? Object.fromEntries(plan.users.map((u) => [u.id, hourlyRate(u)])) : {}}

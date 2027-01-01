@@ -204,6 +204,8 @@ export interface PublishCheck {
   violations: Violation[];
   /** under 18: fewer findings with the rule for hotels and restaurants */
   hospitality?: true;
+  /** the same with the rule for companies with several shifts */
+  youthShifts?: true;
 }
 
 /** AZG pre-check of the planned week for the own people (treats shifts as if worked). */
@@ -239,9 +241,12 @@ export async function checkWeek(db: DbClient, s: Session, monday: string): Promi
     const evaluate = (ym: string, by: OrgRules) => evaluatePeriod({ userId: u.id, year: Number(ym.slice(0, 4)), month: Number(ym.slice(5, 7)), rules: by, employment: contractIn(employment, ym), entries: synthetic, absences: school, balanceStartMinutes: 0, now: '2100-01-01T00:00:00Z' });
     const youth = (list: Violation[]) => list.filter((v) => v.code.startsWith('YOUTH_') && v.date >= monday && v.date <= sunday).length;
     let hospitality = false;
+    let youthShifts = false;
     for (const ym of months) {
       const r = evaluate(ym, rules);
-      if (!rules.youthHospitality && youth(r.violations)) hospitality ||= youth(evaluate(ym, { ...rules, youthHospitality: true }).violations) < youth(r.violations);
+      const fewer = (by: Partial<OrgRules>) => youth(r.violations) > 0 && youth(evaluate(ym, { ...rules, ...by }).violations) < youth(r.violations);
+      if (!rules.youthHospitality) hospitality ||= fewer({ youthHospitality: true });
+      if (!rules.youthShifts) youthShifts ||= fewer({ youthShifts: true });
       for (const v of r.violations) if (v.date >= monday && v.date <= sunday && v.severity !== 'info' && !['ENTRY_OPEN', 'ENTRY_ON_ABSENCE_DAY', 'FLEX_CORE', 'SPLIT_REST'].includes(v.code)) violations.push(v); // whoever plans a shift decides when it is
     }
     for (const x of mine) {
@@ -267,7 +272,7 @@ export async function checkWeek(db: DbClient, s: Session, monday: string): Promi
     // what is about one shift is said for each of the day
     const key = (v: Violation) => v.code + v.date + (v.code.startsWith('PLAN_') ? v.message : '');
     const seen = new Set<string>();
-    out.push({ userId: u.id, userName: u.name, violations: violations.filter((v) => !seen.has(key(v)) && seen.add(key(v))), ...(hospitality && { hospitality }) });
+    out.push({ userId: u.id, userName: u.name, violations: violations.filter((v) => !seen.has(key(v)) && seen.add(key(v))), ...(hospitality && { hospitality }), ...(youthShifts && { youthShifts }) });
   }
   return out;
 }
@@ -324,6 +329,7 @@ export async function publishWeek(db: DbClient, s: Session, actor: AuditActor, m
         if (same) {
           same.violations.push(...found.violations);
           if (found.hospitality) same.hospitality = true;
+          if (found.youthShifts) same.youthShifts = true;
         }
         else checks.push(found);
       }
