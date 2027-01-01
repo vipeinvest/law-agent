@@ -4224,7 +4224,14 @@ test('objects come from a list, with a price for the month and the hours planned
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/objekte-liste.png` });
   await page.getByRole('button', { name: '1 Projekt anlegen' }).click();
-  await expect(page.getByLabel('Liste aus Excel')).toHaveCount(0);
+  // what was unclear is not lost: put right, it is created as well
+  await expect(page.getByTestId('project-list-summary')).toHaveText('1 Projekt angelegt, 1 unklar, bitte oben in der Liste ausbessern');
+  const pasted = page.getByLabel('Liste aus Excel');
+  await pasted.fill((await pasted.inputValue()).replace('viel', '8'));
+  await page.getByRole('button', { name: 'Vorschau' }).click();
+  await expect(page.getByTestId('project-list-summary')).toHaveText('1 Projekt neu, 1 schon da');
+  await page.getByRole('button', { name: '1 Projekt anlegen' }).click();
+  await expect(pasted).toHaveCount(0);
   const row = page.getByRole('row').filter({ hasText: `Ordination ${tag}` });
   await expect(row).toContainText('640,00 € im Monat');
   await page.getByRole('button', { name: `Ordination ${tag} bearbeiten` }).click();
@@ -4287,6 +4294,7 @@ test('the roster by project names where nobody comes, and a tap looks for somebo
   }
   await row.getByRole('link', { name: /fällt aus/ }).click();
   await expect(page.getByRole('dialog')).toContainText(`Ines Insel ${tag}`);
+  await expect(page.getByRole('dialog')).toContainText(`Schule ${tag}`);
   await owner.close();
 });
 
