@@ -67,12 +67,23 @@ test('a company registers itself and sees its first steps', async ({ page }) => 
   // people with 40 hours in a company with 39: the list says what comes of it, and one tap puts it right
   await page.goto('/admin/mitarbeiter/import');
   await page.waitForLoadState('networkidle');
-  await page.getByLabel('Mitarbeiterliste').fill('Name\tWochenstunden\nAnna Lang\t40\nBert Kurz\t20');
+  await page.getByLabel('Mitarbeiterliste').fill('Name\tWochenstunden\tArbeitstage\tUrlaubsanspruch\nAnna Lang\t40\tMo-Fr\t25\nBert Kurz\t20\tMo-Mi\t25\nCora Zehn\t7/10 Dienst\tMo-Fr\t25');
   await page.getByRole('button', { name: 'Vorschau' }).click();
   await expect(page.getByTestId('staff-longer')).toContainText('Anna Lang hat mehr als 39:00 h pro Woche im Vertrag.');
+  await expect(page.getByTestId('staff-longer')).toContainText('Anteile wie 50 % oder 7/10 sind von 39:00 h gerechnet, der Vollzeit bei euch.');
+  await expect(page.getByRole('cell', { name: '27:18 h', exact: true })).toBeVisible();
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/liste-40.png`, fullPage: true });
+  // 25 days for everybody are counted on five days a week, not on the three of this person
+  const vacation = page.getByTestId('staff-vacation');
+  await expect(vacation).toContainText('Bert Kurz arbeitet an 3 Tagen in der Woche und hat in der Liste 25 Urlaubstage. Das wären 8,3 Wochen Urlaub.');
+  await page.getByRole('button', { name: '3 Personen anlegen' }).click();
+  await expect(page.getByText('Bitte angeben, wie die Urlaubstage in der Liste gezählt sind.')).toBeVisible();
+  await vacation.getByLabel('Für alle auf fünf Tage in der Woche: Bert Kurz bekommt 15 Tage').check();
+  await expect(page.getByRole('cell', { name: '15', exact: true })).toBeVisible();
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/liste-urlaub.png`, fullPage: true });
   await page.getByRole('button', { name: 'Bei uns sind 40 Stunden Vollzeit' }).click();
   await expect(page.getByTestId('staff-longer')).toHaveCount(0);
+  await expect(page.getByRole('cell', { name: '28:00 h', exact: true })).toBeVisible();
   await expect(page.getByText('Wo nichts steht, gelten 40:00 h pro Woche')).toBeVisible();
   // this company goes on with 39
   expect((await page.request.patch('/api/admin/org', { data: { rules: { normalWeeklyMinutes: 2340, fullTimeWeeklyMinutes: 2340, overtimeThresholdWeeklyMinutes: 2340 } } })).ok()).toBe(true);

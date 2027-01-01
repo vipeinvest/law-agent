@@ -49,6 +49,13 @@ it('reads days on which the hours change as a roster, and a single day with a wo
     ['Mo-So Turnus', 'plan'],
     ['Mo-Sa gemäß Dienstplan', 'plan'],
     ['Dienstplan: Mo-Fr', 'plan'],
+    // five days out of six, as in shops and pharmacies
+    ['Mo-Sa (5-Tage-Woche)', 'plan'],
+    ['5 Tage/Woche, Mo-Sa', 'plan'],
+    ['4 Tage pro Woche (Di-Sa)', 'plan'],
+    ['Mo-Fr (5-Tage-Woche)', [1, 2, 3, 4, 5]],
+    ['4-Tage-Woche Mo-Do', [1, 2, 3, 4]],
+    ['Mo-Mi (5-Tage-Woche)', null],
     ['nur Samstag', [6]],
     ['jeden Samstag', [6]],
     ['immer Di und Do', [2, 4]],

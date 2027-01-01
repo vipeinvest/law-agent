@@ -93,9 +93,17 @@ export function weeksInTurn(text: string): boolean {
   return (!!a && a !== b) || EVERY_OTHER.test(t) || TO_FRIDAY.test(t);
 }
 
+const SOME_DAYS = /(?<!\d)([1-6])[ -]?tage?(?:[ -]?woche|\s*(?:\/|pro|je|in der)\s*woche)(?!\p{L})/iu;
 /** ISO weekdays, 'plan' for changing days by the roster, or null when the text names no days. */
 export function parseWorkDays(text: string): number[] | 'plan' | null {
   if (weeksInTurn(text)) return [1, 2, 3, 4, 5];
+  // "Mo-Sa (5-Tage-Woche)": open on six days, and everybody works on five of them
+  const some = SOME_DAYS.exec(text);
+  const open = some && text.replace(some[0], ' ').replace(/[()]/g, ' ').replace(/^[\s,;:]+|[\s,;:]+$/g, '');
+  if (some && open) {
+    const days = parseWorkDays(open);
+    return !Array.isArray(days) || days.length === Number(some[1]) ? days : days.length > Number(some[1]) ? 'plan' : null;
+  }
   // the part of the day says nothing about which days
   const t = text.trim().toLowerCase().replace(/(?<=\p{L}[.,]?) \(?(?:vormittags?|nachmittags?|ganztags|halbtags|abends?|nachts?|früh|(?:tag|nacht|früh|spät)(?:dienste?|schicht))\)?$/u, '');
   // only these words: "macht den Dienstplan" says something else

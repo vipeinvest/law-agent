@@ -286,6 +286,10 @@ describe('a list as it is in real life', () => {
     expect(await show('Anna Huber 38,5 Std\nPaul Klein - 20h\nMia Lang: 10 Std')).toEqual(['Anna Huber 38.5', 'Paul Klein 20', 'Mia Lang 10']);
     expect(await show('Name\tBeschäftigungsausmaß\nAnna Huber\t100%\nPaul Klein\t50 %')).toEqual(['Anna Huber 40', 'Paul Klein 20']);
     expect(await show('Name\tAusmaß in %\nAnna Huber\t100\nPaul Klein\t50')).toEqual(['Anna Huber 40', 'Paul Klein 20']);
+    // pharmacies agree on tenths, others on a part of a full post
+    expect(await show('Name\tDienstausmaß\nAnna Huber\t10/10\nPaul Klein\t7/10 Dienst\nJo Berg\t1/2\nMia Lang\tVollzeit')).toEqual(['Anna Huber 40', 'Paul Klein 28', 'Jo Berg 20', 'Mia Lang 40']);
+    expect((await preview(await read('Name\tDienstausmaß\nAnna Huber\t7/10\nPaul Klein\t50 %\nMia Lang\t28 Std'))).map((r: { ofFull?: true }) => r.ofFull)).toEqual([true, true, undefined]);
+    expect((await preview(await read('Name\tWochenstunden\nAnna Huber\t11/10\nPaul Klein\t3/0\nMia Lang\t20'))).map((r: { state: string }) => r.state)).toEqual(['error', 'error', 'new']);
     // unclear ones can be put right next to the name
     const rows = await preview(await read('Paul Klein 10-15 Std\nJo Berg (99h)'));
     expect(rows.map((r: { state: string; faults: string[] }) => [r.state, r.faults])).toEqual([['error', ['name']], ['error', ['name']]]);
@@ -938,4 +942,31 @@ it('papers with an end become qualifications, so that somebody is reminded befor
   // left out when nobody wants them
   const other = await read(LIST.replaceAll(/Anna Ast|Bert Baum|Cora Cut/g, (n) => `${n} Zwei`));
   expect((await post({ table: other.table, columns: other.columns })).rows.every((x: { qualifications?: unknown }) => x.qualifications === undefined)).toBe(true);
+});
+
+describe('vacation counted on other days than those of the person', () => {
+  const days = (r: { rows: Array<{ vacationDays: number; vacationLeft: number | null }> }) => r.rows.map((x) => [x.vacationDays, x.vacationLeft]);
+  it('25 days for somebody with three days a week would be eight weeks: asks, and converts both columns', async () => {
+    const { table, columns } = await read('Name\tArbeitstage\tUrlaubsanspruch\tResturlaub\nAnna Voll\tMo-Fr\t25\t12\nBernd Drei\tMo, Mi, Fr\t25\t6\nGerda Vier\tDi-Fr\t25\t-2\nRosa Plan\tDienstplan\t25\t5');
+    const asIs = await post({ table, columns });
+    expect(asIs.askVacation).toBe(true);
+    expect(days(asIs)).toEqual([[25, 12], [25, 6], [25, -2], [25, 5]]);
+    expect(days(await post({ table, columns, vacationBasis: 5 }))).toEqual([[25, 12], [15, 3.6], [20, -1.6], [25, 5]]);
+    expect(days(await post({ table, columns, vacationBasis: 'own' }))).toEqual(days(asIs));
+    // nothing is saved on a guess
+    await expect(post({ table, columns, dryRun: false })).rejects.toThrow(/Urlaubstage/);
+  });
+  it('30 for everybody are weekdays up to Saturday in many lists', async () => {
+    const { table, columns } = await read('Name\tArbeitstage\tUrlaubsanspruch\nAnna Voll\tMo-Fr\t30\nGerda Vier\tMo-Do\t30');
+    const r = await post({ table, columns });
+    expect(r.askVacation).toBe(true);
+    expect(days(await post({ table, columns, vacationBasis: 6 }))).toEqual([[25, null], [20, null]]);
+  });
+  it('does not ask where the days fit, in weeks or hours, or with six weeks after 25 years', async () => {
+    const asks = async (text: string) => (await post(await read(text))).askVacation;
+    expect(await asks('Name\tArbeitstage\tUrlaubsanspruch\nAnna Voll\tMo-Fr\t25\nGerda Vier\tMo-Do\t20\nPaula Lang\tMo-Fr\t30')).toBe(false);
+    expect(await asks('Name\tArbeitstage\tUrlaubsanspruch\nGerda Vier\tMo-Do\t5 Wochen')).toBe(false);
+    expect(await asks('Name\tArbeitstage\tEintritt\tUrlaubsanspruch\nPaula Lang\tMo-Fr\t01.03.1995\t30')).toBe(false);
+    expect(await asks('Name\tArbeitstage\nGerda Vier\tMo-Do')).toBe(false);
+  });
 });

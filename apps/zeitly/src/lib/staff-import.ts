@@ -16,6 +16,7 @@ import { isFirstName } from '@/domain/first-names';
 import { PROBATIONS, probationEnd, type Probation } from '@/domain/contract-dates';
 import { DEFAULT_EMPLOYMENT, type Employment, type TwoWeeks } from '@/domain/types';
 import { beginTurn, readTurn, startWith } from '@/domain/two-weeks';
+import { onOwnDays, vacationUnclear, type VacationSaid } from '@/domain/vacation-basis';
 import { isYouth } from '@/domain/youth';
 import { ApiError } from './api';
 import { audit, type AuditActor } from './audit';
@@ -52,6 +53,8 @@ export const staffSchema = z.object({
   fromMonthStart: z.boolean().default(false),
   /** The days left are those of last year: what this year gives comes on top. */
   leftFromLastYear: z.boolean().default(false),
+  /** What the days of vacation in the list are counted on; to be said where they can't be days of each person. */
+  vacationBasis: z.union([z.literal('own'), z.literal(5), z.literal(6)]).optional(),
   /** The end of a fixed term is the last day of work as well, as with a season. */
   leaveAtTerm: z.boolean().default(false),
   /** Contracts of more than 40 hours are work with readiness, as for guards. */
@@ -80,6 +83,8 @@ export interface StaffRow {
   weeklyMinutes: number;
   /** The list says nothing about the hours. */
   usualHours: boolean;
+  /** The list says which part of a full week it is, so the hours depend on how long that is in the company. */
+  ofFull?: true;
   workDays: number[];
   dayHours?: DayHours;
   /** A long and a short week in turn. */
@@ -102,6 +107,8 @@ export interface StaffRow {
   vacationDays: number;
   /** Days left today, this year's entitlement included; null when the list says nothing. */
   vacationLeft: number | null;
+  /** The days a year as the list has them, where it has a number of days. */
+  vacationSaid?: VacationSaid;
   /** The list has the vacation in hours; here it is in days, each as long as a day of this person. */
   vacationInHours?: true;
   openingBalanceMinutes: number;
@@ -411,11 +418,20 @@ function withBreak(text: string, weeklyMinutes: number): { hours: DayHours; paus
 }
 const minutesOf = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3));
 
+/** The part of a full week that a text speaks of: "50 %", "7/10 Dienst" in a pharmacy, "1/2 Stelle", "Vollzeit". Null where it is none, NaN where it makes no sense. */
+function shareOfFull(s: string): number | null {
+  if (/^(vollzeit|vz|vollbeschäftigt|voll)$/i.test(s)) return 1;
+  const [, percent] = /^(\d{1,3}(?:[.,]\d+)?) ?%$/.exec(s) ?? [];
+  const [, some, of] = /^(\d{1,2}) ?\/ ?(\d{1,2})(?:[ -]?(?:dienst|stelle|tel|vollzeit))?$/i.exec(s) ?? [];
+  if (!percent && !some) return null;
+  const share = percent ? Number(percent.replace(',', '.')) / 100 : Number(some) / Number(of);
+  return share > 0 && share <= 1 ? share : NaN;
+}
 /** Hours of the week, also as "20 Std/Woche" or as a share of full-time work. */
 function weekHours(s: string, full = 2400): number | null {
   if (onlyWhenCalled(s)) return 0;
-  const share = /^(\d{1,3}(?:[.,]\d+)?) ?%$/.exec(s);
-  if (share) return ((p) => (p > 0 && p <= 100 ? Math.round((full * p) / 100) : null))(Number(share[1].replace(',', '.')));
+  const share = shareOfFull(s);
+  if (share !== null) return Math.round(full * share) || null;
   const n = parseHours(s.replace(/wochen(?=st)/i, '').replace(/ ?(?:\/|pro|je|p\.)? ?w(?:o(?:che)?|ö(?:ch(?:entl(?:ich)?)?)?)?\.?$/i, ''));
   return n !== null && n <= 3600 ? n : null;
 }
@@ -583,12 +599,13 @@ function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: strin
     const weeklyMinutes = read('weeklyHours', timed || defaults.weeklyMinutes, (t) => weekHours(/^\d+([.,]\d+)?$/.test(share) ? `${share}%` : t, defaults.weeklyMinutes), 'Wochenstunden unklar, z. B. 38,5', hoursText);
     const inHours = (f: StaffField) => /(?<!\p{L})(h|std|stunden)(?!\p{L})/u.test(heading(f)) || /\d ?(h|std\.?|stunden)$/i.test(cell(f));
     const vacation = (f: 'vacationDays' | 'vacationLeft') => (s: string) => {
-      if (!inHours(f)) return parseDays(s);
+      if (!inHours(f)) return ((n) => (n === null ? null : onOwnDays(n, perWeek, req.vacationBasis)))(parseDays(s));
       const minutes = parseHours(s, { signed: true });
       return minutes === null || !weeklyMinutes ? null : Math.round((minutes / (weeklyMinutes / perWeek)) * 100) / 100 || 0;
     };
     const left = read<number | null>('vacationLeft', null, vacation('vacationLeft'), 'Resturlaub unklar, z. B. 12,5');
     if (left !== null && Math.abs(left) > 100) wrong('vacationLeft', `${cell('vacationLeft')} Tage Resturlaub sind sehr viel. Sind es Stunden, schreib „${cell('vacationLeft')} h“`);
+    const listed = inHours('vacationDays') || !perWeek ? null : parseDays(cell('vacationDays'));
     const row: StaffRow = {
       row: i + 1,
       state: 'new',
@@ -597,6 +614,7 @@ function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: strin
       personnelNo: cell('personnelNo') || null,
       weeklyMinutes,
       usualHours: !hoursText && !timed,
+      ...((share || shareOfFull(hoursText)) && { ofFull: true as const }),
       workDays,
       byRoster,
       startDate,
@@ -604,6 +622,7 @@ function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: strin
       fixedTerm: null,
       vacationDays: read('vacationDays', perWeek * weeks, (s) => ((n) => (n !== null && n >= 0 && n <= 60 ? n : null))(/^\d ?wo(chen?)?\.?$/i.test(s) ? Number(s[0]) * perWeek : vacation('vacationDays')(s)), 'Urlaubstage unklar, 0 bis 60'),
       vacationLeft: left,
+      ...(listed && { vacationSaid: { days: listed, perWeek, due: weeks as 5 | 6 } }),
       ...((['vacationDays', 'vacationLeft'] as const).some((f) => cell(f) && inHours(f)) && { vacationInHours: true as const }),
       openingBalanceMinutes: read('balance', 0, (s) => ((n) => (n !== null && Math.abs(n) <= 60000 ? n : null))(parseHours(s, { signed: true })), 'Startsaldo unklar, z. B. 12,5 oder -3'),
       department: cell('department') || null,
@@ -740,6 +759,8 @@ export const usualDays = (rules: { defaultWorkDays: number[] }) => (rules.defaul
 export interface StaffResult {
   dryRun: boolean;
   rows: StaffRow[];
+  /** The days of vacation can't all be working days of the person; what they are counted on has to be said. */
+  askVacation?: boolean;
   created: number;
   /** Accounts of this save, to take it back. */
   ids: string[];
@@ -748,6 +769,8 @@ export interface StaffResult {
   invited: number;
   notSent: string[];
 }
+
+const asksVacation = (rows: StaffRow[]) => vacationUnclear(rows.flatMap((r) => (r.state === 'new' && r.vacationSaid ? [r.vacationSaid] : [])));
 
 /** Creates the people of a list as employees with the company's usual working time, or shows what would be created. */
 export async function importStaff(db: DbClient, s: Session, actor: AuditActor, req: z.infer<typeof staffSchema>): Promise<StaffResult> {
@@ -764,7 +787,7 @@ export async function importStaff(db: DbClient, s: Session, actor: AuditActor, r
     const rows = readRows(req, known, today, defaults, usual);
     withLeads(rows, req, known);
     await assertRoom(db, s.org, rows.filter((r) => r.state === 'new').length);
-    return { dryRun: true, rows, created: 0, ids: [], invitable: rows.filter((r) => r.state === 'new' && r.email).length + untold(known, rows).length, invited: 0, notSent: [] };
+    return { dryRun: true, rows, askVacation: asksVacation(rows), created: 0, ids: [], invitable: rows.filter((r) => r.state === 'new' && r.email).length + untold(known, rows).length, invited: 0, notSent: [] };
   }
   const { rows, ids } = await inTx(db, async (c) => {
     // two saves of the same list at the same time: the second one finds everybody there
@@ -773,6 +796,7 @@ export async function importStaff(db: DbClient, s: Session, actor: AuditActor, r
     const list = readRows(req, known, today, defaults, usual);
     const leads = withLeads(list, req, known);
     if (req.longWeek === undefined && list.some((r) => r.state === 'new' && r.weeks)) throw new ApiError(400, 'Bitte angeben, ob diese Woche die lange oder die kurze ist.');
+    if (req.vacationBasis === undefined && asksVacation(list)) throw new ApiError(400, 'Bitte angeben, wie die Urlaubstage in der Liste gezählt sind.');
     const ids = new Map(list.map((r) => [r.row, randomUUID()]));
     await assertRoom(c, s.org, list.filter((r) => r.state === 'new').length);
     const made: string[] = [];

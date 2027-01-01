@@ -1,5 +1,5 @@
 /** Parts of academic and trade titles, as they stand before or after a name. */
-const PARTS = new Set(['di', 'dipl', 'ing', 'dr', 'mag', 'prof', 'univ', 'bmstr', 'arch', 'fh', 'tu', 'msc', 'bsc', 'ma', 'ba', 'mba', 'bed', 'med', 'phd', 'llm', 'mmag', 'ddr', 'dkfm', 'priv', 'doz', 'hon', 'ass', 'habil', 'techn', 'jur', 'phil', 'rer', 'nat', 'kommr', 'mst', 'a', 'in']);
+const PARTS = new Set(['di', 'dipl', 'ing', 'dr', 'mag', 'prof', 'univ', 'bmstr', 'arch', 'fh', 'tu', 'msc', 'bsc', 'ma', 'ba', 'mba', 'bed', 'med', 'phd', 'llm', 'mmag', 'ddr', 'dkfm', 'priv', 'doz', 'hon', 'ass', 'habil', 'techn', 'jur', 'phil', 'rer', 'nat', 'pharm', 'vet', 'oec', 'soc', 'mont', 'kommr', 'mst', 'a', 'in']);
 const made = (word: string) => word.toLowerCase().split(/[^\p{L}]+/u).filter(Boolean);
 /** "Ing.", "DI(FH)", "Mag.a" */
 const isTitle = (word: string): boolean => ((p) => p.length > 0 && p.every((x) => PARTS.has(x)) && !/^(a|in)$/.test(p[0]))(made(word));

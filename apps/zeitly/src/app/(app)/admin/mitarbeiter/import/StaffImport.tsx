@@ -7,6 +7,7 @@ import { fmtDate, fmtH, fmtNumber, WEEKDAYS_SHORT } from '@/lib/format';
 import { DayHoursFields, dayHoursProblem } from '@/components/DayHoursFields';
 import { fmtAmount } from '@/domain/pay-items';
 import { leftOfLastYear } from '@/domain/read-text';
+import { onOwnDays, type VacationBasis } from '@/domain/vacation-basis';
 import { toISODate } from '@/domain/time';
 import { paperName } from '@/domain/staff-papers';
 import { beyondWeek, READINESS_WEEK, describeDays, describeWeeks } from '@/domain/contract';
@@ -85,6 +86,7 @@ function StaffImportOpen({ building, weekly, usual, year, midMonth, rules }: { /
   const [readiness, setReadiness] = useState(false);
   const [longWeek, setLongWeek] = useState<boolean>();
   const [leftFromLastYear, setLeftFromLastYear] = useState(false);
+  const [vacationBasis, setVacationBasis] = useState<VacationBasis | null>(null);
   const [skip, setSkip] = useState<number[]>([]);
   /** Columns with papers, and those of them that are wanted. */
   const [papers, setPapers] = useState<{ found: number[]; wanted: number[] }>({ found: [], wanted: [] });
@@ -127,7 +129,7 @@ function StaffImportOpen({ building, weekly, usual, year, midMonth, rules }: { /
     setSource({ above: d.above, sheets: d.sheets ?? [], sheet: d.sheet ?? 0 });
     setPapers({ found: d.qualifications, wanted: d.qualifications });
     const left = d.columns.vacationLeft;
-    await check(d.table, d.columns, days, d.skip, left == null ? leftFromLastYear : leftOfLastYear(d.table.headers[left], toISODate(new Date(), 'Europe/Vienna')), d.qualifications);
+    await check(d.table, d.columns, days, d.skip, left == null ? leftFromLastYear : leftOfLastYear(d.table.headers[left], toISODate(new Date(), 'Europe/Vienna')), d.qualifications, null);
   }
   function readFile(sheet?: number) {
     if (!file.current) return;
@@ -136,12 +138,13 @@ function StaffImportOpen({ building, weekly, usual, year, midMonth, rules }: { /
     if (sheet !== undefined) fd.append('sheet', String(sheet));
     read(fd);
   }
-  async function check(t: Table, c: StaffColumns, d = days, s = skip, old = leftFromLastYear, wanted = papers.wanted) {
+  async function check(t: Table, c: StaffColumns, d = days, s = skip, old = leftFromLastYear, wanted = papers.wanted, basis = vacationBasis) {
     setTable(t);
     setColumns(c);
     setDays(d);
     setSkip(s);
     setLeftFromLastYear(old);
+    setVacationBasis(basis);
     setPapers((p) => ({ ...p, wanted }));
     const missing = !d.byRoster && !d.workDays.length ? 'Bitte mindestens einen Arbeitstag auswählen.' : c.name == null && c.lastName == null ? 'Bitte die Spalte für den Namen auswählen.' : null;
     // the preview stays in its place while a correction is checked
@@ -152,7 +155,7 @@ function StaffImportOpen({ building, weekly, usual, year, midMonth, rules }: { /
       return setError(missing);
     }
     setStale(true);
-    const r = await send<StaffResult>({ table: t, columns: c, ...d, workDays: d.workDays.length ? d.workDays : undefined, skip: s, leftFromLastYear: old, qualifications: wanted, dryRun: true });
+    const r = await send<StaffResult>({ table: t, columns: c, ...d, workDays: d.workDays.length ? d.workDays : undefined, skip: s, leftFromLastYear: old, vacationBasis: basis ?? undefined, qualifications: wanted, dryRun: true });
     if (!r) return;
     setResult(r);
     setStale(false);
@@ -186,8 +189,12 @@ function StaffImportOpen({ building, weekly, usual, year, midMonth, rules }: { /
       document.getElementById('staff-long-week')?.focus();
       return setError('Bitte angeben, ob diese Woche die lange oder die kurze ist.');
     }
+    if (result?.askVacation && !vacationBasis) {
+      document.getElementById('staff-vacation-5')?.focus();
+      return setError('Bitte angeben, wie die Urlaubstage in der Liste gezählt sind.');
+    }
     setSaving(true);
-    const d = await send<StaffResult>({ table, columns, ...days, longWeek, workDays: days.workDays.length ? days.workDays : undefined, skip, fromMonthStart, leftFromLastYear, leaveAtTerm, readiness, qualifications: papers.wanted, dryRun: false, invite });
+    const d = await send<StaffResult>({ table, columns, ...days, longWeek, workDays: days.workDays.length ? days.workDays : undefined, skip, fromMonthStart, leftFromLastYear, vacationBasis: vacationBasis ?? undefined, leaveAtTerm, readiness, qualifications: papers.wanted, dryRun: false, invite });
     setSaving(false);
     if (!d) return;
     setResult(d);
@@ -228,11 +235,15 @@ function StaffImportOpen({ building, weekly, usual, year, midMonth, rules }: { /
   }
 
   const inTurn = !!result?.rows.some((r) => r.state === 'new' && r.weeks);
+  // the one for whom it would be the most vacation shows what is meant
+  const most = result?.askVacation ? result.rows.flatMap((r) => (r.state === 'new' && r.vacationSaid ? [{ name: r.name, said: r.vacationSaid }] : [])).sort((a, b) => b.said.days / b.said.perWeek - a.said.days / a.said.perWeek)[0] : undefined;
   const longer = result?.rows.filter((r) => r.state === 'new' && beyondWeek({ ...DEFAULT_EMPLOYMENT, weeklyMinutes: r.weeklyMinutes, readinessWeekMinutes: readiness && r.weeklyMinutes > 2400 ? Math.max(READINESS_WEEK, r.weeklyMinutes) : undefined }, rules) > 0) ?? [];
   const over40 = !!result?.rows.some((r) => r.state === 'new' && r.weeklyMinutes > 2400);
   const count = (state: string) => result?.rows.filter((r) => r.state === state).length ?? 0;
   const terms = result?.rows.filter((r) => r.state === 'new' && r.fixedTerm).length ?? 0;
   const done = result && !result.dryRun;
+  // what 7/10 or 50 % come to depends on how long a full week is
+  const ofFull = !done && rules.normalWeeklyMinutes !== 2400 && !!result?.rows.some((r) => r.state === 'new' && r.ofFull);
   // the ids come in the order of the new rows
   const away = (done && result.rows.filter((r) => r.state === 'new').flatMap((r, i) => (r.away ? [{ id: result.ids[i], name: r.name, away: r.away }] : []))) || [];
   const apprentices = result?.rows.filter((r) => r.state === 'new' && r.ageUnknown).map((r) => r.name) ?? [];
@@ -395,12 +406,13 @@ function StaffImportOpen({ building, weekly, usual, year, midMonth, rules }: { /
               In der Liste sind keine Wochenstunden erkannt: Alle bekommen {weekly}.{unused.length > 0 ? ' Stehen sie in einer Spalte, wähle sie oben bei „Wochenstunden“ aus.' : ' Bei einzelnen Personen kannst du sie danach unter „Stammdaten“ ändern.'}
             </p>
           )}
-          {longer.length > 0 && (
+          {(longer.length > 0 || ofFull) && (
             <div className="text-sm rounded-lg px-3 py-2 mt-2 bg-amber-50 text-amber-900" data-testid="staff-longer">
-              <p>
+              {ofFull && <p>Anteile wie 50 % oder 7/10 sind von {fmtH(rules.normalWeeklyMinutes)} gerechnet, der Vollzeit bei euch.</p>}
+              {longer.length > 0 && <p>
                 {longer.length === 1 ? `${longer[0].name} hat` : `${longer.length} Personen haben`} mehr als {fmtH(rules.overtimeThresholdWeeklyMinutes)} pro Woche im Vertrag. So lange dauert bei euch die normale Woche, alles darüber zählt jede Woche als Überstunde.
-              </p>
-              {longer.some((r) => r.weeklyMinutes === 2400) && (
+              </p>}
+              {(ofFull || longer.some((r) => r.weeklyMinutes === 2400)) && (
                 <>
                   <button className="btn-secondary btn-sm mt-2" onClick={fortyHours} disabled={busy}>
                     {busy ? <Spinner /> : 'Bei uns sind 40 Stunden Vollzeit'}
@@ -418,6 +430,19 @@ function StaffImportOpen({ building, weekly, usual, year, midMonth, rules }: { /
                 <span className="block text-xs text-muted">Das muss euer Kollektivvertrag erlauben (§ 5 AZG). Bei anderen Personen stellst du es danach unter „Stammdaten“ ein.</span>
               </span>
             </label>
+          )}
+          {!done && most && (
+            <fieldset className="text-sm rounded-lg px-3 py-2 mt-3 bg-amber-50 text-amber-900" disabled={busy} data-testid="staff-vacation">
+              <legend className="sr-only">Wie sind die Urlaubstage in der Liste gezählt?</legend>
+              <p>
+                {most.name} arbeitet an {fmtNumber(most.said.perWeek)} Tagen in der Woche und hat in der Liste {fmtNumber(most.said.days)} Urlaubstage. Das wären {fmtNumber(Math.round((most.said.days / most.said.perWeek) * 10) / 10)} Wochen Urlaub. Wie sind die Tage in der Liste gezählt?{columns.vacationLeft != null && ' Gilt auch für den Resturlaub.'}
+              </p>
+              {([[5, 'Für alle auf fünf Tage in der Woche'], [6, 'In Werktagen, Montag bis Samstag'], ['own', 'In Arbeitstagen der Person']] as Array<[VacationBasis, string]>).map(([basis, text]) => (
+                <label key={basis} className="flex items-center gap-2 min-h-[2.75rem]">
+                  <input id={`staff-vacation-${basis}`} type="radio" name="vacation-basis" checked={vacationBasis === basis} onChange={() => check(table!, columns, days, skip, leftFromLastYear, papers.wanted, basis)} /> {text}: {most.name} bekommt {fmtNumber(onOwnDays(most.said.days, most.said.perWeek, basis))} Tage
+                </label>
+              ))}
+            </fieldset>
           )}
           {!done && inTurn && (
             <fieldset className="text-sm mt-3" data-testid="staff-turn">
