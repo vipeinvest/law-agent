@@ -19,7 +19,7 @@ const HOUR_FIELDS = {
   normalWeeklyMinutes: { id: 'r-nw', label: 'Normalarbeitszeit / Woche (h)', hint: 'AZG § 3: 40 h, KV oft 38,5 h', min: 60, max: 3600 },
   fullTimeWeeklyMinutes: { id: 'r-ft', label: 'Vollzeitgrenze für Mehrarbeit (h/Woche)', hint: 'Stunden über dem Vertrag bis hierher sind Mehrarbeit (AZG § 19d)', min: 60, max: 3600 },
   overtimeThresholdDailyMinutes: { id: 'r-otd', label: 'Überstunden ab (h/Tag)', hint: 'Standard = Normalarbeitszeit; bei Gleitzeit automatisch 10 h', min: 60, max: 720 },
-  overtimeThresholdWeeklyMinutes: { id: 'r-otw', label: 'Überstunden ab (h/Woche)', hint: undefined, min: 60, max: 3600 },
+  overtimeThresholdWeeklyMinutes: { id: 'r-otw', label: 'Überstunden ab (h/Woche)', hint: 'Feiertag, Urlaub und Krankenstand zählen mit, Zeitausgleich nicht', min: 60, max: 3600 },
   maxDailyMinutes: { id: 'r-md', label: 'Höchstgrenze / Tag (h)', hint: 'AZG § 9: 12 h', min: 480, max: 720 },
   maxWeeklyMinutes: { id: 'r-mw', label: 'Höchstgrenze / Woche (h)', hint: 'AZG § 9: 60 h', min: 2400, max: 3600 },
   minDailyRestMinutes: { id: 'r-rest', label: 'Tägliche Ruhezeit (h)', hint: 'AZG § 12: 11 h', min: 480, max: 720 },

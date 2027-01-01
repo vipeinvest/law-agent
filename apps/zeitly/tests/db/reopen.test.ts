@@ -157,12 +157,13 @@ describe('a week across two closed months', () => {
     const log = await b.db.query<{ after: { month: number; reason: string; terms: string } }>(`select after from zt_audit_log where action = 'period.reopen' and after->>'user_id' = $1 order by id`, [u]);
     expect(log.rows.map((r) => r.after)).toMatchObject([{ month: 10, reason: 'Woche 44', terms: 'approval' }, { month: 11, reason: 'Woche 44', terms: 'approval' }]);
 
-    // 8 h each from Tuesday to Sunday: what goes beyond 40 h counts at the end of the week, in November
+    // 8 h each from Tuesday to Sunday after the public holiday on Monday, which counts like work: what goes beyond 40 h
+    // belongs to the end of the week, in November
     await b.as(admin);
     for (const date of ['2026-10-27', '2026-10-28', '2026-10-29', '2026-10-30', '2026-10-31', '2026-11-01']) expect((await b.call(entries.POST, { body: { userId: u, date, start: '08:00', end: '16:30', breakMinutes: 30 } })).status).toBe(201);
     await post({ action: 'approve', gapsSeen: true, userId: u, month: 10 });
     await post({ action: 'approve', gapsSeen: true, userId: u, month: 11 });
-    expect([(await read(u, 10)).summary.overtimeMinutes, (await read(u, 11)).summary.overtimeMinutes]).toEqual([0, 8 * H]);
+    expect([(await read(u, 10)).summary.overtimeMinutes, (await read(u, 11)).summary.overtimeMinutes]).toEqual([0, 16 * H]);
     expect((await figures(u, 11)).start).toBe((await figures(u, 10)).end);
   });
 

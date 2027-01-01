@@ -128,8 +128,8 @@ describe('the month', () => {
     const plan = Object.fromEntries(six.map((d) => [d, 480]));
     const sick = [{ id: 's', userId: '', type: 'sick', dateFrom: '2026-09-07', dateTo: '2026-09-07', status: 'approved', portion: 1 }];
     const s = month({ targetMode: 'plan' }, () => '', org, { plannedMinutes: plan, absences: sick, entries: [...eachDay('2026-09-08', '2026-09-13')].map((d) => entry(d, '16:30')) });
-    // 48 h planned, 48 h worked and a day sick on top: beyond the overtime, the day counts for the account
-    expect(s).toMatchObject({ overtimeMinutes: 480, balanceEndMinutes: 480, settlement: { paid50: 480 - s.overtime100Minutes, paid100: s.overtime100Minutes } });
+    // 48 h planned, 48 h worked and a day sick on top, which counts for the week: 16 h beyond 40, half of them planned
+    expect(s).toMatchObject({ overtimeMinutes: 960, balanceEndMinutes: 0, settlement: { paid50: 960 - s.overtime100Minutes, paid100: s.overtime100Minutes } });
     // a holiday that is worked: the hours above the normal day are paid, the rest stays
     const h = month({ targetMode: 'plan' }, () => '', org, { month: 10, now: '2026-11-05T08:00:00Z', plannedMinutes: Object.fromEntries([...eachDay('2026-10-26', '2026-10-30')].map((d) => [d, d === '2026-10-26' ? 600 : 480])), entries: [entry('2026-10-26', '18:30'), ...[...eachDay('2026-10-27', '2026-10-30')].map((d) => entry(d, '16:30'))] });
     expect(h).toMatchObject({ overtimeMinutes: 120, balanceEndMinutes: 480 });
