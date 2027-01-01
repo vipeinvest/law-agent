@@ -93,7 +93,8 @@ describe('people of other teams', () => {
     expect(of(away)).toBeUndefined();
     expect(of(eva)).toBeUndefined(); // already in the own list
     for (const u of [office, lead, boss]) expect(of(u)).toBeUndefined(); // not in any plan
-    expect(JSON.stringify(r.others)).not.toMatch(/Kranken|kann nicht|664|Woche/);
+    // ids are random and may have any number in them
+    expect(JSON.stringify(r.others!.map(({ userId: _id, ...o }) => o))).not.toMatch(/Kranken|kann nicht|664|Woche/);
     // an admin plans for everybody
     await b.as(boss);
     expect((await others(id)).others).toEqual([]);
