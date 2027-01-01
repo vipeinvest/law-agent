@@ -11,7 +11,7 @@ import type { VacationReminder } from '@/lib/vacation-reminders';
 
 const round = (n: number) => Math.round(n * 100) / 100;
 
-export function VacationAccount({ firstYear, userId, name, years, change, unpaid, bookings, reminders, timeZone, canEdit, today }: { firstYear: OrgRules['firstYearVacation']; userId: string; name: string; years: VacationYear[]; /** Open days still to be converted, see vacationSwitch. */ change: VacationSwitch | null; /** A long time without pay, see unpaidShare. */ unpaid: { from: string; to: string; days: number } | null; bookings: VacationBooking[]; reminders: VacationReminder[]; timeZone: string; canEdit: boolean; today: string }) {
+export function VacationAccount({ building, firstYear, userId, name, years, change, unpaid, bookings, reminders, timeZone, canEdit, today }: { /** A building company: the BUAK keeps the vacation of its workers. */ building: boolean; firstYear: OrgRules['firstYearVacation']; userId: string; name: string; years: VacationYear[]; /** Open days still to be converted, see vacationSwitch. */ change: VacationSwitch | null; /** A long time without pay, see unpaidShare. */ unpaid: { from: string; to: string; days: number } | null; bookings: VacationBooking[]; reminders: VacationReminder[]; timeZone: string; canEdit: boolean; today: string }) {
   const router = useRouter();
   const year = Number(today.slice(0, 4));
   const now = years.find((y) => y.year === year) ?? years[0]; // after the last day of work: its year
@@ -117,7 +117,7 @@ export function VacationAccount({ firstYear, userId, name, years, change, unpaid
             </li>
           ))}
         </ul>
-        <p className="text-xs text-muted mt-2">Das Urlaubsjahr ist das Kalenderjahr. {firstYear === 'months' ? 'Im Eintrittsjahr zählt bei Eintritt ab 2. Juli ein Zwölftel je begonnenem Monat, sonst der volle Anspruch.' : 'Im Eintrittsjahr zählt der volle Jahresanspruch; das lässt sich in den Einstellungen ändern.'} Ist ein Austritt eingetragen, zählt der Anteil bis zum letzten Arbeitstag.</p>
+        <p className="text-xs text-muted mt-2">Das Urlaubsjahr ist das Kalenderjahr. {firstYear === 'months' ? 'Im Eintrittsjahr zählt bei Eintritt ab 2. Juli ein Zwölftel je begonnenem Monat, sonst der volle Anspruch.' : 'Im Eintrittsjahr zählt der volle Jahresanspruch; das lässt sich in den Einstellungen ändern.'} Ist ein Austritt eingetragen, zählt der Anteil bis zum letzten Arbeitstag.{building && ' Bei Arbeiter:innen am Bau führt die BUAK das Urlaubskonto, auch mit Wochen aus anderen Baufirmen. Ihr Stand gilt; weicht er ab, trag ihn unten ein.'}</p>
       </Card>
       {reminders.length > 0 && (
         <Card title="Hinweise auf alten Urlaub">

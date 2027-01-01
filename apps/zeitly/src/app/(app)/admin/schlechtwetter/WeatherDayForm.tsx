@@ -89,7 +89,7 @@ export function WeatherDayForm({ date, today, people, projects }: { date: string
           )
         }
       >
-        <p className="text-sm text-muted mb-1">Zuerst sollen die gearbeiteten Stunden eingetragen sein, dann stimmt auch der Rest.</p>
+        <p className="text-sm text-muted mb-1">Zuerst sollen die gearbeiteten Stunden eingetragen sein, dann stimmt auch der Rest. Die Entschädigung gibt es für Arbeiter:innen und Lehrlinge am Bau, nicht für Angestellte.</p>
         <ul className="grid sm:grid-cols-2 gap-x-4 text-sm" data-testid="weather-people">
           {people.map((p) => (
             <li key={p.id}>

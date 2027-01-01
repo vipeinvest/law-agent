@@ -834,7 +834,7 @@ test('a building company: a shower for the whole crew, paid on its own and liste
   await page.getByRole('button', { name: 'Bau', exact: true }).click();
   await expect(page.getByText('einmal für die ganze Partie')).toBeVisible();
   await page.getByText('einmal für die ganze Partie').locator('xpath=ancestor::form').getByRole('button', { name: 'Speichern' }).click();
-  await expect(page.getByText('Bau. Zulagen sind noch keine angelegt.')).toBeVisible();
+  await expect(page.getByText('Bau. 2 Zulagen werden mitgezählt.')).toBeVisible();
 
   // the crew as it stands in the office's list
   await page.goto('/admin/mitarbeiter/import');

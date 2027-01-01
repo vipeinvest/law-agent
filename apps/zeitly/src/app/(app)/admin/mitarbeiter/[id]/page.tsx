@@ -56,6 +56,7 @@ import { lastTimes } from '@/lib/fill-days';
 import { blankUnplanned, missingOf, openRequests, problemsOf, unplannedText, workedUnplanned } from '@/lib/open-points';
 import { planForDays } from '@/lib/roster';
 import { orgPlaces, placeToday } from '@/lib/places';
+import { badWeather } from '@/lib/bad-weather';
 import { ReadAfterTrial } from '@/components/after-trial';
 
 export const dynamic = 'force-dynamic';
@@ -166,7 +167,7 @@ export default async function EmployeeDetail({ params, searchParams }: { params:
               <p className={`text-sm ${care.days > care.week ? 'text-amber-800' : 'text-muted'}`}>{careLeaveText(care)}</p>
             </Card>
           )}
-          <VacationAccount firstYear={rules.firstYearVacation} userId={user.id} name={user.name} years={await vacationTable(db, s.org, user, today)} change={await vacationSwitch(db, s.org, user, today)} unpaid={await unpaidShare(db, s.org, user, today)} bookings={await listVacationBookings(db, s.org.id, [user.id])} reminders={(await vacationReminders(db, s.org.id, [user.id])).get(user.id)!} timeZone={s.org.time_zone} canEdit={canEditMaster && !(trialOf(s.org)?.over)} today={today} />
+          <VacationAccount building={badWeather(s.org)} firstYear={rules.firstYearVacation} userId={user.id} name={user.name} years={await vacationTable(db, s.org, user, today)} change={await vacationSwitch(db, s.org, user, today)} unpaid={await unpaidShare(db, s.org, user, today)} bookings={await listVacationBookings(db, s.org.id, [user.id])} reminders={(await vacationReminders(db, s.org.id, [user.id])).get(user.id)!} timeZone={s.org.time_zone} canEdit={canEditMaster && !(trialOf(s.org)?.over)} today={today} />
           {former.map((l) => (
             <Card key={l.endDate} title={`Frühere Beschäftigung bis ${fmtDate(l.endDate)}`}>
               <LeavingFigures l={l} />

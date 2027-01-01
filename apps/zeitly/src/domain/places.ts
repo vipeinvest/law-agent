@@ -36,6 +36,8 @@ export interface Places {
   departments?: Record<string, string>;
 }
 export const DEFAULT_PLACES: Places = { list: [...BUILT_IN_PLACES], standard: 'office', former: [] };
+/** Of a company that registers. Not everybody works in an office: a kitchen, a shop or a workshop starts with a name that fits, and can be renamed. */
+export const FIRST_PLACES: Places = { list: [siteLocation(FIRST_SITE), 'remote', 'field'], standard: siteLocation(FIRST_SITE), former: [] };
 const stored = z.object({ list: z.array(placeSchema).min(1), standard: placeSchema, former: z.array(z.tuple([placeSchema, placeSchema])).default([]), departments: z.record(z.string()).optional() });
 
 export function placesOf(settings: Record<string, unknown> | null | undefined): Places {

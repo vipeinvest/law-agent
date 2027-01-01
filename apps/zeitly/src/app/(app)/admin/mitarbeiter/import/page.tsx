@@ -4,6 +4,7 @@ import { PageHeader } from '@/components/ui';
 import { toISODate } from '@/domain/time';
 import { fmtH } from '@/lib/format';
 import { usualDays } from '@/lib/staff-import';
+import { badWeather } from '@/lib/bad-weather';
 import { StaffImport } from './StaffImport';
 
 export const dynamic = 'force-dynamic';
@@ -22,7 +23,7 @@ export default async function StaffImportPage() {
           </Link>
         }
       />
-      <StaffImport year={Number(toISODate(new Date(), s.org.time_zone).slice(0, 4))} midMonth={!toISODate(new Date(), s.org.time_zone).endsWith('-01')} weekly={fmtH(rules.normalWeeklyMinutes)} rules={rules} usual={{ byRoster: rules.defaultByRoster, workDays: usualDays(rules), weeklyMinutes: rules.normalWeeklyMinutes, dayHours: rules.defaultDayHours ?? null }} />
+      <StaffImport building={badWeather(s.org)} year={Number(toISODate(new Date(), s.org.time_zone).slice(0, 4))} midMonth={!toISODate(new Date(), s.org.time_zone).endsWith('-01')} weekly={fmtH(rules.normalWeeklyMinutes)} rules={rules} usual={{ byRoster: rules.defaultByRoster, workDays: usualDays(rules), weeklyMinutes: rules.normalWeeklyMinutes, dayHours: rules.defaultDayHours ?? null }} />
     </div>
   );
 }

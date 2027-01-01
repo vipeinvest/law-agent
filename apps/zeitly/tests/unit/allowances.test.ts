@@ -142,6 +142,14 @@ describe('allowances that follow from the records', () => {
     for (const r of all) expect(allowanceSchema.safeParse({ ...r, id: rule().id, from: '2026-01' }).success, r.label).toBe(true);
     expect(new Set(all.map((r) => r.label)).size).toBe(all.length);
   });
+  it('up to so many hours: a day counts for one of two steps, never for both', () => {
+    const days = [180, 210, 540, 541].map((m, i) => day(i + 1, { workedMinutes: m, locations: { field: m } }));
+    const [small, large] = TRADES.Bau.map((r) => ({ ...r, id: rule().id, from: '2026-01' }));
+    expect([countAllowance(small, days, DEFAULT_PLACES).days, countAllowance(large, days, DEFAULT_PLACES).days]).toEqual([2, 1]);
+    expect([describeAllowance(small), describeAllowance(large)]).toEqual(['je Tag am Ort „Außendienst“ mit mehr als 3 h bis 9 h, gemeldet wird die Zahl der Tage', 'je Tag am Ort „Außendienst“ mit mehr als 9 h, gemeldet wird die Zahl der Tage']);
+    expect(describeAllowance(rule({ maxMinutes: 300 }))).toContain('„Außendienst“ bis 5 h');
+    expect([{ minMinutes: 300, maxMinutes: 299 }, { kind: 'hospitality', place: null, unit: 'eur', amount: 20, maxMinutes: 300 }].map((r) => allowanceSchema.safeParse(rule(r as Partial<Allowance>)).success)).toEqual([false, false]);
+  });
   it('a change applies from its month on', () => {
     const other = rule({ id: '22222222-2222-4222-8222-222222222222', from: '2026-03' });
     const all = withAllowance([rule(), other], rule({ from: '2026-04', label: 'Montage' }));

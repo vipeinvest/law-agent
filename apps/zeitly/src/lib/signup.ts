@@ -4,7 +4,7 @@ import { randomInt, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { Db, DbClient } from '@/db/client';
 import { cleanName, isPlainName } from '@/domain/plain-name';
-import { FIRST_SITE, siteLocation, type Places } from '@/domain/places';
+import { FIRST_PLACES } from '@/domain/places';
 import { toISODate } from '@/domain/time';
 import { adviserOf, type Adviser } from './adviser';
 import { ApiError } from './api';
@@ -152,9 +152,6 @@ async function addAdviser(c: DbClient, org: OrgRow, owner: UserRow, row: SignupR
   await audit(c, { id: owner.id, email: owner.email, ip }, org.id, 'user.create', 'user', rows[0].id, null, { name: adviser.name, email: adviser.email, role: 'payroll' });
   return { ...adviser, account: rows[0].id };
 }
-
-/** Not everybody works in an office: a kitchen, a shop or a workshop starts with a name that fits, and can be renamed. */
-const FIRST_PLACES: Places = { list: [siteLocation(FIRST_SITE), 'remote', 'field'], standard: siteLocation(FIRST_SITE), former: [] };
 
 async function createCompany(c: DbClient, row: SignupRow): Promise<OrgRow> {
   // AI helpers stay off for companies that registered themselves

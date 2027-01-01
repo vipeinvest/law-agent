@@ -866,3 +866,21 @@ it('a building company: the short and the long week in turn, once it is said whi
   expect(await of(true)).toEqual([[2520, 2160], [2520, 2160]]);
   expect(await of(false)).toEqual([[2160, 2520], [2160, 2520]]);
 });
+
+it('a building company: crews are departments, and "ZA" with a sign is the time account', async () => {
+  const rows = async (za: string[]) => {
+    const { table, columns } = await read(`Name\tStd\tPartie\tZA\nFranz Gruber\t39\tPartie 1\t${za[0]}\nIvan Maurer\t39\tPartie 2\t${za[1]}`);
+    return (await post({ table, columns })).rows.map((r: { department: string | null; openingBalanceMinutes: number }) => [r.department, r.openingBalanceMinutes]);
+  };
+  expect(await rows(['+31,5', '-3'])).toEqual([['Partie 1', 1890], ['Partie 2', -180]]);
+  // may be days, or a yes
+  expect(await rows(['2', '0'])).toEqual([['Partie 1', 0], ['Partie 2', 0]]);
+  expect(await rows(['ja', 'nein'])).toEqual([['Partie 1', 0], ['Partie 2', 0]]);
+});
+
+it('three weeks in turn go by the roster, and the list says so', async () => {
+  const { table, columns } = await read('Name\tStd\tArbeitszeit\nGábor Horváth\t39\tlange/lange/kurze Woche\nIvan Maurer\t39\tkurze/lange Woche');
+  const rows = (await post({ table, columns })).rows;
+  expect(rows[0].error).toBe('Drei Wochen im Wechsel gehen nur nach Dienstplan. Schreib „Dienstplan“ in die Spalte');
+  expect(rows[1].state).toBe('new');
+});

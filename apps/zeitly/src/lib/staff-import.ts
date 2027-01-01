@@ -140,7 +140,7 @@ const NEEDLES: Array<[StaffField, (h: string) => boolean]> = (
     // a mother tongue says something about the origin and is only taken when somebody chooses the column
     ['lang', /^((app|korrespondenz|kontakt)-?)?sprache( \((?!.*mutter).*\))?$|^language$/],
     ['birthDate', /^(?!.*(name|kind|partner|gatt|ehe|angehör)).*(geburtsda|geburtstag|^geb\.?( ?(am|datum|dat\.?))?$|geboren|birth)/],
-    ['department', /^(?!.*(leit|nr|nummer)).*(abteilung|^bereich$|^team$)/],
+    ['department', /^(?!.*(leit|nr|nummer)).*(abteilung|^bereich$|^team$|^partie$)/],
     // shops are planned and counted like departments, unless the list has both
     ['department', /^(?!.*(leit|nr\b|nummer)).*(filiale|standort|betriebsstätte)/],
     ['name', BOTH_NAMES],
@@ -335,6 +335,8 @@ export function guessColumns(t: { headers: string[]; rows: string[][]; skip?: nu
   // "20 Std" are hours and "Mo-Fr" are days, unless the heading speaks of others
   take('weeklyHours', heads.findIndex((h, i) => !taken.has(i) && !otherHours(h) && rows.some((r) => HOURS.test(r[i] ?? '')) && mostly(i, (c) => weekHours(c) !== null)));
   take('workDays', heads.findIndex((h, i) => !taken.has(i) && /^spalte \d+$|^az$|tag|dienst|arbeit|wann|einsatz|woche|plan|zeit/.test(h) && !/frei|ruhe|putz|kürzel|geschlossen|urlaub|schul|liefer|notdienst|bereitschaft/.test(h) && mostly(i, (c) => parseWorkDays(schoolDays(c)?.rest ?? c) !== null)));
+  // days off taken or a yes stand below "ZA" as well; hours show by a sign or as a time of the clock
+  take('balance', heads.findIndex((h, i) => !taken.has(i) && /^(za|zeitausgleich)$/.test(h) && rows.some((r) => /^[+-]\d|^\d+:\d\d$/.test(filled(r[i]))) && mostly(i, (c) => parseHours(c, { signed: true }) !== null)));
   // last of all, so that no other field loses its column; "ja" and "nein" are no day to go by
   const today = new Date().toISOString().slice(0, 10);
   const reads = (field: DateField, i: number, fits: (c: string) => boolean) => rows.some((r) => ((c) => fits(c) && !!contractDay(field, c, today, today))(filled(r[i])));
@@ -530,7 +532,9 @@ function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: strin
     else if (columns.weeklyHours == null && /\d/.test(name)) wrong('name', 'Im Namen steht eine Zahl. Sind es die Wochenstunden, schreib sie als „20 Std“ dahinter');
     if (email && (!EMAIL.test(email) || email.length > 200)) wrong('email', 'E-Mail ist ungültig');
     else if (emails.has(email)) wrong('email', 'E-Mail steht schon weiter oben in der Liste');
-    const days = read<number[] | 'plan' | null>('workDays', null, (t) => parseWorkDays(t) ?? daysByNumber(t, defaults.targetMode === 'plan'), 'Arbeitstage unklar, z. B. Mo–Fr oder Dienstplan');
+    const three = /(?:(?:lange?|kurze?) ?[/,-] ?){2,}(?:lange?|kurze?)\b/i.test(cell('workDays'));
+    if (three) wrong('workDays', 'Drei Wochen im Wechsel gehen nur nach Dienstplan. Schreib „Dienstplan“ in die Spalte');
+    const days = read<number[] | 'plan' | null>('workDays', null, (t) => (three ? 'plan' : (parseWorkDays(t) ?? daysByNumber(t, defaults.targetMode === 'plan'))), 'Arbeitstage unklar, z. B. Mo–Fr oder Dienstplan');
     // a number of days says nothing against the roster
     const byRoster = days === 'plan' || (defaults.targetMode === 'plan' && (days === null || !!daysByNumber(cell('workDays'), true)));
     const workDays = [...new Set([...(Array.isArray(days) ? days : defaults.workDays), ...(byRoster ? [] : (school?.days ?? []))])].sort();

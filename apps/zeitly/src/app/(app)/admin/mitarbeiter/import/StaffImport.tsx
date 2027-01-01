@@ -66,7 +66,7 @@ interface Days {
   dayHours: DayHours | null;
 }
 
-function StaffImportOpen({ weekly, usual, year, midMonth, rules }: { weekly: string; rules: OrgRules; usual: Days & { weeklyMinutes: number }; /** today is not the first of a month */ midMonth: boolean; year: number }) {
+function StaffImportOpen({ building, weekly, usual, year, midMonth, rules }: { /** A building company, where the BUAK keeps the vacation of the workers. */ building: boolean; weekly: string; rules: OrgRules; usual: Days & { weeklyMinutes: number }; /** today is not the first of a month */ midMonth: boolean; year: number }) {
   const router = useRouter();
   const [text, setText] = useState('');
   const [table, setTable] = useState<Table | null>(null);
@@ -368,7 +368,7 @@ function StaffImportOpen({ weekly, usual, year, midMonth, rules }: { weekly: str
             {result.invited > 0 && ` · ${result.invited} eingeladen`}
           </p>
           {result.notSent.length > 0 && <p className="text-sm text-red-700 mt-1">Einladung nicht gesendet an: {result.notSent.join(', ')}. Füge die Liste nochmals ein, um es erneut zu versuchen.</p>}
-          {!done && <p className="text-xs text-muted mt-1">Wo nichts steht, gelten {weekly} pro Woche und fünf Wochen Urlaub (sechs ab 25 Dienstjahren), der Eintritt bleibt offen. Das Zeitkonto beginnt {fromMonthStart ? 'am Ersten dieses Monats' : 'heute'} mit dem Startsaldo.{result.rows.some((r) => r.vacationLeft !== null) && ' Der Resturlaub gilt als Stand am Ersten dieses Monats, bei späterem Eintritt am Ersten des Eintrittsmonats.'} Vorhandene Personen und Zeilen mit Problemen bleiben unverändert.</p>}
+          {!done && <p className="text-xs text-muted mt-1">Wo nichts steht, gelten {weekly} pro Woche und fünf Wochen Urlaub (sechs ab 25 Dienstjahren), der Eintritt bleibt offen. Das Zeitkonto beginnt {fromMonthStart ? 'am Ersten dieses Monats' : 'heute'} mit dem Startsaldo.{result.rows.some((r) => r.vacationLeft !== null) && ' Der Resturlaub gilt als Stand am Ersten dieses Monats, bei späterem Eintritt am Ersten des Eintrittsmonats.'}{building && ' Am Bau gibt es die sechste Woche schon nach 1.040 Wochen bei Baufirmen, auch bei anderen: Gib dann die Urlaubstage in der Liste an.'} Vorhandene Personen und Zeilen mit Problemen bleiben unverändert.</p>}
           {!done && columns.weeklyHours == null && count('new') > 0 && result.rows.every((r) => r.state !== 'new' || r.usualHours) && (
             <p className="text-sm rounded-lg px-3 py-2 mt-2 bg-amber-50 text-amber-800" data-testid="staff-no-hours">
               In der Liste sind keine Wochenstunden erkannt: Alle bekommen {weekly}.{unused.length > 0 ? ' Stehen sie in einer Spalte, wähle sie oben bei „Wochenstunden“ aus.' : ' Bei einzelnen Personen kannst du sie danach unter „Stammdaten“ ändern.'}

@@ -8,6 +8,7 @@ import * as org from '@/app/api/admin/org/route';
 import { POST } from '@/app/api/admin/trade/route';
 import { allowancesOf } from '@/domain/allowances';
 import { orgRules } from '@/lib/org';
+import { orgPlaces } from '@/lib/places';
 import { chooseTrade, opensUpTo40 } from '@/lib/trade';
 
 let b: Bench;
@@ -139,7 +140,7 @@ it('a shop gets the rule of the free Saturday, unless it has said otherwise', as
 it('a building company enters hours lost to the weather, unless it has said otherwise', async () => {
   const weather = async () => (await b.org()).settings.badWeather ?? null;
   await fresh({});
-  expect(await choose({ trade: 'Bau' })).toEqual([200, []]);
+  expect(await choose({ trade: 'Bau' })).toEqual([200, ['Taggeld, mehr als 3 bis 9 Stunden', 'Taggeld, mehr als 9 Stunden']]);
   expect(await weather()).toBe(true);
   await choose({ trade: 'andere' });
   expect(await weather()).toBe(null);
@@ -158,4 +159,15 @@ it('a building company has a week of 39 hours, unless it has said otherwise', as
     await choose({ trade: 'Bau' });
     expect((await week())[0]).toBe(own.normalWeeklyMinutes);
   }
+});
+
+it('a building company mostly works away from home: that is the place offered first, unless the places are its own', async () => {
+  const first = { list: ['site:Betrieb', 'remote', 'field'], standard: 'site:Betrieb', former: [] };
+  const standard = async () => orgPlaces(await b.org()).standard;
+  await fresh({ places: first });
+  await choose({ trade: 'Bau' });
+  expect(await standard()).toBe('field');
+  await fresh({ places: { ...first, list: ['site:Bauhof', 'field'], standard: 'site:Bauhof' } });
+  await choose({ trade: 'Bau' });
+  expect(await standard()).toBe('site:Bauhof');
 });
