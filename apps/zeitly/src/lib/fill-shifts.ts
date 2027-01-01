@@ -1,0 +1,132 @@
+import 'server-only';
+import { z } from 'zod';
+import type { DbClient } from '@/db/client';
+import { contractOn } from '@/domain/contract';
+import { holidayMap, yearsInRange } from '@/domain/holidays';
+import { addDays, eachDay, isoWeekday, weekStart } from '@/domain/time';
+import { dailyTargetMinutes, isEmployed as employedOn } from '@/domain/workday';
+import { ApiError } from './api';
+import { audit, type AuditActor } from './audit';
+import { hasRole, type Session } from './auth';
+import { assertDepartment, listDepartments, worksFor } from './departments';
+import { inTx, lockUsers } from './locks';
+import { lockShift, openShiftOf } from './open-shifts';
+import { orgRules, userEmployment, type OrgRow, type UserRow } from './org';
+import { shiftMinutes } from './period';
+import { giveShift, isEmployed, isOver, judge, offersOf, stillOffered, surroundings } from './replacement';
+import { listOrgAbsences, recordsTime, type AbsenceRow } from './repo';
+import { listShifts, type ShiftRow } from './repo-v2';
+import { getShift } from './roster';
+import { plannedPeople } from './team';
+
+/**
+ * Open shifts find their people by themselves: one shift after the other goes to whoever fits best. Only people nothing
+ * speaks against, up to the hours of their contract; the rest stays open for a decision. All of it is a draft.
+ */
+
+export const fillSchema = z.object({ id: z.string().uuid(), /** who may get it */ userIds: z.array(z.string().uuid()).max(5000) });
+export const unfillSchema = z.object({ shifts: z.array(z.object({ id: z.string().uuid(), userId: z.string().uuid(), departmentId: z.string().uuid().nullable() })).min(1).max(500) });
+
+/** What the contract asks for in this week, without the days off. */
+function agreedMinutes(org: OrgRow, u: UserRow, monday: string, absences: AbsenceRow[]): number {
+  const rules = orgRules(org);
+  const emp = userEmployment(u, rules);
+  const sunday = addDays(monday, 6);
+  const free = holidayMap(yearsInRange(monday, sunday), rules.extraHolidays);
+  let sum = 0;
+  for (const d of eachDay(monday, sunday)) {
+    if (!employedOn(emp, d)) continue;
+    const contract = contractOn(emp, d);
+    // for whoever works by the roster alone a holiday is a day like any other, until it is planned
+    let left = dailyTargetMinutes(contract, isoWeekday(d)) * (contract.targetMode === 'plan' ? 1 : 1 - (free.get(d)?.factor ?? 0));
+    for (const a of absences.filter((x) => x.user_id === u.id && x.date_from <= d && x.date_to >= d)) left -= a.minutes ?? (a.half_day ? left / 2 : left);
+    sum += Math.max(0, left);
+  }
+  return Math.round(sum);
+}
+
+export interface Fillable {
+  userId: string;
+  name: string;
+  /** Hours of the contract in this week that are not planned yet. */
+  left: number;
+  /** Works by the roster; before there is one, everybody but those who lead. Others are only planned when ticked. */
+  chosen: boolean;
+}
+
+export async function whoCanFill(db: DbClient, s: Session, day: string): Promise<Fillable[]> {
+  const monday = weekStart(day);
+  const sunday = addDays(monday, 6);
+  const shifts = (await listShifts(db, s.org.id, addDays(monday, -28), sunday)).filter((x) => !x.removed);
+  const absences = await listOrgAbsences(db, s.org.id, monday, sunday, 'approved');
+  const first = !shifts.some((x) => x.date < monday);
+  return (await plannedPeople(db, s))
+    .filter((u) => recordsTime(u) && (isEmployed(s.org, u, monday) || isEmployed(s.org, u, sunday)))
+    .flatMap((u) => {
+      const contract = contractOn(userEmployment(u, orgRules(s.org)), sunday);
+      if (!contract.weeklyMinutes) return [];
+      const mine = shifts.filter((x) => x.user_id === u.id);
+      const planned = mine.filter((x) => x.date >= monday).reduce((sum, x) => sum + shiftMinutes(x.start_time, x.end_time, x.break_minutes), 0);
+      return [{ userId: u.id, name: u.name, left: Math.max(0, agreedMinutes(s.org, u, monday, absences) - planned), chosen: (first && u.role === 'employee') || contract.targetMode === 'plan' || mine.length > 0 }];
+    })
+    .sort((a, b) => a.name.localeCompare(b.name, 'de'));
+}
+
+/** `hours`: whoever could come has no hours left; `nobody`: nobody can without something speaking against it. */
+export type Filled = { userId: string; name: string; /** what the shift was planned for, to take it back */ departmentId: string | null } | { userId: null; why: 'asked' | 'over' | 'hours' | 'nobody' };
+
+/** Times that do not take turns: days and nights within a week are hard on people. */
+const apart = (a: string, b: string) => {
+  const min = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+  const d = Math.abs(min(a) - min(b));
+  return Math.min(d, 1440 - d) > 240;
+};
+
+export async function fillShift(db: DbClient, s: Session, actor: AuditActor, { id, userIds }: z.infer<typeof fillSchema>): Promise<Filled> {
+  if (!hasRole(s.user, 'manager')) throw new ApiError(403, 'Keine Berechtigung.');
+  const found = await openShiftOf(db, s, id);
+  const department = worksFor(s.org, await listDepartments(db, s.org.id))(found);
+  const people = (await plannedPeople(db, s)).filter((u) => userIds.includes(u.id) && recordsTime(u) && isEmployed(s.org, u, found.date) && (!department || u.department_id === department));
+  return inTx(db, async (c) => {
+    await lockUsers(c, people.map((u) => u.id));
+    await lockShift(c, s.org.id, id);
+    const sh = await openShiftOf(c, s, id);
+    if (isOver(sh, s.org)) return { userId: null, why: 'over' };
+    if ((await offersOf(c, s.org.id, [id])).some((o) => o.status === 'open' && stillOffered(o, sh))) return { userId: null, why: 'asked' };
+    const refused = new Set((await offersOf(c, s.org.id, [id])).filter((o) => stillOffered(o, sh)).map((o) => o.user_id));
+    const at = await surroundings(c, s.org, people, sh, false);
+    const fit = people.filter((u) => !refused.has(u.id)).map((u) => ({ u, j: judge(s.org, u, sh, at) })).filter((x) => x.j.fit === 'ok');
+    if (!fit.length) return { userId: null, why: 'nobody' };
+    const monday = weekStart(sh.date);
+    const net = shiftMinutes(sh.start_time, sh.end_time, sh.break_minutes);
+    const week = (u: UserRow) => at.shifts.filter((x: ShiftRow) => x.user_id === u.id && !x.removed && weekStart(x.date) === monday);
+    const ranked = fit
+      .map(({ u, j }) => ({ u, j, agreed: agreedMinutes(s.org, u, monday, at.absences.filter((a) => a.status === 'approved')), turns: week(u).some((x) => apart(x.start_time, sh.start_time)) }))
+      // shifts rarely add up to the contract exactly: as near to it as they come
+      .filter((x) => x.agreed > 0 && x.j.weekMinutes <= x.agreed + net / 2)
+      .sort((a, b) => Number(b.j.wants) - Number(a.j.wants) || Number(a.turns) - Number(b.turns) || Number(b.j.knowsPlace) - Number(a.j.knowsPlace) || a.j.weekMinutes / a.agreed - b.j.weekMinutes / b.agreed || a.u.name.localeCompare(b.u.name, 'de'));
+    if (!ranked.length) return { userId: null, why: 'hours' };
+    const { u } = ranked[0];
+    await giveShift(c, s, actor, sh, u, false, 'shift.fill');
+    return { userId: u.id, name: u.name, departmentId: sh.department_id };
+  });
+}
+
+/** Opens them again; whatever somebody has changed since or knows already stays as it is. */
+export async function unfillShifts(db: DbClient, s: Session, actor: AuditActor, { shifts }: z.infer<typeof unfillSchema>): Promise<{ count: number }> {
+  const mine = new Set((await plannedPeople(db, s)).map((u) => u.id));
+  if (!hasRole(s.user, 'manager') || shifts.some((x) => !mine.has(x.userId))) throw new ApiError(403, 'Keine Berechtigung.');
+  for (const d of new Set(shifts.map((x) => x.departmentId))) await assertDepartment(db, s.org.id, d);
+  return inTx(db, async (c) => {
+    await lockUsers(c, [...new Set(shifts.map((x) => x.userId))]);
+    let count = 0;
+    for (const x of shifts) {
+      const before = await getShift(c, s.org.id, x.id);
+      if (!before || before.user_id !== x.userId || before.status !== 'draft' || before.published || before.adopted_entry_id) continue;
+      const { rows } = await c.query<ShiftRow>(`update zt_shifts set user_id = null, department_id = $3, updated_at = now() where org_id = $1 and id = $2 returning *`, [s.org.id, x.id, x.departmentId]);
+      await audit(c, actor, s.org.id, 'shift.unfill', 'shift', x.id, before, rows[0]);
+      count++;
+    }
+    return { count };
+  });
+}

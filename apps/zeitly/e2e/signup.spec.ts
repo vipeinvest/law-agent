@@ -992,3 +992,55 @@ test('the roster says where fewer people are planned than a place needs, and a t
   await expect(page.getByTestId('staffing-rules')).toHaveCount(0);
   await office.close();
 });
+
+test('the open shifts of a week find their people by themselves, and it can be taken back', async ({ browser, baseURL }) => {
+  const tag = Array.from({ length: 6 }, () => String.fromCharCode(97 + Math.floor(Math.random() * 26))).join('');
+  const office = await browser.newContext({ baseURL, extraHTTPHeaders: { 'x-forwarded-for': `10.95.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}` }, viewport: { width: 1280, height: 900 } });
+  const page = await office.newPage();
+  const shot = async (name: string) => {
+    if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/${name}.png`, fullPage: true });
+  };
+  await registerCompany(page, `Tor ${tag} GmbH`, 'Robert Adler', `robert@${tag}.at`);
+  const post = async (url: string, data: object) => {
+    const r = await office.request.post(url, { data });
+    expect(r.ok(), await r.text()).toBe(true);
+  };
+  for (const name of ['Anna Wach', 'Bert Wach', 'Cem Wach']) await post('/api/admin/users', { name, email: null, role: 'employee', personnelNo: null, managerId: null, employment: { weeklyMinutes: 1200, workDays: [1, 2, 3, 4, 5], recordMode: 'full', gleitzeit: false, vacationDaysPerYear: 25, openingBalanceMinutes: 0, allIn: false } });
+  // the first full week of next February: no holiday whatever the year
+  const day = (i: number) => {
+    const d = new Date(Date.UTC(new Date().getUTCFullYear() + 1, 1, 1));
+    d.setUTCDate(1 + ((8 - d.getUTCDay()) % 7) + i);
+    return d.toISOString().slice(0, 10);
+  };
+  await post('/api/admin/shifts', { action: 'open', shift: { date: day(0), also: [day(1), day(2), day(3)], start: '08:00', end: '16:30', breakMinutes: 30, location: 'office', count: 1 } });
+  await page.goto(`/admin/dienstplan?w=${day(0)}`);
+  await page.waitForLoadState('networkidle');
+  const open = page.getByTestId('open-shifts');
+  const waiting = open.getByRole('button', { name: /08:00/ });
+  await expect(waiting).toHaveCount(4);
+  await open.getByRole('button', { name: 'Automatisch besetzen' }).click();
+  const people = page.getByTestId('fill-people');
+  await expect(people.getByLabel(/Anna Wach/)).toBeChecked();
+  await expect(people.getByLabel(/Robert Adler/)).toHaveCount(0);
+  await people.getByLabel(/Cem Wach/).uncheck();
+  await shot('besetzen-fenster');
+  await page.getByRole('button', { name: '4 Schichten besetzen' }).click();
+  await expect(page.getByText(/4 Schichten eingeteilt, als Entwurf/)).toBeVisible();
+  await expect(waiting).toHaveCount(0);
+  const row = (name: string) => page.getByRole('row').filter({ hasText: name }).getByRole('button', { name: /08:00/ });
+  await expect(row('Anna Wach')).toHaveCount(2);
+  await expect(row('Bert Wach')).toHaveCount(2);
+  await expect(row('Cem Wach')).toHaveCount(0);
+  await shot('besetzen-fertig');
+  await page.getByRole('button', { name: 'Rückgängig' }).click();
+  await expect(page.getByText('Zurückgenommen, die Schichten sind wieder offen.')).toBeVisible();
+  await expect(waiting).toHaveCount(4);
+  // with one person only, what is left over stays open and says why
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open.getByRole('button', { name: 'Automatisch besetzen' }).click();
+  for (const name of ['Bert Wach', 'Cem Wach']) await people.getByLabel(new RegExp(name)).uncheck();
+  await shot('besetzen-handy');
+  await page.getByRole('button', { name: '4 Schichten besetzen' }).click();
+  await expect(page.getByText(/3 Schichten eingeteilt, als Entwurf.* Eine bleibt offen: keine Vertragsstunden mehr frei\./)).toBeVisible();
+  await office.close();
+});

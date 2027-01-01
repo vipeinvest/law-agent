@@ -7,6 +7,7 @@ import { Badge, Field, SeverityBadge, Spinner } from '@/components/ui';
 import { availabilityFor, availabilityOn, type Availability } from '@/domain/availability';
 import { AvailabilityEditor } from '@/components/AvailabilityEditor';
 import { Sheet } from '@/components/Sheet';
+import { FillShifts, leftText, type FillResult } from './FillShifts';
 import { ChangeShifts, type ShiftChange } from './ChangeShifts';
 import { Replacement } from './Replacement';
 import { Staffing, staffedPlace } from './Staffing';
@@ -363,11 +364,13 @@ export function Planner({ monday, days, holidays, today, departments, department
     several.current?.focus();
   }, [busy, changing, picked]);
   const [staffingOpen, setStaffingOpen] = useState(false);
+  const [filling, setFilling] = useState(false);
   const [newTpl, setNewTpl] = useState<Partial<Template> | null>(null);
   // with the people of other departments who work for this one in the week
   const users = useMemo(() => everybody.filter((u) => !department || u.departmentId === department || shifts.some((x) => x.userId === u.id && x.departmentId === department)), [everybody, department, shifts]);
   const guests = useMemo(() => allGuests.filter((g) => !department || g.departmentId === department), [allGuests, department]);
   const open = useMemo(() => allOpen.filter((x) => !department || x.countsFor === department), [allOpen, department]);
+  const fillable = useMemo(() => open.filter((x) => x.date >= today), [open, today]);
   /** With the rule each belongs to; on the page of a department only its own. */
   const gaps = useMemo(() => allGaps.flatMap((g) => staffing.filter((r) => r.id === g.ruleId && (!department || r.departmentId === department)).map((rule) => ({ ...g, rule }))), [allGaps, staffing, department]);
   const here = useCallback((x: Shift) => !department || x.departmentId === department, [department]);
@@ -505,7 +508,20 @@ export function Planner({ monday, days, holidays, today, departments, department
       n += d.count;
     }
     await changed();
-    setMsg({ ok: true, text: `${n === 1 ? 'Eine offene Schicht' : `${n} offene Schichten`} eingetragen. Tipp eine an, um jemanden zu suchen.` });
+    setMsg({ ok: true, text: `${n === 1 ? 'Eine offene Schicht' : `${n} offene Schichten`} eingetragen. Tipp eine an, um jemanden zu suchen.`, more: [{ label: 'Automatisch besetzen', run: () => setFilling(true) }] });
+  }
+  async function filled({ given, left }: FillResult) {
+    setFilling(false);
+    await changed();
+    const rest = left ? ` ${leftText(left)}` : '';
+    if (!given.length) return setMsg({ ok: true, text: `Keine Schicht eingeteilt.${rest}` });
+    const undo = async () => {
+      const d = await post({ action: 'unfill', shifts: given });
+      if (!d) return;
+      await changed();
+      setMsg({ ok: true, text: d.count === given.length ? 'Zurückgenommen, die Schichten sind wieder offen.' : `${d.count} von ${given.length} sind wieder offen. Die anderen wurden inzwischen geändert oder veröffentlicht.` });
+    };
+    setMsg({ ok: true, text: `${given.length === 1 ? 'Eine Schicht' : `${given.length} Schichten`} eingeteilt, als Entwurf. Die Leute erfahren es erst, wenn du die Woche veröffentlichst.${rest}`, more: [{ label: 'Rückgängig', run: undo }] });
   }
   async function remove(id: string) {
     const d = await post({ action: editing?.userId ? 'delete' : 'open_delete', id });
@@ -908,6 +924,11 @@ export function Planner({ monday, days, holidays, today, departments, department
               <td>
                 <div className="font-medium">Offene Schichten</div>
                 <div className="text-xs text-muted">noch niemand eingeteilt</div>
+                {!closed && !picked && fillable.length > 0 && (
+                  <button className="text-xs underline text-left min-h-[1.75rem]" onClick={() => setFilling(true)} disabled={busy !== null}>
+                    Automatisch besetzen
+                  </button>
+                )}
               </td>
               {days.map((d, i) => (
                 <td key={d} className={clsx('align-top p-1', d < today && 'bg-gray-50/60', i !== shownDay && 'max-sm:hidden')}>
@@ -1219,6 +1240,8 @@ export function Planner({ monday, days, holidays, today, departments, department
       )}
 
       {staffingOpen && <Staffing rules={staffing} departments={staffed} department={department} projects={projects} onClose={() => setStaffingOpen(false)} />}
+
+      {filling && <FillShifts monday={monday} shifts={fillable} of={department ? users.filter((u) => u.departmentId === department).map((u) => u.id) : null} onDone={filled} onClose={() => setFilling(false)} />}
 
       {newTpl && (
         <Sheet title="Schichtvorlage" onClose={() => editTemplate(null)}>

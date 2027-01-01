@@ -327,7 +327,7 @@ async function keepHours(c: DbClient, org: OrgRow, sh: ShiftRow): Promise<void> 
  * Gives a shift to somebody else and, when `tell`, makes it part of the plan they know. All people involved are locked
  * and the months are checked by the caller.
  */
-async function giveShift(c: DbClient, s: Session, actor: AuditActor, sh: ShiftRow, to: UserRow, tell: boolean, action: string): Promise<{ before: ShiftRow[]; after: ShiftRow[] }> {
+export async function giveShift(c: DbClient, s: Session, actor: AuditActor, sh: ShiftRow, to: UserRow, tell: boolean, action: string): Promise<{ before: ShiftRow[]; after: ShiftRow[] }> {
   const people = real([sh.user_id, to.id, ...(sh.published ? [sh.published.userId] : [])]);
   const before = tell ? await knownPlan(c, s.org, sh, people) : [];
   await keepHours(c, s.org, sh);

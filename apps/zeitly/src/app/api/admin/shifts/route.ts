@@ -6,11 +6,13 @@ import { copyWeek } from '@/lib/copy-week';
 import { changeSchema, changeShifts } from '@/lib/change-shifts';
 import { checkWeek, deleteShift, partsOf, publishWeek, shiftSchema, upsertShift } from '@/lib/roster';
 import { deleteOpenShift, openShiftSchema, saveOpenShift } from '@/lib/open-shifts';
+import { fillSchema, fillShift, unfillShifts, unfillSchema, whoCanFill } from '@/lib/fill-shifts';
 import { underPlanned } from '@/lib/under-planned';
 import { askForShift, assignShift, findReplacement, withdrawOffers } from '@/lib/replacement';
 import { declineHandover } from '@/lib/handover';
 import { decideSwap } from '@/lib/swaps';
 import { settleSwaps } from '@/lib/swap-end';
+import { isoDate } from '@/domain/fields';
 import { placeSchema } from '@/domain/places';
 import { placeFor } from '@/lib/places';
 import { inTx } from '@/lib/locks';
@@ -30,6 +32,9 @@ const actionSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('publish'), monday: z.string(), force: z.boolean().default(false), notify: z.boolean().default(true) }),
   z.object({ action: z.literal('candidates'), id: z.string().uuid(), /** also of other teams */ others: z.boolean().default(false) }),
   z.object({ action: z.literal('assign'), seen: z.string().max(3000), id: z.string().uuid(), userId: z.string().uuid() }),
+  z.object({ action: z.literal('fill_who'), monday: isoDate }),
+  fillSchema.extend({ action: z.literal('fill') }),
+  unfillSchema.extend({ action: z.literal('unfill') }),
   z.object({ action: z.literal('ask'), seen: z.string().max(3000), id: z.string().uuid(), userIds: z.array(z.string().uuid()).min(1).max(50) }),
   z.object({ action: z.literal('unask'), id: z.string().uuid() }),
   z.object({ action: z.literal('swap_decide'), id: z.string().uuid(), yes: z.boolean() }),
@@ -69,6 +74,12 @@ export const POST = handler(async (req) => {
       return json(await findReplacement(db, s, b.id, b.others));
     case 'assign':
       return json(await assignShift(db, s, actor, b.id, b.userId, b.seen));
+    case 'fill_who':
+      return json({ people: await whoCanFill(db, s, b.monday) });
+    case 'fill':
+      return json(await fillShift(db, s, actor, b));
+    case 'unfill':
+      return json(await unfillShifts(db, s, actor, b));
     case 'ask':
       return json(await askForShift(db, s, actor, b.id, b.userIds, b.seen));
     case 'unask':

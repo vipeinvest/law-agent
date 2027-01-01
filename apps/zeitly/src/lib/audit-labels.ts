@@ -91,6 +91,8 @@ export const ACTION_LABELS: Record<string, string> = {
   'shift.open_update': 'Offene Schicht geändert',
   'shift.open_delete': 'Offene Schicht entfernt',
   'shift.assign': 'Schicht an andere Person gegeben',
+  'shift.fill': 'Offene Schicht automatisch besetzt',
+  'shift.unfill': 'Automatisch besetzte Schicht wieder geöffnet',
   'shift.ask': 'Gefragt, wer einspringt',
   'overtime.decide': 'Über Überstunden entschieden',
   'account.book': 'Zeitkonto geändert',

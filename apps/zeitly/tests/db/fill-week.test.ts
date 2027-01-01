@@ -1,0 +1,143 @@
+import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest';
+import { nextHeadersMock, createBench, type Bench } from '../helpers/app';
+
+vi.mock('next/headers', () => nextHeadersMock());
+
+import * as shiftsApi from '@/app/api/admin/shifts/route';
+import { openShifts } from '@/lib/replacement';
+import { checkWeek } from '@/lib/roster';
+
+/** The open shifts of a week find their people by themselves: by law, contract, skills and wishes, as a draft. */
+let b: Bench;
+let boss: string;
+const MON = '2027-02-01';
+const day = (i: number) => new Date(Date.UTC(2027, 1, 1 + i)).toISOString().slice(0, 10);
+const post = async (body: Record<string, unknown>) => {
+  await b.as(boss);
+  return b.call(shiftsApi.POST, { body });
+};
+const open = (dates: string[], start: string, end: string, more: object = {}) => post({ action: 'open', shift: { date: dates[0], also: dates.slice(1), start, end, breakMinutes: 0, location: 'office', ...more } });
+const waiting = async () => openShifts(b.db, await b.session(boss), MON, day(6));
+const who = async () => (await post({ action: 'fill_who', monday: MON })).body.people as Array<{ userId: string; name: string; left: number; chosen: boolean }>;
+/** As the page does it: one after the other. */
+const fill = async () => {
+  const out: Array<{ id: string; userId: string | null; name?: string; departmentId?: string | null; why?: string }> = [];
+  const userIds = (await who()).filter((p) => p.chosen).map((p) => p.userId);
+  for (const x of await waiting()) out.push({ id: x.id, ...(await post({ action: 'fill', id: x.id, userIds })).body });
+  return out;
+};
+const person = (name: string, weekly: number, more: object = {}) => b.addUser('employee', name, { weeklyMinutes: weekly, targetMode: 'plan', ...more });
+const plan = async () => (await b.db.query<{ name: string; date: string; start_time: string; status: string }>(`select u.name, x.date, x.start_time, x.status from zt_shifts x join zt_users u on u.id = x.user_id where x.deleted_at is null order by x.date, x.start_time`)).rows;
+const all = Array.from({ length: 7 }, (_, i) => day(i));
+
+beforeAll(async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime('2027-01-25T05:00:00Z');
+  b = await createBench();
+  boss = await b.addUser('owner', 'Robert Adler');
+  await b.db.query(`update zt_sessions set expires_at = '2099-01-01'`);
+});
+afterAll(async () => {
+  vi.useRealTimers();
+  await b.close();
+});
+beforeEach(async () => {
+  for (const t of ['zt_shift_offers', 'zt_shifts', 'zt_absences', 'zt_mail_log', 'zt_audit_log']) await b.db.query(`delete from ${t}`);
+  await b.db.query(`update zt_users set active = false where role = 'employee'`);
+});
+
+it('a gate around the clock is filled within the law and the contracts, and nobody is told yet', async () => {
+  for (const name of ['Anna', 'Bert', 'Cem', 'Dana']) await person(name, 2880, { readinessWeekMinutes: 2880 });
+  await person('Fallweise', 0);
+  // whoever leads is only planned when ticked
+  expect((await who()).filter((p) => !p.chosen).map((p) => p.name)).toEqual(['Robert Adler']);
+  await open(all, '06:00', '18:00', { breakMinutes: 30 });
+  await open(all, '18:00', '06:00', { breakMinutes: 30 });
+  expect((await fill()).every((x) => x.userId)).toBe(true);
+  const shifts = await plan();
+  expect(shifts).toHaveLength(14);
+  expect(new Set(shifts.map((x) => x.status))).toEqual(new Set(['draft']));
+  const count = (name: string) => shifts.filter((x) => x.name === name).length;
+  expect(['Anna', 'Bert', 'Cem', 'Dana'].map(count).sort()).toEqual([3, 3, 4, 4]);
+  // days and nights do not take turns
+  for (const name of ['Anna', 'Bert', 'Cem', 'Dana']) expect(new Set(shifts.filter((x) => x.name === name).map((x) => x.start_time)).size, name).toBe(1);
+  expect((await checkWeek(b.db, await b.session(boss), MON)).flatMap((c) => c.violations).filter((v) => v.severity === 'error')).toEqual([]);
+  expect((await b.db.query(`select 1 from zt_mail_log`)).rows).toEqual([]);
+});
+it('stops at the hours of the contract, and days off count', async () => {
+  const eva = await person('Eva', 2310);
+  const tom = await person('Tom', 2310);
+  await b.db.query(`insert into zt_absences (org_id, user_id, type, date_from, date_to, status) values ($1,$2,'vacation',$3,$4,'approved')`, [b.orgId, tom, day(0), day(2)]);
+  await open(all.slice(0, 5), '08:00', '16:30', { breakMinutes: 30, count: 2 });
+  const done = await fill();
+  // five shifts of eight hours are an hour and a half more than 38.5 and come nearest; Tom has two days left
+  expect([eva, tom].map((id) => done.filter((x) => x.userId === id).length)).toEqual([5, 2]);
+  expect(done.filter((x) => !x.userId).map((x) => x.why)).toEqual(['nobody', 'nobody', 'nobody']);
+  await open([day(5)], '08:00', '16:30', { breakMinutes: 30 });
+  expect((await fill()).at(-1)).toMatchObject({ userId: null, why: 'hours' });
+});
+it('goes by wishes and leaves out whoever was asked or would rather not', async () => {
+  const eva = await person('Eva', 1200);
+  const tom = await person('Tom', 1200);
+  await b.db.query(`insert into zt_availability (org_id, user_id, kind, date_from, date_to) values ($1,$2,'yes',$3,$3), ($1,$2,'no',$4,$4)`, [b.orgId, tom, day(1), day(2)]);
+  await open([day(1)], '08:00', '12:00');
+  await open([day(2)], '08:00', '12:00');
+  expect((await fill()).map((x) => x.userId)).toEqual([tom, eva]);
+});
+it('takes all of it back with one click, but nothing that somebody has changed since', async () => {
+  const eva = await person('Eva', 2310);
+  await open([day(0), day(1)], '08:00', '16:00');
+  const done = await fill();
+  expect(done.map((x) => x.userId)).toEqual([eva, eva]);
+  await b.db.query(`update zt_shifts set status = 'published' where id = $1`, [done[0].id]);
+  expect((await post({ action: 'unfill', shifts: done.map(({ id, userId, departmentId }) => ({ id, userId, departmentId })) })).body).toEqual({ count: 1 });
+  expect((await waiting()).map((x) => x.id)).toEqual([done[1].id]);
+});
+it('the department decides who comes into question, and is still known after taking it back', async () => {
+  const dep = async (name: string) => (await b.db.query<{ id: string }>(`insert into zt_departments (org_id, name) values ($1,$2) returning id`, [b.orgId, name])).rows[0].id;
+  const [bar, kitchen] = [await dep('Bar'), await dep('Küche')];
+  const eva = await person('Eva', 2310);
+  const tom = await person('Tom', 2310);
+  await b.db.query(`update zt_users set department_id = case when id = $1 then $2::uuid else $3::uuid end where id in ($1, $4)`, [eva, bar, kitchen, tom]);
+  await open([day(0)], '08:00', '12:00', { departmentId: kitchen });
+  const [x] = await fill();
+  expect(x).toMatchObject({ userId: tom, departmentId: kitchen });
+  await post({ action: 'unfill', shifts: [{ id: x.id, userId: tom, departmentId: kitchen }] });
+  expect((await waiting())[0]).toMatchObject({ id: x.id, departmentId: kitchen });
+});
+it('leaves alone what somebody was asked for, and whoever was not chosen', async () => {
+  const eva = await person('Eva', 2310);
+  const tom = await person('Tom', 2310);
+  await open([day(0), day(1)], '08:00', '12:00');
+  const [first, second] = await waiting();
+  const seen = (await post({ action: 'candidates', id: first.id })).body.seen;
+  await post({ action: 'ask', id: first.id, userIds: [eva], seen });
+  expect((await post({ action: 'fill', id: first.id, userIds: [eva, tom] })).body).toEqual({ userId: null, why: 'asked' });
+  expect((await post({ action: 'fill', id: second.id, userIds: [tom] })).body).toMatchObject({ userId: tom });
+});
+it('says who has how many hours left; whoever works without a roster is not chosen', async () => {
+  const rostered = await person('Rita', 2400);
+  const office = await b.addUser('employee', 'Otto', { weeklyMinutes: 2400, workDays: [1, 2, 3, 4, 5] });
+  const shop = await b.addUser('employee', 'Sara', { weeklyMinutes: 2400, workDays: [1, 2, 3, 4, 5] });
+  await person('Fallweise', 0);
+  await b.db.query(`insert into zt_shifts (org_id, user_id, date, start_time, end_time, break_minutes, location, status) values ($1,$2,'2027-01-26','08:00','16:00',0,'office','published'), ($1,$2,$3,'08:00','16:00',0,'office','published')`, [b.orgId, shop, day(0)]);
+  await b.db.query(`insert into zt_absences (org_id, user_id, type, date_from, date_to, status) values ($1,$2,'vacation',$3,$4,'approved')`, [b.orgId, rostered, day(0), day(0)]);
+  const people = (await who()).filter((p) => [rostered, office, shop].includes(p.userId));
+  expect(people.map((p) => [p.name, p.left, p.chosen])).toEqual([['Otto', 2400, false], ['Rita', 1920, true], ['Sara', 1920, true]]);
+  expect((await who()).some((p) => p.name === 'Fallweise')).toBe(false);
+});
+it('nobody fills or opens the shifts of another team', async () => {
+  const lead = await b.addUser('manager', 'Lena Leitung');
+  const eva = await person('Eva', 2310);
+  await open([day(0)], '08:00', '12:00');
+  const [x] = await waiting();
+  const as = async (body: object) => {
+    await b.as(lead);
+    return b.call(shiftsApi.POST, { body: body as Record<string, unknown> });
+  };
+  // Eva is not in their team
+  expect((await as({ action: 'fill', id: x.id, userIds: [eva] })).body).toEqual({ userId: null, why: 'nobody' });
+  expect((await post({ action: 'fill', id: x.id, userIds: [eva] })).body).toMatchObject({ userId: eva });
+  expect((await as({ action: 'unfill', shifts: [{ id: x.id, userId: eva, departmentId: null }] })).status).toBe(403);
+  expect(await plan()).toHaveLength(1);
+});
