@@ -402,8 +402,10 @@ export function EmployeeForm({ initial, version: opened, managers, departments, 
                 <input id="e-track" type="date" className="input" value={emp.trackingStart ?? ''} onChange={(e) => setEmp({ trackingStart: e.target.value || null })} />
               </Field>
               {emp.recordsTime !== false && endField}
-              <Field label="Geburtsdatum (nur unter 18)" htmlFor="e-birth" hint={emp.birthDate && !isYouth(emp, new Date().toISOString().slice(0, 10)) ? 'War die Person unter 18 im Betrieb, lass das Datum stehen: Das Verzeichnis der Jugendlichen braucht es noch zwei Jahre. Sonst wird es ab 18 nicht gespeichert.' : 'Bis zum 18. Geburtstag gelten dann die Grenzen des KJBG. Tage in der Berufsschule bitte als Abwesenheit „Fortbildung“ eintragen, sie zählen in der Woche mit.'}>
-                <input id="e-birth" type="date" className="input" value={emp.birthDate ?? ''} onChange={(e) => setEmp({ birthDate: e.target.value || null })} />
+              <div>
+                <Field label="Geburtsdatum (nur unter 18)" htmlFor="e-birth" hint={emp.birthDate && !isYouth(emp, new Date().toISOString().slice(0, 10)) ? 'War die Person unter 18 im Betrieb, lass das Datum stehen: Das Verzeichnis der Jugendlichen braucht es noch zwei Jahre. Sonst wird es ab 18 nicht gespeichert.' : 'Bis zum 18. Geburtstag gelten dann die Grenzen des KJBG. Tage in der Berufsschule bitte als Abwesenheit „Fortbildung“ eintragen, sie zählen in der Woche mit.'}>
+                  <input id="e-birth" type="date" className="input" value={emp.birthDate ?? ''} onChange={(e) => setEmp({ birthDate: e.target.value || null })} />
+                </Field>
                 {isYouth(emp, new Date().toISOString().slice(0, 10)) && (
                   <label className="flex items-start gap-2 text-sm mt-2">
                     <input type="checkbox" className="mt-1" checked={!!emp.bakerApprentice} onChange={(e) => setEmp({ bakerApprentice: e.target.checked })} />
@@ -413,7 +415,7 @@ export function EmployeeForm({ initial, version: opened, managers, departments, 
                     </span>
                   </label>
                 )}
-              </Field>
+              </div>
               <Field label="Zeitkonto-Startsaldo (Stunden)" htmlFor="e-ob" hint="Übertrag aus dem bisherigen System, z. B. 12,5 oder -3">
                 <HoursInput id="e-ob" signed value={hours.balance} onChange={(balance) => setHours({ ...hours, balance })} />
               </Field>
