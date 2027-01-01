@@ -906,4 +906,8 @@ it('a security company: duties without days, and people who only come when they 
   const r = (await post({ table, columns })).rows;
   expect(r.map((x: { error?: string }) => x.error)).toEqual([undefined, undefined, undefined, undefined, undefined]);
   expect(r.map((x: { weeklyMinutes: number; byRoster: boolean }) => [x.weeklyMinutes, x.byRoster])).toEqual([[2880, true], [2400, true], [2310, false], [0, true], [0, true]]);
+  // more than 40 hours a week are normal hours only with readiness, and that is for the company to say
+  const stored = async (name: string) => (await b.db.query<{ employment: { readinessWeekMinutes?: number } }>(`select employment from zt_users where org_id = $1 and name = $2`, [b.orgId, name])).rows[0]?.employment.readinessWeekMinutes;
+  await post({ table, columns, readiness: true, dryRun: false });
+  expect([await stored('Dragan Kovac'), await stored('Franz Huber')]).toEqual([2880, undefined]);
 });

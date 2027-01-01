@@ -322,6 +322,9 @@ function v(code: Violation['code'], severity: Violation['severity'], date: ISODa
   return { code, severity, date, message, legalRef, ...extra };
 }
 
+/** The longest normal day there is for work that is largely readiness (§ 5 AZG). */
+const READINESS_DAY_MINUTES = 720;
+
 /** Evaluate one calendar month for one employee. */
 export function evaluatePeriod(input: EvaluateInput): PeriodSummary & { extraWeeks?: ExtraWeek[] } {
   const { rules, employment: emp, userId, year, month } = input;
@@ -350,6 +353,7 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary & { extraWee
   const settling = emp.recordsTime === false ? null : overtimeRulesFor(rules, year, month);
   const dailyLimit = (date: ISODate) => {
     const c = contractOn(emp, date);
+    if (c.readinessWeekMinutes) return Math.max(rules.overtimeThresholdDailyMinutes, READINESS_DAY_MINUTES);
     if (c.gleitzeit) return Math.max(rules.overtimeThresholdDailyMinutes, 600);
     // long days that the contract agrees on are no overtime; settled as such they would be missing in the account. Without
     // hours for each day that is only known from the working days, and days
@@ -602,11 +606,12 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary & { extraWee
     }
     return premium;
   };
+  const readiness = (lastDay: ISODate) => contractOn(emp, lastDay).readinessWeekMinutes ?? 0;
   /** With flexitime a week up to 50 hours is credit until the period ends; settled as overtime it would be gone from there. */
-  const inFlexitime = (lastDay: ISODate) => !!settling && contractOn(emp, lastDay).gleitzeit;
+  const inFlexitime = (lastDay: ISODate) => !!settling && contractOn(emp, lastDay).gleitzeit && !readiness(lastDay);
   /** With two weeks in turn the limits of a week move with its hours: on average they are those of every other contract. */
   const turn = (day: ISODate) => contractOn(emp, day).weeklyMinutes - agreedOn(emp, day).weeklyMinutes;
-  const weeklyLimit = (lastDay: ISODate) => (inFlexitime(lastDay) ? Math.max(weeklyThreshold, 3000) : weeklyThreshold + turn(lastDay));
+  const weeklyLimit = (lastDay: ISODate) => (inFlexitime(lastDay) ? Math.max(weeklyThreshold, 3000) : Math.max(weeklyThreshold, readiness(lastDay)) + turn(lastDay));
   /**
    * Hours of paid days off, which count towards the week as if they had been worked: whoever works on Saturday after a
    * public holiday, vacation or sick leave does overtime like in any other week. Not time off in lieu, which is time that
@@ -694,7 +699,8 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary & { extraWee
    */
   const differenceIn = (w: { isoWeek: string }) => {
     const [extra, contract] = [mehrarbeitByWeek.get(w.isoWeek) ?? 0, contractByWeek.get(w.isoWeek) ?? 0];
-    const most = hasDifference(rules) ? 2400 - rules.normalWeeklyMinutes : 0;
+    // the longer week of readiness is the one of the collective agreement
+    const most = hasDifference(rules) && !weeks.get(w.isoWeek)?.days.some((d) => readiness(d.date)) ? 2400 - rules.normalWeeklyMinutes : 0;
     return Math.min(extra, most, rules.differenceSurcharge === 'low' ? Infinity : Math.max(0, contract + extra - rules.normalWeeklyMinutes));
   };
   const extraByWeek = new Map<string, ExtraWeek>();
@@ -778,7 +784,7 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary & { extraWee
     if ((inUse.length ? inUse : w.days).some((d) => agreedOn(emp, d.date).weeklyMinutes < rules.fullTimeWeeklyMinutes)) {
       // time off in lieu is time that was moved: hours of another day of the same week stand for it
       const moved = w.days.reduce((s, d) => s + contractByDay.get(d.date)!.timeOff, 0);
-      const ma = Math.max(0, Math.min(nonOT - moved, rules.fullTimeWeeklyMinutes + turn(lastDay)) - weeklyContract);
+      const ma = Math.max(0, Math.min(nonOT - moved, Math.max(rules.fullTimeWeeklyMinutes, readiness(lastDay)) + turn(lastDay)) - weeklyContract);
       if (!flexible) mehrarbeitByWeek.set(w.isoWeek, ma);
       contractByWeek.set(w.isoWeek, weeklyContract);
       const difference = differenceIn(w);

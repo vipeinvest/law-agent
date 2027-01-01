@@ -381,6 +381,8 @@ const dict: Dict = {
   'Ja (Normalarbeitszeit bis 10 h)': 'Da (timp normal de lucru până la 10 h)',
   'Rahmen {start}–{end}': 'Interval {start}–{end}',
   'Kernzeit {start}–{end} ({days})': 'Program obligatoriu {start}–{end} ({days})',
+  Arbeitsbereitschaft: 'Disponibilitate la locul de muncă',
+  'Überstunden erst nach 12 h am Tag und {hours} in der Woche': 'Ore suplimentare doar după 12 h pe zi și {hours} pe săptămână',
   'Urlaubsanspruch': 'Drept la concediu',
   '{n} Arbeitstage / Jahr': 'zile lucrătoare pe an: {n}',
   'Eintritt': 'Data angajării',

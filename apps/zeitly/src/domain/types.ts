@@ -163,7 +163,7 @@ export interface TwoWeeks {
 }
 
 /** What a change of contract can alter from one day to the next. */
-export type ContractTerms = Pick<Employment, 'weeklyMinutes' | 'workDays' | 'dailyPattern' | 'weeks' | 'gleitzeit' | 'allIn' | 'targetMode'> & Partial<Pick<Employment, 'vacationDaysPerYear'>>;
+export type ContractTerms = Pick<Employment, 'weeklyMinutes' | 'workDays' | 'dailyPattern' | 'weeks' | 'gleitzeit' | 'allIn' | 'targetMode' | 'readinessWeekMinutes'> & Partial<Pick<Employment, 'vacationDaysPerYear'>>;
 
 /**
  * The contract of a person. Hours, work days and the other ContractTerms are those entered last; `earlier` holds the
@@ -188,6 +188,8 @@ export interface Employment {
   splitRest?: boolean;
   /** Gleitzeitvereinbarung (AZG § 4b) – erlaubt 10 h Normalarbeitszeit. */
   gleitzeit: boolean;
+  /** Work that is largely readiness, as for guards: by the collective agreement days of 12 hours and weeks up to this long are normal (§ 5 AZG). */
+  readinessWeekMinutes?: number;
   /** Urlaubsanspruch in Arbeitstagen pro Jahr (UrlG: 30 Werktage = 25 Arbeitstage bei 5-Tage-Woche). */
   vacationDaysPerYear: number;
   startDate?: ISODate;

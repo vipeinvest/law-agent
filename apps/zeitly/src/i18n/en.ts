@@ -381,6 +381,8 @@ const dict: Dict = {
   'Ja (Normalarbeitszeit bis 10 h)': 'Yes (normal working time up to 10 h)',
   'Rahmen {start}–{end}': 'Frame {start}–{end}',
   'Kernzeit {start}–{end} ({days})': 'Core time {start}–{end} ({days})',
+  Arbeitsbereitschaft: 'Readiness for work',
+  'Überstunden erst nach 12 h am Tag und {hours} in der Woche': 'Overtime only after 12 h a day and {hours} a week',
   'Urlaubsanspruch': 'Holiday entitlement',
   '{n} Arbeitstage / Jahr': '{n} working days / year',
   'Eintritt': 'Joined',

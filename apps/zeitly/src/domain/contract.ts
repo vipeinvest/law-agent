@@ -2,7 +2,7 @@ import { describeDayHours } from './day-hours';
 import { addDays, diffDays, formatMinutes, weekStart } from './time';
 import type { ContractTerms, Employment, ISODate, OrgRules, TwoWeeks } from './types';
 
-const FIELDS = ['weeklyMinutes', 'workDays', 'dailyPattern', 'weeks', 'gleitzeit', 'allIn', 'targetMode', 'vacationDaysPerYear'] as const satisfies ReadonlyArray<keyof ContractTerms>;
+const FIELDS = ['weeklyMinutes', 'workDays', 'dailyPattern', 'weeks', 'gleitzeit', 'allIn', 'targetMode', 'readinessWeekMinutes', 'vacationDaysPerYear'] as const satisfies ReadonlyArray<keyof ContractTerms>;
 
 function termsOf(emp: Employment): ContractTerms {
   return Object.fromEntries(FIELDS.filter((f) => emp[f] !== undefined).map((f) => [f, emp[f]])) as unknown as ContractTerms;
@@ -33,7 +33,7 @@ export function agreedOn(emp: Employment, date: ISODate): Employment {
   const then = earlier.find((e) => date <= e.until);
   if (!then) return now;
   const { until: _until, ...terms } = then;
-  return { ...now, dailyPattern: undefined, weeks: undefined, targetMode: undefined, ...terms };
+  return { ...now, dailyPattern: undefined, weeks: undefined, targetMode: undefined, readinessWeekMinutes: undefined, ...terms };
 }
 
 /** The contracts that apply between two days, each with its first day in that time; two weeks in turn are one. */
@@ -52,7 +52,7 @@ export function currentSince(emp: Pick<Employment, 'earlier'>): ISODate | null {
 const weeksKey = (w: TwoWeeks) => (inFirstWeek(w, '2024-01-01') ? [w.first, w.second] : [w.second, w.first]).map((h) => [1, 2, 3, 4, 5, 6, 7].map((d) => h[d] || 0));
 /** Hours of single days as far as they matter: a roster has its own, and days off need none. */
 const patternOf = (t: ContractTerms) => (t.targetMode === 'plan' ? [] : t.weeks ? weeksKey(t.weeks) : [...t.workDays].sort().map((d) => t.dailyPattern?.[d] ?? null));
-const key = (t: ContractTerms) => JSON.stringify([t.weeklyMinutes, [...t.workDays].sort(), patternOf(t), !!t.gleitzeit, !!t.allIn, t.targetMode ?? 'contract']);
+const key = (t: ContractTerms) => JSON.stringify([t.weeklyMinutes, [...t.workDays].sort(), patternOf(t), !!t.gleitzeit, !!t.allIn, t.targetMode ?? 'contract', t.readinessWeekMinutes ?? 0]);
 const sameVacation = (a: ContractTerms, b: ContractTerms) => a.vacationDaysPerYear === undefined || b.vacationDaysPerYear === undefined || a.vacationDaysPerYear === b.vacationDaysPerYear;
 /** Hours and days of a contract as one text: whoever has the same one works the same week. */
 export const weekKey = (t: ContractTerms) => JSON.stringify([t.weeklyMinutes, [...t.workDays].sort(), t.targetMode ?? 'contract', patternOf(t)]);
@@ -100,18 +100,21 @@ export const describeWeeks = (w: Pick<TwoWeeks, 'first' | 'second'>): string => 
 
 /** "38:30 h, Mo–Fr, Gleitzeit" or "38:30 h, Mo–Do 8:30, Fr 4:30", with the vacation days when they differ from those of `other`. */
 export function describeContract(t: ContractTerms, other?: ContractTerms): string {
-  return [`${formatMinutes(t.weeklyMinutes)} h${t.weeks ? ' im Schnitt' : ''}`, t.weeks ? describeWeeks(t.weeks) : t.dailyPattern && t.targetMode !== 'plan' ? describeDayHours(t.workDays, t.dailyPattern) : describeDays(t.workDays), t.gleitzeit && 'Gleitzeit', t.allIn && 'All-in', t.targetMode === 'plan' && 'Soll aus Dienstplan', other && !sameVacation(t, other) && `${String(t.vacationDaysPerYear).replace('.', ',')} Urlaubstage`].filter(Boolean).join(', ');
+  return [`${formatMinutes(t.weeklyMinutes)} h${t.weeks ? ' im Schnitt' : ''}`, t.weeks ? describeWeeks(t.weeks) : t.dailyPattern && t.targetMode !== 'plan' ? describeDayHours(t.workDays, t.dailyPattern) : describeDays(t.workDays), t.gleitzeit && 'Gleitzeit', t.readinessWeekMinutes && `Arbeitsbereitschaft bis ${formatMinutes(t.readinessWeekMinutes)} h`, t.allIn && 'All-in', t.targetMode === 'plan' && 'Soll aus Dienstplan', other && !sameVacation(t, other) && `${String(t.vacationDaysPerYear).replace('.', ',')} Urlaubstage`].filter(Boolean).join(', ');
 }
+
+/** The week that is normal with readiness in most collective agreements. */
+export const READINESS_WEEK = 2880;
 
 /**
  * Minutes a week that are agreed in the contract and still count as overtime, because the company's week is shorter than
  * 40 hours. With 40 hours it is the law and nothing to wonder about.
  */
-export function beyondWeek(c: Pick<Employment, 'weeklyMinutes' | 'allIn' | 'azgExempt' | 'gleitzeit' | 'recordsTime'>, rules: Pick<OrgRules, 'overtimeThresholdWeeklyMinutes' | 'overtimeAccount'>): number {
+export function beyondWeek(c: Pick<Employment, 'weeklyMinutes' | 'allIn' | 'azgExempt' | 'gleitzeit' | 'recordsTime' | 'readinessWeekMinutes'>, rules: Pick<OrgRules, 'overtimeThresholdWeeklyMinutes' | 'overtimeAccount'>): number {
   if (c.allIn || c.azgExempt || c.recordsTime === false || rules.overtimeThresholdWeeklyMinutes >= 2400) return 0;
   // flexitime: normal hours reach further once overtime is settled
   if (c.gleitzeit && rules.overtimeAccount) return 0;
-  return Math.max(0, c.weeklyMinutes - rules.overtimeThresholdWeeklyMinutes);
+  return Math.max(0, c.weeklyMinutes - Math.max(rules.overtimeThresholdWeeklyMinutes, c.readinessWeekMinutes ?? 0));
 }
 export const beyondText = (c: Parameters<typeof beyondWeek>[0], rules: Parameters<typeof beyondWeek>[1]) =>
-  `Der Vertrag hat ${formatMinutes(c.weeklyMinutes)} h pro Woche, Überstunden beginnen bei euch nach ${formatMinutes(rules.overtimeThresholdWeeklyMinutes)} h. In jeder vollen Woche entstehen deshalb ${formatMinutes(beyondWeek(c, rules))} h Überstunden.`;
+  `Der Vertrag hat ${formatMinutes(c.weeklyMinutes)} h pro Woche, Überstunden beginnen ${c.readinessWeekMinutes ? '' : 'bei euch '}nach ${formatMinutes(Math.max(rules.overtimeThresholdWeeklyMinutes, c.readinessWeekMinutes ?? 0))} h. In jeder vollen Woche entstehen deshalb ${formatMinutes(beyondWeek(c, rules))} h Überstunden.`;

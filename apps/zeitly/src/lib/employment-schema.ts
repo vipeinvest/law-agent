@@ -17,6 +17,7 @@ const terms = {
   gleitzeit: z.boolean(),
   allIn: z.boolean(),
   targetMode: z.enum(['contract', 'plan']).optional(),
+  readinessWeekMinutes: z.number().int().min(2400).max(3600).optional(),
 };
 
 export const employmentSchema = z.object({

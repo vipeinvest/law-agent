@@ -381,6 +381,8 @@ const dict: Dict = {
   'Ja (Normalarbeitszeit bis 10 h)': 'Da (redovno radno vrijeme do 10 h)',
   'Rahmen {start}–{end}': 'Okvir {start}–{end}',
   'Kernzeit {start}–{end} ({days})': 'Obavezno vrijeme {start}–{end} ({days})',
+  Arbeitsbereitschaft: 'Pripravnost za rad',
+  'Überstunden erst nach 12 h am Tag und {hours} in der Woche': 'Prekovremeni sati tek nakon 12 h dnevno i {hours} sedmično',
   'Urlaubsanspruch': 'Pravo na godišnji odmor',
   '{n} Arbeitstage / Jahr': 'radnih dana godišnje: {n}',
   'Eintritt': 'Početak zaposlenja',

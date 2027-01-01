@@ -7,7 +7,7 @@ import { parseEuro } from '@/domain/costs';
 import { parseDays, parseHours } from '@/domain/hours';
 import { daysByNumber, onlyWhenCalled, parseDayLengths, parseDayTimes, parseWorkDays, twoLengths, weekInDays, weeksInTurn } from '@/domain/work-days';
 import { addDays, addYears, formatMinutes, toISODate } from '@/domain/time';
-import { describeDays } from '@/domain/contract';
+import { READINESS_WEEK, describeDays } from '@/domain/contract';
 import { fitsWeek, usualDayHours, type DayHours } from '@/domain/day-hours';
 import { readPhone } from '@/domain/phone';
 import type { Lang } from '@/i18n/core';
@@ -52,6 +52,8 @@ export const staffSchema = z.object({
   leftFromLastYear: z.boolean().default(false),
   /** The end of a fixed term is the last day of work as well, as with a season. */
   leaveAtTerm: z.boolean().default(false),
+  /** Contracts of more than 40 hours are work with readiness, as for guards. */
+  readiness: z.boolean().default(false),
   /** With a short and a long week in turn: whether this week is a long one. */
   longWeek: z.boolean().optional(),
   /** Indexes of lines that are not wanted. */
@@ -758,7 +760,7 @@ export async function importStaff(db: DbClient, s: Session, actor: AuditActor, r
     }
     for (const r of list.filter((x) => x.state === 'new')) {
       // the hire date may lie years back, and without one it stays open instead of looking like a new hire; the account starts now with the balance of the list
-      const employment: Employment = { ...defaults, weeklyMinutes: r.weeklyMinutes, workDays: r.workDays, dailyPattern: r.dayHours, weeks: r.weeks, targetMode: r.byRoster ? 'plan' : undefined, allIn: r.allIn || defaults.allIn, vacationDaysPerYear: r.vacationDays, openingBalanceMinutes: r.openingBalanceMinutes, startDate: r.startDate ?? undefined, ...(req.leaveAtTerm && r.fixedTerm && { endDate: r.fixedTerm }), trackingStart: req.fromMonthStart ? `${today.slice(0, 7)}-01` : today, ...(r.birthDate && { birthDate: r.birthDate }), ...(r.hourlyCost !== null && { hourlyCost: r.hourlyCost }) };
+      const employment: Employment = { ...defaults, weeklyMinutes: r.weeklyMinutes, workDays: r.workDays, dailyPattern: r.dayHours, weeks: r.weeks, targetMode: r.byRoster ? 'plan' : undefined, ...(req.readiness && r.weeklyMinutes > 2400 && { readinessWeekMinutes: Math.max(READINESS_WEEK, r.weeklyMinutes) }), allIn: r.allIn || defaults.allIn, vacationDaysPerYear: r.vacationDays, openingBalanceMinutes: r.openingBalanceMinutes, startDate: r.startDate ?? undefined, ...(req.leaveAtTerm && r.fixedTerm && { endDate: r.fixedTerm }), trackingStart: req.fromMonthStart ? `${today.slice(0, 7)}-01` : today, ...(r.birthDate && { birthDate: r.birthDate }), ...(r.hourlyCost !== null && { hourlyCost: r.hourlyCost }) };
       const { rows: user } = await c.query<UserRow>(`insert into zt_users (id, org_id, email, name, role, personnel_no, employment, department_id, phone, lang) values ($9,$1,$2,$3,$10,$4,$5,$6,$7,$8) returning *`, [s.org.id, r.email || null, r.name, r.personnelNo, JSON.stringify(employment), r.department && departments.get(r.department.toLowerCase()), r.phone, r.lang, ids.get(r.row), r.leads && r.email ? 'manager' : 'employee']);
       const lead = leads.get(r.row);
       if (lead) user[0].manager_id = lead.id ?? ids.get(lead.row!)!;

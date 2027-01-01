@@ -98,6 +98,12 @@ export default async function ProfilePage() {
               {employment.gleitzeit && frame && <span className="block">{t('Rahmen {start}–{end}', frame)}</span>}
               {employment.gleitzeit && core && <span className="block">{t('Kernzeit {start}–{end} ({days})', { ...core, days: core.days.map((d) => t(WEEKDAYS_SHORT[d - 1])).join(', ') })}</span>}
             </dd>
+            {employment.readinessWeekMinutes && employment.recordsTime !== false && (
+              <>
+                <dt className="text-muted">{t('Arbeitsbereitschaft')}</dt>
+                <dd>{t('Überstunden erst nach 12 h am Tag und {hours} in der Woche', { hours: fmtH(employment.readinessWeekMinutes) })}</dd>
+              </>
+            )}
             <dt className="text-muted">{t('Urlaubsanspruch')}</dt>
             <dd>{t('{n} Arbeitstage / Jahr', { n: employment.vacationDaysPerYear })}</dd>
             <dt className="text-muted">{t('Eintritt')}</dt>

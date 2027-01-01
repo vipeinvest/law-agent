@@ -6,7 +6,7 @@ import { DayHoursFields, dayHoursProblem } from '@/components/DayHoursFields';
 import { TwoWeeksFields, turnProblem } from '@/components/TwoWeeksFields';
 import { HoursInput } from '@/components/HourInputs';
 import { ROLE_LABELS, WEEKDAYS_SHORT } from '@/lib/format';
-import { beyondText, beyondWeek, changeFrom, currentSince, replacedBy, describeContract, sameContract, vacationFor, weekDaysOf, withVacationDays } from '@/domain/contract';
+import { beyondText, beyondWeek, READINESS_WEEK, changeFrom, currentSince, replacedBy, describeContract, sameContract, vacationFor, weekDaysOf, withVacationDays } from '@/domain/contract';
 import { dayTexts, fitsWeek, readDays, usualDayHours, type DayHours, type DayTexts } from '@/domain/day-hours';
 import { readTurn, turnTexts, type TurnTexts } from '@/domain/two-weeks';
 import { isYouth } from '@/domain/youth';
@@ -66,7 +66,7 @@ function More({ fresh, what, children }: { fresh: boolean; what: string; childre
 
 const PROBATION_TEXT: Record<Probation, string> = { '14d': '14 Tage', '1m': 'ein Monat', '3m': 'Lehre: drei Monate' };
 
-const hoursOf = (e: Employment) => ({ weekly: formatHoursInput(e.weeklyMinutes), balance: formatHoursInput(e.openingBalanceMinutes), month: e.maxMonthMinutes ? formatHoursInput(e.maxMonthMinutes) : '' });
+const hoursOf = (e: Employment) => ({ weekly: formatHoursInput(e.weeklyMinutes), balance: formatHoursInput(e.openingBalanceMinutes), month: e.maxMonthMinutes ? formatHoursInput(e.maxMonthMinutes) : '', ready: formatHoursInput(e.readinessWeekMinutes ?? READINESS_WEEK) });
 
 export function EmployeeForm({ initial, version: opened, managers, departments, isOwner, selfId, usual, questionnaire = true, settlesOvertime = false, paysHolidays = false, rules }: { initial: EmployeeFormValue; /** of the contract, see contractVersion */ version?: string; managers: Array<{ id: string; name: string }>; departments: Array<{ id: string; name: string }>; isOwner: boolean; selfId: string; /** the usual week of the company, for new people */ usual?: { weeklyMinutes: number; workDays: number[]; dayHours?: DayHours | null }; /** personnel questionnaire available */ questionnaire?: boolean; /** the company settles overtime every month */ settlesOvertime?: boolean; /** and pays work on public holidays */ paysHolidays?: boolean; rules: OrgRules }) {
   const router = useRouter();
@@ -182,6 +182,8 @@ export function EmployeeForm({ initial, version: opened, managers, departments, 
     const maxMonthMinutes = hours.month.trim() ? parseHours(hours.month) : null;
     if (hours.month.trim() && (maxMonthMinutes === null || maxMonthMinutes < 60 || maxMonthMinutes > 18000)) return refuse('e-month', 'Nicht gespeichert: Bitte bei „Höchstens Stunden im Monat“ eine Zahl von 1 bis 300 angeben oder das Feld leeren.');
     if (v.active && emp.endDate && emp.startDate && emp.endDate < emp.startDate) return refuse('e-end', `Nicht gespeichert: Der Austritt liegt vor dem Eintritt am ${fmtDate(emp.startDate)}. Bei einem Wiedereintritt das Eintrittsdatum lassen, wie es war, und unten „Kommt wieder ab“ verwenden.`);
+    const readyMinutes = emp.readinessWeekMinutes ? parseHours(hours.ready) : null;
+    if (emp.readinessWeekMinutes && (readyMinutes === null || readyMinutes < 2400 || readyMinutes > 3600)) return refuse('e-ready', 'Nicht gespeichert: Bitte bei „Überstunden in der Woche erst nach“ eine Zahl von 40 bis 60 angeben, z. B. 48.');
     const wrongDays = byRoster || emp.recordsTime === false || untouched(weeklyMinutes) ? null : turn ? turnProblem('e-turn', turn) : dayHoursProblem('e-days', emp.workDays, weeklyMinutes, days.texts);
     if (wrongDays) return refuse(wrongDays.field, `Nicht gespeichert: ${wrongDays.text}`);
     let contract: Employment = { ...emp, weeklyMinutes, dailyPattern: patternNow(weeklyMinutes), earlier: withVacationDays(emp.earlier, saved.vacationDaysPerYear) };
@@ -213,7 +215,7 @@ export function EmployeeForm({ initial, version: opened, managers, departments, 
     const d = await res.json().catch(() => ({}));
     setBusy(false);
     if (!res.ok) return setMsg({ ok: false, text: d.error || 'Fehler' });
-    setHours({ weekly: formatHoursInput(weeklyMinutes), balance: formatHoursInput(openingBalanceMinutes), month: maxMonthMinutes ? formatHoursInput(maxMonthMinutes) : '' });
+    setHours({ ...hours, weekly: formatHoursInput(weeklyMinutes), balance: formatHoursInput(openingBalanceMinutes), month: maxMonthMinutes ? formatHoursInput(maxMonthMinutes) : '' });
     // that of an adult is not stored, so the field must not look as if it were
     const birthDate: string | null = d.user?.employment?.birthDate ?? null;
     const dropped = !!contract.birthDate && !birthDate;
@@ -489,6 +491,18 @@ export function EmployeeForm({ initial, version: opened, managers, departments, 
                 <label className="flex items-center gap-2">
                   <input type="checkbox" checked={emp.gleitzeit} onChange={(e) => setEmp({ gleitzeit: e.target.checked })} /> Gleitzeitvereinbarung (§ 4b AZG, Normalarbeitszeit bis 10 h)
                 </label>
+                <label className="flex items-center gap-2">
+                  <input type="checkbox" checked={!!emp.readinessWeekMinutes} onChange={(e) => { setHours({ ...hours, ready: formatHoursInput(READINESS_WEEK) }); setEmp({ readinessWeekMinutes: e.target.checked ? READINESS_WEEK : undefined }); }} /> Viel Arbeitsbereitschaft, z. B. im Wachdienst (§ 5 AZG, Normalarbeitszeit bis 12 h)
+                </label>
+                {!!emp.readinessWeekMinutes && (
+                  <Field label="Überstunden in der Woche erst nach (Stunden)" htmlFor="e-ready" hint="Steht im Kollektivvertrag, oft 48. Möglich sind 40 bis 60.">
+                    <HoursInput id="e-ready" value={hours.ready} onChange={(ready) => {
+                      setHours({ ...hours, ready });
+                      const minutes = parseHours(ready);
+                      if (minutes && minutes >= 2400 && minutes <= 3600) setEmp({ readinessWeekMinutes: minutes });
+                    }} />
+                  </Field>
+                )}
                 <label className="flex items-center gap-2">
                   <input type="checkbox" checked={emp.allIn} onChange={(e) => setEmp({ allIn: e.target.checked })} /> All-in / Überstundenpauschale (ÜSt werden ausgewiesen, aber nicht zur Auszahlung gemeldet)
                 </label>

@@ -8,7 +8,7 @@ import { DayHoursFields, dayHoursProblem } from '@/components/DayHoursFields';
 import { fmtAmount } from '@/domain/pay-items';
 import { leftOfLastYear } from '@/domain/read-text';
 import { toISODate } from '@/domain/time';
-import { beyondWeek, describeDays, describeWeeks } from '@/domain/contract';
+import { beyondWeek, READINESS_WEEK, describeDays, describeWeeks } from '@/domain/contract';
 import { DEFAULT_EMPLOYMENT, type OrgRules } from '@/domain/types';
 import { LANG_NAMES } from '@/i18n/core';
 import { dayTexts, describeDayHours, fitsWeek, readDays, usualDayHours, type DayHours, type DayTexts } from '@/domain/day-hours';
@@ -79,6 +79,7 @@ function StaffImportOpen({ building, weekly, usual, year, midMonth, rules }: { /
   const [error, setError] = useState<string | null>(null);
   const [fromMonthStart, setFromMonthStart] = useState(false);
   const [leaveAtTerm, setLeaveAtTerm] = useState(false);
+  const [readiness, setReadiness] = useState(false);
   const [longWeek, setLongWeek] = useState<boolean>();
   const [leftFromLastYear, setLeftFromLastYear] = useState(false);
   const [skip, setSkip] = useState<number[]>([]);
@@ -179,7 +180,7 @@ function StaffImportOpen({ building, weekly, usual, year, midMonth, rules }: { /
       return setError('Bitte angeben, ob diese Woche die lange oder die kurze ist.');
     }
     setSaving(true);
-    const d = await send<StaffResult>({ table, columns, ...days, longWeek, workDays: days.workDays.length ? days.workDays : undefined, skip, fromMonthStart, leftFromLastYear, leaveAtTerm, dryRun: false, invite });
+    const d = await send<StaffResult>({ table, columns, ...days, longWeek, workDays: days.workDays.length ? days.workDays : undefined, skip, fromMonthStart, leftFromLastYear, leaveAtTerm, readiness, dryRun: false, invite });
     setSaving(false);
     if (!d) return;
     setResult(d);
@@ -220,7 +221,8 @@ function StaffImportOpen({ building, weekly, usual, year, midMonth, rules }: { /
   }
 
   const inTurn = !!result?.rows.some((r) => r.state === 'new' && r.weeks);
-  const longer = result?.rows.filter((r) => r.state === 'new' && beyondWeek({ ...DEFAULT_EMPLOYMENT, weeklyMinutes: r.weeklyMinutes }, rules) > 0) ?? [];
+  const longer = result?.rows.filter((r) => r.state === 'new' && beyondWeek({ ...DEFAULT_EMPLOYMENT, weeklyMinutes: r.weeklyMinutes, readinessWeekMinutes: readiness && r.weeklyMinutes > 2400 ? Math.max(READINESS_WEEK, r.weeklyMinutes) : undefined }, rules) > 0) ?? [];
+  const over40 = !!result?.rows.some((r) => r.state === 'new' && r.weeklyMinutes > 2400);
   const count = (state: string) => result?.rows.filter((r) => r.state === state).length ?? 0;
   const terms = result?.rows.filter((r) => r.state === 'new' && r.fixedTerm).length ?? 0;
   const done = result && !result.dryRun;
@@ -388,6 +390,15 @@ function StaffImportOpen({ building, weekly, usual, year, midMonth, rules }: { /
                 </>
               )}
             </div>
+          )}
+          {!done && over40 && (
+            <label className="flex items-start gap-2 text-sm mt-3" data-testid="staff-readiness">
+              <input type="checkbox" className="mt-1" checked={readiness} onChange={(e) => setReadiness(e.target.checked)} />
+              <span>
+                Wer mehr als 40 Stunden im Vertrag hat, arbeitet zum großen Teil mit Arbeitsbereitschaft, zum Beispiel im Wachdienst. Überstunden beginnen dann erst nach 12 Stunden am Tag und 48 Stunden in der Woche.
+                <span className="block text-xs text-muted">Das muss euer Kollektivvertrag erlauben (§ 5 AZG). Bei anderen Personen stellst du es danach unter „Stammdaten“ ein.</span>
+              </span>
+            </label>
           )}
           {!done && inTurn && (
             <fieldset className="text-sm mt-3" data-testid="staff-turn">

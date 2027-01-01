@@ -5392,3 +5392,33 @@ test('the phone says from when on one may work again where the next shift would 
   await expect(page.getByTestId('timer-stop')).toBeVisible();
   await expect(hint).toHaveCount(0);
 });
+
+test('a guard has normal days of twelve hours, entered with the contract', async ({ browser }) => {
+  const stamp = Date.now() % 1e6;
+  const person = await createPerson(browser, `Wanda Wache ${stamp}`, { weeklyMinutes: 2880, gleitzeit: false, startDate: '2026-01-01', trackingStart: '2026-01-01' });
+  const owner = await ownerContext(browser, { width: 360, height: 740 });
+  for (const date of ['2026-04-07', '2026-04-08']) expect((await owner.request.post('/api/entries', { data: { userId: person.id, date, start: '06:00', end: '18:30', breakMinutes: 30, type: 'work', location: 'office' }, headers: HEADERS })).ok()).toBe(true);
+  const page = await owner.newPage();
+  page.on('dialog', (d) => d.accept());
+  const overtime = async () => {
+    await page.goto(`/admin/mitarbeiter/${person.id}?m=2026-04`);
+    await page.waitForLoadState('networkidle');
+    return page.getByText('Überstunden', { exact: true }).first().locator('..').innerText();
+  };
+  expect(await overtime()).not.toMatch(/\n0:00 h/);
+  await page.goto(`/admin/mitarbeiter/${person.id}?tab=stammdaten`);
+  await page.waitForLoadState('networkidle');
+  await page.getByLabel(/Viel Arbeitsbereitschaft/).check();
+  await page.getByLabel('Überstunden in der Woche erst nach').fill('70');
+  await page.getByLabel('Korrektur: Die bisherige Angabe war falsch').check();
+  await page.getByRole('button', { name: 'Speichern' }).click();
+  await expect(page.getByText('eine Zahl von 40 bis 60')).toBeVisible();
+  await page.getByLabel('Überstunden in der Woche erst nach').fill('48');
+  if (process.env.SHOT) await page.getByLabel(/Viel Arbeitsbereitschaft/).scrollIntoViewIfNeeded();
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/arbeitsbereitschaft.png` });
+  await page.getByRole('button', { name: 'Speichern' }).click();
+  await expect(page.getByText('Gespeichert.')).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  expect(await overtime()).toMatch(/\n0:00 h/);
+  await owner.close();
+});

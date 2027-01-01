@@ -381,6 +381,8 @@ const dict: Dict = {
   'Ja (Normalarbeitszeit bis 10 h)': 'Igen (rendes munkaidő legfeljebb 10 óra)',
   'Rahmen {start}–{end}': 'Keret {start}–{end}',
   'Kernzeit {start}–{end} ({days})': 'Törzsidő {start}–{end} ({days})',
+  Arbeitsbereitschaft: 'Munkakészenlét',
+  'Überstunden erst nach 12 h am Tag und {hours} in der Woche': 'Túlóra csak napi 12 óra és heti {hours} felett',
   'Urlaubsanspruch': 'Éves szabadság',
   '{n} Arbeitstage / Jahr': '{n} munkanap / év',
   'Eintritt': 'Belépés a céghez',

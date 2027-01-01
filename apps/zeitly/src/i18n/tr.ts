@@ -381,6 +381,8 @@ const dict: Dict = {
   'Ja (Normalarbeitszeit bis 10 h)': 'Evet (normal çalışma süresi en çok 10 saat)',
   'Rahmen {start}–{end}': 'Çerçeve {start}–{end}',
   'Kernzeit {start}–{end} ({days})': 'Çekirdek süre {start}–{end} ({days})',
+  Arbeitsbereitschaft: 'İşe hazır bekleme',
+  'Überstunden erst nach 12 h am Tag und {hours} in der Woche': 'Fazla mesai ancak günde 12 saat ve haftada {hours} aşılınca başlar',
   'Urlaubsanspruch': 'Yıllık izin hakkı',
   '{n} Arbeitstage / Jahr': 'yılda {n} iş günü',
   'Eintritt': 'İşe giriş',

@@ -3,7 +3,7 @@ import type { DbClient } from '@/db/client';
 import { breakSum, breakWithoutTimes } from '@/domain/breaks';
 import { contractsBetween } from '@/domain/contract';
 import { statutoryHolidaysAT, yearsInRange } from '@/domain/holidays';
-import { addDays, isoWeekday, localDateTimeToInstant, monthRange, toISODate } from '@/domain/time';
+import { addDays, isoWeekday, localDateTimeToInstant, monthRange, toISODate, formatMinutes } from '@/domain/time';
 import type { ISODate, TimeEntry } from '@/domain/types';
 import { isTravel } from '@/domain/types';
 import { TYPE_LABELS } from './format';
@@ -162,7 +162,7 @@ export const isOpen = (m: EvaluatedPeriod): boolean => !isFrozenStatus(m.period?
 
 /** How the working time is set, by the contracts of these months: more than one when it changed. */
 export function modelsOf(months: EvaluatedPeriod[]): string[] {
-  const models = months.flatMap((m) => contractsBetween(m.employment, m.summary.from, m.summary.to).map(({ contract: c }) => (c.gleitzeit ? 'Gleitzeit' : c.targetMode === 'plan' ? 'Dienstplan' : 'feste Arbeitszeit')));
+  const models = months.flatMap((m) => contractsBetween(m.employment, m.summary.from, m.summary.to).map(({ contract: c }) => `${c.gleitzeit ? 'Gleitzeit' : c.targetMode === 'plan' ? 'Dienstplan' : 'feste Arbeitszeit'}${c.readinessWeekMinutes ? ` mit Arbeitsbereitschaft (12 h am Tag, ${formatMinutes(c.readinessWeekMinutes)} h in der Woche)` : ''}`));
   return [...new Set(models)];
 }
 
