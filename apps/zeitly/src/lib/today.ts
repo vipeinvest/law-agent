@@ -25,7 +25,7 @@ export interface TodayRow {
   state: TodayState;
   detail: string;
   onBreak: boolean;
-  /** Only of those who are missing: that is when somebody calls. */
+  /** Only of those who are missing, and of those who are free and might stand in: that is when somebody calls. */
   phone: string | null;
   /** Start of the shift the state is about. */
   start: string | null;
@@ -73,7 +73,7 @@ export async function todayBoard(db: DbClient, org: OrgRow, employees: Array<Pic
       open: planned,
       off: null,
     }[state];
-    return { userId: user.id, name: user.name, state, detail: [main, away].filter(Boolean).join(', '), onBreak: !!clock?.break_started_at, phone: (state === 'late' && user.phone) || null, start: shift?.start ?? null, sort: shift?.start ?? clock?.started_at ?? '' };
+    return { userId: user.id, name: user.name, state, detail: [main, away].filter(Boolean).join(', '), onBreak: !!clock?.break_started_at, phone: ((state === 'late' || (state === 'off' && isHere(user))) && user.phone) || null, start: shift?.start ?? null, sort: shift?.start ?? clock?.started_at ?? '' };
   });
   return rows.sort((a, b) => a.sort.localeCompare(b.sort) || a.name.localeCompare(b.name, 'de')).map(({ sort: _sort, ...r }) => r);
 }

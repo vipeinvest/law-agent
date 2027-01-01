@@ -25,7 +25,8 @@ export function PersonLink({ id, query = '', className, children }: { id: string
 /** The team at a glance: who is there, who is away and who is missing according to the published plan. */
 export function Today({ rows, guests, timeZone, canCall }: { rows: TodayRow[]; guests: Guest[]; timeZone: string; canCall: boolean }) {
   const groups = GROUPS.map(([state, label]) => ({ state, label, people: rows.filter((r) => r.state === state) })).filter((g) => g.people.length);
-  const off = rows.filter((r) => r.state === 'off').length;
+  const free = rows.filter((r) => r.state === 'off');
+  const off = free.length;
   return (
     <Card title="Heute" className="mb-4" action={<span className="text-xs text-muted">Stand {fmtTime(new Date().toISOString(), timeZone)}</span>}>
       {groups.length > 0 && (
@@ -57,7 +58,21 @@ export function Today({ rows, guests, timeZone, canCall }: { rows: TodayRow[]; g
         </p>
       )}
       {groups.some((g) => g.state === 'planned') && <p className="mt-2 text-xs text-muted">„Laut Plan im Dienst“: Diese Personen verwenden die Uhr nicht, ihre Zeiten kommen später.</p>}
-      {off > 0 && <p className="mt-2 text-xs text-muted">{groups.length ? `${off} ${off === 1 ? 'Person hat' : 'Personen haben'} heute frei.` : 'Heute hat niemand im Team Dienst.'}</p>}
+      {off > 0 && (
+        <details className="mt-2 text-sm" data-testid="today-free">
+          <summary className="cursor-pointer text-muted py-1">{groups.length ? `${off} ${off === 1 ? 'Person hat' : 'Personen haben'} heute frei` : 'Heute hat niemand im Team Dienst'}</summary>
+          <ul className="flex flex-wrap gap-x-5 gap-y-1.5 mt-1">
+            {free.map((p) => (
+              <li key={p.userId} className="min-w-0 [overflow-wrap:anywhere]">
+                <PersonLink id={canCall && p.userId} className="font-medium hover:underline">
+                  {p.name}
+                </PersonLink>{' '}
+                {canCall && p.phone && <CallLink phone={p.phone} name={p.name} />}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
     </Card>
   );
 }

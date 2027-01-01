@@ -80,8 +80,8 @@ it('shows who is there, away, expected and missing at half past nine', async () 
     ['planned', 'Quirin', 'geplant 07:00–15:30', false],
     ['late', 'Rita', 'geplant 07:00–15:30', false],
   ]);
-  // the number is there when somebody is missing, and only then
-  expect(rows.filter((r) => r.phone).map((r) => [r.name, r.phone])).toEqual([['Bea', '0664 1234567'], ['Neo', '0664 1234567'], ['Rita', '0664 1234567']]);
+  // the number is there when somebody is missing, or is free and might stand in
+  expect(rows.filter((r) => r.phone).map((r) => [r.name, r.phone]).sort()).toEqual([['Bea', '0664 1234567'], ['Jan', '0664 1234567'], ['Neo', '0664 1234567'], ['Rita', '0664 1234567']]);
   const old = [clock('Arno', localDateTimeToInstant('2026-11-08', '07:00', 'Europe/Vienna'))];
   expect((await todayBoard(db, orgRow, employees, old, [])).some((r) => r.name === 'Arno')).toBe(false);
 });
