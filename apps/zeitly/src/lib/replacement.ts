@@ -535,14 +535,17 @@ export async function shiftTexts(db: DbClient, orgId: string, ...shifts: Array<S
   return (x, t = de) => shiftText(x, t, names.get(of(x) ?? ''));
 }
 
-export async function withdrawOffers(db: DbClient, s: Session, actor: AuditActor, id: string): Promise<{ count: number }> {
+export async function withdrawOffers(db: DbClient, s: Session, actor: AuditActor, id: string): Promise<{ count: number; others: number }> {
   const { sh } = await plannedShift(db, s, id);
   return inTx(db, async (c) => {
     await lockAround(c, s.org.id, sh);
-    const ids = sh.user_id ? [sh.id] : (await openLike(c, s.org.id, sh)).filter(await plansFor(c, s)).map((x) => x.id);
+    const like = sh.user_id ? [] : await openLike(c, s.org.id, sh);
+    const ids = sh.user_id ? [sh.id] : like.filter(await plansFor(c, s)).map((x) => x.id);
     const { rows } = await c.query(`update zt_shift_offers set status = 'withdrawn', answered_at = now() where org_id = $1 and shift_id = any($2::uuid[]) and status = 'open' returning id`, [s.org.id, ids]);
     if (rows.length) await audit(c, actor, s.org.id, 'shift.unask', 'shift', sh.id, null, { count: rows.length });
-    return { count: rows.length };
+    // somebody else has asked for the same kind of shift, which only they plan
+    const { rows: others } = await c.query(`select 1 from zt_shift_offers where shift_id = any($1::uuid[]) and status = 'open'`, [like.map((x) => x.id)]);
+    return { count: rows.length, others: others.length };
   });
 }
 

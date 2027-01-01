@@ -52,14 +52,14 @@ export async function changeShifts(db: DbClient, s: Session, actor: AuditActor, 
       if (!x || x.removed) throw new ApiError(409, 'Eine der Schichten gibt es nicht mehr. Bitte neu laden.');
       try {
         if (remove) {
-          if (!taken) await deleteOpenShift(c, s, actor, id);
+          if (!taken) await deleteOpenShift(c, s, actor, id, true);
           else if ((await deleteShift(c, s, actor, id)).pending) pending++;
           continue;
         }
         const next = { id, date: x.date, start: change.start ?? x.start_time, end: change.end ?? x.end_time, breakMinutes: change.breakMinutes ?? x.break_minutes, location: change.location ?? x.location, projectId: change.projectId === undefined ? x.project_id : change.projectId, note: change.note === undefined ? x.note : change.note };
         if (taken) {
           if ((await upsertShift(c, s, actor, { ...next, userId: taken.user_id })).published) pending++;
-        } else await saveOpenShift(c, s, actor, { ...next, departmentId: (x as { department_id?: string | null }).department_id ?? null, count: 1 });
+        } else await saveOpenShift(c, s, actor, { ...next, departmentId: (x as { department_id?: string | null }).department_id ?? null, count: 1 }, true);
       } catch (e) {
         // with many shifts it has to be said which one it is about
         if (e instanceof ApiError && e.status === 400) throw new ApiError(400, `${fmtDate(x.date)}, ${x.start_time}–${x.end_time}: ${e.message}`);

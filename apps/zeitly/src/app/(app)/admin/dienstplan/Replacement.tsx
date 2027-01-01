@@ -85,8 +85,9 @@ export function Replacement({ shiftId, onClose }: { shiftId: string; onClose: (d
   }
   async function unask() {
     setBusy('unask');
-    const r = await post({ action: 'unask', id: shiftId });
-    setMsg(r.error ? { ok: false, text: r.error } : { ok: true, text: 'Die offenen Anfragen sind beendet.' });
+    const r = await post<{ count: number; others: number }>({ action: 'unask', id: shiftId });
+    const others = r.data?.others ? 'Die übrigen Anfragen gehören zu einer gleichen Schicht, die jemand anderer plant. Nur dort lassen sie sich beenden.' : '';
+    setMsg(r.error ? { ok: false, text: r.error } : { ok: !others || !!r.data!.count, text: [(r.data!.count || !others) && 'Die offenen Anfragen sind beendet.', others].filter(Boolean).join(' ') });
     await load();
     setBusy(null);
     router.refresh();

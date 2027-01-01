@@ -5082,6 +5082,12 @@ test('crew day: an evening goes on after midnight, with the way home', async ({ 
   await part.nth(1).getByLabel('Ende').fill('02:00');
   await part.nth(1).getByLabel(names[0]).check();
   await expect(part.nth(1)).toContainText(/Am (Mo|Di|Mi|Do|Fr|Sa|So), /);
+  // a part after the evening that lies before it is said, too
+  await part.nth(1).getByLabel('Beginn').fill('08:00');
+  await part.nth(1).getByLabel('Ende').fill('09:00');
+  await expect(part.nth(1)).toContainText('vor der Arbeit um 15:00');
+  await part.nth(1).getByLabel('Beginn').fill('01:00');
+  await part.nth(1).getByLabel('Ende').fill('02:00');
   await expect(page.getByTestId('crew-total')).toHaveText('10:30 h pro Person, davon 1:00 h Fahrt');
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/partie-abend.png`, fullPage: true });
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);

@@ -61,9 +61,12 @@ export function CrewDayForm({ date, today, people, before, projects }: { date: s
   const toggle = (ids: string[], id: string, on: boolean) => (on ? [...ids, id] : ids.filter((x) => x !== id));
   const timed = parts.filter((p) => p.start && p.end);
   const laid = layDay(timed);
-  /** Said where a part ends on the next day or is wholly on it: nobody should enter a night by mistake. */
+  /** Said where a part ends on the next day or is wholly on it, or lies before the one above: nobody should enter a night by mistake. */
   const nextDay = (p: Part) => {
-    const at = laid[timed.indexOf(p)];
+    const i = timed.indexOf(p);
+    const at = laid[i];
+    // entered after an evening, but it lies before it
+    if (at && i > 0 && at.from < laid[i - 1].from && laid[i - 1].to >= 1080) return `Zählt am ${fmtDate(date, { weekday: true, year: false })} vor der Arbeit um ${timed[i - 1].start}`;
     return !at || at.to <= 1440 ? null : `${at.from >= 1440 ? 'Am' : 'Endet am'} ${fmtDate(addDays(date, 1), { weekday: true, year: false })}`;
   };
   const total = parts.reduce((n, p) => n + net(p), 0);

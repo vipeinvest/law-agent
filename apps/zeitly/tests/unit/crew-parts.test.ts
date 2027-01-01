@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { layDay } from '@/domain/crew-parts';
+import { daysWorked, layDay } from '@/domain/crew-parts';
 
 const laid = (...parts: string[]) => layDay(parts.map((p) => ({ start: p.slice(0, 5), end: p.slice(6) }))).map(({ from, to }) => [from / 60, to / 60]);
 
@@ -27,4 +27,19 @@ it('goes on after midnight', () => {
 });
 it('no time at all is no day', () => {
   expect(laid('08:00-08:00')).toEqual([[8, 8]]);
+});
+it('tidying up long after the last guest and the way home after a night belong to the evening', () => {
+  expect(laid('12:00-20:30', '00:10-02:00')).toEqual([[12, 20.5], [24 + 1 / 6, 26]]);
+  expect(laid('18:00-05:00', '06:30-07:30')).toEqual([[18, 29], [30.5, 31.5]]);
+  // breakfast and a late evening on the same day
+  expect(laid('05:00-08:00', '18:00-02:00')).toEqual([[5, 8], [18, 26]]);
+});
+it('an evening that goes on after midnight is one day, except for the first of a month', () => {
+  const at = (date: string, start: string, end: string | null) => ({ date, start_at: `${date}T${start}:00Z`, end_at: end && `${date}T${end}:00Z` });
+  const days = (...list: Array<ReturnType<typeof at>>) => daysWorked(list, '2027-02-01', 'UTC');
+  expect(days(at('2027-02-05', '16:00', '23:30'), at('2027-02-06', '00:30', '02:00'))).toBe(1);
+  expect(days(at('2027-02-05', '16:00', '23:30'), at('2027-02-06', '00:30', null))).toBe(1);
+  expect(days(at('2027-02-05', '16:00', '23:30'), at('2027-02-06', '09:00', '12:00'))).toBe(2);
+  expect(days(at('2027-01-31', '16:00', '23:30'), at('2027-02-01', '00:30', '02:00'))).toBe(1);
+  expect(days()).toBe(0);
 });

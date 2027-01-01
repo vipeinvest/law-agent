@@ -13,9 +13,9 @@ export const minuteOf = (time: string): number => Number(time.slice(0, 2)) * 60 
 
 /**
  * Whether something that begins `from` minutes after midnight goes on from a day that ended at `end`: at night with a
- * longer time in between, e.g. until everything is packed, in the morning only right after a night of work.
+ * longer time in between, e.g. until everything is packed, in the morning only soon after a night of work.
  */
-const goesOn = (end: number, from: number): boolean => ((gap) => (from < NIGHT ? gap <= 180 : gap >= 0 && gap <= 60))(from + DAY - end);
+const goesOn = (end: number, from: number): boolean => ((gap) => (from < NIGHT ? gap <= 240 : gap >= 0 && gap <= 90))(from + DAY - end);
 
 /**
  * When the parts of a day were, with the times as somebody writes them down and in whatever order: an evening goes on
@@ -49,4 +49,9 @@ export function dayOfWork<T extends { date: ISODate; start_at: string | null; en
     else day = { date: e.date, end: to };
   }
   return out;
+}
+
+/** On how many days somebody has worked since the first of a month, whose night before still counts for itself. */
+export function daysWorked(entries: Array<{ date: ISODate; start_at: string | null; end_at: string | null }>, from: ISODate, tz: string): number {
+  return new Set([...dayOfWork(entries, tz)].flatMap(([e, date]) => (e.date < from ? [] : [date < from ? e.date : date]))).size;
 }

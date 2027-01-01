@@ -399,7 +399,7 @@ describe('asking several people', () => {
     expect((await ask(id, eva)).asked).toEqual([]);
     expect(await offers()).toHaveLength(1);
     await b.as(nina);
-    expect((await post({ action: 'unask', id })).body).toEqual({ count: 1 });
+    expect((await post({ action: 'unask', id })).body).toEqual({ count: 1, others: 0 });
     expect((await answer(eva, true)).status).toBe(409);
   });
   it('an offer that is taken back while somebody agrees gives nothing away', async () => {

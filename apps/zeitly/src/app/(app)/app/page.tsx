@@ -15,7 +15,8 @@ import { vacationYear } from '@/lib/vacation';
 import { getTimer, isLockedStatus, listEntriesOf, listProjects } from '@/lib/repo';
 import { clockSoFar, timerState } from '@/lib/timer';
 import { isDriver } from '@/domain/driver';
-import { liveHints } from '@/domain/rules';
+import { daysWorked } from '@/domain/crew-parts';
+import { countsAsWork, liveHints } from '@/domain/rules';
 import { isYouth } from '@/domain/youth';
 import { longestPause } from '@/domain/pauses';
 import { balanceToDate } from '@/domain/workday';
@@ -115,6 +116,9 @@ export default async function HomePage({ searchParams }: { searchParams: { schic
   const rideNow = ts.type === 'ride' ? onClock.elapsedMinutes : 0;
   const ridesOn = (of: (d: { date: string }) => boolean) => (rules.travelCountsAsWork ? rideNow + [...last.summary.days, ...current.summary.days].reduce((n, d) => n + (of(d) ? (d.rideMinutes ?? 0) : 0), 0) : 0);
   const hints = liveHints(workedToday, breaksToday, rules, employment.gleitzeit, isYouth(employment, today) ? { longestBreakMinutes: longestPause([...(day?.entries ?? []).filter((e) => e.type !== 'oncall').sort((a, b) => (a.startAt ?? '').localeCompare(b.startAt ?? '')), ...clockSoFar(timer, asOf)]) } : undefined, day?.agreedMinutes, ridesOn((d) => d.date === today), isDriver(employment));
+  // for whoever is hired by the day, with what is on the clock
+  const bookings = [...last.summary.days, ...current.summary.days].flatMap((d) => d.entries.filter((e) => countsAsWork(e, rules)).map((e) => ({ date: d.date, start_at: e.startAt, end_at: e.endAt })));
+  const daysOfMonth = daysWorked([...bookings, ...(timer && onClock.elapsedMinutes > 0 ? [{ date: toISODate(timer.started_at, tz), start_at: timer.started_at, end_at: null }] : [])], `${today.slice(0, 7)}-01`, tz);
   const weekKey = isoWeekKey(today);
   const week = weekOfDays([...last.summary.days, ...current.summary.days], today);
   const weekWorked = week.workedMinutes + onClock.elapsedMinutes;
@@ -236,7 +240,7 @@ export default async function HomePage({ searchParams }: { searchParams: { schic
         <Stat label={t('Heute')} value={fmtH(workedToday)} hint={casual ? undefined : targetHint(day ?? { targetMinutes: 0, creditMinutes: 0 }, t)} />
         <Stat label={t('Diese Woche')} value={fmtH(weekWorked)} hint={casual ? undefined : targetHint(week, t)} tone={weekWorked - ridesOn((d) => isoWeekKey(d.date) === weekKey) > rules.maxWeeklyMinutes ? 'bad' : 'default'} />
         {casual ? (
-          <Stat label={t('Dieser Monat')} value={fmtH(current.summary.workedMinutes)} hint={fmtDays(current.summary.days.filter((d) => d.workedMinutes > 0).length, t)} />
+          <Stat label={t('Dieser Monat')} value={fmtH(current.summary.workedMinutes + onClock.elapsedMinutes)} hint={fmtDays(daysOfMonth, t)} />
         ) : (
           <>
             <Stat label={t('Zeitkonto')} value={formatMinutes(balance, { sign: true }) + ' h'} hint={t('Stand gestern')} tone={balance < -600 ? 'warn' : balance > 0 ? 'good' : 'default'} />

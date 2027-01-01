@@ -1,11 +1,13 @@
 import ExcelJS from 'exceljs';
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createBench, nextHeadersMock, type Bench } from '../helpers/app';
 
 vi.mock('next/headers', () => nextHeadersMock());
 
 import * as casualApi from '@/app/api/admin/casual/route';
-import { openCasual } from '@/lib/casual';
+import { casualWork, openCasual } from '@/lib/casual';
+import { localDateTimeToInstant } from '@/domain/time';
+import { evaluateOrgMonth } from '@/lib/export/common';
 import { payrollFiles } from '@/lib/export/payroll-files';
 
 /** People hired day by day have to be registered with the health insurance before each day of work (§ 33 ASVG). */
@@ -82,6 +84,21 @@ describe('a registered day', () => {
     const { rows } = await b.db.query<{ action: string }>(`select action from zt_audit_log where org_id = $1 and action like 'casual.%' order by id`, [b.orgId]);
     expect(rows.map((r) => r.action)).toEqual(['casual.registered', 'casual.undone']);
   });
+  it('is one for two shifts around midnight, before the work and after it', async () => {
+    await shift(mia, '2027-02-08', '17:00', '22:00');
+    await shift(mia, '2027-02-09', '00:00', '06:00');
+    await shift(mia, '2027-02-12', '17:00', '22:00');
+    await shift(mia, '2027-02-13', '00:00', '06:00');
+    expect(await open()).toEqual([['Mia Knapp', '2027-02-12', 'open', '17:00']]);
+    await worked(mia, '2027-02-08', '16:00', '21:00');
+    await worked(mia, '2027-02-09', '23:00', '23:00');
+    await b.db.query(`update zt_time_entries set start_at = '2027-02-08T23:00:00Z', end_at = '2027-02-09T05:00:00Z' where date = '2027-02-09'`);
+    await tell('done', [mia, '2027-02-08'], [mia, '2027-02-12']);
+    expect(await open()).toEqual([]);
+    // somebody who registered both days has nothing to take back
+    await tell('done', [mia, '2027-02-09'], [mia, '2027-02-13']);
+    expect(await open()).toEqual([]);
+  });
   it('has to be cancelled when the shift is gone or nobody came', async () => {
     await shift(mia, '2027-02-12');
     await shift(mia, '2027-02-08');
@@ -145,4 +162,50 @@ it('payroll gets an evening that goes on after midnight as one day', async () =>
   expect(await sheet(1)).toEqual([['15.1.2027', 10, '10.2.2027'], ['16.1.2027', 3, 'nein'], ['31.1.2027', 9, '10.2.2027']]);
   // the hour counts for the next month, but it was registered with the evening
   expect(await sheet(2)).toEqual([['1.2.2027', 1, '10.2.2027']]);
+});
+
+describe('what goes on after midnight is counted for payroll as it is for the account', () => {
+  const days = async (month: number) => {
+    const s = await b.session(boss);
+    return (await casualWork(b.db, s, await evaluateOrgMonth(b.db, s, 2027, month))).map((x) => [x.date, x.minutes, !!x.registered]);
+  };
+  const entry = (date: string, from: string, to: string, type = 'work') =>
+    b.db.query(`insert into zt_time_entries (org_id, user_id, date, start_at, end_at, break_minutes, type, location, source) values ($1,$2,$3,$4,$5,0,$6,'office','timer')`, [b.orgId, mia, date, localDateTimeToInstant(date, from, 'Europe/Vienna'), localDateTimeToInstant(date, to, 'Europe/Vienna'), type]);
+  const rules = (r: object) => b.db.query(`update zt_orgs set settings = settings || $2::jsonb where id = $1`, [b.orgId, JSON.stringify(r)]);
+  afterEach(async () => {
+    await b.db.query(`update zt_orgs set settings = settings - array['travelCountsAsWork','roundingMinutes','autoBreakDeduction','fixedBreakAgreement'] where id = $1`, [b.orgId]);
+  });
+  it('without a way home that does not count', async () => {
+    await rules({ travelCountsAsWork: false });
+    await entry('2027-01-15', '15:00', '23:30');
+    await entry('2027-01-16', '00:00', '01:30', 'ride');
+    await entry('2027-01-16', '17:00', '20:00');
+    await entry('2027-01-31', '15:00', '23:30');
+    await entry('2027-02-01', '00:00', '01:30', 'ride');
+    await entry('2027-02-01', '17:00', '20:00');
+    await tell('done', [mia, '2027-01-31']);
+    expect(await days(1)).toEqual([['2027-01-15', 510, false], ['2027-01-16', 180, false], ['2027-01-31', 510, true]]);
+    expect(await days(2)).toEqual([['2027-02-01', 180, false]]);
+  });
+  it('rounded', async () => {
+    await rules({ roundingMinutes: 15 });
+    await entry('2027-01-15', '15:00', '23:00');
+    await entry('2027-01-16', '00:00', '00:52');
+    await entry('2027-01-16', '17:00', '20:00');
+    expect(await days(1)).toEqual([['2027-01-15', 525, false], ['2027-01-16', 180, false]]);
+  });
+  it('less the break that is taken off', async () => {
+    await rules({ autoBreakDeduction: true, fixedBreakAgreement: true });
+    await entry('2027-01-15', '17:00', '22:00');
+    await entry('2027-01-16', '00:30', '07:30');
+    await entry('2027-01-16', '20:00', '22:00');
+    expect(await days(1)).toEqual([['2027-01-15', 690, false], ['2027-01-16', 120, false]]);
+  });
+  it('as one line for the first of a month', async () => {
+    await entry('2027-01-31', '15:00', '23:30');
+    await entry('2027-02-01', '00:00', '01:00');
+    await entry('2027-02-01', '01:10', '02:00');
+    await tell('done', [mia, '2027-01-31']);
+    expect(await days(2)).toEqual([['2027-02-01', 110, true]]);
+  });
 });
