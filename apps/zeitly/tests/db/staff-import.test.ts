@@ -884,3 +884,18 @@ it('three weeks in turn go by the roster, and the list says so', async () => {
   expect(rows[0].error).toBe('Drei Wochen im Wechsel gehen nur nach Dienstplan. Schreib „Dienstplan“ in die Spalte');
   expect(rows[1].state).toBe('new');
 });
+
+it('a care service: vacation stands in hours, and a day of it is as long as a day of that person', async () => {
+  const LIST = ['Nachname;Vorname;Wochenstd.;Dienste;Url.Anspr. h;Resturlaub h;+/- Std', 'Berger;Ines;37;laut Dienstplan;185;64;+12,25', 'Novak;Jana;30;laut DP;150;22,5;-6,5', 'Özdemir;Aylin;20;Mo-Fr vormittags;100;30;3,75', 'Winkler;Paul;10,5;Sa/So;52,5;10;0'].join('\n');
+  const { table, columns } = await read(LIST);
+  const r = (await post({ table, columns })).rows;
+  expect(r.map((x: { error?: string }) => x.error)).toEqual([undefined, undefined, undefined, undefined]);
+  expect(r.map((x: { weeklyMinutes: number; vacationDays: number; vacationLeft: number; openingBalanceMinutes: number }) => [x.weeklyMinutes, x.vacationDays, x.vacationLeft, x.openingBalanceMinutes])).toEqual([[2220, 25, 8.65, 735], [1800, 25, 3.75, -390], [1200, 25, 7.5, 225], [630, 10, 1.9, 0]]);
+  expect(r.every((x: { vacationInHours?: boolean }) => x.vacationInHours)).toBe(true);
+  // in the cell it counts as well, and days stay days
+  const cells = await read('Name;Wochenstunden;Resturlaub\nAnna Ast;40;64 h\nBert Baum;40;12,5\nCem Chaos;40;12 Tage');
+  expect((await post({ table: cells.table, columns: cells.columns })).rows.map((x: { vacationLeft: number; vacationInHours?: boolean }) => [x.vacationLeft, !!x.vacationInHours])).toEqual([[8, true], [12.5, false], [12, false]]);
+  // nobody has that many days
+  const many = await read('Name;Wochenstunden;Resturlaub\nAnna Ast;40;185');
+  expect((await post({ table: many.table, columns: many.columns })).rows[0].error).toBe('185 Tage Resturlaub sind sehr viel. Sind es Stunden, schreib „185 h“');
+});

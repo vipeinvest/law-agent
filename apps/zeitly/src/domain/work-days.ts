@@ -4,7 +4,7 @@ import { formatMinutes } from './time';
 /** Work days the way people write them into a list: "Mo-Fr", "Sa, So", "Mittwoch bis Sonntag", "nach Dienstplan". */
 const NAMES = ['montags?', 'dienstags?', 'mittwochs?', 'donnerstags?', 'freitags?', 'samstags?|sonnabends?', 'sonntags?'];
 const SHORT = ['mo', 'di', 'mi', 'do', 'fr', 'sa', 'so'];
-const ROSTER = /^(dienstplan|schichtplan|plan|schichtdienst|wechseldienst|turnus|turnusdienst)$/;
+const ROSTER = /^(dienstplan|schichtplan|plan|dp|schichtdienst|wechseldienst|turnus|turnusdienst)$/;
 const CHANGING = new RegExp(`${ROSTER.source}|^(wechselnde?|variabel|unterschiedlich|flexibel)$`);
 const FILLER = /(?<!\p{L})(?:je|nach|laut|lt|gemäß|dem|tage)(?!\p{L})\.?/gu;
 const dayOf = (word: string) => 1 + Math.max(SHORT.indexOf(word), NAMES.findIndex((re) => new RegExp(`^(?:${re})$`).test(word)));
@@ -90,7 +90,8 @@ export function weeksInTurn(text: string): boolean {
 /** ISO weekdays, 'plan' for changing days by the roster, or null when the text names no days. */
 export function parseWorkDays(text: string): number[] | 'plan' | null {
   if (weeksInTurn(text)) return [1, 2, 3, 4, 5];
-  const t = text.trim().toLowerCase();
+  // the part of the day says nothing about which days
+  const t = text.trim().toLowerCase().replace(/(?<=\p{L}[.,]?) \(?(?:vormittags?|nachmittags?|ganztags|halbtags|abends?|nachts?|früh)\)?$/u, '');
   // only these words: "macht den Dienstplan" says something else
   const words = t.split(/[^\p{L}]+/u).filter(Boolean);
   if (words.some((w) => CHANGING.test(w)) && words.every((w) => CHANGING.test(w) || /^(je|nach|laut|lt|gemäß|dem|tage)$/.test(w))) return 'plan';

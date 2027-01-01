@@ -94,6 +94,8 @@ export interface StaffRow {
   vacationDays: number;
   /** Days left today, this year's entitlement included; null when the list says nothing. */
   vacationLeft: number | null;
+  /** The list has the vacation in hours; here it is in days, each as long as a day of this person. */
+  vacationInHours?: true;
   openingBalanceMinutes: number;
   department: string | null;
   /** Only of people under 18: their hours have rules of their own. Older ones are not kept. */
@@ -124,7 +126,7 @@ const isLeadWord = (h: string) => LEADS.test(h.toLowerCase());
 const EMAIL = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]{2,}$/;
 const WEEKDAY = /^(mo|di|mi|do|fr|sa|so|(mon|diens|donners|frei|sams|sonn)tag|mittwoch)\.?$/;
 /** Hours or money, but not the hours of a week. */
-const OTHER_HOURS = /urlaub|über|^ü-?\.? ?std|^m-?\.? ?std|mehr|gut|plus|minus|saldo|lohn|gehalt|satz|€|eur|brutto|netto|verdienst|kosten|tag|tägl|monat|jahr|\bza\b|ausgleich|konto|offen|pause|krank|nacht|anmerk|bemerk|notiz|kommentar/;
+const OTHER_HOURS = /^(\+ ?\/ ?[-–−]|±)|\burl\b|urlaub|über|^ü-?\.? ?std|^m-?\.? ?std|mehr|gut|plus|minus|saldo|lohn|gehalt|satz|€|eur|brutto|netto|verdienst|kosten|tag|tägl|monat|jahr|\bza\b|ausgleich|konto|offen|pause|krank|nacht|anmerk|bemerk|notiz|kommentar/;
 const otherHours = (h: string) => WEEKDAY.test(h) || OTHER_HOURS.test(h);
 const BOTH_NAMES = /(nach|familien|zu)name.*vorname|vorname.*(nach|familien|zu)name|\bname\b.*\bvorname|vor-? ?(und|u\.|&|\+|\/) ?(nach|zu|familien)name/;
 const PHONE = /^(telefon|tel|handy|mobil|mobile|mobiltelefon|diensthandy|firmenhandy|diensttelefon|phone|rufnummer|(telefon|tel|handy|mobil|mobiltelefon)(nr|nummer))$/;
@@ -161,6 +163,7 @@ const NEEDLES: Array<[StaffField, (h: string) => boolean]> = (
     ['vacationLeft', /^(?!.*(vorjahr|\bvj\b|alturlaub|anspruch|geld|entgelt)).*(rest.*urlaub|urlaub.*(rest|offen|saldo)|urlaubsstand|offen.*urlaub)/],
     ['vacationDays', /^(?!.*(vorjahr|\bvj\b|alturlaub|übertrag|rest|offen|saldo|geld|entgelt|verbrauch|genommen|konsum|geplant)).*urlaub/],
     ['balance', /^(?!.*urlaub).*(saldo|zeitkonto|übertrag|gutstunden|plusstunden)/],
+    ['balance', /^(\+ ?\/ ?[-–−]|±|plus ?\/ ?minus)( ?(std|stunden|h)\b\.?)?$/],
     ['balance', /^((gleit)?zeit|stunden|std\.?|glz|za)?-?guthaben\b(?!.*(€|eur))|^(za|zeitausgleichs?)[- ]?(konto|stand)\b/],
     ['allIn', /^all[- ]?in\b/],
     ['name', /^(?!.*(firm|benutzer|user|login|vorgesetz|leit|kurz|bank)).*(name|mitarbeiter|person|dienstnehmer|arbeitnehmer|beschäftigte)/],
@@ -306,7 +309,7 @@ export const staffSheet = (sheets: string[][][]): number => ((n) => n.indexOf(Ma
 export function guessColumns(t: { headers: string[]; rows: string[][]; skip?: number[] }): StaffColumns {
   const out: StaffColumns = {};
   const taken = new Set<number>();
-  const heads = t.headers.map((h) => h.trim().toLowerCase().replace(/\s+/g, ' '));
+  const heads = t.headers.map((h) => h.trim().toLowerCase().replace(/(?<!\p{L})(rest)?url\b\.? ?/gu, '$1urlaub ').replace(/\banspr\b\.?/, 'anspruch').replace(/\s+/g, ' ').trim());
   const rows = t.rows.filter((_, i) => !t.skip?.includes(i));
   const take = (field: StaffField, i: number) => {
     if (i < 0 || out[field] != null) return;
@@ -555,21 +558,31 @@ function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: strin
     }
     const inTurn = weeksInTurn(cell('workDays'));
     const perWeek = inTurn ? 4.5 : workDays.length;
+    const weeklyMinutes = read('weeklyHours', timed || defaults.weeklyMinutes, (t) => weekHours(/^\d+([.,]\d+)?$/.test(share) ? `${share}%` : t, defaults.weeklyMinutes), 'Wochenstunden unklar, z. B. 38,5', hoursText);
+    const inHours = (f: StaffField) => /(?<!\p{L})(h|std|stunden)(?!\p{L})/u.test(heading(f)) || /\d ?(h|std\.?|stunden)$/i.test(cell(f));
+    const vacation = (f: 'vacationDays' | 'vacationLeft') => (s: string) => {
+      if (!inHours(f)) return parseDays(s);
+      const minutes = parseHours(s, { signed: true });
+      return minutes === null || !weeklyMinutes ? null : Math.round((minutes / (weeklyMinutes / perWeek)) * 100) / 100 || 0;
+    };
+    const left = read<number | null>('vacationLeft', null, vacation('vacationLeft'), 'Resturlaub unklar, z. B. 12,5');
+    if (left !== null && Math.abs(left) > 100) wrong('vacationLeft', `${cell('vacationLeft')} Tage Resturlaub sind sehr viel. Sind es Stunden, schreib „${cell('vacationLeft')} h“`);
     const row: StaffRow = {
       row: i + 1,
       state: 'new',
       name,
       email,
       personnelNo: cell('personnelNo') || null,
-      weeklyMinutes: read('weeklyHours', timed || defaults.weeklyMinutes, (t) => weekHours(/^\d+([.,]\d+)?$/.test(share) ? `${share}%` : t, defaults.weeklyMinutes), 'Wochenstunden unklar, z. B. 38,5', hoursText),
+      weeklyMinutes,
       usualHours: !hoursText && !timed,
       workDays,
       byRoster,
       startDate,
       probation: null,
       fixedTerm: null,
-      vacationDays: read('vacationDays', perWeek * weeks, (s) => ((n) => (n !== null && n >= 0 && n <= 60 ? n : null))(/^\d ?wo(chen?)?\.?$/i.test(s) ? Number(s[0]) * perWeek : parseDays(s)), 'Urlaubstage unklar, 0 bis 60'),
-      vacationLeft: read<number | null>('vacationLeft', null, (s) => ((n) => (n !== null && Math.abs(n) <= 400 ? n : null))(parseDays(s)), 'Resturlaub unklar, z. B. 12,5'),
+      vacationDays: read('vacationDays', perWeek * weeks, (s) => ((n) => (n !== null && n >= 0 && n <= 60 ? n : null))(/^\d ?wo(chen?)?\.?$/i.test(s) ? Number(s[0]) * perWeek : vacation('vacationDays')(s)), 'Urlaubstage unklar, 0 bis 60'),
+      vacationLeft: left,
+      ...((['vacationDays', 'vacationLeft'] as const).some((f) => cell(f) && inHours(f)) && { vacationInHours: true as const }),
       openingBalanceMinutes: read('balance', 0, (s) => ((n) => (n !== null && Math.abs(n) <= 60000 ? n : null))(parseHours(s, { signed: true })), 'Startsaldo unklar, z. B. 12,5 oder -3'),
       department: cell('department') || null,
       hourlyCost: read<number | null>('hourlyCost', null, (s) => ((n) => (n !== null && n <= 1000 ? n : null))(parseEuro(s.replace(/ ?(\/|pro|je) ?(h|std\.?|stunde)$/i, ''))), 'Kostensatz unklar, z. B. 28,50'),
