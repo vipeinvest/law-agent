@@ -127,6 +127,8 @@ const dict: Dict = {
   'Weiter': 'Devam',
   'Pause': 'Mola',
   'Reisezeit': 'Yol süresi',
+  'Reisezeit, nicht selbst gefahren': 'Yol süresi, araç kullanmadan',
+  'Nicht selbst gefahren': 'Aracı ben kullanmadım',
   'Projekt / Kostenstelle': 'Proje / masraf yeri',
   'Notiz (optional)': 'Not (isteğe bağlı)',
   'Eingetragen': 'Kaydedildi',

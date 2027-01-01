@@ -9,6 +9,7 @@ import { workedWithin } from '@/domain/breaks';
 import { entryNetMinutes } from '@/domain/rules';
 import { addDays, isoWeekday, monthRange, nightOverlapMinutes } from '@/domain/time';
 import type { ISODate, TimeEntry } from '@/domain/types';
+import { isTravel } from '@/domain/types';
 import { ApiError } from './api';
 import { audit, type AuditActor } from './audit';
 import type { Session } from './auth';
@@ -63,7 +64,7 @@ async function edgesOf(db: DbClient, org: OrgRow, { year, month, employees }: Or
     const byUser = new Map<string, TimeEntry[]>();
     for (const row of await listEntriesOf(db, org.id, ids, date, date)) byUser.set(row.user_id, [...(byUser.get(row.user_id) ?? []), toEntry(row)]);
     for (const [id, entries] of byUser) {
-      const own = entries.filter((e) => e.type === 'work' || (e.type === 'travel' && rules.travelCountsAsWork));
+      const own = entries.filter((e) => e.type === 'work' || (isTravel(e.type) && rules.travelCountsAsWork));
       const total = (list: TimeEntry[]) => list.reduce((n, e) => n + entryNetMinutes(e, rules), 0);
       const nightMinutes = own.reduce((n, e) => n + (e.startAt && e.endAt ? workedWithin({ startAt: e.startAt, endAt: e.endAt, breaks: e.breaks }, (a, b) => nightOverlapMinutes(a, b, rules.nightStart, rules.nightEnd, tz)) : 0), 0);
       edges.set(id, { ...edges.get(id), [side]: { date, weekday: isoWeekday(date), holidayFactor: 0, workedMinutes: total(own), oncallMinutes: total(entries.filter((e) => e.type === 'oncall')), nightMinutes, locations: {}, entries } satisfies Day });

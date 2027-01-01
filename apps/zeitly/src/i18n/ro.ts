@@ -127,6 +127,8 @@ const dict: Dict = {
   'Weiter': 'Continuă',
   'Pause': 'Pauză',
   'Reisezeit': 'Timp de deplasare',
+  'Reisezeit, nicht selbst gefahren': 'Timp de deplasare, fără a conduce',
+  'Nicht selbst gefahren': 'Nu am condus eu',
   'Projekt / Kostenstelle': 'Proiect / centru de cost',
   'Notiz (optional)': 'Notă (opțional)',
   'Eingetragen': 'Înregistrat',

@@ -127,6 +127,8 @@ const dict: Dict = {
   'Weiter': 'Resume',
   'Pause': 'Break',
   'Reisezeit': 'Travel time',
+  'Reisezeit, nicht selbst gefahren': 'Travel time, not driving',
+  'Nicht selbst gefahren': 'Not driving myself',
   'Projekt / Kostenstelle': 'Project / cost centre',
   'Notiz (optional)': 'Note (optional)',
   'Eingetragen': 'Saved',

@@ -127,6 +127,8 @@ const dict: Dict = {
   'Weiter': 'Nastavi',
   'Pause': 'Pauza',
   'Reisezeit': 'Vrijeme puta',
+  'Reisezeit, nicht selbst gefahren': 'Vrijeme puta, nisam vozio/vozila',
+  'Nicht selbst gefahren': 'Nisam vozio/vozila',
   'Projekt / Kostenstelle': 'Projekt / mjesto troška',
   'Notiz (optional)': 'Napomena (nije obavezno)',
   'Eingetragen': 'Upisano',

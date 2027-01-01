@@ -5,6 +5,7 @@ import { isoDate } from '@/domain/fields';
 import { entryNetMinutes } from '@/domain/rules';
 import { addDays, monthRange } from '@/domain/time';
 import type { EntryLocation, EntryType, ISODate } from '@/domain/types';
+import { isTravel } from '@/domain/types';
 import type { AuditActor } from './audit';
 import { ApiError } from './api';
 import type { Session } from './auth';
@@ -158,7 +159,7 @@ export async function projectTotals(db: DbClient, org: OrgRow, from: ISODate, to
 /** Bookings of one project, or of none, as they are now. */
 export async function projectReport(db: DbClient, org: OrgRow, projectId: string | null, from: ISODate, to: ISODate, travel = true): Promise<ProjectReport> {
   const [entries, users, { status, minutes }, timers] = [
-    (await listOrgEntries(db, org.id, from, to)).filter((e) => e.project_id === projectId && e.type !== 'oncall' && (travel || e.type !== 'travel')),
+    (await listOrgEntries(db, org.id, from, to)).filter((e) => e.project_id === projectId && e.type !== 'oncall' && (travel || !isTravel(e.type))),
     await db.query<{ id: string; name: string; gone: boolean }>(`select id, name, deleted_at is not null as gone from zt_users where org_id = $1`, [org.id]),
     await monthsOf(db, org, from, to),
     await db.query<{ n: number }>(`select count(*)::int as n from zt_timers where org_id = $1 and project_id is not distinct from $2 and type <> 'oncall' and (started_at at time zone $3)::date between $4 and $5`, [org.id, projectId, org.time_zone, from, to]),
@@ -173,8 +174,8 @@ export async function projectReport(db: DbClient, org: OrgRow, projectId: string
   for (const l of lines) people.set(l.userId, { name: l.name, minutes: (people.get(l.userId)?.minutes ?? 0) + l.minutes });
   const open = new Map<string, { name: string; year: number; month: number }>();
   for (const e of done) if (!isFrozenStatus(status(e))) open.set(`${e.user_id} ${e.date.slice(0, 7)}`, { name: nameOf.get(e.user_id) ?? 'Unbekannt', year: Number(e.date.slice(0, 4)), month: Number(e.date.slice(5, 7)) });
-  const sum = (type: EntryType) => lines.reduce((n, l) => n + (l.type === type ? l.minutes : 0), 0);
-  return { lines, people: [...people.values()].sort((a, b) => b.minutes - a.minutes || a.name.localeCompare(b.name, 'de')), work: sum('work'), travel: sum('travel'), running: timers.rows[0].n + entries.length - done.length, open: [...open.values()].sort((a, b) => a.year - b.year || a.month - b.month || a.name.localeCompare(b.name, 'de')) };
+  const sum = (of: (type: EntryType) => boolean) => lines.reduce((n, l) => n + (of(l.type) ? l.minutes : 0), 0);
+  return { lines, people: [...people.values()].sort((a, b) => b.minutes - a.minutes || a.name.localeCompare(b.name, 'de')), work: sum((type) => type === 'work'), travel: sum(isTravel), running: timers.rows[0].n + entries.length - done.length, open: [...open.values()].sort((a, b) => a.year - b.year || a.month - b.month || a.name.localeCompare(b.name, 'de')) };
 }
 
 /** Euros at an hourly rate, from the hours with two decimals as they stand on the paper: whoever checks it gets the same. */

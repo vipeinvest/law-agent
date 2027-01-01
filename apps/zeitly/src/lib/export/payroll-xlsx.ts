@@ -69,6 +69,8 @@ export async function buildPayrollXlsx(org: OrgRow, data: OrgMonth, { corrected 
     { header: 'Soll h', key: 'target' },
     { header: 'Ist h', key: 'worked' },
     { header: data.employees.every((e) => e.rules.travelCountsAsWork) ? 'davon Reisezeit h' : 'Reisezeit h', key: 'travel' },
+    // only where somebody had it: nobody else gets one more column
+    ...(data.employees.some((e) => e.summary.rideMinutes) ? [{ header: 'davon nicht selbst gefahren h', key: 'ride' }] : []),
     { header: 'Gutschriften h', key: 'credit' },
     { header: 'Normalstunden h', key: 'normal' },
     { header: 'Mehrarbeit h', key: 'mehr' },
@@ -126,6 +128,7 @@ export async function buildPayrollXlsx(org: OrgRow, data: OrgMonth, { corrected 
       target: hoursDecimal(s.targetMinutes),
       worked: hoursDecimal(s.workedMinutes),
       travel: hoursDecimal(s.travelMinutes),
+      ride: hoursDecimal(s.rideMinutes ?? 0),
       credit: hoursDecimal(s.creditMinutes),
       normal: hoursDecimal(normalMinutes(s)),
       mehr: hoursDecimal(s.mehrarbeitMinutes),

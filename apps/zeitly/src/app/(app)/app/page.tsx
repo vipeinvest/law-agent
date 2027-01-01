@@ -100,7 +100,10 @@ export default async function HomePage({ searchParams }: { searchParams: { schic
   const onClock = timer && isForgotten(timer) ? { elapsedMinutes: 0, breakMinutes: 0 } : ts;
   const workedToday = (day?.workedMinutes ?? 0) + onClock.elapsedMinutes;
   const breaksToday = (day?.breakMinutes ?? 0) + onClock.breakMinutes;
-  const hints = liveHints(workedToday, breaksToday, rules, employment.gleitzeit, isYouth(employment, today) ? { longestBreakMinutes: longestPause([...(day?.entries ?? []).filter((e) => e.type !== 'oncall').sort((a, b) => (a.startAt ?? '').localeCompare(b.startAt ?? '')), ...clockSoFar(timer, asOf)]) } : undefined, day?.agreedMinutes);
+  // travel without driving may go beyond the limits (§ 20b AZG)
+  const rideNow = ts.type === 'ride' ? onClock.elapsedMinutes : 0;
+  const ridesOn = (of: (d: { date: string }) => boolean) => (rules.travelCountsAsWork ? rideNow + current.summary.days.reduce((n, d) => n + (of(d) ? (d.rideMinutes ?? 0) : 0), 0) : 0);
+  const hints = liveHints(workedToday, breaksToday, rules, employment.gleitzeit, isYouth(employment, today) ? { longestBreakMinutes: longestPause([...(day?.entries ?? []).filter((e) => e.type !== 'oncall').sort((a, b) => (a.startAt ?? '').localeCompare(b.startAt ?? '')), ...clockSoFar(timer, asOf)]) } : undefined, day?.agreedMinutes, ridesOn((d) => d.date === today));
   const weekKey = isoWeekKey(today);
   const week = current.summary.weeks.find((w) => w.isoWeek === weekKey);
   const weekWorked = (week?.workedMinutes ?? 0) + onClock.elapsedMinutes;
@@ -203,7 +206,7 @@ export default async function HomePage({ searchParams }: { searchParams: { schic
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <Stat label={t('Heute')} value={fmtH(workedToday)} hint={t('Soll {time}', { time: fmtH(day?.targetMinutes ?? 0) })} />
-        <Stat label={t('Diese Woche')} value={fmtH(weekWorked)} hint={t('Soll {time}', { time: fmtH(weekTarget) })} tone={weekWorked > rules.maxWeeklyMinutes ? 'bad' : 'default'} />
+        <Stat label={t('Diese Woche')} value={fmtH(weekWorked)} hint={t('Soll {time}', { time: fmtH(weekTarget) })} tone={weekWorked - ridesOn((d) => isoWeekKey(d.date) === weekKey) > rules.maxWeeklyMinutes ? 'bad' : 'default'} />
         <Stat label={t('Zeitkonto')} value={formatMinutes(balance, { sign: true }) + ' h'} hint={t('Stand gestern')} tone={balance < -600 ? 'warn' : balance > 0 ? 'good' : 'default'} />
         <Stat label={t('Urlaub offen')} value={vacation.unknown ? '–' : fmtDays(vacation.left, t)} hint={vacation.unknown ? t('Stand noch nicht eingetragen') : vacation.requested > 0 ? t('{days} beantragt, schon abgezogen', { days: fmtDays(vacation.requested, t) }) : t('{total} {year}', { total: ofDays(vacation.available, t), year })} />
       </div>

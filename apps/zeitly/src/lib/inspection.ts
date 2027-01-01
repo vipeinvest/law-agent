@@ -5,6 +5,8 @@ import { contractsBetween } from '@/domain/contract';
 import { statutoryHolidaysAT, yearsInRange } from '@/domain/holidays';
 import { addDays, isoWeekday, localDateTimeToInstant, monthRange, toISODate } from '@/domain/time';
 import type { ISODate, TimeEntry } from '@/domain/types';
+import { isTravel } from '@/domain/types';
+import { TYPE_LABELS } from './format';
 import { ApiError } from './api';
 import { hasRole, type Session } from './auth';
 import { together } from './batch';
@@ -208,7 +210,7 @@ export function specialWork(i: Inspection): SpecialWork[] {
       if (day) days.push([date, day]);
     }
     if (!days.length) return;
-    const travel = entry.type === 'travel' && (travelCounts ? 'Reisezeit' : 'Reisezeit (keine Arbeitszeit)');
+    const travel = isTravel(entry.type) && `${TYPE_LABELS[entry.type]}${travelCounts ? '' : ' (keine Arbeitszeit)'}`;
     out.push({ date: days[0][0], day: days.map(([, day]) => day).join(', '), name, entry, work: [travel, project].filter(Boolean).join(', ') || null, timeZone: tz });
   };
   for (const b of i.before) add(b.name, b.entry, b.work, b.timeZone, b.travelCounts);

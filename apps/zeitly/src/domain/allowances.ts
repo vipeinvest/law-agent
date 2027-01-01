@@ -7,6 +7,7 @@ import { fmtAmount, PAY_UNITS } from './pay-items';
 import { formatHoursInput } from './hours';
 import { addDays, isoWeekday, localDateTimeToInstant, minutesBetween, nightOverlapMinutes, toISODate } from './time';
 import type { DayResult, ISODate, TimeEntry } from './types';
+import { isTravel } from './types';
 
 /** An allowance that follows from the records: so much for each day of a kind. One that was changed is there twice, each with its first month. */
 export const allowanceSchema = z
@@ -111,7 +112,7 @@ export interface Counting {
 const wholeMinute = (at: string) => new Date(Math.floor(Date.parse(at) / 60_000) * 60_000).toISOString();
 const workOf = (d: Day, travelIsWork: boolean) =>
   d.entries.flatMap((e) =>
-    (e.type === 'work' || (e.type === 'travel' && travelIsWork)) && e.startAt && e.endAt
+    (e.type === 'work' || (isTravel(e.type) && travelIsWork)) && e.startAt && e.endAt
       ? [{ startAt: wholeMinute(e.startAt), endAt: wholeMinute(e.endAt), breaks: (e.breaks ?? []).map((b) => ({ start: wholeMinute(b.start), end: wholeMinute(b.end) })), breakMinutes: Math.max(0, e.breakMinutes || 0) }]
       : [],
   );

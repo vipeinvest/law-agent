@@ -162,7 +162,7 @@ export function availabilityText(a: Availability, t: Translate = de): string {
 /** Whole phrases: other languages bend the name of the day here. */
 const EVERY = [tk('jeden Montag'), tk('jeden Dienstag'), tk('jeden Mittwoch'), tk('jeden Donnerstag'), tk('jeden Freitag'), tk('jeden Samstag'), tk('jeden Sonntag')];
 export { placeLabel, placeText } from '@/domain/places';
-export const TYPE_LABELS: Record<string, string> = { work: tk('Arbeit'), travel: tk('Reisezeit'), oncall: tk('Rufbereitschaft') };
+export const TYPE_LABELS: Record<string, string> = { work: tk('Arbeit'), travel: tk('Reisezeit'), ride: tk('Reisezeit, nicht selbst gefahren'), oncall: tk('Rufbereitschaft') };
 export const ROLE_LABELS: Record<string, string> = { owner: tk('Inhaber:in'), admin: tk('Admin'), manager: tk('Vorgesetzte:r'), payroll: tk('Lohnverrechnung'), employee: tk('Mitarbeiter:in') };
 export const PERIOD_LABELS: Record<string, string> = { open: tk('Offen'), submitted: tk('Eingereicht'), approved: tk('Freigegeben'), exported: tk('Exportiert'), reopened: tk('Wieder geöffnet') };
 export const CORRECTION_LABELS: Record<string, string> = { open: tk('Beantragt'), applied: tk('Übernommen'), rejected: tk('Abgelehnt'), withdrawn: tk('Zurückgezogen') };

@@ -5,6 +5,7 @@ import { ApiError } from './api';
 import type { AuditActor } from './audit';
 import type { Session } from './auth';
 import { placeSchema } from '@/domain/places';
+import { ENTRY_TYPES } from '@/domain/types';
 import { breaksFrom, breakSum } from '@/domain/breaks';
 import { breaksLater, MAX_ACTION_AGE_HOURS, switchMoment } from './clock';
 import { withUserLock } from './locks';
@@ -17,7 +18,7 @@ import { breakTimer, clampAt, discardTimer, startTimer, stopTimer, timerState, u
 export const timerActionSchema = z.object({
   action: z.enum(['start', 'stop', 'break_start', 'break_end', 'update', 'switch', 'discard']),
   at: z.string().datetime().optional(),
-  type: z.enum(['work', 'travel', 'oncall']).optional(),
+  type: z.enum(ENTRY_TYPES).optional(),
   location: placeSchema.optional(),
   projectId: z.string().uuid().nullable().optional(),
   note: z.string().max(500).nullable().optional(),

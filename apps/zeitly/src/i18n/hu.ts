@@ -127,6 +127,8 @@ const dict: Dict = {
   'Weiter': 'Folytatás',
   'Pause': 'Szünet',
   'Reisezeit': 'Utazási idő',
+  'Reisezeit, nicht selbst gefahren': 'Utazási idő, nem vezetve',
+  'Nicht selbst gefahren': 'Nem én vezettem',
   'Projekt / Kostenstelle': 'Projekt / költséghely',
   'Notiz (optional)': 'Megjegyzés (nem kötelező)',
   'Eingetragen': 'Rögzítve',

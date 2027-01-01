@@ -4,6 +4,7 @@ import { PDFDocument, rgb } from 'pdf-lib';
 import { fmtAmount } from '@/domain/pay-items';
 import { formatMinutes, isoWeekday } from '@/domain/time';
 import type { ISODate } from '@/domain/types';
+import { isTravel } from '@/domain/types';
 import { fmtDate, fmtNumber, fmtRange, fmtTime, TYPE_LABELS, WEEKDAYS_SHORT } from '../format';
 import { hexToRgb, type OrgRow } from '../org';
 import { amountOf, type ProjectReport, type RatedProject, type ReportLine, type ReportView } from '../project-report';
@@ -24,7 +25,7 @@ interface Span {
 
 const times = (l: ReportLine, tz: string) => (l.start && l.end ? `${fmtTime(l.start, tz)}–${fmtTime(l.end, tz)}` : '');
 /** What was done, as far as the customer may read it. */
-const work = (l: ReportLine, v: ReportView) => [l.type === 'travel' && TYPE_LABELS.travel, v.notes && l.done].filter(Boolean).join(': ') || TYPE_LABELS.work;
+const work = (l: ReportLine, v: ReportView) => [isTravel(l.type) && TYPE_LABELS.travel, v.notes && l.done].filter(Boolean).join(': ') || TYPE_LABELS.work;
 const priced = (p: RatedProject, v: ReportView): p is RatedProject & { rate: number } => v.amounts && p.rate !== null;
 
 /** The hours of a project on paper, to go with the invoice or to be signed by the customer. */
@@ -144,7 +145,7 @@ export async function buildProjectReportXlsx(org: OrgRow, project: RatedProject,
     { header: 'Stunden', key: 'h' },
   ];
   const time = (at: string | null) => (at ? fmtTime(at, org.time_zone) : '');
-  for (const l of report.lines) ws.addRow({ date: fmtDate(l.date), start: time(l.start), end: time(l.end), name: l.name, type: TYPE_LABELS[l.type], note: l.done, hm: formatMinutes(l.minutes), h: l.minutes / 60 });
+  for (const l of report.lines) ws.addRow({ date: fmtDate(l.date), start: time(l.start), end: time(l.end), name: l.name, type: isTravel(l.type) ? TYPE_LABELS.travel : TYPE_LABELS[l.type], note: l.done, hm: formatMinutes(l.minutes), h: l.minutes / 60 });
   // the hours themselves, so that they add up to the total, shown with two decimals
   ws.getColumn('h').numFmt = '0.00';
   style(ws);

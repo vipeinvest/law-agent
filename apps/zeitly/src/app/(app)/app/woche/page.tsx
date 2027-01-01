@@ -91,7 +91,7 @@ export default async function WeekPage({ searchParams }: { searchParams: { d?: s
         <Stat label={t('Soll')} value={fmtH(target)} hint={planned ? t('Dienstplan {time}', { time: fmtH(planned) }) : undefined} />
         <Stat label={t('Differenz')} value={fmtH(difference, true)} tone={difference < 0 ? 'bad' : 'good'} />
       </div>
-      {worked > rules.maxWeeklyMinutes && <p className="mb-3 text-sm text-red-800 bg-red-50 border border-red-200 rounded-lg p-3">{t('Die Wochenarbeitszeit überschreitet die gesetzliche Höchstgrenze von {time} (AZG § 9).', { time: fmtH(rules.maxWeeklyMinutes) })}</p>}
+      {worked - (rules.travelCountsAsWork ? days.reduce((a, d) => a + (d.rideMinutes ?? 0), 0) : 0) > rules.maxWeeklyMinutes && <p className="mb-3 text-sm text-red-800 bg-red-50 border border-red-200 rounded-lg p-3">{t('Die Wochenarbeitszeit überschreitet die gesetzliche Höchstgrenze von {time} (AZG § 9).', { time: fmtH(rules.maxWeeklyMinutes) })}</p>}
       {weekViolations.map((v, i) => (
         <p key={i} className="mb-3 text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-3">
           {t.msg(v.message)} <span className="text-muted">({t.msg(v.legalRef)})</span>

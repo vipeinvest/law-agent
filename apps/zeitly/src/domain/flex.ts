@@ -1,6 +1,7 @@
 import { contractOn } from './contract';
 import { isoWeekday, localDateTimeToInstant, minutesBetween, monthRange, nightOverlapMinutes, roundMinutes, toLocalTime } from './time';
 import type { Employment, ISODate, OrgRules, TimeEntry } from './types';
+import { isTravel } from './types';
 
 export interface FlexLimits {
   /** Last day of the flexitime period. */
@@ -30,7 +31,7 @@ export function outsideFrame(entries: TimeEntry[], rules: OrgRules): number {
   if (!frame) return 0;
   const outside = (from: string, to: string) => nightOverlapMinutes(from, to, frame.end, frame.start, rules.timeZone);
   const minutes = entries.reduce((sum, e) => {
-    if (!e.startAt || !e.endAt || e.type === 'oncall' || (e.type === 'travel' && !rules.travelCountsAsWork)) return sum;
+    if (!e.startAt || !e.endAt || e.type === 'oncall' || (isTravel(e.type) && !rules.travelCountsAsWork)) return sum;
     const breaks = (e.breaks ?? []).reduce((n, b) => n + outside(b.start, b.end), 0);
     return sum + Math.max(0, outside(e.startAt, e.endAt) - breaks);
   }, 0);

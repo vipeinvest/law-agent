@@ -11,6 +11,7 @@ import { breakKey, breaksFit, breakSum, breakTimes, placeBreaks } from '@/domain
 import { clockTime, isoDate } from '@/domain/fields';
 import { placeSchema } from '@/domain/places';
 import type { Break } from '@/domain/types';
+import { ENTRY_TYPES } from '@/domain/types';
 import { placeFor } from './places';
 import { assertCanManage, assertProject } from './team';
 
@@ -23,7 +24,7 @@ export const entrySchema = z.object({
   /** Breaks with their times; breakMinutes then follows from them. */
   breaks: z.array(z.object({ start: clockTime, end: clockTime })).max(100).nullable().optional(),
   durationMinutes: z.number().int().min(0).max(1440).nullable().optional(),
-  type: z.enum(['work', 'travel', 'oncall']).default('work'),
+  type: z.enum(ENTRY_TYPES).default('work'),
   location: placeSchema.default('office'),
   projectId: z.string().uuid().nullable().optional(),
   note: z.string().max(500).nullable().optional(),

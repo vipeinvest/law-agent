@@ -6,6 +6,7 @@ import { isoWeekday, monthRange, toISODate } from '@/domain/time';
 import { requireSession } from '@/lib/auth';
 import { fmtDate, fmtH, fmtMonth, fmtRange, fmtTime, placeLabel, TYPE_LABELS, WEEKDAYS_SHORT } from '@/lib/format';
 import { nextMonth, prevMonth } from '@/lib/period';
+import { isTravel } from '@/domain/types';
 import { amountOf, NO_PROJECT, projectLabor, projectReport, ratedProjects, readReport, reportQuery, type ReportView } from '@/lib/project-report';
 import { Card, EmptyState, Field, PageHeader, Stat } from '@/components/ui';
 import { Bookings } from './Bookings';
@@ -161,7 +162,7 @@ export default async function ProjectPage({ params, searchParams }: { params: { 
             day: `${WEEKDAYS_SHORT[isoWeekday(l.date) - 1]} ${fmtDate(l.date)}`,
             name: l.name,
             times: l.start && l.end ? `${fmtTime(l.start, tz)}–${fmtTime(l.end, tz)}` : '',
-            kind: l.type === 'travel' ? TYPE_LABELS.travel : placeLabel(l.location),
+            kind: isTravel(l.type) ? TYPE_LABELS[l.type] : placeLabel(l.location),
             note: l.note ?? '',
             hours: fmtH(l.minutes),
             fixed: l.gone ? 'Person entfernt' : l.locked ? 'abgeschlossen' : null,

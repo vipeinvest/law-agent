@@ -6,7 +6,7 @@ import { sendCorrection } from '@/components/CorrectionList';
 import { DurationInput, durationToBook } from '@/components/HourInputs';
 import { PlaceSelect } from '@/components/places';
 import { Field, Spinner } from '@/components/ui';
-import type { EntryLocation } from '@/domain/types';
+import type { EntryLocation, EntryType } from '@/domain/types';
 import type { BreakTimes } from '@/domain/breaks';
 import { tk } from '@/i18n/core';
 import { useT } from '@/i18n/client';
@@ -20,7 +20,7 @@ export interface EntryFormValue {
   breakMinutes: number;
   breaks?: BreakTimes[];
   durationMinutes: number | null;
-  type: 'work' | 'travel' | 'oncall';
+  type: EntryType;
   location: EntryLocation;
   projectId: string | null;
   note: string;

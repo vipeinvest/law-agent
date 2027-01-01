@@ -50,7 +50,7 @@ export async function teleworkDays(db: DbClient, org: OrgRow, userIds: string[],
        from unnest($2::uuid[]) u(id) cross join generate_series(1, $4::int) m(month) left join zt_periods p on p.org_id = $1 and p.user_id = u.id and p.year = $3 and p.month = m.month
      ), recorded as (
        select e.user_id, e.date from zt_time_entries e join rules r on r.user_id = e.user_id and r.month = extract(month from e.date)
-       where e.org_id = $1 and e.date between $5 and $6 and e.deleted_at is null and (e.type = 'work' or (e.type = 'travel' and r.travel))
+       where e.org_id = $1 and e.date between $5 and $6 and e.deleted_at is null and (e.type = 'work' or (e.type in ('travel','ride') and r.travel))
          and (e.duration_minutes is not null or (e.start_at is not null and e.end_at is not null))
        group by e.user_id, e.date
        having bool_and(e.location = 'remote')

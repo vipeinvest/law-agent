@@ -15,7 +15,7 @@ import { refreshPage } from '@/lib/stored-page';
 import { deviceQueue } from '@/lib/offline-queue';
 import { usePlaces } from '@/components/places';
 import { placeKind, placeText, siteName } from '@/domain/places';
-import type { EntryLocation } from '@/domain/types';
+import { isTravel, type EntryLocation } from '@/domain/types';
 
 interface Project {
   id: string;
@@ -347,12 +347,17 @@ export function TimerCard({ over, userId, timeZone, initial, projects, recordMod
         />
         <button
           type="button"
-          onClick={() => pick({ type: type === 'travel' ? 'work' : 'travel' })}
-          className={clsx('btn btn-sm', type === 'travel' ? 'btn-secondary' : 'btn-ghost border border-line')}
-          aria-pressed={type === 'travel'}
+          onClick={() => pick({ type: isTravel(type) ? 'work' : 'travel' })}
+          className={clsx('btn btn-sm', isTravel(type) ? 'btn-secondary' : 'btn-ghost border border-line')}
+          aria-pressed={isTravel(type)}
         >
           <Car className="w-4 h-4" /> {t('Reisezeit')}
         </button>
+        {isTravel(type) && (
+          <label className="btn btn-sm btn-ghost border border-line gap-2">
+            <input type="checkbox" checked={type === 'ride'} onChange={(e) => pick({ type: e.target.checked ? 'ride' : 'travel' })} /> {t('Nicht selbst gefahren')}
+          </label>
+        )}
       </div>
       <div className="mt-3 grid sm:grid-cols-2 gap-2">
         <select

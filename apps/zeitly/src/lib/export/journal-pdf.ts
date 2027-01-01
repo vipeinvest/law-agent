@@ -180,6 +180,7 @@ function renderEmployee(doc: PDFDocument, font: PDFFont, bold: PDFFont, input: E
     ['Sollstunden', formatMinutes(summary.targetMinutes)],
     [input.rules.travelCountsAsWork ? 'Iststunden (inkl. Reisezeit)' : 'Iststunden', formatMinutes(summary.workedMinutes)],
     [input.rules.travelCountsAsWork ? 'davon Reisezeit' : 'Reisezeit (nicht im Ist)', formatMinutes(summary.travelMinutes)],
+    ...(summary.rideMinutes ? [['  davon nicht selbst gefahren', formatMinutes(summary.rideMinutes)] as [string, string]] : []),
     ['Gutschriften (Feiertag/Urlaub/Krankenstand …)', formatMinutes(summary.creditMinutes)],
     ['Zeitausgleich verbraucht', formatMinutes(summary.timeCompMinutes)],
     ['Überstunden gesamt', formatMinutes(summary.overtimeMinutes)],

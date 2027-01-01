@@ -13,12 +13,11 @@ import type { SwapLine } from '@/lib/swaps';
 import { absenceLabel, fmtBreaks, fmtDate, fmtH, fmtTime, noteText, placeText, TYPE_LABELS, WEEKDAYS_SHORT } from '@/lib/format';
 import { breakTimes } from '@/domain/breaks';
 import { formatMinutes, toLocalTime } from '@/domain/time';
-import type { Break } from '@/domain/types';
 import { balanceOf } from '@/domain/workday';
 import { useT } from '@/i18n/client';
 import { usePlaces } from '@/components/places';
 import { suggestedPlace } from '@/domain/places';
-import type { EntryLocation } from '@/domain/types';
+import type { Break, EntryLocation, EntryType } from '@/domain/types';
 
 export interface DayView {
   date: string;
@@ -37,7 +36,7 @@ export interface DayView {
   absencePortion?: number;
   beforeAccount?: true;
   absences?: Array<{ type: string; portion: number }>;
-  entries: Array<{ id: string; startAt: string | null; endAt: string | null; breakMinutes: number; breaks?: Break[] | null; durationMinutes: number | null; type: 'work' | 'travel' | 'oncall'; location: EntryLocation; projectId: string | null; note: string | null; source: string }>;
+  entries: Array<{ id: string; startAt: string | null; endAt: string | null; breakMinutes: number; breaks?: Break[] | null; durationMinutes: number | null; type: EntryType; location: EntryLocation; projectId: string | null; note: string | null; source: string }>;
   violations: Array<{ code: string; severity: 'error' | 'warn' | 'info'; message: string }>;
 }
 

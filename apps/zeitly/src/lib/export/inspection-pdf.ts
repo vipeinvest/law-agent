@@ -5,7 +5,8 @@ import { isYouth } from '@/domain/youth';
 import { entryNetMinutes } from '@/domain/rules';
 import { formatMinutes, isoWeekKey, toISODate, toLocalTime } from '@/domain/time';
 import type { DayResult, TimeEntry } from '@/domain/types';
-import { fmtDate, fmtDateTime, fmtMonth, placeLabel, WEEKDAYS_SHORT } from '../format';
+import { isTravel } from '@/domain/types';
+import { fmtDate, fmtDateTime, fmtMonth, placeLabel, TYPE_LABELS, WEEKDAYS_SHORT } from '../format';
 import { isOpen, modelsOf, specialWork, withoutSheet, type CarriedOver, type Inspection, type InspectionPerson } from '../inspection';
 import { hexToRgb, type OrgRow } from '../org';
 import { monthKey, type EvaluatedPeriod } from '../period';
@@ -320,7 +321,7 @@ function rowsOf(d: DayResult, m: EvaluatedPeriod, onBreakSince: string | null): 
   const tz = m.org.time_zone;
   const free = [d.holidayName, d.absenceType && (d.absencePortion && d.absencePortion < 1 && !d.absences ? 'halber Tag abwesend' : 'abwesend')].filter(Boolean).join(', ');
   const rows = d.entries.map((e) => {
-    const counts = e.type === 'work' || (e.type === 'travel' && m.rules.travelCountsAsWork);
+    const counts = e.type === 'work' || (isTravel(e.type) && m.rules.travelCountsAsWork);
     const open = !!e.startAt && !e.endAt;
     return {
       start: e.startAt ? toLocalTime(e.startAt, tz) : '–',
@@ -328,7 +329,7 @@ function rowsOf(d: DayResult, m: EvaluatedPeriod, onBreakSince: string | null): 
       pause: [...pauseLines(e, tz), ...(e.id === 'clock' && onBreakSince ? [`${toLocalTime(onBreakSince, tz)}–offen`] : [])],
       net: counts && !open ? formatMinutes(entryNetMinutes(e, m.rules)) : '',
       place: placeLabel(e.location),
-      remark: e.type === 'travel' ? 'Reisezeit' : e.type === 'oncall' ? 'Rufbereitschaft' : '',
+      remark: e.type === 'work' ? '' : TYPE_LABELS[e.type],
     };
   });
   if (d.autoBreakMinutes > 0) rows.push({ start: '', end: '', pause: [`${d.autoBreakMinutes} min laut Vereinbarung`], net: `-${formatMinutes(d.autoBreakMinutes)}`, place: '', remark: '' });

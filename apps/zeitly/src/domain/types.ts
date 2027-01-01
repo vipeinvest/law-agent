@@ -12,7 +12,10 @@ export type ISOInstant = string; // 2026-11-02T07:00:00.000Z
 
 export type Role = 'owner' | 'admin' | 'manager' | 'payroll' | 'employee';
 
-export type EntryType = 'work' | 'travel' | 'oncall';
+/** `ride` is travel without driving: as a passenger or by train. */
+export type EntryType = 'work' | 'travel' | 'ride' | 'oncall';
+export const ENTRY_TYPES = ['work', 'travel', 'ride', 'oncall'] as const satisfies readonly EntryType[];
+export const isTravel = (type: EntryType): boolean => type === 'travel' || type === 'ride';
 export type EntryLocation = 'office' | 'remote' | 'field' | `site:${string}`;
 export type EntrySource = 'timer' | 'manual' | 'import' | 'correction' | 'plan';
 export type EntryStatus = 'open' | 'submitted' | 'approved' | 'locked';
@@ -296,6 +299,7 @@ export interface DayResult {
   targetMinutes: number; // Soll
   workedMinutes: number; // Ist (inkl. Reisezeit wenn travelCountsAsWork)
   travelMinutes: number;
+  rideMinutes?: number;
   oncallMinutes: number;
   breakMinutes: number;
   autoBreakMinutes: number;
@@ -342,6 +346,8 @@ export interface PeriodSummary {
   targetMinutes: number;
   workedMinutes: number;
   travelMinutes: number;
+  /** Of the travel, what was no driving; missing when there was none. */
+  rideMinutes?: number;
   oncallMinutes: number;
   creditMinutes: number;
   timeCompMinutes: number;
