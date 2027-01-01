@@ -1,4 +1,6 @@
 import { NewNotices } from '@/components/Notices';
+import { projectProgress, projectsFor, tightBudgets } from '@/lib/project-report';
+import { TightBudgets } from './projekte/TightBudgets';
 import { noticesFor } from '@/lib/notices';
 import { Suspense } from 'react';
 import Link from 'next/link';
@@ -112,6 +114,8 @@ export default async function AdminHome({ searchParams }: { searchParams: { m?: 
   const stillIn = isCurrent && hasRole(s.user, 'admin') ? (await openAccess(db, s.org, today)).filter((u) => u.id !== s.user.id && (u.role !== 'owner' || s.user.role === 'owner')) : [];
   const coming = isCurrent && hasRole(s.user, 'admin') ? (await upcoming(db, s.org, today)).filter((x) => visible.some((u) => u.id === x.id)) : [];
   const ahead = isCurrent && manager ? (await datesAhead(db, s, today)).filter((x) => visible.some((u) => u.id === x.userId)) : [];
+  const projects = isCurrent ? (await projectsFor(db, s)).projects.filter((p) => p.active) : [];
+  const tight = tightBudgets(projects, await projectProgress(db, s.org, projects));
   const unagreed = isCurrent && hasRole(s.user, 'admin') ? await teleworkWithoutAgreement(db, s.org.id, today) : [];
   const expired = isCurrent && hasRole(s.user, 'owner') ? await retentionDue(db, s.org.id) : null;
   const expiring = isCurrent && manager ? (await expiringSoon(db, s, today)).filter((x) => visible.some((u) => u.id === x.userId)) : [];
@@ -370,6 +374,7 @@ export default async function AdminHome({ searchParams }: { searchParams: { m?: 
         </Card>
       )}
 
+      <TightBudgets projects={tight} />
       {unagreed.length > 0 && (
         <Card title="Telearbeit ohne Vereinbarung" className="mb-4">
           <ul className="divide-y divide-line text-sm" data-testid="telework">

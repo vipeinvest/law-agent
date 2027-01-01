@@ -120,9 +120,10 @@ export function ProjectsTable({ projects }: { projects: Row[] }) {
     setPlanned(p.plannedMinutes ? formatHoursInput(p.plannedMinutes) : '');
     setEdit({ id: p.id, code: p.code, name: p.name, customer: p.customer, costCenter: p.costCenter, color: p.color, billable: p.billable, active: p.active, rate: p.rate, helperRate: p.helperRate, travelRate: p.travelRate, byGroup: p.byGroup, monthlyPrice: p.monthlyPrice, plannedMinutes: p.plannedMinutes, fixedPrice: p.fixedPrice, budgetMinutes: p.budgetMinutes, priorMinutes: p.priorMinutes });
   };
+  const asked = RATES.filter(({ key }) => billing === 'hour' || (billing === 'group' && key === 'travelRate'));
   async function save() {
     if (!edit) return;
-    const amounts = Object.fromEntries(RATES.map(({ key }) => [key, (billing === 'hour' || (billing === 'group' && key === 'travelRate')) && rates[key].trim() ? parseEuro(rates[key]) : null]));
+    const amounts = Object.fromEntries(RATES.map((r) => [r.key, asked.includes(r) && rates[r.key].trim() ? parseEuro(rates[r.key]) : null]));
     const monthlyPrice = billing === 'month' && monthly.trim() ? parseEuro(monthly) : null;
     const fixedPrice = billing === 'fixed' && whole.fixed.trim() ? parseEuro(whole.fixed) : null;
     // hours of a month are for prices of a month, those of the whole project for all others
@@ -132,7 +133,7 @@ export function ProjectsTable({ projects }: { projects: Row[] }) {
     if (billing === 'fixed' && (fixedPrice === null || fixedPrice > 99_999_999)) return setErr('Bitte den Festpreis als Betrag angeben, z. B. 48.000 oder 9.850,50.');
     if (billing !== 'month' && ((whole.budget.trim() && budgetMinutes === null) || (whole.prior.trim() && priorMinutes === null))) return setErr('Bitte die Stunden für das ganze Projekt als Zahl angeben, z. B. 520 oder 37,5.');
     if (billing !== 'fixed' && planned.trim() && plannedMinutes === null) return setErr('Bitte die kalkulierten Stunden als Zahl angeben, z. B. 40 oder 22,5.');
-    if ((billing === 'hour' || billing === 'group') && RATES.some(({ key }) => rates[key].trim() && (amounts[key] === null || amounts[key]! > 9999))) return setErr('Bitte den Stundensatz als Betrag angeben, z. B. 85 oder 85,50.');
+    if (asked.some(({ key }) => rates[key].trim() && (amounts[key] === null || amounts[key]! > 9999))) return setErr('Bitte den Stundensatz als Betrag angeben, z. B. 85 oder 85,50.');
     if (billing === 'hour' && amounts.rate === null && (amounts.helperRate !== null || amounts.travelRate !== null)) return setErr('Bitte auch den Stundensatz angeben. Die anderen Sätze gelten nur an seiner Stelle.');
     setBusy(true);
     setErr(null);
@@ -191,7 +192,7 @@ export function ProjectsTable({ projects }: { projects: Row[] }) {
                   <input id="p-fixed" className="input" inputMode="decimal" placeholder="z. B. 48.000" value={whole.fixed} onChange={(e) => setWhole({ ...whole, fixed: e.target.value })} />
                 </Field>
               )}
-              {(billing === 'hour' || billing === 'group') && RATES.filter((r) => billing === 'hour' || r.key === 'travelRate').map(({ key, label, example }) => (
+              {asked.map(({ key, label, example }) => (
                 <Field key={key} label={label} htmlFor={`p-${key}`}>
                   <input id={`p-${key}`} className="input" inputMode="decimal" placeholder={billing === 'group' ? 'wie die Gruppe' : example} value={rates[key]} onChange={(e) => setRates({ ...rates, [key]: e.target.value })} />
                 </Field>

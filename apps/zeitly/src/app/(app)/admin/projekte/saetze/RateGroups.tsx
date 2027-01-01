@@ -1,5 +1,5 @@
 'use client';
-import { useRef, useState, type FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { Trash2 } from 'lucide-react';
 import { Card, Spinner } from '@/components/ui';
@@ -29,7 +29,7 @@ export function RateGroups({ groups, people }: Props) {
   const [of, setOf] = useState<Record<string, string>>(Object.fromEntries(people.map((p) => [p.id, p.groupId ?? ''])));
   const [msg, setMsg] = useState<{ text: string; bad?: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
-  const last = useRef<HTMLInputElement>(null);
+  const [added, setAdded] = useState<string | null>(null);
   const change = (id: string, more: Partial<Group>) => {
     setMsg(null);
     setList((l) => l.map((g) => (g.id === id ? { ...g, ...more } : g)));
@@ -60,14 +60,17 @@ export function RateGroups({ groups, people }: Props) {
     <form onSubmit={save} className="space-y-4">
       <Card title="Gruppen">
         <p className="text-sm text-muted mb-3 max-w-prose">Die Sätze gelten für alle Projekte, bei denen als Abrechnung „Satz je Gruppe“ gewählt ist. Im Nachweis für den Kunden stehen die Gruppen mit Stunden, Satz und Betrag.</p>
+        <div className="flex gap-2 mb-1 text-sm text-muted" aria-hidden>
+          <span className="flex-1">Gruppe</span>
+          <span className={`text-right ${over ? '' : 'mr-12'}`}>€ je Stunde</span>
+        </div>
         <ul className="space-y-2" data-testid="rate-groups">
           {list.map((g, i) => (
             <li key={g.id} className="flex items-center gap-2">
-              <input ref={i === list.length - 1 ? last : undefined} className="input flex-1 min-w-0" aria-label={`Name der Gruppe ${i + 1}`} placeholder={EXAMPLES[i] ?? 'Name'} maxLength={60} value={g.name} disabled={over} onChange={(e) => change(g.id, { name: e.target.value })} />
+              <input autoFocus={g.id === added} className="input flex-1 min-w-0" aria-label={`Name der Gruppe ${i + 1}`} placeholder={EXAMPLES[i] ?? 'Name'} maxLength={60} value={g.name} disabled={over} onChange={(e) => change(g.id, { name: e.target.value })} />
               <input className="input w-24 text-right" aria-label={`Satz der Gruppe ${i + 1} in Euro je Stunde, netto`} inputMode="decimal" placeholder="0" value={g.rate} disabled={over} onChange={(e) => change(g.id, { rate: e.target.value })} />
-              <span className="text-sm text-muted whitespace-nowrap">€/h</span>
               {!over && (
-                <button type="button" className="btn-ghost btn-sm" aria-label={`Gruppe ${i + 1} entfernen`} onClick={() => setList((l) => l.filter((x) => x.id !== g.id))}>
+                <button type="button" className="btn-ghost w-10 px-0 shrink-0" aria-label={`Gruppe ${i + 1} entfernen`} onClick={() => setList((l) => l.filter((x) => x.id !== g.id))}>
                   <Trash2 className="w-4 h-4" aria-hidden />
                 </button>
               )}
@@ -79,8 +82,9 @@ export function RateGroups({ groups, people }: Props) {
             type="button"
             className="btn-secondary btn-sm mt-3"
             onClick={() => {
-              setList((l) => [...l, empty()]);
-              setTimeout(() => last.current?.focus());
+              const g = empty();
+              setList((l) => [...l, g]);
+              setAdded(g.id);
             }}
           >
             + Gruppe

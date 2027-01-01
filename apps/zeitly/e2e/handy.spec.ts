@@ -4298,6 +4298,77 @@ test('the roster by project names where nobody comes, and a tap looks for somebo
   await owner.close();
 });
 
+test('an office: rates by group, a day divided between projects on the phone, and a budget that runs out', async ({ browser }) => {
+  const code = `B${Date.now() % 1e6}`;
+  const owner = await ownerContext(browser, { width: 360, height: 780 });
+  const page = await owner.newPage();
+  const lead = await createPerson(browser, `Dora Draft ${code}`, { startDate: '2026-02-01', trackingStart: '2026-02-01' });
+  for (const [c, more] of [[`${code}A`, { byGroup: true, budgetMinutes: 600 }], [`${code}X`, { rate: 50 }]] as const) expect((await owner.request.post('/api/admin/projects', { data: { code: c, name: `Haus ${c}`, billable: true, active: true, ...more } })).ok()).toBeTruthy();
+  const label = (c: string) => `${code}${c} – Haus ${code}${c}`;
+
+  // somebody clocked the whole day on one project
+  const ctx = await browser.newContext({ extraHTTPHeaders: HEADERS, viewport: { width: 360, height: 780 } });
+  const mine = await ctx.newPage();
+  await login(mine, lead.email);
+  await mine.goto('/app/woche?d=2026-03-04');
+  await mine.waitForLoadState('networkidle');
+  await mine.getByRole('button', { name: 'Buchung hinzufügen' }).first().click();
+  await mine.getByLabel('Datum').fill('2026-03-04');
+  await mine.getByLabel('Beginn').fill('08:00');
+  await mine.getByLabel('Ende').fill('18:30');
+  await mine.getByLabel('Pause (min)').fill('30');
+  await mine.getByLabel('Projekt / Kostenstelle').selectOption({ label: label('A') });
+  await mine.getByRole('button', { name: 'Speichern' }).click();
+  await expect(mine.getByRole('dialog')).toHaveCount(0);
+  await mine.getByRole('button', { name: 'Bearbeiten' }).click();
+  await mine.getByRole('button', { name: 'Auf Projekte aufteilen' }).click();
+  await expect(mine.getByTestId('split-left')).toContainText('10:00 h');
+  await mine.getByLabel('Projekt', { exact: true }).selectOption({ label: label('X') });
+  await mine.getByLabel('Dauer (h:mm)').fill('11');
+  await mine.getByRole('button', { name: 'Aufteilen', exact: true }).click();
+  await expect(mine.getByRole('alert').filter({ hasText: 'Das ist mehr, als in der Buchung steht.' })).toBeVisible();
+  await mine.getByLabel('Dauer (h:mm)').fill('1:30');
+  await expect(mine.getByTestId('split-left')).toContainText('8:30 h');
+  if (process.env.SHOT) await mine.screenshot({ path: `${process.env.SHOT}/aufteilen.png` });
+  await mine.getByRole('button', { name: 'Aufteilen', exact: true }).click();
+  await expect(mine.getByRole('dialog')).toHaveCount(0);
+  await expect(mine.getByText('17:00 – 18:30')).toBeVisible();
+  await expect(mine.getByText('08:00 – 17:00')).toBeVisible();
+  await ctx.close();
+
+  // 8:30 h of 10: the start page says so, and the amount waits for the group
+  await page.goto('/admin');
+  await page.waitForLoadState('networkidle');
+  await page.getByTestId('tight-budgets').getByRole('link', { name: `Haus ${code}A` }).click();
+  await page.getByLabel('Von', { exact: true }).fill('2026-03-01');
+  await page.getByLabel('Bis', { exact: true }).fill('2026-03-31');
+  await page.getByLabel('Stundensatz und Betrag').check();
+  await page.getByRole('button', { name: 'Anzeigen' }).click();
+  await expect(page.getByTestId('groupless')).toContainText(`Dora Draft ${code}`);
+  const report = page.url();
+  await page.getByRole('link', { name: 'Gruppen zuordnen' }).click();
+  await page.waitForURL('**/saetze');
+  await page.waitForLoadState('networkidle');
+  await page.getByRole('button', { name: '+ Gruppe' }).click();
+  await page.keyboard.type(`Zeichnen ${code}`);
+  await page.getByLabel(/^Satz der Gruppe/).last().fill('80');
+  await page.getByLabel(`Gruppe von Dora Draft ${code}`).selectOption({ label: `Zeichnen ${code}` });
+  await page.getByRole('button', { name: 'Speichern' }).click();
+  await expect(page.getByText('Gespeichert.')).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/saetze.png`, fullPage: true });
+  await page.goto(report);
+  await expect(page.getByText('680,00 €').first()).toBeVisible();
+  // the form of a project with rates by group can be saved as it is
+  await page.goto('/admin/projekte');
+  await page.waitForLoadState('networkidle');
+  await page.getByRole('button', { name: `Haus ${code}X bearbeiten` }).click();
+  await page.getByLabel('Abrechnung').selectOption({ label: 'nach Stunden, Satz je Gruppe' });
+  await page.getByRole('button', { name: 'Speichern' }).click();
+  await expect(page.getByText('Satz je Gruppe', { exact: true })).toHaveCount(2);
+  await owner.close();
+});
+
 test('hours without a project are put on one and downloaded for the customer', async ({ browser }) => {
   const owner = await ownerContext(browser);
   const page = await owner.newPage();

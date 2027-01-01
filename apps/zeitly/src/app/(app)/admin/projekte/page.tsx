@@ -7,6 +7,7 @@ import { prevMonth } from '@/lib/period';
 import { costlyProjects, NO_PROJECT, projectsFor, projectProgress, projectTotals, tightBudgets, usedOf, type ProjectTotal, type RatedProject } from '@/lib/project-report';
 import { EmptyState, PageHeader } from '@/components/ui';
 import { Budget, ProjectsTable, type Used } from './ProjectsTable';
+import { TightBudgets } from './TightBudgets';
 
 export const dynamic = 'force-dynamic';
 const NOTHING: ProjectTotal = { minutes: 0, cost: 0, unrated: 0 };
@@ -64,29 +65,6 @@ export default async function ProjectsPage() {
         </div>
       )}
       <ProjectsTable projects={projects.map((p) => ({ id: p.id, code: p.code, name: p.name, customer: p.customer, costCenter: p.cost_center, color: p.color, billable: p.billable, active: p.active, rate: p.rate, helperRate: p.helperRate, travelRate: p.travelRate, byGroup: p.byGroup, monthlyPrice: p.monthlyPrice, plannedMinutes: p.plannedMinutes, fixedPrice: p.fixedPrice, budgetMinutes: p.budgetMinutes, priorMinutes: p.priorMinutes, progress: usedOf(progress[p.id]), now: month(p, hours[p.id], false), before: month(p, last[p.id]) }))} />
-    </div>
-  );
-}
-
-/** Before the hours are gone is the time to talk to the customer. */
-function TightBudgets({ projects }: { projects: ReturnType<typeof tightBudgets> }) {
-  if (!projects.length) return null;
-  return (
-    <div className="card p-4 mb-4 text-sm" data-testid="tight-budgets">
-      <p className="font-semibold">{projects.length === 1 ? 'Bei einem Projekt' : `Bei ${projects.length} Projekten`} ist das Stundenbudget fast verbraucht oder überschritten</p>
-      <ul className="mt-1 divide-y divide-line">
-        {projects.slice(0, 5).map((p) => (
-          <li key={p.id} className="flex flex-wrap justify-between gap-x-3 py-1.5">
-            <Link className="min-w-0 text-brand font-medium hover:underline [overflow-wrap:anywhere]" href={`/admin/projekte/${p.id}`}>
-              {p.name}
-            </Link>
-            <span className="tabular-nums">
-              {p.used}, {p.left < 0 ? `${fmtH(-p.left)} darüber` : `${fmtH(p.left)} übrig`}
-            </span>
-          </li>
-        ))}
-      </ul>
-      {projects.length > 5 && <p className="mt-1 text-muted">und {projects.length - 5} weitere in der Liste</p>}
     </div>
   );
 }
