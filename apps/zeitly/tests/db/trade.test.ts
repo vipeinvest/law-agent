@@ -6,7 +6,8 @@ vi.mock('next/headers', () => nextHeadersMock());
 
 import * as org from '@/app/api/admin/org/route';
 import { POST } from '@/app/api/admin/trade/route';
-import { allowancesOf } from '@/domain/allowances';
+import { allowancesOf, countAllowance, type Day } from '@/domain/allowances';
+import { DEFAULT_PLACES } from '@/domain/places';
 import { orgRules } from '@/lib/org';
 import { orgPlaces } from '@/lib/places';
 import { chooseTrade, opensUpTo40 } from '@/lib/trade';
@@ -170,4 +171,17 @@ it('a building company mostly works away from home: that is the place offered fi
   await fresh({ places: { ...first, list: ['site:Bauhof', 'field'], standard: 'site:Bauhof' } });
   await choose({ trade: 'Bau' });
   expect(await standard()).toBe('site:Bauhof');
+});
+
+it('care: a week of 37 hours, and nights and Sundays that never count twice', async () => {
+  await fresh({ normalWeeklyMinutes: 2310 });
+  expect(await choose({ trade: 'Pflege' })).toEqual([200, ['Nacht 22 bis 6 Uhr', 'Sonntag und Feiertag 6 bis 22 Uhr']]);
+  expect(orgRules(await b.org()).normalWeeklyMinutes).toBe(2220);
+  // Saturday 20:00 to Sunday 23:00: eight hours of the first night, sixteen of the Sunday, one of the next night
+  const day = { date: '2026-03-07', weekday: 6, holidayFactor: 0, workedMinutes: 1620, oncallMinutes: 0, nightMinutes: 0, locations: {}, entries: [{ type: 'work', location: 'field', startAt: '2026-03-07T19:00:00Z', endAt: '2026-03-08T22:00:00Z', breakMinutes: 0 }] } as unknown as Day;
+  const counted = allowancesOf((await b.org()).settings).map((r) => countAllowance(r, [day], DEFAULT_PLACES).qty);
+  expect(counted).toEqual([9, 16]);
+  await fresh({ normalWeeklyMinutes: 2400 });
+  await choose({ trade: 'Pflege' });
+  expect(orgRules(await b.org()).normalWeeklyMinutes).toBe(2400);
 });

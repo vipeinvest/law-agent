@@ -76,6 +76,8 @@ export const TRADES: Record<string, Array<Omit<Allowance, 'id' | 'from'>>> = {
   Handel: [between('Mo–Fr 18:30 bis 20 Uhr', '18:30', '20:00', 'workdays'), between('Mo–Fr ab 20 Uhr', '20:00', '00:00', 'workdays'), between('Samstag 13 bis 18 Uhr', '13:00', '18:00', 'saturday')],
   // whoever goes home every day; with a night away it is a journey
   Bau: [away('Taggeld, mehr als 3 bis 9 Stunden', 181, 540), away('Taggeld, mehr als 9 Stunden', 541)],
+  // where both meet only the higher one is due, which is the night
+  Pflege: [between('Nacht 22 bis 6 Uhr', '22:00', '06:00'), between('Sonntag und Feiertag 6 bis 22 Uhr', '06:00', '22:00', 'sunday')],
   Bäckerei: [between('Nacht 20 bis 4 Uhr', '20:00', '04:00'), between('Früh 4 bis 6 Uhr', '04:00', '06:00')],
 };
 
