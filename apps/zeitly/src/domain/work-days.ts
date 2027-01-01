@@ -4,12 +4,36 @@ const SHORT = ['mo', 'di', 'mi', 'do', 'fr', 'sa', 'so'];
 const CHANGING = /^(dienstplan|schichtplan|plan|schichtdienst|wechseldienst|turnus|turnusdienst|wechselnde?|variabel|unterschiedlich|flexibel)$/;
 const dayOf = (word: string) => 1 + Math.max(SHORT.indexOf(word), NAMES.findIndex((re) => new RegExp(`^(?:${re})$`).test(word)));
 
+const TIME = '(\\d{1,2})(?:[:.](\\d{2}))?';
+const TIMES = new RegExp(`([^\\d]*)${TIME}\\s*(?:uhr|h)?\\s*(?:[-–—]|bis)\\s*${TIME}\\s*(?:uhr\\b|h\\b)?`, 'y');
+
+/** Days with their times: "Mo/Mi/Fr 7:30-13:00, Di+Do 12:00-18:30". Null unless the whole text says just that, once for each day. */
+export function parseDayTimes(text: string): Record<number, { from: string; to: string }> | null {
+  const t = text.trim().toLowerCase().replace(/[\s.,;]+$/, '');
+  const out: Record<number, { from: string; to: string }> = {};
+  TIMES.lastIndex = 0;
+  for (let at = 0; at < t.length; at = TIMES.lastIndex) {
+    const m = TIMES.exec(t);
+    if (!m) return null;
+    const days = daysIn(m[1].replace(/^[\s,;:]+|[\s,;:]+$/g, ''));
+    const [from, to] = [[m[2], m[3]], [m[4], m[5]]].map(([h, min]) => `${h.padStart(2, '0')}:${min ?? '00'}`);
+    if (!days || from >= to || to > '24:00' || [from, to].some((x) => x.slice(3) > '59') || days.some((d) => out[d])) return null;
+    for (const d of days) out[d] = { from, to };
+  }
+  return Object.keys(out).length ? out : null;
+}
+
 /** ISO weekdays, 'plan' for changing days by the roster, or null when the text names no days. */
 export function parseWorkDays(text: string): number[] | 'plan' | null {
   const t = text.trim().toLowerCase();
   // only these words: "macht den Dienstplan" says something else
   const words = t.split(/[^\p{L}]+/u).filter(Boolean);
   if (words.some((w) => CHANGING.test(w)) && words.every((w) => CHANGING.test(w) || /^(je|nach|laut|lt|gemäß|dem|tage)$/.test(w))) return 'plan';
+  const times = /\d/.test(t) && parseDayTimes(t);
+  return times ? Object.keys(times).map(Number) : daysIn(t);
+}
+
+function daysIn(t: string): number[] | null {
   const days = new Set<number>();
   for (const part of t.replace(/\s*(?:[-–—]|\bbis\b)\s*/g, '-').split(/[\s,;/+&]+|\bund\b/).filter(Boolean)) {
     const ends = part.split('-').map((w) => dayOf(w.replace(/\.$/, '')));

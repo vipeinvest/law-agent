@@ -19,7 +19,6 @@ it('reads work days the way people write them', () => {
     ['macht den Dienstplan', null],
     ['nicht nach Dienstplan', null],
     ['5', null],
-    ['Mo-Fr 8-16', null],
     ['Mona', null],
     ['', null],
   ] as const) expect(parseWorkDays(text), text).toEqual(days);

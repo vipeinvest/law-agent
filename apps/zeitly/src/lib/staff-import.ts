@@ -4,9 +4,9 @@ import { z } from 'zod';
 import type { DbClient } from '@/db/client';
 import { parseEuro } from '@/domain/costs';
 import { parseDays, parseHours } from '@/domain/hours';
-import { parseWorkDays } from '@/domain/work-days';
-import { addDays, addYears, toISODate } from '@/domain/time';
-import { usualDayHours, type DayHours } from '@/domain/day-hours';
+import { parseDayTimes, parseWorkDays } from '@/domain/work-days';
+import { addDays, addYears, formatMinutes, toISODate } from '@/domain/time';
+import { fitsWeek, usualDayHours, type DayHours } from '@/domain/day-hours';
 import { readPhone } from '@/domain/phone';
 import type { Lang } from '@/i18n/core';
 import { isFirstName } from '@/domain/first-names';
@@ -284,7 +284,7 @@ export function guessColumns(t: { headers: string[]; rows: string[][]; skip?: nu
   take('phone', heads.findIndex((h, i) => !taken.has(i) && /^spalte \d+$/.test(h) && mostly(i, (c) => /^(\+|0[1-9])[\d /()-]{6,}$/.test(c) && c.replace(/\D/g, '').length >= 9)));
   // "20 Std" are hours and "Mo-Fr" are days, unless the heading speaks of others
   take('weeklyHours', heads.findIndex((h, i) => !taken.has(i) && !otherHours(h) && rows.some((r) => HOURS.test(r[i] ?? '')) && mostly(i, (c) => weekHours(c) !== null)));
-  take('workDays', heads.findIndex((h, i) => !taken.has(i) && /^spalte \d+$|tag|dienst|arbeit|wann|einsatz|woche|plan/.test(h) && !/frei|ruhe|putz|kürzel|geschlossen|urlaub|schul|liefer|notdienst|bereitschaft/.test(h) && mostly(i, (c) => parseWorkDays(c) !== null)));
+  take('workDays', heads.findIndex((h, i) => !taken.has(i) && /^spalte \d+$|tag|dienst|arbeit|wann|einsatz|woche|plan|zeit/.test(h) && !/frei|ruhe|putz|kürzel|geschlossen|urlaub|schul|liefer|notdienst|bereitschaft/.test(h) && mostly(i, (c) => parseWorkDays(c) !== null)));
   // last of all, so that no other field loses its column; "ja" and "nein" are no day to go by
   const today = new Date().toISOString().slice(0, 10);
   for (const [field, fits, said] of DATE_COLUMNS)
@@ -295,6 +295,17 @@ export function guessColumns(t: { headers: string[]; rows: string[][]; skip?: nu
 const filled = (s: string | undefined) => (s && !/^[-–—\s]*$/.test(s) ? s.normalize('NFC').trim().replace(/\s+/g, ' ') : '');
 /** Excel hands over 38.333333333 for a calculated cell. */
 const short = (s: string) => (/^[+-]?\d+[.,]\d{3,}$/.test(s) ? String(Math.round(Number(s.replace(',', '.')) * 100) / 100) : s);
+
+/** How long each day is by its times; with half an hour of break on days of more than six hours where the week needs it. Null when neither makes up the week. */
+function lengthsOf(times: NonNullable<ReturnType<typeof parseDayTimes>>, weeklyMinutes: number): DayHours | null {
+  const minutes = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3));
+  const whole = Object.entries(times).map(([d, x]) => [Number(d), minutes(x.to) - minutes(x.from)] as const);
+  for (const pause of [0, 30]) {
+    const hours: DayHours = Object.fromEntries(whole.map(([d, m]) => [d, m > 360 ? m - pause : m]));
+    if (fitsWeek(whole.map(([d]) => d), weeklyMinutes, hours)) return hours;
+  }
+  return null;
+}
 
 /** Hours of the week, also as "20 Std/Woche" or as a share of full-time work. */
 function weekHours(s: string, full = 2400): number | null {
@@ -473,6 +484,12 @@ function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: strin
     if (born && born < today && isYouth({ birthDate: born }, today)) row.birthDate = born;
     if (born ? born >= today : bornText || r.some((c) => APPRENTICE.test(c))) row.ageUnknown = true;
     row.dayHours = usualDayHours(usual, { weeklyMinutes: row.weeklyMinutes, workDays, targetMode: byRoster ? 'plan' : undefined });
+    const times = byRoster ? null : parseDayTimes(cell('workDays'));
+    if (times) {
+      const hours = lengthsOf(times, row.weeklyMinutes);
+      if (hours) row.dayHours = new Set(Object.values(hours)).size > 1 ? hours : undefined;
+      else (row.datesLeftOut ??= []).push(`Zeiten „${cell('workDays')}“ ergeben nicht ${formatMinutes(row.weeklyMinutes)} h pro Woche, die Tage sind gleich lang verteilt`);
+    }
     if (email) emails.add(email);
     if (email && known.some((u) => u.email?.toLowerCase() === email)) return { ...row, state: 'exists' };
     // without an address the name decides, and the number where both have one

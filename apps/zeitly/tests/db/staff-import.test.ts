@@ -410,6 +410,20 @@ it('gives the hours of each weekday to people with the usual week only', async (
   await b.db.query(`update zt_orgs set settings = settings - 'normalWeeklyMinutes'`);
 });
 
+it('takes days that are not equally long from the times in the list, and says where they do not fit', async () => {
+  const list = `Name;Std/Woche;Arbeitszeit
+Anna Ordination;28,5;Mo/Mi/Fr 7:30-13:00, Di+Do 12:00-18:30
+Berta Gleich;20;Mo-Do 8-13
+Carla Anders;30;Mo-Fr 8-12`;
+  const { table, columns } = await read(list);
+  expect(columns).toMatchObject({ weeklyHours: 1, workDays: 2 });
+  const { rows } = await post({ table, columns });
+  expect(rows.map((r: { workDays: number[]; dayHours?: object; datesLeftOut?: string[] }) => [r.workDays, r.dayHours ?? null, r.datesLeftOut ?? []])).toEqual([
+    [[1, 2, 3, 4, 5], { 1: 330, 2: 360, 3: 330, 4: 360, 5: 330 }, []],
+    [[1, 2, 3, 4], null, []],
+    [[1, 2, 3, 4, 5], null, ['Zeiten „Mo-Fr 8-12“ ergeben nicht 30:00 h pro Woche, die Tage sind gleich lang verteilt']],
+  ]);
+});
 it('a phone number is taken only from a column about nothing else', async () => {
   const of = async (heads: string, ...cells: string[]) => (await read(`${heads}\n${cells.join('\t')}`)).columns;
   for (const h of ['Stunden pro Woche (Mobil)', 'Wochenstunden Mobile Dienste']) expect(await of(`Name\t${h}`, 'Anna Arm', '20'), h).toMatchObject({ weeklyHours: 1 });
