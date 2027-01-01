@@ -8,7 +8,7 @@ describe('menu of the office', () => {
     expect(byGroup(adminNav('owner')).flatMap((g) => g.items)).toHaveLength(adminNav('owner').length);
   });
   it('shows only the headings somebody has entries for, in the same order on a phone', () => {
-    expect(shape('manager')).toEqual([' Team Freigaben Dienstplan Abwesenheiten Mitteilungen', 'Auswerten Export']);
+    expect(shape('manager')).toEqual([' Team Freigaben Dienstplan Abwesenheiten Mitteilungen', 'Auswerten Export Projekte']);
     expect(shape('payroll')).toEqual([' Team', 'Auswerten Export', 'Verwalten Dokumente']);
     expect(shape('owner', 4).map((g) => g.split(' ')[0])).toEqual(['', 'Auswerten', 'Verwalten']);
   });

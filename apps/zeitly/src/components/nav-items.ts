@@ -34,6 +34,7 @@ export function adminNav(role: string, pending = 0): NavItem[] {
   ];
   if (role !== 'payroll') items.push({ href: '/admin/abwesenheiten', label: 'Abwesenheiten', icon: 'palm' }, { href: '/admin/mitteilungen', label: 'Mitteilungen', icon: 'notices' });
   const admin = role === 'owner' || role === 'admin';
+  if (role === 'manager') items.push({ href: '/admin/projekte', label: 'Projekte', icon: 'projects', group: 'Auswerten' });
   if (admin) items.push({ href: '/admin/mitarbeiter', label: 'Mitarbeiter', icon: 'users', group: 'Verwalten' });
   if (role !== 'manager') items.push({ href: '/admin/dokumente', label: 'Dokumente', icon: 'documents', group: 'Verwalten' });
   if (admin) items.push({ href: '/admin/kosten', label: 'Kosten', icon: 'costs', group: 'Auswerten' }, { href: '/admin/projekte', label: 'Projekte', icon: 'projects', group: 'Auswerten' }, { href: '/admin/import', label: 'Import', icon: 'import', group: 'Verwalten' }, { href: '/admin/einstellungen', label: 'Einstellungen', icon: 'settings', group: 'Verwalten' }, { href: '/admin/protokoll', label: 'Protokoll', icon: 'audit', group: 'Verwalten' });

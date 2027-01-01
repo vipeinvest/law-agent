@@ -22,7 +22,7 @@ export default async function StaffImportPage() {
           </Link>
         }
       />
-      <StaffImport midMonth={!toISODate(new Date(), s.org.time_zone).endsWith('-01')} weekly={fmtH(rules.normalWeeklyMinutes)} rules={rules} usual={{ byRoster: rules.defaultByRoster, workDays: usualDays(rules), weeklyMinutes: rules.normalWeeklyMinutes, dayHours: rules.defaultDayHours ?? null }} />
+      <StaffImport year={Number(toISODate(new Date(), s.org.time_zone).slice(0, 4))} midMonth={!toISODate(new Date(), s.org.time_zone).endsWith('-01')} weekly={fmtH(rules.normalWeeklyMinutes)} rules={rules} usual={{ byRoster: rules.defaultByRoster, workDays: usualDays(rules), weeklyMinutes: rules.normalWeeklyMinutes, dayHours: rules.defaultDayHours ?? null }} />
     </div>
   );
 }

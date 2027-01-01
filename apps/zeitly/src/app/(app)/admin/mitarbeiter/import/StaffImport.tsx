@@ -29,7 +29,7 @@ const FIELDS: Array<[StaffField, string]> = [
   ['probation', 'Probezeit bis'],
   ['fixedTerm', 'Befristet bis'],
   ['vacationDays', 'Urlaubstage im Jahr'],
-  ['vacationLeft', 'Resturlaub (mit heurigem Anspruch)'],
+  ['vacationLeft', 'Resturlaub'],
   ['balance', 'Startsaldo (Stunden)'],
   ['department', 'Abteilung'],
   ['manager', 'Vorgesetzte:r'],
@@ -61,7 +61,7 @@ interface Days {
   dayHours: DayHours | null;
 }
 
-function StaffImportOpen({ weekly, usual, midMonth, rules }: { weekly: string; rules: OrgRules; usual: Days & { weeklyMinutes: number }; /** today is not the first of a month */ midMonth: boolean }) {
+function StaffImportOpen({ weekly, usual, year, midMonth, rules }: { weekly: string; rules: OrgRules; usual: Days & { weeklyMinutes: number }; /** today is not the first of a month */ midMonth: boolean; year: number }) {
   const router = useRouter();
   const [text, setText] = useState('');
   const [table, setTable] = useState<Table | null>(null);
@@ -73,6 +73,7 @@ function StaffImportOpen({ weekly, usual, midMonth, rules }: { weekly: string; r
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [fromMonthStart, setFromMonthStart] = useState(false);
+  const [leftFromLastYear, setLeftFromLastYear] = useState(false);
   const [skip, setSkip] = useState<number[]>([]);
   const [source, setSource] = useState<{ above: string[]; sheets: string[]; sheet: number }>({ above: [], sheets: [], sheet: 0 });
   const [showColumns, setShowColumns] = useState(false);
@@ -120,11 +121,12 @@ function StaffImportOpen({ weekly, usual, midMonth, rules }: { weekly: string; r
     if (sheet !== undefined) fd.append('sheet', String(sheet));
     read(fd);
   }
-  async function check(t: Table, c: StaffColumns, d = days, s = skip) {
+  async function check(t: Table, c: StaffColumns, d = days, s = skip, old = leftFromLastYear) {
     setTable(t);
     setColumns(c);
     setDays(d);
     setSkip(s);
+    setLeftFromLastYear(old);
     const missing = !d.byRoster && !d.workDays.length ? 'Bitte mindestens einen Arbeitstag auswählen.' : c.name == null && c.lastName == null ? 'Bitte die Spalte für den Namen auswählen.' : null;
     // the preview stays in its place while a correction is checked
     if (missing || t.headers !== table?.headers) setResult(null);
@@ -134,7 +136,7 @@ function StaffImportOpen({ weekly, usual, midMonth, rules }: { weekly: string; r
       return setError(missing);
     }
     setStale(true);
-    const r = await send<StaffResult>({ table: t, columns: c, ...d, workDays: d.workDays.length ? d.workDays : undefined, skip: s, dryRun: true });
+    const r = await send<StaffResult>({ table: t, columns: c, ...d, workDays: d.workDays.length ? d.workDays : undefined, skip: s, leftFromLastYear: old, dryRun: true });
     if (!r) return;
     setResult(r);
     setStale(false);
@@ -165,7 +167,7 @@ function StaffImportOpen({ weekly, usual, midMonth, rules }: { weekly: string; r
       return setError(wrong.text);
     }
     setSaving(true);
-    const d = await send<StaffResult>({ table, columns, ...days, workDays: days.workDays.length ? days.workDays : undefined, skip, fromMonthStart, dryRun: false, invite });
+    const d = await send<StaffResult>({ table, columns, ...days, workDays: days.workDays.length ? days.workDays : undefined, skip, fromMonthStart, leftFromLastYear, dryRun: false, invite });
     setSaving(false);
     if (!d) return;
     setResult(d);
@@ -326,6 +328,17 @@ function StaffImportOpen({ weekly, usual, midMonth, rules }: { weekly: string; r
             </label>
             <p className="text-xs text-muted">Einzelne Personen kannst du später unter „Stammdaten“ ändern.</p>
           </fieldset>
+          {columns.vacationLeft != null && (
+            <fieldset className="mt-4 text-sm" disabled={busy} data-testid="staff-left">
+              <legend className="label">Ist im Resturlaub der Anspruch für {year} schon dabei?</legend>
+              <label className="flex items-center gap-2 min-h-[2.75rem]">
+                <input type="radio" name="left" checked={!leftFromLastYear} onChange={() => check(table, columns, days, skip, false)} /> Ja, so viele Tage sind {year} noch offen
+              </label>
+              <label className="flex items-center gap-2 min-h-[2.75rem]">
+                <input type="radio" name="left" checked={leftFromLastYear} onChange={() => check(table, columns, days, skip, true)} /> Nein, das ist der Rest aus {year - 1}. Der Anspruch für {year} kommt dazu
+              </label>
+            </fieldset>
+          )}
         </Card>
       )}
 
@@ -339,7 +352,7 @@ function StaffImportOpen({ weekly, usual, midMonth, rules }: { weekly: string; r
             {result.invited > 0 && ` · ${result.invited} eingeladen`}
           </p>
           {result.notSent.length > 0 && <p className="text-sm text-red-700 mt-1">Einladung nicht gesendet an: {result.notSent.join(', ')}. Füge die Liste nochmals ein, um es erneut zu versuchen.</p>}
-          {!done && <p className="text-xs text-muted mt-1">Wo nichts steht, gelten {weekly} pro Woche und fünf Wochen Urlaub, der Eintritt bleibt offen. Das Zeitkonto beginnt {fromMonthStart ? 'am Ersten dieses Monats' : 'heute'} mit dem Startsaldo.{result.rows.some((r) => r.vacationLeft !== null) && ' Der Resturlaub gilt als Stand am Ersten dieses Monats, bei späterem Eintritt am Ersten des Eintrittsmonats.'} Vorhandene Personen und Zeilen mit Problemen bleiben unverändert.</p>}
+          {!done && <p className="text-xs text-muted mt-1">Wo nichts steht, gelten {weekly} pro Woche und fünf Wochen Urlaub (sechs ab 25 Dienstjahren), der Eintritt bleibt offen. Das Zeitkonto beginnt {fromMonthStart ? 'am Ersten dieses Monats' : 'heute'} mit dem Startsaldo.{result.rows.some((r) => r.vacationLeft !== null) && ' Der Resturlaub gilt als Stand am Ersten dieses Monats, bei späterem Eintritt am Ersten des Eintrittsmonats.'} Vorhandene Personen und Zeilen mit Problemen bleiben unverändert.</p>}
           {!done && columns.weeklyHours == null && count('new') > 0 && result.rows.every((r) => r.state !== 'new' || r.usualHours) && (
             <p className="text-sm rounded-lg px-3 py-2 mt-2 bg-amber-50 text-amber-800" data-testid="staff-no-hours">
               In der Liste sind keine Wochenstunden erkannt: Alle bekommen {weekly}.{unused.length > 0 ? ' Stehen sie in einer Spalte, wähle sie oben bei „Wochenstunden“ aus.' : ' Bei einzelnen Personen kannst du sie danach unter „Stammdaten“ ändern.'}

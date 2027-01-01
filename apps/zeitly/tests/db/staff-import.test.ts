@@ -71,6 +71,23 @@ it('starts the vacation account with the days left, where the list has them', as
   expect(rows).toEqual([{ name: 'Anna Huber', kind: 'start', date: `${TODAY.slice(0, 7)}-01`, days: 12.5 }]);
 });
 
+it('adds the entitlement of this year when the list stands from before the turn of the year', async () => {
+  const year = Number(TODAY.slice(0, 4));
+  const list = `Name;E-Mail;Eintritt;Resturlaub;Urlaub/Jahr\nAnna Huber;anna@firma.at;01.03.2010;12,5;30\nBert Bauer;bert@firma.at;;-2;\nCora Neu;cora@firma.at;01.01.${year};25;\nDora Leer;dora@firma.at;01.03.2015;;`;
+  const { table, columns } = await read(list);
+  const left = (r: { rows: Array<{ vacationLeft: number | null }> }) => r.rows.map((x) => x.vacationLeft);
+  expect(left(await post({ table, columns }))).toEqual([12.5, -2, 25, null]);
+  // who came this year had nothing left from the one before
+  expect(left(await post({ table, columns, leftFromLastYear: true }))).toEqual([42.5, 23, 25, null]);
+  await run(list, { leftFromLastYear: true });
+  expect((await b.db.query(`select v.days::float8 as days from zt_vacation_bookings v join zt_users u on u.id = v.user_id order by u.name`)).rows.map((v) => v.days)).toEqual([42.5, 23, 25]);
+});
+
+it('whoever has been there for 25 years gets six weeks where the list says nothing', async () => {
+  const r = await run('Name;E-Mail;Eintritt;Urlaubstage;Arbeitstage\nAlt Eins;eins@firma.at;01.03.1999;;\nAlt Zwei;zwei@firma.at;01.03.1999;;Mo-Do\nAlt Drei;drei@firma.at;01.03.1999;25;\nJung Vier;vier@firma.at;01.03.2015;;');
+  expect(r.rows.map((x: { vacationDays: number }) => x.vacationDays)).toEqual([30, 24, 25, 25]);
+});
+
 it('does not take old days, claims or money for the days left, and starts later hires in their month', async () => {
   for (const h of ['Resturlaub Vorjahr', 'Alturlaub', 'Gehalt inkl. Urlaubsgeld', 'Übertrag Urlaub']) expect(Object.values((await read(`Name;E-Mail;${h}\nAnna Huber;anna@firma.at;5`)).columns), h).not.toContain(2);
   expect((await read('Name;E-Mail;Urlaubsanspruch (Stand 2026)\nAnna Huber;anna@firma.at;25')).columns.vacationDays).toBe(2);

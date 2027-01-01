@@ -137,8 +137,6 @@ describe('the file for the customer', () => {
     expect((await download(`id=${yard}&von=2026-09-01&bis=2026-09-30`)).status).toBe(404);
     expect((await download(`id=${foreign}&von=2026-09-01&bis=2026-09-30`)).status).toBe(404);
     expect((await download('id=kein-uuid')).status).toBe(404);
-    await b.as(manager);
-    expect((await download(q())).status).toBe(401);
   });
 });
 
@@ -219,4 +217,34 @@ it('reads span and choices from the address', () => {
   expect(readReport({ von: '2026-02-31', bis: '2026-03-31' }, '2026-10-20').from).toBe('2026-10-01');
   expect(readReport({ von: '2020-01-01', bis: '2026-01-01' }, '2026-10-20').to).toBe('2021-02-04');
   expect(NO_PROJECT).toBe('ohne');
+});
+
+describe('whoever leads a team', () => {
+  it('sees and downloads the hours of the own people, without rates', async () => {
+    const olga = await book(owner, { date: '2026-09-21', durationMinutes: 45, projectId: roof, note: 'Besprechung mit dem Kunden' });
+    await b.as(manager);
+    const mine = new Set([manager, anna, bert]);
+    const all = await report(roof);
+    const own = await projectReport(b.db, await b.org(), roof, '2026-09-01', '2026-09-30', true, mine);
+    expect(own.lines.length).toBeGreaterThan(0);
+    expect([own.others, all.others]).toEqual([true, false]);
+    expect(all.work - own.work).toBe(all.lines.filter((l) => !mine.has(l.userId)).reduce((n, l) => n + l.minutes, 0));
+    expect(own.open.map((o) => o.name)).not.toContain('Olga Chef');
+    const pdf = await download(`id=${roof}&von=2026-09-01&bis=2026-09-30&f=1&namen=1&notizen=1&betrag=1`);
+    expect(pdf.status).toBe(200);
+    const text = await pdfText(pdf.data);
+    expect(text).toContain('Anna Dach');
+    for (const hidden of ['Besprechung', 'Olga', '85,50', '€']) expect(text, hidden).not.toContain(hidden);
+    const totals = await projectTotals(b.db, await b.org(), '2026-09-01', '2026-09-30', mine);
+    expect(totals[roof].minutes).toBe(own.work + own.travel);
+    await b.db.query(`delete from zt_time_entries where id = $1`, [olga]);
+  });
+  it('changes no project, and employees and payroll get nothing', async () => {
+    await b.as(manager);
+    expect((await project({ code: 'NEU', name: 'Neu' })).status).toBeGreaterThanOrEqual(401);
+    for (const role of ['employee', 'payroll'] as const) {
+      await b.as(await b.addUser(role, `Nur ${role === 'payroll' ? 'Lohn' : 'Team'}`));
+      expect((await download(`id=${roof}&von=2026-09-01&bis=2026-09-30`)).status, role).toBe(401);
+    }
+  });
 });

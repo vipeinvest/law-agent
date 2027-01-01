@@ -8,13 +8,13 @@ import type { EntryLocation, EntryType, ISODate } from '@/domain/types';
 import { isTravel } from '@/domain/types';
 import type { AuditActor } from './audit';
 import { ApiError } from './api';
-import type { Session } from './auth';
+import { hasRole, type Session } from './auth';
 import { hourlyRate } from './departments';
 import { moveToProject } from './entries';
 import { hoursDecimal } from './export/common';
 import { orgRules, type OrgRow, type UserRow } from './org';
 import { prevMonth } from './period';
-import { isFrozenStatus, isLockedStatus, listOrgEntries, toEntry, type EntryRow, type PeriodRow, type ProjectRow } from './repo';
+import { isFrozenStatus, isLockedStatus, listOrgEntries, visibleUsers, toEntry, type EntryRow, type PeriodRow, type ProjectRow } from './repo';
 import { assertProject } from './team';
 
 /** What stands for bookings without a project in the address and in the calls. */
@@ -47,6 +47,8 @@ export interface ProjectReport {
   travel: number;
   /** Clocks that are still running on the project, and bookings whose end is missing. */
   running: number;
+  /** There is more on the project from people who were left out. */
+  others: boolean;
   /** People and months that are not approved yet, so that hours can still change. */
   open: Array<{ name: string; year: number; month: number }>;
 }
@@ -79,6 +81,13 @@ export function readReport(q: Record<string, string | undefined>, today: ISODate
 /** The same choices as an address, for the files. */
 export const reportQuery = (from: ISODate, to: ISODate, v: ReportView): string =>
   new URLSearchParams({ von: from, bis: to, f: '1', ...(v.names && { namen: '1' }), ...(v.notes && { notizen: '1' }), ...(v.times && { zeiten: '1' }), ...(v.travel && { reise: '1' }), ...(v.amounts && { betrag: '1' }) }).toString();
+
+/** Admins see everybody's hours with rates and amounts, whoever leads a team those of the own people without. */
+export async function projectsFor(db: DbClient, s: Session): Promise<{ projects: RatedProject[]; only?: Set<string> }> {
+  const projects = await ratedProjects(db, s.org.id);
+  if (hasRole(s.user, 'admin')) return { projects };
+  return { projects: projects.map((p) => ({ ...p, rate: null })), only: new Set((await visibleUsers(db, s.user, { includeInactive: true })).map((u) => u.id)) };
+}
 
 export type RatedProject = ProjectRow & { rate: number | null };
 
@@ -139,12 +148,12 @@ export async function projectLabor(db: DbClient, orgId: string, lines: Array<Pic
 }
 
 export type ProjectTotal = Pick<Labor, 'cost' | 'unrated'> & { minutes: number };
-/** Hours and labour cost of each project in a span, by its id or NO_PROJECT; standby is no work on a project. */
-export async function projectTotals(db: DbClient, org: OrgRow, from: ISODate, to: ISODate): Promise<Record<string, ProjectTotal>> {
+/** Hours and labour cost of each project in a span, by its id or NO_PROJECT; standby is no work on a project. `only`: of these people. */
+export async function projectTotals(db: DbClient, org: OrgRow, from: ISODate, to: ISODate, only?: Set<string>): Promise<Record<string, ProjectTotal>> {
   const { minutes } = await monthsOf(db, org, from, to);
   const perProject = new Map<string, Map<string, number>>();
   for (const e of await listOrgEntries(db, org.id, from, to)) {
-    if (e.type === 'oncall') continue;
+    if (e.type === 'oncall' || (only && !only.has(e.user_id))) continue;
     const key = e.project_id ?? NO_PROJECT;
     const people = perProject.get(key) ?? perProject.set(key, new Map()).get(key)!;
     people.set(e.user_id, (people.get(e.user_id) ?? 0) + minutes(e));
@@ -156,14 +165,15 @@ export async function projectTotals(db: DbClient, org: OrgRow, from: ISODate, to
   }));
 }
 
-/** Bookings of one project, or of none, as they are now. */
-export async function projectReport(db: DbClient, org: OrgRow, projectId: string | null, from: ISODate, to: ISODate, travel = true): Promise<ProjectReport> {
-  const [entries, users, { status, minutes }, timers] = [
+/** Bookings of one project, or of none, as they are now. `only`: of these people, for somebody who leads a team. */
+export async function projectReport(db: DbClient, org: OrgRow, projectId: string | null, from: ISODate, to: ISODate, travel = true, only?: Set<string>): Promise<ProjectReport> {
+  const [onProject, users, { status, minutes }, timers] = [
     (await listOrgEntries(db, org.id, from, to)).filter((e) => e.project_id === projectId && e.type !== 'oncall' && (travel || !isTravel(e.type))),
     await db.query<{ id: string; name: string; gone: boolean }>(`select id, name, deleted_at is not null as gone from zt_users where org_id = $1`, [org.id]),
     await monthsOf(db, org, from, to),
-    await db.query<{ n: number }>(`select count(*)::int as n from zt_timers where org_id = $1 and project_id is not distinct from $2 and type <> 'oncall' and (started_at at time zone $3)::date between $4 and $5`, [org.id, projectId, org.time_zone, from, to]),
+    await db.query<{ n: number }>(`select count(*)::int as n from zt_timers where org_id = $1 and project_id is not distinct from $2 and type <> 'oncall' and (started_at at time zone $3)::date between $4 and $5 and ($6::uuid[] is null or user_id = any($6))`, [org.id, projectId, org.time_zone, from, to, only ? [...only] : null]),
   ];
+  const entries = only ? onProject.filter((e) => only.has(e.user_id)) : onProject;
   const nameOf = new Map(users.rows.map((u) => [u.id, u.name]));
   const gone = new Set(users.rows.flatMap((u) => (u.gone ? [u.id] : [])));
   const done = entries.filter((e) => e.duration_minutes !== null || (e.start_at && e.end_at));
@@ -175,7 +185,7 @@ export async function projectReport(db: DbClient, org: OrgRow, projectId: string
   const open = new Map<string, { name: string; year: number; month: number }>();
   for (const e of done) if (!isFrozenStatus(status(e))) open.set(`${e.user_id} ${e.date.slice(0, 7)}`, { name: nameOf.get(e.user_id) ?? 'Unbekannt', year: Number(e.date.slice(0, 4)), month: Number(e.date.slice(5, 7)) });
   const sum = (of: (type: EntryType) => boolean) => lines.reduce((n, l) => n + (of(l.type) ? l.minutes : 0), 0);
-  return { lines, people: [...people.values()].sort((a, b) => b.minutes - a.minutes || a.name.localeCompare(b.name, 'de')), work: sum((type) => type === 'work'), travel: sum(isTravel), running: timers.rows[0].n + entries.length - done.length, open: [...open.values()].sort((a, b) => a.year - b.year || a.month - b.month || a.name.localeCompare(b.name, 'de')) };
+  return { lines, people: [...people.values()].sort((a, b) => b.minutes - a.minutes || a.name.localeCompare(b.name, 'de')), work: sum((type) => type === 'work'), travel: sum(isTravel), running: timers.rows[0].n + entries.length - done.length, others: entries.length < onProject.length, open: [...open.values()].sort((a, b) => a.year - b.year || a.month - b.month || a.name.localeCompare(b.name, 'de')) };
 }
 
 /** Euros at an hourly rate, from the hours with two decimals as they stand on the paper: whoever checks it gets the same. */

@@ -3,11 +3,11 @@ import { notFound } from 'next/navigation';
 import { getDb } from '@/db/client';
 import { fmtAmount } from '@/domain/pay-items';
 import { isoWeekday, monthRange, toISODate } from '@/domain/time';
-import { requireSession } from '@/lib/auth';
+import { hasRole, requireSession } from '@/lib/auth';
 import { fmtDate, fmtH, fmtMonth, fmtRange, fmtTime, placeLabel, TYPE_LABELS, WEEKDAYS_SHORT } from '@/lib/format';
 import { nextMonth, prevMonth } from '@/lib/period';
 import { isTravel } from '@/domain/types';
-import { amountOf, NO_PROJECT, projectLabor, projectReport, ratedProjects, readReport, reportQuery, type ReportView } from '@/lib/project-report';
+import { amountOf, NO_PROJECT, projectLabor, projectReport, projectsFor, readReport, reportQuery, type ReportView } from '@/lib/project-report';
 import { Card, EmptyState, Field, PageHeader, Stat } from '@/components/ui';
 import { Bookings } from './Bookings';
 
@@ -23,23 +23,25 @@ const CHOICES: Array<{ key: keyof ReportView; name: string; label: string }> = [
 
 /** The hours of one project, or those on none, over any span; the list for the customer is downloaded from here. */
 export default async function ProjectPage({ params, searchParams }: { params: { id: string }; searchParams: Record<string, string | undefined> }) {
-  const s = await requireSession('admin');
+  const s = await requireSession('manager');
   const db = await getDb();
-  const loose = params.id === NO_PROJECT;
-  const projects = await ratedProjects(db, s.org.id);
+  const admin = hasRole(s.user, 'admin');
+  const loose = admin && params.id === NO_PROJECT;
+  const { projects, only } = await projectsFor(db, s);
   const project = projects.find((p) => p.id === params.id);
   if (!project && !loose) notFound();
   const today = toISODate(new Date(), s.org.time_zone);
-  const { from, to, view } = readReport(searchParams, today);
-  const report = await projectReport(db, s.org, project?.id ?? null, from, to, loose || view.travel);
-  const labor = await projectLabor(db, s.org.id, report.lines);
+  const { from, to, view: asked } = readReport(searchParams, today);
+  const view = { ...asked, amounts: admin && asked.amounts };
+  const report = await projectReport(db, s.org, project?.id ?? null, from, to, loose || view.travel, only);
+  const labor = await projectLabor(db, s.org.id, admin ? report.lines : []);
   const left = project?.rate != null && !labor.unrated ? amountOf(report.work + report.travel, project.rate) - labor.cost : null;
   const total = report.work + report.travel;
   const tz = s.org.time_zone;
   const month: [number, number] = [Number(from.slice(0, 4)), Number(from.slice(5, 7))];
   const months = [prevMonth(...month), nextMonth(...month)].map(([y, m]) => ({ label: fmtMonth(y, m), ...monthRange(y, m) }));
   const file = `/api/export/project?id=${params.id}&${reportQuery(from, to, view)}`;
-  const targets = projects.filter((p) => p.active && p.id !== project?.id).map((p) => ({ id: p.id, label: `${p.code} – ${p.name}` }));
+  const targets = projects.filter((p) => admin && p.active && p.id !== project?.id).map((p) => ({ id: p.id, label: `${p.code} – ${p.name}` }));
   const open = report.open.map((o) => `${o.name} (${fmtMonth(o.year, o.month)})`);
 
   return (
@@ -74,7 +76,7 @@ export default async function ProjectPage({ params, searchParams }: { params: { 
           <fieldset>
             <legend className="label">Der Kunde sieht</legend>
             <div className="flex flex-wrap gap-x-5 gap-y-2 text-sm">
-              {CHOICES.map((c) => (
+              {CHOICES.filter((c) => admin || c.key !== 'amounts').map((c) => (
                 <label key={c.key} className="flex items-center gap-2 min-h-8">
                   <input key={String(view[c.key])} type="checkbox" className="w-5 h-5" name={c.name} value="1" defaultChecked={view[c.key]} /> {c.label}
                 </label>
@@ -87,6 +89,12 @@ export default async function ProjectPage({ params, searchParams }: { params: { 
         <button className="btn-secondary btn-sm">Anzeigen</button>
         <input type="hidden" name="f" value="1" />
       </form>
+
+      {report.others && (
+        <p className="rounded-xl bg-amber-50 border border-amber-200 p-4 text-sm text-amber-900" data-testid="project-others">
+          Auf dem Projekt haben auch andere Teams gearbeitet. Hier und im Nachweis stehen nur die Stunden deiner Leute, den ganzen Nachweis macht ein Admin.
+        </p>
+      )}
 
       {!loose && (open.length > 0 || report.running > 0) && (
         <div className="rounded-xl bg-amber-50 border border-amber-200 p-4 text-sm text-amber-900 space-y-1 [overflow-wrap:anywhere]">
@@ -117,27 +125,29 @@ export default async function ProjectPage({ params, searchParams }: { params: { 
               </a>
             </div>
           </Card>
-          <Card title="Was es dich kostet">
-            <div className="space-y-2 text-sm" data-testid="project-cost">
-              {labor.cost > 0 && (
-                <p>
-                  Personalkosten {labor.unrated > 0 && 'mindestens '}
-                  <strong className="tabular-nums">{fmtAmount(labor.cost, 'eur')}</strong>
-                  {left !== null && (left < 0 ? <>, das sind <strong className="tabular-nums text-red-700">{fmtAmount(-left, 'eur')} mehr</strong>, als der Kunde bezahlt.</> : <>, vom Betrag bleiben <strong className="tabular-nums">{fmtAmount(left, 'eur')}</strong>.</>)}
-                </p>
-              )}
-              {labor.unrated > 0 && (
-                <p className="[overflow-wrap:anywhere]">
-                  {fmtH(labor.unrated)} sind nicht eingerechnet, weil der Kostensatz fehlt: {labor.without.slice(0, 5).map((p) => p.name).join(', ')}
-                  {labor.without.length > 5 && ` und ${labor.without.length - 5} weitere`}.{' '}
-                  <Link className="underline font-medium" href={`/admin/mitarbeiter/angaben?satz=${from}_${to}`}>
-                    Kostensätze eintragen
-                  </Link>
-                </p>
-              )}
-              <p className="text-xs text-muted">Nur für dich: Im Nachweis für den Kunden steht davon nichts. Gerechnet mit den heutigen Kostensätzen, ohne Zuschläge.</p>
-            </div>
-          </Card>
+          {admin && (
+            <Card title="Was es dich kostet">
+              <div className="space-y-2 text-sm" data-testid="project-cost">
+                {labor.cost > 0 && (
+                  <p>
+                    Personalkosten {labor.unrated > 0 && 'mindestens '}
+                    <strong className="tabular-nums">{fmtAmount(labor.cost, 'eur')}</strong>
+                    {left !== null && (left < 0 ? <>, das sind <strong className="tabular-nums text-red-700">{fmtAmount(-left, 'eur')} mehr</strong>, als der Kunde bezahlt.</> : <>, vom Betrag bleiben <strong className="tabular-nums">{fmtAmount(left, 'eur')}</strong>.</>)}
+                  </p>
+                )}
+                {labor.unrated > 0 && (
+                  <p className="[overflow-wrap:anywhere]">
+                    {fmtH(labor.unrated)} sind nicht eingerechnet, weil der Kostensatz fehlt: {labor.without.slice(0, 5).map((p) => p.name).join(', ')}
+                    {labor.without.length > 5 && ` und ${labor.without.length - 5} weitere`}.{' '}
+                    <Link className="underline font-medium" href={`/admin/mitarbeiter/angaben?satz=${from}_${to}`}>
+                      Kostensätze eintragen
+                    </Link>
+                  </p>
+                )}
+                <p className="text-xs text-muted">Nur für dich: Im Nachweis für den Kunden steht davon nichts. Gerechnet mit den heutigen Kostensätzen, ohne Zuschläge.</p>
+              </div>
+            </Card>
+          )}
           {report.people.length > 1 && (
             <Card title="Je Person">
               <ul className="text-sm divide-y divide-line">

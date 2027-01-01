@@ -1,23 +1,25 @@
 import Link from 'next/link';
 import { getDb } from '@/db/client';
 import { monthRange, toISODate } from '@/domain/time';
-import { requireSession } from '@/lib/auth';
+import { hasRole, requireSession } from '@/lib/auth';
 import { fmtH, fmtMonth } from '@/lib/format';
 import { prevMonth } from '@/lib/period';
-import { amountOf, NO_PROJECT, projectTotals, ratedProjects, type ProjectTotal } from '@/lib/project-report';
-import { PageHeader } from '@/components/ui';
+import { amountOf, NO_PROJECT, projectsFor, projectTotals, type ProjectTotal } from '@/lib/project-report';
+import { EmptyState, PageHeader } from '@/components/ui';
 import { ProjectsTable } from './ProjectsTable';
 
 export const dynamic = 'force-dynamic';
 const NOTHING: ProjectTotal = { minutes: 0, cost: 0, unrated: 0 };
 
 export default async function ProjectsPage() {
-  const s = await requireSession('admin');
+  const s = await requireSession('manager');
   const db = await getDb();
   const today = toISODate(new Date(), s.org.time_zone);
   const [y, m] = [Number(today.slice(0, 4)), Number(today.slice(5, 7))];
   const [now, before] = [monthRange(y, m), monthRange(...prevMonth(y, m))];
-  const [projects, hours, last] = [await ratedProjects(db, s.org.id), await projectTotals(db, s.org, now.from, now.to), await projectTotals(db, s.org, before.from, before.to)];
+  const { projects, only } = await projectsFor(db, s);
+  const [hours, last] = [await projectTotals(db, s.org, now.from, now.to, only), await projectTotals(db, s.org, before.from, before.to, only)];
+  if (!hasRole(s.user, 'admin')) return <TeamProjects projects={projects.filter((p) => p.active || hours[p.id] || last[p.id]).map((p) => ({ id: p.id, code: p.code, name: p.name, customer: p.customer, now: hours[p.id]?.minutes ?? 0, before: last[p.id]?.minutes ?? 0 }))} />;
   // a company that books no projects at all has nothing to sort out
   const booked = Object.keys({ ...hours, ...last }).some((k) => k !== NO_PROJECT);
   const loose = booked ? [{ range: before, minutes: last[NO_PROJECT]?.minutes ?? 0 }, { range: now, minutes: hours[NO_PROJECT]?.minutes ?? 0 }].filter((x) => x.minutes > 0) : [];
@@ -40,6 +42,35 @@ export default async function ProjectsPage() {
         </div>
       )}
       <ProjectsTable projects={projects.map((p) => ({ id: p.id, code: p.code, name: p.name, customer: p.customer, costCenter: p.cost_center, color: p.color, billable: p.billable, active: p.active, rate: p.rate, now: month(hours[p.id], p.rate), before: month(last[p.id], p.rate) }))} />
+    </div>
+  );
+}
+
+/** For whoever leads a team: the hours of the own people, without rates and without changing projects. */
+function TeamProjects({ projects }: { projects: Array<{ id: string; code: string; name: string; customer: string | null; now: number; before: number }> }) {
+  return (
+    <div>
+      <PageHeader title="Projekte & Kostenstellen" subtitle="Stunden deiner Leute je Projekt, als Nachweis für den Kunden zum Unterschreiben" />
+      {projects.length ? (
+        <ul className="card divide-y divide-line text-sm">
+          {projects.map((p) => (
+            <li key={p.id}>
+              <Link href={`/admin/projekte/${p.id}`} className="flex items-start justify-between gap-3 p-4 hover:bg-paper">
+                <span className="min-w-0 [overflow-wrap:anywhere]">
+                  <span className="font-medium">{p.name}</span>
+                  <span className="block text-muted">{[p.code, p.customer].filter(Boolean).join(', ')}</span>
+                </span>
+                <span className="shrink-0 text-right tabular-nums">
+                  {fmtH(p.now)}
+                  <span className="block text-xs text-muted">Vormonat {fmtH(p.before)}</span>
+                </span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <EmptyState title="Noch keine Projekte" text="Projekte legt ein Admin an. Danach kann dein Team Stunden darauf buchen." />
+      )}
     </div>
   );
 }

@@ -93,7 +93,7 @@ export function Bookings({ bookings, projects, loose }: { bookings: Booking[]; p
         {bookings.slice(0, shown).map((b) => (
           <li key={b.id}>
             <label className="flex items-start gap-3 px-4 py-3 text-sm">
-              <input type="checkbox" className="w-5 h-5 mt-0.5 shrink-0 disabled:opacity-40" disabled={over || !!b.fixed || !projects.length} checked={!b.fixed && picked.has(b.id)} onChange={() => toggle(b.id)} aria-label={`${b.day}, ${b.name}, ${b.hours}`} />
+              {projects.length > 0 && <input type="checkbox" className="w-5 h-5 mt-0.5 shrink-0 disabled:opacity-40" disabled={over || !!b.fixed} checked={!b.fixed && picked.has(b.id)} onChange={() => toggle(b.id)} aria-label={`${b.day}, ${b.name}, ${b.hours}`} />}
               <span className="grow min-w-0 [overflow-wrap:anywhere]">
                 <span className="font-medium">
                   {b.day}, {b.name}

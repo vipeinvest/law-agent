@@ -5,20 +5,21 @@ import { fail, handler, unauthorized } from '@/lib/api';
 import { audit } from '@/lib/audit';
 import { fileSafe } from '@/lib/export/common';
 import { buildProjectPdf, buildProjectReportXlsx } from '@/lib/export/project-report';
-import { projectReport, ratedProjects, readReport } from '@/lib/project-report';
+import { projectReport, projectsFor, readReport } from '@/lib/project-report';
 
 export const dynamic = 'force-dynamic';
 
 /** The hours of one project for its customer, as PDF or workbook, with what was chosen on the page. */
 export const GET = handler(async (req) => {
-  const s = await apiSession('admin');
+  const s = await apiSession('manager');
   if (!s) return unauthorized();
   const q = Object.fromEntries(new URL(req.url).searchParams);
   const db = await getDb();
-  const project = (await ratedProjects(db, s.org.id)).find((p) => p.id === q.id);
+  const { projects, only } = await projectsFor(db, s);
+  const project = projects.find((p) => p.id === q.id);
   if (!project) return fail(404, 'Projekt nicht gefunden.');
   const { from, to, view } = readReport(q, toISODate(new Date(), s.org.time_zone));
-  const report = await projectReport(db, s.org, project.id, from, to, view.travel);
+  const report = await projectReport(db, s.org, project.id, from, to, view.travel, only);
   if (!report.lines.length) return fail(404, 'In diesem Zeitraum gibt es keine Stunden auf dem Projekt.');
   const xlsx = q.format === 'xlsx';
   const file = await (xlsx ? buildProjectReportXlsx : buildProjectPdf)(s.org, project, report, { from, to, view });

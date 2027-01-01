@@ -5,7 +5,7 @@ import type { DbClient } from '@/db/client';
 import { parseEuro } from '@/domain/costs';
 import { parseDays, parseHours } from '@/domain/hours';
 import { parseWorkDays } from '@/domain/work-days';
-import { addDays, toISODate } from '@/domain/time';
+import { addDays, addYears, toISODate } from '@/domain/time';
 import { usualDayHours, type DayHours } from '@/domain/day-hours';
 import { readPhone } from '@/domain/phone';
 import type { Lang } from '@/i18n/core';
@@ -24,6 +24,7 @@ import { inTx } from './locks';
 import { orgRules, type UserRow } from './org';
 import { forLog } from './own-details';
 import { assertRoom } from './trial';
+import { SERVICE_YEARS } from './upcoming';
 import { insertVacationBooking } from './vacation';
 
 export const MAX_STAFF = 200;
@@ -44,6 +45,8 @@ export const staffSchema = z.object({
   dayHours: z.record(z.string().regex(/^[1-7]$/), z.number().int().min(1).max(720)).nullable().optional(),
   /** The time account begins on the first of this month: its days so far are still to be entered. */
   fromMonthStart: z.boolean().default(false),
+  /** The days left are those of last year: what this year gives comes on top. */
+  leftFromLastYear: z.boolean().default(false),
   /** Indexes of lines that are not wanted. */
   skip: z.array(z.number().int().min(0)).max(MAX_STAFF * 2).default([]),
   dryRun: z.boolean().default(true),
@@ -425,6 +428,8 @@ function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: strin
     const hoursText = withHours?.[2] ?? cell('weeklyHours');
     // a share of full-time work: "50 %", 50 below "Ausmaß in %", or 0.5
     const share = inPercent ? hoursText : heading('weeklyHours').includes('ausmaß') && /^(1|[01][.,]\d+)$/.test(hoursText) ? String(Number(hoursText.replace(',', '.')) * 100) : '';
+    const startDate = read<string | null>('startDate', null, hireDate, 'Eintritt unklar, z. B. 01.09.2020');
+    const weeks = startDate && addYears(startDate, SERVICE_YEARS) <= today ? 6 : 5;
     const row: StaffRow = {
       row: i + 1,
       state: 'new',
@@ -435,10 +440,10 @@ function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: strin
       usualHours: !hoursText,
       workDays,
       byRoster,
-      startDate: read<string | null>('startDate', null, hireDate, 'Eintritt unklar, z. B. 01.09.2020'),
+      startDate,
       probation: null,
       fixedTerm: null,
-      vacationDays: read('vacationDays', workDays.length * 5, (s) => ((n) => (n !== null && n >= 0 && n <= 60 ? n : null))(/^\d ?wo(chen?)?\.?$/i.test(s) ? Number(s[0]) * workDays.length : parseDays(s)), 'Urlaubstage unklar, 0 bis 60'),
+      vacationDays: read('vacationDays', workDays.length * weeks, (s) => ((n) => (n !== null && n >= 0 && n <= 60 ? n : null))(/^\d ?wo(chen?)?\.?$/i.test(s) ? Number(s[0]) * workDays.length : parseDays(s)), 'Urlaubstage unklar, 0 bis 60'),
       vacationLeft: read<number | null>('vacationLeft', null, (s) => ((n) => (n !== null && Math.abs(n) <= 400 ? n : null))(parseDays(s)), 'Resturlaub unklar, z. B. 12,5'),
       openingBalanceMinutes: read('balance', 0, (s) => ((n) => (n !== null && Math.abs(n) <= 60000 ? n : null))(parseHours(s, { signed: true })), 'Startsaldo unklar, z. B. 12,5 oder -3'),
       department: cell('department') || null,
@@ -447,6 +452,7 @@ function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: strin
       ...listPhone(cell('phone')),
       ...spoken(cell('lang')),
     };
+    if (req.leftFromLastYear && row.vacationLeft !== null && !(startDate && startDate.slice(0, 4) >= today.slice(0, 4))) row.vacationLeft += row.vacationDays;
     for (const [f, label] of [['probation', 'Probezeit'], ['fixedTerm', 'Befristung']] as const) {
       const text = cell(f);
       const day = contractDay(f, text, row.startDate, today);
