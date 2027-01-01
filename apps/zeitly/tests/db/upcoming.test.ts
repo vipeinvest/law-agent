@@ -29,9 +29,12 @@ describe('coming up', () => {
     await b.addUser('employee', 'Gerda Treu', { startDate: '2002-04-01', vacationDaysPerYear: 25 });
     await permit(await b.addUser('employee', 'Jana Eingebürgert', start), '2027-01-10', 'Österreich');
     await b.addUser('employee', 'Karin Vorher', { startDate: '2002-04-01', vacationDaysPerYear: 25, endDate: '2027-03-20' });
+    // long past the day, and still at five weeks
+    await b.addUser('employee', 'Ida Übersehen', { startDate: '1998-04-01', vacationDaysPerYear: 25 });
     await b.addUser('employee', 'Hans Sechs', { startDate: '2002-04-01', vacationDaysPerYear: 30 });
     await b.addUser('employee', 'Ida Vier', { startDate: '2002-04-01', workDays: [1, 2, 3, 4], vacationDaysPerYear: 24 });
     expect(await list()).toEqual([
+      ['Ida Übersehen', 'service', '2023-04-01'],
       ['Cem Abgelaufen', 'permit', '2027-02-10'],
       ['Karin Vorher', 'last_day', '2027-03-20'],
       ['Gerda Treu', 'service', '2027-04-01'],

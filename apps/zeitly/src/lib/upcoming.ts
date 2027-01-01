@@ -18,13 +18,13 @@ export interface Upcoming {
 
 const PERMIT_DAYS = 90;
 const LAST_DAY_DAYS = 60;
-const SERVICE_YEARS = 25;
+export const SERVICE_YEARS = 25;
 const SUBSIDY_CLAIM_DAYS = 90;
 const SICK_PAY_DAYS = 21;
 
 /**
  * What somebody in the office has to think of in time: work permits that end, last days of work, and the 25th year of
- * service, from which on six weeks of vacation are due (UrlG § 2). A permit that is over stays until a new date is entered.
+ * service, from which on six weeks of vacation are due (UrlG § 2); it stays until the contract says so. A permit that is over stays until a new date is entered.
  * Also sick leaves for which the subsidy of the AUVA can soon no longer be claimed, and those for which full or half pay
  * ends soon, or did in the last days.
  */
@@ -46,7 +46,7 @@ export async function upcoming(db: DbClient, org: OrgRow, today: string): Promis
     return [
       ...(permit && !(last && last < permit) ? [{ ...who, date: permit, kind: 'permit' as const }] : []),
       ...(last && last <= addDays(today, LAST_DAY_DAYS) ? [{ ...who, date: last, kind: 'last_day' as const }] : []),
-      ...(jubilee && !sixWeeks && !(last && last < jubilee) && jubilee >= addDays(today, -30) && jubilee <= addDays(today, 60) ? [{ ...who, date: jubilee, kind: 'service' as const }] : []),
+      ...(jubilee && !sixWeeks && !(last && last < jubilee) && jubilee <= addDays(today, 60) ? [{ ...who, date: jubilee, kind: 'service' as const }] : []),
     ];
   });
   const { cases } = await subsidyList(db, org, today);

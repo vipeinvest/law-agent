@@ -4155,6 +4155,25 @@ test('hours without a project are put on one and downloaded for the customer', a
   await page.reload();
   await expect(page.getByTestId('project-cost')).toContainText('Personalkosten 160,00 €, vom Betrag bleiben 420,00 €.');
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/projekt-kosten.png`, fullPage: true });
+
+  // whoever leads Paul sees the same hours and nothing about money
+  const lead = await createPerson(browser, `Vera Vorarbeiterin ${code}`);
+  for (const data of [{ id: lead.id, role: 'manager' }, { id, managerId: lead.id }]) expect((await owner.request.patch('/api/admin/users', { data })).status()).toBe(200);
+  const leading = await browser.newContext({ extraHTTPHeaders: HEADERS, viewport: { width: 390, height: 844 } });
+  const site = await leading.newPage();
+  await login(site, lead.email);
+  await site.goto('/admin/projekte');
+  if (process.env.SHOT) await site.screenshot({ path: `${process.env.SHOT}/projekte-leitung.png` });
+  await site.getByRole('link', { name: `Umbau ${code}` }).click();
+  await site.waitForURL(/projekte\/[0-9a-f-]{36}/);
+  await site.goto(`${site.url()}?von=2026-02-01&bis=2026-02-28`);
+  await expect(site.getByText('2 Buchungen')).toBeVisible();
+  await expect(site.getByRole('link', { name: 'PDF herunterladen' })).toBeVisible();
+  await expect(site.getByText('€')).toHaveCount(0);
+  await expect(site.getByText('Stundensatz')).toHaveCount(0);
+  await expect(site.getByText('zuordnen zu')).toHaveCount(0);
+  if (process.env.SHOT) await site.screenshot({ path: `${process.env.SHOT}/projekt-leitung.png`, fullPage: true });
+  await leading.close();
   await owner.close();
 });
 
@@ -4681,5 +4700,85 @@ test('the end of a trial period and of a fixed term is entered with somebody new
   await expect(row).toHaveCount(2);
   await row.first().getByRole('button', { name: /Erledigt/ }).click();
   await expect(row).toHaveCount(1);
+  await ctx.close();
+});
+
+test('crew day: one entry for everybody who was there, and the next day like the one before', async ({ browser }) => {
+  const shift = (n: number) => localDate(new Date(Date.now() + n * 86_400_000));
+  const mark = `${process.pid}${Date.now()}`.replace(/\d/g, (d) => 'abcdefghij'[Number(d)]);
+  const [driver, rider] = [`Fahrerin ${mark}`, `Mitfahrer ${mark}`];
+  const ids = [(await createPerson(browser, driver)).id, (await createPerson(browser, rider)).id];
+  const ctx = await ownerContext(browser);
+  const page = await ctx.newPage();
+  await page.goto('/admin');
+  await page.getByRole('link', { name: 'Tag für mehrere eintragen' }).click();
+  await page.waitForURL(/\/admin\/tag/);
+  await page.goto(`/admin/tag?d=${shift(-3)}`);
+  await page.waitForLoadState('networkidle');
+  await expect(page.getByRole('button', { name: 'Bitte auswählen, wer dabei war' })).toBeDisabled();
+  const crew = page.locator('section', { has: page.getByRole('heading', { name: 'Wer war dabei?' }) });
+  for (const name of [driver, rider]) await crew.getByLabel(name).check();
+  const part = page.getByTestId('crew-part');
+  await part.first().getByRole('button', { name: 'Fahrt' }).click();
+  await part.first().getByLabel('Beginn').fill('06:30');
+  await part.first().getByLabel('Ende').fill('07:30');
+  await page.getByRole('button', { name: 'Arbeit', exact: true }).last().click();
+  await expect(part.nth(1).getByLabel('Beginn')).toHaveValue('07:30');
+  await part.nth(1).getByLabel('Ende').fill('16:00');
+  await part.nth(1).getByLabel('Pause (min)').fill('30');
+  await expect(page.getByTestId('crew-total')).toHaveText('9:00 h pro Person, davon 1:00 h Fahrt');
+  const save = page.getByRole('button', { name: 'Für 2 Personen eintragen' });
+  await save.click();
+  await expect(page.getByRole('alert').filter({ hasText: 'wer gefahren ist' })).toBeVisible();
+  await part.first().getByLabel(driver).check();
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/partie-handy.png`, fullPage: true });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+  await save.click();
+  await expect(page.getByRole('status').filter({ hasText: 'Eingetragen für' })).toContainText(rider);
+  await expect(crew.getByRole('listitem').filter({ hasText: rider })).toContainText('schon gebucht: 06:30–07:30, 07:30–16:00');
+
+  await page.goto(`/admin/tag?d=${shift(-2)}`);
+  await page.waitForLoadState('networkidle');
+  await page.getByRole('button', { name: /^Wie am / }).click();
+  await expect(crew.getByLabel(driver)).toBeChecked();
+  await expect(part).toHaveCount(2);
+  await expect(part.first().getByLabel(driver)).toBeChecked();
+  await expect(part.first().getByLabel(rider)).not.toBeChecked();
+  await save.click();
+  await expect(page.getByRole('status').filter({ hasText: 'Eingetragen für' })).toBeVisible();
+  for (const [i, text] of [[0, 'Reisezeit'], [1, 'nicht selbst gefahren']] as const) {
+    await page.goto(`/admin/mitarbeiter/${ids[i]}?m=${shift(-2).slice(0, 7)}`);
+    await expect(page.getByText(text).first()).toBeVisible();
+  }
+  await ctx.close();
+  if (process.env.SHOT) {
+    const wide = await ownerContext(browser, { width: 1280, height: 900 });
+    const p = await wide.newPage();
+    await p.goto(`/admin/tag?d=${shift(-1)}`);
+    await p.waitForLoadState('networkidle');
+    await p.getByRole('button', { name: /^Wie am / }).click();
+    await p.screenshot({ path: `${process.env.SHOT}/partie-breit.png`, fullPage: true });
+    await p.goto('/admin');
+    await p.screenshot({ path: `${process.env.SHOT}/partie-start.png` });
+    await wide.close();
+  }
+});
+
+test('staff list: the vacation left of last year gets what this year gives', async ({ browser }) => {
+  const ctx = await ownerContext(browser);
+  const page = await ctx.newPage();
+  const year = Number(today.slice(0, 4));
+  await page.goto('/admin/mitarbeiter/import');
+  await page.waitForLoadState('networkidle');
+  await page.getByLabel('Mitarbeiterliste').fill('Name\tEintritt\tResturlaub\nRita Rest\t01.03.2010\t12,5\nAlma Alt\t01.03.1999\t3');
+  await page.getByRole('button', { name: 'Vorschau' }).click();
+  const row = (name: string) => page.getByRole('row').filter({ hasText: name });
+  await expect(row('Rita Rest')).toContainText('12,5 offen');
+  await page.getByLabel(`Nein, das ist der Rest aus ${year - 1}.`).check();
+  await expect(row('Rita Rest')).toContainText('37,5 offen');
+  await expect(row('Alma Alt')).toContainText('33 offen'); // 25 years of service: six weeks
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/import-resturlaub.png`, fullPage: true });
+  await page.getByLabel(`Ja, so viele Tage sind ${year} noch offen`).check();
+  await expect(row('Rita Rest')).toContainText('12,5 offen');
   await ctx.close();
 });

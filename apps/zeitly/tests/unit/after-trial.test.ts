@@ -4,7 +4,7 @@ import { expect, it } from 'vitest';
 /** Sends something and says itself what is left after the trial, or stands here. */
 const PAGE_DECIDES = [
   // only shown by a page or component that looks at the trial first
-  ...['StepForm', 'TradeForm', 'HideSteps', 'import/NewPeople', 'ChristmasDays', 'dienstplan/Replacement', 'mitarbeiter/EmployeeForm', 'mitarbeiter/[id]/OnboardingPanel', 'mitarbeiter/[id]/RemovePerson', 'mitarbeiter/[id]/VacationAccount'],
+  ...['StepForm', 'TradeForm', 'HideSteps', 'import/NewPeople', 'ChristmasDays', 'dienstplan/Replacement', 'tag/CrewDayForm', 'mitarbeiter/EmployeeForm', 'mitarbeiter/[id]/OnboardingPanel', 'mitarbeiter/[id]/RemovePerson', 'mitarbeiter/[id]/VacationAccount'],
   ...['Allowances', 'OpenExpenses', 'OpenJourneys', 'OpenTrips', 'PayItems'].map((x) => `export/${x}`),
   ...['Access', 'Expenses', 'Handover', 'HolidayPay', 'Journeys', 'Overtime', 'Places', 'Remind', 'TeamRoster', 'Trips'].map((x) => `einstellungen/${x}Form`),
 ].map((x) => `app/(app)/admin/${x}.tsx`).concat(['monat/ConfirmMonth', 'monat/SubmitMonth', 'TimerCard'].map((x) => `app/(app)/app/${x}.tsx`), ['BookDuties', 'CorrectionList', 'EntryForm', 'FillDays', 'PlanAdopt'].map((x) => `components/${x}.tsx`));

@@ -75,10 +75,11 @@ const ROUTES: Record<string, 'person' | 'week' | 'export' | 'admin' | 'payroll' 
   'auth/verify': 'public',
   'entries/[id]': 'person',
   'entries/days': 'person',
+  'entries/crew': 'person',
   entries: 'person',
   'export/costs': 'admin',
   'export/journal': 'person',
-  'export/project': 'admin', // tests/db/project-report.test.ts
+  'export/project': 'export', // tests/db/project-report.test.ts
   'export/inspection': 'export',
   'export/payroll': 'export',
   'export/send': 'export',
@@ -198,6 +199,7 @@ interface Call {
 const CALLS: Call[] = [
   { name: 'read bookings', route: 'entries', method: 'GET', url: (u) => `/?from=2026-11-01&to=2026-11-30&userId=${u}` },
   { name: 'create a booking', route: 'entries', method: 'POST', body: (u) => ({ date: '2026-11-11', durationMinutes: 60, userId: u }) },
+  { name: 'book a day for the crew', route: 'entries/crew', method: 'POST', body: (u) => ({ userIds: [u], date: '2026-11-11', parts: [{ type: 'work', start: '08:00', end: '16:00', location: 'office' }] }) },
   { name: 'book several days', route: 'entries/days', method: 'POST', body: (u) => ({ userId: u, location: 'office', days: [{ date: '2026-11-11', start: '08:00', end: '16:00', breakMinutes: 30 }] }) },
   { name: 'change a booking', route: 'entries/[id]', method: 'PATCH', params: (u) => ({ id: entryOf[u] ?? other.entry }), body: () => ({ note: 'neu' }) },
   { name: 'delete a booking', route: 'entries/[id]', method: 'DELETE', params: (u) => ({ id: entryOf[u] ?? other.entry }) },

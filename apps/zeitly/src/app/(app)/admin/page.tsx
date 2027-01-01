@@ -12,6 +12,7 @@ import { waitingQuestions } from '@/lib/payroll-questions';
 import { unfilledShifts } from '@/lib/replacement';
 import { handoverWishes } from '@/lib/handover';
 import { fmtDate, fmtDateTime, fmtH, fmtMonth, fmtTime, placeLabel, PERIOD_LABELS } from '@/lib/format';
+import { EnterLink } from '@/components/after-trial';
 import { Badge, Card, EmptyState, PageHeader, Stat } from '@/components/ui';
 import { departmentsOf, listDepartments } from '@/lib/departments';
 import { DepartmentTabs } from '@/components/DepartmentTabs';
@@ -53,7 +54,7 @@ function comingText(x: Upcoming, today: string): string {
     case 'last_day':
       return `letzter Arbeitstag am ${day}`;
     case 'service':
-      return `25 Dienstjahre am ${day}, ab dann sechs Wochen Urlaub`;
+      return x.date <= today ? `seit ${day} 25 Dienstjahre: Im Vertrag fehlt die sechste Urlaubswoche` : `25 Dienstjahre am ${day}, ab dann sechs Wochen Urlaub`;
     case 'subsidy':
       return `Krankenstand: Zuschuss der AUVA nur noch bis ${day} beantragen`;
     case 'half_pay':
@@ -123,7 +124,12 @@ export default async function AdminHome({ searchParams }: { searchParams: { m?: 
 
   return (
     <div>
-      <PageHeader title="Team" subtitle={s.org.name} action={hadMonth && <Link href="/admin/export" className="btn-secondary btn-sm">Export {fmtMonth(py, pm)}</Link>} />
+      <PageHeader title="Team" subtitle={s.org.name} action={
+        <>
+          {others && s.user.role !== 'payroll' && <EnterLink href="/admin/tag" className="btn-secondary btn-sm">Tag für mehrere eintragen</EnterLink>}
+          {hadMonth && <Link href="/admin/export" className="btn-secondary btn-sm">Export {fmtMonth(py, pm)}</Link>}
+        </>
+      } />
 
       <NewNotices notices={await noticesFor(db, s.org, s.user.id, { unread: true })} timeZone={tz} className="mb-4" />
       {isCurrent && hasRole(s.user, 'admin') && <StartSteps db={db} org={s.org} />}
