@@ -59,7 +59,7 @@ export function RateGroups({ groups, people }: Props) {
   return (
     <form onSubmit={save} className="space-y-4">
       <Card title="Gruppen">
-        <p className="text-sm text-muted mb-3 max-w-prose">Die Sätze gelten für alle Projekte, bei denen als Abrechnung „Satz je Gruppe“ gewählt ist. Im Nachweis für den Kunden stehen die Gruppen mit Stunden, Satz und Betrag.</p>
+        <p className="text-sm text-muted mb-3 max-w-prose">Die Sätze gelten für alle Projekte, bei denen als Abrechnung „Satz je Gruppe“ gewählt ist. Im Nachweis für den Kunden stehen die Gruppen mit Stunden, Satz und Betrag. Ein neuer Satz gilt auch für Nachweise über frühere Monate, die du erst danach herunterlädst.</p>
         <div className="flex gap-2 mb-1 text-sm text-muted" aria-hidden>
           <span className="flex-1">Gruppe</span>
           <span className={`text-right ${over ? '' : 'mr-12'}`}>€ je Stunde</span>
