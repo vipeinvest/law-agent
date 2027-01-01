@@ -2,6 +2,7 @@ import Link from 'next/link';
 import clsx from 'clsx';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { getDb } from '@/db/client';
+import { peopleText } from '@/domain/staffing';
 import { addDays, isoWeekKey, toISODate, weekStart } from '@/domain/time';
 import { hasRole, requireSession } from '@/lib/auth';
 import { fmtDate, fmtH, WEEKDAYS_SHORT } from '@/lib/format';
@@ -100,7 +101,7 @@ export default async function ProjectWeekPage({ searchParams }: { searchParams: 
                             <span className="block font-semibold tabular-nums">
                               {g.start}–{g.end}
                             </span>
-                            {g.missing === 1 ? '1 Person fehlt' : `${g.missing} Personen fehlen`}
+                            {peopleText(g.missing, g.qualification)} {g.missing === 1 ? 'fehlt' : 'fehlen'}
                           </Link>
                         ))}
                       </div>

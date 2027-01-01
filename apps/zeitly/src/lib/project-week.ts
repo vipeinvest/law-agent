@@ -41,7 +41,7 @@ export interface ProjectWeekRow {
   /** Shifts to come that nobody comes to. */
   gaps: number;
   /** From today on: where fewer are planned than it needs (see staffing.ts). */
-  short: Record<ISODate, StaffingGap[]>;
+  short: Record<ISODate, Array<StaffingGap & { qualification?: string | null }>>;
   /** Hours were planned for it, and there is no shift at all. */
   empty: boolean;
 }
@@ -84,8 +84,8 @@ export async function projectWeek(db: DbClient, s: Session, monday: ISODate): Pr
     ];
     const here = [...own.map((x) => x.at), ...open.filter((x) => x.project_id === p.id).map((x): ProjectShift => ({ id: x.id, date: x.date, start: x.start_time, end: x.end_time, name: null, state: 'open', replace: !isOver(x, s.org) }))];
     const calculated = all && p.active ? p.plannedMinutes : null;
-    const rules = staffing.rules.filter((r) => r.projectId === p.id).map((r) => r.id);
-    const missing = staffing.gaps.filter((g) => rules.includes(g.ruleId) && g.date >= today);
+    const rules = staffing.rules.filter((r) => r.projectId === p.id);
+    const missing = staffing.gaps.filter((g) => g.date >= today).flatMap((g) => rules.filter((r) => r.id === g.ruleId).map((r) => ({ ...g, qualification: r.qualification })));
     if (!here.length && !calculated && !missing.length) return [];
     here.sort((a, b) => a.start.localeCompare(b.start) || (a.name ?? '').localeCompare(b.name ?? '', 'de'));
     return [

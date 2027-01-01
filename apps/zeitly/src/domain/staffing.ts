@@ -16,6 +16,10 @@ export interface StaffingRule {
   /** not after the start: on the next day; the same time: around the clock */
   end: string;
   people: number;
+  /** Only who has it counts; null: anybody. */
+  qualificationId?: string | null;
+  /** Its name, for the page. */
+  qualification?: string | null;
 }
 /** One shift would fill it, for each of those who are missing. */
 export interface StaffingGap {
@@ -63,11 +67,14 @@ export function staffingGaps(rule: StaffingRule, monday: ISODate, shifts: Array<
   return [...found.keys()].sort().map((k) => found.get(k)!);
 }
 
+/** "1 Person mit „Erste Hilfe“" */
+export const peopleText = (n: number, qualification?: string | null) => `${n === 1 ? '1 Person' : `${n} Personen`}${qualification ? ` mit „${qualification}“` : ''}`;
+
 /** "Mo–Fr 09:00–18:00, 2 Personen" */
 export function describeStaffing(r: StaffingRule): string {
   const all = r.days.length === 7;
   const time = r.start === r.end ? `rund um die Uhr${r.start === '00:00' ? '' : ` ab ${r.start}`}` : `${r.start}–${r.end}`;
-  return [`${all ? 'täglich' : describeDays(r.days)} ${time}`, r.people === 1 ? '1 Person' : `${r.people} Personen`, !r.holidays && 'nicht an Feiertagen'].filter(Boolean).join(', ');
+  return [`${all ? 'täglich' : describeDays(r.days)} ${time}`, peopleText(r.people, r.qualification), !r.holidays && 'nicht an Feiertagen'].filter(Boolean).join(', ');
 }
 
 /** Nobody is asked to work for longer (§ 9 AZG). */
@@ -102,4 +109,22 @@ export function shiftsForGaps(gaps: StaffingGap[]): Array<Omit<GapShift, 'date'>
     else out.set(key, { ...x, dates: [date] });
   }
   return [...out.values()];
+}
+
+interface OpenThere {
+  date: ISODate;
+  start: string;
+  end: string;
+  projectId: string | null;
+  /** the department it counts for */
+  countsFor: string | null;
+  needs: string[];
+}
+/** Open shifts that would fill the gap for one person if only they asked for the qualification; none when a part is missing. */
+export function openForGap<T extends OpenThere>(g: Pick<StaffingGap, 'date' | 'start' | 'end'>, rule: StaffingRule, open: T[]): T[] {
+  const q = rule.qualificationId;
+  if (!q) return [];
+  const here = open.filter((x) => !x.needs.includes(q) && (rule.projectId ? x.projectId === rule.projectId : !rule.departmentId || x.countsFor === rule.departmentId));
+  const parts = shiftsForGap(g).map((p) => here.find((x) => x.date === p.date && x.start === p.start && x.end === p.end));
+  return parts.every((x): x is T => !!x) ? (parts as T[]) : [];
 }

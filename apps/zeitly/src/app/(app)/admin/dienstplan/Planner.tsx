@@ -23,7 +23,7 @@ import { lacking, type Held, type Qualification } from '@/domain/qualifications'
 import type { Guest } from '@/lib/guests';
 import type { UnderPlanned } from '@/lib/under-planned';
 import type { OpenShift } from '@/lib/replacement';
-import { shiftsForGap, shiftsForGaps, type StaffingGap, type StaffingRule } from '@/domain/staffing';
+import { openForGap, peopleText, shiftsForGap, shiftsForGaps, type StaffingGap, type StaffingRule } from '@/domain/staffing';
 import { useAfterTrial } from '@/components/after-trial';
 
 interface Shift {
@@ -330,6 +330,8 @@ const PeopleRows = memo(function PeopleRows({ users, days, today, shownDay, shif
   );
 });
 
+const needsFor = (r: StaffingRule) => (r.qualificationId ? [r.qualificationId] : []);
+
 export function Planner({ monday, days, holidays, today, departments, department, users: everybody, shifts, open: allOpen, outdated, drafts, printable, projects, projectNames, templates, qualifications, held, prevWeekCount, absences, availability, usual, guests: allGuests, staffing, gaps: allGaps, staffed, replace, canAllowWeekend, canAllowYouth, askSplit, canSeeCost, costs, budgetWeekly, departmentsBudget }: Props) {
   const router = useRouter();
   const places = usePlaces();
@@ -498,17 +500,37 @@ export function Planner({ monday, days, holidays, today, departments, department
       await changed();
     }
   }
+  /** What would fill the gap, or the open shift that only has to ask for the qualification. */
+  function editGap(d: string, g: (typeof gaps)[number]) {
+    const there = openForGap(g, g.rule, open)[0];
+    if (there) return edit({ ...there, needs: [...there.needs, g.rule.qualificationId!], needsChosen: true });
+    edit({ ...fromTemplate(d), ...shiftsForGap(g)[0], second: null, projectId: g.rule.projectId, departmentId: g.rule.departmentId ?? department, needs: needsFor(g.rule), count: g.missing });
+  }
   /** Writes out everything that is missing in this week, for somebody to be found. */
   async function fillGaps() {
     let n = 0;
-    for (const { ruleId, missing, dates, ...times } of shiftsForGaps(gaps)) {
+    // an open shift that stands there already only has to ask for the qualification
+    const raised = new Map<string, OpenShift>();
+    const rest = gaps.map((g) => {
+      let missing = g.missing;
+      for (; missing > 0; missing--) {
+        const found = openForGap(g, g.rule, open.map((x) => raised.get(x.id) ?? x));
+        if (!found.length) break;
+        for (const x of found) raised.set(x.id, { ...x, needs: [...x.needs, g.rule.qualificationId!] });
+      }
+      return { ...g, missing };
+    });
+    for (const { id, date, start, end, breakMinutes, location, projectId, note, departmentId, needs } of raised.values()) if (!(await post({ action: 'open', shift: { id, date, start, end, breakMinutes, location, projectId, note, departmentId, needs, count: 1 } }))) return router.refresh();
+    for (const { ruleId, missing, dates, ...times } of shiftsForGaps(rest.filter((g) => g.missing))) {
       const rule = staffing.find((r) => r.id === ruleId)!;
-      const d = await post({ action: 'open', shift: { ...times, date: dates[0], also: dates.slice(1), location: places.standard, projectId: rule.projectId, departmentId: rule.departmentId ?? department, needs: [], count: missing } });
+      const d = await post({ action: 'open', shift: { ...times, date: dates[0], also: dates.slice(1), location: places.standard, projectId: rule.projectId, departmentId: rule.departmentId ?? department, needs: needsFor(rule), count: missing } });
       if (!d) return router.refresh(); // what went before is in the plan
       n += d.count;
     }
     await changed();
-    setMsg({ ok: true, text: `${n === 1 ? 'Eine offene Schicht' : `${n} offene Schichten`} eingetragen. Tipp eine an, um jemanden zu suchen.`, more: [{ label: 'Automatisch besetzen', run: () => setFilling(true) }] });
+    const added = n > 0 && `${n === 1 ? 'Eine offene Schicht' : `${n} offene Schichten`} eingetragen.`;
+    const asks = raised.size > 0 && `${raised.size === 1 ? 'Eine offene Schicht verlangt' : `${raised.size} offene Schichten verlangen`} jetzt die Qualifikation.`;
+    setMsg({ ok: true, text: `${[added, asks].filter(Boolean).join(' ')} Tipp eine an, um jemanden zu suchen.`, more: [{ label: 'Automatisch besetzen', run: () => setFilling(true) }] });
   }
   async function filled({ given, left }: FillResult) {
     setFilling(false);
@@ -972,11 +994,11 @@ export function Planner({ monday, days, holidays, today, departments, department
                       {gaps
                         .filter((g) => g.date === d)
                         .map((g) => (
-                          <button key={`${g.ruleId} ${g.start} ${g.end}`} onClick={() => edit({ ...fromTemplate(d), ...shiftsForGap(g)[0], second: null, projectId: g.rule.projectId, departmentId: g.rule.departmentId ?? department, count: g.missing })} disabled={!!picked || closed} title="Als offene Schicht eintragen" className="w-full text-left rounded-lg px-2 py-1 text-xs border border-amber-300 bg-amber-50 text-amber-900 [overflow-wrap:anywhere]">
+                          <button key={`${g.ruleId} ${g.start} ${g.end}`} onClick={() => editGap(d, g)} disabled={!!picked || closed} title="Als offene Schicht eintragen" className="w-full text-left rounded-lg px-2 py-1 text-xs border border-amber-300 bg-amber-50 text-amber-900 [overflow-wrap:anywhere]">
                             <div className="font-semibold tabular-nums">
                               {g.start}–{g.end}
                             </div>
-                            <div>{[!department && staffedPlace(g.rule, staffed, projects), g.missing === 1 ? '1 Person' : `${g.missing} Personen`].filter(Boolean).join(' · ')}</div>
+                            <div>{[!department && staffedPlace(g.rule, staffed, projects), peopleText(g.missing, g.rule.qualification)].filter(Boolean).join(' · ')}</div>
                           </button>
                         ))}
                     </div>
@@ -1239,7 +1261,7 @@ export function Planner({ monday, days, holidays, today, departments, department
         </Sheet>
       )}
 
-      {staffingOpen && <Staffing rules={staffing} departments={staffed} department={department} projects={projects} onClose={() => setStaffingOpen(false)} />}
+      {staffingOpen && <Staffing rules={staffing} qualifications={qualifications} departments={staffed} department={department} projects={projects} onClose={() => setStaffingOpen(false)} />}
 
       {filling && <FillShifts monday={monday} shifts={fillable} of={department ? users.filter((u) => u.departmentId === department).map((u) => u.id) : null} onDone={filled} onClose={() => setFilling(false)} />}
 

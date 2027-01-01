@@ -4,6 +4,7 @@ import { z } from 'zod';
 import type { Db, DbClient } from '@/db/client';
 import { clockTime } from '@/domain/fields';
 import { holidayMap, yearsInRange } from '@/domain/holidays';
+import { lacking } from '@/domain/qualifications';
 import { staffingGaps, type StaffingGap, type StaffingRule } from '@/domain/staffing';
 import { addDays, toISODate, weekStart } from '@/domain/time';
 import type { ISODate } from '@/domain/types';
@@ -13,6 +14,7 @@ import { hasRole, type Session } from './auth';
 import { assertDepartment, listDepartments, worksFor } from './departments';
 import { inTx } from './locks';
 import { orgRules, type OrgRow } from './org';
+import { heldBy, listQualifications } from './qualifications';
 import type { ShiftRow } from './repo-v2';
 import { assertProject, plannedPeople } from './team';
 
@@ -29,6 +31,7 @@ export const staffingSchema = z
     start: clockTime,
     end: clockTime,
     people: z.number().int().min(1).max(50),
+    qualificationId: z.string().uuid().nullable().default(null),
   })
   .refine((r) => !(r.departmentId && r.projectId), { message: 'Bitte entweder eine Abteilung oder ein Projekt wählen.', path: ['projectId'] });
 
@@ -48,7 +51,7 @@ async function seenBy(db: DbClient, s: Session, shifts: ShiftRow[]): Promise<(r:
 /** All of the company with and without a person, as the hours count whoever plans them. */
 const planned = async (db: DbClient, orgId: string, from: ISODate, to: ISODate) =>
   (await db.query<ShiftRow & { department_id: string | null; home: string | null }>(
-    `select x.id, x.org_id, coalesce(x.user_id::text, '') as user_id, x.date, x.start_time, x.end_time, x.location, x.project_id, x.department_id, u.department_id as home
+    `select x.id, x.org_id, coalesce(x.user_id::text, '') as user_id, x.date, x.start_time, x.end_time, x.location, x.project_id, x.department_id, x.needs, u.department_id as home
       from zt_shifts x left join zt_users u on u.id = x.user_id where x.org_id = $1 and x.deleted_at is null and not x.removed and u.deleted_at is null and x.date between $2 and $3`,
     [orgId, from, to],
   )).rows;
@@ -65,8 +68,29 @@ export async function staffingWeek(db: DbClient, s: Session, monday: ISODate): P
   const rules = stored.filter((r) => sees(r) && (!r.projectId || projects.rows.some((p) => p.id === r.projectId)));
   const free = holidayMap(yearsInRange(monday, addDays(monday, 6)), orgRules(s.org).extraHolidays);
   const holidays = new Set([...free].filter(([, h]) => h.factor >= 1).map(([d]) => d));
-  const gaps = rules.flatMap((r) => staffingGaps(r, monday, shifts.filter((x) => (r.projectId ? x.project_id === r.projectId : !r.departmentId || counts(x, x.home) === r.departmentId)).map((x) => ({ date: x.date, start: x.start_time, end: x.end_time })), holidays));
-  return { rules: rules.map(({ createdBy: _, ...r }) => r), gaps };
+  const qualifications = rules.some((r) => r.qualificationId) ? await listQualifications(db, s.org.id) : [];
+  const held = qualifications.length ? await heldBy(db, s.org.id, [...new Set(shifts.filter((x) => x.user_id && x.date >= addDays(monday, -1)).map((x) => x.user_id))]) : {};
+  // one that has been deleted since is not asked for any more
+  const named = rules.map(({ createdBy: _, ...r }) => {
+    const q = qualifications.find((x) => x.id === r.qualificationId);
+    return { ...r, qualificationId: q?.id ?? null, qualification: q?.name ?? null };
+  });
+  const has = (x: ShiftRow, id: string) => (x.user_id ? !lacking(qualifications, held, x.user_id, [id], x.date).length : x.needs.includes(id));
+  const gapsOf = (r: StaffingRule, more: StaffingGap[]) =>
+    staffingGaps(
+      r,
+      monday,
+      [
+        ...shifts.filter((x) => (r.projectId ? x.project_id === r.projectId : !r.departmentId || counts(x, x.home) === r.departmentId) && (!r.qualificationId || has(x, r.qualificationId))).map((x) => ({ date: x.date, start: x.start_time, end: x.end_time })),
+        ...more.flatMap((g) => Array.from({ length: g.missing }, () => g)),
+      ],
+      holidays,
+    );
+  // whoever is missing with a qualification is one of those who are missing altogether, and named once
+  const special = named.filter((r) => r.qualificationId).map((r) => ({ r, gaps: gapsOf(r, []) }));
+  const within = (a: StaffingRule, b: StaffingRule) => (!b.departmentId && !b.projectId) || (a.departmentId === b.departmentId && a.projectId === b.projectId);
+  const gaps = named.flatMap((r) => special.find((x) => x.r === r)?.gaps ?? gapsOf(r, special.filter((x) => within(x.r, r)).flatMap((x) => x.gaps)));
+  return { rules: named, gaps };
 }
 
 /** The days to come on which somebody is missing, by place, those with the next one first. */
@@ -106,6 +130,7 @@ async function ownRule(c: DbClient, s: Session, list: Stored[], id: string): Pro
 export async function saveStaffing(db: Db, s: Session, actor: AuditActor, b: z.output<typeof staffingSchema>): Promise<StaffingRule> {
   await assertDepartment(db, s.org.id, b.departmentId);
   await assertProject(db, s.org.id, b.projectId);
+  if (b.qualificationId && !(await listQualifications(db, s.org.id)).some((q) => q.id === b.qualificationId)) throw new ApiError(400, 'Diese Qualifikation gibt es nicht mehr. Bitte die Seite neu laden.');
   const rule: Stored = { ...b, id: b.id ?? randomUUID(), createdBy: s.user.id };
   await change(db, s, async (list, c) => {
     const before = b.id ? await ownRule(c, s, list, b.id) : null;

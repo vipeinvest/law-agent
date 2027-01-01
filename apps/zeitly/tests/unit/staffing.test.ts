@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { describeStaffing, shiftsForGap, shiftsForGaps, staffingGaps, type StaffingRule } from '@/domain/staffing';
+import { describeStaffing, openForGap, shiftsForGap, shiftsForGaps, staffingGaps, type StaffingRule } from '@/domain/staffing';
 
 const MONDAY = '2027-03-01';
 const rule = (more: Partial<StaffingRule> = {}): StaffingRule => ({ id: 'r', departmentId: null, projectId: null, days: [1], holidays: false, start: '09:00', end: '18:00', people: 1, ...more });
@@ -51,6 +51,23 @@ describe('where fewer people are planned than are needed', () => {
   it('reads as people would say it', () => {
     expect(describeStaffing(rule({ days: [1, 2, 3, 4, 5], people: 2 }))).toBe('Mo–Fr 09:00–18:00, 2 Personen, nicht an Feiertagen');
     expect(describeStaffing(rule({ days: [1, 2, 3, 4, 5, 6, 7], start: '00:00', end: '00:00', holidays: true }))).toBe('täglich rund um die Uhr, 1 Person');
+    expect(describeStaffing(rule({ days: [1, 3, 6], holidays: true, qualification: 'Erste Hilfe' }))).toBe('Mo, Mi, Sa 09:00–18:00, 1 Person mit „Erste Hilfe“');
     expect(describeStaffing(rule({ days: [1, 3, 6], holidays: true }))).toBe('Mo, Mi, Sa 09:00–18:00, 1 Person');
+  });
+});
+describe('a qualification is added to an open shift that stands there already', () => {
+  const r = rule({ projectId: 'p', qualificationId: 'aid', start: '00:00', end: '00:00' });
+  const gap = { ruleId: r.id, date: '2027-03-01', start: '00:00', end: '00:00', missing: 1 };
+  const x = (id: string, start: string, end: string, more: object = {}) => ({ id, date: '2027-03-01', start, end, projectId: 'p', countsFor: null, needs: [] as string[], ...more });
+  const ids = (open: ReturnType<typeof x>[], more: object = {}) => openForGap({ ...gap, ...more }, r, open).map((k) => k.id);
+  it('when it covers the whole gap', () => {
+    expect(ids([x('a', '00:00', '12:00'), x('b', '12:00', '00:00'), x('c', '12:00', '00:00')])).toEqual(['a', 'b']);
+    expect(ids([x('a', '18:00', '06:00')], { start: '18:00', end: '06:00' })).toEqual(['a']);
+  });
+  it('and not when a part is missing, it is elsewhere or asks for it already', () => {
+    expect(ids([x('a', '00:00', '12:00')])).toEqual([]);
+    expect(ids([x('a', '18:00', '06:00', { projectId: 'other' })], { start: '18:00', end: '06:00' })).toEqual([]);
+    expect(ids([x('a', '18:00', '06:00', { needs: ['aid'] })], { start: '18:00', end: '06:00' })).toEqual([]);
+    expect(openForGap(gap, { ...r, qualificationId: null }, [x('a', '00:00', '12:00'), x('b', '12:00', '00:00')])).toEqual([]);
   });
 });

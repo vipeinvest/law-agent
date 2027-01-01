@@ -13,13 +13,13 @@ interface Named {
 }
 /** `around`: the clock; said on its own, as both times are the same for a moment while somebody types. */
 type Draft = Omit<StaffingRule, 'id' | 'people'> & { id?: string; people: string; around: boolean };
-const EMPTY: Draft = { departmentId: null, projectId: null, days: [1, 2, 3, 4, 5], holidays: false, start: '09:00', end: '18:00', people: '1', around: false };
+const EMPTY: Draft = { departmentId: null, projectId: null, days: [1, 2, 3, 4, 5], holidays: false, start: '09:00', end: '18:00', people: '1', qualificationId: null, around: false };
 
 export const staffedPlace = (r: Pick<StaffingRule, 'departmentId' | 'projectId'>, departments: Named[], projects: Named[]): string =>
   (r.projectId ? projects.find((p) => p.id === r.projectId) : departments.find((d) => d.id === r.departmentId))?.name ?? 'Ganze Firma';
 
 /** How many people it takes somewhere at least. Where the roster has fewer, it says so. */
-export function Staffing({ rules, departments, department, projects, onClose }: { rules: StaffingRule[]; departments: Named[]; /** the one on the page */ department: string | null; projects: Named[]; onClose: () => void }) {
+export function Staffing({ rules, qualifications, departments, department, projects, onClose }: { rules: StaffingRule[]; qualifications: Named[]; departments: Named[]; /** the one on the page */ department: string | null; projects: Named[]; onClose: () => void }) {
   const router = useRouter();
   const [draft, setDraft] = useState<Draft | null>(rules.length ? null : { ...EMPTY, departmentId: department });
   const [busy, setBusy] = useState(false);
@@ -122,6 +122,16 @@ export function Staffing({ rules, departments, department, projects, onClose }: 
               <input id="sf-people" className="input" inputMode="numeric" value={draft.people} onChange={(e) => setDraft({ ...draft, people: e.target.value })} />
             </Field>
           </div>
+          {qualifications.length > 0 && (
+            <Field label="Mit Qualifikation" htmlFor="sf-needs" hint="Wer hier zählt, zählt auch bei den Angaben ohne Qualifikation mit.">
+              <select id="sf-needs" className="input" value={draft.qualificationId ?? ''} onChange={(e) => setDraft({ ...draft, qualificationId: e.target.value || null })}>
+                <option value="">egal</option>
+                {qualifications.map((q) => (
+                  <option key={q.id} value={q.id}>{q.name}</option>
+                ))}
+              </select>
+            </Field>
+          )}
           {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
           <div className="flex gap-2">
             <button className="btn-primary flex-1" disabled={busy}>{busy ? <Spinner /> : 'Speichern'}</button>

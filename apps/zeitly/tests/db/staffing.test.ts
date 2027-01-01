@@ -77,3 +77,28 @@ it('refuses what makes no sense', async () => {
   b.as(owner);
   for (const wrong of [{ days: [] }, { people: 0 }, { start: '25:00' }, { days: [8] }, { projectId: gate, departmentId: kitchen }, { projectId: owner }]) expect((await save({ ...RULE, ...wrong })).status, JSON.stringify(wrong)).toBe(400);
 });
+it('somebody with a qualification can be among them, and is not asked for twice', async () => {
+  b.as(owner);
+  await b.db.query(`update zt_shifts set deleted_at = now() where org_id = $1`, [b.orgId]);
+  const aid = (await b.db.query<{ id: string }>(`insert into zt_qualifications (org_id, name) values ($1,'Erste Hilfe') returning id`, [b.orgId])).rows[0].id;
+  const two = (await save({ ...RULE, days: [1], projectId: gate, people: 2 })).body.rule.id as string;
+  const one = (await save({ ...RULE, days: [1], projectId: gate, qualificationId: aid })).body.rule.id as string;
+  const missing = async () => Object.fromEntries((await week(owner)).gaps.map((g) => [g.ruleId === one ? 'aid' : g.ruleId === two ? 'any' : '?', g.missing]));
+  expect((await week(owner)).rules.find((r) => r.id === one)).toMatchObject({ qualificationId: aid, qualification: 'Erste Hilfe' });
+  // two are missing altogether, one of them with the paper
+  expect(await missing()).toEqual({ aid: 1, any: 1 });
+  await shift(guard, MONDAY, '18:00', '06:00', { project: gate });
+  expect(await missing()).toEqual({ aid: 1 });
+  // it has to be good on the day
+  await b.db.query(`insert into zt_user_qualifications (org_id, user_id, qualification_id, valid_until) values ($1,$2,$3,'2027-02-28')`, [b.orgId, guard, aid]);
+  expect(await missing()).toEqual({ aid: 1 });
+  await b.db.query(`update zt_user_qualifications set valid_until = null where user_id = $1`, [guard]);
+  expect(await missing()).toEqual({ any: 1 });
+  // an open shift that asks for it counts as well
+  await b.db.query(`update zt_shifts set user_id = null, needs = array[$2::uuid], status = 'draft' where org_id = $1 and deleted_at is null`, [b.orgId, aid]);
+  expect(await missing()).toEqual({ any: 1 });
+  expect((await save({ ...RULE, projectId: gate, qualificationId: owner })).status).toBe(400);
+  // what has been deleted since is not asked for any more
+  await b.db.query(`delete from zt_qualifications where id = $1`, [aid]);
+  expect((await week(owner)).rules.find((r) => r.id === one)).toMatchObject({ qualificationId: null, qualification: null });
+});

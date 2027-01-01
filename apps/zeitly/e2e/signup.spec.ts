@@ -934,6 +934,7 @@ test('the roster says where fewer people are planned than a place needs, and a t
   };
   await registerCompany(page, `Objekt ${tag} GmbH`, 'Robert Adler', `robert@${tag}.at`);
   expect((await office.request.post('/api/admin/projects', { data: { code: 'WS', name: 'Werk Süd' } })).ok()).toBe(true);
+  expect((await office.request.post('/api/admin/qualifications', { data: { name: 'Erste Hilfe' } })).ok()).toBe(true);
   // next week, all of it still to come
   await page.goto('/admin/dienstplan');
   await page.waitForLoadState('networkidle');
@@ -987,7 +988,33 @@ test('the roster says where fewer people are planned than a place needs, and a t
   await expect(page.getByRole('button', { name: /^So .*2 offen$/ })).toBeVisible();
   await page.getByRole('button', { name: 'Weitere', exact: true }).click();
   await page.getByRole('button', { name: 'Mindestbesetzung' }).click();
-  page.once('dialog', (d) => d.accept());
+  // one of the two has to know first aid; nobody planned does
+  await page.getByRole('button', { name: 'Weitere Angabe' }).click();
+  await page.getByLabel('Wo?').selectOption({ label: 'Werk Süd' });
+  await page.getByLabel('Von', { exact: true }).fill('18:00');
+  await page.getByLabel('Bis', { exact: true }).fill('06:00');
+  await page.getByLabel('Mit Qualifikation').selectOption({ label: 'Erste Hilfe' });
+  await shot('besetzung-quali');
+  await page.getByRole('button', { name: 'Speichern' }).click();
+  await expect(page.getByTestId('staffing-rules')).toContainText('1 Person mit „Erste Hilfe“');
+  await page.getByRole('button', { name: 'Schließen' }).click();
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await expect(gaps.first()).toContainText('1 Person mit „Erste Hilfe“');
+  await shot('besetzung-quali-plan');
+  await gaps.first().click();
+  // two are written out already: one of them asks for it now, instead of a third
+  await expect(page.getByRole('button', { name: 'Erste Hilfe', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: 'Speichern' }).click();
+  await expect(gaps).toHaveCount(3);
+  await page.getByRole('button', { name: 'Alle als offene Schichten eintragen' }).click();
+  await expect(page.getByText('3 offene Schichten verlangen jetzt die Qualifikation.')).toBeVisible();
+  await expect(page.getByTestId('staffing-gaps')).toHaveCount(0);
+  await expect(page.getByTestId('open-shifts').getByRole('button', { name: /18:00/ })).toHaveCount(14);
+  await shot('besetzung-quali-fertig');
+  await page.getByRole('button', { name: 'Mindestbesetzung' }).click();
+  page.on('dialog', (d) => d.accept());
+  await page.getByRole('button', { name: /^Löschen: Werk Süd/ }).first().click();
+  await expect(page.getByTestId('staffing-rules').getByRole('listitem')).toHaveCount(1);
   await page.getByRole('button', { name: /^Löschen: Werk Süd/ }).click();
   await expect(page.getByTestId('staffing-rules')).toHaveCount(0);
   await office.close();
