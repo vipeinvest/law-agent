@@ -1272,7 +1272,7 @@ test('a factory: one week is planned, and the groups move on by a shift every we
   await sheet.getByRole('group', { name: 'Wer arbeitet nie nachts?' }).getByRole('checkbox', { name: 'Leo Huber' }).check();
   await sheet.getByLabel('In wie viele Wochen danach?').selectOption('3');
   const ways = sheet.getByTestId('ways').getByRole('listitem');
-  await expect(ways.filter({ hasText: 'Josef Brandl' })).toHaveText(/Josef Brandl: KW \d+ ab 14:00, KW \d+ ab 22:00, KW \d+ ab 06:00$/);
+  await expect(ways.filter({ hasText: 'Josef Brandl' })).toHaveText(/Josef Brandl, Paula Teil: KW \d+ ab 14:00, KW \d+ ab 22:00, KW \d+ ab 06:00$/);
   await expect(ways.filter({ hasText: 'Leo Huber' })).toHaveText(/Leo Huber: KW \d+ ab 14:00, KW \d+ ab 06:00, KW \d+ ab 14:00$/);
   await expect(ways.filter({ hasText: 'Teilzeit' })).toHaveText('Paula Teil: nur an den Wochentagen dieser Woche, wegen der Teilzeit.');
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/wechsel.png` });
