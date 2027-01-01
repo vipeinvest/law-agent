@@ -6,6 +6,7 @@ import { Badge, Card, Field, Spinner } from '@/components/ui';
 import { fmtDate, fmtH, fmtNumber, WEEKDAYS_SHORT } from '@/lib/format';
 import { DayHoursFields, dayHoursProblem } from '@/components/DayHoursFields';
 import { fmtAmount } from '@/domain/pay-items';
+import { isKind } from '@/domain/employment-kind';
 import { leftOfLastYear } from '@/domain/read-text';
 import { onOwnDays, type VacationBasis } from '@/domain/vacation-basis';
 import { toISODate } from '@/domain/time';
@@ -239,6 +240,7 @@ function StaffImportOpen({ building, weekly, usual, year, midMonth, rules }: { /
     if (table && !done) await check(table, columns, { ...days, dayHours: null });
   }
 
+  const marginal = result?.rows.filter((r) => r.state === 'new' && r.marginal) ?? [];
   const inTurn = !!result?.rows.some((r) => r.state === 'new' && r.weeks);
   // the one for whom it would be the most vacation shows what is meant
   const most = result?.askVacation ? result.rows.flatMap((r) => (r.state === 'new' && r.vacationSaid ? [{ name: r.name, said: r.vacationSaid }] : [])).sort((a, b) => b.said.days / b.said.perWeek - a.said.days / a.said.perWeek)[0] : undefined;
@@ -260,7 +262,7 @@ function StaffImportOpen({ building, weekly, usual, year, midMonth, rules }: { /
     const all = [...new Map((table?.rows ?? []).flatMap((r) => (r[i]?.trim() ? [[r[i].trim().toLowerCase(), r[i].trim()] as const] : []))).values()];
     return `${all.slice(0, 3).join(', ')}${all.length > 3 ? ' …' : ''}`;
   };
-  const unused = table?.headers.filter((h, i) => !Object.values(columns).includes(i) && !offered.includes(i) && table.rows.some((r, k) => !skip.includes(k) && r[i]?.trim())) ?? [];
+  const unused = table?.headers.filter((h, i) => !Object.values(columns).includes(i) && !offered.includes(i) && table.rows.some((r, k) => !skip.includes(k) && r[i]?.trim() && !isKind(r[i]))) ?? [];
   const found = FIELDS.filter(([f]) => columns[f] != null);
   // all the fields only where something is left to decide
   const unclear = !!table && (columns.name == null && (columns.firstName == null || columns.lastName == null));
@@ -437,6 +439,11 @@ function StaffImportOpen({ building, weekly, usual, year, midMonth, rules }: { /
                 </>
               )}
             </div>
+          )}
+          {marginal.length > 0 && (
+            <p className="text-sm rounded-lg px-3 py-2 mt-2 bg-amber-50 text-amber-900 [overflow-wrap:anywhere]" data-testid="staff-marginal">
+              Geringfügig beschäftigt: {marginal.map((r) => r.name).join(', ')}. Trag {done ? 'jetzt' : 'danach'} unter „Stammdaten“ bei „Höchstens Stunden im Monat“ ein, wie viele Stunden sich mit dem Lohn ausgehen. Dann warnt der Dienstplan, bevor die Grenze überschritten ist.
+            </p>
           )}
           {!done && over40 && (
             <label className="flex items-start gap-2 text-sm mt-3" data-testid="staff-readiness">

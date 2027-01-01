@@ -6,6 +6,8 @@ vi.mock('next/headers', () => nextHeadersMock());
 
 import { getLastMails } from '@/lib/mail';
 import * as route from '@/app/api/admin/users/import/route';
+import { isKind } from '@/domain/employment-kind';
+import type { StaffRow } from '@/lib/staff-import';
 import { contractOn } from '@/domain/contract';
 import { addDays, toISODate } from '@/domain/time';
 import type { Employment } from '@/domain/types';
@@ -1011,6 +1013,18 @@ describe('people hired by the day', () => {
   it('are not those who come when they are needed', async () => {
     expect((await preview('Name;Wochenstunden\nBora Kaya;nach Bedarf')).rows[0]).toMatchObject({ weeklyMinutes: 0, byRoster: true });
     expect((await preview('Name;Wochenstunden\nBora Kaya;nach Bedarf')).rows[0].casual).toBeUndefined();
+  });
+  it('nobody gets a full week whose days say they come when needed', async () => {
+    const { rows } = await preview('Name;Std;Tage\nAnna Lang;38,5;Mo-Fr\nJan Ott;;nach Bedarf\nPetra Novak;20;nach Bedarf\nMia Berger;;nach Dienstplan');
+    expect(rows.slice(1).map((r: StaffRow) => [r.weeklyMinutes, r.usualHours, r.byRoster])).toEqual([[0, false, true], [1200, false, true], [2400, true, true]]);
+  });
+  it.each(['geringfügig', 'geringfügig beschäftigt', 'GfB geringfügig', 'Geringfügige'])('%s is told, because the roster can warn of the limit', async (kind) => {
+    const { rows } = await preview(`Name;Std;Anstellung\nAnna Lang;20;Teilzeit\nAmir Saric;8;${kind}`);
+    expect(rows.map((r: StaffRow) => !!r.marginal)).toEqual([false, true]);
+  });
+  it('a column that only says how somebody is employed needs no place of its own', () => {
+    for (const s of ['Vollzeit', 'teilzeit', 'fallweise beschäftigt', 'geringfügig', 'VZ', 'TZ']) expect(isKind(s), s).toBe(true);
+    for (const s of ['Leasing', 'Karenzvertretung', 'Vollzeit ab März', 'Service']) expect(isKind(s), s).toBe(false);
   });
   it('keep that in the contract', async () => {
     await run('Name;Wochenstunden\nFanny Fallweise;fallweise');

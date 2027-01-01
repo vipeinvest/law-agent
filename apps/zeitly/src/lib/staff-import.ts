@@ -5,6 +5,7 @@ import { z } from 'zod';
 import type { DbClient } from '@/db/client';
 import { parseEuro } from '@/domain/costs';
 import { parseDays, parseHours } from '@/domain/hours';
+import { CASUAL, isMarginal } from '@/domain/employment-kind';
 import { daysByNumber, onlyWhenCalled, parseDayLengths, parseDayTimes, parseWorkDays, twoLengths, weekInDays, weeksInTurn } from '@/domain/work-days';
 import { addDays, addYears, formatMinutes, toISODate } from '@/domain/time';
 import { isJob, jobColumns, paperColumns, paperIn, paperName } from '@/domain/staff-papers';
@@ -92,6 +93,8 @@ export interface StaffRow {
   byRoster: boolean;
   /** Hired by the day: each day is registered on its own. */
   casual?: true;
+  /** Marginally employed ("geringfügig"): the limit of hours in a month is for the company to enter. */
+  marginal?: true;
   startDate: string | null;
   /** Days ahead in the contract that somebody has to think of. */
   probation: string | null;
@@ -424,7 +427,6 @@ function withBreak(text: string, weeklyMinutes: number): { hours: DayHours; paus
 const minutesOf = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3));
 
 /** The part of a full week that a text speaks of: "50 %", "7/10 Dienst" in a pharmacy, "1/2 Stelle", "Vollzeit". Null where it is none, NaN where it makes no sense. */
-const CASUAL = /^fallweise(?:[- ]?beschäftigt(?:er?|e[:*]r)?| beschäftigung)?$/i;
 function shareOfFull(s: string): number | null {
   if (/^(vollzeit|vz|vollbeschäftigt|voll)$/i.test(s)) return 1;
   const [, percent] = /^(\d{1,3}(?:[.,]\d+)?) ?%$/.exec(s) ?? [];
@@ -583,6 +585,8 @@ function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: strin
     if (three) wrong('workDays', 'Drei Wochen im Wechsel gehen nur nach Dienstplan. Schreib „Dienstplan“ in die Spalte');
     const days = read<number[] | 'plan' | null>('workDays', null, (t) => (three ? 'plan' : (parseWorkDays(t) ?? daysByNumber(t, defaults.targetMode === 'plan'))), 'Arbeitstage unklar, z. B. Mo–Fr oder Dienstplan');
     const casual = r.some((c) => CASUAL.test(c.trim()));
+    // without hours, whoever comes when needed has no week to fill
+    const called = casual || onlyWhenCalled(cell('workDays'));
     // a number of days says nothing against the roster
     const byRoster = days === 'plan' || (casual && days === null) || (days === null && onlyWhenCalled(cell('weeklyHours'))) || (defaults.targetMode === 'plan' && (days === null || !!daysByNumber(cell('workDays'), true)));
     const workDays = [...new Set([...(Array.isArray(days) ? days : defaults.workDays), ...(byRoster ? [] : (school?.days ?? []))])].sort();
@@ -603,7 +607,7 @@ function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: strin
     }
     const inTurn = weeksInTurn(cell('workDays'));
     const perWeek = inTurn ? 4.5 : workDays.length;
-    const weeklyMinutes = read('weeklyHours', timed || (casual ? 0 : defaults.weeklyMinutes), (t) => weekHours(/^\d+([.,]\d+)?$/.test(share) ? `${share}%` : t, defaults.weeklyMinutes), 'Wochenstunden unklar, z. B. 38,5', hoursText);
+    const weeklyMinutes = read('weeklyHours', timed || (called ? 0 : defaults.weeklyMinutes), (t) => weekHours(/^\d+([.,]\d+)?$/.test(share) ? `${share}%` : t, defaults.weeklyMinutes), 'Wochenstunden unklar, z. B. 38,5', hoursText);
     const inHours = (f: StaffField) => /(?<!\p{L})(h|std|stunden)(?!\p{L})/u.test(heading(f)) || /\d ?(h|std\.?|stunden)$/i.test(cell(f));
     const vacation = (f: 'vacationDays' | 'vacationLeft') => (s: string) => {
       if (!inHours(f)) return ((n) => (n === null ? null : onOwnDays(n, perWeek, req.vacationBasis)))(parseDays(s));
@@ -620,11 +624,12 @@ function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: strin
       email,
       personnelNo: cell('personnelNo') || null,
       weeklyMinutes,
-      usualHours: !hoursText && !timed && !casual,
+      usualHours: !hoursText && !timed && !called,
       ...((share || shareOfFull(hoursText)) && { ofFull: true as const }),
       workDays,
       byRoster,
       ...(casual && { casual }),
+      ...(r.some(isMarginal) && { marginal: true as const }),
       startDate,
       probation: null,
       fixedTerm: null,
