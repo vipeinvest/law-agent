@@ -238,3 +238,20 @@ it('says what is not entered yet, to whoever may see it', async () => {
   expect(await left(boss)).toEqual(['zulagen: 1 Zulage aus den Zeiten', 'auslagen: Auslagen von 2 Personen']);
   await b.db.query(`delete from zt_expenses`);
 });
+
+it('the day allowance of a driver: also for the night before the first, and not on days of a journey', async () => {
+  const DAILY: Allowance = { ...FIELD, id: '44444444-4444-4444-8444-444444444444', label: 'Taggeld', amount: 12, minMinutes: 181, twelfths: true };
+  expect((await save([DAILY])).status).toBe(200);
+  const tour = async (from: string, to: string) => b.db.query(`update zt_time_entries set location = 'field', start_at = $2, end_at = $3 where id = $1`, [await b.entry(bert, from.slice(0, 10), '00:00', '01:00'), from, to]);
+  // ten in the evening until three, over the edge of the month
+  await tour('2026-02-28T21:00:00Z', '2026-03-01T02:00:00Z');
+  // Anna: three days from eight to one
+  expect(await brief()).toEqual(['Anna Arm Taggeld 15 eur, 3 da null', 'Bert Bein Taggeld 3 eur, 1 da null']);
+  expect(await brief(2)).toEqual(['Bert Bein Taggeld 2 eur, 1 da null']);
+  // what the person entered as a journey is paid there
+  await b.db.query(`insert into zt_journeys (org_id, user_id, from_date, from_time, to_date, to_time, destination, purpose) values ($1, $2, '2026-03-03', '07:00', '2026-03-04', '15:00', 'Graz', 'Lieferung')`, [b.orgId, anna]);
+  expect(await brief()).toEqual(['Anna Arm Taggeld 5 eur, 1 da null', 'Bert Bein Taggeld 3 eur, 1 da null']);
+  await b.db.query(`update zt_journeys set refused = 'kein Anspruch'`);
+  expect((await brief())[0]).toBe('Anna Arm Taggeld 15 eur, 3 da null');
+  await b.db.query(`delete from zt_journeys`);
+});

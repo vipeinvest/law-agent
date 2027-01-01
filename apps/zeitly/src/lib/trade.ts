@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { Db } from '@/db/client';
-import { allowancesOf, NIGHT_SUPPLEMENT, TRADES, type Allowance } from '@/domain/allowances';
+import { allowancesOf, dailyAllowance, NIGHT_SUPPLEMENT, TRADES, type Allowance } from '@/domain/allowances';
 import { FIRST_PLACES, placesOf, type Places } from '@/domain/places';
 import { leftOutToo } from '@/domain/payroll-file';
 import { audit, type AuditActor } from './audit';
@@ -10,9 +10,11 @@ import { inTx } from './locks';
 import { orgRules, type OrgRow } from './org';
 
 export const tradeSchema = z.object({
-  trade: z.enum(['Handel', 'Gastgewerbe', 'Bäckerei', 'Bau', 'Pflege', 'andere']),
+  trade: z.enum(['Handel', 'Gastgewerbe', 'Bäckerei', 'Bau', 'Pflege', 'Transport', 'andere']),
   /** Hotels and restaurants: what a whole night brings by the collective agreement; without it the supplement is entered later. */
   night: z.number().min(0.01).max(1000).nullable().optional(),
+  /** Transport: the day allowance for a whole day, which is in the wage table of the year; without it it is entered later. */
+  daily: z.number().min(0.01).max(1000).nullable().optional(),
 });
 export type Trade = z.infer<typeof tradeSchema>['trade'];
 
@@ -23,7 +25,7 @@ export const opensUpTo40 = (org: Pick<OrgRow, 'settings' | 'time_zone'>): boolea
 };
 
 /** Full time by the collective agreement, where it is not the 38.5 hours that the registration suggests to everybody. */
-const WEEK: Record<string, number> = { Bau: 2340, Pflege: 2220 };
+const WEEK: Record<string, number> = { Bau: 2340, Pflege: 2220, Transport: 2400 };
 /** The normal week is still what was suggested, or what a trade chosen before has set. */
 export const weekIsSuggested = (org: Pick<OrgRow, 'settings' | 'time_zone'>): boolean => orgRules(org).normalWeeklyMinutes === (WEEK[org.settings.trade as string] ?? 2310) && !org.settings.overtimeThresholdWeeklyMinutes && !org.settings.fullTimeWeeklyMinutes && !org.settings.defaultDayHours;
 
@@ -34,20 +36,20 @@ const untouched = (p: Places): boolean => p.list.join() === FIRST_PLACES.list.jo
  * Enters what the collective agreement of a trade usually has, so that nobody has to know where. What the company has
  * entered itself stays: allowances only come into an empty list, the hours up to 40 only where nothing was set.
  */
-export async function chooseTrade(db: Db, s: Session, actor: AuditActor, { trade, night }: z.infer<typeof tradeSchema>): Promise<{ added: string[] }> {
+export async function chooseTrade(db: Db, s: Session, actor: AuditActor, { trade, night, daily }: z.infer<typeof tradeSchema>): Promise<{ added: string[] }> {
   return inTx(db, async (c) => {
     const { rows } = await c.query<OrgRow>(`select * from zt_orgs where id = $1 for update`, [s.org.id]);
     const { settings } = rows[0];
     // whoever registered in December has times of that year, too
     const from = `${new Date(Date.now() - 31 * 86_400_000).getUTCFullYear()}-01`;
-    const template = trade === 'Gastgewerbe' ? (night ? [{ label: NIGHT_SUPPLEMENT, code: '', kind: 'hospitality' as const, place: null, minMinutes: 0, days: 'all' as const, unit: 'eur' as const, amount: night, departmentId: null }] : []) : (TRADES[trade] ?? []);
+    const template = trade === 'Gastgewerbe' ? (night ? [{ label: NIGHT_SUPPLEMENT, code: '', kind: 'hospitality' as const, place: null, minMinutes: 0, days: 'all' as const, unit: 'eur' as const, amount: night, departmentId: null }] : []) : trade === 'Transport' ? (daily ? [dailyAllowance(daily)] : []) : (TRADES[trade] ?? []);
     const allowances: Allowance[] = allowancesOf(settings).length ? [] : template.map((r) => ({ ...r, id: randomUUID(), from }));
     const upTo40 = trade === 'Handel' && opensUpTo40(rows[0]);
     // from 16 on, young people may work there until 23:00 and every other Sunday
     const youth = trade === 'Gastgewerbe' && settings.youthHospitality === undefined;
     const saturday = trade === 'Handel' && settings.freeSaturday === undefined;
     const weather = trade === 'Bau' && settings.badWeather === undefined;
-    const next = { trade, ...(weather && { badWeather: true }), ...(WEEK[trade] && weekIsSuggested(rows[0]) && { normalWeeklyMinutes: WEEK[trade] }), ...(trade === 'Bau' && untouched(placesOf(settings)) && { places: { ...FIRST_PLACES, standard: 'field' } }), ...(youth && { youthHospitality: true }), ...(saturday && { freeSaturday: true }), ...(allowances.length ? { allowances } : {}), ...(upTo40 ? { overtimeThresholdWeeklyMinutes: 2400, fullTimeWeeklyMinutes: 2400, differenceSurcharge: 'low', ...leftOutToo(settings) } : {}) };
+    const next = { trade, ...(weather && { badWeather: true }), ...(WEEK[trade] && weekIsSuggested(rows[0]) && { normalWeeklyMinutes: WEEK[trade] }), ...((trade === 'Bau' || trade === 'Transport') && untouched(placesOf(settings)) && { places: { ...FIRST_PLACES, standard: 'field' } }), ...(youth && { youthHospitality: true }), ...(saturday && { freeSaturday: true }), ...(allowances.length ? { allowances } : {}), ...(upTo40 ? { overtimeThresholdWeeklyMinutes: 2400, fullTimeWeeklyMinutes: 2400, differenceSurcharge: 'low', ...leftOutToo(settings) } : {}) };
     // what was entered for the trade before goes with it
     const gone = [...(trade !== 'Gastgewerbe' && settings.trade === 'Gastgewerbe' && settings.youthHospitality ? ['youthHospitality'] : []), ...(trade !== 'Handel' && settings.trade === 'Handel' && settings.freeSaturday ? ['freeSaturday'] : []), ...(trade !== 'Bau' && settings.trade === 'Bau' && settings.badWeather ? ['badWeather'] : [])];
     await c.query(`update zt_orgs set settings = (coalesce(settings, '{}'::jsonb) - $3::text[]) || $2::jsonb, updated_at = now() where id = $1`, [s.org.id, JSON.stringify(next), gone]);

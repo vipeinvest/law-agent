@@ -150,6 +150,41 @@ describe('allowances that follow from the records', () => {
     expect(describeAllowance(rule({ maxMinutes: 300 }))).toContain('„Außendienst“ bis 5 h');
     expect([{ minMinutes: 300, maxMinutes: 299 }, { kind: 'hospitality', place: null, unit: 'eur', amount: 20, maxMinutes: 300 }].map((r) => allowanceSchema.safeParse(rule(r as Partial<Allowance>)).success)).toEqual([false, false]);
   });
+  it('the day allowance of drivers: a twelfth for every hour begun, by calendar day, once they are away for more than three hours', () => {
+    // Monday 2 March 2026 on; times in UTC, one hour behind
+    const e = (from: string, to: string, more: object = {}) => ({ type: 'work', location: 'field', startAt: `2026-03-${from}:00.000Z`, endAt: `2026-03-${to}:00.000Z`, breakMinutes: 0, breaks: null, ...more }) as unknown as Day['entries'][number];
+    const daily = { unit: 'eur', amount: 27.6, minMinutes: 181, twelfths: true } as const;
+    const worth = (...days: Array<[number, Day['entries']]>) => count(daily, days.map(([w, entries]) => day(w, { entries })));
+    const one = (...entries: Day['entries']) => worth([1, entries]).qty;
+    expect([one(e('02T05:00', '02T08:00')), one(e('02T05:00', '02T08:01')), one(e('02T05:00', '02T13:30')), one(e('02T05:00', '02T19:00'))]).toEqual([0, 9.2, 20.7, 27.6]);
+    // away is away: the break and the way count
+    expect(one(e('02T05:00', '02T13:30', { breakMinutes: 45 }))).toBe(20.7);
+    expect(one(e('02T05:00', '02T07:00'), e('02T07:30', '02T09:00', { type: 'travel' }))).toBe(9.2);
+    // back at the depot in between, or for a long time at home: two tours, neither is long enough
+    expect(one(e('02T05:00', '02T07:30'), e('02T07:30', '02T08:30', { location: 'office' }), e('02T08:30', '02T11:00'))).toBe(0);
+    expect(one(e('02T05:00', '02T07:30'), e('02T12:00', '02T14:30'))).toBe(0);
+    // two long ones never bring more than a full day
+    expect(one(e('02T03:00', '02T10:00'), e('02T14:00', '02T21:00'))).toBe(27.6);
+    // a tour over midnight brings two hours on Monday and three on Tuesday, in one booking or two
+    expect(worth([1, [e('02T21:00', '03T02:00')]], [2, []])).toEqual({ days: 2, qty: 11.5 });
+    expect(worth([1, [e('02T21:00', '02T23:00')]], [2, [e('02T23:00', '03T02:00')]])).toEqual({ days: 2, qty: 11.5 });
+    // on call, and in the office, nobody is away
+    expect(one(e('02T05:00', '02T13:30', { type: 'oncall' }), e('02T05:00', '02T13:30', { location: 'office' }))).toBe(0);
+    expect(count({ ...daily, kind: 'work', place: null }, [day(1, { entries: [e('02T05:00', '02T13:30', { location: 'office' })] })]).qty).toBe(20.7);
+    expect(count({ ...daily, days: 'workdays' }, [day(6, { entries: [e('07T05:00', '07T13:30')] })]).qty).toBe(0);
+    expect(describeAllowance(rule(daily))).toBe('je Tag am Ort „Außendienst“ mit mehr als 3 h, je angefangene Stunde ein Zwölftel von 27,60 €');
+    const ok = (r: Partial<Allowance>) => allowanceSchema.safeParse(rule({ ...daily, ...r })).success;
+    expect([ok({}), ok({ kind: 'work', place: null }), ok({ unit: 'st', amount: null }), ok({ kind: 'night', place: null }), ok({ maxMinutes: 600 })]).toEqual([true, true, false, false, false]);
+  });
+  it('a tour over the edge of the month brings each month its own hours, and days with a journey bring none', () => {
+    const night = { type: 'work', location: 'field', startAt: '2026-03-31T20:00:00.000Z', endAt: '2026-04-01T01:00:00.000Z', breakMinutes: 0, breaks: null } as unknown as Day['entries'][number];
+    const last = day(2, { date: '2026-03-31', entries: [night] });
+    const first = day(3, { date: '2026-04-01' });
+    const daily = rule({ unit: 'eur', amount: 12, minMinutes: 181, twelfths: true });
+    expect(countAllowance(daily, [last], DEFAULT_PLACES, { after: first }).qty).toBe(2);
+    expect(countAllowance(daily, [first], DEFAULT_PLACES, { before: last }).qty).toBe(3);
+    expect(countAllowance(daily, [first], DEFAULT_PLACES, { before: last, journeyOn: (d) => d === '2026-04-01' }).qty).toBe(0);
+  });
   it('a day with a long interruption is a split one, however it was recorded', () => {
     const work = (from: string, to: string, more: object = {}) => ({ type: 'work', location: 'field', startAt: `2026-03-02T${from}:00Z`, endAt: `2026-03-02T${to}:00Z`, breakMinutes: 0, ...more }) as unknown as Day['entries'][number];
     const one = (entries: Day['entries'], more: Partial<Allowance> = {}) => countAllowance(rule({ kind: 'split', place: null, gapMinutes: 90, ...more }), [day(1, { workedMinutes: 480, entries })], DEFAULT_PLACES).days;

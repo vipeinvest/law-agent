@@ -41,12 +41,15 @@ export const allowanceSchema = z
     departmentId: z.string().uuid().nullable(),
     /** Only for hours of work: what they cost on top of the cost rate, in percent. Payroll is not told. */
     percent: z.number().min(0.01).max(500).optional(),
+    /** The amount is for a whole day away; every hour begun brings a twelfth of it, by calendar day, like the day allowance of drivers. */
+    twelfths: z.literal(true).optional(),
   })
   .refine((r) => (r.kind === 'place') === (r.place !== null))
   .refine((r) => (r.unit === 'eur') === (r.amount !== null))
   .refine((r) => r.percent === undefined || costsMore(r))
   .refine((r) => (r.kind === 'hours') === !!r.window)
   .refine((r) => (r.kind === 'split') === (r.gapMinutes !== undefined) && (r.kind !== 'split' || r.unit !== 'h'))
+  .refine((r) => !r.twelfths || (r.unit === 'eur' && (r.kind === 'place' || r.kind === 'work') && r.maxMinutes === undefined))
   .refine((r) => r.maxMinutes === undefined || (r.kind !== 'hospitality' && r.maxMinutes >= r.minMinutes))
   .refine((r) => r.kind !== 'hospitality' || (r.unit === 'eur' && !r.minMinutes && r.days === 'all'));
 export type Allowance = z.infer<typeof allowanceSchema>;
@@ -71,6 +74,8 @@ export const withAllowance = (all: Allowance[], rule: Allowance): Allowance[] =>
 export const NIGHT_SUPPLEMENT = 'Nachtarbeitszuschlag';
 const between = (label: string, start: string, end: string, days: Allowance['days'] = 'all'): Omit<Allowance, 'id' | 'from'> => ({ label, code: '', kind: 'hours', place: null, window: { start, end }, minMinutes: 0, days, unit: 'h', amount: null, departmentId: null });
 const away = (label: string, minMinutes: number, maxMinutes?: number): Omit<Allowance, 'id' | 'from'> => ({ label, code: '', kind: 'place', place: 'field', minMinutes, ...(maxMinutes && { maxMinutes }), days: 'all', unit: 'd', amount: null, departmentId: null });
+/** What drivers are paid for being on the road: how much for a whole day is in the wage table of the year. */
+export const dailyAllowance = (amount: number): Omit<Allowance, 'id' | 'from'> => ({ label: 'Taggeld', code: '', kind: 'place', place: 'field', minMinutes: 181, days: 'all', unit: 'eur', amount, twelfths: true, departmentId: null });
 /** What the collective agreements of some trades pay by the clock, to be entered at once. How much it is the payroll program knows. */
 export const TRADES: Record<string, Array<Omit<Allowance, 'id' | 'from'>>> = {
   Handel: [between('Mo–Fr 18:30 bis 20 Uhr', '18:30', '20:00', 'workdays'), between('Mo–Fr ab 20 Uhr', '20:00', '00:00', 'workdays'), between('Samstag 13 bis 18 Uhr', '13:00', '18:00', 'saturday')],
@@ -122,6 +127,8 @@ export interface Counting {
   /** The days on which the person was in the department. */
   counts: (date: ISODate) => boolean;
   holidayFactor: (date: ISODate) => number;
+  /** The day belongs to a journey the person has entered, which is paid by itself. */
+  journeyOn?: (date: ISODate) => boolean;
   before?: Day;
   after?: Day;
 }
@@ -193,19 +200,49 @@ function windowMinutes(r: Allowance, d: Day, { tz, travelIsWork, holidayFactor }
   return Math.min(d.workedMinutes, sum); // a break that is taken off by itself
 }
 
+/** Whoever is back at the depot for longer than this sets out on another tour. */
+const TOUR_GAP = 90;
+/** How many twelfths of a day's rate each calendar day brings: away counts from leaving to coming back, with breaks and the way. */
+function daysAway(r: Allowance, days: Day[], places: Places, c: Counting): Array<{ date: ISODate; twelfths: number }> {
+  const tours: Array<{ from: string; to: string }> = [];
+  let open = false;
+  const entries = days.flatMap((d) => d.entries).filter((e): e is Timed => (e.type === 'work' || isTravel(e.type)) && !!e.startAt && !!e.endAt);
+  for (const e of entries.sort((a, b) => a.startAt.localeCompare(b.startAt))) {
+    const [from, to] = [wholeMinute(e.startAt), wholeMinute(e.endAt)];
+    const last = tours[tours.length - 1];
+    if (r.kind === 'place' && !isAt(r, e.location, places)) open = false;
+    else if (open && minutesBetween(last.to, from) <= TOUR_GAP) last.to = to > last.to ? to : last.to;
+    else open = tours.push({ from, to }) > 0;
+  }
+  const sum = new Map<ISODate, number>();
+  for (const { from, to } of tours) {
+    if (minutesBetween(from, to) < Math.max(1, r.minMinutes)) continue;
+    for (let day = toISODate(from, c.tz); day <= toISODate(to, c.tz); day = addDays(day, 1)) {
+      const [a, b] = [localDateTimeToInstant(day, '00:00', c.tz), localDateTimeToInstant(addDays(day, 1), '00:00', c.tz)];
+      const minutes = minutesBetween(from > a ? from : a, to < b ? to : b);
+      if (minutes > 0) sum.set(day, Math.min(12, (sum.get(day) ?? 0) + Math.ceil(minutes / 60)));
+    }
+  }
+  return [...sum].filter(([date]) => onDay(r, isoWeekday(date), c.holidayFactor(date)) && !c.journeyOn?.(date)).map(([date, twelfths]) => ({ date, twelfths }));
+}
+
+/** A place keeps its earlier names in old bookings. */
+function isAt(r: Allowance, location: string, places: Places): boolean {
+  const at = r.place && currentPlace(places, r.place);
+  return location === r.place || (!!at && currentPlace(places, location as never) === at);
+}
+
 /** Minutes of the day that count for this allowance; 0 when it does not count. */
 function minutesOf(r: Allowance, d: Day, places: Places): number {
   // hours between two times were looked at one by one
   if (r.kind !== 'hours' && !onDay(r, d.weekday, d.holidayFactor)) return 0;
   if (r.kind === 'split' && longestPause(workOf(d, true).sort((a, b) => a.startAt.localeCompare(b.startAt))) < r.gapMinutes!) return 0;
-  // a place keeps its earlier names in old bookings
-  const at = r.place && currentPlace(places, r.place);
   const minutes =
     r.kind === 'oncall' ? d.oncallMinutes
     : r.kind === 'night' || r.kind === 'hours' ? d.nightMinutes
     : r.kind === 'work' || r.kind === 'split' ? d.workedMinutes
     // the break that is taken off by itself is still in the hours of the places
-    : Math.min(d.workedMinutes, Object.entries(d.locations).reduce((n, [l, m]) => n + (l === r.place || (at && currentPlace(places, l as never) === at) ? (m ?? 0) : 0), 0));
+    : Math.min(d.workedMinutes, Object.entries(d.locations).reduce((n, [l, m]) => n + (isAt(r, l, places) ? (m ?? 0) : 0), 0));
   return minutes >= Math.max(1, r.minMinutes) && minutes <= (r.maxMinutes ?? Infinity) ? minutes : 0;
 }
 
@@ -218,6 +255,10 @@ export function countAllowance(r: Allowance, month: Day[], places: Places, more:
   if (r.kind === 'hospitality') {
     const nights = hospitalityNights(days, c).filter((n) => mine(n.day));
     return { days: nights.length, qty: nights.reduce((n, { sixths }) => n + Math.round(shareOf(sixths, r.amount!) * 100), 0) / 100 };
+  }
+  if (r.twelfths) {
+    const away = daysAway(r, days, places, c).filter((d) => mine(d.date));
+    return { days: away.length, qty: away.reduce((n, d) => n + Math.round((r.amount! * 100 * d.twelfths) / 12), 0) / 100 };
   }
   const list =
     r.kind === 'hours' ? joinNights(days.map((d) => ({ ...d, nightMinutes: windowMinutes(r, d, c) })), 'night', c.tz)
@@ -273,7 +314,7 @@ export function describeAllowance(r: Allowance, department?: string | null): str
     r.days === 'off' && 'nur Sa, So und Feiertage',
     r.days === 'sunday' && 'nur Sonntag und Feiertage',
     r.departmentId && `nur ${department ?? 'eine gelöschte Abteilung'}`,
-    r.unit === 'eur' ? `${fmtAmount(r.amount!, 'eur')} je Tag` : r.unit === 'h' ? 'gemeldet werden die Stunden' : `gemeldet wird die Zahl der Tage${r.unit === 'd' ? '' : ` (${PAY_UNITS[r.unit]})`}`,
+    r.twelfths ? `je angefangene Stunde ein Zwölftel von ${fmtAmount(r.amount!, 'eur')}` : r.unit === 'eur' ? `${fmtAmount(r.amount!, 'eur')} je Tag` : r.unit === 'h' ? 'gemeldet werden die Stunden' : `gemeldet wird die Zahl der Tage${r.unit === 'd' ? '' : ` (${PAY_UNITS[r.unit]})`}`,
     r.percent && `${fmtPercent(r.percent)} in den Kosten`,
   ].filter(Boolean).join(', ');
 }

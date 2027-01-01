@@ -6,24 +6,24 @@ import { TRADES } from '@/domain/allowances';
 import { parseAmount } from '@/domain/pay-items';
 import type { Trade } from '@/lib/trade';
 
-const CHOICES: Array<[Trade, string]> = [['Handel', 'Handel'], ['Gastgewerbe', 'Gastronomie oder Hotel'], ['Bäckerei', 'Bäckerei'], ['Bau', 'Bau'], ['Pflege', 'Pflege und Betreuung'], ['andere', 'andere Branche']];
+const CHOICES: Array<[Trade, string]> = [['Handel', 'Handel'], ['Gastgewerbe', 'Gastronomie oder Hotel'], ['Bäckerei', 'Bäckerei'], ['Bau', 'Bau'], ['Pflege', 'Pflege und Betreuung'], ['Transport', 'Transport'], ['andere', 'andere Branche']];
 
 /** The trade sets up the allowances that its collective agreement usually has. `own`: those that are there already, nothing is added to them; `upTo40`: nobody has said yet when overtime begins. */
 export function TradeForm({ own, upTo40, weekOpen }: { own: number; upTo40: boolean; /** The week is still the suggested one. */ weekOpen: boolean }) {
   const router = useRouter();
   const [trade, setTrade] = useState<Trade | null>(null);
-  const [night, setNight] = useState('');
+  const [amount, setAmount] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   async function save(e: FormEvent) {
     e.preventDefault();
     if (!trade) return setError('Bitte eine Branche wählen.');
-    const asked = trade === 'Gastgewerbe' && own === 0 && !!night.trim();
-    const amount = asked ? parseAmount(night) : null;
-    if (asked && !(amount && amount <= 1000)) return setError('Bitte den Betrag in Euro angeben, z. B. 28,50, oder das Feld leer lassen.');
+    const field = own === 0 && (trade === 'Gastgewerbe' ? 'night' : trade === 'Transport' ? 'daily' : null);
+    const euro = field && amount.trim() ? parseAmount(amount) : undefined;
+    if (euro !== undefined && !(euro && euro <= 1000)) return setError('Bitte den Betrag in Euro angeben, z. B. 28,50, oder das Feld leer lassen.');
     setBusy(true);
     setError(null);
-    const res = await fetch('/api/admin/trade', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ trade, night: amount }) }).catch(() => null);
+    const res = await fetch('/api/admin/trade', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ trade, ...(field && euro && { [field]: euro }) }) }).catch(() => null);
     setBusy(false);
     if (!res) return setError('Nicht gespeichert: Keine Verbindung. Bitte nochmals versuchen.');
     if (!res.ok) return setError((await res.json().catch(() => null))?.error || 'Nicht gespeichert.');
@@ -33,7 +33,7 @@ export function TradeForm({ own, upTo40, weekOpen }: { own: number; upTo40: bool
     <form onSubmit={save} className="mt-3 max-w-md space-y-3">
       <div className="flex flex-wrap gap-2" role="group" aria-label="Branche">
         {CHOICES.map(([value, label]) => (
-          <button key={value} type="button" aria-pressed={trade === value} className={`btn btn-sm border ${trade === value ? 'border-brand bg-brand-soft text-brand' : 'btn-ghost border-line'}`} onClick={() => { setTrade(value); setError(null); }}>
+          <button key={value} type="button" aria-pressed={trade === value} className={`btn btn-sm border ${trade === value ? 'border-brand bg-brand-soft text-brand' : 'btn-ghost border-line'}`} onClick={() => { setTrade(value); setAmount(''); setError(null); }}>
             {label}
           </button>
         ))}
@@ -52,7 +52,17 @@ export function TradeForm({ own, upTo40, weekOpen }: { own: number; upTo40: bool
       )}
       {trade === 'Gastgewerbe' && own === 0 && (
         <Field label="Nachtarbeitszuschlag für eine ganze Nacht (€)" htmlFor="trade-night" hint="Steht im Kollektivvertrag. Für kürzere Nächte rechnet Fairhours den Anteil aus. Leer lassen, wenn bei euch niemand nach Mitternacht arbeitet.">
-          <input id="trade-night" className="input" inputMode="decimal" value={night} onChange={(e) => setNight(e.target.value)} placeholder="28,50" autoComplete="off" />
+          <input id="trade-night" className="input" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="28,50" autoComplete="off" />
+        </Field>
+      )}
+      {trade === 'Transport' && (
+        <p className="text-sm">
+          {weekOpen && 'Die normale Woche hat nach dem Kollektivvertrag 40 Stunden statt 38,5. '}Als Arbeitsort steht „Außendienst“ zuerst. Wer im Büro oder Lager arbeitet, wählt den Ort beim Stempeln, denn das Taggeld zählt nur unterwegs. Für Lenker:innen von Fahrzeugen über 3,5 t oder Bussen gelten eigene Ruhezeiten, sobald du es bei ihnen unter „Stammdaten“ ankreuzt.
+        </p>
+      )}
+      {trade === 'Transport' && own === 0 && (
+        <Field label="Taggeld für einen ganzen Tag (€)" htmlFor="trade-daily" hint="Steht in der Lohnordnung. Bei mehr als 3 Stunden unterwegs rechnet Fairhours für jede angefangene Stunde ein Zwölftel. Leer lassen, wenn ihr keines zahlt.">
+          <input id="trade-daily" className="input" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="27,60" autoComplete="off" />
         </Field>
       )}
       {error && (

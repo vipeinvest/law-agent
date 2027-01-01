@@ -185,3 +185,17 @@ it('care: a week of 37 hours, and nights and Sundays that never count twice', as
   await choose({ trade: 'Pflege' });
   expect(orgRules(await b.org()).normalWeeklyMinutes).toBe(2400);
 });
+
+it('a haulier gets 40 hours a week and the day allowance, if the amount is known', async () => {
+  await fresh({ normalWeeklyMinutes: 2310, places: { list: ['site:Betrieb', 'remote', 'field'], standard: 'site:Betrieb', former: [] } });
+  expect(await choose({ trade: 'Transport' })).toEqual([200, []]);
+  expect(await state()).toMatchObject({ trade: 'Transport', allowances: [], from: 2400, full: 2400 });
+  expect(orgPlaces(await b.org()).standard).toBe('field');
+  expect(await choose({ trade: 'Transport', daily: 27.6 })).toEqual([200, ['Taggeld']]);
+  expect(allowancesOf((await b.org()).settings)).toMatchObject([{ kind: 'place', place: 'field', unit: 'eur', amount: 27.6, minMinutes: 181, twelfths: true }]);
+  // an amount that belongs to another trade does nothing, and a week of their own stays
+  await fresh({ normalWeeklyMinutes: 2340 });
+  expect(await choose({ trade: 'Transport', night: 28.5 })).toEqual([200, []]);
+  expect((await state()).full).toBe(2340);
+  expect((await choose({ trade: 'Transport', daily: 0 }))[0]).toBe(400);
+});

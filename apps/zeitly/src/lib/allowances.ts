@@ -15,6 +15,7 @@ import { audit, type AuditActor } from './audit';
 import type { Session } from './auth';
 import { departmentOn, listDepartments } from './departments';
 import { payrollMonth, type OrgMonth } from './export/common';
+import { LAST_DAY } from './journeys';
 import { inTx } from './locks';
 import { orgRules, type OrgRow, type UserRow } from './org';
 import { insertPayItem, lockPayItems, payItems, type PayItem } from './pay-items';
@@ -52,7 +53,7 @@ type Edges = Map<string, { before?: Day; after?: Day }>;
 async function edgesOf(db: DbClient, org: OrgRow, { year, month, employees }: OrgMonth): Promise<Edges> {
   const edges: Edges = new Map();
   const first = `${year}-${String(month).padStart(2, '0')}`;
-  if (!allowancesIn(allowancesOf(org.settings), first).some((r) => ['oncall', 'night', 'hours', 'hospitality'].includes(r.kind))) return edges;
+  if (!allowancesIn(allowancesOf(org.settings), first).some((r) => r.twelfths || ['oncall', 'night', 'hours', 'hospitality'].includes(r.kind))) return edges;
   const { from, to } = monthRange(year, month);
   const ids = employees.map((e) => e.user.id);
   const rules = orgRules(org);
@@ -70,11 +71,21 @@ async function edgesOf(db: DbClient, org: OrgRow, { year, month, employees }: Or
   return edges;
 }
 
-export async function suggestionsOf(db: DbClient, org: OrgRow, month: OrgMonth, items: PayItem[]): Promise<Suggestion[]> {
-  return suggestions(org, month, items, await edgesOf(db, org, month));
+/** Days of the month with a journey that was not turned down, by person: their day allowance is paid with the journey. */
+async function journeysOf(db: DbClient, org: OrgRow, { year, month }: OrgMonth): Promise<Map<string, Array<{ from: ISODate; to: ISODate }>>> {
+  const byUser = new Map<string, Array<{ from: ISODate; to: ISODate }>>();
+  if (!allowancesOf(org.settings).some((r) => r.twelfths)) return byUser;
+  const { from, to } = monthRange(year, month);
+  const { rows } = await db.query<{ user_id: string; from: ISODate; to: ISODate }>(`select user_id, to_char(from_date, 'YYYY-MM-DD') as from, to_char(${LAST_DAY}, 'YYYY-MM-DD') as to from zt_journeys where org_id = $1 and refused is null and from_date <= $3 and to_date >= $2`, [org.id, from, to]);
+  for (const r of rows) byUser.set(r.user_id, [...(byUser.get(r.user_id) ?? []), r]);
+  return byUser;
 }
 
-function suggestions(org: OrgRow, month: OrgMonth, items: PayItem[], edges: Edges): Suggestion[] {
+export async function suggestionsOf(db: DbClient, org: OrgRow, month: OrgMonth, items: PayItem[]): Promise<Suggestion[]> {
+  return suggestions(org, month, items, await edgesOf(db, org, month), await journeysOf(db, org, month));
+}
+
+function suggestions(org: OrgRow, month: OrgMonth, items: PayItem[], edges: Edges, journeys: Awaited<ReturnType<typeof journeysOf>>): Suggestion[] {
   const places = placesOf(org.settings);
   const first = `${month.year}-${String(month.month).padStart(2, '0')}`;
   const rules = orgRules(org);
@@ -86,6 +97,7 @@ function suggestions(org: OrgRow, month: OrgMonth, items: PayItem[], edges: Edge
         travelIsWork: rules.travelCountsAsWork,
         counts: (d) => !r.departmentId || departmentOn(e.user, d) === r.departmentId,
         holidayFactor: (d) => holidays.get(d)?.factor ?? 0,
+        journeyOn: (d) => !!journeys.get(e.user.id)?.some((j) => j.from <= d && d <= j.to),
         ...edges.get(e.user.id),
       });
       const own = items.filter((i) => i.userId === e.user.id && (i.allowance ? i.allowance === r.id : sameItem(i, r)));

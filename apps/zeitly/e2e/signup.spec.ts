@@ -1179,3 +1179,61 @@ test('a caterer: many who come when needed stay out of the way, and one question
   await shot('catering-handy');
   await office.close();
 });
+
+test('a haulier: the day allowance of the drivers comes from their clock', async ({ browser, baseURL }) => {
+  test.setTimeout(120_000);
+  const tag = Array.from({ length: 6 }, () => String.fromCharCode(97 + Math.floor(Math.random() * 26))).join('');
+  const office = await browser.newContext({ baseURL, extraHTTPHeaders: { 'x-forwarded-for': `10.97.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}` }, viewport: { width: 1280, height: 900 } });
+  const page = await office.newPage();
+  const shot = async (name: string) => {
+    if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/${name}.png`, fullPage: true });
+  };
+  await registerCompany(page, `Fracht ${tag} GmbH`, 'Frieda Fracht', `frieda@${tag}.at`);
+  await page.goto('/admin');
+  await page.waitForLoadState('networkidle');
+  await page.getByText('Branche wählen').click();
+  await page.getByRole('button', { name: 'Transport', exact: true }).click();
+  await page.getByLabel('Taggeld für einen ganzen Tag (€)').fill('viel');
+  const save = page.getByLabel('Taggeld für einen ganzen Tag (€)').locator('xpath=ancestor::form').getByRole('button', { name: 'Speichern' });
+  await save.click();
+  await expect(page.getByText('Bitte den Betrag in Euro angeben, z. B. 28,50, oder das Feld leer lassen.')).toBeVisible();
+  await page.getByLabel('Taggeld für einen ganzen Tag (€)').fill('27,60');
+  await shot('transport-branche');
+  await save.click();
+  await expect(page.getByText('Transport. Eine Zulage wird mitgezählt.')).toBeVisible();
+
+  const made = await office.request.post('/api/admin/users', { data: { name: 'Dora Diesel', email: null, role: 'employee', personnelNo: null, managerId: null, employment: { weeklyMinutes: 2400, workDays: [1, 2, 3, 4, 5], recordMode: 'full', gleitzeit: false, vacationDaysPerYear: 25, openingBalanceMinutes: 0, allIn: false, startDate: '2026-01-01', trackingStart: '2026-01-01' } } });
+  expect(made.ok(), await made.text()).toBe(true);
+  const { id } = (await made.json()).user;
+  for (const [date, start, end, endNextDay, location] of [['2026-04-07', '06:00', '14:30', false, 'field'], ['2026-04-08', '22:00', '03:00', true, 'field'], ['2026-04-10', '08:00', '16:00', false, 'remote']] as const) {
+    const r = await office.request.post('/api/entries', { data: { userId: id, date, start, end, endNextDay, type: 'work', location } });
+    expect(r.ok(), await r.text()).toBe(true);
+  }
+  await page.goto('/admin/export?m=2026-04');
+  await page.waitForLoadState('networkidle');
+  // nine hours on Tuesday, two on Wednesday and three on Thursday
+  await page.getByRole('button', { name: 'Ansehen und übernehmen' }).click();
+  const list = page.getByTestId('allowance-list');
+  await expect(list).toContainText('Dora Diesel');
+  await expect(list).toContainText('3 Tage');
+  await expect(list).toContainText('32,20 €');
+  await page.getByRole('dialog').getByRole('button', { name: 'Schließen' }).click();
+
+  // the rule itself, and the same again as a template
+  await page.getByRole('button', { name: 'Aus den Zeiten berechnen' }).click();
+  const form = page.getByRole('dialog');
+  await expect(form.getByTestId('allowance-rules')).toContainText('je Tag am Ort „Außendienst“ mit mehr als 3 h, je angefangene Stunde ein Zwölftel von 27,60 €');
+  await form.getByRole('button', { name: 'Taggeld ändern' }).click();
+  await expect(form.getByLabel('Was gemeldet wird')).toHaveValue('twelfths');
+  await form.getByLabel('Euro für den ganzen Tag').fill('30');
+  await expect(form.getByLabel('Bis höchstens (optional)')).toHaveCount(0);
+  await form.getByRole('button', { name: 'Speichern' }).click();
+  await expect(form.getByTestId('allowance-rules')).toContainText('ein Zwölftel von 30,00 €');
+  await form.getByRole('button', { name: 'Weitere Zulage' }).click();
+  await form.getByRole('button', { name: 'Transport' }).click();
+  await expect(form.getByLabel('Ab wie vielen Stunden am Tag (optional)')).toHaveValue('3:01');
+  await page.setViewportSize({ width: 360, height: 740 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+  await shot('transport-zulage');
+  await office.close();
+});
