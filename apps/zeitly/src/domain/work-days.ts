@@ -1,3 +1,5 @@
+import { parseHours } from './hours';
+
 /** Work days the way people write them into a list: "Mo-Fr", "Sa, So", "Mittwoch bis Sonntag", "nach Dienstplan". */
 const NAMES = ['montags?', 'dienstags?', 'mittwochs?', 'donnerstags?', 'freitags?', 'samstags?|sonnabends?', 'sonntags?'];
 const SHORT = ['mo', 'di', 'mi', 'do', 'fr', 'sa', 'so'];
@@ -9,20 +11,44 @@ const dayOf = (word: string) => 1 + Math.max(SHORT.indexOf(word), NAMES.findInde
 const TIME = '(\\d{1,2})(?:[:.](\\d{2}))?';
 const TIMES = new RegExp(`([^\\d]*)${TIME}\\s*(?:uhr|h)?\\s*(?:[-–—]|bis)\\s*${TIME}\\s*(?:uhr\\b|h\\b)?`, 'y');
 
-/** Days with their times: "Mo/Mi/Fr 7:30-13:00, Di+Do 12:00-18:30". Null unless the whole text says just that, once for each day. */
-export function parseDayTimes(text: string): Record<number, { from: string; to: string }> | null {
+export type DayTimes = Record<number, Array<{ from: string; to: string }>>;
+
+/** Days with their times: "Mo/Mi/Fr 7:30-13:00, Di+Do 12:00-18:30", also in parts: "Mo-Fr 5-8 und 17-20". Null unless the whole text says just that, without times that overlap. */
+export function parseDayTimes(text: string): DayTimes | null {
   const t = text.trim().toLowerCase().replace(/[\s.,;]+$/, '');
-  const out: Record<number, { from: string; to: string }> = {};
+  const out: DayTimes = {};
+  let days: number[] | null = null;
   TIMES.lastIndex = 0;
   for (let at = 0; at < t.length; at = TIMES.lastIndex) {
     const m = TIMES.exec(t);
     if (!m) return null;
-    const days = daysIn(m[1].replace(/^[\s,;:]+|[\s,;:]+$/g, ''));
+    // another part of the days before
+    if (!days || !/^\s*(?:[,;+&/]|und)\s*$/.test(m[1])) days = daysIn(m[1].replace(/^[\s,;:]+|[\s,;:]+$/g, ''));
     const [from, to] = [[m[2], m[3]], [m[4], m[5]]].map(([h, min]) => `${h.padStart(2, '0')}:${min ?? '00'}`);
-    if (!days || from >= to || to > '24:00' || [from, to].some((x) => x.slice(3) > '59') || days.some((d) => out[d])) return null;
-    for (const d of days) out[d] = { from, to };
+    if (!days || from >= to || to > '24:00' || [from, to].some((x) => x.slice(3) > '59') || days.some((d) => out[d]?.some((x) => from < x.to && x.from < to))) return null;
+    for (const d of days) out[d] = [...(out[d] ?? []), { from, to }].sort((x, y) => x.from.localeCompare(y.from));
   }
   return Object.keys(out).length ? out : null;
+}
+
+const LENGTH = /([^\d]*?)(?:\bje\s*)?(\d{1,2}(?:[.,]\d{1,2}|:[0-5]\d)?)\s*(?:h|std|stunden?)(?![\p{L}])\.?(?:\s*(?:pro|je|\/|am)\s*tag(?!\p{L})|\s*täglich)?/uy;
+/** More in a week than that is none: "Mo-Fr 38,5 h" and "Mo-Fr 10 h" mean the week. */
+const WEEK = 48 * 60;
+
+/** Days with their length in minutes: "Mo, Mi, Fr 5 Std", "Mo-Do 8,5 h, Fr 4,5 h". */
+export function parseDayLengths(text: string): Record<number, number> | null {
+  const t = text.trim().toLowerCase().replace(/[\s.,;]+$/, '');
+  const out: Record<number, number> = {};
+  LENGTH.lastIndex = 0;
+  for (let at = 0; at < t.length; at = LENGTH.lastIndex) {
+    const m = LENGTH.exec(t);
+    const days = m && daysIn(m[1].replace(/^[\s,;:]+|[\s,;:]+$/g, ''));
+    const minutes = m && parseHours(m[2]);
+    if (!days || !minutes || days.some((d) => out[d])) return null;
+    for (const d of days) out[d] = minutes;
+  }
+  const all = Object.values(out).reduce((n, m) => n + m, 0);
+  return all > 0 && all <= WEEK ? out : null;
 }
 
 /** ISO weekdays, 'plan' for changing days by the roster, or null when the text names no days. */
@@ -31,7 +57,7 @@ export function parseWorkDays(text: string): number[] | 'plan' | null {
   // only these words: "macht den Dienstplan" says something else
   const words = t.split(/[^\p{L}]+/u).filter(Boolean);
   if (words.some((w) => CHANGING.test(w)) && words.every((w) => CHANGING.test(w) || /^(je|nach|laut|lt|gemäß|dem|tage)$/.test(w))) return 'plan';
-  const times = /\d/.test(t) && parseDayTimes(t);
+  const times = /\d/.test(t) && (parseDayTimes(t) ?? parseDayLengths(t));
   if (times) return Object.keys(times).map(Number);
   const changing = words.filter((w) => CHANGING.test(w));
   if (!changing.length) return daysIn(t.replace(/^(?:nur|immer|jeden)\s+/, ''));

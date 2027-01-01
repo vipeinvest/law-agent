@@ -4,7 +4,7 @@ import { z } from 'zod';
 import type { DbClient } from '@/db/client';
 import { parseEuro } from '@/domain/costs';
 import { parseDays, parseHours } from '@/domain/hours';
-import { daysByNumber, parseDayTimes, parseWorkDays } from '@/domain/work-days';
+import { daysByNumber, parseDayLengths, parseDayTimes, parseWorkDays } from '@/domain/work-days';
 import { addDays, addYears, formatMinutes, toISODate } from '@/domain/time';
 import { fitsWeek, usualDayHours, type DayHours } from '@/domain/day-hours';
 import { readPhone } from '@/domain/phone';
@@ -298,9 +298,11 @@ const filled = (s: string | undefined) => (s && !/^[-–—\s]*$/.test(s) ? s.no
 /** Excel hands over 38.333333333 for a calculated cell. */
 const short = (s: string) => (/^[+-]?\d+[.,]\d{3,}$/.test(s) ? String(Math.round(Number(s.replace(',', '.')) * 100) / 100) : s);
 
-/** How long the days are by the times in the list, with half an hour of break on days over six hours or without it. */
-const lengthsOf = (times: NonNullable<ReturnType<typeof parseDayTimes>>, pause: number): DayHours =>
-  Object.fromEntries(Object.entries(times).map(([d, x]) => [d, minutesOf(x.to) - minutesOf(x.from)] as const).map(([d, m]) => [d, m > 360 ? m - pause : m]));
+/** How long the days are by the list: as it says, or from the times, with half an hour of break on days over six hours or without it. Between two parts of a day is the break. */
+const lengthsOf = (text: string, pause: number): DayHours | null => {
+  const times = parseDayTimes(text);
+  return times ? Object.fromEntries(Object.entries(times).map(([d, x]) => [d, x.reduce((n, w) => n + minutesOf(w.to) - minutesOf(w.from), 0) - (x.length === 1 && minutesOf(x[0].to) - minutesOf(x[0].from) > 360 ? pause : 0)])) : parseDayLengths(text);
+};
 const minutesOf = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3));
 
 /** Hours of the week, also as "20 Std/Woche" or as a share of full-time work. */
@@ -440,9 +442,9 @@ function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: strin
     const share = inPercent ? hoursText : heading('weeklyHours').includes('ausmaß') && /^(1|[01][.,]\d+)$/.test(hoursText) ? String(Number(hoursText.replace(',', '.')) * 100) : '';
     const startDate = read<string | null>('startDate', null, hireDate, 'Eintritt unklar, z. B. 01.09.2020');
     const weeks = startDate && addYears(startDate, SERVICE_YEARS) <= today ? 6 : 5;
-    const times = byRoster ? null : parseDayTimes(cell('workDays'));
+    const times = byRoster ? null : lengthsOf(cell('workDays'), 30);
     // without a number for the week the times say it
-    const timed = times && !hoursText ? Object.values(lengthsOf(times, 30)).reduce((n: number, m) => n + (m ?? 0), 0) : 0;
+    const timed = times && !hoursText ? Object.values(times).reduce((n: number, m) => n + (m ?? 0), 0) : 0;
     const row: StaffRow = {
       row: i + 1,
       state: 'new',
@@ -485,7 +487,7 @@ function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: strin
     if (born ? born >= today : bornText || r.some((c) => APPRENTICE.test(c))) row.ageUnknown = true;
     row.dayHours = usualDayHours(usual, { weeklyMinutes: row.weeklyMinutes, workDays, targetMode: byRoster ? 'plan' : undefined });
     if (times) {
-      const hours = [0, 30].map((pause) => lengthsOf(times, pause)).find((h) => fitsWeek(Object.keys(h).map(Number), row.weeklyMinutes, h));
+      const hours = [0, 30].map((pause) => lengthsOf(cell('workDays'), pause)!).find((h) => fitsWeek(Object.keys(h).map(Number), row.weeklyMinutes, h));
       if (hours) row.dayHours = new Set(Object.values(hours)).size > 1 ? hours : undefined;
       else (row.datesLeftOut ??= []).push(`Zeiten „${cell('workDays')}“ ergeben nicht ${formatMinutes(row.weeklyMinutes)} h pro Woche, ${row.dayHours ? 'es gelten die üblichen Tageslängen' : 'die Tage sind gleich lang verteilt'}`);
     }

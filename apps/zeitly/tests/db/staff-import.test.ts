@@ -428,6 +428,21 @@ Carla Anders;30;Mo-Fr 8-12`;
   const only = await read('Name;Arbeitszeit\nAnna Kurz;Mo-Do 8-13\nBert Lang;Mo-Fr 8-16:30');
   expect((await post(only)).rows.map((r: { weeklyMinutes: number; usualHours: boolean; datesLeftOut?: string[] }) => [r.weeklyMinutes, r.usualHours, r.datesLeftOut ?? []])).toEqual([[1200, false, []], [2400, false, []]]);
 });
+it('reads split days and days by their length', async () => {
+  const list = await read(`Name;Std/Woche;Arbeitszeit
+Ayse Frueh;30;Mo-Fr 17-20, Mo-Fr 5-8
+Fatma Drei;15;Mo, Mi, Fr 5 Std
+Goran Glas;;Mo-Do 8,5 h, Fr 4,5 h
+Ivana Lang;;Mo-Fr 7-11 und 12-16`);
+  const { rows } = await post(list);
+  expect(rows.map((r: { state: string; weeklyMinutes: number; workDays: number[]; dayHours?: object; datesLeftOut?: string[] }) => [r.state, r.weeklyMinutes, r.workDays, r.dayHours ?? null, r.datesLeftOut ?? []])).toEqual([
+    ['new', 1800, [1, 2, 3, 4, 5], null, []],
+    ['new', 900, [1, 3, 5], null, []],
+    ['new', 2310, [1, 2, 3, 4, 5], { 1: 510, 2: 510, 3: 510, 4: 510, 5: 270 }, []],
+    ['new', 2400, [1, 2, 3, 4, 5], null, []], // the hour between the parts is the break
+  ]);
+});
+
 it('a phone number is taken only from a column about nothing else', async () => {
   const of = async (heads: string, ...cells: string[]) => (await read(`${heads}\n${cells.join('\t')}`)).columns;
   for (const h of ['Stunden pro Woche (Mobil)', 'Wochenstunden Mobile Dienste']) expect(await of(`Name\t${h}`, 'Anna Arm', '20'), h).toMatchObject({ weeklyHours: 1 });
