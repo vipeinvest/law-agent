@@ -307,7 +307,15 @@ export async function bookDuties(db: DbClient, s: Session, actor: AuditActor, da
 export const bookDutiesSchema = z.object({ dates: z.array(isoDate).min(1).max(62) });
 
 /** The hours that were planned last, to begin the next plan with. */
-export async function lastHours(db: DbClient, orgId: string): Promise<{ start: string; end: string }> {
-  const { rows } = await db.query<{ start: string; end: string }>(`select start_time as start, end_time as "end" from zt_oncall where org_id = $1 and start_time <> end_time order by created_at desc, date limit 1`, [orgId]);
-  return rows[0] ?? { start: '17:00', end: '08:00' };
+export async function lastHours(db: DbClient, orgId: string): Promise<{ start: string; end: string; friday?: string }> {
+  // the latest plan for a day before Friday, and how the Fridays of the same plan began
+  const { rows } = await db.query<{ start: string; end: string; friday: string | null }>(
+    `select o.start_time as start, o.end_time as "end",
+            (select min(f.start_time) from zt_oncall f where f.org_id = o.org_id and f.created_at = o.created_at and extract(isodow from f.date) = 5 and f.end_time = o.end_time and f.start_time < o.start_time) as friday
+       from zt_oncall o where o.org_id = $1 and o.start_time <> o.end_time order by (extract(isodow from o.date) = 5), o.created_at desc, o.date limit 1`,
+    [orgId],
+  );
+  if (!rows[0]) return { start: '17:00', end: '08:00' };
+  const { friday, ...hours } = rows[0];
+  return friday ? { ...hours, friday } : hours;
 }

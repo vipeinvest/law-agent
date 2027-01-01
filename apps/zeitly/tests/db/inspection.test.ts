@@ -5,6 +5,7 @@ import { nextHeadersMock, createBench, pdfText, type Bench } from '../helpers/ap
 vi.mock('next/headers', () => nextHeadersMock());
 
 import * as route from '@/app/api/export/inspection/route';
+import { TYPE_LABELS } from '@/lib/format';
 import { findingsOf, lastMonths, loadInspection, papersOf, specialWork } from '@/lib/inspection';
 
 let b: Bench;
@@ -124,6 +125,13 @@ describe('nothing that happened is left out', () => {
     expect(specialWork(await load('2026-11', '2026-11', [manuela]))).toEqual([]);
     // not twice when October is part of it
     expect(specialWork(await load('2026-10', '2026-11'))).toHaveLength(1);
+  });
+
+  it('travel without driving that began before is called that', async () => {
+    await raw(lukas, '2026-10-31', '2026-10-31T21:30:00Z', '2026-11-01T02:00:00Z', { type: 'ride' });
+    const { text } = await pdfOf(owner, 'from=2026-11&to=2026-11');
+    expect(text).toContain(TYPE_LABELS.ride);
+    expect(text).not.toContain('(Rufbereitschaft)');
   });
 
   it('a running clock stands there without an end, and a forgotten one is pointed out', async () => {

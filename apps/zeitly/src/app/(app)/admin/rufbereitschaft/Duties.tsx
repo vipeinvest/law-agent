@@ -17,7 +17,7 @@ async function post<T>(body: object, signal?: AbortSignal): Promise<{ data?: T; 
 }
 const untold = (names: string[]) => (names.length ? `Gespeichert. Keine E-Mail ging an: ${names.join(', ')}. Bitte selbst Bescheid geben.` : null);
 
-function PlanDutyOpen({ people, from, hours, primary }: { people: Person[]; from: string; hours: { start: string; end: string }; primary: boolean }) {
+function PlanDutyOpen({ people, from, hours, primary }: { people: Person[]; from: string; hours: { start: string; end: string; friday?: string }; primary: boolean }) {
   const [open, setOpen] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   return (
@@ -42,7 +42,7 @@ function PlanDutyOpen({ people, from, hours, primary }: { people: Person[]; from
   );
 }
 
-function PlanSheet({ people, from, hours, onClose, onSaved }: { people: Person[]; from: string; hours: { start: string; end: string }; onClose: () => void; onSaved: (notTold: string[]) => void }) {
+function PlanSheet({ people, from, hours, onClose, onSaved }: { people: Person[]; from: string; hours: { start: string; end: string; friday?: string }; onClose: () => void; onSaved: (notTold: string[]) => void }) {
   const router = useRouter();
   const [r, setR] = useState<Rota>({ from, weeks: 4, people: [], ...hours, daysOff: 'whole' });
   const [weeks, setWeeks] = useState('4');

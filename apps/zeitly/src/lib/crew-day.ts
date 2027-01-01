@@ -3,7 +3,7 @@ import { z } from 'zod';
 import type { Db, DbClient } from '@/db/client';
 import { clockTime, isoDate } from '@/domain/fields';
 import { placeSchema } from '@/domain/places';
-import { addDays, toISODate, toLocalTime } from '@/domain/time';
+import { addDays, minutesBetween, toISODate, toLocalTime } from '@/domain/time';
 import { isTravel, type EntryLocation } from '@/domain/types';
 import { isEmployed } from '@/domain/workday';
 import { ApiError } from './api';
@@ -64,15 +64,15 @@ export async function bookCrewDay(db: Db, s: Session, actor: AuditActor, b: z.in
     for (const u of people) {
       const own = entries.filter((e) => e.user_id === u.id);
       if (absences.has(u.id)) throw new ApiError(409, `${u.name} ist an diesem Tag abwesend. Bitte die Seite neu laden.`);
-      if (own.some((e) => (durationOnly(u, s.org, b.date) ? e.date === b.date : inTheWay(e, b.date, spans)))) throw new ApiError(409, `${u.name} hat in dieser Zeit schon eine Buchung. Bitte die Seite neu laden.`);
+      if (own.some((e) => e.type !== 'oncall' && (durationOnly(u, s.org, b.date) ? e.date === b.date : inTheWay(e, b.date, spans)))) throw new ApiError(409, `${u.name} hat in dieser Zeit schon eine Buchung. Bitte die Seite neu laden.`);
       const clock = clocks.find((t) => t.user_id === u.id);
       if (clock && new Date(clock.started_at) < new Date(spans[spans.length - 1].endAt)) throw new ApiError(409, `Bei ${u.name} läuft in dieser Zeit die Uhr. Bitte zuerst beenden.`);
     }
     for (const u of people)
-      for (const p of placed) {
+      for (const [i, p] of placed.entries()) {
         const type = p.type === 'travel' && !p.drivers.includes(u.id) ? ('ride' as const) : p.type;
         const times = durationOnly(u, s.org, b.date)
-          ? { start: null, end: null, breakMinutes: 0, durationMinutes: minuteOf(p.end) - minuteOf(p.start) - p.breakMinutes }
+          ? { start: null, end: null, breakMinutes: pauseOf(placed, i), durationMinutes: minutesBetween(spans[i].startAt, spans[i].endAt) - p.breakMinutes }
           : { start: p.start, end: p.end, breakMinutes: p.breakMinutes };
         await bookEntry(c, s, actor, u.id, { date: b.date, ...times, type, location: p.location, projectId: p.projectId }, tz);
       }
@@ -80,11 +80,13 @@ export async function bookCrewDay(db: Db, s: Session, actor: AuditActor, b: z.in
   });
 }
 
+/** Break of a part with the time since the one before: whoever records hours only has no times that would show it. */
+const pauseOf = (parts: Array<Pick<CrewPart, 'start' | 'end' | 'breakMinutes'>>, i: number) => Math.min(600, parts[i].breakMinutes + (i ? minuteOf(parts[i].start) - minuteOf(parts[i - 1].end) : 0));
 /** Less than a minute is no overlap that anybody could see: a clock keeps the seconds. */
 const inTheWay = (e: EntryRow, date: string, spans: Array<{ startAt: string; endAt: string }>) =>
-  e.start_at && e.end_at ? spans.some((x) => Math.min(+new Date(e.end_at!), +new Date(x.endAt)) - Math.max(+new Date(e.start_at!), +new Date(x.startAt)) >= 60_000) : e.date === date && e.type !== 'oncall';
+  e.start_at && e.end_at ? spans.some((x) => Math.min(+new Date(e.end_at!), +new Date(x.endAt)) - Math.max(+new Date(e.start_at!), +new Date(x.startAt)) >= 60_000) : e.date === date;
 const dayOff = async (db: DbClient, s: Session, date: string) => new Set((await listOrgAbsences(db, s.org.id, date, date, 'approved')).filter((a) => !a.half_day).map((a) => a.user_id));
-const running = async (db: DbClient, ids: string[]) => (await db.query<TimerRow>(`select * from zt_timers where user_id = any($1::uuid[])`, [ids])).rows;
+const running = async (db: DbClient, ids: string[]) => (await db.query<TimerRow>(`select * from zt_timers where user_id = any($1::uuid[]) and type <> 'oncall'`, [ids])).rows;
 
 export interface CrewPerson {
   id: string;
@@ -120,7 +122,7 @@ export async function crewDay(db: DbClient, s: Session, date: string): Promise<{
       booked: entries.filter((e) => e.user_id === u.id && e.date === date).map((e) => (e.start_at && e.end_at ? `${toLocalTime(e.start_at, tz)}–${toLocalTime(e.end_at, tz)}` : fmtH(e.duration_minutes ?? 0))),
     };
   });
-  return { people, before: lastCrew(entries.filter((e) => e.created_by === s.user.id && e.date < date && e.start_at && e.end_at && e.type !== 'oncall'), tz) };
+  return { people, before: lastCrew(entries.filter((e) => e.created_by === s.user.id && e.date < date && e.type !== 'oncall'), tz) };
 }
 
 function lastCrew(entries: EntryRow[], tz: string): CrewBefore | null {
@@ -129,13 +131,15 @@ function lastCrew(entries: EntryRow[], tz: string): CrewBefore | null {
   if (!date) return null;
   const key = (e: EntryRow) => [isTravel(e.type), e.start_at, e.end_at, e.break_minutes, e.location, e.project_id].join();
   const byPart = new Map<string, EntryRow[]>();
-  for (const e of on(date)) byPart.set(key(e), [...(byPart.get(key(e)) ?? []), e]);
-  // what several did together; a booking of one alone is none of the crew's
-  const shared = [...byPart.values()].filter((list) => list.length > 1).sort(([x], [y]) => x.start_at!.localeCompare(y.start_at!)).slice(0, MAX_PARTS);
+  for (const e of on(date).filter((x) => x.start_at && x.end_at)) byPart.set(key(e), [...(byPart.get(key(e)) ?? []), e]);
+  const hoursOnly = on(date).filter((e) => !e.start_at && e.duration_minutes !== null).map((e) => e.user_id);
+  // what several did together; a booking of one alone is none of the crew's, unless the others have no times
+  const [lists, together] = [[...byPart.values()], [...byPart.values()].filter((list) => list.length > 1)];
+  const shared = (together.length || !hoursOnly.length ? together : lists).sort(([x], [y]) => x.start_at!.localeCompare(y.start_at!)).slice(0, MAX_PARTS);
   if (!shared.length) return null;
   return {
     date,
-    userIds: [...new Set(shared.flat().map((e) => e.user_id))],
+    userIds: [...new Set([...shared.flat().map((e) => e.user_id), ...hoursOnly])],
     parts: shared.map((list) => ({
       type: isTravel(list[0].type) ? 'travel' : 'work',
       start: toLocalTime(list[0].start_at!, tz),

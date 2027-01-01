@@ -12,7 +12,7 @@ import { addDays, toISODate, weekStart } from '@/domain/time';
 import { getSession } from '@/lib/auth';
 import { createCalendarLink } from '@/lib/calendar-link';
 import * as mail from '@/lib/mail';
-import { dutyPlan, ownDuties, uncoveredDuties } from '@/lib/oncall';
+import { dutyPlan, ownDuties, uncoveredDuties, lastHours } from '@/lib/oncall';
 import { canSwap } from '@/lib/swaps';
 import { showsTeamRoster, teamWeek } from '@/lib/team-roster';
 
@@ -70,6 +70,14 @@ describe('planning', () => {
     expect(news()).toEqual([]); // the same plan again
     await plan(nina, { start: '18:00' });
     expect(news()[0].text).toMatch(/deine Rufbereitschaft wurde geändert:\nentfällt: .+ 17:00–08:00[^]*\nneu: .+ 18:00–08:00/);
+  });
+
+  it('the next plan begins with the hours of the last one, a shorter Friday for itself', async () => {
+    expect((await plan(nina, { from: addDays(MONDAY, 4), weeks: 1, people: [anna], start: '16:30', end: '07:00', friday: '12:00' })).status).toBe(200);
+    expect(await lastHours(b.db, b.orgId)).toEqual({ start: '16:30', end: '07:00', friday: '12:00' });
+    await b.db.query(`delete from zt_oncall`);
+    await plan(nina);
+    expect(await lastHours(b.db, b.orgId)).toEqual({ start: '17:00', end: '08:00' });
   });
 
   it('says before saving who is away and who is on call too often, and changes nothing', async () => {

@@ -1,5 +1,5 @@
 'use client';
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { Car, History, Plus, Trash2 } from 'lucide-react';
 import { PlaceSelect, usePlaces } from '@/components/places';
@@ -35,6 +35,13 @@ export function CrewDayForm({ date, today, people, before, projects }: { date: s
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
+  // what was entered stays when the date changes; somebody who types it is not interrupted after the first digit
+  const [day, setDay] = useState(date);
+  useEffect(() => {
+    if (day === date || !day || day > today || day < '2000') return;
+    const wait = setTimeout(() => router.push(`/admin/tag?d=${day}`), 500);
+    return () => clearTimeout(wait);
+  }, [day, date, today, router]);
   const free = people.filter((p) => !p.state);
   const chosen = free.filter((p) => who.includes(p.id));
   const set = (key: number, change: Partial<Part>) => {
@@ -76,7 +83,10 @@ export function CrewDayForm({ date, today, people, before, projects }: { date: s
     <form onSubmit={submit} className="space-y-4 max-w-3xl" noValidate>
       <div className="flex flex-wrap items-end gap-3">
         <Field label="Datum" htmlFor="crew-date">
-          <input id="crew-date" type="date" className="input" value={date} max={today} onChange={(e) => e.target.value && router.push(`/admin/tag?d=${e.target.value}`)} />
+          <input id="crew-date" type="date" className="input" value={day} max={today} onChange={(e) => {
+            setDay(e.target.value);
+            setDone(null);
+          }} />
         </Field>
         {before && (
           <button type="button" className="btn-secondary" onClick={() => likeBefore(before)}>
@@ -206,7 +216,7 @@ export function CrewDayForm({ date, today, people, before, projects }: { date: s
           {done}
         </p>
       )}
-      <button className="btn-primary w-full sm:w-auto" disabled={busy || !chosen.length}>
+      <button className="btn-primary w-full sm:w-auto" disabled={busy || !chosen.length || day !== date}>
         {busy ? <Spinner /> : !chosen.length ? 'Bitte auswählen, wer dabei war' : chosen.length === 1 ? 'Für 1 Person eintragen' : `Für ${chosen.length} Personen eintragen`}
       </button>
     </form>

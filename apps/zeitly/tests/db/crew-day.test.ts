@@ -5,6 +5,7 @@ vi.mock('next/headers', () => nextHeadersMock());
 
 import * as route from '@/app/api/entries/crew/route';
 import { crewDay } from '@/lib/crew-day';
+import { evaluateUserMonth } from '@/lib/period';
 
 let b: Bench;
 let gerhard: string;
@@ -96,6 +97,46 @@ describe('a day for the whole crew', () => {
     expect((await send([work('07:00', '15:30', 30), work('16:00', '17:00')], [hours])).status).toBe(201);
     expect((await stored()).map((e) => e.minutes)).toEqual([480, 60]);
     expect((await send([work('07:00', '15:30', 30)], [hours])).status).toBe(409);
+  });
+
+  it('standby on the day or a clock for it stands in nobody\'s way', async () => {
+    const hours = await b.addUser('employee', 'Erna Dauer', { recordMode: 'duration_only' }, gerhard);
+    const standby = (id: string, from: string, to: string) => b.db.query(`insert into zt_time_entries (org_id, user_id, date, start_at, end_at, type, location) values ($1,$2,$3::timestamptz::date,$3,$4,'oncall','remote')`, [b.orgId, id, from, to]);
+    await standby(crew[0], '2026-11-11T16:00:00Z', '2026-11-12T06:00:00Z');
+    await standby(hours, '2026-11-12T16:00:00Z', '2026-11-13T06:00:00Z');
+    await b.db.query(`insert into zt_timers (user_id, org_id, started_at, type) values ($1,$2,'2026-11-12T05:00:00Z','oncall')`, [crew[1], b.orgId]);
+    const r = await send([work('06:30', '15:00', 30)], [crew[0], crew[1], hours]);
+    expect([r.status, r.body]).toEqual([201, { people: 3, created: 3 }]);
+    expect((await crewDay(b.db, await b.session(gerhard), DAY)).people.find((p) => p.id === crew[1])!.state).toBeNull();
+    await b.db.query(`update zt_users set active = false where id = $1`, [hours]);
+  });
+
+  it('gives those who record hours only the same hours as the others', async () => {
+    const hours = await b.addUser('employee', 'Frida Dauer', { recordMode: 'duration_only' }, gerhard);
+    const { rows } = await b.db.query<{ settings: object }>(`select settings from zt_orgs where id = $1`, [b.orgId]);
+    await b.db.query(`update zt_orgs set settings = coalesce(settings, '{}'::jsonb) || '{"fixedBreakAgreement":true,"autoBreakDeduction":true}'::jsonb where id = $1`, [b.orgId]);
+    const worked = async (id: string, date: string) => (await evaluateUserMonth(b.db, await b.org(), await b.user(id), Number(date.slice(0, 4)), Number(date.slice(5, 7)))).summary.days.find((d) => d.date === date)!.workedMinutes;
+    try {
+      expect((await send([work('07:00', '15:30', 30)], [crew[0], hours])).status).toBe(201);
+      expect([await worked(crew[0], DAY), await worked(hours, DAY)]).toEqual([480, 480]);
+      expect((await send([work('07:00', '12:00'), work('13:00', '16:00')], [crew[0], hours], '2026-11-11')).status).toBe(201);
+      expect([await worked(crew[0], '2026-11-11'), await worked(hours, '2026-11-11')]).toEqual([480, 480]);
+      // the night in which the clocks go back
+      expect((await send([work('01:00', '05:00')], [crew[0], hours], '2026-10-25')).status).toBe(201);
+      expect([await worked(crew[0], '2026-10-25'), await worked(hours, '2026-10-25')]).toEqual([300, 300]);
+    } finally {
+      await b.db.query(`update zt_orgs set settings = $2 where id = $1`, [b.orgId, JSON.stringify(rows[0].settings)]);
+      await b.db.query(`update zt_users set active = false where id = $1`, [hours]);
+    }
+  });
+
+  it('remembers those who record hours only in the crew of the day before', async () => {
+    const hours = await b.addUser('employee', 'Gitta Dauer', { recordMode: 'duration_only' }, gerhard);
+    await send([work('07:30', '16:00', 30)], [crew[0], hours]);
+    const { before } = await crewDay(b.db, await b.session(gerhard), '2026-11-13');
+    expect(before).toMatchObject({ date: DAY, parts: [{ start: '07:30', end: '16:00', breakMinutes: 30 }] });
+    expect([...before!.userIds].sort()).toEqual([crew[0], hours].sort());
+    await b.db.query(`update zt_users set active = false where id = $1`, [hours]);
   });
 
   it('the page knows who can be booked, and what the day before looked like', async () => {

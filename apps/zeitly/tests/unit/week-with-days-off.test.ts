@@ -60,4 +60,12 @@ describe('overtime in a week with paid days off', () => {
     expect(short.balanceEndMinutes).toBe(full.balanceEndMinutes);
     expect(short.overtimeMinutes).toBe(full.overtimeMinutes);
   });
+  it('by a roster without a rule for overtime, the hours beyond the contract stay in the account', () => {
+    const plan = (days: number[], booked: number[], absences: Absence[], now = '2027-01-02T06:00:00.000Z') =>
+      evaluatePeriod({ userId: 'u1', year: 2026, month: 12, rules: DEFAULT_RULES, employment: { ...DEFAULT_EMPLOYMENT, targetMode: 'plan', startDate: '2026-12-14', endDate: '2026-12-20' }, entries: booked.map((d) => work(d, '8-16')), absences, plannedMinutes: Object.fromEntries(days.map((d) => [`2026-12-${d}`, 480])), balanceStartMinutes: 0, now });
+    const all = [14, 15, 16, 17, 18, 19];
+    const [worked, off14] = [plan(all, all, []), plan(all, all.slice(1), [off(14, 'vacation')])];
+    expect([worked.overtimeMinutes, worked.balanceEndMinutes]).toEqual([480, 480]);
+    expect([off14.overtimeMinutes, off14.balanceEndMinutes]).toEqual([480, 480]);
+  });
 });

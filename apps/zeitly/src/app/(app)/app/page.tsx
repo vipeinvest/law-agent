@@ -102,7 +102,7 @@ export default async function HomePage({ searchParams }: { searchParams: { schic
   const breaksToday = (day?.breakMinutes ?? 0) + onClock.breakMinutes;
   // travel without driving may go beyond the limits (§ 20b AZG)
   const rideNow = ts.type === 'ride' ? onClock.elapsedMinutes : 0;
-  const ridesOn = (of: (d: { date: string }) => boolean) => (rules.travelCountsAsWork ? rideNow + current.summary.days.reduce((n, d) => n + (of(d) ? (d.rideMinutes ?? 0) : 0), 0) : 0);
+  const ridesOn = (of: (d: { date: string }) => boolean) => (rules.travelCountsAsWork ? rideNow + [...last.summary.days, ...current.summary.days].reduce((n, d) => n + (of(d) ? (d.rideMinutes ?? 0) : 0), 0) : 0);
   const hints = liveHints(workedToday, breaksToday, rules, employment.gleitzeit, isYouth(employment, today) ? { longestBreakMinutes: longestPause([...(day?.entries ?? []).filter((e) => e.type !== 'oncall').sort((a, b) => (a.startAt ?? '').localeCompare(b.startAt ?? '')), ...clockSoFar(timer, asOf)]) } : undefined, day?.agreedMinutes, ridesOn((d) => d.date === today));
   const weekKey = isoWeekKey(today);
   const week = current.summary.weeks.find((w) => w.isoWeek === weekKey);

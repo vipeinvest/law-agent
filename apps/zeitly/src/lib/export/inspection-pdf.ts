@@ -114,7 +114,7 @@ export async function buildInspectionPdf(org: OrgRow, inspection: Inspection, cr
 const ym = (m: string): [number, number] => [Number(m.slice(0, 4)), Number(m.slice(5, 7))];
 
 const carriedText = ({ entry: e, timeZone: tz }: CarriedOver): string =>
-  `Nicht enthalten, weil vor dem Zeitraum begonnen: ${fmtDate(e.date)}, ${toLocalTime(e.startAt!, tz)}${e.endAt ? ` bis ${toLocalTime(e.endAt, tz)}` : ', Ende offen'}${e.type === 'work' ? '' : ` (${e.type === 'travel' ? 'Reisezeit' : 'Rufbereitschaft'})`}.`;
+  `Nicht enthalten, weil vor dem Zeitraum begonnen: ${fmtDate(e.date)}, ${toLocalTime(e.startAt!, tz)}${e.endAt ? ` bis ${toLocalTime(e.endAt, tz)}` : ', Ende offen'}${e.type === 'work' ? '' : ` (${TYPE_LABELS[e.type]})`}.`;
 
 function facts(ctx: Ctx, rows: Array<[string, string]>, x = 110): void {
   for (const [k, v] of rows) {

@@ -180,7 +180,7 @@ export default async function ProjectPage({ params, searchParams }: { params: { 
           }))}
         />
         {!report.lines.length && (
-          <EmptyState title="Keine Stunden in diesem Zeitraum" text={loose ? 'Alle Buchungen gehören zu einem Projekt.' : 'Wähle einen anderen Zeitraum oder ordne Buchungen ohne Projekt zu.'} action={loose ? undefined : <Link className="btn-secondary btn-sm" href={`/admin/projekte/${NO_PROJECT}?von=${from}&bis=${to}`}>Stunden ohne Projekt</Link>} />
+          <EmptyState title="Keine Stunden in diesem Zeitraum" text={loose ? 'Alle Buchungen gehören zu einem Projekt.' : admin ? 'Wähle einen anderen Zeitraum oder ordne Buchungen ohne Projekt zu.' : 'Wähle einen anderen Zeitraum.'} action={loose || !admin ? undefined : <Link className="btn-secondary btn-sm" href={`/admin/projekte/${NO_PROJECT}?von=${from}&bis=${to}`}>Stunden ohne Projekt</Link>} />
         )}
       </Card>
     </div>

@@ -879,7 +879,8 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary & { extraWee
     closingWeeks.reduce((n, w) => {
       const own = w.days.filter((d) => byRoster(d) && d.date < upTo);
       const normal = (days: DayResult[]) => days.reduce((s, d) => s + d.workedMinutes - d.overtimeMinutes, 0);
-      return n + Math.min(plannedKept.get(w.isoWeek) ?? 0, normal(own), Math.max(0, normal(w.days.filter((d) => d.date < upTo)) - weeklyLimit(w.days[w.days.length - 1].date)));
+      const past = w.days.filter((d) => d.date < upTo);
+      return n + Math.min(plannedKept.get(w.isoWeek) ?? 0, normal(own), Math.max(0, normal(past) + paidOff(past) - weeklyLimit(w.days[w.days.length - 1].date)));
     }, 0);
   // nobody owes more than the contract: what the roster asks for beyond it is no target
   const far = addDays(windowTo, 1);

@@ -6,7 +6,7 @@ import { env } from '@/lib/env';
 export const metadata: Metadata = { title: 'Datenschutz' };
 
 /** Change it together with the text. */
-const LAST_CHANGE = '27. Dezember 2026';
+const LAST_CHANGE = '1. Januar 2027';
 
 export default function DatenschutzPage() {
   return (
@@ -17,7 +17,7 @@ export default function DatenschutzPage() {
       </p>
       <h2>Welche Daten verarbeitet werden</h2>
       <ul>
-        <li>Stammdaten: Name, E-Mail-Adresse für die Anmeldung (dienstlich, oder eine eigene, die Sie über einen Link Ihres Betriebs selbst eintragen), Telefonnummer (freiwillig, sichtbar für Führungskräfte und Administration), Personalnummer, Rolle, Abteilung, Vertragsdaten (Wochenstunden, Arbeitstage, Gleitzeit, Urlaubsanspruch, Ein-/Austritt, Zeitkonto-Saldo; bei unter 18-Jährigen das Geburtsdatum für die Schutzbestimmungen des KJBG), dazu ein Kostensatz je Stunde, wenn Ihr Arbeitgeber damit Personalkosten berechnet (im Betrieb sehen ihn nur Administrator:innen und Inhaber:innen, Sie selbst finden ihn in Ihrer Datenauskunft).</li>
+        <li>Stammdaten: Name, E-Mail-Adresse für die Anmeldung (dienstlich, oder eine eigene, die Sie über einen Link Ihres Betriebs selbst eintragen), Telefonnummer (freiwillig, sichtbar für Führungskräfte und Administration), Personalnummer, Rolle, Abteilung, Vertragsdaten (Wochenstunden, Arbeitstage, Gleitzeit, Urlaubsanspruch, Ein-/Austritt, Zeitkonto-Saldo; bei unter 18-Jährigen das Geburtsdatum für die Schutzbestimmungen des KJBG), dazu ein Kostensatz je Stunde, wenn Ihr Arbeitgeber damit Personalkosten berechnet (im Betrieb sehen ihn nur Administrator:innen und Inhaber:innen, Sie selbst finden ihn in Ihrer Datenauskunft), und ob Ihre Stunden Kunden zum Satz für Lehrlinge und Hilfskräfte verrechnet werden.</li>
         <li>Bei All-in oder Überstundenpauschale, wenn Ihr Arbeitgeber damit prüft, ob das Gehalt Ihre Überstunden deckt: Gehalt, Grundgehalt und Überstundenteiler. Im Betrieb sehen sie nur Administrator:innen, Inhaber:innen und die Lohnverrechnung, Sie selbst finden sie in Ihrer Datenauskunft.</li>
         <li>Termine in Ihrem Vertrag, wenn Ihr Arbeitgeber sie einträgt: Ende der Probezeit oder einer Befristung und andere mit einer kurzen Bezeichnung. Im Betrieb sehen sie Administrator:innen und Inhaber:innen, Ihre Vorgesetzten nur Probezeit und Befristung, Sie selbst in Ihrer Datenauskunft.</li>
         <li>Arbeitszeitaufzeichnungen (§ 26 AZG): Datum, Beginn, Ende, Pausen bzw. Dauer, Art (Arbeit, Reisezeit, Rufbereitschaft), Arbeitsort (Büro, Telearbeit, Außendienst oder ein vom Arbeitgeber benannter Ort, etwa „Werkstatt“; keine Standortbestimmung), Projekt-/Kostenstellenzuordnung, freiwillige Notizen.</li>

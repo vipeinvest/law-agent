@@ -281,6 +281,7 @@ describe('whoever leads a team', () => {
     const text = await pdfText(pdf.data);
     expect(text).toContain('Anna Dach');
     for (const hidden of ['Besprechung', 'Olga', '85,50', '€']) expect(text, hidden).not.toContain(hidden);
+    expect(text).toContain('Stunden eines Teams, auf dem Projekt gibt es noch weitere');
     const totals = await projectTotals(b.db, await b.org(), '2026-09-01', '2026-09-30', mine);
     expect(totals[roof].minutes).toBe(own.work + own.travel);
     await b.db.query(`delete from zt_time_entries where id = $1`, [olga]);

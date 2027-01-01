@@ -28,7 +28,7 @@ export default async function CrewDayPage({ searchParams }: { searchParams: { d?
       {people.length ? (
         <PlacesProvider places={orgPlaces(s.org)}>
           <ReadAfterTrial>
-            <CrewDayForm key={date} date={date} today={today} people={people} before={before} projects={projects.map(({ id, code, name }) => ({ id, code, name }))} />
+            <CrewDayForm date={date} today={today} people={people} before={before} projects={projects.map(({ id, code, name }) => ({ id, code, name }))} />
           </ReadAfterTrial>
         </PlacesProvider>
       ) : (

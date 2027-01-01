@@ -4121,9 +4121,19 @@ test('hours without a project are put on one and downloaded for the customer', a
   await page.getByLabel('Stundensatz netto (€)').fill('acht');
   await page.getByRole('button', { name: 'Speichern' }).click();
   await expect(page.getByText('Bitte den Stundensatz als Betrag angeben')).toBeVisible();
+  await page.getByLabel('Stundensatz netto (€)').fill('');
+  await page.getByLabel('Satz Lehrlinge, Hilfskräfte (€)').fill('48');
+  await page.getByRole('button', { name: 'Speichern' }).click();
+  await expect(page.getByText('Bitte auch den Stundensatz angeben.')).toBeVisible();
   await page.getByLabel('Stundensatz netto (€)').fill('72,50');
+  await page.getByLabel('Satz Reisezeit (€)').fill('40,5');
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/projekt-saetze.png`, fullPage: true });
   await page.getByRole('button', { name: 'Speichern' }).click();
   await expect(page.getByRole('link', { name: `Stunden von Umbau ${code}` })).toBeVisible();
+  await page.getByRole('button', { name: `Umbau ${code} bearbeiten` }).click();
+  await expect(page.getByLabel('Satz Reisezeit (€)')).toHaveValue('40,50');
+  await expect(page.getByLabel('Satz Lehrlinge, Hilfskräfte (€)')).toHaveValue('48');
+  await page.getByRole('button', { name: 'Abbrechen' }).click();
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/projekte.png`, fullPage: true });
 
   await page.goto('/admin/projekte/ohne?von=2026-02-09&bis=2026-02-10');
@@ -4744,6 +4754,13 @@ test('crew day: one entry for everybody who was there, and the next day like the
   await expect(part).toHaveCount(2);
   await expect(part.first().getByLabel(driver)).toBeChecked();
   await expect(part.first().getByLabel(rider)).not.toBeChecked();
+  // another date keeps what was entered
+  for (const day of [shift(-1), shift(-2)]) {
+    await page.getByLabel('Datum').fill(day);
+    await page.waitForURL(`**/admin/tag?d=${day}`);
+    await expect(part).toHaveCount(2);
+    await expect(part.nth(1).getByLabel('Pause (min)')).toHaveValue('30');
+  }
   await save.click();
   await expect(page.getByRole('status').filter({ hasText: 'Eingetragen für' })).toBeVisible();
   for (const [i, text] of [[0, 'Reisezeit'], [1, 'nicht selbst gefahren']] as const) {

@@ -78,7 +78,7 @@ export async function buildProjectPdf(org: OrgRow, project: RatedProject, report
   newPage(ctx);
   text(ctx, 'Stundennachweis', M, 16, { bold: true });
   ctx.y -= 22;
-  for (const [label, value] of [['Kunde', project.customer], ['Projekt', `${project.name} (${project.code})`], ['Zeitraum', fmtRange(from, to)]] as const) {
+  for (const [label, value] of [['Kunde', project.customer], ['Projekt', `${project.name} (${project.code})`], ['Zeitraum', fmtRange(from, to)], ['Umfang', report.others ? 'Stunden eines Teams, auf dem Projekt gibt es noch weitere' : '']] as const) {
     if (!value) continue;
     wrap(font, 10, value, WIDTH - 70).forEach((l, i) => {
       if (!i) text(ctx, label, M, 10, { color: GREY });
@@ -160,7 +160,7 @@ export async function buildProjectReportXlsx(org: OrgRow, project: RatedProject,
   const total = report.work + report.travel;
   const sums = wb.addWorksheet('Summen');
   sums.columns = [
-    { header: 'Summe', key: 'label' },
+    { header: report.others ? 'Summe (nur ein Team)' : 'Summe', key: 'label' },
     { header: 'h:mm', key: 'hm' },
     { header: 'Stunden', key: 'h' },
     ...(bill ? [{ header: 'Betrag netto €', key: 'euro' }] : []),
