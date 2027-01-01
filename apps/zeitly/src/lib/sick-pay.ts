@@ -3,6 +3,7 @@ import type { DbClient } from '@/db/client';
 import { holidayMap, yearsInRange } from '@/domain/holidays';
 import { sickPayDays, sickPayEnds, type SickPay, type SickSpan } from '@/domain/sick-pay';
 import { sickLeaves } from '@/domain/sick-leave';
+import { spells } from '@/domain/stays';
 import { addDays, addYears, eachDay, monthRange } from '@/domain/time';
 import type { Employment } from '@/domain/types';
 import { daysOff } from './days-off';
@@ -22,11 +23,15 @@ async function illBetween(db: DbClient, org: OrgRow, from: string, to: string): 
   const [users, notes] = await Promise.all([listUsers(db, org.id, { includeInactive: true }), listOrgAbsences(db, org.id, first, to, 'approved').then((all) => all.filter((a) => a.type === 'sick'))]);
   const holidays = holidayMap(yearsInRange(first, addYears(to, 1)));
   const people = users.filter(isStaff).flatMap((user): Ill[] => {
-    const emp = userEmployment(user, orgRules(org));
-    const last = emp.endDate ?? '9999-12-31';
-    const sick = notes.filter((n) => n.user_id === user.id && n.date_from <= last).map((n) => ({ from: n.date_from, to: n.date_to < last ? n.date_to : last, half: n.half_day }));
-    // without the first day of work nobody knows for how long
-    return emp.startDate && sick.some((s) => s.from <= to && s.to >= from) ? [{ user, emp: { ...emp, startDate: emp.startDate }, sick }] : [];
+    const all = spells(userEmployment(user, orgRules(org)));
+    // each time with the company has working years of its own
+    return all.flatMap((emp): Ill[] => {
+      const last = emp.endDate ?? '9999-12-31';
+      const start = all.length > 1 ? (emp.startDate ?? '') : '';
+      const sick = notes.filter((n) => n.user_id === user.id && n.date_from <= last && n.date_to >= start).map((n) => ({ from: n.date_from > start ? n.date_from : start, to: n.date_to < last ? n.date_to : last, half: n.half_day }));
+      // without the first day of work nobody knows for how long
+      return emp.startDate && sick.some((s) => s.from <= to && s.to >= from) ? [{ user, emp: { ...emp, startDate: emp.startDate }, sick }] : [];
+    });
   });
   const isOff = await daysOff(db, org, people.map((p) => p.user), first, to);
   return { people, isOff, isHoliday: (d) => !!holidays.get(d)?.statutory };

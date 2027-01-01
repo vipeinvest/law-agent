@@ -24,6 +24,15 @@ describe('split shifts in kitchen and service', () => {
     expect(rest(month(days))).toEqual([]);
     expect(rest(month(days, { splitRest: false }))).toEqual(['2026-12-09 REST_TOO_SHORT error 90']);
   });
+  it('is a split day, too, when the long break stands in one booking', () => {
+    const one = (breaks: object) => work('2026-12-08', '10:00-23:30').map((e) => ({ ...e, ...breaks }));
+    const at = (h: string) => localDateTimeToInstant('2026-12-08', h, TZ);
+    const next = work('2026-12-09', '09:00-15:00');
+    for (const breaks of [{ breakMinutes: 240 }, { breakMinutes: 240, breaks: [{ start: at('14:00'), end: at('18:00') }] }])
+      expect(rest(month([...one(breaks), ...next]))).toEqual(['2026-12-09 SPLIT_REST warn 90']);
+    // two breaks of two hours are none of three
+    expect(rest(month([...one({ breakMinutes: 240, breaks: [{ start: at('12:00'), end: at('14:00') }, { start: at('18:00'), end: at('20:00') }] }), ...next]))).toEqual(['2026-12-09 REST_TOO_SHORT error 90']);
+  });
   it('tells once what is still open, and since when it is late', () => {
     const days = ['2026-12-08', '2026-12-09', '2026-12-10', '2026-12-11'].flatMap((d) => work(d, '09:00-14:00', '18:00-23:30'));
     const at = (now: string) => month(days, {}, now).violations.filter((x) => x.code === 'SPLIT_REST');

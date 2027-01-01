@@ -182,8 +182,10 @@ export interface Employment {
   endDate?: ISODate | null;
   /** Earlier times with the company, each with the contract as it was on its last day; see `contractIn`. */
   stays?: Stay[];
-  /** This is such an earlier time; never stored. */
+  /** This is such an earlier time; never stored with the person. */
   former?: boolean;
+  /** From when to when the other times were, for a contract that stands alone; never stored with the person. */
+  besides?: Array<{ from: ISODate; to: ISODate | null }>;
   /**
    * First day of the time account ("Zeiterfassung ab"): no target before it, and earlier bookings do not change the
    * balance. Accounts created before this setting existed have none and count from the hire date.
@@ -222,7 +224,7 @@ export interface Employment {
 }
 
 /** A time with the company that is over. Hourly costs and the birthday are kept once, with the contract of today. */
-export type Stay = Omit<Employment, 'stays' | 'former' | 'hourlyCost' | 'birthDate'>;
+export type Stay = Omit<Employment, 'stays' | 'former' | 'besides' | 'splitRest' | 'hourlyCost' | 'birthDate'>;
 
 export const DEFAULT_EMPLOYMENT: Employment = {
   weeklyMinutes: 2400,

@@ -2,6 +2,7 @@ import 'server-only';
 import type { DbClient } from '@/db/client';
 import { contractOn } from '@/domain/contract';
 import { missingDays, unplannedDays } from '@/domain/open-points';
+import { contractIn } from '@/domain/stays';
 import { monthRange, toISODate } from '@/domain/time';
 import type { ISODate, PeriodSummary } from '@/domain/types';
 import { ApiError } from './api';
@@ -96,11 +97,12 @@ export async function olderOpenMonths(db: DbClient, s: Session, users: UserRow[]
   const rules = orgRules(s.org);
   return users.flatMap((user) => {
     const emp = userEmployment(user, rules);
-    const start = [accountFrom(emp, user.created_at), user.created_at.slice(0, 10)].sort()[1];
     const open = months.filter(([y, m]) => {
       const key = `${user.id}:${monthKey(y, m)}`;
       const { from: first, to: last } = monthRange(y, m);
-      return !done.has(key) && (has.has(key) || (emp.recordsTime !== false && user.role !== 'payroll' && start <= last && (emp.endDate ?? (user.active ? '9999' : '')) >= first));
+      const then = contractIn(emp, monthKey(y, m));
+      const start = [accountFrom(then, user.created_at), user.created_at.slice(0, 10)].sort()[1];
+      return !done.has(key) && (has.has(key) || (then.recordsTime !== false && user.role !== 'payroll' && start <= last && (then.endDate ?? (user.active ? '9999' : '')) >= first));
     });
     return open.length ? [{ user, months: open }] : [];
   });

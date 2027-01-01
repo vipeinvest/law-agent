@@ -35,8 +35,10 @@ import { workedWithin } from './breaks';
 import { flexLimits, missesCore, outsideFrame } from './flex';
 import { isForAdults, isYouth, youthFindings } from './youth';
 import { contractOn, contractsBetween } from './contract';
+import { inOtherJob } from './stays';
 import { holidayMap, yearsInRange, type Holiday } from './holidays';
 import { ABSENCE_TYPES, absencesOf, balanceOf, dailyTargetMinutes, expandAbsences, isEmployed, workdayOf } from './workday';
+import { longestPause } from './pauses';
 import { openRests, SPLIT_BREAK_MINUTES, SPLIT_REST_MINUTES, type Rest } from './split-rest';
 import { workedFreeSaturdays } from './free-saturday';
 import { freeTimes, hasWeeklyRest, longestFree, workBefore } from './weekly-rest';
@@ -330,7 +332,8 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary & { extraWee
   const absenceByDay = expandAbsences(input.absences, !!input.includeRequestedAbsences, addDays(from, -150), addDays(to, 14)); // 17 weeks for the average
 
   // group entries by work date
-  const ownEntries = input.entries.filter((e) => e.userId === userId);
+  // the days of another time with the company belong to its own months, also where both meet in one week
+  const ownEntries = input.entries.filter((e) => e.userId === userId && !inOtherJob(emp, e.date));
   const { timed, shifts, byDay: shiftsByDay, overlaps, gaps } = groupShifts(ownEntries, rules, (e) => countsAsWork(e, rules));
   const free = freeTimes(timed);
   const untimed = new Set(ownEntries.filter((e) => !e.startAt && e.type !== 'oncall').map((e) => e.date));
@@ -538,7 +541,7 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary & { extraWee
   let prev: (typeof shifts)[number] | null = null;
   const rests: Rest[] = [];
   /** A shift with a break of three hours and more in it. */
-  const isSplit = (s: Shift) => s.all.some((e, i) => i > 0 && !!e.startAt && !!s.all[i - 1].endAt && minutesBetween(s.all[i - 1].endAt!, e.startAt) >= SPLIT_BREAK_MINUTES);
+  const isSplit = (s: Shift) => longestPause(s.all) >= SPLIT_BREAK_MINUTES;
   const inSplitShifts = emp.splitRest && !emp.azgExempt;
   for (const shift of shifts) {
     const d = dayResults.get(shift.date);

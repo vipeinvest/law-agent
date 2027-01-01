@@ -64,6 +64,8 @@ function More({ fresh, what, children }: { fresh: boolean; what: string; childre
 
 const PROBATION_TEXT: Record<Probation, string> = { '14d': '14 Tage', '1m': 'ein Monat', '3m': 'Lehre: drei Monate' };
 
+const hoursOf = (e: Employment) => ({ weekly: formatHoursInput(e.weeklyMinutes), balance: formatHoursInput(e.openingBalanceMinutes), month: e.maxMonthMinutes ? formatHoursInput(e.maxMonthMinutes) : '' });
+
 export function EmployeeForm({ initial, version: opened, managers, departments, isOwner, selfId, usual, questionnaire = true, settlesOvertime = false, paysHolidays = false, rules }: { initial: EmployeeFormValue; /** of the contract, see contractVersion */ version?: string; managers: Array<{ id: string; name: string }>; departments: Array<{ id: string; name: string }>; isOwner: boolean; selfId: string; /** the usual week of the company, for new people */ usual?: { weeklyMinutes: number; workDays: number[]; dayHours?: DayHours | null }; /** personnel questionnaire available */ questionnaire?: boolean; /** the company settles overtime every month */ settlesOvertime?: boolean; /** and pays work on public holidays */ paysHolidays?: boolean; rules: OrgRules }) {
   const router = useRouter();
   const [v, setV] = useState(initial);
@@ -77,6 +79,11 @@ export function EmployeeForm({ initial, version: opened, managers, departments, 
     setSaved(initial.employment);
     setSavedPerson({ ...personOf(initial), active: initial.active });
     setVersion(opened);
+    // what was typed belongs to the contract before
+    setValid({ mode: null, date: '' });
+    setOwnVacation(false);
+    setHours(hoursOf(initial.employment));
+    setDays({ texts: dayTexts(initial.employment.dailyPattern), own: !!initial.id });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [opened]);
   const [sendInvite, setSendInvite] = useState(true);
@@ -94,7 +101,7 @@ export function EmployeeForm({ initial, version: opened, managers, departments, 
   const [fixedTerm, setFixedTerm] = useState('');
   /** Typed by hand; until then the vacation follows the number of working days. */
   const [ownVacation, setOwnVacation] = useState(false);
-  const [hours, setHours] = useState({ weekly: formatHoursInput(emp.weeklyMinutes), balance: formatHoursInput(emp.openingBalanceMinutes), month: emp.maxMonthMinutes ? formatHoursInput(emp.maxMonthMinutes) : '' });
+  const [hours, setHours] = useState(hoursOf(emp));
 
   /** Hours of each day as typed; null while all are equally long. For somebody new they follow the week until they are touched. */
   const [days, setDays] = useState<{ texts: DayTexts | null; own: boolean }>({ texts: dayTexts(emp.dailyPattern), own: !!v.id });

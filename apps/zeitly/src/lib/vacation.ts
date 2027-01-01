@@ -114,7 +114,7 @@ async function accounts(db: DbClient, org: OrgRow, users: UserRow[], year: numbe
   const bookingsOf = groupBy(await listVacationBookings(db, org.id, ids));
   const starts = users.map((user) => {
     const emp = userEmployment(user, rules);
-    const mine = bookingsOf(user.id);
+    const mine = bookingsOf(user.id).filter((b) => !emp.former || b.date.slice(0, 7) <= emp.endDate!.slice(0, 7)); // what came later belongs to the next job
     const start = accountStart(user, emp, mine, year);
     return { user, emp, mine, start, first: start ? Number(start.date.slice(0, 4)) : year };
   });
@@ -172,7 +172,7 @@ async function accounts(db: DbClient, org: OrgRow, users: UserRow[], year: numbe
       const carryOver: number | null = !start || opening ? null : (before?.left ?? 0);
       const corrections = round(mine.filter((b) => b.kind === 'correction' && b.date.startsWith(`${y}-`) && (!start || b.date >= start.date)).reduce((s, b) => s + b.days, 0));
       const available = round((opening ? opening.days : (carryOver ?? 0) + entitlement) + corrections);
-      const after = afterEnd(emp, y, entitlement, rules);
+      const after = afterEnd(emp, y, entitlement, rules, opening?.days);
       const spent = used.taken + used.ahead + used.requested;
       // what was there at the start of the year beyond all that last year brought; a start only says so when it is more than two years' worth
       const lastYear = before?.entitlement ?? entitlementOf(emp, y - 1, rules);

@@ -2,6 +2,7 @@ import 'server-only';
 import { z } from 'zod';
 import type { Db, DbClient } from '@/db/client';
 import { PAY_UNITS, type PayUnit } from '@/domain/pay-items';
+import { employedWithin } from '@/domain/stays';
 import { monthRange, toISODate } from '@/domain/time';
 import { ApiError } from './api';
 import { audit, type AuditActor } from './audit';
@@ -126,7 +127,7 @@ export async function reportPayItems(db: DbClient, s: Session, ids: string[]): P
 export async function payableUsers(db: DbClient, s: Session, year: number, month: number): Promise<UserRow[]> {
   const { from, to } = monthRange(year, month);
   const has = new Set((await payItems(db, s, year, month)).map((i) => i.userId));
-  return (await visibleUsers(db, s.user, { includeInactive: true })).filter((u) => has.has(u.id) || (u.role !== 'payroll' && (u.employment?.startDate ?? from) <= to && (u.active || !!u.employment?.endDate) && (u.employment?.endDate ?? to) >= from));
+  return (await visibleUsers(db, s.user, { includeInactive: true })).filter((u) => has.has(u.id) || (u.role !== 'payroll' && (u.active || !!u.employment?.endDate) && employedWithin(u.employment ?? {}, from, to)));
 }
 
 export const payItemSchema = z.object({

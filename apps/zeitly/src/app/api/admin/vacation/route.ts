@@ -1,11 +1,13 @@
 import { z } from 'zod';
 import { getDb } from '@/db/client';
 import { isoDate } from '@/domain/fields';
+import { contractIn } from '@/domain/stays';
 import { ApiError, handler, json, parseBody, unauthorized } from '@/lib/api';
 import { audit } from '@/lib/audit';
 import { apiSession, clientIp } from '@/lib/auth';
 import { withUserLock } from '@/lib/locks';
 import { fmtDate } from '@/lib/format';
+import { userEmployment } from '@/lib/org';
 import { getUser } from '@/lib/repo';
 import { insertVacationBooking, listVacationBookings, type VacationBooking } from '@/lib/vacation';
 
@@ -25,12 +27,14 @@ export const POST = handler(async (req) => {
   const db = await getDb();
   const user = await getUser(db, s.org.id, b.userId);
   if (!user) throw new ApiError(404, 'Mitarbeiter nicht gefunden.');
-  const hired = user.employment?.startDate;
+  // the account of an earlier job can still be corrected
+  const job = contractIn(userEmployment(user), b.date.slice(0, 7));
+  const hired = job.startDate;
   if (hired && b.date.slice(0, 7) < hired.slice(0, 7)) throw new ApiError(400, `Eintritt ist am ${fmtDate(hired)}. Bitte ein Datum ab diesem Monat wählen.`);
   const actor = { id: s.user.id, email: s.user.email, ip: clientIp() };
   const booking = await withUserLock(db, b.userId, async (c) => {
     if (b.kind === 'correction') {
-      const later = (await listVacationBookings(c, s.org.id, [b.userId])).filter((x) => x.kind === 'start' && x.date > b.date).at(-1);
+      const later = (await listVacationBookings(c, s.org.id, [b.userId])).filter((x) => x.kind === 'start' && x.date > b.date && !(job.former && x.date > job.endDate!)).at(-1);
       if (later) throw new ApiError(409, `Der Stand vom ${fmtDate(later.date)} enthält schon alles davor. Bitte ein Datum ab diesem Tag wählen.`);
     }
     return insertVacationBooking(c, actor, s.org.id, { ...b, days: Math.round(b.days * 100) / 100, note: b.note || null, reason: b.kind === 'correction' ? b.reason : null });

@@ -86,12 +86,16 @@ async function monthsWithOtherEnd(db: DbClient, org: OrgRow, user: UserRow, emp:
 export async function leavingOf(db: DbClient, org: OrgRow, users: UserRow[], today: string): Promise<Leaving[]> {
   const rules = orgRules(org);
   const out: Leaving[] = [];
-  const years = new Map<number, UserRow[]>();
+  // each person once at a time: two jobs may have ended in the same year
+  const groups: Array<{ year: number; people: UserRow[] }> = [];
   for (const u of users) {
     const last = lastMonth(u);
-    if (last) years.set(last.year, [...(years.get(last.year) ?? []), u]);
+    if (!last) continue;
+    const group = groups.find((g) => g.year === last.year && !g.people.some((x) => x.id === u.id));
+    if (group) group.people.push(u);
+    else groups.push({ year: last.year, people: [u] });
   }
-  for (const [year, people] of years) {
+  for (const { year, people } of groups) {
     const accounts = await vacationYears(db, org, people, year, today);
     out.push(...(await together(db, people, async (d, user): Promise<Leaving> => {
       const emp = userEmployment(user, rules);

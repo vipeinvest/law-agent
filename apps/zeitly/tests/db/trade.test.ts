@@ -87,6 +87,21 @@ it('hotels and restaurants say what a night brings, or enter it later', async ()
   for (const wrong of [{ trade: 'Gastgewerbe', night: 0 }, { trade: 'Gastgewerbe', night: 5000 }, { trade: 'Zirkus' }, {}]) expect((await choose(wrong))[0]).toBe(400);
 });
 
+it('what only belongs to one trade goes when another is chosen', async () => {
+  await fresh({});
+  const rules = async () => (({ youthHospitality, freeSaturday }) => [youthHospitality ?? null, freeSaturday ?? null])((await b.org()).settings as Record<string, unknown>);
+  await choose({ trade: 'Gastgewerbe' });
+  expect(await rules()).toEqual([true, null]);
+  await choose({ trade: 'Handel' });
+  expect(await rules()).toEqual([null, true]);
+  await choose({ trade: 'Gastgewerbe' });
+  expect(await rules()).toEqual([true, null]);
+  // said by the company itself: no free Saturday stays no
+  await fresh({ trade: 'Handel', freeSaturday: false });
+  await choose({ trade: 'andere' });
+  expect(await rules()).toEqual([null, false]);
+});
+
 it('another trade changes nothing else, and only admins choose', async () => {
   await fresh({ normalWeeklyMinutes: 2310 });
   expect(await choose({ trade: 'andere' })).toEqual([200, []]);

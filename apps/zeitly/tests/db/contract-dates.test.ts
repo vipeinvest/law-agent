@@ -312,6 +312,23 @@ it('a term becomes the last day of work, for several people at once', async () =
   await b.db.query(`update zt_users set deleted_at = now() where id = any($1::uuid[])`, [[ida, udo]]);
 });
 
+it('a term of an owner is left for owners, and the others in the list still get their last day', async () => {
+  const [ada, jan] = [await b.addUser('owner', 'Ada Zweite', { startDate: '2026-12-05' }), await b.addUser('employee', 'Jan Jung', { startDate: '2026-12-05', birthDate: '2009-12-24' }, nina)];
+  await b.as(boss);
+  for (const userId of [ada, jan]) expect(await save({ userId, kind: 'fixed_term', due: '2027-04-04' })).toBe(200);
+  await b.db.query(`insert into zt_youth_records (user_id, org_id) values ($1,$2)`, [jan, b.orgId]);
+  const ids = [(await list(ada))[0].id, (await list(jan))[0].id];
+  await b.as(anna);
+  expect((await b.call(PUT, { body: { ids: [ids[0]] } })).status).toBe(403);
+  const r = await b.call(PUT, { body: { ids } });
+  expect([r.status, r.body.done]).toEqual([200, 1]);
+  const ends = async () => [(await b.user(ada)).employment?.endDate ?? null, (await b.user(jan)).employment?.endDate ?? null];
+  expect(await ends()).toEqual([null, '2027-04-04']);
+  // the register of young people knows when they leave, as after a change in the form
+  expect((await b.db.query(`select former_until::text from zt_youth_records where user_id = $1`, [jan])).rows).toEqual([{ former_until: null }]);
+  await b.db.query(`update zt_users set deleted_at = now() where id = any($1::uuid[])`, [[ada, jan]]);
+});
+
 it('the plan says when a shift lies outside the contract', async () => {
   const max = await b.addUser('employee', 'Max Winter', { startDate: '2027-02-10', targetMode: 'plan' }, nina);
   await save({ userId: max, kind: 'fixed_term', due: '2027-02-18' });

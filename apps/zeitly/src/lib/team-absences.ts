@@ -2,6 +2,7 @@ import 'server-only';
 import type { DbClient } from '@/db/client';
 import { contractOn } from '@/domain/contract';
 import { holidayMap } from '@/domain/holidays';
+import { contractAt } from '@/domain/stays';
 import { eachDay, isoWeekday, monthRange } from '@/domain/time';
 import type { AbsenceType } from '@/domain/types';
 import { dailyTargetMinutes, expandAbsences, isEmployed } from '@/domain/workday';
@@ -52,9 +53,10 @@ export async function absenceCalendar(db: DbClient, s: Session, year: number, mo
     return {
       user,
       cells: dates.map((date) => {
-        const contract = contractOn(emp, date);
+        const then = contractAt(emp, date);
+        const contract = contractOn(then, date);
         const roster = contract.targetMode === 'plan';
-        const free = (holidays.get(date)?.factor ?? 0) >= 1 || !isEmployed(emp, date) || (!roster && dailyTargetMinutes(contract, isoWeekday(date)) === 0);
+        const free = (holidays.get(date)?.factor ?? 0) >= 1 || !isEmployed(then, date) || (!roster && dailyTargetMinutes(contract, isoWeekday(date)) === 0);
         const a = approved.get(date)?.[0] ?? all.get(date)?.[0];
         return { date, free, ...(a ? { absence: { type: a.type, half: a.portion < 1, ...(a.minutes ? { minutes: a.minutes } : {}), requested: !approved.has(date) } } : {}) };
       }),

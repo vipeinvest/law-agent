@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import type { Db, DbClient } from '@/db/client';
 import { assignPages, DOCUMENT_KINDS, monthsIn, type Candidate, type DocumentKind, type PageGuess } from '@/domain/documents';
+import { employedWithin } from '@/domain/stays';
 import { addDays, monthRange, toISODate } from '@/domain/time';
 import { ApiError } from './api';
 import { audit, type AuditActor } from './audit';
@@ -337,7 +338,7 @@ export async function givenDocuments(db: DbClient, s: Session, limit = 24): Prom
   const list = [...groups.values()].slice(0, limit).map(({ ids, ...g }) => {
     const main = g.kind === 'payslip' && !g.title.includes(',');
     const { from, to } = monthRange(...((g.month ?? '2000-01').split('-').map(Number) as [number, number]));
-    return { ...g, without: main ? users.filter((u) => u.role !== 'payroll' && !ids.has(u.id) && (u.employment?.startDate ?? '') <= to && (u.employment?.endDate ?? '9999') >= from).map((u) => u.name) : [] };
+    return { ...g, without: main ? users.filter((u) => u.role !== 'payroll' && !ids.has(u.id) && employedWithin(u.employment ?? {}, from, to)).map((u) => u.name) : [] };
   });
   return { groups: list, more: groups.size > limit };
 }

@@ -112,7 +112,7 @@ export async function changeHours(db: Db, s: Session, actor: AuditActor, b: z.in
       const now: Employment = { ...emp, weeklyMinutes: b.weeklyMinutes, workDays, dailyPattern: was.targetMode === 'plan' ? undefined : (b.dayHours ?? undefined), vacationDaysPerYear: vacationFor(was.vacationDaysPerYear, was.workDays.length, workDays.length) };
       assertDayHours(now);
       if (weekKey(now) === b.week) throw new ApiError(400, 'Die neue Arbeitszeit ist gleich wie die bisherige.');
-      const employment = changeFrom(emp, now, b.from);
+      const { splitRest: _, ...employment } = changeFrom(emp, now, b.from); // that comes from the department
       const saved = await c.query<UserRow>(`update zt_users set employment = $3, updated_at = now() where org_id = $1 and id = $2 returning *`, [s.org.id, u.id, JSON.stringify(employment)]);
       await audit(c, actor, s.org.id, 'user.update', 'user', u.id, forLog(u), forLog(saved.rows[0]));
       out.push({ user: u, was, now });

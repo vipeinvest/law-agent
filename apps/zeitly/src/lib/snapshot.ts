@@ -4,6 +4,7 @@ import { accountKey } from '@/domain/settlement';
 import { createHash } from 'node:crypto';
 import type { DbClient } from '@/db/client';
 import { bareHoliday } from '@/domain/holidays';
+import { withoutStays } from '@/domain/stays';
 import { eachDay } from '@/domain/time';
 import type { Absence, DayResult, Employment, OrgRules, PeriodSummary, TimeEntry, Violation } from '@/domain/types';
 import { scrubPersonal } from './anonymise';
@@ -69,7 +70,7 @@ export function frozenProjects(projects: ProjectRow[], summary: PeriodSummary): 
 
 /** Contract data without the cost rate and what customers pay: these are for admins only and no part of the time record. */
 export function frozenEmployment(e: Employment): Employment {
-  const out = { ...e };
+  const out = withoutStays(e);
   delete out.hourlyCost;
   delete out.helper;
   return out;

@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { Db, DbClient } from '@/db/client';
 import { endOf, journeyRules, journeyRulesSchema, journeySchema, journeyWorth, lastDay, MAX_JOURNEY_DAYS, nightsOf, sharedDays, startOf, totalOf, type Journey, type JourneyInput, type JourneyRules, type Worth } from '@/domain/journeys';
 import { fmtAmount, isCounted, JOURNEY_ITEMS } from '@/domain/pay-items';
+import { contractAt } from '@/domain/stays';
 import { eachDay, monthRange, toISODate, toLocalTime } from '@/domain/time';
 import { firstTripDay } from '@/domain/trips';
 import type { ISODate } from '@/domain/types';
@@ -14,7 +15,7 @@ import { env } from './env';
 import { ABSENCE_LABELS, fmtDate } from './format';
 import { inTx, lockUsers } from './locks';
 import { hello, mailPerson } from './mail-person';
-import type { OrgRow, UserRow } from './org';
+import { userEmployment, type OrgRow, type UserRow } from './org';
 import { insertPayItem, lateItems, lockPayItems, payableUsers, payItems, type LateItems, type PayItem, type Returned } from './pay-items';
 
 interface Row {
@@ -62,7 +63,7 @@ export async function saveJourney(db: Db, s: Session, actor: AuditActor, b: z.in
   if (b.fromDate < firstTripDay(today)) throw new ApiError(400, tk('Die Dienstreise liegt mehr als ein Jahr zurück. Bitte melde dich dazu im Büro.'));
   if (nightsOf(b) > MAX_JOURNEY_DAYS) throw new ApiError(400, tk('Bitte trag eine so lange Dienstreise in Teilen ein, für jeden Monat einen. Endet ein Teil um 00:00 Uhr, zählt er noch zum Tag davor.'));
   if (b.nights > nightsOf(b)) throw new ApiError(400, tk('So viele Nächte hatte die Dienstreise nicht.'));
-  const { startDate, endDate } = s.user.employment ?? {};
+  const { startDate, endDate } = contractAt(userEmployment(s.user), b.fromDate);
   if ((startDate && b.fromDate < startDate) || (endDate && lastDay(b) > endDate)) throw new ApiError(400, tk('An diesem Tag gibt es für dich keinen Vertrag. Bitte prüfe das Datum.'));
   const meals = Object.fromEntries(Object.entries(b.meals).filter(([d]) => d >= b.fromDate && d <= lastDay(b)));
   const values = [b.fromDate, b.fromTime, b.toDate, b.toTime, b.destination, b.country, b.purpose, b.nights, JSON.stringify(meals)];

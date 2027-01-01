@@ -2,6 +2,7 @@ import 'server-only';
 import { z } from 'zod';
 import type { Db, DbClient } from '@/db/client';
 import { fmtAmount, isCounted, TRIP_ITEMS } from '@/domain/pay-items';
+import { contractAt } from '@/domain/stays';
 import { monthRange, toISODate } from '@/domain/time';
 import { beyondYear, firstTripDay, kmOf, sumOf, routeOf, tripAmount, tripRules, tripRulesSchema, tripSchema, twice, VEHICLES, type Trip, type TripInput, type TripRules, type Vehicle } from '@/domain/trips';
 import type { ISODate } from '@/domain/types';
@@ -13,7 +14,7 @@ import { env } from './env';
 import { fmtDate } from './format';
 import { inTx } from './locks';
 import { hello, mailPerson } from './mail-person';
-import type { OrgRow, UserRow } from './org';
+import { userEmployment, type OrgRow, type UserRow } from './org';
 import { insertPayItem, lateItems, lockPayItems, payableUsers, payItems, type LateItems, type PayItem, type Returned } from './pay-items';
 
 interface Row {
@@ -50,7 +51,7 @@ export async function saveTrip(db: Db, s: Session, actor: AuditActor, b: z.infer
   const today = toISODate(new Date(), s.org.time_zone);
   if (b.date > today) throw new ApiError(400, tk('Bitte erst eintragen, wenn die Fahrt gemacht ist.'));
   if (b.date < firstTripDay(today)) throw new ApiError(400, tk('Die Fahrt liegt mehr als ein Jahr zurück. Bitte melde dich dazu im Büro.'));
-  const { startDate, endDate } = s.user.employment ?? {};
+  const { startDate, endDate } = contractAt(userEmployment(s.user), b.date);
   if ((startDate && b.date < startDate) || (endDate && b.date > endDate)) throw new ApiError(400, tk('An diesem Tag gibt es für dich keinen Vertrag. Bitte prüfe das Datum.'));
   const values = [b.date, b.origin, b.destination, b.roundTrip, b.purpose, b.vehicle, b.km, b.vehicle === 'car' ? b.passengers : 0, b.vehicle === 'bike' ? null : b.odometer];
   return inTx(db, async (c) => {

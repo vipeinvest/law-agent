@@ -17,6 +17,7 @@ import { inTx, lockUsers } from './locks';
 import { forLog } from './own-details';
 import { leadsOf } from './team';
 import { trialOf } from './trial';
+import { keepYouthRecord } from './youth-register';
 
 const day = z.string().regex(/^20\d\d-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/).refine((d) => !Number.isNaN(Date.parse(d)) && new Date(d).toISOString().slice(0, 10) === d, 'Bitte das Datum prüfen.');
 export const newDateSchema = z.object({ kind: z.enum(['probation', 'fixed_term']), due: day });
@@ -124,9 +125,13 @@ export async function leaveWithTerm(db: Db, s: Session, actor: AuditActor, ids: 
       );
       if (!rows[0]) continue;
       const { due, ...before } = rows[0];
-      if (before.role === 'owner' && s.user.role !== 'owner') throw new ApiError(403, 'Inhaber-Konten können nur von Inhaber:innen geändert werden.');
+      if (before.role === 'owner' && s.user.role !== 'owner') {
+        if (terms.length === 1) throw new ApiError(403, 'Inhaber-Konten können nur von Inhaber:innen geändert werden.');
+        continue;
+      }
       beforeStart(due, before.employment?.startDate);
       const saved = await c.query<UserRow>(`update zt_users set employment = coalesce(employment, '{}'::jsonb) || jsonb_build_object('endDate', $2::text), updated_at = now() where id = $1 returning *`, [before.id, due]);
+      await keepYouthRecord(c, s.org, before, saved.rows[0]);
       await audit(c, actor, s.org.id, 'user.update', 'user', before.id, forLog(before), forLog(saved.rows[0]));
       done++;
     }

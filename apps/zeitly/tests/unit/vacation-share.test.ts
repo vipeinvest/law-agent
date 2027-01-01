@@ -58,4 +58,20 @@ describe('open vacation on the last day', () => {
     const longer = emp({ startDate: '2027-12-04', endDate: '2028-12-31' });
     expect([afterEnd(longer, 2027, 25, { firstYearVacation: 'full' }), afterEnd(longer, 2028, 25, { firstYearVacation: 'full' })]).toEqual([0, 0]);
   });
+  it('a job of exactly one year has one entitlement', () => {
+    for (const [startDate, endDate] of [['2027-07-01', '2028-06-30'], ['2027-02-01', '2028-01-31'], ['2027-03-01', '2028-02-29']]) {
+      const year = emp({ startDate, endDate });
+      const rules = { firstYearVacation: 'full' } as const;
+      expect(25 - afterEnd(year, 2027, 25, rules) + 25 - afterEnd(year, 2028, 25, rules), startDate).toBe(25);
+    }
+  });
+  it('of a season goes on with what was entered in its second calendar year, and asks to look at it', () => {
+    const season = emp({ startDate: '2027-12-01', endDate: '2028-04-10' });
+    const entered = (days: number) => {
+      const start = { date: '2028-02-01', days };
+      return vacationAtEnd(season, { ...account({ year: 2028, available: days, carryOver: null, start }), after: afterEnd(season, 2028, 25, { firstYearVacation: 'full' }, days) });
+    };
+    // less than the share of the whole season: the share without the days taken; a whole year's worth: that share
+    expect([entered(7), entered(25)].map((v) => [v.days, v.over, v.check])).toEqual([[7, 0, 'start'], [9.02, 0, 'start']]);
+  });
 });

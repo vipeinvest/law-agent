@@ -50,17 +50,22 @@ export interface VacationAtEnd {
   check: 'contract' | 'start' | null;
 }
 
+/** A job of at most a working year that began in one calendar year and ends in the next. */
+const overNewYear = (emp: Pick<Employment, 'startDate' | 'endDate'>): boolean => !!emp.startDate && !!emp.endDate && emp.startDate.slice(0, 4) < emp.endDate.slice(0, 4) && emp.endDate <= workingYear(emp, emp.startDate).to;
+
 /** What of a year's entitlement falls on the time after the last day of work, by calendar days. Nothing for people who stay. */
-export function afterEnd(emp: Employment, year: number, entitlement: number, rules: Pick<OrgRules, 'firstYearVacation'>): number {
+export function afterEnd(emp: Employment, year: number, entitlement: number, rules: Pick<OrgRules, 'firstYearVacation'>, /** days entered as what was left during this year */ entered?: number): number {
   const { startDate: start, endDate: end } = emp;
   if (!end) return 0;
   const from = contractDay(emp, year);
   const share = (a: ISODate, b: ISODate) => (contractOn(emp, a).vacationDaysPerYear * Math.max(0, diffDays(a, b) + 1)) / (diffDays(`${b.slice(0, 4)}-01-01`, `${b.slice(0, 4)}-12-31`) + 1);
   // a job of less than a year, such as a season, earns its share of one year, however many calendar years it touches
-  if (start && start.slice(0, 4) < end.slice(0, 4) && end < workingYear(emp, start).to) {
-    const whole = share(start, end);
-    const first = Math.min(entitlementOf(emp, Number(start.slice(0, 4)), rules), whole);
-    return Math.max(0, round(entitlement - (year === Number(start.slice(0, 4)) ? first : whole - first)));
+  if (overNewYear(emp)) {
+    const whole = end === workingYear(emp, start!).to ? contractOn(emp, end).vacationDaysPerYear : share(start!, end);
+    // what somebody had left in the second year is their share already, unless it is more than that
+    if (entered !== undefined && year === Number(end.slice(0, 4))) return Math.max(0, round(entered - whole));
+    const first = Math.min(entitlementOf(emp, Number(start!.slice(0, 4)), rules), whole);
+    return Math.max(0, round(entitlement - (year === Number(start!.slice(0, 4)) ? first : whole - first)));
   }
   if (end > `${year}-12-31`) return 0;
   return Math.max(0, round(entitlement - share(from, end))); // the first year is rounded to whole days
@@ -73,7 +78,7 @@ export function afterEnd(emp: Employment, year: number, entitlement: number, rul
 export function vacationAtEnd(emp: Employment, v: { year: number; available: number; entitlement: number; carryOver: number | null; start: { date: string; days: number } | null; corrections: number; after: number; taken: number; ahead: number }): VacationAtEnd {
   const from = contractDay(emp, v.year);
   const other = contractsBetween(emp, from, emp.endDate!).some(({ contract: c }, _, [{ contract: first }]) => c.vacationDaysPerYear !== first.vacationDaysPerYear || c.workDays.length !== first.workDays.length);
-  const check = other ? 'contract' : v.start && v.start.date.slice(0, 4) === emp.startDate?.slice(0, 4) ? 'start' : null;
+  const check = other ? 'contract' : v.start && (v.start.date.slice(0, 4) === emp.startDate?.slice(0, 4) || overNewYear(emp)) ? 'start' : null;
   const used = round(v.taken + v.ahead);
   const rest = round(v.available - v.after - used);
   return { days: Math.max(0, rest), over: Math.max(0, -rest), carryOver: v.carryOver, start: v.start, entitlement: v.entitlement, after: v.after, corrections: v.corrections, used, check };

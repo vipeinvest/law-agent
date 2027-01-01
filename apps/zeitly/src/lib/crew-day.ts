@@ -3,9 +3,9 @@ import { z } from 'zod';
 import type { Db, DbClient } from '@/db/client';
 import { clockTime, isoDate } from '@/domain/fields';
 import { placeSchema } from '@/domain/places';
+import { employedWithin } from '@/domain/stays';
 import { addDays, minutesBetween, toISODate, toLocalTime } from '@/domain/time';
 import { isTravel, type EntryLocation } from '@/domain/types';
-import { isEmployed } from '@/domain/workday';
 import { ApiError } from './api';
 import type { AuditActor } from './audit';
 import { hasRole, type Session } from './auth';
@@ -52,7 +52,7 @@ export async function bookCrewDay(db: Db, s: Session, actor: AuditActor, b: z.in
   const people = b.userIds.map((id) => {
     const u = team.find((x) => x.id === id);
     if (!u) throw new ApiError(404, 'Mitarbeiter nicht gefunden.');
-    if (!isEmployed(userEmployment(u), b.date)) throw new ApiError(409, `${u.name} war am ${fmtDate(b.date)} nicht beschäftigt.`);
+    if (!employedWithin(userEmployment(u), b.date, b.date)) throw new ApiError(409, `${u.name} war am ${fmtDate(b.date)} nicht beschäftigt.`);
     return u;
   });
   const placed = parts.map((p) => ({ ...p, location: placeFor(s.org, p.location) }));
@@ -105,7 +105,7 @@ export interface CrewBefore {
 /** What the page needs to know of a day, and the last day within two weeks that this person entered for several. */
 export async function crewDay(db: DbClient, s: Session, date: string): Promise<{ people: CrewPerson[]; before: CrewBefore | null }> {
   const tz = s.org.time_zone;
-  const team = (await plannedPeople(db, s)).filter((u) => isEmployed(userEmployment(u), date));
+  const team = (await plannedPeople(db, s)).filter((u) => employedWithin(userEmployment(u), date, date));
   const ids = team.map((u) => u.id);
   const [entries, absences, clocks, periods] = await Promise.all([
     listEntriesOf(db, s.org.id, ids, addDays(date, -14), date),

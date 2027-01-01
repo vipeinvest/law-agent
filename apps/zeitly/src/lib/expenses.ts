@@ -4,6 +4,7 @@ import { z } from 'zod';
 import type { Db, DbClient } from '@/db/client';
 import { EXPENSE_KINDS, expenseRules, expenseRulesSchema, expenseSchema, MAX_RECEIPT, RECEIPT_TYPES, receiptType, repeated, totalOfExpenses, type Expense, type ExpenseKind, type ExpenseRules, type ReceiptType } from '@/domain/expenses';
 import { EXPENSE_ITEMS, fmtAmount, isCounted } from '@/domain/pay-items';
+import { contractAt } from '@/domain/stays';
 import { monthRange, toISODate } from '@/domain/time';
 import { firstTripDay } from '@/domain/trips';
 import type { ISODate } from '@/domain/types';
@@ -16,7 +17,7 @@ import { fileSafe } from './export/common';
 import { fmtDate } from './format';
 import { inTx, lockUsers } from './locks';
 import { hello, mailPerson } from './mail-person';
-import type { OrgRow, UserRow } from './org';
+import { userEmployment, type OrgRow, type UserRow } from './org';
 import { insertPayItem, lateItems, lockPayItems, payableUsers, payItems, seesPayItems, type LateItems, type PayItem, type Returned } from './pay-items';
 import { countEvent, tooMany } from './rate-limit';
 
@@ -88,7 +89,7 @@ export async function saveExpense(db: Db, s: Session, actor: AuditActor, b: Save
   const today = toISODate(new Date(), s.org.time_zone);
   if (b.date > today) throw new ApiError(400, tk('Das Datum auf dem Beleg liegt in der Zukunft.'));
   if (b.date < firstTripDay(today)) throw new ApiError(400, tk('Der Beleg ist älter als ein Jahr. Bitte melde dich dazu im Büro.'));
-  const { startDate, endDate } = s.user.employment ?? {};
+  const { startDate, endDate } = contractAt(userEmployment(s.user), b.date);
   if ((startDate && b.date < startDate) || (endDate && b.date > endDate)) throw new ApiError(400, tk('An diesem Tag gibt es für dich keinen Vertrag. Bitte prüfe das Datum.'));
   const mime = content && receiptType(content);
   if (content && !mime) throw new ApiError(400, tk('Diese Datei lässt sich nicht als Beleg speichern. Bitte nimm ein Foto (JPEG, PNG) oder ein PDF.'));

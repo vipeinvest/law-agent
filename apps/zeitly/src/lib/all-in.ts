@@ -4,6 +4,7 @@ import type { Db, DbClient } from '@/db/client';
 import { checkAllIn, partOf, termsIn, type AllInCheck, type PayTerms } from '@/domain/all-in';
 import { contractOn, contractsBetween } from '@/domain/contract';
 import { paidOut } from '@/domain/settlement';
+import { contractAt, contractIn, spells } from '@/domain/stays';
 import { addDays, diffDays, eachDay, isoWeekday, monthRange, toISODate } from '@/domain/time';
 import { dailyTargetMinutes } from '@/domain/workday';
 import type { DayResult, Employment, ISODate, PeriodSummary } from '@/domain/types';
@@ -115,7 +116,7 @@ function salaryDay(emp: Employment, month: string): ISODate {
 const partIn = (emp: Employment, month: string, week: number) => partOf(contractOn(emp, salaryDay(emp, month)).weeklyMinutes || 0, week);
 /** A contract that begins within a month may have to share it with the one before. */
 const partsOf = (emp: Employment, week: number): ContractPart[] =>
-  contractsBetween(emp, '1900-01-01', '9999-11-30').flatMap((c) => [c.from.slice(0, 7), addDays(`${c.from.slice(0, 7)}-28`, 4).slice(0, 7)]).map((from) => ({ from, part: partIn(emp, from, week) })).filter((p, i, all) => p.part !== all[i - 1]?.part);
+  spells(emp).flatMap((x) => contractsBetween(x, x.former || emp.stays?.length ? (x.startDate ?? '1900-01-01') : '1900-01-01', x.former ? x.endDate! : '9999-11-30')).flatMap((c) => [c.from.slice(0, 7), addDays(`${c.from.slice(0, 7)}-28`, 4).slice(0, 7)]).map((from) => ({ from, part: partIn(contractIn(emp, from), from, week) })).filter((p, i, all) => p.part !== all[i - 1]?.part);
 const least = (...days: Array<ISODate | null | undefined>): ISODate | null => days.reduce<ISODate | null>((a, b) => (b && (!a || b < a) ? b : a), null);
 const offIn = (s: PeriodSummary) => s.timeCompMinutes + paidOut(s, 'payout') + paidOut(s, 'payout50');
 const ever = (emp: Employment) => emp.allIn || !!emp.earlier?.some((e) => e.allIn);
@@ -154,21 +155,22 @@ export async function allInYear(db: DbClient, s: Session, year: number): Promise
     const now = userEmployment(u, rules);
     const away = unpaid.rows.filter((a) => a.user_id === u.id);
     const months = await Promise.all(Array.from({ length: 12 }, (_, i) => evaluateUserMonth(d, s.org, u, year, i + 1, { balances: false })));
-    const isRecord = (x: DayResult) => x.workedMinutes > 0 || (!(now.trackingStart && x.date < now.trackingStart) && x.date <= today && !!x.absenceType && x.absenceType !== 'unpaid');
+    const isRecord = (x: DayResult) => x.workedMinutes > 0 || (!((start) => start && x.date < start)(contractAt(now, x.date).trackingStart) && x.date <= today && !!x.absenceType && x.absenceType !== 'unpaid');
     const known = stopped.includes(u.id) ? (until.get(u.id) ?? first) : null;
 
     const weekly = (c: Employment) => c.weeklyMinutes || 0;
-    const mine = termsOf(u.id).map((t) => ({ ...t, part: partIn(now, t.from, rules.normalWeeklyMinutes) }));
+    const mine = termsOf(u.id).map((t) => ({ ...t, part: partIn(contractIn(now, t.from), t.from, rules.normalWeeklyMinutes) }));
     let [flex, changed, any] = [false, null as string | null, false];
     const own = months.map((m, i) => {
       const { from, to } = monthRange(year, i + 1);
       const key = from.slice(0, 7);
       const isKept = m.keptTerms || (!!m.period && isFrozenStatus(m.period.status));
-      const start = isKept ? m.employment.startDate : now.startDate;
-      const end = least(now.endDate, isKept ? m.employment.endDate : null, known);
+      const then = contractIn(now, key);
+      const start = isKept ? m.employment.startDate : then.startDate;
+      const end = least(then.endDate, isKept ? m.employment.endDate : null, known);
       const worked = m.summary.days.filter(isRecord).map((x) => x.date);
-      const early = !!now.trackingStart && worked.some((x) => x < now.trackingStart!);
-      const days = [...eachDay(from, to)].filter((x) => contractOn(m.employment, x).allIn && !(start && x < start) && !(end && x > end) && !(now.trackingStart && x < now.trackingStart && !early));
+      const early = !!then.trackingStart && worked.some((x) => x < then.trackingStart!);
+      const days = [...eachDay(from, to)].filter((x) => contractOn(m.employment, x).allIn && !(start && x < start) && !(end && x > end) && !(then.trackingStart && x < then.trackingStart && !early));
       const paid = days.map((x) => ({ date: x, contract: contractOn(m.employment, x), part: paidPart(x, contractOn(m.employment, x), away) }));
       const sum = (list: typeof paid) => list.reduce((n, x) => n + x.part, 0);
       if (days.length) any = true;
@@ -179,7 +181,7 @@ export async function allInYear(db: DbClient, s: Session, year: number): Promise
       const plain = m.rules.differenceSurcharge === 'low' ? Math.min(covered.extra, covered.difference ?? 0) : 0;
       const t = termsIn(mine, key);
       // hours that were changed since the salary was entered: it is not known what is paid for the new ones
-      const outdated = !!t && t.from !== key && days.length > 0 && !days.some((x) => weekly(contractOn(now, x)) === weekly(contractOn(now, salaryDay(now, t.from))));
+      const outdated = !!t && t.from !== key && days.length > 0 && !days.some((x) => weekly(contractOn(then, x)) === weekly(((was) => contractOn(was, salaryDay(was, t.from)))(contractIn(now, t.from))));
       const share = sum(paid) / (diffDays(from, to) + 1);
       return {
         month: key,

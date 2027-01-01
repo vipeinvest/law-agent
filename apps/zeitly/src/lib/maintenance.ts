@@ -1,5 +1,5 @@
 import 'server-only';
-import { contractIn } from '@/domain/stays';
+import { contractAt, contractIn } from '@/domain/stays';
 import type { Db, DbClient } from '@/db/client';
 import { KEPT_ALL_IN } from './all-in';
 import { dropAdviserLinks } from './adviser';
@@ -219,8 +219,9 @@ async function keepBalances(db: DbClient, orgId: string, cutoffDate: string): Pr
   }
   // the vacation account goes on with the days of the first year that stays; without a start each year stands alone
   const first = `${year}-01-01`;
-  for (const [userId, v] of await vacationYears(db, orgs[0], users, year, first)) {
-    const hired = users.find((u) => u.id === userId)!.employment?.startDate;
+  const then = users.map((u) => ({ ...u, employment: contractAt(userEmployment(u, orgRules(orgs[0])), first) }));
+  for (const [userId, v] of await vacationYears(db, orgs[0], then, year, first)) {
+    const hired = then.find((u) => u.id === userId)!.employment.startDate;
     if (v.carryOver === null || (hired && hired >= first)) continue; // no account, one that starts later, or one that already starts here
     await db.query(`insert into zt_vacation_bookings (org_id, user_id, kind, date, days, note) values ($1,$2,'start',$3,$4,'Übertrag aus gelöschten Jahren')`, [orgId, userId, first, v.available - v.corrections]);
   }

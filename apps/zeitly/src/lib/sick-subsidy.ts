@@ -2,6 +2,7 @@ import 'server-only';
 import { z } from 'zod';
 import type { DbClient } from '@/db/client';
 import { ACCIDENT_WAIT, ILLNESS_WAIT, sickLeaves, SUBSIDY_STAFF, SUBSIDY_YEARS, subsidyDays, type SickLeave } from '@/domain/sick-leave';
+import { contractAt, spells } from '@/domain/stays';
 import { addDays, addYears, toISODate } from '@/domain/time';
 import { ApiError } from './api';
 import { audit, type AuditActor } from './audit';
@@ -43,7 +44,7 @@ type Stay = { from: string; to: string };
 /** From when to when people were employed, as far as Fairhours knows; without a first day, always. */
 function stays(users: UserRow[], org: OrgRow): Stay[] {
   const rules = orgRules(org);
-  return users.filter(isStaff).map((u) => ({ emp: userEmployment(u, rules), u })).filter(({ emp, u }) => u.active || emp.endDate).map(({ emp }) => ({ from: emp.startDate ?? '', to: emp.endDate ?? '9999-12-31' }));
+  return users.filter(isStaff).map((u) => ({ emp: userEmployment(u, rules), u })).filter(({ emp, u }) => u.active || emp.endDate).flatMap(({ emp }) => spells(emp)).map((emp) => ({ from: emp.startDate ?? '', to: emp.endDate ?? '9999-12-31' }));
 }
 /** Average number in the year before a day. */
 function average(all: Stay[], before: string): number {
@@ -87,7 +88,12 @@ export async function subsidyList(db: DbClient, org: OrgRow, today: string, only
       const claim = own.some((m) => m.status === 'claimed') ? ('claimed' as const) : exact || deadline < today || staff > SUBSIDY_STAFF ? null : ('open' as const);
       return { ...leave, marks: own.map(({ rest: _, ...m }): Mark => m), exact, deadline, staff, claim };
     });
-    const days = subsidyDays(leaves, emp.startDate);
+    // a new job begins a new working year
+    const days = leaves.map(() => 0);
+    for (const job of spells(emp)) {
+      const own = leaves.flatMap((l, i) => (contractAt(emp, l.from).startDate === job.startDate ? [i] : []));
+      subsidyDays(own.map((i) => leaves[i]), job.startDate).forEach((n, k) => (days[own[k]] = n));
+    }
     return leaves.flatMap(({ claim: _, exact, ...leave }, i): SubsidyCase[] => {
       const [mark] = leave.marks;
       if ((leave.days <= ACCIDENT_WAIT && !mark) || leave.deadline < today) return [];

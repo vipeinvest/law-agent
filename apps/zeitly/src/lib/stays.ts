@@ -13,7 +13,7 @@ import { leavingOf } from './leaving';
 import { inTx, lockUsers } from './locks';
 import { orgRules, userEmployment, type UserRow } from './org';
 import { forLog } from './own-details';
-import { accountFrom, hadToRecord, nextMonth, type HistoryCut } from './period';
+import { accountFrom, hadToRecord, monthKey, nextMonth, type HistoryCut } from './period';
 import { assertNumberFree } from './person-number';
 import { isFrozenStatus } from './repo';
 import { assertRoom } from './trial';
@@ -44,6 +44,9 @@ export async function comeBack(db: Db, s: Session, actor: AuditActor, b: z.infer
     const { rows: periods } = await c.query<{ year: number; month: number; status: string }>(`select year, month, status from zt_periods where org_id = $1 and user_id = $2`, [s.org.id, b.id]);
     const { rows: booked } = await c.query<{ year: number; month: number }>(`select distinct extract(year from date)::int as year, extract(month from date)::int as month from zt_time_entries where org_id = $1 and user_id = $2 and deleted_at is null and date <= $3`, [s.org.id, b.id, endDate]);
     const done = new Set(periods.filter((p) => isFrozenStatus(p.status as never)).map((p) => `${p.year}-${p.month}`));
+    const starts = b.from.slice(0, 7);
+    const closed = periods.filter((p) => isFrozenStatus(p.status as never) && monthKey(p.year, p.month) >= starts).sort((x, y) => x.year - y.year || x.month - y.month).map((p) => fmtMonth(p.year, p.month));
+    if (closed.length) throw new ApiError(409, `${listOf(closed)} ${closed.length === 1 ? 'ist' : 'sind'} schon freigegeben. Bitte zuerst wieder öffnen, sonst fehlt dort die Arbeitszeit des neuen Vertrags.`);
     const open: string[] = [];
     const cut = before.history_cut;
     const first = [accountFrom(emp, before.created_at), ...(cut ? [monthRange(cut.year, cut.month).from] : [])].sort().at(-1)!;
@@ -62,8 +65,9 @@ export async function comeBack(db: Db, s: Session, actor: AuditActor, b: z.infer
     const { earlier, ...terms } = old;
     const next = { ...terms, ...(hourlyCost !== undefined && { hourlyCost }), ...(birthDate !== undefined && { birthDate }), startDate: b.from, trackingStart: b.from, endDate: null, openingBalanceMinutes: 0, stays: [...(stays ?? []), old satisfies Stay] };
     const saved = await c.query<UserRow>(`update zt_users set employment = $2, active = true, updated_at = now() where id = $1 returning *`, [b.id, JSON.stringify(next)]);
-    // trial period and term belonged to the contract that is over
-    await c.query(`update zt_contract_dates set done_at = now() where user_id = $1 and kind in ('probation','fixed_term') and done_at is null and due < $2::date`, [b.id, b.from]);
+    // trial period and term belonged to the contract that is over, and so did what opened months keep of it
+    await c.query(`update zt_contract_dates set done_at = now() where user_id = $1 and kind in ('probation','fixed_term') and done_at is null`, [b.id]);
+    await c.query(`update zt_periods set terms = null where user_id = $1 and make_date(year, month, 1) >= $2::date`, [b.id, `${starts}-01`]);
     await keepYouthRecord(c, s.org, before, saved.rows[0]);
     await audit(c, actor, s.org.id, 'user.return', 'user', b.id, forLog(before), forLog(saved.rows[0]));
   });

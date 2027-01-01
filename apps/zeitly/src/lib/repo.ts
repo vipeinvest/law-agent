@@ -3,6 +3,7 @@ import type { DbClient } from '@/db/client';
 import { breaksFit } from '@/domain/breaks';
 import type { Absence, AbsenceType, Break, EntryLocation, EntrySource, EntryType, ISODate, TimeEntry } from '@/domain/types';
 import { contractOn } from '@/domain/contract';
+import { employedWithin } from '@/domain/stays';
 import { toISODate } from '@/domain/time';
 import { perPerson } from './batch';
 import { orgRules, userEmployment, type OrgRow, type UserRow } from './org';
@@ -171,7 +172,7 @@ export async function presentBetween(db: DbClient, orgId: string, users: UserRow
   const recorded = new Map(rows.map((r) => [r.user_id, r.recorded]));
   const there = new Set(rows.filter((r) => r.there).map((r) => r.user_id));
   // who does payroll records no time, but may have done so in another role
-  return users.filter((u) => (u.role === 'payroll' ? there.has(u.id) : recorded.get(u.id) || (recordsTime(u) && (u.active || recorded.has(u.id) || (!!u.employment?.endDate && u.employment.endDate >= from && (u.employment.startDate ?? '') <= to)))));
+  return users.filter((u) => (u.role === 'payroll' ? there.has(u.id) : recorded.get(u.id) || (recordsTime(u) && (u.active || recorded.has(u.id) || (!!u.employment?.endDate && employedWithin(u.employment, from, to))))));
 }
 export const recordsTime = (u: Pick<UserRow, 'employment'>) => u.employment?.recordsTime !== false;
 /** Clocking needs a start and an end; whoever records only the hours of a day, or nothing, has no use for a PIN. */

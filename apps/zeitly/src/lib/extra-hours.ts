@@ -2,11 +2,12 @@ import 'server-only';
 import type { DbClient } from '@/db/client';
 import { contractsBetween } from '@/domain/contract';
 import { quarterHours, type QuarterHours } from '@/domain/extra-hours';
+import { contractIn, spells } from '@/domain/stays';
 import { monthRange, toISODate } from '@/domain/time';
 import type { Session } from './auth';
 import { together } from './batch';
-import { orgRules, userEmployment } from './org';
-import { extraWeeksOf } from './period';
+import { orgRules, userEmployment, type UserRow } from './org';
+import { extraWeeksOf, monthKey } from './period';
 import { recordsTime, visibleUsersBetween } from './repo';
 
 export interface PersonHours extends QuarterHours {
@@ -36,14 +37,16 @@ export async function extraHours(db: DbClient, s: Session, year: number, quarter
     [s.org.id, from, to],
   );
   const approved = new Set(closed.rows.map((r) => r.user_id));
+  /** The months that nothing has settled yet: those of a job that ended in the quarter were settled with its last one. */
+  const monthsOf = (u: UserRow) => [2, 1, 0].map((back) => quarter * 3 - back).filter((m) => ((end) => !end || end > to)(contractIn(userEmployment(u, rules), monthKey(year, m)).endDate));
   const users = (await visibleUsersBetween(db, s.user, from, to)).filter((u) => {
     if ((only.userIds && !only.userIds.includes(u.id)) || (only.department && u.department_id !== only.department)) return false;
     const emp = userEmployment(u, rules);
-    if (emp.endDate && emp.endDate <= to) return false;
-    return approved.has(u.id) || (recordsTime(u) && contractsBetween(emp, from, to).some((c) => c.contract.weeklyMinutes < rules.fullTimeWeeklyMinutes));
+    if (!monthsOf(u).length) return false;
+    return approved.has(u.id) || (recordsTime(u) && spells(emp).some((x) => contractsBetween(x, from, to).some((c) => c.contract.weeklyMinutes < rules.fullTimeWeeklyMinutes)));
   });
   const all = await together(db, users, async (d, u): Promise<PersonHours> => {
-    const months = await Promise.all([2, 1, 0].map((back) => extraWeeksOf(d, s.org, u, year, quarter * 3 - back)));
+    const months = await Promise.all(monthsOf(u).map((m) => extraWeeksOf(d, s.org, u, year, m)));
     const sum = (k: 'uncounted' | 'paid' | 'paidCredit' | 'paidKept' | 'keptOvertime') => months.reduce((n, m) => n + m[k], 0);
     // credit that is paid out takes kept overtime first, only the rest can be extra hours
     const paid = sum('paid') + Math.max(0, sum('paidCredit') - Math.max(0, sum('keptOvertime') - sum('paidKept')));

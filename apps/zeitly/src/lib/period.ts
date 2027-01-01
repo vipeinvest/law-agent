@@ -91,7 +91,11 @@ async function historyCut(db: DbClient, userId: string): Promise<HistoryCut | nu
 }
 
 /** What was deleted may belong to an earlier time with the company, which has an account of its own. */
-const cutCounts = (emp: Employment, cut: HistoryCut | null): cut is HistoryCut => !!cut && (!emp.stays?.length || monthKey(cut.year, cut.month) >= (emp.startDate ?? '').slice(0, 7));
+const cutCounts = (emp: Employment, cut: HistoryCut | null): cut is HistoryCut => {
+  if (!cut) return false;
+  const month = monthKey(cut.year, cut.month);
+  return !(emp.stays?.length || emp.former || emp.besides?.length) || (month >= (emp.startDate ?? '').slice(0, 7) && (!emp.former || month <= emp.endDate!.slice(0, 7)));
+};
 
 /** First month of the time account and the balance it starts with. */
 function accountStart(emp: Employment, createdAt: string, cut: HistoryCut | null): { start: [number, number]; balance: number } {

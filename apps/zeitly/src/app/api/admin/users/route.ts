@@ -10,7 +10,7 @@ import { contractVersion, type UserRow } from '@/lib/org';
 import { toISODate } from '@/domain/time';
 import { adultOn, isYouth } from '@/domain/youth';
 import { assertDayHours, employmentSchema } from '@/lib/employment-schema';
-import { fmtMonth } from '@/lib/format';
+import { fmtDate, fmtMonth } from '@/lib/format';
 import { forLog } from '@/lib/own-details';
 import { PHONE_HINT, readPhone } from '@/domain/phone';
 import { getTimer, getUser } from '@/lib/repo';
@@ -154,6 +154,12 @@ export const PATCH = handler(async (req) => {
   // a form that knows nothing of earlier contracts does not remove them
   if (b.employment && !b.employment.earlier && before.employment?.earlier) b.employment.earlier = before.employment.earlier as z.infer<typeof employmentSchema>['earlier'];
   const stays = before.employment?.stays;
+  const left = stays?.at(-1)?.endDate;
+  if (b.employment && left) {
+    if ((b.employment.startDate ?? '').slice(0, 7) <= left.slice(0, 7)) throw new ApiError(400, `Bis ${fmtDate(left)} lief die frühere Beschäftigung. Der neue Eintritt muss in einem späteren Monat liegen.`);
+    // the account begins with the job, also when its first day is put right
+    if (b.employment.trackingStart === before.employment?.trackingStart && before.employment?.trackingStart === before.employment?.startDate) b.employment.trackingStart = b.employment.startDate;
+  }
   if (b.employment) b.employment.birthDate = ageOnRecord({ ...b.employment, birthDate: b.employment.birthDate === undefined ? before.employment?.birthDate : b.employment.birthDate }, s.org.time_zone, before.employment?.birthDate);
   const sets: string[] = [];
   const params: unknown[] = [s.org.id, b.id];
