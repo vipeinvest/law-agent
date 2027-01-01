@@ -991,6 +991,10 @@ test('the roster says where fewer people are planned than a place needs, and a t
   // one of the two has to know first aid; nobody planned does
   await page.getByRole('button', { name: 'Weitere Angabe' }).click();
   await page.getByLabel('Wo?').selectOption({ label: 'Werk Süd' });
+  await page.getByRole('checkbox', { name: 'Rund um die Uhr' }).check();
+  await expect(page.getByLabel('Wechsel um')).toHaveValue('06:00');
+  await expect(page.getByLabel('Bis', { exact: true })).toHaveCount(0);
+  await page.getByRole('checkbox', { name: 'Rund um die Uhr' }).uncheck();
   await page.getByLabel('Von', { exact: true }).fill('18:00');
   await page.getByLabel('Bis', { exact: true }).fill('06:00');
   await page.getByLabel('Mit Qualifikation').selectOption({ label: 'Erste Hilfe' });

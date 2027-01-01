@@ -32,6 +32,13 @@ describe('where fewer people are planned than are needed', () => {
     expect(gaps(always, [])).toHaveLength(7);
     expect(gaps(always, [])[6]).toBe('2027-03-07 00:00-00:00 1');
   });
+  it('around the clock with a change at six: a week of shifts from six to six', () => {
+    const always = rule({ days: [1, 2, 3, 4, 5, 6, 7], start: '06:00', end: '06:00', holidays: true });
+    const missing = staffingGaps(always, MONDAY, [], new Set());
+    expect(missing).toHaveLength(7);
+    expect(shiftsForGaps(missing).map((x) => [x.start, x.end, x.dates.length])).toEqual([['06:00', '18:00', 7], ['18:00', '06:00', 7]]);
+    expect(describeStaffing(always)).toBe('täglich rund um die Uhr ab 06:00, 1 Person');
+  });
   it('leaves out public holidays unless they are meant as well', () => {
     expect(gaps(rule({ days: [1, 2] }), [], [MONDAY])).toEqual(['2027-03-02 09:00-18:00 1']);
     expect(gaps(rule({ holidays: true }), [], [MONDAY])).toHaveLength(1);

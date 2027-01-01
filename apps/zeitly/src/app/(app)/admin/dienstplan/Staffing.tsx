@@ -11,7 +11,7 @@ interface Named {
   id: string;
   name: string;
 }
-/** `around`: the clock; said on its own, as both times are the same for a moment while somebody types. */
+/** `around`: the clock; said on its own, as both times are the same for a moment while somebody types. Shifts then change at `start`. */
 type Draft = Omit<StaffingRule, 'id' | 'people'> & { id?: string; people: string; around: boolean };
 const EMPTY: Draft = { departmentId: null, projectId: null, days: [1, 2, 3, 4, 5], holidays: false, start: '09:00', end: '18:00', people: '1', qualificationId: null, around: false };
 
@@ -40,10 +40,11 @@ export function Staffing({ rules, qualifications, departments, department, proje
     const people = Number(draft.people);
     if (!draft.days.length) return setError('Bitte mindestens einen Tag wählen.');
     const { around, ...rule } = draft;
+    if (around && !draft.start) return setError('Bitte angeben, wann gewechselt wird.');
     if (!around && (!draft.start || !draft.end)) return setError('Bitte Beginn und Ende angeben.');
     if (!around && draft.start === draft.end) return setError('Beginn und Ende sind gleich. Geht es über den ganzen Tag, hake „Rund um die Uhr“ an.');
     if (!Number.isInteger(people) || people < 1 || people > 50) return setError('Bitte eine Zahl von 1 bis 50 angeben.');
-    if (await send('POST', { ...rule, ...(around && { start: '00:00', end: '00:00' }), people })) setDraft(null);
+    if (await send('POST', { ...rule, ...(around && { end: draft.start }), people })) setDraft(null);
   }
   return (
     <Sheet title="Mindestbesetzung" subtitle="Wie viele Leute braucht es wann? Wo weniger eingeteilt sind, steht es im Dienstplan." onClose={onClose}>
@@ -55,7 +56,7 @@ export function Staffing({ rules, qualifications, departments, department, proje
                 <div className="font-medium">{staffedPlace(r, departments, projects)}</div>
                 <div className="text-muted">{describeStaffing(r)}</div>
               </div>
-              <button className="btn-ghost btn-sm underline" disabled={busy} onClick={() => { setError(null); setDraft({ ...r, people: String(r.people), ...(r.start === r.end ? { around: true, start: EMPTY.start, end: EMPTY.end } : { around: false }) }); }} aria-label={`Ändern: ${staffedPlace(r, departments, projects)}, ${describeStaffing(r)}`}>
+              <button className="btn-ghost btn-sm underline" disabled={busy} onClick={() => { setError(null); setDraft({ ...r, people: String(r.people), ...(r.start === r.end ? { around: true, end: EMPTY.end } : { around: false }) }); }} aria-label={`Ändern: ${staffedPlace(r, departments, projects)}, ${describeStaffing(r)}`}>
                 Ändern
               </button>
               <button className="btn-ghost btn-sm underline" disabled={busy} onClick={async () => { if (confirm('Diese Angabe löschen? Der Dienstplan selbst bleibt, wie er ist.') && (await send('DELETE', { id: r.id })) && draft?.id === r.id) setDraft(null); }} aria-label={`Löschen: ${staffedPlace(r, departments, projects)}, ${describeStaffing(r)}`}>
@@ -105,10 +106,14 @@ export function Staffing({ rules, qualifications, departments, department, proje
             </label>
           </div>
           <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" checked={draft.around} onChange={(e) => setDraft({ ...draft, around: e.target.checked })} /> Rund um die Uhr
+            <input type="checkbox" checked={draft.around} onChange={(e) => setDraft({ ...draft, around: e.target.checked, start: e.target.checked ? '06:00' : EMPTY.start })} /> Rund um die Uhr
           </label>
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-            {!draft.around && (
+            {draft.around ? (
+              <Field label="Wechsel um" htmlFor="sf-start">
+                <input id="sf-start" type="time" className="input" value={draft.start} onChange={(e) => setDraft({ ...draft, start: e.target.value })} />
+              </Field>
+            ) : (
               <>
                 <Field label="Von" htmlFor="sf-start">
                   <input id="sf-start" type="time" className="input" value={draft.start} onChange={(e) => setDraft({ ...draft, start: e.target.value })} />

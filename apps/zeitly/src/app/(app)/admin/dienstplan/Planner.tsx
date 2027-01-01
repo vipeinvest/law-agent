@@ -273,7 +273,7 @@ const PeopleRows = memo(function PeopleRows({ users, days, today, shownDay, shif
             const blocked = cell.some((x) => availabilityFor(availability[u.id] ?? [], x).no.length > 0);
             const old = outdated.filter((s) => s.userId === u.id && s.date === d);
             return (
-              <td key={d} className={clsx('align-top p-1', d < today && 'bg-gray-50/60', abs && 'bg-sky-50/70', i !== shownDay && 'max-sm:hidden')}>
+              <td key={d} className={clsx('align-top !p-1', d < today && 'bg-gray-50/60', abs && 'bg-sky-50/70', i !== shownDay && 'max-sm:hidden')}>
                 <div className="space-y-1 min-h-[44px]">
                   {abs && (
                     <div className={clsx('rounded-lg px-2 py-1 text-xs border', abs.status === 'approved' ? 'bg-sky-100 border-sky-200 text-sky-900' : 'bg-white border-dashed border-sky-300 text-sky-800', cell.length > 0 && abs.status === 'approved' && 'ring-2 ring-red-400')} data-testid="plan-absence" title={cell.length > 0 && abs.status === 'approved' ? 'Schicht trotz genehmigter Abwesenheit geplant' : undefined}>
@@ -953,7 +953,7 @@ export function Planner({ monday, days, holidays, today, departments, department
                 )}
               </td>
               {days.map((d, i) => (
-                <td key={d} className={clsx('align-top p-1', d < today && 'bg-gray-50/60', i !== shownDay && 'max-sm:hidden')}>
+                <td key={d} className={clsx('align-top !p-1', d < today && 'bg-gray-50/60', i !== shownDay && 'max-sm:hidden')}>
                   <div className="space-y-1 min-h-[44px]">
                     {open
                       .filter((x) => x.date === d)
@@ -989,7 +989,7 @@ export function Planner({ monday, days, holidays, today, departments, department
                   )}
                 </td>
                 {days.map((d, i) => (
-                  <td key={d} className={clsx('align-top p-1', d < today && 'bg-gray-50/60', i !== shownDay && 'max-sm:hidden')}>
+                  <td key={d} className={clsx('align-top !p-1', d < today && 'bg-gray-50/60', i !== shownDay && 'max-sm:hidden')}>
                     <div className="space-y-1">
                       {gaps
                         .filter((g) => g.date === d)
@@ -1015,7 +1015,7 @@ export function Planner({ monday, days, holidays, today, departments, department
                   <div className="text-xs text-muted">plant ihre eigene Führungskraft</div>
                 </td>
                 {days.map((d, i) => (
-                  <td key={d} className={clsx('align-top p-1', d < today && 'bg-gray-50/60', i !== shownDay && 'max-sm:hidden')}>
+                  <td key={d} className={clsx('align-top !p-1', d < today && 'bg-gray-50/60', i !== shownDay && 'max-sm:hidden')}>
                     <div className="space-y-1 min-h-[44px]">
                       {guests
                         .filter((g) => g.date === d)
