@@ -1,5 +1,6 @@
 import 'server-only';
 import type { DbClient } from '@/db/client';
+import { byName } from '@/domain/by-name';
 import { contractsBetween } from '@/domain/contract';
 import { quarterHours, type QuarterHours } from '@/domain/extra-hours';
 import { contractIn, spells } from '@/domain/stays';
@@ -52,5 +53,5 @@ export async function extraHours(db: DbClient, s: Session, year: number, quarter
     const paid = sum('paid') + Math.max(0, sum('paidCredit') - Math.max(0, sum('keptOvertime') - sum('paidKept')));
     return { userId: u.id, pn: u.personnel_no, name: u.name, uncounted: sum('uncounted'), ...quarterHours(months.flatMap((m) => m.weeks), today, paid) };
   });
-  return all.filter((p) => p.extra > 0).sort((a, b) => b.open - a.open || a.name.localeCompare(b.name, 'de'));
+  return all.filter((p) => p.extra > 0).sort((a, b) => b.open - a.open || byName(a, b));
 }

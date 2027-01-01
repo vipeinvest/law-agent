@@ -1,5 +1,6 @@
 import 'server-only';
 import type { DbClient } from '@/db/client';
+import { byName } from '@/domain/by-name';
 import type { ISODate } from '@/domain/types';
 import { addDays, toISODate, weekStart } from '@/domain/time';
 import { ApiError } from './api';
@@ -55,7 +56,7 @@ export async function teamWeek(db: DbClient, org: OrgRow, viewer: UserRow, week:
     shifts: shifts
       .filter((x) => x.date === date)
       .map((x) => ({ id: x.id, name: people.get(x.user_id)!.name, own: x.user_id === viewer.id, start: x.start_time, end: x.end_time, location: currentPlace(places, x.location) ?? x.location, project: projects.get(x.project_id ?? '') ?? null }))
-      .sort((a, b) => a.start.localeCompare(b.start) || a.end.localeCompare(b.end) || a.name.localeCompare(b.name, 'de')),
+      .sort((a, b) => a.start.localeCompare(b.start) || a.end.localeCompare(b.end) || byName(a, b)),
     oncall: duties.filter((d) => d.date === date).map((d) => ({ id: d.userId, name: people.get(d.userId)!.name, own: d.userId === viewer.id, start: d.start, end: d.end })),
   }));
   return { monday, days };

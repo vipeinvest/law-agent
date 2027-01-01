@@ -1,6 +1,7 @@
 import 'server-only';
 import type { DbClient } from '@/db/client';
 import { availabilityFor } from '@/domain/availability';
+import { byName } from '@/domain/by-name';
 import { isYouth } from '@/domain/youth';
 import { contractOn } from '@/domain/contract';
 import { holidayMap } from '@/domain/holidays';
@@ -280,12 +281,12 @@ export async function findReplacement(db: DbClient, s: Session, id: string, othe
       if (j.fit === 'no') return [];
       return [{ userId: u.id, name: u.name, fit: j.fit, lead: leadName(everybody, u), department: departments.find((d) => d.id === u.department_id)?.name ?? null, hasEmail: !!u.email, offer: last ? (last.status as 'open' | 'declined') : null, at: [j.fit === 'ok' ? 0 : 1, j.wants ? 0 : 1, j.knowsPlace ? 0 : 1, j.weekMinutes - j.contractMinutes] }];
     })
-    .sort((a, b) => a.at.map((x, i) => x - b.at[i]).find((x) => x !== 0) ?? a.name.localeCompare(b.name, 'de'))
+    .sort((a, b) => a.at.map((x, i) => x - b.at[i]).find((x) => x !== 0) ?? byName(a, b))
     .map(({ at: _at, ...c }) => c);
   const rank = { ok: 0, ask: 1, no: 2 };
   const elsewhere = new Set(people.filter((u) => department && u.department_id !== department).map((u) => u.id));
   const free = (c: Candidate) => c.contractMinutes - c.weekMinutes;
-  candidates.sort((a, b) => rank[a.fit] - rank[b.fit] || Number(elsewhere.has(a.userId)) - Number(elsewhere.has(b.userId)) || Number(b.wants) - Number(a.wants) || Number(a.worksAnyway) - Number(b.worksAnyway) || Number(b.knowsPlace) - Number(a.knowsPlace) || free(b) - free(a) || a.name.localeCompare(b.name, 'de'));
+  candidates.sort((a, b) => rank[a.fit] - rank[b.fit] || Number(elsewhere.has(a.userId)) - Number(elsewhere.has(b.userId)) || Number(b.wants) - Number(a.wants) || Number(a.worksAnyway) - Number(b.worksAnyway) || Number(b.knowsPlace) - Number(a.knowsPlace) || free(b) - free(a) || byName(a, b));
   const anybody = owner ? { ...owner, employment: { ...owner.employment, birthDate: null } } : { ...s.user, employment: {} };
   const problems = findings(s.org, anybody, [planEntry(sh, anybody.id, s.org.time_zone)], sh, []).map((v) => `${v.message} (${v.legalRef})`);
   const wish = await isOffered(db, sh);

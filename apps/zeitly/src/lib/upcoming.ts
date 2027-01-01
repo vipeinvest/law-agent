@@ -1,5 +1,6 @@
 import 'server-only';
 import type { DbClient } from '@/db/client';
+import { byName } from '@/domain/by-name';
 import { agreedOn, weekDaysOf } from '@/domain/contract';
 import { needsWorkPermit } from '@/domain/onboarding';
 import { SUBSIDY_STAFF } from '@/domain/sick-leave';
@@ -63,5 +64,5 @@ export async function upcoming(db: DbClient, org: OrgRow, today: string): Promis
     const due = await vacationSwitch(db, org, u, today);
     if (due && due.from >= addDays(today, -WORKDAYS_DAYS)) out.push({ id: u.id, name: u.name, date: due.from, kind: 'workdays' });
   }
-  return out.sort((a, b) => a.date.localeCompare(b.date) || a.name.localeCompare(b.name, 'de'));
+  return out.sort((a, b) => a.date.localeCompare(b.date) || byName(a, b));
 }

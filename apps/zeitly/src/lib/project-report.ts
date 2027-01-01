@@ -2,6 +2,7 @@ import 'server-only';
 import { z } from 'zod';
 import type { DbClient } from '@/db/client';
 import { budgetPercent } from '@/domain/budget';
+import { byName } from '@/domain/by-name';
 import { isoDate } from '@/domain/fields';
 import { entryNetMinutes } from '@/domain/rules';
 import { addDays, monthRange } from '@/domain/time';
@@ -160,7 +161,7 @@ export async function projectLabor(db: DbClient, orgId: string, lines: Array<Pic
   const minutes = new Map<string, number>();
   for (const l of lines) minutes.set(l.userId, (minutes.get(l.userId) ?? 0) + l.minutes);
   const { without, ...sums } = laborOf(minutes, await ratesOf(db, orgId));
-  return { ...sums, without: without.sort((a, b) => a.name.localeCompare(b.name, 'de')) };
+  return { ...sums, without: without.sort(byName) };
 }
 
 export type ProjectTotal = Pick<Labor, 'cost' | 'unrated'> & { minutes: number; /** What the customer pays for them, when the rates were given and the project has one. */ billed?: number | null };
@@ -264,13 +265,13 @@ export async function projectReport(db: DbClient, org: OrgRow, projectId: string
   const done = entries.filter((e) => e.duration_minutes !== null || (e.start_at && e.end_at));
   const lines = done
     .map((e): ReportLine => ({ id: e.id, date: e.date, userId: e.user_id, name: nameOf.get(e.user_id) ?? 'Unbekannt', type: e.type, location: e.location, start: e.start_at, end: e.end_at, minutes: minutes(e), pause: e.start_at && e.end_at ? e.break_minutes : 0, helper: helpers.has(e.user_id), group: groups.get(e.user_id) ?? null, note: e.note, done: ownNote(e.note), gone: gone.has(e.user_id), locked: isLockedStatus(status(e)) }))
-    .sort((a, b) => a.date.localeCompare(b.date) || a.name.localeCompare(b.name, 'de') || (a.start ?? '').localeCompare(b.start ?? ''));
+    .sort((a, b) => a.date.localeCompare(b.date) || byName(a, b) || (a.start ?? '').localeCompare(b.start ?? ''));
   const people = new Map<string, { name: string; minutes: number }>();
   for (const l of lines) people.set(l.userId, { name: l.name, minutes: (people.get(l.userId)?.minutes ?? 0) + l.minutes });
   const open = new Map<string, { name: string; year: number; month: number }>();
   for (const e of done) if (!isFrozenStatus(status(e))) open.set(`${e.user_id} ${e.date.slice(0, 7)}`, { name: nameOf.get(e.user_id) ?? 'Unbekannt', year: Number(e.date.slice(0, 4)), month: Number(e.date.slice(5, 7)) });
   const sum = (of: (type: EntryType) => boolean) => lines.reduce((n, l) => n + (of(l.type) ? l.minutes : 0), 0);
-  return { lines, people: [...people.values()].sort((a, b) => b.minutes - a.minutes || a.name.localeCompare(b.name, 'de')), work: sum((type) => type === 'work'), travel: sum(isTravel), running: timers.rows[0].n + entries.length - done.length, others: entries.length < onProject.length, open: [...open.values()].sort((a, b) => a.year - b.year || a.month - b.month || a.name.localeCompare(b.name, 'de')) };
+  return { lines, people: [...people.values()].sort((a, b) => b.minutes - a.minutes || byName(a, b)), work: sum((type) => type === 'work'), travel: sum(isTravel), running: timers.rows[0].n + entries.length - done.length, others: entries.length < onProject.length, open: [...open.values()].sort((a, b) => a.year - b.year || a.month - b.month || byName(a, b)) };
 }
 
 /** Euros at an hourly rate, from the hours with two decimals as they stand on the paper: whoever checks it gets the same. */
@@ -307,7 +308,7 @@ export function billOf(p: Pick<RatedProject, 'rate' | 'helperRate' | 'travelRate
     const [onTheWay, others] = [lines.filter((l) => ownWay(p, l)), lines.filter((l) => !ownWay(p, l))];
     // an amount without somebody's hours would be too low, and nobody would see it
     if (others.some((l) => !l.group && l.minutes > 0)) return null;
-    const groups = [...new Map(others.flatMap((l) => (l.group ? [[l.group.id, l.group]] : []))).values()].sort((a, b) => b.rate - a.rate || a.name.localeCompare(b.name, 'de'));
+    const groups = [...new Map(others.flatMap((l) => (l.group ? [[l.group.id, l.group]] : []))).values()].sort((a, b) => b.rate - a.rate || byName(a, b));
     return sum([...groups.map((g) => ({ label: g.name, rate: g.rate, minutes: others.reduce((n, l) => n + (l.group?.id === g.id ? l.minutes : 0), 0) })), { label: 'Reisezeit', rate: p.travelRate ?? 0, minutes: onTheWay.reduce((n, l) => n + l.minutes, 0) }]);
   }
   // a fee for the whole project is billed as agreed and not from the hours

@@ -1,6 +1,7 @@
 import 'server-only';
 import { z } from 'zod';
 import type { DbClient } from '@/db/client';
+import { byName } from '@/domain/by-name';
 import { ACCIDENT_WAIT, ILLNESS_WAIT, sickLeaves, SUBSIDY_STAFF, SUBSIDY_YEARS, subsidyDays, type SickLeave } from '@/domain/sick-leave';
 import { contractAt, spells } from '@/domain/stays';
 import { addDays, addYears, toISODate } from '@/domain/time';
@@ -108,7 +109,7 @@ export async function subsidyList(db: DbClient, org: OrgRow, today: string, only
   const gone = marks
     .filter((m) => m.status === 'claimed' && (!only || m.user_id === only) && m.date_from >= since && !notes.some((n) => n.user_id === m.user_id && n.date_from <= m.date_to && n.date_to >= m.date_from))
     .map((m) => ({ userId: m.user_id, name: names.get(m.user_id) ?? '', from: m.date_from, to: m.date_to }));
-  return { cases: cases.sort((a, b) => a.deadline.localeCompare(b.deadline) || a.name.localeCompare(b.name, 'de')), gone, staff: average(employed, today) };
+  return { cases: cases.sort((a, b) => a.deadline.localeCompare(b.deadline) || byName(a, b)), gone, staff: average(employed, today) };
 }
 
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);

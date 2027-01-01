@@ -1,6 +1,7 @@
 import 'server-only';
 import { z } from 'zod';
 import type { Db, DbClient } from '@/db/client';
+import { byName } from '@/domain/by-name';
 import { clockTime, isoDate } from '@/domain/fields';
 import { holidayMap, yearsInRange } from '@/domain/holidays';
 import { DAYS_OFF, dutyBlocks, dutyLimits, overnight, rotaDays, type DutyDay } from '@/domain/oncall';
@@ -104,7 +105,7 @@ export async function dutyPlan(db: DbClient, s: Session, from: ISODate, to: ISOD
       };
     });
   });
-  return { people, blocks: blocks.sort((a, b) => a.days[0].date.localeCompare(b.days[0].date) || a.name.localeCompare(b.name, 'de')) };
+  return { people, blocks: blocks.sort((a, b) => a.days[0].date.localeCompare(b.days[0].date) || byName(a, b)) };
 }
 
 /** Days ahead on which somebody is on call who will not be there. */

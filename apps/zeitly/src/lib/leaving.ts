@@ -1,5 +1,6 @@
 import 'server-only';
 import type { DbClient } from '@/db/client';
+import { byName } from '@/domain/by-name';
 import { monthRange } from '@/domain/time';
 import { contractOn } from '@/domain/contract';
 import { contractIn } from '@/domain/stays';
@@ -121,7 +122,7 @@ export async function leavingOf(db: DbClient, org: OrgRow, users: UserRow[], tod
       };
     })));
   }
-  return out.sort((a, b) => a.name.localeCompare(b.name, 'de'));
+  return out.sort(byName);
 }
 
 /** The ones of these people whose last day of work lies in a month, by today's entry, also those who record no time. */

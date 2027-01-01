@@ -10,6 +10,7 @@ import { inTx, lockUsers } from './locks';
 import { reportPayItems, type ReportedItems } from './pay-items';
 import { ensureSnapshot } from './period';
 import { PERIOD_COLS, visibleUsers, type PeriodRow } from './repo';
+import { byName } from '@/domain/by-name';
 
 /**
  * What payroll was told about a month: hours and days per wage type, kept whenever a month is marked as exported.
@@ -93,7 +94,7 @@ export async function payrollCorrections(db: DbClient, s: Session, userIds?: str
         .map(([k, c]) => ({ code: c.code, label: wageLabel(k, c.label, snap.rules.travelCountsAsWork), unit: c.unit === 'h' ? 'Stunden' : 'Tage', before: p.figures[k] ?? 0, after: now[k] ?? 0, difference: Math.round(((now[k] ?? 0) - (p.figures[k] ?? 0)) * 100) / 100 })),
     });
   }
-  out.months.sort((a, b) => a.name.localeCompare(b.name, 'de'));
+  out.months.sort(byName);
   return out;
 }
 

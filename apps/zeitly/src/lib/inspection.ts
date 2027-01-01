@@ -1,6 +1,7 @@
 import 'server-only';
 import type { DbClient } from '@/db/client';
 import { breakSum, breakWithoutTimes } from '@/domain/breaks';
+import { byName } from '@/domain/by-name';
 import { contractsBetween } from '@/domain/contract';
 import { statutoryHolidaysAT, yearsInRange } from '@/domain/holidays';
 import { addDays, isoWeekday, localDateTimeToInstant, monthRange, toISODate, formatMinutes } from '@/domain/time';
@@ -219,5 +220,5 @@ export function specialWork(i: Inspection): SpecialWork[] {
       for (const entry of m.summary.days.flatMap((d) => d.entries)) add(m.user.name, entry, m.projects.find((x) => x.id === entry.projectId)?.name ?? null, m.org.time_zone, m.rules.travelCountsAsWork);
     }
   }
-  return out.sort((a, b) => (a.date + (a.entry.startAt ?? '')).localeCompare(b.date + (b.entry.startAt ?? '')) || a.name.localeCompare(b.name, 'de'));
+  return out.sort((a, b) => (a.date + (a.entry.startAt ?? '')).localeCompare(b.date + (b.entry.startAt ?? '')) || byName(a, b));
 }

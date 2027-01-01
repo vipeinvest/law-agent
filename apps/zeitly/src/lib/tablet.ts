@@ -205,7 +205,7 @@ export async function setPins(db: DbClient, s: Session, actor: AuditActor, userI
       await audit(c, actor, s.org.id, 'pin.set', 'user', id, null, null);
       out.push({ userId: id, name: label, pin });
     }
-    return out.sort((a, b) => a.name.localeCompare(b.name, 'de'));
+    return out.sort(byName);
   });
 }
 

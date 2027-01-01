@@ -2,6 +2,7 @@ import 'server-only';
 import { z } from 'zod';
 import type { Db, DbClient } from '@/db/client';
 import { checkAllIn, partOf, termsIn, type AllInCheck, type PayTerms } from '@/domain/all-in';
+import { byName } from '@/domain/by-name';
 import { agreedOn, contractOn, contractsBetween } from '@/domain/contract';
 import { paidOut } from '@/domain/settlement';
 import { contractAt, contractIn, employedWithin, spells } from '@/domain/stays';
@@ -224,7 +225,7 @@ export async function allInYear(db: DbClient, s: Session, year: number): Promise
   });
   // what needs a look comes first
   const rank = (p: AllInPerson) => (p.nothing ? 4 : p.missing.length ? 1 : p.worth > p.room ? 0 : p.outlook ? 2 : 3);
-  const people = all.filter((p): p is AllInPerson => !!p).sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name, 'de'));
+  const people = all.filter((p): p is AllInPerson => !!p).sort((a, b) => rank(a) - rank(b) || byName(a, b));
   const listed = new Set(people.map((p) => p.userId));
   const unneeded = everybody.filter((u) => !listed.has(u.id) && !ever(userEmployment(u, rules)) && terms.some((t) => t.userId === u.id));
   const needed = new Set(unneeded.length ? (await db.query<{ user_id: string }>(`select distinct user_id from zt_periods p where org_id = $1 and user_id = any($2::uuid[]) and ${KEPT_ALL_IN}`, [s.org.id, unneeded.map((u) => u.id)])).rows.map((r) => r.user_id) : []);

@@ -1,5 +1,6 @@
 import 'server-only';
 import type { DbClient } from '@/db/client';
+import { byName } from '@/domain/by-name';
 import { placesOf } from '@/domain/places';
 import { addDays, toISODate, toLocalTime } from '@/domain/time';
 import { todayState, type TodayState } from '@/domain/today';
@@ -75,5 +76,5 @@ export async function todayBoard(db: DbClient, org: OrgRow, employees: Array<Pic
     }[state];
     return { userId: user.id, name: user.name, state, detail: [main, away].filter(Boolean).join(', '), onBreak: !!clock?.break_started_at, phone: ((state === 'late' || (state === 'off' && isHere(user))) && user.phone) || null, start: shift?.start ?? null, sort: shift?.start ?? clock?.started_at ?? '' };
   });
-  return rows.sort((a, b) => a.sort.localeCompare(b.sort) || a.name.localeCompare(b.name, 'de')).map(({ sort: _sort, ...r }) => r);
+  return rows.sort((a, b) => a.sort.localeCompare(b.sort) || byName(a, b)).map(({ sort: _sort, ...r }) => r);
 }

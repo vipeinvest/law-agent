@@ -10,6 +10,7 @@ import type { UserRow } from '@/lib/org';
 import { visibleUsers } from '@/lib/repo';
 import { Card, PageHeader } from '@/components/ui';
 import { InspectionPanel } from './InspectionPanel';
+import { byName } from '@/domain/by-name';
 
 export const dynamic = 'force-dynamic';
 
@@ -39,7 +40,7 @@ export default async function InspectionPage({ searchParams }: { searchParams: {
     problem = e.message;
   }
   const missing = userIds.filter((id) => !users.some((u) => u.id === id));
-  if (missing.length) users = [...users, ...(await visibleUsers(db, s.user, { includeInactive: true })).filter((u) => missing.includes(u.id))].sort((a, b) => a.name.localeCompare(b.name, 'de'));
+  if (missing.length) users = [...users, ...(await visibleUsers(db, s.user, { includeInactive: true })).filter((u) => missing.includes(u.id))].sort(byName);
   const people = users.map((u) => ({ id: u.id, name: u.name }));
   const checked = (inspection?.people ?? []).map((p) => ({ ...p, findings: findingsOf(p) }));
   const conspicuous = checked.filter((p) => hasFindings(p.findings));

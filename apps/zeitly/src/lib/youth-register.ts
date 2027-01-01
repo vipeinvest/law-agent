@@ -1,6 +1,7 @@
 import 'server-only';
 import { z } from 'zod';
 import type { Db, DbClient } from '@/db/client';
+import { byName } from '@/domain/by-name';
 import { addDays, addYears, toISODate } from '@/domain/time';
 import type { ISODate } from '@/domain/types';
 import { adultOn } from '@/domain/youth';
@@ -135,7 +136,7 @@ export async function youthRegister(db: DbClient, org: OrgRow, department?: stri
         suggested: { ...(!own.residence && address ? { residence: address.slice(0, 200) } : {}), ...(!own.job && p?.job ? { job: p.job } : {}) },
       };
     })
-    .sort((a, b) => Number(a.former) - Number(b.former) || Number(a.upcoming) - Number(b.upcoming) || a.name.localeCompare(b.name, 'de'));
+    .sort((a, b) => Number(a.former) - Number(b.former) || Number(a.upcoming) - Number(b.upcoming) || byName(a, b));
 }
 
 export async function saveYouth(db: Db, org: OrgRow, actor: AuditActor, { userId, was, ...sent }: z.output<typeof youthSchema>): Promise<void> {

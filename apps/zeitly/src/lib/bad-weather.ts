@@ -2,6 +2,7 @@ import 'server-only';
 import { z } from 'zod';
 import type { Db, DbClient } from '@/db/client';
 import { badWeatherYear, WEATHER, type Weather } from '@/domain/bad-weather';
+import { byName } from '@/domain/by-name';
 import { isoDate } from '@/domain/fields';
 import { holidayMap } from '@/domain/holidays';
 import { projectLabel } from '@/domain/project-label';
@@ -138,6 +139,6 @@ export async function badWeatherList(db: DbClient, s: Session, year: number, mon
       return { id: u.id, name: u.name, personnelNo: u.personnel_no ?? '', minutes: sum(days), year: sum(own), days };
     })
     .filter((p) => p.days.length)
-    .sort((a, b) => a.name.localeCompare(b.name, 'de'));
+    .sort(byName);
 }
 

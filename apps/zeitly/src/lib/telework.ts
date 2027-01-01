@@ -79,5 +79,5 @@ export async function teleworkDays(db: DbClient, org: OrgRow, userIds: string[],
 export async function teleworkYear(db: DbClient, s: Session, year: number, month: number, userIds?: string[]): Promise<TeleworkYear[]> {
   const users = (await visibleUsers(db, s.user, { includeInactive: true })).filter((u) => !userIds || userIds.includes(u.id));
   const days = await teleworkDays(db, s.org, users.map((u) => u.id), year, month);
-  return users.flatMap((u) => (days.has(u.id) ? [{ pn: u.personnel_no || '', name: u.name, ...days.get(u.id)! }] : [])).sort((a, b) => a.name.localeCompare(b.name, 'de'));
+  return users.flatMap((u) => (days.has(u.id) ? [{ pn: u.personnel_no || '', name: u.name, ...days.get(u.id)! }] : [])).sort(byName);
 }

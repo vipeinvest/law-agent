@@ -1,6 +1,7 @@
 import 'server-only';
 import { z } from 'zod';
 import type { DbClient } from '@/db/client';
+import { byName } from '@/domain/by-name';
 import { contractOn } from '@/domain/contract';
 import { holidayMap, yearsInRange } from '@/domain/holidays';
 import { addDays, eachDay, isoWeekday, weekStart } from '@/domain/time';
@@ -69,7 +70,7 @@ export async function whoCanFill(db: DbClient, s: Session, day: string): Promise
       const planned = mine.filter((x) => x.date >= monday).reduce((sum, x) => sum + shiftMinutes(x.start_time, x.end_time, x.break_minutes), 0);
       return [{ userId: u.id, name: u.name, left: Math.max(0, agreedMinutes(s.org, u, monday, absences) - planned), chosen: (first && u.role === 'employee') || contract.targetMode === 'plan' || mine.length > 0 }];
     })
-    .sort((a, b) => a.name.localeCompare(b.name, 'de'));
+    .sort(byName);
 }
 
 /** `ask`: it only works with something speaking against it, which is for a person to decide; `hours`: whoever could come has no hours left; `days`: they have that weekday off. */
@@ -113,7 +114,7 @@ export async function fillShift(db: DbClient, s: Session, actor: AuditActor, { i
     const ranked = fit
       .filter(theirDay)
       .map((x) => ({ ...x, turns: week(x.u).some((k) => apart(k.start_time, sh.start_time)) }))
-      .sort((a, b) => Number(b.j.wants) - Number(a.j.wants) || Number(a.turns) - Number(b.turns) || full(a) - full(b) || a.u.name.localeCompare(b.u.name, 'de'));
+      .sort((a, b) => Number(b.j.wants) - Number(a.j.wants) || Number(a.turns) - Number(b.turns) || full(a) - full(b) || byName(a.u, b.u));
     if (!ranked.length) return { userId: null, why: fit.length ? 'days' : free.length ? 'ask' : possible.length ? 'hours' : 'nobody' };
     const { u } = ranked[0];
     await giveShift(c, s, actor, sh, u, false, 'shift.fill');

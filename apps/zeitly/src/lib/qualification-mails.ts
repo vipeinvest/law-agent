@@ -1,3 +1,4 @@
+import { byName } from '@/domain/by-name';
 import { callName } from '@/domain/names';
 import 'server-only';
 import type { DbClient } from '@/db/client';
@@ -61,7 +62,7 @@ async function mailOrg(db: DbClient, org: OrgRow, result: { sent: number; failed
 }
 
 async function mailTeam(db: DbClient, org: OrgRow, rows: Ending[], told: Set<string>, result: { sent: number; failed: number }): Promise<void> {
-  rows.sort((a, b) => a.valid_until.localeCompare(b.valid_until) || a.name.localeCompare(b.name, 'de'));
+  rows.sort((a, b) => a.valid_until.localeCompare(b.valid_until) || byName(a, b));
   const people = (await db.query<UserRow>(`select * from zt_users where org_id = $1 and id = any($2::uuid[]) order by name`, [org.id, [...new Set(rows.map((r) => r.user_id))]])).rows;
   const send = async (mail: () => Promise<boolean>) => {
     const ok = await mail().catch(() => false);
