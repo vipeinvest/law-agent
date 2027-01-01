@@ -74,3 +74,13 @@ it('where working time is rounded, the day keeps its hours', async () => {
     await b.db.query(`update zt_orgs set settings = settings - 'roundingMinutes' where id = $1`, [b.orgId]);
   }
 });
+
+it('what begins after midnight is on the day it begins, as with the clock', async () => {
+  const night = (await b.db.query<{ id: string }>(`insert into zt_time_entries (org_id, user_id, date, start_at, end_at, break_minutes, source, created_by, project_id) values ($1,$2,'2026-08-31','2026-08-31T18:00:00Z','2026-09-01T02:00:00Z',0,'timer',$2,$3) returning id`, [b.orgId, kern, a])).rows[0].id;
+  await b.db.query(`insert into zt_periods (org_id, user_id, year, month, status) values ($1,$2,2026,9,'approved')`, [b.orgId, kern]);
+  expect((await parts([{ projectId: c, minutes: 120 }], night)).status).toBe(409);
+  await b.db.query(`delete from zt_periods where org_id = $1`, [b.orgId]);
+  expect((await parts([{ projectId: null, minutes: 60 }, { projectId: c, minutes: 120 }], night)).status).toBe(200);
+  const { rows: days } = await b.db.query(`select date::text, to_char(start_at at time zone 'Europe/Vienna', 'HH24:MI') as s from zt_time_entries where user_id = $1 and start_at < '2026-09-02' and deleted_at is null order by start_at`, [kern]);
+  expect(days).toEqual([{ date: '2026-08-31', s: '20:00' }, { date: '2026-09-01', s: '01:00' }, { date: '2026-09-01', s: '02:00' }]);
+});

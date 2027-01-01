@@ -190,7 +190,7 @@ export async function moveToProject(db: DbClient, s: Session, actor: AuditActor,
 export const splitSchema = z.object({ parts: z.array(z.object({ projectId: z.string().uuid().nullable(), minutes: z.number().int().min(1).max(1440), note: z.string().max(500).nullable().optional() })).min(1).max(20) });
 
 /** Gives some of the hours of a booking to other projects; what is left stays with it. Times, pause, kind and place of the whole stay the same. */
-export async function splitEntry(db: DbClient, s: Session, actor: AuditActor, id: string, parts: z.infer<typeof splitSchema>['parts']): Promise<EntryRow[]> {
+export async function splitEntry(db: DbClient, s: Session, actor: AuditActor, id: string, parts: z.infer<typeof splitSchema>['parts'], timeZone: string): Promise<EntryRow[]> {
   return editEntry(db, s, id, async (c, before) => {
     if (before.start_at && !before.end_at) throw new ApiError(400, 'Bitte ein Ende angeben.');
     for (const projectId of new Set(parts.map((p) => p.projectId))) if (projectId !== before.project_id) await assertProject(c, s.org.id, projectId);
@@ -204,9 +204,12 @@ export async function splitEntry(db: DbClient, s: Session, actor: AuditActor, id
     const source = before.user_id !== s.user.id ? 'correction' : before.source;
     const about = parts.map((p) => ({ projectId: p.projectId, note: p.note?.trim() || null }));
     if (pieces.length > parts.length) about.unshift({ projectId: before.project_id, note: before.note });
+    // a part that begins after midnight is on the day it begins, as when the clock is switched there
+    const days = pieces.map((x, i) => (i && x.startAt ? toISODate(x.startAt, timeZone) : before.date));
+    await assertRangeEditable(c, s, before.user_id, before.date, days[days.length - 1]);
     const out: EntryRow[] = [];
     for (const [i, piece] of pieces.entries()) {
-      const row = i ? await insertEntry(c, s.org.id, before.user_id, s.user.id, { date: before.date, type: before.type, location: before.location, source, ...piece, ...about[i] }) : await updateEntry(c, s.org.id, id, { source, ...piece, ...about[i] });
+      const row = i ? await insertEntry(c, s.org.id, before.user_id, s.user.id, { date: days[i], type: before.type, location: before.location, source, ...piece, ...about[i] }) : await updateEntry(c, s.org.id, id, { source, ...piece, ...about[i] });
       await audit(c, actor, s.org.id, i ? 'entry.create' : 'entry.update', 'time_entry', row.id, i ? null : before, row);
       out.push(row);
     }

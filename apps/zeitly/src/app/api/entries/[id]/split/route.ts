@@ -9,5 +9,5 @@ export const POST = handler(async (req, { params }) => {
   const s = await apiSession();
   if (!s) return unauthorized();
   const { parts } = await parseBody(req, splitSchema);
-  return json({ entries: await splitEntry(await getDb(), s, { id: s.user.id, email: s.user.email, ip: clientIp() }, params.id, parts) });
+  return json({ entries: await splitEntry(await getDb(), s, { id: s.user.id, email: s.user.email, ip: clientIp() }, params.id, parts, s.org.time_zone) });
 });

@@ -14,9 +14,9 @@ it('a break with its times stays where it was', () => {
     { startAt: at('08:00'), endAt: at('11:00'), breakMinutes: 0, breaks: null, durationMinutes: null },
     { startAt: at('11:00'), endAt: at('16:30'), breakMinutes: 30, breaks: noon.breaks, durationMinutes: null },
   ]);
-  // right at the break the time between the bookings is the break
-  expect(short(splitBooking(noon, [240]))).toEqual([['08:00:00', '12:00:00', 0, null], ['12:30:00', '16:30:00', 0, null]]);
-  expect(short(splitBooking(noon, [240, 240]))).toEqual([['08:00:00', '12:00:00', 0, null], ['12:30:00', '16:30:00', 0, null]]);
+  // right at the break it stays written down with the part before it
+  expect(short(splitBooking(noon, [240]))).toEqual([['08:00:00', '12:30:00', 30, null], ['12:30:00', '16:30:00', 0, null]]);
+  expect(short(splitBooking(noon, [240, 240]))).toEqual([['08:00:00', '12:30:00', 30, null], ['12:30:00', '16:30:00', 0, null]]);
 });
 it('with nothing left a break without times goes to the longest part', () => {
   expect(short(splitBooking(day, [120, 360]))).toEqual([['08:00:00', '10:00:00', 0, null], ['10:00:00', '16:30:00', 30, null]]);

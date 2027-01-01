@@ -45,8 +45,6 @@ export function splitBooking(b: Booked, parts: number[]): Booked[] | null {
     } else inside.push(...known.filter((k) => k.end <= end).reverse().map((x) => ({ start: iso(x.start), end: iso(x.end) })));
     out.unshift({ startAt: iso(start), endAt: iso(end), breakMinutes: i === longest && pause ? pause : breakSum(inside), breaks: inside.length ? inside : null, durationMinutes: null });
     end = start;
-    // a break right before it lies between the two bookings
-    for (const x of known) if (x.end === end) end = x.start;
   }
   return out;
 }
