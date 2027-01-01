@@ -15,7 +15,7 @@ import { LeavingFigures } from '@/components/LeavingCard';
 import { leavingIn } from '@/lib/leaving';
 import { allowancesOf } from '@/domain/allowances';
 import { contractsBetween } from '@/domain/contract';
-import { suggestionsOf } from '@/lib/allowances';
+import { daysWithoutTimes, suggestionsOf } from '@/lib/allowances';
 import { listDepartments } from '@/lib/departments';
 import { orgPlaces } from '@/lib/places';
 import { hasPayItems, knownPayItems, latePayItems, openPayItems, payableUsers, payItems, seesPayItems } from '@/lib/pay-items';
@@ -237,6 +237,7 @@ export default async function ExportPage({ searchParams }: { searchParams: { m?:
           allowances={{
             rules: allowancesOf(s.org.settings),
             suggestions,
+            untimed: isAdmin(s.user) ? daysWithoutTimes(s.org, data) : [],
             places: orgPlaces(s.org).list,
             departments: isAdmin(s.user) ? (await listDepartments(db, s.org.id)).map(({ id, name }) => ({ id, name })) : [],
           }}

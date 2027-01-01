@@ -178,6 +178,7 @@ const NEEDLES: Array<[StaffField, (h: string) => boolean]> = (
     ['weeklyHours', /^(?!über|mehr|gut|plus|minus|rest|offen).*(wochenst|wochenarbeitszeit|\bwo?\.?-? ?std|(stunden|std\.?|\bh) ?(\/|pro|je|p\.) ?wo?)/],
     ['weeklyHours', (h) => /stunden|(?<!\p{L})(std|h)(?!\p{L})/u.test(h) && !/\bkv\b/.test(h) && !otherHours(h)],
     ['weeklyHours', /ausmaß/],
+    ['weeklyHours', /^(wochensoll|soll(?!.*(tag|monat|jahr)).*\bwo(che)?)\b/],
     // full-time by the collective agreement, unless something says what is agreed
     ['weeklyHours', (h) => /stunden|(?<!\p{L})std(?!\p{L})/u.test(h) && !otherHours(h)],
     ['workDays', /^(?!.*(urlaub|frei)).*(arbeitstage|wochentage|einsatztage|diensttage|^tage$)/],
@@ -376,7 +377,10 @@ export function guessColumns(t: { headers: string[]; rows: string[][]; skip?: nu
   take('phone', heads.findIndex((h, i) => !taken.has(i) && /^spalte \d+$/.test(h) && mostly(i, (c) => /^(\+|0[1-9])[\d /()-]{6,}$/.test(c) && c.replace(/\D/g, '').length >= 9)));
   // "20 Std" are hours and "Mo-Fr" are days, unless the heading speaks of others
   take('weeklyHours', heads.findIndex((h, i) => !taken.has(i) && !otherHours(h) && rows.some((r) => HOURS.test(r[i] ?? '')) && mostly(i, (c) => weekHours(c) !== null)));
-  take('workDays', heads.findIndex((h, i) => !taken.has(i) && /^spalte \d+$|^az$|tag|dienst|arbeit|wann|einsatz|woche|plan|zeit/.test(h) && !/frei|ruhe|putz|kürzel|geschlossen|urlaub|schul|liefer|notdienst|bereitschaft/.test(h) && mostly(i, (c) => parseWorkDays(schoolDays(c)?.rest ?? c) !== null || saysNoDays(c))));
+  const daysIn = (read: (c: string) => boolean) => heads.findIndex((h, i) => !taken.has(i) && /^spalte \d+$|^az$|tag|dienst|schicht|arbeit|wann|einsatz|woche|plan|zeit/.test(h) && !/frei|ruhe|putz|kürzel|geschlossen|urlaub|schul|liefer|notdienst|bereitschaft/.test(h) && mostly(i, read));
+  const withDays = daysIn((c) => parseWorkDays(schoolDays(c)?.rest ?? c) !== null);
+  // only when on a day: it still says who works half days
+  take('workDays', withDays >= 0 ? withDays : daysIn((c) => parseWorkDays(c) !== null || saysNoDays(c)));
   // days off taken or a yes stand below "ZA" as well; hours show by a sign or as a time of the clock
   take('balance', heads.findIndex((h, i) => !taken.has(i) && /^(za|zeitausgleich)$/.test(h) && rows.some((r) => /^[+-]\d|^\d+:\d\d$/.test(filled(r[i]))) && mostly(i, (c) => parseHours(c, { signed: true }) !== null)));
   // last of all, so that no other field loses its column; "ja" and "nein" are no day to go by
@@ -393,7 +397,9 @@ export function guessColumns(t: { headers: string[]; rows: string[][]; skip?: nu
 
 /** What only drivers of trucks and buses have; "Fahrer" alone may be one of a small van. */
 const TRUCK_PAPER = /fahrerkarte|kontrollgerätekarte|(?<!\p{L})(?:c|d|code) ?95(?!\d)/iu;
-const TRUCK_JOB = /(?<!\p{L})(?:lkw|last(?:kraft)?wagen|sattel(?:zug|schlepper)?|fern(?:verkehrs?)?|(?:auto|omni|linien|reise|schul|stadt)?bus)[- ]?(?:fahrer|lenker|kraftfahrer)(?:in|:in|\*in|\/in)?(?!\p{L})|(?<!\p{L})(?:berufs)?kraftfahrer(?:in|:in)?(?!\p{L})(?!.*\b(?:pkw|kat\.? ?b|klasse b)\b)/iu;
+const TRUCK_JOB = /(?<!\p{L})(?:lkw|last(?:kraft)?wagen|sattel(?:zug|schlepper)?|fern(?:verkehrs?)?|(?:auto|omni|linien|reise|schul|stadt)?bus)[- ]?(?:fahrer|lenker|kraftfahrer)(?:in|:in|\*in|\/in)?(?!\p{L})|(?<!\p{L})(?:berufs)?kraftfahrer(?:in|:in)?(?!\p{L})/iu;
+/** Somebody who only drives cars and vans; "Kraftfahrer Klasse B, C, E" also drives trucks. */
+const ONLY_CARS = (job: string) => /(?<!\p{L})(?:pkw|(?:klasse|kat\.?) ?b)(?!\p{L})/iu.test(job) && !/(?<!\p{L})(?:lkw|last(?:kraft)?wagen|bus|c95|[cd]1?e?)(?!\p{L})/iu.test(job);
 /** The paper is not there, or not yet. */
 const NO_PAPER = /^(?:nein|n|no|0|✗|✘|❌|(?:noch )?(?:keine?r?|nicht)(?: .*)?|fehlt|beantragt|offen|ausständig)$/i;
 const filled = (s: string | undefined) => (s && !/^[-–—\s]*$/.test(s) ? s.normalize('NFC').trim().replace(/\s+/g, ' ') : '');
@@ -614,7 +620,7 @@ function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: strin
       const why = either ? `kann ${either.join(' oder ')} Stunden heißen` : `sagt nicht, ${parseDayTimes(cell('workDays'), true) ? 'wie lang die Tage sind' : 'ob ein Tag oder die Woche gemeint ist'}`;
       wrong('workDays', `Wochenstunden fehlen: „${cell('workDays')}“ ${why}`);
     }
-    else if (!hoursText && !timed && !byRoster && !called && halfDays(cell('workDays'))) wrong('workDays', `Wochenstunden fehlen: „${cell('workDays')}“ sagt nicht, wie viele es sind`);
+    else if (!hoursText && !timed && !byRoster && !called && halfDays(cell('workDays')) && !r.some((c) => /^(?:vollzeit|vz|100 ?%)$/i.test(c.trim()))) wrong('workDays', `Wochenstunden fehlen: „${cell('workDays')}“ sagt nicht, wie viele es sind`);
     const inTurn = weeksInTurn(cell('workDays'));
     const perWeek = inTurn ? 4.5 : workDays.length;
     const weeklyMinutes = read('weeklyHours', timed || (called ? 0 : defaults.weeklyMinutes), (t) => weekHours(/^\d+([.,]\d+)?$/.test(share) ? `${share}%` : t, defaults.weeklyMinutes), 'Wochenstunden unklar, z. B. 38,5', hoursText);
@@ -641,7 +647,7 @@ function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: strin
       byRoster,
       ...(casual && { casual }),
       ...(r.some(isMarginal) && { marginal: true as const }),
-      ...(r.some((c, j) => TRUCK_JOB.test(c.trim()) || (TRUCK_PAPER.test(table.headers[j] ?? '') && filled(c) && !NO_PAPER.test(c.trim()))) && { driver: true as const }),
+      ...(r.some((c, j) => (TRUCK_JOB.test(c.trim()) && !ONLY_CARS(c)) || (TRUCK_PAPER.test(table.headers[j] ?? '') && filled(c) && !NO_PAPER.test(c.trim()))) && { driver: true as const }),
       startDate,
       probation: null,
       fixedTerm: null,

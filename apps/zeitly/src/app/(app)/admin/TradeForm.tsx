@@ -1,5 +1,6 @@
 'use client';
 import { useState, type FormEvent } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Field, Spinner } from '@/components/ui';
 import { TRADES } from '@/domain/allowances';
@@ -15,6 +16,7 @@ export function TradeForm({ own, upTo40, weekOpen }: { own: number; upTo40: bool
   const [amount, setAmount] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [noPlace, setNoPlace] = useState(false);
   async function save(e: FormEvent) {
     e.preventDefault();
     if (!trade) return setError('Bitte eine Branche wählen.');
@@ -27,8 +29,19 @@ export function TradeForm({ own, upTo40, weekOpen }: { own: number; upTo40: bool
     setBusy(false);
     if (!res) return setError('Nicht gespeichert: Keine Verbindung. Bitte nochmals versuchen.');
     if (!res.ok) return setError((await res.json().catch(() => null))?.error || 'Nicht gespeichert.');
+    if ((await res.json().catch(() => null))?.noPlace) return setNoPlace(true);
     router.refresh();
   }
+  if (noPlace)
+    return (
+      <p role="status" className="mt-3 text-sm">
+        Gespeichert. Das Taggeld fehlt noch, weil keiner eurer Arbeitsorte nach „unterwegs“ klingt. Leg es unter{' '}
+        <Link href="/admin/export?zulagen=1" className="underline font-medium">
+          Export
+        </Link>{' '}
+        an und wähle dort den Ort, an dem es zählt.
+      </p>
+    );
   return (
     <form onSubmit={save} className="mt-3 max-w-md space-y-3">
       <div className="flex flex-wrap gap-2" role="group" aria-label="Branche">

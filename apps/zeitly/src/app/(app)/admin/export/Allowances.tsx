@@ -18,6 +18,8 @@ export interface AllowanceProps {
   month: number;
   rules: Allowance[];
   suggestions: Suggestion[];
+  /** Days that bring no day allowance because only their length was entered. */
+  untimed: Array<{ name: string; days: number }>;
   places: EntryLocation[];
   departments: Array<{ id: string; name: string }>;
 }
@@ -30,12 +32,17 @@ async function send(method: 'POST' | 'PATCH', body: object): Promise<{ count?: n
 const keyOf = (x: Suggestion) => `${x.rule} ${x.userId}`;
 
 /** What the records of the month say about allowances and is not entered yet. */
-export function TakeAllowances({ year, month, rules, suggestions, loading, refresh, onSaved }: AllowanceProps & { /** Newer numbers are on their way. */ loading: boolean; refresh: () => void; onSaved: (text: string) => void }) {
+export function TakeAllowances({ year, month, rules, suggestions, untimed, loading, refresh, onSaved }: AllowanceProps & { /** Newer numbers are on their way. */ loading: boolean; refresh: () => void; onSaved: (text: string) => void }) {
   const [open, setOpen] = useState(false);
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  if (!suggestions.length && !open) return null;
+  const note = untimed.length > 0 && (
+    <p className="bg-amber-50 text-amber-900 rounded-lg p-3 mb-3 text-sm" data-testid="allowance-untimed">
+      Ohne Beginn und Ende zählt das Taggeld nicht: {untimed.map((u) => `${u.name} (${u.days === 1 ? '1 Tag' : `${u.days} Tage`})`).join(', ')}. Trag die Zeiten nach, wenn es zusteht.
+    </p>
+  );
+  if (!suggestions.length && !open) return note || null;
   const names = allowancesIn(rules, monthOf(year, month));
   const chosen = suggestions.filter((x) => picked.has(keyOf(x)));
 
@@ -58,6 +65,8 @@ export function TakeAllowances({ year, month, rules, suggestions, loading, refre
     onSaved(`${d.count} ${d.count === 1 ? 'Eintrag' : 'Einträge'} aus den Zeiten übernommen.`);
   }
   return (
+    <>
+    {note}
     <div className="bg-brand/5 rounded-lg p-3 mb-3 text-sm" data-testid="allowance-hint">
       <p>
         {suggestions.some((x) => x.qty < 0)
@@ -125,6 +134,7 @@ export function TakeAllowances({ year, month, rules, suggestions, loading, refre
         </Sheet>
       )}
     </div>
+    </>
   );
 }
 
@@ -150,7 +160,7 @@ function withKind(v: typeof EMPTY, what: string): typeof EMPTY {
 }
 
 /** Which allowances the company pays for which days. */
-export function AllowanceRules({ year, month, rules: known, places, departments, refresh, onClose }: Omit<AllowanceProps, 'suggestions'> & { refresh: () => void; onClose: () => void }) {
+export function AllowanceRules({ year, month, rules: known, places, departments, refresh, onClose }: Omit<AllowanceProps, 'suggestions' | 'untimed'> & { refresh: () => void; onClose: () => void }) {
   const shown = monthOf(year, month);
   const added = { ...EMPTY, from: shown };
   const [rules, setRules] = useState(known);

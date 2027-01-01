@@ -8,7 +8,7 @@ const ROSTER = /^(dienstplan|schichtplan|plan|dp|schichtdienst|wechseldienst|tur
 const CHANGING = new RegExp(`${ROSTER.source}|^(wechselnde?|variabel|unterschiedlich|flexibel)$`);
 const PART = '(?:tag|nacht|früh|spät|nachmittag)';
 /** Duties that say nothing about the days: "12-Std-Dienste", "Tag/Nacht", "3-Schicht-Betrieb", "nach Bedarf". */
-const DUTY = new RegExp(`^(?:nur |im )?(?:\\d{1,2}[ -]?(?:h|std\\.?|stunden)[ -]?(?:dienste?n?|schicht(?:en)?)|${PART}(?:dienste?|schicht)?-?(?:(?: ?[/,+&] ?| und | u\\.? )${PART}(?:dienste?|schicht)?-?)+|nacht(?:dienste?|schicht(?:en)?)|(?:[2-5][ -]?|zwei|drei|vier|fünf)?schicht(?:[ -]?betrieb)?|radl(?:dienst)?|rollierend)$`);
+const DUTY = new RegExp(`^(?:nur |im )?(?:\\d{1,2}[ -]?(?:h|std\\.?|stunden)[ -]?(?:dienste?n?|schicht(?:en)?)|${PART}(?:dienste?|schicht)?-?(?:(?: ?[/,+&] ?| und | u\\.? )${PART}(?:dienste?|schicht)?-?)+|nacht(?:dienste?|schicht(?:en)?)|(?:[2-5][ -]?|zwei|drei|vier|fünf)?schicht(?:[ -]?betrieb)?|radl(?:dienst)?|rollierend|wechselschicht(?:en)?|(?:[2-5][ -]?schicht[ -]?)?voll ?konti(?:nuierlich)?)(?: ?\\(${PART}(?:(?: ?[/,+&] ?| und )${PART})+\\))?$`);
 /** Somebody who only comes when called has no hours of the week either. */
 const CALLED = /^(?:(?:nach|bei|n\.?|je nach) ?bedarf|auf abruf|fallweise(?: beschäftigt)?|gelegentlich)$/;
 export const onlyWhenCalled = (text: string): boolean => CALLED.test(text.trim().toLowerCase().replace(/\s+/g, ' '));
@@ -31,7 +31,7 @@ export type DayTimes = Record<number, Array<{ from: string; to: string }>>;
 
 /** Days with their times: "Mo/Mi/Fr 7:30-13:00, Di+Do 12:00-18:30", also in parts: "Mo-Fr 5-8 und 17-20". Null unless the whole text says just that, without times that overlap or are too long together. `loose`: also where it may be the time of two people who take turns; then only the days are certain. */
 export function parseDayTimes(text: string, loose = false): DayTimes | null {
-  const t = text.trim().toLowerCase().replace(/[\s.,;]+$/, '');
+  const t = withoutNormal(text).trim().toLowerCase().replace(/[\s.,;]+$/, '');
   const out: DayTimes = {};
   let days: number[] | null = null;
   TIMES.lastIndex = 0;
@@ -40,7 +40,8 @@ export function parseDayTimes(text: string, loose = false): DayTimes | null {
     if (!m) return null;
     // another part of the days before
     if (!days || !(loose ? /^\s*(?:[,;+&/]|und|u\.?)\s*$/ : /^\s*(?:[,;+&]|und|u\.?)\s*$/).test(m[1])) days = daysIn(m[1].replace(/^[\s,;:]+|[\s,;:]+$/g, ''));
-    const [from, to] = [[m[2], m[3]], [m[4], m[5]]].map(([h, min]) => `${h.padStart(2, '0')}:${min ?? '00'}`);
+    const [begin, to] = [[m[2], m[3]], [m[4], m[5]]].map(([h, min]) => `${h.padStart(2, '0')}:${min ?? '00'}`);
+    const from = begin === '24:00' ? '00:00' : begin;
     if (!days || from === to || from >= '24:00' || (from > to && !isNight(from, to)) || to > '24:00' || [from, to].some((x) => x.slice(3) > '59') || days.some((d) => out[d]?.some((x) => overlap(x, { from, to })))) return null;
     for (const d of days) out[d] = [...(out[d] ?? []), { from, to }].sort((x, y) => x.from.localeCompare(y.from));
   }
@@ -57,7 +58,7 @@ const WEEK = 48 * 60;
 
 /** Days with their length in minutes: "Mo, Mi, Fr 5 Std", "Mo-Do 8,5 h, Fr 4,5 h". `loose`: also where the length may be meant for the whole week; then only the days are certain. */
 export function parseDayLengths(text: string, loose = false): Record<number, number> | null {
-  const t = text.trim().toLowerCase().replace(/[\s.,;]+$/, '');
+  const t = withoutNormal(text).trim().toLowerCase().replace(/[\s.,;]+$/, '');
   const out: Record<number, number> = {};
   LENGTH.lastIndex = 0;
   for (let at = 0; at < t.length; at = LENGTH.lastIndex) {
@@ -99,12 +100,18 @@ export function weeksInTurn(text: string): boolean {
 
 const PART_OF_DAY = '(?:vormittags?|nachmittags?|ganztags|halbtags|abends?|nachts?|früh|(?:tag|nacht|früh|spät)(?:dienste?|schicht))';
 /** "ab 4:00", "Beginn 6 Uhr": with the end open it says nothing about hours. */
-const BEGINS = '(?:ab|beginn|start)[: ]\\s*(?:ca\\.?\\s*)?(?:[01]?\\d|2[0-3])(?::[0-5]\\d|\\.(?:00|15|30|45))?(?:\\s*(?:uhr|h))?';
+const BEGINS = '(?:ab|beginn|start)[: ]\\s*(?:ca\\.?\\s*)?(?:[01]?\\d|2[0-3])(?::[0-5]\\d|\\.[0-5]\\d(?=\\s*uhr)|\\.(?:00|1[3-9]|[2-5]\\d))?(?:\\s*(?:uhr|h))?';
 const ONLY_TIME = new RegExp(`(?<=\\p{L}[.,]?) \\(?(?:${PART_OF_DAY}|${BEGINS})\\)?$`, 'u');
 /** Only part of a day, so that a full week would be wrong: "halbtags", "Mo-Fr vormittags". */
-export const halfDays = (text: string): boolean => /(?<!\p{L})(?:halbtags|vormittags?|nachmittags?|abends?)(?!\p{L})/iu.test(text);
+const HALF = '(?<!\\p{L})(?:halbtags|vormittags?|nachmittags?)(?!\\p{L})';
+/** "Mo-Fr, Sa vormittag": only the last day is a short one. */
+const LAST_HALF = new RegExp(`[-–—]\\s*\\p{L}+\\.?\\s*(?:[,;+&/]|und|u\\.)\\s*\\p{L}+\\.?\\s+${HALF}`, 'iu');
+export const halfDays = (text: string): boolean => new RegExp(HALF, 'iu').test(text) && !LAST_HALF.test(text);
+/** The same hours for everybody and no turns, which says nothing about the days: "Normalschicht Mo-Do 7-16". */
+const NORMAL = '(?:normal|tag)(?:schicht|dienst)|normalarbeitszeit|gleitzeit';
+const withoutNormal = (text: string): string => text.replace(new RegExp(`^\\s*(?:${NORMAL})[,:]?\\s+(?=\\S)`, 'i'), '');
 /** Only when on a day, not on which. */
-export const saysNoDays = (text: string): boolean => new RegExp(`^(?:nur |immer )?(?:vormittags?|nachmittags?|ganztags|halbtags|abends?|${BEGINS})[.,;]?$`).test(text.trim().toLowerCase());
+export const saysNoDays = (text: string): boolean => new RegExp(`^(?:nur |immer )?(?:vormittags?|nachmittags?|ganztags|halbtags|abends?|${NORMAL}|${BEGINS})[.,;]?$`).test(text.trim().toLowerCase());
 
 const SOME_DAYS = /(?<!\d)([1-6])[ -]?tage?(?:[ -]?woche|\s*(?:\/|pro|je|in der)\s*woche)(?!\p{L})/iu;
 /** ISO weekdays, 'plan' for changing days by the roster, or null when the text names no days. */
@@ -118,7 +125,7 @@ export function parseWorkDays(text: string): number[] | 'plan' | null {
     return !Array.isArray(days) || days.length === Number(some[1]) ? days : days.length > Number(some[1]) ? 'plan' : null;
   }
   // the part of the day says nothing about which days
-  const t = text.trim().toLowerCase().replace(ONLY_TIME, '');
+  const t = withoutNormal(text).trim().toLowerCase().replace(ONLY_TIME, '');
   // only these words: "macht den Dienstplan" says something else
   const words = t.split(/[^\p{L}]+/u).filter(Boolean);
   if (words.some((w) => CHANGING.test(w)) && words.every((w) => CHANGING.test(w) || /^(je|nach|laut|lt|gemäß|dem|tage)$/.test(w))) return 'plan';

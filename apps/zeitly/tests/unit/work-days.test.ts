@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { daysByNumber, parseDayTimes, parseWorkDays, saysNoDays, weeksInTurn } from '@/domain/work-days';
+import { halfDays, daysByNumber, parseDayTimes, parseWorkDays, saysNoDays, weeksInTurn } from '@/domain/work-days';
 
 it('reads work days the way people write them', () => {
   for (const [text, days] of [
@@ -108,4 +108,22 @@ it('a typing error is no time, and a date or a number of hours is no beginning',
   for (const text of ['Mo-Fr ab 01.10', 'Mo-Mi ab 30 h', 'Mo-Fr ab 15.03.']) expect(parseWorkDays(text), text).toBe(null);
   for (const text of ['ab 01.10', 'ab 30 h']) expect(saysNoDays(text), text).toBe(false);
   for (const text of ['Mo-Fr ab 6.30', 'Mo-Fr ab 6', 'Mo-Fr ab 14 Uhr']) expect(parseWorkDays(text), text).toEqual([1, 2, 3, 4, 5]);
+});
+
+it('shift models of a factory', () => {
+  for (const text of ['3-Schicht', '2-Schicht (Früh/Spät)', '3-Schicht-Betrieb (Früh, Spät, Nacht)', 'Wechselschicht', '2-Schichtbetrieb', 'vollkontinuierlich', '4-Schicht vollkonti']) expect(parseWorkDays(text), text).toBe('plan');
+  expect(parseWorkDays('Normalschicht Mo-Do 7-16, Fr 7-12:30')).toEqual([1, 2, 3, 4, 5]);
+  expect(parseDayTimes('Normalschicht Mo-Do 7-16, Fr 7-12:30')?.[5]).toEqual([{ from: '07:00', to: '12:30' }]);
+  expect(parseWorkDays('Tagschicht: Mo-Do')).toEqual([1, 2, 3, 4]);
+  for (const text of ['Gleitzeit', 'Normalschicht', 'Normalarbeitszeit', 'Tagschicht']) expect([parseWorkDays(text), saysNoDays(text)], text).toEqual([null, true]);
+  expect(parseWorkDays('Schichtleiter')).toBe(null);
+});
+
+it('a time with "Uhr" is a time, and midnight may be 24:00', () => {
+  for (const text of ['Di-Sa ab 7.20 Uhr', 'Di-Sa ab 6.10 Uhr', 'Di-Sa ab 7.20', 'Di-Sa 24:00-6:00']) expect(parseWorkDays(text), text).toEqual([2, 3, 4, 5, 6]);
+  expect(parseDayTimes('Sa 24:00-6:00')).toEqual({ 6: [{ from: '00:00', to: '06:00' }] });
+});
+it('half days are meant only where nothing else is said', () => {
+  for (const text of ['halbtags', 'Mo-Fr vormittags', 'Mo, Mi, Fr vormittags', 'nur nachmittags']) expect(halfDays(text), text).toBe(true);
+  for (const text of ['Mo-Fr, Sa vormittag', 'Mo-Fr und Sa vormittags', 'abends', 'Mo-Fr', 'Mo-Do, Fr vormittag']) expect(halfDays(text), text).toBe(false);
 });

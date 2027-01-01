@@ -47,6 +47,12 @@ const num = (n: string | number | null) => (n === null ? null : Number(n));
 const toJourney = (r: Row): OwnedJourney => ({ id: r.id, userId: r.user_id, fromDate: r.from_date, fromTime: r.from_time, toDate: r.to_date, toTime: r.to_time, destination: r.destination, country: r.country, purpose: r.purpose, nights: r.nights, meals: r.meals, refused: r.refused, paid: r.paid, dayAmount: num(r.day_amount), nightAmount: num(r.night_amount), nothingDue: r.nothing_due, version: r.version });
 const logged = (j: JourneyInput) => ({ from: startOf(j), to: endOf(j), nights: j.nights, meals: j.meals, abroad: !!j.country });
 
+/** Journeys that touch these days, whatever month they belong to. */
+export async function journeysDuring(db: DbClient, orgId: string, from: ISODate, to: ISODate): Promise<OwnedJourney[]> {
+  const { rows } = await db.query<Row>(`select ${COLS} from zt_journeys where org_id = $1 and from_date <= $3 and ${LAST_DAY} >= $2 order by from_date, from_time, id`, [orgId, from, to]);
+  return rows.map(toJourney);
+}
+
 /** Journeys that ended between these days: each belongs to the month in which it ended. */
 export async function listJourneys(db: DbClient, orgId: string, from: ISODate, to: ISODate, userIds: string[] | null = null): Promise<OwnedJourney[]> {
   const { rows } = await db.query<Row>(`select ${COLS} from zt_journeys where org_id = $1 and ${LAST_DAY} between $2 and $3 and ($4::uuid[] is null or user_id = any($4::uuid[])) order by from_date, from_time, id`, [orgId, from, to, userIds]);

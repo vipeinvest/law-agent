@@ -176,14 +176,34 @@ describe('allowances that follow from the records', () => {
     const ok = (r: Partial<Allowance>) => allowanceSchema.safeParse(rule({ ...daily, ...r })).success;
     expect([ok({}), ok({ kind: 'work', place: null }), ok({ unit: 'st', amount: null }), ok({ kind: 'night', place: null }), ok({ maxMinutes: 600 })]).toEqual([true, true, false, false, false]);
   });
-  it('a tour over the edge of the month brings each month its own hours, and days with a journey bring none', () => {
+  it('a tour over the edge of the month brings each month its own hours, and the last night of somebody who leaves', () => {
     const night = { type: 'work', location: 'field', startAt: '2026-03-31T20:00:00.000Z', endAt: '2026-04-01T01:00:00.000Z', breakMinutes: 0, breaks: null } as unknown as Day['entries'][number];
     const last = day(2, { date: '2026-03-31', entries: [night] });
     const first = day(3, { date: '2026-04-01' });
     const daily = rule({ unit: 'eur', amount: 12, minMinutes: 181, twelfths: true });
     expect(countAllowance(daily, [last], DEFAULT_PLACES, { after: first }).qty).toBe(2);
     expect(countAllowance(daily, [first], DEFAULT_PLACES, { before: last }).qty).toBe(3);
-    expect(countAllowance(daily, [first], DEFAULT_PLACES, { before: last, journeyOn: (d) => d === '2026-04-01' }).qty).toBe(0);
+    // somebody who leaves has no next month
+    expect(countAllowance(daily, [last], DEFAULT_PLACES, { after: { ...first, entries: [{ ...night, startAt: '2026-04-01T06:00:00.000Z', endAt: '2026-04-01T12:00:00.000Z' }] }, leaves: true })).toEqual({ days: 2, qty: 5 });
+  });
+  it('what a journey pays is not paid twice, and the hours outside of it count', () => {
+    const e = (from: string, to: string) => ({ type: 'work', location: 'field', startAt: `2026-03-02T${from}:00.000Z`, endAt: `2026-03-02T${to}:00.000Z`, breakMinutes: 0, breaks: null }) as unknown as Day['entries'][number];
+    const daily = rule({ unit: 'eur', amount: 12, minMinutes: 181, twelfths: true });
+    const with_ = (from: string, to: string, paid: number | null, ...entries: Day['entries']) => countAllowance(daily, [day(1, { entries })], DEFAULT_PLACES, { journeys: [{ from: `2026-03-02T${from}:00.000Z`, to: `2026-03-02T${to}:00.000Z`, paid: paid === null ? null : { '2026-03-02': paid } }] }).qty;
+    // too short to be paid, one that ended in the night, one over the whole tour, one of five hours and the full day, one abroad
+    expect(with_('06:00', '08:30', 0, e('11:00', '19:00'))).toBe(8);
+    expect(with_('00:00', '01:00', 2.5, e('08:00', '17:00'))).toBe(9);
+    expect(with_('05:00', '20:00', 30, e('08:00', '17:00'))).toBe(0);
+    expect(with_('01:00', '06:00', 5, e('08:00', '20:00'))).toBe(7);
+    expect(with_('00:00', '01:00', null, e('08:00', '17:00'))).toBe(0);
+  });
+  it('bookings that lie over each other are one tour, and cents are rounded as with journeys', () => {
+    const e = (from: string, to: string, more: object = {}) => ({ type: 'work', location: 'field', startAt: `2026-03-02T${from}:00.000Z`, endAt: `2026-03-02T${to}:00.000Z`, breakMinutes: 0, breaks: null, ...more }) as unknown as Day['entries'][number];
+    const qty = (amount: number, ...entries: Day['entries']) => countAllowance(rule({ unit: 'eur', amount, minMinutes: 181, twelfths: true }), [day(1, { entries })], DEFAULT_PLACES).qty;
+    expect(qty(12, e('05:00', '13:00'), e('05:00', '09:00'), e('09:00', '09:15', { location: 'office' }), e('09:15', '13:00'))).toBe(8);
+    expect(qty(32.3, e('05:00', '14:00'))).toBe(24.23);
+    // the way between two customers, entered with another place
+    expect(qty(12, e('05:00', '07:00'), e('07:00', '07:30', { type: 'travel', location: 'office' }), e('07:30', '10:00'))).toBe(5);
   });
   it('a day with a long interruption is a split one, however it was recorded', () => {
     const work = (from: string, to: string, more: object = {}) => ({ type: 'work', location: 'field', startAt: `2026-03-02T${from}:00Z`, endAt: `2026-03-02T${to}:00Z`, breakMinutes: 0, ...more }) as unknown as Day['entries'][number];

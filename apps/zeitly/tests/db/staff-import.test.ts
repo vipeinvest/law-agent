@@ -1073,3 +1073,21 @@ it('knows the usual names of truck and bus drivers, and a card that somebody doe
   expect(await drivers(`Name;Std;Funktion\n${jobs.map((j, i) => `Person ${String.fromCharCode(65 + i)}mann;40;${j}`).join('\n')}`)).toEqual([...Array(8).fill(true), false, false, false]);
   expect(await drivers('Name;Std;Fahrerkarte\nAda Eins;40;14.3.2028\nBea Zwei;40;nicht vorhanden\nCleo Drei;40;beantragt\nDina Vier;40;✗\nEla Fuenf;40;ja')).toEqual([true, false, false, false, true]);
 });
+
+it('a factory: the hours are "Soll/Woche", and the shift model says who is planned in the roster', async () => {
+  const { table, columns } = await read(['Personalnr\tName\tAbteilung\tSchichtgruppe\tSchichtmodell\tSoll/Woche', '101\tBrandl Josef\tProduktion\tA\t3-Schicht\t38,5', '107\tHuber Leo\tProduktion\t-\t2-Schicht (Früh/Spät)\t38,5', '108\tMayr Sabine\tQualität\t\tGleitzeit\t30', '109\tFuchs Peter\tInstandhaltung\t\tNormalschicht Mo-Do 7-16, Fr 7-12:30\t38,5', '110\tStern Eva\tBüro\t\tMo-Fr 8-12\t20'].join('\n'));
+  const { rows } = await post({ table, columns });
+  expect(rows.map((r: StaffRow) => [r.name, r.weeklyMinutes, r.byRoster, r.workDays.length, r.error])).toEqual([['Josef Brandl', 2310, true, 5, undefined], ['Leo Huber', 2310, true, 5, undefined], ['Sabine Mayr', 1800, false, 5, undefined], ['Peter Fuchs', 2310, false, 5, undefined], ['Eva Stern', 1200, false, 5, undefined]]);
+});
+
+it('a column with the days comes before one with parts of the day', async () => {
+  const of = async (text: string) => { const { table, columns } = await read(text); return (await post({ table, columns })).rows.map((r: StaffRow) => r.error ?? [r.weeklyMinutes, r.workDays.join(''), r.byRoster]); };
+  expect(await of('Name;Std;Dienst;Einsatz\nAda Eins;20;ab 6:00;Mo, Di\nBea Zwei;30;ab 7 Uhr;Mi-Fr\nCleo Drei;38,5;vormittags;Mo-Fr')).toEqual([[1200, '12', false], [1800, '345', false], [2310, '12345', false]]);
+  // a shop that is open on Saturday morning, and full-time people who work in the afternoon
+  expect(await of('Name;Arbeitstage\nAda Eins;Mo-Fr, Sa vormittag')).toEqual([[2400, '123456', false]]);
+  expect(await of('Name;Beschäftigung;Arbeitstage\nAda Eins;Vollzeit;nachmittags')).toEqual([[2400, '12345', false]]);
+});
+it('truck drivers stay drivers when their job also names cars', async () => {
+  const { table, columns } = await read(`Name;Std;Funktion\n${['Berufskraftfahrer (PKW und LKW)', 'Kraftfahrer LKW/PKW', 'Kraftfahrer Klasse B, C, E', 'Kraftfahrer Kat. B/C/E', 'Kraftfahrer C95, Klasse B', 'Kraftfahrer Klasse B', 'PKW-Kraftfahrer'].map((j, i) => `Person ${String.fromCharCode(65 + i)}mann;40;${j}`).join('\n')}`);
+  expect((await post({ table, columns })).rows.map((r: StaffRow) => !!r.driver)).toEqual([true, true, true, true, true, false, false]);
+});

@@ -1,13 +1,14 @@
 import 'server-only';
 import { z } from 'zod';
 import type { Db, DbClient } from '@/db/client';
-import { allowancesIn, allowancesOf, allowancesSchema, countAllowance, type Allowance, type Day } from '@/domain/allowances';
+import { allowancesIn, allowancesOf, allowancesSchema, countAllowance, daysUntimed, type Allowance, type Counting, type Day } from '@/domain/allowances';
 import { holidayMap } from '@/domain/holidays';
+import { journeyDays, journeyRules } from '@/domain/journeys';
 import { placesOf } from '@/domain/places';
 import { fmtAmount, type PayUnit } from '@/domain/pay-items';
 import { workedWithin } from '@/domain/breaks';
 import { entryNetMinutes } from '@/domain/rules';
-import { addDays, isoWeekday, monthRange, nightOverlapMinutes } from '@/domain/time';
+import { addDays, isoWeekday, localDateTimeToInstant, monthRange, nightOverlapMinutes } from '@/domain/time';
 import type { ISODate, TimeEntry } from '@/domain/types';
 import { isTravel } from '@/domain/types';
 import { ApiError } from './api';
@@ -15,7 +16,7 @@ import { audit, type AuditActor } from './audit';
 import type { Session } from './auth';
 import { departmentOn, listDepartments } from './departments';
 import { payrollMonth, type OrgMonth } from './export/common';
-import { LAST_DAY } from './journeys';
+import { journeysDuring } from './journeys';
 import { inTx } from './locks';
 import { orgRules, type OrgRow, type UserRow } from './org';
 import { insertPayItem, lockPayItems, payItems, type PayItem } from './pay-items';
@@ -71,14 +72,32 @@ async function edgesOf(db: DbClient, org: OrgRow, { year, month, employees }: Or
   return edges;
 }
 
-/** Days of the month with a journey that was not turned down, by person: their day allowance is paid with the journey. */
-async function journeysOf(db: DbClient, org: OrgRow, { year, month }: OrgMonth): Promise<Map<string, Array<{ from: ISODate; to: ISODate }>>> {
-  const byUser = new Map<string, Array<{ from: ISODate; to: ISODate }>>();
+/** Journeys of the month that were not turned down, by person, with what each of their days is paid there. */
+async function journeysOf(db: DbClient, org: OrgRow, { year, month }: OrgMonth): Promise<Map<string, NonNullable<Counting['journeys']>>> {
+  const byUser = new Map<string, NonNullable<Counting['journeys']>>();
   if (!allowancesOf(org.settings).some((r) => r.twelfths)) return byUser;
   const { from, to } = monthRange(year, month);
-  const { rows } = await db.query<{ user_id: string; from: ISODate; to: ISODate }>(`select user_id, to_char(from_date, 'YYYY-MM-DD') as from, to_char(${LAST_DAY}, 'YYYY-MM-DD') as to from zt_journeys where org_id = $1 and refused is null and from_date <= $3 and to_date >= $2`, [org.id, from, to]);
-  for (const r of rows) byUser.set(r.user_id, [...(byUser.get(r.user_id) ?? []), r]);
+  const rules = journeyRules(org.settings);
+  const tz = org.time_zone;
+  // a journey over the edge of the month pays days in both
+  for (const j of await journeysDuring(db, org.id, from, addDays(to, 1))) {
+    if (j.refused) continue;
+    // meals that were paid for are still paid
+    const days = j.country ? null : journeyDays({ ...j, meals: {} }, rules, tz);
+    const paid = days && Object.fromEntries(days.map((d) => [d.date, d.amount]));
+    byUser.set(j.userId, [...(byUser.get(j.userId) ?? []), { from: localDateTimeToInstant(j.fromDate, j.fromTime, tz), to: localDateTimeToInstant(j.toDate, j.toTime, tz), paid }]);
+  }
   return byUser;
+}
+
+/** People with days that bring no day allowance only because nobody knows from when to when they were away. */
+export function daysWithoutTimes(org: OrgRow, month: OrgMonth): Array<{ name: string; days: number }> {
+  const rules = allowancesIn(allowancesOf(org.settings), `${month.year}-${String(month.month).padStart(2, '0')}`).filter((r) => r.twelfths);
+  if (!rules.length) return [];
+  return month.employees.flatMap((e) => {
+    const days = new Set(rules.flatMap((r) => daysUntimed(r, e.summary.days, placesOf(org.settings), (d) => !r.departmentId || departmentOn(e.user, d) === r.departmentId)));
+    return days.size ? [{ name: e.user.name, days: days.size }] : [];
+  });
 }
 
 export async function suggestionsOf(db: DbClient, org: OrgRow, month: OrgMonth, items: PayItem[]): Promise<Suggestion[]> {
@@ -97,7 +116,8 @@ function suggestions(org: OrgRow, month: OrgMonth, items: PayItem[], edges: Edge
         travelIsWork: rules.travelCountsAsWork,
         counts: (d) => !r.departmentId || departmentOn(e.user, d) === r.departmentId,
         holidayFactor: (d) => holidays.get(d)?.factor ?? 0,
-        journeyOn: (d) => !!journeys.get(e.user.id)?.some((j) => j.from <= d && d <= j.to),
+        journeys: journeys.get(e.user.id),
+        leaves: e.employment.endDate === monthRange(month.year, month.month).to,
         ...edges.get(e.user.id),
       });
       const own = items.filter((i) => i.userId === e.user.id && (i.allowance ? i.allowance === r.id : sameItem(i, r)));

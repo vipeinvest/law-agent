@@ -193,6 +193,15 @@ it('a haulier gets 40 hours a week and the day allowance, if the amount is known
   expect(orgPlaces(await b.org()).standard).toBe('field');
   expect(await choose({ trade: 'Transport', daily: 27.6 })).toEqual([200, ['Taggeld']]);
   expect(allowancesOf((await b.org()).settings)).toMatchObject([{ kind: 'place', place: 'field', unit: 'eur', amount: 27.6, minMinutes: 181, twelfths: true }]);
+  // a company that has other places than these: one that means the road, or the office decides
+  await fresh({ places: { list: ['site:Zentrale', 'site:Unterwegs'], standard: 'site:Zentrale', former: [] } });
+  expect(await choose({ trade: 'Transport', daily: 27.6 })).toEqual([200, ['Taggeld']]);
+  expect(allowancesOf((await b.org()).settings)[0].place).toBe('site:Unterwegs');
+  await fresh({ places: { list: ['site:Zentrale', 'site:Halle 2'], standard: 'site:Zentrale', former: [] } });
+  expect(await choose({ trade: 'Transport', daily: 27.6 })).toEqual([200, []]);
+  await fresh({ places: { list: ['site:Werkstatt', 'site:Baustelle'], standard: 'site:Werkstatt', former: [] } });
+  await choose({ trade: 'Bau' });
+  expect(allowancesOf((await b.org()).settings).map((r) => r.place).filter((p) => p && p !== 'site:Baustelle')).toEqual([]);
   // an amount that belongs to another trade does nothing, and a week of their own stays
   await fresh({ normalWeeklyMinutes: 2340 });
   expect(await choose({ trade: 'Transport', night: 28.5 })).toEqual([200, []]);

@@ -127,10 +127,12 @@ export interface Counting {
   /** The days on which the person was in the department. */
   counts: (date: ISODate) => boolean;
   holidayFactor: (date: ISODate) => number;
-  /** The day belongs to a journey the person has entered, which is paid by itself. */
-  journeyOn?: (date: ISODate) => boolean;
+  /** Journeys the person has entered: their hours are paid there, by day in EUR; null when the office decides about them. */
+  journeys?: Array<{ from: string; to: string; paid: Record<ISODate, number> | null }>;
   before?: Day;
   after?: Day;
+  /** The month is the last one of the person: what goes on after its end is paid with it. */
+  leaves?: boolean;
 }
 
 /** Times as they are shown: a clock stopped at 00:00:40 says 00:00. */
@@ -202,15 +204,18 @@ function windowMinutes(r: Allowance, d: Day, { tz, travelIsWork, holidayFactor }
 
 /** Whoever is back at the depot for longer than this sets out on another tour. */
 const TOUR_GAP = 90;
-/** How many twelfths of a day's rate each calendar day brings: away counts from leaving to coming back, with breaks and the way. */
-function daysAway(r: Allowance, days: Day[], places: Places, c: Counting): Array<{ date: ISODate; twelfths: number }> {
+/** What each calendar day brings in cents, a twelfth of the rate for every hour begun: away counts from leaving to coming back, with breaks and the way. */
+function daysAway(r: Allowance, days: Day[], places: Places, c: Counting, left?: ISODate): Array<{ date: ISODate; cents: number }> {
   const tours: Array<{ from: string; to: string }> = [];
   let open = false;
   const entries = days.flatMap((d) => d.entries).filter((e): e is Timed => (e.type === 'work' || isTravel(e.type)) && !!e.startAt && !!e.endAt);
   for (const e of entries.sort((a, b) => a.startAt.localeCompare(b.startAt))) {
     const [from, to] = [wholeMinute(e.startAt), wholeMinute(e.endAt)];
     const last = tours[tours.length - 1];
-    if (r.kind === 'place' && !isAt(r, e.location, places)) open = false;
+    if (r.kind === 'place' && !isAt(r, e.location, places)) {
+      // not while the tour still runs in another booking, and the way between two customers belongs to it
+      if (!isTravel(e.type) && !(last && from < last.to)) open = false;
+    }
     else if (open && minutesBetween(last.to, from) <= TOUR_GAP) last.to = to > last.to ? to : last.to;
     else open = tours.push({ from, to }) > 0;
   }
@@ -219,11 +224,29 @@ function daysAway(r: Allowance, days: Day[], places: Places, c: Counting): Array
     if (minutesBetween(from, to) < Math.max(1, r.minMinutes)) continue;
     for (let day = toISODate(from, c.tz); day <= toISODate(to, c.tz); day = addDays(day, 1)) {
       const [a, b] = [localDateTimeToInstant(day, '00:00', c.tz), localDateTimeToInstant(addDays(day, 1), '00:00', c.tz)];
-      const minutes = minutesBetween(from > a ? from : a, to < b ? to : b);
+      const [x, y] = [from > a ? from : a, to < b ? to : b];
+      const during = (c.journeys ?? []).reduce((n, j) => n + Math.max(0, minutesBetween(j.from > x ? j.from : x, j.to < y ? j.to : y)), 0);
+      const minutes = minutesBetween(x, y) - during;
+      if (day === left && from >= a) continue; // begun when the person had left
       if (minutes > 0) sum.set(day, Math.min(12, (sum.get(day) ?? 0) + Math.ceil(minutes / 60)));
     }
   }
-  return [...sum].filter(([date]) => onDay(r, isoWeekday(date), c.holidayFactor(date)) && !c.journeyOn?.(date)).map(([date, twelfths]) => ({ date, twelfths }));
+  const full = Math.round(r.amount! * 100);
+  return [...sum].flatMap(([date, twelfths]) => {
+    if (!onDay(r, isoWeekday(date), c.holidayFactor(date))) return [];
+    // together with a journey never more than a full day
+    const paid = (c.journeys ?? []).reduce((n, j) => n + (j.paid ? Math.round((j.paid[date] ?? 0) * 100) : isOn(j, date, c.tz) ? full : 0), 0);
+    const cents = Math.min(Math.round((full * twelfths) / 12), full - paid);
+    return cents > 0 ? [{ date, cents }] : [];
+  });
+}
+
+const isOn = (j: { from: string; to: string }, date: ISODate, tz: string) => toISODate(j.from, tz) <= date && localDateTimeToInstant(date, '00:00', tz) < j.to;
+
+/** Days that would count if it were known from when to when: only their length was entered. */
+export function daysUntimed(r: Allowance, month: Day[], places: Places, counts: (date: ISODate) => boolean): ISODate[] {
+  if (!r.twelfths) return [];
+  return month.filter((d) => counts(d.date) && onDay(r, d.weekday, d.holidayFactor) && d.entries.some((e) => e.type === 'work' && !e.startAt && (e.durationMinutes ?? 0) >= r.minMinutes && (r.kind !== 'place' || isAt(r, e.location, places)))).map((d) => d.date);
 }
 
 /** A place keeps its earlier names in old bookings. */
@@ -257,8 +280,9 @@ export function countAllowance(r: Allowance, month: Day[], places: Places, more:
     return { days: nights.length, qty: nights.reduce((n, { sixths }) => n + Math.round(shareOf(sixths, r.amount!) * 100), 0) / 100 };
   }
   if (r.twelfths) {
-    const away = daysAway(r, days, places, c).filter((d) => mine(d.date));
-    return { days: away.length, qty: away.reduce((n, d) => n + Math.round((r.amount! * 100 * d.twelfths) / 12), 0) / 100 };
+    const left = c.leaves && month.length ? addDays(month[month.length - 1].date, 1) : undefined;
+    const away = daysAway(r, days, places, c, left).filter((d) => mine(d.date) || (d.date === left && c.counts(d.date)));
+    return { days: away.length, qty: away.reduce((n, d) => n + d.cents, 0) / 100 };
   }
   const list =
     r.kind === 'hours' ? joinNights(days.map((d) => ({ ...d, nightMinutes: windowMinutes(r, d, c) })), 'night', c.tz)

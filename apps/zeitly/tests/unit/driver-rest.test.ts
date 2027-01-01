@@ -45,6 +45,8 @@ describe('the daily rest of truck drivers', () => {
     const under = (minDailyRestMinutes: number, entries: TimeEntry[]) =>
       found('REST_TOO_SHORT', evaluatePeriod({ userId: 'u1', year: 2026, month: 12, rules: { ...rules, minDailyRestMinutes }, employment: { ...DEFAULT_EMPLOYMENT, euDriver: true }, entries, absences: [], balanceStartMinutes: 0, now: '2027-03-01T08:00:00Z' }));
     expect(under(600, tours('06:00-19:45'))).toEqual(['2026-12-11 error 45']);
+    // in two parts of a day with a short rest in between, and a full one after it
+    expect(under(480, [work('2026-12-08', '06:00-10:00', 0), work('2026-12-08', '18:30-21:00', 0), work('2026-12-09', '08:00-12:00', 0)])).toEqual([]);
     expect(under(480, tours('06:00-21:30').slice(0, 2))).toEqual(['2026-12-08 error 150']);
   });
   it('also within one day it is a rest that counts, not a part of three hours', () => {

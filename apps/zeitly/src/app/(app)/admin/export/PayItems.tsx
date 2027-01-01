@@ -22,7 +22,7 @@ interface Props {
   before: number;
   /** Payroll reads, admins enter. */
   canEdit: boolean;
-  allowances: Pick<AllowanceProps, 'rules' | 'suggestions' | 'places' | 'departments'>;
+  allowances: Pick<AllowanceProps, 'rules' | 'suggestions' | 'untimed' | 'places' | 'departments'>;
   /** opens what is counted from the times at once */
   startRules?: boolean;
 }

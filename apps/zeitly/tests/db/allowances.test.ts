@@ -8,7 +8,7 @@ import * as api from '@/app/api/admin/pay-items/route';
 import * as departments from '@/app/api/admin/departments/route';
 import * as users from '@/app/api/admin/users/route';
 import type { Allowance } from '@/domain/allowances';
-import { suggestionsOf } from '@/lib/allowances';
+import { daysWithoutTimes, suggestionsOf } from '@/lib/allowances';
 import { departmentOn } from '@/lib/departments';
 import { payrollMonth } from '@/lib/export/common';
 import { openPay } from '@/lib/open-pay';
@@ -251,7 +251,23 @@ it('the day allowance of a driver: also for the night before the first, and not 
   // what the person entered as a journey is paid there
   await b.db.query(`insert into zt_journeys (org_id, user_id, from_date, from_time, to_date, to_time, destination, purpose) values ($1, $2, '2026-03-03', '07:00', '2026-03-04', '15:00', 'Graz', 'Lieferung')`, [b.orgId, anna]);
   expect(await brief()).toEqual(['Anna Arm Taggeld 5 eur, 1 da null', 'Bert Bein Taggeld 3 eur, 1 da null']);
-  await b.db.query(`update zt_journeys set refused = 'kein Anspruch'`);
+  // a short one before the tour is worth nothing, and the tour is
+  await b.db.query(`update zt_journeys set from_time = '05:00', to_date = '2026-03-03', to_time = '07:30'`);
+  expect((await brief())[0]).toBe('Anna Arm Taggeld 15 eur, 3 da null');
+  await b.db.query(`update zt_journeys set from_time = '07:00', to_date = '2026-03-04', to_time = '15:00', refused = 'kein Anspruch'`);
   expect((await brief())[0]).toBe('Anna Arm Taggeld 15 eur, 3 da null');
   await b.db.query(`delete from zt_journeys`);
+  // a day of which only the length is known cannot be counted, and that is said
+  const untimed = async () => daysWithoutTimes(await b.org(), await payrollMonth(b.db, await b.session(boss), 2026, 3));
+  expect(await untimed()).toEqual([]);
+  await b.db.query(`insert into zt_time_entries (org_id, user_id, date, duration_minutes, break_minutes, type, location, source) values ($1,$2,'2026-03-12',540,0,'work','field','manual')`, [b.orgId, bert]);
+  expect(await untimed()).toEqual([{ name: 'Bert Bein', days: 1 }]);
+  await b.db.query(`delete from zt_time_entries where date = '2026-03-12'`);
+  // the last night of somebody who leaves is paid with the last month
+  await tour('2026-03-31T20:00:00Z', '2026-04-01T01:00:00Z');
+  const march = async () => (await brief()).find((x) => x.startsWith('Bert'));
+  expect(await march()).toBe('Bert Bein Taggeld 5 eur, 2 da null');
+  await b.db.query(`update zt_users set employment = employment || '{"endDate":"2026-03-31"}' where id = $1`, [bert]);
+  expect(await march()).toBe('Bert Bein Taggeld 8 eur, 3 da null');
+  await b.db.query(`update zt_users set employment = employment - 'endDate' where id = $1`, [bert]);
 });

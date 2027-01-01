@@ -2,7 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { Db } from '@/db/client';
 import { allowancesOf, dailyAllowance, NIGHT_SUPPLEMENT, TRADES, type Allowance } from '@/domain/allowances';
-import { FIRST_PLACES, placesOf, type Places } from '@/domain/places';
+import { FIRST_PLACES, placesOf, siteName, type Places } from '@/domain/places';
+import type { EntryLocation } from '@/domain/types';
 import { leftOutToo } from '@/domain/payroll-file';
 import { audit, type AuditActor } from './audit';
 import type { Session } from './auth';
@@ -32,18 +33,23 @@ export const weekIsSuggested = (org: Pick<OrgRow, 'settings' | 'time_zone'>): bo
 /** The places are still those of the registration. */
 const untouched = (p: Places): boolean => p.list.join() === FIRST_PLACES.list.join() && p.standard === FIRST_PLACES.standard && !p.former.length && !p.departments;
 
+/** Where people are when they are away: "field", unless the company has places of its own instead. */
+const roadOf = (p: Places): EntryLocation | undefined => (p.list.includes('field') ? 'field' : p.list.find((l) => /unterwegs|tour|fahrt|auswärts|außen|montage|baustelle|kund|lkw/i.test(siteName(l) ?? '')));
+
 /**
  * Enters what the collective agreement of a trade usually has, so that nobody has to know where. What the company has
  * entered itself stays: allowances only come into an empty list, the hours up to 40 only where nothing was set.
  */
-export async function chooseTrade(db: Db, s: Session, actor: AuditActor, { trade, night, daily }: z.infer<typeof tradeSchema>): Promise<{ added: string[] }> {
+export async function chooseTrade(db: Db, s: Session, actor: AuditActor, { trade, night, daily }: z.infer<typeof tradeSchema>): Promise<{ added: string[]; /** An allowance for work on the road was left out: none of the places of the company is that. */ noPlace: boolean }> {
   return inTx(db, async (c) => {
     const { rows } = await c.query<OrgRow>(`select * from zt_orgs where id = $1 for update`, [s.org.id]);
     const { settings } = rows[0];
     // whoever registered in December has times of that year, too
     const from = `${new Date(Date.now() - 31 * 86_400_000).getUTCFullYear()}-01`;
     const template = trade === 'Gastgewerbe' ? (night ? [{ label: NIGHT_SUPPLEMENT, code: '', kind: 'hospitality' as const, place: null, minMinutes: 0, days: 'all' as const, unit: 'eur' as const, amount: night, departmentId: null }] : []) : trade === 'Transport' ? (daily ? [dailyAllowance(daily)] : []) : (TRADES[trade] ?? []);
-    const allowances: Allowance[] = allowancesOf(settings).length ? [] : template.map((r) => ({ ...r, id: randomUUID(), from }));
+    const road = roadOf(placesOf(settings));
+    const wanted = allowancesOf(settings).length ? [] : template;
+    const allowances: Allowance[] = wanted.filter((r) => r.kind !== 'place' || road).map((r) => ({ ...r, ...(r.kind === 'place' && { place: road }), id: randomUUID(), from }));
     const upTo40 = trade === 'Handel' && opensUpTo40(rows[0]);
     // from 16 on, young people may work there until 23:00 and every other Sunday
     const youth = trade === 'Gastgewerbe' && settings.youthHospitality === undefined;
@@ -54,6 +60,6 @@ export async function chooseTrade(db: Db, s: Session, actor: AuditActor, { trade
     const gone = [...(trade !== 'Gastgewerbe' && settings.trade === 'Gastgewerbe' && settings.youthHospitality ? ['youthHospitality'] : []), ...(trade !== 'Handel' && settings.trade === 'Handel' && settings.freeSaturday ? ['freeSaturday'] : []), ...(trade !== 'Bau' && settings.trade === 'Bau' && settings.badWeather ? ['badWeather'] : [])];
     await c.query(`update zt_orgs set settings = (coalesce(settings, '{}'::jsonb) - $3::text[]) || $2::jsonb, updated_at = now() where id = $1`, [s.org.id, JSON.stringify(next), gone]);
     await audit(c, actor, s.org.id, 'org.trade', 'org', s.org.id, { trade: settings.trade ?? null }, next);
-    return { added: allowances.map((r) => r.label) };
+    return { added: allowances.map((r) => r.label), noPlace: allowances.length < wanted.length };
   });
 }

@@ -149,7 +149,7 @@ function legsOf(shift: Leg): Leg[] {
  * (clocked in two parts around midnight) counts for the day on which the shift began, and after a full daily rest a new
  * shift begins, also on the same day. On-call time is not part of a shift.
  */
-function groupShifts(entries: TimeEntry[], rules: OrgRules, countsAsWork: (e: TimeEntry) => boolean) {
+function groupShifts(entries: TimeEntry[], rules: OrgRules, countsAsWork: (e: TimeEntry) => boolean, rest = rules.minDailyRestMinutes) {
   const timed = entries.filter((e) => e.startAt && e.endAt && e.type !== 'oncall').sort((a, b) => a.startAt!.localeCompare(b.startAt!));
   const shifts: Array<Shift & { start: ISOInstant; end: ISOInstant }> = [];
   const byDay = new Map<ISODate, Shift[]>();
@@ -168,7 +168,7 @@ function groupShifts(entries: TimeEntry[], rules: OrgRules, countsAsWork: (e: Ti
     if (latest && new Date(latest.endAt!).getTime() - new Date(e.startAt!).getTime() >= 60_000) {
       overlaps.set(e.date, [...(overlaps.get(e.date) ?? []), v('ENTRY_OVERLAP', 'error', e.date, 'Zwei Buchungen überschneiden sich.', 'AZG § 26 Abs 1', { entryIds: [latest.id, e.id] })]);
     }
-    if (!current || (gap > SHIFT_GAP_MINUTES && (e.date !== current.date || gap >= rules.minDailyRestMinutes))) {
+    if (!current || (gap > SHIFT_GAP_MINUTES && (e.date !== current.date || gap >= rest))) {
       current = add({ date: e.date, start: e.startAt!, end: e.endAt!, workedMinutes: 0, pauseMinutes: 0, bookings: [], all: [] });
       shifts.push(current);
     } else if (gap > 0) {
@@ -357,7 +357,7 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary & { extraWee
   // group entries by work date
   // the days of another time with the company belong to its own months, also where both meet in one week
   const ownEntries = input.entries.filter((e) => e.userId === userId && !inOtherJob(emp, e.date));
-  const { timed, shifts, byDay: shiftsByDay, overlaps, gaps } = groupShifts(ownEntries, rules, (e) => countsAsWork(e, rules));
+  const { timed, shifts, byDay: shiftsByDay, overlaps, gaps } = groupShifts(ownEntries, rules, (e) => countsAsWork(e, rules), isDriver(emp) ? fullRest(rules) : undefined);
   const free = freeTimes(timed);
   const untimed = new Set(ownEntries.filter((e) => !e.startAt && e.type !== 'oncall').map((e) => e.date));
   const byDate = new Map<ISODate, TimeEntry[]>();
@@ -1142,7 +1142,7 @@ export function restingUntil(entries: TimeEntry[], emp: Employment, rules: OrgRu
   const last = work.find((e) => e.endAt === end)!;
   const day = regular.filter((e) => e.date === last.date).sort((a, b) => a.startAt!.localeCompare(b.startAt!));
   const youth = isYouth(emp, last.date);
-  const daily = youth ? youthRestMinutes(emp, last.date) : isDriver(emp) ? (shortRestLeft(groupShifts(regular, rules, () => true).shifts.flatMap(legsOf), fullRest(rules)) ? DRIVER_REST_MINUTES : fullRest(rules)) : emp.splitRest && longestPause(day) >= SPLIT_BREAK_MINUTES ? SPLIT_REST_MINUTES : rules.minDailyRestMinutes;
+  const daily = youth ? youthRestMinutes(emp, last.date) : isDriver(emp) ? (shortRestLeft(groupShifts(regular, rules, () => true, fullRest(rules)).shifts.flatMap(legsOf), fullRest(rules)) ? DRIVER_REST_MINUTES : fullRest(rules)) : emp.splitRest && longestPause(day) >= SPLIT_BREAK_MINUTES ? SPLIT_REST_MINUTES : rules.minDailyRestMinutes;
   let until = later(end, daily);
   if (calledOut(last) && !youth) {
     // the rest may be interrupted once eight hours of it are at a stretch (§ 20a AZG), and goes on from the end of the regular day
