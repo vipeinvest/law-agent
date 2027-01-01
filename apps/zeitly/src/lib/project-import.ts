@@ -33,11 +33,11 @@ const PER_HOUR = /(?:\/|pro|je|p\.) ?(?:stunde|std\.?|h)$/;
 const NET = /(?:exkl|excl|zzgl|ohne|plus)\.? ?(?:\d+ ?% ?)?(?:ges(?:etzl)?\p{L}*\.? )?(?:ust|mwst|umsatzsteuer|mehrwertsteuer|steuern?)(?!\p{L})\.?|netto-?/gu;
 /** Of another time, for something else or with the tax in it: no price of the month and no rate either. */
 const OTHER = /jahr|jährl|quartal|woche|wöch|täglich|(\/|pro|je) ?tag|einsatz|material|fahrt|brutto|inkl|mwst|\bust\b|steuer|alt(?!\p{L})|bisher/u;
-const EXTRA_WORK = /^regie/;
+const EXTRA_WORK = /^regie/i;
 const clean = (heading: string) => heading.replace(/\s+/g, ' ').trim();
 /** What a heading stands for, null when that is not certain: such a column is named and left out. */
 function columnOf(heading: string): Column | null {
-  const h = clean(heading).toLowerCase();
+  const h = clean(heading).toLowerCase().replace(/ ?:$/, '');
   if (/^(kostenstelle|kst)/.test(h)) return 'costCenter';
   if (/^(kürzel|code|id|nr\.?|nummer|(obj(ekt|\.)?|proj(ekt|\.)?|auftrags?)[- ]*(nr\.?|nummer|kürzel|code|id))$/.test(h)) return 'code';
   if (/^(kunde|kundin|kundenname|auftraggeber(in)?|firma|hausverwaltung)$/.test(h)) return 'customer';
@@ -54,13 +54,20 @@ function columnOf(heading: string): Column | null {
   return what === 'pauschale' || (monthly && (/^(preis|betrag|entgelt)$/.test(what) || (money && !what))) ? 'monthlyPrice' : null;
 }
 
+/** Always a total, whatever follows: "Summe Linz", "Stunden gesamt". */
+const SUM = /^(?:(?:(?:zwischen|gesamt|end)?summen?|gesamt(?:betrag|stunden|preis|kosten|ergebnis))(?!\p{L})|(?:stunden|pauschalen?) gesamt\b|(?:durchschnitt|anzahl|ø)[\s:]*$|[σ∑])/iu;
 const SUM_WORDS = 'netto|brutto|€|eur|euro|stunden|std\\.?|h|betrag|preis|pauschalen?|pro|je|im|\\/|monat|monatlich|mtl\\.?|jahr|alle|aller|objekte?n?|projekte?n?|kunden?|[\\d.,:]+';
-/** "Summe …", "Gesamt 12 Objekte", "Total:", but not the customer "Total Tankstelle" or "Gesamt Immobilien". */
-const SUM = new RegExp(`^(?:(?:zwischen|gesamt|end)?summen?(?!\\p{L})|(?:(?:ins)?gesamt(?:betrag|stunden|preis)?|total)(?:[\\s:]+(?:${SUM_WORDS}))*[\\s:]*$|[σ∑])`, 'iu');
+/** "Total netto", "Gesamt 12 Objekte:", but not the customer "Total Tankstelle". */
+const TOTAL = new RegExp(`^(?:(?:ins)?gesamt|total)(?:[\\s:]+(?:${SUM_WORDS}))*[\\s:]*$`, 'iu');
+/** "Gesamt Linz" with nothing but numbers beside it, unless it is the name of a company. */
+const GROUP = /^(?:ins)?gesamt(?!\p{L})(?!.*(?<!\p{L})(?:gmbh|gesmbh|kg|keg|og|ag|eg|e\.? ?u\.?|immobilien\p{L}*|verein)(?!\p{L}))/iu;
+const AMOUNT = /^(?:€|eur|euro|ca\.?|netto|\s)*[+–—-]?\d[\d.,:'\s]*[–—-]*(?:\s*(?:€|eur|euro|h|std\.?|stunden|\/|pro|je|im|monat|mtl\.?|monatlich|netto|brutto|objekte?|projekte?|kunden?|%))*$/i;
 /** A line that adds up the others: nothing but numbers beside it. */
 const sumOf = (r: string[]): string | null => {
-  const cells = r.map(clean).filter((c) => c && !/^[-–—\s€]+$/.test(c));
-  return cells.length && SUM.test(cells[0]) && cells.slice(1).every((c) => /^[\d\s.,:'€+–—-]+(h|std\.?|stunden|eur|euro)?$/i.test(c)) ? cells[0] : null;
+  const [label, ...beside] = r.map(clean).filter((c) => c && !/^[-–—\s€]+$/.test(c));
+  if (!label) return null;
+  const sure = SUM.test(label) ? beside.every((c) => /\d/.test(c)) : beside.every((c) => AMOUNT.test(c)) && (TOTAL.test(label) || (beside.length > 0 && GROUP.test(label)));
+  return sure ? label : null;
 };
 
 interface List {
@@ -73,29 +80,35 @@ interface List {
 }
 function columnsOf(heads: string[]): List['at'] {
   const at: List['at'] = {};
+  const extra: number[] = [];
   heads.forEach((h, i) => {
     const c = columnOf(h);
-    if (c && at[c] === undefined) at[c] = i;
+    if (c === 'rate' && EXTRA_WORK.test(h.trim())) extra.push(i);
+    else if (c && at[c] === undefined) at[c] = i;
   });
-  // what extra work costs beside the price of the month
-  if (at.rate !== undefined && at.monthlyPrice !== undefined && EXTRA_WORK.test(heads[at.rate].trim().toLowerCase())) delete at.rate;
+  // what extra work costs is the rate only where there is no other price
+  if (extra.length && at.rate === undefined && at.monthlyPrice === undefined) at.rate = extra[0];
   return at;
 }
 /** Lines and columns of the list, without a title above it and the totals below. */
 function table(text: string): List {
   const rowsOf = (sep?: string) => parseCsv(text, sep).filter((r) => r.some((c) => c.trim()));
   let all = rowsOf();
-  const found = all.slice(0, 6).map(columnsOf);
-  const size = found.map((at) => Object.keys(at).length);
-  const most = Math.max(0, ...size);
-  let top = most > 1 ? size.indexOf(most) : 0;
-  let at = found[top] ?? {};
+  // a title has one cell, or says what the list is and of when
+  const title = (r: string[]) => r.filter((c) => c.trim()).length < 2 || /(?<!\p{L})(stand|seite|liste|datum|20\d\d)(?!\p{L})/iu.test(r.join(' '));
+  let top = 0;
+  let at = columnsOf(all[0] ?? []);
+  for (let i = 1; i < Math.min(6, all.length) && Object.keys(at).length < 2 && title(all[i - 1]); i++) {
+    const here = columnsOf(all[i]);
+    if (here.name !== undefined && Object.keys(here).length > 1) [top, at] = [i, here];
+  }
+  const size = Object.keys(at).length;
   // names one below the other, which may have a comma in them
-  if (most < 2 && !/[;\t]/.test(text.replace(/"[^"]*"/g, '')) && !(most && all[0].length > 1)) {
+  if (size < 2 && !/[;\t]/.test(text.replace(/"[^"]*"/g, '')) && !(size && all[0].length > 1 && !/, /.test(text.split(/\r?\n/).find((l) => l.trim())!))) {
     all = rowsOf('\t');
     at = { name: 0 };
     if (!all.length || columnOf(all[0][0]) !== 'name') top = -1;
-  } else if (!most) top = -1;
+  } else if (!size) top = -1;
   const heads = top < 0 ? [] : all[top].map(clean);
   const skipped: string[] = [];
   const lines = all.slice(top + 1).filter((r) => {
@@ -109,7 +122,7 @@ function table(text: string): List {
   const named = heads.findIndex((h, i) => i !== at.name && /^(name|bezeichnung|(objekt|projekt)(name|bezeichnung))$/i.test(h));
   if (numbered && named >= 0) at = { ...at, code: at.name, name: named };
   // only a title, and numbers below it: the headings were not copied
-  else if (numbered && most < 2 && lines.some((r) => r.filter((c) => c.trim()).length > 1)) at = {};
+  else if (heads.filter(Boolean).length === 1 && at.name !== undefined && filled(at.name).every((c) => /^\d+$/.test(c)) && lines.some((r) => r.filter((c) => c.trim()).length > 1)) at = {};
   return { at, lines, skipped, unused: heads.filter((h, i) => h && !Object.values(at).includes(i) && filled(i).length > 0) };
 }
 
@@ -154,7 +167,8 @@ function read({ at, lines }: List, known: Known[]): ListedProject[] {
       return parseEuro(t) ?? parseEuro(short(t));
     };
     // 1.25 € a month is none, and 1.200 hours could be either
-    const price = (t: string) => (/^\d{1,3}(,\d{3})+( ?€)?$/.test(t) ? null : euro(t));
+    const price = (t: string) => (/^\d{1,3}(,\d{3})+( ?€)?$|^\d{3}\.\d{3}$/.test(t) ? null : euro(t));
+    const rate = (t: string) => (/^\d{1,3}\.\d{3}$/.test(t) ? null : euro(t));
     const hours = (t: string) => (/^\d{1,3}\.\d{3}$/.test(t) ? null : parseHours(short(t)));
     const row: ListedProject = {
       row: i + 1,
@@ -165,14 +179,14 @@ function read({ at, lines }: List, known: Known[]): ListedProject[] {
       costCenter: cell('costCenter') || null,
       plannedMinutes: number('plannedMinutes', hours, 'Stunden pro Monat', 600_000),
       monthlyPrice: number('monthlyPrice', price, 'Pauschale', 999_999),
-      rate: number('rate', euro, 'Stundensatz', 9999),
+      rate: number('rate', rate, 'Stundensatz', 9999),
     };
     if (row.rate !== null && row.monthlyPrice !== null) message ??= 'Entweder Stundensatz oder Pauschale, nicht beides';
-    const alike = (p: Pick<ProjectRow, 'name' | 'customer'>) => same(p.name, name) && same(p.customer ?? '', customer ?? '');
+    const alike = (p: Pick<ProjectRow, 'name' | 'customer'>) => same(clean(p.name), name) && same(clean(p.customer ?? ''), clean(customer ?? ''));
     const twin = known.find(alike);
     const owner = given[i] ? known.find((p) => p.code === given[i]) : twin;
     if (given[i] ? before.some((p) => p.code === given[i]) : before.some(alike)) message ??= given[i] ? 'Kürzel steht schon weiter oben in der Liste' : 'Steht schon weiter oben in der Liste';
-    else if (owner && name && !same(owner.name, name)) message ??= `Das Kürzel gehört schon zu „${owner.name}“`;
+    else if (owner && name && !same(clean(owner.name), name)) message ??= `Das Kürzel gehört schon zu „${owner.name}“`;
     else if (!owner && twin) message ??= `Gibt es schon als „${twin.code}“`;
     taken.add(row.code);
     if (message) Object.assign(row, { state: 'problem', message });

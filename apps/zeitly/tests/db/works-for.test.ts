@@ -142,6 +142,12 @@ describe('people from other teams', () => {
     await b.as(nora);
     expect(JSON.stringify(await guestsOf(b.db, (await apiSession())!, '2027-02-01', '2027-02-07'))).not.toMatch(/sick|Krank|note/);
   });
+  it('who has left since was there up to the last day, and nobody of the own team is a guest', async () => {
+    for (const u of [eva, tom]) for (const day of ['2027-02-01', '2027-02-02']) await shift(u, day, NORTH);
+    await b.db.query(`update zt_users set active = false, employment = employment || '{"endDate":"2027-02-01"}' where id = any($1::uuid[])`, [[eva, tom]]);
+    expect(await guests(nora)).toEqual([['Tom Voll', '2027-02-01', '08:00', false]]);
+    await b.db.query(`update zt_users set active = true, employment = employment - 'endDate' where id = any($1::uuid[])`, [[eva, tom]]);
+  });
   it('also without places, when the shift was given to them from this department', async () => {
     await shift(tom, '2027-02-04', 'office', { department: north });
     expect(await guests(nora)).toEqual([['Tom Voll', '2027-02-04', '08:00', false]]);

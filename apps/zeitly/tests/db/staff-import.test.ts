@@ -671,11 +671,13 @@ it('without hours for the week it asks where a length could be of the day or of 
 Anna Klar\tMo, Mi, Fr 5 Std
 Bea Woche\tMo, Mi, Fr 15 Std
 Cora Unklar\tDi, Do 10 Std
-Dana Wechsel\tMo-Fr 6-14 / 14-22`);
+Dana Wechsel\tMo-Fr 6-14 / 14-22
+Eva Komma\tMo-Fr 38.30 h`);
   expect(t.rows.map((r: { state: string; weeklyMinutes: number; error?: string }) => [r.state, r.error ?? r.weeklyMinutes])).toEqual([
     ['new', 900],
     ['new', 900],
     ['error', 'Wochenstunden fehlen: „Di, Do 10 Std“ sagt nicht, ob ein Tag oder die Woche gemeint ist'],
     ['error', 'Wochenstunden fehlen: „Mo-Fr 6-14 / 14-22“ sagt nicht, wie lang die Tage sind'],
+    ['error', 'Wochenstunden fehlen: „Mo-Fr 38.30 h“ kann 38:30 oder 38:18 Stunden heißen'],
   ]);
 });

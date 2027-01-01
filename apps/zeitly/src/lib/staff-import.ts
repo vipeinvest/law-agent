@@ -4,7 +4,7 @@ import { z } from 'zod';
 import type { DbClient } from '@/db/client';
 import { parseEuro } from '@/domain/costs';
 import { parseDays, parseHours } from '@/domain/hours';
-import { daysByNumber, parseDayLengths, parseDayTimes, parseWorkDays, weekInDays } from '@/domain/work-days';
+import { daysByNumber, parseDayLengths, parseDayTimes, parseWorkDays, twoLengths, weekInDays } from '@/domain/work-days';
 import { addDays, addYears, formatMinutes, toISODate } from '@/domain/time';
 import { fitsWeek, usualDayHours, type DayHours } from '@/domain/day-hours';
 import { readPhone } from '@/domain/phone';
@@ -447,7 +447,11 @@ function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: strin
     const timed = hoursText || byRoster ? 0 : times ? Object.values(times).reduce((n: number, m) => n + (m ?? 0), 0) : (weekInDays(cell('workDays')) ?? 0);
     // the days are certain, but not how long they are
     const vague = byRoster || times ? null : lengthsOf(cell('workDays'), 30, true);
-    if (vague && !hoursText && !timed) wrong('workDays', `Wochenstunden fehlen: „${cell('workDays')}“ sagt nicht, ${parseDayTimes(cell('workDays'), true) ? 'wie lang die Tage sind' : 'ob ein Tag oder die Woche gemeint ist'}`);
+    if (vague && !hoursText && !timed) {
+      const either = twoLengths(cell('workDays'));
+      const why = either ? `kann ${either.join(' oder ')} Stunden heißen` : `sagt nicht, ${parseDayTimes(cell('workDays'), true) ? 'wie lang die Tage sind' : 'ob ein Tag oder die Woche gemeint ist'}`;
+      wrong('workDays', `Wochenstunden fehlen: „${cell('workDays')}“ ${why}`);
+    }
     const row: StaffRow = {
       row: i + 1,
       state: 'new',

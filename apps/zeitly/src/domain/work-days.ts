@@ -1,4 +1,5 @@
 import { parseHours } from './hours';
+import { formatMinutes } from './time';
 
 /** Work days the way people write them into a list: "Mo-Fr", "Sa, So", "Mittwoch bis Sonntag", "nach Dienstplan". */
 const NAMES = ['montags?', 'dienstags?', 'mittwochs?', 'donnerstags?', 'freitags?', 'samstags?|sonnabends?', 'sonntags?'];
@@ -39,6 +40,8 @@ export function parseDayTimes(text: string, loose = false): DayTimes | null {
 }
 
 const LENGTH = /([^\d]*?)(?:\bje\s*)?(\d{1,2}(?:[.,]\d{1,2}|:[0-5]\d)?)\s*(?:h|std|stunden?)(?![\p{L}])\.?(?:\s*(?:pro|je|\/|am)\s*tag(?!\p{L})|\s*täglich)?/uy;
+/** "7.30 h" is half past seven for one and 7.3 hours for another. */
+const UNCLEAR = /[.,](?!00|25|50|75)[0-5]\d$/;
 /** More in a week than that is none: "Mo-Fr 38,5 h" and "Mo-Fr 10 h" mean the week. */
 const WEEK = 48 * 60;
 
@@ -52,8 +55,7 @@ export function parseDayLengths(text: string, loose = false): Record<number, num
     const days = m && daysIn(m[1].replace(/^[\s,;:]+|[\s,;:]+$/g, ''));
     const minutes = m && parseHours(m[2]);
     if (!days || !minutes || minutes > (loose ? WEEK : DAY) || minutes / days.length > DAY || days.some((d) => out[d])) return null;
-    // "7.30 h" is half past seven for one and 7.3 hours for another
-    if (!loose && /[.,](?!00|25|50|75)[0-5]\d$/.test(m[2])) return null;
+    if (!loose && UNCLEAR.test(m[2])) return null;
     // "Di, Do 10 Std" may well be the week
     if (!loose && days.length > 1 && !/(?<!\p{L})(je|pro|am|täglich)(?!\p{L})|\/\s*tag/u.test(m[0]) && (minutes > 600 || (minutes > 480 && minutes / days.length >= 240))) return null;
     for (const d of days) out[d] = minutes;
@@ -62,10 +64,16 @@ export function parseDayLengths(text: string, loose = false): Record<number, num
   return all > 0 && (loose || all <= WEEK) ? out : null;
 }
 
+/** Both lengths that "7.30 h" can mean, null where there is no such text. */
+export function twoLengths(text: string): [string, string] | null {
+  const m = (text.match(/\d{1,2}[.,]\d{2}(?=\s*(?:h|std))/gi) ?? []).find((n) => UNCLEAR.test(n));
+  return m ? [m.replace(/[.,]/, ':'), formatMinutes(parseHours(m)!)] : null;
+}
+
 /** "Mo, Mi, Fr 15 Std": nobody works that long on a day, so it is the week. */
 export function weekInDays(text: string): number | null {
   const lengths = [...new Set(Object.values(parseDayLengths(text, true) ?? {}))];
-  return lengths.length === 1 && lengths[0] > DAY ? lengths[0] : null;
+  return lengths.length === 1 && lengths[0] > DAY && !twoLengths(text) ? lengths[0] : null;
 }
 
 /** ISO weekdays, 'plan' for changing days by the roster, or null when the text names no days. */

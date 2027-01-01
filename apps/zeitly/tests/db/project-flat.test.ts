@@ -177,7 +177,7 @@ describe('a list as companies keep it', () => {
   it('leaves totals out and reads the numbers of Excel', async () => {
     const r = await rows('Objekt\tStunden/Monat\tPauschale\tStundensatz\nA-Haus\t8\t640,-\t0,00\nB-Haus\t8\t€ 1.240,--\t-   €\nC-Haus\t0\t0,00\t38\n\nSumme\t16\t1880\t\nGesamt:\t16\t\t');
     expect(r.rows.map((x) => [x.name, x.state, x.monthlyPrice, x.rate, x.plannedMinutes])).toEqual([['A-Haus', 'new', 640, null, 480], ['B-Haus', 'new', 1240, null, 480], ['C-Haus', 'new', null, 38, null]]);
-    expect((await rows('Objekte\nVolksschule Ost, Hauptstraße 5\nGesamtschule')).rows.map((x) => x.name)).toEqual(['Volksschule Ost, Hauptstraße 5', 'Gesamtschule']);
+    for (const head of ['Objekte', 'Objekte:']) expect((await rows(`${head}\nVolksschule Ost, Hauptstraße 5\nGesamtschule`)).rows.map((x) => x.name)).toEqual(['Volksschule Ost, Hauptstraße 5', 'Gesamtschule']);
     expect((await rows('Volksschule Ost, Hauptstraße 5\nHort')).rows.map((x) => x.name)).toEqual(['Volksschule Ost, Hauptstraße 5', 'Hort']);
   });
   it('a dot before three digits is for thousands, never a fraction', async () => {
@@ -214,6 +214,35 @@ describe('a list as companies keep it', () => {
     expect(r.skipped).toEqual(['Summe', 'Gesamtbetrag', 'Gesamt 3 Objekte', 'Zwischensumme Wien']);
     expect(await rows('Objekt\nHaus Anna\nSumme')).toMatchObject({ skipped: ['Summe'], rows: [{ name: 'Haus Anna' }] });
     expect((await rows('Kunde\tObjekt\tStunden/Monat\nGesamt Immobilien GmbH\tHaus 7\t20\nTotal Austria GmbH\tHaus 8\t20')).rows.map((x) => x.name)).toEqual(['Haus 7', 'Haus 8']);
+  });
+  it('the rate for extra work never stands for the usual one', async () => {
+    for (const head of ['Regiestundensatz;Stundensatz', 'Regiestundensatz;Stundensatz;Pauschale']) expect(await rows(`Objekt;${head}\nHaus am See;48;36,50`), head).toMatchObject({ unused: ['Regiestundensatz'], first: { rate: 36.5 } });
+  });
+  it('loses no line above a second table, and takes no line of the list for the headings', async () => {
+    const two = await rows('Objekt\tKunde\nHaus Anna\tHuber\nHaus Berta\tMaier\nObjekt\tKunde\tStunden/Monat\nHof Linz\tHV Berger\t30');
+    expect(two.rows.map((x) => x.name)).toEqual(expect.arrayContaining(['Haus Anna', 'Haus Berta', 'Hof Linz']));
+    expect((await rows('Objekt\tVerrechnung\tKundenart\nStiege Lindengasse 4\tPauschale\tHausverwaltung\nHof\tStundensatz\tFirma')).rows.map((x) => x.name)).toEqual(['Stiege Lindengasse 4', 'Hof']);
+    expect((await rows('Hotel Post, Wels\nBaustelle, Linz\nHof Ost, Steyr')).rows.map((x) => x.name)).toEqual(['Hotel Post, Wels', 'Baustelle, Linz', 'Hof Ost, Steyr']);
+  });
+  it('objects that are called by a number are names where nothing else is known', async () => {
+    for (const [list, names] of [['Objekt\tAdresse\nHaus 1\tRing 2\nHaus 2\tRing 4', ['Haus 1', 'Haus 2']], ['Objekt\tStunden/Woche\nTop 12\t3\nB7\t4', ['Top 12', 'B7']], ['Projekt\tBeschreibung\n2026-014\tUmbau\n2026-015\tZubau', ['2026-014', '2026-015']], ['Lfd. Nr.\tObjekt\tAdresse\n1\tHof 3a\tRing 2', ['Hof 3a']]] as const)
+      expect((await rows(list)).rows.map((x) => x.name), list).toEqual(names);
+  });
+  it('knows a total by its word, whatever unit stands beside it', async () => {
+    for (const total of ['Summe\tEUR 1.300,00', 'Gesamt\t300 €/Monat', 'Summe\t2 Objekte', 'Gesamt Linz\t100', 'Gesamt Reinigung\t100', 'Gesamt Jänner\t100', 'Gesamt (netto)\t100', 'Gesamt/Monat\t100', 'Gesamt exkl. USt\t100', 'Gesamtergebnis\t100', 'Stunden gesamt\t100', 'Durchschnitt\t100', 'Anzahl\t2', 'Total netto\t100']) {
+      const r = await rows(`Objekt\tPauschale\nHaus Anna\tEUR 1.100,00\n${total}`);
+      expect([r.rows.map((x) => [x.name, x.monthlyPrice]), r.skipped], total).toEqual([[['Haus Anna', 1100]], [total.split('\t')[0]]]);
+    }
+    expect((await rows('Objekt\tPauschale\nGesamt Immobilien GmbH\t100\nGesamt Immobilien\t')).rows.map((x) => x.name)).toEqual(['Gesamt Immobilien GmbH', 'Gesamt Immobilien']);
+  });
+  it('asks where a dot cannot be for thousands', async () => {
+    expect((await rows('Objekt\tStundensatz\nHaus Anna\t9.125')).first).toMatchObject({ state: 'problem', rate: null });
+    expect((await rows('Objekt\tPauschale\nHaus Anna\t812.505')).first).toMatchObject({ state: 'problem', monthlyPrice: null });
+  });
+  it('knows what it created before, however the name was spaced', async () => {
+    await b.db.query(`insert into zt_projects (org_id, code, name) values ($1,'ALTBAU','Altbau  Ring\nStiege 2')`, [b.orgId]);
+    expect((await rows('Objekt\tPauschale\n"Altbau  Ring\nStiege 2"\t')).first).toMatchObject({ state: 'exists', code: 'ALTBAU' });
+    await b.db.query(`delete from zt_projects where code = 'ALTBAU'`);
   });
   it('says that what is there stays as it is, also under another number', async () => {
     const r = await rows('Nr;Objekt;Kunde;Pauschale\nKANZLEI;Kanzlei Huber;Huber KG;1100\n900;Kanzlei Huber;Huber KG;980');
