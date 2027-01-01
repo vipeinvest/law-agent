@@ -1239,6 +1239,21 @@ test('allowances are counted from the records and entered with one tap', async (
   await page.getByRole('button', { name: 'Aus den Zeiten berechnen' }).click();
   await form.getByRole('button', { name: `Außendienst ${stamp} löschen` }).click();
   await expect(form.getByTestId('allowance-rules')).toHaveCount(0);
+  // split shifts, and only days up to so many hours
+  await form.getByRole('button', { name: 'Weitere Zulage' }).click();
+  await form.getByLabel('Name der Zulage').fill(`Geteilt ${stamp}`);
+  await form.getByLabel('Für jeden Tag mit').selectOption({ label: 'Geteilter Dienst' });
+  await expect(form.getByLabel('Pause zwischen den Teilen')).toHaveValue('1,5');
+  await form.getByLabel('Pause zwischen den Teilen').fill('3');
+  await form.getByLabel('Ab wie vielen Stunden').fill('5');
+  await form.getByLabel('Bis höchstens').fill('4');
+  await form.getByRole('button', { name: 'Speichern' }).click();
+  await expect(form.getByRole('alert')).toContainText('gleich viele oder mehr Stunden');
+  await form.getByLabel('Bis höchstens').fill('9');
+  await form.getByRole('button', { name: 'Speichern' }).click();
+  await expect(form.getByTestId('allowance-rules')).toContainText('je Tag mit geteiltem Dienst (Pause ab 3 h) ab 5 h bis 9 h');
+  await form.getByRole('button', { name: `Geteilt ${stamp} löschen` }).click();
+  await expect(form.getByTestId('allowance-rules')).toHaveCount(0);
   await owner.close();
 });
 

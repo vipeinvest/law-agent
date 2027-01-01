@@ -150,6 +150,22 @@ describe('allowances that follow from the records', () => {
     expect(describeAllowance(rule({ maxMinutes: 300 }))).toContain('„Außendienst“ bis 5 h');
     expect([{ minMinutes: 300, maxMinutes: 299 }, { kind: 'hospitality', place: null, unit: 'eur', amount: 20, maxMinutes: 300 }].map((r) => allowanceSchema.safeParse(rule(r as Partial<Allowance>)).success)).toEqual([false, false]);
   });
+  it('a day with a long interruption is a split one, however it was recorded', () => {
+    const work = (from: string, to: string, more: object = {}) => ({ type: 'work', location: 'field', startAt: `2026-03-02T${from}:00Z`, endAt: `2026-03-02T${to}:00Z`, breakMinutes: 0, ...more }) as unknown as Day['entries'][number];
+    const one = (entries: Day['entries'], more: Partial<Allowance> = {}) => countAllowance(rule({ kind: 'split', place: null, gapMinutes: 90, ...more }), [day(1, { workedMinutes: 480, entries })], DEFAULT_PLACES).days;
+    const morning = work('07:00', '11:30');
+    expect(one([morning, work('16:30', '20:30')])).toBe(1);
+    expect(one([work('16:30', '20:30'), morning])).toBe(1);
+    expect([one([morning, work('13:00', '17:00')]), one([morning, work('12:59', '17:00')]), one([morning, work('13:00', '17:00')], { gapMinutes: 91 })]).toEqual([1, 0, 0]);
+    // the way between the two parts is work, and a break that was stamped is an interruption
+    expect(one([morning, work('11:30', '16:00', { type: 'travel' }), work('16:30', '20:30')])).toBe(0);
+    expect(one([work('07:00', '20:30', { breaks: [{ start: '2026-03-02T11:30:00Z', end: '2026-03-02T16:30:00Z' }] })])).toBe(1);
+    expect(one([morning])).toBe(0);
+    expect(one([morning, work('16:30', '20:30')], { minMinutes: 481 })).toBe(0);
+    expect([{}, { gapMinutes: 90 }, { gapMinutes: 90, unit: 'h' }].map((r) => allowanceSchema.safeParse(rule({ kind: 'split', place: null, ...r } as Partial<Allowance>)).success)).toEqual([false, true, false]);
+    expect(allowanceSchema.safeParse(rule({ gapMinutes: 90 })).success).toBe(false);
+    expect(describeAllowance(rule({ kind: 'split', place: null, gapMinutes: 90, unit: 'eur', amount: 6 }))).toBe('je Tag mit geteiltem Dienst (Pause ab 1,5 h), 6,00 € je Tag');
+  });
   it('a change applies from its month on', () => {
     const other = rule({ id: '22222222-2222-4222-8222-222222222222', from: '2026-03' });
     const all = withAllowance([rule(), other], rule({ from: '2026-04', label: 'Montage' }));

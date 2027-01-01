@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { workedWithin } from './breaks';
 import { clockTime } from './fields';
 import { currentPlace, placeLabel, placeSchema, type Places } from './places';
+import { longestPause } from './pauses';
 import { fmtAmount, PAY_UNITS } from './pay-items';
 import { formatHoursInput } from './hours';
 import { addDays, isoWeekday, localDateTimeToInstant, minutesBetween, nightOverlapMinutes, toISODate } from './time';
@@ -21,9 +22,11 @@ export const allowanceSchema = z
     label: z.string().trim().min(1).max(80),
     code: z.string().trim().max(20),
     /** `hospitality`: the night supplement of hotels and restaurants, in parts for the hours from midnight to six. */
-    kind: z.enum(['place', 'oncall', 'night', 'work', 'hospitality', 'hours']),
+    kind: z.enum(['place', 'oncall', 'night', 'work', 'split', 'hospitality', 'hours']),
     /** Only for `hours`: work between these times, also over midnight; a night shift is one day. */
     window: z.object({ start: clockTime, end: clockTime }).refine((w) => w.start !== w.end).nullish(),
+    /** Only for `split`: the day is interrupted for at least so many minutes. Agreements differ: an hour and a half in care, three hours in hotels. */
+    gapMinutes: z.number().int().min(30).max(720).optional(),
     /** Only for `place`. */
     place: placeSchema.nullable(),
     /** The day needs at least so many minutes of this kind. */
@@ -43,6 +46,7 @@ export const allowanceSchema = z
   .refine((r) => (r.unit === 'eur') === (r.amount !== null))
   .refine((r) => r.percent === undefined || costsMore(r))
   .refine((r) => (r.kind === 'hours') === !!r.window)
+  .refine((r) => (r.kind === 'split') === (r.gapMinutes !== undefined) && (r.kind !== 'split' || r.unit !== 'h'))
   .refine((r) => r.maxMinutes === undefined || (r.kind !== 'hospitality' && r.maxMinutes >= r.minMinutes))
   .refine((r) => r.kind !== 'hospitality' || (r.unit === 'eur' && !r.minMinutes && r.days === 'all'));
 export type Allowance = z.infer<typeof allowanceSchema>;
@@ -191,12 +195,13 @@ function windowMinutes(r: Allowance, d: Day, { tz, travelIsWork, holidayFactor }
 function minutesOf(r: Allowance, d: Day, places: Places): number {
   // hours between two times were looked at one by one
   if (r.kind !== 'hours' && !onDay(r, d.weekday, d.holidayFactor)) return 0;
+  if (r.kind === 'split' && longestPause(workOf(d, true).sort((a, b) => a.startAt.localeCompare(b.startAt))) < r.gapMinutes!) return 0;
   // a place keeps its earlier names in old bookings
   const at = r.place && currentPlace(places, r.place);
   const minutes =
     r.kind === 'oncall' ? d.oncallMinutes
     : r.kind === 'night' || r.kind === 'hours' ? d.nightMinutes
-    : r.kind === 'work' ? d.workedMinutes
+    : r.kind === 'work' || r.kind === 'split' ? d.workedMinutes
     // the break that is taken off by itself is still in the hours of the places
     : Math.min(d.workedMinutes, Object.entries(d.locations).reduce((n, [l, m]) => n + (l === r.place || (at && currentPlace(places, l as never) === at) ? (m ?? 0) : 0), 0));
   return minutes >= Math.max(1, r.minMinutes) && minutes <= (r.maxMinutes ?? Infinity) ? minutes : 0;
@@ -255,7 +260,7 @@ export function extraMinutes(all: Allowance[], e: Piece, c: PieceContext): numbe
 /** "je Tag im Außendienst ab 3 h, nur Sa, So und Feiertag" */
 export function describeAllowance(r: Allowance, department?: string | null): string {
   if (r.kind === 'hospitality') return [`je Nacht im Gastgewerbe: ein Drittel je begonnenem Zeitfenster (0–2, 2–4, 4–6 Uhr), ${fmtAmount(r.amount!, 'eur')} für die ganze Nacht`, r.departmentId && `nur ${department ?? 'eine gelöschte Abteilung'}`].filter(Boolean).join(', ');
-  const what = { place: `je Tag am Ort „${r.place ? placeLabel(r.place) : ''}“`, oncall: 'je Tag Rufbereitschaft', night: 'je Tag mit Nachtarbeit', work: 'je Arbeitstag', hours: `je Tag mit Arbeit zwischen ${r.window?.start} und ${r.window?.end} Uhr` }[r.kind];
+  const what = { place: `je Tag am Ort „${r.place ? placeLabel(r.place) : ''}“`, oncall: 'je Tag Rufbereitschaft', night: 'je Tag mit Nachtarbeit', work: 'je Arbeitstag', split: `je Tag mit geteiltem Dienst (Pause ab ${formatHoursInput(r.gapMinutes ?? 0)} h)`, hours: `je Tag mit Arbeit zwischen ${r.window?.start} und ${r.window?.end} Uhr` }[r.kind];
   // "from 3:01" is how "more than three hours" is stored
   const least = r.minMinutes <= 1 ? '' : r.minMinutes % 60 === 1 ? ` mit mehr als ${formatHoursInput(r.minMinutes - 1)} h` : ` ab ${formatHoursInput(r.minMinutes)} h`;
   const limits = least + (r.maxMinutes ? ` bis ${formatHoursInput(r.maxMinutes)} h` : '');
