@@ -1041,6 +1041,6 @@ test('the open shifts of a week find their people by themselves, and it can be t
   for (const name of ['Bert Wach', 'Cem Wach']) await people.getByLabel(new RegExp(name)).uncheck();
   await shot('besetzen-handy');
   await page.getByRole('button', { name: '4 Schichten besetzen' }).click();
-  await expect(page.getByText(/3 Schichten eingeteilt, als Entwurf.* Eine bleibt offen: keine Vertragsstunden mehr frei\./)).toBeVisible();
+  await expect(page.getByText(/2 Schichten eingeteilt, als Entwurf.* 2 bleiben offen: keine Vertragsstunden mehr frei\./)).toBeVisible();
   await office.close();
 });

@@ -72,8 +72,8 @@ export async function whoCanFill(db: DbClient, s: Session, day: string): Promise
     .sort((a, b) => a.name.localeCompare(b.name, 'de'));
 }
 
-/** `hours`: whoever could come has no hours left; `nobody`: nobody can without something speaking against it. */
-export type Filled = { userId: string; name: string; /** what the shift was planned for, to take it back */ departmentId: string | null } | { userId: null; why: 'asked' | 'over' | 'hours' | 'nobody' };
+/** `ask`: it only works with something speaking against it, which is for a person to decide; `hours`: whoever could come has no hours left. */
+export type Filled = { userId: string; name: string; /** what the shift was planned for, to take it back */ departmentId: string | null } | { userId: null; why: 'asked' | 'over' | 'ask' | 'hours' | 'nobody' };
 
 /** Times that do not take turns: days and nights within a week are hard on people. */
 const apart = (a: string, b: string) => {
@@ -95,17 +95,19 @@ export async function fillShift(db: DbClient, s: Session, actor: AuditActor, { i
     if ((await offersOf(c, s.org.id, [id])).some((o) => o.status === 'open' && stillOffered(o, sh))) return { userId: null, why: 'asked' };
     const refused = new Set((await offersOf(c, s.org.id, [id])).filter((o) => stillOffered(o, sh)).map((o) => o.user_id));
     const at = await surroundings(c, s.org, people, sh, false);
-    const fit = people.filter((u) => !refused.has(u.id)).map((u) => ({ u, j: judge(s.org, u, sh, at) })).filter((x) => x.j.fit === 'ok');
-    if (!fit.length) return { userId: null, why: 'nobody' };
     const monday = weekStart(sh.date);
-    const net = shiftMinutes(sh.start_time, sh.end_time, sh.break_minutes);
+    const approved = at.absences.filter((a) => a.status === 'approved');
+    const possible = people.filter((u) => !refused.has(u.id)).map((u) => ({ u, j: judge(s.org, u, sh, at), agreed: agreedMinutes(s.org, u, monday, approved) })).filter((x) => x.j.fit !== 'no');
+    // five days of eight hours are a little more than 38.5; anything beyond would be extra hours nobody has decided on
+    const free = possible.filter((x) => x.agreed > 0 && x.j.weekMinutes <= x.agreed * 1.1);
     const week = (u: UserRow) => at.shifts.filter((x: ShiftRow) => x.user_id === u.id && !x.removed && weekStart(x.date) === monday);
-    const ranked = fit
-      .map(({ u, j }) => ({ u, j, agreed: agreedMinutes(s.org, u, monday, at.absences.filter((a) => a.status === 'approved')), turns: week(u).some((x) => apart(x.start_time, sh.start_time)) }))
-      // shifts rarely add up to the contract exactly: as near to it as they come
-      .filter((x) => x.agreed > 0 && x.j.weekMinutes <= x.agreed + net / 2)
-      .sort((a, b) => Number(b.j.wants) - Number(a.j.wants) || Number(a.turns) - Number(b.turns) || Number(b.j.knowsPlace) - Number(a.j.knowsPlace) || a.j.weekMinutes / a.agreed - b.j.weekMinutes / b.agreed || a.u.name.localeCompare(b.u.name, 'de'));
-    if (!ranked.length) return { userId: null, why: 'hours' };
+    // whoever knows the place may be some shifts ahead of the others, but not take everything
+    const full = (x: (typeof free)[number]) => x.j.weekMinutes / x.agreed + (x.j.knowsPlace ? 0 : 0.4);
+    const ranked = free
+      .filter((x) => x.j.fit === 'ok')
+      .map((x) => ({ ...x, turns: week(x.u).some((k) => apart(k.start_time, sh.start_time)) }))
+      .sort((a, b) => Number(b.j.wants) - Number(a.j.wants) || Number(a.turns) - Number(b.turns) || full(a) - full(b) || a.u.name.localeCompare(b.u.name, 'de'));
+    if (!ranked.length) return { userId: null, why: free.length ? 'ask' : possible.length ? 'hours' : 'nobody' };
     const { u } = ranked[0];
     await giveShift(c, s, actor, sh, u, false, 'shift.fill');
     return { userId: u.id, name: u.name, departmentId: sh.department_id };

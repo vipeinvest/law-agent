@@ -64,6 +64,21 @@ it('a gate around the clock is filled within the law and the contracts, and nobo
   expect((await checkWeek(b.db, await b.session(boss), MON)).flatMap((c) => c.violations).filter((v) => v.severity === 'error')).toEqual([]);
   expect((await b.db.query(`select 1 from zt_mail_log`)).rows).toEqual([]);
 });
+it('three objects around the clock: all shifts are filled, and nobody is left without one', async () => {
+  await b.db.query(`update zt_orgs set settings = coalesce(settings, '{}'::jsonb) || '{"weekendWork":true}'::jsonb where id = $1`, [b.orgId]);
+  for (let i = 0; i < 13; i++) await person(`Wache ${String(i).padStart(2, '0')}`, 2880, { readinessWeekMinutes: 2880 });
+  for (const code of ['NORD', 'OST', 'SUED']) {
+    const projectId = (await b.db.query<{ id: string }>(`insert into zt_projects (org_id, code, name) values ($1,$2,$2) returning id`, [b.orgId, code])).rows[0].id;
+    for (const [start, end] of [['06:00', '18:00'], ['18:00', '06:00']]) await open(all, start, end, { breakMinutes: 30, projectId });
+  }
+  expect((await fill()).filter((x) => !x.userId)).toEqual([]);
+  const shifts = await plan();
+  const counts = Object.values(Object.groupBy(shifts, (x) => x.name)).map((x) => x!.length);
+  expect(counts).toHaveLength(13);
+  expect(Math.min(...counts)).toBeGreaterThan(1);
+  expect((await checkWeek(b.db, await b.session(boss), MON)).flatMap((c) => c.violations)).toEqual([]);
+  await b.db.query(`update zt_orgs set settings = settings - 'weekendWork' where id = $1`, [b.orgId]);
+}, 30000);
 it('stops at the hours of the contract, and days off count', async () => {
   const eva = await person('Eva', 2310);
   const tom = await person('Tom', 2310);
@@ -76,13 +91,23 @@ it('stops at the hours of the contract, and days off count', async () => {
   await open([day(5)], '08:00', '16:30', { breakMinutes: 30 });
   expect((await fill()).at(-1)).toMatchObject({ userId: null, why: 'hours' });
 });
-it('goes by wishes and leaves out whoever was asked or would rather not', async () => {
+it('part-time people do not get extra hours that cost a surcharge', async () => {
+  const pia = await person('Pia', 1200);
+  await open(all.slice(0, 4), '08:00', '16:30', { breakMinutes: 30 });
+  const done = await fill();
+  expect(done.map((x) => x.userId ?? x.why)).toEqual([pia, pia, 'hours', 'hours']);
+});
+it('goes by wishes, and says when it only works against one', async () => {
   const eva = await person('Eva', 1200);
   const tom = await person('Tom', 1200);
   await b.db.query(`insert into zt_availability (org_id, user_id, kind, date_from, date_to) values ($1,$2,'yes',$3,$3), ($1,$2,'no',$4,$4)`, [b.orgId, tom, day(1), day(2)]);
   await open([day(1)], '08:00', '12:00');
   await open([day(2)], '08:00', '12:00');
   expect((await fill()).map((x) => x.userId)).toEqual([tom, eva]);
+  // with Eva away only Tom is left, who would rather not
+  await open([day(2)], '13:00', '17:00');
+  await b.db.query(`update zt_users set active = false where id = $1`, [eva]);
+  expect((await fill()).at(-1)).toMatchObject({ userId: null, why: 'ask' });
 });
 it('takes all of it back with one click, but nothing that somebody has changed since', async () => {
   const eva = await person('Eva', 2310);

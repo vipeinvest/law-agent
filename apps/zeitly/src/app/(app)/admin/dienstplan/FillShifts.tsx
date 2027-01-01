@@ -4,7 +4,7 @@ import { Spinner } from '@/components/ui';
 import { Sheet } from '@/components/Sheet';
 import { fmtH } from '@/lib/format';
 
-type Why = 'asked' | 'over' | 'hours' | 'nobody';
+type Why = 'asked' | 'over' | 'ask' | 'hours' | 'nobody';
 export interface FillResult {
   given: Array<{ id: string; userId: string; departmentId: string | null }>;
   left: Partial<Record<Why, number>> | null;
@@ -16,7 +16,7 @@ interface Person {
   chosen: boolean;
 }
 
-const WHY: Record<Why, string> = { nobody: 'niemand kann ohne Bedenken', hours: 'keine Vertragsstunden mehr frei', asked: 'schon angefragt', over: 'schon vorbei' };
+const WHY: Record<Why, string> = { ask: 'geht nur mit Bedenken, tipp sie an', nobody: 'niemand kann', hours: 'keine Vertragsstunden mehr frei', asked: 'schon angefragt', over: 'schon vorbei' };
 export function leftText(left: NonNullable<FillResult['left']>): string {
   const all = (Object.keys(WHY) as Why[]).filter((k) => left[k]);
   const n = all.reduce((sum, k) => sum + left[k]!, 0);
