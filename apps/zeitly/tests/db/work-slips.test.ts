@@ -157,10 +157,12 @@ it('offers what was booked on the job that day', async () => {
   await add(andi, 'work', '10:00', '11:00', null, null);
   await add(dejan, 'work', '08:00', '12:00', 'nicht meines');
   const jobs = await bookedJobs(b.db, await b.org(), await b.user(andi), addDays(TODAY, -7), TODAY);
-  expect(jobs).toEqual([{ date: TODAY, projectId: berger, work: 90, travel: 30, done: 'Siphon getauscht' }]);
+  expect(jobs).toEqual([{ date: TODAY, projectId: berger, work: 90, travel: 30, done: 'Siphon getauscht', written: false }]);
   // the office hears of hours that are on paper but not in the records, and of no other
   const same = (await save(andi, { lines: [{ label: 'Arbeit', minutes: 95 }, { label: 'Fahrt', minutes: 30 }, { label: 'Helfer', minutes: 300 }] })).body.slip.id;
   const wrong = (await save(dejan)).body.slip.id;
+  // one slip for the visit is enough, whoever of the two wrote it
+  expect((await bookedJobs(b.db, await b.org(), await b.user(dejan), addDays(TODAY, -7), TODAY)).map((j) => j.written)).toEqual([true]);
   const check = async () => missingHours(b.db, await b.org(), await listSlips(b.db, b.orgId, {}));
   expect([...(await check())]).toEqual([[wrong, 240]]);
   // a second visit on the same day counts together with the first

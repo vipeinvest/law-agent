@@ -723,9 +723,24 @@ test('an installer: the customer signs on the phone, also in the cellar, and the
   };
   const fits = async () => expect(await phone.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
 
+  // booked yesterday and a fortnight ago, and no slip for either
+  const ago = (n: number) => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Vienna', dateStyle: 'short' }).format(new Date(Date.now() - n * 86_400_000));
+  const { project } = await (await office.request.post('/api/projects', { data: { name: 'Therme Huber', customer: 'Anna Huber' } })).json();
+  const { user: dejan } = await person.json();
+  for (const [date, end] of [[ago(1), '10:15'], [ago(14), '09:00']]) expect((await office.request.post('/api/entries', { data: { userId: dejan.id, date, start: '08:00', end, breakMinutes: 0, type: 'work', location: 'field', projectId: project.id, note: 'Therme gewartet' } })).ok()).toBe(true);
   await phone.getByRole('link', { name: 'Arbeitsscheine' }).click();
   await phone.waitForURL('**/app/arbeitsscheine');
   await phone.waitForLoadState('networkidle');
+  const missing = phone.getByTestId('slips-missing');
+  await expect(missing.getByRole('listitem')).toHaveCount(1);
+  await shot('schein-fehlt');
+  await missing.getByRole('button', { name: /Therme Huber.*2:15 h/ }).click();
+  await expect(phone.getByLabel('Kunde', { exact: true })).toHaveValue('Anna Huber');
+  await expect(phone.getByLabel('Was wurde gemacht?')).toHaveValue('Therme gewartet');
+  await expect(phone.getByLabel('Arbeit', { exact: true })).toHaveValue('2:15');
+  await phone.getByLabel('Datum').fill(ago(14));
+  await expect(phone.getByLabel('Arbeit', { exact: true })).toHaveValue('1:00');
+  await phone.getByRole('button', { name: 'Abbrechen' }).click();
   await phone.getByRole('button', { name: 'Neuer Arbeitsschein' }).click();
   await phone.getByRole('button', { name: 'Weiter zur Unterschrift' }).click();
   await expect(phone.getByRole('alert').filter({ hasText: 'für wen du gearbeitet hast' })).toBeVisible();

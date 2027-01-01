@@ -1276,5 +1276,6 @@ const dict: Dict = {
   'Der Tag liegt in der Zukunft.': 'Bu gün gelecekte.',
   'Der Tag liegt zu lange zurück. Bitte melde dich dazu im Büro.': 'Bu gün çok geride kaldı. Lütfen bunun için ofise başvur.',
   'Ruhezeit: Bitte fang erst ab {time} wieder an.': 'Dinlenme süresi: Lütfen {time} saatinden önce tekrar başlama.',
+  'Gebucht und noch ohne Arbeitsschein': 'Kaydedildi, henüz iş fişi yok',
 };
 export default dict;

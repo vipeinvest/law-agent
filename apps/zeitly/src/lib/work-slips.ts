@@ -5,7 +5,7 @@ import { entryNetMinutes } from '@/domain/rules';
 import { addDays, toISODate } from '@/domain/time';
 import { isTravel, type ISODate } from '@/domain/types';
 import { secondName } from '@/domain/project-label';
-import { OWN_LINES, SLIP_DAYS, type slipSchema, type SlipSheet, type Stroke } from '@/domain/work-slip';
+import { OWN_LINES, SLIP_DAYS, type BookedJob, type slipSchema, type SlipSheet, type Stroke } from '@/domain/work-slip';
 import { tk } from '@/i18n/core';
 import { ApiError } from './api';
 import { audit, type AuditActor } from './audit';
@@ -131,22 +131,16 @@ export async function removeSlip(db: Db, s: Session, actor: AuditActor, id: stri
   });
 }
 
-export interface BookedJob {
-  date: ISODate;
-  projectId: string;
-  /** minutes */
-  work: number;
-  travel: number;
-  done: string;
-}
 /** What somebody has booked on projects in these days, to start a slip with. */
 export async function bookedJobs(db: DbClient, org: OrgRow, user: UserRow, from: ISODate, to: ISODate): Promise<BookedJob[]> {
   const rules = orgRules(org);
   const jobs = new Map<string, BookedJob>();
+  const { rows } = await db.query<{ key: string }>(`select to_char(date, 'YYYY-MM-DD') || ' ' || project_id as key from zt_work_slips where org_id = $1 and date between $2 and $3 and project_id is not null`, [org.id, from, to]);
+  const written = new Set(rows.map((r) => r.key));
   for (const e of await listEntriesOf(db, org.id, [user.id], from, to)) {
     if (!e.project_id || e.type === 'oncall') continue;
     const key = `${e.date} ${e.project_id}`;
-    const job = jobs.get(key) ?? { date: e.date, projectId: e.project_id, work: 0, travel: 0, done: '' };
+    const job = jobs.get(key) ?? { date: e.date, projectId: e.project_id, work: 0, travel: 0, done: '', written: written.has(key) };
     job[isTravel(e.type) ? 'travel' : 'work'] += entryNetMinutes(toEntry(e), rules);
     const note = ownNote(e.note);
     if (note && !job.done.split('\n').includes(note)) job.done = [job.done, note].filter(Boolean).join('\n');

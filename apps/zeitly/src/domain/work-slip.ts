@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import { tk } from '@/i18n/core';
 import { isoDate } from './fields';
+import { addDays } from './time';
+import type { ISODate } from './types';
 
 /** What was done at a customer's, for the form on the phone, the customer who signs it, and the invoice. */
 export interface SlipLine {
@@ -57,6 +59,20 @@ export const totalOf = (lines: SlipLine[]): number => lines.reduce((n, l) => n +
 /** The lines of a signature as a path, for the screen and for the paper. A dot is a very short line, else it would not be drawn. */
 export const strokePath = (strokes: Stroke[]): string =>
   strokes.map((s) => (s.length < 4 ? `M${s[0]} ${s[1]}l0.5 0` : s.reduce((d, n, i) => d + (i % 2 ? ` ${n}` : `${i ? 'L' : 'M'}${n}`), ''))).join('');
+
+export interface BookedJob {
+  date: ISODate;
+  projectId: string;
+  /** minutes */
+  work: number;
+  travel: number;
+  done: string;
+  /** Somebody has written a slip for that day and job, whoever it was. */
+  written: boolean;
+}
+/** The latest visits that nobody has written a slip for; `waiting` are those still on the phone. */
+export const slipsToWrite = (jobs: BookedJob[], waiting: Array<{ date: ISODate; projectId: string | null }>, today: ISODate): BookedJob[] =>
+  jobs.filter((j) => !j.written && j.date >= addDays(today, -7) && !waiting.some((w) => w.date === j.date && w.projectId === j.projectId)).slice(0, 4);
 
 /** One entry per line, as it is typed. */
 export const materialOf = (text: string): string[] => text.split(/\r?\n/).map((x) => x.trim()).filter(Boolean);

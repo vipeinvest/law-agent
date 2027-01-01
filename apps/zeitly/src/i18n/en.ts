@@ -1276,5 +1276,6 @@ const dict: Dict = {
   'Der Tag liegt in der Zukunft.': 'The day is in the future.',
   'Der Tag liegt zu lange zurück. Bitte melde dich dazu im Büro.': 'The day is too long ago. Please contact the office about it.',
   'Ruhezeit: Bitte fang erst ab {time} wieder an.': 'Rest period: please do not start again before {time}.',
+  'Gebucht und noch ohne Arbeitsschein': 'Booked, and no work slip yet',
 };
 export default dict;

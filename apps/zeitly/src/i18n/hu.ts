@@ -1276,5 +1276,6 @@ const dict: Dict = {
   'Der Tag liegt in der Zukunft.': 'Ez a nap a jövőben van.',
   'Der Tag liegt zu lange zurück. Bitte melde dich dazu im Büro.': 'Ez a nap túl régen volt. Kérjük, jelentkezz emiatt az irodában.',
   'Ruhezeit: Bitte fang erst ab {time} wieder an.': 'Pihenőidő: kérjük, legkorábban ekkor kezdj újra: {time}.',
+  'Gebucht und noch ohne Arbeitsschein': 'Rögzítve, de még nincs munkalap',
 };
 export default dict;

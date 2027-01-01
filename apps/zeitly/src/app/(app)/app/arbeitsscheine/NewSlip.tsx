@@ -1,13 +1,13 @@
 'use client';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
-import { Plus, Share2, X } from 'lucide-react';
+import { ChevronRight, Plus, Share2, X } from 'lucide-react';
 import { DurationInput, durationToBook } from '@/components/HourInputs';
 import { ProjectSelect } from '@/components/ProjectSelect';
 import { Field, Spinner } from '@/components/ui';
 import { useAfterTrial } from '@/components/after-trial';
 import { addDays, formatMinutes, toISODate } from '@/domain/time';
-import { materialOf, SLIP_DAYS, totalOf, type SlipInput, type SlipLine, type Stroke } from '@/domain/work-slip';
+import { materialOf, SLIP_DAYS, slipsToWrite, totalOf, type BookedJob, type SlipInput, type SlipLine, type Stroke } from '@/domain/work-slip';
 import { useT } from '@/i18n/client';
 import { fmtDate } from '@/lib/format';
 import { newId } from '@/lib/offline-queue';
@@ -15,8 +15,7 @@ import { dropSlip, keepSlip, sendSlip, SLIPS_CHANGED, waitingSlips, type SentSli
 import { refreshPage } from '@/lib/stored-page';
 import { SignaturePad } from './SignaturePad';
 
-export interface SlipProject { id: string; code: string; name: string; customer: string | null }
-export interface SlipJob { date: string; projectId: string; work: number; travel: number; done: string }
+export interface SlipProject { id: string; code: string; name: string; customer: string | null; billable: boolean }
 
 interface Form {
   date: string;
@@ -52,7 +51,7 @@ function keepDraft(userId: string, d: Omit<Draft, 'userId'> | null): void {
 const time = (minutes: number) => (minutes ? formatMinutes(minutes) : '');
 
 /** Filled in by whoever did the work, then handed to the customer to sign. */
-export function NewSlip({ userId, asked, timeZone, projects, jobs, first }: { userId: string; /** The day this page was made: without a connection it may be an older one. */ asked: string; timeZone: string; projects: SlipProject[]; jobs: SlipJob[]; /** What the clock is running for. */ first: string | null }) {
+export function NewSlip({ userId, asked, timeZone, projects, jobs, first }: { userId: string; /** The day this page was made: without a connection it may be an older one. */ asked: string; timeZone: string; projects: SlipProject[]; jobs: BookedJob[]; /** What the clock is running for. */ first: string | null }) {
   const t = useT();
   const router = useRouter();
   const over = useAfterTrial();
@@ -64,6 +63,7 @@ export function NewSlip({ userId, asked, timeZone, projects, jobs, first }: { us
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState<SentSlip | 'waiting' | null>(null);
+  const [waiting, setWaiting] = useState<Array<{ date: string; projectId: string | null }>>([]);
   const top = useRef<HTMLDivElement>(null);
   const step = ready ? 'sign' : form ? 'form' : 'start';
   // on a phone the next step begins at the top, not where the button was
@@ -85,7 +85,12 @@ export function NewSlip({ userId, asked, timeZone, projects, jobs, first }: { us
   }, [form, userId, timeZone]);
   // nothing waits any more: it says so itself by standing in the list
   useEffect(() => {
-    const look = () => setSaved((was) => (was === 'waiting' && !waitingSlips(userId).length ? null : was));
+    const look = () => {
+      const left = waitingSlips(userId);
+      setWaiting(left.map((w) => w.slip));
+      setSaved((was) => (was === 'waiting' && !left.length ? null : was));
+    };
+    look();
     window.addEventListener(SLIPS_CHANGED, look);
     return () => window.removeEventListener(SLIPS_CHANGED, look);
   }, [userId]);
@@ -95,11 +100,13 @@ export function NewSlip({ userId, asked, timeZone, projects, jobs, first }: { us
     const job = jobs.find((j) => j.date === date && j.projectId === projectId);
     return { customer: projects.find((p) => p.id === projectId)?.customer ?? '', done: job?.done ?? '', work: time(job?.work ?? 0), travel: time(job?.travel ?? 0) };
   };
-  function open() {
+  const bookedOn = (date: string) => (jobs.find((j) => j.date === date && !j.written) ?? jobs.find((j) => j.date === date))?.projectId ?? null;
+  function open(job?: BookedJob) {
     const now = toISODate(new Date(), timeZone);
-    const day = now > asked ? now : asked;
-    const projectId = (day === asked && first) || (jobs.find((j) => j.date === day)?.projectId ?? null);
-    setToday(day);
+    const latest = now > asked ? now : asked;
+    const day = job?.date ?? latest;
+    const projectId = job?.projectId ?? ((day === asked && first) || bookedOn(day));
+    setToday(latest);
     setSaved(null);
     setError(null);
     setName('');
@@ -113,6 +120,7 @@ export function NewSlip({ userId, asked, timeZone, projects, jobs, first }: { us
   /** Another job brings its own hours; what was typed stays where nothing is known. */
   function pick(date: string, projectId: string | null) {
     if (!form) return;
+    if (!projectId && !form.customer && date !== form.date) projectId = bookedOn(date);
     const [was, is] = [about(form.date, form.projectId), about(date, projectId)];
     const keep = (k: keyof typeof is) => (form[k] && form[k] !== was[k] ? form[k] : is[k]);
     set({ date, projectId, customer: keep('customer'), done: keep('done'), work: keep('work'), travel: keep('travel') });
@@ -169,6 +177,8 @@ export function NewSlip({ userId, asked, timeZone, projects, jobs, first }: { us
   }
 
   if (over) return null;
+  // not for closed projects, nor for work inside the company
+  const missing = slipsToWrite(jobs.filter((j) => projects.some((p) => p.id === j.projectId && (p.customer || p.billable))), waiting, today);
   const problem = error && <p role="alert" className="text-sm text-red-700">{error}</p>;
 
   if (ready) {
@@ -291,9 +301,30 @@ export function NewSlip({ userId, asked, timeZone, projects, jobs, first }: { us
           )}
         </div>
       )}
-      <button type="button" className="btn-primary w-full sm:w-auto" onClick={open}>
+      <button type="button" className="btn-primary w-full sm:w-auto" onClick={() => open()}>
         <Plus className="w-4 h-4" /> {t('Neuer Arbeitsschein')}
       </button>
+      {missing.length > 0 && (
+        <section className="card p-4" aria-labelledby="slips-missing" data-testid="slips-missing">
+          <h2 id="slips-missing" className="text-sm font-semibold">{t('Gebucht und noch ohne Arbeitsschein')}</h2>
+          <ul className="mt-1 divide-y divide-line">
+            {missing.map((j) => {
+              const project = projects.find((p) => p.id === j.projectId)!;
+              return (
+                <li key={`${j.date} ${j.projectId}`}>
+                  <button type="button" className="w-full min-h-[48px] py-2 flex items-center justify-between gap-3 text-left text-sm" onClick={() => open(j)}>
+                    <span className="min-w-0 [overflow-wrap:anywhere]">
+                      <span className="block font-medium">{project.name}</span>
+                      <span className="block text-muted tabular-nums">{fmtDate(j.date, { weekday: true, year: false }, t)}, {formatMinutes(j.work + j.travel)} h</span>
+                    </span>
+                    <ChevronRight className="w-4 h-4 shrink-0 text-muted" />
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
     </div>
   );
 }
