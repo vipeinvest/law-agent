@@ -111,6 +111,8 @@ export const dayKey = (id: string, date: ISODate) => `${id} ${date}`;
 export function costReport(input: CostInput): CostReport {
   const { departments, days, today } = input;
   const people: Array<PersonCosts & { departmentId: string | null; gone: boolean }> = [];
+  // a day with a shift for one department is none without a shift for another
+  const withShift = new Set(input.people.flatMap((p) => Array.from(input.plan.get(p.key ?? p.id) ?? [], ([d, n]) => (n ? dayKey(p.id, d) : ''))));
   for (const p of input.people) {
     const f = figures();
     const key = p.key ?? p.id;
@@ -125,7 +127,7 @@ export function costReport(input: CostInput): CostReport {
         f.actual.minutes += worked;
         f.forecast.minutes += worked;
         f.unbooked += input.unbooked.get(key)?.get(d) ?? 0;
-        if (!planned) f.unplanned.minutes += worked;
+        if (!withShift.has(dayKey(p.id, d))) f.unplanned.minutes += worked;
       } else f.forecast.minutes += Math.max(planned, worked);
     }
     if (!f.plan.minutes && !f.forecast.minutes && !f.away) continue;

@@ -100,12 +100,16 @@ export async function saveDepartment(db: Db, s: Session, actor: AuditActor, b: z
 export async function removeDepartment(db: Db, s: Session, actor: AuditActor, id: string): Promise<void> {
   await inTx(db, async (c) => {
     // an allowance only for it would end without a word
-    const { rows: org } = await c.query<Pick<OrgRow, 'settings'>>(`select settings from zt_orgs where id = $1 for share`, [s.org.id]);
+    const { rows: org } = await c.query<Pick<OrgRow, 'settings'>>(`select settings from zt_orgs where id = $1 for no key update`, [s.org.id]);
     const used = allowancesIn(allowancesOf(org[0].settings)).find((r) => r.departmentId === id);
     if (used) throw new ApiError(409, `Für diese Abteilung gibt es die Zulage „${used.label}“. Bitte zuerst dort „Für wen“ ändern oder sie löschen: unter Export bei „Zulagen und Prämien“, „Aus den Zeiten berechnen“.`);
     // whoever copies or changes open shifts of this department holds them first, too
     await c.query(`select 1 from zt_shifts where org_id = $1 and department_id = $2 order by id for update`, [s.org.id, id]);
     const { rows } = await c.query<Row>(`delete from zt_departments where org_id = $1 and id = $2 returning id, name, cost_center, weekly_budget`, [s.org.id, id]);
+    // places of work that belonged to it belong to none
+    const { departments, ...places } = (org[0].settings as { places?: { departments?: Record<string, string> } } | null)?.places ?? {};
+    const left = Object.entries(departments ?? {}).filter(([, d]) => d !== id);
+    if (departments) await c.query(`update zt_orgs set settings = settings || jsonb_build_object('places', $2::jsonb), updated_at = now() where id = $1`, [s.org.id, JSON.stringify({ ...places, ...(left.length && { departments: Object.fromEntries(left) }) })]);
     if (rows[0]) await audit(c, actor, s.org.id, 'department.delete', 'department', id, rows[0], null);
   });
 }
@@ -192,7 +196,9 @@ export async function laborCosts(db: DbClient, org: OrgRow, from: string, to: st
       if (byPlan) for (const x of planned) share(department(x, u.department_id), shiftNetMinutes({ start: x.start_time, end: x.end_time, breakMinutes: x.break_minutes }));
       else
         for (const e of booked.filter((x) => x.date === date)) {
-          const shift = planned.find((x) => e.startAt && e.endAt && ((t) => t.startAt < e.endAt! && t.endAt > e.startAt!)(shiftTimes(x, tz))) ?? planned[0];
+          // the shift of the night before, too: what was booked after midnight belongs to it
+          const around = shifts.filter((x) => x.date === date || x.date === addDays(date, -1));
+          const shift = around.find((x) => e.startAt && e.endAt && ((t) => t.startAt < e.endAt! && t.endAt > e.startAt!)(shiftTimes(x, tz))) ?? planned[0];
           share(department({ location: e.location }, shift ? department(shift, u.department_id) : u.department_id), netOf(e));
         }
       const all = [...shares.values()].reduce((a, n) => a + n, 0);

@@ -227,7 +227,7 @@ async function publishedShifts(db: DbClient, orgId: string, from: string, to: st
   return rows
     .map((r): ShiftRow => {
       const p = r.status === 'draft' ? r.published : null;
-      return p ? { ...r, user_id: p.userId, date: p.date, start_time: p.start, end_time: p.end, break_minutes: p.breakMinutes, location: p.location, project_id: p.projectId, note: p.note, department_id: p.userId === r.user_id ? r.department_id : null, status: 'published', pending: true } : r;
+      return p ? { ...r, user_id: p.userId, date: p.date, start_time: p.start, end_time: p.end, break_minutes: p.breakMinutes, location: p.location, project_id: p.projectId, note: p.note, status: 'published', pending: true } : r;
     })
     .filter((r) => !users || users.includes(r.user_id))
     .sort((a, b) => (a.date + a.start_time < b.date + b.start_time ? -1 : 1));
@@ -253,4 +253,16 @@ export async function findApiKey(db: DbClient, keyHash: string): Promise<(ApiKey
   const r = rows[0];
   if (r) db.query(`update zt_api_keys set last_used_at = now() where id = $1`, [r.id]).catch(() => undefined);
   return r ?? null;
+}
+
+/**
+ * What is stored with a shift that somebody else gets: it stays work for the department it was planned for. Empty as long
+ * as that is the one of its person anyway; what is stored with a person already stays, since others may still know it so.
+ */
+export async function departmentKept(c: DbClient, orgId: string, sh: { user_id: string | null; department_id?: string | null }, to: string): Promise<string | null> {
+  if (sh.user_id === to || (sh.user_id && sh.department_id)) return sh.department_id ?? null;
+  const { rows } = await c.query<{ id: string; department_id: string | null }>(`select u.id, d.id as department_id from zt_users u left join zt_departments d on d.id = u.department_id where u.org_id = $1 and u.id = any($2::uuid[])`, [orgId, [sh.user_id || null, to]]);
+  const of = (id: string | null) => rows.find((r) => r.id === id)?.department_id ?? null;
+  const from = sh.department_id ?? of(sh.user_id);
+  return from === of(to) ? null : from;
 }

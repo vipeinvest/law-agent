@@ -13,6 +13,9 @@ async function post<T>(body: unknown): Promise<{ data?: T; error?: string }> {
   return r?.ok && d ? { data: d as T } : { error: d?.error || 'Keine Verbindung. Bitte nochmals versuchen.' };
 }
 
+/** Of other teams the most suitable come first; a big company has hundreds. */
+const FIRST = 10;
+
 /** Who can take a shift: give it to one person, or ask several at once. */
 export function Replacement({ shiftId, onClose }: { shiftId: string; onClose: (done?: string) => void }) {
   const router = useRouter();
@@ -23,6 +26,8 @@ export function Replacement({ shiftId, onClose }: { shiftId: string; onClose: (d
   const [openNo, setShowNo] = useState<boolean | null>(null);
   /** Also looking in other teams. */
   const wide = useRef(false);
+  const found = useRef<HTMLHeadingElement>(null);
+  const [allOthers, setAllOthers] = useState(false);
   const load = useCallback(async () => {
     const r = await post<Data>({ action: 'candidates', id: shiftId, others: wide.current });
     if (r.data) setData(r.data);
@@ -89,6 +94,11 @@ export function Replacement({ shiftId, onClose }: { shiftId: string; onClose: (d
     await load();
     setBusy(null);
   }
+  const searched = !!others;
+  // the button that was pressed is gone
+  useEffect(() => {
+    if (searched) found.current?.focus();
+  }, [searched]);
   const other = (c: OtherCandidate) => (
     <li key={c.userId} className="py-2.5 flex items-start gap-3" data-testid="other-candidate">
       <input type="checkbox" className="mt-1" aria-label={`${c.name} fragen`} disabled={busy !== null || !c.hasEmail || c.offer === 'open'} checked={chosen.includes(c.userId)} onChange={(e) => setChosen(e.target.checked ? [...chosen, c.userId] : chosen.filter((x) => x !== c.userId))} />
@@ -185,11 +195,18 @@ export function Replacement({ shiftId, onClose }: { shiftId: string; onClose: (d
               )}
               {canAsk && others && (
                 <section className="mt-4" aria-labelledby="others-title">
-                  <h3 id="others-title" className="font-semibold text-sm">Aus anderen Teams</h3>
+                  <h3 id="others-title" ref={found} tabIndex={-1} className="font-semibold text-sm">
+                    Aus anderen Teams{others.length > 0 && ` (${others.length})`}
+                  </h3>
                   {others.length ? (
                     <>
                       <p className="text-xs text-muted">Hier kannst du nur fragen. Wer zusagt, hat die Schicht, und die eigene Führungskraft bekommt eine E-Mail.</p>
-                      <ul className="divide-y divide-line">{others.map(other)}</ul>
+                      <ul className="divide-y divide-line">{(allOthers ? others : others.slice(0, FIRST)).map(other)}</ul>
+                      {!allOthers && others.length > FIRST && (
+                        <button className="btn-ghost btn-sm" onClick={() => setAllOthers(true)}>
+                          Alle {others.length} zeigen
+                        </button>
+                      )}
                     </>
                   ) : (
                     <p className="text-sm py-2">Auch dort ist zu dieser Zeit niemand frei.</p>

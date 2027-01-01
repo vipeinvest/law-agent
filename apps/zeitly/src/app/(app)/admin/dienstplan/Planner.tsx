@@ -117,7 +117,7 @@ interface Props {
 
 const EVERY: Record<number, string> = { 1: 'jede Woche', 2: 'jede zweite Woche', 3: 'jede dritte Woche', 4: 'jede vierte Woche' };
 
-const shortOf = (list: UnderPlanned[]) => list.map((u) => `${u.name} ${fmtH(u.planned)} von ${fmtH(u.target)}`).join(', ');
+const shortOf = (list: UnderPlanned[], most = 12) => `${list.slice(0, most).map((u) => `${u.name} ${fmtH(u.planned)} von ${fmtH(u.target)}`).join(', ')}${list.length > most ? ` und ${list.length - most} weitere` : ''}`;
 /** Shifts left out because the person's month is closed already. */
 const foreignHint = (n?: number) => (n ? ` ${n} ausgelassen, weil ein anderes Team beteiligt ist. Das kann ein Admin veröffentlichen.` : '');
 const lockedHint = (n?: number) => (n ? ` ${n} ausgelassen, weil der Monat schon freigegeben ist.` : '');
@@ -220,11 +220,16 @@ type Editing = Partial<Shift> & { removed?: boolean; /** only for a new shift */
 const PICKED = 'ring-2 ring-brand';
 
 /** On its own, so that a plan for hundreds of people is not drawn again with every key pressed in a window above it. */
-const PeopleRows = memo(function PeopleRows({ users, days, today, shownDay, shifts, outdated, absences, availability, qualifications, held, totals, costs, picked, where, edit, add, showWishes, pick, closed }: Pick<Props, 'users' | 'days' | 'today' | 'shifts' | 'outdated' | 'absences' | 'availability' | 'qualifications' | 'held'> & {
+const PeopleRows = memo(function PeopleRows({ users, days, today, shownDay, shifts, outdated, absences, availability, qualifications, held, totals, whole, here, costs, picked, where, edit, add, showWishes, pick, closed }: Pick<Props, 'users' | 'days' | 'today' | 'shifts' | 'outdated' | 'absences' | 'availability' | 'qualifications' | 'held'> & {
   shownDay: number;
   /** the project, and the place unless it is the usual one of a project */
   where: (x: Pick<Shift, 'location' | 'projectId'>) => string;
+  /** hours of the department that is shown */
   totals: Record<string, number>;
+  /** with those for other departments, against the contract */
+  whole: Record<string, number>;
+  /** a shift that counts for the department that is shown */
+  here: (x: Shift) => boolean;
   /** null: not for this person to see */
   costs: ReturnType<typeof summarizeLaborPlan>['perUser'] | null;
   /** shifts chosen for a change together; null while nobody is choosing */
@@ -241,7 +246,7 @@ const PeopleRows = memo(function PeopleRows({ users, days, today, shownDay, shif
       {users.map((u) => (
         <tr key={u.id}>
           <td className="[overflow-wrap:anywhere] hyphens-auto">
-            <button className="font-medium text-left hover:underline" onClick={() => (picked ? pick((byPerson.get(u.id) ?? []).map((x) => x.id)) : showWishes(u.id))} title={picked ? 'Alle Schichten dieser Person wählen' : 'Verfügbarkeit ansehen und eintragen'}>
+            <button className="font-medium text-left hover:underline" onClick={() => (picked ? pick((byPerson.get(u.id) ?? []).filter(here).map((x) => x.id)) : showWishes(u.id))} title={picked ? 'Alle Schichten dieser Person wählen' : 'Verfügbarkeit ansehen und eintragen'}>
               {u.name}
             </button>
             <div className="text-xs text-muted">
@@ -271,7 +276,7 @@ const PeopleRows = memo(function PeopleRows({ users, days, today, shownDay, shif
                     </div>
                   ))}
                   {cell.map((s) => (
-                    <button key={s.id} onClick={() => (picked ? pick([s.id]) : edit(s))} aria-pressed={picked ? picked.has(s.id) : undefined} className={clsx('w-full text-left rounded-lg px-2 py-1 text-xs border', picked?.has(s.id) && PICKED, s.status === 'published' ? 'bg-brand-soft border-brand/30 text-brand' : 'bg-amber-50 border-amber-200 text-amber-900')}>
+                    <button key={s.id} onClick={() => (picked ? pick([s.id]) : edit(s))} aria-pressed={picked ? picked.has(s.id) : undefined} disabled={!!picked && !here(s)} className={clsx('w-full text-left rounded-lg px-2 py-1 text-xs border', picked?.has(s.id) && PICKED, !here(s) ? 'bg-white border-line text-muted' : s.status === 'published' ? 'bg-brand-soft border-brand/30 text-brand' : 'bg-amber-50 border-amber-200 text-amber-900')}>
                       <div className="font-semibold tabular-nums">
                         {s.start}–{s.end}
                       </div>
@@ -300,9 +305,10 @@ const PeopleRows = memo(function PeopleRows({ users, days, today, shownDay, shif
               </td>
             );
           })}
-          <td className={clsx('text-right tabular-nums font-medium', totals[u.id] > u.weeklyMinutes ? 'text-amber-700' : '')}>
+          <td className={clsx('text-right tabular-nums font-medium', whole[u.id] > u.weeklyMinutes ? 'text-amber-700' : '')}>
             {fmtH(totals[u.id] ?? 0)}
-            {u.weeklyMinutes > 0 && totals[u.id] > u.weeklyMinutes && <div className="text-xs font-normal whitespace-normal">{fmtH(totals[u.id] - u.weeklyMinutes, true)} zum Vertrag</div>}
+            {whole[u.id] !== totals[u.id] && <div className="text-xs font-normal whitespace-normal">insgesamt {fmtH(whole[u.id])}</div>}
+            {u.weeklyMinutes > 0 && whole[u.id] > u.weeklyMinutes && <div className="text-xs font-normal whitespace-normal">{fmtH(whole[u.id] - u.weeklyMinutes, true)} zum Vertrag</div>}
             {costs?.[u.id] && (totals[u.id] ?? 0) > 0 && <div className="text-xs font-normal text-muted">{costs[u.id]?.cost != null ? fmtEuro(costs[u.id].cost as number) : 'kein Satz'}</div>}
           </td>
         </tr>
@@ -348,12 +354,13 @@ export function Planner({ monday, days, holidays, today, departments, department
   // with the people of other departments who work for this one in the week
   const users = useMemo(() => everybody.filter((u) => !department || u.departmentId === department || shifts.some((x) => x.userId === u.id && x.departmentId === department)), [everybody, department, shifts]);
   const guests = useMemo(() => allGuests.filter((g) => !department || g.departmentId === department), [allGuests, department]);
-  const open = useMemo(() => allOpen.filter((x) => !department || x.departmentId === department), [allOpen, department]);
+  const open = useMemo(() => allOpen.filter((x) => !department || x.countsFor === department), [allOpen, department]);
+  const here = useCallback((x: Shift) => !department || x.departmentId === department, [department]);
   /** Of what was chosen, what is on the page: another department or a change elsewhere takes shifts away. */
   const chosen = useMemo(() => {
     const shown = new Set(users.map((u) => u.id));
-    return picked ? [...open.map((x) => ({ id: x.id, userId: null })), ...shifts.filter((x) => shown.has(x.userId)).map((x) => ({ id: x.id, userId: x.userId }))].filter((x) => picked.has(x.id)) : [];
-  }, [picked, users, shifts, open]);
+    return picked ? [...open.map((x) => ({ id: x.id, userId: null })), ...shifts.filter((x) => shown.has(x.userId) && here(x)).map((x) => ({ id: x.id, userId: x.userId }))].filter((x) => picked.has(x.id)) : [];
+  }, [picked, users, shifts, open, here]);
   /** Chooses these, or none of them when all were chosen already. */
   const pick = useCallback((ids: string[]) => {
     setMsg(null);
@@ -364,11 +371,14 @@ export function Planner({ monday, days, holidays, today, departments, department
       return next;
     });
   }, []);
-  const totals = useMemo(() => {
-    const out: Record<string, number> = Object.fromEntries(users.map((u) => [u.id, 0]));
-    for (const x of shifts) if (x.userId in out) out[x.userId] += net(x);
-    return out;
-  }, [users, shifts]);
+  const [totals, whole] = useMemo(() => {
+    const sums = (list: Shift[]) => {
+      const out: Record<string, number> = Object.fromEntries(users.map((u) => [u.id, 0]));
+      for (const x of list) if (x.userId in out) out[x.userId] += net(x);
+      return out;
+    };
+    return [sums(shifts.filter(here)), sums(shifts)];
+  }, [users, shifts, here]);
   const { labor, over } = useMemo(() => {
     const plan = (id: string | null, budget: number | null | undefined) => summarizeLaborPlan(shifts.filter((x) => !id || x.departmentId === id), costs, budget);
     return {
@@ -379,11 +389,11 @@ export function Planner({ monday, days, holidays, today, departments, department
   /** How many work on each day. */
   const onDuty = useMemo(() => {
     const shown = new Set(users.map((u) => u.id));
-    return days.map((d) => new Set([...shifts.filter((x) => x.date === d && shown.has(x.userId) && (!department || x.departmentId === department)), ...guests.filter((g) => g.date === d && !g.away)].map((x) => x.userId)).size);
-  }, [users, shifts, days, department, guests]);
-  const toFill = useMemo(() => openShiftCost(open, everybody, costs), [open, everybody, costs]);
+    return days.map((d) => new Set([...shifts.filter((x) => x.date === d && shown.has(x.userId) && here(x)), ...guests.filter((g) => g.date === d && !g.away)].map((x) => x.userId)).size);
+  }, [users, shifts, days, here, guests]);
+  const toFill = useMemo(() => openShiftCost(open.map((x) => ({ ...x, departmentId: x.countsFor })), everybody, costs), [open, everybody, costs]);
   const withOpen = labor.budget && toFill.cost ? labor.cost + toFill.cost - labor.budget : 0;
-  const contractMinutes = useMemo(() => users.reduce((a, u) => a + u.weeklyMinutes, 0), [users]);
+  const contractMinutes = useMemo(() => users.reduce((a, u) => a + (!department || u.departmentId === department ? u.weeklyMinutes : 0), 0), [users, department]);
   const [budgetInput, setBudgetInput] = useState<string | null>(null);
   async function saveBudget() {
     if (budgetInput === null) return;
@@ -550,7 +560,7 @@ export function Planner({ monday, days, holidays, today, departments, department
       setMsg({ ok: false, text: `Noch nicht veröffentlicht: ${illegal ? 'Der Plan verletzt gesetzliche Grenzen' : 'Es gibt offene Hinweise'} (siehe Prüfung). Korrigieren oder bewusst „trotzdem veröffentlichen“.` });
       return;
     }
-    setMsg({ ok: true, text: `${d.published === 1 ? 'Eine Schicht' : `${d.published} Schichten`} veröffentlicht${d.removed ? `, ${d.removed} entfernt` : ''}. ${d.notSent.length ? `Die E-Mail an ${d.notSent.join(', ')} konnte nicht gesendet werden, bitte selbst Bescheid geben.` : d.published + d.removed ? 'Wer betroffen ist, wurde per Mail informiert.' : ''}${allOpen.length ? ` Noch offen: ${allOpen.length === 1 ? 'eine Schicht' : `${allOpen.length} Schichten`} ohne Person.` : ''}${d.under.length ? ` Weniger Stunden als vereinbart: ${shortOf(d.under.slice(0, 3))}${d.under.length > 3 ? ` und ${d.under.length - 3} weitere (siehe AZG-Prüfung)` : ''}.` : ''}${lockedHint(d.locked)}${d.noAddress?.length ? ` Ohne E-Mail-Adresse, bitte Bescheid geben oder auf die Stempeluhr am Tablet verweisen: ${d.noAddress.join(', ')}.` : ''}${foreignHint(d.foreign)}` , more: laterWeeks(d.later ?? []) });
+    setMsg({ ok: true, text: `${d.published === 1 ? 'Eine Schicht' : `${d.published} Schichten`} veröffentlicht${d.removed ? `, ${d.removed} entfernt` : ''}. ${d.notSent.length ? `Die E-Mail an ${d.notSent.join(', ')} konnte nicht gesendet werden, bitte selbst Bescheid geben.` : d.published + d.removed ? 'Wer betroffen ist, wurde per Mail informiert.' : ''}${allOpen.length ? ` Noch offen: ${allOpen.length === 1 ? 'eine Schicht' : `${allOpen.length} Schichten`} ohne Person.` : ''}${d.under.length ? ` Weniger Stunden als vereinbart: ${shortOf(d.under, 3)}${d.under.length > 3 ? ' (siehe AZG-Prüfung)' : ''}.` : ''}${lockedHint(d.locked)}${d.noAddress?.length ? ` Ohne E-Mail-Adresse, bitte Bescheid geben oder auf die Stempeluhr am Tablet verweisen: ${d.noAddress.join(', ')}.` : ''}${foreignHint(d.foreign)}` , more: laterWeeks(d.later ?? []) });
     setChecks(null);
     router.refresh();
   }
@@ -837,7 +847,7 @@ export function Planner({ monday, days, holidays, today, departments, department
               {days.map((d, i) => (
                 <th key={d} scope="col" className={clsx('text-center', d === today && 'text-brand', i !== shownDay && 'max-sm:hidden')}>
                   {picked ? (
-                    <button className="hover:underline" title="Alle Schichten dieses Tages wählen" onClick={() => pick([...open.filter((x) => x.date === d).map((x) => x.id), ...shifts.filter((x) => x.date === d && users.some((u) => u.id === x.userId)).map((x) => x.id)])}>
+                    <button className="hover:underline" title="Alle Schichten dieses Tages wählen" onClick={() => pick([...open.filter((x) => x.date === d).map((x) => x.id), ...shifts.filter((x) => x.date === d && here(x) && users.some((u) => u.id === x.userId)).map((x) => x.id)])}>
                       {WEEKDAYS_SHORT[i]} {d.slice(8)}.{d.slice(5, 7)}.
                     </button>
                   ) : (
@@ -866,7 +876,7 @@ export function Planner({ monday, days, holidays, today, departments, department
                             {x.start}–{x.end}
                           </div>
                           <div>
-                            {[!department && departments.find((k) => k.id === x.departmentId)?.name, where(x), namesOf(x.needs), x.asked > 0 && `${x.asked} gefragt${x.declined ? `, ${x.declined} abgesagt` : ''}`].filter(Boolean).join(' · ')}
+                            {[!department && departments.find((k) => k.id === x.countsFor)?.name, where(x), namesOf(x.needs), x.asked > 0 && `${x.asked} gefragt${x.declined ? `, ${x.declined} abgesagt` : ''}`].filter(Boolean).join(' · ')}
                           </div>
                         </button>
                       ))}
@@ -880,7 +890,7 @@ export function Planner({ monday, days, holidays, today, departments, department
               ))}
               <td className="text-right tabular-nums font-medium">{fmtH(open.reduce((sum, x) => sum + net(x), 0))}</td>
             </tr>
-            <PeopleRows closed={closed} users={users} days={days} today={today} shownDay={shownDay} shifts={shifts} outdated={outdated} absences={absences} availability={availability} qualifications={qualifications} held={held} totals={totals} costs={canSeeCost ? labor.perUser : null} picked={picked} where={where} edit={edit} add={add} showWishes={setWishesOf} pick={pick} />
+            <PeopleRows closed={closed} users={users} days={days} today={today} shownDay={shownDay} shifts={shifts} outdated={outdated} absences={absences} availability={availability} qualifications={qualifications} held={held} totals={totals} whole={whole} here={here} costs={canSeeCost ? labor.perUser : null} picked={picked} where={where} edit={edit} add={add} showWishes={setWishesOf} pick={pick} />
             {guests.length > 0 && (
               <tr data-testid="guests">
                 <td>

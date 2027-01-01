@@ -7,7 +7,7 @@ import type { CostFigures, CostRow } from '@/domain/costs';
 import { DEFAULT_OVERTIME } from '@/domain/settlement';
 import { addDays, eachDay, isoWeekKey, monthRange, toISODate, weekStart } from '@/domain/time';
 import { requireSession } from '@/lib/auth';
-import { hourlyRate, laborCosts, listDepartments } from '@/lib/departments';
+import { hourlyRate, laborCosts, listDepartments, worksFor } from '@/lib/departments';
 import { listOpenShifts } from '@/lib/open-shifts';
 import { orgRules } from '@/lib/org';
 import { monthOvertime } from '@/lib/month-overtime';
@@ -33,8 +33,9 @@ export default async function CostsPage({ searchParams }: { searchParams: { w?: 
 
   const [report, departments, users] = [await laborCosts(db, s.org, from, to, today), await listDepartments(db, s.org.id), await listUsers(db, s.org.id)];
   const people = users.filter((u) => u.role !== 'payroll' && recordsTime(u)).map((u) => ({ id: u.id, name: u.name, departmentId: u.department_id }));
+  const counts = worksFor(s.org, departments);
   const toFill = openShiftCost(
-    (await listOpenShifts(db, s, from > today ? from : today, to)).map((x) => ({ date: x.date, start: x.start_time, end: x.end_time, breakMinutes: x.break_minutes, departmentId: x.department_id })),
+    (await listOpenShifts(db, s, from > today ? from : today, to)).map((x) => ({ date: x.date, start: x.start_time, end: x.end_time, breakMinutes: x.break_minutes, departmentId: counts(x) })),
     people,
     Object.fromEntries(users.map((u) => [u.id, hourlyRate(u)])),
   );

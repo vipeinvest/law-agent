@@ -3,7 +3,7 @@ import type { DbClient } from '@/db/client';
 import type { EntryLocation } from '@/domain/types';
 import { hasRole, type Session } from './auth';
 import { listDepartments, worksFor } from './departments';
-import { listOrgAbsences } from './repo';
+import { listOrgAbsences, listUsers } from './repo';
 import { listPublishedShifts } from './repo-v2';
 import { plannedPeople } from './team';
 import { offOn } from './work-ahead';
@@ -19,15 +19,15 @@ export interface Guest {
   end: string;
   breakMinutes: number;
   location: EntryLocation;
-  /** null: they agreed when this manager asked them, without departments to go by */
+  /** null: the shift was given away by somebody of the team, without departments to go by */
   departmentId: string | null;
   /** The person is away that day; why is for their own manager. */
   away: boolean;
 }
 
 /**
- * Who comes from other teams on these days: to a place that belongs to a department of the manager's people, or given to
- * them from there. As published, and only when and where; their own manager plans them. Admins have everybody in the plan.
+ * Who comes from other teams on these days: from another department to a place that belongs to one of the manager's people,
+ * or with a shift that was given away from there. As published, and only when and where; their own manager plans them. Admins have everybody in the plan.
  */
 export async function guestsOf(db: DbClient, s: Session, from: string, to: string): Promise<Guest[]> {
   if (!hasRole(s.user, 'manager') || hasRole(s.user, 'admin')) return [];
@@ -35,12 +35,17 @@ export async function guestsOf(db: DbClient, s: Session, from: string, to: strin
   const mine = new Set(people.map((u) => u.department_id));
   const own = new Set(people.map((u) => u.id));
   const department = worksFor(s.org, await listDepartments(db, s.org.id));
-  const { rows: agreed } = await db.query<{ shift_id: string; user_id: string }>(`select o.shift_id, o.user_id from zt_shift_offers o join zt_shifts x on x.id = o.shift_id where o.org_id = $1 and o.created_by = $2 and o.status = 'accepted' and x.date between $3::date - 14 and $4::date + 14`, [s.org.id, s.user.id, from, to]);
+  const { rows: given } = await db.query<{ shift_id: string }>(
+    `select distinct o.shift_id from zt_shift_offers o join zt_shifts x on x.id = o.shift_id
+     where o.org_id = $1 and (o.created_by = $2 or o.offered->>'userId' = any($5::text[])) and o.status = 'accepted' and x.date between $3::date - 14 and $4::date + 14`,
+    [s.org.id, s.user.id, from, to, Array.from(own)],
+  );
+  const homes = new Map((await listUsers(db, s.org.id)).map((u) => [u.id, u.department_id]));
   const shifts = (await listPublishedShifts(db, s.org.id, from, to)).flatMap((x) => {
     if (own.has(x.user_id)) return [];
     const id = department(x);
     const here = id && mine.has(id) ? id : null;
-    return here || agreed.some((o) => o.shift_id === x.id && o.user_id === x.user_id) ? [{ ...x, department: here }] : [];
+    return (here && homes.get(x.user_id) !== here) || given.some((o) => o.shift_id === x.id) ? [{ ...x, department: here }] : [];
   });
   if (!shifts.length) return [];
   const { rows } = await db.query<{ id: string; name: string }>(`select id, name from zt_users where org_id = $1 and id = any($2::uuid[]) and active and deleted_at is null`, [s.org.id, shifts.map((x) => x.user_id)]);

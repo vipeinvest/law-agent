@@ -4,7 +4,7 @@ import type { DbClient } from '@/db/client';
 import { ApiError } from './api';
 import { audit, type AuditActor } from './audit';
 import { hasRole, type Session } from './auth';
-import { assertDepartment, withDepartment } from './departments';
+import { assertDepartment, listDepartments, withDepartment, worksFor } from './departments';
 import { inTx } from './locks';
 import { placeFor } from './places';
 import { endUnqualifiedOffers, lockQualifications, needsOf } from './qualifications';
@@ -36,7 +36,8 @@ async function plansFor(db: DbClient, s: Session): Promise<(x: OpenShiftRow) => 
   if (!hasRole(s.user, 'manager')) return () => false;
   if (hasRole(s.user, 'admin')) return () => true;
   const mine = new Set((await plannedPeople(db, s)).map((u) => u.department_id));
-  return (x) => !x.department_id || mine.has(x.department_id) || x.created_by === s.user.id;
+  const counts = worksFor(s.org, await listDepartments(db, s.org.id));
+  return (x) => !x.department_id || mine.has(x.department_id) || mine.has(counts(x)) || x.created_by === s.user.id;
 }
 
 /** Shifts with and without a person at one and the same moment: nobody can be given an open one in between. */

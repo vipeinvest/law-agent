@@ -39,7 +39,17 @@ describe('fewer hours in the plan than agreed', () => {
     await shift(eva, day(0));
     expect(await under()).toEqual([['Eva Frei', 8, 20]]);
     await b.db.query(`update zt_shifts set date = '2027-02-08'`);
+    await shift(eva, '2027-02-02');
     expect(await under()).toEqual([['Eva Frei', 0, 20]]);
+  });
+  it('not for somebody who helped out once, where others work by the plan', async () => {
+    const paula = await b.addUser('employee', 'Paula Planmäßig', { weeklyMinutes: 480, workDays: [1] }, nina);
+    for (const d of ['2027-02-01', '2027-02-08', MON]) await shift(paula, d, '08:00', '16:30');
+    await shift(eva, '2027-02-13');
+    expect(await under()).toEqual([]);
+    await shift(eva, day(1));
+    expect(await under()).toEqual([['Eva Frei', 8, 20]]);
+    await b.db.query(`update zt_users set active = false where id = $1`, [paula]);
   });
   it('not for who is never in the plan, works by the plan, or is short by less than an hour', async () => {
     expect(await under()).toEqual([]);
@@ -69,8 +79,16 @@ describe('fewer hours in the plan than agreed', () => {
     expect(await under()).toEqual([['Eva Frei', 8, 12]]);
     await b.db.query(`update zt_users set employment = employment - 'startDate' where id = $1`, [eva]);
     // Easter Monday 2027 is 29 March
+    await shift(eva, '2027-03-23');
     await shift(eva, '2027-03-30');
     expect(((await post({ action: 'check', monday: '2027-03-29' })).under as UnderPlanned[]).map((u) => [u.planned / 60, u.target / 60])).toEqual([[8, 16]]);
+    // work on a holiday fills the account only where it is not paid
+    await shift(eva, '2027-03-29');
+    const easter = async () => ((await post({ action: 'check', monday: '2027-03-29' })).under as UnderPlanned[]).map((u) => [u.planned / 60, u.target / 60]);
+    expect(await easter()).toEqual([]);
+    await b.db.query(`update zt_orgs set settings = settings || '{"holidayPayFrom":"2027-01"}' where id = $1`, [b.orgId]);
+    expect(await easter()).toEqual([[8, 16]]);
+    await b.db.query(`update zt_orgs set settings = settings - 'holidayPayFrom' where id = $1`, [b.orgId]);
   });
   it('are said again when the week is published, and never stop it', async () => {
     await shift(eva, day(0));

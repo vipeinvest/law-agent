@@ -45,7 +45,7 @@ export default async function RosterPage({ searchParams }: { searchParams: { w?:
   // cost rates are salary-like data: only admin/owner see amounts, managers plan in hours
   const canSeeCost = hasRole(s.user, 'admin');
   const budgetWeekly = companyBudget(s.org);
-  const { departments: shown, department } = departmentsOf(allDepartments, [...plan.users, ...open.map((x) => ({ department_id: x.departmentId }))], searchParams.abt);
+  const { departments: shown, department } = departmentsOf(allDepartments, [...plan.users, ...open.map((x) => ({ department_id: x.countsFor })), ...plan.shifts.map((x) => ({ department_id: worksAt(x) })), ...guests.map((x) => ({ department_id: x.departmentId }))], searchParams.abt);
   const departments = shown.map((d) => ({ id: d.id, name: d.name, weeklyBudget: canSeeCost ? d.weeklyBudget : null }));
   const week = (w: string) => `/admin/dienstplan?w=${w}${department ? `&abt=${department}` : ''}`;
   /** Hours of the week; with a change of contract in it, each day counts by its own. */

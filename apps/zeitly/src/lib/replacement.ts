@@ -27,10 +27,10 @@ import { orgRules, userEmployment, type OrgRow, type UserRow } from './org';
 import { isForgotten } from './open-points';
 import { netOf, offOn, planEntry, workOf } from './work-ahead';
 import { getUser, listAbsences, listEntriesOf, listOrgAbsences, listUsers, projectNames, recordsTime, toAbsence, toEntry, visibleUsers, type AbsenceRow, type EntryRow, type TimerRow } from './repo';
-import { listPublishedShifts, listShifts, shiftVersion, type ShiftRow, type ShiftVersion } from './repo-v2';
+import { departmentKept, listPublishedShifts, listShifts, shiftVersion, type ShiftRow, type ShiftVersion } from './repo-v2';
 import { getShift, isBooked, knownVersion, mailPlan, ofPeople, sameVersion, shiftLine, shiftTimes } from './roster';
 import { settleSwaps } from './swap-end';
-import { listDepartments } from './departments';
+import { listDepartments, worksFor } from './departments';
 import { getOpenShift, listOpenShifts, lockShift, openShiftOf } from './open-shifts';
 import { shiftMinutes } from './period';
 import { assertCanManage, leadsOf, managersOf, plannedPeople } from './team';
@@ -242,7 +242,7 @@ export interface Replacement {
   seen: string;
   shift: { id: string; date: string; start: string; end: string; breakMinutes: number; location: EntryLocation; note: string | null; /** qualifications it takes, by name */ needs: string[]; /** null: nobody has it yet */ person: string | null; /** why the person cannot come, if that is known */ away: string | null; /** the person would like to give it away */ wish: boolean; /** employees know this shift, so a change is told at once */ known: boolean; started: boolean; over: boolean; /** what the law says about the shift itself, whoever works it */ problems: string[] };
   candidates: Candidate[];
-  /** There are people whom somebody else plans. */
+  /** There are people in the plans of other teams. */
   teams: boolean;
   /** Who could come from other teams; only when they were looked for. */
   others?: OtherCandidate[];
@@ -262,7 +262,8 @@ const leadName = (all: Array<Pick<UserRow, 'id' | 'name'>>, u: UserRow) => all.f
 export async function findReplacement(db: DbClient, s: Session, id: string, others = false): Promise<Replacement> {
   const { sh, owner, department } = await plannedShift(db, s, id);
   const people = (await plannedPeople(db, s)).filter((u) => u.id !== sh.user_id && isEmployed(s.org, u, sh.date));
-  const foreign = others ? await otherTeams(db, s, people, sh) : [];
+  const teams = await otherTeams(db, s, people, sh);
+  const foreign = others ? teams : [];
   const at = await surroundings(db, s.org, [...people, ...foreign], sh, !!knownVersion(sh));
   const offers = (await offersOf(db, s.org.id, [sh.id])).filter((o) => stillOffered(o, sh));
   const departments = department || others ? await listDepartments(db, s.org.id) : [];
@@ -287,7 +288,7 @@ export async function findReplacement(db: DbClient, s: Session, id: string, othe
   const anybody = owner ? { ...owner, employment: { ...owner.employment, birthDate: null } } : { ...s.user, employment: {} };
   const problems = findings(s.org, anybody, [planEntry(sh, anybody.id, s.org.time_zone)], sh, []).map((v) => `${v.message} (${v.legalRef})`);
   const wish = await isOffered(db, sh);
-  return { seen: seenAs(sh, wish), shift: { id: sh.id, date: sh.date, start: sh.start_time, end: sh.end_time, breakMinutes: sh.break_minutes, location: sh.location, note: sh.note, needs: at.qualifications.filter((q) => sh.needs.includes(q.id)).map((q) => q.name), person: owner?.name ?? null, away: owner && (await awayText(db, s.org, owner, sh.date)), wish, known: !!knownVersion(sh), started: begins(sh, s.org) <= Date.now(), over: isOver(sh, s.org), problems }, candidates, teams: !hasRole(s.user, 'admin'), ...(others && { others: fromOthers }) };
+  return { seen: seenAs(sh, wish), shift: { id: sh.id, date: sh.date, start: sh.start_time, end: sh.end_time, breakMinutes: sh.break_minutes, location: sh.location, note: sh.note, needs: at.qualifications.filter((q) => sh.needs.includes(q.id)).map((q) => q.name), person: owner?.name ?? null, away: owner && (await awayText(db, s.org, owner, sh.date)), wish, known: !!knownVersion(sh), started: begins(sh, s.org) <= Date.now(), over: isOver(sh, s.org), problems }, candidates, teams: teams.length > 0, ...(others && { others: fromOthers }) };
 }
 
 /** The person who has the shift would like to give it away, and it is still the shift they meant. */
@@ -329,9 +330,7 @@ async function giveShift(c: DbClient, s: Session, actor: AuditActor, sh: ShiftRo
   const people = real([sh.user_id, to.id, ...(sh.published ? [sh.published.userId] : [])]);
   const before = tell ? await knownPlan(c, s.org, sh, people) : [];
   await keepHours(c, s.org, sh);
-  // it stays work for the department it was given from
-  const from = sh.department_id ?? (sh.user_id ? (await getUser(c, s.org.id, sh.user_id))?.department_id : null);
-  const { rows } = await c.query<ShiftRow>(`update zt_shifts set user_id = $3, status = $4, published = null, adopted_entry_id = null, department_id = $5, updated_at = now() where org_id = $1 and id = $2 returning *`, [s.org.id, sh.id, to.id, tell ? 'published' : 'draft', from && from !== to.department_id ? from : null]);
+  const { rows } = await c.query<ShiftRow>(`update zt_shifts set user_id = $3, status = $4, published = null, adopted_entry_id = null, department_id = $5, updated_at = now() where org_id = $1 and id = $2 returning *`, [s.org.id, sh.id, to.id, tell ? 'published' : 'draft', await departmentKept(c, s.org.id, sh, to.id)]);
   await audit(c, actor, s.org.id, action, 'shift', sh.id, sh, rows[0]);
   await c.query(`update zt_shift_offers set status = 'withdrawn', answered_at = now() where shift_id = $1 and status = 'open'`, [sh.id]);
   await c.query(`update zt_shift_handovers set status = 'done', answered_at = now() where shift_id = $1 and status = 'open'`, [sh.id]);
@@ -631,6 +630,8 @@ export interface OpenShift {
   projectId: string | null;
   note: string | null;
   departmentId: string | null;
+  /** The department of its place, else the one it is planned for. */
+  countsFor: string | null;
   needs: string[];
   asked: number;
   declined: number;
@@ -640,7 +641,8 @@ export interface OpenShift {
 export async function openShifts(db: DbClient, s: Session, from: string, to: string): Promise<OpenShift[]> {
   const rows = await listOpenShifts(db, s, from, to);
   const offers = await offersOf(db, s.org.id, rows.map((x) => x.id));
-  return rows.map((x) => ({ id: x.id, date: x.date, start: x.start_time, end: x.end_time, breakMinutes: x.break_minutes, location: x.location, projectId: x.project_id, note: x.note, departmentId: x.department_id, needs: x.needs, ...askedAbout(x, offers) }));
+  const counts = worksFor(s.org, rows.length ? await listDepartments(db, s.org.id) : []);
+  return rows.map((x) => ({ id: x.id, date: x.date, start: x.start_time, end: x.end_time, breakMinutes: x.break_minutes, location: x.location, projectId: x.project_id, note: x.note, departmentId: x.department_id, countsFor: counts(x), needs: x.needs, ...askedAbout(x, offers) }));
 }
 
 export interface UnfilledShift {

@@ -75,7 +75,7 @@ export async function copyWeek(db: DbClient, s: Session, actor: AuditActor, from
     const there = new Map<string, number>();
     const count = (key: string, n: number) => there.set(key, (there.get(key) ?? 0) + n);
     for (const sh of existingOpen) count(needOf(sh, sh.department_id), 1);
-    const takers = existing.filter((e) => !has(src, e)).map((sh) => ({ sh, department: departmentOf(sh.user_id) }));
+    const takers = existing.filter((e) => !has(src, e)).map((sh) => ({ sh, department: sh.department_id ?? departmentOf(sh.user_id) }));
     const missing = <T extends ShiftRow & { department_id: string | null }>(rows: T[]): T[] =>
       rows.filter((sh) => {
         const key = needOf(sh, sh.department_id);
@@ -85,13 +85,13 @@ export async function copyWeek(db: DbClient, s: Session, actor: AuditActor, from
         return i < 0;
       });
     const open = missing(srcOpen);
-    const absent = missing(wanted.filter(isOff).map((sh) => ({ ...sh, department_id: departmentOf(sh.user_id) })));
+    const absent = missing(wanted.filter(isOff).map((sh) => ({ ...sh, department_id: sh.department_id ?? departmentOf(sh.user_id) })));
     const needed = [...open, ...(opts.absentAsOpen ? absent : [])];
     const added = needed.filter(works);
     const left = { absent: opts.absentAsOpen ? 0 : absent.length, holiday: working.length - chosen.length + needed.length - added.length };
 
     const { open: free, locked } = await splitByLock(c, s, chosen, undefined, added.length > 0 || opts.oneOfMany);
-    for (const sh of [...free.map((x) => ({ ...x, department_id: null })), ...added.map((x) => ({ ...x, user_id: null }))]) {
+    for (const sh of [...free, ...added.map((x) => ({ ...x, user_id: null }))]) {
       await c.query(`insert into zt_shifts (org_id, user_id, date, start_time, end_time, break_minutes, location, project_id, note, department_id, created_by, needs) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`, [s.org.id, sh.user_id, sh.date, sh.start_time, sh.end_time, sh.break_minutes, place(sh as ShiftRow), sh.project_id, sh.note, sh.department_id, s.user.id, sh.needs.filter((id) => known.has(id))]);
     }
     const result = { copied: free.length, open: added.length, locked, ...left };

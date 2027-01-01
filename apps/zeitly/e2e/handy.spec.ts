@@ -2379,6 +2379,8 @@ test('nobody of the own team is free: the manager asks in another one and sees w
   const plan = await owner.request.post('/api/admin/shifts', { data: { action: 'upsert', shift: { userId: away.id, date: day, start: '10:00', end: '14:00', breakMinutes: 0, location: `site:Laden ${mark}` } } });
   expect(plan.status(), await plan.text()).toBe(200);
   const shift = (await plan.json()).shift.id as string;
+  // only people who are in a plan are offered
+  expect((await owner.request.post('/api/admin/shifts', { data: { action: 'upsert', shift: { userId: free.id, date: day, start: '15:00', end: '17:00', breakMinutes: 0, location: 'office' } } })).status()).toBe(200);
   expect((await owner.request.post('/api/absences', { data: { userId: away.id, dateFrom: day, dateTo: day, type: 'sick' } })).status()).toBe(201);
 
   const boss = await browser.newContext({ extraHTTPHeaders: HEADERS, viewport: { width: 390, height: 844 } });
@@ -2403,6 +2405,15 @@ test('nobody of the own team is free: the manager asks in another one and sees w
   await moni.goto(`/admin/dienstplan?w=${weekStart(day)}`);
   await expect(moni.getByTestId('guests')).toContainText(`Eli ${mark}`);
   await expect(moni.getByTestId('guests')).toContainText('10:00–14:00');
+
+  // whoever plans everybody sees the hours of the department, and next to them what the person works in all
+  await settings.setViewportSize({ width: 1280, height: 900 });
+  await settings.goto(`/admin/dienstplan?w=${weekStart(day)}`);
+  await settings.getByRole('navigation', { name: 'Abteilung' }).getByRole('link', { name: `Filiale ${mark}` }).click();
+  await expect(settings).toHaveURL(/abt=/);
+  const hours = settings.locator('tr', { has: settings.getByRole('button', { name: `Eli ${mark}`, exact: true }) }).locator('td').last();
+  await expect(hours).toContainText('4:00 h');
+  await expect(hours).toContainText('insgesamt 6:00 h');
   await context.close();
   await boss.close();
   await owner.close();

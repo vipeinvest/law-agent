@@ -10,7 +10,7 @@ export function ChristmasOpen({ s, months }: { s: Session; /** those that are no
   if (hasRole(s.user, 'admin')) return <ChristmasDays initial={orgRules(s.org).extraHolidays} />;
   return (
     <p className="text-sm text-amber-800 bg-amber-50 rounded-lg p-3 mb-4" data-testid="christmas-open">
-      Für den 24. und 31. Dezember ist noch nicht festgelegt, ob ein halber Tag frei ist. Davon hängen die Stunden im Dezember ab. Festlegen kann es ein Admin auf der Seite „Team“.
+      Für den 24. und 31. Dezember ist noch nicht festgelegt, ob ein halber Tag frei ist. Davon hängen die Stunden im Dezember ab. Festlegen kann es ein Admin unter „Einstellungen“ bei den Arbeitszeitregeln.
     </p>
   );
 }
