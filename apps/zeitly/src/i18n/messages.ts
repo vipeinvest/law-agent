@@ -63,6 +63,7 @@ export const MESSAGES: string[] = [
   'Bitte Beginn/Ende oder eine Dauer angeben.',
   'Bitte ein Ende angeben.',
   'Das ist mehr, als in der Buchung steht.',
+  'Eure Zeiten werden gerundet. Bitte in Schritten von {n} Minuten aufteilen.',
   'Der {date} kommt erst.',
   'Schon eingetragen: {dates}. Bitte die Seite neu laden.',
   'Buchung nicht gefunden.',

@@ -529,6 +529,7 @@ const dict: Dict = {
   'Aufteilen': 'Böl',
   'Bitte Projekt und Dauer eintragen.': 'Lütfen proje ve süre gir.',
   'Das ist mehr, als in der Buchung steht.': 'Bu, kayıttaki süreden fazla.',
+  'Eure Zeiten werden gerundet. Bitte in Schritten von {n} Minuten aufteilen.': 'Süreleriniz yuvarlanıyor. Lütfen {n} dakikalık adımlarla böl.',
   'Pause entfernen': 'Molayı sil',
   'Weitere Pause': 'Bir mola daha',
   'Uhrzeit der Pause angeben': 'Mola saatini gir',

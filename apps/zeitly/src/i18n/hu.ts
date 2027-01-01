@@ -529,6 +529,7 @@ const dict: Dict = {
   'Aufteilen': 'Felosztás',
   'Bitte Projekt und Dauer eintragen.': 'Add meg a projektet és az időtartamot.',
   'Das ist mehr, als in der Buchung steht.': 'Ez több, mint amennyi a bejegyzésben van.',
+  'Eure Zeiten werden gerundet. Bitte in Schritten von {n} Minuten aufteilen.': 'Nálatok a munkaidőt kerekítik. {n} perces lépésekben oszd fel.',
   'Pause entfernen': 'Szünet törlése',
   'Weitere Pause': 'További szünet',
   'Uhrzeit der Pause angeben': 'Szünet időpontjának megadása',

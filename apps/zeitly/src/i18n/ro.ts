@@ -529,6 +529,7 @@ const dict: Dict = {
   'Aufteilen': 'Împarte',
   'Bitte Projekt und Dauer eintragen.': 'Introdu proiectul și durata.',
   'Das ist mehr, als in der Buchung steht.': 'Este mai mult decât are înregistrarea.',
+  'Eure Zeiten werden gerundet. Bitte in Schritten von {n} Minuten aufteilen.': 'La voi timpul se rotunjește. Împarte în pași de {n} minute.',
   'Pause entfernen': 'Elimină pauza',
   'Weitere Pause': 'Încă o pauză',
   'Uhrzeit der Pause angeben': 'Introdu ora pauzei',

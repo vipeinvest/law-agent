@@ -5,15 +5,16 @@ import { ApiError } from './api';
 import { audit, type AuditActor } from './audit';
 import { assertRangeEditable, editRanges, withUserLock } from './locks';
 import { insertEntry, softDeleteEntry, updateEntry, getEntry, isLockedStatus, listPeriodsBetween, type EntryRow } from './repo';
-import { localDateTimeToInstant, minutesBetween, toISODate, toLocalTime } from '@/domain/time';
+import { localDateTimeToInstant, minutesBetween, roundMinutes, toISODate, toLocalTime } from '@/domain/time';
 import type { Session } from './auth';
 import { breakKey, breaksFit, breakSum, breakTimes, placeBreaks } from '@/domain/breaks';
 import { clockTime, isoDate } from '@/domain/fields';
 import { placeSchema } from '@/domain/places';
-import { splitBooking } from '@/domain/split-entry';
+import { splitBooking, workOf, type Booked } from '@/domain/split-entry';
 import type { Break } from '@/domain/types';
 import { ENTRY_TYPES } from '@/domain/types';
 import { placeFor } from './places';
+import { orgRules } from './org';
 import { assertCanManage, assertProject } from './team';
 
 export const entrySchema = z.object({
@@ -193,8 +194,13 @@ export async function splitEntry(db: DbClient, s: Session, actor: AuditActor, id
   return editEntry(db, s, id, async (c, before) => {
     if (before.start_at && !before.end_at) throw new ApiError(400, 'Bitte ein Ende angeben.');
     for (const projectId of new Set(parts.map((p) => p.projectId))) if (projectId !== before.project_id) await assertProject(c, s.org.id, projectId);
-    const pieces = splitBooking({ startAt: before.start_at, endAt: before.end_at, breakMinutes: before.break_minutes, breaks: before.breaks ?? null, durationMinutes: before.duration_minutes }, parts.map((p) => p.minutes));
+    const whole: Booked = { startAt: before.start_at, endAt: before.end_at, breakMinutes: before.break_minutes, breaks: before.breaks ?? null, durationMinutes: before.duration_minutes };
+    const pieces = splitBooking(whole, parts.map((p) => p.minutes));
     if (!pieces) throw new ApiError(400, 'Das ist mehr, als in der Buchung steht.');
+    // every booking is rounded by itself: together they must not become more or less than the whole was
+    const { roundingMinutes: step } = orgRules(s.org);
+    const rounded = (b: Booked) => roundMinutes(workOf(b), step);
+    if (pieces.reduce((n, x) => n + rounded(x), 0) !== roundMinutes(workOf(whole), step)) throw new ApiError(400, `Eure Zeiten werden gerundet. Bitte in Schritten von ${step} Minuten aufteilen.`);
     const source = before.user_id !== s.user.id ? 'correction' : before.source;
     const about = parts.map((p) => ({ projectId: p.projectId, note: p.note?.trim() || null }));
     if (pieces.length > parts.length) about.unshift({ projectId: before.project_id, note: before.note });

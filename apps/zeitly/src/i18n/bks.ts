@@ -529,6 +529,7 @@ const dict: Dict = {
   'Aufteilen': 'Podijeli',
   'Bitte Projekt und Dauer eintragen.': 'Upiši projekt i trajanje.',
   'Das ist mehr, als in der Buchung steht.': 'To je više nego što unos ima.',
+  'Eure Zeiten werden gerundet. Bitte in Schritten von {n} Minuten aufteilen.': 'Vaša vremena se zaokružuju. Podijeli u koracima od {n} minuta.',
   'Pause entfernen': 'Ukloni pauzu',
   'Weitere Pause': 'Još jedna pauza',
   'Uhrzeit der Pause angeben': 'Upiši početak i kraj pauze',

@@ -62,3 +62,15 @@ it('whoever leads the team can do it as well, and it shows', async () => {
   expect((await parts([{ projectId: c, minutes: 60 }])).status).toBe(200);
   expect((await rows()).map((r) => r.source)).toEqual(['correction', 'correction']);
 });
+
+it('where working time is rounded, the day keeps its hours', async () => {
+  await b.db.query(`update zt_orgs set settings = settings || '{"roundingMinutes": 15}' where id = $1`, [b.orgId]);
+  try {
+    // 8:00 h would become 1:15 + 1:15 + 5:45
+    expect(await parts([{ projectId: c, minutes: 68 }, { projectId: null, minutes: 68 }])).toMatchObject({ status: 400, body: { error: 'Eure Zeiten werden gerundet. Bitte in Schritten von 15 Minuten aufteilen.' } });
+    expect(await rows()).toHaveLength(1);
+    expect((await parts([{ projectId: c, minutes: 75 }])).status).toBe(200);
+  } finally {
+    await b.db.query(`update zt_orgs set settings = settings - 'roundingMinutes' where id = $1`, [b.orgId]);
+  }
+});

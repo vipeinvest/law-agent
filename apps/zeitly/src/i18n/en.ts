@@ -529,6 +529,7 @@ const dict: Dict = {
   'Aufteilen': 'Split',
   'Bitte Projekt und Dauer eintragen.': 'Please enter a project and a duration.',
   'Das ist mehr, als in der Buchung steht.': 'That is more than the entry has.',
+  'Eure Zeiten werden gerundet. Bitte in Schritten von {n} Minuten aufteilen.': 'Your times are rounded. Please split in steps of {n} minutes.',
   'Pause entfernen': 'Remove break',
   'Weitere Pause': 'Another break',
   'Uhrzeit der Pause angeben': 'Enter time of break',
