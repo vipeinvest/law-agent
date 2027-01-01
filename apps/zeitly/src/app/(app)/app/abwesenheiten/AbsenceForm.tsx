@@ -35,6 +35,7 @@ export function AbsenceForm({ today, from, to, userId, timeOff, gaps = [], onDon
     setV({ ...v, ...x });
     setClosed(false);
     setTimes([]);
+    setMsg((m) => (m?.ok ? m : null));
   };
   const list = (months: Array<{ year: number; month: number }>) => months.map((m) => fmtMonth(m.year, m.month, t)).join(', ');
   const values = () => ({ dateFrom: v.dateFrom, dateTo: v.dateTo, type: v.type, halfDay, minutes: hours ? parseHours(hours) : null, note: v.note || null });
@@ -124,15 +125,15 @@ export function AbsenceForm({ today, from, to, userId, timeOff, gaps = [], onDon
           {busy ? <Spinner /> : userId ? t('Eintragen') : v.type === 'sick' ? t('Melden') : t('Beantragen')}
         </button>
       </div>
-      {v.type === 'sick' && <p className="sm:col-span-2 lg:col-span-5 text-xs text-muted">{t('Krankenstand wird nur als Tatsache und Dauer erfasst – bitte keine Diagnose in die Notiz schreiben. Die Krankmeldung an den Arbeitgeber und die ärztliche Bestätigung laufen wie bisher.')}</p>}
+      {v.type === 'sick' && <p className="sm:col-span-2 lg:col-span-5 lg:order-2 text-xs text-muted">{t('Krankenstand wird nur als Tatsache und Dauer erfasst – bitte keine Diagnose in die Notiz schreiben. Die Krankmeldung an den Arbeitgeber und die ärztliche Bestätigung laufen wie bisher.')}</p>}
       {v.type === 'time_comp' && timeOff && (
-        <p className={`sm:col-span-2 lg:col-span-5 text-sm ${timeOff.left < 0 ? 'text-amber-800' : 'text-muted'}`} data-testid="time-off-account">
+        <p className={`sm:col-span-2 lg:col-span-5 lg:order-2 text-sm ${timeOff.left < 0 ? 'text-amber-800' : 'text-muted'}`} data-testid="time-off-account">
           {timeOffParts(timeOff, t)}
         </p>
       )}
-      {msg && <p role="status" className={`sm:col-span-2 lg:col-span-5 text-sm ${msg.ok ? 'text-emerald-700' : 'text-red-700'}`}>{msg.text}</p>}
+      {msg && <p role="status" className={`sm:col-span-2 lg:col-span-5 lg:order-2 text-sm ${msg.ok ? 'text-emerald-700' : 'text-red-700'}`}>{msg.text}</p>}
       {msg?.replace && (
-        <p className="sm:col-span-2 lg:col-span-5 text-sm">
+        <p className="sm:col-span-2 lg:col-span-5 lg:order-2 text-sm">
           {msg.replace.count === 1 ? 'Eine Schicht ist' : `${msg.replace.count} Schichten sind`} damit unbesetzt.{' '}
           <Link className="underline font-medium" href={`/admin/dienstplan?w=${msg.replace.monday}&ersatz=${msg.replace.shift}`}>
             Ersatz finden
@@ -140,7 +141,7 @@ export function AbsenceForm({ today, from, to, userId, timeOff, gaps = [], onDon
         </p>
       )}
       {times.length > 0 && (
-        <div ref={intoView} role="alert" className="sm:col-span-2 lg:col-span-5 flex flex-wrap items-center gap-3 rounded-lg bg-amber-50 text-amber-900 p-3 text-sm" data-testid="absence-times">
+        <div ref={intoView} role="alert" className="sm:col-span-2 lg:col-span-5 lg:order-2 flex flex-wrap items-center gap-3 rounded-lg bg-amber-50 text-amber-900 p-3 text-sm" data-testid="absence-times">
           <p className="flex-1 min-w-[12rem]">
             {t('Schon Arbeitszeiten eingetragen: {days}. Stimmt das Datum?', { days: `${times.slice(0, 5).map((d) => fmtDate(d, { weekday: true, year: false }, t)).join(' · ')}${times.length > 5 ? ' …' : ''}`.replace(/\.$/, '') })}
           </p>
@@ -150,7 +151,7 @@ export function AbsenceForm({ today, from, to, userId, timeOff, gaps = [], onDon
         </div>
       )}
       {closed && (
-        <div className="sm:col-span-2 lg:col-span-5 flex flex-wrap items-end gap-3 rounded-lg bg-gray-50 border border-line p-3">
+        <div className="sm:col-span-2 lg:col-span-5 lg:order-2 flex flex-wrap items-end gap-3 rounded-lg bg-gray-50 border border-line p-3">
           <div className="flex-1 min-w-[12rem]">
             <Field label={t('Grund der Korrektur')} htmlFor="a-reason">
               <input id="a-reason" className="input" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={500} required placeholder={t('z. B. Krankmeldung kam später')} />
