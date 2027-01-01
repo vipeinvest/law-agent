@@ -1,10 +1,10 @@
 import Link from 'next/link';
 import { getDb } from '@/db/client';
-import { monthRange, toISODate } from '@/domain/time';
+import { addDays, monthRange, toISODate } from '@/domain/time';
 import { hasRole, requireSession } from '@/lib/auth';
 import { fmtEuro, fmtH, fmtMonth } from '@/lib/format';
 import { prevMonth } from '@/lib/period';
-import { costlyProjects, NO_PROJECT, projectsFor, projectProgress, projectTotals, tightBudgets, usedOf, type ProjectTotal, type RatedProject } from '@/lib/project-report';
+import { billableMonths, costlyProjects, NO_PROJECT, projectsFor, projectProgress, projectTotals, tightBudgets, usedOf, type ProjectTotal, type RatedProject } from '@/lib/project-report';
 import { staffProjects, usualRate } from '@/lib/staff-projects';
 import { EmptyState, PageHeader } from '@/components/ui';
 import { Budget, ProjectsTable, type Used } from './ProjectsTable';
@@ -31,6 +31,7 @@ export default async function ProjectsPage() {
   // the price of a month says nothing about a month that is not over
   const month = (p: RatedProject, { billed = null, ...t } = NOTHING, over = true) => ({ ...t, left: billed !== null && t.cost > 0 && !t.unrated && (over || p.monthlyPrice === null) ? billed - t.cost : null });
   const costly = costlyProjects(projects, last);
+  const shares = await billableMonths(db, s.org, `${addDays(now.from, -150).slice(0, 7)}-01`, now.to, projects);
   const lastMonth = fmtMonth(...prevMonth(y, m));
   return (
     <div>
@@ -67,6 +68,26 @@ export default async function ProjectsPage() {
         </div>
       )}
       <ProjectsTable projects={projects.map((p) => ({ id: p.id, code: p.code, name: p.name, customer: p.customer, costCenter: p.cost_center, color: p.color, billable: p.billable, active: p.active, rate: p.rate, helperRate: p.helperRate, travelRate: p.travelRate, byGroup: p.byGroup, monthlyPrice: p.monthlyPrice, plannedMinutes: p.plannedMinutes, fixedPrice: p.fixedPrice, budgetMinutes: p.budgetMinutes, priorMinutes: p.priorMinutes, progress: usedOf(progress[p.id]), now: month(p, hours[p.id], false), before: month(p, last[p.id]) }))} />
+      {shares.length > 0 && (
+        <section className="card p-4 sm:p-5 mt-4" data-testid="billable-share">
+          <h2 className="font-semibold">Verrechenbare Zeit</h2>
+          <p className="mt-1 text-sm text-muted">So viel der Arbeitszeit ging auf verrechenbare Projekte. Gezählt werden alle, die in dem Monat an einem gearbeitet haben.</p>
+          <ul className="mt-3 space-y-2 text-sm">
+            {[...shares].reverse().map((x) => (
+              <li key={x.month} className="grid grid-cols-[8.5rem_3rem_1fr] items-center gap-x-3">
+                <span>{fmtMonth(Number(x.month.slice(0, 4)), Number(x.month.slice(5)))}</span>
+                <span className="font-semibold tabular-nums text-right">{Math.round((x.billable / x.total) * 100)} %</span>
+                <span className="min-w-0">
+                  <span aria-hidden className="block h-2 rounded-full bg-line overflow-hidden">
+                    <span className="block h-full bg-brand" style={{ width: `${(x.billable / x.total) * 100}%` }} />
+                  </span>
+                  <span className="block mt-0.5 text-xs text-muted tabular-nums">{fmtH(x.billable)} von {fmtH(x.total)}</span>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       <StaffProjects allowed={staffProjects(s.org)} rate={usualRate(s.org)} open={projects.filter((p) => p.active).length} />
     </div>
   );

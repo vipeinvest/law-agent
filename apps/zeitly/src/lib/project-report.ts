@@ -184,6 +184,26 @@ export async function projectTotals(db: DbClient, org: OrgRow, from: ISODate, to
   }));
 }
 
+/** How much of the time goes on projects a customer pays for, by month. Only who worked on one that month counts, or the office would blur it; never by person, that would be watching people. */
+export async function billableMonths(db: DbClient, org: OrgRow, from: ISODate, to: ISODate, projects: Array<Pick<RatedProject, 'id' | 'billable'>>): Promise<Array<{ month: string; billable: number; total: number }>> {
+  const paid = new Set(projects.filter((p) => p.billable).map((p) => p.id));
+  if (!paid.size) return [];
+  const { minutes } = await monthsOf(db, org, from, to);
+  const months = new Map<string, Map<string, { billable: number; total: number }>>();
+  for (const e of await listOrgEntries(db, org.id, from, to)) {
+    if (e.type === 'oncall') continue;
+    const people = months.get(e.date.slice(0, 7)) ?? months.set(e.date.slice(0, 7), new Map()).get(e.date.slice(0, 7))!;
+    const sum = people.get(e.user_id) ?? people.set(e.user_id, { billable: 0, total: 0 }).get(e.user_id)!;
+    const n = minutes(e);
+    sum.total += n;
+    if (e.project_id && paid.has(e.project_id)) sum.billable += n;
+  }
+  return [...months].sort(([a], [b]) => (a < b ? -1 : 1)).flatMap(([month, people]) => {
+    const on = [...people.values()].filter((x) => x.billable > 0);
+    return on.length ? [{ month, billable: on.reduce((n, x) => n + x.billable, 0), total: on.reduce((n, x) => n + x.total, 0) }] : [];
+  });
+}
+
 export type Progress = Pick<Labor, 'cost' | 'unrated'> & { minutes: number; prior: number; budget: number | null; fixedPrice: number | null };
 /** From the first booking on: how far the projects are that have hours or a fee for the whole of them, by everybody who works there. */
 export async function projectProgress(db: DbClient, org: OrgRow, projects: RatedProject[]): Promise<Record<string, Progress>> {

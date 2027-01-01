@@ -3,6 +3,7 @@ import { createBench, nextHeadersMock, type Bench } from '../helpers/app';
 vi.mock('next/headers', () => nextHeadersMock());
 import * as org from '@/app/api/admin/org/route';
 import * as projects from '@/app/api/projects/route';
+import { billableMonths, projectsFor } from '@/lib/project-report';
 import * as unused from '@/app/api/admin/projects/unused/route';
 
 /** A workshop gets new jobs every day: whoever works on one enters it. */
@@ -87,4 +88,22 @@ it('closes at once what nobody has booked on for long', async () => {
   expect((await all()).every((p) => p.active)).toBe(true);
   expect((await b.call(unused.POST, { body: { days: 60, ids: look.body.projects.map((p: { id: string }) => p.id) } })).body.closed).toBe(1);
   expect((await all()).filter((p) => !p.active).map((p) => p.code)).toEqual(['ALT']);
+});
+
+it('how much of the time can be billed, month by month, of those who work on jobs', async () => {
+  const job = async (code: string, billable: boolean) => (await b.db.query<{ id: string }>(`insert into zt_projects (org_id, code, name, billable) values ($1,$2,$2,$3) returning id`, [b.orgId, code, billable])).rows[0].id;
+  const [golf, yard] = [await job('GOLF', true), await job('HOF', false)];
+  const work = (user: string, date: string, minutes: number, project: string | null, type = 'work') => b.db.query(`insert into zt_time_entries (org_id, user_id, date, duration_minutes, type, project_id, source, created_by) values ($1,$2,$3,$4,$5,$6,'manual',$2)`, [b.orgId, user, date, minutes, type, project]);
+  await work(gabor, '2026-10-05', 360, golf);
+  await work(gabor, '2026-10-05', 60, yard);
+  await work(gabor, '2026-10-06', 60, null);
+  await work(gabor, '2026-10-06', 600, null, 'oncall'); // no work
+  await work(emre, '2026-10-06', 480, null); // in the office this month
+  await work(emre, '2026-12-01', 480, golf);
+  await b.as(owner);
+  const { projects: all } = await projectsFor(b.db, await b.session(owner));
+  expect(await billableMonths(b.db, await b.org(), '2026-10-01', '2026-12-31', all)).toEqual([
+    { month: '2026-10', billable: 360, total: 480 },
+    { month: '2026-12', billable: 480, total: 480 },
+  ]);
 });
