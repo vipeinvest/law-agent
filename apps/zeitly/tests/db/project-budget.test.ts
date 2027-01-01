@@ -60,7 +60,7 @@ it('a fixed fee is not billed by the hour, and only one kind of price is kept', 
   const p = (await projectsFor(b.db, await b.session(owner))).projects.find((x) => x.id === school)!;
   expect(billOf(p, [{ type: 'work', minutes: 600, helper: false }], '2026-09-01', '2026-09-30')).toBeNull();
   const base = { id: school, code: '2604', name: 'Schulzubau', customer: 'Stadtgemeinde' };
-  const one = { status: 400, body: { error: 'Bitte nur eines eintragen: Stundensatz, Pauschale pro Monat oder Festpreis.' } };
+  const one = { status: 400, body: { error: 'Bitte nur eines eintragen: Stundensatz, Sätze je Gruppe, Pauschale pro Monat oder Festpreis.' } };
   expect(await save({ ...base, rate: 98 })).toMatchObject(one);
   expect(await save({ ...base, monthlyPrice: 980 })).toMatchObject(one);
   // a page from before leaves it all as it is

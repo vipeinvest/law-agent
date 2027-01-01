@@ -56,6 +56,7 @@ export const ACTION_LABELS: Record<string, string> = {
   'retention.run': 'Löschlauf',
   'project.create': 'Projekt angelegt',
   'project.update': 'Projekt geändert',
+  'rates.update': 'Stundensätze je Gruppe geändert',
   'export.project': 'Stundennachweis für Kunden erstellt',
   'org.update': 'Einstellungen geändert',
   'org.places': 'Arbeitsorte geändert',

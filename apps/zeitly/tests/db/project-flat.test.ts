@@ -62,7 +62,7 @@ it('either by the hour or by the month, and what was left out stays', async () =
   expect((await Promise.all([1, 2].map((n) => save({ code: 'DOPPELT', name: `Objekt ${n}` })))).map((r) => r.status).sort()).toEqual([201, 409]);
   await b.db.query(`delete from zt_projects where org_id = $1 and code = 'DOPPELT'`, [b.orgId]);
   const base = { id: office, code: 'KANZLEI', name: 'Kanzlei Huber', customer: 'Huber KG', billable: true };
-  expect(await save({ ...base, rate: 30, monthlyPrice: 980 })).toMatchObject({ status: 400, body: { error: 'Bitte nur eines eintragen: Stundensatz, Pauschale pro Monat oder Festpreis.' } });
+  expect(await save({ ...base, rate: 30, monthlyPrice: 980 })).toMatchObject({ status: 400, body: { error: 'Bitte nur eines eintragen: Stundensatz, Sätze je Gruppe, Pauschale pro Monat oder Festpreis.' } });
   // a page from before does not know the price of the month
   expect(await save({ ...base, rate: 30 })).toMatchObject({ status: 400 });
   expect((await save(base)).body.project).toMatchObject({ planned_minutes: 2400 });

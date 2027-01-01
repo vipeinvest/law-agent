@@ -13,6 +13,7 @@ import { zipStream, type ZipPart } from './export/zip';
 import { fmtDate, fmtDateTime, ROLE_LABELS } from './format';
 import type { OrgRow, UserRow } from './org';
 import { ratedProjects } from './project-report';
+import { groupsOf } from './rate-groups';
 import { listProjects } from './repo';
 import { getFileWithContent, getProfile, listFiles } from './repo-v2';
 
@@ -58,7 +59,7 @@ const PERSON_TABLES: Array<{ table: string; key?: string; whole?: boolean; only?
   { table: 'zt_pay_terms' },
   { table: 'zt_contract_dates' },
 ];
-const COMPANY_TABLES = ['zt_orgs', 'zt_departments', 'zt_qualifications', 'zt_projects', 'zt_holidays', 'zt_shift_templates', 'zt_tablets', 'zt_notices', 'zt_deputies', 'zt_import_jobs', 'zt_mail_log', 'zt_orders', 'zt_api_keys'];
+const COMPANY_TABLES = ['zt_orgs', 'zt_departments', 'zt_qualifications', 'zt_projects', 'zt_rate_groups', 'zt_holidays', 'zt_shift_templates', 'zt_tablets', 'zt_notices', 'zt_deputies', 'zt_import_jobs', 'zt_mail_log', 'zt_orders', 'zt_api_keys'];
 /** Short-lived or worthless without the running app. */
 export const NOT_EXPORTED = ['zt_login_codes', 'zt_signups', 'zt_rate_limits', 'zt_client_actions', 'zt_pins', 'zt_adviser_links', 'zt_join_links', 'zt_jobs', 'zt_closed_orgs'];
 /** The files themselves are in the ZIP; the others are secrets. */
@@ -155,11 +156,13 @@ async function* parts(db: DbClient, scope: ExportScope, now: Date): AsyncGenerat
   };
   if (!person) {
     const departments = new Map((await listDepartments(db, org.id)).map((d) => [d.id, d.name]));
-    const rows = users.map((u): Cell[] => [u.name, u.personnel_no, u.email, u.phone ?? '', ROLE_LABELS[u.role], (u.department_id && departments.get(u.department_id)) || '', (u.manager_id && byId.get(u.manager_id)?.name) || '', u.employment?.startDate ? fmtDate(u.employment.startDate) : '', u.employment?.endDate ? fmtDate(u.employment.endDate) : '', u.active ? 'ja' : 'nein', (u.employment?.stays ?? []).map((x) => `${x.startDate ? fmtDate(x.startDate) : ''} bis ${fmtDate(x.endDate!)}`).join(', ')]);
-    yield { name: 'Tabellen/Personen.csv', content: Buffer.from(csvRows(['Person', 'Personalnummer', 'E-Mail', 'Telefon', 'Rolle', 'Abteilung', 'Vorgesetzt', 'Eintritt', 'Austritt', 'Aktiv', 'Frühere Beschäftigungen'], rows.map((r) => r.map(text)))) };
+    const groups = await groupsOf(db, org.id);
+    const rows = users.map((u): Cell[] => [u.name, u.personnel_no, u.email, u.phone ?? '', ROLE_LABELS[u.role], (u.department_id && departments.get(u.department_id)) || '', (u.manager_id && byId.get(u.manager_id)?.name) || '', u.employment?.startDate ? fmtDate(u.employment.startDate) : '', u.employment?.endDate ? fmtDate(u.employment.endDate) : '', u.active ? 'ja' : 'nein', (u.employment?.stays ?? []).map((x) => `${x.startDate ? fmtDate(x.startDate) : ''} bis ${fmtDate(x.endDate!)}`).join(', '), groups.get(u.id)?.name ?? '']);
+    yield { name: 'Tabellen/Personen.csv', content: Buffer.from(csvRows(['Person', 'Personalnummer', 'E-Mail', 'Telefon', 'Rolle', 'Abteilung', 'Vorgesetzt', 'Eintritt', 'Austritt', 'Aktiv', 'Frühere Beschäftigungen', 'Satzgruppe'], rows.map((r) => r.map(text)))) };
     const rated = await ratedProjects(db, org.id);
+    const amount = (x: number | null) => (x === null ? '' : String(x).replace('.', ','));
     const hours = (minutes: number | null) => (minutes === null ? null : Math.round(minutes / 0.6) / 100);
-    yield { name: 'Tabellen/Projekte.csv', content: Buffer.from(csvRows(['Nummer', 'Name', 'Kunde', 'Kostenstelle', 'Stundensatz netto', 'Satz Lehrlinge und Hilfskräfte', 'Satz Reisezeit', 'Pauschale pro Monat', 'Stunden pro Monat', 'Festpreis', 'Stundenbudget', 'Davon vor Fairhours', 'Aktiv'], rated.filter((p) => projects.some((x) => x.id === p.id)).map((p) => [p.code, p.name, p.customer, p.cost_center, ...[p.rate, p.helperRate, p.travelRate, p.monthlyPrice, hours(p.plannedMinutes), p.fixedPrice, hours(p.budgetMinutes), hours(p.priorMinutes)].map((x) => (x === null ? '' : String(x).replace('.', ','))), p.active ? 'ja' : 'nein'].map((v) => v ?? '')))) };
+    yield { name: 'Tabellen/Projekte.csv', content: Buffer.from(csvRows(['Nummer', 'Name', 'Kunde', 'Kostenstelle', 'Stundensatz netto', 'Satz Lehrlinge und Hilfskräfte', 'Satz Reisezeit', 'Satz je Gruppe', 'Pauschale pro Monat', 'Stunden pro Monat', 'Festpreis', 'Stundenbudget', 'Davon vor Fairhours', 'Aktiv'], rated.filter((p) => projects.some((x) => x.id === p.id)).map((p) => [p.code, p.name, p.customer, p.cost_center, ...[p.rate, p.helperRate, p.travelRate].map(amount), p.byGroup ? 'ja' : '', ...[p.monthlyPrice, hours(p.plannedMinutes), p.fixedPrice, hours(p.budgetMinutes), hours(p.priorMinutes)].map(amount), p.active ? 'ja' : 'nein'].map((v) => v ?? '')))) };
   }
   for (const t of personTables(db, org, projects, { drafts: !person })) {
     const rows = async function* () {

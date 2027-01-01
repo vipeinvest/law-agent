@@ -7,7 +7,7 @@ import { hasRole, requireSession } from '@/lib/auth';
 import { fmtDate, fmtH, fmtMonth, fmtRange, fmtTime, placeLabel, TYPE_LABELS, WEEKDAYS_SHORT } from '@/lib/format';
 import { nextMonth, prevMonth } from '@/lib/period';
 import { isTravel } from '@/domain/types';
-import { billOf, leftOf, NO_PROJECT, projectLabor, projectProgress, projectReport, projectsFor, readReport, reportQuery, usedOf, wholeMonths, type ReportView } from '@/lib/project-report';
+import { billOf, groupless, leftOf, NO_PROJECT, projectLabor, projectProgress, projectReport, projectsFor, readReport, reportQuery, usedOf, wholeMonths, type ReportView } from '@/lib/project-report';
 import { Card, EmptyState, Field, PageHeader, Stat } from '@/components/ui';
 import { Budget } from '../ProjectsTable';
 import { Bookings } from './Bookings';
@@ -39,6 +39,7 @@ export default async function ProjectPage({ params, searchParams }: { params: { 
   const bill = project ? billOf(project, report.lines, from, to) : null;
   const whole = project ? (await projectProgress(db, s.org, [project]))[project.id] : undefined;
   const used = usedOf(whole);
+  const without = project ? groupless(project, report.lines) : [];
   const left = leftOf(bill, labor, to, today);
   const total = report.work + report.travel;
   // what was planned is for months, and for everybody who works there
@@ -90,7 +91,16 @@ export default async function ProjectPage({ params, searchParams }: { params: { 
               ))}
             </div>
             {view.notes && <p className="text-xs text-muted mt-2">Was Fairhours selbst dazuschreibt, etwa wer eine Uhr beendet hat, bleibt weg.</p>}
-            {view.amounts && !bill && <p className="text-xs text-muted mt-2">{project?.monthlyPrice != null ? 'Die Pauschale gilt für ganze Monate. Für den Betrag den Zeitraum vom Monatsersten bis zum Monatsletzten wählen.' : project?.fixedPrice != null ? 'Beim Festpreis stehen im Nachweis nur die Stunden.' : 'Für den Betrag beim Projekt den Stundensatz oder die Pauschale eintragen.'}</p>}
+            {view.amounts && without.length > 0 && (
+              <p className="text-sm text-amber-800 mt-2 [overflow-wrap:anywhere]" data-testid="groupless">
+                Für den Betrag fehlt noch die Gruppe von {without.slice(0, 5).join(', ')}
+                {without.length > 5 && ` und ${without.length - 5} weiteren`}.{' '}
+                <Link className="underline font-medium" href="/admin/projekte/saetze">
+                  Gruppen zuordnen
+                </Link>
+              </p>
+            )}
+            {view.amounts && !bill && !without.length && <p className="text-xs text-muted mt-2">{project?.monthlyPrice != null ? 'Die Pauschale gilt für ganze Monate. Für den Betrag den Zeitraum vom Monatsersten bis zum Monatsletzten wählen.' : project?.fixedPrice != null ? 'Beim Festpreis stehen im Nachweis nur die Stunden.' : 'Für den Betrag beim Projekt den Stundensatz oder die Pauschale eintragen.'}</p>}
           </fieldset>
         )}
         <button className="btn-secondary btn-sm">Anzeigen</button>

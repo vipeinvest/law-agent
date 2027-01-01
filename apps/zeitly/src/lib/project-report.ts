@@ -16,6 +16,7 @@ import { hoursDecimal } from './export/common';
 import { orgRules, type OrgRow, type UserRow } from './org';
 import { prevMonth } from './period';
 import { isFrozenStatus, isLockedStatus, listOrgEntries, listProjectEntries, visibleUsers, toEntry, type EntryRow, type PeriodRow, type ProjectRow } from './repo';
+import { groupsOf, type RateGroup } from './rate-groups';
 import { assertProject } from './team';
 
 /** What stands for bookings without a project in the address and in the calls. */
@@ -35,6 +36,8 @@ export interface ReportLine {
   pause: number;
   /** An apprentice or helper, for whom the customer may pay less. */
   helper: boolean;
+  /** What the customer pays for them where the rate goes by the person. */
+  group: RateGroup | null;
   note: string | null;
   /** The note without what the app itself wrote into it: who ended a clock and why is not for customers. */
   done: string;
@@ -95,16 +98,16 @@ export async function projectsFor(db: DbClient, s: Session): Promise<{ projects:
 }
 
 /** `helperRate` and `travelRate` only where they differ from the rate; a project with a `monthlyPrice` or a `fixedPrice` for all of it has none of them. `plannedMinutes`: the hours a month it was worked out with, `budgetMinutes`: those for the whole project, `priorMinutes`: spent before they were kept here. */
-export type RatedProject = ProjectRow & Record<Price, number | null> & Record<Hours, number | null>;
+export type RatedProject = ProjectRow & Record<Price, number | null> & Record<Hours, number | null> & { /** The rate goes by the group of whoever worked. */ byGroup: boolean };
 type Price = 'rate' | 'helperRate' | 'travelRate' | 'monthlyPrice' | 'fixedPrice';
 type Hours = 'plannedMinutes' | 'budgetMinutes' | 'priorMinutes';
-const WITHOUT_PRICES: Record<Price, null> = { rate: null, helperRate: null, travelRate: null, monthlyPrice: null, fixedPrice: null };
+const WITHOUT_PRICES: Record<Price, null> & { byGroup: false } = { byGroup: false,  rate: null, helperRate: null, travelRate: null, monthlyPrice: null, fixedPrice: null };
 
 /** Projects with what an hour costs the customer. Only for admins: listProjects() leaves the rate out, it reaches everybody's screens. */
 export async function ratedProjects(db: DbClient, orgId: string): Promise<RatedProject[]> {
-  const { rows } = await db.query<ProjectRow & Record<'hourly_rate' | 'helper_rate' | 'travel_rate' | 'monthly_price' | 'fixed_price', string | null> & Record<'planned_minutes' | 'budget_minutes' | 'prior_minutes', number | null>>(`select * from zt_projects where org_id = $1 order by code`, [orgId]);
+  const { rows } = await db.query<ProjectRow & Record<'hourly_rate' | 'helper_rate' | 'travel_rate' | 'monthly_price' | 'fixed_price', string | null> & Record<'planned_minutes' | 'budget_minutes' | 'prior_minutes', number | null> & { by_group: boolean }>(`select * from zt_projects where org_id = $1 order by code`, [orgId]);
   const euros = (x: string | null) => (x === null ? null : Number(x));
-  return rows.map(({ hourly_rate, helper_rate, travel_rate, monthly_price, fixed_price, planned_minutes, budget_minutes, prior_minutes, ...p }) => ({ ...p, rate: euros(hourly_rate), helperRate: euros(helper_rate), travelRate: euros(travel_rate), monthlyPrice: euros(monthly_price), fixedPrice: euros(fixed_price), plannedMinutes: planned_minutes, budgetMinutes: budget_minutes, priorMinutes: prior_minutes }));
+  return rows.map(({ hourly_rate, helper_rate, travel_rate, monthly_price, fixed_price, planned_minutes, budget_minutes, prior_minutes, by_group, ...p }) => ({ ...p, byGroup: by_group, rate: euros(hourly_rate), helperRate: euros(helper_rate), travelRate: euros(travel_rate), monthlyPrice: euros(monthly_price), fixedPrice: euros(fixed_price), plannedMinutes: planned_minutes, budgetMinutes: budget_minutes, priorMinutes: prior_minutes }));
 }
 
 /** What the app adds to notes, taken off again. */
@@ -148,7 +151,10 @@ function laborOf(minutes: Map<string, number>, people: Map<string, { name: strin
   }
   return out;
 }
-const ratesOf = async (db: DbClient, orgId: string) => new Map((await db.query<Pick<UserRow, 'id' | 'name' | 'employment'>>(`select id, name, employment from zt_users where org_id = $1`, [orgId])).rows.map((u) => [u.id, { name: u.name, rate: hourlyRate(u), helper: !!u.employment?.helper }]));
+const ratesOf = async (db: DbClient, orgId: string) => {
+  const groups = await groupsOf(db, orgId);
+  return new Map((await db.query<Pick<UserRow, 'id' | 'name' | 'employment'>>(`select id, name, employment from zt_users where org_id = $1`, [orgId])).rows.map((u) => [u.id, { name: u.name, rate: hourlyRate(u), helper: !!u.employment?.helper, group: groups.get(u.id) ?? null }]));
+};
 
 export async function projectLabor(db: DbClient, orgId: string, lines: Array<Pick<ReportLine, 'userId' | 'minutes'>>): Promise<Labor> {
   const minutes = new Map<string, number>();
@@ -169,7 +175,7 @@ export async function projectTotals(db: DbClient, org: OrgRow, from: ISODate, to
     const key = e.project_id ?? NO_PROJECT;
     const people = perProject.get(key) ?? perProject.set(key, new Map()).get(key)!;
     people.set(e.user_id, (people.get(e.user_id) ?? 0) + minutes(e));
-    if (rated) (lines.get(key) ?? lines.set(key, []).get(key)!).push({ type: e.type, minutes: minutes(e), helper: !!rates.get(e.user_id)?.helper });
+    if (rated) (lines.get(key) ?? lines.set(key, []).get(key)!).push({ type: e.type, minutes: minutes(e), helper: !!rates.get(e.user_id)?.helper, group: rates.get(e.user_id)?.group ?? null });
   }
   return Object.fromEntries([...perProject].map(([key, people]) => {
     const { cost, unrated } = laborOf(people, rates);
@@ -233,10 +239,11 @@ export async function projectReport(db: DbClient, org: OrgRow, projectId: string
   const entries = only ? onProject.filter((e) => only.has(e.user_id)) : onProject;
   const nameOf = new Map(users.rows.map((u) => [u.id, u.name]));
   const gone = new Set(users.rows.flatMap((u) => (u.gone ? [u.id] : [])));
+  const groups = await groupsOf(db, org.id);
   const helpers = new Set(users.rows.flatMap((u) => (u.helper ? [u.id] : [])));
   const done = entries.filter((e) => e.duration_minutes !== null || (e.start_at && e.end_at));
   const lines = done
-    .map((e): ReportLine => ({ id: e.id, date: e.date, userId: e.user_id, name: nameOf.get(e.user_id) ?? 'Unbekannt', type: e.type, location: e.location, start: e.start_at, end: e.end_at, minutes: minutes(e), pause: e.start_at && e.end_at ? e.break_minutes : 0, helper: helpers.has(e.user_id), note: e.note, done: ownNote(e.note), gone: gone.has(e.user_id), locked: isLockedStatus(status(e)) }))
+    .map((e): ReportLine => ({ id: e.id, date: e.date, userId: e.user_id, name: nameOf.get(e.user_id) ?? 'Unbekannt', type: e.type, location: e.location, start: e.start_at, end: e.end_at, minutes: minutes(e), pause: e.start_at && e.end_at ? e.break_minutes : 0, helper: helpers.has(e.user_id), group: groups.get(e.user_id) ?? null, note: e.note, done: ownNote(e.note), gone: gone.has(e.user_id), locked: isLockedStatus(status(e)) }))
     .sort((a, b) => a.date.localeCompare(b.date) || a.name.localeCompare(b.name, 'de') || (a.start ?? '').localeCompare(b.start ?? ''));
   const people = new Map<string, { name: string; minutes: number }>();
   for (const l of lines) people.set(l.userId, { name: l.name, minutes: (people.get(l.userId)?.minutes ?? 0) + l.minutes });
@@ -249,7 +256,7 @@ export async function projectReport(db: DbClient, org: OrgRow, projectId: string
 /** Euros at an hourly rate, from the hours with two decimals as they stand on the paper: whoever checks it gets the same. */
 export const amountOf = (minutes: number, rate: number): number => Math.round((Math.round(hoursDecimal(minutes) * 100) * Math.round(rate * 100)) / 100) / 100;
 
-type Billable = Pick<ReportLine, 'type' | 'minutes' | 'helper'>;
+type Billable = Pick<ReportLine, 'type' | 'minutes' | 'helper'> & Partial<Pick<ReportLine, 'group'>>;
 export interface Bill {
   /** Hours with the same rate; one only when the project has a single rate for all of them. */
   parts: Array<{ label: string; minutes: number; rate: number; amount: number; /** The rate is the price of a month, for so many of them. */ months?: number }>;
@@ -259,24 +266,39 @@ export interface Bill {
 export const wholeMonths = (from: ISODate, to: ISODate): number =>
   from.endsWith('-01') && addDays(to, 1).endsWith('-01') ? (Number(to.slice(0, 4)) - Number(from.slice(0, 4))) * 12 + Number(to.slice(5, 7)) - Number(from.slice(5, 7)) + 1 : 0;
 
+/** The way has a price of its own. */
+const ownWay = (p: { travelRate: number | null }, l: Pick<Billable, 'type'>) => isTravel(l.type) && p.travelRate !== null;
+/** Who keeps a project with rates by group from having an amount, by name. */
+export const groupless = (p: Pick<RatedProject, 'byGroup' | 'travelRate'>, lines: ReportLine[]): string[] =>
+  p.byGroup ? [...new Set(lines.flatMap((l) => (!l.group && l.minutes > 0 && !ownWay(p, l) ? [l.name] : [])))].sort((a, b) => a.localeCompare(b, 'de')) : [];
+
 /** What the customer pays, null for a project without a price, and for a price of the month in a span that is none. The parts add up to the amount as they are printed. */
-export function billOf(p: Pick<RatedProject, 'rate' | 'helperRate' | 'travelRate' | 'monthlyPrice'>, lines: Billable[], from: ISODate, to: ISODate): Bill | null {
+export function billOf(p: Pick<RatedProject, 'rate' | 'helperRate' | 'travelRate' | 'monthlyPrice'> & { byGroup?: boolean }, lines: Billable[], from: ISODate, to: ISODate): Bill | null {
   if (p.monthlyPrice !== null) {
     const months = wholeMonths(from, to);
     const amount = Math.round(months * p.monthlyPrice * 100) / 100;
     return months ? { parts: [{ label: months === 1 ? 'Pauschale' : `Pauschale für ${months} Monate`, minutes: lines.reduce((n, l) => n + l.minutes, 0), rate: p.monthlyPrice, amount, months }], amount } : null;
   }
+  const sum = (all: Array<{ label: string; minutes: number; rate: number }>): Bill => {
+    const parts = all.filter((x) => x.minutes > 0).map((x) => ({ ...x, amount: amountOf(x.minutes, x.rate) }));
+    return { parts, amount: Math.round(parts.reduce((n, x) => n + x.amount, 0) * 100) / 100 };
+  };
+  if (p.byGroup) {
+    const [onTheWay, others] = [lines.filter((l) => ownWay(p, l)), lines.filter((l) => !ownWay(p, l))];
+    // an amount without somebody's hours would be too low, and nobody would see it
+    if (others.some((l) => !l.group && l.minutes > 0)) return null;
+    const groups = [...new Map(others.flatMap((l) => (l.group ? [[l.group.id, l.group]] : []))).values()].sort((a, b) => b.rate - a.rate || a.name.localeCompare(b.name, 'de'));
+    return sum([...groups.map((g) => ({ label: g.name, rate: g.rate, minutes: others.reduce((n, l) => n + (l.group?.id === g.id ? l.minutes : 0), 0) })), { label: 'Reisezeit', rate: p.travelRate ?? 0, minutes: onTheWay.reduce((n, l) => n + l.minutes, 0) }]);
+  }
   // a fee for the whole project is billed as agreed and not from the hours
   if (p.rate === null) return null;
   const sums = { work: 0, helper: 0, travel: 0 };
-  for (const l of lines) sums[isTravel(l.type) && p.travelRate !== null ? 'travel' : l.helper && p.helperRate !== null ? 'helper' : 'work'] += l.minutes;
-  const all = [
+  for (const l of lines) sums[ownWay(p, l) ? 'travel' : l.helper && p.helperRate !== null ? 'helper' : 'work'] += l.minutes;
+  return sum([
     { label: 'Arbeit', minutes: sums.work, rate: p.rate },
     { label: 'Lehrlinge und Hilfskräfte', minutes: sums.helper, rate: p.helperRate ?? p.rate },
     { label: 'Reisezeit', minutes: sums.travel, rate: p.travelRate ?? p.rate },
-  ];
-  const parts = all.filter((x) => x.minutes > 0).map((x) => ({ ...x, amount: amountOf(x.minutes, x.rate) }));
-  return { parts, amount: Math.round(parts.reduce((n, x) => n + x.amount, 0) * 100) / 100 };
+  ]);
 }
 
 /** What is left of it after the labour; nothing to say yet while hours have no cost rate or the month of a fixed price is not over. */

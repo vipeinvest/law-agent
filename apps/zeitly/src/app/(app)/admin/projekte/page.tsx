@@ -63,7 +63,7 @@ export default async function ProjectsPage() {
           {costly.length > 5 && <p className="mt-1 text-muted">und {costly.length - 5} weitere in der Liste</p>}
         </div>
       )}
-      <ProjectsTable projects={projects.map((p) => ({ id: p.id, code: p.code, name: p.name, customer: p.customer, costCenter: p.cost_center, color: p.color, billable: p.billable, active: p.active, rate: p.rate, helperRate: p.helperRate, travelRate: p.travelRate, monthlyPrice: p.monthlyPrice, plannedMinutes: p.plannedMinutes, fixedPrice: p.fixedPrice, budgetMinutes: p.budgetMinutes, priorMinutes: p.priorMinutes, progress: usedOf(progress[p.id]), now: month(p, hours[p.id], false), before: month(p, last[p.id]) }))} />
+      <ProjectsTable projects={projects.map((p) => ({ id: p.id, code: p.code, name: p.name, customer: p.customer, costCenter: p.cost_center, color: p.color, billable: p.billable, active: p.active, rate: p.rate, helperRate: p.helperRate, travelRate: p.travelRate, byGroup: p.byGroup, monthlyPrice: p.monthlyPrice, plannedMinutes: p.plannedMinutes, fixedPrice: p.fixedPrice, budgetMinutes: p.budgetMinutes, priorMinutes: p.priorMinutes, progress: usedOf(progress[p.id]), now: month(p, hours[p.id], false), before: month(p, last[p.id]) }))} />
     </div>
   );
 }

@@ -49,6 +49,7 @@ const ROUTES: Record<string, 'person' | 'week' | 'export' | 'admin' | 'payroll' 
   'admin/trade': 'admin',
   'admin/places': 'admin',
   'admin/projects': 'admin',
+  'admin/rate-groups': 'admin', // tests/db/rate-groups.test.ts
   'admin/projects/assign': 'admin', // tests/db/project-report.test.ts
   'admin/qualifications': 'week', // tests/db/qualifications.test.ts
   'admin/sick-claims': 'payroll', // tests/db/sick-subsidy.test.ts

@@ -25,6 +25,8 @@ interface P {
   /** Only where they differ from the rate. */
   helperRate: number | null;
   travelRate: number | null;
+  /** The rate goes by the group of whoever worked. */
+  byGroup: boolean;
   /** Instead of a rate: what the customer pays a month. */
   monthlyPrice: number | null;
   /** The hours a month that were planned for it. */
@@ -44,7 +46,7 @@ export interface Used {
   used: string;
 }
 type Row = P & { id: string; now: Month; before: Month; progress: Used | null };
-type Billing = 'hour' | 'month' | 'fixed';
+type Billing = 'hour' | 'group' | 'month' | 'fixed';
 
 function Hours({ m, planned }: { m: Month; planned: number | null }) {
   const beyond = m.minutes - (planned ?? 0);
@@ -77,7 +79,7 @@ export function Budget({ u, total }: { u: Used; total: number }) {
     </span>
   );
 }
-const EMPTY: P = { code: '', name: '', customer: '', costCenter: '', color: '#1f5f5b', billable: false, active: true, rate: null, helperRate: null, travelRate: null, monthlyPrice: null, plannedMinutes: null, fixedPrice: null, budgetMinutes: null, priorMinutes: null };
+const EMPTY: P = { code: '', name: '', customer: '', costCenter: '', color: '#1f5f5b', billable: false, active: true, rate: null, helperRate: null, travelRate: null, byGroup: false, monthlyPrice: null, plannedMinutes: null, fixedPrice: null, budgetMinutes: null, priorMinutes: null };
 const RATES = [
   { key: 'rate', label: 'Stundensatz netto (€)', example: 'z. B. 85' },
   { key: 'helperRate', label: 'Satz Lehrlinge, Hilfskräfte (€)', example: 'wie Stundensatz' },
@@ -112,15 +114,15 @@ export function ProjectsTable({ projects }: { projects: Row[] }) {
   const open = (p: P) => {
     setErr(null);
     setRates({ rate: asText(p.rate), helperRate: asText(p.helperRate), travelRate: asText(p.travelRate) });
-    setBilling(p.fixedPrice !== null ? 'fixed' : p.monthlyPrice !== null ? 'month' : 'hour');
+    setBilling(p.fixedPrice !== null ? 'fixed' : p.monthlyPrice !== null ? 'month' : p.byGroup ? 'group' : 'hour');
     setWhole({ fixed: asText(p.fixedPrice), budget: p.budgetMinutes ? formatHoursInput(p.budgetMinutes) : '', prior: p.priorMinutes ? formatHoursInput(p.priorMinutes) : '' });
     setMonthly(asText(p.monthlyPrice));
     setPlanned(p.plannedMinutes ? formatHoursInput(p.plannedMinutes) : '');
-    setEdit({ id: p.id, code: p.code, name: p.name, customer: p.customer, costCenter: p.costCenter, color: p.color, billable: p.billable, active: p.active, rate: p.rate, helperRate: p.helperRate, travelRate: p.travelRate, monthlyPrice: p.monthlyPrice, plannedMinutes: p.plannedMinutes, fixedPrice: p.fixedPrice, budgetMinutes: p.budgetMinutes, priorMinutes: p.priorMinutes });
+    setEdit({ id: p.id, code: p.code, name: p.name, customer: p.customer, costCenter: p.costCenter, color: p.color, billable: p.billable, active: p.active, rate: p.rate, helperRate: p.helperRate, travelRate: p.travelRate, byGroup: p.byGroup, monthlyPrice: p.monthlyPrice, plannedMinutes: p.plannedMinutes, fixedPrice: p.fixedPrice, budgetMinutes: p.budgetMinutes, priorMinutes: p.priorMinutes });
   };
   async function save() {
     if (!edit) return;
-    const amounts = Object.fromEntries(RATES.map(({ key }) => [key, billing === 'hour' && rates[key].trim() ? parseEuro(rates[key]) : null]));
+    const amounts = Object.fromEntries(RATES.map(({ key }) => [key, (billing === 'hour' || (billing === 'group' && key === 'travelRate')) && rates[key].trim() ? parseEuro(rates[key]) : null]));
     const monthlyPrice = billing === 'month' && monthly.trim() ? parseEuro(monthly) : null;
     const fixedPrice = billing === 'fixed' && whole.fixed.trim() ? parseEuro(whole.fixed) : null;
     // hours of a month are for prices of a month, those of the whole project for all others
@@ -130,11 +132,11 @@ export function ProjectsTable({ projects }: { projects: Row[] }) {
     if (billing === 'fixed' && (fixedPrice === null || fixedPrice > 99_999_999)) return setErr('Bitte den Festpreis als Betrag angeben, z. B. 48.000 oder 9.850,50.');
     if (billing !== 'month' && ((whole.budget.trim() && budgetMinutes === null) || (whole.prior.trim() && priorMinutes === null))) return setErr('Bitte die Stunden für das ganze Projekt als Zahl angeben, z. B. 520 oder 37,5.');
     if (billing !== 'fixed' && planned.trim() && plannedMinutes === null) return setErr('Bitte die kalkulierten Stunden als Zahl angeben, z. B. 40 oder 22,5.');
-    if (billing === 'hour' && RATES.some(({ key }) => rates[key].trim() && (amounts[key] === null || amounts[key]! > 9999))) return setErr('Bitte den Stundensatz als Betrag angeben, z. B. 85 oder 85,50.');
-    if (amounts.rate === null && (amounts.helperRate !== null || amounts.travelRate !== null)) return setErr('Bitte auch den Stundensatz angeben. Die anderen Sätze gelten nur an seiner Stelle.');
+    if ((billing === 'hour' || billing === 'group') && RATES.some(({ key }) => rates[key].trim() && (amounts[key] === null || amounts[key]! > 9999))) return setErr('Bitte den Stundensatz als Betrag angeben, z. B. 85 oder 85,50.');
+    if (billing === 'hour' && amounts.rate === null && (amounts.helperRate !== null || amounts.travelRate !== null)) return setErr('Bitte auch den Stundensatz angeben. Die anderen Sätze gelten nur an seiner Stelle.');
     setBusy(true);
     setErr(null);
-    const res = await fetch('/api/admin/projects', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...edit, customer: edit.customer || null, costCenter: edit.costCenter || null, color: edit.color || null, ...amounts, monthlyPrice, plannedMinutes, fixedPrice, budgetMinutes, priorMinutes }) });
+    const res = await fetch('/api/admin/projects', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...edit, customer: edit.customer || null, costCenter: edit.costCenter || null, color: edit.color || null, ...amounts, byGroup: billing === 'group', monthlyPrice, plannedMinutes, fixedPrice, budgetMinutes, priorMinutes }) });
     setBusy(false);
     if (!res.ok) return setErr((await res.json().catch(() => ({}))).error || 'Fehler');
     setEdit(null);
@@ -153,6 +155,9 @@ export function ProjectsTable({ projects }: { projects: Row[] }) {
               <button className="btn-secondary btn-sm" onClick={() => setList(!list)} aria-expanded={list}>
                 Mehrere auf einmal
               </button>
+              <Link className="btn-ghost btn-sm" href="/admin/projekte/saetze">
+                Stundensätze je Gruppe
+              </Link>
             </div>
           ) : (
             <div className="grid sm:grid-cols-3 lg:grid-cols-4 gap-3 items-end">
@@ -170,7 +175,8 @@ export function ProjectsTable({ projects }: { projects: Row[] }) {
               </Field>
               <Field label="Abrechnung" htmlFor="p-flat">
                 <select id="p-flat" className="input" value={billing} onChange={(e) => setBilling(e.target.value as Billing)}>
-                  <option value="hour">nach Stunden</option>
+                  <option value="hour">nach Stunden, ein Satz</option>
+                  <option value="group">nach Stunden, Satz je Gruppe</option>
                   <option value="month">Pauschale im Monat</option>
                   <option value="fixed">Festpreis für das ganze Projekt</option>
                 </select>
@@ -185,9 +191,9 @@ export function ProjectsTable({ projects }: { projects: Row[] }) {
                   <input id="p-fixed" className="input" inputMode="decimal" placeholder="z. B. 48.000" value={whole.fixed} onChange={(e) => setWhole({ ...whole, fixed: e.target.value })} />
                 </Field>
               )}
-              {billing === 'hour' && RATES.map(({ key, label, example }) => (
+              {(billing === 'hour' || billing === 'group') && RATES.filter((r) => billing === 'hour' || r.key === 'travelRate').map(({ key, label, example }) => (
                 <Field key={key} label={label} htmlFor={`p-${key}`}>
-                  <input id={`p-${key}`} className="input" inputMode="decimal" placeholder={example} value={rates[key]} onChange={(e) => setRates({ ...rates, [key]: e.target.value })} />
+                  <input id={`p-${key}`} className="input" inputMode="decimal" placeholder={billing === 'group' ? 'wie die Gruppe' : example} value={rates[key]} onChange={(e) => setRates({ ...rates, [key]: e.target.value })} />
                 </Field>
               ))}
               {billing !== 'month' && (
@@ -216,6 +222,11 @@ export function ProjectsTable({ projects }: { projects: Row[] }) {
                   <input type="checkbox" checked={edit.active} onChange={(e) => setEdit({ ...edit, active: e.target.checked })} /> aktiv
                 </label>
               </div>
+              {billing === 'group' && (
+                <p className="sm:col-span-3 lg:col-span-4 text-sm text-muted">
+                  Zum Beispiel Projektleitung 120 €, Zeichnen 75 €. Wer zu welcher Gruppe gehört, steht unter <Link className="underline" href="/admin/projekte/saetze">Stundensätze je Gruppe</Link>.
+                </p>
+              )}
               <div className="sm:col-span-3 lg:col-span-4 flex flex-wrap gap-2">
                 <button className="btn-primary btn-sm" onClick={save} disabled={busy || !edit.code || !edit.name}>
                   {busy ? <Spinner /> : 'Speichern'}
@@ -267,6 +278,7 @@ export function ProjectsTable({ projects }: { projects: Row[] }) {
                 <td data-label="Kostenstelle">{p.costCenter || '–'}</td>
                 <td data-label="Verrechenbar">
                   {p.billable ? 'ja' : 'nein'}
+                  {p.byGroup && <span className="block text-xs text-muted">Satz je Gruppe</span>}
                   {p.rate !== null && <span className="block text-xs text-muted">{fmtAmount(p.rate, 'eur')} je Stunde</span>}
                   {p.monthlyPrice !== null && <span className="block text-xs text-muted">{fmtAmount(p.monthlyPrice, 'eur')} im Monat</span>}
                   {p.fixedPrice !== null && <span className="block text-xs text-muted">{fmtAmount(p.fixedPrice, 'eur')} Festpreis</span>}
