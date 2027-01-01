@@ -22,7 +22,7 @@ function TabletPlace({ id, label, value, disabled, onChange }: { id: string; lab
   const { list, standard } = usePlaces();
   return (
     <select id={id} className="input" aria-label={label} value={value ?? ''} disabled={disabled} onChange={(e) => onChange((e.target.value || null) as EntryLocation | null)}>
-      <option value="">wie voreingestellt ({placeLabel(standard)})</option>
+      <option value="">wie im Dienstplan, sonst {placeLabel(standard)}</option>
       {[...list, ...(value && !list.includes(value) ? [value] : [])].map((l) => (
         <option key={l} value={l}>
           {placeLabel(l)}

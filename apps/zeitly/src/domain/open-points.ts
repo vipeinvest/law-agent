@@ -15,8 +15,8 @@ export function missingDays(days: DayResult[], today: ISODate, requested: Array<
 /** Days of weeks without a single shift, for people whose target comes from the roster: their work counts as plus from the first minute. */
 export function unplannedDays(days: DayResult[], byRoster: (date: ISODate) => boolean, weeks: Array<Pick<WeekResult, 'isoWeek' | 'roster'>>): DayResult[] {
   const planned = new Set(weeks.filter((w) => w.roster).map((w) => w.isoWeek));
-  // months approved before the weeks said so: hours to work that are no absence came from a shift
-  for (const d of days) if (d.targetMinutes > 0 && !d.absenceType && byRoster(d.date)) planned.add(isoWeekKey(d.date));
+  // months approved before the weeks said so: hours to work that are no absence and no holiday came from a shift
+  for (const d of days) if (d.targetMinutes > 0 && !d.absenceType && !d.isHoliday && byRoster(d.date)) planned.add(isoWeekKey(d.date));
   return days.filter((d) => !planned.has(isoWeekKey(d.date)) && !d.beforeAccount && byRoster(d.date));
 }
 

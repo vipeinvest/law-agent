@@ -14,7 +14,8 @@ import type { OrgRow, UserRow } from './org';
 import { isLockedStatus, listOrgAbsences, listPeriodsBetween, listUsers, recordsTime, visibleUsers } from './repo';
 import { shiftVersion, type ShiftRow, type ShiftVersion } from './repo-v2';
 import { ahead, getShift, knownVersion, settled } from './roster';
-import { fitsByItself, isEmployed, judge, mailOffers, offersOf, offerTo, offOn, sameTimes, seenAs, shiftText, stillOffered, surroundings } from './replacement';
+import { fitsByItself, isEmployed, judge, mailOffers, offersOf, offerTo, sameTimes, seenAs, shiftText, stillOffered, surroundings } from './replacement';
+import { offOn } from './work-ahead';
 import { assertCanManage, managersOf, sameTeam } from './team';
 
 /**

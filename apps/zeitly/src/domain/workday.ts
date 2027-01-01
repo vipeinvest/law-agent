@@ -81,7 +81,8 @@ export interface Workday {
 
 /**
  * Hours of a day by contract or roster. With a roster, nobody plans a shift for somebody who is away or on a public
- * holiday: then the days of the contract count, but only as many as the roster leaves open in that week.
+ * holiday: then the days of the contract count, but only as many as the roster leaves open in that week. Days off come
+ * first. A holiday gets what hours are left after them, and nothing when the shifts already have all of the contract.
  */
 function baseMinutesOf(date: ISODate, person: Employment, absences: Map<ISODate, AbsenceShare[]>, planned: Record<ISODate, number> | undefined, holidays: Map<ISODate, Holiday>): number {
   const emp = contractOn(person, date);
@@ -89,16 +90,24 @@ function baseMinutesOf(date: ISODate, person: Employment, absences: Map<ISODate,
   const contract = dailyTargetMinutes(emp, isoWeekday(date));
   if (emp.targetMode !== 'plan') return contract;
   if (planned?.[date]) return planned[date];
-  const awayUnplanned = (d: ISODate) => !planned?.[d] && (absences.has(d) || holidays.get(d)?.factor === 1) && isEmployed(emp, d) && dailyTargetMinutes(contractOn(person, d), isoWeekday(d)) > 0;
-  if (!awayUnplanned(date)) return 0;
+  const free = (d: ISODate) => !planned?.[d] && isEmployed(emp, d) && dailyTargetMinutes(contractOn(person, d), isoWeekday(d)) > 0;
+  const away = (d: ISODate) => free(d) && absences.has(d);
+  const holiday = (d: ISODate) => free(d) && !absences.has(d) && holidays.get(d)?.factor === 1;
+  if (!away(date) && !holiday(date)) return 0;
   const monday = weekStart(date);
   // a new contract starts with its own days: shifts and days off under another one before do not use them up. The other
   // way round nothing is left out, so a change never alters the days before it.
   const counts = (d: ISODate) => contractNo(person, d) >= contractNo(person, date) || sameWork(contractOn(person, d), emp);
   const all = Array.from(eachDay(monday, addDays(monday, 6)));
   const week = all.filter(counts);
-  const open = emp.workDays.length - all.filter((d) => !counts(d) && emp.workDays.includes(isoWeekday(d))).length - week.filter((d) => planned?.[d]).length;
-  return week.filter((d) => d < date && awayUnplanned(d)).length < open ? contract : 0;
+  const before = all.filter((d) => !counts(d) && emp.workDays.includes(isoWeekday(d)));
+  const open = emp.workDays.length - before.length - week.filter((d) => planned?.[d]).length;
+  if (away(date)) return week.filter((d) => d < date && away(d)).length < open ? contract : 0;
+  const first = [...week.filter(away), ...week.filter((d) => d < date && holiday(d))];
+  if (first.length >= open) return 0;
+  const sum = (days: ISODate[], of: (d: ISODate) => number) => days.reduce((n, d) => n + of(d), 0);
+  const hours = (d: ISODate) => dailyTargetMinutes(emp, isoWeekday(d));
+  return Math.min(contract, Math.max(0, emp.weeklyMinutes - sum(before, hours) - sum(week, (d) => planned?.[d] ?? 0) - sum(first, hours)));
 }
 
 /** `holidays`, `absences` and `planned` have to cover the whole calendar week of the day. */

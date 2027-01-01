@@ -4194,6 +4194,18 @@ test('split duty at two customers: planned in one go, named in the plan, and the
   await own.getByTestId('timer-start').click();
   await expect.poll(async () => (await (await ctx.request.get('/api/timer')).json()).projectId).toBe(schule);
   if (process.env.SHOT) await own.screenshot({ path: `${process.env.SHOT}/uhr-projekt.png`, fullPage: true });
+  // another project for this stretch stays chosen after the break
+  const choice = own.getByLabel('Projekt / Kostenstelle');
+  await own.getByTestId('timer-stop').click();
+  await expect(own.getByTestId('timer-start')).toBeVisible();
+  await choice.selectOption(praxis);
+  for (const _ of [1, 2]) {
+    await own.getByTestId('timer-start').click();
+    await expect.poll(async () => (await (await ctx.request.get('/api/timer')).json()).projectId).toBe(praxis);
+    await own.getByTestId('timer-stop').click();
+    await expect(own.getByTestId('timer-start')).toBeVisible();
+  }
+  await expect(choice).toHaveValue(praxis);
   await ctx.close();
 });
 

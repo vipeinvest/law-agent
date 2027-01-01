@@ -101,11 +101,15 @@ export function TimerCard({ over, userId, timeZone, initial, projects, recordMod
   useEffect(() => {
     if (clock.startedAt) setDraft({ location: clock.location, type: clock.type, projectId: clock.projectId });
   }, [clock.startedAt, clock.location, clock.type, clock.projectId]);
-  // the page stays open between two shifts: the next one may be somewhere else
+  // the page stays open between two shifts: the next one may be somewhere else. Within one shift the person's choice stays.
+  const upNext = JSON.stringify([shift?.id, shift?.projectId, place]);
+  const shownFor = useRef(upNext);
   useEffect(() => {
-    if (!clock.startedAt && shift) setDraft({ location: place, type: 'work', projectId: shift.projectId });
+    if (clock.startedAt || !shift || shownFor.current === upNext) return;
+    shownFor.current = upNext;
+    setDraft({ location: place, type: 'work', projectId: shift.projectId });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [clock.startedAt, shift?.id, shift?.projectId, place]);
+  }, [clock.startedAt, upNext]);
 
   // a refusal that arrives when this card is gone, or disappears with it, is listed by the queue instead
   const onScreen = useRef(true);

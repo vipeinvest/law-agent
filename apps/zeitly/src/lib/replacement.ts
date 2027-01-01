@@ -25,6 +25,7 @@ import { hello, mailPerson } from './mail-person';
 import { dutiesLeft } from './oncall';
 import { orgRules, userEmployment, type OrgRow, type UserRow } from './org';
 import { isForgotten } from './open-points';
+import { netOf, offOn, planEntry, workOf } from './work-ahead';
 import { getUser, listAbsences, listEntriesOf, listOrgAbsences, projectNames, toAbsence, toEntry, visibleUsers, type AbsenceRow, type EntryRow, type TimerRow } from './repo';
 import { listPublishedShifts, listShifts, shiftVersion, type ShiftRow, type ShiftVersion } from './repo-v2';
 import { getShift, isBooked, knownVersion, mailPlan, ofPeople, sameVersion, shiftLine, shiftTimes } from './roster';
@@ -103,41 +104,6 @@ export async function surroundings(db: DbClient, org: OrgRow, people: UserRow[],
 }
 type Surroundings = Awaited<ReturnType<typeof surroundings>>;
 
-const iso = (t: string) => new Date(t).toISOString();
-const planEntry = (x: ShiftRow, userId: string, tz: string): TimeEntry => ({ id: `plan-${x.id}`, userId, date: x.date, ...shiftTimes(x, tz), breakMinutes: x.break_minutes, durationMinutes: null, type: 'work', location: x.location, projectId: x.project_id, note: null, source: 'plan', status: 'open' });
-export const offOn = (absences: AbsenceRow[], userId: string, date: string) => absences.find((a) => a.user_id === userId && a.date_from <= date && a.date_to >= date && a.status === 'approved' && !a.half_day);
-
-/** What the person has worked and will work in these weeks: bookings, and the plan where nothing is booked yet. */
-function workOf(org: OrgRow, u: UserRow, at: Surroundings): TimeEntry[] {
-  const tz = org.time_zone;
-  const entries = at.entries.filter((e) => e.user_id === u.id);
-  const times = entries.map((e: EntryRow) => ({ date: e.date, type: e.type, startAt: e.start_at, endAt: e.end_at }));
-  const shifts = at.shifts.filter((x) => x.user_id === u.id);
-  const now = new Date().toISOString();
-  const plan = shifts
-    .filter((x) => !x.adopted_entry_id && !offOn(at.absences, u.id, x.date))
-    .flatMap((x) => {
-      const p = planEntry(x, u.id, tz);
-      const sameDay = entries.filter((e) => e.date === x.date && e.type === 'work');
-      if (p.endAt! <= now || sameDay.some((e) => !e.start_at)) return isBooked(x, shifts, times, tz) ? [] : [p];
-      // still to come or running: what is booked already does not replace the hours after it
-      const booked = sameDay.filter((e) => iso(e.start_at!) < p.endAt! && iso(e.end_at!) > p.startAt!).map((e) => iso(e.end_at!));
-      const rest = [p.startAt!, ...booked].sort().at(-1)!;
-      return rest >= p.endAt! ? [] : [{ ...p, startAt: rest, breakMinutes: booked.length ? 0 : p.breakMinutes }];
-    });
-  const timer = at.timers.find((t) => t.user_id === u.id);
-  const running: TimeEntry[] = [];
-  if (timer) {
-    // the clock goes on until now, or until the end of the shift it was started for
-    const startAt = iso(timer.started_at);
-    const soFar = [now, new Date(new Date(startAt).getTime() + 60_000).toISOString()].sort().at(-1)!;
-    const own = plan.filter((x) => x.startAt! < soFar && x.endAt! > startAt);
-    plan.splice(0, plan.length, ...plan.filter((x) => !own.includes(x)));
-    running.push({ id: 'clock', userId: u.id, date: toISODate(timer.started_at, tz), startAt, endAt: [soFar, ...own.map((x) => x.endAt!)].sort().at(-1)!, breakMinutes: Math.max(timer.break_minutes, ...own.map((x) => x.breakMinutes)), durationMinutes: null, type: timer.type, location: timer.location, projectId: null, note: null, source: 'timer', status: 'open' });
-  }
-  return [...entries.map(toEntry), ...plan, ...running];
-}
-
 /** What the law says about this work in the week of the shift; the average over 17 weeks is left to the monthly review. */
 function findings(org: OrgRow, u: UserRow, work: TimeEntry[], sh: ShiftRow, absences: AbsenceRow[]): Violation[] {
   const rules = orgRules(org);
@@ -150,8 +116,6 @@ function findings(org: OrgRow, u: UserRow, work: TimeEntry[], sh: ShiftRow, abse
   // a flexitime agreement is about hours people choose themselves, not about a shift they are asked for
   return all.filter((v, i) => v.severity !== 'info' && !['ENTRY_OPEN', 'ENTRY_ON_ABSENCE_DAY'].includes(v.code) && !v.code.startsWith('FLEX_') && all.findIndex((x) => x.date === v.date && x.message === v.message) === i);
 }
-
-const netOf = (e: TimeEntry) => Math.max(0, e.startAt && e.endAt ? minutesBetween(e.startAt, e.endAt) - e.breakMinutes : (e.durationMinutes ?? 0));
 
 /** Whether this person may and can take the shift. The law and what the shift needs decide about `no`, the person's own wishes never do. */
 export function judge(org: OrgRow, u: UserRow, sh: ShiftRow, at: Surroundings): Omit<Candidate, 'otherDepartment' | 'hasEmail' | 'phone' | 'offer' | 'fromWish' | 'self'> {
@@ -505,8 +469,11 @@ export function fitsByItself(org: OrgRow, u: UserRow, sh: ShiftRow, at: Surround
   const rules = orgRules(org);
   const months = [...new Set([monday, sunday].map((d) => d.slice(0, 7)))];
   const entries = workOf(org, u, at);
+  // a holiday only counts for what the roster leaves open of the contract
+  const plannedMinutes: Record<string, number> = { [sh.date]: shiftMinutes(sh.start_time, sh.end_time, sh.break_minutes) };
+  for (const e of entries) if (e.type === 'work') plannedMinutes[e.date] = (plannedMinutes[e.date] ?? 0) + netOf(e);
   const holidays = months
-    .flatMap((ym) => evaluatePeriod({ userId: u.id, year: Number(ym.slice(0, 4)), month: Number(ym.slice(5, 7)), rules, employment: userEmployment(u, rules), entries, absences: [], balanceStartMinutes: 0, now: '2100-01-01T00:00:00Z' }).days)
+    .flatMap((ym) => evaluatePeriod({ userId: u.id, year: Number(ym.slice(0, 4)), month: Number(ym.slice(5, 7)), rules, employment: userEmployment(u, rules), entries, plannedMinutes, absences: [], balanceStartMinutes: 0, now: '2100-01-01T00:00:00Z' }).days)
     .reduce((sum, d) => sum + (d.date >= monday && d.date <= sunday ? d.creditMinutes : 0), 0);
   return j.weekMinutes + holidays <= j.contractMinutes;
 }

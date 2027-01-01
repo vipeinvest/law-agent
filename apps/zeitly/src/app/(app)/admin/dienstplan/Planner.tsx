@@ -902,7 +902,7 @@ export function Planner({ monday, days, holidays, today, departments, department
             {!closed && fitting.length > 0 && (
               <div className="flex flex-wrap gap-1">
                 {fitting.map((t) => (
-                  <button key={t.id} className="btn-ghost btn-sm border border-line" onClick={() => setEditing({ ...editing, start: t.start, end: t.end, breakMinutes: t.breakMinutes, location: t.location, second: t.second, ...(t.projectId && { projectId: t.projectId }), ...(!(editing.id && !t.needs.length) && { needs: t.needs, needsChosen: true }) })}>
+                  <button key={t.id} className="btn-ghost btn-sm border border-line" onClick={() => setEditing({ ...editing, start: t.start, end: t.end, breakMinutes: t.breakMinutes, location: t.location, second: t.second, ...(!(editing.id && !t.projectId) && { projectId: t.projectId }), ...(!(editing.id && !t.needs.length) && { needs: t.needs, needsChosen: true }) })}>
                     {t.name}
                   </button>
                 ))}

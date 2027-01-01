@@ -99,6 +99,10 @@ export interface StaffRow {
   ageUnknown?: boolean;
 }
 
+/** The column for the superior. Also jobs: "Bert Bauer; Objektleiter" is a person, so these words alone make no headings. */
+const LEADS = /vorgesetzt|führungskraft|vorarbeiter|(team|objekt|abteilungs|bereichs|filial|betriebs|gruppen|schicht)-?leit(er|ung)/;
+const isLeadWord = (h: string) => LEADS.test(h.toLowerCase());
+
 const EMAIL = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]{2,}$/;
 const WEEKDAY = /^(mo|di|mi|do|fr|sa|so|(mon|diens|donners|frei|sams|sonn)tag|mittwoch)\.?$/;
 /** Hours or money, but not the hours of a week. */
@@ -112,7 +116,7 @@ const isPhone = (h: string) => ((words) => words.some((w) => PHONE.test(w)) && w
 const NEEDLES: Array<[StaffField, (h: string) => boolean]> = (
   [
     // before all others: "E-Mail Vorgesetzte" is not the person's own
-    ['manager', /vorgesetzt|führungskraft|vorarbeiter|(team|objekt|abteilungs|bereichs|filial|betriebs|gruppen|schicht)-?leit(er|ung)/],
+    ['manager', LEADS],
     ['email', /e-?mail/],
     ['phone', isPhone],
     // a mother tongue says something about the origin and is only taken when somebody chooses the column
@@ -150,12 +154,13 @@ const wordsOf = (h: string) => h.toLowerCase().split(/[^\p{L}]+/u).filter(Boolea
 const isHeading = (h: string) => DATE_HEADING.test(h.trim()) || (!HOURS.test(h) && !/^(seit|ab|am) \d|^[^\d]*\b20\d\d$/i.test(h) && NEEDLES.some(([, fits]) => fits(h.toLowerCase())) && wordsOf(h).every((w) => WORDS.test(w)));
 
 /** A heading with words of its own ("Std (Winter)"); says less than a real one, so it only counts in the first line. */
-const mayBeHeading = (h: string) => !/\d/.test(h) && !/^(mitarbeiter|dienstnehmer|arbeitnehmer|beschäftigte|personal)/i.test(h) && NEEDLES.some(([, fits]) => fits(h.toLowerCase())) && wordsOf(h).some((w) => WORDS.test(w));
+const mayBeHeading = (h: string) => !/\d/.test(h) && !isLeadWord(h) && !/^(mitarbeiter|dienstnehmer|arbeitnehmer|beschäftigte|personal)/i.test(h) && NEEDLES.some(([, fits]) => fits(h.toLowerCase())) && wordsOf(h).some((w) => WORDS.test(w));
 
 /** How many headings a line has; 0 when it is a person: an address gives it away, a number next to a single one ("Paul Klein", "Mitarbeiter", 20), or that single one being the job. */
 function headingsIn(row: string[]): number {
   const cells = filledCells(row);
   const found = cells.filter(isHeading);
+  if (found.every(isLeadWord)) return 0;
   if (cells.some((h) => EMAIL.test(h)) || (found.length === 1 && cells.some((h) => /^[+-]?\d[\d.,:/]*$/.test(h)))) return 0;
   const job = found.length === 1 && /^(mitarbeiter|dienstnehmer|arbeitnehmer|beschäftigte|person)/i.test(found[0]) && !isHeading(cells[0]) && !SIDE.test(cells[0].toLowerCase());
   return job ? 0 : found.length;
