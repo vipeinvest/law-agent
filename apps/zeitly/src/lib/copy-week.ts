@@ -35,6 +35,8 @@ export interface CopyOptions {
   absentAsOpen?: boolean;
   /** One of several weeks: when all of its months are closed it is counted, not refused. */
   oneOfMany?: boolean;
+  /** Shifts in turn: whose shifts a person gets instead of their own. Nobody gets a second one on a day that has one already. */
+  as?: Record<string, string>;
 }
 
 /**
@@ -54,14 +56,16 @@ export async function copyWeek(db: DbClient, s: Session, actor: AuditActor, from
     const before = await listAllShifts(c, s, fromMonday, fromSunday, team);
     const { taken: existing, open: existingOpen } = await listAllShifts(c, s, toMonday, sunday, team);
     const moved = <T extends ShiftRow>(rows: T[]): T[] => rows.map((sh) => ({ ...sh, date: addDays(sh.date, offset) }));
-    const src = moved(before.taken.filter((sh) => !opts.userIds || opts.userIds.includes(sh.user_id)));
+    const { as } = opts;
+    const taken = as ? team.flatMap((u) => before.taken.filter((sh) => sh.user_id === (as[u.id] ?? u.id)).map((sh) => ({ ...sh, user_id: u.id }))) : before.taken;
+    const src = moved(taken.filter((sh) => !opts.userIds || opts.userIds.includes(sh.user_id)));
     const srcOpen = opts.userIds ? [] : moved(before.open);
     const off = (await listOrgAbsences(c, s.org.id, toMonday, sunday, 'approved')).filter((a) => !a.half_day);
     const holidays = holidayMap(yearsInRange(toMonday, sunday), orgRules(s.org).extraHolidays);
     const works = (sh: ShiftRow) => opts.onHolidays || (holidays.get(sh.date)?.factor ?? 0) < 1;
     const has = (rows: ShiftRow[], sh: ShiftRow) => rows.some((e) => e.user_id === sh.user_id && e.date === sh.date && e.start_time === sh.start_time);
 
-    const wanted = src.filter((sh) => !has(existing, sh));
+    const wanted = src.filter((sh) => !has(existing, sh) && !(as && existing.some((e) => e.user_id === sh.user_id && e.date === sh.date)));
     const isOff = (sh: ShiftRow) => off.some((a) => a.user_id === sh.user_id && a.date_from <= sh.date && a.date_to >= sh.date);
     const working = wanted.filter((sh) => !isOff(sh));
     const chosen = working.filter(works);

@@ -1238,3 +1238,48 @@ test('a haulier: the day allowance of the drivers comes from their clock', async
   await shot('transport-zulage');
   await office.close();
 });
+
+test('a factory: one week is planned, and the groups move on by a shift every week', async ({ browser, baseURL }) => {
+  const tag = Array.from({ length: 6 }, () => String.fromCharCode(97 + Math.floor(Math.random() * 26))).join('');
+  const ctx = await browser.newContext({ baseURL, extraHTTPHeaders: { 'x-forwarded-for': `10.98.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}` }, viewport: { width: 1280, height: 900 } });
+  const page = await ctx.newPage();
+  await registerCompany(page, `Metall ${tag} GmbH`, 'Petra Metall', `petra@${tag}.at`);
+  const add = async (name: string, more: object = {}) => {
+    const r = await ctx.request.post('/api/admin/users', { data: { name, email: null, role: 'employee', personnelNo: null, managerId: null, employment: { weeklyMinutes: 2310, workDays: [1, 2, 3, 4, 5], recordMode: 'full', gleitzeit: false, vacationDaysPerYear: 25, openingBalanceMinutes: 0, allIn: false, targetMode: 'plan', ...more } } });
+    expect(r.status(), await r.text()).toBe(201);
+    return (await r.json()).user.id as string;
+  };
+  // four weeks without a holiday on Monday or Tuesday
+  const today = toISODate(new Date(), 'Europe/Vienna');
+  const free = (d: string) => !holidayMap([Number(d.slice(0, 4))]).has(d);
+  let monday = addDays(today, 15 - isoWeekday(today));
+  while (![0, 1, 7, 8, 14, 15, 21, 22].every((n) => free(addDays(monday, n)))) monday = addDays(monday, 7);
+  const on = (n: number) => addDays(monday, n);
+  const people: Array<[string, string, string]> = [['Josef Brandl', '06:00', '14:00'], ['Leo Huber', '06:00', '14:00'], ['Emre Celik', '14:00', '22:00'], ['Karin Wolf', '22:00', '06:00'], ['Peter Fuchs', '07:00', '16:00']];
+  for (const [name, start, end] of people) {
+    const userId = await add(name);
+    for (const n of [0, 1]) expect((await ctx.request.post('/api/admin/shifts', { data: { action: 'upsert', shift: { userId, date: on(n), start, end, breakMinutes: 30, location: 'office' } } })).ok()).toBe(true);
+  }
+  await page.goto(`/admin/dienstplan?w=${monday}`);
+  await page.waitForLoadState('networkidle');
+  await page.getByRole('button', { name: 'Weiter kopieren' }).click();
+  const sheet = page.getByRole('dialog');
+  await sheet.getByRole('checkbox', { name: /Schichten wechseln von Woche zu Woche/ }).check();
+  // the day shift stays out of it
+  await expect(sheet.getByRole('checkbox', { name: /06:00–14:00 Leo Huber, Josef Brandl|06:00–14:00 Josef Brandl, Leo Huber/ })).toBeChecked();
+  await expect(sheet.getByRole('checkbox', { name: /07:00–16:00 Peter Fuchs/ })).not.toBeChecked();
+  await sheet.getByRole('group', { name: 'Wer arbeitet nie nachts?' }).getByRole('checkbox', { name: 'Leo Huber' }).check();
+  await sheet.getByLabel('In wie viele Wochen danach?').selectOption('3');
+  const ways = sheet.getByTestId('ways').getByRole('listitem');
+  await expect(ways.filter({ hasText: 'Josef Brandl' })).toHaveText(/Josef Brandl: KW \d+ ab 14:00, KW \d+ ab 22:00, KW \d+ ab 06:00$/);
+  await expect(ways.filter({ hasText: 'Leo Huber' })).toHaveText(/Leo Huber: KW \d+ ab 14:00, KW \d+ ab 06:00, KW \d+ ab 14:00$/);
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/wechsel.png` });
+  await sheet.getByRole('button', { name: 'Kopieren' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'mit Schichtwechsel in die nächsten 3 Wochen übernommen' })).toBeVisible();
+  const starts: Record<string, string[]> = { 'Josef Brandl': ['14:00–22:00', '22:00–06:00', '06:00–14:00'], 'Leo Huber': ['14:00–22:00', '06:00–14:00', '14:00–22:00'], 'Peter Fuchs': ['07:00–16:00', '07:00–16:00', '07:00–16:00'] };
+  for (const week of [0, 1, 2]) {
+    await page.goto(`/admin/dienstplan?w=${on(7 * (week + 1))}`);
+    for (const [name, times] of Object.entries(starts)) await expect(page.getByRole('row', { name: new RegExp(name) }).getByRole('button', { name: new RegExp(times[week]) })).not.toHaveCount(0);
+  }
+  await ctx.close();
+});

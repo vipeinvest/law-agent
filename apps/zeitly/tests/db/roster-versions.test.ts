@@ -204,6 +204,31 @@ it('copying a week leaves out days off and holidays', async () => {
   expect(await copy({ onHolidays: true })).toEqual({ copied: 1, open: 0, locked: 0, absent: 1, holiday: 0 });
 });
 
+it('copying a week in turn gives everybody the shifts of the group before', async () => {
+  const give = (userId: string, date: string, start: string, end: string, more: object = {}) => post({ action: 'upsert', shift: { userId, date, start, end, breakMinutes: 30, ...more } });
+  for (const d of ['2027-02-01', '2027-02-02']) {
+    await give(u, d, '06:00', '14:00', { note: 'Presse 1' });
+    await give(other, d, '14:00', '22:00');
+  }
+  const rows = async () => (await b.db.query<{ name: string; date: string; start_time: string; note: string | null }>(`select u.name, s.date::text as date, s.start_time::text as start_time, s.note from zt_shifts s join zt_users u on u.id = s.user_id where s.date between '2027-02-08' and '2027-02-14' and u.id = any($1::uuid[]) order by s.date, s.start_time`, [[u, other]])).rows.map((r) => [r.name, r.date.slice(8), r.start_time.slice(0, 5), r.note]);
+  const turn = { action: 'copy', fromMonday: MON, toMonday: '2027-02-08', as: { [u]: other, [other]: u } };
+  await b.db.query(`insert into zt_absences (org_id, user_id, date_from, date_to, type, status) values ($1,$2,'2027-02-09','2027-02-09','vacation','approved')`, [b.orgId, u]);
+  expect(await post(turn)).toMatchObject({ copied: 3, absent: 1 });
+  const turned = [['Tobias Tausch', '08', '06:00', 'Presse 1'], ['Lukas Plan', '08', '14:00', null], ['Tobias Tausch', '09', '06:00', 'Presse 1']];
+  expect(await rows()).toEqual(turned);
+  // whoever has a shift on the day already does not get a second one
+  expect(await post(turn)).toMatchObject({ copied: 0 });
+  await b.db.query(`delete from zt_shifts where date >= '2027-02-08'`);
+  await give(u, '2027-02-08', '06:00', '14:00');
+  expect(await post(turn)).toMatchObject({ copied: 2, absent: 1 });
+});
+it('nobody gets the shifts of somebody whom the manager does not plan', async () => {
+  const boss = await b.addUser('manager', 'Franz Fremd');
+  const far = await b.addUser('employee', 'Frieda Fern', { startDate: '2026-01-01' }, boss);
+  await b.db.query(`insert into zt_shifts (org_id, user_id, date, start_time, end_time, status) values ($1,$2,'2027-02-01','06:00','14:00','published')`, [b.orgId, far]);
+  expect(await post({ action: 'copy', fromMonday: MON, toMonday: '2027-02-08', as: { [u]: far, [far]: u } })).toMatchObject({ copied: 0 });
+});
+
 describe('two shifts on one day', () => {
   const day = addDays(toISODate(new Date(), 'Europe/Vienna'), -1);
   const both = () => b.db.query(`insert into zt_shifts (org_id, user_id, date, start_time, end_time, status) values ($1,$2,$3,'10:00','14:00','published'), ($1,$2,$3,'17:00','21:00','published')`, [b.orgId, u, day]);
