@@ -924,3 +924,60 @@ test('a security company: the list brings duties, readiness and the papers of th
   await expect(list).not.toContainText('Hundeführerschein');
   await office.close();
 });
+
+test('the roster says where fewer people are planned than a place needs, and a tap fills it', async ({ browser, baseURL }) => {
+  const tag = Array.from({ length: 6 }, () => String.fromCharCode(97 + Math.floor(Math.random() * 26))).join('');
+  const office = await browser.newContext({ baseURL, extraHTTPHeaders: { 'x-forwarded-for': `10.95.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}` }, viewport: { width: 1280, height: 900 } });
+  const page = await office.newPage();
+  const shot = async (name: string) => {
+    if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/${name}.png`, fullPage: true });
+  };
+  await registerCompany(page, `Objekt ${tag} GmbH`, 'Robert Adler', `robert@${tag}.at`);
+  expect((await office.request.post('/api/admin/projects', { data: { code: 'WS', name: 'Werk Süd' } })).ok()).toBe(true);
+  // next week, all of it still to come
+  await page.goto('/admin/dienstplan');
+  await page.waitForLoadState('networkidle');
+  await expect(page.getByTestId('staffing-gaps')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Mindestbesetzung' }).click();
+  await page.getByLabel('Wo?').selectOption({ label: 'Werk Süd' });
+  await page.getByRole('button', { name: 'Sa', exact: true }).click();
+  await page.getByRole('button', { name: 'So', exact: true }).click();
+  await page.getByLabel('Auch an Feiertagen').check();
+  await page.getByLabel('Von', { exact: true }).fill('18:00');
+  await page.getByRole('button', { name: 'Speichern' }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'Beginn und Ende sind gleich' })).toBeVisible();
+  await page.getByLabel('Bis', { exact: true }).fill('06:00');
+  await page.getByLabel('Personen').fill('0');
+  await page.getByRole('button', { name: 'Speichern' }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'von 1 bis 50' })).toBeVisible();
+  await page.getByLabel('Personen').fill('2');
+  await shot('besetzung-fenster');
+  await page.getByRole('button', { name: 'Speichern' }).click();
+  await expect(page.getByTestId('staffing-rules')).toContainText('täglich 18:00–06:00, 2 Personen');
+  await page.getByRole('button', { name: 'Schließen' }).click();
+  const gaps = page.getByTestId('staffing-gaps').getByRole('button', { name: /Werk Süd/ });
+  await expect(gaps).toHaveCount(7);
+  await expect(gaps.first()).toContainText('Werk Süd · 2 Personen');
+  await shot('besetzung-plan');
+  // one tap writes it out as an open shift with everything filled in
+  await gaps.first().click();
+  await expect(page.getByLabel('Ende', { exact: true })).toHaveValue('06:00');
+  await page.getByRole('button', { name: 'Speichern' }).click();
+  await expect(gaps).toHaveCount(6);
+  await expect(page.getByTestId('open-shifts')).toContainText('Werk Süd');
+  // a phone shows one day; the others say how many are missing
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('group', { name: 'Tag', exact: true }).getByRole('button', { name: /^Di/ }).click();
+  await expect(page.getByRole('button', { name: /^Mi .*2 zu wenig/ })).toBeVisible();
+  await shot('besetzung-handy');
+  await page.getByRole('button', { name: 'Alle als offene Schichten eintragen' }).click();
+  await expect(page.getByText('12 offene Schichten eingetragen')).toBeVisible();
+  await expect(page.getByTestId('staffing-gaps')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^So .*2 offen$/ })).toBeVisible();
+  await page.getByRole('button', { name: 'Weitere', exact: true }).click();
+  await page.getByRole('button', { name: 'Mindestbesetzung' }).click();
+  page.once('dialog', (d) => d.accept());
+  await page.getByRole('button', { name: /^Löschen: Werk Süd/ }).click();
+  await expect(page.getByTestId('staffing-rules')).toHaveCount(0);
+  await office.close();
+});

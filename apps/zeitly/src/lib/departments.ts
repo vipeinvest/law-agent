@@ -113,6 +113,9 @@ export async function removeDepartment(db: Db, s: Session, actor: AuditActor, id
     const { departments, ...places } = (org[0].settings as { places?: { departments?: Record<string, string> } } | null)?.places ?? {};
     const left = Object.entries(departments ?? {}).filter(([, d]) => d !== id);
     if (departments) await c.query(`update zt_orgs set settings = settings || jsonb_build_object('places', $2::jsonb), updated_at = now() where id = $1`, [s.org.id, JSON.stringify({ ...places, ...(left.length && { departments: Object.fromEntries(left) }) })]);
+    // nobody is needed there any more
+    const { staffing } = (org[0].settings ?? {}) as { staffing?: Array<{ departmentId: string | null }> };
+    if (staffing?.some((r) => r.departmentId === id)) await c.query(`update zt_orgs set settings = settings || jsonb_build_object('staffing', $2::jsonb) where id = $1`, [s.org.id, JSON.stringify(staffing.filter((r) => r.departmentId !== id))]);
     if (rows[0]) await audit(c, actor, s.org.id, 'department.delete', 'department', id, rows[0], null);
   });
 }

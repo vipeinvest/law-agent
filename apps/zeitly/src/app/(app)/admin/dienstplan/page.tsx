@@ -9,6 +9,7 @@ import { companyBudget, hourlyRate, departmentsOf, listDepartments, pieceOf, sur
 import { listProjects } from '@/lib/repo';
 import { listTemplates, type ShiftRow } from '@/lib/repo-v2';
 import { guestsOf } from '@/lib/guests';
+import { staffingWeek } from '@/lib/staffing';
 import { sumOfBudgets } from '@/domain/budget';
 import { dailyTargetMinutes } from '@/domain/workday';
 import { isYouth } from '@/domain/youth';
@@ -36,6 +37,7 @@ export default async function RosterPage({ searchParams }: { searchParams: { w?:
   const [plan, open, openBefore, allProjects, templates, allDepartments] = await Promise.all([weekPlan(db, s, monday), openShifts(db, s, monday, addDays(monday, 6)), listOpenShifts(db, s, addDays(monday, -7), addDays(monday, -1)), listProjects(db, s.org.id, false), listTemplates(db, s.org.id), listDepartments(db, s.org.id)]);
   const usual = await lastPlaces(db, s.org, plan.users.map((u) => u.id), addDays(monday, 6));
   const guests = await guestsOf(db, s, monday, addDays(monday, 6));
+  const staffing = await staffingWeek(db, s, monday);
   const counts = worksFor(s.org, allDepartments);
   /** The department a shift counts for. */
   const worksAt = (x: ShiftRow) => counts(x, plan.users.find((u) => u.id === x.user_id)?.department_id);
@@ -111,6 +113,9 @@ export default async function RosterPage({ searchParams }: { searchParams: { w?:
           availability={plan.availability}
           usual={usual}
           guests={guests}
+          staffing={staffing.rules}
+          gaps={staffing.gaps.filter((g) => g.date >= today)}
+          staffed={allDepartments.filter((d) => canSeeCost || departments.some((x) => x.id === d.id)).map((d) => ({ id: d.id, name: d.name }))}
           replace={/^[0-9a-f-]{36}$/.test(searchParams.ersatz ?? '') ? searchParams.ersatz! : null}
           canAllowWeekend={canSeeCost && !orgRules(s.org).weekendWork}
           canAllowYouth={canSeeCost && !orgRules(s.org).youthHospitality}

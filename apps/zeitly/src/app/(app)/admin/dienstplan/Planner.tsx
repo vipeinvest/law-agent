@@ -2,13 +2,14 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import clsx from 'clsx';
-import { BadgeCheck, PhoneCall, Copy, CopyPlus, Euro, FolderKanban, ListChecks, Plus, Printer, Send, Trash2, X } from 'lucide-react';
+import { BadgeCheck, PhoneCall, Copy, CopyPlus, Euro, FolderKanban, ListChecks, Plus, Printer, Send, Trash2, Users, X } from 'lucide-react';
 import { Badge, Field, SeverityBadge, Spinner } from '@/components/ui';
 import { availabilityFor, availabilityOn, type Availability } from '@/domain/availability';
 import { AvailabilityEditor } from '@/components/AvailabilityEditor';
 import { Sheet } from '@/components/Sheet';
 import { ChangeShifts, type ShiftChange } from './ChangeShifts';
 import { Replacement } from './Replacement';
+import { Staffing, staffedPlace } from './Staffing';
 import { saysPlace } from '@/domain/places';
 import { ABSENCE_LABELS, availabilityText, fmtDate, fmtH, lacksText, placeLabel, WEEKDAYS_SHORT, fmtEuro, fmtNumber, partOfDay } from '@/lib/format';
 import Link from 'next/link';
@@ -21,6 +22,7 @@ import { lacking, type Held, type Qualification } from '@/domain/qualifications'
 import type { Guest } from '@/lib/guests';
 import type { UnderPlanned } from '@/lib/under-planned';
 import type { OpenShift } from '@/lib/replacement';
+import { shiftsForGap, shiftsForGaps, type StaffingGap, type StaffingRule } from '@/domain/staffing';
 import { useAfterTrial } from '@/components/after-trial';
 
 interface Shift {
@@ -104,6 +106,11 @@ interface Props {
   usual: Record<string, EntryLocation>;
   /** shifts that people of other teams work for a department of this manager */
   guests: Guest[];
+  /** how many people it takes at least, and where this week has fewer from today on */
+  staffing: StaffingRule[];
+  gaps: StaffingGap[];
+  /** departments that can be chosen for it, also without people in this plan */
+  staffed: Array<{ id: string; name: string }>;
   /** opens the search for a replacement of this shift, e.g. from a mail */
   replace: string | null;
   /** may say that the company works at weekends, which the check does not expect yet */
@@ -322,7 +329,7 @@ const PeopleRows = memo(function PeopleRows({ users, days, today, shownDay, shif
   );
 });
 
-export function Planner({ monday, days, holidays, today, departments, department, users: everybody, shifts, open: allOpen, outdated, drafts, printable, projects, projectNames, templates, qualifications, held, prevWeekCount, absences, availability, usual, guests: allGuests, replace, canAllowWeekend, canAllowYouth, askSplit, canSeeCost, costs, budgetWeekly, departmentsBudget }: Props) {
+export function Planner({ monday, days, holidays, today, departments, department, users: everybody, shifts, open: allOpen, outdated, drafts, printable, projects, projectNames, templates, qualifications, held, prevWeekCount, absences, availability, usual, guests: allGuests, staffing, gaps: allGaps, staffed, replace, canAllowWeekend, canAllowYouth, askSplit, canSeeCost, costs, budgetWeekly, departmentsBudget }: Props) {
   const router = useRouter();
   const places = usePlaces();
   const where = useCallback((x: Pick<Shift, 'location' | 'projectId'>) => [projectNames[x.projectId ?? ''], (!projectNames[x.projectId ?? ''] || saysPlace(x.location, true, places.standard)) && placeLabel(x.location)].filter(Boolean).join(' · '), [projectNames, places.standard]);
@@ -355,11 +362,14 @@ export function Planner({ monday, days, holidays, today, departments, department
     goBack.current = false;
     several.current?.focus();
   }, [busy, changing, picked]);
+  const [staffingOpen, setStaffingOpen] = useState(false);
   const [newTpl, setNewTpl] = useState<Partial<Template> | null>(null);
   // with the people of other departments who work for this one in the week
   const users = useMemo(() => everybody.filter((u) => !department || u.departmentId === department || shifts.some((x) => x.userId === u.id && x.departmentId === department)), [everybody, department, shifts]);
   const guests = useMemo(() => allGuests.filter((g) => !department || g.departmentId === department), [allGuests, department]);
   const open = useMemo(() => allOpen.filter((x) => !department || x.countsFor === department), [allOpen, department]);
+  /** With the rule each belongs to; on the page of a department only its own. */
+  const gaps = useMemo(() => allGaps.flatMap((g) => staffing.filter((r) => r.id === g.ruleId && (!department || r.departmentId === department)).map((rule) => ({ ...g, rule }))), [allGaps, staffing, department]);
   const here = useCallback((x: Shift) => !department || x.departmentId === department, [department]);
   /** Of what was chosen, what is on the page: another department or a change elsewhere takes shifts away. */
   const chosen = useMemo(() => {
@@ -484,6 +494,18 @@ export function Planner({ monday, days, holidays, today, departments, department
       setEditing(null);
       await changed();
     }
+  }
+  /** Writes out everything that is missing in this week, for somebody to be found. */
+  async function fillGaps() {
+    let n = 0;
+    for (const { ruleId, missing, dates, ...times } of shiftsForGaps(gaps)) {
+      const rule = staffing.find((r) => r.id === ruleId)!;
+      const d = await post({ action: 'open', shift: { ...times, date: dates[0], also: dates.slice(1), location: places.standard, projectId: rule.projectId, departmentId: rule.departmentId ?? department, needs: [], count: missing } });
+      if (!d) return router.refresh(); // what went before is in the plan
+      n += d.count;
+    }
+    await changed();
+    setMsg({ ok: true, text: `${n === 1 ? 'Eine offene Schicht' : `${n} offene Schichten`} eingetragen. Tipp eine an, um jemanden zu suchen.` });
   }
   async function remove(id: string) {
     const d = await post({ action: editing?.userId ? 'delete' : 'open_delete', id });
@@ -634,6 +656,11 @@ export function Planner({ monday, days, holidays, today, departments, department
         <Link className={clsx('btn-ghost btn-sm border border-line', less)} href="/admin/rufbereitschaft">
           <PhoneCall className="w-4 h-4" /> Rufbereitschaft
         </Link>
+        {!closed && (
+          <button className={clsx('btn-ghost btn-sm border border-line', less)} onClick={() => setStaffingOpen(true)}>
+            <Users className="w-4 h-4" /> Mindestbesetzung
+          </button>
+        )}
         {!closed && (
           <div className={clsx('ml-auto flex flex-wrap gap-1 items-center text-xs', less)}>
             <span className="text-muted mr-1">Vorlagen:</span>
@@ -843,13 +870,14 @@ export function Planner({ monday, days, holidays, today, departments, department
         {days.map((d, i) => {
           const planned = onDuty[i];
           const missing = open.filter((x) => x.date === d).length;
+          const short = gaps.filter((g) => g.date === d).reduce((n, g) => n + g.missing, 0);
           return (
-            <button key={d} aria-pressed={i === shownDay} aria-label={`${WEEKDAYS_SHORT[i]} ${fmtDate(d, { year: false })}, ${planned} im Dienst${missing ? `, ${missing} offen` : ''}${holidays[d] ? `, ${holidays[d].name}` : ''}`} onClick={() => setShownDay(i)} className={clsx('rounded-lg border py-1.5 text-center leading-tight tabular-nums', i === shownDay ? 'bg-brand text-brand-fg border-brand' : 'bg-white border-line', d === today && i !== shownDay && 'text-brand font-semibold')}>
+            <button key={d} aria-pressed={i === shownDay} aria-label={`${WEEKDAYS_SHORT[i]} ${fmtDate(d, { year: false })}, ${planned} im Dienst${missing ? `, ${missing} offen` : ''}${short ? `, ${short} zu wenig` : ''}${holidays[d] ? `, ${holidays[d].name}` : ''}`} onClick={() => setShownDay(i)} className={clsx('rounded-lg border py-1.5 text-center leading-tight tabular-nums', i === shownDay ? 'bg-brand text-brand-fg border-brand' : 'bg-white border-line', d === today && i !== shownDay && 'text-brand font-semibold')}>
               <span className="block text-xs">{WEEKDAYS_SHORT[i]}</span>
               <span className="block font-semibold">{Number(d.slice(8))}</span>
               <span className="block text-xs">
                 {planned || '–'}
-                {missing > 0 && <span className={clsx('font-semibold', i !== shownDay && 'text-red-700')}> +{missing}</span>}
+                {missing + short > 0 && <span className={clsx('font-semibold', i !== shownDay && 'text-red-700')}> +{missing + short}</span>}
               </span>
             </button>
           );
@@ -906,6 +934,36 @@ export function Planner({ monday, days, holidays, today, departments, department
               ))}
               <td className="text-right tabular-nums font-medium">{fmtH(open.reduce((sum, x) => sum + net(x), 0))}</td>
             </tr>
+            {gaps.length > 0 && (
+              <tr data-testid="staffing-gaps">
+                <td>
+                  <div className="font-medium">Es fehlt noch</div>
+                  <div className="text-xs text-muted">laut Mindestbesetzung</div>
+                  {!closed && !picked && (
+                    <button className="text-xs underline text-left min-h-[1.75rem]" onClick={fillGaps} disabled={busy !== null}>
+                      {busy === 'open' ? <Spinner /> : 'Alle als offene Schichten eintragen'}
+                    </button>
+                  )}
+                </td>
+                {days.map((d, i) => (
+                  <td key={d} className={clsx('align-top p-1', d < today && 'bg-gray-50/60', i !== shownDay && 'max-sm:hidden')}>
+                    <div className="space-y-1">
+                      {gaps
+                        .filter((g) => g.date === d)
+                        .map((g) => (
+                          <button key={`${g.ruleId} ${g.start} ${g.end}`} onClick={() => edit({ ...fromTemplate(d), ...shiftsForGap(g)[0], second: null, projectId: g.rule.projectId, departmentId: g.rule.departmentId ?? department, count: g.missing })} disabled={!!picked || closed} title="Als offene Schicht eintragen" className="w-full text-left rounded-lg px-2 py-1 text-xs border border-amber-300 bg-amber-50 text-amber-900 [overflow-wrap:anywhere]">
+                            <div className="font-semibold tabular-nums">
+                              {g.start}–{g.end}
+                            </div>
+                            <div>{[!department && staffedPlace(g.rule, staffed, projects), g.missing === 1 ? '1 Person' : `${g.missing} Personen`].filter(Boolean).join(' · ')}</div>
+                          </button>
+                        ))}
+                    </div>
+                  </td>
+                ))}
+                <td />
+              </tr>
+            )}
             <PeopleRows closed={closed} users={users} days={days} today={today} shownDay={shownDay} shifts={shifts} outdated={outdated} absences={absences} availability={availability} qualifications={qualifications} held={held} totals={totals} whole={whole} here={here} costs={canSeeCost ? labor.perUser : null} picked={picked} where={where} edit={edit} add={add} showWishes={setWishesOf} pick={pick} />
             {guests.length > 0 && (
               <tr data-testid="guests">
@@ -1159,6 +1217,8 @@ export function Planner({ monday, days, holidays, today, departments, department
           <p className="text-xs text-muted mt-3">Hier steht, was in dieser Woche gilt. Wer die App verwendet, trägt es unter „Verfügbarkeit“ selbst ein.</p>
         </Sheet>
       )}
+
+      {staffingOpen && <Staffing rules={staffing} departments={staffed} department={department} projects={projects} onClose={() => setStaffingOpen(false)} />}
 
       {newTpl && (
         <Sheet title="Schichtvorlage" onClose={() => editTemplate(null)}>
