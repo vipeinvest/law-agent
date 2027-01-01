@@ -235,6 +235,9 @@ type Editing = Partial<Shift> & { removed?: boolean; /** only for a new shift */
 
 const PICKED = 'ring-2 ring-brand';
 
+/** So many without a shift still have a row of their own. */
+const MANY_IDLE = 5;
+
 /** On its own, so that a plan for hundreds of people is not drawn again with every key pressed in a window above it. */
 const PeopleRows = memo(function PeopleRows({ users, days, today, shownDay, shifts, outdated, absences, availability, duties, qualifications, held, totals, whole, here, costs, picked, where, edit, add, showWishes, pick, closed }: Pick<Props, 'users' | 'days' | 'today' | 'shifts' | 'outdated' | 'absences' | 'availability' | 'duties' | 'qualifications' | 'held'> & {
   shownDay: number;
@@ -257,9 +260,14 @@ const PeopleRows = memo(function PeopleRows({ users, days, today, shownDay, shif
 }) {
   const byPerson = new Map<string, Shift[]>();
   for (const x of shifts) byPerson.set(x.userId, [...(byPerson.get(x.userId) ?? []), x]);
+  const [everybody, setEverybody] = useState(false);
+  // a caterer has dozens who come when needed: those with nothing in this week are only names
+  const idle = users.filter((u) => !u.weeklyMinutes && !byPerson.has(u.id) && !outdated.some((x) => x.userId === u.id) && !days.some((d) => duties[`${u.id} ${d}`] || absenceOn(absences, u.id, d) || availabilityOn(availability[u.id] ?? [], d).length));
+  const folded = idle.length > MANY_IDLE;
+  const shown = folded && !everybody ? users.filter((u) => !idle.includes(u)) : users;
   return (
     <>
-      {users.map((u) => (
+      {shown.map((u) => (
         <tr key={u.id}>
           <td className="[overflow-wrap:anywhere] hyphens-auto">
             <button className="font-medium text-left hover:underline" onClick={() => (picked ? pick((byPerson.get(u.id) ?? []).filter(here).map((x) => x.id)) : showWishes(u.id))} title={picked ? 'Alle Schichten dieser Person wählen' : 'Verfügbarkeit ansehen und eintragen'}>
@@ -335,6 +343,18 @@ const PeopleRows = memo(function PeopleRows({ users, days, today, shownDay, shif
           </td>
         </tr>
       ))}
+      {folded && (
+        <tr>
+          {/* on a phone there are three columns only: a wider cell would push them aside */}
+          <td colSpan={3} className="text-sm [overflow-wrap:anywhere] whitespace-normal" data-testid="idle-people">
+            <button className="underline text-left" onClick={() => setEverybody(!everybody)} aria-expanded={everybody}>
+              {everybody ? 'Personen nach Bedarf ohne Schicht ausblenden' : `${idle.length} weitere kommen nach Bedarf und haben diese Woche keine Schicht`}
+            </button>
+            {!everybody && <div className="text-xs text-muted">{idle.map((u) => u.name).join(', ')}</div>}
+          </td>
+          <td colSpan={days.length - 1} className="max-sm:hidden" />
+        </tr>
+      )}
     </>
   );
 });

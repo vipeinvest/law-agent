@@ -194,7 +194,7 @@ export function Replacement({ shiftId, onClose }: { shiftId: string; onClose: (d
               )}
               {canAsk && same > 1 && (
                 <p className="text-sm rounded-lg bg-blue-50 text-blue-900 px-3 py-2 mb-2" data-testid="same-shifts">
-                  Diese Schicht ist noch {same}-mal frei. Frag alle auf einmal: Wer zusagt, bekommt die nächste.
+                  Diese Schicht ist noch {same}-mal frei.{!open && ' Frag alle auf einmal: Wer zusagt, bekommt die nächste.'}
                 </p>
               )}
               {canAsk && askable.length > 2 && (

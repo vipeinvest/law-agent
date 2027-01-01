@@ -1100,3 +1100,56 @@ test('the open shifts of a week find their people by themselves, and it can be t
   await expect(page.getByText(/2 Schichten eingeteilt, als Entwurf.* 2 bleiben offen: keine Vertragsstunden mehr frei\./)).toBeVisible();
   await office.close();
 });
+
+test('a caterer: many who come when needed stay out of the way, and one question is enough for three waiters', async ({ browser, baseURL }) => {
+  const tag = Array.from({ length: 6 }, () => String.fromCharCode(97 + Math.floor(Math.random() * 26))).join('');
+  const office = await browser.newContext({ baseURL, extraHTTPHeaders: { 'x-forwarded-for': `10.96.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}` }, viewport: { width: 1280, height: 900 } });
+  const page = await office.newPage();
+  const shot = async (name: string) => {
+    if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/${name}.png`, fullPage: true });
+  };
+  await registerCompany(page, `Tafel ${tag} GmbH`, 'Nora Fest', `nora@${tag}.at`);
+  const post = async (url: string, data: object) => {
+    const r = await office.request.post(url, { data });
+    expect(r.ok(), await r.text()).toBe(true);
+  };
+  const called = ['Anna', 'Bert', 'Cem', 'Dora', 'Emil', 'Fina', 'Gerd'];
+  for (const name of called)
+    await post('/api/admin/users', { name: `${name} Hilfe`, email: `${name.toLowerCase()}@${tag}.at`, role: 'employee', personnelNo: null, managerId: null, employment: { weeklyMinutes: 0, targetMode: 'plan', casual: true, workDays: [1, 2, 3, 4, 5], recordMode: 'full', gleitzeit: false, vacationDaysPerYear: 25, openingBalanceMinutes: 0, allIn: false } });
+  const d = new Date(Date.UTC(new Date().getUTCFullYear() + 1, 1, 1));
+  d.setUTCDate(1 + ((8 - d.getUTCDay()) % 7));
+  const monday = d.toISOString().slice(0, 10);
+  await post('/api/admin/shifts', { action: 'open', shift: { date: monday, start: '15:00', end: '22:00', breakMinutes: 30, location: 'field', count: 3 } });
+  await page.goto(`/admin/dienstplan?w=${monday}`);
+  await page.waitForLoadState('networkidle');
+  const idle = page.getByTestId('idle-people');
+  const cells = page.getByRole('button', { name: /^Schicht hinzufügen: .* Hilfe, / });
+  await expect(idle).toContainText('7 weitere kommen nach Bedarf');
+  await expect(idle).toContainText('Anna Hilfe, Bert Hilfe');
+  await expect(cells).toHaveCount(0);
+  await shot('catering-plan');
+  await idle.getByRole('button').click();
+  await expect(cells).toHaveCount(49);
+  await idle.getByRole('button').click();
+
+  await page.getByTestId('open-shifts').getByRole('button', { name: /15:00–22:00/ }).first().click();
+  await page.getByRole('button', { name: 'Jemanden finden' }).click();
+  const find = page.getByRole('dialog', { name: 'Wer übernimmt die Schicht?' });
+  await expect(find.getByTestId('same-shifts')).toHaveText('Diese Schicht ist noch 3-mal frei. Frag alle auf einmal: Wer zusagt, bekommt die nächste.');
+  await find.getByRole('button', { name: 'Alle 7 auswählen' }).click();
+  await find.getByRole('button', { name: '7 Personen fragen' }).click();
+  await expect(find.getByText('gefragt', { exact: true })).toHaveCount(7);
+  await expect(find.getByTestId('same-shifts')).toHaveText('Diese Schicht ist noch 3-mal frei.');
+  page.on('dialog', (x) => x.accept());
+  await find.getByRole('button', { name: 'Anna Hilfe einteilen' }).click();
+  await expect(page.getByText('Anna Hilfe übernimmt die Schicht.')).toBeVisible();
+  // the others can still agree to the two that are left
+  await expect(page.getByTestId('open-shifts').getByRole('button', { name: /6 gefragt/ })).toHaveCount(2);
+  await page.setViewportSize({ width: 360, height: 740 });
+  await expect(idle).toContainText('6 weitere');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+  const cell = await page.getByTestId('open-shifts').getByRole('button', { name: /6 gefragt/ }).first().boundingBox();
+  expect(cell!.width).toBeGreaterThan(90);
+  await shot('catering-handy');
+  await office.close();
+});
