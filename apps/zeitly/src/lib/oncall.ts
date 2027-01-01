@@ -31,6 +31,7 @@ export const rotaSchema = z.object({
   from: isoDate,
   weeks: z.number().int().min(1).max(52),
   people: z.array(z.string().uuid()).min(1).max(30),
+  every: z.number().int().min(1).max(60).optional(),
   start: clockTime,
   end: clockTime,
   friday: clockTime.optional(),
@@ -173,8 +174,8 @@ async function rotaOf(db: DbClient, s: Session, r: z.infer<typeof rotaSchema>) {
 
 export async function previewRota(db: DbClient, s: Session, r: z.infer<typeof rotaSchema>): Promise<RotaPreview> {
   const { team, days } = await rotaOf(db, s, r);
-  // week by week, as the turns go
-  const weeks = Array.from({ length: r.weeks }, (_, i) => days.filter((d) => d.date >= addDays(r.from, i * 7) && d.date < addDays(r.from, i * 7 + 7)));
+  // as the turns go: week by week, or one duty after the other
+  const weeks = r.every ? days.map((d) => [d]) : Array.from({ length: r.weeks }, (_, i) => days.filter((d) => d.date >= addDays(r.from, i * 7) && d.date < addDays(r.from, i * 7 + 7)));
   return { blocks: weeks.flatMap((w) => dutyBlocks(w).map((b) => ({ name: team.find((u) => u.id === b.days[0].userId)!.name, text: dutyText(b.days) }))), hints: await dutyHints(db, s, team, days) };
 }
 

@@ -11,8 +11,10 @@ export const DAYS_OFF = ['whole', 'same', 'none'] as const;
 export interface Rota {
   from: ISODate;
   weeks: number;
-  /** In turn, a week each. */
+  /** In turn, a week each, or with `every` a day each. */
   people: string[];
+  /** On call only every so many days, as pharmacies of a town take turns, and the next person each time; 1 is every day. */
+  every?: number;
   start: string;
   end: string;
   /** Where Friday is short: when it begins on that day. */
@@ -23,14 +25,16 @@ export interface Rota {
 
 export const overnight = (d: Pick<DutyDay, 'start' | 'end'>): boolean => d.end <= d.start;
 
-/** Who is on call when, changing every week on the weekday of the first day. */
+/** Who is on call when, changing every week on the weekday of the first day, or with every duty. */
 export function rotaDays(r: Rota, isHoliday: (d: ISODate) => boolean): Array<DutyDay & { userId: string }> {
   // around the clock goes on where the night before ended
   const whole = overnight(r) ? r.end : '00:00';
+  let turn = 0;
   return [...eachDay(r.from, addDays(r.from, r.weeks * 7 - 1))].flatMap((date, i) => {
+    if (r.every && i % r.every) return [];
     const off = isoWeekday(date) > 5 || isHoliday(date);
     if (off && r.daysOff === 'none') return [];
-    const userId = r.people[Math.floor(i / 7) % r.people.length];
+    const userId = r.people[(r.every ? turn++ : Math.floor(i / 7)) % r.people.length];
     return [{ userId, date, ...(off && r.daysOff === 'whole' ? { start: whole, end: whole } : { start: (isoWeekday(date) === 5 && !off && r.friday) || r.start, end: r.end }) }];
   });
 }

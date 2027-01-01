@@ -23,6 +23,13 @@ describe('who is on call when', () => {
     expect(days).toHaveLength(35);
     expect([0, 6, 7, 14, 21, 28].map((i) => days[i].userId)).toEqual(['a', 'a', 'b', 'a', 'b', 'a']);
   });
+  it('a duty only every few days, as pharmacies take turns in a town, with the next person each time', () => {
+    const days = rota({ weeks: 3, people: ['a', 'b', 'c'], every: 5 });
+    expect(days.map((d) => `${d.date.slice(5)} ${d.userId}`)).toEqual(['01-11 a', '01-16 b', '01-21 c', '01-26 a', '01-31 b']);
+    expect(brief(days).slice(0, 2)).toEqual(['11 17:00-08:00', '16 08:00-08:00']);
+    // every day somebody else; whoever would have a day off in between does not lose the turn
+    expect(rota({ people: ['a', 'b'], every: 1, daysOff: 'none' }, '2027-01-12').map((d) => d.date.slice(8) + d.userId)).toEqual(['11a', '13b', '14a', '15b']);
+  });
   it('days in a row are one stretch', () => {
     const blocks = dutyBlocks([...rota(), ...rota({ from: '2027-02-01', daysOff: 'none', start: '08:00', end: '16:00' })]);
     expect(blocks.map((b) => dutyText(b.days))).toEqual(['Mo, 11.1. – So, 17.1.: Mo–Fr 17:00–08:00, Sa, So 08:00–08:00 (24 h)', 'Mo, 1.2. – Fr, 5.2., 08:00–16:00']);

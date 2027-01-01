@@ -99,6 +99,16 @@ describe('planning', () => {
     expect(again.body.hints).toContain('An diesen Tagen ist auch schon eingeteilt: Anna Arm');
   });
 
+  it('a night every few days goes round person by person', async () => {
+    const rota = { from: MONDAY, weeks: 3, people: [anna, bert], every: 5, start: '18:00', end: '08:00', daysOff: 'same' };
+    await b.as(nina);
+    const seen = (await b.call(admin.POST, { body: { action: 'preview', ...rota } })).body.blocks;
+    expect(seen.map((x: { name: string }) => x.name.split(' ')[0])).toEqual(['Anna', 'Bert', 'Anna', 'Bert', 'Anna']);
+    expect((await plan(nina, rota)).body.days).toBe(5);
+    expect(await days(bert)).toHaveLength(2);
+    expect((await plan(nina, { ...rota, every: 0 })).status).toBe(400);
+  });
+
   it('only for the own team, and by nobody else', async () => {
     expect((await plan(nina, { people: [anna, fremd] })).status).toBe(404);
     expect((await plan(anna)).status).toBe(401);

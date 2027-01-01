@@ -42,14 +42,18 @@ function PlanDutyOpen({ people, from, hours, primary }: { people: Person[]; from
   );
 }
 
+/** What does not fit is 0, so that the form can say so; "every day" is a choice of its own. */
+const everyDays = (s: string) => (/^\d{1,2}$/.test(s.trim()) && Number(s) > 1 ? Number(s) : 0);
+
 function PlanSheet({ people, from, hours, onClose, onSaved }: { people: Person[]; from: string; hours: { start: string; end: string; friday?: string }; onClose: () => void; onSaved: (notTold: string[]) => void }) {
   const router = useRouter();
   const [r, setR] = useState<Rota>({ from, weeks: 4, people: [], ...hours, daysOff: 'whole' });
   const [weeks, setWeeks] = useState('4');
+  const [every, setEvery] = useState('5');
   const [seen, setSeen] = useState<(RotaPreview & { of: Rota }) | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const ready = r.people.length > 0 && !!r.from && !!r.start && !!r.end && r.weeks >= 1 && r.weeks <= 52;
+  const ready = r.people.length > 0 && !!r.from && !!r.start && !!r.end && r.weeks >= 1 && r.weeks <= 52 && (r.every === undefined || (r.every >= 1 && r.every <= 60));
   // what is saved is what was shown: the plan is worked out again after every change
   useEffect(() => {
     if (!ready) return;
@@ -66,6 +70,7 @@ function PlanSheet({ people, from, hours, onClose, onSaved }: { people: Person[]
     };
   }, [r, ready]);
   const shown = ready && seen?.of === r ? seen : null;
+  const rhythm = r.every === undefined ? 'week' : r.every === 1 ? 'day' : 'some';
   const turn = (id: string) => r.people.indexOf(id) + 1;
 
   async function save(e: FormEvent) {
@@ -94,8 +99,31 @@ function PlanSheet({ people, from, hours, onClose, onSaved }: { people: Person[]
               </li>
             ))}
           </ul>
-          <p className="text-xs text-muted mt-1">Jede Person hat eine Woche, in der Reihenfolge, in der du sie anhakst.</p>
+          <p className="text-xs text-muted mt-1">In der Reihenfolge, in der du sie anhakst.</p>
         </fieldset>
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Wechsel" htmlFor="d-turn">
+            <select id="d-turn" className="input" value={rhythm} onChange={(e) => setR({ ...r, every: e.target.value === 'week' ? undefined : e.target.value === 'day' ? 1 : everyDays(every) })}>
+              <option value="week">jede Woche</option>
+              <option value="day">jeden Tag</option>
+              <option value="some">Dienst nur alle paar Tage</option>
+            </select>
+          </Field>
+          {rhythm === 'some' && (
+            <Field label="Alle wie viele Tage?" htmlFor="d-every" hint="5 heißt: jeder fünfte Tag">
+              <input
+                id="d-every"
+                inputMode="numeric"
+                className="input"
+                value={every}
+                onChange={(e) => {
+                  setEvery(e.target.value);
+                  setR({ ...r, every: everyDays(e.target.value) });
+                }}
+              />
+            </Field>
+          )}
+        </div>
         <div className="grid grid-cols-2 gap-3">
           <Field label="Erster Tag" htmlFor="d-from">
             <input id="d-from" type="date" className="input" value={r.from} onChange={(e) => setR({ ...r, from: e.target.value })} />
@@ -129,7 +157,7 @@ function PlanSheet({ people, from, hours, onClose, onSaved }: { people: Person[]
             <option value="none">keine Rufbereitschaft</option>
           </select>
         </Field>
-        {!ready && <p className="text-sm text-muted">{r.weeks < 1 || r.weeks > 52 ? 'Bitte 1 bis 52 Wochen angeben.' : !r.people.length ? 'Hak an, wer an die Reihe kommt. Dann siehst du hier den Plan.' : 'Bitte den ersten Tag und beide Zeiten angeben.'}</p>}
+        {!ready && <p className="text-sm text-muted">{r.weeks < 1 || r.weeks > 52 ? 'Bitte 1 bis 52 Wochen angeben.' : !r.people.length ? 'Hak an, wer an die Reihe kommt. Dann siehst du hier den Plan.' : r.every !== undefined && (r.every < 1 || r.every > 60) ? 'Bitte 2 bis 60 Tage angeben.' : 'Bitte den ersten Tag und beide Zeiten angeben.'}</p>}
         {shown && (
           <>
             <ul className="text-sm max-h-[30dvh] overflow-auto divide-y divide-line border border-line rounded-lg" data-testid="rota-preview">
