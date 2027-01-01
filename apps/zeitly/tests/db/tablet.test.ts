@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { restAtThisHour } from '../helpers/rest';
 import { createBench, nextHeadersMock, tabletJar, TZ, type Bench } from '../helpers/app';
 
 vi.mock('next/headers', () => nextHeadersMock());
@@ -20,7 +21,8 @@ import { env } from '@/lib/env';
 import { runRetention } from '@/lib/maintenance';
 import { publishWeek } from '@/lib/roster';
 import { randomPin } from '@/lib/tablet';
-import { addDays, toISODate, weekStart } from '@/domain/time';
+import { addDays, localDateTimeToInstant, toISODate, weekStart } from '@/domain/time';
+import { fmtTime } from '@/lib/format';
 
 /** The shared tablet: a device connected to one company, people who identify themselves with a PIN, no login. */
 let b: Bench;
@@ -225,6 +227,16 @@ describe('clocking', () => {
     await b.as(null);
   });
   const at = (minutesAgo: number) => new Date(Date.now() - minutesAgo * 60_000).toISOString();
+
+  it('says from when on one may work again where the next shift would be too early', async () => {
+    const today = toISODate(new Date(), TZ);
+    const night = restAtThisHour(today, fmtTime(new Date().toISOString(), TZ));
+    await b.db.query(`insert into zt_time_entries (org_id, user_id, date, start_at, end_at, type, source) values ($1,$2,$3,$4,$5,'work','timer')`, [b.orgId, max, night.worked, localDateTimeToInstant(night.worked, night.from, TZ), localDateTimeToInstant(night.to < night.from ? today : night.worked, night.to, TZ)]);
+    await b.db.query(`insert into zt_shifts (org_id, user_id, date, start_time, end_time, status) values ($1,$2,$3,$4,$5,'published')`, [b.orgId, max, night.planned, night.start, night.end]);
+    expect((await clock(max, pin)).body.restUntil).toBe(localDateTimeToInstant(night.planned, night.until, TZ));
+    await clock(max, pin, { action: 'start', at: at(0) });
+    expect((await clock(max, pin)).body.restUntil).toBeNull();
+  });
 
   it('books start, break and end for the person, and the log names the tablet', async () => {
     expect((await clock(max, pin)).body).toMatchObject({ name: 'Max Muster', clock: { startedAt: null }, days: [], shifts: [] });

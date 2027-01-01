@@ -45,8 +45,8 @@ export async function listDuties(db: DbClient, orgId: string, userIds: string[],
 const isBooked = (d: DutyDay, entries: Array<Pick<EntryRow, 'date' | 'type' | 'start_at' | 'end_at'>>, tz: string): boolean =>
   entries.some((e) => e.type === 'oncall' && (e.start_at && e.end_at ? instant(e.start_at) < endOf(d, tz) && instant(e.end_at) > startOf(d, tz) : e.date === d.date));
 const instant = (x: string) => new Date(x).toISOString();
-const startOf = (d: DutyDay, tz: string) => localDateTimeToInstant(d.date, d.start, tz);
-const endOf = (d: DutyDay, tz: string) => localDateTimeToInstant(overnight(d) ? addDays(d.date, 1) : d.date, d.end, tz);
+export const startOf = (d: DutyDay, tz: string) => localDateTimeToInstant(d.date, d.start, tz);
+export const endOf = (d: DutyDay, tz: string) => localDateTimeToInstant(overnight(d) ? addDays(d.date, 1) : d.date, d.end, tz);
 const working = (u: UserRow, d: ISODate) => employedWithin(u.employment ?? {}, d, d);
 
 export interface PlannedBlock {

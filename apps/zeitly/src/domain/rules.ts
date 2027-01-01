@@ -33,7 +33,7 @@ import type {
 import type { ExtraWeek } from './extra-hours';
 import { workedWithin } from './breaks';
 import { flexLimits, missesCore, outsideFrame } from './flex';
-import { isForAdults, isYouth, youthFindings } from './youth';
+import { isForAdults, isYouth, youthFindings, youthRestMinutes } from './youth';
 import { contractOn, contractsBetween } from './contract';
 import { inOtherJob } from './stays';
 import { holidayMap, yearsInRange, type Holiday } from './holidays';
@@ -56,6 +56,7 @@ import {
   roundMinutes,
   toISODate,
   weekStart,
+  zonedParts,
 } from './time';
 
 export interface EvaluateInput {
@@ -1062,6 +1063,42 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary & { extraWee
     warnCount: violations.filter((x) => x.severity === 'warn').length,
     ...(input.extraWeeks ? { extraWeeks: closingWeeks.flatMap((w) => extraByWeek.get(w.isoWeek) ?? []) } : {}),
   };
+}
+
+/**
+ * Until when somebody who has just stopped has to rest, if that is later than the next start: the next planned shift, or the
+ * time of day at which the person usually begins. null when there is nothing to say.
+ */
+export function restingUntil(entries: TimeEntry[], emp: Employment, rules: OrgRules, planned: Record<ISODate, number> | undefined, now: ISOInstant, nextShift: ISOInstant | null): ISOInstant | null {
+  const calledOut = callOuts(entries, planned);
+  const work = entries.filter((e) => countsAsWork(e, rules) && e.startAt && e.endAt && e.endAt <= now);
+  const regular = work.filter((e) => !calledOut(e));
+  const end = work.reduce((m, e) => (e.endAt! > m ? e.endAt! : m), '');
+  if (!end || emp.azgExempt) return null;
+  const later = (from: ISOInstant, minutes: number) => new Date(new Date(from).getTime() + minutes * 60_000).toISOString();
+  const last = work.find((e) => e.endAt === end)!;
+  const day = regular.filter((e) => e.date === last.date).sort((a, b) => a.startAt!.localeCompare(b.startAt!));
+  const youth = isYouth(emp, last.date);
+  const daily = youth ? youthRestMinutes(emp, last.date) : emp.splitRest && longestPause(day) >= SPLIT_BREAK_MINUTES ? SPLIT_REST_MINUTES : rules.minDailyRestMinutes;
+  let until = later(end, daily);
+  if (calledOut(last) && !youth) {
+    // the rest may be interrupted once eight hours of it are at a stretch (§ 20a AZG), and goes on from the end of the regular day
+    const before = regular.reduce((m, e) => (e.endAt! > m ? e.endAt! : m), '');
+    let [at, whole] = [before, false];
+    for (const e of work.filter((x) => x.startAt! >= before).sort((a, b) => a.startAt!.localeCompare(b.startAt!))) {
+      whole ||= !at || minutesBetween(at, e.startAt!) >= CALL_OUT_REST_MINUTES;
+      if (e.endAt! > at) at = e.endAt!;
+    }
+    const stretch = whole ? end : later(end, CALL_OUT_REST_MINUTES);
+    const all = before ? later(before, rules.minDailyRestMinutes) : end;
+    until = all > stretch ? all : stretch;
+  }
+  const usual = regular.map((e) => zonedParts(e.startAt!, rules.timeZone)).reduce((m, p) => Math.min(m, p.hour * 60 + p.minute), 1440);
+  const clock = usual === 1440 ? '07:00' : `${String(Math.floor(usual / 60)).padStart(2, '0')}:${String(usual % 60).padStart(2, '0')}`;
+  const today = toISODate(end, rules.timeZone);
+  const workDays = [...eachDay(today, addDays(today, 7))].filter((d) => contractOn(emp, d).workDays.includes(isoWeekday(d)));
+  const next = nextShift ?? workDays.map((d) => localDateTimeToInstant(d, clock, rules.timeZone)).find((x) => x > end);
+  return until > now && next && until > next ? until : null;
 }
 
 /** Quick live check for the running day (used by the timer UI): returns advisory hints. */

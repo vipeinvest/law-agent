@@ -1275,5 +1275,6 @@ const dict: Dict = {
   'Diesen Arbeitsschein gibt es nicht mehr.': 'Ovaj radni nalog više ne postoji.',
   'Der Tag liegt in der Zukunft.': 'Taj dan je u budućnosti.',
   'Der Tag liegt zu lange zurück. Bitte melde dich dazu im Büro.': 'Taj dan je predaleko u prošlosti. Javi se zbog toga u ured.',
+  'Ruhezeit: Bitte fang erst ab {time} wieder an.': 'Odmor: molimo počni ponovo tek od {time}.',
 };
 export default dict;

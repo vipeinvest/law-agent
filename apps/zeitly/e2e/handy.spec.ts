@@ -5,6 +5,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { expect, test, type APIRequestContext, type Browser, type BrowserContext, type Page } from '@playwright/test';
+import { restAtThisHour } from '../tests/helpers/rest';
 import { setOffline } from './offline';
 import { signIn } from './sign-in';
 import { statutoryHolidaysAT } from '../src/domain/holidays';
@@ -5313,4 +5314,23 @@ test('staff list of a salon: school days and parental leave are entered right af
   await expect(series.getByRole('button', { name: 'Ab hier alle' }).first()).toBeVisible();
   if (process.env.SHOT) await series.screenshot({ path: `${process.env.SHOT}/salon-serie.png` });
   await ctx.close();
+});
+
+test('the phone says from when on one may work again where the next shift would be too early', async ({ page, browser }) => {
+  const p = await createPerson(browser, 'Rita Ruhe');
+  const office = await ownerContext(browser);
+  const night = restAtThisHour(today, new Intl.DateTimeFormat('de-AT', { timeZone: 'Europe/Vienna', hour: '2-digit', minute: '2-digit' }).format(new Date()));
+  const post = async (url: string, data: object) => expect((await office.request.post(url, { data })).ok()).toBe(true);
+  await post('/api/entries', { userId: p.id, date: night.worked, start: night.from, end: night.to, breakMinutes: 30, type: 'work', location: 'office', projectId: null });
+  await post('/api/admin/shifts', { action: 'upsert', shift: { userId: p.id, date: night.planned, start: night.start, end: night.end, breakMinutes: 0 } });
+  await post('/api/admin/shifts', { action: 'publish', monday: weekStart(night.planned), force: true, notify: false });
+  await office.close();
+  await login(page, p.email);
+  await page.goto('/app');
+  const hint = page.getByText('Ruhezeit: Bitte fang erst ab');
+  await expect(hint).toContainText(`${night.until} wieder an.`);
+  await page.waitForLoadState('networkidle');
+  await page.getByTestId('timer-start').click();
+  await expect(page.getByTestId('timer-stop')).toBeVisible();
+  await expect(hint).toHaveCount(0);
 });

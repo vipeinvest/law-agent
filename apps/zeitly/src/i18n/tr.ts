@@ -1275,5 +1275,6 @@ const dict: Dict = {
   'Diesen Arbeitsschein gibt es nicht mehr.': 'Bu iş fişi artık yok.',
   'Der Tag liegt in der Zukunft.': 'Bu gün gelecekte.',
   'Der Tag liegt zu lange zurück. Bitte melde dich dazu im Büro.': 'Bu gün çok geride kaldı. Lütfen bunun için ofise başvur.',
+  'Ruhezeit: Bitte fang erst ab {time} wieder an.': 'Dinlenme süresi: Lütfen {time} saatinden önce tekrar başlama.',
 };
 export default dict;

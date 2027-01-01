@@ -1275,5 +1275,6 @@ const dict: Dict = {
   'Diesen Arbeitsschein gibt es nicht mehr.': 'Această fișă de lucru nu mai există.',
   'Der Tag liegt in der Zukunft.': 'Ziua este în viitor.',
   'Der Tag liegt zu lange zurück. Bitte melde dich dazu im Büro.': 'Ziua este prea demult. Te rugăm să iei legătura cu biroul.',
+  'Ruhezeit: Bitte fang erst ab {time} wieder an.': 'Timp de odihnă: te rugăm să reîncepi abia de la {time}.',
 };
 export default dict;

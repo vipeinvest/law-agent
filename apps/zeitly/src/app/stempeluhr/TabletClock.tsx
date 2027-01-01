@@ -27,7 +27,7 @@ type Step =
   /** Pages behind the clock: days off, and times that are wrong. `from` is the clock to go back to. */
   | { kind: 'leave'; from: Extract<Step, { kind: 'open' }>; view: LeaveView }
   | { kind: 'times'; from: Extract<Step, { kind: 'open' }>; view: TimesView }
-  | { kind: 'done'; person: Person; title: string; text: string }
+  | { kind: 'done'; person: Person; title: string; text: string; rest?: string }
   /** After clocking, for whoever has something to read; the clock itself is closed already. */
   | { kind: 'news'; person: Person; pin: string; title: string; notices: TabletView['notices']; error?: string }
   | { kind: 'unsure'; person: Person; action: Action; at: string };
@@ -202,7 +202,7 @@ export function TabletClock({ people: initial, orgName, tabletName, timeZone, no
     let timer = 0;
     const restart = () => {
       window.clearTimeout(timer);
-      timer = window.setTimeout(home, step.kind === 'done' ? DONE_MS : step.kind === 'unsure' ? UNSURE_MS : step.kind === 'leave' || step.kind === 'times' ? PAGE_MS : step.kind === 'news' ? readingMs(step.notices) : step.kind === 'open' ? readingMs(step.view.notices) : IDLE_MS);
+      timer = window.setTimeout(home, step.kind === 'done' ? (step.rest ? 2 * DONE_MS : DONE_MS) : step.kind === 'unsure' ? UNSURE_MS : step.kind === 'leave' || step.kind === 'times' ? PAGE_MS : step.kind === 'news' ? readingMs(step.notices) : step.kind === 'open' ? readingMs(step.view.notices) : IDLE_MS);
     };
     restart();
     if (step.kind === 'done') return () => window.clearTimeout(timer);
@@ -321,6 +321,7 @@ export function TabletClock({ people: initial, orgName, tabletName, timeZone, no
                 {step.title}
               </span>
               <span className="text-xl">{step.text}</span>
+              {step.rest && <span className="mt-4 rounded-lg bg-amber-50 text-amber-900 px-4 py-3 text-xl">{step.rest}</span>}
             </button>
           )}
         </main>
@@ -557,7 +558,7 @@ function Own({ step, now, time, ask, askPage, timeZone, onBusy, onStep }: { step
       return onStep({ ...step, view: a.view, notice: t('Gebucht bis {time}.', { time: fmtTime(endedAt, timeZone) }) });
     }
     const text = [booked ? t('um {time}, {hours} h gebucht', { time: fmtTime(at, timeZone), hours: formatMinutes(booked.minutes) }) : t('um {time}', { time: fmtTime(at, timeZone) }), action === 'switch' && (on?.name ?? t('Kein Projekt'))].filter(Boolean).join(': ');
-    onStep(a.view.notices?.length ? { kind: 'news', person, pin, title: `${t(TITLES[action])} ${text}`, notices: a.view.notices } : { kind: 'done', person, title: t(TITLES[action]), text });
+    onStep(a.view.notices?.length ? { kind: 'news', person, pin, title: `${t(TITLES[action])} ${text}`, notices: a.view.notices } : { kind: 'done', person, title: t(TITLES[action]), text, rest: resting(a.view) });
   }
 
   async function readNotice(id: string) {
@@ -602,6 +603,7 @@ function Own({ step, now, time, ask, askPage, timeZone, onBusy, onStep }: { step
 
   const today = toISODate(new Date(now), timeZone);
   const moment = (iso: string) => `${toISODate(iso, timeZone) === today ? '' : `${fmtDate(toISODate(iso, timeZone), { weekday: true, year: false }, t)} `}${fmtTime(iso, timeZone)}`;
+  const resting = (v: TabletView) => (v.restUntil ? t('Ruhezeit: Bitte fang erst ab {time} wieder an.', { time: moment(v.restUntil) }) : undefined);
   const big = 'w-full !min-h-[84px] text-2xl';
   const label = (icon: ReactNode, text: string) => (sending ? <Spinner /> : <>{icon} {text}</>);
   if (choosing)
@@ -632,6 +634,7 @@ function Own({ step, now, time, ask, askPage, timeZone, onBusy, onStep }: { step
               : t('Eingestempelt seit {time}, bisher {hours} h', { time: moment(startedAt), hours: formatMinutes(Math.floor(seconds.worked / 60)) })}
       </p>
       {step.notice && <p role="status" className="mt-3 rounded-lg bg-emerald-50 text-emerald-900 px-4 py-3 text-lg">{step.notice}</p>}
+      {!startedAt && resting(view) && <p className="mt-3 rounded-lg bg-amber-50 text-amber-900 px-4 py-3 text-lg">{resting(view)}</p>}
 
       <div className="mt-5 grid gap-3 sm:grid-cols-2">
         {!startedAt ? (

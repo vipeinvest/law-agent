@@ -17,6 +17,9 @@ export const isYouth = (emp: Pick<Employment, 'birthDate'>, date: ISODate): bool
 const FOR_ADULTS: ViolationCode[] = ['DAILY_MAX_EXCEEDED', 'NORMAL_DAILY_EXCEEDED', 'BREAK_MISSING', 'REST_TOO_SHORT', 'SPLIT_REST', 'REPLACEMENT_REST', 'WEEKLY_MAX_EXCEEDED', 'AVG_17W_EXCEEDED', 'WEEKEND_REST_SHORT', 'NIGHT_WORK'];
 export const isForAdults = (v: Violation) => FOR_ADULTS.includes(v.code);
 
+/** Rest between two days of work (KJBG § 16). */
+export const youthRestMinutes = (emp: Pick<Employment, 'birthDate'>, date: ISODate): number => (isUnder(emp, date, 15) ? 840 : 720);
+
 export interface YouthShift {
   date: ISODate;
   start: ISOInstant | null;
@@ -87,7 +90,7 @@ export function youthFindings(emp: Employment, rules: OrgRules, tz: string, shif
 
       if (s.start && prevEnd) {
         const rest = minutesBetween(prevEnd, s.start);
-        const least = isUnder(emp, s.date, 15) ? 840 : 720;
+        const least = youthRestMinutes(emp, s.date);
         if (rest >= 0 && rest < least) add(days, 'YOUTH_REST', 'error', s.date, `Unter 18: Nur ${formatMinutes(rest)} h Ruhezeit seit dem Vortag (mindestens ${formatMinutes(least)} h).`, 'KJBG § 16');
       }
     }

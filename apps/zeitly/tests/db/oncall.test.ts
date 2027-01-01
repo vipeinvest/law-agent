@@ -8,11 +8,12 @@ import * as absences from '@/app/api/absences/route';
 import * as admin from '@/app/api/admin/oncall/route';
 import * as calendar from '@/app/api/calendar/dienstplan.ics/route';
 import * as own from '@/app/api/oncall/route';
-import { addDays, toISODate, weekStart } from '@/domain/time';
+import { addDays, localDateTimeToInstant, toISODate, weekStart } from '@/domain/time';
 import { getSession } from '@/lib/auth';
 import { createCalendarLink } from '@/lib/calendar-link';
 import * as mail from '@/lib/mail';
 import { dutyPlan, ownDuties, uncoveredDuties, lastHours } from '@/lib/oncall';
+import { restOver } from '@/lib/resting';
 import { canSwap } from '@/lib/swaps';
 import { showsTeamRoster, teamWeek } from '@/lib/team-roster';
 
@@ -259,4 +260,32 @@ it('stands in the own calendar and in the plan of the team', async () => {
   expect(week.days.map((d) => d.oncall.map((x) => [x.name, x.own]))).toEqual(Array(7).fill([['Bert Bein', false]]));
   await away(bert, addDays(MONDAY, 7), addDays(MONDAY, 7));
   expect((await teamWeek(b.db, org, s.user, addDays(MONDAY, 7))).days[0].oncall).toEqual([]);
+});
+
+it('after a call-out at night the phone says from when on one may work again, before the duty is in the records', async () => {
+  const tuesday = addDays(BEFORE, 1);
+  const at = (d: string, time: string) => localDateTimeToInstant(d, time, 'Europe/Vienna');
+  const book = (from: string, to: string) => b.db.query(`insert into zt_time_entries (org_id, user_id, date, start_at, end_at, type, source) values ($1,$2,$3,$4,$5,'work','timer')`, [b.orgId, anna, tuesday, from, to]);
+  await book(at(tuesday, '07:00'), at(tuesday, '15:45'));
+  await book(at(tuesday, '22:30'), at(addDays(tuesday, 1), '01:15'));
+  const now = at(addDays(tuesday, 1), '01:16');
+  const rest = async (plan = {}) => restOver(b.db, await b.org(), await b.user(anna), plan, now);
+  expect(await rest()).toBe(at(addDays(tuesday, 1), '12:15')); // not on call: eleven hours
+  await b.db.query(`insert into zt_oncall (org_id, user_id, date, start_time, end_time) values ($1,$2,$3,'16:00','07:00')`, [b.orgId, anna, tuesday]);
+  expect(await rest()).toBe(at(addDays(tuesday, 1), '09:15'));
+  // the second shift of a split day is no start after a rest, even for somebody who stopped only now
+  await b.db.query(`delete from zt_time_entries where end_at > $1`, [at(tuesday, '23:00')]);
+  await b.db.query(`delete from zt_oncall`);
+  const afternoon = (plan: object) => b.org().then(async (org) => restOver(b.db, org, await b.user(anna), plan as never, at(tuesday, '15:46')));
+  expect(await afternoon({ [tuesday]: [{ start: '18:00', absent: false }], [addDays(tuesday, 1)]: [{ start: '02:00', absent: false }] })).toBeNull();
+  expect(await afternoon({ [tuesday]: [{ start: '07:00', absent: false }], [addDays(tuesday, 1)]: [{ start: '02:00', absent: false }] })).toBe(at(addDays(tuesday, 1), '02:45'));
+});
+
+it('a shift that begins late enough needs no word about the rest', async () => {
+  const tuesday = addDays(BEFORE, 1);
+  const at = (d: string, time: string) => localDateTimeToInstant(d, time, 'Europe/Vienna');
+  await b.db.query(`insert into zt_time_entries (org_id, user_id, date, start_at, end_at, type, source) values ($1,$2,$3,$4,$5,'work','timer')`, [b.orgId, anna, tuesday, at(tuesday, '18:00'), at(tuesday, '22:30')]);
+  const rest = async (plan: object) => restOver(b.db, await b.org(), await b.user(anna), plan as never, at(tuesday, '22:31'));
+  expect(await rest({ [addDays(tuesday, 1)]: [{ start: '08:00', absent: false }] })).toBe(at(addDays(tuesday, 1), '09:30'));
+  expect(await rest({ [addDays(tuesday, 1)]: [{ start: '10:00', absent: false }] })).toBeNull();
 });

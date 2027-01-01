@@ -20,6 +20,7 @@ import { getOrgById, type OrgRow, type UserRow } from './org';
 import { clearEvents, countEvent, tooMany, uncountEvent } from './rate-limit';
 import { getTimer, listEntries, listProjects, usesClock } from './repo';
 import { mayAddProject, recentProjects, staffProjects } from './staff-projects';
+import { restOver } from './resting';
 import { planForDays, shiftNow } from './roster';
 import { assertCanManage } from './team';
 import { timerState } from './timer';
@@ -244,6 +245,8 @@ export interface TabletView {
   mayAdd: boolean;
   /** That of the shift at hand, chosen beforehand. */
   project: string | null;
+  /** The rest after the last work, where the next start would be too early. */
+  restUntil: string | null;
   /** Own bookings of the last seven days, newest day first. */
   days: Array<{ date: string; entries: Array<{ startAt: string | null; endAt: string | null; breakMinutes: number; minutes: number }> }>;
   /** `place`: where it is another one than that of the tablet. */
@@ -277,6 +280,7 @@ export async function tabletView(db: DbClient, { org, location }: Pick<Tablet, '
     recent: await recentProjects(db, user.id),
     mayAdd: staffProjects(org) || (projects.length > 0 && mayAddProject(org, user)),
     project: projects.find((p) => p.id === planned)?.id ?? null,
+    restUntil: timer ? null : await restOver(db, org, user, plan, asOf),
     days: [...days].reverse().map(([date, list]) => ({ date, entries: list })),
     shifts: Object.entries(plan).sort().flatMap(([date, list]) => list.filter((p) => !p.absent).map((p) => ({ date, start: p.start, end: p.end, place: p.location === hereAt ? null : p.location }))),
     leaveDecided: await leaveDecided(db, org, user.id, today),

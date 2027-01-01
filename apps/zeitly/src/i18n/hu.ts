@@ -1275,5 +1275,6 @@ const dict: Dict = {
   'Diesen Arbeitsschein gibt es nicht mehr.': 'Ez a munkalap már nem létezik.',
   'Der Tag liegt in der Zukunft.': 'Ez a nap a jövőben van.',
   'Der Tag liegt zu lange zurück. Bitte melde dich dazu im Büro.': 'Ez a nap túl régen volt. Kérjük, jelentkezz emiatt az irodában.',
+  'Ruhezeit: Bitte fang erst ab {time} wieder an.': 'Pihenőidő: kérjük, legkorábban ekkor kezdj újra: {time}.',
 };
 export default dict;

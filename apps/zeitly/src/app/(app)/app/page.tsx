@@ -42,6 +42,7 @@ import { SlipsWaiting } from '@/components/SlipsWaiting';
 import { workSlips } from '@/lib/work-slips';
 import { planAround } from '@/lib/roster';
 import { handovers } from '@/lib/handover';
+import { restOver } from '@/lib/resting';
 import { swapQuestions, swapsOn } from '@/lib/swaps';
 import { listPublishedShifts } from '@/lib/repo-v2';
 import { HandOver } from '@/components/HandOver';
@@ -130,6 +131,8 @@ export default async function HomePage({ searchParams }: { searchParams: { schic
   const shift = shiftAtHand(plan[yesterday] ?? [], todayPlan, asOf);
   const place = await placeToday(db, s.org, s.user.id, shift?.location);
   const firstAdoptable = todayPlan.find((p) => p.adoptable); // its button takes over every shift that is over
+  const rest = timer || closed ? null : await restOver(db, s.org, s.user, plan, asOf);
+  if (rest) hints.push(t('Ruhezeit: Bitte fang erst ab {time} wieder an.', { time: `${toISODate(rest, tz) === today ? '' : `${fmtDate(toISODate(rest, tz), { weekday: true, year: false }, t)}, `}${fmtTime(rest, tz)}` }));
   const nextPlanDate = Object.keys(plan).filter((d) => d > today).sort()[0];
   const nextShifts = nextPlanDate && !closed ? await listPublishedShifts(db, s.org.id, nextPlanDate, nextPlanDate, s.user.id) : [];
   const [giveAway, swaps] = [await handovers(db, s.org, s.user, nextShifts), await swapsOn(db, s.org, s.user, nextShifts)];
