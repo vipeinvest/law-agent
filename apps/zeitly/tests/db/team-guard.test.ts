@@ -66,6 +66,7 @@ const ROUTES: Record<string, 'person' | 'week' | 'export' | 'admin' | 'payroll' 
   'admin/users/invite': 'admin',
   'admin/users/link': 'admin',
   'admin/users/preview': 'admin',
+  'admin/users/return': 'admin',
   'admin/vacation': 'admin',
   'corrections/[id]': 'person',
   corrections: 'person',

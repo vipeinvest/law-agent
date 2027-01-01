@@ -47,6 +47,8 @@ import { JoinLink } from '../JoinLink';
 import { CallLink } from '@/components/CallLink';
 import { LeavingFigures } from '@/components/LeavingCard';
 import { lastMonth, leavingOf } from '@/lib/leaving';
+import { formerStays } from '@/lib/stays';
+import { ComesBack } from './ComesBack';
 import { PlacesProvider } from '@/components/places';
 import { FillDays } from '@/components/FillDays';
 import { PlanAdopt } from '@/components/PlanAdopt';
@@ -101,6 +103,7 @@ export default async function EmployeeDetail({ params, searchParams }: { params:
   const isCurrent = m === today.slice(0, 7);
   const balance = isCurrent ? balanceToDate(summary, today) : summary.balanceEndMinutes; // as the person sees it
   const last = lastMonth(user);
+  const former = tab === 'urlaub' ? (await leavingOf(db, s.org, formerStays(user), today)).reverse() : [];
   const [leaving] = last && (tab === 'urlaub' || (tab === 'zeiten' && last.year === year && last.month === month)) ? await leavingOf(db, s.org, [user], today) : [];
   const care = tab === 'urlaub' ? await careLeave(db, s.org, user, today) : null;
   const contract = contractOn(evaluated.employment, summary.to);
@@ -164,12 +167,22 @@ export default async function EmployeeDetail({ params, searchParams }: { params:
             </Card>
           )}
           <VacationAccount firstYear={rules.firstYearVacation} userId={user.id} name={user.name} years={await vacationTable(db, s.org, user, today)} change={await vacationSwitch(db, s.org, user, today)} unpaid={await unpaidShare(db, s.org, user, today)} bookings={await listVacationBookings(db, s.org.id, [user.id])} reminders={(await vacationReminders(db, s.org.id, [user.id])).get(user.id)!} timeZone={s.org.time_zone} canEdit={canEditMaster && !(trialOf(s.org)?.over)} today={today} />
+          {former.map((l) => (
+            <Card key={l.endDate} title={`Frühere Beschäftigung bis ${fmtDate(l.endDate)}`}>
+              <LeavingFigures l={l} />
+            </Card>
+          ))}
         </div>
       ) : tab === 'stammdaten' ? (
         <div className="space-y-4">
           <ReadAfterTrial>
             <EmployeeForm version={contractVersion(user)} initial={{ id: user.id, email: user.email ?? '', name: user.name, role: user.role, personnelNo: user.personnel_no ?? '', phone: user.phone ?? '', managerId: user.manager_id ?? '', departmentId: user.department_id ?? '', lang: user.lang ?? '', active: user.active, employment: emp }} managers={managers} departments={await listDepartments(db, s.org.id)} isOwner={s.user.role === 'owner'} selfId={s.user.id} settlesOvertime={!!rules.overtimeAccount} paysHolidays={!!rules.holidayPayFrom} rules={rules} />
           </ReadAfterTrial>
+          {emp.endDate && emp.endDate < today && (user.role !== 'owner' || s.user.role === 'owner') && (
+            <Card title="Wiedereintritt">
+              <ComesBack id={user.id} name={user.name} endDate={emp.endDate} />
+            </Card>
+          )}
           {over && user.active && user.id !== s.user.id && (user.role !== 'owner' || s.user.role === 'owner') && (
             <Card title="Zugang">
               <EndAccess id={user.id} name={user.name} />

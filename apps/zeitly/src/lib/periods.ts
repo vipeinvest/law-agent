@@ -266,7 +266,7 @@ export async function reopenPreview(db: DbClient, s: Session, userId: string, ye
     // submitted and never approved: there is nothing that could change
     if (!snap && !own) return { own };
     const start = snap?.summary.balanceStartMinutes ?? 0;
-    const evaluate = async (terms: PeriodTerms | null, open?: Before['kept']): Promise<Calculated> => ({ summary: await evaluateMonth(db, s.org, user, y, m, start, terms, { before: open }), employment: (terms ?? termsToday(s.org, user)).employment });
+    const evaluate = async (terms: PeriodTerms | null, open?: Before['kept']): Promise<Calculated> => ({ summary: await evaluateMonth(db, s.org, user, y, m, start, terms, { before: open }), employment: (terms ?? termsToday(s.org, user, y, m)).employment });
     const was = snap ?? (await evaluate(own));
     const kept = reopenDifferences(was, await evaluate(own, before?.kept));
     const today = reopenDifferences(was, await evaluate(null, before?.today));

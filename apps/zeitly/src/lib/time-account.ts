@@ -1,6 +1,7 @@
 import 'server-only';
 import { z } from 'zod';
 import type { Db, DbClient } from '@/db/client';
+import { contractIn } from '@/domain/stays';
 import { type AccountBooking } from '@/domain/settlement';
 import { monthRange, toISODate } from '@/domain/time';
 import { balanceToDate } from '@/domain/workday';
@@ -11,7 +12,7 @@ import { hasRole, isAdmin, type Session } from './auth';
 import { fmtDate, fmtH, fmtMonth } from './format';
 import { inTx, lockUsers } from './locks';
 import { orgRules, userEmployment, type UserRow } from './org';
-import { accountFrom, balanceAtStart, evaluateUserMonth, laterClosed, nextMonth } from './period';
+import { accountFrom, balanceAtStart, evaluateUserMonth, laterClosed, monthKey, nextMonth } from './period';
 import { getPeriod, isFrozenStatus } from './repo';
 import { assertCanManage } from './team';
 
@@ -73,7 +74,7 @@ const countsLater = async (c: DbClient, s: Session, userId: string, year: number
 export async function bookAccount(db: Db, s: Session, actor: AuditActor, b: z.infer<typeof bookingSchema>): Promise<void> {
   if (!isAdmin(s.user)) throw new ApiError(403, 'Keine Berechtigung.');
   const user = await assertCanManage(db, s, b.userId);
-  const emp = userEmployment(user, orgRules(s.org));
+  const emp = contractIn(userEmployment(user, orgRules(s.org)), monthKey(b.year, b.month));
   if (emp.recordsTime === false || accountFrom(emp, user.created_at) > monthRange(b.year, b.month).to) throw new ApiError(400, `Im ${fmtMonth(b.year, b.month)} gibt es für ${user.name} noch kein Zeitkonto.`);
   // payroll hears of nothing after the last month
   if (emp.endDate && emp.endDate < monthRange(b.year, b.month).from) throw new ApiError(409, `${user.name} ist am ${fmtDate(emp.endDate)} ausgetreten. Bitte den ${fmtMonth(Number(emp.endDate.slice(0, 4)), Number(emp.endDate.slice(5, 7)))} wieder öffnen und dort eintragen.`);

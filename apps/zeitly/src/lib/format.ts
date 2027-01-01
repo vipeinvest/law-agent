@@ -187,3 +187,6 @@ export function dutyText(days: DutyDay[], t: Translate = de): string {
   };
   return `${span}: ${kinds.map((k) => `${names(on(k))} ${k}`).join(', ')}`;
 }
+
+/** "Jänner, Februar und März" */
+export const listOf = (names: string[]): string => (names.length > 1 ? `${names.slice(0, -1).join(', ')} und ${names.at(-1)}` : names[0]);

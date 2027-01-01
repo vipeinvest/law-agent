@@ -70,3 +70,12 @@ it('the hours of the night and of overtime with 100 % are stored, and never empt
   expect(await save({ nightStart: '22:00', overtimeNight: null })).toBe(200);
   expect(await now()).toEqual(['22:00', '06:00', null]);
 });
+
+it('the company decides when overtime counts with 100 %', async () => {
+  const save = async (rules: object) => (await b.call(PATCH, { method: 'PATCH', body: { rules } })).status;
+  const both = async () => ((r) => [r.doubleAtNight, r.doubleOnRestDays])(orgRules(await b.org()));
+  expect(await both()).toEqual([true, true]);
+  expect(await save({ doubleAtNight: false, doubleOnRestDays: false })).toBe(200);
+  expect(await both()).toEqual([false, false]);
+  expect(await save({ doubleOnRestDays: 'nein' })).toBe(400);
+});

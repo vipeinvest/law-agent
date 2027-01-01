@@ -5053,3 +5053,52 @@ test('settings: kitchen and service may have a shorter rest after split shifts',
   await expect(page.getByText('Gespeichert.').first()).toBeVisible();
   await boss.close();
 });
+
+test('another season: somebody comes back, and the time before stays with its figures', async ({ browser }) => {
+  const plus = (n: number) => localDate(new Date(Date.now() + n * 86_400_000));
+  const last = localDate(new Date(Date.UTC(Number(today.slice(0, 4)), Number(today.slice(5, 7)) - 2, 1, 12)));
+  const end = localDate(new Date(new Date(`${today.slice(0, 7)}-01T12:00:00Z`).getTime() - 86_400_000));
+  const who = await createPerson(browser, 'Rita Rückkehr', { startDate: last, trackingStart: last, endDate: end, vacationDaysPerYear: 25 });
+  const boss = await ownerContext(browser, { width: 360, height: 780 });
+  const page = await boss.newPage();
+  await page.goto(`/admin/mitarbeiter/${who.id}?tab=stammdaten`);
+  await page.waitForLoadState('networkidle');
+  const form = page.getByTestId('comes-back');
+  await form.getByLabel('Kommt wieder ab').fill(plus(40));
+  await form.getByRole('button', { name: 'Wiedereintritt eintragen' }).click();
+  await expect(form.getByRole('alert')).toContainText('Danach bleibt die Zeit davor, wie sie ist.');
+  const [year, month] = last.split('-').map(Number);
+  const done = await boss.request.post('/api/periods', { data: { action: 'approve', userId: who.id, year, month, force: true, gapsSeen: true, note: 'geprüft' } });
+  expect(done.ok(), await done.text()).toBe(true);
+  if (process.env.SHOT) await form.screenshot({ path: `${process.env.SHOT}/wiedereintritt.png` });
+  await form.getByRole('button', { name: 'Wiedereintritt eintragen' }).click();
+  await expect(form).toHaveCount(0);
+  await expect(page.getByLabel('Austritt (optional)', { exact: true })).toHaveValue('');
+  await page.goto(`/admin/mitarbeiter/${who.id}?tab=urlaub`);
+  await expect(page.getByText(/^Frühere Beschäftigung bis /)).toBeVisible();
+  await expect(page.getByTestId('leaving')).toContainText('Anteil nach dem Austritt');
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/wiedereintritt-urlaub.png`, fullPage: true });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  await boss.close();
+});
+
+test('somebody new who is entered a few days late has an account from the first day on', async ({ browser }) => {
+  const back = (n: number) => localDate(new Date(Date.now() - n * 86_400_000));
+  const boss = await ownerContext(browser, { width: 360, height: 780 });
+  const page = await boss.newPage();
+  await page.goto('/admin/mitarbeiter/neu');
+  await page.waitForLoadState('networkidle');
+  await page.getByText('Weitere Angaben').first().click();
+  const [start, track] = [page.getByLabel('Eintritt', { exact: true }), page.getByLabel('Zeiterfassung ab')];
+  await expect(track).toHaveValue(today);
+  await start.fill(back(3));
+  await expect(track).toHaveValue(back(3));
+  // years ago: the time before was not recorded here
+  await start.fill(back(900));
+  await expect(track).toHaveValue(today);
+  // what somebody typed stays
+  await track.fill(back(10));
+  await start.fill(back(5));
+  await expect(track).toHaveValue(back(10));
+  await boss.close();
+});

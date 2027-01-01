@@ -35,6 +35,17 @@ describe('overtime at 50 % and 100 %', () => {
     // the same beyond the week: the sixth day until 21:00
     expect(month([...week([2, 3, 4, 5, 6]), shift('2026-11-07', '17:00-21:00')], 11, {}, { overtimeNight: { start: '20:00', end: '06:00' } }).overtime100Minutes).toBe(60);
   });
+  it('a collective agreement may know 100 % only at night, only on days of rest, or not at all', () => {
+    // Saturday until 23:00 and Sunday until 12:00, both beyond the week
+    const all = [...week([2, 3, 4, 5, 6]), shift('2026-11-07', '21:00-23:00'), shift('2026-11-08', '08:00-12:00')];
+    const double = (rules: Partial<OrgRules>) => ((r) => [r.overtime50Minutes, r.overtime100Minutes])(month(all, 11, {}, rules));
+    expect(double({})).toEqual([60, 300]);
+    expect(double({ doubleOnRestDays: false })).toEqual([300, 60]);
+    expect(double({ doubleAtNight: false })).toEqual([120, 240]);
+    expect(double({ doubleAtNight: false, doubleOnRestDays: false })).toEqual([360, 0]);
+    // the hours of the night themselves stay what they are
+    expect(month(all, 11, {}, { doubleAtNight: false }).nightMinutes).toBe(60);
+  });
   it('a break at night of which the time is known is no night work, on Sunday no Sunday work', () => {
     const night = { ...shift('2026-11-07', '21:00-05:30', 30), breaks: [{ start: localDateTimeToInstant('2026-11-08', '01:00', TZ), end: localDateTimeToInstant('2026-11-08', '01:30', TZ) }] };
     const r = month([night]);

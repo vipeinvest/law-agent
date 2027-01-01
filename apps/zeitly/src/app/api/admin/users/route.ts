@@ -18,6 +18,7 @@ import { endLogins } from '@/lib/access';
 import { cancelOnboarding } from '@/lib/repo-v2';
 import { assertRoom, trialOf, trialOver } from '@/lib/trial';
 import { inTx, lockUsers } from '@/lib/locks';
+import { assertNumberFree } from '@/lib/person-number';
 import { removePeople } from '@/lib/remove-person';
 import { settleSwaps } from '@/lib/swap-end';
 import { isPastList, keepYouthRecord } from '@/lib/youth-register';
@@ -37,14 +38,6 @@ async function assertRecordsClosed(db: DbClient, orgId: string, userId: string):
   if (!rows.length) return;
   const list = rows.slice(0, 3).map((r) => fmtMonth(r.year, r.month)).join(', ') + (rows.length > 3 ? ` und ${rows.length - 3} weitere` : '');
   throw new ApiError(409, `Zeiterfassung nicht ausgeschaltet: Es gibt Buchungen in Monaten, die noch nicht freigegeben sind (${list}). Bitte zuerst freigeben oder die Buchungen löschen.`);
-}
-
-/** Payroll finds people by their number. Somebody who has left may give theirs to the account they come back with. */
-async function assertNumberFree(c: DbClient, orgId: string, no: string | null | undefined, userId: string | null): Promise<void> {
-  if (!no?.trim()) return;
-  await c.query(`select id from zt_orgs where id = $1 for update`, [orgId]); // two at the same time: the second one sees the first
-  const { rows } = await c.query<{ name: string }>(`select name from zt_users where org_id = $1 and deleted_at is null and active and lower(personnel_no) = lower($2) and id is distinct from $3::uuid limit 1`, [orgId, no.trim(), userId]);
-  if (rows.length) throw new ApiError(409, `Die Personalnummer ${no.trim()} hat schon ${rows[0].name}.`);
 }
 
 async function assertManager(db: Db, orgId: string, managerId: string | null | undefined, userId?: string): Promise<void> {
@@ -160,6 +153,7 @@ export const PATCH = handler(async (req) => {
   if (b.employment) assertDayHours(b.employment, before.employment as z.infer<typeof employmentSchema> | null);
   // a form that knows nothing of earlier contracts does not remove them
   if (b.employment && !b.employment.earlier && before.employment?.earlier) b.employment.earlier = before.employment.earlier as z.infer<typeof employmentSchema>['earlier'];
+  const stays = before.employment?.stays;
   if (b.employment) b.employment.birthDate = ageOnRecord({ ...b.employment, birthDate: b.employment.birthDate === undefined ? before.employment?.birthDate : b.employment.birthDate }, s.org.time_zone, before.employment?.birthDate);
   const sets: string[] = [];
   const params: unknown[] = [s.org.id, b.id];
@@ -177,7 +171,7 @@ export const PATCH = handler(async (req) => {
   if (b.managerId !== undefined) add('manager_id', b.managerId);
   if (b.departmentId !== undefined) add('department_id', b.departmentId);
   if (b.lang !== undefined) add('lang', b.lang);
-  if (b.employment) add('employment', JSON.stringify(b.employment));
+  if (b.employment) add('employment', JSON.stringify(stays ? { ...b.employment, stays } : b.employment));
   else if (b.hourlyCost !== undefined) {
     params.push(b.hourlyCost);
     sets.push(`employment = coalesce(employment, '{}'::jsonb) || jsonb_build_object('hourlyCost', $${params.length}::numeric)`);

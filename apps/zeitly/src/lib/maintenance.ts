@@ -1,4 +1,5 @@
 import 'server-only';
+import { contractIn } from '@/domain/stays';
 import type { Db, DbClient } from '@/db/client';
 import { KEPT_ALL_IN } from './all-in';
 import { dropAdviserLinks } from './adviser';
@@ -213,7 +214,7 @@ async function keepBalances(db: DbClient, orgId: string, cutoffDate: string): Pr
   const { rows: orgs } = await db.query<OrgRow>(`select * from zt_orgs where id = $1`, [orgId]);
   const year = Number(cutoffDate.slice(0, 4)) + 1;
   for (const u of users) {
-    const cut: HistoryCut = { year, month: 1, balance: await balanceAtStart(db, orgs[0], u, year, 1), openingBalance: userEmployment(u, orgRules(orgs[0])).openingBalanceMinutes };
+    const cut: HistoryCut = { year, month: 1, balance: await balanceAtStart(db, orgs[0], u, year, 1), openingBalance: contractIn(userEmployment(u, orgRules(orgs[0])), `${year}-01`).openingBalanceMinutes };
     await db.query(`update zt_users set history_cut = $2 where id = $1`, [u.id, JSON.stringify(cut)]);
   }
   // the vacation account goes on with the days of the first year that stays; without a start each year stands alone
@@ -224,6 +225,9 @@ async function keepBalances(db: DbClient, orgId: string, cutoffDate: string): Pr
     await db.query(`insert into zt_vacation_bookings (org_id, user_id, kind, date, days, note) values ($1,$2,'start',$3,$4,'Übertrag aus gelöschten Jahren')`, [orgId, userId, first, v.available - v.corrections]);
   }
   await db.query(`delete from zt_vacation_bookings where org_id = $1 and date < $2::date and ${FREE}`, [orgId, first]);
+  // an earlier time with the company goes with its records
+  const late = `from jsonb_array_elements(employment->'stays') with ordinality t(stay, n) where stay->>'endDate' > $2`;
+  await db.query(`update zt_users set employment = jsonb_set(employment, '{stays}', coalesce((select jsonb_agg(stay order by n) ${late}), '[]'::jsonb)) where org_id = $1 and id = any($3::uuid[]) and jsonb_array_length(employment->'stays') > (select count(*) ${late})`, [orgId, cutoffDate, users.map((u) => u.id)]);
 }
 
 type Counter = (sql: string, params: unknown[]) => Promise<number>;

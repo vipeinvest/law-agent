@@ -50,6 +50,8 @@ const rulesSchema = z
     nightStart: clockTime,
     nightEnd: clockTime,
     overtimeNight: z.object({ start: clockTime, end: clockTime }).refine((x) => x.start !== x.end, 'Die Nacht braucht zwei verschiedene Uhrzeiten.').nullable(),
+    doubleAtNight: z.boolean(),
+    doubleOnRestDays: z.boolean(),
     firstYearVacation: z.enum(['full', 'months']),
   })
   .partial();

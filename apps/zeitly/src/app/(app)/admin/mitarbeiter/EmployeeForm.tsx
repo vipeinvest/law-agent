@@ -70,6 +70,15 @@ export function EmployeeForm({ initial, version: opened, managers, departments, 
   const [saved, setSaved] = useState(initial.employment);
   const [version, setVersion] = useState(opened);
   const [savedPerson, setSavedPerson] = useState({ ...personOf(initial), active: initial.active });
+  // another card of the page changed the contract, such as a last day taken from the fixed term
+  useEffect(() => {
+    if (opened === version) return;
+    setV(initial);
+    setSaved(initial.employment);
+    setSavedPerson({ ...personOf(initial), active: initial.active });
+    setVersion(opened);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [opened]);
   const [sendInvite, setSendInvite] = useState(true);
   const [sendOnboarding, setSendOnboarding] = useState(questionnaire);
   const [busy, setBusy] = useState(false);
@@ -150,7 +159,7 @@ export function EmployeeForm({ initial, version: opened, managers, departments, 
     if (openingBalanceMinutes === null || Math.abs(openingBalanceMinutes) > 60000) return refuse('e-ob', 'Nicht gespeichert: Bitte beim Startsaldo Stunden angeben, z. B. 12,5 oder -3. Ohne Übertrag 0.');
     const maxMonthMinutes = hours.month.trim() ? parseHours(hours.month) : null;
     if (hours.month.trim() && (maxMonthMinutes === null || maxMonthMinutes < 60 || maxMonthMinutes > 18000)) return refuse('e-month', 'Nicht gespeichert: Bitte bei „Höchstens Stunden im Monat“ eine Zahl von 1 bis 300 angeben oder das Feld leeren.');
-    if (v.active && emp.endDate && emp.startDate && emp.endDate < emp.startDate) return refuse('e-end', `Nicht gespeichert: Der Austritt liegt vor dem Eintritt am ${fmtDate(emp.startDate)}. Bei einem Wiedereintritt das alte Austrittsdatum löschen.`);
+    if (v.active && emp.endDate && emp.startDate && emp.endDate < emp.startDate) return refuse('e-end', `Nicht gespeichert: Der Austritt liegt vor dem Eintritt am ${fmtDate(emp.startDate)}. Bei einem Wiedereintritt das Eintrittsdatum lassen, wie es war, und unten „Kommt wieder ab“ verwenden.`);
     const wrongDays = byRoster || emp.recordsTime === false || untouched(weeklyMinutes) ? null : dayHoursProblem('e-days', emp.workDays, weeklyMinutes, days.texts);
     if (wrongDays) return refuse(wrongDays.field, `Nicht gespeichert: ${wrongDays.text}`);
     let contract: Employment = { ...emp, weeklyMinutes, dailyPattern: patternNow(weeklyMinutes), earlier: withVacationDays(emp.earlier, saved.vacationDaysPerYear) };
@@ -208,9 +217,14 @@ export function EmployeeForm({ initial, version: opened, managers, departments, 
       }} />
     </Field>
   );
+  /** Entered a few days late: the hours since the first day count as well. Whoever started long ago begins today, unless somebody says otherwise. */
+  const startOn = (startDate: string | undefined) => {
+    const usual = (d: string | null | undefined) => (d && d < today && d >= addDays(today, -31) ? d : today);
+    setEmp({ startDate, ...(!v.id && emp.trackingStart === usual(emp.startDate) && { trackingStart: usual(startDate) }) });
+  };
   const startField = (
     <Field label="Eintritt" htmlFor="e-start" hint={v.id ? undefined : `Der erste Tag im Betrieb, auch wenn er Jahre zurückliegt. Dann fragt das Urlaubskonto nach dem offenen Urlaub.${emp.startDate && emp.trackingStart && emp.startDate < emp.trackingStart ? ` Zeiten zählen ab ${fmtDate(emp.trackingStart)}, ändern kannst du das unter „Weitere Angaben“.` : ''}`}>
-      <input id="e-start" type="date" className="input" value={emp.startDate ?? ''} onChange={(e) => setEmp({ startDate: e.target.value || undefined })} />
+      <input id="e-start" type="date" className="input" value={emp.startDate ?? ''} onChange={(e) => startOn(e.target.value || undefined)} />
     </Field>
   );
   /** Somebody who has just begun or is about to: when does the trial period end, and is there a fixed term? */

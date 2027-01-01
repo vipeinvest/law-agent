@@ -150,6 +150,7 @@ async function accounts(db: DbClient, org: OrgRow, users: UserRow[], year: numbe
     for (let y = first; y <= year; y++) {
       const used = { taken: 0, ahead: 0, requested: 0, sickDays: 0 };
       for (const { range, closed, asks, terms } of months.filter((m) => m.y === y)) {
+        if (emp.former && range.from > emp.endDate!) continue; // of the time after it
         const counts = !start || range.from >= start.date; // days before the start are part of its number
         if (closed) {
           if (counts) used.taken += closed.vacation ?? 0;

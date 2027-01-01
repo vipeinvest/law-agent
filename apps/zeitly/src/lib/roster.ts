@@ -10,6 +10,7 @@ import { departmentKept, listPendingShifts, listPublishedShifts, listShifts, shi
 import { assertRangeEditable, editRanges, inTx, lockedError, lockedMonths, lockUsers, withUserLock } from './locks';
 import { orgPlaces, placeFor } from './places';
 import { assertCanManage, assertProject, plannedPeople } from './team';
+import { contractIn } from '@/domain/stays';
 import { evaluatePeriod } from '@/domain/rules';
 import { isYouth } from '@/domain/youth';
 import type { EntryLocation, OrgRules, TimeEntry, Violation } from '@/domain/types';
@@ -247,7 +248,7 @@ export async function checkWeek(db: DbClient, s: Session, monday: string): Promi
       if (x.date < monday || x.date > sunday) continue;
       const a = approvedAbsences.find((ab) => ab.user_id === u.id && ab.date_from <= x.date && ab.date_to >= x.date);
       if (a) violations.push({ code: 'PLAN_ON_ABSENCE', severity: 'warn', date: x.date, message: `Schicht ${x.start_time}–${x.end_time} geplant trotz genehmigter Abwesenheit (${ABSENCE_LABELS[a.type] ?? a.type}${a.minutes ? `, ${formatMinutes(a.minutes)} h` : a.half_day ? ', halber Tag' : ''}).`, legalRef: 'Dienstplan' });
-      const { startDate, endDate } = employment;
+      const { startDate, endDate } = contractIn(employment, x.date.slice(0, 7));
       const [last, which] = endDate ? [endDate, 'letzten Arbeitstag'] : [terms.get(u.id), 'Ende der Befristung'];
       const outside = startDate && x.date < startDate ? `vor dem Eintritt am ${fmtDate(startDate)}` : last && x.date > last ? `nach dem ${which} am ${fmtDate(last)}` : null;
       if (outside) violations.push({ code: 'PLAN_OUTSIDE_CONTRACT', severity: 'warn', date: x.date, message: `Schicht ${x.start_time}–${x.end_time} liegt ${outside}.`, legalRef: 'Vertrag' });

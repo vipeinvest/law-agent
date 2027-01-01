@@ -15,6 +15,7 @@ import { listPublishedShifts, type ShiftRow } from './repo-v2';
 import { changesSince, frozenEmployment, frozenProjects, monthKey, recordsFingerprint, restoreSummary, snapshotDifferences, type PeriodSnapshot, type PeriodTerms, type SnapshotDifference } from './snapshot';
 import type { AppliedCorrection } from './correction-store';
 import { accountEntries } from './account-entries';
+import { contractIn } from '@/domain/stays';
 import { contractOn } from '@/domain/contract';
 import { paidOut, paysHoliday } from '@/domain/settlement';
 
@@ -89,9 +90,12 @@ async function historyCut(db: DbClient, userId: string): Promise<HistoryCut | nu
   return (await cutOf(db, userId))[0]?.history_cut ?? null;
 }
 
+/** What was deleted may belong to an earlier time with the company, which has an account of its own. */
+const cutCounts = (emp: Employment, cut: HistoryCut | null): cut is HistoryCut => !!cut && (!emp.stays?.length || monthKey(cut.year, cut.month) >= (emp.startDate ?? '').slice(0, 7));
+
 /** First month of the time account and the balance it starts with. */
 function accountStart(emp: Employment, createdAt: string, cut: HistoryCut | null): { start: [number, number]; balance: number } {
-  if (cut) return { start: [cut.year, cut.month], balance: cut.balance + emp.openingBalanceMinutes - (cut.openingBalance ?? 0) };
+  if (cutCounts(emp, cut)) return { start: [cut.year, cut.month], balance: cut.balance + emp.openingBalanceMinutes - (cut.openingBalance ?? 0) };
   return { start: yearMonthOf(accountFrom(emp, createdAt)), balance: emp.openingBalanceMinutes };
 }
 
@@ -123,14 +127,16 @@ export function hadToRecord(emp: Employment, user: Pick<UserRow, 'role' | 'creat
  * earlier months were closed.
  * If records at the beginning were deleted after the retention period, the chain starts where the retention run cut it.
  */
-export async function openingBalance(db: DbClient, org: OrgRow, user: UserRow, year: number, month: number): Promise<OpeningBalance> {
+export async function openingBalance(db: DbClient, org: OrgRow, user: UserRow, year: number, month: number, /** month whose account is meant, where somebody was with the company before */ of = monthKey(year, month)): Promise<OpeningBalance> {
   let rows = await chainRows(db, org.id, user.id, year, month);
   const missing = rows.filter((r) => isFrozenStatus(r.status) && !r.frozen);
   if (missing.length) {
     for (const r of missing) await ensureSnapshot(db, org, user, r.id);
     rows = await chainRows(db, org.id, user.id, year, month);
   }
-  const emp = userEmployment(user, orgRules(org));
+  const all = userEmployment(user, orgRules(org));
+  const emp = contractIn(all, of);
+  if (all.stays?.length) rows = rows.filter((r) => monthKey(r.year, r.month) >= (emp.startDate ?? '').slice(0, 7));
   const byMonth = new Map(rows.map((r) => [ym(r.year, r.month), r]));
   const closed = rows.filter((r) => isFrozenStatus(r.status));
   const last = closed.length ? closed[closed.length - 1] : null;
@@ -187,17 +193,22 @@ export async function balanceAtStart(db: DbClient, org: OrgRow, user: UserRow, y
   const [last] = await lastClosed(db, user.id, org.id);
   const after = last ? nextMonth(last.year, last.month) : null;
   const [y, m] = after && ym(...after) > ym(year, month) ? after : [year, month];
-  const { starts, minutes } = await openingBalance(db, org, user, y, m);
+  const all = userEmployment(user, orgRules(org));
+  const then = contractIn(all, monthKey(year, month));
+  // the account of an earlier time with the company ends with it
+  const end = then === all || !then.endDate ? null : nextMonth(...yearMonthOf(then.endDate));
+  const { starts, minutes } = await openingBalance(db, org, user, ...(end && ym(...end) < ym(y, m) ? end : ([y, m] as [number, number])), monthKey(year, month));
   return starts[monthKey(year, month)] ?? minutes;
 }
 
 /** Months of the account that count only once they are approved, because a later month is closed already. */
 export async function unapprovedBefore(db: DbClient, org: OrgRow, user: UserRow, year: number, month: number): Promise<Array<[number, number]>> {
-  if (await historyCut(db, user.id)) return [];
+  const emp = contractIn(userEmployment(user, orgRules(org)), monthKey(year, month));
+  if (cutCounts(emp, await historyCut(db, user.id))) return [];
   const rows = await chainRows(db, org.id, user.id, year, month);
   const closed = rows.filter((r) => isFrozenStatus(r.status)).map((r) => ym(r.year, r.month));
   const out: Array<[number, number]> = [];
-  let [cy, cm] = accountStart(userEmployment(user, orgRules(org)), user.created_at, null).start;
+  let [cy, cm] = accountStart(emp, user.created_at, null).start;
   for (; closed.length && ym(cy, cm) < closed[closed.length - 1]; [cy, cm] = nextMonth(cy, cm)) if (!closed.includes(ym(cy, cm))) out.push([cy, cm]);
   return out;
 }
@@ -217,9 +228,10 @@ function yearMonthOf(d: string): [number, number] {
   return [Number(d.slice(0, 4)), Number(d.slice(5, 7))];
 }
 
-export function termsToday(org: OrgRow, user: UserRow): PeriodTerms {
+/** Today's rules and contract for a month; for one of an earlier time with the company the contract of that time. */
+export function termsToday(org: OrgRow, user: UserRow, year: number, month: number): PeriodTerms {
   const rules = orgRules(org);
-  return { rules, employment: userEmployment(user, rules) };
+  return { rules, employment: contractIn(userEmployment(user, rules), monthKey(year, month)) };
 }
 
 /** Net minutes of a shift; an end before the start is on the next day. */
@@ -252,7 +264,7 @@ async function holidayPayBefore(db: DbClient, org: OrgRow, user: UserRow, year: 
   if (!dates.length) return undefined;
   const [row] = opened ? [{ status: 'reopened' as const, terms: opened.terms, days: null }] : await periodBefore(db, user.id, org.id, ...prevMonth(year, month));
   if (row && isFrozenStatus(row.status)) return Object.fromEntries(dates.map((d) => [d, row.days?.find((x) => x.date === d)?.holidayPaidMinutes ?? 0]));
-  const { rules, employment } = row?.terms ?? termsToday(org, user);
+  const { rules, employment } = row?.terms ?? termsToday(org, user, ...prevMonth(year, month));
   if (!dates.some((d) => paysHoliday(rules, employment.holidayRule, contractOn(employment, d).allIn, d))) return Object.fromEntries(dates.map((d) => [d, 0]));
   // by the contract of that month, as its approval will do
   const { days } = await evaluateMonth(db, org, user, ...prevMonth(year, month), 0, row?.terms ?? null, { average: false });
@@ -265,7 +277,7 @@ async function holidayPayBefore(db: DbClient, org: OrgRow, user: UserRow, year: 
  * takes the month before as open, with these terms.
  */
 export async function evaluateMonth(db: DbClient, org: OrgRow, user: UserRow, year: number, month: number, balanceStartMinutes: number, terms: PeriodTerms | null, opts: { average?: boolean; extraWeeks?: boolean; until?: string; requested?: boolean; before?: { terms: PeriodTerms | null } } = {}): Promise<ReturnType<typeof evaluatePeriod>> {
-  const { rules, employment } = terms ?? termsToday(org, user);
+  const { rules, employment } = terms ?? termsToday(org, user, year, month);
   const { from, to } = monthRange(year, month);
   // the average over 17 weeks looks back further than everything else
   const since = addDays(from, opts.average === false ? -14 : -126);
@@ -329,7 +341,7 @@ export async function evaluateUserMonth(db: DbClient, org: OrgRow, user: UserRow
 export async function evaluateLive(db: DbClient, org: OrgRow, user: UserRow, year: number, month: number, period: PeriodRow | null, projects: ProjectRow[], fromZero = false): Promise<EvaluatedPeriod> {
   const opening: Pick<OpeningBalance, 'minutes' | 'correction' | 'openMonths'> = fromZero ? { minutes: 0, correction: 0, openMonths: {} } : await openingBalance(db, org, user, year, month);
   const kept = await getTerms(db, period);
-  const { employment, rules } = kept ?? termsToday(org, user);
+  const { employment, rules } = kept ?? termsToday(org, user, year, month);
   const summary = await evaluateMonth(db, org, user, year, month, opening.minutes, kept);
   if (opening.correction) summary.balanceCorrectionMinutes = opening.correction;
   const submission = await submissionOf(db, period);
@@ -427,7 +439,7 @@ export async function ensureSnapshot(db: DbClient, org: OrgRow, user: UserRow, p
     if (!p || !isFrozenStatus(p.status) || p.snapshot) return p?.snapshot ?? null;
     const live = await evaluateMonth(c, org, user, p.year, p.month, p.balance_start, null);
     const summary = restoreSummary(p.summary ?? {}, live, p.balance_start, p.balance_end);
-    const { rules, employment } = termsToday(org, user);
+    const { rules, employment } = termsToday(org, user, p.year, p.month);
     const { openMonths, expectedStart } = await assumedOpenMonths(c, org.id, user, employment, p);
     const differences = snapshotDifferences(summary, live);
     if (expectedStart !== p.balance_start) differences.push({ field: 'balanceStart', label: 'Saldo Vormonat', unit: 'min', stored: p.balance_start, recalculated: expectedStart });

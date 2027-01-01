@@ -39,7 +39,7 @@ const SPAN_FIELDS = {
   frame: { id: 'r-ff', label: 'Gleitzeitrahmen', hint: 'Leer = nicht prüfen. Arbeit davor oder danach meldet Fairhours, denn das sind in der Regel Überstunden. 00:00 als Ende ist Mitternacht, unter 5 Minuten gibt es keinen Hinweis.' },
   core: { id: 'r-core', label: 'Kernzeit', hint: 'Leer = keine. Fairhours weist darauf hin, wenn jemand mindestens 5 Minuten zu spät kommt oder zu früh geht. Pausen dazwischen zählen nicht.' },
   night: { id: 'r-night', label: 'Nachtstunden', hint: 'Für die Lohnart „Nachtstunden“ und für Zulagen bei Nachtarbeit. Die Uhrzeiten stehen im Kollektivvertrag.' },
-  late: { id: 'r-late', label: 'Überstunden mit 100 %', hint: 'Leer = zu denselben Zeiten wie die Nachtstunden. In vielen Kollektivverträgen beginnen sie schon um 20 Uhr. Sonntage und Feiertage zählen immer dazu.' },
+  late: { id: 'r-late', label: 'Überstunden mit 100 %', hint: 'Leer = zu denselben Zeiten wie die Nachtstunden. In vielen Kollektivverträgen beginnen sie schon um 20 Uhr. Kennt eurer nur 50 %, beides ausschalten.' },
 } as const;
 
 const SECTIONS = { org: 'Betrieb', rules: 'Arbeitszeitregeln', theme: 'Erscheinungsbild', codes: 'Lohnarten' } as const;
@@ -306,6 +306,16 @@ export function SettingsForm({ org, rules, theme, codes, defaultCodes, loginUrl,
                       {WEEKDAYS_SHORT[d - 1]}
                     </button>
                   ))}
+                </div>
+              )}
+              {k === 'late' && (
+                <div className="mt-2 text-sm space-y-1" role="group" aria-label="Überstunden zählen mit 100 %">
+                  <label className="flex items-center gap-2">
+                    <input type="checkbox" checked={r.doubleAtNight !== false} onChange={(e) => setR({ ...r, doubleAtNight: e.target.checked })} /> in dieser Zeit
+                  </label>
+                  <label className="flex items-center gap-2">
+                    <input type="checkbox" checked={r.doubleOnRestDays !== false} onChange={(e) => setR({ ...r, doubleOnRestDays: e.target.checked })} /> an Sonn- und Feiertagen
+                  </label>
                 </div>
               )}
               <p id={`${SPAN_FIELDS[k].id}-hint`} className="text-xs text-muted mt-1">

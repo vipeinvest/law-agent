@@ -2,11 +2,12 @@ import 'server-only';
 import type { DbClient } from '@/db/client';
 import { monthRange } from '@/domain/time';
 import { contractOn } from '@/domain/contract';
+import { contractIn } from '@/domain/stays';
 import { overtimeRulesFor } from '@/domain/settlement';
 import type { Employment } from '@/domain/types';
 import { vacationAtEnd, type VacationAtEnd } from '@/domain/vacation';
 import { perPerson, together } from './batch';
-import { fmtDate, fmtDays, fmtMonth } from './format';
+import { fmtDate, fmtDays, fmtMonth, listOf } from './format';
 import { balanceAtStart, ensureSnapshot, monthKey, nextMonth } from './period';
 import { orgRules, userEmployment, type OrgRow, type UserRow } from './org';
 import { getPeriod, isFrozenStatus } from './repo';
@@ -34,8 +35,6 @@ export interface Leaving {
   /** Months that were approved with another last day of work, or are open and still go by it. */
   otherEnd: Array<{ year: number; month: number; open: boolean }>;
 }
-
-const listOf = (names: string[]) => (names.length > 1 ? `${names.slice(0, -1).join(', ')} und ${names.at(-1)}` : names[0]);
 
 /** What the person who does the last payslip has to know about these figures. */
 export function leavingNotes(l: Leaving): string[] {
@@ -123,5 +122,7 @@ export async function leavingOf(db: DbClient, org: OrgRow, users: UserRow[], tod
 
 /** The ones of these people whose last day of work lies in a month, by today's entry, also those who record no time. */
 export async function leavingIn(db: DbClient, org: OrgRow, users: UserRow[], year: number, month: number, today: string): Promise<Leaving[]> {
-  return leavingOf(db, org, users.filter((u) => ((last) => last?.year === year && last.month === month)(lastMonth(u))), today);
+  // somebody who came back left then all the same
+  const then = users.map((u) => (u.employment?.stays ? { ...u, employment: contractIn(userEmployment(u), monthKey(year, month)) } : u));
+  return leavingOf(db, org, then.filter((u) => ((last) => last?.year === year && last.month === month)(lastMonth(u))), today);
 }

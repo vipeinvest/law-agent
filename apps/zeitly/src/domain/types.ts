@@ -56,6 +56,9 @@ export interface OrgRules {
   nightEnd: string; // HH:MM
   /** Hours in which overtime counts with 100 %, where the collective agreement names other ones than for night work; empty: the same. */
   overtimeNight?: { start: string; end: string } | null;
+  /** Whether overtime at night, and on Sundays and public holidays, counts with 100 %; some collective agreements only know 50 %. Rules kept from before have neither: yes. */
+  doubleAtNight?: boolean;
+  doubleOnRestDays?: boolean;
   /** Tagesgrenze, ab der Stunden als Überstunden gelten (Standard = normalDailyMinutes, Gleitzeit oft 600). */
   overtimeThresholdDailyMinutes: number;
   /** Wochengrenze für Überstunden (Standard = normalWeeklyMinutes). */
@@ -120,6 +123,8 @@ export const DEFAULT_RULES: OrgRules = {
   nightStart: '22:00',
   nightEnd: '06:00',
   overtimeNight: null,
+  doubleAtNight: true,
+  doubleOnRestDays: true,
   overtimeThresholdDailyMinutes: 480,
   overtimeThresholdWeeklyMinutes: 2400,
   fullTimeWeeklyMinutes: 2400,
@@ -172,6 +177,10 @@ export interface Employment {
   vacationDaysPerYear: number;
   startDate?: ISODate;
   endDate?: ISODate | null;
+  /** Earlier times with the company, each with the contract as it was on its last day; see `contractIn`. */
+  stays?: Stay[];
+  /** This is such an earlier time; never stored. */
+  former?: boolean;
   /**
    * First day of the time account ("Zeiterfassung ab"): no target before it, and earlier bookings do not change the
    * balance. Accounts created before this setting existed have none and count from the hire date.
@@ -206,6 +215,9 @@ export interface Employment {
   /** Not more than these minutes in a month, for somebody paid by the hour below the earnings limit (§ 5 Abs 2 ASVG). */
   maxMonthMinutes?: number | null;
 }
+
+/** A time with the company that is over. Hourly costs and the birthday are kept once, with the contract of today. */
+export type Stay = Omit<Employment, 'stays' | 'former' | 'hourlyCost' | 'birthDate'>;
 
 export const DEFAULT_EMPLOYMENT: Employment = {
   weeklyMinutes: 2400,
