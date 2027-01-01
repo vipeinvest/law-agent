@@ -4,7 +4,7 @@ import { monthRange, toISODate } from '@/domain/time';
 import { hasRole, requireSession } from '@/lib/auth';
 import { fmtH, fmtMonth } from '@/lib/format';
 import { prevMonth } from '@/lib/period';
-import { amountOf, NO_PROJECT, projectsFor, projectTotals, type ProjectTotal } from '@/lib/project-report';
+import { NO_PROJECT, projectsFor, projectTotals, type ProjectTotal } from '@/lib/project-report';
 import { EmptyState, PageHeader } from '@/components/ui';
 import { ProjectsTable } from './ProjectsTable';
 
@@ -18,12 +18,12 @@ export default async function ProjectsPage() {
   const [y, m] = [Number(today.slice(0, 4)), Number(today.slice(5, 7))];
   const [now, before] = [monthRange(y, m), monthRange(...prevMonth(y, m))];
   const { projects, only } = await projectsFor(db, s);
-  const [hours, last] = [await projectTotals(db, s.org, now.from, now.to, only), await projectTotals(db, s.org, before.from, before.to, only)];
+  const [hours, last] = [await projectTotals(db, s.org, now.from, now.to, only, projects), await projectTotals(db, s.org, before.from, before.to, only, projects)];
   if (!hasRole(s.user, 'admin')) return <TeamProjects projects={projects.filter((p) => p.active || hours[p.id] || last[p.id]).map((p) => ({ id: p.id, code: p.code, name: p.name, customer: p.customer, now: hours[p.id]?.minutes ?? 0, before: last[p.id]?.minutes ?? 0 }))} />;
   // a company that books no projects at all has nothing to sort out
   const booked = Object.keys({ ...hours, ...last }).some((k) => k !== NO_PROJECT);
   const loose = booked ? [{ range: before, minutes: last[NO_PROJECT]?.minutes ?? 0 }, { range: now, minutes: hours[NO_PROJECT]?.minutes ?? 0 }].filter((x) => x.minutes > 0) : [];
-  const month = (t = NOTHING, rate: number | null) => ({ ...t, left: rate !== null && t.cost > 0 && !t.unrated ? amountOf(t.minutes, rate) - t.cost : null });
+  const month = ({ billed = null, ...t } = NOTHING) => ({ ...t, left: billed !== null && t.cost > 0 && !t.unrated ? billed - t.cost : null });
   return (
     <div>
       <PageHeader title="Projekte & Kostenstellen" subtitle="Stunden je Projekt, als Nachweis für die Rechnung an deine Kunden und für die Buchhaltung" />
@@ -41,7 +41,7 @@ export default async function ProjectsPage() {
           </ul>
         </div>
       )}
-      <ProjectsTable projects={projects.map((p) => ({ id: p.id, code: p.code, name: p.name, customer: p.customer, costCenter: p.cost_center, color: p.color, billable: p.billable, active: p.active, rate: p.rate, now: month(hours[p.id], p.rate), before: month(last[p.id], p.rate) }))} />
+      <ProjectsTable projects={projects.map((p) => ({ id: p.id, code: p.code, name: p.name, customer: p.customer, costCenter: p.cost_center, color: p.color, billable: p.billable, active: p.active, rate: p.rate, helperRate: p.helperRate, travelRate: p.travelRate, now: month(hours[p.id]), before: month(last[p.id]) }))} />
     </div>
   );
 }

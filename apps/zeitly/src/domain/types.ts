@@ -192,6 +192,8 @@ export interface Employment {
   targetMode?: 'contract' | 'plan';
   /** Kostensatz in EUR je Stunde inkl. Lohnnebenkosten – Grundlage für das Personalkosten-Budget im Dienstplan (nur für Admin/Inhaber sichtbar). */
   hourlyCost?: number | null;
+  /** Customers pay the project's rate for apprentices and helpers, where it has one. */
+  helper?: boolean;
   /** Veröffentlichte Schichten am Folgetag automatisch als Ist übernehmen, wenn nichts gestempelt wurde (Bestätigung beim Monatsabschluss). */
   autoAdoptPlan?: boolean;
   /** Not more than these minutes in a month, for somebody paid by the hour below the earnings limit (§ 5 Abs 2 ASVG). */

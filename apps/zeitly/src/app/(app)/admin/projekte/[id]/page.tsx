@@ -7,7 +7,7 @@ import { hasRole, requireSession } from '@/lib/auth';
 import { fmtDate, fmtH, fmtMonth, fmtRange, fmtTime, placeLabel, TYPE_LABELS, WEEKDAYS_SHORT } from '@/lib/format';
 import { nextMonth, prevMonth } from '@/lib/period';
 import { isTravel } from '@/domain/types';
-import { amountOf, NO_PROJECT, projectLabor, projectReport, projectsFor, readReport, reportQuery, type ReportView } from '@/lib/project-report';
+import { billOf, NO_PROJECT, projectLabor, projectReport, projectsFor, readReport, reportQuery, type ReportView } from '@/lib/project-report';
 import { Card, EmptyState, Field, PageHeader, Stat } from '@/components/ui';
 import { Bookings } from './Bookings';
 
@@ -35,7 +35,8 @@ export default async function ProjectPage({ params, searchParams }: { params: { 
   const view = { ...asked, amounts: admin && asked.amounts };
   const report = await projectReport(db, s.org, project?.id ?? null, from, to, loose || view.travel, only);
   const labor = await projectLabor(db, s.org.id, admin ? report.lines : []);
-  const left = project?.rate != null && !labor.unrated ? amountOf(report.work + report.travel, project.rate) - labor.cost : null;
+  const bill = project ? billOf(project, report.lines) : null;
+  const left = bill && !labor.unrated ? bill.amount - labor.cost : null;
   const total = report.work + report.travel;
   const tz = s.org.time_zone;
   const month: [number, number] = [Number(from.slice(0, 4)), Number(from.slice(5, 7))];
@@ -112,7 +113,7 @@ export default async function ProjectPage({ params, searchParams }: { params: { 
         <>
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
             <Stat label="Stunden gesamt" value={fmtH(total)} hint={report.travel ? `davon ${fmtH(report.travel)} Reisezeit` : undefined} />
-            {project?.rate != null && <Stat label="Betrag netto" value={fmtAmount(amountOf(total, project.rate), 'eur')} hint={`${fmtAmount(project.rate, 'eur')} je Stunde`} />}
+            {bill && <Stat label="Betrag netto" value={fmtAmount(bill.amount, 'eur')} hint={bill.parts.length === 1 ? `${fmtAmount(bill.parts[0].rate, 'eur')} je Stunde` : bill.parts.map((x) => `${x.label} ${fmtAmount(x.amount, 'eur')}`).join(', ')} />}
           </div>
           <Card title="Stundennachweis für den Kunden">
             <p className="text-sm text-muted mb-3">Mit den Häkchen von oben und einer Zeile für die Unterschrift.</p>

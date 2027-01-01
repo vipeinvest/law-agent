@@ -9,7 +9,7 @@ import * as entries from '@/app/api/entries/route';
 import * as entry from '@/app/api/entries/[id]/route';
 import * as file from '@/app/api/export/project/route';
 import * as periods from '@/app/api/periods/route';
-import { amountOf, NO_PROJECT, ownNote, projectLabor, projectReport, projectTotals, readReport, reportQuery } from '@/lib/project-report';
+import { amountOf, NO_PROJECT, ownNote, projectLabor, projectReport, projectsFor, projectTotals, readReport, reportQuery } from '@/lib/project-report';
 import { listProjects } from '@/lib/repo';
 
 let b: Bench;
@@ -115,6 +115,52 @@ describe('the file for the customer', () => {
     const bare = await pdfText((await download(q({ names: false, notes: false, times: false, travel: false, amounts: false }))).data);
     for (const s of ['Anna', 'Bert', 'Sparren', '08:00', 'Reisezeit', '€']) expect(bare).not.toContain(s);
     expect(bare).toContain('5:50 h');
+  });
+
+  it('has its own rates for helpers and travel, each with its hours', async () => {
+    await b.as(owner);
+    const change = (more: object) => project({ id: roof, code: 'DACH', name: 'Dachausbau', customer: 'Familie Muster', billable: true, rate: 85.5, ...more });
+    const helper = (on: boolean) => b.db.query(`update zt_users set employment = employment || jsonb_build_object('helper', $2::boolean) where id = $1`, [bert, on]);
+    const sums = async (more = {}) => {
+      const wb = new ExcelJS.Workbook();
+      await wb.xlsx.load((await download(`${q({ names: false, ...more })}&format=xlsx`)).data.buffer as ArrayBuffer);
+      return (wb.getWorksheet('Summen')!.getSheetValues().slice(2) as unknown[][]).map((r) => r.slice(1));
+    };
+    try {
+      await helper(true);
+      expect((await sums()).at(-1)).toEqual(['Gesamt zu 85,50 €', '6:20', 6.33, 541.22]); // the project has no rate for helpers
+      expect((await change({ helperRate: 52, travelRate: 40 })).status).toBe(200);
+      const all = [['Arbeit zu 85,50 €', '4:20', 4.33, 370.22], ['Lehrlinge und Hilfskräfte zu 52,00 €', '1:30', 1.5, 78], ['Reisezeit zu 40,00 €', '0:30', 0.5, 20]];
+      expect((await sums()).slice(-4)).toEqual([...all, ['Gesamt', '6:20', 380 / 60, 468.22]]);
+      const text = await pdfText((await download(q())).data);
+      for (const t of ['4,33 h × 85,50 €', '1,5 h × 52,00 €', '0,5 h × 40,00 €', '468,22 €']) expect(text).toContain(t);
+      const projectsNow = (await projectsFor(b.db, await b.session(owner))).projects;
+      expect((await projectTotals(b.db, await b.org(), '2026-09-01', '2026-09-30', undefined, projectsNow))[roof].billed).toBe(468.22);
+      await change({ helperRate: null, travelRate: 0 });
+      expect((await sums()).at(-1)![3]).toBe(498.47); // 5,83 h × 85,50 €, the way is free
+      await b.as(manager);
+      expect((await projectsFor(b.db, await b.session(manager))).projects.find((p) => p.id === roof)).toMatchObject({ rate: null, helperRate: null, travelRate: null });
+      expect((await listProjects(b.db, b.orgId, false))[0]).not.toHaveProperty('travel_rate');
+      await b.as(owner);
+      expect((await change({ travelRate: -1 })).status).toBe(400);
+    } finally {
+      await helper(false);
+      await b.as(owner);
+      await change({});
+    }
+  });
+
+  it('names the break where it shows the times', async () => {
+    const id = await book(anna, { date: '2026-09-10', start: '08:00', end: '16:30', breakMinutes: 30, projectId: yard });
+    await b.as(owner);
+    const of = (more = {}) => q(more).replace(roof, yard);
+    expect(await pdfText((await download(of())).data)).toMatch(/08:00–16:30[^]*Pause 0:30/);
+    expect(await pdfText((await download(of({ times: false }))).data)).not.toContain('Pause');
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load((await download(`${of()}&format=xlsx`)).data.buffer as ArrayBuffer);
+    const rows = wb.getWorksheet('Stundennachweis')!.getSheetValues().slice(1) as unknown[][];
+    expect([rows[0][4], rows[1][4]]).toEqual(['Pause', '0:30']);
+    await b.db.query(`delete from zt_time_entries where id = $1`, [id]);
   });
 
   it('comes as a workbook with figures', async () => {

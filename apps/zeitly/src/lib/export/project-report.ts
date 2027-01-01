@@ -7,7 +7,7 @@ import type { ISODate } from '@/domain/types';
 import { isTravel } from '@/domain/types';
 import { fmtDate, fmtNumber, fmtRange, fmtTime, TYPE_LABELS, WEEKDAYS_SHORT } from '../format';
 import { hexToRgb, type OrgRow } from '../org';
-import { amountOf, type ProjectReport, type RatedProject, type ReportLine, type ReportView } from '../project-report';
+import { billOf, type Bill, type ProjectReport, type RatedProject, type ReportLine, type ReportView } from '../project-report';
 import { hoursDecimal } from './common';
 import { style } from './payroll-xlsx';
 import { A4, drawFooter, ensure, M, newPage, text, type Ctx } from './pdf-page';
@@ -26,7 +26,7 @@ interface Span {
 const times = (l: ReportLine, tz: string) => (l.start && l.end ? `${fmtTime(l.start, tz)}–${fmtTime(l.end, tz)}` : '');
 /** What was done, as far as the customer may read it. */
 const work = (l: ReportLine, v: ReportView) => [isTravel(l.type) && TYPE_LABELS.travel, v.notes && l.done].filter(Boolean).join(': ') || TYPE_LABELS.work;
-const priced = (p: RatedProject, v: ReportView): p is RatedProject & { rate: number } => v.amounts && p.rate !== null;
+const billed = (p: RatedProject, r: ProjectReport, v: ReportView): Bill | null => (v.amounts ? billOf(p, r.lines) : null);
 
 /** The hours of a project on paper, to go with the invoice or to be signed by the customer. */
 export async function buildProjectPdf(org: OrgRow, project: RatedProject, report: ProjectReport, { from, to, view }: Span): Promise<Uint8Array> {
@@ -47,7 +47,7 @@ export async function buildProjectPdf(org: OrgRow, project: RatedProject, report
     x += width;
   };
   column('Datum', 78, (l) => `${WEEKDAYS_SHORT[isoWeekday(l.date) - 1]} ${fmtDate(l.date)}`);
-  if (view.times) column('Zeit', 74, (l) => times(l, tz));
+  if (view.times) column('Zeit', 74, (l) => [times(l, tz), l.pause > 0 && `Pause ${formatMinutes(l.pause)}`].filter(Boolean).join(' '));
   if (view.names) column('Person', 130, (l) => l.name);
   column('Leistung', A4[0] - M - 50 - x, (l) => work(l, view));
   const tableHead = () => {
@@ -110,7 +110,13 @@ export async function buildProjectPdf(org: OrgRow, project: RatedProject, report
   if (report.travel && report.work) sums.push(['Arbeit', `${formatMinutes(report.work)} h`, false], [TYPE_LABELS.travel, `${formatMinutes(report.travel)} h`, false]);
   if (view.names && report.people.length > 1) for (const p of report.people) sums.push([p.name, `${formatMinutes(p.minutes)} h`, false]);
   sums.push(['Stunden gesamt', `${formatMinutes(total)} h`, true]);
-  if (priced(project, view)) sums.push([`${fmtNumber(hoursDecimal(total))} h × ${fmtAmount(project.rate, 'eur')}, netto`, fmtAmount(amountOf(total, project.rate), 'eur'), true]);
+  const bill = billed(project, report, view);
+  const price = (x: Bill['parts'][number]) => `${fmtNumber(hoursDecimal(x.minutes))} h × ${fmtAmount(x.rate, 'eur')}`;
+  if (bill?.parts.length === 1) sums.push([`${price(bill.parts[0])}, netto`, fmtAmount(bill.amount, 'eur'), true]);
+  else if (bill) {
+    for (const x of bill.parts) sums.push([`${x.label}: ${price(x)}`, fmtAmount(x.amount, 'eur'), false]);
+    sums.push(['Betrag netto', fmtAmount(bill.amount, 'eur'), true]);
+  }
   ctx.y -= 10;
   ensure(ctx, Math.min(sums.length * 15, 300) + 70);
   for (const [label, value, strong] of sums) {
@@ -133,11 +139,13 @@ export async function buildProjectPdf(org: OrgRow, project: RatedProject, report
 export async function buildProjectReportXlsx(org: OrgRow, project: RatedProject, report: ProjectReport, { view }: Span): Promise<Uint8Array> {
   const wb = new ExcelJS.Workbook();
   wb.creator = 'Fairhours';
-  const rate = priced(project, view) ? project.rate : null;
+  const bill = billed(project, report, view);
+  const pauses = view.times && report.lines.some((l) => l.pause > 0);
   const ws = wb.addWorksheet('Stundennachweis');
   ws.columns = [
     { header: 'Datum', key: 'date' },
     ...(view.times ? [{ header: 'Von', key: 'start' }, { header: 'Bis', key: 'end' }] : []),
+    ...(pauses ? [{ header: 'Pause', key: 'pause' }] : []),
     ...(view.names ? [{ header: 'Person', key: 'name' }] : []),
     { header: 'Art', key: 'type' },
     ...(view.notes ? [{ header: 'Leistung', key: 'note' }] : []),
@@ -145,7 +153,7 @@ export async function buildProjectReportXlsx(org: OrgRow, project: RatedProject,
     { header: 'Stunden', key: 'h' },
   ];
   const time = (at: string | null) => (at ? fmtTime(at, org.time_zone) : '');
-  for (const l of report.lines) ws.addRow({ date: fmtDate(l.date), start: time(l.start), end: time(l.end), name: l.name, type: isTravel(l.type) ? TYPE_LABELS.travel : TYPE_LABELS[l.type], note: l.done, hm: formatMinutes(l.minutes), h: l.minutes / 60 });
+  for (const l of report.lines) ws.addRow({ date: fmtDate(l.date), start: time(l.start), end: time(l.end), pause: l.pause > 0 ? formatMinutes(l.pause) : '', name: l.name, type: isTravel(l.type) ? TYPE_LABELS.travel : TYPE_LABELS[l.type], note: l.done, hm: formatMinutes(l.minutes), h: l.minutes / 60 });
   // the hours themselves, so that they add up to the total, shown with two decimals
   ws.getColumn('h').numFmt = '0.00';
   style(ws);
@@ -155,14 +163,17 @@ export async function buildProjectReportXlsx(org: OrgRow, project: RatedProject,
     { header: 'Summe', key: 'label' },
     { header: 'h:mm', key: 'hm' },
     { header: 'Stunden', key: 'h' },
-    ...(rate !== null ? [{ header: 'Betrag netto €', key: 'euro' }] : []),
+    ...(bill ? [{ header: 'Betrag netto €', key: 'euro' }] : []),
   ];
   const add = (label: string, minutes: number, h = minutes / 60, euro?: number) => sums.addRow({ label, hm: formatMinutes(minutes), h, euro });
   if (view.names) for (const p of report.people) add(p.name, p.minutes);
   if (report.travel) add(TYPE_LABELS.work, report.work), add(TYPE_LABELS.travel, report.travel);
-  add(rate !== null ? `Gesamt zu ${fmtAmount(rate, 'eur')}` : 'Gesamt', total, hoursDecimal(total), rate !== null ? amountOf(total, rate) : undefined);
+  const [only, more] = bill?.parts ?? [];
+  if (bill && more) for (const x of bill.parts) add(`${x.label} zu ${fmtAmount(x.rate, 'eur')}`, x.minutes, hoursDecimal(x.minutes), x.amount);
+  // hours of several rates are each rounded for the amount, so their sum is left as it is
+  add(only && !more ? `Gesamt zu ${fmtAmount(only.rate, 'eur')}` : 'Gesamt', total, more ? total / 60 : hoursDecimal(total), bill?.amount);
   sums.getColumn('h').numFmt = '0.00';
-  if (rate !== null) sums.getColumn('euro').numFmt = '#,##0.00';
+  if (bill) sums.getColumn('euro').numFmt = '#,##0.00';
   style(sums);
   sums.lastRow!.font = { bold: true };
   return new Uint8Array((await wb.xlsx.writeBuffer()) as ArrayBuffer);

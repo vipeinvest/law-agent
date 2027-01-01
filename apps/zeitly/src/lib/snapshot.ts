@@ -67,10 +67,11 @@ export function frozenProjects(projects: ProjectRow[], summary: PeriodSummary): 
   return projects.filter((p) => used.has(p.id)).map((p) => ({ id: p.id, code: p.code, name: p.name, customer: p.customer, cost_center: p.cost_center, color: p.color, billable: p.billable }));
 }
 
-/** Contract data without the cost rate: that one is visible to admins only and no part of the time record. */
+/** Contract data without the cost rate and what customers pay: these are for admins only and no part of the time record. */
 export function frozenEmployment(e: Employment): Employment {
   const out = { ...e };
   delete out.hourlyCost;
+  delete out.helper;
   return out;
 }
 

@@ -158,7 +158,7 @@ async function* parts(db: DbClient, scope: ExportScope, now: Date): AsyncGenerat
     const rows = users.map((u): Cell[] => [u.name, u.personnel_no, u.email, u.phone ?? '', ROLE_LABELS[u.role], (u.department_id && departments.get(u.department_id)) || '', (u.manager_id && byId.get(u.manager_id)?.name) || '', u.employment?.startDate ? fmtDate(u.employment.startDate) : '', u.employment?.endDate ? fmtDate(u.employment.endDate) : '', u.active ? 'ja' : 'nein']);
     yield { name: 'Tabellen/Personen.csv', content: Buffer.from(csvRows(['Person', 'Personalnummer', 'E-Mail', 'Telefon', 'Rolle', 'Abteilung', 'Vorgesetzt', 'Eintritt', 'Austritt', 'Aktiv'], rows.map((r) => r.map(text)))) };
     const rated = await ratedProjects(db, org.id);
-    yield { name: 'Tabellen/Projekte.csv', content: Buffer.from(csvRows(['Nummer', 'Name', 'Kunde', 'Kostenstelle', 'Stundensatz netto', 'Aktiv'], rated.filter((p) => projects.some((x) => x.id === p.id)).map((p) => [p.code, p.name, p.customer, p.cost_center, p.rate === null ? '' : String(p.rate).replace('.', ','), p.active ? 'ja' : 'nein'].map((v) => v ?? '')))) };
+    yield { name: 'Tabellen/Projekte.csv', content: Buffer.from(csvRows(['Nummer', 'Name', 'Kunde', 'Kostenstelle', 'Stundensatz netto', 'Satz Lehrlinge und Hilfskräfte', 'Satz Reisezeit', 'Aktiv'], rated.filter((p) => projects.some((x) => x.id === p.id)).map((p) => [p.code, p.name, p.customer, p.cost_center, ...[p.rate, p.helperRate, p.travelRate].map((x) => (x === null ? '' : String(x).replace('.', ','))), p.active ? 'ja' : 'nein'].map((v) => v ?? '')))) };
   }
   for (const t of personTables(db, org, projects, { drafts: !person })) {
     const rows = async function* () {

@@ -388,6 +388,13 @@ export function EmployeeForm({ initial, version: opened, managers, departments, 
               <Field label="Kostensatz je Stunde (EUR)" htmlFor="e-cost" hint="Inklusive Lohnnebenkosten. Grundlage für die Personalkosten im Dienstplan und unter „Kosten“, nur für Admin und Inhaber sichtbar.">
                 <input id="e-cost" type="number" step="0.01" min="0" className="input" value={emp.hourlyCost ?? ''} onChange={(e) => setEmp({ hourlyCost: e.target.value === '' ? null : Number(e.target.value) })} placeholder="z. B. 28,50" />
               </Field>
+              <label className="flex items-start gap-2 text-sm">
+                <input type="checkbox" className="mt-1" checked={!!emp.helper} onChange={(e) => setEmp({ helper: e.target.checked })} />
+                <span>
+                  Kunden zahlen den Satz für Lehrlinge und Hilfskräfte
+                  <span className="block text-xs text-muted">Gilt bei Projekten, die dafür einen eigenen Stundensatz haben.</span>
+                </span>
+              </label>
               <Field label="Höchstens Stunden im Monat" htmlFor="e-month" hint="Für geringfügig Beschäftigte, die nach Stunden bezahlt werden: 551,10 € im Monat (2027) geteilt durch den Bruttolohn je Stunde. Dienstplan und Ersatzsuche warnen, bevor es mehr wird. Leer: keine Grenze.">
                 <HoursInput id="e-month" value={hours.month} onChange={(month) => setHours({ ...hours, month })} />
               </Field>

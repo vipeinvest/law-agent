@@ -30,6 +30,10 @@ export interface ReportLine {
   start: string | null;
   end: string | null;
   minutes: number;
+  /** Already taken off the minutes. */
+  pause: number;
+  /** An apprentice or helper, for whom the customer may pay less. */
+  helper: boolean;
   note: string | null;
   /** The note without what the app itself wrote into it: who ended a clock and why is not for customers. */
   done: string;
@@ -86,15 +90,17 @@ export const reportQuery = (from: ISODate, to: ISODate, v: ReportView): string =
 export async function projectsFor(db: DbClient, s: Session): Promise<{ projects: RatedProject[]; only?: Set<string> }> {
   const projects = await ratedProjects(db, s.org.id);
   if (hasRole(s.user, 'admin')) return { projects };
-  return { projects: projects.map((p) => ({ ...p, rate: null })), only: new Set((await visibleUsers(db, s.user, { includeInactive: true })).map((u) => u.id)) };
+  return { projects: projects.map((p) => ({ ...p, rate: null, helperRate: null, travelRate: null })), only: new Set((await visibleUsers(db, s.user, { includeInactive: true })).map((u) => u.id)) };
 }
 
-export type RatedProject = ProjectRow & { rate: number | null };
+/** `helperRate` and `travelRate` only where they differ from the rate. */
+export type RatedProject = ProjectRow & { rate: number | null; helperRate: number | null; travelRate: number | null };
 
 /** Projects with what an hour costs the customer. Only for admins: listProjects() leaves the rate out, it reaches everybody's screens. */
 export async function ratedProjects(db: DbClient, orgId: string): Promise<RatedProject[]> {
-  const { rows } = await db.query<ProjectRow & { hourly_rate: string | null }>(`select * from zt_projects where org_id = $1 order by code`, [orgId]);
-  return rows.map(({ hourly_rate, ...p }) => ({ ...p, rate: hourly_rate === null ? null : Number(hourly_rate) }));
+  const { rows } = await db.query<ProjectRow & Record<'hourly_rate' | 'helper_rate' | 'travel_rate', string | null>>(`select * from zt_projects where org_id = $1 order by code`, [orgId]);
+  const euros = (x: string | null) => (x === null ? null : Number(x));
+  return rows.map(({ hourly_rate, helper_rate, travel_rate, ...p }) => ({ ...p, rate: euros(hourly_rate), helperRate: euros(helper_rate), travelRate: euros(travel_rate) }));
 }
 
 /** What the app adds to notes, taken off again. */
@@ -138,7 +144,7 @@ function laborOf(minutes: Map<string, number>, people: Map<string, { name: strin
   }
   return out;
 }
-const ratesOf = async (db: DbClient, orgId: string) => new Map((await db.query<Pick<UserRow, 'id' | 'name' | 'employment'>>(`select id, name, employment from zt_users where org_id = $1`, [orgId])).rows.map((u) => [u.id, { name: u.name, rate: hourlyRate(u) }]));
+const ratesOf = async (db: DbClient, orgId: string) => new Map((await db.query<Pick<UserRow, 'id' | 'name' | 'employment'>>(`select id, name, employment from zt_users where org_id = $1`, [orgId])).rows.map((u) => [u.id, { name: u.name, rate: hourlyRate(u), helper: !!u.employment?.helper }]));
 
 export async function projectLabor(db: DbClient, orgId: string, lines: Array<Pick<ReportLine, 'userId' | 'minutes'>>): Promise<Labor> {
   const minutes = new Map<string, number>();
@@ -147,21 +153,24 @@ export async function projectLabor(db: DbClient, orgId: string, lines: Array<Pic
   return { ...sums, without: without.sort((a, b) => a.name.localeCompare(b.name, 'de')) };
 }
 
-export type ProjectTotal = Pick<Labor, 'cost' | 'unrated'> & { minutes: number };
+export type ProjectTotal = Pick<Labor, 'cost' | 'unrated'> & { minutes: number; /** What the customer pays for them, when the rates were given and the project has one. */ billed?: number | null };
 /** Hours and labour cost of each project in a span, by its id or NO_PROJECT; standby is no work on a project. `only`: of these people. */
-export async function projectTotals(db: DbClient, org: OrgRow, from: ISODate, to: ISODate, only?: Set<string>): Promise<Record<string, ProjectTotal>> {
+export async function projectTotals(db: DbClient, org: OrgRow, from: ISODate, to: ISODate, only?: Set<string>, rated?: RatedProject[]): Promise<Record<string, ProjectTotal>> {
   const { minutes } = await monthsOf(db, org, from, to);
   const perProject = new Map<string, Map<string, number>>();
+  const lines = new Map<string, Billable[]>();
+  const rates = await ratesOf(db, org.id);
   for (const e of await listOrgEntries(db, org.id, from, to)) {
     if (e.type === 'oncall' || (only && !only.has(e.user_id))) continue;
     const key = e.project_id ?? NO_PROJECT;
     const people = perProject.get(key) ?? perProject.set(key, new Map()).get(key)!;
     people.set(e.user_id, (people.get(e.user_id) ?? 0) + minutes(e));
+    if (rated) (lines.get(key) ?? lines.set(key, []).get(key)!).push({ type: e.type, minutes: minutes(e), helper: !!rates.get(e.user_id)?.helper });
   }
-  const rates = await ratesOf(db, org.id);
   return Object.fromEntries([...perProject].map(([key, people]) => {
     const { cost, unrated } = laborOf(people, rates);
-    return [key, { minutes: [...people.values()].reduce((a, n) => a + n, 0), cost, unrated }];
+    const project = rated?.find((p) => p.id === key);
+    return [key, { minutes: [...people.values()].reduce((a, n) => a + n, 0), cost, unrated, ...(rated ? { billed: project ? (billOf(project, lines.get(key) ?? [])?.amount ?? null) : null } : {}) }];
   }));
 }
 
@@ -169,16 +178,17 @@ export async function projectTotals(db: DbClient, org: OrgRow, from: ISODate, to
 export async function projectReport(db: DbClient, org: OrgRow, projectId: string | null, from: ISODate, to: ISODate, travel = true, only?: Set<string>): Promise<ProjectReport> {
   const [onProject, users, { status, minutes }, timers] = [
     (await listOrgEntries(db, org.id, from, to)).filter((e) => e.project_id === projectId && e.type !== 'oncall' && (travel || !isTravel(e.type))),
-    await db.query<{ id: string; name: string; gone: boolean }>(`select id, name, deleted_at is not null as gone from zt_users where org_id = $1`, [org.id]),
+    await db.query<{ id: string; name: string; gone: boolean; helper: boolean }>(`select id, name, deleted_at is not null as gone, coalesce(employment->>'helper' = 'true', false) as helper from zt_users where org_id = $1`, [org.id]),
     await monthsOf(db, org, from, to),
     await db.query<{ n: number }>(`select count(*)::int as n from zt_timers where org_id = $1 and project_id is not distinct from $2 and type <> 'oncall' and (started_at at time zone $3)::date between $4 and $5 and ($6::uuid[] is null or user_id = any($6))`, [org.id, projectId, org.time_zone, from, to, only ? [...only] : null]),
   ];
   const entries = only ? onProject.filter((e) => only.has(e.user_id)) : onProject;
   const nameOf = new Map(users.rows.map((u) => [u.id, u.name]));
   const gone = new Set(users.rows.flatMap((u) => (u.gone ? [u.id] : [])));
+  const helpers = new Set(users.rows.flatMap((u) => (u.helper ? [u.id] : [])));
   const done = entries.filter((e) => e.duration_minutes !== null || (e.start_at && e.end_at));
   const lines = done
-    .map((e): ReportLine => ({ id: e.id, date: e.date, userId: e.user_id, name: nameOf.get(e.user_id) ?? 'Unbekannt', type: e.type, location: e.location, start: e.start_at, end: e.end_at, minutes: minutes(e), note: e.note, done: ownNote(e.note), gone: gone.has(e.user_id), locked: isLockedStatus(status(e)) }))
+    .map((e): ReportLine => ({ id: e.id, date: e.date, userId: e.user_id, name: nameOf.get(e.user_id) ?? 'Unbekannt', type: e.type, location: e.location, start: e.start_at, end: e.end_at, minutes: minutes(e), pause: e.start_at && e.end_at ? e.break_minutes : 0, helper: helpers.has(e.user_id), note: e.note, done: ownNote(e.note), gone: gone.has(e.user_id), locked: isLockedStatus(status(e)) }))
     .sort((a, b) => a.date.localeCompare(b.date) || a.name.localeCompare(b.name, 'de') || (a.start ?? '').localeCompare(b.start ?? ''));
   const people = new Map<string, { name: string; minutes: number }>();
   for (const l of lines) people.set(l.userId, { name: l.name, minutes: (people.get(l.userId)?.minutes ?? 0) + l.minutes });
@@ -190,6 +200,26 @@ export async function projectReport(db: DbClient, org: OrgRow, projectId: string
 
 /** Euros at an hourly rate, from the hours with two decimals as they stand on the paper: whoever checks it gets the same. */
 export const amountOf = (minutes: number, rate: number): number => Math.round((Math.round(hoursDecimal(minutes) * 100) * Math.round(rate * 100)) / 100) / 100;
+
+type Billable = Pick<ReportLine, 'type' | 'minutes' | 'helper'>;
+export interface Bill {
+  /** Hours with the same rate; one only when the project has a single rate for all of them. */
+  parts: Array<{ label: string; minutes: number; rate: number; amount: number }>;
+  amount: number;
+}
+/** What the customer pays, null for a project without a rate. The parts add up to the amount as they are printed. */
+export function billOf(p: Pick<RatedProject, 'rate' | 'helperRate' | 'travelRate'>, lines: Billable[]): Bill | null {
+  if (p.rate === null) return null;
+  const sums = { work: 0, helper: 0, travel: 0 };
+  for (const l of lines) sums[isTravel(l.type) && p.travelRate !== null ? 'travel' : l.helper && p.helperRate !== null ? 'helper' : 'work'] += l.minutes;
+  const all = [
+    { label: 'Arbeit', minutes: sums.work, rate: p.rate },
+    { label: 'Lehrlinge und Hilfskräfte', minutes: sums.helper, rate: p.helperRate ?? p.rate },
+    { label: 'Reisezeit', minutes: sums.travel, rate: p.travelRate ?? p.rate },
+  ];
+  const parts = all.filter((x) => x.minutes > 0).map((x) => ({ ...x, amount: amountOf(x.minutes, x.rate) }));
+  return { parts, amount: Math.round(parts.reduce((n, x) => n + x.amount, 0) * 100) / 100 };
+}
 
 export const assignSchema = z.object({ projectId: z.string().uuid().nullable(), entryIds: z.array(z.string().uuid()).min(1).max(200) });
 

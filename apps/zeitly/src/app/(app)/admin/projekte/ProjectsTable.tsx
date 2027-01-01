@@ -20,6 +20,9 @@ interface P {
   active: boolean;
   /** Euros an hour, without tax. */
   rate: number | null;
+  /** Only where they differ from the rate. */
+  helperRate: number | null;
+  travelRate: number | null;
 }
 /** `cost` is without the `unrated` minutes of people who have no rate yet; `left` is what the customer's rate leaves after it, when both are known. */
 type Month = { minutes: number; cost: number; unrated: number; left: number | null };
@@ -39,7 +42,13 @@ function Hours({ m }: { m: Month }) {
     </>
   );
 }
-const EMPTY: P = { code: '', name: '', customer: '', costCenter: '', color: '#1f5f5b', billable: false, active: true, rate: null };
+const EMPTY: P = { code: '', name: '', customer: '', costCenter: '', color: '#1f5f5b', billable: false, active: true, rate: null, helperRate: null, travelRate: null };
+const RATES = [
+  { key: 'rate', label: 'Stundensatz netto (€)', example: 'z. B. 85' },
+  { key: 'helperRate', label: 'Satz Lehrlinge, Hilfskräfte (€)', example: 'wie Stundensatz' },
+  { key: 'travelRate', label: 'Satz Reisezeit (€)', example: 'wie Stundensatz' },
+] as const;
+const asText = (n: number | null) => (n === null ? '' : n.toFixed(2).replace('.', ',').replace(/,00$/, ''));
 
 export function ProjectsTable({ projects }: { projects: Row[] }) {
   const router = useRouter();
@@ -47,19 +56,20 @@ export function ProjectsTable({ projects }: { projects: Row[] }) {
   const [edit, setEdit] = useState<P | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  const [rate, setRate] = useState('');
+  const [rates, setRates] = useState({ rate: '', helperRate: '', travelRate: '' });
   const open = (p: P) => {
     setErr(null);
-    setRate(p.rate === null ? '' : p.rate.toFixed(2).replace('.', ',').replace(/,00$/, ''));
-    setEdit({ id: p.id, code: p.code, name: p.name, customer: p.customer, costCenter: p.costCenter, color: p.color, billable: p.billable, active: p.active, rate: p.rate });
+    setRates({ rate: asText(p.rate), helperRate: asText(p.helperRate), travelRate: asText(p.travelRate) });
+    setEdit({ id: p.id, code: p.code, name: p.name, customer: p.customer, costCenter: p.costCenter, color: p.color, billable: p.billable, active: p.active, rate: p.rate, helperRate: p.helperRate, travelRate: p.travelRate });
   };
   async function save() {
     if (!edit) return;
-    const amount = rate.trim() ? parseEuro(rate) : null;
-    if (rate.trim() && (amount === null || amount > 9999)) return setErr('Bitte den Stundensatz als Betrag angeben, z. B. 85 oder 85,50.');
+    const amounts = Object.fromEntries(RATES.map(({ key }) => [key, rates[key].trim() ? parseEuro(rates[key]) : null]));
+    if (RATES.some(({ key }) => rates[key].trim() && (amounts[key] === null || amounts[key]! > 9999))) return setErr('Bitte den Stundensatz als Betrag angeben, z. B. 85 oder 85,50.');
+    if (amounts.rate === null && (amounts.helperRate !== null || amounts.travelRate !== null)) return setErr('Bitte auch den Stundensatz angeben. Die anderen Sätze gelten nur an seiner Stelle.');
     setBusy(true);
     setErr(null);
-    const res = await fetch('/api/admin/projects', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...edit, customer: edit.customer || null, costCenter: edit.costCenter || null, color: edit.color || null, rate: amount }) });
+    const res = await fetch('/api/admin/projects', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...edit, customer: edit.customer || null, costCenter: edit.costCenter || null, color: edit.color || null, ...amounts }) });
     setBusy(false);
     if (!res.ok) return setErr((await res.json().catch(() => ({}))).error || 'Fehler');
     setEdit(null);
@@ -88,9 +98,11 @@ export function ProjectsTable({ projects }: { projects: Row[] }) {
               <Field label="Kostenstelle" htmlFor="p-cc">
                 <input id="p-cc" className="input" value={edit.costCenter ?? ''} onChange={(e) => setEdit({ ...edit, costCenter: e.target.value })} />
               </Field>
-              <Field label="Stundensatz netto (€)" htmlFor="p-rate">
-                <input id="p-rate" className="input" inputMode="decimal" placeholder="z. B. 85" value={rate} onChange={(e) => setRate(e.target.value)} />
-              </Field>
+              {RATES.map(({ key, label, example }) => (
+                <Field key={key} label={label} htmlFor={`p-${key}`}>
+                  <input id={`p-${key}`} className="input" inputMode="decimal" placeholder={example} value={rates[key]} onChange={(e) => setRates({ ...rates, [key]: e.target.value })} />
+                </Field>
+              ))}
               <Field label="Farbe" htmlFor="p-col">
                 <input id="p-col" type="color" className="input h-11 p-1" value={edit.color ?? '#1f5f5b'} onChange={(e) => setEdit({ ...edit, color: e.target.value })} />
               </Field>
