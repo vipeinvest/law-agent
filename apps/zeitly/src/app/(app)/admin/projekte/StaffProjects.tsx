@@ -5,6 +5,7 @@ import { useAfterTrial } from '@/components/after-trial';
 import { Field, Spinner } from '@/components/ui';
 import { fmtDate } from '@/lib/format';
 import { parseEuro } from '@/domain/costs';
+import { secondName } from '@/domain/project-label';
 
 interface Unused { id: string; code: string; name: string; customer: string | null; last: string | null }
 const DAYS = 60;
@@ -97,7 +98,7 @@ export function StaffProjects({ allowed, rate, open }: { allowed: boolean; rate:
                       <input type="checkbox" className="mt-1" checked={!keep.has(p.id)} onChange={(e) => setKeep(new Set(e.target.checked ? [...keep].filter((x) => x !== p.id) : [...keep, p.id]))} />
                       <span className="min-w-0 [overflow-wrap:anywhere]">
                         <span className="font-medium">{p.name}</span>
-                        <span className="block text-xs text-muted">{[p.code.toLowerCase() !== p.name.toLowerCase() && p.code, p.customer, p.last ? `zuletzt am ${fmtDate(p.last)}` : 'noch nie gebucht'].filter(Boolean).join(', ')}</span>
+                        <span className="block text-xs text-muted">{[secondName(p), p.customer, p.last ? `zuletzt am ${fmtDate(p.last)}` : 'noch nie gebucht'].filter(Boolean).join(', ')}</span>
                       </span>
                     </label>
                   </li>

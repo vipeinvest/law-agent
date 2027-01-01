@@ -11,6 +11,7 @@ import { submittedLabel } from './common';
 import { A4, drawFooter, ensure, M, newPage, text, type Ctx } from './pdf-page';
 import { embedFonts, fit, printable, wrap } from './pdf-text';
 import { balanceOf } from '@/domain/workday';
+import { projectLabel } from '@/domain/project-label';
 
 export async function buildJournalPdf(inputs: EvaluatedPeriod[]): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
@@ -228,7 +229,7 @@ function renderEmployee(doc: PDFDocument, font: PDFFont, bold: PDFFont, input: E
     ctx.y -= 12;
     for (const [id, m] of projEntries) {
       const p = projects.find((x) => x.id === id);
-      text(ctx, p ? `${p.code} – ${p.name}${p.cost_center ? ' (' + p.cost_center + ')' : ''}` : 'Ohne Projekt', M, 8, { maxWidth: 300 });
+      text(ctx, p ? `${projectLabel(p)}${p.cost_center ? ' (' + p.cost_center + ')' : ''}` : 'Ohne Projekt', M, 8, { maxWidth: 300 });
       text(ctx, formatMinutes(m), M + 360, 8, { align: 'right' });
       ctx.y -= 11;
     }

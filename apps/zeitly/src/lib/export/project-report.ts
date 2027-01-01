@@ -5,6 +5,7 @@ import { fmtAmount } from '@/domain/pay-items';
 import { formatMinutes, isoWeekday } from '@/domain/time';
 import type { ISODate } from '@/domain/types';
 import { isTravel } from '@/domain/types';
+import { secondName } from '@/domain/project-label';
 import { fmtDate, fmtNumber, fmtRange, fmtTime, TYPE_LABELS, WEEKDAYS_SHORT } from '../format';
 import { hexToRgb, type OrgRow } from '../org';
 import { billOf, type Bill, type ProjectReport, type RatedProject, type ReportLine, type ReportView } from '../project-report';
@@ -78,7 +79,7 @@ export async function buildProjectPdf(org: OrgRow, project: RatedProject, report
   newPage(ctx);
   text(ctx, 'Stundennachweis', M, 16, { bold: true });
   ctx.y -= 22;
-  for (const [label, value] of [['Kunde', project.customer], ['Projekt', `${project.name} (${project.code})`], ['Zeitraum', fmtRange(from, to)], ['Umfang', report.others ? 'Stunden eines Teams, auf dem Projekt gibt es noch weitere' : '']] as const) {
+  for (const [label, value] of [['Kunde', project.customer], ['Projekt', secondName(project) ? `${project.name} (${project.code})` : project.name], ['Zeitraum', fmtRange(from, to)], ['Umfang', report.others ? 'Stunden eines Teams, auf dem Projekt gibt es noch weitere' : '']] as const) {
     if (!value) continue;
     wrap(font, 10, value, WIDTH - 70).forEach((l, i) => {
       if (!i) text(ctx, label, M, 10, { color: GREY });

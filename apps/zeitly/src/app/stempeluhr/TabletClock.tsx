@@ -5,7 +5,7 @@ import { Briefcase, CalendarDays, Clock, Coffee, Delete, Play, Square } from 'lu
 import { Badge, Spinner } from '@/components/ui';
 import { formatMinutes, toISODate } from '@/domain/time';
 import { clockEnd, clockSeconds, maxClockMinutes, sameInstant, toClock, typedBreak, type TimerAction } from '@/lib/clock';
-import { projectLabel } from '@/components/ProjectSelect';
+import { projectLabel } from '@/domain/project-label';
 import { LanguageOf, useT } from '@/i18n/client';
 import { de, HTML_LANG, LANG_NAMES, LANGS, tk, type Lang, type T } from '@/i18n/core';
 import { loadT } from '@/i18n/load';

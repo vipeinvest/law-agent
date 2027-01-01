@@ -7,6 +7,7 @@ import { payItems, type PayItem } from '../pay-items';
 import { evaluateUserMonth, monthDue, type EvaluatedPeriod } from '../period';
 import { isLockedStatus, visibleUsersBetween, type ProjectRow } from '../repo';
 import { monthRange } from '@/domain/time';
+import { projectLabel as named } from '@/domain/project-label';
 import { de, type Translate } from '@/i18n/core';
 
 /** One person's month as shown and exported; closed months carry the approved names, contract and project labels. */
@@ -62,5 +63,5 @@ export function fileSafe(s: string): string {
 export function projectLabel(projects: ProjectRow[], id: string): string {
   if (id === 'none') return 'Ohne Projekt';
   const p = projects.find((x) => x.id === id);
-  return p ? `${p.code} – ${p.name}` : 'Unbekannt';
+  return p ? named(p) : 'Unbekannt';
 }

@@ -7,7 +7,8 @@ import { Spinner } from '@/components/ui';
 import { parseDuration } from '@/domain/hours';
 import { tk } from '@/i18n/core';
 import { useT } from '@/i18n/client';
-import { projectLabel, ProjectSelect } from '@/components/ProjectSelect';
+import { ProjectSelect } from '@/components/ProjectSelect';
+import { projectLabel } from '@/domain/project-label';
 import { fmtH } from '@/lib/format';
 
 interface Part {

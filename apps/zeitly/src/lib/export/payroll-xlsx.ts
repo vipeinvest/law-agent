@@ -1,6 +1,7 @@
 import 'server-only';
 import ExcelJS from 'exceljs';
 import type { OrgRow } from '../org';
+import { projectLabel as named } from '@/domain/project-label';
 import { ABSENCE_LABELS, absenceLabel, fmtDate, fmtDateTime, fmtMonth, placeLabel, PERIOD_LABELS, TYPE_LABELS } from '../format';
 import { hoursDecimal, projectLabel, submittedLabel, type OrgMonth } from './common';
 import { csvRows } from './csv';
@@ -388,7 +389,7 @@ export async function buildPayrollXlsx(org: OrgRow, data: OrgMonth, { corrected 
       for (const en of d.entries) {
         const net = en.startAt && en.endAt ? Math.max(0, Math.round((new Date(en.endAt).getTime() - new Date(en.startAt).getTime()) / 60000) - en.breakMinutes) : (en.durationMinutes ?? 0);
         const p = en.projectId ? e.projects.find((x) => x.id === en.projectId) : undefined;
-        wb2.addRow({ pn: e.user.personnel_no || '', name: e.user.name, date: fmtDate(d.date), start: en.startAt ? toLocalTime(en.startAt, e.org.time_zone) : '', end: en.endAt ? toLocalTime(en.endAt, e.org.time_zone) : '', break: en.breakMinutes, dur: hoursDecimal(net), type: TYPE_LABELS[en.type], loc: placeLabel(en.location), proj: p ? `${p.code} – ${p.name}` : '', cc: p?.cost_center || '', note: en.note || '', src: en.source });
+        wb2.addRow({ pn: e.user.personnel_no || '', name: e.user.name, date: fmtDate(d.date), start: en.startAt ? toLocalTime(en.startAt, e.org.time_zone) : '', end: en.endAt ? toLocalTime(en.endAt, e.org.time_zone) : '', break: en.breakMinutes, dur: hoursDecimal(net), type: TYPE_LABELS[en.type], loc: placeLabel(en.location), proj: p ? named(p) : '', cc: p?.cost_center || '', note: en.note || '', src: en.source });
       }
     }
   }

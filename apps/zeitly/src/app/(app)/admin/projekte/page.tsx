@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { getDb } from '@/db/client';
 import { addDays, monthRange, toISODate } from '@/domain/time';
+import { secondName } from '@/domain/project-label';
 import { hasRole, requireSession } from '@/lib/auth';
 import { fmtEuro, fmtH, fmtMonth } from '@/lib/format';
 import { prevMonth } from '@/lib/period';
@@ -106,7 +107,7 @@ function TeamProjects({ projects, tight }: { tight: React.ReactNode; projects: A
               <Link href={`/admin/projekte/${p.id}`} className="flex items-start justify-between gap-3 p-4 hover:bg-paper">
                 <span className="min-w-0 [overflow-wrap:anywhere]">
                   <span className="font-medium">{p.name}</span>
-                  <span className="block text-muted">{[p.code, p.customer].filter(Boolean).join(', ')}</span>
+                  <span className="block text-muted">{[secondName(p), p.customer].filter(Boolean).join(', ')}</span>
                   {p.progress && <span className="block mt-1"><Budget u={p.progress} total={p.budget!} /><span className="block text-xs text-muted">alle Teams zusammen, seit Beginn</span></span>}
                 </span>
                 <span className="shrink-0 text-right tabular-nums">

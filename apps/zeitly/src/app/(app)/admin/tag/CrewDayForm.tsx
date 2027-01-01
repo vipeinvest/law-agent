@@ -6,6 +6,7 @@ import { PlaceSelect, usePlaces } from '@/components/places';
 import { Card, Field, Spinner } from '@/components/ui';
 import { formatMinutes } from '@/domain/time';
 import type { EntryLocation } from '@/domain/types';
+import { projectLabel } from '@/domain/project-label';
 import type { CrewBefore, CrewPerson } from '@/lib/crew-day';
 import { fmtDate } from '@/lib/format';
 
@@ -173,7 +174,7 @@ export function CrewDayForm({ date, today, people, before, projects }: { date: s
                       <option value="">Kein Projekt</option>
                       {projects.map((x) => (
                         <option key={x.id} value={x.id}>
-                          {x.code} – {x.name}
+                          {projectLabel(x)}
                         </option>
                       ))}
                     </select>

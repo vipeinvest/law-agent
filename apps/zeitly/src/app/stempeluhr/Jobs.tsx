@@ -1,7 +1,7 @@
 'use client';
 import { useState } from 'react';
 import { Plus, Search } from 'lucide-react';
-import { projectLabel } from '@/components/ProjectSelect';
+import { projectLabel } from '@/domain/project-label';
 import { useT } from '@/i18n/client';
 import type { TabletView } from '@/lib/tablet';
 import { Back } from './parts';

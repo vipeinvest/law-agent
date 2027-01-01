@@ -5,10 +5,9 @@ import { useAfterTrial } from '@/components/after-trial';
 import { Spinner } from '@/components/ui';
 import { useT } from '@/i18n/client';
 import { tk } from '@/i18n/core';
+import { projectLabel } from '@/domain/project-label';
 
 interface Project { id: string; code: string; name: string }
-/** "7 – Bremsen Berger"; a job that is only a number or a licence plate is not said twice. */
-export const projectLabel = (p: Pick<Project, 'code' | 'name'>) => (p.code.toLowerCase() === p.name.toLowerCase() ? p.name : `${p.code} – ${p.name}`);
 
 const Choice = createContext<{ mayAdd: boolean; recent: string[] }>({ mayAdd: false, recent: [] });
 /** What the person booked on lately, and whether a new one may be entered. Set once by the layout. */

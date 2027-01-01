@@ -7,6 +7,7 @@ import { hasRole, requireSession } from '@/lib/auth';
 import { fmtDate, fmtH, fmtMonth, fmtRange, fmtTime, placeLabel, TYPE_LABELS, WEEKDAYS_SHORT } from '@/lib/format';
 import { nextMonth, prevMonth } from '@/lib/period';
 import { isTravel } from '@/domain/types';
+import { projectLabel, secondName } from '@/domain/project-label';
 import { billOf, groupless, leftOf, NO_PROJECT, projectLabor, projectProgress, projectReport, projectsFor, readReport, reportQuery, usedOf, wholeMonths, type ReportView } from '@/lib/project-report';
 import { Card, EmptyState, Field, PageHeader, Stat } from '@/components/ui';
 import { Budget } from '../ProjectsTable';
@@ -49,14 +50,14 @@ export default async function ProjectPage({ params, searchParams }: { params: { 
   const month: [number, number] = [Number(from.slice(0, 4)), Number(from.slice(5, 7))];
   const months = [prevMonth(...month), nextMonth(...month)].map(([y, m]) => ({ label: fmtMonth(y, m), ...monthRange(y, m) }));
   const file = `/api/export/project?id=${params.id}&${reportQuery(from, to, view)}`;
-  const targets = projects.filter((p) => admin && p.active && p.id !== project?.id).map((p) => ({ id: p.id, label: `${p.code} – ${p.name}` }));
+  const targets = projects.filter((p) => admin && p.active && p.id !== project?.id).map((p) => ({ id: p.id, label: projectLabel(p) }));
   const open = report.open.map((o) => `${o.name} (${fmtMonth(o.year, o.month)})`);
 
   return (
     <div className="space-y-4">
       <PageHeader
         title={project ? project.name : 'Stunden ohne Projekt'}
-        subtitle={[project?.code, project?.customer, fmtRange(from, to)].filter(Boolean).join(', ')}
+        subtitle={[project && secondName(project), project?.customer, fmtRange(from, to)].filter(Boolean).join(', ')}
         action={
           <Link className="btn-ghost btn-sm" href="/admin/projekte">
             Alle Projekte
