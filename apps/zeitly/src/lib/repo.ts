@@ -182,6 +182,10 @@ const projectsOf = perPerson((db, orgIds: string[], onlyActive: boolean) => db.q
 export function listProjects(db: DbClient, orgId: string, onlyActive = true): Promise<ProjectRow[]> {
   return projectsOf(db, orgId, onlyActive);
 }
+/** Names by id, also of projects that are closed by now; nothing is read when no id is given. */
+export async function projectNames(db: DbClient, orgId: string, ids: Array<string | null>): Promise<Map<string, string>> {
+  return new Map(ids.some(Boolean) ? (await listProjects(db, orgId, false)).map((p) => [p.id, p.name]) : []);
+}
 
 // ---------- entries ----------
 const entriesOf = perPerson((db, ids: string[], orgId: string, from: string, to: string) => listEntriesOf(db, orgId, ids, from, to), (e) => e.user_id);

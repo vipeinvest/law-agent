@@ -47,6 +47,8 @@ export interface PlanDayView {
   end: string;
   breakMinutes: number;
   location: EntryLocation;
+  /** its name */
+  project?: string | null;
   note: string | null;
   adopted: boolean;
   adoptable: boolean;
@@ -112,6 +114,7 @@ export function DayList({ days, projects, recordMode, timeZone, locked, lockedMo
               <div key={pl.start} className={clsx('mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg px-3 py-1.5 text-xs', pl.adopted || pl.absent ? 'bg-gray-50 text-muted' : 'bg-brand-soft text-brand')} data-testid="plan-line">
                 <span className="tabular-nums min-w-0 flex-1">
                   <span className="font-semibold">{t('Plan')}</span> {pl.start} – {pl.end} · {placeText(pl.location, t)}
+                  {pl.project && ` · ${pl.project}`}
                   {pl.breakMinutes > 0 && ` · ${t('Pause {time}', { time: t('{n} min', { n: pl.breakMinutes }) })}`}
                   {pl.note && ` · ${pl.note}`}
                   {pl.adopted && ` · ${t('gebucht')}`}

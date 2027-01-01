@@ -31,7 +31,10 @@ export default async function RosterPage({ searchParams }: { searchParams: { w?:
   const db = await getDb();
   const today = toISODate(new Date(), s.org.time_zone);
   const monday = weekStart(/^\d{4}-\d{2}-\d{2}$/.test(searchParams.w ?? '') ? searchParams.w! : addDays(today, 7));
-  const [plan, open, openBefore, projects, templates, allDepartments] = await Promise.all([weekPlan(db, s, monday), openShifts(db, s, monday, addDays(monday, 6)), listOpenShifts(db, s, addDays(monday, -7), addDays(monday, -1)), listProjects(db, s.org.id), listTemplates(db, s.org.id), listDepartments(db, s.org.id)]);
+  const [plan, open, openBefore, allProjects, templates, allDepartments] = await Promise.all([weekPlan(db, s, monday), openShifts(db, s, monday, addDays(monday, 6)), listOpenShifts(db, s, addDays(monday, -7), addDays(monday, -1)), listProjects(db, s.org.id, false), listTemplates(db, s.org.id), listDepartments(db, s.org.id)]);
+  const projects = allProjects.filter((p) => p.active);
+  const offered = (id: string | null) => projects.find((p) => p.id === id)?.id ?? null;
+  const projectNames = Object.fromEntries(allProjects.map((p) => [p.id, p.name]));
   const drafts = plan.shifts.filter((x) => x.status === 'draft').length + plan.outdated.filter((x) => !plan.shifts.some((y) => y.id === x.id)).length;
   // cost rates are salary-like data: only admin/owner see amounts, managers plan in hours
   const canSeeCost = hasRole(s.user, 'admin');
@@ -89,7 +92,8 @@ export default async function RosterPage({ searchParams }: { searchParams: { w?:
           drafts={drafts}
           printable={paper.length > 0}
           projects={projects.map((p) => ({ id: p.id, code: p.code, name: p.name, color: p.color }))}
-          templates={templates.map((t) => ({ id: t.id, name: t.name, start: t.start_time, end: t.end_time, breakMinutes: t.break_minutes, location: startPlace(s.org, t.location), color: t.color, needs: t.needs, second: t.second_start && t.second_end ? { start: t.second_start, end: t.second_end, breakMinutes: t.second_break_minutes } : null }))}
+          projectNames={projectNames}
+          templates={templates.map((t) => ({ id: t.id, name: t.name, start: t.start_time, end: t.end_time, breakMinutes: t.break_minutes, location: startPlace(s.org, t.location), projectId: offered(t.project_id), color: t.color, needs: t.needs, second: t.second_start && t.second_end ? { start: t.second_start, end: t.second_end, breakMinutes: t.second_break_minutes, ...(t.second_location && { location: startPlace(s.org, t.second_location), projectId: offered(t.second_project_id) }) } : null }))}
           qualifications={plan.qualifications}
           held={plan.held}
           prevWeekCount={plan.prevWeekCount + openBefore.length}
@@ -112,7 +116,7 @@ export default async function RosterPage({ searchParams }: { searchParams: { w?:
         days={plan.days}
         holidays={holidays}
         users={plan.users}
-        shifts={paper.map((x) => ({ id: x.id, userId: x.user_id, date: x.date, start: x.start_time, end: x.end_time, location: x.location }))}
+        shifts={paper.map((x) => ({ id: x.id, userId: x.user_id, date: x.date, start: x.start_time, end: x.end_time, location: x.location, project: projectNames[x.project_id ?? ''] }))}
         unpublished={paper.some((x) => x.status === 'draft') || plan.outdated.some((x) => inView(x.userId))}
         printedAt={fmtDateTime(new Date().toISOString(), s.org.time_zone)}
         places={orgPlaces(s.org)}

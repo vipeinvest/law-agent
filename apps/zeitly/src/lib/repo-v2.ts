@@ -80,12 +80,16 @@ export interface ShiftTemplateRow {
   end_time: string;
   break_minutes: number;
   location: EntryLocation;
+  project_id: string | null;
   color: string | null;
   needs: string[];
   /** second part on the same day */
   second_start: string | null;
   second_end: string | null;
   second_break_minutes: number;
+  /** null, from before it had a place of its own: as in the first part */
+  second_location: EntryLocation | null;
+  second_project_id: string | null;
 }
 export interface ApiKeyRow {
   id: string;

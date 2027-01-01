@@ -13,6 +13,7 @@ import { settleSwaps } from '@/lib/swap-end';
 import { placeSchema } from '@/domain/places';
 import { placeFor } from '@/lib/places';
 import { inTx } from '@/lib/locks';
+import { assertProject } from '@/lib/team';
 import { lockQualifications, needsOf, needsSchema } from '@/lib/qualifications';
 
 export const dynamic = 'force-dynamic';
@@ -32,7 +33,7 @@ const actionSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('unask'), id: z.string().uuid() }),
   z.object({ action: z.literal('swap_decide'), id: z.string().uuid(), yes: z.boolean() }),
   z.object({ action: z.literal('handover_decline'), id: z.string().uuid(), seen: z.string().max(3000) }),
-  z.object({ action: z.literal('template'), name: z.string().min(1).max(40), start: shiftSchema.shape.start, end: shiftSchema.shape.end, breakMinutes: z.number().int().min(0).max(600), second: shiftSchema.shape.second, location: placeSchema, needs: needsSchema.default([]), color: z.string().nullable().optional() }),
+  z.object({ action: z.literal('template'), name: z.string().min(1).max(40), start: shiftSchema.shape.start, end: shiftSchema.shape.end, breakMinutes: z.number().int().min(0).max(600), second: shiftSchema.shape.second, location: placeSchema, projectId: shiftSchema.shape.projectId, needs: needsSchema.default([]), color: z.string().nullable().optional() }),
   z.object({ action: z.literal('template_delete'), id: z.string().uuid() }),
 ]);
 
@@ -76,10 +77,11 @@ export const POST = handler(async (req) => {
     case 'handover_decline':
       return json(await declineHandover(db, s, actor, b.id, b.seen));
     case 'template': {
-      partsOf(b);
+      const [first, second] = partsOf(b);
+      for (const p of [first, second]) await assertProject(db, s.org.id, p?.projectId);
       const template = await inTx(db, async (c) => {
         const needs = needsOf(b.needs, await lockQualifications(c, s.org.id, b.needs));
-        return (await c.query(`insert into zt_shift_templates (org_id, name, start_time, end_time, break_minutes, location, color, needs, second_start, second_end, second_break_minutes) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) returning *`, [s.org.id, b.name, b.start, b.end, b.breakMinutes, placeFor(s.org, b.location), b.color ?? null, needs, b.second?.start ?? null, b.second?.end ?? null, b.second?.breakMinutes ?? 0])).rows[0];
+        return (await c.query(`insert into zt_shift_templates (org_id, name, start_time, end_time, break_minutes, location, color, needs, second_start, second_end, second_break_minutes, project_id, second_location, second_project_id) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) returning *`, [s.org.id, b.name, b.start, b.end, b.breakMinutes, placeFor(s.org, b.location), b.color ?? null, needs, second?.start ?? null, second?.end ?? null, second?.breakMinutes ?? 0, first.projectId, second ? placeFor(s.org, second.location) : null, second?.projectId ?? null])).rows[0];
       });
       return json({ template });
     }

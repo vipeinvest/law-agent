@@ -24,7 +24,7 @@ import { hello, mailPerson } from './mail-person';
 import { dutiesLeft } from './oncall';
 import { orgRules, userEmployment, type OrgRow, type UserRow } from './org';
 import { isForgotten } from './open-points';
-import { getUser, listAbsences, listEntriesOf, listOrgAbsences, toAbsence, toEntry, visibleUsers, type AbsenceRow, type EntryRow, type TimerRow } from './repo';
+import { getUser, listAbsences, listEntriesOf, listOrgAbsences, projectNames, toAbsence, toEntry, visibleUsers, type AbsenceRow, type EntryRow, type TimerRow } from './repo';
 import { listPublishedShifts, listShifts, shiftVersion, type ShiftRow, type ShiftVersion } from './repo-v2';
 import { getShift, isBooked, knownVersion, mailPlan, ofPeople, sameVersion, shiftLine, shiftTimes } from './roster';
 import { settleSwaps } from './swap-end';
@@ -442,7 +442,7 @@ export async function askForShift(db: DbClient, s: Session, actor: AuditActor, i
     if (asked.length) await audit(c, actor, s.org.id, 'shift.ask', 'shift', sh.id, null, { date: sh.date, users: asked.map((a) => a.u.id) });
     return { sh, asked };
   });
-  const failed = await mailOffers(s.org, sh, asked);
+  const failed = await mailOffers(db, s.org, sh, asked);
   left.push(...failed.map((a) => `${a.u.name}: Die E-Mail konnte nicht gesendet werden, die Anfrage steht nur in der App`));
   return { asked: asked.filter((a) => !failed.includes(a)).map((a) => a.u.name), left };
 }
@@ -469,7 +469,8 @@ export async function offerTo(c: DbClient, s: Session, sh: ShiftRow, people: Use
 }
 
 /** Returns those the mail could not be sent to. */
-export async function mailOffers(org: OrgRow, sh: ShiftRow, asked: Asked): Promise<Asked> {
+export async function mailOffers(db: DbClient, org: OrgRow, sh: ShiftRow, asked: Asked): Promise<Asked> {
+  const project = (await projectNames(db, org.id, [sh.project_id])).get(sh.project_id ?? '');
   const failed: Asked = [];
   for (const a of asked.filter((x) => !x.again)) {
     const sent = await mailPerson(org, a.u, 'shift_offer', (t) => {
@@ -477,7 +478,7 @@ export async function mailOffers(org: OrgRow, sh: ShiftRow, asked: Asked): Promi
       return {
         subject: `${title} ${fmtDate(sh.date, { weekday: true, year: false }, t)} ${sh.start_time}–${sh.end_time}`,
         title,
-        text: [hello(a.u.name, t), title.replace(/^K/, 'k'), shiftText(sh, t), t('Wer zuerst zusagt, bekommt die Schicht. Du entscheidest frei, ein Nein ist in Ordnung.'), t('Zusagen oder absagen: {link}', { link: `${env.appUrl}/app?schicht=${a.offer}` })].join('\n\n'),
+        text: [hello(a.u.name, t), title.replace(/^K/, 'k'), shiftText(sh, t, project), t('Wer zuerst zusagt, bekommt die Schicht. Du entscheidest frei, ein Nein ist in Ordnung.'), t('Zusagen oder absagen: {link}', { link: `${env.appUrl}/app?schicht=${a.offer}` })].join('\n\n'),
       };
     });
     if (!sent.ok) failed.push(a);
@@ -502,9 +503,9 @@ export function fitsByItself(org: OrgRow, u: UserRow, sh: ShiftRow, at: Surround
   return j.weekMinutes + holidays <= j.contractMinutes;
 }
 
-export const shiftText = (x: ShiftRow | ShiftVersion, t: Translate = de) => {
+export const shiftText = (x: ShiftRow | ShiftVersion, t: Translate = de, project = '') => {
   const v = 'user_id' in x ? shiftVersion(x) : x;
-  return `${fmtDateLong(v.date, t)}, ${v.start}–${v.end}\n${t('Pause {time}', { time: t('{n} min', { n: v.breakMinutes }) })} · ${placeText(v.location, t)}${v.note ? `\n${v.note}` : ''}`;
+  return `${fmtDateLong(v.date, t)}, ${v.start}–${v.end}\n${t('Pause {time}', { time: t('{n} min', { n: v.breakMinutes }) })} · ${placeText(v.location, t)}${project && ` · ${project}`}${v.note ? `\n${v.note}` : ''}`;
 };
 
 export async function withdrawOffers(db: DbClient, s: Session, actor: AuditActor, id: string): Promise<{ count: number }> {
@@ -572,20 +573,22 @@ async function askersOf(db: DbClient, s: Session, askedBy: string | null, sh: Sh
 
 export interface OfferView extends Omit<ShiftVersion, 'userId' | 'projectId'> {
   id: string;
+  project: string | null;
   state: 'open' | 'accepted' | 'declined' | 'gone';
 }
 
 /** Shifts this person is asked to take; `opened` is the one from the mail and is shown even when it is taken by now. */
 export async function offersFor(db: DbClient, s: Session, opened?: string): Promise<OfferView[]> {
   const { rows } = await db.query<OfferRow>(`select o.* from zt_shift_offers o where o.org_id = $1 and o.user_id = $2 and (o.status = 'open' or o.id::text = $3) order by o.offered->>'date', o.offered->>'start'`, [s.org.id, s.user.id, opened ?? '']);
+  const projects = await projectNames(db, s.org.id, rows.map((o) => o.offered.projectId));
   const out: OfferView[] = [];
   for (const o of rows) {
     const sh = await anyShift(db, s.org.id, o.shift_id);
     const good = !!sh && stillOffered(o, sh) && begins(sh, s.org) > Date.now();
     const state = o.status === 'accepted' ? 'accepted' : !good || o.status === 'withdrawn' ? 'gone' : o.status;
     if (state !== 'open' && o.id !== opened) continue;
-    const { date, start, end, breakMinutes, location, note } = o.offered;
-    out.push({ id: o.id, state, date, start, end, breakMinutes, location, note });
+    const { date, start, end, breakMinutes, location, projectId, note } = o.offered;
+    out.push({ id: o.id, state, date, start, end, breakMinutes, location, project: projects.get(projectId ?? '') ?? null, note });
   }
   return out;
 }

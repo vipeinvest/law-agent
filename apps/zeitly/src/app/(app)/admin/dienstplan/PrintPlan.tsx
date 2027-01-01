@@ -9,6 +9,7 @@ interface PrintShift {
   start: string;
   end: string;
   location: string;
+  project?: string;
 }
 
 /**
@@ -49,6 +50,7 @@ export function PrintPlan({ company, title, department, days, holidays, users, s
                     .map((x) => (
                       <div key={x.id} className="tabular-nums">
                         <span className="font-semibold whitespace-nowrap">{x.start}–{x.end}</span>
+                        {x.project && <span className="block">{x.project}</span>}
                         {x.location !== places.standard && <span className="block">{placeLabel(x.location)}</span>}
                       </div>
                     ))}

@@ -77,7 +77,7 @@ export async function calendarOf(db: DbClient, token: string): Promise<string | 
       const startAt = localDateTimeToInstant(date, p.start, org.time_zone);
       const endAt = localDateTimeToInstant(p.end > p.start ? date : addDays(date, 1), p.end, org.time_zone);
       if (endAt <= startAt) return []; // in the hour that is missing when summer time begins
-      return { uid: `${p.shiftId}@${host}`, startAt, endAt, title: t('Dienst: {firm}', { firm: org.name }), place: p.location === usual && siteName(p.location) === null ? undefined : placeText(p.location, t), text: p.breakMinutes ? t('Pause {time}', { time: t('{n} min', { n: p.breakMinutes }) }) : undefined };
+      return { uid: `${p.shiftId}@${host}`, startAt, endAt, title: t('Dienst: {firm}', { firm: org.name }), place: p.location === usual && siteName(p.location) === null ? undefined : placeText(p.location, t), text: [p.project, p.breakMinutes && t('Pause {time}', { time: t('{n} min', { n: p.breakMinutes }) })].filter(Boolean).join(' · ') || undefined };
     }),
   );
   const duties = (await ownDuties(db, { user, org }, from, addDays(today, DAYS_AHEAD))).filter((d) => d.state !== 'off').map((d) => ({ uid: `ruf-${d.date}-${user.id}@${host}`, startAt: localDateTimeToInstant(d.date, d.start, org.time_zone), endAt: localDateTimeToInstant(overnight(d) ? addDays(d.date, 1) : d.date, d.end, org.time_zone), title: t('Rufbereitschaft: {firm}', { firm: org.name }) }));

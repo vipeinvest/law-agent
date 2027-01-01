@@ -161,6 +161,7 @@ export default async function HomePage({ searchParams }: { searchParams: { schic
               <div key={p.shiftId} className="flex items-center justify-between gap-3">
                 <span className="tabular-nums">
                   {t('Heute geplant:')} <strong>{p.start} – {p.end}</strong> · {placeText(p.location, t)}
+                  {p.project && ` · ${p.project}`}
                   {p.breakMinutes > 0 && ` · ${t('Pause {time}', { time: t('{n} min', { n: p.breakMinutes }) })}`}
                   {p.note && <span className="text-muted"> · {p.note}</span>}
                 </span>
@@ -170,7 +171,7 @@ export default async function HomePage({ searchParams }: { searchParams: { schic
             {!todayPlan.length && <p className="text-muted">{t('Heute keine Schicht geplant.')}</p>}
             {nextPlanDate && (
               <p className="text-muted">
-                {t('Nächste Schicht:')} {fmtDateLong(nextPlanDate, t)}, {plan[nextPlanDate].map((p) => `${p.start} – ${p.end} · ${placeText(p.location, t)}`).join(' + ')}
+                {t('Nächste Schicht:')} {fmtDateLong(nextPlanDate, t)}, {plan[nextPlanDate].map((p) => `${p.start} – ${p.end} · ${placeText(p.location, t)}${p.project ? ` · ${p.project}` : ''}`).join(' + ')}
               </p>
             )}
             {nextPlanDate &&

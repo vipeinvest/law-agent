@@ -61,7 +61,7 @@ export async function openShiftOf(db: DbClient, s: Session, id: string): Promise
 export async function saveOpenShift(db: DbClient, s: Session, actor: AuditActor, input: z.infer<typeof openShiftSchema>): Promise<{ count: number }> {
   if (!hasRole(s.user, 'manager')) throw new ApiError(403, 'Keine Berechtigung.');
   const parts = partsOf(input);
-  await assertProject(db, s.org.id, input.projectId);
+  for (const p of parts) await assertProject(db, s.org.id, p.projectId);
   await assertDepartment(db, s.org.id, input.departmentId);
   const values = (location: string) => [s.org.id, input.date, input.start, input.end, input.breakMinutes, location, input.projectId ?? null, input.note || null, input.departmentId ?? null];
   if (input.id) {
@@ -81,7 +81,7 @@ export async function saveOpenShift(db: DbClient, s: Session, actor: AuditActor,
   }
   return withDepartment(() => inTx(db, async (c) => {
     const needs = needsOf(input.needs ?? [], await lockQualifications(c, s.org.id, input.needs ?? []));
-    const { rows } = await c.query<{ id: string }>(`insert into zt_shifts (org_id, date, start_time, end_time, break_minutes, location, project_id, note, department_id, created_by, needs) select $1, d, p.start_time, p.end_time, p.break_minutes, $6, $7::uuid, $8, $9::uuid, $10::uuid, $12::uuid[] from unnest($2::date[]) d cross join unnest($3::text[], $4::text[], $5::int[]) p(start_time, end_time, break_minutes) cross join generate_series(1, $11::int) returning id`, [s.org.id, daysOf(input), parts.map((p) => p.start), parts.map((p) => p.end), parts.map((p) => p.breakMinutes), ...values(placeFor(s.org, input.location)).slice(5), s.user.id, input.count, needs]);
+    const { rows } = await c.query<{ id: string }>(`insert into zt_shifts (org_id, date, start_time, end_time, break_minutes, location, project_id, note, department_id, created_by, needs) select $1, d, p.start_time, p.end_time, p.break_minutes, p.location, p.project_id, $8, $9::uuid, $10::uuid, $12::uuid[] from unnest($2::date[]) d cross join unnest($3::text[], $4::text[], $5::int[], $6::text[], $7::uuid[]) p(start_time, end_time, break_minutes, location, project_id) cross join generate_series(1, $11::int) returning id`, [s.org.id, daysOf(input), parts.map((p) => p.start), parts.map((p) => p.end), parts.map((p) => p.breakMinutes), parts.map((p) => placeFor(s.org, p.location)), parts.map((p) => p.projectId), input.note || null, input.departmentId ?? null, s.user.id, input.count, needs]);
     for (const { id } of rows) await audit(c, actor, s.org.id, 'shift.open_create', 'shift', id, null, await getOpenShift(c, s.org.id, id));
     return { count: rows.length };
   }));

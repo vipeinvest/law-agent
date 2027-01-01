@@ -50,6 +50,7 @@ interface Template {
   location: EntryLocation;
   color: string | null;
   needs: string[];
+  projectId: string | null;
   /** more work on the same day after a longer pause */
   second: Part | null;
 }
@@ -57,7 +58,11 @@ interface Part {
   start: string;
   end: string;
   breakMinutes: number;
+  /** left out: as in the first part */
+  location?: EntryLocation;
+  projectId?: string | null;
 }
+type Project = { id: string; code: string; name: string; color: string | null };
 interface Props {
   monday: string;
   /** Public holidays and free days of the company in this week. */
@@ -77,7 +82,9 @@ interface Props {
   drafts: number;
   /** There is something to put on paper for this department. */
   printable: boolean;
-  projects: Array<{ id: string; code: string; name: string; color: string | null }>;
+  projects: Project[];
+  /** by id, also of projects that are closed by now */
+  projectNames: Record<string, string>;
   templates: Template[];
   qualifications: Qualification[];
   /** who has which, until when */
@@ -134,7 +141,21 @@ function Needs({ all, value, onChange }: { all: Qualification[]; value: string[]
 }
 
 /** The later part of a day with a break of hours. */
-function SecondPart({ id, value, onChange }: { id: string; value: Part | null | undefined; onChange: (part: Part | null) => void }) {
+function ProjectSelect({ id, projects, value, onChange }: { id: string; projects: Project[]; value: string | null; onChange: (id: string | null) => void }) {
+  return (
+    <select id={id} className="input" value={value ?? ''} onChange={(e) => onChange(e.target.value || null)}>
+      <option value="">–</option>
+      {projects.map((p) => (
+        <option key={p.id} value={p.id}>
+          {p.code}
+          {p.name !== p.code && ` · ${p.name}`}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+function SecondPart({ id, value, first, projects, onChange }: { id: string; value: Part | null | undefined; /** what it starts with */ first: { location: EntryLocation; projectId: string | null }; projects: Project[]; onChange: (part: Part | null) => void }) {
   // the button that was pressed goes away, so the focus goes on by hand
   const next = useRef(false);
   const goOn = (el: HTMLElement | null) => {
@@ -169,6 +190,16 @@ function SecondPart({ id, value, onChange }: { id: string; value: Part | null | 
         <Field label="Pause (min)" htmlFor={`${id}-break`}>
           <input id={`${id}-break`} type="number" min={0} className="input" value={value.breakMinutes} onChange={(e) => onChange({ ...value, breakMinutes: Number(e.target.value) })} />
         </Field>
+        <Field label="Ort" htmlFor={`${id}-place`}>
+          <PlaceSelect id={`${id}-place`} value={value.location ?? first.location} onChange={(location) => onChange({ ...value, location })} />
+        </Field>
+        {projects.length > 0 && (
+          <div className="max-sm:col-span-2">
+            <Field label="Projekt" htmlFor={`${id}-project`}>
+              <ProjectSelect id={`${id}-project`} projects={projects} value={value.projectId === undefined ? first.projectId : value.projectId} onChange={(projectId) => onChange({ ...value, projectId })} />
+            </Field>
+          </div>
+        )}
       </div>
     </fieldset>
   );
@@ -180,8 +211,10 @@ type Editing = Partial<Shift> & { removed?: boolean; /** only for a new shift */
 const PICKED = 'ring-2 ring-brand';
 
 /** On its own, so that a plan for hundreds of people is not drawn again with every key pressed in a window above it. */
-const PeopleRows = memo(function PeopleRows({ users, days, today, shownDay, shifts, outdated, absences, availability, qualifications, held, totals, costs, picked, edit, add, showWishes, pick, closed }: Pick<Props, 'users' | 'days' | 'today' | 'shifts' | 'outdated' | 'absences' | 'availability' | 'qualifications' | 'held'> & {
+const PeopleRows = memo(function PeopleRows({ users, days, today, shownDay, shifts, outdated, absences, availability, qualifications, held, totals, costs, picked, where, edit, add, showWishes, pick, closed }: Pick<Props, 'users' | 'days' | 'today' | 'shifts' | 'outdated' | 'absences' | 'availability' | 'qualifications' | 'held'> & {
   shownDay: number;
+  /** the project, and the place unless it is the usual one of a project */
+  where: (x: Pick<Shift, 'location' | 'projectId'>) => string;
   totals: Record<string, number>;
   /** null: not for this person to see */
   costs: ReturnType<typeof summarizeLaborPlan>['perUser'] | null;
@@ -234,7 +267,7 @@ const PeopleRows = memo(function PeopleRows({ users, days, today, shownDay, shif
                         {s.start}–{s.end}
                       </div>
                       <div className="opacity-80">
-                        {placeLabel(s.location)} · {fmtH(net(s))}
+                        {where(s)} · {fmtH(net(s))}
                         {s.changed ? ' · geändert' : ''}
                         {s.adopted ? ' ✓' : ''}
                       </div>
@@ -269,9 +302,10 @@ const PeopleRows = memo(function PeopleRows({ users, days, today, shownDay, shif
   );
 });
 
-export function Planner({ monday, days, holidays, today, departments, department, users: everybody, shifts, open: allOpen, outdated, drafts, printable, projects, templates, qualifications, held, prevWeekCount, absences, availability, replace, canAllowWeekend, canAllowYouth, canSeeCost, costs, budgetWeekly, departmentsBudget }: Props) {
+export function Planner({ monday, days, holidays, today, departments, department, users: everybody, shifts, open: allOpen, outdated, drafts, printable, projects, projectNames, templates, qualifications, held, prevWeekCount, absences, availability, replace, canAllowWeekend, canAllowYouth, canSeeCost, costs, budgetWeekly, departmentsBudget }: Props) {
   const router = useRouter();
   const places = usePlaces();
+  const where = useCallback((x: Pick<Shift, 'location' | 'projectId'>) => [projectNames[x.projectId ?? ''], (!projectNames[x.projectId ?? ''] || x.location !== places.standard) && placeLabel(x.location)].filter(Boolean).join(' · '), [projectNames, places.standard]);
   const [editing, setEditing] = useState<Editing | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   // on a phone the plan itself comes first: what is needed less often waits behind "Weitere"
@@ -380,10 +414,10 @@ export function Planner({ monday, days, holidays, today, departments, department
   });
 
   /** What a new shift starts with: the times just entered, because the next person mostly works the same. */
-  const [latest, setLatest] = useState<Pick<Editing, 'start' | 'end' | 'breakMinutes' | 'second' | 'location' | 'needs' | 'userId'> | null>(null);
-  /** The times of the shift entered last; its place and qualifications only for the same person. */
-  const lastFor = useCallback((userId?: string) => latest && (({ userId: of, location, needs, ...times }) => ({ ...times, ...(of === userId ? { location, needs } : {}) }))(latest), [latest]);
-  const fromTemplate = useCallback((date: string, userId?: string) => ({ date, start: templates[0]?.start ?? '08:00', end: templates[0]?.end ?? '16:30', breakMinutes: templates[0]?.breakMinutes ?? 30, location: templates[0]?.location ?? places.standard, needs: templates[0]?.needs ?? [], second: templates[0]?.second ?? null, ...lastFor(userId) }), [lastFor, templates, places.standard]);
+  const [latest, setLatest] = useState<Pick<Editing, 'start' | 'end' | 'breakMinutes' | 'second' | 'location' | 'projectId' | 'needs' | 'userId'> | null>(null);
+  /** The times of the shift entered last; where it is and its qualifications only for the same person. */
+  const lastFor = useCallback((userId?: string) => latest && (({ userId: of, location, projectId, needs, second, ...times }) => ({ ...times, ...(of === userId ? { location, projectId, needs, second } : { second: second && { start: second.start, end: second.end, breakMinutes: second.breakMinutes } }) }))(latest), [latest]);
+  const fromTemplate = useCallback((date: string, userId?: string) => ({ date, start: templates[0]?.start ?? '08:00', end: templates[0]?.end ?? '16:30', breakMinutes: templates[0]?.breakMinutes ?? 30, location: templates[0]?.location ?? places.standard, projectId: templates[0]?.projectId ?? null, needs: templates[0]?.needs ?? [], second: templates[0]?.second ?? null, ...lastFor(userId) }), [lastFor, templates, places.standard]);
   const add = useCallback((date: string, userId: string) => edit({ ...fromTemplate(date, userId), userId }), [edit, fromTemplate]);
 
   async function post(body: Record<string, unknown>) {
@@ -420,7 +454,7 @@ export function Planner({ monday, days, holidays, today, departments, department
     const shift = { id: editing.id, date: editing.date, start: editing.start, end: editing.end, breakMinutes: Number(editing.breakMinutes ?? 30), location: editing.location ?? places.standard, projectId: editing.projectId ?? null, note: editing.note ?? null, needs: editing.id && !editing.needsChosen ? undefined : editing.needs, also: editing.id ? undefined : editing.also, people: editing.id ? undefined : editing.people, second: editing.id ? undefined : (editing.second ?? undefined) };
     const d = await post(editing.userId ? { action: 'upsert', shift: { ...shift, userId: editing.userId } } : { action: 'open', shift: { ...shift, departmentId: editing.departmentId ?? null, count: editing.count || 1 } });
     if (d) {
-      if (!shift.id) setLatest({ start: shift.start, end: shift.end, breakMinutes: shift.breakMinutes, second: editing.second ?? null, location: shift.location, needs: editing.needs ?? [], userId: editing.userId });
+      if (!shift.id) setLatest({ start: shift.start, end: shift.end, breakMinutes: shift.breakMinutes, second: editing.second ?? null, location: shift.location, projectId: shift.projectId, needs: editing.needs ?? [], userId: editing.userId });
       setEditing(null);
       await changed();
     }
@@ -509,7 +543,7 @@ export function Planner({ monday, days, holidays, today, departments, department
   async function saveTemplate() {
     if (!newTpl) return;
     if (!newTpl.name || !newTpl.start || !newTpl.end || (newTpl.second && (!newTpl.second.start || !newTpl.second.end))) return setMsg({ ok: false, text: 'Bitte Name, Beginn und Ende angeben.' });
-    const d = await post({ action: 'template', name: newTpl.name, start: newTpl.start, end: newTpl.end, breakMinutes: Number(newTpl.breakMinutes ?? 30), location: newTpl.location ?? places.standard, color: newTpl.color ?? null, needs: newTpl.needs ?? [], second: newTpl.second ?? undefined });
+    const d = await post({ action: 'template', name: newTpl.name, start: newTpl.start, end: newTpl.end, breakMinutes: Number(newTpl.breakMinutes ?? 30), location: newTpl.location ?? places.standard, projectId: newTpl.projectId ?? null, color: newTpl.color ?? null, needs: newTpl.needs ?? [], second: newTpl.second ?? undefined });
     if (d) {
       setNewTpl(null);
       router.refresh();
@@ -813,7 +847,7 @@ export function Planner({ monday, days, holidays, today, departments, department
                             {x.start}–{x.end}
                           </div>
                           <div>
-                            {[!department && departments.find((k) => k.id === x.departmentId)?.name, placeLabel(x.location), namesOf(x.needs), x.asked > 0 && `${x.asked} gefragt${x.declined ? `, ${x.declined} abgesagt` : ''}`].filter(Boolean).join(' · ')}
+                            {[!department && departments.find((k) => k.id === x.departmentId)?.name, where(x), namesOf(x.needs), x.asked > 0 && `${x.asked} gefragt${x.declined ? `, ${x.declined} abgesagt` : ''}`].filter(Boolean).join(' · ')}
                           </div>
                         </button>
                       ))}
@@ -827,7 +861,7 @@ export function Planner({ monday, days, holidays, today, departments, department
               ))}
               <td className="text-right tabular-nums font-medium">{fmtH(open.reduce((sum, x) => sum + net(x), 0))}</td>
             </tr>
-            <PeopleRows closed={closed} users={users} days={days} today={today} shownDay={shownDay} shifts={shifts} outdated={outdated} absences={absences} availability={availability} qualifications={qualifications} held={held} totals={totals} costs={canSeeCost ? labor.perUser : null} picked={picked} edit={edit} add={add} showWishes={setWishesOf} pick={pick} />
+            <PeopleRows closed={closed} users={users} days={days} today={today} shownDay={shownDay} shifts={shifts} outdated={outdated} absences={absences} availability={availability} qualifications={qualifications} held={held} totals={totals} costs={canSeeCost ? labor.perUser : null} picked={picked} where={where} edit={edit} add={add} showWishes={setWishesOf} pick={pick} />
           </tbody>
         </table>
       </div>
@@ -868,7 +902,7 @@ export function Planner({ monday, days, holidays, today, departments, department
             {!closed && fitting.length > 0 && (
               <div className="flex flex-wrap gap-1">
                 {fitting.map((t) => (
-                  <button key={t.id} className="btn-ghost btn-sm border border-line" onClick={() => setEditing({ ...editing, start: t.start, end: t.end, breakMinutes: t.breakMinutes, location: t.location, second: t.second, ...(!(editing.id && !t.needs.length) && { needs: t.needs, needsChosen: true }) })}>
+                  <button key={t.id} className="btn-ghost btn-sm border border-line" onClick={() => setEditing({ ...editing, start: t.start, end: t.end, breakMinutes: t.breakMinutes, location: t.location, second: t.second, ...(t.projectId && { projectId: t.projectId }), ...(!(editing.id && !t.needs.length) && { needs: t.needs, needsChosen: true }) })}>
                     {t.name}
                   </button>
                 ))}
@@ -894,18 +928,11 @@ export function Planner({ monday, days, holidays, today, departments, department
               </Field>
               <div className="max-sm:col-span-2">
                 <Field label="Projekt" htmlFor="ps-project">
-                  <select id="ps-project" className="input" value={editing.projectId ?? ''} onChange={(e) => setEditing({ ...editing, projectId: e.target.value || null })}>
-                    <option value="">–</option>
-                    {projects.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.code}
-                      </option>
-                    ))}
-                  </select>
+                  <ProjectSelect id="ps-project" projects={projects} value={editing.projectId ?? null} onChange={(projectId) => setEditing({ ...editing, projectId })} />
                 </Field>
               </div>
             </div>
-            {!editing.id && <SecondPart id="ps-second" value={editing.second} onChange={(second) => setEditing({ ...editing, second })} />}
+            {!editing.id && <SecondPart id="ps-second" value={editing.second} first={{ location: editing.location ?? places.standard, projectId: editing.projectId ?? null }} projects={projects} onChange={(second) => setEditing({ ...editing, second })} />}
             {!editing.id && (
               <Field label="Auch an diesen Tagen">
                 <div className="flex flex-wrap gap-1">
@@ -1079,10 +1106,15 @@ export function Planner({ monday, days, holidays, today, departments, department
                 <input id="pt-break" type="number" className="input" value={newTpl.breakMinutes ?? 30} onChange={(e) => setNewTpl({ ...newTpl, breakMinutes: Number(e.target.value) })} />
               </Field>
             </div>
-            <SecondPart id="pt-second" value={newTpl.second} onChange={(second) => setNewTpl({ ...newTpl, second })} />
             <Field label="Ort" htmlFor="pt-place">
               <PlaceSelect id="pt-place" value={newTpl.location ?? places.standard} onChange={(location) => setNewTpl({ ...newTpl, location })} />
             </Field>
+            {projects.length > 0 && (
+              <Field label="Projekt" htmlFor="pt-project">
+                <ProjectSelect id="pt-project" projects={projects} value={newTpl.projectId ?? null} onChange={(projectId) => setNewTpl({ ...newTpl, projectId })} />
+              </Field>
+            )}
+            <SecondPart id="pt-second" value={newTpl.second} first={{ location: newTpl.location ?? places.standard, projectId: newTpl.projectId ?? null }} projects={projects} onChange={(second) => setNewTpl({ ...newTpl, second })} />
             <Needs all={qualifications} value={newTpl.needs ?? []} onChange={(needs) => setNewTpl({ ...newTpl, needs })} />
             {msg && !msg.ok && <p role="alert" className="text-sm text-red-700">{msg.text}</p>}
             <div className="flex gap-2">

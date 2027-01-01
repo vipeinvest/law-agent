@@ -52,6 +52,7 @@ export default async function TeamRosterPage({ searchParams }: { searchParams: {
                   <span className="min-w-0 flex-1">
                     {x.own ? t('Du') : x.name}
                     {x.location !== usual && <span className={x.own ? 'font-normal' : 'text-muted'}> · {placeText(x.location, t)}</span>}
+                    {x.project && <span className={x.own ? 'font-normal' : 'text-muted'}> · {x.project}</span>}
                   </span>
                 </li>
               ))}

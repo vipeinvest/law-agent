@@ -5,7 +5,7 @@ import { ApiError } from './api';
 import { audit, type AuditActor } from './audit';
 import { hasRole, type Session } from './auth';
 import { orgRules, userEmployment, type OrgRow, type UserRow } from './org';
-import { getTimer, insertEntry, isLockedStatus, listAbsences, listEntries, listOrgAbsences, listPeriodsBetween, listUsers, recordsTime, toAbsence, visibleUsers, type AbsenceRow, type EntryRow } from './repo';
+import { getTimer, insertEntry, isLockedStatus, listAbsences, listEntries, listOrgAbsences, listPeriodsBetween, listUsers, projectNames, recordsTime, toAbsence, visibleUsers, type AbsenceRow, type EntryRow } from './repo';
 import { listPendingShifts, listPublishedShifts, listShifts, shiftVersion, type ShiftRow, type ShiftVersion } from './repo-v2';
 import { assertRangeEditable, editRanges, inTx, lockedError, lockedMonths, lockUsers, withUserLock } from './locks';
 import { orgPlaces, placeFor } from './places';
@@ -45,8 +45,8 @@ export const shiftSchema = z.object({
   also: z.array(isoDate).max(31).optional(),
   /** More people who get a new shift just the same, on each of the days. */
   people: z.array(z.string().uuid()).max(100).optional(),
-  /** Second part of a new shift on the same day, after a longer pause. */
-  second: z.object({ start: clockTime, end: clockTime, breakMinutes: z.number().int().min(0).max(600).default(0) }).optional(),
+  /** Second part of a new shift on the same day, after a longer pause. Place and project left out: as in the first. */
+  second: z.object({ start: clockTime, end: clockTime, breakMinutes: z.number().int().min(0).max(600).default(0), location: placeSchema.optional(), projectId: z.string().uuid().nullable().optional() }).optional(),
 });
 /** All days a new shift is planned for. */
 export const daysOf = (input: Pick<ShiftInput, 'date' | 'also'>): string[] => Array.from(new Set([input.date, ...(input.also ?? [])])).sort();
@@ -60,10 +60,13 @@ export function shiftNetMinutes(s: Pick<ShiftRow, 'start_time' | 'end_time' | 'b
   return Math.max(0, gross - s.break_minutes);
 }
 
-type Part = { start: string; end: string; breakMinutes: number };
+type Part = { start: string; end: string; breakMinutes: number; location: EntryLocation; projectId: string | null };
+type PartInput = Omit<Part, 'location' | 'projectId'> & { location?: EntryLocation; projectId?: string | null };
 /** The one or two parts of a shift, checked. */
-export function partsOf(input: Part & { id?: string; second?: Part }): Part[] {
-  const parts: Part[] = [{ start: input.start, end: input.end, breakMinutes: input.breakMinutes }, ...(!input.id && input.second ? [input.second] : [])];
+export function partsOf(input: PartInput & { location: EntryLocation; id?: string; second?: PartInput }): Part[] {
+  const first: Part = { start: input.start, end: input.end, breakMinutes: input.breakMinutes, location: input.location, projectId: input.projectId ?? null };
+  const second = input.id ? undefined : input.second;
+  const parts = second ? [first, { ...second, location: second.location ?? first.location, projectId: second.projectId === undefined ? first.projectId : second.projectId }] : [first];
   if (parts.some((p) => p.start === p.end)) throw new ApiError(400, 'Beginn und Ende sind gleich.');
   if (parts[1] && (parts[0].end < parts[0].start || parts[1].start <= parts[0].end)) throw new ApiError(400, 'Der zweite Teil muss am selben Tag nach dem Ende des ersten beginnen.');
   if (parts.reduce((sum, p) => sum + shiftNetMinutes({ start_time: p.start, end_time: p.end, break_minutes: p.breakMinutes }), 0) > 720) throw new ApiError(400, 'Eine Schicht darf netto nicht länger als 12 Stunden sein (AZG § 9).');
@@ -74,7 +77,7 @@ export async function upsertShift(db: DbClient, s: Session, actor: AuditActor, i
   if (!hasRole(s.user, 'manager')) throw new ApiError(403, 'Keine Berechtigung.');
   await assertCanManage(db, s, input.userId);
   const parts = partsOf(input);
-  await assertProject(db, s.org.id, input.projectId);
+  for (const p of parts) await assertProject(db, s.org.id, p.projectId);
   const target = { userId: input.userId, from: input.date, to: input.date };
   if (input.id) {
     const found = await getShift(db, s.org.id, input.id);
@@ -98,7 +101,7 @@ export async function upsertShift(db: DbClient, s: Session, actor: AuditActor, i
       return rows[0];
     });
   }
-  const location = placeFor(s.org, input.location);
+  const places = parts.map((p) => placeFor(s.org, p.location));
   const days = daysOf(input);
   const people = Array.from(new Set([input.userId, ...(input.people ?? [])]));
   for (const id of people.slice(1)) await assertCanManage(db, s, id);
@@ -107,8 +110,8 @@ export async function upsertShift(db: DbClient, s: Session, actor: AuditActor, i
   return editRanges(db, s, ranges, async (c) => {
     const created: ShiftRow[] = [];
     const needs = needsOf(input.needs ?? [], await lockQualifications(c, s.org.id, input.needs ?? []));
-    for (const [userId, date, part] of people.flatMap((u) => days.flatMap((d) => parts.map((p) => [u, d, p] as const)))) {
-      const { rows } = await c.query<ShiftRow>(`insert into zt_shifts (org_id, user_id, date, start_time, end_time, break_minutes, location, project_id, note, created_by, needs) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) returning *`, [s.org.id, userId, date, part.start, part.end, part.breakMinutes, location, input.projectId ?? null, input.note || null, s.user.id, needs]);
+    for (const [userId, date, part] of people.flatMap((u) => days.flatMap((d) => parts.map((p, i) => [u, d, { ...p, location: places[i] }] as const)))) {
+      const { rows } = await c.query<ShiftRow>(`insert into zt_shifts (org_id, user_id, date, start_time, end_time, break_minutes, location, project_id, note, created_by, needs) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) returning *`, [s.org.id, userId, date, part.start, part.end, part.breakMinutes, part.location, part.projectId, input.note || null, s.user.id, needs]);
       await audit(c, actor, s.org.id, 'shift.create', 'shift', rows[0].id, null, rows[0]);
       created.push(rows[0]);
     }
@@ -343,15 +346,17 @@ async function laterDrafts(db: DbClient, orgId: string, people: string[], givers
   return Array.from(new Set(rows.map((r) => weekStart(r.date)))).sort();
 }
 
-export function shiftLine(x: ShiftRow, t: Translate = de): string {
-  return `${t(WEEKDAYS_SHORT[isoWeekday(x.date) - 1])} ${fmtDate(x.date, { year: false })}  ${x.start_time}–${x.end_time}  ${t('Pause {time}', { time: t('{n} min', { n: x.break_minutes }) })}  ${placeText(x.location, t)}${x.note ? '  · ' + x.note : ''}`;
+export function shiftLine(x: ShiftRow, t: Translate = de, project = ''): string {
+  return `${t(WEEKDAYS_SHORT[isoWeekday(x.date) - 1])} ${fmtDate(x.date, { year: false })}  ${x.start_time}–${x.end_time}  ${t('Pause {time}', { time: t('{n} min', { n: x.break_minutes }) })}  ${placeText(x.location, t)}${project && `  · ${project}`}${x.note ? '  · ' + x.note : ''}`;
 }
 
 /** `before`: the plan the person knew. No mail when nothing changed for them. */
 export async function mailPlan(db: DbClient, s: Session, u: UserRow, monday: string, before: ShiftRow[], shifts: ShiftRow[]): Promise<'ok' | 'failed' | 'no_address'> {
+  const projects = await projectNames(db, s.org.id, [...before, ...shifts].map((x) => x.project_id));
   const lacking = (from: ShiftRow[], list: ShiftRow[]) => {
-    const lines = new Set(list.map((x) => shiftLine(x)));
-    return from.filter((x) => !lines.has(shiftLine(x)));
+    const same = (x: ShiftRow) => shiftLine(x, undefined, projects.get(x.project_id ?? ''));
+    const lines = new Set(list.map(same));
+    return from.filter((x) => !lines.has(same(x)));
   };
   const [added, gone] = [lacking(shifts, before), lacking(before, shifts)];
   if (!added.length && !gone.length) return 'ok';
@@ -362,7 +367,7 @@ export async function mailPlan(db: DbClient, s: Session, u: UserRow, monday: str
   const app = (s.org.theme as { appName?: string })?.appName || s.org.name;
   const [year, n] = isoWeekKey(monday).split('-W');
   const sent = await mailPerson(s.org, u, 'roster_published', (t) => {
-    const line = (x: ShiftRow) => shiftLine(x, t);
+    const line = (x: ShiftRow) => shiftLine(x, t, projects.get(x.project_id ?? ''));
     const span = { week: t('{year} KW {week}', { year, week: n }), from: fmtDate(monday), to: fmtDate(sunday) };
     const parts = [hello(u.name, t)];
     if (before.length) parts.push([t('dein Dienstplan wurde geändert:'), ...gone.map((x) => t('entfällt: {shift}', { shift: line(x) })), ...added.map((x) => t('neu: {shift}', { shift: line(x) }))].join('\n'));
@@ -476,6 +481,8 @@ export interface PlanDay {
   breakMinutes: number;
   location: EntryLocation;
   projectId: string | null;
+  /** its name */
+  project: string | null;
   note: string | null;
   adopted: boolean;
   /** shift is published, over, not yet adopted – the user may take it over with one tap */
@@ -490,11 +497,12 @@ export async function planForDays(db: DbClient, org: OrgRow, userId: string, fro
   const now = Date.now();
   const shifts = await listPublishedShifts(db, org.id, from, to, userId);
   const without = await daysWithoutPlan(db, org, userId, from, to);
+  const projects = await projectNames(db, org.id, shifts.map((x) => x.project_id));
   const out: Record<string, PlanDay[]> = {};
   for (const sh of shifts) {
     const { endAt } = shiftTimes(sh, org.time_zone);
     const adopted = !!sh.adopted_entry_id || isBooked(sh, shifts, entries, org.time_zone);
-    (out[sh.date] ??= []).push({ shiftId: sh.id, start: sh.start_time, end: sh.end_time, endAt, breakMinutes: sh.break_minutes, location: sh.location, projectId: sh.project_id, note: sh.note, adopted, adoptable: !adopted && !without.off(sh.date) && !without.clock(sh.date) && sh.date <= today && new Date(endAt).getTime() <= now, absent: !adopted && without.off(sh.date) });
+    (out[sh.date] ??= []).push({ shiftId: sh.id, start: sh.start_time, end: sh.end_time, endAt, breakMinutes: sh.break_minutes, location: sh.location, projectId: sh.project_id, project: projects.get(sh.project_id ?? '') ?? null, note: sh.note, adopted, adoptable: !adopted && !without.off(sh.date) && !without.clock(sh.date) && sh.date <= today && new Date(endAt).getTime() <= now, absent: !adopted && without.off(sh.date) });
   }
   return out;
 }

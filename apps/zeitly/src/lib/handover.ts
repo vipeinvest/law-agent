@@ -139,7 +139,7 @@ export async function offerShift(db: DbClient, s: Session, actor: AuditActor, id
   const text = `${s.user.name} möchte diese Schicht abgeben:\n\n${shiftText(sh)}\n\n${colleague}Bis jemand anderer eingeteilt ist, bleibt die Schicht bei ${s.user.name}.\n\nJemanden einteilen oder fragen: ${link}\nAblehnen: ${env.appUrl}/admin`;
   let told = false;
   for (const m of await managersOf(db, s.user)) told = (await mailTo(s.org, m.email, `${s.user.name} möchte eine Schicht abgeben: ${day}`, 'Schicht abzugeben', text, 'shift_handover')) || told;
-  await mailOffers(s.org, sh, asked);
+  await mailOffers(db, s.org, sh, asked);
   return { asked: asked.length, told };
 }
 

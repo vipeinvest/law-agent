@@ -8,7 +8,7 @@ import type { OrgRow, UserRow } from './org';
 import { listDuties } from './oncall';
 import { orgPlaces } from './places';
 import { currentPlace } from '@/domain/places';
-import { listOrgAbsences, listUsers } from './repo';
+import { listOrgAbsences, listUsers, projectNames } from './repo';
 import { listPublishedShifts } from './repo-v2';
 
 /** Whose shifts employees see besides their own: nobody's, those of their department, or everybody's. */
@@ -29,13 +29,14 @@ export interface TeamShift {
   start: string;
   end: string;
   location: string;
+  project: string | null;
 }
 
 /**
  * The published plan of a week for colleagues: who works when and where. Who is off is simply not in it, without a word
  * about it, and so are hours, notes and drafts. Weeks that are over are not shown.
  */
-export async function teamWeek(db: DbClient, org: OrgRow, viewer: UserRow, week: ISODate): Promise<{ monday: ISODate; days: Array<{ date: ISODate; shifts: TeamShift[]; oncall: Array<Omit<TeamShift, 'location'>> }> }> {
+export async function teamWeek(db: DbClient, org: OrgRow, viewer: UserRow, week: ISODate): Promise<{ monday: ISODate; days: Array<{ date: ISODate; shifts: TeamShift[]; oncall: Array<Omit<TeamShift, 'location' | 'project'>> }> }> {
   const scope = teamRosterOf(org);
   if (!mayLook(org, viewer)) throw new ApiError(404, 'Nicht gefunden');
   const first = weekStart(toISODate(new Date(), org.time_zone));
@@ -48,11 +49,12 @@ export async function teamWeek(db: DbClient, org: OrgRow, viewer: UserRow, week:
   const there = (id: string, date: ISODate) => !((people.get(id)!.employment?.endDate ?? '9999') < date) && !off.some((a) => a.user_id === id && a.date_from <= date && a.date_to >= date);
   const duties = (await listDuties(db, org.id, [...people.keys()], monday, sunday)).filter((d) => there(d.userId, d.date));
   const places = orgPlaces(org);
+  const projects = await projectNames(db, org.id, shifts.map((x) => x.project_id));
   const days = Array.from({ length: 7 }, (_, i) => addDays(monday, i)).map((date) => ({
     date,
     shifts: shifts
       .filter((x) => x.date === date)
-      .map((x) => ({ id: x.id, name: people.get(x.user_id)!.name, own: x.user_id === viewer.id, start: x.start_time, end: x.end_time, location: currentPlace(places, x.location) ?? x.location }))
+      .map((x) => ({ id: x.id, name: people.get(x.user_id)!.name, own: x.user_id === viewer.id, start: x.start_time, end: x.end_time, location: currentPlace(places, x.location) ?? x.location, project: projects.get(x.project_id ?? '') ?? null }))
       .sort((a, b) => a.start.localeCompare(b.start) || a.end.localeCompare(b.end) || a.name.localeCompare(b.name, 'de')),
     oncall: duties.filter((d) => d.date === date).map((d) => ({ id: d.userId, name: people.get(d.userId)!.name, own: d.userId === viewer.id, start: d.start, end: d.end })),
   }));

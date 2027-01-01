@@ -42,6 +42,7 @@ function ShiftOffersOpen({ offers }: { offers: OfferView[] }) {
                 </div>
                 <div className="text-muted">
                   {placeText(o.location, t)}
+                  {o.project && ` · ${o.project}`}
                   {o.breakMinutes > 0 && ` · ${t('Pause {time}', { time: t('{n} min', { n: o.breakMinutes }) })}`}
                   {o.note && ` · ${o.note}`}
                 </div>
