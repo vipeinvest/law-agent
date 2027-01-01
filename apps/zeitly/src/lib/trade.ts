@@ -34,7 +34,9 @@ export async function chooseTrade(db: Db, s: Session, actor: AuditActor, { trade
     const template = trade === 'Gastgewerbe' ? (night ? [{ label: NIGHT_SUPPLEMENT, code: '', kind: 'hospitality' as const, place: null, minMinutes: 0, days: 'all' as const, unit: 'eur' as const, amount: night, departmentId: null }] : []) : (TRADES[trade] ?? []);
     const allowances: Allowance[] = allowancesOf(settings).length ? [] : template.map((r) => ({ ...r, id: randomUUID(), from }));
     const upTo40 = trade === 'Handel' && opensUpTo40(rows[0]);
-    const next = { trade, ...(allowances.length ? { allowances } : {}), ...(upTo40 ? { overtimeThresholdWeeklyMinutes: 2400, fullTimeWeeklyMinutes: 2400, differenceSurcharge: 'low', ...leftOutToo(settings) } : {}) };
+    // from 16 on, young people may work there until 23:00 and every other Sunday
+    const youth = trade === 'Gastgewerbe' && settings.youthHospitality === undefined;
+    const next = { trade, ...(youth && { youthHospitality: true }), ...(allowances.length ? { allowances } : {}), ...(upTo40 ? { overtimeThresholdWeeklyMinutes: 2400, fullTimeWeeklyMinutes: 2400, differenceSurcharge: 'low', ...leftOutToo(settings) } : {}) };
     await c.query(`update zt_orgs set settings = coalesce(settings, '{}'::jsonb) || $2::jsonb, updated_at = now() where id = $1`, [s.org.id, JSON.stringify(next)]);
     await audit(c, actor, s.org.id, 'org.trade', 'org', s.org.id, { trade: settings.trade ?? null }, next);
     return { added: allowances.map((r) => r.label) };

@@ -4,7 +4,7 @@ import { z } from 'zod';
 import type { DbClient } from '@/db/client';
 import { parseEuro } from '@/domain/costs';
 import { parseDays, parseHours } from '@/domain/hours';
-import { parseDayTimes, parseWorkDays } from '@/domain/work-days';
+import { daysByNumber, parseDayTimes, parseWorkDays } from '@/domain/work-days';
 import { addDays, addYears, formatMinutes, toISODate } from '@/domain/time';
 import { fitsWeek, usualDayHours, type DayHours } from '@/domain/day-hours';
 import { readPhone } from '@/domain/phone';
@@ -47,6 +47,8 @@ export const staffSchema = z.object({
   fromMonthStart: z.boolean().default(false),
   /** The days left are those of last year: what this year gives comes on top. */
   leftFromLastYear: z.boolean().default(false),
+  /** The end of a fixed term is the last day of work as well, as with a season. */
+  leaveAtTerm: z.boolean().default(false),
   /** Indexes of lines that are not wanted. */
   skip: z.array(z.number().int().min(0)).max(MAX_STAFF * 2).default([]),
   dryRun: z.boolean().default(true),
@@ -274,7 +276,7 @@ export function guessColumns(t: { headers: string[]; rows: string[][]; skip?: nu
   take('email', heads.findIndex((_, i) => i !== out.manager && rows.some((r) => EMAIL.test((r[i] ?? '').trim()))));
   if (out.name == null && out.lastName == null) take('name', heads.findIndex((_, i) => !taken.has(i) && rows.every((r) => /\p{L}{2}/u.test(r[i] ?? ''))));
   if (out.firstName != null && out.lastName != null) out.name = null;
-  if (out.workDays != null && !mostly(out.workDays, (c) => parseWorkDays(c) !== null)) drop('workDays');
+  if (out.workDays != null && !mostly(out.workDays, (c) => (parseWorkDays(c) ?? daysByNumber(c, true)) !== null)) drop('workDays');
   // a social security number next to it, or only the day and month: nothing to go by
   if (out.birthDate != null && !mostly(out.birthDate, (c) => birthDate(c) !== null)) drop('birthDate');
   // when work starts in the morning, and a phone number below "Nr."
@@ -429,8 +431,9 @@ function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: strin
     else if (columns.weeklyHours == null && /\d/.test(name)) wrong('name', 'Im Namen steht eine Zahl. Sind es die Wochenstunden, schreib sie als „20 Std“ dahinter');
     if (email && (!EMAIL.test(email) || email.length > 200)) wrong('email', 'E-Mail ist ungültig');
     else if (emails.has(email)) wrong('email', 'E-Mail steht schon weiter oben in der Liste');
-    const days = read<number[] | 'plan' | null>('workDays', null, parseWorkDays, 'Arbeitstage unklar, z. B. Mo–Fr oder Dienstplan');
-    const byRoster = days === 'plan' || (days === null && defaults.targetMode === 'plan');
+    const days = read<number[] | 'plan' | null>('workDays', null, (t) => parseWorkDays(t) ?? daysByNumber(t, defaults.targetMode === 'plan'), 'Arbeitstage unklar, z. B. Mo–Fr oder Dienstplan');
+    // a number of days says nothing against the roster
+    const byRoster = days === 'plan' || (defaults.targetMode === 'plan' && (days === null || !!daysByNumber(cell('workDays'), true)));
     const workDays = Array.isArray(days) ? days : defaults.workDays;
     const hoursText = withHours?.[2] ?? cell('weeklyHours');
     // a share of full-time work: "50 %", 50 below "Ausmaß in %", or 0.5
@@ -608,7 +611,7 @@ export async function importStaff(db: DbClient, s: Session, actor: AuditActor, r
     }
     for (const r of list.filter((x) => x.state === 'new')) {
       // the hire date may lie years back, and without one it stays open instead of looking like a new hire; the account starts now with the balance of the list
-      const employment: Employment = { ...defaults, weeklyMinutes: r.weeklyMinutes, workDays: r.workDays, dailyPattern: r.dayHours, targetMode: r.byRoster ? 'plan' : undefined, vacationDaysPerYear: r.vacationDays, openingBalanceMinutes: r.openingBalanceMinutes, startDate: r.startDate ?? undefined, trackingStart: req.fromMonthStart ? `${today.slice(0, 7)}-01` : today, ...(r.birthDate && { birthDate: r.birthDate }), ...(r.hourlyCost !== null && { hourlyCost: r.hourlyCost }) };
+      const employment: Employment = { ...defaults, weeklyMinutes: r.weeklyMinutes, workDays: r.workDays, dailyPattern: r.dayHours, targetMode: r.byRoster ? 'plan' : undefined, vacationDaysPerYear: r.vacationDays, openingBalanceMinutes: r.openingBalanceMinutes, startDate: r.startDate ?? undefined, ...(req.leaveAtTerm && r.fixedTerm && { endDate: r.fixedTerm }), trackingStart: req.fromMonthStart ? `${today.slice(0, 7)}-01` : today, ...(r.birthDate && { birthDate: r.birthDate }), ...(r.hourlyCost !== null && { hourlyCost: r.hourlyCost }) };
       const { rows: user } = await c.query<UserRow>(`insert into zt_users (id, org_id, email, name, role, personnel_no, employment, department_id, phone, lang) values ($9,$1,$2,$3,$10,$4,$5,$6,$7,$8) returning *`, [s.org.id, r.email || null, r.name, r.personnelNo, JSON.stringify(employment), r.department && departments.get(r.department.toLowerCase()), r.phone, r.lang, ids.get(r.row), r.leads && r.email ? 'manager' : 'employee']);
       const lead = leads.get(r.row);
       if (lead) user[0].manager_id = lead.id ?? ids.get(lead.row!)!;

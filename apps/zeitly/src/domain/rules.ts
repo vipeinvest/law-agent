@@ -37,7 +37,8 @@ import { isForAdults, isYouth, youthFindings } from './youth';
 import { contractOn, contractsBetween } from './contract';
 import { holidayMap, yearsInRange, type Holiday } from './holidays';
 import { ABSENCE_TYPES, absencesOf, balanceOf, dailyTargetMinutes, expandAbsences, isEmployed, workdayOf } from './workday';
-import { freeTimes, hasWeeklyRest, longestFree } from './weekly-rest';
+import { openRests, SPLIT_BREAK_MINUTES, SPLIT_REST_MINUTES, type Rest } from './split-rest';
+import { freeTimes, hasWeeklyRest, longestFree, workBefore } from './weekly-rest';
 import {
   addDays,
   compareISODate,
@@ -206,6 +207,9 @@ function callOuts(entries: TimeEntry[], planned: Record<ISODate, number> | undef
   }
   return (e) => out.has(e);
 }
+
+/** So many days after a month show whether its short rests were made up for. */
+export const MAKE_UP_WINDOW_DAYS = 35;
 
 /** So long one part of the daily rest has to be when somebody on call is called out. */
 const CALL_OUT_REST_MINUTES = 480;
@@ -525,16 +529,36 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary & { extraWee
   const ordered = Array.from(dayResults.values()).sort((a, b) => compareISODate(a.date, b.date));
   const calledOut = callOuts(ownEntries, input.plannedMinutes);
   let prevEnd: ISOInstant | null = null;
+  let prev: (typeof shifts)[number] | null = null;
+  const rests: Rest[] = [];
+  /** A shift with a break of three hours and more in it. */
+  const isSplit = (s: Shift) => s.all.some((e, i) => i > 0 && !!e.startAt && !!s.all[i - 1].endAt && minutesBetween(s.all[i - 1].endAt!, e.startAt) >= SPLIT_BREAK_MINUTES);
+  const inSplitShifts = emp.splitRest && !emp.azgExempt;
   for (const shift of shifts) {
     const d = dayResults.get(shift.date);
+    const short = !!(inSplitShifts && prev && isSplit(prev) && !isYouth(emp, shift.date)) && minutesBetween(prevEnd!, shift.start) >= SPLIT_REST_MINUTES && minutesBetween(prevEnd!, shift.start) < rules.minDailyRestMinutes;
+    // on a day without times nobody knows how long the rest was
+    if (inSplitShifts && prev && ![...eachDay(prev.date, shift.date)].some((x) => untimed.has(x))) rests.push({ date: shift.date, minutes: minutesBetween(prevEnd!, shift.start), short });
+    prev = shift;
     if (prevEnd && d) {
       const rest = minutesBetween(prevEnd, shift.start);
-      if (rest >= 0 && rest < rules.minDailyRestMinutes && !emp.azgExempt) {
+      if (rest >= 0 && rest < rules.minDailyRestMinutes && !short && !emp.azgExempt) {
         if (restAroundCallOut(ownEntries, calledOut, prevEnd, shift.start, rules.minDailyRestMinutes) >= CALL_OUT_REST_MINUTES) d.violations.push(v('REST_TOO_SHORT', 'warn', d.date, 'Ruhezeit durch einen Einsatz in der Rufbereitschaft unterbrochen. Innerhalb von zwei Wochen muss dafür eine andere Ruhezeit um 4 h länger sein.', 'AZG § 20a Abs 2'));
         else d.violations.push(v('REST_TOO_SHORT', 'error', d.date, `Nur ${formatMinutes(rest)} h Ruhezeit seit dem Vortag (mindestens ${formatMinutes(rules.minDailyRestMinutes)} h).`, 'AZG § 12 Abs 1', { minutes: rules.minDailyRestMinutes - rest }));
       }
     }
     if (!prevEnd || shift.end > prevEnd) prevEnd = shift.end;
+  }
+  if (rests.some((r) => r.short && r.date >= from && r.date <= to)) {
+    // whoever is at home now has a rest that goes on; later than five weeks after the month nobody looks
+    const seen = localDateTimeToInstant(addDays(to, MAKE_UP_WINDOW_DAYS + 1), '00:00', tz);
+    const until = now < seen ? now : seen;
+    if (prevEnd && until > prevEnd) rests.push({ date: toISODate(until, tz), minutes: minutesBetween(prevEnd, until), short: false });
+    const open = openRests(rests, rules.minDailyRestMinutes, rules.weeklyRestMinutes).filter((r) => r.date >= from && r.date <= to);
+    const [first, last] = [open[0], open[open.length - 1]];
+    const minutes = open.reduce((n, r) => n + r.minutes, 0);
+    if (last)
+      dayResults.get(last.date)?.violations.push(v('SPLIT_REST', first.until < today ? 'warn' : 'info', last.date, `Nach geteilten Diensten war die Ruhezeit ${rests.filter((r) => r.short && r.date >= from && r.date <= to).length}-mal kürzer als ${formatMinutes(rules.minDailyRestMinutes)} h. ${formatMinutes(minutes)} h davon sind noch durch längere Ruhezeiten auszugleichen, die ersten bis ${first.until.split('-').reverse().map(Number).join('.')}.`, 'AZG § 12 Abs 2a', { minutes }));
   }
 
   // ---- weeks
@@ -684,8 +708,10 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary & { extraWee
     const byPlan = (d: DayResult) => contractOn(emp, d.date).targetMode === 'plan';
     // a roster tells which hours are due, but not how many are agreed: beyond the contract they are extra hours
     const agreed = (d: DayResult) => (!byPlan(d) ? contractByDay.get(d.date)!.target : isEmployed(emp, d.date) ? perDay(contractOn(emp, d.date), d.weekday) * (1 - contractByDay.get(d.date)!.unpaid) : 0);
-    const agreedHours = Math.round(w.days.reduce((s, d) => s + agreed(d), 0));
-    // somebody who starts by a roster on a day the contract has no hours for has only extra hours in this week
+    // somebody who starts or leaves within a week of the roster works as many days of the contract as fit into the rest of it, on whichever days
+    const there = w.days.filter((d) => isEmployed(emp, d.date));
+    const partly = there.length < w.days.length && there.some(byPlan) && there.every((d) => byPlan(d) && contractOn(emp, d.date).workDays.length > 0) ? contractOn(emp, there[there.length - 1].date) : null;
+    const agreedHours = Math.round(partly ? (Math.max(0, Math.min(there.length, partly.workDays.length) - there.reduce((n, d) => n + contractByDay.get(d.date)!.unpaid, 0)) * partly.weeklyMinutes) / partly.workDays.length : w.days.reduce((s, d) => s + agreed(d), 0));
     const weeklyContract = agreedHours || (w.days.some((d) => byPlan(d) && isEmployed(emp, d.date)) ? 0 : contractOn(emp, lastDay).weeklyMinutes);
     const unplanned = (d: DayResult) => byPlan(d) && !input.plannedMinutes?.[d.date];
     const targetOn = (which: (d: DayResult) => boolean) => w.days.reduce((s, d) => s + (which(d) ? contractByDay.get(d.date)!.target : 0), 0);
@@ -759,6 +785,7 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary & { extraWee
     }
     const sunday = w.days.find((d) => d.weekday === 7);
     if (sunday && !emp.azgExempt) {
+      const found = w.violations.length;
       if (rules.weekendWork) {
         if (!hasWeeklyRest(free, addDays(sunday.date, -6), rules.weeklyRestMinutes, tz, untimed))
           w.violations.push(v('WEEKEND_REST_SHORT', 'warn', sunday.date, `In dieser Woche fehlt eine Ruhezeit von ${formatMinutes(rules.weeklyRestMinutes)} h am Stück mit einem ganzen freien Tag.`, 'ARG § 4'));
@@ -769,6 +796,9 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary & { extraWee
         if (longest < rules.weeklyRestMinutes)
           w.violations.push(v('WEEKEND_REST_SHORT', 'warn', sunday.date, `Keine durchgehende Wochenendruhe von ${formatMinutes(rules.weeklyRestMinutes)} h (längste Pause ${formatMinutes(Math.round(longest))} h).`, 'ARG §§ 3, 4'));
       }
+      const work = timed.filter((e) => countsAsWork(e, rules)).map((e) => ({ start: e.startAt!, end: e.endAt!, minutes: entryNetMinutes(e, rules) }));
+      const instead = w.violations.length > found ? workBefore(work, addDays(sunday.date, 1), rules.weeklyRestMinutes, tz) : 0;
+      if (instead) w.violations.push(v('REPLACEMENT_REST', 'info', sunday.date, `Gearbeitet statt Wochenruhe: In der Woche danach stehen ${formatMinutes(instead)} h bezahlte Ersatzruhe zu.`, 'ARG § 6', { minutes: instead }));
     }
   }
 

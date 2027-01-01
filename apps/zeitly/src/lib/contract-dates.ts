@@ -13,6 +13,8 @@ import { fmtDate } from './format';
 import { mailTo } from './mail';
 import { orgRules, type OrgRow, type UserRow } from './org';
 import { visibleUsers } from './repo';
+import { inTx, lockUsers } from './locks';
+import { forLog } from './own-details';
 import { leadsOf } from './team';
 import { trialOf } from './trial';
 
@@ -108,6 +110,29 @@ export async function closeContractDate(db: Db, s: Session, actor: AuditActor, i
     });
   if (rows[0]) await audit(db, actor, s.org.id, done ? 'contract_date.done' : 'contract_date.reopen', 'user', rows[0].user_id, null, logged(rows[0].kind, rows[0].due));
 }
+/** People leave when their term ends: the last day of it becomes their last day of work. Whoever has one already keeps it. */
+export async function leaveWithTerm(db: Db, s: Session, actor: AuditActor, ids: string[]): Promise<number> {
+  const { rows: terms } = await db.query<{ id: string; user_id: string }>(`select id, user_id from zt_contract_dates where org_id = $1 and id = any($2::uuid[]) and kind = 'fixed_term' and done_at is null`, [s.org.id, ids]);
+  for (const t of terms) assertKeeps(s, t.user_id);
+  return inTx(db, async (c) => {
+    await lockUsers(c, terms.map((t) => t.user_id));
+    let done = 0;
+    for (const t of terms) {
+      const { rows } = await c.query<UserRow & { due: string }>(
+        `select u.*, d.due::text as due from zt_users u join zt_contract_dates d on d.user_id = u.id where d.id = $1 and d.done_at is null and u.org_id = $2 and u.deleted_at is null and u.employment->>'endDate' is null for update of u`,
+        [t.id, s.org.id],
+      );
+      if (!rows[0]) continue;
+      const { due, ...before } = rows[0];
+      if (before.role === 'owner' && s.user.role !== 'owner') throw new ApiError(403, 'Inhaber-Konten können nur von Inhaber:innen geändert werden.');
+      beforeStart(due, before.employment?.startDate);
+      const saved = await c.query<UserRow>(`update zt_users set employment = coalesce(employment, '{}'::jsonb) || jsonb_build_object('endDate', $2::text), updated_at = now() where id = $1 returning *`, [before.id, due]);
+      await audit(c, actor, s.org.id, 'user.update', 'user', before.id, forLog(before), forLog(saved.rows[0]));
+      done++;
+    }
+    return done;
+  });
+}
 export async function dropContractDate(db: Db, s: Session, actor: AuditActor, id: string): Promise<void> {
   if (!(await dateFor(db, s, id))) return;
   const { rows } = await db.query<{ user_id: string; kind: string; due: string }>(`delete from zt_contract_dates where org_id = $1 and id = $2 returning user_id, kind, due::text`, [s.org.id, id]);
@@ -136,6 +161,8 @@ export async function dropDatesOf(c: DbClient, org: OrgRow, actor: AuditActor, u
 
 export interface DateAhead extends ContractDate {
   name: string;
+  /** No last day of work is entered yet. */
+  stays: boolean;
 }
 /** Trial periods and terms of those who are there and stay beyond them; other days also of people who have left. */
 const matters = (d: Pick<ContractDate, 'kind' | 'due'>, u: UserRow, today: ISODate): boolean => u.role !== 'payroll' && (d.kind === 'other' || u.active) && !settledBy(d, u.employment?.endDate, today);
@@ -145,7 +172,13 @@ export async function datesAhead(db: DbClient, s: Session, today: ISODate): Prom
   const admin = hasRole(s.user, 'admin');
   const people = new Map((await visibleUsers(db, s.user, { includeInactive: true })).filter((u) => (admin ? keepsDatesOf(s.user, u.id) : u.id !== s.user.id)).map((u) => [u.id, u]));
   const { rows } = await db.query<Row>(`select ${COLS} from zt_contract_dates where org_id = $1 and done_at is null and remind_on <= $2::date and user_id = any($3::uuid[]) and ($4 or kind <> 'other') order by due, created_at`, [s.org.id, today, [...people.keys()], admin]);
-  return rows.map((r) => ({ ...toDate(r), name: people.get(r.user_id)!.name })).filter((d) => matters(d, people.get(d.userId)!, today));
+  return rows.map((r) => ({ ...toDate(r), name: people.get(r.user_id)!.name, stays: !people.get(r.user_id)!.employment?.endDate })).filter((d) => matters(d, people.get(d.userId)!, today));
+}
+
+/** Terms without a last day of work, by the day they end. */
+export function termsByDay(dates: DateAhead[]): Array<[ISODate, DateAhead[]]> {
+  const open = dates.filter((d) => d.kind === 'fixed_term' && d.stays);
+  return [...new Set(open.map((d) => d.due))].map((due) => [due, open.filter((d) => d.due === due)]);
 }
 
 /** A day that came and went over a weekend is still told. */

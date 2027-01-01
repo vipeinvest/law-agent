@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { diffDays } from '@/domain/time';
-import { entitlementOf, vacationAtEnd } from '@/domain/vacation';
+import { afterEnd, entitlementOf, vacationAtEnd } from '@/domain/vacation';
 import { DEFAULT_EMPLOYMENT, type Employment } from '@/domain/types';
 
 const emp = (e: Partial<Employment>): Employment => ({ ...DEFAULT_EMPLOYMENT, vacationDaysPerYear: 25, ...e });
@@ -18,7 +18,10 @@ describe('vacation of the first year', () => {
 });
 
 describe('open vacation on the last day', () => {
-  const at = (e: Partial<Employment>, v: object) => vacationAtEnd(emp({ startDate: '2020-01-01', ...e }), account(v));
+  const at = (e: Partial<Employment>, v: object) => {
+    const [person, a] = [emp({ startDate: '2020-01-01', ...e }), account(v)];
+    return vacationAtEnd(person, { ...a, after: afterEnd(person, a.year, a.entitlement, { firstYearVacation: 'full' }) });
+  };
   it('counts days across the change of the clock', () => {
     expect([diffDays('2027-03-01', '2027-04-01'), diffDays('2027-01-01', '2027-12-31'), diffDays('2028-01-01', '2028-12-31')]).toEqual([31, 364, 365]);
   });
@@ -41,5 +44,18 @@ describe('open vacation on the last day', () => {
   });
   it('works from a number that was entered during the year', () => {
     expect(at({ endDate: '2027-06-30' }, { available: 20, carryOver: null, start: { date: '2027-03-01', days: 22 }, corrections: -2, taken: 4 })).toMatchObject({ days: 3.4, corrections: -2 });
+  });
+  it('of a job that lasts less than a year is the share of the whole time, in both calendar years together', () => {
+    const season = emp({ startDate: '2027-12-04', endDate: '2028-04-02', vacationDaysPerYear: 30 });
+    for (const rule of ['full', 'months'] as const) {
+      const rules = { firstYearVacation: rule };
+      const [first, second] = [2027, 2028].map((y) => entitlementOf(season, y, rules));
+      const open = first - afterEnd(season, 2027, first, rules) + second - afterEnd(season, 2028, second, rules);
+      // 121 days of 366
+      expect(open, rule).toBeCloseTo(9.92, 2);
+    }
+    // a whole year and more goes by calendar years
+    const longer = emp({ startDate: '2027-12-04', endDate: '2028-12-31' });
+    expect([afterEnd(longer, 2027, 25, { firstYearVacation: 'full' }), afterEnd(longer, 2028, 25, { firstYearVacation: 'full' })]).toEqual([0, 0]);
   });
 });

@@ -87,7 +87,9 @@ function accountStart(user: UserRow, emp: Employment, bookings: VacationBooking[
   const hired = emp.startDate?.slice(0, 7);
   const entered = bookings.filter((b) => b.kind === 'start' && b.date <= `${year}-12-31` && b.date.slice(0, 7) >= (hired ?? '')).at(-1);
   if (entered) return { date: entered.date, days: entered.days };
-  return hired && hired >= user.created_at.slice(0, 7) && Number(hired.slice(0, 4)) <= year ? { date: `${hired}-01`, days: null } : null;
+  // also when the account was made later, as long as it records from the first day on
+  const fromFirstDay = !!emp.startDate && !!emp.trackingStart && emp.trackingStart <= emp.startDate && emp.startDate >= addDays(user.created_at.slice(0, 10), -366);
+  return hired && (hired >= user.created_at.slice(0, 7) || fromFirstDay) && Number(hired.slice(0, 4)) <= year ? { date: `${hired}-01`, days: null } : null;
 }
 
 type PeriodDays = { user_id: string; year: number; month: number; status: string; terms: PeriodTerms | null; days: Partial<Record<AbsenceType, number>> | null };
@@ -169,7 +171,7 @@ async function accounts(db: DbClient, org: OrgRow, users: UserRow[], year: numbe
       const carryOver: number | null = !start || opening ? null : (before?.left ?? 0);
       const corrections = round(mine.filter((b) => b.kind === 'correction' && b.date.startsWith(`${y}-`) && (!start || b.date >= start.date)).reduce((s, b) => s + b.days, 0));
       const available = round((opening ? opening.days : (carryOver ?? 0) + entitlement) + corrections);
-      const after = afterEnd(emp, y, entitlement);
+      const after = afterEnd(emp, y, entitlement, rules);
       const spent = used.taken + used.ahead + used.requested;
       // what was there at the start of the year beyond all that last year brought; a start only says so when it is more than two years' worth
       const lastYear = before?.entitlement ?? entitlementOf(emp, y - 1, rules);

@@ -2,7 +2,7 @@ import 'server-only';
 import type { ExtraWeek } from '@/domain/extra-hours';
 import type { DbClient } from '@/db/client';
 import { payable } from './export/wages';
-import { evaluatePeriod } from '@/domain/rules';
+import { evaluatePeriod, MAKE_UP_WINDOW_DAYS } from '@/domain/rules';
 import type { Employment, OrgRules, PeriodSummary } from '@/domain/types';
 import { holidayMap } from '@/domain/holidays';
 import { addDays, eachDay, monthRange, weekStart } from '@/domain/time';
@@ -269,7 +269,9 @@ export async function evaluateMonth(db: DbClient, org: OrgRow, user: UserRow, ye
   const { from, to } = monthRange(year, month);
   // the average over 17 weeks looks back further than everything else
   const since = addDays(from, opts.average === false ? -14 : -126);
-  const [account, before, entriesRows, absenceRows, shiftRows] = await Promise.all([accountEntries(db, org.id, user.id, year, month), holidayPayBefore(db, org, user, year, month, opts.before), listEntries(db, org.id, user.id, since, addDays(to, 7)), listAbsences(db, org.id, user.id, since, addDays(to, 7)), listPublishedShifts(db, org.id, addDays(from, -14), addDays(to, 7), user.id)]);
+  // a short rest after a split shift may be made up for weeks later
+  const until = addDays(to, employment.splitRest ? MAKE_UP_WINDOW_DAYS : 7);
+  const [account, before, entriesRows, absenceRows, shiftRows] = await Promise.all([accountEntries(db, org.id, user.id, year, month), holidayPayBefore(db, org, user, year, month, opts.before), listEntries(db, org.id, user.id, since, until), listAbsences(db, org.id, user.id, since, addDays(to, 7)), listPublishedShifts(db, org.id, addDays(from, -14), addDays(to, 7), user.id)]);
   const plannedMinutes = plannedByDay(shiftRows, absenceRows);
   return evaluatePeriod({
     plannedMinutes,

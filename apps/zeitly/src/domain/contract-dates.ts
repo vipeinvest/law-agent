@@ -49,6 +49,10 @@ export function dateText(x: Pick<ContractDate, 'kind' | 'label' | 'due'>, today:
   return left < 0 ? `${what} war am ${day} zu Ende` : `${what} endet am ${day} (${inDays(left)})`;
 }
 
+/** What is asked before the end of a term is entered as the last day of work. */
+export const leaveText = (names: string[], day: string): string =>
+  `${names.length === 1 ? names[0] : `${names.length} Personen`}: Austritt am ${day} eintragen? Urlaub und Zeitkonto werden dann bis zu diesem Tag gerechnet. Ändern lässt sich das bei ${names.length === 1 ? 'der Person' : 'jeder Person'} unter „Stammdaten“.`;
+
 /** Why it matters, for as long as something can be done about it. */
 export function dateHints(dates: Array<Pick<ContractDate, 'kind' | 'due'>>, today: ISODate): string[] {
   return [

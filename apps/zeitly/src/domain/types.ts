@@ -76,6 +76,8 @@ export interface OrgRules {
   oncallByQuarter: boolean;
   /** Gastgewerbe: ab 16 Jahren Arbeit bis 23 Uhr und an jedem zweiten Sonntag (KJBG §§ 17, 18). */
   youthHospitality: boolean;
+  /** Departments of kitchen and service in hotels and restaurants, or 'all': after a split shift eight hours of rest are enough (AZG § 12 Abs 2a). */
+  splitRestFor: string[];
   /** Arbeit am Wochenende ist für den Betrieb zulässig: geprüft wird die Wochenruhe an beliebigen Tagen (ARG § 4). */
   weekendWork: boolean;
   /** Gleitzeitperiode in Monaten ab Jänner (AZG § 4b Abs 3). */
@@ -128,6 +130,7 @@ export const DEFAULT_RULES: OrgRules = {
   travelCountsAsWork: true,
   oncallByQuarter: false,
   youthHospitality: false,
+  splitRestFor: [],
   weekendWork: false,
   flexPeriodMonths: 12,
   flexCreditMinutes: null,
@@ -161,6 +164,8 @@ export interface Employment {
   /** Optionales Tagesmuster (Minuten je ISO-Wochentag), überschreibt gleichmäßige Verteilung. */
   dailyPattern?: Partial<Record<number, number>>;
   recordMode: RecordMode;
+  /** Works in kitchen or service with split shifts; comes from the department, see `splitRestFor`. */
+  splitRest?: boolean;
   /** Gleitzeitvereinbarung (AZG § 4b) – erlaubt 10 h Normalarbeitszeit. */
   gleitzeit: boolean;
   /** Urlaubsanspruch in Arbeitstagen pro Jahr (UrlG: 30 Werktage = 25 Arbeitstage bei 5-Tage-Woche). */
@@ -256,9 +261,11 @@ export type ViolationCode =
   | 'NORMAL_DAILY_EXCEEDED'
   | 'BREAK_MISSING'
   | 'REST_TOO_SHORT'
+  | 'SPLIT_REST'
   | 'WEEKLY_MAX_EXCEEDED'
   | 'AVG_17W_EXCEEDED'
   | 'WEEKEND_REST_SHORT'
+  | 'REPLACEMENT_REST'
   | 'ONCALL_DAYS'
   | 'ONCALL_REST'
   | 'FLEX_CARRY'
@@ -278,6 +285,7 @@ export type ViolationCode =
   | 'ENTRY_OPEN'
   | 'ENTRY_ON_ABSENCE_DAY'
   | 'PLAN_ON_ABSENCE'
+  | 'PLAN_OUTSIDE_CONTRACT'
   | 'PLAN_ON_WISH'
   | 'PLAN_UNQUALIFIED'
   | 'PLAN_MONTH_LIMIT'

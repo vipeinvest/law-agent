@@ -94,11 +94,12 @@ export function orgTheme(org: Pick<OrgRow, 'theme' | 'name'>): OrgTheme {
   return { ...DEFAULT_THEME, ...(org.theme || {}) };
 }
 
-export function userEmployment(u: Pick<UserRow, 'employment'>, rules?: OrgRules): Employment {
+export function userEmployment(u: Pick<UserRow, 'employment'> & Partial<Pick<UserRow, 'department_id'>>, rules?: OrgRules): Employment {
   const base: Employment = { ...DEFAULT_EMPLOYMENT, workDays: rules?.defaultWorkDays ?? DEFAULT_EMPLOYMENT.workDays, weeklyMinutes: rules?.normalWeeklyMinutes ?? DEFAULT_EMPLOYMENT.weeklyMinutes };
   const e = u.employment || {};
   const workDays = (days: unknown) => (Array.isArray(days) && days.length ? (days as number[]) : base.workDays);
-  return { ...base, ...e, workDays: workDays(e.workDays), ...(e.earlier ? { earlier: e.earlier.map((x) => ({ ...x, workDays: workDays(x.workDays) })) } : {}) };
+  const splitRest = !!rules?.splitRestFor.some((d) => d === 'all' || d === u.department_id);
+  return { ...base, ...e, ...(splitRest && { splitRest }), workDays: workDays(e.workDays), ...(e.earlier ? { earlier: e.earlier.map((x) => ({ ...x, workDays: workDays(x.workDays) })) } : {}) };
 }
 
 export async function getOrgById(db: DbClient, id: string): Promise<OrgRow | null> {

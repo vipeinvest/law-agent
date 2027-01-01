@@ -33,6 +33,12 @@ export function parseWorkDays(text: string): number[] | 'plan' | null {
   return times ? Object.keys(times).map(Number) : daysIn(t);
 }
 
+/** "6 Tage" a week: five are Monday to Friday and six to Saturday. Fewer do not say which, which only matters without a roster. */
+export function daysByNumber(text: string, byRoster: boolean): number[] | null {
+  const n = Number(/^([1-7])(?:[ -]?tage?(?:[ -]woche|(?: ?\/ ?| pro | je | in der )woche)?)?$/i.exec(text.trim())?.[1] ?? 0);
+  return n >= (byRoster ? 1 : 5) ? [1, 2, 3, 4, 5, 6, 7].slice(0, n) : null;
+}
+
 function daysIn(t: string): number[] | null {
   const days = new Set<number>();
   for (const part of t.replace(/\s*(?:[-–—]|\bbis\b)\s*/g, '-').split(/[\s,;/+&]+|\bund\b/).filter(Boolean)) {

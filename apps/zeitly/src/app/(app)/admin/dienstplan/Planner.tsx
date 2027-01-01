@@ -109,6 +109,8 @@ interface Props {
   canAllowWeekend: boolean;
   /** the same for the rules for under-18s in hotels and restaurants */
   canAllowYouth: boolean;
+  /** A hotel or restaurant that has not said yet who works split shifts in kitchen and service. */
+  askSplit: boolean;
   /** amounts are only shown to admin/owner */
   canSeeCost: boolean;
   costs: Record<string, number | null>;
@@ -319,7 +321,7 @@ const PeopleRows = memo(function PeopleRows({ users, days, today, shownDay, shif
   );
 });
 
-export function Planner({ monday, days, holidays, today, departments, department, users: everybody, shifts, open: allOpen, outdated, drafts, printable, projects, projectNames, templates, qualifications, held, prevWeekCount, absences, availability, usual, guests: allGuests, replace, canAllowWeekend, canAllowYouth, canSeeCost, costs, budgetWeekly, departmentsBudget }: Props) {
+export function Planner({ monday, days, holidays, today, departments, department, users: everybody, shifts, open: allOpen, outdated, drafts, printable, projects, projectNames, templates, qualifications, held, prevWeekCount, absences, availability, usual, guests: allGuests, replace, canAllowWeekend, canAllowYouth, askSplit, canSeeCost, costs, budgetWeekly, departmentsBudget }: Props) {
   const router = useRouter();
   const places = usePlaces();
   const where = useCallback((x: Pick<Shift, 'location' | 'projectId'>) => [projectNames[x.projectId ?? ''], (!projectNames[x.projectId ?? ''] || x.location !== places.standard) && placeLabel(x.location)].filter(Boolean).join(' · '), [projectNames, places.standard]);
@@ -725,6 +727,12 @@ export function Planner({ monday, days, holidays, today, departments, department
                 {busy === 'weekendWork' ? <Spinner /> : 'Ja, bei uns ist Wochenendarbeit erlaubt'}
               </button>
               <p className="text-xs mt-1">Gilt für den ganzen Betrieb und steht unter Einstellungen bei den Arbeitszeitregeln.</p>
+            </div>
+          )}
+          {askSplit && checks.some((c) => c.violations.some((v) => v.code === 'REST_TOO_SHORT')) && (
+            <div className="mt-3 rounded-lg px-3 py-2 bg-amber-50 text-sm text-amber-900" data-testid="ask-split">
+              <p>Geteilte Dienste in Küche oder Service? Dort reichen danach 8 statt 11 Stunden Ruhe, wenn sie später ausgeglichen werden (AZG § 12 Abs 2a).</p>
+              <Link href="/admin/einstellungen#geteilte-dienste" className="btn-secondary btn-sm mt-2">Abteilungen auswählen</Link>
             </div>
           )}
           {canAllowYouth && checks.some((c) => c.hospitality) && (

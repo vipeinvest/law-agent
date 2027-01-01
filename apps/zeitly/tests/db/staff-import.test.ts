@@ -198,8 +198,9 @@ describe('a list as it is in real life', () => {
     }
     for (const h of ['Std.', 'Std/Wo', 'h/Woche', 'Wochenstd.', 'Beschäftigungsausmaß', 'Kontingent']) expect((await read(`Name;${h}\nAnna Huber;20 Std`)).columns.weeklyHours, h).toBe(1);
     for (const h of ['Überstunden', 'Stundenlohn', 'Mehrstunden']) expect((await read(`Name;${h}\nAnna Huber;12`)).columns.weeklyHours, h).toBeUndefined();
-    // the number of days does not say which ones
-    expect((await read('Name;Arbeitstage\nAnna Huber;5')).columns.workDays).toBeUndefined();
+    // the number of days a week says which ones only from five on; days a year are none
+    expect((await read('Name;Arbeitstage\nAnna Huber;5')).columns.workDays).toBe(1);
+    expect((await read('Name;Arbeitstage\nAnna Huber;220')).columns.workDays).toBeUndefined();
   });
 
   it('takes hours, days and dates only from columns that mean them', async () => {
@@ -611,4 +612,20 @@ describe('who leads whom', () => {
     expect(await people()).toMatchObject({ 'Anna Huber': ['employee', 'Bert Bauer'], 'Bert Bauer': ['employee', null], 'Cem Kaya': ['employee', 'Eva Ernst'], 'Eva Ernst': ['employee', null] });
     expect(eva).toBeTruthy();
   });
+});
+
+it('takes "6 Tage" a week, and the end of a season as the last day of work when asked to', async () => {
+  const day = (n: number) => toISODate(new Date(Date.now() + n * 86_400_000), 'Europe/Vienna');
+  const end = day(90).split('-').reverse().join('.');
+  const list = `Name\tStunden\tArbeitstage\tBefristet bis\nAnna Küche\t48\t6 Tage\t${end}\nBert Service\t40\t5\t\nCora Hilfe\t20\t3 Tage\t`;
+  const { table, columns } = await read(list);
+  expect(columns.workDays).toBe(2);
+  expect((await post({ table, columns, byRoster: false, workDays: [1, 2, 3, 4, 5] })).rows.map((r: { state: string; workDays: number[] }) => [r.state, r.workDays.length])).toEqual([['new', 6], ['new', 5], ['error', 5]]);
+  expect((await run(list, { byRoster: true, leaveAtTerm: true })).created).toBe(3);
+  const { rows } = await b.db.query<{ name: string; employment: Record<string, unknown> }>(`select name, employment from zt_users where id <> $1 order by name`, [owner]);
+  expect(rows.map((r) => [r.name, r.employment.targetMode, (r.employment.workDays as number[]).length, r.employment.vacationDaysPerYear, r.employment.endDate])).toEqual([
+    ['Anna Küche', 'plan', 6, 30, day(90)],
+    ['Bert Service', 'plan', 5, 25, undefined],
+    ['Cora Hilfe', 'plan', 3, 15, undefined],
+  ]);
 });

@@ -825,6 +825,8 @@ const dict: Dict = {
   'Wochenarbeitszeit {time} h überschreitet {max} h.': 'Weekly working time of {time} h is above {max} h.',
   'Keine durchgehende Wochenendruhe von {time} h (längste Pause {longest} h).': 'No continuous weekend rest of {time} h (longest rest {longest} h).',
   'In dieser Woche fehlt eine Ruhezeit von {time} h am Stück mit einem ganzen freien Tag.': 'This week lacks {time} h of rest in one piece that include a whole day off.',
+  'Nach geteilten Diensten war die Ruhezeit {n}-mal kürzer als {min} h. {time} h davon sind noch durch längere Ruhezeiten auszugleichen, die ersten bis {date}.': 'After split shifts your rest was shorter than {min} h {n} times. {time} h of that still have to be made up for with longer rests, the first by {date}.',
+  'Gearbeitet statt Wochenruhe: In der Woche danach stehen {time} h bezahlte Ersatzruhe zu.': 'Worked during the weekly rest: {time} h of paid replacement rest are due in the week after.',
   'Durchschnittliche Wochenarbeitszeit {time} h über 17 Wochen überschreitet {max} h.': 'Average weekly working time of {time} h over 17 weeks is above {max} h.',
   'Ruhezeit durch einen Einsatz in der Rufbereitschaft unterbrochen. Innerhalb von zwei Wochen muss dafür eine andere Ruhezeit um 4 h länger sein.': 'Rest interrupted by a call-out while on call. In return, another rest within two weeks has to be 4 h longer.',
   'Rufbereitschaft an {n} Tagen im Monat, erlaubt sind {max}.': 'On call on {n} days this month, {max} are allowed.',

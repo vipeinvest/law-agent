@@ -41,8 +41,9 @@ import { ChristmasDays } from './ChristmasDays';
 import { MonthEnd } from './MonthEnd';
 import { OldVacationHint } from './OldVacationHint';
 import { DateDone } from './DateDone';
+import { TermsEnd } from './TermsEnd';
 import { dateHints, dateText } from '@/domain/contract-dates';
-import { datesAhead } from '@/lib/contract-dates';
+import { datesAhead, termsByDay } from '@/lib/contract-dates';
 
 export const dynamic = 'force-dynamic';
 
@@ -330,6 +331,7 @@ export default async function AdminHome({ searchParams }: { searchParams: { m?: 
               </li>
             ))}
           </ul>
+          {hasRole(s.user, 'admin') && termsByDay(ahead).map(([due, people]) => <TermsEnd key={due} due={due} ids={people.map((x) => x.id)} names={people.map((x) => x.name)} />)}
           {ahead.some((x) => x.kind !== 'other') && (
             <p className="text-xs text-muted mt-2">{[...dateHints(ahead, today), ...(hasRole(s.user, 'admin') ? ['Geht die Person, trag bei ihr den Austritt ein. Bleibt sie, tippe auf „Erledigt“.'] : [])].join(' ')}</p>
           )}

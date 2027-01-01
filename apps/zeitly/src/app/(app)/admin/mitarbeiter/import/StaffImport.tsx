@@ -73,6 +73,7 @@ function StaffImportOpen({ weekly, usual, year, midMonth, rules }: { weekly: str
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [fromMonthStart, setFromMonthStart] = useState(false);
+  const [leaveAtTerm, setLeaveAtTerm] = useState(false);
   const [leftFromLastYear, setLeftFromLastYear] = useState(false);
   const [skip, setSkip] = useState<number[]>([]);
   const [source, setSource] = useState<{ above: string[]; sheets: string[]; sheet: number }>({ above: [], sheets: [], sheet: 0 });
@@ -167,7 +168,7 @@ function StaffImportOpen({ weekly, usual, year, midMonth, rules }: { weekly: str
       return setError(wrong.text);
     }
     setSaving(true);
-    const d = await send<StaffResult>({ table, columns, ...days, workDays: days.workDays.length ? days.workDays : undefined, skip, fromMonthStart, leftFromLastYear, dryRun: false, invite });
+    const d = await send<StaffResult>({ table, columns, ...days, workDays: days.workDays.length ? days.workDays : undefined, skip, fromMonthStart, leftFromLastYear, leaveAtTerm, dryRun: false, invite });
     setSaving(false);
     if (!d) return;
     setResult(d);
@@ -209,6 +210,7 @@ function StaffImportOpen({ weekly, usual, year, midMonth, rules }: { weekly: str
 
   const longer = result?.rows.filter((r) => r.state === 'new' && beyondWeek({ ...DEFAULT_EMPLOYMENT, weeklyMinutes: r.weeklyMinutes }, rules) > 0) ?? [];
   const count = (state: string) => result?.rows.filter((r) => r.state === state).length ?? 0;
+  const terms = result?.rows.filter((r) => r.state === 'new' && r.fixedTerm).length ?? 0;
   const done = result && !result.dryRun;
   const apprentices = result?.rows.filter((r) => r.state === 'new' && r.ageUnknown).map((r) => r.name) ?? [];
   const unused = table?.headers.filter((h, i) => !Object.values(columns).includes(i) && table.rows.some((r, k) => !skip.includes(k) && r[i]?.trim())) ?? [];
@@ -471,6 +473,13 @@ function StaffImportOpen({ weekly, usual, year, midMonth, rules }: { weekly: str
                 <span>
                   Das Zeitkonto schon am Ersten dieses Monats beginnen
                   <span className="block text-xs text-muted">Für einen vollständigen ersten Monat. Die Tage bis heute fehlen dann, bis sie eingetragen sind.</span>
+                </span>
+              </label>}
+              {terms > 0 && <label className="flex items-start gap-2 text-sm">
+                <input type="checkbox" className="mt-1" checked={leaveAtTerm} onChange={(e) => setLeaveAtTerm(e.target.checked)} />
+                <span>
+                  Bei Befristeten gleich den Austritt eintragen ({people(terms)})
+                  <span className="block text-xs text-muted">Passt für Saisonkräfte: Der Urlaub wird dann nur für die Dauer der Befristung gerechnet.</span>
                 </span>
               </label>}
               {result.invitable > 0 && <label className="flex items-start gap-2 text-sm">

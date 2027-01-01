@@ -5006,3 +5006,50 @@ test('vacation: open days are converted when somebody works on more days a week'
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
   await boss.close();
 });
+
+test('end of a season: everybody whose term ends on one day gets that day as the last one', async ({ browser }) => {
+  const plus = (n: number) => localDate(new Date(Date.now() + n * 86_400_000));
+  const end = plus(20);
+  const season = { startDate: plus(-60), trackingStart: plus(-60), vacationDaysPerYear: 30, workDays: [1, 2, 3, 4, 5, 6] };
+  const people = [await createPerson(browser, 'Ina Saison', season), await createPerson(browser, 'Udo Saison', season)];
+  const boss = await ownerContext(browser, { width: 360, height: 780 });
+  for (const p of people) expect((await boss.request.post('/api/admin/contract-dates', { data: { userId: p.id, kind: 'fixed_term', due: end, lead: 42 } })).status()).toBe(200);
+  const page = await boss.newPage();
+  await page.goto('/admin');
+  await page.waitForLoadState('networkidle');
+  const button = page.getByRole('button', { name: /^Austritt am .* für alle \d+ eintragen$/ });
+  await expect(button).toBeVisible();
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/austritt-alle.png`, fullPage: true });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  page.once('dialog', (d) => {
+    expect(d.message()).toContain('Urlaub und Zeitkonto werden dann bis zu diesem Tag gerechnet.');
+    return d.accept();
+  });
+  await button.click();
+  await expect(button).toHaveCount(0);
+  await page.goto(`/admin/mitarbeiter/${people[0].id}?tab=stammdaten`);
+  await expect(page.getByLabel('Austritt (optional)', { exact: true })).toHaveValue(end);
+  await expect(page.getByTestId('contract-dates')).toContainText('erledigt sich mit dem Austritt');
+  await boss.close();
+});
+
+test('settings: kitchen and service may have a shorter rest after split shifts', async ({ browser }) => {
+  const boss = await ownerContext(browser, { width: 360, height: 780 });
+  const made = await boss.request.post('/api/admin/departments', { data: { name: 'Hotelküche' } });
+  expect(made.ok()).toBe(true);
+  const page = await boss.newPage();
+  await page.goto('/admin/einstellungen#geteilte-dienste');
+  await page.waitForLoadState('networkidle');
+  const group = page.getByRole('group', { name: /nach einem geteilten Dienst/ });
+  await group.getByLabel('Hotelküche').check();
+  if (process.env.SHOT) await group.screenshot({ path: `${process.env.SHOT}/geteilte-dienste.png` });
+  await page.getByRole('button', { name: 'Regeln speichern' }).click();
+  await expect(page.getByText('Gespeichert.').first()).toBeVisible();
+  await page.reload();
+  await expect(group.getByLabel('Hotelküche')).toBeChecked();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  await group.getByLabel('Hotelküche').uncheck();
+  await page.getByRole('button', { name: 'Regeln speichern' }).click();
+  await expect(page.getByText('Gespeichert.').first()).toBeVisible();
+  await boss.close();
+});

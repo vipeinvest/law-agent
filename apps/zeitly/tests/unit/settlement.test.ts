@@ -240,10 +240,10 @@ describe('the month', () => {
         expect(three([[4, 9, 8, 0, 12]], [[4, 8, 8, 0, 12]], { emp: { weeklyMinutes: 1800 } })).toMatchObject({ overtimeMinutes: 240, balanceEndMinutes: 0 });
       });
       it('the account starts within a week: extra hours that made up for no short week leave it when they are paid', () => {
-        const plan = { '2026-09-10': 480, '2026-09-11': 480, '2026-09-14': 480, '2026-09-15': 240 };
+        const plan = { '2026-09-12': 480, '2026-09-13': 480, '2026-09-14': 480, '2026-09-15': 240 };
         const worked = { ...plan, '2026-09-15': 480, '2026-09-16': 240 };
-        for (const trackingStart of ['2026-09-10', undefined]) {
-          const s = month({ weeklyMinutes: 1200, targetMode: 'plan', startDate: '2026-09-10', trackingStart }, () => '', pay, { plannedMinutes: plan, entries: Object.entries(worked).map(([d, m]) => entry(d, end(m))) });
+        for (const trackingStart of ['2026-09-12', undefined]) {
+          const s = month({ weeklyMinutes: 1200, targetMode: 'plan', startDate: '2026-09-12', trackingStart }, () => '', pay, { plannedMinutes: plan, entries: Object.entries(worked).map(([d, m]) => entry(d, end(m))) });
           expect(s, String(trackingStart)).toMatchObject({ mehrarbeitMinutes: 480, balanceEndMinutes: 0, settlement: { paidExtra: 480 } });
         }
       });
@@ -282,10 +282,14 @@ describe('the month', () => {
         expect([at('2026-09-09', '2026-09-08'), at('2026-09-10', '2026-09-09'), at('2026-09-11', '2026-09-10'), at('2026-09-14', '2026-09-10')]).toEqual([0, 0, 0, 0]);
         expect([at('2026-09-09', '2026-09-08', 'time'), at('2026-09-10', '2026-09-09', 'time'), at('2026-09-11', '2026-09-10', 'time'), at('2026-09-14', '2026-09-10', 'time')]).toEqual([0, 240, 480, 480]);
       });
-      it('somebody who starts on a day without hours in the contract has only extra hours in that week', () => {
+      it('somebody who starts at the weekend has as many days of the contract as there are left in that week', () => {
         const plan = { '2026-09-05': 480, '2026-09-06': 480 };
         const s = month({ weeklyMinutes: 1200, targetMode: 'plan', startDate: '2026-09-05' }, () => '', pay, { plannedMinutes: plan, entries: Object.keys(plan).map((d) => entry(d, '16:30')) });
-        expect(s).toMatchObject({ mehrarbeitMinutes: 960, balanceEndMinutes: 0 });
+        // 20 h on five days are 4 h a day
+        expect(s).toMatchObject({ mehrarbeitMinutes: 480, balanceEndMinutes: 0 });
+        // with the hours that the contract has for two days there is nothing beyond it
+        const full = month({ weeklyMinutes: 2400, targetMode: 'plan', startDate: '2026-09-05' }, () => '', pay, { plannedMinutes: plan, entries: Object.keys(plan).map((d) => entry(d, '16:30')) });
+        expect(full).toMatchObject({ mehrarbeitMinutes: 0, overtimeMinutes: 0, balanceEndMinutes: 0 });
       });
       it('unpaid leave on a holiday or a day off sick is no unpaid day', () => {
         const plan = { '2026-10-26': 480, '2026-10-28': 480, '2026-10-29': 240 };

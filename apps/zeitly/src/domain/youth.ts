@@ -14,7 +14,7 @@ export const adultOn = (birth: ISODate): ISODate => addYears(birth, 18);
 export const isYouth = (emp: Pick<Employment, 'birthDate'>, date: ISODate): boolean => isUnder(emp, date, 18);
 
 /** Findings of the rules for adults that say something else for people under 18. */
-const FOR_ADULTS: ViolationCode[] = ['DAILY_MAX_EXCEEDED', 'NORMAL_DAILY_EXCEEDED', 'BREAK_MISSING', 'REST_TOO_SHORT', 'WEEKLY_MAX_EXCEEDED', 'AVG_17W_EXCEEDED', 'WEEKEND_REST_SHORT', 'NIGHT_WORK'];
+const FOR_ADULTS: ViolationCode[] = ['DAILY_MAX_EXCEEDED', 'NORMAL_DAILY_EXCEEDED', 'BREAK_MISSING', 'REST_TOO_SHORT', 'SPLIT_REST', 'REPLACEMENT_REST', 'WEEKLY_MAX_EXCEEDED', 'AVG_17W_EXCEEDED', 'WEEKEND_REST_SHORT', 'NIGHT_WORK'];
 export const isForAdults = (v: Violation) => FOR_ADULTS.includes(v.code);
 
 export interface YouthShift {

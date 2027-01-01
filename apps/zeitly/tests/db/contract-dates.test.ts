@@ -3,12 +3,13 @@ import { nextHeadersMock, createBench, type Bench } from '../helpers/app';
 
 vi.mock('next/headers', () => nextHeadersMock());
 
-import { DELETE, PATCH, POST } from '@/app/api/admin/contract-dates/route';
+import { DELETE, PATCH, POST, PUT } from '@/app/api/admin/contract-dates/route';
 import * as users from '@/app/api/admin/users/route';
 import { DEFAULT_EMPLOYMENT } from '@/domain/types';
 import { datesAhead, listContractDates, mailContractDates } from '@/lib/contract-dates';
 import * as mail from '@/lib/mail';
 import { runHousekeeping } from '@/lib/maintenance';
+import { checkWeek } from '@/lib/roster';
 
 /** Ends of trial periods and fixed terms: who hears of them, when, and how often. */
 const mails = mail.getLastMails();
@@ -276,4 +277,55 @@ it('goes 90 days after it was done, or after somebody has left', async () => {
   await runHousekeeping(b.db);
   expect((await b.db.query<{ label: string }>(`select label from zt_contract_dates order by label`)).rows.map((r) => r.label)).toEqual(['held', 'left lately', 'new done', 'open']);
   vi.useFakeTimers({ toFake: ['Date'], now: new Date(`${TODAY}T05:00:00Z`) });
+});
+
+it('a term becomes the last day of work, for several people at once', async () => {
+  const [ida, udo] = [await b.addUser('employee', 'Ida Saison', { startDate: '2026-12-05' }, nina), await b.addUser('employee', 'Udo Saison', { startDate: '2026-12-05' }, nina)];
+  for (const userId of [ida, udo]) expect(await save({ userId, kind: 'fixed_term', due: '2027-04-04' })).toBe(200);
+  await save({ kind: 'probation', due: '2027-02-10' });
+  await save({ userId: anna, kind: 'fixed_term', due: '2027-04-04' });
+  const id = async (u: string) => (await list(u))[0].id;
+  const leave = async (ids: string[]) => {
+    const r = await b.call(PUT, { body: { ids } });
+    return [r.status, r.body.done];
+  };
+  const end = async (u: string) => (await b.user(u)).employment?.endDate ?? null;
+  const all = [await id(ida), await id(udo)];
+  for (const who of [nina, ida]) {
+    await b.as(who);
+    expect([401, 403]).toContain((await leave(all))[0]);
+  }
+  // nobody enters the end of their own job, and a trial period is no term
+  await b.as(anna);
+  expect((await leave([await id(anna)]))[0]).toBe(403);
+  expect(await leave([await id(eva)])).toEqual([200, 0]);
+  expect(await leave(all)).toEqual([200, 2]);
+  expect([await end(ida), await end(udo), await end(eva)]).toEqual(['2027-04-04', '2027-04-04', null]);
+  expect(await ahead(boss, '2027-03-25')).toEqual(['Eva Frei probation 2027-02-10', 'Anna Admin fixed_term 2027-04-04']);
+  const log = (await b.db.query<{ entity_id: string; before: object; after: { employment: object } }>(`select entity_id, after from zt_audit_log where action = 'user.update' order by id desc limit 2`)).rows;
+  expect(log.map((l) => l.entity_id).sort()).toEqual([ida, udo].sort());
+  expect(log[0].after.employment).toMatchObject({ endDate: '2027-04-04' });
+  // somebody who already has a last day keeps it
+  await b.db.query(`update zt_users set employment = employment || '{"endDate":"2027-02-28"}' where id = $1`, [udo]);
+  expect(await leave(all)).toEqual([200, 0]);
+  expect(await end(udo)).toBe('2027-02-28');
+  await b.db.query(`update zt_users set deleted_at = now() where id = any($1::uuid[])`, [[ida, udo]]);
+});
+
+it('the plan says when a shift lies outside the contract', async () => {
+  const max = await b.addUser('employee', 'Max Winter', { startDate: '2027-02-10', targetMode: 'plan' }, nina);
+  await save({ userId: max, kind: 'fixed_term', due: '2027-02-18' });
+  for (const date of ['2027-02-09', '2027-02-10', '2027-02-18', '2027-02-19'])
+    await b.db.query(`insert into zt_shifts (org_id, user_id, date, start_time, end_time, break_minutes, status) values ($1,$2,$3,'08:00','12:00',0,'draft')`, [b.orgId, max, date]);
+  const found = async () => {
+    const s = await b.session(boss);
+    return (await Promise.all(['2027-02-08', '2027-02-15'].map((m) => checkWeek(b.db, s, m)))).flat().filter((c) => c.userId === max).flatMap((c) => c.violations.filter((v) => v.code === 'PLAN_OUTSIDE_CONTRACT').map((v) => `${v.date} ${v.message}`));
+  };
+  expect(await found()).toEqual(['2027-02-09 Schicht 08:00–12:00 liegt vor dem Eintritt am 10.2.2027.', '2027-02-19 Schicht 08:00–12:00 liegt nach dem Ende der Befristung am 18.2.2027.']);
+  // whoever stays has no term left, whoever leaves has a last day
+  await b.db.query(`update zt_contract_dates set done_at = now() where user_id = $1`, [max]);
+  expect(await found()).toHaveLength(1);
+  await b.db.query(`update zt_users set employment = employment || '{"endDate":"2027-02-17"}' where id = $1`, [max]);
+  expect((await found()).slice(1)).toEqual(['2027-02-18 Schicht 08:00–12:00 liegt nach dem letzten Arbeitstag am 17.2.2027.', '2027-02-19 Schicht 08:00–12:00 liegt nach dem letzten Arbeitstag am 17.2.2027.']);
+  await b.db.query(`update zt_shifts set deleted_at = now() where user_id = $1`, [max]);
 });

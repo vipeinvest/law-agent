@@ -20,6 +20,7 @@ import { hello, mailPerson } from './mail-person';
 import { limitText, monthLoads, overLimit, type MonthLoad } from './month-limit';
 import { trialOf } from './trial';
 import { listAvailability } from './availability';
+import { listContractDates } from './contract-dates';
 import { availabilityFor } from '@/domain/availability';
 import { env } from './env';
 import { de, type Translate } from '@/i18n/core';
@@ -216,6 +217,7 @@ export async function checkWeek(db: DbClient, s: Session, monday: string): Promi
   const wishes = await listAvailability(db, org.id, users.map((u) => u.id), monday, addDays(sunday, 1));
   const qualifications = await listQualifications(db, org.id);
   const held = qualifications.length ? await heldBy(db, org.id, users.map((u) => u.id)) : {};
+  const terms = new Map((await listContractDates(db, org.id, users.map((u) => u.id))).filter((d) => d.kind === 'fixed_term' && !d.done).map((d) => [d.userId, d.due]));
   const loads = new Map<string, Map<string, MonthLoad>>();
   for (const ym of new Set([monday.slice(0, 7), sunday.slice(0, 7)])) loads.set(ym, await monthLoads(db, org, users, ym));
   const out: PublishCheck[] = [];
@@ -239,12 +241,16 @@ export async function checkWeek(db: DbClient, s: Session, monday: string): Promi
     for (const ym of months) {
       const r = evaluate(ym, rules);
       if (!rules.youthHospitality && youth(r.violations)) hospitality ||= youth(evaluate(ym, { ...rules, youthHospitality: true }).violations) < youth(r.violations);
-      for (const v of r.violations) if (v.date >= monday && v.date <= sunday && v.severity !== 'info' && !['ENTRY_OPEN', 'ENTRY_ON_ABSENCE_DAY', 'FLEX_CORE'].includes(v.code)) violations.push(v); // whoever plans a shift decides when it is
+      for (const v of r.violations) if (v.date >= monday && v.date <= sunday && v.severity !== 'info' && !['ENTRY_OPEN', 'ENTRY_ON_ABSENCE_DAY', 'FLEX_CORE', 'SPLIT_REST'].includes(v.code)) violations.push(v); // whoever plans a shift decides when it is
     }
     for (const x of mine) {
       if (x.date < monday || x.date > sunday) continue;
       const a = approvedAbsences.find((ab) => ab.user_id === u.id && ab.date_from <= x.date && ab.date_to >= x.date);
       if (a) violations.push({ code: 'PLAN_ON_ABSENCE', severity: 'warn', date: x.date, message: `Schicht ${x.start_time}–${x.end_time} geplant trotz genehmigter Abwesenheit (${ABSENCE_LABELS[a.type] ?? a.type}${a.minutes ? `, ${formatMinutes(a.minutes)} h` : a.half_day ? ', halber Tag' : ''}).`, legalRef: 'Dienstplan' });
+      const { startDate, endDate } = employment;
+      const [last, which] = endDate ? [endDate, 'letzten Arbeitstag'] : [terms.get(u.id), 'Ende der Befristung'];
+      const outside = startDate && x.date < startDate ? `vor dem Eintritt am ${fmtDate(startDate)}` : last && x.date > last ? `nach dem ${which} am ${fmtDate(last)}` : null;
+      if (outside) violations.push({ code: 'PLAN_OUTSIDE_CONTRACT', severity: 'warn', date: x.date, message: `Schicht ${x.start_time}–${x.end_time} liegt ${outside}.`, legalRef: 'Vertrag' });
       // only while the shift can still be planned differently without a change for the person
       const [cannot] = x.status === 'draft' ? availabilityFor(wishes[u.id] ?? [], { date: x.date, start: x.start_time, end: x.end_time }).no : [];
       if (cannot) violations.push({ code: 'PLAN_ON_WISH', severity: 'warn', date: x.date, message: `Schicht ${x.start_time}–${x.end_time} geplant, obwohl die Person nicht kann (${availabilityText(cannot)}).`, legalRef: 'Verfügbarkeit' });

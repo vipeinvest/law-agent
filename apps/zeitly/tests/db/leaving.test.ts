@@ -137,6 +137,15 @@ describe('somebody who leaves', () => {
     expect((await b.call(vacation.POST, { body: { userId: u, kind: 'start', date: '2026-08-01', days: 7 } })).status).toBe(201);
     expect(leavingNotes(await leave()).join(' ')).toContain('Der Stand vom 1.8.2026 liegt im Eintrittsjahr. Gerechnet ist, dass er 15 Tage Anspruch');
   });
+  it('at the end of a season is not given the vacation of two years', async () => {
+    await b.db.query(`update zt_users set employment = employment || '{"startDate":"2026-12-05","trackingStart":"2026-12-05","endDate":"2027-04-04","vacationDaysPerYear":30,"workDays":[1,2,3,4,5,6]}', created_at = '2027-01-01' where id = $1`, [u]);
+    const person = await b.user(u);
+    const of = async (year: number) => (await vacationYears(b.db, await b.org(), [person], year, '2027-01-15')).get(u)!;
+    // in the app from the first day on, though the account was made later: nothing can be open from before
+    expect(await of(2026)).toMatchObject({ unknown: false, left: 9.95 });
+    expect(await of(2027)).toMatchObject({ unknown: false, carryOver: 9.95, left: 9.95 });
+    expect((await leavingOf(b.db, await b.org(), [person], '2027-04-10'))[0].vacation.days).toBe(9.95);
+  });
   it('gets a hint that fits the contract when the account is above zero', async () => {
     await b.db.query(`update zt_users set employment = employment || '{"openingBalanceMinutes":20000}' where id = $1`, [u]);
     expect(leavingNotes(await leave()).join(' ')).toContain('§ 19e AZG');

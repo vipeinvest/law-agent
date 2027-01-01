@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { parseWorkDays } from '@/domain/work-days';
+import { daysByNumber, parseWorkDays } from '@/domain/work-days';
 
 it('reads work days the way people write them', () => {
   for (const [text, days] of [
@@ -22,4 +22,17 @@ it('reads work days the way people write them', () => {
     ['Mona', null],
     ['', null],
   ] as const) expect(parseWorkDays(text), text).toEqual(days);
+});
+
+it('takes the number of days a week where the days follow from it, or change anyway', () => {
+  for (const [text, fixed, roster] of [
+    ['5 Tage', [1, 2, 3, 4, 5], [1, 2, 3, 4, 5]],
+    ['6', [1, 2, 3, 4, 5, 6], [1, 2, 3, 4, 5, 6]],
+    ['6-Tage-Woche', [1, 2, 3, 4, 5, 6], [1, 2, 3, 4, 5, 6]],
+    ['6 Tage/Woche', [1, 2, 3, 4, 5, 6], [1, 2, 3, 4, 5, 6]],
+    ['3 Tage pro Woche', null, [1, 2, 3]],
+    ['8 Tage', null, null],
+    ['220', null, null],
+    ['5 Wochen', null, null],
+  ] as const) expect([daysByNumber(text, false), daysByNumber(text, true)], text).toEqual([fixed, roster]);
 });

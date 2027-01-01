@@ -94,3 +94,11 @@ it('another trade changes nothing else, and only admins choose', async () => {
   await b.as(await b.addUser('manager', 'Nina Lead'));
   expect([401, 403]).toContain((await choose({ trade: 'Handel' }))[0]);
 });
+
+it('a hotel or restaurant gets the rules for young people in its trade, unless it has said otherwise', async () => {
+  for (const [before, trade, after] of [[{}, 'Gastgewerbe', true], [{ youthHospitality: false }, 'Gastgewerbe', false], [{}, 'Handel', false]] as const) {
+    await fresh(before);
+    await choose({ trade });
+    expect(orgRules(await b.org()).youthHospitality, trade).toBe(after);
+  }
+});

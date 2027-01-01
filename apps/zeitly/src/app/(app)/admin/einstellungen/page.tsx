@@ -82,6 +82,7 @@ export default async function SettingsPage() {
           codes={payrollCodes(s.org)}
           defaultCodes={DEFAULT_PAYROLL_CODES}
           loginUrl={`${env.appUrl}/login?org=${encodeURIComponent(s.org.slug)}`}
+          departments={(await listDepartments(db, s.org.id)).map((d) => ({ id: d.id, name: d.name }))}
         />
       </ReadAfterTrial>
       <div className="mt-6 scroll-mt-20" id="ueberstunden">

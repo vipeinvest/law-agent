@@ -825,6 +825,8 @@ const dict: Dict = {
   'Wochenarbeitszeit {time} h überschreitet {max} h.': 'A heti munkaidő {time} óra, ez több a megengedettnél (legfeljebb {max} óra).',
   'Keine durchgehende Wochenendruhe von {time} h (längste Pause {longest} h).': 'Nincs {time} óra folyamatos hétvégi pihenő (a leghosszabb {longest} óra).',
   'In dieser Woche fehlt eine Ruhezeit von {time} h am Stück mit einem ganzen freien Tag.': 'Ezen a héten hiányzik egy {time} órás, egybefüggő pihenő, amely egy teljes szabadnapot is magában foglal.',
+  'Nach geteilten Diensten war die Ruhezeit {n}-mal kürzer als {min} h. {time} h davon sind noch durch längere Ruhezeiten auszugleichen, die ersten bis {date}.': 'Osztott műszakok után a pihenőidő {n} alkalommal volt rövidebb, mint {min} óra. Ebből {time} órát hosszabb pihenőkkel még pótolni kell, az elsőt eddig: {date}.',
+  'Gearbeitet statt Wochenruhe: In der Woche danach stehen {time} h bezahlte Ersatzruhe zu.': 'Munkavégzés a heti pihenő alatt: a következő héten {time} óra fizetett pótpihenő jár.',
   'Durchschnittliche Wochenarbeitszeit {time} h über 17 Wochen überschreitet {max} h.': 'A heti munkaidő 17 hét átlagában {time} óra, ez több a megengedettnél (legfeljebb {max} óra).',
   'Ruhezeit durch einen Einsatz in der Rufbereitschaft unterbrochen. Innerhalb von zwei Wochen muss dafür eine andere Ruhezeit um 4 h länger sein.': 'A pihenőidőt készenlét alatti munkavégzés szakította meg. Ezért két héten belül egy másik pihenőidőnek 4 órával hosszabbnak kell lennie.',
   'Rufbereitschaft an {n} Tagen im Monat, erlaubt sind {max}.': 'Készenlét ebben a hónapban {n} napon, legfeljebb {max} megengedett.',

@@ -3,7 +3,7 @@ import { useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAfterTrial } from '@/components/after-trial';
 import { Badge, Card, Field, Spinner } from '@/components/ui';
-import { DATE_KINDS, DATE_LABELS, LEAD_DAYS, LEADS, probationEnd, settledBy, type ContractDate, type DateKind } from '@/domain/contract-dates';
+import { DATE_KINDS, DATE_LABELS, LEAD_DAYS, LEADS, leaveText, probationEnd, settledBy, type ContractDate, type DateKind } from '@/domain/contract-dates';
 import { diffDays } from '@/domain/time';
 import { fmtDate } from '@/lib/format';
 
@@ -18,7 +18,7 @@ export function ContractDates({ userId, name, startDate, endDate, today, dates }
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  async function send(method: 'POST' | 'PATCH' | 'DELETE', body: object, key: string) {
+  async function send(method: 'POST' | 'PUT' | 'PATCH' | 'DELETE', body: object, key: string) {
     setBusy(key);
     setError(null);
     const r = await fetch(url, { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null);
@@ -42,6 +42,11 @@ export function ContractDates({ userId, name, startDate, endDate, today, dates }
               </span>
               {!over && (
                 <span className="flex flex-wrap gap-1">
+                  {d.kind === 'fixed_term' && !d.done && !endDate && (
+                    <button className="btn-secondary btn-sm" disabled={!!busy} onClick={() => confirm(leaveText([name], fmtDate(d.due))) && send('PUT', { ids: [d.id] }, `${d.id}-end`)}>
+                      {busy === `${d.id}-end` ? <Spinner /> : 'Als Austritt eintragen'}
+                    </button>
+                  )}
                   <button className="btn-ghost btn-sm" disabled={!!busy} onClick={() => send('PATCH', { id: d.id, done: !d.done }, d.id)}>
                     {busy === d.id ? <Spinner /> : d.done ? 'Wieder öffnen' : 'Erledigt'}
                   </button>

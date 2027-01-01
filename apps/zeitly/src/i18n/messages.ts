@@ -174,6 +174,8 @@ export const MESSAGES: string[] = [
   'Wochenarbeitszeit {time} h überschreitet {max} h.',
   'Keine durchgehende Wochenendruhe von {time} h (längste Pause {longest} h).',
   'In dieser Woche fehlt eine Ruhezeit von {time} h am Stück mit einem ganzen freien Tag.',
+  'Nach geteilten Diensten war die Ruhezeit {n}-mal kürzer als {min} h. {time} h davon sind noch durch längere Ruhezeiten auszugleichen, die ersten bis {date}.',
+  'Gearbeitet statt Wochenruhe: In der Woche danach stehen {time} h bezahlte Ersatzruhe zu.',
   'Durchschnittliche Wochenarbeitszeit {time} h über 17 Wochen überschreitet {max} h.',
   'Ruhezeit durch einen Einsatz in der Rufbereitschaft unterbrochen. Innerhalb von zwei Wochen muss dafür eine andere Ruhezeit um 4 h länger sein.',
   'Rufbereitschaft an {n} Tagen im Monat, erlaubt sind {max}.',

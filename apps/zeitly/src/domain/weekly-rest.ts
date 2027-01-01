@@ -36,3 +36,21 @@ export function hasWeeklyRest(free: Array<[number, number]>, monday: ISODate, mi
 export function longestFree(free: Array<[number, number]>, from: number, to: number): number {
   return Math.max(0, ...free.map(([a, b]) => Math.min(b, to) - Math.max(a, from))) / HOUR * 60;
 }
+
+/**
+ * Replacement rest for a week without its rest (ARG § 6): the work in the last 36 hours before the next week's work
+ * begins. 0 while that is not known.
+ */
+export function workBefore(work: Array<{ start: string; end: string; minutes: number }>, monday: ISODate, minutes: number, timeZone: string): number {
+  const week = localDateTimeToInstant(monday, '00:00', timeZone);
+  const next = work.map((e) => e.start).filter((s) => s >= week).sort()[0];
+  if (!next) return 0;
+  const to = new Date(next).getTime();
+  const from = to - minutes * 60_000;
+  return Math.round(
+    work.reduce((n, e) => {
+      const [a, b] = [new Date(e.start).getTime(), new Date(e.end).getTime()];
+      return b > a ? n + (e.minutes * Math.max(0, Math.min(b, to) - Math.max(a, from))) / (b - a) : n;
+    }, 0),
+  );
+}
