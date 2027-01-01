@@ -29,7 +29,7 @@ import { insertVacationBooking } from './vacation';
 
 export const MAX_STAFF = 200;
 
-export const STAFF_FIELDS = ['name', 'firstName', 'lastName', 'email', 'personnelNo', 'weeklyHours', 'workDays', 'startDate', 'probation', 'fixedTerm', 'vacationDays', 'vacationLeft', 'balance', 'department', 'manager', 'birthDate', 'phone', 'lang', 'hourlyCost'] as const;
+export const STAFF_FIELDS = ['name', 'firstName', 'lastName', 'email', 'personnelNo', 'weeklyHours', 'workDays', 'startDate', 'probation', 'fixedTerm', 'allIn', 'vacationDays', 'vacationLeft', 'balance', 'department', 'manager', 'birthDate', 'phone', 'lang', 'hourlyCost'] as const;
 export type StaffField = (typeof STAFF_FIELDS)[number];
 export type StaffColumns = Partial<Record<StaffField, number | null>>;
 
@@ -76,6 +76,8 @@ export interface StaffRow {
   /** Days ahead in the contract that somebody has to think of. */
   probation: string | null;
   fixedTerm: string | null;
+  /** The salary covers what is worked beyond the contract. */
+  allIn: boolean;
   /** What stands there about them and is not taken over. */
   datesLeftOut?: string[];
   vacationDays: number;
@@ -148,6 +150,8 @@ const NEEDLES: Array<[StaffField, (h: string) => boolean]> = (
     ['vacationLeft', /^(?!.*(vorjahr|\bvj\b|alturlaub|anspruch|geld|entgelt)).*(rest.*urlaub|urlaub.*(rest|offen|saldo)|urlaubsstand|offen.*urlaub)/],
     ['vacationDays', /^(?!.*(vorjahr|\bvj\b|alturlaub|übertrag|rest|offen|saldo|geld|entgelt|verbrauch|genommen|konsum|geplant)).*urlaub/],
     ['balance', /^(?!.*urlaub).*(saldo|zeitkonto|übertrag|gutstunden|plusstunden)/],
+    ['balance', /^((gleit)?zeit|stunden|std\.?|glz|za)?-?guthaben\b(?!.*(€|eur))/],
+    ['allIn', /^all[- ]?in\b/],
     ['name', /^(?!.*(firm|benutzer|user|login|vorgesetz|leit|kurz|bank)).*(name|mitarbeiter|person|dienstnehmer|arbeitnehmer|beschäftigte)/],
   ] as Array<[StaffField, RegExp | ((h: string) => boolean)]>
 ).map(([f, m]) => [f, m instanceof RegExp ? (h) => m.test(h) : m]);
@@ -155,7 +159,7 @@ const NEEDLES: Array<[StaffField, (h: string) => boolean]> = (
 const HOURS = /\d ?(h|std|stunden?)\b/i;
 const filledCells = (row: string[]) => row.map((c) => c.trim()).filter(Boolean);
 /** Words of headings. A job ("Mitarbeiter Service", "Personalchef") or a name has others as well. */
-const WORDS = /(name|namens?|nummer|sprache|telefon|handy|mobil|stunden|tage|urlaub|adresse|datum|ausmaß|anspruch|saldo|konto|arbeitszeit)$|^(mitarbeiter|dienstnehmer|arbeitnehmer|beschäftigte|person)(in|innen|nen|n|r|en|s)?$|^(personal|pers|nr|no|pnr|e|e?mail|std|wo?std|wochenstd|h|wo|woche|eintritt|eintritts|beginn|dienstbeginn|start|seit|jahr|übertrag|stand|rest|offen|soll|und|u|pro|je|p|lt|laut|vertrag|in|am|ab|inkl|ohne|der|des|vor|nach|first|last|nur|dienstlich|privat|vollständige[rn]?|wöchentliche?|vereinbarte?|ma|kv|tatsächliche?|normal|aktuelle?)$|^(personal|pers|mitarbeiter|dienstnehmer)nr$|^(vorgesetzte[rn]?|führungskraft|(team|objekt|abteilungs|bereichs|filial|betriebs|gruppen|schicht)leit(er|ung))$/;
+const WORDS = /(name|namens?|nummer|sprache|telefon|handy|mobil|stunden|tage|urlaub|adresse|datum|ausmaß|anspruch|saldo|konto|guthaben|arbeitszeit)$|^(mitarbeiter|dienstnehmer|arbeitnehmer|beschäftigte|person)(in|innen|nen|n|r|en|s)?$|^(personal|pers|nr|no|pnr|e|e?mail|std|wo?std|wochenstd|h|wo|woche|eintritt|eintritts|beginn|dienstbeginn|start|seit|jahr|übertrag|stand|rest|offen|soll|und|u|pro|je|p|lt|laut|vertrag|in|am|ab|inkl|ohne|der|des|vor|nach|first|last|nur|dienstlich|privat|vollständige[rn]?|wöchentliche?|vereinbarte?|ma|kv|tatsächliche?|normal|aktuelle?)$|^(personal|pers|mitarbeiter|dienstnehmer)nr$|^(vorgesetzte[rn]?|führungskraft|(team|objekt|abteilungs|bereichs|filial|betriebs|gruppen|schicht)leit(er|ung))$/;
 const SIDE = /^(abteilung|bereich|filiale|standort|team|gruppe|tätigkeit|funktion|position|beruf|anrede|titel|tel|handy|geb|lfd|status|firma|mobil)/;
 const wordsOf = (h: string) => h.toLowerCase().split(/[^\p{L}]+/u).filter(Boolean);
 const isHeading = (h: string) => DATE_HEADING.test(h.trim()) || (!HOURS.test(h) && !/^(seit|ab|am) \d|^[^\d]*\b20\d\d$/i.test(h) && NEEDLES.some(([, fits]) => fits(h.toLowerCase())) && wordsOf(h).every((w) => WORDS.test(w)));
@@ -289,8 +293,13 @@ export function guessColumns(t: { headers: string[]; rows: string[][]; skip?: nu
   take('workDays', heads.findIndex((h, i) => !taken.has(i) && /^spalte \d+$|tag|dienst|arbeit|wann|einsatz|woche|plan|zeit/.test(h) && !/frei|ruhe|putz|kürzel|geschlossen|urlaub|schul|liefer|notdienst|bereitschaft/.test(h) && mostly(i, (c) => parseWorkDays(c) !== null)));
   // last of all, so that no other field loses its column; "ja" and "nein" are no day to go by
   const today = new Date().toISOString().slice(0, 10);
-  for (const [field, fits, said] of DATE_COLUMNS)
-    take(field, heads.findIndex((h, i) => !taken.has(i) && ((named) => (named || /^spalte \d+$/.test(h)) && rows.some((r) => ((c) => (named || said.test(c)) && !!contractDay(field, c, today, today))(filled(r[i]))))(fits.test(h) && !OTHER_DATE.test(h))));
+  const reads = (field: DateField, i: number, fits: (c: string) => boolean) => rows.some((r) => ((c) => fits(c) && !!contractDay(field, c, today, today))(filled(r[i])));
+  for (const [field, fits] of DATE_COLUMNS) take(field, heads.findIndex((h, i) => !taken.has(i) && fits.test(h) && !OTHER_DATE.test(h) && reads(field, i, () => true)));
+  // one column for several things about the contract: "All-in", "befristet bis 30.9.2027"
+  const mixed = heads.flatMap((h, i) => (!taken.has(i) && MIXED.test(h) && !OTHER_DATE.test(h) ? [i] : []));
+  for (const [field, , said] of DATE_COLUMNS) if (out[field] == null) out[field] = mixed.find((i) => reads(field, i, (c) => said.test(c)));
+  if (out.allIn == null) out.allIn = mixed.find((i) => rows.some((r) => ALL_IN.test(filled(r[i]))));
+  for (const field of ['probation', 'fixedTerm', 'allIn'] as const) if (out[field] === undefined) delete out[field];
   return out;
 }
 
@@ -327,6 +336,10 @@ const DATE_COLUMNS: Array<[DateField, RegExp, RegExp]> = [
   ['probation', /probezeit|probemonat/, /^(in )?(der )?probezeit/i],
   ['fixedTerm', /befrist|vertrags-?(ende|ablauf)|\bvertrag (bis|ende)\b|\bende (des )?(dienst|arbeits)?vertrag/, /^befrist/i],
 ];
+/** Columns in which one cell speaks of the end and the next of the salary. */
+const MIXED = /^spalte \d+$|vertrag|anmerk|bemerk|notiz|hinweis|entlohnung/;
+/** "All-in", "unbefristet, All-in-Vertrag", but not "kein All-in". */
+const ALL_IN = /(?:^|[,;/+]\s*)all[- ]?in(?:-?vertrag)?(?=$|\s*[,;/+(])/i;
 /** When it began, what somebody earns in it, or something else about it. */
 const OTHER_DATE = /beginn|start|seit|\b(von|ab|am)\b|grund|gehalt|lohn|gespräch|kündigung|beurteil|feedback|letzte|vorige|frühere/;
 /** Headings that nobody would write next to a person. "Befristet" and "Probezeit" alone are said about people as well. */
@@ -413,7 +426,7 @@ function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: strin
     const swapped = (TITLES.test(whole) ? null : /^([^,]+), ?([^,]+)$/.exec(whole)) ?? (lastFirst ? /^(\S+) (\S+)$/.exec(whole) : null);
     const full = first && last ? `${first} ${written === last ? single : last}` : swapped ? `${swapped[2]} ${swapped[1]}` : first && !whole.toLowerCase().includes(first.toLowerCase()) ? `${first} ${whole}` : whole;
     const name = full.trim();
-    if (skip.has(i)) return { row: i + 1, state: 'skipped', name: filledCells(r).join(' '), email: '', personnelNo: null, weeklyMinutes: 0, usualHours: true, workDays: [], byRoster: false, startDate: null, probation: null, fixedTerm: null, vacationDays: 0, vacationLeft: null, openingBalanceMinutes: 0, department: null, hourlyCost: null, phone: null, lang: null, birthDate: null };
+    if (skip.has(i)) return { row: i + 1, state: 'skipped', name: filledCells(r).join(' '), email: '', personnelNo: null, weeklyMinutes: 0, usualHours: true, workDays: [], byRoster: false, startDate: null, probation: null, fixedTerm: null, allIn: false, vacationDays: 0, vacationLeft: null, openingBalanceMinutes: 0, department: null, hourlyCost: null, phone: null, lang: null, birthDate: null };
     const email = (cell('email') || inName?.[1] || '').replace(/^mailto:/i, '').toLowerCase();
     const errors: string[] = [];
     const faults: StaffField[] = [];
@@ -470,6 +483,7 @@ function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: strin
       openingBalanceMinutes: read('balance', 0, (s) => ((n) => (n !== null && Math.abs(n) <= 60000 ? n : null))(parseHours(s, { signed: true })), 'Startsaldo unklar, z. B. 12,5 oder -3'),
       department: cell('department') || null,
       hourlyCost: read<number | null>('hourlyCost', null, (s) => ((n) => (n !== null && n <= 1000 ? n : null))(parseEuro(s.replace(/ ?(\/|pro|je) ?(h|std\.?|stunde)$/i, ''))), 'Kostensatz unklar, z. B. 28,50'),
+      allIn: ALL_IN.test(cell('allIn')) || (/^all[- ]?in/.test(heading('allIn')) && /^(ja?|x|✓|1|yes)$/i.test(cell('allIn'))),
       birthDate: null,
       ...listPhone(cell('phone')),
       ...spoken(cell('lang')),
@@ -477,6 +491,8 @@ function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: strin
     if (req.leftFromLastYear && row.vacationLeft !== null && !(startDate && startDate.slice(0, 4) >= today.slice(0, 4))) row.vacationLeft += row.vacationDays;
     for (const [f, label] of [['probation', 'Probezeit'], ['fixedTerm', 'Befristung']] as const) {
       const text = cell(f);
+      // in a column for several things only what speaks of it
+      if (MIXED.test(heading(f)) && !DATE_COLUMNS.some(([x, fits, said]) => x === f && (fits.test(heading(f)) || said.test(text) || /^[\d./ -]+$/.test(text)))) continue;
       const day = contractDay(f, text, row.startDate, today);
       if (day === undefined) (row.datesLeftOut ??= []).push(`${label} „${text}“ ${lengthOf(f, text) ? 'ohne Eintritt nicht berechenbar' : 'nicht lesbar'}, wird nicht übernommen`);
       else if (day && day >= today) {
@@ -486,6 +502,9 @@ function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: strin
       // a trial period that is over is nothing to talk about
       else if (day && f === 'fixedTerm') (row.datesLeftOut ??= []).push(`Befristung war am ${fmtDate(day)} zu Ende, wird nicht übernommen`);
     }
+    const mixed = (['allIn', 'fixedTerm', 'probation'] as const).find((f) => columns[f] != null && MIXED.test(heading(f)));
+    const about = mixed ? cell(mixed) : '';
+    if (about && !row.allIn && !DATE_COLUMNS.some(([, , said]) => said.test(about)) && !/^((un)?befristet|normal|standard|üblich|vollzeit|teilzeit|ja|nein)$|^[\d./ -]+$/i.test(about)) (row.datesLeftOut ??= []).push(`„${about}“ aus „${table.headers[columns[mixed!]!]}“ wird nicht übernommen`);
     if (row.department && row.department.length > 60) wrong('department', 'Name der Abteilung ist zu lang');
     // only needed for those under 18, so an unreadable one keeps nobody out
     const bornText = cell('birthDate');
@@ -534,7 +553,13 @@ interface Lead {
   id?: string;
   row?: number;
 }
-const plainWords = (x: string) => x.toLowerCase().replace(/^(fr|hr|frau|herrn?)\b\.? */, '').split(/[\s,]+/).filter(Boolean);
+const BEFORE_NAMES = new Set(['di', 'dipl', 'ing', 'dr', 'mag', 'prof', 'univ', 'bmstr', 'arch', 'fh', 'tu', 'msc', 'bsc', 'ma', 'ba', 'mba', 'bed', 'med', 'phd', 'llm', 'mmag', 'ddr', 'dkfm']);
+/** Words of a name, without "Frau" and without titles: "Dipl.-Ing. Steiner Jakob" and "DI Jakob Steiner" are the same. */
+function plainWords(x: string): string[] {
+  const words = x.toLowerCase().replace(/^(fr|hr|frau|herrn?)\b\.? */, '').split(/[\s,]+/).filter(Boolean);
+  const names = words.filter((w) => !w.split(/[.()-]+/).filter(Boolean).every((part) => BEFORE_NAMES.has(part)));
+  return names.length ? names : words;
+}
 /** Who is meant in the column for the superior: an address, a number, a name in any order, or only the last name when there is just one. */
 function findLead(text: string, all: Lead[]): Lead[] {
   const wanted = text.toLowerCase().replace(/^mailto:/, '');
@@ -623,7 +648,7 @@ export async function importStaff(db: DbClient, s: Session, actor: AuditActor, r
     }
     for (const r of list.filter((x) => x.state === 'new')) {
       // the hire date may lie years back, and without one it stays open instead of looking like a new hire; the account starts now with the balance of the list
-      const employment: Employment = { ...defaults, weeklyMinutes: r.weeklyMinutes, workDays: r.workDays, dailyPattern: r.dayHours, targetMode: r.byRoster ? 'plan' : undefined, vacationDaysPerYear: r.vacationDays, openingBalanceMinutes: r.openingBalanceMinutes, startDate: r.startDate ?? undefined, ...(req.leaveAtTerm && r.fixedTerm && { endDate: r.fixedTerm }), trackingStart: req.fromMonthStart ? `${today.slice(0, 7)}-01` : today, ...(r.birthDate && { birthDate: r.birthDate }), ...(r.hourlyCost !== null && { hourlyCost: r.hourlyCost }) };
+      const employment: Employment = { ...defaults, weeklyMinutes: r.weeklyMinutes, workDays: r.workDays, dailyPattern: r.dayHours, targetMode: r.byRoster ? 'plan' : undefined, allIn: r.allIn || defaults.allIn, vacationDaysPerYear: r.vacationDays, openingBalanceMinutes: r.openingBalanceMinutes, startDate: r.startDate ?? undefined, ...(req.leaveAtTerm && r.fixedTerm && { endDate: r.fixedTerm }), trackingStart: req.fromMonthStart ? `${today.slice(0, 7)}-01` : today, ...(r.birthDate && { birthDate: r.birthDate }), ...(r.hourlyCost !== null && { hourlyCost: r.hourlyCost }) };
       const { rows: user } = await c.query<UserRow>(`insert into zt_users (id, org_id, email, name, role, personnel_no, employment, department_id, phone, lang) values ($9,$1,$2,$3,$10,$4,$5,$6,$7,$8) returning *`, [s.org.id, r.email || null, r.name, r.personnelNo, JSON.stringify(employment), r.department && departments.get(r.department.toLowerCase()), r.phone, r.lang, ids.get(r.row), r.leads && r.email ? 'manager' : 'employee']);
       const lead = leads.get(r.row);
       if (lead) user[0].manager_id = lead.id ?? ids.get(lead.row!)!;

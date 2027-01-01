@@ -681,3 +681,34 @@ Eva Komma\tMo-Fr 38.30 h`);
     ['error', 'Wochenstunden fehlen: „Mo-Fr 38.30 h“ kann 38:30 oder 38:18 Stunden heißen'],
   ]);
 });
+
+it('reads the list of an office: titles, balance, all-in and the end of a contract', async () => {
+  const text = `Name\tE-Mail\tZeitguthaben\tVorgesetzte/r\tVertrag\tKostensatz
+DI Jakob Steiner\tsteiner@plan.at\t\t\tAll-in\t78,00
+Miriam Auer, MSc\tauer@plan.at\t+34:15\t\t\t64,50
+Lukas Brandl\tbrandl@plan.at\t12,25\tJakob Steiner\tunbefristet\t49
+Emir Hadzic\themir@plan.at\t-4,5\tAuer\tbefristet bis 30.9.2096\t47
+Paul Reiter\treiter@plan.at\t\tDipl.-Ing. Steiner Jakob\tgeringfügig\t24
+Eva Kurz\tkurz@plan.at\t\t\tbefristet bis 30.9.${Number(TODAY.slice(0, 4)) + 1}\t24`;
+  const { columns } = await read(text);
+  expect(columns).toMatchObject({ balance: 2, allIn: 4, fixedTerm: 4 });
+  const t = await list(text);
+  type R = { name: string; openingBalanceMinutes: number; allIn: boolean; lead?: string; fixedTerm: string | null; datesLeftOut?: string[] };
+  expect(t.rows.map((r: R) => [r.openingBalanceMinutes, r.allIn, r.lead ?? null, r.fixedTerm, r.datesLeftOut ?? []])).toEqual([
+    [0, true, null, null, []],
+    [2055, false, null, null, []],
+    [735, false, 'DI Jakob Steiner', null, []],
+    [-270, false, 'Miriam Auer, MSc', null, ['Befristung „befristet bis 30.9.2096“ nicht lesbar, wird nicht übernommen']],
+    [0, false, 'DI Jakob Steiner', null, ['„geringfügig“ aus „Vertrag“ wird nicht übernommen']],
+    [0, false, null, `${Number(TODAY.slice(0, 4)) + 1}-09-30`, []],
+  ]);
+  await run(text);
+  const made = (await b.db.query<{ name: string; employment: { allIn: boolean } }>(`select name, employment from zt_users where name like '%Steiner' or name = 'Paul Reiter' order by name`)).rows;
+  expect(made.map((u) => u.employment.allIn)).toEqual([true, false]);
+});
+it('a column of its own says who has an all-in contract', async () => {
+  const t = await list('Name\tWochenstunden\tAll-In\nAnna Ja\t40\tja\nBea Nein\t40\tnein\nCora Kreuz\t40\tx\nDana Leer\t40\t');
+  expect(t.rows.map((r: { allIn: boolean }) => r.allIn)).toEqual([true, false, true, false]);
+  // what somebody earns or a remark is no contract
+  expect((await read('Name\tAnmerkung\nAnna Ja\tkein All-in\nBea Nein\tneu')).columns.allIn ?? null).toBeNull();
+});

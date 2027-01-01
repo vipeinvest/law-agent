@@ -129,3 +129,13 @@ export function decodeText(buf: ArrayBuffer): string {
     return lines(new TextDecoder('windows-1252').decode(bytes));
   }
 }
+
+/** "Resturlaub 31.12." or "Resturlaub 2026", read in 2027: the days of the new year are not in it. */
+export function leftOfLastYear(heading: string, today: string): boolean {
+  const h = heading.toLowerCase();
+  const years = [...h.matchAll(/(?<!\d)20(\d\d)(?!\d)|\b31\. ?12\. ?(\d\d)(?!\d)/g)].map((m) => 2000 + Number(m[1] ?? m[2]));
+  if (/\d{4} ?[/–-] ?\d{2}/.test(h) && !/\.\d{4}/.test(h)) return false;
+  const now = Number(today.slice(0, 4));
+  if (years.length) return Math.max(...years) === now - 1;
+  return /\b31\. ?(12|dez)|jahresende/.test(h) && today.slice(5, 7) < '10';
+}
