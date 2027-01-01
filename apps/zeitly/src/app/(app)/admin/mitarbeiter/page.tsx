@@ -17,6 +17,7 @@ import { InviteButton } from './InviteButton';
 import { JoinLink } from './JoinLink';
 import { Badge, Card, PageHeader } from '@/components/ui';
 import { EnterLink } from '@/components/after-trial';
+import { hasNightWork } from '@/lib/night-work';
 import { trialOf } from '@/lib/trial';
 
 export const dynamic = 'force-dynamic';
@@ -37,6 +38,7 @@ export default async function EmployeesPage({ searchParams }: { searchParams: { 
   const register = await youthRegister(db, s.org);
   const young = register.filter((e) => !e.former);
   const incomplete = young.filter((e) => e.missing.length).length;
+  const nightWorkers = await hasNightWork(db, s.org, today);
   const over = !!trialOf(s.org)?.over; // only to be read
   const untold = users.filter((u) => u.active && u.email && !u.invited_at && !u.last_login_at).length;
   const { rows: links } = await db.query<{ user_id: string; created_at: string }>(`select user_id, created_at from zt_join_links where org_id = $1 and expires_at > now()`, [s.org.id]);
@@ -114,6 +116,16 @@ export default async function EmployeesPage({ searchParams }: { searchParams: { 
             </span>
             <Link href="/admin/jugendliche" className="btn-secondary btn-sm">
               {incomplete > 0 && !over ? 'Ergänzen' : 'Ansehen'}
+            </Link>
+          </div>
+        </Card>
+      )}
+      {nightWorkers && (
+        <Card className="mb-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 text-sm" data-testid="night-hint">
+            <span>Bei euch wird nachts gearbeitet. Ab 48 Nächten im Jahr gibt es Anspruch auf eine kostenlose Gesundheitsuntersuchung.</span>
+            <Link href="/admin/nachtarbeit" className="btn-secondary btn-sm">
+              Ansehen
             </Link>
           </div>
         </Card>

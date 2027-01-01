@@ -1256,9 +1256,10 @@ test('a factory: one week is planned, and the groups move on by a shift every we
   while (![0, 1, 7, 8, 14, 15, 21, 22].every((n) => free(addDays(monday, n)))) monday = addDays(monday, 7);
   const on = (n: number) => addDays(monday, n);
   const people: Array<[string, string, string]> = [['Josef Brandl', '06:00', '14:00'], ['Leo Huber', '06:00', '14:00'], ['Emre Celik', '14:00', '22:00'], ['Karin Wolf', '22:00', '06:00'], ['Peter Fuchs', '07:00', '16:00'], ['Paula Teil', '06:00', '14:00']];
+  const ids: Record<string, string> = {};
   for (const [name, start, end] of people) {
     const part = name === 'Paula Teil';
-    const userId = await add(name, part ? { weeklyMinutes: 480 } : {});
+    const userId = ids[name] = await add(name, part ? { weeklyMinutes: 480 } : {});
     for (const n of part ? [0] : [0, 1]) expect((await ctx.request.post('/api/admin/shifts', { data: { action: 'upsert', shift: { userId, date: on(n), start, end, breakMinutes: 30, location: 'office' } } })).ok()).toBe(true);
   }
   await page.goto(`/admin/dienstplan?w=${monday}`);
@@ -1284,5 +1285,15 @@ test('a factory: one week is planned, and the groups move on by a shift every we
     await expect(page.getByRole('row', { name: /Paula Teil/ }).getByRole('button', { name: /\d\d:\d\d–\d\d:\d\d/ })).toHaveCount(1);
     for (const [name, times] of Object.entries(starts)) await expect(page.getByRole('row', { name: new RegExp(name) }).getByRole('button', { name: new RegExp(times[week]) })).not.toHaveCount(0);
   }
+
+  // whoever works at night shows up where the free health checks are
+  await page.goto('/admin/mitarbeiter');
+  await expect(page.getByTestId('night-hint')).toHaveCount(0);
+  const night = await ctx.request.post('/api/entries', { data: { userId: ids['Leo Huber'], date: addDays(toISODate(new Date(), 'Europe/Vienna'), -3), start: '22:00', end: '06:00', breakMinutes: 30, type: 'work', location: 'office' } });
+  expect(night.ok(), await night.text()).toBe(true);
+  await page.goto('/admin/mitarbeiter');
+  await page.getByTestId('night-hint').getByRole('link', { name: 'Ansehen' }).click();
+  await expect(page.getByRole('heading', { name: 'Nachtarbeit' })).toBeVisible();
+  await expect(page.getByTestId('night-others').getByRole('listitem').filter({ hasText: 'Leo Huber' })).toContainText('1 Nacht');
   await ctx.close();
 });
