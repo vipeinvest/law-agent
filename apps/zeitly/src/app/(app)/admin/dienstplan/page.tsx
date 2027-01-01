@@ -99,7 +99,7 @@ export default async function RosterPage({ searchParams }: { searchParams: { w?:
           today={today}
           departments={departments}
           department={department}
-          users={plan.users.map((u) => ({ id: u.id, name: u.name, departmentId: u.department_id, youth: isYouth(u.employment ?? {}, monday), ...contractOf(u) }))}
+          users={plan.users.map((u) => ({ id: u.id, name: u.name, departmentId: u.department_id, youth: isYouth(u.employment ?? {}, monday), casual: !!u.employment?.casual, ...contractOf(u) }))}
           shifts={plan.shifts.map((x) => ({ id: x.id, userId: x.user_id, departmentId: worksAt(x), date: x.date, start: x.start_time, end: x.end_time, breakMinutes: x.break_minutes, location: x.location, projectId: x.project_id, note: x.note, needs: x.needs, status: x.status, changed: !!x.published, adopted: !!x.adopted_entry_id, ...(canSeeCost && { extra: extra(plan.users.find((u) => u.id === x.user_id) ?? null, pieceOf(x, s.org.time_zone)) }) }))}
           open={open.map((x) => ({ ...x, ...(canSeeCost && { extra: extra(null, pieceOf({ date: x.date, start_time: x.start, end_time: x.end, break_minutes: x.breakMinutes, location: x.location }, s.org.time_zone), x.countsFor) }) }))}
           outdated={plan.outdated}

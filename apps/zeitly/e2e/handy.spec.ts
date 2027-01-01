@@ -5060,6 +5060,34 @@ test('the end of a trial period and of a fixed term is entered with somebody new
   await ctx.close();
 });
 
+test('crew day: an evening goes on after midnight, with the way home', async ({ browser }) => {
+  const shift = (n: number) => localDate(new Date(Date.now() + n * 86_400_000));
+  const names = ['Kellner', 'Barfrau'].map((n) => `${n} ${`${Date.now()}`.replace(/\d/g, (d) => 'abcdefghij'[Number(d)])}`);
+  for (const name of names) await createPerson(browser, name);
+  const ctx = await ownerContext(browser, { width: 360, height: 740 });
+  const page = await ctx.newPage();
+  await page.goto(`/admin/tag?d=${shift(-5)}`);
+  await page.waitForLoadState('networkidle');
+  const crew = page.locator('section', { has: page.getByRole('heading', { name: 'Wer war dabei?' }) });
+  for (const name of names) await crew.getByLabel(name).check();
+  const part = page.getByTestId('crew-part');
+  await part.first().getByLabel('Beginn').fill('15:00');
+  await part.first().getByLabel('Ende').fill('01:00');
+  await part.first().getByLabel('Pause (min)').fill('30');
+  await expect(part.first()).toContainText('Endet am');
+  await page.getByRole('button', { name: 'Fahrt', exact: true }).last().click();
+  await part.nth(1).getByLabel('Ende').fill('02:00');
+  await part.nth(1).getByLabel(names[0]).check();
+  await expect(part.nth(1)).toContainText(/Am (Mo|Di|Mi|Do|Fr|Sa|So), /);
+  await expect(page.getByTestId('crew-total')).toHaveText('10:30 h pro Person, davon 1:00 h Fahrt');
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/partie-abend.png`, fullPage: true });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+  await page.getByRole('button', { name: 'Für 2 Personen eintragen' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Eingetragen für' })).toBeVisible();
+  await expect(crew.getByRole('listitem').filter({ hasText: names[1] })).toContainText('schon gebucht: 15:00–01:00');
+  await ctx.close();
+});
+
 test('crew day: one entry for everybody who was there, and the next day like the one before', async ({ browser }) => {
   const shift = (n: number) => localDate(new Date(Date.now() + n * 86_400_000));
   const mark = `${process.pid}${Date.now()}`.replace(/\d/g, (d) => 'abcdefghij'[Number(d)]);
@@ -5493,6 +5521,10 @@ test('somebody hired by the day: the office sees which days to register, and tic
   expect((await owner.request.post('/api/admin/shifts', { data: { action: 'upsert', shift: { userId: id, date: week, start: '16:00', end: '22:00', breakMinutes: 0, location: 'office' } } })).ok()).toBe(true);
   const monday = localDate(new Date(new Date(`${week}T12:00:00`).getTime() - ((new Date(`${week}T12:00:00`).getDay() + 6) % 7) * 86400_000));
   expect((await owner.request.post('/api/admin/shifts', { data: { action: 'publish', monday, force: true, notify: false } })).ok()).toBe(true);
+
+  // nobody is a contract of 0 hours in the roster
+  await page.goto(`/admin/dienstplan?w=${monday}`);
+  await expect(page.getByRole('row').filter({ hasText: name }).first()).toContainText('fallweise');
 
   await page.setViewportSize({ width: 360, height: 740 });
   await page.goto('/admin');

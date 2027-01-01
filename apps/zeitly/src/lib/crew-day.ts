@@ -1,6 +1,7 @@
 import 'server-only';
 import { z } from 'zod';
 import type { Db, DbClient } from '@/db/client';
+import { layDay } from '@/domain/crew-parts';
 import { clockTime, isoDate } from '@/domain/fields';
 import { placeSchema } from '@/domain/places';
 import { contractAt, employedWithin } from '@/domain/stays';
@@ -32,7 +33,8 @@ const part = z.object({
 export const crewSchema = z.object({ date: isoDate, userIds: z.array(z.string().uuid()).min(1).max(60).refine((ids) => new Set(ids).size === ids.length), parts: z.array(part).min(1).max(MAX_PARTS) });
 export type CrewPart = z.infer<typeof part>;
 
-const minuteOf = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
+/** An evening that goes on after midnight and is longer than this has its times mixed up rather. */
+const LONGEST_NIGHT = 780;
 const durationOnly = (u: UserRow, org: Session['org'], date: string) => contractOn(contractAt(userEmployment(u, orgRules(org)), date), date).recordMode === 'duration_only';
 
 /** One day for several people of the team: everybody gets every part, or nobody gets anything. */
@@ -40,12 +42,16 @@ export async function bookCrewDay(db: Db, s: Session, actor: AuditActor, b: z.in
   if (!hasRole(s.user, 'manager')) throw new ApiError(403, 'Keine Berechtigung für andere Mitarbeiter.');
   const tz = s.org.time_zone;
   if (b.date > toISODate(new Date(), tz)) throw new ApiError(400, `Der ${fmtDate(b.date)} kommt erst.`);
-  const parts = [...b.parts].sort((x, y) => minuteOf(x.start) - minuteOf(y.start));
+  const laid = layDay(b.parts);
+  const parts = b.parts.map((p, i) => ({ ...p, ...laid[i] })).sort((x, y) => x.from - y.from);
+  const nextDay = addDays(b.date, 1);
   for (const [i, p] of parts.entries()) {
-    const minutes = minuteOf(p.end) - minuteOf(p.start);
-    if (minutes <= 0) throw new ApiError(400, `${p.start} bis ${p.end}: Das Ende muss nach dem Beginn liegen. Nachtdienste bitte bei der Person eintragen.`);
+    const minutes = p.to - p.from;
+    if (minutes <= 0) throw new ApiError(400, `${p.start} bis ${p.end}: Das Ende muss nach dem Beginn liegen.`);
+    if (p.end <= p.start && minutes > LONGEST_NIGHT) throw new ApiError(400, `${p.start} bis ${p.end} sind ${fmtH(minutes).replace(' h', '')} Stunden. Bitte Beginn und Ende prüfen.`);
+    if (p.from >= 1440 && nextDay > toISODate(new Date(), tz)) throw new ApiError(400, `Der ${fmtDate(nextDay)} kommt erst.`);
     if (p.breakMinutes >= minutes) throw new ApiError(400, `${p.start} bis ${p.end}: Die Pause ist zu lang.`);
-    if (i && p.start < parts[i - 1].end) throw new ApiError(400, 'Die Teile des Tages überschneiden sich.');
+    if (i && p.from < parts[i - 1].to) throw new ApiError(400, 'Die Teile des Tages überschneiden sich.');
     if (p.drivers.some((id) => !b.userIds.includes(id))) throw new ApiError(400, 'Gefahren ist jemand, der an diesem Tag nicht dabei war.');
   }
   const team = await plannedPeople(db, s);
@@ -55,12 +61,12 @@ export async function bookCrewDay(db: Db, s: Session, actor: AuditActor, b: z.in
     if (!employedWithin(userEmployment(u), b.date, b.date)) throw new ApiError(409, `${u.name} war am ${fmtDate(b.date)} nicht beschäftigt.`);
     return u;
   });
-  const placed = parts.map((p) => ({ ...p, location: placeFor(s.org, p.location) }));
+  const placed = parts.map((p) => ({ ...p, date: p.from >= 1440 ? nextDay : b.date, location: placeFor(s.org, p.location) }));
   for (const id of new Set(placed.map((p) => p.projectId))) await assertProject(db, s.org.id, id);
-  const spans = placed.map((p) => toInstants({ date: b.date, start: p.start, end: p.end }, tz) as { startAt: string; endAt: string });
-  return editRanges(db, s, people.map((u) => ({ userId: u.id, from: b.date, to: b.date })), async (c) => {
+  const spans = placed.map((p) => toInstants({ date: p.date, start: p.start, end: p.end }, tz) as { startAt: string; endAt: string });
+  return editRanges(db, s, people.map((u) => ({ userId: u.id, from: b.date, to: placed[placed.length - 1].date })), async (c) => {
     const ids = people.map((u) => u.id);
-    const [entries, absences, clocks] = [await listEntriesOf(c, s.org.id, ids, addDays(b.date, -1), b.date), await dayOff(c, s, b.date), await running(c, ids)];
+    const [entries, absences, clocks] = [await listEntriesOf(c, s.org.id, ids, addDays(b.date, -1), placed.some((p) => p.to > 1440) ? nextDay : b.date), await dayOff(c, s, b.date), await running(c, ids)];
     for (const u of people) {
       const own = entries.filter((e) => e.user_id === u.id);
       if (absences.has(u.id)) throw new ApiError(409, `${u.name} ist an diesem Tag abwesend. Bitte die Seite neu laden.`);
@@ -71,17 +77,18 @@ export async function bookCrewDay(db: Db, s: Session, actor: AuditActor, b: z.in
     for (const u of people)
       for (const [i, p] of placed.entries()) {
         const type = p.type === 'travel' && !p.drivers.includes(u.id) ? ('ride' as const) : p.type;
-        const times = durationOnly(u, s.org, b.date)
+        const hoursOnly = durationOnly(u, s.org, b.date);
+        const times = hoursOnly
           ? { start: null, end: null, breakMinutes: pauseOf(placed, i), durationMinutes: minutesBetween(spans[i].startAt, spans[i].endAt) - p.breakMinutes }
           : { start: p.start, end: p.end, breakMinutes: p.breakMinutes };
-        await bookEntry(c, s, actor, u.id, { date: b.date, ...times, type, location: p.location, projectId: p.projectId }, tz);
+        await bookEntry(c, s, actor, u.id, { date: hoursOnly ? b.date : p.date, ...times, type, location: p.location, projectId: p.projectId }, tz);
       }
     return { people: people.length, created: people.length * placed.length };
   });
 }
 
 /** Break of a part with the time since the one before: whoever records hours only has no times that would show it. */
-const pauseOf = (parts: Array<Pick<CrewPart, 'start' | 'end' | 'breakMinutes'>>, i: number) => Math.min(600, parts[i].breakMinutes + (i ? minuteOf(parts[i].start) - minuteOf(parts[i - 1].end) : 0));
+const pauseOf = (parts: Array<{ from: number; to: number; breakMinutes: number }>, i: number) => Math.min(600, parts[i].breakMinutes + (i ? parts[i].from - parts[i - 1].to : 0));
 /** Less than a minute is no overlap that anybody could see: a clock keeps the seconds. */
 const inTheWay = (e: EntryRow, date: string, spans: Array<{ startAt: string; endAt: string }>) =>
   e.start_at && e.end_at ? spans.some((x) => Math.min(+new Date(e.end_at!), +new Date(x.endAt)) - Math.max(+new Date(e.start_at!), +new Date(x.startAt)) >= 60_000) : e.date === date;
@@ -124,7 +131,14 @@ export async function crewDay(db: DbClient, s: Session, date: string): Promise<{
       booked,
     };
   });
-  return { people, before: lastCrew(entries.filter((e) => e.created_by === s.user.id && e.date < date && e.type !== 'oncall'), tz) };
+  return { people, before: lastCrew(ofEvening(entries.filter((e) => e.created_by === s.user.id && e.type !== 'oncall')).filter((e) => e.date < date), tz) };
+}
+
+/** What begins after midnight and was entered together with the evening before belongs to its day. */
+function ofEvening(entries: EntryRow[]): EntryRow[] {
+  const key = (e: EntryRow, date: string) => [e.user_id, +new Date(e.created_at), date].join();
+  const there = new Set(entries.map((e) => key(e, e.date)));
+  return entries.map((e) => (there.has(key(e, addDays(e.date, -1))) ? { ...e, date: addDays(e.date, -1) } : e));
 }
 
 function lastCrew(entries: EntryRow[], tz: string): CrewBefore | null {

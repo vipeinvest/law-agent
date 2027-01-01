@@ -83,7 +83,7 @@ interface Props {
   departments: Array<{ id: string; name: string; weeklyBudget: number | null }>;
   /** only this one is shown */
   department: string | null;
-  users: Array<{ id: string; name: string; departmentId: string | null; weeklyMinutes: number; targetMode: string; youth: boolean }>;
+  users: Array<{ id: string; name: string; departmentId: string | null; weeklyMinutes: number; targetMode: string; youth: boolean; casual: boolean }>;
   shifts: Shift[];
   /** nobody has these yet */
   open: Array<OpenShift & { extra?: number }>;
@@ -266,7 +266,7 @@ const PeopleRows = memo(function PeopleRows({ users, days, today, shownDay, shif
               {u.name}
             </button>
             <div className="text-xs text-muted">
-              Vertrag {fmtH(u.weeklyMinutes)} {u.targetMode === 'plan' ? '· Soll aus Plan' : ''}{u.youth ? ' · unter 18' : ''}
+              {u.casual ? 'fallweise' : u.weeklyMinutes ? `Vertrag ${fmtH(u.weeklyMinutes)}${u.targetMode === 'plan' ? ' · Soll aus Plan' : ''}` : 'kommt nach Bedarf'}{u.youth ? ' · unter 18' : ''}
             </div>
           </td>
           {days.map((d, i) => {
@@ -327,7 +327,7 @@ const PeopleRows = memo(function PeopleRows({ users, days, today, shownDay, shif
               </td>
             );
           })}
-          <td className={clsx('text-right tabular-nums font-medium', whole[u.id] > u.weeklyMinutes ? 'text-amber-700' : '')}>
+          <td className={clsx('text-right tabular-nums font-medium', u.weeklyMinutes > 0 && whole[u.id] > u.weeklyMinutes ? 'text-amber-700' : '')}>
             {fmtH(totals[u.id] ?? 0)}
             {whole[u.id] !== totals[u.id] && <div className="text-xs font-normal whitespace-normal">insgesamt {fmtH(whole[u.id])}</div>}
             {u.weeklyMinutes > 0 && whole[u.id] > u.weeklyMinutes && <div className="text-xs font-normal whitespace-normal">{fmtH(whole[u.id] - u.weeklyMinutes, true)} zum Vertrag</div>}

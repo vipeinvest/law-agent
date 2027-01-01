@@ -4,7 +4,8 @@ import { useRouter } from 'next/navigation';
 import { Car, History, Plus, Trash2 } from 'lucide-react';
 import { PlaceSelect, usePlaces } from '@/components/places';
 import { Card, Field, Spinner } from '@/components/ui';
-import { formatMinutes } from '@/domain/time';
+import { layDay } from '@/domain/crew-parts';
+import { addDays, formatMinutes } from '@/domain/time';
 import type { EntryLocation } from '@/domain/types';
 import { projectLabel } from '@/domain/project-label';
 import type { CrewBefore, CrewPerson } from '@/lib/crew-day';
@@ -22,8 +23,7 @@ interface Part {
   /** By train, bus or taxi. */
   nobody: boolean;
 }
-const minuteOf = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
-const net = (p: Part) => (p.start && p.end ? Math.max(0, minuteOf(p.end) - minuteOf(p.start) - (Number(p.pause) || 0)) : 0);
+const net = (p: Part) => (p.start && p.end ? Math.max(0, layDay([p])[0].to - layDay([p])[0].from - (Number(p.pause) || 0)) : 0);
 let keys = 0;
 
 export function CrewDayForm({ date, today, people, before, projects }: { date: string; today: string; people: CrewPerson[]; before: CrewBefore | null; projects: Array<{ id: string; code: string; name: string }> }) {
@@ -59,6 +59,13 @@ export function CrewDayForm({ date, today, people, before, projects }: { date: s
     setParts((all) => all.map((p) => (p.key === key ? { ...p, ...change } : p)));
   };
   const toggle = (ids: string[], id: string, on: boolean) => (on ? [...ids, id] : ids.filter((x) => x !== id));
+  const timed = parts.filter((p) => p.start && p.end);
+  const laid = layDay(timed);
+  /** Said where a part ends on the next day or is wholly on it: nobody should enter a night by mistake. */
+  const nextDay = (p: Part) => {
+    const at = laid[timed.indexOf(p)];
+    return !at || at.to <= 1440 ? null : `${at.from >= 1440 ? 'Am' : 'Endet am'} ${fmtDate(addDays(date, 1), { weekday: true, year: false })}`;
+  };
   const total = parts.reduce((n, p) => n + net(p), 0);
   const driving = parts.reduce((n, p) => n + (p.type === 'travel' ? net(p) : 0), 0);
 
@@ -165,6 +172,7 @@ export function CrewDayForm({ date, today, people, before, projects }: { date: s
                     <input id={`crew-${p.key}-pause`} type="number" min={0} max={600} step={5} inputMode="numeric" placeholder="0" className="input !px-2" value={p.pause} onChange={(e) => set(p.key, { pause: e.target.value })} />
                   </Field>
                 </div>
+                {nextDay(p) && <p className="text-xs text-amber-800">{nextDay(p)}</p>}
                 <div className="grid sm:grid-cols-2 gap-2">
                   <Field label="Ort" htmlFor={`crew-${p.key}-place`}>
                     <PlaceSelect id={`crew-${p.key}-place`} value={p.location} onChange={(location) => set(p.key, { location })} />

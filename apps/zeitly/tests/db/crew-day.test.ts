@@ -5,6 +5,7 @@ vi.mock('next/headers', () => nextHeadersMock());
 
 import * as route from '@/app/api/entries/crew/route';
 import { crewDay } from '@/lib/crew-day';
+import { toISODate } from '@/domain/time';
 import { evaluateUserMonth } from '@/lib/period';
 
 let b: Bench;
@@ -48,6 +49,41 @@ describe('a day for the whole crew', () => {
     expect(new Set((await stored()).map((e) => e.type))).toEqual(new Set(['ride']));
   });
 
+  it('an evening that ends after midnight, with the way home', async () => {
+    const evening = [drive('14:00', '15:00', [crew[0]]), work('15:00', '01:00', 30), drive('01:00', '02:00', [crew[1]])];
+    const r = await send(evening);
+    expect([r.status, r.body]).toEqual([201, { people: 3, created: 9 }]);
+    const { rows } = await b.db.query<{ line: string }>(
+      `select e.type || ' ' || e.date || ' ' || to_char(e.start_at at time zone 'Europe/Vienna', 'DD HH24:MI') || '-' || to_char(e.end_at at time zone 'Europe/Vienna', 'DD HH24:MI') as line from zt_time_entries e where e.user_id = $1 order by e.start_at`, [crew[0]]);
+    expect(rows.map((x) => x.line)).toEqual(['travel 2026-11-12 12 14:00-12 15:00', 'work 2026-11-12 12 15:00-13 01:00', 'ride 2026-11-13 13 01:00-13 02:00']);
+    // the same once more on the next evening: the way home belongs to the day before
+    const s = await b.session(gerhard);
+    expect((await crewDay(b.db, s, '2026-11-13')).before).toMatchObject({ date: DAY, parts: evening.map(({ start, end }) => ({ start, end })) });
+    expect((await send(evening, crew, '2026-11-13')).status).toBe(201);
+    expect((await crewDay(b.db, s, '2026-11-14')).before).toMatchObject({ date: '2026-11-13', parts: evening.map(({ start, end }) => ({ start, end })) });
+    // nobody is booked twice in one night
+    expect((await send([work('00:30', '03:00')], crew, '2026-11-14')).body.error).toBe('Anton Monteur hat in dieser Zeit schon eine Buchung. Bitte die Seite neu laden.');
+    await b.db.query(`delete from zt_time_entries where org_id = $1`, [b.orgId]);
+    await send([work('00:30', '03:00')], [crew[2]], '2026-11-13');
+    expect((await send(evening)).status).toBe(409);
+  });
+
+  it('a night into a month that is closed or a day to come is refused', async () => {
+    await b.db.query(`insert into zt_periods (org_id, user_id, year, month, status, submitted_at) values ($1,$2,2026,12,'approved',now())`, [b.orgId, crew[1]]);
+    expect((await send([work('15:00', '23:30'), work('00:30', '01:30')], crew, '2026-11-30')).status).toBe(409);
+    expect(await stored()).toEqual([]);
+    const today = toISODate(new Date(), 'Europe/Vienna');
+    expect((await send([work('15:00', '23:30'), work('00:30', '01:30')], crew, today)).status).toBe(400);
+  });
+
+  it('whoever records hours only gets the whole evening on its day', async () => {
+    const hours = await b.addUser('employee', 'Nina Dauer', { recordMode: 'duration_only' }, gerhard);
+    expect((await send([work('15:00', '23:30', 30), work('00:00', '01:00')], [hours])).status).toBe(201);
+    const { rows } = await b.db.query(`select date::text, duration_minutes, break_minutes from zt_time_entries where user_id = $1 order by created_at, duration_minutes desc`, [hours]);
+    expect(rows).toEqual([{ date: DAY, duration_minutes: 480, break_minutes: 30 }, { date: DAY, duration_minutes: 60, break_minutes: 30 }]);
+    await b.db.query(`update zt_users set active = false where id = $1`, [hours]);
+  });
+
   it('is all or nothing and says whose day stops it', async () => {
     expect((await send([work('13:00', '16:00')], [crew[1]])).status).toBe(201);
     const again = await send([work('07:00', '15:00', 30)]);
@@ -74,7 +110,8 @@ describe('a day for the whole crew', () => {
 
   it('refuses parts that overlap, a day to come, a driver who was not there and people of others', async () => {
     expect((await send([work('07:00', '12:00'), work('11:00', '15:00')])).body.error).toBe('Die Teile des Tages überschneiden sich.');
-    expect((await send([work('15:00', '07:00')])).status).toBe(400);
+    expect((await send([work('15:00', '07:00')])).body.error).toBe('15:00 bis 07:00 sind 16:00 Stunden. Bitte Beginn und Ende prüfen.');
+    expect((await send([work('07:00', '07:00')])).status).toBe(400);
     expect((await send([work('07:00', '07:20', 30)])).status).toBe(400);
     expect((await send([work('07:00', '15:00')], crew, '2099-01-05')).status).toBe(400);
     expect((await send([drive('07:00', '08:00', [crew[2]])], crew.slice(0, 2))).status).toBe(400);
