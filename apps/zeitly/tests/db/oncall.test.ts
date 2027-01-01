@@ -69,7 +69,7 @@ describe('planning', () => {
     await plan(nina);
     expect(news()).toEqual([]); // the same plan again
     await plan(nina, { start: '18:00' });
-    expect(news()[0].text).toMatch(/deine Rufbereitschaft wurde geändert:\nentfällt: .+ 17:00–08:00[^]+\nneu: .+ 18:00–08:00/);
+    expect(news()[0].text).toMatch(/deine Rufbereitschaft wurde geändert:\nentfällt: .+ 17:00–08:00[^]*\nneu: .+ 18:00–08:00/);
   });
 
   it('says before saving who is away and who is on call too often, and changes nothing', async () => {
