@@ -1101,11 +1101,19 @@ describe('a column with the shifts', () => {
     // one after the other where the first says when on a day, and half days are still asked about
     expect((await rows('Name;Arbeitszeit;Dienstplan\nAda Eins;vormittags;Mo-Fr'))[0]).toMatch(/^Wochenstunden fehlen: „vormittags“/);
   });
+  it('never makes a row fail for a word about the shift or the department', async () => {
+    const five = [2400, '12345', false];
+    expect(await rows('Name;Schicht\nAda Eins;Früh/Spät\nBea Zwei;Früh/Spät\nCleo Drei;nur Früh\nDora Vier;Tag')).toEqual([[2400, '12345', true], [2400, '12345', true], five, five]);
+    expect(await rows('Name;Schicht\nAda Eins;Mo-Fr Früh\nBea Zwei;Mo-Fr Spät\nCleo Drei;Di-Sa Spät')).toEqual([five, five, [2400, '23456', false]]);
+    expect(await rows('Name;Dienst\nAda Eins;Frühdienst\nBea Zwei;Spätdienst\nCleo Drei;Küche')).toEqual([five, five, five]);
+    // half a day at school or on the phone is not the work
+    expect(await rows('Name;Arbeitstage;Erreichbar;Berufsschule\nAda Eins;Mo-Fr;vormittags;\nBea Zwei;Mo-Fr;;vormittags')).toEqual([five, five]);
+  });
   it('a number of days a week is no number of hours', async () => {
     expect(await rows('Name;Soll pro Woche;Arbeitstage\nAda Eins;5 Tage;Mo-Fr')).toEqual([[2400, '12345', false]]);
   });
   it('drivers of trucks and of cars, as jobs are advertised', async () => {
-    const jobs = { 'Kraftfahrer Klasse B (m/w/d)': false, 'Kraftfahrer PKW (m/w/d)': false, 'Lkwfahrer (auch PKW)': true, 'LKWfahrer/PKW': true, 'Buslenker / PKW': true, 'Reisebuslenker, auch PKW': true, 'Fernfahrer + PKW': true, 'Kraftfahrer Klasse B, C (m/w/d)': true };
+    const jobs = { 'Kraftfahrer Klasse B (m/w/d)': false, 'Kraftfahrer PKW (m/w/d)': false, 'Lkwfahrer (auch PKW)': true, 'LKWfahrer/PKW': true, 'Buslenker / PKW': true, 'Reisebuslenker, auch PKW': true, 'Fernfahrer + PKW': true, 'Kraftfahrer Klasse B, C (m/w/d)': true, 'Buslenkerin / PKW': true, 'Kraftfahrer PKW und Kleinbus': false, 'Kraftfahrer Klasse B, kein LKW': false };
     const { table, columns } = await read(`Name;Std;Funktion\n${Object.keys(jobs).map((j, i) => `Person ${String.fromCharCode(65 + i)}mann;40;${j}`).join('\n')}`);
     expect((await post({ table, columns })).rows.map((r: StaffRow) => !!r.driver)).toEqual(Object.values(jobs));
   });

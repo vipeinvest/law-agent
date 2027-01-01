@@ -381,13 +381,14 @@ export function guessColumns(t: { headers: string[]; rows: string[][]; skip?: nu
   take('weeklyHours', heads.findIndex((h, i) => !taken.has(i) && !otherHours(h) && rows.some((r) => HOURS.test(r[i] ?? '')) && mostly(i, (c) => weekHours(c) !== null)));
   const daysIn = (heading: RegExp, read: (c: string) => boolean) => heads.findIndex((h, i) => !taken.has(i) && heading.test(h) && !/frei|ruhe|putz|kürzel|geschlossen|urlaub|schul|liefer|notdienst|bereitschaft/.test(h) && mostly(i, read));
   const hasDays = (c: string) => parseWorkDays(schoolDays(c)?.rest ?? c) !== null;
+  const aboutElse = (c: string) => !!c && !hasDays(c) && !saysNoDays(c) && !/\d|(?<!\p{L})(?:mo|di|mi|do|fr|sa|so)(?!\p{L})/iu.test(c);
   const DAYS = /^spalte \d+$|^az$|tag|dienst|arbeit|wann|einsatz|woche|plan|zeit/;
   const columnsInTurn = [
     daysIn(DAYS, hasDays),
     // the one shift of each person, like "Nachtschicht", says nothing about the days
     daysIn(/schicht/, (c) => hasDays(c) && !/^(?:früh|spät|nacht|tag|nachmittags?)[ -]?(?:schicht|dienst)?$/i.test(c)),
-    // only when on a day: it still says who works half days
-    daysIn(DAYS, (c) => hasDays(c) || saysNoDays(c)),
+    // only when on a day: it still says who works half days, unless it is about something else, like the kitchen
+    ((i) => (rows.some((r) => aboutElse(filled(r[i]))) ? -1 : i))(daysIn(DAYS, (c) => hasDays(c) || saysNoDays(c))),
   ];
   take('workDays', columnsInTurn.find((i) => i >= 0) ?? -1);
   // days off taken or a yes stand below "ZA" as well; hours show by a sign or as a time of the clock
@@ -409,8 +410,9 @@ const TRUCK_PAPER = /fahrerkarte|kontrollgerätekarte|(?<!\p{L})(?:c|d|code) ?95
 const TRUCK_JOB = /(?<!\p{L})(?:lkw|last(?:kraft)?wagen|sattel(?:zug|schlepper)?|fern(?:verkehrs?)?|(?:auto|omni|linien|reise|schul|stadt)?bus)[- ]?(?:fahrer|lenker|kraftfahrer)(?:in|:in|\*in|\/in)?(?!\p{L})|(?<!\p{L})(?:berufs)?kraftfahrer(?:in|:in)?(?!\p{L})/iu;
 /** Somebody who only drives cars and vans; "Kraftfahrer Klasse B, C, E" also drives trucks. */
 const ONLY_CARS = (said: string) => {
-  const job = said.replace(/(?<!\p{L})[mwdfx](?:\s*[/|,]\s*[mwdfx])+(?!\p{L})/giu, ''); // (m/w/d) is no class
-  return /(?<!\p{L})(?:pkw|(?:klasse|kat\.?) ?b)(?!\p{L})/iu.test(job) && !/lkw|last(?:kraft)?wagen|sattel|fern(?:verkehr|fahr)|bus(?:fahrer|lenker|se)?(?!\p{L})|(?<!\p{L})(?:c95|[cd]1?e?)(?!\p{L})/iu.test(job);
+  // (m/w/d) is no class, and a small bus is driven like a car
+  const job = said.replace(/(?<!\p{L})(?:[mwdfx](?:\s*[/|,]\s*[mwdfx])+|(?:kein|ohne|nicht)\w* lkw|(?:klein|mini)bus(?:se)?)(?!\p{L})/giu, '');
+  return /(?<!\p{L})(?:pkw|(?:klasse|kat\.?) ?b)(?!\p{L})/iu.test(job) && !/lkw|last(?:kraft)?wagen|sattel|fern(?:verkehr|fahr)|bus(?:(?:fahrer|lenker)(?:in)?|se)?(?!\p{L})|(?<!\p{L})(?:c95|[cd]1?e?)(?!\p{L})/iu.test(job);
 };
 /** The paper is not there, or not yet. */
 const NO_PAPER = /^(?:nein|n|no|0|✗|✘|❌|(?:noch )?(?:keine?r?|nicht)(?: .*)?|fehlt|beantragt|offen|ausständig)$/i;
@@ -634,7 +636,7 @@ function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: strin
     }
     else if (!hoursText && !timed && !byRoster && !called && !r.some((c) => /^(?:vollzeit|vz|100 ?%)$/i.test(c.trim()))) {
       // it may stand next to the days: "vormittags" and "Mo-Fr"
-      const half = halfDays(cell('workDays')) ? cell('workDays') : r.find((c) => /^(?:nur |immer )?(?:halbtags|vormittags?|nachmittags?)$/i.test(c.trim()))?.trim();
+      const half = halfDays(cell('workDays')) ? cell('workDays') : r.find((c, j) => !/schul|erreich|tel|kontakt|notiz|bemerk/i.test(table.headers[j] ?? '') && /^(?:nur |immer )?(?:halbtags|vormittags?|nachmittags?)$/i.test(c.trim()))?.trim();
       if (half) wrong('workDays', `Wochenstunden fehlen: „${half}“ sagt nicht, wie viele es sind`);
     }
     const inTurn = weeksInTurn(cell('workDays'));
