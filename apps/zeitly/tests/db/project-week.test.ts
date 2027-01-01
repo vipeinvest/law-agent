@@ -66,3 +66,31 @@ it('after the last day of work nobody comes any more', async () => {
   expect((await week()).rows[0]).toMatchObject({ code: 'ARZT', gaps: 1, minutes: 0 });
   await b.db.query(`update zt_users set employment = employment - 'endDate' where id = $1`, [ayse]);
 });
+
+it('a week that is over names who was there and looks for nobody', async () => {
+  const gone = await b.addUser('employee', 'Goran Weg', { startDate: '2026-01-01', endDate: '2027-01-15' });
+  const back = await b.addUser('employee', 'Bea Wieder', { startDate: '2027-01-19', stays: [{ startDate: '2026-01-01', endDate: '2027-01-14' }] });
+  await shift(gone, '2027-01-12', '08:00', '10:00', 'RUHIG');
+  await shift(back, '2027-01-12', '08:00', '10:00', 'RUHIG');
+  await b.db.query(`update zt_users set active = false where id = $1`, [gone]);
+  vi.setSystemTime('2027-01-20T09:00:00Z');
+  const { rows, gaps } = await week();
+  expect(gaps).toBe(0);
+  const quiet = rows.find((r) => r.code === 'RUHIG')!;
+  expect(quiet).toMatchObject({ minutes: 240 });
+  expect(brief(quiet)).toEqual(['12 08:00 Bea Wieder set', '12 08:00 Goran Weg set']);
+  const school = Object.values(rows.find((r) => r.code === 'SCHULE')!.days).flat();
+  expect(school.filter((x) => x.state === 'away' || x.state === 'open').map((x) => x.replace)).toEqual([false, false]);
+  vi.setSystemTime('2027-01-08T09:00:00Z');
+});
+
+it('somebody of another team at the own customer is there as well, without being the own to replace', async () => {
+  const dept = (await b.db.query<{ id: string }>(`insert into zt_departments (org_id, name) values ($1,'Objekte') returning id`, [b.orgId])).rows[0].id;
+  await b.db.query(`update zt_users set department_id = $2 where id = $1`, [ayse, dept]);
+  await b.db.query(`update zt_orgs set settings = settings || $2::jsonb where id = $1`, [b.orgId, JSON.stringify({ places: { list: ['office', 'site:Schule'], standard: 'office', former: [], departments: { 'site:Schule': dept } } })]);
+  const id = (await b.db.query<{ id: string }>(`insert into zt_shifts (org_id, user_id, date, start_time, end_time, break_minutes, location, project_id, status) values ($1,$2,'2027-01-15','17:00','22:00',0,'site:Schule',$3,'published') returning id`, [b.orgId, ionela, ids.SCHULE])).rows[0].id;
+  const at = async () => Object.values((await week(lead)).rows.find((r) => r.code === 'SCHULE')!.days).flat().find((x) => x.id === id);
+  expect(await at()).toMatchObject({ name: 'Ionela Spaet', state: 'set' });
+  await away(ionela, '2027-01-15', '2027-01-15');
+  expect(await at()).toMatchObject({ state: 'away', replace: false });
+});

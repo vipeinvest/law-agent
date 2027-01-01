@@ -11,7 +11,8 @@ import { uncoveredDuties } from '@/lib/oncall';
 import { waitingQuestions } from '@/lib/payroll-questions';
 import { unfilledShifts } from '@/lib/replacement';
 import { handoverWishes } from '@/lib/handover';
-import { fmtDate, fmtDateTime, fmtH, fmtMonth, fmtTime, placeLabel, PERIOD_LABELS } from '@/lib/format';
+import { whereOf } from '@/domain/places';
+import { fmtDate, fmtDateTime, fmtH, fmtMonth, fmtTime, PERIOD_LABELS } from '@/lib/format';
 import { EnterLink } from '@/components/after-trial';
 import { Badge, Card, EmptyState, PageHeader, Stat } from '@/components/ui';
 import { departmentsOf, listDepartments } from '@/lib/departments';
@@ -219,7 +220,7 @@ export default async function AdminHome({ searchParams }: { searchParams: { m?: 
                     {fmtDate(x.date, { weekday: true, year: false })} {x.start}–{x.end}
                   </span>{' '}
                   <span className="text-muted">
-                    · {placeLabel(x.location)} · {x.person ? `${x.person} (${x.away})` : 'noch niemand eingeteilt'}{x.asked > 0 && ` · ${x.asked} gefragt${x.declined ? `, ${x.declined} abgesagt` : ''}`}
+                    · {whereOf(x.location, x.project)} · {x.person ? `${x.person} (${x.away})` : 'noch niemand eingeteilt'}{x.asked > 0 && ` · ${x.asked} gefragt${x.declined ? `, ${x.declined} abgesagt` : ''}`}
                   </span>
                 </span>
                 <Link href={`/admin/dienstplan?w=${weekStart(x.date)}&ersatz=${x.id}`} className="btn-secondary btn-sm">

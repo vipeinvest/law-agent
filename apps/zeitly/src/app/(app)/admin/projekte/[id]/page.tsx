@@ -7,7 +7,7 @@ import { hasRole, requireSession } from '@/lib/auth';
 import { fmtDate, fmtH, fmtMonth, fmtRange, fmtTime, placeLabel, TYPE_LABELS, WEEKDAYS_SHORT } from '@/lib/format';
 import { nextMonth, prevMonth } from '@/lib/period';
 import { isTravel } from '@/domain/types';
-import { billOf, NO_PROJECT, projectLabor, projectReport, projectsFor, readReport, reportQuery, wholeMonths, type ReportView } from '@/lib/project-report';
+import { billOf, leftOf, NO_PROJECT, projectLabor, projectReport, projectsFor, readReport, reportQuery, wholeMonths, type ReportView } from '@/lib/project-report';
 import { Card, EmptyState, Field, PageHeader, Stat } from '@/components/ui';
 import { Bookings } from './Bookings';
 
@@ -36,7 +36,7 @@ export default async function ProjectPage({ params, searchParams }: { params: { 
   const report = await projectReport(db, s.org, project?.id ?? null, from, to, loose || view.travel, only);
   const labor = await projectLabor(db, s.org.id, admin ? report.lines : []);
   const bill = project ? billOf(project, report.lines, from, to) : null;
-  const left = bill && !labor.unrated ? bill.amount - labor.cost : null;
+  const left = leftOf(bill, labor, to, today);
   const total = report.work + report.travel;
   // what was planned is for months, and for everybody who works there
   const planned = project?.plannedMinutes && !report.others ? project.plannedMinutes * wholeMonths(from, to) : 0;

@@ -4,7 +4,8 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Card, Spinner } from '@/components/ui';
 import { weekStart } from '@/domain/time';
-import { fmtDate, placeLabel } from '@/lib/format';
+import { whereOf } from '@/domain/places';
+import { fmtDate } from '@/lib/format';
 import type { HandoverWish } from '@/lib/handover';
 import { whileOpen } from '@/components/after-trial';
 
@@ -38,7 +39,7 @@ function HandoversOpen({ wishes }: { wishes: HandoverWish[] }) {
                 {fmtDate(w.date, { weekday: true, year: false })} {w.start}–{w.end}
               </span>{' '}
               <span className="text-muted">
-                · {placeLabel(w.location)} · {w.person}
+                · {whereOf(w.location, w.project)} · {w.person}
                 {w.asked > 0 && ` · ${w.asked} gefragt${w.declined ? `, ${w.declined} abgesagt` : ''}`}
               </span>
             </span>

@@ -86,7 +86,7 @@ describe('what can be exchanged', () => {
     const got = await options(eva, own);
     expect(got.body.options.map((o: SwapOption) => [o.name, o.date])).toEqual([['Tom Tauscht', THU], ['Ute Auch', NEXT]]);
     // nothing beyond what the plan of the team shows
-    expect(Object.keys(got.body.options[0]).sort()).toEqual(['date', 'end', 'id', 'location', 'name', 'start']);
+    expect(Object.keys(got.body.options[0]).sort()).toEqual(['date', 'end', 'id', 'location', 'name', 'project', 'start']);
     await off(tom, WED); // cannot come then
     expect(await offered(eva, own)).not.toContain(thu);
     await off(eva, NEXT, 'vacation');

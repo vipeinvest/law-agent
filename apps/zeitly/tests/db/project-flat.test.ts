@@ -1,12 +1,12 @@
 import ExcelJS from 'exceljs';
 import { extractText, getDocumentProxy } from 'unpdf';
-import { afterAll, beforeAll, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createBench, nextHeadersMock, type Bench } from '../helpers/app';
 vi.mock('next/headers', () => nextHeadersMock());
 import * as projects from '@/app/api/admin/projects/route';
 import * as list from '@/app/api/admin/projects/import/route';
 import * as file from '@/app/api/export/project/route';
-import { billOf, costlyProjects, projectsFor, projectTotals, reportQuery } from '@/lib/project-report';
+import { billOf, costlyProjects, leftOf, projectsFor, projectTotals, reportQuery } from '@/lib/project-report';
 import { listProjects } from '@/lib/repo';
 
 /** Objects of a cleaning company: a price a month, and the hours it was worked out with. */
@@ -111,7 +111,7 @@ it('reads a list of objects from Excel, shows it first and creates what is new',
     ['101', 'new', null],
     ['102', 'new', null],
     ['GLASREINIGUNG', 'new', null],
-    ['KANZLEI', 'exists', null],
+    ['KANZLEI', 'exists', 'Bleibt, wie es ist'],
     ['104', 'problem', 'Stunden pro Monat unklar („viel“)'],
     ['105', 'problem', 'Entweder Stundensatz oder Pauschale, nicht beides'],
     ['102', 'problem', 'Kürzel steht schon weiter oben in der Liste'],
@@ -140,4 +140,56 @@ it('takes names alone, one below the other', async () => {
   expect(await read('Kürzel;Kunde\nA;B')).toMatchObject({ status: 400, body: { error: 'Keine Spalte mit dem Namen gefunden. Bitte die Überschriften mitkopieren, z. B. Name, Kunde, Stunden pro Monat, Pauschale.' } });
   await b.as(lead);
   expect((await read('Schule')).status).toBe(401);
+});
+
+describe('a list as companies keep it', () => {
+  type Row = { code: string; name: string; state: string; message?: string; rate: number | null; monthlyPrice: number | null; plannedMinutes: number | null };
+  const rows = async (text: string) => {
+    await b.as(owner);
+    const r = await read(text);
+    return { unused: r.body.unused as string[], rows: (r.body.rows ?? []) as Row[], first: r.body.rows?.[0] as Row };
+  };
+  it('takes as the price of the month only what says so, and names what it leaves out', async () => {
+    for (const head of ['Pauschale', 'Monatspauschale', 'Pauschale (€)', 'Pauschale netto', 'Pauschale mtl.', 'Preis mtl.', 'Preis monatlich', 'Netto/Monat', '€ mtl.', 'Betrag pro Monat', '"Preis\npro Monat"', 'Preis  / Monat'])
+      expect((await rows(`Objekt;${head}\nHaus am See;1200`)).first, head).toMatchObject({ monthlyPrice: 1200, rate: null });
+    for (const head of ['Jahrespauschale', 'Pauschale/Jahr', 'Pauschale jährlich', 'Quartalspauschale', 'Wochenpauschale', 'Pauschale pro Einsatz', 'Materialpauschale', 'Anfahrtspauschale', 'Pauschale brutto', 'Monatspreis inkl. USt', 'Pauschale alt', 'Preis']) {
+      const r = await rows(`Objekt;${head}\nHaus am See;1200`);
+      expect(r.first, head).toMatchObject({ monthlyPrice: null, rate: null });
+      expect(r.unused, head).toEqual([head]);
+    }
+    expect((await rows('Objekt;Pauschale alt;Pauschale neu;Leer\nHaus am See;1100;1200;')).unused).toEqual(['Pauschale alt', 'Pauschale neu']);
+  });
+  it('the same for hours, the rate and the number', async () => {
+    for (const head of ['Stunden/Monat', 'Stunden mtl.', 'Monatsstd.', 'Std./Mon.', 'Monatsstunden', 'Kalk. Stunden', '"Stunden\npro Monat"']) expect((await rows(`Objekt;${head}\nHaus am See;21,6666667`)).first, head).toMatchObject({ plannedMinutes: 1300 });
+    for (const head of ['Stunden/Woche', 'Wochenstunden', 'Stunden pro Jahr']) expect(await rows(`Objekt;${head}\nHaus am See;5`), head).toMatchObject({ unused: [head], first: { plannedMinutes: null } });
+    for (const head of ['Stundensatz', '€/Std', 'Preis pro Stunde', 'Stundenverrechnungssatz']) expect((await rows(`Objekt;${head}\nHaus am See;38,50`)).first, head).toMatchObject({ rate: 38.5, monthlyPrice: null });
+    for (const head of ['Obj.-Nr.', 'Objekt-ID', 'Objektnummer', 'Nr.']) expect((await rows(`${head};Objekte\n4711;Haus am See`)).first, head).toMatchObject({ code: '4711', name: 'Haus am See' });
+    // a number under "Projekt" beside a name is its number
+    expect((await rows('Projekt;Bezeichnung\n4711;Stiege Lindengasse')).first).toMatchObject({ code: '4711', name: 'Stiege Lindengasse' });
+    expect(await rows('Objekt;Bezeichnung\nHaus am See;Stiege')).toMatchObject({ unused: ['Bezeichnung'], first: { name: 'Haus am See' } });
+  });
+  it('leaves totals out and reads the numbers of Excel', async () => {
+    const r = await rows('Objekt\tStunden/Monat\tPauschale\tStundensatz\nA-Haus\t8\t640,-\t0,00\nB-Haus\t8\t€ 1.240,--\t-   €\nC-Haus\t0\t0,00\t38\n\nSumme\t16\t1880\t\nGesamt:\t16\t\t');
+    expect(r.rows.map((x) => [x.name, x.state, x.monthlyPrice, x.rate, x.plannedMinutes])).toEqual([['A-Haus', 'new', 640, null, 480], ['B-Haus', 'new', 1240, null, 480], ['C-Haus', 'new', null, 38, null]]);
+    expect((await rows('Objekte\nVolksschule Ost, Hauptstraße 5\nGesamtschule')).rows.map((x) => x.name)).toEqual(['Volksschule Ost, Hauptstraße 5', 'Gesamtschule']);
+    expect((await rows('Volksschule Ost, Hauptstraße 5\nHort')).rows.map((x) => x.name)).toEqual(['Volksschule Ost, Hauptstraße 5', 'Hort']);
+  });
+  it('says that what is there stays as it is, also under another number', async () => {
+    const r = await rows('Nr;Objekt;Kunde;Pauschale\nKANZLEI;Kanzlei Huber;Huber KG;1100\n900;Kanzlei Huber;Huber KG;980');
+    expect(r.rows.map((x) => [x.state, x.message])).toEqual([
+      ['exists', 'Bleibt, wie es ist. Preis oder Stunden sind dort anders, das änderst du beim Projekt selbst.'],
+      ['problem', 'Gibt es schon als „KANZLEI“'],
+    ]);
+  });
+});
+
+it('a month that is not over has nothing left yet', () => {
+  const p = { rate: null, helperRate: null, travelRate: null, monthlyPrice: 980 };
+  const bill = billOf(p, [{ type: 'work', minutes: 240, helper: false }], '2026-09-01', '2026-09-30');
+  expect(leftOf(bill, { cost: 80, unrated: 0 }, '2026-09-30', '2026-09-15')).toBeNull();
+  expect(leftOf(bill, { cost: 80, unrated: 0 }, '2026-09-30', '2026-09-30')).toBeNull();
+  expect(leftOf(bill, { cost: 80, unrated: 0 }, '2026-09-30', '2026-10-01')).toBe(900);
+  expect(leftOf(bill, { cost: 80, unrated: 60 }, '2026-09-30', '2026-10-01')).toBeNull();
+  const byHour = billOf({ ...p, monthlyPrice: null, rate: 30 }, [{ type: 'work', minutes: 240, helper: false }], '2026-09-01', '2026-09-30');
+  expect(leftOf(byHour, { cost: 80, unrated: 0 }, '2026-09-30', '2026-09-15')).toBe(40);
 });

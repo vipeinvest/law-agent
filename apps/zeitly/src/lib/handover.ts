@@ -11,10 +11,10 @@ import { inTx, lockedMonths, lockUsers } from './locks';
 import { mailTo } from './mail';
 import { hello, mailPerson } from './mail-person';
 import type { OrgRow, UserRow } from './org';
-import { isLockedStatus, listOrgAbsences, listPeriodsBetween, listUsers, recordsTime, visibleUsers } from './repo';
+import { isLockedStatus, listOrgAbsences, listPeriodsBetween, listUsers, projectNames, recordsTime, visibleUsers } from './repo';
 import { shiftVersion, type ShiftRow, type ShiftVersion } from './repo-v2';
 import { ahead, getShift, knownVersion, settled } from './roster';
-import { fitsByItself, isEmployed, judge, mailOffers, offersOf, offerTo, sameTimes, seenAs, shiftText, stillOffered, surroundings } from './replacement';
+import { fitsByItself, isEmployed, judge, mailOffers, offersOf, offerTo, sameTimes, seenAs, shiftTexts, stillOffered, surroundings } from './replacement';
 import { offOn } from './work-ahead';
 import { assertCanManage, managersOf, sameTeam } from './team';
 
@@ -137,7 +137,7 @@ export async function offerShift(db: DbClient, s: Session, actor: AuditActor, id
   const day = fmtDate(sh.date, { weekday: true, year: false });
   const link = `${env.appUrl}/admin/dienstplan?w=${weekStart(sh.date)}&ersatz=${sh.id}`;
   const colleague = asked.length ? `${asked.length === 1 ? 'Eine passende Person ist' : `${asked.length} passende Personen sind`} schon gefragt. Wer zuerst zusagt, bekommt die Schicht, und du bekommst eine E-Mail.\n\n` : '';
-  const text = `${s.user.name} möchte diese Schicht abgeben:\n\n${shiftText(sh)}\n\n${colleague}Bis jemand anderer eingeteilt ist, bleibt die Schicht bei ${s.user.name}.\n\nJemanden einteilen oder fragen: ${link}\nAblehnen: ${env.appUrl}/admin`;
+  const text = `${s.user.name} möchte diese Schicht abgeben:\n\n${(await shiftTexts(db, s.org.id, sh))(sh)}\n\n${colleague}Bis jemand anderer eingeteilt ist, bleibt die Schicht bei ${s.user.name}.\n\nJemanden einteilen oder fragen: ${link}\nAblehnen: ${env.appUrl}/admin`;
   let told = false;
   for (const m of await managersOf(db, s.user)) told = (await mailTo(s.org, m.email, `${s.user.name} möchte eine Schicht abgeben: ${day}`, 'Schicht abzugeben', text, 'shift_handover')) || told;
   await mailOffers(db, s.org, sh, asked);
@@ -152,7 +152,7 @@ export async function keepShift(db: DbClient, s: Session, actor: AuditActor, id:
     return (await endWish(c, s, actor, sh, 'withdrawn', 'shift.handover_withdraw')) ? sh : null;
   });
   if (!sh) return { kept: false };
-  const text = `${s.user.name} behält diese Schicht doch:\n\n${shiftText(sh)}\n\nDu musst nichts tun. Anfragen an andere, die seit dem Wunsch hinausgegangen sind, sind beendet.\n\nZum Dienstplan: ${env.appUrl}/admin/dienstplan?w=${weekStart(sh.date)}`;
+  const text = `${s.user.name} behält diese Schicht doch:\n\n${(await shiftTexts(db, s.org.id, sh))(sh)}\n\nDu musst nichts tun. Anfragen an andere, die seit dem Wunsch hinausgegangen sind, sind beendet.\n\nZum Dienstplan: ${env.appUrl}/admin/dienstplan?w=${weekStart(sh.date)}`;
   for (const m of await managersOf(db, s.user)) await mailTo(s.org, m.email, `${s.user.name} behält die Schicht: ${fmtDate(sh.date, { weekday: true, year: false })}`, 'Die Schicht bleibt, wie sie ist', text, 'shift_handover');
   return { kept: true };
 }
@@ -170,10 +170,11 @@ export async function declineHandover(db: DbClient, s: Session, actor: AuditActo
     if (!sh || seenAs(sh, true) !== seen || !(await endWish(c, s, actor, sh, 'declined', 'shift.handover_decline'))) throw new ApiError(409, 'Der Wunsch ist nicht mehr offen. Bitte schau auf den neuen Stand.');
     return sh;
   });
+  const shown = await shiftTexts(db, s.org.id, sh);
   const sent = await mailPerson(s.org, owner, 'shift_handover_answer', (t) => ({
     subject: `${t('Deine Schicht bleibt bei dir')}: ${fmtDate(sh.date, { weekday: true, year: false }, t)}`,
     title: t('Deine Schicht bleibt bei dir'),
-    text: [hello(owner.name, t), t('diese Schicht kannst du leider nicht abgeben, sie bleibt bei dir:'), shiftText(sh, t), `${t('Wenn es für dich gar nicht geht, melde dich bitte direkt bei {name}.', { name: s.user.name })}\n${env.appUrl}/app/woche?d=${weekStart(sh.date)}`].join('\n\n'),
+    text: [hello(owner.name, t), t('diese Schicht kannst du leider nicht abgeben, sie bleibt bei dir:'), shown(sh, t), `${t('Wenn es für dich gar nicht geht, melde dich bitte direkt bei {name}.', { name: s.user.name })}\n${env.appUrl}/app/woche?d=${weekStart(sh.date)}`].join('\n\n'),
   }));
   return { name: owner.name, told: sent.ok };
 }
@@ -207,6 +208,7 @@ export interface HandoverWish {
   start: string;
   end: string;
   location: string;
+  project: string | null;
   person: string;
   own: boolean;
   asked: number;
@@ -220,12 +222,13 @@ export async function handoverWishes(db: DbClient, s: Session): Promise<Handover
   if (!open.length) return [];
   const { rows: shifts } = await db.query<ShiftRow>(`select * from zt_shifts where org_id = $1 and id = any($2::uuid[]) and deleted_at is null and user_id is not null`, [s.org.id, open.map((w) => w.shift_id)]);
   const mine = shifts.filter((x) => ahead(x, s.org) && knownVersion(x) && open.some((w) => w.shift_id === x.id && w.user_id === x.user_id && about(w, x))).sort((a, b) => (a.date + a.start_time < b.date + b.start_time ? -1 : 1));
+  const projects = await projectNames(db, s.org.id, mine.map((x) => x.project_id));
   const out: HandoverWish[] = [];
   for (const u of people) {
     const theirs = mine.filter((x) => x.user_id === u.id);
     if (!theirs.length) continue;
     const views = await handovers(db, s.org, u, theirs);
-    for (const x of theirs) if (views[x.id]) out.push({ id: x.id, seen: seenAs(x, true), date: x.date, start: x.start_time, end: x.end_time, location: x.location, person: u.name, own: u.id === s.user.id, asked: views[x.id].asked, declined: views[x.id].declined });
+    for (const x of theirs) if (views[x.id]) out.push({ id: x.id, seen: seenAs(x, true), date: x.date, start: x.start_time, end: x.end_time, location: x.location, project: projects.get(x.project_id ?? '') ?? null, person: u.name, own: u.id === s.user.id, asked: views[x.id].asked, declined: views[x.id].declined });
   }
   return out.sort((a, b) => (a.date + a.start < b.date + b.start ? -1 : 1));
 }

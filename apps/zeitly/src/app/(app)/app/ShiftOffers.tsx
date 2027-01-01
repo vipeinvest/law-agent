@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation';
 import { Card, Spinner } from '@/components/ui';
 import { useT } from '@/i18n/client';
 import { tk } from '@/i18n/core';
+import { whereOf } from '@/domain/places';
 import { fmtDateLong, placeText } from '@/lib/format';
 import type { OfferView } from '@/lib/replacement';
 import { whileOpen } from '@/components/after-trial';
@@ -41,8 +42,7 @@ function ShiftOffersOpen({ offers }: { offers: OfferView[] }) {
                   {fmtDateLong(o.date, t)}, {o.start}–{o.end}
                 </div>
                 <div className="text-muted">
-                  {placeText(o.location, t)}
-                  {o.project && ` · ${o.project}`}
+                  {whereOf(o.location, o.project, (l) => placeText(l, t))}
                   {o.breakMinutes > 0 && ` · ${t('Pause {time}', { time: t('{n} min', { n: o.breakMinutes }) })}`}
                   {o.note && ` · ${o.note}`}
                 </div>

@@ -243,6 +243,10 @@ export function billOf(p: Pick<RatedProject, 'rate' | 'helperRate' | 'travelRate
   return { parts, amount: Math.round(parts.reduce((n, x) => n + x.amount, 0) * 100) / 100 };
 }
 
+/** What is left of it after the labour; nothing to say yet while hours have no cost rate or the month of a fixed price is not over. */
+export const leftOf = (bill: Bill | null, labor: { cost: number; unrated: number }, to: ISODate, today: ISODate): number | null =>
+  bill && !labor.unrated && !(bill.parts.some((x) => x.months) && to >= today) ? bill.amount - labor.cost : null;
+
 export const assignSchema = z.object({ projectId: z.string().uuid().nullable(), entryIds: z.array(z.string().uuid()).min(1).max(200) });
 
 /** Puts bookings on another project; those of months that were handed in or closed stay and are counted. */

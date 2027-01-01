@@ -52,6 +52,9 @@ export function currentPlace(places: Places, l: EntryLocation): EntryLocation | 
 /** Whether a plan names the place of a shift: not the usual one, and not "field" where a project says at whose place that is. */
 export const saysPlace = (l: string, project: boolean, usual: string): boolean => l !== usual && !(project && l === 'field');
 
+/** Where a shift is: at the customer named by its project, with the place where that says more. */
+export const whereOf = (l: string, project?: string | null, name: (l: string) => string = placeLabel): string => [project, !(project && l === 'field') && name(l)].filter(Boolean).join(' · ');
+
 /** The department a place belongs to, also under an earlier name of the place. */
 export const departmentAt = (places: Places, l: EntryLocation): string | null => places.departments?.[currentPlace(places, l) ?? l] ?? null;
 

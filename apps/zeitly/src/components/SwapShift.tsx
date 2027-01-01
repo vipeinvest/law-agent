@@ -5,6 +5,7 @@ import { Spinner } from '@/components/ui';
 import { Sheet } from '@/components/Sheet';
 import { useT } from '@/i18n/client';
 import { tk } from '@/i18n/core';
+import { whereOf } from '@/domain/places';
 import { fmtDate, fmtDateLong, placeText } from '@/lib/format';
 import type { SwapLine, SwapOption } from '@/lib/swaps';
 import { whileOpen } from '@/components/after-trial';
@@ -99,7 +100,7 @@ function SwapShiftOpen({ shiftId, label, times, lines }: { shiftId: string; /** 
                           <span className="tabular-nums font-medium">
                             {o.start}–{o.end}
                           </span>{' '}
-                          {o.name} <span className="text-muted">· {placeText(o.location, t)}</span>
+                          {o.name} <span className="text-muted">· {whereOf(o.location, o.project, (l) => placeText(l, t))}</span>
                         </span>
                         <button className="btn-secondary btn-sm shrink-0" onClick={() => ask(o)} disabled={busy !== null} aria-label={`${o.name}, ${day(o)}: ${t('Fragen')}`}>
                           {busy === o.id ? <Spinner /> : t('Fragen')}

@@ -4,7 +4,8 @@ import { useRouter } from 'next/navigation';
 import { CallLink } from '@/components/CallLink';
 import { Sheet } from '@/components/Sheet';
 import { Badge, Spinner } from '@/components/ui';
-import { fmtDateLong, fmtH, placeLabel } from '@/lib/format';
+import { whereOf } from '@/domain/places';
+import { fmtDateLong, fmtH } from '@/lib/format';
 import type { AskResult, AssignResult, Candidate, OtherCandidate, Replacement as Data } from '@/lib/replacement';
 
 async function post<T>(body: unknown): Promise<{ data?: T; error?: string }> {
@@ -162,7 +163,7 @@ export function Replacement({ shiftId, onClose }: { shiftId: string; onClose: (d
       subtitle={
         sh && (
           <>
-            {fmtDateLong(sh.date)}, {sh.start}–{sh.end} · {placeLabel(sh.location)}
+            {fmtDateLong(sh.date)}, {sh.start}–{sh.end} · {whereOf(sh.location, sh.project)}
             {/* not sent by the version before, which can still answer while an update runs */}
             {!!sh.needs?.length && ` · braucht ${sh.needs.join(', ')}`}
             <br />

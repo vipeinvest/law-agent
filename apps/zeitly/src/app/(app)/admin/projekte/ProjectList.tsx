@@ -15,6 +15,8 @@ function ProjectListOpen({ done }: { done: () => void }) {
   const router = useRouter();
   const [text, setText] = useState('');
   const [rows, setRows] = useState<ListedProject[] | null>(null);
+  const [unused, setUnused] = useState<string[]>([]);
+  const [made, setMade] = useState(0);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const shown = useRef<HTMLParagraphElement>(null);
@@ -28,9 +30,14 @@ function ProjectListOpen({ done }: { done: () => void }) {
     const d = await res?.json().catch(() => null);
     setBusy(false);
     if (!res?.ok || !d) return setErr(d?.error || 'Keine Verbindung. Bitte nochmals versuchen.');
-    if (dryRun) return setRows(d.rows);
+    const got: ListedProject[] = d.rows;
+    setUnused(d.unused ?? []);
+    setMade(dryRun ? 0 : d.created);
+    if (dryRun) return setRows(got);
     router.refresh();
-    done();
+    // what was unclear is still to be put right
+    if (!got.some((r) => r.state === 'problem')) return done();
+    setRows(got.map((r) => (r.state === 'new' ? { ...r, state: 'exists' } : r)));
   }
   const fresh = rows?.filter((r) => r.state === 'new').length ?? 0;
   const unclear = rows?.filter((r) => r.state === 'problem').length ?? 0;
@@ -45,6 +52,7 @@ function ProjectListOpen({ done }: { done: () => void }) {
           onChange={(e) => {
             setText(e.target.value);
             setRows(null);
+            setMade(0);
           }}
         />
       </Field>
@@ -57,15 +65,16 @@ function ProjectListOpen({ done }: { done: () => void }) {
       {rows && (
         <>
           <p ref={shown} tabIndex={-1} className="text-sm font-medium outline-none" data-testid="project-list-summary">
-            {[`${count(fresh)} neu`, there > 0 && `${there} schon da`, unclear > 0 && `${unclear} unklar, bitte oben in der Liste ausbessern`].filter(Boolean).join(', ')}
+            {[made > 0 ? `${count(made)} angelegt` : `${count(fresh)} neu`, there - made > 0 && `${there - made} schon da`, unclear > 0 && `${unclear} unklar, bitte oben in der Liste ausbessern`].filter(Boolean).join(', ')}
           </p>
+          {unused.length > 0 && <p className="text-sm text-amber-800">Nicht übernommen: {unused.map((h) => `„${h}“`).join(', ')}. Gelesen werden Nummer, Name, Kunde, Kostenstelle, Stunden pro Monat, Pauschale pro Monat und Stundensatz, alles netto.</p>}
           <ul className="divide-y divide-line text-sm border-y border-line max-h-96 overflow-y-auto">
             {rows.map((r) => (
               <li key={r.row} className="py-2 flex items-start justify-between gap-3">
                 <span className="min-w-0 [overflow-wrap:anywhere]">
                   <span className="font-medium">{r.name || `Zeile ${r.row}`}</span>
                   <span className="block text-xs text-muted">{[r.code, r.customer, r.plannedMinutes !== null && `${fmtH(r.plannedMinutes)} im Monat kalkuliert`].filter(Boolean).join(', ')}</span>
-                  {r.message && <span className="block text-xs text-red-700">{r.message}</span>}
+                  {r.message && <span className={`block text-xs ${r.state === 'problem' ? 'text-red-700' : 'text-muted'}`}>{r.message}</span>}
                 </span>
                 <span className="shrink-0 text-right">
                   <Badge tone={r.state === 'new' ? 'green' : r.state === 'problem' ? 'red' : 'gray'}>{r.state === 'new' ? 'neu' : r.state === 'problem' ? 'unklar' : 'schon da'}</Badge>

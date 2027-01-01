@@ -19,9 +19,9 @@ import { hello, mailPerson } from './mail-person';
 import type { OrgRow, UserRow } from './org';
 import { orgPlaces } from './places';
 import { heldBy, listQualifications } from './qualifications';
-import { getUser, isLockedStatus, listOrgAbsences, listPeriodsBetween, visibleUsers } from './repo';
+import { getUser, isLockedStatus, listOrgAbsences, listPeriodsBetween, projectNames, visibleUsers } from './repo';
 import { shiftVersion, type ShiftRow, type ShiftVersion } from './repo-v2';
-import { exchange, isEmployed, judge, judgeSwap, sameTimes, shiftText, stillOffered, surroundings, tellPlan, type Change } from './replacement';
+import { exchange, isEmployed, judge, judgeSwap, sameTimes, shiftTexts, stillOffered, surroundings, tellPlan, type Change } from './replacement';
 import { offOn } from './work-ahead';
 import { ahead, settled, shiftTimes } from './roster';
 import { settleSwaps } from './swap-end';
@@ -68,8 +68,10 @@ export interface SwapShift {
   start: string;
   end: string;
   location: EntryLocation;
+  project: string | null;
 }
-const shiftOf = (org: OrgRow, v: ShiftVersion): SwapShift => ({ date: v.date, start: v.start, end: v.end, location: currentPlace(orgPlaces(org), v.location) ?? v.location });
+/** `projects`: their names, by id. */
+const shiftOf = (org: OrgRow, v: ShiftVersion, projects: Map<string, string>): SwapShift => ({ date: v.date, start: v.start, end: v.end, location: currentPlace(orgPlaces(org), v.location) ?? v.location, project: projects.get(v.projectId ?? '') ?? null });
 
 export interface SwapOption extends SwapShift {
   id: string;
@@ -86,8 +88,8 @@ async function ownShift(db: DbClient, s: Session, id: string): Promise<ShiftRow>
   if (offOn(await listOrgAbsences(db, s.org.id, sh.date, sh.date, 'approved'), s.user.id, sh.date)) throw new ApiError(409, 'An diesem Tag bist du schon als abwesend eingetragen.');
   return sh;
 }
-/** The same hours at the same place: there is nothing to exchange. */
-const alike = (a: ShiftRow, b: ShiftRow) => a.date === b.date && a.start_time === b.start_time && a.end_time === b.end_time && a.break_minutes === b.break_minutes && a.location === b.location;
+/** The same hours at the same place and customer: there is nothing to exchange. */
+const alike = (a: ShiftRow, b: ShiftRow) => a.date === b.date && a.start_time === b.start_time && a.end_time === b.end_time && a.break_minutes === b.break_minutes && a.location === b.location && a.project_id === b.project_id;
 const near = (own: ShiftRow, x: ShiftRow) => x.date >= addDays(own.date, -AROUND) && x.date <= addDays(own.date, AROUND);
 async function assertSwaps(db: DbClient, s: Session): Promise<void> {
   if (!(await canSwap(db, s.org, s.user))) throw new ApiError(403, 'Schichten tauschen ist in deinem Betrieb nicht eingeschaltet. Bitte sprich mit deiner Führungskraft.');
@@ -119,19 +121,20 @@ export async function swapOptions(db: DbClient, s: Session, id: string): Promise
     if (!alone.has(u.id)) alone.set(u.id, judge(s.org, u, own, at).fit !== 'no');
     return alone.get(u.id)!;
   };
+  const projects = await projectNames(db, s.org.id, rows.map((x) => x.project_id));
   return rows.flatMap((x) => {
     const u = team.find((k) => k.id === x.user_id);
     if (!u || alike(own, x) || closed.some((p) => x.date.startsWith(`${p.year}-${String(p.month).padStart(2, '0')}`)) || !settled(x) || !ahead(x, s.org) || !isEmployed(s.org, u, x.date) || !isEmployed(s.org, s.user, x.date)) return [];
     if (offOn(absences, u.id, x.date) || offOn(absences, s.user.id, x.date) || lacking(names, held, s.user.id, x.needs, x.date).length) return [];
     const t = times(x);
     if (mine.some((k) => k.startAt < t.endAt && k.endAt > t.startAt)) return [];
-    return takes(u, x) ? [{ id: x.id, name: u.name, ...shiftOf(s.org, shiftVersion(x)) }] : [];
+    return takes(u, x) ? [{ id: x.id, name: u.name, ...shiftOf(s.org, shiftVersion(x), projects) }] : [];
   });
 }
 
 const linesOf = (give: string, get: string, t: T) => `${t('Abgeben:')}\n${give}\n\n${t('Dafür bekommen:')}\n${get}`;
 /** A shift as the other of the two reads about it; notes are for the person whose shift it is. */
-const plain = (x: ShiftRow | ShiftVersion, t: T) => shiftText({ ...('user_id' in x ? shiftVersion(x) : x), note: null }, t);
+const plain = (x: ShiftRow | ShiftVersion): ShiftVersion => ({ ...('user_id' in x ? shiftVersion(x) : x), note: null });
 const dayOf = (x: { date: string }, t: Translate = de) => fmtDate(x.date, { weekday: true, year: false }, t);
 /** Where the person sees the week of a shift. */
 const weekLink = (x: { date: string }) => `${env.appUrl}/app/woche?d=${weekStart(x.date)}`;
@@ -168,10 +171,11 @@ export async function askSwap(db: DbClient, s: Session, actor: AuditActor, giveI
     return { id: rows[0].id, give, take };
   });
   if (!done) return { name: other.name, told: true };
+  const shown = await shiftTexts(db, s.org.id, done.give, done.take);
   const sent = await mailPerson(s.org, other, 'shift_swap', (t) => ({
     subject: t('{name} möchte tauschen: {give} gegen {get}', { name: s.user.name, give: dayOf(done.take, t), get: dayOf(done.give, t) }),
     title: t('Schicht tauschen?'),
-    text: [hello(other.name, t), t('{name} möchte mit dir eine Schicht tauschen.', { name: s.user.name }), linesOf(shiftText(done.take, t), plain(done.give, t), t), t('Du entscheidest frei, ein Nein ist in Ordnung. Bis alles geklärt ist, bleibt jede Schicht, wo sie ist.'), t('Zusagen oder absagen: {link}', { link: `${env.appUrl}/app?tausch=${done.id}` })].join('\n\n'),
+    text: [hello(other.name, t), t('{name} möchte mit dir eine Schicht tauschen.', { name: s.user.name }), linesOf(shown(done.take, t), shown(plain(done.give), t), t), t('Du entscheidest frei, ein Nein ist in Ordnung. Bis alles geklärt ist, bleibt jede Schicht, wo sie ist.'), t('Zusagen oder absagen: {link}', { link: `${env.appUrl}/app?tausch=${done.id}` })].join('\n\n'),
   }));
   return { name: other.name, told: sent.ok };
 }
@@ -246,7 +250,8 @@ export async function answerSwap(db: DbClient, s: Session, actor: AuditActor, id
   if (!done.first) return { state: done.state };
   if (done.back) await tellOver(db, s, asker, s.user, found);
   for (const x of done.changes ?? []) await tellPlan(db, s, x.sh, x);
-  const both = `${asker.name} gibt ab:\n${shiftText(found.give)}\n\n${s.user.name} gibt dafür ab:\n${shiftText(found.take)}`;
+  const shown = await shiftTexts(db, s.org.id, found.give, found.take);
+  const both = `${asker.name} gibt ab:\n${shown(found.give)}\n\n${s.user.name} gibt dafür ab:\n${shown(found.take)}`;
   // neither of the two decides, also when one of them stands in for whoever plans
   const leads = done.state === 'agreed' || done.state === 'done' ? await leadsOf(db, asker, [asker.id, s.user.id]) : [];
   if (done.state === 'agreed') for (const m of leads) await mailTo(s.org, m.email, `Schichttausch: ${asker.name} und ${s.user.name}, ${dayOf(found.give)} und ${dayOf(found.take)}`, 'Schichttausch freigeben?', `${asker.name} und ${s.user.name} möchten Schichten tauschen und sind sich einig.\n\n${both}\n\nBis du entscheidest, bleibt jede Schicht, wo sie ist.\n\nFreigeben oder ablehnen: ${env.appUrl}/admin`, 'shift_swap_decide');
@@ -259,14 +264,15 @@ export async function answerSwap(db: DbClient, s: Session, actor: AuditActor, id
         declined: [t('Der Tausch klappt nicht'), t('{name} kann leider nicht tauschen. Deine Schicht bleibt bei dir.', { name })],
         gone: [t('Der Tausch klappt nicht'), t('Der Tausch geht sich inzwischen nicht mehr aus. Deine Schicht bleibt bei dir.')],
       }[done.state as 'agreed' | 'declined' | 'gone'];
-      return { subject: `${title}: ${dayOf(found.give, t)}`, title, text: [hello(asker.name, t), what, linesOf(shiftText(found.give, t), plain(found.take, t), t), weekLink(found.give)].join('\n\n') };
+      return { subject: `${title}: ${dayOf(found.give, t)}`, title, text: [hello(asker.name, t), what, linesOf(shown(found.give, t), shown(plain(found.take), t), t), weekLink(found.give)].join('\n\n') };
     });
   return { state: done.state };
 }
 
 /** Whoever was asked to decide does not have to any more. */
 async function tellOver(db: DbClient, s: Session, asker: UserRow, other: UserRow, w: SwapRow): Promise<void> {
-  const text = `${s.user.name} möchte doch nicht tauschen. Du musst nichts tun, jede Schicht bleibt, wo sie ist:\n\n${asker.name}:\n${shiftText(w.give)}\n\n${other.name}:\n${shiftText(w.take)}`;
+  const shown = await shiftTexts(db, s.org.id, w.give, w.take);
+  const text = `${s.user.name} möchte doch nicht tauschen. Du musst nichts tun, jede Schicht bleibt, wo sie ist:\n\n${asker.name}:\n${shown(w.give)}\n\n${other.name}:\n${shown(w.take)}`;
   for (const m of await leadsOf(db, asker, [asker.id, other.id])) await mailTo(s.org, m.email, `Kein Schichttausch: ${asker.name} und ${other.name}, ${dayOf(w.give)} und ${dayOf(w.take)}`, 'Aus dem Tausch wird nichts', text, 'shift_swap_decide');
 }
 
@@ -286,10 +292,11 @@ export async function withdrawSwap(db: DbClient, s: Session, actor: AuditActor, 
   if (other) await tellOver(db, s, ...((found.user_id === s.user.id ? [s.user, other] : [other, s.user]) as [UserRow, UserRow]), found);
   if (other?.active && other.email) {
     const own = found.user_id === other.id ? found.give : found.take;
+    const shown = await shiftTexts(db, s.org.id, own);
     await mailPerson(s.org, other, 'shift_swap_answer', (t) => ({
       subject: t('{name} tauscht doch nicht: {give} und {get}', { name: s.user.name, give: dayOf(found.give, t), get: dayOf(found.take, t) }),
       title: t('Aus dem Tausch wird nichts'),
-      text: [hello(other.name, t), t('{name} möchte doch nicht tauschen. Deine Schicht bleibt bei dir:', { name: s.user.name }), shiftText(own, t), weekLink(own)].join('\n\n'),
+      text: [hello(other.name, t), t('{name} möchte doch nicht tauschen. Deine Schicht bleibt bei dir:', { name: s.user.name }), shown(own, t), weekLink(own)].join('\n\n'),
     }));
   }
   return { ended: !!was };
@@ -319,12 +326,13 @@ export async function decideSwap(db: DbClient, s: Session, actor: AuditActor, id
   });
   const notSent = new Set<string>();
   for (const x of changes ?? []) for (const n of Object.values(await tellPlan(db, s, x.sh, x)).flat()) notSent.add(n);
+  const shown = await shiftTexts(db, s.org.id, found.give, found.take);
   if (!changes)
     for (const [u, own] of [[asker, found.give], [other, found.take]] as const) {
       const sent = await mailPerson(s.org, u, 'shift_swap_answer', (t) => ({
         subject: t('Kein Tausch: {day}', { day: dayOf(own, t) }),
         title: t('Der Tausch ist nicht möglich'),
-        text: [hello(u.name, t), t('der Tausch zwischen {a} und {b} ist leider nicht möglich. Deine Schicht bleibt bei dir:', { a: asker.name, b: other.name }), shiftText(own, t), `${t('Wenn du Fragen dazu hast, melde dich bitte direkt bei {name}.', { name: s.user.name })}\n${weekLink(own)}`].join('\n\n'),
+        text: [hello(u.name, t), t('der Tausch zwischen {a} und {b} ist leider nicht möglich. Deine Schicht bleibt bei dir:', { a: asker.name, b: other.name }), shown(own, t), `${t('Wenn du Fragen dazu hast, melde dich bitte direkt bei {name}.', { name: s.user.name })}\n${weekLink(own)}`].join('\n\n'),
       }));
       if (!sent.ok) notSent.add(u.name);
     }
@@ -352,11 +360,12 @@ export async function swapsOn(db: DbClient, org: OrgRow, user: UserRow, shifts: 
   const asked = (await db.query<SwapRow & { name: string }>(`select w.*, u.name from zt_shift_swaps w join zt_users u on u.id = case when w.user_id = $2 then w.other_id else w.user_id end where w.org_id = $1 and ((w.user_id = $2 and w.give_shift = any($3::uuid[]) and w.status in ('open','agreed')) or (w.other_id = $2 and w.take_shift = any($3::uuid[]) and w.status = 'agreed')) order by w.created_at`, [org.id, user.id, ids])).rows;
   const rows = await rowsOf(db, org.id, [...ids, ...asked.flatMap((w) => [w.give_shift, w.take_shift])]);
   const absences = await listOrgAbsences(db, org.id, dates[0], dates.at(-1)!, 'approved');
+  const projects = await projectNames(db, org.id, asked.flatMap((w) => [w.give.projectId, w.take.projectId]));
   const out: Record<string, SwapLine[]> = {};
   for (const x of rows.filter((k) => ids.includes(k.id) && k.user_id === user.id && settled(k) && !offOn(absences, user.id, k.date)))
     out[x.id] = asked
       .filter((w) => (w.user_id === user.id ? w.give_shift : w.take_shift) === x.id && standing(org, w, rows))
-      .map((w) => ({ id: w.id, name: w.name, get: shiftOf(org, w.user_id === user.id ? w.take : w.give), state: w.status as 'open' | 'agreed' }));
+      .map((w) => ({ id: w.id, name: w.name, get: shiftOf(org, w.user_id === user.id ? w.take : w.give, projects), state: w.status as 'open' | 'agreed' }));
   return out;
 }
 
@@ -372,9 +381,10 @@ export interface SwapQuestion {
 export async function swapQuestions(db: DbClient, s: Session, opened?: string): Promise<SwapQuestion[]> {
   const { rows } = await db.query<SwapRow & { name: string }>(`select w.*, u.name from zt_shift_swaps w join zt_users u on u.id = w.user_id where w.org_id = $1 and w.other_id = $2 and (w.status = 'open' or w.id::text = $3) order by w.take->>'date', w.created_at`, [s.org.id, s.user.id, opened ?? '']);
   const shifts = await rowsOf(db, s.org.id, rows.flatMap((w) => [w.give_shift, w.take_shift]));
+  const projects = await projectNames(db, s.org.id, rows.flatMap((w) => [w.give.projectId, w.take.projectId]));
   return rows.flatMap((w) => {
     const state: SwapState = w.status === 'done' || w.status === 'declined' ? w.status : (w.status === 'open' || w.status === 'agreed') && standing(s.org, w, shifts) ? w.status : 'gone';
-    return state === 'open' || w.id === opened ? [{ id: w.id, name: w.name, give: shiftOf(s.org, w.take), get: shiftOf(s.org, w.give), state }] : [];
+    return state === 'open' || w.id === opened ? [{ id: w.id, name: w.name, give: shiftOf(s.org, w.take, projects), get: shiftOf(s.org, w.give, projects), state }] : [];
   });
 }
 
@@ -390,13 +400,14 @@ export async function swapWishes(db: DbClient, s: Session): Promise<SwapWish[]> 
   const people = await visibleUsers(db, s.user);
   const { rows } = await db.query<SwapRow>(`select * from zt_shift_swaps where org_id = $1 and status = 'agreed' and user_id = any($2::uuid[]) and other_id = any($2::uuid[]) order by least(give->>'date', take->>'date'), created_at`, [s.org.id, people.map((u) => u.id)]);
   const shifts = await rowsOf(db, s.org.id, rows.flatMap((w) => [w.give_shift, w.take_shift]));
+  const projects = await projectNames(db, s.org.id, rows.flatMap((w) => [w.give.projectId, w.take.projectId]));
   const out = await Promise.all(
     rows.map(async (w): Promise<SwapWish | null> => {
       const x = standing(s.org, w, shifts);
       if (!x) return null;
       const [asker, other] = [w.user_id, w.other_id].map((id) => people.find((u) => u.id === id)!);
       const { mine, theirs } = await looked(db, s, x, asker, other);
-      return { id: w.id, own: [asker.id, other.id].includes(s.user.id), sides: [{ person: asker.name, hints: mine.reasons, ...shiftOf(s.org, w.give) }, { person: other.name, hints: theirs.reasons, ...shiftOf(s.org, w.take) }] };
+      return { id: w.id, own: [asker.id, other.id].includes(s.user.id), sides: [{ person: asker.name, hints: mine.reasons, ...shiftOf(s.org, w.give, projects) }, { person: other.name, hints: theirs.reasons, ...shiftOf(s.org, w.take, projects) }] };
     }),
   );
   return out.filter((w): w is SwapWish => !!w);

@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation';
 import { Card, Spinner } from '@/components/ui';
 import { useT } from '@/i18n/client';
 import { tk } from '@/i18n/core';
+import { whereOf } from '@/domain/places';
 import { fmtDateLong, placeText } from '@/lib/format';
 import type { SwapQuestion, SwapShift, SwapState } from '@/lib/swaps';
 import { whileOpen } from '@/components/after-trial';
@@ -43,7 +44,7 @@ function SwapQuestionsOpen({ questions }: { questions: SwapQuestion[] }) {
       <span className="font-medium tabular-nums">
         {fmtDateLong(x.date, t)}, {x.start}–{x.end}
       </span>{' '}
-      <span className="text-muted">· {placeText(x.location, t)}</span>
+      <span className="text-muted">· {whereOf(x.location, x.project, (l) => placeText(l, t))}</span>
     </div>
   );
   return (

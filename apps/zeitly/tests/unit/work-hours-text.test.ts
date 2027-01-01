@@ -19,6 +19,8 @@ describe('working days with their times', () => {
   it('reads a day in two parts, as in cleaning early and late', () => {
     expect(read('Mo-Fr 17-20, Mo-Fr 5-8')).toEqual(Object.fromEntries([1, 2, 3, 4, 5].map((d) => [d, '05:00-08:00 17:00-20:00'])));
     for (const text of ['Mo 8-12 und 13-17', 'Mo 8-12, 13-17', 'Mo 8-12 + 13-17 Uhr', 'Mo 8-12, Mo 13-17']) expect(read(text), text).toEqual({ 1: '08:00-12:00 13:00-17:00' });
+    // one week this and one week that, or more than a day may have
+    for (const text of ['Mo-Fr 6-14 / 14-22', 'Mo-Fr 6-14, 14-22', 'Mo-Fr 6-14 und 14-22', 'Mo-Fr 6-10 / 14-18']) expect(read(text), text).toBeNull();
     expect(read('Mo-Do 8-12 und 13-17, Fr 8-12')).toMatchObject({ 4: '08:00-12:00 13:00-17:00', 5: '08:00-12:00' });
   });
   it('reads how long the days are', () => {
@@ -27,6 +29,11 @@ describe('working days with their times', () => {
       ['Mo-Do 8,5 h; Fr 4:30 h', { 1: 510, 2: 510, 3: 510, 4: 510, 5: 270 }],
       ['Mo–Fr je 4 Stunden', { 1: 240, 2: 240, 3: 240, 4: 240, 5: 240 }],
       ['Di + Do 3h pro Tag', { 2: 180, 4: 180 }],
+      ['Mo-Do 10 h', { 1: 600, 2: 600, 3: 600, 4: 600 }], ['Di, Do je 10 h', { 2: 600, 4: 600 }], ['Mo, Mi 7,50 h', { 1: 450, 3: 450 }], ['Sa 9 h', { 6: 540 }],
+      // longer than any day may be, or as likely the hours of the week
+      ['Mo, Mi, Fr 15 Std', null], ['Di, Do 20 Std', null], ['Mo 38,5 h', null], ['Di, Do 10 Std', null], ['Mo, Mi, Fr 12 h', null], ['Mo, Di je 13 h', null],
+      // half past seven, or 7.3 hours
+      ['Mo-Fr 7.30 h', null], ['Mo-Fr 7,15 h', null],
       // of the week, or nobody can tell
       ['Mo-Fr 38,5 h', null], ['Mo-Fr 10 h', null], ['Mo-Fr 5 h pro Woche', null], ['Mo 5 h, Mo 3 h', null], ['5 Std', null], ['Mo 5', null], ['Mo 0 h', null],
     ] as const) expect(parseDayLengths(text), text).toEqual(days);

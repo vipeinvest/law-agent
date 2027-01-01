@@ -16,20 +16,19 @@ export default async function ProjectWeekPage({ searchParams }: { searchParams: 
   const today = toISODate(new Date(), s.org.time_zone);
   const monday = weekStart(/^\d{4}-\d{2}-\d{2}$/.test(searchParams.w ?? '') ? searchParams.w! : today);
   const { days, rows, gaps } = await projectWeek(await getDb(), s, monday);
+  const empty = rows.filter((r) => r.empty).length;
   const week = (w: string) => `/admin/dienstplan/projekte?w=${w}`;
   const shift = (x: ProjectShift) => {
     const missing = x.state === 'away' || x.state === 'open';
+    const look = clsx('block rounded-lg border px-2 py-1.5 text-xs leading-snug [overflow-wrap:anywhere]', x.replace ? 'border-red-300 bg-red-50 text-red-900' : missing ? 'border-line bg-gray-50 text-muted' : x.state === 'draft' ? 'border-amber-200 bg-amber-50 text-amber-900' : 'border-line bg-white');
     return (
-      <Link
-        key={x.id}
-        href={`/admin/dienstplan?w=${monday}${missing ? `&ersatz=${x.id}` : ''}`}
-        className={clsx('block rounded-lg border px-2 py-1.5 text-xs leading-snug [overflow-wrap:anywhere]', missing ? 'border-red-300 bg-red-50 text-red-900' : x.state === 'draft' ? 'border-amber-200 bg-amber-50 text-amber-900' : 'border-line bg-white')}
-      >
+      <Link key={x.id} href={`/admin/dienstplan?w=${monday}${x.replace ? `&ersatz=${x.id}` : ''}`} className={look}>
         <span className="block font-semibold tabular-nums">
           {x.start}–{x.end}
         </span>
-        {x.state === 'open' ? 'noch niemand' : x.state === 'away' ? `${x.name} fällt aus` : x.name}
-        {missing && <span className="block underline">Vertretung suchen</span>}
+        {x.state === 'open' ? (x.replace ? 'noch niemand' : 'niemand eingeteilt') : x.state === 'away' ? `${x.name} ${x.replace ? 'fällt aus' : 'nicht da'}` : x.name}
+        {x.state === 'draft' && <span className="block">Entwurf</span>}
+        {x.replace && <span className="block underline">Vertretung suchen</span>}
       </Link>
     );
   };
@@ -57,8 +56,13 @@ export default async function ProjectWeekPage({ searchParams }: { searchParams: 
           Nach Personen
         </Link>
         {rows.length > 0 && (
-          <p className={gaps ? 'font-medium text-red-700' : 'text-muted'} data-testid="project-gaps">
-            {gaps === 0 ? 'Alle geplanten Schichten sind besetzt.' : gaps === 1 ? 'Zu einer Schicht kommt niemand.' : `Zu ${gaps} Schichten kommt niemand.`}
+          <p className={gaps ? 'font-medium text-red-700' : empty ? 'font-medium text-amber-800' : 'text-muted'} data-testid="project-gaps">
+            {[
+              gaps === 0 ? (rows.length > empty && 'Alle geplanten Schichten sind besetzt.') : gaps === 1 ? 'Zu einer Schicht kommt niemand.' : `Zu ${gaps} Schichten kommt niemand.`,
+              empty > 0 && `Auf ${empty === 1 ? 'einem Projekt' : `${empty} Projekten`} ist noch niemand eingeteilt.`,
+            ]
+              .filter(Boolean)
+              .join(' ')}
           </p>
         )}
       </div>

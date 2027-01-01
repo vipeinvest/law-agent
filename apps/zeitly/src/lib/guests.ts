@@ -19,6 +19,7 @@ export interface Guest {
   end: string;
   breakMinutes: number;
   location: EntryLocation;
+  projectId: string | null;
   /** null: the shift was given away by somebody of the team, without departments to go by */
   departmentId: string | null;
   /** The person is away that day; why is for their own manager. */
@@ -52,6 +53,6 @@ export async function guestsOf(db: DbClient, s: Session, from: string, to: strin
   const absences = await listOrgAbsences(db, s.org.id, from, to, 'approved');
   return shifts.flatMap((x) => {
     const u = rows.find((r) => r.id === x.user_id);
-    return u ? [{ id: x.id, userId: u.id, name: u.name, date: x.date, start: x.start_time, end: x.end_time, breakMinutes: x.break_minutes, location: x.location, departmentId: x.department, away: !!offOn(absences, u.id, x.date) }] : [];
+    return u ? [{ id: x.id, userId: u.id, name: u.name, date: x.date, start: x.start_time, end: x.end_time, breakMinutes: x.break_minutes, location: x.location, projectId: x.project_id, departmentId: x.department, away: !!offOn(absences, u.id, x.date) }] : [];
   });
 }

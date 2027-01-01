@@ -200,7 +200,7 @@ export function handTyped(text: string): string {
 
 const TOTAL = /^((zwischen|gesamt|end)?summe|(ins)?gesamt|s u m m e)( \p{L}+)?:?$|^(total|gesamtstunden|(wochen)?stunden gesamt|durchschnitt|anzahl|ø|σ|∑):?$/iu;
 /** "Summe", "Gesamt 2 Mitarbeiter", "Total Stunden", but not somebody called "Peter Total". */
-function isTotal(text: string): boolean {
+export function isTotal(text: string): boolean {
   if (TOTAL.test(text)) return true;
   const m = /^((?:zwischen|gesamt|end)?summe|(?:ins)?gesamt|total)(?!\p{L})(.*)$/iu.exec(text);
   return !!m && (!/^total/i.test(m[1]) || /\d/.test(m[2]) || wordsOf(m[2]).some((w) => WORDS.test(w)));
@@ -296,7 +296,7 @@ export function guessColumns(t: { headers: string[]; rows: string[][]; skip?: nu
 
 const filled = (s: string | undefined) => (s && !/^[-–—\s]*$/.test(s) ? s.normalize('NFC').trim().replace(/\s+/g, ' ') : '');
 /** Excel hands over 38.333333333 for a calculated cell. */
-const short = (s: string) => (/^[+-]?\d+[.,]\d{3,}$/.test(s) ? String(Math.round(Number(s.replace(',', '.')) * 100) / 100) : s);
+export const short = (s: string) => (/^[+-]?\d+[.,]\d{3,}$/.test(s) ? String(Math.round(Number(s.replace(',', '.')) * 100) / 100) : s);
 
 /** How long the days are by the list: as it says, or from the times, with half an hour of break on days over six hours or without it. Between two parts of a day is the break. */
 const lengthsOf = (text: string, pause: number): DayHours | null => {

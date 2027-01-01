@@ -2,7 +2,8 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Card, Spinner } from '@/components/ui';
-import { fmtDate, placeLabel } from '@/lib/format';
+import { whereOf } from '@/domain/places';
+import { fmtDate } from '@/lib/format';
 import type { SwapWish } from '@/lib/swaps';
 import { whileOpen } from '@/components/after-trial';
 
@@ -40,7 +41,7 @@ function SwapsOpen({ wishes }: { wishes: SwapWish[] }) {
                     {fmtDate(x.date, { weekday: true, year: false })} {x.start}–{x.end}
                   </span>{' '}
                   <span className="text-muted">
-                    · {placeLabel(x.location)} · von {x.person} zu {w.sides[1 - i].person}
+                    · {whereOf(x.location, x.project)} · von {x.person} zu {w.sides[1 - i].person}
                   </span>
                   {w.sides[1 - i].hints.length > 0 && (
                     <span className="block text-amber-800">

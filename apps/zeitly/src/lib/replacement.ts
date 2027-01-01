@@ -15,6 +15,7 @@ import { listAvailability } from './availability';
 import { env } from './env';
 import { handoverOf } from './handover-mode';
 import { de, type Translate } from '@/i18n/core';
+import { whereOf } from '@/domain/places';
 import { ABSENCE_LABELS, availabilityText, fmtDate, fmtDateLong, fmtH, lacksText, placeLabel, placeText, partOfDay } from './format';
 import { heldBy, listQualifications } from './qualifications';
 import { lacking } from '@/domain/qualifications';
@@ -52,7 +53,7 @@ export interface Candidate {
   reasons: string[];
   /** Entered that they would like to work then. */
   wants: boolean;
-  /** Was planned or worked at this place in the last months. */
+  /** Was planned or worked at this place or for this project in the last months. */
   knowsPlace: boolean;
   /** By contract the day is a working day anyway, without a shift in the plan. */
   worksAnyway: boolean;
@@ -95,12 +96,12 @@ export async function surroundings(db: DbClient, org: OrgRow, people: UserRow[],
     await listAvailability(db, org.id, ids, sh.date, addDays(sh.date, 1)),
     (await db.query<TimerRow>(`select * from zt_timers where org_id = $1 and user_id = any($2::uuid[])`, [org.id, ids])).rows.filter((t) => !isForgotten(t)),
     (await db.query<{ user_id: string }>(`select user_id from zt_periods where org_id = $1 and user_id = any($2::uuid[]) and year = $3 and month = $4 and status in ('submitted','approved','exported')`, [org.id, ids, Number(sh.date.slice(0, 4)), Number(sh.date.slice(5, 7))])).rows,
-    sh.location.startsWith('site:')
+    sh.location.startsWith('site:') || sh.project_id
       ? (
           await db.query<{ user_id: string }>(
-            `select user_id from zt_shifts where org_id = $1 and user_id = any($2::uuid[]) and location = $3 and date > $4::date - 120 and id <> $5 and deleted_at is null and not removed
-             union select user_id from zt_time_entries where org_id = $1 and user_id = any($2::uuid[]) and location = $3 and date > $4::date - 120 and deleted_at is null`,
-            [org.id, ids, sh.location, sh.date, sh.id],
+            `select user_id from zt_shifts where org_id = $1 and user_id = any($2::uuid[]) and ((location = $3 and location like 'site:%') or project_id = $6) and date > $4::date - 120 and id <> $5 and deleted_at is null and not removed
+             union select user_id from zt_time_entries where org_id = $1 and user_id = any($2::uuid[]) and ((location = $3 and location like 'site:%') or project_id = $6) and date > $4::date - 120 and deleted_at is null`,
+            [org.id, ids, sh.location, sh.date, sh.id, sh.project_id],
           )
         ).rows
       : [],
@@ -235,12 +236,12 @@ async function isAsSeen(db: DbClient, sh: ShiftRow, seen: string): Promise<boole
   return seen === seenAs(sh, false) || (seen === seenAs(sh, true) && (await isOffered(db, sh)));
 }
 const begins = (sh: ShiftRow, org: OrgRow) => new Date(shiftTimes(sh, org.time_zone).startAt).getTime();
-const isOver = (sh: ShiftRow, org: OrgRow) => new Date(shiftTimes(sh, org.time_zone).endAt).getTime() <= Date.now();
+export const isOver = (sh: ShiftRow, org: OrgRow) => new Date(shiftTimes(sh, org.time_zone).endAt).getTime() <= Date.now();
 
 export interface Replacement {
   /** The shift as it is shown; giving it away or asking for it is refused once it has changed. */
   seen: string;
-  shift: { id: string; date: string; start: string; end: string; breakMinutes: number; location: EntryLocation; note: string | null; /** qualifications it takes, by name */ needs: string[]; /** null: nobody has it yet */ person: string | null; /** why the person cannot come, if that is known */ away: string | null; /** the person would like to give it away */ wish: boolean; /** employees know this shift, so a change is told at once */ known: boolean; started: boolean; over: boolean; /** what the law says about the shift itself, whoever works it */ problems: string[] };
+  shift: { id: string; date: string; start: string; end: string; breakMinutes: number; location: EntryLocation; project: string | null; note: string | null; /** qualifications it takes, by name */ needs: string[]; /** null: nobody has it yet */ person: string | null; /** why the person cannot come, if that is known */ away: string | null; /** the person would like to give it away */ wish: boolean; /** employees know this shift, so a change is told at once */ known: boolean; started: boolean; over: boolean; /** what the law says about the shift itself, whoever works it */ problems: string[] };
   candidates: Candidate[];
   /** There are people in the plans of other teams. */
   teams: boolean;
@@ -288,7 +289,7 @@ export async function findReplacement(db: DbClient, s: Session, id: string, othe
   const anybody = owner ? { ...owner, employment: { ...owner.employment, birthDate: null } } : { ...s.user, employment: {} };
   const problems = findings(s.org, anybody, [planEntry(sh, anybody.id, s.org.time_zone)], sh, []).map((v) => `${v.message} (${v.legalRef})`);
   const wish = await isOffered(db, sh);
-  return { seen: seenAs(sh, wish), shift: { id: sh.id, date: sh.date, start: sh.start_time, end: sh.end_time, breakMinutes: sh.break_minutes, location: sh.location, note: sh.note, needs: at.qualifications.filter((q) => sh.needs.includes(q.id)).map((q) => q.name), person: owner?.name ?? null, away: owner && (await awayText(db, s.org, owner, sh.date)), wish, known: !!knownVersion(sh), started: begins(sh, s.org) <= Date.now(), over: isOver(sh, s.org), problems }, candidates, teams: teams.length > 0, ...(others && { others: fromOthers }) };
+  return { seen: seenAs(sh, wish), shift: { id: sh.id, date: sh.date, start: sh.start_time, end: sh.end_time, breakMinutes: sh.break_minutes, location: sh.location, project: (await projectNames(db, s.org.id, [sh.project_id])).get(sh.project_id ?? '') ?? null, note: sh.note, needs: at.qualifications.filter((q) => sh.needs.includes(q.id)).map((q) => q.name), person: owner?.name ?? null, away: owner && (await awayText(db, s.org, owner, sh.date)), wish, known: !!knownVersion(sh), started: begins(sh, s.org) <= Date.now(), over: isOver(sh, s.org), problems }, candidates, teams: teams.length > 0, ...(others && { others: fromOthers }) };
 }
 
 /** The person who has the shift would like to give it away, and it is still the shift they meant. */
@@ -518,8 +519,15 @@ export function fitsByItself(org: OrgRow, u: UserRow, sh: ShiftRow, at: Surround
 
 export const shiftText = (x: ShiftRow | ShiftVersion, t: Translate = de, project = '') => {
   const v = 'user_id' in x ? shiftVersion(x) : x;
-  return `${fmtDateLong(v.date, t)}, ${v.start}–${v.end}\n${t('Pause {time}', { time: t('{n} min', { n: v.breakMinutes }) })} · ${placeText(v.location, t)}${project && ` · ${project}`}${v.note ? `\n${v.note}` : ''}`;
+  return `${fmtDateLong(v.date, t)}, ${v.start}–${v.end}\n${t('Pause {time}', { time: t('{n} min', { n: v.breakMinutes }) })} · ${whereOf(v.location, project, (l) => placeText(l, t))}${v.note ? `\n${v.note}` : ''}`;
 };
+
+/** How these shifts read in a mail, each with the name of its project. */
+export async function shiftTexts(db: DbClient, orgId: string, ...shifts: Array<ShiftRow | ShiftVersion>): Promise<(x: ShiftRow | ShiftVersion, t?: Translate) => string> {
+  const of = (x: ShiftRow | ShiftVersion) => ('user_id' in x ? x.project_id : x.projectId) ?? null;
+  const names = await projectNames(db, orgId, shifts.map(of));
+  return (x, t = de) => shiftText(x, t, names.get(of(x) ?? ''));
+}
 
 export async function withdrawOffers(db: DbClient, s: Session, actor: AuditActor, id: string): Promise<{ count: number }> {
   const { sh } = await plannedShift(db, s, id);
@@ -567,8 +575,9 @@ export async function answerOffer(db: DbClient, s: Session, actor: AuditActor, i
     const askers = await askersOf(db, s, result.asker, result.sh);
     // whoever plans the person hears it as well, when somebody of another team has asked
     const to = [...new Set([...askers, ...(yes && result.asker && !(await plansPerson(db, s.org.id, result.asker, s.user.id)) ? (await managersOf(db, s.user)).map((l) => l.email) : [])])];
+    const shown = await shiftTexts(db, s.org.id, result.sh);
     const link = `${env.appUrl}/admin/dienstplan?w=${weekStart(result.sh.date)}`;
-    const text = yes ? `${s.user.name} übernimmt die Schicht:\n\n${shiftText(result.sh)}\n\nDer Dienstplan ist angepasst, die anderen Anfragen sind beendet.\n${link}` : `Für diese Schicht haben alle Gefragten abgesagt:\n\n${shiftText(result.sh)}\n\nWeitere Personen fragen: ${link}&ersatz=${result.sh.id}`;
+    const text = yes ? `${s.user.name} übernimmt die Schicht:\n\n${shown(result.sh)}\n\nDer Dienstplan ist angepasst, die anderen Anfragen sind beendet.\n${link}` : `Für diese Schicht haben alle Gefragten abgesagt:\n\n${shown(result.sh)}\n\nWeitere Personen fragen: ${link}&ersatz=${result.sh.id}`;
     for (const email of to) await mailTo(s.org, email, yes ? `${s.user.name} springt ein: ${fmtDate(result.sh.date, { weekday: true, year: false })}` : `Noch kein Ersatz: ${fmtDate(result.sh.date, { weekday: true, year: false })}`, yes ? 'Die Schicht ist besetzt' : 'Alle haben abgesagt', text, 'shift_offer_answer');
   }
   return { accepted: yes };
@@ -651,6 +660,7 @@ export interface UnfilledShift {
   start: string;
   end: string;
   location: EntryLocation;
+  project: string | null;
   /** null: a shift nobody has yet */
   person: string | null;
   away: string | null;
@@ -667,12 +677,13 @@ export async function unfilledShifts(db: DbClient, s: Session): Promise<Unfilled
   const absences = await listOrgAbsences(db, s.org.id, from, to, 'approved');
   const open = (await listOpenShifts(db, s, from, to)).filter((x) => !isOver(x, s.org));
   const offers = await offersOf(db, s.org.id, [...shifts, ...open].map((x) => x.id));
+  const projects = await projectNames(db, s.org.id, [...shifts, ...open].map((x) => x.project_id));
   const all = [...shifts, ...open].sort((a, b) => (a.date + a.start_time < b.date + b.start_time ? -1 : 1));
   return all.flatMap((x) => {
     const u = people.find((p) => p.id === x.user_id);
     const off = u && offOn(absences, u.id, x.date);
     if (u && !off && isEmployed(s.org, u, x.date)) return [];
-    return [{ id: x.id, date: x.date, start: x.start_time, end: x.end_time, location: x.location, person: u?.name ?? null, away: off ? (ABSENCE_LABELS[off.type] ?? off.type) : u ? 'nicht mehr im Betrieb' : null, ...askedAbout(x, offers) }];
+    return [{ id: x.id, date: x.date, start: x.start_time, end: x.end_time, location: x.location, project: projects.get(x.project_id ?? '') ?? null, person: u?.name ?? null, away: off ? (ABSENCE_LABELS[off.type] ?? off.type) : u ? 'nicht mehr im Betrieb' : null, ...askedAbout(x, offers) }];
   });
 }
 
