@@ -39,7 +39,7 @@ test('a company registers itself and sees its first steps', async ({ page }) => 
   await page.waitForURL('**/admin');
 
   const steps = page.getByTestId('start-steps');
-  await expect(steps.getByRole('listitem')).toHaveCount(6);
+  await expect(steps.getByRole('listitem')).toHaveCount(7);
   await expect(steps.locator('[data-done=true]')).toHaveCount(0);
   await expect(page.getByTestId('trial-banner')).toHaveCount(0); // the end is far away
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
@@ -85,6 +85,14 @@ test('a company registers itself and sees its first steps', async ({ page }) => 
   await steps.getByRole('button', { name: 'Speichern' }).click();
   await expect(steps.getByText('Handel. 3 Zulagen werden mitgezählt. Ändern kannst du sie unter „Export“, den Beginn der Überstunden (nach 40 Stunden) unter „Einstellungen“.')).toBeVisible();
   await expect(steps.locator('[data-done=true]')).toHaveCount(3);
+  // a rule for overtime is there from the start, and somebody has to have seen it
+  await steps.getByText('Überstunden regeln').click();
+  await expect(steps.getByLabel('Auszahlen')).toBeChecked();
+  await steps.getByLabel('Als Zeitausgleich gutschreiben').check();
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/ueberstunden-schritt.png`, fullPage: true });
+  await steps.getByRole('button', { name: 'Speichern' }).click();
+  await expect(steps.getByText('Überstunden werden als Zeit gutgeschrieben, mit Zuschlag.')).toBeVisible();
+  await expect(steps.locator('[data-done=true]')).toHaveCount(4);
   // people first, invitations later with one click
   await page.request.post('/api/admin/users', { data: { email: 'max@holzer-tischlerei.at', name: 'Max Holzer', role: 'employee', employment: { weeklyMinutes: 2340, workDays: [1, 2, 3, 4, 5], recordMode: 'full', gleitzeit: false, vacationDaysPerYear: 25, openingBalanceMinutes: 0, allIn: false }, sendInvite: false, sendOnboarding: false } });
   await page.goto('/admin/mitarbeiter');
@@ -95,7 +103,7 @@ test('a company registers itself and sees its first steps', async ({ page }) => 
   await expect(page.getByText('noch keine Einladung')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'nochmals senden' })).toBeVisible();
   await page.goto('/admin');
-  await expect(steps.locator('[data-done=true]')).toHaveCount(5);
+  await expect(steps.locator('[data-done=true]')).toHaveCount(6);
   await expect(page.getByText('Monatsübersicht')).toBeVisible();
   // where the target time comes from the roster, the first one belongs to the start
   expect((await page.request.patch('/api/admin/org', { data: { rules: { defaultByRoster: true } } })).ok()).toBe(true);

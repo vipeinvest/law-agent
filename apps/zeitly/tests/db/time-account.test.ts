@@ -298,7 +298,8 @@ describe('who may', () => {
     const save = (overtimeAccount: unknown) => b.call(orgApi.PATCH, { method: 'PATCH', body: { overtimeAccount } });
     expect((await save({ ...DEFAULT_OVERTIME, from: '2026-13' })).status).toBe(400);
     expect((await save({ ...DEFAULT_OVERTIME, from: '2026-10', percent50: 25 })).status).toBe(200);
-    expect((await b.org()).settings).toMatchObject({ overtimeAccount: { from: '2026-10', percent50: 25 } });
+    // the first steps ask until somebody has said what should happen, as a new company starts with a rule nobody chose
+    expect((await b.org()).settings).toMatchObject({ overtimeAccount: { from: '2026-10', percent50: 25 }, overtimeChosen: true });
     expect((await save(null)).status).toBe(200);
     expect((await b.org()).settings).toMatchObject({ overtimeAccount: null });
     await b.as(nina);
