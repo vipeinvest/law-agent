@@ -49,6 +49,9 @@ export function currentPlace(places: Places, l: EntryLocation): EntryLocation | 
   return places.former.find(([name]) => name === l)?.[1] ?? null;
 }
 
+/** Whether a plan names the place of a shift: not the usual one, and not "field" where a project says at whose place that is. */
+export const saysPlace = (l: string, project: boolean, usual: string): boolean => l !== usual && !(project && l === 'field');
+
 /** The department a place belongs to, also under an earlier name of the place. */
 export const departmentAt = (places: Places, l: EntryLocation): string | null => places.departments?.[currentPlace(places, l) ?? l] ?? null;
 

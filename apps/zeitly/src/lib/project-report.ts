@@ -174,6 +174,19 @@ export async function projectTotals(db: DbClient, org: OrgRow, from: ISODate, to
   }));
 }
 
+/** Projects of a finished month to look at: where more was lost comes first, then where more hours were needed than worked out. */
+export const costlyProjects = (projects: RatedProject[], totals: Record<string, ProjectTotal>): Array<{ id: string; name: string; beyond: number; loss: number }> =>
+  projects
+    .flatMap((p) => {
+      const t = totals[p.id];
+      if (!t) return [];
+      const beyond = p.plannedMinutes ? Math.max(0, t.minutes - p.plannedMinutes) : 0;
+      const gap = t.billed != null ? Math.round((t.cost - t.billed) * 100) / 100 : 0;
+      const loss = gap >= 1 ? gap : 0;
+      return beyond || loss ? [{ id: p.id, name: p.name, beyond, loss }] : [];
+    })
+    .sort((a, b) => b.loss - a.loss || b.beyond - a.beyond);
+
 /** Bookings of one project, or of none, as they are now. `only`: of these people, for somebody who leads a team. */
 export async function projectReport(db: DbClient, org: OrgRow, projectId: string | null, from: ISODate, to: ISODate, travel = true, only?: Set<string>): Promise<ProjectReport> {
   const [onProject, users, { status, minutes }, timers] = [

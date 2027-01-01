@@ -1,4 +1,4 @@
-import { placeLabel, type Places } from '@/domain/places';
+import { placeLabel, saysPlace, type Places } from '@/domain/places';
 import type { ISODate } from '@/domain/types';
 import { fmtDate, WEEKDAYS_SHORT } from '@/lib/format';
 
@@ -51,7 +51,7 @@ export function PrintPlan({ company, title, department, days, holidays, users, s
                       <div key={x.id} className="tabular-nums">
                         <span className="font-semibold whitespace-nowrap">{x.start}–{x.end}</span>
                         {x.project && <span className="block">{x.project}</span>}
-                        {x.location !== places.standard && <span className="block">{placeLabel(x.location)}</span>}
+                        {saysPlace(x.location, !!x.project, places.standard) && <span className="block">{placeLabel(x.location)}</span>}
                       </div>
                     ))}
                 </td>

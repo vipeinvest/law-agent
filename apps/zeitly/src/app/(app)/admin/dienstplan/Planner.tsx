@@ -9,6 +9,7 @@ import { AvailabilityEditor } from '@/components/AvailabilityEditor';
 import { Sheet } from '@/components/Sheet';
 import { ChangeShifts, type ShiftChange } from './ChangeShifts';
 import { Replacement } from './Replacement';
+import { saysPlace } from '@/domain/places';
 import { ABSENCE_LABELS, availabilityText, fmtDate, fmtH, lacksText, placeLabel, WEEKDAYS_SHORT, fmtEuro, fmtNumber, partOfDay } from '@/lib/format';
 import Link from 'next/link';
 import { absenceOn, budgetPercent, openShiftCost, summarizeLaborPlan, type AbsenceLike } from '@/domain/budget';
@@ -324,7 +325,7 @@ const PeopleRows = memo(function PeopleRows({ users, days, today, shownDay, shif
 export function Planner({ monday, days, holidays, today, departments, department, users: everybody, shifts, open: allOpen, outdated, drafts, printable, projects, projectNames, templates, qualifications, held, prevWeekCount, absences, availability, usual, guests: allGuests, replace, canAllowWeekend, canAllowYouth, askSplit, canSeeCost, costs, budgetWeekly, departmentsBudget }: Props) {
   const router = useRouter();
   const places = usePlaces();
-  const where = useCallback((x: Pick<Shift, 'location' | 'projectId'>) => [projectNames[x.projectId ?? ''], (!projectNames[x.projectId ?? ''] || x.location !== places.standard) && placeLabel(x.location)].filter(Boolean).join(' · '), [projectNames, places.standard]);
+  const where = useCallback((x: Pick<Shift, 'location' | 'projectId'>) => [projectNames[x.projectId ?? ''], (!projectNames[x.projectId ?? ''] || saysPlace(x.location, true, places.standard)) && placeLabel(x.location)].filter(Boolean).join(' · '), [projectNames, places.standard]);
   const [editing, setEditing] = useState<Editing | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   // on a phone the plan itself comes first: what is needed less often waits behind "Weitere"

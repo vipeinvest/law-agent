@@ -3,7 +3,7 @@ import { notFound } from 'next/navigation';
 import clsx from 'clsx';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { getDb } from '@/db/client';
-import { placeText } from '@/domain/places';
+import { placeText, saysPlace } from '@/domain/places';
 import { addDays, isoWeekKey, toISODate, weekStart } from '@/domain/time';
 import { getT } from '@/i18n/server';
 import { requireSession } from '@/lib/auth';
@@ -51,7 +51,7 @@ export default async function TeamRosterPage({ searchParams }: { searchParams: {
                   <span className="tabular-nums w-24 shrink-0">{x.start}–{x.end}</span>
                   <span className="min-w-0 flex-1">
                     {x.own ? t('Du') : x.name}
-                    {x.location !== usual && <span className={x.own ? 'font-normal' : 'text-muted'}> · {placeText(x.location, t)}</span>}
+                    {saysPlace(x.location, !!x.project, usual) && <span className={x.own ? 'font-normal' : 'text-muted'}> · {placeText(x.location, t)}</span>}
                     {x.project && <span className={x.own ? 'font-normal' : 'text-muted'}> · {x.project}</span>}
                   </span>
                 </li>

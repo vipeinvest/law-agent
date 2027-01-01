@@ -4240,6 +4240,9 @@ test('objects come from a list, with a price for the month and the hours planned
   expect((await owner.request.post('/api/entries', { data: { userId: id, date: day, start: '08:00', end: '12:00', breakMinutes: 0, projectId: href.split('/').pop() } })).status()).toBe(201);
   await page.reload();
   await expect(row).toContainText('1:30 h mehr als kalkuliert');
+  const costly = page.getByTestId('costly-projects');
+  await expect(costly).toContainText('mehr gekostet als gedacht');
+  if (process.env.SHOT) await costly.screenshot({ path: `${process.env.SHOT}/teuer.png` });
   const [told, other] = await Promise.all([row.getByText('1:30 h mehr als kalkuliert'), row.getByText('von 2:30 h kalkuliert')].map(async (x) => (await x.boundingBox())!));
   expect(told.x + told.width).toBeLessThanOrEqual(other.x);
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/objekte.png`, fullPage: true });
@@ -4394,7 +4397,7 @@ test('split duty at two customers: planned in one go, named in the plan, and the
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/zwei-kunden.png`, fullPage: true });
   await sheet.getByRole('button', { name: 'Speichern' }).click();
   await expect(row.getByRole('button', { name: /06:00–09:00/ })).toContainText(`Praxis ${mark} · 3:00 h`);
-  await expect(row.getByRole('button', { name: /17:00–21:00/ })).toContainText(`Schule ${mark} · Außendienst · 4:00 h`);
+  await expect(row.getByRole('button', { name: /17:00–21:00/ })).toContainText(`Schule ${mark} · 4:00 h`);
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/plan-projekte.png`, fullPage: true });
 
   // the only shift of today counts at any time of the day, also when it is over

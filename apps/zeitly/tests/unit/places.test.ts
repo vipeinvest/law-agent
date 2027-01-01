@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { currentPlace, DEFAULT_PLACES, formerNames, placeKind, placeLabel, placeSchema, placesOf, siteLocation, siteName, suggestedPlace, usualPlace, type Places } from '@/domain/places';
+import { currentPlace, DEFAULT_PLACES, formerNames, placeKind, placeLabel, placeSchema, placesOf, saysPlace, siteLocation, siteName, suggestedPlace, usualPlace, type Places } from '@/domain/places';
 
 const [werkstatt, halle, kueche] = ['Werkstatt', 'Halle', 'Küche'].map(siteLocation);
 const places = (over: Partial<Places> = {}): Places => ({ list: [werkstatt, 'office', 'remote'], standard: werkstatt, former: [], ...over });
@@ -50,4 +50,11 @@ describe('places of work', () => {
     // two places swap their names
     expect(formerNames(places({ list: [werkstatt, halle] }), [{ from: werkstatt, to: halle }, { from: halle, to: werkstatt }], [halle, werkstatt])).toEqual([]);
   });
+});
+
+it('a plan names the place beside a project only where it says something', () => {
+  const at = (l: string, project: boolean) => saysPlace(l, project, 'office');
+  expect([at('field', true), at('office', true), at(werkstatt, true), at('remote', true)]).toEqual([false, false, true, true]); // at the customer's: the project says where
+  expect([at('field', false), at('office', false)]).toEqual([true, false]);
+  expect(saysPlace('office', true, 'field')).toBe(true);
 });

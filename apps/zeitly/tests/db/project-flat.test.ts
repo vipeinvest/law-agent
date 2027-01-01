@@ -6,7 +6,7 @@ vi.mock('next/headers', () => nextHeadersMock());
 import * as projects from '@/app/api/admin/projects/route';
 import * as list from '@/app/api/admin/projects/import/route';
 import * as file from '@/app/api/export/project/route';
-import { billOf, projectsFor, projectTotals, reportQuery } from '@/lib/project-report';
+import { billOf, costlyProjects, projectsFor, projectTotals, reportQuery } from '@/lib/project-report';
 import { listProjects } from '@/lib/repo';
 
 /** Objects of a cleaning company: a price a month, and the hours it was worked out with. */
@@ -41,6 +41,18 @@ it('a price for the month is billed for whole months only, however many hours it
   for (const [from, to] of [['2026-09-02', '2026-09-30'], ['2026-09-01', '2026-09-29'], ['2026-09-15', '2026-10-14']]) expect(billOf(p, lines, from, to), from).toBeNull();
   const totals = await projectTotals(b.db, await b.org(), ...SEPTEMBER, undefined, [p]);
   expect(totals[office]).toEqual({ minutes: 2580, cost: 860, unrated: 0, billed: 980 });
+});
+
+it('names the projects that took more hours than worked out, or cost more than they bring', () => {
+  const p = (id: string, more: object) => ({ id, name: id, rate: null, helperRate: null, travelRate: null, monthlyPrice: null, plannedMinutes: null, active: true, ...more }) as never;
+  const all = [p('fits', { plannedMinutes: 600 }), p('longer', { plannedMinutes: 600 }), p('loss', { monthlyPrice: 100 }), p('both', { plannedMinutes: 300, monthlyPrice: 100 }), p('unrated', { monthlyPrice: 10 }), p('quiet', { plannedMinutes: 60 })];
+  const t = (minutes: number, cost = 0, billed: number | null = null, unrated = 0) => ({ minutes, cost, unrated, billed });
+  expect(costlyProjects(all, { fits: t(600), longer: t(645), loss: t(600, 180.5, 100), both: t(360, 120, 100), unrated: t(600, 50, 10, 60) })).toEqual([
+    { id: 'loss', name: 'loss', beyond: 0, loss: 80.5 },
+    { id: 'unrated', name: 'unrated', beyond: 0, loss: 40 }, // at least that much
+    { id: 'both', name: 'both', beyond: 60, loss: 20 },
+    { id: 'longer', name: 'longer', beyond: 45, loss: 0 },
+  ]);
 });
 
 it('either by the hour or by the month, and what was left out stays', async () => {

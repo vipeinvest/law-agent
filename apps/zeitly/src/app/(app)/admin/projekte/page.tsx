@@ -2,9 +2,9 @@ import Link from 'next/link';
 import { getDb } from '@/db/client';
 import { monthRange, toISODate } from '@/domain/time';
 import { hasRole, requireSession } from '@/lib/auth';
-import { fmtH, fmtMonth } from '@/lib/format';
+import { fmtEuro, fmtH, fmtMonth } from '@/lib/format';
 import { prevMonth } from '@/lib/period';
-import { NO_PROJECT, projectsFor, projectTotals, type ProjectTotal, type RatedProject } from '@/lib/project-report';
+import { costlyProjects, NO_PROJECT, projectsFor, projectTotals, type ProjectTotal, type RatedProject } from '@/lib/project-report';
 import { EmptyState, PageHeader } from '@/components/ui';
 import { ProjectsTable } from './ProjectsTable';
 
@@ -25,6 +25,8 @@ export default async function ProjectsPage() {
   const loose = booked ? [{ range: before, minutes: last[NO_PROJECT]?.minutes ?? 0 }, { range: now, minutes: hours[NO_PROJECT]?.minutes ?? 0 }].filter((x) => x.minutes > 0) : [];
   // the price of a month says nothing about a month that is not over
   const month = (p: RatedProject, { billed = null, ...t } = NOTHING, over = true) => ({ ...t, left: billed !== null && t.cost > 0 && !t.unrated && (over || p.monthlyPrice === null) ? billed - t.cost : null });
+  const costly = costlyProjects(projects, last);
+  const lastMonth = fmtMonth(...prevMonth(y, m));
   return (
     <div>
       <PageHeader title="Projekte & Kostenstellen" subtitle="Stunden je Projekt, als Nachweis für die Rechnung an deine Kunden und für die Buchhaltung" />
@@ -40,6 +42,22 @@ export default async function ProjectsPage() {
               </li>
             ))}
           </ul>
+        </div>
+      )}
+      {costly.length > 0 && (
+        <div className="card p-4 mb-4 text-sm" data-testid="costly-projects">
+          <p className="font-semibold">{lastMonth}: {costly.length === 1 ? 'Ein Projekt hat' : `${costly.length} Projekte haben`} mehr gekostet als gedacht</p>
+          <ul className="mt-1 divide-y divide-line">
+            {costly.slice(0, 5).map((p) => (
+              <li key={p.id} className="flex flex-wrap justify-between gap-x-3 py-1.5">
+                <Link className="min-w-0 text-brand font-medium hover:underline [overflow-wrap:anywhere]" href={`/admin/projekte/${p.id}?von=${before.from}&bis=${before.to}`}>
+                  {p.name}
+                </Link>
+                <span className="tabular-nums">{[p.loss > 0 && `${fmtEuro(p.loss)} Verlust`, p.beyond > 0 && `${fmtH(p.beyond)} mehr als kalkuliert`].filter(Boolean).join(', ')}</span>
+              </li>
+            ))}
+          </ul>
+          {costly.length > 5 && <p className="mt-1 text-muted">und {costly.length - 5} weitere in der Liste</p>}
         </div>
       )}
       <ProjectsTable projects={projects.map((p) => ({ id: p.id, code: p.code, name: p.name, customer: p.customer, costCenter: p.cost_center, color: p.color, billable: p.billable, active: p.active, rate: p.rate, helperRate: p.helperRate, travelRate: p.travelRate, monthlyPrice: p.monthlyPrice, plannedMinutes: p.plannedMinutes, now: month(p, hours[p.id], false), before: month(p, last[p.id]) }))} />
