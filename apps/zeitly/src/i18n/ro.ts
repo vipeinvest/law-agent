@@ -197,6 +197,7 @@ const dict: Dict = {
   'Zurückziehen': 'Retrage',
   'Entfernen': 'Elimină',
   'Keine Einträge.': 'Nicio înregistrare.',
+  'jede Woche {days}': 'în fiecare săptămână {days}',
   'halber Tag': 'jumătate de zi',
   'Genehmigt': 'Aprobat',
   'Abgelehnt': 'Respins',

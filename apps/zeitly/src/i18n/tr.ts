@@ -197,6 +197,7 @@ const dict: Dict = {
   'Zurückziehen': 'Geri çek',
   'Entfernen': 'Sil',
   'Keine Einträge.': 'Kayıt yok.',
+  'jede Woche {days}': 'her hafta {days}',
   'halber Tag': 'yarım gün',
   'Genehmigt': 'Onaylandı',
   'Abgelehnt': 'Reddedildi',

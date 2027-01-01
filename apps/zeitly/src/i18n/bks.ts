@@ -197,6 +197,7 @@ const dict: Dict = {
   'Zurückziehen': 'Povuci',
   'Entfernen': 'Ukloni',
   'Keine Einträge.': 'Nema unosa.',
+  'jede Woche {days}': 'svake sedmice {days}',
   'halber Tag': 'pola dana',
   'Genehmigt': 'Odobreno',
   'Abgelehnt': 'Odbijeno',

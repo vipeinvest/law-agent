@@ -197,6 +197,7 @@ const dict: Dict = {
   'Zurückziehen': 'Visszavonás',
   'Entfernen': 'Törlés',
   'Keine Einträge.': 'Nincs bejegyzés.',
+  'jede Woche {days}': 'hetente {days}',
   'halber Tag': 'fél nap',
   'Genehmigt': 'Jóváhagyva',
   'Abgelehnt': 'Elutasítva',

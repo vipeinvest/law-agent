@@ -197,6 +197,7 @@ const dict: Dict = {
   'Zurückziehen': 'Withdraw',
   'Entfernen': 'Remove',
   'Keine Einträge.': 'No entries.',
+  'jede Woche {days}': 'every week {days}',
   'halber Tag': 'half day',
   'Genehmigt': 'Approved',
   'Abgelehnt': 'Rejected',

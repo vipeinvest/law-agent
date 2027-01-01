@@ -5299,5 +5299,14 @@ test('staff list of a salon: school days and parental leave are entered right af
   await page.goto('/admin/mitarbeiter');
   await page.getByRole('link', { name: `Anna ${tag}` }).first().click();
   await expect(page.getByText(`15.3.${year}`).first()).toBeVisible();
+  // a year of school is one line that opens
+  await page.goto('/admin/mitarbeiter');
+  await page.getByRole('link', { name: `Lea ${tag}` }).first().click();
+  const series = page.getByTestId('absence-series');
+  await expect(series.locator('summary')).toContainText('jede Woche Mi');
+  await expect(series.getByRole('button', { name: 'Ab hier alle' }).first()).toBeHidden();
+  await series.locator('summary').click();
+  await expect(series.getByRole('button', { name: 'Ab hier alle' }).first()).toBeVisible();
+  if (process.env.SHOT) await series.screenshot({ path: `${process.env.SHOT}/salon-serie.png` });
   await ctx.close();
 });
