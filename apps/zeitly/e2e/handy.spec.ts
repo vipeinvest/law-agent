@@ -4803,7 +4803,7 @@ test('on-call weeks go round, a day changes hands, and what is over is taken ove
   await form.getByRole('checkbox', { name: `Rudi Ruf ${stamp}` }).check();
   await form.getByRole('checkbox', { name: `Berta Bereit ${stamp}` }).check();
   // a night only every few days, with the next person each time
-  await form.getByLabel('Wechsel').selectOption({ label: 'alle paar Tage' });
+  await form.getByLabel('Wechsel', { exact: true }).selectOption({ label: 'alle paar Tage' });
   await expect(form.getByTestId('rota-preview').locator('li')).toHaveCount(6);
   await expect(form.getByTestId('rota-preview').locator('li').nth(1)).toContainText(`Berta Bereit ${stamp}`);
   await form.getByLabel('Alle wie viele Tage?').fill('1');
@@ -4811,7 +4811,7 @@ test('on-call weeks go round, a day changes hands, and what is over is taken ove
   await form.getByLabel('Alle wie viele Tage?').fill('7');
   await expect(form.getByTestId('rota-preview').locator('li')).toHaveCount(4);
   if (process.env.SHOT) await admin.screenshot({ path: `${process.env.SHOT}/ruf-alle-tage.png` });
-  await form.getByLabel('Wechsel').selectOption({ label: 'jede Woche' });
+  await form.getByLabel('Wechsel', { exact: true }).selectOption({ label: 'jede Woche' });
   // the week before last, so that there is something to take over, and the three after it
   const day = new Date();
   day.setUTCDate(day.getUTCDate() - ((day.getUTCDay() + 6) % 7) - 7);
