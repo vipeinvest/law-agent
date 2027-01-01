@@ -1013,6 +1013,9 @@ describe('people hired by the day', () => {
   it('are not those who come when they are needed', async () => {
     expect((await preview('Name;Wochenstunden\nBora Kaya;nach Bedarf')).rows[0]).toMatchObject({ weeklyMinutes: 0, byRoster: true });
     expect((await preview('Name;Wochenstunden\nBora Kaya;nach Bedarf')).rows[0].casual).toBeUndefined();
+    // what is left in hours counts in days of a full week
+    const left = await preview('Name;Std;Tage;Resturlaub (Std)\nJan Ott;;nach Bedarf;0\nMia Berger;;nach Bedarf;16');
+    expect(left.rows.map((r: Record<string, unknown>) => [r.weeklyMinutes, r.vacationLeft, r.error])).toEqual([[0, 0, undefined], [0, 2, undefined]]);
   });
   it('nobody gets a full week whose days say they come when needed', async () => {
     const { rows } = await preview('Name;Std;Tage\nAnna Lang;38,5;Mo-Fr\nJan Ott;;nach Bedarf\nPetra Novak;20;nach Bedarf\nMia Berger;;nach Dienstplan');

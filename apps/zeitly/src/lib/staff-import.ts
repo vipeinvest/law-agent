@@ -612,7 +612,8 @@ function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: strin
     const vacation = (f: 'vacationDays' | 'vacationLeft') => (s: string) => {
       if (!inHours(f)) return ((n) => (n === null ? null : onOwnDays(n, perWeek, req.vacationBasis)))(parseDays(s));
       const minutes = parseHours(s, { signed: true });
-      return minutes === null || !weeklyMinutes ? null : Math.round((minutes / (weeklyMinutes / perWeek)) * 100) / 100 || 0;
+      // whoever comes when needed has no hours a week: a full week says how long a day is
+      return minutes === null || !perWeek ? null : Math.round((minutes / ((weeklyMinutes || defaults.weeklyMinutes) / perWeek)) * 100) / 100 || 0;
     };
     const left = read<number | null>('vacationLeft', null, vacation('vacationLeft'), 'Resturlaub unklar, z. B. 12,5');
     if (left !== null && Math.abs(left) > 100) wrong('vacationLeft', `${cell('vacationLeft')} Tage Resturlaub sind sehr viel. Sind es Stunden, schreib „${cell('vacationLeft')} h“`);

@@ -224,6 +224,96 @@ describe('open shifts', () => {
       expect((await offers()).map((o) => o.status).sort()).toEqual(['accepted', 'withdrawn']);
     });
 
+    it('whoever gets one of them by hand is asked no more', async () => {
+      const [x, y] = await three();
+      await ask(x.id, [eva, tom]);
+      await post(nina, { action: 'assign', id: y.id, userId: eva, seen: await seen(nina, y.id) });
+      expect((await offers()).filter((o) => o.status === 'open').map((o) => o.user_id)).toEqual([tom]);
+      await answer(tom, false);
+      expect(await mails()).toContainEqual(expect.stringContaining('Noch kein Ersatz'));
+    });
+
+    it('one of them that needs more or is for others takes no question away', async () => {
+      const [x] = await three();
+      await ask(x.id, [eva, tom]);
+      const same = { date: TUE, start: '10:00', end: '16:00', breakMinutes: 30, location: 'office' };
+      await post(nina, { action: 'open', shift: { id: x.id, ...same, departmentId: kitchen } });
+      expect((await list(boss)).map((o) => [o.departmentId, o.asked]).sort()).toEqual([[bar, 2], [bar, 2], [kitchen, 0]].sort());
+      const { rows } = await b.db.query<{ id: string }>(`insert into zt_qualifications (org_id, name) values ($1, 'Staplerschein') returning id`, [b.orgId]);
+      const [y] = (await list(nina)).filter((o) => o.departmentId === bar);
+      await post(nina, { action: 'open', shift: { id: y.id, ...same, departmentId: bar, needs: [rows[0].id] } });
+      expect((await offers()).map((o) => o.status)).toEqual(['open', 'open']);
+      expect((await list(nina)).filter((o) => o.departmentId === bar).map((o) => [o.needs.length, o.asked]).sort()).toEqual([[0, 2], [1, 0]]);
+    });
+
+    it('a question does not pass on to a shift that whoever asked does not plan', async () => {
+      await plan(boss, { departmentId: kitchen });
+      await plan(nina, { departmentId: kitchen });
+      const [own] = await list(nina);
+      await ask(own.id, [eva]);
+      await post(nina, { action: 'open_delete', id: own.id });
+      expect((await offers()).map((o) => o.status)).toEqual(['withdrawn']);
+    });
+
+    describe('at the same moment', () => {
+      const actor = { id: null, email: 'x', ip: null };
+      const rounds = async (fn: () => Promise<void>) => {
+        for (let i = 0; i < 12; i++) {
+          for (const t of ['zt_shift_offers', 'zt_shifts']) await b.db.query(`delete from ${t}`);
+          await fn();
+        }
+      };
+
+      it('somebody agrees to another kind: the questions go on', async () => {
+        const { answerOffer } = await import('@/lib/replacement');
+        const ida = await b.addUser('employee', 'Ida Küche', {}, otto);
+        await b.db.query(`update zt_sessions set expires_at = '2099-01-01'`);
+        const [se, sf] = [await b.session(eva), await b.session(far)];
+        await rounds(async () => {
+          await plan(boss, { departmentId: bar, count: 2 });
+          await plan(boss, { departmentId: kitchen, count: 2 });
+          const all = await list(boss);
+          for (const [dep, who] of [[bar, [eva, tom]], [kitchen, [far, ida]]] as const) {
+            const { id } = all.find((o) => o.departmentId === dep)!;
+            await post(boss, { action: 'ask', id, userIds: who, seen: await seen(boss, id) });
+          }
+          const open = await offers();
+          await Promise.all([[se, eva] as const, [sf, far] as const].map(([s, u]) => answerOffer(b.db, s, actor, open.find((o) => o.user_id === u)!.id, true)));
+          expect((await offers()).filter((o) => o.status === 'open').map((o) => o.user_id).sort()).toEqual([tom, ida].sort());
+        });
+        await b.db.query(`update zt_users set active = false where id = $1`, [ida]);
+      }, 60_000);
+
+      it('two ask the same person: one question', async () => {
+        const { askForShift } = await import('@/lib/replacement');
+        const [sb, sn] = [await b.session(boss), await b.session(nina)];
+        await rounds(async () => {
+          const [x, y] = await three();
+          const [vx, vy] = [await seen(boss, x.id), await seen(nina, y.id)];
+          await Promise.all([askForShift(b.db, sb, actor, x.id, [eva], vx), askForShift(b.db, sn, actor, y.id, [eva], vy)]);
+          expect(await offers()).toHaveLength(1);
+        });
+      }, 60_000);
+
+      it('the questions end while somebody agrees: nothing fails', async () => {
+        const { answerOffer, withdrawOffers } = await import('@/lib/replacement');
+        const [se, sn] = [await b.session(eva), await b.session(nina)];
+        const many = await Promise.all(Array.from({ length: 30 }, (_, i) => b.addUser('employee', `Hilfe ${i}`, {}, nina)));
+        let i = 0;
+        await rounds(async () => {
+          const [x, y] = await three();
+          const offered = (await ask(x.id, [eva])) && (await b.db.query<{ offered: string }>(`select offered from zt_shift_offers`)).rows[0].offered;
+          for (const u of many) await b.db.query(`insert into zt_shift_offers (org_id, shift_id, user_id, offered, created_by) values ($1,$2,$3,$4,$5)`, [b.orgId, x.id, u, JSON.stringify(offered), nina]);
+          const id = (await offers()).find((o) => o.user_id === eva)!.id;
+          const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+          const all = await Promise.allSettled([answerOffer(b.db, se, actor, id, true), wait(i++ % 12).then(() => withdrawOffers(b.db, sn, actor, y.id))]);
+          expect(all.flatMap((r) => (r.status === 'rejected' && (r.reason as { status?: number }).status !== 409 ? [String(r.reason)] : []))).toEqual([]);
+        });
+        await b.db.query(`delete from zt_shift_offers`);
+        await b.db.query(`update zt_users set active = false where id = any($1::uuid[])`, [many]);
+      }, 60_000);
+    });
+
     it('two who agree at the same moment both have one', async () => {
       const [x] = await three();
       await ask(x.id, [eva, tom]);

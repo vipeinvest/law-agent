@@ -53,6 +53,13 @@ describe('days to register', () => {
     await worked(mia, '2027-01-20'); // long ago
     expect(await open()).toEqual([['Mia Knapp', '2027-02-08', 'late', '16:00']]);
   });
+  it('are one for an evening that goes on after midnight, also at the clock', async () => {
+    await worked(mia, '2027-02-08', '14:00', '23:30');
+    await worked(mia, '2027-02-09', '00:00', '01:00'); // the way home, from 1:00
+    await worked(mia, '2027-02-09', '17:00', '23:00');
+    await b.db.query(`insert into zt_timers (org_id, user_id, started_at, type, location) values ($1,$2,'2027-02-09T23:15:00Z','work','office')`, [b.orgId, mia]);
+    expect(await open()).toEqual([['Mia Knapp', '2027-02-08', 'late', '15:00'], ['Mia Knapp', '2027-02-09', 'late', '18:00']]);
+  });
   it('know who is at the clock without a shift', async () => {
     await b.db.query(`insert into zt_timers (org_id, user_id, started_at, type, location) values ($1,$2,'2027-02-10T06:30:00Z','work','office')`, [b.orgId, mia]);
     expect(await open()).toEqual([['Mia Knapp', '2027-02-10', 'late', '07:30']]);
@@ -121,4 +128,21 @@ it('payroll gets each day with its hours and whether it was registered', async (
     ['Mia Knapp', '15.1.2027', 6, '10.2.2027'],
     ['Mia Knapp', '16.1.2027', 2.5, 'nein'],
   ]);
+});
+
+it('payroll gets an evening that goes on after midnight as one day', async () => {
+  const sheet = async (month: number) => {
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load((await payrollFiles(b.db, await b.session(boss), 2027, month)).files[0].content as unknown as ArrayBuffer);
+    return wb.getWorksheet('Fallweise Beschäftigte')!.getSheetValues().slice(2).map((r) => (r as unknown[]).slice(3));
+  };
+  await worked(mia, '2027-01-15', '14:00', '23:00');
+  await worked(mia, '2027-01-16', '00:00', '01:00'); // from 1:00
+  await worked(mia, '2027-01-16', '17:00', '20:00');
+  await worked(mia, '2027-01-31', '14:00', '23:00');
+  await worked(mia, '2027-02-01', '00:00', '01:00');
+  await tell('done', [mia, '2027-01-15'], [mia, '2027-01-31']);
+  expect(await sheet(1)).toEqual([['15.1.2027', 10, '10.2.2027'], ['16.1.2027', 3, 'nein'], ['31.1.2027', 9, '10.2.2027']]);
+  // the hour counts for the next month, but it was registered with the evening
+  expect(await sheet(2)).toEqual([['1.2.2027', 1, '10.2.2027']]);
 });

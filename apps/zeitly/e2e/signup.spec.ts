@@ -1136,6 +1136,32 @@ test('a caterer: many who come when needed stay out of the way, and one question
   await page.getByRole('button', { name: 'Jemanden finden' }).click();
   const find = page.getByRole('dialog', { name: 'Wer übernimmt die Schicht?' });
   await expect(find.getByTestId('same-shifts')).toHaveText('Diese Schicht ist noch 3-mal frei. Frag alle auf einmal: Wer zusagt, bekommt die nächste.');
+
+  // with sixty people, one of whom has said no: nobody is asked again, and the rest in two steps
+  const steps: number[] = [];
+  await page.route('**/api/admin/shifts', async (r) => {
+    const sent = r.request().postDataJSON();
+    if (sent.action === 'ask') {
+      steps.push(sent.userIds.length);
+      return r.fulfill({ json: { asked: sent.userIds.map((_: string, i: number) => `Person ${i}`), left: [] } });
+    }
+    if (sent.action !== 'candidates') return r.continue();
+    const answer = await r.fetch();
+    const data = await answer.json();
+    const many = Array.from({ length: 60 }, (_, i) => ({ ...data.candidates[0], userId: `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`, name: `Person ${i}`, offer: i ? null : 'declined' }));
+    return r.fulfill({ response: answer, json: { ...data, candidates: many } });
+  });
+  await find.getByRole('button', { name: 'Schließen' }).click();
+  await page.getByTestId('open-shifts').getByRole('button', { name: /15:00–22:00/ }).first().click();
+  await page.getByRole('button', { name: 'Jemanden finden' }).click();
+  await find.getByRole('button', { name: 'Alle 59 auswählen' }).click();
+  await find.getByRole('button', { name: '59 Personen fragen' }).click();
+  await expect(find.getByRole('status')).toContainText('Gefragt: ');
+  expect(steps).toEqual([50, 9]);
+  await page.unroute('**/api/admin/shifts');
+  await find.getByRole('button', { name: 'Schließen' }).click();
+  await page.getByTestId('open-shifts').getByRole('button', { name: /15:00–22:00/ }).first().click();
+  await page.getByRole('button', { name: 'Jemanden finden' }).click();
   await find.getByRole('button', { name: 'Alle 7 auswählen' }).click();
   await find.getByRole('button', { name: '7 Personen fragen' }).click();
   await expect(find.getByText('gefragt', { exact: true })).toHaveCount(7);

@@ -14,6 +14,8 @@ async function post<T>(body: unknown): Promise<{ data?: T; error?: string }> {
   return r?.ok && d ? { data: d as T } : { error: d?.error || 'Keine Verbindung. Bitte nochmals versuchen.' };
 }
 
+/** So many are asked with one request. */
+const AT_ONCE = 50;
 /** Of other teams the most suitable come first; a big company has hundreds. */
 const FIRST = 10;
 
@@ -60,15 +62,22 @@ export function Replacement({ shiftId, onClose }: { shiftId: string; onClose: (d
   async function ask() {
     setBusy('ask');
     setMsg(null);
-    const r = await post<AskResult>({ action: 'ask', seen: data?.seen, id: shiftId, userIds: chosen });
-    if (r.data) {
-      const { asked, left } = r.data;
+    const [asked, left]: [string[], string[]] = [[], []];
+    let error: string | null = null;
+    for (let i = 0; i < chosen.length && !error; i += AT_ONCE) {
+      const r = await post<AskResult>({ action: 'ask', seen: data?.seen, id: shiftId, userIds: chosen.slice(i, i + AT_ONCE) });
+      asked.push(...(r.data?.asked ?? []));
+      left.push(...(r.data?.left ?? []));
+      error = r.error ?? null;
+    }
+    if (error) left.push(error.replace(/\.$/, ''));
+    if (!error || asked.length) {
       setMsg({ ok: !left.length, text: [asked.length ? `Gefragt: ${asked.join(', ')}. ${same > 1 ? 'Wer zusagt, bekommt die nächste freie Schicht, und du bekommst jedes Mal eine E-Mail.' : 'Wer zuerst zusagt, bekommt die Schicht, und du bekommst eine E-Mail.'}` : '', ...left.map((l) => `${l}.`)].filter(Boolean).join(' ') || 'Diese Personen sind schon gefragt.' });
       setChosen([]);
       await load();
       router.refresh();
     } else {
-      setMsg({ ok: false, text: r.error! });
+      setMsg({ ok: false, text: error });
       setChosen([]);
       await load();
     }
@@ -88,7 +97,8 @@ export function Replacement({ shiftId, onClose }: { shiftId: string; onClose: (d
   const not = data?.candidates.filter((c) => c.fit === 'no') ?? [];
   // when nobody can, the reasons are what matters
   const showNo = openNo ?? !possible.length;
-  const askable = possible.filter((c) => !c.self && c.hasEmail && (c.offer !== 'open' || c.fromWish)).map((c) => c.userId);
+  // whoever has said no is only asked again on purpose
+  const askable = possible.filter((c) => !c.self && c.hasEmail && c.offer !== 'declined' && (c.offer !== 'open' || c.fromWish)).map((c) => c.userId);
   const all = askable.every((id) => chosen.includes(id));
   const others = data?.others;
   const open = [...possible, ...(others ?? [])].filter((c) => c.offer === 'open').length;

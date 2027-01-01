@@ -1,7 +1,7 @@
 import 'server-only';
 import { z } from 'zod';
 import type { Db, DbClient } from '@/db/client';
-import { layDay } from '@/domain/crew-parts';
+import { dayOfWork, layDay } from '@/domain/crew-parts';
 import { clockTime, isoDate } from '@/domain/fields';
 import { placeSchema } from '@/domain/places';
 import { contractAt, employedWithin } from '@/domain/stays';
@@ -131,14 +131,17 @@ export async function crewDay(db: DbClient, s: Session, date: string): Promise<{
       booked,
     };
   });
-  return { people, before: lastCrew(ofEvening(entries.filter((e) => e.created_by === s.user.id && e.type !== 'oncall')).filter((e) => e.date < date), tz) };
+  return { people, before: lastCrew(ofEvening(entries.filter((e) => e.created_by === s.user.id && e.type !== 'oncall'), tz).filter((e) => e.date < date), tz) };
 }
 
 /** What begins after midnight and was entered together with the evening before belongs to its day. */
-function ofEvening(entries: EntryRow[]): EntryRow[] {
-  const key = (e: EntryRow, date: string) => [e.user_id, +new Date(e.created_at), date].join();
-  const there = new Set(entries.map((e) => key(e, e.date)));
-  return entries.map((e) => (there.has(key(e, addDays(e.date, -1))) ? { ...e, date: addDays(e.date, -1) } : e));
+function ofEvening(entries: EntryRow[], tz: string): EntryRow[] {
+  const together = new Map<string, EntryRow[]>();
+  for (const e of entries) {
+    const key = [e.user_id, +new Date(e.created_at)].join();
+    together.set(key, [...(together.get(key) ?? []), e]);
+  }
+  return [...together.values()].flatMap((list) => [...dayOfWork(list, tz)].map(([e, date]) => ({ ...e, date })));
 }
 
 function lastCrew(entries: EntryRow[], tz: string): CrewBefore | null {

@@ -11,7 +11,7 @@ import { audit, type AuditActor } from './audit';
 import { hasRole, type Session } from './auth';
 import { assertDepartment, listDepartments, worksFor } from './departments';
 import { inTx, lockUsers } from './locks';
-import { lockShift, openShiftOf, openLike } from './open-shifts';
+import { lockShifts, openShiftOf, openLike } from './open-shifts';
 import { orgRules, userEmployment, type OrgRow, type UserRow } from './org';
 import { shiftMinutes } from './period';
 import { giveShift, isEmployed, isOver, judge, offersOf, stillOffered, surroundings } from './replacement';
@@ -90,7 +90,7 @@ export async function fillShift(db: DbClient, s: Session, actor: AuditActor, { i
   const people = (await plannedPeople(db, s)).filter((u) => userIds.includes(u.id) && recordsTime(u) && isEmployed(s.org, u, found.date) && (!department || u.department_id === department));
   return inTx(db, async (c) => {
     await lockUsers(c, people.map((u) => u.id));
-    await lockShift(c, s.org.id, id);
+    await lockShifts(c, s.org.id, [id]);
     const sh = await openShiftOf(c, s, id);
     if (isOver(sh, s.org)) return { userId: null, why: 'over' };
     // one question is good for every shift of the same kind: as many stay free as people can still agree

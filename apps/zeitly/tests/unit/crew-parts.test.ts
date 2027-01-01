@@ -9,6 +9,10 @@ it('a day stays a day, in whatever order its parts are entered', () => {
   // early and late on the same day, with a long time between them
   expect(laid('07:00-08:00', '20:00-23:00')).toEqual([[7, 8], [20, 23]]);
   expect(laid('01:00-05:00')).toEqual([[1, 5]]);
+  // setting up in the morning, the party in the evening
+  expect(laid('08:00-12:00', '18:00-03:00')).toEqual([[8, 12], [18, 27]]);
+  expect(laid('04:30-08:30', '17:00-21:00')).toEqual([[4.5, 8.5], [17, 21]]);
+  expect(laid('02:00-08:00', '15:00-18:00')).toEqual([[2, 8], [15, 18]]);
 });
 it('goes on after midnight', () => {
   expect(laid('15:00-01:00')).toEqual([[15, 25]]);
@@ -18,6 +22,8 @@ it('goes on after midnight', () => {
   expect(laid('20:00-06:00', '06:30-07:30')).toEqual([[20, 30], [30.5, 31.5]]);
   // nothing crosses midnight, but the way home begins after it
   expect(laid('16:00-23:30', '00:30-01:30')).toEqual([[16, 23.5], [24.5, 25.5]]);
+  // all three: the morning stays, the way home goes along
+  expect(laid('00:00-01:00', '08:00-12:00', '16:00-00:00')).toEqual([[24, 25], [8, 12], [16, 24]]);
 });
 it('no time at all is no day', () => {
   expect(laid('08:00-08:00')).toEqual([[8, 8]]);

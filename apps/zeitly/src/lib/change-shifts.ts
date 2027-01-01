@@ -8,7 +8,7 @@ import type { AuditActor } from './audit';
 import { hasRole, type Session } from './auth';
 import { fmtDate } from './format';
 import { inTx, lockUsers } from './locks';
-import { deleteOpenShift, getOpenShift, saveOpenShift } from './open-shifts';
+import { deleteOpenShift, getOpenShift, lockShifts, saveOpenShift } from './open-shifts';
 import { lockQualifications } from './qualifications';
 import { deleteShift, getShift, upsertShift } from './roster';
 import { assertCanManage } from './team';
@@ -43,7 +43,7 @@ export async function changeShifts(db: DbClient, s: Session, actor: AuditActor, 
     // people before qualifications and open shifts, as everywhere
     await lockUsers(c, owners);
     await lockQualifications(c, s.org.id);
-    await c.query(`select id from zt_shifts where org_id = $1 and id = any($2::uuid[]) and user_id is null order by id for update`, [s.org.id, unique]);
+    await lockShifts(c, s.org.id, unique.filter((id) => !chosen.get(id)));
     let pending = 0;
     for (const id of unique) {
       const taken = await getShift(c, s.org.id, id);

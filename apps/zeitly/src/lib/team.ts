@@ -54,7 +54,7 @@ export const sameTeam = (a: UserRow, b: UserRow): boolean => [a, b].every((u) =>
 export const managersOf = (db: DbClient, u: UserRow) => leadsOf(db, u, u.id);
 
 /** The people a manager plans shifts for; the planner shows exactly these. */
-export async function plannedPeople(db: DbClient, s: Session): Promise<UserRow[]> {
+export async function plannedPeople(db: DbClient, s: Pick<Session, 'user'>): Promise<UserRow[]> {
   return (await visibleUsers(db, s.user)).filter((u) => u.role !== 'payroll' && recordsTime(u));
 }
 

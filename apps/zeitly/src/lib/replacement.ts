@@ -33,7 +33,7 @@ import { departmentKept, listPublishedShifts, listShifts, shiftVersion, type Shi
 import { getShift, isBooked, knownVersion, mailPlan, ofPeople, sameVersion, shiftLine, shiftTimes } from './roster';
 import { settleSwaps } from './swap-end';
 import { listDepartments, worksFor } from './departments';
-import { getOpenShift, listOpenShifts, lockShift, openLike, openShiftOf, passOn, sameKind } from './open-shifts';
+import { getOpenShift, listOpenShifts, lockShifts, openLike, openShiftOf, passOn, plansFor, sameKind } from './open-shifts';
 import { shiftMinutes } from './period';
 import { assertCanManage, leadsOf, managersOf, plannedPeople } from './team';
 
@@ -204,7 +204,7 @@ const real = (ids: string[]) => ids.filter(Boolean);
 /** Everybody the shift concerns; an open shift has nobody, so it is locked itself. */
 async function lockAround(c: DbClient, orgId: string, sh: ShiftRow, more: string[] = []): Promise<void> {
   await lockUsers(c, real([sh.user_id, ...more, ...(sh.published ? [sh.published.userId] : [])]));
-  if (!sh.user_id) await lockShift(c, orgId, sh.id);
+  if (!sh.user_id) await lockShifts(c, orgId, [sh.id]);
 }
 const anyShift = async (db: DbClient, orgId: string, id: string): Promise<ShiftRow | null> => (await getShift(db, orgId, id)) ?? getOpenShift(db, orgId, id);
 /** The shift as it is now that it is locked, unless it changed in the meantime. */
@@ -338,7 +338,7 @@ export async function giveShift(c: DbClient, s: Session, actor: AuditActor, sh: 
   const { rows } = await c.query<ShiftRow>(`update zt_shifts set user_id = $3, status = $4, published = null, adopted_entry_id = null, department_id = $5, updated_at = now() where org_id = $1 and id = $2 returning *`, [s.org.id, sh.id, to.id, tell ? 'published' : 'draft', await departmentKept(c, s.org.id, sh, to.id)]);
   await audit(c, actor, s.org.id, action, 'shift', sh.id, sh, rows[0]);
   if (sh.user_id) await c.query(`update zt_shift_offers set status = 'withdrawn', answered_at = now() where shift_id = $1 and status = 'open'`, [sh.id]);
-  else await passOn(c, s.org.id, sh, to.id);
+  else await passOn(c, s.org, sh, to.id);
   await c.query(`update zt_shift_handovers set status = 'done', answered_at = now() where shift_id = $1 and status = 'open'`, [sh.id]);
   return { before, after: tell ? await knownPlan(c, s.org, sh, people) : [] };
 }
@@ -539,7 +539,8 @@ export async function withdrawOffers(db: DbClient, s: Session, actor: AuditActor
   const { sh } = await plannedShift(db, s, id);
   return inTx(db, async (c) => {
     await lockAround(c, s.org.id, sh);
-    const { rows } = await c.query(`update zt_shift_offers set status = 'withdrawn', answered_at = now() where org_id = $1 and shift_id = any($2::uuid[]) and status = 'open' returning id`, [s.org.id, await alike(c, s.org.id, sh)]);
+    const ids = sh.user_id ? [sh.id] : (await openLike(c, s.org.id, sh)).filter(await plansFor(c, s)).map((x) => x.id);
+    const { rows } = await c.query(`update zt_shift_offers set status = 'withdrawn', answered_at = now() where org_id = $1 and shift_id = any($2::uuid[]) and status = 'open' returning id`, [s.org.id, ids]);
     if (rows.length) await audit(c, actor, s.org.id, 'shift.unask', 'shift', sh.id, null, { count: rows.length });
     return { count: rows.length };
   });

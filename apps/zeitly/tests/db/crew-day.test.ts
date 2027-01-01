@@ -68,6 +68,22 @@ describe('a day for the whole crew', () => {
     expect((await send(evening)).status).toBe(409);
   });
 
+  it('the morning before an evening that ends after midnight stays on its day', async () => {
+    expect((await send([work('08:00', '12:00'), work('18:00', '03:00')])).status).toBe(201);
+    const { rows } = await b.db.query<{ date: string }>(`select date::text from zt_time_entries where user_id = $1`, [crew[0]]);
+    expect(rows.map((x) => x.date)).toEqual([DAY, DAY]);
+  });
+
+  it('several days entered at the same moment stay days of their own', async () => {
+    const at = new Date('2026-11-12T08:00:00Z');
+    for (const u of crew.slice(0, 2))
+      for (const [date, from, to] of [['2026-11-09', '07', '11'], ['2026-11-10', '12', '16'], ['2026-11-11', '08', '14']])
+        await b.db.query(`insert into zt_time_entries (org_id, user_id, date, start_at, end_at, break_minutes, type, location, source, created_by, created_at) values ($1,$2,$3,$4,$5,0,'work','field','manual',$6,$7)`, [b.orgId, u, date, `${date}T${from}:00:00Z`, `${date}T${to}:00:00Z`, gerhard, at]);
+    const s = await b.session(gerhard);
+    expect((await crewDay(b.db, s, DAY)).before).toMatchObject({ date: '2026-11-11', parts: [{ start: '09:00', end: '15:00' }] });
+    expect((await crewDay(b.db, s, '2026-11-11')).before).toMatchObject({ date: '2026-11-10', parts: [{ start: '13:00', end: '17:00' }] });
+  });
+
   it('a night into a month that is closed or a day to come is refused', async () => {
     await b.db.query(`insert into zt_periods (org_id, user_id, year, month, status, submitted_at) values ($1,$2,2026,12,'approved',now())`, [b.orgId, crew[1]]);
     expect((await send([work('15:00', '23:30'), work('00:30', '01:30')], crew, '2026-11-30')).status).toBe(409);
