@@ -90,17 +90,17 @@ export const reportQuery = (from: ISODate, to: ISODate, v: ReportView): string =
 export async function projectsFor(db: DbClient, s: Session): Promise<{ projects: RatedProject[]; only?: Set<string> }> {
   const projects = await ratedProjects(db, s.org.id);
   if (hasRole(s.user, 'admin')) return { projects };
-  return { projects: projects.map((p) => ({ ...p, rate: null, helperRate: null, travelRate: null })), only: new Set((await visibleUsers(db, s.user, { includeInactive: true })).map((u) => u.id)) };
+  return { projects: projects.map((p) => ({ ...p, rate: null, helperRate: null, travelRate: null, monthlyPrice: null })), only: new Set((await visibleUsers(db, s.user, { includeInactive: true })).map((u) => u.id)) };
 }
 
-/** `helperRate` and `travelRate` only where they differ from the rate. */
-export type RatedProject = ProjectRow & { rate: number | null; helperRate: number | null; travelRate: number | null };
+/** `helperRate` and `travelRate` only where they differ from the rate; a project with a `monthlyPrice` has none of them. `plannedMinutes`: the hours a month it was worked out with. */
+export type RatedProject = ProjectRow & { rate: number | null; helperRate: number | null; travelRate: number | null; monthlyPrice: number | null; plannedMinutes: number | null };
 
 /** Projects with what an hour costs the customer. Only for admins: listProjects() leaves the rate out, it reaches everybody's screens. */
 export async function ratedProjects(db: DbClient, orgId: string): Promise<RatedProject[]> {
-  const { rows } = await db.query<ProjectRow & Record<'hourly_rate' | 'helper_rate' | 'travel_rate', string | null>>(`select * from zt_projects where org_id = $1 order by code`, [orgId]);
+  const { rows } = await db.query<ProjectRow & Record<'hourly_rate' | 'helper_rate' | 'travel_rate' | 'monthly_price', string | null> & { planned_minutes: number | null }>(`select * from zt_projects where org_id = $1 order by code`, [orgId]);
   const euros = (x: string | null) => (x === null ? null : Number(x));
-  return rows.map(({ hourly_rate, helper_rate, travel_rate, ...p }) => ({ ...p, rate: euros(hourly_rate), helperRate: euros(helper_rate), travelRate: euros(travel_rate) }));
+  return rows.map(({ hourly_rate, helper_rate, travel_rate, monthly_price, planned_minutes, ...p }) => ({ ...p, rate: euros(hourly_rate), helperRate: euros(helper_rate), travelRate: euros(travel_rate), monthlyPrice: euros(monthly_price), plannedMinutes: planned_minutes }));
 }
 
 /** What the app adds to notes, taken off again. */
@@ -170,7 +170,7 @@ export async function projectTotals(db: DbClient, org: OrgRow, from: ISODate, to
   return Object.fromEntries([...perProject].map(([key, people]) => {
     const { cost, unrated } = laborOf(people, rates);
     const project = rated?.find((p) => p.id === key);
-    return [key, { minutes: [...people.values()].reduce((a, n) => a + n, 0), cost, unrated, ...(rated ? { billed: project ? (billOf(project, lines.get(key) ?? [])?.amount ?? null) : null } : {}) }];
+    return [key, { minutes: [...people.values()].reduce((a, n) => a + n, 0), cost, unrated, ...(rated ? { billed: project ? (billOf(project, lines.get(key) ?? [], from, to)?.amount ?? null) : null } : {}) }];
   }));
 }
 
@@ -204,11 +204,20 @@ export const amountOf = (minutes: number, rate: number): number => Math.round((M
 type Billable = Pick<ReportLine, 'type' | 'minutes' | 'helper'>;
 export interface Bill {
   /** Hours with the same rate; one only when the project has a single rate for all of them. */
-  parts: Array<{ label: string; minutes: number; rate: number; amount: number }>;
+  parts: Array<{ label: string; minutes: number; rate: number; amount: number; /** The rate is the price of a month, for so many of them. */ months?: number }>;
   amount: number;
 }
-/** What the customer pays, null for a project without a rate. The parts add up to the amount as they are printed. */
-export function billOf(p: Pick<RatedProject, 'rate' | 'helperRate' | 'travelRate'>, lines: Billable[]): Bill | null {
+/** How many whole months a span is, 0 when it begins or ends within one. */
+export const wholeMonths = (from: ISODate, to: ISODate): number =>
+  from.endsWith('-01') && addDays(to, 1).endsWith('-01') ? (Number(to.slice(0, 4)) - Number(from.slice(0, 4))) * 12 + Number(to.slice(5, 7)) - Number(from.slice(5, 7)) + 1 : 0;
+
+/** What the customer pays, null for a project without a price, and for a price of the month in a span that is none. The parts add up to the amount as they are printed. */
+export function billOf(p: Pick<RatedProject, 'rate' | 'helperRate' | 'travelRate' | 'monthlyPrice'>, lines: Billable[], from: ISODate, to: ISODate): Bill | null {
+  if (p.monthlyPrice !== null) {
+    const months = wholeMonths(from, to);
+    const amount = Math.round(months * p.monthlyPrice * 100) / 100;
+    return months ? { parts: [{ label: months === 1 ? 'Pauschale' : `Pauschale für ${months} Monate`, minutes: lines.reduce((n, l) => n + l.minutes, 0), rate: p.monthlyPrice, amount, months }], amount } : null;
+  }
   if (p.rate === null) return null;
   const sums = { work: 0, helper: 0, travel: 0 };
   for (const l of lines) sums[isTravel(l.type) && p.travelRate !== null ? 'travel' : l.helper && p.helperRate !== null ? 'helper' : 'work'] += l.minutes;

@@ -4207,6 +4207,52 @@ test('a short Friday is entered for a person and has to make up the week', async
   await owner.close();
 });
 
+test('objects come from a list, with a price for the month and the hours planned for it', async ({ browser }) => {
+  const owner = await ownerContext(browser);
+  const page = await owner.newPage();
+  const tag = `R${Date.now() % 1e6}`;
+  const now = new Date();
+  const day = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 10)).toISOString().slice(0, 10);
+  const { id } = await createPerson(browser, `Rosa Rein ${tag}`, { startDate: '2024-01-01', trackingStart: '2024-01-01' });
+  await page.goto('/admin/projekte');
+  await page.waitForLoadState('networkidle');
+  await page.getByRole('button', { name: 'Mehrere auf einmal' }).click();
+  await page.getByLabel('Liste aus Excel').fill(`Nr.\tObjekt\tKunde\tStunden/Monat\tPauschale\n${tag}-1\tOrdination ${tag}\tDr. Moser\t3\t640\n${tag}-2\tKanzlei ${tag}\tHuber KG\tviel\t980`);
+  await page.getByRole('button', { name: 'Vorschau' }).click();
+  await expect(page.getByTestId('project-list-summary')).toHaveText('1 Projekt neu, 1 unklar, bitte oben in der Liste ausbessern');
+  await expect(page.getByText('Stunden pro Monat unklar („viel“)')).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/objekte-liste.png` });
+  await page.getByRole('button', { name: '1 Projekt anlegen' }).click();
+  await expect(page.getByLabel('Liste aus Excel')).toHaveCount(0);
+  const row = page.getByRole('row').filter({ hasText: `Ordination ${tag}` });
+  await expect(row).toContainText('640,00 € im Monat');
+  await page.getByRole('button', { name: `Ordination ${tag} bearbeiten` }).click();
+  await expect(page.getByLabel('Kürzel')).toBeFocused();
+  await expect(page.getByLabel('Kürzel')).toBeInViewport();
+  await expect(page.getByLabel('Abrechnung')).toHaveValue('month');
+  await expect(page.getByLabel('Pauschale im Monat netto (€)')).toHaveValue('640');
+  await page.getByLabel('Geplante Stunden im Monat').fill('2,5');
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/objekt.png` });
+  await page.getByRole('button', { name: 'Speichern' }).click();
+  await expect(row).toContainText('von 2:30 h geplant');
+  const href = (await row.getByRole('link').getAttribute('href'))!;
+  expect((await owner.request.post('/api/entries', { data: { userId: id, date: day, start: '08:00', end: '12:00', breakMinutes: 0, projectId: href.split('/').pop() } })).status()).toBe(201);
+  await page.reload();
+  await expect(row).toContainText('1:30 h mehr als geplant');
+  const [told, other] = await Promise.all([row.getByText('1:30 h mehr als geplant'), row.getByText('von 2:30 h geplant')].map(async (x) => (await x.boundingBox())!));
+  expect(told.x + told.width).toBeLessThanOrEqual(other.x);
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/objekte.png`, fullPage: true });
+  const last = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 0)).toISOString().slice(0, 10);
+  await page.goto(`${href}?von=${last.slice(0, 7)}-01&bis=${last}`);
+  await expect(page.getByText('1:30 h mehr gebraucht')).toBeVisible();
+  await expect(page.getByText('640,00 € im Monat')).toBeVisible();
+  await page.goto(`${href}?von=${last.slice(0, 7)}-02&bis=${last}`);
+  await expect(page.getByText('Die Pauschale gilt für ganze Monate.')).toBeVisible();
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/objekt-seite.png`, fullPage: true });
+  await owner.close();
+});
+
 test('hours without a project are put on one and downloaded for the customer', async ({ browser }) => {
   const owner = await ownerContext(browser);
   const page = await owner.newPage();

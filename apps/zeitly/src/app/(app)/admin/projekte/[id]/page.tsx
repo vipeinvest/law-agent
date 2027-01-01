@@ -7,7 +7,7 @@ import { hasRole, requireSession } from '@/lib/auth';
 import { fmtDate, fmtH, fmtMonth, fmtRange, fmtTime, placeLabel, TYPE_LABELS, WEEKDAYS_SHORT } from '@/lib/format';
 import { nextMonth, prevMonth } from '@/lib/period';
 import { isTravel } from '@/domain/types';
-import { billOf, NO_PROJECT, projectLabor, projectReport, projectsFor, readReport, reportQuery, type ReportView } from '@/lib/project-report';
+import { billOf, NO_PROJECT, projectLabor, projectReport, projectsFor, readReport, reportQuery, wholeMonths, type ReportView } from '@/lib/project-report';
 import { Card, EmptyState, Field, PageHeader, Stat } from '@/components/ui';
 import { Bookings } from './Bookings';
 
@@ -35,9 +35,12 @@ export default async function ProjectPage({ params, searchParams }: { params: { 
   const view = { ...asked, amounts: admin && asked.amounts };
   const report = await projectReport(db, s.org, project?.id ?? null, from, to, loose || view.travel, only);
   const labor = await projectLabor(db, s.org.id, admin ? report.lines : []);
-  const bill = project ? billOf(project, report.lines) : null;
+  const bill = project ? billOf(project, report.lines, from, to) : null;
   const left = bill && !labor.unrated ? bill.amount - labor.cost : null;
   const total = report.work + report.travel;
+  // what was planned is for months, and for everybody who works there
+  const planned = project?.plannedMinutes && !report.others ? project.plannedMinutes * wholeMonths(from, to) : 0;
+  const beyond = total - planned;
   const tz = s.org.time_zone;
   const month: [number, number] = [Number(from.slice(0, 4)), Number(from.slice(5, 7))];
   const months = [prevMonth(...month), nextMonth(...month)].map(([y, m]) => ({ label: fmtMonth(y, m), ...monthRange(y, m) }));
@@ -79,12 +82,12 @@ export default async function ProjectPage({ params, searchParams }: { params: { 
             <div className="flex flex-wrap gap-x-5 gap-y-2 text-sm">
               {CHOICES.filter((c) => admin || c.key !== 'amounts').map((c) => (
                 <label key={c.key} className="flex items-center gap-2 min-h-8">
-                  <input key={String(view[c.key])} type="checkbox" className="w-5 h-5" name={c.name} value="1" defaultChecked={view[c.key]} /> {c.label}
+                  <input key={String(view[c.key])} type="checkbox" className="w-5 h-5" name={c.name} value="1" defaultChecked={view[c.key]} /> {c.key === 'amounts' && project?.monthlyPrice != null ? 'Pauschale' : c.label}
                 </label>
               ))}
             </div>
             {view.notes && <p className="text-xs text-muted mt-2">Was Fairhours selbst dazuschreibt, etwa wer eine Uhr beendet hat, bleibt weg.</p>}
-            {view.amounts && project?.rate == null && <p className="text-xs text-muted mt-2">Für den Betrag beim Projekt den Stundensatz eintragen.</p>}
+            {view.amounts && !bill && <p className="text-xs text-muted mt-2">{project?.monthlyPrice != null ? 'Die Pauschale gilt für ganze Monate. Für den Betrag den Zeitraum vom Monatsersten bis zum Monatsletzten wählen.' : 'Für den Betrag beim Projekt den Stundensatz oder die Pauschale eintragen.'}</p>}
           </fieldset>
         )}
         <button className="btn-secondary btn-sm">Anzeigen</button>
@@ -113,7 +116,8 @@ export default async function ProjectPage({ params, searchParams }: { params: { 
         <>
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
             <Stat label="Stunden gesamt" value={fmtH(total)} hint={report.travel ? `davon ${fmtH(report.travel)} Reisezeit` : undefined} />
-            {bill && <Stat label="Betrag netto" value={fmtAmount(bill.amount, 'eur')} hint={bill.parts.length === 1 ? `${fmtAmount(bill.parts[0].rate, 'eur')} je Stunde` : bill.parts.map((x) => `${x.label} ${fmtAmount(x.amount, 'eur')}`).join(', ')} />}
+            {planned > 0 && <Stat label="Geplant" value={fmtH(planned)} hint={beyond > 0 ? (to < today ? `${fmtH(beyond)} mehr gebraucht` : `schon ${fmtH(beyond)} mehr gebraucht`) : to < today ? `${fmtH(-beyond)} weniger gebraucht` : `${fmtH(-beyond)} noch übrig`} />}
+            {bill && <Stat label="Betrag netto" value={fmtAmount(bill.amount, 'eur')} hint={bill.parts.length === 1 ? `${fmtAmount(bill.parts[0].rate, 'eur')} ${bill.parts[0].months ? 'im Monat' : 'je Stunde'}` : bill.parts.map((x) => `${x.label} ${fmtAmount(x.amount, 'eur')}`).join(', ')} />}
           </div>
           <Card title="Stundennachweis für den Kunden">
             <p className="text-sm text-muted mb-3">Mit den Häkchen von oben und einer Zeile für die Unterschrift.</p>

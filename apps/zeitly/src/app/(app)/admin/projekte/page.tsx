@@ -4,7 +4,7 @@ import { monthRange, toISODate } from '@/domain/time';
 import { hasRole, requireSession } from '@/lib/auth';
 import { fmtH, fmtMonth } from '@/lib/format';
 import { prevMonth } from '@/lib/period';
-import { NO_PROJECT, projectsFor, projectTotals, type ProjectTotal } from '@/lib/project-report';
+import { NO_PROJECT, projectsFor, projectTotals, type ProjectTotal, type RatedProject } from '@/lib/project-report';
 import { EmptyState, PageHeader } from '@/components/ui';
 import { ProjectsTable } from './ProjectsTable';
 
@@ -19,11 +19,12 @@ export default async function ProjectsPage() {
   const [now, before] = [monthRange(y, m), monthRange(...prevMonth(y, m))];
   const { projects, only } = await projectsFor(db, s);
   const [hours, last] = [await projectTotals(db, s.org, now.from, now.to, only, projects), await projectTotals(db, s.org, before.from, before.to, only, projects)];
-  if (!hasRole(s.user, 'admin')) return <TeamProjects projects={projects.filter((p) => p.active || hours[p.id] || last[p.id]).map((p) => ({ id: p.id, code: p.code, name: p.name, customer: p.customer, now: hours[p.id]?.minutes ?? 0, before: last[p.id]?.minutes ?? 0 }))} />;
+  if (!hasRole(s.user, 'admin')) return <TeamProjects projects={projects.filter((p) => p.active || hours[p.id] || last[p.id]).map((p) => ({ id: p.id, code: p.code, name: p.name, customer: p.customer, planned: p.plannedMinutes, now: hours[p.id]?.minutes ?? 0, before: last[p.id]?.minutes ?? 0 }))} />;
   // a company that books no projects at all has nothing to sort out
   const booked = Object.keys({ ...hours, ...last }).some((k) => k !== NO_PROJECT);
   const loose = booked ? [{ range: before, minutes: last[NO_PROJECT]?.minutes ?? 0 }, { range: now, minutes: hours[NO_PROJECT]?.minutes ?? 0 }].filter((x) => x.minutes > 0) : [];
-  const month = ({ billed = null, ...t } = NOTHING) => ({ ...t, left: billed !== null && t.cost > 0 && !t.unrated ? billed - t.cost : null });
+  // the price of a month says nothing about a month that is not over
+  const month = (p: RatedProject, { billed = null, ...t } = NOTHING, over = true) => ({ ...t, left: billed !== null && t.cost > 0 && !t.unrated && (over || p.monthlyPrice === null) ? billed - t.cost : null });
   return (
     <div>
       <PageHeader title="Projekte & Kostenstellen" subtitle="Stunden je Projekt, als Nachweis für die Rechnung an deine Kunden und für die Buchhaltung" />
@@ -41,13 +42,13 @@ export default async function ProjectsPage() {
           </ul>
         </div>
       )}
-      <ProjectsTable projects={projects.map((p) => ({ id: p.id, code: p.code, name: p.name, customer: p.customer, costCenter: p.cost_center, color: p.color, billable: p.billable, active: p.active, rate: p.rate, helperRate: p.helperRate, travelRate: p.travelRate, now: month(hours[p.id]), before: month(last[p.id]) }))} />
+      <ProjectsTable projects={projects.map((p) => ({ id: p.id, code: p.code, name: p.name, customer: p.customer, costCenter: p.cost_center, color: p.color, billable: p.billable, active: p.active, rate: p.rate, helperRate: p.helperRate, travelRate: p.travelRate, monthlyPrice: p.monthlyPrice, plannedMinutes: p.plannedMinutes, now: month(p, hours[p.id], false), before: month(p, last[p.id]) }))} />
     </div>
   );
 }
 
 /** For whoever leads a team: the hours of the own people, without rates and without changing projects. */
-function TeamProjects({ projects }: { projects: Array<{ id: string; code: string; name: string; customer: string | null; now: number; before: number }> }) {
+function TeamProjects({ projects }: { projects: Array<{ id: string; code: string; name: string; customer: string | null; planned: number | null; now: number; before: number }> }) {
   return (
     <div>
       <PageHeader title="Projekte & Kostenstellen" subtitle="Stunden deiner Leute je Projekt, als Nachweis für den Kunden zum Unterschreiben" />
@@ -62,6 +63,7 @@ function TeamProjects({ projects }: { projects: Array<{ id: string; code: string
                 </span>
                 <span className="shrink-0 text-right tabular-nums">
                   {fmtH(p.now)}
+                  {p.planned !== null && <span className="block text-xs text-muted">geplant {fmtH(p.planned)} im Monat</span>}
                   <span className="block text-xs text-muted">Vormonat {fmtH(p.before)}</span>
                 </span>
               </Link>
