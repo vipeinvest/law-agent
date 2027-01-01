@@ -2,6 +2,7 @@
 const STATIC = 'fairhours-static-v2';
 const PAGES = 'fairhours-pages-v2';
 const START = '/app';
+const SLIPS = '/app/arbeitsscheine'; // signed at the customer's, often without a connection
 let logins = 0;
 const stored = new Set(); // windows that show a stored page
 self.addEventListener('install', (event) => {
@@ -40,6 +41,8 @@ function serverAway(res, url) {
 }
 self.addEventListener('message', (event) => {
   if (event.data === 'keep-start-page') event.waitUntil(keepPage(START));
+  /* With the projects and hours of now. */
+  if (event.data === 'keep-slips-page') event.waitUntil(keepPage(SLIPS, true));
   /* Something on it was answered and must not come back without a connection. */
   if (event.data === 'renew-start-page') event.waitUntil(keepPage(START, true));
   if (event.data === 'signed-out') {

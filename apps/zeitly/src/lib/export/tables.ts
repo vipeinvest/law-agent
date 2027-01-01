@@ -7,6 +7,8 @@ import { breakKey, breakTimes } from '@/domain/breaks';
 import { listDuties } from '../oncall';
 import { EXPENSE_KINDS } from '@/domain/expenses';
 import { listExpenses } from '../expenses';
+import { listSlips } from '../work-slips';
+import { totalOf } from '@/domain/work-slip';
 import { listJourneys } from '../journeys';
 import { expenseState } from './expenses-xlsx';
 import { listTrips } from '../trips';
@@ -120,6 +122,11 @@ export function personTables(db: DbClient, org: OrgRow, projects: ProjectRow[], 
       name: 'Auslagen',
       head: ['Datum', 'Art', 'Zweck', 'Betrag €', 'Beleg', 'Stand'],
       rows: async (ids) => (await listExpenses(db, org.id, FIRST, LAST, ids)).map((x) => ({ userId: x.userId, cells: [fmtDate(x.date), EXPENSE_KINDS[x.kind], x.purpose, x.amount, x.receipt ? 'ja' : 'fehlt', expenseState(x)] })),
+    },
+    {
+      name: 'Arbeitsscheine',
+      head: ['Nummer', 'Datum', 'Auftrag', 'Stunden', 'Unterschrieben'],
+      rows: async (ids) => (await listSlips(db, org.id, {}, 100_000)).filter((x) => ids.includes(x.userId)).reverse().map((x) => ({ userId: x.userId, cells: [x.no, fmtDate(x.date), x.project ?? x.customer, totalOf(x.lines) / 60, x.signedAt ? 'ja' : 'nein'] })),
     },
     {
       name: 'Verfügbarkeit',

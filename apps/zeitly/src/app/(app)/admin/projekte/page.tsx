@@ -7,8 +7,10 @@ import { fmtEuro, fmtH, fmtMonth } from '@/lib/format';
 import { prevMonth } from '@/lib/period';
 import { billableMonths, costlyProjects, NO_PROJECT, projectsFor, projectProgress, projectTotals, tightBudgets, usedOf, type ProjectTotal, type RatedProject } from '@/lib/project-report';
 import { staffProjects, usualRate } from '@/lib/staff-projects';
+import { openSlips, workSlips } from '@/lib/work-slips';
 import { EmptyState, PageHeader } from '@/components/ui';
 import { Budget, ProjectsTable, type Used } from './ProjectsTable';
+import { SlipRule } from './SlipRule';
 import { StaffProjects } from './StaffProjects';
 import { TightBudgets } from './TightBudgets';
 
@@ -89,6 +91,7 @@ export default async function ProjectsPage() {
           </ul>
         </section>
       )}
+      <SlipRule on={workSlips(s.org)} open={await openSlips(db, s.org.id)} />
       <StaffProjects allowed={staffProjects(s.org)} rate={usualRate(s.org)} open={projects.filter((p) => p.active).length} />
     </div>
   );

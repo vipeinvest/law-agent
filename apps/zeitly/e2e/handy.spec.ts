@@ -5,6 +5,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { expect, test, type APIRequestContext, type Browser, type BrowserContext, type Page } from '@playwright/test';
+import { setOffline } from './offline';
 import { signIn } from './sign-in';
 import { statutoryHolidaysAT } from '../src/domain/holidays';
 import { addDays, weekStart } from '../src/domain/time';
@@ -63,17 +64,6 @@ async function createPerson(browser: Browser, name: string, employment: Record<s
   const id = (await res.json()).user.id as string;
   await ctx.close();
   return { id, email };
-}
-
-/** Playwright's offline switch does not reach requests that the service worker makes itself, so they are cut there as well. */
-async function setOffline(ctx: BrowserContext, offline: boolean) {
-  await ctx.setOffline(offline);
-  for (const w of ctx.serviceWorkers())
-    await w.evaluate((off) => {
-      const g = globalThis as unknown as { fetch: unknown; realFetch?: unknown };
-      g.realFetch ??= g.fetch;
-      g.fetch = off ? () => Promise.reject(new TypeError('offline')) : g.realFetch;
-    }, offline);
 }
 
 /** Opens /app so that the service worker holds the page for offline use. */
@@ -684,6 +674,14 @@ test.describe('hour inputs', () => {
     await login(page, p.email);
     await page.goto('/app');
     await page.waitForLoadState('networkidle');
+    // beside the places the list of projects must stay wide enough to read, also where letters are wider
+    for (const width of [360, 390, 412]) {
+      await page.setViewportSize({ width, height: 780 });
+      for (const spacing of ['0', '0.03em', '0.06em']) {
+        await page.addStyleTag({ content: `* { letter-spacing: ${spacing} !important; }` });
+        expect((await page.getByLabel('Projekt', { exact: true }).boundingBox())!.width, `${width} px, ${spacing}`).toBeGreaterThan(140);
+      }
+    }
     const field = page.getByLabel('Dauer', { exact: true });
     const booked = async () => (await entriesOf(context.request)).map((e) => e.duration_minutes);
     let n = 0;
@@ -759,8 +757,8 @@ test.describe('small screens', () => {
       const page = await ctx.newPage();
       if (lang) expect((await ctx.request.patch('/api/me', { data: { lang } })).status()).toBe(200);
       const tooWide: string[] = [];
-      const own = ['/app', '/app/mitteilungen', '/app/dokumente', '/app/woche', '/app/monat', '/app/abwesenheiten', '/app/verfuegbarkeit', '/app/fahrten', '/app/dienstreisen', '/app/auslagen', '/app/profil'];
-      for (const path of lang ? own : ['/admin', '/admin/freigaben', '/admin/dienstplan', '/admin/rufbereitschaft', '/admin/mitarbeiter/arbeitszeit', '/admin/export', '/admin/export/pruefmappe', '/admin/export/importdatei', '/admin/auva-zuschuss', '/admin/all-in', '/admin/abwesenheiten', '/admin/mitarbeiter', '/admin/mitarbeiter/import', '/admin/mitarbeiter/angaben', `/admin/mitarbeiter/${p.id}`, `/admin/mitarbeiter/${p.id}?tab=urlaub`, `/admin/mitarbeiter/${p.id}?tab=stammdaten`, `/admin/mitarbeiter/${p.id}?tab=onboarding`, '/admin/mitarbeiter/neu', '/admin/kosten', '/admin/mitteilungen', '/admin/dokumente', '/admin/dokumente/neu', '/admin/projekte', '/admin/projekte/ohne', '/admin/import', '/admin/einstellungen', '/admin/protokoll', ...own]) {
+      const own = ['/app', '/app/mitteilungen', '/app/dokumente', '/app/woche', '/app/monat', '/app/abwesenheiten', '/app/verfuegbarkeit', '/app/fahrten', '/app/dienstreisen', '/app/auslagen', '/app/arbeitsscheine', '/app/profil'];
+      for (const path of lang ? own : ['/admin', '/admin/freigaben', '/admin/dienstplan', '/admin/rufbereitschaft', '/admin/mitarbeiter/arbeitszeit', '/admin/export', '/admin/export/pruefmappe', '/admin/export/importdatei', '/admin/auva-zuschuss', '/admin/all-in', '/admin/abwesenheiten', '/admin/mitarbeiter', '/admin/mitarbeiter/import', '/admin/mitarbeiter/angaben', `/admin/mitarbeiter/${p.id}`, `/admin/mitarbeiter/${p.id}?tab=urlaub`, `/admin/mitarbeiter/${p.id}?tab=stammdaten`, `/admin/mitarbeiter/${p.id}?tab=onboarding`, '/admin/mitarbeiter/neu', '/admin/kosten', '/admin/mitteilungen', '/admin/dokumente', '/admin/dokumente/neu', '/admin/projekte', '/admin/arbeitsscheine', '/admin/projekte/ohne', '/admin/import', '/admin/einstellungen', '/admin/protokoll', ...own]) {
         await page.goto(path);
         // phones use other fonts than this machine: letters that are about a tenth wider still have to fit
         for (const wider of [false, true]) {
@@ -2675,7 +2673,7 @@ test('a hold keeps a person out of the yearly deletion', async ({ browser }) => 
 test('the tables of the office fit a phone without sliding them', async ({ browser }) => {
   const owner = await ownerContext(browser, { width: 360, height: 740 });
   const page = await owner.newPage();
-  for (const path of ['/admin', '/admin/mitarbeiter', '/admin/export', '/admin/projekte', '/admin/protokoll']) {
+  for (const path of ['/admin', '/admin/mitarbeiter', '/admin/export', '/admin/projekte', '/admin/arbeitsscheine', '/admin/protokoll']) {
     await page.goto(path);
     const table = page.locator('table').first();
     await expect(table, path).toBeVisible();

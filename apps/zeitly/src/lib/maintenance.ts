@@ -157,6 +157,7 @@ export async function retentionDue(db: DbClient, orgId: string): Promise<string 
          or exists (select 1 from zt_trips where org_id = $1 and date <= $2::date and ${FREE})
          or exists (select 1 from zt_journeys where org_id = $1 and ${LAST_DAY} <= $2::date and ${FREE})
          or exists (select 1 from zt_expenses where org_id = $1 and date <= $2::date and ${FREE})
+         or exists (select 1 from zt_work_slips where org_id = $1 and date <= $2::date and ${FREE})
          or exists (select 1 from zt_payroll_questions where org_id = $1 and make_date(year, month, 1) <= $2::date and (user_id is null or ${FREE}))
          or exists (select 1 from zt_account_bookings where org_id = $1 and make_date(year, month, 1) <= $2::date and ${FREE})
          or exists (select 1 from zt_pay_terms t where ${OLD_SALARY})
@@ -415,6 +416,7 @@ export async function runRetention(db: Db, orgId: string, actor: AuditActor): Pr
     await c.query(`delete from zt_trips where org_id = $1 and date <= $2::date and ${FREE}`, [orgId, cutoffDate]);
     await c.query(`delete from zt_journeys where org_id = $1 and ${LAST_DAY} <= $2::date and ${FREE}`, [orgId, cutoffDate]);
     await c.query(`delete from zt_expenses where org_id = $1 and date <= $2::date and ${FREE}`, [orgId, cutoffDate]);
+    await c.query(`delete from zt_work_slips where org_id = $1 and date <= $2::date and ${FREE}`, [orgId, cutoffDate]);
     await c.query(`delete from zt_shifts where org_id = $1 and date <= $2::date and (user_id is null or ${FREE})`, [orgId, cutoffDate]);
     await audit(c, actor, orgId, 'retention.run', 'org', orgId, null, result);
     return result;

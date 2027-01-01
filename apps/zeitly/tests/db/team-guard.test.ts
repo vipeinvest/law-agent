@@ -47,6 +47,7 @@ const ROUTES: Record<string, 'person' | 'week' | 'export' | 'admin' | 'payroll' 
   'admin/trips': 'admin', // tests/db/trips.test.ts
   'admin/journeys': 'admin', // tests/db/journeys.test.ts
   'admin/expenses': 'admin', // tests/db/expenses.test.ts
+  'admin/slips': 'admin', // tests/db/work-slips.test.ts
   'admin/org': 'admin',
   'admin/trade': 'admin',
   'admin/places': 'admin',
@@ -115,6 +116,9 @@ const ROUTES: Record<string, 'person' | 'week' | 'export' | 'admin' | 'payroll' 
   trips: 'self', // tests/db/trips.test.ts
   'export/journeys': 'self', // those of everybody for admins and payroll: tests/db/journeys.test.ts
   journeys: 'self', // tests/db/journeys.test.ts
+  'export/slips': 'admin', // tests/db/work-slips.test.ts
+  slips: 'self', // tests/db/work-slips.test.ts
+  'slips/[id]': 'self', // also for admins: tests/db/work-slips.test.ts
   'export/expenses': 'self', // those of everybody for admins and payroll: tests/db/expenses.test.ts
   expenses: 'self', // tests/db/expenses.test.ts
   'expenses/[id]': 'self', // also for admins and payroll: tests/db/expenses.test.ts

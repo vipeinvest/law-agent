@@ -1,6 +1,7 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import ExcelJS from 'exceljs';
 import { expect, test, type Page } from '@playwright/test';
+import { setOffline } from './offline';
 import { signIn } from './sign-in';
 
 test('a company registers itself and sees its first steps', async ({ page }) => {
@@ -574,22 +575,27 @@ test('a visitor sees whether an all-in salary is enough for the year', async ({ 
   await ctx.close();
 });
 
+/** A company of its own, so that its settings are nobody else's. */
+async function registerCompany(page: Page, company: string, owner: string, email: string) {
+  await page.goto('/registrieren');
+  await page.waitForLoadState('networkidle');
+  await page.getByLabel('Firma', { exact: true }).fill(company);
+  await page.getByLabel('Dein Name').fill(owner);
+  await page.getByLabel('Deine E-Mail-Adresse').fill(email);
+  await page.getByLabel(/Ich registriere mich für ein Unternehmen/).check();
+  await page.getByRole('button', { name: 'Weiter' }).click();
+  await page.getByLabel('6-stelliger Code').fill((await page.getByTestId('demo-code').textContent())!.match(/\d{6}/)![0]);
+  await page.getByRole('button', { name: 'Firma anlegen' }).click();
+  await page.waitForURL('**/admin');
+}
+
 test('a workshop: whoever works on a new job enters it, on the phone and at the tablet', async ({ browser, baseURL }) => {
   test.setTimeout(120_000);
   const tag = Array.from({ length: 6 }, () => String.fromCharCode(97 + Math.floor(Math.random() * 26))).join('');
   const headers = { 'x-forwarded-for': `10.91.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}` };
   const office = await browser.newContext({ baseURL, extraHTTPHeaders: headers, viewport: { width: 1280, height: 900 } });
   const page = await office.newPage();
-  await page.goto('/registrieren');
-  await page.waitForLoadState('networkidle');
-  await page.getByLabel('Firma', { exact: true }).fill(`Kfz ${tag} GmbH`);
-  await page.getByLabel('Dein Name').fill('Sabine Huber');
-  await page.getByLabel('Deine E-Mail-Adresse').fill(`sabine@${tag}.at`);
-  await page.getByLabel(/Ich registriere mich für ein Unternehmen/).check();
-  await page.getByRole('button', { name: 'Weiter' }).click();
-  await page.getByLabel('6-stelliger Code').fill((await page.getByTestId('demo-code').textContent())!.match(/\d{6}/)![0]);
-  await page.getByRole('button', { name: 'Firma anlegen' }).click();
-  await page.waitForURL('**/admin');
+  await registerCompany(page, `Kfz ${tag} GmbH`, 'Sabine Huber', `sabine@${tag}.at`);
 
   await page.goto('/admin/projekte');
   await page.waitForLoadState('networkidle');
@@ -680,5 +686,112 @@ test('a workshop: whoever works on a new job enters it, on the phone and at the 
   await expect(page.getByRole('button', { name: 'GU 77 XY bearbeiten' })).toHaveCount(0);
   await page.getByRole('button', { name: '1 abgeschlossenes Projekt zeigen' }).click();
   await expect(page.getByRole('button', { name: 'GU 77 XY bearbeiten' })).toBeVisible();
+  await office.close();
+});
+
+test('an installer: the customer signs on the phone, also in the cellar, and the office bills it', async ({ browser, baseURL }) => {
+  test.setTimeout(120_000);
+  const tag = `inst${Date.now()}`;
+  const headers = { 'x-forwarded-for': `10.92.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}` };
+  const office = await browser.newContext({ baseURL, extraHTTPHeaders: headers });
+  const page = await office.newPage();
+  await registerCompany(page, `Wagner ${tag} GmbH`, 'Petra Wagner', `petra@${tag}.at`);
+  const person = await office.request.post('/api/admin/users', { data: { email: `dejan@${tag}.at`, name: 'Dejan Kovač', role: 'employee', personnelNo: null, managerId: null, employment: { weeklyMinutes: 2310, workDays: [1, 2, 3, 4, 5], recordMode: 'full', gleitzeit: false, vacationDaysPerYear: 25, openingBalanceMinutes: 0, allIn: false, startDate: '2026-01-01' } } });
+  expect(person.status(), await person.text()).toBe(201);
+  expect((await office.request.post('/api/admin/projects', { data: { code: 'S-12', name: 'Bad Steiner', customer: 'Familie Steiner' } })).ok()).toBe(true);
+  await page.goto('/admin/projekte');
+  await page.waitForLoadState('networkidle');
+  await page.getByTestId('slip-rule').getByRole('checkbox').check();
+  await expect(page.getByTestId('slip-rule').getByRole('link', { name: 'Arbeitsscheine ansehen' })).toBeVisible();
+
+  const pocket = await browser.newContext({ baseURL, extraHTTPHeaders: headers, viewport: { width: 360, height: 740 } });
+  const phone = await pocket.newPage();
+  await phone.goto('/login');
+  await signIn(phone, `dejan@${tag}.at`);
+  await phone.goto('/app');
+  await phone.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
+  const kept = () => phone.evaluate(async () => !!(await caches.match('/app/arbeitsscheine')));
+  await expect.poll(kept).toBe(true); // before the page was ever opened
+
+  const shot = async (name: string) => process.env.SHOT && (await phone.screenshot({ path: `${process.env.SHOT}/${name}.png`, fullPage: true }));
+  const sign = async () => {
+    const box = (await phone.getByTestId('signature').boundingBox())!;
+    await phone.mouse.move(box.x + 40, box.y + 70);
+    await phone.mouse.down();
+    for (let i = 1; i <= 30; i++) await phone.mouse.move(box.x + 40 + i * 7, box.y + 50 + 30 * Math.sin(i / 2));
+    await phone.mouse.up();
+  };
+  const fits = async () => expect(await phone.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+
+  await phone.getByRole('link', { name: 'Arbeitsscheine' }).click();
+  await phone.waitForURL('**/app/arbeitsscheine');
+  await phone.waitForLoadState('networkidle');
+  await phone.getByRole('button', { name: 'Neuer Arbeitsschein' }).click();
+  await phone.getByRole('button', { name: 'Weiter zur Unterschrift' }).click();
+  await expect(phone.getByRole('alert').filter({ hasText: 'für wen du gearbeitet hast' })).toBeVisible();
+  await phone.getByLabel('Projekt', { exact: true }).selectOption({ label: 'S-12 – Bad Steiner' });
+  await expect(phone.getByLabel('Kunde', { exact: true })).toHaveValue('Familie Steiner');
+  await phone.getByLabel('Was wurde gemacht?').fill('Waschtisch montiert');
+  await phone.getByLabel('Material, eine Zeile je Posten').fill('1 Siphon\n2 Eckventile');
+  await phone.getByLabel('Arbeit', { exact: true }).fill('3:30');
+  await phone.getByLabel('Fahrzeit', { exact: true }).fill('0:30');
+  await phone.getByRole('button', { name: 'Weitere Person' }).click();
+  await phone.getByRole('group', { name: 'Weitere Person' }).getByLabel('Name').fill('Lehrling Jonas');
+  await phone.getByRole('group', { name: 'Weitere Person' }).getByLabel('Stunden').fill('3:30');
+  await fits();
+  await shot('schein-form');
+  // the phone loads the page anew after a call
+  await phone.reload();
+  await expect(phone.getByLabel('Was wurde gemacht?')).toHaveValue('Waschtisch montiert');
+  await phone.getByRole('button', { name: 'Weiter zur Unterschrift' }).click();
+  const paper = phone.getByTestId('slip-sign');
+  await expect(paper).toContainText('7:30 h');
+  await paper.getByRole('button', { name: 'Unterschreiben', exact: true }).click();
+  await expect(paper.getByRole('alert')).toContainText('im Feld unterschreiben');
+  await paper.getByLabel('Name in Blockschrift').fill('EVA STEINER');
+  await sign();
+  await fits();
+  await shot('schein-unterschrift');
+  await paper.getByRole('button', { name: 'Unterschreiben', exact: true }).click();
+  await expect(phone.getByRole('status')).toContainText('Arbeitsschein Nr. 1 gespeichert.');
+  await expect(phone.getByTestId('slips')).toContainText('Familie Steiner');
+  await shot('schein-fertig');
+
+  // the cellar: the page opens from the phone, and the signature waits there
+  await expect(phone.getByLabel('Was wurde gemacht?')).toHaveCount(0);
+  await setOffline(pocket, true);
+  await phone.reload();
+  await phone.getByRole('button', { name: 'Neuer Arbeitsschein' }).click();
+  await phone.getByLabel('Kunde', { exact: true }).fill('Hausverwaltung Moser');
+  await phone.getByLabel('Was wurde gemacht?').fill('Heizung entlüftet');
+  await phone.getByRole('button', { name: 'Weiter zur Unterschrift' }).click();
+  await paper.getByLabel('Name in Blockschrift').fill('K. MOSER');
+  await sign();
+  await paper.getByRole('button', { name: 'Unterschreiben', exact: true }).click();
+  await expect(phone.getByText('wird gesendet, sobald du wieder Netz hast')).toBeVisible();
+  await expect(phone.getByTestId('slips-waiting')).toContainText('Ein Arbeitsschein wartet');
+  await shot('schein-keller');
+  await setOffline(pocket, false);
+  await expect(phone.getByTestId('slips-waiting')).toHaveCount(0);
+  await expect(phone.getByTestId('slips')).toContainText('Hausverwaltung Moser');
+  await expect(phone.getByText('sobald du wieder Netz hast')).toHaveCount(0);
+  await pocket.close();
+
+  // the office: both on paper, and ticked off once they are on the invoice
+  await page.goto('/admin/projekte');
+  await page.getByRole('link', { name: '2 Arbeitsscheine sind noch nicht verrechnet' }).click();
+  const list = page.getByTestId('office-slips');
+  await expect(list).toContainText('Nr. 2');
+  await expect(list).toContainText('in den Zeiten steht dazu nichts'); // four hours signed, none recorded
+  await page.waitForLoadState('networkidle');
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/schein-buero.png`, fullPage: true });
+  const pdf = await office.request.get('/api/export/slips?offen=1');
+  expect([pdf.status(), pdf.headers()['content-type']]).toEqual([200, 'application/pdf']);
+  if (process.env.SHOT) writeFileSync(`${process.env.SHOT}/scheine.pdf`, await pdf.body());
+  await page.getByLabel('Alle 2 auswählen').check();
+  await page.getByRole('button', { name: '2 als verrechnet markieren' }).click();
+  await expect(page.getByText('Alle Arbeitsscheine sind verrechnet.')).toBeVisible();
+  await page.getByRole('link', { name: 'Alle', exact: true }).click();
+  await expect(list.getByText('verrechnet am')).toHaveCount(2);
   await office.close();
 });

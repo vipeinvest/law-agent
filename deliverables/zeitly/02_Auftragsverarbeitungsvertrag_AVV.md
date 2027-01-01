@@ -42,7 +42,7 @@ Der Auftragsverarbeiter verarbeitet die Daten nicht für eigene Zwecke, insbeson
 
 ## § 3 Datenkategorien und betroffene Personen
 
-(1) **Kategorien betroffener Personen:** Arbeitnehmerinnen und Arbeitnehmer des Verantwortlichen (einschließlich freier Dienstnehmer, Lehrlinge, geringfügig Beschäftigte), Vorgesetzte, Administratoren sowie Nutzer der Lohnverrechnung; über den Personalfragebogen auch Kinder und Notfallkontakte; bei Beschäftigten unter 18 auch deren gesetzliche Vertretung.
+(1) **Kategorien betroffener Personen:** Arbeitnehmerinnen und Arbeitnehmer des Verantwortlichen (einschließlich freier Dienstnehmer, Lehrlinge, geringfügig Beschäftigte), Vorgesetzte, Administratoren sowie Nutzer der Lohnverrechnung; über den Personalfragebogen auch Kinder und Notfallkontakte; über Arbeitsscheine auch Kundinnen und Kunden des Verantwortlichen, die unterschreiben; bei Beschäftigten unter 18 auch deren gesetzliche Vertretung.
 
 (2) **Kategorien personenbezogener Daten:**
 
@@ -61,6 +61,7 @@ Der Auftragsverarbeiter verarbeitet die Daten nicht für eigene Zwecke, insbeson
 | Fahrten mit dem eigenen Fahrzeug (falls verwendet) | Datum, Strecke, Zweck, Fahrzeugart, Kilometer, Zahl der Mitfahrenden, Kilometerstand; von der Person eingetragen, keine Ortung |
 | Dienstreisen (falls verwendet) | Abreise und Rückkehr mit Uhrzeit, Ziel, Land, Zweck, Zahl der Nächte und der bezahlten Essen; von der Person eingetragen |
 | Auslagen (falls verwendet) | Datum, Art, Zweck, Betrag, Foto oder PDF des Belegs, Stand der Auszahlung; von der Person eingetragen |
+| Arbeitsscheine (falls verwendet) | Name der ausführenden Person, Datum, Kunde oder Auftrag, Arbeiten, Material, Stunden; Name und Unterschrift des Kunden oder seiner Vertretung |
 | Rückfragen der Lohnverrechnung (falls verwendet) | Frage und Antwort zu einem Monat, betroffene Person, Verfasser:innen und Zeitpunkte |
 | Personalfragebogen (falls verwendet) | Geburtsdatum und -ort, Staatsbürgerschaft, Familienstand, Adresse, Kontakt, Notfallkontakt, Sozialversicherungsnummer, Bankverbindung, Angaben für Lohnsteuer und Familienbonus (auch zu Kindern), hochgeladene Unterlagen (Ausweis, e-card, Meldezettel, Aufenthaltstitel, Bankkarte) |
 | Stempeln am Tablet (falls verwendet) | Name in der Liste, PIN als Prüfwert |

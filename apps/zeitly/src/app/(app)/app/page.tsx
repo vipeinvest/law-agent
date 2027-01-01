@@ -37,7 +37,9 @@ import { calendarLink } from '@/lib/calendar-link';
 import { expenseRules } from '@/domain/expenses';
 import { journeyRules } from '@/domain/journeys';
 import { tripRules } from '@/domain/trips';
-import { Briefcase, Car, ReceiptText } from 'lucide-react';
+import { Briefcase, Car, FileSignature, ReceiptText } from 'lucide-react';
+import { SlipsWaiting } from '@/components/SlipsWaiting';
+import { workSlips } from '@/lib/work-slips';
 import { planAround } from '@/lib/roster';
 import { handovers } from '@/lib/handover';
 import { swapQuestions, swapsOn } from '@/lib/swaps';
@@ -59,8 +61,14 @@ export default async function HomePage({ searchParams }: { searchParams: { schic
   if (s.user.role === 'payroll') redirect('/admin/export');
   const journeys = journeyRules(s.org.settings).on;
   const receipts = expenseRules(s.org.settings).on;
-  const expenses = (tripRules(s.org.settings).on || journeys || receipts) && (
+  const slips = workSlips(s.org);
+  const expenses = (tripRules(s.org.settings).on || journeys || receipts || slips) && (
     <div className="flex flex-wrap gap-2">
+      {slips && (
+        <Link href="/app/arbeitsscheine" className="btn-secondary w-full sm:w-auto">
+          <FileSignature className="w-4 h-4" /> {t('Arbeitsscheine')}
+        </Link>
+      )}
       {tripRules(s.org.settings).on && (
         <Link href="/app/fahrten" className="btn-secondary w-full sm:w-auto">
           <Car className="w-4 h-4" /> {t('Fahrt mit dem eigenen Fahrzeug')}
@@ -154,6 +162,7 @@ export default async function HomePage({ searchParams }: { searchParams: { schic
       )}
 
       {expenses}
+      {slips && <SlipsWaiting userId={s.user.id} />}
       <DutyCard duties={duties} over={closed} t={t} />
       <NewNotices notices={notices} timeZone={tz} />
       <NewDocuments documents={await documentsFor(db, s.org.id, s.user.id, { unopened: true })} />
