@@ -2221,7 +2221,9 @@ test('the file for the payroll program gets the columns that program wants', asy
   await page.evaluate(() => localStorage.setItem('zt:lohnformat', JSON.stringify({ format: { columns: [{ key: 'pn' }, { key: 'code' }, { key: 'qty' }], separator: '|', decimal: '.', header: false, charset: 'utf-8', without: ['balanceEnd', 'premium', 'sick'] }, codes: { normal: '0815', premium: '7', sick: '0815' } })));
   await page.reload();
   await page.getByTestId('tried-format').getByRole('button', { name: 'Übernehmen' }).click();
-  await expect(preview).toContainText(/^\s*[^|]+\|0815\|\d+\.\d\d/);
+  // no headings any more; whose line comes first depends on who was there in the month before
+  await expect(preview).toContainText(/^\s*[^|]*\|\d+\|-?\d+\.\d\d/);
+  await expect(preview).toContainText(/\|0815\|\d+\.\d\d/);
   await expect(page.getByTestId('tried-format')).toHaveCount(0);
   await expect(page.getByTestId('adopted-format')).toContainText('noch nicht gespeichert');
   await expect(page.getByLabel('Nummer für Krankenstand')).toHaveValue('2100'); // left out there
@@ -3921,6 +3923,11 @@ test('several days are entered in one go, by the person and from a paper sheet b
   await sheet.getByLabel('Pause (min), alle Tage').fill('30');
   await sheet.getByRole('button', { name: 'In alle Tage übernehmen' }).click();
   await expect(rows.first()).toContainText('8:00 h');
+  // half days, as on 24 and 31 December, are left to the person
+  for (const half of await rows.filter({ hasText: 'halber Tag' }).all()) {
+    await half.getByLabel(/^Beginn/).fill('08:00');
+    await half.getByLabel(/^Ende/).fill('12:00');
+  }
   // the last day stays open, the second one was shorter
   await rows.last().getByRole('button', { name: /leeren$/ }).click();
   await rows.nth(1).getByLabel(/^Ende/).fill('12:00');

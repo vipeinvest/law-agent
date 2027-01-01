@@ -378,7 +378,7 @@ export function EmployeeForm({ initial, version: opened, managers, departments, 
             {emp.recordsTime !== false && vacationField}
             {emp.recordsTime !== false && startField}
             {emp.recordsTime !== false && termFields}
-            <More fresh={!v.id} what="Geringfügig, Zeiterfassung ab, Startsaldo, Gleitzeit, All-in, Kostensatz, Alter unter 18, Austritt">
+            <More fresh={!v.id} what="Zeiterfassung ab, geringfügig, Startsaldo, Gleitzeit, All-in, Kostensatz, Alter unter 18, Austritt">
               <Field label="Erfassungsart" htmlFor="e-rm" hint="„Nur Dauer“ nur bei weitgehend selbstbestimmter Arbeitszeit/Arbeitsort (§ 26 Abs 3 AZG).">
                 <select id="e-rm" className="input" value={emp.recordMode} onChange={(e) => setEmp({ recordMode: e.target.value as Employment['recordMode'] })}>
                   <option value="full">Beginn, Ende, Pausen</option>

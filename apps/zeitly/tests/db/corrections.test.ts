@@ -123,7 +123,7 @@ describe('taking a correction over', () => {
     expect(after.period!.submitted_at).toBe(before.period!.submitted_at);
     expect([after.submission, after.changedAfterSubmission, after.recalculatedAfterSubmission]).toEqual([{ by: 'employee', name: 'Lukas Eigen' }, true, false]);
     const pdf = (await pdfText(new Uint8Array(await (await call(lukas, journal.GET, { url: '/?year=2026&month=10' })).res.arrayBuffer()))).replace(/\s+/g, ' ');
-    expect(pdf).toMatch(/Auf Antrag geändert: Buchung 6\.10\.2026: 08:00 – 18:30 statt 08:00 – 16:30 · beantragt am \S+2026 von Lukas Eigen/);
+    expect(pdf).toMatch(/Auf Antrag geändert: Buchung 6\.10\.2026: 08:00 – 18:30 statt 08:00 – 16:30 · beantragt am \S+20\d\d von Lukas Eigen/);
     expect(pdf).toContain('Nach der Bestätigung geändert');
     expect((await mails()).at(-1)).toEqual({ to_email: await email(lukas), subject: 'Korrekturantrag entschieden' });
     expect((await decide(id)).body.error).toBe('Der Antrag wurde schon entschieden.');
