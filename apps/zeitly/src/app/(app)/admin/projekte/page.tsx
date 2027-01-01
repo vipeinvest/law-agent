@@ -5,8 +5,10 @@ import { hasRole, requireSession } from '@/lib/auth';
 import { fmtEuro, fmtH, fmtMonth } from '@/lib/format';
 import { prevMonth } from '@/lib/period';
 import { costlyProjects, NO_PROJECT, projectsFor, projectProgress, projectTotals, tightBudgets, usedOf, type ProjectTotal, type RatedProject } from '@/lib/project-report';
+import { staffProjects, usualRate } from '@/lib/staff-projects';
 import { EmptyState, PageHeader } from '@/components/ui';
 import { Budget, ProjectsTable, type Used } from './ProjectsTable';
+import { StaffProjects } from './StaffProjects';
 import { TightBudgets } from './TightBudgets';
 
 export const dynamic = 'force-dynamic';
@@ -65,6 +67,7 @@ export default async function ProjectsPage() {
         </div>
       )}
       <ProjectsTable projects={projects.map((p) => ({ id: p.id, code: p.code, name: p.name, customer: p.customer, costCenter: p.cost_center, color: p.color, billable: p.billable, active: p.active, rate: p.rate, helperRate: p.helperRate, travelRate: p.travelRate, byGroup: p.byGroup, monthlyPrice: p.monthlyPrice, plannedMinutes: p.plannedMinutes, fixedPrice: p.fixedPrice, budgetMinutes: p.budgetMinutes, priorMinutes: p.priorMinutes, progress: usedOf(progress[p.id]), now: month(p, hours[p.id], false), before: month(p, last[p.id]) }))} />
+      <StaffProjects allowed={staffProjects(s.org)} rate={usualRate(s.org)} open={projects.filter((p) => p.active).length} />
     </div>
   );
 }

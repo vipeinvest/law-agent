@@ -1,5 +1,7 @@
 import type { ReactNode } from 'react';
 import { AfterTrial } from '@/components/after-trial';
+import { ProjectChoice } from '@/components/ProjectSelect';
+import { mayAddProject, recentProjects } from '@/lib/staff-projects';
 import { trialOf } from '@/lib/trial';
 import { headers } from 'next/headers';
 import { requireSession, isManagerOrAbove, sessionContext } from '@/lib/auth';
@@ -34,6 +36,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
   const t = inAdmin ? de : makeT(lang, dict);
   const pending = manager ? await waitingCount(await getDb(), s.user) : 0;
   const office = s.user.role === 'payroll'; // reads and exports only, has no times of its own
+  const recent = inAdmin || office ? [] : await recentProjects(await getDb(), s.user.id);
   const items = (inAdmin || office) && manager ? adminNav(s.user.role, pending) : employeeNav();
   const several = office || (await hasSeveralAccounts(await getDb(), s));
   const switchTo = office ? undefined : manager ? (inAdmin ? { href: '/app', label: 'Meine Zeiten' } : { href: '/admin', label: tk('Team & Verwaltung') }) : undefined;
@@ -51,7 +54,9 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
             <QueuePanel userId={s.user.id} timeZone={s.org.time_zone} />
             <ClosingBanner org={s.org} user={s.user} t={t} />
             <TrialBanner org={s.org} user={s.user} t={t} />
-            <AfterTrial over={!!trialOf(s.org)?.over}>{children}</AfterTrial>
+            <AfterTrial over={!!trialOf(s.org)?.over}>
+              <ProjectChoice mayAdd={mayAddProject(s.org, s.user)} recent={recent}>{children}</ProjectChoice>
+            </AfterTrial>
           </main>
         </div>
         <BottomNav items={items} more={inAdmin && manager} edge={edge} />

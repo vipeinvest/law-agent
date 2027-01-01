@@ -1,10 +1,11 @@
 'use client';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import clsx from 'clsx';
-import { CalendarDays, Clock, Coffee, Delete, Play, Square } from 'lucide-react';
+import { Briefcase, CalendarDays, Clock, Coffee, Delete, Play, Square } from 'lucide-react';
 import { Badge, Spinner } from '@/components/ui';
 import { formatMinutes, toISODate } from '@/domain/time';
 import { clockEnd, clockSeconds, maxClockMinutes, sameInstant, toClock, typedBreak, type TimerAction } from '@/lib/clock';
+import { projectLabel } from '@/components/ProjectSelect';
 import { LanguageOf, useT } from '@/i18n/client';
 import { de, HTML_LANG, LANG_NAMES, LANGS, tk, type Lang, type T } from '@/i18n/core';
 import { loadT } from '@/i18n/load';
@@ -13,11 +14,12 @@ import { newId } from '@/lib/offline-queue';
 import type { TabletView } from '@/lib/tablet';
 import type { LeaveAct, LeaveView } from '@/lib/tablet-leave';
 import type { TimesAct, TimesView } from '@/lib/tablet-times';
+import { Jobs, type Job } from './Jobs';
 import { Leave } from './Leave';
 import { Back, type PageAnswer, type Person } from './parts';
 import { Times } from './Times';
 
-type Action = 'start' | 'stop' | 'break_start' | 'break_end';
+type Action = 'start' | 'switch' | 'stop' | 'break_start' | 'break_end';
 type Step =
   | { kind: 'names' }
   | { kind: 'pin'; person: Person; error?: string }
@@ -73,7 +75,7 @@ interface Pages {
 }
 type Page = keyof Pages;
 type AskPage = <K extends Page>(kind: K, userId: string, pin: string, act?: Pages[K]['act']) => Promise<PageAnswer<Pages[K]['view']>>;
-type Ask = (userId: string, pin: string, act?: TimerAction & { clientId: string }, read?: string) => Promise<Answer>;
+type Ask = (userId: string, pin: string, act?: TimerAction & { clientId: string; newProject?: { name: string } }, read?: string) => Promise<Answer>;
 
 export function TabletClock({ people: initial, orgName, tabletName, timeZone, now: serverNow }: { people: Person[]; orgName: string; tabletName: string; timeZone: string; now: string }) {
   const [people, setPeople] = useState(initial);
@@ -482,7 +484,7 @@ function Note({ notices, timeZone, busy, onRead }: { notices: TabletView['notice
   );
 }
 
-const TITLES: Record<Action, string> = { start: tk('Eingestempelt'), stop: tk('Ausgestempelt'), break_start: tk('Pause begonnen'), break_end: tk('Pause beendet') };
+const TITLES: Record<Action, string> = { start: tk('Eingestempelt'), switch: tk('Auftrag gewechselt'), stop: tk('Ausgestempelt'), break_start: tk('Pause begonnen'), break_end: tk('Pause beendet') };
 
 function Own({ step, now, time, ask, askPage, timeZone, onBusy, onStep }: { step: Extract<Step, { kind: 'open' }>; now: number; time: () => number; ask: Ask; askPage: AskPage; timeZone: string; onBusy: (b: boolean) => void; onStep: (s: Step) => void }) {
   const t = useT();
@@ -491,7 +493,16 @@ function Own({ step, now, time, ask, askPage, timeZone, onBusy, onStep }: { step
   const seconds = clockSeconds(clock, now);
   const startedAt = clock.startedAt;
   const forgotten = !!startedAt && now - new Date(startedAt).getTime() > maxClockMinutes(clock.type) * 60_000;
-  const [projectId, setProjectId] = useState((clock.startedAt ? clock.projectId : view.project) ?? '');
+  const running = startedAt ? (view.projects.find((p) => p.id === clock.projectId) ?? null) : null;
+  /** For the clock that is about to start. */
+  const [job, setJob] = useState<Job>(() => {
+    const p = view.projects.find((x) => x.id === view.project);
+    return p ? { id: p.id, name: projectLabel(p) } : null;
+  });
+  const [choosing, setChoosing] = useState(false);
+  const jobs = view.projects.length > 0 || view.mayAdd;
+  /** A few are chosen at a glance. */
+  const few = view.projects.length <= 8 && !view.mayAdd;
   const [end, setEnd] = useState('');
   const [pause, setPause] = useState('');
   const [sending, setSending] = useState<'first' | 'again' | null>(null);
@@ -512,9 +523,9 @@ function Own({ step, now, time, ask, askPage, timeZone, onBusy, onStep }: { step
     onStep(sent.current ? { kind: 'unsure', person, ...sent.current } : { kind: 'names' });
   }
 
-  async function press(action: Action, endedAt?: string, breakMinutes?: number) {
+  async function press(action: Action, { endedAt, breakMinutes, on = null }: { endedAt?: string; breakMinutes?: number; on?: Job } = {}) {
     const at = new Date(time()).toISOString();
-    const act = { action, at, endedAt, breakMinutes, clientId: newId(), startedAt: action === 'start' ? undefined : (startedAt ?? undefined), projectId: action === 'start' ? projectId || null : undefined };
+    const act = { action, at, endedAt, breakMinutes, clientId: newId(), startedAt: action === 'start' ? undefined : (startedAt ?? undefined), ...(action !== 'start' && action !== 'switch' ? {} : on && !('id' in on) ? { newProject: { name: on.name } } : { projectId: on?.id ?? null }) };
     setError(null);
     sent.current = { action, at };
     setSending('first');
@@ -545,7 +556,7 @@ function Own({ step, now, time, ask, askPage, timeZone, onBusy, onStep }: { step
       setPause('');
       return onStep({ ...step, view: a.view, notice: t('Gebucht bis {time}.', { time: fmtTime(endedAt, timeZone) }) });
     }
-    const text = booked ? t('um {time}, {hours} h gebucht', { time: fmtTime(at, timeZone), hours: formatMinutes(booked.minutes) }) : t('um {time}', { time: fmtTime(at, timeZone) });
+    const text = [booked ? t('um {time}, {hours} h gebucht', { time: fmtTime(at, timeZone), hours: formatMinutes(booked.minutes) }) : t('um {time}', { time: fmtTime(at, timeZone) }), action === 'switch' && (on?.name ?? t('Kein Projekt'))].filter(Boolean).join(': ');
     onStep(a.view.notices?.length ? { kind: 'news', person, pin, title: `${t(TITLES[action])} ${text}`, notices: a.view.notices } : { kind: 'done', person, title: t(TITLES[action]), text });
   }
 
@@ -586,13 +597,27 @@ function Own({ step, now, time, ask, askPage, timeZone, onBusy, onStep }: { step
     if (new Date(endedAt).getTime() - new Date(startedAt).getTime() > maxClockMinutes(clock.type) * 60_000) return setError(t('Das wären mehr als {n} Stunden. Bitte prüfe die Uhrzeit.', { n: maxClockMinutes(clock.type) / 60 }));
     const breakMinutes = typedBreak(pause);
     if (breakMinutes === null) return setError(tk('Bitte die Pause in Minuten angeben, z. B. 30.'));
-    press('stop', endedAt, breakMinutes || undefined);
+    press('stop', { endedAt, breakMinutes: breakMinutes || undefined });
   }
 
   const today = toISODate(new Date(now), timeZone);
   const moment = (iso: string) => `${toISODate(iso, timeZone) === today ? '' : `${fmtDate(toISODate(iso, timeZone), { weekday: true, year: false }, t)} `}${fmtTime(iso, timeZone)}`;
   const big = 'w-full !min-h-[84px] text-2xl';
   const label = (icon: ReactNode, text: string) => (sending ? <Spinner /> : <>{icon} {text}</>);
+  if (choosing)
+    return (
+      <Jobs
+        view={view}
+        current={startedAt ? clock.projectId : job && 'id' in job ? job.id : null}
+        title={startedAt ? t('Womit geht es jetzt weiter?') : t('Auftrag wählen')}
+        onBack={() => setChoosing(false)}
+        onPick={(on) => {
+          setChoosing(false);
+          if (startedAt) press('switch', { on });
+          else setJob(on);
+        }}
+      />
+    );
   return (
     <div className="max-w-2xl mx-auto">
       <Back onClick={leave} disabled={sending === 'first'}>{sending === 'again' ? t('Abbrechen') : t('Fertig')}</Back>
@@ -611,17 +636,22 @@ function Own({ step, now, time, ask, askPage, timeZone, onBusy, onStep }: { step
       <div className="mt-5 grid gap-3 sm:grid-cols-2">
         {!startedAt ? (
           <>
-            {view.projects.length > 0 && (
-              <select className="input !min-h-[60px] text-lg sm:col-span-2" value={projectId} onChange={(e) => setProjectId(e.target.value)} aria-label={t('Projekt / Kostenstelle')} disabled={!!sending}>
+            {jobs && few && (
+              <select className="input !min-h-[60px] text-lg sm:col-span-2" value={job && 'id' in job ? job.id : ''} onChange={(e) => setJob(view.projects.find((p) => p.id === e.target.value) ?? null)} aria-label={t('Projekt / Kostenstelle')} disabled={!!sending}>
                 <option value="">{t('Kein Projekt')}</option>
                 {view.projects.map((p) => (
                   <option key={p.id} value={p.id}>
-                    {p.code} – {p.name}
+                    {projectLabel(p)}
                   </option>
                 ))}
               </select>
             )}
-            <button className={clsx('btn-primary sm:col-span-2', big)} onClick={() => press('start')} disabled={!!sending}>
+            {jobs && !few && (
+              <button type="button" className="btn-secondary sm:col-span-2 !min-h-[60px] text-lg [overflow-wrap:anywhere]" onClick={() => setChoosing(true)} disabled={!!sending}>
+                <Briefcase className="w-6 h-6 shrink-0" /> {job?.name ?? t('Auftrag wählen')}
+              </button>
+            )}
+            <button className={clsx('btn-primary sm:col-span-2', big)} onClick={() => press('start', { on: job })} disabled={!!sending}>
               {label(<Play className="w-7 h-7" />, t('Einstempeln'))}
             </button>
           </>
@@ -647,6 +677,11 @@ function Own({ step, now, time, ask, askPage, timeZone, onBusy, onStep }: { step
           </form>
         ) : (
           <>
+            {jobs && (
+              <button className="btn-secondary sm:col-span-2 !min-h-[60px] text-lg flex-wrap [overflow-wrap:anywhere]" onClick={() => setChoosing(true)} disabled={!!sending} data-testid="tablet-switch">
+                <Briefcase className="w-6 h-6 shrink-0" /> {running && <span className="font-normal">{projectLabel(running)}</span>} {running ? t('Auftrag wechseln') : t('Auftrag wählen')}
+              </button>
+            )}
             <button className={clsx('btn-secondary', big)} onClick={() => press(clock.breakStartedAt ? 'break_end' : 'break_start')} disabled={!!sending}>
               {clock.breakStartedAt ? label(<Play className="w-7 h-7" />, t('Pause beenden')) : label(<Coffee className="w-7 h-7" />, t('Pause beginnen'))}
             </button>

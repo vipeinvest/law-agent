@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import ExcelJS from 'exceljs';
 import { expect, test, type Page } from '@playwright/test';
+import { signIn } from './sign-in';
 
 test('a company registers itself and sees its first steps', async ({ page }) => {
   await page.goto('/');
@@ -571,4 +572,113 @@ test('a visitor sees whether an all-in salary is enough for the year', async ({ 
     await page.screenshot({ path: `${process.env.SHOT}/allin-rechner-pc.png`, fullPage: true });
   }
   await ctx.close();
+});
+
+test('a workshop: whoever works on a new job enters it, on the phone and at the tablet', async ({ browser, baseURL }) => {
+  test.setTimeout(120_000);
+  const tag = Array.from({ length: 6 }, () => String.fromCharCode(97 + Math.floor(Math.random() * 26))).join('');
+  const headers = { 'x-forwarded-for': `10.91.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}` };
+  const office = await browser.newContext({ baseURL, extraHTTPHeaders: headers, viewport: { width: 1280, height: 900 } });
+  const page = await office.newPage();
+  await page.goto('/registrieren');
+  await page.waitForLoadState('networkidle');
+  await page.getByLabel('Firma', { exact: true }).fill(`Kfz ${tag} GmbH`);
+  await page.getByLabel('Dein Name').fill('Sabine Huber');
+  await page.getByLabel('Deine E-Mail-Adresse').fill(`sabine@${tag}.at`);
+  await page.getByLabel(/Ich registriere mich für ein Unternehmen/).check();
+  await page.getByRole('button', { name: 'Weiter' }).click();
+  await page.getByLabel('6-stelliger Code').fill((await page.getByTestId('demo-code').textContent())!.match(/\d{6}/)![0]);
+  await page.getByRole('button', { name: 'Firma anlegen' }).click();
+  await page.waitForURL('**/admin');
+
+  await page.goto('/admin/projekte');
+  await page.waitForLoadState('networkidle');
+  const rule = page.getByTestId('staff-projects');
+  await rule.getByLabel(/Alle dürfen beim Buchen selbst/).check();
+  await rule.getByLabel('Üblicher Satz pro Stunde, netto (€)').fill('98,50');
+  await rule.getByRole('button', { name: 'Übernehmen' }).click();
+  await expect(rule.getByRole('status')).toHaveText('Gespeichert.');
+
+  // on the phone, while the clock is running
+  const employment = { weeklyMinutes: 2310, workDays: [1, 2, 3, 4, 5], recordMode: 'full', gleitzeit: false, vacationDaysPerYear: 25, openingBalanceMinutes: 0, allIn: false, startDate: '2026-01-01' };
+  const person = async (name: string, email: string | null) => {
+    const made = await office.request.post('/api/admin/users', { data: { email, name, role: 'employee', personnelNo: null, managerId: null, employment } });
+    expect(made.status(), await made.text()).toBe(201);
+    return (await made.json()).user.id as string;
+  };
+  await person(`Emre ${tag}`, `emre@${tag}.at`);
+  const pocket = await browser.newContext({ baseURL, extraHTTPHeaders: headers, viewport: { width: 360, height: 740 } });
+  const phone = await pocket.newPage();
+  await phone.goto('/login');
+  await signIn(phone, `emre@${tag}.at`);
+  await phone.goto('/app');
+  await phone.waitForLoadState('networkidle');
+  await phone.getByRole('button', { name: 'Start', exact: true }).click();
+  await expect(phone.getByRole('button', { name: 'Stopp' })).toBeVisible();
+  const choice = phone.getByLabel('Projekt / Kostenstelle');
+  await choice.selectOption({ label: '+ Neuer Auftrag' });
+  const form = phone.getByTestId('new-project');
+  await form.getByLabel('Name, Nummer oder Kennzeichen').fill('W-12345A');
+  await form.getByLabel('Auftraggeber (optional)').fill('Familie Berger');
+  if (process.env.SHOT) await phone.screenshot({ path: `${process.env.SHOT}/auftrag-handy.png`, fullPage: true });
+  const saved = phone.waitForResponse((r) => r.url().endsWith('/api/timer') && r.request().method() === 'POST');
+  await form.getByRole('button', { name: 'Auftrag anlegen' }).click();
+  await expect(choice.locator('option:checked')).toHaveText('W-12345A');
+  expect((await saved).ok()).toBe(true); // right after the start nobody is asked from when on
+  await expect(phone.getByTestId('timer-change')).toHaveCount(0);
+  await phone.reload();
+  await expect(choice.locator('option:checked')).toHaveText('W-12345A');
+  expect(await phone.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+  await pocket.close();
+
+  // at the tablet, for somebody without an e-mail address
+  const name = `Franz ${tag}`;
+  const { pins } = await (await office.request.post('/api/pins', { data: { userIds: [await person(name, null)] } })).json();
+  const { code } = await (await office.request.post('/api/admin/tablets', { data: { name: 'Werkstatt' } })).json();
+  const wall = await browser.newContext({ baseURL, extraHTTPHeaders: headers, viewport: { width: 1024, height: 768 } });
+  const tablet = await wall.newPage();
+  await tablet.goto('/stempeluhr');
+  await tablet.waitForLoadState('networkidle');
+  await tablet.getByLabel('Code').fill(code);
+  await tablet.getByRole('button', { name: 'Verbinden' }).click();
+  const enter = async () => {
+    await tablet.getByRole('button', { name, exact: true }).click();
+    for (const d of pins[0].pin) await tablet.getByRole('button', { name: d, exact: true }).click();
+  };
+  await enter();
+  await tablet.getByRole('button', { name: 'Auftrag wählen' }).click();
+  await tablet.getByTestId('tablet-jobs').getByRole('button', { name: 'W-12345A', exact: true }).click();
+  await expect(tablet.getByRole('button', { name: 'W-12345A' })).toBeVisible();
+  await tablet.getByRole('button', { name: 'Einstempeln' }).click();
+  await expect(tablet.getByTestId('tablet-done')).toContainText('Eingestempelt');
+  await tablet.getByTestId('tablet-done').click();
+  await enter();
+  await expect(tablet.getByTestId('tablet-switch')).toContainText('W-12345A');
+  if (process.env.SHOT) await tablet.screenshot({ path: `${process.env.SHOT}/auftrag-tablet.png` });
+  await tablet.getByTestId('tablet-switch').click();
+  const jobs = tablet.getByTestId('tablet-jobs');
+  await jobs.getByLabel('Name, Nummer oder Kennzeichen').fill('GU 77 XY');
+  if (process.env.SHOT) await tablet.screenshot({ path: `${process.env.SHOT}/auftrag-tablet-neu.png` });
+  await jobs.getByRole('button', { name: '„GU 77 XY“ neu anlegen' }).click();
+  await expect(tablet.getByTestId('tablet-done')).toContainText('Auftrag gewechselt');
+  await expect(tablet.getByTestId('tablet-done')).toContainText('GU 77 XY');
+  await wall.close();
+
+  // the office sees both, with the usual rate; nothing of today is closed
+  await page.goto('/admin/projekte');
+  await page.waitForLoadState('networkidle');
+  await page.getByRole('button', { name: 'GU 77 XY bearbeiten' }).click();
+  await expect(page.getByLabel('Stundensatz netto (€)')).toHaveValue('98,50');
+  await page.getByRole('button', { name: 'Abbrechen' }).click();
+  await rule.getByRole('button', { name: 'Ansehen' }).click();
+  await expect(rule.getByRole('status')).toHaveText('Da ist nichts aufzuräumen.');
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/auftrag-buero.png`, fullPage: true });
+  // what is done is out of the way, and found again
+  await page.getByRole('button', { name: 'GU 77 XY bearbeiten' }).click();
+  await page.getByRole('checkbox', { name: 'aktiv', exact: true }).uncheck();
+  await page.getByRole('button', { name: 'Speichern' }).click();
+  await expect(page.getByRole('button', { name: 'GU 77 XY bearbeiten' })).toHaveCount(0);
+  await page.getByRole('button', { name: '1 abgeschlossenes Projekt zeigen' }).click();
+  await expect(page.getByRole('button', { name: 'GU 77 XY bearbeiten' })).toBeVisible();
+  await office.close();
 });

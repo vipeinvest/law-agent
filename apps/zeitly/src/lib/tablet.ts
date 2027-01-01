@@ -19,6 +19,7 @@ import { orgPlaces, placeFor } from './places';
 import { getOrgById, type OrgRow, type UserRow } from './org';
 import { clearEvents, countEvent, tooMany, uncountEvent } from './rate-limit';
 import { getTimer, listEntries, listProjects, usesClock } from './repo';
+import { mayAddProject, recentProjects, staffProjects } from './staff-projects';
 import { planForDays, shiftNow } from './roster';
 import { assertCanManage } from './team';
 import { timerState } from './timer';
@@ -237,6 +238,10 @@ export interface TabletView {
   lang: Lang | null;
   clock: ServerClock;
   projects: Array<{ id: string; code: string; name: string }>;
+  /** What the person booked on lately, the latest first. */
+  recent: string[];
+  /** Whether a job that is not in the list may be entered here. */
+  mayAdd: boolean;
   /** That of the shift at hand, chosen beforehand. */
   project: string | null;
   /** Own bookings of the last seven days, newest day first. */
@@ -269,6 +274,8 @@ export async function tabletView(db: DbClient, { org, location }: Pick<Tablet, '
     lang: user.lang ?? null,
     clock: { ...timerState(timer), note: null, asOf },
     projects: projects.map((p) => ({ id: p.id, code: p.code, name: p.name })),
+    recent: await recentProjects(db, user.id),
+    mayAdd: staffProjects(org) || (projects.length > 0 && mayAddProject(org, user)),
     project: projects.find((p) => p.id === planned)?.id ?? null,
     days: [...days].reverse().map(([date, list]) => ({ date, entries: list })),
     shifts: Object.entries(plan).sort().flatMap(([date, list]) => list.filter((p) => !p.absent).map((p) => ({ date, start: p.start, end: p.end, place: p.location === hereAt ? null : p.location }))),

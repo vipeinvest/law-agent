@@ -11,6 +11,7 @@ import type { EntryLocation, EntryType } from '@/domain/types';
 import type { BreakTimes } from '@/domain/breaks';
 import { tk } from '@/i18n/core';
 import { useT } from '@/i18n/client';
+import { ProjectSelect } from '@/components/ProjectSelect';
 import { TYPE_LABELS } from '@/lib/format';
 
 export interface EntryFormValue {
@@ -225,14 +226,7 @@ export function EntryForm({
             </Field>
           </div>
           <Field label={t('Projekt / Kostenstelle')} htmlFor="f-proj">
-            <select id="f-proj" className="input" value={v.projectId ?? ''} onChange={(e) => setV({ ...v, projectId: e.target.value || null })}>
-              <option value="">{t('Kein Projekt')}</option>
-              {projects.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.code} – {p.name}
-                </option>
-              ))}
-            </select>
+            <ProjectSelect id="f-proj" projects={projects} value={v.projectId} onChange={(projectId) => setV({ ...v, projectId })} />
           </Field>
           {v.id && !request && unchanged && minutes > 1 && projects.some((p) => p.id !== initial.projectId) && (
             <button type="button" className="btn-secondary btn-sm" onClick={() => setSplitting(true)}>

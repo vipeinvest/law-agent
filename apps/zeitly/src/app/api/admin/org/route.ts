@@ -87,6 +87,10 @@ const schema = z.object({
   autoRemind: z.boolean().optional(),
   /** People and their managers hear when nobody has clocked in for a shift that has begun. */
   tellLate: z.boolean().optional(),
+  /** Everybody may enter a new project to book on. */
+  staffProjects: z.boolean().optional(),
+  /** What an hour on such a project costs the customer. */
+  staffProjectRate: z.number().min(0).max(9999).nullable().optional(),
   /** Whoever has old vacation is asked to take it, by the app itself. */
   autoVacation: z.boolean().optional(),
   /** Whoever does payroll gets a mail when a month is approved for everybody. */
@@ -142,7 +146,7 @@ export const PATCH = handler(async (req) => {
     for (const k of ['youthHospitality', 'freeSaturday'] as const) if (org.settings[k] === undefined && !sent[k]) delete sent[k];
   }
   const file = b.rules?.differenceSurcharge ? leftOutToo(org.settings) : {};
-  const settings = { ...(b.rules || {}), ...file, ...(b.payrollCodes ? { payrollCodes: withCodes(org, b.payrollCodes) } : {}), ...(b.accessAfterLeaving !== undefined ? { accessAfterLeaving: b.accessAfterLeaving } : {}), ...(b.autoRemind !== undefined ? { autoRemind: b.autoRemind } : {}), ...(b.tellLate !== undefined ? { tellLate: b.tellLate } : {}), ...(b.autoVacation !== undefined ? { autoVacation: b.autoVacation } : {}), ...(b.payrollReady !== undefined ? { payrollReady: b.payrollReady } : {}), ...(b.holidayPayFrom !== undefined ? { holidayPayFrom: b.holidayPayFrom } : {}), ...(b.overtimeAccount !== undefined ? { overtimeAccount: b.overtimeAccount, overtimeChosen: true } : {}), ...(b.teamRoster !== undefined ? { teamRoster: b.teamRoster } : {}), ...(b.shiftHandover !== undefined ? { shiftHandover: b.shiftHandover } : {}), ...(b.startHidden !== undefined ? { startHidden: b.startHidden } : {}), ...(b.laborBudgetWeekly !== undefined ? { laborBudgetWeekly: b.laborBudgetWeekly } : {}) };
+  const settings = { ...(b.rules || {}), ...file, ...(b.payrollCodes ? { payrollCodes: withCodes(org, b.payrollCodes) } : {}), ...(b.accessAfterLeaving !== undefined ? { accessAfterLeaving: b.accessAfterLeaving } : {}), ...(b.autoRemind !== undefined ? { autoRemind: b.autoRemind } : {}), ...(b.staffProjects !== undefined ? { staffProjects: b.staffProjects } : {}), ...(b.staffProjectRate !== undefined ? { staffProjectRate: b.staffProjectRate } : {}), ...(b.tellLate !== undefined ? { tellLate: b.tellLate } : {}), ...(b.autoVacation !== undefined ? { autoVacation: b.autoVacation } : {}), ...(b.payrollReady !== undefined ? { payrollReady: b.payrollReady } : {}), ...(b.holidayPayFrom !== undefined ? { holidayPayFrom: b.holidayPayFrom } : {}), ...(b.overtimeAccount !== undefined ? { overtimeAccount: b.overtimeAccount, overtimeChosen: true } : {}), ...(b.teamRoster !== undefined ? { teamRoster: b.teamRoster } : {}), ...(b.shiftHandover !== undefined ? { shiftHandover: b.shiftHandover } : {}), ...(b.startHidden !== undefined ? { startHidden: b.startHidden } : {}), ...(b.laborBudgetWeekly !== undefined ? { laborBudgetWeekly: b.laborBudgetWeekly } : {}) };
   const theme = b.theme ?? {};
   const { rows } = await db.query<OrgRow>(
     `update zt_orgs set name = coalesce($2, name), legal_name = case when $3::boolean then $4 else legal_name end, address = case when $5::boolean then $6 else address end, uid_number = case when $7::boolean then $8 else uid_number end,

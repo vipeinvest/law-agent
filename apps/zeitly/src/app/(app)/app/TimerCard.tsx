@@ -9,6 +9,7 @@ import { useQueue } from '@/components/QueuePanel';
 import { addDays, formatMinutes, localDateTimeToInstant, toISODate } from '@/domain/time';
 import { clockEnd, clockSeconds, LONG_CLOCK_MINUTES, maxClockMinutes, replay, SETTLING_MINUTES, switchMoment, toClock, typedBreak, type Clock, type PlannedStop, type ServerClock, type TimerAction } from '@/lib/clock';
 import { useT } from '@/i18n/client';
+import { ProjectSelect } from '@/components/ProjectSelect';
 import { tk } from '@/i18n/core';
 import { fmtDate, fmtTime } from '@/lib/format';
 import { refreshPage } from '@/lib/stored-page';
@@ -239,14 +240,7 @@ export function TimerCard({ over, userId, timeZone, initial, projects, recordMod
         </form>
         <div className="flex gap-2 mt-3 flex-wrap">
           <PlacePicker value={quick.location} onPick={(location) => setQuick({ ...quick, location })} />
-          <select className="input btn-sm max-w-[200px]" value={quick.projectId} onChange={(e) => setQuick({ ...quick, projectId: e.target.value })} aria-label={t('Projekt')}>
-            <option value="">{t('Kein Projekt')}</option>
-            {projects.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.code} – {p.name}
-              </option>
-            ))}
-          </select>
+          <ProjectSelect className="input btn-sm max-w-[200px]" label={t('Projekt')} projects={projects} value={quick.projectId} onChange={(p) => setQuick({ ...quick, projectId: p ?? '' })} />
         </div>
         {error && <p className="text-sm text-red-700 mt-2">{error}</p>}
         {hints.map((h, i) => (
@@ -360,19 +354,7 @@ export function TimerCard({ over, userId, timeZone, initial, projects, recordMod
         )}
       </div>
       <div className="mt-3 grid sm:grid-cols-2 gap-2">
-        <select
-          className="input"
-          value={projectId ?? ''}
-          onChange={(e) => pick({ projectId: e.target.value || null })}
-          aria-label={t('Projekt / Kostenstelle')}
-        >
-          <option value="">{t('Kein Projekt')}</option>
-          {projects.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.code} – {p.name}
-            </option>
-          ))}
-        </select>
+        <ProjectSelect label={t('Projekt / Kostenstelle')} projects={projects} value={projectId} onChange={(p) => pick({ projectId: p })} />
         <input className="input" placeholder={t('Notiz (optional)')} value={note} onChange={(e) => setNote(e.target.value)} onBlur={() => !changed && saveNote()} maxLength={500} />
       </div>
       {changed && (

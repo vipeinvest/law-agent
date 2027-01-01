@@ -7,6 +7,7 @@ import { Spinner } from '@/components/ui';
 import { parseDuration } from '@/domain/hours';
 import { tk } from '@/i18n/core';
 import { useT } from '@/i18n/client';
+import { projectLabel, ProjectSelect } from '@/components/ProjectSelect';
 import { fmtH } from '@/lib/format';
 
 interface Part {
@@ -56,21 +57,14 @@ export function SplitForm({ id, minutes, projectId, projects, onDone, onBack }: 
     <form onSubmit={submit} className="space-y-3">
       <p className="text-sm text-muted">{t('Trage ein, was zu anderen Projekten gehört. Der Rest bleibt, wo er ist.')}</p>
       <div className="rounded-lg bg-paper px-3 py-2 text-sm flex items-baseline justify-between gap-3" data-testid="split-left" aria-live="polite">
-        <span className="min-w-0 [overflow-wrap:anywhere]">{own ? t('Bleibt bei {project}', { project: `${own.code} – ${own.name}` }) : t('Bleibt ohne Projekt')}</span>
+        <span className="min-w-0 [overflow-wrap:anywhere]">{own ? t('Bleibt bei {project}', { project: projectLabel(own) }) : t('Bleibt ohne Projekt')}</span>
         <span className={`font-semibold tabular-nums shrink-0 ${left < 0 ? 'text-red-700' : ''}`}>{left < 0 ? `−${fmtH(-left)}` : fmtH(left)}</span>
       </div>
       <ul className="space-y-3">
         {parts.map((p, i) => (
           <li key={p.key} className="border border-line rounded-lg p-3 space-y-2" data-testid="split-part">
             <div className="flex gap-2">
-              <select className="input flex-1 min-w-0" aria-label={t('Projekt')} value={p.projectId} autoFocus={i > 0} onChange={(e) => change(p.key, { projectId: e.target.value })}>
-                <option value="">{t('Kein Projekt')}</option>
-                {projects.filter((x) => x.id !== projectId).map((x) => (
-                  <option key={x.id} value={x.id}>
-                    {x.code} – {x.name}
-                  </option>
-                ))}
-              </select>
+              <ProjectSelect label={t('Projekt')} projects={projects.filter((x) => x.id !== projectId)} value={p.projectId} autoFocus={i > 0} onChange={(x) => change(p.key, { projectId: x ?? '' })} />
               {parts.length > 1 && (
                 <button type="button" className="btn-ghost" aria-label={t('Projekt entfernen')} onClick={() => setParts(parts.filter((x) => x.key !== p.key))}>
                   <X className="w-4 h-4" />

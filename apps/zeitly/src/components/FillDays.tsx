@@ -9,6 +9,7 @@ import { Badge, Field, Spinner } from '@/components/ui';
 import type { EntryLocation } from '@/domain/types';
 import { tk, type Translate } from '@/i18n/core';
 import { useT } from '@/i18n/client';
+import { ProjectSelect } from '@/components/ProjectSelect';
 import type { LastTime } from '@/lib/fill-days';
 import { fmtDate, fmtH } from '@/lib/format';
 import { formatMinutes } from '@/domain/time';
@@ -173,14 +174,7 @@ function FillSheet({ days, unsure = [], half, last, projects, recordMode, place,
             <PlaceSelect id="fill-place" value={location} onChange={setLocation} />
           </Field>
           <Field label={t('Projekt / Kostenstelle')} htmlFor="fill-project">
-            <select id="fill-project" className="input" value={projectId} onChange={(e) => setProjectId(e.target.value)}>
-              <option value="">{t('Kein Projekt')}</option>
-              {projects.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.code} – {p.name}
-                </option>
-              ))}
-            </select>
+            <ProjectSelect id="fill-project" projects={projects} value={projectId} onChange={(p) => setProjectId(p ?? '')} />
           </Field>
         </div>
         {error && (

@@ -103,9 +103,14 @@ export function ProjectsTable({ projects }: { projects: Row[] }) {
   const [monthly, setMonthly] = useState('');
   const [planned, setPlanned] = useState('');
   const [find, setFind] = useState('');
+  const [closed, setClosed] = useState(false);
   const budgets = projects.some((p) => p.progress);
   const words = find.toLowerCase().split(/\s+/).filter(Boolean);
-  const shown = projects.filter((p) => words.every((w) => [p.code, p.name, p.customer, p.costCenter].some((x) => x?.toLowerCase().includes(w))));
+  const found = projects.filter((p) => words.every((w) => [p.code, p.name, p.customer, p.costCenter].some((x) => x?.toLowerCase().includes(w))));
+  // over the years most of them are closed: they are found, but not in the way
+  const old = (p: Row) => !p.active && !p.now.minutes && !p.before.minutes;
+  const hidden = words.length || closed ? 0 : found.filter(old).length;
+  const shown = hidden ? found.filter((p) => !old(p)) : found;
   const first = useRef<HTMLInputElement>(null);
   // the form is above the list, and the button may be far down in it
   useEffect(() => {
@@ -272,7 +277,7 @@ export function ProjectsTable({ projects }: { projects: Row[] }) {
                     <span className="w-3 h-3 rounded-full" style={{ background: p.color || '#999' }} />
                     {p.code}
                   </span>
-                  {!p.active && <span className="ml-2 text-xs text-muted">archiviert</span>}
+                  {!p.active && <span className="ml-2 text-xs text-muted">abgeschlossen</span>}
                 </td>
                 <td data-label="Name">{p.name}</td>
                 <td data-label="Kunde">{p.customer || '–'}</td>
@@ -311,6 +316,11 @@ export function ProjectsTable({ projects }: { projects: Row[] }) {
             ))}
           </tbody>
         </table>
+        {hidden > 0 && (
+          <button type="button" className="btn-ghost btn-sm m-1" onClick={() => setClosed(true)}>
+            {hidden === 1 ? '1 abgeschlossenes Projekt zeigen' : `${hidden} abgeschlossene Projekte zeigen`}
+          </button>
+        )}
         {words.length > 0 && !shown.length && <p className="p-3 text-sm text-muted">Nichts gefunden.</p>}
       </div>
     </div>

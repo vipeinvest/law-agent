@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createBench, nextHeadersMock, tabletJar, TZ, type Bench } from '../helpers/app';
 
 vi.mock('next/headers', () => nextHeadersMock());
@@ -553,5 +553,57 @@ describe('wrong times', () => {
   it('do not mention absences', async () => {
     await b.db.query(`insert into zt_corrections (org_id, user_id, requested_by, action, change, date_from, date_to, reason) values ($1,$2,$2,'absence_create',$3,$4,$4,'x')`, [b.orgId, max, JSON.stringify({ dateFrom: day, dateTo: day, type: 'sick', halfDay: false, note: null }), day]);
     expect((await times()).body.items).toEqual([]);
+  });
+});
+
+describe('jobs at the tablet', () => {
+  const project = async (code: string) => (await b.db.query<{ id: string }>(`insert into zt_projects (org_id, code, name) values ($1,$2,$2) returning id`, [b.orgId, code])).rows[0].id;
+  const staff = (on: boolean) => b.db.query(`update zt_orgs set settings = coalesce(settings, '{}'::jsonb) || $2::jsonb where id = $1`, [b.orgId, JSON.stringify({ staffProjects: on })]);
+  const booked = async () => (await b.db.query<{ name: string | null }>(`select p.name from zt_time_entries e left join zt_projects p on p.id = e.project_id where e.user_id = $1 order by e.start_at`, [max])).rows.map((r) => r.name);
+  const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString();
+  const act = (action: string, rest: object = {}) => ({ action, clientId: randomUUID(), ...rest });
+  afterEach(async () => {
+    await staff(false);
+    await b.db.query(`delete from zt_time_entries where org_id = $1`, [b.orgId]);
+    await b.db.query(`delete from zt_projects where org_id = $1`, [b.orgId]);
+  });
+
+  it('somebody goes on with another job: what was so far is booked', async () => {
+    const [first, second] = [await project('Golf'), await project('Passat')];
+    const pin = await pinOf(max);
+    await connect();
+    const started = await clock(max, pin, act('start', { projectId: first, at: ago(120) }));
+    const r = await clock(max, pin, act('switch', { projectId: second, at: ago(30), startedAt: started.body.clock.startedAt }));
+    expect([r.status, r.body.clock.projectId]).toEqual([200, second]);
+    expect(r.body.recent[0]).toBe(first);
+    expect(await booked()).toEqual(['Golf']);
+  });
+
+  it('a new one is entered with the same tap, and sending it again changes nothing', async () => {
+    await staff(true);
+    const pin = await pinOf(max);
+    await connect();
+    const seen = await clock(max, pin);
+    expect([seen.body.mayAdd, seen.body.projects]).toEqual([true, []]);
+    const start = act('start', { newProject: { name: 'W-12345A', customer: 'Berger' }, at: ago(90) });
+    const started = await clock(max, pin, start);
+    expect(started.body.projects.map((p: { name: string }) => p.name)).toEqual(['W-12345A']);
+    expect(started.body.clock.projectId).toBe(started.body.projects[0].id);
+    const change = act('switch', { newProject: { name: 'W-999B' }, at: ago(20), startedAt: started.body.clock.startedAt });
+    expect((await clock(max, pin, change)).status).toBe(200);
+    expect((await clock(max, pin, change)).status).toBe(200);
+    expect(await booked()).toEqual(['W-12345A']);
+    expect((await b.db.query(`select 1 from zt_projects where org_id = $1`, [b.orgId])).rows).toHaveLength(2);
+  });
+
+  it('not where the office enters the jobs, and not after the trial', async () => {
+    const pin = await pinOf(max);
+    await connect();
+    expect((await clock(max, pin)).body.mayAdd).toBe(false);
+    expect((await clock(max, pin, act('start', { newProject: { name: 'Golf' } }))).status).toBe(403);
+    await staff(true);
+    await b.db.query(`update zt_orgs set trial_ends_at = now() - interval '1 day' where id = $1`, [b.orgId]);
+    expect((await clock(max, pin, act('start', { newProject: { name: 'Golf' } }))).status).toBe(402);
+    expect((await b.db.query(`select 1 from zt_projects where org_id = $1`, [b.orgId])).rows).toHaveLength(0);
   });
 });

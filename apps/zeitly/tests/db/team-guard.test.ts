@@ -37,6 +37,8 @@ const ROUTES: Record<string, 'person' | 'week' | 'export' | 'admin' | 'payroll' 
   'admin/time-account': 'week', // bookings for admins only: tests/db/time-account.test.ts
   'admin/import': 'admin',
   'admin/projects/import': 'admin', // tests/db/project-flat.test.ts
+  'admin/projects/unused': 'admin', // tests/db/staff-projects.test.ts
+  projects: 'self', // no data of anybody: tests/db/staff-projects.test.ts
   'admin/onboarding': 'admin',
   'admin/payroll-questions': 'payroll', // payroll asks, admins answer, not for managers: tests/db/payroll-questions.test.ts
   'admin/pay-items': 'admin', // amounts, not for managers: tests/db/pay-items.test.ts
