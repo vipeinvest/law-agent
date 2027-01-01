@@ -29,7 +29,7 @@ export function parseDayTimes(text: string, loose = false): DayTimes | null {
     const m = TIMES.exec(t);
     if (!m) return null;
     // another part of the days before
-    if (!days || !(loose ? /^\s*(?:[,;+&/]|und)\s*$/ : /^\s*(?:[,;+&]|und)\s*$/).test(m[1])) days = daysIn(m[1].replace(/^[\s,;:]+|[\s,;:]+$/g, ''));
+    if (!days || !(loose ? /^\s*(?:[,;+&/]|und|u\.?)\s*$/ : /^\s*(?:[,;+&]|und|u\.?)\s*$/).test(m[1])) days = daysIn(m[1].replace(/^[\s,;:]+|[\s,;:]+$/g, ''));
     const [from, to] = [[m[2], m[3]], [m[4], m[5]]].map(([h, min]) => `${h.padStart(2, '0')}:${min ?? '00'}`);
     if (!days || from >= to || to > '24:00' || [from, to].some((x) => x.slice(3) > '59') || days.some((d) => out[d]?.some((x) => from < x.to && x.from < to))) return null;
     for (const d of days) out[d] = [...(out[d] ?? []), { from, to }].sort((x, y) => x.from.localeCompare(y.from));
@@ -99,7 +99,7 @@ export function daysByNumber(text: string, byRoster: boolean): number[] | null {
 
 function daysIn(t: string): number[] | null {
   const days = new Set<number>();
-  for (const part of t.replace(/\s*(?:[-–—]|\bbis\b)\s*/g, '-').split(/[\s,;/+&]+|\bund\b/).filter(Boolean)) {
+  for (const part of t.replace(/\s*(?:[-–—]|\bbis\b)\s*/g, '-').split(/[\s,;/+&]+|\bund\b|\bu\b\.?/).filter(Boolean)) {
     const ends = part.split('-').map((w) => dayOf(w.replace(/\.$/, '')));
     if (ends.length > 2 || ends.some((d) => !d)) return null;
     for (let d = ends[0]; ; d = (d % 7) + 1) {

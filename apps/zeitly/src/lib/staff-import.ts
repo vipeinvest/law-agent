@@ -119,7 +119,7 @@ const isLeadWord = (h: string) => LEADS.test(h.toLowerCase());
 const EMAIL = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]{2,}$/;
 const WEEKDAY = /^(mo|di|mi|do|fr|sa|so|(mon|diens|donners|frei|sams|sonn)tag|mittwoch)\.?$/;
 /** Hours or money, but not the hours of a week. */
-const OTHER_HOURS = /urlaub|über|mehr|gut|plus|minus|saldo|lohn|gehalt|satz|€|eur|brutto|netto|verdienst|kosten|tag|tägl|monat|jahr|\bza\b|ausgleich|konto|offen|pause|krank|nacht|anmerk|bemerk|notiz|kommentar/;
+const OTHER_HOURS = /urlaub|über|^ü-?\.? ?std|^m-?\.? ?std|mehr|gut|plus|minus|saldo|lohn|gehalt|satz|€|eur|brutto|netto|verdienst|kosten|tag|tägl|monat|jahr|\bza\b|ausgleich|konto|offen|pause|krank|nacht|anmerk|bemerk|notiz|kommentar/;
 const otherHours = (h: string) => WEEKDAY.test(h) || OTHER_HOURS.test(h);
 const BOTH_NAMES = /(nach|familien|zu)name.*vorname|vorname.*(nach|familien|zu)name|\bname\b.*\bvorname|vor-? ?(und|u\.|&|\+|\/) ?(nach|zu|familien)name/;
 const PHONE = /^(telefon|tel|handy|mobil|mobile|mobiltelefon|diensthandy|firmenhandy|diensttelefon|phone|rufnummer|(telefon|tel|handy|mobil|mobiltelefon)(nr|nummer))$/;
@@ -144,11 +144,11 @@ const NEEDLES: Array<[StaffField, (h: string) => boolean]> = (
     // a wage is without what the employer pays on top, so it is only taken when somebody chooses the column
     ['hourlyCost', /^((interner? )?kostensatz|(lohn|personal)?kosten(?= ?(pro|je|\/)))( ?(pro|je|\/) ?(stunde|std\.?|h))?( ?[([]?(€|eur|euro)( ?(pro|je|\/) ?(stunde|std\.?|h))?[)\]]?)?$|^stundenkosten(satz)?\b/],
     ['personnelNo', /pers.*n(r|ummer|o)\b|personalnummer|^pnr|^nr\.?$|^nummer$|(mitarbeiter|dienstnehmer)-?n(r|ummer)/],
-    ['weeklyHours', /^(?!über|mehr|gut|plus|minus|rest|offen).*(wochenst|wochenarbeitszeit|wo\.?-?std|(stunden|std\.?|\bh) ?(\/|pro|je|p\.) ?wo?)/],
-    ['weeklyHours', (h) => /stunden|\bstd\b|\bh\b/.test(h) && !/\bkv\b/.test(h) && !otherHours(h)],
+    ['weeklyHours', /^(?!über|mehr|gut|plus|minus|rest|offen).*(wochenst|wochenarbeitszeit|\bwo?\.?-? ?std|(stunden|std\.?|\bh) ?(\/|pro|je|p\.) ?wo?)/],
+    ['weeklyHours', (h) => /stunden|(?<!\p{L})(std|h)(?!\p{L})/u.test(h) && !/\bkv\b/.test(h) && !otherHours(h)],
     ['weeklyHours', /ausmaß/],
     // full-time by the collective agreement, unless something says what is agreed
-    ['weeklyHours', (h) => /stunden|\bstd\b/.test(h) && !otherHours(h)],
+    ['weeklyHours', (h) => /stunden|(?<!\p{L})std(?!\p{L})/u.test(h) && !otherHours(h)],
     ['workDays', /^(?!.*(urlaub|frei)).*(arbeitstage|wochentage|einsatztage|diensttage|^tage$)/],
     ['startDate', /eintritt/],
     ['startDate', /^(?!.*(karenz|lehr|saldo|probe|urlaub)).*(beginn|start|seit)/],
@@ -318,6 +318,12 @@ const lengthsOf = (text: string, pause: number, loose = false): DayHours | null 
   const times = parseDayTimes(text, loose);
   return times ? Object.fromEntries(Object.entries(times).map(([d, x]) => [d, x.reduce((n, w) => n + minutesOf(w.to) - minutesOf(w.from), 0) - (x.length === 1 && minutesOf(x[0].to) - minutesOf(x[0].from) > 360 ? pause : 0)])) : parseDayLengths(text, loose);
 };
+/** "Huber Franz" above "Kovács Gábor": known first names behind, and nobody the other way round. "Otto Franz" alone says nothing. */
+function surnamesInFront(names: string[]): boolean {
+  const pairs = names.map((n) => n.split(' ')).filter((w) => w.length === 2 && !w[0].endsWith(','));
+  const way = (i: number) => pairs.filter((w) => isFirstName(w[i]) && !isFirstName(w[1 - i])).length;
+  return way(0) === 0 && way(1) > 1 && way(1) * 2 >= pairs.length;
+}
 /** "Di-Sa, Berufsschule Mi", "Mo-Fr (Mi Berufsschule)": the days of school, and the text without them. Without days it is in weeks of its own. */
 function schoolDays(text: string): { rest: string; days: number[] | null } | null {
   const after = /^(.+?)[\s,;(+]+(?:berufsschule|bs)\b[\s:]*(?:jeden |am |immer )?([^()]*?)\)?$/i.exec(text);
@@ -443,7 +449,7 @@ function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: strin
   // 100 and 50 below "Beschäftigungsausmaß" are percentages, also the 50
   const most = columns.weeklyHours == null ? 0 : Math.max(...table.rows.map((r, i) => (skip.has(i) ? 0 : Number((r[columns.weeklyHours!] ?? '').replace(',', '.')) || 0)));
   const inPercent = /%/.test(heading('weeklyHours')) && !/\d/.test(heading('weeklyHours')) ? true : /%|ausmaß/.test(heading('weeklyHours')) && most === 100;
-  const lastFirst = /name.*vorname/.test(heading('name'));
+  const lastFirst = /name.*vorname/.test(heading('name')) || surnamesInFront(req.table.rows.filter((_, i) => !skip.has(i)).map((c) => filled(c[columns.name ?? -1])));
   const emails = new Set<string>();
   const unreachable = new Set<string>(); // people of the list without an address, by name and number
   const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
@@ -459,7 +465,7 @@ function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: strin
     const withHours = columns.weeklyHours == null ? /^(.*?\p{L}\.?)[ ,(:–-]+(\d{1,2}(?:[.,:]\d{1,2})? ?(?:h|std|stunden?)\b[^)]*)\)?$/iu.exec(single) : null;
     const whole = withHours ? withHours[1] : single;
     // "Huber, Anna", or "Huber Anna" below "Nachname Vorname"
-    const swapped = (TITLES.test(whole) ? null : /^([^,]+), ?([^,]+)$/.exec(whole)) ?? (lastFirst ? /^(\S+) (\S+)$/.exec(whole) : null);
+    const swapped = (TITLES.test(whole) ? null : /^([^,]+), ?([^,]+)$/.exec(whole)) ?? (lastFirst ? /^(\S+) (\S+)$/.exec(whole) ?? ((m) => (m && isFirstName(m[2]) ? m : null))(/^(\S+) (\S+ \S+)$/.exec(whole)) : null);
     const full = first && last ? `${first} ${written === last ? single : last}` : swapped ? `${swapped[2]} ${swapped[1]}` : first && !whole.toLowerCase().includes(first.toLowerCase()) ? `${first} ${whole}` : whole;
     const name = full.trim();
     if (skip.has(i)) return { row: i + 1, state: 'skipped', name: filledCells(r).join(' '), email: '', personnelNo: null, weeklyMinutes: 0, usualHours: true, workDays: [], byRoster: false, startDate: null, probation: null, fixedTerm: null, allIn: false, vacationDays: 0, vacationLeft: null, openingBalanceMinutes: 0, department: null, hourlyCost: null, phone: null, lang: null, birthDate: null };
@@ -570,7 +576,7 @@ function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: strin
     if (email) emails.add(email);
     if (email && known.some((u) => u.email?.toLowerCase() === email)) return { ...row, state: 'exists' };
     // without an address the name decides, and the number where both have one
-    const namesakes = known.filter((u) => same(u.name, name) && (!row.personnelNo || !u.personnel_no || same(u.personnel_no, row.personnelNo)));
+    const namesakes = known.filter((u) => (same(u.name, name) || (!!swapped && same(u.name, whole))) && (!row.personnelNo || !u.personnel_no || same(u.personnel_no, row.personnelNo)));
     const sure = namesakes.find((u) => (row.personnelNo && u.personnel_no) || (u.active && !row.personnelNo && !u.personnel_no));
     const namesake = sure ?? namesakes[0];
     if (!email && sure) return { ...row, state: 'exists' };

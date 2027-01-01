@@ -209,6 +209,11 @@ describe('a list as it is in real life', () => {
       ['Einsatzstunden/Woche', ['38,5', '20'], 'weeklyHours'],
       ['Vertragsstunden', ['38,5', '20'], 'weeklyHours'],
       ['Überstunden', ['12 Std', '3 Std'], null],
+      ['ÜStd', ['22,5', '3'], null],
+      ['Ü-Std.', ['22,5', '3'], null],
+      ['MStd', ['4', '3'], null],
+      ['WStd', ['38,5', '20'], 'weeklyHours'],
+      ['W-Std.', ['38,5', '20'], 'weeklyHours'],
       ['ZA Std', ['12', '3'], null],
       ['Brutto/Std.', ['14,50', '15'], null],
       ['€/Std', ['14,50', '15'], null],
@@ -769,4 +774,30 @@ Gerda Lang\t20\t1.10.2020\t\tseit 1.5.${next - 2} in Karenz`);
     [{ type: 'unpaid', from: TODAY, to: `${next}-04-30` }, null, []],
     [{ type: 'unpaid', from: TODAY, to: null }, null, []],
   ]);
+});
+
+it('reads the list of a workshop: surnames in front, two parts of the day, and no overtime as the hours of the week', async () => {
+  const text = `Nr.\tName\tFunktion\tArbeitszeit\tWStd\tÜStd
+1\tHuber Franz\tWerkstattmeister\tMo-Do 7:00-12:00 u. 13:00-16:45, Fr 7:00-12:30\t40,5\t22,5
+2\tKovács Gábor\tKfz-Techniker\tMo-Do 7:00-12:00 u. 13:00-16:45, Fr 7:00-10:30\t38,5\t-3
+3\tSteiner Markus\tKfz-Techniker\twie Huber\t38,5\t0
+4\tBauer Karin\tBüro\tMo u. Do 8-12\t8\t`;
+  const { columns } = await read(text);
+  expect(columns).toMatchObject({ name: 1, workDays: 3, weeklyHours: 4 });
+  const t = await list(text);
+  type R = { state: string; name: string; weeklyMinutes: number; workDays: number[]; dayHours?: Record<number, number> };
+  expect(t.rows.map((r: R) => [r.state, r.name, r.weeklyMinutes, r.workDays, r.dayHours ?? null])).toEqual([
+    ['new', 'Franz Huber', 2430, [1, 2, 3, 4, 5], { 1: 525, 2: 525, 3: 525, 4: 525, 5: 330 }],
+    ['new', 'Gábor Kovács', 2310, [1, 2, 3, 4, 5], { 1: 525, 2: 525, 3: 525, 4: 525, 5: 210 }],
+    ['error', 'Markus Steiner', 2310, [1, 2, 3, 4, 5], null],
+    ['new', 'Karin Bauer', 480, [1, 4], null],
+  ]);
+});
+
+it('turns names round only where the whole list has the surname in front', async () => {
+  const names = async (...x: string[]) => (await list(`Name\tStunden\n${x.map((n) => `${n}\t20`).join('\n')}`)).rows.map((r: { name: string }) => r.name);
+  expect(await names('Huber Franz', 'Yılmaz Xaver', 'Bauer Karin')).toEqual(['Franz Huber', 'Xaver Yılmaz', 'Karin Bauer']);
+  expect(await names('Huber Franz', 'Karin Bauer')).toEqual(['Huber Franz', 'Karin Bauer']);
+  expect(await names('Paul Klein', 'Otto Franz', 'Mia Lang')).toEqual(['Paul Klein', 'Otto Franz', 'Mia Lang']);
+  expect(await names('Huber Franz')).toEqual(['Huber Franz']);
 });
