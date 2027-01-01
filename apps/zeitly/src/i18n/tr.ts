@@ -839,6 +839,7 @@ const dict: Dict = {
   'Unter 18: Die Pause muss spätestens nach 6 h Arbeit beginnen.': '18 yaş altı: mola en geç 6 saat çalışmadan sonra başlamalıdır.',
   'Unter 18: Arbeit zwischen 23:00 und 4:00 Uhr ist grundsätzlich nicht erlaubt.': '18 yaş altı: 23:00 ile 4:00 arasında çalışmaya kural olarak izin yoktur.',
   'Unter 18: Arbeit zwischen 20:00 und 6:00 Uhr ist nur in Ausnahmen erlaubt, zum Beispiel im Gastgewerbe ab 16 Jahren bis 23:00 Uhr.': '18 yaş altı: 20:00 ile 6:00 arasında çalışmaya yalnızca istisnalarda izin var, örneğin otel ve restoranlarda 16 yaşından itibaren 23:00\'e kadar.',
+  'Unter 18: Arbeit vor 6:00 Uhr ist nur in Ausnahmen erlaubt, zum Beispiel in der Lehre als Bäcker:in ab 4:00 Uhr.': '18 yaş altı: 6:00\'dan önce çalışmaya yalnızca istisnalarda izin var, örneğin fırıncı çırakları için 4:00\'ten itibaren.',
   'Unter 18: Nur {time} h Ruhezeit seit dem Vortag (mindestens {min} h).': '18 yaş altı: önceki günden sonra sadece {time} saat dinlenme süresi var (en az {min} saat olmalı).',
   'Unter 18: Arbeit an Sonn- und Feiertagen ist nur in Ausnahmen erlaubt, zum Beispiel im Gastgewerbe.': '18 yaş altı: pazar ve resmi tatil günlerinde çalışmaya yalnızca istisnalarda izin var, örneğin otel ve restoranlarda.',
   'Unter 18: Auch am Sonntag davor gearbeitet. Jeder zweite Sonntag muss frei sein, außer der Kollektivvertrag erlaubt mehr.': '18 yaş altı: bir önceki pazar günü de çalışıldı. Toplu sözleşme fazlasına izin vermiyorsa her ikinci pazar boş olmalıdır.',

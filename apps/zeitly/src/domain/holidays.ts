@@ -83,6 +83,9 @@ export function holidayMap(years: number[], extra: Record<string, number> = {}, 
 /** Nobody has said yet what 24 and 31 December are in the company, and December is ahead or being closed. */
 export const asksChristmas = (today: ISODate, extra: Record<string, number> | undefined) => !extra && (today.slice(5) >= '11-15' || today.slice(5) <= '01-20');
 
+/** A month that is being closed is a December, and nobody has said what these two days are. */
+export const lacksChristmas = (months: number[], extra: Record<string, number> | undefined) => !extra && months.includes(12);
+
 export function yearsInRange(from: ISODate, to: ISODate): number[] {
   const a = parseISODate(from).year;
   const b = parseISODate(to).year;

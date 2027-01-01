@@ -21,6 +21,7 @@ import { listDeputies, listGaps, listLeaders } from '@/lib/deputies';
 import { correctionNote, correctionText, listCorrections, touches } from '@/lib/correction-store';
 import { canApply } from '@/lib/corrections';
 import { missingOf, olderOpenMonths, openReasons, openRequests, problemsOf, reviewReasons, unplannedText, workedUnplanned } from '@/lib/open-points';
+import { ChristmasOpen } from '../ChristmasOpen';
 import { StandsIn } from '../StandsIn';
 import { RemindAll, RemindButton } from '../OpenPoints';
 import { Deputies } from './Deputies';
@@ -104,6 +105,7 @@ export default async function ApprovalsPage() {
     <div>
       <PageHeader title="Freigaben" subtitle="Monatsabschlüsse, Abwesenheiten und Korrekturen" />
       <StandsIn s={s} />
+      <ChristmasOpen s={s} months={submitted.map(({ p }) => p.month)} />
       <Card title={`Eingereichte Monate (${submitted.length})`} className="mb-4" action={clean.length > 1 ? <ApproveClean {...bulk(clean)} /> : undefined}>
         {submitted.length === 0 ? (
           <p className="text-sm text-muted">Nichts zu prüfen.</p>

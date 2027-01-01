@@ -6,6 +6,7 @@ import { copyWeek } from '@/lib/copy-week';
 import { changeSchema, changeShifts } from '@/lib/change-shifts';
 import { checkWeek, deleteShift, partsOf, publishWeek, shiftSchema, upsertShift } from '@/lib/roster';
 import { deleteOpenShift, openShiftSchema, saveOpenShift } from '@/lib/open-shifts';
+import { underPlanned } from '@/lib/under-planned';
 import { askForShift, assignShift, findReplacement, withdrawOffers } from '@/lib/replacement';
 import { declineHandover } from '@/lib/handover';
 import { decideSwap } from '@/lib/swaps';
@@ -58,11 +59,11 @@ export const POST = handler(async (req) => {
     case 'copy':
       return json(await copyWeek(db, s, actor, b.fromMonday, b.toMonday, b));
     case 'check':
-      return json({ checks: await checkWeek(db, s, b.monday) });
+      return json({ checks: await checkWeek(db, s, b.monday), under: await underPlanned(db, s, b.monday) });
     case 'publish': {
       const result = await publishWeek(db, s, actor, b.monday, { force: b.force, notify: b.notify });
       await settleSwaps(db, s.org);
-      return json(result);
+      return json({ ...result, under: await underPlanned(db, s, b.monday) });
     }
     case 'candidates':
       return json(await findReplacement(db, s, b.id, b.others));

@@ -18,6 +18,7 @@ import { PlaceSelect, usePlaces } from '@/components/places';
 import type { EntryLocation } from '@/domain/types';
 import { lacking, type Held, type Qualification } from '@/domain/qualifications';
 import type { Guest } from '@/lib/guests';
+import type { UnderPlanned } from '@/lib/under-planned';
 import type { OpenShift } from '@/lib/replacement';
 import { useAfterTrial } from '@/components/after-trial';
 
@@ -116,6 +117,7 @@ interface Props {
 
 const EVERY: Record<number, string> = { 1: 'jede Woche', 2: 'jede zweite Woche', 3: 'jede dritte Woche', 4: 'jede vierte Woche' };
 
+const shortOf = (list: UnderPlanned[]) => list.map((u) => `${u.name} ${fmtH(u.planned)} von ${fmtH(u.target)}`).join(', ');
 /** Shifts left out because the person's month is closed already. */
 const foreignHint = (n?: number) => (n ? ` ${n} ausgelassen, weil ein anderes Team beteiligt ist. Das kann ein Admin veröffentlichen.` : '');
 const lockedHint = (n?: number) => (n ? ` ${n} ausgelassen, weil der Monat schon freigegeben ist.` : '');
@@ -321,6 +323,7 @@ export function Planner({ monday, days, holidays, today, departments, department
   const less = more || closed ? '' : 'max-sm:hidden';
   const said = useRef<HTMLDivElement>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string; more?: Array<{ label: string; run: () => void }> } | null>(null);
+  const [under, setUnder] = useState<UnderPlanned[]>([]);
   const [checks, setChecks] = useState<Array<{ userId: string; userName: string; hospitality?: boolean; violations: Array<{ code: string; severity: 'error' | 'warn' | 'info'; date: string; message: string; legalRef: string }> }> | null>(null);
   const [replacing, setReplacing] = useState<string | null>(null);
   useEffect(() => {
@@ -498,7 +501,9 @@ export function Planner({ monday, days, holidays, today, departments, department
   }
   async function check() {
     const d = await post({ action: 'check', monday });
-    if (d) setChecks(d.checks);
+    if (!d) return;
+    setChecks(d.checks);
+    setUnder(d.under);
   }
   /** A rule of the whole company that fits its trade; the plan is checked again. */
   async function allow(rule: 'weekendWork' | 'youthHospitality') {
@@ -540,11 +545,12 @@ export function Planner({ monday, days, holidays, today, departments, department
     if (!d) return;
     if (d.stopped) {
       setChecks(d.checks);
+      setUnder(d.under);
       const illegal = d.checks.some((c: { violations: Array<{ severity: string }> }) => c.violations.some((v) => v.severity === 'error'));
       setMsg({ ok: false, text: `Noch nicht veröffentlicht: ${illegal ? 'Der Plan verletzt gesetzliche Grenzen' : 'Es gibt offene Hinweise'} (siehe Prüfung). Korrigieren oder bewusst „trotzdem veröffentlichen“.` });
       return;
     }
-    setMsg({ ok: true, text: `${d.published === 1 ? 'Eine Schicht' : `${d.published} Schichten`} veröffentlicht${d.removed ? `, ${d.removed} entfernt` : ''}. ${d.notSent.length ? `Die E-Mail an ${d.notSent.join(', ')} konnte nicht gesendet werden, bitte selbst Bescheid geben.` : d.published + d.removed ? 'Wer betroffen ist, wurde per Mail informiert.' : ''}${allOpen.length ? ` Noch offen: ${allOpen.length === 1 ? 'eine Schicht' : `${allOpen.length} Schichten`} ohne Person.` : ''}${lockedHint(d.locked)}${d.noAddress?.length ? ` Ohne E-Mail-Adresse, bitte Bescheid geben oder auf die Stempeluhr am Tablet verweisen: ${d.noAddress.join(', ')}.` : ''}${foreignHint(d.foreign)}` , more: laterWeeks(d.later ?? []) });
+    setMsg({ ok: true, text: `${d.published === 1 ? 'Eine Schicht' : `${d.published} Schichten`} veröffentlicht${d.removed ? `, ${d.removed} entfernt` : ''}. ${d.notSent.length ? `Die E-Mail an ${d.notSent.join(', ')} konnte nicht gesendet werden, bitte selbst Bescheid geben.` : d.published + d.removed ? 'Wer betroffen ist, wurde per Mail informiert.' : ''}${allOpen.length ? ` Noch offen: ${allOpen.length === 1 ? 'eine Schicht' : `${allOpen.length} Schichten`} ohne Person.` : ''}${d.under.length ? ` Weniger Stunden als vereinbart: ${shortOf(d.under)}.` : ''}${lockedHint(d.locked)}${d.noAddress?.length ? ` Ohne E-Mail-Adresse, bitte Bescheid geben oder auf die Stempeluhr am Tablet verweisen: ${d.noAddress.join(', ')}.` : ''}${foreignHint(d.foreign)}` , more: laterWeeks(d.later ?? []) });
     setChecks(null);
     router.refresh();
   }
@@ -671,6 +677,11 @@ export function Planner({ monday, days, holidays, today, departments, department
                 {fmtDate(d, { weekday: true, year: false })} ist {holidays[d].name}: {on === 1 ? '1 Person ist' : `${on} Personen sind`} eingeteilt. Die Stunden an diesem Tag kommen zum Feiertagsentgelt dazu <span className="text-muted">(ARG § 9 Abs 5)</span>.
               </p>
             ))}
+          {under.length > 0 && (
+            <p className="text-sm mt-1" data-testid="under-planned">
+              Weniger Stunden geplant als vereinbart: {shortOf(under)}. <span className="text-muted">Was fehlt, steht am Ende als Minus im Zeitkonto.</span>
+            </p>
+          )}
           {checks.every((c) => c.violations.length === 0) ? (
             <p className="text-sm text-emerald-700 mt-1">Keine Auffälligkeiten – Höchstgrenzen, Pausen und Ruhezeiten eingehalten.</p>
           ) : (

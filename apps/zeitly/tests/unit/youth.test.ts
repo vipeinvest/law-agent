@@ -63,6 +63,15 @@ describe('people under 18', () => {
     expect(findings([work('2027-03-02', '05:00', '09:00')])).toEqual(['02 YOUTH_NIGHT warn']);
   });
 
+  it('who learns the trade of a baker may start at 4:00 from 15 on, and nothing else', () => {
+    const baker = { bakerApprentice: true };
+    expect(findings([work('2027-03-02', '04:00', '08:00')], { emp: baker })).toEqual([]);
+    expect(findings([work('2027-03-02', '04:00', '08:00')], { emp: { ...baker, birthDate: '2012-06-01' } })).toEqual(['02 YOUTH_NIGHT warn']);
+    expect(findings([work('2027-03-02', '03:30', '07:30')], { emp: baker })).toEqual(['02 YOUTH_NIGHT error']);
+    expect(findings([work('2027-03-02', '17:00', '21:00')], { emp: baker })).toEqual(['02 YOUTH_NIGHT warn']);
+    expect(findings([work('2027-03-02', '17:00', '21:00')], { emp: baker, rules: { youthHospitality: true } })).toEqual([]);
+  });
+
   it('Sundays and holidays', () => {
     const sundays = [work('2027-03-07', '10:00', '14:00'), work('2027-03-14', '10:00', '14:00'), work('2027-03-29', '10:00', '14:00')];
     expect(findings(sundays).filter((f) => f.includes('SUNDAY'))).toEqual(['07 YOUTH_SUNDAY warn', '14 YOUTH_SUNDAY warn', '29 YOUTH_SUNDAY warn']);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { asksChristmas, holidayMap } from '@/domain/holidays';
+import { asksChristmas, holidayMap, lacksChristmas } from '@/domain/holidays';
 import { evaluatePeriod } from '@/domain/rules';
 import { localDateTimeToInstant } from '@/domain/time';
 import { DEFAULT_EMPLOYMENT, DEFAULT_RULES, type TimeEntry } from '@/domain/types';
@@ -31,5 +31,14 @@ describe('24 and 31 December', () => {
     expect(before.days.map((d) => d.holiday)).toContain('Heiliger Abend');
     expect(changesSince(before, now, 'r')).toEqual({ records: false, figures: false });
     expect(changesSince(before, december(1), 'r')).toEqual({ records: false, figures: true });
+  });
+});
+
+describe('a December that is closed', () => {
+  it('needs the answer about 24 and 31 December, other months do not', () => {
+    expect(lacksChristmas([11, 12], undefined)).toBe(true);
+    expect(lacksChristmas([11, 1], undefined)).toBe(false);
+    expect(lacksChristmas([12], {})).toBe(false); // ordinary days, somebody has said so
+    expect(lacksChristmas([12], { '12-24': 0.5 })).toBe(false);
   });
 });

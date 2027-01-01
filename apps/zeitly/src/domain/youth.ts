@@ -46,6 +46,8 @@ export function youthFindings(emp: Employment, rules: OrgRules, tz: string, shif
   const add = (list: Violation[], code: ViolationCode, severity: Violation['severity'], date: ISODate, message: string, legalRef: string) => list.push({ code, severity, date, message, legalRef });
   /** Hotels and restaurants may employ people from 16 on until 23:00 and on Sundays. */
   const inHospitality = (d: ISODate) => !!rules.youthHospitality && !isUnder(emp, d, 16);
+  /** Who learns the trade of a baker may do work that serves the training from 4:00 on, from 15 on. */
+  const inBakery = (d: ISODate) => !!emp.bakerApprentice && !isUnder(emp, d, 15);
   const contract = new Map(weeks.flatMap((w) => w.days.map((d) => [d.date, d.contractMinutes] as const)));
 
   // calendar days with work
@@ -72,13 +74,16 @@ export function youthFindings(emp: Employment, rules: OrgRules, tz: string, shif
       }
 
       let evening = 0;
+      let early = 0;
       let deep = 0;
       for (const e of s.bookings.filter((x) => x.startAt && x.endAt)) {
-        evening += nightOverlapMinutes(e.startAt!, e.endAt!, inHospitality(s.date) ? '23:00' : '20:00', '06:00', tz);
+        evening += nightOverlapMinutes(e.startAt!, e.endAt!, inHospitality(s.date) ? '23:00' : '20:00', '04:00', tz);
+        if (!inBakery(s.date)) early += nightOverlapMinutes(e.startAt!, e.endAt!, '04:00', '06:00', tz);
         deep += nightOverlapMinutes(e.startAt!, e.endAt!, '23:00', '04:00', tz);
       }
       if (deep > 0) add(days, 'YOUTH_NIGHT', 'error', s.date, 'Unter 18: Arbeit zwischen 23:00 und 4:00 Uhr ist grundsätzlich nicht erlaubt.', 'KJBG § 17');
       else if (evening > 0) add(days, 'YOUTH_NIGHT', 'warn', s.date, 'Unter 18: Arbeit zwischen 20:00 und 6:00 Uhr ist nur in Ausnahmen erlaubt, zum Beispiel im Gastgewerbe ab 16 Jahren bis 23:00 Uhr.', 'KJBG § 17');
+      else if (early > 0) add(days, 'YOUTH_NIGHT', 'warn', s.date, 'Unter 18: Arbeit vor 6:00 Uhr ist nur in Ausnahmen erlaubt, zum Beispiel in der Lehre als Bäcker:in ab 4:00 Uhr.', 'KJBG § 17');
 
       if (s.start && prevEnd) {
         const rest = minutesBetween(prevEnd, s.start);

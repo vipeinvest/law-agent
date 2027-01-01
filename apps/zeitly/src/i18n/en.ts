@@ -839,6 +839,7 @@ const dict: Dict = {
   'Unter 18: Die Pause muss spätestens nach 6 h Arbeit beginnen.': 'Under 18: the break has to begin after 6 h of work at the latest.',
   'Unter 18: Arbeit zwischen 23:00 und 4:00 Uhr ist grundsätzlich nicht erlaubt.': 'Under 18: work between 23:00 and 4:00 is generally not allowed.',
   'Unter 18: Arbeit zwischen 20:00 und 6:00 Uhr ist nur in Ausnahmen erlaubt, zum Beispiel im Gastgewerbe ab 16 Jahren bis 23:00 Uhr.': 'Under 18: work between 20:00 and 6:00 is only allowed in exceptions, for example in hotels and restaurants from the age of 16 until 23:00.',
+  'Unter 18: Arbeit vor 6:00 Uhr ist nur in Ausnahmen erlaubt, zum Beispiel in der Lehre als Bäcker:in ab 4:00 Uhr.': 'Under 18: work before 6:00 is only allowed in exceptions, for example for apprentice bakers from 4:00.',
   'Unter 18: Nur {time} h Ruhezeit seit dem Vortag (mindestens {min} h).': 'Under 18: only {time} h of rest since the day before (at least {min} h).',
   'Unter 18: Arbeit an Sonn- und Feiertagen ist nur in Ausnahmen erlaubt, zum Beispiel im Gastgewerbe.': 'Under 18: work on Sundays and public holidays is only allowed in exceptions, for example in hotels and restaurants.',
   'Unter 18: Auch am Sonntag davor gearbeitet. Jeder zweite Sonntag muss frei sein, außer der Kollektivvertrag erlaubt mehr.': 'Under 18: the Sunday before was worked too. Every second Sunday has to be free unless the collective agreement allows more.',

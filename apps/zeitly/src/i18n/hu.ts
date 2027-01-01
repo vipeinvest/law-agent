@@ -839,6 +839,7 @@ const dict: Dict = {
   'Unter 18: Die Pause muss spätestens nach 6 h Arbeit beginnen.': '18 év alatt: a szünetnek legkésőbb 6 óra munka után el kell kezdődnie.',
   'Unter 18: Arbeit zwischen 23:00 und 4:00 Uhr ist grundsätzlich nicht erlaubt.': '18 év alatt: 23:00 és 4:00 között főszabály szerint nem szabad dolgozni.',
   'Unter 18: Arbeit zwischen 20:00 und 6:00 Uhr ist nur in Ausnahmen erlaubt, zum Beispiel im Gastgewerbe ab 16 Jahren bis 23:00 Uhr.': '18 év alatt: 20:00 és 6:00 között csak kivételesen szabad dolgozni, például a vendéglátásban 16 éves kortól 23:00-ig.',
+  'Unter 18: Arbeit vor 6:00 Uhr ist nur in Ausnahmen erlaubt, zum Beispiel in der Lehre als Bäcker:in ab 4:00 Uhr.': '18 év alatt: 6:00 előtt csak kivételesen szabad dolgozni, például péktanulóként 4:00-tól.',
   'Unter 18: Nur {time} h Ruhezeit seit dem Vortag (mindestens {min} h).': '18 év alatt: csak {time} óra pihenő az előző nap óta (legalább {min} óra kell).',
   'Unter 18: Arbeit an Sonn- und Feiertagen ist nur in Ausnahmen erlaubt, zum Beispiel im Gastgewerbe.': '18 év alatt: vasárnap és ünnepnapon csak kivételesen szabad dolgozni, például a vendéglátásban.',
   'Unter 18: Auch am Sonntag davor gearbeitet. Jeder zweite Sonntag muss frei sein, außer der Kollektivvertrag erlaubt mehr.': '18 év alatt: az előző vasárnap is munkanap volt. Minden második vasárnapnak szabadnak kell lennie, hacsak a kollektív szerződés nem enged többet.',

@@ -839,6 +839,7 @@ const dict: Dict = {
   'Unter 18: Die Pause muss spätestens nach 6 h Arbeit beginnen.': 'Ispod 18 godina: pauza mora početi najkasnije nakon 6 h rada.',
   'Unter 18: Arbeit zwischen 23:00 und 4:00 Uhr ist grundsätzlich nicht erlaubt.': 'Ispod 18 godina: rad između 23:00 i 4:00 u pravilu nije dozvoljen.',
   'Unter 18: Arbeit zwischen 20:00 und 6:00 Uhr ist nur in Ausnahmen erlaubt, zum Beispiel im Gastgewerbe ab 16 Jahren bis 23:00 Uhr.': 'Ispod 18 godina: rad između 20:00 i 6:00 dozvoljen je samo u izuzecima, na primjer u ugostiteljstvu od 16 godina do 23:00.',
+  'Unter 18: Arbeit vor 6:00 Uhr ist nur in Ausnahmen erlaubt, zum Beispiel in der Lehre als Bäcker:in ab 4:00 Uhr.': 'Ispod 18 godina: rad prije 6:00 dozvoljen je samo u izuzecima, na primjer za pekarske šegrte od 4:00.',
   'Unter 18: Nur {time} h Ruhezeit seit dem Vortag (mindestens {min} h).': 'Ispod 18 godina: samo {time} h odmora od kraja prethodnog radnog dana (obavezno je najmanje {min} h).',
   'Unter 18: Arbeit an Sonn- und Feiertagen ist nur in Ausnahmen erlaubt, zum Beispiel im Gastgewerbe.': 'Ispod 18 godina: rad nedjeljom i praznikom dozvoljen je samo u izuzecima, na primjer u ugostiteljstvu.',
   'Unter 18: Auch am Sonntag davor gearbeitet. Jeder zweite Sonntag muss frei sein, außer der Kollektivvertrag erlaubt mehr.': 'Ispod 18 godina: rad je bio i prethodne nedjelje. Svaka druga nedjelja mora biti slobodna, osim ako kolektivni ugovor dozvoljava više.',

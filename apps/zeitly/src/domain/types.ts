@@ -186,6 +186,8 @@ export interface Employment {
   azgExempt?: boolean;
   /** Only for people under 18: until their 18th birthday the limits of the KJBG apply. */
   birthDate?: ISODate | null;
+  /** Learns the trade of a baker: under 18 work may begin at 4:00 (KJBG § 17 Abs 5). */
+  bakerApprentice?: boolean;
   /** Schriftliche Telearbeitsvereinbarung liegt vor (§ 2h AVRAG). */
   teleworkAgreement?: boolean;
   /** Soll-Ermittlung: aus Vertrag (gleichmäßig auf Arbeitstage) oder aus dem veröffentlichten Dienstplan. */

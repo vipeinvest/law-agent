@@ -404,6 +404,15 @@ export function EmployeeForm({ initial, version: opened, managers, departments, 
               {emp.recordsTime !== false && endField}
               <Field label="Geburtsdatum (nur unter 18)" htmlFor="e-birth" hint={emp.birthDate && !isYouth(emp, new Date().toISOString().slice(0, 10)) ? 'War die Person unter 18 im Betrieb, lass das Datum stehen: Das Verzeichnis der Jugendlichen braucht es noch zwei Jahre. Sonst wird es ab 18 nicht gespeichert.' : 'Bis zum 18. Geburtstag gelten dann die Grenzen des KJBG. Tage in der Berufsschule bitte als Abwesenheit „Fortbildung“ eintragen, sie zählen in der Woche mit.'}>
                 <input id="e-birth" type="date" className="input" value={emp.birthDate ?? ''} onChange={(e) => setEmp({ birthDate: e.target.value || null })} />
+                {isYouth(emp, new Date().toISOString().slice(0, 10)) && (
+                  <label className="flex items-start gap-2 text-sm mt-2">
+                    <input type="checkbox" className="mt-1" checked={!!emp.bakerApprentice} onChange={(e) => setEmp({ bakerApprentice: e.target.checked })} />
+                    <span>
+                      Lehre als Bäcker:in
+                      <span className="block text-xs text-muted">Ab 15 ist Arbeit ab 4:00 Uhr erlaubt, wenn sie der Ausbildung dient (KJBG § 17 Abs 5). Gilt nicht für andere Lehrberufe, etwa im Verkauf.</span>
+                    </span>
+                  </label>
+                )}
               </Field>
               <Field label="Zeitkonto-Startsaldo (Stunden)" htmlFor="e-ob" hint="Übertrag aus dem bisherigen System, z. B. 12,5 oder -3">
                 <HoursInput id="e-ob" signed value={hours.balance} onChange={(balance) => setHours({ ...hours, balance })} />

@@ -839,6 +839,7 @@ const dict: Dict = {
   'Unter 18: Die Pause muss spätestens nach 6 h Arbeit beginnen.': 'Sub 18 ani: pauza trebuie să înceapă cel târziu după 6 h de lucru.',
   'Unter 18: Arbeit zwischen 23:00 und 4:00 Uhr ist grundsätzlich nicht erlaubt.': 'Sub 18 ani: munca între 23:00 și 4:00 nu este permisă, în principiu.',
   'Unter 18: Arbeit zwischen 20:00 und 6:00 Uhr ist nur in Ausnahmen erlaubt, zum Beispiel im Gastgewerbe ab 16 Jahren bis 23:00 Uhr.': 'Sub 18 ani: munca între 20:00 și 6:00 este permisă numai în situații excepționale, de exemplu în hoteluri și restaurante de la 16 ani până la 23:00.',
+  'Unter 18: Arbeit vor 6:00 Uhr ist nur in Ausnahmen erlaubt, zum Beispiel in der Lehre als Bäcker:in ab 4:00 Uhr.': 'Sub 18 ani: munca înainte de 6:00 este permisă numai în situații excepționale, de exemplu pentru ucenicii brutari de la 4:00.',
   'Unter 18: Nur {time} h Ruhezeit seit dem Vortag (mindestens {min} h).': 'Sub 18 ani: doar {time} h de repaus de la sfârșitul zilei de lucru anterioare (obligatoriu cel puțin {min} h).',
   'Unter 18: Arbeit an Sonn- und Feiertagen ist nur in Ausnahmen erlaubt, zum Beispiel im Gastgewerbe.': 'Sub 18 ani: munca duminica și în zilele de sărbătoare este permisă numai în situații excepționale, de exemplu în hoteluri și restaurante.',
   'Unter 18: Auch am Sonntag davor gearbeitet. Jeder zweite Sonntag muss frei sein, außer der Kollektivvertrag erlaubt mehr.': 'Sub 18 ani: s-a lucrat și duminica anterioară. Fiecare a doua duminică trebuie să fie liberă, dacă nu permite mai mult contractul colectiv.',
