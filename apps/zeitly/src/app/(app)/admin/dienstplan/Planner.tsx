@@ -40,6 +40,8 @@ interface Shift {
   /** draft of a shift that employees still see as it was published */
   changed: boolean;
   adopted: boolean;
+  /** what surcharges add, as minutes at the normal rate */
+  extra?: number;
 }
 /** A shift employees still see here although it was taken out or moved since. */
 interface Outdated extends Omit<Shift, 'departmentId' | 'status' | 'changed' | 'adopted'> {
@@ -80,7 +82,7 @@ interface Props {
   users: Array<{ id: string; name: string; departmentId: string | null; weeklyMinutes: number; targetMode: string; youth: boolean }>;
   shifts: Shift[];
   /** nobody has these yet */
-  open: OpenShift[];
+  open: Array<OpenShift & { extra?: number }>;
   outdated: Outdated[];
   /** changes employees do not know yet */
   drafts: number;
@@ -769,7 +771,7 @@ export function Planner({ monday, days, holidays, today, departments, department
               <div>
                 <div className="text-xs uppercase tracking-wide text-muted">Personalkosten laut Plan</div>
                 <div className="text-xl font-bold tabular-nums" data-testid="labor-cost">{fmtEuro(labor.cost)}</div>
-                <div className="text-xs text-muted">{labor.uncosted.length ? `${labor.uncosted.length} ${labor.uncosted.length === 1 ? 'Person' : 'Personen'} ohne Kostensatz nicht enthalten` : 'Stunden mal Kostensatz je Person'}</div>
+                <div className="text-xs text-muted">{labor.uncosted.length ? `${labor.uncosted.length} ${labor.uncosted.length === 1 ? 'Person' : 'Personen'} ohne Kostensatz nicht enthalten` : `Stunden mal Kostensatz je Person${labor.surcharge >= 0.5 ? `, darin etwa ${fmtEuro(labor.surcharge)} Zuschläge` : ''}`}</div>
                 {toFill.minutes > 0 && toFill.cost !== null && <div className="text-xs text-muted" data-testid="open-cost">offene Schichten: etwa {fmtEuro(toFill.cost)} zum Durchschnittssatz, nicht enthalten</div>}
               </div>
               <div className="min-w-[240px] flex-1">

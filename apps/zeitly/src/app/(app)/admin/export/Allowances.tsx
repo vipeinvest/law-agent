@@ -5,7 +5,7 @@ import { Plus, X } from 'lucide-react';
 import { HoursInput } from '@/components/HourInputs';
 import { Sheet } from '@/components/Sheet';
 import { Badge, Field, Spinner } from '@/components/ui';
-import { allowancesIn, describeAllowance, MAX_ALLOWANCES, NIGHT_SUPPLEMENT, TRADES, withAllowance, type Allowance } from '@/domain/allowances';
+import { allowancesIn, costsMore, describeAllowance, MAX_ALLOWANCES, NIGHT_SUPPLEMENT, TRADES, withAllowance, type Allowance } from '@/domain/allowances';
 import { formatHoursInput, parseHours } from '@/domain/hours';
 import { fmtAmount, parseAmount } from '@/domain/pay-items';
 import { placeLabel } from '@/domain/places';
@@ -131,8 +131,8 @@ export function TakeAllowances({ year, month, rules, suggestions, onSaved }: All
 
 const monthOf = (year: number, month: number) => `${year}-${String(month).padStart(2, '0')}`;
 const monthText = (m: string) => fmtMonth(Number(m.slice(0, 4)), Number(m.slice(5)));
-const EMPTY = { id: '', from: '', label: '', code: '', what: '', min: '', start: '', end: '', days: 'all' as Allowance['days'], unit: 'st' as Allowance['unit'], amount: '', departmentId: '' };
-const draftOf = (r: Allowance, month: string): typeof EMPTY => ({ id: r.id, from: r.from > month ? r.from : month, label: r.label, code: r.code, what: r.kind === 'place' ? `place:${r.place}` : r.kind, min: r.minMinutes > 1 ? formatHoursInput(r.minMinutes) : '', start: r.window?.start ?? '', end: r.window?.end ?? '', days: r.days, unit: r.unit, amount: r.amount === null ? '' : String(r.amount).replace('.', ','), departmentId: r.departmentId ?? '' });
+const EMPTY = { id: '', from: '', label: '', code: '', what: '', min: '', start: '', end: '', days: 'all' as Allowance['days'], unit: 'st' as Allowance['unit'], amount: '', percent: '', departmentId: '' };
+const draftOf = (r: Allowance, month: string): typeof EMPTY => ({ id: r.id, from: r.from > month ? r.from : month, label: r.label, code: r.code, what: r.kind === 'place' ? `place:${r.place}` : r.kind, min: r.minMinutes > 1 ? formatHoursInput(r.minMinutes) : '', start: r.window?.start ?? '', end: r.window?.end ?? '', days: r.days, unit: r.unit, amount: r.amount === null ? '' : String(r.amount).replace('.', ','), percent: r.percent ? String(r.percent).replace('.', ',') : '', departmentId: r.departmentId ?? '' });
 
 /** What was filled in for one kind does not stay for another. */
 function withKind(v: typeof EMPTY, what: string): typeof EMPTY {
@@ -178,8 +178,10 @@ export function AllowanceRules({ year, month, rules: known, places, departments,
     const amount = v.unit === 'eur' ? parseAmount(v.amount) : null;
     if (v.unit === 'eur' && (amount === null || amount <= 0 || amount > 10_000)) return setError('Bitte den Betrag angeben, z. B. 12,50.');
     if (v.what === 'hours' && v.start === v.end) return setError('Bitte zwei verschiedene Uhrzeiten angeben.');
+    const percent = costsMore({ kind: v.what, unit: v.unit }) && v.percent.trim() ? parseAmount(v.percent) : undefined;
+    if (percent !== undefined && (percent === null || percent <= 0 || percent > 500)) return setError('Bitte den Zuschlag in Prozent angeben, z. B. 50.');
     const place = v.what.startsWith('place:') ? (v.what.slice(6) as EntryLocation) : null;
-    const rule: Allowance = { id: v.id || newId(), from: v.from, label: v.label.trim(), code: v.code.trim(), window: v.what === 'hours' ? { start: v.start, end: v.end } : null, kind: place ? 'place' : (v.what as Allowance['kind']), place, minMinutes: min, days: v.days, unit: v.unit, amount, departmentId: v.departmentId || null };
+    const rule: Allowance = { id: v.id || newId(), from: v.from, label: v.label.trim(), code: v.code.trim(), window: v.what === 'hours' ? { start: v.start, end: v.end } : null, kind: place ? 'place' : (v.what as Allowance['kind']), place, minMinutes: min, days: v.days, unit: v.unit, amount, departmentId: v.departmentId || null, ...(percent && { percent }) };
     void store(withAllowance(rules, rule));
   }
 
@@ -264,6 +266,7 @@ export function AllowanceRules({ year, month, rules: known, places, departments,
                     <option value="workdays">Montag bis Freitag, ohne Feiertage</option>
                     <option value="saturday">Samstag, ohne Feiertage</option>
                     <option value="off">Samstag, Sonntag und Feiertag</option>
+                    <option value="sunday">Sonntag und Feiertag</option>
                   </select>
                 </Field>
                 <Field label={v.what === 'hours' ? 'Ab wie vielen Stunden in dieser Zeit (optional)' : 'Ab wie vielen Stunden am Tag (optional)'} htmlFor="al-min">
@@ -301,6 +304,10 @@ export function AllowanceRules({ year, month, rules: known, places, departments,
                 {v.unit === 'eur' ? (
                   <Field label="Euro je Tag" htmlFor="al-amount">
                     <input id="al-amount" className="input" inputMode="decimal" value={v.amount} onChange={(e) => setV({ ...v, amount: e.target.value })} required placeholder="12,50" autoComplete="off" />
+                  </Field>
+                ) : costsMore({ kind: v.what, unit: v.unit }) ? (
+                  <Field label="Zuschlag in % (optional)" htmlFor="al-percent" hint="Nur für „Kosten“ und die Kosten im Dienstplan.">
+                    <input id="al-percent" className="input" inputMode="decimal" value={v.percent} onChange={(e) => setV({ ...v, percent: e.target.value })} placeholder="50" autoComplete="off" />
                   </Field>
                 ) : (
                   <span />

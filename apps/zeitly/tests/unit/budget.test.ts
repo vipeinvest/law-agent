@@ -39,10 +39,12 @@ describe('labour-cost budget', () => {
     expect(openShiftCost([at('bar')], people, rates)).toEqual({ minutes: 240, cost: 100 });
     expect(openShiftCost([at('kitchen'), at(null), at('office')], people, rates)).toEqual({ minutes: 720, cost: 400 });
     expect(openShiftCost([at('bar')], people, {})).toEqual({ minutes: 240, cost: null });
+    expect(openShiftCost([{ ...at('bar'), extra: 60 }], people, rates)).toEqual({ minutes: 240, cost: 125 });
     expect(openShiftCost([], people, rates)).toEqual({ minutes: 0, cost: 0 });
   });
 
   it('works without a budget and rounds to cents', () => {
+    expect(summarizeLaborPlan([{ ...sh('a', '2026-11-09', '08:00', '12:00', 0), extra: 120 }], { a: 20 }, 110)).toMatchObject({ minutes: 240, cost: 120, surcharge: 40, status: 'over' });
     const r = summarizeLaborPlan([sh('a', '2026-11-09', '08:00', '12:10', 0)], { a: 19.99 });
     expect(r.budget).toBeNull();
     expect(r.status).toBe('none');

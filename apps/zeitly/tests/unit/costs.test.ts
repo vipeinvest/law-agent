@@ -60,7 +60,7 @@ describe('labour costs, plan against bookings', () => {
   });
   it('a rate of 0 is a rate', () => {
     const r = report({ people: [person('eva', null, 0)], plan: days({ eva: { 4: 8 } }) });
-    expect([r.unrated, r.total.forecast]).toEqual([[], { minutes: 480, cost: 0 }]);
+    expect([r.unrated, r.total.forecast]).toEqual([[], { minutes: 480, cost: 0, surcharge: 0 }]);
     expect(summarizeLaborPlan([{ userId: 'eva', date: '2027-02-04', start: '08:00', end: '16:00', breakMinutes: 0 }], { eva: 0 }).uncosted).toEqual([]);
   });
   it('sums to the cent', () => {

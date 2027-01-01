@@ -195,3 +195,30 @@ describe('the department a shift was planned for', () => {
     expect((await openShifts(b.db, (await apiSession())!, '2027-02-01', '2027-02-07')).map((x) => x.countsFor)).toEqual([north]);
   });
 });
+
+describe('surcharges in the costs', () => {
+  const pays = (rules: object[]) => b.db.query(`update zt_orgs set settings = settings || jsonb_build_object('allowances', $2::jsonb) where id = $1`, [b.orgId, JSON.stringify(rules.map((r, i) => ({ id: `1111111${i}-1111-4111-8111-111111111111`, from: '2027-01', label: `Zuschlag ${i}`, code: '', place: null, minMinutes: 0, days: 'all', unit: 'h', amount: null, departmentId: null, ...r })))]);
+  const money = async () => {
+    const r = await laborCosts(b.db, await b.org(), '2027-02-01', '2027-02-07', '2027-02-03');
+    return Object.fromEntries(r.rows.map((x) => [x.department?.name ?? '–', [x.plan, x.actual, x.forecast].map((f) => [f.cost, f.surcharge])]));
+  };
+  const early = { kind: 'hours', window: { start: '04:00', end: '06:00' }, percent: 50 };
+  const sunday = { kind: 'work', days: 'sunday', percent: 100 };
+  it('of what was worked and of what is planned, in the department worked for', async () => {
+    await pays([early, sunday]);
+    await shift(eva, '2027-02-01', SOUTH, { start: '04:00', end: '12:30' });
+    await worked(eva, '2027-02-01', '05:00', '13:00', SOUTH);
+    await shift(tom, '2027-02-07', NORTH, { start: '08:00', end: '16:30' });
+    // Eva at 20 €: two early hours planned, one worked; Tom at 30 € on Sunday
+    expect(await money()).toEqual({ Nord: [[480, 240], [0, 0], [480, 240]], Süd: [[180, 20], [170, 10], [170, 10]] });
+  });
+  it('not where the salary covers them, and not without a percentage', async () => {
+    await pays([{ ...early, percent: undefined }, sunday]);
+    await shift(eva, '2027-02-04', NORTH, { start: '04:00', end: '12:30' });
+    await shift(tom, '2027-02-07', SOUTH, { start: '08:00', end: '16:30' });
+    await b.db.query(`update zt_users set employment = employment || '{"allIn":true}' where id = $1`, [tom]);
+    expect(await money()).toEqual({ Nord: [[160, 0], [0, 0], [160, 0]], Süd: [[240, 0], [0, 0], [240, 0]] });
+    await b.db.query(`update zt_users set employment = employment - 'allIn' where id = $1`, [tom]);
+    await b.db.query(`update zt_orgs set settings = settings - 'allowances' where id = $1`, [b.orgId]);
+  });
+});

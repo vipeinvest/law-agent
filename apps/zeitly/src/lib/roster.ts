@@ -421,7 +421,7 @@ async function daysWithoutPlan(db: DbClient, org: OrgRow, userId: string, from: 
   return { off: (date: string) => on(date, true), undecided: (date: string) => on(date, false), clock: (date: string) => !!clockFrom && date >= clockFrom };
 }
 
-export function shiftTimes(sh: ShiftRow, timeZone: string): { startAt: string; endAt: string } {
+export function shiftTimes(sh: Pick<ShiftRow, 'date' | 'start_time' | 'end_time'>, timeZone: string): { startAt: string; endAt: string } {
   const startAt = localDateTimeToInstant(sh.date, sh.start_time, timeZone);
   const endAt = localDateTimeToInstant(sh.date, sh.end_time, timeZone);
   return { startAt, endAt: endAt > startAt ? endAt : localDateTimeToInstant(addDays(sh.date, 1), sh.end_time, timeZone) };

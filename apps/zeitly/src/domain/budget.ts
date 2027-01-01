@@ -9,6 +9,8 @@ export interface PlanShiftLike {
   start: string; // HH:MM local
   end: string; // HH:MM local (may be past midnight)
   breakMinutes: number;
+  /** what surcharges add, as minutes at the normal rate */
+  extra?: number;
 }
 
 export interface LaborPlanSummary {
@@ -16,6 +18,8 @@ export interface LaborPlanSummary {
   minutes: number;
   /** planned cost in EUR of all shifts that have a cost rate (2 decimals) */
   cost: number;
+  /** the part of `cost` that is surcharges */
+  surcharge: number;
   perUser: Record<string, { minutes: number; cost: number | null }>;
   /** user ids with planned shifts but without a cost rate – their hours are not in `cost` */
   uncosted: string[];
@@ -57,26 +61,29 @@ export function sumOfBudgets(departments: Array<{ id: string; weeklyBudget: numb
 /** `hourlyCost`: EUR per hour including employer on-costs, per user id. `tightFrom`: utilization that counts as "tight". */
 export function summarizeLaborPlan(shifts: PlanShiftLike[], hourlyCost: Record<string, number | null | undefined>, budget?: number | null, tightFrom = 0.9): LaborPlanSummary {
   const perUser: LaborPlanSummary['perUser'] = {};
+  const extra: Record<string, number> = {};
   let minutes = 0;
   for (const s of shifts) {
     const m = shiftNetMinutes(s);
     minutes += m;
+    extra[s.userId] = (extra[s.userId] ?? 0) + (s.extra ?? 0);
     const u = (perUser[s.userId] ??= { minutes: 0, cost: null });
     u.minutes += m;
   }
-  let cost = 0;
+  let [cost, surcharge] = [0, 0];
   const uncosted: string[] = [];
   for (const [id, u] of Object.entries(perUser)) {
     const rate = hourlyCost[id];
     if (typeof rate === 'number' && rate >= 0) {
-      u.cost = cents((u.minutes / 60) * rate);
+      u.cost = cents(((u.minutes + extra[id]) / 60) * rate);
       cost += u.cost;
+      surcharge += (extra[id] / 60) * rate;
     } else if (u.minutes > 0) uncosted.push(id);
   }
   cost = cents(cost);
   const b = typeof budget === 'number' && budget > 0 ? budget : null;
   const utilization = b ? cost / b : null;
-  return { minutes, cost, perUser, uncosted, budget: b, utilization, remaining: b ? cents(b - cost) : null, status: budgetStatus(cost, b, tightFrom) };
+  return { minutes, cost, surcharge: cents(surcharge), perUser, uncosted, budget: b, utilization, remaining: b ? cents(b - cost) : null, status: budgetStatus(cost, b, tightFrom) };
 }
 
 /**
@@ -93,7 +100,7 @@ export function openShiftCost(open: Array<Omit<PlanShiftLike, 'userId'> & { depa
   for (const s of open) {
     const m = shiftNetMinutes(s);
     minutes += m;
-    cost += (m / 60) * ((s.departmentId && average(people.filter((p) => p.departmentId === s.departmentId))) || everybody || 0);
+    cost += ((m + (s.extra ?? 0)) / 60) * ((s.departmentId && average(people.filter((p) => p.departmentId === s.departmentId))) || everybody || 0);
   }
   return { minutes, cost: everybody === null ? null : cents(cost) };
 }

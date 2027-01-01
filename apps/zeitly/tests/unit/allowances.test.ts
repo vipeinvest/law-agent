@@ -1,6 +1,6 @@
 import { nightShare, shareOf } from '@/domain/night-supplement';
 import { describe, expect, it } from 'vitest';
-import { TRADES, allowanceSchema, allowancesIn, allowancesOf, countAllowance, describeAllowance, withAllowance, type Allowance } from '@/domain/allowances';
+import { TRADES, allowanceSchema, allowancesIn, allowancesOf, countAllowance, describeAllowance, extraMinutes, withAllowance, type Allowance } from '@/domain/allowances';
 import { DEFAULT_PLACES, type Places } from '@/domain/places';
 
 const rule = (more: Partial<Allowance> = {}): Allowance => ({ id: '11111111-1111-4111-8111-111111111111', from: '2026-01', label: 'Außendienst', code: '', kind: 'place', place: 'field', minMinutes: 0, days: 'all', unit: 'st', amount: null, departmentId: null, ...more });
@@ -154,5 +154,32 @@ describe('allowances that follow from the records', () => {
   it('is said in one line', () => {
     expect(describeAllowance(rule({ minMinutes: 180, days: 'off', unit: 'eur', amount: 12.5, departmentId: rule().id }), 'Montage')).toBe('je Tag am Ort „Außendienst“ ab 3 h, nur Sa, So und Feiertage, nur Montage, 12,50 € je Tag');
     expect(describeAllowance(rule({ kind: 'oncall', place: null }))).toBe('je Tag Rufbereitschaft, gemeldet wird die Zahl der Tage (Stück)');
+  });
+  it('only on Sundays and holidays', () => {
+    const days = [1, 2, 6, 7].map((w) => day(w, { workedMinutes: 480, holidayFactor: w === 2 ? 1 : w === 1 ? 0.5 : 0 }));
+    expect(count({ kind: 'work', place: null, days: 'sunday', unit: 'h' }, days)).toEqual({ days: 2, qty: 16 });
+    expect(describeAllowance(rule({ kind: 'work', place: null, days: 'sunday', unit: 'h', percent: 100 }))).toBe('je Arbeitstag, nur Sonntag und Feiertage, gemeldet werden die Stunden, 100 % in den Kosten');
+  });
+  it('a percentage for the costs only where hours are counted', () => {
+    const ok = (r: Partial<Allowance>) => allowanceSchema.safeParse(rule(r)).success;
+    expect([ok({ unit: 'h', percent: 50 }), ok({ unit: 'h', percent: 0 }), ok({ percent: 50 }), ok({ unit: 'h', kind: 'oncall', place: null, percent: 50 })]).toEqual([true, false, false, false]);
+  });
+  it('what a piece of work costs on top, in minutes at the normal rate', () => {
+    const night = rule({ kind: 'hours', place: null, window: { start: '20:00', end: '04:00' }, unit: 'h', percent: 50 });
+    const early = rule({ id: '22222222-2222-4222-8222-222222222222', kind: 'hours', place: null, window: { start: '04:00', end: '06:00' }, unit: 'h', percent: 25 });
+    const sunday = rule({ kind: 'work', place: null, days: 'sunday', unit: 'h', percent: 100 });
+    const field = rule({ id: '33333333-3333-4333-8333-333333333333', unit: 'h', percent: 10 });
+    const c = { tz: 'Europe/Vienna', travelIsWork: true, holidayFactor: (d: string) => (d === '2026-03-04' ? 1 : 0), night: { start: '22:00', end: '05:00' }, places: DEFAULT_PLACES, department: null as string | null };
+    const work = (date: string, from: string, to: string, breakMinutes = 0, location = 'office') => ({ date, startAt: `2026-03-${from}:00.000Z`, endAt: `2026-03-${to}:00.000Z`, breakMinutes, location }) as never;
+    const baker = work('2026-03-02', '02T01:00', '02T09:00', 30); // two to ten o'clock
+    expect(extraMinutes([night, early], baker, c)).toBe(120 * 0.5 + 120 * 0.25);
+    expect(extraMinutes([rule({ kind: 'night', place: null, unit: 'h', percent: 50 })], baker, c)).toBe(90);
+    expect(extraMinutes([sunday], work('2026-03-08', '08T07:00', '08T15:30', 30), c)).toBe(480);
+    expect(extraMinutes([sunday], work('2026-03-04', '04T07:00', '04T11:00'), c)).toBe(240);
+    expect(extraMinutes([sunday, field], baker, c)).toBe(0);
+    expect(extraMinutes([field], work('2026-03-02', '02T07:00', '02T12:00', 0, 'field'), c)).toBe(30);
+    // without a percentage, for another department, or before it applies: nothing
+    expect(extraMinutes([{ ...night, percent: undefined }, { ...early, departmentId: night.id }, { ...early, id: field.id, from: '2026-04' }], baker, c)).toBe(0);
+    expect(extraMinutes([{ ...early, departmentId: night.id }], baker, { ...c, department: night.id })).toBe(30);
   });
 });

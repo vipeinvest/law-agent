@@ -5,9 +5,11 @@ import { getDb } from '@/db/client';
 import { budgetPercent, openShiftCost } from '@/domain/budget';
 import type { CostFigures, CostRow } from '@/domain/costs';
 import { DEFAULT_OVERTIME } from '@/domain/settlement';
+import { allowancesIn, allowancesOf } from '@/domain/allowances';
+import { yearsInRange } from '@/domain/holidays';
 import { addDays, eachDay, isoWeekKey, monthRange, toISODate, weekStart } from '@/domain/time';
 import { requireSession } from '@/lib/auth';
-import { hourlyRate, laborCosts, listDepartments, worksFor } from '@/lib/departments';
+import { hourlyRate, laborCosts, listDepartments, pieceOf, surchargeOf, worksFor } from '@/lib/departments';
 import { listOpenShifts } from '@/lib/open-shifts';
 import { orgRules } from '@/lib/org';
 import { monthOvertime } from '@/lib/month-overtime';
@@ -34,8 +36,10 @@ export default async function CostsPage({ searchParams }: { searchParams: { w?: 
   const [report, departments, users] = [await laborCosts(db, s.org, from, to, today), await listDepartments(db, s.org.id), await listUsers(db, s.org.id)];
   const people = users.filter((u) => u.role !== 'payroll' && recordsTime(u)).map((u) => ({ id: u.id, name: u.name, departmentId: u.department_id }));
   const counts = worksFor(s.org, departments);
+  const extra = surchargeOf(s.org, yearsInRange(from, to));
+  const rules = allowancesIn(allowancesOf(s.org.settings)).filter((r) => r.percent);
   const toFill = openShiftCost(
-    (await listOpenShifts(db, s, from > today ? from : today, to)).map((x) => ({ date: x.date, start: x.start_time, end: x.end_time, breakMinutes: x.break_minutes, departmentId: counts(x) })),
+    (await listOpenShifts(db, s, from > today ? from : today, to)).map((x) => ({ date: x.date, start: x.start_time, end: x.end_time, breakMinutes: x.break_minutes, departmentId: counts(x), extra: extra(null, pieceOf(x, s.org.time_zone), counts(x)) })),
     people,
     Object.fromEntries(users.map((u) => [u.id, hourlyRate(u)])),
   );
@@ -99,6 +103,11 @@ export default async function CostsPage({ searchParams }: { searchParams: { w?: 
             {report.total.plannedUntil ? `Geplant ist erst bis ${fmtDate(report.total.plannedUntil)}` : when === 'now' ? 'Ab heute ist noch nichts geplant' : 'Noch nichts geplant'}. Was danach dazukommt, fehlt hier.
           </div>
         )}
+        {report.total.forecast.surcharge >= 0.5 && (
+          <div className="mt-1 text-sm" data-testid="surcharges">
+            Darin etwa {fmtEuro(report.total.forecast.surcharge)} Zuschläge: {rules.map((r) => r.label).join(', ')}.
+          </div>
+        )}
         {toFill.minutes > 0 && (
           <div className="mt-1 text-sm" data-testid="open-cost">
             Nicht enthalten: {fmtH(toFill.minutes)} in offenen Schichten{toFill.cost !== null && `, etwa ${fmtEuro(toFill.cost)} zum Durchschnittssatz`}.
@@ -142,7 +151,14 @@ export default async function CostsPage({ searchParams }: { searchParams: { w?: 
 
       <div className="text-xs text-muted space-y-1 max-w-prose">
         <p>
-          Kosten sind Stunden mal Kostensatz, mit den heutigen Sätzen und Abteilungen. Zuschläge für Überstunden, Nacht- oder Feiertagsarbeit und die Zeit im Urlaub oder Krankenstand sind nicht dabei, außer der Kostensatz enthält sie anteilig.
+          Kosten sind Stunden mal Kostensatz, mit den heutigen Sätzen und Abteilungen.{' '}
+          {rules.length
+            ? 'Dazu kommen die Zuschläge mit einem Prozentsatz, außer bei All-in. Zuschläge für Überstunden und die Zeit im Urlaub oder Krankenstand sind nicht dabei, außer der Kostensatz enthält sie anteilig.'
+            : 'Zuschläge für Überstunden, Nacht- oder Feiertagsarbeit und die Zeit im Urlaub oder Krankenstand sind nicht dabei, außer der Kostensatz enthält sie anteilig.'}{' '}
+          <Link className="underline" href="/admin/export?zulagen=1">
+            {rules.length ? 'Zuschläge ändern' : 'Zuschläge für Nacht, Sonntag und Feiertag einrechnen'}
+          </Link>
+          .
           {' Gehört der Arbeitsort zu einer Abteilung, zählt die Zeit dort, sonst bei der Abteilung der Person.'}
           {when !== 'future' && ' Für vergangene Tage zählt der veröffentlichte Plan.'}
           {when !== 'past' && ' Ab heute zählen auch Entwürfe.'} {month ? `Das Monatsbudget ist das Wochenbudget geteilt durch 7 mal ${days} Tage.` : ''}

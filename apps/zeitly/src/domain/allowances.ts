@@ -9,6 +9,9 @@ import { addDays, isoWeekday, localDateTimeToInstant, minutesBetween, nightOverl
 import type { DayResult, ISODate, TimeEntry } from './types';
 import { isTravel } from './types';
 
+/** Whether a percentage for the costs makes sense: for hours of work. */
+export const costsMore = (r: { kind: string; unit: string }): boolean => r.unit === 'h' && r.kind !== 'oncall';
+
 /** An allowance that follows from the records: so much for each day of a kind. One that was changed is there twice, each with its first month. */
 export const allowanceSchema = z
   .object({
@@ -25,15 +28,18 @@ export const allowanceSchema = z
     place: placeSchema.nullable(),
     /** The day needs at least so many minutes of this kind. */
     minMinutes: z.number().int().min(0).max(1440),
-    /** Which days count: all, Monday to Friday without holidays, the others, or only Saturdays that are no holiday. */
-    days: z.enum(['all', 'workdays', 'off', 'saturday']),
+    /** Which days count: all, Monday to Friday without holidays, the others, only Saturdays that are no holiday, or only Sundays and holidays. */
+    days: z.enum(['all', 'workdays', 'off', 'saturday', 'sunday']),
     /** What payroll is told: the number of days, their hours, or an amount for each day. */
     unit: z.enum(['st', 'd', 'h', 'eur']),
     amount: z.number().min(0.01).max(10_000).nullable(),
     departmentId: z.string().uuid().nullable(),
+    /** Only for hours of work: what they cost on top of the cost rate, in percent. Payroll is not told. */
+    percent: z.number().min(0.01).max(500).optional(),
   })
   .refine((r) => (r.kind === 'place') === (r.place !== null))
   .refine((r) => (r.unit === 'eur') === (r.amount !== null))
+  .refine((r) => r.percent === undefined || costsMore(r))
   .refine((r) => (r.kind === 'hours') === !!r.window)
   .refine((r) => r.kind !== 'hospitality' || (r.unit === 'eur' && !r.minMinutes && r.days === 'all'));
 export type Allowance = z.infer<typeof allowanceSchema>;
@@ -117,6 +123,8 @@ const workOf = (d: Day, travelIsWork: boolean) =>
       : [],
   );
 
+const fmtPercent = (n: number) => `${String(n).replace('.', ',')} %`;
+
 const SPANS = [['00:00', '02:00'], ['02:00', '04:00'], ['04:00', '06:00']] as const;
 /**
  * Share of the night supplement in the collective agreement of hotels and restaurants (part XV): a third for each of
@@ -149,6 +157,7 @@ function hospitalityNights(days: Day[], { tz, travelIsWork }: Counting): Array<{
 function onDay(r: Allowance, weekday: number, holidayFactor: number): boolean {
   const holiday = holidayFactor >= 1;
   if (r.days === 'saturday') return weekday === 6 && !holiday;
+  if (r.days === 'sunday') return weekday === 7 || holiday;
   return r.days === 'all' || (weekday > 5 || holiday) === (r.days === 'off');
 }
 
@@ -207,6 +216,36 @@ export function countAllowance(r: Allowance, month: Day[], places: Places, more:
   return { days: n, qty: Math.round(qty * 100) / 100 };
 }
 
+/** Work of one shift or booking, to say what it costs. */
+export type Piece = Pick<TimeEntry, 'date' | 'location'> & { startAt?: string | null; endAt?: string | null; breakMinutes: number; breaks?: TimeEntry['breaks'] };
+export interface PieceContext extends Pick<Counting, 'tz' | 'travelIsWork' | 'holidayFactor'> {
+  /** What counts as night in this company. */
+  night: { start: string; end: string };
+  places: Places;
+  /** The department of the person on that day. */
+  department: string | null;
+}
+/** What the surcharges of the company add to a piece of work, as minutes at the normal rate: an hour with 50 % is 30. */
+export function extraMinutes(all: Allowance[], e: Piece, c: PieceContext): number {
+  const { startAt, endAt } = e;
+  const rules = allowancesIn(all, e.date.slice(0, 7)).filter((r) => r.percent && costsMore(r) && (!r.departmentId || r.departmentId === c.department));
+  if (!rules.length || !startAt || !endAt) return 0;
+  const span = { startAt, endAt, breaks: e.breaks };
+  const net = Math.max(0, workedWithin(span, minutesBetween) - (e.breakMinutes || 0));
+  const day: Day = {
+    date: e.date,
+    weekday: isoWeekday(e.date),
+    holidayFactor: c.holidayFactor(e.date),
+    workedMinutes: net,
+    oncallMinutes: 0,
+    nightMinutes: Math.min(net, workedWithin(span, (a, b) => nightOverlapMinutes(a, b, c.night.start, c.night.end, c.tz))),
+    locations: { [e.location]: net },
+    entries: [{ ...e, type: 'work' } as TimeEntry],
+  };
+  const counting = { ...c, counts: () => true };
+  return rules.reduce((n, r) => n + (minutesOf(r, r.kind === 'hours' ? { ...day, nightMinutes: windowMinutes(r, day, counting) } : day, c.places) * r.percent!) / 100, 0);
+}
+
 /** "je Tag im Außendienst ab 3 h, nur Sa, So und Feiertag" */
 export function describeAllowance(r: Allowance, department?: string | null): string {
   if (r.kind === 'hospitality') return [`je Nacht im Gastgewerbe: ein Drittel je begonnenem Zeitfenster (0–2, 2–4, 4–6 Uhr), ${fmtAmount(r.amount!, 'eur')} für die ganze Nacht`, r.departmentId && `nur ${department ?? 'eine gelöschte Abteilung'}`].filter(Boolean).join(', ');
@@ -216,7 +255,9 @@ export function describeAllowance(r: Allowance, department?: string | null): str
     r.days === 'workdays' && 'nur Mo–Fr ohne Feiertage',
     r.days === 'saturday' && 'nur Samstag ohne Feiertage',
     r.days === 'off' && 'nur Sa, So und Feiertage',
+    r.days === 'sunday' && 'nur Sonntag und Feiertage',
     r.departmentId && `nur ${department ?? 'eine gelöschte Abteilung'}`,
     r.unit === 'eur' ? `${fmtAmount(r.amount!, 'eur')} je Tag` : r.unit === 'h' ? 'gemeldet werden die Stunden' : `gemeldet wird die Zahl der Tage (${PAY_UNITS[r.unit]})`,
+    r.percent && `${fmtPercent(r.percent)} in den Kosten`,
   ].filter(Boolean).join(', ');
 }

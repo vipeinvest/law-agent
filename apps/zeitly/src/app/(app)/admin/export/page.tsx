@@ -47,7 +47,7 @@ import { EnterLink } from '@/components/after-trial';
 
 export const dynamic = 'force-dynamic';
 
-export default async function ExportPage({ searchParams }: { searchParams: { m?: string; zugang?: string } }) {
+export default async function ExportPage({ searchParams }: { searchParams: { m?: string; zugang?: string; zulagen?: string } }) {
   const s = await requireSession();
   const db = await getDb();
   const today = toISODate(new Date(), s.org.time_zone);
@@ -233,6 +233,7 @@ export default async function ExportPage({ searchParams }: { searchParams: { m?:
           known={isAdmin(s.user) ? await knownPayItems(db, s.org.id) : []}
           before={isAdmin(s.user) ? (await payItems(db, s, ...prevMonth(year, month))).filter((i) => !i.allowance).length : 0}
           canEdit={edits}
+          startRules={!!searchParams.zulagen}
           allowances={{
             rules: allowancesOf(s.org.settings),
             suggestions,

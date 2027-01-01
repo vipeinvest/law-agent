@@ -5,7 +5,7 @@ import { hasRole, requireSession } from '@/lib/auth';
 import { weekPlan } from '@/lib/roster';
 import { openShifts } from '@/lib/replacement';
 import { listOpenShifts } from '@/lib/open-shifts';
-import { companyBudget, hourlyRate, departmentsOf, listDepartments, worksFor } from '@/lib/departments';
+import { companyBudget, hourlyRate, departmentsOf, listDepartments, pieceOf, surchargeOf, worksFor } from '@/lib/departments';
 import { listProjects } from '@/lib/repo';
 import { listTemplates, type ShiftRow } from '@/lib/repo-v2';
 import { guestsOf } from '@/lib/guests';
@@ -38,6 +38,7 @@ export default async function RosterPage({ searchParams }: { searchParams: { w?:
   const counts = worksFor(s.org, allDepartments);
   /** The department a shift counts for. */
   const worksAt = (x: ShiftRow) => counts(x, plan.users.find((u) => u.id === x.user_id)?.department_id);
+  const extra = surchargeOf(s.org, yearsInRange(monday, addDays(monday, 6)));
   const projects = allProjects.filter((p) => p.active);
   const offered = (id: string | null) => projects.find((p) => p.id === id)?.id ?? null;
   const projectNames = Object.fromEntries(allProjects.map((p) => [p.id, p.name]));
@@ -94,8 +95,8 @@ export default async function RosterPage({ searchParams }: { searchParams: { w?:
           departments={departments}
           department={department}
           users={plan.users.map((u) => ({ id: u.id, name: u.name, departmentId: u.department_id, youth: isYouth(u.employment ?? {}, monday), ...contractOf(u) }))}
-          shifts={plan.shifts.map((x) => ({ id: x.id, userId: x.user_id, departmentId: worksAt(x), date: x.date, start: x.start_time, end: x.end_time, breakMinutes: x.break_minutes, location: x.location, projectId: x.project_id, note: x.note, needs: x.needs, status: x.status, changed: !!x.published, adopted: !!x.adopted_entry_id }))}
-          open={open}
+          shifts={plan.shifts.map((x) => ({ id: x.id, userId: x.user_id, departmentId: worksAt(x), date: x.date, start: x.start_time, end: x.end_time, breakMinutes: x.break_minutes, location: x.location, projectId: x.project_id, note: x.note, needs: x.needs, status: x.status, changed: !!x.published, adopted: !!x.adopted_entry_id, ...(canSeeCost && { extra: extra(plan.users.find((u) => u.id === x.user_id) ?? null, pieceOf(x, s.org.time_zone)) }) }))}
+          open={open.map((x) => ({ ...x, ...(canSeeCost && { extra: extra(null, pieceOf({ date: x.date, start_time: x.start, end_time: x.end, break_minutes: x.breakMinutes, location: x.location }, s.org.time_zone), x.countsFor) }) }))}
           outdated={plan.outdated}
           drafts={drafts}
           printable={paper.length + paperGuests.length > 0}

@@ -13,7 +13,7 @@ import { isTravel } from '@/domain/types';
 import { ApiError } from './api';
 import { audit, type AuditActor } from './audit';
 import type { Session } from './auth';
-import { listDepartments } from './departments';
+import { departmentOn, listDepartments } from './departments';
 import { payrollMonth, type OrgMonth } from './export/common';
 import { inTx } from './locks';
 import { orgRules, type OrgRow, type UserRow } from './org';
@@ -42,9 +42,6 @@ export interface Suggestion {
 
 /** Typed by hand under the same name. */
 const sameItem = (i: Pick<PayItem, 'label' | 'unit'>, r: Allowance) => i.unit === r.unit && i.label.trim().toLowerCase() === r.label.trim().toLowerCase();
-
-/** The department of a day; as far as is known, the one of today. */
-export const departmentOn = (u: Pick<UserRow, 'department_id' | 'department_history'>, date: ISODate): string | null => (u.department_history ?? []).find((h) => date < h.until)?.id ?? u.department_id;
 
 const sum = (items: PayItem[]) => items.reduce((n, i) => n + i.qty, 0);
 const cents = (n: number) => Math.round(n * 100) / 100;

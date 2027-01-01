@@ -10,7 +10,7 @@ export function buildCostsCsv(r: CostReport): string {
   const lines = r.rows.flatMap((row) => {
     const name = row.department?.name ?? 'Ohne Abteilung';
     const cc = row.department?.costCenter ?? '';
-    return [...row.people.map((p) => [name, cc, p.name, ...figures(p, p.rated), '']), [name, cc, 'Summe', ...figures(row), row.budget ? euro(row.budget) : '']];
+    return [...row.people.map((p) => [name, cc, p.name, ...figures(p, p.rated), '', p.rated ? euro(p.forecast.surcharge) : '']), [name, cc, 'Summe', ...figures(row), row.budget ? euro(row.budget) : '', euro(row.forecast.surcharge)]];
   });
-  return csvRows(['Abteilung', 'Kostenstelle', 'Person', 'Plan Std', 'Plan EUR', 'Plan bis gestern Std', 'Plan bis gestern EUR', 'Ist bis gestern Std', 'Ist bis gestern EUR', 'Voraussichtlich Std', 'Voraussichtlich EUR', 'Budget EUR'], [...lines, ['Gesamt', '', '', ...figures(r.total), r.total.budget ? euro(r.total.budget) : '']]);
+  return csvRows(['Abteilung', 'Kostenstelle', 'Person', 'Plan Std', 'Plan EUR', 'Plan bis gestern Std', 'Plan bis gestern EUR', 'Ist bis gestern Std', 'Ist bis gestern EUR', 'Voraussichtlich Std', 'Voraussichtlich EUR', 'Budget EUR', 'Voraussichtlich davon Zuschläge EUR'], [...lines, ['Gesamt', '', '', ...figures(r.total), r.total.budget ? euro(r.total.budget) : '', euro(r.total.forecast.surcharge)]]);
 }

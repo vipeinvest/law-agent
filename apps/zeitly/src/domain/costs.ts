@@ -29,6 +29,8 @@ export type MinutesByDay = Map<string, Map<ISODate, number>>;
 export interface Figure {
   minutes: number;
   cost: number;
+  /** the part of `cost` that is surcharges for the time of the work */
+  surcharge: number;
 }
 export interface CostFigures {
   /** the plan of the whole span */
@@ -68,7 +70,7 @@ export interface CostReport {
   unrated: Array<{ id: string; name: string; gone: boolean }>;
 }
 
-const figure = (): Figure => ({ minutes: 0, cost: 0 });
+const figure = (): Figure => ({ minutes: 0, cost: 0, surcharge: 0 });
 const figures = (): CostFigures => ({ plan: figure(), planned: figure(), actual: figure(), forecast: figure(), unplanned: figure(), unbooked: 0, away: 0, plannedUntil: null });
 const KEYS = ['plan', 'planned', 'actual', 'forecast', 'unplanned'] as const;
 
@@ -78,6 +80,7 @@ function sum(list: CostFigures[]): CostFigures {
     for (const k of KEYS) {
       out[k].minutes += f[k].minutes;
       out[k].cost = cents(out[k].cost + f[k].cost);
+      out[k].surcharge = cents(out[k].surcharge + f[k].surcharge);
     }
     out.unbooked += f.unbooked;
     out.away += f.away;
@@ -95,6 +98,8 @@ export interface CostInput {
   /** shifts that count */
   plan: MinutesByDay;
   worked: MinutesByDay;
+  /** what surcharges add to both, as minutes at the normal rate */
+  extra?: { plan: MinutesByDay; worked: MinutesByDay };
   /** past shifts without a booking */
   unbooked: MinutesByDay;
   /** shifts on approved days off */
@@ -116,9 +121,12 @@ export function costReport(input: CostInput): CostReport {
   for (const p of input.people) {
     const f = figures();
     const key = p.key ?? p.id;
+    const more = { plan: 0, planned: 0, actual: 0, forecast: 0, unplanned: 0 };
     for (const d of days) {
       const planned = input.plan.get(key)?.get(d) ?? 0;
       const worked = input.worked.get(key)?.get(d) ?? 0;
+      const extra = { plan: input.extra?.plan.get(key)?.get(d) ?? 0, worked: input.extra?.worked.get(key)?.get(d) ?? 0 };
+      more.plan += extra.plan;
       f.plan.minutes += planned;
       f.away += input.away.get(key)?.get(d) ?? 0;
       if (planned && d >= today) f.plannedUntil = d;
@@ -126,13 +134,26 @@ export function costReport(input: CostInput): CostReport {
         f.planned.minutes += planned;
         f.actual.minutes += worked;
         f.forecast.minutes += worked;
+        more.planned += extra.plan;
+        more.actual += extra.worked;
+        more.forecast += extra.worked;
         f.unbooked += input.unbooked.get(key)?.get(d) ?? 0;
-        if (!withShift.has(dayKey(p.id, d))) f.unplanned.minutes += worked;
-      } else f.forecast.minutes += Math.max(planned, worked);
+        if (!withShift.has(dayKey(p.id, d))) {
+          f.unplanned.minutes += worked;
+          more.unplanned += extra.worked;
+        }
+      } else {
+        f.forecast.minutes += Math.max(planned, worked);
+        more.forecast += worked > planned ? extra.worked : extra.plan;
+      }
     }
     if (!f.plan.minutes && !f.forecast.minutes && !f.away) continue;
     const rated = p.rate !== null;
-    if (rated) for (const k of KEYS) f[k].cost = cents((f[k].minutes / 60) * p.rate!);
+    if (rated)
+      for (const k of KEYS) {
+        f[k].cost = cents(((f[k].minutes + more[k]) / 60) * p.rate!);
+        f[k].surcharge = cents((more[k] / 60) * p.rate!);
+      }
     people.push({ ...f, id: p.id, name: p.name, gone: !!p.gone, rated, departmentId: departments.some((x) => x.id === p.departmentId) ? p.departmentId : null });
   }
   const row = (department: CostDepartment | null): CostRow => {

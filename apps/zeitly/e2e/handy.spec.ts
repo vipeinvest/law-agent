@@ -2441,6 +2441,34 @@ test('departments: a budget for one, and the costs of the week against it', asyn
   await expect(row).toContainText('20 % von € 1.000 Budget, € 800 frei');
   await row.getByText('1 Person').click();
   await expect(row.getByRole('row', { name: /Kosta Küche/ })).toContainText('8:00 h');
+  // what work at this time costs on top, entered where payroll gets its hours from
+  await page.getByRole('link', { name: 'Zuschläge für Nacht, Sonntag und Feiertag einrechnen' }).click();
+  const rules = page.getByRole('dialog', { name: 'Zulagen aus den Zeiten' });
+  await rules.getByLabel('Name der Zulage').fill(`Mittag ${name}`);
+  await rules.getByLabel('Für jeden Tag mit').selectOption('hours');
+  await rules.getByLabel('Von').fill('12:00');
+  await rules.getByLabel('Bis', { exact: true }).fill('16:00');
+  await rules.getByLabel('Für wen').selectOption({ label: `Nur ${name}` });
+  await rules.getByLabel('Zuschlag in % (optional)').fill('viel');
+  await rules.getByRole('button', { name: 'Speichern' }).click();
+  await expect(rules.getByRole('alert')).toContainText('in Prozent');
+  await rules.getByLabel('Zuschlag in % (optional)').fill('50');
+  await rules.getByRole('button', { name: 'Speichern' }).click();
+  await expect(rules.getByTestId('allowance-rules')).toContainText('50 % in den Kosten');
+  await page.goto(`/admin/kosten?w=${next}`);
+  await expect(row).toContainText('€ 250');
+  await expect(page.getByTestId('surcharges')).toContainText(`Mittag ${name}`);
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/kosten-zuschlag.png`, fullPage: true });
+  await page.goto(`/admin/dienstplan?w=${next}`);
+  await page.getByRole('navigation', { name: 'Abteilung' }).getByRole('link', { name }).click();
+  await expect(page.getByTestId('labor-cost')).toHaveText('€ 250');
+  await page.goto('/admin/export?zulagen=1');
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/zuschlag-regel.png` });
+  page.once('dialog', (d) => d.accept());
+  await rules.getByRole('button', { name: `Mittag ${name} löschen` }).click();
+  await expect(rules.getByText(`Mittag ${name}`)).toHaveCount(0);
+  await page.goto(`/admin/kosten?w=${next}`);
+  await expect(row).toContainText('€ 200');
   // less budget than planned
   await row.getByRole('button', { name: `${name} bearbeiten` }).click();
   await expect(page.getByLabel('Wochenbudget (EUR)')).toHaveValue('1000');

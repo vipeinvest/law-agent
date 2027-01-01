@@ -23,6 +23,8 @@ interface Props {
   /** Payroll reads, admins enter. */
   canEdit: boolean;
   allowances: Pick<AllowanceProps, 'rules' | 'suggestions' | 'places' | 'departments'>;
+  /** opens what is counted from the times at once */
+  startRules?: boolean;
 }
 
 async function call(method: 'POST' | 'DELETE', body: object): Promise<{ count?: number; left?: number; counted?: number; labels?: string[]; error?: string }> {
@@ -39,10 +41,10 @@ const copied = (n: number, left: number, counted: number) =>
   ].filter(Boolean).join(' ');
 
 /** What payroll gets besides hours and days: bonuses, allowances, kilometres, deductions. */
-export function PayItems({ year, month, people, items, known, before, canEdit, allowances }: Props) {
+export function PayItems({ year, month, people, items, known, before, canEdit, allowances, startRules }: Props) {
   const router = useRouter();
   const [adding, setAdding] = useState(false);
-  const [ruling, setRuling] = useState(false);
+  const [ruling, setRuling] = useState(!!startRules && canEdit);
   const [busy, setBusy] = useState<string | null>(null);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const persons = [...new Map(items.map((i) => [i.userId, i.name]))];
