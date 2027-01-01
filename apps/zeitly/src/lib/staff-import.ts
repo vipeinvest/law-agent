@@ -156,7 +156,7 @@ const NEEDLES: Array<[StaffField, (h: string) => boolean]> = (
     ['vacationLeft', /^(?!.*(vorjahr|\bvj\b|alturlaub|anspruch|geld|entgelt)).*(rest.*urlaub|urlaub.*(rest|offen|saldo)|urlaubsstand|offen.*urlaub)/],
     ['vacationDays', /^(?!.*(vorjahr|\bvj\b|alturlaub|übertrag|rest|offen|saldo|geld|entgelt|verbrauch|genommen|konsum|geplant)).*urlaub/],
     ['balance', /^(?!.*urlaub).*(saldo|zeitkonto|übertrag|gutstunden|plusstunden)/],
-    ['balance', /^((gleit)?zeit|stunden|std\.?|glz|za)?-?guthaben\b(?!.*(€|eur))/],
+    ['balance', /^((gleit)?zeit|stunden|std\.?|glz|za)?-?guthaben\b(?!.*(€|eur))|^(za|zeitausgleichs?)[- ]?(konto|stand)\b/],
     ['allIn', /^all[- ]?in\b/],
     ['name', /^(?!.*(firm|benutzer|user|login|vorgesetz|leit|kurz|bank)).*(name|mitarbeiter|person|dienstnehmer|arbeitnehmer|beschäftigte)/],
   ] as Array<[StaffField, RegExp | ((h: string) => boolean)]>
@@ -225,6 +225,35 @@ function isAside(row: string[], full: boolean): boolean {
   return !words.length || (!HOURS.test(cells[0]) && /^[*•]|:|^stand\b|^seite \d|\d{1,2}\.\d{1,2}\.|\b20\d\d\b/i.test(cells[0])) || (full && (!/[ ,]/.test(cells[0]) || /^(team|abteilung|bereich|filiale|standort|gruppe)\b|\b(alle|ohne|bitte|nur|mit|und|für|ist|sind)\b/i.test(cells[0])));
 }
 
+/** "detto", "w.o." or a quotation mark: the same as in the line above. */
+const SAME = /^(?:detto|ditto|d[io]to|dto\.?|w\. ?o\.|s\. ?o\.|(?:wie|siehe) oben|[-–]? ?(?:"|''|[″〃„“”]) ?[-–]?)$/i;
+/** Writes out what stands there for short: "detto", and "wie Huber" where one line alone has that name. */
+function writtenOut(rows: string[][], skip: number[]): string[][] {
+  const out = rows.map((r) => [...r]);
+  out.forEach((r, i) => r.forEach((c, j) => {
+    const text = c.trim();
+    const like = /^(?:wie|siehe|s\.) (\p{L}+)$/iu.exec(text)?.[1].toLowerCase();
+    if (SAME.test(text)) {
+      const above = out.slice(0, i).filter((_, k) => !skip.includes(k)).at(-1)?.[j];
+      if (above?.trim()) r[j] = above;
+    } else if (like) {
+      const named = rows.filter((x, k) => k !== i && !skip.includes(k) && x.some((y, n) => n !== j && y.toLowerCase().split(/[^\p{L}]+/u).includes(like)));
+      if (named.length === 1 && named[0][j]?.trim() && !/^(wie|siehe|s\.) /i.test(named[0][j].trim()) && !SAME.test(named[0][j].trim())) r[j] = named[0][j];
+    }
+  }));
+  return out;
+}
+/** "Monteur (ausgetr. 30.11.26)", or a day that is over below "Austritt". Somebody called Ausgetreten stays. */
+function hasLeft(row: string[], headers: string[], today: string): boolean {
+  return row.some((c, i) => {
+    const text = c.trim();
+    if (!/(?:^|[(,;:/–-] ?)ausge(?:tr(?:eten|\.)?|schieden)(?!\p{L})/iu.test(text) && !(/^(austritt|ausgetreten|ausgeschieden)/i.test(headers[i].trim()) && /\d/.test(text))) return false;
+    const date = [...text.matchAll(DAY)].pop();
+    const day = date ? readDate(date[0], 2000) : null;
+    return day ? day < today : !date;
+  });
+}
+
 export interface StaffTable {
   headers: string[];
   rows: string[][];
@@ -255,10 +284,14 @@ export function staffTable(lines: string[][]): StaffTable {
   const used = Array.from({ length: width }, (_, i) => i).filter((i) => names[i] || people.some((r) => r[i]?.trim()));
   // "Küche" alone in a line is a group where the others have more to say
   const more = people.filter((r) => filledCells(r).length > 1).length * 2 >= people.length;
+  const headers = used.map((c, i) => names[c] || `Spalte ${i + 1}`);
+  const asides = people.flatMap((r, i) => (isAside(r, more) ? [i] : []));
+  const rows = writtenOut(people.map((r) => used.map((c) => r[c] ?? '')), asides);
+  const today = new Date().toISOString().slice(0, 10);
   return {
-    headers: used.map((c, i) => names[c] || `Spalte ${i + 1}`),
-    rows: people.map((r) => used.map((c) => r[c] ?? '')),
-    skip: people.flatMap((r, i) => (isAside(r, more) ? [i] : [])),
+    headers,
+    rows,
+    skip: rows.flatMap((r, i) => (asides.includes(i) || hasLeft(r, headers, today) ? [i] : [])),
     above: raw.slice(0, Math.max(at, 0)).map((r) => filledCells(r).join(' ')).filter(Boolean),
   };
 }
@@ -296,7 +329,7 @@ export function guessColumns(t: { headers: string[]; rows: string[][]; skip?: nu
   take('phone', heads.findIndex((h, i) => !taken.has(i) && /^spalte \d+$/.test(h) && mostly(i, (c) => /^(\+|0[1-9])[\d /()-]{6,}$/.test(c) && c.replace(/\D/g, '').length >= 9)));
   // "20 Std" are hours and "Mo-Fr" are days, unless the heading speaks of others
   take('weeklyHours', heads.findIndex((h, i) => !taken.has(i) && !otherHours(h) && rows.some((r) => HOURS.test(r[i] ?? '')) && mostly(i, (c) => weekHours(c) !== null)));
-  take('workDays', heads.findIndex((h, i) => !taken.has(i) && /^spalte \d+$|tag|dienst|arbeit|wann|einsatz|woche|plan|zeit/.test(h) && !/frei|ruhe|putz|kürzel|geschlossen|urlaub|schul|liefer|notdienst|bereitschaft/.test(h) && mostly(i, (c) => parseWorkDays(schoolDays(c)?.rest ?? c) !== null)));
+  take('workDays', heads.findIndex((h, i) => !taken.has(i) && /^spalte \d+$|^az$|tag|dienst|arbeit|wann|einsatz|woche|plan|zeit/.test(h) && !/frei|ruhe|putz|kürzel|geschlossen|urlaub|schul|liefer|notdienst|bereitschaft/.test(h) && mostly(i, (c) => parseWorkDays(schoolDays(c)?.rest ?? c) !== null)));
   // last of all, so that no other field loses its column; "ja" and "nein" are no day to go by
   const today = new Date().toISOString().slice(0, 10);
   const reads = (field: DateField, i: number, fits: (c: string) => boolean) => rows.some((r) => ((c) => fits(c) && !!contractDay(field, c, today, today))(filled(r[i])));
@@ -453,6 +486,8 @@ function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: strin
   const emails = new Set<string>();
   const unreachable = new Set<string>(); // people of the list without an address, by name and number
   const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+  // "Ing. Thomas Wagner" of the account is the "Thomas Wagner" of the list
+  const sameName = (a: string, b: string) => plainWords(a).join(' ') === plainWords(b).join(' ');
   const numbers = new Map(known.filter((u) => u.personnel_no).map((u) => [u.personnel_no!.toLowerCase(), u.name]));
   return table.rows.map((r, i): StaffRow => {
     const cell = (f: StaffField) => (columns[f] == null ? '' : filled(r[columns[f]!]));
@@ -576,7 +611,7 @@ function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: strin
     if (email) emails.add(email);
     if (email && known.some((u) => u.email?.toLowerCase() === email)) return { ...row, state: 'exists' };
     // without an address the name decides, and the number where both have one
-    const namesakes = known.filter((u) => (same(u.name, name) || (!!swapped && same(u.name, whole))) && (!row.personnelNo || !u.personnel_no || same(u.personnel_no, row.personnelNo)));
+    const namesakes = known.filter((u) => (sameName(u.name, name) || (!!swapped && sameName(u.name, whole))) && (!row.personnelNo || !u.personnel_no || same(u.personnel_no, row.personnelNo)));
     const sure = namesakes.find((u) => (row.personnelNo && u.personnel_no) || (u.active && !row.personnelNo && !u.personnel_no));
     const namesake = sure ?? namesakes[0];
     if (!email && sure) return { ...row, state: 'exists' };

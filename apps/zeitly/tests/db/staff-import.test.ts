@@ -789,9 +789,11 @@ it('reads the list of a workshop: surnames in front, two parts of the day, and n
   expect(t.rows.map((r: R) => [r.state, r.name, r.weeklyMinutes, r.workDays, r.dayHours ?? null])).toEqual([
     ['new', 'Franz Huber', 2430, [1, 2, 3, 4, 5], { 1: 525, 2: 525, 3: 525, 4: 525, 5: 330 }],
     ['new', 'Gábor Kovács', 2310, [1, 2, 3, 4, 5], { 1: 525, 2: 525, 3: 525, 4: 525, 5: 210 }],
-    ['error', 'Markus Steiner', 2310, [1, 2, 3, 4, 5], null],
+    ['new', 'Markus Steiner', 2310, [1, 2, 3, 4, 5], null],
     ['new', 'Karin Bauer', 480, [1, 4], null],
   ]);
+  // "wie Huber" are the times of Huber, and they don't make the 38.5 hours of this line
+  expect(t.rows[2].datesLeftOut).toEqual([expect.stringMatching(/^Zeiten „Mo-Do 7:00-12:00 u\. 13:00-16:45, Fr 7:00-12:30“ ergeben nicht 38:30 h/)]);
 });
 
 it('turns names round only where the whole list has the surname in front', async () => {
@@ -800,4 +802,42 @@ it('turns names round only where the whole list has the surname in front', async
   expect(await names('Huber Franz', 'Karin Bauer')).toEqual(['Huber Franz', 'Karin Bauer']);
   expect(await names('Paul Klein', 'Otto Franz', 'Mia Lang')).toEqual(['Paul Klein', 'Otto Franz', 'Mia Lang']);
   expect(await names('Huber Franz')).toEqual(['Huber Franz']);
+});
+
+const on = (n: number) => toISODate(new Date(Date.now() + n * 86_400_000), 'Europe/Vienna').split('-').reverse().join('.');
+it('reads the list of an installer: "detto", a balance by its short name, and who has left', async () => {
+  const text = `Pers.Nr.\tZuname\tVorname\tTätigkeit\tStd/Wo\tAZ\tStd.Lohn\tZA-Konto
+1\tPichler\tAndreas\tObermonteur\t38,5\tMo-Do 7-16, Fr 7-11:30\t21,40\t+23,5
+2\tJovanović\tDejan\tMonteur\t38,5\tdetto\t18,95\t-4
+3\tDemir\tCan\tHelfer\t38,5\tw.o.\t15,20\t0
+4\tFuchs\tLukas\tLehrling 2.Lj.\t38,5\tMo-Do 7-16, Fr 7-11:30 (BS Di)\t\t
+5\tHolzer\tMartin\tMonteur (ausgetr. ${on(-30)})\t38,5\tMo-Do 7-16, Fr 7-11:30\t19,10\t0
+6\tMoser\tEva\tBüro, ausgetreten\t20\tMo-Do 8-13\t19,10\t0
+7\tLang\tPaul\tMonteur, geht in Pension ${on(60)}\t38,5\tdetto\t19,10\t`;
+  const { table, columns, skip } = await read(text);
+  expect(columns).toMatchObject({ weeklyHours: 4, workDays: 5, balance: 7 });
+  expect(skip).toEqual([4, 5]);
+  const t = await post({ table, columns, skip });
+  type R = { state: string; name: string; workDays: number[]; openingBalanceMinutes: number; dayHours?: Record<number, number> };
+  const full = { 1: 510, 2: 510, 3: 510, 4: 510, 5: 270 };
+  expect(t.rows.filter((r: R) => r.state !== 'skipped').map((r: R) => [r.state, r.name, r.workDays, r.dayHours ?? null, r.openingBalanceMinutes])).toEqual([
+    ['new', 'Andreas Pichler', [1, 2, 3, 4, 5], full, 1410],
+    ['new', 'Dejan Jovanović', [1, 2, 3, 4, 5], full, -240],
+    ['new', 'Can Demir', [1, 2, 3, 4, 5], full, 0],
+    ['new', 'Lukas Fuchs', [1, 2, 3, 4, 5], full, 0],
+    // the line above this one is somebody who works Monday to Thursday
+    ['new', 'Paul Lang', [1, 2, 3, 4], null, 0],
+  ]);
+});
+
+it('a day of leaving that is over leaves the line out, one ahead does not', async () => {
+  const { skip } = await read(`Name\tStunden\tAustritt\tAnmerkung\nAnna Huber\t20\t${on(-3)}\t\nBert Bauer\t20\t${on(20)}\t\nCem Kaya\t20\t\tseit Mai da\nDora Ausgetreten\t20\t\t`);
+  expect(skip).toEqual([0]);
+});
+
+it('knows somebody again whose name has a title here and none in the list', async () => {
+  await b.db.query(`update zt_users set name = 'Ing. Thomas Wagner', personnel_no = null where id = $1`, [owner]);
+  const r = await list('Nr\tName\tStunden\n101\tThomas Wagner\t38,5');
+  await b.db.query(`update zt_users set name = 'Olga Inhaber' where id = $1`, [owner]);
+  expect(r.rows[0]).toMatchObject({ state: 'error', error: expect.stringContaining('Ing. Thomas Wagner gibt es schon') });
 });
