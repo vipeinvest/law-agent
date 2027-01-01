@@ -724,6 +724,7 @@ const dict: Dict = {
   'Halbe Tage nur bei eintägigen Abwesenheiten.': 'Fél nap csak egynapos távollétnél lehetséges.',
   'Abwesenheit nicht gefunden.': 'A távollét nem található.',
   'Genehmigte Abwesenheiten können nur von Vorgesetzten entfernt werden.': 'Jóváhagyott távollétet csak a vezetők törölhetnek.',
+  'Der {date} hat nur {hours}. Bitte den ganzen Tag eintragen.': 'Ez a nap ({date}) csak {hours}. Kérjük, az egész napot add meg.',
   'Am {date} ist bereits {absence} eingetragen. {hint}': 'Erre a napra már van bejegyzés ({date}): {absence}. {hint}',
   'Am {date} ist bereits {absence} beantragt. {hint}': 'Erre a napra már van kérelem ({date}): {absence}. {hint}',
   'Bitte wähle andere Tage oder entferne zuerst den vorhandenen Eintrag.': 'Válassz más napokat, vagy előbb töröld a meglévő bejegyzést.',

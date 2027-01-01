@@ -795,13 +795,13 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary & { extraWee
     for (const d of ordered) if (isYouth(emp, d.date)) d.violations = d.violations.filter((x) => !isForAdults(x));
     for (const w of weeks.values()) w.violations = w.violations.filter((x) => !isYouth(emp, x.date) || !isForAdults(x));
     // a day at vocational school counts for the week also when it is none of the working days; within a longer course those days count as it is
-    const training = (d: ISODate) => (absenceByDay.get(d) ?? []).reduce((sum, a) => sum + (a.type === 'training' ? a.portion : 0), 0);
+    const training = (d: ISODate, day = 1) => (absenceByDay.get(d) ?? []).reduce((sum, a) => sum + (a.type === 'training' ? (a.minutes ?? a.portion * day) : 0), 0);
     const schoolOn = (d: ISODate) => {
       const own = contractByDay.get(d)?.school ?? 0;
       if (own || !training(d) || isoWeekday(d) > 5 || holidays.has(d) || !isEmployed(emp, d)) return own;
       for (const way of [-1, 1]) for (let x = addDays(d, way); training(x) && weekStart(x) === weekStart(d); x = addDays(x, way)) if (contractByDay.get(x)?.school) return 0;
       const c = contractOn(emp, d);
-      return Math.round(Math.min(480, c.weeklyMinutes / Math.max(1, c.workDays.length)) * training(d));
+      return Math.round(Math.min(480, training(d, Math.min(480, c.weeklyMinutes / Math.max(1, c.workDays.length)))));
     };
     const found = youthFindings(
       emp,

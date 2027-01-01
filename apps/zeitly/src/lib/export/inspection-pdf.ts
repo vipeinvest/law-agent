@@ -3,6 +3,7 @@ import { PDFDocument, rgb } from 'pdf-lib';
 import { contractsBetween } from '@/domain/contract';
 import { isYouth } from '@/domain/youth';
 import { entryNetMinutes } from '@/domain/rules';
+import { absencesOf } from '@/domain/workday';
 import { formatMinutes, isoWeekKey, toISODate, toLocalTime } from '@/domain/time';
 import type { DayResult, TimeEntry } from '@/domain/types';
 import { isTravel } from '@/domain/types';
@@ -317,9 +318,18 @@ function pauseLines(e: TimeEntry, tz: string): string[] {
   return all.flatMap((_, i) => (i % 2 ? [] : [all.slice(i, i + 2).join(', ')]));
 }
 
+/** How much of the day, never why. */
+function awayText(d: DayResult): string {
+  const all = absencesOf(d);
+  const sum = all.reduce((n, a) => n + a.portion, 0);
+  if (!all.length) return '';
+  if (sum > 0.99) return 'abwesend';
+  return all.length > 1 ? 'teilweise abwesend' : all[0].minutes ? `${formatMinutes(all[0].minutes)} h abwesend` : 'halber Tag abwesend';
+}
+
 function rowsOf(d: DayResult, m: EvaluatedPeriod, onBreakSince: string | null): Array<{ start: string; end: string; pause: string[]; net: string; place: string; remark: string }> {
   const tz = m.org.time_zone;
-  const free = [d.holidayName, d.absenceType && (d.absencePortion && d.absencePortion < 1 && !d.absences ? 'halber Tag abwesend' : 'abwesend')].filter(Boolean).join(', ');
+  const free = [d.holidayName, awayText(d)].filter(Boolean).join(', ');
   const rows = d.entries.map((e) => {
     const counts = e.type === 'work' || (isTravel(e.type) && m.rules.travelCountsAsWork);
     const open = !!e.startAt && !e.endAt;

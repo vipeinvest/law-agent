@@ -377,7 +377,7 @@ describe('days off', () => {
     await b.db.query(`update zt_absences set status = 'rejected', decided_by = $2, decided_at = now(), decision_note = 'Inventur' where id = $1`, [id, nina]);
     await b.db.query(`insert into zt_absences (org_id, user_id, date_from, date_to, type, status, created_by, decided_at, note) values ($1,$2,$3,$3,'sick','approved',$2, now(), 'Grippe')`, [b.orgId, max, addDays(monday, 7)]);
     const { body } = await leave();
-    expect(body.items).toEqual([{ id, type: 'vacation', from: monday, to: monday, halfDay: false, status: 'rejected', reason: 'Inventur' }]);
+    expect(body.items).toEqual([{ id, type: 'vacation', from: monday, to: monday, halfDay: false, minutes: null, status: 'rejected', reason: 'Inventur' }]);
     const seen = await clock(max, pin);
     expect(seen.body.leaveDecided).toBe(true);
     expect(JSON.stringify([body, seen.body])).not.toMatch(/sick|Grippe/);

@@ -1,16 +1,16 @@
 import 'server-only';
 import type { DbClient } from '@/db/client';
-import { addDays, monthRange } from '@/domain/time';
+import { addDays, isoWeekday, monthRange } from '@/domain/time';
 import type { AbsenceType, Employment } from '@/domain/types';
-import { countAbsenceDays, expandAbsences } from '@/domain/workday';
+import { countAbsenceDays, dailyTargetMinutes, expandAbsences } from '@/domain/workday';
 import { contractOn } from '@/domain/contract';
 import { entitlementOf, workingYear } from '@/domain/vacation';
 import { ApiError } from './api';
 import { audit, type AuditActor } from './audit';
-import { ABSENCE_LABELS, fmtDate } from './format';
+import { ABSENCE_LABELS, fmtDate, fmtH } from './format';
 import { orgRules, userEmployment, type OrgRow, type UserRow } from './org';
 import { plannedByDay } from './period';
-import { listAbsences, isFrozenStatus, toAbsence, type AbsenceRow } from './repo';
+import { getUser, listAbsences, isFrozenStatus, toAbsence, type AbsenceRow } from './repo';
 import { listPublishedShifts } from './repo-v2';
 import type { PeriodTerms } from './snapshot';
 
@@ -246,17 +246,31 @@ export async function absenceLength(db: DbClient, org: OrgRow, user: UserRow, ro
   return countAbsenceDays({ rules, employment: userEmployment(user, rules), absences: [{ ...toAbsence(row), status: 'approved' }], plannedMinutes: plannedByDay(shifts, absences), from: row.date_from, to: row.date_to })[row.type];
 }
 
+/** Hours of a day by shift or contract; on a day without work those of an average one. */
+async function dayLength(db: DbClient, org: OrgRow, userId: string, date: string): Promise<{ minutes: number; works: boolean }> {
+  const user = await getUser(db, org.id, userId);
+  const contract = contractOn(userEmployment(user!, orgRules(org)), date);
+  const planned = byRoster(contract) ? plannedByDay(await listPublishedShifts(db, org.id, date, date, userId), await listAbsences(db, org.id, userId, date, date))[date] : 0;
+  const minutes = planned || dailyTargetMinutes(contract, isoWeekday(date));
+  return { minutes: minutes || Math.max(1, contract.weeklyMinutes / Math.max(1, contract.workDays.length)), works: minutes > 0 };
+}
+
 /**
- * A day can be taken off once, or in two different halves. Sick leave may be reported whatever is planned; the
+ * A day can be taken off once, in two different halves, or some hours at a time as long as they fit into it. Sick leave may be reported whatever is planned; the
  * calculation decides which of the two counts (see workday.ts). The same goes for a request that is decided after
  * the person fell ill.
  */
-export async function assertNoOverlap(db: DbClient, orgId: string, a: { id?: string; userId: string; dateFrom: string; dateTo: string; type: AbsenceType; halfDay: boolean }, mayRemove = true): Promise<void> {
-  const others = (await listAbsences(db, orgId, a.userId, a.dateFrom, a.dateTo)).filter((r) => r.id !== a.id && r.status !== 'rejected' && !(a.type === 'sick' && r.type !== 'sick') && !(a.id && a.type !== 'sick' && r.type === 'sick'));
+export async function assertNoOverlap(db: DbClient, org: OrgRow, a: { id?: string; userId: string; dateFrom: string; dateTo: string; type: AbsenceType; halfDay: boolean; minutes?: number | null }, mayRemove = true): Promise<void> {
+  const others = (await listAbsences(db, org.id, a.userId, a.dateFrom, a.dateTo)).filter((r) => r.id !== a.id && r.status !== 'rejected' && !(a.type === 'sick' && r.type !== 'sick') && !(a.id && a.type !== 'sick' && r.type === 'sick'));
   const days = expandAbsences(others.map(toAbsence), true, a.dateFrom, a.dateTo);
-  const portion = a.halfDay ? 0.5 : 1;
+  const own = { portion: a.halfDay ? 0.5 : 1, minutes: a.minutes };
+  // hours only ever take one day, and need to know how long it is
+  const day = a.dateFrom === a.dateTo && (a.minutes || days.get(a.dateFrom)?.some((x) => x.minutes)) ? await dayLength(db, org, a.userId, a.dateFrom) : null;
+  if (a.minutes && !a.id && day?.works && a.minutes > day.minutes) throw new ApiError(400, `Der ${fmtDate(a.dateFrom)} hat nur ${fmtH(day.minutes)}. Bitte den ganzen Tag eintragen.`);
   for (let d = a.dateFrom; d <= a.dateTo; d = addDays(d, 1)) {
-    if ((days.get(d) ?? []).reduce((s, x) => s + x.portion, 0) + portion <= 1) continue;
+    const before = days.get(d);
+    const part = (x: { portion: number; minutes?: number | null }) => (x.minutes && day ? x.minutes / day.minutes : x.portion);
+    if (!before || [...before, own].reduce((s, x) => s + part(x), 0) <= 1.0001) continue;
     const other = others.find((r) => r.date_from <= d && r.date_to >= d)!;
     const remove = other.status === 'requested' || mayRemove ? 'entferne zuerst den vorhandenen Eintrag' : 'bitte deine Führungskraft, den vorhandenen Eintrag zu entfernen';
     const way = a.type === 'sick' && other.type === 'sick' ? `Bei einer Verlängerung trage nur die zusätzlichen Tage ein, oder ${remove}.` : `Bitte wähle andere Tage oder ${remove}.`;

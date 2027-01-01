@@ -4761,6 +4761,14 @@ test('crew day: one entry for everybody who was there, and the next day like the
     await expect(part).toHaveCount(2);
     await expect(part.nth(1).getByLabel('Pause (min)')).toHaveValue('30');
   }
+  // back is back: the date follows the page
+  await page.goBack();
+  await expect(page.getByLabel('Datum')).toHaveValue(shift(-1));
+  await page.waitForTimeout(800);
+  await expect(page).toHaveURL(new RegExp(`d=${shift(-1)}$`));
+  await page.goForward();
+  await expect(page.getByLabel('Datum')).toHaveValue(shift(-2));
+  await expect(part).toHaveCount(2);
   await save.click();
   await expect(page.getByRole('status').filter({ hasText: 'Eingetragen für' })).toBeVisible();
   for (const [i, text] of [[0, 'Reisezeit'], [1, 'nicht selbst gefahren']] as const) {

@@ -143,6 +143,13 @@ describe('a day for the whole crew', () => {
     expect(after.before!.userIds).not.toContain(other);
     // and who has hours on the day already cannot get them a second time
     expect((await crewDay(b.db, await b.session(gerhard), DAY)).people.find((p) => p.id === other)).toMatchObject({ state: 'schon gebucht: 4:00 h', booked: ['4:00 h'] });
+    // two crews on one day: whoever came with the other one is not mixed in
+    await send([work('09:00', '12:00')], [crew[1], crew[2]], '2026-11-11');
+    await send([work('08:00', '12:00')], [crew[0], other], '2026-11-11');
+    expect([...(await crewDay(b.db, await b.session(gerhard), DAY)).before!.userIds].sort()).toEqual([crew[1], crew[2]].sort());
+    // a day of hours only has no times to begin with, so the one before it counts
+    await send([work('08:00', '12:00')], [hours, other], '2026-11-13');
+    expect((await crewDay(b.db, await b.session(gerhard), '2026-11-14')).before!.date).toBe(DAY);
     await b.db.query(`update zt_users set active = false where id = $1`, [other]);
     await b.db.query(`update zt_users set active = false where id = $1`, [hours]);
   });

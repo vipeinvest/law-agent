@@ -70,10 +70,12 @@ test('employee: absence request appears for manager and can be approved', async 
   await page.getByLabel('Bis').fill(d);
   await page.getByLabel('Notiz').fill('E2E Urlaub');
   await page.getByRole('button', { name: 'Beantragen' }).click();
-  await expect(page.getByText(/Antrag gesendet: .+, danach bleiben .+ Urlaub\./)).toBeVisible();
-  // both pages show the same vacation account
+  const sent = page.getByText(/Antrag gesendet: .+, danach bleiben .+ Urlaub\./);
+  await expect(sent).toBeVisible();
+  // the message and both pages say the same about the vacation account
+  const days = (await sent.textContent())!.match(/danach bleiben (.+) Urlaub\./)![1];
   const left = page.getByText('Urlaub offen').locator('xpath=following-sibling::div[1]');
-  const days = (await left.textContent())!;
+  await expect(left).toHaveText(days);
   await page.goto('/app');
   await expect(left).toHaveText(days);
   await page.context().clearCookies();

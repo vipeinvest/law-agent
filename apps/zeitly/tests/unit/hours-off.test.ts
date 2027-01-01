@@ -36,4 +36,25 @@ describe('some hours off', () => {
     const sunday = month([off('other', 95, { dateFrom: '2026-11-08', dateTo: '2026-11-08' })]);
     expect([sunday.absenceDays.other, sunday.days[7].creditMinutes]).toEqual([0, 0]);
   });
+
+  it('by a roster, hours on a day without a shift leave it a free day, also when it is a public holiday', () => {
+    const plan = { ...employment, weeklyMinutes: 2400, targetMode: 'plan' as const };
+    const by = (date: string, planned: Record<string, number>, absences: Absence[]) => {
+      const s = evaluatePeriod({ userId: 'u', year: 2026, month: Number(date.slice(5, 7)), entries: [], absences, employment: plan, rules: DEFAULT_RULES, plannedMinutes: planned, balanceStartMinutes: 0, now: '2026-12-31T06:00:00.000Z' });
+      const d = s.days.find((x) => x.date === date)!;
+      return [d.targetMinutes, d.creditMinutes, d.timeCompMinutes ?? 0];
+    };
+    const shifts = { '2026-11-09': 600, '2026-11-10': 600, '2026-11-11': 600 };
+    for (const type of ['special_leave', 'time_comp'] as const) expect(by('2026-11-12', shifts, [off(type, 60, { dateFrom: '2026-11-12', dateTo: '2026-11-12' })]), type).toEqual([0, 0, 0]);
+    expect(by('2026-11-11', shifts, [off('special_leave', 60, { dateFrom: '2026-11-11', dateTo: '2026-11-11' })])).toEqual([600, 60, 0]);
+    // the whole day off still counts with the hours of the contract
+    expect(by('2026-11-12', shifts, [off('vacation', null, { dateFrom: '2026-11-12', dateTo: '2026-11-12', portion: 1 })])).toEqual([480, 480, 0]);
+    const [, ...rest] = [by('2026-12-08', {}, []), by('2026-12-08', {}, [off('special_leave', 60, { dateFrom: '2026-12-08', dateTo: '2026-12-08' })])];
+    expect(rest[0]).toEqual(by('2026-12-08', {}, []));
+  });
+  it('vacation stays a whole or half day beside them', () => {
+    const whole = month([off('time_comp', 60), off('vacation', null, { portion: 1 })]);
+    expect([whole.absenceDays.vacation, whole.absenceDays.time_comp, whole.days[9].creditMinutes, whole.days[9].targetMinutes]).toEqual([1, 0, 462, 462]);
+    expect(month([off('time_comp', 400), off('vacation', null)]).absenceDays.vacation).toBe(0.5);
+  });
 });

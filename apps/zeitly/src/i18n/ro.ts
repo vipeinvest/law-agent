@@ -724,6 +724,7 @@ const dict: Dict = {
   'Halbe Tage nur bei eintägigen Abwesenheiten.': 'Jumătate de zi este posibilă doar la absențe de o zi.',
   'Abwesenheit nicht gefunden.': 'Absența nu a fost găsită.',
   'Genehmigte Abwesenheiten können nur von Vorgesetzten entfernt werden.': 'Absențele aprobate pot fi eliminate doar de superiori.',
+  'Der {date} hat nur {hours}. Bitte den ganzen Tag eintragen.': '{date} are doar {hours}. Te rugăm să introduci ziua întreagă.',
   'Am {date} ist bereits {absence} eingetragen. {hint}': 'Pe {date} există deja o înregistrare: {absence}. {hint}',
   'Am {date} ist bereits {absence} beantragt. {hint}': 'Pe {date} există deja o cerere: {absence}. {hint}',
   'Bitte wähle andere Tage oder entferne zuerst den vorhandenen Eintrag.': 'Alege alte zile sau elimină mai întâi înregistrarea existentă.',

@@ -80,7 +80,8 @@ async function linesFor(db: DbClient, s: Session, users: UserRow[], range: Span)
     const all: Span[] = [];
     for (const d of eachDay(from, to)) {
       if (!isEmployed(employment, d)) continue;
-      const taken = inRange.filter((a) => a.date_from <= d && a.date_to >= d).reduce((n, a) => n + (a.half_day ? 0.5 : 1), 0);
+      // some hours off give way to the day
+      const taken = inRange.filter((a) => a.date_from <= d && a.date_to >= d).reduce((n, a) => n + (a.minutes ? 0 : a.half_day ? 0.5 : 1), 0);
       const before = all.at(-1);
       if (taken >= 1) continue;
       if (taken > 0) all.push({ from: d, to: d, half: true });

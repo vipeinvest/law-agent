@@ -168,7 +168,7 @@ export default async function ApprovalsPage() {
                   </div>
                   <div className="text-muted">
                     {r.date_from === r.date_to ? fmtDate(r.date_from, { weekday: true }) : `${fmtDate(r.date_from, { weekday: true })} – ${fmtDate(r.date_to, { weekday: true })}`}
-                    {!r.minutes && ` · ${fmtDays(days)}`}
+                    {!r.minutes ? ` · ${fmtDays(days)}` : days === 0 && ' · der Tag ist ohnehin frei'}
                     {r.note && ` · ${r.note}`}
                   </div>
                   {years.map((vacation) => (

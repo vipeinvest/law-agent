@@ -78,7 +78,7 @@ describe('hours of a project', () => {
     await cost(bert, 30);
     expect(await labor()).toEqual({ cost: 160.92, unrated: 0, without: [] });
     expect((await projectTotals(b.db, await b.org(), '2026-09-01', '2026-09-30'))[roof]).toEqual({ minutes: 380, cost: 160.92, unrated: 0 });
-    expect(JSON.stringify(await report(roof))).not.toContain('160');
+    expect(JSON.stringify(await report(roof))).not.toMatch(/\b160\b/);
     await cost(anna, null);
     await cost(bert, null);
   });
@@ -134,6 +134,13 @@ describe('the file for the customer', () => {
       expect((await sums()).slice(-4)).toEqual([...all, ['Gesamt', '6:20', 380 / 60, 468.22]]);
       const text = await pdfText((await download(q())).data);
       for (const t of ['4,33 h × 85,50 €', '1,5 h × 52,00 €', '0,5 h × 40,00 €', '468,22 €']) expect(text).toContain(t);
+      // somebody who saves the project without these fields leaves them as they are
+      const saved = (await change({ customer: 'Familie Muster' })).body.project;
+      expect([saved.helper_rate, saved.travel_rate].map(Number)).toEqual([52, 40]);
+      // many hours fit beside their amount
+      await b.db.query(`insert into zt_time_entries (org_id, user_id, date, duration_minutes, type, location, project_id, source) select $1, $2, d::date, 600, 'work', 'field', $3, 'manual' from generate_series('2026-09-16'::date, '2026-09-27', '1 day') d`, [b.orgId, bert, roof]);
+      expect(await pdfText((await download(q())).data)).toContain('Lehrlinge und Hilfskräfte: 121,5 h × 52,00 €');
+      await b.db.query(`delete from zt_time_entries where user_id = $1 and duration_minutes = 600`, [bert]);
       const projectsNow = (await projectsFor(b.db, await b.session(owner))).projects;
       expect((await projectTotals(b.db, await b.org(), '2026-09-01', '2026-09-30', undefined, projectsNow))[roof].billed).toBe(468.22);
       await change({ helperRate: null, travelRate: 0 });
@@ -146,7 +153,7 @@ describe('the file for the customer', () => {
     } finally {
       await helper(false);
       await b.as(owner);
-      await change({});
+      await change({ helperRate: null, travelRate: null });
     }
   });
 

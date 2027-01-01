@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { Car, History, Plus, Trash2 } from 'lucide-react';
 import { PlaceSelect, usePlaces } from '@/components/places';
@@ -37,9 +37,18 @@ export function CrewDayForm({ date, today, people, before, projects }: { date: s
   const [done, setDone] = useState<string | null>(null);
   // what was entered stays when the date changes; somebody who types it is not interrupted after the first digit
   const [day, setDay] = useState(date);
+  const asked = useRef<string | null>(null);
+  useEffect(() => {
+    // the page changed by itself, with "back" for example
+    if (asked.current !== date) setDay(date);
+    asked.current = null;
+  }, [date]);
   useEffect(() => {
     if (day === date || !day || day > today || day < '2000') return;
-    const wait = setTimeout(() => router.push(`/admin/tag?d=${day}`), 500);
+    const wait = setTimeout(() => {
+      asked.current = day;
+      router.push(`/admin/tag?d=${day}`);
+    }, 500);
     return () => clearTimeout(wait);
   }, [day, date, today, router]);
   const free = people.filter((p) => !p.state);
@@ -86,6 +95,7 @@ export function CrewDayForm({ date, today, people, before, projects }: { date: s
           <input id="crew-date" type="date" className="input" value={day} max={today} onChange={(e) => {
             setDay(e.target.value);
             setDone(null);
+            setError(null);
           }} />
         </Field>
         {before && (
@@ -216,6 +226,7 @@ export function CrewDayForm({ date, today, people, before, projects }: { date: s
           {done}
         </p>
       )}
+      {(!day || day > today) && <p className="text-sm text-muted">{day ? 'Eintragen geht erst, wenn der Tag da ist.' : 'Bitte ein Datum wählen.'}</p>}
       <button className="btn-primary w-full sm:w-auto" disabled={busy || !chosen.length || day !== date}>
         {busy ? <Spinner /> : !chosen.length ? 'Bitte auswählen, wer dabei war' : chosen.length === 1 ? 'Für 1 Person eintragen' : `Für ${chosen.length} Personen eintragen`}
       </button>

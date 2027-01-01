@@ -724,6 +724,7 @@ const dict: Dict = {
   'Halbe Tage nur bei eintägigen Abwesenheiten.': 'Pola dana je moguće samo kod odsustva od jednog dana.',
   'Abwesenheit nicht gefunden.': 'Odsustvo nije pronađeno.',
   'Genehmigte Abwesenheiten können nur von Vorgesetzten entfernt werden.': 'Odobreno odsustvo može ukloniti samo nadređena osoba.',
+  'Der {date} hat nur {hours}. Bitte den ganzen Tag eintragen.': '{date} ima samo {hours}. Unesi cijeli dan.',
   'Am {date} ist bereits {absence} eingetragen. {hint}': 'Za {date} već postoji unos: {absence}. {hint}',
   'Am {date} ist bereits {absence} beantragt. {hint}': 'Za {date} već postoji zahtjev: {absence}. {hint}',
   'Bitte wähle andere Tage oder entferne zuerst den vorhandenen Eintrag.': 'Izaberi druge dane ili prvo ukloni postojeći unos.',

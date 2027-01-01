@@ -83,6 +83,7 @@ export const MESSAGES: string[] = [
   'Halbe Tage nur bei eintägigen Abwesenheiten.',
   'Abwesenheit nicht gefunden.',
   'Genehmigte Abwesenheiten können nur von Vorgesetzten entfernt werden.',
+  'Der {date} hat nur {hours}. Bitte den ganzen Tag eintragen.',
   'Am {date} ist bereits {absence} eingetragen. {hint}',
   'Am {date} ist bereits {absence} beantragt. {hint}',
   'Bitte wähle andere Tage oder entferne zuerst den vorhandenen Eintrag.',

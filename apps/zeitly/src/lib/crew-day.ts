@@ -128,18 +128,28 @@ export async function crewDay(db: DbClient, s: Session, date: string): Promise<{
 }
 
 function lastCrew(entries: EntryRow[], tz: string): CrewBefore | null {
-  const on = (day: string) => entries.filter((e) => e.date === day);
-  const date = [...new Set(entries.map((e) => e.date))].filter((d) => new Set(on(d).map((e) => e.user_id)).size > 1).sort().at(-1);
-  if (!date) return null;
+  for (const date of [...new Set(entries.map((e) => e.date))].sort().reverse()) {
+    const crew = crewOn(date, entries.filter((e) => e.date === date), tz);
+    if (crew) return crew;
+  }
+  return null;
+}
+
+/** Null when nobody was entered together with others, or only people without times. */
+function crewOn(date: string, entries: EntryRow[], tz: string): CrewBefore | null {
+  if (new Set(entries.map((e) => e.user_id)).size < 2) return null;
   const key = (e: EntryRow) => [isTravel(e.type), e.start_at, e.end_at, e.break_minutes, e.location, e.project_id].join();
   const byPart = new Map<string, EntryRow[]>();
-  for (const e of on(date).filter((x) => x.start_at && x.end_at)) byPart.set(key(e), [...(byPart.get(key(e)) ?? []), e]);
+  for (const e of entries.filter((x) => x.start_at && x.end_at)) byPart.set(key(e), [...(byPart.get(key(e)) ?? []), e]);
   // whoever records hours only belongs to those who got their times in the same moment
   const moment = (e: EntryRow) => +new Date(e.created_at);
-  const moments = new Set([...byPart.values()].flat().map(moment));
-  const hoursOnly = on(date).filter((e) => !e.start_at && e.duration_minutes !== null && moments.has(moment(e)));
+  const withList = (lists: EntryRow[][]) => {
+    const moments = new Set(lists.flat().map(moment));
+    return entries.filter((e) => !e.start_at && e.duration_minutes !== null && moments.has(moment(e)));
+  };
   // what several did together; a booking of one alone is none of the crew's, unless the others have no times
   const [lists, together] = [[...byPart.values()], [...byPart.values()].filter((list) => list.length > 1)];
+  const hoursOnly = withList(together.length ? together : lists);
   const shared = (together.length ? together : lists.filter((list) => hoursOnly.some((e) => moment(e) === moment(list[0])))).sort(([x], [y]) => x.start_at!.localeCompare(y.start_at!)).slice(0, MAX_PARTS);
   if (!shared.length) return null;
   return {

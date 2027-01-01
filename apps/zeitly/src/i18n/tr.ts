@@ -724,6 +724,7 @@ const dict: Dict = {
   'Halbe Tage nur bei eintägigen Abwesenheiten.': 'Yarım gün sadece bir günlük izinlerde mümkün.',
   'Abwesenheit nicht gefunden.': 'İzin bulunamadı.',
   'Genehmigte Abwesenheiten können nur von Vorgesetzten entfernt werden.': 'Onaylı izinleri sadece yöneticiler silebilir.',
+  'Der {date} hat nur {hours}. Bitte den ganzen Tag eintragen.': '{date} yalnızca {hours}. Lütfen tüm günü gir.',
   'Am {date} ist bereits {absence} eingetragen. {hint}': '{date} için zaten kayıt var: {absence}. {hint}',
   'Am {date} ist bereits {absence} beantragt. {hint}': '{date} için zaten talep var: {absence}. {hint}',
   'Bitte wähle andere Tage oder entferne zuerst den vorhandenen Eintrag.': 'Lütfen başka günler seç veya önce mevcut kaydı sil.',

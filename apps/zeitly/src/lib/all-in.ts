@@ -95,7 +95,9 @@ interface Away {
 /** Part of a day that is paid. A weekend between two unpaid days is unpaid as well, however the leave was entered. */
 function paidPart(date: ISODate, contract: Employment, away: Away[]): number {
   const { workDays } = contract;
-  const part = (a: Away, d: ISODate) => (a.minutes ? a.minutes / (dailyTargetMinutes(contract, isoWeekday(d)) || a.minutes) : a.half_day ? 0.5 : 1);
+  // by a roster somebody works on other days than those of the contract, which are as long as an average one
+  const dayOf = (d: ISODate) => dailyTargetMinutes(contract, isoWeekday(d)) || contract.weeklyMinutes / Math.max(1, workDays.length);
+  const part = (a: Away, d: ISODate) => (a.minutes ? Math.min(1, a.minutes / Math.max(1, dayOf(d))) : a.half_day ? 0.5 : 1);
   const at = (d: ISODate) => Math.max(0, away.reduce((n, a) => n - (a.date_from <= d && d <= a.date_to ? part(a, d) : 0), 1));
   if (!away.length || at(date) < 1 || !workDays.length || workDays.includes(isoWeekday(date))) return at(date);
   const next = (step: number) => {

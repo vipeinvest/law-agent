@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { nextHeadersMock, createBench, type Bench } from '../helpers/app';
 
@@ -5,6 +6,7 @@ vi.mock('next/headers', () => nextHeadersMock());
 
 import * as absences from '@/app/api/absences/route';
 import * as corrections from '@/app/api/corrections/route';
+import * as holiday from '@/app/api/admin/company-holiday/route';
 import * as correction from '@/app/api/corrections/[id]/route';
 import { de } from '@/i18n/core';
 import { toISODate } from '@/domain/time';
@@ -41,7 +43,40 @@ it('is asked for with the hours, which the manager reads', async () => {
   expect(await credit()).toBe(95);
   // the rest of the day is still to be worked, so something else can stand beside it
   expect((await ask({ userId: max, type: 'other', halfDay: true })).status).toBe(201);
-  expect((await ask({ userId: max, type: 'other', minutes: 30 })).status).toBe(409);
+  expect((await ask({ userId: max, type: 'other', minutes: 145 })).status).toBe(201);
+  expect((await ask({ userId: max, type: 'other', minutes: 1 })).status).toBe(409);
+});
+
+it('several fit into a day as long as their hours do', async () => {
+  await b.as(nina);
+  const day = (more: object) => ask({ userId: max, ...more }).then((r) => r.status);
+  expect([await day({ minutes: 60 }), await day({ minutes: 60, type: 'other' }), await day({ minutes: 120, type: 'time_comp' })]).toEqual([201, 201, 201]);
+  expect(await day({ minutes: 241, type: 'unpaid' })).toBe(409);
+  await b.db.query(`delete from zt_absences where org_id = $1`, [b.orgId]);
+  expect([await day({ type: 'vacation', halfDay: true }), await day({ type: 'time_comp', minutes: 360 }), await day({ type: 'time_comp', minutes: 240 })]).toEqual([201, 409, 201]);
+});
+
+it('by a roster the shift says how long the day is', async () => {
+  const rosa = await b.addUser('employee', 'Rosa Runde', { targetMode: 'plan' }, nina);
+  await b.db.query(`insert into zt_shifts (org_id, user_id, date, start_time, end_time, break_minutes, status) values ($1,$2,'2026-11-10','08:00','18:00',0,'published')`, [b.orgId, rosa]);
+  await b.as(nina);
+  expect((await ask({ userId: rosa, minutes: 300 })).status).toBe(201);
+  expect((await ask({ userId: rosa, type: 'time_comp', minutes: 301 })).status).toBe(409);
+  expect((await ask({ userId: rosa, type: 'time_comp', minutes: 300 })).status).toBe(201);
+});
+
+it('more hours than the day has are the whole day, which the form is told', async () => {
+  await b.as(max);
+  expect((await ask({ minutes: 600 })).body.error).toBe('Der 10.11.2026 hat nur 8:00 h. Bitte den ganzen Tag eintragen.');
+  expect((await ask({ minutes: 480 })).status).toBe(201);
+});
+
+it('a company holiday takes the whole day also where some hours are off already', async () => {
+  await b.as(nina);
+  expect((await ask({ userId: max, minutes: 60 })).status).toBe(201);
+  expect((await b.call(holiday.POST, { body: { id: randomUUID(), from: '2026-11-09', to: '2026-11-13', userIds: [max], agreed: true, shortIds: [max] } })).body).toMatchObject({ count: 1 });
+  const { summary } = await evaluateUserMonth(b.db, await b.org(), await b.user(max), 2026, 11);
+  expect([summary.absenceDays.vacation, summary.days[9].targetMinutes, summary.days[9].creditMinutes]).toEqual([5, 480, 480]);
 });
 
 it('says hours and not parts of a day', () => {

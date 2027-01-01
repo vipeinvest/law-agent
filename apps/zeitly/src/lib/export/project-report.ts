@@ -121,7 +121,8 @@ export async function buildProjectPdf(org: OrgRow, project: RatedProject, report
   ensure(ctx, Math.min(sums.length * 15, 300) + 70);
   for (const [label, value, strong] of sums) {
     ensure(ctx, 15);
-    text(ctx, label, A4[0] / 2 - 20, 10, { bold: strong, maxWidth: 190 });
+    const from = A4[0] / 2 - 70;
+    text(ctx, label, from, 10, { bold: strong, maxWidth: A4[0] - M - from - (strong ? bold : font).widthOfTextAtSize(value, 10) - 8 });
     text(ctx, value, A4[0] - M, 10, { bold: strong, align: 'right' });
     ctx.y -= 15;
   }

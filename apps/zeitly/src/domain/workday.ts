@@ -70,6 +70,8 @@ export function expandAbsences(absences: Absence[], includeRequested: boolean, f
     const share = { type: a.type, portion: one ? a.portion : 1, ...(one && a.minutes ? { minutes: a.minutes } : {}) };
     for (const d of eachDay(a.dateFrom > from ? a.dateFrom : from, a.dateTo < to ? a.dateTo : to)) map.set(d, [...(map.get(d) ?? []), share]);
   }
+  // vacation is taken in whole or half days, so hours off beside it get what it leaves
+  for (const [d, shares] of map) if (shares.some((x) => x.minutes) && shares.some((x) => x.type === 'vacation')) map.set(d, [...shares.filter((x) => !x.minutes), ...shares.filter((x) => x.minutes)]);
   return map;
 }
 
@@ -86,6 +88,7 @@ export interface Workday {
  * Hours of a day by contract or roster. With a roster, nobody plans a shift for somebody who is away or on a public
  * holiday: then the days of the contract count, but only as many as the roster leaves open in that week. Days off come
  * first. A holiday gets what hours are left after them, and nothing when the shifts already have all of the contract.
+ * Some hours off do not make a day without a shift a day of work.
  */
 function baseMinutesOf(date: ISODate, person: Employment, absences: Map<ISODate, AbsenceShare[]>, planned: Record<ISODate, number> | undefined, holidays: Map<ISODate, Holiday>): number {
   const emp = contractOn(person, date);
@@ -94,8 +97,9 @@ function baseMinutesOf(date: ISODate, person: Employment, absences: Map<ISODate,
   if (emp.targetMode !== 'plan') return contract;
   if (planned?.[date]) return planned[date];
   const free = (d: ISODate) => !planned?.[d] && isEmployed(emp, d) && dailyTargetMinutes(contractOn(person, d), isoWeekday(d)) > 0;
-  const away = (d: ISODate) => free(d) && absences.has(d);
-  const holiday = (d: ISODate) => free(d) && !absences.has(d) && holidays.get(d)?.factor === 1;
+  const isOff = (d: ISODate) => !!absences.get(d)?.some((a) => !a.minutes);
+  const away = (d: ISODate) => free(d) && isOff(d);
+  const holiday = (d: ISODate) => free(d) && !isOff(d) && holidays.get(d)?.factor === 1;
   if (!away(date) && !holiday(date)) return 0;
   const monday = weekStart(date);
   // a new contract starts with its own days: shifts and days off under another one before do not use them up. The other

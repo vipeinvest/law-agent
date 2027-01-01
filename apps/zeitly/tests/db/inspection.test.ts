@@ -53,6 +53,18 @@ describe('the PDF', () => {
     for (const s of ['Oktober 2026 bis November 2026', '3 Personen: alle Mitarbeiter:innen mit Zeiterfassung', 'durch Inge Chefin', '12:00–12:30', 'Nationalfeiertag', 'Seite 7 von 7', 'Gleitzeit']) expect(text).toContain(s);
   });
 
+  it('says how much of a day somebody was away', async () => {
+    await b.entry(lukas, '2026-10-07', '08:00', '15:00');
+    await absence(lukas, 'special_leave', '2026-10-07');
+    await b.db.query(`update zt_absences set half_day = true, minutes = 60`);
+    expect((await pdfOf(owner, `from=2026-10&to=2026-10&userId=${lukas}`)).text).toContain('1:00 h abwesend');
+    await b.db.query(`update zt_absences set minutes = null`);
+    expect((await pdfOf(owner, `from=2026-10&to=2026-10&userId=${lukas}`)).text).toContain('halber Tag abwesend');
+    await absence(lukas, 'other', '2026-10-07');
+    await b.db.query(`update zt_absences set half_day = true, minutes = 60 where type = 'other'`);
+    expect((await pdfOf(owner, `from=2026-10&to=2026-10&userId=${lukas}`)).text).toContain('teilweise abwesend');
+  });
+
   it('leaves out reasons of absences, notes, balances and addresses', async () => {
     await absence(lukas, 'sick', '2026-10-06');
     const id = await b.entry(lukas, '2026-10-07', '08:00', '19:00', 0);

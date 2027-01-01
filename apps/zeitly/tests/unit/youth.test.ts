@@ -144,4 +144,12 @@ describe('people under 18', () => {
     // two short ones are not enough, as in the month
     expect(liveHints(300, 30, DEFAULT_RULES, false, { longestBreakMinutes: 15 })).toHaveLength(1);
   });
+
+  it('some hours of school on a free day count as such', () => {
+    const school = (minutes: number): Absence => ({ id: 'a', userId: 'u', dateFrom: '2027-03-05', dateTo: '2027-03-05', type: 'training', portion: 0.5, minutes, note: null, status: 'approved' });
+    // 9:20 h on each of four days, 37:20 h
+    const four = ['01', '02', '03', '04'].map((d) => work(`2027-03-${d}`, '08:00', '17:50', LUNCH));
+    const week = (minutes: number) => findings(four, { emp: { workDays: [1, 2, 3, 4], weeklyMinutes: 2280 }, absences: [school(minutes)] }).filter((f) => f.includes('WEEKLY'));
+    expect([week(30), week(150), week(180)]).toEqual([[], [], ['07 YOUTH_WEEKLY warn']]);
+  });
 });

@@ -724,6 +724,7 @@ const dict: Dict = {
   'Halbe Tage nur bei eintägigen Abwesenheiten.': 'Half days are only possible for absences of one day.',
   'Abwesenheit nicht gefunden.': 'Absence not found.',
   'Genehmigte Abwesenheiten können nur von Vorgesetzten entfernt werden.': 'Approved absences can only be removed by managers.',
+  'Der {date} hat nur {hours}. Bitte den ganzen Tag eintragen.': '{date} has only {hours}. Please enter the whole day.',
   'Am {date} ist bereits {absence} eingetragen. {hint}': 'On {date} there is already an absence: {absence}. {hint}',
   'Am {date} ist bereits {absence} beantragt. {hint}': 'On {date} an absence is already requested: {absence}. {hint}',
   'Bitte wähle andere Tage oder entferne zuerst den vorhandenen Eintrag.': 'Please choose other days or remove the existing entry first.',
