@@ -1,6 +1,5 @@
 'use client';
 import { useState, type FormEvent } from 'react';
-import { useRouter } from 'next/navigation';
 import { Plus, X } from 'lucide-react';
 import { HoursInput } from '@/components/HourInputs';
 import { Sheet } from '@/components/Sheet';
@@ -31,8 +30,7 @@ async function send(method: 'POST' | 'PATCH', body: object): Promise<{ count?: n
 const keyOf = (x: Suggestion) => `${x.rule} ${x.userId}`;
 
 /** What the records of the month say about allowances and is not entered yet. */
-export function TakeAllowances({ year, month, rules, suggestions, onSaved }: AllowanceProps & { onSaved: (text: string) => void }) {
-  const router = useRouter();
+export function TakeAllowances({ year, month, rules, suggestions, loading, refresh, onSaved }: AllowanceProps & { /** Newer numbers are on their way. */ loading: boolean; refresh: () => void; onSaved: (text: string) => void }) {
   const [open, setOpen] = useState(false);
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
@@ -54,7 +52,7 @@ export function TakeAllowances({ year, month, rules, suggestions, onSaved }: All
     setBusy(false);
     if (d.error) {
       setError(d.error);
-      return router.refresh();
+      return refresh();
     }
     setOpen(false);
     onSaved(`${d.count} ${d.count === 1 ? 'Eintrag' : 'Einträge'} aus den Zeiten übernommen.`);
@@ -66,7 +64,8 @@ export function TakeAllowances({ year, month, rules, suggestions, onSaved }: All
           ? `Bei ${suggestions.length === 1 ? '1 Zulage' : `${suggestions.length} Zulagen`} stimmt das Eingetragene nicht mit den Zeiten überein.`
           : `Aus den Zeiten: ${suggestions.length === 1 ? '1 Zulage ist' : `${suggestions.length} Zulagen sind`} noch nicht eingetragen.`}{' '}
         <button
-          className="underline font-medium"
+          className="underline font-medium disabled:opacity-50"
+          disabled={loading}
           onClick={() => {
             setPicked(new Set(suggestions.filter((x) => x.sure).map(keyOf)));
             setError(null);
@@ -116,7 +115,7 @@ export function TakeAllowances({ year, month, rules, suggestions, onSaved }: All
               </p>
             )}
             {suggestions.length ? (
-              <button className="btn-primary" disabled={busy || !chosen.length} onClick={save}>
+              <button className="btn-primary" disabled={busy || loading || !chosen.length} onClick={save}>
                 {busy ? <Spinner /> : chosen.length ? `${chosen.length} übernehmen` : 'Übernehmen'}
               </button>
             ) : (
@@ -145,8 +144,7 @@ function withKind(v: typeof EMPTY, what: string): typeof EMPTY {
 }
 
 /** Which allowances the company pays for which days. */
-export function AllowanceRules({ year, month, rules: known, places, departments, onClose }: Omit<AllowanceProps, 'suggestions'> & { onClose: () => void }) {
-  const router = useRouter();
+export function AllowanceRules({ year, month, rules: known, places, departments, refresh, onClose }: Omit<AllowanceProps, 'suggestions'> & { refresh: () => void; onClose: () => void }) {
   const shown = monthOf(year, month);
   const added = { ...EMPTY, from: shown };
   const [rules, setRules] = useState(known);
@@ -168,7 +166,7 @@ export function AllowanceRules({ year, month, rules: known, places, departments,
     if (d.error) return setError(d.error);
     setRules(d.rules ?? next);
     setV(null);
-    router.refresh();
+    refresh();
   }
   function submit(e: FormEvent) {
     e.preventDefault();

@@ -1287,6 +1287,12 @@ test('the night supplement of hotels and restaurants is counted in thirds', asyn
   await form.getByRole('button', { name: 'Handel', exact: true }).click();
   await expect(form.getByTestId('allowance-rules')).toContainText('je Tag mit Arbeit zwischen 13:00 und 18:00 Uhr, nur Samstag ohne Feiertage');
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/handel.png` });
+  await expect(page.getByTestId('allowance-hint')).toContainText('noch nicht eingetragen');
+  // a slow answer: the list of before is not opened meanwhile
+  await page.route(/\/admin\/export\?.*_rsc=/, async (r) => {
+    await new Promise((done) => setTimeout(done, 1500));
+    await r.continue().catch(() => {});
+  });
   for (const rule of ['Mo–Fr 18:30 bis 20 Uhr', 'Mo–Fr ab 20 Uhr', 'Samstag 13 bis 18 Uhr']) {
     await form.getByRole('button', { name: `${rule} löschen` }).click();
     await expect(form.getByRole('button', { name: `${rule} löschen` })).toHaveCount(0);

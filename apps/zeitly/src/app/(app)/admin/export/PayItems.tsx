@@ -1,5 +1,5 @@
 'use client';
-import { useRef, useState, type FormEvent } from 'react';
+import { useRef, useState, useTransition, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { Calculator, Copy, Plus, X } from 'lucide-react';
 import { Sheet } from '@/components/Sheet';
@@ -43,6 +43,9 @@ const copied = (n: number, left: number, counted: number) =>
 /** What payroll gets besides hours and days: bonuses, allowances, kilometres, deductions. */
 export function PayItems({ year, month, people, items, known, before, canEdit, allowances, startRules }: Props) {
   const router = useRouter();
+  /** Until the new numbers are there, nobody opens or takes over those of before. */
+  const [loading, startLoading] = useTransition();
+  const refresh = () => startLoading(() => router.refresh());
   const [adding, setAdding] = useState(false);
   const [ruling, setRuling] = useState(!!startRules && canEdit);
   const [busy, setBusy] = useState<string | null>(null);
@@ -55,7 +58,7 @@ export function PayItems({ year, month, people, items, known, before, canEdit, a
     const d = await call(method, body);
     setBusy(null);
     setMessage(d.error ? { ok: false, text: d.error } : { ok: true, text: done(d.count ?? 0, d.left ?? 0, d.counted ?? 0, d.labels ?? []) });
-    router.refresh();
+    refresh();
   }
 
   return (
@@ -104,9 +107,10 @@ export function PayItems({ year, month, people, items, known, before, canEdit, a
         <TakeAllowances
           {...{ year, month }}
           {...allowances}
+          {...{ loading, refresh }}
           onSaved={(text) => {
             setMessage({ ok: true, text });
-            router.refresh();
+            refresh();
           }}
         />
       )}
@@ -120,12 +124,12 @@ export function PayItems({ year, month, people, items, known, before, canEdit, a
               {busy === 'copy' ? <Spinner /> : <Copy className="w-4 h-4" />} Vom Vormonat übernehmen
             </button>
           )}
-          <button className="btn-ghost btn-sm" onClick={() => setRuling(true)}>
+          <button className="btn-ghost btn-sm" onClick={() => setRuling(true)} disabled={loading}>
             <Calculator className="w-4 h-4" /> Aus den Zeiten berechnen
           </button>
         </div>
       )}
-      {ruling && <AllowanceRules {...{ year, month }} {...allowances} onClose={() => setRuling(false)} />}
+      {ruling && <AllowanceRules {...{ year, month, refresh }} {...allowances} onClose={() => setRuling(false)} />}
       {adding && (
         <PayItemSheet
           {...{ year, month, people, known }}
@@ -134,7 +138,7 @@ export function PayItems({ year, month, people, items, known, before, canEdit, a
           onSaved={(text) => {
             setAdding(false);
             setMessage({ ok: true, text });
-            router.refresh();
+            refresh();
           }}
         />
       )}
