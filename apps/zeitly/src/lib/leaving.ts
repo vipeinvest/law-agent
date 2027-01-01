@@ -77,7 +77,7 @@ const endsOf = perPerson(
 );
 /** Months since the start of the job that go on with another last day of work: approved ones, and opened ones that kept their contract. */
 async function monthsWithOtherEnd(db: DbClient, org: OrgRow, user: UserRow, emp: Employment): Promise<Leaving['otherEnd']> {
-  const rows = (await endsOf(db, user.id, org.id)).filter((r) => monthKey(r.year, r.month) >= (emp.startDate ?? '').slice(0, 7));
+  const rows = (await endsOf(db, user.id, org.id)).filter((r) => ((m) => m >= (emp.startDate ?? '').slice(0, 7) && !(emp.former && m > emp.endDate!.slice(0, 7)))(monthKey(r.year, r.month)));
   // approved before months were stored whole: that happens now, with today's contract
   for (const r of rows) if (r.frozen && !r.stored) await ensureSnapshot(db, org, user, r.id);
   return rows.filter((r) => r.stored && endWithin(r.end_date, r.year, r.month) !== endWithin(emp.endDate, r.year, r.month)).map((r) => ({ year: r.year, month: r.month, open: !r.frozen }));

@@ -631,6 +631,7 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary & { extraWee
   // beyond, or work on a holiday that was a free day anyway, is time, extra hours or overtime like on every other day.
   for (const d of ordered) {
     const own = contractOn(emp, d.date);
+    if (inOtherJob(emp, d.date)) continue;
     const before = input.holidayPayBefore?.[d.date];
     if (before !== undefined) {
       if (before > 0) d.holidayPaidMinutes = before;

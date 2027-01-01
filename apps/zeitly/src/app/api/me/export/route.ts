@@ -20,6 +20,7 @@ import { listTrips } from '@/lib/trips';
 import { documentsFor } from '@/lib/documents';
 import { env } from '@/lib/env';
 import { listVacationBookings } from '@/lib/vacation';
+import type { Employment } from '@/domain/types';
 
 export const dynamic = 'force-dynamic';
 
@@ -63,8 +64,9 @@ export const GET = handler(async (req) => {
   await audit(db, actor, s.org.id, 'me.export', 'user', s.user.id, null, { format });
   const departments = await listDepartments(db, s.org.id);
   const departmentName = (id: string | null) => departments.find((d) => d.id === id)?.name ?? null;
-  // what an hour costs the company is its own calculation
-  const { hourlyCost: _, ...employment } = s.user.employment ?? {};
+  // what an hour costs the company and how it bills is its own calculation
+  const own = <T extends Partial<Employment>>({ hourlyCost: _, helper: _h, ...e }: T) => e;
+  const employment = own({ ...s.user.employment, ...(s.user.employment?.stays && { stays: s.user.employment.stays.map(own) }) } as Partial<Employment>);
   const profile = { id: s.user.id, name: s.user.name, email: s.user.email, role: s.user.role, personnel_no: s.user.personnel_no, phone: s.user.phone ?? null, language: s.user.lang ?? null, department: departmentName(s.user.department_id), former_departments: (s.user.department_history ?? []).map((h) => ({ name: departmentName(h.id) ?? 'gelöscht', until: h.until })), employment, created_at: s.user.created_at, last_login_at: s.user.last_login_at, consent_at: s.user.consent_at, organisation: { name: s.org.name, legal_name: s.org.legal_name, address: s.org.address } };
   if (format === 'json') {
     const body = JSON.stringify({ exported_at: new Date().toISOString(), profile, time_entries: entries.rows, absences: absences.rows, notices: notices.rows, deputies: deputies.rows, qualifications: qualifications.rows, youth_register: youth.rows[0] ?? null, sick_leave_subsidies: claims.rows, all_in_salary: payTerms.map(({ userId: _u, ...t }) => t), contract_dates: contractDates.map(({ kind, label, due, remindOn, done }) => ({ kind, label, due, remind_on: remindOn, done })), shift_handovers: handovers.rows, shift_swaps: swaps.rows, documents: documents.map((d) => ({ title: d.title, created_at: d.createdAt, opened_at: d.openedAt, url: `${env.appUrl}/api/documents/${d.id}` })), questionnaire: questionnaire && { data: questionnaire.data, consents: questionnaire.consents, submitted_at: questionnaire.submitted_at }, uploads: uploads.map((f) => ({ kind: f.kind, filename: f.filename, created_at: f.created_at, url: `${env.appUrl}/api/files/${f.id}` })), vacation_account: vacation.map(({ user_id: _u, ...v }) => v), periods: periods.rows, correction_requests: corrections.map((c) => ({ created_at: c.created_at, requested_by: c.requester_name, what: correctionText(c), before: c.before, change: c.change, reason: c.reason, status: c.status, decided_at: c.decided_at, decision_note: c.decision_note })), availability: availability[s.user.id] ?? [], oncall_plan: (await listDuties(db, s.org.id, [s.user.id], '1900-01-01', '9999-12-31')).map(({ userId: _u, ...d }) => d), trips: (await listTrips(db, s.org.id, '1900-01-01', '9999-12-31', [s.user.id])).map(({ userId: _u, version: _v, ...x }) => x), journeys: (await listJourneys(db, s.org.id, '1900-01-01', '9999-12-31', [s.user.id])).map(({ userId: _u, version: _v, ...x }) => x), expenses: (await listExpenses(db, s.org.id, '1900-01-01', '9999-12-31', [s.user.id])).map(({ userId: _u, sha256: _h, version: _v, ...x }) => ({ ...x, receipt: x.receipt && `${env.appUrl}/api/expenses/${x.id}` })), shift_offers: offers.rows, sessions: logins.rows, audit: auditRows.rows }, null, 2);

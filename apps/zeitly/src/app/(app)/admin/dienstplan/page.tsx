@@ -14,6 +14,7 @@ import { dailyTargetMinutes } from '@/domain/workday';
 import { isYouth } from '@/domain/youth';
 import { bareHoliday, holidayMap, yearsInRange } from '@/domain/holidays';
 import { contractOn, contractsBetween } from '@/domain/contract';
+import { contractAt } from '@/domain/stays';
 import { contractVersion, orgRules, userEmployment, type UserRow } from '@/lib/org';
 import { addDays, eachDay, isoWeekday, isoWeekKey, toISODate, weekStart } from '@/domain/time';
 import { fmtDate, fmtDateTime } from '@/lib/format';
@@ -51,7 +52,7 @@ export default async function RosterPage({ searchParams }: { searchParams: { w?:
   const week = (w: string) => `/admin/dienstplan?w=${w}${department ? `&abt=${department}` : ''}`;
   /** Hours of the week; with a change of contract in it, each day counts by its own. */
   const contractOf = (u: UserRow) => {
-    const emp = userEmployment(u, orgRules(s.org));
+    const emp = contractAt(userEmployment(u, orgRules(s.org)), monday);
     const contracts = contractsBetween(emp, monday, addDays(monday, 6)).map((c) => c.contract);
     const weeklyMinutes = contracts.length === 1 ? contracts[0].weeklyMinutes : Array.from(eachDay(monday, addDays(monday, 6))).reduce((sum, d) => sum + dailyTargetMinutes(contractOn(emp, d), isoWeekday(d)), 0);
     return { weeklyMinutes: Math.round(weeklyMinutes), targetMode: contracts.some((c) => c.targetMode === 'plan') ? 'plan' : 'contract' };

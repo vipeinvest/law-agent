@@ -96,6 +96,16 @@ it('what only belongs to one trade goes when another is chosen', async () => {
   expect(await rules()).toEqual([null, true]);
   await choose({ trade: 'Gastgewerbe' });
   expect(await rules()).toEqual([true, null]);
+  // the settings page sends every rule, also those that nobody touched
+  await fresh({ trade: 'andere' });
+  const save = async (on: boolean) => expect((await b.call(org.PATCH, { method: 'PATCH', body: { rules: { youthHospitality: false, freeSaturday: on } } })).status).toBe(200);
+  await save(false);
+  await choose({ trade: 'Handel' });
+  expect(await rules()).toEqual([null, true]);
+  // switched off there it is an answer
+  await save(false);
+  await choose({ trade: 'Handel' });
+  expect(await rules()).toEqual([null, false]);
   // said by the company itself: no free Saturday stays no
   await fresh({ trade: 'Handel', freeSaturday: false });
   await choose({ trade: 'andere' });

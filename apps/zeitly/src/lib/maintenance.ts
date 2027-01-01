@@ -1,5 +1,6 @@
 import 'server-only';
 import { contractAt, contractIn } from '@/domain/stays';
+import { overNewYear } from '@/domain/vacation';
 import type { Db, DbClient } from '@/db/client';
 import { KEPT_ALL_IN } from './all-in';
 import { dropAdviserLinks } from './adviser';
@@ -221,9 +222,10 @@ async function keepBalances(db: DbClient, orgId: string, cutoffDate: string): Pr
   const first = `${year}-01-01`;
   const then = users.map((u) => ({ ...u, employment: contractAt(userEmployment(u, orgRules(orgs[0])), first) }));
   for (const [userId, v] of await vacationYears(db, orgs[0], then, year, first)) {
-    const hired = then.find((u) => u.id === userId)!.employment.startDate;
+    const job = then.find((u) => u.id === userId)!.employment;
+    const hired = job.startDate;
     if (v.carryOver === null || (hired && hired >= first)) continue; // no account, one that starts later, or one that already starts here
-    await db.query(`insert into zt_vacation_bookings (org_id, user_id, kind, date, days, note) values ($1,$2,'start',$3,$4,'Übertrag aus gelöschten Jahren')`, [orgId, userId, first, v.available - v.corrections]);
+    await db.query(`insert into zt_vacation_bookings (org_id, user_id, kind, date, days, note) values ($1,$2,'start',$3,$4,'Übertrag aus gelöschten Jahren')`, [orgId, userId, first, v.available - v.corrections - (overNewYear(job) ? v.after : 0)]); // such a job has one share for both years
   }
   await db.query(`delete from zt_vacation_bookings where org_id = $1 and date < $2::date and ${FREE}`, [orgId, first]);
   // an earlier time with the company goes with its records

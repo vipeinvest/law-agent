@@ -3,7 +3,7 @@ const NAMES = ['montags?', 'dienstags?', 'mittwochs?', 'donnerstags?', 'freitags
 const SHORT = ['mo', 'di', 'mi', 'do', 'fr', 'sa', 'so'];
 const ROSTER = /^(dienstplan|schichtplan|plan|schichtdienst|wechseldienst|turnus|turnusdienst)$/;
 const CHANGING = new RegExp(`${ROSTER.source}|^(wechselnde?|variabel|unterschiedlich|flexibel)$`);
-const FILLER = /\b(?:je|nach|laut|lt|gemäß|dem|tage)\b\.?/g;
+const FILLER = /(?<!\p{L})(?:je|nach|laut|lt|gemäß|dem|tage)(?!\p{L})\.?/gu;
 const dayOf = (word: string) => 1 + Math.max(SHORT.indexOf(word), NAMES.findIndex((re) => new RegExp(`^(?:${re})$`).test(word)));
 
 const TIME = '(\\d{1,2})(?:[:.](\\d{2}))?';
@@ -36,7 +36,7 @@ export function parseWorkDays(text: string): number[] | 'plan' | null {
   const changing = words.filter((w) => CHANGING.test(w));
   if (!changing.length) return daysIn(t.replace(/^(?:nur|immer|jeden)\s+/, ''));
   // "Mo-Sa wechselnd" is five days out of six; on five days or fewer only the times may change
-  const days = daysIn(changing.reduce((rest, w) => rest.replace(w, ' '), t).replace(FILLER, ' ').replace(/[()]/g, ' ').trim());
+  const days = daysIn(changing.reduce((rest, w) => rest.replace(w, ' '), t).replace(FILLER, ' ').replace(/[():]/g, ' ').trim());
   return days && (days.length > 5 || changing.some((w) => ROSTER.test(w))) ? 'plan' : null;
 }
 

@@ -4,6 +4,7 @@ import type { Db, DbClient } from '@/db/client';
 import { clockTime, isoDate } from '@/domain/fields';
 import { holidayMap, yearsInRange } from '@/domain/holidays';
 import { DAYS_OFF, dutyBlocks, dutyLimits, overnight, rotaDays, type DutyDay } from '@/domain/oncall';
+import { employedWithin } from '@/domain/stays';
 import { addDays, localDateTimeToInstant, toISODate } from '@/domain/time';
 import type { ISODate } from '@/domain/types';
 import { isYouth } from '@/domain/youth';
@@ -46,7 +47,7 @@ const isBooked = (d: DutyDay, entries: Array<Pick<EntryRow, 'date' | 'type' | 's
 const instant = (x: string) => new Date(x).toISOString();
 const startOf = (d: DutyDay, tz: string) => localDateTimeToInstant(d.date, d.start, tz);
 const endOf = (d: DutyDay, tz: string) => localDateTimeToInstant(overnight(d) ? addDays(d.date, 1) : d.date, d.end, tz);
-const working = (u: UserRow, d: ISODate) => !((u.employment?.endDate ?? '9999') < d) && !((u.employment?.startDate ?? '0') > d);
+const working = (u: UserRow, d: ISODate) => employedWithin(u.employment ?? {}, d, d);
 
 export interface PlannedBlock {
   userId: string;

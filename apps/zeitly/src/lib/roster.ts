@@ -236,7 +236,7 @@ export async function checkWeek(db: DbClient, s: Session, monday: string): Promi
     // under 18 the days at vocational school count for the week
     const school = isYouth(employment, monday) ? approvedAbsences.filter((a) => a.user_id === u.id && a.type === 'training').map(toAbsence) : [];
     const violations: Violation[] = [];
-    const evaluate = (ym: string, by: OrgRules) => evaluatePeriod({ userId: u.id, year: Number(ym.slice(0, 4)), month: Number(ym.slice(5, 7)), rules: by, employment, entries: synthetic, absences: school, balanceStartMinutes: 0, now: '2100-01-01T00:00:00Z' });
+    const evaluate = (ym: string, by: OrgRules) => evaluatePeriod({ userId: u.id, year: Number(ym.slice(0, 4)), month: Number(ym.slice(5, 7)), rules: by, employment: contractIn(employment, ym), entries: synthetic, absences: school, balanceStartMinutes: 0, now: '2100-01-01T00:00:00Z' });
     const youth = (list: Violation[]) => list.filter((v) => v.code.startsWith('YOUTH_') && v.date >= monday && v.date <= sunday).length;
     let hospitality = false;
     for (const ym of months) {

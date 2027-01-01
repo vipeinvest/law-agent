@@ -9,6 +9,7 @@ import { holidayMap, yearsInRange } from '@/domain/holidays';
 import { countsAsWork, workedByDay } from '@/domain/rules';
 import { addDays, eachDay, toISODate } from '@/domain/time';
 import { departmentAt, placesOf } from '@/domain/places';
+import { contractAt } from '@/domain/stays';
 import type { EntryLocation, ISODate, TimeEntry } from '@/domain/types';
 import { ApiError } from './api';
 import { audit, type AuditActor } from './audit';
@@ -142,7 +143,7 @@ export function surchargeOf(org: OrgRow, years: number[]): (u: Pick<UserRow, 'de
   const rules = orgRules(org);
   const holidays = holidayMap([years[0] - 1, ...years, years.at(-1)! + 1], rules.extraHolidays);
   const context = { tz: org.time_zone, travelIsWork: rules.travelCountsAsWork, holidayFactor: (d: string) => holidays.get(d)?.factor ?? 0, night: { start: rules.nightStart, end: rules.nightEnd }, places: placesOf(org.settings) };
-  return (u, x, department = null) => (u && contractOn(userEmployment(u, rules), x.date).allIn ? 0 : extraMinutes(all, x, { ...context, department: u ? departmentOn(u, x.date) : department }));
+  return (u, x, department = null) => (u && contractOn(contractAt(userEmployment(u, rules), x.date), x.date).allIn ? 0 : extraMinutes(all, x, { ...context, department: u ? departmentOn(u, x.date) : department }));
 }
 
 /**

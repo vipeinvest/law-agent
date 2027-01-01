@@ -35,10 +35,10 @@ it('people set their own number and take it out again; the log does not name it'
   expect((await b.call(meApi.PATCH, { method: 'PATCH', body: { phone: ' 0664  1234567 ' } })).status).toBe(200);
   expect([await phoneOf(eva), await phoneOf(tom)]).toEqual(['0664 1234567', null]);
   // what an hour costs the company is its own calculation
-  await b.db.query(`update zt_users set employment = coalesce(employment, '{}'::jsonb) || '{"hourlyCost":42,"weeklyMinutes":1800}' where id = $1`, [eva]);
+  await b.db.query(`update zt_users set employment = coalesce(employment, '{}'::jsonb) || '{"hourlyCost":42,"helper":true,"weeklyMinutes":1800,"stays":[{"endDate":"2020-01-31","helper":true}]}' where id = $1`, [eva]);
   const file = await exportApi.GET(new Request('http://test/api/me/export?format=json'), { params: {} } as never);
   const { profile } = await file.json();
-  expect([profile.phone, profile.employment.weeklyMinutes, 'hourlyCost' in profile.employment]).toEqual(['0664 1234567', 1800, false]);
+  expect([profile.phone, profile.employment.weeklyMinutes, JSON.stringify(profile.employment).match(/hourlyCost|helper/), profile.employment.stays]).toEqual(['0664 1234567', 1800, null, [{ endDate: '2020-01-31' }]]);
   const wrong = await b.call(meApi.PATCH, { method: 'PATCH', body: { phone: 'bitte mailen' } });
   expect([wrong.status, wrong.body.error]).toEqual([400, 'Bitte prüfe die Telefonnummer, z. B. +43 664 1234567.']);
   expect(await phoneOf(eva)).toBe('0664 1234567');

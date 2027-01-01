@@ -51,7 +51,7 @@ export interface VacationAtEnd {
 }
 
 /** A job of at most a working year that began in one calendar year and ends in the next. */
-const overNewYear = (emp: Pick<Employment, 'startDate' | 'endDate'>): boolean => !!emp.startDate && !!emp.endDate && emp.startDate.slice(0, 4) < emp.endDate.slice(0, 4) && emp.endDate <= workingYear(emp, emp.startDate).to;
+export const overNewYear = (emp: Pick<Employment, 'startDate' | 'endDate'>): boolean => !!emp.startDate && !!emp.endDate && emp.startDate.slice(0, 4) < emp.endDate.slice(0, 4) && emp.endDate <= workingYear(emp, emp.startDate).to;
 
 /** What of a year's entitlement falls on the time after the last day of work, by calendar days. Nothing for people who stay. */
 export function afterEnd(emp: Employment, year: number, entitlement: number, rules: Pick<OrgRules, 'firstYearVacation'>, /** days entered as what was left during this year */ entered?: number): number {

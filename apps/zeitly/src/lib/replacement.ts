@@ -119,7 +119,7 @@ function findings(org: OrgRow, u: UserRow, work: TimeEntry[], sh: ShiftRow, abse
   const employment = userEmployment(u, rules);
   // under 18 the days at vocational school count for the week
   const school = isYouth(employment, monday) ? absences.filter((a) => a.user_id === u.id && a.type === 'training' && a.status === 'approved').map(toAbsence) : [];
-  const months = Array.from(new Set([addDays(sh.date, -1), monday, sh.date, addDays(monday, 7)].map((d) => d.slice(0, 7))));
+  const months = Array.from(new Set([addDays(sh.date, -1), monday, sh.date, addDays(monday, 7), ...(rules.freeSaturday && isoWeekday(sh.date) === 6 ? [addDays(sh.date, 7)] : [])].map((d) => d.slice(0, 7))));
   const all = months.flatMap((ym) => evaluatePeriod({ userId: u.id, year: Number(ym.slice(0, 4)), month: Number(ym.slice(5, 7)), rules, employment, entries: work, absences: school, balanceStartMinutes: 0, now: '2100-01-01T00:00:00Z' }).violations);
   // a flexitime agreement is about hours people choose themselves, not about a shift they are asked for
   return all.filter((v, i) => v.severity !== 'info' && !['ENTRY_OPEN', 'ENTRY_ON_ABSENCE_DAY', 'SPLIT_REST'].includes(v.code) && !v.code.startsWith('FLEX_') && all.findIndex((x) => x.date === v.date && x.message === v.message) === i);

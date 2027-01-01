@@ -19,7 +19,9 @@ import * as hours from '@/app/api/admin/hours/route';
 import * as orgRoute from '@/app/api/admin/org/route';
 import * as vacation from '@/app/api/admin/vacation/route';
 import { extraHours } from '@/lib/extra-hours';
+import { surchargeOf } from '@/lib/departments';
 import { leavingOf } from '@/lib/leaving';
+import { absenceLength } from '@/lib/vacation';
 import { formerStays } from '@/lib/stays';
 import { userEmployment } from '@/lib/org';
 import { weekKey } from '@/domain/contract';
@@ -275,4 +277,82 @@ it('the vacation of the time before outlives the deletion of its first year', as
   expect((await emp()).stays).toHaveLength(1);
   expect(await former('2035-01-10')).toEqual(was);
   vi.setSystemTime(new Date('2027-05-10T08:00:00Z'));
+});
+
+it('a month of the new job says nothing about the last day of the one before', async () => {
+  await season();
+  expect(await back('2027-04-12')).toEqual([200, null]);
+  await approve(2027, 4);
+  const [then] = await leavingOf(b.db, await b.org(), formerStays(await b.user(u)), '2027-05-10');
+  expect([then.endDate, then.otherEnd]).toEqual(['2027-03-31', []]);
+});
+
+it('a public holiday paid in the job before takes no hours from the new one', async () => {
+  await set({ weeklyMinutes: 1200 });
+  await b.db.query(`update zt_orgs set settings = settings || '{"holidayPayFrom":"2027-01"}' where id = $1`, [b.orgId]);
+  await work('2027-03-29', '08:00', '12:00');
+  await season();
+  expect(await back('2027-04-01')).toEqual([200, null]);
+  await workDays('2027-04-01', '2027-04-02', '08:00', '15:00');
+  const extra = (await month(2027, 4)).mehrarbeitMinutes;
+  await b.db.query(`update zt_orgs set settings = settings - 'holidayPayFrom' where id = $1`, [b.orgId]);
+  // twice seven hours on days of four
+  expect(extra).toBe(360);
+});
+
+it('the vacation of a season over New Year outlives the deletion of its first year', async () => {
+  await set({ startDate: '2027-11-01', trackingStart: '2027-11-01', endDate: '2028-02-29' });
+  await b.db.query(`insert into zt_absences (org_id, user_id, type, date_from, date_to, status) values ($1,$2,'vacation','2027-11-08','2027-11-12','approved')`, [b.orgId, u]);
+  vi.setSystemTime(new Date('2028-05-10T08:00:00Z'));
+  await b.db.query(`update zt_sessions set expires_at = '2099-01-01'`);
+  await b.as(boss);
+  for (const [y, m] of [[2027, 11], [2027, 12], [2028, 1], [2028, 2]]) await approve(y, m);
+  expect(await back('2028-06-01')).toEqual([200, null]);
+  expect(await former('2028-05-10')).toEqual([['2028-02-29', 3.27, 0]]);
+  vi.setSystemTime(new Date('2035-01-10T08:00:00Z'));
+  await runRetention(b.db, b.orgId, { id: boss, email: null, ip: null });
+  expect(await former('2035-01-10')).toEqual([['2028-02-29', 3.27, 0]]);
+  vi.setSystemTime(new Date('2027-05-10T08:00:00Z'));
+});
+
+it('a salary that covered overtime in the job before is still needed', async () => {
+  await set({ allIn: true });
+  await b.db.query(`insert into zt_pay_terms (org_id, user_id, valid_from, pay, base, divider) values ($1,$2,'2027-01-01',4000,3000,173)`, [b.orgId, u]);
+  await season();
+  expect(await back('2027-06-07')).toEqual([200, null]);
+  await set({ allIn: false });
+  for (const m of [1, 2, 3]) expect((await b.call(periods.POST, { body: { action: 'reopen', userId: u, year: 2027, month: m, reason: 'Nachtrag', terms: 'today' } })).status).toBe(200);
+  const year = async (y: number) => ((r) => [r.people.some((p) => p.userId === u), r.former.some((p) => p.userId === u)])(await allInYear(b.db, await b.session(boss), y));
+  expect([await year(2027), await year(2028)]).toEqual([[true, false], [false, false]]);
+});
+
+it('an absence of then is as long as it was', async () => {
+  await season();
+  const row = { user_id: u, type: 'vacation', date_from: '2027-02-08', date_to: '2027-02-12', half_day: false, minutes: null, status: 'requested' } as never;
+  const length = async () => absenceLength(b.db, await b.org(), await b.user(u), row);
+  expect(await length()).toBe(5);
+  expect(await back('2027-06-07')).toEqual([200, null]);
+  expect(await length()).toBe(5);
+});
+
+it('labour costs of then follow the salary of then', async () => {
+  await season();
+  expect(await back('2027-06-07')).toEqual([200, null]);
+  const org = await b.org();
+  const sundays = { ...org, settings: { ...org.settings, allowances: [{ id: '6f9619ff-8b86-4d01-b42d-00cf4fc964ff', label: 'Sonntag', code: '', kind: 'work', place: null, days: 'sunday', unit: 'h', amount: null, percent: 100, minMinutes: 0, departmentId: null, from: '2020-01' }] } };
+  const piece = (date: string) => ({ date, location: 'office' as const, breakMinutes: 0, startAt: `${date}T08:00:00.000Z`, endAt: `${date}T12:00:00.000Z` });
+  const cost = async () => ((u2) => ['2027-02-07', '2027-06-13'].map((d) => surchargeOf(sundays as never, [2027])(u2, piece(d) as never)))(await b.user(u));
+  expect(await cost()).toEqual([240, 240]);
+  await set({ allIn: true });
+  expect(await cost()).toEqual([240, 0]);
+});
+
+it('the preview of another first day is what will be saved', async () => {
+  await season();
+  expect(await back('2027-04-19')).toEqual([200, null]);
+  const { stays: _, ...form } = await emp();
+  const employment = { ...form, startDate: '2027-04-12' };
+  const after = (await b.call(preview.POST, { body: { id: u, employment } })).body.after;
+  expect((await b.call(users.PATCH, { body: { id: u, employment } })).status).toBe(200);
+  expect((await b.call(preview.POST, { body: { id: u, employment: (({ stays: _s, ...x }) => x)(await emp()) } })).body.before).toBe(after);
 });

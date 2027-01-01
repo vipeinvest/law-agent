@@ -13,6 +13,7 @@ import { assertDayHours, employmentSchema } from '@/lib/employment-schema';
 import { fmtDate, fmtMonth } from '@/lib/format';
 import { forLog } from '@/lib/own-details';
 import { PHONE_HINT, readPhone } from '@/domain/phone';
+import { moveAccount } from '@/domain/stays';
 import { getTimer, getUser } from '@/lib/repo';
 import { endLogins } from '@/lib/access';
 import { cancelOnboarding } from '@/lib/repo-v2';
@@ -157,8 +158,7 @@ export const PATCH = handler(async (req) => {
   const left = stays?.at(-1)?.endDate;
   if (b.employment && left) {
     if ((b.employment.startDate ?? '').slice(0, 7) <= left.slice(0, 7)) throw new ApiError(400, `Bis ${fmtDate(left)} lief die frühere Beschäftigung. Der neue Eintritt muss in einem späteren Monat liegen.`);
-    // the account begins with the job, also when its first day is put right
-    if (b.employment.trackingStart === before.employment?.trackingStart && before.employment?.trackingStart === before.employment?.startDate) b.employment.trackingStart = b.employment.startDate;
+    moveAccount(before.employment, b.employment);
   }
   if (b.employment) b.employment.birthDate = ageOnRecord({ ...b.employment, birthDate: b.employment.birthDate === undefined ? before.employment?.birthDate : b.employment.birthDate }, s.org.time_zone, before.employment?.birthDate);
   const sets: string[] = [];

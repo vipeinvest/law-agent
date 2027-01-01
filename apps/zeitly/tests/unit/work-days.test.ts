@@ -43,6 +43,8 @@ it('reads days on which the hours change as a roster, and a single day with a wo
     ['Mo–Sa, wechselnde Tage', 'plan'],
     ['Mo-Fr nach Dienstplan', 'plan'],
     ['Mo-So Turnus', 'plan'],
+    ['Mo-Sa gemäß Dienstplan', 'plan'],
+    ['Dienstplan: Mo-Fr', 'plan'],
     ['nur Samstag', [6]],
     ['jeden Samstag', [6]],
     ['immer Di und Do', [2, 4]],

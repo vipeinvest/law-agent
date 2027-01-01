@@ -3,7 +3,7 @@ import { z } from 'zod';
 import type { Db, DbClient } from '@/db/client';
 import { clockTime, isoDate } from '@/domain/fields';
 import { placeSchema } from '@/domain/places';
-import { employedWithin } from '@/domain/stays';
+import { contractAt, employedWithin } from '@/domain/stays';
 import { addDays, minutesBetween, toISODate, toLocalTime } from '@/domain/time';
 import { isTravel, type EntryLocation } from '@/domain/types';
 import { ApiError } from './api';
@@ -33,7 +33,7 @@ export const crewSchema = z.object({ date: isoDate, userIds: z.array(z.string().
 export type CrewPart = z.infer<typeof part>;
 
 const minuteOf = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
-const durationOnly = (u: UserRow, org: Session['org'], date: string) => contractOn(userEmployment(u, orgRules(org)), date).recordMode === 'duration_only';
+const durationOnly = (u: UserRow, org: Session['org'], date: string) => contractOn(contractAt(userEmployment(u, orgRules(org)), date), date).recordMode === 'duration_only';
 
 /** One day for several people of the team: everybody gets every part, or nobody gets anything. */
 export async function bookCrewDay(db: Db, s: Session, actor: AuditActor, b: z.infer<typeof crewSchema>): Promise<{ people: number; created: number }> {

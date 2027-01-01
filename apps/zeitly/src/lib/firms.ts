@@ -11,6 +11,7 @@ import { orgRules, userEmployment, type OrgRow, type UserRow } from './org';
 import { hadToRecord } from './period';
 import { markExported, payrollCorrections, type ReportedPeriod } from './payroll-report';
 import { isFrozenStatus, isLockedStatus, visibleUsersBetween, type PeriodRow } from './repo';
+import { contractIn } from '@/domain/stays';
 
 /** One person's account in one company. */
 export interface Account {
@@ -101,7 +102,7 @@ export async function firmMonth(db: DbClient, a: Account, year: number, month: n
   const status = new Map(periods.map((p) => [p.user_id, p.status]));
   const has = new Set(booked.map((r) => r.user_id));
   // the same people as `needsApproval`, without calculating their months
-  const people = users.filter((u) => isLockedStatus(status.get(u.id)) || status.get(u.id) === 'reopened' || has.has(u.id) || hadToRecord(userEmployment(u, rules), u, from, to));
+  const people = users.filter((u) => isLockedStatus(status.get(u.id)) || status.get(u.id) === 'reopened' || has.has(u.id) || hadToRecord(contractIn(userEmployment(u, rules), from.slice(0, 7)), u, from, to));
   const corrected = await payrollCorrections(db, sessionOf(a));
   const approved = people.filter((u) => isFrozenStatus(status.get(u.id))).length;
   const corrections = corrected.months.filter((m) => m.rows.length).length;

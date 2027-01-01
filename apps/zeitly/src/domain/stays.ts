@@ -33,3 +33,8 @@ export function withoutStays(emp: Employment): Employment {
   const { stays, ...out } = emp;
   return stays?.length ? { ...out, besides: besides(emp) } : out;
 }
+
+/** The account of a new job begins with it, also when its first day is put right: changes `next`. */
+export function moveAccount(before: Partial<Employment> | null | undefined, next: { startDate?: ISODate | null; trackingStart?: ISODate | null }): void {
+  if (before?.stays?.length && before.trackingStart === before.startDate && next.trackingStart === before.trackingStart) next.trackingStart = next.startDate;
+}

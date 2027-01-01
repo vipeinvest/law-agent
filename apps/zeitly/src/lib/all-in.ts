@@ -4,7 +4,7 @@ import type { Db, DbClient } from '@/db/client';
 import { checkAllIn, partOf, termsIn, type AllInCheck, type PayTerms } from '@/domain/all-in';
 import { contractOn, contractsBetween } from '@/domain/contract';
 import { paidOut } from '@/domain/settlement';
-import { contractAt, contractIn, spells } from '@/domain/stays';
+import { contractAt, contractIn, employedWithin, spells } from '@/domain/stays';
 import { addDays, diffDays, eachDay, isoWeekday, monthRange, toISODate } from '@/domain/time';
 import { dailyTargetMinutes } from '@/domain/workday';
 import type { DayResult, Employment, ISODate, PeriodSummary } from '@/domain/types';
@@ -119,7 +119,7 @@ const partsOf = (emp: Employment, week: number): ContractPart[] =>
   spells(emp).flatMap((x) => contractsBetween(x, x.former || emp.stays?.length ? (x.startDate ?? '1900-01-01') : '1900-01-01', x.former ? x.endDate! : '9999-11-30')).flatMap((c) => [c.from.slice(0, 7), addDays(`${c.from.slice(0, 7)}-28`, 4).slice(0, 7)]).map((from) => ({ from, part: partIn(contractIn(emp, from), from, week) })).filter((p, i, all) => p.part !== all[i - 1]?.part);
 const least = (...days: Array<ISODate | null | undefined>): ISODate | null => days.reduce<ISODate | null>((a, b) => (b && (!a || b < a) ? b : a), null);
 const offIn = (s: PeriodSummary) => s.timeCompMinutes + paidOut(s, 'payout') + paidOut(s, 'payout50');
-const ever = (emp: Employment) => emp.allIn || !!emp.earlier?.some((e) => e.allIn);
+const ever = (emp: Employment) => spells(emp).some((x) => x.allIn || !!x.earlier?.some((e) => e.allIn));
 /** SQL: this month of zt_periods was approved with an all-in contract, also when it was opened again. */
 export const KEPT_ALL_IN = `(coalesce(p.snapshot, p.terms)->'employment'->>'allIn' = 'true' or exists (select 1 from jsonb_array_elements(coalesce(nullif(coalesce(p.snapshot, p.terms)->'employment'->'earlier', 'null'), '[]')) e where e->>'allIn' = 'true' and (e->>'until')::date >= make_date(p.year, p.month, 1)))`;
 
@@ -128,8 +128,9 @@ export async function allInYear(db: DbClient, s: Session, year: number): Promise
   const today = toISODate(new Date(), s.org.time_zone);
   const [first, last] = [`${year}-01-01`, `${year}-12-31`];
   const rules = orgRules(s.org);
-  const allIn = (emp: Employment) => contractsBetween(emp, first, last).some((c) => c.contract.allIn);
-  const allInDuring = (emp: Employment) => allIn(emp) && !(emp.startDate && emp.startDate > last) && !(emp.endDate && emp.endDate < first);
+  const during = ({ startDate, endDate }: Employment) => employedWithin({ startDate, endDate }, first, last);
+  const allInDuring = (emp: Employment) => spells(emp).some((x) => during(x) && contractsBetween(x, first, last).some((c) => c.contract.allIn));
+  const allIn = (emp: Employment) => (emp.stays?.length ? allInDuring(emp) : contractsBetween(emp, first, last).some((c) => c.contract.allIn));
   const [everybody, present, terms, kept, unpaid] = await Promise.all([
     visibleUsers(db, s.user, { includeInactive: true }),
     visibleUsersBetween(db, s.user, first, last),

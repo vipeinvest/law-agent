@@ -138,6 +138,8 @@ export const PATCH = handler(async (req) => {
     const { overtimeThresholdDailyMinutes: _d, overtimeThresholdWeeklyMinutes: _w, fullTimeWeeklyMinutes: _f, ...rest } = b.rules;
     const following = orgRules({ ...org, settings: { ...org.settings, ...rest } });
     for (const k of ['overtimeThresholdDailyMinutes', 'overtimeThresholdWeeklyMinutes', 'fullTimeWeeklyMinutes'] as const) if (!org.settings[k] && sent[k] === following[k]) delete sent[k];
+    // nobody has said no to these yet: choosing the trade may still switch them on
+    for (const k of ['youthHospitality', 'freeSaturday'] as const) if (org.settings[k] === undefined && !sent[k]) delete sent[k];
   }
   const file = b.rules?.differenceSurcharge ? leftOutToo(org.settings) : {};
   const settings = { ...(b.rules || {}), ...file, ...(b.payrollCodes ? { payrollCodes: withCodes(org, b.payrollCodes) } : {}), ...(b.accessAfterLeaving !== undefined ? { accessAfterLeaving: b.accessAfterLeaving } : {}), ...(b.autoRemind !== undefined ? { autoRemind: b.autoRemind } : {}), ...(b.tellLate !== undefined ? { tellLate: b.tellLate } : {}), ...(b.autoVacation !== undefined ? { autoVacation: b.autoVacation } : {}), ...(b.payrollReady !== undefined ? { payrollReady: b.payrollReady } : {}), ...(b.holidayPayFrom !== undefined ? { holidayPayFrom: b.holidayPayFrom } : {}), ...(b.overtimeAccount !== undefined ? { overtimeAccount: b.overtimeAccount, overtimeChosen: true } : {}), ...(b.teamRoster !== undefined ? { teamRoster: b.teamRoster } : {}), ...(b.shiftHandover !== undefined ? { shiftHandover: b.shiftHandover } : {}), ...(b.startHidden !== undefined ? { startHidden: b.startHidden } : {}), ...(b.laborBudgetWeekly !== undefined ? { laborBudgetWeekly: b.laborBudgetWeekly } : {}) };

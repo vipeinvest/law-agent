@@ -4,6 +4,7 @@ import { addDays, diffDays, isoWeekday, monthRange } from '@/domain/time';
 import type { AbsenceType, Employment } from '@/domain/types';
 import { countAbsenceDays, dailyTargetMinutes, expandAbsences } from '@/domain/workday';
 import { contractOn, contractsBetween } from '@/domain/contract';
+import { contractAt, spells } from '@/domain/stays';
 import { afterEnd, entitlementOf, shareOfYear, workingYear } from '@/domain/vacation';
 import { ApiError } from './api';
 import { audit, type AuditActor } from './audit';
@@ -323,7 +324,7 @@ export interface CareLeave {
 /** Care leave in the working year of that day. A second week is only for a sick child under twelve, which nobody records here. */
 export async function careLeave(db: DbClient, org: OrgRow, user: UserRow, day: string): Promise<CareLeave> {
   const rules = orgRules(org);
-  const employment = userEmployment(user, rules);
+  const employment = contractAt(userEmployment(user, rules), day);
   const { from, to } = workingYear(employment, day);
   const week = [addDays(from, -7), addDays(to, 7)] as const;
   const absences = await listAbsences(db, org.id, user.id, ...week);
@@ -338,13 +339,14 @@ export async function absenceLength(db: DbClient, org: OrgRow, user: UserRow, ro
   const rules = orgRules(org);
   const week = [addDays(row.date_from, -6), addDays(row.date_to, 6)] as const;
   const [shifts, absences] = await Promise.all([listPublishedShifts(db, org.id, ...week, user.id), listAbsences(db, org.id, user.id, ...week)]);
-  return countAbsenceDays({ rules, employment: userEmployment(user, rules), absences: [{ ...toAbsence(row), status: 'approved' }], plannedMinutes: plannedByDay(shifts, absences), from: row.date_from, to: row.date_to })[row.type];
+  const plannedMinutes = plannedByDay(shifts, absences);
+  return round(spells(userEmployment(user, rules)).reduce((n, employment) => n + countAbsenceDays({ rules, employment, absences: [{ ...toAbsence(row), status: 'approved' }], plannedMinutes, from: row.date_from, to: row.date_to })[row.type], 0));
 }
 
 /** Hours of a day by shift or contract; on a day without work those of an average one. */
 async function dayLength(db: DbClient, org: OrgRow, userId: string, date: string): Promise<{ minutes: number; works: boolean }> {
   const user = await getUser(db, org.id, userId);
-  const contract = contractOn(userEmployment(user!, orgRules(org)), date);
+  const contract = contractOn(contractAt(userEmployment(user!, orgRules(org)), date), date);
   const planned = byRoster(contract) ? plannedByDay(await listPublishedShifts(db, org.id, date, date, userId), await listAbsences(db, org.id, userId, date, date))[date] : 0;
   const minutes = planned || dailyTargetMinutes(contract, isoWeekday(date));
   return { minutes: minutes || Math.max(1, contract.weeklyMinutes / Math.max(1, contract.workDays.length)), works: minutes > 0 };
