@@ -3,7 +3,7 @@ import { getDb, type DbClient } from '@/db/client';
 import { apiSession, clientIp, hasRole, type Session } from '@/lib/auth';
 import { ApiError, handler, json, parseBody, unauthorized } from '@/lib/api';
 import { audit } from '@/lib/audit';
-import { loadAbsence, removeAbsence } from '@/lib/absences';
+import { endSeries, loadAbsence, removeAbsence } from '@/lib/absences';
 import { decideAbsence, type AbsenceRow } from '@/lib/repo';
 import { assertRangeEditable, withUserLock } from '@/lib/locks';
 import { withdrawAutoBookings } from '@/lib/roster';
@@ -47,17 +47,21 @@ export const PATCH = handler(async (req, { params }) => {
   return json({ absence: row });
 });
 
-export const DELETE = handler(async (_req, { params }) => {
+export const DELETE = handler(async (req, { params }) => {
   const s = await apiSession();
   if (!s) return unauthorized();
   const db = await getDb();
   const found = await loadAbsence(db, s.org.id, params.id);
   await assertCanManage(db, s, found.user_id);
   if (found.status === 'requested' && found.user_id !== s.user.id) throw new ApiError(409, 'Einen Antrag bitte ablehnen, damit die Person den Grund erfährt.');
-  await removeAbsence(db, s, { id: s.user.id, email: s.user.email, ip: clientIp() }, found.user_id, params.id);
+  const actor = { id: s.user.id, email: s.user.email, ip: clientIp() };
+  // every week from this day on, or only this one
+  const gone = found.series && new URL(req.url).searchParams.has('series') ? await endSeries(db, s, actor, found) : [found];
+  if (gone[0] === found) await removeAbsence(db, s, actor, found.user_id, params.id);
   // somebody who relies on days off has to hear that they are gone
-  if (found.user_id !== s.user.id && found.status === 'approved' && found.date_to >= toISODate(new Date(), s.org.time_zone))
-    await tell(db, s, found, (t) => ({ subject: t('{absence} entfernt', { absence: mailAbsence(found.type, t) }), title: t('Abwesenheit entfernt'), text: t('{name} hat {absence} entfernt.', { name: s.user.name, absence: described(found, t) }) }));
+  const ahead = gone.filter((a) => a.status === 'approved' && a.date_to >= toISODate(new Date(), s.org.time_zone));
+  if (found.user_id !== s.user.id && ahead.length)
+    await tell(db, s, found, (t) => ({ subject: t('{absence} entfernt', { absence: mailAbsence(found.type, t) }), title: t('Abwesenheit entfernt'), text: t('{name} hat {absence} entfernt.', { name: s.user.name, absence: ahead.length > 1 ? `${mailAbsence(found.type, t)} (${ahead.map((a) => fmtDate(a.date_from)).join(', ')})` : described(ahead[0], t) }) }));
   return json({ ok: true });
 });
 

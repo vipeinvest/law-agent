@@ -1,16 +1,18 @@
 import 'server-only';
+import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { DbClient } from '@/db/client';
 import { isoDate } from '@/domain/fields';
-import { addDays } from '@/domain/time';
+import { addDays, eachDay, isoWeekday } from '@/domain/time';
 import { ApiError } from './api';
 import { audit, type AuditActor } from './audit';
 import { hasRole, type Session } from './auth';
-import { assertRangeEditable, editRanges, withUserLock } from './locks';
+import { assertRangeEditable, editRanges, inTx, withUserLock } from './locks';
 import { dropFromNotice } from './notices';
 import { insertAbsence, softDeleteAbsence, type AbsenceRow } from './repo';
 import { withdrawAutoBookings } from './roster';
-import { assertNoOverlap } from './vacation';
+import type { UserRow } from './org';
+import { absenceLength, assertNoOverlap } from './vacation';
 
 /** Parental leave and the like last longest. */
 const MAX_DAYS = 3 * 366;
@@ -64,6 +66,51 @@ export async function createAbsence(db: DbClient, s: Session, actor: AuditActor,
     await audit(c, actor, s.org.id, 'absence.create', 'absence', created.id, null, created);
     await withdrawAutoBookings(c, s, actor, created);
     return created;
+  });
+}
+
+/**
+ * The same weekdays off every week, such as vocational school: an entry for each of them, so that holidays, other
+ * absences and single changes work as always. Days that are free or taken already are left out.
+ */
+export async function createSeries(db: DbClient, s: Session, actor: AuditActor, person: UserRow, b: AbsencePayload, weekdays: number[]): Promise<{ rows: AbsenceRow[]; days: number; skipped: number }> {
+  checkAbsence(b);
+  if (b.type === 'sick') throw new ApiError(400, 'Krankenstand gibt es nicht jede Woche im Voraus.');
+  if (b.dateTo > addDays(b.dateFrom, 366)) throw new ApiError(400, 'Jede Woche wiederholen geht höchstens ein Jahr im Voraus.');
+  const dates = Array.from(eachDay(b.dateFrom, b.dateTo)).filter((d) => weekdays.includes(isoWeekday(d)));
+  if (!dates.length) throw new ApiError(400, 'In dieser Zeit liegt keiner der gewählten Wochentage.');
+  return editRanges(db, s, [{ userId: person.id, from: b.dateFrom, to: b.dateTo }], async (c) => {
+    const series = randomUUID();
+    const rows: AbsenceRow[] = [];
+    let days = 0;
+    for (const date of dates) {
+      const day = { ...b, dateFrom: date, dateTo: date, halfDay: false, minutes: null };
+      const taken = await Promise.all([assertNoOverlap(c, s.org, { ...day, userId: person.id }), assertNoTimes(c, s.org.id, person.id, day)]).then(() => false, (e) => {
+        if (e instanceof ApiError && e.status === 409) return true;
+        throw e;
+      });
+      if (taken) continue;
+      const row = { user_id: person.id, date_from: date, date_to: date, type: b.type, half_day: false, minutes: null, note: null, status: 'approved' } as AbsenceRow;
+      const length = await absenceLength(c, s.org, person, row);
+      // by a roster a day without a shift is only not planned yet
+      if (!length && person.employment?.targetMode !== 'plan') continue;
+      const created = await insertAbsence(c, s.org.id, person.id, s.user.id, { ...day, note: b.note?.trim() || null, status: 'approved', series });
+      await audit(c, actor, s.org.id, 'absence.create', 'absence', created.id, null, created);
+      await withdrawAutoBookings(c, s, actor, created);
+      rows.push(created);
+      days += length;
+    }
+    if (!rows.length) throw new ApiError(409, 'An allen diesen Tagen steht schon etwas, oder sie sind ohnehin frei.');
+    return { rows, days, skipped: dates.length - rows.length };
+  });
+}
+
+/** Ends a series from the day of this entry on. */
+export async function endSeries(db: DbClient, s: Session, actor: AuditActor, from: AbsenceRow): Promise<AbsenceRow[]> {
+  return inTx(db, async (c) => {
+    const { rows } = await c.query<AbsenceRow>(`select * from zt_absences where org_id = $1 and user_id = $2 and series = $3 and date_from >= $4 and deleted_at is null order by date_from`, [s.org.id, from.user_id, from.series, from.date_from]);
+    for (const r of rows) await removeAbsence(c, s, actor, r.user_id, r.id);
+    return rows;
   });
 }
 

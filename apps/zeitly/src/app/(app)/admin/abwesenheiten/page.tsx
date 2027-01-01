@@ -192,7 +192,7 @@ export default async function TeamAbsencesPage({ searchParams }: { searchParams:
                     <span>
                       <span className="font-medium">{u.name}</span>
                       <span className="block text-muted">
-                        {[!v.unknown && `${fmtNumber(v.available)} verfügbar`, v.taken && `${fmtNumber(v.taken)} genommen`, v.ahead && `${fmtNumber(v.ahead)} genehmigt`, v.requested && `${fmtNumber(v.requested)} beantragt`].filter(Boolean).join(' · ')}
+                        {[!v.unknown && `${fmtNumber(v.available - v.after)} verfügbar${v.after ? ' bis zum Austritt' : ''}`, v.taken && `${fmtNumber(v.taken)} genommen`, v.ahead && `${fmtNumber(v.ahead)} genehmigt`, v.requested && `${fmtNumber(v.requested)} beantragt`].filter(Boolean).join(' · ')}
                       </span>
                     </span>
                     <span className="flex items-center gap-2">

@@ -1,5 +1,5 @@
 'use client';
-import { useState, type FormEvent, type SyntheticEvent } from 'react';
+import { useEffect, useState, type FormEvent, type SyntheticEvent } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { whileOpen } from '@/components/after-trial';
@@ -9,11 +9,33 @@ import { useT } from '@/i18n/client';
 import { tk } from '@/i18n/core';
 import { parseHours } from '@/domain/hours';
 import { savedText, type Saved } from '@/lib/absence-text';
-import { ABSENCE_LABELS, fmtDate, fmtMonth, fmtRange, timeOffParts } from '@/lib/format';
+import { ABSENCE_LABELS, fmtDate, fmtDays, fmtMonth, fmtRange, timeOffParts } from '@/lib/format';
 import type { TimeOffAccount } from '@/lib/time-off';
 
 /** On a phone a question below the button would lie under the edge. */
 const intoView = (el: HTMLElement | null) => el?.scrollIntoView({ block: 'center' });
+
+const WEEK = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
+
+/** What the days in the form cost, asked for once somebody has chosen them. */
+function useCost(q: { type: string; from: string; to: string; half: boolean; userId?: string } | null): { days: number; left: number | null } | null {
+  const [cost, setCost] = useState<{ of: string; days: number; left: number | null } | null>(null);
+  const of = q && q.from && q.to >= q.from ? new URLSearchParams({ type: q.type, from: q.from, to: q.to, ...(q.half ? { half: '1' } : {}), ...(q.userId ? { userId: q.userId } : {}) }).toString() : '';
+  useEffect(() => {
+    if (!of) return;
+    const stop = new AbortController();
+    const wait = setTimeout(async () => {
+      const res = await fetch(`/api/absences/preview?${of}`, { signal: stop.signal }).catch(() => null);
+      const d = res?.ok ? await res.json().catch(() => null) : null;
+      if (d) setCost({ of, ...d });
+    }, 300);
+    return () => {
+      clearTimeout(wait);
+      stop.abort();
+    };
+  }, [of]);
+  return cost && cost.of === of ? cost : null;
+}
 
 export function AbsenceForm({ today, from, to, userId, timeOff, gaps = [], onDone }: { today: string; /** Days in a row without times, in the month on the page; for managers. */ gaps?: Array<{ from: string; to: string }>; from?: string; to?: string; userId?: string; timeOff?: TimeOffAccount | null; onDone?: () => void }) {
   const t = useT();
@@ -31,8 +53,16 @@ export function AbsenceForm({ today, from, to, userId, timeOff, gaps = [], onDon
   const inHours = v.dateFrom === v.dateTo && v.type !== 'vacation' && v.type !== 'sick';
   const hours = inHours ? v.hours.trim() : '';
   const halfDay = v.halfDay && v.dateFrom === v.dateTo && !hours;
+  /** Somebody has chosen something that is not sent yet. */
+  const [touched, setTouched] = useState(!!from);
+  /** Every week on these days only, 1 is Monday; for managers. */
+  const [weekdays, setWeekdays] = useState<number[]>([]);
+  const mayRepeat = !!userId && v.dateFrom !== v.dateTo && v.type !== 'sick';
+  const weekly = mayRepeat && weekdays.length > 0;
+  const cost = useCost(touched && !hours && !weekly && !closed && v.type !== 'sick' ? { type: v.type, from: v.dateFrom, to: v.dateTo, half: halfDay, userId } : null);
   const change = (x: Partial<typeof v>) => {
     setV({ ...v, ...x });
+    setTouched(true);
     setClosed(false);
     setTimes([]);
     setMsg((m) => (m?.ok ? m : null));
@@ -54,7 +84,7 @@ export function AbsenceForm({ today, from, to, userId, timeOff, gaps = [], onDon
       setReason('');
       return router.refresh();
     }
-    const res = await fetch('/api/absences', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...values(), ...(timesSeen ? { timesSeen } : {}), ...(userId ? { userId } : {}) }) }).catch(() => null);
+    const res = await fetch('/api/absences', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...values(), ...(timesSeen ? { timesSeen } : {}), ...(weekly ? { weekdays } : {}), ...(userId ? { userId } : {}) }) }).catch(() => null);
     const d = await res?.json().catch(() => ({}));
     setBusy(false);
     if (!res?.ok && Array.isArray(d?.details?.times)) return setTimes(d.details.times);
@@ -63,7 +93,9 @@ export function AbsenceForm({ today, from, to, userId, timeOff, gaps = [], onDon
       setClosed(!!months);
       return setMsg({ ok: false, text: months ? (months.length > 1 ? t('{months} sind schon abgeschlossen. Die Abwesenheit braucht deshalb einen Korrekturantrag.', { months: list(months) }) : t('{month} ist schon abgeschlossen. Die Abwesenheit braucht deshalb einen Korrekturantrag.', { month: list(months) })) : t.msg(d?.error || tk('Keine Verbindung. Bitte nochmals versuchen.')) });
     }
-    setMsg({ ok: true, text: savedText(d, t), replace: d.replace });
+    setMsg({ ok: true, text: `${savedText(d, t)}${d.skipped ? ` ${d.skipped === 1 ? 'Ein Tag ist' : `${d.skipped} Tage sind`} ausgelassen: frei oder schon belegt.` : ''}`, replace: d.replace });
+    setTouched(false);
+    setWeekdays([]);
     setV({ ...v, halfDay: false, hours: '', note: '' });
     router.refresh();
     onDone?.();
@@ -117,14 +149,31 @@ export function AbsenceForm({ today, from, to, userId, timeOff, gaps = [], onDon
           </Field>
         </div>
       )}
+      {mayRepeat && (
+        <fieldset className="sm:col-span-2 lg:col-span-5 lg:order-2 flex flex-wrap items-center gap-2 text-sm" data-testid="absence-weekly">
+          <legend className="float-left mr-2 text-muted">Jede Woche nur am (optional, z. B. Berufsschule):</legend>
+          {WEEK.map((name, i) => (
+            <button key={name} type="button" className={`btn btn-sm ${weekdays.includes(i + 1) ? 'btn-secondary' : 'btn-ghost border border-line'}`} aria-pressed={weekdays.includes(i + 1)} onClick={() => setWeekdays(weekdays.includes(i + 1) ? weekdays.filter((d) => d !== i + 1) : [...weekdays, i + 1].sort())}>
+              {name}
+            </button>
+          ))}
+        </fieldset>
+      )}
       <div className="flex items-center gap-3">
         <label className="flex items-center gap-2 text-sm whitespace-nowrap">
-          <input type="checkbox" checked={halfDay} disabled={v.dateFrom !== v.dateTo || !!hours} onChange={(e) => setV({ ...v, halfDay: e.target.checked })} /> {t('½ Tag')}
+          <input type="checkbox" checked={halfDay} disabled={v.dateFrom !== v.dateTo || !!hours} onChange={(e) => change({ halfDay: e.target.checked })} /> {t('½ Tag')}
         </label>
         <button className={closed ? 'hidden' : 'btn-primary flex-1'} disabled={busy || closed}>
           {busy ? <Spinner /> : userId ? t('Eintragen') : v.type === 'sick' ? t('Melden') : t('Beantragen')}
         </button>
       </div>
+      {cost && !msg && (
+        <p role="status" className={`sm:col-span-2 lg:col-span-5 lg:order-2 text-sm ${cost.left !== null && cost.left < 0 ? 'text-amber-800' : 'text-muted'}`} data-testid="absence-cost">
+          {cost.days === 0
+            ? t('Diese Tage sind laut Vertrag, Dienstplan oder Feiertag ohnehin frei.')
+            : ((what) => (cost.left === null ? `${what}.` : cost.left < 0 ? t('{what}, danach fehlen {days} Urlaub.', { what, days: fmtDays(-cost.left, t) }) : t('{what}, danach bleiben {days} Urlaub.', { what, days: fmtDays(cost.left, t) })))(t('Das sind {days}', { days: fmtDays(cost.days, t) }))}
+        </p>
+      )}
       {v.type === 'sick' && <p className="sm:col-span-2 lg:col-span-5 lg:order-2 text-xs text-muted">{t('Krankenstand wird nur als Tatsache und Dauer erfasst – bitte keine Diagnose in die Notiz schreiben. Die Krankmeldung an den Arbeitgeber und die ärztliche Bestätigung laufen wie bisher.')}</p>}
       {v.type === 'time_comp' && timeOff && (
         <p className={`sm:col-span-2 lg:col-span-5 lg:order-2 text-sm ${timeOff.left < 0 ? 'text-amber-800' : 'text-muted'}`} data-testid="time-off-account">
@@ -216,29 +265,31 @@ function AskRemovalNow({ id, title }: { id: string; title: string }) {
 }
 
 export const AbsenceRowActions = whileOpen(AbsenceRowActionsNow);
-function AbsenceRowActionsNow({ id, requested }: { id: string; requested: boolean }) {
+function AbsenceRowActionsNow({ id, requested, series }: { id: string; requested: boolean; /** One of a day off every week. */ series?: boolean }) {
   const t = useT();
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  async function remove(question: string, more = '') {
+    if (!confirm(question)) return;
+    setBusy(true);
+    setErr(null);
+    const res = await fetch(`/api/absences/${id}${more}`, { method: 'DELETE' }).catch(() => null);
+    setBusy(false);
+    if (!res?.ok) return setErr(t.msg((await res?.json().catch(() => null))?.error || tk('Keine Verbindung.')));
+    router.refresh();
+  }
   return (
     <span className="inline-flex flex-wrap items-center justify-end gap-2">
       {err && <span className="text-xs text-red-700">{err}</span>}
-      <button
-        className="btn-ghost btn-sm text-red-700"
-        disabled={busy}
-        onClick={async () => {
-          if (!confirm(requested ? t('Antrag zurückziehen?') : t('Abwesenheit entfernen? Die Tage zählen dann wieder als normale Arbeitstage.'))) return;
-          setBusy(true);
-          setErr(null);
-          const res = await fetch(`/api/absences/${id}`, { method: 'DELETE' }).catch(() => null);
-          setBusy(false);
-          if (!res?.ok) return setErr(t.msg((await res?.json().catch(() => null))?.error || tk('Keine Verbindung.')));
-          router.refresh();
-        }}
-      >
+      <button className="btn-ghost btn-sm text-red-700" disabled={busy} onClick={() => remove(requested ? t('Antrag zurückziehen?') : t('Abwesenheit entfernen? Die Tage zählen dann wieder als normale Arbeitstage.'))}>
         {requested ? t('Zurückziehen') : t('Entfernen')}
       </button>
+      {series && (
+        <button className="btn-ghost btn-sm text-red-700" disabled={busy} onClick={() => remove('Diesen und alle späteren Tage dieser Serie entfernen? Sie zählen dann wieder als normale Arbeitstage.', '?series=1')}>
+          Ab hier alle
+        </button>
+      )}
     </span>
   );
 }

@@ -65,8 +65,8 @@ describe('somebody who leaves', () => {
     expect(l.vacation).toMatchObject({ days: 26.88, after: 2.12, used: 3, over: 0 });
     expect(l.balanceMinutes).toBe(600 - 18 * 480);
     expect(l).toMatchObject({ approved: false, otherEnd: [] });
-    // the account itself stays as it is
-    expect((await vacationYears(b.db, await b.org(), [await b.user(u)], 2026, TODAY)).get(u)).toMatchObject({ available: 32, left: 29 });
+    // everybody who looks at the account before the last day sees the same rest
+    expect((await vacationYears(b.db, await b.org(), [await b.user(u)], 2026, TODAY)).get(u)).toMatchObject({ available: 32, after: 2.12, left: 26.88 });
   });
   it('has no final balance before the last day', async () => {
     expect((await leave('2026-11-29')).balanceMinutes).toBeNull();

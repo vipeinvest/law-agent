@@ -12,6 +12,8 @@ export interface Saved {
   /** For whoever entered it for somebody else: the first shift that needs a stand-in, and how many there are. */
   replace?: { count: number; monday: string; shift: string };
   told?: boolean;
+  /** Of the same day off every week: days that were free or taken already. */
+  skipped?: number;
 }
 /** What has happened, and what the person may still have to do. */
 export function savedText(d: Saved, t: T): string {

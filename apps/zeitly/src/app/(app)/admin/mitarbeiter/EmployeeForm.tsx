@@ -5,7 +5,7 @@ import { Field, Spinner } from '@/components/ui';
 import { DayHoursFields, dayHoursProblem } from '@/components/DayHoursFields';
 import { HoursInput } from '@/components/HourInputs';
 import { ROLE_LABELS, WEEKDAYS_SHORT } from '@/lib/format';
-import { beyondText, beyondWeek, changeFrom, currentSince, replacedBy, describeContract, sameContract, withVacationDays } from '@/domain/contract';
+import { beyondText, beyondWeek, changeFrom, currentSince, replacedBy, describeContract, sameContract, vacationFor, withVacationDays } from '@/domain/contract';
 import { dayTexts, fitsWeek, readDays, usualDayHours, type DayHours, type DayTexts } from '@/domain/day-hours';
 import { isYouth } from '@/domain/youth';
 import { leadOf, PROBATIONS, probationEnd, type Probation } from '@/domain/contract-dates';
@@ -83,6 +83,8 @@ export function EmployeeForm({ initial, version: opened, managers, departments, 
   const today = toISODate(new Date(), 'Europe/Vienna');
   const [probation, setProbation] = useState<Probation | ''>('1m');
   const [fixedTerm, setFixedTerm] = useState('');
+  /** Typed by hand; until then the vacation follows the number of working days. */
+  const [ownVacation, setOwnVacation] = useState(false);
   const [hours, setHours] = useState({ weekly: formatHoursInput(emp.weeklyMinutes), balance: formatHoursInput(emp.openingBalanceMinutes), month: emp.maxMonthMinutes ? formatHoursInput(emp.maxMonthMinutes) : '' });
 
   /** Hours of each day as typed; null while all are equally long. For somebody new they follow the week until they are touched. */
@@ -199,8 +201,11 @@ export function EmployeeForm({ initial, version: opened, managers, departments, 
 
   // also for people who record no time: they have vacation, too
   const vacationField = (
-    <Field label="Urlaubsanspruch (Arbeitstage/Jahr)" htmlFor="e-vac">
-      <input id="e-vac" type="number" step="0.5" className="input" value={emp.vacationDaysPerYear} onChange={(e) => setEmp({ vacationDaysPerYear: Number(e.target.value) })} />
+    <Field label="Urlaubsanspruch (Arbeitstage/Jahr)" htmlFor="e-vac" hint={!ownVacation && emp.vacationDaysPerYear !== saved.vacationDaysPerYear ? `An ${emp.workDays.length} Arbeitstage pro Woche angepasst.` : undefined}>
+      <input id="e-vac" type="number" step="0.5" className="input" value={emp.vacationDaysPerYear} onChange={(e) => {
+        setOwnVacation(true);
+        setEmp({ vacationDaysPerYear: Number(e.target.value) });
+      }} />
     </Field>
   );
   const startField = (
@@ -250,7 +255,7 @@ export function EmployeeForm({ initial, version: opened, managers, departments, 
     </Field>
   );
   const endField = (
-    <Field label="Austritt (optional)" htmlFor="e-end" hint="Letzter Arbeitstag. Offener Urlaub und Zeitkonto dazu stehen dann im Reiter „Urlaub“ und im Export.">
+    <Field label="Austritt (optional)" htmlFor="e-end" hint="Letzter Arbeitstag. Offener Urlaub und Zeitkonto dazu stehen dann im Reiter „Urlaub“ und im Export. Auch die Person sieht ab dann nur mehr den Urlaub bis zu diesem Tag.">
       <input id="e-end" type="date" className="input" value={emp.endDate ?? ''} onChange={(e) => setEmp({ endDate: e.target.value || null })} />
     </Field>
   );
@@ -366,7 +371,7 @@ export function EmployeeForm({ initial, version: opened, managers, departments, 
                 {[1, 2, 3, 4, 5, 6, 7].map((d) => (
                   <button type="button" key={d} className={`btn btn-sm ${emp.workDays.includes(d) ? 'btn-secondary' : 'btn-ghost border border-line'}`} aria-pressed={emp.workDays.includes(d)} onClick={() => {
                     const workDays = emp.workDays.includes(d) ? emp.workDays.filter((x) => x !== d) : [...emp.workDays, d].sort();
-                    setEmp({ workDays });
+                    setEmp({ workDays, ...(ownVacation || !workDays.length ? {} : { vacationDaysPerYear: vacationFor(saved.vacationDaysPerYear, saved.workDays.length, workDays.length) }) });
                     follow(parseHours(hours.weekly), workDays);
                   }}>
                     {WEEKDAYS_SHORT[d - 1]}
@@ -403,7 +408,7 @@ export function EmployeeForm({ initial, version: opened, managers, departments, 
               </Field>
               {emp.recordsTime !== false && endField}
               <div>
-                <Field label="Geburtsdatum (nur unter 18)" htmlFor="e-birth" hint={emp.birthDate && !isYouth(emp, new Date().toISOString().slice(0, 10)) ? 'War die Person unter 18 im Betrieb, lass das Datum stehen: Das Verzeichnis der Jugendlichen braucht es noch zwei Jahre. Sonst wird es ab 18 nicht gespeichert.' : 'Bis zum 18. Geburtstag gelten dann die Grenzen des KJBG. Tage in der Berufsschule bitte als Abwesenheit „Fortbildung“ eintragen, sie zählen in der Woche mit.'}>
+                <Field label="Geburtsdatum (nur unter 18)" htmlFor="e-birth" hint={emp.birthDate && !isYouth(emp, new Date().toISOString().slice(0, 10)) ? 'War die Person unter 18 im Betrieb, lass das Datum stehen: Das Verzeichnis der Jugendlichen braucht es noch zwei Jahre. Sonst wird es ab 18 nicht gespeichert.' : 'Bis zum 18. Geburtstag gelten dann die Grenzen des KJBG. Tage in der Berufsschule trägst du im Monat der Person als Abwesenheit „Fortbildung“ ein, mit Von, Bis und dem Wochentag auch für das ganze Semester. Sie zählen in der Woche mit.'}>
                   <input id="e-birth" type="date" className="input" value={emp.birthDate ?? ''} onChange={(e) => setEmp({ birthDate: e.target.value || null })} />
                 </Field>
                 {isYouth(emp, new Date().toISOString().slice(0, 10)) && (
@@ -491,8 +496,9 @@ export function EmployeeForm({ initial, version: opened, managers, departments, 
           </label>
           {(emp.workDays.length !== saved.workDays.length || emp.vacationDaysPerYear !== saved.vacationDaysPerYear) && (
             <p className="mt-1 text-amber-800">
-              {emp.workDays.length !== saved.workDays.length && 'Die Zahl der Arbeitstage ändert sich, bitte prüfe auch den Urlaubsanspruch. '}
-              Für das Urlaubskonto zählt der Vertrag am 1. Jänner. Bei einem Wechsel während des Jahres trage den Unterschied im Urlaubskonto der Person als Korrektur ein.
+              {emp.workDays.length !== saved.workDays.length
+                ? 'Die Zahl der Arbeitstage ändert sich, bitte prüfe auch den Urlaubsanspruch. Den neuen Anspruch zählt das Urlaubskonto ab dem nächsten 1. Jänner. Was am Tag des Wechsels offen ist, rechnet Fairhours dann im Reiter „Urlaub“ um, du musst es nur bestätigen.'
+                : 'Für das Urlaubskonto zählt der Vertrag am 1. Jänner. Bei einem Wechsel während des Jahres trage den Unterschied im Urlaubskonto der Person als Korrektur ein.'}
             </p>
           )}
           <p className="mt-1 text-muted">Freigegebene Monate ändern sich in keinem Fall.</p>

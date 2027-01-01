@@ -81,10 +81,10 @@ export function fmtDays(n: number, t: Translate = de): string {
 export const fmtRange = (from: string, to: string) => (from === to ? fmtDate(from) : `${fmtDate(from, { year: from.slice(0, 4) !== to.slice(0, 4) })} – ${fmtDate(to)}`);
 
 /** "25 Tage Anspruch + 5 Tage Übertrag − 2 Tage Korrektur" */
-export function vacationParts(v: { year: number; start: { date: string; days: number } | null; carryOver: number | null; entitlement: number; corrections: number }, t: Translate = de): string {
+export function vacationParts(v: { year: number; start: { date: string; days: number } | null; carryOver: number | null; entitlement: number; after: number; corrections: number }, t: Translate = de): string {
   const signed = (n: number, label: string) => (n ? ` ${n < 0 ? '−' : '+'} ${fmtDays(Math.abs(n), t)} ${label}` : '');
   const base = v.start ? t('Stand {date}: {days}', { date: fmtDate(v.start.date), days: fmtDays(v.start.days, t) }) : `${t('{days} Anspruch', { days: fmtDays(v.entitlement, t) })}${signed(v.carryOver ?? 0, t('Übertrag aus {year}', { year: v.year - 1 }))}`;
-  return base + signed(v.corrections, t('Korrektur'));
+  return base + signed(-v.after, t('Anteil nach dem letzten Arbeitstag')) + signed(v.corrections, t('Korrektur'));
 }
 
 /** "von 25 Tagen", "von 1 Tag" */

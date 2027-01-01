@@ -47,15 +47,22 @@ export interface VacationAtEnd {
   check: 'contract' | 'start' | null;
 }
 
+/** What of a year's entitlement falls on the time after the last day of work, by calendar days. Nothing for people who stay. */
+export function afterEnd(emp: Employment, year: number, entitlement: number): number {
+  if (!emp.endDate || emp.endDate > `${year}-12-31`) return 0;
+  const from = contractDay(emp, year);
+  const inYear = diffDays(`${year}-01-01`, `${year}-12-31`) + 1;
+  const share = (contractOn(emp, from).vacationDaysPerYear * Math.max(0, diffDays(from, emp.endDate) + 1)) / inYear;
+  return Math.max(0, round(entitlement - share)); // the first year is rounded to whole days
+}
+
 /**
  * Open vacation on the last day of work (§ 10 UrlG): what is left of earlier years in full, the last year by calendar
- * days, less the days taken. The account itself holds the whole entitlement of the year.
+ * days, less the days taken.
  */
 export function vacationAtEnd(emp: Employment, v: { year: number; available: number; entitlement: number; carryOver: number | null; start: { date: string; days: number } | null; corrections: number; taken: number; ahead: number }): VacationAtEnd {
   const from = contractDay(emp, v.year);
-  const inYear = diffDays(`${v.year}-01-01`, `${v.year}-12-31`) + 1;
-  const share = (contractOn(emp, from).vacationDaysPerYear * (diffDays(from, emp.endDate!) + 1)) / inYear;
-  const after = Math.max(0, round(v.entitlement - share)); // the first year is rounded to whole days
+  const after = afterEnd(emp, v.year, v.entitlement);
   const other = contractsBetween(emp, from, emp.endDate!).some(({ contract: c }, _, [{ contract: first }]) => c.vacationDaysPerYear !== first.vacationDaysPerYear || c.workDays.length !== first.workDays.length);
   const check = other ? 'contract' : v.start && v.start.date.slice(0, 4) === emp.startDate?.slice(0, 4) ? 'start' : null;
   const used = round(v.taken + v.ahead);

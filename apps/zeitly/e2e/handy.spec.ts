@@ -4925,3 +4925,79 @@ test('some hours off: a doctor is asked for with the time it takes', async ({ br
   }
   await ctx.close();
 });
+
+test('absences: the form says what days off cost, and a day of school every week is one entry', async ({ browser }) => {
+  const year = today.slice(0, 4);
+  const monday = weekStart(`${year}-03-10`); // no public holiday in this week
+  const plus = (n: number) => localDate(new Date(new Date(`${monday}T12:00:00Z`).getTime() + n * 86_400_000));
+  const who = await createPerson(browser, 'Uschi Urlaub', { startDate: '2020-01-01' });
+  const boss = await ownerContext(browser, { width: 360, height: 780 });
+  expect((await boss.request.post('/api/admin/vacation', { data: { userId: who.id, kind: 'start', date: `${year}-01-01`, days: 20 } })).status()).toBe(201);
+
+  const ctx = await browser.newContext({ viewport: { width: 360, height: 780 } });
+  const page = await ctx.newPage();
+  await login(page, who.email);
+  await page.goto('/app/abwesenheiten');
+  await page.waitForLoadState('networkidle');
+  await expect(page.getByTestId('absence-cost')).toHaveCount(0);
+  await expect(page.getByTestId('absence-weekly')).toHaveCount(0);
+  await page.getByLabel('Von').fill(monday);
+  await page.getByLabel('Bis').fill(plus(6));
+  await expect(page.getByTestId('absence-cost')).toHaveText('Das sind 5 Tage, danach bleiben 15 Tage Urlaub.');
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/urlaub-vorschau.png`, fullPage: true });
+  await page.getByLabel('Von').fill(plus(5));
+  await expect(page.getByTestId('absence-cost')).toHaveText('Diese Tage sind laut Vertrag, Dienstplan oder Feiertag ohnehin frei.');
+  await page.getByLabel('Von').fill(monday);
+  await page.getByRole('button', { name: 'Beantragen' }).click();
+  await expect(page.getByText('Antrag gesendet: 5 Tage, danach bleiben 15 Tage Urlaub.')).toBeVisible();
+  await expect(page.getByTestId('absence-cost')).toHaveCount(0);
+  await ctx.close();
+
+  const admin = await boss.newPage();
+  await admin.goto(`/admin/mitarbeiter/${who.id}?m=${monday.slice(0, 7)}`);
+  await admin.waitForLoadState('networkidle');
+  const form = admin.locator('form').filter({ has: admin.getByLabel('Art') });
+  await form.getByLabel('Art').selectOption('training');
+  await form.getByLabel('Von').fill(`${year}-03-01`);
+  await form.getByLabel('Bis').fill(`${year}-03-21`);
+  const weekly = form.getByTestId('absence-weekly');
+  await weekly.getByRole('button', { name: 'Mi', exact: true }).click();
+  await expect(weekly.getByRole('button', { name: 'Mi', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  if (process.env.SHOT) await admin.screenshot({ path: `${process.env.SHOT}/berufsschule.png`, fullPage: true });
+  await form.getByRole('button', { name: 'Eintragen' }).click();
+  // the requested vacation has one of the Wednesdays already
+  await expect(form.getByRole('status')).toContainText('Ein Tag ist ausgelassen: frei oder schon belegt.');
+  const school = admin.locator('li').filter({ hasText: 'Fortbildung' });
+  await expect(school).toHaveCount(2);
+  admin.once('dialog', (d) => d.accept());
+  await school.first().getByRole('button', { name: 'Ab hier alle' }).click();
+  await expect(school).toHaveCount(0);
+  expect(await admin.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  await boss.close();
+});
+
+test('vacation: open days are converted when somebody works on more days a week', async ({ browser }) => {
+  const year = Number(today.slice(0, 4));
+  const terms = { weeklyMinutes: 1200, workDays: [1, 3, 5], gleitzeit: false, allIn: false, vacationDaysPerYear: 15 };
+  const who = await createPerson(browser, 'Wanda Wechsel', { startDate: '2020-01-01', trackingStart: today, ...terms, weeklyMinutes: 1800, workDays: [1, 2, 3, 4], vacationDaysPerYear: 20, earlier: [{ ...terms, until: `${year - 1}-12-31` }] });
+  const boss = await ownerContext(browser, { width: 360, height: 780 });
+  expect((await boss.request.post('/api/admin/vacation', { data: { userId: who.id, kind: 'start', date: `${year - 1}-12-01`, days: 6 } })).status()).toBe(201);
+  const page = await boss.newPage();
+  await page.goto(`/admin/mitarbeiter/${who.id}?tab=urlaub`);
+  await page.waitForLoadState('networkidle');
+  const hint = page.getByTestId('vacation-switch');
+  await expect(hint).toContainText('sind es 4 statt 3 Arbeitstage pro Woche. Am Tag davor waren 6 Tage offen. Damit es gleich viele Wochen bleiben, werden daraus 8 Tage.');
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/urlaub-umrechnen.png`, fullPage: true });
+  await hint.getByRole('button', { name: '+2 Tage als Korrektur eintragen' }).click();
+  await expect(hint).toHaveCount(0);
+  await expect(page.getByTestId('vacation-bookings')).toContainText('Umgerechnet von 3 auf 4 Arbeitstage pro Woche');
+  await expect(page.getByTestId('vacation-years')).toContainText('28 Tage offen');
+  // in the contract the vacation follows the days until somebody types it
+  await page.goto(`/admin/mitarbeiter/${who.id}?tab=stammdaten`);
+  await page.waitForLoadState('networkidle');
+  await page.getByRole('button', { name: 'Fr', exact: true }).click();
+  await expect(page.getByLabel('Urlaubsanspruch (Arbeitstage/Jahr)')).toHaveValue('25');
+  await expect(page.getByText('An 5 Arbeitstage pro Woche angepasst.')).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  await boss.close();
+});

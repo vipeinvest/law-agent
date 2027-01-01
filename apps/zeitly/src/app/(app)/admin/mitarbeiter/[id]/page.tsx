@@ -37,7 +37,7 @@ import { correctionView, listCorrections } from '@/lib/correction-store';
 import { removalOf } from '@/lib/corrections';
 import { trialOf } from '@/lib/trial';
 import { listDepartments } from '@/lib/departments';
-import { careLeave, listVacationBookings, vacationTable } from '@/lib/vacation';
+import { careLeave, listVacationBookings, unpaidShare, vacationSwitch, vacationTable } from '@/lib/vacation';
 import { vacationReminders } from '@/lib/vacation-reminders';
 import { loadOnboardingForAdmin } from '@/lib/onboarding';
 import { usesClock } from '@/lib/repo';
@@ -163,7 +163,7 @@ export default async function EmployeeDetail({ params, searchParams }: { params:
               <p className={`text-sm ${care.days > care.week ? 'text-amber-800' : 'text-muted'}`}>{careLeaveText(care)}</p>
             </Card>
           )}
-          <VacationAccount firstYear={rules.firstYearVacation} userId={user.id} name={user.name} years={await vacationTable(db, s.org, user, today)} bookings={await listVacationBookings(db, s.org.id, [user.id])} reminders={(await vacationReminders(db, s.org.id, [user.id])).get(user.id)!} timeZone={s.org.time_zone} canEdit={canEditMaster && !(trialOf(s.org)?.over)} today={today} />
+          <VacationAccount firstYear={rules.firstYearVacation} userId={user.id} name={user.name} years={await vacationTable(db, s.org, user, today)} change={await vacationSwitch(db, s.org, user, today)} unpaid={await unpaidShare(db, s.org, user, today)} bookings={await listVacationBookings(db, s.org.id, [user.id])} reminders={(await vacationReminders(db, s.org.id, [user.id])).get(user.id)!} timeZone={s.org.time_zone} canEdit={canEditMaster && !(trialOf(s.org)?.over)} today={today} />
         </div>
       ) : tab === 'stammdaten' ? (
         <div className="space-y-4">
@@ -309,7 +309,7 @@ export default async function EmployeeDetail({ params, searchParams }: { params:
           )}
           {absences.length > 0 && (
             <Card title={`Abwesenheiten ab ${fmtMonth(year, month)}`}>
-              <AbsenceTable rows={absences} removal={await removalOf(db, s, user.id, absences)} decisions={user.id === s.user.id ? undefined : Object.fromEntries(absences.filter((a) => a.status === 'requested').map((a) => [a.id, <AbsenceDecision key={a.id} id={a.id} text={`${user.name} · ${ABSENCE_LABELS[a.type]} · ${fmtRange(a.date_from, a.date_to)}`} />]))} />
+              <AbsenceTable forTeam rows={absences} removal={await removalOf(db, s, user.id, absences)} decisions={user.id === s.user.id ? undefined : Object.fromEntries(absences.filter((a) => a.status === 'requested').map((a) => [a.id, <AbsenceDecision key={a.id} id={a.id} text={`${user.name} · ${ABSENCE_LABELS[a.type]} · ${fmtRange(a.date_from, a.date_to)}`} />]))} />
             </Card>
           )}
           {adoptable > 1 && <PlanAdopt from={summary.from} to={summary.to < today ? summary.to : today} userId={user.id} label={`${adoptable} geplante Tage übernehmen`} small />}

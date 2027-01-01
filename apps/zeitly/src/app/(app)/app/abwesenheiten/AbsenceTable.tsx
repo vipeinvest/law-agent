@@ -6,7 +6,7 @@ import { ABSENCE_LABELS, fmtDate, fmtRange, partOfDay } from '@/lib/format';
 import { AbsenceRowActions, AskRemoval } from './AbsenceForm';
 
 /** Requests can be withdrawn, or `decisions` has what somebody else can do about them; `removal` says for each approved absence whether it can be taken out, has to be asked for, or was asked for already. */
-export function AbsenceTable({ rows, removal, decisions }: { rows: Array<{ id: string; date_from: string; date_to: string; type: string; half_day: boolean; minutes?: number | null; status: string; note: string | null; decision_note?: string | null }>; removal: Record<string, 'direct' | 'ask' | 'asked'>; decisions?: Record<string, ReactNode> }) {
+export function AbsenceTable({ rows, removal, decisions, forTeam }: { /** Shown to whoever leads the person: a day off every week can be ended at once. */ forTeam?: boolean; rows: Array<{ id: string; series?: string | null; date_from: string; date_to: string; type: string; half_day: boolean; minutes?: number | null; status: string; note: string | null; decision_note?: string | null }>; removal: Record<string, 'direct' | 'ask' | 'asked'>; decisions?: Record<string, ReactNode> }) {
   const t = useT();
   if (rows.length === 0) return <p className="text-sm text-muted">{t('Keine Einträge.')}</p>;
   return (
@@ -29,7 +29,7 @@ export function AbsenceTable({ rows, removal, decisions }: { rows: Array<{ id: s
             {removal[r.id] === 'asked' && <Badge tone="amber">{t('Storno beantragt')}</Badge>}
             {removal[r.id] === 'ask' && <AskRemoval id={r.id} title={`${t(ABSENCE_LABELS[r.type])} ${fmtRange(r.date_from, r.date_to)}`} />}
             {decisions?.[r.id]}
-            {((r.status === 'requested' && !decisions?.[r.id]) || removal[r.id] === 'direct') && <AbsenceRowActions id={r.id} requested={r.status === 'requested'} />}
+            {((r.status === 'requested' && !decisions?.[r.id]) || removal[r.id] === 'direct') && <AbsenceRowActions id={r.id} requested={r.status === 'requested'} series={!!forTeam && !!r.series} />}
           </div>
         </li>
       ))}

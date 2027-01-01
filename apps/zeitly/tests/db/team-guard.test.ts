@@ -17,6 +17,7 @@ const API = path.resolve(__dirname, '../../src/app/api');
 const ROUTES: Record<string, 'person' | 'week' | 'export' | 'admin' | 'payroll' | 'self' | 'public' | 'key'> = {
   'absences/[id]': 'person',
   absences: 'person',
+  'absences/preview': 'person',
   availability: 'person',
   notices: 'person',
   documents: 'payroll', // admins and payroll, not managers: tests/db/documents.test.ts
@@ -204,6 +205,7 @@ const CALLS: Call[] = [
   { name: 'change a booking', route: 'entries/[id]', method: 'PATCH', params: (u) => ({ id: entryOf[u] ?? other.entry }), body: () => ({ note: 'neu' }) },
   { name: 'delete a booking', route: 'entries/[id]', method: 'DELETE', params: (u) => ({ id: entryOf[u] ?? other.entry }) },
   { name: 'read absences', route: 'absences', method: 'GET', url: (u) => `/?from=2026-11-01&to=2026-12-31&userId=${u}` },
+  { name: 'see what an absence costs', route: 'absences/preview', method: 'GET', url: (u) => `/?type=vacation&from=2026-11-12&to=2026-11-13&userId=${u}` },
   { name: 'enter an absence', route: 'absences', method: 'POST', body: (u) => ({ dateFrom: '2026-11-12', dateTo: '2026-11-12', type: 'sick', userId: u }) },
   { name: 'decide an absence', route: 'absences/[id]', method: 'PATCH', params: (u) => ({ id: requestOf[u] ?? other.request }), body: () => ({ status: 'approved' }) },
   { name: 'delete an absence', route: 'absences/[id]', method: 'DELETE', params: (u) => ({ id: awayOf[u] ?? other.away }) },

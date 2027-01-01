@@ -147,7 +147,7 @@ export default async function ApprovalsPage() {
                     <a className="btn-ghost btn-sm" href={`/api/export/journal?year=${p.year}&month=${p.month}&userId=${p.user_id}&inline=1`} target="_blank" rel="noreferrer">
                       PDF
                     </a>
-                    <PeriodActions userId={p.user_id} year={p.year} month={p.month} canReopen={hasRole(s.user, 'admin')} status={p.status} problems={problemsOf(sum)} />
+                    {isAdmin || p.user_id !== s.user.id ? <PeriodActions userId={p.user_id} year={p.year} month={p.month} canReopen={isAdmin} status={p.status} problems={problemsOf(sum)} /> : <span className="text-muted text-sm">Den eigenen Monat gibt jemand anderer frei.</span>}
                   </div>
                 </li>
               );
@@ -170,12 +170,12 @@ export default async function ApprovalsPage() {
                   </div>
                   <div className="text-muted">
                     {r.date_from === r.date_to ? fmtDate(r.date_from, { weekday: true }) : `${fmtDate(r.date_from, { weekday: true })} – ${fmtDate(r.date_to, { weekday: true })}`}
-                    {!r.minutes ? ` · ${fmtDays(days)}` : days === 0 && ' · der Tag ist ohnehin frei'}
+                    {!r.minutes && days > 0 ? ` · ${fmtDays(days)}` : days === 0 && (r.date_from === r.date_to ? ' · der Tag ist ohnehin frei' : ' · die Tage sind ohnehin frei')}
                     {r.note && ` · ${r.note}`}
                   </div>
                   {years.map((vacation) => (
                     <div key={vacation.year} className={vacation.left < 0 && !vacation.unknown ? 'text-amber-800' : 'text-muted'}>
-                      Urlaub {vacation.year}: {vacation.unknown ? 'Resturlaub noch nicht eingetragen' : `${vacation.left < 0 ? `${fmtDays(-vacation.left)} zu viel` : `es bleiben ${fmtDays(vacation.left)}`}, wenn alle Anträge genehmigt werden`}
+                      Urlaub {vacation.year}: {vacation.unknown ? 'Resturlaub noch nicht eingetragen' : `${vacation.left < 0 ? `${fmtDays(-vacation.left)} zu viel` : `es bleiben ${fmtDays(vacation.left)}`}, wenn alle Anträge genehmigt werden${vacation.after ? `. Gerechnet ist der Anteil bis zum letzten Arbeitstag` : ''}`}
                     </div>
                   ))}
                   {time && <div className={time.left < 0 ? 'text-amber-800' : 'text-muted'}>{timeOffParts(time)}</div>}
@@ -195,7 +195,7 @@ export default async function ApprovalsPage() {
                   )}
                   <div className={away.length ? 'text-amber-800' : 'text-muted'}>{away.length ? `Gleichzeitig weg: ${away.map((a) => a.text).join(', ')}` : isAdmin ? 'Sonst ist in dieser Zeit niemand weg.' : 'Aus deinem Team ist sonst niemand weg.'}</div>
                 </div>
-                <AbsenceDecision id={r.id} text={`${r.name} · ${ABSENCE_LABELS[r.type]} · ${fmtRange(r.date_from, r.date_to)}`} />
+                {isAdmin || r.user_id !== s.user.id ? <AbsenceDecision id={r.id} text={`${r.name} · ${ABSENCE_LABELS[r.type]} · ${fmtRange(r.date_from, r.date_to)}`} /> : <span className="text-muted">Darüber entscheidet jemand anderer.</span>}
               </li>
             ))}
           </ul>

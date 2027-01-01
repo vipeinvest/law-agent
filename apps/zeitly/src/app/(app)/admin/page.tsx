@@ -62,9 +62,11 @@ function comingText(x: Upcoming, today: string): string {
       return x.date <= today ? `Krankenstand: seit ${day} nur noch halbes Entgelt vom Betrieb` : `dauert der Krankenstand an, ab ${day} nur noch halbes Entgelt vom Betrieb`;
     case 'no_pay':
       return x.date <= today ? `Krankenstand: seit ${day} kein Entgelt vom Betrieb mehr` : `dauert der Krankenstand an, ab ${day} kein Entgelt vom Betrieb mehr`;
+    case 'workdays':
+      return `seit ${day} andere Zahl an Arbeitstagen pro Woche: offenen Urlaub umrechnen`;
   }
 }
-const COMING_TAB = { permit: 'onboarding', last_day: 'urlaub', half_pay: 'urlaub', no_pay: 'urlaub', service: 'stammdaten' };
+const COMING_TAB = { permit: 'onboarding', last_day: 'urlaub', half_pay: 'urlaub', no_pay: 'urlaub', workdays: 'urlaub', service: 'stammdaten' };
 
 export default async function AdminHome({ searchParams }: { searchParams: { m?: string; abt?: string } }) {
   const s = await requireSession();

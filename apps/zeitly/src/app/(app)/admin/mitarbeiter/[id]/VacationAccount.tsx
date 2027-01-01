@@ -6,10 +6,12 @@ import { parseDays } from '@/domain/hours';
 import { fmtDate, fmtDays, fmtNumber, ofDays, vacationParts } from '@/lib/format';
 import type { OrgRules } from '@/domain/types';
 import { reminderState } from '@/lib/reminder-state';
-import type { VacationBooking, VacationYear } from '@/lib/vacation';
+import type { VacationBooking, VacationSwitch, VacationYear } from '@/lib/vacation';
 import type { VacationReminder } from '@/lib/vacation-reminders';
 
-export function VacationAccount({ firstYear, userId, name, years, bookings, reminders, timeZone, canEdit, today }: { firstYear: OrgRules['firstYearVacation']; userId: string; name: string; years: VacationYear[]; bookings: VacationBooking[]; reminders: VacationReminder[]; timeZone: string; canEdit: boolean; today: string }) {
+const round = (n: number) => Math.round(n * 100) / 100;
+
+export function VacationAccount({ firstYear, userId, name, years, change, unpaid, bookings, reminders, timeZone, canEdit, today }: { firstYear: OrgRules['firstYearVacation']; userId: string; name: string; years: VacationYear[]; /** Open days still to be converted, see vacationSwitch. */ change: VacationSwitch | null; /** A long time without pay, see unpaidShare. */ unpaid: { from: string; to: string; days: number } | null; bookings: VacationBooking[]; reminders: VacationReminder[]; timeZone: string; canEdit: boolean; today: string }) {
   const router = useRouter();
   const year = Number(today.slice(0, 4));
   const now = years.find((y) => y.year === year) ?? years[0]; // after the last day of work: its year
@@ -46,7 +48,7 @@ export function VacationAccount({ firstYear, userId, name, years, bookings, remi
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3">
-        <Stat label="Urlaub offen" value={now.unknown ? '–' : fmtDays(now.left)} hint={now.unknown ? 'Stand noch nicht eingetragen' : `${ofDays(now.available)} ${now.year}`} tone={now.left < 0 && !now.unknown ? 'warn' : 'default'} />
+        <Stat label="Urlaub offen" value={now.unknown ? '–' : fmtDays(now.left)} hint={now.unknown ? 'Stand noch nicht eingetragen' : `${ofDays(now.available - now.after)} ${now.year}`} tone={now.left < 0 && !now.unknown ? 'warn' : 'default'} />
         <Stat label="Genommen" value={fmtDays(now.taken)} hint={now.start && !now.start.date.endsWith('-01-01') ? `seit ${fmtDate(now.start.date)}` : now.year === year ? 'bis heute' : String(now.year)} />
         <Stat label="Genehmigt" value={fmtDays(now.ahead)} hint="ab morgen" />
         <Stat label="Beantragt" value={fmtDays(now.requested)} hint="noch offen" />
@@ -60,6 +62,33 @@ export function VacationAccount({ firstYear, userId, name, years, bookings, remi
         <p className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-3" data-testid="vacation-old">
           {fmtDays(now.old)} {now.old === 1 || now.old === 0.5 ? 'stammt' : 'stammen'} aus {now.year - 2} oder früher und {now.old === 1 || now.old === 0.5 ? 'kann' : 'können'} {now.past > 0 ? '' : `mit Ende ${now.year} `}verjähren (§ 4 Abs 5 UrlG). Das gilt nur, wenn {name} rechtzeitig aufgefordert wurde, den Urlaub zu nehmen. {now.past > 0 && `${fmtDays(now.past)} davon aus ${now.year - 3} oder früher. `}Fairhours streicht nichts von selbst; was verjährt ist, buchst du unten als Korrektur aus.
         </p>
+      )}
+      {change && (
+        <div className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-3 space-y-2" data-testid="vacation-switch">
+          <p>
+            Seit {fmtDate(change.from)} sind es {change.after} statt {change.before} Arbeitstage pro Woche. Am Tag davor waren {fmtDays(change.open)} offen. Damit es gleich viele Wochen bleiben, werden daraus {fmtDays(round(change.open + change.days))}.
+          </p>
+          {change.days < 0 && <p>Kläre das vorher mit der Lohnverrechnung: Urlaub, der vor dem Wechsel nicht genommen werden konnte, darf nicht einfach weniger werden.</p>}
+          {canEdit ? (
+            <button type="button" className="btn-secondary btn-sm" disabled={busy} onClick={() => send('POST', '/api/admin/vacation', { userId, kind: 'correction', date: change.from, days: change.days, note: `Umgerechnet von ${change.before} auf ${change.after} Arbeitstage pro Woche` })}>
+              {change.days > 0 ? '+' : '−'}{fmtNumber(Math.abs(change.days))} Tage als Korrektur eintragen
+            </button>
+          ) : (
+            <p>Eintragen kann das ein Admin.</p>
+          )}
+        </div>
+      )}
+      {unpaid && (
+        <div className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-3 space-y-2" data-testid="vacation-unpaid">
+          <p>
+            Unbezahlt abwesend von {fmtDate(unpaid.from)} bis {fmtDate(unpaid.to)}. Bei Elternkarenz steht für diese Zeit kein Urlaub zu (§ 15f MSchG), das wären {fmtDays(-unpaid.days)} weniger. Bei anderem unbezahltem Urlaub gilt das nur, wenn es vereinbart ist. Bitte mit der Lohnverrechnung klären.
+          </p>
+          {canEdit && (
+            <button type="button" className="btn-secondary btn-sm" disabled={busy} onClick={() => send('POST', '/api/admin/vacation', { userId, kind: 'correction', date: unpaid.from, days: unpaid.days, note: `Anteil für die Zeit ohne Entgelt bis ${fmtDate(unpaid.to)}` })}>
+              −{fmtNumber(-unpaid.days)} Tage als Korrektur eintragen
+            </button>
+          )}
+        </div>
       )}
       <Card title="Verlauf">
         <ul className="divide-y divide-line text-sm" data-testid="vacation-years">
@@ -78,7 +107,7 @@ export function VacationAccount({ firstYear, userId, name, years, bookings, remi
             </li>
           ))}
         </ul>
-        <p className="text-xs text-muted mt-2">Das Urlaubsjahr ist das Kalenderjahr. {firstYear === 'months' ? 'Im Eintrittsjahr zählt bei Eintritt ab 2. Juli ein Zwölftel je begonnenem Monat, sonst der volle Anspruch.' : 'Im Eintrittsjahr zählt der volle Jahresanspruch; das lässt sich in den Einstellungen ändern.'} Bei Austritt rechnet Fairhours den anteiligen Rest aus.</p>
+        <p className="text-xs text-muted mt-2">Das Urlaubsjahr ist das Kalenderjahr. {firstYear === 'months' ? 'Im Eintrittsjahr zählt bei Eintritt ab 2. Juli ein Zwölftel je begonnenem Monat, sonst der volle Anspruch.' : 'Im Eintrittsjahr zählt der volle Jahresanspruch; das lässt sich in den Einstellungen ändern.'} Ist ein Austritt eingetragen, zählt der Anteil bis zum letzten Arbeitstag.</p>
       </Card>
       {reminders.length > 0 && (
         <Card title="Hinweise auf alten Urlaub">

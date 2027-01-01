@@ -33,7 +33,7 @@ export default async function AbsencesPage({ searchParams }: { searchParams: { v
   const day = (v?: string) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : undefined);
   const removal = await removalOf(db, s, s.user.id, [...upcoming, ...past]);
   const asked = (await listCorrections(db, s.org.id, [s.user.id])).filter((c) => c.action.startsWith('absence') && (c.status === 'open' || (c.status !== 'withdrawn' && c.decided_at! >= addDays(today, -30)))).map((c) => correctionView(c, s.user.id, tz, undefined, t));
-  const coming = { year: next.year, planned: fmtDays(next.ahead + next.requested, t), left: fmtNumber(next.left), total: ofDays(next.available, t) };
+  const coming = { year: next.year, planned: fmtDays(next.ahead + next.requested, t), left: fmtNumber(next.left), total: ofDays(next.available - next.after, t) };
   return (
     <div>
       <PageHeader
@@ -49,13 +49,13 @@ export default async function AbsencesPage({ searchParams }: { searchParams: { v
       />
       <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 sm:gap-3 mb-4">
         <div className="col-span-2 sm:col-span-1 grid">
-          <Stat label={t('Urlaub offen')} value={vacation.unknown ? '–' : fmtDays(vacation.left, t)} hint={vacation.unknown ? t('Stand noch nicht eingetragen') : t('{total} {year}', { total: ofDays(vacation.available, t), year })} tone={vacation.left < 0 && !vacation.unknown ? 'warn' : 'default'} />
+          <Stat label={t('Urlaub offen')} value={vacation.unknown ? '–' : fmtDays(vacation.left, t)} hint={vacation.unknown ? t('Stand noch nicht eingetragen') : t('{total} {year}', { total: ofDays(vacation.available - vacation.after, t), year })} tone={vacation.left < 0 && !vacation.unknown ? 'warn' : 'default'} />
         </div>
         <Stat label={t('Urlaub genommen')} value={fmtDays(vacation.taken, t)} hint={vacation.ahead + vacation.requested > 0 ? t('{approved} genehmigt, {requested} beantragt', { approved: fmtDays(vacation.ahead, t), requested: fmtDays(vacation.requested, t) }) : vacation.start && !vacation.start.date.endsWith('-01-01') ? t('seit {date}', { date: fmtDate(vacation.start.date) }) : t('bis heute, {year}', { year })} />
         <Stat label={t('Krankenstand')} value={fmtDays(vacation.sickDays, t)} hint={t('bis heute, {year}', { year })} />
       </div>
       <div className="text-sm text-muted -mt-1 mb-4 space-y-1">
-        {(vacation.start || !!vacation.carryOver || vacation.corrections !== 0) && <p data-testid="vacation-parts">{vacationParts(vacation, t)}</p>}
+        {(vacation.start || !!vacation.carryOver || vacation.corrections !== 0 || vacation.after > 0) && <p data-testid="vacation-parts">{vacationParts(vacation, t)}</p>}
         {vacation.old > 0 && (
           <p className="text-ink" data-testid="vacation-old">
             {t('Davon aus {year} oder früher: {days}.', { year: year - 2, days: fmtDays(vacation.old, t) })}{' '}
