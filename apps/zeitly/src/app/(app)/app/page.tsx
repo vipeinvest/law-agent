@@ -14,6 +14,7 @@ import { evaluateUserMonth, monthDue, prevMonth } from '@/lib/period';
 import { vacationYear } from '@/lib/vacation';
 import { getTimer, isLockedStatus, listEntriesOf, listProjects } from '@/lib/repo';
 import { clockSoFar, timerState } from '@/lib/timer';
+import { isDriver } from '@/domain/driver';
 import { liveHints } from '@/domain/rules';
 import { isYouth } from '@/domain/youth';
 import { longestPause } from '@/domain/pauses';
@@ -113,7 +114,7 @@ export default async function HomePage({ searchParams }: { searchParams: { schic
   // travel without driving may go beyond the limits (§ 20b AZG)
   const rideNow = ts.type === 'ride' ? onClock.elapsedMinutes : 0;
   const ridesOn = (of: (d: { date: string }) => boolean) => (rules.travelCountsAsWork ? rideNow + [...last.summary.days, ...current.summary.days].reduce((n, d) => n + (of(d) ? (d.rideMinutes ?? 0) : 0), 0) : 0);
-  const hints = liveHints(workedToday, breaksToday, rules, employment.gleitzeit, isYouth(employment, today) ? { longestBreakMinutes: longestPause([...(day?.entries ?? []).filter((e) => e.type !== 'oncall').sort((a, b) => (a.startAt ?? '').localeCompare(b.startAt ?? '')), ...clockSoFar(timer, asOf)]) } : undefined, day?.agreedMinutes, ridesOn((d) => d.date === today));
+  const hints = liveHints(workedToday, breaksToday, rules, employment.gleitzeit, isYouth(employment, today) ? { longestBreakMinutes: longestPause([...(day?.entries ?? []).filter((e) => e.type !== 'oncall').sort((a, b) => (a.startAt ?? '').localeCompare(b.startAt ?? '')), ...clockSoFar(timer, asOf)]) } : undefined, day?.agreedMinutes, ridesOn((d) => d.date === today), isDriver(employment));
   const weekKey = isoWeekKey(today);
   const week = weekOfDays([...last.summary.days, ...current.summary.days], today);
   const weekWorked = week.workedMinutes + onClock.elapsedMinutes;

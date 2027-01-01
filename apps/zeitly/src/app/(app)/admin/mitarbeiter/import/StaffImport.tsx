@@ -87,6 +87,7 @@ function StaffImportOpen({ building, weekly, usual, year, midMonth, rules }: { /
   const [fromMonthStart, setFromMonthStart] = useState(false);
   const [leaveAtTerm, setLeaveAtTerm] = useState(false);
   const [readiness, setReadiness] = useState(false);
+  const [drive, setDrive] = useState(false);
   const [longWeek, setLongWeek] = useState<boolean>();
   const [leftFromLastYear, setLeftFromLastYear] = useState(false);
   const [vacationBasis, setVacationBasis] = useState<VacationBasis | null>(null);
@@ -200,7 +201,7 @@ function StaffImportOpen({ building, weekly, usual, year, midMonth, rules }: { /
       return setError('Bitte angeben, wie die Urlaubstage in der Liste gezählt sind.');
     }
     setSaving(true);
-    const d = await send<StaffResult>({ table, columns, ...days, longWeek, workDays: days.workDays.length ? days.workDays : undefined, skip, fromMonthStart, leftFromLastYear, vacationBasis: vacationBasis ?? undefined, leaveAtTerm, readiness, qualifications: papers.wanted, dryRun: false, invite });
+    const d = await send<StaffResult>({ table, columns, ...days, longWeek, workDays: days.workDays.length ? days.workDays : undefined, skip, fromMonthStart, leftFromLastYear, vacationBasis: vacationBasis ?? undefined, leaveAtTerm, readiness, drivers: drive, qualifications: papers.wanted, dryRun: false, invite });
     setSaving(false);
     if (!d) return;
     setResult(d);
@@ -245,6 +246,7 @@ function StaffImportOpen({ building, weekly, usual, year, midMonth, rules }: { /
   // the one for whom it would be the most vacation shows what is meant
   const most = result?.askVacation ? result.rows.flatMap((r) => (r.state === 'new' && r.vacationSaid ? [{ name: r.name, said: r.vacationSaid }] : [])).sort((a, b) => b.said.days / b.said.perWeek - a.said.days / a.said.perWeek)[0] : undefined;
   const longer = result?.rows.filter((r) => r.state === 'new' && beyondWeek({ ...DEFAULT_EMPLOYMENT, weeklyMinutes: r.weeklyMinutes, readinessWeekMinutes: readiness && r.weeklyMinutes > 2400 ? Math.max(READINESS_WEEK, r.weeklyMinutes) : undefined }, rules) > 0) ?? [];
+  const drivers = result?.rows.filter((r) => r.state === 'new' && r.driver) ?? [];
   const over40 = !!result?.rows.some((r) => r.state === 'new' && r.weeklyMinutes > 2400);
   const count = (state: string) => result?.rows.filter((r) => r.state === state).length ?? 0;
   const terms = result?.rows.filter((r) => r.state === 'new' && r.fixedTerm).length ?? 0;
@@ -451,6 +453,15 @@ function StaffImportOpen({ building, weekly, usual, year, midMonth, rules }: { /
               <span>
                 Wer mehr als 40 Stunden im Vertrag hat, arbeitet zum großen Teil mit Arbeitsbereitschaft, zum Beispiel im Wachdienst. Überstunden beginnen dann erst nach 12 Stunden am Tag und 48 Stunden in der Woche.
                 <span className="block text-xs text-muted">Das muss euer Kollektivvertrag erlauben (§ 5 AZG). Bei anderen Personen stellst du es danach unter „Stammdaten“ ein.</span>
+              </span>
+            </label>
+          )}
+          {!done && drivers.length > 0 && (
+            <label className="flex items-start gap-2 text-sm mt-3" data-testid="staff-drivers">
+              <input type="checkbox" className="mt-1" checked={drive} onChange={(e) => setDrive(e.target.checked)} />
+              <span className="[overflow-wrap:anywhere]">
+                {drivers.map((r) => r.name).join(', ')} {drivers.length === 1 ? 'lenkt' : 'lenken'} Fahrzeuge über 3,5 t oder Busse. Zwischen zwei Wochenruhen reichen dann dreimal 9 statt 11 Stunden Ruhezeit, und bei mehr als 9 Stunden Arbeit sind 45 Minuten Pause nötig.
+                <span className="block text-xs text-muted">VO (EG) 561/2006 und § 13c AZG. Lenkzeiten prüft Fairhours nicht, die stehen am Tachografen. Später steht das unter „Stammdaten“.</span>
               </span>
             </label>
           )}

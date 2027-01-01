@@ -1,6 +1,7 @@
 import 'server-only';
 import { PDFDocument, rgb } from 'pdf-lib';
 import { contractsBetween } from '@/domain/contract';
+import { isDriver } from '@/domain/driver';
 import { isYouth } from '@/domain/youth';
 import { entryNetMinutes } from '@/domain/rules';
 import { absencesOf } from '@/domain/workday';
@@ -225,6 +226,7 @@ function monthSheet(ctx: Ctx, m: EvaluatedPeriod, today: string, week: (d: DayRe
     modelsOf([m]).join(', '),
     employment.recordMode === 'duration_only' && 'nur Dauer (§ 26 Abs 3 AZG)',
     employment.azgExempt && 'vom AZG ausgenommen',
+    isDriver(employment) && 'Ruhezeit nach VO (EG) 561/2006',
     isYouth(employment, summary.from) && 'unter 18 (KJBG)',
     employment.startDate && employment.startDate >= summary.from && `Eintritt ${fmtDate(employment.startDate)}`,
     employment.endDate && employment.endDate <= summary.to && `Austritt ${fmtDate(employment.endDate)}`,

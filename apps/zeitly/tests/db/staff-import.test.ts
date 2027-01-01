@@ -1048,3 +1048,16 @@ it('a haulier: when the tour begins, a night across midnight, and only part of t
   ]);
   expect(rows[1].datesLeftOut).toBeUndefined();
 });
+
+it('asks whether the rest of truck drivers holds for those with a driver card, and only for them', async () => {
+  const LIST = ['Name;Wochenstunden;Funktion;Führerschein bis;C95 bis;Fahrerkarte gültig bis', 'Cem Yilmaz;40;Lenker;30.11.2029;30.6.2029;', 'Ion Popescu;40;Fernverkehr;;;14.3.2029', 'Dejan Maric;40;LKW-Fahrer;;;', 'Lisa Gruber;40;Disposition;31.1.2030;–;nein', 'Otto Bauer;40;Lager;;;keine'].join('\n');
+  const { table, columns } = await read(LIST);
+  const { rows } = await post({ table, columns });
+  expect(rows.filter((r: StaffRow) => r.driver).map((r: StaffRow) => r.name)).toEqual(['Cem Yilmaz', 'Ion Popescu', 'Dejan Maric']);
+  const drivers = async () => (await b.db.query<{ name: string }>(`select name from zt_users where employment->>'euDriver' = 'true' order by name`)).rows.map((r) => r.name);
+  await post({ table, columns, dryRun: false });
+  expect(await drivers()).toEqual([]);
+  await b.db.query(`delete from zt_users where id <> $1`, [owner]);
+  await post({ table, columns, drivers: true, dryRun: false });
+  expect(await drivers()).toEqual(['Cem Yilmaz', 'Dejan Maric', 'Ion Popescu']);
+});

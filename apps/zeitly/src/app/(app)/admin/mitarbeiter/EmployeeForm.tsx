@@ -540,6 +540,9 @@ export function EmployeeForm({ initial, version: opened, managers, departments, 
                 <label className="flex items-center gap-2">
                   <input type="checkbox" checked={!!emp.teleworkAgreement} onChange={(e) => setEmp({ teleworkAgreement: e.target.checked })} /> Schriftliche Telearbeitsvereinbarung liegt vor (§ 2h AVRAG)
                 </label>
+                <label className="flex items-center gap-2">
+                  <input type="checkbox" checked={!!emp.euDriver} onChange={(e) => setEmp({ euDriver: e.target.checked || undefined })} /> Lenkt Fahrzeuge über 3,5 t oder Busse: Ruhezeit und Pausen wie im Straßenverkehr (VO (EG) 561/2006, § 13c AZG)
+                </label>
                 {(rules.freeSaturday || emp.everySaturday) && (
                   <label className="flex items-center gap-2">
                     <input type="checkbox" checked={!!emp.everySaturday} onChange={(e) => setEmp({ everySaturday: e.target.checked })} /> Hat schriftlich auf den freien Samstag nach einem Samstag mit Arbeit nach 13 Uhr verzichtet (Kollektivvertrag Handel)

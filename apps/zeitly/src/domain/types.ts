@@ -228,6 +228,8 @@ export interface Employment {
   bakerApprentice?: boolean;
   /** Shops: has agreed in writing to work on every Saturday, see `freeSaturday`. */
   everySaturday?: boolean;
+  /** Drives vehicles above 3.5 t: rest and breaks as in `driver.ts`. */
+  euDriver?: boolean;
   /** Schriftliche Telearbeitsvereinbarung liegt vor (§ 2h AVRAG). */
   teleworkAgreement?: boolean;
   /** Soll-Ermittlung: aus Vertrag (gleichmäßig auf Arbeitstage) oder aus dem veröffentlichten Dienstplan. */

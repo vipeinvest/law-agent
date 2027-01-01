@@ -60,6 +60,8 @@ export const staffSchema = z.object({
   leaveAtTerm: z.boolean().default(false),
   /** Contracts of more than 40 hours are work with readiness, as for guards. */
   readiness: z.boolean().default(false),
+  /** Those with the papers of a truck driver rest as EC 561/2006 says. */
+  drivers: z.boolean().default(false),
   /** With a short and a long week in turn: whether this week is a long one. */
   longWeek: z.boolean().optional(),
   /** Columns with papers, or with the job, that become qualifications. */
@@ -95,6 +97,8 @@ export interface StaffRow {
   casual?: true;
   /** Marginally employed ("geringfügig"): the limit of hours in a month is for the company to enter. */
   marginal?: true;
+  /** Drives trucks or buses, by the papers or the job. */
+  driver?: true;
   startDate: string | null;
   /** Days ahead in the contract that somebody has to think of. */
   probation: string | null;
@@ -387,6 +391,9 @@ export function guessColumns(t: { headers: string[]; rows: string[][]; skip?: nu
   return out;
 }
 
+/** What only drivers of trucks and buses have; "Fahrer" alone may be one of a small van. */
+const TRUCK_PAPER = /fahrerkarte|kontrollgerätekarte|(?<!\p{L})(?:c|d|code) ?95(?!\d)/iu;
+const TRUCK_JOB = /(?<!\p{L})(?:lkw|sattel|fernverkehrs?|reisebus|bus)[- ]?(?:fahrer|lenker|kraftfahrer)(?:in|:in|\*in|\/in)?(?!\p{L})|(?<!\p{L})(?:berufs)?kraftfahrer(?:in|:in)?(?!\p{L})/iu;
 const filled = (s: string | undefined) => (s && !/^[-–—\s]*$/.test(s) ? s.normalize('NFC').trim().replace(/\s+/g, ' ') : '');
 /** Excel hands over 38.333333333 for a calculated cell. */
 export const short = (s: string) => (/^[+-]?\d+[.,]\d{3,}$/.test(s) ? String(Math.round(Number(s.replace(',', '.')) * 100) / 100) : s);
@@ -631,6 +638,7 @@ function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: strin
       byRoster,
       ...(casual && { casual }),
       ...(r.some(isMarginal) && { marginal: true as const }),
+      ...(r.some((c, j) => TRUCK_JOB.test(c.trim()) || (TRUCK_PAPER.test(table.headers[j] ?? '') && filled(c) && !/^(nein|keine?r?|n|no|0)$/i.test(c.trim()))) && { driver: true as const }),
       startDate,
       probation: null,
       fixedTerm: null,
@@ -832,7 +840,7 @@ export async function importStaff(db: DbClient, s: Session, actor: AuditActor, r
     }
     for (const r of list.filter((x) => x.state === 'new')) {
       // the hire date may lie years back, and without one it stays open instead of looking like a new hire; the account starts now with the balance of the list
-      const employment: Employment = { ...defaults, weeklyMinutes: r.weeklyMinutes, workDays: r.workDays, dailyPattern: r.dayHours, weeks: r.weeks, targetMode: r.byRoster ? 'plan' : undefined, ...(r.casual && { casual: true }), ...(req.readiness && r.weeklyMinutes > 2400 && { readinessWeekMinutes: Math.max(READINESS_WEEK, r.weeklyMinutes) }), allIn: r.allIn || defaults.allIn, vacationDaysPerYear: r.vacationDays, openingBalanceMinutes: r.openingBalanceMinutes, startDate: r.startDate ?? undefined, ...(req.leaveAtTerm && r.fixedTerm && { endDate: r.fixedTerm }), trackingStart: req.fromMonthStart ? `${today.slice(0, 7)}-01` : today, ...(r.birthDate && { birthDate: r.birthDate }), ...(r.hourlyCost !== null && { hourlyCost: r.hourlyCost }) };
+      const employment: Employment = { ...defaults, weeklyMinutes: r.weeklyMinutes, workDays: r.workDays, dailyPattern: r.dayHours, weeks: r.weeks, targetMode: r.byRoster ? 'plan' : undefined, ...(r.casual && { casual: true }), ...(req.drivers && r.driver && { euDriver: true }), ...(req.readiness && r.weeklyMinutes > 2400 && { readinessWeekMinutes: Math.max(READINESS_WEEK, r.weeklyMinutes) }), allIn: r.allIn || defaults.allIn, vacationDaysPerYear: r.vacationDays, openingBalanceMinutes: r.openingBalanceMinutes, startDate: r.startDate ?? undefined, ...(req.leaveAtTerm && r.fixedTerm && { endDate: r.fixedTerm }), trackingStart: req.fromMonthStart ? `${today.slice(0, 7)}-01` : today, ...(r.birthDate && { birthDate: r.birthDate }), ...(r.hourlyCost !== null && { hourlyCost: r.hourlyCost }) };
       const { rows: user } = await c.query<UserRow>(`insert into zt_users (id, org_id, email, name, role, personnel_no, employment, department_id, phone, lang) values ($9,$1,$2,$3,$10,$4,$5,$6,$7,$8) returning *`, [s.org.id, r.email || null, r.name, r.personnelNo, JSON.stringify(employment), r.department && departments.get(r.department.toLowerCase()), r.phone, r.lang, ids.get(r.row), r.leads && r.email ? 'manager' : 'employee']);
       const lead = leads.get(r.row);
       if (lead) user[0].manager_id = lead.id ?? ids.get(lead.row!)!;

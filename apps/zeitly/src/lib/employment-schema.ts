@@ -42,6 +42,7 @@ export const employmentSchema = z.object({
   birthDate: isoDate.nullable().optional(),
   bakerApprentice: z.boolean().optional(),
   everySaturday: z.boolean().optional(),
+  euDriver: z.boolean().optional(),
   autoAdoptPlan: z.boolean().optional(),
   maxMonthMinutes: z.number().int().min(60).max(18000).nullable().optional(),
   hourlyCost: z.number().min(0).max(1000).nullable().optional(),

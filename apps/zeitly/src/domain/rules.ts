@@ -40,6 +40,7 @@ import { inOtherJob } from './stays';
 import { holidayMap, yearsInRange, type Holiday } from './holidays';
 import { ABSENCE_TYPES, absencesOf, balanceOf, dailyTargetMinutes, expandAbsences, isEmployed, workdayOf } from './workday';
 import { longestPause } from './pauses';
+import { breakNeeded, DRIVER_REST_MINUTES, isDriver, REST_PART_MINUTES, SHORT_RESTS, SHORT_WEEKLY_REST_MINUTES } from './driver';
 import { openRests, SPLIT_BREAK_MINUTES, SPLIT_REST_MINUTES, type Rest } from './split-rest';
 import { workedFreeSaturdays } from './free-saturday';
 import { freeTimes, hasWeeklyRest, longestFree, workBefore } from './weekly-rest';
@@ -476,8 +477,11 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary & { extraWee
       } else if (bound > dailyOvertimeThreshold && bound > 600) {
         violations.push(v('NORMAL_DAILY_EXCEEDED', 'warn', date, `Tagesarbeitszeit ${formatMinutes(bound)} h liegt über 10 h – nur mit Überstundenanordnung bzw. Gleitzeitregelung zulässig.`, 'AZG §§ 3, 4b, 7', { minutes: bound - dailyOvertimeThreshold }));
       }
-      if (s.workedMinutes > rules.breakAfterMinutes && s.pauseMinutes < rules.minBreakMinutes && !rules.fixedBreakAgreement && s.start) {
-        violations.push(v('BREAK_MISSING', 'error', date, `Bei mehr als ${formatMinutes(rules.breakAfterMinutes)} h Arbeitszeit ist eine Ruhepause von mindestens ${rules.minBreakMinutes} Minuten zu halten (erfasst: ${s.pauseMinutes} min).`, 'AZG § 11 Abs 1', { minutes: rules.minBreakMinutes - s.pauseMinutes }));
+      const needed = breakNeeded(s.workedMinutes, isDriver(emp), rules);
+      if (s.workedMinutes > rules.breakAfterMinutes && s.pauseMinutes < needed && !rules.fixedBreakAgreement && s.start) {
+        const extra = { minutes: needed - s.pauseMinutes };
+        if (needed > rules.minBreakMinutes) violations.push(v('BREAK_MISSING', 'error', date, `Bei mehr als 9 h Arbeitszeit ist beim Lenken eine Ruhepause von mindestens ${needed} Minuten zu halten (erfasst: ${s.pauseMinutes} min).`, 'AZG § 13c', extra));
+        else violations.push(v('BREAK_MISSING', 'error', date, `Bei mehr als ${formatMinutes(rules.breakAfterMinutes)} h Arbeitszeit ist eine Ruhepause von mindestens ${needed} Minuten zu halten (erfasst: ${s.pauseMinutes} min).`, 'AZG § 11 Abs 1', extra));
       }
     }
     if (contractOn(emp, date).gleitzeit) {
@@ -549,16 +553,25 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary & { extraWee
   /** A shift with a break of three hours and more in it. */
   const isSplit = (s: Shift) => longestPause(s.all) >= SPLIT_BREAK_MINUTES;
   const inSplitShifts = emp.splitRest && !emp.azgExempt;
+  let shortRests = 0; // of a driver, since the last weekly rest
   for (const shift of shifts) {
     const d = dayResults.get(shift.date);
     const short = !!(inSplitShifts && prev && isSplit(prev) && !isYouth(emp, shift.date)) && minutesBetween(prevEnd!, shift.start) >= SPLIT_REST_MINUTES && minutesBetween(prevEnd!, shift.start) < rules.minDailyRestMinutes;
     // on a day without times nobody knows how long the rest was
     if (inSplitShifts && prev && ![...eachDay(prev.date, shift.date)].some((x) => untimed.has(x))) rests.push({ date: shift.date, minutes: minutesBetween(prevEnd!, shift.start), short });
+    const driving = isDriver(emp) && !isYouth(emp, shift.date);
+    const [before, gap] = [prev, prevEnd ? minutesBetween(prevEnd, shift.start) : 0];
+    if (gap >= SHORT_WEEKLY_REST_MINUTES && ![...eachDay(before!.date, shift.date)].some((x) => untimed.has(x))) shortRests = 0;
+    const counted = driving && gap >= DRIVER_REST_MINUTES && gap < rules.minDailyRestMinutes && longestPause(before!.all) < REST_PART_MINUTES;
+    if (counted) shortRests++;
+    const allowed = driving && gap >= DRIVER_REST_MINUTES && (!counted || shortRests <= SHORT_RESTS);
     prev = shift;
     if (prevEnd && d) {
       const rest = minutesBetween(prevEnd, shift.start);
-      if (rest >= 0 && rest < rules.minDailyRestMinutes && !short && !emp.azgExempt) {
+      if (rest >= 0 && rest < rules.minDailyRestMinutes && !short && !allowed && !emp.azgExempt) {
         if (restAroundCallOut(ownEntries, calledOut, prevEnd, shift.start, rules.minDailyRestMinutes) >= CALL_OUT_REST_MINUTES) d.violations.push(v('REST_TOO_SHORT', 'warn', d.date, 'Ruhezeit durch einen Einsatz in der Rufbereitschaft unterbrochen. Innerhalb von zwei Wochen muss dafür eine andere Ruhezeit um 4 h länger sein.', 'AZG § 20a Abs 2'));
+        else if (counted) d.violations.push(v('REST_TOO_SHORT', 'error', d.date, `Nur ${formatMinutes(rest)} h Ruhezeit seit dem Vortag, zum ${shortRests}. Mal seit der letzten Wochenruhe. Weniger als ${formatMinutes(rules.minDailyRestMinutes)} h sind beim Lenken höchstens dreimal erlaubt.`, 'VO (EG) 561/2006 Art 8', { minutes: rules.minDailyRestMinutes - rest }));
+        else if (driving) d.violations.push(v('REST_TOO_SHORT', 'error', d.date, `Nur ${formatMinutes(rest)} h Ruhezeit seit dem Vortag. Beim Lenken sind es ${formatMinutes(rules.minDailyRestMinutes)} h, höchstens dreimal zwischen zwei Wochenruhen ${formatMinutes(DRIVER_REST_MINUTES)} h.`, 'VO (EG) 561/2006 Art 8', { minutes: rules.minDailyRestMinutes - rest }));
         else d.violations.push(v('REST_TOO_SHORT', 'error', d.date, `Nur ${formatMinutes(rest)} h Ruhezeit seit dem Vortag (mindestens ${formatMinutes(rules.minDailyRestMinutes)} h).`, 'AZG § 12 Abs 1', { minutes: rules.minDailyRestMinutes - rest }));
       }
     }
@@ -1083,6 +1096,22 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary & { extraWee
   };
 }
 
+/** Whether a driver may rest for nine hours only after this day: in two parts, or because there is one of the three left. */
+function shortRestLeft(work: TimeEntry[], day: TimeEntry[], daily: number): boolean {
+  if (longestPause(day) >= REST_PART_MINUTES) return true;
+  let used = 0;
+  // from the latest day back to the last weekly rest
+  const days = [...new Set(work.map((e) => e.date))].sort().map((d) => work.filter((e) => e.date === d));
+  for (let i = days.length - 1; i > 0; i--) {
+    const end = days[i - 1].reduce((m, e) => (e.endAt! > m ? e.endAt! : m), '');
+    const start = days[i].reduce((m, e) => (e.startAt! < m ? e.startAt! : m), days[i][0].startAt!);
+    const rest = minutesBetween(end, start);
+    if (rest >= SHORT_WEEKLY_REST_MINUTES) break;
+    if (rest < daily && longestPause(days[i - 1].slice().sort((a, b) => a.startAt!.localeCompare(b.startAt!))) < REST_PART_MINUTES) used++;
+  }
+  return used < SHORT_RESTS;
+}
+
 /**
  * Until when somebody who has just stopped has to rest, if that is later than the next start: the next planned shift, or the
  * time of day at which the person usually begins. null when there is nothing to say.
@@ -1097,7 +1126,7 @@ export function restingUntil(entries: TimeEntry[], emp: Employment, rules: OrgRu
   const last = work.find((e) => e.endAt === end)!;
   const day = regular.filter((e) => e.date === last.date).sort((a, b) => a.startAt!.localeCompare(b.startAt!));
   const youth = isYouth(emp, last.date);
-  const daily = youth ? youthRestMinutes(emp, last.date) : emp.splitRest && longestPause(day) >= SPLIT_BREAK_MINUTES ? SPLIT_REST_MINUTES : rules.minDailyRestMinutes;
+  const daily = youth ? youthRestMinutes(emp, last.date) : isDriver(emp) && shortRestLeft(regular, day, rules.minDailyRestMinutes) ? DRIVER_REST_MINUTES : emp.splitRest && longestPause(day) >= SPLIT_BREAK_MINUTES ? SPLIT_REST_MINUTES : rules.minDailyRestMinutes;
   let until = later(end, daily);
   if (calledOut(last) && !youth) {
     // the rest may be interrupted once eight hours of it are at a stretch (§ 20a AZG), and goes on from the end of the regular day
@@ -1120,7 +1149,7 @@ export function restingUntil(entries: TimeEntry[], emp: Employment, rules: OrgRu
 }
 
 /** Quick live check for the running day (used by the timer UI): returns advisory hints. */
-export function liveHints(workedTodayMinutes: number, breakTodayMinutes: number, rules: OrgRules, gleitzeit: boolean, youth?: { longestBreakMinutes: number }, agreedMinutes = 0, rideMinutes = 0): string[] {
+export function liveHints(workedTodayMinutes: number, breakTodayMinutes: number, rules: OrgRules, gleitzeit: boolean, youth?: { longestBreakMinutes: number }, agreedMinutes = 0, rideMinutes = 0, driver = false): string[] {
   const hints: string[] = [];
   if (youth) {
     if (workedTodayMinutes > 270 && youth.longestBreakMinutes < 30 && !rules.fixedBreakAgreement) hints.push('Pause fällig: Unter 18 ist bei mehr als 4:30 h Arbeit eine Pause von mindestens 30 Minuten am Stück nötig, spätestens nach 6 h (KJBG § 15).');
@@ -1129,6 +1158,8 @@ export function liveHints(workedTodayMinutes: number, breakTodayMinutes: number,
   }
   if (workedTodayMinutes > rules.breakAfterMinutes && breakTodayMinutes < rules.minBreakMinutes && !rules.fixedBreakAgreement) {
     hints.push(`Pause fällig: nach 6 Stunden sind mindestens ${rules.minBreakMinutes} Minuten Ruhepause vorgesehen (AZG § 11).`);
+  } else if (breakTodayMinutes < breakNeeded(workedTodayMinutes, driver, rules) && !rules.fixedBreakAgreement && workedTodayMinutes > 540) {
+    hints.push(`Pause fällig: Wer lenkt, braucht bei mehr als 9 Stunden Arbeit mindestens ${breakNeeded(workedTodayMinutes, driver, rules)} Minuten Ruhepause (AZG § 13c).`);
   }
   const threshold = Math.max(rules.overtimeThresholdDailyMinutes, gleitzeit ? 600 : agreedMinutes);
   if (workedTodayMinutes > threshold) hints.push(`Du bist über der Normalarbeitszeit (${formatMinutes(threshold)} h) – ab jetzt zählen Überstunden.`);
