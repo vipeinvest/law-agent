@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { mergeWeek, weekOf } from '@/domain/week-grid';
+import { joinPairs, mergeWeek, weekOf } from '@/domain/week-grid';
 
 const merged = (text: string) => {
   const [headers, ...rows] = text.split('\n').map((l) => l.split(';'));
@@ -96,4 +96,17 @@ it('takes no time for a cell full of spaces', () => {
   const from = performance.now();
   merged(`Name;Mo;Di;Mi\nEva;8-12;8-12;8-12\nAnna;8${' '.repeat(200_000)}x;;`);
   expect(performance.now() - from).toBeLessThan(500);
+});
+it('two columns for each day, from and to, become one', () => {
+  const joined = (text: string) => joinPairs(text.split('\n').map((l) => l.split(';'))).map((r) => r.join(';'));
+  expect(joined('Dienstplan KW 5\nName;Mo;;Di;;Mi;;Summe\n;von;bis;von;bis;von;bis;\nAnna;8:00;16:00;Urlaub;;8:00;12:00;12\nBert;;;14;22;;;8')).toEqual(['Dienstplan KW 5', 'Name;Mo;Di;Mi;Summe', 'Anna;8:00-16:00;Urlaub;8:00-12:00;12', 'Bert;;14-22;;8']);
+  // merged headings come with both columns, the dates below them, and a column for the break
+  expect(joined('Name;Mo;Mo;Mo;Di;Di;Di;Mi;Mi;Mi\n;1.2.;1.2.;1.2.;2.2.;2.2.;2.2.;3.2.;3.2.;3.2.\nName;Beginn;Ende;Pause;Beginn;Ende;Pause;Beginn;Ende;Pause\nAnna;08:00;16:30;0:30;U;U;;;;')).toEqual(['Name;Mo;Di;Mi', ';1.2.;2.2.;3.2.', 'Anna;08:00-16:30;U;']);
+  // both parts of a day
+  expect(joined('Name;Mo;;;;Di;;;;Mi;;;\n;von;bis;von;bis;von;bis;von;bis;von;bis;von;bis\nAnna;8;12;13;17;8;12;;;;;;')).toEqual(['Name;Mo;Di;Mi', 'Anna;8-12 und 13-17;8-12;']);
+  // the words in the headings themselves
+  expect(joined('Name;Mo von;Mo bis;Di von;Di bis;Mi von;Mi bis\nAnna;8;12;8;12;;')).toEqual(['Name;Mo;Di;Mi', 'Anna;8-12;8-12;']);
+  // a day without its end is no day of eight hours
+  expect(joined('Name;Mo von;Mo bis;Di von;Di bis;Mi von;Mi bis\nAnna;8;;;12;8;12')).toEqual(['Name;Mo;Di;Mi', 'Anna;8-?;?-12;8-12']);
+  for (const text of ['Name;Mo;Di;Mi\nAnna;8-12;8-12;', 'Name;Vertrag von;Vertrag bis\nAnna;1.1.2026;31.12.2027', 'Name;Mo;;Di;;Mi;\nAnna;8;;8;;8;']) expect(joined(text)).toEqual(text.split('\n'));
 });

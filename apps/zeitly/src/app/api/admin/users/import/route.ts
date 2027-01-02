@@ -5,7 +5,7 @@ import { ApiError, fail, handler, json, parseBody, unauthorized } from '@/lib/ap
 import { parseCsv, parseWorkbook } from '@/lib/import-file';
 import { toISODate } from '@/domain/time';
 import { withCodes } from '@/lib/plan-codes';
-import { weekOf } from '@/domain/week-grid';
+import { joinPairs, weekOf } from '@/domain/week-grid';
 import { guessColumns, handTyped, importStaff, jobsIn, MAX_STAFF, papersIn, staffSchema, staffSheet, staffTable } from '@/lib/staff-import';
 
 export const dynamic = 'force-dynamic';
@@ -21,7 +21,7 @@ const codesSchema = z.record(z.string().min(1).max(5), z.string().max(60)).refin
 const textSchema = z.object({ text: z.string().min(1).max(500_000), codes: codesSchema.optional() });
 
 async function table(s: Session, pasted: string[][], given: Record<string, string> | undefined, more: { sheets?: string[]; sheet?: number } = {}) {
-  const { lines: raw, codes, ask } = await withCodes(await getDb(), s, pasted, given);
+  const { lines: raw, codes, ask } = await withCodes(await getDb(), s, joinPairs(pasted), given);
   if (ask) return json({ ask: codes, ...more });
   const { skip, above, ...t } = staffTable(raw);
   if (!t.rows.length) return fail(400, 'Keine Personen gefunden. Bitte die Überschriften und die Zeilen darunter kopieren.');

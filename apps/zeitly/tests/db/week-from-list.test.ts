@@ -222,3 +222,9 @@ it('whoever is new and away on a day of the plan is taken in with their usual we
     ['Ada Neuer', 'new', 2400, '12345', undefined],
   ]);
 });
+it('a plan with from and to in columns of their own', async () => {
+  await b.addUser('employee', 'Vera Vonbis');
+  const t = (await post({ text: 'Name;Mo 1.2.;;Di 2.2.;;Mi 3.2.;\n;von;bis;von;bis;von;bis\nVera Vonbis;8:00;12:00;U;;22:00;6:00' }, importApi)).body;
+  const rows = (await post({ table: t.table, columns: t.columns, skip: t.skip }, importApi)).body.rows as StaffRow[];
+  expect([t.week, rows.map((r) => [r.state, r.times?.map((x) => `${x.days} ${x.start}-${x.end}`), r.timesOpen])]).toEqual(['2027-02-01', [['exists', ['1 08:00-12:00', '3 22:00-06:00'], 'Di Urlaub']]]);
+});

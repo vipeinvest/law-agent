@@ -59,6 +59,38 @@ export const ownTable = (headers: string[], row: string[]): boolean => {
   return !!week && !weekIn(row) && !datesBelow(week.days.map((_, i) => row[week.first + i] ?? ''), week.days);
 };
 
+const FROM = /^(?:von|ab|beginn|start|anfang|kommen|kommt)$/i;
+const TO = /^(?:bis|ende?|gehen|geht)$/i;
+/** A plan with "von" and "bis" in columns of their own: one column for each day instead. Columns such as the break of a day go. */
+export function joinPairs(lines: string[][]): string[][] {
+  for (let at = 0; at < Math.min(lines.length, 10); at++) {
+    // "Mo von", "Mo bis" in one heading, or the words in one of the next lines
+    const inOne = lines[at].map((c) => /^(.*\S)\s+(\S+)$/.exec(c.trim())).map((m) => (m && weekday(m[1]) && (FROM.test(m[2]) || TO.test(m[2])) ? { day: m[1], word: m[2] } : null));
+    const below = inOne.some(Boolean) ? at : [at + 1, at + 2].find((i) => lines[i]?.filter((c) => FROM.test(c.trim())).length > 2);
+    if (below == null) continue;
+    const heads = lines[at].map((c, i) => inOne[i]?.day ?? c.trim());
+    const words = below === at ? heads.map((_, i) => inOne[i]?.word ?? '') : lines[below].map((c) => c.trim());
+    // a day begins where its name stands, and a merged cell repeats it
+    const starts = heads.flatMap((h, i) => (weekday(h) && weekday(h) !== weekday(heads[i - 1] ?? '') ? [i] : []));
+    if (starts.length < 3) continue;
+    const width = Math.max(...words.flatMap((w, i) => (TO.test(w) ? [i] : []))) - starts.at(-1)!;
+    const size = starts[1] - starts[0];
+    if (!starts.every((s, i) => !i || s - starts[i - 1] === size) || width < 1 || width >= size) continue;
+    const end = starts.at(-1)! + size;
+    const offsets = Array.from({ length: size }, (_, k) => k).filter((k) => FROM.test(words[starts[0] + k] ?? '') && TO.test(words[starts[0] + k + 1] ?? ''));
+    if (!offsets.length) continue;
+    const merge = (r: string[], cell: (start: number) => string) => [...Array.from({ length: starts[0] }, (_, i) => r[i] ?? ''), ...starts.map(cell), ...r.slice(end)];
+    const time = (r: string[]) => (start: number) =>
+      offsets
+        .map((k) => [r[start + k]?.trim() ?? '', r[start + k + 1]?.trim() ?? ''])
+        .filter(([a, b]) => a || b)
+        .map(([a, b]) => (a !== b && (/^\d/.test(a) || /^\d/.test(b)) ? `${a || '?'}-${b || '?'}` : a || b))
+        .join(' und ');
+    return lines.flatMap((r, i) => (i < at ? [r] : i === at ? [merge(heads, (s) => heads[s])] : i < below ? [merge(r, (s) => r[s] ?? '')] : i === below ? [] : [merge(r, time(r))]));
+  }
+  return lines;
+}
+
 /** So that the days of a week stay a text of a list: a remark may be as long as it likes. */
 const short = (t: string) => (t.length > 50 ? `${t.slice(0, 49)}…` : t);
 const spans = (days: number[]) => {
