@@ -5582,6 +5582,30 @@ test('a plan of a month goes into the roster as a whole', async ({ browser }) =>
   await ctx.close();
 });
 
+test('the list for the next season brings back whoever was there before', async ({ browser }) => {
+  const tag = (Date.now() % 1e6).toString().replace(/\d/g, (d) => 'abcdefghij'[Number(d)]);
+  const last = await createPerson(browser, `Saskia S${tag}`, { weeklyMinutes: 2880, workDays: [1, 2, 3, 4, 5, 6], vacationDaysPerYear: 30, startDate: '2024-12-05', endDate: '2025-04-13' });
+  const ctx = await ownerContext(browser, { width: 360, height: 800 });
+  const page = await ctx.newPage();
+  await page.goto('/admin/mitarbeiter/import');
+  await page.waitForLoadState('networkidle');
+  await page.getByLabel('Mitarbeiterliste').fill(`Name;E-Mail;Beginn;Saisonende\nSaskia S${tag};${last.email};4.12.2028;15.4.2029`);
+  await page.getByRole('button', { name: 'Vorschau' }).click();
+  await expect(page.getByTestId('staff-summary')).toContainText('1 Person kommt wieder');
+  await expect(page.getByTestId('staff-back')).toContainText('1 Person war schon einmal bei euch');
+  await expect(page.getByText('war bis 13.4.2025 da · befristet bis 15.4.2029')).toBeVisible();
+  await expect(page.getByText('48:00 h, Mo–Sa, 30 Tage Urlaub')).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+  await page.getByLabel(/^Bei Befristeten gleich den Austritt eintragen/).check();
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/saison.png`, fullPage: true });
+  await page.getByRole('button', { name: '1 Person wieder eintragen' }).click();
+  await expect(page.getByTestId('staff-summary')).toContainText('1 Person wieder eingetragen');
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/saison-fertig.png`, fullPage: true });
+  await page.goto(`/admin/mitarbeiter/${last.id}`);
+  await expect(page.getByLabel('Eintritt').first()).toHaveValue('2028-12-04');
+  await ctx.close();
+});
+
 test('staff list typed with dashes: a free contract brings no vacation', async ({ browser }) => {
   const ctx = await ownerContext(browser, { width: 360, height: 800 });
   const page = await ctx.newPage();

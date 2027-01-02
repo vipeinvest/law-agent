@@ -193,7 +193,7 @@ const NEEDLES: Array<[StaffField, (h: string) => boolean]> = (
     // a mother tongue says something about the origin and is only taken when somebody chooses the column
     ['lang', /^((app|korrespondenz|kontakt)-?)?sprache( \((?!.*mutter).*\))?$|^language$/],
     ['birthDate', /^(?!.*(name|kind|partner|gatt|ehe|angehör)).*(geburtsda|geburtstag|^geb\.?( ?(am|datum|dat\.?))?$|geboren|birth)/],
-    ['department', /^(?!.*(leit|nr|nummer)).*(abteilung|^bereich$|^team$|^partie$)/],
+    ['department', /^(?!.*(leit|nr|nummer)).*(abteilung|^(einsatz|arbeits)?bereich$|^team$|^partie$)/],
     // shops are planned and counted like departments, unless the list has both
     ['department', /^(?!.*(leit|nr\b|nummer)).*(filiale|standort|betriebsstätte)/],
     ['name', BOTH_NAMES],

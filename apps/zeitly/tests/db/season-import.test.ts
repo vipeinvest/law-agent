@@ -121,3 +121,9 @@ it('finds them by address and number too', async () => {
   expect(r.rows.map((x) => x.state)).toEqual(['back', 'back']);
   expect([(await emp(m)).startDate, (await emp(n)).startDate]).toEqual(['2027-12-04', '2027-12-04']);
 });
+
+it('knows where somebody works by „Einsatzbereich“ as well', async () => {
+  for (const head of ['Einsatzbereich', 'Arbeitsbereich', 'Bereich']) expect((await post({ text: `Name;${head}\nMia Neu;Verleih\nIvo Neu;Werkstatt` })).columns.department).toBe(1);
+  // the head of an area is a person
+  expect((await post({ text: 'Name;Bereichsleitung\nMia Neu;Eva Chefin\nIvo Neu;Eva Chefin' })).columns.department ?? null).toBe(null);
+});
