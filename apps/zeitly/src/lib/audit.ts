@@ -5,6 +5,8 @@ export interface AuditActor {
   id: string | null;
   email: string | null;
   ip?: string | null;
+  /** Name of the shared tablet the action was made on. */
+  via?: string;
 }
 
 export async function audit(
@@ -25,7 +27,7 @@ export async function audit(
     entity,
     entityId,
     before == null ? null : JSON.stringify(before),
-    after == null ? null : JSON.stringify(after),
+    after == null && !actor.via ? null : JSON.stringify(actor.via ? { ...(after as object | null), tablet: actor.via } : after),
     actor.ip ?? null,
   ]);
 }

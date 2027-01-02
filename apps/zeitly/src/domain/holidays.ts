@@ -32,7 +32,14 @@ export function easterSunday(year: number): ISODate {
   return isoDateFromYMD(year, month, day);
 }
 
-export function statutoryHolidaysAT(year: number): Holiday[] {
+const known = new Map<number, readonly Holiday[]>();
+export function statutoryHolidaysAT(year: number): readonly Holiday[] {
+  const list = known.get(year) ?? holidaysOf(year);
+  known.set(year, list);
+  return list;
+}
+
+function holidaysOf(year: number): Holiday[] {
   const easter = easterSunday(year);
   const fixed: Array<[string, string]> = [
     ['01-01', 'Neujahr'],
@@ -53,6 +60,10 @@ export function statutoryHolidaysAT(year: number): Holiday[] {
   return list.sort((a, b) => (a.date < b.date ? -1 : 1));
 }
 
+const HALF = ' (halber Tag frei)';
+/** The name without what the company made of the day. */
+export const bareHoliday = (name: string | null | undefined) => (name?.endsWith(HALF) ? name.slice(0, -HALF.length) : (name ?? null));
+
 export function holidayMap(years: number[], extra: Record<string, number> = {}, custom: Holiday[] = []): Map<ISODate, Holiday> {
   const map = new Map<ISODate, Holiday>();
   for (const y of years) {
@@ -61,13 +72,19 @@ export function holidayMap(years: number[], extra: Record<string, number> = {}, 
       const date = `${y}-${md}`;
       if (!map.has(date) && factor > 0) {
         const name = md === '12-24' ? 'Heiliger Abend' : md === '12-31' ? 'Silvester' : 'Betrieblicher Feiertag';
-        map.set(date, { date, name, factor: Math.min(1, factor), statutory: false });
+        map.set(date, { date, name: factor < 1 ? name + HALF : name, factor: Math.min(1, factor), statutory: false });
       }
     }
   }
   for (const c of custom) map.set(c.date, c);
   return map;
 }
+
+/** Nobody has said yet what 24 and 31 December are in the company, and December is ahead or being closed. */
+export const asksChristmas = (today: ISODate, extra: Record<string, number> | undefined) => !extra && (today.slice(5) >= '11-15' || today.slice(5) <= '01-20');
+
+/** A month that is being closed is a December, and nobody has said what these two days are. */
+export const lacksChristmas = (months: number[], extra: Record<string, number> | undefined) => !extra && months.includes(12);
 
 export function yearsInRange(from: ISODate, to: ISODate): number[] {
   const a = parseISODate(from).year;

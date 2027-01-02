@@ -17,12 +17,12 @@ export default function ImpressumPage() {
         <br />
         Web: <a href="https://www.malelu.io">www.malelu.io</a>
       </p>
-      <p>Unternehmensgegenstand: Entwicklung und Betrieb von Software (KI- und Automatisierungslösungen). Mitglied der Wirtschaftskammer Salzburg. Anwendbare Rechtsvorschriften: Gewerbeordnung (ris.bka.gv.at). [UID-Nummer / Gewerbebehörde bitte ergänzen]</p>
+      <p>Unternehmensgegenstand: Entwicklung und Betrieb von Software (KI- und Automatisierungslösungen). Mitglied der Wirtschaftskammer Salzburg. Anwendbare Rechtsvorschriften: Gewerbeordnung (ris.bka.gv.at).{env.operatorUid && ` UID-Nummer: ${env.operatorUid}.`}{env.operatorAuthority && ` Gewerbebehörde: ${env.operatorAuthority}.`}</p>
       <h2>Verantwortung für Inhalte und Daten</h2>
       <p>Fairhours ist ein Werkzeug zur Arbeitszeiterfassung. Verantwortlich für die Einhaltung des Arbeitszeitgesetzes und für die Richtigkeit der erfassten Daten ist der jeweilige Arbeitgeber. Fairhours unterstützt mit Prüfregeln und Auswertungen, ersetzt aber keine arbeitsrechtliche Beratung.</p>
       <h2>Streitschlichtung</h2>
       <p>
-        Verbraucher haben die Möglichkeit, Beschwerden an die Online-Streitbeilegungsplattform der EU zu richten: <a href="https://ec.europa.eu/odr">ec.europa.eu/odr</a>. Wir sind nicht verpflichtet und nicht bereit, an Streitbeilegungsverfahren vor einer Verbraucherschlichtungsstelle teilzunehmen.
+        Wir sind nicht verpflichtet und nicht bereit, an Streitbeilegungsverfahren vor einer Verbraucherschlichtungsstelle teilzunehmen.
       </p>
       <h2>Haftung für Links</h2>
       <p>Für Inhalte verlinkter Seiten sind ausschließlich deren Betreiber verantwortlich.</p>

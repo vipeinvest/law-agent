@@ -28,31 +28,20 @@ jobs:
           script_stop: true
           script: |
             set -euo pipefail
-            if [ ! -d /opt/law-agent/.git ]; then
-              git clone https://github.com/vipeinvest/law-agent.git /opt/law-agent
-            fi
-            cd /opt/law-agent
-            git fetch --all --prune
-            git checkout -q "$DEPLOY_REF"
-            git pull --ff-only origin "$DEPLOY_REF" || true
-            [ -L /opt/zeitly ] || ln -s /opt/law-agent/apps/zeitly /opt/zeitly
+            # read and tried in every CI run: ops/test-deploy.sh
+            [[ "$DEPLOY_REF" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ && "$DEPLOY_SCALE" =~ ^[1-9]$ ]] || { echo "::error::ref or scale is not valid"; exit 2; }
+            CHECKOUT=$(curl -fsSL "https://raw.githubusercontent.com/vipeinvest/law-agent/$DEPLOY_REF/apps/zeitly/ops/checkout.sh")
+            REF="$DEPLOY_REF" bash -c "$CHECKOUT"
             cd /opt/zeitly
             if [ ! -f .env ]; then
               if [ -n "${ZEITLY_ENV:-}" ]; then
-                printf '%s\n' "$ZEITLY_ENV" > .env && chmod 600 .env && echo ".env written from secret ZEITLY_ENV"
+                (umask 077; printf '%s\n' "$ZEITLY_ENV" > .env) && echo ".env written from secret ZEITLY_ENV"
               else
                 echo "::error::No .env on the VPS and secret ZEITLY_ENV is empty – see ops/RUNBOOK.md section 2"; exit 1
               fi
             fi
             docker network inspect traefik >/dev/null 2>&1 || docker network create traefik
-            export GIT_SHA=$(git rev-parse --short HEAD)
-            docker compose build --pull web
-            docker compose up -d --scale web="$DEPLOY_SCALE" web cron
-            sleep 8
-            docker compose ps
-            HOST=$(grep -E '^ZEITLY_HOST=' .env | cut -d= -f2- || true)
-            curl -fsS "https://${HOST:-fairhours.malelu.io}/api/health" && echo && echo "deploy $GIT_SHA ok"
-            docker image prune -f >/dev/null
+            SCALE="$DEPLOY_SCALE" bash ops/deploy.sh
         env:
           ZEITLY_ENV: ${{ secrets.ZEITLY_ENV }}
           DEPLOY_REF: ${{ inputs.ref }}

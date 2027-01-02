@@ -1,7 +1,7 @@
 # Fairhours on the MALELU Traefik VPS.
 # Prerequisites: external docker network "traefik" with a Traefik v2/v3 instance that has the
 # entrypoint "websecure" and a Let's Encrypt resolver named "letsencrypt" (same as hoststatement/fibuly).
-# Usage: cp .env.example .env && edit; docker compose up -d --build --scale web=2
+# Usage: ops/deploy.sh, also after a change in .env. It names the image and notes in .env (ZEITLY_RUNNING) which one runs.
 name: zeitly
 services:
   web:
@@ -9,12 +9,13 @@ services:
       context: .
       args:
         GIT_SHA: ${GIT_SHA:-dev}
-    image: zeitly:${GIT_SHA:-latest}
+    image: zeitly:${GIT_SHA:-${ZEITLY_RUNNING:-latest}}
     restart: unless-stopped
-    env_file: .env
+    env_file: .env # TRUSTED_PROXY_COUNT: 1 = Traefik only (default), 2 = Cloudflare in front, see ops/RUNBOOK.md section 6
     environment:
       - NODE_ENV=production
       - ZEITLY_DB=postgres
+      - GIT_SHA=${GIT_SHA:-${ZEITLY_RUNNING:-dev}}
     deploy:
       replicas: 2
       resources:
@@ -48,24 +49,18 @@ services:
 
   # Daily housekeeping (retention of login codes/sessions) + encrypted logical DB backup, 30 days.
   cron:
-    image: alpine:3.20
+    image: postgres:17-alpine # its pg_dump must be as new as the database; Supabase is at 17
+    user: root
     restart: unless-stopped
     env_file: .env
     environment:
       - TZ=Europe/Vienna
     volumes:
-      - ./ops/backup.sh:/ops/backup.sh:ro
-      - ./ops/housekeeping.sh:/ops/housekeeping.sh:ro
+      - ./ops:/ops:ro # the folder: a single file would stay the old one after a git pull
       - zeitly-backups:/backups
     networks:
       - internal
-    entrypoint: ['/bin/sh', '-c']
-    command:
-      - |
-        apk add --no-cache postgresql16-client curl gnupg coreutils >/dev/null
-        echo '15 2 * * * /bin/sh /ops/backup.sh >> /backups/backup.log 2>&1' > /etc/crontabs/root
-        echo '45 3 * * * /bin/sh /ops/housekeeping.sh >> /backups/housekeeping.log 2>&1' >> /etc/crontabs/root
-        crond -f -l 6
+    entrypoint: ['/bin/sh', '/ops/cron.sh']
     logging:
       driver: json-file
       options: { max-size: '5m', max-file: '3' }

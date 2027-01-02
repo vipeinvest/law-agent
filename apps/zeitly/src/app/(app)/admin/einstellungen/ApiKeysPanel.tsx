@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Copy, KeyRound, Trash2 } from 'lucide-react';
 import { Badge, Spinner } from '@/components/ui';
 import { fmtDateTime } from '@/lib/format';
+import { useAfterTrial } from '@/components/after-trial';
 
 interface KeyRow {
   id: string;
@@ -24,6 +25,7 @@ const SCOPE_LABELS: Record<string, string> = {
 
 /** Owner-only management of read-only API keys for payroll/accounting integrations (key shown exactly once). */
 export function ApiKeysPanel({ isOwner, apiBase, timeZone }: { isOwner: boolean; apiBase: string; timeZone: string }) {
+  const over = useAfterTrial();
   const [keys, setKeys] = useState<KeyRow[] | null>(null);
   const [scopes, setScopes] = useState<string[]>([]);
   const [name, setName] = useState('Lohnverrechnung');
@@ -62,12 +64,12 @@ export function ApiKeysPanel({ isOwner, apiBase, timeZone }: { isOwner: boolean;
   const active = keys?.filter((k) => !k.revoked_at) ?? [];
 
   return (
-    <section className="card p-4 sm:p-5" data-testid="apikeys-panel">
+    <section className="card p-4 sm:p-5 scroll-mt-20" id="api" data-testid="apikeys-panel">
       <h2 className="font-semibold mb-1 flex items-center gap-2">
         <KeyRound className="w-4 h-4" /> Schnittstelle Lohnverrechnung / Buchhaltung (API)
       </h2>
       <p className="text-sm text-muted mb-3">
-        Lesender Zugriff für Steuerberatung oder Lohnsoftware per REST-API (JSON). Endpunkte: <code className="text-xs">{apiBase}/api/v1/payroll/&#123;jahr&#125;/&#123;monat&#125;</code>, <code className="text-xs">/employees</code>, <code className="text-xs">/time-entries</code>, <code className="text-xs">/absences</code>, <code className="text-xs">/shifts</code>. Authentifizierung mit <code className="text-xs">Authorization: Bearer &lt;Schlüssel&gt;</code>. Dokumentation: <code className="text-xs">ops/API.md</code>. Jeder Zugriff wird protokolliert; Schlüssel können jederzeit widerrufen werden.
+        Lesender Zugriff für Steuerberatung oder Lohnsoftware per REST-API (JSON). Endpunkte: <code className="text-xs break-all">{apiBase}/api/v1/payroll/&#123;jahr&#125;/&#123;monat&#125;</code>, <code className="text-xs">/employees</code>, <code className="text-xs">/time-entries</code>, <code className="text-xs">/absences</code>, <code className="text-xs">/shifts</code>. Authentifizierung mit <code className="text-xs">Authorization: Bearer &lt;Schlüssel&gt;</code>. Dokumentation: <code className="text-xs">ops/API.md</code>. Jeder Zugriff wird protokolliert; Schlüssel können jederzeit widerrufen werden.
       </p>
       {!keys ? (
         <Spinner />
@@ -113,7 +115,7 @@ export function ApiKeysPanel({ isOwner, apiBase, timeZone }: { isOwner: boolean;
               </div>
             </div>
           )}
-          {isOwner ? (
+          {over ? null : isOwner ? (
             <div className="grid sm:grid-cols-[1fr_auto] gap-3 items-end">
               <div className="space-y-2">
                 <label className="block text-sm">

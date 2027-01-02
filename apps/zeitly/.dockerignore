@@ -1,0 +1,14 @@
+# secrets stay on the server: Next would copy .env into the finished build
+.env*
+!.env.example
+.data
+.git
+.next
+node_modules
+tests
+e2e
+ops
+playwright-report
+test-results
+*.log
+*.tsbuildinfo

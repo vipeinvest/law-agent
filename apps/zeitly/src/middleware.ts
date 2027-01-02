@@ -1,8 +1,8 @@
 import { NextResponse, type NextRequest } from 'next/server';
 
-/** Exposes the pathname to server components (used for nav switching) and blocks nothing else. */
+/** Exposes the address to server components (for the navigation and the way back after the login) and blocks nothing else. */
 export function middleware(req: NextRequest) {
-  const res = NextResponse.next({ request: { headers: new Headers({ ...Object.fromEntries(req.headers), 'x-pathname': req.nextUrl.pathname }) } });
+  const res = NextResponse.next({ request: { headers: new Headers({ ...Object.fromEntries(req.headers), 'x-pathname': req.nextUrl.pathname, 'x-search': req.nextUrl.search }) } });
   return res;
 }
 

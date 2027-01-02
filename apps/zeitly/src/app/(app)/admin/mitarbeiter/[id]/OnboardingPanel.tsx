@@ -1,15 +1,16 @@
 'use client';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { ExternalLink, FileDown, Mail, Send, ShieldCheck } from 'lucide-react';
+import { ExternalLink, FileDown, Lock, Mail, RotateCcw, Send, ShieldCheck } from 'lucide-react';
 import { Badge, Spinner } from '@/components/ui';
 import { DOC_LABELS, type DocKind } from '@/domain/onboarding';
+import { ONBOARDING_LABELS, type OnboardingState } from '@/domain/onboarding-state';
 
 interface Props {
   userId: string;
   userName: string;
   payrollEmail: string | null;
-  onboarding: { status: string; expiresAt: string; submittedAt: string | null } | null;
+  state: OnboardingState;
   profile: { data: Record<string, Record<string, unknown>>; completeness: number; validation: Array<{ severity: string; message: string }>; submittedAt: string | null; reviewedAt: string | null; sentToPayrollAt: string | null } | null;
   files: Array<{ id: string; kind: DocKind; filename: string; mime: string; size: number }>;
 }
@@ -22,7 +23,7 @@ const LABELS: Record<string, string> = {
   'employment.jobTitle': 'Tätigkeit', 'employment.startDate': 'Eintritt', 'employment.weeklyHours': 'Wochenstunden', 'employment.education': 'Ausbildung', 'employment.previousServiceNote': 'Vordienstzeiten', 'employment.workPermitType': 'Aufenthaltstitel', 'employment.workPermitValidUntil': 'gültig bis', 'employment.disabilityStatus': 'Begünstigtenstatus', 'employment.previousInsurer': 'Bisherige Versicherung', 'employment.firstJobInAustria': 'Erste Beschäftigung AT',
 };
 
-export function OnboardingPanel({ userId, userName, payrollEmail, onboarding, profile, files }: Props) {
+export function OnboardingPanel({ userId, userName, payrollEmail, state, profile, files }: Props) {
   const router = useRouter();
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -36,12 +37,15 @@ export function OnboardingPanel({ userId, userName, payrollEmail, onboarding, pr
     setBusy(null);
     if (!r.ok) return setMsg({ ok: false, text: d.error || 'Fehler' });
     if (action === 'invite') setMsg({ ok: true, text: `Fragebogen-Link gesendet (gültig bis ${new Date(d.expiresAt).toLocaleDateString('de-AT')}).` });
+    if (action === 'reopen') setMsg({ ok: true, text: `Fragebogen wieder geöffnet. Neuer Link gesendet (gültig bis ${new Date(d.expiresAt).toLocaleDateString('de-AT')}).` });
+    if (action === 'revoke') setMsg({ ok: true, text: 'Link gesperrt.' });
     if (action === 'review') setMsg({ ok: true, text: 'Als geprüft markiert.' });
     if (action === 'send_payroll') setMsg({ ok: true, text: `Personalstammblatt + ÖGK-Mindestangaben an ${d.to} gesendet.${d.preview ? ' (Demo: nur protokolliert)' : ''}` });
     router.refresh();
   }
 
-  const status = profile?.sentToPayrollAt ? 'an LV gesendet' : profile?.reviewedAt ? 'geprüft' : onboarding?.status === 'submitted' ? 'eingereicht' : onboarding ? onboarding.status === 'opened' ? 'in Bearbeitung' : onboarding.status === 'expired' ? 'Link abgelaufen' : 'Link gesendet' : 'nicht gestartet';
+  const { linkOpen, submittedBefore } = state;
+  const label = ONBOARDING_LABELS[state.kind];
   const entries = profile ? Object.entries(profile.data).flatMap(([g, fields]) => Object.entries(fields || {}).map(([k, v]) => [`${g}.${k}`, v] as const)) : [];
 
   return (
@@ -51,15 +55,26 @@ export function OnboardingPanel({ userId, userName, payrollEmail, onboarding, pr
           <div>
             <h2 className="font-semibold">Onboarding-Fragebogen</h2>
             <div className="text-sm text-muted">
-              Status: <Badge tone={status === 'an LV gesendet' || status === 'geprüft' ? 'green' : status === 'eingereicht' ? 'blue' : status === 'nicht gestartet' ? 'gray' : 'amber'}>{status}</Badge>
+              Status: <Badge tone={label.tone}>{label.text}</Badge>
               {profile && <span className="ml-2">Vollständigkeit {profile.completeness} %</span>}
               {profile?.submittedAt && <span className="ml-2">· abgesendet {new Date(profile.submittedAt).toLocaleString('de-AT')}</span>}
             </div>
           </div>
           <div className="flex flex-wrap gap-2">
-            <button className="btn-secondary btn-sm" onClick={() => act('invite')} disabled={busy !== null}>
-              {busy === 'invite' ? <Spinner /> : <Send className="w-4 h-4" />} {onboarding ? 'Link erneut senden' : 'Fragebogen senden'}
-            </button>
+            {submittedBefore ? (
+              <button className="btn-secondary btn-sm" onClick={() => (linkOpen || confirm(`Fragebogen wieder öffnen? ${userName} bekommt einen neuen Link und kann die Angaben ändern.`)) && act('reopen')} disabled={busy !== null} data-testid="onb-reopen">
+                {busy === 'reopen' ? <Spinner /> : <RotateCcw className="w-4 h-4" />} {linkOpen ? 'Link erneut senden' : 'Wieder öffnen'}
+              </button>
+            ) : (
+              <button className="btn-secondary btn-sm" onClick={() => act('invite')} disabled={busy !== null}>
+                {busy === 'invite' ? <Spinner /> : <Send className="w-4 h-4" />} {state.kind !== 'none' ? 'Link erneut senden' : 'Fragebogen senden'}
+              </button>
+            )}
+            {linkOpen && (
+              <button className="btn-ghost btn-sm border border-line" onClick={() => act('revoke')} disabled={busy !== null} data-testid="onb-revoke">
+                {busy === 'revoke' ? <Spinner /> : <Lock className="w-4 h-4" />} Link sperren
+              </button>
+            )}
             {profile && (
               <a className="btn-ghost btn-sm border border-line" href={`/api/admin/onboarding?userId=${userId}`} onClick={(e) => { e.preventDefault(); window.open('', '_blank'); }} hidden>
                 PDF
@@ -74,6 +89,8 @@ export function OnboardingPanel({ userId, userName, payrollEmail, onboarding, pr
             )}
           </div>
         </div>
+        {state.kind === 'reopened' && <p className="text-sm text-muted mt-2">Die Person kann die Angaben gerade ändern. Bis zum Absenden geht nichts an die Lohnverrechnung.</p>}
+        {state.kind === 'changed' && <p className="text-sm text-amber-800 mt-2">Die Angaben wurden nach dem Absenden geändert, aber nicht wieder abgesendet. Bitte prüfen, bevor sie an die Lohnverrechnung gehen, oder den Fragebogen wieder öffnen.</p>}
         {msg && <p className={`text-sm mt-2 ${msg.ok ? 'text-emerald-700' : 'text-red-700'}`}>{msg.text}</p>}
       </section>
 
@@ -93,12 +110,12 @@ export function OnboardingPanel({ userId, userName, payrollEmail, onboarding, pr
               </ul>
             )}
             <div className="flex flex-wrap gap-2 mt-3 items-end">
-              {!profile.reviewedAt && onboarding?.status === 'submitted' && (
+              {state.canReview && (
                 <button className="btn-primary btn-sm" onClick={() => act('review')} disabled={busy !== null}>
                   <ShieldCheck className="w-4 h-4" /> Als geprüft markieren
                 </button>
               )}
-              {onboarding?.status === 'submitted' || profile.submittedAt ? (
+              {state.canSend ? (
                 <div className="flex gap-2 items-end">
                   <div>
                     <label className="label">Lohnverrechnung</label>

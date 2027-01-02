@@ -81,6 +81,7 @@ export async function seedProduction(db: Db, opts: { send?: boolean } = {}): Pro
   for (const o of PRODUCTION_ORGS) {
     let orgId = (await db.query<{ id: string }>(`select id from zt_orgs where slug = $1`, [o.slug])).rows[0]?.id;
     if (!orgId) {
+      if ((await db.query(`select 1 from zt_closed_orgs where slug = $1`, [o.slug])).rows.length) continue; // was deleted for good, see lib/closing.ts
       orgId = (
         await db.query<{ id: string }>(`insert into zt_orgs (slug, name, legal_name, address, uid_number, contact_email, payroll_email, settings, theme) values ($1,$2,$3,$4,$5,$6,$7,$8,$9) returning id`, [
           o.slug,
@@ -127,7 +128,7 @@ export async function seedProduction(db: Db, opts: { send?: boolean } = {}): Pro
   return { createdOrgs, createdUsers, invited };
 }
 
-async function inviteUser(db: DbClient, orgId: string, userId: string, what: { onboarding: boolean; invite: boolean }): Promise<void> {
+async function inviteUser(db: Db, orgId: string, userId: string, what: { onboarding: boolean; invite: boolean }): Promise<void> {
   const [{ getOrgById }, { getUser }, { sendOnboardingInvite }, { sendLoginInvite }] = await Promise.all([import('@/lib/org'), import('@/lib/repo'), import('@/lib/onboarding'), import('@/lib/invite')]);
   const org = await getOrgById(db, orgId);
   const user = await getUser(db, orgId, userId);

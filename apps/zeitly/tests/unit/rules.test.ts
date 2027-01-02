@@ -189,6 +189,11 @@ describe('evaluatePeriod – AZG checks', () => {
     expect(codes).toContain('ENTRY_OVERLAP');
     expect(codes).toContain('ENTRY_OPEN');
   });
+  it('takes seconds of a clock for no overlap, a whole minute for one', () => {
+    const until = (endAt: string) => evalMonth([{ ...entry('2026-11-02', '08:00', '12:00'), endAt }, entry('2026-11-02', '12:00', '15:00')]).violations.map((x) => x.code);
+    expect(until('2026-11-02T11:00:40.000Z')).not.toContain('ENTRY_OVERLAP');
+    expect(until('2026-11-02T11:01:00.000Z')).toContain('ENTRY_OVERLAP');
+  });
   it('reports Sunday/holiday/night work as info and weekend rest', () => {
     const r = evalMonth([entry('2026-11-07', '14:00', '23:00', 30), entry('2026-11-08', '10:00', '14:00'), entry('2026-11-09', '06:00', '14:00', 30)]);
     const codes = r.violations.map((x) => x.code);
@@ -301,5 +306,36 @@ describe('plan-based target', () => {
     expect(r.days.find((d) => d.date === '2026-11-03')!.targetMinutes).toBe(0);
     expect(r.targetMinutes).toBe(600);
     expect(r.balanceEndMinutes).toBe(360 - 600);
+  });
+});
+
+describe('a public holiday for somebody who works by a roster', () => {
+  const employment = { ...DEFAULT_EMPLOYMENT, weeklyMinutes: 1200, workDays: [1, 2, 3, 4, 5], targetMode: 'plan' as const, startDate: '2026-12-07', endDate: '2026-12-13' };
+  // 8 December 2026 is a Tuesday
+  const shifts = { '2026-12-07': 240, '2026-12-09': 240, '2026-12-10': 240, '2026-12-11': 240 };
+  const week = (plannedMinutes: Record<string, number>, extra = 0, more: Parameters<typeof evalMonth>[2] = {}) =>
+    evalMonth(Object.entries(plannedMinutes).map(([d, m], i) => entry(d, '08:00', `${String(8 + m / 60 + (i ? 0 : extra)).padStart(2, '0')}:00`)), [], { month: 12, now: '2027-01-02T06:00:00.000Z', employment, plannedMinutes, ...more });
+  const on = (r: ReturnType<typeof week>, date: string) => r.days.find((d) => d.date === date)!;
+
+  it('is credited like a day off when no shift is planned, and the extra hours of the week stay', () => {
+    const r = week(shifts, 3);
+    expect([on(r, '2026-12-08').targetMinutes, on(r, '2026-12-08').creditMinutes]).toEqual([240, 240]);
+    expect(r.holidayDays).toBe(1);
+    expect(r.mehrarbeitMinutes).toBe(180);
+    expect(week(shifts).mehrarbeitMinutes).toBe(0);
+  });
+  it('gives nothing when the roster has all days of the contract on other days', () => {
+    const r = week({ ...shifts, '2026-12-12': 240 });
+    expect([on(r, '2026-12-08').targetMinutes, on(r, '2026-12-08').creditMinutes, r.holidayDays]).toEqual([0, 0, 0]);
+  });
+  it('gives nothing on a day that is no working day of the contract', () => {
+    const r = week({ '2026-12-07': 300, '2026-12-09': 300, '2026-12-10': 300, '2026-12-11': 300 }, 0, { employment: { ...employment, workDays: [1, 3, 4, 5] } });
+    expect([on(r, '2026-12-08').targetMinutes, on(r, '2026-12-08').creditMinutes]).toEqual([0, 0]);
+  });
+  it('shares the open days of the week with other days off, never more than the contract has', () => {
+    const { '2026-12-11': _, ...three } = shifts;
+    const sick: Absence = { id: 'a1', userId: 'u1', type: 'sick', dateFrom: '2026-12-11', dateTo: '2026-12-11', portion: 1, status: 'approved' } as Absence;
+    const r = evalMonth(Object.keys(three).map((d) => entry(d, '08:00', '12:00')), [sick], { month: 12, now: '2027-01-02T06:00:00.000Z', employment, plannedMinutes: three });
+    expect([on(r, '2026-12-08').creditMinutes, on(r, '2026-12-11').creditMinutes, r.mehrarbeitMinutes]).toEqual([240, 240, 0]);
   });
 });

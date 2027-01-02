@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { absenceOn, shiftNetMinutes, summarizeLaborPlan } from '@/domain/budget';
+import { absenceOn, openShiftCost, shiftNetMinutes, summarizeLaborPlan } from '@/domain/budget';
 
 const sh = (userId: string, date: string, start: string, end: string, breakMinutes = 30) => ({ userId, date, start, end, breakMinutes });
 
@@ -32,7 +32,19 @@ describe('labour-cost budget', () => {
     expect(r.perUser.c.cost).toBeNull();
   });
 
+  it('estimates open shifts with the average rate of their department, or of everybody', () => {
+    const people = [{ id: 'a', departmentId: 'bar' }, { id: 'b', departmentId: 'bar' }, { id: 'owner', departmentId: 'bar' }, { id: 'c', departmentId: 'kitchen' }, { id: 'd', departmentId: 'office' }];
+    const rates = { a: 20, b: 30, owner: 0, c: 40, d: null };
+    const at = (departmentId: string | null) => ({ date: '2026-11-09', start: '08:00', end: '12:00', breakMinutes: 0, departmentId });
+    expect(openShiftCost([at('bar')], people, rates)).toEqual({ minutes: 240, cost: 100 });
+    expect(openShiftCost([at('kitchen'), at(null), at('office')], people, rates)).toEqual({ minutes: 720, cost: 400 });
+    expect(openShiftCost([at('bar')], people, {})).toEqual({ minutes: 240, cost: null });
+    expect(openShiftCost([{ ...at('bar'), extra: 60 }], people, rates)).toEqual({ minutes: 240, cost: 125 });
+    expect(openShiftCost([], people, rates)).toEqual({ minutes: 0, cost: 0 });
+  });
+
   it('works without a budget and rounds to cents', () => {
+    expect(summarizeLaborPlan([{ ...sh('a', '2026-11-09', '08:00', '12:00', 0), extra: 120 }], { a: 20 }, 110)).toMatchObject({ minutes: 240, cost: 120, surcharge: 40, status: 'over' });
     const r = summarizeLaborPlan([sh('a', '2026-11-09', '08:00', '12:10', 0)], { a: 19.99 });
     expect(r.budget).toBeNull();
     expect(r.status).toBe('none');

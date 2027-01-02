@@ -4,6 +4,7 @@
  *  - PGlite (in-process WASM Postgres) for tests, local dev and the public demo
  */
 import 'server-only';
+import { pgConnection } from './ssl';
 
 export interface QueryResult<T> {
   rows: T[];
@@ -37,8 +38,7 @@ async function createPg(url: string): Promise<Db> {
   const { Pool, types } = pg.default ?? pg;
   types.setTypeParser(1082, (v: string) => v); // DATE → 'YYYY-MM-DD'
   types.setTypeParser(20, (v: string) => Number(v)); // int8
-  const ssl = /supabase\.co|supabase\.com|sslmode=require/.test(url) ? { rejectUnauthorized: false } : undefined;
-  const pool = new Pool({ connectionString: url, max: Number(process.env.PG_POOL_MAX ?? 8), ssl, statement_timeout: 20000, idleTimeoutMillis: 30000 });
+  const pool = new Pool({ ...pgConnection(url), max: Number(process.env.PG_POOL_MAX ?? 8), statement_timeout: 20000, idleTimeoutMillis: 30000 });
   pool.on('error', (err: Error) => console.error('[db] pool error', err.message));
   const wrap = (q: (text: string, params?: unknown[]) => Promise<{ rows: Record<string, unknown>[] }>): DbClient => ({
     async query<T>(text: string, params?: unknown[]) {
@@ -54,12 +54,20 @@ async function createPg(url: string): Promise<Db> {
     ...wrap((t, p) => pool.query(t, p)),
     async tx(fn) {
       const client = await pool.connect();
+      // one connection runs one query at a time: queue the ones a caller starts in parallel
+      let last: Promise<unknown> = Promise.resolve();
       try {
         await client.query('begin');
-        const result = await fn(wrap((t, p) => client.query(t, p)));
+        const queued = (t: string, p?: unknown[]) => {
+          const run = last.then(() => client.query(t, p));
+          last = run.catch(() => undefined);
+          return run;
+        };
+        const result = await fn(wrap(queued));
         await client.query('commit');
         return result;
       } catch (e) {
+        await last; // queries still queued belong to this transaction
         await client.query('rollback').catch(() => undefined);
         throw e;
       } finally {
@@ -120,6 +128,7 @@ export function getDb(): Promise<Db> {
       }
       const { migrate } = await import('./migrate');
       await migrate(db);
+      import('@/lib/period-backfill').then(({ backfillSnapshots }) => backfillSnapshots(db)).catch((e) => console.warn('[backfill] skipped', e));
       import('@/lib/maintenance').then(({ runHousekeeping }) => runHousekeeping(db)).catch((e) => console.warn('[housekeeping] skipped', e));
       if (process.env.ZEITLY_DEMO === '1') {
         const { seedDemo } = await import('./seed-demo');

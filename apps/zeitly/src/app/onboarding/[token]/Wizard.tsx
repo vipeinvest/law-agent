@@ -1,9 +1,11 @@
 'use client';
+import { callName, splitTitle } from '@/domain/names';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Camera, Check, ChevronLeft, ChevronRight, FileText, Mic, MicOff, Sparkles, Trash2, Upload } from 'lucide-react';
 import clsx from 'clsx';
 import { Field, Spinner } from '@/components/ui';
 import { DOC_KINDS, DOC_LABELS, needsWorkPermit, validateIban, validateSvNumber, type DocKind } from '@/domain/onboarding';
+import { smallPhoto } from '@/lib/photo';
 
 type Data = Record<string, Record<string, unknown>>;
 interface Ctx {
@@ -83,16 +85,18 @@ export function OnboardingWizard({ token }: { token: string }) {
       })
       .then((c: Ctx) => {
         setCtx(c);
+        if (c.status === 'submitted' || c.status === 'reviewed') return setDone(true); // the closed link carries no personal data
         const d: Data = { person: {}, contact: { country: 'Österreich' }, bank: {}, tax: { children: [], avabRequested: false, pendlerrechnerDone: false, otherEmployment: false }, employment: { firstJobInAustria: false }, ...c.data };
         // prefill from the user record
-        const [first, ...rest] = (c.user.name || '').split(' ');
+        const { title, name } = splitTitle(c.user.name || '');
+        const [first, ...rest] = name.split(' ');
+        if (title && d.person.firstName === undefined) d.person.title ??= title;
         d.person.firstName ??= first;
         d.person.lastName ??= rest.join(' ');
         const emp = c.user.employment || {};
         d.employment.startDate ??= emp.startDate;
         d.employment.weeklyHours ??= emp.weeklyMinutes ? Number(emp.weeklyMinutes) / 60 : undefined;
         setData(d);
-        if (c.status === 'submitted' || c.status === 'reviewed') setDone(true);
       })
       .catch((e) => setError(e.message));
   }, [base]);
@@ -137,7 +141,7 @@ export function OnboardingWizard({ token }: { token: string }) {
     setSaving(true);
     setError(null);
     try {
-      const blob = await downscale(file);
+      const blob = await smallPhoto(file);
       const fd = new FormData();
       fd.append('kind', kind);
       fd.append('file', blob, file.name || `${kind}.jpg`);
@@ -169,7 +173,8 @@ export function OnboardingWizard({ token }: { token: string }) {
     }
   }
   async function removeFile(id: string) {
-    await fetch(`${base}/file?id=${id}`, { method: 'DELETE' });
+    const r = await fetch(`${base}/file?id=${id}`, { method: 'DELETE' });
+    if (!r.ok) return setError((await r.json().catch(() => ({}))).error || 'Entfernen fehlgeschlagen');
     setCtx((c) => (c ? { ...c, files: c.files.filter((f) => f.id !== id) } : c));
   }
 
@@ -201,8 +206,8 @@ export function OnboardingWizard({ token }: { token: string }) {
         <div className="mx-auto w-14 h-14 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center mb-3">
           <Check className="w-7 h-7" />
         </div>
-        <h1 className="text-xl font-bold">Danke, {ctx.user.name.split(' ')[0]}!</h1>
-        <p className="text-sm text-muted mt-2">Deine Angaben sind bei {ctx.org.name} eingegangen. Du bekommst in Kürze eine E-Mail mit deinem Zugang zur Zeiterfassung {ctx.org.appName}. Falls noch etwas fehlt, meldet sich die Personalverwaltung bei dir.</p>
+        <h1 className="text-xl font-bold">Danke{ctx.user ? `, ${callName(ctx.user.name)}` : ''}!</h1>
+        <p className="text-sm text-muted mt-2">Deine Angaben sind bei {ctx.org.name} eingegangen. Du bekommst in Kürze eine E-Mail mit deinem Zugang zur Zeiterfassung {ctx.org.appName}. Falls noch etwas fehlt, meldet sich die Personalverwaltung bei dir. Dieser Link ist jetzt geschlossen.</p>
         <a href={`/login`} className="btn-primary mt-5">
           Zur Zeiterfassung anmelden
         </a>
@@ -229,7 +234,7 @@ export function OnboardingWizard({ token }: { token: string }) {
   return (
     <div className="space-y-4">
       <div>
-        <h1 className="text-2xl font-bold">Willkommen, {ctx.user.name.split(' ')[0]}</h1>
+        <h1 className="text-2xl font-bold">Willkommen, {callName(ctx.user.name)}</h1>
         <p className="text-sm text-muted">Ein paar Angaben für deine Anmeldung bei der Sozialversicherung und die Lohnverrechnung. Du kannst Dokumente fotografieren{ctx.ai ? ', wir lesen die Daten vor' : ''}, Felder diktieren und jederzeit pausieren – der Fortschritt wird gespeichert.</p>
       </div>
       <ol className="flex gap-1 overflow-x-auto no-scrollbar text-xs">
@@ -299,7 +304,7 @@ export function OnboardingWizard({ token }: { token: string }) {
         {step === 'docs' && (
           <>
             <h2 className="font-semibold text-lg">Dokumente fotografieren</h2>
-            <p className="text-sm text-muted">Am Handy öffnet sich die Kamera. Gut ausleuchten, gerade halten, ganzes Dokument im Bild. {ctx.ai ? 'Die Daten werden automatisch ausgelesen und in die Felder übernommen – du prüfst nur noch.' : 'Die Personalverwaltung übernimmt die Daten aus deinen Fotos.'}</p>
+            <p className="text-sm text-muted">Am Handy öffnet sich die Kamera. Gut ausleuchten, gerade halten, ganzes Dokument im Bild. {ctx.ai ? 'Ein KI-Dienst (Anthropic, USA) liest die Daten aus und trägt sie in die Felder ein, du prüfst sie. Ohne Foto kannst du alles selbst eintragen.' : 'Die Personalverwaltung übernimmt die Daten aus deinen Fotos.'}</p>
             <ul className="space-y-2">
               {DOC_KINDS.filter((k) => k !== 'residence_permit' || permit).map((kind) => {
                 const mine = ctx.files.filter((f) => f.kind === kind);
@@ -310,7 +315,7 @@ export function OnboardingWizard({ token }: { token: string }) {
                       <div className="min-w-0">
                         <div className="text-sm font-medium">
                           {DOC_LABELS[kind]}
-                          {required && <span className="text-red-700"> *</span>}
+                          {required && <span className="font-normal text-muted"> · wird gebraucht</span>}
                         </div>
                         {mine.length > 0 && (
                           <ul className="text-xs text-emerald-700 mt-1 space-y-0.5">
@@ -508,23 +513,5 @@ export function OnboardingWizard({ token }: { token: string }) {
       else list[i] = { ...list[i], ...patch };
       return { ...d, tax: { ...(d.tax || {}), children: list } };
     });
-  }
-}
-
-/** Client-side downscale to max 1600 px JPEG (keeps uploads small, PDFs pass through). */
-async function downscale(file: File): Promise<Blob> {
-  if (!file.type.startsWith('image/') || file.size < 400 * 1024) return file;
-  try {
-    const bmp = await createImageBitmap(file);
-    const max = 1600;
-    const scale = Math.min(1, max / Math.max(bmp.width, bmp.height));
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.round(bmp.width * scale);
-    canvas.height = Math.round(bmp.height * scale);
-    canvas.getContext('2d')!.drawImage(bmp, 0, 0, canvas.width, canvas.height);
-    const blob = await new Promise<Blob | null>((res) => canvas.toBlob(res, 'image/jpeg', 0.86));
-    return blob || file;
-  } catch {
-    return file;
   }
 }

@@ -1,9 +1,7 @@
 import { getDb } from '@/db/client';
 import { clientIp } from '@/lib/auth';
 import { fail, handler, json } from '@/lib/api';
-import { resolveToken, uploadDocument } from '@/lib/onboarding';
-import { softDeleteFile } from '@/lib/repo-v2';
-import { audit } from '@/lib/audit';
+import { removeDocument, resolveToken, uploadDocument } from '@/lib/onboarding';
 import type { DocKind } from '@/domain/onboarding';
 
 export const dynamic = 'force-dynamic';
@@ -25,9 +23,7 @@ export const DELETE = handler(async (req, { params }) => {
   const db = await getDb();
   const ctx = await resolveToken(db, params.token);
   const id = new URL(req.url).searchParams.get('id');
-  if (!id || !ctx.files.some((f) => f.id === id)) return fail(404, 'Datei nicht gefunden.');
-  if (ctx.onboarding.status === 'submitted' || ctx.onboarding.status === 'reviewed') return fail(409, 'Bereits abgesendet.');
-  await softDeleteFile(db, ctx.org.id, id);
-  await audit(db, { id: ctx.user.id, email: ctx.user.email, ip: clientIp() }, ctx.org.id, 'onboarding.file_delete', 'file', id, null, null);
+  if (!id) return fail(404, 'Datei nicht gefunden.');
+  await removeDocument(db, ctx, id, clientIp());
   return json({ ok: true });
 });

@@ -1,0 +1,162 @@
+/* Uses the colours and the DIN headings of components/landing. */
+.top {
+  background: var(--rule);
+  padding-block: 1.5rem clamp(2.5rem, 6vw, 4rem);
+}
+.top h1 {
+  max-width: 19ch;
+  font-size: clamp(1.9rem, 1.2rem + 3.4vw, 3.4rem);
+  line-height: 1.05;
+}
+.top p {
+  max-width: 38rem;
+  margin-top: 1rem;
+  font-size: clamp(1.0625rem, 1rem + 0.35vw, 1.2rem);
+}
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1.5rem;
+  margin-top: 1.75rem;
+}
+.plain {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 0.3em;
+}
+.top a:focus-visible,
+.more a:focus-visible {
+  outline: 3px solid var(--text);
+  outline-offset: 3px;
+}
+.top .free {
+  font-size: 1rem;
+}
+
+.split {
+  display: grid;
+  gap: 2.5rem 3rem;
+  align-items: center;
+}
+.split > * {
+  min-width: 0;
+}
+.sheet {
+  background: #fff;
+  padding: 1rem 0.75rem;
+}
+.top .sheet p {
+  margin: 0;
+  padding-inline: 0.5rem;
+  font-size: 1.1rem;
+  font-weight: 700;
+}
+.sheet table {
+  width: 100%;
+  margin-top: 0.6rem;
+  border-collapse: collapse;
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+}
+.sheet th,
+.sheet td {
+  padding: 0.5rem;
+  text-align: left;
+  white-space: nowrap;
+}
+.sheet thead th {
+  background: var(--pale);
+  border-bottom: 2px solid var(--text);
+}
+.sheet tbody tr {
+  border-bottom: 1px solid #c4d0ce;
+}
+.sheet tbody th {
+  font-weight: 600;
+}
+.off {
+  background: #f1f4f3;
+}
+.sheet .hint {
+  color: var(--red);
+  font-weight: 600;
+  white-space: normal;
+}
+
+.more {
+  padding-block: clamp(2.5rem, 6vw, 4.5rem);
+}
+.columns {
+  display: grid;
+  gap: 2rem 3rem;
+}
+.more h2 {
+  font-size: clamp(1.4rem, 1.2rem + 0.8vw, 1.8rem);
+}
+.more p {
+  max-width: 34rem;
+  margin-top: 0.75rem;
+}
+.more a {
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+.small {
+  max-width: 46rem;
+  margin: 1.75rem 0 0;
+  font-size: 0.95rem;
+}
+
+@media (min-width: 860px) {
+  .columns {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
+@media (min-width: 1080px) {
+  .split {
+    grid-template-columns: 5fr 6fr;
+  }
+}
+/* On a phone every day is a small block: the times in one line, the hint below. */
+@media (max-width: 719px) {
+  .sheet table,
+  .sheet tbody,
+  .sheet tr {
+    display: block;
+  }
+  .sheet thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .sheet tr {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 0 0.5rem;
+    padding: 0.6rem 0.5rem;
+  }
+  .sheet th,
+  .sheet td {
+    padding: 0;
+  }
+  .sheet tbody th,
+  .sheet .hint {
+    grid-column: 1 / -1;
+  }
+  .sheet .kind {
+    grid-column: span 4;
+  }
+  .sheet td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    font-size: 0.75rem;
+    color: var(--soft);
+  }
+}

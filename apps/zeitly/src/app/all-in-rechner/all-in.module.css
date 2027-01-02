@@ -1,0 +1,154 @@
+/* The year as twelve columns: green is what the salary holds, hatched red what is owed. Colours of components/landing. */
+.tool input {
+  width: 100%;
+  min-width: 0;
+  min-height: 2.75rem;
+  padding: 0.4rem 0.6rem;
+  border: 1px solid #8a9a98;
+  border-radius: 6px;
+  background: #fff;
+  color: var(--text);
+  font-size: 1rem;
+  font-variant-numeric: tabular-nums;
+}
+.tool input[aria-invalid='true'] {
+  border-color: var(--red);
+}
+.tool input:focus-visible,
+.clear:focus-visible {
+  outline: 3px solid var(--text);
+  outline-offset: 2px;
+}
+.fields {
+  display: grid;
+  gap: 1.25rem 2rem;
+}
+.field {
+  display: grid;
+  gap: 0.35rem;
+  align-content: start;
+}
+.field label {
+  font-weight: 600;
+}
+.field input {
+  max-width: 11rem;
+}
+.field p {
+  font-size: 0.95rem;
+  line-height: 1.45;
+  color: var(--soft);
+}
+.field .wrong {
+  color: var(--red);
+}
+.title {
+  margin-top: 2.25rem;
+  font-size: 1.15rem;
+}
+.year {
+  margin-top: 0.75rem;
+  border-top: 2px solid var(--text);
+}
+.year li {
+  display: grid;
+  grid-template-columns: 6.25rem 4.75rem minmax(0, 1fr);
+  gap: 0 0.75rem;
+  align-items: center;
+  padding-block: 0.4rem;
+  border-bottom: 1px solid #c4d0ce;
+}
+.bar {
+  grid-column: 3;
+  grid-row: 1;
+  display: flex;
+  height: 1.5rem;
+}
+.held,
+.owed {
+  flex-basis: 0;
+}
+.held {
+  background: var(--green);
+}
+.owed {
+  background: repeating-linear-gradient(135deg, var(--red) 0 5px, #d98a8a 5px 8px);
+}
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.5rem;
+  margin-top: 0.75rem;
+  font-size: 0.95rem;
+}
+.legend span {
+  flex: none;
+  width: 1.1rem;
+  height: 1.1rem;
+}
+.legend .owed {
+  margin-left: 0.9rem;
+}
+.result {
+  margin-top: 1.5rem;
+  max-width: 44rem;
+}
+.main {
+  font-size: 1.15rem;
+}
+.main strong {
+  font-family: var(--din);
+  font-size: 1.9rem;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+.clear {
+  min-height: 2.75rem;
+  margin-top: 0.5rem;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 0.3em;
+}
+@media (min-width: 640px) {
+  .fields {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+@media (min-width: 1000px) {
+  .fields {
+    grid-template-columns: repeat(4, 1fr);
+  }
+  .field {
+    grid-template-rows: subgrid;
+    grid-row: span 3;
+  }
+  .field label {
+    align-self: end;
+  }
+  .year {
+    display: grid;
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    border-top: 0;
+  }
+  .year li {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.35rem;
+    justify-items: stretch;
+    padding: 0 0.3rem;
+    border-bottom: 0;
+  }
+  .year label {
+    font-size: 0.9rem;
+    text-align: center;
+  }
+  .year input {
+    text-align: center;
+  }
+  .bar {
+    grid-column: 1;
+    flex-direction: column-reverse;
+    height: 9rem;
+    border-bottom: 2px solid var(--text);
+  }
+}
