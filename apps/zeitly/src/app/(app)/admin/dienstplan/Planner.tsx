@@ -123,7 +123,7 @@ interface Props {
   canAllowYouth: boolean;
   canAllowShifts: boolean;
   /** A farm: the limits of this week in minutes, higher in a peak of the year. */
-  farm: { day: number; week: number } | null;
+  farm: { days: number[]; week: number } | null;
   /** A hotel or restaurant that has not said yet who works split shifts in kitchen and service. */
   askSplit: boolean;
   /** amounts are only shown to admin/owner */
@@ -368,6 +368,8 @@ export function Planner({ monday, days, holidays, today, departments, department
   const places = usePlaces();
   const where = useCallback((x: Pick<Shift, 'location' | 'projectId'>) => [projectNames[x.projectId ?? ''], (!projectNames[x.projectId ?? ''] || saysPlace(x.location, true, places.standard)) && placeLabel(x.location)].filter(Boolean).join(' · '), [projectNames, places.standard]);
   const [editing, setEditing] = useState<Editing | null>(null);
+  /** The most work on a day of this week, where a farm has limits of its own. */
+  const most = useMemo(() => (farm ? (d: string) => farm.days[days.indexOf(d)] ?? Math.min(...farm.days) : undefined), [farm, days]);
   const [busy, setBusy] = useState<string | null>(null);
   // on a phone the plan itself comes first: what is needed less often waits behind "Weitere"
   const [more, setMore] = useState(false);
@@ -410,9 +412,9 @@ export function Planner({ monday, days, holidays, today, departments, department
   const gaps = useMemo(() => {
     // what belongs to one place stands together, as in the list of rules
     const placeOf = (r: StaffingRule) => staffing.findIndex((x) => x.projectId === r.projectId && x.departmentId === r.departmentId);
-    const [there, others] = [true, false].map((has) => pieces.filter((g) => !!openForGap(g, g.rule, open).length === has));
+    const [there, others] = [true, false].map((has) => pieces.filter((g) => !!openForGap(g, g.rule, open, most).length === has));
     return [...joinGaps(others), ...there.map((g) => ({ ...g, part: undefined }))].sort((a, b) => placeOf(a.rule) - placeOf(b.rule) || a.start.localeCompare(b.start) || a.end.localeCompare(b.end) || staffing.indexOf(a.rule) - staffing.indexOf(b.rule));
-  }, [pieces, open, staffing]);
+  }, [pieces, open, staffing, most]);
   const here = useCallback((x: Shift) => !department || x.departmentId === department, [department]);
   /** Of what was chosen, what is on the page: another department or a change elsewhere takes shifts away. */
   const chosen = useMemo(() => {
@@ -540,9 +542,9 @@ export function Planner({ monday, days, holidays, today, departments, department
   }
   /** What would fill the gap, or the open shift that only has to ask for the qualification. */
   function editGap(d: string, g: (typeof gaps)[number]) {
-    const there = openForGap(g, g.rule, open)[0];
+    const there = openForGap(g, g.rule, open, most)[0];
     if (there) return edit({ ...there, needs: [...there.needs, g.rule.qualificationId!], needsChosen: true });
-    edit({ ...fromTemplate(d), ...shiftsForGap(g)[0], second: null, projectId: g.rule.projectId, departmentId: g.rule.departmentId ?? department, needs: needsFor(g.rule), count: g.missing });
+    edit({ ...fromTemplate(d), ...shiftsForGap(g, most)[0], second: null, projectId: g.rule.projectId, departmentId: g.rule.departmentId ?? department, needs: needsFor(g.rule), count: g.missing });
   }
   /** Writes out everything that is missing in this week, for somebody to be found. */
   async function fillGaps() {
@@ -552,14 +554,14 @@ export function Planner({ monday, days, holidays, today, departments, department
     const rest = pieces.map((g) => {
       let missing = g.missing;
       for (; missing > 0; missing--) {
-        const found = openForGap(g, g.rule, open.map((x) => raised.get(x.id) ?? x));
+        const found = openForGap(g, g.rule, open.map((x) => raised.get(x.id) ?? x), most);
         if (!found.length) break;
         for (const x of found) raised.set(x.id, { ...x, needs: [...x.needs, g.rule.qualificationId!] });
       }
       return { ...g, missing };
     });
     for (const { id, date, start, end, breakMinutes, location, projectId, note, departmentId, needs } of raised.values()) if (!(await post({ action: 'open', shift: { id, date, start, end, breakMinutes, location, projectId, note, departmentId, needs, count: 1 } }))) return router.refresh();
-    for (const { ruleId, missing, dates, ...times } of shiftsForGaps(joinGaps(rest.filter((g) => g.missing)))) {
+    for (const { ruleId, missing, dates, ...times } of shiftsForGaps(joinGaps(rest.filter((g) => g.missing)), most)) {
       const rule = staffing.find((r) => r.id === ruleId)!;
       const d = await post({ action: 'open', shift: { ...times, date: dates[0], also: dates.slice(1), location: places.standard, projectId: rule.projectId, departmentId: rule.departmentId ?? department, needs: needsFor(rule), count: missing } });
       if (!d) return router.refresh(); // what went before is in the plan
@@ -701,7 +703,7 @@ export function Planner({ monday, days, holidays, today, departments, department
               <ListChecks className="w-4 h-4" /> Mehrere ändern
             </button>
             <button className="btn-secondary btn-sm" onClick={check} disabled={busy !== null || shifts.length === 0}>
-              {busy === 'check' ? <Spinner /> : 'AZG-Prüfung'}
+              {busy === 'check' ? <Spinner /> : farm ? 'Plan prüfen' : 'AZG-Prüfung'}
             </button>
             <button className="btn-primary btn-sm max-sm:order-first" onClick={() => publish(false)} disabled={busy !== null || drafts === 0} data-testid="publish-week">
               {busy === 'publish' ? <Spinner /> : <Send className="w-4 h-4" />} Veröffentlichen & informieren
@@ -771,14 +773,14 @@ export function Planner({ monday, days, holidays, today, departments, department
 
       {drafts > 0 && days[6] >= today && monday < addDays(today, 14) && (
         <p className="text-sm text-muted" data-testid="short-notice">
-          Bis zu dieser Woche sind es weniger als zwei Wochen. Teilst du die Arbeitszeit ein, muss sie mindestens zwei Wochen vorher bekannt sein (§ 19c AZG). Kurzfristige Schichten also mit den Leuten vereinbaren und prüfen, ob der Kollektivvertrag etwas anderes vorsieht.
+          Bis zu dieser Woche sind es weniger als zwei Wochen. {!farm && 'Teilst du die Arbeitszeit ein, muss sie mindestens zwei Wochen vorher bekannt sein (§ 19c AZG). '}Kurzfristige Schichten also mit den Leuten vereinbaren und prüfen, ob der Kollektivvertrag etwas anderes vorsieht.
         </p>
       )}
 
       {checks && (
         <section className="card p-4">
           <div className="flex items-center justify-between">
-            <h2 className="font-semibold">AZG-Prüfung des Plans</h2>
+            <h2 className="font-semibold">{farm ? 'Prüfung des Plans' : 'AZG-Prüfung des Plans'}</h2>
             <button className="btn-ghost btn-sm" onClick={() => setChecks(null)}>
               Schließen
             </button>
@@ -824,7 +826,7 @@ export function Planner({ monday, days, holidays, today, departments, department
           )}
           {canAllowWeekend && checks.some((c) => c.violations.some((v) => v.code === 'WEEKEND_REST_SHORT')) && (
             <div className="mt-3 rounded-lg px-3 py-2 bg-amber-50 text-sm text-amber-900">
-              <p>Arbeitet ihr regelmäßig am Wochenende, etwa im Gastgewerbe, im Handel oder in der Pflege? Dann muss die Wochenruhe von 36 Stunden nicht am Wochenende liegen, sondern irgendwann in der Woche (ARG § 4).</p>
+              <p>Arbeitet ihr regelmäßig am Wochenende, etwa im Gastgewerbe, im Handel oder in der Pflege? Dann muss die Wochenruhe von 36 Stunden nicht am Wochenende liegen, sondern irgendwann in der Woche{!farm && ' (ARG § 4)'}.</p>
               <button className="btn-secondary btn-sm mt-2" onClick={() => allow('weekendWork')} disabled={busy !== null}>
                 {busy === 'weekendWork' ? <Spinner /> : 'Ja, bei uns ist Wochenendarbeit erlaubt'}
               </button>
@@ -1105,7 +1107,7 @@ export function Planner({ monday, days, holidays, today, departments, department
         setMsg((m) => (m?.ok ? m : null));
       }} />}
       <p className="text-xs text-muted">
-        <Euro className="w-3 h-3 inline" /> Kosten und Budget sehen nur Admin und Inhaber, der Kostensatz steht in den Stammdaten der Person. Abwesenheiten erscheinen blau im Plan, Rufbereitschaft violett, Verfügbarkeiten strichliert. Ein Klick auf den Namen zeigt sie und trägt neue ein. <Badge tone="amber">Entwurf</Badge> nur für Vorgesetzte sichtbar · <Badge tone="brand">veröffentlicht</Badge> Mitarbeiter:innen sehen den Plan in der App und per Mail · ✓ als Ist übernommen. Vor dem Veröffentlichen prüft Fairhours {farm ? `${farm.day / 60} h/${farm.week / 60} h (LAG 2021 § 160), Pausen, 11 h Ruhezeit und die wöchentliche Ruhe` : '12 h/60 h, Pausen, 11 h Ruhezeit und die wöchentliche Ruhe (AZG §§ 9, 11, 12; ARG §§ 3, 4)'} und ob jemandem eine Qualifikation fehlt.
+        <Euro className="w-3 h-3 inline" /> Kosten und Budget sehen nur Admin und Inhaber, der Kostensatz steht in den Stammdaten der Person. Abwesenheiten erscheinen blau im Plan, Rufbereitschaft violett, Verfügbarkeiten strichliert. Ein Klick auf den Namen zeigt sie und trägt neue ein. <Badge tone="amber">Entwurf</Badge> nur für Vorgesetzte sichtbar · <Badge tone="brand">veröffentlicht</Badge> Mitarbeiter:innen sehen den Plan in der App und per Mail · ✓ als Ist übernommen. Vor dem Veröffentlichen prüft Fairhours {farm ? `${Math.max(...farm.days) / 60} h/${farm.week / 60} h (LAG 2021 § 160), Pausen, 11 h Ruhezeit und die wöchentliche Ruhe` : '12 h/60 h, Pausen, 11 h Ruhezeit und die wöchentliche Ruhe (AZG §§ 9, 11, 12; ARG §§ 3, 4)'} und ob jemandem eine Qualifikation fehlt.
       </p>
 
       {editing && (

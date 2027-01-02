@@ -557,10 +557,37 @@ it('"von" and "bis" with a date are the first and the last day of a season', asy
   // the first day may have a heading of its own
   expect((await read(`Name\tEintritt\tbis\nAnna Lese\t${at(5)}\t${at(45)}`)).columns).toMatchObject({ startDate: 1, fixedTerm: 2 });
   // times of the day, and lists of who is away
-  for (const other of [`Name\tvon\tbis\nAnna Lese\t07:00\t15:30`, `Name\tArt\tvon\tbis\nAnna Lese\tUrlaub\t${at(5)}\t${at(15)}`, `Name\tAbwesenheit\tvon\tbis\nAnna Lese\tKurs\t${at(5)}\t${at(15)}`]) {
+  const span = `${at(5)}\t${at(15)}`;
+  for (const other of [
+    `Urlaubsliste ${day(5).slice(0, 4)}\n\nName\tAbteilung\tvon\tbis\nAnna Lese\tKeller\t${span}\nBert Lese\tKeller\t${span}`,
+    `Name\tBemerkung\tvon\tbis\nAnna Lese\tUrlaub\t${span}\nBert Lese\tZA\t${span}`,
+    `Name\tSeminar\tvon\tbis\nAnna Lese\tBrandschutz\t${span}`,
+    `Name\tAbteilung\tvon\tbis\tTage\nAnna Lese\tKeller\t${span}\t9\nBert Lese\tKeller\t${span}\t9`,
+    `Name\tStaplerschein\tvon\tbis\nAnna Lese\tja\t${span}`,
+    `Name\tvon\tbis\nAnna Lese\t07:00\t15:30`, `Name\tArt\tvon\tbis\nAnna Lese\tUrlaub\t${at(5)}\t${at(15)}`, `Name\tAbwesenheit\tvon\tbis\nAnna Lese\tKurs\t${at(5)}\t${at(15)}`]) {
     const { columns } = await read(other);
     expect([columns.startDate, columns.fixedTerm], other).toEqual([undefined, undefined]);
   }
+});
+
+it('"bis" next to something else than the first day is no end of the job', async () => {
+  const day = (n: number) => addDays(toISODate(new Date(), 'Europe/Vienna'), n);
+  const at = (n: number) => day(n).split('-').reverse().join('.');
+  for (const other of [`Name\tEintritt\tStunden\tUrlaub\tvon\tbis\nAnna Lese\t01.03.2020\t38,5\t25\t${at(5)}\t${at(15)}`, `Name\tEintritt\tBeschäftigungsbewilligung\tbis\nAnna Lese\t01.03.2020\tja\t${at(90)}`, `Name\tEintritt\tProbezeit\tbis\nAnna Lese\t01.03.2020\tja\t${at(15)}`])
+    expect((await read(other)).columns.fixedTerm, other).toBeUndefined();
+});
+
+it('the shortest list of pickers, also with days that have no year or only a month', async () => {
+  const year = Number(toISODate(new Date(), 'Europe/Vienna').slice(0, 4));
+  const dates = async (list: string) => {
+    const { table, columns } = await read(list);
+    return (await post({ table, columns })).rows.map((r: StaffRow) => [r.name, r.startDate, r.fixedTerm]);
+  };
+  const term = [`${year + 1}-09-01`, `${year + 1}-10-15`];
+  expect(await dates(`Erntehelfer ${year + 1}\n\nName\tvon\tbis\nAnna Lese\t01.09.${year + 1}\t15.10.${year + 1}`)).toEqual([['Anna Lese', ...term]]);
+  expect(await dates(`Erntehelfer ${year + 1}\n\nName\tTätigkeit\tvon\tbis\tUnterkunft\nAnna Lese\tLese\t01.09.${year + 1}\t15.10.${year + 1}\tja`)).toEqual([['Anna Lese', ...term]]);
+  expect(await dates(`Erntehelfer ${year + 1}\n\nName\tvon\tbis\nAnna Lese\t1.9.\t15.10.\nBert Lese\t15.12.\t10.1.`)).toEqual([['Anna Lese', ...term], ['Bert Lese', `${year + 1}-12-15`, `${year + 2}-01-10`]]);
+  expect(await dates(`Name\tvon\tbis\nAnna Lese\tSeptember ${year + 1}\tOktober ${year + 1}`)).toEqual([['Anna Lese', `${year + 1}-09-01`, `${year + 1}-10-31`]]);
 });
 
 it('hours next to the kind of employment count where the column of the hours is empty', async () => {
@@ -585,6 +612,35 @@ it('a plan with surnames in front and with the kind of work next to the times', 
     ['exists', 'Ion Popescu', undefined, [at([1, 2, 3, 4, 5], '06:00', '14:30', 'Traktor')], undefined],
     ['new', undefined, undefined, [at([1, 2, 3, 4, 5], '07:00', '15:30', 'Keller')], undefined],
   ]);
+});
+
+it('a day at school in a plan with the kind of work keeps the other days', async () => {
+  const k = 'Küche 7-15';
+  for (const [days, want] of [[[k, k, 'BS', k, k], [1, 2, 4, 5]], [['BS', k, k, k, k], [2, 3, 4, 5]]] as Array<[string[], number[]]>) {
+    const { table, columns } = await read(`Name\tMo\tDi\tMi\tDo\tFr\nLea Lehrling\t${days.join('\t')}\nKarl Koch\t${[k, k, k, k, k].join('\t')}`);
+    const row = (await post({ table, columns })).rows[0] as StaffRow;
+    expect([row.times?.flatMap((t) => t.days).sort(), row.times?.[0].note, row.timesOpen]).toEqual([want, 'Küche', undefined]);
+  }
+});
+
+it('two names the other way round are two people where both are in the plan', async () => {
+  await b.addUser('employee', 'Peter Thomas', undefined, null);
+  const { table, columns } = await read(`Name\tMo\tDi\tMi\nThomas Peter\t6-14\t6-14\t6-14\nPeter Thomas\t8-12\t8-12\t8-12`);
+  const { rows } = await post({ table, columns });
+  expect(rows[1]).toMatchObject({ state: 'exists', times: [{ start: '08:00', end: '12:00' }] });
+  expect(rows[0].state).not.toBe('exists');
+});
+
+it('a surname in front is known with a number next to it, too', async () => {
+  await b.addUser('employee', 'Zsolt Szabó', undefined, null);
+  await b.db.query(`update zt_users set personnel_no = null where name = 'Zsolt Szabó'`);
+  const rows = async (name: string) => {
+    const { table, columns } = await read(`Nr\tName\tMo\tDi\tMi\n77\t${name}\t6-14\t6-14\t6-14`);
+    return (await post({ table, columns })).rows[0] as StaffRow;
+  };
+  const same = await rows('Zsolt Szabó');
+  expect(same.state).not.toBe('new');
+  expect((await rows('Szabó Zsolt')).state).toBe(same.state);
 });
 
 it('reads the last day of a span, and says what is missing', async () => {

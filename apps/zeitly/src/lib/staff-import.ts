@@ -240,10 +240,15 @@ const isHeading = (h: string) => h === WEEK_HEADING || DATE_HEADING.test(h.trim(
 /** A heading with words of its own ("Std (Winter)"); says less than a real one, so it only counts in the first line. */
 const mayBeHeading = (h: string) => !/\d/.test(h) && !isLeadWord(h) && !/^(mitarbeiter|dienstnehmer|arbeitnehmer|beschäftigte|personal)/i.test(h) && NEEDLES.some(([, fits]) => fits(h.toLowerCase())) && wordsOf(h).some((w) => WORDS.test(w));
 
+/** Where "von" stands with "bis" next to it, -1 when nowhere. */
+const fromTo = (cells: string[]) => cells.findIndex((c, i) => /^(von|ab|vom)$/i.test(c.trim()) && /^bis( zum)?$/i.test(cells[i + 1]?.trim() ?? ''));
+
 /** How many headings a line has; 0 when it is a person: an address gives it away, a number next to a single one ("Paul Klein", "Mitarbeiter", 20), or that single one being the job. */
 function headingsIn(row: string[]): number {
   const cells = filledCells(row);
   const found = cells.filter(isHeading);
+  // "Name, von, bis" is nobody called Name
+  if (found.length && fromTo(cells) >= 0) return found.length + 2;
   if (found.every(isLeadWord)) return 0;
   if (cells.some((h) => EMAIL.test(h)) || (found.length === 1 && cells.some((h) => /^[+-]?\d[\d.,:/]*$/.test(h)))) return 0;
   const job = found.length === 1 && /^(mitarbeiter|dienstnehmer|arbeitnehmer|beschäftigte|person)/i.test(found[0]) && !isHeading(cells[0]) && !SIDE.test(cells[0].toLowerCase());
@@ -409,6 +414,24 @@ function withWeek(lines: string[][]): string[][] {
   return lines;
 }
 
+const DAY_MONTH = /^(\d{1,2})\.(\d{1,2})\.?$/;
+/** "1.9." and "15.10." below "von" and "bis": in the year the title names, otherwise the next time that is not over. */
+function withYears(headers: string[], rows: string[][], above: string[]): string[][] {
+  const from = fromTo(headers);
+  if (from < 0) return rows;
+  const today = new Date().toISOString().slice(5, 10);
+  const named = /(?<!\d)20\d\d(?!\d)/.exec(above.join(' '))?.[0];
+  const thisYear = Number(named ?? new Date().getUTCFullYear());
+  return rows.map((r) => {
+    const [a, b] = [r[from], r[from + 1]].map((c) => DAY_MONTH.exec(c?.trim() ?? ''));
+    if (!a || (!b && r[from + 1]?.trim())) return r;
+    const [first, last] = [a, b ?? a].map((m) => `${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`);
+    const turn = last < first; // over New Year
+    const year = !named && !turn && last < today ? thisYear + 1 : thisYear;
+    return r.map((c, i) => (i === from ? `${a[1]}.${a[2]}.${year}` : i === from + 1 && b ? `${b[1]}.${b[2]}.${year + (turn ? 1 : 0)}` : c));
+  });
+}
+
 /** Headings and people of a list as it was pasted or read: without a title above and columns with nothing in them. */
 export function staffTable(lines: string[][]): StaffTable {
   // a sheet names its empty headings itself
@@ -417,7 +440,7 @@ export function staffTable(lines: string[][]): StaffTable {
   // the first line, unless the headings come after a title: a line of its own, or one with fewer of them
   const later = top.findIndex((n, i) => {
     const cells = filledCells(raw[i]);
-    if (!i || !n || cells.filter((c) => isHeading(c) || SIDE.test(c.toLowerCase())).length * 2 < cells.length) return false;
+    if (!i || !n || cells.filter((c) => isHeading(c) || /^(von|ab|vom|bis)$/i.test(c) || SIDE.test(c.toLowerCase())).length * 2 < cells.length) return false;
     const titles = raw.slice(0, i).every((x) => filledCells(x).length < 2);
     return (n > top[0] && (n > 1 || titles)) || (titles && cells.length > 1);
   });
@@ -433,7 +456,7 @@ export function staffTable(lines: string[][]): StaffTable {
   const headers = used.map((c, i) => names[c] || `Spalte ${i + 1}`);
   const asides = people.flatMap((r, i) => (isAside(r, more) ? [i] : []));
   const above = raw.slice(0, Math.max(at, 0)).map((r) => filledCells(r).join(' ')).filter(Boolean);
-  const rows = unmerged(headers, writtenOut(people.map((r) => used.map((c) => r[c] ?? '')), asides), asides);
+  const rows = withYears(headers, unmerged(headers, writtenOut(people.map((r) => used.map((c) => r[c] ?? '')), asides), asides), above);
   const groups = headers.some((h) => NEEDLES.some(([f, fits]) => f === 'department' && fits(h.toLowerCase()))) ? null : groupsOf(rows, asides, above);
   const today = new Date().toISOString().slice(0, 10);
   return {
@@ -461,7 +484,22 @@ export const papersIn = (t: { headers: string[]; rows: string[][] }, columns: St
 export const jobsIn = (t: { headers: string[]; rows: string[][] }, columns: StaffColumns, skip: number[] = []): number[] =>
   jobColumns(t.headers, t.rows.filter((_, i) => !skip.includes(i)), new Set(Object.values(columns).filter((i): i is number => i != null)));
 
-export function guessColumns(t: { headers: string[]; rows: string[][]; skip?: number[] }): StaffColumns {
+const ABSENT = /abwesen|krank|karenz|kurs|seminar|schulung/i;
+/** Who is away, on a course or has a paper from when to when: not when people begin and end to work here. */
+function aboutAbsences(t: { above?: string[] }, heads: string[], rows: string[][]): boolean {
+  const from = fromTo(heads);
+  const said = (c: string) => /^(urlaub|za|zeitausgleich|krank(enstand)?|sonderurlaub|pflegefreistellung|karenz)$/i.test(c.trim());
+  const long = (r: string[]) => from >= 0 && /^(anzahl )?tage$/.test(heads[from + 2] ?? '') && Number(r[from + 2]) > 7;
+  return (
+    heads.some((h) => ABSENT.test(h) || /grund|bildung|schein|bewilligung|titel|ausweis|schutz|^(art|typ)$/.test(h)) ||
+    (from > 0 && /^urlaub/.test(heads[from - 1])) ||
+    !!t.above?.some((x) => ABSENT.test(x) || /urlaub|zeitausgleich|dienstreise/i.test(x)) ||
+    rows.some((r) => r.some(said) || long(r))
+  );
+}
+
+/** `above`: the lines over the headings, which say what the list is about. */
+export function guessColumns(t: { headers: string[]; rows: string[][]; skip?: number[]; above?: string[] }): StaffColumns {
   const out: StaffColumns = {};
   const taken = new Set<number>();
   const heads = t.headers.map((h) => h.trim().toLowerCase().replace(/(?<!\p{L})(rest)?url\b\.? ?/gu, '$1urlaub ').replace(/\banspr\b\.?/, 'anspruch').replace(/\s+/g, ' ').trim());
@@ -523,9 +561,11 @@ export function guessColumns(t: { headers: string[]; rows: string[][]; skip?: nu
   const reads = (field: DateField, i: number, fits: (c: string) => boolean) => rows.some((r) => ((c) => fits(c) && !!contractDay(field, c, today, today))(filled(r[i])));
   for (const [field, fits] of DATE_COLUMNS) take(field, heads.findIndex((h, i) => !taken.has(i) && fits.test(h) && !OTHER_DATE.test(h) && reads(field, i, () => true)));
   // "von" and "bis" alone: the season of each person, unless the list is about something else
-  if (!heads.some((h) => /abwesen|krank|karenz|kurs|grund|^(art|typ)$/.test(h))) {
+  if (!aboutAbsences(t, heads, rows)) {
     if (out.startDate == null) take('startDate', heads.findIndex((h, i) => !taken.has(i) && /^(von|ab|vom)$/.test(h) && mostly(i, (c) => hireDate(c) !== null)));
-    if (out.startDate != null && out.fixedTerm == null) take('fixedTerm', heads.findIndex((h, i) => !taken.has(i) && i > out.startDate! && /^bis( zum)?$/.test(h) && reads('fixedTerm', i, () => true)));
+    // only right next to the first day: behind a permit or a probation it is their end
+    const next = (out.startDate ?? -2) + 1;
+    if (out.fixedTerm == null && !taken.has(next) && /^bis( zum)?$/.test(heads[next] ?? '') && reads('fixedTerm', next, () => true)) take('fixedTerm', next);
   }
   // one column for several things about the contract: "All-in", "befristet bis 30.9.2027"
   const mixed = heads.flatMap((h, i) => (!taken.has(i) && MIXED.test(h) && !OTHER_DATE.test(h) ? [i] : []));
@@ -667,6 +707,8 @@ function contractDay(field: DateField, text: string, start: string | null, today
   if (!text || /^(nein|keine?|unbefristet|ohne|n|no|0|vorbei|erledigt|beendet|abgelaufen)$/.test(s)) return null;
   const length = lengthOf(field, text);
   if (length) return start ? probationEnd(start, length) : undefined;
+  // "September 2027" is all of it
+  if (field === 'fixedTerm' && /^(?:\d{1,2}[./ ]|\p{L}+\.? )\d{4}$/u.test(s) && hireDate(s)) return paperEnd(s) ?? undefined;
   // "1.2.2027 - 31.8.2027" ends with the second one; "ab 1.2.2027" or "1.2.2027 + 6 Monate" is no end
   const last = [...s.matchAll(DAY)].pop();
   if (!last || !/^$|(\bbis( zum)?|[-–—]|\bende:?) *$/.test(s.slice(0, last.index)) || /^ *([-–—+]|bis|für)/.test(s.slice(last.index + last[0].length))) return undefined;
@@ -759,6 +801,7 @@ function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: strin
   const entered = new Set<string>();
   // whoever stands there with the full name is not meant by a short one
   const words = (text: string) => plainWords(text).sort().join(' ');
+  const inList = new Set(table.rows.filter((_, i) => !skip.has(i)).map((r) => (['firstName', 'lastName', 'name'] as const).map((f) => filled(r[columns[f] ?? -1])).join(' ').trim().toLowerCase()));
   const inFull = !isPlan ? new Set<string>() : ((written) => new Set(known.filter((u) => written.has(words(u.name))).map((u) => u.id)))(new Set(table.rows.filter((_, i) => !skip.has(i)).map((r) => words((['firstName', 'lastName', 'name'] as const).map((f) => filled(r[columns[f] ?? -1])).join(' ')))));
   return table.rows.map((r, i): StaffRow => {
     const cell = (f: StaffField) => (columns[f] == null ? '' : filled(r[columns[f]!]));
@@ -782,6 +825,8 @@ function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: strin
     if (skip.has(i)) return { row: i + 1, state: 'skipped', name: filledCells(r).join(' '), email: '', personnelNo: null, weeklyMinutes: 0, usualHours: true, workDays: [], byRoster: false, startDate: null, probation: null, fixedTerm: null, allIn: false, vacationDays: 0, vacationLeft: null, openingBalanceMinutes: 0, department: null, hourlyCost: null, phone: null, lang: null, birthDate: null };
     // somebody who is free all week works on the usual days
     if (isPlan && /^frei$/i.test(cell('workDays'))) r = r.map((c, j) => (j === columns.workDays ? '' : c));
+    const school = schoolDays(cell('workDays'));
+    if (school) r = r.map((c, j) => (j === columns.workDays ? school.rest : c));
     // "Traktor 6-19": the times count, and the work becomes the note of the shift
     const notes = new Map<number, string>();
     if (isPlan) {
@@ -796,8 +841,6 @@ function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: strin
       if (notes.size) r = r.map((c, j) => (j === columns.workDays ? cells.join(', ') : c));
     }
     const withNotes = (list: ListedTime[]): ListedTime[] => list.flatMap((t) => [...new Set(t.days.map((d) => notes.get(d)))].map((note) => ({ ...t, days: t.days.filter((d) => notes.get(d) === note), ...(note && { note }) })));
-    const school = schoolDays(cell('workDays'));
-    if (school) r = r.map((c, j) => (j === columns.workDays ? school.rest : c));
     const planned = cell('workDays');
     const off = isPlan ? daysAway(planned) : null;
     if (off) r = r.map((c, j) => (j === columns.workDays ? off.rest : c));
@@ -830,7 +873,7 @@ function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: strin
     else if (emails.has(email)) wrong('email', 'E-Mail steht schon weiter oben in der Liste');
     // without an address the name decides, and the number where both have one
     const number = cell('personnelNo');
-    const namesakes = known.filter((u) => (sameName(u.name, name) || (!!swapped && sameName(u.name, whole))) && (!number || !u.personnel_no || same(u.personnel_no, number)));
+    const namesakes = known.filter((u) => (sameName(u.name, name) || (!!swapped && sameName(u.name, whole)) || (isPlan && !!number && words(u.name) === words(name) && !inList.has(u.name.toLowerCase()))) && (!number || !u.personnel_no || same(u.personnel_no, number)));
     const reached = email ? known.find((u) => u.email?.toLowerCase() === email) : undefined;
     /** Somebody who left and begins again: what the list does not say stays as it was. */
     const former = ((u, from) => (!isPlan && u?.employment?.endDate && from && from > u.employment.endDate ? { ...u, employment: userEmployment(u) } : undefined))(reached ?? (!email && namesakes.length === 1 ? namesakes[0] : undefined), hireDate(cell('startDate')));
@@ -1025,7 +1068,8 @@ function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: strin
     }
     if (reached) return there(reached);
     if (isPlan && !email && !row.personnelNo) {
-      const fitting = meantBy(name, known.filter((u) => u.active));
+      // somebody who stands in the list just so is nobody written the other way round
+      const fitting = meantBy(name, known.filter((u) => u.active && (sameName(u.name, name) || words(u.name) !== words(name) || !inList.has(u.name.toLowerCase()))));
       // "Kovács Bence" is Bence Kovács, and written in full as well
       const others = fitting.filter((u) => !inFull.has(u.id) || words(u.name) === words(name));
       const meant = others.length ? others : fitting;

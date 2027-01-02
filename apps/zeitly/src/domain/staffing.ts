@@ -85,19 +85,21 @@ export interface GapShift {
   end: string;
   breakMinutes: number;
 }
+/** The most minutes of work on a day, where that is less. */
+export type MostOn = (date: ISODate) => number;
 /** The shifts that fill a gap, as many as it takes and equally long. */
-export function shiftsForGap(g: Pick<StaffingGap, 'date' | 'start' | 'end'>): GapShift[] {
+export function shiftsForGap(g: Pick<StaffingGap, 'date' | 'start' | 'end'>, most: MostOn = () => LONGEST): GapShift[] {
   const [from, to] = span(0, g.start, g.end);
-  const parts = Math.ceil((to - from) / LONGEST);
+  const parts = Math.ceil((to - from) / Math.min(LONGEST, most(g.date) + 30));
   const mark = (i: number) => (i === parts ? to : from + Math.round((((to - from) / parts) * i) / 5) * 5);
   return Array.from({ length: parts }, (_, i) => ({ date: addDays(g.date, Math.floor(mark(i) / DAY)), start: clock(mark(i)), end: clock(mark(i + 1)), breakMinutes: mark(i + 1) - mark(i) > 360 ? 30 : 0 }));
 }
 /** The same for many gaps: what has the same times for the same rule is one entry for several days. */
-export function shiftsForGaps(gaps: StaffingGap[]): Array<Omit<GapShift, 'date'> & { ruleId: string; missing: number; dates: ISODate[] }> {
+export function shiftsForGaps(gaps: StaffingGap[], most?: MostOn): Array<Omit<GapShift, 'date'> & { ruleId: string; missing: number; dates: ISODate[] }> {
   // two gaps of a day can end up with the same times
   const each = new Map<string, GapShift & { ruleId: string; missing: number }>();
   for (const g of gaps) {
-    for (const x of shiftsForGap(g)) {
+    for (const x of shiftsForGap(g, most)) {
       const key = [g.ruleId, x.date, x.start, x.end].join(' ');
       each.set(key, { ...x, ruleId: g.ruleId, missing: (each.get(key)?.missing ?? 0) + g.missing });
     }
@@ -159,10 +161,10 @@ interface OpenThere {
   needs: string[];
 }
 /** Open shifts that would fill the gap for one person if only they asked for the qualification; none when a part is missing. */
-export function openForGap<T extends OpenThere>(g: Pick<StaffingGap, 'date' | 'start' | 'end'>, rule: StaffingRule, open: T[]): T[] {
+export function openForGap<T extends OpenThere>(g: Pick<StaffingGap, 'date' | 'start' | 'end'>, rule: StaffingRule, open: T[], most?: MostOn): T[] {
   const q = rule.qualificationId;
   if (!q) return [];
   const here = open.filter((x) => !x.needs.includes(q) && (rule.projectId ? x.projectId === rule.projectId : !rule.departmentId || x.countsFor === rule.departmentId));
-  const parts = shiftsForGap(g).map((p) => here.find((x) => x.date === p.date && x.start === p.start && x.end === p.end));
+  const parts = shiftsForGap(g, most).map((p) => here.find((x) => x.date === p.date && x.start === p.start && x.end === p.end));
   return parts.every((x): x is T => !!x) ? (parts as T[]) : [];
 }

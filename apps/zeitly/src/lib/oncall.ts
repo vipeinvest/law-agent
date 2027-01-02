@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { Db, DbClient } from '@/db/client';
 import { byName } from '@/domain/by-name';
 import { clockTime, isoDate } from '@/domain/fields';
+import { forFarm } from '@/domain/farm';
 import { holidayMap, yearsInRange } from '@/domain/holidays';
 import { DAYS_OFF, dutyBlocks, dutyLimits, overnight, rotaDays, type DutyDay } from '@/domain/oncall';
 import { employedWithin } from '@/domain/stays';
@@ -153,7 +154,7 @@ async function dutyHints(db: DbClient, s: Session, team: UserRow[], days: DutyRo
   }
   const taken = [...new Set(known.filter((k) => days.some((d) => d.date === k.date && d.userId !== k.userId)).map((k) => k.userId))].map((id) => team.find((u) => u.id === id)?.name);
   if (taken.length) out.push(`An diesen Tagen ist auch schon eingeteilt: ${taken.join(', ')}`);
-  return out;
+  return out.map((text) => forFarm(rules, text));
 }
 
 export interface RotaPreview {

@@ -128,7 +128,7 @@ export default async function RosterPage({ searchParams }: { searchParams: { w?:
           canAllowWeekend={canSeeCost && !orgRules(s.org).weekendWork}
           canAllowYouth={canSeeCost && !orgRules(s.org).youthHospitality && (s.org.settings.trade ?? 'Gastgewerbe') === 'Gastgewerbe'}
           canAllowShifts={canSeeCost && !orgRules(s.org).youthShifts && s.org.settings.trade !== 'Gastgewerbe'}
-          farm={orgRules(s.org).farm ? ((days) => ({ day: Math.max(...days.map((r) => r.maxDailyMinutes)), week: days[0].maxWeeklyMinutes }))([0, 1, 2, 3, 4, 5, 6].map((i) => rulesOn(orgRules(s.org), addDays(monday, i)))) : null}
+          farm={orgRules(s.org).farm ? { days: plan.days.map((d) => rulesOn(orgRules(s.org), d).maxDailyMinutes), week: rulesOn(orgRules(s.org), monday).maxWeeklyMinutes } : null}
           askSplit={canSeeCost && s.org.settings.trade === 'Gastgewerbe' && !orgRules(s.org).splitRestFor.length}
           canSeeCost={canSeeCost}
           costs={canSeeCost ? Object.fromEntries(plan.users.map((u) => [u.id, hourlyRate(u)])) : {}}

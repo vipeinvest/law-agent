@@ -52,14 +52,14 @@ async function table(s: Session, pasted: string[][], given: Record<string, strin
     const empty = !t.headers.includes(WEEK_HEADING);
     const days = raw.find((r) => weekIn(r));
     const unread = empty && !!days && raw.slice(raw.indexOf(days) + 1).some((r) => r.slice(weekIn(days)!.first, weekIn(days)!.first + 7).some((c) => !AWAY.test(c.trim())));
-    return { week: { monday, full, table: t, columns: guessColumns({ ...t, skip }), skip, ...(empty && { empty }), ...(unread && { unread }) }, above };
+    return { week: { monday, full, table: t, columns: guessColumns({ ...t, skip, above }), skip, ...(empty && { empty }), ...(unread && { unread }) }, above };
   });
   const at = firstWeek(weeks.map((w) => w.week), today);
   const { skip, above, ...t } = weeks.length ? { ...weeks[at].week.table, skip: weeks[at].week.skip, above: weeks[at].above } : staffTable(read);
   if (!t.rows.length) return fail(400, 'Keine Personen gefunden. Bitte die Überschriften und die Zeilen darunter kopieren.');
   if (t.rows.length - skip.length > MAX_STAFF) return fail(400, `Höchstens ${MAX_STAFF} Personen auf einmal. Bitte die Liste aufteilen.`);
   if (team && !t.headers.includes(WEEK_HEADING)) return several.length || joined.some((r) => weekIn(r)) ? fail(400, 'In diesem Plan stehen keine Arbeitszeiten.') : fail(403, ONLY_PLANS);
-  const columns = guessColumns({ ...t, skip });
+  const columns = guessColumns({ ...t, skip, above });
   return json({ table: t, columns, qualifications: papersIn(t, columns, skip), jobs: jobsIn(t, columns, skip), skip, above, joined: noName, week: several[at]?.monday ?? weekOf(joined, today), ...(weeks.length && { weeks: weeks.map((w) => w.week), at, guessed: !!several[0].guessed }), codes, ...more });
 }
 

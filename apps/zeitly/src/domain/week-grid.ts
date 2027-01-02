@@ -38,16 +38,28 @@ function said(t: string): string | null {
   return times.length && /^(?:[\s,;/+&]|und|u\.)*$/i.test(t.replace(RANGE, '')) ? times.join(' und ') : null;
 }
 
-/** Away, unsure, or something that is no work at a place. */
-const NO_WORK = /(?<!\p{L})(?:url\p{L}*|urlaub\p{L}*|krank\p{L}*|kranken\p{L}*|za|zeitausgleich|frei|feiertag|(?:berufs)?schule|bs|arzt\p{L}*|kurs\p{L}*|seminar|schulung|pflege\p{L}*|karenz|ruf\p{L}*|bereitschaft\p{L}*|pause|nicht|nur|ohne|außer|statt|oder|evtl|eventuell|vielleicht|ab|bis|ca|uhr|h|std)(?!\p{L})/iu;
+/** Away, unsure, or something that is no work at a place: whole words, beginnings and ends of words. */
+const NO_WORK = new RegExp(
+  `(?<!\\p{L})(?:${[
+    '(?:url|urlaub|krank|arzt|kein|entf[aä]ll|ruf|physio|pflege(?:frei|url|karenz))\\p{L}*',
+    '\\p{L}*(?:urlaub|ur?laubs?tag|frei|arzt|ärztin|kurs|schulung|bildung|seminar|bereitschaft|pause|karenz|ausgleich|therapie)',
+    'za|feiertag|bs|abw|abwesend|nicht|nur|ohne|außer|statt|oder|ev|evtl?|event|eventuell|vielleicht|möglich|wunsch|bedarf|falls|abruf|stand-?by|kann|könnte|verfügbar|gesperrt|geschlossen|papamonat|termin|amt|behörde|privat|ca|uhr|h|std',
+  ].join('|')})(?!\\p{L})|^\\p{L}*schule$|(?<!\\p{L})(?:ab|bis)$`,
+  'iu',
+);
+/** "Etage 1-2" counts floors; rooms are cleaned from eight to two as well, but not from one to twelve. */
+const COUNTED = /^(?:etage|stock|stockwerk|tisch|klasse|reihe|seite|parzelle|top)n?$/i;
+const fromNight = (t: string) => ((m) => !!m && Number(m[1]) < 5 && (Number(m[1]) < 3 || Number(m[2]) - Number(m[1]) < 4) && Number(m[2]) > Number(m[1]))(/^(\d{1,2})-(\d{1,2})$/.exec(t));
 /** "Traktor 6-19" or "6-14:30 Presse": the times, and what is done then; null for anything else. */
 export function timesAndWork(cell: string): { times: string; work: string } | null {
   const times = [...cell.matchAll(RANGE)];
   if (!times.length || said(cell) !== null) return null;
   const last = times.at(-1)!;
-  const [front, span, behind] = [cell.slice(0, times[0].index), cell.slice(times[0].index, last.index + last[0].length), cell.slice(last.index + last[0].length)].map((t) => t.replace(/^[\s:,(–-]+|[\s:,)(–-]+$/g, ''));
+  const [front, span, behind] = [cell.slice(0, times[0].index).replace(/ von:? *$/i, ''), cell.slice(times[0].index, last.index + last[0].length), cell.slice(last.index + last[0].length)].map((t) => t.replace(/^[\s:,.(–-]+|[\s:,)(–-]+$/g, ''));
   const work = front || behind;
-  return !(front && behind) && said(span) !== null && /^\p{L}[\p{L} ./&-]{1,39}$/u.test(work) && !NO_WORK.test(work) ? { times: said(span)!, work } : null;
+  if ((front && behind) || !/^\p{L}[\p{L}\d ./&+-]{1,39}$/u.test(work) || NO_WORK.test(work) || COUNTED.test(work)) return null;
+  const at = said(span);
+  return at === null || fromNight(at) ? null : { times: at, work };
 }
 
 export const WEEK_HEADING = 'Arbeitstage Mo bis So';

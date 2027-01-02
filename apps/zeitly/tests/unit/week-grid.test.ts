@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { joinPairs, mergeWeek, weekOf } from '@/domain/week-grid';
+import { joinPairs, mergeWeek, timesAndWork, weekOf } from '@/domain/week-grid';
 
 const merged = (text: string) => {
   const [headers, ...rows] = text.split('\n').map((l) => l.split(';'));
@@ -115,4 +115,11 @@ it('the day a place is closed is a day off', () => {
   const head = ['Name', 'Mo', 'Di', 'Mi', 'Do', 'Fr'];
   for (const closed of ['RUHETAG', 'Ruhetag', 'geschlossen', 'RT', 'zu'])
     expect(mergeWeek(head, [['Giulia', closed, '16-23', '16-23', '16-23', '17-24']]).rows[0], closed).toEqual(['Giulia', 'Di-Do 16-23, Fr 17-24']);
+});
+
+it('a word next to times is the work, unless it says that somebody is away, unsure, or a number of something', () => {
+  const none = `Zahnarzt 8-10;Sonderurlaub 8-12;Betriebsurlaub 8-16;dienstfrei 8-12;Staplerkurs 8-16;Deutschkurs 17-19;Fahrschule 8-12;Nachtbereitschaft 22-6;Telefonbereitschaft 17-20;Mittagspause 12-13;Abwesend 8-12;abw. 8-12;kein Dienst 6-14;entfällt 6-14;gesperrt 8-16;ev. 6-14;event. 6-14;bei Bedarf 6-14;falls nötig 6-14;auf Abruf 8-16;Standby 8-16;kann 8-12;verfügbar 8-12;Papamonat 8-16;Termin 8-10;Amt 9-11;Physio 8-9;Fortbildung 8-16;Pflegefreistellung 8-16;ab 6-14;Zimmer 1-12;Etage 1-2;Klasse 1-4;Mathe 1-3;Büro 1-5;Tisch 5-12`;
+  for (const c of none.split(';')) expect(timesAndWork(c), c).toBeNull();
+  const work: Array<[string, string, string]> = [['Ab-Hof-Verkauf 9-17', '9-17', 'Ab-Hof-Verkauf'], ['Ab Hof Verkauf 9-17', '9-17', 'Ab Hof Verkauf'], ['Pflege 7-15', '7-15', 'Pflege'], ['Schule Reinigung 7-11', '7-11', 'Schule Reinigung'], ['Kursraum 8-12', '8-12', 'Kursraum'], ['Lese+Presse 6-14', '6-14', 'Lese+Presse'], ['Haus 3 7-16', '7-16', 'Haus 3'], ['Kassa 1 8-12', '8-12', 'Kassa 1'], ['Traktor 6-14.', '6-14', 'Traktor'], ['Traktor von 6-14', '6-14', 'Traktor'], ['Backstube 3-11', '3-11', 'Backstube'], ['Zimmer 8-14', '8-14', 'Zimmer'], ['Freibad 9-17', '9-17', 'Freibad']];
+  for (const [c, times, what] of work) expect(timesAndWork(c), c).toEqual({ times, work: what });
 });

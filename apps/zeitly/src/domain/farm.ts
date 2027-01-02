@@ -24,8 +24,10 @@ const SECTION: Partial<Record<Violation['code'], string>> = { DAILY_MAX_EXCEEDED
 /** AZG and ARG do not hold there. The section is only named where it is known. */
 export const byFarmLaw = (v: Violation): Violation => (/^(?:AZG|ARG)/.test(v.legalRef) ? { ...v, legalRef: `LAG 2021${SECTION[v.code] ?? ''}`, message: v.message.replace(' nach ARG', '') } : v);
 
+/** A heading or title of a list that speaks of a season or a harvest, after which nobody stays. */
+export const isSeason = (text: string): boolean => /saison|(?<!elt)ernte|(?<!\p{L})(?:wein)?lese(?!\p{L})/iu.test(text);
 /** A text of a document without the sections of AZG and ARG, where they do not hold. */
-export const forFarm = ({ farm }: Farm, text: string): string => (farm ? text.replace(/ \(§ [^()]*A[ZR]G\)/g, '').replace(/, § \w+ AZG(?=\))/g, '').replace(' gemäß § 26 AZG', '') : text);
+export const forFarm = ({ farm }: Farm, text: string): string => (farm ? text.replace(/ \((?:§ [^()]*A[ZR]G|A[ZR]G §[^()]*)\)/g, '').replace('vom AZG ausgenommen', 'von den Höchstgrenzen ausgenommen').replace(/, § \w+ AZG(?=\))/g, '').replace(' gemäß § 26 AZG', '') : text);
 
 /** "1.9." */
 export const peakText = (day: string): string => ((([m, d]) => `${d}.${m}.`)(day.split('-').map(Number)));

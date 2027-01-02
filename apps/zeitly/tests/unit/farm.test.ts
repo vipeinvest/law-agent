@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { inPeak, peakText, readPeakDay, rulesOn } from '@/domain/farm';
+import { inPeak, peakText, readPeakDay, rulesOn, isSeason, forFarm } from '@/domain/farm';
 import { evaluatePeriod, liveHints } from '@/domain/rules';
 import { localDateTimeToInstant } from '@/domain/time';
 import { DEFAULT_EMPLOYMENT, DEFAULT_RULES, type OrgRules, type TimeEntry } from '@/domain/types';
@@ -49,4 +49,17 @@ describe('farms (Landarbeitsgesetz 2021)', () => {
     expect(['1.9.', '01.09', '15. 10.', '31.9.', '29.2.', 'Ernte', ''].map(readPeakDay)).toEqual(['09-01', '09-01', '10-15', null, '02-29', null, null]);
     expect(peakText('09-01')).toBe('1.9.');
   });
+});
+
+it('a season or a harvest in the heading ends the job, parental leave does not', () => {
+  for (const t of ['Erntehelfer 2027', 'Saison bis', 'Weinlese', 'Personal Apfelernte', 'Lese 2027']) expect(isSeason(t), t).toBe(true);
+  for (const t of ['Personalliste inkl. Elternteilzeit', 'Befristung Elternteilzeit', 'Leseförderung', '']) expect(isSeason(t), t).toBe(false);
+});
+
+it('texts cite no AZG or ARG for a farm', () => {
+  const farm = { farm: { peaks: [] } };
+  expect(forFarm(farm, 'Erlaubt sind 10 (AZG § 20a).')).toBe('Erlaubt sind 10.');
+  expect(forFarm(farm, 'irgendwann in der Woche (ARG § 4).')).toBe('irgendwann in der Woche.');
+  expect(forFarm(farm, 'vom AZG ausgenommen')).toBe('von den Höchstgrenzen ausgenommen');
+  expect(forFarm({ farm: null }, 'Erlaubt sind 10 (AZG § 20a).')).toBe('Erlaubt sind 10 (AZG § 20a).');
 });

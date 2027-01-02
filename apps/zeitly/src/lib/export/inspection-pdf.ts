@@ -226,7 +226,7 @@ function monthSheet(ctx: Ctx, m: EvaluatedPeriod, today: string, week: (d: DayRe
     `${contractHours([m])} je Woche`,
     modelsOf([m]).join(', '),
     employment.recordMode === 'duration_only' && forFarm(rules, 'nur Dauer (§ 26 Abs 3 AZG)'),
-    employment.azgExempt && 'vom AZG ausgenommen',
+    employment.azgExempt && forFarm(rules, 'vom AZG ausgenommen'),
     employment.freelance && 'freier Vertrag',
     isDriver(employment) && 'Ruhezeit nach VO (EG) 561/2006',
     isYouth(employment, summary.from) && 'unter 18 (KJBG)',

@@ -48,6 +48,9 @@ describe('where fewer people are planned than are needed', () => {
     expect(shiftsForGap({ ...day, start: '22:00', end: '04:00' })).toEqual([{ ...day, start: '22:00', end: '04:00', breakMinutes: 0 }]);
     // nobody works for more than twelve hours
     expect(shiftsForGap({ ...day, start: '18:00', end: '18:00' })).toEqual([{ ...day, start: '18:00', end: '06:00', breakMinutes: 30 }, { date: '2027-03-02', start: '06:00', end: '18:00', breakMinutes: 30 }]);
+    // eleven hours are the most on a farm
+    expect(shiftsForGap({ ...day, start: '06:00', end: '18:00' }, () => 660).map((x) => `${x.start}-${x.end}`)).toEqual(['06:00-12:00', '12:00-18:00']);
+    expect(shiftsForGap({ ...day, start: '06:00', end: '17:30' }, () => 660)).toHaveLength(1);
     expect(shiftsForGap({ ...day, start: '07:00', end: '20:00' }).map((x) => `${x.start}-${x.end}`)).toEqual(['07:00-13:30', '13:30-20:00']);
   });
   it('a whole week is written out with one entry for the same times', () => {

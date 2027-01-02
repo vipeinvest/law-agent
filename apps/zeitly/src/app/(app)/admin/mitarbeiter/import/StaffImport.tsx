@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Badge, Card, Field, Spinner } from '@/components/ui';
+import { isSeason } from '@/domain/farm';
 import type { PlanCode } from '@/domain/plan-codes';
 import { PlanCodes } from './PlanCodes';
 import { fmtDate, fmtH, fmtNumber, WEEKDAYS_SHORT } from '@/lib/format';
@@ -156,7 +157,7 @@ function StaffImportOpen({ plan, team, building, weekly, usual, year, midMonth, 
     setPapers({ found: [...d.jobs, ...d.qualifications], wanted: d.qualifications });
     const term = d.columns.fixedTerm;
     // nobody stays when the season or the harvest is over
-    setLeaveAtTerm(term != null && /saison|ernte|(?<!\p{L})(?:wein)?lese(?!\p{L})/iu.test([d.table.headers[term], ...d.above].join(' ')));
+    setLeaveAtTerm(term != null && isSeason([d.table.headers[term], ...d.above].join(' ')));
     const left = d.columns.vacationLeft;
     await check(d.table, d.columns, days, d.skip, left == null ? leftFromLastYear : leftOfLastYear(d.table.headers[left], toISODate(new Date(), 'Europe/Vienna')), d.qualifications, null);
   }

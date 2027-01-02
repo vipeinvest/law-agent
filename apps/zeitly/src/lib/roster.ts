@@ -72,7 +72,7 @@ export function partsOf(input: PartInput & { location: EntryLocation; id?: strin
   const parts = second ? [first, { ...second, location: second.location ?? first.location, projectId: second.projectId === undefined ? first.projectId : second.projectId }] : [first];
   if (parts.some((p) => p.start === p.end)) throw new ApiError(400, 'Beginn und Ende sind gleich.');
   if (parts[1] && (parts[0].end < parts[0].start || parts[1].start <= parts[0].end)) throw new ApiError(400, 'Der zweite Teil muss am selben Tag nach dem Ende des ersten beginnen.');
-  if (parts.reduce((sum, p) => sum + shiftNetMinutes({ start_time: p.start, end_time: p.end, break_minutes: p.breakMinutes }), 0) > 720) throw new ApiError(400, 'Eine Schicht darf netto nicht länger als 12 Stunden sein (AZG § 9).');
+  if (parts.reduce((sum, p) => sum + shiftNetMinutes({ start_time: p.start, end_time: p.end, break_minutes: p.breakMinutes }), 0) > 720) throw new ApiError(400, 'Eine Schicht darf netto nicht länger als 12 Stunden sein.');
   return parts;
 }
 
