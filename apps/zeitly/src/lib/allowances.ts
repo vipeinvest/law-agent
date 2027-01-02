@@ -95,7 +95,7 @@ async function journeysOf(db: DbClient, org: OrgRow, { year, month }: OrgMonth):
 export function daysWithoutTimes(org: OrgRow, month: OrgMonth): Array<{ name: string; days: number }> {
   const rules = allowancesIn(allowancesOf(org.settings), `${month.year}-${String(month.month).padStart(2, '0')}`).filter((r) => r.twelfths);
   if (!rules.length) return [];
-  return month.employees.flatMap((e) => {
+  return month.employees.filter((e) => !e.employment.freelance).flatMap((e) => {
     const days = new Set(rules.flatMap((r) => daysUntimed(r, e.summary.days, placesOf(org.settings), (d) => !r.departmentId || departmentOn(e.user, d) === r.departmentId)));
     return days.size ? [{ name: e.user.name, days: days.size }] : [];
   });
@@ -114,7 +114,8 @@ function suggestions(org: OrgRow, month: OrgMonth, items: PayItem[], edges: Edge
   const holidays = holidayMap([month.year - 1, month.year, month.year + 1], rules.extraHolidays);
   return allowancesIn(allowancesOf(org.settings), first).flatMap((r) =>
     month.employees.flatMap((e) => {
-      const { days, qty } = countAllowance(r, e.summary.days, places, {
+      // no collective agreement holds for a free contract; what was entered before is offered back
+      const { days, qty } = e.employment.freelance ? { days: 0, qty: 0 } : countAllowance(r, e.summary.days, places, {
         tz: org.time_zone,
         travelIsWork: rules.travelCountsAsWork,
         counts: (d) => !r.departmentId || departmentOn(e.user, d) === r.departmentId,

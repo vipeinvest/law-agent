@@ -9,7 +9,7 @@ import * as departments from '@/app/api/admin/departments/route';
 import * as users from '@/app/api/admin/users/route';
 import type { Allowance } from '@/domain/allowances';
 import { daysWithoutTimes, suggestionsOf } from '@/lib/allowances';
-import { departmentOn } from '@/lib/departments';
+import { departmentOn, surchargeOf } from '@/lib/departments';
 import { payrollMonth } from '@/lib/export/common';
 import { openPay } from '@/lib/open-pay';
 import { payItems } from '@/lib/pay-items';
@@ -67,6 +67,21 @@ it('counts for everybody, is entered once, and later says only the difference', 
   expect(await open()).toEqual([]);
   const { rows } = await b.db.query<{ after: Record<string, unknown> }>(`select after from zt_audit_log where action = 'pay_item.create' and after->>'qty' = '37.5'`);
   expect(rows[0].after).toMatchObject({ label: 'Außendienst', qty: 37.5, counted: true });
+});
+
+it('a free contract gets nothing out of a collective agreement, and costs no surcharge', async () => {
+  await save([FIELD, WORK]);
+  await b.db.query(`update zt_users set employment = employment || '{"freelance":true}' where id = $1`, [anna]);
+  try {
+    expect(await brief()).toEqual(['Bert Bein Essensgeld 1 st, 1 da null']);
+    expect(daysWithoutTimes(await b.org(), await payrollMonth(b.db, await b.session(boss), 2026, 3))).toEqual([]);
+    const org = { ...(await b.org()), settings: { allowances: [{ ...WORK, kind: 'hours', window: { start: '18:00', end: '22:00' }, unit: 'h', percent: 50 }] } } as never;
+    const piece = { date: '2026-03-02', location: 'office', breakMinutes: 0, startAt: '2026-03-02T17:00:00Z', endAt: '2026-03-02T19:00:00Z' } as never;
+    const extra = surchargeOf(org, [2026]);
+    expect([extra(await b.user(anna), piece), extra(await b.user(bert), piece)]).toEqual([0, 60]);
+  } finally {
+    await b.db.query(`update zt_users set employment = employment - 'freelance' where id = $1`, [anna]);
+  }
 });
 
 it('enters only what the records still say', async () => {

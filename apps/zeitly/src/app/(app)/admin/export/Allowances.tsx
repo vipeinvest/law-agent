@@ -208,7 +208,7 @@ export function AllowanceRules({ year, month, rules: known, places, departments,
   return (
     <Sheet title="Zulagen aus den Zeiten" onClose={onClose}>
       <div className="space-y-4">
-        <p className="text-sm text-muted">Fairhours zählt jeden Monat mit und schlägt vor, was einzutragen ist. Welche Zulagen zustehen, steht im Kollektivvertrag oder im Dienstvertrag.</p>
+        <p className="text-sm text-muted">Fairhours zählt jeden Monat mit und schlägt vor, was einzutragen ist. Welche Zulagen zustehen, steht im Kollektivvertrag oder im Dienstvertrag. Freie Verträge zählen nicht mit: Was dort vereinbart ist, trägst du unter „Zulagen und Prämien“ selbst ein.</p>
         {latest.length > 0 && (
           <ul className="border border-line rounded-lg divide-y divide-line text-sm" data-testid="allowance-rules">
             {latest.map((r) => (

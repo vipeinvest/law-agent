@@ -140,14 +140,18 @@ type CostUser = Pick<UserRow, 'id' | 'name' | 'role' | 'active' | 'department_id
 
 /** A shift as a piece of work. */
 export const pieceOf = (x: Pick<ShiftRow, 'date' | 'start_time' | 'end_time' | 'break_minutes' | 'location'>, tz: string): Piece => ({ date: x.date, location: x.location, breakMinutes: x.break_minutes, ...shiftTimes(x, tz) });
-/** What the surcharges of the company add to work of a person, as minutes at their rate; nothing where the salary covers them. `null`: a shift nobody has yet. */
+/** What the surcharges of the company add to work of a person, as minutes at their rate; nothing where the salary covers them or with a free contract. `null`: a shift nobody has yet. */
 export function surchargeOf(org: OrgRow, years: number[]): (u: Pick<UserRow, 'department_id' | 'department_history' | 'employment'> | null, x: Piece, department?: string | null) => number {
   const all = allowancesOf(org.settings);
   if (!all.some((r) => r.percent)) return () => 0;
   const rules = orgRules(org);
   const holidays = holidayMap([years[0] - 1, ...years, years.at(-1)! + 1], rules.extraHolidays);
   const context = { tz: org.time_zone, travelIsWork: rules.travelCountsAsWork, holidayFactor: (d: string) => holidays.get(d)?.factor ?? 0, night: { start: rules.nightStart, end: rules.nightEnd }, places: placesOf(org.settings) };
-  return (u, x, department = null) => (u && contractOn(contractAt(userEmployment(u, rules), x.date), x.date).allIn ? 0 : extraMinutes(all, x, { ...context, department: u ? departmentOn(u, x.date) : department }));
+  const covered = (u: Pick<UserRow, 'employment'>, date: string) => {
+    const emp = contractAt(userEmployment(u, rules), date);
+    return emp.freelance || contractOn(emp, date).allIn;
+  };
+  return (u, x, department = null) => (u && covered(u, x.date) ? 0 : extraMinutes(all, x, { ...context, department: u ? departmentOn(u, x.date) : department }));
 }
 
 /**
