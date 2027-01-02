@@ -1240,3 +1240,45 @@ it('reads the plan of a week with a column for each day', async () => {
     expect.stringContaining('Arbeitstage unklar'),
   ]);
 });
+it('the next plan brings the times of people who are there, for the week it names', async () => {
+  const first = await read('Name;Mo;Di;Mi;Do;Fr\nXenia Plan;8-16;8-16;8-16;8-16;8-16');
+  expect(first.week).toBeNull();
+  const made = await post({ table: first.table, columns: first.columns, skip: first.skip, dryRun: false });
+  const next = await read('Name;Mo 11.1.2027;Di 12.1.2027;Mi 13.1.2027;Do 14.1.2027;Fr 15.1.2027\nXenia Plan;12-20;Urlaub;12-20;ZA;8-12\nYves Plan;8-12;8-12;8-12;8-12;8-12');
+  expect(next.week).toBe('2027-01-11');
+  const { rows } = await post({ table: next.table, columns: next.columns, skip: next.skip });
+  expect(rows[0]).toMatchObject({ state: 'exists', userId: made.ids[0], times: [{ days: [1, 3], start: '12:00', end: '20:00', breakMinutes: 30 }, { days: [5], start: '08:00', end: '12:00', breakMinutes: 0 }], timesOpen: 'Di Urlaub, Do ZA' });
+  expect(rows[1]).toMatchObject({ state: 'new', name: 'Yves Plan' });
+  expect(rows[1].userId).toBeUndefined();
+});
+describe('dashes, groups and first days that mean something else', () => {
+  const rows = async (text: string) => {
+    const { table, columns, skip } = await read(text);
+    return (await post({ table, columns, skip })).rows.filter((r: StaffRow) => r.state !== 'skipped').map((r: StaffRow) => r.error ?? [r.name, r.weeklyMinutes / 60, r.workDays.join(''), r.department, r.startDate].map((x) => x ?? '').join('|'));
+  };
+  it('a list with commas may have dashes inside its fields', async () => {
+    expect(await rows('Anna Ahorn, Küche - Service - Bar, 20 Std, Mo-Fr, 01.09.2020\nBert Birke, Küche - Service - Bar, 30 Std, Di-Sa, 01.03.2021')).toEqual(['Anna Ahorn|20|12345||', 'Bert Birke|30|23456||']);
+    expect(await rows('Anna Ahorn, - , - , 20 Std\nBert Birke, - , - , 30 Std')).toEqual(['Anna Ahorn|20|12345||', 'Bert Birke|30|12345||']);
+    expect(await rows('Anna Ahorn, 38,5 Std, Mo-Fr 8:00 Uhr - 12:00 Uhr, 13:00 Uhr - 17:00 Uhr\nBert Birke, 20 Std, Mo-Fr 7:00 Uhr - 9:00 Uhr, 14:00 Uhr - 16:00 Uhr')).toEqual(['Anna Ahorn|38.5|12345||', 'Bert Birke|20|12345||']);
+  });
+  it('a dash between days or times belongs to them, and one before the hours does not', async () => {
+    expect(await rows('Anna Ahorn - Kassa - 20h - Montag - Freitag\nBert Birke - Lager - 30h - Dienstag - Samstag')).toEqual(['Anna Ahorn|20|12345||', 'Bert Birke|30|23456||']);
+    expect(await rows('Anna Ahorn - Kassa - 20 Std - Mo - Mi - Fr\nBert Birke - Lager - 30 Std - Di - Do - Sa')).toEqual(['Anna Ahorn|20|135||', 'Bert Birke|30|246||']);
+    expect(await rows('Anna Ahorn - Kassa - Mo-Fr 8-12 - 20 Std\nBert Birke - Lager - Di-Sa 9-15 - 30 Std')).toEqual(['Anna Ahorn|20|12345||', 'Bert Birke|30|23456||']);
+    expect(await rows('Anna Ahorn - Kassa - Mo-Fr 8 - 12 - 20 Std\nBert Birke - Lager - Di-Sa 9 Uhr - 15 Uhr - 30 Std')).toEqual(['Anna Ahorn|20|12345||', 'Bert Birke|30|23456||']);
+    expect(await rows('Anna Ahorn - Kassa - 01.09.2020 - 20 Std\nBert Birke - Lager - 01.03.2021 - 30 Std')).toEqual(['Anna Ahorn|20|12345||', 'Bert Birke|30|12345||']);
+    expect(await rows('Anna Ahorn - Kassa - 0660 1234567 - 20 Std\nBert Birke - Lager - 0660 7654321 - 30 Std')).toEqual(['Anna Ahorn|20|12345||', 'Bert Birke|30|12345||']);
+  });
+  it('"Dienstantritt" is a date or nothing, and never in place of "Eintritt"', async () => {
+    expect(await rows('Name;Std;Dienstantritt\nAnna Ahorn;40;7 Uhr\nBert Birke;40;7.00')).toEqual(['Anna Ahorn|40|12345||', 'Bert Birke|40|12345||']);
+    expect(await rows('Name;Std;Dienstantritt;Eintritt\nAnna Ahorn;40;Foyer;1.9.2020')).toEqual(['Anna Ahorn|40|12345||2020-09-01']);
+    expect(await rows('Name;Std;Dienstantritt\nAnna Ahorn;40;1.9.2020\nBert Birke;40;')).toEqual(['Anna Ahorn|40|12345||2020-09-01', 'Bert Birke|40|12345||']);
+  });
+  it('"Gruppe" is no department where it says how somebody is employed or when they work', async () => {
+    for (const [a, c] of [['Ang.', 'Arb.'], ['Frühdienst', 'Spätdienst'], ['Montag-Freitag', 'Montag-Freitag'], ['Vormittag', 'Nachmittag']])
+      expect((await rows(`Name;Std;Gruppe\nAnna Ahorn;40;${a}\nBert Birke;40;${c}\nCora Dorn;40;${a}`)).map((r: string) => r.split('|')[3])).toEqual(['', '', '']);
+  });
+  it('somebody called Herr keeps the name where surnames stand in front', async () => {
+    expect((await rows('Nachname Vorname;Std\nHerr Hans Peter;40\nAhorn Anna;40')).map((r: string) => r.split('|')[0])).toEqual(['Hans Peter Herr', 'Anna Ahorn']);
+  });
+});

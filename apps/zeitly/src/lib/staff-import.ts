@@ -89,9 +89,13 @@ export interface StaffRow {
   weeklyMinutes: number;
   /** The list says nothing about the hours. */
   usualHours: boolean;
-  /** The list says which part of a full week it is, so the hours depend on how long that is in the company. */
-  /** The times of the list, for the first week of the roster. */
+  /** The times of the list, for a week of the roster. */
   times?: ListedTime[];
+  /** What a plan says for somebody who is there and is no time: "Di Urlaub". */
+  timesOpen?: string;
+  /** Who it is, of those who are there. */
+  userId?: string;
+  /** The list says which part of a full week it is, so the hours depend on how long that is in the company. */
   ofFull?: true;
   /** … and the times next to it only go with that share of 40 hours. */
   fitsForty?: true;
@@ -195,8 +199,9 @@ const NEEDLES: Array<[StaffField, (h: string) => boolean]> = (
     // full-time by the collective agreement, unless something says what is agreed
     ['weeklyHours', (h) => /stunden|(?<!\p{L})std(?!\p{L})/u.test(h) && !otherHours(h)],
     ['workDays', /^(?!.*(urlaub|frei)).*(arbeitstage|wochentage|einsatztage|diensttage|^tage$)/],
-    ['startDate', /eintritt|dienstantritt/],
+    ['startDate', /eintritt/],
     ['startDate', /^(?!.*(karenz|lehr|saldo|probe|urlaub)).*(beginn|start|seit)/],
+    ['startDate', /dienstantritt/],
     // what is left of last year only, or money, is neither the balance nor the yearly days
     ['vacationLeft', /^(?!.*(vorjahr|\bvj\b|alturlaub|anspruch|geld|entgelt)).*(rest.*urlaub|urlaub.*(rest|offen|saldo)|urlaubsstand|offen.*urlaub)/],
     ['vacationDays', /^(?!.*(vorjahr|\bvj\b|alturlaub|übertrag|rest|offen|saldo|geld|entgelt|verbrauch|genommen|konsum|geplant)).*urlaub/],
@@ -231,7 +236,24 @@ function headingsIn(row: string[]): number {
 
 const LAST_FIRST = /^(\s*)([\p{L}'’-]+(?: [\p{L}'’-]+)*), ?([\p{L}'’-]+(?: [\p{L}'’.-]+)?)(?=\s*(?:<|,|$))/u;
 const BEHIND = /\s*<([^<>\s]+@[^<>\s]+)>\s*$/;
-const DASHED_DAYS = /(?<!\p{L})((?:mo|di|mi|do|fr|sa|so)\.?|\d{1,2}(?:[:.]\d\d)?) [-–—] ((?:(?:mo|di|mi|do|fr|sa|so)\.?|\d{1,2}(?:[:.]\d\d)?)(?![\p{L}\d]))/giu;
+const DAYNAME = '(?:mo(?:ntag)?|di(?:enstag)?|mi(?:ttwoch)?|do(?:nnerstag)?|fr(?:eitag)?|sa(?:mstag)?|so(?:nntag)?)\\.?';
+const DASHED_DAYS = new RegExp(`(?<![\\p{L}-])${DAYNAME}(?: [-–—] ${DAYNAME})+(?![\\p{L}-])`, 'giu');
+const CLOCK = '\\d{1,2}[:.]\\d\\d(?: ?uhr)?|\\d{1,2} ?uhr';
+/** "8:00 - 12:00", and "8 - 12" behind a day, but not the hours of the week behind a time. */
+const DASHED_TIMES = new RegExp(`((?<![\\p{L}\\d.:,–-])(?:${CLOCK})|(?<=(?<!\\p{L})(?:${DAYNAME}|von):? )\\d{1,2}) [-–—] ((?:${CLOCK}|\\d{1,2})(?![.:,]?\\d|\\.| ?(?:h|std|stunden?)(?!\\p{L})))`, 'giu');
+/** The fields between the dashes; those of a stretch of days or hours do not separate. */
+const dashed = (line: string) =>
+  line
+    .replace(DASHED_DAYS, (all) => ((days) => days.join(days.length > 2 ? ', ' : '-'))(all.split(/ [-–—] /)))
+    .replace(DASHED_TIMES, '$1-$2')
+    .split(/ [-–—|] /);
+/** "Anna Huber, Küche - Service, 20 Std" has commas between its fields; "Huber, Anna - Küche - 20 Std" has not. */
+function commasSeparate(line: string): boolean {
+  const comma = line.search(/,(?!\d)|(?<!\d),/);
+  if (comma < 0 || comma > line.search(/ [-–—|] /)) return false;
+  const name = /^\s*[\p{L}'’-]+, ?([\p{L}'’-]+)(?: [\p{L}'’.-]+)? [-–—|] /u.exec(line);
+  return !name || !isFirstName(name[1]);
+}
 /**
  * A list typed by hand has commas that do not separate: "38,5 Std" and "Huber, Anna". Nothing is changed where the
  * fields are separated by something else, or below headings. "Anna, Küche" is somebody and their department: only a
@@ -240,9 +262,9 @@ const DASHED_DAYS = /(?<!\p{L})((?:mo|di|mi|do|fr|sa|so)\.?|\d{1,2}(?:[:.]\d\d)?
 export function handTyped(text: string): string {
   const lines = text.split(/\r?\n/);
   const used = lines.filter((l) => l.trim());
-  if (!/[;\t"]/.test(text)) {
+  if (!/[;\t"]/.test(text) && !used.some(commasSeparate)) {
     // "Anna Huber - Kassa - 20h - Mo - Fr": the last dash is one of the days
-    const fields = used.map((l) => l.replace(DASHED_DAYS, '$1-$2').split(/ [-–—|] /));
+    const fields = used.map(dashed);
     if (used.length > 1 && fields[0].length > 2 && fields.every((f) => f.length === fields[0].length)) return fields.map((f) => f.join(';')).join('\n');
   }
   if (used.some((l) => /[;\t"]/.test(l)) || headingsIn((used[0] ?? '').split(',')) > 0) return text;
@@ -403,11 +425,13 @@ export function guessColumns(t: { headers: string[]; rows: string[][]; skip?: nu
   if (out.birthDate != null && !mostly(out.birthDate, (c) => birthDate(c) !== null)) drop('birthDate');
   // when work starts in the morning, and a phone number below "Nr."
   if (out.startDate != null && mostly(out.startDate, (c) => /^\d{1,2}:\d{2}/.test(c))) drop('startDate');
+  // … or where
+  if (out.startDate != null && /dienstantritt/.test(heads[out.startDate]) && !mostly(out.startDate, (c) => hireDate(c) !== null)) drop('startDate');
   if (out.personnelNo != null && /tel|handy|mobil|^nr\.?$|^nummer$/.test(heads[out.personnelNo]) && mostly(out.personnelNo, (c) => /^(\+|0[1-9])[\d /()-]{6,}$/.test(c))) drop('personnelNo');
   // groups of children or teams, unless it is how somebody is insured or paid
   const group = heads.indexOf('gruppe');
   const groups = group < 0 ? [] : rows.map((r) => filled(r[group])).filter(Boolean);
-  if (new Set(groups).size < groups.length && groups.every((c) => /^\p{L}{3}/u.test(c) && !/^(?:arbeiter|angestellt|lehrling|vollzeit|teilzeit|gering|beschäftigungs|verwendungs|lohn|gehalt)/i.test(c))) take('department', group);
+  if (new Set(groups).size < groups.length && groups.every((c) => /^\p{L}{3}/u.test(c) && parseWorkDays(c) === null && !saysNoDays(c) && !/^(?:(?:früh|spät|nacht|tag|zwischen)(?:dienst|schicht)?|(?:vor|nach)mittags?|abends?)$|^(?:ang\.|arb\.|arbeiter|angestellt|lehrling|vollzeit|teilzeit|gering|beschäftigungs|verwendungs|lohn|gehalt)/i.test(c))) take('department', group);
   // without a heading only what cannot be a date or a personnel number
   take('phone', heads.findIndex((h, i) => !taken.has(i) && /^spalte \d+$/.test(h) && mostly(i, (c) => /^(\+|0[1-9])[\d /()-]{6,}$/.test(c) && c.replace(/\D/g, '').length >= 9)));
   // "20 Std" are hours and "Mo-Fr" are days, unless the heading speaks of others
@@ -485,6 +509,14 @@ function listedTimes(text: string, pause: number): ListedTime[] | undefined {
       out.set(`${x.from} ${end}`, { ...same, days: [...same.days, Number(day)] });
     }
   return out.size ? [...out.values()] : undefined;
+}
+/** The next plan of somebody who is there already: what has times, and the rest for a person to look at. */
+function timesOf(text: string): Pick<StaffRow, 'times' | 'timesOpen'> {
+  const all = listedTimes(text, 30);
+  if (all) return { times: all };
+  const parts = text.split(', ');
+  const times = listedTimes(parts.filter((p) => parseDayTimes(p)).join(', '), 30);
+  return times ? { times, timesOpen: parts.filter((p) => !parseDayTimes(p)).join(', ') } : {};
 }
 /** Opening hours and the hours of the contract: what lies between them is the break of the days over six hours, if it can be one. In whole minutes, so that the week is as in the contract. */
 function withBreak(text: string, weeklyMinutes: number): { hours: DayHours; pause: number } | null {
@@ -629,7 +661,7 @@ function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: strin
     // "Petra Meier 20 Std" in a single column
     const withHours = columns.weeklyHours == null ? /^(.*?\p{L}\.?)[ ,(:–-]+(\d{1,2}(?:[.,:]\d{1,2})? ?(?:h|std|stunden?)\b[^)]*)\)?$/iu.exec(single) : null;
     // "Hr. Karl Binder"; "Herr Anna" is somebody called Herr
-    const whole = (withHours ? withHours[1] : single).replace(/^(?:(?:hr|fr)\. ?|(?:herrn?|frau) (?=\S+ \S))/i, '');
+    const whole = (withHours ? withHours[1] : single).replace(lastFirst ? /^(?:hr|fr)\. ?|^frau (?=\S+ \S)/i : /^(?:(?:hr|fr)\. ?|(?:herrn?|frau) (?=\S+ \S))/i, '');
     // "Huber, Anna", or "Huber Anna" below "Nachname Vorname"
     const swapped = (TITLES.test(whole) ? null : /^([^,]+), ?([^,]+)$/.exec(whole)) ?? (lastFirst ? /^(\S+) (\S+)$/.exec(whole) ?? ((m) => (m && isFirstName(m[2]) ? m : null))(/^(\S+) (\S+ \S+)$/.exec(whole)) : null);
     const full = first && last ? `${first} ${written === last ? single : last}` : swapped ? `${swapped[2]} ${swapped[1]}` : first && !whole.toLowerCase().includes(first.toLowerCase()) ? `${first} ${whole}` : whole;
@@ -780,6 +812,12 @@ function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: strin
     const turn = inTurn && readTurn(startWith(beginTurn(workDays, row.weeklyMinutes, today), today, req.longWeek ?? true));
     if (turn && turn.weeks) Object.assign(row, { weeks: turn.weeks, dayHours: undefined });
     else if (turn) wrong('weeklyHours', 'Wochenstunden passen nicht zu einer langen und einer kurzen Woche');
+    // not at school, and not while on leave
+    const attended = (list: ListedTime[] | undefined) => {
+      if (row.away?.type === 'unpaid' && row.away.from === from) return undefined;
+      const there = list?.map((t) => ({ ...t, days: t.days.filter((d) => !row.away?.weekdays?.includes(d)) })).filter((t) => t.days.length);
+      return there?.length ? there : undefined;
+    };
     if (times || vague) {
       // "7.30 h" may be half past seven
       const clock = cell('workDays').replace(/(\d)[.,]([0-5]\d)(?=\s*(?:h|std|stunden?)\b)/gi, '$1:$2');
@@ -789,18 +827,23 @@ function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: strin
       if (!hours && row.ofFull && defaults.weeklyMinutes < 2400 && fitting(weekHours(share ? `${share}%` : hoursText) ?? 0)) row.fitsForty = true;
       const open = hours ? null : withBreak(cell('workDays'), row.weeklyMinutes);
       if (open) row.pause = open.pause;
-      row.times = listedTimes(cell('workDays'), hours && fitsWeek(Object.keys(hours).map(Number), row.weeklyMinutes, lengthsOf(cell('workDays'), 0, true) ?? {}) ? 0 : (open?.pause ?? 30));
+      if (hours || open) row.times = attended(listedTimes(cell('workDays'), hours && fitsWeek(Object.keys(hours).map(Number), row.weeklyMinutes, lengthsOf(cell('workDays'), 0, true) ?? {}) ? 0 : (open?.pause ?? 30)));
       if (hours || open) row.dayHours = new Set(Object.values(hours ?? open!.hours)).size > 1 ? (hours ?? open!.hours) : undefined;
       // the hours of the week may stand there once more
       else if (!(vague && Object.values(vague).every((m) => m === row.weeklyMinutes)) && (times || hoursText)) (row.datesLeftOut ??= []).push(`Zeiten „${cell('workDays')}“ ergeben nicht ${formatMinutes(row.weeklyMinutes)} h pro Woche, ${row.dayHours ? 'es gelten die üblichen Tageslängen' : 'die Tage sind gleich lang verteilt'}`);
     }
     if (email) emails.add(email);
-    if (email && known.some((u) => u.email?.toLowerCase() === email)) return { ...row, state: 'exists' };
+    const there = (u: { id: string }): StaffRow => {
+      const plan = timesOf(cell('workDays'));
+      return { ...row, state: 'exists', userId: u.id, ...plan, times: attended(plan.times) };
+    };
+    const reached = email && known.find((u) => u.email?.toLowerCase() === email);
+    if (reached) return there(reached);
     // without an address the name decides, and the number where both have one
     const namesakes = known.filter((u) => (sameName(u.name, name) || (!!swapped && sameName(u.name, whole))) && (!row.personnelNo || !u.personnel_no || same(u.personnel_no, row.personnelNo)));
     const sure = namesakes.find((u) => (row.personnelNo && u.personnel_no) || (u.active && !row.personnelNo && !u.personnel_no));
     const namesake = sure ?? namesakes[0];
-    if (!email && sure) return { ...row, state: 'exists' };
+    if (!email && sure) return there(sure);
     if (email && namesake && !namesake.email) errors.push(`${namesake.name} ist schon ohne E-Mail angelegt. Bitte die Adresse dort unter „Stammdaten“ eintragen`);
     if (!email && namesake) errors.push(`${namesake.name} gibt es schon (${[namesake.personnel_no ? `Nr. ${namesake.personnel_no}` : 'ohne Personalnummer', !namesake.active && 'deaktiviert'].filter(Boolean).join(', ')}). Ist es dieselbe Person, bitte dort ändern. Sonst bei beiden eine Personalnummer eintragen`);
     if (!email && name) {

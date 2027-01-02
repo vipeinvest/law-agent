@@ -62,6 +62,7 @@ interface Reading {
   /** Lines that are not wanted. */
   skip: number[];
   above: string[];
+  week: string | null;
   sheets?: string[];
   sheet?: number;
 }
@@ -95,7 +96,7 @@ function StaffImportOpen({ building, weekly, usual, year, midMonth, rules }: { /
   const [skip, setSkip] = useState<number[]>([]);
   /** Columns with papers, and those of them that are wanted. */
   const [papers, setPapers] = useState<{ found: number[]; wanted: number[] }>({ found: [], wanted: [] });
-  const [source, setSource] = useState<{ above: string[]; sheets: string[]; sheet: number }>({ above: [], sheets: [], sheet: 0 });
+  const [source, setSource] = useState<{ above: string[]; week: string | null; sheets: string[]; sheet: number }>({ above: [], week: null, sheets: [], sheet: 0 });
   const [showColumns, setShowColumns] = useState(false);
   const [saving, setSaving] = useState(false);
   /** The preview is older than the list: a check did not get through. */
@@ -131,7 +132,7 @@ function StaffImportOpen({ building, weekly, usual, year, midMonth, rules }: { /
     setResult(null);
     const d = await send<Reading>(body);
     if (!d) return;
-    setSource({ above: d.above, sheets: d.sheets ?? [], sheet: d.sheet ?? 0 });
+    setSource({ above: d.above, week: d.week, sheets: d.sheets ?? [], sheet: d.sheet ?? 0 });
     setPapers({ found: [...d.jobs, ...d.qualifications], wanted: d.qualifications });
     const term = d.columns.fixedTerm;
     // nobody stays when the season is over
@@ -260,7 +261,9 @@ function StaffImportOpen({ building, weekly, usual, year, midMonth, rules }: { /
   const fullWeeks = [...new Set([...longer.map((r) => r.weeklyMinutes), ...(ofFull ? [2400] : [])])].filter((m) => m <= 2400 && m > rules.normalWeeklyMinutes).sort((a, b) => a - b).slice(0, 3);
   // the ids come in the order of the new rows
   const away = (done && result.rows.filter((r) => r.state === 'new').flatMap((r, i) => (r.away ? [{ id: result.ids[i], name: r.name, away: r.away }] : []))) || [];
-  const timed = (done && result.rows.filter((r) => r.state === 'new').flatMap((r, i) => (r.times && result.ids[i] ? [{ id: result.ids[i], name: r.name, times: r.times }] : []))) || [];
+  const made = (done && result.rows.filter((r) => r.state === 'new').flatMap((r, i) => (r.times && result.ids[i] ? [{ id: result.ids[i], name: r.name, times: r.times }] : []))) || [];
+  // the next plan of people who are there: at once, or together with the new ones as soon as these are there too
+  const timed = result && (done || count('new') === 0) ? [...made, ...result.rows.flatMap((r) => (r.state === 'exists' && r.userId && r.times ? [{ id: r.userId, name: r.name, times: r.times, open: r.timesOpen }] : []))] : [];
   const apprentices = result?.rows.filter((r) => r.state === 'new' && r.ageUnknown).map((r) => r.name) ?? [];
   const offered = papers.found.filter((i) => !Object.values(columns).includes(i));
   /** The first few jobs, as they stand in the list. */
@@ -276,7 +279,7 @@ function StaffImportOpen({ building, weekly, usual, year, midMonth, rules }: { /
     <div className="space-y-4">
       {!done && (
         <Card title="1. Liste einfügen">
-          <p className="text-sm text-muted mb-3">In Excel die Zeilen samt Überschriften markieren, kopieren und hier einfügen, oder von Hand eine Person je Zeile schreiben: „Anna Huber, anna@mail.at, 20 Std“. Nötig ist nur der Name. Ohne E-Mail-Adresse schickst du nachher einen Link per WhatsApp, oder die Person stempelt am gemeinsamen Tablet. Personalnummer, Wochenstunden, Arbeitstage, Eintritt, Ende von Probezeit und Befristung, All-in, Urlaubstage, Startsaldo, Abteilung, Geburtsdatum, Kostensatz, Telefon, Sprache (z. B. Türkisch, für Einladung und App) und Ausweise oder Scheine mit Ablaufdatum werden erkannt, wenn es sie gibt.</p>
+          <p className="text-sm text-muted mb-3">In Excel die Zeilen samt Überschriften markieren, kopieren und hier einfügen, auch einen Wochenplan mit einer Spalte für jeden Tag, oder von Hand eine Person je Zeile schreiben: „Anna Huber, anna@mail.at, 20 Std“. Nötig ist nur der Name. Ohne E-Mail-Adresse schickst du nachher einen Link per WhatsApp, oder die Person stempelt am gemeinsamen Tablet. Personalnummer, Wochenstunden, Arbeitstage, Eintritt, Ende von Probezeit und Befristung, All-in, Urlaubstage, Startsaldo, Abteilung, Geburtsdatum, Kostensatz, Telefon, Sprache (z. B. Türkisch, für Einladung und App) und Ausweise oder Scheine mit Ablaufdatum werden erkannt, wenn es sie gibt.</p>
           <textarea className="input font-mono text-xs min-h-[7rem]" aria-label="Mitarbeiterliste" value={text} onChange={(e) => setText(e.target.value)} placeholder={'Name\tE-Mail\tWochenstunden\tEintritt\nAnna Huber\tanna@firma.at\t38,5\t01.09.2020'} />
           <div className="mt-3 flex flex-col sm:flex-row sm:items-center gap-3">
             <button className="btn-primary" onClick={() => read({ text })} disabled={busy || !text.trim()}>
@@ -577,7 +580,7 @@ function StaffImportOpen({ building, weekly, usual, year, midMonth, rules }: { /
             </table>
           </div>
           {done && away.length > 0 && <ListedAbsences people={away} />}
-          {done && timed.length > 0 && <ListedWeek people={timed} today={toISODate(new Date(), 'Europe/Vienna')} />}
+          {timed.length > 0 && <ListedWeek key={JSON.stringify(timed)} people={timed} week={source.week} today={toISODate(new Date(), 'Europe/Vienna')} />}
           {done ? (
             <div className="mt-4 flex flex-wrap gap-2">
               <Link href="/admin/mitarbeiter" className="btn-primary">
@@ -625,9 +628,9 @@ function StaffImportOpen({ building, weekly, usual, year, midMonth, rules }: { /
                   <span className="block text-xs text-muted">Ohne Haken bekommt niemand eine Mail. Du kannst später unter „Mitarbeiter“ alle auf einmal einladen.</span>
                 </span>
               </label>}
-              <button className="btn-primary" onClick={save} disabled={busy || stale || (count('new') === 0 && !(invite && result.invitable > 0))}>
+              {!(timed.length > 0 && count('new') === 0 && result.invitable === 0) && <button className="btn-primary" onClick={save} disabled={busy || stale || (count('new') === 0 && !(invite && result.invitable > 0))}>
                 {busy ? <Spinner /> : count('new') > 0 ? `${people(count('new'))} anlegen` : 'Einladen'}
-              </button>
+              </button>}
             </div>
           )}
         </Card>

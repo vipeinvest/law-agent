@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { mergeWeek } from '@/domain/week-grid';
+import { mergeWeek, weekOf } from '@/domain/week-grid';
 
 const merged = (text: string) => {
   const [headers, ...rows] = text.split('\n').map((l) => l.split(';'));
@@ -37,4 +37,17 @@ it('leaves other tables alone', () => {
     'Name;Std;Arbeitstage\nAli;40;Mo-Fr',
   ])
     expect(merged(text)).toEqual(text.split('\n'));
+});
+it('finds the week a plan is for', () => {
+  const week = (...lines: string[]) => weekOf(lines.map((l) => l.split(';')), '2027-01-02');
+  expect(week('Name;Mo 11.1.;Di 12.1.;Mi 13.1.')).toBe('2027-01-11');
+  expect(week('Plan;;;', 'Name;Mittwoch, 13.01.2027;Donnerstag, 14.01.2027;Freitag')).toBe('2027-01-11');
+  expect(week('Name;Mo;Di;Mi', ';11.1.;12.1.;13.1.')).toBe('2027-01-11');
+  expect(week(';11.1.27;12.1.27;13.1.27', 'Name;Mo;Di;Mi')).toBe('2027-01-11');
+  // the last week of the year before, and days that do not fit the dates
+  expect(week('Name;Mo 28.12.;Di 29.12.;Mi 30.12.')).toBe('2026-12-28');
+  expect(week('Name;Mo 12.1.;Di 13.1.;Mi 14.1.')).toBeNull();
+  expect(week('Dienstplan KW 2;;;', 'Name;Mo;Di;Mi')).toBe('2027-01-11');
+  expect(week('Name;Mo;Di;Mi')).toBeNull();
+  expect(week('Name;Geburtstag;Eintritt', 'Ali;11.1.1980;1.3.2020')).toBeNull();
 });

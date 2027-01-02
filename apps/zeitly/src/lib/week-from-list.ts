@@ -34,9 +34,17 @@ export const weekFromListSchema = z.object({
 export interface WeekFromList {
   monday: string;
   added: number;
-  /** Left out: a holiday, a day off, a day that is planned already, before the first day or in a closed month. */
+  /** Days left out … */
   left: number;
+  /** … for these reasons. */
+  why?: string[];
 }
+
+const WHY = ['nicht beschäftigt', 'Feiertag', 'abwesend', 'schon geplant', 'Monat abgeschlossen', 'über 12 Stunden'];
+const from = (x: ListedTime) => Number(x.start.slice(0, 2)) * 60 + Number(x.start.slice(3));
+/** A night ends on the next day. */
+const to = (x: ListedTime) => Number(x.end.slice(0, 2)) * 60 + Number(x.end.slice(3)) + (x.end <= x.start ? 1440 : 0);
+const net = (x: ListedTime) => to(x) - from(x) - x.breakMinutes;
 
 /** Drafts; nobody is told. A day on which the person has a shift already stays as it is, so a second click adds nothing. */
 export async function weekFromList(db: DbClient, s: Session, actor: AuditActor, { date, people }: z.infer<typeof weekFromListSchema>): Promise<WeekFromList> {
@@ -51,14 +59,27 @@ export async function weekFromList(db: DbClient, s: Session, actor: AuditActor, 
     const off = (await listOrgAbsences(c, s.org.id, monday, sunday, 'approved')).filter((a) => !a.half_day);
     const holidays = holidayMap(yearsInRange(monday, sunday), orgRules(s.org).extraHolidays);
     const listed = people.flatMap((p) => p.times.flatMap((t) => t.days.map((d) => ({ ...t, user_id: p.userId, date: addDays(monday, d - 1) }))));
-    const wanted = listed.filter((x) =>
-      !planned.has(`${x.user_id} ${x.date}`)
-      && (holidays.get(x.date)?.factor ?? 0) < 1
-      && !off.some((a) => a.user_id === x.user_id && a.date_from <= x.date && a.date_to >= x.date)
-      && isEmployed(userEmployment(team.get(x.user_id)!, orgRules(s.org)), x.date));
+    for (const x of listed) {
+      if (x.start === x.end || net(x) <= 0) throw new ApiError(400, 'Beginn, Ende und Pause ergeben keine Schicht.');
+      if (listed.some((y) => y !== x && y.user_id === x.user_id && y.date === x.date && from(y) < to(x) && from(x) < to(y))) throw new ApiError(400, 'Zeiten einer Person überschneiden sich.');
+    }
+    const whole = new Map<string, number>();
+    for (const x of listed) whole.set(`${x.user_id} ${x.date}`, (whole.get(`${x.user_id} ${x.date}`) ?? 0) + net(x));
+    const why = new Set<string>();
+    const wanted = listed.filter((x) => {
+      const reason =
+        (!isEmployed(userEmployment(team.get(x.user_id)!, orgRules(s.org)), x.date) && 'nicht beschäftigt')
+        || ((holidays.get(x.date)?.factor ?? 0) >= 1 && 'Feiertag')
+        || (off.some((a) => a.user_id === x.user_id && a.date_from <= x.date && a.date_to >= x.date) && 'abwesend')
+        || (planned.has(`${x.user_id} ${x.date}`) && 'schon geplant')
+        || (whole.get(`${x.user_id} ${x.date}`)! > 720 && 'über 12 Stunden');
+      if (reason) why.add(reason);
+      return !reason;
+    });
     const { open } = await splitByLock(c, s, wanted, undefined, true);
+    if (open.length < wanted.length) why.add('Monat abgeschlossen');
     for (const x of open) await c.query(`insert into zt_shifts (org_id, user_id, date, start_time, end_time, break_minutes, location, created_by) values ($1,$2,$3,$4,$5,$6,$7,$8)`, [s.org.id, x.user_id, x.date, x.start, x.end, x.breakMinutes, orgPlaces(s.org).standard, s.user.id]);
-    const result = { monday, added: open.length, left: listed.length - open.length };
+    const result: WeekFromList = { monday, added: open.length, left: listed.length - open.length, ...(why.size && { why: WHY.filter((w) => why.has(w)) }) };
     await audit(c, actor, s.org.id, 'shift.from_list', 'shift', null, null, { ...result, people: people.length });
     return result;
   }));

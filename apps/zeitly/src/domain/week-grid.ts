@@ -1,3 +1,7 @@
+import { readDate } from './read-text';
+import { addDays, isoWeekday, weekStart } from './time';
+import type { ISODate } from './types';
+
 /** The plan of a week: a column for each day, with times, hours or a cross in it. */
 const SHORT = ['mo', 'di', 'mi', 'do', 'fr', 'sa', 'so'];
 const LABEL = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
@@ -62,4 +66,24 @@ export function mergeWeek(headers: string[], rows: string[][]): { headers: strin
   };
   const put = (r: string[], text: string) => [...Array.from({ length: first }, (_, i) => r[i] ?? ''), text, ...r.slice(first + days.length)];
   return { headers: put(headers, WEEK_HEADING), rows: people.map((r) => put(r, joined(r))) };
+}
+
+const near = (today: ISODate) => (a: ISODate, b: ISODate) => Math.abs(Date.parse(a) - Date.parse(today)) - Math.abs(Date.parse(b) - Date.parse(today));
+/** The Monday of the week a plan is for, by the dates at its days or "KW 2"; null when it does not say. */
+export function weekOf(lines: string[][], today: ISODate): ISODate | null {
+  const at = lines.slice(0, 10).findIndex(weekIn);
+  if (at < 0) return null;
+  const { first, days } = weekIn(lines[at])!;
+  const year = Number(today.slice(0, 4));
+  const dated = [at, at + 1, at - 1].flatMap((i) => days.map((day, k) => ({ day, text: lines[i]?.[first + k] ?? '' }))).flatMap(({ day, text }) => {
+    const m = /(\d{1,2})\.\s?(\d{1,2})\.?(?:\s?(\d{4}|\d{2})(?!\d))?/.exec(text);
+    if (!m) return [];
+    const fitting = (m[3] ? [m[3]] : [year - 1, year, year + 1]).map((y) => readDate(`${m[1]}.${m[2]}.${y}`, 2000)).filter((d): d is ISODate => !!d && isoWeekday(d) === day && (!!m[3] || Math.abs(Date.parse(d) - Date.parse(today)) < 200 * 86_400_000)).sort(near(today));
+    return [fitting[0] ? weekStart(fitting[0]) : null];
+  });
+  if (dated.length) return dated.every((d) => d === dated[0]) ? dated[0] : null;
+  const week = /\b(?:kw|kalenderwoche|woche)\.? ?(\d{1,2})(?![\d.])(?:\s?[/-]?\s?(20\d\d))?/i.exec(lines.slice(0, at + 1).flat().join(' '));
+  if (!week || Number(week[1]) < 1 || Number(week[1]) > 53) return null;
+  // the 4th of January is always in the first one
+  return (week[2] ? [Number(week[2])] : [year - 1, year, year + 1]).map((y) => addDays(weekStart(`${y}-01-04`), 7 * (Number(week[1]) - 1))).sort(near(today))[0];
 }

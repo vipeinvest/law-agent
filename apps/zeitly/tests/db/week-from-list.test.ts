@@ -68,7 +68,7 @@ it('enters them as a draft for one week, without holidays, days off and days tha
   await post({ action: 'upsert', shift: { userId: ivana, date: '2027-02-03', start: '09:00', end: '12:00', breakMinutes: 0 } });
   // any day of the week will do
   const first = await enter([{ userId: ivana, times }], '2027-02-04');
-  expect([first.status, first.body]).toEqual([200, { monday: '2027-02-01', added: 3, left: 2 }]);
+  expect([first.status, first.body]).toEqual([200, { monday: '2027-02-01', added: 3, left: 2, why: ['abwesend', 'schon geplant'] }]);
   expect(await plan()).toEqual(['Ivana Novak 01 07:00 13:00 0 draft', 'Ivana Novak 03 09:00 12:00 0 draft', 'Ivana Novak 04 07:00 13:00 0 draft', 'Ivana Novak 05 07:00 13:00 0 draft']);
   // a second click adds nothing
   expect((await enter([{ userId: ivana, times }])).body).toMatchObject({ added: 0, left: 5 });
@@ -101,4 +101,23 @@ it('at the usual place of the company, not in an office', async () => {
   await enter([{ userId: ivana, times: [shift([1], '07:00', '13:00')] }]);
   expect(await at()).toEqual(['site:Betrieb']);
   await b.db.query(`update zt_orgs set settings = settings - 'places' where id = $1`, [b.orgId]);
+});
+
+it('no shift at school, during a leave, or with times the page calls wrong', async () => {
+  const text = 'Name;Std;Dienstzeit;Notiz\nSina Schuster;40;Mo-Fr 8-16:30 (Mi Berufsschule);\nKarin Kern;20;Mo-Fr 8-12;dzt. Karenz bis 15.8.2027\nVera Vogt;20;Mo-Fr 8-12;Karenz ab 1.9.2027\nSusi Shop;20;Mo-Fr 8-18;';
+  const { table, columns } = (await post({ text }, importApi)).body;
+  const rows = (await post({ table, columns }, importApi)).body.rows as StaffRow[];
+  expect(rows.map((r) => [r.name, r.times?.map((t) => t.days.join('')).join(' ')])).toEqual([['Sina Schuster', '1245'], ['Karin Kern', undefined], ['Vera Vogt', '12345'], ['Susi Shop', undefined]]);
+  expect(rows[3].datesLeftOut?.join()).toContain('ergeben nicht 20:00 h');
+});
+
+it('says why a day was left out, and refuses what is no shift', async () => {
+  const lutz = await b.addUser('employee', 'Lang Lutz', { endDate: '2027-02-05' });
+  const r = await enter([{ userId: lutz, times: [shift([3, 6], '07:00', '20:00', 30), shift([1], '08:00', '12:00')] }]);
+  expect(r.body).toEqual({ monday: '2027-02-01', added: 1, left: 2, why: ['nicht beschäftigt', 'über 12 Stunden'] });
+  await b.db.query(`insert into zt_absences (org_id, user_id, type, date_from, date_to, half_day, status) values ($1,$2,'vacation','2027-02-02','2027-02-02',false,'approved')`, [b.orgId, lutz]);
+  expect((await enter([{ userId: lutz, times: [shift([1, 2], '08:00', '12:00')] }])).body).toMatchObject({ added: 0, left: 2, why: ['abwesend', 'schon geplant'] });
+  for (const times of [[shift([1], '07:00', '07:00')], [shift([1], '07:00', '08:00', 90)], [shift([1], '07:00', '13:00'), shift([1], '08:00', '12:00')]]) expect((await enter([{ userId: lutz, times }], '2027-01-25')).status).toBe(400);
+  const twice = { userId: lutz, times: [shift([1], '07:00', '13:00')] };
+  expect((await enter([twice, twice], '2027-01-25')).status).toBe(400);
 });
