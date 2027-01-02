@@ -5577,6 +5577,37 @@ test('long weeks of the season are normal hours once averaging is in the contrac
   await owner.close();
 });
 
+test('a trainer with a free contract sees hours, and neither a target nor an account', async ({ browser, baseURL }) => {
+  const name = `Kim Kurs ${Date.now() % 1e6}`;
+  const { id, email } = await createPerson(browser, name, { weeklyMinutes: 0 });
+  const owner = await ownerContext(browser);
+  const page = await owner.newPage();
+  await page.goto(`/admin/mitarbeiter/${id}?tab=stammdaten`);
+  const box = page.getByRole('checkbox', { name: /Freier Dienstvertrag oder Werkvertrag/ });
+  if (!(await box.isVisible())) await page.getByText('Zeiterfassung ab, geringfügig, fallweise').click();
+  await box.check();
+  await page.getByLabel('Urlaubsanspruch (Arbeitstage/Jahr)').fill('0');
+  await page.getByRole('button', { name: 'Speichern', exact: true }).click();
+  await expect(page.getByText('Gespeichert').first()).toBeVisible();
+  const today = localDate(new Date());
+  expect((await owner.request.post('/api/entries', { data: { userId: id, date: today, start: '00:00', end: '00:01', breakMinutes: 0, type: 'work', location: 'office' } })).ok()).toBe(true);
+
+  const own = await browser.newContext({ baseURL, viewport: { width: 360, height: 740 } });
+  const phone = await own.newPage();
+  await login(phone, email);
+  for (const [p, path] of [[page, `/admin/mitarbeiter/${id}`], [phone, '/app/monat'], [phone, '/app/woche'], [phone, '/app']] as const) {
+    await p.goto(path);
+    const main = p.getByRole('main');
+    await expect(main).toContainText('0:01 h');
+    await expect(main).not.toContainText(/Soll|Saldo|Zeitkonto|Überstunden|Differenz/i);
+    if (process.env.SHOT) await p.screenshot({ path: `${process.env.SHOT}/frei${path.replace(/\W|[0-9a-f-]{36}/g, '_')}.png`, fullPage: true });
+  }
+  await phone.goto('/app/profil');
+  await expect(phone.getByRole('main')).not.toContainText('Wochenstunden');
+  await own.close();
+  await owner.close();
+});
+
 test('somebody hired by the day: the office sees which days to register, and ticks them', async ({ browser, baseURL }) => {
   const name = `Fanny Fallweise ${Date.now() % 1e6}`;
   const { id, email } = await createPerson(browser, name, { weeklyMinutes: 0, targetMode: 'plan' });

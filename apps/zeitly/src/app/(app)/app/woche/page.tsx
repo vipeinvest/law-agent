@@ -65,6 +65,7 @@ export default async function WeekPage({ searchParams }: { searchParams: { d?: s
   const fillable = [...missing, ...blank].sort();
   const adoptable = openDays.filter((d) => plan[d]?.some((p) => p.adoptable)).length;
   const planned = Object.values(plan).flat().filter((p) => !p.absent).reduce((a, p) => a + Math.max(0, (Number(p.end.slice(0, 2)) * 60 + Number(p.end.slice(3)) - Number(p.start.slice(0, 2)) * 60 - Number(p.start.slice(3)) + 1440) % 1440 - p.breakMinutes), 0);
+  const plain = !!employment.freelance;
   const monthName = (ym: string) => fmtMonth(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)), t);
 
   return (
@@ -88,8 +89,14 @@ export default async function WeekPage({ searchParams }: { searchParams: { d?: s
       />
       <div className="grid grid-cols-3 gap-2 sm:gap-3 mb-4">
         <Stat label={t('Ist')} value={fmtH(worked)} hint={credit ? t('+ {time} Gutschrift', { time: fmtH(credit) }) : undefined} />
-        <Stat label={t('Soll')} value={fmtH(target)} hint={planned ? t('Dienstplan {time}', { time: fmtH(planned) }) : undefined} />
-        <Stat label={t('Differenz')} value={fmtH(difference, true)} tone={difference < 0 ? 'bad' : 'good'} />
+        {plain ? (
+          planned > 0 && <Stat label={t('Dienstplan')} value={fmtH(planned)} />
+        ) : (
+          <>
+            <Stat label={t('Soll')} value={fmtH(target)} hint={planned ? t('Dienstplan {time}', { time: fmtH(planned) }) : undefined} />
+            <Stat label={t('Differenz')} value={fmtH(difference, true)} tone={difference < 0 ? 'bad' : 'good'} />
+          </>
+        )}
       </div>
       {worked - (rules.travelCountsAsWork ? days.reduce((a, d) => a + (d.rideMinutes ?? 0), 0) : 0) > rules.maxWeeklyMinutes && <p className="mb-3 text-sm text-red-800 bg-red-50 border border-red-200 rounded-lg p-3">{t('Die Wochenarbeitszeit überschreitet die gesetzliche Höchstgrenze von {time} (AZG § 9).', { time: fmtH(rules.maxWeeklyMinutes) })}</p>}
       {weekViolations.map((v, i) => (
@@ -123,7 +130,7 @@ export default async function WeekPage({ searchParams }: { searchParams: { d?: s
             <FillDays days={missing} unsure={blank} half={partlyCovered(days, missing)} last={await lastTimes(db, s.org, s.user.id, fillable)} projects={projects.filter((p) => p.active).map((p) => ({ id: p.id, code: p.code, name: p.name }))} recordMode={employment.recordMode} place={await placeToday(db, s.org, s.user.id, undefined)} />
           </div>
         )}
-        <DayList days={days} projects={projects} recordMode={employment.recordMode} timeZone={tz} locked={over} lockedMonths={lockedMonths} today={today} plan={plan} handovers={giveAway} swaps={swaps} ask={!over} corrections={corrections} />
+        <DayList plain={plain} days={days} projects={projects} recordMode={employment.recordMode} timeZone={tz} locked={over} lockedMonths={lockedMonths} today={today} plan={plan} handovers={giveAway} swaps={swaps} ask={!over} corrections={corrections} />
       </PlacesProvider>
       {monday >= weekStart(today) && (await usesRoster(db, s.org.id)) && (
         <p className="text-sm text-muted mt-4">

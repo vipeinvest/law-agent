@@ -251,7 +251,7 @@ export default async function MonthPage({ searchParams }: { searchParams: { m?: 
       </div>
       {closed && !over && <p className="text-sm text-muted mb-2">{t('Der Monat ist abgeschlossen. Stimmt etwas nicht, tippe beim Tag auf den Stift oder das Plus und beantrage eine Korrektur.')}</p>}
       <PlacesProvider places={orgPlaces(s.org)}>
-        <DayList days={summary.days} projects={projects} recordMode={employment.recordMode} timeZone={tz} locked={closed || over} today={today} compact plan={plan} ask={!over} corrections={corrections.filter((c) => c.status === 'open')} />
+        <DayList plain={plain} days={summary.days} projects={projects} recordMode={employment.recordMode} timeZone={tz} locked={closed || over} today={today} compact plan={plan} ask={!over} corrections={corrections.filter((c) => c.status === 'open')} />
       </PlacesProvider>
     </div>
   );

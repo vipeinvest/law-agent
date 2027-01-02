@@ -29,6 +29,8 @@ export default async function ProfilePage() {
   const t = await getT(s.user);
   const { employment } = sessionContext(s);
   const turn = !!employment.weeks && employment.targetMode !== 'plan';
+  // comes when there is work: no week and no days that are agreed
+  const onCall = !employment.weeklyMinutes && (!!employment.casual || !!employment.freelance);
   const db = await getDb();
   const several = await hasSeveralAccounts(db, s);
   const atTablet = usesClock(s.user, s.org) && (await listTablets(db, s.org.id)).length > 0;
@@ -73,8 +75,8 @@ export default async function ProfilePage() {
         </Card>
         <Card title={t('Arbeitszeitmodell')}>
           <dl className="text-sm grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
-            <dt className="text-muted">{t('Wochenstunden')}</dt>
-            <dd>{turn ? t('{time} im Schnitt', { time: fmtH(employment.weeklyMinutes) }) : fmtH(employment.weeklyMinutes)}</dd>
+            {!onCall && <dt className="text-muted">{t('Wochenstunden')}</dt>}
+            {!onCall && <dd>{turn ? t('{time} im Schnitt', { time: fmtH(employment.weeklyMinutes) }) : fmtH(employment.weeklyMinutes)}</dd>}
             {turn ? (
               [t('Diese Woche'), t('Nächste Woche')].map((label, i) => {
                 const week = contractOn(employment, addDays(today, i * 7));
@@ -85,7 +87,7 @@ export default async function ProfilePage() {
                   </Fragment>
                 );
               })
-            ) : (
+            ) : onCall ? null : (
               <>
                 <dt className="text-muted">{t('Arbeitstage')}</dt>
                 <dd>{employment.workDays.map((d) => t(WEEKDAYS_SHORT[d - 1])).join(', ')}</dd>

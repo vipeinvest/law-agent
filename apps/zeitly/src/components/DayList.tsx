@@ -54,7 +54,7 @@ export interface PlanDayView {
   absent: boolean;
 }
 
-export function DayList({ days, projects, recordMode, timeZone, locked, lockedMonths, today, userId, compact, plan, handovers, swaps, corrections, ask }: { days: DayView[]; projects: Array<{ id: string; code: string; name: string; color: string | null }>; recordMode: 'full' | 'duration_only'; timeZone: string; locked?: boolean; /** 'YYYY-MM' of closed months, for lists that span two months */ lockedMonths?: string[]; today: string; userId?: string; compact?: boolean; plan?: Record<string, PlanDayView[]>; /** own shifts that can be given away */ handovers?: Record<string, HandoverView>; /** own shifts that can be exchanged, with what is asked for each */ swaps?: Record<string, SwapLine[]>; /** Requests waiting for a decision */ corrections?: CorrectionView[]; /** Offer to ask for a change on closed days */ ask?: boolean }) {
+export function DayList({ days, projects, recordMode, timeZone, locked, lockedMonths, today, userId, compact, plan, handovers, swaps, corrections, ask, plain }: { days: DayView[]; projects: Array<{ id: string; code: string; name: string; color: string | null }>; recordMode: 'full' | 'duration_only'; timeZone: string; locked?: boolean; /** 'YYYY-MM' of closed months, for lists that span two months */ lockedMonths?: string[]; today: string; userId?: string; compact?: boolean; plan?: Record<string, PlanDayView[]>; /** own shifts that can be given away */ handovers?: Record<string, HandoverView>; /** own shifts that can be exchanged, with what is asked for each */ swaps?: Record<string, SwapLine[]>; /** Requests waiting for a decision */ corrections?: CorrectionView[]; /** Offer to ask for a change on closed days */ ask?: boolean; /** hours only, without a target */ plain?: boolean }) {
   const t = useT();
   const [editing, setEditing] = useState<EntryFormValue | null>(null);
   const places = usePlaces();
@@ -91,9 +91,10 @@ export function DayList({ days, projects, recordMode, timeZone, locked, lockedMo
                     )}
                   </div>
                   <div className="text-xs text-muted tabular-nums">
-                    {t('Ist {time}', { time: fmtH(d.workedMinutes) })} · {t('Soll {time}', { time: fmtH(d.targetMinutes) })}
+                    {t('Ist {time}', { time: fmtH(d.workedMinutes) })}
+                    {!plain && ` · ${t('Soll {time}', { time: fmtH(d.targetMinutes) })}`}
                     {d.creditMinutes > 0 && ` · ${t('Gutschrift {time}', { time: fmtH(d.creditMinutes) })}`}
-                    {d.beforeAccount && d.workedMinutes > 0 && ` · ${t('zählt nicht fürs Zeitkonto')}`}
+                    {!plain && d.beforeAccount && d.workedMinutes > 0 && ` · ${t('zählt nicht fürs Zeitkonto')}`}
                     {!!d.holidayPaidMinutes && ` · ${t('Ausbezahlt {time}', { time: fmtH(d.holidayPaidMinutes) })}`}
                     {d.timeCompMinutes > 0 && ` · ${t('ZA {time}', { time: fmtH(d.timeCompMinutes) })}`}
                     {d.breakMinutes > 0 && ` · ${t('Pause {time}', { time: t('{n} min', { n: d.breakMinutes }) })}`}
@@ -101,7 +102,7 @@ export function DayList({ days, projects, recordMode, timeZone, locked, lockedMo
                 </div>
               </div>
               <div className="flex items-center gap-2 shrink-0">
-                {(d.isWorkDay || d.workedMinutes > 0) && !isFuture && !d.beforeAccount && <span className={clsx('text-sm font-semibold tabular-nums', diff < 0 ? 'text-red-700' : diff > 0 ? 'text-emerald-700' : 'text-muted')}>{formatMinutes(diff, { sign: true })}</span>}
+                {!plain && (d.isWorkDay || d.workedMinutes > 0) && !isFuture && !d.beforeAccount && <span className={clsx('text-sm font-semibold tabular-nums', diff < 0 ? 'text-red-700' : diff > 0 ? 'text-emerald-700' : 'text-muted')}>{formatMinutes(diff, { sign: true })}</span>}
                 {editable && !isFuture && (
                   <button className="btn-ghost btn-sm" aria-label={dayLocked ? t('Fehlende Buchung beantragen') : t('Buchung hinzufügen')} onClick={() => setEditing({ date: d.date, start: '', end: '', breakMinutes: 0, durationMinutes: null, type: 'work', location: suggestedPlace(places, shifts[0]?.location, workedAt), projectId: null, note: '' })}>
                     <Plus className="w-4 h-4" />

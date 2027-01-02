@@ -339,7 +339,7 @@ export default async function EmployeeDetail({ params, searchParams }: { params:
                 <FillDays start={searchParams.eintragen === '1'} days={missing} unsure={blank} half={partlyCovered(summary.days, missing)} last={await lastTimes(db, s.org, user.id, fillable)} projects={projects.filter((p) => p.active).map((p) => ({ id: p.id, code: p.code, name: p.name }))} recordMode={evaluated.employment.recordMode} place={await placeToday(db, s.org, user.id, undefined)} userId={user.id} />
               </div>
             )}
-            <DayList days={summary.days} projects={projects} recordMode={evaluated.employment.recordMode} timeZone={evaluated.org.time_zone} locked={over || (isLockedStatus(status) && status !== 'submitted')} today={today} userId={user.id} compact plan={plan} ask={!over} corrections={corrections.filter((c) => c.status === 'open')} />
+            <DayList plain={plain} days={summary.days} projects={projects} recordMode={evaluated.employment.recordMode} timeZone={evaluated.org.time_zone} locked={over || (isLockedStatus(status) && status !== 'submitted')} today={today} userId={user.id} compact plan={plan} ask={!over} corrections={corrections.filter((c) => c.status === 'open')} />
           </PlacesProvider>
         </div>
       )}
