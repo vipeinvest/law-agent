@@ -1,9 +1,10 @@
 import { z } from 'zod';
 import { getDb } from '@/db/client';
-import { apiSession, clientIp } from '@/lib/auth';
+import { apiSession, clientIp, type Session } from '@/lib/auth';
 import { ApiError, fail, handler, json, parseBody, unauthorized } from '@/lib/api';
 import { parseCsv, parseWorkbook } from '@/lib/import-file';
 import { toISODate } from '@/domain/time';
+import { withCodes } from '@/lib/plan-codes';
 import { weekOf } from '@/domain/week-grid';
 import { guessColumns, handTyped, importStaff, jobsIn, MAX_STAFF, papersIn, staffSchema, staffSheet, staffTable } from '@/lib/staff-import';
 
@@ -15,14 +16,18 @@ const unreadable = (e: unknown) => {
   return [];
 };
 
-const textSchema = z.object({ text: z.string().min(1).max(500_000) });
+/** What the letters of a plan mean, typed by whoever brings it. */
+const codesSchema = z.record(z.string().min(1).max(5), z.string().max(60)).refine((c) => Object.keys(c).length <= 40);
+const textSchema = z.object({ text: z.string().min(1).max(500_000), codes: codesSchema.optional() });
 
-function table(raw: string[][], more: { sheets?: string[]; sheet?: number } = {}) {
+async function table(s: Session, pasted: string[][], given: Record<string, string> | undefined, more: { sheets?: string[]; sheet?: number } = {}) {
+  const { lines: raw, codes, ask } = await withCodes(await getDb(), s, pasted, given);
+  if (ask) return json({ ask: codes, ...more });
   const { skip, above, ...t } = staffTable(raw);
   if (!t.rows.length) return fail(400, 'Keine Personen gefunden. Bitte die Überschriften und die Zeilen darunter kopieren.');
   if (t.rows.length - skip.length > MAX_STAFF) return fail(400, `Höchstens ${MAX_STAFF} Personen auf einmal. Bitte die Liste aufteilen.`);
   const columns = guessColumns({ ...t, skip });
-  return json({ table: t, columns, qualifications: papersIn(t, columns, skip), jobs: jobsIn(t, columns, skip), skip, above, week: weekOf(raw, toISODate(new Date(), 'Europe/Vienna')), ...more });
+  return json({ table: t, columns, qualifications: papersIn(t, columns, skip), jobs: jobsIn(t, columns, skip), skip, above, week: weekOf(raw, toISODate(new Date(), 'Europe/Vienna')), codes, ...more });
 }
 
 /** A file or pasted text gives the table back; the table with its columns checks (dryRun) or creates the people. */
@@ -39,11 +44,14 @@ export const POST = handler(async (req) => {
       const raw = sheets.map((x) => [...(x.above ?? []), x.headers, ...x.rows]);
       const wanted = Number(form.get('sheet') ?? NaN);
       const at = raw[wanted] ? wanted : staffSheet(raw);
-      return table(raw[at], { sheets: sheets.map((x) => x.sheet), sheet: at });
+      const codes = form.get('codes');
+      const given = typeof codes === 'string' ? z.string().transform((t, c) => { try { return JSON.parse(t) as unknown; } catch { c.addIssue({ code: 'custom' }); return z.NEVER; } }).pipe(codesSchema).safeParse(codes) : null;
+      if (given && !given.success) return fail(400, 'Die Kürzel sind nicht lesbar.');
+      return table(s, raw[at], given?.data, { sheets: sheets.map((x) => x.sheet), sheet: at });
     }
     return fail(400, 'Keine Daten in der Datei gefunden. Bitte als Excel (.xlsx) oder CSV speichern.');
   }
   const b = await parseBody(req, z.union([textSchema, staffSchema]));
-  if ('text' in b) return table(parseCsv(handTyped(b.text)));
+  if ('text' in b) return table(s, parseCsv(handTyped(b.text)), b.codes);
   return json(await importStaff(await getDb(), s, { id: s.user.id, email: s.user.email, ip: clientIp() }, b));
 });

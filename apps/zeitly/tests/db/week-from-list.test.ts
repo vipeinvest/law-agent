@@ -182,3 +182,34 @@ it('the largest plan is checked quickly', async () => {
   expect((await enter(people)).status).toBe(200);
   expect(performance.now() - from).toBeLessThan(6000);
 }, 30_000);
+
+it('a plan with letters asks once what they mean, and knows it the next week', async () => {
+  await b.addUser('employee', 'Ida Kürzel');
+  await b.addUser('employee', 'Pia Kürzel');
+  const text = 'Dienstplan KW 5;;;;;\nName;Mo;Di;Mi;Do;Fr\nIda Kürzel;F;F;S;S;U\nPia Kürzel;S;S;N;;F';
+  const ask = (await post({ text }, importApi)).body;
+  expect(ask).toEqual({ ask: [{ code: 'F', times: '', count: 3 }, { code: 'S', times: '', count: 4 }, { code: 'N', times: '', count: 1 }] });
+  const wrong = (await post({ text, codes: { F: 'früh', S: '14-22', N: '' } }, importApi)).body;
+  expect(wrong.ask[0]).toMatchObject({ code: 'F', times: 'früh', unread: true });
+  const t = (await post({ text, codes: { F: '6-14', S: '14-22', N: '22-6' } }, importApi)).body;
+  expect([t.week, t.codes.map((c: { code: string; times: string }) => `${c.code} ${c.times}`)]).toEqual(['2027-02-01', ['F 06:00-14:00', 'S 14:00-22:00', 'N 22:00-06:00']]);
+  const rows = (await post({ table: t.table, columns: t.columns, skip: t.skip }, importApi)).body.rows as StaffRow[];
+  expect(rows.map((r) => [r.name, r.times?.map((x) => `${x.days} ${x.start}-${x.end}`)])).toEqual([['Ida Kürzel', ['1,2 06:00-14:00', '3,4 14:00-22:00']], ['Pia Kürzel', ['1,2 14:00-22:00', '3 22:00-06:00', '5 06:00-14:00']]]);
+  // next week
+  const next = (await post({ text: text.replace('KW 5', 'KW 6') }, importApi)).body;
+  expect([next.ask, next.week, next.codes.length]).toEqual([undefined, '2027-02-08', 3]);
+  expect((await b.org()).settings).toMatchObject({ planCodes: { F: '06:00-14:00', S: '14:00-22:00', N: '22:00-06:00' } });
+  await b.db.query(`update zt_orgs set settings = settings - 'planCodes' where id = $1`, [b.orgId]);
+});
+it('a file with letters is asked about the same way', async () => {
+  await b.as(boss);
+  const send = async (codes?: object) => {
+    const form = new FormData();
+    form.append('file', new File(['Name;Mo;Di;Mi\nIda Kürzel;F;F;S'], 'plan.csv'));
+    if (codes) form.append('codes', JSON.stringify(codes));
+    return (await importApi.POST(new Request('http://localhost/api/admin/users/import', { method: 'POST', body: form }), { params: {} })).json();
+  };
+  expect((await send()).ask).toHaveLength(2);
+  expect((await send({ F: '6-14', S: '14-22' })).table.rows).toHaveLength(1);
+  await b.db.query(`update zt_orgs set settings = settings - 'planCodes' where id = $1`, [b.orgId]);
+});

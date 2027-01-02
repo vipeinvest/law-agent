@@ -37,7 +37,7 @@ function said(t: string): string | null {
 
 export const WEEK_HEADING = 'Arbeitstage Mo bis So';
 /** Where the columns of the days stand; null when this line does not name at least three days one after the other, each once. */
-function weekIn(headers: string[]): { first: number; days: number[] } | null {
+export function weekIn(headers: string[]): { first: number; days: number[] } | null {
   const all = headers.map(weekday);
   const first = all.findIndex(Boolean);
   if (first < 0) return null;

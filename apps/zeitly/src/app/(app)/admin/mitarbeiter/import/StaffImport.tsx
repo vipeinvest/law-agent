@@ -3,6 +3,8 @@ import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Badge, Card, Field, Spinner } from '@/components/ui';
+import type { PlanCode } from '@/domain/plan-codes';
+import { PlanCodes } from './PlanCodes';
 import { fmtDate, fmtH, fmtNumber, WEEKDAYS_SHORT } from '@/lib/format';
 import { DayHoursFields, dayHoursProblem } from '@/components/DayHoursFields';
 import { fmtAmount } from '@/domain/pay-items';
@@ -63,6 +65,10 @@ interface Reading {
   skip: number[];
   above: string[];
   week: string | null;
+  /** What the letters of a plan mean. */
+  codes: PlanCode[];
+  /** Instead of all the rest: letters somebody has to explain first. */
+  ask?: PlanCode[];
   sheets?: string[];
   sheet?: number;
 }
@@ -96,7 +102,9 @@ function StaffImportOpen({ plan, building, weekly, usual, year, midMonth, rules 
   const [skip, setSkip] = useState<number[]>([]);
   /** Columns with papers, and those of them that are wanted. */
   const [papers, setPapers] = useState<{ found: number[]; wanted: number[] }>({ found: [], wanted: [] });
-  const [source, setSource] = useState<{ above: string[]; week: string | null; sheets: string[]; sheet: number }>({ above: [], week: null, sheets: [], sheet: 0 });
+  const [source, setSource] = useState<{ above: string[]; week: string | null; codes: PlanCode[]; sheets: string[]; sheet: number }>({ above: [], week: null, codes: [], sheets: [], sheet: 0 });
+  /** Letters of a plan somebody has to explain first. */
+  const [ask, setAsk] = useState<PlanCode[] | null>(null);
   const [showColumns, setShowColumns] = useState(false);
   const [saving, setSaving] = useState(false);
   /** The preview is older than the list: a check did not get through. */
@@ -132,7 +140,9 @@ function StaffImportOpen({ plan, building, weekly, usual, year, midMonth, rules 
     setResult(null);
     const d = await send<Reading>(body);
     if (!d) return;
-    setSource({ above: d.above, week: d.week, sheets: d.sheets ?? [], sheet: d.sheet ?? 0 });
+    setAsk(d.ask ?? null);
+    if (d.ask) return setSource({ above: [], week: null, codes: [], sheets: d.sheets ?? [], sheet: d.sheet ?? 0 });
+    setSource({ above: d.above, week: d.week, codes: d.codes, sheets: d.sheets ?? [], sheet: d.sheet ?? 0 });
     setPapers({ found: [...d.jobs, ...d.qualifications], wanted: d.qualifications });
     const term = d.columns.fixedTerm;
     // nobody stays when the season is over
@@ -140,12 +150,17 @@ function StaffImportOpen({ plan, building, weekly, usual, year, midMonth, rules 
     const left = d.columns.vacationLeft;
     await check(d.table, d.columns, days, d.skip, left == null ? leftFromLastYear : leftOfLastYear(d.table.headers[left], toISODate(new Date(), 'Europe/Vienna')), d.qualifications, null);
   }
-  function readFile(sheet?: number) {
+  function readFile(sheet?: number, codes?: Record<string, string>) {
     if (!file.current) return;
     const fd = new FormData();
     fd.append('file', file.current);
     if (sheet !== undefined) fd.append('sheet', String(sheet));
+    if (codes) fd.append('codes', JSON.stringify(codes));
     read(fd);
+  }
+  function readText(codes?: Record<string, string>) {
+    file.current = null;
+    read({ text, codes });
   }
   async function check(t: Table, c: StaffColumns, d = days, s = skip, old = leftFromLastYear, wanted = papers.wanted, basis = vacationBasis) {
     setTable(t);
@@ -288,7 +303,7 @@ function StaffImportOpen({ plan, building, weekly, usual, year, midMonth, rules 
           )}
           <textarea className="input font-mono text-xs min-h-[7rem]" aria-label="Mitarbeiterliste" value={text} onChange={(e) => setText(e.target.value)} placeholder={plan ? 'Name\tMo\tDi\tMi\tDo\tFr\nAnna\t8-16\t8-16\tfrei\t12-20\tUrlaub' : 'Name\tE-Mail\tWochenstunden\tEintritt\nAnna Huber\tanna@firma.at\t38,5\t01.09.2020'} />
           <div className="mt-3 flex flex-col sm:flex-row sm:items-center gap-3">
-            <button className="btn-primary" onClick={() => read({ text })} disabled={busy || !text.trim()}>
+            <button className="btn-primary" onClick={() => readText()} disabled={busy || !text.trim()}>
               {busy ? <Spinner /> : 'Vorschau'}
             </button>
             <label className="text-sm flex flex-col sm:flex-row sm:items-center gap-2 min-w-0">
@@ -318,8 +333,27 @@ function StaffImportOpen({ plan, building, weekly, usual, year, midMonth, rules 
         </p>
       )}
 
+      {ask && !done && <PlanCodes codes={ask} busy={busy} onSubmit={(codes) => (file.current ? readFile(source.sheet, codes) : readText(codes))} />}
+
       {table && !done && (
         <Card title="2. Spalten prüfen">
+          {source.codes.length > 0 && (
+            <p className="text-sm mb-3" data-testid="plan-codes-known">
+              Kürzel im Plan: {source.codes.map((c) => `${c.code} = ${c.times.replace(/-/g, '–')}`).join(', ')}.{' '}
+              <button
+                type="button"
+                className="underline"
+                disabled={busy}
+                onClick={() => {
+                  setAsk(source.codes);
+                  setTable(null);
+                  setResult(null);
+                }}
+              >
+                Ändern
+              </button>
+            </p>
+          )}
           {source.sheets.length > 1 && (
             <div className="mb-3 max-w-sm">
               <Field label="Blatt der Datei" htmlFor="staff-sheet" hint="Jedes Blatt wird für sich übernommen.">
