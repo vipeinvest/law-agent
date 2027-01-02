@@ -273,7 +273,7 @@ function commasSeparate(line: string): boolean {
  * known first name behind the comma turns the two round.
  */
 export function handTyped(text: string): string {
-  const lines = text.split(/\r?\n/);
+  const lines = text.split(/\r?\n/).map((l) => l.replace(/ {3,}/g, '  '));
   const used = lines.filter((l) => l.trim());
   if (!/[;\t"]/.test(text) && !used.some(commasSeparate)) {
     // "Anna Huber - Kassa - 20h - Mo - Fr": the last dash is one of the days
@@ -355,7 +355,7 @@ function withWeek(lines: string[][]): string[][] {
   for (let i = 0; i < Math.min(lines.length, 10); i++) {
     const t = mergeWeek(lines[i], lines.slice(i + 1));
     // opening hours above the list of the people
-    if (t.headers !== lines[i] && lines.slice(i + 1, i + 15).some((r) => headingsIn(r) > 1 && ownTable(lines[i], r))) return lines;
+    if (t.headers !== lines[i] && lines.slice(i + 1, i + 15).some((r) => headingsIn([...new Set(r.map((c) => c.trim()))]) > 1 && ownTable(lines[i], r))) return lines;
     if (t.headers !== lines[i]) return [...lines.slice(0, i), t.headers, ...t.rows];
   }
   return lines;
@@ -639,6 +639,8 @@ function spoken(text: string): Pick<StaffRow, 'lang' | 'langUnknown'> {
 }
 
 /** "Paul Klein, BA" is no surname followed by a first name. */
+/** "Dr. Huber", but "Di Angelo" is a surname. */
+const IN_FRONT = /^(?:(?:[Dd]r|[Mm]ag|[Ii]ng|[Dd]ipl|DI|[Pp]rof)\b[.()]*[ -]?(?:(?:[Ii]ng|[Mm]ed|[Ii]ur|[Pp]hil|[Tt]echn)\b\.? ?)*)+(?=\S)/;
 const TITLES = /,(?: ?(?:dr|mag|ing|di|fh|dipl|ba|bsc|bed|msc|ma|mba|med|bakk|phd|ll\.?[bm]|jun|sen|jr|sr)\b[.()]*)+$/i;
 type Known = Pick<UserRow, 'id' | 'name' | 'email' | 'role' | 'personnel_no' | 'active' | 'invited_at' | 'last_login_at'>;
 
@@ -703,7 +705,8 @@ function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: strin
     const whole = (mister && !isFirstName(mister[1]) ? plain.slice(mister[0].length) : plain).replace(lastFirst ? /^(?:hr|fr)\. ?|^frau (?=\S+ \S)/i : /^(?:(?:hr|fr)\. ?|(?:herrn?|frau) (?=\S+ \S))/i, '');
     // "Huber, Anna", or "Huber Anna" below "Nachname Vorname"
     const swapped = (TITLES.test(whole) ? null : /^([^,]+), ?([^,]+)$/.exec(whole)) ?? (lastFirst ? /^(\S+) (\S+)$/.exec(whole) ?? ((m) => (m && isFirstName(m[2]) ? m : null))(/^(\S+) (\S+ \S+)$/.exec(whole)) : null);
-    const full = first && last ? `${first} ${written === last ? single : last}` : swapped ? `${swapped[2]} ${swapped[1]}` : first && !whole.toLowerCase().includes(first.toLowerCase()) ? `${first} ${whole}` : whole;
+    const title = swapped ? (IN_FRONT.exec(swapped[1])?.[0] ?? '') : '';
+    const full = first && last ? `${first} ${written === last ? single : last}` : swapped ? `${title}${swapped[2]} ${swapped[1].slice(title.length)}` : first && !whole.toLowerCase().includes(first.toLowerCase()) ? `${first} ${whole}` : whole;
     const name = full.trim();
     if (skip.has(i)) return { row: i + 1, state: 'skipped', name: filledCells(r).join(' '), email: '', personnelNo: null, weeklyMinutes: 0, usualHours: true, workDays: [], byRoster: false, startDate: null, probation: null, fixedTerm: null, allIn: false, vacationDays: 0, vacationLeft: null, openingBalanceMinutes: 0, department: null, hourlyCost: null, phone: null, lang: null, birthDate: null };
     // somebody who is free all week works on the usual days

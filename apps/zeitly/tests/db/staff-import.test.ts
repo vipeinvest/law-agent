@@ -7,7 +7,7 @@ vi.mock('next/headers', () => nextHeadersMock());
 import { getLastMails } from '@/lib/mail';
 import * as route from '@/app/api/admin/users/import/route';
 import { isKind } from '@/domain/employment-kind';
-import type { StaffRow } from '@/lib/staff-import';
+import { handTyped, type StaffRow } from '@/lib/staff-import';
 import { contractOn } from '@/domain/contract';
 import { addDays, toISODate } from '@/domain/time';
 import type { Employment } from '@/domain/types';
@@ -1328,5 +1328,14 @@ describe('lists around a plan and lists with dashes', () => {
   it('"Herr" goes where a first name does not follow', async () => {
     expect(said(await rows('Name Vorname;Std\nHerr Huber Franz;40\nAhorn Adam;40')).map((r) => r.split('|')[0])).toEqual(['Franz Huber', 'Adam Ahorn']);
     expect(said(await rows('Nachname, Vorname;Std\nHerr Huber, Franz;40\nAhorn, Adam;40')).map((r) => r.split('|')[0])).toEqual(['Franz Huber', 'Adam Ahorn']);
+  });
+  it('a whole week of leave is no line of headings, and a title goes in front', async () => {
+    expect((await rows('Name;Mo;Di;Mi\nEva;8-12;8-12;8-12\nTom;8-12;8-12;8-12\nUli;Urlaub;Urlaub;Urlaub')).map((r) => r.name)).toEqual(['Eva', 'Tom', 'Uli']);
+    expect((await rows('Dr. Huber, Anton - Küche - 20 Std\nMag. Dr. Koch, Edith - Service - 30 Std\nDi Angelo, Marco - Bar - 30 Std')).map((r) => r.name)).toEqual(['Dr. Anton Huber', 'Mag. Dr. Edith Koch', 'Marco Di Angelo']);
+  });
+  it('a line full of spaces takes no time', () => {
+    const from = performance.now();
+    handTyped(`Huber, 8${' '.repeat(100_000)}x - 20 Std\nKoch, Eva - 30 Std`);
+    expect(performance.now() - from).toBeLessThan(500);
   });
 });
