@@ -18,6 +18,7 @@ import { dayTexts, describeDayHours, fitsWeek, readDays, usualDayHours, type Day
 import type { StaffColumns, StaffField, StaffResult, StaffRow } from '@/lib/staff-import';
 import { whileOpen } from '@/components/after-trial';
 import { describeAway, ListedAbsences } from './ListedAbsences';
+import { ListedWeek } from './ListedWeek';
 
 interface Table {
   headers: string[];
@@ -259,6 +260,7 @@ function StaffImportOpen({ building, weekly, usual, year, midMonth, rules }: { /
   const fullWeeks = [...new Set([...longer.map((r) => r.weeklyMinutes), ...(ofFull ? [2400] : [])])].filter((m) => m <= 2400 && m > rules.normalWeeklyMinutes).sort((a, b) => a - b).slice(0, 3);
   // the ids come in the order of the new rows
   const away = (done && result.rows.filter((r) => r.state === 'new').flatMap((r, i) => (r.away ? [{ id: result.ids[i], name: r.name, away: r.away }] : []))) || [];
+  const timed = (done && result.rows.filter((r) => r.state === 'new').flatMap((r, i) => (r.times && result.ids[i] ? [{ id: result.ids[i], name: r.name, times: r.times }] : []))) || [];
   const apprentices = result?.rows.filter((r) => r.state === 'new' && r.ageUnknown).map((r) => r.name) ?? [];
   const offered = papers.found.filter((i) => !Object.values(columns).includes(i));
   /** The first few jobs, as they stand in the list. */
@@ -575,6 +577,7 @@ function StaffImportOpen({ building, weekly, usual, year, midMonth, rules }: { /
             </table>
           </div>
           {done && away.length > 0 && <ListedAbsences people={away} />}
+          {done && timed.length > 0 && <ListedWeek people={timed} today={toISODate(new Date(), 'Europe/Vienna')} />}
           {done ? (
             <div className="mt-4 flex flex-wrap gap-2">
               <Link href="/admin/mitarbeiter" className="btn-primary">

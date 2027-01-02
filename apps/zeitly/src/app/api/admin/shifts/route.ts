@@ -18,6 +18,7 @@ import { placeFor } from '@/lib/places';
 import { inTx } from '@/lib/locks';
 import { assertProject } from '@/lib/team';
 import { lockQualifications, needsOf, needsSchema } from '@/lib/qualifications';
+import { weekFromList, weekFromListSchema } from '@/lib/week-from-list';
 
 export const dynamic = 'force-dynamic';
 
@@ -28,6 +29,7 @@ const actionSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('open'), shift: openShiftSchema }),
   z.object({ action: z.literal('open_delete'), id: z.string().uuid() }),
   z.object({ action: z.literal('copy'), fromMonday: z.string(), toMonday: z.string(), userIds: z.array(z.string().uuid()).optional(), onHolidays: z.boolean().default(false), absentAsOpen: z.boolean().default(false), as: z.record(z.string().uuid(), z.string().uuid()).optional(), only: z.record(z.string().uuid(), z.array(isoDate).max(7)).optional(), oneOfMany: z.boolean().default(false) }),
+  weekFromListSchema.extend({ action: z.literal('from_times') }),
   z.object({ action: z.literal('check'), monday: z.string() }),
   z.object({ action: z.literal('publish'), monday: z.string(), force: z.boolean().default(false), notify: z.boolean().default(true) }),
   z.object({ action: z.literal('candidates'), id: z.string().uuid(), /** also of other teams */ others: z.boolean().default(false) }),
@@ -63,6 +65,8 @@ export const POST = handler(async (req) => {
       return json({ ok: true });
     case 'copy':
       return json(await copyWeek(db, s, actor, b.fromMonday, b.toMonday, b));
+    case 'from_times':
+      return json(await weekFromList(db, s, actor, b));
     case 'check':
       return json({ checks: await checkWeek(db, s, b.monday), under: await underPlanned(db, s, b.monday) });
     case 'publish': {

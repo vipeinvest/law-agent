@@ -1,0 +1,95 @@
+import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest';
+import { nextHeadersMock, createBench, type Bench } from '../helpers/app';
+
+vi.mock('next/headers', () => nextHeadersMock());
+
+import * as shiftsApi from '@/app/api/admin/shifts/route';
+import * as importApi from '@/app/api/admin/users/import/route';
+import type { StaffRow } from '@/lib/staff-import';
+
+/** The times of a staff list become the first week of the roster. */
+let b: Bench;
+let boss: string;
+const post = async (body: object, api: { POST: typeof shiftsApi.POST } = shiftsApi) => {
+  await b.as(boss);
+  return b.call(api.POST, { body });
+};
+const shift = (days: number[], start: string, end: string, breakMinutes = 0) => ({ days, start, end, breakMinutes });
+const enter = (people: Array<{ userId: string; times: object[] }>, date = '2027-02-01') => post({ action: 'from_times', date, people });
+const plan = async () =>
+  (await b.db.query<{ name: string; date: string; start_time: string; end_time: string; break_minutes: number; status: string }>(`select u.name, x.date, x.start_time, x.end_time, x.break_minutes, x.status from zt_shifts x join zt_users u on u.id = x.user_id where x.deleted_at is null order by x.date, x.start_time, u.name`)).rows.map((x) =>
+    [x.name, x.date.slice(8), x.start_time, x.end_time, x.break_minutes, x.status].join(' '),
+  );
+
+beforeAll(async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime('2027-01-25T05:00:00Z');
+  b = await createBench();
+  boss = await b.addUser('owner', 'Robert Adler');
+  await b.db.query(`update zt_sessions set expires_at = '2099-01-01'`);
+});
+afterAll(async () => {
+  vi.useRealTimers();
+  await b.close();
+});
+beforeEach(async () => {
+  for (const t of ['zt_shifts', 'zt_absences', 'zt_mail_log']) await b.db.query(`delete from ${t}`);
+});
+
+it('reads the shifts of each person out of the list, with the break', async () => {
+  const text = [
+    'Name;Std;Dienstzeit',
+    'Ivana Novak;30;Mo-Fr 7-13',
+    'Eva Klein;38,5;Mo-Fr 8-16:12',
+    'Tom Groß;20;Mo/Mi 7:30-12:30, Di 13-23',
+    'Nora Nacht;16;Fr+Sa 22-6',
+    'Uli Drei;38,5;Mo-Fr',
+    'Lea Lehr;32;Mo-Do 8-16:30, Berufsschule Fr',
+    'Ada Spät;30;Mo-Fr 18-24',
+  ].join('\n');
+  const { table, columns } = (await post({ text }, importApi)).body;
+  const rows = (await post({ table, columns }, importApi)).body.rows as StaffRow[];
+  expect(Object.fromEntries(rows.map((r) => [r.name, r.times]))).toEqual({
+    'Ivana Novak': [shift([1, 2, 3, 4, 5], '07:00', '13:00')],
+    'Eva Klein': [shift([1, 2, 3, 4, 5], '08:00', '16:12', 30)],
+    'Tom Groß': [shift([1, 3], '07:30', '12:30'), shift([2], '13:00', '23:00')],
+    'Nora Nacht': [shift([5, 6], '22:00', '06:00')],
+    'Uli Drei': undefined,
+    'Lea Lehr': [shift([1, 2, 3, 4], '08:00', '16:30', 30)],
+    'Ada Spät': [shift([1, 2, 3, 4, 5], '18:00', '00:00')],
+  });
+});
+
+it('enters them as a draft for one week, without holidays, days off and days that are planned already', async () => {
+  const ivana = await b.addUser('employee', 'Ivana Novak');
+  const eva = await b.addUser('employee', 'Eva Klein', { startDate: '2027-03-24' });
+  const times = [shift([1, 2, 3, 4, 5], '07:00', '13:00')];
+  await b.db.query(`insert into zt_absences (org_id, user_id, type, date_from, date_to, half_day, status) values ($1,$2,'vacation','2027-02-02','2027-02-02',false,'approved')`, [b.orgId, ivana]);
+  await post({ action: 'upsert', shift: { userId: ivana, date: '2027-02-03', start: '09:00', end: '12:00', breakMinutes: 0 } });
+  // any day of the week will do
+  const first = await enter([{ userId: ivana, times }], '2027-02-04');
+  expect([first.status, first.body]).toEqual([200, { monday: '2027-02-01', added: 3, left: 2 }]);
+  expect(await plan()).toEqual(['Ivana Novak 01 07:00 13:00 0 draft', 'Ivana Novak 03 09:00 12:00 0 draft', 'Ivana Novak 04 07:00 13:00 0 draft', 'Ivana Novak 05 07:00 13:00 0 draft']);
+  // a second click adds nothing
+  expect((await enter([{ userId: ivana, times }])).body).toMatchObject({ added: 0, left: 5 });
+  // Easter Monday is free, and Eva starts on Wednesday the week before
+  await b.db.query(`delete from zt_shifts`);
+  expect((await enter([{ userId: eva, times }], '2027-03-22')).body).toMatchObject({ added: 3, left: 2 });
+  expect((await enter([{ userId: eva, times }], '2027-03-29')).body).toMatchObject({ added: 4, left: 1 });
+  expect((await b.db.query(`select 1 from zt_mail_log`)).rows).toHaveLength(0);
+  expect((await b.db.query<{ n: number }>(`select count(*)::int as n from zt_audit_log where action = 'shift.from_list'`)).rows[0].n).toBe(4);
+});
+
+it('both parts of a day, and only people this manager plans for', async () => {
+  const lead = await b.addUser('manager', 'Lena Leitner');
+  const own = await b.addUser('employee', 'Olga Eigen', {}, lead);
+  const other = await b.addUser('employee', 'Franz Fremd');
+  const parts = [shift([1], '05:00', '08:00'), shift([1], '17:00', '20:00')];
+  await b.as(lead);
+  expect((await b.call(shiftsApi.POST, { body: { action: 'from_times', date: '2027-02-01', people: [{ userId: own, times: parts }, { userId: other, times: parts }] } })).status).toBe(403);
+  expect(await plan()).toEqual([]);
+  await b.as(lead);
+  expect((await b.call(shiftsApi.POST, { body: { action: 'from_times', date: '2027-02-01', people: [{ userId: own, times: parts }] } })).body).toMatchObject({ added: 2, left: 0 });
+  await b.as(own);
+  expect((await b.call(shiftsApi.POST, { body: { action: 'from_times', date: '2027-02-01', people: [{ userId: own, times: parts }] } })).status).toBe(401);
+});

@@ -33,6 +33,7 @@ import { listQualifications } from './qualifications';
 import { assertRoom } from './trial';
 import { SERVICE_YEARS } from './upcoming';
 import { insertVacationBooking } from './vacation';
+import type { ListedTime } from './week-from-list';
 
 export const MAX_STAFF = 200;
 
@@ -88,6 +89,8 @@ export interface StaffRow {
   /** The list says nothing about the hours. */
   usualHours: boolean;
   /** The list says which part of a full week it is, so the hours depend on how long that is in the company. */
+  /** The times of the list, for the first week of the roster. */
+  times?: ListedTime[];
   ofFull?: true;
   /** … and the times next to it only go with that share of 40 hours. */
   fitsForty?: true;
@@ -461,6 +464,17 @@ function schoolDays(text: string): { rest: string; days: number[] | null } | nul
   }
   return after && /^(geblockt|block\p{L}*|im block|)$/iu.test(after[2]) ? { rest: after[1], days: null } : null;
 }
+/** The shifts that go with these times, days of the same times together. The break is for what lasts longer than six hours in one go. */
+function listedTimes(text: string, pause: number): ListedTime[] | undefined {
+  const out = new Map<string, ListedTime>();
+  for (const [day, parts] of Object.entries(parseDayTimes(text) ?? {}))
+    for (const x of parts) {
+      const end = x.to === '24:00' ? '00:00' : x.to;
+      const same = out.get(`${x.from} ${end}`) ?? { days: [], start: x.from, end, breakMinutes: parts.length === 1 && spanLength(x) > 360 ? Math.floor(pause) : 0 };
+      out.set(`${x.from} ${end}`, { ...same, days: [...same.days, Number(day)] });
+    }
+  return out.size ? [...out.values()] : undefined;
+}
 /** Opening hours and the hours of the contract: what lies between them is the break of the days over six hours, if it can be one. In whole minutes, so that the week is as in the contract. */
 function withBreak(text: string, weeklyMinutes: number): { hours: DayHours; pause: number } | null {
   const times = parseDayTimes(text);
@@ -764,6 +778,7 @@ function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: strin
       if (!hours && row.ofFull && defaults.weeklyMinutes < 2400 && fitting(weekHours(share ? `${share}%` : hoursText) ?? 0)) row.fitsForty = true;
       const open = hours ? null : withBreak(cell('workDays'), row.weeklyMinutes);
       if (open) row.pause = open.pause;
+      row.times = listedTimes(cell('workDays'), hours && fitsWeek(Object.keys(hours).map(Number), row.weeklyMinutes, lengthsOf(cell('workDays'), 0, true) ?? {}) ? 0 : (open?.pause ?? 30));
       if (hours || open) row.dayHours = new Set(Object.values(hours ?? open!.hours)).size > 1 ? (hours ?? open!.hours) : undefined;
       // the hours of the week may stand there once more
       else if (!(vague && Object.values(vague).every((m) => m === row.weeklyMinutes)) && (times || hoursText)) (row.datesLeftOut ??= []).push(`Zeiten „${cell('workDays')}“ ergeben nicht ${formatMinutes(row.weeklyMinutes)} h pro Woche, ${row.dayHours ? 'es gelten die üblichen Tageslängen' : 'die Tage sind gleich lang verteilt'}`);

@@ -8,7 +8,7 @@ import { expect, test, type APIRequestContext, type Browser, type BrowserContext
 import { restAtThisHour } from '../tests/helpers/rest';
 import { setOffline } from './offline';
 import { signIn } from './sign-in';
-import { statutoryHolidaysAT } from '../src/domain/holidays';
+import { holidayMap, statutoryHolidaysAT } from '../src/domain/holidays';
 import { addDays, weekStart } from '../src/domain/time';
 import { payslipPdf } from '../tests/helpers/payslips';
 
@@ -5393,6 +5393,31 @@ test('somebody new who is entered a few days late has an account from the first 
   await start.fill(back(5));
   await expect(track).toHaveValue(back(10));
   await boss.close();
+});
+
+test('staff list with times: one tap makes them the first week of the roster', async ({ browser }) => {
+  const ctx = await ownerContext(browser, { width: 360, height: 800 });
+  const page = await ctx.newPage();
+  const tag = (Date.now() % 1e6).toString().replace(/\d/g, (d) => 'abcdefghij'[Number(d)]);
+  // a week of its own, without a holiday
+  let monday = addDays(weekStart(today), 56);
+  while ([0, 1, 2, 3, 4].some((n) => holidayMap([Number(addDays(monday, n).slice(0, 4))]).has(addDays(monday, n)))) monday = addDays(monday, 7);
+  await page.goto('/admin/mitarbeiter/import');
+  await page.waitForLoadState('networkidle');
+  await page.getByLabel('Mitarbeiterliste').fill(`Name\tStunden/Woche\tDienstzeit\nIvana ${tag}\t30\tMo-Fr 7-13\nEva ${tag}\t20\tMo-Fr`);
+  await page.getByRole('button', { name: 'Vorschau' }).click();
+  await page.getByRole('button', { name: '2 Personen anlegen' }).click();
+  const week = page.getByTestId('staff-week');
+  await expect(week).toContainText(`Bei einer Person stehen feste Zeiten, z. B. Ivana ${tag} Mo–Fr 7:00–13:00.`);
+  await week.getByLabel('Woche mit dem').fill(addDays(monday, 2));
+  await week.getByRole('button', { name: 'In den Dienstplan eintragen' }).click();
+  await expect(week).toContainText('5 Schichten sind in der Woche ab');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/woche-import.png`, fullPage: true });
+  await week.getByRole('link', { name: 'Zum Dienstplan' }).click();
+  await page.waitForURL(`**/admin/dienstplan?w=${monday}`);
+  await expect(page.getByText(`Ivana ${tag}`).first()).toBeVisible();
+  await ctx.close();
 });
 
 test('staff list typed with dashes: a free contract brings no vacation', async ({ browser }) => {
