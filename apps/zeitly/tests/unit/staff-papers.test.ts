@@ -43,3 +43,8 @@ describe('what somebody works as', () => {
     expect(Date.now() - start).toBeLessThan(300);
   });
 });
+it('a job written for everybody stays one job', () => {
+  for (const job of ['Kaufmann/frau', 'Verkäufer/innen', 'Verkäufer/-in', 'Ein/Verkauf', 'Ein-/Verkauf', 'Hausmeister/in']) expect(jobNames([job]).flat()).toHaveLength(1);
+  expect(jobNames(['Hausmeister/in, Fahrer/in'])[0]).toHaveLength(2);
+  expect(jobNames(['Bar/Küche'])[0]).toEqual(['Bar', 'Küche']);
+});

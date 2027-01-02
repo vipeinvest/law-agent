@@ -58,8 +58,9 @@ const keyOf = (job: string) => wordsOf(job).map((w) => w.key).join(' ');
 /** "Trainer / Empfang" are two jobs, "Klasse B, C" and "LKW/PKW" are none of their own. */
 function jobsIn(cell: string): string[] {
   const text = /^[-–—\s]*$/.test(cell) ? '' : cell.normalize('NFC').trim().replace(/\s+/g, ' ').slice(0, 60).trim();
-  const parts = text.split(/[,;/+]/).map((p) => p.trim());
-  const apart = parts.every((p) => /^\p{L}[\p{L}\d .:*&()-]+[^-]$/u.test(p) && p !== p.toUpperCase());
+  // "Kaufmann/frau" and "Ein-/Verkauf" are one
+  const parts = text.split(/[,;+]|(?<!(?:^|[ ,;+])(?:Ein|An|Vor|Nach|Auf|Ab|Innen|Außen)|-)\/(?! ?-?\p{Ll})/u).map((p) => p.trim());
+  const apart = parts.every((p) => /^\p{L}[\p{L}\d .:*&()/-]+[^-]$/u.test(p) && p !== p.toUpperCase());
   return apart ? parts : text ? [text] : [];
 }
 
