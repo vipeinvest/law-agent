@@ -81,7 +81,9 @@ export function mergeWeek(headers: string[], rows: string[][]): { headers: strin
   // the dates of the days may stand in a line of their own, or next to the other headings
   const dates = rows.find((r) => datesBelow(raw(r), days));
   const names = Array.from({ length: Math.max(headers.length, dates?.length ?? 0) }, (_, i) => headers[i]?.trim() || (inWeek(i) ? '' : (dates?.[i] ?? '')));
-  const people = rows.filter((r) => r !== dates).map((r) => r.map((c, i) => (inWeek(i) ? tidy(c).replace(FOUR_DIGITS, '$1:$2-$3:$4') : c)));
+  // the days once more above the next department: only its name is left
+  const again = (r: string[]) => !!weekIn(r) && weekIn(r)!.first === first;
+  const people = rows.filter((r) => r !== dates).map((r) => (again(r) ? r.map((c, i) => (inWeek(i) ? '' : c)) : r)).map((r) => r.map((c, i) => (inWeek(i) ? tidy(c).replace(FOUR_DIGITS, '$1:$2-$3:$4') : c)));
   const put = (change: (c: string) => string) => people.forEach((r) => r.forEach((c, i) => inWeek(i) && (r[i] = change(c))));
   const all = () => people.flatMap(raw).filter((c) => !FREE.test(c));
   // next to times "F" is free, but the early duty where others have "S" or "N"
@@ -117,6 +119,9 @@ export function mergeWeek(headers: string[], rows: string[][]): { headers: strin
     return [...groups.map((g) => `${spans(g.days)[0]}${g.text && ` ${g.days.length > 1 && LENGTH.test(g.text) ? 'je ' : ''}${g.text}`}`), ...(at.length ? [`Berufsschule ${spans(at).join(', ')}`] : [])].join(', ');
   };
   const merge = (r: string[], text: string) => [...Array.from({ length: first }, (_, i) => r[i] ?? ''), text, ...r.slice(first + days.length)];
+  // "Küche" stands where the others have "Name"
+  const sections = first === 1 && !!names[0] && rows.some((r) => again(r) && r[0]?.trim() && r[0].trim() !== names[0]);
+  if (sections) return { headers: merge(['Name'], WEEK_HEADING), rows: [[names[0]], ...people].map((r) => merge(r, joined(r))) };
   return { headers: merge(names, WEEK_HEADING), rows: people.map((r) => merge(r, joined(r))) };
 }
 

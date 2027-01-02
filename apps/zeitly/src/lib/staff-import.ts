@@ -350,6 +350,32 @@ export interface StaffTable {
   above: string[];
 }
 
+const IN_FRONT_OF_GROUP = /^(?:abteilung|abt\.|bereich|team|filiale|standort|station|gruppe)(?: ?[:–-] ?| )(?=\S)/i;
+/** What companies call their departments; a single word may as well be a name. */
+const DEPARTMENT = /empfang|rezeption|küche|service|^bar$|schank|theke|saal|restaurant|café|housekeeping|zimmer|etage|reinigung|abwasch|spüle|verwaltung|büro|office|buchhaltung|einkauf|verkauf|kass[ae]|lager|logistik|versand|zustellung|fuhrpark|produktion|fertigung|werkstatt|montage|technik|backstube|konditorei|feinkost|filiale|pflege|station|ambulanz|ordination|labor|therapie|wellness|^spa$|fitness|kurse|garten|krippe|kindergarten|hort|portier|security|außendienst|innendienst|marketing/i;
+/** Kinds of contracts and remarks stand between the lines as well. */
+const NO_DEPARTMENT = /^(?:name|namen?|aushilf|lehrling|vollzeit|teilzeit|geringf|stamm|mitarbeiter|personal|angestellt|arbeiter|urlaub|krank|springer|leasing|(?:früh|spät|nacht|tag)(?:dienst|schicht)?$)/i;
+/** The department of each person by the lines between them, such as "Küche"; null when there are none. */
+function groupsOf(rows: string[][], asides: number[], above: string[]): string[] | null {
+  const named = (text: string) => ({ name: text.replace(IN_FRONT_OF_GROUP, '').replace(/ ?:$/, '').trim(), sure: IN_FRONT_OF_GROUP.test(text) });
+  const isGroup = (text: string) => ((g) => !!g.name && g.name.length <= 40 && !/\d{2}|[:;„]/.test(g.name) && !NO_DEPARTMENT.test(g.name) && !isTotal(text) && (g.sure || (!isFirstName(g.name) && !/\b(?:bitte|nur|ohne|alle)\b/i.test(g.name))))(named(text));
+  const clear = (text: string) => isGroup(text) && (named(text).sure || DEPARTMENT.test(named(text).name));
+  const last = above.at(-1) ?? '';
+  const lines = new Map(asides.flatMap((i) => ((c) => (c.length === 1 && isGroup(c[0]) ? [[i, c[0]] as const] : []))(filledCells(rows[i]))));
+  if (![...lines.values()].some(clear)) return null;
+  let now = clear(last) ? named(last).name : '';
+  return rows.map((_, i) => (lines.has(i) ? (now = named(lines.get(i)!).name) : now));
+}
+/** A cell merged over several people comes with the first of them only. */
+function unmerged(headers: string[], rows: string[][], asides: number[]): string[][] {
+  const at = headers.findIndex((h) => NEEDLES.some(([f, fits]) => f === 'department' && fits(h.trim().toLowerCase())));
+  const people = rows.flatMap((r, i) => (asides.includes(i) ? [] : [r]));
+  const names = people.map((r) => r[at]?.trim() ?? '').filter(Boolean);
+  if (at < 0 || !people[0]?.[at]?.trim() || names.length < 2 || new Set(names).size < names.length || people.length < names.length * 2) return rows;
+  let now = '';
+  return rows.map((r, i) => (asides.includes(i) ? r : r.map((c, j) => (j === at ? (now = c.trim() || now) : c))));
+}
+
 /** The plan of a week has a column for each day: one with all of them instead. */
 function withWeek(lines: string[][]): string[][] {
   for (let i = 0; i < Math.min(lines.length, 10); i++) {
@@ -384,13 +410,15 @@ export function staffTable(lines: string[][]): StaffTable {
   const more = people.filter((r) => filledCells(r).length > 1).length * 2 >= people.length;
   const headers = used.map((c, i) => names[c] || `Spalte ${i + 1}`);
   const asides = people.flatMap((r, i) => (isAside(r, more) ? [i] : []));
-  const rows = writtenOut(people.map((r) => used.map((c) => r[c] ?? '')), asides);
+  const above = raw.slice(0, Math.max(at, 0)).map((r) => filledCells(r).join(' ')).filter(Boolean);
+  const rows = unmerged(headers, writtenOut(people.map((r) => used.map((c) => r[c] ?? '')), asides), asides);
+  const groups = headers.some((h) => NEEDLES.some(([f, fits]) => f === 'department' && fits(h.toLowerCase()))) ? null : groupsOf(rows, asides, above);
   const today = new Date().toISOString().slice(0, 10);
   return {
-    headers,
-    rows,
+    headers: groups ? [...headers, 'Abteilung'] : headers,
+    rows: groups ? rows.map((r, i) => [...r, asides.includes(i) ? '' : groups[i]]) : rows,
     skip: rows.flatMap((r, i) => (asides.includes(i) || hasLeft(r, headers, today) ? [i] : [])),
-    above: raw.slice(0, Math.max(at, 0)).map((r) => filledCells(r).join(' ')).filter(Boolean),
+    above: groups && groups[0] && !asides.includes(0) ? above.slice(0, -1) : above,
   };
 }
 /** The sheet with the people: the one with the most headings, otherwise the first. Numbers do not count: a list of contacts has several. */
