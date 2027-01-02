@@ -128,6 +128,6 @@ it('a time with "Uhr" is a time, and midnight may be 24:00', () => {
   expect(parseDayTimes('Sa 24:00-6:00')).toEqual({ 6: [{ from: '00:00', to: '06:00' }] });
 });
 it('half days are meant only where nothing else is said', () => {
-  for (const text of ['halbtags', 'Mo-Fr vormittags', 'Mo, Mi, Fr vormittags', 'nur nachmittags', 'Mo-Di, Mi vormittag', 'Di-Do, Fr nachmittags', 'Mo, Mi abends', 'Fr-Sa abends']) expect(halfDays(text), text).toBe(true);
+  for (const text of ['Mo-Fr vormittags, Sa vormittags', 'Mo-Mi vormittags, Do+Fr nachmittags', 'Mo-Fr halbtags, Sa halbtags', 'halbtags', 'Mo-Fr vormittags', 'Mo, Mi, Fr vormittags', 'nur nachmittags', 'Mo-Di, Mi vormittag', 'Di-Do, Fr nachmittags', 'Mo, Mi abends', 'Fr-Sa abends']) expect(halfDays(text), text).toBe(true);
   for (const text of ['Mo-Fr, Sa vormittag', 'Mo-Fr und Sa vormittags', 'abends', 'Mo-Fr', 'Mo-Fr abends', 'Di-Sa abends', 'Mo-Do, Fr vormittag', 'Mo bis Do, Fr vormittags', 'Mo bis Fr und Sa Vormittag']) expect(halfDays(text), text).toBe(false);
 });

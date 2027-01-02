@@ -6,7 +6,7 @@ import type { DbClient } from '@/db/client';
 import { parseEuro } from '@/domain/costs';
 import { parseDays, parseHours } from '@/domain/hours';
 import { CASUAL, isMarginal, isWageColumn, marginalMinutes } from '@/domain/employment-kind';
-import { daysByNumber, halfDays, onlyWhenCalled, parseDayLengths, parseDayTimes, parseWorkDays, saysNoDays, spanLength, twoLengths, weekInDays, weeksInTurn } from '@/domain/work-days';
+import { daysByNumber, halfDays, onlyWhenCalled, parseDayLengths, parseDayTimes, parseWorkDays, looseDays, saysNoDays, spanLength, twoLengths, weekInDays, weeksInTurn } from '@/domain/work-days';
 import { addDays, addYears, formatMinutes, toISODate } from '@/domain/time';
 import { isJob, jobColumns, paperColumns, paperIn, paperName } from '@/domain/staff-papers';
 import { READINESS_WEEK, describeDays } from '@/domain/contract';
@@ -384,16 +384,17 @@ export function guessColumns(t: { headers: string[]; rows: string[][]; skip?: nu
   take('phone', heads.findIndex((h, i) => !taken.has(i) && /^spalte \d+$/.test(h) && mostly(i, (c) => /^(\+|0[1-9])[\d /()-]{6,}$/.test(c) && c.replace(/\D/g, '').length >= 9)));
   // "20 Std" are hours and "Mo-Fr" are days, unless the heading speaks of others
   take('weeklyHours', heads.findIndex((h, i) => !taken.has(i) && !otherHours(h) && rows.some((r) => HOURS.test(r[i] ?? '')) && mostly(i, (c) => weekHours(c) !== null)));
-  const daysIn = (heading: RegExp, read: (c: string) => boolean) => heads.findIndex((h, i) => !taken.has(i) && heading.test(h) && !/frei|ruhe|putz|kürzel|geschlossen|urlaub|schul|liefer|notdienst|bereitschaft/.test(h) && mostly(i, read));
+  const daysIn = (heading: RegExp, read: (c: string) => boolean) => heads.findIndex((h, i) => !taken.has(i) && heading.test(h) && !/frei|ruhe|putz|kürzel|geschlossen|urlaub|schul|liefer|notdienst|bereitschaft|zusatz|extra|journal/.test(h) && mostly(i, read));
   const hasDays = (c: string) => parseWorkDays(schoolDays(c)?.rest ?? c) !== null;
   const aboutElse = (c: string) => !!c && !hasDays(c) && !saysNoDays(c) && !/\d|(?<!\p{L})(?:mo|di|mi|do|fr|sa|so)(?!\p{L})/iu.test(c);
   const DAYS = /^spalte \d+$|^az$|tag|dienst|arbeit|wann|einsatz|woche|plan|zeit/;
   const columnsInTurn = [
-    daysIn(DAYS, hasDays),
+    daysIn(DAYS, (c) => hasDays(c) && !looseDays(c)),
     // the one shift of each person, like "Nachtschicht", says nothing about the days
     daysIn(/schicht/, (c) => hasDays(c) && !/^(?:früh|spät|nacht|tag|nachmittags?)[ -]?(?:schicht|dienst)?$/i.test(c)),
     // only when on a day: it still says who works half days, unless it is about something else, like the kitchen
-    ((i) => (rows.some((r) => aboutElse(filled(r[i]))) ? -1 : i))(daysIn(DAYS, (c) => hasDays(c) || saysNoDays(c))),
+    ((i) => (rows.some((r) => aboutElse(filled(r[i]))) ? -1 : i))(daysIn(DAYS, (c) => (hasDays(c) && !looseDays(c)) || saysNoDays(c))),
+    daysIn(DAYS, hasDays),
   ];
   take('workDays', columnsInTurn.find((i) => i >= 0) ?? -1);
   // days off taken or a yes stand below "ZA" as well; hours show by a sign or as a time of the clock
@@ -563,7 +564,7 @@ function parentalLeave(text: string): { from: string | null; to: string | null }
 }
 const APPRENTICE = /\blehrling(?!s\p{L})|\blehrjahr|\bauszubildende|\bazubi/iu;
 
-function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: string, defaults: Employment, usual: { defaultDayHours?: DayHours | null }): StaffRow[] {
+function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: string, defaults: Employment, usual: { defaultDayHours?: DayHours | null }, /** names of the departments there are, in small letters */ taken: Set<string>): StaffRow[] {
   const { columns, table } = req;
   const skip = new Set(req.skip);
   const papers = [...new Set(req.qualifications)].filter((i) => !Object.values(columns).includes(i) && paperName(table.headers[i] ?? ''));
@@ -619,7 +620,9 @@ function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: strin
     if (three) wrong('workDays', 'Drei Wochen im Wechsel gehen nur nach Dienstplan. Schreib „Dienstplan“ in die Spalte');
     const few = daysByNumber(cell('workDays'), true) ? 'Welche Tage? Schreib z. B. Mo–Do oder Dienstplan' : 'Arbeitstage unklar, z. B. Mo–Fr oder Dienstplan';
     const days = read<number[] | 'plan' | null>('workDays', null, (t) => (three ? 'plan' : (parseWorkDays(t) ?? daysByNumber(t, defaults.targetMode === 'plan'))), few, saysNoDays(cell('workDays')) ? '' : cell('workDays'));
-    const casual = r.some((c) => CASUAL.test(c.trim()));
+    // how somebody is employed; "TZ" below "Kürzel" is a person
+    const kinds = r.filter((_, j) => !/kürzel|kurz|initial|code|zeichen|login|benutzer/i.test(table.headers[j] ?? '')).map((c) => c.trim());
+    const casual = kinds.some((c) => CASUAL.test(c));
     // without hours, whoever comes when needed has no week to fill
     const called = casual || onlyWhenCalled(cell('workDays'));
     // a number of days says nothing against the roster
@@ -640,19 +643,21 @@ function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: strin
       const why = either ? `kann ${either.join(' oder ')} Stunden heißen` : `sagt nicht, ${parseDayTimes(cell('workDays'), true) ? 'wie lang die Tage sind' : 'ob ein Tag oder die Woche gemeint ist'}`;
       wrong('workDays', `Wochenstunden fehlen: „${cell('workDays')}“ ${why}`);
     }
-    else if (!hoursText && !timed && !byRoster && !called && !r.some((c) => /^(?:vollzeit|vz|100 ?%)$/i.test(c.trim()))) {
+    else if (!hoursText && !timed && !byRoster && !called && !kinds.some((c) => /^(?:vollzeit|vz|100 ?%)$/i.test(c))) {
       // it may stand next to the days: "vormittags" and "Mo-Fr"
       const half = halfDays(cell('workDays')) ? cell('workDays') : r.find((c, j) => !/schul|erreich|tel|kontakt|notiz|bemerk/i.test(table.headers[j] ?? '') && /^(?:nur |immer )?(?:halbtags|vormittags?|nachmittags?)$/i.test(c.trim()))?.trim();
       if (half) wrong('workDays', `Wochenstunden fehlen: „${half}“ sagt nicht, wie viele es sind`);
-      else if (Array.isArray(days) && defaults.weeklyMinutes > days.length * 720) wrong('weeklyHours', `Wochenstunden fehlen: Für ${days.length === 1 ? 'einen Tag' : `${days.length} Tage`} in der Woche sind ${formatMinutes(defaults.weeklyMinutes)} h zu viel`);
+      else if (Array.isArray(days) && defaults.weeklyMinutes > workDays.length * 720) wrong('weeklyHours', `Wochenstunden fehlen: Für ${workDays.length === 1 ? 'einen Tag' : `${workDays.length} Tage`} in der Woche sind ${formatMinutes(defaults.weeklyMinutes)} h zu viel`);
     }
     if (!errors.length && !hoursText && !timed && !called) {
-      const less = r.some(isMarginal) ? 'geringfügig beschäftigt ist' : r.some((c) => /^(?:teilzeit|tz)$/i.test(c.trim())) ? 'in Teilzeit arbeitet' : null;
+      const less = kinds.some(isMarginal) ? 'geringfügig beschäftigt ist' : kinds.some((c) => /^(?:teilzeit|tz)$/i.test(c)) ? 'in Teilzeit arbeitet' : null;
       if (less) wrong('weeklyHours', `Wochenstunden fehlen: Wer ${less}, hat keine ${formatMinutes(defaults.weeklyMinutes)} h`);
     }
     const inTurn = weeksInTurn(cell('workDays'));
     const perWeek = inTurn ? 4.5 : workDays.length;
     const weeklyMinutes = read('weeklyHours', timed || (called ? 0 : defaults.weeklyMinutes), (t) => weekHours(/^\d+([.,]\d+)?$/.test(share) ? `${share}%` : t, defaults.weeklyMinutes), 'Wochenstunden unklar, z. B. 38,5', hoursText);
+    // "Wochenende" may be about extra duties
+    if (hoursText && !errors.length && !byRoster && looseDays(cell('workDays')) && weeklyMinutes > workDays.length * 720) wrong('workDays', `${formatMinutes(weeklyMinutes)} h sind für ${workDays.length === 1 ? 'einen Tag' : `${workDays.length} Tage`} in der Woche zu viel. Stimmen die Arbeitstage („${cell('workDays')}“)?`);
     const inHours = (f: StaffField) => /(?<!\p{L})(h|std|stunden)(?!\p{L})/u.test(heading(f)) || /\d ?(h|std\.?|stunden)$/i.test(cell(f));
     const vacation = (f: 'vacationDays' | 'vacationLeft') => (s: string) => {
       if (!inHours(f)) return ((n) => (n === null ? null : onOwnDays(n, perWeek, req.vacationBasis)))(parseDays(s));
@@ -675,7 +680,7 @@ function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: strin
       workDays,
       byRoster,
       ...(casual && { casual }),
-      ...(r.some(isMarginal) && { marginal: true as const, ...((minutes) => minutes && { monthMinutes: minutes })(marginalMinutes(parseEuro((r[wage] ?? '').replace(/ ?(\/|pro|je) ?(h|std\.?|stunde)$/i, '')))) }),
+      ...(kinds.some(isMarginal) && { marginal: true as const, ...((minutes) => minutes && { monthMinutes: minutes })(marginalMinutes(parseEuro((r[wage] ?? '').replace(/ ?(\/|pro|je) ?(h|std\.?|stunde)$/i, '')))) }),
       ...(r.some((c, j) => (TRUCK_JOB.test(c.trim()) && !ONLY_CARS(c)) || (TRUCK_PAPER.test(table.headers[j] ?? '') && filled(c) && !NO_PAPER.test(c.trim()))) && { driver: true as const }),
       startDate,
       probation: null,
@@ -685,7 +690,7 @@ function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: strin
       ...(listed && { vacationSaid: { days: listed, perWeek, due: weeks as 5 | 6 } }),
       ...((['vacationDays', 'vacationLeft'] as const).some((f) => cell(f) && inHours(f)) && { vacationInHours: true as const }),
       openingBalanceMinutes: read('balance', 0, (s) => ((n) => (n !== null && Math.abs(n) <= 60000 ? n : null))(parseHours(s, { signed: true })), 'Startsaldo unklar, z. B. 12,5 oder -3'),
-      ...(EVERYWHERE.test(cell('department')) ? { department: null, everywhere: cell('department') } : { department: cell('department') || null }),
+      ...(EVERYWHERE.test(cell('department')) && !taken.has(cell('department').toLowerCase()) ? { department: null, everywhere: cell('department') } : { department: cell('department') || null }),
       hourlyCost: read<number | null>('hourlyCost', null, (s) => ((n) => (n !== null && n <= 1000 ? n : null))(parseEuro(s.replace(/ ?(\/|pro|je) ?(h|std\.?|stunde)$/i, ''))), 'Kostensatz unklar, z. B. 28,50'),
       allIn: ALL_IN.test(cell('allIn')) || (/^all[- ]?in/.test(heading('allIn')) && /^(ja?|x|✓|1|yes)$/i.test(cell('allIn'))),
       birthDate: null,
@@ -843,10 +848,11 @@ export async function importStaff(db: DbClient, s: Session, actor: AuditActor, r
   const defaults: Employment = { ...DEFAULT_EMPLOYMENT, weeklyMinutes: rules.normalWeeklyMinutes, workDays: req.workDays ?? usualDays(rules), ...((req.byRoster ?? rules.defaultByRoster) ? { targetMode: 'plan' as const } : {}) };
   const today = toISODate(new Date(), s.org.time_zone);
   const people = async (c: DbClient) => (await c.query<Known>(`select id, name, email, role, personnel_no, active, invited_at, last_login_at from zt_users where org_id = $1`, [s.org.id])).rows;
+  const departmentsOf = async (c: DbClient) => new Map((await c.query<{ id: string; name: string }>(`select id, name from zt_departments where org_id = $1`, [s.org.id])).rows.map((d) => [d.name.toLowerCase(), d.id]));
   const untold = (known: Known[], rows: StaffRow[]) => known.filter((u) => u.active && u.email && !u.invited_at && !u.last_login_at && rows.some((r) => r.state !== 'error' && r.state !== 'skipped' && r.email === u.email!.toLowerCase()));
   if (req.dryRun) {
     const known = await people(db);
-    const rows = readRows(req, known, today, defaults, usual);
+    const rows = readRows(req, known, today, defaults, usual, new Set((await departmentsOf(db)).keys()));
     withLeads(rows, req, known);
     await assertRoom(db, s.org, rows.filter((r) => r.state === 'new').length);
     return { dryRun: true, rows, askVacation: asksVacation(rows), created: 0, ids: [], invitable: rows.filter((r) => r.state === 'new' && r.email).length + untold(known, rows).length, invited: 0, notSent: [] };
@@ -855,14 +861,14 @@ export async function importStaff(db: DbClient, s: Session, actor: AuditActor, r
     // two saves of the same list at the same time: the second one finds everybody there
     await c.query(`select id from zt_orgs where id = $1 for update`, [s.org.id]);
     const known = await people(c);
-    const list = readRows(req, known, today, defaults, usual);
+    const departments = await departmentsOf(c);
+    const list = readRows(req, known, today, defaults, usual, new Set(departments.keys()));
     const leads = withLeads(list, req, known);
     if (req.longWeek === undefined && list.some((r) => r.state === 'new' && r.weeks)) throw new ApiError(400, 'Bitte angeben, ob diese Woche die lange oder die kurze ist.');
     if (req.vacationBasis === undefined && asksVacation(list)) throw new ApiError(400, 'Bitte angeben, wie die Urlaubstage in der Liste gezählt sind.');
     const ids = new Map(list.map((r) => [r.row, randomUUID()]));
     await assertRoom(c, s.org, list.filter((r) => r.state === 'new').length);
     const made: string[] = [];
-    const departments = new Map((await c.query<{ id: string; name: string }>(`select id, name from zt_departments where org_id = $1`, [s.org.id])).rows.map((d) => [d.name.toLowerCase(), d.id]));
     for (const name of new Set(list.filter((x) => x.state === 'new' && x.department).map((x) => x.department!))) {
       if (departments.has(name.toLowerCase())) continue;
       const { rows: d } = await c.query<{ id: string; name: string }>(`insert into zt_departments (org_id, name) values ($1,$2) on conflict (org_id, lower(name)) do update set name = zt_departments.name returning id, name`, [s.org.id, name]);

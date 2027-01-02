@@ -446,7 +446,7 @@ function StaffImportOpen({ building, weekly, usual, year, midMonth, rules }: { /
             <p className="text-sm rounded-lg px-3 py-2 mt-2 bg-amber-50 text-amber-900 [overflow-wrap:anywhere]" data-testid="staff-marginal">
               {marginal.some((r) => r.monthMinutes) && (
                 <span className="block">
-                  Geringfügig beschäftigt, höchstens: {marginal.filter((r) => r.monthMinutes).map((r) => `${r.name} ${fmtH(r.monthMinutes!)}`).join(', ')} im Monat. Das geht sich mit dem Stundenlohn bis 551,10 € aus. Der Dienstplan warnt, bevor es mehr wird. Der Lohn selbst wird nicht gespeichert.
+                  Geringfügig beschäftigt, höchstens: {marginal.filter((r) => r.monthMinutes).map((r) => `${r.name} ${fmtH(r.monthMinutes!)}`).join(', ')} im Monat. Das geht sich mit dem Stundenlohn bis 551,10 € aus. Der Dienstplan warnt, bevor es mehr wird. {columns.hourlyCost == null && 'Der Lohn selbst wird nicht gespeichert.'}
                 </span>
               )}
               {marginal.some((r) => !r.monthMinutes) && (

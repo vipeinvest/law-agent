@@ -76,11 +76,9 @@ export async function whoCanFill(db: DbClient, s: Session, day: string): Promise
 /** `ask`: it only works with something speaking against it, which is for a person to decide; `hours`: whoever could come has no hours left; `days`: they have that weekday off. */
 export type Filled = { userId: string; name: string; /** what the shift was planned for, to take it back */ departmentId: string | null } | { userId: null; why: 'asked' | 'over' | 'ask' | 'days' | 'hours' | 'nobody' };
 
-/** What is still open in these days, in minutes. */
-async function openMinutes(db: DbClient, orgId: string, from: string, to: string, which: (x: ShiftRow) => boolean): Promise<number> {
-  const { rows } = await db.query<ShiftRow>(`select * from zt_shifts where org_id = $1 and user_id is null and deleted_at is null and date between $2 and $3`, [orgId, from, to]);
-  return rows.filter(which).reduce((sum, x) => sum + shiftMinutes(x.start_time, x.end_time, x.break_minutes), 0);
-}
+/** What is still open in these days. */
+const openUntil = async (db: DbClient, orgId: string, from: string, to: string): Promise<ShiftRow[]> =>
+  (await db.query<ShiftRow>(`select * from zt_shifts where org_id = $1 and user_id is null and deleted_at is null and date between $2 and $3`, [orgId, from, to])).rows;
 
 /** Times that do not take turns: days and nights within a week are hard on people. */
 const apart = (a: string, b: string) => {
@@ -94,7 +92,11 @@ export async function fillShift(db: DbClient, s: Session, actor: AuditActor, { i
   const found = await openShiftOf(db, s, id);
   const departments = await listDepartments(db, s.org.id);
   const department = worksFor(s.org, departments)(found);
-  const people = (await plannedPeople(db, s)).filter((u) => userIds.includes(u.id) && recordsTime(u) && isEmployed(s.org, u, found.date) && (!department || u.department_id === department || u.employment?.anyDepartment));
+  const everybody = (await plannedPeople(db, s)).filter((u) => userIds.includes(u.id) && recordsTime(u) && isEmployed(s.org, u, found.date));
+  const people = everybody.filter((u) => !department || u.department_id === department || u.employment?.anyDepartment);
+  // whoever steps in everywhere may have a department of their own, which goes first
+  const homes = new Set(people.flatMap((u) => (department && u.department_id && u.department_id !== department ? [u.department_id] : [])));
+  const colleagues = everybody.filter((u) => homes.has(u.department_id ?? '') && !people.includes(u));
   return inTx(db, async (c) => {
     await lockUsers(c, people.map((u) => u.id));
     await lockShifts(c, s.org.id, [id]);
@@ -105,10 +107,11 @@ export async function fillShift(db: DbClient, s: Session, actor: AuditActor, { i
     const offers = (await offersOf(c, s.org.id, same)).filter((o) => stillOffered(o, sh));
     if (offers.filter((o) => o.status === 'open').length >= same.length) return { userId: null, why: 'asked' };
     const refused = new Set(offers.map((o) => o.user_id));
-    const at = await surroundings(c, s.org, people, sh, false);
+    const at = await surroundings(c, s.org, [...people, ...colleagues], sh, false);
     const monday = weekStart(sh.date);
     const approved = at.absences.filter((a) => a.status === 'approved');
-    const possible = people.filter((u) => !refused.has(u.id)).map((u) => ({ u, j: judge(s.org, u, sh, at), agreed: agreedMinutes(s.org, u, monday, approved) })).filter((x) => x.j.fit !== 'no');
+    const judged = (u: UserRow) => ({ u, j: judge(s.org, u, sh, at), agreed: agreedMinutes(s.org, u, monday, approved) });
+    const possible = people.filter((u) => !refused.has(u.id)).map(judged).filter((x) => x.j.fit !== 'no');
     // who agreed on Monday to Thursday has Friday off, unless it was planned in the weeks before
     const weekday = isoWeekday(sh.date);
     const theirDay = (x: (typeof possible)[number]) => {
@@ -116,7 +119,22 @@ export async function fillShift(db: DbClient, s: Session, actor: AuditActor, { i
       return contract.targetMode === 'plan' || x.j.wants || dailyTargetMinutes(contract, weekday) > 0 || at.shifts.some((k) => k.user_id === x.u.id && !k.removed && k.date < sh.date && isoWeekday(k.date) === weekday);
     };
     // five days of eight hours are a little more than 38.5; anything beyond would be extra hours nobody has decided on
-    const free = possible.filter((x) => x.agreed > 0 && x.j.weekMinutes <= x.agreed * 1.1);
+    const length = shiftMinutes(sh.start_time, sh.end_time, sh.break_minutes);
+    const left = (x: (typeof possible)[number]) => Math.max(0, x.agreed * 1.1 - x.j.weekMinutes + length);
+    const open = department && people.some((u) => u.department_id !== department) ? await openUntil(c, s.org.id, sh.date, addDays(monday, 6)) : [];
+    const openAt = (d: string) => open.filter((x) => worksFor(s.org, departments)(x) === d);
+    const minutes = (list: ShiftRow[]) => list.reduce((sum, x) => sum + shiftMinutes(x.start_time, x.end_time, x.break_minutes), 0);
+    const others = colleagues.map(judged);
+    const neededAtHome = (x: (typeof possible)[number]) => {
+      const home = x.u.department_id;
+      if (!home || !homes.has(home)) return false;
+      const waiting = openAt(home);
+      const rest = [...possible, ...others].filter((o) => o.u.id !== x.u.id && o.u.department_id === home);
+      const today = rest.filter((o) => o.j.fit !== 'no' && left(o) >= length).length;
+      const need = minutes(waiting) - rest.reduce((sum, o) => sum + left(o), 0);
+      return waiting.filter((w) => w.date === sh.date).length > today || (need > 0 && left(x) - length < need);
+    };
+    const free = possible.filter((x) => x.agreed > 0 && x.j.weekMinutes <= x.agreed * 1.1 && !neededAtHome(x));
     const week = (u: UserRow) => at.shifts.filter((x: ShiftRow) => x.user_id === u.id && !x.removed && weekStart(x.date) === monday);
     // how much of their week is over: on Thursday it is the last chance for somebody with Friday off
     const gone = (x: (typeof free)[number]) => {
@@ -128,8 +146,7 @@ export async function fillShift(db: DbClient, s: Session, actor: AuditActor, { i
     const full = (x: (typeof free)[number]) => x.j.weekMinutes / x.agreed - gone(x) + (x.j.knowsPlace ? 0 : 0.4);
     // whoever steps in everywhere is for what a department can't do itself in the rest of the week
     const own = (x: { u: UserRow }) => !department || x.u.department_id === department;
-    const length = shiftMinutes(sh.start_time, sh.end_time, sh.break_minutes);
-    const alone = people.every((u) => own({ u })) || (await openMinutes(c, s.org.id, sh.date, addDays(monday, 6), (x) => worksFor(s.org, departments)(x) === department)) <= possible.filter(own).reduce((sum, x) => sum + Math.max(0, x.agreed - x.j.weekMinutes + length), 0);
+    const alone = !!department && minutes(openAt(department)) <= possible.filter(own).reduce((sum, x) => sum + left(x), 0);
     const fit = free.filter((x) => x.j.fit === 'ok');
     const ranked = fit
       .filter(theirDay)

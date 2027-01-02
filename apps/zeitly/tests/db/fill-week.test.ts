@@ -179,6 +179,34 @@ it('whoever steps in everywhere takes nothing from a department that can do its 
   await open([0, 1, 2].map(day), '08:00', '16:00', { departmentId: rows[0].id });
   expect((await fill()).map((x) => x.userId)).toEqual([jumper, wilma, wilma]);
 });
+it('five whole days are a week of 38.5 hours, and nobody is taken from the department that needs them', async () => {
+  const dep = async (name: string) => (await b.db.query<{ id: string }>(`insert into zt_departments (org_id, name) values ($1,$2) returning id`, [b.orgId, name])).rows[0].id;
+  const [main, hill] = [await dep('Hauptplatz'), await dep('Hügel')];
+  const into = (id: string, department: string | null) => b.db.query(`update zt_users set department_id = $2 where id = $1`, [id, department]);
+  const nora = await person('Nora', 2310);
+  const abel = await person('Abel', 2310, { anyDepartment: true });
+  await into(nora, main);
+  const week = [0, 1, 2, 3, 4].map(day);
+  const of = async (department: string) => (await b.db.query<{ n: number }>(`select count(*)::int as n from zt_shifts where department_id = $1 and user_id is null and deleted_at is null`, [department])).rows[0].n;
+  for (const home of [null, hill]) {
+    await b.db.query(`delete from zt_shifts`);
+    await into(abel, home);
+    for (const d of [main, hill]) await open(week, '08:00', '16:00', { departmentId: d });
+    expect((await fill()).map((x) => [x.userId, x.departmentId]).filter(([u, d]) => u !== (d === main ? nora : abel))).toEqual([]);
+  }
+  // Nora has half the hours now: what is open at home goes first, at the other place some stay open
+  await b.db.query(`delete from zt_shifts`);
+  await b.db.query(`update zt_users set employment = employment || '{"weeklyMinutes":1200}' where id = $1`, [nora]);
+  await open(week, '07:00', '15:00', { departmentId: main });
+  await open(week, '08:00', '16:00', { departmentId: hill });
+  await fill();
+  expect([await of(hill), await of(main)]).toEqual([0, 3]);
+  // nothing open at home: then the other place gets help
+  await b.db.query(`delete from zt_shifts`);
+  await open(week, '07:00', '15:00', { departmentId: main });
+  await fill();
+  expect(await of(main)).toBe(0);
+});
 it('leaves alone what somebody was asked for, and whoever was not chosen', async () => {
   const eva = await person('Eva', 2310);
   const tom = await person('Tom', 2310);

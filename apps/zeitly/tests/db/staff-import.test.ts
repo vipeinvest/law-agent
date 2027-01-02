@@ -1144,3 +1144,25 @@ it('"both" and "everywhere" are no department: those people step in at all of th
   const { rows: paul } = await b.db.query<{ employment: object }>(`select employment from zt_users where name = 'Pepi Maier'`);
   expect(paul[0]?.employment).toMatchObject({ anyDepartment: true });
 });
+
+it('a column about extra duties is not the one of the work days', async () => {
+  const days = async (text: string) => {
+    const { table, columns } = await read(text);
+    return (await post({ table, columns })).rows.map((r: StaffRow) => r.error?.split(':')[0] ?? r.workDays.join(''));
+  };
+  expect(await days('Name;Wochenstunden;Zusatzdienste;Arbeitszeit\nEva Klein;38,5;Wochenende;Mo-Fr\nTom Groß;38,5;;Mo-Fr\nUli Drei;30;Wochenende;Mo-Do')).toEqual(['12345', '12345', '1234']);
+  expect(await days('Name;Wochenstunden;Dienst;Arbeitszeit\nEva Klein;38,5;Fr abends + Sa;Mo-Fr 8-16:12\nTom Groß;38,5;;Mo-Fr 8-16:12')).toEqual(['12345', '12345']);
+  expect(await days('Name;Wochenstunden;Einsatz;Zeit\nEva Klein;30;wochentags;Mo-Do\nTom Groß;30;;Mo-Do')).toEqual(['1234', '1234']);
+  expect(await days('Name;Wochenstunden;Journaldienst\nEva Klein;38,5;Wochenende\nTom Groß;38,5;Wochenende')).toEqual(['12345', '12345']);
+  expect(await days('Name;Wochenstunden;Arbeitstage\nEva Klein;38,5;Wochenende\nTom Groß;16;Wochenende')).toEqual(['38', '67']);
+});
+it('days at school count for the week, initials say nothing, and a department of that name stays one', async () => {
+  const one = async (text: string) => {
+    const { table, columns } = await read(text);
+    return (await post({ table, columns })).rows.map((r: StaffRow) => r.error ?? [r.weeklyMinutes, r.workDays.join(''), r.department, r.everywhere ?? null]);
+  };
+  expect(await one('Name;Position;Arbeitstage\nEva Klein;Lehrling;Mo-Mi, Berufsschule Do, Fr\nTom Groß;Koch;Mo-Fr')).toEqual([[2400, '12345', null, null], [2400, '12345', null, null]]);
+  expect(await one('Kürzel;Name;Abteilung\nTZ;Thomas Zeller;Küche\nGFB;Gerda Fabian;Küche')).toEqual([[2400, '12345', 'Küche', null], [2400, '12345', 'Küche', null]]);
+  await b.db.query(`insert into zt_departments (org_id, name) values ($1, 'Springer') on conflict do nothing`, [b.orgId]);
+  expect(await one('Name;Abteilung;Std\nEva Klein;Springer;20\nTom Groß;beide;20')).toEqual([[1200, '12345', 'Springer', null], [1200, '12345', null, 'beide']]);
+});

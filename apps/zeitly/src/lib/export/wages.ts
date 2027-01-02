@@ -158,7 +158,8 @@ export function paidTwice(org: OrgRow, data: Pick<OrgMonth, 'year' | 'month' | '
     holidayWork: (r, e) => e.summary.holidayMinutes > 0 && onFreeDays(r),
   };
   return (Object.keys(same) as Array<keyof typeof same>).flatMap((k) => {
-    const found = rules.filter((r) => data.employees.some((e) => same[k](r, e) && data.items?.some((i) => i.userId === e.user.id && i.allowance === r.id)));
+    // a lump sum for each night is no hours
+    const found = rules.filter((r) => (r.unit === 'h' || r.kind === 'hospitality') && data.employees.some((e) => same[k](r, e) && data.items?.some((i) => i.userId === e.user.id && i.allowance === r.id)));
     return found.length ? [{ wage: codes[k].label, code: codes[k].code, allowances: found.map((r) => r.label) }] : [];
   });
 }

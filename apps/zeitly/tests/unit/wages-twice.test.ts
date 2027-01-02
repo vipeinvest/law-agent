@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { TRADES } from '@/domain/allowances';
+import { allowancesOf, TRADES } from '@/domain/allowances';
 import type { OrgMonth } from '@/lib/export/common';
 import { paidTwice } from '@/lib/export/wages';
 import type { OrgRow } from '@/lib/org';
@@ -19,4 +19,10 @@ it('says which allowance pays the same hours as a wage type', () => {
 it('the same for Sundays and holidays', () => {
   const sunday = 'Sonntag und Feiertag 6 bis 22 Uhr';
   expect(paidTwice(org('Pflege'), month({ sundayMinutes: 480, holidayMinutes: 60 }, [['u', 1]])).map((x) => [x.code, x.allowances])).toEqual([['1410', [sunday]], ['1420', [sunday]]]);
+});
+it('a number of nights or Sundays is no number of hours', () => {
+  const count = { ...org('Metall') } as OrgRow;
+  (count.settings.allowances as Array<Record<string, unknown>>)[1] = { id: id(1), from: '2026-01', label: 'Pauschale je Nachtdienst', code: '', kind: 'night', place: null, minMinutes: 180, days: 'all', unit: 'd', amount: null, departmentId: null };
+  expect(allowancesOf(count.settings)).toHaveLength(2);
+  expect(paidTwice(count, month({ nightMinutes: 420 }, [['u', 1]]))).toEqual([]);
 });

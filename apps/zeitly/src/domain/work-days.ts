@@ -110,7 +110,7 @@ const FEW = 4;
 const countOf = (text: string) => ((days) => (Array.isArray(days) ? days.length : 0))(parseWorkDays(text));
 /** Evenings fill a week in a bar, two of them do not. */
 export const halfDays = (text: string): boolean =>
-  new RegExp(HALF, 'iu').test(text) ? countOf(LAST_HALF.exec(text)?.[1] ?? '') < FEW : /(?<!\p{L})abends?(?!\p{L})/iu.test(text) && ((n) => n > 0 && n < FEW)(countOf(text));
+  new RegExp(HALF, 'iu').test(text) ? ((before) => new RegExp(HALF, 'iu').test(before) || countOf(before) < FEW)(LAST_HALF.exec(text)?.[1] ?? '') : /(?<!\p{L})abends?(?!\p{L})/iu.test(text) && ((n) => n > 0 && n < FEW)(countOf(text));
 /** The same hours for everybody and no turns, which says nothing about the days: "Normalschicht Mo-Do 7-16". */
 const NORMAL = '(?:normal|tag)(?:schicht|dienst)|normalarbeitszeit|gleitzeit';
 const withoutNormal = (text: string): string => text.replace(new RegExp(`^\\s*(?:${NORMAL})[,:]?\\s+(?=\\S)`, 'i'), '');
@@ -148,6 +148,9 @@ export function daysByNumber(text: string, byRoster: boolean): number[] | null {
   const n = Number(/^([1-7])(?:[ -]?tage?(?:[ -]woche|(?: ?\/ ?| pro | je | in der )woche)?)?$/i.exec(text.trim())?.[1] ?? 0);
   return n >= (byRoster ? 1 : 5) ? [1, 2, 3, 4, 5, 6, 7].slice(0, n) : null;
 }
+
+/** Days that are said with a word, or only for a part of them: that may just as well be about an extra duty. */
+export const looseDays = (text: string): boolean => plainDays(text.toLowerCase()) !== text.toLowerCase();
 
 /** Words for several days, and the part of a day after one of them: "Fr abend, Sa, So". */
 const plainDays = (t: string): string =>
