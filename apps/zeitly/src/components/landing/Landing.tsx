@@ -158,7 +158,7 @@ export function Landing({ signupHref, loginHref }: { signupHref: string; loginHr
             <WeekPlan />
             <div className={styles.copy}>
               <h2>Wenn ihr nach Dienstplan arbeitet</h2>
-              <p>Du planst die Woche, Fairhours prüft sie vor dem Veröffentlichen. Dann geht der Plan per E‑Mail ans Team. Wer mag, holt sich die eigenen Schichten in den Handykalender.</p>
+              <p>Du planst die Woche hier oder fügst euren Plan aus Excel ein. Fairhours prüft sie vor dem Veröffentlichen. Dann geht der Plan per E‑Mail ans Team. Wer mag, holt sich die eigenen Schichten in den Handykalender.</p>
               <p>Fällt jemand aus, siehst du, wer einspringen kann, ohne Höchstarbeitszeit oder Ruhezeit zu verletzen. Du fragst mehrere zugleich, und wer zuerst zusagt, hat die Schicht.</p>
               <p>Lief der Tag wie geplant, übernimmt man ihn mit einem Tipp als Arbeitszeit.</p>
             </div>
