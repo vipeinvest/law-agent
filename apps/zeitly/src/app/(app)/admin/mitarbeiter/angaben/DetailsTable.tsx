@@ -24,6 +24,13 @@ function DetailsTableOpen({ people, month: thisMonth }: { people: MissingDetails
     setErrors(({ [id]: _, ...rest }) => rest);
   };
   const vacation = people.some((p) => p.vacation);
+  const most = (p: MissingDetails) => p.vacation?.most[month.slice(0, 4)];
+  const asText = (n: number) => String(n).replace('.', ',');
+  const proposed = people.filter((p) => most(p) !== undefined && !row(p.id).days.trim());
+  const propose = (list: MissingDetails[]) => {
+    for (const p of list) set(p.id, { days: asText(most(p)!) });
+    setMsg(null);
+  };
   const numbers = people.some((p) => p.number);
   const filled = people.filter((p) => (p.number && row(p.id).number.trim()) || (p.vacation && row(p.id).days.trim()));
 
@@ -68,6 +75,14 @@ function DetailsTableOpen({ people, month: thisMonth }: { people: MissingDetails
           </Field>
         </div>
       )}
+      {proposed.length > 1 && (
+        <div className="text-sm rounded-lg px-3 py-2 bg-blue-50 text-blue-900" data-testid="vacation-proposal">
+          <p>{proposed.length} Personen sind noch nicht lange da. Hatten sie noch keinen Urlaub, ist offen, was seit dem Eintritt dazugekommen ist. Das kann Fairhours einsetzen, du prüfst es vor dem Speichern.</p>
+          <button type="button" className="btn-secondary btn-sm mt-2" onClick={() => propose(proposed)} disabled={busy}>
+            Vorschlag bei {proposed.length} Personen einsetzen
+          </button>
+        </div>
+      )}
       <ul className="divide-y divide-line" data-testid="missing-details">
         {people.map((p) => (
           <li key={p.id} className="py-3 grid gap-x-4 gap-y-2 sm:grid-cols-[minmax(0,1fr)_10rem_10rem] sm:items-center">
@@ -76,6 +91,14 @@ function DetailsTableOpen({ people, month: thisMonth }: { people: MissingDetails
               {numbers && <span>{p.number && <input className="input" aria-label={`Personalnummer von ${p.name}`} placeholder="Pers.-Nr." maxLength={40} value={row(p.id).number} onChange={(e) => set(p.id, { number: e.target.value })} />}</span>}
               {vacation && <span>{p.vacation && <input className="input" aria-label={`Offene Urlaubstage von ${p.name}`} placeholder="Tage offen" inputMode="decimal" value={row(p.id).days} onChange={(e) => set(p.id, { days: e.target.value })} />}</span>}
             </div>
+            {most(p) !== undefined && !row(p.id).days.trim() && (
+              <p className="text-xs text-muted sm:col-span-3 sm:text-right">
+                Ohne Urlaub bisher:{' '}
+                <button type="button" className="underline min-h-[2.75rem] sm:min-h-0" onClick={() => propose([p])} disabled={busy} aria-label={`${asText(most(p)!)} offene Tage bei ${p.name} einsetzen`}>
+                  {asText(most(p)!)} {most(p) === 1 ? 'Tag' : 'Tage'} einsetzen
+                </button>
+              </p>
+            )}
             {errors[p.id] && (
               <p role="alert" className="text-sm text-red-700 sm:col-span-3">
                 {errors[p.id]}

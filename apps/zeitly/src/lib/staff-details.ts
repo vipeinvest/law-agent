@@ -1,9 +1,10 @@
 import 'server-only';
 import type { DbClient } from '@/db/client';
 import { addDays, toISODate } from '@/domain/time';
+import { openAtMost } from '@/domain/vacation';
 import type { Session } from './auth';
 import { hourlyRate, laborCosts } from './departments';
-import type { UserRow } from './org';
+import { orgRules, userEmployment, type UserRow } from './org';
 import { listUsers, recordsTime } from './repo';
 import { vacationYears } from './vacation';
 
@@ -13,7 +14,7 @@ export interface MissingDetails {
   /** Needs a number for payroll. */
   number: boolean;
   /** Vacation of this year without what was open before; `perYear` as in the contract. Not asked of owners who just look after the app, nor of whoever is hired for single days. */
-  vacation: { perYear: number } | null;
+  vacation: { perYear: number; /** What is open without any vacation so far, by the year it is entered for; only of people hired not long ago. */ most: Record<string, number> } | null;
 }
 
 /** Whose hours cost nothing on the page of costs, because nobody has said what they cost: the team of today, and whoever had hours in `span`. An admin cannot change `owners`. */
@@ -33,12 +34,14 @@ export const needsNumber = (u: UserRow) => isStaff(u) && !u.personnel_no?.trim()
 /** People for whom payroll or the vacation account still lacks something. An admin cannot change owners. */
 export async function missingDetails(db: DbClient, s: Session): Promise<MissingDetails[]> {
   const today = toISODate(new Date(), s.org.time_zone);
+  const [year, rules] = [Number(today.slice(0, 4)), orgRules(s.org)];
+  const most = (u: UserRow) => Object.fromEntries([year - 1, year, year + 1].flatMap((y) => ((days) => (days === null ? [] : [[y, days]]))(openAtMost(userEmployment(u, rules), y, rules))));
   const users = (await listUsers(db, s.org.id, { includeInactive: true })).filter((u) => isStaff(u) && (u.active || justLeft(u, today)) && (u.role !== 'owner' || s.user.role === 'owner'));
-  const accounts = await vacationYears(db, s.org, users, Number(today.slice(0, 4)), today);
+  const accounts = await vacationYears(db, s.org, users, year, today);
   return users
     .map((u) => {
       const v = accounts.get(u.id)!;
-      return { id: u.id, name: u.name, number: needsNumber(u), vacation: u.active && !u.employment?.casual && !u.employment?.freelance && !v.start && v.carryOver === null && (u.role !== 'owner' || u.employment?.recordsTime !== false) ? { perYear: v.entitlement } : null };
+      return { id: u.id, name: u.name, number: needsNumber(u), vacation: u.active && !u.employment?.casual && !u.employment?.freelance && !v.start && v.carryOver === null && (u.role !== 'owner' || u.employment?.recordsTime !== false) ? { perYear: v.entitlement, most: most(u) } : null };
     })
     .filter((p) => p.number || p.vacation);
 }

@@ -41,7 +41,7 @@ it('names who has no personnel number or no vacation balance, until both are ent
   expect((await missingDetails(b.db, await b.session(admin))).find((p) => p.id === trainer)).toMatchObject({ vacation: null });
   expect(await missing()).toEqual([
     { id: fresh, name: 'Nina Neu', number: true, vacation: null },
-    { id: old, name: 'Olga Alt', number: true, vacation: { perYear: 25 } },
+    { id: old, name: 'Olga Alt', number: true, vacation: { perYear: 25, most: {} } },
   ]);
   expect((await vacationYear(b.db, await b.org(), await b.user(old), year, today)).unknown).toBe(true);
   expect((await b.call(users.PATCH, { method: 'PATCH', body: { id: old, personnelNo: '17' } })).status).toBe(200);
@@ -121,4 +121,17 @@ it('a cost rate alone changes nothing else in the contract', async () => {
   expect((await b.user(u)).employment).toEqual({ ...before, hourlyCost: 28.5 });
   expect(await names(admin)).not.toContain('Rita Rate');
   expect((await b.call(users.PATCH, { method: 'PATCH', body: { id: u, hourlyCost: 2000 } })).status).toBe(400);
+});
+
+it('says what is open of a season without any vacation so far', async () => {
+  const boss = await b.addUser('admin', 'Berta Saison', { recordsTime: false });
+  const id = await b.addUser('employee', 'Sina Saison', { startDate: `${year - 1}-12-05`, endDate: `${year}-04-11`, vacationDaysPerYear: 30 });
+  const long = await b.addUser('employee', 'Lara Lang', { startDate: '2019-03-01' });
+  await b.as(boss);
+  const of = async (who: string) => (await missingDetails(b.db, await b.session(boss))).find((p) => p.id === who)?.vacation?.most;
+  const most = (await of(id))!;
+  expect(most[year - 1]).toBe(30);
+  expect(most[year]).toBeGreaterThan(10);
+  expect(most[year]).toBeLessThan(11);
+  expect(await of(long)).toEqual({});
 });

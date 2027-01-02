@@ -2886,6 +2886,25 @@ test('personnel numbers and open vacation are entered for everybody at once', as
   await owner.close();
 });
 
+test('open vacation of somebody hired not long ago is proposed', async ({ browser }) => {
+  const owner = await ownerContext(browser, { width: 360, height: 740 });
+  const name = `Nina Neuling ${Date.now() % 1e6}`;
+  const last = Number(today.slice(0, 4)) - 1;
+  const p = await createPerson(browser, name, { startDate: `${last}-11-02` });
+  const page = await owner.newPage();
+  await page.goto('/admin/mitarbeiter/angaben');
+  await page.waitForLoadState('networkidle');
+  await page.getByRole('button', { name: `50 offene Tage bei ${name} einsetzen` }).click();
+  await expect(page.getByLabel(`Offene Urlaubstage von ${name}`)).toHaveValue('50');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/vorschlag.png`, fullPage: true });
+  await page.getByRole('button', { name: 'Speichern' }).click();
+  await expect(page.getByText('1 Person gespeichert.')).toBeVisible();
+  await page.goto(`/admin/mitarbeiter/${p.id}?tab=urlaub`);
+  await expect(page.getByTestId('vacation-bookings')).toContainText('50 Tage');
+  await owner.close();
+});
+
 test('an account created by mistake can be removed as long as it has no records', async ({ browser }) => {
   const owner = await ownerContext(browser, { width: 390, height: 844 });
   const name = `Ines Irrtum ${Date.now() % 1e6}`;
@@ -5591,7 +5610,8 @@ test('the list for the next season brings back whoever was there before', async 
   await page.waitForLoadState('networkidle');
   await page.getByLabel('Mitarbeiterliste').fill(`Name;E-Mail;Beginn;Saisonende\nSaskia S${tag};${last.email};4.12.2028;15.4.2029`);
   await page.getByRole('button', { name: 'Vorschau' }).click();
-  await expect(page.getByTestId('staff-summary')).toContainText('1 Person kommt wieder');
+  await expect(page.getByTestId('staff-summary')).toHaveText('1 Person kommt wieder');
+  await expect(page.getByText('Wann arbeiten diese Leute?')).toBeHidden();
   await expect(page.getByTestId('staff-back')).toContainText('1 Person war schon einmal bei euch');
   await expect(page.getByText('war bis 13.4.2025 da · befristet bis 15.4.2029')).toBeVisible();
   await expect(page.getByText('48:00 h, Mo–Sa, 30 Tage Urlaub')).toBeVisible();
@@ -5601,8 +5621,9 @@ test('the list for the next season brings back whoever was there before', async 
   await page.getByRole('button', { name: '1 Person wieder eintragen' }).click();
   await expect(page.getByTestId('staff-summary')).toContainText('1 Person wieder eingetragen');
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/saison-fertig.png`, fullPage: true });
-  await page.goto(`/admin/mitarbeiter/${last.id}`);
-  await expect(page.getByLabel('Eintritt').first()).toHaveValue('2028-12-04');
+  await page.goto(`/admin/mitarbeiter/${last.id}?tab=stammdaten`);
+  await expect(page.getByLabel('Eintritt', { exact: true })).toHaveValue('2028-12-04');
+  await expect(page.getByLabel('Austritt (optional)', { exact: true })).toHaveValue('2029-04-15');
   await ctx.close();
 });
 

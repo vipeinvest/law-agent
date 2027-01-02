@@ -72,6 +72,18 @@ export function afterEnd(emp: Employment, year: number, entitlement: number, rul
 }
 
 /**
+ * The days open in a year for somebody hired in it or in the one before who has had no vacation yet, as they are to be
+ * entered: what the last day of work takes off is taken off by the account. Null where that is not known.
+ */
+export function openAtMost(emp: Employment, year: number, rules: Pick<OrgRules, 'firstYearVacation'>): number | null {
+  const first = Number(emp.startDate?.slice(0, 4) ?? NaN);
+  if (!(first === year || first === year - 1) || (emp.endDate && emp.endDate < `${year}-01-01`)) return null;
+  const years = first === year ? [year] : [first, year];
+  const whole = overNewYear(emp) && year > first;
+  return round(years.reduce((n, y) => ((days) => n + days - (whole ? afterEnd(emp, y, days, rules) : 0))(entitlementOf(emp, y, rules)), 0));
+}
+
+/**
  * Open vacation on the last day of work (§ 10 UrlG): what is left of earlier years in full, the last year by calendar
  * days, less the days taken.
  */

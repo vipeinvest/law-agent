@@ -307,7 +307,7 @@ function StaffImportOpen({ plan, team, building, weekly, usual, year, midMonth, 
   const terms = result?.rows.filter((r) => starts(r) && r.fixedTerm).length ?? 0;
   const done = result && !result.dryRun;
   // what holds for new people says nothing here
-  const nobodyNew = !!result && count('exists') > 0 && count('new') + count('back') + count('error') === 0;
+  const nobodyNew = !!result && count('exists') + count('back') > 0 && count('new') + count('error') === 0;
   // what 7/10 or 50 % come to depends on how long a full week is
   const ofFull = !done && rules.normalWeeklyMinutes !== 2400 && !!result?.rows.some((r) => r.state === 'new' && r.ofFull);
   /** What may be full time here instead: a week of the list, and 40 hours where shares of it are meant. */
@@ -515,8 +515,8 @@ function StaffImportOpen({ plan, team, building, weekly, usual, year, midMonth, 
       {result && (
         <Card title={done ? 'Fertig' : '3. Vorschau'}>
           <p className="text-sm" data-testid="staff-summary" role="status" tabIndex={-1} ref={summary}>
-            {done ? `${people(result.created)} angelegt` : `${people(count('new'))} neu`}
-            {count('back') > 0 && ` · ${done ? `${people(count('back'))} wieder eingetragen` : `${people(count('back'))} ${count('back') === 1 ? 'kommt' : 'kommen'} wieder`}`}
+            {count('new') + result.created > 0 || count('back') === 0 ? `${done ? `${people(result.created)} angelegt` : `${people(count('new'))} neu`}${count('back') > 0 ? ' · ' : ''}` : ''}
+            {count('back') > 0 && `${people(count('back'))} ${done ? 'wieder eingetragen' : count('back') === 1 ? 'kommt wieder' : 'kommen wieder'}`}
             {count('exists') > 0 && ` · ${count('exists')} schon vorhanden`}
             {count('error') > 0 && <span className="text-amber-800"> · {count('error')} mit Problemen</span>}
             {count('skipped') > 0 && ` · ${count('skipped')} ${count('skipped') === 1 ? 'Zeile' : 'Zeilen'} weggelassen`}

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { diffDays } from '@/domain/time';
-import { afterEnd, entitlementOf, vacationAtEnd } from '@/domain/vacation';
-import { DEFAULT_EMPLOYMENT, type Employment } from '@/domain/types';
+import { afterEnd, entitlementOf, openAtMost, vacationAtEnd } from '@/domain/vacation';
+import { DEFAULT_EMPLOYMENT, type Employment, type OrgRules } from '@/domain/types';
 
 const emp = (e: Partial<Employment>): Employment => ({ ...DEFAULT_EMPLOYMENT, vacationDaysPerYear: 25, ...e });
 const months = (startDate: string, year = Number(startDate.slice(0, 4)), days = 25) => entitlementOf(emp({ startDate, vacationDaysPerYear: days }), year, { firstYearVacation: 'months' });
@@ -73,5 +73,33 @@ describe('open vacation on the last day', () => {
     };
     // less than the share of the whole season: the share without the days taken; a whole year's worth: that share
     expect([entered(7), entered(25)].map((v) => [v.days, v.over, v.check])).toEqual([[7, 0, 'start'], [9.02, 0, 'start']]);
+  });
+});
+
+describe('what may be open of somebody hired not long ago, without vacation so far', () => {
+  const full = { firstYearVacation: 'full' } as const;
+  // what is left once it is entered, as the account reckons
+  const left = (e: Employment, year: number, rules: Pick<OrgRules, 'firstYearVacation'> = full) => {
+    const days = openAtMost(e, year, rules)!;
+    return Math.round((days - afterEnd(e, year, entitlementOf(e, year, rules), rules, days)) * 100) / 100;
+  };
+  it('is the share of a season, whether it is entered before or after New Year', () => {
+    const season = emp({ startDate: '2026-12-05', endDate: '2027-04-11', vacationDaysPerYear: 30 });
+    expect([openAtMost(season, 2026, full), openAtMost(season, 2027, full)]).toEqual([30, 10.52]);
+    expect([left(season, 2026), left(season, 2027)]).toEqual([10.52, 10.52]);
+    const summer = emp({ startDate: '2027-05-01', endDate: '2027-09-30', vacationDaysPerYear: 25 });
+    expect(left(summer, 2027)).toBe(10.48);
+  });
+  it('is what the calendar years since the first day bring', () => {
+    expect(openAtMost(emp({ startDate: '2026-11-01' }), 2027, full)).toBe(50);
+    expect(openAtMost(emp({ startDate: '2026-11-01' }), 2027, { firstYearVacation: 'months' })).toBe(30);
+    expect(openAtMost(emp({ startDate: '2027-01-04' }), 2027, full)).toBe(25);
+  });
+  it('is not known of those who are there for longer, or whose first day nobody has entered', () => {
+    expect(openAtMost(emp({ startDate: '2025-12-31' }), 2027, full)).toBe(null);
+    expect(openAtMost(emp({}), 2027, full)).toBe(null);
+    // not there yet, and gone already
+    expect(openAtMost(emp({ startDate: '2028-01-03' }), 2027, full)).toBe(null);
+    expect(openAtMost(emp({ startDate: '2026-02-01', endDate: '2026-12-31' }), 2027, full)).toBe(null);
   });
 });
