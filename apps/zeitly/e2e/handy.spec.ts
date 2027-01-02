@@ -5471,7 +5471,7 @@ test('staff list with times: one tap makes them the first week of the roster', a
   await page.getByRole('button', { name: 'Vorschau' }).click();
   await expect(page.getByTestId('staff-summary')).toContainText('2 schon vorhanden');
   await expect(week.getByLabel('Woche mit dem')).toHaveValue(next);
-  await expect(week).toContainText(`Ohne Zeit, daher nicht dabei: Ivana ${tag} (Di Urlaub).`);
+  await expect(week).toContainText(`trägst du bei den Abwesenheiten ein: Ivana ${tag} (Di Urlaub).`);
   await expect(page.getByRole('button', { name: 'Einladen' })).toHaveCount(0);
   await expect(page.getByText('Wo keine Arbeitstage stehen:')).toBeHidden();
   await week.getByRole('button', { name: 'In den Dienstplan eintragen' }).click();
