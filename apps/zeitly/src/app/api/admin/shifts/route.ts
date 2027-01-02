@@ -4,7 +4,7 @@ import { apiSession, clientIp } from '@/lib/auth';
 import { handler, json, parseBody, unauthorized } from '@/lib/api';
 import { copyWeek } from '@/lib/copy-week';
 import { changeSchema, changeShifts } from '@/lib/change-shifts';
-import { checkWeek, deleteShift, partsOf, publishWeek, shiftSchema, upsertShift } from '@/lib/roster';
+import { checkWeek, deleteShift, partsOf, publishWeek, publishWeeks, shiftSchema, upsertShift } from '@/lib/roster';
 import { deleteOpenShift, openShiftSchema, saveOpenShift } from '@/lib/open-shifts';
 import { fillSchema, fillShift, unfillShifts, unfillSchema, whoCanFill } from '@/lib/fill-shifts';
 import { underPlanned } from '@/lib/under-planned';
@@ -13,6 +13,7 @@ import { declineHandover } from '@/lib/handover';
 import { decideSwap } from '@/lib/swaps';
 import { settleSwaps } from '@/lib/swap-end';
 import { isoDate } from '@/domain/fields';
+import { weekStart } from '@/domain/time';
 import { placeSchema } from '@/domain/places';
 import { placeFor } from '@/lib/places';
 import { inTx } from '@/lib/locks';
@@ -32,6 +33,7 @@ const actionSchema = z.discriminatedUnion('action', [
   weekFromListSchema.extend({ action: z.literal('from_times') }),
   z.object({ action: z.literal('check'), monday: z.string() }),
   z.object({ action: z.literal('publish'), monday: z.string(), force: z.boolean().default(false), notify: z.boolean().default(true) }),
+  z.object({ action: z.literal('publish_weeks'), mondays: z.array(isoDate).min(1).max(14) }),
   z.object({ action: z.literal('candidates'), id: z.string().uuid(), /** also of other teams */ others: z.boolean().default(false) }),
   z.object({ action: z.literal('assign'), seen: z.string().max(3000), id: z.string().uuid(), userId: z.string().uuid() }),
   z.object({ action: z.literal('fill_who'), monday: isoDate }),
@@ -73,6 +75,11 @@ export const POST = handler(async (req) => {
       const result = await publishWeek(db, s, actor, b.monday, { force: b.force, notify: b.notify });
       await settleSwaps(db, s.org);
       return json({ ...result, under: await underPlanned(db, s, b.monday) });
+    }
+    case 'publish_weeks': {
+      const result = await publishWeeks(db, s, actor, b.mondays.map(weekStart));
+      await settleSwaps(db, s.org);
+      return json(result);
     }
     case 'candidates':
       return json(await findReplacement(db, s, b.id, b.others));

@@ -629,30 +629,17 @@ export function Planner({ monday, days, holidays, today, departments, department
   const weekNo = (w: string) => Number(isoWeekKey(w).slice(-2));
   /** What was planned for several weeks can be made known at once. */
   const laterWeeks = (weeks: string[]) => (weeks.length ? [{ label: weeks.length === 1 ? `Auch KW ${weekNo(weeks[0])} veröffentlichen` : `Auch die ${weeks.length} weiteren Wochen veröffentlichen (KW ${weeks.map(weekNo).join(', ')})`, run: () => publishLater(weeks) }] : []);
-  /** Week by week, each with its own check; the first one with something to look at is where it ends. */
+  /** Each week with its own check, and one mail about all of them; the first one with something to look at is where it ends. */
   async function publishLater(weeks: string[]) {
-    const sum = { published: 0, removed: 0, locked: 0, foreign: 0 };
-    const tell: string[] = [];
-    let mailed = 0;
-    const done = (n: number) => `${n ? `KW ${weeks.slice(0, n).map(weekNo).join(', ')}: ${sum.published === 1 ? 'eine Schicht' : `${sum.published} Schichten`} veröffentlicht${sum.removed ? `, ${sum.removed} entfernt` : ''}. ` : ''}`;
-    const left = () => `${lockedHint(sum.locked)}${foreignHint(sum.foreign)}`;
-    const rest = () => (tell.length ? `Bitte selbst Bescheid geben: ${Array.from(new Set(tell)).join(', ')}. ` : '');
-    for (const [n, week] of weeks.entries()) {
-      const d = await post({ action: 'publish', monday: week, force: false });
-      if (!d) {
-        if (n) setMsg((m) => m && { ...m, text: `${done(n)}${rest()}${m.text}${left()}` });
-        return router.refresh();
-      }
-      if (d.stopped) {
-        router.refresh();
-        return setMsg({ ok: false, text: `${done(n)}${rest()}KW ${weekNo(week)} hat Hinweise und ist noch nicht veröffentlicht.${left()}`, more: [{ label: `KW ${weekNo(week)} ansehen`, run: () => router.push(`/admin/dienstplan?w=${week}${department ? `&abt=${department}` : ''}`) }] });
-      }
-      for (const k of Object.keys(sum) as Array<keyof typeof sum>) sum[k] += d[k] ?? 0;
-      tell.push(...d.notSent, ...(d.noAddress ?? []));
-      mailed += d.mailed ?? 0;
-    }
-    setMsg({ ok: true, text: `${done(weeks.length)}${gotMail(mailed)}${mailed ? ' ' : ''}${rest()}${left()}` });
+    const d = await post({ action: 'publish_weeks', mondays: weeks });
+    if (!d) return;
+    const tell = [...d.notSent, ...d.noAddress];
+    const through = d.done.length ? `KW ${d.done.map(weekNo).join(', ')}: ${d.published === 1 ? 'eine Schicht' : `${d.published} Schichten`} veröffentlicht${d.removed ? `, ${d.removed} entfernt` : ''}. ` : '';
+    const mails = [gotMail(d.mailed), tell.length > 0 && `Bitte selbst Bescheid geben: ${tell.join(', ')}.`].filter(Boolean).map((x) => `${x} `).join('');
+    const left = `${lockedHint(d.locked)}${foreignHint(d.foreign)}`;
     router.refresh();
+    if (d.stopped) return setMsg({ ok: false, text: `${through}${mails}KW ${weekNo(d.stopped)} hat Hinweise und ist noch nicht veröffentlicht.${left}`, more: [{ label: `KW ${weekNo(d.stopped)} ansehen`, run: () => router.push(`/admin/dienstplan?w=${d.stopped}${department ? `&abt=${department}` : ''}`) }] });
+    setMsg({ ok: !d.error, text: `${through}${mails}${d.error ?? ''}${left}`.trim() });
   }
   async function publish(force = false) {
     const d = await post({ action: 'publish', monday, force });

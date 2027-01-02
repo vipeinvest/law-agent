@@ -2,8 +2,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { createBench, nextHeadersMock, type Bench } from '../helpers/app';
 
 vi.mock('next/headers', () => nextHeadersMock());
-const mails: Array<{ template: string; text: string }> = [];
-vi.mock('@/lib/mail', async (original) => ({ ...(await original<object>()), sendMail: async (m: { template: string; text: string }) => (mails.push(m), { ok: true }) }));
+const mails: Array<{ template: string; subject: string; text: string }> = [];
+vi.mock('@/lib/mail', async (original) => ({ ...(await original<object>()), sendMail: async (m: { template: string; subject: string; text: string }) => (mails.push(m), { ok: true }) }));
 
 import * as shifts from '@/app/api/admin/shifts/route';
 import { offersFor } from '@/lib/replacement';
@@ -123,4 +123,28 @@ describe('work for several customers', () => {
     expect(mails.find((m) => m.template === 'shift_offer')!.text).toContain('PRAXIS');
     expect((await offersFor(b.db, await b.session(bert)))[0]).toMatchObject({ project: 'PRAXIS' });
   });
+});
+
+it('several weeks at once bring one mail for each person, and a week with something to look at ends it', async () => {
+  const plan = async (who: string, date: string, start = '08:00', end = '16:00') => b.db.query(`insert into zt_shifts (org_id, user_id, date, start_time, end_time, break_minutes, location, status) values ($1,$2,$3,$4,$5,30,'office','draft')`, [b.orgId, who, date, start, end]);
+  const chief = await b.addUser('owner', 'Olga Oben');
+  const [anna, bert] = [await b.addUser('employee', 'Anna Abend'), await b.addUser('employee', 'Bert Berg')];
+  await b.as(chief);
+  for (const d of ['2027-06-01', '2027-06-08', '2027-06-15']) await plan(anna, d);
+  await plan(bert, '2027-06-08');
+  // 14 hours in the last week
+  await plan(bert, '2027-06-22', '06:00', '20:30');
+  mails.length = 0;
+  const r = (await b.call(shifts.POST, { body: { action: 'publish_weeks', mondays: ['2027-05-31', '2027-06-07', '2027-06-14', '2027-06-21'] } })).body;
+  expect(r).toMatchObject({ done: ['2027-05-31', '2027-06-07', '2027-06-14'], published: 4, stopped: '2027-06-21', mailed: 2, notSent: [], noAddress: [] });
+  expect(mails).toHaveLength(2);
+  const [toAnna, toBert] = ['Anna', 'Bert'].map((n) => mails.find((m) => m.text.includes(n))!);
+  expect(toAnna.subject).toContain('Dienstplan 2027 KW 22 – 2027 KW 24');
+  expect(toAnna.text.match(/Di \d+\.6\./g)).toEqual(['Di 1.6.', 'Di 8.6.', 'Di 15.6.']);
+  expect(toAnna.text.match(/In .* kannst du geplante Tage/g)).toHaveLength(1);
+  // a single week reads as ever
+  expect(toBert.subject).toContain('Dienstplan 2027 KW 23 –');
+  expect((await b.db.query(`select 1 from zt_shifts where status = 'draft' and date = '2027-06-22'`)).rows).toHaveLength(1);
+  // nothing new, no mail
+  expect((await b.call(shifts.POST, { body: { action: 'publish_weeks', mondays: ['2027-05-31', '2027-06-07'] } })).body).toMatchObject({ published: 0, stopped: null, mailed: 0 });
 });

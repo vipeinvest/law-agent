@@ -306,14 +306,67 @@ export interface PublishResult {
 
 /** Makes the week known to the employees. Everybody whose plan changed gets a mail that says what is new and what is gone. */
 export async function publishWeek(db: DbClient, s: Session, actor: AuditActor, monday: string, opts: { force?: boolean; notify?: boolean } = {}): Promise<PublishResult> {
+  const who = await publishers(db, s);
+  const { before, after, ...counts } = await publishOnly(db, s, actor, monday, who, !!opts.force);
+  const told = opts.notify === false ? { mailed: 0, notSent: [], noAddress: [] } : await tellPlan(db, s, who.team, [{ monday, before, after }]);
+  return { ...counts, ...told, later: await laterDrafts(db, s.org.id, [...who.mine], [...who.givers], addDays(monday, 6)) };
+}
+
+export interface WeeksPublished extends Pick<PublishResult, 'published' | 'removed' | 'locked' | 'foreign' | 'notSent'> {
+  mailed: number;
+  noAddress: string[];
+  /** Mondays of the weeks that are through. */
+  done: string[];
+  /** The week whose findings somebody has to look at first; it and those after it are still drafts. */
+  stopped: string | null;
+  /** What was in the way of the next week, when something was. */
+  error: string | null;
+}
+/** Week by week, each with its own check, and one mail for each person about all of them. */
+export async function publishWeeks(db: DbClient, s: Session, actor: AuditActor, mondays: string[]): Promise<WeeksPublished> {
+  const who = await publishers(db, s);
+  const out = { published: 0, removed: 0, locked: 0, foreign: 0, done: [] as string[], stopped: null as string | null, error: null as string | null };
+  const weeks: PlanChange[] = [];
+  for (const monday of [...new Set(mondays)].sort()) {
+    // the weeks before it are out already, so people hear of them whatever happens here
+    const r = await publishOnly(db, s, actor, monday, who, false).catch((e: unknown) => {
+      if (!(e instanceof ApiError)) console.error('[publish]', e);
+      out.error = e instanceof ApiError ? e.message : 'Das hat nicht funktioniert. Bitte noch einmal versuchen.';
+      return null;
+    });
+    if (!r) break;
+    if (r.stopped) {
+      out.stopped = monday;
+      break;
+    }
+    for (const k of ['published', 'removed', 'locked', 'foreign'] as const) out[k] += r[k];
+    out.done.push(monday);
+    weeks.push({ monday, before: r.before, after: r.after });
+  }
+  return { ...out, ...(await tellPlan(db, s, who.team, weeks)) };
+}
+
+async function publishers(db: DbClient, s: Session) {
   if (!hasRole(s.user, 'manager')) throw new ApiError(403, 'Keine Berechtigung.');
-  const sunday = addDays(monday, 6);
   const team = await plannedPeople(db, s);
-  const mine = new Set(team.map((u) => u.id));
   // a shift can also be taken from somebody who has left or records no time any more
-  const givers = new Set((await visibleUsers(db, s.user, { includeInactive: true })).map((u) => u.id));
+  return { team, mine: new Set(team.map((u) => u.id)), givers: new Set((await visibleUsers(db, s.user, { includeInactive: true })).map((u) => u.id)) };
+}
+
+async function tellPlan(db: DbClient, s: Session, team: UserRow[], weeks: PlanChange[]): Promise<{ mailed: number; notSent: string[]; noAddress: string[] }> {
+  const out = { mailed: 0, notSent: [] as string[], noAddress: [] as string[] };
+  for (const u of team) {
+    const outcome = await mailPlan(db, s, u, weeks.map((w) => ({ monday: w.monday, before: ofPeople(w.before, [u]), after: ofPeople(w.after, [u]) })));
+    if (outcome === 'ok') out.mailed++;
+    else if (outcome !== 'same') (outcome === 'no_address' ? out.noAddress : out.notSent).push(u.name);
+  }
+  return out;
+}
+
+async function publishOnly(db: DbClient, s: Session, actor: AuditActor, monday: string, { mine, givers }: { mine: Set<string>; givers: Set<string> }, force: boolean) {
+  const sunday = addDays(monday, 6);
   const places = (x: ShiftRow) => [...(x.removed ? [] : [{ user_id: x.user_id, date: x.date }]), ...(x.published ? [{ user_id: x.published.userId, date: x.published.date }] : [])];
-  const result = await inTx(db, async (c) => {
+  return inTx(db, async (c) => {
     // what is checked is what gets published: from here on nobody changes a shift of these people
     await lockUsers(c, [...Array.from(mine), ...(await listPendingShifts(c, s.org.id, monday, sunday)).flatMap(places).map((p) => p.user_id)]);
     const waiting = (await listPendingShifts(c, s.org.id, monday, sunday)).filter((x) => places(x).some((p) => mine.has(p.user_id)));
@@ -335,7 +388,7 @@ export async function publishWeek(db: DbClient, s: Session, actor: AuditActor, m
       }
     }
     const findings = checks.some((k) => k.violations.length);
-    if (findings && !opts.force) return { published: 0, removed: 0, locked: 0, foreign, stopped: true, checks, before: [], after: [] };
+    if (findings && !force) return { published: 0, removed: 0, locked: 0, foreign, stopped: true, checks, before: [], after: [] };
     const { open, locked } = await splitByLock(c, s, pending, places);
     const dates = [monday, sunday, ...open.flatMap(places).map((p) => p.date)].sort();
     const range = [dates[0], dates[dates.length - 1]] as const;
@@ -353,17 +406,6 @@ export async function publishWeek(db: DbClient, s: Session, actor: AuditActor, m
     await audit(c, actor, s.org.id, 'shift.publish', 'shift', null, null, { monday, published: rows.length, removed: gone.length, locked, foreign, forced: findings });
     return { published: rows.length, removed: gone.length, locked, foreign, stopped: false, checks, before, after: await listPublishedShifts(c, s.org.id, ...range) };
   });
-  const { before, after, ...counts } = result;
-  const notSent: string[] = [];
-  const noAddress: string[] = [];
-  let mailed = 0;
-  if (opts.notify !== false)
-    for (const u of team) {
-      const outcome = await mailPlan(db, s, u, monday, ofPeople(before, [u]), ofPeople(after, [u]));
-      if (outcome === 'ok') mailed++;
-      else if (outcome !== 'same') (outcome === 'no_address' ? noAddress : notSent).push(u.name);
-    }
-  return { ...counts, mailed, notSent, noAddress, later: await laterDrafts(db, s.org.id, [...mine], [...givers], sunday) };
 }
 
 /** Mondays of the next weeks that have something this person can publish, at most a quarter ahead. */
@@ -376,35 +418,45 @@ export function shiftLine(x: ShiftRow, t: Translate = de, project = ''): string 
   return `${t(WEEKDAYS_SHORT[isoWeekday(x.date) - 1])} ${fmtDate(x.date, { year: false })}  ${x.start_time}–${x.end_time}  ${t('Pause {time}', { time: t('{n} min', { n: x.break_minutes }) })}  ${placeText(x.location, t)}${project && `  · ${project}`}${x.note ? '  · ' + x.note : ''}`;
 }
 
-/** `before`: the plan the person knew. No mail when nothing changed for them. */
-export async function mailPlan(db: DbClient, s: Session, u: UserRow, monday: string, before: ShiftRow[], shifts: ShiftRow[]): Promise<'ok' | /** nothing has changed for them */ 'same' | 'failed' | 'no_address'> {
-  const projects = await projectNames(db, s.org.id, [...before, ...shifts].map((x) => x.project_id));
+/** `before`: the plan people knew. */
+export interface PlanChange {
+  monday: string;
+  before: ShiftRow[];
+  after: ShiftRow[];
+}
+/** One mail about all the weeks that changed for the person, and none when nothing did. */
+export async function mailPlan(db: DbClient, s: Session, u: UserRow, all: PlanChange[]): Promise<'ok' | /** nothing has changed for them */ 'same' | 'failed' | 'no_address'> {
+  const projects = await projectNames(db, s.org.id, all.flatMap((w) => [...w.before, ...w.after]).map((x) => x.project_id));
   const lacking = (from: ShiftRow[], list: ShiftRow[]) => {
     const same = (x: ShiftRow) => shiftLine(x, undefined, projects.get(x.project_id ?? ''));
     const lines = new Set(list.map(same));
     return from.filter((x) => !lines.has(same(x)));
   };
-  const [added, gone] = [lacking(shifts, before), lacking(before, shifts)];
-  if (!added.length && !gone.length) return 'same';
+  const weeks = all.map((w) => ({ ...w, added: lacking(w.after, w.before), gone: lacking(w.before, w.after) })).filter((w) => w.added.length || w.gone.length);
+  if (!weeks.length) return 'same';
   if (!u.email) return 'no_address';
-  const sunday = addDays(monday, 6);
-  const week = shifts.filter((x) => x.date >= monday && x.date <= sunday);
-  const elsewhere = before.length ? [] : added.filter((x) => !week.includes(x));
   const app = (s.org.theme as { appName?: string })?.appName || s.org.name;
-  const [year, n] = isoWeekKey(monday).split('-W');
   const sent = await mailPerson(s.org, u, 'roster_published', (t) => {
     const line = (x: ShiftRow) => shiftLine(x, t, projects.get(x.project_id ?? ''));
-    const span = { week: t('{year} KW {week}', { year, week: n }), from: fmtDate(monday), to: fmtDate(sunday) };
+    const called = (monday: string) => (([year, week]) => t('{year} KW {week}', { year, week }))(isoWeekKey(monday).split('-W'));
     const parts = [hello(u.name, t)];
-    if (before.length) parts.push([t('dein Dienstplan wurde geändert:'), ...gone.map((x) => t('entfällt: {shift}', { shift: line(x) })), ...added.map((x) => t('neu: {shift}', { shift: line(x) }))].join('\n'));
-    if (elsewhere.length) parts.push([t('neu für dich geplant:'), ...elsewhere.map(line)].join('\n'));
-    if (week.length) parts.push(before.length ? t('Damit ist {week} ({from}–{to}) so geplant:', span) : t('dein Dienstplan für {week} ({from}–{to}):', span), week.map(line).join('\n'));
-    else if (before.length) parts.push(t('In {week} ({from}–{to}) ist für dich keine Schicht mehr geplant.', span));
-    if (shifts.length) parts.push(t('In {app} kannst du geplante Tage mit einem Tipp als gearbeitet übernehmen, wenn alles wie geplant war – Abweichungen bitte stempeln oder nachtragen.', { app }));
+    for (const { monday, before, after, added, gone } of weeks) {
+      const sunday = addDays(monday, 6);
+      const span = { week: called(monday), from: fmtDate(monday), to: fmtDate(sunday) };
+      const week = after.filter((x) => x.date >= monday && x.date <= sunday);
+      const elsewhere = before.length ? [] : added.filter((x) => !week.includes(x));
+      if (before.length) parts.push([t('dein Dienstplan wurde geändert:'), ...gone.map((x) => t('entfällt: {shift}', { shift: line(x) })), ...added.map((x) => t('neu: {shift}', { shift: line(x) }))].join('\n'));
+      if (elsewhere.length) parts.push([t('neu für dich geplant:'), ...elsewhere.map(line)].join('\n'));
+      if (week.length) parts.push(before.length ? t('Damit ist {week} ({from}–{to}) so geplant:', span) : t('dein Dienstplan für {week} ({from}–{to}):', span), week.map(line).join('\n'));
+      else if (before.length) parts.push(t('In {week} ({from}–{to}) ist für dich keine Schicht mehr geplant.', span));
+    }
+    if (weeks.some((w) => w.after.length)) parts.push(t('In {app} kannst du geplante Tage mit einem Tipp als gearbeitet übernehmen, wenn alles wie geplant war – Abweichungen bitte stempeln oder nachtragen.', { app }));
+    const week = [weeks[0], ...weeks.slice(1).slice(-1)].map((w) => called(w.monday)).join(' – ');
+    const known = weeks.some((w) => w.before.length);
     return {
-      subject: `${before.length ? t('Dienstplan {week} geändert', span) : t('Dienstplan {week}', span)} – ${s.org.name}`,
-      title: before.length ? t('Dein Dienstplan wurde geändert') : t('Dein Dienstplan'),
-      text: `${parts.join('\n\n')}\n${env.appUrl}/app/woche?d=${monday}`,
+      subject: `${known ? t('Dienstplan {week} geändert', { week }) : t('Dienstplan {week}', { week })} – ${s.org.name}`,
+      title: known ? t('Dein Dienstplan wurde geändert') : t('Dein Dienstplan'),
+      text: `${parts.join('\n\n')}\n${env.appUrl}/app/woche?d=${weeks[0].monday}`,
     };
   });
   return sent.ok ? 'ok' : 'failed';
