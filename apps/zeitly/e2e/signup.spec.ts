@@ -1297,3 +1297,37 @@ test('a factory: one week is planned, and the groups move on by a shift every we
   await expect(page.getByTestId('night-others').getByRole('listitem').filter({ hasText: 'Leo Huber' })).toContainText('1 Nacht');
   await ctx.close();
 });
+
+test('a petrol station: the list says what marginal staff may work, and who steps in at both sites', async ({ browser, baseURL }) => {
+  const tag = Array.from({ length: 6 }, () => String.fromCharCode(97 + Math.floor(Math.random() * 26))).join('');
+  const ctx = await browser.newContext({ baseURL, extraHTTPHeaders: { 'x-forwarded-for': `10.99.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}` }, viewport: { width: 1280, height: 900 } });
+  const page = await ctx.newPage();
+  await registerCompany(page, `Tankstelle ${tag} KG`, 'Hannes Tank', `hannes@${tag}.at`);
+  await page.waitForLoadState('networkidle');
+  await page.getByText('Branche wählen').click();
+  await page.getByRole('button', { name: 'Tankstelle', exact: true }).click();
+  await expect(page.getByText('mit mehr als 80 m² Verkaufsfläche')).toBeVisible();
+  await page.goto('/admin/mitarbeiter/import');
+  await page.getByLabel('Mitarbeiterliste').fill(['Name\tStandort\tBeschäftigung\tStd/Wo\tEinsatz\tStundenlohn', 'Aylin Demir\tNord\tTeilzeit\t16\tnach Plan\t13,20', 'Tobias Lang\tNord\tgeringf.\t9\tWochenende\t13,20', 'Nina Bauer\tSüd\tTeilzeit\t\tMo-Fr\t13,20', 'Paul Moser\tbeide\tVollzeit\t38,5\tnach Plan\t14,10'].join('\n'));
+  await page.getByRole('button', { name: 'Vorschau' }).click();
+  await expect(page.getByTestId('staff-marginal')).toContainText('Tobias Lang 41:45 h');
+  await expect(page.getByText('springt in allen Abteilungen ein')).toBeVisible();
+  await expect(page.getByText('Wer in Teilzeit arbeitet, hat keine 38:30 h')).toBeVisible();
+  await page.getByLabel('Wochenstunden in Zeile 3').fill('16');
+  await page.getByLabel('Wochenstunden in Zeile 3').press('Enter');
+  await page.getByRole('button', { name: '4 Personen anlegen' }).click();
+  await expect(page.getByText('4 Personen angelegt')).toBeVisible();
+  // a week without a holiday, two shifts a day at each site
+  const today = toISODate(new Date(), 'Europe/Vienna');
+  let monday = addDays(today, 15 - isoWeekday(today));
+  while ([0, 1, 2].some((n) => holidayMap([Number(addDays(monday, n).slice(0, 4))]).has(addDays(monday, n)))) monday = addDays(monday, 7);
+  await page.goto(`/admin/dienstplan?w=${monday}`);
+  const sites = await page.locator('a[href*="abt="]').evaluateAll((all) => all.map((a) => [a.textContent, new URL((a as HTMLAnchorElement).href).searchParams.get('abt')]));
+  expect(sites.map(([name]) => name)).toEqual(['Nord', 'Süd']);
+  for (const [, departmentId] of sites) for (const n of [0, 1, 2]) expect((await ctx.request.post('/api/admin/shifts', { data: { action: 'open', shift: { date: addDays(monday, n), start: '06:00', end: '14:00', breakMinutes: 30, location: 'office', departmentId, needs: [] } } })).ok()).toBe(true);
+  await page.reload();
+  await page.getByRole('button', { name: 'Automatisch besetzen' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: '6 Schichten besetzen' }).click();
+  await expect(page.getByRole('status').filter({ hasText: '6 Schichten eingeteilt' })).toBeVisible({ timeout: 20_000 });
+  await ctx.close();
+});
