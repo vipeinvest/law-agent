@@ -5420,8 +5420,14 @@ test('staff list with times: one tap makes them the first week of the roster', a
   // the next plan from Excel, with a column for each day and the dates: both are there, so it goes straight into that week
   const next = addDays(monday, 7);
   const days = ['Mo', 'Di', 'Mi', 'Do', 'Fr'].map((d, i) => `${d} ${Number(addDays(next, i).slice(8))}.${Number(addDays(next, i).slice(5, 7))}.${addDays(next, i).slice(0, 4)}`);
-  await page.goto('/admin/mitarbeiter/import');
+  await page.getByRole('button', { name: 'Weitere' }).click();
+  await page.getByRole('link', { name: 'Aus Excel' }).click();
+  await expect(page.getByRole('heading', { name: 'Wochenplan aus Excel' })).toBeVisible();
   await page.waitForLoadState('networkidle');
+  // a plan without dates is for the week it was opened from
+  await page.getByLabel('Mitarbeiterliste').fill(`Name\tMo\tDi\tMi\nIvana ${tag}\t12-18\t12-18\t12-18`);
+  await page.getByRole('button', { name: 'Vorschau' }).click();
+  await expect(week.getByLabel('Woche mit dem')).toHaveValue(monday);
   await page.getByLabel('Mitarbeiterliste').fill(`Name\t${days.join('\t')}\nIvana ${tag}\t12-18\tUrlaub\t12-18\tfrei\tfrei\nEva ${tag.slice(0, 1).toUpperCase()}${tag.slice(1)}\t8-12\t8-12\t\t\t`);
   await page.getByRole('button', { name: 'Vorschau' }).click();
   await expect(page.getByTestId('staff-summary')).toContainText('2 schon vorhanden');

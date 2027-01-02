@@ -2,7 +2,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import clsx from 'clsx';
-import { BadgeCheck, PhoneCall, Copy, CopyPlus, Euro, FolderKanban, ListChecks, Plus, Printer, Send, Trash2, Users, X } from 'lucide-react';
+import { BadgeCheck, PhoneCall, ClipboardPaste, Copy, CopyPlus, Euro, FolderKanban, ListChecks, Plus, Printer, Send, Trash2, Users, X } from 'lucide-react';
 import { Badge, Field, SeverityBadge, Spinner } from '@/components/ui';
 import { availabilityFor, availabilityOn, type Availability } from '@/domain/availability';
 import { AvailabilityEditor } from '@/components/AvailabilityEditor';
@@ -696,6 +696,11 @@ export function Planner({ monday, days, holidays, today, departments, department
             >
               <CopyPlus className="w-4 h-4" /> Weiter kopieren
             </button>
+            {canSeeCost && (
+              <Link className={clsx('btn-ghost btn-sm border border-line', less)} href={`/admin/mitarbeiter/import?w=${monday}`}>
+                <ClipboardPaste className="w-4 h-4" /> Aus Excel
+              </Link>
+            )}
             <button
               ref={several}
               className={clsx('btn-ghost btn-sm border border-line', !picked && less)}

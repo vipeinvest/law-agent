@@ -75,7 +75,7 @@ interface Days {
   dayHours: DayHours | null;
 }
 
-function StaffImportOpen({ building, weekly, usual, year, midMonth, rules }: { /** A building company, where the BUAK keeps the vacation of the workers. */ building: boolean; weekly: string; rules: OrgRules; usual: Days & { weeklyMinutes: number }; /** today is not the first of a month */ midMonth: boolean; year: number }) {
+function StaffImportOpen({ plan, building, weekly, usual, year, midMonth, rules }: { /** opened from this week of the roster */ plan: string | null; /** A building company, where the BUAK keeps the vacation of the workers. */ building: boolean; weekly: string; rules: OrgRules; usual: Days & { weeklyMinutes: number }; /** today is not the first of a month */ midMonth: boolean; year: number }) {
   const router = useRouter();
   const [text, setText] = useState('');
   const [table, setTable] = useState<Table | null>(null);
@@ -281,8 +281,12 @@ function StaffImportOpen({ building, weekly, usual, year, midMonth, rules }: { /
     <div className="space-y-4">
       {!done && (
         <Card title="1. Liste einfügen">
-          <p className="text-sm text-muted mb-3">In Excel die Zeilen samt Überschriften markieren, kopieren und hier einfügen, auch einen Wochenplan mit einer Spalte für jeden Tag, oder von Hand eine Person je Zeile schreiben: „Anna Huber, anna@mail.at, 20 Std“. Nötig ist nur der Name. Ohne E-Mail-Adresse schickst du nachher einen Link per WhatsApp, oder die Person stempelt am gemeinsamen Tablet. Personalnummer, Wochenstunden, Arbeitstage, Eintritt, Ende von Probezeit und Befristung, All-in, Urlaubstage, Startsaldo, Abteilung, Geburtsdatum, Kostensatz, Telefon, Sprache (z. B. Türkisch, für Einladung und App) und Ausweise oder Scheine mit Ablaufdatum werden erkannt, wenn es sie gibt.</p>
-          <textarea className="input font-mono text-xs min-h-[7rem]" aria-label="Mitarbeiterliste" value={text} onChange={(e) => setText(e.target.value)} placeholder={'Name\tE-Mail\tWochenstunden\tEintritt\nAnna Huber\tanna@firma.at\t38,5\t01.09.2020'} />
+          {plan ? (
+            <p className="text-sm text-muted mb-3">Im Plan die Zeilen samt Überschriften markieren, kopieren und hier einfügen. Die Namen dürfen kurz sein, etwa „Anna“ oder „Huber“, solange klar ist, wer gemeint ist. Wer noch fehlt, wird dabei angelegt. Alles kommt als Entwurf in den Dienstplan.</p>
+          ) : (
+            <p className="text-sm text-muted mb-3">In Excel die Zeilen samt Überschriften markieren, kopieren und hier einfügen, auch einen Wochenplan mit einer Spalte für jeden Tag, oder von Hand eine Person je Zeile schreiben: „Anna Huber, anna@mail.at, 20 Std“. Nötig ist nur der Name. Ohne E-Mail-Adresse schickst du nachher einen Link per WhatsApp, oder die Person stempelt am gemeinsamen Tablet. Personalnummer, Wochenstunden, Arbeitstage, Eintritt, Ende von Probezeit und Befristung, All-in, Urlaubstage, Startsaldo, Abteilung, Geburtsdatum, Kostensatz, Telefon, Sprache (z. B. Türkisch, für Einladung und App) und Ausweise oder Scheine mit Ablaufdatum werden erkannt, wenn es sie gibt.</p>
+          )}
+          <textarea className="input font-mono text-xs min-h-[7rem]" aria-label="Mitarbeiterliste" value={text} onChange={(e) => setText(e.target.value)} placeholder={plan ? 'Name\tMo\tDi\tMi\tDo\tFr\nAnna\t8-16\t8-16\tfrei\t12-20\tUrlaub' : 'Name\tE-Mail\tWochenstunden\tEintritt\nAnna Huber\tanna@firma.at\t38,5\t01.09.2020'} />
           <div className="mt-3 flex flex-col sm:flex-row sm:items-center gap-3">
             <button className="btn-primary" onClick={() => read({ text })} disabled={busy || !text.trim()}>
               {busy ? <Spinner /> : 'Vorschau'}
@@ -582,7 +586,7 @@ function StaffImportOpen({ building, weekly, usual, year, midMonth, rules }: { /
             </table>
           </div>
           {done && away.length > 0 && <ListedAbsences people={away} />}
-          {timed.length > 0 && <ListedWeek key={JSON.stringify(timed)} people={timed} without={result.rows.filter((r) => r.notPlanned && r.times).map((r) => r.name)} week={source.week} today={toISODate(new Date(), 'Europe/Vienna')} />}
+          {timed.length > 0 && <ListedWeek key={JSON.stringify(timed)} people={timed} without={result.rows.filter((r) => r.notPlanned && r.times).map((r) => r.name)} week={source.week ?? plan} today={toISODate(new Date(), 'Europe/Vienna')} />}
           {done ? (
             <div className="mt-4 flex flex-wrap gap-2">
               <Link href="/admin/mitarbeiter" className="btn-primary">
