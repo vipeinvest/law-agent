@@ -18,7 +18,7 @@ export const weekday = (heading: string): number => {
 const FREE = /^(?:frei|[-–—/]+|0(?:[.,:]0+)?(?: ?h)?)?$/i;
 const CROSS = /^[x✓✔]$/i;
 /** Letters most plans have for a day away, and the word for it. */
-const AWAY: Array<[RegExp, string]> = [[/^(?:u|ur|url|ul)\.?$/i, 'Urlaub'], [/^(?:k|kr|krk|ks)\.?$/i, 'krank'], [/^ft$/i, 'Feiertag'], [/^rt$/i, 'frei']];
+const AWAY: Array<[RegExp, string]> = [[/^(?:u|ur|url|ul)\.?$/i, 'Urlaub'], [/^(?:k|kr|krk|ks)\.?$/i, 'krank'], [/^ft$/i, 'Feiertag'], [/^(?:rt|ruhetag|geschlossen|zu|sperrtag|betriebsruhe)$/i, 'frei']];
 const inWords = (c: string) => AWAY.find(([fits]) => fits.test(c))?.[1] ?? c;
 const SCHOOL = /^(?:berufsschule|schule|bs)$/i;
 const NUMBER = /^\d{1,2}(?:[.,]\d{1,2})?$/;

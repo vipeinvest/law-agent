@@ -110,3 +110,9 @@ it('two columns for each day, from and to, become one', () => {
   expect(joined('Name;Mo von;Mo bis;Di von;Di bis;Mi von;Mi bis\nAnna;8;;;12;8;12')).toEqual(['Name;Mo;Di;Mi', 'Anna;8-?;?-12;8-12']);
   for (const text of ['Name;Mo;Di;Mi\nAnna;8-12;8-12;', 'Name;Vertrag von;Vertrag bis\nAnna;1.1.2026;31.12.2027', 'Name;Mo;;Di;;Mi;\nAnna;8;;8;;8;']) expect(joined(text)).toEqual(text.split('\n'));
 });
+
+it('the day a place is closed is a day off', () => {
+  const head = ['Name', 'Mo', 'Di', 'Mi', 'Do', 'Fr'];
+  for (const closed of ['RUHETAG', 'Ruhetag', 'geschlossen', 'RT', 'zu'])
+    expect(mergeWeek(head, [['Giulia', closed, '16-23', '16-23', '16-23', '17-24']]).rows[0], closed).toEqual(['Giulia', 'Di-Do 16-23, Fr 17-24']);
+});
