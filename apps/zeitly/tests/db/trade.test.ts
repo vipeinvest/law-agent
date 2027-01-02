@@ -234,3 +234,16 @@ it('a farm works by a law of its own, with its peaks', async () => {
   await choose({ trade: 'Landwirtschaft' });
   expect(orgRules(await b.org()).farm).toEqual({ peaks: [] });
 });
+
+it('a restaurant that is open on weekends plans its days, whatever the registration said', async () => {
+  await fresh({ normalWeeklyMinutes: 2310 });
+  expect(await choose({ trade: 'Gastgewerbe', weekend: true })).toEqual([200, []]);
+  expect(orgRules(await b.org())).toMatchObject({ weekendWork: true, defaultByRoster: true });
+  // closed on weekends: nothing changes, and what the company has set itself stays
+  await fresh({ normalWeeklyMinutes: 2310 });
+  await choose({ trade: 'Gastgewerbe', weekend: false });
+  expect(orgRules(await b.org())).toMatchObject({ weekendWork: false, defaultByRoster: false });
+  await fresh({ normalWeeklyMinutes: 2310, weekendWork: true, defaultByRoster: false });
+  await choose({ trade: 'Pflege', weekend: true });
+  expect(orgRules(await b.org())).toMatchObject({ weekendWork: true, defaultByRoster: false });
+});

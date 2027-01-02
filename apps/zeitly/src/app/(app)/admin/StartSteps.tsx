@@ -8,7 +8,7 @@ import { DEFAULT_OVERTIME } from '@/domain/settlement';
 import { toISODate } from '@/domain/time';
 import { hasDifference } from '@/domain/types';
 import { orgRules, type OrgRow } from '@/lib/org';
-import { opensUpTo40, weekIsSuggested } from '@/lib/trade';
+import { opensUpTo40, weekIsSuggested, weekdaysOnly } from '@/lib/trade';
 import { trialOf } from '@/lib/trial';
 import { HideSteps } from './HideSteps';
 import { KeptList } from './KeptList';
@@ -55,7 +55,7 @@ export async function StartSteps({ db, org }: { db: DbClient; org: OrgRow }) {
     ...(reachable && pinless ? [tablet] : []),
     ...(orgRules(org).defaultByRoster ? [{ done: planned, title: 'Ersten Dienstplan veröffentlichen', text: 'Daraus kommt die Soll-Zeit deiner Leute.', href: people ? '/admin/dienstplan' : undefined }] : []),
     { done: booked, title: 'Erste Zeit erfassen', text: 'Deine Leute tippen auf „Start“, und du siehst es sofort hier.' },
-    { done: !!trade, title: 'Branche wählen', text: 'Fairhours zählt dann die Abend-, Samstag- und Nachtstunden mit, für die es bei euch Zuschläge gibt.', form: <TradeForm own={count} upTo40={opensUpTo40(org)} weekOpen={weekIsSuggested(org)} />, result: trade && trade !== 'andere' ? tradeText : undefined },
+    { done: !!trade, title: 'Branche wählen', text: 'Fairhours zählt dann die Abend-, Samstag- und Nachtstunden mit, für die es bei euch Zuschläge gibt.', form: <TradeForm own={count} upTo40={opensUpTo40(org)} weekOpen={weekIsSuggested(org)} weekdays={weekdaysOnly(org)} />, result: trade && trade !== 'andere' ? tradeText : undefined },
     { done: !!org.settings.overtimeChosen, title: 'Überstunden regeln', text: 'Auszahlen oder Zeitausgleich? Danach rechnet Fairhours jeden Monat von selbst.', form: <OvertimeStep rules={overtime ?? { ...DEFAULT_OVERTIME, from: toISODate(new Date(), org.time_zone).slice(0, 7) }} />, result: overtimeText },
     { done: !!org.address, title: 'Firmendaten ergänzen', text: 'Name und Adresse stehen auf den Arbeitszeitnachweisen.', fields: [{ name: 'legalName', label: 'Firma laut Firmenbuch oder Gewerbeschein', value: org.legal_name || org.name }, { name: 'address', label: 'Adresse', value: '' }] },
     { done: !!org.payroll_email, title: 'Lohnverrechnung eintragen', text: 'Dorthin geht der Export am Monatsende.', fields: [{ name: 'payrollEmail', label: 'E-Mail der Lohnverrechnung oder Steuerberatung', value: '', type: 'email' }] },

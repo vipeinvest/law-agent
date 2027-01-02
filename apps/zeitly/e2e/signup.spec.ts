@@ -108,6 +108,7 @@ test('a company registers itself and sees its first steps', async ({ page }) => 
   await steps.getByText('Branche wählen').click();
   await steps.getByRole('button', { name: 'Gastronomie oder Hotel' }).click();
   await expect(steps.getByLabel('Nachtarbeitszuschlag für eine ganze Nacht (€)')).toBeVisible();
+  await expect(steps.getByLabel('Bei uns wird auch am Wochenende gearbeitet')).toBeChecked();
   await steps.getByRole('button', { name: 'Handel' }).click();
   await expect(steps.getByText(/Gezählt wird: Mo–Fr 18:30 bis 20 Uhr/)).toBeVisible();
   await expect(steps.getByText(/Bei 38,5 Wochenstunden sind die Stunden bis 40 Mehrarbeit/)).toBeVisible();

@@ -271,7 +271,7 @@ export default async function AdminHome({ searchParams }: { searchParams: { m?: 
           <Stat label="Jetzt eingestempelt" value={timers.length} hint={`von ${data.employees.length} Mitarbeiter:innen`} />
           <Stat label={`Ist ${isCurrent ? 'bisher' : ''}`} value={fmtH(totals.worked)} hint={`Soll ${fmtH(totals.target)}`} />
           <Stat label="Überstunden" value={fmtH(totals.ot)} hint={fmtMonth(year, month)} />
-          <Stat label="Auffälligkeiten" value={totals.errors} tone={totals.errors ? 'warn' : 'good'} hint="Verstöße gegen AZG-Grenzen" />
+          <Stat label="Auffälligkeiten" value={totals.errors} tone={totals.errors ? 'warn' : 'good'} hint="Verstöße gegen Arbeitszeitgrenzen" />
         </div>
       )}
 

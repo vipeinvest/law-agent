@@ -9,11 +9,16 @@ import type { Trade } from '@/lib/trade';
 
 const CHOICES: Array<[Trade, string]> = [['Handel', 'Handel'], ['Gastgewerbe', 'Gastronomie oder Hotel'], ['Bäckerei', 'Bäckerei'], ['Bau', 'Bau'], ['Pflege', 'Pflege und Betreuung'], ['Transport', 'Transport'], ['Tankstelle', 'Tankstelle'], ['Metall', 'Metall und Produktion'], ['Landwirtschaft', 'Landwirtschaft, Weinbau, Gärtnerei'], ['andere', 'andere Branche']];
 
+/** Trades that are usually open on weekends, too. */
+const OPEN: Trade[] = ['Gastgewerbe', 'Pflege', 'Tankstelle', 'Bäckerei'];
+
 /** The trade sets up the allowances that its collective agreement usually has. `own`: those that are there already, nothing is added to them; `upTo40`: nobody has said yet when overtime begins. */
-export function TradeForm({ own, upTo40, weekOpen }: { own: number; upTo40: boolean; /** The week is still the suggested one. */ weekOpen: boolean }) {
+export function TradeForm({ own, upTo40, weekOpen, weekdays }: { /** The registration said Monday to Friday. */ weekdays: boolean; own: number; upTo40: boolean; /** The week is still the suggested one. */ weekOpen: boolean }) {
   const router = useRouter();
   const [trade, setTrade] = useState<Trade | null>(null);
   const [amount, setAmount] = useState('');
+  const [weekend, setWeekend] = useState(true);
+  const askWeekend = weekdays && !!trade && OPEN.includes(trade);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [noPlace, setNoPlace] = useState(false);
@@ -25,7 +30,7 @@ export function TradeForm({ own, upTo40, weekOpen }: { own: number; upTo40: bool
     if (euro !== undefined && !(euro && euro <= 1000)) return setError('Bitte den Betrag in Euro angeben, z. B. 28,50, oder das Feld leer lassen.');
     setBusy(true);
     setError(null);
-    const res = await fetch('/api/admin/trade', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ trade, ...(field && euro && { [field]: euro }) }) }).catch(() => null);
+    const res = await fetch('/api/admin/trade', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ trade, ...(askWeekend && { weekend }), ...(field && euro && { [field]: euro }) }) }).catch(() => null);
     setBusy(false);
     if (!res) return setError('Nicht gespeichert: Keine Verbindung. Bitte nochmals versuchen.');
     if (!res.ok) return setError((await res.json().catch(() => null))?.error || 'Nicht gespeichert.');
@@ -88,6 +93,15 @@ export function TradeForm({ own, upTo40, weekOpen }: { own: number; upTo40: bool
         <Field label="Taggeld für einen ganzen Tag (€)" htmlFor="trade-daily" hint="Steht in der Lohnordnung. Bei mehr als 3 Stunden unterwegs rechnet Fairhours für jede angefangene Stunde ein Zwölftel. Leer lassen, wenn ihr keines zahlt.">
           <input id="trade-daily" className="input" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="27,60" autoComplete="off" />
         </Field>
+      )}
+      {askWeekend && (
+        <label className="flex items-start gap-2 text-sm">
+          <input type="checkbox" className="mt-1" checked={weekend} onChange={(e) => setWeekend(e.target.checked)} />
+          <span>
+            Bei uns wird auch am Wochenende gearbeitet
+            <span className="block text-xs text-muted">Neue Leute arbeiten dann an wechselnden Tagen nach Dienstplan statt von Montag bis Freitag.</span>
+          </span>
+        </label>
       )}
       {error && (
         <p role="alert" className="text-sm text-red-700">
