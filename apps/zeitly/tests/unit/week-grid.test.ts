@@ -1,0 +1,40 @@
+import { expect, it } from 'vitest';
+import { mergeWeek } from '@/domain/week-grid';
+
+const merged = (text: string) => {
+  const [headers, ...rows] = text.split('\n').map((l) => l.split(';'));
+  const t = mergeWeek(headers, rows);
+  return [t.headers.join(';'), ...t.rows.map((r) => r.join(';'))];
+};
+
+it('a plan with a column for each day becomes one column with days and times', () => {
+  expect(merged('Name;Mo;Di;Mi;Do;Fr;Sa;So;Tel\nAli;10-18;10-18;10-18;10-18;10-18;;;1\nSara;frei;-;17-22;17-22;17-23;17-23;;2\nBen;;;;;;;;3')).toEqual([
+    'Name;Arbeitstage Mo bis So;Tel',
+    'Ali;Mo-Fr 10-18;1',
+    'Sara;Mi-Do 17-22, Fr-Sa 17-23;2',
+    'Ben;;3',
+  ]);
+  // both parts of a day, and dates next to or below the days
+  expect(merged('Name;Montag 11.1.;Dienstag, 12.1.;Mittwoch 13.01.2027\n;11.1.;12.1.;13.1.\nPetra;8:00-12:00 / 13:00-17:00;8:00–12:00, 13:00–17:00;07:00 - 15:00 Uhr')).toEqual([
+    'Name;Arbeitstage Mo bis So',
+    'Petra;Mo-Di 8:00-12:00 und 13:00-17:00, Mi 07:00-15:00',
+  ]);
+  expect(merged('Name;Mo;Di;Mi;Do;Fr\nEva;8;8;8;8;6,5\nTom;;4h;;4 Std;')).toEqual(['Name;Arbeitstage Mo bis So', 'Eva;Mo-Do 8 h, Fr 6,5 h', 'Tom;Di 4 h, Do 4 h']);
+  expect(merged('Name;Mo;Di;Mi;Do;Fr\nEva;x;x;;;x\nTom;;X;X;;')).toEqual(['Name;Arbeitstage Mo bis So', 'Eva;Mo-Di, Fr', 'Tom;Di-Mi']);
+});
+it('what it does not understand stays readable, for somebody to put right', () => {
+  expect(merged('Name;Mo;Di;Mi;Do\nAli;10-18;Urlaub;10-18;x\nEva;8-12;8-12;8-12;8-12')).toEqual(['Name;Arbeitstage Mo bis So', 'Ali;Mo 10-18, Di Urlaub, Mi 10-18, Do x', 'Eva;Mo-Do 8-12']);
+});
+it('F is free next to times, but a duty where the others have letters too', () => {
+  expect(merged('Name;Mo;Di;Mi;Do\nAli;7-15;F;f;7-15\nEva;U;7-15;7-15;F')).toEqual(['Name;Arbeitstage Mo bis So', 'Ali;Mo 7-15, Do 7-15', 'Eva;Mo Urlaub, Di-Mi 7-15']);
+  expect(merged('Name;Mo;Di;Mi;Do\nAli;7-15;F;7-15;7-15\nEva;S;7-15;7-15;7-15')).toEqual(['Name;Arbeitstage Mo bis So', 'Ali;Mo 7-15, Di F, Mi-Do 7-15', 'Eva;Mo S, Di-Do 7-15']);
+});
+it('leaves other tables alone', () => {
+  for (const text of [
+    'Name;Mo;Di\nAli;10-18;10-18',
+    'Name;Mo;Di;Mi;Do\nAli;F;F;S;N\nEva;S;S;;F',
+    'Name;Mo;Di;Mi;Mo;Di;Mi\nAli;8-12;8-12;8-12;9-13;9-13;9-13',
+    'Name;Std;Arbeitstage\nAli;40;Mo-Fr',
+  ])
+    expect(merged(text)).toEqual(text.split('\n'));
+});

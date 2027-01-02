@@ -1214,3 +1214,29 @@ it('times next to a share of full time tell how long the full week is', async ()
     await b.db.query(`update zt_orgs set settings = settings - 'normalWeeklyMinutes'`);
   }
 });
+it('reads the plan of a week with a column for each day', async () => {
+  const rows = async (text: string) => {
+    const { table, columns, skip } = await read(text);
+    return (await post({ table, columns, skip })).rows.filter((r: StaffRow) => r.state !== 'skipped').map((r: StaffRow) => r.error ?? [r.name, r.weeklyMinutes / 60, r.workDays.join(''), (r.times ?? []).map((t) => `${t.days.join('')} ${t.start}-${t.end}${t.breakMinutes ? ` ${t.breakMinutes}` : ''}`).join(', ')]);
+  };
+  expect(await rows('Mitarbeiter;Mo;Di;Mi;Do;Fr;Sa;So\nAli Yildiz;10-18;10-18;10-18;10-18;10-18;;\nSara Kern;;;17-22;17-22;17-23;17-23;\nBen Falk;frei;frei;10-14;10-14;10-14;11-20;11-20')).toEqual([
+    ['Ali Yildiz', 37.5, '12345', '12345 10:00-18:00 30'],
+    ['Sara Kern', 22, '3456', '34 17:00-22:00, 56 17:00-23:00'],
+    ['Ben Falk', 29, '34567', '345 10:00-14:00, 67 11:00-20:00 30'],
+  ]);
+  expect(await rows('Name\tFunktion\tMontag\tDienstag\tMittwoch\tDonnerstag\tFreitag\tStunden\nPetra Maier\tAssistentin\t8:00-12:00 / 13:00-17:00\t8:00-12:00 / 13:00-17:00\t8:00-12:00\t12:00-19:00\t8:00-12:00\t31\nJana Roth\tEmpfang\t7:45-13:00\t7:45-13:00\t-\t7:45-13:00\t7:45-12:00\t20')).toEqual([
+    ['Petra Maier', 31, '12345', '1235 08:00-12:00, 12 13:00-17:00, 4 12:00-19:00'],
+    ['Jana Roth', 20, '1245', '124 07:45-13:00, 5 07:45-12:00'],
+  ]);
+  // without a heading above the names, below a title
+  expect(await rows('Dienstplan KW 2\n;Mo 11.1.;Di 12.1.;Mi 13.1.;Do 14.1.;Fr 15.1.\nAnna Huber;8-12;8-12;8-12;8-12;8-12\nEva Klein;8-12;Urlaub;8-12;8-12;8-12\nUte Groß;K;K;K;K;K')).toEqual([
+    ['Anna Huber', 20, '12345', '12345 08:00-12:00'],
+    expect.stringContaining('Arbeitstage unklar'),
+    expect.stringContaining('Arbeitstage unklar'),
+  ]);
+  // with a total below and beside, the dates in a line of their own, and "F" for free
+  expect(await rows('Dienstplan Filiale Nord, Woche 11.1.-17.1.2027\nName;Mo;Di;Mi;Do;Fr;Sa;Summe\n;11.1.;12.1.;13.1.;14.1.;15.1.;16.1.;\nAnna Huber;8-12;8-12;8-12;8-12;8-12;F;20\nBert Koch;U;U;F;U;U;F;0\nSumme;4;4;4;4;4;;20')).toEqual([
+    ['Anna Huber', 20, '12345', '12345 08:00-12:00'],
+    expect.stringContaining('Arbeitstage unklar'),
+  ]);
+});

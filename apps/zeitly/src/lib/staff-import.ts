@@ -7,6 +7,7 @@ import { parseEuro } from '@/domain/costs';
 import { parseDays, parseHours } from '@/domain/hours';
 import { CASUAL, isFree, isMarginal, isWageColumn, marginalMinutes } from '@/domain/employment-kind';
 import { daysByNumber, halfDays, onlyWhenCalled, parseDayLengths, parseDayTimes, parseWorkDays, looseDays, saysNoDays, spanLength, twoLengths, weekInDays, weeksInTurn } from '@/domain/work-days';
+import { mergeWeek, WEEK_HEADING } from '@/domain/week-grid';
 import { addDays, addYears, formatMinutes, toISODate } from '@/domain/time';
 import { isJob, jobColumns, paperColumns, paperIn, paperName } from '@/domain/staff-papers';
 import { READINESS_WEEK, describeDays } from '@/domain/contract';
@@ -213,7 +214,7 @@ const filledCells = (row: string[]) => row.map((c) => c.trim()).filter(Boolean);
 const WORDS = /(name|namens?|nummer|sprache|telefon|handy|mobil|stunden|tage|urlaub|adresse|datum|ausmaß|anspruch|saldo|konto|guthaben|arbeitszeit)$|^(mitarbeiter|dienstnehmer|arbeitnehmer|beschäftigte|person)(in|innen|nen|n|r|en|s)?$|^(personal|pers|nr|no|pnr|e|e?mail|std|wo?std|wochenstd|h|wo|woche|eintritt|eintritts|beginn|dienstbeginn|start|seit|jahr|übertrag|stand|rest|offen|soll|und|u|pro|je|p|lt|laut|vertrag|in|am|ab|inkl|ohne|der|des|vor|nach|first|last|nur|dienstlich|privat|vollständige[rn]?|wöchentliche?|vereinbarte?|ma|kv|tatsächliche?|normal|aktuelle?)$|^(personal|pers|mitarbeiter|dienstnehmer)nr$|^(vorgesetzte[rn]?|führungskraft|(team|objekt|abteilungs|bereichs|filial|betriebs|gruppen|schicht)leit(er|ung))$/;
 const SIDE = /^(abteilung|bereich|filiale|standort|team|gruppe|tätigkeit|funktion|position|beruf|anrede|titel|tel|handy|geb|lfd|status|firma|mobil)/;
 const wordsOf = (h: string) => h.toLowerCase().split(/[^\p{L}]+/u).filter(Boolean);
-const isHeading = (h: string) => DATE_HEADING.test(h.trim()) || (!HOURS.test(h) && !/^(seit|ab|am) \d|^[^\d]*\b20\d\d$/i.test(h) && NEEDLES.some(([, fits]) => fits(h.toLowerCase())) && wordsOf(h).every((w) => WORDS.test(w)));
+const isHeading = (h: string) => h === WEEK_HEADING || DATE_HEADING.test(h.trim()) || (!HOURS.test(h) && !/^(seit|ab|am) \d|^[^\d]*\b20\d\d$/i.test(h) && NEEDLES.some(([, fits]) => fits(h.toLowerCase())) && wordsOf(h).every((w) => WORDS.test(w)));
 
 /** A heading with words of its own ("Std (Winter)"); says less than a real one, so it only counts in the first line. */
 const mayBeHeading = (h: string) => !/\d/.test(h) && !isLeadWord(h) && !/^(mitarbeiter|dienstnehmer|arbeitnehmer|beschäftigte|personal)/i.test(h) && NEEDLES.some(([, fits]) => fits(h.toLowerCase())) && wordsOf(h).some((w) => WORDS.test(w));
@@ -314,10 +315,19 @@ export interface StaffTable {
   above: string[];
 }
 
+/** The plan of a week has a column for each day: one with all of them instead. */
+function withWeek(lines: string[][]): string[][] {
+  for (let i = 0; i < Math.min(lines.length, 10); i++) {
+    const t = mergeWeek(lines[i], lines.slice(i + 1));
+    if (t.headers !== lines[i]) return [...lines.slice(0, i), t.headers, ...t.rows];
+  }
+  return lines;
+}
+
 /** Headings and people of a list as it was pasted or read: without a title above and columns with nothing in them. */
 export function staffTable(lines: string[][]): StaffTable {
   // a sheet names its empty headings itself
-  const raw = lines.map((r) => r.slice(0, 100).map((c) => (/^Spalte \d+$/.test(c.trim()) ? '' : c)));
+  const raw = withWeek(lines.map((r) => r.slice(0, 100).map((c) => (/^Spalte \d+$/.test(c.trim()) ? '' : c))));
   const top = raw.slice(0, 10).map(headingsIn);
   // the first line, unless the headings come after a title: a line of its own, or one with fewer of them
   const later = top.findIndex((n, i) => {
@@ -385,7 +395,8 @@ export function guessColumns(t: { headers: string[]; rows: string[][]; skip?: nu
   take('email', heads.findIndex((_, i) => i !== out.manager && rows.some((r) => EMAIL.test((r[i] ?? '').trim()))));
   if (out.name == null && out.lastName == null) take('name', heads.findIndex((_, i) => !taken.has(i) && rows.every((r) => /\p{L}{2}/u.test(r[i] ?? ''))));
   if (out.firstName != null && out.lastName != null) out.name = null;
-  if (out.workDays != null && !mostly(out.workDays, (c) => (parseWorkDays(schoolDays(c)?.rest ?? c) ?? daysByNumber(c, true)) !== null || saysNoDays(c))) drop('workDays');
+  // the days of a plan are the work days also where many are away
+  if (out.workDays != null && heads[out.workDays] !== WEEK_HEADING.toLowerCase() && !mostly(out.workDays, (c) => (parseWorkDays(schoolDays(c)?.rest ?? c) ?? daysByNumber(c, true)) !== null || saysNoDays(c))) drop('workDays');
   // a social security number next to it, or only the day and month: nothing to go by
   // "Soll pro Woche: 5 Tage" are no hours
   if (out.weeklyHours != null && mostly(out.weeklyHours, (c) => /^[1-7] ?tage?$/i.test(c))) drop('weeklyHours');
