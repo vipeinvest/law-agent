@@ -701,7 +701,7 @@ DI Jakob Steiner\tsteiner@plan.at\t\t\tAll-in\t78,00
 Miriam Auer, MSc\tauer@plan.at\t+34:15\t\t\t64,50
 Lukas Brandl\tbrandl@plan.at\t12,25\tJakob Steiner\tunbefristet\t49
 Emir Hadzic\themir@plan.at\t-4,5\tAuer\tbefristet bis 30.9.2096\t47
-Paul Reiter\treiter@plan.at\t\tDipl.-Ing. Steiner Jakob\tgeringfügig\t24
+Paul Reiter, 8 Std\treiter@plan.at\t\tDipl.-Ing. Steiner Jakob\tgeringfügig\t24
 Eva Kurz\tkurz@plan.at\t\t\tbefristet bis 30.9.${Number(TODAY.slice(0, 4)) + 1}\t24`;
   const { columns } = await read(text);
   expect(columns).toMatchObject({ balance: 2, allIn: 4, fixedTerm: 4 });
@@ -1127,4 +1127,9 @@ it('a petrol station: how many hours a month go with the pay of whoever is margi
   await post({ table, columns, dryRun: false });
   const { rows: made } = await b.db.query<{ name: string; most: number | null }>(`select name, (employment->>'maxMonthMinutes')::int as most from zt_users where name in ('Tobias Lang', 'Aylin Demir') order by name`);
   expect(made).toEqual([{ name: 'Aylin Demir', most: null }, { name: 'Tobias Lang', most: 41 * 60 + 45 }]);
+});
+it('asks for the hours where a full week cannot be meant: marginal staff, and people on few days', async () => {
+  const { table, columns } = await read('Name;Beschäftigung;Std/Wo;Einsatz\nSteiner Lisa;geringfügig;;nach Plan\nLang Tobias;;;Sa/So\nKurz Uwe;;;Mo, Di, Mi\nAda Eins;Teilzeit;8;Sa/So\nBea Zwei;;;Mo-Do\nCleo Drei;fallweise;;Sa/So\nDora Vier;;;nach Bedarf\nEva Fuenf;;;Sa 8-12, So 8-12\nFred Sechs;Teilzeit;;Mo-Fr');
+  const { rows } = await post({ table, columns });
+  expect(rows.map((r: StaffRow) => r.error?.split(',')[0] ?? r.weeklyMinutes)).toEqual(['Wochenstunden fehlen: Wer geringfügig beschäftigt ist', 'Wochenstunden fehlen: Für 2 Tage in der Woche sind 40:00 h zu viel', 'Wochenstunden fehlen: Für 3 Tage in der Woche sind 40:00 h zu viel', 480, 2400, 0, 0, 480, 'Wochenstunden fehlen: Wer in Teilzeit arbeitet']);
 });

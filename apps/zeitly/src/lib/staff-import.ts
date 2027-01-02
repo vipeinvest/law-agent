@@ -641,6 +641,11 @@ function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: strin
       // it may stand next to the days: "vormittags" and "Mo-Fr"
       const half = halfDays(cell('workDays')) ? cell('workDays') : r.find((c, j) => !/schul|erreich|tel|kontakt|notiz|bemerk/i.test(table.headers[j] ?? '') && /^(?:nur |immer )?(?:halbtags|vormittags?|nachmittags?)$/i.test(c.trim()))?.trim();
       if (half) wrong('workDays', `Wochenstunden fehlen: „${half}“ sagt nicht, wie viele es sind`);
+      else if (Array.isArray(days) && defaults.weeklyMinutes > days.length * 720) wrong('weeklyHours', `Wochenstunden fehlen: Für ${days.length === 1 ? 'einen Tag' : `${days.length} Tage`} in der Woche sind ${formatMinutes(defaults.weeklyMinutes)} h zu viel`);
+    }
+    if (!errors.length && !hoursText && !timed && !called) {
+      const less = r.some(isMarginal) ? 'geringfügig beschäftigt ist' : r.some((c) => /^(?:teilzeit|tz)$/i.test(c.trim())) ? 'in Teilzeit arbeitet' : null;
+      if (less) wrong('weeklyHours', `Wochenstunden fehlen: Wer ${less}, hat keine ${formatMinutes(defaults.weeklyMinutes)} h`);
     }
     const inTurn = weeksInTurn(cell('workDays'));
     const perWeek = inTurn ? 4.5 : workDays.length;
