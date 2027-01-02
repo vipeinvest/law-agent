@@ -80,7 +80,13 @@ export async function weekFromList(db: DbClient, s: Session, actor: AuditActor, 
     });
     const { open } = await splitByLock(c, s, wanted, undefined, true);
     if (open.length < wanted.length) why.add('Monat abgeschlossen');
-    for (const x of open) await c.query(`insert into zt_shifts (org_id, user_id, date, start_time, end_time, break_minutes, location, created_by) values ($1,$2,$3,$4,$5,$6,$7,$8)`, [s.org.id, x.user_id, x.date, x.start, x.end, x.breakMinutes, orgPlaces(s.org).standard, s.user.id]);
+    // one statement: a plan of two hundred people has thousands of shifts
+    if (open.length)
+      await c.query(
+        `insert into zt_shifts (org_id, user_id, date, start_time, end_time, break_minutes, location, created_by)
+         select $1, x.user_id, x.date, x.start_time, x.end_time, x.break_minutes, $7, $8 from unnest($2::uuid[], $3::date[], $4::text[], $5::text[], $6::int[]) as x(user_id, date, start_time, end_time, break_minutes)`,
+        [s.org.id, open.map((x) => x.user_id), open.map((x) => x.date), open.map((x) => x.start), open.map((x) => x.end), open.map((x) => x.breakMinutes), orgPlaces(s.org).standard, s.user.id],
+      );
     const result: WeekFromList = { monday, added: open.length, left: listed.length - open.length, ...(why.size && { why: WHY.filter((w) => why.has(w)) }) };
     await audit(c, actor, s.org.id, 'shift.from_list', 'shift', null, null, { ...result, people: people.length });
     return result;
