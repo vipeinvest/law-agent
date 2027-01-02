@@ -76,6 +76,12 @@ export async function whoCanFill(db: DbClient, s: Session, day: string): Promise
 /** `ask`: it only works with something speaking against it, which is for a person to decide; `hours`: whoever could come has no hours left; `days`: they have that weekday off. */
 export type Filled = { userId: string; name: string; /** what the shift was planned for, to take it back */ departmentId: string | null } | { userId: null; why: 'asked' | 'over' | 'ask' | 'days' | 'hours' | 'nobody' };
 
+/** What is still open in these days, in minutes. */
+async function openMinutes(db: DbClient, orgId: string, from: string, to: string, which: (x: ShiftRow) => boolean): Promise<number> {
+  const { rows } = await db.query<ShiftRow>(`select * from zt_shifts where org_id = $1 and user_id is null and deleted_at is null and date between $2 and $3`, [orgId, from, to]);
+  return rows.filter(which).reduce((sum, x) => sum + shiftMinutes(x.start_time, x.end_time, x.break_minutes), 0);
+}
+
 /** Times that do not take turns: days and nights within a week are hard on people. */
 const apart = (a: string, b: string) => {
   const min = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
@@ -86,7 +92,8 @@ const apart = (a: string, b: string) => {
 export async function fillShift(db: DbClient, s: Session, actor: AuditActor, { id, userIds }: z.infer<typeof fillSchema>): Promise<Filled> {
   if (!hasRole(s.user, 'manager')) throw new ApiError(403, 'Keine Berechtigung.');
   const found = await openShiftOf(db, s, id);
-  const department = worksFor(s.org, await listDepartments(db, s.org.id))(found);
+  const departments = await listDepartments(db, s.org.id);
+  const department = worksFor(s.org, departments)(found);
   const people = (await plannedPeople(db, s)).filter((u) => userIds.includes(u.id) && recordsTime(u) && isEmployed(s.org, u, found.date) && (!department || u.department_id === department || u.employment?.anyDepartment));
   return inTx(db, async (c) => {
     await lockUsers(c, people.map((u) => u.id));
@@ -119,11 +126,15 @@ export async function fillShift(db: DbClient, s: Session, actor: AuditActor, { i
     };
     // whoever knows the place may be some shifts ahead of the others, but not take everything
     const full = (x: (typeof free)[number]) => x.j.weekMinutes / x.agreed - gone(x) + (x.j.knowsPlace ? 0 : 0.4);
+    // whoever steps in everywhere is for what a department can't do itself in the rest of the week
+    const own = (x: { u: UserRow }) => !department || x.u.department_id === department;
+    const length = shiftMinutes(sh.start_time, sh.end_time, sh.break_minutes);
+    const alone = people.every((u) => own({ u })) || (await openMinutes(c, s.org.id, sh.date, addDays(monday, 6), (x) => worksFor(s.org, departments)(x) === department)) <= possible.filter(own).reduce((sum, x) => sum + Math.max(0, x.agreed - x.j.weekMinutes + length), 0);
     const fit = free.filter((x) => x.j.fit === 'ok');
     const ranked = fit
       .filter(theirDay)
       .map((x) => ({ ...x, turns: week(x.u).some((k) => apart(k.start_time, sh.start_time)) }))
-      .sort((a, b) => Number(b.j.wants) - Number(a.j.wants) || Number(a.turns) - Number(b.turns) || full(a) - full(b) || byName(a.u, b.u));
+      .sort((a, b) => (alone ? Number(own(b)) - Number(own(a)) : 0) || Number(b.j.wants) - Number(a.j.wants) || Number(a.turns) - Number(b.turns) || full(a) - full(b) || byName(a.u, b.u));
     if (!ranked.length) return { userId: null, why: fit.length ? 'days' : free.length ? 'ask' : possible.length ? 'hours' : 'nobody' };
     const { u } = ranked[0];
     await giveShift(c, s, actor, sh, u, false, 'shift.fill');

@@ -171,6 +171,14 @@ it('whoever steps in everywhere is planned for every department; somebody withou
   const { rows } = await b.db.query<{ department_id: string | null }>(`select department_id from zt_shifts where user_id = $1`, [jumper]);
   expect(rows.every((r) => r.department_id === north || r.department_id === south)).toBe(true);
 });
+it('whoever steps in everywhere takes nothing from a department that can do its week alone', async () => {
+  const { rows } = await b.db.query<{ id: string }>(`insert into zt_departments (org_id, name) values ($1, 'West') returning id`, [b.orgId]);
+  const wilma = await person('Wilma', 960);
+  const jumper = await person('Abel', 2400, { anyDepartment: true });
+  await b.db.query(`update zt_users set department_id = $2 where id = $1`, [wilma, rows[0].id]);
+  await open([0, 1, 2].map(day), '08:00', '16:00', { departmentId: rows[0].id });
+  expect((await fill()).map((x) => x.userId)).toEqual([jumper, wilma, wilma]);
+});
 it('leaves alone what somebody was asked for, and whoever was not chosen', async () => {
   const eva = await person('Eva', 2310);
   const tom = await person('Tom', 2310);
