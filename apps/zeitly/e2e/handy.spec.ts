@@ -3146,7 +3146,7 @@ test('the button of an invitation brings the address along', async ({ page }) =>
 });
 
 test('somebody drops out of a class: who can do the same comes first', async ({ browser }) => {
-  const owner = await ownerContext(browser, { width: 360, height: 740 });
+  const owner = await ownerContext(browser, { width: 1200, height: 900 });
   const stamp = Date.now() % 1e6;
   const [sara, kim] = await Promise.all([`Sara Kurs ${stamp}`, `Kim Kurs ${stamp}`, `Rita Empfang ${stamp}`].map((name) => createPerson(browser, name, { startDate: '2025-12-01' })));
   const post = async (path: string, data: object) => {
@@ -3158,12 +3158,14 @@ test('somebody drops out of a class: who can do the same comes first', async ({ 
   await post('/api/admin/shifts', { action: 'upsert', shift: { userId: sara.id, date: '2027-06-02', start: '18:00', end: '19:00', breakMinutes: 0, location: 'office', note: null } });
   const page = await owner.newPage();
   const open = async () => {
+    await page.setViewportSize({ width: 1200, height: 900 });
     await page.goto('/admin/dienstplan?w=2027-05-31');
     await page.waitForLoadState('networkidle');
     await page.getByRole('row', { name: new RegExp(`Sara Kurs ${stamp}`) }).getByRole('button', { name: /18:00–19:00/ }).click();
     await page.getByRole('button', { name: 'Ersatz finden' }).click();
     const sheet = page.getByRole('dialog', { name: 'Ersatz finden' });
     await expect(sheet.getByTestId('candidate').first()).toBeVisible();
+    await page.setViewportSize({ width: 360, height: 740 });
     return sheet;
   };
   // nobody else: said instead of a list that looks as if anybody would do
