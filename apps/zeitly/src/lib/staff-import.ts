@@ -267,12 +267,21 @@ function commasSeparate(line: string): boolean {
   // "Huber, Zsófia", "Anna Huber, MSc", "Anna Huber, anna@mail.at", but not "Anna Huber, Küche"
   return !(TITLES.test(name) || EMAIL.test(behind) || isFirstName(behind.split(' ')[0]) || (/^[\p{L}'’. -]+$/u.test(behind) && !before.split(' ').some(isFirstName)));
 }
+/** A table with "|" between its columns, as chats and notes have them. */
+function withoutStrokes(text: string): string {
+  const lines = text.split(/\r?\n/).filter((l) => l.trim());
+  const rows = lines.filter((l) => l.includes('|'));
+  if (rows.length < 2 || rows.length * 2 <= lines.length || lines.some((l) => l.includes('\t'))) return text;
+  const field = (c: string) => (/[;"]/.test(c) ? `"${c.trim().replace(/"/g, '""')}"` : c.trim());
+  return lines.filter((l) => !/^[\s|:+=-]+$/.test(l)).map((l) => (l.includes('|') ? l.trim().replace(/^\||\|$/g, '').split('|').map(field).join(';') : field(l.replace(/^[\s#*]+|[\s*]+$/g, '')))).join('\n');
+}
 /**
  * A list typed by hand has commas that do not separate: "38,5 Std" and "Huber, Anna". Nothing is changed where the
  * fields are separated by something else, or below headings. "Anna, Küche" is somebody and their department: only a
  * known first name behind the comma turns the two round.
  */
-export function handTyped(text: string): string {
+export function handTyped(typed: string): string {
+  const text = withoutStrokes(typed);
   const lines = text.split(/\r?\n/).map((l) => l.replace(/ {3,}/g, '  '));
   const used = lines.filter((l) => l.trim());
   if (!/[;\t"]/.test(text) && !used.some(commasSeparate)) {

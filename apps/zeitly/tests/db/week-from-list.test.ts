@@ -247,3 +247,14 @@ it('the week is read from a title that also explains the letters', async () => {
   const t = (await post({ text: 'Dienstplan KW 5 (F = 6-14)\nName;Mo;Di;Mi\nOdo Ohne;F;F;F\nEva Eins;F;F;F' }, importApi)).body;
   expect([t.week, t.codes?.[0]?.times]).toEqual(['2027-02-01', '06:00-14:00']);
 });
+it('a table with strokes between its columns, as a chat shows it', async () => {
+  const plan = '**Dienstplan KW 5**\n\n| Name | Mo | Di | Mi | Do | Fr |\n|---|:---:|---|---|---|---|\n| Odo Ohne | 8-16 | 8-16 | | 8-16 | U |\n| Eva Eins | | 10:00-18:00 | 10:00-18:00 | 10:00-18:00; Kassa | |\n';
+  for (const text of [plan, 'Name | Mo | Di | Mi | Do | Fr\n-----+----+----\nOdo Ohne | 8-16 | 8-16 | | 8-16 | U\nEva Eins | | 10:00-18:00 | 10:00-18:00 | 10:00-18:00; Kassa |']) {
+    const t = (await post({ text }, importApi)).body;
+    const rows = (await post({ table: t.table, columns: t.columns, skip: t.skip }, importApi)).body.rows as StaffRow[];
+    expect(rows.filter((r) => r.state !== 'skipped').map((r) => [r.state, r.name, r.times?.map((x) => `${x.days.join('')} ${x.start}-${x.end}`)])).toEqual([['new', 'Odo Ohne', ['124 08:00-16:00']], ['new', 'Eva Eins', ['23 10:00-18:00']]]);
+  }
+  // somebody typed a stroke once
+  const one = (await post({ text: 'Name;Std\nOdo Ohne;40\nEva | Eins;20' }, importApi)).body;
+  expect(one.table.rows).toHaveLength(2);
+});
