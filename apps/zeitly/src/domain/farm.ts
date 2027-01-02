@@ -24,6 +24,9 @@ const SECTION: Partial<Record<Violation['code'], string>> = { DAILY_MAX_EXCEEDED
 /** AZG and ARG do not hold there. The section is only named where it is known. */
 export const byFarmLaw = (v: Violation): Violation => (/^(?:AZG|ARG)/.test(v.legalRef) ? { ...v, legalRef: `LAG 2021${SECTION[v.code] ?? ''}`, message: v.message.replace(' nach ARG', '') } : v);
 
+/** A text of a document without the sections of AZG and ARG, where they do not hold. */
+export const forFarm = ({ farm }: Farm, text: string): string => (farm ? text.replace(/ \(§ [^()]*A[ZR]G\)/g, '').replace(/, § \w+ AZG(?=\))/g, '').replace(' gemäß § 26 AZG', '') : text);
+
 /** "1.9." */
 export const peakText = (day: string): string => ((([m, d]) => `${d}.${m}.`)(day.split('-').map(Number)));
 export function readPeakDay(text: string): string | null {

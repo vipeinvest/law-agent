@@ -122,6 +122,8 @@ interface Props {
   /** the same for the rules for under-18s in hotels and restaurants */
   canAllowYouth: boolean;
   canAllowShifts: boolean;
+  /** A farm: the limits of this week in minutes, higher in a peak of the year. */
+  farm: { day: number; week: number } | null;
   /** A hotel or restaurant that has not said yet who works split shifts in kitchen and service. */
   askSplit: boolean;
   /** amounts are only shown to admin/owner */
@@ -361,7 +363,7 @@ const PeopleRows = memo(function PeopleRows({ users, days, today, shownDay, shif
 
 const needsFor = (r: StaffingRule) => (r.qualificationId ? [r.qualificationId] : []);
 
-export function Planner({ monday, days, holidays, today, departments, department, users: everybody, shifts, open: allOpen, outdated, drafts, printable, projects, projectNames, templates, qualifications, held, prevWeekCount, absences, availability, duties, usual, guests: allGuests, staffing, gaps: allGaps, staffed, replace, canAllowWeekend, canAllowYouth, canAllowShifts, askSplit, canSeeCost, costs, budgetWeekly, departmentsBudget }: Props) {
+export function Planner({ monday, days, holidays, today, departments, department, users: everybody, shifts, open: allOpen, outdated, drafts, printable, projects, projectNames, templates, qualifications, held, prevWeekCount, absences, availability, duties, usual, guests: allGuests, staffing, gaps: allGaps, staffed, replace, canAllowWeekend, canAllowYouth, canAllowShifts, farm, askSplit, canSeeCost, costs, budgetWeekly, departmentsBudget }: Props) {
   const router = useRouter();
   const places = usePlaces();
   const where = useCallback((x: Pick<Shift, 'location' | 'projectId'>) => [projectNames[x.projectId ?? ''], (!projectNames[x.projectId ?? ''] || saysPlace(x.location, true, places.standard)) && placeLabel(x.location)].filter(Boolean).join(' · '), [projectNames, places.standard]);
@@ -1103,7 +1105,7 @@ export function Planner({ monday, days, holidays, today, departments, department
         setMsg((m) => (m?.ok ? m : null));
       }} />}
       <p className="text-xs text-muted">
-        <Euro className="w-3 h-3 inline" /> Kosten und Budget sehen nur Admin und Inhaber, der Kostensatz steht in den Stammdaten der Person. Abwesenheiten erscheinen blau im Plan, Rufbereitschaft violett, Verfügbarkeiten strichliert. Ein Klick auf den Namen zeigt sie und trägt neue ein. <Badge tone="amber">Entwurf</Badge> nur für Vorgesetzte sichtbar · <Badge tone="brand">veröffentlicht</Badge> Mitarbeiter:innen sehen den Plan in der App und per Mail · ✓ als Ist übernommen. Vor dem Veröffentlichen prüft Fairhours 12 h/60 h, Pausen, 11 h Ruhezeit und die wöchentliche Ruhe (AZG §§ 9, 11, 12; ARG §§ 3, 4) und ob jemandem eine Qualifikation fehlt.
+        <Euro className="w-3 h-3 inline" /> Kosten und Budget sehen nur Admin und Inhaber, der Kostensatz steht in den Stammdaten der Person. Abwesenheiten erscheinen blau im Plan, Rufbereitschaft violett, Verfügbarkeiten strichliert. Ein Klick auf den Namen zeigt sie und trägt neue ein. <Badge tone="amber">Entwurf</Badge> nur für Vorgesetzte sichtbar · <Badge tone="brand">veröffentlicht</Badge> Mitarbeiter:innen sehen den Plan in der App und per Mail · ✓ als Ist übernommen. Vor dem Veröffentlichen prüft Fairhours {farm ? `${farm.day / 60} h/${farm.week / 60} h (LAG 2021 § 160), Pausen, 11 h Ruhezeit und die wöchentliche Ruhe` : '12 h/60 h, Pausen, 11 h Ruhezeit und die wöchentliche Ruhe (AZG §§ 9, 11, 12; ARG §§ 3, 4)'} und ob jemandem eine Qualifikation fehlt.
       </p>
 
       {editing && (

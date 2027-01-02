@@ -11,6 +11,7 @@ import { submittedLabel } from './common';
 import { A4, drawFooter, ensure, M, newPage, text, type Ctx } from './pdf-page';
 import { embedFonts, fit, printable, wrap } from './pdf-text';
 import { balanceOf } from '@/domain/workday';
+import { forFarm } from '@/domain/farm';
 import { onlyHours } from '@/domain/rules';
 import { projectLabel } from '@/domain/project-label';
 
@@ -43,7 +44,7 @@ function renderEmployee(doc: PDFDocument, font: PDFFont, bold: PDFFont, input: E
     y: 0,
     pageNo: 0,
     brand,
-    footerText: `${org.name} · ${user.name} · ${title} · Aufzeichnung gemäß § 26 AZG · erstellt ${fmtDateTime(new Date().toISOString(), tz)} mit Fairhours`,
+    footerText: `${org.name} · ${user.name} · ${title} · ${forFarm(input.rules, 'Aufzeichnung gemäß § 26 AZG')} · erstellt ${fmtDateTime(new Date().toISOString(), tz)} mit Fairhours`,
     header: () => {
       ctx.page.drawRectangle({ x: 0, y: A4[1] - 26, width: A4[0], height: 26, color: rgb(brand[0], brand[1], brand[2]) });
       const heading = fit(bold, 9, `${user.name} · ${title}`, 330);
@@ -65,7 +66,7 @@ function renderEmployee(doc: PDFDocument, font: PDFFont, bold: PDFFont, input: E
     ['Personalnummer', user.personnel_no || '–'],
     ['E-Mail', user.email ?? '–'],
     ['Wochenarbeitszeit (Vertrag)', contractsBetween(input.employment, summary.from, summary.to).filter((c, i, all) => !i || c.contract.weeklyMinutes !== all[i - 1].contract.weeklyMinutes).map(({ from, contract }, i) => `${i ? `ab ${fmtDate(from, { year: false })} ` : ''}${formatMinutes(contract.weeklyMinutes)} h${contract.weeks ? ' im Schnitt' : ''}`).join(', ')],
-    ['Erfassungsart', input.employment.recordMode === 'full' ? 'Beginn, Ende, Pausen (§ 26 Abs 1 AZG)' : 'Nur Dauer (§ 26 Abs 3 AZG)'],
+    ['Erfassungsart', forFarm(input.rules, input.employment.recordMode === 'full' ? 'Beginn, Ende, Pausen (§ 26 Abs 1 AZG)' : 'Nur Dauer (§ 26 Abs 3 AZG)')],
   ];
   const infoRight = [
     ['Zeitraum', `${fmtDate(summary.from)} – ${fmtDate(summary.to)}`],
@@ -189,7 +190,7 @@ function renderEmployee(doc: PDFDocument, font: PDFFont, bold: PDFFont, input: E
     ['Zeitausgleich verbraucht', formatMinutes(summary.timeCompMinutes)],
     ['Überstunden gesamt', formatMinutes(summary.overtimeMinutes)],
     ['  davon mit 100 %-Indikation (Nacht/So/Feiertag)', formatMinutes(summary.overtime100Minutes)],
-    ['Mehrarbeit (Teilzeit, § 19d AZG)', formatMinutes(summary.mehrarbeitMinutes - (summary.differenceMinutes ?? 0))],
+    [forFarm(input.rules, 'Mehrarbeit (Teilzeit, § 19d AZG)'), formatMinutes(summary.mehrarbeitMinutes - (summary.differenceMinutes ?? 0))],
     ...(summary.differenceMinutes ? [['Mehrarbeit laut KV (Differenz auf 40 h)', formatMinutes(summary.differenceMinutes)] as [string, string]] : []),
     ['Nacht- / Sonntags- / Feiertagsstunden', `${formatMinutes(summary.nightMinutes)} / ${formatMinutes(summary.sundayMinutes)} / ${formatMinutes(summary.holidayMinutes)}`],
     ['Saldo Vormonat → Monatsende', `${formatMinutes(summary.balanceStartMinutes, { sign: true })} → ${formatMinutes(summary.balanceEndMinutes, { sign: true })}`],

@@ -12,6 +12,7 @@ import { guestsOf } from '@/lib/guests';
 import { staffingWeek } from '@/lib/staffing';
 import { sumOfBudgets } from '@/domain/budget';
 import { dailyTargetMinutes } from '@/domain/workday';
+import { rulesOn } from '@/domain/farm';
 import { isYouth } from '@/domain/youth';
 import { bareHoliday, holidayMap, yearsInRange } from '@/domain/holidays';
 import { contractOn, contractsBetween } from '@/domain/contract';
@@ -123,6 +124,7 @@ export default async function RosterPage({ searchParams }: { searchParams: { w?:
           canAllowWeekend={canSeeCost && !orgRules(s.org).weekendWork}
           canAllowYouth={canSeeCost && !orgRules(s.org).youthHospitality && (s.org.settings.trade ?? 'Gastgewerbe') === 'Gastgewerbe'}
           canAllowShifts={canSeeCost && !orgRules(s.org).youthShifts && s.org.settings.trade !== 'Gastgewerbe'}
+          farm={orgRules(s.org).farm ? ((days) => ({ day: Math.max(...days.map((r) => r.maxDailyMinutes)), week: days[0].maxWeeklyMinutes }))([0, 1, 2, 3, 4, 5, 6].map((i) => rulesOn(orgRules(s.org), addDays(monday, i)))) : null}
           askSplit={canSeeCost && s.org.settings.trade === 'Gastgewerbe' && !orgRules(s.org).splitRestFor.length}
           canSeeCost={canSeeCost}
           costs={canSeeCost ? Object.fromEntries(plan.users.map((u) => [u.id, hourlyRate(u)])) : {}}

@@ -43,6 +43,9 @@ export interface WeekFromList {
 }
 
 const WHY = ['nicht beschäftigt', 'Feiertag', 'abwesend', 'schon geplant', 'Monat abgeschlossen', 'über 12 Stunden'];
+/** Somebody has to do something about these. */
+const NAMED = ['nicht beschäftigt', 'über 12 Stunden'];
+const few = (names: string[]) => (names.length > 3 ? `${names.slice(0, 3).join(', ')} und ${names.length - 3} weitere` : names.join(', '));
 const from = (x: ListedTime) => Number(x.start.slice(0, 2)) * 60 + Number(x.start.slice(3));
 /** A night ends on the next day. */
 const to = (x: ListedTime) => Number(x.end.slice(0, 2)) * 60 + Number(x.end.slice(3)) + (x.end <= x.start ? 1440 : 0);
@@ -69,7 +72,8 @@ export async function weekFromList(db: DbClient, s: Session, actor: AuditActor, 
     }
     const whole = new Map<string, number>();
     for (const x of listed) whole.set(`${x.user_id} ${x.date}`, (whole.get(`${x.user_id} ${x.date}`) ?? 0) + net(x));
-    const why = new Set<string>();
+    const why = new Map<string, Set<string>>();
+    const because = (reason: string, x: (typeof listed)[number]) => why.set(reason, (why.get(reason) ?? new Set()).add(team.get(x.user_id)!.name));
     const wanted = listed.filter((x) => {
       const reason =
         (!isEmployed(userEmployment(team.get(x.user_id)!, orgRules(s.org)), x.date) && 'nicht beschäftigt')
@@ -77,11 +81,11 @@ export async function weekFromList(db: DbClient, s: Session, actor: AuditActor, 
         || (off.some((a) => a.user_id === x.user_id && a.date_from <= x.date && a.date_to >= x.date) && 'abwesend')
         || (planned.has(`${x.user_id} ${x.date}`) && 'schon geplant')
         || (whole.get(`${x.user_id} ${x.date}`)! > 720 && 'über 12 Stunden');
-      if (reason) why.add(reason);
+      if (reason) because(reason, x);
       return !reason;
     });
     const { open } = await splitByLock(c, s, wanted, undefined, true);
-    if (open.length < wanted.length) why.add('Monat abgeschlossen');
+    for (const x of wanted) if (!open.includes(x)) because('Monat abgeschlossen', x);
     // one statement: a plan of two hundred people has thousands of shifts
     if (open.length)
       await c.query(
@@ -89,7 +93,7 @@ export async function weekFromList(db: DbClient, s: Session, actor: AuditActor, 
          select $1, x.user_id, x.date, x.start_time, x.end_time, x.break_minutes, $7, $8, x.note from unnest($2::uuid[], $3::date[], $4::text[], $5::text[], $6::int[], $9::text[]) as x(user_id, date, start_time, end_time, break_minutes, note)`,
         [s.org.id, open.map((x) => x.user_id), open.map((x) => x.date), open.map((x) => x.start), open.map((x) => x.end), open.map((x) => x.breakMinutes), orgPlaces(s.org).standard, s.user.id, open.map((x) => x.note ?? null)],
       );
-    const result: WeekFromList = { monday, added: open.length, left: listed.length - open.length, ...(why.size && { why: WHY.filter((w) => why.has(w)) }) };
+    const result: WeekFromList = { monday, added: open.length, left: listed.length - open.length, ...(why.size && { why: WHY.filter((w) => why.has(w)).map((w) => (NAMED.includes(w) ? `${w} (${few([...why.get(w)!])})` : w)) }) };
     await audit(c, actor, s.org.id, 'shift.from_list', 'shift', null, null, { ...result, people: people.length });
     return result;
   }));

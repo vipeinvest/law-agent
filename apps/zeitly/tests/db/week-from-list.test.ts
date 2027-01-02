@@ -127,7 +127,7 @@ it('no shift at school, during a leave, or with times the page calls wrong', asy
 it('says why a day was left out, and refuses what is no shift', async () => {
   const lutz = await b.addUser('employee', 'Lang Lutz', { endDate: '2027-02-05' });
   const r = await enter([{ userId: lutz, times: [shift([3, 6], '07:00', '20:00', 30), shift([1], '08:00', '12:00')] }]);
-  expect(r.body).toEqual({ monday: '2027-02-01', added: 1, left: 2, why: ['nicht beschäftigt', 'über 12 Stunden'] });
+  expect(r.body).toEqual({ monday: '2027-02-01', added: 1, left: 2, why: ['nicht beschäftigt (Lang Lutz)', 'über 12 Stunden (Lang Lutz)'] });
   await b.db.query(`insert into zt_absences (org_id, user_id, type, date_from, date_to, half_day, status) values ($1,$2,'vacation','2027-02-02','2027-02-02',false,'approved')`, [b.orgId, lutz]);
   expect((await enter([{ userId: lutz, times: [shift([1, 2], '08:00', '12:00')] }])).body).toMatchObject({ added: 0, left: 2, why: ['abwesend', 'schon geplant'] });
   for (const times of [[shift([1], '07:00', '07:00')], [shift([1], '07:00', '08:00', 90)], [shift([1], '07:00', '13:00'), shift([1], '08:00', '12:00')]]) expect((await enter([{ userId: lutz, times }], '2027-01-25')).status).toBe(400);

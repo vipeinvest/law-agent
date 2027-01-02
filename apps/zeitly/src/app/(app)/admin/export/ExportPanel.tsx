@@ -130,7 +130,7 @@ export function ExportPanel({ year, month, payrollEmail, canRemember, approves, 
           <li className="flex items-center justify-between gap-3">
             <div>
               <div className="font-medium">Arbeitszeitnachweise (PDF)</div>
-              <div className="text-xs text-muted">Ein PDF, alle Mitarbeiter:innen, § 26 AZG, mit Unterschriftsfeldern</div>
+              <div className="text-xs text-muted">Ein PDF, alle Mitarbeiter:innen, mit Unterschriftsfeldern</div>
             </div>
             <a className="btn-secondary btn-sm shrink-0" href={`/api/export/journal?${q}&all=1`}>
               <Download className="w-4 h-4" /> PDF

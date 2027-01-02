@@ -1,5 +1,6 @@
 import 'server-only';
 import type { DbClient } from '@/db/client';
+import { forFarm } from '@/domain/farm';
 import { breakSum, breakWithoutTimes } from '@/domain/breaks';
 import { byName } from '@/domain/by-name';
 import { averagingWeek } from '@/domain/averaging';
@@ -183,7 +184,7 @@ export function papersOf(s: Session, i: Inspection): string[] {
     ...(orgRules(s.org).fixedBreakAgreement || months.some((m) => m.rules.fixedBreakAgreement) ? ['Vereinbarung über die Lage der Pausen (§ 26 Abs 5 AZG)'] : []),
     ...(duration.length ? [`Nachweis, dass Arbeitszeit und Arbeitsort weitgehend selbst bestimmt werden (§ 26 Abs 3 AZG): ${who(duration)}`] : []),
     ...(specialWork(i).some((w) => w.day.includes('Sonntag')) ? ['Aufzeichnungen über Ersatzruhe nach Arbeit am Wochenende (§ 25 ARG)'] : []),
-  ];
+  ].map((text) => forFarm(orgRules(s.org), text));
 }
 
 export interface SpecialWork {

@@ -3,6 +3,7 @@ import { PDFDocument, rgb } from 'pdf-lib';
 import { contractsBetween } from '@/domain/contract';
 import { isDriver } from '@/domain/driver';
 import { isYouth } from '@/domain/youth';
+import { forFarm } from '@/domain/farm';
 import { entryNetMinutes } from '@/domain/rules';
 import { absencesOf } from '@/domain/workday';
 import { formatMinutes, isoWeekKey, toISODate, toLocalTime } from '@/domain/time';
@@ -10,7 +11,7 @@ import type { DayResult, TimeEntry } from '@/domain/types';
 import { isTravel } from '@/domain/types';
 import { fmtDate, fmtDateTime, fmtMonth, placeLabel, TYPE_LABELS, WEEKDAYS_SHORT } from '../format';
 import { isOpen, modelsOf, specialWork, withoutSheet, type CarriedOver, type Inspection, type InspectionPerson } from '../inspection';
-import { hexToRgb, type OrgRow } from '../org';
+import { hexToRgb, orgRules, type OrgRow } from '../org';
 import { monthKey, type EvaluatedPeriod } from '../period';
 import { confirmationLines } from './journal-pdf';
 import { A4, ensure, M, newPage, text, type Ctx } from './pdf-page';
@@ -69,7 +70,7 @@ export async function buildInspectionPdf(org: OrgRow, inspection: Inspection, cr
   for (const b of withoutSheet(inspection)) paragraph(ctx, `${b.name}: ${carriedText(b)}`);
   ensure(ctx, 30);
   ctx.y -= 8;
-  text(ctx, special.length ? `Arbeit an Sonn- und Feiertagen (§ 25 ARG): ${special.length} ${special.length === 1 ? 'Buchung' : 'Buchungen'}` : 'Arbeit an Sonn- und Feiertagen (§ 25 ARG): keine aufgezeichnet', M, 9);
+  text(ctx, forFarm(orgRules(org), special.length ? `Arbeit an Sonn- und Feiertagen (§ 25 ARG): ${special.length} ${special.length === 1 ? 'Buchung' : 'Buchungen'}` : 'Arbeit an Sonn- und Feiertagen (§ 25 ARG): keine aufgezeichnet'), M, 9);
   if (special.length) contents.push({ page: ctx.page, y: ctx.y, target: () => specialPage });
 
   const today = toISODate(now, tz);
@@ -95,7 +96,7 @@ export async function buildInspectionPdf(org: OrgRow, inspection: Inspection, cr
     heading = 'Arbeit an Sonn- und Feiertagen';
     newPage(ctx);
     specialPage = doc.getPageCount();
-    specialSheet(ctx, special);
+    specialSheet(ctx, org, special);
   }
 
   for (const c of contents) {
@@ -149,7 +150,7 @@ function cover(ctx: Ctx, org: OrgRow, i: Inspection, o: { range: string; created
     ['Betrieb', [org.legal_name || org.name, org.address].filter(Boolean).join(', ')],
     ...(org.uid_number ? [['UID', org.uid_number] as [string, string]] : []),
     ['Umfang', `${people(new Set([...i.people.map((p) => p.user.id), ...i.before.map((b) => b.userId)]).size)}: ${SCOPE[i.scope]}`],
-    ['Grundlage', '§ 26 AZG, § 25 ARG, § 8 ArbIG'],
+    ['Grundlage', orgRules(org).farm ? 'Landarbeitsgesetz 2021' : '§ 26 AZG, § 25 ARG, § 8 ArbIG'],
     ['Erstellt', `${fmtDateTime(o.now, org.time_zone)} durch ${o.createdBy}`],
   ]);
   ctx.y -= 14;
@@ -224,7 +225,7 @@ function monthSheet(ctx: Ctx, m: EvaluatedPeriod, today: string, week: (d: DayRe
     m.user.personnel_no && `Personalnummer ${m.user.personnel_no}`,
     `${contractHours([m])} je Woche`,
     modelsOf([m]).join(', '),
-    employment.recordMode === 'duration_only' && 'nur Dauer (§ 26 Abs 3 AZG)',
+    employment.recordMode === 'duration_only' && forFarm(rules, 'nur Dauer (§ 26 Abs 3 AZG)'),
     employment.azgExempt && 'vom AZG ausgenommen',
     employment.freelance && 'freier Vertrag',
     isDriver(employment) && 'Ruhezeit nach VO (EG) 561/2006',
@@ -351,11 +352,11 @@ function rowsOf(d: DayResult, m: EvaluatedPeriod, onBreakSince: string | null): 
   return rows;
 }
 
-function specialSheet(ctx: Ctx, list: ReturnType<typeof specialWork>): void {
+function specialSheet(ctx: Ctx, org: OrgRow, list: ReturnType<typeof specialWork>): void {
   ctx.y -= 6;
   text(ctx, 'Arbeit an Sonn- und Feiertagen', M, 14, { bold: true });
   ctx.y -= 16;
-  paragraph(ctx, 'Buchungen, die in einen Sonntag oder gesetzlichen Feiertag reichen, mit Ort, Dauer und Art der Beschäftigung (§ 25 ARG). Als Art der Beschäftigung ist das gebuchte Projekt angegeben, soweit eines aufgezeichnet ist.', 8.5);
+  paragraph(ctx, forFarm(orgRules(org), 'Buchungen, die in einen Sonntag oder gesetzlichen Feiertag reichen, mit Ort, Dauer und Art der Beschäftigung (§ 25 ARG). Als Art der Beschäftigung ist das gebuchte Projekt angegeben, soweit eines aufgezeichnet ist.'), 8.5);
   ctx.y -= 8;
   const cols = [{ k: 'Tag', x: M }, { k: 'Anlass', x: M + 54 }, { k: 'Name', x: M + 140 }, { k: 'Von – bis', x: M + 242 }, { k: 'Pause', x: M + 303 }, { k: 'Ort', x: M + 362 }, { k: 'Art', x: M + 414 }];
   band(ctx, cols);

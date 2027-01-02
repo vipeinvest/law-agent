@@ -5,6 +5,7 @@ import { nextHeadersMock, createBench, pdfText, type Bench } from '../helpers/ap
 vi.mock('next/headers', () => nextHeadersMock());
 
 import * as route from '@/app/api/export/inspection/route';
+import * as journal from '@/app/api/export/journal/route';
 import { TYPE_LABELS } from '@/lib/format';
 import { findingsOf, lastMonths, loadInspection, papersOf, specialWork } from '@/lib/inspection';
 
@@ -51,6 +52,21 @@ describe('the PDF', () => {
     expect(pages).toBe(1 + 2 + 2 + 1 + 1);
     expect(res.headers.get('content-disposition')).toMatch(/Pruefmappe_.*_2026-10_bis_2026-11\.pdf/);
     for (const s of ['Oktober 2026 bis November 2026', '3 Personen: alle Mitarbeiter:innen mit Zeiterfassung', 'durch Inge Chefin', '12:00–12:30', 'Nationalfeiertag', 'Seite 7 von 7', 'Gleitzeit']) expect(text).toContain(s);
+  });
+
+  it('cites no law that does not hold for a farm', async () => {
+    await b.entry(lukas, '2026-10-05', '04:00', '18:30', 0);
+    await b.db.query(`update zt_orgs set settings = settings || '{"fixedBreakAgreement": true}'::jsonb`);
+    const both = async () => {
+      await b.as(owner);
+      const one = await pdfText(new Uint8Array(await (await b.call(journal.GET, { url: `/api/export/journal?year=2026&month=10&userId=${lukas}` })).res.arrayBuffer()));
+      return one + (await pdfOf(owner, 'from=2026-10&to=2026-11')).text;
+    };
+    const cited = async () => [...new Set((await both()).match(/\bA[ZR]G\b/g) ?? [])].sort();
+    expect(await cited()).toEqual(['ARG', 'AZG']);
+    await b.db.query(`update zt_orgs set settings = settings || '{"farm": {"peaks": []}}'::jsonb`);
+    expect(await cited()).toEqual([]);
+    expect(await both()).toContain('LAG 2021');
   });
 
   it('says how much of a day somebody was away', async () => {
