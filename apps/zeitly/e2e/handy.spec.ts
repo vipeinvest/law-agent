@@ -5569,6 +5569,15 @@ test('a plan of a month goes into the roster as a whole', async ({ browser }) =>
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/monat-fertig.png`, fullPage: true });
   await week.getByRole('link', { name: 'Woche ab 29.11.2027' }).click();
   await expect(page.getByText(`Mona M${tag}`).first()).toBeVisible();
+  // without any date the page asks from when on
+  await page.goto('/admin/mitarbeiter/import');
+  await page.waitForLoadState('networkidle');
+  await page.getByLabel('Mitarbeiterliste').fill(`Name\tMo\tDi\tMi\tMo\tDi\tMi\nMona M${tag}\t8-16\t8-16\t\t10-18\t10-18\t`);
+  await page.getByRole('button', { name: 'Vorschau' }).click();
+  await page.getByLabel('Der Plan beginnt in der Woche mit dem').fill('2028-02-09');
+  await expect(page.getByLabel('Woche im Plan')).toContainText('ab 14.2.2028');
+  await week.getByRole('button', { name: 'Alle 2 Wochen eintragen' }).click();
+  await expect(week.getByRole('listitem')).toHaveText(['Woche ab 7.2.2028: 2 Schichten', 'Woche ab 14.2.2028: 2 Schichten']);
   await ctx.close();
 });
 

@@ -12,7 +12,7 @@ import { isKind, isWageColumn } from '@/domain/employment-kind';
 import { leftOfLastYear } from '@/domain/read-text';
 import { onOwnDays, type VacationBasis } from '@/domain/vacation-basis';
 import { alike, type PlanWeek } from '@/domain/plan-weeks';
-import { toISODate } from '@/domain/time';
+import { addDays, toISODate, weekStart } from '@/domain/time';
 import { isJob, jobNames, paperName } from '@/domain/staff-papers';
 import { beyondWeek, READINESS_WEEK, describeDays, describeWeeks } from '@/domain/contract';
 import { DEFAULT_EMPLOYMENT, type OrgRules } from '@/domain/types';
@@ -69,6 +69,8 @@ interface Reading {
   /** A plan for several weeks, each like one of its own, and which of them is shown. */
   weeks?: PlanWeek<StaffColumns>[];
   at?: number;
+  /** Nothing in the plan says which weeks they are. */
+  guessed?: boolean;
   /** What the letters of a plan mean. */
   codes: PlanCode[];
   /** Instead of all the rest: letters somebody has to explain first. */
@@ -106,7 +108,7 @@ function StaffImportOpen({ plan, team, building, weekly, usual, year, midMonth, 
   const [skip, setSkip] = useState<number[]>([]);
   /** Columns with papers, and those of them that are wanted. */
   const [papers, setPapers] = useState<{ found: number[]; wanted: number[] }>({ found: [], wanted: [] });
-  const [source, setSource] = useState<{ above: string[]; week: string | null; weeks: PlanWeek<StaffColumns>[]; at: number; codes: PlanCode[]; sheets: string[]; sheet: number }>({ above: [], week: null, weeks: [], at: 0, codes: [], sheets: [], sheet: 0 });
+  const [source, setSource] = useState<{ above: string[]; week: string | null; weeks: PlanWeek<StaffColumns>[]; at: number; guessed: boolean; codes: PlanCode[]; sheets: string[]; sheet: number }>({ above: [], week: null, weeks: [], at: 0, guessed: false, codes: [], sheets: [], sheet: 0 });
   /** Letters of a plan somebody has to explain first. */
   const [ask, setAsk] = useState<PlanCode[] | null>(null);
   const [showColumns, setShowColumns] = useState(false);
@@ -145,8 +147,8 @@ function StaffImportOpen({ plan, team, building, weekly, usual, year, midMonth, 
     const d = await send<Reading>(body);
     if (!d) return;
     setAsk(d.ask ?? null);
-    if (d.ask) return setSource({ above: [], week: null, weeks: [], at: 0, codes: [], sheets: d.sheets ?? [], sheet: d.sheet ?? 0 });
-    setSource({ above: d.above, week: d.week, weeks: d.weeks ?? [], at: d.at ?? 0, codes: d.codes, sheets: d.sheets ?? [], sheet: d.sheet ?? 0 });
+    if (d.ask) return setSource({ above: [], week: null, weeks: [], at: 0, guessed: false, codes: [], sheets: d.sheets ?? [], sheet: d.sheet ?? 0 });
+    setSource({ above: d.above, week: d.week, weeks: d.weeks ?? [], at: d.at ?? 0, guessed: !!d.guessed, codes: d.codes, sheets: d.sheets ?? [], sheet: d.sheet ?? 0 });
     setPapers({ found: [...d.jobs, ...d.qualifications], wanted: d.qualifications });
     const term = d.columns.fixedTerm;
     // nobody stays when the season is over
@@ -196,6 +198,12 @@ function StaffImportOpen({ plan, team, building, weekly, usual, year, midMonth, 
     const w = weekAt(i);
     setSource({ ...source, at: i, week: source.weeks[i].monday, weeks: source.weeks.map((x, k) => ({ ...x, ...(k === source.at ? { table: table!, columns, skip } : weekAt(k)) })) });
     check(w.table, w.columns, days, w.skip);
+  }
+  /** A plan that does not say so begins in the week of that day. */
+  function beginOn(date: string) {
+    if (!date) return;
+    const weeks = source.weeks.map((w, i) => ({ ...w, monday: addDays(weekStart(date), 7 * i) }));
+    setSource({ ...source, weeks, week: weeks[source.at].monday });
   }
   /** Who works when in that week; null without an answer. */
   async function timesAt(i: number) {
@@ -400,6 +408,13 @@ function StaffImportOpen({ plan, team, building, weekly, usual, year, midMonth, 
                     </option>
                   ))}
                 </select>
+              </Field>
+            </div>
+          )}
+          {source.guessed && (
+            <div className="mb-3 max-w-sm">
+              <Field label="Der Plan beginnt in der Woche mit dem" htmlFor="staff-plan-from" hint="Im Plan steht nicht, für welche Wochen er gilt. Bitte prüfen.">
+                <input id="staff-plan-from" type="date" className="input" disabled={busy || stale} value={source.weeks[0].monday} onChange={(e) => beginOn(e.target.value)} />
               </Field>
             </div>
           )}
@@ -656,7 +671,7 @@ function StaffImportOpen({ plan, team, building, weekly, usual, year, midMonth, 
             </table>
           </div>
           {done && away.length > 0 && <ListedAbsences people={away} />}
-          {timed.length > 0 && <ListedWeek key={JSON.stringify(timed)} people={timed} untimed={result.rows.filter((r) => r.state === 'exists' && !r.notPlanned && !r.times && r.timesOpen).map((r) => ({ name: r.account ?? r.name, open: r.timesOpen! }))} without={result.rows.filter((r) => r.notPlanned && r.times).map((r) => r.name)} week={source.week ?? plan} weeks={source.weeks.map((w, i) => ({ monday: w.monday, read: () => timesAt(i) }))} today={toISODate(new Date(), 'Europe/Vienna')} />}
+          {timed.length > 0 && <ListedWeek key={JSON.stringify([timed, source.week])} people={timed} untimed={result.rows.filter((r) => r.state === 'exists' && !r.notPlanned && !r.times && r.timesOpen).map((r) => ({ name: r.account ?? r.name, open: r.timesOpen! }))} without={result.rows.filter((r) => r.notPlanned && r.times).map((r) => r.name)} week={source.week ?? plan} weeks={source.weeks.map((w, i) => ({ monday: w.monday, read: () => timesAt(i) }))} today={toISODate(new Date(), 'Europe/Vienna')} />}
           {done ? (
             <div className="mt-4 flex flex-wrap gap-2">
               <Link href="/admin/mitarbeiter" className="btn-primary">

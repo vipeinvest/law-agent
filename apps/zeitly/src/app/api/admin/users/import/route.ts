@@ -43,7 +43,7 @@ async function table(s: Session, pasted: string[][], given: Record<string, strin
   if (t.rows.length - skip.length > MAX_STAFF) return fail(400, `Höchstens ${MAX_STAFF} Personen auf einmal. Bitte die Liste aufteilen.`);
   if (!hasRole(s.user, 'admin') && !t.headers.includes(WEEK_HEADING)) return fail(403, ONLY_PLANS);
   const columns = guessColumns({ ...t, skip });
-  return json({ table: t, columns, qualifications: papersIn(t, columns, skip), jobs: jobsIn(t, columns, skip), skip, above, week: several[at]?.monday ?? weekOf(joined, today), ...(weeks.length && { weeks, at }), codes, ...more });
+  return json({ table: t, columns, qualifications: papersIn(t, columns, skip), jobs: jobsIn(t, columns, skip), skip, above, week: several[at]?.monday ?? weekOf(joined, today), ...(weeks.length && { weeks, at, guessed: !!several[0].guessed }), codes, ...more });
 }
 
 /** A file or pasted text gives the table back; the table with its columns checks (dryRun) or creates the people. Whoever leads a team only reads its weekly plan. */

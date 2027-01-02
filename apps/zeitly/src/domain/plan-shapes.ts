@@ -98,28 +98,43 @@ function datesOf(heads: Head[], title: { month?: number; year?: number }, today:
   const tries = (heads[0].year ?? title.year ? [heads[0].year ?? title.year!] : [now - 1, now, now + 1]).flatMap((first) => {
     let year = first;
     const dates = heads.map((h, i) => readDate(`${h.day}.${months[i]}.${(year += i && months[i] < months[i - 1] ? 1 : 0)}`, 2000));
-    return dates.every((d, i): d is ISODate => !!d && (!i || (d > dates[i - 1]! && d <= addDays(dates[i - 1]!, 3))) && (!heads[i].weekday || isoWeekday(d) === heads[i].weekday)) ? [dates as ISODate[]] : [];
+    return dates.every((d, i): d is ISODate => !!d && (!i || (d > dates[i - 1]! && d <= addDays(dates[i - 1]!, 6))) && (!heads[i].weekday || isoWeekday(d) === heads[i].weekday)) ? [dates as ISODate[]] : [];
   });
   const far = (d: ISODate) => Math.abs(Date.parse(d) - Date.parse(today));
   return tries.sort((a, b) => far(a[0]) - far(b[0]))[0] ?? null;
 }
 
-export interface WeekLines { monday: ISODate; /** With all its seven days. */ full: boolean; lines: string[][] }
+export interface WeekLines { monday: ISODate; /** With all its seven days. */ full: boolean; /** Nothing in the plan says which week it is. */ guessed?: boolean; lines: string[][] }
 /** The weeks of a plan for more than one, such as that of a month; empty when there is only one, or nothing to split. */
 export function weeksOf(lines: string[][], today: ISODate): WeekLines[] {
   const weeks = wideWeeks(lines, today) ?? stackedWeeks(lines, today);
   return weeks.length > 1 ? weeks : [];
 }
 /** "Mo Di Mi Mo Di Mi" below "KW 5" and "KW 6". */
-function datesByWeek(heads: Head[], above: string[][], today: ISODate): ISODate[] | null {
+function datesByWeek(heads: Head[], above: string[][], today: ISODate, start: ISODate | null = null): ISODate[] | null {
   if (!heads.every((h) => h.weekday && !h.day)) return null;
-  const monday = weekOf([...above.slice(-8), ['', 'Mo', 'Di', 'Mi']], today);
-  const numbers = [...above.flat().join(' ').matchAll(new RegExp(KW.source, 'gi'))].map((m) => Number(/\d+$/.exec(m[0])![0]));
+  const title = above.flat().join(' ');
+  const from = /(?<![\d.])(\d{1,2})\. ?(\d{1,2})\.(?: ?(20\d\d))?/.exec(title);
+  const day = from && datesOf([{ weekday: heads[0].weekday, day: Number(from[1]), month: Number(from[2]), year: Number(from[3] ?? /(?<!\d)20\d\d(?!\d)/.exec(title)?.[0] ?? 0) || undefined }], {}, today);
+  const monday = weekOf([...above.slice(-8), ['', 'Mo', 'Di', 'Mi']], today) ?? (day ? weekStart(day[0]) : start);
+  const numbers = [...title.matchAll(new RegExp(KW.source, 'gi'))].map((m) => Number(/\d+$/.exec(m[0])![0]));
   let week = 0;
   const weeks = heads.map((h, i) => (week += i && h.weekday! <= heads[i - 1].weekday! ? 1 : 0));
   // the first one of a year follows the 52nd or 53rd
   if (!monday || (numbers.length > 1 && (numbers.length !== week + 1 || numbers.some((n, i) => i && n !== numbers[i - 1] + 1 && !(n === 1 && numbers[i - 1] > 51))))) return null;
   return heads.map((h, i) => addDays(monday, 7 * weeks[i] + h.weekday! - 1));
+}
+/** Without a month or a week: the next month whose days fall like this, or from next Monday on. */
+function guessDates(heads: Head[], above: string[][], today: ISODate): ISODate[] | null {
+  const title = above.flat().join(' ');
+  if (!heads.every((h) => h.weekday && !h.month) || monthIn(title).month || KW.test(title) || /\d{1,2}\. ?\d{1,2}\./.test(title)) return null;
+  if (!heads.some((h) => h.day)) return heads.some((h, i) => i && h.weekday! <= heads[i - 1].weekday!) ? datesByWeek(heads, [], today, addDays(weekStart(today), 7)) : null;
+  const now = Number(today.slice(0, 4)) * 12 + Number(today.slice(5, 7)) - 1;
+  for (let m = now; m < now + 12; m++) {
+    const dates = datesOf(heads, { month: (m % 12) + 1, year: Math.floor(m / 12) }, today);
+    if (dates && dates.at(-1)! >= today) return dates;
+  }
+  return null;
 }
 /** More than a week of columns. */
 function wideWeeks(lines: string[][], today: ISODate): WeekLines[] | null {
@@ -139,7 +154,8 @@ function wideWeeks(lines: string[][], today: ISODate): WeekLines[] | null {
       // 1 to 28 below "Februar" are its days
       if (!monthIn(lines.slice(0, at).flat().join(' ')).month) continue;
     }
-    const dates = datesOf(heads, monthIn(lines.slice(0, at).flat().join(' ')), today) ?? datesByWeek(heads, lines.slice(0, at), today);
+    const said = datesOf(heads, monthIn(lines.slice(0, at).flat().join(' ')), today) ?? datesByWeek(heads, lines.slice(0, at), today);
+    const dates = said ?? guessDates(heads, lines.slice(0, at), today);
     if (!dates) continue;
     const mondays = [...new Set(dates.map(weekStart))];
     const names = lines[at].slice(0, first).map((c, i) => filled(c) || (two ? filled(lines[at + 1][i]) : ''));
@@ -149,6 +165,7 @@ function wideWeeks(lines: string[][], today: ISODate): WeekLines[] | null {
       return {
         monday,
         full: columns.every((c) => c >= 0),
+        ...(!said && { guessed: true }),
         lines: [
           ...lines.slice(0, at),
           [...names, ...week.map((d, i) => `${LABEL[i]} ${Number(d.slice(8))}.${Number(d.slice(5, 7))}.${d.slice(0, 4)}`)],

@@ -54,6 +54,16 @@ it('weeks that are named only by their number', () => {
   expect(noTitle(weeks(';KW 5;;;;;KW 6;;;;\nName;Mo;Di;Mi;Do;Fr;Mo;Di;Mi;Do;Fr\nAnna;8-16;8-16;U;;;10-18;10-18;;;'))).toEqual(both);
   for (const text of [';Anna;Bert\nKW 5\nMo;8-16;10-18\nDi;8-16;10-18\nMi;U;\nKW 6\nMo;10-18;8-16\nDi;10-18;8-16\nMi;;8-16', 'KW 5-6\n;Anna;Bert\nMo;8-16;10-18\nDi;8-16;10-18\nMi;U;\n\nMo;10-18;8-16\nDi;10-18;8-16\nMi;;8-16'])
     expect(noTitle(weeks(text)).map((w) => w.slice(0, 3))).toEqual(both);
-  // not one after the other, or nothing that says which
-  for (const text of [';KW 5;;;KW 9;;\nName;Mo;Di;Mi;Mo;Di;Mi;Do\nAnna;8-16;8-16;U;8-16;8-16;8-16;8-16', 'Name;Mo;Di;Mi;Do;Mo;Di;Mi;Do\nAnna;8-16;8-16;8-16;8-16;8-16;8-16;8-16;8-16']) expect(weeks(text)).toEqual([]);
+  // not one after the other
+  expect(weeks(';KW 5;;;KW 9;;\nName;Mo;Di;Mi;Mo;Di;Mi;Do\nAnna;8-16;8-16;U;8-16;8-16;8-16;8-16')).toEqual([]);
+});
+it('weeks without any date: a guess, and said to be one', () => {
+  const guess = (text: string) => weeksOf(straighten(text.split('\n').map((l) => l.split(';'))), TODAY).map((w) => [w.monday, !!w.guessed]);
+  // from next Monday on
+  expect(guess('Name;Mo;Di;Mi;Do;Mo;Di;Mi;Do\nAnna;8-16;8-16;8-16;8-16;8-16;8-16;8-16;8-16')).toEqual([['2027-02-01', true], ['2027-02-08', true]]);
+  expect(guess('Plan 8.2. - 21.2.2027\nName;Mo;Di;Mi;Do;Mo;Di;Mi;Do\nAnna;8-16;8-16;8-16;8-16;8-16;8-16;8-16;8-16')).toEqual([['2027-02-08', false], ['2027-02-15', false]]);
+  // the next month that begins like this: the 1st is a Thursday
+  const names = ['Do', 'Fr', 'Sa', 'So', 'Mo', 'Di', 'Mi'];
+  expect(guess(`Name;${list(30, (i) => names[i % 7])}\n;${list(30, (i) => String(i + 1))}\nAnna;${list(30, () => '8-16')}`)[0]).toEqual(['2027-03-29', true]);
+  expect(guess('Name;Mo 1.2.;Di 2.2.;Mi 3.2.;Mo 8.2.;Di 9.2.;Mi 10.2.\nAnna;8-16;8-16;8-16;8-16;8-16;8-16').map((w) => w[1])).toEqual([false, false]);
 });
