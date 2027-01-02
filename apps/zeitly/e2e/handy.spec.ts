@@ -5425,8 +5425,10 @@ test('staff list with times: one tap makes them the first week of the roster', a
   await expect(page.getByRole('heading', { name: 'Wochenplan aus Excel' })).toBeVisible();
   await page.waitForLoadState('networkidle');
   // a plan without dates is for the week it was opened from
-  await page.getByLabel('Mitarbeiterliste').fill(`Name\tMo\tDi\tMi\nIvana ${tag}\t12-18\t12-18\t12-18`);
+  await page.getByLabel('Mitarbeiterliste').fill(`Name\tMo\tDi\tMi\n${tag}\t12-18\t12-18\t12-18`);
   await page.getByRole('button', { name: 'Vorschau' }).click();
+  // the surname alone: whose account it is stands next to it
+  await expect(page.getByRole('cell', { name: `Ivana ${tag}` })).toBeVisible();
   await expect(week.getByLabel('Woche mit dem')).toHaveValue(monday);
   await page.getByLabel('Mitarbeiterliste').fill(`Name\t${days.join('\t')}\nIvana ${tag}\t12-18\tUrlaub\t12-18\tfrei\tfrei\nEva ${tag.slice(0, 1).toUpperCase()}${tag.slice(1)}\t8-12\t8-12\t\t\t`);
   await page.getByRole('button', { name: 'Vorschau' }).click();
