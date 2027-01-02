@@ -153,6 +153,24 @@ it('the department decides who comes into question, and is still known after tak
   await post({ action: 'unfill', shifts: [{ id: x.id, userId: tom, departmentId: kitchen }] });
   expect((await waiting())[0]).toMatchObject({ id: x.id, departmentId: kitchen });
 });
+it('whoever steps in everywhere is planned for every department; somebody without one is not', async () => {
+  const dep = async (name: string) => (await b.db.query<{ id: string }>(`insert into zt_departments (org_id, name) values ($1,$2) returning id`, [b.orgId, name])).rows[0].id;
+  const [north, south] = [await dep('Nord'), await dep('Süd')];
+  const nora = await person('Nora', 960);
+  const sam = await person('Sam', 960);
+  // first in the alphabet, which would decide otherwise
+  const jumper = await person('Abel', 2400, { anyDepartment: true });
+  const unknown = await person('Aaron', 2400);
+  await b.db.query(`update zt_users set department_id = case when id = $1 then $2::uuid else $3::uuid end where id in ($1, $4)`, [nora, north, south, sam]);
+  for (const d of [north, south]) await open([0, 1, 2, 3, 4].map(day), '08:00', '16:00', { departmentId: d });
+  const done = await fill();
+  const by = (id: string | null) => done.filter((x) => x.userId === id);
+  expect([by(nora), by(sam), by(jumper), by(unknown), by(null)].map((x) => x.length)).toEqual([2, 2, 5, 0, 1]);
+  expect(by(nora).every((x) => x.departmentId === north) && by(sam).every((x) => x.departmentId === south)).toBe(true);
+  // the shift still counts for the place it was planned for
+  const { rows } = await b.db.query<{ department_id: string | null }>(`select department_id from zt_shifts where user_id = $1`, [jumper]);
+  expect(rows.every((r) => r.department_id === north || r.department_id === south)).toBe(true);
+});
 it('leaves alone what somebody was asked for, and whoever was not chosen', async () => {
   const eva = await person('Eva', 2310);
   const tom = await person('Tom', 2310);

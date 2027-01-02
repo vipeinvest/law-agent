@@ -1133,3 +1133,14 @@ it('asks for the hours where a full week cannot be meant: marginal staff, and pe
   const { rows } = await post({ table, columns });
   expect(rows.map((r: StaffRow) => r.error?.split(',')[0] ?? r.weeklyMinutes)).toEqual(['Wochenstunden fehlen: Wer geringfügig beschäftigt ist', 'Wochenstunden fehlen: Für 2 Tage in der Woche sind 40:00 h zu viel', 'Wochenstunden fehlen: Für 3 Tage in der Woche sind 40:00 h zu viel', 480, 2400, 0, 0, 480, 'Wochenstunden fehlen: Wer in Teilzeit arbeitet']);
 });
+
+it('"both" and "everywhere" are no department: those people step in at all of them', async () => {
+  const { table, columns } = await read('Name;Standort;Std/Wo\nPepi Maier;beide;40\nAda Eins;alle Standorte;20\nBea Zwei;Springer;20\nCleo Drei;Überall;20\nDora Vier;Alle Filialen;20\nEva Fuenf;Allerheiligen;20\nFred Sechs;Springerpool;20');
+  const { rows } = await run('Name;Standort;Std/Wo\n' + table.rows.map((r: string[]) => r.join(';')).join('\n'));
+  expect(columns.department).toBe(1);
+  expect(rows.map((r: StaffRow) => [r.department, r.everywhere ?? null])).toEqual([[null, 'beide'], [null, 'alle Standorte'], [null, 'Springer'], [null, 'Überall'], [null, 'Alle Filialen'], ['Allerheiligen', null], ['Springerpool', null]]);
+  const { rows: made } = await b.db.query<{ name: string }>(`select name from zt_departments where org_id = $1 and lower(name) in ('beide', 'alle standorte', 'springer', 'überall', 'alle filialen', 'allerheiligen', 'springerpool') order by name`, [b.orgId]);
+  expect(made.map((d) => d.name)).toEqual(['Allerheiligen', 'Springerpool']);
+  const { rows: paul } = await b.db.query<{ employment: object }>(`select employment from zt_users where name = 'Pepi Maier'`);
+  expect(paul[0]?.employment).toMatchObject({ anyDepartment: true });
+});

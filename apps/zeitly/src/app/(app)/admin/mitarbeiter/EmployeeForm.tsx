@@ -332,6 +332,10 @@ export function EmployeeForm({ initial, version: opened, managers, departments, 
                   </option>
                 ))}
               </select>
+              <label className="flex items-start gap-2 text-sm mt-2">
+                <input type="checkbox" className="mt-1" checked={!!emp.anyDepartment} onChange={(e) => setEmp({ anyDepartment: e.target.checked })} />
+                <span>Springt in allen Abteilungen ein. Offene Schichten jeder Abteilung können dann automatisch an diese Person gehen.</span>
+              </label>
             </Field>
           )}
           {v.id && v.id !== selfId && (

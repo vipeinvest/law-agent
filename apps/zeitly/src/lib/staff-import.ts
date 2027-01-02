@@ -36,6 +36,7 @@ import { insertVacationBooking } from './vacation';
 
 export const MAX_STAFF = 200;
 
+const EVERYWHERE = /^(?:(?:alle|beide|mehrere|verschiedene)(?: (?:standorte|filialen|häuser|abteilungen|bereiche|teams|stationen|betriebe))?|überall|springer(?::?in)?)$/i;
 export const STAFF_FIELDS = ['name', 'firstName', 'lastName', 'email', 'personnelNo', 'weeklyHours', 'workDays', 'startDate', 'probation', 'fixedTerm', 'allIn', 'vacationDays', 'vacationLeft', 'balance', 'department', 'manager', 'birthDate', 'phone', 'lang', 'hourlyCost'] as const;
 export type StaffField = (typeof STAFF_FIELDS)[number];
 export type StaffColumns = Partial<Record<StaffField, number | null>>;
@@ -124,6 +125,8 @@ export interface StaffRow {
   vacationInHours?: true;
   openingBalanceMinutes: number;
   department: string | null;
+  /** What the list says instead of a department, "beide" or "Springer": the person steps in at all of them. */
+  everywhere?: string;
   /** Only of people under 18: their hours have rules of their own. Older ones are not kept. */
   birthDate: string | null;
   phone: string | null;
@@ -682,7 +685,7 @@ function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: strin
       ...(listed && { vacationSaid: { days: listed, perWeek, due: weeks as 5 | 6 } }),
       ...((['vacationDays', 'vacationLeft'] as const).some((f) => cell(f) && inHours(f)) && { vacationInHours: true as const }),
       openingBalanceMinutes: read('balance', 0, (s) => ((n) => (n !== null && Math.abs(n) <= 60000 ? n : null))(parseHours(s, { signed: true })), 'Startsaldo unklar, z. B. 12,5 oder -3'),
-      department: cell('department') || null,
+      ...(EVERYWHERE.test(cell('department')) ? { department: null, everywhere: cell('department') } : { department: cell('department') || null }),
       hourlyCost: read<number | null>('hourlyCost', null, (s) => ((n) => (n !== null && n <= 1000 ? n : null))(parseEuro(s.replace(/ ?(\/|pro|je) ?(h|std\.?|stunde)$/i, ''))), 'Kostensatz unklar, z. B. 28,50'),
       allIn: ALL_IN.test(cell('allIn')) || (/^all[- ]?in/.test(heading('allIn')) && /^(ja?|x|✓|1|yes)$/i.test(cell('allIn'))),
       birthDate: null,
@@ -875,7 +878,7 @@ export async function importStaff(db: DbClient, s: Session, actor: AuditActor, r
     }
     for (const r of list.filter((x) => x.state === 'new')) {
       // the hire date may lie years back, and without one it stays open instead of looking like a new hire; the account starts now with the balance of the list
-      const employment: Employment = { ...defaults, weeklyMinutes: r.weeklyMinutes, workDays: r.workDays, dailyPattern: r.dayHours, weeks: r.weeks, targetMode: r.byRoster ? 'plan' : undefined, ...(r.casual && { casual: true }), ...(r.monthMinutes && { maxMonthMinutes: r.monthMinutes }), ...(req.drivers && r.driver && { euDriver: true }), ...(req.readiness && r.weeklyMinutes > 2400 && { readinessWeekMinutes: Math.max(READINESS_WEEK, r.weeklyMinutes) }), allIn: r.allIn || defaults.allIn, vacationDaysPerYear: r.vacationDays, openingBalanceMinutes: r.openingBalanceMinutes, startDate: r.startDate ?? undefined, ...(req.leaveAtTerm && r.fixedTerm && { endDate: r.fixedTerm }), trackingStart: req.fromMonthStart ? `${today.slice(0, 7)}-01` : today, ...(r.birthDate && { birthDate: r.birthDate }), ...(r.hourlyCost !== null && { hourlyCost: r.hourlyCost }) };
+      const employment: Employment = { ...defaults, weeklyMinutes: r.weeklyMinutes, workDays: r.workDays, dailyPattern: r.dayHours, weeks: r.weeks, targetMode: r.byRoster ? 'plan' : undefined, ...(r.casual && { casual: true }), ...(r.everywhere && { anyDepartment: true }), ...(r.monthMinutes && { maxMonthMinutes: r.monthMinutes }), ...(req.drivers && r.driver && { euDriver: true }), ...(req.readiness && r.weeklyMinutes > 2400 && { readinessWeekMinutes: Math.max(READINESS_WEEK, r.weeklyMinutes) }), allIn: r.allIn || defaults.allIn, vacationDaysPerYear: r.vacationDays, openingBalanceMinutes: r.openingBalanceMinutes, startDate: r.startDate ?? undefined, ...(req.leaveAtTerm && r.fixedTerm && { endDate: r.fixedTerm }), trackingStart: req.fromMonthStart ? `${today.slice(0, 7)}-01` : today, ...(r.birthDate && { birthDate: r.birthDate }), ...(r.hourlyCost !== null && { hourlyCost: r.hourlyCost }) };
       const { rows: user } = await c.query<UserRow>(`insert into zt_users (id, org_id, email, name, role, personnel_no, employment, department_id, phone, lang) values ($9,$1,$2,$3,$10,$4,$5,$6,$7,$8) returning *`, [s.org.id, r.email || null, r.name, r.personnelNo, JSON.stringify(employment), r.department && departments.get(r.department.toLowerCase()), r.phone, r.lang, ids.get(r.row), r.leads && r.email ? 'manager' : 'employee']);
       const lead = leads.get(r.row);
       if (lead) user[0].manager_id = lead.id ?? ids.get(lead.row!)!;

@@ -87,7 +87,7 @@ export async function fillShift(db: DbClient, s: Session, actor: AuditActor, { i
   if (!hasRole(s.user, 'manager')) throw new ApiError(403, 'Keine Berechtigung.');
   const found = await openShiftOf(db, s, id);
   const department = worksFor(s.org, await listDepartments(db, s.org.id))(found);
-  const people = (await plannedPeople(db, s)).filter((u) => userIds.includes(u.id) && recordsTime(u) && isEmployed(s.org, u, found.date) && (!department || u.department_id === department));
+  const people = (await plannedPeople(db, s)).filter((u) => userIds.includes(u.id) && recordsTime(u) && isEmployed(s.org, u, found.date) && (!department || u.department_id === department || u.employment?.anyDepartment));
   return inTx(db, async (c) => {
     await lockUsers(c, people.map((u) => u.id));
     await lockShifts(c, s.org.id, [id]);

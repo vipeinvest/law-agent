@@ -241,6 +241,8 @@ export interface Employment {
   hourlyCost?: number | null;
   /** Customers pay the project's rate for apprentices and helpers, where it has one. */
   helper?: boolean;
+  /** Steps in for every department: the open shifts of all of them can go to this person. */
+  anyDepartment?: boolean;
   /** Hired by the day, "fallweise beschäftigt": each day is registered with the health insurance on its own. */
   casual?: boolean;
   /** Veröffentlichte Schichten am Folgetag automatisch als Ist übernehmen, wenn nichts gestempelt wurde (Bestätigung beim Monatsabschluss). */

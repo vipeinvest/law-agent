@@ -73,6 +73,7 @@ export function frozenEmployment(e: Employment): Employment {
   const out = withoutStays(e);
   delete out.hourlyCost;
   delete out.helper;
+  delete out.anyDepartment;
   return out;
 }
 

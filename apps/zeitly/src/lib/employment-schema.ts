@@ -47,6 +47,7 @@ export const employmentSchema = z.object({
   maxMonthMinutes: z.number().int().min(60).max(18000).nullable().optional(),
   hourlyCost: z.number().min(0).max(1000).nullable().optional(),
   helper: z.boolean().optional(),
+  anyDepartment: z.boolean().optional(),
   casual: z.boolean().optional(),
 });
 

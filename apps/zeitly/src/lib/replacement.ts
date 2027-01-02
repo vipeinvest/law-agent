@@ -291,7 +291,7 @@ export async function findReplacement(db: DbClient, s: Session, id: string, othe
     .sort((a, b) => a.at.map((x, i) => x - b.at[i]).find((x) => x !== 0) ?? byName(a, b))
     .map(({ at: _at, ...c }) => c);
   const rank = { ok: 0, ask: 1, no: 2 };
-  const elsewhere = new Set(people.filter((u) => department && u.department_id !== department).map((u) => u.id));
+  const elsewhere = new Set(people.filter((u) => department && u.department_id !== department && !u.employment?.anyDepartment).map((u) => u.id));
   const free = (c: Candidate) => c.contractMinutes - c.weekMinutes;
   candidates.sort((a, b) => rank[a.fit] - rank[b.fit] || Number(elsewhere.has(a.userId)) - Number(elsewhere.has(b.userId)) || Number(b.wants) - Number(a.wants) || Number(a.worksAnyway) - Number(b.worksAnyway) || Number(b.knowsPlace) - Number(a.knowsPlace) || free(b) - free(a) || byName(a, b));
   const anybody = owner ? { ...owner, employment: { ...owner.employment, birthDate: null } } : { ...s.user, employment: {} };
