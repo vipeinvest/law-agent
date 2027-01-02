@@ -202,7 +202,8 @@ function StaffImportOpen({ plan, team, building, weekly, usual, year, midMonth, 
   /** A plan that does not say so begins in the week of that day. */
   function beginOn(date: string) {
     if (!date) return;
-    const weeks = source.weeks.map((w, i) => ({ ...w, monday: addDays(weekStart(date), 7 * i) }));
+    const by = Math.round((Date.parse(weekStart(date)) - Date.parse(source.weeks[0].monday)) / 86_400_000);
+    const weeks = source.weeks.map((w) => ({ ...w, monday: addDays(w.monday, by) }));
     setSource({ ...source, weeks, week: weeks[source.at].monday });
   }
   /** Who works when in that week; null without an answer. */
