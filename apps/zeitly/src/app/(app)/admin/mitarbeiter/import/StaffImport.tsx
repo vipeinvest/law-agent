@@ -152,6 +152,7 @@ function StaffImportOpen({ plan, building, weekly, usual, year, midMonth, rules 
   }
   function readFile(sheet?: number, codes?: Record<string, string>) {
     if (!file.current) return;
+    if (!codes) setAsk(null); // another plan: what was typed for the last one is over
     const fd = new FormData();
     fd.append('file', file.current);
     if (sheet !== undefined) fd.append('sheet', String(sheet));
@@ -160,6 +161,7 @@ function StaffImportOpen({ plan, building, weekly, usual, year, midMonth, rules 
   }
   function readText(codes?: Record<string, string>) {
     file.current = null;
+    if (!codes) setAsk(null);
     read({ text, codes });
   }
   async function check(t: Table, c: StaffColumns, d = days, s = skip, old = leftFromLastYear, wanted = papers.wanted, basis = vacationBasis) {

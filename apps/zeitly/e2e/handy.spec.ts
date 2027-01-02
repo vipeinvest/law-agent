@@ -5481,6 +5481,44 @@ test('staff list with times: one tap makes them the first week of the roster', a
   await ctx.close();
 });
 
+test('a plan with letters: what they mean is asked once, and known the next time', async ({ browser }) => {
+  const letter = 'ABCDEFGHIJ'[Date.now() % 10];
+  const [early, late, night] = [`Q${letter}`, `W${letter}`, `Y${letter}`];
+  const tag = (Date.now() % 1e6).toString().replace(/\d/g, (d) => 'abcdefghij'[Number(d)]);
+  const name = `Ida K${tag}`;
+  await createPerson(browser, name);
+  const ctx = await ownerContext(browser, { width: 360, height: 800 });
+  const page = await ctx.newPage();
+  await page.goto('/admin/mitarbeiter/import');
+  await page.waitForLoadState('networkidle');
+  const plan = `Name\tMo\tDi\tMi\tDo\tFr\n${name}\t${early}\t${early}\tfrei\t${late}\t${night}\n\n${early} = 6:00 - 14:00`;
+  await page.getByLabel('Mitarbeiterliste').fill(plan);
+  await page.getByRole('button', { name: 'Vorschau' }).click();
+  const ask = page.getByTestId('plan-codes');
+  await expect(ask.getByLabel(early)).toHaveValue('06:00-14:00');
+  await expect(ask.getByLabel(late)).toHaveValue('');
+  await expect(page.getByText('2. Spalten prüfen')).toBeHidden();
+  await ask.getByLabel(late).fill('zwei bis zehn');
+  await ask.getByRole('button', { name: 'Weiter' }).click();
+  await expect(ask.getByRole('alert')).toContainText(`Das ist keine Uhrzeit: ${late} „zwei bis zehn“.`);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/kuerzel.png`, fullPage: true });
+  await ask.getByLabel(late).fill('14-22');
+  await ask.getByRole('button', { name: 'Weiter' }).click();
+  await expect(page.getByTestId('plan-codes-known')).toContainText(`${early} = 06:00–14:00, ${late} = 14:00–22:00`);
+  const week = page.getByTestId('staff-week');
+  await expect(week.getByRole('button', { name: 'In den Dienstplan eintragen' })).toBeVisible();
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/kuerzel-woche.png`, fullPage: true });
+  await page.reload();
+  await page.waitForLoadState('networkidle');
+  await page.getByLabel('Mitarbeiterliste').fill(plan);
+  await page.getByRole('button', { name: 'Vorschau' }).click();
+  await expect(page.getByTestId('plan-codes-known')).toBeVisible();
+  await page.getByTestId('plan-codes-known').getByRole('button', { name: 'Ändern' }).click();
+  await expect(ask.getByLabel(late)).toHaveValue('14:00-22:00');
+  await ctx.close();
+});
+
 test('staff list typed with dashes: a free contract brings no vacation', async ({ browser }) => {
   const ctx = await ownerContext(browser, { width: 360, height: 800 });
   const page = await ctx.newPage();
