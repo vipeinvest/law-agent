@@ -27,3 +27,11 @@ it('two people with the same short name keep what was said for each', () => {
 it('vacation in a plan is understood, a word is not', () => {
   expect(['Mi Urlaub', 'Mo-Di Urlaub, Fr krank', 'Mo-Di ab 8', 'Mi Urlaub, Fr Messe'].map(onlyAway)).toEqual([true, true, false, false]);
 });
+it('whoever has no time in the shown week is still in the others', () => {
+  const shown = { ...week('2027-02-01', [['Anna', 'a'], ['Lena', ''], ['Küche', ''], ['Bert', 'b'], ['Mia', 'c']]), skip: [1, 2] };
+  const other = { ...week('2027-02-08', [['Anna', 'x'], ['Lena', 'y'], ['Küche', ''], ['Bert', 'z'], ['Mia', '']]), skip: [2, 4] };
+  expect(alike(shown, shown, other).skip).toEqual([2, 4]);
+  // left out by hand, and taken back in by hand
+  expect(alike(shown, { ...shown, skip: [1, 2, 3] }, other).skip).toEqual([2, 3, 4]);
+  expect(alike(shown, { ...shown, skip: [1] }, other).skip).toEqual([4]);
+});

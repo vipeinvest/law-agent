@@ -203,7 +203,7 @@ const NEEDLES: Array<[StaffField, (h: string) => boolean]> = (
     ['weeklyHours', /^(wochensoll|soll(?!.*(tag|monat|jahr)).*\bwo(che)?)\b/],
     // full-time by the collective agreement, unless something says what is agreed
     ['weeklyHours', (h) => /stunden|(?<!\p{L})std(?!\p{L})/u.test(h) && !otherHours(h)],
-    ['workDays', /^(?!.*(urlaub|frei)).*(arbeitstage|wochentage|einsatztage|diensttage|^tage$)/],
+    ['workDays', /^(?!.*(urlaub|frei)).*(arbeitstage|wochentage|einsatztage|diensttage|^tage$|^(?:tage|at) ?(?:\/|pro|je|p\.) ?wo)/],
     ['startDate', /eintritt/],
     ['startDate', /dienstantritt/],
     ['startDate', /^(?!.*(karenz|lehr|ausbildung|saldo|probe|urlaub)).*(beginn|start|seit)/],

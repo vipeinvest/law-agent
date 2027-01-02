@@ -29,7 +29,8 @@ export function alike<C extends Partial<Record<(typeof NAMES)[number], number | 
   };
   const [here, there] = [keys(shown.table.rows), keys(other.table.rows)];
   const names = new Map(shown.table.rows.map((r, i) => [here[i], at.map((c) => now.table.rows[i]?.[c] ?? r[c])]));
-  const out = new Map(here.map((k, i) => [k, now.skip.includes(i)]));
+  // only what somebody changed: whoever has no time in this week may have one in the others
+  const out = new Map(here.flatMap((k, i) => (now.skip.includes(i) !== shown.skip.includes(i) ? [[k, now.skip.includes(i)] as const] : [])));
   return {
     table: { ...other.table, rows: other.table.rows.map((r, n) => r.map((c, i) => (at.includes(i) ? (names.get(there[n])?.[at.indexOf(i)] ?? c) : c))) },
     columns: other.table.headers.join('\n') === now.table.headers.join('\n') ? now.columns : other.columns,

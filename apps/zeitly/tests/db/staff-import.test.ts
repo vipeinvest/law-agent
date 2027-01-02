@@ -1361,3 +1361,13 @@ it('men and women with the same job get the same qualification', async () => {
   const more = await read('Name;Std;Funktion\nFerdinand Turnauer;38,5;Trainer');
   expect((await post({ table: more.table, columns: more.columns, qualifications: more.jobs })).rows[0].qualifications[0].name).toBe('Trainer:in');
 });
+it('a list for the season: days a week in a column of its own', async () => {
+  for (const head of ['Tage/Woche', 'Tage pro Woche', 'Tage / Wo', 'AT/Woche']) {
+    const t = (await b.call(route.POST, { body: { text: `Name;Std/Woche;${head}\nBence Winter;48;6\nMaria Winter;40;5\nLena Winter;;nach Bedarf` } })).body;
+    expect(t.table.headers[t.columns.workDays]).toBe(head);
+    const rows = (await post({ table: t.table, columns: t.columns })).rows as StaffRow[];
+    expect(rows.slice(0, 2).map((r) => r.workDays)).toEqual([[1, 2, 3, 4, 5, 6], [1, 2, 3, 4, 5]]);
+    expect([rows[2].byRoster, rows[2].weeklyMinutes]).toEqual([true, 0]);
+  }
+  for (const head of ['Urlaubstage/Jahr', 'Freie Tage/Woche']) expect((await b.call(route.POST, { body: { text: `Name;Std;${head}\nBence Winter;40;2\nMaria Winter;40;2` } })).body.columns.workDays ?? null).toBe(null);
+});
