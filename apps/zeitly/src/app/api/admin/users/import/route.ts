@@ -25,8 +25,10 @@ const textSchema = z.object({ text: z.string().min(1).max(500_000), codes: codes
 /** The plan in one shape, and its weeks where it has more than one. */
 function shapeOf(pasted: string[][], today: string) {
   try {
-    const joined = straighten(joinPairs(pasted));
-    return { joined, several: weeksOf(joined, today) };
+    const noName: string[] = [];
+    const joined = straighten(joinPairs(pasted), noName);
+    const several = weeksOf(joined, today);
+    return several.length === 1 ? { joined: several[0].lines, several: [], noName } : { joined, several, noName };
   } catch (e) {
     if (e instanceof PlanProblem) throw new ApiError(400, e.message);
     throw e;
@@ -38,7 +40,7 @@ async function table(s: Session, pasted: string[][], given: Record<string, strin
   // an export of bookings, not a list of people
   if (pasted.length > 20_000) return fail(400, `Höchstens ${MAX_STAFF} Personen auf einmal. Bitte die Liste aufteilen.`);
   const today = toISODate(new Date(), 'Europe/Vienna');
-  const { joined, several } = shapeOf(pasted, today);
+  const { joined, several, noName } = shapeOf(pasted, today);
   const team = !hasRole(s.user, 'admin');
   // all weeks at once: a letter means the same in each, and may come up in the last one only
   const { lines: read, codes, ask } = await withCodes(await getDb(), s, several.length ? several.flatMap((w) => w.lines) : joined, given);
@@ -58,7 +60,7 @@ async function table(s: Session, pasted: string[][], given: Record<string, strin
   if (t.rows.length - skip.length > MAX_STAFF) return fail(400, `Höchstens ${MAX_STAFF} Personen auf einmal. Bitte die Liste aufteilen.`);
   if (team && !t.headers.includes(WEEK_HEADING)) return several.length || joined.some((r) => weekIn(r)) ? fail(400, 'In diesem Plan stehen keine Arbeitszeiten.') : fail(403, ONLY_PLANS);
   const columns = guessColumns({ ...t, skip });
-  return json({ table: t, columns, qualifications: papersIn(t, columns, skip), jobs: jobsIn(t, columns, skip), skip, above, week: several[at]?.monday ?? weekOf(joined, today), ...(weeks.length && { weeks: weeks.map((w) => w.week), at, guessed: !!several[0].guessed }), codes, ...more });
+  return json({ table: t, columns, qualifications: papersIn(t, columns, skip), jobs: jobsIn(t, columns, skip), skip, above, joined: noName, week: several[at]?.monday ?? weekOf(joined, today), ...(weeks.length && { weeks: weeks.map((w) => w.week), at, guessed: !!several[0].guessed }), codes, ...more });
 }
 
 /** A file or pasted text gives the table back; the table with its columns checks (dryRun) or creates the people. Whoever leads a team only reads its weekly plan. */

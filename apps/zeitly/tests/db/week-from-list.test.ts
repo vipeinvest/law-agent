@@ -319,4 +319,15 @@ it('a sign inside a field is no column', async () => {
   const t = (await b.call(importApi.POST, { body: { text: 'Name;Bereich\nEva Strich;Küche|Service\nUwe Strich;Bar|Küche' } })).body;
   expect(t.table).toEqual({ headers: ['Name', 'Bereich'], rows: [['Eva Strich', 'Küche|Service'], ['Uwe Strich', 'Bar|Küche']] });
 });
-
+it('names whom the lines without a name were given to', async () => {
+  await b.as(await b.addUser('admin', 'Ulli Amt'));
+  const t = (await b.call(importApi.POST, { body: { text: 'Name;Mo;Di;Mi\nAnna Zeile;8-12;8-12;8-12\n;14-18;14-18;14-18' } })).body;
+  expect(t.joined).toEqual(['Anna Zeile']);
+});
+it('one week with nothing but the dates above', async () => {
+  await b.as(await b.addUser('admin', 'Ulla Amt'));
+  for (const text of ['Name;1.2.2027;2.2.2027;3.2.2027;4.2.2027;5.2.2027\nAnna Datum;8-16;8-16;U;8-16;8-16', ';Anna Datum\n1.2.2027;8-16\n2.2.2027;8-16\n3.2.2027;U\n4.2.2027;8-16\n5.2.2027;8-16']) {
+    const t = (await b.call(importApi.POST, { body: { text } })).body;
+    expect([t.week, t.weeks, t.table.rows]).toEqual(['2027-02-01', undefined, [['Anna Datum', 'Mo-Di 8-16, Mi Urlaub, Do-Fr 8-16']]]);
+  }
+});

@@ -11,6 +11,10 @@ const TIMES = /(\d{1,2})(?:[:.](\d{2}))? ?(?:uhr|h)? ?(?:[-–—]|bis) ?(\d{1,2
 const DUTY = /^(?:\p{L}{1,3}\d{0,2}|frei|urlaub|krank(?:enstand)?|berufsschule|\d{1,2}(?:[.,]\d{1,2})?|[x✓✔–—/-]+)$/iu;
 /** Headings of a timesheet or a list, not of people. */
 const NO_PERSON = /^(?:von|bis|beginn|start|anfang|ende?|pausen?|kommen|gehen|stunden|std\.?|dauer|summe|gesamt|soll|ist|saldo|projekt|tätigkeit|kunde|ort|notiz|bemerkung(?:en)?|anmerkung(?:en)?|uhrzeit|(?:arbeits|öffnungs)?zeit(?:en)?|name|vorname|nachname|mitarbeiter(?:in|:in|innen)?|person(?:al)?|abteilung|bereich|team|funktion|rolle|vertrag|kürzel|art|typ|eintritt|austritt|führerschein)$/i;
+/** "Nachtdienst", "Team Küche" above a table. */
+const SHIFT = /(?:dienst|schicht|bereitschaft)$|^(?:team|gruppe|abteilung|bereich|standort|filiale)\b/i;
+/** Headings of a column with names. */
+const PERSONS = /^(?:name|vorname|nachname|mitarbeiter(?:in|:in|innen)?|person(?:al)?)$/i;
 /** More lines are an export of something else. */
 const MOST_LINES = 5000;
 const filled = (c: string | undefined): string => c?.trim() ?? '';
@@ -21,6 +25,8 @@ const wordsOf = (r: string[] | undefined) => [...new Set((r ?? []).map(filled).f
 export class PlanProblem extends Error {}
 const WHICH_WEEK = 'Im Plan steht nicht überall, für welche Woche er gilt. Bitte über jede Woche „KW 5“ oder zu den Tagen das Datum schreiben.';
 const MONTHS_UNCLEAR = 'Über dem Plan stehen mehrere Monate. Bitte nur den stehen lassen, für den er gilt.';
+const TWICE = 'In diesem Plan stehen zwei Pläne nebeneinander, oder zwischen den Tagen noch einmal Namen. Bitte untereinander einfügen, jeden mit seinen Überschriften.';
+const MANY_COLUMNS = 'In diesem Plan stehen je Tag mehr als zwei Spalten mit Zeiten. Bitte alle Zeiten eines Tages in ein Feld schreiben, etwa „8-12 und 14-18“.';
 const FROM_SUNDAY = 'Die Woche beginnt in diesem Plan am Sonntag. Bitte mit Montag beginnen oder zu den Tagen das Datum schreiben.';
 const WRONG_DATES = 'Wochentage und Daten im Plan passen nicht zusammen. Bitte das Jahr und die Daten über den Spalten prüfen.';
 
@@ -161,6 +167,11 @@ function headingsAt(lines: string[][], i: number, known?: Pick<Block, 'names'>):
   for (let k = first + 1; k < r.length && k - cols.at(-1)! <= 3; k++) if (own[k]) cols.push(k);
   let heads = cols.map((c) => own[c]!);
   if (cols.length < 3 || !inOrder(heads)) return null;
+  // "Termin 1", "Termin 2" above the dates: this is somebody with their dates
+  let list = i - 1;
+  while (list >= 0 && cols.every((c) => headOf(filled(lines[list][c])))) list--;
+  const over = new Set(cols.map((c) => filled(lines[list]?.[c])).filter((c) => /\p{L}{2}/u.test(c) && !headOf(c) && !KW.test(c) && !monthIn(c).month));
+  if (over.size >= Math.max(2, cols.length - 1)) return null;
   let names = r.slice(0, first).map(filled);
   const numbers = heads.every((h) => !h.weekday && !h.month);
   // numbers alone may count anything, such as the hours of somebody
@@ -186,6 +197,7 @@ const isTitle = (r: string[]) => {
   const words = wordsOf(r);
   // "Mai Linh;F;F;F" is somebody
   if (!words.length || words.length > 4 || (words.length > 1 && all.length > words.length)) return false;
+  if (!KW.test(words[0]) && words.slice(1).some((w) => /^(?:\p{L}{1,2}\d?|frei|urlaub|krank)$/iu.test(w))) return false;
   const text = words.join(' ');
   return (KW.test(text) || /\d{1,2}\. ?\d{1,2}\./.test(text) || !!monthIn(text).month) && !RANGE.test(text.replace(/\d{1,2}\. ?\d{0,2}\.?|20\d\d/g, '').replace(new RegExp(KW.source, 'i'), ''));
 };
@@ -208,7 +220,7 @@ function blocksOf(lines: string[][]): Block[] {
       const team = (k: number) => k >= 0 && wordsOf(open[k]).length === 1 && /\p{L}{2}/u.test(wordsOf(open[k])[0]) && !working.has(wordsOf(open[k])[0].toLowerCase());
       let k = from - 1;
       while (k >= 0 && !wordsOf(open[k]).length) k--;
-      if (team(k) && (from < open.length || k < from - 1 || (k > 0 && !wordsOf(open[k - 1]).length))) from = k;
+      if (team(k) && (from < open.length || k < from - 1 || SHIFT.test(wordsOf(open[k])[0]) || (k > 0 && !wordsOf(open[k - 1]).length))) from = k;
       blocks.at(-1)!.body = open.slice(0, from);
     }
     const { height, ...rest } = h;
@@ -217,7 +229,8 @@ function blocksOf(lines: string[][]): Block[] {
     i += height - 1;
   }
   if (blocks.length) blocks.at(-1)!.body = open;
-  return blocks;
+  // dates in every line, and nobody below them: a list
+  return blocks.length > 2 && blocks.filter((b) => !b.body.some((r) => wordsOf(r).length)).length * 2 > blocks.length ? [] : blocks;
 }
 
 const minutes = (h: string, m: string | undefined) => Number(h) * 60 + Number(m ?? 0);
@@ -227,7 +240,7 @@ const spanOf = (c: string) => {
   return all.length ? { from: all[0].from, to: all.at(-1)!.to } : null;
 };
 /** Two lines for somebody with split days: the second one has only times, each after those above it. */
-function inOneLine(lines: string[][]): string[][] {
+function inOneLine(lines: string[][], joined: string[]): string[][] {
   const out: string[][] = [];
   let days: { first: number; cols: number[] } | null = null;
   let begin = 0;
@@ -242,7 +255,11 @@ function inOneLine(lines: string[][]): string[][] {
       continue;
     }
     const [r, above] = [lines[i], out.at(-1)];
-    if (days && above && above !== lines[begin] && isSecond(above, r, days)) out[out.length - 1] = above.map((c, k) => (days!.cols.includes(k) && filled(r[k]) ? (filled(c) ? `${filled(c)} und ${filled(r[k])}` : filled(r[k])) : c));
+    if (days && above && above !== lines[begin] && isSecond(above, r, days)) {
+      const name = wordsOf(above.slice(0, days.first)).join(' ');
+      if (!r.slice(0, days.first).some(filled) && !joined.includes(name)) joined.push(name);
+      out[out.length - 1] = above.map((c, k) => (days!.cols.includes(k) && filled(r[k]) ? (filled(c) ? `${filled(c)} und ${filled(r[k])}` : filled(r[k])) : c));
+    }
     else out.push(r);
   }
   return out;
@@ -258,9 +275,23 @@ function isSecond(above: string[], r: string[], { first, cols }: { first: number
   return both.length > 0 && both.every((c) => ((a, b) => !!a && !!b && b.from >= a.to + gap)(spanOf(filled(above[c])), spanOf(filled(r[c]))));
 }
 
+/** The days of the next week in a column further right, with the names of that week: one below the other. */
+function daysApart(lines: string[][]): string[][] {
+  const dayAt = (r: string[], c: number) => ((h) => (h && (h.weekday || h.month) ? h : null))(headOf(filled(r[c])));
+  const from = [0, 1].find((c) => lines.filter((r) => dayAt(r, c)).length > 2);
+  const rows = from == null ? [] : lines.filter((r) => dayAt(r, from));
+  const top = rows.length ? lines.indexOf(rows[0]) - 1 : -1;
+  if (from == null || top < 0) return lines;
+  const width = Math.max(...rows.map((r) => r.length));
+  const cut = Array.from({ length: width }, (_, c) => c).find((c) => c > from + 1 && !dayAt(rows[0], c - 1) && lines[top].slice(from + 1, c).some((x) => /\p{L}{2}/u.test(x)) && new Set(rows.filter((r) => dayAt(r, c)).map((r) => filled(r[c]))).size > 2);
+  if (!cut) return lines;
+  const part = (a: number, b?: number) => lines.map((r) => r.slice(a, b)).filter((r) => wordsOf(r).length);
+  return [...part(0, cut), ...daysApart(part(cut))];
+}
 /** "Anna", "Bert" as headings and the days below each other: the other way round. */
-function turned(lines: string[][]): string[][] {
-  if (lines.slice(0, 12).some((l, i) => weekIn(l) || headingsAt(lines, i))) return lines;
+function turned(given: string[][]): string[][] {
+  if (given.slice(0, 12).some((l, i) => weekIn(l) || headingsAt(given, i))) return given;
+  const lines = daysApart(given);
   for (const k of [0, 1]) {
     const head = (i: number, j = k) => headOf(filled(lines[i]?.[j]));
     const label = (r: string[]) => wordsOf(r).length === 1 && KW.test(wordsOf(r)[0]);
@@ -340,7 +371,20 @@ function sideBySide(lines: string[][]): string[][] {
     if (first < 1) continue;
     const name = filled(lines[i][first - 1]);
     const people = new Set(lines.slice(i + 1).map((r) => filled(r[first - 1])).filter((c) => /\p{L}{2}/u.test(c)));
-    const cut = lines[i].findIndex((c, k) => k > first + 2 && !own[k] && own[k + 1] && own[k + 2] && ((!!name && filled(c) === name) || lines.slice(i + 1).some((r) => people.has(filled(r[k])))));
+    const cut = lines[i].findIndex((c, k) => {
+      if (k <= first + 2 || own[k] || !own[k + 1] || !own[k + 2]) return false;
+      const head = filled(c);
+      if (name && head === name) return true;
+      const cells = lines.slice(i + 1).map((r) => filled(r[k])).filter(Boolean);
+      const again = cells.some((x) => people.has(x));
+      if (!again && cells.filter((x) => /\p{L}{2}/u.test(x) && !RANGE.test(x) && (!DUTY.test(x) || /^\p{Lu}\p{Ll}{2}$/u.test(x))).length * 2 <= cells.length) return false;
+      if (!head || KW.test(head) || PERSONS.test(head)) return true;
+      if (NO_PERSON.test(head)) return false;
+      // "Küche" and "Service" for the same days; "Vertretung" may be anything
+      const days = (a: number) => own.slice(a, a + 3).map((h) => h && textOf(h)).join();
+      if (again || days(first) !== days(k + 1)) throw new PlanProblem(TWICE);
+      return true;
+    });
     if (cut < 0) return lines;
     // the columns before the name, such as the number, stand there again
     const from = cut - (first - 1) >= first && lines[i].slice(0, first).every((c, k) => filled(c) === filled(lines[i][cut - (first - 1) + k])) ? cut - (first - 1) : cut;
@@ -351,15 +395,17 @@ function sideBySide(lines: string[][]): string[][] {
 }
 /** "Mo", "", "Di", "": two columns for each day, such as morning and afternoon, or early and late with a cross. */
 function doubleDays(lines: string[][]): string[][] {
+  // a merged cell names the day twice
+  const daysOf = (r: string[]) => r.flatMap((c, k) => (headOf(filled(c)) && filled(c) !== filled(r[k - 1]) ? [k] : []));
   const at = lines.slice(0, 12).findIndex((r) => {
     const own = r.map((c) => headOf(filled(c)));
     const first = own.findIndex(Boolean);
-    const days = own.flatMap((h, k) => (h && (k === first || (k - first) % 2 === 0) ? [k] : []));
-    return first >= 0 && days.length > 2 && days.every((k, n) => k === first + 2 * n && (!filled(r[k + 1]) || filled(r[k + 1]) === filled(r[k]))) && own.every((h, k) => !h || days.includes(k) || days.includes(k - 1)) && inOrder(days.map((k) => own[k]!));
+    const days = daysOf(r);
+    return first >= 0 && days.length > 2 && days.every((k, n) => (!n || k - days[n - 1] < 5) && (!filled(r[k + 1]) || filled(r[k + 1]) === filled(r[k]))) && inOrder(days.map((k) => own[k]!));
   });
   if (at < 0) return lines;
   const first = lines[at].findIndex((c) => headOf(filled(c)));
-  const days = lines[at].flatMap((c, k) => (k >= first && (k - first) % 2 === 0 && headOf(filled(c)) ? [k] : []));
+  const days = daysOf(lines[at]);
   const end = days.at(-1)! + 2;
   const below = lines[at + 1] ?? [];
   const words = [filled(below[first]), filled(below[first + 1])];
@@ -368,40 +414,63 @@ function doubleDays(lines: string[][]): string[][] {
   // a column for hours or remarks is no second part of the day
   const isPart = (c: string) => RANGE.test(c) || (named && /^[x✓✔]$/i.test(c));
   if (!body.some((r) => days.some((k) => isPart(filled(r[k + 1]))))) return lines;
+  if (body.some((r) => days.some((k, n) => Array.from({ length: (days[n + 1] ?? k + 2) - k - 2 }, (_, x) => k + 2 + x).some((c) => !filled(lines[at][c]) && RANGE.test(filled(r[c])))))) throw new PlanProblem(MANY_COLUMNS);
   const merge = (r: string[], cell: (k: number) => string) => [...Array.from({ length: first }, (_, i) => r[i] ?? ''), ...days.map(cell), ...r.slice(end)];
   const cellOf = (r: string[]) => (k: number) => {
     const [a, b] = [0, 1].map((n) => ((c) => (named && /^[x✓✔]$/i.test(c) ? words[n] : n && !isPart(c) ? '' : c))(filled(r[k + n])));
     if (!a || !b || a === b) return a || b;
     return ((x, y) => (x && y && y.from >= x.to) || (named && !x && !y))(spanOf(a), spanOf(b)) ? `${a} und ${b}` : `${a} / ${b}`;
   };
-  return [...lines.slice(0, at), merge(lines[at], (k) => filled(lines[at][k])), ...body.map((r) => (wordsOf(r).length > 1 ? merge(r, cellOf(r)) : r))];
+  return [...lines.slice(0, at), merge(lines[at], (k) => filled(lines[at][k])), ...body.map((r) => (wordsOf(r).length > 1 || isPart(wordsOf(r)[0] ?? '') ? merge(r, cellOf(r)) : r))];
 }
 
-export const straighten = (lines: string[][]): string[][] => (lines.length > MOST_LINES ? lines : inOneLine(doubleDays(turned(sideBySide(lines)))));
+/** In one shape; `joined` gets those to whom a line without a name was given. */
+export function straighten(lines: string[][], joined: string[] = []): string[][] {
+  if (lines.length > MOST_LINES) return lines;
+  // names that a file without headings got
+  const plain = lines.map((r) => (r.some((c) => EMPTY.test(c)) ? r.map((c) => (EMPTY.test(c) ? '' : c)) : r));
+  return inOneLine(doubleDays(turned(sideBySide(plain))), joined);
+}
+const EMPTY = /^Spalte \d+$/;
 
 export interface WeekLines { monday: ISODate; /** With all its seven days. */ full: boolean; /** Nothing in the plan says which week it is. */ guessed?: boolean; lines: string[][] }
 const nameOf = (r: string[], first: number) => r.slice(0, first).map(filled).join('\n').trim().toLowerCase();
 
-/** The weeks of a plan for more than one, such as that of a month; empty when there is only one, or nothing to split. */
+/** The weeks of a plan for more than one, such as that of a month; empty when there is only one, or nothing to split. A single one only where its days have no more than a date, and lack the weekday. */
 export function weeksOf(lines: string[][], today: ISODate): WeekLines[] {
   if (lines.length > MOST_LINES) return [];
   const blocks = blocksOf(lines);
-  if (!blocks.length || (blocks.length === 1 && !isWide(blocks[0].heads))) return [];
+  const bare = blocks.length === 1 && blocks[0].heads.every((h, i, all) => !h.weekday && h.month && (!i || h.day === all[i - 1].day! + 1 || h.day === 1));
+  if (!blocks.length || (blocks.length === 1 && !bare && !isWide(blocks[0].heads))) return [];
   const people = (b: Block) => new Set(b.body.filter((r) => b.cols.some((c) => filled(r[c]))).map((r) => nameOf(r, b.first)).filter(Boolean));
   const again = (a: Block, b: Block) => ((x, y) => [...y].filter((n) => x.has(n)).length * 2 > Math.min(x.size, y.size))(people(a), people(b));
   const dated = dateBlocks(blocks, today, again);
-  if (!dated || new Set(dated.flatMap((d) => d.dates.map(weekStart))).size < 2) return [];
+  if (!dated || new Set(dated.flatMap((d) => d.dates.map(weekStart))).size < (bare ? 1 : 2)) return [];
   return assemble(blocks, dated);
 }
 
 function dateBlocks(blocks: Block[], today: ISODate, again: (a: Block, b: Block) => boolean): Array<NonNullable<Dated>> | null {
   let month: Month = {};
+  let second = false;
   let near = today;
   const own = blocks.map((b, i): Dated | 'wrong' => {
     // the week may stand in the corner, above the names
     const title = [...b.above, b.names].flatMap(wordsOf).join(' ').replace(WRITTEN, ' ');
     const said = monthIn(title);
-    if (said.month || said.unclear) month = said;
+    const before = blocks[i - 1];
+    const plain = b.heads.every((h) => h.day && !h.month) && (!before || before.heads.every((h) => h.day && !h.month));
+    const over = b.heads.some((h, k) => k && h.day! < b.heads[k - 1].day!);
+    // "März" above the 15th, right after the 14th of February: hardly a title
+    if (plain && before && said.month && month.month && said.month !== month.month && b.heads[0].day! > 1 && b.heads[0].day === before.heads.at(-1)!.day! + 1) throw new PlanProblem(MONTHS_UNCLEAR);
+    if (said.month || said.unclear) [month, second] = [said, false];
+    else if (plain && before && month.month && !over && b.heads[0].day! <= before.heads.at(-1)!.day! && (month.until || (b.heads[0].day! < before.heads[0].day! && before.heads.at(-1)!.day! > 27))) {
+      // it begins again: the next month
+      if (second) throw new PlanProblem(MONTHS_UNCLEAR);
+      const next = (month.month % 12) + 1;
+      [month, second] = [{ month: next, year: month.year && month.year + (next === 1 ? 1 : 0) }, true];
+    }
+    if (over) second = true;
+    if (plain && month.until && !second && i === blocks.length - 1 && !b.heads.some((h) => h.weekday)) throw new PlanProblem(MONTHS_UNCLEAR);
     // a form for 31 days in a shorter month
     for (let cut = 0; cut < 4 && (!cut || b.body.every((r) => !filled(r[b.cols[b.cols.length - cut]]))); cut++) {
       const dates = datesOf(b.heads.slice(0, b.heads.length - cut), month, near);
@@ -422,6 +491,9 @@ function dateBlocks(blocks: Block[], today: ISODate, again: (a: Block, b: Block)
     if (own[i] === 'wrong') throw new PlanProblem(WRONG_DATES);
     throw new PlanProblem(blocks[i].heads[0].weekday === 7 ? FROM_SUNDAY : WHICH_WEEK);
   };
+  // "Nachtdienst" above the second table
+  const label = (b: Block) => b.above.filter((r) => wordsOf(r).length === 1 && !isTitle(r)).flat().map(filled).filter(Boolean).join();
+  const other = (i: number) => i > 0 && !!label(blocks[i]) && label(blocks[i]) !== label(blocks[i - 1]) && !/woche/i.test(label(blocks[i]));
   if (!weeks.size) {
     // numbers alone without a month are no plan
     if (month.unclear && blocks.some((b) => isWide(b.heads) && !b.heads.some((h) => h.month))) throw new PlanProblem(MONTHS_UNCLEAR);
@@ -431,13 +503,16 @@ function dateBlocks(blocks: Block[], today: ISODate, again: (a: Block, b: Block)
     if (wide >= 0 && (blocks[wide].heads[0].weekday === 7 || KW.test(blocks[wide].above.flat().join(' ')))) return unclear(wide);
     if (blocks.length === 1) return [guess(blocks[0].heads, today)].flatMap((g) => g ?? []);
     // the same people again below the same heading: the next week
-    if (wide >= 0 || blocks.some((b, i) => b.heads.some((h) => h.day) || KW.test(b.above.flat().join(' ')) || (i && (b.names.join() !== blocks[0].names.join() || !again(blocks[i - 1], b))))) return null;
+    if (wide >= 0 || blocks.some((b, i) => b.heads.some((h) => h.day) || KW.test(b.above.flat().join(' ')) || (i && (other(i) || b.names.join() !== blocks[0].names.join() || !again(blocks[i - 1], b))))) return null;
     return blocks.map((b, i) => ({ dates: guess(b.heads, today)!.dates.map((d) => addDays(d, 7 * i)), guessed: true }));
   }
   // "Bereitschaft" with the same people is another table for the same days, "Name" once more is not
-  const next = (i: number) => i > 0 && (blocks[i].names.join() === blocks[i - 1].names.join() || /\d/.test(blocks[i].names.join())) && again(blocks[i - 1], blocks[i]);
+  const next = (i: number) => i > 0 && !other(i) && (blocks[i].names.join() === blocks[i - 1].names.join() || /\d/.test(blocks[i].names.join())) && again(blocks[i - 1], blocks[i]);
   const open = dated.findIndex((d, i) => !d && own[i] !== 'wrong' && next(i));
   if (open >= 0) return unclear(open);
+  // wrong dates of the same week do no harm
+  const wrong = blocks.findIndex((b, i) => own[i] === 'wrong' && !weeks.has(((d) => (d ? weekStart(d[0]) : ''))(datesOf(b.heads.map((h) => ({ ...h, weekday: undefined })), month, near))));
+  if (wrong >= 0) return unclear(wrong);
   // one week in several tables is read as it stands
   if (weeks.size < 2 && dated.some((d, i) => !d && !isWide(blocks[i].heads))) return null;
   return dated.map((d, i) => {

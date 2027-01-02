@@ -65,6 +65,8 @@ interface Reading {
   /** Lines that are not wanted. */
   skip: number[];
   above: string[];
+  /** Whose line has another one without a name below it. */
+  joined?: string[];
   week: string | null;
   /** A plan for several weeks, each like one of its own, and which of them is shown. */
   weeks?: PlanWeek<StaffColumns>[];
@@ -108,7 +110,7 @@ function StaffImportOpen({ plan, team, building, weekly, usual, year, midMonth, 
   const [skip, setSkip] = useState<number[]>([]);
   /** Columns with papers, and those of them that are wanted. */
   const [papers, setPapers] = useState<{ found: number[]; wanted: number[] }>({ found: [], wanted: [] });
-  const [source, setSource] = useState<{ above: string[]; week: string | null; weeks: PlanWeek<StaffColumns>[]; at: number; guessed: boolean; codes: PlanCode[]; sheets: string[]; sheet: number }>({ above: [], week: null, weeks: [], at: 0, guessed: false, codes: [], sheets: [], sheet: 0 });
+  const [source, setSource] = useState<{ above: string[]; joined: string[]; week: string | null; weeks: PlanWeek<StaffColumns>[]; at: number; guessed: boolean; codes: PlanCode[]; sheets: string[]; sheet: number }>({ above: [], joined: [], week: null, weeks: [], at: 0, guessed: false, codes: [], sheets: [], sheet: 0 });
   /** Letters of a plan somebody has to explain first. */
   const [ask, setAsk] = useState<PlanCode[] | null>(null);
   const [showColumns, setShowColumns] = useState(false);
@@ -147,8 +149,8 @@ function StaffImportOpen({ plan, team, building, weekly, usual, year, midMonth, 
     const d = await send<Reading>(body);
     if (!d) return;
     setAsk(d.ask ?? null);
-    if (d.ask) return setSource({ above: [], week: null, weeks: [], at: 0, guessed: false, codes: [], sheets: d.sheets ?? [], sheet: d.sheet ?? 0 });
-    setSource({ above: d.above, week: d.week, weeks: d.weeks ?? [], at: d.at ?? 0, guessed: !!d.guessed, codes: d.codes, sheets: d.sheets ?? [], sheet: d.sheet ?? 0 });
+    if (d.ask) return setSource({ above: [], joined: [], week: null, weeks: [], at: 0, guessed: false, codes: [], sheets: d.sheets ?? [], sheet: d.sheet ?? 0 });
+    setSource({ above: d.above, joined: d.joined ?? [], week: d.week, weeks: d.weeks ?? [], at: d.at ?? 0, guessed: !!d.guessed, codes: d.codes, sheets: d.sheets ?? [], sheet: d.sheet ?? 0 });
     setPapers({ found: [...d.jobs, ...d.qualifications], wanted: d.qualifications });
     const term = d.columns.fixedTerm;
     // nobody stays when the season is over
@@ -421,6 +423,7 @@ function StaffImportOpen({ plan, team, building, weekly, usual, year, midMonth, 
               </Field>
             </div>
           )}
+          {source.joined.length > 0 && <p className="text-sm text-amber-900 bg-amber-50 rounded-lg p-2 mb-3 [overflow-wrap:anywhere]" data-testid="staff-joined">Zeilen ohne Namen zählen zur Person darüber: {source.joined.join(', ')}. Wenn das nicht stimmt, bitte den Namen in die Zeile schreiben.</p>}
           {source.above.length > 0 && !source.week && (
             <p className="text-sm text-muted mb-3 [overflow-wrap:anywhere]" data-testid="staff-above">
               Über den Überschriften steht: {source.above.map((l) => `„${l}“`).join(', ')}. Das wird nicht übernommen.

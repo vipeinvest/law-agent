@@ -161,7 +161,7 @@ it('long exports are not held up', () => {
   expect(Date.now() - start).toBeLessThan(1000);
 });
 const H = 'Mo;Di;Mi;Do;Fr';
-const on = (all: string[], who: string, day: string) => all.filter((d) => d.startsWith(`${who} ${day} `)).map((d) => d.split(' ').slice(2).join(' '));
+const on = (all: string[], who: string, day: string) => all.filter((d) => d.startsWith(`${who} ${day} `)).map((d) => d.slice(`${who} ${day} `.length));
 it('two weeks side by side, each with the names again', () => {
   for (const [a, b, top] of [[H, H, 'KW 5;;;;;;KW 6\n'], ['1.2.;2.2.;3.2.;4.2.;5.2.', '8.2.;9.2.;10.2.;11.2.;12.2.', '']]) {
     const all = duties(`${top}Name;${a};Name;${b}\n${row('Anna', '8-16')};${row('Bert', '6-14')}\n${row('Bert', '10-18')};${row('Anna', '12-20')}`);
@@ -227,4 +227,65 @@ it('a second table for the same people in each week, and the week in the corner'
   const two = weeks([5, 6].map((kw) => `KW ${kw}\n${table('Name', '8-16')}\n${table('Bereitschaft', '18-22')}`).join('\n'));
   expect(two.map((w) => w.filter((l) => String(l).startsWith('Anna')).length)).toEqual([2, 2]);
   expect(duties(`${table('KW 5', '8-16')}\n${table('KW 6', '10-18')}`).filter((d) => d.startsWith('Anna') && /02-0[18] /.test(d))).toEqual(['Anna 2027-02-01 8-16', 'Anna 2027-02-08 10-18']);
+});
+const dates = (from: number, n = 5) => Array.from({ length: n }, (_, i) => `${WEEK[i]} ${from + i}.2.`).join(';');
+it('names as headings, two weeks side by side', () => {
+  const days = (corner: [string, string]) => `${corner[0]};Anna Huber;Bert Moser;${corner[1]};Cem Aydin;Dora Lang\n${[0, 1, 2, 3, 4].map((i) => `${WEEK[i]} ${1 + i}.2.;8-16;10-18;${WEEK[i]} ${8 + i}.2.;6-14;14-22`).join('\n')}`;
+  for (const corner of [['', ''], ['Tag', 'Tag'], ['KW 5', 'KW 6']] as Array<[string, string]>) {
+    const all = duties(days(corner));
+    expect([all.length, on(all, 'Anna Huber', '2027-02-01'), on(all, 'Cem Aydin', '2027-02-08'), on(all, 'Dora Lang', '2027-02-12')]).toEqual([20, ['8-16'], ['6-14'], ['14-22']]);
+  }
+});
+it('a second column of names between the days', () => {
+  const two = (head: string, a: string, b: string) => duties(`Name;${dates(1)};${head};${dates(8)}\n${row('Anna Huber', '8-16')};${row(a, '10-18')}\n${row('Bert Moser', '6-14')};${row(b, '14-22')}`);
+  for (const head of ['', 'Name', 'Mitarbeiter']) expect(on(two(head, 'Cem Aydin', 'Dora Lang'), 'Cem Aydin', '2027-02-08')).toEqual(['10-18']);
+  expect(() => two('Vertretung', 'Bert Moser', 'Anna Huber')).toThrow('nebeneinander');
+  expect(() => two('Vertretung', 'Cem', 'Dora')).toThrow('nebeneinander');
+  // a remark is none
+  expect(on(two('Bemerkung', 'bitte Schlüssel holen', ''), 'Anna Huber', '2027-02-08')).toEqual(['10-18']);
+  // two teams in the same days
+  expect(shape(`Küche;${H};Service;${H}\n${row('Anna Huber', '8-16')};${row('Bert Moser', '10-18')}`)).toEqual([`Küche;${H}`, row('Anna Huber', '8-16'), `Service;${H}`, row('Bert Moser', '10-18')]);
+});
+it('a list with three dates for each person is no plan', () => {
+  for (const text of ['Name;E-Mail;Termin 1;Termin 2;Termin 3\nEva Neu;eva@firma.at;1.2.;3.2.;5.2.\nUwe Neu;uwe@firma.at;8.2.;10.2.;12.2.\nIda Neu;ida@firma.at;1.2.;3.2.;5.2.', 'Name;Urlaub von;Urlaub bis;Zurück\nEva Neu;2027-02-01;2027-02-03;2027-02-04\nUwe Neu;;;', 'Eva;1.2.;3.2.;5.2.\nUwe;8.2.;10.2.;12.2.\nIda;1.2.;3.2.;5.2.']) {
+    expect(shape(text)).toEqual(text.split('\n').map((l) => l.replace(/;+$/, '')));
+    expect(weeks(text)).toEqual([]);
+  }
+});
+it('says to whom a line without a name went', () => {
+  const joined: string[] = [];
+  straighten(`Name;${H}\n${row('Anna', '8-12')}\nAnna;14-18;;;;\n${row('Bert', '8-12')}\n${row('', '14-18')}`.split('\n').map((l) => l.split(';')), joined);
+  expect(joined).toEqual(['Bert']);
+});
+it('two columns for each day, as Excel gives them, and with the hours of the week', () => {
+  const head = (std: string, no: (k: number) => string) => { let k = 1; const c = (t: string) => (k++, t || no(k - 1)); return ['Name', ...[1, 2, 3, 4, 5, 8, 9, 10, 11, 12].flatMap((d) => [c(`${d}.2.`), c(''), ...(std && d % 7 === 5 ? [c(std)] : [])])].join(';'); };
+  for (const [std, no] of [['', (k: number) => `Spalte ${k + 1}`], ['Std', () => '']] as Array<[string, (k: number) => string]>) {
+    const cells = (a: string, b: string) => [1, 2, 3, 4, 5, 8, 9, 10, 11, 12].flatMap((d) => [a, b, ...(std && d % 7 === 5 ? ['40'] : [])]).join(';');
+    const all = duties(`${head(std, no)}\nAnna;${cells('8-12', '14-18')}\nBert;${cells('', '14-18')}`);
+    expect([all.length, on(all, 'Anna', '2027-02-12'), on(all, 'Bert', '2027-02-08')]).toEqual([20, ['8-12 und 14-18'], ['14-18']]);
+  }
+  expect(shape('Name;Mo;;Di;;Mi;\n;Vormittag;Nachmittag;Vormittag;Nachmittag;Vormittag;Nachmittag\nAnna;8-12;;8-12;;8-12;\n;;;;14-18;;')).toEqual(['Name;Mo;Di;Mi', 'Anna;8-12;8-12 und 14-18;8-12']);
+  expect(() => shape('Name;Mo;;;Di;;;Mi;;\nAnna;6-8;10-12;14-16;6-8;10-12;14-16;6-8;10-12;14-16')).toThrow('je Tag');
+});
+it('the month of each half', () => {
+  const nums = (a: number, b: number) => list(b - a + 1, (i) => String(a + i));
+  expect(() => weeks(`Februar 2027\nName;${nums(1, 14)}\n${row('Anna', '8-16', 14)}\nUrlaubswünsche für März bitte abgeben\nName;${nums(15, 28)}\n${row('Anna', '10-18', 14)}`)).toThrow('mehrere Monate');
+  const two = duties(`Jänner/Februar 2027\nName;${nums(1, 31)}\n${row('Anna', '8-16', 31)}\nName;${nums(1, 28)}\n${row('Anna', '9-17', 28)}\n${row('Cem', '10-18', 28)}`);
+  expect([two.length, on(two, 'Cem', '2027-02-28'), on(two, 'Anna', '2027-02-01'), on(two, 'Anna', '2027-01-01')]).toEqual([87, ['10-18'], ['9-17'], ['8-16']]);
+  expect(() => weeks(`Gasthaus Mai - Juni 2027\nName;${nums(1, 30)}\n${row('Anna', '8-16', 30)}`)).toThrow('mehrere Monate');
+  const over = duties(`Februar 2027\nName;${nums(22, 28)}\n${row('Anna', '8-16', 7)}\nName;${nums(1, 7)}\n${row('Anna', '9-17', 7)}`);
+  expect([on(over, 'Anna', '2027-02-22'), on(over, 'Anna', '2027-03-01')]).toEqual([['8-16'], ['9-17']]);
+});
+it('a second week whose dates are wrong is not put into the first', () => {
+  for (const [a, b] of [['', ''], ['KW 5\n', 'KW 6\n']]) expect(() => weeks(`${a}Name;${dates(1)}\n${row('Anna', '8-16')}\n${b}Name;${dates(9)}\n${row('Cem', '10-18')}`)).toThrow('passen nicht');
+});
+it('somebody called Mai, and day and night duty', () => {
+  const all = weeks([5, 6].map((kw) => `KW ${kw}\nName;${H}\n${row('Bert', 'F')}\nMai Linh;F;S;;;`).join('\n'));
+  expect(all.map((w) => w.filter((l) => String(l).startsWith('Mai Linh;F;S')).length)).toEqual([1, 1]);
+  const duty = `Tagdienst\nName;${H}\nAnna;8-16;8-16;8-16;;\nBert;;;;8-16;8-16\nNachtdienst\nName;${H}\nAnna;;;;;22-6\nBert;22-6;22-6;;;`;
+  for (const text of [`KW 5\n${duty}`, duty]) expect(weeks(text)).toEqual([]);
+});
+it('two weeks side by side with the week above, as Excel gives them', () => {
+  const all = duties(`KW 5;${list(5, (i) => `Spalte ${i + 2}`)};KW 6;${list(5, (i) => `Spalte ${i + 8}`)}\nName;${H};Name;${H}\n${row('Anna', '8-16')};${row('Bert', '6-14')}\n${row('Bert', '10-18')};${row('Anna', '12-20')}`);
+  expect([all.length, on(all, 'Anna', '2027-02-08')]).toEqual([20, ['12-20']]);
 });
