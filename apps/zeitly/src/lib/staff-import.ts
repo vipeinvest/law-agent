@@ -600,6 +600,11 @@ function timesOf(text: string, isPlan: boolean): Pick<StaffRow, 'times' | 'times
   const times = listedTimes(parts.filter((p) => parseDayTimes(p)).join(', '), 30);
   return times ? { times, timesOpen: parts.filter((p) => !parseDayTimes(p)).join(', ') } : isPlan && text ? { timesOpen: text } : {};
 }
+const KIND = '(?:tz|teilzeit|vz|vollzeit|gfb?|geringf(?:ügig|\\.)?)(?:[ -]?beschäftigt)?\\.?';
+const KIND_HOURS = '(\\d{1,2}(?:[.,]\\d{1,2})? ?(?:%|(?:h|std\\.?|stunden?)(?: ?(?:/|pro|je) ?wo(?:che|\\.)?)?))';
+const WITH_KIND = new RegExp(`^(?:${KIND}[ ,:(/-]*${KIND_HOURS}\\)?|${KIND_HOURS}[ ,:(/-]*${KIND}\\)?)$`, 'i');
+/** "TZ 30h" below "Anmeldung": the hours of the week, where no column has them. */
+const hoursOfKind = (cells: string[]): string => cells.map((c) => WITH_KIND.exec(c)).map((m) => m?.[1] ?? m?.[2] ?? '').find(Boolean) ?? '';
 /** Opening hours and the hours of the contract: what lies between them is the break of the days over six hours, if it can be one. In whole minutes, so that the week is as in the contract. */
 function withBreak(text: string, weeklyMinutes: number): { hours: DayHours; pause: number } | null {
   const times = parseDayTimes(text);
@@ -849,7 +854,7 @@ function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: strin
     // a number of days says nothing against the roster
     const byRoster = days === 'plan' || (casual && days === null) || (days === null && onlyWhenCalled(cell('weeklyHours'))) || (own.targetMode === 'plan' && (days === null || !!daysByNumber(cell('workDays'), true)));
     const workDays = [...new Set([...(Array.isArray(days) ? days : own.workDays), ...(byRoster ? [] : untimed)])].sort();
-    const hoursText = withHours?.[2] ?? cell('weeklyHours');
+    const hoursText = withHours?.[2] ?? (cell('weeklyHours') || hoursOfKind(kinds));
     // a share of full-time work: "50 %", 50 below "Ausmaß in %", or 0.5
     const share = inPercent ? hoursText : heading('weeklyHours').includes('ausmaß') && /^(1|[01][.,]\d+)$/.test(hoursText) ? String(Number(hoursText.replace(',', '.')) * 100) : '';
     const startDate = read<string | null>('startDate', null, hireDate, 'Eintritt unklar, z. B. 01.09.2020');

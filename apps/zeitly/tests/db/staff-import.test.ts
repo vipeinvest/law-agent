@@ -563,6 +563,15 @@ it('"von" and "bis" with a date are the first and the last day of a season', asy
   }
 });
 
+it('hours next to the kind of employment count where the column of the hours is empty', async () => {
+  const list = (kinds: string[]) => `Name\tAnmeldung\tStd.\n${kinds.map((k, i) => `${['Ada', 'Bea', 'Cleo', 'Dora', 'Eva', 'Fina', 'Gina'][i]} Neu\t${k}`).join('\n')}`;
+  const { table, columns } = await read(list(['VZ\t40', 'TZ 30h\t', 'Teilzeit (25,5 Std.)\t', '20h TZ\t', 'Teilzeit 50 %\t', 'TZ 30h\t32', 'geringfügig 8 Std/Woche\t']));
+  const { rows } = await post({ table, columns });
+  const full = rows[4].weeklyMinutes * 2;
+  expect(rows.map((r: StaffRow) => [r.state, r.weeklyMinutes])).toEqual([['new', 2400], ['new', 1800], ['new', 1530], ['new', 1200], ['new', full / 2], ['new', 1920], ['new', 480]]);
+  expect([2310, 2400]).toContain(full);
+});
+
 it('a plan with surnames in front and with the kind of work next to the times', async () => {
   await b.addUser('employee', 'Bence Kovács', undefined, null);
   await b.addUser('employee', 'Réka Kovács', undefined, null);
