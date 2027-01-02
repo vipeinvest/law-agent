@@ -1,3 +1,4 @@
+import { allowancesIn, allowancesOf, type Allowance } from '@/domain/allowances';
 import { PAY_UNITS } from '@/domain/pay-items';
 import { contractsBetween } from '@/domain/contract';
 import { paidOut } from '@/domain/settlement';
@@ -134,6 +135,36 @@ export function wageRows(org: OrgRow, data: OrgMonth): WageRow[] {
   // people without hours and days in this month, who record no time for example
   return [...hours, ...items.filter((i) => !known.has(i.userId)).map(itemRow)];
 }
+
+const minuteOf = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3));
+/** Whether two spans of the day have a minute in common; both may go over midnight. */
+function meet(a: { start: string; end: string }, b: { start: string; end: string }): boolean {
+  const span = (w: typeof a) => ((from, to) => [from, to > from ? to : to + 1440])(minuteOf(w.start), minuteOf(w.end));
+  const [[a1, a2], [b1, b2]] = [span(a), span(b)];
+  return [-1440, 0, 1440].some((n) => a1 + n < b2 && b1 < a2 + n);
+}
+
+/**
+ * Hours of the night, of Sundays and of holidays are told to payroll for its surcharges. Where an allowance counts the same
+ * ones, only one of both may be paid: which wage types that are, and the allowances beside them.
+ */
+export function paidTwice(org: OrgRow, data: Pick<OrgMonth, 'year' | 'month' | 'employees' | 'items'>): Array<{ wage: string; code: string; allowances: string[] }> {
+  const rules = allowancesIn(allowancesOf(org.settings), `${data.year}-${String(data.month).padStart(2, '0')}`);
+  const codes = payrollCodes(org);
+  const onFreeDays = (r: Allowance) => (r.days === 'sunday' || r.days === 'off') && (r.kind === 'hours' || r.kind === 'work');
+  const same: Record<'night' | 'sunday' | 'holidayWork', (r: Allowance, e: OrgMonth['employees'][number]) => boolean> = {
+    night: (r, e) => e.summary.nightMinutes > 0 && (r.kind === 'night' || r.kind === 'hospitality' || (!!r.window && meet(r.window, { start: e.rules.nightStart, end: e.rules.nightEnd }))),
+    sunday: (r, e) => e.summary.sundayMinutes > 0 && onFreeDays(r),
+    holidayWork: (r, e) => e.summary.holidayMinutes > 0 && onFreeDays(r),
+  };
+  return (Object.keys(same) as Array<keyof typeof same>).flatMap((k) => {
+    const found = rules.filter((r) => data.employees.some((e) => same[k](r, e) && data.items?.some((i) => i.userId === e.user.id && i.allowance === r.id)));
+    return found.length ? [{ wage: codes[k].label, code: codes[k].code, allowances: found.map((r) => r.label) }] : [];
+  });
+}
+/** In words, for the page and the file. */
+export const twiceText = ({ wage, code, allowances }: ReturnType<typeof paidTwice>[number]): string =>
+  `„${wage}“${code && ` (Lohnart ${code})`} und ${allowances.map((a) => `„${a}“`).join(', ')} zählen dieselben Stunden. Ein Zuschlag dafür darf nur einmal bezahlt werden.`;
 
 export const itemRow = (i: PayItem): WageRow => ({ pn: i.pn, name: i.name, month: `${i.year}-${String(i.month).padStart(2, '0')}`, code: i.code, label: i.label, qty: i.qty, unit: PAY_UNITS[i.unit] });
 

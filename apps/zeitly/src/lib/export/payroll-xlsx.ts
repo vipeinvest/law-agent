@@ -5,7 +5,7 @@ import { projectLabel as named } from '@/domain/project-label';
 import { ABSENCE_LABELS, absenceLabel, fmtDate, fmtDateTime, fmtMonth, placeLabel, PERIOD_LABELS, TYPE_LABELS } from '../format';
 import { hoursDecimal, projectLabel, submittedLabel, type OrgMonth } from './common';
 import { csvRows } from './csv';
-import { countsTwice, inSalary, itemRow, normalMinutes, wageRows, type WageRow } from './wages';
+import { countsTwice, inSalary, itemRow, normalMinutes, paidTwice, twiceText, wageRows, type WageRow } from './wages';
 import { onceOnly, type CorrectedMonth } from '../payroll-report';
 import { leavingNotes, type Leaving } from '../leaving';
 import type { PayItem } from '../pay-items';
@@ -428,6 +428,7 @@ export async function buildPayrollXlsx(org: OrgRow, data: OrgMonth, { corrected 
   const both = data.employees.filter((e) => countsTwice(e.summary, e.employment));
   if (both.length) wh.addRow([`Überstunden und Mehrarbeit stehen zugleich im Zeitkonto-Saldo${both.length === data.employees.length ? '' : ` (${both.map((e) => e.user.name).join(', ')})`}. Werden sie ausbezahlt, sind sie dort abzuziehen.`]);
   if (data.employees.some((e) => (e.summary.settlement ? e.summary.settlement.covered : inSalary(e.summary, e.employment).ot50 + inSalary(e.summary, e.employment).ot100) > 0)) wh.addRow(['All-in: Überstunden aus der Zeit mit All-in-Vertrag sind im Blatt „Lohnverrechnung“ ausgewiesen, aber keine Lohnart, weil sie mit dem Gehalt abgegolten sind. Die jährliche Deckungsprüfung ersetzt das nicht.']);
+  for (const x of paidTwice(org, data)) wh.addRow([twiceText(x)]);
   const flexi = data.employees.filter((e) => contractsBetween(e.employment, e.summary.from, e.summary.to).some((c) => c.contract.gleitzeit) && e.summary.overtimeMinutes > 0).map((e) => e.user.name);
   if (flexi.length) wh.addRow([`Gleitzeit: Überstunden sind eine Indikation ohne Gleitzeitperiode, bitte prüfen bei ${flexi.join(', ')}.`]);
   if (data.employees.some((e) => e.rules.travelCountsAsWork && e.summary.travelMinutes)) wh.addRow(['Reisezeit ist in Normalstunden, Mehrarbeit und Überstunden bereits enthalten. Nacht-, Sonntags- und Feiertagsstunden sind Zuschlagsbasis und ebenfalls enthalten.']);

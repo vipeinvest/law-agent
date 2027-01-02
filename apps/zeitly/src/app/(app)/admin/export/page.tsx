@@ -6,7 +6,7 @@ import { mayInvite } from '@/lib/adviser';
 import { isAdmin, requireSession } from '@/lib/auth';
 import { needsApproval, payrollMonth } from '@/lib/export/common';
 import { approvalsIn } from '@/lib/export/payroll-files';
-import { countsTwice, normalMinutes, wageRows } from '@/lib/export/wages';
+import { countsTwice, normalMinutes, paidTwice, twiceText, wageRows } from '@/lib/export/wages';
 import { toISODate } from '@/domain/time';
 import { prevMonth } from '@/lib/period';
 import { onceOnly, payrollCorrections } from '@/lib/payroll-report';
@@ -85,6 +85,7 @@ export default async function ExportPage({ searchParams }: { searchParams: { m?:
   const once = onceOnly(corrected.months, data);
   // without a rule for overtime, only work on holidays is known to be paid
   const paying = data.employees.some((e) => e.summary.settlement) ? 'Auszahlen' : data.employees.some((e) => e.summary.holidayPaidMinutes) ? 'Feiertagsarbeit' : null;
+  const twice = paidTwice(s.org, data);
   const noCode = [...new Set(wageRows(s.org, data).filter((r) => !r.code).map((r) => r.label))];
   // reported and kept: an all-in salary holds them, so there is nothing to pay
   const doubled = data.employees.some((e) => e.summary.overtimeMinutes > 0 && countsTwice(e.summary, e.employment));
@@ -274,6 +275,13 @@ export default async function ExportPage({ searchParams }: { searchParams: { m?:
             </Link>
           )}
         </p>
+      )}
+      {twice.length > 0 && (
+        <div className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-3 mt-4 space-y-1" data-testid="hours-twice">
+          {twice.map((x) => (
+            <p key={x.wage}>{twiceText(x)}</p>
+          ))}
+        </div>
       )}
       {noCode.length > 0 && (
         <p className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-3 mt-4" data-testid="wage-code-missing">
