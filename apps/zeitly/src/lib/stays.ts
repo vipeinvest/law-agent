@@ -40,7 +40,7 @@ export async function comeBack(db: Db, s: Session, actor: AuditActor, b: z.infer
     const { startDate, endDate } = emp;
     if (!endDate || (startDate && endDate < startDate)) throw new ApiError(409, `Bei ${before.name} ist kein Austritt eingetragen. Bitte zuerst den letzten Arbeitstag eintragen.`);
     if (b.from <= endDate) throw new ApiError(400, `Der neue Eintritt muss nach dem Austritt am ${fmtDate(endDate)} liegen.`);
-    if (b.from.slice(0, 7) === endDate.slice(0, 7)) throw new ApiError(409, `Austritt und neuer Eintritt liegen im selben Monat. Ein Monat kann nur mit einem Vertrag gerechnet werden: Bitte den Austritt löschen und die Tage dazwischen als unbezahlten Urlaub eintragen.`);
+    if (b.from.slice(0, 7) === endDate.slice(0, 7)) throw new ApiError(409, `Austritt und neuer Eintritt liegen im selben Monat. Ein Monat kann nur mit einem Vertrag gerechnet werden: Bitte den Austritt löschen und die Tage dazwischen als unbezahlten Urlaub eintragen. Beginnt ein anderer Vertrag, etwa ein freier: Austritt zum Monatsletzten eintragen, neuer Eintritt am Ersten danach.`);
     const { rows: periods } = await c.query<{ year: number; month: number; status: string }>(`select year, month, status from zt_periods where org_id = $1 and user_id = $2`, [s.org.id, b.id]);
     const { rows: booked } = await c.query<{ year: number; month: number }>(`select distinct extract(year from date)::int as year, extract(month from date)::int as month from zt_time_entries where org_id = $1 and user_id = $2 and deleted_at is null and date <= $3`, [s.org.id, b.id, endDate]);
     const done = new Set(periods.filter((p) => isFrozenStatus(p.status as never)).map((p) => `${p.year}-${p.month}`));

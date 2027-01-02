@@ -62,12 +62,15 @@ export async function badWeatherDay(db: DbClient, s: Session, date: string): Pro
   const holidays = holidayMap([...new Set(week.map((d) => Number(d.slice(0, 4))))], rules.extraHolidays);
   return team.map((u) => {
     const away = absences.filter((a) => a.user_id === u.id);
-    const day = workdayOf(date, contractAt(userEmployment(u, rules), date), holidays, expandAbsences(away.map(toAbsence), false, ...week), plannedByDay(shifts.filter((x) => x.user_id === u.id), away));
+    const contract = contractAt(userEmployment(u, rules), date);
+    const day = workdayOf(date, contract, holidays, expandAbsences(away.map(toAbsence), false, ...week), plannedByDay(shifts.filter((x) => x.user_id === u.id), away));
     const worked = entries.filter((e) => e.user_id === u.id && e.type !== 'oncall').reduce((n, e) => n + (e.start_at && e.end_at ? Math.max(0, minutesBetween(e.start_at, e.end_at) - e.break_minutes) : (e.duration_minutes ?? 0)), 0);
     const off = day.absences.reduce((n, a) => n + a.portion, day.holidayShare);
     const open = Math.max(0, Math.round(day.baseMinutes * (1 - off)) - worked);
     const clock = timers.find((t) => t.user_id === u.id && toISODate(t.started_at, tz) <= date);
-    const state = closedFor(s, periods.find((p) => p.user_id === u.id)?.status)
+    const state = contract.freelance
+      ? 'Freier Vertrag: kein Schlechtwetter'
+      : closedFor(s, periods.find((p) => p.user_id === u.id)?.status)
       ? 'Der Monat ist abgeschlossen'
       : clock
         ? `Die Uhr läuft seit ${toLocalTime(clock.started_at, tz)}, bitte zuerst beenden`

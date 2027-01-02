@@ -17,6 +17,9 @@ const weekday = (heading: string): number => {
 
 const FREE = /^(?:frei|[-–—/]+|0(?:[.,:]0+)?(?: ?h)?)?$/i;
 const CROSS = /^[x✓✔]$/i;
+/** Letters most plans have for a day away, and the word for it. */
+const AWAY: Array<[RegExp, string]> = [[/^(?:u|ur|url|ul)\.?$/i, 'Urlaub'], [/^(?:k|kr|krk|ks)\.?$/i, 'krank'], [/^ft$/i, 'Feiertag'], [/^rt$/i, 'frei']];
+const inWords = (c: string) => AWAY.find(([fits]) => fits.test(c))?.[1] ?? c;
 const SCHOOL = /^(?:berufsschule|schule|bs)$/i;
 const NUMBER = /^\d{1,2}(?:[.,]\d{1,2})?$/;
 const LENGTH = /^(\d{1,2}(?:[.,]\d{1,2})?) ?(?:h|std\.?|stunden?)?$/i;
@@ -128,9 +131,10 @@ export function mergeWeek(headers: string[], rows: string[][]): { headers: strin
     put((c) => (c === '1' ? 'x' : c));
   }
   if (new Set(all().flatMap(rangesIn).filter((t) => ON_THE_CLOCK[t])).size > 1) put((c) => c.replace(RANGE, (t, from, to) => ON_THE_CLOCK[`${from}-${to}`] ?? t));
+  put(inWords);
   const school = (c: string) => SCHOOL.test(c);
   // a week in which many are on vacation is still a plan
-  const filled = all().filter((c) => !/^(?:u|k|ul|ks|za|urlaub|krank)$/i.test(c));
+  const filled = all().filter((c) => !/^(?:urlaub|krank(?:enstand)?|za|zeitausgleich|feiertag)$/i.test(c));
   if (filled.every(school) || filled.filter((c) => school(c) || said(c) != null).length * 2 <= filled.length) return { headers, rows };
   const joined = (r: string[]) => {
     const own = raw(r);
@@ -142,8 +146,8 @@ export function mergeWeek(headers: string[], rows: string[][]): { headers: strin
     const groups: Array<{ days: number[]; text: string }> = [];
     own.forEach((c, i) => {
       if (!works[i]) return;
-      // "u" alone would be read as "und", and a comma would begin another day
-      const text = (open && !parts[i] ? short(c.replace(/^u$/i, 'Urlaub').replace(/^k$/i, 'krank').replace(/\s*,\s*/g, ' ')) : parts[i])!;
+      // a comma would begin another day
+      const text = (open && !parts[i] ? short(c.replace(/\s*,\s*/g, ' ')) : parts[i])!;
       const last = groups.at(-1);
       if (last && last.days.at(-1) === days[i] - 1 && last.text === text) last.days.push(days[i]);
       else groups.push({ days: [days[i]], text });

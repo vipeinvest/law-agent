@@ -4,6 +4,7 @@ import { nextHeadersMock, createBench, type Bench } from '../helpers/app';
 vi.mock('next/headers', () => nextHeadersMock());
 
 import * as shiftsApi from '@/app/api/admin/shifts/route';
+import * as returnApi from '@/app/api/admin/users/return/route';
 import * as usersApi from '@/app/api/admin/users/route';
 import { previewCompanyHoliday } from '@/lib/company-holiday';
 import { evaluateUserMonth } from '@/lib/period';
@@ -59,8 +60,18 @@ it('an employment does not turn into a free contract from a day on: it ends, and
   const patch = (employment: object) => b.call(usersApi.PATCH, { method: 'PATCH', body: { id: eva, employment } });
   const terms = { weeklyMinutes, workDays, gleitzeit: false, allIn: false, vacationDaysPerYear: 10, until: '2027-01-31' };
   const r = await patch({ ...contract, weeklyMinutes: 0, freelance: true, earlier: [terms] });
-  expect([r.status, r.body.error]).toEqual([400, expect.stringContaining('Austritt')]);
+  expect([r.status, r.body.error]).toEqual([400, expect.stringMatching(/Austritt zum Monatsletzten .*ab dem Ersten/)]);
   expect(await december()).toMatchObject({ targetMinutes: before.targetMinutes, overtimeMinutes: before.overtimeMinutes });
+  // an earlier change does not help either
+  await b.db.query(`update zt_users set employment = employment || $2::jsonb where id = $1`, [eva, JSON.stringify({ earlier: [{ ...terms, until: '2026-12-31' }] })]);
+  expect((await patch({ ...contract, weeklyMinutes: 0, freelance: true, earlier: [{ ...terms, until: '2026-12-31' }] })).status).toBe(400);
+  await b.db.query(`update zt_users set employment = employment - 'earlier' where id = $1`, [eva]);
   // entered wrongly from the start
   expect((await patch({ ...contract, freelance: true })).status).toBe(200);
+});
+it('whoever changes in the middle of a month is told how it works', async () => {
+  const ina = await b.addUser('employee', 'Ina Wechsel', { ...contract, weeklyMinutes: 2400, startDate: '2027-01-01', endDate: '2027-01-15' });
+  await b.as(boss);
+  const r = await b.call(returnApi.POST, { body: { id: ina, from: '2027-01-16' } });
+  expect([r.status, r.body.error]).toEqual([409, expect.stringContaining('zum Monatsletzten')]);
 });

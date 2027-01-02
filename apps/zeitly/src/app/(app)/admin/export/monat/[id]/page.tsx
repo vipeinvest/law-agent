@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { onlyHours } from '@/domain/rules';
 import { notFound, redirect } from 'next/navigation';
 import { getDb } from '@/db/client';
 import { requireSession } from '@/lib/auth';
@@ -27,6 +28,7 @@ export default async function PayrollMonthPage({ params, searchParams }: { param
   const { summary, period } = e;
   const status = period?.status ?? 'open';
   const questions = (await payrollQuestions(db, s, year, month)).filter((q) => q.userId === e.user.id);
+  const plain = onlyHours(e.employment, summary);
   return (
     <div>
       <Link className="text-sm underline" href={`/admin/export?m=${searchParams.m}#summen`}>
@@ -50,10 +52,10 @@ export default async function PayrollMonthPage({ params, searchParams }: { param
             : 'Bis zur Freigabe können sich die Zahlen noch ändern.'}
       </p>
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <Stat label="Soll" value={fmtH(summary.targetMinutes)} />
+        {!plain && <Stat label="Soll" value={fmtH(summary.targetMinutes)} />}
         <Stat label="Ist" value={fmtH(summary.workedMinutes)} hint={summary.creditMinutes ? `+ ${fmtH(summary.creditMinutes)} Gutschrift` : undefined} />
-        <Stat label="Überstunden" value={fmtH(summary.overtimeMinutes)} hint={summary.mehrarbeitMinutes ? `Mehrarbeit ${fmtH(summary.mehrarbeitMinutes)}` : undefined} />
-        <Stat label="Saldo Monatsende" value={fmtH(summary.balanceEndMinutes, true)} hint={`Start ${fmtH(summary.balanceStartMinutes, true)}`} />
+        {!plain && <Stat label="Überstunden" value={fmtH(summary.overtimeMinutes)} hint={summary.mehrarbeitMinutes ? `Mehrarbeit ${fmtH(summary.mehrarbeitMinutes)}` : undefined} />}
+        {!plain && <Stat label="Saldo Monatsende" value={fmtH(summary.balanceEndMinutes, true)} hint={`Start ${fmtH(summary.balanceStartMinutes, true)}`} />}
       </div>
       {settlementLines(summary).length > 0 && (
         <Card title="Zeitkonto" className="mt-4">

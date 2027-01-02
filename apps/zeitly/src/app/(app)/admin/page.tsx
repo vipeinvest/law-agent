@@ -132,7 +132,7 @@ export default async function AdminHome({ searchParams }: { searchParams: { m?: 
   const [py, pm] = prevMonth(year, month);
   const hadMonth = visible.some((u) => u.role !== 'payroll' && recordsTime(u) && accountFrom(userEmployment(u), u.created_at) < `${m}-01`); // nothing to export in the first month
   const [ny, nm] = month === 12 ? [year + 1, 1] : [year, month + 1];
-  const totals = data.employees.reduce((a, e) => ({ worked: a.worked + e.summary.workedMinutes, target: a.target + e.summary.targetMinutes, ot: a.ot + e.summary.overtimeMinutes, errors: a.errors + e.summary.errorCount }), { worked: 0, target: 0, ot: 0, errors: 0 });
+  const totals = data.employees.reduce((a, e) => ({ worked: a.worked + e.summary.workedMinutes, target: a.target + (onlyHours(e.employment, e.summary) ? 0 : e.summary.targetMinutes), ot: a.ot + e.summary.overtimeMinutes, errors: a.errors + e.summary.errorCount }), { worked: 0, target: 0, ot: 0, errors: 0 });
   const openPeriods = data.employees.filter((e) => !isLockedStatus(e.period?.status) && monthDue(e)).length;
   const submitted = data.employees.filter((e) => e.period?.status === 'submitted').length;
   // nobody has ever been there whose times could be shown

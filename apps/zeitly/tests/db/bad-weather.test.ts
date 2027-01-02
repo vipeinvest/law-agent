@@ -49,6 +49,14 @@ describe('hours the weather took', () => {
     const d = summary.days.find((x) => x.date === DAY)!;
     expect([d.targetMinutes, d.workedMinutes, d.creditMinutes, summary.badWeatherMinutes]).toEqual([480, 270, 210, 210]);
   });
+  it('a free contract gets nothing for the weather', async () => {
+    await b.db.query(`update zt_users set employment = employment || '{"freelance": true}'::jsonb where id = $1`, [bence]);
+    const day = await badWeatherDay(b.db, (await getSession())!, DAY);
+    const sent = await send();
+    await b.db.query(`update zt_users set employment = employment - 'freelance' where id = $1`, [bence]);
+    expect(day.find((p) => p.id === bence)?.state).toBe('Freier Vertrag: kein Schlechtwetter');
+    expect([sent.status, await stored()]).toEqual([409, []]);
+  });
   it('so many hours for all, but never more than the day has left', async () => {
     await work(anton, '07:00', '14:00');
     expect((await send({ minutes: 120 })).body).toEqual({ people: 2, minutes: 180 });

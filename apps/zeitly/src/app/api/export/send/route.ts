@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { onlyHours } from '@/domain/rules';
 import { getDb } from '@/db/client';
 import { apiSession, clientIp, hasRole } from '@/lib/auth';
 import { fail, handler, json, parseBody, unauthorized } from '@/lib/api';
@@ -37,7 +38,7 @@ export const POST = handler(async (req) => {
   if (b.includeJournals) attachments.push({ filename: `Arbeitszeitnachweise_${stem}.pdf`, content: await buildJournalPdf(data.employees) });
   if (b.includeProjects) attachments.push({ filename: `Projekte_${stem}.xlsx`, content: await buildProjectsXlsx(s.org, data) });
   const label = fmtMonth(b.year, b.month);
-  const summaryLines = data.employees.map((e) => `- ${e.user.name}${e.user.personnel_no ? ' (' + e.user.personnel_no + ')' : ''}: Ist ${formatMinutes(e.summary.workedMinutes)} h, Soll ${formatMinutes(e.summary.targetMinutes)} h, ÜSt ${formatMinutes(e.summary.overtimeMinutes)} h, Urlaub ${e.summary.absenceDays.vacation} T, KS ${e.summary.absenceDays.sick} T, Saldo ${formatMinutes(e.summary.balanceEndMinutes, { sign: true })} h${notApproved.includes(e) ? ' [nicht freigegeben]' : ''}${gapsText(e)}`);
+  const summaryLines = data.employees.map((e) => `- ${e.user.name}${e.user.personnel_no ? ' (' + e.user.personnel_no + ')' : ''}: Ist ${formatMinutes(e.summary.workedMinutes)} h${onlyHours(e.employment, e.summary) ? ' (freier Vertrag)' : `, Soll ${formatMinutes(e.summary.targetMinutes)} h, ÜSt ${formatMinutes(e.summary.overtimeMinutes)} h`}, Urlaub ${e.summary.absenceDays.vacation} T, KS ${e.summary.absenceDays.sick} T${onlyHours(e.employment, e.summary) ? '' : `, Saldo ${formatMinutes(e.summary.balanceEndMinutes, { sign: true })} h`}${notApproved.includes(e) ? ' [nicht freigegeben]' : ''}${gapsText(e)}`);
   const once = onceOnly(corrected, b);
   const correctionLines = corrected.filter((m) => m.rows.length).map((m) => `- ${m.name}${m.pn ? ' (' + m.pn + ')' : ''}, ${fmtMonth(m.year, m.month)}: ${m.rows.map((r) => `${r.label} ${signed(r.difference)} ${r.unit === 'Stunden' ? 'h' : 'T'}`).join(', ')}`);
   const told = items.filter((i) => i.reported).length;

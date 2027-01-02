@@ -104,9 +104,9 @@ export function wageValues(s: PeriodSummary, emp: Employment): Record<string, nu
     holidayPay: hoursDecimal(s.holidayPaidMinutes ?? 0),
     oncall: hoursDecimal(s.oncallMinutes),
     ...s.absenceDays,
-    // the company pays sick leave to employees only
-    ...(emp.freelance && { sick: 0 }),
-    bad_weather: hoursDecimal(s.badWeatherMinutes ?? 0),
+    // a free contract has vacation where it was agreed, and no other paid day away
+    ...(emp.freelance && Object.fromEntries(Object.keys(s.absenceDays).filter((k) => k !== 'vacation' || !emp.vacationDaysPerYear).map((k) => [k, 0]))),
+    bad_weather: emp.freelance ? 0 : hoursDecimal(s.badWeatherMinutes ?? 0),
     holiday: s.holidayDays,
     remoteDays: s.remoteOnlyDays,
     balanceEnd: hoursDecimal(s.balanceEndMinutes),

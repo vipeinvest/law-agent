@@ -6,7 +6,8 @@ import { ApiError, fail, handler, json, parseBody, unauthorized } from '@/lib/ap
 import { audit } from '@/lib/audit';
 import { addDates, dropDatesOf, keepsDatesOf, moveProbation, newDateSchema } from '@/lib/contract-dates';
 import { assertDepartment, withDepartment } from '@/lib/departments';
-import { contractVersion, type UserRow } from '@/lib/org';
+import { contractVersion, userEmployment, type UserRow } from '@/lib/org';
+import { sameContract } from '@/domain/contract';
 import { toISODate } from '@/domain/time';
 import { adultOn, isYouth } from '@/domain/youth';
 import { assertDayHours, employmentSchema } from '@/lib/employment-schema';
@@ -155,8 +156,8 @@ export const PATCH = handler(async (req) => {
   // a form that knows nothing of earlier contracts does not remove them
   if (b.employment && !b.employment.earlier && before.employment?.earlier) b.employment.earlier = before.employment.earlier as z.infer<typeof employmentSchema>['earlier'];
   // the end of an employment is a day with a final pay: months before must not lose their overtime
-  if (b.employment && !!b.employment.freelance !== !!before.employment?.freelance && (b.employment.earlier?.length ?? 0) > (before.employment?.earlier?.length ?? 0))
-    throw new ApiError(400, `Ein ${b.employment.freelance ? 'freier Vertrag' : 'Dienstverhältnis'} beginnt neu: Trag bitte den Austritt ein und die Person ab dem Tag danach wieder ein. Dann bleibt alles davor, wie es war.`);
+  if (b.employment && !!b.employment.freelance !== !!before.employment?.freelance && b.employment.earlier?.length && (b.employment.earlier.length > (before.employment?.earlier?.length ?? 0) || !sameContract(b.employment, userEmployment(before))))
+    throw new ApiError(400, `Ein ${b.employment.freelance ? 'freier Vertrag' : 'Dienstverhältnis'} beginnt neu: Trag bitte den Austritt zum Monatsletzten ein und die Person ab dem Ersten danach wieder ein. Dann bleibt alles davor, wie es war.`);
   const stays = before.employment?.stays;
   const left = stays?.at(-1)?.endDate;
   if (b.employment && left) {

@@ -228,3 +228,22 @@ it('a plan with from and to in columns of their own', async () => {
   const rows = (await post({ table: t.table, columns: t.columns, skip: t.skip }, importApi)).body.rows as StaffRow[];
   expect([t.week, rows.map((r) => [r.state, r.times?.map((x) => `${x.days} ${x.start}-${x.end}`), r.timesOpen])]).toEqual(['2027-02-01', [['exists', ['1 08:00-12:00', '3 22:00-06:00'], 'Di Urlaub']]]);
 });
+it('the hours beside a plan may be those without the days away', async () => {
+  const t = (await post({ text: 'Name;Mo;Di;Mi;Do;Fr;Std\nUrsa Neu;22-6;22-6;22-6;U;U;24\nOtto Neu;8-16;8-16;8-16;8-16;8-16;40' }, importApi)).body;
+  const rows = (await post({ table: t.table, columns: t.columns, skip: t.skip }, importApi)).body.rows as StaffRow[];
+  expect(rows.map((r) => r.times?.map((x) => `${x.days} ${x.start}-${x.end} ${x.breakMinutes}`))).toEqual([['1,2,3 22:00-06:00 0'], ['1,2,3,4,5 08:00-16:00 0']]);
+});
+it('a remark on a day keeps nobody new out, and is shown', async () => {
+  const t = (await post({ text: 'Name;Mo;Di;Mi;Do;Fr\nRita Rest;8-16;8-16 + Inventur;8-16;8-16;8-16\nOdo Ohne;8-16;8-16;8-16;8-16;8-16' }, importApi)).body;
+  const rows = (await post({ table: t.table, columns: t.columns, skip: t.skip }, importApi)).body.rows as StaffRow[];
+  expect(rows.map((r) => [r.state, r.workDays.join(''), r.times?.map((x) => x.days.join('')), r.datesLeftOut ?? null])).toEqual([['new', '12345', ['1345'], ['Nicht gelesen: Di 8-16 + Inventur']], ['new', '12345', ['12345'], null]]);
+});
+it('whoever is new and away all week works on the usual days', async () => {
+  const t = (await post({ text: 'Name;Mo;Di;Mi;Do;Fr;Sa;So\nUlf Urlaub;U;U;U;U;U;U;U\nKai Kurz;8-16;8-16;8-16;;U;U;U\nOdo Ohne;8-16;8-16;8-16;8-16;8-16;;\nKarl Krank;KR;Kr;KS;Url;UR;;' }, importApi)).body;
+  const rows = (await post({ table: t.table, columns: t.columns, skip: t.skip }, importApi)).body.rows as StaffRow[];
+  expect(rows.map((r) => [r.state, r.name, r.workDays.join(''), r.vacationDays])).toEqual([['new', 'Ulf Urlaub', '12345', 25], ['new', 'Kai Kurz', '12356', 25], ['new', 'Odo Ohne', '12345', 25], ['new', 'Karl Krank', '12345', 25]]);
+});
+it('the week is read from a title that also explains the letters', async () => {
+  const t = (await post({ text: 'Dienstplan KW 5 (F = 6-14)\nName;Mo;Di;Mi\nOdo Ohne;F;F;F\nEva Eins;F;F;F' }, importApi)).body;
+  expect([t.week, t.codes?.[0]?.times]).toEqual(['2027-02-01', '06:00-14:00']);
+});

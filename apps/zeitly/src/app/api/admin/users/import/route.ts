@@ -21,13 +21,14 @@ const codesSchema = z.record(z.string().min(1).max(5), z.string().max(60)).refin
 const textSchema = z.object({ text: z.string().min(1).max(500_000), codes: codesSchema.optional() });
 
 async function table(s: Session, pasted: string[][], given: Record<string, string> | undefined, more: { sheets?: string[]; sheet?: number } = {}) {
-  const { lines: raw, codes, ask } = await withCodes(await getDb(), s, joinPairs(pasted), given);
+  const joined = joinPairs(pasted);
+  const { lines: raw, codes, ask } = await withCodes(await getDb(), s, joined, given);
   if (ask) return json({ ask: codes, ...more });
   const { skip, above, ...t } = staffTable(raw);
   if (!t.rows.length) return fail(400, 'Keine Personen gefunden. Bitte die Überschriften und die Zeilen darunter kopieren.');
   if (t.rows.length - skip.length > MAX_STAFF) return fail(400, `Höchstens ${MAX_STAFF} Personen auf einmal. Bitte die Liste aufteilen.`);
   const columns = guessColumns({ ...t, skip });
-  return json({ table: t, columns, qualifications: papersIn(t, columns, skip), jobs: jobsIn(t, columns, skip), skip, above, week: weekOf(raw, toISODate(new Date(), 'Europe/Vienna')), codes, ...more });
+  return json({ table: t, columns, qualifications: papersIn(t, columns, skip), jobs: jobsIn(t, columns, skip), skip, above, week: weekOf(joined, toISODate(new Date(), 'Europe/Vienna')), codes, ...more });
 }
 
 /** A file or pasted text gives the table back; the table with its columns checks (dryRun) or creates the people. */

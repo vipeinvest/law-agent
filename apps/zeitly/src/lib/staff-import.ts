@@ -309,7 +309,7 @@ function isAside(row: string[], full: boolean): boolean {
   // a name next to it makes it a person: "Summe", "Eva"
   if (words.length && isTotal(words[0]) && (words.slice(1).every((w) => /\d/.test(w)) || /\d/.test(cells[cells.indexOf(words[0]) + 1] ?? ''))) return true;
   if (cells.length !== 1) return false;
-  return !words.length || (!HOURS.test(cells[0]) && /^[*•]|:|^stand\b|^seite \d|\d{1,2}\.\d{1,2}\.|\b20\d\d\b/i.test(cells[0])) || (full && (!/[ ,]/.test(cells[0]) || /^(team|abteilung|bereich|filiale|standort|gruppe)\b|\b(alle|ohne|bitte|nur|mit|und|für|ist|sind)\b/i.test(cells[0])));
+  return !words.length || (!HOURS.test(cells[0]) && /^[*•]|:|^stand\b|^seite \d|\d{1,2}\.\d{1,2}\.|\b20\d\d\b/i.test(cells[0])) || (full && (!/[ ,]/.test(cells[0]) || /^(team|abteilung|bereich|filiale|standort|station|wohnbereich|etage|gruppe)\b|\b(alle|ohne|bitte|nur|mit|und|für|ist|sind)\b/i.test(cells[0])));
 }
 
 /** "detto", "w.o." or a quotation mark: the same as in the line above. */
@@ -357,7 +357,7 @@ const DEPARTMENT = /empfang|rezeption|küche|service|^bar$|schank|theke|saal|res
 const NO_DEPARTMENT = /^(?:name|namen?|aushilf|lehrling|vollzeit|teilzeit|geringf|stamm|mitarbeiter|personal|angestellt|arbeiter|urlaub|krank|springer|leasing|(?:früh|spät|nacht|tag)(?:dienst|schicht)?$)/i;
 /** The department of each person by the lines between them, such as "Küche"; null when there are none. */
 function groupsOf(rows: string[][], asides: number[], above: string[]): string[] | null {
-  const named = (text: string) => ({ name: text.replace(IN_FRONT_OF_GROUP, '').replace(/ ?:$/, '').trim(), sure: IN_FRONT_OF_GROUP.test(text) });
+  const named = (text: string) => ({ name: (/^\D*\d+$/.test(text) ? text : text.replace(IN_FRONT_OF_GROUP, '')).replace(/ ?:$/, '').trim(), sure: IN_FRONT_OF_GROUP.test(text) });
   const isGroup = (text: string) => ((g) => !!g.name && g.name.length <= 40 && !/\d{2}|[:;„]/.test(g.name) && !NO_DEPARTMENT.test(g.name) && !isTotal(text) && (g.sure || (!isFirstName(g.name) && !/\b(?:bitte|nur|ohne|alle)\b/i.test(g.name))))(named(text));
   const clear = (text: string) => isGroup(text) && (named(text).sure || DEPARTMENT.test(named(text).name));
   const last = above.at(-1) ?? '';
@@ -554,6 +554,7 @@ function listedTimes(text: string, pause: number): ListedTime[] | undefined {
   return out.size ? [...out.values()] : undefined;
 }
 const NEXT_DAY = new RegExp(`, (?=${DAYNAME}(?!\\p{L}))`, 'iu');
+const ONE_DAY = new RegExp(`^(${DAYNAME}(?:-${DAYNAME})?) `, 'iu');
 const DAY_OFF = new RegExp(`^(${DAYNAME}(?:-${DAYNAME})?) (?:urlaub|url\\.?|ul|krank(?:enstand)?|ks|za|zeitausgleich|feiertag|ft|pflegeurlaub|pflegefreistellung)$`, 'iu');
 /** Days of a plan on which somebody is away would be days of work otherwise. */
 function daysAway(text: string): { rest: string; days: number[] } | null {
@@ -752,8 +753,14 @@ function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: strin
     const planned = cell('workDays');
     const off = isPlan ? daysAway(planned) : null;
     if (off) r = r.map((c, j) => (j === columns.workDays ? off.rest : c));
-    /** Days as long as the others, without a time in the list. */
-    const untimed = [...(school?.days ?? []), ...(off?.days ?? [])];
+    // a remark on a day keeps nobody out: the other days say enough
+    const parts = isPlan ? cell('workDays').split(NEXT_DAY) : [];
+    const remarks = parts.some((p) => parseDayTimes(p)) ? parts.filter((p) => !parseDayTimes(p) && ONE_DAY.test(p)) : [];
+    if (remarks.length) r = r.map((c, j) => (j === columns.workDays ? parts.filter((p) => !remarks.includes(p)).join(', ') : c));
+    const worksOn = ((d): number[] => (Array.isArray(d) ? d : []))(parseWorkDays(cell('workDays')));
+    /** Days as long as the others, without a time in the list. Vacation over the weekend makes nobody work seven days. */
+    const untimed = [...(school?.days ?? []), ...remarks.flatMap((p) => ((d) => (Array.isArray(d) ? d : []))(parseWorkDays(ONE_DAY.exec(p)![1])))];
+    for (const d of [...(off?.days ?? [])].sort()) if (!worksOn.includes(d) && !untimed.includes(d) && new Set([...worksOn, ...untimed]).size < 5) untimed.push(d);
     const email = (cell('email') || inName?.[1] || '').replace(/^mailto:/i, '').toLowerCase();
     const errors: string[] = [];
     const faults: StaffField[] = [];
@@ -911,13 +918,16 @@ function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: strin
       const ways = [cell('workDays'), clock].flatMap((text) => [0, 30].map((pause) => atSchool(lengthsOf(text, pause, true)!)));
       const fitting = (minutes: number) => ways.find((h) => fitsWeek(Object.keys(h).map(Number), minutes, h));
       const hours = fitting(row.weeklyMinutes);
+      // the sum beside a plan is often that of the days somebody was there
+      const only = !hours && off && times ? [0, 30].find((pause) => ((h) => !!h && Object.values(h).reduce((n: number, m) => n + (m ?? 0), 0) === row.weeklyMinutes)(lengthsOf(cell('workDays'), pause))) : undefined;
       if (!hours && row.ofFull && defaults.weeklyMinutes < 2400 && fitting(weekHours(share ? `${share}%` : hoursText) ?? 0)) row.fitsForty = true;
-      const open = hours ? null : withBreak(cell('workDays'), row.weeklyMinutes);
+      const open = hours || only !== undefined ? null : withBreak(cell('workDays'), row.weeklyMinutes);
       if (open) row.pause = open.pause;
       if (hours || open) row.times = attended(listedTimes(cell('workDays'), hours && fitsWeek(Object.keys(hours).map(Number), row.weeklyMinutes, atSchool(lengthsOf(cell('workDays'), 0, true) ?? {})) ? 0 : (open?.pause ?? 30)));
+      if (only !== undefined) row.times = attended(listedTimes(cell('workDays'), only));
       if (hours || open) row.dayHours = new Set(Object.values(hours ?? open!.hours)).size > 1 ? (hours ?? open!.hours) : undefined;
       // the hours of the week may stand there once more
-      else if (!(vague && Object.values(vague).every((m) => m === row.weeklyMinutes)) && (times || hoursText)) (row.datesLeftOut ??= []).push(`Zeiten „${cell('workDays')}“ ergeben nicht ${formatMinutes(row.weeklyMinutes)} h pro Woche, ${row.dayHours ? 'es gelten die üblichen Tageslängen' : 'die Tage sind gleich lang verteilt'}`);
+      else if (only === undefined && !(vague && Object.values(vague).every((m) => m === row.weeklyMinutes)) && (times || hoursText)) (row.datesLeftOut ??= []).push(`Zeiten „${cell('workDays')}“ ergeben nicht ${formatMinutes(row.weeklyMinutes)} h pro Woche, ${row.dayHours ? 'es gelten die üblichen Tageslängen' : 'die Tage sind gleich lang verteilt'}`);
     }
     if (email) emails.add(email);
     const there = (u: { id: string; name: string }): StaffRow => {
@@ -957,7 +967,7 @@ function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: strin
       if (owner) wrong('personnelNo', `Personalnummer hat schon ${owner}`);
       else numbers.set(row.personnelNo.toLowerCase(), name);
     }
-    return errors.length ? { ...row, state: 'error', error: errors.join('; '), faults: [...new Set(faults)] } : row;
+    return errors.length ? { ...row, state: 'error', error: errors.join('; '), faults: [...new Set(faults)] } : remarks.length ? { ...row, datesLeftOut: [...(row.datesLeftOut ?? []), `Nicht gelesen: ${remarks.join(', ')}`] } : row;
   });
 }
 

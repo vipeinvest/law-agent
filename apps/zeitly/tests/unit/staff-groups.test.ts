@@ -34,3 +34,6 @@ it('other lines are no departments', () => {
   // a kind of contract below a department is still in it
   expect(read('Name;Std;E-Mail\nKüche\nAnna Huber;38,5;a@x.at\nAushilfen\nBert Koch;20;b@x.at')).toEqual([['Anna Huber', 'Küche'], ['Bert Koch', 'Küche']]);
 });
+it('a station with a number is a department', () => {
+  expect(read('Station 1;Mo;Di;Mi;Do;Fr\nAnna Huber;8-16;8-16;8-16;;\nStation 2;Mo;Di;Mi;Do;Fr\nCem Aydin;10-18;10-18;;;10-18')).toEqual([['Anna Huber', 'Station 1'], ['Cem Aydin', 'Station 2']]);
+});

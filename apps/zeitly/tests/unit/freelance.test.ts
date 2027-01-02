@@ -56,3 +56,9 @@ it('a booking put right is no change of the contract', () => {
   const now = month({ weeklyMinutes: 0 }, [entry('2026-11-02', '18:00', '20:30'), ...evenings.slice(1)]);
   expect(changesSince({ ...compactSummary(before), records: 'a' }, now, 'b', true)).toEqual({ records: true, figures: false });
 });
+it('of all days away only agreed vacation goes to payroll', () => {
+  const absence = (type: string, day: string) => ({ id: day, userId: 'u', type, dateFrom: day, dateTo: day, portion: 1, status: 'approved' }) as never;
+  const s = month({ weeklyMinutes: 1200 }, [], { year: 2026, month: 12, now: '2027-01-02T06:00:00.000Z', absences: [absence('vacation', '2026-12-14'), absence('care', '2026-12-15'), absence('special', '2026-12-16'), absence('time_off', '2026-12-17'), absence('training', '2026-12-18'), absence('bad_weather', '2026-12-21')] });
+  const paid = (vacationDaysPerYear: number) => Object.entries(wageValues(s, { ...DEFAULT_EMPLOYMENT, freelance: true, vacationDaysPerYear })).filter(([k, v]) => v && k in s.absenceDays);
+  expect([paid(10), paid(0)]).toEqual([[['vacation', 1]], []]);
+});

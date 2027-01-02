@@ -193,7 +193,7 @@ export function EmployeeForm({ initial, version: opened, managers, departments, 
     if (asksFrom) {
       if (!mode || (mode === 'from' && !valid.date)) return refuse(mode ? 'e-from' : 'e-from-day', 'Nicht gespeichert: Bitte angeben, ab wann der neue Vertrag gilt.');
       if (mode === 'from') {
-        if (!!emp.freelance !== !!saved.freelance) return refuse('e-from', `Nicht gespeichert: Ein ${emp.freelance ? 'freier Vertrag' : 'Dienstverhältnis'} beginnt neu. Trag bitte den Austritt ein und unten „Kommt wieder ab“, dann bleibt alles davor, wie es war.`);
+        if (!!emp.freelance !== !!saved.freelance) return refuse('e-from', `Nicht gespeichert: Ein ${emp.freelance ? 'freier Vertrag' : 'Dienstverhältnis'} beginnt neu. Trag bitte den Austritt zum Monatsletzten ein und unten „Kommt wieder ab“ den Ersten danach, dann bleibt alles davor, wie es war.`);
         if (removed) return refuse('e-from', 'Nicht gespeichert: Du hast auch einen früheren Vertrag entfernt. Bitte lade die Seite neu und mache beides nacheinander, sonst ist unklar, was für die Zeit davor gilt.');
         if (valid.date > '2100-01-01' || valid.date < (emp.startDate || '2000-01-01')) return refuse('e-from', `Nicht gespeichert: Bitte prüfe den Tag, ab dem der neue Vertrag gilt${emp.startDate ? `. Er liegt vor dem Eintritt am ${fmtDate(emp.startDate)} oder ist kein sinnvolles Datum` : ''}.`);
         contract = changeFrom(saved, contract, valid.date);
