@@ -27,6 +27,7 @@ function headOf(cell: string): Head | null {
 }
 const textOf = (h: Head) => [h.weekday && LABEL[h.weekday - 1], h.day && (h.month ? `${h.day}.${h.month}.${h.year ?? ''}` : `${h.day}.`)].filter(Boolean).join(' ');
 
+const KW = /\b(?:kw|kalenderwoche|woche)\.? ?\d{1,2}(?![\d.])/i;
 /** "Anna", "Bert" as headings and the days below each other: the other way round. */
 function turned(lines: string[][]): string[][] {
   if (lines.slice(0, 10).some((l) => weekIn(l))) return lines;
@@ -37,7 +38,10 @@ function turned(lines: string[][]): string[][] {
     // a line without a day, such as "KW 6", may stand between two weeks
     const at: number[] = [];
     for (let i = from; i < lines.length && i - (at.at(-1) ?? from) < 3; i++) if (head(i)) at.push(i);
-    const names = lines[from - 1];
+    // "KW 5" may stand between the names and its days
+    const above = from > 1 && lines[from - 1].filter(filled).length === 1 && KW.test(lines[from - 1].join(' ')) ? from - 2 : from - 1;
+    const names = lines[above];
+    const numbers = lines.slice(above + 1, at.at(-1)).filter((l, i) => !at.includes(above + 1 + i)).map((l) => KW.exec(l.join(' '))?.[0]).filter(Boolean);
     const both = at.every((i) => head(i, k + 1));
     const days = at.map((i) => ({ r: lines[i], head: { ...head(i), ...(both && head(i, k + 1)) } }));
     // numbers alone may count anything
@@ -46,7 +50,8 @@ function turned(lines: string[][]): string[][] {
     const cells = people.flatMap((j) => days.map(({ r }) => filled(r[j]))).filter(Boolean);
     if (!people.length || people.some((j) => !/\p{L}{2}/u.test(names[j]) || NO_PERSON.test(filled(names[j]))) || !cells.length || cells.filter((c) => RANGE.test(c) || DUTY.test(c)).length * 2 <= cells.length) continue;
     return [
-      ...lines.slice(0, from - 1),
+      ...lines.slice(0, above),
+      ...(numbers.length ? [[numbers.join(' ')]] : []),
       ['Name', ...days.map((d) => textOf(d.head))],
       ...people.map((j) => [filled(names[j]), ...days.map(({ r }) => filled(r[j]))]),
       // sums per person say nothing any more
@@ -105,6 +110,17 @@ export function weeksOf(lines: string[][], today: ISODate): WeekLines[] {
   const weeks = wideWeeks(lines, today) ?? stackedWeeks(lines, today);
   return weeks.length > 1 ? weeks : [];
 }
+/** "Mo Di Mi Mo Di Mi" below "KW 5" and "KW 6". */
+function datesByWeek(heads: Head[], above: string[][], today: ISODate): ISODate[] | null {
+  if (!heads.every((h) => h.weekday && !h.day)) return null;
+  const monday = weekOf([...above.slice(-8), ['', 'Mo', 'Di', 'Mi']], today);
+  const numbers = [...above.flat().join(' ').matchAll(new RegExp(KW.source, 'gi'))].map((m) => Number(/\d+$/.exec(m[0])![0]));
+  let week = 0;
+  const weeks = heads.map((h, i) => (week += i && h.weekday! <= heads[i - 1].weekday! ? 1 : 0));
+  // the first one of a year follows the 52nd or 53rd
+  if (!monday || (numbers.length > 1 && (numbers.length !== week + 1 || numbers.some((n, i) => i && n !== numbers[i - 1] + 1 && !(n === 1 && numbers[i - 1] > 51))))) return null;
+  return heads.map((h, i) => addDays(monday, 7 * weeks[i] + h.weekday! - 1));
+}
 /** More than a week of columns. */
 function wideWeeks(lines: string[][], today: ISODate): WeekLines[] | null {
   for (let at = 0; at < Math.min(lines.length, 10); at++) {
@@ -114,7 +130,7 @@ function wideWeeks(lines: string[][], today: ISODate): WeekLines[] | null {
     if (first < 0) continue;
     let end = first;
     while (end < width && own[end]) end++;
-    if (end - first < 6) continue;
+    if (end - first < 6) continue; // two weeks have at least three days each
     // weekdays and dates may stand in two lines
     const other = (lines[at + 1] ?? []).map((c) => headOf(filled(c)));
     const two = own.slice(first, end).every((_, i) => other[first + i]) && !lines[at + 1].slice(0, first).some((c) => /\p{L}{2} \p{L}{2}/u.test(c));
@@ -123,7 +139,7 @@ function wideWeeks(lines: string[][], today: ISODate): WeekLines[] | null {
       // 1 to 28 below "Februar" are its days
       if (!monthIn(lines.slice(0, at).flat().join(' ')).month) continue;
     }
-    const dates = datesOf(heads, monthIn(lines.slice(0, at).flat().join(' ')), today);
+    const dates = datesOf(heads, monthIn(lines.slice(0, at).flat().join(' ')), today) ?? datesByWeek(heads, lines.slice(0, at), today);
     if (!dates) continue;
     const mondays = [...new Set(dates.map(weekStart))];
     const names = lines[at].slice(0, first).map((c, i) => filled(c) || (two ? filled(lines[at + 1][i]) : ''));

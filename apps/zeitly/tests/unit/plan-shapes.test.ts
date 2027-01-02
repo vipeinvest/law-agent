@@ -48,4 +48,12 @@ it('weeks side by side or below each other', () => {
 it('one week, several departments and other tables are nothing to split', () => {
   for (const text of ['Name;Mo 1.2.;Di 2.2.;Mi 3.2.\nAnna;8-16;8-16;8-16', 'KW 5\nEmpfang;Mo;Di;Mi\nAnna;8-16;8-16;8-16\nKüche;Mo;Di;Mi\nBert;8-16;8-16;8-16', 'Name;Std;Eintritt\nAnna;20;1.2.2020', `Name;${list(20, (i) => String(i + 1))}\nAnna;${list(20, () => '1')}`]) expect(weeks(text)).toEqual([]);
 });
-
+it('weeks that are named only by their number', () => {
+  const both = [['2027-02-01', 'Name;Mo 1.2.2027;Di 2.2.2027;Mi 3.2.2027;Do 4.2.2027;Fr 5.2.2027;Sa 6.2.2027;So 7.2.2027', 'Anna;8-16;8-16;U'], ['2027-02-08', 'Name;Mo 8.2.2027;Di 9.2.2027;Mi 10.2.2027;Do 11.2.2027;Fr 12.2.2027;Sa 13.2.2027;So 14.2.2027', 'Anna;10-18;10-18']];
+  const noTitle = (w: string[][]) => w.map((x) => x.filter((l) => !/KW/.test(l)));
+  expect(noTitle(weeks(';KW 5;;;;;KW 6;;;;\nName;Mo;Di;Mi;Do;Fr;Mo;Di;Mi;Do;Fr\nAnna;8-16;8-16;U;;;10-18;10-18;;;'))).toEqual(both);
+  for (const text of [';Anna;Bert\nKW 5\nMo;8-16;10-18\nDi;8-16;10-18\nMi;U;\nKW 6\nMo;10-18;8-16\nDi;10-18;8-16\nMi;;8-16', 'KW 5-6\n;Anna;Bert\nMo;8-16;10-18\nDi;8-16;10-18\nMi;U;\n\nMo;10-18;8-16\nDi;10-18;8-16\nMi;;8-16'])
+    expect(noTitle(weeks(text)).map((w) => w.slice(0, 3))).toEqual(both);
+  // not one after the other, or nothing that says which
+  for (const text of [';KW 5;;;KW 9;;\nName;Mo;Di;Mi;Mo;Di;Mi;Do\nAnna;8-16;8-16;U;8-16;8-16;8-16;8-16', 'Name;Mo;Di;Mi;Do;Mo;Di;Mi;Do\nAnna;8-16;8-16;8-16;8-16;8-16;8-16;8-16;8-16']) expect(weeks(text)).toEqual([]);
+});
