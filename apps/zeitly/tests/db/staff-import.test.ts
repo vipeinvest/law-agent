@@ -1197,6 +1197,9 @@ it('a free contract brings no vacation by law', async () => {
   const { table, columns } = await read(text);
   const rows = (await post({ table, columns })).rows as StaffRow[];
   expect(rows.map((r) => [r.name, r.vacationDays, r.free ?? false])).toEqual([['Lena Fink', 0, true], ['Mario Egger', 0, true], ['Rosa Zwettler', 10, true], ['Julia Hofer', 25, false]]);
+  // no hours in the list: none are agreed, instead of a full week to fall short of
+  const open = await read('Name;Vertrag;Std\nLena Fink;freie Dienstnehmerin;\nMario Egger;Honorar;3\nJulia Hofer;Angestellte;');
+  expect(((await post({ table: open.table, columns: open.columns })).rows as StaffRow[]).map((r) => r.weeklyMinutes)).toEqual([0, 180, 2400]);
 });
 
 it('times next to a share of full time tell how long the full week is', async () => {

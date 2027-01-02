@@ -9,7 +9,7 @@ import { fmtDate } from '@/lib/format';
 import type { ListedTime, WeekFromList } from '@/lib/week-from-list';
 
 const clock = (t: string) => t.replace(/^0/, '');
-const describe = (times: ListedTime[]) => times.map((t) => `${describeDays(t.days)} ${clock(t.start)}–${clock(t.end === '00:00' ? '24:00' : t.end)}`).join(', ');
+export const describeTimes = (times: ListedTime[]) => times.map((t) => `${describeDays(t.days)} ${clock(t.start)}–${clock(t.end === '00:00' ? '24:00' : t.end)}`).join(', ');
 
 /** The times of the list as a week of the roster, for people who are there now. */
 export const ListedWeek = whileOpen(function ListedWeek({ people, without, today, week }: { /** there, but not in the roster */ without: string[]; people: Array<{ id: string; name: string; times: ListedTime[]; open?: string }>; today: string; /** the Monday the list names */ week: string | null }) {
@@ -38,7 +38,7 @@ export const ListedWeek = whileOpen(function ListedWeek({ people, without, today
       ) : (
         <>
           <p className="text-xs text-muted mt-1 [overflow-wrap:anywhere]">
-            {people.length === 1 ? 'Bei einer Person stehen' : `Bei ${people.length} Personen stehen`} feste Zeiten, z. B. {people[0].name} {describe(people[0].times)}. Als Entwurf: Niemand bekommt eine Nachricht, und du kannst alles noch ändern.
+            {people.length === 1 ? 'Bei einer Person stehen' : `Bei ${people.length} Personen stehen`} feste Zeiten, z. B. {people[0].name} {describeTimes(people[0].times)}. Als Entwurf: Niemand bekommt eine Nachricht, und du kannst alles noch ändern.
           </p>
           {open.length > 0 && <p className="text-xs text-amber-900 mt-1 [overflow-wrap:anywhere]">Ohne Zeit, daher nicht dabei: {open.map((p) => `${p.name} (${p.open})`).join(', ')}.</p>}
           {without.length > 0 && <p className="text-xs text-muted mt-1 [overflow-wrap:anywhere]">Nicht dabei, weil ohne eigene Zeiterfassung oder deaktiviert: {without.join(', ')}.</p>}

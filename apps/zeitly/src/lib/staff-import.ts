@@ -709,7 +709,7 @@ function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: strin
     const kinds = r.filter((_, j) => !/kürzel|kurz|initial|code|zeichen|login|benutzer/i.test(table.headers[j] ?? '')).map((c) => c.trim());
     const casual = kinds.some((c) => CASUAL.test(c));
     // without hours, whoever comes when needed has no week to fill
-    const called = casual || onlyWhenCalled(cell('workDays'));
+    const called = casual || onlyWhenCalled(cell('workDays')) || (kinds.some(isFree) && !kinds.some((c) => /^(?:vollzeit|vz|100 ?%)$/i.test(c)));
     // a number of days says nothing against the roster
     const byRoster = days === 'plan' || (casual && days === null) || (days === null && onlyWhenCalled(cell('weeklyHours'))) || (defaults.targetMode === 'plan' && (days === null || !!daysByNumber(cell('workDays'), true)));
     const workDays = [...new Set([...(Array.isArray(days) ? days : defaults.workDays), ...(byRoster ? [] : (school?.days ?? []))])].sort();

@@ -18,7 +18,7 @@ import { dayTexts, describeDayHours, fitsWeek, readDays, usualDayHours, type Day
 import type { StaffColumns, StaffField, StaffResult, StaffRow } from '@/lib/staff-import';
 import { whileOpen } from '@/components/after-trial';
 import { describeAway, ListedAbsences } from './ListedAbsences';
-import { ListedWeek } from './ListedWeek';
+import { describeTimes, ListedWeek } from './ListedWeek';
 
 interface Table {
   headers: string[];
@@ -333,7 +333,7 @@ function StaffImportOpen({ plan, building, weekly, usual, year, midMonth, rules 
               </Field>
             </div>
           )}
-          {source.above.length > 0 && (
+          {source.above.length > 0 && !source.week && (
             <p className="text-sm text-muted mb-3 [overflow-wrap:anywhere]" data-testid="staff-above">
               Über den Überschriften steht: {source.above.map((l) => `„${l}“`).join(', ')}. Das wird nicht übernommen.
             </p>
@@ -457,7 +457,7 @@ function StaffImportOpen({ plan, building, weekly, usual, year, midMonth, rules 
           )}
           {free.length > 0 && (
             <p className="text-sm rounded-lg px-3 py-2 mt-2 bg-amber-50 text-amber-900 [overflow-wrap:anywhere]" data-testid="staff-free">
-              Freier Dienstvertrag oder Werkvertrag: {free.map((r) => r.name).join(', ')}. Mit so einem Vertrag gibt es keinen Urlaub nach dem Gesetz. Steht keiner in der Liste, {done ? 'sind' : 'werden'} 0 Urlaubstage eingetragen. Fairhours prüft und rechnet für alle wie für Angestellte. Überstunden und Ruhezeiten bei diesen Personen bitte mit der Lohnverrechnung klären.
+              Freier Dienstvertrag oder Werkvertrag: {free.map((r) => r.name).join(', ')}. Mit so einem Vertrag gibt es keinen Urlaub nach dem Gesetz. Wo in der Liste nichts steht, {done ? 'sind' : 'werden'} 0 Urlaubstage und keine Wochenstunden eingetragen. Fairhours prüft und rechnet für alle wie für Angestellte. Überstunden und Ruhezeiten bei diesen Personen bitte mit der Lohnverrechnung klären.
             </p>
           )}
           {marginal.length > 0 && (
@@ -573,7 +573,7 @@ function StaffImportOpen({ plan, building, weekly, usual, year, midMonth, rules 
                     </td>
                     <td>{r.personnelNo ?? '–'}</td>
                     <td className="text-right tabular-nums">{r.state === 'new' ? fmtH(r.weeklyMinutes) : '–'}</td>
-                    <td className="whitespace-nowrap">{r.state === 'new' ? daysOf(r) : '–'}</td>
+                    <td className={r.state === 'exists' ? 'min-w-[9rem]' : 'whitespace-nowrap'}>{r.state === 'new' ? daysOf(r) : r.state === 'exists' && r.times ? describeTimes(r.times) : '–'}</td>
                     <td className="tabular-nums">{r.state === 'new' ? (r.startDate ? fmtDate(r.startDate) : 'offen') : '–'}</td>
                     <td className="text-right tabular-nums">{r.state === 'new' ? fmtNumber(r.vacationDays) : '–'}
                       {r.vacationLeft !== null && r.state === 'new' && <div className="text-xs text-muted">{fmtNumber(r.vacationLeft)} offen</div>}
