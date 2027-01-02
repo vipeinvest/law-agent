@@ -44,3 +44,6 @@ export function firstWeek(weeks: Array<{ monday: ISODate; full: boolean; empty?:
   const at = [find((w) => w.full && !isOver(w, today)), find((w) => w.full), find((w) => !isOver(w, today)), find(() => true)].find((i) => i >= 0);
   return at ?? 0;
 }
+
+/** "Mi Urlaub, Fr krank": understood, and entered elsewhere. */
+export const onlyAway = (open: string): boolean => open.split(/, (?=(?:Mo|Di|Mi|Do|Fr|Sa|So)\b)/).every((p) => /^\S+ (?:Urlaub|krank|Krankenstand|ZA|Zeitausgleich|Feiertag|Berufsschule.*)$/i.test(p));

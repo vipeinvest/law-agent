@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { alike, firstWeek } from '@/domain/plan-weeks';
+import { alike, firstWeek, onlyAway } from '@/domain/plan-weeks';
 
 const week = (monday: string, rows: string[][], skip: number[] = [], full = true) => ({ monday, full, table: { headers: ['Name', 'Arbeitstage Mo bis So'], rows }, columns: { name: 0, workDays: 1 }, skip });
 
@@ -23,4 +23,7 @@ it('two people with the same short name keep what was said for each', () => {
   expect(alike(shown, now, week('2027-02-08', [['Anna', 'x'], ['Bert', ''], ['Anna', 'y'], ['Mia', 'z'], ['Mia', 'w']]))).toMatchObject({ table: { rows: [['Anna Huber', 'x'], ['Bert', ''], ['Anna Koch', 'y'], ['Mia', 'z'], ['Mia', 'w']] }, skip: [4] });
   // only one of the two is there: nobody knows which
   expect(alike(shown, now, week('2027-02-08', [['Anna', 'x'], ['Mia', 'z']]))).toMatchObject({ table: { rows: [['Anna', 'x'], ['Mia', 'z']] }, skip: [] });
+});
+it('vacation in a plan is understood, a word is not', () => {
+  expect(['Mi Urlaub', 'Mo-Di Urlaub, Fr krank', 'Mo-Di ab 8', 'Mi Urlaub, Fr Messe'].map(onlyAway)).toEqual([true, true, false, false]);
 });

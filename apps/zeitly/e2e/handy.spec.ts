@@ -5539,6 +5539,7 @@ test('a plan from Excel for the own team, by whoever leads it', async ({ browser
   await expect(page.getByText('Nicht in deinem Team gefunden')).toBeVisible();
   await expect(page.getByRole('button', { name: /anlegen|Einladen/ })).toHaveCount(0);
   await expect(page.getByText('Wo keine Arbeitstage stehen')).toBeHidden();
+  await expect(page.getByTestId('staff-week')).toContainText(`trägst du bei den Abwesenheiten ein: Mira M${tag} (Mi Urlaub).`);
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/team-plan.png`, fullPage: true });
   await page.getByTestId('staff-week').getByRole('button', { name: 'In den Dienstplan eintragen' }).click();
   await expect(page.getByTestId('staff-week')).toContainText('2 ');

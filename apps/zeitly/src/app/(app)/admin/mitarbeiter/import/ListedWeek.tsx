@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { Spinner } from '@/components/ui';
 import { whileOpen } from '@/components/after-trial';
 import { describeDays } from '@/domain/contract';
-import { isOver } from '@/domain/plan-weeks';
+import { isOver, onlyAway } from '@/domain/plan-weeks';
 import { addDays, weekStart } from '@/domain/time';
 import { fmtDate } from '@/lib/format';
 import type { ListedTime, WeekFromList } from '@/lib/week-from-list';
@@ -13,20 +13,21 @@ const clock = (t: string) => t.replace(/^0/, '');
 export const describeTimes = (times: ListedTime[]) => times.map((t) => `${describeDays(t.days)} ${clock(t.start)}–${clock(t.end === '00:00' ? '24:00' : t.end)}`).join(', ');
 
 /** The times of the list as a week of the roster, for people who are there now. */
-export const ListedWeek = whileOpen(function ListedWeek({ people, untimed, without, today, week, weeks }: { /** of a plan for more than one: who works when in each, null without an answer */ weeks: Array<{ monday: string; read: () => Promise<{ people: Array<{ id: string; times: ListedTime[] }>; open: string[] } | null> }>; /** there, but nothing in the plan is a time */ untimed: Array<{ name: string; open: string }>; /** there, but not in the roster */ without: string[]; people: Array<{ id: string; name: string; times: ListedTime[]; open?: string }>; today: string; /** the Monday the list names */ week: string | null }) {
+export const ListedWeek = whileOpen(function ListedWeek({ people, untimed, without, today, week, weeks }: { /** of a plan for more than one: who works when in each, null without an answer */ weeks: Array<{ monday: string; read: () => Promise<{ people: Array<{ userId: string; times: ListedTime[] }>; open: string[]; away: string[] } | null> }>; /** there, but nothing in the plan is a time */ untimed: Array<{ name: string; open: string }>; /** there, but not in the roster */ without: string[]; people: Array<{ id: string; name: string; times: ListedTime[]; open?: string }>; today: string; /** the Monday the list names */ week: string | null }) {
   const [date, setDate] = useState(week ?? addDays(weekStart(today), 7));
-  const open = [...people.filter((p) => p.open), ...untimed];
+  const noted = [...people.filter((p) => p.open), ...untimed];
+  const [open, away] = [noted.filter((p) => !onlyAway(p.open!)), noted.filter((p) => onlyAway(p.open!))];
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<WeekFromList | null>(null);
   const [error, setError] = useState('');
   const ahead = weeks.filter((w) => !isOver(w, today));
   const all = ahead.length ? ahead : weeks;
-  const [several, setSeveral] = useState<Array<WeekFromList & { open: string[] }> | null>(null);
+  const [several, setSeveral] = useState<Array<WeekFromList & { open: string[]; away: string[] }> | null>(null);
   /** One week after the other; those that are in already are left out when it is tried again. */
   async function enterAll() {
     setBusy(true);
     setError('');
-    const entered: Array<WeekFromList & { open: string[] }> = [];
+    const entered: Array<WeekFromList & { open: string[]; away: string[] }> = [];
     let wrong = '';
     for (const w of all) {
       const read = await w.read();
@@ -36,7 +37,7 @@ export const ListedWeek = whileOpen(function ListedWeek({ people, untimed, witho
         wrong = `Woche ab ${fmtDate(w.monday)}: ${r?.error || 'Keine Verbindung.'} Bitte nochmals versuchen, was schon eingetragen ist, kommt nicht doppelt.`;
         break;
       }
-      entered.push({ ...(r ?? { monday: w.monday, added: 0, left: 0 }), open: read.open });
+      entered.push({ ...(r ?? { monday: w.monday, added: 0, left: 0 }), open: read.open, away: read.away });
     }
     setBusy(false);
     if (wrong) return setError(wrong);
@@ -66,6 +67,7 @@ export const ListedWeek = whileOpen(function ListedWeek({ people, untimed, witho
               </li>
             ))}
           </ul>
+          {several.some((w) => w.away.length) && <p className="text-xs text-muted mt-2 [overflow-wrap:anywhere]">Urlaub und Krankenstand kommen nicht mit, die trägst du bei den Abwesenheiten ein: {[...new Set(several.flatMap((w) => w.away))].join(', ')}.</p>}
         </div>
       ) : done ? (
         <div role="status" className="text-sm mt-1">
@@ -78,6 +80,7 @@ export const ListedWeek = whileOpen(function ListedWeek({ people, untimed, witho
             {people.length === 1 ? 'Bei einer Person stehen' : `Bei ${people.length} Personen stehen`} feste Zeiten, z. B. {people[0].name} {describeTimes(people[0].times)}. Als Entwurf: Niemand bekommt eine Nachricht, und du kannst alles noch ändern.
           </p>
           {open.length > 0 && <p className="text-xs text-amber-900 mt-1 [overflow-wrap:anywhere]">Ohne Zeit, daher nicht dabei: {open.map((p) => `${p.name} (${p.open})`).join(', ')}.</p>}
+          {away.length > 0 && <p className="text-xs text-muted mt-1 [overflow-wrap:anywhere]">Urlaub und Krankenstand kommen nicht mit, die trägst du bei den Abwesenheiten ein: {away.map((p) => `${p.name} (${p.open})`).join(', ')}.</p>}
           {without.length > 0 && <p className="text-xs text-muted mt-1 [overflow-wrap:anywhere]">Nicht dabei, weil ohne eigene Zeiterfassung oder deaktiviert: {without.join(', ')}.</p>}
           <div className="mt-2 flex flex-wrap items-end gap-2">
             {all.length > 1 && <button type="button" className="btn-primary btn-sm" disabled={busy} onClick={enterAll}>{busy ? <Spinner /> : `Alle ${all.length} Wochen eintragen`}</button>}

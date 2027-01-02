@@ -11,7 +11,7 @@ import { fmtAmount } from '@/domain/pay-items';
 import { isKind, isWageColumn } from '@/domain/employment-kind';
 import { leftOfLastYear } from '@/domain/read-text';
 import { onOwnDays, type VacationBasis } from '@/domain/vacation-basis';
-import { alike, type PlanWeek } from '@/domain/plan-weeks';
+import { alike, onlyAway, type PlanWeek } from '@/domain/plan-weeks';
 import { addDays, toISODate, weekStart } from '@/domain/time';
 import { isJob, jobNames, paperName } from '@/domain/staff-papers';
 import { beyondWeek, READINESS_WEEK, describeDays, describeWeeks } from '@/domain/contract';
@@ -207,12 +207,13 @@ function StaffImportOpen({ plan, team, building, weekly, usual, year, midMonth, 
   }
   /** Who works when in that week; null without an answer. */
   async function timesAt(i: number) {
-    if (source.weeks[i].empty) return { people: [], open: source.weeks[i].unread ? ['In dieser Woche ist keine Zeit lesbar'] : [] };
+    if (source.weeks[i].empty) return { people: [], away: [], open: source.weeks[i].unread ? ['In dieser Woche ist keine Zeit lesbar'] : [] };
     const w = weekAt(i);
     const r = await send<StaffResult>({ ...w, ...days, workDays: days.workDays.length ? days.workDays : undefined, qualifications: [], dryRun: true });
     return r && {
-      people: r.rows.flatMap((x) => (x.state === 'exists' && x.userId && !x.notPlanned && x.times ? [{ id: x.userId, times: x.times }] : [])),
-      open: r.rows.flatMap((x) => (x.state === 'exists' && !x.notPlanned && x.timesOpen ? [`${x.account ?? x.name} (${x.timesOpen})`] : x.state === 'new' ? [`${x.name} (noch nicht angelegt)`] : x.state === 'error' ? [x.name || `Zeile ${x.row}`] : [])),
+      people: r.rows.flatMap((x) => (x.state === 'exists' && x.userId && !x.notPlanned && x.times ? [{ userId: x.userId, times: x.times }] : [])),
+      open: r.rows.flatMap((x) => (x.state === 'exists' && !x.notPlanned && x.timesOpen && !onlyAway(x.timesOpen) ? [`${x.account ?? x.name} (${x.timesOpen})`] : x.state === 'new' ? [`${x.name} (noch nicht angelegt)`] : x.state === 'error' ? [x.name || `Zeile ${x.row}`] : [])),
+      away: r.rows.flatMap((x) => (x.state === 'exists' && !x.notPlanned && x.timesOpen && onlyAway(x.timesOpen) ? [x.account ?? x.name] : [])),
     };
   }
   function setWorkDays(workDays: number[]) {
