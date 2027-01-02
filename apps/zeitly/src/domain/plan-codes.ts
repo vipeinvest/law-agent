@@ -94,6 +94,9 @@ function legendLine(line: string): Entry[] | null {
 const inWords = (line: string): Entry[] =>
   [...line.matchAll(new RegExp(`(?<![\\p{L}\\d])${LETTERS} ?[=:] ?(?:${NAMED} ?[:=(,|]? ?)?(${HOURS})(?![\\d:])`, 'gu'))].map((m) => ({ code: m[1], label: m[2], times: timesIn(m[3]) ?? undefined }));
 
+/** A line that says what letters mean, and nothing else. */
+export const explains = (cells: string[]): boolean => !!legendLine(cells.filter((c) => c.trim()).map((c) => tidy(c.slice(0, 200))).join(' | ').slice(0, 400));
+
 const fits = (code: string, name: string) => {
   const [c, n] = [code.toLowerCase(), name.trim().toLowerCase()];
   return c.length === 1 || /^.d$/.test(c) ? n.startsWith(c[0]) && (c.length === 1 || /dienst/.test(n)) : false;

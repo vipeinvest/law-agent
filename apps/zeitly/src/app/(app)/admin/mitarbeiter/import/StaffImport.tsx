@@ -11,6 +11,7 @@ import { fmtAmount } from '@/domain/pay-items';
 import { isKind, isWageColumn } from '@/domain/employment-kind';
 import { leftOfLastYear } from '@/domain/read-text';
 import { onOwnDays, type VacationBasis } from '@/domain/vacation-basis';
+import { alike, type PlanWeek } from '@/domain/plan-weeks';
 import { toISODate } from '@/domain/time';
 import { isJob, jobNames, paperName } from '@/domain/staff-papers';
 import { beyondWeek, READINESS_WEEK, describeDays, describeWeeks } from '@/domain/contract';
@@ -65,6 +66,9 @@ interface Reading {
   skip: number[];
   above: string[];
   week: string | null;
+  /** A plan for several weeks, each like one of its own, and which of them is shown. */
+  weeks?: PlanWeek<StaffColumns>[];
+  at?: number;
   /** What the letters of a plan mean. */
   codes: PlanCode[];
   /** Instead of all the rest: letters somebody has to explain first. */
@@ -102,7 +106,7 @@ function StaffImportOpen({ plan, team, building, weekly, usual, year, midMonth, 
   const [skip, setSkip] = useState<number[]>([]);
   /** Columns with papers, and those of them that are wanted. */
   const [papers, setPapers] = useState<{ found: number[]; wanted: number[] }>({ found: [], wanted: [] });
-  const [source, setSource] = useState<{ above: string[]; week: string | null; codes: PlanCode[]; sheets: string[]; sheet: number }>({ above: [], week: null, codes: [], sheets: [], sheet: 0 });
+  const [source, setSource] = useState<{ above: string[]; week: string | null; weeks: PlanWeek<StaffColumns>[]; at: number; codes: PlanCode[]; sheets: string[]; sheet: number }>({ above: [], week: null, weeks: [], at: 0, codes: [], sheets: [], sheet: 0 });
   /** Letters of a plan somebody has to explain first. */
   const [ask, setAsk] = useState<PlanCode[] | null>(null);
   const [showColumns, setShowColumns] = useState(false);
@@ -141,8 +145,8 @@ function StaffImportOpen({ plan, team, building, weekly, usual, year, midMonth, 
     const d = await send<Reading>(body);
     if (!d) return;
     setAsk(d.ask ?? null);
-    if (d.ask) return setSource({ above: [], week: null, codes: [], sheets: d.sheets ?? [], sheet: d.sheet ?? 0 });
-    setSource({ above: d.above, week: d.week, codes: d.codes, sheets: d.sheets ?? [], sheet: d.sheet ?? 0 });
+    if (d.ask) return setSource({ above: [], week: null, weeks: [], at: 0, codes: [], sheets: d.sheets ?? [], sheet: d.sheet ?? 0 });
+    setSource({ above: d.above, week: d.week, weeks: d.weeks ?? [], at: d.at ?? 0, codes: d.codes, sheets: d.sheets ?? [], sheet: d.sheet ?? 0 });
     setPapers({ found: [...d.jobs, ...d.qualifications], wanted: d.qualifications });
     const term = d.columns.fixedTerm;
     // nobody stays when the season is over
@@ -185,6 +189,22 @@ function StaffImportOpen({ plan, team, building, weekly, usual, year, midMonth, 
     if (!r) return;
     setResult(r);
     setStale(false);
+  }
+  /** That week of the plan, with what was put right in the one shown. */
+  const weekAt = (i: number) => alike(source.weeks[source.at], { table: table!, columns, skip }, source.weeks[i]);
+  function showWeek(i: number) {
+    const w = weekAt(i);
+    setSource({ ...source, at: i, week: source.weeks[i].monday, weeks: source.weeks.map((x, k) => ({ ...x, ...(k === source.at ? { table: table!, columns, skip } : weekAt(k)) })) });
+    check(w.table, w.columns, days, w.skip);
+  }
+  /** Who works when in that week; null without an answer. */
+  async function timesAt(i: number) {
+    const w = weekAt(i);
+    const r = await send<StaffResult>({ ...w, ...days, workDays: days.workDays.length ? days.workDays : undefined, qualifications: [], dryRun: true });
+    return r && {
+      people: r.rows.flatMap((x) => (x.state === 'exists' && x.userId && !x.notPlanned && x.times ? [{ id: x.userId, times: x.times }] : [])),
+      open: r.rows.flatMap((x) => (x.state === 'exists' && !x.notPlanned && x.timesOpen ? [`${x.account ?? x.name} (${x.timesOpen})`] : x.state === 'error' ? [x.name || `Zeile ${x.row}`] : [])),
+    };
   }
   function setWorkDays(workDays: number[]) {
     const dayHours = usualDayHours({ defaultDayHours: usual.dayHours }, { weeklyMinutes: usual.weeklyMinutes, workDays }) ?? null;
@@ -363,6 +383,20 @@ function StaffImportOpen({ plan, team, building, weekly, usual, year, midMonth, 
                   {source.sheets.map((name, i) => (
                     <option key={i} value={i}>
                       {name}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            </div>
+          )}
+          {source.weeks.length > 0 && (
+            <div className="mb-3 max-w-sm">
+              <Field label="Woche im Plan" htmlFor="staff-plan-week" hint={`Der Plan hat ${source.weeks.length} Wochen. Hier siehst du eine davon, eintragen kannst du alle auf einmal.`}>
+                <select id="staff-plan-week" className="input" disabled={busy || stale || !!done} value={source.at} onChange={(e) => showWeek(Number(e.target.value))}>
+                  {source.weeks.map((w, i) => (
+                    <option key={w.monday} value={i}>
+                      ab {fmtDate(w.monday)}
+                      {w.full ? '' : ' (nicht alle Tage)'}
                     </option>
                   ))}
                 </select>
@@ -622,7 +656,7 @@ function StaffImportOpen({ plan, team, building, weekly, usual, year, midMonth, 
             </table>
           </div>
           {done && away.length > 0 && <ListedAbsences people={away} />}
-          {timed.length > 0 && <ListedWeek key={JSON.stringify(timed)} people={timed} untimed={result.rows.filter((r) => r.state === 'exists' && !r.notPlanned && !r.times && r.timesOpen).map((r) => ({ name: r.account ?? r.name, open: r.timesOpen! }))} without={result.rows.filter((r) => r.notPlanned && r.times).map((r) => r.name)} week={source.week ?? plan} today={toISODate(new Date(), 'Europe/Vienna')} />}
+          {timed.length > 0 && <ListedWeek key={JSON.stringify(timed)} people={timed} untimed={result.rows.filter((r) => r.state === 'exists' && !r.notPlanned && !r.times && r.timesOpen).map((r) => ({ name: r.account ?? r.name, open: r.timesOpen! }))} without={result.rows.filter((r) => r.notPlanned && r.times).map((r) => r.name)} week={source.week ?? plan} weeks={source.weeks.map((w, i) => ({ monday: w.monday, read: () => timesAt(i) }))} today={toISODate(new Date(), 'Europe/Vienna')} />}
           {done ? (
             <div className="mt-4 flex flex-wrap gap-2">
               <Link href="/admin/mitarbeiter" className="btn-primary">

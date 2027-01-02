@@ -5548,6 +5548,30 @@ test('a plan from Excel for the own team, by whoever leads it', async ({ browser
   await ctx.close();
 });
 
+test('a plan of a month goes into the roster as a whole', async ({ browser }) => {
+  const tag = (Date.now() % 1e6).toString().replace(/\d/g, (d) => 'abcdefghij'[Number(d)]);
+  await createPerson(browser, `Mona M${tag}`);
+  const ctx = await ownerContext(browser, { width: 360, height: 800 });
+  const page = await ctx.newPage();
+  await page.goto('/admin/mitarbeiter/import');
+  await page.waitForLoadState('networkidle');
+  // November 2027 begins on a Monday
+  const days = Array.from({ length: 30 }, (_, i) => i);
+  await page.getByLabel('Mitarbeiterliste').fill(`November 2027\nName\t${days.map((i) => i + 1).join('\t')}\nMona M${tag}\t${days.map((i) => (i % 7 > 2 ? '' : i < 7 ? '8-16' : '10-18')).join('\t')}`);
+  await page.getByRole('button', { name: 'Vorschau' }).click();
+  await expect(page.getByLabel('Woche im Plan')).toContainText('(nicht alle Tage)');
+  const week = page.getByTestId('staff-week');
+  await expect(week.getByRole('button', { name: /^Alle \d Wochen eintragen$/ })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/monat.png`, fullPage: true });
+  await week.getByRole('button', { name: /^Alle/ }).click();
+  await expect(week.getByRole('listitem').last()).toHaveText('Woche ab 29.11.2027: 2 Schichten');
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/monat-fertig.png`, fullPage: true });
+  await week.getByRole('link', { name: 'Woche ab 29.11.2027' }).click();
+  await expect(page.getByText(`Mona M${tag}`).first()).toBeVisible();
+  await ctx.close();
+});
+
 test('staff list typed with dashes: a free contract brings no vacation', async ({ browser }) => {
   const ctx = await ownerContext(browser, { width: 360, height: 800 });
   const page = await ctx.newPage();

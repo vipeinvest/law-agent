@@ -277,3 +277,18 @@ it('whoever leads a team reads the plan of the team, and nobody else', async () 
   await b.as(mine);
   expect((await ask({ text: 'Name;Mo;Di;Mi\nMira;8-16;8-16;U' })).status).toBe(401);
 });
+it('a plan of a month comes as its weeks, letters asked once for all of them', async () => {
+  await b.as(await b.addUser('admin', 'Ada Amt'));
+  const days = Array.from({ length: 28 }, (_, i) => i);
+  const text = `Name;${days.map((i) => `${i + 1}.2.2027`).join(';')}\nMona Monat;${days.map((i) => (i % 7 > 4 ? '' : i < 21 ? 'MF' : 'MS')).join(';')}\n\nMF = 6-14`;
+  const ask = (await b.call(importApi.POST, { body: { text } })).body;
+  expect(ask.ask.map((c: { code: string }) => c.code).sort()).toEqual(['MF', 'MS']);
+  const r = (await b.call(importApi.POST, { body: { text, codes: { MF: '6-14', MS: '14-22' } } })).body;
+  expect(r.weeks.map((w: { monday: string; table: { rows: string[][] } }) => [w.monday, w.table.rows.length])).toEqual([['2027-02-01', 1], ['2027-02-08', 1], ['2027-02-15', 1], ['2027-02-22', 1]]);
+  expect([r.week, r.table]).toEqual([r.weeks[r.at].monday, r.weeks[r.at].table]);
+  const last = r.weeks[3];
+  const row = (await b.call(importApi.POST, { body: { table: last.table, columns: last.columns, skip: last.skip } })).body.rows[0];
+  expect(row).toMatchObject({ name: 'Mona Monat', times: [{ days: [1, 2, 3, 4, 5], start: '14:00', end: '22:00' }] });
+  // one week has none
+  expect((await b.call(importApi.POST, { body: { text: 'Name;Mo;Di;Mi\nMona Monat;8-16;8-16;8-16' } })).body.weeks).toBeUndefined();
+});
