@@ -9,7 +9,7 @@ const DATE = '(?:\\d{4}-\\d\\d-\\d\\d|\\d{1,2}\\.\\s?\\d{1,2}\\.?(?:\\s?\\d{2,4}
 const HEADING = new RegExp(`^(?:(mo)(?:ntag)?|(di)(?:enstag)?|(mi)(?:ttwoch)?|(do)(?:nnerstag)?|(fr)(?:eitag)?|(sa)(?:mstag)?|(so)(?:nntag)?)\\.?,?\\s*(?:\\(?${DATE}\\)?)?$`, 'i');
 const tidy = (c: string) => c.trim().replace(/\s+/g, ' ');
 /** 1 = Monday. Excel gives a date cell as 2027-01-18. */
-const weekday = (heading: string): number => {
+export const weekday = (heading: string): number => {
   const h = heading.trim();
   const date = /^\d{4}-\d\d-\d\d$/.test(h) && readDate(h, 2000);
   return date ? isoWeekday(date) : SHORT.indexOf((HEADING.exec(h)?.slice(1).find(Boolean) ?? '').toLowerCase()) + 1;
