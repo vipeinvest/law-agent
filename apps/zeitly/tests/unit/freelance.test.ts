@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { evaluatePeriod } from '@/domain/rules';
+import { evaluatePeriod, onlyHours } from '@/domain/rules';
 import { dailyTargetMinutes } from '@/domain/workday';
 import { localDateTimeToInstant } from '@/domain/time';
 import { DEFAULT_EMPLOYMENT, DEFAULT_RULES, type Employment, type TimeEntry } from '@/domain/types';
@@ -19,7 +19,10 @@ it('the hours of a free contract are hours, and neither credit nor extra hours n
   }
 });
 it('a balance from before stays as it is, and bookings change it', () => {
-  expect(month({ weeklyMinutes: 180 }, evenings, { balanceStartMinutes: 90 }).balanceEndMinutes).toBe(90);
+  const before = month({ weeklyMinutes: 180 }, evenings, { balanceStartMinutes: 90 });
+  expect(before.balanceEndMinutes).toBe(90);
+  // the pages leave the account away where there is none
+  expect([onlyHours({ freelance: true }, month({}, evenings)), onlyHours({ freelance: true }, before), onlyHours({}, month({}, evenings))]).toEqual([true, false, false]);
 });
 it('no day is missing, and sick leave or a public holiday brings nothing', () => {
   expect(dailyTargetMinutes({ ...DEFAULT_EMPLOYMENT, freelance: true }, 1)).toBe(0);

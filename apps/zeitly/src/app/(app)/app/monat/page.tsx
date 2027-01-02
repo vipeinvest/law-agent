@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { ChevronLeft, ChevronRight, Download } from 'lucide-react';
 import { contractOn } from '@/domain/contract';
+import { onlyHours } from '@/domain/rules';
 import { getDb } from '@/db/client';
 import { requireSession } from '@/lib/auth';
 import { evaluateUserMonth, monthDue, prevMonth } from '@/lib/period';
@@ -78,6 +79,7 @@ export default async function MonthPage({ searchParams }: { searchParams: { m?: 
   const sentBack = expenses.filter((x) => x.state === 'refused').length;
   const nonInfo = summary.violations.filter((v) => v.severity !== 'info');
   const isCurrent = today >= summary.from && today <= summary.to;
+  const plain = onlyHours(employment, summary);
   const balance = balanceToDate(summary, today);
   const plan = await planForDays(db, s.org, s.user.id, summary.from, summary.to, summary.days.flatMap((d) => d.entries));
   const adoptable = Object.values(plan).filter((day) => day.some((p) => p.adoptable)).length;
@@ -115,20 +117,20 @@ export default async function MonthPage({ searchParams }: { searchParams: { m?: 
       />
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
-        <Stat label={t('Soll')} value={fmtH(summary.targetMinutes)} />
+        {!plain && <Stat label={t('Soll')} value={fmtH(summary.targetMinutes)} />}
         <Stat label={t('Ist')} value={fmtH(summary.workedMinutes)} hint={summary.creditMinutes ? t('+ {time} Gutschrift', { time: fmtH(summary.creditMinutes) }) : undefined} />
-        {isCurrent ? (
+        {plain ? null : isCurrent ? (
           <Stat label={t('Saldo bis gestern')} value={fmtH(balance, true)} hint={startHint} tone={balance < 0 ? 'bad' : 'good'} />
         ) : (
           <Stat label={t('Saldo Monatsende')} value={fmtH(summary.balanceEndMinutes, true)} hint={startHint} tone={summary.balanceEndMinutes < 0 ? 'bad' : 'good'} />
         )}
-        <Stat label={t('Überstunden')} value={fmtH(summary.overtimeMinutes)} hint={summary.mehrarbeitMinutes ? t('Mehrarbeit {time}', { time: fmtH(summary.mehrarbeitMinutes) }) : contractOn(employment, summary.to).allIn ? t('All-in: abgegolten') : undefined} />
+        {!plain && <Stat label={t('Überstunden')} value={fmtH(summary.overtimeMinutes)} hint={summary.mehrarbeitMinutes ? t('Mehrarbeit {time}', { time: fmtH(summary.mehrarbeitMinutes) }) : contractOn(employment, summary.to).allIn ? t('All-in: abgegolten') : undefined} />}
       </div>
 
       {flex && <p className="text-sm text-muted mb-4" data-testid="flex">{flexText(flex, t)}</p>}
       {evenBy && <p className="text-sm text-muted mb-4" data-testid="averaging">{averagingText(evenBy, t)}</p>}
-      {free.length > 0 && !locked && <p className="text-sm text-muted mb-4" data-testid="unplanned">{t('An {n} Tagen hast du ohne Dienstplan gearbeitet. Bis er nachgetragen ist, zählt dort jede Stunde als Plus.', { n: free.length })}</p>}
-      {employment.recordsTime !== false && summary.days.some((d) => d.beforeAccount && d.workedMinutes > 0) && <p className="text-sm text-muted mb-4" data-testid="before-account">{t('Dein Zeitkonto beginnt am {date}. Zeiten davor stehen im Nachweis, ändern den Saldo aber nicht.', { date: fmtDate(employment.trackingStart!) })}</p>}
+      {free.length > 0 && !employment.freelance && !locked && <p className="text-sm text-muted mb-4" data-testid="unplanned">{t('An {n} Tagen hast du ohne Dienstplan gearbeitet. Bis er nachgetragen ist, zählt dort jede Stunde als Plus.', { n: free.length })}</p>}
+      {!plain && employment.recordsTime !== false && summary.days.some((d) => d.beforeAccount && d.workedMinutes > 0) && <p className="text-sm text-muted mb-4" data-testid="before-account">{t('Dein Zeitkonto beginnt am {date}. Zeiten davor stehen im Nachweis, ändern den Saldo aber nicht.', { date: fmtDate(employment.trackingStart!) })}</p>}
 
       {settlementLines(summary, t).length > 0 && (
         <Card title={t('Überstunden und Zeitkonto')} className="mb-4">

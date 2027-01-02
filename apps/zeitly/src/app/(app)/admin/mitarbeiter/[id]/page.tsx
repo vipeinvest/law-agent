@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { keepsDatesOf, listContractDates } from '@/lib/contract-dates';
 import { ContractDates } from './ContractDates';
 import { balanceToDate } from '@/domain/workday';
+import { onlyHours } from '@/domain/rules';
 import { notFound } from 'next/navigation';
 import { agreedOn, beyondText, beyondWeek } from '@/domain/contract';
 import { getDb } from '@/db/client';
@@ -104,6 +105,7 @@ export default async function EmployeeDetail({ params, searchParams }: { params:
   const free = workedUnplanned(evaluated);
   const early = evaluated.employment.recordsTime !== false && summary.days.some((d) => d.beforeAccount && d.workedMinutes > 0);
   const isCurrent = m === today.slice(0, 7);
+  const plain = onlyHours(evaluated.employment, summary);
   const balance = isCurrent ? balanceToDate(summary, today) : summary.balanceEndMinutes; // as the person sees it
   const last = lastMonth(user);
   const former = tab === 'urlaub' ? (await leavingOf(db, s.org, formerStays(user), today)).reverse() : [];
@@ -121,7 +123,7 @@ export default async function EmployeeDetail({ params, searchParams }: { params:
         title={user.name}
         subtitle={
           <>
-            {`${user.email ?? 'ohne E-Mail'}${user.personnel_no ? ' · ' + user.personnel_no : ''}${noTimes ? ' · Zugang für die Lohnverrechnung' : ` · ${fmtH(agreedOn(emp, today).weeklyMinutes)}/Woche`}`}
+            {`${user.email ?? 'ohne E-Mail'}${user.personnel_no ? ' · ' + user.personnel_no : ''}${noTimes ? ' · Zugang für die Lohnverrechnung' : ` · ${emp.freelance ? 'freier Vertrag' : `${fmtH(agreedOn(emp, today).weeklyMinutes)}/Woche`}`}`}
             {user.phone && <> · <CallLink phone={user.phone} name={user.name} /></>}
           </>
         }
@@ -233,10 +235,10 @@ export default async function EmployeeDetail({ params, searchParams }: { params:
           {evaluated.keptTerms && <p className="text-sm text-muted bg-white border border-line rounded-lg p-3">Wieder geöffnet: Es gelten weiter Vertrag und Einstellungen von der Freigabe.</p>}
           {!isFrozenStatus(status) && clockBlocksMonth(clock, year, month, tz) && <p className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-3">Es läuft eine Uhr seit {fmtDateTime(clock.started_at, tz)}. Der Monat kann erst abgeschlossen werden, wenn ausgestempelt ist.</p>}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-            <Stat label="Soll" value={fmtH(summary.targetMinutes)} />
+            {!plain && <Stat label="Soll" value={fmtH(summary.targetMinutes)} />}
             <Stat label="Ist" value={fmtH(summary.workedMinutes)} hint={summary.creditMinutes ? `+ ${fmtH(summary.creditMinutes)} Gutschrift` : undefined} />
-            <Stat label={isCurrent ? 'Saldo bis gestern' : 'Saldo Monatsende'} value={fmtH(balance, true)} hint={`Start ${fmtH(summary.balanceStartMinutes, true)}${summary.balanceCorrectionMinutes ? ` · davon Korrektur Vormonate ${fmtH(summary.balanceCorrectionMinutes, true)}` : ''}`} tone={balance < 0 ? 'bad' : 'good'} />
-            <Stat label="Überstunden" value={fmtH(summary.overtimeMinutes)} hint={summary.mehrarbeitMinutes ? `Mehrarbeit ${fmtH(summary.mehrarbeitMinutes)}` : undefined} />
+            {!plain && <Stat label={isCurrent ? 'Saldo bis gestern' : 'Saldo Monatsende'} value={fmtH(balance, true)} hint={`Start ${fmtH(summary.balanceStartMinutes, true)}${summary.balanceCorrectionMinutes ? ` · davon Korrektur Vormonate ${fmtH(summary.balanceCorrectionMinutes, true)}` : ''}`} tone={balance < 0 ? 'bad' : 'good'} />}
+            {!plain && <Stat label="Überstunden" value={fmtH(summary.overtimeMinutes)} hint={summary.mehrarbeitMinutes ? `Mehrarbeit ${fmtH(summary.mehrarbeitMinutes)}` : undefined} />}
           </div>
           {flex && <p className="text-sm text-muted">{flexText(flex)}</p>}
           {evenBy && <p className="text-sm text-muted">{averagingText(evenBy)}</p>}
@@ -250,20 +252,20 @@ export default async function EmployeeDetail({ params, searchParams }: { params:
               )}
             </p>
           )}
-          {free.length > 0 && !isLockedStatus(status) && (
+          {free.length > 0 && !evaluated.employment.freelance && !isLockedStatus(status) && (
             <p className="text-sm text-amber-900 bg-amber-50 border border-amber-200 rounded-lg p-3" data-testid="unplanned">
               {unplannedText(free)}: Die Soll-Zeit kommt aus dem Dienstplan, ohne ihn zählt jede Stunde als Plus.{' '}
               <Link href={`/admin/dienstplan?w=${weekStart(free[0])}`} className="underline">Schichten nachtragen</Link>
               {canEditMaster && <> oder unter <Link href={`/admin/mitarbeiter/${user.id}?m=${m}&tab=stammdaten`} className="underline">Stammdaten</Link> auf die Wochenstunden des Vertrags umstellen</>}.
             </p>
           )}
-          {early && (
+          {early && !plain && (
             <p className="text-sm text-amber-900 bg-amber-50 border border-amber-200 rounded-lg p-3" data-testid="before-account">
               Das Zeitkonto beginnt am {fmtDate(evaluated.employment.trackingStart!)}. Zeiten davor stehen im Nachweis, ändern den Saldo aber nicht.
               {canEditMaster && !isFrozenStatus(status) && <> Soll es früher beginnen, ändere „Zeiterfassung ab“ unter <Link href={`/admin/mitarbeiter/${user.id}?m=${m}&tab=stammdaten`} className="underline">Stammdaten</Link>.</>}
             </p>
           )}
-          {evaluated.employment.recordsTime !== false && user.role !== 'payroll' && (canEditMaster || settlementLines(summary).length > 0) && (
+          {!plain && evaluated.employment.recordsTime !== false && user.role !== 'payroll' && (canEditMaster || settlementLines(summary).length > 0) && (
             <Card
               title="Zeitkonto"
               action={

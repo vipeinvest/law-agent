@@ -1211,3 +1211,6 @@ export function liveHints(workedTodayMinutes: number, breakTodayMinutes: number,
   if (bound > rules.maxDailyMinutes) hints.push('Höchstgrenze von 12 Stunden überschritten – bitte Arbeit beenden und Vorgesetzte informieren (AZG § 9).');
   return hints;
 }
+
+/** With a free contract there is nothing to say about a target or an account, unless hours from before are still in it. */
+export const onlyHours = (emp: Pick<Employment, 'freelance'>, s: Pick<PeriodSummary, 'balanceStartMinutes' | 'balanceEndMinutes' | 'bookings'>): boolean => !!emp.freelance && !s.balanceStartMinutes && !s.balanceEndMinutes && !s.bookings?.length;
