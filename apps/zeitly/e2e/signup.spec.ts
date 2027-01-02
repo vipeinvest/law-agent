@@ -1354,3 +1354,49 @@ test('a petrol station: the list says what marginal staff may work, and who step
   await expect(gaps).toHaveCount(0);
   await ctx.close();
 });
+
+test('a vineyard: limits of its own, the harvest as a peak and a list of the pickers', async ({ browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL, locale: 'de-AT', timezoneId: 'Europe/Vienna', extraHTTPHeaders: { 'x-forwarded-for': `10.93.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}` }, viewport: { width: 390, height: 844 } });
+  const page = await context.newPage();
+  const tag = Array.from({ length: 6 }, () => String.fromCharCode(97 + Math.floor(Math.random() * 26))).join('');
+  const shot = async (name: string) => {
+    if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/${name}.png`, fullPage: true });
+  };
+  await registerCompany(page, `Weingut ${tag}`, 'Rosa Winzer', `rosa@${tag}.at`);
+  await page.goto('/admin');
+  await page.waitForLoadState('networkidle');
+  await page.getByText('Branche wählen').click();
+  await page.getByRole('button', { name: 'Landwirtschaft, Weinbau, Gärtnerei' }).click();
+  const law = page.getByText(/höchstens 11 Stunden am Tag und 52 in der Woche/);
+  await expect(law).toBeVisible();
+  await shot('wein-branche');
+  await law.locator('xpath=ancestor::form').getByRole('button', { name: 'Speichern' }).click();
+  await expect(page.getByText(/^Landwirtschaft\. /)).toBeVisible();
+
+  await page.goto('/admin/einstellungen#landwirtschaft');
+  await page.waitForLoadState('networkidle');
+  await expect(page.getByText('In Arbeitsspitzen 12 h, sonst höchstens 11 h (LAG 2021 § 160)')).toBeVisible();
+  await page.getByRole('button', { name: 'Arbeitsspitze hinzufügen' }).click();
+  await page.getByLabel('Arbeitsspitze 1 von').fill('1.9.');
+  const save = page.locator('#regeln').getByRole('button', { name: /speichern/i }).last();
+  await save.click();
+  await expect(page.getByText(/Nicht gespeichert: Bitte bei den Arbeitsspitzen/)).toBeVisible();
+  await page.getByLabel('Arbeitsspitze 1 bis').fill('31.10.');
+  await save.click();
+  await expect(page.getByText('Gespeichert.')).toBeVisible();
+  await page.reload();
+  await expect(page.getByLabel('Arbeitsspitze 1 bis')).toHaveValue('31.10.');
+  await shot('wein-regeln');
+
+  // the list of the pickers says from when to when, and nobody stays when the harvest is over
+  const day = (n: number) => new Date(Date.now() + n * 86_400_000).toLocaleDateString('de-AT', { timeZone: 'Europe/Vienna', day: '2-digit', month: '2-digit', year: 'numeric' });
+  await page.goto('/admin/mitarbeiter/import');
+  await page.waitForLoadState('networkidle');
+  await page.getByLabel('Mitarbeiterliste').fill(`Erntehelfer Lese\n\nName;von;bis;Std/Wo\nKovács Bence;${day(5)};${day(45)};40\nKovács Réka;${day(5)};${day(45)};40`);
+  await page.getByRole('button', { name: 'Vorschau' }).click();
+  await expect(page.getByLabel('Bei Befristeten gleich den Austritt eintragen')).toBeChecked();
+  await shot('wein-liste');
+  await page.getByRole('button', { name: '2 Personen anlegen' }).click();
+  await expect(page.getByText('2 Personen angelegt')).toBeVisible();
+  await context.close();
+});

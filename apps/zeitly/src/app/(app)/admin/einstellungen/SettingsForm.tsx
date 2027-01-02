@@ -48,6 +48,8 @@ type Section = keyof typeof SECTIONS;
 
 type Codes = Record<string, { code: string; label: string; unit: 'h' | 'd' }>;
 
+/** The AZG does not hold for farms. */
+const FARM_HINTS: Partial<Record<keyof typeof HOUR_FIELDS, string>> = { maxDailyMinutes: 'In Arbeitsspitzen 12 h, sonst höchstens 11 h (LAG 2021 § 160)', maxWeeklyMinutes: 'In Arbeitsspitzen 60 h, sonst höchstens 52 h (LAG 2021 § 160)' };
 const peakTexts = (farm: OrgRules['farm']) => (farm?.peaks ?? []).map((p) => ({ from: peakText(p.from), to: peakText(p.to) }));
 
 export function SettingsForm({ org, rules, theme, codes, defaultCodes, loginUrl, departments }: { org: { name: string; legalName: string; address: string; uidNumber: string; contactEmail: string; payrollEmail: string; timeZone: string; slug: string }; rules: OrgRules; theme: OrgTheme; codes: Codes; defaultCodes: Codes; loginUrl: string; departments: Array<{ id: string; name: string }> }) {
@@ -87,7 +89,7 @@ export function SettingsForm({ org, rules, theme, codes, defaultCodes, loginUrl,
   function hourField(k: HourKey) {
     const f = HOUR_FIELDS[k];
     return (
-      <Field label={f.label} htmlFor={f.id} hint={f.hint}>
+      <Field label={f.label} htmlFor={f.id} hint={r.farm ? (FARM_HINTS[k] ?? f.hint?.replace(/AZG §+ ?\d+\w*(?: Abs \d+\w*)?: /, '')) : f.hint}>
         <HoursInput id={f.id} value={hours[k]} onChange={(text) => setHours({ ...hours, [k]: text })} />
       </Field>
     );
