@@ -271,7 +271,9 @@ function commasSeparate(line: string): boolean {
 function withoutStrokes(text: string): string {
   const lines = text.split(/\r?\n/).filter((l) => l.trim());
   const rows = lines.filter((l) => l.includes('|'));
-  if (rows.length < 2 || rows.length * 2 <= lines.length || lines.some((l) => l.includes('\t'))) return text;
+  // "Küche|Service" in a list with other signs between its columns
+  const columns = (l: string) => l.replace(/^\s*\||\|\s*$/g, '').split('|').length;
+  if (rows.length < 2 || rows.length * 2 <= lines.length || lines.some((l) => l.includes('\t')) || (rows.every((l) => l.includes(';')) && rows.every((l) => columns(l) < 3))) return text;
   const field = (c: string) => (/[;"]/.test(c) ? `"${c.trim().replace(/"/g, '""')}"` : c.trim());
   return lines.filter((l) => !/^[\s|:+=-]+$/.test(l)).map((l) => (l.includes('|') ? l.trim().replace(/^\||\|$/g, '').split('|').map(field).join(';') : field(l.replace(/^[\s#*]+|[\s*]+$/g, '')))).join('\n');
 }

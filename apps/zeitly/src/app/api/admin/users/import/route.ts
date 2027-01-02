@@ -5,9 +5,9 @@ import { ApiError, fail, handler, json, parseBody, unauthorized } from '@/lib/ap
 import { parseCsv, parseWorkbook } from '@/lib/import-file';
 import { toISODate } from '@/domain/time';
 import { withCodes } from '@/lib/plan-codes';
-import { straighten, weeksOf } from '@/domain/plan-shapes';
+import { PlanProblem, straighten, weeksOf } from '@/domain/plan-shapes';
 import { firstWeek } from '@/domain/plan-weeks';
-import { joinPairs, WEEK_HEADING, weekOf } from '@/domain/week-grid';
+import { joinPairs, WEEK_HEADING, weekIn, weekOf } from '@/domain/week-grid';
 import { guessColumns, handTyped, importStaff, jobsIn, MAX_STAFF, ONLY_PLANS, papersIn, readTeamPlan, staffSchema, staffSheet, staffTable } from '@/lib/staff-import';
 
 export const dynamic = 'force-dynamic';
@@ -22,28 +22,41 @@ const unreadable = (e: unknown) => {
 const codesSchema = z.record(z.string().min(1).max(5), z.string().max(60)).refine((c) => Object.keys(c).length <= 40);
 const textSchema = z.object({ text: z.string().min(1).max(500_000), codes: codesSchema.optional() });
 
+/** The plan in one shape, and its weeks where it has more than one. */
+function shapeOf(pasted: string[][], today: string) {
+  try {
+    const joined = straighten(joinPairs(pasted));
+    return { joined, several: weeksOf(joined, today) };
+  } catch (e) {
+    if (e instanceof PlanProblem) throw new ApiError(400, e.message);
+    throw e;
+  }
+}
+const AWAY = /^(?:frei|urlaub|ur?|krank(?:enstand)?|kr?|za|zeitausgleich|feiertag|ft|berufsschule|bs|[-–—/]+|0)?$/i;
+
 async function table(s: Session, pasted: string[][], given: Record<string, string> | undefined, more: { sheets?: string[]; sheet?: number } = {}) {
-  const joined = straighten(joinPairs(pasted));
   const today = toISODate(new Date(), 'Europe/Vienna');
-  const several = weeksOf(joined, today);
-  const db = await getDb();
-  const read: Array<Awaited<ReturnType<typeof withCodes>>> = [];
-  for (const w of several.length ? several : [{ lines: joined }]) read.push(await withCodes(db, s, w.lines, given));
-  // a letter may come up in the last week only
-  const codes = [...new Map(read.flatMap((r) => r.codes).map((c) => [c.code, c])).values()];
-  if (read.some((r) => r.ask)) return json({ ask: codes, ...more });
-  const at = several.length ? firstWeek(several, today) : 0;
-  const weeks = several.map(({ monday, full }, i) => {
-    const { skip, above: _, ...t } = staffTable(read[i].lines);
-    return { monday, full, table: t, columns: guessColumns({ ...t, skip }), skip };
+  const { joined, several } = shapeOf(pasted, today);
+  const team = !hasRole(s.user, 'admin');
+  // all weeks at once: a letter means the same in each, and may come up in the last one only
+  const { lines: read, codes, ask } = await withCodes(await getDb(), s, several.length ? several.flatMap((w) => w.lines) : joined, given);
+  if (ask) return json({ ask: codes, ...more });
+  let from = 0;
+  const weeks = several.map(({ monday, full, lines }) => {
+    const raw = read.slice(from, (from += lines.length));
+    const { skip, above, ...t } = staffTable(raw);
+    const empty = !t.headers.includes(WEEK_HEADING);
+    const days = raw.find((r) => weekIn(r));
+    const unread = empty && !!days && raw.slice(raw.indexOf(days) + 1).some((r) => r.slice(weekIn(days)!.first, weekIn(days)!.first + 7).some((c) => !AWAY.test(c.trim())));
+    return { week: { monday, full, table: t, columns: guessColumns({ ...t, skip }), skip, ...(empty && { empty }), ...(unread && { unread }) }, above };
   });
-  const raw = read[at].lines;
-  const { skip, above, ...t } = staffTable(raw);
+  const at = firstWeek(weeks.map((w) => w.week), today);
+  const { skip, above, ...t } = weeks.length ? { ...weeks[at].week.table, skip: weeks[at].week.skip, above: weeks[at].above } : staffTable(read);
   if (!t.rows.length) return fail(400, 'Keine Personen gefunden. Bitte die Überschriften und die Zeilen darunter kopieren.');
   if (t.rows.length - skip.length > MAX_STAFF) return fail(400, `Höchstens ${MAX_STAFF} Personen auf einmal. Bitte die Liste aufteilen.`);
-  if (!hasRole(s.user, 'admin') && !t.headers.includes(WEEK_HEADING)) return fail(403, ONLY_PLANS);
+  if (team && !t.headers.includes(WEEK_HEADING)) return several.length || joined.some((r) => weekIn(r)) ? fail(400, 'In diesem Plan stehen keine Arbeitszeiten.') : fail(403, ONLY_PLANS);
   const columns = guessColumns({ ...t, skip });
-  return json({ table: t, columns, qualifications: papersIn(t, columns, skip), jobs: jobsIn(t, columns, skip), skip, above, week: several[at]?.monday ?? weekOf(joined, today), ...(weeks.length && { weeks, at, guessed: !!several[0].guessed }), codes, ...more });
+  return json({ table: t, columns, qualifications: papersIn(t, columns, skip), jobs: jobsIn(t, columns, skip), skip, above, week: several[at]?.monday ?? weekOf(joined, today), ...(weeks.length && { weeks: weeks.map((w) => w.week), at, guessed: !!several[0].guessed }), codes, ...more });
 }
 
 /** A file or pasted text gives the table back; the table with its columns checks (dryRun) or creates the people. Whoever leads a team only reads its weekly plan. */

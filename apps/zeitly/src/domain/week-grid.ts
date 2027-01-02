@@ -181,6 +181,7 @@ export function weekOf(lines: string[][], today: ISODate): ISODate | null {
   if (dated.length) return dated.every((d) => d === dated[0]) ? dated[0] : null;
   const week = /\b(?:kw|kalenderwoche|woche)\.? ?(\d{1,2})(?![\d.])(?:\s?[/-]?\s?(20\d\d))?/i.exec(lines.slice(0, at + 1).flat().join(' '));
   if (!week || Number(week[1]) < 1 || Number(week[1]) > 53) return null;
-  // the 4th of January is always in the first one
+  // the 4th of January is always in the first one; "Woche 2" below "Februar" is another one
+  if (/^woche/i.test(week[0]) && Number(week[1]) < 7 && /(?<!\p{L})(?:jänner|januar|feb(?:ruar|er)|märz|april|mai|juni|juli|august|september|oktober|november|dezember)(?!\p{L})/iu.test(lines.slice(0, at + 1).flat().join(' '))) return null;
   return (week[2] ? [Number(week[2])] : [year - 1, year, year + 1]).map((y) => addDays(weekStart(`${y}-01-04`), 7 * (Number(week[1]) - 1))).sort(near(today))[0];
 }

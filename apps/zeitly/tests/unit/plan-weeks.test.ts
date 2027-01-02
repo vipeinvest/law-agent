@@ -17,3 +17,10 @@ it('opens with the first whole week that is not over', () => {
   expect(['2027-01-01', '2027-02-07', '2027-02-08', '2027-05-01'].map((t) => firstWeek(weeks, t))).toEqual([1, 1, 2, 1]);
   expect(firstWeek([week('2027-01-25', [], [], false), week('2027-02-01', [], [], false)], '2027-02-02')).toBe(1);
 });
+it('two people with the same short name keep what was said for each', () => {
+  const shown = week('2027-02-01', [['Anna', 'a'], ['Bert', 'b'], ['Anna', 'c'], ['Mia', 'd'], ['Mia', 'e']]);
+  const now = { table: { ...shown.table, rows: [['Anna Huber', 'a'], ['Bert', 'b'], ['Anna Koch', 'c'], ['Mia', 'd'], ['Mia', 'e']] }, columns: shown.columns, skip: [4] };
+  expect(alike(shown, now, week('2027-02-08', [['Anna', 'x'], ['Bert', ''], ['Anna', 'y'], ['Mia', 'z'], ['Mia', 'w']]))).toMatchObject({ table: { rows: [['Anna Huber', 'x'], ['Bert', ''], ['Anna Koch', 'y'], ['Mia', 'z'], ['Mia', 'w']] }, skip: [4] });
+  // only one of the two is there: nobody knows which
+  expect(alike(shown, now, week('2027-02-08', [['Anna', 'x'], ['Mia', 'z']]))).toMatchObject({ table: { rows: [['Anna', 'x'], ['Mia', 'z']] }, skip: [] });
+});

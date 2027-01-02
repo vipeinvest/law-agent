@@ -193,10 +193,10 @@ function StaffImportOpen({ plan, team, building, weekly, usual, year, midMonth, 
     setStale(false);
   }
   /** That week of the plan, with what was put right in the one shown. */
-  const weekAt = (i: number) => alike(source.weeks[source.at], { table: table!, columns, skip }, source.weeks[i]);
+  const weekAt = (i: number) => (i === source.at ? { table: table!, columns, skip } : alike(source.weeks[source.at], { table: table!, columns, skip }, source.weeks[i]));
   function showWeek(i: number) {
     const w = weekAt(i);
-    setSource({ ...source, at: i, week: source.weeks[i].monday, weeks: source.weeks.map((x, k) => ({ ...x, ...(k === source.at ? { table: table!, columns, skip } : weekAt(k)) })) });
+    setSource({ ...source, at: i, week: source.weeks[i].monday, weeks: source.weeks.map((x, k) => ({ ...x, ...weekAt(k) })) });
     check(w.table, w.columns, days, w.skip);
   }
   /** A plan that does not say so begins in the week of that day. */
@@ -207,11 +207,12 @@ function StaffImportOpen({ plan, team, building, weekly, usual, year, midMonth, 
   }
   /** Who works when in that week; null without an answer. */
   async function timesAt(i: number) {
+    if (source.weeks[i].empty) return { people: [], open: source.weeks[i].unread ? ['In dieser Woche ist keine Zeit lesbar'] : [] };
     const w = weekAt(i);
     const r = await send<StaffResult>({ ...w, ...days, workDays: days.workDays.length ? days.workDays : undefined, qualifications: [], dryRun: true });
     return r && {
       people: r.rows.flatMap((x) => (x.state === 'exists' && x.userId && !x.notPlanned && x.times ? [{ id: x.userId, times: x.times }] : [])),
-      open: r.rows.flatMap((x) => (x.state === 'exists' && !x.notPlanned && x.timesOpen ? [`${x.account ?? x.name} (${x.timesOpen})`] : x.state === 'error' ? [x.name || `Zeile ${x.row}`] : [])),
+      open: r.rows.flatMap((x) => (x.state === 'exists' && !x.notPlanned && x.timesOpen ? [`${x.account ?? x.name} (${x.timesOpen})`] : x.state === 'new' ? [`${x.name} (noch nicht angelegt)`] : x.state === 'error' ? [x.name || `Zeile ${x.row}`] : [])),
     };
   }
   function setWorkDays(workDays: number[]) {
@@ -402,9 +403,9 @@ function StaffImportOpen({ plan, team, building, weekly, usual, year, midMonth, 
               <Field label="Woche im Plan" htmlFor="staff-plan-week" hint={`Der Plan hat ${source.weeks.length} Wochen. Hier siehst du eine davon, eintragen kannst du alle auf einmal.`}>
                 <select id="staff-plan-week" className="input" disabled={busy || stale || !!done} value={source.at} onChange={(e) => showWeek(Number(e.target.value))}>
                   {source.weeks.map((w, i) => (
-                    <option key={w.monday} value={i}>
+                    <option key={w.monday} value={i} disabled={w.empty}>
                       ab {fmtDate(w.monday)}
-                      {w.full ? '' : ' (nicht alle Tage)'}
+                      {w.empty ? ' (keine Zeiten)' : w.full ? '' : ' (nicht alle Tage)'}
                     </option>
                   ))}
                 </select>

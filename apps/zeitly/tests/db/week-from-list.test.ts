@@ -292,3 +292,31 @@ it('a plan of a month comes as its weeks, letters asked once for all of them', a
   // one week has none
   expect((await b.call(importApi.POST, { body: { text: 'Name;Mo;Di;Mi\nMona Monat;8-16;8-16;8-16' } })).body.weeks).toBeUndefined();
 });
+it('a plan for several weeks: letters, empty weeks and who may say what they mean', async () => {
+  await b.as(await b.addUser('admin', 'Ute Amt'));
+  const ask = async (body: object) => b.call(importApi.POST, { body });
+  const lines = (r: { weeks: { table: { rows: string[][] } }[] }) => r.weeks.map((w) => w.table.rows.map((x) => x.join(' ')));
+  // a letter means the same in every week, also where it stands alone next to times
+  const head = `Name;${[1, 2, 3, 4, 5, 8, 9, 10, 11, 12].map((d) => `${d}.2.2027`).join(';')}`;
+  const r = (await ask({ text: `${head}\nZoe Eins;${Array(10).fill('ZF').join(';')}\nZoe Zwei;${Array(5).fill('ZS').join(';')};${Array(5).fill('8-16').join(';')}`, codes: { ZF: '6-14', ZS: '14-22' } })).body;
+  expect(lines(r)[1]).toEqual(['Zoe Eins Mo-Fr 06:00-14:00', 'Zoe Zwei Mo-Fr 8-16']);
+  // somebody who leads a team: a week without anybody is no reason to stop, and the letters of the office stay
+  const lead = await b.addUser('manager', 'Lara Leitet');
+  await b.addUser('employee', 'Milo Mein', {}, lead);
+  await b.as(lead);
+  const t = (await ask({ text: `Name;${[1, 2, 3, 8, 9, 10, 15, 16, 17].map((d) => `${d}.2.2027`).join(';')}\nMilo;U;U;U;ZF;ZF;ZN;8-16;8-16;`, codes: { ZF: '9-17', ZN: '22-6' } })).body;
+  expect([t.at, t.weeks.map((w: { empty?: boolean }) => !!w.empty)]).toEqual([1, [true, false, false]]);
+  expect(lines(t)[1]).toEqual(['Milo Mo-Di 09:00-17:00, Mi 22:00-06:00']);
+  const saved = (await b.db.query<{ c: Record<string, string> }>(`select settings->'planCodes' as c from zt_orgs where id = $1`, [b.orgId])).rows[0].c;
+  expect([saved.ZF, saved.ZN]).toEqual(['06:00-14:00', '22:00-06:00']);
+  const none = await ask({ text: 'Name;Mo 1.2.;Di 2.2.;Mi 3.2.\nMilo;U;U;U' });
+  expect([none.status, none.body.error]).toEqual([400, 'In diesem Plan stehen keine Arbeitszeiten.']);
+  const odd = await ask({ text: 'KW 5\nName;Mo;Di;Mi\nMilo;8-16;8-16;8-16\nOtto;8-16;8-16;8-16\n\nName;Mo;Di;Mi\nMilo;8-16;8-16;8-16\nOtto;8-16;8-16;8-16' });
+  expect([odd.status, odd.body.error]).toEqual([400, expect.stringContaining('für welche Woche')]);
+});
+it('a sign inside a field is no column', async () => {
+  await b.as(await b.addUser('admin', 'Ulf Amt'));
+  const t = (await b.call(importApi.POST, { body: { text: 'Name;Bereich\nEva Strich;Küche|Service\nUwe Strich;Bar|Küche' } })).body;
+  expect(t.table).toEqual({ headers: ['Name', 'Bereich'], rows: [['Eva Strich', 'Küche|Service'], ['Uwe Strich', 'Bar|Küche']] });
+});
+

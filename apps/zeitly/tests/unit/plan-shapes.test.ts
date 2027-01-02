@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
 import { straighten, weeksOf } from '@/domain/plan-shapes';
+import { addDays } from '@/domain/time';
 
 const shape = (text: string) => straighten(text.split('\n').map((l) => l.split(';'))).map((r) => r.join(';').replace(/;+$/, ''));
 
@@ -19,7 +20,7 @@ it('the hours of one person and opening hours are no plan', () => {
   for (const text of ['Tag;Beginn;Ende;Pause\nMo;8:00;16:00;30\nDi;8:00;16:00;30\nMi;8:00;16:00;30', 'Mo;8-18\nDi;8-18\nMi;8-18', 'Tag;Stunden;Projekt\nMo;8;Umbau\nDi;8;Umbau\nMi;8;Umbau', 'Name;Std\nAnna;20\nBert;20', 'Name;Mo;Di;Mi\nAnna;8-16;8-16;8-16']) expect(shape(text)).toEqual(text.split('\n'));
 });
 const TODAY = '2027-01-28';
-const weeks = (text: string) => weeksOf(straighten(text.split('\n').map((l) => l.split(';'))), TODAY).map((w) => [w.monday, ...w.lines.map((r) => r.join(';').replace(/;+$/, ''))]);
+const weeks = (text: string, today = TODAY) => weeksOf(straighten(text.split('\n').map((l) => l.split(';'))), today).map((w) => [w.monday, ...w.lines.map((r) => r.join(';').replace(/;+$/, ''))]);
 const list = (n: number, of: (i: number) => string) => Array.from({ length: n }, (_, i) => of(i)).join(';');
 it('a plan of a month is one plan for each week', () => {
   const body = `\nAnna Huber;${list(28, (i) => (i % 7 < 5 ? 'F' : ''))};160\nBert Koch;${list(28, (i) => (i % 7 < 5 ? 'S' : 'U'))};160\n\nF = 6-14;S = 14-22`;
@@ -43,7 +44,7 @@ it('weeks side by side or below each other', () => {
   const side = weeks('Name;Mo 1.2.;Di 2.2.;Mi 3.2.;Do 4.2.;Fr 5.2.;Mo 8.2.;Di 9.2.;Mi 10.2.;Do 11.2.;Fr 12.2.\nAnna;8-16;8-16;8-16;8-16;8-16;10-18;10-18;10-18;10-18;10-18');
   expect(side.map((w) => [w[0], w[2]])).toEqual([['2027-02-01', 'Anna;8-16;8-16;8-16;8-16;8-16'], ['2027-02-08', 'Anna;10-18;10-18;10-18;10-18;10-18']]);
   const below = weeks('Dienstplan\nKW 5\nName;Mo;Di;Mi\nAnna;F;F;F\n\nKW 6\nName;Mo;Di;Mi\nAnna;S;S;\nF = 6-14, S = 14-22');
-  expect(below).toEqual([['2027-02-01', 'Dienstplan', 'KW 5', 'Name;Mo;Di;Mi', 'Anna;F;F;F', '', 'F = 6-14, S = 14-22'], ['2027-02-08', 'KW 6', 'Name;Mo;Di;Mi', 'Anna;S;S', 'F = 6-14, S = 14-22']]);
+  expect(below.map((w) => w.filter((l) => l && !/^Name/.test(String(l))))).toEqual([['2027-02-01', 'Dienstplan', 'KW 5', 'Anna;F;F;F', 'F = 6-14, S = 14-22'], ['2027-02-08', 'KW 6', 'Anna;S;S', 'F = 6-14, S = 14-22']]);
 });
 it('one week, several departments and other tables are nothing to split', () => {
   for (const text of ['Name;Mo 1.2.;Di 2.2.;Mi 3.2.\nAnna;8-16;8-16;8-16', 'KW 5\nEmpfang;Mo;Di;Mi\nAnna;8-16;8-16;8-16\nKüche;Mo;Di;Mi\nBert;8-16;8-16;8-16', 'Name;Std;Eintritt\nAnna;20;1.2.2020', `Name;${list(20, (i) => String(i + 1))}\nAnna;${list(20, () => '1')}`]) expect(weeks(text)).toEqual([]);
@@ -55,7 +56,7 @@ it('weeks that are named only by their number', () => {
   for (const text of [';Anna;Bert\nKW 5\nMo;8-16;10-18\nDi;8-16;10-18\nMi;U;\nKW 6\nMo;10-18;8-16\nDi;10-18;8-16\nMi;;8-16', 'KW 5-6\n;Anna;Bert\nMo;8-16;10-18\nDi;8-16;10-18\nMi;U;\n\nMo;10-18;8-16\nDi;10-18;8-16\nMi;;8-16'])
     expect(noTitle(weeks(text)).map((w) => w.slice(0, 3))).toEqual(both);
   // not one after the other
-  expect(weeks(';KW 5;;;KW 9;;\nName;Mo;Di;Mi;Mo;Di;Mi;Do\nAnna;8-16;8-16;U;8-16;8-16;8-16;8-16')).toEqual([]);
+  expect(() => weeks(';KW 5;;;KW 9;;\nName;Mo;Di;Mi;Mo;Di;Mi;Do\nAnna;8-16;8-16;U;8-16;8-16;8-16;8-16')).toThrow('für welche Woche');
 });
 it('weeks without any date: a guess, and said to be one', () => {
   const guess = (text: string) => weeksOf(straighten(text.split('\n').map((l) => l.split(';'))), TODAY).map((w) => [w.monday, !!w.guessed]);
@@ -67,3 +68,96 @@ it('weeks without any date: a guess, and said to be one', () => {
   expect(guess(`Name;${list(30, (i) => names[i % 7])}\n;${list(30, (i) => String(i + 1))}\nAnna;${list(30, () => '8-16')}`)[0]).toEqual(['2027-03-29', true]);
   expect(guess('Name;Mo 1.2.;Di 2.2.;Mi 3.2.;Mo 8.2.;Di 9.2.;Mi 10.2.\nAnna;8-16;8-16;8-16;8-16;8-16;8-16').map((w) => w[1])).toEqual([false, false]);
 });
+/** Who works when: "Anna 2027-02-01 8-16". */
+const duties = (text: string, today = TODAY) =>
+  weeksOf(straighten(text.split('\n').map((l) => l.split(';'))), today).flatMap((w) => w.lines.flatMap((r) => r.slice(-7).flatMap((c, i) => (r.length > 7 && /^\d.*-/.test(c) ? [`${r[0]} ${addDays(w.monday, i)} ${c}`] : [])))).sort();
+const WEEK = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
+const row = (name: string, cell: string, n = 5) => `${name};${Array(n).fill(cell).join(';')}`;
+
+it('people side by side change from one block to the next', () => {
+  const days = (from: number, a: string, b: string) => [0, 1, 2].map((i) => `${WEEK[i]} ${from + i}.2.;${a};${b}`).join('\n');
+  for (const corner of ['', 'KW 6']) {
+    const all = duties(`;Anna;Bert\n${days(1, '8-16', '10-18')}\n${corner};Bert;Cem\n${days(8, '6-14', '14-22')}`);
+    expect(all.filter((d) => d.includes('02-08'))).toEqual(['Bert 2027-02-08 6-14', 'Cem 2027-02-08 14-22']);
+    expect(all.filter((d) => d.includes('02-01'))).toEqual(['Anna 2027-02-01 8-16', 'Bert 2027-02-01 10-18']);
+  }
+});
+it('side by side: a second line of a day, and plain hours', () => {
+  expect(shape(';Anna;Bert\nMo 1.2.;8-16;10-18\nDi 2.2.;8-12;10-18\n;16-20;\nMi 3.2.;8-16;')).toEqual(['Name;Mo 1.2.;Di 2.2.;Mi 3.2.', 'Anna;8-16;8-12 und 16-20;8-16', 'Bert;10-18;10-18']);
+  expect(shape('KW 5;Anna Huber;Bert Moser;Cem Aydin\nMo 1.2.;8;8-16;8-16\nDi 2.2.;8;8-16;8-16\nMi 3.2.;8;8-16;8-16').slice(-3)).toEqual(['Anna Huber;8;8;8', 'Bert Moser;8-16;8-16;8-16', 'Cem Aydin;8-16;8-16;8-16']);
+});
+it('lists of people with dates stay as they are', () => {
+  for (const text of ['Name;Eintritt;Arbeitszeit\nEva Neu;1.2.2020;Mo-Fr 8-16\nUwe Neu;1.3.2021;Mo-Fr 7-15\nIda Neu;1.5.2022;Mo-Fr 9-17', 'Name;Geburtsdatum;Kürzel\nEva Neu;1.2.1990;EN\nUwe Neu;3.2.1990;UN\nAda Hu;5.2.1990;AH', 'Datum;Name;Art\n1.2.2027;Maier;x\n1.2.2027;Huber;x\n2.2.2027;Maier;x', 'Eintritt;Abteilung;Vertrag\n1.2.2020;Bar;VZ\n1.3.2021;Spa;TZ\n1.5.2022;Bar;VZ']) {
+    expect(shape(text)).toEqual(text.split('\n'));
+    expect(weeks(text)).toEqual([]);
+  }
+});
+it('breaks and opening hours below somebody are no second part', () => {
+  for (const second of ['12-12:30', '7-18']) {
+    const text = `KW 5;Mo;Di;Mi\n${row('Anna', '8-16', 3)}\n${row('', second, 3)}\n${row('Bert', '10-18', 3)}`;
+    expect(shape(text)).toEqual(text.split('\n'));
+  }
+  // a merged cell repeats the name
+  expect(shape(`KW 5;Mo;Di;Mi\n${row('Anna', '8-12', 3)}\n${row('Anna', '16-20', 3)}`)[1]).toBe(row('Anna', '8-12 und 16-20', 3));
+  // two people with the same first name
+  expect(shape(`KW 5;Mo;Di;Mi\n${row('Anna', '6-14', 3)}\n${row('Anna', '14-22', 3)}`)).toHaveLength(3);
+});
+it('split days in a plan of a month', () => {
+  const all = duties(`Februar 2027\nName;${list(28, (i) => String(i + 1))}\nAnna;${list(28, () => '8-12')}\n;${list(28, () => '16-20')}`);
+  expect([all.length, all[0]]).toEqual([28, 'Anna 2027-02-01 8-12 und 16-20']);
+});
+it('which month and year it is', () => {
+  const winter = [...[28, 29, 30, 31].map((d) => [d, 12]), ...Array.from({ length: 31 }, (_, i) => [i + 1, 1])];
+  for (const day of [(d: number[]) => `${d[0]}.${d[1]}.`, (d: number[], i: number) => `${WEEK[i % 7]} ${d[0]}.${d[1]}.`]) expect(duties(`Dienstplan Jänner 2027\nName;${winter.map(day).join(';')}\n${row('Anna', '8-16', 35)}`, '2026-12-14')[0]).toBe('Anna 2026-12-28 8-16');
+  const may = [26, 27, 28, 29, 30, ...Array.from({ length: 30 }, (_, i) => i + 1)];
+  for (const letters of ['', `;${list(35, (i) => 'MDMDFSS'[i % 7])}\n`]) {
+    const all = duties(`Dienstplan Mai 2027\n${letters}Name;${may.join(';')}\n${row('Anna', '8-16', 35)}`, '2027-04-12');
+    expect([all[0], all.at(-1)]).toEqual(['Anna 2027-04-26 8-16', 'Anna 2027-05-30 8-16']);
+  }
+  const body = `\nName;${list(28, (i) => String(i + 1))}\n${row('Anna', '8-16', 28)}`;
+  for (const title of ['Dienstplan Filiale Mitte, Stand 20. Jänner 2027, für Februar 2027', 'Gasthaus Mai - Dienstplan Februar 2027']) expect(duties(title + body)[0]).toBe('Anna 2027-02-01 8-16');
+});
+it('a form for 31 days, letters for the days below, and sums between the weeks', () => {
+  const form = duties(`Februar 2027\nName;${list(31, (i) => String(i + 1))}\n;${list(28, (i) => 'MDMDFSS'[i % 7])};;;\n${row('Anna', '8-16', 28)};;;`);
+  expect([form.length, form.at(-1)]).toEqual([28, 'Anna 2027-02-28 8-16']);
+  for (const [a, b] of [['Std', 'Std'], ['KW 5', 'KW 6']]) expect(duties(`Name;${[1, 2, 3, 4, 5].map((d) => `${d}.2.`).join(';')};${a};${[8, 9, 10, 11, 12].map((d) => `${d}.2.`).join(';')};${b}\n${row('Anna', '8-16')};40;${row('', '10-18').slice(1)};40`).filter((d) => /-0[58] /.test(d))).toEqual(['Anna 2027-02-05 8-16', 'Anna 2027-02-08 10-18']);
+});
+it('somebody with two letters is no legend', () => {
+  const all = duties(`KW 5\nName;Mo;Di;Mi\n${row('Anna', '8-16', 3)}\nJo;;;8-16\nKW 6\nName;Mo;Di;Mi\n${row('Anna', '8-16', 3)}\nBert;;;8-16`);
+  expect(all.filter((d) => /^Jo|^Bert/.test(d))).toEqual(['Bert 2027-02-10 8-16', 'Jo 2027-02-03 8-16']);
+});
+it('weeks below each other, in every way they are written', () => {
+  // the dates in a line of their own
+  const dated = (kw: number, from: number, people: string) => `KW ${kw}\nName;Mo;Di;Mi\n;2027-02-0${from};2027-02-${String(from + 1).padStart(2, '0')};2027-02-${String(from + 2).padStart(2, '0')}\n${people}`;
+  const a = duties(`${dated(5, 1, row('Anna', '8-16', 3))}\n\n${dated(6, 8, `${row('Anna', '8-16', 3)}\n${row('Cem', '9-17', 3)}`)}`);
+  expect([a.length, a.find((d) => d.startsWith('Cem'))]).toEqual([9, 'Cem 2027-02-08 9-17']);
+  // two departments, each with both weeks
+  const team = (kw: number, who: string) => `KW ${kw}\nName;Mo;Di;Mi\n${row(who, '8-16', 3)}`;
+  const two = weeks(`Küche\n${team(5, 'Anna')}\n\n${team(6, 'Cem')}\n\nService\n${team(5, 'Bert')}\n\n${team(6, 'Dora')}`);
+  expect(two.map((w) => [w[0], w.filter((l) => /^(?:Anna|Bert|Cem|Dora|Küche|Service)/.test(String(l))).map((l) => String(l).split(';')[0])])).toEqual([['2027-02-01', ['Küche', 'Anna', 'Service', 'Bert']], ['2027-02-08', ['Cem', 'Dora']]]);
+  // a month in two parts, and two months
+  const half = (from: number, n: number, people: string[]) => `Name;${list(n, (i) => String(i + from))}\n${people.map((p) => row(p, '8-16', n)).join('\n')}`;
+  const b = duties(`Februar 2027\n${half(1, 14, ['Anna'])}\n\n${half(15, 14, ['Anna', 'Cem'])}`);
+  expect([b.length, b.find((d) => d.startsWith('Cem'))]).toEqual([42, 'Cem 2027-02-15 8-16']);
+  const c = duties(`März 2027\n${half(1, 31, ['Anna'])}\n\nApril 2027\n${half(1, 30, ['Anna', 'Cem'])}`);
+  expect([c.length, c.filter((d) => /^Anna 2027-0(?:3-31|4-01)/.test(d)).length, c.find((d) => d.startsWith('Cem'))]).toEqual([91, 2, 'Cem 2027-04-01 8-16']);
+  expect(weeks(`März 2027\n${half(1, 31, ['Anna'])}\n\nApril 2027\n${half(1, 30, ['Anna', 'Cem'])}`)[4].filter((l) => String(l).startsWith('Anna'))).toEqual([row('Anna', '8-16', 7)]);
+});
+it('the first and the second week of a month are not those of the year', () => {
+  const text = `Dienstplan Februar 2027\nWoche 1\nName;Mo;Di;Mi\n${row('Anna', '8-16', 3)}\nWoche 2\nName;Mo;Di;Mi\n${row('Anna', '8-16', 3)}`;
+  expect(weeksOf(text.split('\n').map((l) => l.split(';')), TODAY).map((w) => [w.monday, w.guessed])).toEqual([['2027-02-01', true], ['2027-02-08', true]]);
+});
+it('says so when only some of the weeks have a date', () => {
+  const week = (title: string) => `${title}\nName;Mo;Di;Mi\n${row('Anna', '8-16', 3)}\n${row('Bert', '8-16', 3)}`;
+  expect(() => weeks(`${week('KW 5')}\n\n${week('')}`)).toThrow('für welche Woche');
+  expect(() => weeks(`Name;Mo 1.2.;Di 3.2.;Mi 4.2.;Do 5.2.;Fr 6.2.;Mo 8.2.;Di 9.2.\n${row('Anna', '8-16', 7)}`)).toThrow('passen nicht');
+  // without any date the same people again are the next week
+  expect(weeksOf(`${week('')}\n\n${week('')}`.split('\n').map((l) => l.split(';')), TODAY).map((w) => [w.monday, w.guessed])).toEqual([['2027-02-01', true], ['2027-02-08', true]]);
+});
+it('long exports are not held up', () => {
+  const start = Date.now();
+  const long = Array.from({ length: 200_000 }, () => ['1.1.2026', 'Maier', 'x']);
+  expect(weeksOf(straighten([['Datum', 'Name', 'Art'], ...long]), TODAY)).toEqual([]);
+  expect(Date.now() - start).toBeLessThan(1000);
+});
+
