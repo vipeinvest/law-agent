@@ -254,6 +254,8 @@ function StaffImportOpen({ building, weekly, usual, year, midMonth, rules }: { /
   const count = (state: string) => result?.rows.filter((r) => r.state === state).length ?? 0;
   const terms = result?.rows.filter((r) => r.state === 'new' && r.fixedTerm).length ?? 0;
   const done = result && !result.dryRun;
+  // what holds for new people says nothing here
+  const nobodyNew = !!result && count('exists') > 0 && count('new') + count('error') === 0;
   // what 7/10 or 50 % come to depends on how long a full week is
   const ofFull = !done && rules.normalWeeklyMinutes !== 2400 && !!result?.rows.some((r) => r.state === 'new' && r.ofFull);
   /** What may be full time here instead: a week of the list, and 40 hours where shares of it are meant. */
@@ -367,7 +369,7 @@ function StaffImportOpen({ building, weekly, usual, year, midMonth, rules }: { /
               Nicht übernommen: {unused.map((h) => `„${h}“`).join(', ')}. Passt etwas davon zu einem Feld, {showColumns || unclear ? 'wähle es oben dort aus' : <button type="button" className="underline" onClick={() => setShowColumns(true)}>ordne es zu</button>}. Für den Rest gibt es hier kein Feld.
             </p>
           )}
-          <fieldset className="mt-4 text-sm" disabled={busy}>
+          <fieldset className={nobodyNew ? 'hidden' : 'mt-4 text-sm'} disabled={busy}>
             <legend className="label">{columns.workDays == null ? 'Wann arbeiten diese Leute?' : 'Wo keine Arbeitstage stehen:'}</legend>
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
               <label className="flex items-center gap-2 min-h-[2.75rem]">
@@ -423,7 +425,7 @@ function StaffImportOpen({ building, weekly, usual, year, midMonth, rules }: { /
             {result.invited > 0 && ` · ${result.invited} eingeladen`}
           </p>
           {result.notSent.length > 0 && <p className="text-sm text-red-700 mt-1">Einladung nicht gesendet an: {result.notSent.join(', ')}. Füge die Liste nochmals ein, um es erneut zu versuchen.</p>}
-          {!done && <p className="text-xs text-muted mt-1">Wo nichts steht, gelten {weekly} pro Woche und fünf Wochen Urlaub (sechs ab 25 Dienstjahren), der Eintritt bleibt offen. Das Zeitkonto beginnt {fromMonthStart ? 'am Ersten dieses Monats' : 'heute'} mit dem Startsaldo.{result.rows.some((r) => r.vacationLeft !== null) && ' Der Resturlaub gilt als Stand am Ersten dieses Monats, bei späterem Eintritt am Ersten des Eintrittsmonats.'}{building && ' Am Bau gibt es die sechste Woche schon nach 1.040 Wochen bei Baufirmen, auch bei anderen: Gib dann die Urlaubstage in der Liste an.'}{result.rows.some((r) => r.vacationInHours) && ' Urlaub in Stunden ist in Tage umgerechnet, jeder so lang wie ein Arbeitstag der Person.'} Vorhandene Personen und Zeilen mit Problemen bleiben unverändert.</p>}
+          {!done && !nobodyNew && <p className="text-xs text-muted mt-1">Wo nichts steht, gelten {weekly} pro Woche und fünf Wochen Urlaub (sechs ab 25 Dienstjahren), der Eintritt bleibt offen. Das Zeitkonto beginnt {fromMonthStart ? 'am Ersten dieses Monats' : 'heute'} mit dem Startsaldo.{result.rows.some((r) => r.vacationLeft !== null) && ' Der Resturlaub gilt als Stand am Ersten dieses Monats, bei späterem Eintritt am Ersten des Eintrittsmonats.'}{building && ' Am Bau gibt es die sechste Woche schon nach 1.040 Wochen bei Baufirmen, auch bei anderen: Gib dann die Urlaubstage in der Liste an.'}{result.rows.some((r) => r.vacationInHours) && ' Urlaub in Stunden ist in Tage umgerechnet, jeder so lang wie ein Arbeitstag der Person.'} Vorhandene Personen und Zeilen mit Problemen bleiben unverändert.</p>}
           {!done && columns.weeklyHours == null && count('new') > 0 && result.rows.every((r) => r.state !== 'new' || r.usualHours) && (
             <p className="text-sm rounded-lg px-3 py-2 mt-2 bg-amber-50 text-amber-800" data-testid="staff-no-hours">
               In der Liste sind keine Wochenstunden erkannt: Alle bekommen {weekly}.{unused.length > 0 ? ' Stehen sie in einer Spalte, wähle sie oben bei „Wochenstunden“ aus.' : ' Bei einzelnen Personen kannst du sie danach unter „Stammdaten“ ändern.'}
@@ -580,7 +582,7 @@ function StaffImportOpen({ building, weekly, usual, year, midMonth, rules }: { /
             </table>
           </div>
           {done && away.length > 0 && <ListedAbsences people={away} />}
-          {timed.length > 0 && <ListedWeek key={JSON.stringify(timed)} people={timed} week={source.week} today={toISODate(new Date(), 'Europe/Vienna')} />}
+          {timed.length > 0 && <ListedWeek key={JSON.stringify(timed)} people={timed} without={result.rows.filter((r) => r.notPlanned && r.times).map((r) => r.name)} week={source.week} today={toISODate(new Date(), 'Europe/Vienna')} />}
           {done ? (
             <div className="mt-4 flex flex-wrap gap-2">
               <Link href="/admin/mitarbeiter" className="btn-primary">

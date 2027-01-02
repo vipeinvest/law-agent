@@ -16,6 +16,13 @@ const post = async (body: object, api: { POST: typeof shiftsApi.POST } = shiftsA
 };
 const shift = (days: number[], start: string, end: string, breakMinutes = 0) => ({ days, start, end, breakMinutes });
 const enter = (people: Array<{ userId: string; times: object[] }>, date = '2027-02-01') => post({ action: 'from_times', date, people });
+let last: StaffRow[] = [];
+/** Who is meant by the lines of a plan with a column for each day. */
+const found = async (lines: string) => {
+  const t = (await post({ text: `Name;Mo;Di;Mi;Do;Fr\n${lines}` }, importApi)).body;
+  last = (await post({ table: t.table, columns: t.columns, skip: t.skip }, importApi)).body.rows;
+  return last.map((r) => [r.name, r.state, r.userId, r.notPlanned]);
+};
 const plan = async () =>
   (await b.db.query<{ name: string; date: string; start_time: string; end_time: string; break_minutes: number; status: string }>(`select u.name, x.date, x.start_time, x.end_time, x.break_minutes, x.status from zt_shifts x join zt_users u on u.id = x.user_id where x.deleted_at is null order by x.date, x.start_time, u.name`)).rows.map((x) =>
     [x.name, x.date.slice(8), x.start_time, x.end_time, x.break_minutes, x.status].join(' '),
@@ -120,4 +127,20 @@ it('says why a day was left out, and refuses what is no shift', async () => {
   for (const times of [[shift([1], '07:00', '07:00')], [shift([1], '07:00', '08:00', 90)], [shift([1], '07:00', '13:00'), shift([1], '08:00', '12:00')]]) expect((await enter([{ userId: lutz, times }], '2027-01-25')).status).toBe(400);
   const twice = { userId: lutz, times: [shift([1], '07:00', '13:00')] };
   expect((await enter([twice, twice], '2027-01-25')).status).toBe(400);
+});
+
+it('leaves out whoever is there but not in the roster, such as the founder', async () => {
+  const chief = await b.addUser('admin', 'Christine Chefin', { recordsTime: false });
+  const wanda = await b.addUser('employee', 'Wanda Woche');
+  expect(await found('Christine Chefin;7-13;7-13;;;\nWanda Woche;7-13;7-13;;;')).toEqual([['Christine Chefin', 'exists', undefined, true], ['Wanda Woche', 'exists', wanda, undefined]]);
+  await b.db.query(`update zt_users set active = false where id = any($1)`, [[chief, wanda]]);
+});
+
+it('finds people of a plan the way a plan calls them: by first name, by surname, with an initial', async () => {
+  const [anna, huber, berg] = [await b.addUser('employee', 'Annika Forster'), await b.addUser('employee', 'Mag. Annika Hubertus'), await b.addUser('employee', 'Bertram Berghof')];
+  expect(await found('Bertram;7-13;7-13;;;\nAnnika F.;7-13;;;;\nHubertus;7-13;;;;\nNiemand Neu;7-13;;;;')).toEqual([['Bertram', 'exists', berg, undefined], ['Annika F.', 'exists', anna, undefined], ['Hubertus', 'exists', huber, undefined], ['Niemand Neu', 'new', undefined, undefined]]);
+  expect(await found('Annika;7-13;7-13;;;')).toEqual([['Annika', 'error', undefined, undefined]]);
+  expect(last[0].error).toContain('Annika Forster oder Mag. Annika Hubertus');
+  // the same person in two lines is entered once
+  expect((await found('Bertram;7-13;;;;\nBerghof;;7-13;;;')).map((r) => r[1])).toEqual(['exists', 'error']);
 });

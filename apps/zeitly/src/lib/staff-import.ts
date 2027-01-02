@@ -31,6 +31,7 @@ import { inTx } from './locks';
 import { orgRules, type UserRow } from './org';
 import { forLog } from './own-details';
 import { listQualifications } from './qualifications';
+import { plannedPeople } from './team';
 import { assertRoom } from './trial';
 import { SERVICE_YEARS } from './upcoming';
 import { insertVacationBooking } from './vacation';
@@ -93,8 +94,10 @@ export interface StaffRow {
   times?: ListedTime[];
   /** What a plan says for somebody who is there and is no time: "Di Urlaub". */
   timesOpen?: string;
-  /** Who it is, of those who are there. */
+  /** Who it is, of those who are there and can be planned. */
   userId?: string;
+  /** There, but without hours of their own, or deactivated. */
+  notPlanned?: true;
   /** The list says which part of a full week it is, so the hours depend on how long that is in the company. */
   ofFull?: true;
   /** … and the times next to it only go with that share of 40 hours. */
@@ -635,6 +638,14 @@ function parentalLeave(text: string): { from: string | null; to: string | null }
 }
 const APPRENTICE = /\blehrling(?!s\p{L})|\blehrjahr|\bauszubildende|\bazubi/iu;
 
+/** A plan on the wall says "Anna", "Huber" or "Anna H."; the full name goes before. */
+function meantBy(text: string, known: Known[]): Known[] {
+  const words = plainWords(text).map((w) => w.replace(/\.$/, ''));
+  const full = known.filter((u) => plainWords(u.name).join(' ') === words.join(' '));
+  if (full.length || !words.some((w) => w.length > 1)) return full;
+  return known.filter((u) => ((own) => words.every((w) => own.some((x) => (w.length > 1 ? x === w : x.startsWith(w)))))(plainWords(u.name)));
+}
+
 function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: string, defaults: Employment, usual: { defaultDayHours?: DayHours | null }, /** names of the departments there are, in small letters */ taken: Set<string>): StaffRow[] {
   const { columns, table } = req;
   const skip = new Set(req.skip);
@@ -651,6 +662,8 @@ function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: strin
   const sameName = (a: string, b: string) => plainWords(a).join(' ') === plainWords(b).join(' ');
   const numbers = new Map(known.filter((u) => u.personnel_no).map((u) => [u.personnel_no!.toLowerCase(), u.name]));
   const wage = table.headers.findIndex(isWageColumn);
+  const isPlan = heading('workDays') === WEEK_HEADING.toLowerCase();
+  const entered = new Set<string>();
   return table.rows.map((r, i): StaffRow => {
     const cell = (f: StaffField) => (columns[f] == null ? '' : filled(r[columns[f]!]));
     const [first, last] = [cell('firstName'), cell('lastName')];
@@ -839,13 +852,22 @@ function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: strin
     };
     const reached = email && known.find((u) => u.email?.toLowerCase() === email);
     if (reached) return there(reached);
+    if (isPlan && !email && !row.personnelNo) {
+      const meant = meantBy(name, known.filter((u) => u.active));
+      if (meant.length > 1) wrong('name', `Wer ist gemeint: ${meant.slice(0, 3).map((u) => u.name).join(' oder ')}? Bitte den Namen ergänzen`);
+      else if (meant.length && entered.has(meant[0].id)) wrong('name', `${meant[0].name} steht schon weiter oben in der Liste`);
+      else if (meant.length) {
+        entered.add(meant[0].id);
+        return there(meant[0]);
+      }
+    }
     // without an address the name decides, and the number where both have one
     const namesakes = known.filter((u) => (sameName(u.name, name) || (!!swapped && sameName(u.name, whole))) && (!row.personnelNo || !u.personnel_no || same(u.personnel_no, row.personnelNo)));
     const sure = namesakes.find((u) => (row.personnelNo && u.personnel_no) || (u.active && !row.personnelNo && !u.personnel_no));
     const namesake = sure ?? namesakes[0];
     if (!email && sure) return there(sure);
     if (email && namesake && !namesake.email) errors.push(`${namesake.name} ist schon ohne E-Mail angelegt. Bitte die Adresse dort unter „Stammdaten“ eintragen`);
-    if (!email && namesake) errors.push(`${namesake.name} gibt es schon (${[namesake.personnel_no ? `Nr. ${namesake.personnel_no}` : 'ohne Personalnummer', !namesake.active && 'deaktiviert'].filter(Boolean).join(', ')}). Ist es dieselbe Person, bitte dort ändern. Sonst bei beiden eine Personalnummer eintragen`);
+    if (!email && namesake && !(isPlan && errors.length)) errors.push(`${namesake.name} gibt es schon (${[namesake.personnel_no ? `Nr. ${namesake.personnel_no}` : 'ohne Personalnummer', !namesake.active && 'deaktiviert'].filter(Boolean).join(', ')}). Ist es dieselbe Person, bitte dort ändern. Sonst bei beiden eine Personalnummer eintragen`);
     if (!email && name) {
       const key = `${name}|${row.personnelNo ?? ''}`.toLowerCase();
       if (unreachable.has(key)) wrong('personnelNo', 'Name steht schon weiter oben in der Liste. Sind es zwei Personen, bitte Personalnummern ergänzen');
@@ -937,11 +959,17 @@ export async function importStaff(db: DbClient, s: Session, actor: AuditActor, r
   const today = toISODate(new Date(), s.org.time_zone);
   const people = async (c: DbClient) => (await c.query<Known>(`select id, name, email, role, personnel_no, active, invited_at, last_login_at from zt_users where org_id = $1`, [s.org.id])).rows;
   const departmentsOf = async (c: DbClient) => new Map((await c.query<{ id: string; name: string }>(`select id, name from zt_departments where org_id = $1`, [s.org.id])).rows.map((d) => [d.name.toLowerCase(), d.id]));
+  const onlyPlanned = async (c: DbClient, rows: StaffRow[]) => {
+    if (!rows.some((r) => r.userId)) return;
+    const planned = new Set((await plannedPeople(c, s)).map((u) => u.id));
+    for (const r of rows) if (r.userId && !planned.has(r.userId)) Object.assign(r, { userId: undefined, notPlanned: true });
+  };
   const untold = (known: Known[], rows: StaffRow[]) => known.filter((u) => u.active && u.email && !u.invited_at && !u.last_login_at && rows.some((r) => r.state !== 'error' && r.state !== 'skipped' && r.email === u.email!.toLowerCase()));
   if (req.dryRun) {
     const known = await people(db);
     const rows = readRows(req, known, today, defaults, usual, new Set((await departmentsOf(db)).keys()));
     withLeads(rows, req, known);
+    await onlyPlanned(db, rows);
     await assertRoom(db, s.org, rows.filter((r) => r.state === 'new').length);
     return { dryRun: true, rows, askVacation: asksVacation(rows), created: 0, ids: [], invitable: rows.filter((r) => r.state === 'new' && r.email).length + untold(known, rows).length, invited: 0, notSent: [] };
   }
@@ -952,6 +980,7 @@ export async function importStaff(db: DbClient, s: Session, actor: AuditActor, r
     const departments = await departmentsOf(c);
     const list = readRows(req, known, today, defaults, usual, new Set(departments.keys()));
     const leads = withLeads(list, req, known);
+    await onlyPlanned(c, list);
     if (req.longWeek === undefined && list.some((r) => r.state === 'new' && r.weeks)) throw new ApiError(400, 'Bitte angeben, ob diese Woche die lange oder die kurze ist.');
     if (req.vacationBasis === undefined && asksVacation(list)) throw new ApiError(400, 'Bitte angeben, wie die Urlaubstage in der Liste gezählt sind.');
     const ids = new Map(list.map((r) => [r.row, randomUUID()]));

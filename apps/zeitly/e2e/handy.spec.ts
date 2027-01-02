@@ -5422,12 +5422,13 @@ test('staff list with times: one tap makes them the first week of the roster', a
   const days = ['Mo', 'Di', 'Mi', 'Do', 'Fr'].map((d, i) => `${d} ${Number(addDays(next, i).slice(8))}.${Number(addDays(next, i).slice(5, 7))}.${addDays(next, i).slice(0, 4)}`);
   await page.goto('/admin/mitarbeiter/import');
   await page.waitForLoadState('networkidle');
-  await page.getByLabel('Mitarbeiterliste').fill(`Name\t${days.join('\t')}\nIvana ${tag}\t12-18\tUrlaub\t12-18\tfrei\tfrei\nEva ${tag}\t8-12\t8-12\t\t\t`);
+  await page.getByLabel('Mitarbeiterliste').fill(`Name\t${days.join('\t')}\nIvana ${tag}\t12-18\tUrlaub\t12-18\tfrei\tfrei\nEva ${tag.slice(0, 1).toUpperCase()}${tag.slice(1)}\t8-12\t8-12\t\t\t`);
   await page.getByRole('button', { name: 'Vorschau' }).click();
   await expect(page.getByTestId('staff-summary')).toContainText('2 schon vorhanden');
   await expect(week.getByLabel('Woche mit dem')).toHaveValue(next);
   await expect(week).toContainText(`Ohne Zeit, daher nicht dabei: Ivana ${tag} (Di Urlaub).`);
   await expect(page.getByRole('button', { name: 'Einladen' })).toHaveCount(0);
+  await expect(page.getByText('Wo keine Arbeitstage stehen:')).toBeHidden();
   await week.getByRole('button', { name: 'In den Dienstplan eintragen' }).click();
   await expect(week.getByRole('status')).toContainText(/^[2-4] Schichten sind in der Woche ab/);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
