@@ -144,3 +144,41 @@ it('finds people of a plan the way a plan calls them: by first name, by surname,
   // the same person in two lines is entered once
   expect((await found('Bertram;7-13;;;;\nBerghof;;7-13;;;')).map((r) => r[1])).toEqual(['exists', 'error']);
 });
+
+it('an initial is the other name, and the full name goes before the short one', async () => {
+  const [huber, thomas] = [await b.addUser('employee', 'Maria Martin'), await b.addUser('employee', 'Peter Thomas')];
+  expect(await found('Maria A.;7-13;;;;\nMaria M.;7-13;;;;')).toEqual([['Maria A.', 'new', undefined, undefined], ['Maria M.', 'exists', huber, undefined]]);
+  expect(last[1].account).toBe('Maria Martin');
+  // a first name is no surname
+  expect(await found('Thomas;7-13;;;;')).toEqual([['Thomas', 'new', undefined, undefined]]);
+  expect(await found('Peter;7-13;;;;')).toEqual([['Peter', 'exists', thomas, undefined]]);
+  // the line with the full name is the one for her
+  expect((await found('Maria;7-13;;;;\nMaria Martin;;7-13;;;')).map((r) => r.slice(0, 3))).toEqual([['Maria', 'error', undefined], ['Maria Martin', 'exists', huber]]);
+});
+
+it('both parts of a day next to a day off, and what has no time is named', async () => {
+  const doris = await b.addUser('employee', 'Doris Doppel');
+  await b.addUser('employee', 'Otto Offen');
+  await found('Doris;8-12, 13-17;8-12, 13-17;Urlaub;8-12, 13-17;8-12\nOtto;ab 8;ab 8;;;');
+  expect(last[0].times).toEqual([shift([1, 2, 4, 5], '08:00', '12:00'), shift([1, 2, 4], '13:00', '17:00')]);
+  expect(last.map((r) => r.timesOpen)).toEqual(['Mi Urlaub', 'Mo-Di ab 8']);
+  expect((await enter([{ userId: doris, times: last[0].times! }])).body).toMatchObject({ added: 7, left: 0 });
+});
+
+it('somebody twice in the plan is said in the list, also by number', async () => {
+  await b.addUser('employee', 'Nora Nummer');
+  await b.db.query(`update zt_users set personnel_no = '77' where name = 'Nora Nummer'`);
+  const t = (await post({ text: 'Nr;Name;Mo;Di;Mi\n77;Nora Nummer;8-12;8-12;\n77;Nora Nummer;;;8-12' }, importApi)).body;
+  const rows = (await post({ table: t.table, columns: t.columns, skip: t.skip }, importApi)).body.rows as StaffRow[];
+  expect(rows.map((r) => r.state)).toEqual(['exists', 'error']);
+  expect(rows[1].error).toContain('steht schon weiter oben');
+});
+
+it('the largest plan is checked quickly', async () => {
+  const times = Array.from({ length: 21 }, (_, i) => shift([1, 2, 3, 4, 5, 6, 7], `${String(i).padStart(2, '0')}:00`, `${String(i).padStart(2, '0')}:30`));
+  const people = [];
+  for (let i = 0; i < 40; i++) people.push({ userId: await b.addUser('employee', `Viel ${i}`), times });
+  const from = performance.now();
+  expect((await enter(people)).status).toBe(200);
+  expect(performance.now() - from).toBeLessThan(6000);
+}, 30_000);

@@ -59,9 +59,11 @@ export async function weekFromList(db: DbClient, s: Session, actor: AuditActor, 
     const off = (await listOrgAbsences(c, s.org.id, monday, sunday, 'approved')).filter((a) => !a.half_day);
     const holidays = holidayMap(yearsInRange(monday, sunday), orgRules(s.org).extraHolidays);
     const listed = people.flatMap((p) => p.times.flatMap((t) => t.days.map((d) => ({ ...t, user_id: p.userId, date: addDays(monday, d - 1) }))));
+    const byDay = new Map<string, typeof listed>();
+    for (const x of listed) byDay.set(`${x.user_id} ${x.date}`, [...(byDay.get(`${x.user_id} ${x.date}`) ?? []), x]);
     for (const x of listed) {
       if (x.start === x.end || net(x) <= 0) throw new ApiError(400, 'Beginn, Ende und Pause ergeben keine Schicht.');
-      if (listed.some((y) => y !== x && y.user_id === x.user_id && y.date === x.date && from(y) < to(x) && from(x) < to(y))) throw new ApiError(400, 'Zeiten einer Person überschneiden sich.');
+      if (byDay.get(`${x.user_id} ${x.date}`)!.some((y) => y !== x && from(y) < to(x) && from(x) < to(y))) throw new ApiError(400, 'Zeiten einer Person überschneiden sich.');
     }
     const whole = new Map<string, number>();
     for (const x of listed) whole.set(`${x.user_id} ${x.date}`, (whole.get(`${x.user_id} ${x.date}`) ?? 0) + net(x));

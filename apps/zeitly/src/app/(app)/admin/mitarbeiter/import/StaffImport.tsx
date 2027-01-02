@@ -265,7 +265,7 @@ function StaffImportOpen({ plan, building, weekly, usual, year, midMonth, rules 
   const away = (done && result.rows.filter((r) => r.state === 'new').flatMap((r, i) => (r.away ? [{ id: result.ids[i], name: r.name, away: r.away }] : []))) || [];
   const made = (done && result.rows.filter((r) => r.state === 'new').flatMap((r, i) => (r.times && result.ids[i] ? [{ id: result.ids[i], name: r.name, times: r.times }] : []))) || [];
   // the next plan of people who are there: at once, or together with the new ones as soon as these are there too
-  const timed = result && (done || count('new') === 0) ? [...made, ...result.rows.flatMap((r) => (r.state === 'exists' && r.userId && r.times ? [{ id: r.userId, name: r.name, times: r.times, open: r.timesOpen }] : []))] : [];
+  const timed = result && (done || count('new') === 0) ? [...made, ...result.rows.flatMap((r) => (r.state === 'exists' && r.userId && r.times ? [{ id: r.userId, name: r.account ?? r.name, times: r.times, open: r.timesOpen }] : []))] : [];
   const apprentices = result?.rows.filter((r) => r.state === 'new' && r.ageUnknown).map((r) => r.name) ?? [];
   const offered = papers.found.filter((i) => !Object.values(columns).includes(i));
   /** The first few jobs, as they stand in the list. */
@@ -573,7 +573,7 @@ function StaffImportOpen({ plan, building, weekly, usual, year, midMonth, rules 
                     </td>
                     <td>{r.personnelNo ?? '–'}</td>
                     <td className="text-right tabular-nums">{r.state === 'new' ? fmtH(r.weeklyMinutes) : '–'}</td>
-                    <td className={r.state === 'exists' ? 'min-w-[9rem]' : 'whitespace-nowrap'}>{r.state === 'new' ? daysOf(r) : r.state === 'exists' && r.times ? describeTimes(r.times) : '–'}</td>
+                    <td className={r.state === 'exists' ? 'min-w-[9rem]' : 'whitespace-nowrap'}>{r.state === 'new' ? daysOf(r) : r.state === 'exists' && (r.times || r.timesOpen) ? [r.times && describeTimes(r.times), r.timesOpen].filter(Boolean).join(', ') : '–'}</td>
                     <td className="tabular-nums">{r.state === 'new' ? (r.startDate ? fmtDate(r.startDate) : 'offen') : '–'}</td>
                     <td className="text-right tabular-nums">{r.state === 'new' ? fmtNumber(r.vacationDays) : '–'}
                       {r.vacationLeft !== null && r.state === 'new' && <div className="text-xs text-muted">{fmtNumber(r.vacationLeft)} offen</div>}
@@ -586,7 +586,7 @@ function StaffImportOpen({ plan, building, weekly, usual, year, midMonth, rules 
             </table>
           </div>
           {done && away.length > 0 && <ListedAbsences people={away} />}
-          {timed.length > 0 && <ListedWeek key={JSON.stringify(timed)} people={timed} without={result.rows.filter((r) => r.notPlanned && r.times).map((r) => r.name)} week={source.week ?? plan} today={toISODate(new Date(), 'Europe/Vienna')} />}
+          {timed.length > 0 && <ListedWeek key={JSON.stringify(timed)} people={timed} untimed={result.rows.filter((r) => r.state === 'exists' && !r.notPlanned && !r.times && r.timesOpen).map((r) => ({ name: r.account ?? r.name, open: r.timesOpen! }))} without={result.rows.filter((r) => r.notPlanned && r.times).map((r) => r.name)} week={source.week ?? plan} today={toISODate(new Date(), 'Europe/Vienna')} />}
           {done ? (
             <div className="mt-4 flex flex-wrap gap-2">
               <Link href="/admin/mitarbeiter" className="btn-primary">

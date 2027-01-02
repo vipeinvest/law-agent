@@ -12,9 +12,9 @@ const clock = (t: string) => t.replace(/^0/, '');
 export const describeTimes = (times: ListedTime[]) => times.map((t) => `${describeDays(t.days)} ${clock(t.start)}–${clock(t.end === '00:00' ? '24:00' : t.end)}`).join(', ');
 
 /** The times of the list as a week of the roster, for people who are there now. */
-export const ListedWeek = whileOpen(function ListedWeek({ people, without, today, week }: { /** there, but not in the roster */ without: string[]; people: Array<{ id: string; name: string; times: ListedTime[]; open?: string }>; today: string; /** the Monday the list names */ week: string | null }) {
+export const ListedWeek = whileOpen(function ListedWeek({ people, untimed, without, today, week }: { /** there, but nothing in the plan is a time */ untimed: Array<{ name: string; open: string }>; /** there, but not in the roster */ without: string[]; people: Array<{ id: string; name: string; times: ListedTime[]; open?: string }>; today: string; /** the Monday the list names */ week: string | null }) {
   const [date, setDate] = useState(week ?? addDays(weekStart(today), 7));
-  const open = people.filter((p) => p.open);
+  const open = [...people.filter((p) => p.open), ...untimed];
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<WeekFromList | null>(null);
   const [error, setError] = useState('');

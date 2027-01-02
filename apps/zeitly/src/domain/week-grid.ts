@@ -5,22 +5,33 @@ import type { ISODate } from './types';
 /** The plan of a week: a column for each day, with times, hours or a cross in it. */
 const SHORT = ['mo', 'di', 'mi', 'do', 'fr', 'sa', 'so'];
 const LABEL = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
-const DATE = '\\d{1,2}\\.\\s?\\d{1,2}\\.?(?:\\s?\\d{2,4})?';
+const DATE = '(?:\\d{4}-\\d\\d-\\d\\d|\\d{1,2}\\.\\s?\\d{1,2}\\.?(?:\\s?\\d{2,4})?)';
 const HEADING = new RegExp(`^(?:(mo)(?:ntag)?|(di)(?:enstag)?|(mi)(?:ttwoch)?|(do)(?:nnerstag)?|(fr)(?:eitag)?|(sa)(?:mstag)?|(so)(?:nntag)?)\\.?,?\\s*(?:\\(?${DATE}\\)?)?$`, 'i');
-/** 1 = Monday */
-const weekday = (heading: string): number => SHORT.indexOf((HEADING.exec(heading.trim())?.slice(1).find(Boolean) ?? '').toLowerCase()) + 1;
+const tidy = (c: string) => c.trim().replace(/\s+/g, ' ');
+/** 1 = Monday. Excel gives a date cell as 2027-01-18. */
+const weekday = (heading: string): number => {
+  const h = heading.trim();
+  const date = /^\d{4}-\d\d-\d\d$/.test(h) && readDate(h, 2000);
+  return date ? isoWeekday(date) : SHORT.indexOf((HEADING.exec(h)?.slice(1).find(Boolean) ?? '').toLowerCase()) + 1;
+};
 
-const FREE = /^(?:frei|[-–—/]+)?$/i;
+const FREE = /^(?:frei|[-–—/]+|0(?:[.,:]0+)?(?: ?h)?)?$/i;
 const CROSS = /^[x✓✔]$/i;
-const LENGTH = /^(\d{1,2}(?:[.,]\d{1,2})?)\s*(?:h|std\.?|stunden?)?$/i;
-const RANGE = /(\d{1,2}(?:[:.]\d{2})?)\s*(?:uhr|h)?\s*(?:[-–—]|bis)\s*(\d{1,2}(?:[:.]\d{2})?)(?:\s*(?:uhr|h)(?!\p{L}))?/giu;
+const SCHOOL = /^(?:berufsschule|schule|bs)$/i;
+const NUMBER = /^\d{1,2}(?:[.,]\d{1,2})?$/;
+const LENGTH = /^(\d{1,2}(?:[.,]\d{1,2})?) ?(?:h|std\.?|stunden?)?$/i;
+const RANGE = /(\d{1,2}(?:[:.]\d{2})?) ?(?:uhr|h)? ?(?:[-–—]|bis) ?(\d{1,2}(?:[:.]\d{2})?)(?: ?(?:uhr|h)(?!\p{L}))?/giu;
+/** "0800-1600" */
+const FOUR_DIGITS = /(?<!\d)([01]\d|2[0-4])([0-5]\d) ?[-–—] ?([01]\d|2[0-4])([0-5]\d)(?!\d)/g;
+/** Three shifts as the face of a clock shows them. */
+const ON_THE_CLOCK: Record<string, string> = { '6-2': '6-14', '2-10': '14-22', '10-6': '22-6' };
+const rangesIn = (t: string) => [...t.matchAll(RANGE)].map((m) => `${m[1]}-${m[2]}`);
 /** The cell as the work days of a list say it; null: something else. */
-function said(cell: string): string | null {
-  const t = cell.trim();
+function said(t: string): string | null {
   if (CROSS.test(t)) return '';
   const length = LENGTH.exec(t);
   if (length) return `${length[1]} h`;
-  const times = [...t.matchAll(RANGE)].map((m) => `${m[1]}-${m[2]}`);
+  const times = rangesIn(t);
   return times.length && /^(?:[\s,;/+&]|und|u\.)*$/i.test(t.replace(RANGE, '')) ? times.join(' und ') : null;
 }
 
@@ -36,36 +47,76 @@ function weekIn(headers: string[]): { first: number; days: number[] } | null {
   return ordered && days.length > 2 ? { first, days } : null;
 }
 
+/** A line with the dates of the days, one day after the other: "8.5" three times is a length. */
+function datesBelow(cells: string[], days: number[]): boolean {
+  const dates = cells.map((c) => (new RegExp(`^${DATE}$`).test(c.trim()) ? (/^\d{4}-/.test(c.trim()) ? c.trim().slice(5).split('-').reverse() : c.split('.')).slice(0, 2).map(Number) : null));
+  // a day after the other, over the end of a month as well
+  return dates.every((d, i) => d && (!i || !dates[i - 1] || d[0] - dates[i - 1]![0] === days[i] - days[i - 1] || (d[0] < 7 && dates[i - 1]![0] > 21)));
+}
+/** More headings above or below the line of the days belong to a table of their own, unless the dates stand there too. */
+export const ownTable = (headers: string[], row: string[]): boolean => {
+  const week = weekIn(headers);
+  return !!week && !weekIn(row) && !datesBelow(week.days.map((_, i) => row[week.first + i] ?? ''), week.days);
+};
+
+/** So that the days of a week stay a text of a list: a remark may be as long as it likes. */
+const short = (t: string) => (t.length > 50 ? `${t.slice(0, 49)}…` : t);
+const spans = (days: number[]) => {
+  const out: Array<{ from: number; to: number }> = [];
+  for (const d of days) {
+    const last = out.at(-1);
+    if (last?.to === d - 1) last.to = d;
+    else out.push({ from: d, to: d });
+  }
+  return out.map((g) => `${LABEL[g.from - 1]}${g.to > g.from ? `-${LABEL[g.to - 1]}` : ''}`);
+};
+
 /** One column instead of one for each day: "Mo-Do 8-12, Fr 8-13". Other tables, such as a roster with letters for its duties, stay as they are. */
 export function mergeWeek(headers: string[], rows: string[][]): { headers: string[]; rows: string[][] } {
   const week = weekIn(headers);
   if (!week) return { headers, rows };
   const { first, days } = week;
-  const cells = (r: string[]) => days.map((_, i) => r[first + i] ?? '');
-  // the dates of the days may stand in a line of their own
-  let people = rows.filter((r) => !cells(r).every((c) => new RegExp(`^${DATE}$`).test(c.trim())));
+  const inWeek = (i: number) => i >= first && i < first + days.length;
+  const raw = (r: string[]) => days.map((_, i) => r[first + i] ?? '');
+  // the dates of the days may stand in a line of their own, or next to the other headings
+  const dates = rows.find((r) => datesBelow(raw(r), days));
+  const names = Array.from({ length: Math.max(headers.length, dates?.length ?? 0) }, (_, i) => headers[i]?.trim() || (inWeek(i) ? '' : (dates?.[i] ?? '')));
+  const people = rows.filter((r) => r !== dates).map((r) => r.map((c, i) => (inWeek(i) ? tidy(c).replace(FOUR_DIGITS, '$1:$2-$3:$4') : c)));
+  const put = (change: (c: string) => string) => people.forEach((r) => r.forEach((c, i) => inWeek(i) && (r[i] = change(c))));
+  const all = () => people.flatMap(raw).filter((c) => !FREE.test(c));
   // next to times "F" is free, but the early duty where others have "S" or "N"
-  const letters = people.flatMap(cells).map((c) => c.trim().toUpperCase()).filter((c) => /^\p{L}$/u.test(c));
-  if (letters.includes('F') && letters.every((c) => 'FUK'.includes(c))) people = people.map((r) => r.map((c, i) => (i >= first && i < first + days.length && /^f$/i.test(c.trim()) ? '' : c)));
-  const filled = people.flatMap(cells).filter((c) => !FREE.test(c.trim()));
-  if (!filled.length || filled.filter((c) => said(c) != null).length * 2 <= filled.length) return { headers, rows };
+  const letters = all().map((c) => c.toUpperCase()).filter((c) => /^\p{L}$/u.test(c));
+  if (letters.includes('F') && letters.every((c) => 'FUKX'.includes(c))) put((c) => (/^f$/i.test(c) ? 'frei' : c));
+  const numbers = all().filter((c) => NUMBER.test(c));
+  if (numbers.length && !all().some((c) => rangesIn(c).length) && numbers.every((c) => Number(c.replace(',', '.')) <= 3)) {
+    // 1 and 2 are the shifts, and 1 alone is a cross
+    if (numbers.some((c) => c !== '1')) return { headers, rows };
+    put((c) => (c === '1' ? 'x' : c));
+  }
+  if (new Set(all().flatMap(rangesIn).filter((t) => ON_THE_CLOCK[t])).size > 1) put((c) => c.replace(RANGE, (t, from, to) => ON_THE_CLOCK[`${from}-${to}`] ?? t));
+  const school = (c: string) => SCHOOL.test(c);
+  const filled = all();
+  if (filled.every(school) || filled.filter((c) => school(c) || said(c) != null).length * 2 <= filled.length) return { headers, rows };
   const joined = (r: string[]) => {
-    const own = cells(r);
+    const own = raw(r);
+    const at = days.filter((_, i) => school(own[i]));
+    const works = own.map((c) => !FREE.test(c) && !school(c));
+    if (!works.some(Boolean)) return at.length ? 'Mo-Fr, Berufsschule geblockt' : own.some((c) => /^frei$/i.test(c)) ? 'frei' : '';
     const parts = own.map(said);
-    const open = own.some((c, i) => !FREE.test(c.trim()) && parts[i] == null) || (parts.includes('') && parts.some(Boolean));
-    const groups: Array<{ from: number; to: number; text: string }> = [];
+    const open = own.some((_, i) => works[i] && parts[i] == null) || (parts.includes('') && parts.some(Boolean));
+    const groups: Array<{ days: number[]; text: string }> = [];
     own.forEach((c, i) => {
-      if (FREE.test(c.trim())) return;
-      // "u" alone would be read as "und"
-      const text = open ? c.trim().replace(/^u$/i, 'Urlaub') : parts[i]!;
+      if (!works[i]) return;
+      // "u" alone would be read as "und", and a comma would begin another day
+      const text = (open && !parts[i] ? short(c.replace(/^u$/i, 'Urlaub').replace(/^k$/i, 'krank').replace(/\s*,\s*/g, ' ')) : parts[i])!;
       const last = groups.at(-1);
-      if (last && last.to === days[i] - 1 && last.text === text) last.to = days[i];
-      else groups.push({ from: days[i], to: days[i], text });
+      if (last && last.days.at(-1) === days[i] - 1 && last.text === text) last.days.push(days[i]);
+      else groups.push({ days: [days[i]], text });
     });
-    return groups.map((g) => `${LABEL[g.from - 1]}${g.to > g.from ? `-${LABEL[g.to - 1]}` : ''}${g.text && ` ${g.text}`}`).join(', ');
+    return [...groups.map((g) => `${spans(g.days)[0]}${g.text && ` ${g.days.length > 1 && LENGTH.test(g.text) ? 'je ' : ''}${g.text}`}`), ...(at.length ? [`Berufsschule ${spans(at).join(', ')}`] : [])].join(', ');
   };
-  const put = (r: string[], text: string) => [...Array.from({ length: first }, (_, i) => r[i] ?? ''), text, ...r.slice(first + days.length)];
-  return { headers: put(headers, WEEK_HEADING), rows: people.map((r) => put(r, joined(r))) };
+  const merge = (r: string[], text: string) => [...Array.from({ length: first }, (_, i) => r[i] ?? ''), text, ...r.slice(first + days.length)];
+  return { headers: merge(names, WEEK_HEADING), rows: people.map((r) => merge(r, joined(r))) };
 }
 
 const near = (today: ISODate) => (a: ISODate, b: ISODate) => Math.abs(Date.parse(a) - Date.parse(today)) - Math.abs(Date.parse(b) - Date.parse(today));
@@ -75,7 +126,11 @@ export function weekOf(lines: string[][], today: ISODate): ISODate | null {
   if (at < 0) return null;
   const { first, days } = weekIn(lines[at])!;
   const year = Number(today.slice(0, 4));
-  const dated = [at, at + 1, at - 1].flatMap((i) => days.map((day, k) => ({ day, text: lines[i]?.[first + k] ?? '' }))).flatMap(({ day, text }) => {
+  const cells = (i: number) => days.map((_, k) => lines[i]?.[first + k] ?? '');
+  // below and above only a line of dates: "8.00-12.00" is none
+  const dated = [at, ...[at + 1, at - 1].filter((i) => datesBelow(cells(i), days))].flatMap((i) => days.map((day, k) => ({ day, text: cells(i)[k] }))).flatMap(({ day, text }) => {
+    const iso = /\d{4}-\d\d-\d\d/.exec(text)?.[0];
+    if (iso) return [((d) => d && isoWeekday(d) === day ? weekStart(d) : null)(readDate(iso, 2000))];
     const m = /(\d{1,2})\.\s?(\d{1,2})\.?(?:\s?(\d{4}|\d{2})(?!\d))?/.exec(text);
     if (!m) return [];
     const fitting = (m[3] ? [m[3]] : [year - 1, year, year + 1]).map((y) => readDate(`${m[1]}.${m[2]}.${y}`, 2000)).filter((d): d is ISODate => !!d && isoWeekday(d) === day && (!!m[3] || Math.abs(Date.parse(d) - Date.parse(today)) < 200 * 86_400_000)).sort(near(today));

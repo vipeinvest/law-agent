@@ -1285,3 +1285,48 @@ describe('dashes, groups and first days that mean something else', () => {
     expect((await rows('Nachname Vorname;Std\nHerr Hans Peter;40\nAhorn Anna;40')).map((r: string) => r.split('|')[0])).toEqual(['Hans Peter Herr', 'Anna Ahorn']);
   });
 });
+
+describe('lists around a plan and lists with dashes', () => {
+  const rows = async (text: string) => {
+    const { table, columns, skip } = await read(text);
+    return (await post({ table, columns, skip })).rows.filter((r: StaffRow) => r.state !== 'skipped') as StaffRow[];
+  };
+  const said = (list: StaffRow[]) => list.map((r) => r.error ?? [r.name, r.weeklyMinutes / 60, r.workDays.join(''), r.department, r.startDate].map((x) => x ?? '').join('|'));
+  it('an apprentice in a plan is at school on the days that say so', async () => {
+    const [lena] = await rows('Name;Mo;Di;Mi;Do;Fr;Std\nLena Lehr;BS;8-16;8-16;8-16;8-16;40\nAnton Alt;8-16;8-16;8-16;8-16;8-16;40');
+    expect(lena).toMatchObject({ away: { type: 'training', weekdays: [1] }, times: [{ days: [2, 3, 4, 5], start: '08:00', end: '16:00' }] });
+    // without hours the day at school is as long as the others
+    const [alone] = await rows('Name;Mo;Di;Mi;Do;Fr\nLena Lehr;BS;8-16;8-16;8-16;8-16\nAnton Alt;8-16;8-16;8-16;8-16;8-16');
+    expect(alone).toMatchObject({ weeklyMinutes: 2250, away: { weekdays: [1] }, times: [{ days: [2, 3, 4, 5], breakMinutes: 30 }] });
+  });
+  it('the opening hours above a list leave it alone', async () => {
+    for (const first of ['', 'Geschäft'])
+      expect(said(await rows(`Öffnungszeiten;Mo;Di;Mi;Do;Fr;Sa\n${first};8-18;8-18;8-18;8-18;8-18;9-12\nName;Std;Eintritt\nAdam Ahorn;20;1.9.2020\nTom Berg;38,5;1.3.2021`)).slice(-2)).toEqual(['Adam Ahorn|20|12345||2020-09-01', 'Tom Berg|38.5|12345||2021-03-01']);
+  });
+  it('two heading lines keep the headings of the second', async () => {
+    expect(said(await rows(';;;;;Mo;Di;Mi;Do;Fr\nName;E-Mail;Wochenstunden;Eintritt;Abteilung;11.1.;12.1.;13.1.;14.1.;15.1.\nAdam Ahorn;a@ahorn.at;25;1.9.2015;Küche;8-13;8-13;8-13;8-13;8-13'))).toEqual(['Adam Ahorn|25|12345|Küche|2015-09-01']);
+  });
+  it('somebody who is free all week has no days to read', async () => {
+    expect(said(await rows('Name;Mo;Di;Mi;Do;Fr\nAdam;8-12;8-12;8-12;8-12;8-12\nBen;frei;frei;frei;frei;frei'))).toEqual(['Adam|20|12345||', 'Ben|40|12345||']);
+  });
+  it('a surname in front with its comma does not turn off the dashes', async () => {
+    for (const [a, b, names] of [
+      ['Huber, Anton', 'Yildiz, Ayşegül', ['Anton Huber', 'Ayşegül Yildiz']],
+      ['Maier Koch, Edith', 'Huber, Zsófia', ['Edith Maier Koch', 'Zsófia Huber']],
+      ['Anton Huber, MSc', 'Edith Koch', ['Anton Huber, MSc', 'Edith Koch']],
+    ] as const)
+      expect(said(await rows(`${a} - Küche - 20 Std\n${b} - Service - 30 Std`)).map((r) => r.split('|').slice(0, 2).join('|'))).toEqual([`${names[0]}|20`, `${names[1]}|30`]);
+  });
+  it('times of a day with dashes, also with "h" and in two parts', async () => {
+    const list = await rows('Adam Ahorn - Küche - Mo-Fr 9 - 15 h - 30 Std\nBert Birke - Küche - Mo-Fr 9 - 15 h - 30 Std');
+    expect(list.map((r) => [r.weeklyMinutes, r.times?.[0].start, r.times?.[0].end])).toEqual([[1800, '09:00', '15:00'], [1800, '09:00', '15:00']]);
+    for (const and of [' und ', ', ']) expect((await rows(`Adam Ahorn - Küche - Mo-Fr 8 - 12${and}13 - 17 - 40 Std\nBert Birke - Küche - Mo-Fr 8 - 12${and}13 - 17 - 40 Std`)).map((r) => [r.weeklyMinutes, r.times?.length])).toEqual([[2400, 2], [2400, 2]]);
+  });
+  it('"Dienstantritt" goes before the beginning of something else', async () => {
+    for (const [other, value] of [['Ausbildungsbeginn', '1.9.2012'], ['Arbeitsbeginn', '07:00'], ['Arbeitsbeginn', '7 Uhr']]) expect(said(await rows(`Name;Std;Dienstantritt;${other}\nAdam Ahorn;40;1.9.2015;${value}\nBert Birke;40;1.9.2016;${value}`))).toEqual(['Adam Ahorn|40|12345||2015-09-01', 'Bert Birke|40|12345||2016-09-01']);
+  });
+  it('"Herr" goes where a first name does not follow', async () => {
+    expect(said(await rows('Name Vorname;Std\nHerr Huber Franz;40\nAhorn Adam;40')).map((r) => r.split('|')[0])).toEqual(['Franz Huber', 'Adam Ahorn']);
+    expect(said(await rows('Nachname, Vorname;Std\nHerr Huber, Franz;40\nAhorn, Adam;40')).map((r) => r.split('|')[0])).toEqual(['Franz Huber', 'Adam Ahorn']);
+  });
+});
