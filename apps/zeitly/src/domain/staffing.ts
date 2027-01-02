@@ -111,6 +111,44 @@ export function shiftsForGaps(gaps: StaffingGap[]): Array<Omit<GapShift, 'date'>
   return [...out.values()];
 }
 
+type GapOf = StaffingGap & { rule: StaffingRule };
+/** Nobody comes for so little when the hours before or after it need somebody as well. */
+const SHORT = 180;
+const JOINED = 600;
+/**
+ * Two rules for one place leave pieces: an hour in the morning, six with a qualification, two in the afternoon. One person
+ * fills them all, so they are one gap, of the rule with the qualification; `part` is the time it is asked for.
+ */
+export function joinGaps<T extends GapOf>(gaps: T[]): Array<T & { part?: { start: string; end: string } }> {
+  type Unit = { g: T; from: number; to: number; part?: Span };
+  const place = (r: StaffingRule) => `${r.projectId} ${r.departmentId}`;
+  const units = gaps
+    .flatMap((g) => Array.from({ length: g.missing }, (): Unit => ((s) => ({ g, from: s[0], to: s[1], ...(g.rule.qualificationId && { part: s }) }))(span(0, g.start, g.end))))
+    .sort((a, b) => a.from - b.from || a.to - b.to);
+  const out: Unit[] = [];
+  for (const u of units) {
+    const before = out.find((x) =>
+      x.to === u.from && x.g.date === u.g.date && place(x.g.rule) === place(u.g.rule)
+      && Math.min(x.to - x.from, u.to - u.from) < SHORT && u.to - x.from <= JOINED
+      && (!x.g.rule.qualificationId || !u.g.rule.qualificationId || x.g.rule.qualificationId === u.g.rule.qualificationId));
+    if (!before) {
+      out.push({ ...u });
+      continue;
+    }
+    before.to = u.to;
+    if (u.part) before.part = [before.part?.[0] ?? u.part[0], u.part[1]];
+    if (u.g.rule.qualificationId) before.g = u.g;
+  }
+  const found = new Map<string, T & { part?: { start: string; end: string } }>();
+  for (const { g, from, to, part } of out) {
+    const inside = part && (part[0] !== from || part[1] !== to) ? { start: clock(part[0]), end: clock(part[1]) } : undefined;
+    const key = [g.date, clock(from), clock(to), g.ruleId, inside?.start, inside?.end].join(' ');
+    if (found.has(key)) found.get(key)!.missing++;
+    else found.set(key, { ...g, start: clock(from), end: clock(to), missing: 1, ...(inside && { part: inside }) });
+  }
+  return [...found.keys()].sort().map((k) => found.get(k)!);
+}
+
 interface OpenThere {
   date: ISODate;
   start: string;

@@ -1333,5 +1333,24 @@ test('a petrol station: the list says what marginal staff may work, and who step
   await page.getByRole('button', { name: 'Automatisch besetzen' }).click();
   await page.getByRole('dialog').getByRole('button', { name: '6 Schichten besetzen' }).click();
   await expect(page.getByRole('status').filter({ hasText: '6 Schichten eingeteilt' })).toBeVisible({ timeout: 20_000 });
+  // a week later two are needed from seven to four, and from eight to two somebody who may sell tobacco: one shift each, not pieces of an hour
+  const post = async (url: string, data: object) => {
+    const r = await ctx.request.post(url, { data });
+    expect(r.ok(), await r.text()).toBe(true);
+    return r.json();
+  };
+  const [[, north]] = sites;
+  const { qualification } = await post('/api/admin/qualifications', { name: 'Trafik' });
+  const rule = { departmentId: north, days: [4], holidays: true, people: 1 };
+  await post('/api/admin/staffing', { ...rule, start: '07:00', end: '16:00', people: 2 });
+  await post('/api/admin/staffing', { ...rule, start: '08:00', end: '14:00', qualificationId: qualification.id });
+  await page.goto(`/admin/dienstplan?w=${monday}&abt=${north}`);
+  const gaps = page.getByTestId('staffing-gaps');
+  await expect(gaps.getByRole('button', { name: /^07:00–16:00/ })).toHaveText([/1 Person$/, /1 Person, von 08:00 bis 14:00 mit „Trafik“/]);
+  await expect(gaps.getByRole('button', { name: /^\d\d:/ })).toHaveCount(2);
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/luecken.png`, fullPage: true });
+  await gaps.getByRole('button', { name: 'Alle als offene Schichten eintragen' }).click();
+  await expect(page.getByText('2 offene Schichten eingetragen.')).toBeVisible();
+  await expect(gaps).toHaveCount(0);
   await ctx.close();
 });

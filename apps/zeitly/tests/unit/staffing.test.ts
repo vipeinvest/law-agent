@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { describeStaffing, openForGap, shiftsForGap, shiftsForGaps, staffingGaps, type StaffingRule } from '@/domain/staffing';
+import { describeStaffing, joinGaps, openForGap, shiftsForGap, shiftsForGaps, staffingGaps, type StaffingRule } from '@/domain/staffing';
 
 const MONDAY = '2027-03-01';
 const rule = (more: Partial<StaffingRule> = {}): StaffingRule => ({ id: 'r', departmentId: null, projectId: null, days: [1], holidays: false, start: '09:00', end: '18:00', people: 1, ...more });
@@ -76,5 +76,34 @@ describe('a qualification is added to an open shift that stands there already', 
     expect(ids([x('a', '18:00', '06:00', { projectId: 'other' })], { start: '18:00', end: '06:00' })).toEqual([]);
     expect(ids([x('a', '18:00', '06:00', { needs: ['aid'] })], { start: '18:00', end: '06:00' })).toEqual([]);
     expect(openForGap(gap, { ...r, qualificationId: null }, [x('a', '00:00', '12:00'), x('b', '12:00', '00:00')])).toEqual([]);
+  });
+});
+
+describe('gaps that one person fills', () => {
+  const rule = (id: string, more: object = {}) => ({ id, departmentId: 'sun', projectId: null, days: [1, 2, 3, 4, 5], holidays: false, start: '07:00', end: '16:00', people: 2, qualificationId: null, qualification: null, ...more });
+  const all = rule('all');
+  const teacher = rule('teacher', { start: '08:00', end: '14:00', people: 1, qualificationId: 'q', qualification: 'Pädagogin' });
+  const gap = (r: ReturnType<typeof rule>, start: string, end: string, missing = 1, date = '2027-01-11') => ({ ruleId: r.id, rule: r, date, start, end, missing });
+  const said = (gaps: ReturnType<typeof gap>[]) => joinGaps(gaps).map((g) => [g.date.slice(8), g.start, g.end, g.missing, g.ruleId, g.part && `${g.part.start}-${g.part.end}`].filter((x) => x !== undefined).join(' '));
+
+  it('joins an hour before and after to one shift, with the qualification for the time it is asked for', () => {
+    expect(said([gap(all, '07:00', '08:00'), gap(all, '13:00', '16:00'), gap(all, '14:00', '16:00'), gap(teacher, '08:00', '14:00')])).toEqual(['11 07:00 16:00 1 teacher 08:00-14:00', '11 13:00 16:00 1 all']);
+    expect(said([gap(all, '07:00', '08:00', 2), gap(teacher, '08:00', '14:00', 1)])).toEqual(['11 07:00 08:00 1 all', '11 07:00 14:00 1 teacher 08:00-14:00']);
+  });
+  it('keeps apart what is a shift of its own, lies elsewhere, asks for two things or would get too long', () => {
+    const nurse = rule('nurse', { qualificationId: 'n' });
+    for (const two of [
+      [gap(all, '06:00', '10:00'), gap(all, '10:00', '14:00')],
+      [gap(all, '07:00', '08:00'), gap(rule('moon', { departmentId: 'moon' }), '08:00', '14:00')],
+      [gap(nurse, '07:00', '08:00'), gap(teacher, '08:00', '14:00')],
+      [gap(all, '06:00', '08:00'), gap(all, '08:00', '17:00')],
+      [gap(all, '07:00', '08:00'), gap(all, '09:00', '12:00')],
+      [gap(all, '07:00', '08:00'), gap(all, '08:00', '12:00', 1, '2027-01-12')],
+    ])
+      expect(said(two)).toEqual(two.map((g) => `${g.date.slice(8)} ${g.start} ${g.end} 1 ${g.ruleId}`).sort());
+  });
+  it('a gap around the clock and one over midnight stay as they are', () => {
+    expect(said([gap(all, '06:00', '06:00')])).toEqual(['11 06:00 06:00 1 all']);
+    expect(said([gap(all, '20:00', '22:00'), gap(all, '22:00', '04:00')])).toEqual(['11 20:00 04:00 1 all']);
   });
 });
