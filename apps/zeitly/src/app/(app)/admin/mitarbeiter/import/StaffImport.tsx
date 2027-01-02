@@ -296,29 +296,31 @@ function StaffImportOpen({ plan, team, building, weekly, usual, year, midMonth, 
   }
 
   const free = result?.rows.filter((r) => r.state === 'new' && r.free) ?? [];
-  const marginal = result?.rows.filter((r) => r.state === 'new' && r.marginal) ?? [];
-  const inTurn = !!result?.rows.some((r) => r.state === 'new' && r.weeks);
+  const marginal = result?.rows.filter((r) => starts(r) && r.marginal) ?? [];
+  const inTurn = !!result?.rows.some((r) => starts(r) && r.weeks && !r.weeksKept);
   // the one for whom it would be the most vacation shows what is meant
   const most = result?.askVacation ? result.rows.flatMap((r) => (starts(r) && r.vacationSaid ? [{ name: r.name, said: r.vacationSaid }] : [])).sort((a, b) => b.said.days / b.said.perWeek - a.said.days / a.said.perWeek)[0] : undefined;
-  const longer = result?.rows.filter((r) => r.state === 'new' && beyondWeek({ ...DEFAULT_EMPLOYMENT, weeklyMinutes: r.weeklyMinutes, readinessWeekMinutes: readiness && r.weeklyMinutes > 2400 ? Math.max(READINESS_WEEK, r.weeklyMinutes) : undefined }, rules) > 0) ?? [];
-  const drivers = result?.rows.filter((r) => r.state === 'new' && r.driver) ?? [];
-  const over40 = !!result?.rows.some((r) => r.state === 'new' && r.weeklyMinutes > 2400);
+  const longer = result?.rows.filter((r) => starts(r) && beyondWeek({ ...DEFAULT_EMPLOYMENT, weeklyMinutes: r.weeklyMinutes, readinessWeekMinutes: readiness && r.weeklyMinutes > 2400 ? Math.max(READINESS_WEEK, r.weeklyMinutes) : r.readinessWeekMinutes }, rules) > 0) ?? [];
+  const drivers = result?.rows.filter((r) => starts(r) && r.driver) ?? [];
+  const over40 = !!result?.rows.some((r) => starts(r) && r.weeklyMinutes > 2400 && !r.readinessWeekMinutes);
   const count = (state: string) => result?.rows.filter((r) => r.state === state).length ?? 0;
   const terms = result?.rows.filter((r) => starts(r) && r.fixedTerm).length ?? 0;
   const done = result && !result.dryRun;
   // what holds for new people says nothing here
   const nobodyNew = !!result && count('exists') + count('back') > 0 && count('new') + count('error') === 0;
   // what 7/10 or 50 % come to depends on how long a full week is
-  const ofFull = !done && rules.normalWeeklyMinutes !== 2400 && !!result?.rows.some((r) => r.state === 'new' && r.ofFull);
+  const ofFull = !done && rules.normalWeeklyMinutes !== 2400 && !!result?.rows.some((r) => starts(r) && r.ofFull);
   /** What may be full time here instead: a week of the list, and 40 hours where shares of it are meant. */
-  const forty = result?.rows.filter((r) => r.state === 'new' && r.fitsForty) ?? [];
+  const forty = result?.rows.filter((r) => starts(r) && r.fitsForty) ?? [];
   const fullWeeks = [...new Set([...longer.map((r) => r.weeklyMinutes), ...(ofFull ? [2400] : [])])].filter((m) => m <= 2400 && m > rules.normalWeeklyMinutes).sort((a, b) => a - b).slice(0, 3);
-  // the ids come in the order of the new rows
-  const away = (done && result.rows.filter((r) => r.state === 'new').flatMap((r, i) => (r.away ? [{ id: result.ids[i], name: r.name, away: r.away }] : []))) || [];
-  const made = (done && result.rows.filter((r) => r.state === 'new').flatMap((r, i) => (r.times && result.ids[i] ? [{ id: result.ids[i], name: r.name, times: r.times }] : []))) || [];
+  // the ids come in the order of the new rows; who is back has had one all along
+  const fresh = result?.rows.filter((r) => r.state === 'new') ?? [];
+  const entered = (done && result.rows.flatMap((r) => ((id) => (id ? [{ ...r, id }] : []))(r.state === 'new' ? result.ids[fresh.indexOf(r)] : r.state === 'back' ? r.userId : undefined))) || [];
+  const away = entered.flatMap((r) => (r.away ? [{ id: r.id, name: r.name, away: r.away }] : []));
+  const made = entered.flatMap((r) => (r.times ? [{ id: r.id, name: r.account ?? r.name, times: r.times }] : []));
   // the next plan of people who are there: at once, or together with the new ones as soon as these are there too
-  const timed = result && (done || count('new') === 0) ? [...made, ...result.rows.flatMap((r) => (r.state === 'exists' && r.userId && r.times ? [{ id: r.userId, name: r.account ?? r.name, times: r.times, open: r.timesOpen }] : []))] : [];
-  const apprentices = result?.rows.filter((r) => r.state === 'new' && r.ageUnknown).map((r) => r.name) ?? [];
+  const timed = result && (done || count('new') + count('back') === 0) ? [...made, ...result.rows.flatMap((r) => (r.state === 'exists' && r.userId && r.times ? [{ id: r.userId, name: r.account ?? r.name, times: r.times, open: r.timesOpen }] : []))] : [];
+  const apprentices = result?.rows.filter((r) => starts(r) && r.ageUnknown).map((r) => r.name) ?? [];
   const offered = papers.found.filter((i) => !Object.values(columns).includes(i));
   /** The first few jobs, as they stand in the list. */
   const kindsOf = (i: number) => {
@@ -639,8 +641,7 @@ function StaffImportOpen({ plan, team, building, weekly, usual, year, midMonth, 
                       {r.state !== 'skipped' && <div className="text-xs text-muted">{r.account || r.email || (r.state === 'error' ? '–' : 'ohne E-Mail')}</div>}
                       {/* on a phone the other columns lie outside the picture */}
                       {starts(r) && <div className="text-xs sm:hidden">{fmtH(r.weeklyMinutes)}, {daysOf(r)}, {fmtNumber(r.vacationDays)} Tage Urlaub{r.vacationLeft !== null && `, ${fmtNumber(r.vacationLeft)} offen`}</div>}
-                      {r.state === 'back' && <div className="text-xs text-muted">{[`ab ${fmtDate(r.startDate!)} wieder, war bis ${fmtDate(r.left!)} da`, r.probation && `Probezeit bis ${fmtDate(r.probation)}`, r.fixedTerm && `befristet bis ${fmtDate(r.fixedTerm)}`, ...(r.datesLeftOut ?? [])].filter(Boolean).join(' · ')}</div>}
-                      {r.state === 'new' && (r.department || r.everywhere || r.lead || r.leads || r.leadNote || r.birthDate || r.hourlyCost !== null || r.phone || r.phoneUnread || r.lang || r.langUnknown || r.probation || r.fixedTerm || r.allIn || r.casual || r.pause || r.away || r.qualifications || r.datesLeftOut) && <div className="text-xs text-muted">{[r.department, r.everywhere && 'springt in allen Abteilungen ein', r.lead && `Vorgesetzte:r ${r.lead}`, r.leads && r.email && `wird Führungskraft für ${people(r.leads)}`, r.leadNote, r.probation && `Probezeit bis ${fmtDate(r.probation)}`, r.casual && 'fallweise beschäftigt', r.fixedTerm && `befristet bis ${fmtDate(r.fixedTerm)}`, r.allIn && 'All-in', r.pause && `mit rund ${r.pause} Min Pause an Tagen über 6 h`, r.away && `${describeAway(r.away)}${r.away.to ? ` bis ${fmtDate(r.away.to)}` : ''}${done ? '' : ' (nach dem Anlegen mit einem Klick einzutragen)'}`, ...(r.qualifications ?? []).map((q) => (q.until ? `${q.name} bis ${fmtDate(q.until)}` : q.name)), ...(r.datesLeftOut ?? []), r.hourlyCost !== null && `${fmtAmount(r.hourlyCost, 'eur')} je Stunde`, r.phone, r.phoneUnread && `Telefon „${r.phoneUnread}“ nicht lesbar, wird nicht übernommen`, r.lang && LANG_NAMES[r.lang], r.langUnknown && `Sprache „${r.langUnknown}“ keine der App-Sprachen, die Person wählt selbst`, r.birthDate && `unter 18, geboren ${fmtDate(r.birthDate)}`].filter(Boolean).join(' · ')}</div>}
+                      {starts(r) && (r.left || r.department || r.everywhere || r.lead || r.leads || r.leadNote || r.birthDate || r.hourlyCost !== null || r.phone || r.phoneUnread || r.lang || r.langUnknown || r.probation || r.fixedTerm || r.allIn || r.casual || r.pause || r.away || r.qualifications || r.datesLeftOut) && <div className="text-xs text-muted">{[r.left && `ab ${fmtDate(r.startDate!)} wieder, war bis ${fmtDate(r.left)} da`, r.free && r.state === 'back' && 'freier Vertrag', r.department, r.everywhere && 'springt in allen Abteilungen ein', r.lead && `Vorgesetzte:r ${r.lead}`, r.leads && r.email && `wird Führungskraft für ${people(r.leads)}`, r.leadNote, r.probation && `Probezeit bis ${fmtDate(r.probation)}`, r.casual && 'fallweise beschäftigt', r.fixedTerm && `befristet bis ${fmtDate(r.fixedTerm)}`, r.allIn && 'All-in', r.pause && `mit rund ${r.pause} Min Pause an Tagen über 6 h`, r.away && `${describeAway(r.away)}${r.away.to ? ` bis ${fmtDate(r.away.to)}` : ''}${done ? '' : ' (nach dem Anlegen mit einem Klick einzutragen)'}`, ...(r.qualifications ?? []).map((q) => (q.until ? `${q.name} bis ${fmtDate(q.until)}` : q.name)), ...(r.datesLeftOut ?? []), r.hourlyCost !== null && `${fmtAmount(r.hourlyCost, 'eur')} je Stunde`, r.phone, r.phoneUnread && `Telefon „${r.phoneUnread}“ nicht lesbar, wird nicht übernommen`, r.lang && LANG_NAMES[r.lang], r.langUnknown && `Sprache „${r.langUnknown}“ keine der App-Sprachen, die Person wählt selbst`, r.birthDate && `unter 18, geboren ${fmtDate(r.birthDate)}`].filter(Boolean).join(' · ')}</div>}
                       {r.error && (
                         <div className="text-xs text-red-700" id={`fault-${r.row}`}>
                           Zeile {r.row}: {r.error}
@@ -709,7 +710,7 @@ function StaffImportOpen({ plan, team, building, weekly, usual, year, midMonth, 
           ) : (
             <div className="mt-4 space-y-3">
               {count('back') > 0 && <p className="text-sm rounded-lg px-3 py-2 bg-blue-50 text-blue-900" data-testid="staff-back">
-                {people(count('back'))} {count('back') === 1 ? 'war' : 'waren'} schon einmal bei euch und {count('back') === 1 ? 'beginnt' : 'beginnen'} mit dem neuen Eintritt wieder. Stunden, Arbeitstage und Urlaub kommen aus der Liste. Was dort nicht steht, bleibt wie im letzten Vertrag. Urlaub und Zeitkonto beginnen bei null, die Monate davor bleiben erhalten. Ist jemand anderer mit demselben Namen gemeint, lass die Zeile weg.
+                {people(count('back'))} {count('back') === 1 ? 'war' : 'waren'} schon einmal bei euch und {count('back') === 1 ? 'beginnt' : 'beginnen'} mit dem neuen Eintritt wieder. Was in der Liste steht, gilt ab dann. Was dort nicht steht, bleibt wie im letzten Vertrag. Urlaub und Zeitkonto beginnen bei null, die Monate davor bleiben erhalten. Ist jemand anderer mit demselben Namen gemeint, lass die Zeile weg.
               </p>}
               {count('new') > 0 && midMonth && <label className="flex items-start gap-2 text-sm">
                 <input type="checkbox" className="mt-1" checked={fromMonthStart} onChange={(e) => setFromMonthStart(e.target.checked)} />

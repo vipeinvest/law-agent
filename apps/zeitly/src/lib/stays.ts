@@ -32,10 +32,13 @@ export interface NewTerms {
   endDate?: ISODate;
   probation?: ISODate | null;
   fixedTerm?: ISODate | null;
+  /** What it says about the person; empty stays as it is. */
+  person?: Partial<Record<'personnel_no' | 'department_id' | 'manager_id' | 'phone' | 'lang', string | null>>;
+  papers?: Array<{ id: string; name: string; until: ISODate | null }>;
 }
 
 /** Who it is and with which contract, or why they can't start again on that day yet. */
-export async function assertCanReturn(c: DbClient, s: Session, b: Return): Promise<{ before: UserRow; emp: Employment }> {
+export async function assertCanReturn(c: DbClient, s: Session, b: Return, /** the number they get now */ number?: string | null): Promise<{ before: UserRow; emp: Employment }> {
   const { rows } = await c.query<UserRow & { history_cut: HistoryCut | null }>(`select * from zt_users where org_id = $1 and id = $2 and deleted_at is null`, [s.org.id, b.id]);
   const before = rows[0];
   if (!before) throw new ApiError(404, 'Mitarbeiter nicht gefunden.');
@@ -61,7 +64,7 @@ export async function assertCanReturn(c: DbClient, s: Session, b: Return): Promi
   if (open.length) throw new ApiError(409, `Bitte zuerst ${open.length > 4 ? `die ${open.length} offenen Monate bis ${open.at(-1)}` : listOf(open)} freigeben. Danach bleibt die Zeit davor, wie sie ist.`);
   const [left] = await leavingOf(c, s.org, [before], endDate);
   if (left?.otherEnd.length) throw new ApiError(409, `${listOf(left.otherEnd.map((m) => fmtMonth(m.year, m.month)))} ${left.otherEnd.length === 1 ? 'rechnet' : 'rechnen'} noch mit einem anderen letzten Arbeitstag. Bitte mit heutigem Vertrag wieder öffnen und neu freigeben.`);
-  if (!before.active) await assertNumberFree(c, s.org.id, before.personnel_no, b.id);
+  if (!before.active || number) await assertNumberFree(c, s.org.id, number || before.personnel_no, b.id);
   return { before, emp };
 }
 
@@ -73,12 +76,20 @@ export async function comeBack(db: DbClient, s: Session, actor: AuditActor, b: R
   await inTx(db, async (c) => {
     await lockUsers(c, [b.id]);
     await c.query(`select id from zt_users where org_id = $1 and id = $2 for update`, [s.org.id, b.id]);
-    const { before, emp } = await assertCanReturn(c, s, b);
+    const { before, emp } = await assertCanReturn(c, s, b, more.person?.personnel_no);
     if (!before.active && before.role !== 'payroll') await assertRoom(c, s.org, 1);
     const { stays, hourlyCost, birthDate, splitRest, ...old } = emp;
     const { earlier, ...terms } = old;
     const next = { ...terms, ...(hourlyCost !== undefined && { hourlyCost }), ...(birthDate !== undefined && { birthDate }), ...more.employment, startDate: b.from, trackingStart: b.from, endDate: more.endDate ?? null, openingBalanceMinutes: 0, stays: [...(stays ?? []), old satisfies Stay] };
-    const saved = await c.query<UserRow>(`update zt_users set employment = $2, active = true, updated_at = now() where id = $1 returning *`, [b.id, JSON.stringify(next)]);
+    const { personnel_no, department_id, manager_id, phone, lang } = more.person ?? {};
+    const saved = await c.query<UserRow>(
+      `update zt_users set employment = $2, active = true, personnel_no = coalesce($3, personnel_no), department_id = coalesce($4::uuid, department_id), manager_id = coalesce($5::uuid, manager_id), phone = coalesce($6, phone), lang = coalesce($7, lang), updated_at = now() where id = $1 returning *`,
+      [b.id, JSON.stringify(next), ...[personnel_no, department_id, manager_id, phone, lang].map((x) => x || null)],
+    );
+    for (const q of more.papers ?? []) {
+      await c.query(`insert into zt_user_qualifications (org_id, user_id, qualification_id, valid_until) values ($1,$2,$3,$4) on conflict (user_id, qualification_id) do update set valid_until = excluded.valid_until`, [s.org.id, b.id, q.id, q.until]);
+      await audit(c, actor, s.org.id, 'qualification.set', 'qualification', q.id, null, { user_id: b.id, qualification: q.name, valid_until: q.until });
+    }
     // trial period and term belonged to the contract that is over, and so did what opened months keep of it
     await c.query(`update zt_contract_dates set done_at = now() where user_id = $1 and kind in ('probation','fixed_term') and done_at is null`, [b.id]);
     await c.query(`update zt_periods set terms = null where user_id = $1 and make_date(year, month, 1) >= $2::date`, [b.id, `${b.from.slice(0, 7)}-01`]);

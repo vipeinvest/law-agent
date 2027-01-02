@@ -5,7 +5,7 @@ vi.mock('next/headers', () => nextHeadersMock());
 
 import * as account from '@/app/api/admin/vacation/route';
 import * as users from '@/app/api/admin/users/route';
-import { toISODate } from '@/domain/time';
+import { addDays, toISODate } from '@/domain/time';
 import { inviteUntold } from '@/lib/invite';
 import { leavingNotes, leavingOf } from '@/lib/leaving';
 import { getLastMails } from '@/lib/mail';
@@ -41,7 +41,7 @@ it('names who has no personnel number or no vacation balance, until both are ent
   expect((await missingDetails(b.db, await b.session(admin))).find((p) => p.id === trainer)).toMatchObject({ vacation: null });
   expect(await missing()).toEqual([
     { id: fresh, name: 'Nina Neu', number: true, vacation: null },
-    { id: old, name: 'Olga Alt', number: true, vacation: { perYear: 25, most: {} } },
+    { id: old, name: 'Olga Alt', number: true, vacation: { perYear: 25, most: {}, taken: null } },
   ]);
   expect((await vacationYear(b.db, await b.org(), await b.user(old), year, today)).unknown).toBe(true);
   expect((await b.call(users.PATCH, { method: 'PATCH', body: { id: old, personnelNo: '17' } })).status).toBe(200);
@@ -134,4 +134,18 @@ it('says what is open of a season without any vacation so far', async () => {
   expect(most[year]).toBeGreaterThan(10);
   expect(most[year]).toBeLessThan(11);
   expect(await of(long)).toEqual({});
+});
+
+it('knows of vacation that is entered already, so that it is not proposed again', async () => {
+  const boss = await b.addUser('admin', 'Carla Saison', { recordsTime: false });
+  const id = await b.addUser('employee', 'Ute Urlaub', { startDate: `${year - 1}-11-02`, vacationDaysPerYear: 25 });
+  await b.as(boss);
+  const most = async () => (await missingDetails(b.db, await b.session(boss))).find((p) => p.id === id)?.vacation;
+  expect(await most()).toMatchObject({ most: { [year]: 50 }, taken: null });
+  const off = (from: string, status: string) => b.db.query(`insert into zt_absences (org_id, user_id, type, date_from, date_to, status) values ($1,$2,'vacation',$3,$3,$4)`, [b.orgId, id, from, status]);
+  await off(`${year - 1}-11-09`, 'rejected');
+  await off(addDays(today, 40), 'approved');
+  expect((await most())!.taken).toBe(addDays(today, 40));
+  await off(`${year - 1}-12-07`, 'requested');
+  expect((await most())!.taken).toBe(`${year - 1}-12-07`);
 });

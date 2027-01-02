@@ -24,7 +24,8 @@ function DetailsTableOpen({ people, month: thisMonth }: { people: MissingDetails
     setErrors(({ [id]: _, ...rest }) => rest);
   };
   const vacation = people.some((p) => p.vacation);
-  const most = (p: MissingDetails) => p.vacation?.most[month.slice(0, 4)];
+  // vacation before that day is no longer taken off, so the proposal would be too much
+  const most = (p: MissingDetails) => (p.vacation?.taken && p.vacation.taken < `${month}-01` ? undefined : p.vacation?.most[month.slice(0, 4)]);
   const asText = (n: number) => String(n).replace('.', ',');
   const proposed = people.filter((p) => most(p) !== undefined && !row(p.id).days.trim());
   const propose = (list: MissingDetails[]) => {

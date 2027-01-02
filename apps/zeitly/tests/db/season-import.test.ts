@@ -135,3 +135,107 @@ it('knows where somebody works by „Einsatzbereich“ as well', async () => {
   // the head of an area is a person
   expect((await post({ text: 'Name;Bereichsleitung\nMia Neu;Eva Chefin\nIvo Neu;Eva Chefin' })).columns.department ?? null).toBe(null);
 });
+
+it('flags of the last contract end where the list speaks of another one, and are named where they stay', async () => {
+  const one = async (name: string, flags: object, head: string, cells: string) => {
+    const id = await former(name, flags);
+    const r = await list(`Name;Beginn;${head}\n${name};4.12.2027;${cells}`, { dryRun: false });
+    expect(r.rows[0].state, `${name}: ${r.rows[0].error}`).toBe('back');
+    return { emp: await emp(id), row: r.rows[0] };
+  };
+  const free = { freelance: true, weeklyMinutes: 600, vacationDaysPerYear: 0 };
+  expect((await one('Fred Frei', free, 'Std;Arbeitstage;Urlaubstage', '40;Mo-Fr;25')).emp).toMatchObject({ weeklyMinutes: 2400, vacationDaysPerYear: 25 });
+  expect((await one('Fanny Frei', free, 'Std;Vertrag', '40;Angestellt')).emp).not.toHaveProperty('freelance');
+  // five weeks, where there was no vacation before
+  expect((await one('Flora Frei', free, 'Std;Vertrag;Arbeitstage', '40;Angestellt;Mo-Fr')).emp.vacationDaysPerYear).toBe(25);
+  const still = await one('Felix Frei', free, 'Std', '12');
+  expect([still.emp.freelance, still.row.free, still.emp.vacationDaysPerYear]).toEqual([true, true, 0]);
+  expect((await one('Karl Fallweise', { casual: true, weeklyMinutes: 0, targetMode: 'plan' }, 'Std;Arbeitstage', '40;Mo-Fr')).emp).not.toHaveProperty('casual');
+  expect((await one('Kim Fallweise', { casual: true, weeklyMinutes: 0, targetMode: 'plan' }, 'Ort', 'Wien')).row.casual).toBe(true);
+  expect((await one('Gerda Gering', { maxMonthMinutes: 2600, weeklyMinutes: 600 }, 'Std', '40')).emp).not.toHaveProperty('maxMonthMinutes');
+  expect((await one('Gabi Gering', { maxMonthMinutes: 2600, weeklyMinutes: 600 }, 'Std', '8')).emp.maxMonthMinutes).toBe(2600);
+  expect((await one('Alma Allin', { allIn: true }, 'All-in', 'nein')).emp.allIn).toBe(false);
+  expect((await one('Anton Allin', {}, 'All-in', 'ja')).emp.allIn).toBe(true);
+  expect((await one('Arno Allin', { allIn: true }, 'Std', '40')).row.allIn).toBe(true);
+});
+
+it('asks for the hours where the last contract does not fit what the list says', async () => {
+  for (const n of ['Anna Teil', 'Bea Gering', 'Dora Halb']) await former(n);
+  await former('Tom Teil', { weeklyMinutes: 1200, workDays: [1, 2, 3] });
+  await former('Zoe Ruf', { weeklyMinutes: 0, targetMode: 'plan' });
+  const r = await list('Name;Beginn;Beschäftigung;Arbeitstage\nAnna Teil;4.12.2027;Teilzeit;\nBea Gering;4.12.2027;geringfügig;\nDora Halb;4.12.2027;;halbtags\nTom Teil;4.12.2027;Teilzeit;\nZoe Ruf;4.12.2027;;Mo-Fr');
+  expect(r.rows.map((x) => x.state)).toEqual(['error', 'error', 'error', 'back', 'error']);
+  for (const i of [0, 1, 2, 4]) expect(r.rows[i].error).toContain('Wochenstunden fehlen');
+});
+
+it('a number of days that fits says nothing against the days of the last contract', async () => {
+  const sets: Array<[string, number, number[], string]> = [['Anna Di', 2400, [2, 3, 4, 5, 6], '40;5'], ['Bea Di', 2880, [2, 3, 4, 5, 6, 7], '48;6'], ['Cora Mi', 1440, [3, 4, 5], '24;3']];
+  for (const [n, weeklyMinutes, workDays] of sets) await former(n, { weeklyMinutes, workDays });
+  const r = await list(`Name;Beginn;Std;Tage/Woche\n${sets.map(([n, , , c]) => `${n};4.12.2027;${c}`).join('\n')}`);
+  expect(r.rows.map((x) => [x.state, x.workDays])).toEqual(sets.map(([, , d]) => ['back', d]));
+});
+
+it('the number of days and the area are only used where nothing says it better', async () => {
+  const cols = async (head: string, ...rows: string[]) => ((t) => [t.table.headers[t.columns.workDays] ?? null, t.table.headers[t.columns.department] ?? null])(await post({ text: [`Name;${head}`, ...rows.map((r, i) => `${['Mia', 'Ivo'][i]} Neu;${r}`)].join('\n') }));
+  expect(await cols('Tage/Woche;Arbeitstage', '5;Di-Sa', '5;Mo-Fr')).toEqual(['Arbeitstage', null]);
+  expect(await cols('Tage/Woche;Dienst', '5;Di-Sa', '5;Mo-Fr')).toEqual(['Dienst', null]);
+  expect((await cols('Tage/Woche Homeoffice', '2', '1'))[0]).toBe(null);
+  expect((await cols('Einsatzbereich;Abteilung', 'Haus A;Küche', 'Haus B;Service'))[1]).toBe('Abteilung');
+});
+
+it('asks which week is the long one, and keeps the vacation in proportion to the days', async () => {
+  await former('Lena Lang');
+  const t = await post({ text: 'Name;Beginn;Std;Arbeitstage\nLena Lang;4.12.2027;38,5;lange/kurze Woche' });
+  expect((await b.call(route.POST, { body: { table: t.table, columns: t.columns, dryRun: false } })).status).toBe(400);
+  await former('Sepp Sechs', { weeklyMinutes: 2400, workDays: [1, 2, 3, 4, 5], vacationDaysPerYear: 30 });
+  expect((await list('Name;Beginn;Std;Arbeitstage\nSepp Sechs;4.12.2027;32;Mo-Do')).rows[0].vacationDays).toBe(24);
+  const turn = { first: { 1: 540, 2: 540, 3: 540, 4: 540, 5: 540 }, second: { 1: 540, 2: 540, 3: 540, 4: 540 }, since: '2026-12-07' };
+  await former('Willi Wechsel', { weeklyMinutes: 2430, workDays: [1, 2, 3, 4, 5], weeks: turn, vacationDaysPerYear: 22.5 });
+  expect((await list('Name;Beginn;Std;Arbeitstage\nWilli Wechsel;4.12.2027;40;Mo-Fr')).rows[0].vacationDays).toBe(25);
+  expect((await list('Name;Beginn;Urlaubstage\nWilli Wechsel;4.12.2027;25', { vacationBasis: 5 })).rows[0].vacationDays).toBe(22.5);
+  expect((await list('Name;Beginn\nWilli Wechsel;4.12.2027')).rows[0]).toMatchObject({ vacationDays: 22.5, weeks: turn });
+});
+
+it('an address that somebody else has now does not bring the former person back', async () => {
+  const id = await former('Anna Alt');
+  await b.db.query(`update zt_users set email = 'rezeption@almblick.at', personnel_no = '5' where id = $1`, [id]);
+  for (const line of ['9;Mia Neu;rezeption@almblick.at;4.12.2027', '9;Anna Alt;rezeption@almblick.at;4.12.2027', ';Mia Neu;rezeption@almblick.at;4.12.2027']) {
+    const [row] = (await list(`Nr;Name;E-Mail;Beginn\n${line}`)).rows;
+    expect([row.state, row.error], line).toEqual(['error', expect.stringContaining('Mit dieser E-Mail ist Anna Alt (Nr. 5) angelegt')]);
+  }
+  // another surname since
+  expect((await list('Name;E-Mail;Beginn\nAnna Huber;rezeption@almblick.at;4.12.2027')).rows[0]).toMatchObject({ state: 'back', account: 'Anna Alt' });
+});
+
+it('nobody new is put under somebody who can not come back yet', async () => {
+  const lutz = await former('Lutz Lang', {}, false);
+  const text = 'Name;Beginn;Vorgesetzter\nLutz Lang;4.12.2027;\nMia Neu;4.12.2027;Lutz Lang';
+  expect((await list(text)).rows[1].leadNote).toContain('nicht gefunden');
+  const r = await list(text, { dryRun: false });
+  expect([(await b.user(lutz)).active, (await b.user(r.ids[0])).manager_id]).toEqual([false, null]);
+});
+
+it('takes over what else the list has about them', async () => {
+  const id = await former('Anna Alt');
+  const r = await list('Nr;Name;Beginn;Abteilung;Telefon;Sprache;Geburtsdatum;Kostensatz;Vorgesetzter;Staplerschein\n77;Anna Alt;4.12.2027;Küche;+43 664 1234567;Türkisch;24.3.2011;28,50;Mia Neu;31.12.2028\n78;Mia Neu;4.12.2027;Küche;;;;;;', { dryRun: false, qualifications: [9] });
+  expect(r.rows.map((x) => x.state)).toEqual(['back', 'new']);
+  const u = await b.user(id);
+  expect([u.personnel_no, u.lang, u.manager_id, u.phone]).toEqual(['77', 'tr', r.ids[0], expect.stringContaining('664')]);
+  expect(u.department_id).toBe((await b.user(r.ids[0])).department_id);
+  expect(u.department_id).toBeTruthy();
+  expect(await emp(id)).toMatchObject({ birthDate: '2011-03-24', hourlyCost: 28.5 });
+  expect((await b.db.query(`select valid_until::text as d from zt_user_qualifications where user_id = $1`, [id])).rows).toEqual([{ d: '2028-12-31' }]);
+  // a number that somebody has
+  await former('Berta Alt');
+  expect((await list('Nr;Name;Beginn\n77;Berta Alt;4.12.2027')).rows[0].error).toContain('Personalnummer hat schon Anna Alt');
+});
+
+it('counts the same invitations before and after, and long weeks can be work with readiness', async () => {
+  const id = await former('Maria Mail', { weeklyMinutes: 2400 });
+  await b.db.query(`update zt_users set email = 'maria@almblick.at', invited_at = null, last_login_at = null where id = $1`, [id]);
+  const text = 'Name;E-Mail;Beginn;Std\nMaria Mail;maria@almblick.at;4.12.2027;48\nMia Neu;mia@almblick.at;4.12.2027;40';
+  const count = async (more: object) => { const t = await post({ text }); return post({ table: t.table, columns: t.columns, ...more }); };
+  expect((await count({})).invitable).toBe(2);
+  expect((await count({ dryRun: false, invite: true, readiness: true })).invited).toBe(2);
+  expect((await emp(id)).readinessWeekMinutes).toBe(2880);
+});

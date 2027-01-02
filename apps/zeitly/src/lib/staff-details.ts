@@ -14,7 +14,7 @@ export interface MissingDetails {
   /** Needs a number for payroll. */
   number: boolean;
   /** Vacation of this year without what was open before; `perYear` as in the contract. Not asked of owners who just look after the app, nor of whoever is hired for single days. */
-  vacation: { perYear: number; /** What is open without any vacation so far, by the year it is entered for; only of people hired not long ago. */ most: Record<string, number> } | null;
+  vacation: { perYear: number; /** What is open without any vacation so far, by the year it is entered for; only of people hired not long ago. */ most: Record<string, number>; /** The first vacation that is entered: what is open after it is less than that. */ taken: string | null } | null;
 }
 
 /** Whose hours cost nothing on the page of costs, because nobody has said what they cost: the team of today, and whoever had hours in `span`. An admin cannot change `owners`. */
@@ -38,10 +38,12 @@ export async function missingDetails(db: DbClient, s: Session): Promise<MissingD
   const most = (u: UserRow) => Object.fromEntries([year - 1, year, year + 1].flatMap((y) => ((days) => (days === null ? [] : [[y, days]]))(openAtMost(userEmployment(u, rules), y, rules))));
   const users = (await listUsers(db, s.org.id, { includeInactive: true })).filter((u) => isStaff(u) && (u.active || justLeft(u, today)) && (u.role !== 'owner' || s.user.role === 'owner'));
   const accounts = await vacationYears(db, s.org, users, year, today);
+  const { rows: first } = await db.query<{ user_id: string; day: string }>(`select user_id, to_char(min(date_from), 'YYYY-MM-DD') as day from zt_absences where org_id = $1 and type = 'vacation' and status <> 'rejected' group by user_id`, [s.org.id]);
+  const taken = new Map(first.map((x) => [x.user_id, x.day]));
   return users
     .map((u) => {
       const v = accounts.get(u.id)!;
-      return { id: u.id, name: u.name, number: needsNumber(u), vacation: u.active && !u.employment?.casual && !u.employment?.freelance && !v.start && v.carryOver === null && (u.role !== 'owner' || u.employment?.recordsTime !== false) ? { perYear: v.entitlement, most: most(u) } : null };
+      return { id: u.id, name: u.name, number: needsNumber(u), vacation: u.active && !u.employment?.casual && !u.employment?.freelance && !v.start && v.carryOver === null && (u.role !== 'owner' || u.employment?.recordsTime !== false) ? { perYear: v.entitlement, most: most(u), taken: taken.get(u.id) ?? null } : null };
     })
     .filter((p) => p.number || p.vacation);
 }
