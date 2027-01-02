@@ -4,6 +4,7 @@ import { getDb } from '@/db/client';
 import { requireSession, sessionContext } from '@/lib/auth';
 import { evaluateUserMonth } from '@/lib/period';
 import { closedFor } from '@/lib/locks';
+import { rulesOn } from '@/domain/farm';
 import { addDays, isoWeekKey, toISODate, weekStart } from '@/domain/time';
 import { partlyCovered } from '@/domain/open-points';
 import { balanceOf } from '@/domain/workday';
@@ -41,6 +42,7 @@ export default async function WeekPage({ searchParams }: { searchParams: { d?: s
   const anchor = /^\d{4}-\d{2}-\d{2}$/.test(searchParams.d ?? '') ? searchParams.d! : today;
   const monday = weekStart(anchor);
   const sunday = addDays(monday, 6);
+  const { maxWeeklyMinutes } = rulesOn(rules, monday);
   const months = new Set([monday.slice(0, 7), sunday.slice(0, 7)]);
   const evals = await Promise.all(Array.from(months).map((ym) => evaluateUserMonth(db, s.org, s.user, Number(ym.slice(0, 4)), Number(ym.slice(5, 7)))));
   const days = evals.flatMap((e) => e.summary.days).filter((d) => d.date >= monday && d.date <= sunday).sort((a, b) => (a.date < b.date ? -1 : 1));
@@ -99,7 +101,7 @@ export default async function WeekPage({ searchParams }: { searchParams: { d?: s
           </>
         )}
       </div>
-      {worked - (rules.travelCountsAsWork ? days.reduce((a, d) => a + (d.rideMinutes ?? 0), 0) : 0) > rules.maxWeeklyMinutes && <p className="mb-3 text-sm text-red-800 bg-red-50 border border-red-200 rounded-lg p-3">{t('Die Wochenarbeitszeit überschreitet die gesetzliche Höchstgrenze von {time} (AZG § 9).', { time: fmtH(rules.maxWeeklyMinutes) })}</p>}
+      {worked - (rules.travelCountsAsWork ? days.reduce((a, d) => a + (d.rideMinutes ?? 0), 0) : 0) > maxWeeklyMinutes && <p className="mb-3 text-sm text-red-800 bg-red-50 border border-red-200 rounded-lg p-3">{t(rules.farm ? 'Die Wochenarbeitszeit überschreitet die Höchstgrenze von {time} (LAG 2021 § 160).' : 'Die Wochenarbeitszeit überschreitet die gesetzliche Höchstgrenze von {time} (AZG § 9).', { time: fmtH(maxWeeklyMinutes) })}</p>}
       {weekViolations.map((v, i) => (
         <p key={i} className="mb-3 text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-3">
           {t.msg(v.message)} <span className="text-muted">({t.msg(v.legalRef)})</span>

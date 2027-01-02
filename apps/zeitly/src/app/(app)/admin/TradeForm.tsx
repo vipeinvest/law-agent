@@ -7,7 +7,7 @@ import { TRADES } from '@/domain/allowances';
 import { parseAmount } from '@/domain/pay-items';
 import type { Trade } from '@/lib/trade';
 
-const CHOICES: Array<[Trade, string]> = [['Handel', 'Handel'], ['Gastgewerbe', 'Gastronomie oder Hotel'], ['Bäckerei', 'Bäckerei'], ['Bau', 'Bau'], ['Pflege', 'Pflege und Betreuung'], ['Transport', 'Transport'], ['Tankstelle', 'Tankstelle'], ['Metall', 'Metall und Produktion'], ['andere', 'andere Branche']];
+const CHOICES: Array<[Trade, string]> = [['Handel', 'Handel'], ['Gastgewerbe', 'Gastronomie oder Hotel'], ['Bäckerei', 'Bäckerei'], ['Bau', 'Bau'], ['Pflege', 'Pflege und Betreuung'], ['Transport', 'Transport'], ['Tankstelle', 'Tankstelle'], ['Metall', 'Metall und Produktion'], ['Landwirtschaft', 'Landwirtschaft, Weinbau, Gärtnerei'], ['andere', 'andere Branche']];
 
 /** The trade sets up the allowances that its collective agreement usually has. `own`: those that are there already, nothing is added to them; `upTo40`: nobody has said yet when overtime begins. */
 export function TradeForm({ own, upTo40, weekOpen }: { own: number; upTo40: boolean; /** The week is still the suggested one. */ weekOpen: boolean }) {
@@ -67,6 +67,11 @@ export function TradeForm({ own, upTo40, weekOpen }: { own: number; upTo40: bool
         <p className="text-sm">
           {weekOpen && 'Überstunden beginnen nach dem Kollektivvertrag erst nach 40 Stunden, nicht nach 38,5. '}
           {own === 0 && 'Für Sonntage, Feiertage und Stationen mit mehr als 80 m² Verkaufsfläche gelten eigene Zuschläge. Schau in euren Kollektivvertrag und leg sie danach unter „Export“ an.'}
+        </p>
+      )}
+      {trade === 'Landwirtschaft' && (
+        <p className="text-sm">
+          Statt des Arbeitszeitgesetzes gilt das Landarbeitsgesetz: höchstens 11 Stunden am Tag und 52 in der Woche, in Arbeitsspitzen wie der Ernte 12 und 60. {weekOpen && 'Die normale Woche hat 40 Stunden statt 38,5. '}Wann bei euch Arbeitsspitzen sind, trägst du danach unter „Einstellungen“ bei den Arbeitszeitregeln ein.
         </p>
       )}
       {trade === 'Gastgewerbe' && own === 0 && (

@@ -215,3 +215,22 @@ it('a haulier gets 40 hours a week and the day allowance, if the amount is known
   expect((await state()).full).toBe(2340);
   expect((await choose({ trade: 'Transport', daily: 0 }))[0]).toBe(400);
 });
+
+it('a farm works by a law of its own, with its peaks', async () => {
+  await fresh({ normalWeeklyMinutes: 2310 });
+  expect(await choose({ trade: 'Landwirtschaft' })).toEqual([200, []]);
+  expect((await b.org()).settings).toMatchObject({ normalWeeklyMinutes: 2400, farm: { peaks: [] } });
+  const save = async (farm: unknown) => (await b.call(org.PATCH, { method: 'PATCH', body: { rules: { farm } } })).status;
+  const peaks = [{ from: '09-01', to: '10-15' }];
+  expect([await save({ peaks }), await save({ peaks: [{ from: '09-31', to: '10-15' }] }), await save({ peaks: [{ from: '9-1', to: '10-15' }] })]).toEqual([200, 400, 400]);
+  // choosing it again keeps them, another trade ends it
+  await choose({ trade: 'Landwirtschaft' });
+  expect(orgRules(await b.org()).farm).toEqual({ peaks });
+  await choose({ trade: 'andere' });
+  expect(orgRules(await b.org()).farm).toBeNull();
+  // the settings page sends "no" for a company that has not chosen yet: the trade may still switch it on
+  await fresh({ normalWeeklyMinutes: 2310 });
+  await save(null);
+  await choose({ trade: 'Landwirtschaft' });
+  expect(orgRules(await b.org()).farm).toEqual({ peaks: [] });
+});

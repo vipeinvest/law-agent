@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useAfterTrial } from '@/components/after-trial';
 import { FreeDays } from '@/components/FreeDays';
+import { peakText, readPeakDay } from '@/domain/farm';
 import { Field, Spinner } from '@/components/ui';
 import { DayHoursFields, dayHoursProblem } from '@/components/DayHoursFields';
 import { HoursInput } from '@/components/HourInputs';
@@ -47,6 +48,8 @@ type Section = keyof typeof SECTIONS;
 
 type Codes = Record<string, { code: string; label: string; unit: 'h' | 'd' }>;
 
+const peakTexts = (farm: OrgRules['farm']) => (farm?.peaks ?? []).map((p) => ({ from: peakText(p.from), to: peakText(p.to) }));
+
 export function SettingsForm({ org, rules, theme, codes, defaultCodes, loginUrl, departments }: { org: { name: string; legalName: string; address: string; uidNumber: string; contactEmail: string; payrollEmail: string; timeZone: string; slug: string }; rules: OrgRules; theme: OrgTheme; codes: Codes; defaultCodes: Codes; loginUrl: string; departments: Array<{ id: string; name: string }> }) {
   const over = useAfterTrial();
   const router = useRouter();
@@ -65,10 +68,12 @@ export function SettingsForm({ org, rules, theme, codes, defaultCodes, loginUrl,
   const [coreDays, setCoreDays] = useState(rules.flexCore?.days ?? [1, 2, 3, 4, 5]);
 
   const [days, setDays] = useState(() => dayTexts(rules.defaultDayHours));
+  /** The peaks of a farm as they are typed. */
+  const [peaks, setPeaks] = useState(() => peakTexts(rules.farm));
   const [freeDays, setFreeDays] = useState(rules.extraHolidays);
 
   /** What stands in the form, block by block, to compare with what was saved last. */
-  const now = { org: JSON.stringify(o), rules: JSON.stringify([r, hours, flex, span, coreDays, days]), theme: JSON.stringify(t), codes: JSON.stringify(c) };
+  const now = { org: JSON.stringify(o), rules: JSON.stringify([r, hours, flex, span, coreDays, days, peaks]), theme: JSON.stringify(t), codes: JSON.stringify(c) };
   const [stored, setStored] = useState(now);
   const open = (Object.keys(now) as Section[]).filter((k) => now[k] !== stored[k]);
   const unsaved = open.length > 0;
@@ -135,6 +140,15 @@ export function SettingsForm({ org, rules, theme, codes, defaultCodes, loginUrl,
       next[k] = minutes;
     }
     if (!hasDifference(next)) next.differenceSurcharge = null;
+    if (r.farm) {
+      const read = peaks.map((p) => ({ from: readPeakDay(p.from), to: readPeakDay(p.to) }));
+      const wrong = read.findIndex((p) => !p.from || !p.to);
+      if (wrong >= 0) {
+        document.getElementById(`r-peak-${wrong}-${read[wrong].from ? 'to' : 'from'}`)?.focus();
+        return refuse('Nicht gespeichert: Bitte bei den Arbeitsspitzen Tag und Monat angeben, z. B. 1.9. bis 15.10., oder die Zeile entfernen.');
+      }
+      next.farm = { peaks: read as Array<{ from: string; to: string }> };
+    }
     for (const k of ['flexCreditMinutes', 'flexDebtMinutes'] as const) {
       const minutes = flex[k].trim() ? parseHours(flex[k]) : null;
       if ((flex[k].trim() && minutes === null) || (minutes !== null && (minutes < 0 || minutes > 60_000))) {
@@ -176,9 +190,10 @@ export function SettingsForm({ org, rules, theme, codes, defaultCodes, loginUrl,
     const texts = { hours: hourTexts(next), flex: { flexCreditMinutes: limitText(next.flexCreditMinutes), flexDebtMinutes: limitText(next.flexDebtMinutes) } };
     setHours(texts.hours);
     setFlex(texts.flex);
+    setPeaks(peakTexts(next.farm));
     // saving something else is no answer to whether 24 and 31 December are free
     const free = JSON.stringify(next.extraHolidays) === JSON.stringify(freeDays);
-    const ok = await save('rules', { rules: free ? { ...next, extraHolidays: undefined } : next }, JSON.stringify([next, texts.hours, texts.flex, span, coreDays, days]));
+    const ok = await save('rules', { rules: free ? { ...next, extraHolidays: undefined } : next }, JSON.stringify([next, texts.hours, texts.flex, span, coreDays, days, peakTexts(next.farm)]));
     if (ok) setFreeDays(next.extraHolidays);
     return ok;
   }
@@ -389,6 +404,35 @@ export function SettingsForm({ org, rules, theme, codes, defaultCodes, loginUrl,
               <input type="checkbox" className="mt-1" checked={r.freeSaturday} onChange={(e) => setR({ ...r, freeSaturday: e.target.checked })} />
               <span>Handel: Wer am Samstag nach 13 Uhr arbeitet, hat den nächsten Samstag frei (Kollektivvertrag). Die vier Samstage vor Weihnachten zählen nicht. Wer schriftlich etwas anderes vereinbart hat, bekommt in den Stammdaten ein Häkchen.</span>
             </label>
+            <div id="landwirtschaft" className="scroll-mt-20">
+              <label className="flex items-start gap-2">
+                <input type="checkbox" className="mt-1" checked={!!r.farm} onChange={(e) => setR({ ...r, farm: e.target.checked ? { peaks: [] } : null })} />
+                <span>Landwirtschaft, Weinbau, Gärtnerei: Es gilt das Landarbeitsgesetz. Fairhours warnt ab 11 Stunden am Tag und 52 in der Woche, in Arbeitsspitzen ab 12 und 60 (LAG 2021 § 160).</span>
+              </label>
+              {r.farm && (
+                <div className="mt-2 pl-6 space-y-2" data-testid="farm-peaks">
+                  <p className="text-muted">Arbeitsspitzen im Jahr, zum Beispiel die Ernte. Was als Arbeitsspitze gilt, steht im Kollektivvertrag. Unter 18 prüft Fairhours nach dem KJBG, in der Landwirtschaft können andere Grenzen gelten.</p>
+                  {peaks.map((p, i) => (
+                    <div key={i} className="flex flex-wrap items-center gap-2">
+                      {(['from', 'to'] as const).map((k) => (
+                        <label key={k} className="flex items-center gap-2">
+                          {k === 'from' ? 'von' : 'bis'}
+                          <input id={`r-peak-${i}-${k}`} className="input w-24" aria-label={`Arbeitsspitze ${i + 1} ${k === 'from' ? 'von' : 'bis'}`} placeholder={k === 'from' ? '1.9.' : '15.10.'} maxLength={8} autoComplete="off" value={p[k]} onChange={(e) => setPeaks(peaks.map((x, j) => (j === i ? { ...x, [k]: e.target.value } : x)))} />
+                        </label>
+                      ))}
+                      <button type="button" className="btn-ghost btn-sm" aria-label={`Arbeitsspitze ${i + 1} entfernen`} onClick={() => setPeaks(peaks.filter((_, j) => j !== i))}>
+                        Entfernen
+                      </button>
+                    </div>
+                  ))}
+                  {peaks.length < 6 && (
+                    <button type="button" className="btn-secondary btn-sm" onClick={() => setPeaks([...peaks, { from: '', to: '' }])}>
+                      Arbeitsspitze hinzufügen
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
             <fieldset id="geteilte-dienste" className="scroll-mt-20">
               <legend>Gastgewerbe: In Küche und Service reichen nach einem geteilten Dienst (mindestens 3 Stunden Pause) 8 statt 11 Stunden Ruhe. Was fehlt, muss innerhalb von vier Wochen durch längere Ruhezeiten ausgeglichen werden, in Saisonbetrieben spätestens nach der Saison (AZG § 12 Abs 2a). Fairhours rechnet mit, was noch offen ist. Das gilt für:</legend>
               <div className="flex flex-wrap gap-x-4 gap-y-1 mt-1">

@@ -11,12 +11,14 @@ import { orgRules, type OrgRow } from '@/lib/org';
 import { TEAM_ROSTER } from '@/lib/team-roster';
 import { applyHandoverMode } from '@/lib/handover';
 import { settleSwaps } from '@/lib/swap-end';
+import { isPeakDay } from '@/domain/farm';
 import { HANDOVER } from '@/lib/handover-mode';
 
 export const dynamic = 'force-dynamic';
 
 /** An end of 00:00 is midnight. */
 const inOrder = (x: { start: string; end: string }) => (x.end === '00:00' ? x.start !== '00:00' : x.start < x.end);
+const peakDay = z.string().refine(isPeakDay, 'Diesen Tag gibt es nicht.');
 const rulesSchema = z
   .object({
     normalDailyMinutes: z.number().int().min(60).max(720),
@@ -39,6 +41,7 @@ const rulesSchema = z
     youthShifts: z.boolean(),
     splitRestFor: z.array(z.union([z.literal('all'), z.string().uuid()])).max(200),
     freeSaturday: z.boolean(),
+    farm: z.object({ peaks: z.array(z.object({ from: peakDay, to: peakDay })).max(6) }).nullable(),
     weekendWork: z.boolean(),
     flexPeriodMonths: z.union([z.literal(1), z.literal(3), z.literal(6), z.literal(12)]),
     flexCreditMinutes: z.number().int().min(0).max(60_000).nullable(),

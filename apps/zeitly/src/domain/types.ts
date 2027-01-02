@@ -86,6 +86,8 @@ export interface OrgRules {
   splitRestFor: string[];
   /** Shops: after work on a Saturday after 13:00 the next Saturday is free, by the collective agreement. */
   freeSaturday: boolean;
+  /** Farms: the limits of the Landarbeitsgesetz (§ 160 LAG 2021), and the peaks of the year (MM-DD) in which more is allowed; null: another trade. */
+  farm?: { peaks: Array<{ from: string; to: string }> } | null;
   /** Arbeit am Wochenende ist für den Betrieb zulässig: geprüft wird die Wochenruhe an beliebigen Tagen (ARG § 4). */
   weekendWork: boolean;
   /** Gleitzeitperiode in Monaten ab Jänner (AZG § 4b Abs 3). */
@@ -145,6 +147,7 @@ export const DEFAULT_RULES: OrgRules = {
   youthShifts: false,
   splitRestFor: [],
   freeSaturday: false,
+  farm: null,
   weekendWork: false,
   flexPeriodMonths: 12,
   flexCreditMinutes: null,

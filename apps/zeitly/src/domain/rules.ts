@@ -40,6 +40,7 @@ import { inOtherJob } from './stays';
 import { holidayMap, yearsInRange, type Holiday } from './holidays';
 import { ABSENCE_TYPES, absencesOf, balanceOf, dailyTargetMinutes, expandAbsences, isEmployed, workdayOf } from './workday';
 import { longestPause } from './pauses';
+import { byFarmLaw, rulesOn } from './farm';
 import { breakNeeded, DRIVER_REST_MINUTES, fullRest, isDriver, REST_PART_MINUTES, SHORT_RESTS, SHORT_WEEKLY_REST_MINUTES } from './driver';
 import { openRests, SPLIT_BREAK_MINUTES, SPLIT_REST_MINUTES, type Rest } from './split-rest';
 import { workedFreeSaturdays } from './free-saturday';
@@ -346,7 +347,8 @@ const READINESS_DAY_MINUTES = 720;
 
 /** Evaluate one calendar month for one employee. */
 export function evaluatePeriod(input: EvaluateInput): PeriodSummary & { extraWeeks?: ExtraWeek[] } {
-  const summary = evaluateContract(input);
+  const all = evaluateContract(input);
+  const summary = input.rules.farm ? { ...all, violations: all.violations.map(byFarmLaw), days: all.days.map((d) => ({ ...d, violations: d.violations.map(byFarmLaw) })), weeks: all.weeks.map((w) => ({ ...w, violations: w.violations.map(byFarmLaw) })) } : all;
   return input.employment.freelance ? hoursOnly(summary) : summary;
 }
 
@@ -515,11 +517,12 @@ function evaluateContract(input: EvaluateInput): PeriodSummary & { extraWeeks?: 
 
     // daily checks
     const dailyOvertimeThreshold = dailyLimit(date);
+    const { maxDailyMinutes } = rulesOn(rules, date);
     for (const s of dayShifts) {
       // travel without driving may go beyond the limits, the work itself may not
       const bound = s.workedMinutes - rideMinutesOf(s, rules);
-      if (bound > rules.maxDailyMinutes) {
-        violations.push(v('DAILY_MAX_EXCEEDED', 'error', date, `Tagesarbeitszeit ${formatMinutes(bound)} h überschreitet die Höchstgrenze von ${formatMinutes(rules.maxDailyMinutes)} h.`, bound < s.workedMinutes ? 'AZG §§ 9 Abs 1, 20b' : 'AZG § 9 Abs 1', { minutes: bound - rules.maxDailyMinutes }));
+      if (bound > maxDailyMinutes) {
+        violations.push(v('DAILY_MAX_EXCEEDED', 'error', date, `Tagesarbeitszeit ${formatMinutes(bound)} h überschreitet die Höchstgrenze von ${formatMinutes(maxDailyMinutes)} h.`, bound < s.workedMinutes ? 'AZG §§ 9 Abs 1, 20b' : 'AZG § 9 Abs 1', { minutes: bound - maxDailyMinutes }));
       } else if (bound > dailyOvertimeThreshold && bound > 600) {
         violations.push(v('NORMAL_DAILY_EXCEEDED', 'warn', date, `Tagesarbeitszeit ${formatMinutes(bound)} h liegt über 10 h – nur mit Überstundenanordnung bzw. Gleitzeitregelung zulässig.`, 'AZG §§ 3, 4b, 7', { minutes: bound - dailyOvertimeThreshold }));
       }
@@ -778,8 +781,9 @@ function evaluateContract(input: EvaluateInput): PeriodSummary & { extraWeeks?: 
     const lastDay = w.days[w.days.length - 1].date;
     const flexible = inFlexitime(lastDay);
     const bound = w.workedMinutes - w.days.reduce((n, d) => n + (shiftsByDay.get(d.date) ?? []).reduce((m, s) => m + rideMinutesOf(s, rules), 0), 0);
-    if (bound > rules.maxWeeklyMinutes && !emp.azgExempt) {
-      w.violations.push(v('WEEKLY_MAX_EXCEEDED', 'error', lastDay, `Wochenarbeitszeit ${formatMinutes(bound)} h überschreitet ${formatMinutes(rules.maxWeeklyMinutes)} h.`, bound < w.workedMinutes ? 'AZG §§ 9 Abs 1, 20b' : 'AZG § 9 Abs 1', { minutes: bound - rules.maxWeeklyMinutes }));
+    const { maxWeeklyMinutes } = rulesOn(rules, lastDay);
+    if (bound > maxWeeklyMinutes && !emp.azgExempt) {
+      w.violations.push(v('WEEKLY_MAX_EXCEEDED', 'error', lastDay, `Wochenarbeitszeit ${formatMinutes(bound)} h überschreitet ${formatMinutes(maxWeeklyMinutes)} h.`, bound < w.workedMinutes ? 'AZG §§ 9 Abs 1, 20b' : 'AZG § 9 Abs 1', { minutes: bound - maxWeeklyMinutes }));
     }
     // in a week with a change of contract, the hours of both contracts together are the week's
     // a contract that begins on a free day or after somebody left has no part in the week yet
@@ -1193,7 +1197,7 @@ export function restingUntil(entries: TimeEntry[], emp: Employment, rules: OrgRu
   return until > now && next && until > next ? until : null;
 }
 
-/** Quick live check for the running day (used by the timer UI): returns advisory hints. */
+/** Quick live check for the running day (used by the timer UI): returns advisory hints. `rules` are those of the day, see `rulesOn`. */
 export function liveHints(workedTodayMinutes: number, breakTodayMinutes: number, rules: OrgRules, gleitzeit: boolean, youth?: { longestBreakMinutes: number }, agreedMinutes = 0, rideMinutes = 0, driver = false, free = false): string[] {
   const hints: string[] = [];
   if (youth) {
@@ -1209,6 +1213,12 @@ export function liveHints(workedTodayMinutes: number, breakTodayMinutes: number,
   const threshold = Math.max(rules.overtimeThresholdDailyMinutes, gleitzeit ? 600 : agreedMinutes);
   if (workedTodayMinutes > threshold && !free) hints.push(`Du bist über der Normalarbeitszeit (${formatMinutes(threshold)} h) – ab jetzt zählen Überstunden.`);
   const bound = workedTodayMinutes - rideMinutes; // travel without driving has no such limit
+  if (rules.farm) {
+    const most = formatMinutes(rules.maxDailyMinutes);
+    if (bound > rules.maxDailyMinutes) hints.push(`Höchstgrenze von ${most} h überschritten – bitte Arbeit beenden und Vorgesetzte informieren (LAG 2021 § 160).`);
+    else if (bound > rules.maxDailyMinutes - 30) hints.push(`Achtung: in weniger als 30 Minuten ist die Höchstgrenze von ${most} h erreicht (LAG 2021 § 160).`);
+    return hints;
+  }
   if (bound > rules.maxDailyMinutes - 30 && bound <= rules.maxDailyMinutes) hints.push('Achtung: in weniger als 30 Minuten ist die gesetzliche Höchstgrenze von 12 Stunden erreicht (AZG § 9).');
   if (bound > rules.maxDailyMinutes) hints.push('Höchstgrenze von 12 Stunden überschritten – bitte Arbeit beenden und Vorgesetzte informieren (AZG § 9).');
   return hints;

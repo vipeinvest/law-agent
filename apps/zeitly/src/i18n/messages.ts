@@ -223,6 +223,8 @@ export const MESSAGES: string[] = [
   'Du bist über der Normalarbeitszeit ({time} h) – ab jetzt zählen Überstunden.',
   'Achtung: in weniger als 30 Minuten ist die gesetzliche Höchstgrenze von 12 Stunden erreicht (AZG § 9).',
   'Höchstgrenze von 12 Stunden überschritten – bitte Arbeit beenden und Vorgesetzte informieren (AZG § 9).',
+  'Achtung: in weniger als 30 Minuten ist die Höchstgrenze von {time} h erreicht (LAG 2021 § 160).',
+  'Höchstgrenze von {time} h überschritten – bitte Arbeit beenden und Vorgesetzte informieren (LAG 2021 § 160).',
   // holidays
   'Neujahr',
   'Heilige Drei Könige',
