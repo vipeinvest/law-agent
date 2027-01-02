@@ -125,7 +125,7 @@ export function Replacement({ shiftId, onClose }: { shiftId: string; onClose: (d
           {c.offer === 'declined' && <Badge tone="gray">hat abgesagt</Badge>}
         </div>
         <div className="text-xs text-muted [overflow-wrap:anywhere]">
-          {[c.department, c.lead && `Team von ${c.lead}`, c.fit === 'ask' && 'nur mit Rücksprache', !c.hasEmail && `ohne E-Mail, bitte über ${c.lead ?? 'einen Admin'} fragen`].filter(Boolean).join(' · ')}
+          {[!!c.shares?.length && `kann auch ${c.shares.join(', ')}`, c.department, c.lead && `Team von ${c.lead}`, c.fit === 'ask' && 'nur mit Rücksprache', !c.hasEmail && `ohne E-Mail, bitte über ${c.lead ?? 'einen Admin'} fragen`].filter(Boolean).join(' · ')}
         </div>
       </div>
     </li>
@@ -214,9 +214,9 @@ export function Replacement({ shiftId, onClose }: { shiftId: string; onClose: (d
                   {all ? 'Niemanden auswählen' : `Alle ${askable.length} auswählen`}
                 </button>
               )}
-              {!!sh!.skills?.length && possible.length > 0 && !possible.some((c) => c.shares?.length) && (
+              {!!sh!.skills?.length && possible.length > 0 && !possible.some((c) => c.shares?.length) && !others?.some((c) => c.shares?.length) && (
                 <p className="text-sm rounded-lg bg-amber-50 text-amber-900 px-3 py-2 mb-2" data-testid="nobody-shares">
-                  {sh!.person} hat „{sh!.skills.join('“, „')}“ hinterlegt, sonst niemand, der Zeit hätte. Braucht die Schicht das?
+                  {sh!.person} hat „{sh!.skills.join('“, „')}“ hinterlegt, sonst niemand{data.teams && !others ? ' in deinem Plan' : ''}, der Zeit hätte. Braucht die Schicht das?
                 </p>
               )}
               {possible.length ? <ul className="divide-y divide-line">{possible.map(row)}</ul> : <p className="text-sm py-2">Von den Personen in deinem Plan kann niemand diese Schicht übernehmen.</p>}

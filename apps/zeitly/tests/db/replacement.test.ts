@@ -88,7 +88,7 @@ describe('people of other teams', () => {
     await wish(unsure, { kind: 'no', weekday: 2 });
     const r = await others(id);
     const of = (u: string) => r.others!.find((c) => c.userId === u);
-    expect(of(free)).toEqual({ userId: free, name: 'Franz Frei', fit: 'ok', lead: 'Lena Leitung', department: null, hasEmail: true, offer: null });
+    expect(of(free)).toEqual({ userId: free, name: 'Franz Frei', fit: 'ok', lead: 'Lena Leitung', department: null, hasEmail: true, offer: null, shares: [] });
     expect(of(unsure)).toMatchObject({ fit: 'ask' });
     expect(of(away)).toBeUndefined();
     expect(of(eva)).toBeUndefined(); // already in the own list
@@ -267,6 +267,16 @@ describe('what the person who drops out can do', () => {
     await learn('Yoga', [sick, null]);
     const r = await find(await shift(sick, TUE, '17:30', '19:00', 'published', 0));
     expect([r.shift.skills, r.of(eva)]).toMatchObject([['Yoga'], { fit: 'ok', shares: [] }]);
+  });
+  it('in other teams as well', async () => {
+    await learn('Yoga', [sick, null], [far, null]);
+    const gero = await b.addUser('employee', 'Gero Auch', {}, boss);
+    const id = await shift(sick, TUE, '17:30', '19:00', 'published', 0);
+    for (const u of [gero, far]) await shift(u, '2027-02-04', '08:00', '12:00');
+    await shift(far, '2027-02-05', '08:00', '12:00');
+    const r = (await post({ action: 'candidates', id, others: true })).body as Replacement;
+    expect(r.others!.map((c) => [c.userId, c.shares])).toEqual([[far, ['Yoga']], [gero, []]]);
+    await b.db.query(`update zt_users set active = false where id = $1`, [gero]);
   });
   it('is not asked where the shift itself says what it needs, or nobody has it yet', async () => {
     await learn('Yoga', [sick, null], [tom, null]);

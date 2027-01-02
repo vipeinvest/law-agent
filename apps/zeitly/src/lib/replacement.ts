@@ -81,6 +81,8 @@ export interface OtherCandidate extends Pick<Candidate, 'userId' | 'name' | 'has
   /** Their own manager, null without one. */
   lead: string | null;
   department: string | null;
+  /** What they can do as well as the person who has the shift. */
+  shares: string[];
 }
 
 /** Everything about these people around the shift that the judgement needs, read once for all. */
@@ -183,7 +185,7 @@ export function judge(org: OrgRow, u: UserRow, sh: ShiftRow, at: Surroundings): 
 /** Whoever has fixed hours works on this day without being in the plan. */
 function worksAnyway(org: OrgRow, emp: Employment, date: string): boolean {
   const contract = contractOn(emp, date);
-  return contract.targetMode !== 'plan' && dailyTargetMinutes(contract, isoWeekday(date)) > 0 && (holidayMap([Number(date.slice(0, 4))], orgRules(org).extraHolidays).get(date)?.factor ?? 0) < 1;
+  return contract.targetMode !== 'plan' && !contract.freelance && dailyTargetMinutes(contract, isoWeekday(date)) > 0 && (holidayMap([Number(date.slice(0, 4))], orgRules(org).extraHolidays).get(date)?.factor ?? 0) < 1;
 }
 
 export const isEmployed = (org: OrgRow, u: UserRow, date: string) => {
@@ -280,12 +282,13 @@ export async function findReplacement(db: DbClient, s: Session, id: string, othe
   const departments = department || others ? await listDepartments(db, s.org.id) : [];
   // a shift that says nothing about what it needs is best taken by somebody who can do the same
   const all = owner && !sh.needs.length ? await listQualifications(db, s.org.id) : [];
-  const held = all.length ? await heldBy(db, s.org.id, [owner!.id, ...people.map((u) => u.id)]) : {};
+  const held = all.length ? await heldBy(db, s.org.id, [owner!.id, ...[...people, ...foreign].map((u) => u.id)]) : {};
   const can = (id: string) => all.filter((q) => !lacking([q], held, id, [q.id], sh.date).length);
   const skills = owner ? can(owner.id) : [];
+  const sharesOf = (id: string) => can(id).filter((q) => skills.includes(q)).map((q) => q.name);
   const candidates = people.map((u): Candidate => {
     const last = offers.filter((o) => o.user_id === u.id).at(-1);
-    return { ...judge(s.org, u, sh, at), shares: can(u.id).filter((q) => skills.includes(q)).map((q) => q.name), otherDepartment: departments.find((d) => d.id === u.department_id && d.id !== department)?.name ?? null, hasEmail: !!u.email, phone: u.phone ?? null, self: u.id === s.user.id, offer: last ? (last.status as 'open' | 'declined') : null, fromWish: last?.status === 'open' && !!last.handover_id };
+    return { ...judge(s.org, u, sh, at), shares: sharesOf(u.id), otherDepartment: departments.find((d) => d.id === u.department_id && d.id !== department)?.name ?? null, hasEmail: !!u.email, phone: u.phone ?? null, self: u.id === s.user.id, offer: last ? (last.status as 'open' | 'declined') : null, fromWish: last?.status === 'open' && !!last.handover_id };
   });
   const everybody = foreign.length ? await listUsers(db, s.org.id) : [];
   const fromOthers = foreign
@@ -293,7 +296,8 @@ export async function findReplacement(db: DbClient, s: Session, id: string, othe
       const j = judge(s.org, u, sh, at);
       const last = offers.filter((o) => o.user_id === u.id).at(-1);
       if (j.fit === 'no') return [];
-      return [{ userId: u.id, name: u.name, fit: j.fit, lead: leadName(everybody, u), department: departments.find((d) => d.id === u.department_id)?.name ?? null, hasEmail: !!u.email, offer: last ? (last.status as 'open' | 'declined') : null, at: [j.fit === 'ok' ? 0 : 1, j.wants ? 0 : 1, j.knowsPlace ? 0 : 1, j.weekMinutes - j.contractMinutes] }];
+      const shares = sharesOf(u.id);
+      return [{ userId: u.id, name: u.name, fit: j.fit, shares, lead: leadName(everybody, u), department: departments.find((d) => d.id === u.department_id)?.name ?? null, hasEmail: !!u.email, offer: last ? (last.status as 'open' | 'declined') : null, at: [j.fit === 'ok' ? 0 : 1, -shares.length, j.wants ? 0 : 1, j.knowsPlace ? 0 : 1, j.weekMinutes - j.contractMinutes] }];
     })
     .sort((a, b) => a.at.map((x, i) => x - b.at[i]).find((x) => x !== 0) ?? byName(a, b))
     .map(({ at: _at, ...c }) => c);
