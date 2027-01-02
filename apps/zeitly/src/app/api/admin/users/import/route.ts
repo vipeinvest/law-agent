@@ -35,6 +35,8 @@ function shapeOf(pasted: string[][], today: string) {
 const AWAY = /^(?:frei|urlaub|ur?|krank(?:enstand)?|kr?|za|zeitausgleich|feiertag|ft|berufsschule|bs|[-–—/]+|0)?$/i;
 
 async function table(s: Session, pasted: string[][], given: Record<string, string> | undefined, more: { sheets?: string[]; sheet?: number } = {}) {
+  // an export of bookings, not a list of people
+  if (pasted.length > 20_000) return fail(400, `Höchstens ${MAX_STAFF} Personen auf einmal. Bitte die Liste aufteilen.`);
   const today = toISODate(new Date(), 'Europe/Vienna');
   const { joined, several } = shapeOf(pasted, today);
   const team = !hasRole(s.user, 'admin');
