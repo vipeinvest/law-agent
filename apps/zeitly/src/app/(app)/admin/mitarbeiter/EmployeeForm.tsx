@@ -459,6 +459,13 @@ export function EmployeeForm({ initial, version: opened, managers, departments, 
                   <span className="block text-xs text-muted">Tageweise und jedes Mal kürzer als eine Woche. Die Teamseite zeigt dann, welche Tage bei der ÖGK noch anzumelden sind.</span>
                 </span>
               </label>
+              <label className="flex items-start gap-2 text-sm">
+                <input type="checkbox" className="mt-1" checked={!!emp.freelance} onChange={(e) => setEmp({ freelance: e.target.checked })} />
+                <span>
+                  Freier Dienstvertrag oder Werkvertrag
+                  <span className="block text-xs text-muted">Die Stunden zählen, wie sie sind: kein Soll, kein Zeitkonto, keine Mehrarbeit und keine Überstunden. Urlaub gibt es nur, wenn er unten eingetragen ist. Wird jemand später angestellt, trag das als neuen Eintritt ein.</span>
+                </span>
+              </label>
               <Field label="Höchstens Stunden im Monat" htmlFor="e-month" hint="Für geringfügig Beschäftigte, die nach Stunden bezahlt werden: 551,10 € im Monat (2027) geteilt durch den Bruttolohn je Stunde. Dienstplan und Ersatzsuche warnen, bevor es mehr wird. Leer: keine Grenze.">
                 <HoursInput id="e-month" value={hours.month} onChange={(month) => setHours({ ...hours, month })} />
               </Field>

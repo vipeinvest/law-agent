@@ -53,6 +53,17 @@ describe('payroll export', () => {
     const [head, row] = await sheet(await buildPayrollXlsx(await b.org(), oct), 'Lohnverrechnung');
     expect(row[head.indexOf('Austritt')]).toBe('31.10.2026');
   });
+  it('the hours of a free contract are normal ones, and the file says what they are', async () => {
+    const [head0] = await sheet(await buildPayrollXlsx(await b.org(), await month(9)), 'Lohnverrechnung');
+    expect(head0).not.toContain('Freier Vertrag');
+    const kim = await b.addUser('employee', 'Kim Kurs', { startDate: '2026-09-01', trackingStart: '2026-09-01', weeklyMinutes: 0, vacationDaysPerYear: 0, freelance: true });
+    for (const d of ['07', '09', '14']) await b.entry(kim, `2026-09-${d}`, '18:00', '20:00');
+    const data = await month(9);
+    const [head, ...rows] = await sheet(await buildPayrollXlsx(await b.org(), data), 'Lohnverrechnung');
+    const row = rows.find((r) => r[head.indexOf('Name')] === 'Kim Kurs')!;
+    expect(['Freier Vertrag', 'Ist h', 'Normalstunden h', 'Mehrarbeit h', 'Überstunden gesamt h', 'Saldo Monatsende h'].map((h) => row[head.indexOf(h)])).toEqual(['ja', '6', '6', '0', '0', '0']);
+    await b.db.query(`update zt_users set active = false, employment = employment || '{"endDate":"2026-09-30"}' where id = $1`, [kim]);
+  });
   it('names absences from the first to the last day, and who is new, leaves or has another contract', async () => {
     const vera = await b.addUser('employee', 'Vera Vertrag', { startDate: '2026-03-01', trackingStart: '2026-03-01', weeklyMinutes: 1200, workDays: [1, 2, 3, 4], earlier: [{ until: '2026-06-14', weeklyMinutes: 2400, workDays: [1, 2, 3, 4, 5] }] });
     const away = (from: string, to: string, type = 'sick', half = false, status = 'approved') => b.db.query(`insert into zt_absences (org_id, user_id, date_from, date_to, type, status, half_day, note) values ($1,$2,$3,$4,$5,$6,$7,'geheim')`, [b.orgId, vera, from, to, type, status, half]);

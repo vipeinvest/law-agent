@@ -346,6 +346,33 @@ const READINESS_DAY_MINUTES = 720;
 
 /** Evaluate one calendar month for one employee. */
 export function evaluatePeriod(input: EvaluateInput): PeriodSummary & { extraWeeks?: ExtraWeek[] } {
+  const summary = evaluateContract(input);
+  return input.employment.freelance ? hoursOnly(summary) : summary;
+}
+
+/** With a free contract what was worked is what is due. The findings about long days and short rests stay. */
+function hoursOnly({ settlement: _, allInOvertime: _a, differenceMinutes: _d, extraWeeks: _e, rosterOverMinutes: _r, rosterOverToDate: _t, holidayPaidMinutes: _h, ...s }: PeriodSummary & { extraWeeks?: ExtraWeek[] }): PeriodSummary {
+  // overtime that nobody does needs no order either
+  const stays = (x: Violation) => x.code !== 'NORMAL_DAILY_EXCEEDED';
+  const violations = s.violations.filter(stays);
+  return {
+    ...s,
+    violations,
+    warnCount: violations.filter((x) => x.severity === 'warn').length,
+    days: s.days.map(({ holidayPaidMinutes: _p, ...d }) => ({ ...d, targetMinutes: d.workedMinutes, creditMinutes: 0, timeCompMinutes: 0, overtimeMinutes: 0, violations: d.violations.filter(stays) })),
+    weeks: s.weeks.map((w) => ({ ...w, targetMinutes: w.workedMinutes, overtimeMinutes: 0 })),
+    targetMinutes: s.workedMinutes,
+    creditMinutes: 0,
+    timeCompMinutes: 0,
+    overtimeMinutes: 0,
+    overtime50Minutes: 0,
+    overtime100Minutes: 0,
+    mehrarbeitMinutes: 0,
+    balanceEndMinutes: s.balanceStartMinutes + bookedMinutes({ bookings: s.bookings }),
+  };
+}
+
+function evaluateContract(input: EvaluateInput): PeriodSummary & { extraWeeks?: ExtraWeek[] } {
   const { rules, employment: emp, userId, year, month } = input;
   const tz = rules.timeZone || 'Europe/Vienna';
   const now = input.now ?? new Date().toISOString();

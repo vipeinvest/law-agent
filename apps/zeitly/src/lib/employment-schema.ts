@@ -49,6 +49,7 @@ export const employmentSchema = z.object({
   helper: z.boolean().optional(),
   anyDepartment: z.boolean().optional(),
   casual: z.boolean().optional(),
+  freelance: z.boolean().optional(),
 });
 
 /** Hours of single days have to make up the week, two weeks in turn its average. What was stored before stays as it is while nothing of it changes. */

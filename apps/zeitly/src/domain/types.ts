@@ -245,6 +245,8 @@ export interface Employment {
   anyDepartment?: boolean;
   /** Hired by the day, "fallweise beschäftigt": each day is registered with the health insurance on its own. */
   casual?: boolean;
+  /** A free contract or one for work (trainers, lecturers): paid for the hours, without a time account, extra hours or overtime. Somebody who is employed later enters anew. */
+  freelance?: boolean;
   /** Veröffentlichte Schichten am Folgetag automatisch als Ist übernehmen, wenn nichts gestempelt wurde (Bestätigung beim Monatsabschluss). */
   autoAdoptPlan?: boolean;
   /** Not more than these minutes in a month, for somebody paid by the hour below the earnings limit (§ 5 Abs 2 ASVG). */

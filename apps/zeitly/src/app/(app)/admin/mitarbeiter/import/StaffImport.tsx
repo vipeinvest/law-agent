@@ -457,7 +457,7 @@ function StaffImportOpen({ plan, building, weekly, usual, year, midMonth, rules 
           )}
           {free.length > 0 && (
             <p className="text-sm rounded-lg px-3 py-2 mt-2 bg-amber-50 text-amber-900 [overflow-wrap:anywhere]" data-testid="staff-free">
-              Freier Dienstvertrag oder Werkvertrag: {free.map((r) => r.name).join(', ')}. Mit so einem Vertrag gibt es keinen Urlaub nach dem Gesetz. Wo in der Liste nichts steht, {done ? 'sind' : 'werden'} 0 Urlaubstage und keine Wochenstunden eingetragen. Fairhours prüft und rechnet für alle wie für Angestellte. Überstunden und Ruhezeiten bei diesen Personen bitte mit der Lohnverrechnung klären.
+              Freier Dienstvertrag oder Werkvertrag: {free.map((r) => r.name).join(', ')}. Mit so einem Vertrag gibt es keinen Urlaub nach dem Gesetz. Wo in der Liste nichts steht, {done ? 'sind' : 'werden'} 0 Urlaubstage und keine Wochenstunden eingetragen. Die Stunden zählen, wie sie sind: kein Zeitkonto, keine Mehrarbeit und keine Überstunden.
             </p>
           )}
           {marginal.length > 0 && (

@@ -36,6 +36,9 @@ it('names who has no personnel number or no vacation balance, until both are ent
   const daily = await b.addUser('employee', 'Fanny Fallweise', { startDate: '2019-03-01', casual: true, weeklyMinutes: 0, targetMode: 'plan' });
   await b.db.query(`update zt_users set personnel_no = null`);
   expect((await missingDetails(b.db, await b.session(admin))).find((p) => p.id === daily)).toEqual({ id: daily, name: 'Fanny Fallweise', number: true, vacation: null });
+  const trainer = await b.addUser('employee', 'Kim Kurs', { startDate: '2019-03-01', freelance: true, vacationDaysPerYear: 0 });
+  await b.db.query(`update zt_users set personnel_no = null`);
+  expect((await missingDetails(b.db, await b.session(admin))).find((p) => p.id === trainer)).toMatchObject({ vacation: null });
   expect(await missing()).toEqual([
     { id: fresh, name: 'Nina Neu', number: true, vacation: null },
     { id: old, name: 'Olga Alt', number: true, vacation: { perYear: 25 } },

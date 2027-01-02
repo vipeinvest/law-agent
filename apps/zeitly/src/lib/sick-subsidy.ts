@@ -81,13 +81,14 @@ export async function subsidyList(db: DbClient, org: OrgRow, today: string, only
     const mine = notes.filter((n) => n.user_id === u.id).map((n) => ({ dateFrom: n.date_from, dateTo: n.date_to }));
     if (!mine.length) return [];
     const emp = userEmployment(u, rules);
-    const leaves = sickLeaves(mine, (d) => isOff(u, d)).filter((s) => s.from <= today).map((leave) => {
+    const leaves = sickLeaves(mine, (d) => isOff(u, d)).filter((s) => s.from <= today).flatMap((leave) => {
+      if (contractAt(emp, leave.from).freelance) return [];
       const own = marks.filter((m) => m.user_id === u.id && m.date_from <= leave.to && m.date_to >= leave.from).map((m) => ({ from: m.date_from, to: m.date_to, status: m.status, rest: m.rest }));
       const deadline = addDays(addYears(leave.from, SUBSIDY_YEARS), -1);
       const staff = average(employed, leave.from);
       const exact = own.length === 1 && !own[0].rest && own[0].from === leave.from && own[0].to === leave.to;
       const claim = own.some((m) => m.status === 'claimed') ? ('claimed' as const) : exact || deadline < today || staff > SUBSIDY_STAFF ? null : ('open' as const);
-      return { ...leave, marks: own.map(({ rest: _, ...m }): Mark => m), exact, deadline, staff, claim };
+      return [{ ...leave, marks: own.map(({ rest: _, ...m }): Mark => m), exact, deadline, staff, claim }];
     });
     // a new job begins a new working year
     const days = leaves.map(() => 0);

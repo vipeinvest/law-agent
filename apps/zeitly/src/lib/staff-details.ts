@@ -38,7 +38,7 @@ export async function missingDetails(db: DbClient, s: Session): Promise<MissingD
   return users
     .map((u) => {
       const v = accounts.get(u.id)!;
-      return { id: u.id, name: u.name, number: needsNumber(u), vacation: u.active && !u.employment?.casual && !v.start && v.carryOver === null && (u.role !== 'owner' || u.employment?.recordsTime !== false) ? { perYear: v.entitlement } : null };
+      return { id: u.id, name: u.name, number: needsNumber(u), vacation: u.active && !u.employment?.casual && !u.employment?.freelance && !v.start && v.carryOver === null && (u.role !== 'owner' || u.employment?.recordsTime !== false) ? { perYear: v.entitlement } : null };
     })
     .filter((p) => p.number || p.vacation);
 }

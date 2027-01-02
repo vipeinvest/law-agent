@@ -226,6 +226,7 @@ function monthSheet(ctx: Ctx, m: EvaluatedPeriod, today: string, week: (d: DayRe
     modelsOf([m]).join(', '),
     employment.recordMode === 'duration_only' && 'nur Dauer (§ 26 Abs 3 AZG)',
     employment.azgExempt && 'vom AZG ausgenommen',
+    employment.freelance && 'freier Vertrag',
     isDriver(employment) && 'Ruhezeit nach VO (EG) 561/2006',
     isYouth(employment, summary.from) && 'unter 18 (KJBG)',
     employment.startDate && employment.startDate >= summary.from && `Eintritt ${fmtDate(employment.startDate)}`,

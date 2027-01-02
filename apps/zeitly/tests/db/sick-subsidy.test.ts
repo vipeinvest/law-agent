@@ -235,3 +235,8 @@ describe('subsidy for sick leave', () => {
     expect(averageStaff([{ ...half, role: 'owner' }], org, today)).toBe(0);
   });
 });
+
+it('nothing was paid on during the sick leave of a free contract', async () => {
+  await sick(await b.addUser('employee', 'Kim Kurs', { startDate: '2015-01-01', freelance: true }), ago(400), ago(381));
+  expect(await list()).toEqual([]);
+});

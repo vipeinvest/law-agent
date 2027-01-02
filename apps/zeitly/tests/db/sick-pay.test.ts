@@ -79,3 +79,11 @@ describe('continued pay', () => {
     expect((await sickPayAhead(b.db, await b.org(), today))[0]).toMatchObject({ half: null, none: null });
   });
 });
+
+it('a free contract has no continued pay', async () => {
+  const kim = await b.addUser('employee', 'Kim Kurs', { startDate: '2025-09-01', freelance: true });
+  await sick(kim, '2025-12-29', '2026-03-31');
+  expect((await reducedSickPay(b.db, await b.org(), 2026, 3)).filter((x) => x.userId === kim)).toEqual([]);
+  await sick(kim, addDays(today, -3), addDays(today, 3));
+  expect((await sickPayAhead(b.db, await b.org(), today)).filter((x) => x.userId === kim)).toEqual([]);
+});

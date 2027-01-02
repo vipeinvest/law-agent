@@ -179,9 +179,10 @@ export default async function EmployeesPage({ searchParams }: { searchParams: { 
                       {e.allIn ? ' · All-in' : ''}
                       {e.azgExempt ? ' · AZG-ausgenommen' : ''}
                       {e.casual ? ' · fallweise' : ''}
+                      {e.freelance ? ' · freier Vertrag' : ''}
                       {isYouth(u.employment ?? {}, today) ? ' · unter 18' : ''}
                     </td>
-                    <td data-label="Wochenstunden" className="text-right tabular-nums">{u.role === 'payroll' || e.recordsTime === false ? '–' : e.casual || (!e.weeklyMinutes && e.targetMode === 'plan') ? 'nach Bedarf' : fmtH(e.weeklyMinutes)}</td>
+                    <td data-label="Wochenstunden" className="text-right tabular-nums">{u.role === 'payroll' || e.recordsTime === false ? '–' : e.casual || (!e.weeklyMinutes && (e.freelance || e.targetMode === 'plan')) ? 'nach Bedarf' : fmtH(e.weeklyMinutes)}</td>
                     {questionnaires && <td data-label="Fragebogen" className="text-xs">{(() => {
                       const o = ob.find((x) => x.user_id === u.id);
                       if (u.role === 'payroll') return <span className="text-muted">–</span>;

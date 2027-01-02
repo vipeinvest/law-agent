@@ -1339,3 +1339,10 @@ describe('lists around a plan and lists with dashes', () => {
     expect(performance.now() - from).toBeLessThan(500);
   });
 });
+
+it('a free contract is created as one', async () => {
+  const { table, columns } = await read('Name;Vertrag;Std\nKim Kursleitung;Honorar;\nAngelika Fest;Angestellte;20');
+  await post({ table, columns, dryRun: false });
+  const { rows } = await b.db.query<{ employment: { freelance?: boolean; vacationDaysPerYear: number } }>(`select employment from zt_users where org_id = $1 and name = any($2) order by name`, [b.orgId, ['Kim Kursleitung', 'Angelika Fest']]);
+  expect(rows.map((r) => [!!r.employment.freelance, r.employment.vacationDaysPerYear])).toEqual([[false, 25], [true, 0]]);
+});

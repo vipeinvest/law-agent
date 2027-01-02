@@ -124,8 +124,8 @@ export default async function HomePage({ searchParams }: { searchParams: { schic
   const weekWorked = week.workedMinutes + onClock.elapsedMinutes;
   // balance up to yesterday (today's target is still open)
   const balance = balanceToDate(current.summary, today);
-  // hired for single days: no time account and no days of vacation that anybody keeps
-  const casual = !!employment.casual;
+  // hired for single days or with a free contract: no time account and no days of vacation that anybody keeps
+  const casual = !!employment.casual || (!!employment.freelance && !employment.vacationDaysPerYear);
   const todaysViolations = day?.violations.filter((v) => v.severity !== 'info') ?? [];
   const monthErrors = current.summary.violations.filter((v) => v.severity === 'error');
   const missing = closed ? [] : missingOf(current, await openRequests(db, s.org.id, year, month), timer);

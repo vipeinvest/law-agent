@@ -30,7 +30,7 @@ async function illBetween(db: DbClient, org: OrgRow, from: string, to: string): 
       const start = all.length > 1 ? (emp.startDate ?? '') : '';
       const sick = notes.filter((n) => n.user_id === user.id && n.date_from <= last && n.date_to >= start).map((n) => ({ from: n.date_from > start ? n.date_from : start, to: n.date_to < last ? n.date_to : last, half: n.half_day }));
       // without the first day of work nobody knows for how long
-      return emp.startDate && sick.some((s) => s.from <= to && s.to >= from) ? [{ user, emp: { ...emp, startDate: emp.startDate }, sick }] : [];
+      return emp.startDate && !emp.freelance && sick.some((s) => s.from <= to && s.to >= from) ? [{ user, emp: { ...emp, startDate: emp.startDate }, sick }] : [];
     });
   });
   const isOff = await daysOff(db, org, people.map((p) => p.user), first, to);
