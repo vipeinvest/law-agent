@@ -5613,7 +5613,7 @@ test('the list for the next season brings back whoever was there before', async 
   await expect(page.getByTestId('staff-summary')).toHaveText('1 Person kommt wieder');
   await expect(page.getByText('Wann arbeiten diese Leute?')).toBeHidden();
   await expect(page.getByTestId('staff-back')).toContainText('1 Person war schon einmal bei euch');
-  await expect(page.getByText('war bis 13.4.2025 da · befristet bis 15.4.2029')).toBeVisible();
+  await expect(page.getByText('ab 4.12.2028 wieder, war bis 13.4.2025 da · befristet bis 15.4.2029')).toBeVisible();
   await expect(page.getByText('48:00 h, Mo–Sa, 30 Tage Urlaub')).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
   await page.getByLabel(/^Bei Befristeten gleich den Austritt eintragen/).check();

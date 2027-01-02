@@ -122,6 +122,14 @@ it('finds them by address and number too', async () => {
   expect([(await emp(m)).startDate, (await emp(n)).startDate]).toEqual(['2027-12-04', '2027-12-04']);
 });
 
+it('points out somebody of the same name who has another address', async () => {
+  const id = await former('Tina Tausch');
+  await b.db.query(`update zt_users set email = 'tina.alt@almblick.at' where id = $1`, [id]);
+  const [row] = (await list('Name;E-Mail;Beginn\nTina Tausch;tina.neu@almblick.at;4.12.2027')).rows;
+  expect(row.state).toBe('new');
+  expect(row.datesLeftOut).toEqual(['Tina Tausch war mit tina.alt@almblick.at bis 11.4.2027 schon da. Ist es dieselbe Person, lass die Zeile weg und trag dort den Wiedereintritt ein']);
+});
+
 it('knows where somebody works by „Einsatzbereich“ as well', async () => {
   for (const head of ['Einsatzbereich', 'Arbeitsbereich', 'Bereich']) expect((await post({ text: `Name;${head}\nMia Neu;Verleih\nIvo Neu;Werkstatt` })).columns.department).toBe(1);
   // the head of an area is a person

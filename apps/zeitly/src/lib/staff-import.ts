@@ -983,6 +983,8 @@ function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: strin
     const sure = namesakes.find((u) => (row.personnelNo && u.personnel_no) || (u.active && !row.personnelNo && !u.personnel_no));
     const namesake = sure ?? namesakes[0];
     if (!email && sure) return there(sure);
+    const other = email && namesakes.find((u) => u.email && u.employment?.endDate && startDate && startDate > u.employment.endDate);
+    if (other) (row.datesLeftOut ??= []).push(`${other.name} war mit ${other.email} bis ${fmtDate(other.employment!.endDate!)} schon da. Ist es dieselbe Person, lass die Zeile weg und trag dort den Wiedereintritt ein`);
     if (email && namesake && !namesake.email) errors.push(`${namesake.name} ist schon ohne E-Mail angelegt. Bitte die Adresse dort unter „Stammdaten“ eintragen`);
     if (!email && namesake && !(isPlan && errors.length)) errors.push(`${namesake.name} gibt es schon (${[namesake.personnel_no ? `Nr. ${namesake.personnel_no}` : 'ohne Personalnummer', !namesake.active && 'deaktiviert'].filter(Boolean).join(', ')}). Ist es dieselbe Person, bitte dort ändern. Sonst bei beiden eine Personalnummer eintragen`);
     if (!email && name) {
