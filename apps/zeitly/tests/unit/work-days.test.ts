@@ -34,6 +34,10 @@ it('reads work days the way people write them', () => {
   ] as const) expect(parseWorkDays(text), text).toEqual(days);
 });
 
+it('knows the weekend, and a day on which only the evening counts', () => {
+  expect(['Wochenende', 'nur am Wochenende', 'Wochenenden', 'unter der Woche', 'Fr abend, Sa, So', 'Fr abends + Sa', 'Do, Fr + Wochenende', 'Mo vormittag, Di nachmittag'].map(parseWorkDays)).toEqual([[6, 7], [6, 7], [6, 7], [1, 2, 3, 4, 5], [5, 6, 7], [5, 6], [4, 5, 6, 7], [1, 2]]);
+  expect(['jedes zweite Wochenende', 'kein Wochenende', 'Wochenende frei'].map(parseWorkDays)).toEqual([null, null, null]);
+});
 it('takes the number of days a week where the days follow from it, or change anyway', () => {
   for (const [text, fixed, roster] of [
     ['5 Tage', [1, 2, 3, 4, 5], [1, 2, 3, 4, 5]],

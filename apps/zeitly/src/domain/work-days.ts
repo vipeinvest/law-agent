@@ -137,7 +137,7 @@ export function parseWorkDays(text: string): number[] | 'plan' | null {
   const times = /\d/.test(t) && (parseDayTimes(t, true) ?? parseDayLengths(t, true));
   if (times) return Object.keys(times).map(Number);
   const changing = words.filter((w) => CHANGING.test(w));
-  if (!changing.length) return daysIn(t.replace(/^(?:nur|immer|jeden)\s+/, ''));
+  if (!changing.length) return daysIn(t.replace(/^(?:nur|immer|jede[ns])\s+/, ''));
   // "Mo-Sa wechselnd" is five days out of six; on five days or fewer only the times may change
   const days = daysIn(changing.reduce((rest, w) => rest.replace(w, ' '), t).replace(FILLER, ' ').replace(/[():]/g, ' ').trim());
   return days && (days.length > 5 || changing.some((w) => ROSTER.test(w))) ? 'plan' : null;
@@ -149,9 +149,13 @@ export function daysByNumber(text: string, byRoster: boolean): number[] | null {
   return n >= (byRoster ? 1 : 5) ? [1, 2, 3, 4, 5, 6, 7].slice(0, n) : null;
 }
 
+/** Words for several days, and the part of a day after one of them: "Fr abend, Sa, So". */
+const plainDays = (t: string): string =>
+  t.replace(/(?<!\p{L})(?:am )?wochenenden?(?!\p{L})/gu, 'sa-so').replace(/(?<!\p{L})(?:unter der woche|wochentags)(?!\p{L})/gu, 'mo-fr').replace(new RegExp(`(?<=\\p{L}\\.?) ${PART_OF_DAY}(?=\\s*(?:[,;+&/]|und |$))`, 'gu'), '');
+
 function daysIn(t: string): number[] | null {
   const days = new Set<number>();
-  for (const part of t.replace(/\s*(?:[-–—]|\bbis\b)\s*/g, '-').split(/[\s,;/+&]+|\bund\b|\bu\b\.?/).filter(Boolean)) {
+  for (const part of plainDays(t).replace(/\s*(?:[-–—]|\bbis\b)\s*/g, '-').split(/[\s,;/+&]+|\bund\b|\bu\b\.?/).filter(Boolean)) {
     const ends = part.split('-').map((w) => dayOf(w.replace(/\.$/, '')));
     if (ends.length > 2 || ends.some((d) => !d)) return null;
     for (let d = ends[0]; ; d = (d % 7) + 1) {

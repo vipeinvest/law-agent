@@ -1118,3 +1118,13 @@ describe('a column with the shifts', () => {
     expect((await post({ table, columns })).rows.map((r: StaffRow) => !!r.driver)).toEqual(Object.values(jobs));
   });
 });
+
+it('a petrol station: how many hours a month go with the pay of whoever is marginally employed', async () => {
+  const { table, columns } = await read('Name;Beschäftigung;Std/Wo;Einsatz;Stundenlohn\nLang Tobias;geringfügig;9,5;Sa/So;13,20\nSteiner Lisa;GFB;8;Wochenende;€ 14,00/h\nYilmaz Kerem;geringf.;8;Fr abend, Sa, So;\nDemir Aylin;Teilzeit;30;Mo-Sa;13,20\nMoser Paul;geringfügig;5;Mo;1.200,00');
+  const { rows } = await post({ table, columns });
+  // 551,10 € a month, rounded down to a quarter of an hour
+  expect(rows.map((r: StaffRow) => [r.name, r.error, !!r.marginal, r.monthMinutes])).toEqual([['Tobias Lang', undefined, true, 41 * 60 + 45], ['Lisa Steiner', undefined, true, 39 * 60 + 15], ['Kerem Yilmaz', undefined, true, undefined], ['Aylin Demir', undefined, false, undefined], ['Paul Moser', undefined, true, undefined]]);
+  await post({ table, columns, dryRun: false });
+  const { rows: made } = await b.db.query<{ name: string; most: number | null }>(`select name, (employment->>'maxMonthMinutes')::int as most from zt_users where name in ('Tobias Lang', 'Aylin Demir') order by name`);
+  expect(made).toEqual([{ name: 'Aylin Demir', most: null }, { name: 'Tobias Lang', most: 41 * 60 + 45 }]);
+});

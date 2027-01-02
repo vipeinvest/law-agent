@@ -5,7 +5,7 @@ import { z } from 'zod';
 import type { DbClient } from '@/db/client';
 import { parseEuro } from '@/domain/costs';
 import { parseDays, parseHours } from '@/domain/hours';
-import { CASUAL, isMarginal } from '@/domain/employment-kind';
+import { CASUAL, isMarginal, isWageColumn, marginalMinutes } from '@/domain/employment-kind';
 import { daysByNumber, halfDays, onlyWhenCalled, parseDayLengths, parseDayTimes, parseWorkDays, saysNoDays, spanLength, twoLengths, weekInDays, weeksInTurn } from '@/domain/work-days';
 import { addDays, addYears, formatMinutes, toISODate } from '@/domain/time';
 import { isJob, jobColumns, paperColumns, paperIn, paperName } from '@/domain/staff-papers';
@@ -97,6 +97,8 @@ export interface StaffRow {
   casual?: true;
   /** Marginally employed ("geringfügig"): the limit of hours in a month is for the company to enter. */
   marginal?: true;
+  /** And how many minutes a month go with the hourly pay, where the list has it. The pay itself is not kept. */
+  monthMinutes?: number;
   /** Drives trucks or buses, by the papers or the job. */
   driver?: true;
   startDate: string | null;
@@ -573,6 +575,7 @@ function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: strin
   // "Ing. Thomas Wagner" of the account is the "Thomas Wagner" of the list
   const sameName = (a: string, b: string) => plainWords(a).join(' ') === plainWords(b).join(' ');
   const numbers = new Map(known.filter((u) => u.personnel_no).map((u) => [u.personnel_no!.toLowerCase(), u.name]));
+  const wage = table.headers.findIndex(isWageColumn);
   return table.rows.map((r, i): StaffRow => {
     const cell = (f: StaffField) => (columns[f] == null ? '' : filled(r[columns[f]!]));
     const [first, last] = [cell('firstName'), cell('lastName')];
@@ -664,7 +667,7 @@ function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: strin
       workDays,
       byRoster,
       ...(casual && { casual }),
-      ...(r.some(isMarginal) && { marginal: true as const }),
+      ...(r.some(isMarginal) && { marginal: true as const, ...((minutes) => minutes && { monthMinutes: minutes })(marginalMinutes(parseEuro((r[wage] ?? '').replace(/ ?(\/|pro|je) ?(h|std\.?|stunde)$/i, '')))) }),
       ...(r.some((c, j) => (TRUCK_JOB.test(c.trim()) && !ONLY_CARS(c)) || (TRUCK_PAPER.test(table.headers[j] ?? '') && filled(c) && !NO_PAPER.test(c.trim()))) && { driver: true as const }),
       startDate,
       probation: null,
@@ -867,7 +870,7 @@ export async function importStaff(db: DbClient, s: Session, actor: AuditActor, r
     }
     for (const r of list.filter((x) => x.state === 'new')) {
       // the hire date may lie years back, and without one it stays open instead of looking like a new hire; the account starts now with the balance of the list
-      const employment: Employment = { ...defaults, weeklyMinutes: r.weeklyMinutes, workDays: r.workDays, dailyPattern: r.dayHours, weeks: r.weeks, targetMode: r.byRoster ? 'plan' : undefined, ...(r.casual && { casual: true }), ...(req.drivers && r.driver && { euDriver: true }), ...(req.readiness && r.weeklyMinutes > 2400 && { readinessWeekMinutes: Math.max(READINESS_WEEK, r.weeklyMinutes) }), allIn: r.allIn || defaults.allIn, vacationDaysPerYear: r.vacationDays, openingBalanceMinutes: r.openingBalanceMinutes, startDate: r.startDate ?? undefined, ...(req.leaveAtTerm && r.fixedTerm && { endDate: r.fixedTerm }), trackingStart: req.fromMonthStart ? `${today.slice(0, 7)}-01` : today, ...(r.birthDate && { birthDate: r.birthDate }), ...(r.hourlyCost !== null && { hourlyCost: r.hourlyCost }) };
+      const employment: Employment = { ...defaults, weeklyMinutes: r.weeklyMinutes, workDays: r.workDays, dailyPattern: r.dayHours, weeks: r.weeks, targetMode: r.byRoster ? 'plan' : undefined, ...(r.casual && { casual: true }), ...(r.monthMinutes && { maxMonthMinutes: r.monthMinutes }), ...(req.drivers && r.driver && { euDriver: true }), ...(req.readiness && r.weeklyMinutes > 2400 && { readinessWeekMinutes: Math.max(READINESS_WEEK, r.weeklyMinutes) }), allIn: r.allIn || defaults.allIn, vacationDaysPerYear: r.vacationDays, openingBalanceMinutes: r.openingBalanceMinutes, startDate: r.startDate ?? undefined, ...(req.leaveAtTerm && r.fixedTerm && { endDate: r.fixedTerm }), trackingStart: req.fromMonthStart ? `${today.slice(0, 7)}-01` : today, ...(r.birthDate && { birthDate: r.birthDate }), ...(r.hourlyCost !== null && { hourlyCost: r.hourlyCost }) };
       const { rows: user } = await c.query<UserRow>(`insert into zt_users (id, org_id, email, name, role, personnel_no, employment, department_id, phone, lang) values ($9,$1,$2,$3,$10,$4,$5,$6,$7,$8) returning *`, [s.org.id, r.email || null, r.name, r.personnelNo, JSON.stringify(employment), r.department && departments.get(r.department.toLowerCase()), r.phone, r.lang, ids.get(r.row), r.leads && r.email ? 'manager' : 'employee']);
       const lead = leads.get(r.row);
       if (lead) user[0].manager_id = lead.id ?? ids.get(lead.row!)!;
