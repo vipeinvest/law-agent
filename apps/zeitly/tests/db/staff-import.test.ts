@@ -547,6 +547,22 @@ Fred Vorher\t${at(30)}\t\t${at(10)}`;
   expect((await read(`Liste Küche\n\nMitarbeiter\tProbezeit bis\tVertragsende\nAnna Neu\t1 Monat\t${at(90)}`)).columns).toMatchObject({ name: 0, probation: 1, fixedTerm: 2 });
 });
 
+it('"von" and "bis" with a date are the first and the last day of a season', async () => {
+  const day = (n: number) => addDays(toISODate(new Date(), 'Europe/Vienna'), n);
+  const at = (n: number) => day(n).split('-').reverse().join('.');
+  const list = `Erntehelfer Lese\n\nName\tTätigkeit\tvon\tbis\tStd/Wo\nAnna Lese\tLese\t${at(5)}\t${at(45)}\t40\nBert Lese\tTraktor\t${at(9)}\t\t40`;
+  const { table, columns } = await read(list);
+  expect(columns).toMatchObject({ startDate: 2, fixedTerm: 3 });
+  expect((await post({ table, columns })).rows.map((r: { state: string; startDate: string; fixedTerm: string | null }) => [r.state, r.startDate, r.fixedTerm])).toEqual([['new', day(5), day(45)], ['new', day(9), null]]);
+  // the first day may have a heading of its own
+  expect((await read(`Name\tEintritt\tbis\nAnna Lese\t${at(5)}\t${at(45)}`)).columns).toMatchObject({ startDate: 1, fixedTerm: 2 });
+  // times of the day, and lists of who is away
+  for (const other of [`Name\tvon\tbis\nAnna Lese\t07:00\t15:30`, `Name\tArt\tvon\tbis\nAnna Lese\tUrlaub\t${at(5)}\t${at(15)}`, `Name\tAbwesenheit\tvon\tbis\nAnna Lese\tKurs\t${at(5)}\t${at(15)}`]) {
+    const { columns } = await read(other);
+    expect([columns.startDate, columns.fixedTerm], other).toEqual([undefined, undefined]);
+  }
+});
+
 it('reads the last day of a span, and says what is missing', async () => {
   const day = (n: number) => toISODate(new Date(Date.now() + n * 86_400_000), 'Europe/Vienna');
   const at = (n: number) => day(n).split('-').reverse().join('.');

@@ -155,8 +155,8 @@ function StaffImportOpen({ plan, team, building, weekly, usual, year, midMonth, 
     setSource({ above: d.above, joined: d.joined ?? [], week: d.week, weeks: d.weeks ?? [], at: d.at ?? 0, guessed: !!d.guessed, codes: d.codes, sheets: d.sheets ?? [], sheet: d.sheet ?? 0 });
     setPapers({ found: [...d.jobs, ...d.qualifications], wanted: d.qualifications });
     const term = d.columns.fixedTerm;
-    // nobody stays when the season is over
-    setLeaveAtTerm(term != null && /saison/i.test(d.table.headers[term]));
+    // nobody stays when the season or the harvest is over
+    setLeaveAtTerm(term != null && /saison|ernte|(?<!\p{L})(?:wein)?lese(?!\p{L})/iu.test([d.table.headers[term], ...d.above].join(' ')));
     const left = d.columns.vacationLeft;
     await check(d.table, d.columns, days, d.skip, left == null ? leftFromLastYear : leftOfLastYear(d.table.headers[left], toISODate(new Date(), 'Europe/Vienna')), d.qualifications, null);
   }
@@ -723,7 +723,7 @@ function StaffImportOpen({ plan, team, building, weekly, usual, year, midMonth, 
                 <input type="checkbox" className="mt-1" checked={leaveAtTerm} onChange={(e) => setLeaveAtTerm(e.target.checked)} />
                 <span>
                   Bei Befristeten gleich den Austritt eintragen ({people(terms)})
-                  <span className="block text-xs text-muted">Passt für Saisonkräfte: Der Urlaub wird dann nur für die Dauer der Befristung gerechnet.</span>
+                  <span className="block text-xs text-muted">Passt für Saisonkräfte und Erntehelfer: Der Urlaub wird dann nur für die Dauer der Befristung gerechnet.</span>
                 </span>
               </label>}
               {result.invitable > 0 && <label className="flex items-start gap-2 text-sm">

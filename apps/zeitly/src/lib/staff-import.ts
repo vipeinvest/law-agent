@@ -522,6 +522,11 @@ export function guessColumns(t: { headers: string[]; rows: string[][]; skip?: nu
   const today = new Date().toISOString().slice(0, 10);
   const reads = (field: DateField, i: number, fits: (c: string) => boolean) => rows.some((r) => ((c) => fits(c) && !!contractDay(field, c, today, today))(filled(r[i])));
   for (const [field, fits] of DATE_COLUMNS) take(field, heads.findIndex((h, i) => !taken.has(i) && fits.test(h) && !OTHER_DATE.test(h) && reads(field, i, () => true)));
+  // "von" and "bis" alone: the season of each person, unless the list is about something else
+  if (!heads.some((h) => /abwesen|krank|karenz|kurs|grund|^(art|typ)$/.test(h))) {
+    if (out.startDate == null) take('startDate', heads.findIndex((h, i) => !taken.has(i) && /^(von|ab|vom)$/.test(h) && mostly(i, (c) => hireDate(c) !== null)));
+    if (out.startDate != null && out.fixedTerm == null) take('fixedTerm', heads.findIndex((h, i) => !taken.has(i) && i > out.startDate! && /^bis( zum)?$/.test(h) && reads('fixedTerm', i, () => true)));
+  }
   // one column for several things about the contract: "All-in", "befristet bis 30.9.2027"
   const mixed = heads.flatMap((h, i) => (!taken.has(i) && MIXED.test(h) && !OTHER_DATE.test(h) ? [i] : []));
   for (const [field, , said] of DATE_COLUMNS) if (out[field] == null) out[field] = mixed.find((i) => reads(field, i, (c) => said.test(c)));
