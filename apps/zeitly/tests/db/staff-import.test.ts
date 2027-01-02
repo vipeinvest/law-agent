@@ -174,6 +174,8 @@ it('is for admins, and for 200 people at most', async () => {
   const many = 'Name\tE-Mail\n' + Array.from({ length: 201 }, (_, i) => `Person ${i}\tp${i}@firma.at`).join('\n');
   expect((await b.call(route.POST, { body: { text: many } })).status).toBe(400);
   await b.as(await b.addUser('manager', 'Nina Leitung'));
+  expect((await b.call(route.POST, { body: { text: LIST } })).status).toBe(403);
+  await b.as(await b.addUser('employee', 'Emil Eigen'));
   expect((await b.call(route.POST, { body: { text: LIST } })).status).toBe(401);
 });
 

@@ -1047,6 +1047,21 @@ export interface StaffResult {
 const asksVacation = (rows: StaffRow[]) => vacationUnclear(rows.flatMap((r) => (r.state === 'new' && r.vacationSaid ? [r.vacationSaid] : [])));
 
 /** Creates the people of a list as employees with the company's usual working time, or shows what would be created. */
+export const ONLY_PLANS = 'Für dein Team geht hier ein Wochenplan mit einer Spalte für jeden Tag. Neue Personen legen Admins an.';
+/** The weekly plan of somebody who leads a team: the times of people who are there. Nobody is created, and nothing is said about others. */
+export async function readTeamPlan(db: DbClient, s: Session, req: z.infer<typeof staffSchema>): Promise<StaffResult> {
+  const plan = req.columns.workDays != null && req.table.headers[req.columns.workDays]?.toLowerCase() === WEEK_HEADING.toLowerCase();
+  if (!req.dryRun || !plan) throw new ApiError(403, ONLY_PLANS);
+  if (req.columns.name == null && req.columns.lastName == null) throw new ApiError(400, 'Bitte die Spalte für den Namen auswählen.');
+  const rules = orgRules(s.org);
+  const defaults: Employment = { ...DEFAULT_EMPLOYMENT, weeklyMinutes: rules.normalWeeklyMinutes, workDays: usualDays(rules) };
+  const { name, firstName, lastName, workDays } = req.columns;
+  const rows = readRows({ ...req, columns: { name, firstName, lastName, workDays }, qualifications: [] }, await plannedPeople(db, s), toISODate(new Date(), s.org.time_zone), defaults, { defaultDayHours: null }, new Set(), []);
+  // what is wrong with the name helps to find somebody, anything else does not
+  for (const r of rows) if (r.state === 'new' || (r.state === 'error' && !r.faults?.some((f) => f !== 'workDays'))) Object.assign(r, { state: 'error', error: 'Nicht in deinem Team gefunden', faults: [name != null ? 'name' : 'lastName'] });
+  return { dryRun: true, rows, askVacation: false, created: 0, ids: [], invitable: 0, invited: 0, notSent: [] };
+}
+
 export async function importStaff(db: DbClient, s: Session, actor: AuditActor, req: z.infer<typeof staffSchema>): Promise<StaffResult> {
   if (req.columns.name == null && req.columns.lastName == null) throw new ApiError(400, 'Bitte die Spalte für den Namen auswählen.');
   if (req.table.rows.length - new Set(req.skip).size > MAX_STAFF) throw new ApiError(400, `Höchstens ${MAX_STAFF} Personen auf einmal. Bitte die Liste aufteilen.`);

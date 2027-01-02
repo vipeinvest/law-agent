@@ -5519,6 +5519,35 @@ test('a plan with letters: what they mean is asked once, and known the next time
   await ctx.close();
 });
 
+test('a plan from Excel for the own team, by whoever leads it', async ({ browser }) => {
+  const tag = (Date.now() % 1e6).toString().replace(/\d/g, (d) => 'abcdefghij'[Number(d)]);
+  const [lead, mine] = [await createPerson(browser, `Lena L${tag}`), await createPerson(browser, `Mira M${tag}`)];
+  await createPerson(browser, `Fred F${tag}`);
+  const owner = await ownerContext(browser);
+  for (const data of [{ id: lead.id, role: 'manager' }, { id: mine.id, managerId: lead.id }]) expect((await owner.request.patch('/api/admin/users', { data })).status()).toBe(200);
+  await owner.close();
+  const ctx = await browser.newContext({ viewport: { width: 1200, height: 900 } });
+  const page = await ctx.newPage();
+  await login(page, lead.email);
+  await page.goto('/admin/dienstplan?w=2027-03-01');
+  await page.getByRole('link', { name: 'Aus Excel' }).click();
+  await expect(page.getByRole('heading', { name: 'Wochenplan aus Excel' })).toBeVisible();
+  await page.waitForLoadState('networkidle');
+  await page.getByLabel('Mitarbeiterliste').fill(`| Name | Mo | Di | Mi |\n|---|---|---|---|\n| Mira | 8-16 | 8-16 | U |\n| Fred F${tag} | 8-16 | 8-16 | 8-16 |`);
+  await page.getByRole('button', { name: 'Vorschau' }).click();
+  await expect(page.getByTestId('staff-summary')).toContainText('1 schon vorhanden');
+  await expect(page.getByText('Nicht in deinem Team gefunden')).toBeVisible();
+  await expect(page.getByRole('button', { name: /anlegen|Einladen/ })).toHaveCount(0);
+  await expect(page.getByText('Wo keine Arbeitstage stehen')).toBeHidden();
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/team-plan.png`, fullPage: true });
+  await page.getByTestId('staff-week').getByRole('button', { name: 'In den Dienstplan eintragen' }).click();
+  await expect(page.getByTestId('staff-week')).toContainText('2 ');
+  await page.goto('/admin/dienstplan?w=2027-03-01');
+  await expect(page.getByText(`Mira M${tag}`).first()).toBeVisible();
+  await expect(page.getByText(`Fred F${tag}`)).toHaveCount(0);
+  await ctx.close();
+});
+
 test('staff list typed with dashes: a free contract brings no vacation', async ({ browser }) => {
   const ctx = await ownerContext(browser, { width: 360, height: 800 });
   const page = await ctx.newPage();

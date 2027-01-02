@@ -258,3 +258,22 @@ it('a table with strokes between its columns, as a chat shows it', async () => {
   const one = (await post({ text: 'Name;Std\nOdo Ohne;40\nEva | Eins;20' }, importApi)).body;
   expect(one.table.rows).toHaveLength(2);
 });
+it('whoever leads a team reads the plan of the team, and nobody else', async () => {
+  const lead = await b.addUser('manager', 'Lena Leiterin');
+  const [mine] = [await b.addUser('employee', 'Mira Meine', {}, lead), await b.addUser('employee', 'Fred Fremd', {})];
+  await b.as(lead);
+  const ask = async (body: object) => b.call(importApi.POST, { body });
+  const t = (await ask({ text: 'Name;Mo 1.2.;Di 2.2.;Mi 3.2.\nMira;8-16;8-16;U\nFred Fremd;8-16;8-16;8-16\nNina Neu;8-16;;8-16' })).body;
+  const body = { table: t.table, columns: t.columns, skip: t.skip };
+  const r = await ask(body);
+  expect([r.status, r.body.rows.map((x: StaffRow) => [x.state, x.userId ?? null, x.error ?? null])]).toEqual([200, [['exists', mine, null], ['error', null, 'Nicht in deinem Team gefunden'], ['error', null, 'Nicht in deinem Team gefunden']]]);
+  expect(JSON.stringify(r.body)).not.toContain('@');
+  // nobody is created, and a list of people is for the office
+  expect((await ask({ ...body, dryRun: false })).status).toBe(403);
+  expect((await ask({ text: 'Name;Std\nNina Neu;20\nOtto Neu;20' })).status).toBe(403);
+  expect((await ask({ table: { headers: ['Name', 'Std'], rows: [['Nina Neu', '20']] }, columns: { name: 0, weeklyHours: 1 } })).status).toBe(403);
+  const row = r.body.rows[0] as StaffRow;
+  expect((await b.call(shiftsApi.POST, { body: { action: 'from_times', date: t.week, people: [{ userId: mine, times: row.times }] } })).body).toMatchObject({ added: 2 });
+  await b.as(mine);
+  expect((await ask({ text: 'Name;Mo;Di;Mi\nMira;8-16;8-16;U' })).status).toBe(401);
+});

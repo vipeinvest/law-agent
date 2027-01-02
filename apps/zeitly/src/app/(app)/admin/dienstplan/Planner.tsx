@@ -696,11 +696,9 @@ export function Planner({ monday, days, holidays, today, departments, department
             >
               <CopyPlus className="w-4 h-4" /> Weiter kopieren
             </button>
-            {canSeeCost && (
-              <Link className={clsx('btn-ghost btn-sm border border-line', less)} href={`/admin/mitarbeiter/import?w=${monday}`}>
-                <ClipboardPaste className="w-4 h-4" /> Aus Excel
-              </Link>
-            )}
+            <Link className={clsx('btn-ghost btn-sm border border-line', less)} href={`/admin/mitarbeiter/import?w=${monday}`}>
+              <ClipboardPaste className="w-4 h-4" /> Aus Excel
+            </Link>
             <button
               ref={several}
               className={clsx('btn-ghost btn-sm border border-line', !picked && less)}

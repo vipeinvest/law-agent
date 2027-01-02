@@ -81,7 +81,7 @@ interface Days {
   dayHours: DayHours | null;
 }
 
-function StaffImportOpen({ plan, building, weekly, usual, year, midMonth, rules }: { /** opened from this week of the roster */ plan: string | null; /** A building company, where the BUAK keeps the vacation of the workers. */ building: boolean; weekly: string; rules: OrgRules; usual: Days & { weeklyMinutes: number }; /** today is not the first of a month */ midMonth: boolean; year: number }) {
+function StaffImportOpen({ plan, team, building, weekly, usual, year, midMonth, rules }: { /** opened from this week of the roster */ plan: string | null; /** Somebody who leads a team: only its plan, nobody new. */ team: boolean; /** A building company, where the BUAK keeps the vacation of the workers. */ building: boolean; weekly: string; rules: OrgRules; usual: Days & { weeklyMinutes: number }; /** today is not the first of a month */ midMonth: boolean; year: number }) {
   const router = useRouter();
   const [text, setText] = useState('');
   const [table, setTable] = useState<Table | null>(null);
@@ -299,7 +299,7 @@ function StaffImportOpen({ plan, building, weekly, usual, year, midMonth, rules 
       {!done && (
         <Card title="1. Liste einfügen">
           {plan ? (
-            <p className="text-sm text-muted mb-3">Im Plan die Zeilen samt Überschriften markieren, kopieren und hier einfügen. Die Namen dürfen kurz sein, etwa „Anna“ oder „Huber“, solange klar ist, wer gemeint ist. Wer noch fehlt, wird dabei angelegt. Alles kommt als Entwurf in den Dienstplan.</p>
+            <p className="text-sm text-muted mb-3">Im Plan die Zeilen samt Überschriften markieren, kopieren und hier einfügen. Die Namen dürfen kurz sein, etwa „Anna“ oder „Huber“, solange klar ist, wer gemeint ist.{team ? '' : ' Wer noch fehlt, wird dabei angelegt.'} Alles kommt als Entwurf in den Dienstplan.</p>
           ) : (
             <p className="text-sm text-muted mb-3">In Excel die Zeilen samt Überschriften markieren, kopieren und hier einfügen, auch einen Wochenplan mit einer Spalte für jeden Tag, oder von Hand eine Person je Zeile schreiben: „Anna Huber, anna@mail.at, 20 Std“. Nötig ist nur der Name. Ohne E-Mail-Adresse schickst du nachher einen Link per WhatsApp, oder die Person stempelt am gemeinsamen Tablet. Personalnummer, Wochenstunden, Arbeitstage, Eintritt, Ende von Probezeit und Befristung, All-in, Urlaubstage, Startsaldo, Abteilung, Geburtsdatum, Kostensatz, Telefon, Sprache (z. B. Türkisch, für Einladung und App) und Ausweise oder Scheine mit Ablaufdatum werden erkannt, wenn es sie gibt.</p>
           )}
@@ -379,7 +379,7 @@ function StaffImportOpen({ plan, building, weekly, usual, year, midMonth, rules 
               {found.length > 0 ? <>Erkannt: {found.map(([f, label]) => `${label.replace(' *', '')} aus „${table.headers[columns[f]!]}“`).join(', ')}.</> : 'Noch keine Spalte erkannt.'} <span className="underline">Ändern</span>
             </summary>
             <div className="grid grid-cols-2 lg:grid-cols-3 gap-3 mt-3">
-              {FIELDS.map(([f, label]) => (
+              {FIELDS.filter(([f]) => !team || ['name', 'firstName', 'lastName', 'workDays'].includes(f)).map(([f, label]) => (
                 <Field key={f} label={label} htmlFor={`col-${f}`}>
                   <select id={`col-${f}`} className="input" disabled={busy} value={columns[f] ?? ''} onChange={(e) => check(table, { ...columns, [f]: e.target.value === '' ? null : Number(e.target.value) })}>
                     <option value="">– nicht vorhanden –</option>
@@ -393,7 +393,7 @@ function StaffImportOpen({ plan, building, weekly, usual, year, midMonth, rules 
               ))}
             </div>
           </details>
-          {offered.length > 0 && table && (
+          {!team && offered.length > 0 && table && (
             <fieldset className="mt-4 text-sm" disabled={busy} data-testid="staff-papers">
               <legend className="label">Als Qualifikation übernehmen</legend>
               {offered.map((i) => (
@@ -404,12 +404,12 @@ function StaffImportOpen({ plan, building, weekly, usual, year, midMonth, rules 
               <p className="text-xs text-muted">Der Dienstplan weiß dann, wer was darf, und eine Mindestbesetzung kann es verlangen. Vor dem Ablauf erinnert Fairhours rechtzeitig.</p>
             </fieldset>
           )}
-          {unused.length > 0 && (
+          {!team && unused.length > 0 && (
             <p className="text-sm text-amber-800 mt-3 [overflow-wrap:anywhere]" data-testid="staff-unused">
               Nicht übernommen: {unused.map((h) => `„${h}“`).join(', ')}. Passt etwas davon zu einem Feld, {showColumns || unclear ? 'wähle es oben dort aus' : <button type="button" className="underline" onClick={() => setShowColumns(true)}>ordne es zu</button>}. Für den Rest gibt es hier kein Feld.
             </p>
           )}
-          <fieldset className={nobodyNew ? 'hidden' : 'mt-4 text-sm'} disabled={busy}>
+          <fieldset className={nobodyNew || team ? 'hidden' : 'mt-4 text-sm'} disabled={busy}>
             <legend className="label">{columns.workDays == null ? 'Wann arbeiten diese Leute?' : 'Wo keine Arbeitstage stehen:'}</legend>
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
               <label className="flex items-center gap-2 min-h-[2.75rem]">
@@ -441,7 +441,7 @@ function StaffImportOpen({ plan, building, weekly, usual, year, midMonth, rules 
             </label>
             <p className="text-xs text-muted">Einzelne Personen kannst du später unter „Stammdaten“ ändern.</p>
           </fieldset>
-          {columns.vacationLeft != null && (
+          {!team && columns.vacationLeft != null && (
             <fieldset className="mt-4 text-sm" disabled={busy} data-testid="staff-left">
               <legend className="label">Ist im Resturlaub der Anspruch für {year} schon dabei?</legend>
               <label className="flex items-center gap-2 min-h-[2.75rem]">
@@ -465,7 +465,7 @@ function StaffImportOpen({ plan, building, weekly, usual, year, midMonth, rules 
             {result.invited > 0 && ` · ${result.invited} eingeladen`}
           </p>
           {result.notSent.length > 0 && <p className="text-sm text-red-700 mt-1">Einladung nicht gesendet an: {result.notSent.join(', ')}. Füge die Liste nochmals ein, um es erneut zu versuchen.</p>}
-          {!done && !nobodyNew && <p className="text-xs text-muted mt-1">Wo nichts steht, gelten {weekly} pro Woche und fünf Wochen Urlaub (sechs ab 25 Dienstjahren), der Eintritt bleibt offen. Das Zeitkonto beginnt {fromMonthStart ? 'am Ersten dieses Monats' : 'heute'} mit dem Startsaldo.{result.rows.some((r) => r.vacationLeft !== null) && ' Der Resturlaub gilt als Stand am Ersten dieses Monats, bei späterem Eintritt am Ersten des Eintrittsmonats.'}{building && ' Am Bau gibt es die sechste Woche schon nach 1.040 Wochen bei Baufirmen, auch bei anderen: Gib dann die Urlaubstage in der Liste an.'}{result.rows.some((r) => r.vacationInHours) && ' Urlaub in Stunden ist in Tage umgerechnet, jeder so lang wie ein Arbeitstag der Person.'} Vorhandene Personen und Zeilen mit Problemen bleiben unverändert.</p>}
+          {!done && !nobodyNew && !team && <p className="text-xs text-muted mt-1">Wo nichts steht, gelten {weekly} pro Woche und fünf Wochen Urlaub (sechs ab 25 Dienstjahren), der Eintritt bleibt offen. Das Zeitkonto beginnt {fromMonthStart ? 'am Ersten dieses Monats' : 'heute'} mit dem Startsaldo.{result.rows.some((r) => r.vacationLeft !== null) && ' Der Resturlaub gilt als Stand am Ersten dieses Monats, bei späterem Eintritt am Ersten des Eintrittsmonats.'}{building && ' Am Bau gibt es die sechste Woche schon nach 1.040 Wochen bei Baufirmen, auch bei anderen: Gib dann die Urlaubstage in der Liste an.'}{result.rows.some((r) => r.vacationInHours) && ' Urlaub in Stunden ist in Tage umgerechnet, jeder so lang wie ein Arbeitstag der Person.'} Vorhandene Personen und Zeilen mit Problemen bleiben unverändert.</p>}
           {!done && columns.weeklyHours == null && count('new') > 0 && result.rows.every((r) => r.state !== 'new' || r.usualHours) && (
             <p className="text-sm rounded-lg px-3 py-2 mt-2 bg-amber-50 text-amber-800" data-testid="staff-no-hours">
               In der Liste sind keine Wochenstunden erkannt: Alle bekommen {weekly}.{unused.length > 0 ? ' Stehen sie in einer Spalte, wähle sie oben bei „Wochenstunden“ aus.' : ' Bei einzelnen Personen kannst du sie danach unter „Stammdaten“ ändern.'}
@@ -600,8 +600,8 @@ function StaffImportOpen({ plan, building, weekly, usual, year, midMonth, rules 
                             </label>
                           ))}
                           {r.state !== 'exists' && (
-                            <button type="button" disabled={saving} className="text-xs underline self-end min-h-[2.75rem] sm:min-h-0" onClick={() => leaveOut(r.row, r.state !== 'skipped')} aria-label={`${r.name || `Zeile ${r.row}`} ${r.state === 'skipped' ? 'doch anlegen' : 'weglassen'}`}>
-                              {r.state === 'skipped' ? 'doch anlegen' : 'weglassen'}
+                            <button type="button" disabled={saving} className="text-xs underline self-end min-h-[2.75rem] sm:min-h-0" onClick={() => leaveOut(r.row, r.state !== 'skipped')} aria-label={`${r.name || `Zeile ${r.row}`} ${r.state !== 'skipped' ? 'weglassen' : team ? 'doch übernehmen' : 'doch anlegen'}`}>
+                              {r.state !== 'skipped' ? 'weglassen' : team ? 'doch übernehmen' : 'doch anlegen'}
                             </button>
                           )}
                         </div>
@@ -670,7 +670,7 @@ function StaffImportOpen({ plan, building, weekly, usual, year, midMonth, rules 
                   <span className="block text-xs text-muted">Ohne Haken bekommt niemand eine Mail. Du kannst später unter „Mitarbeiter“ alle auf einmal einladen.</span>
                 </span>
               </label>}
-              {!(timed.length > 0 && count('new') === 0 && result.invitable === 0) && <button className="btn-primary" onClick={save} disabled={busy || stale || (count('new') === 0 && !(invite && result.invitable > 0))}>
+              {!team && !(timed.length > 0 && count('new') === 0 && result.invitable === 0) && <button className="btn-primary" onClick={save} disabled={busy || stale || (count('new') === 0 && !(invite && result.invitable > 0))}>
                 {busy ? <Spinner /> : count('new') > 0 ? `${people(count('new'))} anlegen` : 'Einladen'}
               </button>}
             </div>

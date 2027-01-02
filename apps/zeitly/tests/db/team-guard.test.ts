@@ -69,7 +69,7 @@ const ROUTES: Record<string, 'person' | 'week' | 'export' | 'admin' | 'payroll' 
   'admin/tablets': 'admin',
   'admin/timer': 'person',
   'admin/users': 'admin',
-  'admin/users/import': 'admin',
+  'admin/users/import': 'self', // the plan of the own team for managers: tests/db/week-from-list.test.ts
   'admin/users/invite': 'admin',
   'admin/users/link': 'admin',
   'admin/users/preview': 'admin',

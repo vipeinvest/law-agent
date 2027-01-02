@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { requireSession, sessionContext } from '@/lib/auth';
+import { hasRole, requireSession, sessionContext } from '@/lib/auth';
 import { PageHeader } from '@/components/ui';
 import { isoDate } from '@/domain/fields';
 import { toISODate, weekStart } from '@/domain/time';
@@ -10,12 +10,14 @@ import { StaffImport } from './StaffImport';
 
 export const dynamic = 'force-dynamic';
 
-/** `w`: opened from that week of the roster, for a plan from Excel. */
+/** `w`: opened from that week of the roster, for a plan from Excel. Whoever leads a team has only that. */
 export default async function StaffImportPage({ searchParams }: { searchParams: { w?: string } }) {
-  const s = await requireSession('admin');
+  const s = await requireSession('manager');
+  const team = !hasRole(s.user, 'admin');
+  const today = toISODate(new Date(), s.org.time_zone);
   const { rules } = sessionContext(s);
   const w = isoDate.safeParse(searchParams.w);
-  const plan = w.success ? weekStart(w.data) : null;
+  const plan = w.success ? weekStart(w.data) : team ? weekStart(today) : null;
   return (
     <div>
       <PageHeader
@@ -27,7 +29,7 @@ export default async function StaffImportPage({ searchParams }: { searchParams: 
           </Link>
         }
       />
-      <StaffImport plan={plan} building={badWeather(s.org)} year={Number(toISODate(new Date(), s.org.time_zone).slice(0, 4))} midMonth={!toISODate(new Date(), s.org.time_zone).endsWith('-01')} weekly={fmtH(rules.normalWeeklyMinutes)} rules={rules} usual={{ byRoster: rules.defaultByRoster, workDays: usualDays(rules), weeklyMinutes: rules.normalWeeklyMinutes, dayHours: rules.defaultDayHours ?? null }} />
+      <StaffImport plan={plan} team={team} building={badWeather(s.org)} year={Number(today.slice(0, 4))} midMonth={!today.endsWith('-01')} weekly={fmtH(rules.normalWeeklyMinutes)} rules={rules} usual={{ byRoster: rules.defaultByRoster, workDays: usualDays(rules), weeklyMinutes: rules.normalWeeklyMinutes, dayHours: rules.defaultDayHours ?? null }} />
     </div>
   );
 }
