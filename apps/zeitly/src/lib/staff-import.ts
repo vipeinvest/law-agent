@@ -25,10 +25,12 @@ import { audit, type AuditActor } from './audit';
 import type { Session } from './auth';
 import { addDates } from './contract-dates';
 import { fmtDate } from './format';
+import { assertCanReturn, comeBack } from './stays';
+import { settleSwaps } from './swap-end';
 import { parseDate, parseHireDate, readDate } from './import-file';
 import { inviteUntold } from './invite';
 import { inTx } from './locks';
-import { orgRules, type UserRow } from './org';
+import { orgRules, userEmployment, type UserRow } from './org';
 import { forLog } from './own-details';
 import { listQualifications } from './qualifications';
 import { plannedPeople } from './team';
@@ -79,7 +81,10 @@ export const staffSchema = z.object({
 
 export interface StaffRow {
   row: number;
-  state: 'new' | 'exists' | 'error' | 'skipped';
+  /** back: was there before, left, and begins again on a day after that. */
+  state: 'new' | 'back' | 'exists' | 'error' | 'skipped';
+  /** The last day of the time before. */
+  left?: string;
   error?: string;
   /** What the problems are about, so that it can be corrected on the spot. */
   faults?: StaffField[];
@@ -689,7 +694,7 @@ function spoken(text: string): Pick<StaffRow, 'lang' | 'langUnknown'> {
 /** "Dr. Huber", but "Di Angelo" is a surname. */
 const IN_FRONT = /^(?:(?:[Dd]r|[Mm]ag|[Ii]ng|[Dd]ipl|DI|[Pp]rof)\b[.()]*[ -]?(?:(?:[Ii]ng|[Mm]ed|[Ii]ur|[Pp]hil|[Tt]echn)\b\.? ?)*)+(?=\S)/;
 const TITLES = /,(?: ?(?:dr|mag|ing|di|fh|dipl|ba|bsc|bed|msc|ma|mba|med|bakk|phd|ll\.?[bm]|jun|sen|jr|sr)\b[.()]*)+$/i;
-type Known = Pick<UserRow, 'id' | 'name' | 'email' | 'role' | 'personnel_no' | 'active' | 'invited_at' | 'last_login_at'>;
+type Known = Pick<UserRow, 'id' | 'name' | 'email' | 'role' | 'personnel_no' | 'active' | 'invited_at' | 'last_login_at' | 'employment'>;
 
 /** "dzt. Karenz bis 15.3.2027", but nobody who stands in for somebody. */
 const PARENTAL_LEAVE = /(?<!\p{L})(?:eltern)?karenz(?:iert)?(?!\p{L})/iu;
@@ -791,18 +796,25 @@ function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: strin
     else if (columns.weeklyHours == null && /\d/.test(name)) wrong('name', 'Im Namen steht eine Zahl. Sind es die Wochenstunden, schreib sie als „20 Std“ dahinter');
     if (email && (!EMAIL.test(email) || email.length > 200)) wrong('email', 'E-Mail ist ungültig');
     else if (emails.has(email)) wrong('email', 'E-Mail steht schon weiter oben in der Liste');
+    // without an address the name decides, and the number where both have one
+    const number = cell('personnelNo');
+    const namesakes = known.filter((u) => (sameName(u.name, name) || (!!swapped && sameName(u.name, whole))) && (!number || !u.personnel_no || same(u.personnel_no, number)));
+    const reached = email ? known.find((u) => u.email?.toLowerCase() === email) : undefined;
+    /** Somebody who left and begins again: what the list does not say stays as it was. */
+    const former = ((u, from) => (!isPlan && u?.employment?.endDate && from && from > u.employment.endDate ? { ...u, employment: userEmployment(u) } : undefined))(reached ?? (!email && namesakes.length === 1 ? namesakes[0] : undefined), hireDate(cell('startDate')));
+    const own = former?.employment ?? defaults;
     const three = /(?:(?:lange?|kurze?) ?[/,-] ?){2,}(?:lange?|kurze?)\b/i.test(cell('workDays'));
     if (three) wrong('workDays', 'Drei Wochen im Wechsel gehen nur nach Dienstplan. Schreib „Dienstplan“ in die Spalte');
     const few = daysByNumber(cell('workDays'), true) ? 'Welche Tage? Schreib z. B. Mo–Do oder Dienstplan' : 'Arbeitstage unklar, z. B. Mo–Fr oder Dienstplan';
-    const days = read<number[] | 'plan' | null>('workDays', null, (t) => (three ? 'plan' : (parseWorkDays(t) ?? daysByNumber(t, defaults.targetMode === 'plan'))), few, saysNoDays(cell('workDays')) ? '' : cell('workDays'));
+    const days = read<number[] | 'plan' | null>('workDays', null, (t) => (three ? 'plan' : (parseWorkDays(t) ?? daysByNumber(t, own.targetMode === 'plan'))), few, saysNoDays(cell('workDays')) ? '' : cell('workDays'));
     // how somebody is employed; "TZ" below "Kürzel" is a person
     const kinds = r.filter((_, j) => !/kürzel|kurz|initial|code|zeichen|login|benutzer/i.test(table.headers[j] ?? '')).map((c) => c.trim());
     const casual = kinds.some((c) => CASUAL.test(c));
     // without hours, whoever comes when needed has no week to fill
     const called = casual || onlyWhenCalled(cell('workDays')) || (kinds.some(isFree) && !kinds.some((c) => /^(?:vollzeit|vz|100 ?%)$/i.test(c)));
     // a number of days says nothing against the roster
-    const byRoster = days === 'plan' || (casual && days === null) || (days === null && onlyWhenCalled(cell('weeklyHours'))) || (defaults.targetMode === 'plan' && (days === null || !!daysByNumber(cell('workDays'), true)));
-    const workDays = [...new Set([...(Array.isArray(days) ? days : defaults.workDays), ...(byRoster ? [] : untimed)])].sort();
+    const byRoster = days === 'plan' || (casual && days === null) || (days === null && onlyWhenCalled(cell('weeklyHours'))) || (own.targetMode === 'plan' && (days === null || !!daysByNumber(cell('workDays'), true)));
+    const workDays = [...new Set([...(Array.isArray(days) ? days : own.workDays), ...(byRoster ? [] : untimed)])].sort();
     const hoursText = withHours?.[2] ?? cell('weeklyHours');
     // a share of full-time work: "50 %", 50 below "Ausmaß in %", or 0.5
     const share = inPercent ? hoursText : heading('weeklyHours').includes('ausmaß') && /^(1|[01][.,]\d+)$/.test(hoursText) ? String(Number(hoursText.replace(',', '.')) * 100) : '';
@@ -820,19 +832,19 @@ function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: strin
       const why = either ? `kann ${either.join(' oder ')} Stunden heißen` : `sagt nicht, ${parseDayTimes(cell('workDays'), true) ? 'wie lang die Tage sind' : 'ob ein Tag oder die Woche gemeint ist'}`;
       wrong('workDays', `Wochenstunden fehlen: „${cell('workDays')}“ ${why}`);
     }
-    else if (!hoursText && !timed && !byRoster && !called && !kinds.some((c) => /^(?:vollzeit|vz|100 ?%)$/i.test(c))) {
+    else if (!hoursText && !timed && !byRoster && !called && !former && !kinds.some((c) => /^(?:vollzeit|vz|100 ?%)$/i.test(c))) {
       // it may stand next to the days: "vormittags" and "Mo-Fr"
       const half = halfDays(cell('workDays')) ? cell('workDays') : r.find((c, j) => !/schul|erreich|tel|kontakt|notiz|bemerk/i.test(table.headers[j] ?? '') && /^(?:nur |immer )?(?:halbtags|vormittags?|nachmittags?)$/i.test(c.trim()))?.trim();
       if (half) wrong('workDays', `Wochenstunden fehlen: „${half}“ sagt nicht, wie viele es sind`);
       else if (Array.isArray(days) && defaults.weeklyMinutes > workDays.length * 720) wrong('weeklyHours', `Wochenstunden fehlen: Für ${workDays.length === 1 ? 'einen Tag' : `${workDays.length} Tage`} in der Woche sind ${formatMinutes(defaults.weeklyMinutes)} h zu viel`);
     }
-    if (!errors.length && !hoursText && !timed && !called) {
+    if (!errors.length && !hoursText && !timed && !called && !former) {
       const less = kinds.some(isMarginal) ? 'geringfügig beschäftigt ist' : kinds.some((c) => /^(?:teilzeit|tz)$/i.test(c)) ? 'in Teilzeit arbeitet' : null;
       if (less) wrong('weeklyHours', `Wochenstunden fehlen: Wer ${less}, hat keine ${formatMinutes(defaults.weeklyMinutes)} h`);
     }
     const inTurn = weeksInTurn(cell('workDays'));
     const perWeek = inTurn ? 4.5 : workDays.length;
-    const weeklyMinutes = read('weeklyHours', timed || (called ? 0 : defaults.weeklyMinutes), (t) => weekHours(/^\d+([.,]\d+)?$/.test(share) ? `${share}%` : t, defaults.weeklyMinutes), 'Wochenstunden unklar, z. B. 38,5', hoursText);
+    const weeklyMinutes = read('weeklyHours', timed || (called ? 0 : former && !kinds.some((c) => /^(?:vollzeit|vz|100 ?%)$/i.test(c)) ? own.weeklyMinutes : defaults.weeklyMinutes), (t) => weekHours(/^\d+([.,]\d+)?$/.test(share) ? `${share}%` : t, defaults.weeklyMinutes), 'Wochenstunden unklar, z. B. 38,5', hoursText);
     // "Wochenende" may be about extra duties
     if (hoursText && !errors.length && !byRoster && looseDays(cell('workDays')) && weeklyMinutes > workDays.length * 720) wrong('workDays', `${formatMinutes(weeklyMinutes)} h sind für ${workDays.length === 1 ? 'einen Tag' : `${workDays.length} Tage`} in der Woche zu viel. Stimmen die Arbeitstage („${cell('workDays')}“)?`);
     const inHours = (f: StaffField) => /(?<!\p{L})(h|std|stunden)(?!\p{L})/u.test(heading(f)) || /\d ?(h|std\.?|stunden)$/i.test(cell(f));
@@ -863,7 +875,7 @@ function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: strin
       startDate,
       probation: null,
       fixedTerm: null,
-      vacationDays: read('vacationDays', kinds.some(isFree) ? 0 : perWeek * weeks, (s) => ((n) => (n !== null && n >= 0 && n <= 60 ? n : null))(/^\d ?wo(chen?)?\.?$/i.test(s) ? Number(s[0]) * perWeek : vacation('vacationDays')(s)), 'Urlaubstage unklar, 0 bis 60'),
+      vacationDays: read('vacationDays', kinds.some(isFree) ? 0 : former && perWeek === own.workDays.length ? own.vacationDaysPerYear : perWeek * weeks, (s) => ((n) => (n !== null && n >= 0 && n <= 60 ? n : null))(/^\d ?wo(chen?)?\.?$/i.test(s) ? Number(s[0]) * perWeek : vacation('vacationDays')(s)), 'Urlaubstage unklar, 0 bis 60'),
       vacationLeft: left,
       ...(listed && { vacationSaid: { days: listed, perWeek, due: weeks as 5 | 6 } }),
       ...((['vacationDays', 'vacationLeft'] as const).some((f) => cell(f) && inHours(f)) && { vacationInHours: true as const }),
@@ -950,7 +962,15 @@ function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: strin
       const plan = school && !school.days ? {} : timesOf(planned, isPlan);
       return { ...row, state: 'exists', userId: u.id, ...(!sameName(u.name, name) && { account: u.name }), ...plan, times: row.times ?? attended(plan.times) };
     };
-    const reached = email && known.find((u) => u.email?.toLowerCase() === email);
+    if (former) {
+      if (entered.has(former.id)) wrong('name', `${former.name} steht schon weiter oben in der Liste`);
+      entered.add(former.id);
+      if (!byRoster && weeklyMinutes > workDays.length * 720) wrong('weeklyHours', `${formatMinutes(weeklyMinutes)} h sind für ${workDays.length === 1 ? 'einen Tag' : `${workDays.length} Tage`} in der Woche zu viel`);
+      if (row.openingBalanceMinutes || row.vacationLeft) (row.datesLeftOut ??= []).push('Saldo und Resturlaub beginnen bei null, die aus der Liste werden nicht übernommen');
+      const as = own.weeklyMinutes === weeklyMinutes && own.workDays.join() === workDays.join() && !inTurn && !times && !vague ? { dayHours: own.dailyPattern ?? undefined, weeks: own.weeks ?? undefined } : {};
+      const back: StaffRow = { ...row, ...as, personnelNo: former.personnel_no, openingBalanceMinutes: 0, vacationLeft: null, times: undefined, away: undefined, left: own.endDate!, userId: former.id, ...(!sameName(former.name, name) && { account: former.name }) };
+      return errors.length ? { ...back, state: 'error', error: errors.join('; '), faults: [...new Set(faults)] } : { ...back, state: 'back' };
+    }
     if (reached) return there(reached);
     if (isPlan && !email && !row.personnelNo) {
       const fitting = meantBy(name, known.filter((u) => u.active));
@@ -960,8 +980,6 @@ function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: strin
       else if (meant.length && !others.length) wrong('name', `${meant[0].name} steht auch mit dem ganzen Namen in der Liste`);
       else if (meant.length) return there(meant[0]);
     }
-    // without an address the name decides, and the number where both have one
-    const namesakes = known.filter((u) => (sameName(u.name, name) || (!!swapped && sameName(u.name, whole))) && (!row.personnelNo || !u.personnel_no || same(u.personnel_no, row.personnelNo)));
     const sure = namesakes.find((u) => (row.personnelNo && u.personnel_no) || (u.active && !row.personnelNo && !u.personnel_no));
     const namesake = sure ?? namesakes[0];
     if (!email && sure) return there(sure);
@@ -1007,7 +1025,7 @@ function withLeads(rows: StaffRow[], req: z.infer<typeof staffSchema>, known: Kn
   const col = req.columns.manager;
   if (col == null) return out;
   const fresh = rows.filter((r) => r.state === 'new');
-  const all: Lead[] = [...known.filter((u) => u.active && u.role !== 'payroll').map((u) => ({ name: u.name, email: u.email, no: u.personnel_no, role: u.role, id: u.id })), ...fresh.map((r) => ({ name: r.name, email: r.email || null, no: r.personnelNo, role: 'employee' as const, row: r.row }))];
+  const all: Lead[] = [...known.filter((u) => (u.active || rows.some((r) => r.state === 'back' && r.userId === u.id)) && u.role !== 'payroll').map((u) => ({ name: u.name, email: u.email, no: u.personnel_no, role: u.role, id: u.id })), ...fresh.map((r) => ({ name: r.name, email: r.email || null, no: r.personnelNo, role: 'employee' as const, row: r.row }))];
   for (const r of fresh) {
     const text = filled(req.table.rows[r.row - 1][col]);
     if (!text) continue;
@@ -1038,6 +1056,8 @@ export interface StaffResult {
   /** The days of vacation can't all be working days of the person; what they are counted on has to be said. */
   askVacation?: boolean;
   created: number;
+  /** How many who were there before have begun again. */
+  returned: number;
   /** Accounts of this save, to take it back. */
   ids: string[];
   /** People of the list who can still get their first invitation: new ones, and earlier ones who have not had any. */
@@ -1046,7 +1066,7 @@ export interface StaffResult {
   notSent: string[];
 }
 
-const asksVacation = (rows: StaffRow[]) => vacationUnclear(rows.flatMap((r) => (r.state === 'new' && r.vacationSaid ? [r.vacationSaid] : [])));
+const asksVacation = (rows: StaffRow[]) => vacationUnclear(rows.flatMap((r) => ((r.state === 'new' || r.state === 'back') && r.vacationSaid ? [r.vacationSaid] : [])));
 
 /** Creates the people of a list as employees with the company's usual working time, or shows what would be created. */
 export const ONLY_PLANS = 'Für dein Team geht hier ein Wochenplan mit einer Spalte für jeden Tag. Neue Personen legen Admins an.';
@@ -1061,7 +1081,7 @@ export async function readTeamPlan(db: DbClient, s: Session, req: z.infer<typeof
   const rows = readRows({ ...req, columns: { name, firstName, lastName, workDays }, qualifications: [] }, await plannedPeople(db, s), toISODate(new Date(), s.org.time_zone), defaults, { defaultDayHours: null }, new Set(), []);
   // what is wrong with the name helps to find somebody, anything else does not
   for (const r of rows) if (r.state === 'new' || (r.state === 'error' && !r.faults?.some((f) => f !== 'workDays'))) Object.assign(r, { state: 'error', error: 'Nicht in deinem Team gefunden', faults: [name != null ? 'name' : 'lastName'] });
-  return { dryRun: true, rows, askVacation: false, created: 0, ids: [], invitable: 0, invited: 0, notSent: [] };
+  return { dryRun: true, rows, askVacation: false, created: 0, returned: 0, ids: [], invitable: 0, invited: 0, notSent: [] };
 }
 
 export async function importStaff(db: DbClient, s: Session, actor: AuditActor, req: z.infer<typeof staffSchema>): Promise<StaffResult> {
@@ -1071,21 +1091,28 @@ export async function importStaff(db: DbClient, s: Session, actor: AuditActor, r
   const usual = { defaultDayHours: req.dayHours === undefined ? rules.defaultDayHours : req.dayHours };
   const defaults: Employment = { ...DEFAULT_EMPLOYMENT, weeklyMinutes: rules.normalWeeklyMinutes, workDays: req.workDays ?? usualDays(rules), ...((req.byRoster ?? rules.defaultByRoster) ? { targetMode: 'plan' as const } : {}) };
   const today = toISODate(new Date(), s.org.time_zone);
-  const people = async (c: DbClient) => (await c.query<Known>(`select id, name, email, role, personnel_no, active, invited_at, last_login_at from zt_users where org_id = $1`, [s.org.id])).rows;
+  const people = async (c: DbClient) => (await c.query<Known>(`select id, name, email, role, personnel_no, active, invited_at, last_login_at, employment from zt_users where org_id = $1`, [s.org.id])).rows;
   const departmentsOf = async (c: DbClient) => new Map((await c.query<{ id: string; name: string }>(`select id, name from zt_departments where org_id = $1`, [s.org.id])).rows.map((d) => [d.name.toLowerCase(), d.id]));
   const onlyPlanned = async (c: DbClient, rows: StaffRow[]) => {
-    if (!rows.some((r) => r.userId)) return;
+    if (!rows.some((r) => r.state === 'exists' && r.userId)) return;
     const planned = new Set((await plannedPeople(c, s)).map((u) => u.id));
-    for (const r of rows) if (r.userId && !planned.has(r.userId)) Object.assign(r, { userId: undefined, notPlanned: true });
+    for (const r of rows) if (r.state === 'exists' && r.userId && !planned.has(r.userId)) Object.assign(r, { userId: undefined, notPlanned: true });
   };
   const untold = (known: Known[], rows: StaffRow[]) => known.filter((u) => u.active && u.email && !u.invited_at && !u.last_login_at && rows.some((r) => r.state !== 'error' && r.state !== 'skipped' && r.email === u.email!.toLowerCase()));
+  /** What is in the way of one person keeps nobody else out. */
+  const notBack = (r: StaffRow) => (e: unknown) => {
+    if (!(e instanceof ApiError)) throw e;
+    Object.assign(r, { state: 'error', error: `Austritt am ${fmtDate(r.left!)}, der neue Eintritt geht noch nicht: ${e.message}`, faults: [] });
+  };
   if (req.dryRun) {
     const known = await people(db);
     const rows = readRows(req, known, today, defaults, usual, new Set((await departmentsOf(db)).keys()), req.qualifications.length ? (await listQualifications(db, s.org.id)).map((q) => q.name) : []);
     withLeads(rows, req, known);
     await onlyPlanned(db, rows);
-    await assertRoom(db, s.org, rows.filter((r) => r.state === 'new').length);
-    return { dryRun: true, rows, askVacation: asksVacation(rows), created: 0, ids: [], invitable: rows.filter((r) => r.state === 'new' && r.email).length + untold(known, rows).length, invited: 0, notSent: [] };
+    for (const r of rows) if (r.state === 'back') await assertCanReturn(db, s, { id: r.userId!, from: r.startDate! }).catch(notBack(r));
+    const away = new Set(known.filter((u) => !u.active && u.role !== 'payroll').map((u) => u.id));
+    await assertRoom(db, s.org, rows.filter((r) => r.state === 'new' || (r.state === 'back' && away.has(r.userId!))).length);
+    return { dryRun: true, rows, askVacation: asksVacation(rows), created: 0, returned: 0, ids: [], invitable: rows.filter((r) => r.state === 'new' && r.email).length + untold(known, rows).length, invited: 0, notSent: [] };
   }
   const { rows, ids } = await inTx(db, async (c) => {
     // two saves of the same list at the same time: the second one finds everybody there
@@ -1134,7 +1161,14 @@ export async function importStaff(db: DbClient, s: Session, actor: AuditActor, r
     for (const [row, lead] of leads) await c.query(`update zt_users set manager_id = $2 where id = $1`, [ids.get(row), lead.id ?? ids.get(lead.row!)]);
     return { rows: list, ids: made };
   });
+  // each on their own, as the people are locked before the company
+  for (const r of rows.filter((x) => x.state === 'back')) {
+    const employment: Partial<Employment> = { weeklyMinutes: r.weeklyMinutes, workDays: r.workDays, dailyPattern: r.dayHours, weeks: r.weeks, targetMode: r.byRoster ? 'plan' : undefined, vacationDaysPerYear: r.vacationDays, ...(r.casual && { casual: true }), ...(r.free && { freelance: true }), ...(r.monthMinutes && { maxMonthMinutes: r.monthMinutes }) };
+    await comeBack(db, s, actor, { id: r.userId!, from: r.startDate! }, { employment, endDate: req.leaveAtTerm && r.fixedTerm ? r.fixedTerm : undefined, probation: r.probation, fixedTerm: r.fixedTerm }).catch(notBack(r));
+  }
+  const returned = rows.filter((r) => r.state === 'back').length;
+  if (returned) await settleSwaps(db, s.org);
   const waiting = untold(await people(db), rows);
   const sent = req.invite && waiting.length ? await inviteUntold(db, s.org, s.user.name, waiting.map((u) => u.id)) : { invited: [], notSent: [] };
-  return { dryRun: false, rows, created: ids.length, ids, invitable: waiting.length - sent.invited.length, invited: sent.invited.length, notSent: sent.notSent };
+  return { dryRun: false, rows, created: ids.length, returned, ids, invitable: waiting.length - sent.invited.length, invited: sent.invited.length, notSent: sent.notSent };
 }
