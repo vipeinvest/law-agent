@@ -193,6 +193,7 @@ export function EmployeeForm({ initial, version: opened, managers, departments, 
     if (asksFrom) {
       if (!mode || (mode === 'from' && !valid.date)) return refuse(mode ? 'e-from' : 'e-from-day', 'Nicht gespeichert: Bitte angeben, ab wann der neue Vertrag gilt.');
       if (mode === 'from') {
+        if (!!emp.freelance !== !!saved.freelance) return refuse('e-from', `Nicht gespeichert: Ein ${emp.freelance ? 'freier Vertrag' : 'Dienstverhältnis'} beginnt neu. Trag bitte den Austritt ein und unten „Kommt wieder ab“, dann bleibt alles davor, wie es war.`);
         if (removed) return refuse('e-from', 'Nicht gespeichert: Du hast auch einen früheren Vertrag entfernt. Bitte lade die Seite neu und mache beides nacheinander, sonst ist unklar, was für die Zeit davor gilt.');
         if (valid.date > '2100-01-01' || valid.date < (emp.startDate || '2000-01-01')) return refuse('e-from', `Nicht gespeichert: Bitte prüfe den Tag, ab dem der neue Vertrag gilt${emp.startDate ? `. Er liegt vor dem Eintritt am ${fmtDate(emp.startDate)} oder ist kein sinnvolles Datum` : ''}.`);
         contract = changeFrom(saved, contract, valid.date);
@@ -463,7 +464,8 @@ export function EmployeeForm({ initial, version: opened, managers, departments, 
                 <input type="checkbox" className="mt-1" checked={!!emp.freelance} onChange={(e) => setEmp({ freelance: e.target.checked })} />
                 <span>
                   Freier Dienstvertrag oder Werkvertrag
-                  <span className="block text-xs text-muted">Die Stunden zählen, wie sie sind: kein Soll, kein Zeitkonto, keine Mehrarbeit und keine Überstunden. Urlaub gibt es nur, soweit er oben eingetragen ist. Wird die Person später angestellt, trag das als neuen Eintritt ein.</span>
+                  <span className="block text-xs text-muted">Die Stunden zählen, wie sie sind: kein Soll, kein Zeitkonto, keine Mehrarbeit und keine Überstunden. Urlaub gibt es nur, soweit er oben eingetragen ist. Wird die Person später angestellt oder umgekehrt, trag Austritt und neuen Eintritt ein.</span>
+                  {!!v.id && !!emp.freelance !== !!saved.freelance && <span className="block text-xs text-amber-800">Gilt für alle Monate, die noch nicht freigegeben sind. Nur ändern, wenn die Angabe von Anfang an falsch war.</span>}
                 </span>
               </label>
               <Field label="Höchstens Stunden im Monat" htmlFor="e-month" hint="Für geringfügig Beschäftigte, die nach Stunden bezahlt werden: 551,10 € im Monat (2027) geteilt durch den Bruttolohn je Stunde. Dienstplan und Ersatzsuche warnen, bevor es mehr wird. Leer: keine Grenze.">

@@ -7,9 +7,9 @@ import { addDays, compareISODate, eachDay, isoWeekday, weekStart } from './time'
 
 export const ABSENCE_TYPES: AbsenceType[] = ['vacation', 'sick', 'time_comp', 'special_leave', 'care_leave', 'training', 'unpaid', 'bad_weather', 'other'];
 
+/** With a free contract these are the hours that were agreed: nobody owes them, but a day of vacation is measured by them. */
 export function dailyTargetMinutes(emp: Employment, weekday: number): number {
-  // nobody owes hours with a free contract
-  if (!emp.workDays.includes(weekday) || emp.freelance) return 0;
+  if (!emp.workDays.includes(weekday)) return 0;
   const pattern = emp.dailyPattern?.[weekday];
   if (pattern != null) return pattern;
   return Math.round(emp.weeklyMinutes / Math.max(1, emp.workDays.length));

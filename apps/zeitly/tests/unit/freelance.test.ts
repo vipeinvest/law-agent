@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
-import { evaluatePeriod, onlyHours } from '@/domain/rules';
-import { dailyTargetMinutes } from '@/domain/workday';
+import { evaluatePeriod, liveHints, onlyHours } from '@/domain/rules';
+import { changesSince, compactSummary } from '@/lib/snapshot';
+import { wageValues } from '@/lib/export/wages';
 import { localDateTimeToInstant } from '@/domain/time';
 import { DEFAULT_EMPLOYMENT, DEFAULT_RULES, type Employment, type TimeEntry } from '@/domain/types';
 
@@ -25,7 +26,6 @@ it('a balance from before stays as it is, and bookings change it', () => {
   expect([onlyHours({ freelance: true }, month({}, evenings)), onlyHours({ freelance: true }, before), onlyHours({}, month({}, evenings))]).toEqual([true, false, false]);
 });
 it('no day is missing, and sick leave or a public holiday brings nothing', () => {
-  expect(dailyTargetMinutes({ ...DEFAULT_EMPLOYMENT, freelance: true }, 1)).toBe(0);
   const s = month({ weeklyMinutes: 2400 }, [], { year: 2026, month: 12, now: '2027-01-02T06:00:00.000Z', absences: [{ id: 'a', userId: 'u', type: 'sick', dateFrom: '2026-12-01', dateTo: '2026-12-04', halfDay: false, status: 'approved' } as never] });
   expect(s).toMatchObject({ targetMinutes: 0, creditMinutes: 0, balanceEndMinutes: 0 });
 });
@@ -33,4 +33,26 @@ it('nobody has to order more than ten hours, but long days and short nights are 
   expect(month({ weeklyMinutes: 0 }, [{ ...entry('2026-11-10', '08:00', '19:30'), breakMinutes: 30 }])).toMatchObject({ workedMinutes: 660, violations: [], warnCount: 0, errorCount: 0 });
   const s = month({ weeklyMinutes: 0 }, [entry('2026-11-10', '08:00', '22:00'), entry('2026-11-11', '05:00', '07:00')]);
   expect(s.violations.map((v) => v.code)).toEqual(expect.arrayContaining(['DAILY_MAX_EXCEEDED', 'REST_TOO_SHORT']));
+});
+it('agreed vacation counts, a public holiday and sick leave are not paid', () => {
+  const absence = (type: string, from: string, to = from) => ({ id: from, userId: 'u', type, dateFrom: from, dateTo: to, portion: 1, status: 'approved' }) as never;
+  const s = month({ weeklyMinutes: 1200 }, [], { year: 2026, month: 12, now: '2027-01-02T06:00:00.000Z', absences: [absence('vacation', '2026-12-14', '2026-12-18'), absence('sick', '2026-12-10')] });
+  expect(s).toMatchObject({ holidayDays: 0, absenceDays: { vacation: 5, sick: 1 }, balanceEndMinutes: 0 });
+  expect(wageValues(s, { ...DEFAULT_EMPLOYMENT, freelance: true })).toMatchObject({ vacation: 5, sick: 0, holiday: 0 });
+  const roster = month({ weeklyMinutes: 1200, targetMode: 'plan' }, [], { year: 2026, month: 12, now: '2027-01-02T06:00:00.000Z', plannedMinutes: { '2026-12-08': 240, '2026-12-10': 240 }, absences: [absence('sick', '2026-12-10')] });
+  expect(wageValues(roster, { ...DEFAULT_EMPLOYMENT, freelance: true })).toMatchObject({ sick: 0, holiday: 0 });
+});
+it('nothing speaks of credit or overtime, whatever else the contract says', () => {
+  const long = ['01', '02', '03', '04'].map((d) => entry(`2026-12-${d}`, '05:00', '15:00'));
+  for (const more of [{ gleitzeit: true }, { averagingWeekMinutes: 2700 }]) {
+    const s = month({ weeklyMinutes: 300, ...more }, long, { year: 2026, month: 12, now: '2027-01-02T06:00:00.000Z', rules: { ...DEFAULT_RULES, flexCreditMinutes: 600, flexFrame: { start: '06:00', end: '20:00' } } as typeof DEFAULT_RULES });
+    expect(s.violations.filter((v) => /Guthaben|Überstunden|Gleitzeit/.test(v.message))).toEqual([]);
+  }
+  expect(liveHints(510, 30, DEFAULT_RULES, false).join()).toContain('Überstunden');
+  expect(liveHints(510, 30, DEFAULT_RULES, false, undefined, 0, 0, false, true)).toEqual([]);
+});
+it('a booking put right is no change of the contract', () => {
+  const before = month({ weeklyMinutes: 0 }, evenings);
+  const now = month({ weeklyMinutes: 0 }, [entry('2026-11-02', '18:00', '20:30'), ...evenings.slice(1)]);
+  expect(changesSince({ ...compactSummary(before), records: 'a' }, now, 'b', true)).toEqual({ records: true, figures: false });
 });

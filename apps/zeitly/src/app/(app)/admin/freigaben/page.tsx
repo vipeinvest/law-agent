@@ -10,6 +10,7 @@ import { evaluateOrgMonth, submittedLabel } from '@/lib/export/common';
 import { listBackfillDifferences } from '@/lib/period-backfill';
 import type { SnapshotDifference } from '@/lib/snapshot';
 import { eachDay, toISODate, weekStart } from '@/domain/time';
+import { onlyHours } from '@/domain/rules';
 import { listDepartments } from '@/lib/departments';
 import { isEmployed } from '@/lib/replacement';
 import { listShifts } from '@/lib/repo-v2';
@@ -121,7 +122,8 @@ export default async function ApprovalsPage() {
                       {e.user.name} · {fmtMonth(p.year, p.month)}
                     </div>
                     <div className="text-muted">
-                      Ist {fmtH(sum.workedMinutes)} · Soll {fmtH(sum.targetMinutes)} · ÜSt {fmtH(sum.overtimeMinutes)} · Saldo {fmtH(sum.balanceEndMinutes, true)}
+                      Ist {fmtH(sum.workedMinutes)}
+                      {!onlyHours(e.employment, sum) && ` · Soll ${fmtH(sum.targetMinutes)} · ÜSt ${fmtH(sum.overtimeMinutes)} · Saldo ${fmtH(sum.balanceEndMinutes, true)}`}
                     </div>
                     {!!sum.holidayPaidMinutes && <div>Arbeit am Feiertag: {fmtH(sum.holidayPaidMinutes)} ausbezahlt</div>}
                     {settlementShort(sum) && (

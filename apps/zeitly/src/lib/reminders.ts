@@ -54,6 +54,8 @@ async function remindOrg(db: DbClient, org: OrgRow, result: { sent: number; fail
 async function worksOn(db: DbClient, org: OrgRow, user: UserRow, day: ISODate): Promise<boolean> {
   const emp = contractOn(userEmployment(user, orgRules(org)), day);
   if (!isEmployed(emp, day)) return false;
+  // nobody owes hours with a free contract, only the shifts that were agreed
+  if (emp.freelance && emp.targetMode !== 'plan') return false;
   if (emp.targetMode === 'plan') return (await listPublishedShifts(db, org.id, day, day, user.id)).length > 0;
   return dailyTargetMinutes(emp, isoWeekday(day)) > 0;
 }

@@ -42,7 +42,7 @@ export async function underPlanned(db: DbClient, s: Session, monday: string): Pr
     let target = 0;
     for (const d of eachDay(monday, sunday)) {
       const contract = contractOn(emp, d);
-      if (!isEmployed(emp, d) || (emp.trackingStart && d < emp.trackingStart) || contract.targetMode === 'plan') continue;
+      if (!isEmployed(emp, d) || (emp.trackingStart && d < emp.trackingStart) || contract.targetMode === 'plan' || contract.freelance) continue;
       let left = dailyTargetMinutes(contract, isoWeekday(d)) * (1 - (free.get(d)?.factor ?? 0));
       for (const a of absences.filter((x) => x.user_id === u.id && x.date_from <= d && x.date_to >= d)) left -= a.minutes ?? (a.half_day ? left / 2 : left);
       target += Math.max(0, left);

@@ -65,7 +65,8 @@ export default async function WeekPage({ searchParams }: { searchParams: { d?: s
   const fillable = [...missing, ...blank].sort();
   const adoptable = openDays.filter((d) => plan[d]?.some((p) => p.adoptable)).length;
   const planned = Object.values(plan).flat().filter((p) => !p.absent).reduce((a, p) => a + Math.max(0, (Number(p.end.slice(0, 2)) * 60 + Number(p.end.slice(3)) - Number(p.start.slice(0, 2)) * 60 - Number(p.start.slice(3)) + 1440) % 1440 - p.breakMinutes), 0);
-  const plain = !!employment.freelance;
+  // by the contract of the month shown, which may have been another one
+  const plain = evals.every((e) => e.employment.freelance);
   const monthName = (ym: string) => fmtMonth(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)), t);
 
   return (

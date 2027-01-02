@@ -8,6 +8,7 @@ import { needsApproval, payrollMonth } from '@/lib/export/common';
 import { approvalsIn } from '@/lib/export/payroll-files';
 import { countsTwice, normalMinutes, paidTwice, twiceText, wageRows } from '@/lib/export/wages';
 import { toISODate } from '@/domain/time';
+import { onlyHours } from '@/domain/rules';
 import { prevMonth } from '@/lib/period';
 import { onceOnly, payrollCorrections } from '@/lib/payroll-report';
 import Link from 'next/link';
@@ -314,6 +315,7 @@ export default async function ExportPage({ searchParams }: { searchParams: { m?:
             <tbody>
               {data.employees.map((e) => {
                 const x = e.summary;
+                const plain = onlyHours(e.employment, x);
                 const st = e.period?.status ?? 'open';
                 return (
                   <tr key={e.user.id}>
@@ -322,7 +324,7 @@ export default async function ExportPage({ searchParams }: { searchParams: { m?:
                         {e.user.name}
                       </Link>
                     </td>
-                    <td data-label="Soll" className="text-right tabular-nums">{fmtH(x.targetMinutes)}</td>
+                    <td data-label="Soll" className="text-right tabular-nums">{plain ? '–' : fmtH(x.targetMinutes)}</td>
                     <td data-label="Ist" className="text-right tabular-nums">{fmtH(x.workedMinutes)}</td>
                     <td data-label="Normal" className="text-right tabular-nums">{fmtH(normalMinutes(x))}</td>
                     <td data-label="Mehrarbeit" className="text-right tabular-nums">{fmtH(x.mehrarbeitMinutes)}</td>
@@ -332,7 +334,7 @@ export default async function ExportPage({ searchParams }: { searchParams: { m?:
                     <td data-label="Url./KS/ZA" className="text-right tabular-nums">
                       {x.absenceDays.vacation}/{x.absenceDays.sick}/{x.absenceDays.time_comp}
                     </td>
-                    <td data-label="Saldo" className={`text-right tabular-nums ${x.balanceEndMinutes < 0 ? 'text-red-700' : 'text-emerald-700'}`}>{fmtH(x.balanceEndMinutes, true)}</td>
+                    <td data-label="Saldo" className={`text-right tabular-nums ${plain ? '' : x.balanceEndMinutes < 0 ? 'text-red-700' : 'text-emerald-700'}`}>{plain ? '–' : fmtH(x.balanceEndMinutes, true)}</td>
                     <td className="stack-top">
                       <Badge tone={st === 'approved' || st === 'exported' ? 'green' : st === 'submitted' ? 'blue' : 'gray'}>{PERIOD_LABELS[st]}</Badge>
                     </td>

@@ -153,13 +153,13 @@ export function recordsFingerprint(entries: TimeEntry[], absences: Absence[], fr
  * calculated from them because contract, roster or rules are different, or the week that began in the month before.
  * The balance brought forward is left out: it is no record of this month.
  */
-export function changesSince(stored: Record<string, unknown>, current: PeriodSummary, fingerprint: string): { records: boolean; figures: boolean } {
+export function changesSince(stored: Record<string, unknown>, current: PeriodSummary, fingerprint: string, freelance = false): { records: boolean; figures: boolean } {
   const days = Array.isArray(stored.days) ? (stored.days as CompactDay[]) : [];
   const now = new Map(current.days.map((d) => [d.date, compactDay(d)]));
   const pairs = days.map((d) => [d, now.get(d.date)] as const);
   const differs = (keys: Array<keyof CompactDay>) => ([d, n]: (typeof pairs)[number]) => !n || keys.some((k) => (k === 'holiday' ? bareHoliday(d[k]) !== bareHoliday(n[k]) : (d[k] ?? null) !== (n[k] ?? null))); // months handed in before the name said "half"
-  // target hours never depend on bookings, and on absences only for unpaid leave
-  const target = pairs.some((p) => p[0].absence !== 'unpaid' && p[1]?.absence !== 'unpaid' && differs(['target', 'holiday'])(p));
+  // target hours never depend on bookings, and on absences only for unpaid leave; with a free contract they are what was worked
+  const target = pairs.some((p) => p[0].absence !== 'unpaid' && p[1]?.absence !== 'unpaid' && differs(freelance ? ['holiday'] : ['target', 'holiday'])(p));
   if (typeof stored.records === 'string') {
     const records = stored.records !== fingerprint;
     // hours of a week belong to it as a whole: the end of the month before can turn hours of this one into overtime

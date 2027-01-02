@@ -154,6 +154,9 @@ export const PATCH = handler(async (req) => {
   if (b.employment) assertDayHours(b.employment, before.employment as z.infer<typeof employmentSchema> | null);
   // a form that knows nothing of earlier contracts does not remove them
   if (b.employment && !b.employment.earlier && before.employment?.earlier) b.employment.earlier = before.employment.earlier as z.infer<typeof employmentSchema>['earlier'];
+  // the end of an employment is a day with a final pay: months before must not lose their overtime
+  if (b.employment && !!b.employment.freelance !== !!before.employment?.freelance && (b.employment.earlier?.length ?? 0) > (before.employment?.earlier?.length ?? 0))
+    throw new ApiError(400, `Ein ${b.employment.freelance ? 'freier Vertrag' : 'Dienstverhältnis'} beginnt neu: Trag bitte den Austritt ein und die Person ab dem Tag danach wieder ein. Dann bleibt alles davor, wie es war.`);
   const stays = before.employment?.stays;
   const left = stays?.at(-1)?.endDate;
   if (b.employment && left) {

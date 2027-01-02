@@ -16,7 +16,7 @@ import { getTimer, isLockedStatus, listEntriesOf, listProjects } from '@/lib/rep
 import { clockSoFar, timerState } from '@/lib/timer';
 import { isDriver } from '@/domain/driver';
 import { daysWorked } from '@/domain/crew-parts';
-import { countsAsWork, liveHints } from '@/domain/rules';
+import { countsAsWork, liveHints, onlyHours } from '@/domain/rules';
 import { isYouth } from '@/domain/youth';
 import { longestPause } from '@/domain/pauses';
 import { balanceToDate } from '@/domain/workday';
@@ -115,7 +115,7 @@ export default async function HomePage({ searchParams }: { searchParams: { schic
   // travel without driving may go beyond the limits (§ 20b AZG)
   const rideNow = ts.type === 'ride' ? onClock.elapsedMinutes : 0;
   const ridesOn = (of: (d: { date: string }) => boolean) => (rules.travelCountsAsWork ? rideNow + [...last.summary.days, ...current.summary.days].reduce((n, d) => n + (of(d) ? (d.rideMinutes ?? 0) : 0), 0) : 0);
-  const hints = liveHints(workedToday, breaksToday, rules, employment.gleitzeit, isYouth(employment, today) ? { longestBreakMinutes: longestPause([...(day?.entries ?? []).filter((e) => e.type !== 'oncall').sort((a, b) => (a.startAt ?? '').localeCompare(b.startAt ?? '')), ...clockSoFar(timer, asOf)]) } : undefined, day?.agreedMinutes, ridesOn((d) => d.date === today), isDriver(employment));
+  const hints = liveHints(workedToday, breaksToday, rules, employment.gleitzeit, isYouth(employment, today) ? { longestBreakMinutes: longestPause([...(day?.entries ?? []).filter((e) => e.type !== 'oncall').sort((a, b) => (a.startAt ?? '').localeCompare(b.startAt ?? '')), ...clockSoFar(timer, asOf)]) } : undefined, day?.agreedMinutes, ridesOn((d) => d.date === today), isDriver(employment), !!employment.freelance);
   // for whoever is hired by the day, with what is on the clock
   const bookings = [...last.summary.days, ...current.summary.days].flatMap((d) => d.entries.filter((e) => countsAsWork(e, rules)).map((e) => ({ date: d.date, start_at: e.startAt, end_at: e.endAt })));
   const daysOfMonth = daysWorked([...bookings, ...(timer && onClock.elapsedMinutes > 0 ? [{ date: toISODate(timer.started_at, tz), start_at: timer.started_at, end_at: null }] : [])], `${today.slice(0, 7)}-01`, tz);
@@ -126,6 +126,7 @@ export default async function HomePage({ searchParams }: { searchParams: { schic
   const balance = balanceToDate(current.summary, today);
   // hired for single days or with a free contract: no time account and no days of vacation that anybody keeps
   const casual = !!employment.casual || (!!employment.freelance && !employment.vacationDaysPerYear);
+  const plain = casual || onlyHours(employment, current.summary);
   const todaysViolations = day?.violations.filter((v) => v.severity !== 'info') ?? [];
   const monthErrors = current.summary.violations.filter((v) => v.severity === 'error');
   const missing = closed ? [] : missingOf(current, await openRequests(db, s.org.id, year, month), timer);
@@ -237,13 +238,14 @@ export default async function HomePage({ searchParams }: { searchParams: { schic
       )}
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <Stat label={t('Heute')} value={fmtH(workedToday)} hint={casual ? undefined : targetHint(day ?? { targetMinutes: 0, creditMinutes: 0 }, t)} />
-        <Stat label={t('Diese Woche')} value={fmtH(weekWorked)} hint={casual ? undefined : targetHint(week, t)} tone={weekWorked - ridesOn((d) => isoWeekKey(d.date) === weekKey) > rules.maxWeeklyMinutes ? 'bad' : 'default'} />
-        {casual ? (
+        <Stat label={t('Heute')} value={fmtH(workedToday)} hint={plain ? undefined : targetHint(day ?? { targetMinutes: 0, creditMinutes: 0 }, t)} />
+        <Stat label={t('Diese Woche')} value={fmtH(weekWorked)} hint={plain ? undefined : targetHint(week, t)} tone={weekWorked - ridesOn((d) => isoWeekKey(d.date) === weekKey) > rules.maxWeeklyMinutes ? 'bad' : 'default'} />
+        {plain && (
           <Stat label={t('Dieser Monat')} value={fmtH(current.summary.workedMinutes + (timer && toISODate(timer.started_at, tz).slice(0, 7) === today.slice(0, 7) ? onClock.elapsedMinutes : 0))} hint={fmtDays(daysOfMonth, t)} />
-        ) : (
+        )}
+        {!casual && (
           <>
-            <Stat label={t('Zeitkonto')} value={formatMinutes(balance, { sign: true }) + ' h'} hint={t('Stand gestern')} tone={balance < -600 ? 'warn' : balance > 0 ? 'good' : 'default'} />
+            {!plain && <Stat label={t('Zeitkonto')} value={formatMinutes(balance, { sign: true }) + ' h'} hint={t('Stand gestern')} tone={balance < -600 ? 'warn' : balance > 0 ? 'good' : 'default'} />}
             <Stat label={t('Urlaub offen')} value={vacation.unknown ? '–' : fmtDays(vacation.left, t)} hint={vacation.unknown ? t('Stand noch nicht eingetragen') : vacation.requested > 0 ? t('{days} beantragt, schon abgezogen', { days: fmtDays(vacation.requested, t) }) : t('{total} {year}', { total: ofDays(vacation.available - vacation.after, t), year })} />
           </>
         )}

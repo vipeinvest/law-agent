@@ -28,6 +28,7 @@ import { asksChristmas } from '@/domain/holidays';
 import { orgRules, userEmployment } from '@/lib/org';
 import { accountFrom, monthDue, prevMonth } from '@/lib/period';
 import { balanceToDate } from '@/domain/workday';
+import { onlyHours } from '@/domain/rules';
 import { limitText, monthLoads, overLimit } from '@/lib/month-limit';
 import { isForgotten, missingOf, openRequests, unplannedText, workedUnplanned } from '@/lib/open-points';
 import { plannedStop } from '@/lib/clock';
@@ -462,6 +463,7 @@ export default async function AdminHome({ searchParams }: { searchParams: { m?: 
                   const sum = e.summary;
                   const t = todayDone.find((x) => x.user_id === e.user.id)?.minutes ?? 0;
                   const bal = isCurrent ? balanceToDate(sum, today) : sum.balanceEndMinutes;
+                  const plain = onlyHours(e.employment, sum);
                   const st = e.period?.status ?? 'open';
                   return (
                     <tr key={e.user.id} className="hover:bg-black/[0.02]">
@@ -473,8 +475,8 @@ export default async function AdminHome({ searchParams }: { searchParams: { m?: 
                       </td>
                       <td data-label="Heute" className="text-right tabular-nums">{isCurrent ? fmtH(t) : '–'}</td>
                       <td data-label="Ist" className="text-right tabular-nums">{fmtH(sum.workedMinutes)}</td>
-                      <td data-label="Soll" className="text-right tabular-nums">{fmtH(sum.targetMinutes)}</td>
-                      <td data-label="Saldo" className={`text-right tabular-nums font-medium ${bal < 0 ? 'text-red-700' : 'text-emerald-700'}`}>{fmtH(bal, true)}</td>
+                      <td data-label="Soll" className="text-right tabular-nums">{plain ? '–' : fmtH(sum.targetMinutes)}</td>
+                      <td data-label="Saldo" className={`text-right tabular-nums font-medium ${plain ? '' : bal < 0 ? 'text-red-700' : 'text-emerald-700'}`}>{plain ? '–' : fmtH(bal, true)}</td>
                       <td data-label="ÜSt" className="text-right tabular-nums">{fmtH(sum.overtimeMinutes)}</td>
                       <td data-label="Urlaub/KS" className="text-right tabular-nums">
                         {sum.absenceDays.vacation} / {sum.absenceDays.sick}

@@ -11,6 +11,7 @@ import { submittedLabel } from './common';
 import { A4, drawFooter, ensure, M, newPage, text, type Ctx } from './pdf-page';
 import { embedFonts, fit, printable, wrap } from './pdf-text';
 import { balanceOf } from '@/domain/workday';
+import { onlyHours } from '@/domain/rules';
 import { projectLabel } from '@/domain/project-label';
 
 export async function buildJournalPdf(inputs: EvaluatedPeriod[]): Promise<Uint8Array> {
@@ -28,6 +29,8 @@ export async function buildJournalPdf(inputs: EvaluatedPeriod[]): Promise<Uint8A
 
 function renderEmployee(doc: PDFDocument, font: PDFFont, bold: PDFFont, input: EvaluatedPeriod): void {
   const { org, user, summary, period, projects } = input;
+  /** A free contract: nothing about a target or an account. */
+  const plain = onlyHours(input.employment, summary);
   const tz = org.time_zone;
   const brandRgb = hexToRgb((org.theme as { primary?: string })?.primary || '#1f5f5b') ?? [31, 95, 91];
   const brand: [number, number, number] = [brandRgb[0] / 255, brandRgb[1] / 255, brandRgb[2] / 255];
@@ -69,7 +72,7 @@ function renderEmployee(doc: PDFDocument, font: PDFFont, bold: PDFFont, input: E
     ['Status', period ? ({ open: 'Offen', submitted: 'Eingereicht', approved: 'Freigegeben', exported: 'Exportiert', reopened: 'Wieder geöffnet' } as Record<string, string>)[period.status] : 'Offen (Entwurf)'],
     ['Eingereicht', period?.submitted_at ? `${submittedLabel(input)}${input.submission?.by === 'employee' && period.submitted_ip ? ' · IP ' + period.submitted_ip : ''}` : '–'],
     ['Freigegeben', period?.approved_at ? `${fmtDateTime(period.approved_at, tz)}${input.approverName ? ' · ' + input.approverName : ''}` : '–'],
-    ['Saldo Vormonat', `${formatMinutes(summary.balanceStartMinutes, { sign: true })} h`],
+    ...(plain ? [] : [['Saldo Vormonat', `${formatMinutes(summary.balanceStartMinutes, { sign: true })} h`]]),
   ];
   const startY = ctx.y;
   for (const [k, v] of infoLeft) {
@@ -100,7 +103,7 @@ function renderEmployee(doc: PDFDocument, font: PDFFont, bold: PDFFont, input: E
   const drawHead = () => {
     ensure(ctx, 30);
     ctx.page.drawRectangle({ x: M - 4, y: ctx.y - 4, width: A4[0] - 2 * M + 8, height: 14, color: rgb(0.93, 0.94, 0.96) });
-    for (const c of cols) text(ctx, c.k, c.r ? c.x + c.w : c.x, 7.5, { bold: true, align: c.r ? 'right' : 'left' });
+    for (const c of cols) if (!plain || (c.k !== 'Soll' && c.k !== 'Diff')) text(ctx, c.k, c.r ? c.x + c.w : c.x, 7.5, { bold: true, align: c.r ? 'right' : 'left' });
     ctx.y -= 16;
   };
   drawHead();
@@ -137,8 +140,8 @@ function renderEmployee(doc: PDFDocument, font: PDFFont, bold: PDFFont, input: E
     rows.forEach((r, i) => {
       if (i === 0) {
         text(ctx, `${WEEKDAYS_SHORT[d.weekday - 1]} ${fmtDate(d.date, { year: false })}`, cols[0].x, 8, { bold: weekend || d.isHoliday ? false : true });
-        text(ctx, formatMinutes(d.targetMinutes), cols[5].x + cols[5].w, 8, { align: 'right' });
-        if ((d.isWorkDay || d.workedMinutes > 0) && !d.beforeAccount) text(ctx, formatMinutes(diff, { sign: true }), cols[6].x + cols[6].w, 8, { align: 'right', color: diff < 0 ? [0.7, 0.1, 0.1] : diff > 0 ? [0.05, 0.45, 0.25] : [0.3, 0.3, 0.3] });
+        if (!plain) text(ctx, formatMinutes(d.targetMinutes), cols[5].x + cols[5].w, 8, { align: 'right' });
+        if (!plain && (d.isWorkDay || d.workedMinutes > 0) && !d.beforeAccount) text(ctx, formatMinutes(diff, { sign: true }), cols[6].x + cols[6].w, 8, { align: 'right', color: diff < 0 ? [0.7, 0.1, 0.1] : diff > 0 ? [0.05, 0.45, 0.25] : [0.3, 0.3, 0.3] });
       }
       text(ctx, r.start, cols[1].x, 8);
       text(ctx, r.end, cols[2].x, 8);
@@ -208,7 +211,7 @@ function renderEmployee(doc: PDFDocument, font: PDFFont, bold: PDFFont, input: E
     ['Auffälligkeiten (Verstöße / Hinweise)', `${summary.errorCount} / ${summary.warnCount}`],
   ];
   const y0 = ctx.y;
-  for (const [k, v] of totals) {
+  for (const [k, v] of totals.filter(([k]) => !plain || /Iststunden|Reisezeit|gefahren|^Nacht/.test(k))) {
     text(ctx, k, M, 8, { color: [0.3, 0.3, 0.3] });
     text(ctx, v, M + 265, 8.5, { align: 'right', bold: true });
     ctx.y -= 11;

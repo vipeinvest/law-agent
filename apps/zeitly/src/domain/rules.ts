@@ -352,8 +352,8 @@ export function evaluatePeriod(input: EvaluateInput): PeriodSummary & { extraWee
 
 /** With a free contract what was worked is what is due. The findings about long days and short rests stay. */
 function hoursOnly({ settlement: _, allInOvertime: _a, differenceMinutes: _d, extraWeeks: _e, rosterOverMinutes: _r, rosterOverToDate: _t, holidayPaidMinutes: _h, ...s }: PeriodSummary & { extraWeeks?: ExtraWeek[] }): PeriodSummary {
-  // overtime that nobody does needs no order either
-  const stays = (x: Violation) => x.code !== 'NORMAL_DAILY_EXCEEDED';
+  // overtime that nobody does needs no order either, and there is no flexitime to keep to
+  const stays = (x: Violation) => x.code !== 'NORMAL_DAILY_EXCEEDED' && !x.code.startsWith('FLEX_');
   const violations = s.violations.filter(stays);
   return {
     ...s,
@@ -361,6 +361,8 @@ function hoursOnly({ settlement: _, allInOvertime: _a, differenceMinutes: _d, ex
     warnCount: violations.filter((x) => x.severity === 'warn').length,
     days: s.days.map(({ holidayPaidMinutes: _p, ...d }) => ({ ...d, targetMinutes: d.workedMinutes, creditMinutes: 0, timeCompMinutes: 0, overtimeMinutes: 0, violations: d.violations.filter(stays) })),
     weeks: s.weeks.map((w) => ({ ...w, targetMinutes: w.workedMinutes, overtimeMinutes: 0 })),
+    // a public holiday is paid to employees only
+    holidayDays: 0,
     targetMinutes: s.workedMinutes,
     creditMinutes: 0,
     timeCompMinutes: 0,
@@ -1192,7 +1194,7 @@ export function restingUntil(entries: TimeEntry[], emp: Employment, rules: OrgRu
 }
 
 /** Quick live check for the running day (used by the timer UI): returns advisory hints. */
-export function liveHints(workedTodayMinutes: number, breakTodayMinutes: number, rules: OrgRules, gleitzeit: boolean, youth?: { longestBreakMinutes: number }, agreedMinutes = 0, rideMinutes = 0, driver = false): string[] {
+export function liveHints(workedTodayMinutes: number, breakTodayMinutes: number, rules: OrgRules, gleitzeit: boolean, youth?: { longestBreakMinutes: number }, agreedMinutes = 0, rideMinutes = 0, driver = false, free = false): string[] {
   const hints: string[] = [];
   if (youth) {
     if (workedTodayMinutes > 270 && youth.longestBreakMinutes < 30 && !rules.fixedBreakAgreement) hints.push('Pause fällig: Unter 18 ist bei mehr als 4:30 h Arbeit eine Pause von mindestens 30 Minuten am Stück nötig, spätestens nach 6 h (KJBG § 15).');
@@ -1205,7 +1207,7 @@ export function liveHints(workedTodayMinutes: number, breakTodayMinutes: number,
     hints.push(`Pause fällig: Wer lenkt, braucht bei mehr als 9 Stunden Arbeit mindestens ${breakNeeded(workedTodayMinutes, driver, rules)} Minuten Ruhepause (AZG § 13c).`);
   }
   const threshold = Math.max(rules.overtimeThresholdDailyMinutes, gleitzeit ? 600 : agreedMinutes);
-  if (workedTodayMinutes > threshold) hints.push(`Du bist über der Normalarbeitszeit (${formatMinutes(threshold)} h) – ab jetzt zählen Überstunden.`);
+  if (workedTodayMinutes > threshold && !free) hints.push(`Du bist über der Normalarbeitszeit (${formatMinutes(threshold)} h) – ab jetzt zählen Überstunden.`);
   const bound = workedTodayMinutes - rideMinutes; // travel without driving has no such limit
   if (bound > rules.maxDailyMinutes - 30 && bound <= rules.maxDailyMinutes) hints.push('Achtung: in weniger als 30 Minuten ist die gesetzliche Höchstgrenze von 12 Stunden erreicht (AZG § 9).');
   if (bound > rules.maxDailyMinutes) hints.push('Höchstgrenze von 12 Stunden überschritten – bitte Arbeit beenden und Vorgesetzte informieren (AZG § 9).');

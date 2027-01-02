@@ -349,7 +349,7 @@ export async function evaluateLive(db: DbClient, org: OrgRow, user: UserRow, yea
   const summary = await evaluateMonth(db, org, user, year, month, opening.minutes, kept);
   if (opening.correction) summary.balanceCorrectionMinutes = opening.correction;
   const submission = await submissionOf(db, period);
-  const changes = period && submission?.by === 'employee' ? changesSince(period.summary, summary, await monthFingerprint(db, org.id, user.id, year, month)) : null;
+  const changes = period && submission?.by === 'employee' ? changesSince(period.summary, summary, await monthFingerprint(db, org.id, user.id, year, month), employment.freelance) : null;
   return {
     summary,
     period,
