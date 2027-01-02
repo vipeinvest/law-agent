@@ -146,6 +146,7 @@ export function Replacement({ shiftId, onClose }: { shiftId: string; onClose: (d
           <div className={c.contractMinutes > 0 && c.weekMinutes > c.contractMinutes ? 'text-xs text-amber-700' : 'text-xs text-muted'}>
             Woche dann <span className="whitespace-nowrap">{fmtH(c.weekMinutes)}</span>, {c.contractMinutes > 0 ? <>Vertrag <span className="whitespace-nowrap">{fmtH(c.contractMinutes)}</span></> : 'kommt nach Bedarf'}
             {c.otherDepartment && ` · Abteilung ${c.otherDepartment}`}
+            {!!c.shares?.length && ` · kann auch ${c.shares.join(', ')}`}
             {c.knowsPlace && ' · kennt den Ort'}
             {c.worksAnyway && ' · arbeitet laut Vertrag an diesem Tag'}
             {canAsk && !c.hasEmail && ' · ohne E-Mail, bitte anrufen'}
@@ -212,6 +213,11 @@ export function Replacement({ shiftId, onClose }: { shiftId: string; onClose: (d
                 <button className="btn-ghost btn-sm" onClick={() => setChosen(all ? chosen.filter((id) => !askable.includes(id)) : [...new Set([...chosen, ...askable])])} disabled={busy !== null}>
                   {all ? 'Niemanden auswählen' : `Alle ${askable.length} auswählen`}
                 </button>
+              )}
+              {!!sh!.skills?.length && possible.length > 0 && !possible.some((c) => c.shares?.length) && (
+                <p className="text-sm rounded-lg bg-amber-50 text-amber-900 px-3 py-2 mb-2" data-testid="nobody-shares">
+                  {sh!.person} hat „{sh!.skills.join('“, „')}“ hinterlegt, sonst niemand, der Zeit hätte. Braucht die Schicht das?
+                </p>
               )}
               {possible.length ? <ul className="divide-y divide-line">{possible.map(row)}</ul> : <p className="text-sm py-2">Von den Personen in deinem Plan kann niemand diese Schicht übernehmen.</p>}
               {canAsk && data.teams && !others && (

@@ -57,6 +57,8 @@ export interface Candidate {
   wants: boolean;
   /** Was planned or worked at this place or for this project in the last months. */
   knowsPlace: boolean;
+  /** Qualifications they have like the person who drops out; empty where the shift itself says what it needs. */
+  shares: string[];
   /** By contract the day is a working day anyway, without a shift in the plan. */
   worksAnyway: boolean;
   /** Hours of the week with this shift, next to those of the contract. */
@@ -129,7 +131,7 @@ function findings(org: OrgRow, u: UserRow, work: TimeEntry[], sh: ShiftRow, abse
 }
 
 /** Whether this person may and can take the shift. The law and what the shift needs decide about `no`, the person's own wishes never do. */
-export function judge(org: OrgRow, u: UserRow, sh: ShiftRow, at: Surroundings): Omit<Candidate, 'otherDepartment' | 'hasEmail' | 'phone' | 'offer' | 'fromWish' | 'self'> {
+export function judge(org: OrgRow, u: UserRow, sh: ShiftRow, at: Surroundings): Omit<Candidate, 'shares' | 'otherDepartment' | 'hasEmail' | 'phone' | 'offer' | 'fromWish' | 'self'> {
   const tz = org.time_zone;
   const emp = userEmployment(u, orgRules(org));
   const extra = planEntry(sh, u.id, tz);
@@ -248,7 +250,7 @@ export const isOver = (sh: ShiftRow, org: OrgRow) => new Date(shiftTimes(sh, org
 export interface Replacement {
   /** The shift as it is shown; giving it away or asking for it is refused once it has changed. */
   seen: string;
-  shift: { id: string; /** so many open shifts of this kind, one question is good for all of them */ same: number; date: string; start: string; end: string; breakMinutes: number; location: EntryLocation; project: string | null; note: string | null; /** qualifications it takes, by name */ needs: string[]; /** null: nobody has it yet */ person: string | null; /** why the person cannot come, if that is known */ away: string | null; /** the person would like to give it away */ wish: boolean; /** employees know this shift, so a change is told at once */ known: boolean; started: boolean; over: boolean; /** what the law says about the shift itself, whoever works it */ problems: string[] };
+  shift: { id: string; /** so many open shifts of this kind, one question is good for all of them */ same: number; date: string; start: string; end: string; breakMinutes: number; location: EntryLocation; project: string | null; note: string | null; /** qualifications it takes, by name */ needs: string[]; /** what the person who has it can do, where the shift needs nothing */ skills: string[]; /** null: nobody has it yet */ person: string | null; /** why the person cannot come, if that is known */ away: string | null; /** the person would like to give it away */ wish: boolean; /** employees know this shift, so a change is told at once */ known: boolean; started: boolean; over: boolean; /** what the law says about the shift itself, whoever works it */ problems: string[] };
   candidates: Candidate[];
   /** There are people in the plans of other teams. */
   teams: boolean;
@@ -276,9 +278,14 @@ export async function findReplacement(db: DbClient, s: Session, id: string, othe
   const same = await alike(db, s.org.id, sh);
   const offers = (await offersOf(db, s.org.id, same)).filter((o) => stillOffered(o, sh));
   const departments = department || others ? await listDepartments(db, s.org.id) : [];
+  // a shift that says nothing about what it needs is best taken by somebody who can do the same
+  const all = owner && !sh.needs.length ? await listQualifications(db, s.org.id) : [];
+  const held = all.length ? await heldBy(db, s.org.id, [owner!.id, ...people.map((u) => u.id)]) : {};
+  const can = (id: string) => all.filter((q) => !lacking([q], held, id, [q.id], sh.date).length);
+  const skills = owner ? can(owner.id) : [];
   const candidates = people.map((u): Candidate => {
     const last = offers.filter((o) => o.user_id === u.id).at(-1);
-    return { ...judge(s.org, u, sh, at), otherDepartment: departments.find((d) => d.id === u.department_id && d.id !== department)?.name ?? null, hasEmail: !!u.email, phone: u.phone ?? null, self: u.id === s.user.id, offer: last ? (last.status as 'open' | 'declined') : null, fromWish: last?.status === 'open' && !!last.handover_id };
+    return { ...judge(s.org, u, sh, at), shares: can(u.id).filter((q) => skills.includes(q)).map((q) => q.name), otherDepartment: departments.find((d) => d.id === u.department_id && d.id !== department)?.name ?? null, hasEmail: !!u.email, phone: u.phone ?? null, self: u.id === s.user.id, offer: last ? (last.status as 'open' | 'declined') : null, fromWish: last?.status === 'open' && !!last.handover_id };
   });
   const everybody = foreign.length ? await listUsers(db, s.org.id) : [];
   const fromOthers = foreign
@@ -293,11 +300,11 @@ export async function findReplacement(db: DbClient, s: Session, id: string, othe
   const rank = { ok: 0, ask: 1, no: 2 };
   const elsewhere = new Set(people.filter((u) => department && u.department_id !== department && !u.employment?.anyDepartment).map((u) => u.id));
   const free = (c: Candidate) => c.contractMinutes - c.weekMinutes;
-  candidates.sort((a, b) => rank[a.fit] - rank[b.fit] || Number(elsewhere.has(a.userId)) - Number(elsewhere.has(b.userId)) || Number(b.wants) - Number(a.wants) || Number(a.worksAnyway) - Number(b.worksAnyway) || Number(b.knowsPlace) - Number(a.knowsPlace) || free(b) - free(a) || byName(a, b));
+  candidates.sort((a, b) => rank[a.fit] - rank[b.fit] || Number(elsewhere.has(a.userId)) - Number(elsewhere.has(b.userId)) || b.shares.length - a.shares.length || Number(b.wants) - Number(a.wants) || Number(a.worksAnyway) - Number(b.worksAnyway) || Number(b.knowsPlace) - Number(a.knowsPlace) || free(b) - free(a) || byName(a, b));
   const anybody = owner ? { ...owner, employment: { ...owner.employment, birthDate: null } } : { ...s.user, employment: {} };
   const problems = findings(s.org, anybody, [planEntry(sh, anybody.id, s.org.time_zone)], sh, []).map((v) => `${v.message} (${v.legalRef})`);
   const wish = await isOffered(db, sh);
-  return { seen: seenAs(sh, wish), shift: { id: sh.id, same: same.length, date: sh.date, start: sh.start_time, end: sh.end_time, breakMinutes: sh.break_minutes, location: sh.location, project: (await projectNames(db, s.org.id, [sh.project_id])).get(sh.project_id ?? '') ?? null, note: sh.note, needs: at.qualifications.filter((q) => sh.needs.includes(q.id)).map((q) => q.name), person: owner?.name ?? null, away: owner && (await awayText(db, s.org, owner, sh.date)), wish, known: !!knownVersion(sh), started: begins(sh, s.org) <= Date.now(), over: isOver(sh, s.org), problems }, candidates, teams: teams.length > 0, ...(others && { others: fromOthers }) };
+  return { seen: seenAs(sh, wish), shift: { id: sh.id, same: same.length, date: sh.date, start: sh.start_time, end: sh.end_time, breakMinutes: sh.break_minutes, location: sh.location, project: (await projectNames(db, s.org.id, [sh.project_id])).get(sh.project_id ?? '') ?? null, note: sh.note, needs: at.qualifications.filter((q) => sh.needs.includes(q.id)).map((q) => q.name), skills: skills.map((q) => q.name), person: owner?.name ?? null, away: owner && (await awayText(db, s.org, owner, sh.date)), wish, known: !!knownVersion(sh), started: begins(sh, s.org) <= Date.now(), over: isOver(sh, s.org), problems }, candidates, teams: teams.length > 0, ...(others && { others: fromOthers }) };
 }
 
 /** The person who has the shift would like to give it away, and it is still the shift they meant. */

@@ -9,7 +9,7 @@ import { CASUAL, isFree, isMarginal, isWageColumn, marginalMinutes } from '@/dom
 import { daysByNumber, halfDays, onlyWhenCalled, parseDayLengths, parseDayTimes, parseWorkDays, looseDays, saysNoDays, spanLength, twoLengths, weekInDays, weeksInTurn } from '@/domain/work-days';
 import { mergeWeek, ownTable, WEEK_HEADING } from '@/domain/week-grid';
 import { addDays, addYears, formatMinutes, toISODate } from '@/domain/time';
-import { isJob, jobColumns, paperColumns, paperIn, paperName } from '@/domain/staff-papers';
+import { isJob, jobColumns, jobNames, paperColumns, paperIn, paperName } from '@/domain/staff-papers';
 import { READINESS_WEEK, describeDays } from '@/domain/contract';
 import { fitsWeek, usualDayHours, type DayHours } from '@/domain/day-hours';
 import { readPhone } from '@/domain/phone';
@@ -668,10 +668,11 @@ function meantBy(text: string, known: Known[]): Known[] {
   });
 }
 
-function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: string, defaults: Employment, usual: { defaultDayHours?: DayHours | null }, /** names of the departments there are, in small letters */ taken: Set<string>): StaffRow[] {
+function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: string, defaults: Employment, usual: { defaultDayHours?: DayHours | null }, /** names of the departments there are, in small letters */ taken: Set<string>, /** names of the qualifications there are */ held: string[]): StaffRow[] {
   const { columns, table } = req;
   const skip = new Set(req.skip);
   const papers = [...new Set(req.qualifications)].filter((i) => !Object.values(columns).includes(i) && paperName(table.headers[i] ?? ''));
+  const jobs = new Map(papers.filter((i) => isJob(table.headers[i])).map((i) => [i, jobNames(table.rows.map((r) => r[i] ?? ''), held)]));
   const heading = (f: StaffField) => (columns[f] == null ? '' : (table.headers[columns[f]!] ?? '').toLowerCase());
   // 100 and 50 below "Beschäftigungsausmaß" are percentages, also the 50
   const most = columns.weeklyHours == null ? 0 : Math.max(...table.rows.map((r, i) => (skip.has(i) ? 0 : Number((r[columns.weeklyHours!] ?? '').replace(',', '.')) || 0)));
@@ -847,12 +848,11 @@ function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: strin
     if (born && born < today && isYouth({ birthDate: born }, today)) row.birthDate = born;
     if (born ? born >= today : bornText || r.some((c) => APPRENTICE.test(c))) row.ageUnknown = true;
     for (const col of papers) {
-      const job = isJob(table.headers[col]) ? filled(r[col]).slice(0, 60) : null;
-      if (job === '') continue;
-      const until = job ? null : paperIn(r[col] ?? '', paperEnd);
-      const name = job ?? paperName(table.headers[col]);
-      if (until === undefined) (row.datesLeftOut ??= []).push(`${name} „${r[col].trim()}“ ist kein Datum, wird nicht übernommen`);
-      else if (until !== false && !row.qualifications?.some((q) => q.name.toLowerCase() === name.toLowerCase())) (row.qualifications ??= []).push({ name, until });
+      const until = jobs.has(col) ? null : paperIn(r[col] ?? '', paperEnd);
+      for (const name of jobs.get(col)?.[i] ?? [paperName(table.headers[col])]) {
+        if (until === undefined) (row.datesLeftOut ??= []).push(`${name} „${r[col].trim()}“ ist kein Datum, wird nicht übernommen`);
+        else if (until !== false && !row.qualifications?.some((q) => q.name.toLowerCase() === name.toLowerCase())) (row.qualifications ??= []).push({ name, until });
+      }
     }
     row.dayHours = usualDayHours(usual, { weeklyMinutes: row.weeklyMinutes, workDays, targetMode: byRoster ? 'plan' : undefined });
     const turn = inTurn && readTurn(startWith(beginTurn(workDays, row.weeklyMinutes, today), today, req.longWeek ?? true));
@@ -1005,7 +1005,7 @@ export async function importStaff(db: DbClient, s: Session, actor: AuditActor, r
   const untold = (known: Known[], rows: StaffRow[]) => known.filter((u) => u.active && u.email && !u.invited_at && !u.last_login_at && rows.some((r) => r.state !== 'error' && r.state !== 'skipped' && r.email === u.email!.toLowerCase()));
   if (req.dryRun) {
     const known = await people(db);
-    const rows = readRows(req, known, today, defaults, usual, new Set((await departmentsOf(db)).keys()));
+    const rows = readRows(req, known, today, defaults, usual, new Set((await departmentsOf(db)).keys()), req.qualifications.length ? (await listQualifications(db, s.org.id)).map((q) => q.name) : []);
     withLeads(rows, req, known);
     await onlyPlanned(db, rows);
     await assertRoom(db, s.org, rows.filter((r) => r.state === 'new').length);
@@ -1016,7 +1016,8 @@ export async function importStaff(db: DbClient, s: Session, actor: AuditActor, r
     await c.query(`select id from zt_orgs where id = $1 for update`, [s.org.id]);
     const known = await people(c);
     const departments = await departmentsOf(c);
-    const list = readRows(req, known, today, defaults, usual, new Set(departments.keys()));
+    const qualifications = new Map((await listQualifications(c, s.org.id)).map((q) => [q.name.toLowerCase(), q]));
+    const list = readRows(req, known, today, defaults, usual, new Set(departments.keys()), [...qualifications.values()].map((q) => q.name));
     const leads = withLeads(list, req, known);
     await onlyPlanned(c, list);
     if (req.longWeek === undefined && list.some((r) => r.state === 'new' && r.weeks)) throw new ApiError(400, 'Bitte angeben, ob diese Woche die lange oder die kurze ist.');
@@ -1030,7 +1031,6 @@ export async function importStaff(db: DbClient, s: Session, actor: AuditActor, r
       await audit(c, actor, s.org.id, 'department.create', 'department', d[0].id, null, { ...d[0], source: 'list' });
       departments.set(name.toLowerCase(), d[0].id);
     }
-    const qualifications = new Map((await listQualifications(c, s.org.id)).map((q) => [q.name.toLowerCase(), q]));
     for (const name of new Set(list.filter((x) => x.state === 'new').flatMap((x) => x.qualifications?.map((q) => q.name) ?? []))) {
       if (qualifications.has(name.toLowerCase())) continue;
       const { rows: q } = await c.query<{ id: string; name: string }>(`insert into zt_qualifications (org_id, name) values ($1,$2) on conflict (org_id, lower(name)) do update set name = zt_qualifications.name returning id, name`, [s.org.id, name]);

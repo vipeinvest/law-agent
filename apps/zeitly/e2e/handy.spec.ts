@@ -3145,6 +3145,41 @@ test('the button of an invitation brings the address along', async ({ page }) =>
   await expect(page.getByLabel('E-Mail-Adresse')).toHaveValue('');
 });
 
+test('somebody drops out of a class: who can do the same comes first', async ({ browser }) => {
+  const owner = await ownerContext(browser, { width: 360, height: 740 });
+  const stamp = Date.now() % 1e6;
+  const [sara, kim] = await Promise.all([`Sara Kurs ${stamp}`, `Kim Kurs ${stamp}`, `Rita Empfang ${stamp}`].map((name) => createPerson(browser, name, { startDate: '2025-12-01' })));
+  const post = async (path: string, data: object) => {
+    const res = await owner.request.post(path, { data });
+    expect(res.ok(), await res.text()).toBe(true);
+    return res.json();
+  };
+  const { qualification } = await post('/api/admin/qualifications', { name: `Yoga ${stamp}`, set: [{ userId: sara.id, validUntil: null }] });
+  await post('/api/admin/shifts', { action: 'upsert', shift: { userId: sara.id, date: '2027-06-02', start: '18:00', end: '19:00', breakMinutes: 0, location: 'office', note: null } });
+  const page = await owner.newPage();
+  const open = async () => {
+    await page.goto('/admin/dienstplan?w=2027-05-31');
+    await page.waitForLoadState('networkidle');
+    await page.getByRole('row', { name: new RegExp(`Sara Kurs ${stamp}`) }).getByRole('button', { name: /18:00–19:00/ }).click();
+    await page.getByRole('button', { name: 'Ersatz finden' }).click();
+    const sheet = page.getByRole('dialog', { name: 'Ersatz finden' });
+    await expect(sheet.getByTestId('candidate').first()).toBeVisible();
+    return sheet;
+  };
+  // nobody else: said instead of a list that looks as if anybody would do
+  await expect((await open()).getByTestId('nobody-shares')).toContainText(`Sara Kurs ${stamp} hat „Yoga ${stamp}“ hinterlegt`);
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/ersatz-niemand.png` });
+  await post('/api/admin/qualifications', { id: qualification.id, name: `Yoga ${stamp}`, set: [{ userId: kim.id, validUntil: null }] });
+  const sheet = await open();
+  await expect(sheet.getByTestId('candidate').first()).toContainText(`Kim Kurs ${stamp}`);
+  await expect(sheet.getByTestId('candidate').first()).toContainText(`kann auch Yoga ${stamp}`);
+  await expect(sheet.getByTestId('nobody-shares')).toHaveCount(0);
+  await expect(sheet.getByTestId('candidate').filter({ hasText: `Rita Empfang ${stamp}` })).not.toContainText('kann auch');
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/ersatz-kurs.png` });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
+  await owner.close();
+});
+
 test('qualifications: a shift needs one, and only who has it can be given it', async ({ browser }) => {
   const owner = await ownerContext(browser, { width: 1200, height: 900 });
   const stamp = Date.now() % 1e6;

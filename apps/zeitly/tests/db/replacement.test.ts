@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { nextHeadersMock, createBench, type Bench } from '../helpers/app';
 
 vi.mock('next/headers', () => nextHeadersMock());
@@ -244,6 +244,36 @@ describe('who can take a shift', () => {
     expect((await find(id)).candidates.map((c) => c.userId)).toEqual([nina, tom, eva]);
     await wish(eva, { kind: 'yes', weekday: 2 });
     expect((await find(id)).candidates[0]).toMatchObject({ userId: eva, wants: true });
+  });
+});
+
+describe('what the person who drops out can do', () => {
+  const learn = async (name: string, ...who: Array<[string, string | null]>) => {
+    const { rows } = await b.db.query<{ id: string }>(`insert into zt_qualifications (org_id, name) values ($1,$2) returning id`, [b.orgId, name]);
+    for (const [u, until] of who) await b.db.query(`insert into zt_user_qualifications (org_id, user_id, qualification_id, valid_until) values ($1,$2,$3,$4)`, [b.orgId, u, rows[0].id, until]);
+  };
+  afterEach(() => b.db.query(`delete from zt_qualifications where org_id = $1`, [b.orgId]));
+
+  it('puts those first who can do the same, and says what', async () => {
+    const id = await shift(sick, TUE, '17:30', '19:00', 'published', 0);
+    expect((await find(id)).candidates.map((c) => c.userId)).toEqual([nina, tom, eva]); // most hours left
+    await learn('Yoga', [sick, null], [tom, null], [eva, '2027-01-31']); // hers has run out
+    await learn('Kranschein', [eva, null]);
+    const r = await find(id);
+    expect(r.candidates.map((c) => [c.userId, c.shares])).toEqual([[tom, ['Yoga']], [nina, []], [eva, []]]);
+    expect(r.shift.skills).toEqual(['Yoga']);
+  });
+  it('does not count against anybody', async () => {
+    await learn('Yoga', [sick, null]);
+    const r = await find(await shift(sick, TUE, '17:30', '19:00', 'published', 0));
+    expect([r.shift.skills, r.of(eva)]).toMatchObject([['Yoga'], { fit: 'ok', shares: [] }]);
+  });
+  it('is not asked where the shift itself says what it needs, or nobody has it yet', async () => {
+    await learn('Yoga', [sick, null], [tom, null]);
+    const id = await shift(sick, TUE, '17:30', '19:00', 'published', 0);
+    await b.db.query(`update zt_shifts set needs = array(select id from zt_qualifications where org_id = $2) where id = $1`, [id, b.orgId]);
+    const r = await find(id);
+    expect([r.shift.skills, r.of(tom)?.shares, r.of(eva)?.fit]).toEqual([[], [], 'no']);
   });
 });
 

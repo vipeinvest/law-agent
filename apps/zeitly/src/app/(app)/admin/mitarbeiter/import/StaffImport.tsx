@@ -10,7 +10,7 @@ import { isKind, isWageColumn } from '@/domain/employment-kind';
 import { leftOfLastYear } from '@/domain/read-text';
 import { onOwnDays, type VacationBasis } from '@/domain/vacation-basis';
 import { toISODate } from '@/domain/time';
-import { isJob, paperName } from '@/domain/staff-papers';
+import { isJob, jobNames, paperName } from '@/domain/staff-papers';
 import { beyondWeek, READINESS_WEEK, describeDays, describeWeeks } from '@/domain/contract';
 import { DEFAULT_EMPLOYMENT, type OrgRules } from '@/domain/types';
 import { LANG_NAMES } from '@/i18n/core';
@@ -270,7 +270,7 @@ function StaffImportOpen({ plan, building, weekly, usual, year, midMonth, rules 
   const offered = papers.found.filter((i) => !Object.values(columns).includes(i));
   /** The first few jobs, as they stand in the list. */
   const kindsOf = (i: number) => {
-    const all = [...new Map((table?.rows ?? []).flatMap((r) => (r[i]?.trim() ? [[r[i].trim().toLowerCase(), r[i].trim()] as const] : []))).values()];
+    const all = [...new Map(jobNames((table?.rows ?? []).map((r) => r[i] ?? '')).flat().map((n) => [n.toLowerCase(), n] as const)).values()];
     return `${all.slice(0, 3).join(', ')}${all.length > 3 ? ' …' : ''}`;
   };
   const unused = table?.headers.filter((h, i) => !Object.values(columns).includes(i) && !offered.includes(i) && !(isWageColumn(h) && marginal.some((r) => r.monthMinutes)) && table.rows.some((r, k) => !skip.includes(k) && r[i]?.trim() && !isKind(r[i]))) ?? [];

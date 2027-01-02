@@ -1346,3 +1346,14 @@ it('a free contract is created as one', async () => {
   const { rows } = await b.db.query<{ employment: { freelance?: boolean; vacationDaysPerYear: number } }>(`select employment from zt_users where org_id = $1 and name = any($2) order by name`, [b.orgId, ['Kim Kursleitung', 'Angelika Fest']]);
   expect(rows.map((r) => [!!r.employment.freelance, r.employment.vacationDaysPerYear])).toEqual([[false, 25], [true, 0]]);
 });
+
+it('men and women with the same job get the same qualification', async () => {
+  const { table, columns, jobs } = await read('Name;Std;Funktion\nAgnes Turnauer;38,5;Trainerin\nEmil Turnauer;38,5;Trainer\nGerda Turnauer;20;Empfang / Trainerin');
+  expect((await post({ table, columns, qualifications: jobs })).rows.map((r: { qualifications?: Array<{ name: string }> }) => r.qualifications?.map((q) => q.name))).toEqual([['Trainer:in'], ['Trainer:in'], ['Empfang', 'Trainer:in']]);
+  await post({ table, columns, qualifications: jobs, dryRun: false });
+  const { rows } = await b.db.query<{ name: string; n: number }>(`select q.name, count(*)::int as n from zt_user_qualifications h join zt_qualifications q on q.id = h.qualification_id join zt_users u on u.id = h.user_id where u.name like '%Turnauer' group by 1 order by 1`);
+  expect(rows).toEqual([{ name: 'Empfang', n: 1 }, { name: 'Trainer:in', n: 3 }]);
+  // the next list finds it, whichever form it uses
+  const more = await read('Name;Std;Funktion\nFerdinand Turnauer;38,5;Trainer');
+  expect((await post({ table: more.table, columns: more.columns, qualifications: more.jobs })).rows[0].qualifications[0].name).toBe('Trainer:in');
+});
