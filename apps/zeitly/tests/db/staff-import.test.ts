@@ -1166,3 +1166,35 @@ it('days at school count for the week, initials say nothing, and a department of
   await b.db.query(`insert into zt_departments (org_id, name) values ($1, 'Springer') on conflict do nothing`, [b.orgId]);
   expect(await one('Name;Abteilung;Std\nEva Klein;Springer;20\nTom Groß;beide;20')).toEqual([[1200, '12345', 'Springer', null], [1200, '12345', null, 'beide']]);
 });
+
+it('a list typed with dashes, with "Hr." and "Fr.", and groups in place of departments', async () => {
+  const rows = async (text: string) => {
+    const { table, columns } = await read(text);
+    return (await post({ table, columns })).rows.map((r: StaffRow) => r.error ?? [r.name, r.weeklyMinutes, r.workDays.join(''), r.department, r.startDate]);
+  };
+  expect(await rows('NAME - JOB - STD - WANN\nPatrick Ott - Vorführer - 30h - Do - So\nSina Vogl - Kassa - 12h - Fr, Sa, So\nTamara Lutz-Meier - Leitung - 38,5h - Mo-Fr')).toEqual([
+    ['Patrick Ott', 1800, '4567', null, null],
+    ['Sina Vogl', 720, '567', null, null],
+    ['Tamara Lutz-Meier', 2310, '12345', null, null],
+  ]);
+  expect(await rows('Name;Std.\nHr. Karl Binder;40\nFr. Dr. Doris Leitner;25\nFrau Eva Prinz;20\nHerr Anna;20')).toEqual([
+    ['Karl Binder', 2400, '12345', null, null],
+    ['Dr. Doris Leitner', 1500, '12345', null, null],
+    ['Eva Prinz', 1200, '12345', null, null],
+    ['Herr Anna', 1200, '12345', null, null],
+  ]);
+  expect(await rows('Name;Gruppe;Std;Dienstantritt\nChristine Berger;Sonnenkäfer;40;1.9.1998\nIvana Novak;Sonnenkäfer;30;1.9.2016\nElif Schuster;Springerin;20;8.1.2024')).toEqual([
+    ['Christine Berger', 2400, '12345', 'Sonnenkäfer', '1998-09-01'],
+    ['Ivana Novak', 1800, '12345', 'Sonnenkäfer', '2016-09-01'],
+    ['Elif Schuster', 1200, '12345', null, '2024-01-08'],
+  ]);
+  // how somebody is insured or paid is no department
+  for (const groups of [['Arbeiter', 'Arbeiter'], ['VB 3', 'VB 3'], ['2', '2']])
+    expect((await rows(`Name;Gruppe;Std\nChristine Berger;${groups[0]};40\nIvana Novak;${groups[1]};30`)).map((r: unknown[]) => r[3])).toEqual([null, null]);
+});
+it('a free contract brings no vacation by law', async () => {
+  const text = 'Name;Vertrag;Std;Urlaub\nLena Fink;freie Dienstnehmerin;6;\nMario Egger;Honorar;3;\nRosa Zwettler;FDV;5;10\nJulia Hofer;Angestellte;20;';
+  const { table, columns } = await read(text);
+  const rows = (await post({ table, columns })).rows as StaffRow[];
+  expect(rows.map((r) => [r.name, r.vacationDays, r.free ?? false])).toEqual([['Lena Fink', 0, true], ['Mario Egger', 0, true], ['Rosa Zwettler', 10, true], ['Julia Hofer', 25, false]]);
+});

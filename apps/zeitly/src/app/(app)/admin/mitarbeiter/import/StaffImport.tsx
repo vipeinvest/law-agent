@@ -241,6 +241,7 @@ function StaffImportOpen({ building, weekly, usual, year, midMonth, rules }: { /
     if (table && !done) await check(table, columns, { ...days, dayHours: null });
   }
 
+  const free = result?.rows.filter((r) => r.state === 'new' && r.free) ?? [];
   const marginal = result?.rows.filter((r) => r.state === 'new' && r.marginal) ?? [];
   const inTurn = !!result?.rows.some((r) => r.state === 'new' && r.weeks);
   // the one for whom it would be the most vacation shows what is meant
@@ -441,6 +442,11 @@ function StaffImportOpen({ building, weekly, usual, year, midMonth, rules }: { /
                 </>
               )}
             </div>
+          )}
+          {free.length > 0 && (
+            <p className="text-sm rounded-lg px-3 py-2 mt-2 bg-amber-50 text-amber-900 [overflow-wrap:anywhere]" data-testid="staff-free">
+              Freier Dienstvertrag oder Werkvertrag: {free.map((r) => r.name).join(', ')}. Mit so einem Vertrag gibt es keinen Urlaub nach dem Gesetz. Steht keiner in der Liste, {done ? 'sind' : 'werden'} 0 Urlaubstage eingetragen. Fairhours prüft und rechnet für alle wie für Angestellte. Überstunden und Ruhezeiten bei diesen Personen bitte mit der Lohnverrechnung klären.
+            </p>
           )}
           {marginal.length > 0 && (
             <p className="text-sm rounded-lg px-3 py-2 mt-2 bg-amber-50 text-amber-900 [overflow-wrap:anywhere]" data-testid="staff-marginal">

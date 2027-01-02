@@ -5,7 +5,7 @@ import { z } from 'zod';
 import type { DbClient } from '@/db/client';
 import { parseEuro } from '@/domain/costs';
 import { parseDays, parseHours } from '@/domain/hours';
-import { CASUAL, isMarginal, isWageColumn, marginalMinutes } from '@/domain/employment-kind';
+import { CASUAL, isFree, isMarginal, isWageColumn, marginalMinutes } from '@/domain/employment-kind';
 import { daysByNumber, halfDays, onlyWhenCalled, parseDayLengths, parseDayTimes, parseWorkDays, looseDays, saysNoDays, spanLength, twoLengths, weekInDays, weeksInTurn } from '@/domain/work-days';
 import { addDays, addYears, formatMinutes, toISODate } from '@/domain/time';
 import { isJob, jobColumns, paperColumns, paperIn, paperName } from '@/domain/staff-papers';
@@ -98,6 +98,8 @@ export interface StaffRow {
   casual?: true;
   /** Marginally employed ("geringfügig"): the limit of hours in a month is for the company to enter. */
   marginal?: true;
+  /** By a free contract or a contract for work. */
+  free?: true;
   /** And how many minutes a month go with the hourly pay, where the list has it. The pay itself is not kept. */
   monthMinutes?: number;
   /** Drives trucks or buses, by the papers or the job. */
@@ -187,7 +189,7 @@ const NEEDLES: Array<[StaffField, (h: string) => boolean]> = (
     // full-time by the collective agreement, unless something says what is agreed
     ['weeklyHours', (h) => /stunden|(?<!\p{L})std(?!\p{L})/u.test(h) && !otherHours(h)],
     ['workDays', /^(?!.*(urlaub|frei)).*(arbeitstage|wochentage|einsatztage|diensttage|^tage$)/],
-    ['startDate', /eintritt/],
+    ['startDate', /eintritt|dienstantritt/],
     ['startDate', /^(?!.*(karenz|lehr|saldo|probe|urlaub)).*(beginn|start|seit)/],
     // what is left of last year only, or money, is neither the balance nor the yearly days
     ['vacationLeft', /^(?!.*(vorjahr|\bvj\b|alturlaub|anspruch|geld|entgelt)).*(rest.*urlaub|urlaub.*(rest|offen|saldo)|urlaubsstand|offen.*urlaub)/],
@@ -223,6 +225,7 @@ function headingsIn(row: string[]): number {
 
 const LAST_FIRST = /^(\s*)([\p{L}'’-]+(?: [\p{L}'’-]+)*), ?([\p{L}'’-]+(?: [\p{L}'’.-]+)?)(?=\s*(?:<|,|$))/u;
 const BEHIND = /\s*<([^<>\s]+@[^<>\s]+)>\s*$/;
+const DASHED_DAYS = /(?<!\p{L})((?:mo|di|mi|do|fr|sa|so)\.?|\d{1,2}(?:[:.]\d\d)?) [-–—] ((?:(?:mo|di|mi|do|fr|sa|so)\.?|\d{1,2}(?:[:.]\d\d)?)(?![\p{L}\d]))/giu;
 /**
  * A list typed by hand has commas that do not separate: "38,5 Std" and "Huber, Anna". Nothing is changed where the
  * fields are separated by something else, or below headings. "Anna, Küche" is somebody and their department: only a
@@ -231,6 +234,11 @@ const BEHIND = /\s*<([^<>\s]+@[^<>\s]+)>\s*$/;
 export function handTyped(text: string): string {
   const lines = text.split(/\r?\n/);
   const used = lines.filter((l) => l.trim());
+  if (!/[;\t"]/.test(text)) {
+    // "Anna Huber - Kassa - 20h - Mo - Fr": the last dash is one of the days
+    const fields = used.map((l) => l.replace(DASHED_DAYS, '$1-$2').split(/ [-–—|] /));
+    if (used.length > 1 && fields[0].length > 2 && fields.every((f) => f.length === fields[0].length)) return fields.map((f) => f.join(';')).join('\n');
+  }
   if (used.some((l) => /[;\t"]/.test(l)) || headingsIn((used[0] ?? '').split(',')) > 0) return text;
   const pairs = used.map((l) => LAST_FIRST.exec(l)).filter((m) => m && !TITLES.test(m[0].trim()));
   const known = (i: number) => pairs.filter((m) => isFirstName(m![i])).length;
@@ -380,6 +388,10 @@ export function guessColumns(t: { headers: string[]; rows: string[][]; skip?: nu
   // when work starts in the morning, and a phone number below "Nr."
   if (out.startDate != null && mostly(out.startDate, (c) => /^\d{1,2}:\d{2}/.test(c))) drop('startDate');
   if (out.personnelNo != null && /tel|handy|mobil|^nr\.?$|^nummer$/.test(heads[out.personnelNo]) && mostly(out.personnelNo, (c) => /^(\+|0[1-9])[\d /()-]{6,}$/.test(c))) drop('personnelNo');
+  // groups of children or teams, unless it is how somebody is insured or paid
+  const group = heads.indexOf('gruppe');
+  const groups = group < 0 ? [] : rows.map((r) => filled(r[group])).filter(Boolean);
+  if (new Set(groups).size < groups.length && groups.every((c) => /^\p{L}{3}/u.test(c) && !/^(?:arbeiter|angestellt|lehrling|vollzeit|teilzeit|gering|beschäftigungs|verwendungs|lohn|gehalt)/i.test(c))) take('department', group);
   // without a heading only what cannot be a date or a personnel number
   take('phone', heads.findIndex((h, i) => !taken.has(i) && /^spalte \d+$/.test(h) && mostly(i, (c) => /^(\+|0[1-9])[\d /()-]{6,}$/.test(c) && c.replace(/\D/g, '').length >= 9)));
   // "20 Std" are hours and "Mo-Fr" are days, unless the heading speaks of others
@@ -589,7 +601,8 @@ function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: strin
     const single = inName ? written.replace(inName[0], ' ').replace(/\s+/g, ' ').replace(/^[\s,;:–-]+|[\s,;:–-]+$/g, '') : written;
     // "Petra Meier 20 Std" in a single column
     const withHours = columns.weeklyHours == null ? /^(.*?\p{L}\.?)[ ,(:–-]+(\d{1,2}(?:[.,:]\d{1,2})? ?(?:h|std|stunden?)\b[^)]*)\)?$/iu.exec(single) : null;
-    const whole = withHours ? withHours[1] : single;
+    // "Hr. Karl Binder"; "Herr Anna" is somebody called Herr
+    const whole = (withHours ? withHours[1] : single).replace(/^(?:(?:hr|fr)\. ?|(?:herrn?|frau) (?=\S+ \S))/i, '');
     // "Huber, Anna", or "Huber Anna" below "Nachname Vorname"
     const swapped = (TITLES.test(whole) ? null : /^([^,]+), ?([^,]+)$/.exec(whole)) ?? (lastFirst ? /^(\S+) (\S+)$/.exec(whole) ?? ((m) => (m && isFirstName(m[2]) ? m : null))(/^(\S+) (\S+ \S+)$/.exec(whole)) : null);
     const full = first && last ? `${first} ${written === last ? single : last}` : swapped ? `${swapped[2]} ${swapped[1]}` : first && !whole.toLowerCase().includes(first.toLowerCase()) ? `${first} ${whole}` : whole;
@@ -680,12 +693,13 @@ function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: strin
       workDays,
       byRoster,
       ...(casual && { casual }),
+      ...(kinds.some(isFree) && { free: true as const }),
       ...(kinds.some(isMarginal) && { marginal: true as const, ...((minutes) => minutes && { monthMinutes: minutes })(marginalMinutes(parseEuro((r[wage] ?? '').replace(/ ?(\/|pro|je) ?(h|std\.?|stunde)$/i, '')))) }),
       ...(r.some((c, j) => (TRUCK_JOB.test(c.trim()) && !ONLY_CARS(c)) || (TRUCK_PAPER.test(table.headers[j] ?? '') && filled(c) && !NO_PAPER.test(c.trim()))) && { driver: true as const }),
       startDate,
       probation: null,
       fixedTerm: null,
-      vacationDays: read('vacationDays', perWeek * weeks, (s) => ((n) => (n !== null && n >= 0 && n <= 60 ? n : null))(/^\d ?wo(chen?)?\.?$/i.test(s) ? Number(s[0]) * perWeek : vacation('vacationDays')(s)), 'Urlaubstage unklar, 0 bis 60'),
+      vacationDays: read('vacationDays', kinds.some(isFree) ? 0 : perWeek * weeks, (s) => ((n) => (n !== null && n >= 0 && n <= 60 ? n : null))(/^\d ?wo(chen?)?\.?$/i.test(s) ? Number(s[0]) * perWeek : vacation('vacationDays')(s)), 'Urlaubstage unklar, 0 bis 60'),
       vacationLeft: left,
       ...(listed && { vacationSaid: { days: listed, perWeek, due: weeks as 5 | 6 } }),
       ...((['vacationDays', 'vacationLeft'] as const).some((f) => cell(f) && inHours(f)) && { vacationInHours: true as const }),

@@ -5395,6 +5395,20 @@ test('somebody new who is entered a few days late has an account from the first 
   await boss.close();
 });
 
+test('staff list typed with dashes: a free contract brings no vacation', async ({ browser }) => {
+  const ctx = await ownerContext(browser, { width: 360, height: 800 });
+  const page = await ctx.newPage();
+  await page.goto('/admin/mitarbeiter/import');
+  await page.waitForLoadState('networkidle');
+  await page.getByLabel('Mitarbeiterliste').fill('NAME - VERTRAG - STD - WANN\nHr. Patrick Ottmann - Angestellt - 30h - Do - So\nFr. Sina Voglsang - freie Dienstnehmerin - 12h - Fr, Sa, So');
+  await page.getByRole('button', { name: 'Vorschau' }).click();
+  await expect(page.getByTestId('staff-free')).toContainText('Freier Dienstvertrag oder Werkvertrag: Sina Voglsang.');
+  await expect(page.getByRole('button', { name: '2 Personen anlegen' })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/frei-import.png`, fullPage: true });
+  await ctx.close();
+});
+
 test('staff list of a salon: school days and parental leave are entered right after it', async ({ browser }) => {
   const ctx = await ownerContext(browser, { width: 360, height: 800 });
   const page = await ctx.newPage();
