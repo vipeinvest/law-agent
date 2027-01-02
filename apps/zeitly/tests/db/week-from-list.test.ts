@@ -87,6 +87,12 @@ it('enters them as a draft for one week, without holidays, days off and days tha
   expect((await b.db.query<{ n: number }>(`select count(*)::int as n from zt_audit_log where action = 'shift.from_list'`)).rows[0].n).toBe(4);
 });
 
+it('what the plan says about the work stands at the shift', async () => {
+  const mina = await b.addUser('employee', 'Mina Most');
+  await enter([{ userId: mina, times: [{ ...shift([1], '07:00', '13:00'), note: 'Traktor' }, shift([3], '07:00', '13:00')] }], '2027-02-04');
+  expect((await b.db.query<{ note: string | null }>(`select note from zt_shifts order by date`)).rows.map((r) => r.note)).toEqual(['Traktor', null]);
+});
+
 it('both parts of a day, and only people this manager plans for', async () => {
   const lead = await b.addUser('manager', 'Lena Leitner');
   const own = await b.addUser('employee', 'Olga Eigen', {}, lead);

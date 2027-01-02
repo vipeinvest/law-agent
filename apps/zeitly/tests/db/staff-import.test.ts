@@ -563,6 +563,21 @@ it('"von" and "bis" with a date are the first and the last day of a season', asy
   }
 });
 
+it('a plan with surnames in front and with the kind of work next to the times', async () => {
+  await b.addUser('employee', 'Bence Kovács', undefined, null);
+  await b.addUser('employee', 'Réka Kovács', undefined, null);
+  await b.addUser('employee', 'Ion Popescu', undefined, null);
+  const { table, columns } = await read(`Name\tMo\tDi\tMi\tDo\tFr\nKovács Bence\t6-14:30\t6-14:30\t6-14:30\t6-14:30\tfrei\nKovács Réka\tTraktor 6-14:30\tTraktor 6-14:30\t6-14:30 Presse\tKurs 8-12\turlaub\nPopescu Ion\tTraktor 6-14:30\tTraktor 6-14:30\tTraktor 6-14:30\tTraktor 6-14:30\tTraktor 6-14:30\nNagy Zsombor\tKeller 7-15:30\tKeller 7-15:30\tKeller 7-15:30\tKeller 7-15:30\tKeller 7-15:30`);
+  const { rows } = await post({ table, columns });
+  const at = (days: number[], start: string, end: string, note?: string) => ({ days, start, end, breakMinutes: 30, ...(note && { note }) });
+  expect(rows.map((r: { state: string; account?: string; error?: string; times?: unknown; timesOpen?: string }) => [r.state, r.account, r.error, r.times, r.timesOpen])).toEqual([
+    ['exists', 'Bence Kovács', undefined, [at([1, 2, 3, 4], '06:00', '14:30')], undefined],
+    ['exists', 'Réka Kovács', undefined, [at([1, 2], '06:00', '14:30', 'Traktor'), at([3], '06:00', '14:30', 'Presse')], 'Do Kurs 8-12, Fr urlaub'],
+    ['exists', 'Ion Popescu', undefined, [at([1, 2, 3, 4, 5], '06:00', '14:30', 'Traktor')], undefined],
+    ['new', undefined, undefined, [at([1, 2, 3, 4, 5], '07:00', '15:30', 'Keller')], undefined],
+  ]);
+});
+
 it('reads the last day of a span, and says what is missing', async () => {
   const day = (n: number) => toISODate(new Date(Date.now() + n * 86_400_000), 'Europe/Vienna');
   const at = (n: number) => day(n).split('-').reverse().join('.');

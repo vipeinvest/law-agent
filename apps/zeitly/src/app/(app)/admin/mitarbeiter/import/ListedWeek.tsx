@@ -10,7 +10,7 @@ import { fmtDate } from '@/lib/format';
 import type { ListedTime, WeekFromList } from '@/lib/week-from-list';
 
 const clock = (t: string) => t.replace(/^0/, '');
-export const describeTimes = (times: ListedTime[]) => times.map((t) => `${describeDays(t.days)} ${clock(t.start)}–${clock(t.end === '00:00' ? '24:00' : t.end)}`).join(', ');
+export const describeTimes = (times: ListedTime[]) => times.map((t) => `${describeDays(t.days)} ${clock(t.start)}–${clock(t.end === '00:00' ? '24:00' : t.end)}${t.note ? ` (${t.note})` : ''}`).join(', ');
 
 /** The times of the list as a week of the roster, for people who are there now. */
 export const ListedWeek = whileOpen(function ListedWeek({ people, untimed, without, today, week, weeks }: { /** of a plan for more than one: who works when in each, null without an answer */ weeks: Array<{ monday: string; read: () => Promise<{ people: Array<{ userId: string; times: ListedTime[] }>; open: string[]; away: string[] } | null> }>; /** there, but nothing in the plan is a time */ untimed: Array<{ name: string; open: string }>; /** there, but not in the roster */ without: string[]; people: Array<{ id: string; name: string; times: ListedTime[]; open?: string }>; today: string; /** the Monday the list names */ week: string | null }) {

@@ -24,6 +24,8 @@ const listedTime = z.object({
   start: clockTime,
   end: clockTime,
   breakMinutes: z.number().int().min(0).max(600),
+  /** What is done then, as the plan says it. */
+  note: z.string().trim().min(1).max(60).optional(),
 });
 export type ListedTime = z.infer<typeof listedTime>;
 export const weekFromListSchema = z.object({
@@ -83,9 +85,9 @@ export async function weekFromList(db: DbClient, s: Session, actor: AuditActor, 
     // one statement: a plan of two hundred people has thousands of shifts
     if (open.length)
       await c.query(
-        `insert into zt_shifts (org_id, user_id, date, start_time, end_time, break_minutes, location, created_by)
-         select $1, x.user_id, x.date, x.start_time, x.end_time, x.break_minutes, $7, $8 from unnest($2::uuid[], $3::date[], $4::text[], $5::text[], $6::int[]) as x(user_id, date, start_time, end_time, break_minutes)`,
-        [s.org.id, open.map((x) => x.user_id), open.map((x) => x.date), open.map((x) => x.start), open.map((x) => x.end), open.map((x) => x.breakMinutes), orgPlaces(s.org).standard, s.user.id],
+        `insert into zt_shifts (org_id, user_id, date, start_time, end_time, break_minutes, location, created_by, note)
+         select $1, x.user_id, x.date, x.start_time, x.end_time, x.break_minutes, $7, $8, x.note from unnest($2::uuid[], $3::date[], $4::text[], $5::text[], $6::int[], $9::text[]) as x(user_id, date, start_time, end_time, break_minutes, note)`,
+        [s.org.id, open.map((x) => x.user_id), open.map((x) => x.date), open.map((x) => x.start), open.map((x) => x.end), open.map((x) => x.breakMinutes), orgPlaces(s.org).standard, s.user.id, open.map((x) => x.note ?? null)],
       );
     const result: WeekFromList = { monday, added: open.length, left: listed.length - open.length, ...(why.size && { why: WHY.filter((w) => why.has(w)) }) };
     await audit(c, actor, s.org.id, 'shift.from_list', 'shift', null, null, { ...result, people: people.length });

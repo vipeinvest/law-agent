@@ -38,6 +38,18 @@ function said(t: string): string | null {
   return times.length && /^(?:[\s,;/+&]|und|u\.)*$/i.test(t.replace(RANGE, '')) ? times.join(' und ') : null;
 }
 
+/** Away, unsure, or something that is no work at a place. */
+const NO_WORK = /(?<!\p{L})(?:url\p{L}*|urlaub\p{L}*|krank\p{L}*|kranken\p{L}*|za|zeitausgleich|frei|feiertag|(?:berufs)?schule|bs|arzt\p{L}*|kurs\p{L}*|seminar|schulung|pflege\p{L}*|karenz|ruf\p{L}*|bereitschaft\p{L}*|pause|nicht|nur|ohne|außer|statt|oder|evtl|eventuell|vielleicht|ab|bis|ca|uhr|h|std)(?!\p{L})/iu;
+/** "Traktor 6-19" or "6-14:30 Presse": the times, and what is done then; null for anything else. */
+export function timesAndWork(cell: string): { times: string; work: string } | null {
+  const times = [...cell.matchAll(RANGE)];
+  if (!times.length || said(cell) !== null) return null;
+  const last = times.at(-1)!;
+  const [front, span, behind] = [cell.slice(0, times[0].index), cell.slice(times[0].index, last.index + last[0].length), cell.slice(last.index + last[0].length)].map((t) => t.replace(/^[\s:,(–-]+|[\s:,)(–-]+$/g, ''));
+  const work = front || behind;
+  return !(front && behind) && said(span) !== null && /^\p{L}[\p{L} ./&-]{1,39}$/u.test(work) && !NO_WORK.test(work) ? { times: said(span)!, work } : null;
+}
+
 export const WEEK_HEADING = 'Arbeitstage Mo bis So';
 /** Where the columns of the days stand; null when this line does not name at least three days one after the other, each once. */
 export function weekIn(headers: string[]): { first: number; days: number[] } | null {
@@ -135,7 +147,7 @@ export function mergeWeek(headers: string[], rows: string[][]): { headers: strin
   const school = (c: string) => SCHOOL.test(c);
   // a week in which many are on vacation is still a plan
   const filled = all().filter((c) => !/^(?:urlaub|krank(?:enstand)?|za|zeitausgleich|feiertag)$/i.test(c));
-  if (filled.every(school) || filled.filter((c) => school(c) || said(c) != null).length * 2 <= filled.length) return { headers, rows };
+  if (filled.every(school) || filled.filter((c) => school(c) || said(c) != null || timesAndWork(c)).length * 2 <= filled.length) return { headers, rows };
   const joined = (r: string[]) => {
     const own = raw(r);
     const at = days.filter((_, i) => school(own[i]));

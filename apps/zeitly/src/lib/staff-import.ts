@@ -7,7 +7,7 @@ import { parseEuro } from '@/domain/costs';
 import { parseDays, parseHours } from '@/domain/hours';
 import { CASUAL, isFree, isMarginal, isWageColumn, marginalMinutes } from '@/domain/employment-kind';
 import { daysByNumber, halfDays, onlyWhenCalled, parseDayLengths, parseDayTimes, parseWorkDays, looseDays, saysNoDays, spanLength, twoLengths, weekInDays, weeksInTurn } from '@/domain/work-days';
-import { mergeWeek, ownTable, WEEK_HEADING } from '@/domain/week-grid';
+import { mergeWeek, ownTable, timesAndWork, WEEK_HEADING } from '@/domain/week-grid';
 import { addDays, addYears, formatMinutes, toISODate } from '@/domain/time';
 import { isJob, jobColumns, jobNames, paperColumns, paperIn, paperName } from '@/domain/staff-papers';
 import { READINESS_WEEK, describeDays, weekDaysOf } from '@/domain/contract';
@@ -777,6 +777,20 @@ function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: strin
     if (skip.has(i)) return { row: i + 1, state: 'skipped', name: filledCells(r).join(' '), email: '', personnelNo: null, weeklyMinutes: 0, usualHours: true, workDays: [], byRoster: false, startDate: null, probation: null, fixedTerm: null, allIn: false, vacationDays: 0, vacationLeft: null, openingBalanceMinutes: 0, department: null, hourlyCost: null, phone: null, lang: null, birthDate: null };
     // somebody who is free all week works on the usual days
     if (isPlan && /^frei$/i.test(cell('workDays'))) r = r.map((c, j) => (j === columns.workDays ? '' : c));
+    // "Traktor 6-19": the times count, and the work becomes the note of the shift
+    const notes = new Map<number, string>();
+    if (isPlan) {
+      const cells = cell('workDays').split(NEXT_DAY).map((p) => {
+        const day = ONE_DAY.exec(p);
+        const on = day && parseWorkDays(day[1]);
+        const found = Array.isArray(on) && !parseDayTimes(p) ? timesAndWork(p.slice(day![0].length)) : null;
+        if (!found || !parseDayTimes(`${day![1]} ${found.times}`)) return p;
+        for (const d of on as number[]) notes.set(d, found.work);
+        return `${day![1]} ${found.times}`;
+      });
+      if (notes.size) r = r.map((c, j) => (j === columns.workDays ? cells.join(', ') : c));
+    }
+    const withNotes = (list: ListedTime[]): ListedTime[] => list.flatMap((t) => [...new Set(t.days.map((d) => notes.get(d)))].map((note) => ({ ...t, days: t.days.filter((d) => notes.get(d) === note), ...(note && { note }) })));
     const school = schoolDays(cell('workDays'));
     if (school) r = r.map((c, j) => (j === columns.workDays ? school.rest : c));
     const planned = cell('workDays');
@@ -959,7 +973,7 @@ function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: strin
     const attended = (list: ListedTime[] | undefined) => {
       if (row.away?.type === 'unpaid' && row.away.from === from) return undefined;
       const there = list?.map((t) => ({ ...t, days: t.days.filter((d) => !row.away?.weekdays?.includes(d)) })).filter((t) => t.days.length);
-      return there?.length ? there : undefined;
+      return there?.length ? withNotes(there) : undefined;
     };
     if (times || vague) {
       // "7.30 h" may be half past seven
@@ -1007,7 +1021,8 @@ function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: strin
     if (reached) return there(reached);
     if (isPlan && !email && !row.personnelNo) {
       const fitting = meantBy(name, known.filter((u) => u.active));
-      const others = fitting.filter((u) => !inFull.has(u.id) || sameName(u.name, name));
+      // "Kovács Bence" is Bence Kovács, and written in full as well
+      const others = fitting.filter((u) => !inFull.has(u.id) || words(u.name) === words(name));
       const meant = others.length ? others : fitting;
       if (meant.length > 1) wrong('name', `Wer ist gemeint: ${meant.slice(0, 3).map((u) => u.name).join(' oder ')}? Bitte den Namen ergänzen`);
       else if (meant.length && !others.length) wrong('name', `${meant[0].name} steht auch mit dem ganzen Namen in der Liste`);
