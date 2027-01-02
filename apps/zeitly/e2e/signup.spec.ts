@@ -78,6 +78,10 @@ test('a company registers itself and sees its first steps', async ({ page }) => 
   await page.getByRole('button', { name: 'ordne es zu' }).click();
   await expect(page.getByLabel('Befristet bis')).toBeVisible();
   await expect(page.getByLabel(/Bei Befristeten gleich den Austritt eintragen/)).toBeChecked();
+  // shares with the times next to them say how long the full week is
+  await page.getByLabel('Mitarbeiterliste').fill('Name\tAusmaß\tDienstzeit\nAnna Lang\t75 %\tMo-Fr 7-13\nBert Kurz\t100 %\tMo-Fr');
+  await page.getByRole('button', { name: 'Vorschau' }).click();
+  await expect(page.getByTestId('staff-longer')).toContainText('Die Zeiten von Anna Lang passen aber zu 40:00 h Vollzeit.');
   await page.getByLabel('Mitarbeiterliste').fill('Name\tWochenstunden\tArbeitstage\tUrlaubsanspruch\nAnna Lang\t40\tMo-Fr\t25\nBert Kurz\t20\tMo-Mi\t25\nCora Zehn\t7/10 Dienst\tMo-Fr\t25');
   await page.getByRole('button', { name: 'Vorschau' }).click();
   await expect(page.getByTestId('staff-longer')).toContainText('Anna Lang hat mehr als 39:00 h pro Woche im Vertrag.');

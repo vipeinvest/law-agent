@@ -255,6 +255,7 @@ function StaffImportOpen({ building, weekly, usual, year, midMonth, rules }: { /
   // what 7/10 or 50 % come to depends on how long a full week is
   const ofFull = !done && rules.normalWeeklyMinutes !== 2400 && !!result?.rows.some((r) => r.state === 'new' && r.ofFull);
   /** What may be full time here instead: a week of the list, and 40 hours where shares of it are meant. */
+  const forty = result?.rows.filter((r) => r.state === 'new' && r.fitsForty) ?? [];
   const fullWeeks = [...new Set([...longer.map((r) => r.weeklyMinutes), ...(ofFull ? [2400] : [])])].filter((m) => m <= 2400 && m > rules.normalWeeklyMinutes).sort((a, b) => a - b).slice(0, 3);
   // the ids come in the order of the new rows
   const away = (done && result.rows.filter((r) => r.state === 'new').flatMap((r, i) => (r.away ? [{ id: result.ids[i], name: r.name, away: r.away }] : []))) || [];
@@ -425,7 +426,7 @@ function StaffImportOpen({ building, weekly, usual, year, midMonth, rules }: { /
           )}
           {(longer.length > 0 || ofFull) && (
             <div className="text-sm rounded-lg px-3 py-2 mt-2 bg-amber-50 text-amber-900" data-testid="staff-longer">
-              {ofFull && <p>Anteile wie 50 % oder 7/10 sind von {fmtH(rules.normalWeeklyMinutes)} gerechnet, der Vollzeit bei euch.</p>}
+              {ofFull && <p>Anteile wie 50 % oder 7/10 sind von {fmtH(rules.normalWeeklyMinutes)} gerechnet, der Vollzeit bei euch.{forty.length > 0 && ` Die Zeiten von ${forty.length > 3 ? `${forty.length} Personen` : forty.map((r) => r.name).join(', ')} passen aber zu 40:00 h Vollzeit.`}</p>}
               {longer.length > 0 && <p>
                 {longer.length === 1 ? `${longer[0].name} hat` : `${longer.length} Personen haben`} mehr als {fmtH(rules.overtimeThresholdWeeklyMinutes)} pro Woche im Vertrag. So lange dauert bei euch die normale Woche, alles darüber zählt jede Woche als Überstunde.
               </p>}

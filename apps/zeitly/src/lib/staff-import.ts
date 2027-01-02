@@ -89,6 +89,8 @@ export interface StaffRow {
   usualHours: boolean;
   /** The list says which part of a full week it is, so the hours depend on how long that is in the company. */
   ofFull?: true;
+  /** … and the times next to it only go with that share of 40 hours. */
+  fitsForty?: true;
   workDays: number[];
   dayHours?: DayHours;
   /** A long and a short week in turn. */
@@ -756,7 +758,10 @@ function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: strin
     if (times || vague) {
       // "7.30 h" may be half past seven
       const clock = cell('workDays').replace(/(\d)[.,]([0-5]\d)(?=\s*(?:h|std|stunden?)\b)/gi, '$1:$2');
-      const hours = [cell('workDays'), clock].flatMap((text) => [0, 30].map((pause) => lengthsOf(text, pause, true)!)).find((h) => fitsWeek(Object.keys(h).map(Number), row.weeklyMinutes, h));
+      const ways = [cell('workDays'), clock].flatMap((text) => [0, 30].map((pause) => lengthsOf(text, pause, true)!));
+      const fitting = (minutes: number) => ways.find((h) => fitsWeek(Object.keys(h).map(Number), minutes, h));
+      const hours = fitting(row.weeklyMinutes);
+      if (!hours && row.ofFull && defaults.weeklyMinutes < 2400 && fitting(weekHours(share ? `${share}%` : hoursText) ?? 0)) row.fitsForty = true;
       const open = hours ? null : withBreak(cell('workDays'), row.weeklyMinutes);
       if (open) row.pause = open.pause;
       if (hours || open) row.dayHours = new Set(Object.values(hours ?? open!.hours)).size > 1 ? (hours ?? open!.hours) : undefined;

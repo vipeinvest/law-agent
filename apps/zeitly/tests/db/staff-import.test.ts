@@ -1198,3 +1198,19 @@ it('a free contract brings no vacation by law', async () => {
   const rows = (await post({ table, columns })).rows as StaffRow[];
   expect(rows.map((r) => [r.name, r.vacationDays, r.free ?? false])).toEqual([['Lena Fink', 0, true], ['Mario Egger', 0, true], ['Rosa Zwettler', 10, true], ['Julia Hofer', 25, false]]);
 });
+
+it('times next to a share of full time tell how long the full week is', async () => {
+  const text = 'Name;Ausmaß;Dienstzeit\nIvana Novak;75%;Mo-Fr 7-13\nEva Klein;100%;Mo-Fr 8-16:30\nTom Groß;50%;Mo-Fr 8-12\nUli Drei;80%;Mo-Do\nRosa Vier;75%;Mo-Fr 8-12\nPia Acht;30;Mo-Fr 7-13';
+  const { table, columns } = await read(text);
+  const fits = async () => ((await post({ table, columns })).rows as StaffRow[]).filter((r) => r.fitsForty).map((r) => r.name);
+  expect(await fits()).toEqual([]);
+  await b.db.query(`update zt_orgs set settings = settings || '{"normalWeeklyMinutes":2310}'`);
+  try {
+    expect(await fits()).toEqual(['Ivana Novak', 'Eva Klein', 'Tom Groß']);
+    // these times are those of 38.5 hours
+    const other = await read('Name;Ausmaß;Dienstzeit\nEva Klein;100%;Mo-Do 8-16:30, Fr 8-14:30');
+    expect((await post(other)).rows[0]).not.toHaveProperty('fitsForty');
+  } finally {
+    await b.db.query(`update zt_orgs set settings = settings - 'normalWeeklyMinutes'`);
+  }
+});

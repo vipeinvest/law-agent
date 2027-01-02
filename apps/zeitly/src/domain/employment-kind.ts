@@ -11,7 +11,7 @@ export const marginalMinutes = (pay: number | null): number | null => (pay !== n
 /** A free contract or a contract for work: no employee, so vacation by law does not go with it. */
 const FREE = /^(?:(?:freier?|fr\.?) ?(?:dienst(?:nehmer(?:[:*/]?in)?|vertrag|verhältnis)|mitarbeiter(?:[:*/]?in)?|dn)|fdv|(?:auf )?honorar(?:basis|kraft)?|werkvertrag(?:snehmer(?:[:*/]?in)?)?)$/i;
 export const isFree = (text: string): boolean => FREE.test(text.trim());
-const SHARE = /^(?:vollzeit|teilzeit|vz|tz)$/i;
+const SHARE = /^(?:vollzeit|teilzeit|vz|tz|(?:fix ?)?angestellt(?:er?|e[:*/]r)?|arbeiter(?:[:*/]?in)?)$/i;
 export const isMarginal = (text: string): boolean => MARGINAL.test(text.trim());
 /** A cell that says nothing else: a column of these is understood without a place of its own. */
 export const isKind = (text: string): boolean => [CASUAL, MARGINAL, SHARE, FREE].some((r) => r.test(text.trim()));
