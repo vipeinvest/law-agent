@@ -8,6 +8,7 @@ import { listOpenShifts } from '@/lib/open-shifts';
 import { companyBudget, hourlyRate, departmentsOf, listDepartments, pieceOf, surchargeOf, worksFor } from '@/lib/departments';
 import { listProjects } from '@/lib/repo';
 import { listTemplates, type ShiftRow } from '@/lib/repo-v2';
+import { fixedDays } from '@/lib/fixed-days';
 import { guestsOf } from '@/lib/guests';
 import { staffingWeek } from '@/lib/staffing';
 import { sumOfBudgets } from '@/domain/budget';
@@ -23,6 +24,7 @@ import { dutyHours, fmtDate, fmtDateTime } from '@/lib/format';
 import { listDuties } from '@/lib/oncall';
 import { PageHeader } from '@/components/ui';
 import { StandsIn } from '../StandsIn';
+import { FixedDays } from './FixedDays';
 import { Planner } from './Planner';
 import { JoinRoster } from './JoinRoster';
 import { PrintPlan } from './PrintPlan';
@@ -51,6 +53,7 @@ export default async function RosterPage({ searchParams }: { searchParams: { w?:
   const drafts = plan.shifts.filter((x) => x.status === 'draft').length + plan.outdated.filter((x) => !plan.shifts.some((y) => y.id === x.id)).length;
   // cost rates are salary-like data: only admin/owner see amounts, managers plan in hours
   const canSeeCost = hasRole(s.user, 'admin');
+  const fixed = canSeeCost ? await fixedDays(db, s, monday) : [];
   const budgetWeekly = companyBudget(s.org);
   const { departments: shown, department } = departmentsOf(allDepartments, [...plan.users, ...open.map((x) => ({ department_id: x.countsFor })), ...plan.shifts.map((x) => ({ department_id: worksAt(x) })), ...guests.map((x) => ({ department_id: x.departmentId }))], searchParams.abt);
   const departments = shown.map((d) => ({ id: d.id, name: d.name, weeklyBudget: canSeeCost ? d.weeklyBudget : null }));
@@ -91,6 +94,7 @@ export default async function RosterPage({ searchParams }: { searchParams: { w?:
         }
       />
       <StandsIn s={s} />
+      {fixed.length > 0 && <FixedDays monday={monday} people={fixed} />}
       <PlacesProvider places={orgPlaces(s.org)}>
         <Planner
           key={monday}

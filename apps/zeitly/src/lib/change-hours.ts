@@ -61,14 +61,14 @@ export const firstDay = (today: ISODate): ISODate => `${today.slice(0, 7)}-01`;
 /** Contracts of owners are for owners. */
 const forOwners = (s: Session, u: UserRow) => u.role === 'owner' && s.user.role !== 'owner';
 /** Why the hours of somebody cannot be changed together with others. */
-function whyNot(s: Session, u: UserRow, emp: Employment, from: ISODate, closed: Set<string>): string | null {
+export function whyNot(s: Session, u: UserRow, emp: Employment, from: ISODate, closed: Set<string>): string | null {
   if (forOwners(s, u)) return 'nur durch Inhaber:innen';
   const later = replacedBy(emp, addDays(from, 1))[0];
   if (later) return `hat schon einen anderen Vertrag ab ${fmtDate(later)}`;
   return closed.has(u.id) ? 'Monat schon eingereicht oder freigegeben' : null;
 }
 
-async function closedFrom(db: DbClient, orgId: string, from: ISODate): Promise<Set<string>> {
+export async function closedFrom(db: DbClient, orgId: string, from: ISODate): Promise<Set<string>> {
   const { rows } = await db.query<{ user_id: string }>(`select distinct user_id from zt_periods where org_id = $1 and status in ('submitted','approved','exported') and year * 12 + month >= $2`, [orgId, Number(from.slice(0, 4)) * 12 + Number(from.slice(5, 7))]);
   return new Set(rows.map((r) => r.user_id));
 }

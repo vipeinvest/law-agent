@@ -44,6 +44,7 @@ const ROUTES: Record<string, 'person' | 'week' | 'export' | 'admin' | 'payroll' 
   'admin/payroll-questions': 'payroll', // payroll asks, admins answer, not for managers: tests/db/payroll-questions.test.ts
   'admin/pay-items': 'admin', // amounts, not for managers: tests/db/pay-items.test.ts
   'admin/hours': 'admin', // tests/db/change-hours.test.ts
+  'admin/fixed-days': 'admin', // tests/db/fixed-days.test.ts
   'admin/oncall': 'week', // tests/db/oncall.test.ts
   'admin/trips': 'admin', // tests/db/trips.test.ts
   'admin/journeys': 'admin', // tests/db/journeys.test.ts
