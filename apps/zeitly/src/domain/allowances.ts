@@ -88,6 +88,8 @@ export const TRADES: Record<string, Array<Omit<Allowance, 'id' | 'from'>>> = {
   Pflege: [between('Nacht 22 bis 6 Uhr', '22:00', '06:00'), between('Sonntag und Feiertag 6 bis 22 Uhr', '06:00', '22:00', 'sunday')],
   // whoever works by day until four has no second shift; the night counts for everybody
   Metall: [{ ...between('Zweite Schicht 14 bis 22 Uhr', '14:00', '22:00'), mostly: true }, between('Dritte Schicht und Nacht 22 bis 6 Uhr', '22:00', '06:00')],
+  // Sundays and large shops have surcharges of their own, which depend on the station
+  Tankstelle: [between('Nachtzulage 22 bis 6 Uhr', '22:00', '06:00')],
   Bäckerei: [between('Nacht 20 bis 4 Uhr', '20:00', '04:00'), between('Früh 4 bis 6 Uhr', '04:00', '06:00')],
 };
 

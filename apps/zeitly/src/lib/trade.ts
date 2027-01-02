@@ -11,7 +11,7 @@ import { inTx } from './locks';
 import { orgRules, type OrgRow } from './org';
 
 export const tradeSchema = z.object({
-  trade: z.enum(['Handel', 'Gastgewerbe', 'Bäckerei', 'Bau', 'Pflege', 'Transport', 'Metall', 'andere']),
+  trade: z.enum(['Handel', 'Gastgewerbe', 'Bäckerei', 'Bau', 'Pflege', 'Transport', 'Tankstelle', 'Metall', 'andere']),
   /** Hotels and restaurants: what a whole night brings by the collective agreement; without it the supplement is entered later. */
   night: z.number().min(0.01).max(1000).nullable().optional(),
   /** Transport: the day allowance for a whole day, which is in the wage table of the year; without it it is entered later. */
@@ -26,7 +26,7 @@ export const opensUpTo40 = (org: Pick<OrgRow, 'settings' | 'time_zone'>): boolea
 };
 
 /** Full time by the collective agreement, where it is not the 38.5 hours that the registration suggests to everybody. */
-const WEEK: Record<string, number> = { Bau: 2340, Pflege: 2220, Transport: 2400 };
+const WEEK: Record<string, number> = { Bau: 2340, Pflege: 2220, Transport: 2400, Tankstelle: 2400 };
 /** The normal week is still what was suggested, or what a trade chosen before has set. */
 export const weekIsSuggested = (org: Pick<OrgRow, 'settings' | 'time_zone'>): boolean => orgRules(org).normalWeeklyMinutes === (WEEK[org.settings.trade as string] ?? 2310) && !org.settings.overtimeThresholdWeeklyMinutes && !org.settings.fullTimeWeeklyMinutes && !org.settings.defaultDayHours;
 
