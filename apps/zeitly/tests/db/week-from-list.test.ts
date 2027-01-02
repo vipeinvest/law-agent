@@ -93,3 +93,12 @@ it('both parts of a day, and only people this manager plans for', async () => {
   await b.as(own);
   expect((await b.call(shiftsApi.POST, { body: { action: 'from_times', date: '2027-02-01', people: [{ userId: own, times: parts }] } })).status).toBe(401);
 });
+
+it('at the usual place of the company, not in an office', async () => {
+  const ivana = await b.addUser('employee', 'Ilse Ort');
+  const at = async () => (await b.db.query<{ location: string }>(`select location from zt_shifts where deleted_at is null`)).rows.map((x) => x.location);
+  await b.db.query(`update zt_orgs set settings = settings || '{"places":{"list":["site:Betrieb","remote","field"],"standard":"site:Betrieb","former":[]}}' where id = $1`, [b.orgId]);
+  await enter([{ userId: ivana, times: [shift([1], '07:00', '13:00')] }]);
+  expect(await at()).toEqual(['site:Betrieb']);
+  await b.db.query(`update zt_orgs set settings = settings - 'places' where id = $1`, [b.orgId]);
+});

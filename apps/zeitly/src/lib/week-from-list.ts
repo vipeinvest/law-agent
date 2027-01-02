@@ -11,6 +11,7 @@ import { hasRole, type Session } from './auth';
 import { withDepartment } from './departments';
 import { inTx, lockUsers } from './locks';
 import { orgRules, userEmployment } from './org';
+import { orgPlaces } from './places';
 import { listOrgAbsences } from './repo';
 import { listShifts } from './repo-v2';
 import { splitByLock } from './roster';
@@ -56,7 +57,7 @@ export async function weekFromList(db: DbClient, s: Session, actor: AuditActor, 
       && !off.some((a) => a.user_id === x.user_id && a.date_from <= x.date && a.date_to >= x.date)
       && isEmployed(userEmployment(team.get(x.user_id)!, orgRules(s.org)), x.date));
     const { open } = await splitByLock(c, s, wanted, undefined, true);
-    for (const x of open) await c.query(`insert into zt_shifts (org_id, user_id, date, start_time, end_time, break_minutes, location, created_by) values ($1,$2,$3,$4,$5,$6,'office',$7)`, [s.org.id, x.user_id, x.date, x.start, x.end, x.breakMinutes, s.user.id]);
+    for (const x of open) await c.query(`insert into zt_shifts (org_id, user_id, date, start_time, end_time, break_minutes, location, created_by) values ($1,$2,$3,$4,$5,$6,$7,$8)`, [s.org.id, x.user_id, x.date, x.start, x.end, x.breakMinutes, orgPlaces(s.org).standard, s.user.id]);
     const result = { monday, added: open.length, left: listed.length - open.length };
     await audit(c, actor, s.org.id, 'shift.from_list', 'shift', null, null, { ...result, people: people.length });
     return result;
