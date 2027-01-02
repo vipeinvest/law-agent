@@ -1401,3 +1401,31 @@ test('a vineyard: limits of its own, the harvest as a peak and a list of the pic
   await expect(page.getByText('2 Personen angelegt')).toBeVisible();
   await context.close();
 });
+
+test('a pizzeria: contracts with fixed days beside a plan with others are put right with one click', async ({ browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL, locale: 'de-AT', timezoneId: 'Europe/Vienna', extraHTTPHeaders: { 'x-forwarded-for': `10.90.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}` }, viewport: { width: 1200, height: 900 } });
+  const page = await context.newPage();
+  const tag = Array.from({ length: 6 }, () => String.fromCharCode(97 + Math.floor(Math.random() * 26))).join('');
+  await registerCompany(page, `Pizzeria ${tag}`, 'Enzo Ricci', `enzo@${tag}.at`);
+  const post = async (url: string, data: object) => {
+    const res = await page.request.post(url, { data });
+    expect(res.ok(), await res.text()).toBe(true);
+    return res.json();
+  };
+  const person = { email: null, role: 'employee', personnelNo: null, managerId: null };
+  const employment = { weeklyMinutes: 1200, workDays: [1, 2, 3, 4, 5], recordMode: 'full', gleitzeit: false, vacationDaysPerYear: 25, openingBalanceMinutes: 0, allIn: false };
+  const { user } = await post('/api/admin/users', { ...person, name: 'Giulia Service', employment });
+  const now = new Date();
+  // three weeks ahead: no holiday matters, the days of the contract are not all filled
+  const at = (n: number) => new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay() + 6) % 7) + 21 + n)).toISOString().slice(0, 10);
+  for (const n of [1, 5, 6]) await post('/api/admin/shifts', { action: 'upsert', shift: { userId: user.id, date: at(n), start: '17:00', end: '22:00', breakMinutes: 0, location: 'site:Betrieb' } });
+  await page.goto(`/admin/dienstplan?w=${at(0)}`);
+  await page.waitForLoadState('networkidle');
+  const hint = page.getByTestId('fixed-days');
+  await expect(hint).toContainText('Im Vertrag stehen feste Arbeitstage, im Plan andere: Giulia Service (Mo–Fr).');
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/feste-tage.png`, fullPage: true });
+  await hint.getByRole('button', { name: 'Soll-Zeit aus dem Dienstplan nehmen' }).click();
+  await expect(hint).toHaveCount(0);
+  await expect(page.getByText('Vertrag 20:00 h · Soll aus Plan')).toBeVisible();
+  await context.close();
+});
