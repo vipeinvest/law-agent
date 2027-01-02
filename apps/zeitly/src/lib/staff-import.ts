@@ -526,6 +526,13 @@ function listedTimes(text: string, pause: number): ListedTime[] | undefined {
   return out.size ? [...out.values()] : undefined;
 }
 const NEXT_DAY = new RegExp(`, (?=${DAYNAME}(?!\\p{L}))`, 'iu');
+const DAY_OFF = new RegExp(`^(${DAYNAME}(?:-${DAYNAME})?) (?:urlaub|url\\.?|ul|krank(?:enstand)?|ks|za|zeitausgleich|feiertag|ft|pflegeurlaub|pflegefreistellung)$`, 'iu');
+/** Days of a plan on which somebody is away would be days of work otherwise. */
+function daysAway(text: string): { rest: string; days: number[] } | null {
+  const parts = text.split(NEXT_DAY);
+  const off = parts.filter((p) => DAY_OFF.test(p));
+  return off.length ? { rest: parts.filter((p) => !off.includes(p)).join(', '), days: off.flatMap((p) => ((d) => (Array.isArray(d) ? d : []))(parseWorkDays(DAY_OFF.exec(p)![1]))) } : null;
+}
 /** The next plan of somebody who is there already: what has times, and the rest for a person to look at. */
 function timesOf(text: string, isPlan: boolean): Pick<StaffRow, 'times' | 'timesOpen'> {
   const all = listedTimes(text, 30);
@@ -714,6 +721,11 @@ function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: strin
     if (isPlan && /^frei$/i.test(cell('workDays'))) r = r.map((c, j) => (j === columns.workDays ? '' : c));
     const school = schoolDays(cell('workDays'));
     if (school) r = r.map((c, j) => (j === columns.workDays ? school.rest : c));
+    const planned = cell('workDays');
+    const off = isPlan ? daysAway(planned) : null;
+    if (off) r = r.map((c, j) => (j === columns.workDays ? off.rest : c));
+    /** Days as long as the others, without a time in the list. */
+    const untimed = [...(school?.days ?? []), ...(off?.days ?? [])];
     const email = (cell('email') || inName?.[1] || '').replace(/^mailto:/i, '').toLowerCase();
     const errors: string[] = [];
     const faults: StaffField[] = [];
@@ -744,7 +756,7 @@ function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: strin
     const called = casual || onlyWhenCalled(cell('workDays')) || (kinds.some(isFree) && !kinds.some((c) => /^(?:vollzeit|vz|100 ?%)$/i.test(c)));
     // a number of days says nothing against the roster
     const byRoster = days === 'plan' || (casual && days === null) || (days === null && onlyWhenCalled(cell('weeklyHours'))) || (defaults.targetMode === 'plan' && (days === null || !!daysByNumber(cell('workDays'), true)));
-    const workDays = [...new Set([...(Array.isArray(days) ? days : defaults.workDays), ...(byRoster ? [] : (school?.days ?? []))])].sort();
+    const workDays = [...new Set([...(Array.isArray(days) ? days : defaults.workDays), ...(byRoster ? [] : untimed)])].sort();
     const hoursText = withHours?.[2] ?? cell('weeklyHours');
     // a share of full-time work: "50 %", 50 below "Ausmaß in %", or 0.5
     const share = inPercent ? hoursText : heading('weeklyHours').includes('ausmaß') && /^(1|[01][.,]\d+)$/.test(hoursText) ? String(Number(hoursText.replace(',', '.')) * 100) : '';
@@ -754,7 +766,7 @@ function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: strin
     // without a number for the week the times say it
     const worked = times ? Object.values(times).reduce((n: number, m) => n + (m ?? 0), 0) : 0;
     // a day at school is as long as the others
-    const timed = hoursText || byRoster ? 0 : times ? worked + Math.round(((school?.days?.filter((d) => !times[d]).length ?? 0) * worked) / Object.keys(times).length) : (weekInDays(cell('workDays')) ?? 0);
+    const timed = hoursText || byRoster ? 0 : times ? worked + Math.round((untimed.filter((d) => !times[d]).length * worked) / Object.keys(times).length) : (weekInDays(cell('workDays')) ?? 0);
     // the days are certain, but not how long they are
     const vague = byRoster || times ? null : lengthsOf(cell('workDays'), 30, true);
     if (vague && !hoursText && !timed) {
@@ -867,7 +879,7 @@ function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: strin
     if (times || vague) {
       // "7.30 h" may be half past seven
       const clock = cell('workDays').replace(/(\d)[.,]([0-5]\d)(?=\s*(?:h|std|stunden?)\b)/gi, '$1:$2');
-      const atSchool = (h: DayHours): DayHours => ({ ...Object.fromEntries((school?.days ?? []).map((d) => [d, Math.round(row.weeklyMinutes / workDays.length)])), ...h });
+      const atSchool = (h: DayHours): DayHours => ({ ...Object.fromEntries(untimed.map((d) => [d, Math.round(row.weeklyMinutes / workDays.length)])), ...h });
       const ways = [cell('workDays'), clock].flatMap((text) => [0, 30].map((pause) => atSchool(lengthsOf(text, pause, true)!)));
       const fitting = (minutes: number) => ways.find((h) => fitsWeek(Object.keys(h).map(Number), minutes, h));
       const hours = fitting(row.weeklyMinutes);
@@ -886,7 +898,7 @@ function readRows(req: z.infer<typeof staffSchema>, known: Known[], today: strin
         return { ...row, state: 'error', error: errors.join('; '), faults: [...new Set(faults)] };
       }
       entered.add(u.id);
-      const plan = school && !school.days ? {} : timesOf(cell('workDays'), isPlan);
+      const plan = school && !school.days ? {} : timesOf(planned, isPlan);
       return { ...row, state: 'exists', userId: u.id, ...(!sameName(u.name, name) && { account: u.name }), ...plan, times: row.times ?? attended(plan.times) };
     };
     const reached = email && known.find((u) => u.email?.toLowerCase() === email);

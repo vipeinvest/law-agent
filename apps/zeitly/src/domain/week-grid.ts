@@ -95,7 +95,8 @@ export function mergeWeek(headers: string[], rows: string[][]): { headers: strin
   }
   if (new Set(all().flatMap(rangesIn).filter((t) => ON_THE_CLOCK[t])).size > 1) put((c) => c.replace(RANGE, (t, from, to) => ON_THE_CLOCK[`${from}-${to}`] ?? t));
   const school = (c: string) => SCHOOL.test(c);
-  const filled = all();
+  // a week in which many are on vacation is still a plan
+  const filled = all().filter((c) => !/^(?:u|k|ul|ks|za|urlaub|krank)$/i.test(c));
   if (filled.every(school) || filled.filter((c) => school(c) || said(c) != null).length * 2 <= filled.length) return { headers, rows };
   const joined = (r: string[]) => {
     const own = raw(r);

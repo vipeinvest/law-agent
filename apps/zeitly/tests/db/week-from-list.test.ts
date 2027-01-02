@@ -213,3 +213,12 @@ it('a file with letters is asked about the same way', async () => {
   expect((await send({ F: '6-14', S: '14-22' })).table.rows).toHaveLength(1);
   await b.db.query(`update zt_orgs set settings = settings - 'planCodes' where id = $1`, [b.orgId]);
 });
+it('whoever is new and away on a day of the plan is taken in with their usual week', async () => {
+  const t = (await post({ text: 'Name;Mo;Di;Mi;Do;Fr\nIwan Neuer;6-14;6-14;14-22;14-22;U\nIlse Neuer;8-12;K;8-12;K;8-12\nAda Neuer;U;U;U;U;U' }, importApi)).body;
+  const rows = (await post({ table: t.table, columns: t.columns, skip: t.skip }, importApi)).body.rows as StaffRow[];
+  expect(rows.map((r) => [r.name, r.state, r.weeklyMinutes, r.workDays.join(''), r.times?.map((x) => `${x.days} ${x.start}`)])).toEqual([
+    ['Iwan Neuer', 'new', 2250, '12345', ['1,2 06:00', '3,4 14:00']],
+    ['Ilse Neuer', 'new', 1200, '12345', ['1,3,5 08:00']],
+    ['Ada Neuer', 'new', 2400, '12345', undefined],
+  ]);
+});

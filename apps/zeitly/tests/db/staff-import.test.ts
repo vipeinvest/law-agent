@@ -1234,13 +1234,14 @@ it('reads the plan of a week with a column for each day', async () => {
   // without a heading above the names, below a title
   expect(await rows('Dienstplan KW 2\n;Mo 11.1.;Di 12.1.;Mi 13.1.;Do 14.1.;Fr 15.1.\nAnna Huber;8-12;8-12;8-12;8-12;8-12\nEva Klein;8-12;Urlaub;8-12;8-12;8-12\nUte Groß;K;K;K;K;K')).toEqual([
     ['Anna Huber', 20, '12345', '12345 08:00-12:00'],
-    expect.stringContaining('Arbeitstage unklar'),
-    expect.stringContaining('Arbeitstage unklar'),
+    // a day of vacation is a day of work otherwise
+    ['Eva Klein', 20, '12345', '1345 08:00-12:00'],
+    ['Ute Groß', 40, '12345', ''],
   ]);
   // with a total below and beside, the dates in a line of their own, and "F" for free
   expect(await rows('Dienstplan Filiale Nord, Woche 11.1.-17.1.2027\nName;Mo;Di;Mi;Do;Fr;Sa;Summe\n;11.1.;12.1.;13.1.;14.1.;15.1.;16.1.;\nAnna Huber;8-12;8-12;8-12;8-12;8-12;F;20\nBert Koch;U;U;F;U;U;F;0\nSumme;4;4;4;4;4;;20')).toEqual([
     ['Anna Huber', 20, '12345', '12345 08:00-12:00'],
-    expect.stringContaining('Arbeitstage unklar'),
+    ['Bert Koch', 40, '12345', ''],
   ]);
 });
 it('the next plan brings the times of people who are there, for the week it names', async () => {
